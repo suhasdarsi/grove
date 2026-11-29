@@ -500,7 +500,7 @@ func TestUpAndDownCrossBlocksKeepingTheX(t *testing.T) {
 	after, _ := h.tt.TextCaret()
 	// The error the M2 report states: how far the rendered caret moved
 	// sideways, against the best a caret between W's can do (half a W).
-	half := advances([]rune("W"), weightsOf("W"))[1] / 2
+	half := advances([]rune("W"), weightsOf("W"), 15)[1] / 2
 	t.Logf("rendered caret x %.1f -> %.1f: off by %.1f DIPs (best possible: within %.1f)", before.X, after.X, abs(after.X-before.X), half)
 	if abs(after.X-before.X) > half+0.5 {
 		t.Fatalf("caret moved %.1f DIPs sideways", abs(after.X-before.X))
@@ -509,8 +509,8 @@ func TestUpAndDownCrossBlocksKeepingTheX(t *testing.T) {
 		t.Fatalf("Up edits %q", got)
 	}
 	// 16 i's are narrower than 8 W's: the nearest x is in the W's.
-	ix := advances([]rune("iiiiiiiiiiiiiiii"), weightsOf("iiiiiiiiiiiiiiii"))[16]
-	wx := advances([]rune("WWWWWWWW"), weightsOf("WWWWWWWW"))
+	ix := advances([]rune("iiiiiiiiiiiiiiii"), weightsOf("iiiiiiiiiiiiiiii"), 15)[16]
+	wx := advances([]rune("WWWWWWWW"), weightsOf("WWWWWWWW"), 15)
 	want := 0
 	for k := range wx {
 		if abs(wx[k]-ix) < abs(wx[want]-ix) {

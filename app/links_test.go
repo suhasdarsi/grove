@@ -142,7 +142,7 @@ func TestAPageWithNoFileOpensEmptyAndIsWrittenOnlyWhenWritten(t *testing.T) {
 	h.clickPart(0, "see [[Nowhere Yet]]", "Nowhere")
 	h.showing("Nowhere Yet")
 	h.a.flatten()
-	if len(h.a.rows) != 1 || h.a.rows[0].b.Content != "" {
+	if len(h.a.rows) != 2 || h.a.rows[0].b.Content != "" || !h.a.rows[1].ref { // its block, then the reference
 		t.Fatalf("rows %d", len(h.a.rows))
 	}
 	h.tt.Advance(saveDelay * 3)

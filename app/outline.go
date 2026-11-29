@@ -35,6 +35,24 @@ type row struct {
 	guides []uint8
 	open   bool
 	p      *pageState // the page the block is on
+	ref    bool       // under the page's references: drawn small
+}
+
+// font is the size and line height a row's text is drawn at: 15 in the
+// outline, 14 in the references (DESIGN.md section 4).
+func (r row) font() (size, lh float32) {
+	if r.ref {
+		return 14, 21
+	}
+	return 15, lineH
+}
+
+// editFont is the edited row's font.
+func (a *app) editFont() (size, lh float32) {
+	if i, ok := a.rowOf[a.editing]; ok && i < len(a.rows) && a.rows[i].b == a.editing {
+		return a.rows[i].font()
+	}
+	return 15, lineH
 }
 
 // snapshot is one step of undo: the whole document (a deep copy, so every
@@ -114,10 +132,20 @@ type app struct {
 	prevText string       // the edited text last frame, to see [[ just typed
 	files    []*pageState // the sidebar's list, as of filesGen
 	filesGen int
+
+	// The shown page's references: blocks edited there since it was
+	// shown stay listed (with their page) until another page is shown;
+	// whether the unlinked ones are open; the index generation they were
+	// made from; and the pages that mention the page, as of that.
+	kept         map[*core.Block]*pageState
+	unlinkedOpen bool
+	refsGen      int
+	mentions     []*pageState
+	mentionsKey  string
 }
 
 func newApp(dir string) (*app, error) {
-	a := &app{dir: dir, wantCaret: -1, th: lightTheme, unsaved: map[*pageState]bool{}, dayCount: daysPerLoad, clock: time.Now}
+	a := &app{dir: dir, wantCaret: -1, th: lightTheme, unsaved: map[*pageState]bool{}, dayCount: daysPerLoad, clock: time.Now, kept: map[*core.Block]*pageState{}}
 	a.g = loadGraph(dir)
 	a.forget()
 	a.show(place{journal: true})
@@ -230,6 +258,10 @@ func (a *app) show(to place) {
 	if err := a.open(p); err != nil {
 		a.notice = err.Error()
 	}
+	if a.shown != p || a.journal != to.journal {
+		a.kept = map[*core.Block]*pageState{}
+		a.unlinkedOpen = false
+	}
 	a.shown, a.cur, a.journal = p, p, to.journal
 	a.zoom, a.editing, a.selAnchor, a.selHead = nil, nil, nil, nil
 	a.typing = false
@@ -341,10 +373,11 @@ func (a *app) flatten() {
 	a.items = a.items[:0]
 	a.rowOf = make(map[*core.Block]int, len(a.rowOf))
 	var pg *pageState
+	inRefs := false
 	var walk func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8)
 	walk = func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8) {
 		for i, b := range bs {
-			if b.Pre {
+			if _, dup := a.rowOf[b]; b.Pre || dup {
 				continue
 			}
 			own, desc := prefix, prefix
@@ -356,7 +389,7 @@ func (a *app) flatten() {
 			open := len(b.Children) > 0 && (!b.Collapsed || b == a.zoom)
 			a.rowOf[b] = len(a.rows)
 			a.items = append(a.items, item{kind: itemRow, p: pg, row: len(a.rows)})
-			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg})
+			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs})
 			if open {
 				walk(b.Children, b, depth+1, desc)
 			}
@@ -382,6 +415,12 @@ func (a *app) flatten() {
 	default:
 		a.items = append(a.items, item{kind: itemHeader, p: a.shown})
 		page(a.shown, a.shown.doc.Blocks)
+		inRefs = true
+		a.references(func(section int, g refGroup) {
+			a.items = append(a.items, item{kind: itemRefPage, p: g.p, row: section})
+			pg = g.p
+			walk(g.blocks, nil, 0, nil)
+		})
 	}
 }
 
@@ -391,7 +430,7 @@ func (a *app) flatten() {
 type item struct {
 	kind uint8
 	p    *pageState
-	row  int // itemRow: the index in a.rows
+	row  int // itemRow: the index in a.rows; see the kinds
 }
 
 const (
@@ -399,6 +438,9 @@ const (
 	itemDay
 	itemRow
 	itemEmpty
+	itemRefs     // "3 linked references"; row is the count
+	itemRefPage  // a page in the references; row is 0 linked, 1 unlinked
+	itemUnlinked // "Unlinked references", opening them; row is the count
 )
 
 func pick[T any](c bool, a, b T) T {
@@ -492,6 +534,12 @@ func (a *app) visible(p *pageState) bool {
 	if p == a.shown {
 		return true
 	}
+	a.flatten()
+	for _, r := range a.rows {
+		if r.p == p {
+			return true
+		}
+	}
 	if a.journal {
 		for _, d := range a.days {
 			if d == p {
@@ -533,6 +581,10 @@ func (a *app) edit(b *core.Block, caret int) {
 	caret = min(max(caret, 0), runeLen(b.Content))
 	if p := a.pageOf(b); p != nil {
 		a.cur = p
+	}
+	if a.cur != a.shown && !a.journal && a.kept[b] == nil { // stays in the references while edited
+		a.kept[b] = a.cur
+		a.version++
 	}
 	if a.editing != b {
 		a.ac, a.acShut = nil, ""
@@ -703,7 +755,7 @@ func (a *app) onKey(k ui.TextKey) bool {
 		a.edit(b, caret)
 		return true
 	case k.Key == ui.KeyBackspace && k.Mods == 0 && plain && caret == 0:
-		if i == 0 || b == a.zoom || a.rows[i-1].p != a.rows[i].p {
+		if i == 0 || b == a.zoom || a.rows[i-1].p != a.rows[i].p || r.ref && r.parent == nil {
 			return false
 		}
 		sync()
@@ -714,7 +766,7 @@ func (a *app) onKey(k ui.TextKey) bool {
 		}
 		return true
 	case k.Key == ui.KeyDelete && k.Mods == 0 && plain && caret == n:
-		if i+1 >= len(a.rows) || a.rows[i+1].p != a.rows[i].p {
+		if i+1 >= len(a.rows) || a.rows[i+1].p != a.rows[i].p || a.rows[i+1].ref && a.rows[i+1].parent == nil {
 			return false
 		}
 		sync()
@@ -953,7 +1005,9 @@ func (a *app) crossTo(t row, text string, caret int, up bool) {
 	if j := indexRune(lineRunes, '\n'); j >= 0 {
 		lineRunes = lineRunes[:j]
 	}
-	xs := advances(lineRunes, weightsOf(text)[start:start+len(lineRunes)])
+	size, _ := a.editFont()
+	tsize, _ := t.font()
+	xs := advances(lineRunes, weightsOf(text)[start:start+len(lineRunes)], size)
 	x := xs[col] - xs[starts[vr]]
 
 	target := []rune(t.b.Content)
@@ -970,7 +1024,7 @@ func (a *app) crossTo(t row, text string, caret int, up bool) {
 	if j := indexRune(target[lineStart:], '\n'); j >= 0 {
 		lineEnd = lineStart + j
 	}
-	txs := advances(target[lineStart:lineEnd], tw[lineStart:lineEnd])
+	txs := advances(target[lineStart:lineEnd], tw[lineStart:lineEnd], tsize)
 	trows := wrapRows(target[lineStart:lineEnd], txs, a.textWidth(t.depth))
 	from, to := trows[0], lineEnd-lineStart
 	if len(trows) > 1 {
@@ -1045,8 +1099,8 @@ func weightsOf(s string) []int {
 }
 
 // advances returns the x of every caret position in rs (len(rs)+1 of
-// them), shaping each run of one weight in Inter 15.
-func advances(rs []rune, weights []int) []float32 {
+// them), shaping each run of one weight in Inter at size.
+func advances(rs []rune, weights []int, size float32) []float32 {
 	xs := make([]float32, len(rs)+1)
 	var base float32
 	for s := 0; s < len(rs); {
@@ -1054,7 +1108,7 @@ func advances(rs []rune, weights []int) []float32 {
 		for e < len(rs) && weights[e] == weights[s] {
 			e++
 		}
-		glyphs := ui.Shape(string(rs[s:e]), ui.Font{Family: fontText, Size: 15, Weight: weights[s]})
+		glyphs := ui.Shape(string(rs[s:e]), ui.Font{Family: fontText, Size: size, Weight: weights[s]})
 		var width float32
 		for _, g := range glyphs {
 			for k := 0; k < max(g.Runes, 1) && s+g.Cluster+k < e; k++ {

@@ -1,0 +1,208 @@
+package main
+
+import (
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"grove/core"
+)
+
+// refGroup is one page's blocks in the shown page's references: each
+// shows with what is under it.
+type refGroup struct {
+	p      *pageState
+	blocks []*core.Block
+}
+
+// references lists the shown page's references as flatten builds them:
+// the linked ones by page, then the unlinked ones, which are made only
+// once opened. Blocks edited there since the page was shown stay, so
+// an edit that takes the link out does not take the block away under
+// the caret.
+func (a *app) references(add func(section int, g refGroup)) {
+	t := a.shown
+	name := strings.ToLower(t.name)
+	a.refsGen = a.g.gen
+
+	var pages []*pageState
+	for p := range a.g.linked[name] {
+		pages = append(pages, p)
+	}
+	pages = a.withKept(pages)
+	groups, n := a.refGroups(pages, func(b *core.Block) bool {
+		return refersTo(b.PageRefs, name)
+	})
+	if n > 0 || len(groups) > 0 {
+		a.items = append(a.items, item{kind: itemRefs, p: t, row: n})
+		for _, g := range groups {
+			add(0, g)
+		}
+	}
+
+	if !a.unlinkedOpen {
+		a.items = append(a.items, item{kind: itemUnlinked, p: t, row: -1})
+		return
+	}
+	groups, n = a.refGroups(a.withKept(a.mentioning(name)), func(b *core.Block) bool {
+		return !refersTo(b.PageRefs, name) && strings.Contains(strings.ToLower(b.Content), name)
+	})
+	a.items = append(a.items, item{kind: itemUnlinked, p: t, row: n})
+	for _, g := range groups {
+		add(1, g)
+	}
+}
+
+// refGroups finds, on each page but the shown one, the blocks that match
+// (and the kept ones), not looking under a block found: it shows with
+// its children. n counts the matches.
+func (a *app) refGroups(pages []*pageState, match func(*core.Block) bool) (groups []refGroup, n int) {
+	sortPages(pages)
+	for _, p := range pages {
+		if p == a.shown {
+			continue
+		}
+		var bs []*core.Block
+		var find func([]*core.Block)
+		find = func(blocks []*core.Block) {
+			for _, b := range blocks {
+				if b.Pre {
+					continue
+				}
+				m := match(b)
+				if m || a.kept[b] == p {
+					if m {
+						n++
+					}
+					bs = append(bs, b)
+					continue
+				}
+				find(b.Children)
+			}
+		}
+		find(p.doc.Blocks)
+		if len(bs) > 0 {
+			groups = append(groups, refGroup{p, bs})
+		}
+	}
+	return groups, n
+}
+
+// withKept adds the pages of kept blocks to pages.
+func (a *app) withKept(pages []*pageState) []*pageState {
+	have := map[*pageState]bool{}
+	for _, p := range pages {
+		have[p] = true
+	}
+	for _, p := range a.kept {
+		if !have[p] {
+			have[p] = true
+			pages = append(pages, p)
+		}
+	}
+	return pages
+}
+
+// mentioning lists the pages whose text holds name, for the unlinked
+// references: the one scan of the graph, made again only when the index
+// changes.
+func (a *app) mentioning(name string) []*pageState {
+	key := name + "|" + strconv.Itoa(a.g.gen)
+	if key == a.mentionsKey {
+		return append([]*pageState(nil), a.mentions...)
+	}
+	a.mentionsKey = key
+	a.mentions = a.mentions[:0]
+	for _, p := range a.g.byName {
+		found := false
+		walk(p.doc.Blocks, func(b *core.Block) {
+			if !found && strings.Contains(strings.ToLower(b.Content), name) {
+				found = true
+			}
+		})
+		if found {
+			a.mentions = append(a.mentions, p)
+		}
+	}
+	return append([]*pageState(nil), a.mentions...)
+}
+
+// sortPages orders pages as the sidebar does: journals newest first,
+// then pages by name.
+func sortPages(ps []*pageState) {
+	sort.Slice(ps, func(i, j int) bool {
+		a, b := ps[i], ps[j]
+		if a.journal() != b.journal() {
+			return a.journal()
+		}
+		if a.journal() {
+			return a.rel > b.rel
+		}
+		return strings.ToLower(a.name) < strings.ToLower(b.name)
+	})
+}
+
+func refersTo(refs []string, lower string) bool {
+	for _, r := range refs {
+		if strings.ToLower(r) == lower {
+			return true
+		}
+	}
+	return false
+}
+
+// refsLabel is a references section's label (DESIGN.md section 4): 12px
+// uppercase text/secondary over a full-width divider at 40%. The
+// unlinked one opens and closes its section.
+func (a *app) refsLabel(c *ui.Context, it item) {
+	th := a.th
+	var label string
+	switch {
+	case it.kind == itemRefs:
+		label = plural(it.row, "linked reference")
+	case it.row < 0:
+		label = "Unlinked references"
+	default:
+		label = plural(it.row, "unlinked reference")
+	}
+	top := float32(48)
+	if it.kind == itemUnlinked {
+		top = 32
+	}
+	col := ui.Column(c).Padding(top, rowRight, 8, 64).Gap(8)
+	col.Children(func() {
+		t := ui.Text(c, strings.ToUpper(label)).FontSize(12).FontWeight(500).LetterSpacing(0.48).TextColor(th.text2)
+		if it.kind == itemUnlinked {
+			t.Cursor(ui.CursorPointer)
+			if t.Hovered() {
+				t.TextColor(th.text)
+			}
+			if t.Clicked() {
+				a.unlinkedOpen = !a.unlinkedOpen
+				a.version++
+			}
+		}
+		ui.Box(c).Height(1).Background(th.divider.Alpha(0.4))
+	})
+}
+
+func plural(n int, s string) string {
+	if n == 1 {
+		return "1 " + s
+	}
+	return strconv.Itoa(n) + " " + s + "s"
+}
+
+// refPage names a page in the references, in link color; clicking it
+// opens the page.
+func (a *app) refPage(c *ui.Context, p *pageState) {
+	t := ui.Text(c, p.name).FontSize(14).FontWeight(500).LineHeight(1.4).TextColor(a.th.link).
+		Padding(16, rowRight, 4, 64).Cursor(ui.CursorPointer).
+		Label("From " + p.name)
+	if t.Clicked() {
+		a.goTo = &place{p: p}
+		c.Invalidate()
+	}
+}

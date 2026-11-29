@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -52,6 +53,8 @@ func (a *app) view(c *ui.Context) {
 	c.After(a.nextPoll.Sub(now))
 	if a.journal {
 		a.journalDays()
+	} else if a.zoom == nil && a.refsGen != a.g.gen { // a page changed: its references may have
+		a.version++
 	}
 	a.flatten()
 
@@ -91,6 +94,12 @@ func (a *app) view(c *ui.Context) {
 					return "day " + it.p.rel
 				case itemEmpty:
 					return "empty " + it.p.rel
+				case itemRefs:
+					return "refs"
+				case itemUnlinked:
+					return "unlinked"
+				case itemRefPage:
+					return "refpage " + strconv.Itoa(it.row) + " " + it.p.rel
 				}
 				return "header"
 			}
@@ -103,6 +112,10 @@ func (a *app) view(c *ui.Context) {
 					a.dayHeading(c, it.p, i == 0)
 				case itemEmpty:
 					a.emptyRow(c, it.p)
+				case itemRefs, itemUnlinked:
+					a.refsLabel(c, it)
+				case itemRefPage:
+					a.refPage(c, it.p)
 				default:
 					a.rowView(c, it.row)
 				}
@@ -280,6 +293,7 @@ func (a *app) rowView(c *ui.Context, i int) {
 	b := r.b
 	editing := a.editing == b
 	chosen := a.selected(i)
+	fs, lh := r.font()
 	line := ui.Row(c).AlignItems(ui.Start).
 		Padding(0, rowRight, rowGap, float32(rowLeft+24*r.depth))
 	hovered := line.Hovered()
@@ -288,7 +302,7 @@ func (a *app) rowView(c *ui.Context, i int) {
 			p.Fill(ui.Rect{X: rc.X + rowLeft + arrowW - 8, Y: rc.Y, W: rc.W - rowLeft - arrowW + 8 - rowRight + 8, H: rc.H}, th.selection, 0)
 		}
 		guide := th.divider.Alpha(0.4)
-		mid := rc.Y + lineH/2
+		mid := rc.Y + lh/2
 		for k, g := range r.guides {
 			x := rc.X + bulletX(k)
 			switch g {
@@ -309,7 +323,7 @@ func (a *app) rowView(c *ui.Context, i int) {
 		// block with children while its row is hovered; never on a leaf.
 		hasKids := len(b.Children) > 0 && b != a.zoom
 		showArrow := hasKids && (b.Collapsed || hovered)
-		arrow := ui.Box(c.Key("arrow")).Size(arrowW, lineH).Shrink(0)
+		arrow := ui.Box(c.Key("arrow")).Size(arrowW, lh).Shrink(0)
 		if hasKids {
 			collapsed := b.Collapsed
 			col := pick(arrow.Hovered(), th.text2, th.text3)
@@ -317,7 +331,7 @@ func (a *app) rowView(c *ui.Context, i int) {
 				if !showArrow {
 					return
 				}
-				cx, cy := rc.X+arrowW/2, rc.Y+lineH/2
+				cx, cy := rc.X+arrowW/2, rc.Y+lh/2
 				path := &ui.Path{}
 				if collapsed { // pointing right
 					path.MoveTo(cx-3, cy-5).LineTo(cx+4, cy).LineTo(cx-3, cy+5).Close()
@@ -344,9 +358,9 @@ func (a *app) rowView(c *ui.Context, i int) {
 				bulletColor = th.text2
 			}
 			ringed := b.Collapsed && len(b.Children) > 0 && b != a.zoom
-			dot := ui.Box(c.Key("bullet")).Size(bulletW, lineH).Shrink(0).Cursor(ui.CursorPointer).Label("Zoom in").
+			dot := ui.Box(c.Key("bullet")).Size(bulletW, lh).Shrink(0).Cursor(ui.CursorPointer).Label("Zoom in").
 				Draw(func(p *ui.Painter, rc ui.Rect) {
-					cx, cy := rc.X+bulletW/2, rc.Y+lineH/2
+					cx, cy := rc.X+bulletW/2, rc.Y+lh/2
 					if ringed { // a folded block: a 1.5px divider ring
 						p.Fill(ui.Rect{X: cx - 4.5, Y: cy - 4.5, W: 9, H: 9}, th.divider, 4.5)
 					}
@@ -366,9 +380,9 @@ func (a *app) rowView(c *ui.Context, i int) {
 				return
 			}
 			if m := marker(b.Content); m != "" {
-				a.checkbox(c, b, m)
+				a.checkbox(c, b, m, lh)
 			}
-			text, at, clicked := a.linkText(c, "text", b, restRuns(b.Content, th, a.g.resolve), 15, 1.5)
+			text, at, clicked := a.linkText(c, "text", b, restRuns(b.Content, th, a.g.resolve), fs, 1.5)
 			text.Grow(1)
 			a.dragSelect(text, b)
 			if clicked {
@@ -382,8 +396,9 @@ func (a *app) rowView(c *ui.Context, i int) {
 // dimmed (DESIGN.md section 3, Editing).
 func (a *app) input(c *ui.Context, b *core.Block) {
 	th := a.th
+	fs, _ := a.editFont()
 	in := ui.TextAreaBase(c.Key("edit"), &a.text).Bind(a.ref(b)).Label("block").
-		Lines(1, 1000).Grow(1).Font(fontText).FontSize(15).LineHeight(1.5).
+		Lines(1, 1000).Grow(1).Font(fontText).FontSize(fs).LineHeight(1.5).
 		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.selection).
 		TrackLines(&a.lines).OnTextKey(a.onKey).OnPaste(a.onPaste)
 	a.syncText(a.text)
@@ -414,11 +429,11 @@ type propID struct {
 
 // checkbox is DESIGN.md's 14px task box, radius 4; clicking it marks the
 // task done, or, done, back to TODO.
-func (a *app) checkbox(c *ui.Context, b *core.Block, m string) {
+func (a *app) checkbox(c *ui.Context, b *core.Block, m string, lh float32) {
 	th := a.th
-	box := ui.Box(c.Key("task")).Size(20, lineH).Shrink(0).Cursor(ui.CursorPointer).Label(m).
+	box := ui.Box(c.Key("task")).Size(20, lh).Shrink(0).Cursor(ui.CursorPointer).Label(m).
 		Draw(func(p *ui.Painter, rc ui.Rect) {
-			r := ui.Rect{X: rc.X, Y: rc.Y + (lineH-14)/2, W: 14, H: 14}
+			r := ui.Rect{X: rc.X, Y: rc.Y + (lh-14)/2, W: 14, H: 14}
 			white := ui.RGB(255, 255, 255)
 			switch m {
 			case "DONE":
