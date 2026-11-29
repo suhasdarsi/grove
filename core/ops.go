@@ -1,0 +1,346 @@
+package core
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Op is one structural edit, as described in SPEC.md's CLI contract: the
+// shape `apply` reads from its ops.json file.
+type Op struct {
+	Op      string `json:"op"`
+	At      []int  `json:"at"`
+	Offset  int    `json:"offset"`
+	Content string `json:"content"`
+}
+
+// ApplyOps runs ops against doc, in order, mutating it in place.
+func ApplyOps(doc *Document, ops []Op) error {
+	for _, op := range ops {
+		if err := applyOne(doc, op); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func applyOne(doc *Document, op Op) error {
+	switch op.Op {
+	case "indent":
+		return opIndent(doc, op.At)
+	case "outdent":
+		return opOutdent(doc, op.At)
+	case "move_up":
+		return opMove(doc, op.At, true)
+	case "move_down":
+		return opMove(doc, op.At, false)
+	case "split":
+		return opSplit(doc, op.At, op.Offset)
+	case "merge_prev":
+		return opMergePrev(doc, op.At)
+	case "delete":
+		return opDelete(doc, op.At)
+	case "toggle_collapse":
+		return opToggleCollapse(doc, op.At)
+	case "cycle_todo":
+		return opCycleTodo(doc, op.At)
+	case "set_content":
+		return opSetContent(doc, op.At, op.Content)
+	default:
+		return fmt.Errorf("unknown op %q", op.Op)
+	}
+}
+
+// locate finds the block at path, along with its parent (nil for a
+// top-level block), the slice of siblings it lives in, and its index there.
+func locate(doc *Document, path []int) (block *Block, parent *Block, siblings *[]*Block, idx int, ok bool) {
+	if len(path) == 0 {
+		return nil, nil, nil, 0, false
+	}
+	siblings = &doc.Blocks
+	for depth, i := range path {
+		if i < 0 || i >= len(*siblings) {
+			return nil, nil, nil, 0, false
+		}
+		block = (*siblings)[i]
+		idx = i
+		if depth < len(path)-1 {
+			parent = block
+			siblings = &parent.Children
+		}
+	}
+	return block, parent, siblings, idx, true
+}
+
+func insertAt(s []*Block, i int, b *Block) []*Block {
+	s = append(s, nil)
+	copy(s[i+1:], s[i:])
+	s[i] = b
+	return s
+}
+
+func removeAt(s []*Block, i int) []*Block {
+	return append(s[:i:i], s[i+1:]...)
+}
+
+func setCollapsed(b *Block, val bool) {
+	b.Collapsed = val
+	kept := make([][2]string, 0, len(b.Properties)+1)
+	for _, kv := range b.Properties {
+		if kv[0] != "collapsed" {
+			kept = append(kept, kv)
+		}
+	}
+	if val {
+		kept = append(kept, [2]string{"collapsed", "true"})
+	}
+	b.Properties = kept
+	b.edited = true
+}
+
+func recomputeDerived(b *Block) {
+	b.Marker = nil
+	b.Priority = ""
+	applyMarker(b)
+	b.PageRefs, b.BlockRefs = collectRefs(b.Content, b.Properties)
+}
+
+func newEditedBlock(content string) *Block {
+	b := newBlock()
+	b.Content = content
+	b.edited = true
+	recomputeDerived(b)
+	return b
+}
+
+func opIndent(doc *Document, at []int) error {
+	_, _, siblings, idx, ok := locate(doc, at)
+	if !ok {
+		return fmt.Errorf("no block at %v", at)
+	}
+	if idx == 0 {
+		return nil // no sibling above: nothing, per SPEC.md
+	}
+	block := (*siblings)[idx]
+	*siblings = removeAt(*siblings, idx)
+	prev := (*siblings)[idx-1]
+	if prev.Collapsed {
+		setCollapsed(prev, false)
+	}
+	prev.Children = append(prev.Children, block)
+	return nil
+}
+
+func opOutdent(doc *Document, at []int) error {
+	if len(at) < 2 {
+		return nil // a top-level block has no parent to outdent past
+	}
+	block, parent, siblings, idx, ok := locate(doc, at)
+	if !ok {
+		return fmt.Errorf("no block at %v", at)
+	}
+	following := append([]*Block{}, (*siblings)[idx+1:]...)
+	*siblings = (*siblings)[:idx]
+	block.Children = append(block.Children, following...)
+
+	grandSiblings, parentIdx, ok := siblingsOf(doc, at[:len(at)-1])
+	if !ok {
+		return fmt.Errorf("no parent at %v", at[:len(at)-1])
+	}
+	_ = parent
+	*grandSiblings = insertAt(*grandSiblings, parentIdx+1, block)
+	return nil
+}
+
+// siblingsOf is like locate but for a path that already names the block
+// whose containing slice and index are wanted.
+func siblingsOf(doc *Document, path []int) (*[]*Block, int, bool) {
+	_, _, siblings, idx, ok := locate(doc, path)
+	return siblings, idx, ok
+}
+
+func opMove(doc *Document, at []int, up bool) error {
+	_, parent, siblings, idx, ok := locate(doc, at)
+	if !ok {
+		return fmt.Errorf("no block at %v", at)
+	}
+	if up {
+		if idx > 0 {
+			(*siblings)[idx-1], (*siblings)[idx] = (*siblings)[idx], (*siblings)[idx-1]
+			return nil
+		}
+		if len(at) == 1 {
+			return nil // the first block of the page: nowhere to go
+		}
+		grandSiblings, parentIdx, ok := siblingsOf(doc, at[:len(at)-1])
+		if !ok || parentIdx == 0 {
+			return nil // the parent is also at the edge: stop (best effort)
+		}
+		uncle := (*grandSiblings)[parentIdx-1]
+		block := parent.Children[0]
+		parent.Children = parent.Children[1:]
+		uncle.Children = append(uncle.Children, block)
+		return nil
+	}
+	if idx < len(*siblings)-1 {
+		(*siblings)[idx], (*siblings)[idx+1] = (*siblings)[idx+1], (*siblings)[idx]
+		return nil
+	}
+	if len(at) == 1 {
+		return nil
+	}
+	grandSiblings, parentIdx, ok := siblingsOf(doc, at[:len(at)-1])
+	if !ok || parentIdx == len(*grandSiblings)-1 {
+		return nil
+	}
+	uncle := (*grandSiblings)[parentIdx+1]
+	last := len(parent.Children) - 1
+	block := parent.Children[last]
+	parent.Children = parent.Children[:last]
+	uncle.Children = insertAt(uncle.Children, 0, block)
+	return nil
+}
+
+func opSplit(doc *Document, at []int, offset int) error {
+	block, _, siblings, idx, ok := locate(doc, at)
+	if !ok {
+		return fmt.Errorf("no block at %v", at)
+	}
+	runes := []rune(block.Content)
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > len(runes) {
+		offset = len(runes)
+	}
+	if offset == 0 {
+		empty := newEditedBlock("")
+		*siblings = insertAt(*siblings, idx, empty)
+		return nil
+	}
+	before, after := string(runes[:offset]), string(runes[offset:])
+	block.Content = before
+	block.edited = true
+	recomputeDerived(block)
+	next := newEditedBlock(after)
+	if len(block.Children) > 0 && !block.Collapsed {
+		block.Children = insertAt(block.Children, 0, next)
+	} else {
+		*siblings = insertAt(*siblings, idx+1, next)
+	}
+	return nil
+}
+
+func lastVisibleDescendant(b *Block) *Block {
+	for !b.Collapsed && len(b.Children) > 0 {
+		b = b.Children[len(b.Children)-1]
+	}
+	return b
+}
+
+func opMergePrev(doc *Document, at []int) error {
+	block, parent, siblings, idx, ok := locate(doc, at)
+	if !ok {
+		return fmt.Errorf("no block at %v", at)
+	}
+	var target *Block
+	if idx > 0 {
+		target = lastVisibleDescendant((*siblings)[idx-1])
+	} else if parent != nil {
+		target = parent
+	} else {
+		return nil // the first block of the page: nothing above it
+	}
+	target.Content += block.Content
+	target.Properties = append(target.Properties, block.Properties...)
+	target.Children = append(target.Children, block.Children...)
+	target.edited = true
+	recomputeDerived(target)
+	*siblings = removeAt(*siblings, idx)
+	return nil
+}
+
+func opDelete(doc *Document, at []int) error {
+	_, _, siblings, idx, ok := locate(doc, at)
+	if !ok {
+		return fmt.Errorf("no block at %v", at)
+	}
+	*siblings = removeAt(*siblings, idx)
+	return nil
+}
+
+func opToggleCollapse(doc *Document, at []int) error {
+	block, _, _, _, ok := locate(doc, at)
+	if !ok {
+		return fmt.Errorf("no block at %v", at)
+	}
+	if len(block.Children) == 0 {
+		return nil // nothing to hide
+	}
+	setCollapsed(block, !block.Collapsed)
+	return nil
+}
+
+var cycleOrder = []string{"TODO", "DOING", "DONE"}
+
+func opCycleTodo(doc *Document, at []int) error {
+	block, _, _, _, ok := locate(doc, at)
+	if !ok {
+		return fmt.Errorf("no block at %v", at)
+	}
+	parts := strings.SplitN(block.Content, "\n", 2)
+	first := parts[0]
+
+	cur := ""
+	if block.Marker != nil {
+		cur = *block.Marker
+	}
+	next := ""
+	switch cur {
+	case "TODO":
+		next = "DOING"
+	case "DOING":
+		next = "DONE"
+	case "DONE":
+		next = ""
+	case "":
+		next = "TODO"
+	default:
+		next = "" // LATER, NOW, WAITING, CANCELED are not part of the cycle
+	}
+
+	if m := markerLine.FindStringSubmatchIndex(first); m != nil {
+		after := first[m[3]:]
+		if next == "" {
+			first = strings.TrimPrefix(after, " ")
+		} else {
+			first = next + after
+		}
+	} else if next != "" {
+		if first == "" {
+			first = next
+		} else {
+			first = next + " " + first
+		}
+	}
+
+	if len(parts) > 1 {
+		block.Content = first + "\n" + parts[1]
+	} else {
+		block.Content = first
+	}
+	block.edited = true
+	recomputeDerived(block)
+	return nil
+}
+
+func opSetContent(doc *Document, at []int, content string) error {
+	block, _, _, _, ok := locate(doc, at)
+	if !ok {
+		return fmt.Errorf("no block at %v", at)
+	}
+	block.Content = content
+	block.edited = true
+	recomputeDerived(block)
+	return nil
+}

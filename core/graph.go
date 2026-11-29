@@ -1,0 +1,316 @@
+package core
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+)
+
+// Page is one page of a graph: either backed by a real file (journal or
+// pages/*.md) or "virtual" — named by a reference but never written.
+type Page struct {
+	Name    string
+	Journal bool
+	Date    string // "" unless Journal
+	File    string // relative to the graph root; "" if HasFile is false
+	HasFile bool
+	Top     []*Block // the pre-block (if any) followed by the top-level blocks
+}
+
+// Graph is a loaded Logseq file graph.
+type Graph struct {
+	Dir     string
+	Pages   []*Page
+	ByLower map[string]*Page
+}
+
+type loadedFile struct {
+	sub     string
+	name    string
+	journal bool
+	doc     *Document
+	err     error
+}
+
+// LoadGraph reads every page under dir/journals and dir/pages.
+func LoadGraph(dir string) (*Graph, error) {
+	var jobs []loadedFile
+	for _, sub := range []string{"journals", "pages"} {
+		entries, err := os.ReadDir(filepath.Join(dir, sub))
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, err
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
+				continue
+			}
+			jobs = append(jobs, loadedFile{sub: sub, name: e.Name(), journal: sub == "journals"})
+		}
+	}
+	sort.Slice(jobs, func(i, j int) bool {
+		if jobs[i].sub != jobs[j].sub {
+			return jobs[i].sub < jobs[j].sub
+		}
+		return jobs[i].name < jobs[j].name
+	})
+
+	workers := runtime.NumCPU()
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > len(jobs) {
+		workers = len(jobs)
+	}
+	if workers > 0 {
+		idx := make(chan int)
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for i := range idx {
+					raw, err := os.ReadFile(filepath.Join(dir, jobs[i].sub, jobs[i].name))
+					if err != nil {
+						jobs[i].err = err
+						continue
+					}
+					jobs[i].doc = ParseBytes(raw)
+				}
+			}()
+		}
+		for i := range jobs {
+			idx <- i
+		}
+		close(idx)
+		wg.Wait()
+	}
+
+	g := &Graph{Dir: dir, ByLower: map[string]*Page{}}
+	for _, j := range jobs {
+		if j.err != nil {
+			return nil, fmt.Errorf("%s/%s: %w", j.sub, j.name, j.err)
+		}
+		var top []*Block
+		if j.doc.Pre != nil {
+			top = append(top, j.doc.Pre)
+		}
+		top = append(top, j.doc.Blocks...)
+
+		p := &Page{File: j.sub + "/" + j.name, HasFile: true, Top: top}
+		if j.journal {
+			date, name, err := journalFromFilename(j.name)
+			if err != nil {
+				return nil, fmt.Errorf("%s/%s: %w", j.sub, j.name, err)
+			}
+			p.Journal = true
+			p.Date = date
+			p.Name = name
+		} else {
+			p.Name = pageNameFromFilename(j.name)
+		}
+		g.Pages = append(g.Pages, p)
+		g.ByLower[strings.ToLower(p.Name)] = p
+	}
+
+	real := append([]*Page{}, g.Pages...)
+	for _, p := range real {
+		walkBlocks(p.Top, nil, func(_ []int, b *Block) {
+			for _, ref := range b.PageRefs {
+				key := strings.ToLower(ref)
+				if _, ok := g.ByLower[key]; !ok {
+					vp := &Page{Name: ref}
+					g.ByLower[key] = vp
+					g.Pages = append(g.Pages, vp)
+				}
+			}
+		})
+	}
+	return g, nil
+}
+
+// walkBlocks visits every block of blocks in document order (the pre-block
+// first, if present), passing each its path of indexes from the top.
+func walkBlocks(blocks []*Block, prefix []int, visit func(path []int, b *Block)) {
+	for i, b := range blocks {
+		path := make([]int, len(prefix)+1)
+		copy(path, prefix)
+		path[len(prefix)] = i
+		visit(path, b)
+		walkBlocks(b.Children, path, visit)
+	}
+}
+
+func countBlocks(blocks []*Block) int {
+	n := len(blocks)
+	for _, b := range blocks {
+		n += countBlocks(b.Children)
+	}
+	return n
+}
+
+func refersTo(refs []string, name string) bool {
+	lower := strings.ToLower(name)
+	for _, r := range refs {
+		if strings.ToLower(r) == lower {
+			return true
+		}
+	}
+	return false
+}
+
+// Ref is one block's hit for backlinks, unlinked, and search.
+type Ref struct {
+	Page    string `json:"page"`
+	Path    []int  `json:"path"`
+	Content string `json:"content"`
+}
+
+// Backlinks finds every block that names page as a page reference.
+func (g *Graph) Backlinks(page string) []Ref {
+	var out []Ref
+	for _, p := range g.Pages {
+		walkBlocks(p.Top, nil, func(path []int, b *Block) {
+			if refersTo(b.PageRefs, page) {
+				out = append(out, Ref{Page: p.Name, Path: path, Content: b.Content})
+			}
+		})
+	}
+	if out == nil {
+		out = []Ref{}
+	}
+	return out
+}
+
+// Unlinked finds every block that names page in plain text without it being
+// a page reference there.
+func (g *Graph) Unlinked(page string) []Ref {
+	var out []Ref
+	lower := strings.ToLower(page)
+	for _, p := range g.Pages {
+		walkBlocks(p.Top, nil, func(path []int, b *Block) {
+			if refersTo(b.PageRefs, page) {
+				return
+			}
+			if strings.Contains(strings.ToLower(b.Content), lower) {
+				out = append(out, Ref{Page: p.Name, Path: path, Content: b.Content})
+			}
+		})
+	}
+	if out == nil {
+		out = []Ref{}
+	}
+	return out
+}
+
+// Resolve finds the block with the given id.
+func (g *Graph) Resolve(id string) (*Ref, error) {
+	var found *Ref
+	for _, p := range g.Pages {
+		if found != nil {
+			break
+		}
+		walkBlocks(p.Top, nil, func(path []int, b *Block) {
+			if found != nil || b.ID != id {
+				return
+			}
+			found = &Ref{Page: p.Name, Path: path, Content: b.Content}
+		})
+	}
+	if found == nil {
+		return nil, fmt.Errorf("no block with id %q", id)
+	}
+	return found, nil
+}
+
+// SearchResult is grove search's output.
+type SearchResult struct {
+	Pages  []string `json:"pages"`
+	Blocks []Ref    `json:"blocks"`
+}
+
+// Search finds pages whose name contains query, and blocks whose content
+// contains it, case-insensitively.
+func (g *Graph) Search(query string) SearchResult {
+	lower := strings.ToLower(query)
+	res := SearchResult{Pages: []string{}, Blocks: []Ref{}}
+	for _, p := range g.Pages {
+		if strings.Contains(strings.ToLower(p.Name), lower) {
+			res.Pages = append(res.Pages, p.Name)
+		}
+	}
+	for _, p := range g.Pages {
+		walkBlocks(p.Top, nil, func(path []int, b *Block) {
+			if strings.Contains(strings.ToLower(b.Content), lower) {
+				res.Blocks = append(res.Blocks, Ref{Page: p.Name, Path: path, Content: b.Content})
+			}
+		})
+	}
+	return res
+}
+
+// Stats counts pages, blocks, and references across the whole graph.
+func (g *Graph) Stats() (pages, blocks, links int) {
+	pages = len(g.Pages)
+	for _, p := range g.Pages {
+		blocks += countBlocks(p.Top)
+		walkBlocks(p.Top, nil, func(_ []int, b *Block) {
+			links += len(b.PageRefs) + len(b.BlockRefs)
+		})
+	}
+	return pages, blocks, links
+}
+
+// Rename renames a page: its file (if any) and every reference to it, across
+// the whole graph, in place.
+func (g *Graph) Rename(oldName, newName string) error {
+	p, ok := g.ByLower[strings.ToLower(oldName)]
+	if !ok {
+		return fmt.Errorf("no such page %q", oldName)
+	}
+
+	var oldAbs, newAbs, newRel string
+	if p.HasFile {
+		oldAbs = filepath.Join(g.Dir, p.File)
+		if p.Journal {
+			newRel = p.File // a journal's filename is its date, not its name
+		} else {
+			newRel = "pages/" + pageFilenameFromName(newName)
+		}
+		newAbs = filepath.Join(g.Dir, newRel)
+	}
+
+	for _, other := range g.Pages {
+		if !other.HasFile {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(g.Dir, other.File))
+		if err != nil {
+			return err
+		}
+		rewritten := rewriteText(string(raw), oldName, newName)
+		isRenamed := other == p
+		if rewritten == string(raw) && !isRenamed {
+			continue
+		}
+		dest := filepath.Join(g.Dir, other.File)
+		if isRenamed {
+			dest = newAbs
+		}
+		if err := os.WriteFile(dest, []byte(rewritten), 0o644); err != nil {
+			return err
+		}
+	}
+	if p.HasFile && newAbs != oldAbs {
+		if err := os.Remove(oldAbs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
