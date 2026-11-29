@@ -142,7 +142,7 @@ func (a *app) search() {
 }
 
 // matchName ranks how name (lower case) matches q: 0 the same, 1 a
-// prefix, 2 inside it, 3 its characters in order; -1 no match. match is
+// prefix, 2 inside it, 3 its characters in order (three or more); -1 no match. match is
 // the runes that matched.
 func matchName(name, q string) (rank int, match []int) {
 	if i := strings.Index(name, q); i >= 0 {
@@ -163,7 +163,7 @@ func matchName(name, q string) (rank int, match []int) {
 			k++
 		}
 	}
-	if k < len(qr) || len(qr) < 2 {
+	if k < len(qr) || len(qr) < 3 { // two letters in order match too much
 		return -1, nil
 	}
 	return 3, match

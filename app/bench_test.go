@@ -46,6 +46,7 @@ func BenchmarkType5000(b *testing.B) {
 	}
 	defer a.closeAll()
 	tt := ui.NewTester(a.view, 1000, 700)
+	a.show(place{p: a.g.find("big")}) // the window opens on the journal
 	a.flatten()
 	if len(a.rows) != benchRows {
 		b.Fatalf("%d rows", len(a.rows))
