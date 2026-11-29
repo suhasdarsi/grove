@@ -30,7 +30,7 @@ func applyOne(doc *Document, op Op) error {
 		// before the first bullet: it is not part of the outline, so only
 		// its text can change (or it can be removed).
 		switch op.Op {
-		case "set_content", "delete":
+		case "set_content", "delete", "paste":
 		default:
 			return nil
 		}
@@ -56,6 +56,8 @@ func applyOne(doc *Document, op Op) error {
 		return opCycleTodo(doc, op.At)
 	case "set_content":
 		return opSetContent(doc, op.At, op.Content)
+	case "paste":
+		return opPaste(doc, op.At, op.Content)
 	default:
 		return fmt.Errorf("unknown op %q", op.Op)
 	}
@@ -81,6 +83,8 @@ func locate(doc *Document, path []int) (block *Block, parent *Block, siblings *[
 	}
 	return block, parent, siblings, idx, true
 }
+
+func errNoBlock(at []int) error { return fmt.Errorf("no block at %v", at) }
 
 func insertAt(s []*Block, i int, b *Block) []*Block {
 	s = append(s, nil)
@@ -276,13 +280,21 @@ func opMergePrev(doc *Document, at []int) error {
 	}
 	target.Content += block.Content
 	target.Properties = append(target.Properties, block.Properties...)
-	target.Children = append(target.Children, block.Children...)
 	if hasText(block.tail) {
 		target.tail = append(target.tail, block.tail...)
 	}
 	target.edited = true
 	recomputeDerived(target)
 	*siblings = removeAt(*siblings, idx)
+	if target == parent {
+		// merged into its parent: its children take its place, before
+		// its later siblings, so nothing changes order
+		for i, c := range block.Children {
+			*siblings = insertAt(*siblings, idx+i, c)
+		}
+	} else {
+		target.Children = append(target.Children, block.Children...)
+	}
 	return nil
 }
 

@@ -1,0 +1,1090 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/egoist/mygo/ui"
+
+	"grove/core"
+)
+
+// saveDelay is how long typing pauses before the page is written.
+const saveDelay = 400 * time.Millisecond
+
+// Guide line pieces a row draws for one ancestor level (DESIGN.md section
+// 3: from a parent's bullet down to its last child shown).
+const (
+	guideNone uint8 = iota
+	guideFull       // the line passes the whole row
+	guideEnd        // the line ends at this row's bullet: its last child
+)
+
+// row is one visible block of the outline as drawn: the block, its depth,
+// its parent (nil at the top), its guide pieces per ancestor level, and
+// whether it shows children.
+type row struct {
+	b      *core.Block
+	depth  int
+	parent *core.Block
+	guides []uint8
+	open   bool
+}
+
+// snapshot is one step of undo: the whole document (a deep copy, so every
+// node keeps its raw lines and the file stays lossless), and where the
+// caret and the zoom were.
+type snapshot struct {
+	doc   *core.Document
+	focus []int // the path of the block being edited, nil for none
+	caret int
+	zoom  []int
+}
+
+// app is the outliner. Every change to the page is a core op: the view
+// keeps no copy of the outline, only pointers into a.doc. The editing
+// approach is M0's: a virtualized list whose rows are styled text, except
+// the one block being edited, which is the only text input.
+type app struct {
+	dir     string
+	pages   []pageFile
+	page    pageFile
+	st      *store
+	doc     *core.Document
+	resolve func(string) string
+
+	// The visible rows, rebuilt when the structure changes (version).
+	version, rowsVersion int
+	rows                 []row
+	rowOf                map[*core.Block]int
+
+	ids    map[*core.Block]int // a stable key per block for the list
+	nextID int
+	refs   map[*core.Block]*ui.Ref
+
+	editing   *core.Block
+	text      string // the input's bound value
+	lines     ui.TextLines
+	anchor    int    // the input's selection, in runes, as last read
+	caret     int    //
+	caretText string // the text when anchor and caret were read
+	wantCaret int    // where to put the caret as the input appears, -1 none
+	typing    bool   // an undo step is open for the typing under way
+
+	undo, redo []snapshot
+
+	selAnchor, selHead *core.Block // several blocks chosen, nil for none
+	outline            ui.Ref      // takes the keys while blocks are chosen
+	zoom               *core.Block
+
+	dirty    bool // changed since the last save
+	changed  bool // changed since the last frame: restarts the save delay
+	saveAt   time.Time
+	nextPoll time.Time
+	notice   string
+
+	list    ui.ListState
+	noteW   float32                 // the outline's width, last frame
+	boxes   map[*core.Block]ui.Rect // each built row's bounds, last frame
+	drag    *core.Block             // the row a press started on
+	dragged bool                    // that press chose blocks
+	dragY   float32                 // the pointer's y in the window, while it does
+	th      *theme
+}
+
+func newApp(dir string) (*app, error) {
+	a := &app{dir: dir, wantCaret: -1, th: lightTheme}
+	a.pages = listPages(dir)
+	if len(a.pages) == 0 {
+		return nil, fmt.Errorf("%s: no pages", dir)
+	}
+	start := a.pages[0]
+	for _, p := range a.pages {
+		if p.rel == "pages/Welcome.md" {
+			start = p
+		}
+	}
+	if err := a.openPage(start); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+// openPage shows p, saving the page shown first.
+func (a *app) openPage(p pageFile) error {
+	if a.st != nil {
+		a.saveNow()
+		a.st.close()
+	}
+	st, data, err := openStore(filepath.Join(a.dir, filepath.FromSlash(p.rel)))
+	if err != nil {
+		return err
+	}
+	a.page, a.st = p, st
+	a.setDoc(core.ParseBytes(data))
+	a.undo, a.redo = nil, nil
+	a.zoom, a.editing, a.selAnchor, a.selHead = nil, nil, nil, nil
+	a.dirty, a.notice = false, ""
+	a.resolve = resolver(a.dir)
+	return nil
+}
+
+// setDoc replaces the document (opening, undo, reload): every block is a
+// new pointer, so the per-block maps start over.
+func (a *app) setDoc(doc *core.Document) {
+	a.doc = doc
+	a.ids = map[*core.Block]int{}
+	a.refs = map[*core.Block]*ui.Ref{}
+	a.boxes = map[*core.Block]ui.Rect{}
+	a.version++
+}
+
+// shutdown writes what is not saved yet and waits for it.
+func (a *app) shutdown() {
+	a.saveNow()
+	a.st.flush()
+}
+
+func (a *app) id(b *core.Block) int {
+	if id, ok := a.ids[b]; ok {
+		return id
+	}
+	a.nextID++
+	a.ids[b] = a.nextID
+	return a.nextID
+}
+
+func (a *app) ref(b *core.Block) *ui.Ref {
+	r := a.refs[b]
+	if r == nil {
+		r = new(ui.Ref)
+		a.refs[b] = r
+	}
+	return r
+}
+
+// flatten lists the visible rows: the outline, or the zoomed block and
+// what is under it, without the pre-block and without the children of
+// collapsed blocks.
+func (a *app) flatten() {
+	if a.rowsVersion == a.version && a.rows != nil {
+		return
+	}
+	a.rowsVersion = a.version
+	a.rows = a.rows[:0]
+	a.rowOf = make(map[*core.Block]int, len(a.rowOf))
+	var walk func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8)
+	walk = func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8) {
+		for i, b := range bs {
+			if b.Pre {
+				continue
+			}
+			own, desc := prefix, prefix
+			if depth > 0 {
+				last := i == len(bs)-1
+				own = append(append([]uint8(nil), prefix...), pick(last, guideEnd, guideFull))
+				desc = append(append([]uint8(nil), prefix...), pick(last, guideNone, guideFull))
+			}
+			open := len(b.Children) > 0 && (!b.Collapsed || b == a.zoom)
+			a.rowOf[b] = len(a.rows)
+			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open})
+			if open {
+				walk(b.Children, b, depth+1, desc)
+			}
+		}
+	}
+	if a.zoom != nil {
+		walk([]*core.Block{a.zoom}, nil, 0, nil)
+	} else {
+		walk(a.doc.Blocks, nil, 0, nil)
+	}
+}
+
+func pick[T any](c bool, a, b T) T {
+	if c {
+		return a
+	}
+	return b
+}
+
+func runeLen(s string) int { return utf8.RuneCountInString(s) }
+
+func (a *app) path(b *core.Block) []int {
+	if b == nil {
+		return nil
+	}
+	return a.doc.PathOf(b)
+}
+
+func (a *app) current() snapshot {
+	return snapshot{doc: a.doc, focus: a.path(a.editing), caret: a.caret, zoom: a.path(a.zoom)}
+}
+
+func (a *app) pushUndo() {
+	s := a.current()
+	s.doc = a.doc.Clone()
+	a.undo = append(a.undo, s)
+	a.redo = nil
+}
+
+// change runs fn, which changes a.doc through core ops, as one step of
+// undo. A change that leaves the file's bytes as they were (an indent with
+// nothing above, a move at the edge) is no step and no save.
+func (a *app) change(fn func() error) bool {
+	a.typing = false
+	a.pushUndo()
+	before := a.undo[len(a.undo)-1].doc
+	if err := fn(); err != nil {
+		a.restore(a.undo[len(a.undo)-1])
+		a.undo = a.undo[:len(a.undo)-1]
+		a.notice = "That edit failed: " + err.Error()
+		return false
+	}
+	if bytes.Equal(core.Serialize(before), core.Serialize(a.doc)) {
+		a.undo = a.undo[:len(a.undo)-1]
+		return false
+	}
+	a.touch()
+	return true
+}
+
+// do applies ops as one step of undo.
+func (a *app) do(ops ...core.Op) bool {
+	return a.change(func() error { return core.ApplyOps(a.doc, ops) })
+}
+
+// touch marks the page changed: the rows are rebuilt and a save is due.
+func (a *app) touch() {
+	a.version++
+	a.dirty, a.changed = true, true
+}
+
+func (a *app) restore(s snapshot) {
+	a.setDoc(s.doc)
+	a.zoom = a.doc.At(s.zoom)
+	a.selAnchor, a.selHead = nil, nil
+	a.editing = nil
+	if b := a.doc.At(s.focus); b != nil {
+		a.edit(b, s.caret)
+	}
+	a.typing = false
+	a.dirty, a.changed = true, true
+}
+
+func (a *app) undoStep() {
+	if len(a.undo) == 0 {
+		return
+	}
+	s := a.undo[len(a.undo)-1]
+	a.undo = a.undo[:len(a.undo)-1]
+	a.redo = append(a.redo, a.current())
+	a.restore(s)
+}
+
+func (a *app) redoStep() {
+	if len(a.redo) == 0 {
+		return
+	}
+	s := a.redo[len(a.redo)-1]
+	a.redo = a.redo[:len(a.redo)-1]
+	a.undo = append(a.undo, a.current())
+	a.restore(s)
+}
+
+// edit makes b the block being edited, with its caret at caret runes.
+func (a *app) edit(b *core.Block, caret int) {
+	if b == nil {
+		return
+	}
+	if a.editing != b {
+		a.typing = false
+	}
+	caret = min(max(caret, 0), runeLen(b.Content))
+	a.editing = b
+	a.text = b.Content
+	a.caretText = b.Content
+	a.anchor, a.caret, a.wantCaret = caret, caret, caret
+	a.selAnchor, a.selHead = nil, nil
+	a.ref(b).Focus()
+}
+
+// stopEditing ends editing; the keyboard goes to the outline.
+func (a *app) stopEditing() {
+	a.editing = nil
+	a.typing = false
+	a.outline.Focus()
+}
+
+// syncText makes the edited block's content the input's text: typing is a
+// set_content op, one step of undo per run of typing in one block.
+func (a *app) syncText(text string) {
+	b := a.editing
+	if b == nil || text == b.Content {
+		return
+	}
+	if !a.typing {
+		a.pushUndo()
+		a.typing = true
+	}
+	if err := core.ApplyOps(a.doc, []core.Op{{Op: "set_content", At: a.path(b), Content: text}}); err != nil {
+		a.notice = "That edit failed: " + err.Error()
+		return
+	}
+	a.dirty, a.changed = true, true
+}
+
+// selection returns the chosen rows, lo to hi, when blocks are chosen.
+func (a *app) selection() (lo, hi int, ok bool) {
+	if a.selAnchor == nil {
+		return 0, 0, false
+	}
+	a.flatten()
+	i, ok1 := a.rowOf[a.selAnchor]
+	j, ok2 := a.rowOf[a.selHead]
+	if !ok1 || !ok2 {
+		return 0, 0, false
+	}
+	return min(i, j), max(i, j), true
+}
+
+func (a *app) selected(i int) bool {
+	lo, hi, ok := a.selection()
+	return ok && i >= lo && i <= hi
+}
+
+// tops are the chosen blocks whose parent is not chosen too, in order:
+// what a structural op on the selection moves (their children go along).
+func (a *app) tops() []*core.Block {
+	lo, hi, ok := a.selection()
+	if !ok {
+		return nil
+	}
+	var out []*core.Block
+	for i := lo; i <= hi; i++ {
+		r := a.rows[i]
+		if p, ok := a.rowOf[r.parent]; r.parent != nil && ok && p >= lo && p <= hi {
+			continue
+		}
+		out = append(out, r.b)
+	}
+	return out
+}
+
+func (a *app) choose(anchor, head *core.Block) {
+	if a.editing != nil {
+		a.stopEditing()
+	}
+	a.selAnchor, a.selHead = anchor, head
+	a.outline.Focus()
+}
+
+// --- Structural edits on the edited block -------------------------------
+
+// caretFor returns the input's selection for the text a key came with.
+// The key handler runs between frames, where the input's selection cannot
+// be read: the last frame's is used, moved by however much was typed
+// since (typing is at the caret).
+func (a *app) caretFor(text string) (anchor, caret int) {
+	if text == a.caretText {
+		return a.anchor, a.caret
+	}
+	c := min(max(a.caret+runeLen(text)-runeLen(a.caretText), 0), runeLen(text))
+	return c, c
+}
+
+func (a *app) onKey(k ui.TextKey) bool {
+	b := a.editing
+	if b == nil {
+		return false
+	}
+	text := k.Text()
+	anchor, caret := a.caretFor(text)
+	a.caret = caret
+	plain := anchor == caret
+	n := runeLen(text)
+	a.flatten()
+	i, inView := a.rowOf[b]
+	if !inView {
+		return false
+	}
+	r := a.rows[i]
+	// The structural keys act on the block as typed so far.
+	sync := func() { a.syncText(text) }
+	cmd := ui.Cmd
+
+	switch {
+	case k.Key == ui.KeyEnter && k.Mods == 0:
+		sync()
+		return a.enter(r, caret)
+	case k.Key == ui.KeyEnter && k.Mods == cmd:
+		sync()
+		before := runeLen(b.Content)
+		if a.do(core.Op{Op: "cycle_todo", At: a.path(b)}) {
+			a.text, a.caretText = b.Content, b.Content
+			k.SetText(b.Content)
+			c := max(caret+runeLen(b.Content)-before, 0)
+			a.anchor, a.caret, a.wantCaret = c, c, c
+		}
+		return true
+	case k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift):
+		sync()
+		if k.Mods == 0 {
+			if b != a.zoom {
+				a.do(core.Op{Op: "indent", At: a.path(b)})
+			}
+		} else if r.parent != nil && r.parent != a.zoom {
+			a.do(core.Op{Op: "outdent", At: a.path(b)})
+		}
+		a.edit(b, caret)
+		return true
+	case (k.Key == ui.KeyUp || k.Key == ui.KeyDown) && k.Mods == ui.Alt|ui.Shift:
+		sync()
+		a.move(b, k.Key == ui.KeyUp)
+		a.edit(b, caret)
+		return true
+	case k.Key == ui.KeyBackspace && k.Mods == 0 && plain && caret == 0:
+		if i == 0 || b == a.zoom {
+			return false
+		}
+		sync()
+		target := a.rows[i-1].b
+		at := runeLen(target.Content)
+		if a.do(core.Op{Op: "merge_prev", At: a.path(b)}) {
+			a.edit(target, at)
+		}
+		return true
+	case k.Key == ui.KeyDelete && k.Mods == 0 && plain && caret == n:
+		if i+1 >= len(a.rows) {
+			return false
+		}
+		sync()
+		next := a.rows[i+1].b
+		if a.do(core.Op{Op: "merge_prev", At: a.path(next)}) {
+			a.text, a.caretText = b.Content, b.Content
+			k.SetText(b.Content)
+			a.edit(b, caret)
+		}
+		return true
+	case k.Key == ui.KeyUp && (k.Mods == 0 || k.Mods == ui.Shift):
+		if !a.onFirstRow(text, caret) {
+			return false
+		}
+		sync()
+		if k.Mods == ui.Shift {
+			a.choose(b, b)
+			return true
+		}
+		if i == 0 {
+			return false
+		}
+		a.crossTo(a.rows[i-1], text, caret, true)
+		return true
+	case k.Key == ui.KeyDown && (k.Mods == 0 || k.Mods == ui.Shift):
+		if !a.onLastRow(text, caret) {
+			return false
+		}
+		sync()
+		if k.Mods == ui.Shift {
+			a.choose(b, b)
+			return true
+		}
+		if i+1 >= len(a.rows) {
+			return false
+		}
+		a.crossTo(a.rows[i+1], text, caret, false)
+		return true
+	case k.Key == ui.KeyLeft && k.Mods == 0 && plain && caret == 0 && i > 0:
+		sync()
+		p := a.rows[i-1].b
+		a.edit(p, runeLen(p.Content))
+		return true
+	case k.Key == ui.KeyRight && k.Mods == 0 && plain && caret == n && i+1 < len(a.rows):
+		sync()
+		a.edit(a.rows[i+1].b, 0)
+		return true
+	case k.Key == ui.KeyEscape && k.Mods == 0:
+		sync()
+		a.choose(b, b)
+		return true
+	case k.Key == ui.KeyPeriod && k.Mods == cmd:
+		sync()
+		a.zoomTo(b)
+		return true
+	case k.Key == ui.KeyComma && k.Mods == cmd:
+		sync()
+		a.zoomOut()
+		return true
+	case k.Key == ui.KeyUp && k.Mods == cmd:
+		sync()
+		if len(b.Children) > 0 && !b.Collapsed {
+			a.do(core.Op{Op: "toggle_collapse", At: a.path(b)})
+		}
+		return true
+	case k.Key == ui.KeyDown && k.Mods == cmd:
+		sync()
+		if b.Collapsed {
+			a.do(core.Op{Op: "toggle_collapse", At: a.path(b)})
+		}
+		return true
+	case k.Key == ui.KeyZ && (k.Mods == cmd || k.Mods == cmd|ui.Shift):
+		sync()
+		if k.Mods == cmd {
+			a.undoStep()
+		} else {
+			a.redoStep()
+		}
+		return true
+	}
+	return false
+}
+
+// enter is Enter in the edited block (Logseq's rules as far as known):
+//   - an empty last child with no children outdents;
+//   - at the start of a block with text, an empty block goes above and the
+//     caret stays;
+//   - otherwise the block splits at the caret and the caret goes to the new
+//     block: the first child when the block shows children, else the next
+//     sibling.
+func (a *app) enter(r row, caret int) bool {
+	b := r.b
+	switch {
+	case b.Content == "" && r.parent != nil && r.parent != a.zoom && len(b.Children) == 0 &&
+		r.parent.Children[len(r.parent.Children)-1] == b:
+		a.do(core.Op{Op: "outdent", At: a.path(b)})
+		a.edit(b, 0)
+	case caret == 0 && b.Content != "":
+		a.do(core.Op{Op: "split", At: a.path(b), Offset: 0})
+		a.edit(b, 0)
+	default:
+		p := a.path(b)
+		zoomed := b == a.zoom && len(b.Children) == 0
+		if !a.change(func() error {
+			ops := []core.Op{{Op: "split", At: p, Offset: caret}}
+			if zoomed { // the zoomed block's new block is its child
+				q := append(append([]int(nil), p[:len(p)-1]...), p[len(p)-1]+1)
+				ops = append(ops, core.Op{Op: "indent", At: q})
+			}
+			return core.ApplyOps(a.doc, ops)
+		}) {
+			return true
+		}
+		var next *core.Block
+		if len(b.Children) > 0 && (!b.Collapsed || b == a.zoom) {
+			next = b.Children[0]
+		} else {
+			next = a.doc.At(append(append([]int(nil), p[:len(p)-1]...), p[len(p)-1]+1))
+		}
+		a.edit(next, 0)
+	}
+	return true
+}
+
+// move moves b up or down among its siblings (core's move_up/move_down,
+// which go past the parent's edge into its neighbour), never out of the
+// zoomed block.
+func (a *app) move(b *core.Block, up bool) {
+	if b == a.zoom {
+		return
+	}
+	if a.zoom != nil {
+		if p := a.parentOf(b); p == a.zoom {
+			s := a.zoom.Children
+			if up && s[0] == b || !up && s[len(s)-1] == b {
+				return
+			}
+		}
+	}
+	a.do(core.Op{Op: pick(up, "move_up", "move_down"), At: a.path(b)})
+}
+
+func (a *app) parentOf(b *core.Block) *core.Block {
+	p := a.path(b)
+	if len(p) < 2 {
+		return nil
+	}
+	return a.doc.At(p[:len(p)-1])
+}
+
+func (a *app) zoomTo(b *core.Block) {
+	a.zoom = b
+	a.version++
+	a.list.ScrollTo(0, ui.Start)
+}
+
+func (a *app) zoomOut() {
+	if a.zoom == nil {
+		return
+	}
+	a.zoom = a.parentOf(a.zoom)
+	a.version++
+}
+
+// --- The caret across blocks ---------------------------------------------
+
+// rowStarts returns where the visual rows of logical line i of the edited
+// block start, in runes from the line's start, as the input laid it out.
+func (a *app) rowStarts(line int) []int {
+	if rs := a.lines.Rows(line); len(rs) > 0 {
+		return rs
+	}
+	return []int{0}
+}
+
+// lineOf returns the logical line holding caret, where it starts, and the
+// caret's column in it.
+func lineOf(text []rune, caret int) (line, start, col int) {
+	caret = min(max(caret, 0), len(text))
+	for i := 0; i < caret; i++ {
+		if text[i] == '\n' {
+			line++
+			start = i + 1
+		}
+	}
+	return line, start, caret - start
+}
+
+func visualRow(starts []int, col int) int {
+	for k := len(starts) - 1; k >= 0; k-- {
+		if col >= starts[k] {
+			return k
+		}
+	}
+	return 0
+}
+
+func (a *app) onFirstRow(text string, caret int) bool {
+	line, _, col := lineOf([]rune(text), caret)
+	return line == 0 && visualRow(a.rowStarts(0), col) == 0
+}
+
+func (a *app) onLastRow(text string, caret int) bool {
+	line, _, col := lineOf([]rune(text), caret)
+	starts := a.rowStarts(line)
+	return line == strings.Count(text, "\n") && visualRow(starts, col) == len(starts)-1
+}
+
+// crossTo moves the caret from the edited block into the row above (up)
+// or below, keeping its horizontal position: the caret's x in its visual
+// row is measured by shaping the text in Inter 15 at each run's weight
+// (as the input draws it, bold at 600, links and tags at 500), and the
+// caret lands at the nearest x in the target's last visual row (up) or
+// first (down). The target is not laid out as an input yet, so its rows
+// are found by greedy word wrap at the input's width.
+func (a *app) crossTo(t row, text string, caret int, up bool) {
+	rs := []rune(text)
+	line, start, col := lineOf(rs, caret)
+	starts := a.rowStarts(line)
+	vr := visualRow(starts, col)
+	lineRunes := rs[start:]
+	if j := indexRune(lineRunes, '\n'); j >= 0 {
+		lineRunes = lineRunes[:j]
+	}
+	xs := advances(lineRunes, weightsOf(text)[start:start+len(lineRunes)])
+	x := xs[col] - xs[starts[vr]]
+
+	target := []rune(t.b.Content)
+	tw := weightsOf(t.b.Content)
+	lineStart := 0
+	if up {
+		for i, ch := range target {
+			if ch == '\n' {
+				lineStart = i + 1
+			}
+		}
+	}
+	lineEnd := len(target)
+	if j := indexRune(target[lineStart:], '\n'); j >= 0 {
+		lineEnd = lineStart + j
+	}
+	txs := advances(target[lineStart:lineEnd], tw[lineStart:lineEnd])
+	trows := wrapRows(target[lineStart:lineEnd], txs, a.textWidth(t.depth))
+	from, to := trows[0], lineEnd-lineStart
+	if len(trows) > 1 {
+		if up {
+			from = trows[len(trows)-1]
+		} else {
+			to = trows[1]
+		}
+	}
+	best := from
+	for k := from; k <= to; k++ {
+		if abs(txs[k]-txs[from]-x) < abs(txs[best]-txs[from]-x) {
+			best = k
+		}
+	}
+	if !up && len(trows) > 1 && best == to && to > from {
+		best = to - 1 // the end of a wrapped row is the next row's start
+	}
+	a.edit(t.b, lineStart+best)
+}
+
+func indexRune(rs []rune, r rune) int {
+	for i, c := range rs {
+		if c == r {
+			return i
+		}
+	}
+	return -1
+}
+
+func abs(f float32) float32 {
+	if f < 0 {
+		return -f
+	}
+	return f
+}
+
+// textWidth is the width of a block's text at depth while it is edited:
+// the outline's width less the row's indent, arrow, bullet and margins
+// (see rowView).
+func (a *app) textWidth(depth int) float32 {
+	w := a.noteW - float32(rowLeft+arrowW+bulletW+bulletGap+rowRight+24*depth)
+	if w <= 0 {
+		return 1e9
+	}
+	return w
+}
+
+// weightsOf gives the weight each rune of a block's Markdown is drawn at
+// while it is edited (editRanges).
+func weightsOf(s string) []int {
+	w := make([]int, runeLen(s))
+	for i := range w {
+		w[i] = 400
+	}
+	for _, t := range tokenize(s) {
+		weight := 400
+		switch t.kind {
+		case tokBold:
+			weight = 600
+		case tokLink, tokTag, tokMarker:
+			weight = 500
+		}
+		for i := t.start; i < t.end && i < len(w); i++ {
+			w[i] = weight
+		}
+	}
+	return w
+}
+
+// advances returns the x of every caret position in rs (len(rs)+1 of
+// them), shaping each run of one weight in Inter 15.
+func advances(rs []rune, weights []int) []float32 {
+	xs := make([]float32, len(rs)+1)
+	var base float32
+	for s := 0; s < len(rs); {
+		e := s + 1
+		for e < len(rs) && weights[e] == weights[s] {
+			e++
+		}
+		glyphs := ui.Shape(string(rs[s:e]), ui.Font{Family: fontText, Size: 15, Weight: weights[s]})
+		var width float32
+		for _, g := range glyphs {
+			for k := 0; k < max(g.Runes, 1) && s+g.Cluster+k < e; k++ {
+				xs[s+g.Cluster+k] = base + g.X
+			}
+			width = max(width, g.X+g.Advance)
+		}
+		base += width
+		s = e
+	}
+	xs[len(rs)] = base
+	// positions inside a ligature or lost by shaping keep the x before them
+	for i := 1; i < len(rs); i++ {
+		if xs[i] < xs[i-1] {
+			xs[i] = xs[i-1]
+		}
+	}
+	return xs
+}
+
+// wrapRows breaks a line whose caret positions are at xs into rows no
+// wider than width, at spaces where it can: where each row starts.
+func wrapRows(rs []rune, xs []float32, width float32) []int {
+	starts := []int{0}
+	start, space := 0, -1
+	for i := 0; i < len(rs); i++ {
+		if rs[i] == ' ' {
+			space = i
+		}
+		if xs[i+1]-xs[start] > width && i > start {
+			next := i
+			if space >= start {
+				next = space + 1
+			}
+			if next <= start {
+				next = i
+			}
+			starts = append(starts, next)
+			start, space = next, -1
+		}
+	}
+	return starts
+}
+
+// --- Clipboard ----------------------------------------------------------
+
+// isOutline reports whether pasted text is an outline (it has a "- "
+// bullet line), which pastes as blocks; other text pastes into the block.
+func isOutline(s string) bool {
+	for _, ln := range strings.Split(s, "\n") {
+		t := strings.TrimLeft(strings.TrimSuffix(ln, "\r"), " \t")
+		if t == "-" || strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "-\t") {
+			return true
+		}
+	}
+	return false
+}
+
+// onPaste pastes an outline after the edited block as its siblings (in
+// place of it when it is empty), and edits the end of the last block
+// pasted.
+func (a *app) onPaste(text string) bool {
+	b := a.editing
+	if b == nil || !isOutline(text) {
+		return false
+	}
+	return a.pasteAfter(b, text, b.Content == "" && len(b.Children) == 0)
+}
+
+func (a *app) pasteAfter(b *core.Block, text string, replace bool) bool {
+	p := a.path(b)
+	count := 0
+	if !a.change(func() error {
+		before := len(a.siblings(p))
+		ops := []core.Op{{Op: "paste", At: p, Content: text}}
+		if err := core.ApplyOps(a.doc, ops); err != nil {
+			return err
+		}
+		count = len(a.siblings(p)) - before
+		if replace {
+			return core.ApplyOps(a.doc, []core.Op{{Op: "delete", At: p}})
+		}
+		return nil
+	}) {
+		return true
+	}
+	last := p[len(p)-1] + count
+	if replace {
+		last--
+	}
+	q := append(append([]int(nil), p[:len(p)-1]...), last)
+	if lb := a.doc.At(q); lb != nil {
+		for len(lb.Children) > 0 && !lb.Collapsed {
+			lb = lb.Children[len(lb.Children)-1]
+		}
+		a.edit(lb, runeLen(lb.Content))
+	}
+	return true
+}
+
+func (a *app) siblings(p []int) []*core.Block {
+	if len(p) <= 1 {
+		return a.doc.Blocks
+	}
+	if parent := a.doc.At(p[:len(p)-1]); parent != nil {
+		return parent.Children
+	}
+	return nil
+}
+
+// --- Several blocks chosen ----------------------------------------------
+
+func (a *app) deleteChosen() {
+	tops := a.tops()
+	if len(tops) == 0 {
+		return
+	}
+	lo, _, _ := a.selection()
+	var ops []core.Op
+	for i := len(tops) - 1; i >= 0; i-- { // later first: earlier paths hold
+		ops = append(ops, core.Op{Op: "delete", At: a.path(tops[i])})
+	}
+	if a.zoom != nil && tops[0] == a.zoom {
+		a.zoom = a.parentOf(a.zoom)
+	}
+	a.selAnchor, a.selHead = nil, nil
+	a.do(ops...)
+	a.flatten()
+	if len(a.rows) > 0 {
+		b := a.rows[max(lo-1, 0)].b
+		a.choose(b, b)
+	}
+}
+
+// indentChosen indents the chosen blocks under the block above the first,
+// in order; nothing moves when the first has no sibling above it.
+func (a *app) indentChosen() {
+	tops := a.tops()
+	if len(tops) == 0 || tops[0] == a.zoom {
+		return
+	}
+	if p := a.path(tops[0]); p[len(p)-1] == 0 || a.doc.At(append(append([]int(nil), p[:len(p)-1]...), p[len(p)-1]-1)).Pre {
+		return
+	}
+	a.change(func() error {
+		for _, b := range tops {
+			if err := core.ApplyOps(a.doc, []core.Op{{Op: "indent", At: a.path(b)}}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// outdentChosen outdents them, last first, so they land after their old
+// parent in their order (each block's later siblings become its children,
+// as one block's outdent does).
+func (a *app) outdentChosen() {
+	tops := a.tops()
+	a.change(func() error {
+		for i := len(tops) - 1; i >= 0; i-- {
+			p := a.path(tops[i])
+			if len(p) < 2 || a.doc.At(p[:len(p)-1]) == a.zoom {
+				continue
+			}
+			if err := core.ApplyOps(a.doc, []core.Op{{Op: "outdent", At: p}}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// moveChosen moves the chosen blocks up or down together, when they are
+// siblings.
+func (a *app) moveChosen(up bool) {
+	tops := a.tops()
+	if len(tops) == 0 {
+		return
+	}
+	parent := a.parentOf(tops[0])
+	for _, b := range tops {
+		if a.parentOf(b) != parent || b == a.zoom {
+			return
+		}
+	}
+	sib := a.siblings(a.path(tops[0]))
+	if parent == a.zoom && a.zoom != nil && (up && sib[0] == tops[0] || !up && sib[len(sib)-1] == tops[len(tops)-1]) {
+		return
+	}
+	a.change(func() error {
+		for k := range tops {
+			b := tops[k]
+			if !up {
+				b = tops[len(tops)-1-k]
+			}
+			if err := core.ApplyOps(a.doc, []core.Op{{Op: pick(up, "move_up", "move_down"), At: a.path(b)}}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// chosenMarkdown is the chosen blocks as an indented Markdown outline.
+func (a *app) chosenMarkdown() string { return core.Markdown(a.tops()) }
+
+// selectionKeys handles the keys while blocks are chosen; el is the
+// outline, which has the keyboard then.
+func (a *app) selectionKeys(c *ui.Context, el ui.Element) {
+	lo, hi, ok := a.selection()
+	cmd := ui.Cmd
+	switch {
+	case !ok:
+		if el.Shortcut(cmd, ui.KeyZ) {
+			a.undoStep()
+		} else if el.Shortcut(cmd|ui.Shift, ui.KeyZ) {
+			a.redoStep()
+		}
+		return
+	case el.Shortcut(ui.Shift, ui.KeyUp):
+		if i := a.rowOf[a.selHead]; i > 0 {
+			a.selHead = a.rows[i-1].b
+		}
+	case el.Shortcut(ui.Shift, ui.KeyDown):
+		if i := a.rowOf[a.selHead]; i+1 < len(a.rows) {
+			a.selHead = a.rows[i+1].b
+		}
+	case el.Shortcut(0, ui.KeyUp):
+		b := a.rows[max(lo-1, 0)].b
+		a.choose(b, b)
+	case el.Shortcut(0, ui.KeyDown):
+		b := a.rows[min(hi+1, len(a.rows)-1)].b
+		a.choose(b, b)
+	case el.Shortcut(ui.Alt|ui.Shift, ui.KeyUp):
+		a.moveChosen(true)
+	case el.Shortcut(ui.Alt|ui.Shift, ui.KeyDown):
+		a.moveChosen(false)
+	case el.Shortcut(0, ui.KeyBackspace), el.Shortcut(0, ui.KeyDelete):
+		a.deleteChosen()
+	case el.Shortcut(0, ui.KeyTab):
+		a.indentChosen()
+	case el.Shortcut(ui.Shift, ui.KeyTab):
+		a.outdentChosen()
+	case el.Shortcut(cmd, ui.KeyC):
+		c.WriteClipboard(a.chosenMarkdown())
+	case el.Shortcut(cmd, ui.KeyX):
+		c.WriteClipboard(a.chosenMarkdown())
+		a.deleteChosen()
+	case el.Shortcut(cmd, ui.KeyV):
+		if text := c.ReadClipboard(); text != "" {
+			tops := a.tops()
+			a.pasteAfter(tops[len(tops)-1], text, false)
+		}
+	case el.Shortcut(0, ui.KeyEscape):
+		a.selAnchor, a.selHead = nil, nil
+	case el.Shortcut(0, ui.KeyEnter):
+		b := a.selHead
+		a.edit(b, runeLen(b.Content))
+	case el.Shortcut(cmd, ui.KeyZ):
+		a.undoStep()
+	case el.Shortcut(cmd|ui.Shift, ui.KeyZ):
+		a.redoStep()
+	}
+}
+
+// --- Saving and the disk -----------------------------------------------
+
+// saveNow serializes the page and queues it to be written, if it changed.
+func (a *app) saveNow() {
+	if a.st == nil || !a.dirty {
+		return
+	}
+	a.st.save(core.Serialize(a.doc))
+	a.dirty = false
+}
+
+// poll looks at the page's file. Changed by something else while Grove
+// has no unsaved edits, it is read again. With unsaved edits, Grove keeps
+// them (they are written next) and keeps the version on disk as a backup
+// in logseq/bak, saying so.
+func (a *app) poll(now time.Time) {
+	data, ok := a.st.changedOnDisk()
+	if !ok {
+		return
+	}
+	if a.dirty || a.typing && a.changed {
+		rel, err := backup(a.dir, a.page.rel, data, now)
+		if err != nil {
+			a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; could not back up the disk version: %v", a.page.name, err)
+		} else {
+			a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; the disk version is in %s.", a.page.name, rel)
+		}
+		a.dirty, a.changed = true, true
+		return
+	}
+	focus, caret, zoom := a.path(a.editing), a.caret, a.path(a.zoom)
+	a.pushUndo()
+	a.setDoc(core.ParseBytes(data))
+	a.zoom = a.doc.At(zoom)
+	a.selAnchor, a.selHead, a.editing = nil, nil, nil
+	if b := a.doc.At(focus); b != nil {
+		a.edit(b, caret)
+	}
+	a.notice = a.page.name + " changed on disk and was reloaded."
+}

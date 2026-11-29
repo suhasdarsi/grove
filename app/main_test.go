@@ -1,242 +1,939 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
 
-// value reads the text of the block input labelled id as assistive
-// technology sees it. Only the block being edited is an input.
-func value(t *testing.T, tt *ui.Tester, id string) string {
+// Every test runs on a graph in t.TempDir(): no test touches a real folder.
+
+type harness struct {
+	t  *testing.T
+	a  *app
+	tt *ui.Tester
+}
+
+// open makes a graph holding files (relative path to content) and shows
+// the first page given, in a 1000x700 window.
+func open(t *testing.T, first string, files map[string]string) *harness {
 	t.Helper()
-	info, ok := tt.AccessByRole(ui.RoleTextField, id)
+	dir := t.TempDir()
+	for rel, content := range files {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ensureGraph(dir); err != nil {
+		t.Fatal(err)
+	}
+	a, err := newApp(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range a.pages {
+		if p.rel == first {
+			if err := a.openPage(p); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	tt := ui.NewTester(a.view, 1000, 700)
+	t.Cleanup(func() { a.st.close() })
+	return &harness{t, a, tt}
+}
+
+func page(content string) map[string]string { return map[string]string{"pages/p.md": content} }
+
+func openPage(t *testing.T, content string) *harness {
+	return open(t, "pages/p.md", page(content))
+}
+
+// file lets the save delay pass and returns the page's bytes on disk.
+func (h *harness) file() string {
+	h.t.Helper()
+	h.tt.Advance(time.Second)
+	h.a.st.flush()
+	data, err := os.ReadFile(h.a.st.path)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return string(data)
+}
+
+func (h *harness) wantFile(want string) {
+	h.t.Helper()
+	if got := h.file(); got != want {
+		h.t.Fatalf("file:\ngot:  %q\nwant: %q", got, want)
+	}
+}
+
+// input is the edited block's text, as assistive technology reads it.
+func (h *harness) input() string {
+	h.t.Helper()
+	info, ok := h.tt.AccessByRole(ui.RoleTextField, "block")
 	if !ok {
-		t.Fatalf("no input labelled %q; texts %q", id, tt.Texts())
+		h.t.Fatalf("no block is being edited; texts %q", h.tt.Texts())
 	}
 	return info.Value
 }
 
-func sample() *app {
-	return newApp([]*block{
-		{id: "a", content: "block one"},
-		{id: "b", content: "first line\nsecond line", children: []*block{
-			{id: "b1", content: "child of two"},
-		}},
-		{id: "c", content: "block three"},
-	})
+func (h *harness) noInput() {
+	h.t.Helper()
+	if _, ok := h.tt.AccessByRole(ui.RoleTextField, "block"); ok {
+		h.t.Fatalf("a block is still being edited")
+	}
 }
 
-func TestRowsAtRestAreStyledTextNotInputs(t *testing.T) {
-	a := newApp([]*block{
-		{id: "a", content: "see **bold** and [[My Page]] #tag"},
-		{id: "b", content: "DONE finished"},
-	})
-	tt := ui.NewTester(a.view, 640, 400)
-	if _, ok := tt.AccessByRole(ui.RoleTextField, ""); ok {
-		t.Fatal("a row is an input though no block is being edited")
+// click clicks the row showing s, which starts editing it (caret at end).
+func (h *harness) click(s string) {
+	h.t.Helper()
+	if err := h.tt.Click(s); err != nil {
+		h.t.Fatalf("click %q: %v; texts %q", s, err, h.tt.Texts())
 	}
-	// At rest ** is hidden, [[ ]] show around the name, and the marker
-	// is drawn as a checkbox rather than shown as a word.
-	if !tt.HasText("see bold and [[My Page]] #tag") || !tt.HasText("finished") {
+}
+
+// editAt edits the block whose content is s with the caret at caret.
+func (h *harness) editAt(s string, caret int) {
+	h.t.Helper()
+	h.a.flatten()
+	for _, r := range h.a.rows {
+		if r.b.Content == s {
+			h.a.edit(r.b, caret)
+			h.tt.Frame()
+			if !h.tt.Focused("block") {
+				h.t.Fatalf("block %q not focused", s)
+			}
+			return
+		}
+	}
+	h.t.Fatalf("no block %q", s)
+}
+
+func (h *harness) key(mods ui.Modifiers, k ui.Key) { h.tt.Key(mods, k) }
+
+// shown checks texts are on screen: as text, or as the edited block's.
+func (h *harness) shown(texts ...string) {
+	h.t.Helper()
+	info, editing := h.tt.AccessByRole(ui.RoleTextField, "block")
+	for _, s := range texts {
+		if !h.tt.HasText(s) && !(editing && info.Value == s) {
+			h.t.Fatalf("%q not shown; texts %q", s, h.tt.Texts())
+		}
+	}
+}
+
+func (h *harness) notShown(texts ...string) {
+	h.t.Helper()
+	for _, s := range texts {
+		if h.tt.HasText(s) {
+			h.t.Fatalf("%q shown; texts %q", s, h.tt.Texts())
+		}
+	}
+}
+
+func (h *harness) caret(want int) {
+	h.t.Helper()
+	h.tt.Frame()
+	if h.a.caret != want || h.a.anchor != want {
+		h.t.Fatalf("caret %d..%d, want %d", h.a.anchor, h.a.caret, want)
+	}
+}
+
+// --- The graph folder ---------------------------------------------------
+
+func TestFirstRunMakesAGraphWithAWelcomePage(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Grove")
+	t.Setenv("GROVE_GRAPH", dir)
+	got, err := graphDir()
+	if err != nil || got != dir {
+		t.Fatalf("graphDir = %q, %v", got, err)
+	}
+	if err := ensureGraph(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range []string{"pages", "journals"} {
+		if st, err := os.Stat(filepath.Join(dir, sub)); err != nil || !st.IsDir() {
+			t.Fatalf("%s: %v", sub, err)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "pages", "Welcome.md"))
+	if err != nil || string(data) != welcomePage {
+		t.Fatalf("welcome page %q, %v", data, err)
+	}
+	a, err := newApp(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.st.close()
+	tt := ui.NewTester(a.view, 1000, 700)
+	if !tt.HasText("Welcome") || !tt.HasText("Welcome to Grove, an outliner whose pages are plain Markdown files.") {
 		t.Fatalf("texts %q", tt.Texts())
 	}
+	// A second run leaves a graph with pages as it is.
+	os.WriteFile(filepath.Join(dir, "pages", "Welcome.md"), []byte("- mine\n"), 0o644)
+	if err := ensureGraph(dir); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "pages", "Welcome.md")); string(data) != "- mine\n" {
+		t.Fatalf("welcome page rewritten: %q", data)
+	}
 }
 
-func TestRestSpansStyleBoldLinksTagsAndTasks(t *testing.T) {
-	sp := restSpans("see **bold** and [[My Page]] #tag")
+func TestDefaultGraphFolderIsDocumentsGrove(t *testing.T) {
+	t.Setenv("GROVE_GRAPH", "")
+	home, _ := os.UserHomeDir()
+	if got, _ := graphDir(); got != filepath.Join(home, "Documents", "Grove") {
+		t.Fatalf("graphDir = %q", got)
+	}
+}
+
+func TestPageListOpensAnotherPageSavingThisOne(t *testing.T) {
+	h := open(t, "pages/a.md", map[string]string{
+		"pages/a.md":             "- in a\n",
+		"pages/b.md":             "- in b\n",
+		"pages/x___y.md":         "- namespaced\n",
+		"journals/2026_11_30.md": "- today\n",
+		"journals/2026_11_29.md": "- yesterday\n",
+	})
+	h.shown("PAGES", "Nov 30, 2026", "Nov 29, 2026", "a", "b", "x/y", "in a")
+	var names []string
+	for _, p := range h.a.pages {
+		names = append(names, p.name)
+	}
+	if strings.Join(names, ",") != "Nov 30, 2026,Nov 29, 2026,a,b,x/y" {
+		t.Fatalf("page order %q", names)
+	}
+	h.click("in a")
+	h.tt.Type("!")
+	h.click("b") // before the save delay: opening b saves a first
+	h.shown("in b")
+	h.notShown("in a!")
+	h.a.st.flush()
+	data, _ := os.ReadFile(filepath.Join(h.a.dir, "pages", "a.md"))
+	if string(data) != "- in a!\n" {
+		t.Fatalf("a.md = %q", data)
+	}
+	h.wantFile("- in b\n")
+}
+
+// --- Saving ---------------------------------------------------------------
+
+func TestTypingSavesAfterAPauseAtomicallyAndLosslessly(t *testing.T) {
+	odd := "title:: Odd\r\n\r\n- one\r\n  id:: 6513e7c4-0000-4000-8000-000000000001\r\n* not a block\r\n- two\r\n    - deep\r\n"
+	h := openPage(t, odd)
+	h.click("two")
+	h.tt.Type(" more")
+	if got := h.input(); got != "two more" {
+		t.Fatalf("input %q", got)
+	}
+	h.tt.Advance(saveDelay / 2)
+	h.a.st.flush()
+	if data, _ := os.ReadFile(h.a.st.path); string(data) != odd {
+		t.Fatalf("written before the pause: %q", data)
+	}
+	h.wantFile(strings.Replace(odd, "- two\r\n", "- two more\r\n", 1))
+	entries, _ := os.ReadDir(filepath.Dir(h.a.st.path))
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".tmp") {
+			t.Fatalf("temporary file left: %s", e.Name())
+		}
+	}
+}
+
+func TestUnchangedContentIsNeverWritten(t *testing.T) {
+	h := openPage(t, "- one\n- two\n")
+	old := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(h.a.st.path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	h.a.st.stamp, _ = stampOf(h.a.st.path)
+	h.click("one")
+	h.tt.Type("x")
+	h.key(0, ui.KeyBackspace) // back to what the file holds
+	h.wantFile("- one\n- two\n")
+	if st, _ := os.Stat(h.a.st.path); !st.ModTime().Equal(old) {
+		t.Fatalf("file written: mtime %v", st.ModTime())
+	}
+}
+
+func TestFileChangedOnDiskIsReloadedWithoutUnsavedEdits(t *testing.T) {
+	h := openPage(t, "- one\n")
+	h.shown("one")
+	os.WriteFile(h.a.st.path, []byte("- changed elsewhere\n- and more\n"), 0o644)
+	h.tt.Advance(2 * pollEvery)
+	h.shown("changed elsewhere", "and more", "p changed on disk and was reloaded.")
+	h.notShown("one")
+	h.wantFile("- changed elsewhere\n- and more\n")
+}
+
+func TestFileChangedOnDiskWithUnsavedEditsKeepsTheEditsAndABackup(t *testing.T) {
+	h := openPage(t, "- one\n")
+	h.click("one")
+	h.tt.Type(" mine")
+	os.WriteFile(h.a.st.path, []byte("- theirs\n"), 0o644)
+	h.a.nextPoll = time.Time{} // the check comes before the save
+	h.tt.Frame()
+	if !strings.Contains(strings.Join(h.tt.Texts(), "\n"), "Kept your edits; the disk version is in logseq/bak/pages/p/") {
+		t.Fatalf("no notice; texts %q", h.tt.Texts())
+	}
+	h.wantFile("- one mine\n")
+	baks, _ := filepath.Glob(filepath.Join(h.a.dir, "logseq", "bak", "pages", "p", "*.md"))
+	if len(baks) != 1 {
+		t.Fatalf("backups %q", baks)
+	}
+	if data, _ := os.ReadFile(baks[0]); string(data) != "- theirs\n" {
+		t.Fatalf("backup %q", data)
+	}
+}
+
+// --- Enter ----------------------------------------------------------------
+
+func TestEnterSplitsAtTheCaret(t *testing.T) {
+	h := openPage(t, "- hello world\n- next\n")
+	h.editAt("hello world", 5)
+	h.key(0, ui.KeyEnter)
+	if got := h.input(); got != " world" {
+		t.Fatalf("editing %q", got)
+	}
+	h.caret(0)
+	h.shown("hello")
+	h.wantFile("- hello\n-  world\n- next\n")
+}
+
+func TestEnterAtTheStartAddsABlockAboveAndKeepsTheCaret(t *testing.T) {
+	h := openPage(t, "- hello\n")
+	h.editAt("hello", 0)
+	h.key(0, ui.KeyEnter)
+	if got := h.input(); got != "hello" {
+		t.Fatalf("editing %q", got)
+	}
+	h.caret(0)
+	h.wantFile("- \n- hello\n")
+}
+
+func TestEnterAtTheEndOfABlockWithChildrenAddsItsFirstChild(t *testing.T) {
+	h := openPage(t, "- parent\n\t- child\n")
+	h.editAt("parent", 6)
+	h.key(0, ui.KeyEnter)
+	h.tt.Type("new")
+	h.wantFile("- parent\n\t- new\n\t- child\n")
+}
+
+func TestEnterOnACollapsedBlockAddsASiblingAfterIt(t *testing.T) {
+	h := openPage(t, "- parent\n  collapsed:: true\n\t- child\n- after\n")
+	h.notShown("child")
+	h.editAt("parent", 6)
+	h.key(0, ui.KeyEnter)
+	h.tt.Type("new")
+	h.wantFile("- parent\n  collapsed:: true\n\t- child\n- new\n- after\n")
+}
+
+func TestEnterOnAnEmptyLastChildOutdentsIt(t *testing.T) {
+	h := openPage(t, "- parent\n\t- child\n")
+	h.editAt("child", 5)
+	h.key(0, ui.KeyEnter) // an empty child
+	h.key(0, ui.KeyEnter) // outdents it
+	h.tt.Type("out")
+	h.wantFile("- parent\n\t- child\n- out\n")
+}
+
+func TestShiftEnterBreaksTheLineInTheBlock(t *testing.T) {
+	h := openPage(t, "- ab\n")
+	h.editAt("ab", 1)
+	h.key(ui.Shift, ui.KeyEnter)
+	if got := h.input(); got != "a\nb" {
+		t.Fatalf("input %q", got)
+	}
+	h.wantFile("- a\n  b\n")
+}
+
+// --- Tab, Shift+Tab, moves ----------------------------------------------
+
+func TestTabIndentsAndShiftTabOutdentsKeepingTheCaret(t *testing.T) {
+	h := openPage(t, "- a\n- b\n- c\n")
+	h.editAt("b", 1)
+	h.key(0, ui.KeyTab)
+	h.caret(1)
+	if !h.tt.Focused("block") || h.input() != "b" {
+		t.Fatal("lost the edit")
+	}
+	h.wantFile("- a\n\t- b\n- c\n")
+	h.key(0, ui.KeyTab) // no sibling above under a: nothing
+	h.wantFile("- a\n\t- b\n- c\n")
+	h.key(ui.Shift, ui.KeyTab)
+	h.caret(1)
+	h.wantFile("- a\n- b\n- c\n")
+}
+
+func TestShiftTabTakesTheFollowingSiblingsAsChildren(t *testing.T) {
+	h := openPage(t, "- p\n  - a\n  - b\n  - c\n")
+	h.editAt("b", 0)
+	h.key(ui.Shift, ui.KeyTab)
+	h.wantFile("- p\n  - a\n- b\n  - c\n")
+}
+
+func TestAltShiftUpAndDownMoveTheBlock(t *testing.T) {
+	h := openPage(t, "- a\n- b\n\t- b1\n- c\n")
+	h.editAt("b", 1)
+	h.key(ui.Alt|ui.Shift, ui.KeyUp)
+	h.caret(1)
+	h.wantFile("- b\n\t- b1\n- a\n- c\n")
+	h.key(ui.Alt|ui.Shift, ui.KeyDown)
+	h.key(ui.Alt|ui.Shift, ui.KeyDown)
+	h.wantFile("- a\n- c\n- b\n\t- b1\n")
+	if h.input() != "b" {
+		t.Fatal("lost the edit")
+	}
+}
+
+// --- Backspace and Delete -----------------------------------------------
+
+func TestBackspaceAtTheStartMergesIntoTheBlockAbove(t *testing.T) {
+	h := openPage(t, "- one\n- two\n")
+	h.editAt("two", 0)
+	h.key(0, ui.KeyBackspace)
+	if got := h.input(); got != "onetwo" {
+		t.Fatalf("input %q", got)
+	}
+	h.caret(3)
+	h.wantFile("- onetwo\n")
+}
+
+func TestBackspaceIntoTheParentKeepsChildrenInPlace(t *testing.T) {
+	h := openPage(t, "- p\n\t- a\n\t\t- a1\n\t- b\n")
+	h.editAt("a", 0)
+	h.key(0, ui.KeyBackspace)
+	h.caret(1)
+	h.wantFile("- pa\n\t- a1\n\t- b\n")
+}
+
+func TestBackspaceIntoTheLastVisibleRowAbove(t *testing.T) {
+	h := openPage(t, "- a\n\t- a1\n- b\n")
+	h.editAt("b", 0)
+	h.key(0, ui.KeyBackspace)
+	if got := h.input(); got != "a1b" {
+		t.Fatalf("input %q", got)
+	}
+	h.wantFile("- a\n\t- a1b\n")
+}
+
+func TestBackspaceInsideTextDeletesACharacter(t *testing.T) {
+	h := openPage(t, "- one\n- two\n")
+	h.editAt("two", 2)
+	h.key(0, ui.KeyBackspace)
+	h.wantFile("- one\n- to\n")
+}
+
+func TestDeleteAtTheEndMergesTheNextBlock(t *testing.T) {
+	h := openPage(t, "- one\n- two\n\t- kid\n")
+	h.editAt("one", 3)
+	h.key(0, ui.KeyDelete)
+	if got := h.input(); got != "onetwo" {
+		t.Fatalf("input %q", got)
+	}
+	h.caret(3)
+	h.wantFile("- onetwo\n\t- kid\n")
+}
+
+// --- Tasks ----------------------------------------------------------------
+
+func TestCmdEnterCyclesTheTaskMarker(t *testing.T) {
+	h := openPage(t, "- ship it\n")
+	h.editAt("ship it", 4)
+	want := []string{"TODO ship it", "DOING ship it", "DONE ship it", "ship it"}
+	carets := []int{9, 10, 9, 4}
+	for i, w := range want {
+		h.key(ui.Cmd, ui.KeyEnter)
+		if got := h.input(); got != w {
+			t.Fatalf("step %d: %q", i, got)
+		}
+		h.caret(carets[i])
+		h.wantFile("- " + w + "\n")
+	}
+}
+
+func TestTaskCheckboxAtRestAndClickingIt(t *testing.T) {
+	h := openPage(t, "- TODO [#A] write\n- DONE shipped\n- other\n")
+	h.shown("[#A] write", "shipped") // the markers are boxes, labelled with them
+	h.notShown("TODO [#A] write", "DONE shipped")
+	if err := h.tt.Click("TODO"); err != nil { // the box, labelled with its marker
+		t.Fatal(err)
+	}
+	h.wantFile("- DONE [#A] write\n- DONE shipped\n- other\n")
+	if err := h.tt.Click("DONE"); err != nil {
+		t.Fatal(err)
+	}
+	h.wantFile("- TODO [#A] write\n- DONE shipped\n- other\n")
+}
+
+// --- The caret across blocks ----------------------------------------------
+
+func TestUpAndDownCrossBlocksKeepingTheX(t *testing.T) {
+	h := openPage(t, "- WWWWWWWW\n- iiiiiiiiiiiiiiii\n- abcdefgh\n")
+	h.editAt("iiiiiiiiiiiiiiii", 16)
+	before, ok := h.tt.TextCaret()
+	if !ok {
+		t.Fatal("no caret")
+	}
+	h.key(0, ui.KeyUp)
+	h.tt.Frame()
+	after, _ := h.tt.TextCaret()
+	// The error the M2 report states: how far the rendered caret moved
+	// sideways, against the best a caret between W's can do (half a W).
+	half := advances([]rune("W"), weightsOf("W"))[1] / 2
+	t.Logf("rendered caret x %.1f -> %.1f: off by %.1f DIPs (best possible: within %.1f)", before.X, after.X, abs(after.X-before.X), half)
+	if abs(after.X-before.X) > half+0.5 {
+		t.Fatalf("caret moved %.1f DIPs sideways", abs(after.X-before.X))
+	}
+	if got := h.input(); got != "WWWWWWWW" {
+		t.Fatalf("Up edits %q", got)
+	}
+	// 16 i's are narrower than 8 W's: the nearest x is in the W's.
+	ix := advances([]rune("iiiiiiiiiiiiiiii"), weightsOf("iiiiiiiiiiiiiiii"))[16]
+	wx := advances([]rune("WWWWWWWW"), weightsOf("WWWWWWWW"))
+	want := 0
+	for k := range wx {
+		if abs(wx[k]-ix) < abs(wx[want]-ix) {
+			want = k
+		}
+	}
+	h.caret(want)
+	t.Logf("x %.1f lands at %d of 8 (error %.1f DIPs)", ix, want, abs(wx[want]-ix))
+	if want == 0 || want == 8 {
+		t.Fatalf("test text does not exercise x: lands at %d", want)
+	}
+	h.key(0, ui.KeyDown)
+	h.key(0, ui.KeyDown)
+	if got := h.input(); got != "abcdefgh" {
+		t.Fatalf("Down edits %q", got)
+	}
+	h.tt.Type("|")
+	f := h.file()
+	if i := strings.Index(f, "\n- abc"); i < 0 || !strings.Contains(f[i:], "|") || strings.Count(f, "|") != 1 {
+		t.Fatalf("typing did not reach the block: %q", f)
+	}
+}
+
+func TestUpWithinAMultiLineBlockStaysInIt(t *testing.T) {
+	h := openPage(t, "- above\n- first\n  second\n")
+	h.editAt("first\nsecond", 10)
+	h.key(0, ui.KeyUp)
+	if got := h.input(); got != "first\nsecond" {
+		t.Fatalf("left the block: %q", got)
+	}
+	h.key(0, ui.KeyUp)
+	if got := h.input(); got != "above" {
+		t.Fatalf("Up from the first line edits %q", got)
+	}
+}
+
+func TestLeftAtTheStartAndRightAtTheEndCrossBlocks(t *testing.T) {
+	h := openPage(t, "- one\n- two\n")
+	h.editAt("two", 0)
+	h.key(0, ui.KeyLeft)
+	if h.input() != "one" {
+		t.Fatal("Left did not go up")
+	}
+	h.caret(3)
+	h.key(0, ui.KeyRight)
+	if h.input() != "two" {
+		t.Fatal("Right did not go down")
+	}
+	h.caret(0)
+}
+
+func TestWrapRowsBreaksAtSpaces(t *testing.T) {
+	rs := []rune("aaa bbb ccc")
+	xs := make([]float32, len(rs)+1)
+	for i := range xs {
+		xs[i] = float32(10 * i)
+	}
+	got := wrapRows(rs, xs, 65) // "aaa bbb" is 70 wide
+	if len(got) != 3 || got[1] != 4 || got[2] != 8 {
+		t.Fatalf("rows %v", got)
+	}
+}
+
+// --- Collapse --------------------------------------------------------------
+
+func TestCollapseByArrowAndByKeys(t *testing.T) {
+	h := openPage(t, "- parent\n\t- kid\n- leaf\n")
+	h.shown("kid")
+	if err := h.tt.Click("Collapse"); err != nil {
+		t.Fatal(err)
+	}
+	h.notShown("kid")
+	h.wantFile("- parent\n  collapsed:: true\n\t- kid\n- leaf\n")
+	if err := h.tt.Click("Expand"); err != nil {
+		t.Fatal(err)
+	}
+	h.shown("kid")
+	h.wantFile("- parent\n\t- kid\n- leaf\n")
+	h.editAt("parent", 0)
+	h.key(ui.Cmd, ui.KeyUp)
+	h.notShown("kid")
+	h.wantFile("- parent\n  collapsed:: true\n\t- kid\n- leaf\n")
+	h.key(ui.Cmd, ui.KeyDown)
+	h.shown("kid")
+	h.wantFile("- parent\n\t- kid\n- leaf\n")
+}
+
+func TestArrowShowsOnHoverOrCollapsedNeverOnALeaf(t *testing.T) {
+	h := openPage(t, "- parent\n\t- kid\n- folded\n  collapsed:: true\n\t- hidden\n- leaf\n")
+	h.tt.Frame()
+	if _, ok := h.tt.Access("Expand"); !ok {
+		t.Fatal("collapsed block has no arrow")
+	}
+	n := 0
+	for _, info := range h.tt.AccessAll() {
+		if info.Name == "Collapse" || info.Name == "Expand" {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Fatalf("%d arrows; only blocks with children get one", n)
+	}
+}
+
+// --- Several blocks chosen -------------------------------------------------
+
+func TestShiftArrowsChooseBlocksAndDeleteThem(t *testing.T) {
+	h := openPage(t, "- a\n- b\n\t- b1\n- c\n- d\n")
+	h.editAt("c", 0)
+	h.key(ui.Shift, ui.KeyUp) // chooses c
+	h.noInput()
+	h.key(ui.Shift, ui.KeyUp) // and b1
+	h.key(ui.Shift, ui.KeyUp) // and b
+	if lo, hi, _ := h.a.selection(); lo != 1 || hi != 3 {
+		t.Fatalf("chosen rows %d..%d", lo, hi)
+	}
+	h.key(0, ui.KeyBackspace)
+	h.shown("a", "d")
+	h.notShown("b", "b1", "c")
+	h.wantFile("- a\n- d\n")
+}
+
+func TestChosenBlocksIndentAndOutdentTogether(t *testing.T) {
+	h := openPage(t, "- a\n- b\n- c\n- d\n")
+	h.editAt("b", 0)
+	h.key(ui.Shift, ui.KeyDown)
+	h.key(ui.Shift, ui.KeyDown) // b and c
+	h.key(0, ui.KeyTab)
+	h.wantFile("- a\n\t- b\n\t- c\n- d\n")
+	h.key(ui.Shift, ui.KeyTab)
+	h.wantFile("- a\n- b\n- c\n- d\n")
+	h.key(ui.Alt|ui.Shift, ui.KeyUp)
+	h.wantFile("- b\n- c\n- a\n- d\n")
+}
+
+func TestEscapeChoosesTheBlockAndEnterEditsIt(t *testing.T) {
+	h := openPage(t, "- a\n- b\n")
+	h.editAt("b", 1)
+	h.key(0, ui.KeyEscape)
+	h.noInput()
+	if lo, hi, ok := h.a.selection(); !ok || lo != 1 || hi != 1 {
+		t.Fatal("b not chosen")
+	}
+	h.key(0, ui.KeyUp)
+	h.key(0, ui.KeyEnter)
+	if h.input() != "a" {
+		t.Fatal("Enter does not edit the chosen block")
+	}
+}
+
+func TestDraggingAcrossRowsChoosesThem(t *testing.T) {
+	h := openPage(t, "- one\n- two\n- three\n")
+	r1, ok1 := h.tt.Find("one")
+	r3, ok3 := h.tt.Find("three")
+	if !ok1 || !ok3 {
+		t.Fatal("rows not found")
+	}
+	h.tt.Press(r1.X+5, r1.Y+r1.H/2)
+	h.tt.Move(r1.X+5, r3.Y+r3.H/2)
+	h.tt.Release(r1.X+5, r3.Y+r3.H/2)
+	if lo, hi, ok := h.a.selection(); !ok || lo != 0 || hi != 2 {
+		t.Fatalf("chosen %d..%d %v", lo, hi, ok)
+	}
+	h.noInput()
+	h.key(0, ui.KeyDelete)
+	h.wantFile("")
+	h.shown("Click to start writing")
+	h.click("Click to start writing")
+	h.tt.Type("fresh")
+	h.wantFile("- fresh\n")
+}
+
+// --- Clipboard ---------------------------------------------------------------
+
+func TestCopyAndCutChosenBlocksAsAnIndentedOutline(t *testing.T) {
+	h := openPage(t, "- a\n- b\n  - b1\n    more\n- c\n")
+	h.editAt("b", 0)
+	h.key(0, ui.KeyEscape)
+	h.key(ui.Cmd, ui.KeyC)
+	if got := h.tt.Clipboard(); got != "- b\n\t- b1\n\t  more\n" {
+		t.Fatalf("clipboard %q", got)
+	}
+	h.wantFile("- a\n- b\n  - b1\n    more\n- c\n")
+	h.key(ui.Cmd, ui.KeyX)
+	h.notShown("b1")
+	h.wantFile("- a\n- c\n")
+}
+
+func TestPastingAnOutlineMakesBlocks(t *testing.T) {
+	h := openPage(t, "- a\n- c\n")
+	h.editAt("a", 1)
+	h.key(0, ui.KeyEnter) // an empty block to paste into
+	h.tt.SetClipboard("- x\n\t- y\n- z\n")
+	h.key(ui.Cmd, ui.KeyV)
+	if got := h.input(); got != "z" {
+		t.Fatalf("editing %q after paste", got)
+	}
+	h.shown("x", "y", "z")
+	h.wantFile("- a\n- x\n\t- y\n- z\n- c\n") // the pasted lines, as they came
+}
+
+func TestPastingPlainTextGoesIntoTheBlock(t *testing.T) {
+	h := openPage(t, "- a\n")
+	h.editAt("a", 1)
+	h.tt.SetClipboard("bc")
+	h.key(ui.Cmd, ui.KeyV)
+	if got := h.input(); got != "abc" {
+		t.Fatalf("input %q", got)
+	}
+	h.wantFile("- abc\n")
+}
+
+func TestCutAndPasteMovesBlocksWithTheirChildren(t *testing.T) {
+	h := openPage(t, "- a\n\t- a1\n- b\n")
+	h.editAt("a", 0)
+	h.key(0, ui.KeyEscape)
+	h.key(ui.Cmd, ui.KeyX)
+	h.wantFile("- b\n")
+	h.key(ui.Cmd, ui.KeyV) // b is chosen now: paste after it
+	h.wantFile("- b\n- a\n\t- a1\n")
+}
+
+// --- Undo ------------------------------------------------------------------
+
+func TestUndoAndRedoRestoreTheCaret(t *testing.T) {
+	h := openPage(t, "- hello\n- next\n")
+	h.editAt("hello", 2)
+	h.key(0, ui.KeyEnter) // he | llo
+	h.tt.Type("XY")
+	h.wantFile("- he\n- XYllo\n- next\n")
+	h.key(ui.Cmd, ui.KeyZ) // the typing
+	if h.input() != "llo" {
+		t.Fatalf("undo typing: %q", h.input())
+	}
+	h.caret(0)
+	h.wantFile("- he\n- llo\n- next\n")
+	h.key(ui.Cmd, ui.KeyZ) // the split
+	if h.input() != "hello" {
+		t.Fatalf("undo split: %q", h.input())
+	}
+	h.caret(2)
+	h.wantFile("- hello\n- next\n")
+	h.key(ui.Cmd|ui.Shift, ui.KeyZ)
+	if h.input() != "llo" {
+		t.Fatalf("redo split: %q", h.input())
+	}
+	h.caret(0)
+	h.key(ui.Cmd|ui.Shift, ui.KeyZ)
+	if h.input() != "XYllo" {
+		t.Fatalf("redo typing: %q", h.input())
+	}
+	h.caret(2)
+	h.wantFile("- he\n- XYllo\n- next\n")
+}
+
+func TestUndoAfterDeletingChosenBlocks(t *testing.T) {
+	h := openPage(t, "- a\n- b\n")
+	h.editAt("b", 0)
+	h.key(0, ui.KeyEscape)
+	h.key(0, ui.KeyDelete)
+	h.wantFile("- a\n")
+	h.key(ui.Cmd, ui.KeyZ)
+	h.shown("b")
+	h.wantFile("- a\n- b\n")
+}
+
+// --- Zoom ------------------------------------------------------------------
+
+func TestZoomInAndBackOut(t *testing.T) {
+	h := openPage(t, "- top\n\t- mid\n\t\t- leaf\n- other\n")
+	h.editAt("mid", 0)
+	h.key(ui.Cmd, ui.KeyPeriod)
+	h.shown("p", "›", "top", "mid", "leaf")
+	h.notShown("other")
+	h.key(ui.Cmd, ui.KeyComma)
+	h.shown("top", "mid", "leaf")
+	h.notShown("other")
+	h.key(ui.Cmd, ui.KeyComma)
+	h.shown("other")
+	// The bullet zooms too; the breadcrumb goes back.
+	if err := h.tt.Click("Zoom in"); err != nil {
+		t.Fatal(err)
+	}
+	h.notShown("other")
+	h.click("Back to p")
+	h.shown("other")
+}
+
+func TestEnterInAZoomedLeafAddsAChild(t *testing.T) {
+	h := openPage(t, "- top\n- other\n")
+	h.editAt("top", 3)
+	h.key(ui.Cmd, ui.KeyPeriod)
+	h.key(0, ui.KeyEnter)
+	h.tt.Type("kid")
+	h.shown("kid")
+	h.wantFile("- top\n\t- kid\n- other\n")
+}
+
+// --- Rendering ---------------------------------------------------------------
+
+func TestRestRowsAreStyledTextAndOnlyTheEditedBlockIsAnInput(t *testing.T) {
+	h := openPage(t, "- see **bold** and [[My Page]] #tag\n- `code` ~~gone~~ ^^lit^^ *it*\n")
+	h.noInput()
+	h.shown("see bold and [[My Page]] #tag", "code gone lit it")
+	h.click("see bold and [[My Page]] #tag")
+	if h.input() != "see **bold** and [[My Page]] #tag" {
+		t.Fatalf("input %q", h.input())
+	}
+}
+
+func TestRestSpansStyleEveryInlineKind(t *testing.T) {
+	th := lightTheme
 	got := map[string]ui.Span{}
 	var texts []string
-	for _, s := range sp {
+	for _, s := range restSpans("a **b** *i* `c` ~~s~~ ^^h^^ [[L]] #t #[[two words]] ((x))", th, func(string) string { return "ref text" }) {
 		got[s.Text] = s
 		texts = append(texts, s.Text)
 	}
-	if strings.Join(texts, "") != "see bold and [[My Page]] #tag" {
+	if j := strings.Join(texts, ""); j != "a b i c s h [[L]] #t #two words ref text" {
 		t.Fatalf("runs %q", texts)
 	}
-	if got["bold"].Weight != 700 {
-		t.Errorf("bold run %+v", got["bold"])
+	switch {
+	case got["b"].Weight != 600:
+		t.Errorf("bold %+v", got["b"])
+	case !got["i"].Italic:
+		t.Errorf("italic %+v", got["i"])
+	case got["c"].Font != fontMono || got["c"].Size != 13:
+		t.Errorf("code %+v", got["c"])
+	case !got["s"].Strikethrough:
+		t.Errorf("strike %+v", got["s"])
+	case got["h"].Background != th.highlight:
+		t.Errorf("highlight %+v", got["h"])
+	case got["L"].Color != th.link || got["L"].Weight != 500 || got["[["].Color != th.text3:
+		t.Errorf("link %+v %+v", got["L"], got["[["])
+	case got["#t"].Color != th.tag || got["two words"].Color != th.tag:
+		t.Errorf("tags %+v %+v", got["#t"], got["two words"])
+	case !got["ref text"].Italic || got["ref text"].Color != th.text2 || got["ref text"].Background != th.hover:
+		t.Errorf("block ref %+v", got["ref text"])
 	}
-	if got["My Page"].Color != colLink || got["My Page"].Weight != 500 {
-		t.Errorf("link run %+v", got["My Page"])
+	done := restSpans("DONE ship", th, nil)
+	if len(done) != 1 || done[0].Text != "ship" || !done[0].Strikethrough || done[0].Color != th.text3 {
+		t.Errorf("DONE %+v", done)
 	}
-	if got["[["].Color != colTertiary || got["]]"].Color != colTertiary {
-		t.Errorf("brackets %+v %+v", got["[["], got["]]"])
+	doing := restSpans("DOING ship", th, nil)
+	if doing[0].Color != th.doing {
+		t.Errorf("DOING %+v", doing)
 	}
-	if got["#tag"].Color != colTag || got["#tag"].Weight != 500 {
-		t.Errorf("tag run %+v", got["#tag"])
+	canceled := restSpans("CANCELED ship", darkTheme, nil)
+	if canceled[0].Color != darkTheme.canceled || !canceled[0].Strikethrough {
+		t.Errorf("CANCELED %+v", canceled)
 	}
-	done := restSpans("DONE ship it")
-	if len(done) != 1 || done[0].Text != "ship it" || !done[0].Strikethrough || done[0].Color != colTertiary {
-		t.Errorf("DONE runs %+v", done)
+	pri := restSpans("TODO [#A] x", th, nil)
+	if pri[0].Text != "[#A]" || pri[0].Font != fontMono || pri[0].Color != th.text3 {
+		t.Errorf("priority %+v", pri)
 	}
 }
 
-func TestEditRangesDimPunctuationInRunes(t *testing.T) {
-	// "é" is one rune but two bytes: ranges must count runes, as
-	// TextRange does.
-	s := "é **b** [[P]] #t"
+func TestEditRangesDimPunctuationCountingRunes(t *testing.T) {
+	th := lightTheme
+	got := editRanges("é **b** [[P]] #t", th)
 	want := []ui.TextRange{
-		{Start: 2, End: 4, Color: colTertiary},
-		{Start: 4, End: 5, Weight: 700},
-		{Start: 5, End: 7, Color: colTertiary},
-		{Start: 8, End: 10, Color: colTertiary},
-		{Start: 10, End: 11, Color: colLink, Weight: 500},
-		{Start: 11, End: 13, Color: colTertiary},
-		{Start: 14, End: 16, Color: colTag, Weight: 500},
+		{Start: 2, End: 4, Color: th.text3},
+		{Start: 4, End: 5, Weight: 600},
+		{Start: 5, End: 7, Color: th.text3},
+		{Start: 8, End: 10, Color: th.text3},
+		{Start: 10, End: 11, Color: th.link, Weight: 500},
+		{Start: 11, End: 13, Color: th.text3},
+		{Start: 14, End: 16, Color: th.tag, Weight: 500},
 	}
-	got := editRanges(s)
 	if len(got) != len(want) {
 		t.Fatalf("ranges %+v", got)
 	}
 	for i := range want {
 		if got[i] != want[i] {
-			t.Errorf("range %d = %+v, want %+v", i, got[i], want[i])
+			t.Fatalf("range %d: %+v, want %+v", i, got[i], want[i])
 		}
 	}
 }
 
-func TestClickingARowEditsItAsMarkdown(t *testing.T) {
-	a := newApp([]*block{{id: "a", content: "a **bold** word"}, {id: "c", content: "block three"}})
-	tt := ui.NewTester(a.view, 640, 400)
-	if err := tt.Click("a bold word"); err != nil {
-		t.Fatal(err)
+func TestPageTitleAndProperties(t *testing.T) {
+	h := openPage(t, "alias:: [[Other]]\ntags:: #x\n\n- body\n")
+	h.shown("p", "alias::", "[[Other]]", "tags::", "#x", "body")
+	h.wantFile("alias:: [[Other]]\ntags:: #x\n\n- body\n")
+}
+
+func TestThemeFollowsTheSystem(t *testing.T) {
+	h := openPage(t, "- a\n")
+	h.tt.Frame()
+	if h.a.th != lightTheme {
+		t.Fatal("not light")
 	}
-	if !tt.Focused("a") {
-		t.Fatalf("clicked row is not the focused input")
+	px := func() [3]uint8 {
+		img := h.tt.Image()
+		c := img.RGBAAt(5, 5) // the sidebar, on background
+		return [3]uint8{c.R, c.G, c.B}
 	}
-	if got := value(t, tt, "a"); got != "a **bold** word" {
-		t.Errorf("input shows %q, want the Markdown", got)
+	if got := px(); got != [3]uint8{0xFA, 0xFA, 0xF9} {
+		t.Fatalf("light background %x", got)
 	}
-	if a.caret != len([]rune("a **bold** word")) {
-		t.Errorf("caret %d, want at the end", a.caret)
+	h.tt.SetDark(true)
+	h.tt.Frame()
+	if h.a.th != darkTheme {
+		t.Fatal("not dark")
 	}
-	if _, ok := tt.AccessByRole(ui.RoleTextField, "c"); ok {
-		t.Error("a row not being edited is an input")
+	if got := px(); got != [3]uint8{0x19, 0x19, 0x1C} {
+		t.Fatalf("dark background %x", got)
 	}
 }
 
-func TestTypingAndEnterMakesANewBlock(t *testing.T) {
-	a := sample()
-	tt := ui.NewTester(a.view, 640, 400)
-	if err := tt.Click("block one"); err != nil {
-		t.Fatal(err)
+func TestFontsAreBundled(t *testing.T) {
+	for _, f := range []string{"Inter-Regular.ttf", "Inter-Medium.ttf", "Inter-SemiBold.ttf", "Inter-Italic.ttf", "JetBrainsMono-Regular.ttf"} {
+		if _, err := fontFiles.ReadFile("fonts/" + f); err != nil {
+			t.Error(err)
+		}
 	}
-	tt.Type(" edited")
-	if got := value(t, tt, "a"); got != "block one edited" || a.roots[0].content != got {
-		t.Fatalf("input %q, bound %q", got, a.roots[0].content)
+	for _, f := range []string{"fonts/Inter-OFL.txt", "fonts/JetBrainsMono-OFL.txt"} {
+		if data, err := os.ReadFile(f); err != nil || !strings.Contains(string(data), "SIL OPEN FONT LICENSE") {
+			t.Errorf("%s: %v", f, err)
+		}
 	}
-	tt.Key(0, ui.KeyEnter)
-	if len(a.roots) != 4 || a.roots[1].content != "" {
-		t.Fatalf("Enter did not insert an empty sibling: %d roots", len(a.roots))
-	}
-	nb := a.roots[1].id
-	if !tt.Focused(nb) {
-		t.Fatalf("new block %s is not focused", nb)
-	}
-	tt.Type("new")
-	if a.roots[1].content != "new" || value(t, tt, nb) != "new" {
-		t.Errorf("typing after Enter: block %q", a.roots[1].content)
-	}
-	if a.roots[0].content != "block one edited" {
-		t.Errorf("first block changed to %q", a.roots[0].content)
+	if g := ui.Shape("W", ui.Font{Family: fontText, Size: 15}); len(g) != 1 || g[0].Advance <= 0 {
+		t.Fatalf("Inter does not shape: %+v", g)
 	}
 }
 
-func TestUpDownMoveWithinAMultiLineBlockFirst(t *testing.T) {
-	a := sample()
-	tt := ui.NewTester(a.view, 640, 400)
-	b := a.roots[1]
-	// Edit b with the caret on its second line, at column 3.
-	a.edit(b, len("first line\n")+3)
-	tt.Frame()
-	if !tt.Focused("b") || a.caret != 14 {
-		t.Fatalf("setup: focused b %v, caret %d", tt.Focused("b"), a.caret)
+func TestGuideLinesFollowTheTree(t *testing.T) {
+	h := openPage(t, "- a\n\t- a1\n\t\t- a11\n\t- a2\n- b\n")
+	h.a.flatten()
+	want := map[string][]uint8{
+		"a": nil, "a1": {guideFull}, "a11": {guideFull, guideEnd}, "a2": {guideEnd}, "b": nil,
 	}
-
-	// Within a block the input moves the caret itself, keeping its
-	// horizontal position in pixels (so "sec|" goes over "firs|", not to
-	// rune 3): only the first-line check matters here.
-	tt.Key(0, ui.KeyUp) // second line -> first line, same block
-	x := a.caret
-	if !tt.Focused("b") || x < 1 || x > len("first line") {
-		t.Fatalf("Up from line 2: focused b %v, caret %d (want on b's first line)", tt.Focused("b"), x)
-	}
-	tt.Key(0, ui.KeyUp) // first line -> previous block, column kept
-	if !tt.Focused("a") || a.caret != x {
-		t.Fatalf("Up from line 1: focused a %v, caret %d (want %d in a)", tt.Focused("a"), a.caret, x)
-	}
-
-	tt.Key(0, ui.KeyDown) // a -> b's first line, column kept
-	if !tt.Focused("b") || a.caret != x {
-		t.Fatalf("Down into b: focused b %v, caret %d (want %d)", tt.Focused("b"), a.caret, x)
-	}
-	tt.Key(0, ui.KeyDown) // b's first line -> b's second line, same block
-	y := a.caret
-	if !tt.Focused("b") || y <= len("first line") {
-		t.Fatalf("Down within b: focused b %v, caret %d (want on line 2)", tt.Focused("b"), y)
-	}
-	tt.Key(0, ui.KeyDown) // b's last line -> b1, column kept
-	if want := y - len("first line\n"); !tt.Focused("b1") || a.caret != want {
-		t.Fatalf("Down out of b: focused b1 %v, caret %d (want %d)", tt.Focused("b1"), a.caret, want)
-	}
-	if a.roots[1].content != "first line\nsecond line" {
-		t.Errorf("moving changed the text: %q", a.roots[1].content)
-	}
-}
-
-func TestDownStaysInAWrappedLineUntilItsLastVisualRow(t *testing.T) {
-	long := strings.Repeat("word ", 40) // one logical line, many visual rows
-	a := newApp([]*block{{id: "a", content: long}, {id: "z", content: "next"}})
-	tt := ui.NewTester(a.view, 360, 600)
-	a.edit(a.roots[0], 2)
-	tt.Frame()
-	rows := a.roots[0].lines.Rows(0)
-	if len(rows) < 3 {
-		t.Fatalf("test needs a wrapped line; rows %v", rows)
-	}
-	tt.Key(0, ui.KeyDown)
-	if !tt.Focused("a") {
-		t.Fatal("Down from the first visual row left the block")
-	}
-	if a.caret < rows[1] || a.caret >= rows[2] {
-		t.Errorf("caret %d not on the second visual row %v", a.caret, rows)
-	}
-	for i := 0; i < len(rows)-2; i++ {
-		tt.Key(0, ui.KeyDown)
-	}
-	if !tt.Focused("a") {
-		t.Fatal("left the block before its last visual row")
-	}
-	tt.Key(0, ui.KeyDown)
-	if !tt.Focused("z") {
-		t.Fatalf("Down from the last visual row did not cross; caret %d rows %v", a.caret, rows)
-	}
-}
-
-func TestCrossingHelpers(t *testing.T) {
-	oneRow := func(int) []int { return []int{0} }
-	if c, x := crossesUp("ab\ncd", 4, oneRow); c || x != 1 {
-		t.Errorf("Up from line 2 crosses=%v x=%d", c, x)
-	}
-	if c, x := crossesUp("ab\ncd", 1, oneRow); !c || x != 1 {
-		t.Errorf("Up from line 1 crosses=%v x=%d", c, x)
-	}
-	wrapped := func(int) []int { return []int{0, 10, 20} }
-	if c, x := crossesUp(strings.Repeat("x", 25), 12, wrapped); c || x != 2 {
-		t.Errorf("Up from visual row 2 crosses=%v x=%d", c, x)
-	}
-	if c, x := crossesDown(strings.Repeat("x", 25), 12, wrapped); c || x != 2 {
-		t.Errorf("Down from visual row 2 of 3 crosses=%v x=%d", c, x)
-	}
-	if c, x := crossesDown(strings.Repeat("x", 25), 22, wrapped); !c || x != 2 {
-		t.Errorf("Down from last visual row crosses=%v x=%d", c, x)
-	}
-	if got := enterFromBelow("abc\nde", 9); got != 6 {
-		t.Errorf("enterFromBelow clamps to the line end: %d", got)
-	}
-	if got := enterFromAbove("abc\nde", 2); got != 2 {
-		t.Errorf("enterFromAbove %d", got)
+	for _, r := range h.a.rows {
+		if g := want[r.b.Content]; string(g) != string(r.guides) {
+			t.Errorf("%s guides %v, want %v", r.b.Content, r.guides, g)
+		}
 	}
 }
