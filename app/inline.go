@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"unicode"
+	"unicode/utf16"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -11,84 +12,131 @@ import (
 type tokKind int
 
 const (
-	tokPlain     tokKind = iota
-	tokPunct             // **, [[, ]], `, ~~, ^^, *, _, ((, )): dim while editing, hidden at rest (but [[ ]])
-	tokBold              // **words**
-	tokItalic            // *words* or _words_
-	tokCode              // `code`
-	tokStrike            // ~~words~~
-	tokHighlight         // ^^words^^
-	tokLink              // the name inside [[ ]]
-	tokTag               // #tag, or the name of #[[tag]]
-	tokMarker            // TODO, DOING, DONE, ... at the start of the block
-	tokPriority          // [#A], [#B], [#C]
-	tokBlockRef          // the id inside (( ))
+	tokPlain    tokKind = iota
+	tokPunct            // **, [[, ]], `, ~~, ^^, *, _, ((, )): dim while editing, hidden at rest (but [[ ]])
+	tokCode             // `code`
+	tokFence            // a line of a ``` code fence, the fence lines too
+	tokLink             // the name inside [[ ]]
+	tokTag              // #tag, or the name of #[[tag]]
+	tokMarker           // TODO, DOING, DONE, ... at the start of the block
+	tokPriority         // [#A], [#B], [#C]
+	tokBlockRef         // the id inside (( ))
+)
+
+// Styles a run takes from the spans around it: they nest, so a link in
+// bold is a bold link.
+const (
+	styleBold uint8 = 1 << iota
+	styleItalic
+	styleStrike
+	styleHighlight
 )
 
 // tok is a run of a block's text, in runes, as TextRange counts them.
+// target is the page a link or tag (and its brackets) names, or the id a
+// block reference names.
 type tok struct {
 	start, end int
 	kind       tokKind
+	style      uint8
+	target     string
 }
 
 var markers = []string{"TODO", "DOING", "DONE", "LATER", "NOW", "WAITING", "CANCELED"}
 
 // tokenize splits a block's Markdown into the runs DESIGN.md section 3
-// styles. Runs do not nest: inside **bold** a [[link]] is bold text, not a
-// link (a known limit, listed in the M2 report).
+// styles. Lines of a ``` fence are code; elsewhere each line is read on
+// its own, inline code first, so a link in code is no link (as core reads
+// references).
 func tokenize(s string) []tok {
 	r := []rune(s)
 	var out []tok
-	plainFrom := 0
-	emit := func(t tok) {
-		if t.start > plainFrom {
-			out = append(out, tok{plainFrom, t.start, tokPlain})
+	i := 0
+	if m := marker(s); m != "" {
+		out = append(out, tok{start: 0, end: len(m), kind: tokMarker})
+		i = len(m)
+	}
+	fence := false
+	for i <= len(r) {
+		end := i
+		for end < len(r) && r[end] != '\n' {
+			end++
 		}
-		out = append(out, t)
-		plainFrom = t.end
+		isFence := strings.HasPrefix(strings.TrimLeft(string(r[i:end]), " \t"), "```")
+		switch {
+		case isFence || fence:
+			if end > i {
+				out = append(out, tok{start: i, end: end, kind: tokFence})
+			}
+			if isFence {
+				fence = !fence
+			}
+		default:
+			out = tokRange(r, i, end, 0, out)
+		}
+		if end < len(r) {
+			out = append(out, tok{start: end, end: end + 1, kind: tokPlain})
+		}
+		i = end + 1
+	}
+	return out
+}
+
+// tokRange reads r[from:to], one line, with the styles around it.
+func tokRange(r []rune, from, to int, style uint8, out []tok) []tok {
+	plain := from
+	emit := func(t tok) {
+		if t.start > plain {
+			out = append(out, tok{start: plain, end: t.start, kind: tokPlain, style: style})
+		}
+		if t.end > t.start {
+			t.style |= style
+			out = append(out, t)
+		}
+		plain = t.end
 	}
 	at := func(i int, p string) bool {
-		pr := []rune(p)
-		if i+len(pr) > len(r) {
-			return false
-		}
-		for k, ch := range pr {
-			if r[i+k] != ch {
+		k := 0
+		for _, ch := range p {
+			if i+k >= to || r[i+k] != ch {
 				return false
 			}
+			k++
 		}
 		return true
 	}
 	find := func(from int, p string) int {
-		for j := from; j < len(r); j++ {
-			if r[j] == '\n' && p != "`" {
-				return -1 // inline runs end at the line's end
-			}
+		for j := from; j < to; j++ {
 			if at(j, p) {
 				return j
 			}
 		}
 		return -1
 	}
-	// wrap emits open, inner and close runs for a delimited span.
-	wrap := func(i, open, j, close int, kind tokKind) int {
-		emit(tok{i, i + open, tokPunct})
-		emit(tok{i + open, j, kind})
-		emit(tok{j, j + close, tokPunct})
+	// nest emits a styled span: its punctuation, and its inside read again.
+	nest := func(i, open, j, close int, st uint8) int {
+		emit(tok{start: i, end: i + open, kind: tokPunct})
+		out = tokRange(r, i+open, j, style|st, out)
+		plain = j
+		emit(tok{start: j, end: j + close, kind: tokPunct})
 		return j + close
 	}
-	i := 0
-	for _, m := range markers {
-		if strings.HasPrefix(s, m) && (len(s) == len(m) || s[len(m)] == ' ' || s[len(m)] == '\n') {
-			emit(tok{0, len(m), tokMarker})
-			i = len(m)
-			break
+	// wrap emits a span whose inside is one run: code, a link, a reference.
+	wrap := func(i, open, j, close int, kind tokKind) int {
+		target := ""
+		if kind == tokLink || kind == tokTag || kind == tokBlockRef {
+			target = strings.TrimSpace(string(r[i+open : j]))
 		}
+		emit(tok{start: i, end: i + open, kind: tokPunct, target: target})
+		emit(tok{start: i + open, end: j, kind: kind, target: target})
+		emit(tok{start: j, end: j + close, kind: tokPunct, target: target})
+		return j + close
 	}
-	for i < len(r) {
+	i := from
+	for i < to {
 		switch {
-		case at(i, "[#") && i+3 < len(r) && strings.ContainsRune("ABC", r[i+2]) && r[i+3] == ']':
-			emit(tok{i, i + 4, tokPriority})
+		case at(i, "[#") && i+3 < to && strings.ContainsRune("ABC", r[i+2]) && r[i+3] == ']':
+			emit(tok{start: i, end: i + 4, kind: tokPriority})
 			i += 4
 			continue
 		case r[i] == '`':
@@ -98,17 +146,17 @@ func tokenize(s string) []tok {
 			}
 		case at(i, "**"):
 			if j := find(i+2, "**"); j > i+2 {
-				i = wrap(i, 2, j, 2, tokBold)
+				i = nest(i, 2, j, 2, styleBold)
 				continue
 			}
 		case at(i, "~~"):
 			if j := find(i+2, "~~"); j > i+2 {
-				i = wrap(i, 2, j, 2, tokStrike)
+				i = nest(i, 2, j, 2, styleStrike)
 				continue
 			}
 		case at(i, "^^"):
 			if j := find(i+2, "^^"); j > i+2 {
-				i = wrap(i, 2, j, 2, tokHighlight)
+				i = nest(i, 2, j, 2, styleHighlight)
 				continue
 			}
 		case at(i, "(("):
@@ -126,32 +174,38 @@ func tokenize(s string) []tok {
 				i = wrap(i, 2, j, 2, tokLink)
 				continue
 			}
-		case r[i] == '#' && (i == 0 || unicode.IsSpace(r[i-1])):
+		case r[i] == '#' && (i == 0 || unicode.IsSpace(r[i-1]) || r[i-1] == '(' || r[i-1] == '*' || r[i-1] == '_'):
 			j := i + 1
-			for j < len(r) && !unicode.IsSpace(r[j]) && !strings.ContainsRune(",.!?;:\"'()[]", r[j]) {
+			for j < to && isTagChar(r[j]) {
 				j++
 			}
 			if j > i+1 {
-				emit(tok{i, j, tokTag})
+				emit(tok{start: i, end: j, kind: tokTag, target: string(r[i+1 : j])})
 				i = j
 				continue
 			}
-		case (r[i] == '*' || r[i] == '_') && (i == 0 || !isWord(r[i-1])) && i+1 < len(r) && !unicode.IsSpace(r[i+1]):
+		case (r[i] == '*' || r[i] == '_') && (i == 0 || !isWord(r[i-1])) && i+1 < to && !unicode.IsSpace(r[i+1]):
 			d := string(r[i])
-			if j := find(i+1, d); j > i+1 && !unicode.IsSpace(r[j-1]) && (j+1 == len(r) || !isWord(r[j+1])) {
-				i = wrap(i, 1, j, 1, tokItalic)
+			if j := find(i+1, d); j > i+1 && !unicode.IsSpace(r[j-1]) && (j+1 >= to || !isWord(r[j+1])) {
+				i = nest(i, 1, j, 1, styleItalic)
 				continue
 			}
 		}
 		i++
 	}
-	if plainFrom < len(r) {
-		out = append(out, tok{plainFrom, len(r), tokPlain})
+	if plain < to {
+		out = append(out, tok{start: plain, end: to, kind: tokPlain, style: style})
 	}
 	return out
 }
 
 func isWord(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// isTagChar is what a #tag is made of, as core reads tags (so the tag a
+// click opens is the one the index knows).
+func isTagChar(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' || r == '/'
+}
 
 // marker returns the block's task marker, "" for none.
 func marker(s string) string {
@@ -161,6 +215,29 @@ func marker(s string) string {
 		}
 	}
 	return ""
+}
+
+// linkAt returns the page (or, for a block reference, the id) the run
+// holding rune offset i of s names: a caret inside [[Name]], on its
+// brackets or at either end of it, is in the link. ok is false when there
+// is none.
+func linkAt(s string, i int) (target string, kind tokKind, ok bool) {
+	toks := tokenize(s)
+	for k, t := range toks {
+		if t.target == "" || i < t.start || i > t.end {
+			continue
+		}
+		kind := t.kind
+		if kind == tokPunct { // a bracket: the kind is its link's
+			for _, u := range toks[max(k-1, 0):min(k+2, len(toks))] {
+				if u.kind != tokPunct && u.target == t.target {
+					kind = u.kind
+				}
+			}
+		}
+		return t.target, kind, true
+	}
+	return "", 0, false
 }
 
 // editRanges colors the Markdown of the block being edited (DESIGN.md
@@ -173,20 +250,22 @@ func editRanges(s string, th *theme) []ui.TextRange {
 	var out []ui.TextRange
 	for _, t := range tokenize(s) {
 		r := ui.TextRange{Start: t.start, End: t.end}
+		if t.style&styleBold != 0 {
+			r.Weight = 600
+		}
 		switch t.kind {
 		case tokPunct, tokPriority:
-			r.Color = th.text3
-		case tokBold:
-			r.Weight = 600
+			r.Color, r.Weight = th.text3, 0
 		case tokLink:
-			r.Color, r.Weight = th.link, 500
+			r.Color, r.Weight = th.link, max(r.Weight, 500)
 		case tokTag:
-			r.Color, r.Weight = th.tag, 500
+			r.Color, r.Weight = th.tag, max(r.Weight, 500)
 		case tokMarker:
 			r.Color, r.Weight = th.text3, 500
-		case tokCode, tokBlockRef:
+		case tokCode, tokBlockRef, tokFence:
 			r.Color = th.text2
-		default:
+		}
+		if r.Color == (ui.Color{}) && r.Weight == 0 {
 			continue
 		}
 		out = append(out, r)
@@ -194,15 +273,39 @@ func editRanges(s string, th *theme) []ui.TextRange {
 	return out
 }
 
+// run is one span of a block at rest and where it comes from: the source
+// runes [src0, src1) of the block's Markdown, and the page (or block id)
+// it links to, if any.
+type run struct {
+	span       ui.Span
+	src0, src1 int
+	target     string
+	kind       tokKind
+}
+
 // restSpans renders a block that is not being edited (DESIGN.md section 3).
-// The marker becomes the checkbox the row draws, so it is left out; the
-// priority shows in JetBrains Mono, text/tertiary; ** ~~ ^^ ` * _ and (( ))
-// are hidden and their words styled; [[ ]] stay, in text/tertiary, around
-// the name in link at 500; tags are in tag at 500 with their #. A block
-// reference shows the text of the block it names (resolve), as a chip. A
-// DOING block's text is in task/doing, a DONE one struck through in
-// text/tertiary, a CANCELED one struck through in task/canceled.
 func restSpans(s string, th *theme, resolve func(id string) string) []ui.Span {
+	return spansOf(restRuns(s, th, resolve))
+}
+
+func spansOf(runs []run) []ui.Span {
+	out := make([]ui.Span, len(runs))
+	for i, r := range runs {
+		out[i] = r.span
+	}
+	return out
+}
+
+// restRuns is restSpans with where each span comes from. The marker
+// becomes the checkbox the row draws, so it is left out; the priority
+// shows in JetBrains Mono, text/tertiary; ** ~~ ^^ ` * _ and (( )) are
+// hidden and their words styled, nested styles adding up; [[ ]] stay, in
+// text/tertiary, around the name in link at 500; tags are in tag at 500
+// with their #. A block reference shows the text of the block it names
+// (resolve), as a chip. A DOING block's text is in task/doing, a DONE one
+// struck through in text/tertiary, a CANCELED one struck through in
+// task/canceled.
+func restRuns(s string, th *theme, resolve func(id string) string) []run {
 	r := []rune(s)
 	base := ui.Span{Color: th.text}
 	switch marker(s) {
@@ -213,13 +316,27 @@ func restSpans(s string, th *theme, resolve func(id string) string) []ui.Span {
 	case "DOING", "NOW":
 		base = ui.Span{Color: th.doing}
 	}
-	var out []ui.Span
+	var out []run
 	toks := tokenize(s)
 	for k, t := range toks {
 		sp := base
+		src0 := t.start
 		sp.Text = string(r[t.start:t.end])
-		if k > 0 && toks[k-1].kind == tokMarker {
-			sp.Text = strings.TrimPrefix(sp.Text, " ")
+		if k > 0 && toks[k-1].kind == tokMarker && strings.HasPrefix(sp.Text, " ") {
+			sp.Text = sp.Text[1:]
+			src0++
+		}
+		if t.style&styleBold != 0 {
+			sp.Weight = 600
+		}
+		if t.style&styleItalic != 0 {
+			sp.Italic = true
+		}
+		if t.style&styleStrike != 0 {
+			sp.Strikethrough = true
+		}
+		if t.style&styleHighlight != 0 {
+			sp.Background, sp.Radius = th.highlight, 2
 		}
 		switch t.kind {
 		case tokMarker:
@@ -229,7 +346,7 @@ func restSpans(s string, th *theme, resolve func(id string) string) []ui.Span {
 				continue
 			}
 			if sp.Text == "#[[" {
-				sp.Text, sp.Color, sp.Weight = "#", th.tag, 500
+				sp.Text, sp.Color, sp.Weight = "#", th.tag, max(sp.Weight, 500)
 				break
 			}
 			if k > 0 && toks[k-1].kind == tokTag || k+1 < len(toks) && toks[k+1].kind == tokTag {
@@ -238,21 +355,15 @@ func restSpans(s string, th *theme, resolve func(id string) string) []ui.Span {
 			sp.Color = th.text3
 		case tokPriority:
 			sp.Font, sp.Size, sp.Color, sp.Strikethrough = fontMono, 13, th.text3, false
-		case tokBold:
-			sp.Weight = 600
-		case tokItalic:
-			sp.Italic = true
 		case tokCode:
 			sp.Font, sp.Size = fontMono, 13
 			sp.Background, sp.Radius, sp.PaddingX = th.hover, 4, 3
-		case tokStrike:
-			sp.Strikethrough = true
-		case tokHighlight:
-			sp.Background, sp.Radius = th.highlight, 2
+		case tokFence:
+			sp.Font, sp.Size, sp.Color = fontMono, 13, th.text2
 		case tokLink:
-			sp.Color, sp.Weight = th.link, 500
+			sp.Color, sp.Weight = th.link, max(sp.Weight, 500)
 		case tokTag:
-			sp.Color, sp.Weight = th.tag, 500
+			sp.Color, sp.Weight = th.tag, max(sp.Weight, 500)
 		case tokBlockRef:
 			text := sp.Text
 			if resolve != nil {
@@ -264,11 +375,89 @@ func restSpans(s string, th *theme, resolve func(id string) string) []ui.Span {
 				Radius: 4, PaddingX: 6, PaddingY: 2}
 		}
 		if sp.Text != "" {
-			out = append(out, sp)
+			out = append(out, run{span: sp, src0: src0, src1: t.end, target: t.target, kind: t.kind})
 		}
 	}
 	if len(out) == 0 {
-		out = append(out, ui.Span{Text: " "}) // an empty block keeps its line
+		out = append(out, run{span: ui.Span{Text: " "}}) // an empty block keeps its line
 	}
 	return out
+}
+
+// textHit is what is under a point of a block shown at rest: the source
+// offset nearest it (where a click puts the caret) and the link whose
+// glyphs it is over, if any (run is -1 when none).
+type textHit struct {
+	src    int
+	run    int
+	target string
+	kind   tokKind
+}
+
+// hitRuns finds what is at (x, y), relative to the text's top left, in
+// runs laid out as a row's text is (Inter at size, line height lh, width
+// w): by shaping them as MyGo draws them.
+func hitRuns(runs []run, size, lh, w, x, y float32) textHit {
+	l := ui.ShapeRichText(spansOf(runs), ui.Font{Family: fontText, Size: size, LineHeight: lh}, w)
+	// display rune offset of each run, and UTF-16 offset of each rune
+	var disp []rune
+	starts := make([]int, len(runs)+1)
+	for i, r := range runs {
+		starts[i] = len(disp)
+		disp = append(disp, []rune(r.span.Text)...)
+	}
+	starts[len(runs)] = len(disp)
+	u16 := make([]int, len(disp)+1)
+	for i, ch := range disp {
+		u16[i+1] = u16[i] + len(utf16.Encode([]rune{ch}))
+	}
+	idx := l.IndexAt(ui.Point{X: x, Y: y})
+	d := 0
+	for d < len(disp) && u16[d] < idx {
+		d++
+	}
+	hit := textHit{run: -1}
+	// the glyph under the point: just before the nearest caret or just after it
+	for _, g := range []int{d - 1, d} {
+		if g < 0 || g >= len(disp) || disp[g] == '\n' {
+			continue
+		}
+		c0, c1 := l.Caret(u16[g]), l.Caret(u16[g+1])
+		if c0.Y != c1.Y || y < c0.Y || y >= c0.Y+c0.H {
+			continue
+		}
+		if x >= min(c0.X, c1.X) && x < max(c0.X, c1.X) {
+			for k := range runs {
+				if g >= starts[k] && g < starts[k+1] && runs[k].target != "" {
+					hit.run, hit.target, hit.kind = k, runs[k].target, runs[k].kind
+				}
+			}
+		}
+	}
+	if hit.kind == tokPunct { // a bracket: the kind is its link's
+		for _, r := range runs[max(hit.run-1, 0):min(hit.run+2, len(runs))] {
+			if r.kind != tokPunct && r.target == hit.target {
+				hit.kind = r.kind
+			}
+		}
+	}
+	// the source offset of display offset d
+	for k := range runs {
+		if d < starts[k] || d > starts[k+1] || runs[k].src0 == runs[k].src1 && runs[k].target == "" {
+			continue
+		}
+		o, n := d-starts[k], starts[k+1]-starts[k]
+		rk := runs[k]
+		if n == rk.src1-rk.src0 { // shown as written
+			hit.src = rk.src0 + o
+		} else if o*2 < n { // shown otherwise (a chip, "#" for "#[["): its nearer end
+			hit.src = rk.src0
+		} else {
+			hit.src = rk.src1
+		}
+		if d < starts[k+1] {
+			break
+		}
+	}
+	return hit
 }

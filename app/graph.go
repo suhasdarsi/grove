@@ -1,0 +1,205 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"grove/core"
+)
+
+// pageState is one page of the graph as Grove holds it: every page is
+// parsed at launch and kept, so links, references and search never read
+// the disk. A page named by a link but never written has no file: its
+// rel is where its file will go, written only when something is.
+type pageState struct {
+	name   string
+	rel    string // relative to the graph: pages/x.md, journals/y.md
+	doc    *core.Document
+	st     *store // the file, once the page is shown or edited
+	exists bool   // its file is on disk
+	stamp  stamp  // the file's stamp as read at launch, before st
+
+	dirty   bool // changed since the last save
+	changed bool // changed since the last frame: restarts the save delay
+	saveAt  time.Time
+
+	// What the index holds for the page, as of its last save: the names
+	// it refers to (lower case) and its blocks' ids.
+	refs []string
+	ids  []string
+}
+
+func (p *pageState) journal() bool { return strings.HasPrefix(p.rel, "journals/") }
+
+// date is a journal's day, "2006-01-02"; "" for other pages.
+func (p *pageState) date() string {
+	if !p.journal() {
+		return ""
+	}
+	t, err := time.Parse("2006_01_02.md", strings.TrimPrefix(p.rel, "journals/"))
+	if err != nil {
+		return ""
+	}
+	return t.Format("2006-01-02")
+}
+
+// graph is every page, and the index the views ask: pages by name (no
+// case), which pages refer to a name, and which page holds a block id.
+// The index is kept per page and updated when a page is saved or read,
+// so typing never waits on it.
+type graph struct {
+	dir      string
+	byName   map[string]*pageState
+	linked   map[string]map[*pageState]int // lower name -> pages referring to it, with counts
+	blocks   map[string]*pageState         // block id -> page
+	gen      int                           // bumped whenever the index changes
+	filesGen int                           // bumped whenever a page gets or loses its file
+}
+
+// loadGraph reads and parses every page under dir in parallel.
+func loadGraph(dir string) *graph {
+	files := listPages(dir)
+	pages := make([]*pageState, len(files))
+	var wg sync.WaitGroup
+	next := make(chan int)
+	for w := 0; w < runtime.NumCPU(); w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				f := files[i]
+				path := filepath.Join(dir, filepath.FromSlash(f.rel))
+				data, _ := os.ReadFile(path)
+				st, _ := stampOf(path)
+				pages[i] = &pageState{name: f.name, rel: f.rel, doc: core.ParseBytes(data), exists: true, stamp: st}
+			}
+		}()
+	}
+	for i := range files {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	g := &graph{dir: dir, byName: map[string]*pageState{}, linked: map[string]map[*pageState]int{}, blocks: map[string]*pageState{}}
+	for _, p := range pages {
+		g.byName[strings.ToLower(p.name)] = p
+		g.reindex(p)
+	}
+	return g
+}
+
+// find returns the page named name, without regard to case, or nil.
+func (g *graph) find(name string) *pageState {
+	return g.byName[strings.ToLower(strings.TrimSpace(name))]
+}
+
+// page returns the page named name, making it when there is none: an
+// empty page with one empty block and no file.
+func (g *graph) page(name string) *pageState {
+	name = strings.TrimSpace(name)
+	if p := g.find(name); p != nil {
+		return p
+	}
+	rel := core.PageFile(name)
+	if date, ok := core.JournalDate(name); ok {
+		name, _ = core.JournalName(date)
+	}
+	doc := core.ParseBytes(nil)
+	_ = core.ApplyOps(doc, []core.Op{{Op: "paste", Content: "- "}})
+	p := &pageState{name: name, rel: rel, doc: doc}
+	g.byName[strings.ToLower(name)] = p
+	return p
+}
+
+// files lists the pages that have files, as the sidebar lists them:
+// journals newest first, then pages by name.
+func (g *graph) files() []*pageState {
+	var journals, pages []*pageState
+	for _, p := range g.byName {
+		switch {
+		case !p.exists:
+		case p.journal():
+			journals = append(journals, p)
+		default:
+			pages = append(pages, p)
+		}
+	}
+	sort.Slice(journals, func(i, j int) bool { return journals[i].rel > journals[j].rel })
+	sort.Slice(pages, func(i, j int) bool { return strings.ToLower(pages[i].name) < strings.ToLower(pages[j].name) })
+	return append(journals, pages...)
+}
+
+// reindex brings the index up to date with p's document: the cost is the
+// page's size, whatever the graph's.
+func (g *graph) reindex(p *pageState) {
+	for _, name := range p.refs {
+		if m := g.linked[name]; m != nil {
+			if m[p]--; m[p] <= 0 {
+				delete(m, p)
+			}
+		}
+	}
+	for _, id := range p.ids {
+		if g.blocks[id] == p {
+			delete(g.blocks, id)
+		}
+	}
+	p.refs, p.ids = p.refs[:0], p.ids[:0]
+	walk(p.doc.Blocks, func(b *core.Block) {
+		for _, r := range b.PageRefs {
+			p.refs = append(p.refs, strings.ToLower(r))
+		}
+		if b.ID != "" {
+			p.ids = append(p.ids, b.ID)
+		}
+	})
+	for _, name := range p.refs {
+		m := g.linked[name]
+		if m == nil {
+			m = map[*pageState]int{}
+			g.linked[name] = m
+		}
+		m[p]++
+	}
+	for _, id := range p.ids {
+		g.blocks[id] = p
+	}
+	g.gen++
+}
+
+// block finds the block with id, and its page.
+func (g *graph) block(id string) (*pageState, *core.Block) {
+	p := g.blocks[id]
+	if p == nil {
+		return nil, nil
+	}
+	var found *core.Block
+	walk(p.doc.Blocks, func(b *core.Block) {
+		if found == nil && b.ID == id {
+			found = b
+		}
+	})
+	return p, found
+}
+
+// resolve is the first line of the block with id, for ((references)).
+func (g *graph) resolve(id string) string {
+	_, b := g.block(id)
+	if b == nil {
+		return ""
+	}
+	first, _, _ := strings.Cut(b.Content, "\n")
+	return first
+}
+
+func walk(bs []*core.Block, fn func(*core.Block)) {
+	for _, b := range bs {
+		fn(b)
+		walk(b.Children, fn)
+	}
+}

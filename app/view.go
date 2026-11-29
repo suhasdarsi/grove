@@ -31,17 +31,20 @@ func (a *app) view(c *ui.Context) {
 	a.th = themeFor(c.Theme().Dark)
 	th := a.th
 	now := c.Now()
-	if a.changed {
-		a.saveAt = now.Add(saveDelay)
-		a.changed = false
-	}
-	if a.dirty {
-		if !now.Before(a.saveAt) {
-			a.saveNow()
-		} else {
-			c.After(a.saveAt.Sub(now))
+	if a.goTo != nil {
+		to := *a.goTo
+		a.goTo = nil
+		switch to.back {
+		case -1:
+			a.goBack()
+		case 1:
+			a.goForward()
+		default:
+			a.navigate(to)
 		}
 	}
+	a.navKeys(c)
+	a.saveDue(c, now)
 	if !now.Before(a.nextPoll) {
 		a.poll(now)
 		a.nextPoll = now.Add(pollEvery)
@@ -71,7 +74,7 @@ func (a *app) view(c *ui.Context) {
 					a.notice = ""
 				}
 			}
-			if err := a.st.lastWriteError(); err != nil {
+			if err := a.writeError(); err != nil {
 				ui.Row(c).Padding(8, 64).Background(th.canceled.Alpha(0.12)).Children(func() {
 					ui.Text(c, "Could not save: "+err.Error()).FontSize(12).TextColor(th.canceled)
 				})
@@ -112,8 +115,8 @@ func (a *app) sidebar(c *ui.Context) {
 		ui.Column(c).Padding(48, 12, 24, 12).Children(func() {
 			ui.Text(c, "PAGES").FontSize(11).FontWeight(500).LetterSpacing(0.44).
 				TextColor(th.text3).Padding(0, 12, 8, 12)
-			for _, p := range a.pages {
-				current := p.rel == a.page.rel
+			for _, p := range a.fileList() {
+				current := p == a.shown
 				r := ui.Row(c.Key(p.rel)).Height(28).PaddingX(12).AlignItems(ui.Center).Radius(8)
 				t := th.text2
 				w := 400
@@ -146,17 +149,18 @@ func (a *app) header(c *ui.Context) {
 			a.breadcrumb(c)
 			return
 		}
-		ui.Text(c, a.page.name).FontSize(28).FontWeight(600).LineHeight(1.25).TextColor(th.text)
-		pre := a.doc.Pre()
+		ui.Text(c, a.shown.name).FontSize(28).FontWeight(600).LineHeight(1.25).TextColor(th.text)
+		pre := a.shown.doc.Pre()
 		if pre == nil {
 			return
 		}
 		if len(pre.Properties) > 0 {
 			ui.Column(c).Padding(8, 0).Gap(2).Children(func() {
-				for _, kv := range pre.Properties {
-					ui.Row(c).Gap(8).Children(func() {
+				for i, kv := range pre.Properties {
+					ui.Row(c.Key(i)).Gap(8).Children(func() {
 						ui.Text(c, kv[0]+"::").FontSize(13).LineHeight(1.3).TextColor(th.text3)
-						ui.RichText(c, restSpans(kv[1], th, a.resolve)...).FontSize(13).LineHeight(1.3).Grow(1)
+						v, _, _ := a.linkText(c, "value", propID{a.shown, i}, restRuns(kv[1], th, a.g.resolve), 13, 1.3)
+						v.Grow(1)
 					})
 				}
 			})
@@ -184,9 +188,9 @@ func (a *app) breadcrumb(c *ui.Context) {
 				a.version++
 			}
 		}
-		crumb("page", a.page.name, nil)
+		crumb("page", a.shown.name, nil)
 		for k := 1; k < len(p); k++ {
-			b := a.doc.At(p[:k])
+			b := a.shown.doc.At(p[:k])
 			ui.Text(c.Key(k), "›").FontSize(13).TextColor(th.text3)
 			first, _, _ := strings.Cut(b.Content, "\n")
 			crumb(b, plainText(first), b)
@@ -211,8 +215,9 @@ func (a *app) emptyRow(c *ui.Context) {
 	t := ui.Text(c, "Click to start writing").FontSize(15).LineHeight(1.5).TextColor(a.th.text3).
 		Padding(0, rowRight, 0, rowLeft+arrowW+bulletW+bulletGap)
 	if t.Clicked() {
+		a.cur = a.shown
 		a.change(func() error {
-			return core.ApplyOps(a.doc, []core.Op{{Op: "paste", Content: "- "}})
+			return core.ApplyOps(a.cur.doc, []core.Op{{Op: "paste", Content: "- "}})
 		})
 		a.flatten()
 		if len(a.rows) > 0 {
@@ -275,6 +280,7 @@ func (a *app) rowView(c *ui.Context, i int) {
 				p.FillPath(path, col)
 			})
 			if arrow.Clicked() {
+				a.cur = r.p
 				a.do(core.Op{Op: "toggle_collapse", At: a.path(b)})
 			}
 		}
@@ -299,7 +305,7 @@ func (a *app) rowView(c *ui.Context, i int) {
 					}
 					p.Fill(ui.Rect{X: cx - 3, Y: cy - 3, W: 6, H: 6}, bulletColor, 3)
 				})
-			if dot.Clicked() {
+			if dot.Clicked() && r.p == a.shown {
 				a.zoomTo(b)
 			}
 			ui.Box(c).Width(bulletGap).Shrink(0)
@@ -310,14 +316,11 @@ func (a *app) rowView(c *ui.Context, i int) {
 			if m := marker(b.Content); m != "" {
 				a.checkbox(c, b, m)
 			}
-			text := ui.RichText(c.Key("text"), restSpans(b.Content, th, a.resolve)...).
-				Font(fontText).FontSize(15).LineHeight(1.5).Grow(1).Cursor(ui.CursorText)
+			text, at, clicked := a.linkText(c, "text", b, restRuns(b.Content, th, a.g.resolve), 15, 1.5)
+			text.Grow(1)
 			a.dragSelect(text, b)
-			if text.Clicked() {
-				if !a.dragged {
-					a.edit(b, runeLen(b.Content))
-				}
-				a.dragged = false
+			if clicked {
+				a.edit(b, at)
 			}
 		})
 	})
@@ -341,6 +344,17 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 		a.anchor, a.caret = in.TextAnchorCaret()
 	}
 	a.caretText = a.text
+	if in.Clicked() && c.Modifiers()&ui.Cmd != 0 { // Cmd+click on a link opens it
+		if target, kind, ok := linkAt(a.text, a.caret); ok {
+			a.follow(c, target, kind)
+		}
+	}
+}
+
+// propID names a page property's value, as linkText knows texts.
+type propID struct {
+	p *pageState
+	i int
 }
 
 // checkbox is DESIGN.md's 14px task box, radius 4; clicking it marks the
@@ -366,6 +380,9 @@ func (a *app) checkbox(c *ui.Context, b *core.Block, m string) {
 			}
 		})
 	if box.Clicked() {
+		if p := a.pageOf(b); p != nil {
+			a.cur = p
+		}
 		next := "DONE"
 		if m == "DONE" {
 			next = "TODO"

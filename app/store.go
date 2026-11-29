@@ -88,7 +88,8 @@ func displayName(sub, file string) string {
 	base := strings.TrimSuffix(file, ".md")
 	if sub == "journals" {
 		if t, err := time.Parse("2006_01_02", base); err == nil {
-			return t.Format("Jan 2, 2006")
+			name, _ := core.JournalName(t.Format("2006-01-02"))
+			return name
 		}
 		return base
 	}
@@ -274,22 +275,4 @@ func backup(graph, rel string, data []byte, now time.Time) (string, error) {
 		return "", err
 	}
 	return filepath.ToSlash(filepath.Join("logseq", "bak", strings.TrimSuffix(rel, ".md"), name)), nil
-}
-
-// resolver returns a function naming the text of the block with a given
-// id anywhere in the graph, for ((block references)), from one read of
-// the graph.
-func resolver(dir string) func(string) string {
-	g, err := core.LoadGraph(dir)
-	if err != nil {
-		return nil
-	}
-	return func(id string) string {
-		r, err := g.Resolve(id)
-		if err != nil {
-			return ""
-		}
-		first, _, _ := strings.Cut(r.Content, "\n")
-		return first
-	}
 }

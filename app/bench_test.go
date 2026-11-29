@@ -44,7 +44,7 @@ func BenchmarkType5000(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	defer a.st.close()
+	defer a.closeAll()
 	tt := ui.NewTester(a.view, 1000, 700)
 	a.flatten()
 	if len(a.rows) != benchRows {

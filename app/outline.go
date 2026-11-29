@@ -33,12 +33,14 @@ type row struct {
 	parent *core.Block
 	guides []uint8
 	open   bool
+	p      *pageState // the page the block is on
 }
 
 // snapshot is one step of undo: the whole document (a deep copy, so every
 // node keeps its raw lines and the file stays lossless), and where the
 // caret and the zoom were.
 type snapshot struct {
+	p     *pageState
 	doc   *core.Document
 	focus []int // the path of the block being edited, nil for none
 	caret int
@@ -46,16 +48,18 @@ type snapshot struct {
 }
 
 // app is the outliner. Every change to the page is a core op: the view
-// keeps no copy of the outline, only pointers into a.doc. The editing
+// keeps no copy of the outline, only pointers into a.cur.doc. The editing
 // approach is M0's: a virtualized list whose rows are styled text, except
 // the one block being edited, which is the only text input.
 type app struct {
-	dir     string
-	pages   []pageFile
-	page    pageFile
-	st      *store
-	doc     *core.Document
-	resolve func(string) string
+	dir   string
+	g     *graph
+	shown *pageState // the page shown
+	cur   *pageState // the page whose blocks are edited or chosen
+
+	// Where Cmd+[ and Cmd+] go, and a page to open next frame.
+	back, fwd []place
+	goTo      *place
 
 	// The visible rows, rebuilt when the structure changes (version).
 	version, rowsVersion int
@@ -81,72 +85,182 @@ type app struct {
 	outline            ui.Ref      // takes the keys while blocks are chosen
 	zoom               *core.Block
 
-	dirty    bool // changed since the last save
-	changed  bool // changed since the last frame: restarts the save delay
-	saveAt   time.Time
+	unsaved  map[*pageState]bool // pages with edits not written yet
 	nextPoll time.Time
 	notice   string
 
-	list    ui.ListState
-	noteW   float32                 // the outline's width, last frame
-	boxes   map[*core.Block]ui.Rect // each built row's bounds, last frame
-	drag    *core.Block             // the row a press started on
-	dragged bool                    // that press chose blocks
-	dragY   float32                 // the pointer's y in the window, while it does
-	th      *theme
+	list     ui.ListState
+	noteW    float32                 // the outline's width, last frame
+	boxes    map[*core.Block]ui.Rect // each built row's bounds, last frame
+	texts    map[*core.Block]ui.Rect // each row's text's bounds at rest, last frame
+	drag     *core.Block             // the row a press started on
+	dragged  bool                    // that press chose blocks
+	dragY    float32                 // the pointer's y in the window, while it does
+	th       *theme
+	hover    hoverLink    // the link under the pointer, as last drawn
+	files    []*pageState // the sidebar's list, as of filesGen
+	filesGen int
 }
 
 func newApp(dir string) (*app, error) {
-	a := &app{dir: dir, wantCaret: -1, th: lightTheme}
-	a.pages = listPages(dir)
-	if len(a.pages) == 0 {
+	a := &app{dir: dir, wantCaret: -1, th: lightTheme, unsaved: map[*pageState]bool{}}
+	a.g = loadGraph(dir)
+	a.forget()
+	files := a.g.files()
+	if len(files) == 0 {
 		return nil, fmt.Errorf("%s: no pages", dir)
 	}
-	start := a.pages[0]
-	for _, p := range a.pages {
-		if p.rel == "pages/Welcome.md" {
-			start = p
-		}
+	start := files[0]
+	if p := a.g.find("Welcome"); p != nil && p.exists {
+		start = p
 	}
-	if err := a.openPage(start); err != nil {
-		return nil, err
-	}
+	a.show(place{p: start})
 	return a, nil
 }
 
-// openPage shows p, saving the page shown first.
-func (a *app) openPage(p pageFile) error {
-	if a.st != nil {
-		a.saveNow()
-		a.st.close()
-	}
-	st, data, err := openStore(filepath.Join(a.dir, filepath.FromSlash(p.rel)))
-	if err != nil {
-		return err
-	}
-	a.page, a.st = p, st
-	a.setDoc(core.ParseBytes(data))
-	a.undo, a.redo = nil, nil
-	a.zoom, a.editing, a.selAnchor, a.selHead = nil, nil, nil, nil
-	a.dirty, a.notice = false, ""
-	a.resolve = resolver(a.dir)
+// place is where the note is: a page, zoomed or not, the block being
+// edited and the caret, and the first row in view. Back and forward go
+// between places.
+type place struct {
+	back  int // -1 or 1: not a place but a step back or forward (a.goTo)
+	p     *pageState
+	zoom  []int
+	focus []int
+	caret int
+	top   int
+}
+
+func (a *app) here() place {
+	first, _ := a.list.Visible()
+	return place{p: a.shown, zoom: a.path(a.zoom), focus: a.pathIn(a.shown, a.editing), caret: a.caret, top: first}
+}
+
+// openPage opens p as following a link does: back comes here.
+func (a *app) openPage(p *pageState) error {
+	a.navigate(place{p: p})
 	return nil
 }
 
-// setDoc replaces the document (opening, undo, reload): every block is a
-// new pointer, so the per-block maps start over.
-func (a *app) setDoc(doc *core.Document) {
-	a.doc = doc
+// navigate shows to, remembering where the note was for back.
+func (a *app) navigate(to place) {
+	if to.p == a.shown && to.zoom == nil && a.zoom == nil {
+		return
+	}
+	a.back = append(a.back, a.here())
+	a.fwd = nil
+	a.show(to)
+}
+
+func (a *app) goBack() {
+	if len(a.back) == 0 {
+		return
+	}
+	a.fwd = append(a.fwd, a.here())
+	to := a.back[len(a.back)-1]
+	a.back = a.back[:len(a.back)-1]
+	a.show(to)
+}
+
+func (a *app) goForward() {
+	if len(a.fwd) == 0 {
+		return
+	}
+	a.back = append(a.back, a.here())
+	to := a.fwd[len(a.fwd)-1]
+	a.fwd = a.fwd[:len(a.fwd)-1]
+	a.show(to)
+}
+
+// show puts the note at to. Leaving a page saves what is not saved yet;
+// opening one writes nothing.
+func (a *app) show(to place) {
+	p := to.p
+	if a.shown != nil && a.shown != p {
+		if a.editing != nil {
+			a.syncText(a.text)
+		}
+		for q := range a.unsaved {
+			a.save(q)
+		}
+	}
+	if err := a.open(p); err != nil {
+		a.notice = err.Error()
+	}
+	a.shown, a.cur = p, p
+	a.zoom, a.editing, a.selAnchor, a.selHead = nil, nil, nil, nil
+	a.typing = false
+	a.notice = ""
+	a.zoom = p.doc.At(to.zoom)
+	a.version++
+	a.list.ScrollTo(to.top, ui.Start)
+	if b := p.doc.At(to.focus); b != nil {
+		a.edit(b, to.caret)
+	} else {
+		a.outline.Focus()
+	}
+}
+
+// open opens p's file, to save it and watch it, unless it is open. A
+// file that changed since launch is read again.
+func (a *app) open(p *pageState) error {
+	if p.st != nil {
+		return nil
+	}
+	path := filepath.Join(a.dir, filepath.FromSlash(p.rel))
+	st, data, err := openStore(path)
+	if err != nil {
+		return err
+	}
+	p.st = st
+	if p.exists && st.stamp != p.stamp && !p.dirty {
+		p.doc = core.ParseBytes(data)
+		a.forget()
+		a.g.reindex(p)
+	}
+	if data != nil && !p.exists {
+		p.exists = true
+	}
+	return nil
+}
+
+// setDoc replaces p's document (undo, reload): every block is a new
+// pointer, so the per-block maps start over.
+func (a *app) setDoc(p *pageState, doc *core.Document) {
+	p.doc = doc
+	a.forget()
+	a.g.reindex(p)
+}
+
+// forget drops what the view keeps per block: after blocks are replaced.
+func (a *app) forget() {
 	a.ids = map[*core.Block]int{}
 	a.refs = map[*core.Block]*ui.Ref{}
 	a.boxes = map[*core.Block]ui.Rect{}
+	a.texts = map[*core.Block]ui.Rect{}
 	a.version++
 }
 
 // shutdown writes what is not saved yet and waits for it.
 func (a *app) shutdown() {
-	a.saveNow()
-	a.st.flush()
+	for p := range a.unsaved {
+		a.save(p)
+	}
+	for _, p := range a.g.byName {
+		if p.st != nil {
+			p.st.flush()
+		}
+	}
+}
+
+// closeAll stops every file's writer, after shutdown (tests).
+func (a *app) closeAll() {
+	a.shutdown()
+	for _, p := range a.g.byName {
+		if p.st != nil {
+			p.st.close()
+			p.st = nil
+		}
+	}
 }
 
 func (a *app) id(b *core.Block) int {
@@ -191,7 +305,7 @@ func (a *app) flatten() {
 			}
 			open := len(b.Children) > 0 && (!b.Collapsed || b == a.zoom)
 			a.rowOf[b] = len(a.rows)
-			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open})
+			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: a.shown})
 			if open {
 				walk(b.Children, b, depth+1, desc)
 			}
@@ -200,7 +314,7 @@ func (a *app) flatten() {
 	if a.zoom != nil {
 		walk([]*core.Block{a.zoom}, nil, 0, nil)
 	} else {
-		walk(a.doc.Blocks, nil, 0, nil)
+		walk(a.shown.doc.Blocks, nil, 0, nil)
 	}
 }
 
@@ -213,25 +327,27 @@ func pick[T any](c bool, a, b T) T {
 
 func runeLen(s string) int { return utf8.RuneCountInString(s) }
 
-func (a *app) path(b *core.Block) []int {
-	if b == nil {
+func (a *app) path(b *core.Block) []int { return a.pathIn(a.cur, b) }
+
+func (a *app) pathIn(p *pageState, b *core.Block) []int {
+	if b == nil || p == nil {
 		return nil
 	}
-	return a.doc.PathOf(b)
+	return p.doc.PathOf(b)
 }
 
 func (a *app) current() snapshot {
-	return snapshot{doc: a.doc, focus: a.path(a.editing), caret: a.caret, zoom: a.path(a.zoom)}
+	return snapshot{p: a.cur, doc: a.cur.doc, focus: a.path(a.editing), caret: a.caret, zoom: a.pathIn(a.shown, a.zoom)}
 }
 
 func (a *app) pushUndo() {
 	s := a.current()
-	s.doc = a.doc.Clone()
+	s.doc = a.cur.doc.Clone()
 	a.undo = append(a.undo, s)
 	a.redo = nil
 }
 
-// change runs fn, which changes a.doc through core ops, as one step of
+// change runs fn, which changes a.cur.doc through core ops, as one step of
 // undo. A change that leaves the file's bytes as they were (an indent with
 // nothing above, a move at the edge) is no step and no save.
 func (a *app) change(fn func() error) bool {
@@ -244,7 +360,7 @@ func (a *app) change(fn func() error) bool {
 		a.notice = "That edit failed: " + err.Error()
 		return false
 	}
-	if bytes.Equal(core.Serialize(before), core.Serialize(a.doc)) {
+	if bytes.Equal(core.Serialize(before), core.Serialize(a.cur.doc)) {
 		a.undo = a.undo[:len(a.undo)-1]
 		return false
 	}
@@ -254,25 +370,37 @@ func (a *app) change(fn func() error) bool {
 
 // do applies ops as one step of undo.
 func (a *app) do(ops ...core.Op) bool {
-	return a.change(func() error { return core.ApplyOps(a.doc, ops) })
+	return a.change(func() error { return core.ApplyOps(a.cur.doc, ops) })
 }
 
 // touch marks the page changed: the rows are rebuilt and a save is due.
 func (a *app) touch() {
 	a.version++
-	a.dirty, a.changed = true, true
+	a.markDirty(a.cur)
 }
 
+// markDirty makes a save of p due, after the save delay.
+func (a *app) markDirty(p *pageState) {
+	p.dirty, p.changed = true, true
+	a.unsaved[p] = true
+}
+
+// restore puts a snapshot back: its page's document, and where the
+// caret was. A page not shown is opened first.
 func (a *app) restore(s snapshot) {
-	a.setDoc(s.doc)
-	a.zoom = a.doc.At(s.zoom)
+	if s.p != a.shown {
+		a.navigate(place{p: s.p})
+	}
+	a.cur = s.p
+	a.setDoc(s.p, s.doc)
+	a.zoom = a.shown.doc.At(s.zoom)
 	a.selAnchor, a.selHead = nil, nil
 	a.editing = nil
-	if b := a.doc.At(s.focus); b != nil {
+	if b := a.cur.doc.At(s.focus); b != nil {
 		a.edit(b, s.caret)
 	}
 	a.typing = false
-	a.dirty, a.changed = true, true
+	a.markDirty(s.p)
 }
 
 func (a *app) undoStep() {
@@ -304,6 +432,9 @@ func (a *app) edit(b *core.Block, caret int) {
 		a.typing = false
 	}
 	caret = min(max(caret, 0), runeLen(b.Content))
+	if p := a.pageOf(b); p != nil {
+		a.cur = p
+	}
 	a.editing = b
 	a.text = b.Content
 	a.caretText = b.Content
@@ -330,11 +461,11 @@ func (a *app) syncText(text string) {
 		a.pushUndo()
 		a.typing = true
 	}
-	if err := core.ApplyOps(a.doc, []core.Op{{Op: "set_content", At: a.path(b), Content: text}}); err != nil {
+	if err := core.ApplyOps(a.cur.doc, []core.Op{{Op: "set_content", At: a.path(b), Content: text}}); err != nil {
 		a.notice = "That edit failed: " + err.Error()
 		return
 	}
-	a.dirty, a.changed = true, true
+	a.markDirty(a.cur)
 }
 
 // selection returns the chosen rows, lo to hi, when blocks are chosen.
@@ -374,9 +505,21 @@ func (a *app) tops() []*core.Block {
 	return out
 }
 
+// pageOf is the page a row's block is on; nil for a block not shown.
+func (a *app) pageOf(b *core.Block) *pageState {
+	a.flatten()
+	if i, ok := a.rowOf[b]; ok {
+		return a.rows[i].p
+	}
+	return nil
+}
+
 func (a *app) choose(anchor, head *core.Block) {
 	if a.editing != nil {
 		a.stopEditing()
+	}
+	if p := a.pageOf(anchor); p != nil {
+		a.cur = p
 	}
 	a.selAnchor, a.selHead = anchor, head
 	a.outline.Focus()
@@ -530,6 +673,20 @@ func (a *app) onKey(k ui.TextKey) bool {
 			a.do(core.Op{Op: "toggle_collapse", At: a.path(b)})
 		}
 		return true
+	case k.Key == ui.KeyO && k.Mods == cmd: // Logseq's follow link under cursor
+		sync()
+		if target, kind, ok := linkAt(text, caret); ok {
+			a.follow(nil, target, kind)
+		}
+		return true
+	case k.Key == ui.KeyBracketLeft && k.Mods == cmd:
+		sync()
+		a.goTo = &place{back: -1}
+		return true
+	case k.Key == ui.KeyBracketRight && k.Mods == cmd:
+		sync()
+		a.goTo = &place{back: 1}
+		return true
 	case k.Key == ui.KeyZ && (k.Mods == cmd || k.Mods == cmd|ui.Shift):
 		sync()
 		if k.Mods == cmd {
@@ -568,7 +725,7 @@ func (a *app) enter(r row, caret int) bool {
 				q := append(append([]int(nil), p[:len(p)-1]...), p[len(p)-1]+1)
 				ops = append(ops, core.Op{Op: "indent", At: q})
 			}
-			return core.ApplyOps(a.doc, ops)
+			return core.ApplyOps(a.cur.doc, ops)
 		}) {
 			return true
 		}
@@ -576,7 +733,7 @@ func (a *app) enter(r row, caret int) bool {
 		if len(b.Children) > 0 && (!b.Collapsed || b == a.zoom) {
 			next = b.Children[0]
 		} else {
-			next = a.doc.At(append(append([]int(nil), p[:len(p)-1]...), p[len(p)-1]+1))
+			next = a.cur.doc.At(append(append([]int(nil), p[:len(p)-1]...), p[len(p)-1]+1))
 		}
 		a.edit(next, 0)
 	}
@@ -606,7 +763,7 @@ func (a *app) parentOf(b *core.Block) *core.Block {
 	if len(p) < 2 {
 		return nil
 	}
-	return a.doc.At(p[:len(p)-1])
+	return a.cur.doc.At(p[:len(p)-1])
 }
 
 func (a *app) zoomTo(b *core.Block) {
@@ -758,11 +915,14 @@ func weightsOf(s string) []int {
 	}
 	for _, t := range tokenize(s) {
 		weight := 400
-		switch t.kind {
-		case tokBold:
+		if t.style&styleBold != 0 && t.kind != tokPunct {
 			weight = 600
+		}
+		switch t.kind {
 		case tokLink, tokTag, tokMarker:
-			weight = 500
+			weight = max(weight, 500)
+		case tokPriority:
+			weight = 400
 		}
 		for i := t.start; i < t.end && i < len(w); i++ {
 			w[i] = weight
@@ -857,12 +1017,12 @@ func (a *app) pasteAfter(b *core.Block, text string, replace bool) bool {
 	if !a.change(func() error {
 		before := len(a.siblings(p))
 		ops := []core.Op{{Op: "paste", At: p, Content: text}}
-		if err := core.ApplyOps(a.doc, ops); err != nil {
+		if err := core.ApplyOps(a.cur.doc, ops); err != nil {
 			return err
 		}
 		count = len(a.siblings(p)) - before
 		if replace {
-			return core.ApplyOps(a.doc, []core.Op{{Op: "delete", At: p}})
+			return core.ApplyOps(a.cur.doc, []core.Op{{Op: "delete", At: p}})
 		}
 		return nil
 	}) {
@@ -873,7 +1033,7 @@ func (a *app) pasteAfter(b *core.Block, text string, replace bool) bool {
 		last--
 	}
 	q := append(append([]int(nil), p[:len(p)-1]...), last)
-	if lb := a.doc.At(q); lb != nil {
+	if lb := a.cur.doc.At(q); lb != nil {
 		for len(lb.Children) > 0 && !lb.Collapsed {
 			lb = lb.Children[len(lb.Children)-1]
 		}
@@ -884,9 +1044,9 @@ func (a *app) pasteAfter(b *core.Block, text string, replace bool) bool {
 
 func (a *app) siblings(p []int) []*core.Block {
 	if len(p) <= 1 {
-		return a.doc.Blocks
+		return a.cur.doc.Blocks
 	}
-	if parent := a.doc.At(p[:len(p)-1]); parent != nil {
+	if parent := a.cur.doc.At(p[:len(p)-1]); parent != nil {
 		return parent.Children
 	}
 	return nil
@@ -923,12 +1083,12 @@ func (a *app) indentChosen() {
 	if len(tops) == 0 || tops[0] == a.zoom {
 		return
 	}
-	if p := a.path(tops[0]); p[len(p)-1] == 0 || a.doc.At(append(append([]int(nil), p[:len(p)-1]...), p[len(p)-1]-1)).Pre {
+	if p := a.path(tops[0]); p[len(p)-1] == 0 || a.cur.doc.At(append(append([]int(nil), p[:len(p)-1]...), p[len(p)-1]-1)).Pre {
 		return
 	}
 	a.change(func() error {
 		for _, b := range tops {
-			if err := core.ApplyOps(a.doc, []core.Op{{Op: "indent", At: a.path(b)}}); err != nil {
+			if err := core.ApplyOps(a.cur.doc, []core.Op{{Op: "indent", At: a.path(b)}}); err != nil {
 				return err
 			}
 		}
@@ -944,10 +1104,10 @@ func (a *app) outdentChosen() {
 	a.change(func() error {
 		for i := len(tops) - 1; i >= 0; i-- {
 			p := a.path(tops[i])
-			if len(p) < 2 || a.doc.At(p[:len(p)-1]) == a.zoom {
+			if len(p) < 2 || a.cur.doc.At(p[:len(p)-1]) == a.zoom {
 				continue
 			}
-			if err := core.ApplyOps(a.doc, []core.Op{{Op: "outdent", At: p}}); err != nil {
+			if err := core.ApplyOps(a.cur.doc, []core.Op{{Op: "outdent", At: p}}); err != nil {
 				return err
 			}
 		}
@@ -978,7 +1138,7 @@ func (a *app) moveChosen(up bool) {
 			if !up {
 				b = tops[len(tops)-1-k]
 			}
-			if err := core.ApplyOps(a.doc, []core.Op{{Op: pick(up, "move_up", "move_down"), At: a.path(b)}}); err != nil {
+			if err := core.ApplyOps(a.cur.doc, []core.Op{{Op: pick(up, "move_up", "move_down"), At: a.path(b)}}); err != nil {
 				return err
 			}
 		}
@@ -1050,41 +1210,74 @@ func (a *app) selectionKeys(c *ui.Context, el ui.Element) {
 
 // --- Saving and the disk -----------------------------------------------
 
-// saveNow serializes the page and queues it to be written, if it changed.
-func (a *app) saveNow() {
-	if a.st == nil || !a.dirty {
+// save serializes p and queues it to be written, if it changed, and
+// brings the index up to date with it. A page with no file gets one.
+func (a *app) save(p *pageState) {
+	delete(a.unsaved, p)
+	if !p.dirty {
 		return
 	}
-	a.st.save(core.Serialize(a.doc))
-	a.dirty = false
+	if err := a.open(p); err != nil {
+		a.notice = err.Error()
+		return
+	}
+	p.st.save(core.Serialize(p.doc))
+	p.dirty, p.changed = false, false
+	if !p.exists {
+		p.exists = true
+		a.g.filesGen++
+	}
+	a.g.reindex(p)
 }
 
-// poll looks at the page's file. Changed by something else while Grove
-// has no unsaved edits, it is read again. With unsaved edits, Grove keeps
-// them (they are written next) and keeps the version on disk as a backup
-// in logseq/bak, saying so.
+// saveDue saves the pages whose save delay has passed, and asks for a
+// frame when the next one is due.
+func (a *app) saveDue(c *ui.Context, now time.Time) {
+	for p := range a.unsaved {
+		if p.changed {
+			p.saveAt = now.Add(saveDelay)
+			p.changed = false
+		}
+		if !now.Before(p.saveAt) {
+			a.save(p)
+		} else {
+			c.After(p.saveAt.Sub(now))
+		}
+	}
+}
+
+// poll looks at the shown page's file. Changed by something else while
+// Grove has no unsaved edits, it is read again. With unsaved edits, Grove
+// keeps them (they are written next) and keeps the version on disk as a
+// backup in logseq/bak, saying so.
 func (a *app) poll(now time.Time) {
-	data, ok := a.st.changedOnDisk()
+	p := a.shown
+	if p.st == nil {
+		return
+	}
+	data, ok := p.st.changedOnDisk()
 	if !ok {
 		return
 	}
-	if a.dirty || a.typing && a.changed {
-		rel, err := backup(a.dir, a.page.rel, data, now)
+	if p.dirty || a.typing && p.changed {
+		rel, err := backup(a.dir, p.rel, data, now)
 		if err != nil {
-			a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; could not back up the disk version: %v", a.page.name, err)
+			a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; could not back up the disk version: %v", p.name, err)
 		} else {
-			a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; the disk version is in %s.", a.page.name, rel)
+			a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; the disk version is in %s.", p.name, rel)
 		}
-		a.dirty, a.changed = true, true
+		a.markDirty(p)
 		return
 	}
-	focus, caret, zoom := a.path(a.editing), a.caret, a.path(a.zoom)
+	focus, caret, zoom := a.pathIn(p, a.editing), a.caret, a.pathIn(p, a.zoom)
+	a.cur = p
 	a.pushUndo()
-	a.setDoc(core.ParseBytes(data))
-	a.zoom = a.doc.At(zoom)
+	a.setDoc(p, core.ParseBytes(data))
+	p.exists = true
+	a.zoom = p.doc.At(zoom)
 	a.selAnchor, a.selHead, a.editing = nil, nil, nil
-	if b := a.doc.At(focus); b != nil {
+	if b := p.doc.At(focus); b != nil {
 		a.edit(b, caret)
 	}
-	a.notice = a.page.name + " changed on disk and was reloaded."
+	a.notice = p.name + " changed on disk and was reloaded."
 }

@@ -39,15 +39,13 @@ func open(t *testing.T, first string, files map[string]string) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range a.pages {
+	for _, p := range a.g.files() {
 		if p.rel == first {
-			if err := a.openPage(p); err != nil {
-				t.Fatal(err)
-			}
+			a.show(place{p: p})
 		}
 	}
 	tt := ui.NewTester(a.view, 1000, 700)
-	t.Cleanup(func() { a.st.close() })
+	t.Cleanup(a.closeAll)
 	return &harness{t, a, tt}
 }
 
@@ -61,8 +59,8 @@ func openPage(t *testing.T, content string) *harness {
 func (h *harness) file() string {
 	h.t.Helper()
 	h.tt.Advance(time.Second)
-	h.a.st.flush()
-	data, err := os.ReadFile(h.a.st.path)
+	h.a.shown.st.flush()
+	data, err := os.ReadFile(h.a.shown.st.path)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -173,7 +171,7 @@ func TestFirstRunMakesAGraphWithAWelcomePage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer a.st.close()
+	defer a.closeAll()
 	tt := ui.NewTester(a.view, 1000, 700)
 	if !tt.HasText("Welcome") || !tt.HasText("Welcome to Grove, an outliner whose pages are plain Markdown files.") {
 		t.Fatalf("texts %q", tt.Texts())
@@ -204,12 +202,12 @@ func TestPageListOpensAnotherPageSavingThisOne(t *testing.T) {
 		"journals/2026_11_30.md": "- today\n",
 		"journals/2026_11_29.md": "- yesterday\n",
 	})
-	h.shown("PAGES", "Nov 30, 2026", "Nov 29, 2026", "a", "b", "x/y", "in a")
+	h.shown("PAGES", "Nov 30th, 2026", "Nov 29th, 2026", "a", "b", "x/y", "in a")
 	var names []string
-	for _, p := range h.a.pages {
+	for _, p := range h.a.g.files() {
 		names = append(names, p.name)
 	}
-	if strings.Join(names, ",") != "Nov 30, 2026,Nov 29, 2026,a,b,x/y" {
+	if strings.Join(names, ",") != "Nov 30th, 2026,Nov 29th, 2026,a,b,x/y" {
 		t.Fatalf("page order %q", names)
 	}
 	h.click("in a")
@@ -217,7 +215,7 @@ func TestPageListOpensAnotherPageSavingThisOne(t *testing.T) {
 	h.click("b") // before the save delay: opening b saves a first
 	h.shown("in b")
 	h.notShown("in a!")
-	h.a.st.flush()
+	h.a.g.find("a").st.flush()
 	data, _ := os.ReadFile(filepath.Join(h.a.dir, "pages", "a.md"))
 	if string(data) != "- in a!\n" {
 		t.Fatalf("a.md = %q", data)
@@ -236,12 +234,12 @@ func TestTypingSavesAfterAPauseAtomicallyAndLosslessly(t *testing.T) {
 		t.Fatalf("input %q", got)
 	}
 	h.tt.Advance(saveDelay / 2)
-	h.a.st.flush()
-	if data, _ := os.ReadFile(h.a.st.path); string(data) != odd {
+	h.a.shown.st.flush()
+	if data, _ := os.ReadFile(h.a.shown.st.path); string(data) != odd {
 		t.Fatalf("written before the pause: %q", data)
 	}
 	h.wantFile(strings.Replace(odd, "- two\r\n", "- two more\r\n", 1))
-	entries, _ := os.ReadDir(filepath.Dir(h.a.st.path))
+	entries, _ := os.ReadDir(filepath.Dir(h.a.shown.st.path))
 	for _, e := range entries {
 		if strings.HasSuffix(e.Name(), ".tmp") {
 			t.Fatalf("temporary file left: %s", e.Name())
@@ -252,15 +250,15 @@ func TestTypingSavesAfterAPauseAtomicallyAndLosslessly(t *testing.T) {
 func TestUnchangedContentIsNeverWritten(t *testing.T) {
 	h := openPage(t, "- one\n- two\n")
 	old := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
-	if err := os.Chtimes(h.a.st.path, old, old); err != nil {
+	if err := os.Chtimes(h.a.shown.st.path, old, old); err != nil {
 		t.Fatal(err)
 	}
-	h.a.st.stamp, _ = stampOf(h.a.st.path)
+	h.a.shown.st.stamp, _ = stampOf(h.a.shown.st.path)
 	h.click("one")
 	h.tt.Type("x")
 	h.key(0, ui.KeyBackspace) // back to what the file holds
 	h.wantFile("- one\n- two\n")
-	if st, _ := os.Stat(h.a.st.path); !st.ModTime().Equal(old) {
+	if st, _ := os.Stat(h.a.shown.st.path); !st.ModTime().Equal(old) {
 		t.Fatalf("file written: mtime %v", st.ModTime())
 	}
 }
@@ -268,7 +266,7 @@ func TestUnchangedContentIsNeverWritten(t *testing.T) {
 func TestFileChangedOnDiskIsReloadedWithoutUnsavedEdits(t *testing.T) {
 	h := openPage(t, "- one\n")
 	h.shown("one")
-	os.WriteFile(h.a.st.path, []byte("- changed elsewhere\n- and more\n"), 0o644)
+	os.WriteFile(h.a.shown.st.path, []byte("- changed elsewhere\n- and more\n"), 0o644)
 	h.tt.Advance(2 * pollEvery)
 	h.shown("changed elsewhere", "and more", "p changed on disk and was reloaded.")
 	h.notShown("one")
@@ -279,7 +277,7 @@ func TestFileChangedOnDiskWithUnsavedEditsKeepsTheEditsAndABackup(t *testing.T) 
 	h := openPage(t, "- one\n")
 	h.click("one")
 	h.tt.Type(" mine")
-	os.WriteFile(h.a.st.path, []byte("- theirs\n"), 0o644)
+	os.WriteFile(h.a.shown.st.path, []byte("- theirs\n"), 0o644)
 	h.a.nextPoll = time.Time{} // the check comes before the save
 	h.tt.Frame()
 	if !strings.Contains(strings.Join(h.tt.Texts(), "\n"), "Kept your edits; the disk version is in logseq/bak/pages/p/") {
