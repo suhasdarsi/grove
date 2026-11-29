@@ -90,12 +90,20 @@ func BenchmarkTypeGraph2000(b *testing.B) {
 	if !tt.Focused("block") {
 		b.Fatal("block not focused")
 	}
+	// The page fades in over 120ms as it opens, and the first key opens
+	// the completion list under the caret (the block may end in #tag),
+	// which scales in over 120ms. The Tester's clock stands still while
+	// it types, so those would never end: type the first key and let them
+	// finish, as the window's clock would, then time the keys after it.
+	tt.Advance(time.Second)
+	tt.Type("x")
+	tt.Advance(time.Second)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		tt.Type("x")
 	}
 	b.StopTimer()
-	if !strings.HasSuffix(target.Content, strings.Repeat("x", b.N)) {
+	if !strings.HasSuffix(target.Content, strings.Repeat("x", b.N+1)) {
 		b.Fatalf("typing did not reach the block: %q", target.Content)
 	}
 }

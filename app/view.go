@@ -32,9 +32,11 @@ const (
 func bulletX(d int) float32 { return float32(rowLeft + arrowW + 24*d + bulletW/2) }
 
 func (a *app) view(c *ui.Context) {
-	a.th = themeFor(c.Theme().Dark)
+	a.th = themeFor(a.dark(c.Theme().Dark))
 	th := a.th
 	now := c.Now()
+	a.now = now
+	a.applyToggle(c, now)
 	if a.goTo != nil {
 		to := *a.goTo
 		a.goTo = nil
@@ -110,10 +112,16 @@ func (a *app) view(c *ui.Context) {
 				}
 				return "header"
 			}
-			l := ui.List(c, &a.list, len(a.items), func(i int) {
-				it := a.items[i]
-				ui.Column(c).MaxWidth(itemMaxW).Children(func() { a.itemView(c, i, it) })
-			}).Grow(1).Padding(0, 0, 96, 0)
+			var l ui.Element
+			// Another page fades in: the column is known by what it shows.
+			ui.Column(c.Key(pageKey{a.shown, a.journal, a.zoom})).Grow(1).Transition(pageMotion).Children(func() {
+				l = ui.List(c, &a.list, len(a.items), func(i int) {
+					it := a.items[i]
+					col := ui.Column(c).MaxWidth(itemMaxW)
+					a.rowMotion(col, it, now)
+					col.Children(func() { a.itemView(c, i, it) })
+				}).Grow(1).Padding(0, 0, 96, 0)
+			})
 			a.noteW = min(l.Bounds().W, itemMaxW)
 			// The journal loads more days as its end comes into view.
 			if _, last := a.list.Visible(); a.journal && a.zoom == nil && last >= len(a.items)-4 && a.moreDays() {
@@ -121,8 +129,11 @@ func (a *app) view(c *ui.Context) {
 				c.Invalidate()
 			}
 		})
+		ww, _ := c.Size()
+		a.paneView(c, ww)
 		a.controls(c)
 		a.paletteView(c)
+		a.settingsView(c)
 	})
 }
 
@@ -161,18 +172,7 @@ func (a *app) header(c *ui.Context) {
 		if len(pre.Properties) > 0 {
 			ui.Column(c).Padding(8, 0).Gap(2).Children(func() {
 				for i, kv := range pre.Properties {
-					if a.propEdit == i {
-						a.propInput(c.Key(i))
-						continue
-					}
-					ui.Row(c.Key(i)).Gap(8).Children(func() {
-						ui.Text(c, kv[0]).FontSize(13).LineHeight(1.3).TextColor(th.text3)
-						v, _, clicked := a.linkText(c, "value", propID{a.shown, i}, propRuns(kv[1], th, a.g.resolve), 13, 1.3)
-						v.Grow(1)
-						if clicked {
-							a.editProp(i, kv)
-						}
-					})
+					a.propRow(c.Key(i), a.shown, pre, i, kv)
 				}
 			})
 		}
@@ -335,11 +335,14 @@ func (a *app) rowView(c *ui.Context, i int) {
 				p.FillPath(path, col)
 			})
 			if arrow.Clicked() {
-				a.cur = r.p
-				a.do(core.Op{Op: "toggle_collapse", At: a.path(b)})
+				a.toggleLater(r.p, b, a.now)
+				c.Invalidate()
 			}
 		}
 		content := ui.Row(c.Key("content")).Grow(1).AlignItems(ui.Start)
+		if !editing { // the hover wash eases in; the editing wash is there at once
+			content.Transition(hoverMotion)
+		}
 		if editing { // a wash, no box, no border
 			content.Background(th.hover)
 		}
@@ -360,7 +363,9 @@ func (a *app) rowView(c *ui.Context, i int) {
 					}
 					p.Fill(ui.Rect{X: cx - 3, Y: cy - 3, W: 6, H: 6}, bulletColor, 3)
 				})
-			if dot.Clicked() {
+			if dot.Clicked() && dot.ClickModifiers()&ui.Shift != 0 {
+				a.pushPane(paneEntry{p: r.p, path: a.pathIn(r.p, b)})
+			} else if dot.Clicked() {
 				if r.p == a.shown && !a.journal {
 					a.zoomTo(b)
 				} else { // a day of the journal: open it, zoomed in
@@ -376,13 +381,80 @@ func (a *app) rowView(c *ui.Context, i int) {
 			if m := marker(b.Content); m != "" {
 				a.checkbox(c, b, m, lh)
 			}
-			text, at, clicked := a.linkText(c, "text", b, restRuns(b.Content, th, a.g.resolve), fs, lh/fs)
-			text.Grow(1)
-			a.dragSelect(text, b)
-			if clicked {
-				a.edit(b, at)
+			props := shownProps(b)
+			if len(props) == 0 {
+				a.blockText(c, b, fs, lh)
+				return
 			}
+			ui.Column(c.Key("body")).Grow(1).Children(func() {
+				a.blockText(c, b, fs, lh)
+				ui.Column(c.Key("props")).Padding(2, 0, 2, 0).Gap(2).Children(func() {
+					for _, i := range props {
+						a.propRow(c.Key(i), r.p, b, i, b.Properties[i])
+					}
+				})
+			})
 		})
+	})
+}
+
+// blockText is a block's text at rest; a click edits it at the caret. A
+// quote has a 2px divider bar at its left.
+func (a *app) blockText(c *ui.Context, b *core.Block, fs, lh float32) {
+	if _, _, ok := quoteAt(b.Content); ok {
+		ui.Row(c.Key("quote")).Grow(1).Gap(10).AlignItems(ui.Stretch).Children(func() {
+			ui.Box(c).Width(2).Shrink(0).Background(a.th.divider)
+			a.restText(c, b, fs, lh)
+		})
+		return
+	}
+	a.restText(c, b, fs, lh)
+}
+
+func (a *app) restText(c *ui.Context, b *core.Block, fs, lh float32) {
+	text, at, clicked := a.linkText(c, "text", b, restRuns(b.Content, a.th, a.g.resolve), fs, lh/fs)
+	text.Grow(1)
+	a.dragSelect(text, b)
+	if clicked {
+		a.edit(b, at)
+	}
+}
+
+// hiddenProps are the properties Logseq keeps for itself and never shows.
+var hiddenProps = map[string]bool{
+	"id": true, "collapsed": true, "heading": true, "background-color": true,
+	"created-at": true, "updated-at": true, "custom-id": true,
+}
+
+// shownProps is the indexes of b's properties shown under it: all but
+// the hidden ones and Logseq's own (logseq.*, hl-*).
+func shownProps(b *core.Block) []int {
+	var out []int
+	for i, kv := range b.Properties {
+		k := strings.ToLower(kv[0])
+		if hiddenProps[k] || strings.HasPrefix(k, "logseq.") || strings.HasPrefix(k, "hl-") {
+			continue
+		}
+		out = append(out, i)
+	}
+	return out
+}
+
+// propRow is one property, page or block, at rest (DESIGN.md section 4:
+// 13px, key text3, the value as text without brackets); clicking the
+// value edits its raw line.
+func (a *app) propRow(c *ui.Context, p *pageState, b *core.Block, i int, kv [2]string) {
+	if a.propEdit == i && a.propBlock == b {
+		a.propInput(c)
+		return
+	}
+	ui.Row(c).Gap(8).Children(func() {
+		ui.Text(c, kv[0]).FontSize(13).LineHeight(1.3).TextColor(a.th.text3)
+		v, _, clicked := a.linkText(c, "value", propID{b, i}, propRuns(kv[1], a.th, a.g.resolve), 13, 1.3)
+		v.Grow(1)
+		if clicked {
+			a.editProp(p, b, i, kv)
+		}
 	})
 }
 
@@ -473,12 +545,14 @@ func propRuns(v string, th *theme, resolve func(string) string) []run {
 	return out
 }
 
-// editProp starts editing page property i as its raw line.
-func (a *app) editProp(i int, kv [2]string) {
+// editProp starts editing property i of b, a block of p (its pre-block
+// for a page property), as its raw line.
+func (a *app) editProp(p *pageState, b *core.Block, i int, kv [2]string) {
 	if a.editing != nil {
 		a.stopEditing()
 	}
 	a.selAnchor, a.selHead = nil, nil
+	a.propPage, a.propBlock = p, b
 	a.propEdit, a.propText, a.propHad, a.propDone = i, kv[0]+":: "+kv[1], false, 0
 	a.propRef.Focus()
 }
@@ -521,19 +595,26 @@ func (a *app) propCommit() {
 	if done == 0 {
 		return
 	}
-	a.propDone, a.propEdit = 0, -1
-	if done > 0 && a.shown != nil && a.shown.doc.Pre() != nil {
-		a.cur = a.shown
-		a.do(core.Op{Op: "set_property", At: []int{0}, Offset: i, Content: strings.TrimSpace(a.propText)})
+	p, b := a.propPage, a.propBlock
+	a.propDone, a.propEdit, a.propPage, a.propBlock = 0, -1, nil, nil
+	if done > 0 && p != nil && b != nil {
+		at := a.pathIn(p, b)
+		if b == p.doc.Pre() {
+			at = []int{0}
+		}
+		if at != nil {
+			a.cur = p
+			a.do(core.Op{Op: "set_property", At: at, Offset: i, Content: strings.TrimSpace(a.propText)})
+		}
 	}
 	if a.editing == nil {
 		a.outline.Focus()
 	}
 }
 
-// propID names a page property's value, as linkText knows texts.
+// propID names a property's value, as linkText knows texts.
 type propID struct {
-	p *pageState
+	b *core.Block
 	i int
 }
 

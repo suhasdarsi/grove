@@ -1,0 +1,266 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"grove/core"
+)
+
+// Settings: the graph folder (chosen and switched), the theme (system,
+// light or dark) and the journal title format. The folder and the theme
+// are Grove's own, kept in settings.json in the user's config folder
+// (never in tests); the format is the graph's, in logseq/config.edn as
+// Logseq keeps :journal/page-title-format.
+
+type settings struct {
+	Graph string `json:"graph,omitempty"`
+	Theme string `json:"theme,omitempty"` // "", "light" or "dark"; "" follows the system
+}
+
+// settingsPath is where Grove keeps its settings, "" when it cannot.
+func settingsPath() string {
+	cfg, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(cfg, "Grove", "settings.json")
+}
+
+func loadSettings(path string) settings {
+	var s settings
+	if path == "" {
+		return s
+	}
+	data, err := os.ReadFile(path)
+	if err == nil {
+		_ = json.Unmarshal(data, &s)
+	}
+	return s
+}
+
+func (a *app) saveSettings() {
+	if a.settingsFile == "" {
+		return
+	}
+	data, _ := json.MarshalIndent(a.prefs, "", "  ")
+	err := os.MkdirAll(filepath.Dir(a.settingsFile), 0o755)
+	if err == nil {
+		err = writeAtomic(a.settingsFile, append(data, '\n'))
+	}
+	if err != nil {
+		a.notice = "Could not save the settings: " + err.Error()
+	}
+}
+
+// dark reports whether to draw dark: the setting, else the system's.
+func (a *app) dark(system bool) bool {
+	switch a.prefs.Theme {
+	case "light":
+		return false
+	case "dark":
+		return true
+	}
+	return system
+}
+
+// The formats offered; a graph's own, if another, is offered too.
+var dateFormats = []string{
+	core.DefaultJournalTitleFormat,
+	"MMMM do, yyyy",
+	"EEEE, MMMM do, yyyy",
+	"EEE, MMM do, yyyy",
+	"do MMM yyyy",
+	"yyyy-MM-dd",
+	"MM/dd/yyyy",
+	"dd-MM-yyyy",
+	"yyyy/MM/dd",
+}
+
+// setDateFormat writes the graph's journal title format to its config,
+// changing only that entry, and renames the journals.
+func (a *app) setDateFormat(format string) {
+	data, err := os.ReadFile(a.configPath())
+	if err != nil && !os.IsNotExist(err) {
+		a.notice = "Could not read the config: " + err.Error()
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(a.configPath()), 0o755); err != nil {
+		a.notice = "Could not save the date format: " + err.Error()
+		return
+	}
+	if err := writeAtomic(a.configPath(), []byte(core.SetJournalTitleFormat(string(data), format))); err != nil {
+		a.notice = "Could not save the date format: " + err.Error()
+		return
+	}
+	a.configStamp, _ = stampOf(a.configPath())
+	if a.g.setDateFormat(format) {
+		a.version++
+		a.daysKey = ""
+	}
+}
+
+// chooseFolder asks for a graph folder off the UI thread; the window's
+// is the system's folder dialog, tests set their own.
+func (a *app) chooseFolder() {
+	if a.pickFolder == nil || a.picking != nil {
+		return
+	}
+	ch := make(chan string, 1)
+	a.picking = ch
+	go func() { ch <- a.pickFolder(a.dir) }()
+}
+
+// pickedFolder takes the folder chosen, if the dialog has closed.
+func (a *app) pickedFolder(c *ui.Context) {
+	if a.picking == nil {
+		return
+	}
+	select {
+	case dir := <-a.picking:
+		a.picking = nil
+		if dir != "" && dir != a.dir {
+			a.switchTo = dir
+		}
+	default:
+		c.After(50 * time.Millisecond)
+	}
+}
+
+// settingsView draws the settings over the window, when open.
+func (a *app) settingsView(c *ui.Context) {
+	a.pickedFolder(c) // the dialog may outlast the panel
+	if !a.settingsOpen {
+		return
+	}
+	th := a.th
+	w, h := c.Size()
+	ui.Overlay(c, func() {
+		scrim := ui.Box(c.Key("settings scrim")).Absolute().Left(0).Top(0).Size(w, h)
+		if scrim.Clicked() {
+			a.settingsOpen = false
+			c.Invalidate()
+		}
+		const pw = 440
+		shadow := pick(th.dark, ui.RGBA(0, 0, 0, 0.4), ui.RGBA(0, 0, 0, 0.08))
+		panel := ui.Column(c.Key("settings")).Absolute().Left((w-pw)/2).Top(max(h*0.12, 24)).Width(pw).
+			Padding(20).Gap(6).Background(th.surface).Radius(12).Border(0.5, th.divider).Shadow(0, 4, 16, 0, shadow).
+			Label("Settings").Focusable().FocusRing(false).Transition(popMotion)
+		if panel.Shortcut(0, ui.KeyEscape) {
+			a.settingsOpen = false
+			c.Invalidate()
+		}
+		panel.Children(func() {
+			ui.Text(c, "Settings").FontSize(15).FontWeight(600).TextColor(th.text).Padding(0, 0, 8, 0)
+			section := func(name string) {
+				ui.Text(c, name).FontSize(11).FontWeight(500).LetterSpacing(0.44).TextColor(th.text3).Padding(10, 0, 2, 0)
+			}
+
+			section("GRAPH FOLDER")
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, a.dir).FontSize(13).TextColor(th.text2).NoWrap().Ellipsis("…").Grow(1)
+				if a.button(c, "choose", pick(a.picking != nil, "Choosing…", "Choose…"), false).Clicked() {
+					a.chooseFolder()
+					c.Invalidate()
+				}
+			})
+
+			section("THEME")
+			ui.Row(c).Gap(4).Children(func() {
+				for _, o := range [][2]string{{"", "System"}, {"light", "Light"}, {"dark", "Dark"}} {
+					if a.button(c, "theme "+o[1], o[1], a.prefs.Theme == o[0]).Clicked() && a.prefs.Theme != o[0] {
+						a.prefs.Theme = o[0]
+						a.saveSettings()
+						c.Invalidate()
+					}
+				}
+			})
+
+			section("JOURNAL TITLE")
+			today := a.clock().Format("2006-01-02")
+			formats := dateFormats
+			if !contains(formats, a.g.dateFmt) {
+				formats = append([]string{a.g.dateFmt}, formats...)
+			}
+			for _, f := range formats {
+				name, _ := core.FormatJournalName(today, f)
+				chosen := f == a.g.dateFmt
+				r := ui.Row(c.Key("format " + f)).Height(28).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).
+					Cursor(ui.CursorPointer).Label(name).Transition(hoverMotion)
+				if chosen {
+					r.Background(th.selection)
+				} else if r.Hovered() {
+					r.Background(th.hover)
+				}
+				r.Children(func() {
+					ui.Text(c, name).FontSize(13).TextColor(pick(chosen, th.accent, th.text)).Grow(1)
+					ui.Text(c, f).Font(fontMono).FontSize(11).TextColor(th.text3)
+				})
+				if r.Clicked() && !chosen {
+					a.setDateFormat(f)
+					c.Invalidate()
+				}
+			}
+		})
+	})
+}
+
+// button is a small text button; on, it is the chosen one of a set.
+func (a *app) button(c *ui.Context, key, label string, on bool) ui.Element {
+	th := a.th
+	b := ui.Text(c.Key(key), label).FontSize(13).LineHeight(1.4).Padding(4, 10).Radius(6).
+		Cursor(ui.CursorPointer).Transition(hoverMotion)
+	switch {
+	case on:
+		b.Background(th.selection).TextColor(th.accent)
+	case b.Hovered():
+		b.Background(th.hover).TextColor(th.text)
+	default:
+		b.Background(th.hover.Alpha(0.5)).TextColor(th.text2)
+	}
+	return b
+}
+
+func contains(xs []string, x string) bool {
+	for _, y := range xs {
+		if y == x {
+			return true
+		}
+	}
+	return false
+}
+
+// shell holds the app, so that choosing another graph folder replaces it.
+type shell struct {
+	a *app
+}
+
+func (s *shell) view(c *ui.Context) {
+	s.a.view(c)
+	dir := s.a.switchTo
+	if dir == "" {
+		return
+	}
+	old := s.a
+	old.switchTo = ""
+	if err := ensureGraph(dir); err != nil {
+		old.notice = "Could not open " + dir + ": " + err.Error()
+		return
+	}
+	a, err := newApp(dir)
+	if err != nil {
+		old.notice = "Could not open " + dir + ": " + err.Error()
+		return
+	}
+	old.closeAll()
+	a.scanAsync, a.settingsFile, a.pickFolder, a.prefs = old.scanAsync, old.settingsFile, old.pickFolder, old.prefs
+	a.prefs.Graph = dir
+	a.saveSettings()
+	a.setRecentFile()
+	s.a = a
+	c.Invalidate()
+}

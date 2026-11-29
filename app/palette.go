@@ -247,7 +247,7 @@ func (a *app) paletteView(c *ui.Context) {
 		top := max((h-maxH)/2-h*0.08, 24)
 		shadow := pick(th.dark, ui.RGBA(0, 0, 0, 0.4), ui.RGBA(0, 0, 0, 0.08))
 		panel := ui.Column(c.Key("palette")).Absolute().Left((w-palWidth)/2).Top(top).Width(palWidth).MaxHeight(maxH).
-			Background(th.surface).Radius(12).Border(0.5, th.divider).Shadow(0, 4, 16, 0, shadow)
+			Background(th.surface).Radius(12).Border(0.5, th.divider).Shadow(0, 4, 16, 0, shadow).Transition(popMotion)
 		panel.Children(func() {
 			ui.Row(c).Height(palInput).PaddingX(16).AlignItems(ui.Center).Shrink(0).Children(func() {
 				in := ui.TextInputBase(c.Key("query"), &pl.query).Bind(&pl.ref).Label("search").Grow(1).
@@ -298,7 +298,7 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 			TextColor(th.text3).Padding(pick(i == 0, float32(4), 12), 12, 4, 12)
 		return
 	}
-	r := ui.Row(c).Height(palRow).PaddingX(12).AlignItems(ui.Center).Radius(8).Gap(8)
+	r := ui.Row(c).Height(palRow).PaddingX(12).AlignItems(ui.Center).Radius(8).Gap(8).Transition(hoverMotion)
 	if i == pl.chosen || r.Hovered() {
 		r.Background(th.hover)
 	}

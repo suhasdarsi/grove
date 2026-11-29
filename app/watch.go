@@ -24,7 +24,7 @@ type scanResult struct {
 }
 
 func (a *app) scan() scanResult {
-	r := scanResult{files: listPages(a.dir), stamps: map[string]stamp{}}
+	r := scanResult{files: listPages(a.dir, a.g.dateFmt), stamps: map[string]stamp{}}
 	for _, f := range r.files {
 		if st, err := stampOf(filepath.Join(a.dir, filepath.FromSlash(f.rel))); err == nil {
 			r.stamps[f.rel] = st
@@ -107,6 +107,9 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 	if r.config != a.configStamp {
 		a.configStamp = r.config
 		a.loadFavorites()
+		if a.g.setDateFormat(readDateFormat(a.dir)) {
+			a.version++
+		}
 	}
 }
 

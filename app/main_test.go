@@ -161,7 +161,7 @@ func (h *harness) caret(want int) {
 func TestFirstRunMakesAGraphWithAWelcomePage(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "Grove")
 	t.Setenv("GROVE_GRAPH", dir)
-	got, err := graphDir()
+	got, err := graphDir("")
 	if err != nil || got != dir {
 		t.Fatalf("graphDir = %q, %v", got, err)
 	}
@@ -210,7 +210,7 @@ func TestFirstRunMakesAGraphWithAWelcomePage(t *testing.T) {
 func TestDefaultGraphFolderIsDocumentsGrove(t *testing.T) {
 	t.Setenv("GROVE_GRAPH", "")
 	home, _ := os.UserHomeDir()
-	if got, _ := graphDir(); got != filepath.Join(home, "Documents", "Grove") {
+	if got, _ := graphDir(""); got != filepath.Join(home, "Documents", "Grove") {
 		t.Fatalf("graphDir = %q", got)
 	}
 }
@@ -614,6 +614,7 @@ func TestCollapseByArrowAndByKeys(t *testing.T) {
 	if err := h.tt.Click("Collapse"); err != nil {
 		t.Fatal(err)
 	}
+	h.tt.Advance(collapseFor) // the rows close, then it collapses
 	h.notShown("kid")
 	h.wantFile("- parent\n  collapsed:: true\n\t- kid\n- leaf\n")
 	if err := h.tt.Click("Expand"); err != nil {
@@ -623,6 +624,7 @@ func TestCollapseByArrowAndByKeys(t *testing.T) {
 	h.wantFile("- parent\n\t- kid\n- leaf\n")
 	h.editAt("parent", 0)
 	h.key(ui.Cmd, ui.KeyUp)
+	h.tt.Advance(collapseFor)
 	h.notShown("kid")
 	h.wantFile("- parent\n  collapsed:: true\n\t- kid\n- leaf\n")
 	h.key(ui.Cmd, ui.KeyDown)

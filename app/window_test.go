@@ -279,6 +279,7 @@ func TestThePaletteIs560WideAndCentered(t *testing.T) {
 	h := searching(t)
 	h.tt.Type("a")
 	h.tt.Frame()
+	h.tt.Advance(popMotion.Duration) // opened: no longer scaled
 	in, ok := h.tt.Find("search")
 	if !ok {
 		t.Fatal("no input")

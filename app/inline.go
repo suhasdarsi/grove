@@ -383,10 +383,38 @@ func restRuns(s string, th *theme, resolve func(id string) string) []run {
 			out = append(out, run{span: sp, src0: src0, src1: t.end, target: t.target, kind: t.kind})
 		}
 	}
+	out = hidePrefix(s, out)
 	if len(out) == 0 {
 		out = append(out, run{span: ui.Span{Text: " "}}) // an empty block keeps its line
 	}
 	return out
+}
+
+// hidePrefix takes a heading's "## " or a quote's "> " out of the runs
+// at rest; a heading's words are at 600 (the row sets its size).
+func hidePrefix(s string, out []run) []run {
+	lv, from, to := headingAt(s)
+	if lv == 0 {
+		var ok bool
+		if from, to, ok = quoteAt(s); !ok {
+			return out
+		}
+	}
+	kept := out[:0]
+	for _, r := range out { // the prefix is ASCII after an ASCII lead: bytes are runes
+		if r.src0 < to && r.src1 > from && r.src0 >= from {
+			cut := min(to-r.src0, runeLen(r.span.Text))
+			r.span.Text = string([]rune(r.span.Text)[cut:])
+			r.src0 = to
+		}
+		if lv > 0 {
+			r.span.Weight = max(r.span.Weight, 600)
+		}
+		if r.span.Text != "" {
+			kept = append(kept, r)
+		}
+	}
+	return kept
 }
 
 // textHit is what is under a point of a block shown at rest: the source

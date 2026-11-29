@@ -140,7 +140,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		}
 		current = !a.journal && p != nil && p == a.shown
 	}
-	r := ui.Row(c).Height(28).PaddingX(12).AlignItems(ui.Center).Radius(8).Gap(6)
+	r := ui.Row(c).Height(28).PaddingX(12).AlignItems(ui.Center).Radius(8).Gap(6).Transition(hoverMotion)
 	t, w := th.text2, 400
 	hovered := r.Hovered()
 	switch {
@@ -349,19 +349,15 @@ func (a *app) chordKeys(c *ui.Context, el ui.Element) {
 	}
 }
 
-// controls are the window's two standing controls, text only, over the
-// note: the sidebar toggle at its top left, "Search ⌘K" at the top right.
+// controls are the window's standing controls, text only, over the
+// note: the sidebar toggle at its top left, "Search ⌘K" and "Settings"
+// at the top right.
 func (a *app) controls(c *ui.Context) {
 	th := a.th
 	ui.Overlay(c, func() {
-		ghost := func(key, label string, left bool) ui.Element {
+		ghost := func(key, label string) ui.Element {
 			t := ui.Text(c.Key(key), label).FontSize(12).LineHeight(1.4).Padding(4, 8).Radius(6).
-				Cursor(ui.CursorPointer).Absolute().Top(10)
-			if left {
-				t.Left(pick(a.sideHidden, float32(12), sidebarW+12))
-			} else {
-				t.Right(16)
-			}
+				Cursor(ui.CursorPointer)
 			if t.Hovered() {
 				t.TextColor(th.text2).Background(th.hover)
 			} else {
@@ -369,10 +365,17 @@ func (a *app) controls(c *ui.Context) {
 			}
 			return t
 		}
-		if ghost("search", "Search ⌘K", false).Clicked() {
-			a.openPalette()
-		}
-		if ghost("sidebar", pick(a.sideHidden, "Show sidebar", "Hide sidebar"), true).Clicked() {
+		ui.Row(c).Absolute().Top(10).Right(16).Gap(2).Children(func() {
+			if ghost("search", "Search ⌘K").Clicked() {
+				a.openPalette()
+			}
+			if ghost("settings", "Settings").Clicked() {
+				a.settingsOpen = !a.settingsOpen
+			}
+		})
+		side := ghost("sidebar", pick(a.sideHidden, "Show sidebar", "Hide sidebar")).Absolute().Top(10).
+			Left(pick(a.sideHidden, float32(12), sidebarW+12))
+		if side.Clicked() {
 			a.sideHidden = !a.sideHidden
 		}
 	})

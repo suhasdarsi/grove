@@ -272,3 +272,40 @@ func msIn(line string) int {
 	}
 	return -1
 }
+
+// TestSidebarAndSettings: Shift+click opens a link in the right sidebar,
+// beside the note; Settings changes the journal title format, which goes
+// to the graph's config and renames the journals.
+func TestSidebarAndSettings(t *testing.T) {
+	g := graph(t, map[string]string{
+		"pages/Alpha.md":         "- [[Gamma]] here\n",
+		"pages/Gamma.md":         "- gamma body\n",
+		"journals/2026_03_04.md": "- that day\n",
+		"logseq/config.edn":      "{:meta/version 1}\n",
+	})
+	w := open(t, g, "Search")
+	w.key("CmdOrCtrl+K")
+	w.typ("Alpha")
+	w.key("Enter")
+	link := w.find("[[Gamma]] here", true)
+	w.clickAt(link.Bounds.X+20, link.Bounds.Y+link.Bounds.Height/2, "shift")
+	body := w.find("gamma body", true)
+	note := w.find("[[Gamma]] here", true)
+	if body.Bounds.X < note.Bounds.X+note.Bounds.Width {
+		t.Fatalf("Gamma not beside the note: %v vs %v", body.Bounds, note.Bounds)
+	}
+	w.find("Close Gamma", false)
+	w.click(w.find("Close Gamma", false))
+	w.gone("gamma body")
+
+	w.click(w.find("Settings", false))
+	w.find("JOURNAL TITLE", false)
+	w.click(w.find(time.Now().Format("2006-01-02"), false))
+	w.file("logseq/config.edn", "{:meta/version 1\n :journal/page-title-format \"yyyy-MM-dd\"}\n")
+	w.key("Escape")
+	w.gone("JOURNAL TITLE")
+	w.key("CmdOrCtrl+K")
+	w.typ("2026-03-04")
+	w.key("Enter")
+	w.find("that day", true)
+}

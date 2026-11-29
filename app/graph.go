@@ -59,11 +59,47 @@ type graph struct {
 	blocks   map[string]*pageState         // block id -> page
 	gen      int                           // bumped whenever the index changes
 	filesGen int                           // bumped whenever a page gets or loses its file
+	dateFmt  string                        // journal titles' format: logseq/config.edn's
+}
+
+// readDateFormat is the graph's :journal/page-title-format.
+func readDateFormat(dir string) string {
+	data, _ := os.ReadFile(filepath.Join(dir, "logseq", "config.edn"))
+	return core.JournalTitleFormat(string(data))
+}
+
+// dayName is the journal title of a "2006-01-02" date.
+func (g *graph) dayName(date string) string {
+	n, _ := core.FormatJournalName(date, g.dateFmt)
+	return n
+}
+
+// setDateFormat names the journals in format.
+func (g *graph) setDateFormat(format string) bool {
+	if format == g.dateFmt {
+		return false
+	}
+	g.dateFmt = format
+	var days []*pageState
+	for k, p := range g.byName {
+		if d := p.date(); d != "" {
+			delete(g.byName, k)
+			p.name = g.dayName(d)
+			days = append(days, p)
+		}
+	}
+	for _, p := range days {
+		g.byName[strings.ToLower(p.name)] = p
+	}
+	g.gen++
+	g.filesGen++
+	return true
 }
 
 // loadGraph reads and parses every page under dir in parallel.
 func loadGraph(dir string) *graph {
-	files := listPages(dir)
+	format := readDateFormat(dir)
+	files := listPages(dir, format)
 	pages := make([]*pageState, len(files))
 	var wg sync.WaitGroup
 	next := make(chan int)
@@ -85,7 +121,7 @@ func loadGraph(dir string) *graph {
 	}
 	close(next)
 	wg.Wait()
-	g := &graph{dir: dir, byName: map[string]*pageState{}, linked: map[string]map[*pageState]int{}, blocks: map[string]*pageState{}}
+	g := &graph{dir: dir, dateFmt: format, byName: map[string]*pageState{}, linked: map[string]map[*pageState]int{}, blocks: map[string]*pageState{}}
 	for _, p := range pages {
 		g.byName[strings.ToLower(p.name)] = p
 		g.reindex(p)
@@ -105,9 +141,9 @@ func (g *graph) page(name string) *pageState {
 	if p := g.find(name); p != nil {
 		return p
 	}
-	rel := core.PageFile(name)
-	if date, ok := core.JournalDate(name); ok {
-		name, _ = core.JournalName(date)
+	rel := core.PageFileFor(name, g.dateFmt)
+	if date, ok := core.ParseJournalName(name, g.dateFmt); ok {
+		name = g.dayName(date)
 	}
 	doc := core.ParseBytes(nil)
 	_ = core.ApplyOps(doc, []core.Op{{Op: "paste", Content: "- "}})

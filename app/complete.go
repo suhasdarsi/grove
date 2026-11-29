@@ -71,6 +71,9 @@ func completionAt(text string, caret int) (kind tokKind, start int, ok bool) {
 			return tokBlockRef, j + 2, true
 		}
 	}
+	if s, ok := slashAt(r, ls, caret); ok {
+		return tokSlash, s, true
+	}
 	k := caret
 	for k > ls && isTagChar(r[k-1]) {
 		k--
@@ -98,9 +101,12 @@ func (a *app) updateCompletion() {
 		return
 	}
 	a.ac = &completion{kind: kind, start: start, query: query}
-	if kind == tokBlockRef {
+	switch kind {
+	case tokSlash:
+		a.ac.items = findCommands(query)
+	case tokBlockRef:
 		a.ac.items = a.findBlocks(query)
-	} else {
+	default:
 		a.ac.items = a.findPages(query)
 	}
 }
@@ -181,10 +187,14 @@ func (a *app) findBlocks(query string) []acItem {
 }
 
 // completed is the text with item put in for what was typed, and where
-// the caret goes: after the closing ]] or )), added when missing.
-func (a *app) completed(text string, caret int, it acItem) (string, int) {
+// the caret goes: after the closing ]] or )), added when missing. A /
+// command runs instead; reopen says a list is to open at the caret.
+func (a *app) completed(text string, caret int, it acItem) (s string, at int, reopen bool) {
 	r := []rune(text)
 	ac := a.ac
+	if ac.kind == tokSlash {
+		return applySlash(text, min(ac.start, caret), caret, it.name, a.clock(), a.dayName)
+	}
 	start := min(ac.start, caret)
 	head, tail := string(r[:start]), string(r[caret:])
 	var ins, closer string
@@ -203,7 +213,7 @@ func (a *app) completed(text string, caret int, it acItem) (string, int) {
 		tail = closer + tail
 	}
 	n := runeLen(head) + runeLen(ins) + runeLen(closer)
-	return head + ins + tail, n
+	return head + ins + tail, n, false
 }
 
 // blockID is the id of a block chosen after ((, given one (an id::
@@ -241,9 +251,12 @@ func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
 	case k.Key == ui.KeyUp && k.Mods == 0 && n > 0:
 		ac.chosen = (ac.chosen + n - 1) % n
 	case (k.Key == ui.KeyEnter || k.Key == ui.KeyTab) && k.Mods == 0 && n > 0:
-		s, at := a.completed(text, caret, ac.items[ac.chosen])
+		s, at, reopen := a.completed(text, caret, ac.items[ac.chosen])
 		k.SetText(s)
 		a.putText(s, at)
+		if reopen {
+			a.acShut = ""
+		}
 	case k.Key == ui.KeyEscape && k.Mods == 0:
 		a.acShut, a.ac = text, nil
 	default:
@@ -311,15 +324,19 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 	ac := a.ac
 	ui.Overlay(c, func() {
 		panel := ui.Column(c.Key("completion")).Absolute().Left(x).Top(y).Width(acWidth).Padding(acPadding).
-			Background(th.surface).Radius(12).Border(0.5, th.divider).Shadow(0, 4, 16, 0, shadow).Label("Suggestions")
+			Background(th.surface).Radius(12).Border(0.5, th.divider).Shadow(0, 4, 16, 0, shadow).Label("Suggestions").Transition(popMotion)
 		panel.Children(func() {
 			for i, it := range ac.items {
-				row := ui.Row(c.Key(i)).Height(acRowH).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(8)
+				row := ui.Row(c.Key(i)).Height(acRowH).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(8).Transition(hoverMotion)
 				if i == ac.chosen {
 					row.Background(th.hover)
 				}
 				row.Children(func() {
-					glyph(c, th, ac.kind, it.create)
+					if ac.kind == tokSlash {
+						slashGlyph(c, th, it.name)
+					} else {
+						glyph(c, th, ac.kind, it.create)
+					}
 					var label ui.Element
 					switch {
 					case it.create:
@@ -336,8 +353,11 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 					c.Invalidate()
 				}
 				if row.Clicked() {
-					s, at := a.completed(a.text, a.caret, it)
+					s, at, reopen := a.completed(a.text, a.caret, it)
 					a.putText(s, at)
+					if reopen {
+						a.acShut = ""
+					}
 					if a.editing != nil {
 						a.ref(a.editing).Focus()
 					}

@@ -46,7 +46,12 @@ func (a *app) linkText(c *ui.Context, key, id any, runs []run, size, lh float32)
 			return el, 0, false
 		}
 		if hit.run >= 0 {
-			a.follow(c, hit.target, hit.kind)
+			if el.ClickModifiers()&ui.Shift != 0 { // beside the note
+				a.openBeside(hit.target, hit.kind)
+				c.Invalidate()
+			} else {
+				a.follow(c, hit.target, hit.kind)
+			}
 			return el, 0, false
 		}
 		return el, hit.src, true

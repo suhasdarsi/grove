@@ -17,7 +17,9 @@ import (
 var launched = time.Now()
 
 func main() {
-	dir, err := graphDir()
+	sf := settingsPath()
+	prefs := loadSettings(sf)
+	dir, err := graphDir(prefs.Graph)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -29,11 +31,16 @@ func main() {
 		log.Fatal(err)
 	}
 	a.scanAsync = true
-	if cfg, err := os.UserConfigDir(); err == nil { // recent pages, per graph
-		sum := sha256.Sum256([]byte(dir))
-		a.recentFile = filepath.Join(cfg, "Grove", fmt.Sprintf("recent-%x.txt", sum[:8]))
-		a.loadRecent()
+	a.settingsFile, a.prefs = sf, prefs
+	a.pickFolder = func(from string) string {
+		dirs, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Choose a graph folder", DefaultPath: from, Directory: true, CreateDirectories: true})
+		if err != nil || len(dirs) == 0 {
+			return ""
+		}
+		return dirs[0]
 	}
+	a.setRecentFile()
+	s := &shell{a: a}
 	mygo.App.WhenReady(func() {
 		w := mygo.NewWindow(mygo.WindowOptions{
 			Title:     "Grove",
@@ -42,14 +49,25 @@ func main() {
 			MinWidth:  640,
 			MinHeight: 400,
 			StateKey:  "main",
-			Content:   ui.View(timed(a.view)),
+			Content:   ui.View(timed(s.view)),
 		})
-		w.OnClosed(a.shutdown)
+		w.OnClosed(func() { s.a.shutdown() })
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
-	a.shutdown()
+	s.a.shutdown()
+}
+
+// setRecentFile points the recent pages at the graph's own list, kept
+// in the user's config folder, and reads it.
+func (a *app) setRecentFile() {
+	if a.settingsFile == "" {
+		return
+	}
+	sum := sha256.Sum256([]byte(a.dir))
+	a.recentFile = filepath.Join(filepath.Dir(a.settingsFile), fmt.Sprintf("recent-%x.txt", sum[:8]))
+	a.loadRecent()
 }
 
 // timed reports, with GROVE_TIMING set, how long after launch the first

@@ -47,6 +47,16 @@ func (r row) font() (size, lh float32) {
 	if r.ref {
 		return 14, 21
 	}
+	if lv, _, _ := headingAt(r.b.Content); lv > 0 { // not in DESIGN.md: Logseq's steps, in Grove's type
+		switch lv {
+		case 1:
+			return 24, 32
+		case 2:
+			return 20, 28
+		default:
+			return 17, 25
+		}
+	}
 	return 15, lineH
 }
 
@@ -161,11 +171,21 @@ type app struct {
 	// A page property being edited as its raw "key:: value" line: which
 	// (-1 none), its text, and, as for the title, whether it had the
 	// keyboard and how it ended.
-	propEdit int
-	propText string
-	propRef  ui.Ref
-	propHad  bool
-	propDone int
+	pane      []paneEntry // the right sidebar's stack, newest first
+	paneW     float32
+	paneDrag  bool
+	anims     map[*core.Block]rowAnim // the rows opening or closing
+	toggle    *toggle                 // a block to open or close next frame
+	now       time.Time               // this frame's
+	paneShut  *paneEntry              // closed this frame
+	paneList  ui.ListState
+	propEdit  int
+	propPage  *pageState
+	propBlock *core.Block
+	propText  string
+	propRef   ui.Ref
+	propHad   bool
+	propDone  int
 
 	// The window: the sidebar's rows and list, whether it is hidden, the
 	// favorites (as the config holds them) and the recent pages, where
@@ -182,6 +202,17 @@ type app struct {
 	recentFile  string
 	chordT      time.Time
 	pal         *palette
+
+	// Settings: Grove's own (the graph folder, the theme) and where they
+	// are kept ("" in tests), whether the panel is open, the folder
+	// dialog (the system's in the window) and its answer, and a folder
+	// chosen, which the shell opens after this frame.
+	prefs        settings
+	settingsFile string
+	settingsOpen bool
+	pickFolder   func(from string) string
+	picking      chan string
+	switchTo     string
 }
 
 func newApp(dir string) (*app, error) {
@@ -200,7 +231,7 @@ const daysPerLoad = 10
 // journalDays brings the journal's days up to date: today, written or
 // not, then the earlier days with files. Later days are not shown.
 func (a *app) journalDays() {
-	today, _ := core.JournalName(a.clock().Format("2006-01-02"))
+	today := a.g.dayName(a.clock().Format("2006-01-02"))
 	key := today + "|" + strconv.Itoa(a.g.filesGen) + "|" + strconv.Itoa(a.dayCount)
 	if key == a.daysKey && a.days != nil {
 		return
@@ -896,13 +927,13 @@ func (a *app) onKey(k ui.TextKey) bool {
 	case k.Key == ui.KeyUp && k.Mods == cmd:
 		sync()
 		if len(b.Children) > 0 && !b.Collapsed {
-			a.do(core.Op{Op: "toggle_collapse", At: a.path(b)})
+			a.toggleLater(a.cur, b, a.now)
 		}
 		return true
 	case k.Key == ui.KeyDown && k.Mods == cmd:
 		sync()
 		if b.Collapsed {
-			a.do(core.Op{Op: "toggle_collapse", At: a.path(b)})
+			a.toggleLater(a.cur, b, a.now)
 		}
 		return true
 	case k.Key == ui.KeyO && k.Mods == cmd: // Logseq's follow link under cursor

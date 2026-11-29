@@ -14,11 +14,15 @@ import (
 	"grove/core"
 )
 
-// The graph folder: GROVE_GRAPH, or ~/Documents/Grove. A folder with no
+// The graph folder: GROVE_GRAPH, else the one chosen in Settings, else
+// ~/Documents/Grove. A folder with no
 // pages yet gets pages/, journals/ and a short welcome page.
-func graphDir() (string, error) {
+func graphDir(saved string) (string, error) {
 	if d := os.Getenv("GROVE_GRAPH"); d != "" {
 		return d, nil
+	}
+	if saved != "" {
+		return saved, nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -45,7 +49,7 @@ func ensureGraph(dir string) error {
 			return err
 		}
 	}
-	if len(listPages(dir)) > 0 {
+	if len(listPages(dir, "")) > 0 {
 		return nil
 	}
 	return writeAtomic(filepath.Join(dir, "pages", "Welcome.md"), []byte(welcomePage))
@@ -59,7 +63,7 @@ type pageFile struct {
 
 // listPages lists the graph's pages, journals (newest first) before pages
 // (by name).
-func listPages(dir string) []pageFile {
+func listPages(dir, format string) []pageFile {
 	var journals, pages []pageFile
 	for _, sub := range []string{"journals", "pages"} {
 		entries, _ := os.ReadDir(filepath.Join(dir, sub))
@@ -68,7 +72,7 @@ func listPages(dir string) []pageFile {
 			if e.IsDir() || !strings.HasSuffix(n, ".md") || strings.HasPrefix(n, ".") {
 				continue
 			}
-			p := pageFile{name: displayName(sub, n), rel: sub + "/" + n}
+			p := pageFile{name: displayName(sub, n, format), rel: sub + "/" + n}
 			if sub == "journals" {
 				journals = append(journals, p)
 			} else {
@@ -84,11 +88,11 @@ func listPages(dir string) []pageFile {
 // displayName is a page's name from its file name, as Logseq's default
 // :file/name-format :triple-lowbar writes it: "___" stands for "/", and
 // %XX escapes are decoded. Journals are named by their date.
-func displayName(sub, file string) string {
+func displayName(sub, file, format string) string {
 	base := strings.TrimSuffix(file, ".md")
 	if sub == "journals" {
 		if t, err := time.Parse("2006_01_02", base); err == nil {
-			name, _ := core.JournalName(t.Format("2006-01-02"))
+			name, _ := core.FormatJournalName(t.Format("2006-01-02"), format)
 			return name
 		}
 		return base

@@ -156,12 +156,14 @@ func TestClickingASuggestionPutsItIn(t *testing.T) {
 func TestTheListIs280WideWith32Rows(t *testing.T) {
 	h := completing(t)
 	h.typeEach("[[o")
+	h.tt.Advance(popMotion.Duration) // opened: no longer scaled
 	box, ok := h.tt.Find("Suggestions")
 	if !ok {
 		t.Fatal("no list")
 	}
 	n := len(h.a.ac.items)
-	if box.W != acWidth || box.H != float32(n*acRowH+2*acPadding)+1 && box.H != float32(n*acRowH+2*acPadding) {
+	want := float32(n*acRowH + 2*acPadding)
+	if near := func(x, y float32) bool { return x-y < 0.01 && y-x < 0.01 }; !near(box.W, acWidth) || !near(box.H, want+1) && !near(box.H, want) {
 		t.Fatalf("list %v for %d rows", box, n)
 	}
 	caret, _ := h.tt.TextCaret()

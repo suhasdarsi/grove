@@ -28,7 +28,7 @@ func (a *app) renamePage(p *pageState, name string) bool {
 		a.notice = fmt.Sprintf("A page named %q exists already: %q keeps its name.", q.name, old)
 		return false
 	}
-	switch _, isDay := core.JournalDate(name); {
+	switch _, isDay := core.ParseJournalName(name, a.g.dateFmt); {
 	case p.journal():
 		a.notice = "A journal page is named by its date and cannot be renamed."
 		return false
@@ -66,7 +66,7 @@ func (a *app) renamePage(p *pageState, name string) bool {
 		p.st = nil
 	}
 	delete(a.g.byName, strings.ToLower(old))
-	p.name, p.rel = name, core.PageFile(name)
+	p.name, p.rel = name, core.PageFileFor(name, a.g.dateFmt)
 	a.g.byName[strings.ToLower(name)] = p
 	pages := 0
 	for _, q := range a.g.byName {
