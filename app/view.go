@@ -396,6 +396,9 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 		a.anchor, a.caret = in.TextAnchorCaret()
 	}
 	a.caretText = a.text
+	a.autoPair(c)
+	a.updateCompletion()
+	a.completionView(c, in)
 	if in.Clicked() && c.Modifiers()&ui.Cmd != 0 { // Cmd+click on a link opens it
 		if target, kind, ok := linkAt(a.text, a.caret); ok {
 			a.follow(c, target, kind)

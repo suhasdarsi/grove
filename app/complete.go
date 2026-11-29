@@ -1,0 +1,374 @@
+package main
+
+import (
+	"crypto/rand"
+	"fmt"
+	"sort"
+	"strings"
+	"unicode/utf16"
+
+	"github.com/egoist/mygo/ui"
+
+	"grove/core"
+)
+
+// completion is the list under the caret while a [[link]], a #tag or a
+// ((block reference)) is typed (DESIGN.md section 5, Autocomplete).
+type completion struct {
+	kind   tokKind // tokLink, tokTag or tokBlockRef
+	start  int     // where the typed name starts, in runes
+	query  string
+	items  []acItem
+	chosen int
+}
+
+type acItem struct {
+	name   string      // the page's name; a block's first line
+	create bool        // "New page": no page has the name
+	p      *pageState  // a block's page
+	b      *core.Block // a block, for ((
+}
+
+const (
+	acWidth   = 280
+	acRowH    = 32
+	acPages   = 8  // pages listed at most
+	acBlocks  = 10 // blocks listed at most
+	acPadding = 4
+)
+
+// completionAt finds what is being typed at caret: inside an open [[ or
+// ((, or a # that starts a tag. Code is left alone.
+func completionAt(text string, caret int) (kind tokKind, start int, ok bool) {
+	r := []rune(text)
+	if caret > len(r) || caret < 0 {
+		return 0, 0, false
+	}
+	ls := caret
+	for ls > 0 && r[ls-1] != '\n' {
+		ls--
+	}
+	// inside a fence: an odd number of ``` lines above
+	fences := 0
+	for _, line := range strings.Split(string(r[:ls]), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			fences++
+		}
+	}
+	if fences%2 == 1 {
+		return 0, 0, false
+	}
+	if strings.Count(string(r[ls:caret]), "`")%2 == 1 {
+		return 0, 0, false
+	}
+	for j := caret - 2; j >= ls; j-- {
+		switch string(r[j : j+2]) {
+		case "]]", "))":
+			j = ls // closed: no completion from brackets
+		case "[[":
+			return tokLink, j + 2, true
+		case "((":
+			return tokBlockRef, j + 2, true
+		}
+	}
+	k := caret
+	for k > ls && isTagChar(r[k-1]) {
+		k--
+	}
+	if k > ls && r[k-1] == '#' && (k-1 == ls || strings.ContainsRune(" \t(", r[k-2])) {
+		return tokTag, k, true
+	}
+	return 0, 0, false
+}
+
+// updateCompletion opens, updates or closes the list for the text and
+// caret as they are now.
+func (a *app) updateCompletion() {
+	if a.editing == nil || a.anchor != a.caret || a.text == a.acShut {
+		a.ac = nil
+		return
+	}
+	kind, start, ok := completionAt(a.text, a.caret)
+	if !ok {
+		a.ac = nil
+		return
+	}
+	query := string([]rune(a.text)[start:a.caret])
+	if a.ac != nil && a.ac.kind == kind && a.ac.start == start && a.ac.query == query {
+		return
+	}
+	a.ac = &completion{kind: kind, start: start, query: query}
+	if kind == tokBlockRef {
+		a.ac.items = a.findBlocks(query)
+	} else {
+		a.ac.items = a.findPages(query)
+	}
+}
+
+// findPages lists the pages whose names hold query, without regard to
+// case: the name itself first, then names starting with it, then the
+// rest, shorter first; "New page" last when no page has the name.
+func (a *app) findPages(query string) []acItem {
+	q := strings.ToLower(strings.TrimSpace(query))
+	type hit struct {
+		name string
+		rank int
+	}
+	var hits []hit
+	exact := false
+	for lower, p := range a.g.byName {
+		if !p.exists && len(a.g.linked[lower]) == 0 {
+			continue // a page opened once, never written or linked
+		}
+		i := strings.Index(lower, q)
+		if i < 0 {
+			continue
+		}
+		rank := 2
+		switch {
+		case lower == q:
+			rank, exact = 0, true
+		case i == 0:
+			rank = 1
+		}
+		hits = append(hits, hit{p.name, rank})
+	}
+	sort.Slice(hits, func(i, j int) bool {
+		if hits[i].rank != hits[j].rank {
+			return hits[i].rank < hits[j].rank
+		}
+		if len(hits[i].name) != len(hits[j].name) {
+			return len(hits[i].name) < len(hits[j].name)
+		}
+		return strings.ToLower(hits[i].name) < strings.ToLower(hits[j].name)
+	})
+	var out []acItem
+	for _, h := range hits {
+		if len(out) == acPages {
+			break
+		}
+		out = append(out, acItem{name: h.name})
+	}
+	if q != "" && !exact {
+		out = append(out, acItem{name: strings.TrimSpace(query), create: true})
+	}
+	return out
+}
+
+// findBlocks lists the blocks whose text holds query, without regard to
+// case, across the graph; not the block being edited.
+func (a *app) findBlocks(query string) []acItem {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return nil
+	}
+	var out []acItem
+	for _, p := range a.g.files() {
+		walk(p.doc.Blocks, func(b *core.Block) {
+			if len(out) >= acBlocks || b == a.editing || b.Pre {
+				return
+			}
+			if strings.Contains(strings.ToLower(b.Content), q) {
+				first, _, _ := strings.Cut(b.Content, "\n")
+				out = append(out, acItem{name: first, p: p, b: b})
+			}
+		})
+		if len(out) >= acBlocks {
+			break
+		}
+	}
+	return out
+}
+
+// completed is the text with item put in for what was typed, and where
+// the caret goes: after the closing ]] or )), added when missing.
+func (a *app) completed(text string, caret int, it acItem) (string, int) {
+	r := []rune(text)
+	ac := a.ac
+	start := min(ac.start, caret)
+	head, tail := string(r[:start]), string(r[caret:])
+	var ins, closer string
+	switch ac.kind {
+	case tokLink:
+		ins, closer = it.name, "]]"
+	case tokBlockRef:
+		ins, closer = a.blockID(it), "))"
+	case tokTag:
+		ins = it.name
+		if strings.ContainsAny(ins, " \t,") {
+			ins = "[[" + ins + "]]"
+		}
+	}
+	if closer != "" && !strings.HasPrefix(tail, closer) {
+		tail = closer + tail
+	}
+	n := runeLen(head) + runeLen(ins) + runeLen(closer)
+	return head + ins + tail, n
+}
+
+// blockID is the id of a block chosen after ((, given one (an id::
+// property, written to its page's file) if it has none.
+func (a *app) blockID(it acItem) string {
+	if it.b.ID != "" {
+		return it.b.ID
+	}
+	id, err := core.EnsureID(it.p.doc, it.p.doc.PathOf(it.b), newUUID)
+	if err != nil {
+		a.notice = "Could not give the block an id: " + err.Error()
+		return ""
+	}
+	a.markDirty(it.p)
+	a.g.reindex(it.p)
+	return id
+}
+
+func newUUID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+// completionKey takes the list's keys while it is open: Up and Down
+// choose, Enter or Tab puts the choice in, Escape closes it.
+func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
+	ac := a.ac
+	n := len(ac.items)
+	switch {
+	case k.Key == ui.KeyDown && k.Mods == 0 && n > 0:
+		ac.chosen = (ac.chosen + 1) % n
+	case k.Key == ui.KeyUp && k.Mods == 0 && n > 0:
+		ac.chosen = (ac.chosen + n - 1) % n
+	case (k.Key == ui.KeyEnter || k.Key == ui.KeyTab) && k.Mods == 0 && n > 0:
+		s, at := a.completed(text, caret, ac.items[ac.chosen])
+		k.SetText(s)
+		a.putText(s, at)
+	case k.Key == ui.KeyEscape && k.Mods == 0:
+		a.acShut, a.ac = text, nil
+	default:
+		return false
+	}
+	return true
+}
+
+// putText makes s the edited block's text with the caret at caret, the
+// list closed.
+func (a *app) putText(s string, caret int) {
+	a.syncText(s)
+	a.text, a.caretText, a.prevText = s, s, s
+	a.anchor, a.caret, a.wantCaret = caret, caret, caret
+	a.acShut, a.ac = s, nil
+}
+
+// autoPair closes a [[ or (( just typed: ]] or )) goes after the caret.
+func (a *app) autoPair(c *ui.Context) {
+	prev, text, caret := a.prevText, a.text, a.caret
+	a.prevText = text
+	if text == prev || caret < 2 || a.anchor != caret || runeLen(text) != runeLen(prev)+1 {
+		return
+	}
+	r := []rune(text)
+	if caret > len(r) || string(r[:caret-1])+string(r[caret:]) != prev {
+		return // not one character typed at the caret
+	}
+	pair := map[string]string{"[[": "]]", "((": "))"}[string(r[caret-2:caret])]
+	if pair == "" || strings.HasPrefix(string(r[caret:]), pair) {
+		return
+	}
+	if _, _, ok := completionAt(text, caret); !ok {
+		return // in code
+	}
+	s := string(r[:caret]) + pair + string(r[caret:])
+	a.syncText(s)
+	a.text, a.caretText, a.prevText = s, s, s
+	a.wantCaret = caret
+	c.Invalidate()
+}
+
+// completionView draws the list under the caret of the input in: 280
+// wide, the elevated treatment, rows 32 tall with a 16px glyph, the
+// chosen row washed in hover.
+func (a *app) completionView(c *ui.Context, in ui.Element) {
+	th := a.th
+	box := in.Bounds()
+	if box.W <= 0 || a.ac == nil || len(a.ac.items) == 0 {
+		return
+	}
+	r := []rune(a.text)
+	at := len(utf16.Encode(r[:min(a.caret, len(r))]))
+	l := ui.ShapeRichText([]ui.Span{{Text: a.text}}, ui.Font{Family: fontText, Size: 15, LineHeight: 1.5}, box.W)
+	cr := l.Caret(at)
+	x, y := box.X+cr.X-acPadding-8, box.Y+cr.Y+cr.H+4
+	ww, wh := c.Size()
+	h := float32(len(a.ac.items)*acRowH + 2*acPadding)
+	x = max(min(x, ww-acWidth-8), 8)
+	if y+h > wh-8 { // no room below: above the line
+		y = box.Y + cr.Y - h - 4
+	}
+	shadow := pick(th.dark, ui.RGBA(0, 0, 0, 0.4), ui.RGBA(0, 0, 0, 0.08))
+	ac := a.ac
+	ui.Overlay(c, func() {
+		panel := ui.Column(c.Key("completion")).Absolute().Left(x).Top(y).Width(acWidth).Padding(acPadding).
+			Background(th.surface).Radius(12).Border(0.5, th.divider).Shadow(0, 4, 16, 0, shadow).Label("Suggestions")
+		panel.Children(func() {
+			for i, it := range ac.items {
+				row := ui.Row(c.Key(i)).Height(acRowH).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(8)
+				if i == ac.chosen {
+					row.Background(th.hover)
+				}
+				row.Children(func() {
+					glyph(c, th, ac.kind, it.create)
+					var label ui.Element
+					switch {
+					case it.create:
+						label = ui.RichText(c, ui.Span{Text: "New page ", Color: th.text3}, ui.Span{Text: it.name, Color: th.text})
+					case ac.kind == tokBlockRef:
+						label = ui.RichText(c, spansOf(restRuns(it.name, th, a.g.resolve))...)
+					default:
+						label = ui.Text(c, it.name).TextColor(th.text)
+					}
+					label.FontSize(13).NoWrap().Ellipsis("…").Grow(1)
+				})
+				if row.Hovered() && ac.chosen != i {
+					ac.chosen = i
+					c.Invalidate()
+				}
+				if row.Clicked() {
+					s, at := a.completed(a.text, a.caret, it)
+					a.putText(s, at)
+					if a.editing != nil {
+						a.ref(a.editing).Focus()
+					}
+					c.Invalidate()
+				}
+			}
+		})
+	})
+}
+
+// glyph is the 16px mark before a suggestion: a page, a new page (a
+// plus), a tag (#) or a block (a bullet).
+func glyph(c *ui.Context, th *theme, kind tokKind, create bool) {
+	col := th.text3
+	ui.Box(c.Key("glyph")).Size(16, 16).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+		cx, cy := r.X+8, r.Y+8
+		switch {
+		case create:
+			p.Line(cx-5, cy, cx+5, cy, 1.5, col)
+			p.Line(cx, cy-5, cx, cy+5, 1.5, col)
+		case kind == tokBlockRef:
+			p.Fill(ui.Rect{X: cx - 3, Y: cy - 3, W: 6, H: 6}, col, 3)
+		case kind == tokTag:
+			p.Line(cx-2, cy-6, cx-3.5, cy+6, 1.25, col)
+			p.Line(cx+3.5, cy-6, cx+2, cy+6, 1.25, col)
+			p.Line(cx-5.5, cy-2.25, cx+6, cy-2.25, 1.25, col)
+			p.Line(cx-6, cy+2.25, cx+5.5, cy+2.25, 1.25, col)
+		default: // a page: a sheet with two lines
+			p.StrokePath((&ui.Path{}).MoveTo(cx-4.5, cy-6.5).LineTo(cx+4.5, cy-6.5).LineTo(cx+4.5, cy+6.5).
+				LineTo(cx-4.5, cy+6.5).Close(), 1.25, col)
+			p.Line(cx-2.25, cy-2, cx+2.25, cy-2, 1.25, col)
+			p.Line(cx-2.25, cy+1.5, cx+2.25, cy+1.5, 1.25, col)
+		}
+	})
+}

@@ -109,6 +109,9 @@ type app struct {
 	dragY    float32                 // the pointer's y in the window, while it does
 	th       *theme
 	hover    hoverLink    // the link under the pointer, as last drawn
+	ac       *completion  // the list under the caret, nil when closed
+	acShut   string       // the text as Escape closed the list: it stays closed until the text changes
+	prevText string       // the edited text last frame, to see [[ just typed
 	files    []*pageState // the sidebar's list, as of filesGen
 	filesGen int
 }
@@ -531,8 +534,12 @@ func (a *app) edit(b *core.Block, caret int) {
 	if p := a.pageOf(b); p != nil {
 		a.cur = p
 	}
+	if a.editing != b {
+		a.ac, a.acShut = nil, ""
+	}
 	a.editing = b
 	a.text = b.Content
+	a.prevText = b.Content
 	a.caretText = b.Content
 	a.anchor, a.caret, a.wantCaret = caret, caret, caret
 	a.selAnchor, a.selHead = nil, nil
@@ -658,6 +665,9 @@ func (a *app) onKey(k ui.TextKey) bool {
 		return false
 	}
 	r := a.rows[i]
+	if a.ac != nil && a.completionKey(k, text, caret) {
+		return true
+	}
 	// The structural keys act on the block as typed so far.
 	sync := func() { a.syncText(text) }
 	cmd := ui.Cmd
