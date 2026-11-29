@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"grove/core"
 )
 
 // Every test runs on a graph in t.TempDir(): no test touches a real folder.
@@ -173,8 +175,19 @@ func TestFirstRunMakesAGraphWithAWelcomePage(t *testing.T) {
 	}
 	defer a.closeAll()
 	tt := ui.NewTester(a.view, 1000, 700)
-	if !tt.HasText("Welcome") || !tt.HasText("Welcome to Grove, an outliner whose pages are plain Markdown files.") {
+	// It opens on the journal, today on top; Welcome is in the sidebar.
+	today, _ := core.JournalName(time.Now().Format("2006-01-02"))
+	if !a.journal || a.shown.name != today || !tt.HasText(today) {
+		t.Fatalf("not on the journal: %q; texts %q", a.shown.name, tt.Texts())
+	}
+	if err := tt.Click("Welcome"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("Welcome to Grove, an outliner whose pages are plain Markdown files.") {
 		t.Fatalf("texts %q", tt.Texts())
+	}
+	if ents, _ := os.ReadDir(filepath.Join(dir, "journals")); len(ents) != 0 {
+		t.Fatalf("journal written without writing: %v", ents)
 	}
 	// A second run leaves a graph with pages as it is.
 	os.WriteFile(filepath.Join(dir, "pages", "Welcome.md"), []byte("- mine\n"), 0o644)

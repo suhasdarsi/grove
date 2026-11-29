@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -61,10 +62,20 @@ type app struct {
 	back, fwd []place
 	goTo      *place
 
-	// The visible rows, rebuilt when the structure changes (version).
+	// The visible rows, rebuilt when the structure changes (version), and
+	// the list's items: the rows with the page header or the days' headings.
 	version, rowsVersion int
 	rows                 []row
 	rowOf                map[*core.Block]int
+	items                []item
+
+	// The journal: today and the days before it that have files, newest
+	// first, as many as dayCount; daysKey says what they were made from.
+	journal  bool
+	days     []*pageState
+	dayCount int
+	daysKey  string
+	clock    func() time.Time
 
 	ids    map[*core.Block]int // a stable key per block for the list
 	nextID int
@@ -103,27 +114,52 @@ type app struct {
 }
 
 func newApp(dir string) (*app, error) {
-	a := &app{dir: dir, wantCaret: -1, th: lightTheme, unsaved: map[*pageState]bool{}}
+	a := &app{dir: dir, wantCaret: -1, th: lightTheme, unsaved: map[*pageState]bool{}, dayCount: daysPerLoad, clock: time.Now}
 	a.g = loadGraph(dir)
 	a.forget()
-	files := a.g.files()
-	if len(files) == 0 {
-		return nil, fmt.Errorf("%s: no pages", dir)
-	}
-	start := files[0]
-	if p := a.g.find("Welcome"); p != nil && p.exists {
-		start = p
-	}
-	a.show(place{p: start})
+	a.show(place{journal: true})
 	return a, nil
+}
+
+// daysPerLoad is how many days the journal adds as it is scrolled.
+const daysPerLoad = 10
+
+// journalDays brings the journal's days up to date: today, written or
+// not, then the earlier days with files. Later days are not shown.
+func (a *app) journalDays() {
+	today, _ := core.JournalName(a.clock().Format("2006-01-02"))
+	key := today + "|" + strconv.Itoa(a.g.filesGen) + "|" + strconv.Itoa(a.dayCount)
+	if key == a.daysKey && a.days != nil {
+		return
+	}
+	a.daysKey = key
+	t := a.g.page(today)
+	days := []*pageState{t}
+	for _, p := range a.fileList() {
+		if !p.journal() || len(days) >= a.dayCount {
+			break
+		}
+		if p != t && p.date() < t.date() {
+			days = append(days, p)
+		}
+	}
+	a.days = days
+	a.version++
+}
+
+// moreDays reports whether the journal has days it has not shown yet.
+func (a *app) moreDays() bool {
+	return len(a.days) >= a.dayCount
 }
 
 // place is where the note is: a page, zoomed or not, the block being
 // edited and the caret, and the first row in view. Back and forward go
 // between places.
 type place struct {
-	back  int // -1 or 1: not a place but a step back or forward (a.goTo)
-	p     *pageState
+	back    int // -1 or 1: not a place but a step back or forward (a.goTo)
+	journal bool
+	p       *pageState
+	fp      *pageState // the page of focus: in the journal, any day
 	zoom  []int
 	focus []int
 	caret int
@@ -132,7 +168,7 @@ type place struct {
 
 func (a *app) here() place {
 	first, _ := a.list.Visible()
-	return place{p: a.shown, zoom: a.path(a.zoom), focus: a.pathIn(a.shown, a.editing), caret: a.caret, top: first}
+	return place{journal: a.journal, p: a.shown, fp: a.cur, zoom: a.pathIn(a.shown, a.zoom), focus: a.pathIn(a.cur, a.editing), caret: a.caret, top: first}
 }
 
 // openPage opens p as following a link does: back comes here.
@@ -143,7 +179,7 @@ func (a *app) openPage(p *pageState) error {
 
 // navigate shows to, remembering where the note was for back.
 func (a *app) navigate(to place) {
-	if to.p == a.shown && to.zoom == nil && a.zoom == nil {
+	if to.journal == a.journal && (to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil {
 		return
 	}
 	a.back = append(a.back, a.here())
@@ -174,6 +210,11 @@ func (a *app) goForward() {
 // show puts the note at to. Leaving a page saves what is not saved yet;
 // opening one writes nothing.
 func (a *app) show(to place) {
+	if to.journal {
+		a.daysKey = ""
+		a.journalDays()
+		to.p = a.days[0]
+	}
 	p := to.p
 	if a.shown != nil && a.shown != p {
 		if a.editing != nil {
@@ -186,14 +227,18 @@ func (a *app) show(to place) {
 	if err := a.open(p); err != nil {
 		a.notice = err.Error()
 	}
-	a.shown, a.cur = p, p
+	a.shown, a.cur, a.journal = p, p, to.journal
 	a.zoom, a.editing, a.selAnchor, a.selHead = nil, nil, nil, nil
 	a.typing = false
 	a.notice = ""
 	a.zoom = p.doc.At(to.zoom)
 	a.version++
 	a.list.ScrollTo(to.top, ui.Start)
-	if b := p.doc.At(to.focus); b != nil {
+	fp := to.fp
+	if fp == nil {
+		fp = p
+	}
+	if b := fp.doc.At(to.focus); b != nil && to.focus != nil {
 		a.edit(b, to.caret)
 	} else {
 		a.outline.Focus()
@@ -290,7 +335,9 @@ func (a *app) flatten() {
 	}
 	a.rowsVersion = a.version
 	a.rows = a.rows[:0]
+	a.items = a.items[:0]
 	a.rowOf = make(map[*core.Block]int, len(a.rowOf))
+	var pg *pageState
 	var walk func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8)
 	walk = func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8) {
 		for i, b := range bs {
@@ -305,18 +352,51 @@ func (a *app) flatten() {
 			}
 			open := len(b.Children) > 0 && (!b.Collapsed || b == a.zoom)
 			a.rowOf[b] = len(a.rows)
-			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: a.shown})
+			a.items = append(a.items, item{kind: itemRow, p: pg, row: len(a.rows)})
+			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg})
 			if open {
 				walk(b.Children, b, depth+1, desc)
 			}
 		}
 	}
-	if a.zoom != nil {
-		walk([]*core.Block{a.zoom}, nil, 0, nil)
-	} else {
-		walk(a.shown.doc.Blocks, nil, 0, nil)
+	page := func(p *pageState, bs []*core.Block) {
+		pg = p
+		n := len(a.rows)
+		walk(bs, nil, 0, nil)
+		if len(a.rows) == n {
+			a.items = append(a.items, item{kind: itemEmpty, p: p})
+		}
+	}
+	switch {
+	case a.zoom != nil:
+		a.items = append(a.items, item{kind: itemHeader, p: a.shown})
+		page(a.shown, []*core.Block{a.zoom})
+	case a.journal:
+		for _, d := range a.days {
+			a.items = append(a.items, item{kind: itemDay, p: d})
+			page(d, d.doc.Blocks)
+		}
+	default:
+		a.items = append(a.items, item{kind: itemHeader, p: a.shown})
+		page(a.shown, a.shown.doc.Blocks)
 	}
 }
+
+// item is one entry of the note's list: the page's header (title and
+// properties, or the breadcrumb), a day's heading in the journal, a row,
+// or the invitation to write on a page with no blocks.
+type item struct {
+	kind uint8
+	p    *pageState
+	row  int // itemRow: the index in a.rows
+}
+
+const (
+	itemHeader = iota
+	itemDay
+	itemRow
+	itemEmpty
+)
 
 func pick[T any](c bool, a, b T) T {
 	if c {
@@ -388,7 +468,7 @@ func (a *app) markDirty(p *pageState) {
 // restore puts a snapshot back: its page's document, and where the
 // caret was. A page not shown is opened first.
 func (a *app) restore(s snapshot) {
-	if s.p != a.shown {
+	if !a.visible(s.p) {
 		a.navigate(place{p: s.p})
 	}
 	a.cur = s.p
@@ -401,6 +481,22 @@ func (a *app) restore(s snapshot) {
 	}
 	a.typing = false
 	a.markDirty(s.p)
+}
+
+// visible reports whether p's blocks are in the note: the page shown or,
+// in the journal, one of its days.
+func (a *app) visible(p *pageState) bool {
+	if p == a.shown {
+		return true
+	}
+	if a.journal {
+		for _, d := range a.days {
+			if d == p {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (a *app) undoStep() {
@@ -478,6 +574,13 @@ func (a *app) selection() (lo, hi int, ok bool) {
 	j, ok2 := a.rowOf[a.selHead]
 	if !ok1 || !ok2 {
 		return 0, 0, false
+	}
+	// A choice stays on one page: in the journal, the anchor's day.
+	if a.rows[j].p != a.rows[i].p {
+		for a.rows[j].p != a.rows[i].p {
+			j += pick(j > i, -1, 1)
+		}
+		a.selHead = a.rows[j].b
 	}
 	return min(i, j), max(i, j), true
 }
@@ -590,7 +693,7 @@ func (a *app) onKey(k ui.TextKey) bool {
 		a.edit(b, caret)
 		return true
 	case k.Key == ui.KeyBackspace && k.Mods == 0 && plain && caret == 0:
-		if i == 0 || b == a.zoom {
+		if i == 0 || b == a.zoom || a.rows[i-1].p != a.rows[i].p {
 			return false
 		}
 		sync()
@@ -601,7 +704,7 @@ func (a *app) onKey(k ui.TextKey) bool {
 		}
 		return true
 	case k.Key == ui.KeyDelete && k.Mods == 0 && plain && caret == n:
-		if i+1 >= len(a.rows) {
+		if i+1 >= len(a.rows) || a.rows[i+1].p != a.rows[i].p {
 			return false
 		}
 		sync()

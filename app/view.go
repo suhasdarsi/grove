@@ -50,6 +50,9 @@ func (a *app) view(c *ui.Context) {
 		a.nextPoll = now.Add(pollEvery)
 	}
 	c.After(a.nextPoll.Sub(now))
+	if a.journal {
+		a.journalDays()
+	}
 	a.flatten()
 
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Background(th.background).Font(fontText).Children(func() {
@@ -80,29 +83,36 @@ func (a *app) view(c *ui.Context) {
 				})
 			}
 			a.list.Key = func(i int) any {
-				if i == 0 {
-					return "header"
+				it := a.items[i]
+				switch it.kind {
+				case itemRow:
+					return a.id(a.rows[it.row].b)
+				case itemDay:
+					return "day " + it.p.rel
+				case itemEmpty:
+					return "empty " + it.p.rel
 				}
-				if i > len(a.rows) {
-					return "empty"
-				}
-				return a.id(a.rows[i-1].b)
+				return "header"
 			}
-			n := len(a.rows) + 1
-			if len(a.rows) == 0 {
-				n++ // the "click to write" row
-			}
-			l := ui.List(c, &a.list, n, func(i int) {
-				switch {
-				case i == 0:
+			l := ui.List(c, &a.list, len(a.items), func(i int) {
+				it := a.items[i]
+				switch it.kind {
+				case itemHeader:
 					a.header(c)
-				case i > len(a.rows):
-					a.emptyRow(c)
+				case itemDay:
+					a.dayHeading(c, it.p, i == 0)
+				case itemEmpty:
+					a.emptyRow(c, it.p)
 				default:
-					a.rowView(c, i-1)
+					a.rowView(c, it.row)
 				}
 			}).Grow(1).Padding(0, 0, 96, 0)
 			a.noteW = l.Bounds().W
+			// The journal loads more days as its end comes into view.
+			if _, last := a.list.Visible(); a.journal && a.zoom == nil && last >= len(a.items)-4 && a.moreDays() {
+				a.dayCount += daysPerLoad
+				c.Invalidate()
+			}
 		})
 	})
 }
@@ -113,10 +123,25 @@ func (a *app) sidebar(c *ui.Context) {
 	th := a.th
 	ui.Scroll(c).Width(sidebarW).Shrink(0).Children(func() {
 		ui.Column(c).Padding(48, 12, 24, 12).Children(func() {
+			j := ui.Row(c.Key("journal")).Height(28).PaddingX(12).AlignItems(ui.Center).Radius(8).Margin(0, 0, 16, 0)
+			jt, jw := th.text2, 400
+			switch {
+			case a.journal:
+				j.Background(th.selection)
+				jt, jw = th.accent, 500
+			case j.Hovered():
+				j.Background(th.hover)
+			}
+			j.Children(func() {
+				ui.Text(c, "Journal").FontSize(13).FontWeight(jw).TextColor(jt)
+			})
+			if j.Clicked() && !a.journal {
+				a.navigate(place{journal: true})
+			}
 			ui.Text(c, "PAGES").FontSize(11).FontWeight(500).LetterSpacing(0.44).
 				TextColor(th.text3).Padding(0, 12, 8, 12)
 			for _, p := range a.fileList() {
-				current := p == a.shown
+				current := p == a.shown && !a.journal
 				r := ui.Row(c.Key(p.rel)).Height(28).PaddingX(12).AlignItems(ui.Center).Radius(8)
 				t := th.text2
 				w := 400
@@ -210,18 +235,40 @@ func plainText(s string) string {
 	return "(empty)"
 }
 
+// dayHeading is a day of the journal (DESIGN.md section 4): an 18/600
+// heading, the weekday in text/secondary and the date in text/primary, 48
+// above it. Clicking it opens the day as a page.
+func (a *app) dayHeading(c *ui.Context, p *pageState, first bool) {
+	th := a.th
+	t, _ := time.Parse("2006-01-02", p.date())
+	top := float32(48)
+	if !first {
+		top -= rowGap // the last row above ends in its gap
+	}
+	h := ui.RichText(c,
+		ui.Span{Text: t.Weekday().String() + " ", Color: th.text2},
+		ui.Span{Text: p.name, Color: th.text},
+	).FontSize(18).FontWeight(600).LineHeight(1.3).Padding(top, rowRight, 8, 64).
+		Cursor(ui.CursorPointer)
+	if h.Clicked() {
+		a.goTo = &place{p: p}
+		c.Invalidate()
+	}
+}
+
 // emptyRow invites writing on a page with no blocks; clicking it adds one.
-func (a *app) emptyRow(c *ui.Context) {
+func (a *app) emptyRow(c *ui.Context, p *pageState) {
 	t := ui.Text(c, "Click to start writing").FontSize(15).LineHeight(1.5).TextColor(a.th.text3).
 		Padding(0, rowRight, 0, rowLeft+arrowW+bulletW+bulletGap)
 	if t.Clicked() {
-		a.cur = a.shown
+		a.cur = p
 		a.change(func() error {
 			return core.ApplyOps(a.cur.doc, []core.Op{{Op: "paste", Content: "- "}})
 		})
 		a.flatten()
-		if len(a.rows) > 0 {
-			a.edit(a.rows[len(a.rows)-1].b, 0)
+		bs := p.doc.Blocks
+		if len(bs) > 0 {
+			a.edit(bs[len(bs)-1], 0)
 		}
 	}
 }
@@ -305,8 +352,13 @@ func (a *app) rowView(c *ui.Context, i int) {
 					}
 					p.Fill(ui.Rect{X: cx - 3, Y: cy - 3, W: 6, H: 6}, bulletColor, 3)
 				})
-			if dot.Clicked() && r.p == a.shown {
-				a.zoomTo(b)
+			if dot.Clicked() {
+				if r.p == a.shown && !a.journal {
+					a.zoomTo(b)
+				} else { // a day of the journal: open it, zoomed in
+					a.goTo = &place{p: r.p, zoom: a.pathIn(r.p, b)}
+					c.Invalidate()
+				}
 			}
 			ui.Box(c).Width(bulletGap).Shrink(0)
 			if editing {
