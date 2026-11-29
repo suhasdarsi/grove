@@ -160,10 +160,10 @@ type place struct {
 	journal bool
 	p       *pageState
 	fp      *pageState // the page of focus: in the journal, any day
-	zoom  []int
-	focus []int
-	caret int
-	top   int
+	zoom    []int
+	focus   []int
+	caret   int
+	top     int
 }
 
 func (a *app) here() place {
