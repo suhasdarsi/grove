@@ -44,6 +44,7 @@ func (a *app) view(c *ui.Context) {
 			a.navigate(to)
 		}
 	}
+	a.titleCommit()
 	a.navKeys(c)
 	a.saveDue(c, now)
 	if !now.Before(a.nextPoll) {
@@ -187,7 +188,7 @@ func (a *app) header(c *ui.Context) {
 			a.breadcrumb(c)
 			return
 		}
-		ui.Text(c, a.shown.name).FontSize(28).FontWeight(600).LineHeight(1.25).TextColor(th.text)
+		a.title(c)
 		pre := a.shown.doc.Pre()
 		if pre == nil {
 			return

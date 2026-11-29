@@ -296,17 +296,30 @@ func (g *Graph) Rename(oldName, newName string) error {
 			continue
 		}
 		dest := filepath.Join(g.Dir, other.File)
-		if isRenamed {
+		if isRenamed && !sameFileName(oldAbs, newAbs) {
 			dest = newAbs
 		}
 		if err := os.WriteFile(dest, []byte(rewritten), 0o644); err != nil {
 			return err
 		}
 	}
-	if p.HasFile && newAbs != oldAbs {
+	switch {
+	case !p.HasFile || newAbs == oldAbs:
+	case sameFileName(oldAbs, newAbs):
+		// Only the case changes: on a disk that ignores case both names are
+		// one file, so it is renamed, never written anew and the old removed.
+		if err := os.Rename(oldAbs, newAbs); err != nil {
+			return err
+		}
+	default:
 		if err := os.Remove(oldAbs); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// sameFileName reports whether two paths differ only in case.
+func sameFileName(a, b string) bool {
+	return a != b && strings.EqualFold(a, b)
 }

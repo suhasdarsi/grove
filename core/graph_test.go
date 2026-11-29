@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -94,6 +95,41 @@ func TestGraphRename(t *testing.T) {
 	}
 	if len(g2.Backlinks("Project Apollo")) != 3 {
 		t.Fatalf("backlinks should follow the rename: %+v", g2.Backlinks("Project Apollo"))
+	}
+}
+
+func TestGraphRenameChangingOnlyCaseKeepsTheFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "pages"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(rel, s string) {
+		if err := os.WriteFile(filepath.Join(dir, rel), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("pages/apple.md", "- the apple page\n")
+	write("pages/other.md", "- see [[apple]]\n")
+	g, err := LoadGraph(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Rename("apple", "Apple"); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := os.ReadDir(filepath.Join(dir, "pages"))
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if strings.Join(names, ",") != "Apple.md,other.md" {
+		t.Fatalf("files %q", names)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "pages", "Apple.md")); string(data) != "- the apple page\n" {
+		t.Fatalf("Apple.md = %q", data)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "pages", "other.md")); string(data) != "- see [[Apple]]\n" {
+		t.Fatalf("other.md = %q", data)
 	}
 }
 

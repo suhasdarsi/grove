@@ -142,6 +142,16 @@ type app struct {
 	refsGen      int
 	mentions     []*pageState
 	mentionsKey  string
+
+	// The title as a name being edited: its text, whether it had the
+	// keyboard yet, and how it ended (1 rename, -1 keep, 0 not yet). A
+	// rename's undo: the new name and the old.
+	titleEdit bool
+	titleText string
+	titleRef  ui.Ref
+	titleHad  bool
+	titleDone int
+	renamed   *[2]string
 }
 
 func newApp(dir string) (*app, error) {
@@ -261,6 +271,7 @@ func (a *app) show(to place) {
 	if a.shown != p || a.journal != to.journal {
 		a.kept = map[*core.Block]*pageState{}
 		a.unlinkedOpen = false
+		a.titleEdit, a.titleDone = false, 0
 	}
 	a.shown, a.cur, a.journal = p, p, to.journal
 	a.zoom, a.editing, a.selAnchor, a.selHead = nil, nil, nil, nil
@@ -552,6 +563,7 @@ func (a *app) visible(p *pageState) bool {
 
 func (a *app) undoStep() {
 	if len(a.undo) == 0 {
+		a.undoRename()
 		return
 	}
 	s := a.undo[len(a.undo)-1]

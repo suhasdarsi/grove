@@ -1,0 +1,181 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"grove/core"
+)
+
+// renamePage renames p to name with core's rename, which renames the
+// file and rewrites every link to it on disk; Grove then reads back the
+// files that changed. A journal keeps its date, and a name another page
+// has is refused (Logseq would offer to merge the two). The rename is
+// one step of undo: undo has nothing older, as every page it touched is
+// read anew, and the step renames the page back.
+func (a *app) renamePage(p *pageState, name string) bool {
+	name = strings.Join(strings.Fields(name), " ")
+	old := p.name
+	if name == old || name == "" {
+		return false
+	}
+	if q := a.g.find(name); q != nil && q != p && q.exists {
+		a.notice = fmt.Sprintf("A page named %q exists already: %q keeps its name.", q.name, old)
+		return false
+	}
+	switch _, isDay := core.JournalDate(name); {
+	case p.journal():
+		a.notice = "A journal page is named by its date and cannot be renamed."
+		return false
+	case isDay:
+		a.notice = fmt.Sprintf("%q is a journal day's name.", name)
+		return false
+	case strings.Contains(name, "[[") || strings.Contains(name, "]]"):
+		a.notice = "A page name cannot hold [[ or ]]."
+		return false
+	}
+
+	// The disk must hold everything first: core works on the files.
+	if a.editing != nil {
+		a.syncText(a.text)
+	}
+	for q := range a.unsaved {
+		a.save(q)
+	}
+	for _, q := range a.g.byName {
+		if q.st != nil {
+			q.st.flush()
+		}
+	}
+	cg, err := core.LoadGraph(a.dir)
+	if err == nil && cg.ByLower[strings.ToLower(old)] != nil {
+		err = cg.Rename(old, name)
+	}
+	if err != nil {
+		a.notice = "Could not rename: " + err.Error()
+		return false
+	}
+
+	if p.st != nil {
+		p.st.close()
+		p.st = nil
+	}
+	delete(a.g.byName, strings.ToLower(old))
+	p.name, p.rel = name, core.PageFile(name)
+	a.g.byName[strings.ToLower(name)] = p
+	pages := 0
+	for _, q := range a.g.byName {
+		if !q.exists {
+			continue
+		}
+		path := filepath.Join(a.dir, filepath.FromSlash(q.rel))
+		data, err := os.ReadFile(path)
+		if err != nil || q != p && bytes.Equal(data, core.Serialize(q.doc)) {
+			continue
+		}
+		if q.st != nil {
+			q.st.close()
+			q.st = nil
+		}
+		q.stamp, _ = stampOf(path)
+		a.setDoc(q, core.ParseBytes(data))
+		if q != p {
+			pages++
+		}
+	}
+	a.g.filesGen++
+	a.undo, a.redo = nil, nil
+	a.renamed = &[2]string{name, old}
+	a.show(place{p: p})
+	where := "no other page links to it"
+	if pages > 0 {
+		where = "its links on " + plural(pages, "page") + " follow"
+	}
+	a.notice = fmt.Sprintf("Renamed %q to %q: %s. %s renames it back.", old, name, where, "⌘Z")
+	return true
+}
+
+// undoRename is undo's step past the edits since a rename: the page is
+// renamed back.
+func (a *app) undoRename() bool {
+	r := a.renamed
+	if r == nil {
+		return false
+	}
+	a.renamed = nil
+	p := a.g.find(r[0])
+	if p == nil || !a.renamePage(p, r[1]) {
+		return false
+	}
+	a.renamed = nil
+	a.notice = fmt.Sprintf("Renamed %q back to %q.", r[0], r[1])
+	return true
+}
+
+// title is the page's title (DESIGN.md section 4); clicking it edits the
+// name: Enter or leaving it renames the page, Escape keeps the name.
+func (a *app) title(c *ui.Context) {
+	th := a.th
+	if !a.titleEdit {
+		t := ui.Text(c.Key("title"), a.shown.name).FontSize(28).FontWeight(600).LineHeight(1.25).TextColor(th.text)
+		if a.shown.journal() {
+			return
+		}
+		t.Cursor(ui.CursorText)
+		if t.Clicked() {
+			if a.editing != nil {
+				a.stopEditing()
+			}
+			a.selAnchor, a.selHead = nil, nil
+			a.titleEdit, a.titleText, a.titleHad = true, a.shown.name, false
+			a.titleRef.Focus()
+		}
+		return
+	}
+	in := ui.TextInputBase(c.Key("title edit"), &a.titleText).Bind(&a.titleRef).Label("title").
+		Font(fontText).FontSize(28).FontWeight(600).LineHeight(1.25).
+		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.selection).
+		OnTextKey(func(k ui.TextKey) bool {
+			switch {
+			case k.Key == ui.KeyEnter && k.Mods == 0:
+				a.titleText = k.Text()
+				a.titleDone = 1
+			case k.Key == ui.KeyEscape && k.Mods == 0:
+				a.titleDone = -1
+			default:
+				return false
+			}
+			return true
+		})
+	switch {
+	case a.titleDone != 0:
+	case in.Focused():
+		a.titleHad = true
+	case a.titleHad: // left: the name as it stands is the name
+		a.titleDone = 1
+	}
+	if a.titleDone != 0 {
+		c.Invalidate()
+	}
+}
+
+// titleCommit ends editing the title, renaming the page when asked;
+// between frames, as it may show the page again.
+func (a *app) titleCommit() {
+	done := a.titleDone
+	if done == 0 {
+		return
+	}
+	a.titleDone, a.titleEdit = 0, false
+	if done > 0 {
+		a.renamePage(a.shown, a.titleText)
+	}
+	if a.editing == nil {
+		a.outline.Focus()
+	}
+}
