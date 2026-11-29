@@ -30,7 +30,7 @@ func applyOne(doc *Document, op Op) error {
 		// before the first bullet: it is not part of the outline, so only
 		// its text can change (or it can be removed).
 		switch op.Op {
-		case "set_content", "delete", "paste":
+		case "set_content", "set_property", "delete", "paste":
 		default:
 			return nil
 		}
@@ -58,6 +58,8 @@ func applyOne(doc *Document, op Op) error {
 		return opSetContent(doc, op.At, op.Content)
 	case "paste":
 		return opPaste(doc, op.At, op.Content)
+	case "set_property":
+		return opSetProperty(doc, op.At, op.Offset, op.Content)
 	default:
 		return fmt.Errorf("unknown op %q", op.Op)
 	}
@@ -404,6 +406,40 @@ func opCycleTodo(doc *Document, at []int) error {
 		block.Content = first + "\n" + parts[1]
 	} else {
 		block.Content = first
+	}
+	block.edited = true
+	recomputeDerived(block)
+	return nil
+}
+
+// opSetProperty replaces the block's property at index i with content, a
+// raw "key:: value" line; i == len(Properties) adds one at the end and an
+// empty content removes the one at i. Page properties are the pre-block's.
+func opSetProperty(doc *Document, at []int, i int, content string) error {
+	block, _, _, _, ok := locate(doc, at)
+	if !ok {
+		return fmt.Errorf("no block at %v", at)
+	}
+	n := len(block.Properties)
+	if i < 0 || i > n || content == "" && i == n {
+		return fmt.Errorf("no property %d at %v", i, at)
+	}
+	switch {
+	case content == "":
+		block.Properties = append(block.Properties[:i:i], block.Properties[i+1:]...)
+	default:
+		m := propertyLine.FindStringSubmatch(content)
+		if m == nil {
+			return fmt.Errorf("not a property line: %q", content)
+		}
+		kv := [2]string{m[1], m[2]}
+		if i == n {
+			block.Properties = append(block.Properties, kv)
+		} else {
+			ps := append([][2]string(nil), block.Properties...)
+			ps[i] = kv
+			block.Properties = ps
+		}
 	}
 	block.edited = true
 	recomputeDerived(block)

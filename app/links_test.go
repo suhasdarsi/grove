@@ -14,7 +14,12 @@ import (
 // whose source is src, as drawn at rest at size and line height lh.
 func (h *harness) at(src, part string, size, lh float32) (x, y float32) {
 	h.t.Helper()
-	runs := restRuns(src, h.a.th, h.a.g.resolve)
+	return h.atRuns(restRuns(src, h.a.th, h.a.g.resolve), part, size, lh)
+}
+
+// atRuns is at for text drawn from runs.
+func (h *harness) atRuns(runs []run, part string, size, lh float32) (x, y float32) {
+	h.t.Helper()
 	var sb strings.Builder
 	for _, r := range runs {
 		sb.WriteString(r.span.Text)
@@ -214,8 +219,8 @@ func TestALinkInADeepChildOpens(t *testing.T) {
 }
 
 func TestALinkInAPropertyValueOpens(t *testing.T) {
-	h := links(t, "type:: [[Project]]\n\n- body\n", map[string]string{"pages/Project.md": "- projects\n"})
-	x, y := h.at("[[Project]]", "Project", 13, 1.3)
+	h := links(t, "type:: [[Project]] work\n\n- body\n", map[string]string{"pages/Project.md": "- projects\n"})
+	x, y := h.atRuns(propRuns("[[Project]] work", h.a.th, nil), "Project", 13, 1.3)
 	h.tt.ClickAt(x, y)
 	h.tt.Frame()
 	h.showing("Project")
@@ -314,4 +319,31 @@ func TestClickingPutsTheCaretWhereClicked(t *testing.T) {
 	if want := strings.Index(src, "end") + 1; h.a.caret != want {
 		t.Fatalf("caret %d, want %d", h.a.caret, want)
 	}
+}
+
+// A page property at rest has no "::" and no brackets; clicking its text
+// edits the raw line, and Enter writes it through core.
+func TestAPropertyEditsAsItsRawLine(t *testing.T) {
+	h := links(t, "type:: [[Project]] work\n\n- body\n", map[string]string{"pages/Project.md": "- projects\n"})
+	if h.tt.HasText("type::") || h.tt.HasText("[[Project]]") {
+		t.Fatalf("raw text at rest: %q", h.tt.Texts())
+	}
+	x, y := h.atRuns(propRuns("[[Project]] work", h.a.th, nil), "work", 13, 1.3)
+	h.tt.ClickAt(x, y)
+	h.tt.Frame()
+	if !h.tt.Focused("property") || h.a.propText != "type:: [[Project]] work" {
+		t.Fatalf("not editing the raw line: %q", h.a.propText)
+	}
+	h.tt.Key(ui.Cmd, ui.KeyA)
+	h.tt.Type("type:: [[Area]]")
+	h.tt.Key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.tt.Frame()
+	h.wantFile("type:: [[Area]]\n\n- body\n")
+	if !h.tt.HasText("Area") || h.tt.HasText("[[Area]]") {
+		t.Fatalf("after: %q", h.tt.Texts())
+	}
+	h.key(ui.Cmd, ui.KeyZ)
+	h.tt.Frame()
+	h.wantFile("type:: [[Project]] work\n\n- body\n")
 }

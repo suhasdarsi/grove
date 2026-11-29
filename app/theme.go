@@ -21,14 +21,9 @@ type theme struct {
 	doing      ui.Color
 	done       ui.Color
 	canceled   ui.Color
-	highlight  ui.Color // ^^highlight^^: not in DESIGN.md, see highlightNote
+	highlight  ui.Color // ==text== and ^^text^^: solid, radius 4, padding 2 by 4
 	noteShadow ui.Color
 }
-
-// highlightNote: DESIGN.md names no color for ^^highlighted^^ text. It is
-// drawn as task/doing at 22% (light) / 30% (dark) behind the words: a
-// marker-pen amber from the token set rather than a new color.
-const highlightNote = "highlight = task/doing @ 22%/30%"
 
 var lightTheme = &theme{
 	background: ui.Hex("#FAFAF9"),
@@ -45,7 +40,7 @@ var lightTheme = &theme{
 	doing:      ui.Hex("#D97706"),
 	done:       ui.Hex("#059669"),
 	canceled:   ui.Hex("#F43F5E"),
-	highlight:  ui.Hex("#D97706").Alpha(0.22),
+	highlight:  ui.Hex("#FEF3C7"),
 	noteShadow: ui.RGBA(0, 0, 0, 0.06),
 }
 
@@ -65,7 +60,7 @@ var darkTheme = &theme{
 	doing:      ui.Hex("#FBBF24"),
 	done:       ui.Hex("#34D399"),
 	canceled:   ui.Hex("#FB7185"),
-	highlight:  ui.Hex("#FBBF24").Alpha(0.30),
+	highlight:  ui.Hex("#422006"),
 	noteShadow: ui.RGBA(0, 0, 0, 0.5),
 }
 

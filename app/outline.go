@@ -35,11 +35,15 @@ type row struct {
 	open   bool
 	p      *pageState // the page the block is on
 	ref    bool       // under the page's references: drawn small
+	title  bool       // the zoomed-in block, drawn as the title
 }
 
 // font is the size and line height a row's text is drawn at: 15 in the
 // outline, 14 in the references (DESIGN.md section 4).
 func (r row) font() (size, lh float32) {
+	if r.title { // DESIGN.md section 4, Zoomed block: 20/600
+		return 20, 26
+	}
 	if r.ref {
 		return 14, 21
 	}
@@ -154,6 +158,15 @@ type app struct {
 	titleDone int
 	renamed   *[2]string
 
+	// A page property being edited as its raw "key:: value" line: which
+	// (-1 none), its text, and, as for the title, whether it had the
+	// keyboard and how it ended.
+	propEdit int
+	propText string
+	propRef  ui.Ref
+	propHad  bool
+	propDone int
+
 	// The window: the sidebar's rows and list, whether it is hidden, the
 	// favorites (as the config holds them) and the recent pages, where
 	// those are kept, the first key of a chord, and the search palette.
@@ -172,7 +185,7 @@ type app struct {
 }
 
 func newApp(dir string) (*app, error) {
-	a := &app{dir: dir, wantCaret: -1, th: lightTheme, unsaved: map[*pageState]bool{}, dayCount: daysPerLoad, clock: time.Now, kept: map[*core.Block]*pageState{}}
+	a := &app{dir: dir, wantCaret: -1, propEdit: -1, th: lightTheme, unsaved: map[*pageState]bool{}, dayCount: daysPerLoad, clock: time.Now, kept: map[*core.Block]*pageState{}}
 	a.g = loadGraph(dir)
 	a.forget()
 	a.loadFavorites()
@@ -291,6 +304,7 @@ func (a *app) show(to place) {
 		a.kept = map[*core.Block]*pageState{}
 		a.unlinkedOpen = false
 		a.titleEdit, a.titleDone = false, 0
+		a.propEdit, a.propDone = -1, 0
 	}
 	a.shown, a.cur, a.journal = p, p, to.journal
 	if !to.journal {
@@ -437,9 +451,13 @@ func (a *app) flatten() {
 		}
 	}
 	switch {
-	case a.zoom != nil:
+	case a.zoom != nil: // the block as a title, its children as the outline
 		a.items = append(a.items, item{kind: itemHeader, p: a.shown})
-		page(a.shown, []*core.Block{a.zoom})
+		pg = a.shown
+		a.rowOf[a.zoom] = len(a.rows)
+		a.items = append(a.items, item{kind: itemRow, p: pg, row: len(a.rows)})
+		a.rows = append(a.rows, row{b: a.zoom, p: pg, title: true})
+		walk(a.zoom.Children, a.zoom, 0, nil) // a leaf: Enter in the title adds its first child
 	case a.journal:
 		for _, d := range a.days {
 			a.items = append(a.items, item{kind: itemDay, p: d})
@@ -855,10 +873,12 @@ func (a *app) onKey(k ui.TextKey) bool {
 	case k.Key == ui.KeyPeriod && k.Mods == cmd:
 		sync()
 		a.zoomTo(b)
+		a.edit(b, caret) // its input moves into the title: keep the keyboard
 		return true
 	case k.Key == ui.KeyComma && k.Mods == cmd:
 		sync()
 		a.zoomOut()
+		a.edit(b, caret)
 		return true
 	case k.Key == ui.KeyUp && k.Mods == cmd:
 		sync()
@@ -1059,7 +1079,11 @@ func (a *app) crossTo(t row, text string, caret int, up bool) {
 		lineEnd = lineStart + j
 	}
 	txs := advances(target[lineStart:lineEnd], tw[lineStart:lineEnd], tsize)
-	trows := wrapRows(target[lineStart:lineEnd], txs, a.textWidth(t.depth))
+	tw2 := a.textWidth(t.depth)
+	if t.title {
+		tw2 += arrowW + bulletW + bulletGap
+	}
+	trows := wrapRows(target[lineStart:lineEnd], txs, tw2)
 	from, to := trows[0], lineEnd-lineStart
 	if len(trows) > 1 {
 		if up {

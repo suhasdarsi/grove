@@ -62,6 +62,30 @@ func (a *app) sideItems() []sideItem {
 	return items
 }
 
+// markIndex is the first sidebar row showing what the note shows, or -1:
+// a page in Favorites, Recent and All pages at once is marked only once.
+func (a *app) markIndex(items []sideItem) int {
+	for i, it := range items {
+		switch it.kind {
+		case sideLabel:
+			continue
+		case sideJournal:
+			if a.journal {
+				return i
+			}
+			continue
+		}
+		p := it.p
+		if p == nil {
+			p = a.g.find(it.label)
+		}
+		if !a.journal && p != nil && p == a.shown {
+			return i
+		}
+	}
+	return -1
+}
+
 func (a *app) sidebar(c *ui.Context) {
 	if a.sideHidden {
 		return
@@ -77,6 +101,7 @@ func (a *app) sidebar(c *ui.Context) {
 		}
 		return it.label
 	}
+	mark := a.markIndex(items)
 	ui.Column(c).Width(sidebarW).Shrink(0).Children(func() {
 		ui.List(c, &a.sideList, len(items), func(i int) {
 			it := items[i]
@@ -88,7 +113,7 @@ func (a *app) sidebar(c *ui.Context) {
 						TextColor(a.th.text3).Padding(pick(first, float32(0), 16), 12, 6, 12)
 					return
 				}
-				a.sideRow(c, it)
+				a.sideRow(c, it, i == mark)
 			})
 		}).Grow(1)
 	})
@@ -96,8 +121,9 @@ func (a *app) sidebar(c *ui.Context) {
 
 // sideRow is one row: 28 tall at 13px, a hover wash, the page shown in
 // accent on a selection wash. A page row shows, on hover, the star that
-// makes it a favorite or not.
-func (a *app) sideRow(c *ui.Context, it sideItem) {
+// makes it a favorite or not. Only the marked row (the first showing the
+// page) gets the selection; a repeat of it lower down looks like any row.
+func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	th := a.th
 	name := it.label
 	var p *pageState
@@ -118,7 +144,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem) {
 	t, w := th.text2, 400
 	hovered := r.Hovered()
 	switch {
-	case current:
+	case current && marked:
 		r.Background(th.selection)
 		t, w = th.accent, 500
 	case hovered:
@@ -137,7 +163,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem) {
 		if fav {
 			col = th.accent
 		}
-		show := hovered || it.kind == sideFavorite && fav && current
+		show := hovered || it.kind == sideFavorite && fav && current && marked
 		star.Draw(func(pt *ui.Painter, rc ui.Rect) {
 			if show {
 				drawStar(pt, rc, col, fav)

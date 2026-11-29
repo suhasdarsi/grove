@@ -356,20 +356,25 @@ func glyph(c *ui.Context, th *theme, kind tokKind, create bool) {
 		cx, cy := r.X+8, r.Y+8
 		switch {
 		case create:
-			p.Line(cx-5, cy, cx+5, cy, 1.5, col)
-			p.Line(cx, cy-5, cx, cy+5, 1.5, col)
+			line(p, cx-5, cy, cx+5, cy, 1.5, col)
+			line(p, cx, cy-5, cx, cy+5, 1.5, col)
 		case kind == tokBlockRef:
 			p.Fill(ui.Rect{X: cx - 3, Y: cy - 3, W: 6, H: 6}, col, 3)
 		case kind == tokTag:
-			p.Line(cx-2, cy-6, cx-3.5, cy+6, 1.25, col)
-			p.Line(cx+3.5, cy-6, cx+2, cy+6, 1.25, col)
-			p.Line(cx-5.5, cy-2.25, cx+6, cy-2.25, 1.25, col)
-			p.Line(cx-6, cy+2.25, cx+5.5, cy+2.25, 1.25, col)
+			line(p, cx-2, cy-6, cx-3.5, cy+6, 1.25, col)
+			line(p, cx+3.5, cy-6, cx+2, cy+6, 1.25, col)
+			line(p, cx-5.5, cy-2.25, cx+6, cy-2.25, 1.25, col)
+			line(p, cx-6, cy+2.25, cx+5.5, cy+2.25, 1.25, col)
 		default: // a page: a sheet with two lines
 			p.StrokePath((&ui.Path{}).MoveTo(cx-4.5, cy-6.5).LineTo(cx+4.5, cy-6.5).LineTo(cx+4.5, cy+6.5).
 				LineTo(cx-4.5, cy+6.5).Close(), 1.25, col)
-			p.Line(cx-2.25, cy-2, cx+2.25, cy-2, 1.25, col)
-			p.Line(cx-2.25, cy+1.5, cx+2.25, cy+1.5, 1.25, col)
+			line(p, cx-2.25, cy-2, cx+2.25, cy-2, 1.25, col)
+			line(p, cx-2.25, cy+1.5, cx+2.25, cy+1.5, 1.25, col)
 		}
 	})
+}
+
+// line strokes a line at any angle: Painter.Line draws only straight ones.
+func line(p *ui.Painter, x0, y0, x1, y1, w float32, col ui.Color) {
+	p.StrokePath((&ui.Path{}).MoveTo(x0, y0).LineTo(x1, y1), w, col)
 }

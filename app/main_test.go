@@ -900,7 +900,10 @@ func TestEditRangesDimPunctuationCountingRunes(t *testing.T) {
 
 func TestPageTitleAndProperties(t *testing.T) {
 	h := openPage(t, "alias:: [[Other]]\ntags:: #x\n\n- body\n")
-	h.shown("p", "alias::", "[[Other]]", "tags::", "#x", "body")
+	h.shown("p", "alias", "Other", "tags", "#x", "body")
+	if h.tt.HasText("::") || h.tt.HasText("[[Other]]") {
+		t.Fatalf("raw property text at rest: %q", h.tt.Texts())
+	}
 	h.wantFile("alias:: [[Other]]\ntags:: #x\n\n- body\n")
 }
 

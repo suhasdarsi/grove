@@ -159,6 +159,11 @@ func tokRange(r []rune, from, to int, style uint8, out []tok) []tok {
 				i = nest(i, 2, j, 2, styleHighlight)
 				continue
 			}
+		case at(i, "=="):
+			if j := find(i+2, "=="); j > i+2 {
+				i = nest(i, 2, j, 2, styleHighlight)
+				continue
+			}
 		case at(i, "(("):
 			if j := find(i+2, "))"); j > i+2 {
 				i = wrap(i, 2, j, 2, tokBlockRef)
@@ -257,9 +262,9 @@ func editRanges(s string, th *theme) []ui.TextRange {
 		case tokPunct, tokPriority:
 			r.Color, r.Weight = th.text3, 0
 		case tokLink:
-			r.Color, r.Weight = th.link, max(r.Weight, 500)
+			r.Color, r.Weight = th.link, 500
 		case tokTag:
-			r.Color, r.Weight = th.tag, max(r.Weight, 500)
+			r.Color, r.Weight = th.tag, 500
 		case tokMarker:
 			r.Color, r.Weight = th.text3, 500
 		case tokCode, tokBlockRef, tokFence:
@@ -336,7 +341,7 @@ func restRuns(s string, th *theme, resolve func(id string) string) []run {
 			sp.Strikethrough = true
 		}
 		if t.style&styleHighlight != 0 {
-			sp.Background, sp.Radius = th.highlight, 2
+			sp.Background, sp.Radius, sp.PaddingX, sp.PaddingY = th.highlight, 4, 4, 2
 		}
 		switch t.kind {
 		case tokMarker:
@@ -346,7 +351,7 @@ func restRuns(s string, th *theme, resolve func(id string) string) []run {
 				continue
 			}
 			if sp.Text == "#[[" {
-				sp.Text, sp.Color, sp.Weight = "#", th.tag, max(sp.Weight, 500)
+				sp.Text, sp.Color, sp.Weight, sp.Italic = "#", th.tag, 500, false
 				break
 			}
 			if k > 0 && toks[k-1].kind == tokTag || k+1 < len(toks) && toks[k+1].kind == tokTag {
@@ -360,10 +365,10 @@ func restRuns(s string, th *theme, resolve func(id string) string) []run {
 			sp.Background, sp.Radius, sp.PaddingX = th.hover, 4, 3
 		case tokFence:
 			sp.Font, sp.Size, sp.Color = fontMono, 13, th.text2
-		case tokLink:
-			sp.Color, sp.Weight = th.link, max(sp.Weight, 500)
-		case tokTag:
-			sp.Color, sp.Weight = th.tag, max(sp.Weight, 500)
+		case tokLink, tokTag: // its color wins over the styles around it (DESIGN.md section 3)
+			sp.Color = pick(t.kind == tokLink, th.link, th.tag)
+			sp.Weight, sp.Italic, sp.Strikethrough = 500, false, base.Strikethrough
+			sp.Background, sp.Radius, sp.PaddingX, sp.PaddingY = ui.Color{}, 0, 0, 0
 		case tokBlockRef:
 			text := sp.Text
 			if resolve != nil {

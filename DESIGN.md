@@ -36,6 +36,7 @@ carrying state (TODO, DONE), and read both forwards (a page) and backwards
 | `selection` (several blocks chosen) | `accent @ 14%` | `accent @ 18%` |
 | `hover` (row, bullet) | `#000000 @ 4%` | `#FFFFFF @ 8%` |
 | `divider`, popover ring | `#E4E4E7` | `#38383C` |
+| `highlight` (`==text==`, solid; text stays `text/primary`; radius 4, padding 2 by 4, no ring) | `#FEF3C7` | `#422006` |
 | `task/doing` | `#D97706` | `#FBBF24` |
 | `task/done` | `#059669` | `#34D399` |
 | `task/canceled` | `#F43F5E` | `#FB7185` |
@@ -103,6 +104,11 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
 - **Block references `((…))`**: an inline chip: the block's text in
   `text/secondary` italic on `hover`, a 0.5pt `divider` ring, radius 4,
   padding 2 by 6.
+- **Styles that overlap**: MyGo does not nest inline styles. The color of a
+  link or tag always wins over bold, italic, strikethrough and code.
+- **Zoomed block**: its text is drawn as a title, 20/600, at the 64 inset,
+  the breadcrumb above it in the 12px meta style, 32 below before its
+  children.
 - **Tasks**: a 14px square checkbox, radius 4. TODO: outline only, in
   `text/tertiary`. DOING: outline and text in `task/doing`. DONE: filled with
   a check, the text struck through in `text/tertiary`. CANCELED: filled with
@@ -114,12 +120,16 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
 - **Title**: 28/600, 48 from the note's top and 64 from its left. That 64 is
   the content column's standing margin: the outline and the properties keep
   it too.
+- **Line length**: the content column is at most 760 wide, at the 64 left
+  inset; it is not centered.
 - **Journal**: a stack of days, today first. Each day is a small page: an
   18/600 heading (weekday in `text/secondary`, date in `text/primary`), then
   its outline. 48 between days.
 - **Page properties**: a compact `key:: value` block under the title, before
-  the outline: 13px rows, keys `text/tertiary`, values `text/primary` (links
-  and tags keep their colors), 8 above and below, no border.
+  the outline: 13px rows, keys `text/tertiary`, values `text/primary` at 400 (links
+  and tags keep their colors, the name at 500), 8 above and below, no border.
+  At rest no `::` and no `[[ ]]` are shown; raw text only while the row is
+  edited.
 - **References**: after the outline, under a 12px uppercase `text/secondary`
   label ("3 linked references") and a full-width `divider @ 40%` line. Each
   shows the source page's name in `link`, then the referring block in small
@@ -169,3 +179,6 @@ toggled, resizing, scrolling (the system's own).
 3. **One font size everywhere.** 13px chrome and 15px block text are two
    styles.
 4. **Selection or hover drawn as a border or outline** rather than a wash.
+   The editing wash and the selection band have radius 0.
+5. **Dark as an inversion of light.** It is a second pass: check
+   `text/secondary` in the sidebar and that the note's left edge still reads.

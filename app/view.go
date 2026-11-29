@@ -22,6 +22,9 @@ const (
 	rowGap    = 6    // between rows, drawn as each row's bottom padding so the selection band is continuous
 	lineH     = 22.5 // 15pt text at 1.5
 	sidebarW  = 240
+	colLeft   = 64  // the content column's left inset (title, bullets, properties)
+	colMax    = 760 // its widest (DESIGN.md section 4: not centered)
+	itemMaxW  = colLeft + colMax + rowRight
 	pollEvery = time.Second // how often the page's file is checked for outside changes
 )
 
@@ -45,6 +48,7 @@ func (a *app) view(c *ui.Context) {
 		}
 	}
 	a.titleCommit()
+	a.propCommit()
 	a.paletteCommit()
 	a.navKeys(c)
 	a.saveDue(c, now)
@@ -108,22 +112,9 @@ func (a *app) view(c *ui.Context) {
 			}
 			l := ui.List(c, &a.list, len(a.items), func(i int) {
 				it := a.items[i]
-				switch it.kind {
-				case itemHeader:
-					a.header(c)
-				case itemDay:
-					a.dayHeading(c, it.p, i == 0)
-				case itemEmpty:
-					a.emptyRow(c, it.p)
-				case itemRefs, itemUnlinked:
-					a.refsLabel(c, it)
-				case itemRefPage:
-					a.refPage(c, it.p)
-				default:
-					a.rowView(c, it.row)
-				}
+				ui.Column(c).MaxWidth(itemMaxW).Children(func() { a.itemView(c, i, it) })
 			}).Grow(1).Padding(0, 0, 96, 0)
-			a.noteW = l.Bounds().W
+			a.noteW = min(l.Bounds().W, itemMaxW)
 			// The journal loads more days as its end comes into view.
 			if _, last := a.list.Visible(); a.journal && a.zoom == nil && last >= len(a.items)-4 && a.moreDays() {
 				a.dayCount += daysPerLoad
@@ -135,11 +126,29 @@ func (a *app) view(c *ui.Context) {
 	})
 }
 
+// itemView draws one list item inside the capped content column.
+func (a *app) itemView(c *ui.Context, i int, it item) {
+	switch it.kind {
+	case itemHeader:
+		a.header(c)
+	case itemDay:
+		a.dayHeading(c, it.p, i == 0)
+	case itemEmpty:
+		a.emptyRow(c, it.p)
+	case itemRefs, itemUnlinked:
+		a.refsLabel(c, it)
+	case itemRefPage:
+		a.refPage(c, it.p)
+	default:
+		a.rowView(c, it.row)
+	}
+}
+
 // header is the page title (or, zoomed in, the breadcrumb back) and the
 // page's properties (DESIGN.md section 4).
 func (a *app) header(c *ui.Context) {
 	th := a.th
-	ui.Column(c).Padding(48, rowRight, 16, 64).Children(func() {
+	ui.Column(c).Padding(48, rowRight, pick(a.zoom != nil, float32(8), 16), colLeft).Children(func() {
 		if a.zoom != nil {
 			a.breadcrumb(c)
 			return
@@ -152,10 +161,17 @@ func (a *app) header(c *ui.Context) {
 		if len(pre.Properties) > 0 {
 			ui.Column(c).Padding(8, 0).Gap(2).Children(func() {
 				for i, kv := range pre.Properties {
+					if a.propEdit == i {
+						a.propInput(c.Key(i))
+						continue
+					}
 					ui.Row(c.Key(i)).Gap(8).Children(func() {
-						ui.Text(c, kv[0]+"::").FontSize(13).LineHeight(1.3).TextColor(th.text3)
-						v, _, _ := a.linkText(c, "value", propID{a.shown, i}, restRuns(kv[1], th, a.g.resolve), 13, 1.3)
+						ui.Text(c, kv[0]).FontSize(13).LineHeight(1.3).TextColor(th.text3)
+						v, _, clicked := a.linkText(c, "value", propID{a.shown, i}, propRuns(kv[1], th, a.g.resolve), 13, 1.3)
 						v.Grow(1)
+						if clicked {
+							a.editProp(i, kv)
+						}
 					})
 				}
 			})
@@ -173,10 +189,10 @@ func (a *app) breadcrumb(c *ui.Context) {
 	p := a.path(a.zoom)
 	ui.Row(c).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
 		crumb := func(key any, label string, to *core.Block) {
-			t := ui.Text(c.Key(key), label).FontSize(13).LineHeight(1.3).TextColor(th.text2).NoWrap().Ellipsis("…").MaxWidth(240).
+			t := ui.Text(c.Key(key), label).FontSize(12).LineHeight(1.3).TextColor(th.text3).NoWrap().Ellipsis("…").MaxWidth(240).
 				Label("Back to " + label).Cursor(ui.CursorPointer)
 			if t.Hovered() {
-				t.TextColor(th.text)
+				t.TextColor(th.text2)
 			}
 			if t.Clicked() {
 				a.zoom = to
@@ -186,7 +202,7 @@ func (a *app) breadcrumb(c *ui.Context) {
 		crumb("page", a.shown.name, nil)
 		for k := 1; k < len(p); k++ {
 			b := a.shown.doc.At(p[:k])
-			ui.Text(c.Key(k), "›").FontSize(13).TextColor(th.text3)
+			ui.Text(c.Key(k), "›").FontSize(12).LineHeight(1.3).TextColor(th.text3)
 			first, _, _ := strings.Cut(b.Content, "\n")
 			crumb(b, plainText(first), b)
 		}
@@ -218,7 +234,7 @@ func (a *app) dayHeading(c *ui.Context, p *pageState, first bool) {
 	h := ui.RichText(c,
 		ui.Span{Text: t.Weekday().String() + " ", Color: th.text2},
 		ui.Span{Text: p.name, Color: th.text},
-	).FontSize(18).FontWeight(600).LineHeight(1.3).Padding(top, rowRight, 8, 64).
+	).FontSize(18).FontWeight(600).LineHeight(1.3).Padding(top, rowRight, 8, colLeft).
 		Cursor(ui.CursorPointer)
 	if h.Clicked() {
 		a.goTo = &place{p: p}
@@ -251,6 +267,10 @@ func (a *app) rowView(c *ui.Context, i int) {
 	editing := a.editing == b
 	chosen := a.selected(i)
 	fs, lh := r.font()
+	if r.title {
+		a.titleRow(c, r, editing, chosen)
+		return
+	}
 	line := ui.Row(c).AlignItems(ui.Start).
 		Padding(0, rowRight, rowGap, float32(rowLeft+24*r.depth))
 	hovered := line.Hovered()
@@ -302,7 +322,7 @@ func (a *app) rowView(c *ui.Context, i int) {
 				a.do(core.Op{Op: "toggle_collapse", At: a.path(b)})
 			}
 		}
-		content := ui.Row(c.Key("content")).Grow(1).AlignItems(ui.Start).Radius(4)
+		content := ui.Row(c.Key("content")).Grow(1).AlignItems(ui.Start)
 		if editing { // a wash, no box, no border
 			content.Background(th.hover)
 		}
@@ -339,7 +359,7 @@ func (a *app) rowView(c *ui.Context, i int) {
 			if m := marker(b.Content); m != "" {
 				a.checkbox(c, b, m, lh)
 			}
-			text, at, clicked := a.linkText(c, "text", b, restRuns(b.Content, th, a.g.resolve), fs, 1.5)
+			text, at, clicked := a.linkText(c, "text", b, restRuns(b.Content, th, a.g.resolve), fs, lh/fs)
 			text.Grow(1)
 			a.dragSelect(text, b)
 			if clicked {
@@ -349,13 +369,57 @@ func (a *app) rowView(c *ui.Context, i int) {
 	})
 }
 
+// titleRow is the zoomed-in block drawn as a title (DESIGN.md section 4):
+// 20/600 at the content inset, no bullet, 32 above its children. It edits
+// in place like any block.
+func (a *app) titleRow(c *ui.Context, r row, editing, chosen bool) {
+	th := a.th
+	b := r.b
+	fs, lh := r.font()
+	line := ui.Row(c).AlignItems(ui.Start).Padding(0, rowRight, 32, colLeft)
+	a.boxes[b] = line.Bounds()
+	line.Children(func() {
+		wash := ui.Row(c.Key("content")).Grow(1).AlignItems(ui.Start) // like a row's: from the inset to the column's edge
+		if editing {
+			wash.Background(th.hover)
+		} else if chosen {
+			wash.Background(th.selection)
+		}
+		wash.Children(func() { a.zoomTitle(c, b, editing, fs, lh) })
+	})
+}
+
+// zoomTitle is the title's text, or its input while edited.
+func (a *app) zoomTitle(c *ui.Context, b *core.Block, editing bool, fs, lh float32) {
+	th := a.th
+	{
+		if editing {
+			a.input(c, b)
+			return
+		}
+		runs := restRuns(b.Content, th, a.g.resolve)
+		for k := range runs {
+			runs[k].span.Weight = max(runs[k].span.Weight, 600)
+		}
+		if b.Content == "" {
+			runs = []run{{span: ui.Span{Text: "Untitled", Color: th.text3, Weight: 600}}}
+		}
+		text, at, clicked := a.linkText(c, "text", b, runs, fs, lh/fs)
+		text.Grow(1)
+		a.dragSelect(text, b)
+		if clicked {
+			a.edit(b, at)
+		}
+	}
+}
+
 // input is the edited block's text input: its Markdown, the punctuation
 // dimmed (DESIGN.md section 3, Editing).
 func (a *app) input(c *ui.Context, b *core.Block) {
 	th := a.th
-	fs, _ := a.editFont()
+	fs, lh := a.editFont()
 	in := ui.TextAreaBase(c.Key("edit"), &a.text).Bind(a.ref(b)).Label("block").
-		Lines(1, 1000).Grow(1).Font(fontText).FontSize(fs).LineHeight(1.5).
+		Lines(1, 1000).Grow(1).Font(fontText).FontSize(fs).LineHeight(lh / fs).FontWeight(pick(b == a.zoom, 600, 400)).
 		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.selection).
 		TrackLines(&a.lines).OnTextKey(a.onKey).OnPaste(a.onPaste)
 	a.syncText(a.text)
@@ -375,6 +439,78 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 		if target, kind, ok := linkAt(a.text, a.caret); ok {
 			a.follow(c, target, kind)
 		}
+	}
+}
+
+// propRuns is a property's value at rest: as a block's, without the
+// brackets of its links (DESIGN.md section 4).
+func propRuns(v string, th *theme, resolve func(string) string) []run {
+	runs := restRuns(v, th, resolve)
+	out := runs[:0]
+	for _, r := range runs {
+		if r.kind == tokPunct && (r.span.Text == "[[" || r.span.Text == "]]") {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// editProp starts editing page property i as its raw line.
+func (a *app) editProp(i int, kv [2]string) {
+	if a.editing != nil {
+		a.stopEditing()
+	}
+	a.selAnchor, a.selHead = nil, nil
+	a.propEdit, a.propText, a.propHad, a.propDone = i, kv[0]+":: "+kv[1], false, 0
+	a.propRef.Focus()
+}
+
+// propInput is the property being edited: Enter or leaving it keeps the
+// line (an empty one removes the property), Escape drops the change.
+func (a *app) propInput(c *ui.Context) {
+	th := a.th
+	in := ui.TextInputBase(c.Key("prop edit"), &a.propText).Bind(&a.propRef).Label("property").
+		Font(fontText).FontSize(13).LineHeight(1.3).
+		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.selection).
+		OnTextKey(func(k ui.TextKey) bool {
+			switch {
+			case k.Key == ui.KeyEnter && k.Mods == 0:
+				a.propText = k.Text()
+				a.propDone = 1
+			case k.Key == ui.KeyEscape && k.Mods == 0:
+				a.propDone = -1
+			default:
+				return false
+			}
+			return true
+		})
+	in.TextRanges(editRanges(a.propText, th)...)
+	switch {
+	case a.propDone != 0:
+	case in.Focused():
+		a.propHad = true
+	case a.propHad:
+		a.propDone = 1
+	}
+	if a.propDone != 0 {
+		c.Invalidate()
+	}
+}
+
+// propCommit ends editing a property, between frames.
+func (a *app) propCommit() {
+	done, i := a.propDone, a.propEdit
+	if done == 0 {
+		return
+	}
+	a.propDone, a.propEdit = 0, -1
+	if done > 0 && a.shown != nil && a.shown.doc.Pre() != nil {
+		a.cur = a.shown
+		a.do(core.Op{Op: "set_property", At: []int{0}, Offset: i, Content: strings.TrimSpace(a.propText)})
+	}
+	if a.editing == nil {
+		a.outline.Focus()
 	}
 }
 
@@ -398,8 +534,9 @@ func (a *app) checkbox(c *ui.Context, b *core.Block, m string, lh float32) {
 				p.StrokePath((&ui.Path{}).MoveTo(r.X+3.5, r.Y+7).LineTo(r.X+6, r.Y+9.75).LineTo(r.X+10.5, r.Y+4.25), 1.75, white)
 			case "CANCELED":
 				p.Fill(r, th.canceled, 4)
-				p.Line(r.X+4, r.Y+4, r.X+10, r.Y+10, 1.75, white)
-				p.Line(r.X+10, r.Y+4, r.X+4, r.Y+10, 1.75, white)
+				// a cross: Painter.Line draws only straight lines, a diagonal as a bar
+				p.StrokePath((&ui.Path{}).MoveTo(r.X+4.5, r.Y+4.5).LineTo(r.X+9.5, r.Y+9.5), 1.75, white)
+				p.StrokePath((&ui.Path{}).MoveTo(r.X+9.5, r.Y+4.5).LineTo(r.X+4.5, r.Y+9.5), 1.75, white)
 			case "DOING", "NOW":
 				p.Stroke(r, th.doing, 4, 1.5)
 			default:
