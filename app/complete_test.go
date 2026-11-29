@@ -225,3 +225,17 @@ func (h *harness) wantFileOf(rel, want string) {
 		h.t.Fatalf("%s:\ngot:  %q\nwant: %q", rel, data, want)
 	}
 }
+
+// A caret put inside a link, by a click or by going back, opens no list;
+// typing there does.
+func TestACaretInALinkOpensNoListUntilTyping(t *testing.T) {
+	h := links(t, "- see [[Other]] now\n", map[string]string{"pages/Other.md": "- o\n"})
+	h.editAt("see [[Other]] now", 8)
+	if h.a.ac != nil {
+		t.Fatalf("list open: %q", h.suggestions())
+	}
+	h.typeEach("t")
+	if h.a.ac == nil {
+		t.Fatal("typing opened no list")
+	}
+}

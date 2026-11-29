@@ -339,6 +339,8 @@ func (a *app) open(p *pageState) error {
 		return err
 	}
 	p.st = st
+	rel := p.rel
+	st.keep = func(data []byte) (string, error) { return backup(a.dir, rel, data, time.Now()) }
 	if p.exists && st.stamp != p.stamp && !p.dirty {
 		p.doc = core.ParseBytes(data)
 		a.forget()
@@ -459,15 +461,26 @@ func (a *app) flatten() {
 		a.rows = append(a.rows, row{b: a.zoom, p: pg, title: true})
 		walk(a.zoom.Children, a.zoom, 0, nil) // a leaf: Enter in the title adds its first child
 	case a.journal:
+		loaded := make(map[*pageState]bool, len(a.days))
+		for _, d := range a.days {
+			loaded[d] = true
+		}
 		for _, d := range a.days {
 			a.items = append(a.items, item{kind: itemDay, p: d})
 			page(d, d.doc.Blocks)
+			inRefs = true
+			a.references(d, loaded, func(_ int, g refGroup) {
+				a.items = append(a.items, item{kind: itemRefPage, p: g.p})
+				pg = g.p
+				walk(g.blocks, nil, 0, nil)
+			})
+			inRefs = false
 		}
 	default:
 		a.items = append(a.items, item{kind: itemHeader, p: a.shown})
 		page(a.shown, a.shown.doc.Blocks)
 		inRefs = true
-		a.references(func(section int, g refGroup) {
+		a.references(a.shown, nil, func(section int, g refGroup) {
 			a.items = append(a.items, item{kind: itemRefPage, p: g.p, row: section})
 			pg = g.p
 			walk(g.blocks, nil, 0, nil)
@@ -638,8 +651,8 @@ func (a *app) edit(b *core.Block, caret int) {
 		a.kept[b] = a.cur
 		a.version++
 	}
-	if a.editing != b {
-		a.ac, a.acShut = nil, ""
+	if a.editing != b { // a caret put inside a link opens no list: typing does
+		a.ac, a.acShut = nil, b.Content
 	}
 	a.editing = b
 	a.text = b.Content

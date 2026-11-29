@@ -314,6 +314,30 @@ func TestFileChangedOnDiskWithUnsavedEditsKeepsTheEditsAndABackup(t *testing.T) 
 	}
 }
 
+// The real window found it: a file changed between two disk checks, then
+// our save, wrote over it with no backup. The writer now keeps it.
+func TestFileChangedOnDiskJustBeforeASaveIsBackedUp(t *testing.T) {
+	h := openPage(t, "- one\n")
+	h.click("one")
+	h.tt.Type(" mine")
+	os.WriteFile(h.a.shown.st.path, []byte("- theirs\n"), 0o644)
+	h.a.nextPoll = time.Now().Add(time.Hour) // the save comes before the check
+	h.tt.Advance(2 * saveDelay)
+	h.wantFile("- one mine\n")
+	baks, _ := filepath.Glob(filepath.Join(h.a.dir, "logseq", "bak", "pages", "p", "*.md"))
+	if len(baks) != 1 {
+		t.Fatalf("backups %q", baks)
+	}
+	if data, _ := os.ReadFile(baks[0]); string(data) != "- theirs\n" {
+		t.Fatalf("backup %q", data)
+	}
+	h.a.nextPoll = time.Time{}
+	h.tt.Frame()
+	if !strings.Contains(strings.Join(h.tt.Texts(), "\n"), "Kept your edits; the disk version is in logseq/bak/pages/p/") {
+		t.Fatalf("no notice; texts %q", h.tt.Texts())
+	}
+}
+
 // --- Enter ----------------------------------------------------------------
 
 func TestEnterSplitsAtTheCaret(t *testing.T) {
@@ -957,5 +981,30 @@ func TestGuideLinesFollowTheTree(t *testing.T) {
 		if g := want[r.b.Content]; string(g) != string(r.guides) {
 			t.Errorf("%s guides %v, want %v", r.b.Content, r.guides, g)
 		}
+	}
+}
+
+// A crumb's link opens its page; the rest of the crumb zooms to it.
+func TestABreadcrumbsLinkOpens(t *testing.T) {
+	h := open(t, "pages/p.md", map[string]string{
+		"pages/p.md":   "- about [[Far]]\n\t- kid\n\t\t- leaf\n",
+		"pages/Far.md": "- far body\n",
+	})
+	h.editAt("leaf", 0)
+	h.key(ui.Cmd, ui.KeyPeriod)
+	h.key(0, ui.KeyEscape)
+	h.key(0, ui.KeyEscape)
+	h.shown("Back to about Far", "Back to kid")
+	box, _ := h.tt.Find("Back to about Far")
+	h.tt.ClickAt(box.X+box.W-4, box.Y+box.H/2) // "Far"
+	h.tt.Frame()
+	h.showing("Far")
+	h.key(ui.Cmd, ui.KeyBracketLeft)
+	h.tt.Frame()
+	box, _ = h.tt.Find("Back to about Far")
+	h.tt.ClickAt(box.X+4, box.Y+box.H/2) // "about"
+	h.tt.Frame()
+	if h.a.zoom == nil || h.a.zoom.Content != "about [[Far]]" {
+		t.Fatalf("zoom %v", h.a.zoom)
 	}
 }

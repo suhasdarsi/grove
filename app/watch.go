@@ -79,6 +79,9 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 		seen[p] = true
 		switch {
 		case p.st != nil:
+			if k := p.st.takeKept(); len(k) > 0 {
+				a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; the disk version is in %s.", p.name, k[len(k)-1])
+			}
 			if data, changed := p.st.changedOnDisk(); changed {
 				a.reload(p, data, now)
 			}

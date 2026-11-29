@@ -166,6 +166,11 @@ type store struct {
 	disk     []byte // the file's bytes as last read or written by us
 	stamp    stamp  // its stamp then
 	writeErr error  // the last write's error, shown in the window
+	// keep copies a version of the file someone else wrote, that a save
+	// is about to replace, and says where (backup, for a page); kept is
+	// what it said since takeKept.
+	keep func([]byte) (string, error)
+	kept []string
 
 	queue   chan []byte
 	pending sync.WaitGroup // writes queued and not done
@@ -189,7 +194,10 @@ func (s *store) writer() {
 	for data := range s.queue {
 		s.mu.Lock()
 		if !bytes.Equal(data, s.disk) {
-			err := writeAtomic(s.path, data)
+			err := s.keepTheirs(data)
+			if err == nil {
+				err = writeAtomic(s.path, data)
+			}
 			s.writeErr = err
 			if err == nil {
 				s.disk = data
@@ -199,6 +207,36 @@ func (s *store) writer() {
 		s.mu.Unlock()
 		s.pending.Done()
 	}
+}
+
+// keepTheirs backs up what the file holds when someone else changed it
+// since we read or wrote it, and it is about to be written over: a change
+// made between two disk checks is never lost. A failed backup stops the
+// write. Called with mu held.
+func (s *store) keepTheirs(data []byte) error {
+	st, err := stampOf(s.path)
+	if err != nil || st == s.stamp || s.keep == nil {
+		return nil
+	}
+	theirs, err := os.ReadFile(s.path)
+	if err != nil || bytes.Equal(theirs, s.disk) || bytes.Equal(theirs, data) {
+		return nil
+	}
+	rel, err := s.keep(theirs)
+	if err != nil {
+		return fmt.Errorf("not saved: the file changed on disk and could not be backed up: %w", err)
+	}
+	s.kept = append(s.kept, rel)
+	return nil
+}
+
+// takeKept returns the backups made since it was last called.
+func (s *store) takeKept() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := s.kept
+	s.kept = nil
+	return k
 }
 
 // save queues data to be written, unless it is what the file holds:

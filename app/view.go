@@ -182,43 +182,60 @@ func (a *app) header(c *ui.Context) {
 	})
 }
 
-// breadcrumb names the page and the blocks above the zoomed one; each goes
-// back to it (Cmd+, goes back one).
+// breadcrumb names the page and the blocks above the zoomed one, in the
+// 12px meta style; each goes back to it (Cmd+, goes back one), and a link
+// in a crumb opens its page.
 func (a *app) breadcrumb(c *ui.Context) {
 	th := a.th
 	p := a.path(a.zoom)
 	ui.Row(c).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-		crumb := func(key any, label string, to *core.Block) {
-			t := ui.Text(c.Key(key), label).FontSize(12).LineHeight(1.3).TextColor(th.text3).NoWrap().Ellipsis("…").MaxWidth(240).
-				Label("Back to " + label).Cursor(ui.CursorPointer)
-			if t.Hovered() {
-				t.TextColor(th.text2)
+		crumb := func(key any, runs []run, to *core.Block) {
+			label := plainRuns(runs)
+			for k := range runs {
+				if runs[k].kind != tokLink && runs[k].kind != tokTag {
+					runs[k].span.Color = th.text3
+				}
 			}
-			if t.Clicked() {
-				a.zoom = to
-				a.version++
-			}
+			ui.Box(c.Key(key)).MaxWidth(240).Children(func() {
+				if a.hover.id == (crumbID{to}) && a.hover.run < 0 { // over the crumb, not a link in it
+					for k := range runs {
+						if runs[k].kind != tokLink && runs[k].kind != tokTag {
+							runs[k].span.Color = th.text2
+						}
+					}
+				}
+				t, _, clicked := a.linkText(c, "crumb", crumbID{to}, runs, 12, 1.3)
+				t.NoWrap().Ellipsis("…").Label("Back to " + label).Cursor(ui.CursorPointer)
+				if clicked { // not on a link: go back to it
+					a.zoom = to
+					a.version++
+				}
+			})
 		}
-		crumb("page", a.shown.name, nil)
+		crumb("page", []run{{span: ui.Span{Text: a.shown.name}}}, nil)
 		for k := 1; k < len(p); k++ {
 			b := a.shown.doc.At(p[:k])
 			ui.Text(c.Key(k), "›").FontSize(12).LineHeight(1.3).TextColor(th.text3)
 			first, _, _ := strings.Cut(b.Content, "\n")
-			crumb(b, plainText(first), b)
+			runs := propRuns(first, th, a.g.resolve)
+			if len(runs) == 0 {
+				runs = []run{{span: ui.Span{Text: "(empty)"}}}
+			}
+			crumb(b, runs, b)
 		}
 	})
 }
 
-// plainText is a block's first line without its Markdown, for crumbs.
-func plainText(s string) string {
+// crumbID names a crumb's text, as linkText knows texts.
+type crumbID struct{ b *core.Block }
+
+// plainRuns is the text runs show.
+func plainRuns(runs []run) string {
 	var sb strings.Builder
-	for _, sp := range restSpans(s, lightTheme, nil) {
-		sb.WriteString(sp.Text)
+	for _, r := range runs {
+		sb.WriteString(r.span.Text)
 	}
-	if t := strings.TrimSpace(sb.String()); t != "" {
-		return t
-	}
-	return "(empty)"
+	return strings.TrimSpace(sb.String())
 }
 
 // dayHeading is a day of the journal (DESIGN.md section 4): an 18/600

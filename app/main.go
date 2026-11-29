@@ -7,10 +7,14 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
+
+// launched is when the process started, for GROVE_TIMING.
+var launched = time.Now()
 
 func main() {
 	dir, err := graphDir()
@@ -38,7 +42,7 @@ func main() {
 			MinWidth:  640,
 			MinHeight: 400,
 			StateKey:  "main",
-			Content:   ui.View(a.view),
+			Content:   ui.View(timed(a.view)),
 		})
 		w.OnClosed(a.shutdown)
 	})
@@ -46,4 +50,26 @@ func main() {
 		log.Fatal(err)
 	}
 	a.shutdown()
+}
+
+// timed reports, with GROVE_TIMING set, how long after launch the first
+// frame was built and painted.
+func timed(view func(*ui.Context)) func(*ui.Context) {
+	if os.Getenv("GROVE_TIMING") == "" {
+		return view
+	}
+	built, painted := false, false
+	return func(c *ui.Context) {
+		view(c)
+		if !built {
+			built = true
+			fmt.Fprintf(os.Stderr, "grove: first frame built %.0f ms after launch\n", float64(time.Since(launched).Microseconds())/1000)
+		}
+		ui.Box(c.Key("timing")).Absolute().Size(1, 1).Draw(func(*ui.Painter, ui.Rect) {
+			if !painted {
+				painted = true
+				fmt.Fprintf(os.Stderr, "grove: first frame painted %.0f ms after launch\n", float64(time.Since(launched).Microseconds())/1000)
+			}
+		})
+	}
 }

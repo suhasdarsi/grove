@@ -172,3 +172,25 @@ func TestADayHeadingOpensTheDayAndJournalGoesBack(t *testing.T) {
 	}
 	h.shown("Monday Nov 30th, 2026")
 }
+
+// Each day of the journal shows its linked references under it, editable
+// in place; a block from a day the journal shows stays in that day.
+func TestADayShowsItsLinkedReferences(t *testing.T) {
+	h := openJournal(t, map[string]string{
+		"journals/2026_11_30.md": "- today\n",
+		"journals/2026_11_29.md": "- plan for [[Nov 30th, 2026]]\n",
+		"pages/Beta.md":          "- due [[Nov 30th, 2026]]\n",
+	})
+	h.shown("today", "1 LINKED REFERENCE", "Beta", "due [[Nov 30th, 2026]]", "plan for [[Nov 30th, 2026]]")
+	day, _ := h.tt.Find("Monday Nov 30th, 2026")
+	ref, _ := h.tt.Find("due [[Nov 30th, 2026]]")
+	next, _ := h.tt.Find("Sunday Nov 29th, 2026")
+	if !(day.Y < ref.Y && ref.Y < next.Y) {
+		t.Fatalf("reference at %v, between %v and %v", ref.Y, day.Y, next.Y)
+	}
+	h.click("due [[Nov 30th, 2026]]")
+	h.tt.Type("!")
+	if got := h.read("pages/Beta.md"); got != "- due [[Nov 30th, 2026]]!\n" {
+		t.Fatalf("Beta %q", got)
+	}
+}
