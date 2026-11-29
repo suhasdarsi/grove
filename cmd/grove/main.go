@@ -70,15 +70,7 @@ type parseResult struct {
 }
 
 func docBlocks(doc *core.Document) []*core.Block {
-	var blocks []*core.Block
-	if doc.Pre != nil {
-		blocks = append(blocks, doc.Pre)
-	}
-	blocks = append(blocks, doc.Blocks...)
-	if blocks == nil {
-		blocks = []*core.Block{}
-	}
-	return blocks
+	return doc.Blocks
 }
 
 func cmdParse(args []string) error {

@@ -150,6 +150,103 @@ def twospace_is_read_and_stable():
         eq(run_json("parse", p), d, "formatting must not change the parsed tree")
 
 
+# ---------------------------------------------------------------- never lose a byte
+
+def _format_bytes(data, t, name="x.md"):
+    p = os.path.join(t, name)
+    with open(p, "wb") as f:
+        f.write(data)
+    return run("format", p)
+
+
+LOSSLESS = {
+    "blank line between blocks": b"- a\n\n- b\n",
+    "blank line inside a block": b"- a\n\n  still a\n- b\n",
+    "windows line endings": b"- a\r\n- b\r\n",
+    "star bullets": b"* a\n* b\n",
+    "heading and prose before the outline": b"# Title\n\nSome prose paragraph.\n\n- a\n",
+    "prose only": b"Just a note with no bullets at all.\nSecond line.\n",
+    "empty file": b"",
+    "only a newline": b"\n",
+    "empty bullet without a space": b"- a\n-\n- b\n",
+    "empty bullet with a space": b"- a\n- \n- b\n",
+    "trailing spaces": b"- a  \n- b\t\n",
+    "several trailing newlines": b"- a\n\n\n",
+    "four-space indentation": b"- a\n    - b\n        - c\n",
+    "tabs and spaces mixed": b"- a\n\t- b\n  - c\n",
+    "front matter": b"---\ntitle: x\n---\n- a\n",
+    "a skipped level": b"- a\n\t\t- deep\n",
+    "a dash inside a code fence": b"- ```\n  - not a block\n  ```\n- b\n",
+    "a fence left open": b"- ```\n  code\n- b\n",
+    "byte order mark": b"\xef\xbb\xbf- a\n",
+    "not utf-8": b"- caf\xe9\n- b\n",
+    "prose after the outline": b"- a\n\nloose text at the end\n",
+    "no trailing newline after a property": b"- a\n  id:: 1",
+}
+
+
+@check
+def lossless_odd_files():
+    """SPEC, Storage: parse then serialize returns ANY file byte for byte."""
+    bad = []
+    with tempfile.TemporaryDirectory() as t:
+        for what, data in LOSSLESS.items():
+            try:
+                got = _format_bytes(data, t)
+            except Fail as e:
+                bad.append("%s: %s" % (what, e))
+                continue
+            if got != data:
+                bad.append("%s\n        want: %r\n        got:  %r" % (what, data, got))
+    if bad:
+        raise Fail("%d of %d files were changed by format:\n      - %s" % (len(bad), len(LOSSLESS), "\n      - ".join(bad)))
+
+
+@check
+def lossless_random_files():
+    import random
+    rng = random.Random(20261130)
+    pieces = ["- a", "\t- b", "  - c", "", "  cont", "* star", "# head", "prose", "```", "  ```", "key:: v", "  id:: x",
+              "-", "- ", "\t\t\t- deep", "    - four", " ", "\t", "- TODO x", "1. one", "> quote", "---", "+ plus",
+              "\t  second line", "  collapsed:: true", "- [[l]] #t ((u))", "é\U0001F331", "-no space"]
+    bad = 0
+    first = None
+    with tempfile.TemporaryDirectory() as t:
+        for i in range(300):
+            nl = rng.choice(["\n", "\n", "\n", "\r\n"])
+            data = nl.join(rng.choice(pieces) for _ in range(rng.randint(0, 12)))
+            if rng.random() < 0.6:
+                data += nl
+            data = data.encode("utf-8")
+            try:
+                got = _format_bytes(data, t)
+            except Fail as e:
+                got = e
+            if got != data:
+                bad += 1
+                first = first or (data, got)
+    if bad:
+        raise Fail("%d of 300 random files were changed by format; the first:\n        want: %r\n        got:  %r" % (bad, first[0], first[1]))
+
+
+@check
+def editing_one_block_leaves_the_rest():
+    doc = "# Title\n\nSome prose.\n\n- a\n\n- b\n\t- c\n\nloose end\n"
+    with tempfile.TemporaryDirectory() as t:
+        p = os.path.join(t, "d.md")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(doc)
+        b = run_json("parse", p)["blocks"]
+        contents = [x["content"] for x in b if not x.get("pre")]
+        if contents[:2] != ["a", "b"]:
+            raise Fail("want blocks a and b after the pre-block, got %r" % contents)
+        at = [i for i, x in enumerate(b) if x["content"] == "b"][0]
+    got = apply(doc, [{"op": "set_content", "at": [at], "content": "B"}])
+    eq(got, "# Title\n\nSome prose.\n\n- a\n\n- B\n\t- c\n\nloose end", "only the edited line changes")
+    got = apply("- a\r\n- b\r\n- c\r\n", [{"op": "set_content", "at": [1], "content": "B"}])
+    eq(got, "- a\r\n- B\r\n- c\r", "an edited file keeps its line endings")
+
+
 # ---------------------------------------------------------------- outliner operations
 
 def apply(doc, ops):

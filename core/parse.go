@@ -1,180 +1,315 @@
 package core
 
 import (
+	"bytes"
 	"regexp"
 	"strings"
 )
 
-// Document is a parsed Logseq file: the pre-block (page properties, if any)
-// and the tree of real blocks, plus enough about how it was written to
-// serialize an untouched parse back out byte for byte.
+// Document is a parsed Logseq file.
+//
+// Losslessness holds by construction: every byte of the input belongs to
+// exactly one node. A block owns its head (its bullet line and the
+// continuation and property lines indented under it, exactly as read) and
+// its tail (any lines after that which are not part of it, as blank lines
+// or prose at the wrong indentation, up to the next bullet). Everything
+// before the first bullet belongs to the pre-block. Serialize writes the
+// raw lines of every node that was not edited or moved, so for any input,
+// valid UTF-8 or not, Serialize(ParseBytes(x)) == x.
 type Document struct {
-	IndentUnit      string // "\t" or "  ", however this file indents
-	TrailingNewline bool
-	Pre             *Block // nil when the file has no page properties
-	Blocks          []*Block
+	// Blocks are the top-level blocks. When the file has text before its
+	// first bullet, Blocks[0] is the pre-block (Pre is true), as SPEC.md's
+	// addressing has it: the pre-block is index 0.
+	Blocks []*Block
+
+	BOM        bool   // the file starts with a UTF-8 byte order mark
+	IndentUnit string // the file's dominant indent step: "\t", "  ", "    "
+	Newline    string // the file's dominant line ending: "\n" or "\r\n"
+	// finalNewline is whether the file's last line ended with a newline;
+	// an edit that moves the last line elsewhere keeps the file's ending.
+	finalNewline bool
+}
+
+// rawLine is one physical line: its text without the ending, and the
+// ending itself ("\n", "\r\n", or "" for a last line without one).
+type rawLine struct {
+	text string
+	end  string
+}
+
+// Pre returns the pre-block, or nil when the file has none.
+func (d *Document) Pre() *Block {
+	if len(d.Blocks) > 0 && d.Blocks[0].Pre {
+		return d.Blocks[0]
+	}
+	return nil
 }
 
 var propertyLine = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9_-]*):: (.*)$`)
 
-var markerWords = []string{"TODO", "DOING", "DONE", "LATER", "NOW", "WAITING", "CANCELED"}
-
 var markerLine = regexp.MustCompile(`^(TODO|DOING|DONE|LATER|NOW|WAITING|CANCELED)(?:\s+\[#([ABC])\])?(?:\s|$)`)
 
-// ParseBytes parses one Logseq markdown file.
+var bom = []byte{0xEF, 0xBB, 0xBF}
+
+// splitLines splits raw into lines, keeping each line's ending.
+func splitLines(raw []byte) []rawLine {
+	var lines []rawLine
+	for len(raw) > 0 {
+		i := bytes.IndexByte(raw, '\n')
+		if i < 0 {
+			lines = append(lines, rawLine{text: string(raw)})
+			break
+		}
+		text, end := raw[:i], "\n"
+		if len(text) > 0 && text[len(text)-1] == '\r' {
+			text, end = text[:len(text)-1], "\r\n"
+		}
+		lines = append(lines, rawLine{text: string(text), end: end})
+		raw = raw[i+1:]
+	}
+	return lines
+}
+
+// bullet reports whether a line starts a block: optional indentation, then
+// "-" followed by a space, a tab or the end of the line. Logseq reads only
+// "-" as a block in Markdown files: "* " and "+ " are list items inside a
+// block (mldoc lib/syntax/lists0.ml; graph-parser block.cljs starts blocks
+// only at headings, which "- " lines are).
+func bullet(text string) (indent, content string, ok bool) {
+	j := 0
+	for j < len(text) && (text[j] == ' ' || text[j] == '\t') {
+		j++
+	}
+	rest := text[j:]
+	if rest == "-" {
+		return text[:j], "", true
+	}
+	if len(rest) >= 2 && rest[0] == '-' && (rest[1] == ' ' || rest[1] == '\t') {
+		return text[:j], rest[2:], true
+	}
+	return "", "", false
+}
+
+// width is how deep an indentation is, a tab counting as two spaces, so
+// that tab and two-space files nest alike.
+func width(indent string) int {
+	w := 0
+	for i := 0; i < len(indent); i++ {
+		if indent[i] == '\t' {
+			w += 2
+		} else {
+			w++
+		}
+	}
+	return w
+}
+
+func isBlank(s string) bool { return strings.Trim(s, " \t") == "" }
+
+// continues reports whether a line belongs under a block with the given
+// indentation: blank, or that indentation followed by more whitespace.
+func continues(text, indent string) bool {
+	if isBlank(text) {
+		return true
+	}
+	return strings.HasPrefix(text, indent) && len(text) > len(indent) &&
+		(text[len(indent)] == ' ' || text[len(indent)] == '\t')
+}
+
+// unindent strips a continuation line's block indentation and the two
+// spaces (or one tab) Logseq writes after it.
+func unindent(text, indent string) string {
+	if isBlank(text) {
+		return ""
+	}
+	rest := text[len(indent):]
+	switch {
+	case strings.HasPrefix(rest, "  "):
+		return rest[2:]
+	case strings.HasPrefix(rest, " "), strings.HasPrefix(rest, "\t"):
+		return rest[1:]
+	}
+	return rest
+}
+
+func isFence(s string) bool { return strings.HasPrefix(strings.TrimLeft(s, " \t"), "```") }
+
+// ParseBytes parses one Logseq markdown file. It never fails and never
+// drops a byte: see Document.
 func ParseBytes(raw []byte) *Document {
-	text := string(raw)
-	trailingNewline := strings.HasSuffix(text, "\n")
-	if trailingNewline {
-		text = text[:len(text)-1]
+	doc := &Document{IndentUnit: "\t", Newline: "\n", finalNewline: true}
+	if bytes.HasPrefix(raw, bom) {
+		doc.BOM = true
+		raw = raw[len(bom):]
 	}
-	var lines []string
-	if text != "" || !trailingNewline {
-		lines = strings.Split(text, "\n")
+	lines := splitLines(raw)
+	if n := len(lines); n > 0 {
+		doc.finalNewline = lines[n-1].end != ""
 	}
+	doc.Newline, doc.IndentUnit = dominant(lines)
 
-	doc := &Document{TrailingNewline: trailingNewline}
-
-	// The pre-block: property lines at column 0 before the first bullet.
-	i := 0
-	var preLines []string
-	var preProps [][2]string
-	for i < len(lines) {
-		line := lines[i]
-		if strings.HasPrefix(line, "- ") || strings.TrimSpace(line) == "" {
-			break
-		}
-		m := propertyLine.FindStringSubmatch(line)
-		if m == nil {
-			break
-		}
-		preLines = append(preLines, line)
-		preProps = append(preProps, [2]string{m[1], m[2]})
-		i++
+	type open struct {
+		b *Block
+		w int
 	}
+	var stack []open
+	var cur *Block      // the block whose lines are being read
+	var owned []rawLine // lines after cur's bullet line
+	inFence := false
+	var preLines []rawLine
+
+	finish := func() {
+		if cur != nil {
+			cur.setOwned(owned)
+		}
+		owned = nil
+		inFence = false
+	}
+	for _, ln := range lines {
+		indent, content, isBullet := bullet(ln.text)
+		if isBullet && cur != nil && inFence && width(indent) > width(cur.indent) {
+			isBullet = false // a "- " line inside a code block of cur
+		}
+		if !isBullet {
+			if cur == nil {
+				preLines = append(preLines, ln)
+				continue
+			}
+			if continues(ln.text, cur.indent) && isFence(ln.text) {
+				inFence = !inFence
+			}
+			owned = append(owned, ln)
+			continue
+		}
+		finish()
+		b := newBlock()
+		b.indent = indent
+		b.head = []rawLine{ln}
+		b.Content = content
+		w := width(indent)
+		for len(stack) > 0 && stack[len(stack)-1].w >= w {
+			stack = stack[:len(stack)-1]
+		}
+		b.depth = len(stack)
+		if len(stack) == 0 {
+			doc.Blocks = append(doc.Blocks, b)
+		} else {
+			p := stack[len(stack)-1].b
+			p.Children = append(p.Children, b)
+		}
+		stack = append(stack, open{b, w})
+		cur = b
+	}
+	finish()
+
 	if len(preLines) > 0 {
-		if i < len(lines) && strings.TrimSpace(lines[i]) == "" {
-			i++
-		}
 		pre := newBlock()
 		pre.Pre = true
-		pre.Lines = preLines
-		pre.Properties = preProps
-		pre.PageRefs, pre.BlockRefs = collectRefs("", preProps)
-		doc.Pre = pre
+		pre.head = preLines
+		pre.readPre()
+		doc.Blocks = append([]*Block{pre}, doc.Blocks...)
 	}
-	body := lines[i:]
-
-	doc.IndentUnit = detectIndentUnit(body)
-	doc.Blocks = parseBody(body, doc.IndentUnit)
+	finalizeTree(doc.Blocks)
+	if doc.Blocks == nil {
+		doc.Blocks = []*Block{}
+	}
 	return doc
 }
 
-func detectIndentUnit(lines []string) string {
-	sawTab := false
-	sawSpace := false
-	for _, line := range lines {
-		j := 0
-		for j < len(line) && (line[j] == ' ' || line[j] == '\t') {
-			j++
+// setOwned splits the lines after a block's bullet into its head (the
+// continuation and property lines under it, up to the last such line that
+// is not blank) and its tail (the rest, kept but not part of the block),
+// and reads the head's content and properties.
+func (b *Block) setOwned(owned []rawLine) {
+	k := -1
+	for i, ln := range owned {
+		if !continues(ln.text, b.indent) {
+			break
 		}
-		if !strings.HasPrefix(line[j:], "- ") {
-			continue
-		}
-		prefix := line[:j]
-		if prefix == "" {
-			continue
-		}
-		if strings.Contains(prefix, "\t") {
-			sawTab = true
-		} else {
-			sawSpace = true
+		if !isBlank(ln.text) {
+			k = i
 		}
 	}
-	if sawTab {
-		return "\t"
-	}
-	if sawSpace {
-		return "  "
-	}
-	return "\t"
-}
-
-func parseBody(lines []string, unit string) []*Block {
-	var roots []*Block
-	var stack []*Block
-	for _, line := range lines {
-		if strings.TrimSpace(line) == "" {
-			continue // blank lines between blocks are not yet preserved
+	b.head = append(b.head, owned[:k+1]...)
+	b.tail = append([]rawLine(nil), owned[k+1:]...)
+	inFence := false
+	for _, ln := range owned[:k+1] {
+		rest := unindent(ln.text, b.indent)
+		if isFence(rest) {
+			inFence = !inFence
 		}
-		if depth, rest, ok := bulletDepth(line, unit); ok {
-			content := rest[2:]
-			b := newBlock()
-			b.Lines = []string{"- " + content}
-			b.Content = content
-			applyMarker(b)
-			if depth == 0 {
-				roots = append(roots, b)
-			} else if depth <= len(stack) {
-				parent := stack[depth-1]
-				parent.Children = append(parent.Children, b)
-			} else {
-				// Malformed indentation: treat as a child of the
-				// deepest open block rather than losing the line.
-				parent := stack[len(stack)-1]
-				parent.Children = append(parent.Children, b)
-				depth = len(stack)
+		if !inFence {
+			if m := propertyLine.FindStringSubmatch(rest); m != nil {
+				b.Properties = append(b.Properties, [2]string{m[1], m[2]})
+				continue
 			}
-			if depth < len(stack) {
-				stack = stack[:depth]
-			}
-			stack = append(stack, b)
+		}
+		b.Content += "\n" + rest
+	}
+}
+
+// readPre reads the pre-block's properties (the property lines it starts
+// with, as Logseq's page properties) and its content (the rest, without
+// leading and trailing blank lines).
+func (b *Block) readPre() {
+	i := 0
+	for i < len(b.head) {
+		m := propertyLine.FindStringSubmatch(b.head[i].text)
+		if m == nil {
+			break
+		}
+		b.Properties = append(b.Properties, [2]string{m[1], m[2]})
+		i++
+	}
+	var rest []string
+	for _, ln := range b.head[i:] {
+		rest = append(rest, ln.text)
+	}
+	b.Content = strings.Trim(strings.Join(rest, "\n"), "\n")
+}
+
+// dominant returns the file's most used line ending and indent step.
+func dominant(lines []rawLine) (newline, unit string) {
+	crlf, lf, tabs := 0, 0, 0
+	spaceWidths := map[int]int{}
+	for _, ln := range lines {
+		switch ln.end {
+		case "\r\n":
+			crlf++
+		case "\n":
+			lf++
+		}
+		indent, _, ok := bullet(ln.text)
+		if !ok || indent == "" {
 			continue
 		}
-		if len(stack) == 0 {
-			continue // stray line before any bullet; ignore
-		}
-		cur := stack[len(stack)-1]
-		curDepth := len(stack) - 1
-		expectedPrefix := strings.Repeat(unit, curDepth) + "  "
-		rest := strings.TrimPrefix(line, expectedPrefix)
-		if rest == line {
-			// Prefix didn't match exactly (e.g. odd indentation); fall
-			// back to whatever whitespace is actually there.
-			trimmed := strings.TrimLeft(line, " \t")
-			rest = trimmed
-		}
-		cur.Lines = append(cur.Lines, "  "+rest)
-		if m := propertyLine.FindStringSubmatch(rest); m != nil {
-			cur.Properties = append(cur.Properties, [2]string{m[1], m[2]})
-		} else {
-			cur.Content += "\n" + rest
+		if indent[0] == '\t' {
+			tabs++
+		} else if strings.Trim(indent, " ") == "" {
+			spaceWidths[len(indent)]++
 		}
 	}
-	finalizeTree(roots)
-	if roots == nil {
-		roots = []*Block{}
+	newline = "\n"
+	if crlf > lf {
+		newline = "\r\n"
 	}
-	return roots
+	spaces := 0
+	minW := 0
+	for w, n := range spaceWidths {
+		spaces += n
+		if minW == 0 || w < minW {
+			minW = w
+		}
+	}
+	unit = "\t"
+	if spaces > tabs {
+		unit = strings.Repeat(" ", max(minW, 2))
+	}
+	return newline, unit
 }
 
-// bulletDepth reports the nesting depth of a bullet line by counting leading
-// repeats of unit, and the line with that prefix stripped.
-func bulletDepth(line, unit string) (depth int, rest string, ok bool) {
-	rest = line
-	for strings.HasPrefix(rest, unit) {
-		rest = rest[len(unit):]
-		depth++
-	}
-	if strings.HasPrefix(rest, "- ") {
-		return depth, rest, true
-	}
-	return 0, "", false
-}
-
-// finalizeTree fills in the derived fields (properties already set during
-// parsing are re-scanned here for collapsed/id, and refs are computed) once
-// a block's full content and properties are known.
+// finalizeTree fills in the derived fields once a block's full content and
+// properties are known.
 func finalizeTree(blocks []*Block) {
 	for _, b := range blocks {
 		for _, kv := range b.Properties {
@@ -186,6 +321,9 @@ func finalizeTree(blocks []*Block) {
 			case "id":
 				b.ID = kv[1]
 			}
+		}
+		if !b.Pre {
+			applyMarker(b)
 		}
 		b.PageRefs, b.BlockRefs = collectRefs(b.Content, b.Properties)
 		if b.Children == nil {

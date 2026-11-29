@@ -97,11 +97,7 @@ func LoadGraph(dir string) (*Graph, error) {
 		if j.err != nil {
 			return nil, fmt.Errorf("%s/%s: %w", j.sub, j.name, j.err)
 		}
-		var top []*Block
-		if j.doc.Pre != nil {
-			top = append(top, j.doc.Pre)
-		}
-		top = append(top, j.doc.Blocks...)
+		top := j.doc.Blocks
 
 		p := &Page{File: j.sub + "/" + j.name, HasFile: true, Top: top}
 		if j.journal {

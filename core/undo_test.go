@@ -98,7 +98,8 @@ func randomOp(rng *rand.Rand, doc *Document) Op {
 	return op
 }
 
-// TestRandomizedUndoRedo generates a random tree per seed, applies a random
+// TestRandomizedUndoRedo generates a random tree per seed (every other
+// seed an odd file, see randomOddFile), applies a random
 // sequence of structural operations (asserting the tree stays valid and that
 // formatting it is a stable fixed point after every single one), then undoes
 // every operation and asserts the document is restored byte for byte.
@@ -110,6 +111,11 @@ func TestRandomizedUndoRedo(t *testing.T) {
 		t.Run(fmt.Sprintf("seed_%d", seed), func(t *testing.T) {
 			rng := rand.New(rand.NewSource(int64(seed)))
 			original := []byte(randomDoc(rng, 1+rng.Intn(30)))
+			if seed%2 == 0 {
+				// odd files too: prose, other list markers, fences, CRLF,
+				// bad UTF-8, odd indentation, no final newline
+				original = randomOddFile(rng)
+			}
 
 			doc := ParseBytes(original)
 			// The randomly generated text must itself be a stable fixed
@@ -132,9 +138,6 @@ func TestRandomizedUndoRedo(t *testing.T) {
 				applied++
 
 				validateTree(t, doc.Blocks)
-				if doc.Pre != nil {
-					validateTree(t, []*Block{doc.Pre})
-				}
 
 				s1 := Serialize(doc)
 				s2 := Serialize(ParseBytes(s1))

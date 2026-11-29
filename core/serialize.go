@@ -3,51 +3,135 @@ package core
 import "strings"
 
 // Serialize renders doc back to the bytes of a Logseq markdown file.
+//
+// Every node that was neither edited nor moved is written as the raw lines
+// it was read from, so an untouched document comes back byte for byte. An
+// edited block's head is regenerated from its Content and Properties; a
+// moved block's lines keep their text and get a new indentation, in the
+// file's own indent step. A block's tail always follows it verbatim. Lines
+// keep their own endings; a regenerated line takes its block's ending, or
+// the file's dominant one. Serialize does not change doc.
 func Serialize(doc *Document) []byte {
-	var out []string
-	if doc.Pre != nil {
-		out = append(out, doc.Pre.Lines...)
-		out = append(out, "")
+	var out []rawLine
+	blocks := doc.Blocks
+	if len(blocks) > 0 && blocks[0].Pre {
+		out = emitPre(out, blocks[0], doc)
+		blocks = blocks[1:]
 	}
-	for _, b := range doc.Blocks {
-		out = emitBlock(out, b, doc.IndentUnit, 0)
+	out = emitSiblings(out, blocks, 0, -1, "", doc)
+
+	var sb strings.Builder
+	if doc.BOM {
+		sb.Write(bom)
 	}
-	text := strings.Join(out, "\n")
-	if doc.TrailingNewline {
-		text += "\n"
+	for i, ln := range out {
+		end := ln.end
+		switch {
+		case i < len(out)-1:
+			if end == "" {
+				end = doc.Newline // a line that was last no longer is
+			}
+		case !doc.finalNewline:
+			end = ""
+		case end == "":
+			end = doc.Newline
+		}
+		sb.WriteString(ln.text)
+		sb.WriteString(end)
 	}
-	return []byte(text)
+	return []byte(sb.String())
 }
 
-func emitBlock(out []string, b *Block, unit string, depth int) []string {
-	regenerateLines(b)
-	prefix := strings.Repeat(unit, depth)
-	for _, line := range b.Lines {
-		out = append(out, prefix+line)
-	}
-	for _, c := range b.Children {
-		out = emitBlock(out, c, unit, depth+1)
+// emitSiblings writes the blocks at depth whose parent was written with
+// parentIndent (parentWidth is -1 at the top level).
+func emitSiblings(out []rawLine, blocks []*Block, depth, parentWidth int, parentIndent string, doc *Document) []rawLine {
+	var prev *string
+	for _, b := range blocks {
+		ind := chooseIndent(b, depth, parentWidth, parentIndent, prev, doc)
+		prev = &ind
+		out = emitHead(out, b, ind, doc)
+		out = append(out, b.tail...)
+		out = emitSiblings(out, b.Children, depth+1, width(ind), ind, doc)
 	}
 	return out
 }
 
-// regenerateLines rebuilds a block's raw Lines from its Content and
-// Properties when it was created or changed by an operation. Blocks parsed
-// from a file and never touched keep the exact lines they were read from,
-// which is what makes an untouched file's format byte for byte identical.
-func regenerateLines(b *Block) {
+// chooseIndent decides where b goes. b keeps the indentation it was read
+// with while it is at the depth it was read at and that indentation still
+// puts it under the same parent after the same previous sibling: deeper
+// than its parent and no deeper than that sibling. Otherwise it takes the
+// previous sibling's indentation, or its parent's plus one indent step.
+func chooseIndent(b *Block, depth, parentWidth int, parentIndent string, prev *string, doc *Document) string {
+	w := width(b.indent)
+	if b.depth == depth && len(b.head) > 0 && w > parentWidth && (prev == nil || w <= width(*prev)) {
+		return b.indent
+	}
+	if prev != nil {
+		return *prev
+	}
+	if parentWidth < 0 {
+		return ""
+	}
+	return parentIndent + doc.IndentUnit
+}
+
+func lineEnd(b *Block, doc *Document) string {
+	if len(b.head) > 0 && b.head[0].end != "" {
+		return b.head[0].end
+	}
+	return doc.Newline
+}
+
+// emitHead writes b's head at indentation ind.
+func emitHead(out []rawLine, b *Block, ind string, doc *Document) []rawLine {
+	if b.edited || len(b.head) == 0 {
+		end := lineEnd(b, doc)
+		lines := strings.Split(b.Content, "\n")
+		out = append(out, rawLine{ind + "- " + lines[0], end})
+		for _, l := range lines[1:] {
+			if l == "" {
+				out = append(out, rawLine{"", end})
+			} else {
+				out = append(out, rawLine{ind + "  " + l, end})
+			}
+		}
+		for _, kv := range b.Properties {
+			out = append(out, rawLine{ind + "  " + kv[0] + ":: " + kv[1], end})
+		}
+		return out
+	}
+	if ind == b.indent {
+		return append(out, b.head...)
+	}
+	for _, ln := range b.head {
+		if !isBlank(ln.text) {
+			ln.text = ind + ln.text[len(b.indent):]
+		}
+		out = append(out, ln)
+	}
+	return out
+}
+
+// emitPre writes the pre-block: verbatim, or, once edited, its properties,
+// then its content, then the blank lines that ended it as read.
+func emitPre(out []rawLine, b *Block, doc *Document) []rawLine {
 	if !b.edited {
-		return
+		out = append(out, b.head...)
+		return append(out, b.tail...)
 	}
-	contentLines := strings.Split(b.Content, "\n")
-	lines := make([]string, 0, len(contentLines)+len(b.Properties))
-	lines = append(lines, "- "+contentLines[0])
-	for _, l := range contentLines[1:] {
-		lines = append(lines, "  "+l)
-	}
+	end := lineEnd(b, doc)
 	for _, kv := range b.Properties {
-		lines = append(lines, "  "+kv[0]+":: "+kv[1])
+		out = append(out, rawLine{kv[0] + ":: " + kv[1], end})
 	}
-	b.Lines = lines
-	b.edited = false
+	if b.Content != "" {
+		for _, l := range strings.Split(b.Content, "\n") {
+			out = append(out, rawLine{l, end})
+		}
+	}
+	n := len(b.head)
+	for n > 0 && isBlank(b.head[n-1].text) {
+		n--
+	}
+	out = append(out, b.head[n:]...)
+	return append(out, b.tail...)
 }

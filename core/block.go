@@ -10,17 +10,19 @@ type Block struct {
 	// Content is what the person edits: the marker and text, further
 	// lines joined with "\n", without the property lines.
 	Content string
-	// Lines are the raw physical source lines of this block, each
-	// without its leading per-depth indent: the first is "- "+text (or
-	// just the pre-block's first property line when Pre), the rest are
-	// either "  "+property or "  "+a continuation of Content. Format
-	// reuses Lines verbatim (re-indented for the current depth) unless
-	// the block was edited, so an untouched file serializes byte for
-	// byte.
-	Lines []string
+	// head and tail are the raw lines this block owns, exactly as read
+	// (see Document): head is its bullet line and the lines indented
+	// under it, tail the lines after those up to the next bullet that are
+	// not part of it. indent is the bullet line's indentation as read and
+	// depth the depth it was read at. Serialize writes head and tail
+	// verbatim while the block is neither edited nor moved.
+	head   []rawLine
+	tail   []rawLine
+	indent string
+	depth  int
 	// edited marks a block whose Content or Properties changed since it
-	// was parsed (or that was created by an operation): Format
-	// regenerates Lines for it instead of reusing what was read.
+	// was parsed (or that was created by an operation): Serialize
+	// regenerates its head from them instead of reusing what was read.
 	edited bool
 
 	Properties [][2]string
@@ -45,7 +47,8 @@ func newBlock() *Block {
 
 func (b *Block) clone() *Block {
 	nb := *b
-	nb.Lines = append([]string(nil), b.Lines...)
+	nb.head = append([]rawLine(nil), b.head...)
+	nb.tail = append([]rawLine(nil), b.tail...)
 	nb.Properties = make([][2]string, len(b.Properties))
 	copy(nb.Properties, b.Properties)
 	nb.PageRefs = append([]string(nil), b.PageRefs...)

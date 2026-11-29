@@ -25,6 +25,16 @@ func ApplyOps(doc *Document, ops []Op) error {
 }
 
 func applyOne(doc *Document, op Op) error {
+	if b, _, _, _, ok := locate(doc, op.At); ok && b.Pre {
+		// The pre-block holds the page's properties and whatever comes
+		// before the first bullet: it is not part of the outline, so only
+		// its text can change (or it can be removed).
+		switch op.Op {
+		case "set_content", "delete":
+		default:
+			return nil
+		}
+	}
 	switch op.Op {
 	case "indent":
 		return opIndent(doc, op.At)
@@ -109,6 +119,7 @@ func newEditedBlock(content string) *Block {
 	b := newBlock()
 	b.Content = content
 	b.edited = true
+	b.depth = -1
 	recomputeDerived(b)
 	return b
 }
@@ -122,8 +133,11 @@ func opIndent(doc *Document, at []int) error {
 		return nil // no sibling above: nothing, per SPEC.md
 	}
 	block := (*siblings)[idx]
-	*siblings = removeAt(*siblings, idx)
 	prev := (*siblings)[idx-1]
+	if prev.Pre {
+		return nil
+	}
+	*siblings = removeAt(*siblings, idx)
 	if prev.Collapsed {
 		setCollapsed(prev, false)
 	}
@@ -166,6 +180,9 @@ func opMove(doc *Document, at []int, up bool) error {
 	}
 	if up {
 		if idx > 0 {
+			if (*siblings)[idx-1].Pre {
+				return nil // the pre-block stays first
+			}
 			(*siblings)[idx-1], (*siblings)[idx] = (*siblings)[idx], (*siblings)[idx-1]
 			return nil
 		}
@@ -177,6 +194,9 @@ func opMove(doc *Document, at []int, up bool) error {
 			return nil // the parent is also at the edge: stop (best effort)
 		}
 		uncle := (*grandSiblings)[parentIdx-1]
+		if uncle.Pre {
+			return nil
+		}
 		block := parent.Children[0]
 		parent.Children = parent.Children[1:]
 		uncle.Children = append(uncle.Children, block)
@@ -245,6 +265,9 @@ func opMergePrev(doc *Document, at []int) error {
 	}
 	var target *Block
 	if idx > 0 {
+		if (*siblings)[idx-1].Pre {
+			return nil // nothing in the outline above it
+		}
 		target = lastVisibleDescendant((*siblings)[idx-1])
 	} else if parent != nil {
 		target = parent
@@ -254,19 +277,60 @@ func opMergePrev(doc *Document, at []int) error {
 	target.Content += block.Content
 	target.Properties = append(target.Properties, block.Properties...)
 	target.Children = append(target.Children, block.Children...)
+	if hasText(block.tail) {
+		target.tail = append(target.tail, block.tail...)
+	}
 	target.edited = true
 	recomputeDerived(target)
 	*siblings = removeAt(*siblings, idx)
 	return nil
 }
 
+// opDelete removes the block and its children. Text the block owned but
+// was not part of it (its tail: prose or other lines Logseq would show in
+// its body) is not thrown away with it: it moves to the node just before
+// it in the file. A tail of only blank lines goes with the block.
 func opDelete(doc *Document, at []int) error {
-	_, _, siblings, idx, ok := locate(doc, at)
+	block, parent, siblings, idx, ok := locate(doc, at)
 	if !ok {
 		return fmt.Errorf("no block at %v", at)
 	}
 	*siblings = removeAt(*siblings, idx)
+	if !hasText(block.tail) {
+		return nil
+	}
+	var before *Block
+	switch {
+	case idx > 0:
+		before = (*siblings)[idx-1]
+		if !before.Pre {
+			before = lastDescendant(before)
+		}
+	case parent != nil:
+		before = parent
+	default:
+		before = newBlock()
+		before.Pre = true
+		doc.Blocks = insertAt(doc.Blocks, 0, before)
+	}
+	before.tail = append(before.tail, block.tail...)
 	return nil
+}
+
+func lastDescendant(b *Block) *Block {
+	for len(b.Children) > 0 {
+		b = b.Children[len(b.Children)-1]
+	}
+	return b
+}
+
+func hasText(lines []rawLine) bool {
+	for _, ln := range lines {
+		if !isBlank(ln.text) {
+			return true
+		}
+	}
+	return false
 }
 
 func opToggleCollapse(doc *Document, at []int) error {

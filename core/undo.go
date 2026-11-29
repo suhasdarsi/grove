@@ -25,9 +25,6 @@ func (h *History) Undo() *Document {
 
 func cloneDocument(doc *Document) *Document {
 	nd := *doc
-	if doc.Pre != nil {
-		nd.Pre = doc.Pre.clone()
-	}
 	nd.Blocks = make([]*Block, len(doc.Blocks))
 	for i, b := range doc.Blocks {
 		nd.Blocks[i] = b.clone()

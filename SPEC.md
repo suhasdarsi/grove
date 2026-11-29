@@ -48,7 +48,13 @@ A graph is a folder a person can also open in Logseq, and the reverse:
 - A task begins with `TODO`, `DOING` or `DONE` (also read `LATER`, `NOW`,
   `WAITING`, `CANCELED`), then an optional priority `[#A]`.
 - **A file that was not edited is never rewritten, and parse then serialize
-  returns it byte for byte.** A person's notes are the one thing this app must
+  returns it byte for byte, whatever the file holds:** blank lines, Windows
+  line endings, `*` bullets, headings and prose outside the outline, front
+  matter, odd indentation, a byte order mark, bytes that are not UTF-8.
+  Text the parser does not understand is kept as it is and stays attached to
+  the block it follows (or to the pre-block); it is never dropped and never
+  reformatted. Editing one block changes that block's lines and nothing else
+  in the file, and keeps the file's line endings. A person's notes are the one thing this app must
   never damage. Writes are atomic (temp file, then rename). Files changed by
   another app while Grove is open are reloaded, not overwritten.
 
