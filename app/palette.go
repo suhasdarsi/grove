@@ -67,7 +67,7 @@ func (a *app) search() {
 	if q == "" {
 		for _, n := range a.recent {
 			if len(pl.items) == 0 {
-				pl.items = append(pl.items, palItem{kind: palLabel, name: "RECENT"})
+				pl.items = append(pl.items, palItem{kind: palLabel, name: "Recent"})
 			}
 			pl.items = append(pl.items, palItem{kind: palPage, name: n, p: a.g.find(n)})
 		}
@@ -104,7 +104,7 @@ func (a *app) search() {
 		return strings.ToLower(hits[i].p.name) < strings.ToLower(hits[j].p.name)
 	})
 	if len(hits) > 0 || !exact {
-		pl.items = append(pl.items, palItem{kind: palLabel, name: "PAGES"})
+		pl.items = append(pl.items, palItem{kind: palLabel, name: "Pages"})
 	}
 	for i, h := range hits {
 		if i == palPages {
@@ -135,7 +135,7 @@ func (a *app) search() {
 		}
 	}
 	if len(blocks) > 0 {
-		pl.items = append(pl.items, palItem{kind: palLabel, name: "BLOCKS"})
+		pl.items = append(pl.items, palItem{kind: palLabel, name: "Blocks"})
 		pl.items = append(pl.items, blocks...)
 	}
 	pl.chosen = a.nextChoice(-1, 1)
@@ -245,13 +245,12 @@ func (a *app) paletteView(c *ui.Context) {
 		}
 		maxH := h * 0.6
 		top := max((h-maxH)/2-h*0.08, 24)
-		shadow := pick(th.dark, ui.RGBA(0, 0, 0, 0.4), ui.RGBA(0, 0, 0, 0.08))
 		panel := ui.Column(c.Key("palette")).Absolute().Left((w-palWidth)/2).Top(top).Width(palWidth).MaxHeight(maxH).
-			Background(th.surface).Radius(12).Border(0.5, th.divider).Shadow(0, 4, 16, 0, shadow).Transition(popMotion)
+			Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).Transition(popMotion)
 		panel.Children(func() {
 			ui.Row(c).Height(palInput).PaddingX(16).AlignItems(ui.Center).Shrink(0).Children(func() {
 				in := ui.TextInputBase(c.Key("query"), &pl.query).Bind(&pl.ref).Label("search").Grow(1).
-					Font(fontText).FontSize(15).TextColor(th.text).CaretColor(th.accent).SelectionColor(th.selection).
+					Font(fontText).FontSize(tsBody.size).LineHeight(tsBody.lh()).TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).
 					Placeholder("Search pages and blocks").
 					OnTextKey(func(k ui.TextKey) bool {
 						pl.query = k.Text()
@@ -294,7 +293,7 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 	th := a.th
 	pl := a.pal
 	if it.kind == palLabel {
-		ui.Text(c, it.name).FontSize(11).FontWeight(500).LetterSpacing(0.44).LineHeight(1.4).
+		tsCaption.on(ui.Text(c, it.name)).
 			TextColor(th.text3).Padding(pick(i == 0, float32(4), 12), 12, 4, 12)
 		return
 	}
@@ -308,11 +307,11 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 			ui.RichText(c,
 				ui.Span{Text: "Create page ", Color: th.text2},
 				ui.Span{Text: it.name, Color: th.text, Weight: 500},
-			).FontSize(13).LineHeight(1.4).NoWrap().Ellipsis("…").Grow(1)
+			).FontSize(tsUI.size).LineHeight(tsUI.lh()).NoWrap().Ellipsis("…").Grow(1)
 		default:
-			ui.RichText(c, matchSpans(it.name, it.match, th)...).FontSize(13).LineHeight(1.4).NoWrap().Ellipsis("…").Grow(1)
+			ui.RichText(c, matchSpans(it.name, it.match, th)...).FontSize(tsUI.size).LineHeight(tsUI.lh()).NoWrap().Ellipsis("…").Grow(1)
 			if it.kind == palBlock {
-				ui.Text(c, it.p.name).FontSize(12).LineHeight(1.4).TextColor(th.text3).NoWrap().Ellipsis("…").MaxWidth(160).Shrink(0)
+				tsCaption.on(ui.Text(c, it.p.name)).TextColor(th.text3).NoWrap().Ellipsis("…").MaxWidth(160).Shrink(0)
 			}
 		}
 	})

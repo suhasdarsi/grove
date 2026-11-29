@@ -13,12 +13,16 @@ import (
 func (h *harness) openSettings() {
 	h.t.Helper()
 	h.tt.Frame()
+	if err := h.tt.Click("More"); err != nil {
+		h.t.Fatal(err)
+	}
+	h.tt.Frame()
 	if err := h.tt.Click("Settings"); err != nil {
 		h.t.Fatal(err)
 	}
 	h.tt.Frame()
 	h.tt.Advance(200 * time.Millisecond)
-	if !h.tt.HasText("JOURNAL TITLE") {
+	if !h.tt.HasText("Journal title") {
 		h.t.Fatalf("settings not open; texts %q", h.tt.Texts())
 	}
 }
@@ -108,6 +112,8 @@ func TestChoosingAGraphFolderSwitchesToIt(t *testing.T) {
 	s := &shell{a: h.a}
 	tt := ui.NewTester(s.view, 1000, 700)
 	t.Cleanup(func() { s.a.closeAll() })
+	tt.Frame()
+	tt.Click("More")
 	tt.Frame()
 	tt.Click("Settings")
 	tt.Frame()

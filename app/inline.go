@@ -315,7 +315,7 @@ func restRuns(s string, th *theme, resolve func(id string) string) []run {
 	base := ui.Span{Color: th.text}
 	switch marker(s) {
 	case "DONE":
-		base = ui.Span{Color: th.text3, Strikethrough: true}
+		base = ui.Span{Color: th.text.Alpha(0.5), Strikethrough: true}
 	case "CANCELED":
 		base = ui.Span{Color: th.canceled, Strikethrough: true}
 	case "DOING", "NOW":
@@ -341,7 +341,7 @@ func restRuns(s string, th *theme, resolve func(id string) string) []run {
 			sp.Strikethrough = true
 		}
 		if t.style&styleHighlight != 0 {
-			sp.Background, sp.Radius, sp.PaddingX, sp.PaddingY = th.highlight, 4, 4, 2
+			sp.Background, sp.Radius, sp.PaddingX, sp.PaddingY = th.highlight, 3, 2, 1
 		}
 		switch t.kind {
 		case tokMarker:
@@ -359,12 +359,12 @@ func restRuns(s string, th *theme, resolve func(id string) string) []run {
 			}
 			sp.Color = th.text3
 		case tokPriority:
-			sp.Font, sp.Size, sp.Color, sp.Strikethrough = fontMono, 13, th.text3, false
+			sp.Font, sp.Size, sp.Color, sp.Strikethrough = fontMono, tsMono.size, th.text3, false
 		case tokCode:
-			sp.Font, sp.Size = fontMono, 13
-			sp.Background, sp.Radius, sp.PaddingX = th.hover, 4, 3
+			sp.Font, sp.Size = fontMono, tsMono.size
+			sp.Background, sp.Radius, sp.PaddingX = th.codeBg, 3, 3 // Section 0's rim: MyGo's spans have no border
 		case tokFence:
-			sp.Font, sp.Size, sp.Color = fontMono, 13, th.text2
+			sp.Font, sp.Size, sp.Color = fontMono, tsMono.size, th.text2
 		case tokLink, tokTag: // its color wins over the styles around it (DESIGN.md section 3)
 			sp.Color = pick(t.kind == tokLink, th.link, th.tag)
 			sp.Weight, sp.Italic, sp.Strikethrough = 500, false, base.Strikethrough

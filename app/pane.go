@@ -142,8 +142,8 @@ func (a *app) paneView(c *ui.Context, winW float32) {
 		tr = ui.ElementTransition{Duration: -1}
 	}
 	box := ui.Row(c.Key("pane")).Width(a.paneW).Shrink(0).AlignItems(ui.Stretch).Background(th.surface).
-		Shadow(-6, 0, 12, 0, th.noteShadow).Label("Right sidebar").Transition(tr)
-	if th.dark {
+		Label("Right sidebar").Transition(tr)
+	{
 		box.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 1, H: r.H}, th.divider, 0)
 		})
@@ -175,7 +175,7 @@ func (a *app) paneLine(c *ui.Context, l paneLine) {
 			if b := e.block(); b != nil {
 				crumb += "  ›  " + plainRuns(propRuns(firstLine(b.Content), th, a.g.resolve))
 			}
-			t := ui.Text(c, crumb).FontSize(12).LineHeight(1.3).TextColor(pick(hovered, th.text2, th.text3)).
+			t := tsCaption.on(ui.Text(c, crumb)).TextColor(pick(hovered, th.text2, th.text3)).
 				NoWrap().Ellipsis("…").Grow(1).Cursor(ui.CursorPointer)
 			if t.Clicked() { // opens it in the note
 				a.goTo = &place{p: e.p, zoom: e.path}
@@ -212,7 +212,7 @@ func (a *app) paneLine(c *ui.Context, l paneLine) {
 		ui.Box(c).Width(bulletGap).Shrink(0)
 		ui.Column(c.Key("body")).Grow(1).Children(func() {
 			if m := marker(b.Content); m != "" {
-				ui.Text(c, m).Font(fontMono).FontSize(11).TextColor(th.text3)
+				tsCaption.on(ui.Text(c, m)).Font(fontMono).TextColor(th.text3)
 			}
 			_, at, clicked := a.linkText(c, "text", paneID{l.e, b}, restRuns(b.Content, th, a.g.resolve), fs, lh/fs)
 			if clicked { // edits it in the note
@@ -222,8 +222,8 @@ func (a *app) paneLine(c *ui.Context, l paneLine) {
 			for _, i := range shownProps(b) {
 				kv := b.Properties[i]
 				ui.Row(c.Key([2]any{"prop", i})).Gap(8).Children(func() {
-					ui.Text(c, kv[0]).FontSize(12).LineHeight(1.3).TextColor(th.text3)
-					ui.RichText(c, spansOf(propRuns(kv[1], th, a.g.resolve))...).FontSize(12).LineHeight(1.3)
+					tsCaption.on(ui.Text(c, kv[0])).TextColor(th.text3)
+					ui.RichText(c, spansOf(propRuns(kv[1], th, a.g.resolve))...).FontSize(tsCaption.size).LineHeight(tsCaption.lh())
 				})
 			}
 		})

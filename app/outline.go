@@ -41,23 +41,19 @@ type row struct {
 // font is the size and line height a row's text is drawn at: 15 in the
 // outline, 14 in the references (DESIGN.md section 4).
 func (r row) font() (size, lh float32) {
-	if r.title { // DESIGN.md section 4, Zoomed block: 20/600
-		return 20, 26
+	st := tsBody
+	switch lv, _, _ := headingAt(r.b.Content); {
+	case r.title: // DESIGN.md section 0: the zoomed block's title is h1
+		st = tsH1
+	case r.ref:
+	case lv == 1:
+		st = tsH1
+	case lv == 2:
+		st = tsH2
+	case lv >= 3:
+		st = tsH3
 	}
-	if r.ref {
-		return 14, 21
-	}
-	if lv, _, _ := headingAt(r.b.Content); lv > 0 { // not in DESIGN.md: Logseq's steps, in Grove's type
-		switch lv {
-		case 1:
-			return 24, 32
-		case 2:
-			return 20, 28
-		default:
-			return 17, 25
-		}
-	}
-	return 15, lineH
+	return st.size, st.line
 }
 
 // editFont is the edited row's font.
@@ -65,7 +61,7 @@ func (a *app) editFont() (size, lh float32) {
 	if i, ok := a.rowOf[a.editing]; ok && i < len(a.rows) && a.rows[i].b == a.editing {
 		return a.rows[i].font()
 	}
-	return 15, lineH
+	return tsBody.size, tsBody.line
 }
 
 // snapshot is one step of undo: the whole document (a deep copy, so every
@@ -201,7 +197,18 @@ type app struct {
 	recentGen   int
 	recentFile  string
 	chordT      time.Time
+	chordG      time.Time
 	pal         *palette
+
+	// The header's menu and the journal's calendar: whether open, where
+	// they hang from (their button's or the title's last bounds), and
+	// the month the calendar shows (its first day).
+	menuOpen bool
+	menuAt   ui.Rect
+	calOpen  bool
+	calAt    ui.Rect
+	calMonth time.Time
+	popRef   ui.Ref // the open one
 
 	// Settings: Grove's own (the graph folder, the theme) and where they
 	// are kept ("" in tests), whether the panel is open, the folder

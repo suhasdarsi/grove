@@ -320,11 +320,10 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 	if y+h > wh-8 { // no room below: above the line
 		y = box.Y + cr.Y - h - 4
 	}
-	shadow := pick(th.dark, ui.RGBA(0, 0, 0, 0.4), ui.RGBA(0, 0, 0, 0.08))
 	ac := a.ac
 	ui.Overlay(c, func() {
 		panel := ui.Column(c.Key("completion")).Absolute().Left(x).Top(y).Width(acWidth).Padding(acPadding).
-			Background(th.surface).Radius(12).Border(0.5, th.divider).Shadow(0, 4, 16, 0, shadow).Label("Suggestions").Transition(popMotion)
+			Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).Label("Suggestions").Transition(popMotion)
 		panel.Children(func() {
 			for i, it := range ac.items {
 				row := ui.Row(c.Key(i)).Height(acRowH).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(8).Transition(hoverMotion)
@@ -346,7 +345,7 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 					default:
 						label = ui.Text(c, it.name).TextColor(th.text)
 					}
-					label.FontSize(13).NoWrap().Ellipsis("…").Grow(1)
+					tsUI.on(label).NoWrap().Ellipsis("…").Grow(1)
 				})
 				if row.Hovered() && ac.chosen != i {
 					ac.chosen = i

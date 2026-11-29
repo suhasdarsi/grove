@@ -10,12 +10,15 @@ import (
 
 // ink counts the dark pixels in r of the last frame: how much text shows
 // there, and how strongly.
-func (h *harness) ink(r ui.Rect) int {
+func (h *harness) ink(r ui.Rect) int { return h.inkBelow(r, 128) }
+
+// inkBelow counts r's pixels whose red is under level.
+func (h *harness) inkBelow(r ui.Rect, level uint8) int {
 	img := h.tt.Image()
 	n := 0
 	for y := int(r.Y); y < int(r.Y+r.H); y++ {
 		for x := int(r.X); x < int(r.X+r.W); x++ {
-			if img.RGBAAt(x, y).R < 128 {
+			if img.RGBAAt(x, y).R < level {
 				n++
 			}
 		}
@@ -107,29 +110,31 @@ func TestThePaletteScalesInAndFadesOut(t *testing.T) {
 	h.tt.Type("zzz")
 	h.tt.Frame()
 	panel, _ := h.tt.Find("Create page zzz")
+	// Ink is any pixel darker than the raised panel, so the accent row's
+	// text still counts part way through the fade.
 	under := 0
 	for y := int(panel.Y); y < int(panel.Y+panel.H); y++ {
 		for x := int(panel.X); x < int(panel.X+panel.W); x++ {
-			if shot.RGBAAt(x, y).R < 128 {
+			if shot.RGBAAt(x, y).R < 200 {
 				under++
 			}
 		}
 	}
 	h.wait(30 * time.Millisecond)
-	early := h.ink(panel)
+	early := h.inkBelow(panel, 200)
 	h.wait(200 * time.Millisecond)
-	full := h.ink(panel)
+	full := h.inkBelow(panel, 200)
 	if early >= full || full == 0 {
 		t.Fatalf("ink %d early, %d open: not fading in", early, full)
 	}
 	h.key(0, ui.KeyEscape)
 	h.tt.Frame()
 	h.wait(20 * time.Millisecond)
-	if closing := h.ink(panel); closing == under || closing >= full {
+	if closing := h.inkBelow(panel, 200); closing == under || closing >= full {
 		t.Fatalf("ink %d 20ms into closing, %d open: no fade out", closing, full)
 	}
 	h.wait(120 * time.Millisecond)
-	if gone := h.ink(panel); gone != under {
+	if gone := h.inkBelow(panel, 200); gone != under {
 		t.Fatalf("ink %d after 80ms: still there", gone)
 	}
 }

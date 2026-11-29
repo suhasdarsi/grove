@@ -146,30 +146,29 @@ func (a *app) settingsView(c *ui.Context) {
 			c.Invalidate()
 		}
 		const pw = 440
-		shadow := pick(th.dark, ui.RGBA(0, 0, 0, 0.4), ui.RGBA(0, 0, 0, 0.08))
 		panel := ui.Column(c.Key("settings")).Absolute().Left((w-pw)/2).Top(max(h*0.12, 24)).Width(pw).
-			Padding(20).Gap(6).Background(th.surface).Radius(12).Border(0.5, th.divider).Shadow(0, 4, 16, 0, shadow).
+			Padding(20).Gap(6).Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).
 			Label("Settings").Focusable().FocusRing(false).Transition(popMotion)
 		if panel.Shortcut(0, ui.KeyEscape) {
 			a.settingsOpen = false
 			c.Invalidate()
 		}
 		panel.Children(func() {
-			ui.Text(c, "Settings").FontSize(15).FontWeight(600).TextColor(th.text).Padding(0, 0, 8, 0)
+			tsH3.on(ui.Text(c, "Settings")).TextColor(th.text).Padding(0, 0, 8, 0)
 			section := func(name string) {
-				ui.Text(c, name).FontSize(11).FontWeight(500).LetterSpacing(0.44).TextColor(th.text3).Padding(10, 0, 2, 0)
+				tsCaption.on(ui.Text(c, name)).TextColor(th.text3).Padding(10, 0, 2, 0)
 			}
 
-			section("GRAPH FOLDER")
+			section("Graph folder")
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, a.dir).FontSize(13).TextColor(th.text2).NoWrap().Ellipsis("…").Grow(1)
+				tsUI.on(ui.Text(c, a.dir)).TextColor(th.text2).NoWrap().Ellipsis("…").Grow(1)
 				if a.button(c, "choose", pick(a.picking != nil, "Choosing…", "Choose…"), false).Clicked() {
 					a.chooseFolder()
 					c.Invalidate()
 				}
 			})
 
-			section("THEME")
+			section("Theme")
 			ui.Row(c).Gap(4).Children(func() {
 				for _, o := range [][2]string{{"", "System"}, {"light", "Light"}, {"dark", "Dark"}} {
 					if a.button(c, "theme "+o[1], o[1], a.prefs.Theme == o[0]).Clicked() && a.prefs.Theme != o[0] {
@@ -180,7 +179,7 @@ func (a *app) settingsView(c *ui.Context) {
 				}
 			})
 
-			section("JOURNAL TITLE")
+			section("Journal title")
 			today := a.clock().Format("2006-01-02")
 			formats := dateFormats
 			if !contains(formats, a.g.dateFmt) {
@@ -192,13 +191,13 @@ func (a *app) settingsView(c *ui.Context) {
 				r := ui.Row(c.Key("format " + f)).Height(28).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).
 					Cursor(ui.CursorPointer).Label(name).Transition(hoverMotion)
 				if chosen {
-					r.Background(th.selection)
+					r.Background(th.sideChosen)
 				} else if r.Hovered() {
 					r.Background(th.hover)
 				}
 				r.Children(func() {
-					ui.Text(c, name).FontSize(13).TextColor(pick(chosen, th.accent, th.text)).Grow(1)
-					ui.Text(c, f).Font(fontMono).FontSize(11).TextColor(th.text3)
+					tsUI.w(pick(chosen, 500, tsUI.weight)).on(ui.Text(c, name)).TextColor(th.text).Grow(1)
+					tsCaption.on(ui.Text(c, f)).Font(fontMono).TextColor(th.text3)
 				})
 				if r.Clicked() && !chosen {
 					a.setDateFormat(f)
@@ -212,11 +211,11 @@ func (a *app) settingsView(c *ui.Context) {
 // button is a small text button; on, it is the chosen one of a set.
 func (a *app) button(c *ui.Context, key, label string, on bool) ui.Element {
 	th := a.th
-	b := ui.Text(c.Key(key), label).FontSize(13).LineHeight(1.4).Padding(4, 10).Radius(6).
+	b := tsUI.on(ui.Text(c.Key(key), label)).Padding(4, 10).Radius(6).
 		Cursor(ui.CursorPointer).Transition(hoverMotion)
 	switch {
 	case on:
-		b.Background(th.selection).TextColor(th.accent)
+		b.Background(th.sideChosen).TextColor(th.text).FontWeight(500)
 	case b.Hovered():
 		b.Background(th.hover).TextColor(th.text)
 	default:

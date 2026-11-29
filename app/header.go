@@ -1,0 +1,328 @@
+package main
+
+import (
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// headerRow is the slim row over the note (DESIGN.md section 0), with no
+// fill and no line: the sidebar toggle, back and forward, then the
+// breadcrumb; the calendar (on journal pages), search and the "more"
+// menu on the right.
+func (a *app) headerRow(c *ui.Context) {
+	th := a.th
+	ui.Row(c.Key("header")).Height(headerH).Shrink(0).PaddingX(12).Gap(2).AlignItems(ui.Center).Children(func() {
+		if a.iconButton(c, "sidebar", "panel-left", pick(a.sideHidden, "Show sidebar", "Hide sidebar"), true).Clicked() {
+			a.sideHidden = !a.sideHidden
+		}
+		if a.iconButton(c, "back", "arrow-left", "Back", len(a.back) > 0).Clicked() {
+			a.goBack()
+		}
+		if a.iconButton(c, "forward", "arrow-right", "Forward", len(a.fwd) > 0).Clicked() {
+			a.goForward()
+		}
+		ui.Row(c.Key("crumbs")).Grow(1).Shrink(1).PaddingX(8).Gap(6).AlignItems(ui.Center).Children(func() {
+			crumb := func(key, label string, here bool) ui.Element {
+				t := tsUI.on(ui.Text(c.Key(key), label)).NoWrap().Ellipsis("…").Shrink(1)
+				if here {
+					return t.TextColor(th.text)
+				}
+				t.TextColor(th.text2).Cursor(ui.CursorPointer)
+				if t.Hovered() {
+					t.TextColor(th.text)
+				}
+				return t
+			}
+			sep := func(key string) { tsUI.on(ui.Text(c.Key(key), "›")).TextColor(th.text3) }
+			switch {
+			case a.zoom != nil:
+				a.breadcrumb(c)
+			case a.journal:
+				crumb("journals", "Journals", true)
+			case a.shown.journal():
+				if crumb("journals", "Journals", false).Clicked() {
+					a.navigate(place{journal: true})
+				}
+				sep("sep")
+				crumb("page", a.shown.name, true)
+			default:
+				crumb("page", a.shown.name, true)
+			}
+		})
+		if a.journal || a.shown.journal() && a.zoom == nil {
+			cal := a.iconButton(c, "calendar", "calendar", "Calendar", true)
+			if cal.Clicked() {
+				a.openCalendar(cal.Bounds())
+			}
+		}
+		if a.iconButton(c, "search", "search", "Search", true).Clicked() {
+			a.openPalette()
+		}
+		more := a.iconButton(c, "more", "ellipsis", "More", true)
+		if more.Clicked() {
+			a.menuOpen = !a.menuOpen
+			a.menuAt = more.Bounds()
+			a.popRef.Focus() // so that Escape closes it
+		}
+	})
+}
+
+// popover is the look of every menu and popover: raised, a hairline rim,
+// radius 12 and a soft shadow.
+func (a *app) popover(el ui.Element) ui.Element {
+	th := a.th
+	return el.Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).
+		Bind(&a.popRef).Focusable().FocusRing(false).Transition(popMotion)
+}
+
+// menuRow is a menu's row: a 16px icon and a label.
+func (a *app) menuRow(c *ui.Context, key, name, label string) ui.Element {
+	th := a.th
+	r := ui.Row(c.Key(key)).Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).
+		Cursor(ui.CursorPointer).Label(label).Role(ui.RoleButton).Transition(hoverMotion)
+	if r.Hovered() {
+		r.Background(th.hover)
+	}
+	r.Children(func() {
+		iconEl(c, name, th.text2)
+		tsUI.on(ui.Text(c, label)).TextColor(th.text).NoWrap().Grow(1)
+	})
+	return r
+}
+
+// menuView is the "more" menu, under its button, when open.
+func (a *app) menuView(c *ui.Context) {
+	if !a.menuOpen {
+		return
+	}
+	w, h := c.Size()
+	ui.Overlay(c, func() {
+		if ui.Box(c.Key("menu scrim")).Absolute().Left(0).Top(0).Size(w, h).Clicked() {
+			a.menuOpen = false
+			c.Invalidate()
+		}
+		const mw = 220
+		at := a.menuAt
+		m := a.popover(ui.Column(c.Key("menu")).Absolute().Left(max(8, at.X+at.W-mw)).Top(at.Y + at.H + 4).Width(mw).
+			Padding(6).Gap(1).Label("More"))
+		if m.Shortcut(0, ui.KeyEscape) {
+			a.menuOpen = false
+			a.outline.Focus()
+			c.Invalidate()
+		}
+		m.Children(func() {
+			if a.menuRow(c, "search", "search", "Search pages").Clicked() {
+				a.menuOpen = false
+				a.openPalette()
+			}
+			if a.menuRow(c, "journals", "calendar-days", "Journals").Clicked() {
+				a.menuOpen = false
+				a.navigate(place{journal: true})
+			}
+			if a.menuRow(c, "settings", "settings", "Settings").Clicked() {
+				a.menuOpen = false
+				a.settingsOpen = true
+			}
+		})
+	})
+}
+
+// --- Journal days ----------------------------------------------------------
+
+// dayTitle is a day's title, the same in the journal and on the day's
+// own page: its weekday in caption color (unless the graph's format
+// names it already) and its name, in the title style.
+func (a *app) dayTitle(c *ui.Context, key string, p *pageState) ui.Element {
+	th := a.th
+	var spans []ui.Span
+	if t, err := time.Parse("2006-01-02", p.date()); err == nil {
+		wd := t.Weekday().String()
+		if !strings.Contains(strings.ToLower(p.name), strings.ToLower(wd[:3])) {
+			spans = append(spans, ui.Span{Text: wd + " ", Color: th.text2})
+		}
+	}
+	spans = append(spans, ui.Span{Text: p.name, Color: th.text})
+	return tsTitle.on(ui.RichText(c.Key(key), spans...))
+}
+
+// dayTitleRow is a day page's title, which opens the calendar, with the
+// previous and next day beside it and Today.
+func (a *app) dayTitleRow(c *ui.Context, p *pageState) {
+	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+		t := a.dayTitle(c, "title", p).Cursor(ui.CursorPointer).Shrink(1)
+		if t.Clicked() {
+			b := t.Bounds()
+			a.openCalendar(ui.Rect{X: b.X, Y: b.Y, W: 0, H: b.H})
+		}
+		ui.Box(c).Width(8)
+		if a.iconButton(c, "prev day", "chevron-left", "Previous day", true).Clicked() {
+			a.stepDay(-1)
+		}
+		if a.iconButton(c, "next day", "chevron-right", "Next day", true).Clicked() {
+			a.stepDay(1)
+		}
+		today := a.clock().Format("2006-01-02")
+		if a.button(c, "today", "Today", false).Clicked() {
+			a.goDay(today)
+		}
+	})
+}
+
+// shownDay is the day the note shows: a day page's date, else today's.
+func (a *app) shownDay() string {
+	if !a.journal && a.shown != nil && a.shown.date() != "" {
+		return a.shown.date()
+	}
+	return a.clock().Format("2006-01-02")
+}
+
+// stepDay opens the day n days from the one shown (Logseq's g n / g p).
+func (a *app) stepDay(n int) {
+	t, err := time.Parse("2006-01-02", a.shownDay())
+	if err != nil {
+		return
+	}
+	a.goDay(t.AddDate(0, 0, n).Format("2006-01-02"))
+}
+
+// goDay opens the day of a "2006-01-02" date as a page; a day with no
+// file opens empty and gets one only when written in.
+func (a *app) goDay(date string) {
+	a.calOpen = false
+	a.navigate(place{p: a.g.page(a.g.dayName(date))})
+}
+
+// --- The calendar ------------------------------------------------------------
+
+// openCalendar opens the month of the day shown, hanging from at.
+func (a *app) openCalendar(at ui.Rect) {
+	t, _ := time.Parse("2006-01-02", a.shownDay())
+	a.calMonth = time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
+	a.calAt = at
+	a.calOpen = true
+	a.menuOpen = false
+	a.popRef.Focus()
+}
+
+// noteDays is the dates of the journals that have files.
+func (a *app) noteDays() map[string]bool {
+	days := map[string]bool{}
+	for _, p := range a.fileList() {
+		if d := p.date(); d != "" && p.exists {
+			days[d] = true
+		}
+	}
+	return days
+}
+
+const calCell = 32
+
+// calendarView is the month calendar, when open: weeks from Sunday, a
+// dot under each day with notes, today in accent, the day shown on the
+// selection wash; a day opens it, Today opens today.
+func (a *app) calendarView(c *ui.Context) {
+	if !a.calOpen {
+		return
+	}
+	th := a.th
+	w, h := c.Size()
+	today := a.clock().Format("2006-01-02")
+	shown := pick(a.journal, "", a.shownDay())
+	notes := a.noteDays()
+	ui.Overlay(c, func() {
+		if ui.Box(c.Key("cal scrim")).Absolute().Left(0).Top(0).Size(w, h).Clicked() {
+			a.calOpen = false
+			c.Invalidate()
+		}
+		const pw = 7*calCell + 2*10
+		at := a.calAt
+		left := min(max(8, at.X+at.W-pw), w-pw-8)
+		if at.W == 0 {
+			left = min(at.X, w-pw-8)
+		}
+		panel := a.popover(ui.Column(c.Key("calendar")).Absolute().Left(left).Top(at.Y + at.H + 6).Width(pw).
+			Padding(10).Gap(2).Label("Calendar"))
+		if panel.Shortcut(0, ui.KeyEscape) {
+			a.calOpen = false
+			a.outline.Focus()
+			c.Invalidate()
+		}
+		panel.Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Padding(0, 0, 4, 6).Children(func() {
+				tsUI.w(600).on(ui.Text(c, a.calMonth.Format("January 2006"))).TextColor(th.text).Grow(1)
+				if a.iconButton(c, "prev month", "chevron-left", "Previous month", true).Clicked() {
+					a.calMonth = a.calMonth.AddDate(0, -1, 0)
+				}
+				if a.iconButton(c, "next month", "chevron-right", "Next month", true).Clicked() {
+					a.calMonth = a.calMonth.AddDate(0, 1, 0)
+				}
+			})
+			ui.Row(c).Children(func() {
+				for k, d := range []string{"S", "M", "T", "W", "T", "F", "S"} {
+					tsCaption.on(ui.Text(c.Key(k), d)).TextColor(th.text3).Width(calCell).TextAlign(ui.Center)
+				}
+			})
+			first := a.calMonth
+			start := first.AddDate(0, 0, -int(first.Weekday()))
+			for wk := 0; wk < 6; wk++ {
+				if wk > 0 && start.AddDate(0, 0, 7*wk).Month() != first.Month() {
+					break
+				}
+				ui.Row(c.Key(wk)).Children(func() {
+					for k := 0; k < 7; k++ {
+						d := start.AddDate(0, 0, 7*wk+k)
+						if d.Month() != first.Month() {
+							ui.Box(c.Key(k)).Size(calCell, calCell)
+							continue
+						}
+						a.calDay(c, d.Format("2006-01-02"), d.Day(), today, shown, notes)
+					}
+				})
+			}
+			ui.Row(c).Padding(6, 0, 0, 0).Justify(ui.End).Children(func() {
+				if a.button(c, "cal today", "Today", false).Clicked() {
+					a.goDay(today)
+				}
+			})
+		})
+	})
+}
+
+// calDay is one day of the calendar.
+func (a *app) calDay(c *ui.Context, date string, n int, today, shown string, notes map[string]bool) {
+	th := a.th
+	b := ui.Column(c.Key(date)).Size(calCell, calCell).Radius(8).AlignItems(ui.Center).Justify(ui.Center).
+		Cursor(ui.CursorPointer).Label("Day " + date).Role(ui.RoleButton).Transition(hoverMotion)
+	if notes[date] {
+		b.Description("Has notes")
+	}
+	switch {
+	case date == shown:
+		b.Background(th.selection)
+	case b.Hovered():
+		b.Background(th.hover)
+	}
+	col, wt := th.text, tsUI.weight
+	if date == today {
+		col, wt = th.accent, 700
+	}
+	b.Children(func() {
+		tsUI.w(wt).on(ui.Text(c, itoa(n))).TextColor(col)
+		dot := ui.Box(c.Key("dot")).Size(4, 4).Radius(2)
+		if notes[date] {
+			dot.Background(pick(date == today, th.accent, th.text3))
+		}
+	})
+	if b.Clicked() {
+		a.goDay(date)
+	}
+}
+
+func itoa(n int) string {
+	if n < 10 {
+		return string(rune('0' + n))
+	}
+	return string(rune('0'+n/10)) + string(rune('0'+n%10))
+}

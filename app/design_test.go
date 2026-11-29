@@ -8,7 +8,7 @@ import (
 
 // DESIGN.md corrections (M3.4): each rule as the drawn result.
 
-func TestHighlightIsAWarmWashAndKeepsTheTextColor(t *testing.T) {
+func TestHighlightIsAYellowWashAndKeepsTheTextColor(t *testing.T) {
 	th := lightTheme
 	var hl *ui.Span
 	for _, sp := range restSpans("a ==lit== b", th, nil) {
@@ -20,14 +20,11 @@ func TestHighlightIsAWarmWashAndKeepsTheTextColor(t *testing.T) {
 	if hl == nil {
 		t.Fatal("no highlighted span")
 	}
-	if hl.Background != ui.Hex("#FEF3C7") || hl.Radius != 4 || hl.PaddingX != 4 || hl.PaddingY != 2 {
+	if hl.Background != ui.Hex("#FFF100").Alpha(0.35) || hl.Radius != 3 {
 		t.Fatalf("highlight %+v", *hl)
 	}
 	if hl.Color != (ui.Color{}) && hl.Color != th.text {
 		t.Fatalf("highlight text color %v", hl.Color)
-	}
-	if darkTheme.highlight != ui.Hex("#422006") {
-		t.Fatalf("dark highlight %v", darkTheme.highlight)
 	}
 	for _, sp := range restSpans("==lit==", th, nil) {
 		if sp.Text == "==" {
@@ -59,45 +56,76 @@ func TestCanceledBoxShowsACross(t *testing.T) {
 		t.Fatalf("no box; texts %q", h.tt.Texts())
 	}
 	img := h.tt.Image()
-	// The box is 14px at the row's middle: a cross is white on both
+	// The box is 17px at the row's middle: a cross is white on both
 	// diagonals near the corners; a dash would leave them box-colored.
-	y0 := box.Y + (box.H-14)/2
+	y0 := box.Y + (box.H-taskBox)/2
 	white := func(x, y float32) bool {
 		c := img.RGBAAt(int(x), int(y))
 		return c.R > 200 && c.G > 200 && c.B > 200
 	}
-	for _, p := range [][2]float32{{5, 5}, {9, 5}, {5, 9}, {9, 9}} {
+	for _, p := range [][2]float32{{6.5, 6.5}, {10.5, 6.5}, {6.5, 10.5}, {10.5, 10.5}} {
 		if !white(box.X+p[0], y0+p[1]) {
 			t.Errorf("no cross stroke at %v", p)
 		}
 	}
 }
 
-func TestTheContentColumnIsCappedAtTheLeftInset(t *testing.T) {
+// The content column is centered in the note, at most 820 wide, at a
+// small, a laptop and a large window; the title, the rows and the
+// references share its left edge.
+func TestTheContentColumnIsCentered(t *testing.T) {
 	long := "word "
-	for len(long) < 600 {
+	for len(long) < 2000 {
 		long += long
 	}
-	h := openPage(t, "- "+long+"\n")
-	h.tt.SetSize(1800, 800)
-	h.tt.Frame()
-	b := h.a.boxes[h.a.shown.doc.Blocks[0]]
-	if b.W > itemMaxW+0.5 || b.W < itemMaxW-0.5 {
-		t.Fatalf("row width %v, want %v", b.W, float32(itemMaxW))
-	}
-	// Not centered: it starts where the note does, right of the sidebar.
-	if b.X > sidebarW+1 {
-		t.Fatalf("row starts at %v", b.X)
-	}
-	if h.a.noteW != itemMaxW {
-		t.Fatalf("noteW %v", h.a.noteW)
+	h := open(t, "pages/p.md", map[string]string{
+		"pages/p.md": "- " + long + "\n",
+		"pages/q.md": "- see [[p]]\n",
+	})
+	for _, w := range []float32{900, 1440, 2560} {
+		h.tt.SetSize(int(w), 900)
+		h.tt.Frame()
+		h.tt.Frame()
+		noteX := float32(sidebarW)
+		noteW := w - noteX
+		b := h.a.boxes[h.a.shown.doc.Blocks[0]]
+		left, right := b.X+colLeft, b.X+b.W-rowRight
+		if right-left > colMax+0.5 {
+			t.Errorf("%v: column %v wide", w, right-left)
+		}
+		if ml, mr := left-noteX, noteX+noteW-right; ml-mr > 1 || mr-ml > 1 {
+			t.Errorf("%v: margins %v and %v", w, ml, mr)
+		}
+		// The text itself stays in the column.
+		if txt, ok := h.tt.Find(long); !ok || txt.X+txt.W > right+1 || txt.W > colMax {
+			t.Errorf("%v: text at %v, column ends %v", w, txt, right)
+		}
+		for _, s := range []string{"p", "1 linked reference"} {
+			r := findIn(h, s, noteX+1)
+			if d := r.X - left; d < -1 || d > 1 {
+				t.Errorf("%v: %q starts at %v, column at %v", w, s, r.X, left)
+			}
+		}
 	}
 	// The editing wash stops at the column's edge too.
 	h.editAt(long, 0)
-	b = h.a.boxes[h.a.shown.doc.Blocks[0]]
-	if b.X+b.W > sidebarW+itemMaxW+1 {
-		t.Fatalf("editing row reaches %v", b.X+b.W)
+	b := h.a.boxes[h.a.shown.doc.Blocks[0]]
+	if b.W > itemMaxW+0.5 {
+		t.Fatalf("editing row %v wide", b.W)
 	}
+}
+
+// findIn is where text s is drawn right of x and below the header (the
+// first match there: the sidebar and the breadcrumb hold names too).
+func findIn(h *harness, s string, x float32) ui.Rect {
+	h.t.Helper()
+	for _, info := range h.tt.AccessAll() {
+		if info.Name == s && info.Bounds.X >= x && info.Bounds.Y >= headerH {
+			return info.Bounds
+		}
+	}
+	h.t.Fatalf("no %q right of %v", s, x)
+	return ui.Rect{}
 }
 
 func TestThePageShownIsMarkedOnceInTheSidebar(t *testing.T) {
@@ -133,7 +161,7 @@ func TestAZoomedBlockIsATitle(t *testing.T) {
 	if !r.title || r.b.Content != "top" {
 		t.Fatalf("first row %+v", r)
 	}
-	if fs, lh := r.font(); fs != 20 || lh != 26 {
+	if fs, lh := r.font(); fs != tsH1.size || lh != tsH1.line {
 		t.Fatalf("title font %v/%v", fs, lh)
 	}
 	if h.a.rows[1].depth != 0 {
@@ -141,11 +169,11 @@ func TestAZoomedBlockIsATitle(t *testing.T) {
 	}
 	title := h.a.boxes[r.b]
 	kid := h.a.boxes[h.a.rows[1].b]
-	if gap := kid.Y - (title.Y + title.H); gap < -0.5 || title.H < 26+32-0.5 {
+	if gap := kid.Y - (title.Y + title.H); gap < -0.5 || title.H < tsH1.line+32-0.5 {
 		t.Fatalf("title box %+v, kid %+v", title, kid)
 	}
 	// The title's text starts where the child's bullet does: the 64 inset.
-	tb, _ := h.tt.Find("top")
+	tb := findIn(h, "top", sidebarW+1)
 	if d := tb.X - (title.X + colLeft); d < -1 || d > 1 {
 		t.Fatalf("title text at %v, inset at %v", tb.X, title.X+colLeft)
 	}

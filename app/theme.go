@@ -2,66 +2,93 @@ package main
 
 import "github.com/egoist/mygo/ui"
 
-// theme is DESIGN.md section 2's token table: one struct, a light and a
-// dark value of it, chosen each frame from the system's appearance
-// (Context.Theme().Dark), so the app follows the setting as it changes.
+// theme is DESIGN.md section 0's colors (Quiet's "Craft" look): one
+// struct, a light and a dark value of it, chosen each frame from the
+// setting or the system's appearance (Context.Theme().Dark).
 type theme struct {
 	dark       bool
 	background ui.Color // the window; the sidebar sits on it
 	surface    ui.Color // the note
-	text       ui.Color // text/primary
-	text2      ui.Color // text/secondary
-	text3      ui.Color // text/tertiary
-	accent     ui.Color
+	raised     ui.Color // menus, the palette, popovers
+	text       ui.Color // text
+	text2      ui.Color // caption: secondary text
+	text3      ui.Color // placeholder: bullets, dimmed punctuation
+	sideText   ui.Color // a sidebar row's label
+	accent     ui.Color // accent, caret, a done task
 	link       ui.Color
+	linkHover  ui.Color
 	tag        ui.Color
-	selection  ui.Color // accent @ 14% light, 18% dark
-	hover      ui.Color // black @ 4% light, white @ 8% dark
+	textSel    ui.Color // selected text
+	selection  ui.Color // chosen blocks
+	hover      ui.Color // row and menu hover; the editing wash
+	sideChosen ui.Color // the sidebar's row of the page shown
 	divider    ui.Color
+	border     ui.Color // a popover's rim
+	codeBg     ui.Color // inline code
+	taskRim    ui.Color // an open task's box
 	doing      ui.Color
 	done       ui.Color
 	canceled   ui.Color
-	highlight  ui.Color // ==text== and ^^text^^: solid, radius 4, padding 2 by 4
-	noteShadow ui.Color
+	highlight  ui.Color // ==text== and ^^text^^
+	shadow     ui.Color // a popover's
 }
 
 var lightTheme = &theme{
-	background: ui.Hex("#FAFAF9"),
+	background: ui.Hex("#EFF0F1"),
 	surface:    ui.Hex("#FFFFFF"),
-	text:       ui.Hex("#18181B"),
-	text2:      ui.Hex("#52525B"),
-	text3:      ui.Hex("#A1A1AA"),
-	accent:     ui.Hex("#4F46E5"),
-	link:       ui.Hex("#2563EB"),
-	tag:        ui.Hex("#0D9488"),
-	selection:  ui.Hex("#4F46E5").Alpha(0.14),
-	hover:      ui.RGBA(0, 0, 0, 0.04),
-	divider:    ui.Hex("#E4E4E7"),
-	doing:      ui.Hex("#D97706"),
-	done:       ui.Hex("#059669"),
-	canceled:   ui.Hex("#F43F5E"),
-	highlight:  ui.Hex("#FEF3C7"),
-	noteShadow: ui.RGBA(0, 0, 0, 0.06),
+	raised:     ui.Hex("#FAFAFA"),
+	text:       ui.Hex("#1F2225"),
+	text2:      ui.Hex("#737477"),
+	text3:      ui.Hex("#9C9FA0"),
+	sideText:   ui.Hex("#1F2225").Alpha(0.85),
+	accent:     ui.Hex("#3A85F7"),
+	link:       ui.Hex("#105592"),
+	linkHover:  ui.Hex("#144571"),
+	tag:        ui.Hex("#008658"),
+	textSel:    ui.Hex("#3A85F7").Alpha(0.24),
+	selection:  ui.Hex("#3A85F7").Alpha(0.14),
+	hover:      ui.RGBA(0, 0, 0, 0.045),
+	sideChosen: ui.RGBA(0, 0, 0, 0.072),
+	divider:    ui.RGBA(0, 0, 0, 0.06),
+	border:     ui.RGBA(0, 0, 0, 0.08),
+	codeBg:     ui.Hex("#F8F8F8"),
+	taskRim:    ui.RGBA(0, 0, 0, 0.22),
+	doing:      ui.Hex("#D97C00"),
+	done:       ui.Hex("#3A85F7"),
+	canceled:   ui.Hex("#CB0424"),
+	highlight:  ui.Hex("#FFF100").Alpha(0.35),
+	shadow:     ui.RGBA(0, 0, 0, 0.10),
 }
 
+// darkTheme: Section 0 fixes the note (#1C1C1C) and the raised surfaces
+// (#2C2C2E); the rest mirrors the light lightness with the vivid colors
+// kept, until Lens's measured values arrive.
 var darkTheme = &theme{
 	dark:       true,
-	background: ui.Hex("#19191C"),
-	surface:    ui.Hex("#222226"),
-	text:       ui.Hex("#F4F4F5"),
-	text2:      ui.Hex("#B4B4BC"),
-	text3:      ui.Hex("#71717A"),
-	accent:     ui.Hex("#818CF8"),
-	link:       ui.Hex("#60A5FA"),
-	tag:        ui.Hex("#2DD4BF"),
-	selection:  ui.Hex("#818CF8").Alpha(0.18),
-	hover:      ui.RGBA(255, 255, 255, 0.08),
-	divider:    ui.Hex("#38383C"),
-	doing:      ui.Hex("#FBBF24"),
-	done:       ui.Hex("#34D399"),
-	canceled:   ui.Hex("#FB7185"),
-	highlight:  ui.Hex("#422006"),
-	noteShadow: ui.RGBA(0, 0, 0, 0.5),
+	background: ui.Hex("#262628"),
+	surface:    ui.Hex("#1C1C1C"),
+	raised:     ui.Hex("#2C2C2E"),
+	text:       ui.Hex("#E6E6E6"),
+	text2:      ui.Hex("#9A9B9E"),
+	text3:      ui.Hex("#6E7072"),
+	sideText:   ui.Hex("#E6E6E6").Alpha(0.85),
+	accent:     ui.Hex("#3A85F7"),
+	link:       ui.Hex("#6CB0F0"),
+	linkHover:  ui.Hex("#94C6F5"),
+	tag:        ui.Hex("#3CC28E"),
+	textSel:    ui.Hex("#3A85F7").Alpha(0.34),
+	selection:  ui.Hex("#3A85F7").Alpha(0.20),
+	hover:      ui.RGBA(255, 255, 255, 0.06),
+	sideChosen: ui.RGBA(255, 255, 255, 0.09),
+	divider:    ui.RGBA(255, 255, 255, 0.08),
+	border:     ui.RGBA(255, 255, 255, 0.10),
+	codeBg:     ui.Hex("#2A2A2A"),
+	taskRim:    ui.RGBA(255, 255, 255, 0.28),
+	doing:      ui.Hex("#F0A030"),
+	done:       ui.Hex("#3A85F7"),
+	canceled:   ui.Hex("#FF5A6E"),
+	highlight:  ui.Hex("#FFD60A").Alpha(0.25),
+	shadow:     ui.RGBA(0, 0, 0, 0.45),
 }
 
 func themeFor(dark bool) *theme {
@@ -70,3 +97,36 @@ func themeFor(dark bool) *theme {
 	}
 	return lightTheme
 }
+
+// textStyle is one step of DESIGN.md section 0's type scale. These are
+// the only sizes Grove draws; TestOneTypeScale holds the rest of app/
+// to them.
+type textStyle struct {
+	size, line float32
+	weight     int
+}
+
+var (
+	tsTitle   = textStyle{34, 44, 700} // a page's title and a journal day's heading, everywhere
+	tsH1      = textStyle{21, 27, 700} // # and the zoomed block's title
+	tsH2      = textStyle{19, 25, 700}
+	tsH3      = textStyle{18, 24, 600}
+	tsBody    = textStyle{15, 22, 400} // block text
+	tsUI      = textStyle{13, 18, 400} // sidebar, menus, breadcrumb, properties, palette
+	tsCaption = textStyle{12, 16, 500} // section labels, counts, reference headers
+	tsMono    = textStyle{13, 20, 400} // code
+)
+
+// typeScale is every style, for the test.
+var typeScale = []textStyle{tsTitle, tsH1, tsH2, tsH3, tsBody, tsUI, tsCaption, tsMono}
+
+// lh is the line height as a multiple of the size, as MyGo takes it.
+func (s textStyle) lh() float32 { return s.line / s.size }
+
+// on gives el the style's size, line height and weight.
+func (s textStyle) on(el ui.Element) ui.Element {
+	return el.FontSize(s.size).LineHeight(s.lh()).FontWeight(s.weight)
+}
+
+// w is the style with another weight (500 for a chosen row, 700 bold).
+func (s textStyle) w(weight int) textStyle { s.weight = weight; return s }

@@ -21,11 +21,17 @@ func (a *app) linkText(c *ui.Context, key, id any, runs []run, size, lh float32)
 	}
 	if drawn >= 0 && drawn < len(runs) {
 		t := runs[drawn].target
-		for k := drawn; k >= 0 && runs[k].target == t; k-- {
+		over := func(k int) { // a link darkens under the pointer (DESIGN.md section 0)
 			runs[k].span.Underline = true
+			if runs[k].kind == tokLink {
+				runs[k].span.Color = a.th.linkHover
+			}
+		}
+		for k := drawn; k >= 0 && runs[k].target == t; k-- {
+			over(k)
 		}
 		for k := drawn + 1; k < len(runs) && runs[k].target == t; k++ {
-			runs[k].span.Underline = true
+			over(k)
 		}
 	}
 	el = ui.RichText(c.Key(key), spansOf(runs)...).Font(fontText).FontSize(size).LineHeight(lh)

@@ -166,9 +166,9 @@ func TestADayHeadingOpensTheDayAndJournalGoesBack(t *testing.T) {
 	if h.a.journal {
 		t.Fatal("still the journal")
 	}
-	h.click("Today")
+	h.click("Journals")
 	if !h.a.journal {
-		t.Fatal("Today did not open the journal")
+		t.Fatal("Journals did not open the journal")
 	}
 	h.shown("Monday Nov 30th, 2026")
 }
@@ -181,7 +181,7 @@ func TestADayShowsItsLinkedReferences(t *testing.T) {
 		"journals/2026_11_29.md": "- plan for [[Nov 30th, 2026]]\n",
 		"pages/Beta.md":          "- due [[Nov 30th, 2026]]\n",
 	})
-	h.shown("today", "1 LINKED REFERENCE", "Beta", "due [[Nov 30th, 2026]]", "plan for [[Nov 30th, 2026]]")
+	h.shown("today", "1 linked reference", "Beta", "due [[Nov 30th, 2026]]", "plan for [[Nov 30th, 2026]]")
 	day, _ := h.tt.Find("Monday Nov 30th, 2026")
 	ref, _ := h.tt.Find("due [[Nov 30th, 2026]]")
 	next, _ := h.tt.Find("Sunday Nov 29th, 2026")

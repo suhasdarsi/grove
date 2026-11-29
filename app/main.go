@@ -42,10 +42,11 @@ func main() {
 	a.setRecentFile()
 	s := &shell{a: a}
 	mygo.App.WhenReady(func() {
+		width, height := windowSize()
 		w := mygo.NewWindow(mygo.WindowOptions{
 			Title:     "Grove",
-			Width:     1100,
-			Height:    760,
+			Width:     width,
+			Height:    height,
 			MinWidth:  640,
 			MinHeight: 400,
 			StateKey:  "main",
@@ -57,6 +58,16 @@ func main() {
 		log.Fatal(err)
 	}
 	s.a.shutdown()
+}
+
+// windowSize is the first window's size: 1100 by 760, or GROVE_WINDOW
+// ("2560x1300"), which the e2e run uses for its wide screenshot.
+func windowSize() (int, int) {
+	var w, h int
+	if n, _ := fmt.Sscanf(os.Getenv("GROVE_WINDOW"), "%dx%d", &w, &h); n == 2 && w >= 640 && h >= 400 {
+		return w, h
+	}
+	return 1100, 760
 }
 
 // setRecentFile points the recent pages at the graph's own list, kept

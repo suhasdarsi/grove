@@ -181,7 +181,7 @@ func (a *app) refsLabel(c *ui.Context, it item) {
 	}
 	col := ui.Column(c).Padding(top, rowRight, 8, 64).Gap(8)
 	col.Children(func() {
-		t := ui.Text(c, strings.ToUpper(label)).FontSize(12).FontWeight(500).LetterSpacing(0.48).TextColor(th.text2)
+		t := tsCaption.on(ui.Text(c, label)).TextColor(th.text2)
 		if it.kind == itemUnlinked {
 			t.Cursor(ui.CursorPointer)
 			if t.Hovered() {
@@ -206,7 +206,7 @@ func plural(n int, s string) string {
 // refPage names a page in the references, in link color; clicking it
 // opens the page.
 func (a *app) refPage(c *ui.Context, p *pageState) {
-	t := ui.Text(c, p.name).FontSize(14).FontWeight(500).LineHeight(1.4).TextColor(a.th.link).
+	t := tsUI.w(500).on(ui.Text(c, p.name)).TextColor(a.th.link).
 		Padding(16, rowRight, 4, 64).Cursor(ui.CursorPointer).
 		Label("From " + p.name)
 	if t.Clicked() {

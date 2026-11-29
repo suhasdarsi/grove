@@ -35,16 +35,16 @@ func TestTheSidebarHasJournalFavoritesRecentAndAllPages(t *testing.T) {
 	})
 	h.tt.Frame()
 	got := strings.Join(sideLabels(h), "|")
-	if got != "JOURNAL|Today|FAVORITES|b|RECENT|a|ALL PAGES|a|b" {
+	if got != "Journals|Favorites|b|Recent|a|All pages|a|b" {
 		t.Fatalf("sidebar %q", got)
 	}
-	h.shown("JOURNAL", "FAVORITES", "RECENT", "ALL PAGES")
+	h.shown("Journals", "Favorites", "Recent", "All pages")
 }
 
 func TestEmptySectionsAreLeftOut(t *testing.T) {
 	h := open(t, "", map[string]string{"pages/a.md": "- in a\n"})
 	h.tt.Frame()
-	if got := strings.Join(sideLabels(h), "|"); got != "JOURNAL|Today|ALL PAGES|a" {
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|All pages|a" {
 		t.Fatalf("sidebar %q", got)
 	}
 }
@@ -66,7 +66,7 @@ func TestTheStarMakesAFavoriteInConfigEdn(t *testing.T) {
 	if string(data) != want {
 		t.Fatalf("config.edn:\ngot:  %q\nwant: %q", data, want)
 	}
-	if !strings.Contains(strings.Join(sideLabels(h), "|"), "FAVORITES|a|") {
+	if !strings.Contains(strings.Join(sideLabels(h), "|"), "Favorites|a|") {
 		t.Fatalf("sidebar %q", sideLabels(h))
 	}
 	if err := h.tt.Click("Remove from favorites"); err != nil {
@@ -103,7 +103,7 @@ func TestCmdBackslashAndTLToggleTheSidebar(t *testing.T) {
 	h.tt.Frame()
 	h.key(ui.Cmd, ui.KeyBackslash)
 	h.tt.Frame()
-	if !h.a.sideHidden || h.tt.HasText("ALL PAGES") {
+	if !h.a.sideHidden || h.tt.HasText("All pages") {
 		t.Fatal("Cmd+\\ did not hide the sidebar")
 	}
 	h.shown("Show sidebar")
@@ -184,7 +184,7 @@ func TestCmdKOpensThePaletteFocused(t *testing.T) {
 		t.Fatal("no input")
 	}
 	_ = box
-	h.shown("Search ⌘K")
+	h.shown("Search")
 }
 
 func TestThePaletteRanksPagesThenBlocksAndBoldsMatches(t *testing.T) {
@@ -192,7 +192,7 @@ func TestThePaletteRanksPagesThenBlocksAndBoldsMatches(t *testing.T) {
 	h.tt.Type("apple")
 	h.tt.Frame()
 	got := strings.Join(palNames(h), "|")
-	want := "PAGES|apple|pineapple|BLOCKS|a tree, like apple wood (maple)"
+	want := "Pages|apple|pineapple|Blocks|a tree, like apple wood (maple)"
 	if got != want {
 		t.Fatalf("items\ngot:  %q\nwant: %q", got, want)
 	}
@@ -212,7 +212,7 @@ func TestThePaletteMatchesCharactersInOrder(t *testing.T) {
 	h.tt.Type("pnp")
 	h.tt.Frame()
 	got := strings.Join(palNames(h), "|")
-	if got != "PAGES|pineapple|Create page pnp" {
+	if got != "Pages|pineapple|Create page pnp" {
 		t.Fatalf("items %q", got)
 	}
 }
@@ -235,7 +235,7 @@ func TestEnterOnABlockZoomsToIt(t *testing.T) {
 	h := searching(t)
 	h.tt.Type("spiky")
 	h.tt.Frame()
-	if got := strings.Join(palNames(h), "|"); got != "PAGES|Create page spiky|BLOCKS|spiky (pineapple)" {
+	if got := strings.Join(palNames(h), "|"); got != "Pages|Create page spiky|Blocks|spiky (pineapple)" {
 		t.Fatalf("items %q", got)
 	}
 	h.key(0, ui.KeyDown)
@@ -251,7 +251,7 @@ func TestCreatePageOpensANewPageWrittenOnFirstEdit(t *testing.T) {
 	h := searching(t)
 	h.tt.Type("Banana bread")
 	h.tt.Frame()
-	if got := strings.Join(palNames(h), "|"); got != "PAGES|Create page Banana bread" {
+	if got := strings.Join(palNames(h), "|"); got != "Pages|Create page Banana bread" {
 		t.Fatalf("items %q", got)
 	}
 	h.shown("Create page ", "Banana bread")
@@ -316,7 +316,7 @@ func TestPagesAddedChangedAndRemovedOutsideShowUp(t *testing.T) {
 	h.tt.Advance(2 * pollEvery)
 	h.tt.Frame()
 	got := strings.Join(sideLabels(h), "|")
-	if !strings.HasSuffix(got, "ALL PAGES|b|c|new one") {
+	if !strings.HasSuffix(got, "All pages|b|c|new one") {
 		t.Fatalf("sidebar %q", got)
 	}
 	if b := h.a.g.find("b"); b == nil || !b.exists || b.doc.Blocks[0].Content != "b came from elsewhere" {
@@ -354,7 +354,7 @@ func TestConfigFavoritesChangedOutsideShowUp(t *testing.T) {
 	os.Chtimes(path, future, future)
 	h.tt.Advance(2 * pollEvery)
 	h.tt.Frame()
-	if got := strings.Join(sideLabels(h), "|"); !strings.Contains(got, "FAVORITES|a") {
+	if got := strings.Join(sideLabels(h), "|"); !strings.Contains(got, "Favorites|a") {
 		t.Fatalf("sidebar %q", got)
 	}
 }
@@ -368,7 +368,7 @@ func TestTheSidebarBuildsOnlyTheRowsInView(t *testing.T) {
 	}
 	h := open(t, "pages/page 0000.md", files)
 	h.tt.Frame()
-	if n := len(h.a.sideItems()); n != 2005 { // JOURNAL, Today, RECENT, one, ALL PAGES and 2,000
+	if n := len(h.a.sideItems()); n != 2004 { // Journals, Recent, one, All pages and 2,000
 		t.Fatalf("%d items", n)
 	}
 	first, last := h.a.sideList.Visible()

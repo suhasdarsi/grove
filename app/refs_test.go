@@ -34,7 +34,7 @@ func (h *harness) refRows() []string {
 func TestLinkedReferencesAreGroupedByPage(t *testing.T) {
 	h := gardening(t)
 	h.tt.Frame()
-	h.shown("3 LINKED REFERENCES", "UNLINKED REFERENCES")
+	h.shown("3 linked references", "Unlinked references")
 	got := strings.Join(h.refRows(), " | ")
 	want := "Nov 29th, 2026: [[Gardening]] daily | apples: see [[gardening]] | apples: child under it | bees: #Gardening here | bees: [[Gardening]] again, inside"
 	if got != want {
@@ -48,10 +48,10 @@ func TestLinkedReferencesAreGroupedByPage(t *testing.T) {
 	if !(j.Y < ap.Y && ap.Y < be.Y) || j.H == 0 {
 		t.Fatalf("groups at %v %v %v", j, ap, be)
 	}
-	// Drawn small: 14px at 1.5.
+	// In body type.
 	box, _ := h.tt.Find("child under it")
-	if box.H != 21 {
-		t.Fatalf("reference text %v, want 21 tall", box)
+	if box.H != tsBody.line {
+		t.Fatalf("reference text %v, want %v tall", box, tsBody.line)
 	}
 }
 
@@ -86,7 +86,7 @@ func TestAReferenceEditedOutStaysWhileEdited(t *testing.T) {
 	if got := strings.Join(h.refRows(), " | "); !strings.Contains(got, "apples: see nothing") {
 		t.Fatalf("the block went away while edited: %s", got)
 	}
-	h.shown("2 LINKED REFERENCES")
+	h.shown("2 linked references")
 	// Shown again, it is gone.
 	h.a.stopEditing()
 	h.click("apples")
@@ -132,22 +132,22 @@ func TestUnlinkedReferencesOpenWhenClicked(t *testing.T) {
 	h := gardening(t)
 	h.tt.Frame()
 	h.notShown("all about gardening tips")
-	h.click("UNLINKED REFERENCES")
-	h.shown("1 UNLINKED REFERENCE", "all about gardening tips")
+	h.click("Unlinked references")
+	h.shown("1 unlinked reference", "all about gardening tips")
 	if got := strings.Join(h.refRows(), " | "); !strings.HasSuffix(got, "cider: all about gardening tips") {
 		t.Fatalf("references %s", got)
 	}
 	h.editAt("all about gardening tips", 0)
 	h.tt.Type("Read ")
 	h.wantFileOf("pages/cider.md", "- Read all about gardening tips\n")
-	h.click("1 UNLINKED REFERENCE")
+	h.click("1 unlinked reference")
 	h.notShown("Read all about gardening tips")
 }
 
 func TestReferencesFollowChangesToOtherPages(t *testing.T) {
 	h := gardening(t)
 	h.tt.Frame()
-	h.shown("3 LINKED REFERENCES")
+	h.shown("3 linked references")
 	c := h.a.g.find("cider")
 	if err := core.ApplyOps(c.doc, []core.Op{{Op: "set_content", At: []int{0}, Content: "now [[Gardening]] cider"}}); err != nil {
 		t.Fatal(err)
@@ -155,7 +155,7 @@ func TestReferencesFollowChangesToOtherPages(t *testing.T) {
 	h.a.markDirty(c)
 	h.a.save(c)
 	h.tt.Frame()
-	h.shown("4 LINKED REFERENCES")
+	h.shown("4 linked references")
 }
 
 func TestAReferencePageNameOpensIt(t *testing.T) {
@@ -169,9 +169,9 @@ func TestAReferencePageNameOpensIt(t *testing.T) {
 func TestAPageWithNoReferencesShowsOnlyTheUnlinkedSection(t *testing.T) {
 	h := links(t, "- nothing links here\n", nil)
 	h.tt.Frame()
-	h.shown("UNLINKED REFERENCES")
+	h.shown("Unlinked references")
 	for _, s := range h.tt.Texts() {
-		if strings.Contains(s, "LINKED REFERENCE") && !strings.Contains(s, "UNLINKED") {
+		if strings.Contains(s, "linked reference") && !strings.Contains(strings.ToLower(s), "unlinked") {
 			t.Fatalf("label %q on a page nothing links to", s)
 		}
 	}

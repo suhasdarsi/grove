@@ -11,8 +11,8 @@ import (
 	"grove/core"
 )
 
-// The sidebar's sections (DESIGN.md section 5): Journal, Favorites,
-// Recent and All pages, each under an 11px uppercase label. It is a
+// The sidebar (DESIGN.md sections 0 and 5): the Journals row, then
+// Favorites, Recent and All pages, each under a caption label. It is a
 // virtualized list: a graph of thousands of pages builds only the rows
 // in view.
 const (
@@ -39,20 +39,20 @@ func (a *app) sideItems() []sideItem {
 		return a.side
 	}
 	a.sideKey = key
-	items := []sideItem{{kind: sideLabel, label: "JOURNAL"}, {kind: sideJournal, label: "Today"}}
+	items := []sideItem{{kind: sideJournal, label: "Journals"}}
 	if len(a.favorites) > 0 {
-		items = append(items, sideItem{kind: sideLabel, label: "FAVORITES"})
+		items = append(items, sideItem{kind: sideLabel, label: "Favorites"})
 		for _, n := range a.favorites {
 			items = append(items, sideItem{kind: sideFavorite, label: n})
 		}
 	}
 	if len(a.recent) > 0 {
-		items = append(items, sideItem{kind: sideLabel, label: "RECENT"})
+		items = append(items, sideItem{kind: sideLabel, label: "Recent"})
 		for _, n := range a.recent {
 			items = append(items, sideItem{kind: sideRecent, label: n})
 		}
 	}
-	items = append(items, sideItem{kind: sideLabel, label: "ALL PAGES"})
+	items = append(items, sideItem{kind: sideLabel, label: "All pages"})
 	for _, p := range a.fileList() {
 		if !p.journal() {
 			items = append(items, sideItem{kind: sidePage, p: p})
@@ -107,10 +107,10 @@ func (a *app) sidebar(c *ui.Context) {
 			it := items[i]
 			first := i == 0
 			last := i == len(items)-1
-			ui.Column(c).Padding(pick(first, float32(48), 0), 12, pick(last, float32(24), 0), 12).Children(func() {
+			// the first row's middle on the header row's
+			ui.Column(c).Padding(pick(first, float32((headerH-28)/2), 0), 12, pick(last, float32(24), 0), 12).Children(func() {
 				if it.kind == sideLabel {
-					ui.Text(c, it.label).FontSize(11).FontWeight(500).LetterSpacing(0.44).LineHeight(1.4).
-						TextColor(a.th.text3).Padding(pick(first, float32(0), 16), 12, 6, 12)
+					tsCaption.on(ui.Text(c, it.label)).TextColor(a.th.text3).Padding(18, 10, 6, 10)
 					return
 				}
 				a.sideRow(c, it, i == mark)
@@ -119,8 +119,9 @@ func (a *app) sidebar(c *ui.Context) {
 	})
 }
 
-// sideRow is one row: 28 tall at 13px, a hover wash, the page shown in
-// accent on a selection wash. A page row shows, on hover, the star that
+// sideRow is one row: 28 tall, a 16px icon and the label in ui type, a
+// hover wash, the page shown on a neutral wash with its label in text
+// color at 500. A page row shows, on hover, the star that
 // makes it a favorite or not. Only the marked row (the first showing the
 // page) gets the selection; a repeat of it lower down looks like any row.
 func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
@@ -140,19 +141,20 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		}
 		current = !a.journal && p != nil && p == a.shown
 	}
-	r := ui.Row(c).Height(28).PaddingX(12).AlignItems(ui.Center).Radius(8).Gap(6).Transition(hoverMotion)
-	t, w := th.text2, 400
+	r := ui.Row(c).Height(28).PaddingX(10).AlignItems(ui.Center).Radius(6).Gap(8).Transition(hoverMotion)
+	t, w := th.sideText, tsUI.weight
 	hovered := r.Hovered()
 	switch {
 	case current && marked:
-		r.Background(th.selection)
-		t, w = th.accent, 500
+		r.Background(th.sideChosen)
+		t, w = th.text, 500
 	case hovered:
 		r.Background(th.hover)
 	}
 	starClicked := false
 	r.Children(func() {
-		ui.Text(c, name).FontSize(13).FontWeight(w).LineHeight(1.4).TextColor(t).NoWrap().Ellipsis("…").Grow(1)
+		iconEl(c, sideIcons[it.kind], pick(current && marked, th.text, th.text2))
+		tsUI.w(w).on(ui.Text(c, name)).TextColor(t).NoWrap().Ellipsis("…").Grow(1)
 		if it.kind == sideJournal {
 			return
 		}
@@ -189,6 +191,9 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		}
 	}
 }
+
+// sideIcons is each kind of row's icon.
+var sideIcons = map[uint8]string{sideJournal: "calendar-days", sideFavorite: "star", sideRecent: "clock", sidePage: "file-text"}
 
 // drawStar draws a five-pointed star in rc, filled or as an outline.
 func drawStar(p *ui.Painter, rc ui.Rect, col ui.Color, filled bool) {
@@ -334,49 +339,41 @@ func (a *app) navKeys(c *ui.Context) {
 	}
 }
 
-// chordKeys are the keys that work while no text has the keyboard:
-// Logseq's "t l" toggles the sidebar.
+// chordKeys are the keys that work while no text has the keyboard,
+// Logseq's: "t l" toggles the sidebar, "g j" opens the journal, "g p"
+// and "g n" the day before and after the one shown (today's, off a day).
 func (a *app) chordKeys(c *ui.Context, el ui.Element) {
 	now := c.Now()
+	soon := func(t time.Time) bool { return !t.IsZero() && now.Sub(t) <= chordWindow }
 	switch {
 	case el.Shortcut(0, ui.KeyT):
-		a.chordT = now
+		a.chordT, a.chordG = now, time.Time{}
+	case el.Shortcut(0, ui.KeyG):
+		a.chordG, a.chordT = now, time.Time{}
 	case el.Shortcut(0, ui.KeyL):
-		if !a.chordT.IsZero() && now.Sub(a.chordT) <= chordWindow {
+		if soon(a.chordT) {
 			a.sideHidden = !a.sideHidden
 		}
-		a.chordT = time.Time{}
-	}
-}
-
-// controls are the window's standing controls, text only, over the
-// note: the sidebar toggle at its top left, "Search ⌘K" and "Settings"
-// at the top right.
-func (a *app) controls(c *ui.Context) {
-	th := a.th
-	ui.Overlay(c, func() {
-		ghost := func(key, label string) ui.Element {
-			t := ui.Text(c.Key(key), label).FontSize(12).LineHeight(1.4).Padding(4, 8).Radius(6).
-				Cursor(ui.CursorPointer)
-			if t.Hovered() {
-				t.TextColor(th.text2).Background(th.hover)
+		a.chordT, a.chordG = time.Time{}, time.Time{}
+	default:
+		var step int
+		switch {
+		case el.Shortcut(0, ui.KeyJ):
+			step = 2
+		case el.Shortcut(0, ui.KeyP):
+			step = -1
+		case el.Shortcut(0, ui.KeyN):
+			step = 1
+		default:
+			return
+		}
+		if soon(a.chordG) {
+			if step == 2 {
+				a.navigate(place{journal: true})
 			} else {
-				t.TextColor(th.text3)
+				a.stepDay(step)
 			}
-			return t
 		}
-		ui.Row(c).Absolute().Top(10).Right(16).Gap(2).Children(func() {
-			if ghost("search", "Search ⌘K").Clicked() {
-				a.openPalette()
-			}
-			if ghost("settings", "Settings").Clicked() {
-				a.settingsOpen = !a.settingsOpen
-			}
-		})
-		side := ghost("sidebar", pick(a.sideHidden, "Show sidebar", "Hide sidebar")).Absolute().Top(10).
-			Left(pick(a.sideHidden, float32(12), sidebarW+12))
-		if side.Clicked() {
-			a.sideHidden = !a.sideHidden
-		}
-	})
+		a.chordT, a.chordG = time.Time{}, time.Time{}
+	}
 }

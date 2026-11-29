@@ -68,7 +68,7 @@ func (r *running) errLines() []string {
 
 // open launches the app on graph, with HOME in a temporary folder, and
 // waits for a tree that shows ready.
-func open(t *testing.T, graph, ready string) *running {
+func open(t *testing.T, graph, ready string, env ...string) *running {
 	t.Helper()
 	bin := grove(t)
 	home := t.TempDir()
@@ -86,6 +86,7 @@ func open(t *testing.T, graph, ready string) *running {
 		"MYGO_AUTOMATION="+sock,
 		"GROVE_TIMING=1",
 	)
+	cmd.Env = append(cmd.Env, env...)
 	pipe, err := cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)

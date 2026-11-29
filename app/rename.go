@@ -122,10 +122,7 @@ func (a *app) undoRename() bool {
 func (a *app) title(c *ui.Context) {
 	th := a.th
 	if !a.titleEdit {
-		t := ui.Text(c.Key("title"), a.shown.name).FontSize(28).FontWeight(600).LineHeight(1.25).TextColor(th.text)
-		if a.shown.journal() {
-			return
-		}
+		t := tsTitle.on(ui.Text(c.Key("title"), a.shown.name)).TextColor(th.text)
 		t.Cursor(ui.CursorText)
 		if t.Clicked() {
 			if a.editing != nil {
@@ -138,8 +135,8 @@ func (a *app) title(c *ui.Context) {
 		return
 	}
 	in := ui.TextInputBase(c.Key("title edit"), &a.titleText).Bind(&a.titleRef).Label("title").
-		Font(fontText).FontSize(28).FontWeight(600).LineHeight(1.25).
-		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.selection).
+		Font(fontText).FontSize(tsTitle.size).LineHeight(tsTitle.lh()).FontWeight(tsTitle.weight).
+		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).
 		OnTextKey(func(k ui.TextKey) bool {
 			switch {
 			case k.Key == ui.KeyEnter && k.Mods == 0:

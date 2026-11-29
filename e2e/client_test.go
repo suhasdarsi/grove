@@ -137,6 +137,24 @@ func (w *win) find(label string, note bool) node {
 	return n
 }
 
+// title waits for the page title with the label: the header row's crumb
+// has the same label, one line of UI text high.
+func (w *win) title(label string) node {
+	w.t.Helper()
+	n, ok := w.wait(func(nodes []node) (node, bool) {
+		for _, n := range nodes {
+			if n.Label == label && n.Bounds.Height >= 40 {
+				return n, true
+			}
+		}
+		return node{}, false
+	})
+	if !ok {
+		w.t.Fatalf("no title %q; labels %q", label, w.labels())
+	}
+	return n
+}
+
 func (w *win) gone(label string) {
 	w.t.Helper()
 	if _, ok := w.wait(func(nodes []node) (node, bool) {

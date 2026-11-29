@@ -38,8 +38,17 @@ func (h *harness) retitle(old, name string, key ui.Key) {
 // clickTitle clicks the page's title: 48 from the note's top, 64 from its
 // left (DESIGN.md section 4); the sidebar lists the same name.
 func (h *harness) clickTitle() {
-	h.tt.ClickAt(sidebarW+64+12, 48+17)
+	h.tt.ClickAt(columnLeft(h)+12, headerH+24+tsTitle.line/2)
 	h.tt.Frame()
+}
+
+// columnLeft is the content column's left edge: the note's item,
+// centered, plus its gutter.
+func columnLeft(h *harness) float32 {
+	w := float32(h.tt.Image().Bounds().Dx())
+	note := w - pick(h.a.sideHidden, 0, float32(sidebarW))
+	item := min(note, itemMaxW)
+	return w - note + (note-item)/2 + colLeft
 }
 
 func (h *harness) exists(rel string) bool {
@@ -57,7 +66,7 @@ func TestRenamingFromTheTitleMovesTheFileAndEveryLink(t *testing.T) {
 	h.wantFileOf("pages/New name.md", "- the page body\n")
 	h.wantFileOf("pages/a.md", "- see [[New name]] and #[[New name]]\n")
 	h.wantFileOf("pages/b.md", "- `[[Old name]]` in code stays\n- plain Old name stays\n")
-	h.shown("1 LINKED REFERENCE", "New name")
+	h.shown("1 linked reference", "New name")
 	if h.a.g.find("old name") != nil {
 		t.Fatal("the old name is still a page")
 	}

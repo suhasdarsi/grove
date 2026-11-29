@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -49,19 +50,34 @@ func TestShots(t *testing.T) {
 		"pages/Release Plan.md":    "- M2: the editor.\n",
 		"journals/2026_11_30.md":   "- Shot the M2 screenshots.\n",
 	}
+	// Each shot in light, as name.png, and in dark, as name-dark.png
+	// ("light" makes light.png and dark.png).
 	shot := func(name string, setup func(h *harness)) {
-		h := open(t, "pages/Grove.md", files)
-		h.tt.SetScale(2)
-		setup(h)
-		h.tt.Frame()
-		f, err := os.Create(filepath.Join(out, name+".png"))
-		if err != nil {
-			t.Fatal(err)
+		for _, dark := range []bool{false, true} {
+			h := open(t, "pages/Grove.md", files)
+			h.a.clock = func() time.Time { return time.Date(2026, 11, 30, 10, 0, 0, 0, time.Local) }
+			h.tt.SetScale(2)
+			h.tt.SetDark(dark)
+			h.tt.Frame()
+			setup(h)
+			h.tt.Frame()
+			h.tt.Advance(300 * time.Millisecond)
+			file := name
+			switch {
+			case dark && name == "light":
+				file = "dark"
+			case dark:
+				file += "-dark"
+			}
+			f, err := os.Create(filepath.Join(out, file+".png"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := png.Encode(f, h.tt.Image()); err != nil {
+				t.Fatal(err)
+			}
+			f.Close()
 		}
-		if err := png.Encode(f, h.tt.Image()); err != nil {
-			t.Fatal(err)
-		}
-		f.Close()
 	}
 	find := func(h *harness, prefix string) {
 		h.a.flatten()
@@ -75,7 +91,7 @@ func TestShots(t *testing.T) {
 		t.Fatalf("no block %q", prefix)
 	}
 	shot("light", func(h *harness) {})
-	shot("dark", func(h *harness) { h.tt.SetDark(true) })
+	shot("wide", func(h *harness) { h.tt.SetSize(1440, 860) })
 	shot("nested", func(h *harness) {
 		find(h, "Research")
 		h.key(ui.Cmd, ui.KeyPeriod)
@@ -93,7 +109,6 @@ func TestShots(t *testing.T) {
 		find(h, "Prior art")
 		h.key(0, ui.KeyEscape)
 		h.key(0, ui.KeyEscape)
-		h.tt.SetDark(true)
 	})
 	shot("collapsed", func(h *harness) {
 		find(h, "Grove ships")
@@ -112,4 +127,12 @@ func TestShots(t *testing.T) {
 		h.key(ui.Shift, ui.KeyDown)
 	})
 	shot("zoomed", func(h *harness) { find(h, "Logseq's file format"); h.key(ui.Cmd, ui.KeyPeriod) })
+	shot("journal", func(h *harness) { h.a.navigate(place{journal: true}) })
+	shot("day", func(h *harness) { h.a.goDay("2026-11-30") })
+	shot("calendar", func(h *harness) {
+		h.a.goDay("2026-11-30")
+		h.tt.Frame()
+		h.click("Calendar")
+	})
+	shot("menu", func(h *harness) { h.click("More") })
 }

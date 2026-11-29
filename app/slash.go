@@ -168,16 +168,18 @@ func applySlash(text string, start, caret int, cmd string, now time.Time, dayNam
 	return s, runeLen(s[:at]), reopen
 }
 
-// slashGlyph is the 16px mark of a command: its first letters, in mono.
+// slashIcons is each command's 16px icon.
+var slashIcons = map[string]string{
+	"TODO": "square", "DOING": "circle-dot-dashed", "DONE": "square-check-big",
+	"Priority A": "flag", "Priority B": "flag", "Priority C": "flag",
+	"Page reference": "brackets", "Block reference": "link",
+	"Today": "calendar", "Tomorrow": "calendar-arrow-up", "Yesterday": "calendar-arrow-down",
+	"Heading 1": "heading-1", "Heading 2": "heading-2", "Heading 3": "heading-3", "Code block": "code", "Quote": "quote",
+}
+
+// slashGlyph is a command's icon.
 func slashGlyph(c *ui.Context, th *theme, name string) {
-	g := map[string]string{
-		"TODO": "☐", "DOING": "◐", "DONE": "☑", "Priority A": "A", "Priority B": "B", "Priority C": "C",
-		"Page reference": "[[", "Block reference": "((", "Today": "D", "Tomorrow": "D+", "Yesterday": "D-",
-		"Heading 1": "H1", "Heading 2": "H2", "Heading 3": "H3", "Code block": "{}", "Quote": "❝",
-	}[name]
-	ui.Box(c.Key("glyph")).Size(16, 16).Shrink(0).Children(func() {
-		ui.Text(c, g).Font(fontMono).FontSize(10).TextColor(th.text3).NoWrap()
-	})
+	iconEl(c.Key("glyph"), slashIcons[name], th.text2)
 }
 
 // dayName is the name of t's journal page.

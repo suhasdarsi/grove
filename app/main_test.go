@@ -144,7 +144,8 @@ func (h *harness) notShown(texts ...string) {
 
 // chrome is the window's own words, which hold no page's text.
 var chrome = map[string]bool{
-	"Search ⌘K": true, "Hide sidebar": true, "Show sidebar": true,
+	"Hide sidebar": true, "Show sidebar": true, "Back": true, "Forward": true, "Search": true, "More": true,
+	"Calendar": true, "Unlinked references": true, "Journals": true, "Favorites": true, "Recent": true, "All pages": true,
 	"Add to favorites": true, "Remove from favorites": true,
 }
 
@@ -223,7 +224,7 @@ func TestPageListOpensAnotherPageSavingThisOne(t *testing.T) {
 		"journals/2026_11_30.md": "- today\n",
 		"journals/2026_11_29.md": "- yesterday\n",
 	})
-	h.shown("ALL PAGES", "a", "b", "x/y", "in a")
+	h.shown("All pages", "a", "b", "x/y", "in a")
 	var names []string
 	for _, p := range h.a.g.files() {
 		names = append(names, p.name)
@@ -885,7 +886,7 @@ func TestRestSpansStyleEveryInlineKind(t *testing.T) {
 		t.Errorf("block ref %+v", got["ref text"])
 	}
 	done := restSpans("DONE ship", th, nil)
-	if len(done) != 1 || done[0].Text != "ship" || !done[0].Strikethrough || done[0].Color != th.text3 {
+	if len(done) != 1 || done[0].Text != "ship" || !done[0].Strikethrough || done[0].Color != th.text.Alpha(0.5) {
 		t.Errorf("DONE %+v", done)
 	}
 	doing := restSpans("DOING ship", th, nil)
@@ -944,7 +945,7 @@ func TestThemeFollowsTheSystem(t *testing.T) {
 		c := img.RGBAAt(5, 5) // the sidebar, on background
 		return [3]uint8{c.R, c.G, c.B}
 	}
-	if got := px(); got != [3]uint8{0xFA, 0xFA, 0xF9} {
+	if got := px(); got != [3]uint8{0xEF, 0xF0, 0xF1} {
 		t.Fatalf("light background %x", got)
 	}
 	h.tt.SetDark(true)
@@ -952,7 +953,7 @@ func TestThemeFollowsTheSystem(t *testing.T) {
 	if h.a.th != darkTheme {
 		t.Fatal("not dark")
 	}
-	if got := px(); got != [3]uint8{0x19, 0x19, 0x1C} {
+	if got := px(); got != [3]uint8{0x26, 0x26, 0x28} {
 		t.Fatalf("dark background %x", got)
 	}
 }

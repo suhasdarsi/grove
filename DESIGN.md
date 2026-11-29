@@ -4,6 +4,77 @@ Written by Lens (design), 2026-11-29, from Quiet (github.com/s1dashu/quiet-md)
 and Logseq. Kept by Orbit. Values here are decisions, not suggestions; a value
 that MyGo cannot draw is raised, not quietly replaced.
 
+## 0. Revision 2 (2026-11-30): the owner's review. This section wins over everything below.
+
+The owner used the app on a large screen and found it unpolished. Quiet's own
+values, read from its source (`src/theme.rs`, `assets/themes/craft.css`) and
+its window on the owner's Mac, replace the invented palette in section 2.
+Grove stays an outliner: take Quiet's look, not its features.
+
+**Layout**
+- The content column is **centered** in the note pane, 820 wide at most
+  (Quiet's page width). Title, properties, outline, references and every
+  journal day share that one column and its left edge. Never left-aligned
+  with empty space on the right.
+- Sidebar 280 wide (min 240), on the window color.
+- A slim header row over the note, no fill and no line: back and forward,
+  then the breadcrumb (13px, caption color, the current page in text color)
+  on the left; search and a "more" menu as icons on the right.
+- Sidebar rows and menu rows carry a 16px line icon before the label.
+
+**Type: one scale, used everywhere. No other sizes.**
+
+| Style | Size / line | Weight | Used for |
+|---|---|---|---|
+| title | 34 / 44 | 700 | a page's title AND a journal day's heading, in the journal feed and on the day's own page: the same style in both places |
+| h1, h2, h3 | 21/27, 19/25, 18/24 | 700, 700, 600 | `#`, `##`, `###` blocks; the zoomed block's title is h1 |
+| body | 15 / 22 | 400 (bold 700) | block text |
+| ui | 13 / 18 | 400 (500 selected) | sidebar rows, menus, breadcrumb, properties, palette rows |
+| caption | 12 / 16 | 500 | section labels, counts, reference headers |
+| mono | 13 / 20 | 400 | code |
+
+Font: the system font (SF Pro on macOS) as Quiet does, if MyGo can use it;
+otherwise Inter. Mono: the system mono, else JetBrains Mono.
+
+**Color, light** (Quiet's "Craft" look)
+
+| Token | Value |
+|---|---|
+| window, sidebar | `#EFF0F1` |
+| note | `#FFFFFF` |
+| text | `#1F2225` |
+| caption (secondary) | `#737477` |
+| placeholder (tertiary: bullets, dimmed punctuation) | `#9C9FA0` |
+| accent, caret, checked task | `#3A85F7` |
+| link | `#105592`, hover `#144571` |
+| tag | `#008658` |
+| text selection | accent @ 24% |
+| editing wash | black @ 4.5% |
+| chosen blocks | accent @ 14% |
+| row hover, menu hover | black @ 4.5% |
+| sidebar row chosen | black @ 7.2%, label in text color (not accent) |
+| sidebar label | text @ 85% |
+| divider | black @ 6%; border black @ 8% |
+| popover | `#FAFAFA`, border black @ 8%, radius 12, soft shadow |
+| inline code | `#F8F8F8` with a `#E2E3E3` rim, radius 3 |
+| highlight | `#FFF100` @ 35% |
+| task box | 17px, radius 5, rim black @ 22%; DONE filled accent with a white check, its text at 50% struck through |
+| doing / canceled | `#D97C00` / `#CB0424` |
+
+**Color, dark**: note `#1C1C1C`, window and sidebar a step apart from it as
+in Quiet's window, raised surfaces (menus, palette) `#2C2C2E`; text
+`#E6E6E6`-range; every other color is the light one with its lightness
+mirrored, vivid colors kept (accent stays `#3A85F7`-like). Lens sets the
+exact values.
+
+**Journal navigation**
+- "Journals" in the sidebar opens the feed: today first, earlier days below,
+  loading on scroll.
+- A day's own page has previous-day and next-day arrows beside its title
+  (keys `g p` and `g n`, as Logseq), and the date opens a small month
+  calendar to jump to any day; days with notes are marked.
+- "Today" (`g j` goes to journals) always returns to today.
+
 ## 1. Feeling
 
 Grove should feel like writing in a quiet room with nothing between you and
