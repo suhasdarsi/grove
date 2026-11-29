@@ -1,0 +1,380 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func sideLabels(h *harness) []string {
+	var out []string
+	for _, it := range h.a.sideItems() {
+		switch {
+		case it.kind == sideLabel:
+			out = append(out, it.label)
+		case it.p != nil:
+			out = append(out, it.p.name)
+		default:
+			out = append(out, it.label)
+		}
+	}
+	return out
+}
+
+func TestTheSidebarHasJournalFavoritesRecentAndAllPages(t *testing.T) {
+	h := open(t, "pages/a.md", map[string]string{
+		"pages/a.md":             "- in a\n",
+		"pages/b.md":             "- in b\n",
+		"journals/2026_11_30.md": "- today\n",
+		"logseq/config.edn":      "{:meta/version 1\n ;; mine\n :favorites [\"b\"]}\n",
+	})
+	h.tt.Frame()
+	got := strings.Join(sideLabels(h), "|")
+	if got != "JOURNAL|Today|FAVORITES|b|RECENT|a|ALL PAGES|a|b" {
+		t.Fatalf("sidebar %q", got)
+	}
+	h.shown("JOURNAL", "FAVORITES", "RECENT", "ALL PAGES")
+}
+
+func TestEmptySectionsAreLeftOut(t *testing.T) {
+	h := open(t, "", map[string]string{"pages/a.md": "- in a\n"})
+	h.tt.Frame()
+	if got := strings.Join(sideLabels(h), "|"); got != "JOURNAL|Today|ALL PAGES|a" {
+		t.Fatalf("sidebar %q", got)
+	}
+}
+
+func TestTheStarMakesAFavoriteInConfigEdn(t *testing.T) {
+	cfg := "{:meta/version 1\n ;; keep this comment\n :favorites []\n :other \"x\"}\n"
+	h := open(t, "pages/a.md", map[string]string{
+		"pages/a.md":        "- in a\n",
+		"pages/b.md":        "- in b\n",
+		"logseq/config.edn": cfg,
+	})
+	h.tt.Frame()
+	if err := h.tt.Click("Add to favorites"); err != nil { // a's, the first page row's star after recent a
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	data, _ := os.ReadFile(filepath.Join(h.a.dir, "logseq", "config.edn"))
+	want := strings.Replace(cfg, ":favorites []", `:favorites ["a"]`, 1)
+	if string(data) != want {
+		t.Fatalf("config.edn:\ngot:  %q\nwant: %q", data, want)
+	}
+	if !strings.Contains(strings.Join(sideLabels(h), "|"), "FAVORITES|a|") {
+		t.Fatalf("sidebar %q", sideLabels(h))
+	}
+	if err := h.tt.Click("Remove from favorites"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	data, _ = os.ReadFile(filepath.Join(h.a.dir, "logseq", "config.edn"))
+	if string(data) != cfg {
+		t.Fatalf("config.edn after removing: %q", data)
+	}
+}
+
+func TestRecentListsPagesShownNewestFirst(t *testing.T) {
+	h := open(t, "pages/a.md", map[string]string{
+		"pages/a.md": "- in a [[b]] [[c]]\n",
+		"pages/b.md": "- in b\n",
+		"pages/c.md": "- in c\n",
+	})
+	h.tt.Frame()
+	for _, n := range []string{"b", "c", "a"} {
+		h.a.navigate(place{p: h.a.g.find(n)})
+		h.tt.Frame()
+	}
+	if got := strings.Join(h.a.recent, "|"); got != "a|c|b" {
+		t.Fatalf("recent %q", got)
+	}
+	if h.a.recentFile != "" {
+		t.Fatal("a test keeps recent pages in a file")
+	}
+}
+
+func TestCmdBackslashAndTLToggleTheSidebar(t *testing.T) {
+	h := openPage(t, "- a\n")
+	h.tt.Frame()
+	h.key(ui.Cmd, ui.KeyBackslash)
+	h.tt.Frame()
+	if !h.a.sideHidden || h.tt.HasText("ALL PAGES") {
+		t.Fatal("Cmd+\\ did not hide the sidebar")
+	}
+	h.shown("Show sidebar")
+	h.key(ui.Cmd, ui.KeyBackslash)
+	h.tt.Frame()
+	if h.a.sideHidden {
+		t.Fatal("Cmd+\\ did not show it again")
+	}
+	h.key(0, ui.KeyT)
+	h.key(0, ui.KeyL)
+	h.tt.Frame()
+	if !h.a.sideHidden {
+		t.Fatal("t l did not hide the sidebar")
+	}
+	h.key(0, ui.KeyT)
+	h.tt.Advance(2 * time.Second)
+	h.key(0, ui.KeyL)
+	h.tt.Frame()
+	if !h.a.sideHidden {
+		t.Fatal("t, a pause, l toggled it")
+	}
+	h.click("Show sidebar")
+	if h.a.sideHidden {
+		t.Fatal("the toggle did not show it")
+	}
+}
+
+func TestTLWhileTypingIsText(t *testing.T) {
+	h := openPage(t, "- a\n")
+	h.editAt("a", 1)
+	h.tt.Type("tl")
+	h.tt.Frame()
+	if h.a.sideHidden || h.input() != "atl" {
+		t.Fatalf("hidden %v, input %q", h.a.sideHidden, h.input())
+	}
+}
+
+// --- The palette -----------------------------------------------------------
+
+func searching(t *testing.T) *harness {
+	h := open(t, "pages/home.md", map[string]string{
+		"pages/home.md":      "- start\n",
+		"pages/apple.md":     "- a red fruit\n",
+		"pages/pineapple.md": "- spiky\n",
+		"pages/maple.md":     "- a tree, like apple wood\n",
+	})
+	h.tt.Frame()
+	h.key(ui.Cmd, ui.KeyK)
+	h.tt.Frame()
+	return h
+}
+
+func palNames(h *harness) []string {
+	var out []string
+	for _, it := range h.a.pal.items {
+		switch it.kind {
+		case palCreate:
+			out = append(out, "Create page "+it.name)
+		case palBlock:
+			out = append(out, it.name+" ("+it.p.name+")")
+		default:
+			out = append(out, it.name)
+		}
+	}
+	return out
+}
+
+func TestCmdKOpensThePaletteFocused(t *testing.T) {
+	h := searching(t)
+	if h.a.pal == nil {
+		t.Fatal("no palette")
+	}
+	if !h.tt.Focused("search") {
+		t.Fatal("the input does not have the keyboard")
+	}
+	box, ok := h.tt.Find("search")
+	if !ok {
+		t.Fatal("no input")
+	}
+	_ = box
+	h.shown("Search ⌘K")
+}
+
+func TestThePaletteRanksPagesThenBlocksAndBoldsMatches(t *testing.T) {
+	h := searching(t)
+	h.tt.Type("apple")
+	h.tt.Frame()
+	got := strings.Join(palNames(h), "|")
+	want := "PAGES|apple|pineapple|BLOCKS|a tree, like apple wood (maple)"
+	if got != want {
+		t.Fatalf("items\ngot:  %q\nwant: %q", got, want)
+	}
+	// "apple" is an exact name: no Create row. Matched runes are marked.
+	it := h.a.pal.items[2]
+	if fmt.Sprint(it.match) != "[4 5 6 7 8]" {
+		t.Fatalf("pineapple matches %v", it.match)
+	}
+	sp := matchSpans(it.name, it.match, h.a.th)
+	if len(sp) != 2 || sp[1].Text != "apple" || sp[1].Color != h.a.th.accent || sp[1].Weight != 600 {
+		t.Fatalf("spans %+v", sp)
+	}
+}
+
+func TestThePaletteMatchesCharactersInOrder(t *testing.T) {
+	h := searching(t)
+	h.tt.Type("pnp")
+	h.tt.Frame()
+	got := strings.Join(palNames(h), "|")
+	if got != "PAGES|pineapple|Create page pnp" {
+		t.Fatalf("items %q", got)
+	}
+}
+
+func TestEnterOpensTheChosenPage(t *testing.T) {
+	h := searching(t)
+	h.tt.Type("apple")
+	h.tt.Frame()
+	h.key(0, ui.KeyDown) // pineapple
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.tt.Frame()
+	h.showing("pineapple")
+	if h.a.pal != nil {
+		t.Fatal("palette still open")
+	}
+}
+
+func TestEnterOnABlockZoomsToIt(t *testing.T) {
+	h := searching(t)
+	h.tt.Type("spiky")
+	h.tt.Frame()
+	if got := strings.Join(palNames(h), "|"); got != "PAGES|Create page spiky|BLOCKS|spiky (pineapple)" {
+		t.Fatalf("items %q", got)
+	}
+	h.key(0, ui.KeyDown)
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.tt.Frame()
+	if h.a.shown.name != "pineapple" || h.a.zoom == nil || h.a.zoom.Content != "spiky" {
+		t.Fatalf("showing %q zoom %v", h.a.shown.name, h.a.zoom)
+	}
+}
+
+func TestCreatePageOpensANewPageWrittenOnFirstEdit(t *testing.T) {
+	h := searching(t)
+	h.tt.Type("Banana bread")
+	h.tt.Frame()
+	if got := strings.Join(palNames(h), "|"); got != "PAGES|Create page Banana bread" {
+		t.Fatalf("items %q", got)
+	}
+	h.shown("Create page ", "Banana bread")
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.tt.Frame()
+	h.showing("Banana bread")
+	h.a.closeAll()
+	h.noFile("pages/Banana bread.md")
+}
+
+func TestEscapeClosesThePalette(t *testing.T) {
+	h := searching(t)
+	h.tt.Type("ap")
+	h.key(0, ui.KeyEscape)
+	h.tt.Frame()
+	h.tt.Frame()
+	if h.a.pal != nil {
+		t.Fatal("still open")
+	}
+	h.showing("home")
+}
+
+func TestThePaletteIs560WideAndCentered(t *testing.T) {
+	h := searching(t)
+	h.tt.Type("a")
+	h.tt.Frame()
+	in, ok := h.tt.Find("search")
+	if !ok {
+		t.Fatal("no input")
+	}
+	// The input sits in a 560 panel centered in the 1000 window, inset 16.
+	w := float32(1000)
+	if d := in.X + in.W/2 - w/2; d < -1 || d > 1 || in.W < palWidth-34 || in.W > palWidth-32 {
+		t.Fatalf("input %v", in)
+	}
+}
+
+// --- The whole graph is watched ---------------------------------------------
+
+func TestPagesAddedChangedAndRemovedOutsideShowUp(t *testing.T) {
+	h := open(t, "pages/a.md", map[string]string{
+		"pages/a.md": "- see [[b]]\n",
+		"pages/c.md": "- in c\n",
+	})
+	h.tt.Frame()
+	write := func(rel, s string) {
+		path := filepath.Join(h.a.dir, filepath.FromSlash(rel))
+		if err := os.WriteFile(path, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		future := time.Now().Add(time.Minute) // a stamp the check cannot miss
+		os.Chtimes(path, future, future)
+	}
+	write("pages/b.md", "- b came from elsewhere\n")
+	write("pages/new one.md", "- brand new\n")
+	write("pages/c.md", "- c changed, see [[a]]\n")
+	if err := os.Remove(filepath.Join(h.a.dir, "pages", "a.md")); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Advance(2 * pollEvery)
+	h.tt.Frame()
+	got := strings.Join(sideLabels(h), "|")
+	if !strings.HasSuffix(got, "ALL PAGES|b|c|new one") {
+		t.Fatalf("sidebar %q", got)
+	}
+	if b := h.a.g.find("b"); b == nil || !b.exists || b.doc.Blocks[0].Content != "b came from elsewhere" {
+		t.Fatal("b not read")
+	}
+	if c := h.a.g.find("c"); c.doc.Blocks[0].Content != "c changed, see [[a]]" || len(h.a.g.linked["a"]) != 1 {
+		t.Fatal("c not read again or not indexed")
+	}
+	h.shown("a was removed on disk.")
+}
+
+func TestAPageChangedOutsideWhileEditedKeepsTheEdits(t *testing.T) {
+	h := open(t, "pages/a.md", map[string]string{"pages/a.md": "- one\n"})
+	h.click("one")
+	h.tt.Type(" mine")
+	path := filepath.Join(h.a.dir, "pages", "a.md")
+	os.WriteFile(path, []byte("- theirs\n"), 0o644)
+	h.a.nextPoll = time.Time{}
+	h.tt.Frame()
+	if !strings.Contains(strings.Join(h.tt.Texts(), "\n"), "Kept your edits") {
+		t.Fatalf("texts %q", h.tt.Texts())
+	}
+	h.wantFileOf("pages/a.md", "- one mine\n")
+}
+
+func TestConfigFavoritesChangedOutsideShowUp(t *testing.T) {
+	h := open(t, "pages/a.md", map[string]string{"pages/a.md": "- one\n"})
+	h.tt.Frame()
+	path := filepath.Join(h.a.dir, "logseq", "config.edn")
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	if err := os.WriteFile(path, []byte("{:favorites [\"a\"]}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(time.Minute)
+	os.Chtimes(path, future, future)
+	h.tt.Advance(2 * pollEvery)
+	h.tt.Frame()
+	if got := strings.Join(sideLabels(h), "|"); !strings.Contains(got, "FAVORITES|a") {
+		t.Fatalf("sidebar %q", got)
+	}
+}
+
+// --- Thousands of pages -----------------------------------------------------
+
+func TestTheSidebarBuildsOnlyTheRowsInView(t *testing.T) {
+	files := map[string]string{}
+	for i := 0; i < 2000; i++ {
+		files[fmt.Sprintf("pages/page %04d.md", i)] = "- x\n"
+	}
+	h := open(t, "pages/page 0000.md", files)
+	h.tt.Frame()
+	if n := len(h.a.sideItems()); n != 2005 { // JOURNAL, Today, RECENT, one, ALL PAGES and 2,000
+		t.Fatalf("%d items", n)
+	}
+	first, last := h.a.sideList.Visible()
+	if last-first > 40 {
+		t.Fatalf("rows %d..%d built", first, last)
+	}
+	if h.tt.HasText("page 1999") {
+		t.Fatal("the last page is built")
+	}
+}

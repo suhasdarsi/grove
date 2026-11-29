@@ -2,7 +2,11 @@
 package main
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -19,6 +23,12 @@ func main() {
 	a, err := newApp(dir)
 	if err != nil {
 		log.Fatal(err)
+	}
+	a.scanAsync = true
+	if cfg, err := os.UserConfigDir(); err == nil { // recent pages, per graph
+		sum := sha256.Sum256([]byte(dir))
+		a.recentFile = filepath.Join(cfg, "Grove", fmt.Sprintf("recent-%x.txt", sum[:8]))
+		a.loadRecent()
 	}
 	mygo.App.WhenReady(func() {
 		w := mygo.NewWindow(mygo.WindowOptions{

@@ -1,0 +1,196 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"grove/core"
+)
+
+// The whole graph is watched: once a second the journals and pages
+// folders are listed and every file's stamp compared with what Grove last
+// read or wrote, so pages added, removed or changed by another program
+// show without a restart. Listing 2,000 files takes a few milliseconds;
+// the window runs it off the UI thread (scanAsync) and applies the result
+// on the next check. Tests scan in place.
+
+type scanResult struct {
+	files  []pageFile
+	stamps map[string]stamp // rel -> stamp
+	config stamp
+}
+
+func (a *app) scan() scanResult {
+	r := scanResult{files: listPages(a.dir), stamps: map[string]stamp{}}
+	for _, f := range r.files {
+		if st, err := stampOf(filepath.Join(a.dir, filepath.FromSlash(f.rel))); err == nil {
+			r.stamps[f.rel] = st
+		}
+	}
+	r.config, _ = stampOf(a.configPath())
+	return r
+}
+
+// poll checks the graph's folders for outside changes.
+func (a *app) poll(now time.Time) {
+	if !a.scanAsync {
+		a.applyScan(a.scan(), now)
+		return
+	}
+	if a.scanning == nil {
+		ch := make(chan scanResult, 1)
+		a.scanning = ch
+		go func() { ch <- a.scan() }()
+		return
+	}
+	select {
+	case r := <-a.scanning:
+		a.scanning = nil
+		a.applyScan(r, now)
+	default:
+	}
+}
+
+func (a *app) applyScan(r scanResult, now time.Time) {
+	byRel := make(map[string]*pageState, len(a.g.byName))
+	for _, p := range a.g.byName {
+		byRel[p.rel] = p
+	}
+	seen := make(map[*pageState]bool, len(r.files))
+	for _, f := range r.files {
+		st, ok := r.stamps[f.rel]
+		if !ok {
+			continue
+		}
+		p := byRel[f.rel]
+		if p == nil {
+			p = a.g.find(f.name)
+		}
+		if p == nil || p.rel != f.rel {
+			if p != nil { // another file for that name: the first one stays
+				continue
+			}
+			a.added(f, st)
+			continue
+		}
+		seen[p] = true
+		switch {
+		case p.st != nil:
+			if data, changed := p.st.changedOnDisk(); changed {
+				a.reload(p, data, now)
+			}
+		case !p.exists:
+			a.added(f, st)
+		case st != p.stamp:
+			data, err := os.ReadFile(filepath.Join(a.dir, filepath.FromSlash(p.rel)))
+			if err != nil {
+				continue
+			}
+			p.stamp = st
+			a.reload(p, data, now)
+		}
+	}
+	for _, p := range a.g.byName {
+		if p.exists && !seen[p] && !p.dirty {
+			if _, err := os.Stat(filepath.Join(a.dir, filepath.FromSlash(p.rel))); err == nil {
+				continue // written since the scan began
+			}
+			a.removed(p)
+		}
+	}
+	if r.config != a.configStamp {
+		a.configStamp = r.config
+		a.loadFavorites()
+	}
+}
+
+// added takes in a page whose file appeared.
+func (a *app) added(f pageFile, st stamp) {
+	data, err := os.ReadFile(filepath.Join(a.dir, filepath.FromSlash(f.rel)))
+	if err != nil {
+		return
+	}
+	p := a.g.find(f.name)
+	if p != nil && p.dirty { // written here too: the next save keeps ours, the disk's is backed up
+		return
+	}
+	if p == nil {
+		p = &pageState{name: f.name, rel: f.rel}
+		a.g.byName[strings.ToLower(f.name)] = p
+	}
+	p.rel, p.exists, p.stamp = f.rel, true, st
+	if p.st != nil {
+		p.st.close()
+		p.st = nil
+	}
+	a.replaceDoc(p, core.ParseBytes(data))
+	a.g.filesGen++
+}
+
+// removed lets go of a page whose file went away. Its name stays, as any
+// page linked to without a file does.
+func (a *app) removed(p *pageState) {
+	if p.st != nil {
+		p.st.close()
+		p.st = nil
+	}
+	p.exists = false
+	doc := core.ParseBytes(nil)
+	_ = core.ApplyOps(doc, []core.Op{{Op: "paste", Content: "- "}})
+	shown := a.visible(p)
+	a.replaceDoc(p, doc)
+	a.g.filesGen++
+	if shown {
+		a.notice = p.name + " was removed on disk."
+	}
+}
+
+// replaceDoc gives p a new document read from disk, keeping the place
+// in it when p is what is being edited.
+func (a *app) replaceDoc(p *pageState, doc *core.Document) {
+	mine := a.editing != nil && p.doc.PathOf(a.editing) != nil
+	focus, caret, zoom := a.pathIn(p, a.editing), a.caret, a.pathIn(p, a.zoom)
+	inZoom := a.zoom != nil && zoom != nil
+	if mine {
+		a.selAnchor, a.selHead, a.editing = nil, nil, nil
+	}
+	a.setDoc(p, doc)
+	if inZoom {
+		a.zoom = p.doc.At(zoom)
+	}
+	if mine {
+		if b := p.doc.At(focus); b != nil {
+			a.edit(b, caret)
+		} else {
+			a.stopEditing()
+		}
+	}
+}
+
+// reload takes in a page's new bytes from disk. Unsaved edits win: the
+// disk's version goes to logseq/bak and a notice says where.
+func (a *app) reload(p *pageState, data []byte, now time.Time) {
+	if p.dirty || a.typing && p.changed {
+		rel, err := backup(a.dir, p.rel, data, now)
+		if err != nil {
+			a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; could not back up the disk version: %v", p.name, err)
+		} else {
+			a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; the disk version is in %s.", p.name, rel)
+		}
+		a.markDirty(p)
+		return
+	}
+	shown := a.visible(p)
+	if shown {
+		a.cur = p
+		a.pushUndo()
+	}
+	p.exists = true
+	a.replaceDoc(p, core.ParseBytes(data))
+	if shown {
+		a.notice = p.name + " changed on disk and was reloaded."
+	}
+}

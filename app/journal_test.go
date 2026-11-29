@@ -166,9 +166,9 @@ func TestADayHeadingOpensTheDayAndJournalGoesBack(t *testing.T) {
 	if h.a.journal {
 		t.Fatal("still the journal")
 	}
-	h.click("Journal")
+	h.click("Today")
 	if !h.a.journal {
-		t.Fatal("Journal did not open the journal")
+		t.Fatal("Today did not open the journal")
 	}
 	h.shown("Monday Nov 30th, 2026")
 }

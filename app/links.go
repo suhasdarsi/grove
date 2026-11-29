@@ -93,14 +93,3 @@ func (a *app) writeError() error {
 	}
 	return nil
 }
-
-// navKeys are back and forward (Logseq's mod+[ and mod+]), wherever the
-// keyboard is.
-func (a *app) navKeys(c *ui.Context) {
-	switch {
-	case c.Shortcut(ui.Cmd, ui.KeyBracketLeft):
-		a.goBack()
-	case c.Shortcut(ui.Cmd, ui.KeyBracketRight):
-		a.goForward()
-	}
-}

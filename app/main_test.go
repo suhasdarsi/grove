@@ -134,10 +134,18 @@ func (h *harness) shown(texts ...string) {
 func (h *harness) notShown(texts ...string) {
 	h.t.Helper()
 	for _, s := range texts {
-		if h.tt.HasText(s) {
-			h.t.Fatalf("%q shown; texts %q", s, h.tt.Texts())
+		for _, got := range h.tt.Texts() {
+			if !chrome[got] && strings.Contains(got, s) {
+				h.t.Fatalf("%q shown; texts %q", s, h.tt.Texts())
+			}
 		}
 	}
+}
+
+// chrome is the window's own words, which hold no page's text.
+var chrome = map[string]bool{
+	"Search ⌘K": true, "Hide sidebar": true, "Show sidebar": true,
+	"Add to favorites": true, "Remove from favorites": true,
 }
 
 func (h *harness) caret(want int) {
@@ -215,7 +223,7 @@ func TestPageListOpensAnotherPageSavingThisOne(t *testing.T) {
 		"journals/2026_11_30.md": "- today\n",
 		"journals/2026_11_29.md": "- yesterday\n",
 	})
-	h.shown("PAGES", "Nov 30th, 2026", "Nov 29th, 2026", "a", "b", "x/y", "in a")
+	h.shown("ALL PAGES", "a", "b", "x/y", "in a")
 	var names []string
 	for _, p := range h.a.g.files() {
 		names = append(names, p.name)

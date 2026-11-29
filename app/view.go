@@ -45,6 +45,7 @@ func (a *app) view(c *ui.Context) {
 		}
 	}
 	a.titleCommit()
+	a.paletteCommit()
 	a.navKeys(c)
 	a.saveDue(c, now)
 	if !now.Before(a.nextPoll) {
@@ -70,6 +71,7 @@ func (a *app) view(c *ui.Context) {
 		}
 		if a.editing == nil {
 			a.selectionKeys(c, note)
+			a.chordKeys(c, note)
 		}
 		a.flatten() // again: the keys above may have changed the outline
 		note.Children(func() {
@@ -128,54 +130,8 @@ func (a *app) view(c *ui.Context) {
 				c.Invalidate()
 			}
 		})
-	})
-}
-
-// sidebar is DESIGN.md section 5's sidebar, minimal for M2: the graph's
-// pages under one label, the page shown in accent on a selection wash.
-func (a *app) sidebar(c *ui.Context) {
-	th := a.th
-	ui.Scroll(c).Width(sidebarW).Shrink(0).Children(func() {
-		ui.Column(c).Padding(48, 12, 24, 12).Children(func() {
-			j := ui.Row(c.Key("journal")).Height(28).PaddingX(12).AlignItems(ui.Center).Radius(8).Margin(0, 0, 16, 0)
-			jt, jw := th.text2, 400
-			switch {
-			case a.journal:
-				j.Background(th.selection)
-				jt, jw = th.accent, 500
-			case j.Hovered():
-				j.Background(th.hover)
-			}
-			j.Children(func() {
-				ui.Text(c, "Journal").FontSize(13).FontWeight(jw).TextColor(jt)
-			})
-			if j.Clicked() && !a.journal {
-				a.navigate(place{journal: true})
-			}
-			ui.Text(c, "PAGES").FontSize(11).FontWeight(500).LetterSpacing(0.44).
-				TextColor(th.text3).Padding(0, 12, 8, 12)
-			for _, p := range a.fileList() {
-				current := p == a.shown && !a.journal
-				r := ui.Row(c.Key(p.rel)).Height(28).PaddingX(12).AlignItems(ui.Center).Radius(8)
-				t := th.text2
-				w := 400
-				switch {
-				case current:
-					r.Background(th.selection)
-					t, w = th.accent, 500
-				case r.Hovered():
-					r.Background(th.hover)
-				}
-				r.Children(func() {
-					ui.Text(c, p.name).FontSize(13).FontWeight(w).TextColor(t).NoWrap().Ellipsis("…")
-				})
-				if r.Clicked() && !current {
-					if err := a.openPage(p); err != nil {
-						a.notice = err.Error()
-					}
-				}
-			}
-		})
+		a.controls(c)
+		a.paletteView(c)
 	})
 }
 

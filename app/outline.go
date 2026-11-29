@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"fmt"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -114,9 +113,11 @@ type app struct {
 	outline            ui.Ref      // takes the keys while blocks are chosen
 	zoom               *core.Block
 
-	unsaved  map[*pageState]bool // pages with edits not written yet
-	nextPoll time.Time
-	notice   string
+	unsaved   map[*pageState]bool // pages with edits not written yet
+	nextPoll  time.Time
+	scanAsync bool            // scan the folders off the UI thread (the window; tests scan in place)
+	scanning  chan scanResult // the scan under way
+	notice    string
 
 	list     ui.ListState
 	noteW    float32                 // the outline's width, last frame
@@ -152,12 +153,30 @@ type app struct {
 	titleHad  bool
 	titleDone int
 	renamed   *[2]string
+
+	// The window: the sidebar's rows and list, whether it is hidden, the
+	// favorites (as the config holds them) and the recent pages, where
+	// those are kept, the first key of a chord, and the search palette.
+	side        []sideItem
+	sideKey     [3]int
+	sideList    ui.ListState
+	sideHidden  bool
+	favorites   []string
+	favGen      int
+	configStamp stamp
+	recent      []string
+	recentGen   int
+	recentFile  string
+	chordT      time.Time
+	pal         *palette
 }
 
 func newApp(dir string) (*app, error) {
 	a := &app{dir: dir, wantCaret: -1, th: lightTheme, unsaved: map[*pageState]bool{}, dayCount: daysPerLoad, clock: time.Now, kept: map[*core.Block]*pageState{}}
 	a.g = loadGraph(dir)
 	a.forget()
+	a.loadFavorites()
+	a.configStamp, _ = stampOf(a.configPath())
 	a.show(place{journal: true})
 	return a, nil
 }
@@ -274,6 +293,9 @@ func (a *app) show(to place) {
 		a.titleEdit, a.titleDone = false, 0
 	}
 	a.shown, a.cur, a.journal = p, p, to.journal
+	if !to.journal {
+		a.visit(p)
+	}
 	a.zoom, a.editing, a.selAnchor, a.selHead = nil, nil, nil, nil
 	a.typing = false
 	a.notice = ""
@@ -1423,40 +1445,4 @@ func (a *app) saveDue(c *ui.Context, now time.Time) {
 			c.After(p.saveAt.Sub(now))
 		}
 	}
-}
-
-// poll looks at the shown page's file. Changed by something else while
-// Grove has no unsaved edits, it is read again. With unsaved edits, Grove
-// keeps them (they are written next) and keeps the version on disk as a
-// backup in logseq/bak, saying so.
-func (a *app) poll(now time.Time) {
-	p := a.shown
-	if p.st == nil {
-		return
-	}
-	data, ok := p.st.changedOnDisk()
-	if !ok {
-		return
-	}
-	if p.dirty || a.typing && p.changed {
-		rel, err := backup(a.dir, p.rel, data, now)
-		if err != nil {
-			a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; could not back up the disk version: %v", p.name, err)
-		} else {
-			a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; the disk version is in %s.", p.name, rel)
-		}
-		a.markDirty(p)
-		return
-	}
-	focus, caret, zoom := a.pathIn(p, a.editing), a.caret, a.pathIn(p, a.zoom)
-	a.cur = p
-	a.pushUndo()
-	a.setDoc(p, core.ParseBytes(data))
-	p.exists = true
-	a.zoom = p.doc.At(zoom)
-	a.selAnchor, a.selHead, a.editing = nil, nil, nil
-	if b := p.doc.At(focus); b != nil {
-		a.edit(b, caret)
-	}
-	a.notice = p.name + " changed on disk and was reloaded."
 }

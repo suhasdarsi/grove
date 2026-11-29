@@ -1,0 +1,357 @@
+package main
+
+import (
+	"sort"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/egoist/mygo/ui"
+
+	"grove/core"
+)
+
+// The search palette (DESIGN.md section 5): centered, 560 wide, at most
+// 60% of the window's height, the elevated treatment; a 44px input row,
+// one divider, then pages and blocks in the sidebar's row style, the
+// characters that matched bold in accent.
+const (
+	palWidth  = 560
+	palInput  = 44
+	palRow    = 28
+	palPages  = 8
+	palBlocks = 20
+)
+
+type palette struct {
+	query  string
+	madeQ  string // the query the items were made for
+	made   bool
+	items  []palItem
+	chosen int
+	ref    ui.Ref
+	done   int // from a key: 1 opens the chosen item, -1 closes
+}
+
+const (
+	palLabel = iota
+	palPage
+	palCreate
+	palBlock
+)
+
+type palItem struct {
+	kind  uint8
+	name  string      // a page's name, a label, a block's first line
+	p     *pageState  // a page, or a block's page
+	b     *core.Block // a block
+	match []int       // the runes of name that matched, in order
+}
+
+func (a *app) openPalette() {
+	if a.pal == nil {
+		a.pal = &palette{}
+	}
+	a.pal.ref.Focus()
+}
+
+// search makes the palette's items for its query.
+func (a *app) search() {
+	pl := a.pal
+	if pl.made && pl.madeQ == pl.query {
+		return
+	}
+	pl.made, pl.madeQ = true, pl.query
+	q := strings.ToLower(strings.TrimSpace(pl.query))
+	pl.items = pl.items[:0]
+	pl.chosen = 0
+	if q == "" {
+		for _, n := range a.recent {
+			if len(pl.items) == 0 {
+				pl.items = append(pl.items, palItem{kind: palLabel, name: "RECENT"})
+			}
+			pl.items = append(pl.items, palItem{kind: palPage, name: n, p: a.g.find(n)})
+		}
+		pl.chosen = a.nextChoice(-1, 1)
+		return
+	}
+	type hit struct {
+		p     *pageState
+		rank  int
+		match []int
+	}
+	var hits []hit
+	exact := false
+	for lower, p := range a.g.byName {
+		if !p.exists && len(a.g.linked[lower]) == 0 {
+			continue
+		}
+		rank, match := matchName(lower, q)
+		if rank < 0 {
+			continue
+		}
+		if rank == 0 {
+			exact = true
+		}
+		hits = append(hits, hit{p, rank, match})
+	}
+	sort.Slice(hits, func(i, j int) bool {
+		if hits[i].rank != hits[j].rank {
+			return hits[i].rank < hits[j].rank
+		}
+		if len(hits[i].p.name) != len(hits[j].p.name) {
+			return len(hits[i].p.name) < len(hits[j].p.name)
+		}
+		return strings.ToLower(hits[i].p.name) < strings.ToLower(hits[j].p.name)
+	})
+	if len(hits) > 0 || !exact {
+		pl.items = append(pl.items, palItem{kind: palLabel, name: "PAGES"})
+	}
+	for i, h := range hits {
+		if i == palPages {
+			break
+		}
+		pl.items = append(pl.items, palItem{kind: palPage, name: h.p.name, p: h.p, match: h.match})
+	}
+	if !exact {
+		typed := strings.Join(strings.Fields(pl.query), " ")
+		pl.items = append(pl.items, palItem{kind: palCreate, name: typed})
+	}
+	var blocks []palItem
+	for _, p := range a.fileList() {
+		walk(p.doc.Blocks, func(b *core.Block) {
+			if len(blocks) >= palBlocks || b.Pre {
+				return
+			}
+			first, _, _ := strings.Cut(b.Content, "\n")
+			lower := strings.ToLower(first)
+			i := strings.Index(lower, q)
+			if i < 0 {
+				return
+			}
+			blocks = append(blocks, palItem{kind: palBlock, name: first, p: p, b: b, match: runeRange(lower, i, len(q))})
+		})
+		if len(blocks) >= palBlocks {
+			break
+		}
+	}
+	if len(blocks) > 0 {
+		pl.items = append(pl.items, palItem{kind: palLabel, name: "BLOCKS"})
+		pl.items = append(pl.items, blocks...)
+	}
+	pl.chosen = a.nextChoice(-1, 1)
+}
+
+// matchName ranks how name (lower case) matches q: 0 the same, 1 a
+// prefix, 2 inside it, 3 its characters in order; -1 no match. match is
+// the runes that matched.
+func matchName(name, q string) (rank int, match []int) {
+	if i := strings.Index(name, q); i >= 0 {
+		rank = 2
+		switch {
+		case name == q:
+			rank = 0
+		case i == 0:
+			rank = 1
+		}
+		return rank, runeRange(name, i, len(q))
+	}
+	qr := []rune(q)
+	k := 0
+	for i, r := range []rune(name) {
+		if k < len(qr) && r == qr[k] {
+			match = append(match, i)
+			k++
+		}
+	}
+	if k < len(qr) || len(qr) < 2 {
+		return -1, nil
+	}
+	return 3, match
+}
+
+// runeRange is the runes of s from byte i for n bytes.
+func runeRange(s string, i, n int) []int {
+	start := utf8.RuneCountInString(s[:i])
+	count := utf8.RuneCountInString(s[i : i+n])
+	out := make([]int, count)
+	for k := range out {
+		out[k] = start + k
+	}
+	return out
+}
+
+// nextChoice is the next item from i in direction d that can be chosen.
+func (a *app) nextChoice(i, d int) int {
+	items := a.pal.items
+	for j := i + d; j >= 0 && j < len(items); j += d {
+		if items[j].kind != palLabel {
+			return j
+		}
+	}
+	if i >= 0 && i < len(items) {
+		return i
+	}
+	return -1
+}
+
+// paletteCommit acts on a key the palette took, between frames.
+func (a *app) paletteCommit() {
+	if a.pal == nil || a.pal.done == 0 {
+		return
+	}
+	done := a.pal.done
+	a.pal.done = 0
+	if done < 0 {
+		a.pal = nil
+		return
+	}
+	a.search()
+	if i := a.pal.chosen; i >= 0 && i < len(a.pal.items) {
+		a.openItem(a.pal.items[i])
+	}
+}
+
+// openItem opens what an item names and closes the palette: a page, a
+// new page (written on its first edit), or a block's page zoomed on it.
+func (a *app) openItem(it palItem) {
+	a.pal = nil
+	switch it.kind {
+	case palPage, palCreate:
+		p := it.p
+		if p == nil {
+			p = a.g.page(it.name)
+		}
+		a.navigate(place{p: p})
+	case palBlock:
+		if path := it.p.doc.PathOf(it.b); path != nil {
+			a.navigate(place{p: it.p, zoom: path})
+		}
+	}
+}
+
+func (a *app) paletteView(c *ui.Context) {
+	pl := a.pal
+	if pl == nil {
+		return
+	}
+	th := a.th
+	a.search()
+	w, h := c.Size()
+	ui.Overlay(c, func() {
+		scrim := ui.Box(c.Key("scrim")).Absolute().Left(0).Top(0).Size(w, h)
+		if scrim.Clicked() {
+			pl.done = -1
+			c.Invalidate()
+		}
+		maxH := h * 0.6
+		top := max((h-maxH)/2-h*0.08, 24)
+		shadow := pick(th.dark, ui.RGBA(0, 0, 0, 0.4), ui.RGBA(0, 0, 0, 0.08))
+		panel := ui.Column(c.Key("palette")).Absolute().Left((w-palWidth)/2).Top(top).Width(palWidth).MaxHeight(maxH).
+			Background(th.surface).Radius(12).Border(0.5, th.divider).Shadow(0, 4, 16, 0, shadow)
+		panel.Children(func() {
+			ui.Row(c).Height(palInput).PaddingX(16).AlignItems(ui.Center).Shrink(0).Children(func() {
+				in := ui.TextInputBase(c.Key("query"), &pl.query).Bind(&pl.ref).Label("search").Grow(1).
+					Font(fontText).FontSize(15).TextColor(th.text).CaretColor(th.accent).SelectionColor(th.selection).
+					Placeholder("Search pages and blocks").
+					OnTextKey(func(k ui.TextKey) bool {
+						pl.query = k.Text()
+						a.search()
+						switch {
+						case k.Key == ui.KeyDown && k.Mods == 0:
+							pl.chosen = a.nextChoice(pl.chosen, 1)
+						case k.Key == ui.KeyUp && k.Mods == 0:
+							pl.chosen = a.nextChoice(pl.chosen, -1)
+						case k.Key == ui.KeyEnter && k.Mods == 0:
+							pl.done = 1
+						case k.Key == ui.KeyEscape && k.Mods == 0:
+							pl.done = -1
+						default:
+							return false
+						}
+						return true
+					})
+				_ = in
+			})
+			ui.Box(c).Height(1).Shrink(0).Background(th.divider)
+			if len(pl.items) == 0 {
+				return
+			}
+			ui.Scroll(c.Key("results")).Shrink(1).Children(func() {
+				ui.Column(c).Padding(6).Children(func() {
+					for i, it := range pl.items {
+						a.paletteRow(c.Key(i), i, it)
+					}
+				})
+			})
+		})
+		if pl.done != 0 {
+			c.Invalidate()
+		}
+	})
+}
+
+func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
+	th := a.th
+	pl := a.pal
+	if it.kind == palLabel {
+		ui.Text(c, it.name).FontSize(11).FontWeight(500).LetterSpacing(0.44).LineHeight(1.4).
+			TextColor(th.text3).Padding(pick(i == 0, float32(4), 12), 12, 4, 12)
+		return
+	}
+	r := ui.Row(c).Height(palRow).PaddingX(12).AlignItems(ui.Center).Radius(8).Gap(8)
+	if i == pl.chosen || r.Hovered() {
+		r.Background(th.hover)
+	}
+	r.Children(func() {
+		switch it.kind {
+		case palCreate:
+			ui.RichText(c,
+				ui.Span{Text: "Create page ", Color: th.text2},
+				ui.Span{Text: it.name, Color: th.text, Weight: 500},
+			).FontSize(13).LineHeight(1.4).NoWrap().Ellipsis("…").Grow(1)
+		default:
+			ui.RichText(c, matchSpans(it.name, it.match, th)...).FontSize(13).LineHeight(1.4).NoWrap().Ellipsis("…").Grow(1)
+			if it.kind == palBlock {
+				ui.Text(c, it.p.name).FontSize(12).LineHeight(1.4).TextColor(th.text3).NoWrap().Ellipsis("…").MaxWidth(160).Shrink(0)
+			}
+		}
+	})
+	if r.Clicked() {
+		pl.chosen = i
+		pl.done = 1
+		c.Invalidate()
+	}
+}
+
+// matchSpans draws s with the runes at match bold in accent.
+func matchSpans(s string, match []int, th *theme) []ui.Span {
+	var spans []ui.Span
+	at := map[int]bool{}
+	for _, m := range match {
+		at[m] = true
+	}
+	var cur strings.Builder
+	curOn := false
+	flush := func() {
+		if cur.Len() == 0 {
+			return
+		}
+		sp := ui.Span{Text: cur.String(), Color: th.text}
+		if curOn {
+			sp.Color, sp.Weight = th.accent, 600
+		}
+		spans = append(spans, sp)
+		cur.Reset()
+	}
+	i := 0
+	for _, r := range s {
+		if at[i] != curOn {
+			flush()
+			curOn = at[i]
+		}
+		cur.WriteRune(r)
+		i++
+	}
+	flush()
+	return spans
+}
