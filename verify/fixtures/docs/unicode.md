@@ -1,0 +1,6 @@
+- naïve café — 日本語 and emoji 🌱 [[Zoë]]
+	- level 2
+		- level 3
+			- level 4
+				- level 5 with **bold** and [a link](https://example.com)
+- back at root
