@@ -4,6 +4,27 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **In-app updates.** Grove checks GitHub for a newer release a few seconds
+  after launch, at most once a day, and from Settings. A quiet row at the
+  foot of the sidebar offers "Update to X"; one click saves your notes,
+  downloads the release, checks it against its published SHA-256, swaps the
+  app in place and offers a restart. Nothing about you or your notes is
+  sent, the automatic check can be turned off in Settings, and nothing is
+  installed without a click. Where Grove cannot replace itself it opens the
+  release page instead.
+
+### Changed
+
+- Day titles no longer carry the weekday.
+- Four type sizes only: title, two heading sizes, and one for everything
+  else; inline code sits on a chip.
+- The right sidebar is drawn and edited by the same code as the page.
+- A fenced code block is one panel; its fences show only while editing.
+
 ## [0.2.0] - 2026-11-30
 
 ### Added
