@@ -152,7 +152,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	}
 	starClicked := false
 	r.Children(func() {
-		iconEl(c, sideIcons[it.kind], pick(current && marked, th.text, th.text2))
+		iconEl(c, pick(it.kind == sideJournal, "calendar-days", "file-text"), pick(current && marked, th.text, th.text2))
 		tsUI.w(w).on(ui.Text(c, name)).TextColor(t).SingleLine().Grow(1)
 		if it.kind == sideJournal {
 			return
@@ -167,7 +167,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		show := hovered || it.kind == sideFavorite && fav && current && marked
 		star.Draw(func(pt *ui.Painter, rc ui.Rect) {
 			if show {
-				drawStar(pt, rc, col, fav)
+				drawIcon(pt, rc, pick(fav, "star-filled", "star"), 16, col)
 			}
 		})
 		if star.Clicked() {
@@ -189,40 +189,6 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 			a.notice = err.Error()
 		}
 	}
-}
-
-// sideIcons is each kind of row's icon.
-var sideIcons = map[uint8]string{sideJournal: "calendar-days", sideFavorite: "star", sidePage: "file-text"}
-
-// drawStar draws a five-pointed star in rc, filled or as an outline.
-func drawStar(p *ui.Painter, rc ui.Rect, col ui.Color, filled bool) {
-	cx, cy := rc.X+rc.W/2, rc.Y+rc.H/2+0.5
-	outer, inner := float32(6.5), float32(2.8)
-	path := &ui.Path{}
-	for k := 0; k < 10; k++ {
-		r := pick(k%2 == 0, outer, inner)
-		x, y := starPoint(k, r)
-		if k == 0 {
-			path.MoveTo(cx+x, cy+y)
-		} else {
-			path.LineTo(cx+x, cy+y)
-		}
-	}
-	path.Close()
-	if filled {
-		p.FillPath(path, col)
-	} else {
-		p.StrokePath(path, 1.2, col)
-	}
-}
-
-// starPoint is the k-th of a star's ten points at radius r, the first at
-// the top.
-func starPoint(k int, r float32) (x, y float32) {
-	// sin and cos of 36° steps from the top, to avoid math for ten values.
-	sins := [10]float32{0, 0.5878, 0.9511, 0.9511, 0.5878, 0, -0.5878, -0.9511, -0.9511, -0.5878}
-	coss := [10]float32{1, 0.8090, 0.3090, -0.3090, -0.8090, -1, -0.8090, -0.3090, 0.3090, 0.8090}
-	return r * sins[k], -r * coss[k]
 }
 
 // --- Favorites: logseq/config.edn's :favorites, as Logseq keeps them ----

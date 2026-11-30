@@ -193,11 +193,11 @@ func applySlash(text string, start, caret int, cmd string, now time.Time, dayNam
 
 // slashIcons is each command's 16px icon.
 var slashIcons = map[string]string{
-	"TODO": "square", "DOING": "circle-dot-dashed", "DONE": "square-check-big",
+	"TODO": "square", "DOING": "hourglass", "DONE": "square-check-big",
 	"Priority A": "flag", "Priority B": "flag", "Priority C": "flag",
-	"Page reference": "brackets", "Block reference": "link",
-	"Today": "calendar", "Tomorrow": "calendar-arrow-up", "Yesterday": "calendar-arrow-down",
-	"Heading 1": "heading-1", "Heading 2": "heading-2", "Heading 3": "heading-3", "Code block": "code", "Quote": "quote",
+	"Page reference": "file-text", "Block reference": "link",
+	"Today": "calendar", "Tomorrow": "calendar-plus", "Yesterday": "calendar-minus",
+	"Heading 1": "heading", "Heading 2": "heading", "Heading 3": "heading", "Code block": "code", "Quote": "quote",
 }
 
 // slashGlyph is a command's icon.

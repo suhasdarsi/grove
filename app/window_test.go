@@ -2,8 +2,10 @@ package main
 
 import (
 	"fmt"
+	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -83,6 +85,49 @@ func TestTheStarMakesAFavoriteInConfigEdn(t *testing.T) {
 	}
 	if got := strings.Join(sideLabels(h), "|"); got != "Journals|All pages|a|b" {
 		t.Fatalf("sidebar after removing the favorite: %q", got)
+	}
+}
+
+func TestPageKeepsItsLeadingIconWhenFavorited(t *testing.T) {
+	h := open(t, "pages/a.md", map[string]string{
+		"pages/a.md": "- in a\n",
+		"pages/b.md": "- in b\n",
+	})
+	pageIcons := func() [][16 * 16]color.RGBA {
+		h.tt.Frame()
+		h.tt.Advance(300 * time.Millisecond)
+		var icons [][16 * 16]color.RGBA
+		img := h.tt.Image()
+		for _, n := range h.tt.AccessAll() {
+			if n.Name != "b" || n.Bounds.X >= sidebarW {
+				continue
+			}
+			// The 16px icon precedes the label with an 8px gap.
+			x0, y0 := int(n.Bounds.X)-24, int(n.Bounds.Y+n.Bounds.H/2)-8
+			var pixels [16 * 16]color.RGBA
+			for y := range 16 {
+				for x := range 16 {
+					pixels[y*16+x] = img.RGBAAt(x0+x, y0+y)
+				}
+			}
+			if !slices.ContainsFunc(pixels[:], func(c color.RGBA) bool { return c != pixels[0] }) {
+				t.Fatal("no leading page icon rendered")
+			}
+			icons = append(icons, pixels)
+		}
+		return icons
+	}
+	before := pageIcons()
+	if len(before) != 1 {
+		t.Fatalf("want one All pages row, got %d", len(before))
+	}
+	h.a.toggleFavorite("b")
+	if pinned := pageIcons(); len(pinned) != 2 || pinned[0] != before[0] || pinned[1] != before[0] {
+		t.Fatal("pinning changed the leading page icon in Favorites or All pages")
+	}
+	h.a.toggleFavorite("b")
+	if unpinned := pageIcons(); len(unpinned) != 1 || unpinned[0] != before[0] {
+		t.Fatal("unpinning changed the leading page icon in All pages")
 	}
 }
 

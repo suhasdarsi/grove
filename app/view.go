@@ -379,14 +379,7 @@ func (a *app) rowView(c *ui.Context, i int) {
 				if !showArrow {
 					return
 				}
-				cx, cy := rc.X+arrowW/2, rc.Y+lh/2
-				path := &ui.Path{}
-				if collapsed { // pointing right
-					path.MoveTo(cx-3, cy-5).LineTo(cx+4, cy).LineTo(cx-3, cy+5).Close()
-				} else { // pointing down
-					path.MoveTo(cx-5, cy-3).LineTo(cx+5, cy-3).LineTo(cx, cy+4).Close()
-				}
-				p.FillPath(path, col)
+				drawIcon(p, rc, pick(collapsed, "chevron-right", "chevron-down"), 14, col)
 			})
 			if arrow.Clicked() {
 				a.toggleLater(r.p, b, a.now)
@@ -805,11 +798,10 @@ func drawTaskBox(p *ui.Painter, rc ui.Rect, lh float32, m string, th *theme) {
 	switch m {
 	case "DONE":
 		p.Fill(r, th.done, 5)
-		p.StrokePath((&ui.Path{}).MoveTo(r.X+4.5, r.Y+8.5).LineTo(r.X+7.5, r.Y+11.5).LineTo(r.X+12.5, r.Y+5.5), 1.75, white)
+		drawIcon(p, r, "check", 14, white)
 	case "CANCELED":
 		p.Fill(r, th.canceled, 5)
-		p.StrokePath((&ui.Path{}).MoveTo(r.X+5.5, r.Y+5.5).LineTo(r.X+11.5, r.Y+11.5), 1.75, white)
-		p.StrokePath((&ui.Path{}).MoveTo(r.X+11.5, r.Y+5.5).LineTo(r.X+5.5, r.Y+11.5), 1.75, white)
+		drawIcon(p, r, "x", 14, white)
 	case "DOING", "NOW":
 		p.Stroke(r, th.doing, 5, 1.5)
 	default:

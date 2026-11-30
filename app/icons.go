@@ -6,11 +6,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// DESIGN.md section 0: 16px line icons on sidebar and menu rows and in
-// the header. They are Lucide's (lucide.dev, v0.460.0, ISC license, in
-// icons/LICENSE), drawn in the color of the text beside them.
+// Reicon SVGs are drawn in the surrounding UI's colors. See icons/README.md
+// for the upstream revision, mapping and attribution.
 //
-//go:embed icons/*.svg icons/LICENSE
+//go:embed icons/*.svg icons/LICENSE icons/README.md
 var iconFiles embed.FS
 
 var icons = map[string]*ui.SVG{}
@@ -32,6 +31,11 @@ func icon(name string) *ui.SVG {
 // iconEl is a 16px icon in col.
 func iconEl(c *ui.Context, name string, col ui.Color) ui.Element {
 	return ui.Icon(c, icon(name)).Size(16, 16).Shrink(0).TextColor(col)
+}
+
+// drawIcon centers a Reicon glyph inside its paint box or hit area.
+func drawIcon(p *ui.Painter, r ui.Rect, name string, size float32, col ui.Color) {
+	p.Icon(icon(name), ui.Rect{X: r.X + (r.W-size)/2, Y: r.Y + (r.H-size)/2, W: size, H: size}, col)
 }
 
 // iconButton is a 28px square button showing an icon, named for

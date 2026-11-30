@@ -20,7 +20,10 @@ Grove stays an outliner: take Quiet's look, not its features.
 - A slim header row over the note, no fill and no line: back and forward,
   then the breadcrumb (13px, caption color, the current page in text color)
   on the left; search and a "more" menu as icons on the right.
-- Sidebar rows and menu rows carry a 16px line icon before the label.
+- Sidebar rows and menu rows carry a 16px Reicon outline icon before the label.
+  Every page uses the same leading document icon in Favorites and All pages.
+  The trailing star marks favorites. Grove embeds the SVGs and their
+  [source and credits](app/icons/README.md).
 
 **Type: one scale, used everywhere. No other sizes.**
 

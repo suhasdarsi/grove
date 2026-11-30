@@ -302,9 +302,7 @@ func (a *app) paneHeader(c *ui.Context, e *paneEntry, first bool) {
 				xcol = th.text
 			}
 			x.Draw(func(p *ui.Painter, r ui.Rect) {
-				cx, cy := r.X+r.W/2, r.Y+r.H/2
-				line(p, cx-4, cy-4, cx+4, cy+4, 1.5, xcol)
-				line(p, cx+4, cy-4, cx-4, cy+4, 1.5, xcol)
+				drawIcon(p, r, "x", 14, xcol)
 			})
 			if x.Clicked() { // next frame: the stack is being drawn
 				a.paneShut = e.s

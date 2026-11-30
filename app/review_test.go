@@ -1,6 +1,7 @@
 package main
 
 import (
+	"image/color"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -134,15 +135,40 @@ func TestEveryIconParsesWhole(t *testing.T) {
 			continue
 		}
 		n++
-		if miss := icon(name).Unsupported(); len(miss) > 0 {
+		svg := icon(name)
+		if miss := svg.Unsupported(); len(miss) > 0 {
 			t.Errorf("%s: %v", name, miss)
+		}
+		// A 16px render must contain visible ink in the supplied tint.
+		// Use saturated test colors so fixed or black SVG paints stand out.
+		for _, tint := range []color.NRGBA{{R: 255, A: 255}, {B: 255, A: 255}} {
+			img := svg.Image(16, 16, tint)
+			visible := false
+			for y := range 16 {
+				for x := range 16 {
+					got := img.RGBAAt(x, y)
+					if got.A < 96 {
+						continue
+					}
+					visible = true
+					want := color.NRGBA{R: tint.R, B: tint.B, A: got.A}
+					if got != color.RGBAModel.Convert(want).(color.RGBA) {
+						t.Errorf("%s: pixel %v is not tinted %v", name, got, tint)
+						break
+					}
+				}
+			}
+			if !visible {
+				t.Errorf("%s has no visible pixels at 16px", name)
+			}
 		}
 	}
 	if n < 20 {
 		t.Fatalf("%d icons", n)
 	}
-	if _, err := iconFiles.ReadFile("icons/LICENSE"); err != nil {
-		t.Fatal("Lucide's license is not bundled")
+	license, err := iconFiles.ReadFile("icons/LICENSE")
+	if err != nil || !strings.Contains(string(license), "Copyright (c) 2025 REICON") {
+		t.Fatal("Reicon's MIT license is not bundled")
 	}
 }
 

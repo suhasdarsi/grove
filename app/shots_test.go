@@ -110,6 +110,10 @@ func TestShots(t *testing.T) {
 			}
 		}
 	})
+	shot("icons-menu", []string{"Favorites", "All pages", "Close sidebar", "Copy page as Markdown", "Keyboard shortcuts"}, func(h *harness) {
+		layout(h)
+		h.click("More")
+	})
 	shot("theme-search", []string{"Search@100", "Measure typing on 5,000 blocks", "Close sidebar"}, func(h *harness) {
 		layout(h)
 		h.key(ui.Cmd, ui.KeyK)

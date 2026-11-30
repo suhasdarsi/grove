@@ -391,33 +391,16 @@ func (ac *completion) heads() map[int]string {
 	return out
 }
 
-// glyph is the 16px mark before a suggestion: a page, a new page (a
-// plus), a tag (#) or a block (a bullet).
+// glyph is the icon before a page, block, tag or create suggestion.
 func glyph(c *ui.Context, th *theme, kind tokKind, create bool) {
-	col := th.text3
-	ui.Box(c.Key("glyph")).Size(16, 16).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
-		cx, cy := r.X+8, r.Y+8
-		switch {
-		case create:
-			line(p, cx-5, cy, cx+5, cy, 1.5, col)
-			line(p, cx, cy-5, cx, cy+5, 1.5, col)
-		case kind == tokBlockRef:
-			p.Fill(ui.Rect{X: cx - 3, Y: cy - 3, W: 6, H: 6}, col, 3)
-		case kind == tokTag:
-			line(p, cx-2, cy-6, cx-3.5, cy+6, 1.25, col)
-			line(p, cx+3.5, cy-6, cx+2, cy+6, 1.25, col)
-			line(p, cx-5.5, cy-2.25, cx+6, cy-2.25, 1.25, col)
-			line(p, cx-6, cy+2.25, cx+5.5, cy+2.25, 1.25, col)
-		default: // a page: a sheet with two lines
-			p.StrokePath((&ui.Path{}).MoveTo(cx-4.5, cy-6.5).LineTo(cx+4.5, cy-6.5).LineTo(cx+4.5, cy+6.5).
-				LineTo(cx-4.5, cy+6.5).Close(), 1.25, col)
-			line(p, cx-2.25, cy-2, cx+2.25, cy-2, 1.25, col)
-			line(p, cx-2.25, cy+1.5, cx+2.25, cy+1.5, 1.25, col)
-		}
-	})
-}
-
-// line strokes a line at any angle: Painter.Line draws only straight ones.
-func line(p *ui.Painter, x0, y0, x1, y1, w float32, col ui.Color) {
-	p.StrokePath((&ui.Path{}).MoveTo(x0, y0).LineTo(x1, y1), w, col)
+	name := "file-text"
+	switch {
+	case create:
+		name = "plus"
+	case kind == tokBlockRef:
+		name = "text"
+	case kind == tokTag:
+		name = "hashtag"
+	}
+	iconEl(c.Key("glyph"), name, th.text3)
 }

@@ -56,16 +56,19 @@ func TestCanceledBoxShowsACross(t *testing.T) {
 		t.Fatalf("no box; texts %q", h.tt.Texts())
 	}
 	img := h.tt.Image()
-	// The box is 17px at the row's middle: a cross is white on both
-	// diagonals near the corners; a dash would leave them box-colored.
-	y0 := box.Y + (box.H-taskBox)/2
-	white := func(x, y float32) bool {
-		c := img.RGBAAt(int(x), int(y))
-		return c.R > 200 && c.G > 200 && c.B > 200
-	}
-	for _, p := range [][2]float32{{6.5, 6.5}, {10.5, 6.5}, {6.5, 10.5}, {10.5, 10.5}} {
-		if !white(box.X+p[0], y0+p[1]) {
-			t.Errorf("no cross stroke at %v", p)
+	// The cross has ink in all four corners inside the box. Check areas
+	// so the assertion works across subpixel positions of the SVG.
+	y0 := int(box.Y + (box.H-taskBox)/2)
+	for _, corner := range [][2]int{{3, 3}, {10, 3}, {3, 10}, {10, 10}} {
+		ink := false
+		for y := corner[1]; y < corner[1]+4; y++ {
+			for x := corner[0]; x < corner[0]+4; x++ {
+				c := img.RGBAAt(int(box.X)+x, y0+y)
+				ink = ink || c.R > 200 && c.G > 155 && c.B > 155
+			}
+		}
+		if !ink {
+			t.Errorf("no cross stroke near %v", corner)
 		}
 	}
 }
