@@ -168,6 +168,43 @@ Rules:
 - Key names are inline code, nothing else. The ticked TODOs are the progress.
 - The text lives in `gettingStartedPage` in `app/store.go`; this block and that constant must match. Every shortcut it names is held to `app/shortcuts.go` by a test so the copy cannot drift.
 
+### 0.12 Revision 2.4 (2026-11-30): owner review of 0.2.0. Wins over everything above where they differ.
+
+The owner's words: the weekday in a day's title is "not very useful"; "font
+sizes are all over place"; the right sidebar's "rendering is off … it should
+[be the] same as center page".
+
+**Day titles.** No weekday. A day's title is the day's name exactly as the
+graph's date format writes it (`Nov 30th, 2026`), in `text/primary`, in the
+journal and on the day's own page. Grove adds nothing to it. A graph whose
+own format names the weekday keeps it, because that is the page's name.
+
+**Five sizes, no more.** One monospaced face reads as a grid; many sizes
+break it. The whole app draws only these:
+
+| Style | Size/line | Weight | Used for |
+|---|---|---|---|
+| Title | 24/32 | 700, -0.01em | a page's title, a journal day's heading |
+| Heading 1 | 18/26 | 700, -0.01em | `#`, a zoomed block's title |
+| Heading 2 | 15/24 | 700 | `##` |
+| Heading 3 | 15/24 | 600, `text/secondary` | `###` and deeper |
+| Body | 15/24 | 400 | block text, the search field |
+| Code | 15/24 | 400 | inline and fenced code: the face is already mono, so code is body size and is told apart by its tint alone |
+| UI | 13/18 | 400 | sidebar, menus, breadcrumb, properties, palette rows, reference page names |
+| Caption | 12/16 | 500 | section labels, counts |
+
+So: 24, 18, 15, 13, 12. Nothing draws at 34, 21, 19 or 14. Gaps that were
+sized for the 34 title (above and below it, between journal days) shrink in
+proportion so the title sits with its page, not above it.
+
+**The right sidebar is the page.** Whatever opens beside the note is drawn
+by the same code as the centre column: the same title, block text, headings,
+task boxes, properties, bullets, collapse arrows, indent and line heights,
+and the same linked references underneath. It is edited in place, exactly as
+in the centre (Logseq does this). The only differences are its width, 24pt
+side padding instead of the centred column, and the close button by each
+entry's title. There is no second, smaller renderer.
+
 ## 1. Feeling
 
 Grove should feel like writing in a quiet room with nothing between you and
