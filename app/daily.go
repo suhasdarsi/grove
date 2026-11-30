@@ -1,0 +1,480 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"grove/core"
+)
+
+const dayLayout = "2006-01-02"
+
+type feedItem struct {
+	ID       string
+	Title    string
+	Captured string
+	Due      string
+	URL      string
+	Status   string
+}
+
+type dailyTask struct {
+	ID, Title, Due, Urgency string
+	Imported                bool
+	Group, Plan             string
+	Hash                    string
+}
+
+type dailyRecord struct {
+	Hash, Dismissed, Started, Thread string
+	Replies                          map[string]bool
+	Job                              *dailyJob
+}
+
+type dailyJob struct {
+	Delivered, Acknowledged                      bool
+	ID, Parent, Child, Input, State, Text, Error string
+	Explicit                                     bool
+}
+
+type dailyDisk struct {
+	Feed         string
+	Auto         bool
+	ReviewClosed bool
+	Imported     map[string]bool
+	Records      map[string]*dailyRecord
+}
+
+type dailyState struct {
+	action  func()
+	picking chan string
+	login   chan error
+	recover bool
+	dailyDisk
+	path          string
+	today         string
+	gen           int
+	force         bool
+	items         []dailyTask
+	loadedFeed    string
+	feedStamp     stamp
+	feedError     string
+	feedReadError string
+	feedItems     []feedItem
+	active        string
+	cancel        context.CancelFunc
+	finished      chan codexResult
+	buildBridge   func() (*codexBridge, error)
+}
+
+func newDaily(dir string) *dailyState {
+	s := &dailyState{gen: -1}
+	if settings := settingsPath(); settings != "" {
+		root := filepath.Join(filepath.Dir(settings), "daily")
+		if canonical, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = canonical
+		}
+		k := sha256.Sum256([]byte(dir))
+		s.path = filepath.Join(root, fmt.Sprintf("%x", k), "actions.json")
+		if raw, err := os.ReadFile(s.path); err == nil {
+			if err := json.Unmarshal(raw, &s.dailyDisk); err != nil {
+				// Leave the original record intact and fail closed.
+				s.dailyDisk = dailyDisk{}
+				s.path = ""
+			}
+		} else if !os.IsNotExist(err) {
+			s.path = ""
+		}
+	}
+	if s.Imported == nil {
+		s.Imported = map[string]bool{}
+	}
+	if s.Records == nil {
+		s.Records = map[string]*dailyRecord{}
+	}
+	s.buildBridge = func() (*codexBridge, error) {
+		return localCodex(filepath.Join(filepath.Dir(settingsPath()), "codex"))
+	}
+	return s
+}
+
+func (s *dailyState) persist() error {
+	if s.path == "" {
+		return errors.New("Daily action storage is unavailable")
+	}
+	return writeDailyJSON(s.path, s.dailyDisk)
+}
+
+func writeDailyJSON(path string, value any) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeAtomic(path, append(data, '\n'))
+}
+
+func property(b *core.Block, key string) string {
+	for _, kv := range b.Properties {
+		if kv[0] == key {
+			return kv[1]
+		}
+	}
+	return ""
+}
+
+func validDate(day string) bool {
+	_, err := time.Parse(dayLayout, day)
+	return err == nil
+}
+
+func taskOpen(b *core.Block) bool {
+	switch marker(b.Content) {
+	case "TODO", "DOING", "NOW", "LATER", "WAITING":
+		return true
+	}
+	return false
+}
+
+func taskEligible(p *pageState, b *core.Block, day string) bool {
+	if !taskOpen(b) {
+		return false
+	}
+	due, capture := property(b, "due"), property(b, "captured")
+	if capture == "" {
+		capture = p.date()
+	}
+	return capture == day || validDate(due) && due <= day
+}
+
+func taskTitle(b *core.Block) string {
+	title := strings.TrimSpace(strings.TrimPrefix(firstLine(b.Content), marker(b.Content)))
+	if b.Priority != "" && strings.HasPrefix(title, "[#") {
+		_, rest, ok := strings.Cut(title, "]")
+		if ok {
+			title = strings.TrimSpace(rest)
+		}
+	}
+	return title
+}
+
+func classifyTask(title string, imported bool) (group, plan string) {
+	lower := strings.ToLower(title)
+	for _, word := range []string{"send ", "publish ", "post ", "delete ", "deploy ", "buy ", "pay ", "exploit ", "attack ", "intrusion", "malware", "pathogen", "weapon"} {
+		if strings.Contains(lower, word) {
+			return "review", "Confirm the proposed action and its destination. Grove can prepare a draft for you to review."
+		}
+	}
+	if imported {
+		return "review", "Review the imported task and add a nested instruction if you want a draft or summary."
+	}
+	for _, word := range []string{"figure out ", "decide ", "something", "?"} {
+		if strings.Contains(lower, word) {
+			return "review", "What decision or deliverable is needed? Add it as a nested instruction."
+		}
+	}
+	for _, step := range []struct{ prefix, result string }{
+		{"draft ", "Prepare a draft from the task notes for you to edit."},
+		{"summarize ", "Summarize the supplied material and list the main points."},
+		{"compare ", "Compare the options in the task notes and summarize the trade-offs."},
+		{"research ", "Review the supplied material and list findings and open questions."},
+	} {
+		if strings.HasPrefix(lower, step.prefix) && len(lower) > len(step.prefix) {
+			return "agent", step.result
+		}
+	}
+	return "review", "What outcome should this task produce? Add the deliverable or decision in a nested instruction."
+}
+
+func taskContext(b *core.Block) string {
+	var out strings.Builder
+	var add func(*core.Block, int)
+	add = func(b *core.Block, depth int) {
+		if out.Len() >= 16000 || depth > 12 || strings.HasPrefix(b.Content, "Grove suggestion: ") || strings.HasPrefix(b.Content, "Codex: ") {
+			return
+		}
+		fmt.Fprintf(&out, "%s- %s\n", strings.Repeat("  ", depth), b.Content)
+		for _, kv := range b.Properties {
+			if kv[0] != "id" && kv[0] != "collapsed" && kv[0] != "grove-source-id" {
+				fmt.Fprintf(&out, "  %s:: %s\n", kv[0], kv[1])
+			}
+		}
+		for _, child := range b.Children {
+			add(child, depth+1)
+		}
+	}
+	add(b, 0)
+	return trimRunes(out.String(), 16000)
+}
+
+func (s *dailyState) feed() []feedItem {
+	if s.Feed == "" {
+		return nil
+	}
+	st, err := stampOf(s.Feed)
+	if err == nil && s.loadedFeed == s.Feed && s.feedStamp == st {
+		if s.feedReadError != "" {
+			s.feedError = s.feedReadError
+		}
+		return s.feedItems
+	}
+	s.loadedFeed, s.feedStamp, s.feedItems = s.Feed, st, nil
+	s.feedError, s.feedReadError = "", ""
+	if err == nil {
+		s.feedItems, err = readTaskFeed(s.Feed)
+	}
+	if err != nil {
+		s.feedError = "Could not read the task feed. Check its path and version 1 JSON."
+		s.feedReadError = s.feedError
+	}
+	return s.feedItems
+}
+
+func readTaskFeed(path string) ([]feedItem, error) {
+	stat, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !stat.Mode().IsRegular() {
+		return nil, errors.New("expected a regular JSON file")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	const limit = 1 << 20
+	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	var feed struct {
+		Version int
+		Items   []feedItem
+	}
+	if len(raw) > limit || json.Unmarshal(raw, &feed) != nil || feed.Version != 1 {
+		return nil, errors.New("expected a version 1 task feed under 1 MiB")
+	}
+	seen := map[string]bool{}
+	for _, it := range feed.Items {
+		if it.ID == "" || strings.TrimSpace(it.Title) == "" || !validDate(it.Captured) || it.Due != "" && !validDate(it.Due) || it.Status != "open" && it.Status != "done" || seen[it.ID] {
+			return nil, errors.New("invalid or duplicate task item")
+		}
+		seen[it.ID] = true
+		if it.URL != "" {
+			u, err := url.Parse(it.URL)
+			if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") || strings.ContainsAny(it.URL, "\r\n") {
+				return nil, errors.New("invalid source URL")
+			}
+		}
+	}
+	return feed.Items, nil
+}
+
+func importedID(id string) string {
+	b := sha256.Sum256([]byte("grove-feed-v1\x00" + id))
+	b[6] = b[6]&15 | 0x80
+	b[8] = b[8]&63 | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+func (a *app) dailyEdit(p *pageState) {
+	a.version++
+	a.g.reindex(p)
+	a.markDirty(p)
+}
+
+func (a *app) dailySave(p *pageState) error {
+	if err := a.open(p); err != nil {
+		return err
+	}
+	a.save(p)
+	p.st.flush()
+	if err := p.st.lastWriteError(); err != nil {
+		a.markDirty(p)
+		return err
+	}
+	return nil
+}
+
+func (a *app) importDaily(day string, items []feedItem) {
+	s := a.daily
+	for _, it := range items {
+		id := importedID(it.ID)
+		if s.Imported[id] || it.Status != "open" || it.Captured > day {
+			continue
+		}
+		if p, b := a.g.block(id); b != nil {
+			if err := a.dailySave(p); err != nil {
+				s.feedError = "Could not save imported tasks."
+				continue
+			}
+			s.Imported[id] = true
+			if err := s.persist(); err != nil {
+				s.feedError = err.Error()
+			}
+			continue
+		}
+		// Keep first capture on its own local day, even after a closed-app gap.
+		p := a.g.page(a.g.dayName(it.Captured))
+		if err := a.open(p); err != nil {
+			s.feedError = "Could not open the capture journal."
+			continue
+		}
+		if !p.exists && len(p.doc.Blocks) == 1 && p.doc.Blocks[0].Content == "" && len(p.doc.Blocks[0].Properties) == 0 && len(p.doc.Blocks[0].Children) == 0 {
+			// This is the empty, unwritten placeholder created by graph.page.
+			_ = core.ApplyOps(p.doc, []core.Op{{Op: "delete", At: []int{0}}})
+		}
+		props := [][2]string{{"id", id}, {"captured", it.Captured}, {"grove-source-id", id}}
+		if it.Due != "" {
+			props = append(props, [2]string{"due", it.Due})
+		}
+		if it.URL != "" {
+			props = append(props, [2]string{"source", it.URL})
+		}
+		core.AppendBlock(p.doc, nil, "TODO "+it.Title, props...)
+		a.dailyEdit(p)
+		if err := a.dailySave(p); err != nil {
+			s.feedError = "Could not save imported tasks."
+			continue
+		}
+		s.Imported[id] = true
+		if err := s.persist(); err != nil {
+			s.feedError = err.Error()
+		}
+	}
+}
+
+// refreshDaily projects the current journal's action section without copying
+// source blocks. Generated suggestions are ordinary children of the sources.
+func (a *app) refreshDaily(day string, checkFeed bool) {
+	s := a.daily
+	if s == nil || s.path == "" {
+		return
+	}
+	if checkFeed || day != s.today || s.force {
+		last := s.feedError
+		s.feedError = ""
+		a.importDaily(day, s.feed())
+		if last != s.feedError {
+			a.version++
+		}
+	}
+	if s.gen == a.g.gen && s.today == day && !s.force {
+		return
+	}
+	s.force, s.today = false, day
+	s.items = s.items[:0]
+	pages := a.fileList()
+	today := a.g.page(a.g.dayName(day))
+	if !today.exists {
+		pages = append(append([]*pageState(nil), pages...), today)
+	}
+	seen := map[string]bool{}
+	for _, p := range pages {
+		addedID := false
+		walk(p.doc.Blocks, func(b *core.Block) {
+			if !taskEligible(p, b, day) {
+				return
+			}
+			if b.ID == "" {
+				if _, err := core.EnsureID(p.doc, p.doc.PathOf(b), newUUID); err != nil {
+					return
+				}
+				addedID = true
+			}
+			id := b.ID
+			if seen[id] {
+				return
+			}
+			seen[id] = true
+			title := taskTitle(b)
+			imported := s.Imported[id] || property(b, "grove-source-id") != ""
+			group, plan := classifyTask(title, imported)
+			hash := fmt.Sprintf("%x", sha256.Sum256([]byte(taskContext(b))))
+			s.items = append(s.items, dailyTask{ID: id, Title: title, Due: property(b, "due"), Urgency: b.Priority, Imported: imported, Group: group, Plan: plan, Hash: hash})
+		})
+		if addedID {
+			a.dailyEdit(p)
+		}
+	}
+	slices.SortStableFunc(s.items, func(x, y dailyTask) int {
+		priority := func(key string) string {
+			if key == "" {
+				return "Z"
+			}
+			return key
+		}
+		due := func(day string) string {
+			if !validDate(day) {
+				return "9999-99-99"
+			}
+			return day
+		}
+		if n := cmp.Compare(priority(x.Urgency), priority(y.Urgency)); n != 0 {
+			return n
+		}
+		return cmp.Compare(due(x.Due), due(y.Due))
+	})
+	changed := false
+	for _, task := range s.suggestions() {
+		r := s.record(task.ID)
+		p, b := a.g.block(task.ID)
+		if b == nil {
+			continue
+		}
+		// A deterministic block ID covers a crash between writing Markdown
+		// and recording the suggestion in local state.
+		id := importedID("suggestion:" + task.ID + ":" + task.Hash)
+		if _, old := a.g.block(id); old == nil {
+			core.AppendBlock(p.doc, b, "Grove suggestion: "+task.Plan, [2]string{"id", id})
+			a.dailyEdit(p)
+		}
+		if r.Hash != task.Hash {
+			r.Hash = task.Hash
+			changed = true
+		}
+	}
+	if changed {
+		if err := s.persist(); err != nil {
+			a.notice = err.Error()
+		}
+	}
+	s.gen = a.g.gen
+	a.version++
+}
+
+func (s *dailyState) record(id string) *dailyRecord {
+	if s.Records[id] == nil {
+		s.Records[id] = &dailyRecord{}
+	}
+	return s.Records[id]
+}
+
+func (s *dailyState) suggestions() []dailyTask {
+	var out []dailyTask
+	for _, task := range s.items {
+		r := s.Records[task.ID]
+		if r != nil && (r.Dismissed == task.Hash || r.Started == task.Hash || r.Job != nil && (r.Job.State == "Running" || r.Job.State == "Needs your review")) {
+			continue
+		}
+		out = append(out, task)
+		if len(out) == 3 {
+			break
+		}
+	}
+	return out
+}

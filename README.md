@@ -27,6 +27,8 @@ cgo.
 - **Journal.** A daily note, a feed of days, previous/next day, a calendar
   that marks the days with notes.
 - **Tasks.** `TODO`, `DOING`, `DONE` with priorities; Cmd+Enter cycles.
+  See [Daily actions with Codex](docs/daily-actions.md) for Today, local feeds,
+  and optional preparation.
 - **Search.** Cmd+K finds pages and blocks.
 - **Plain files.** A Logseq-compatible folder (`journals/`, `pages/`). A file
   you did not edit is never rewritten; editing one block changes only that

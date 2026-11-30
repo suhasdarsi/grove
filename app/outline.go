@@ -146,9 +146,12 @@ func (a *app) use(s *sheet) func() {
 }
 
 type app struct {
-	dir string
-	g   *graph
-	cur *pageState // the page whose blocks are edited or chosen
+	daily        *dailyState
+	pickFeed     func() string
+	openDailyURL func(string)
+	dir          string
+	g            *graph
+	cur          *pageState // the page whose blocks are edited or chosen
 
 	// The note's sheet, and the one acted on now: the note's, but while a
 	// sidebar entry is drawn or its input takes a key, that entry's.
@@ -490,6 +493,7 @@ func (a *app) forget() {
 
 // shutdown writes what is not saved yet and waits for it.
 func (a *app) shutdown() {
+	a.stopDailyFeature()
 	if a.editing != nil {
 		a.syncText(a.text)
 	}
@@ -589,6 +593,9 @@ func (a *app) flatten() {
 		}
 		for _, d := range a.days {
 			a.items = append(a.items, item{kind: itemDay, p: d})
+			if a.dailyVisible(d) {
+				a.items = append(a.items, item{kind: itemDaily, p: d})
+			}
 			page(d, d.doc.Blocks)
 			inRefs = true
 			a.references(d, loaded, func(_ int, g refGroup) {
@@ -600,6 +607,9 @@ func (a *app) flatten() {
 		}
 	default:
 		a.items = append(a.items, item{kind: itemHeader, p: a.shown})
+		if a.dailyVisible(a.shown) {
+			a.items = append(a.items, item{kind: itemDaily, p: a.shown})
+		}
 		page(a.shown, a.shown.doc.Blocks)
 		inRefs = true
 		a.references(a.shown, nil, func(section int, g refGroup) {
@@ -621,6 +631,7 @@ type item struct {
 
 const (
 	itemHeader = iota
+	itemDaily
 	itemDay
 	itemRow
 	itemEmpty

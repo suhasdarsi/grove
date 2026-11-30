@@ -231,6 +231,7 @@ func (a *app) settingsBody(c *ui.Context) {
 
 	a.fontSettings(c, section)
 	a.updateSettings(c, section)
+	a.dailySettings(c)
 }
 
 // fontSettings is the Font section: Paper Mono's eight
@@ -354,6 +355,8 @@ func (s *shell) view(c *ui.Context) {
 	}
 	old.closeAll()
 	a.scanAsync, a.settingsFile, a.pickFolder, a.prefs, a.post, a.upd = old.scanAsync, old.settingsFile, old.pickFolder, old.prefs, old.post, old.upd
+	a.pickFeed, a.openDailyURL = old.pickFeed, old.openDailyURL
+	a.startDailyFeature()
 	a.prefs.Graph = dir
 	a.saveSettings()
 	a.setRecentFile()

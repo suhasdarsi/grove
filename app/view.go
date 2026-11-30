@@ -63,11 +63,13 @@ func (a *app) view(c *ui.Context) {
 	a.navKeys(c)
 	a.saveDue(c, now)
 	a.updateTick(c, now)
-	if !now.Before(a.nextPoll) {
+	poll := !now.Before(a.nextPoll)
+	if poll {
 		a.poll(now)
 		a.nextPoll = now.Add(pollEvery)
 	}
 	c.After(a.nextPoll.Sub(now))
+	a.dailyTick(c, poll)
 	if a.journal {
 		a.journalDays()
 	} else if a.zoom == nil && a.refsGen != a.g.gen { // a page changed: its references may have
@@ -133,6 +135,8 @@ func (a *app) view(c *ui.Context) {
 // itemKey is what the list knows an item of the sheet by.
 func (a *app) itemKey(it item) any {
 	switch it.kind {
+	case itemDaily:
+		return "action items " + it.p.rel
 	case itemRow:
 		return a.id(a.rows[it.row].b)
 	case itemDay:
@@ -152,6 +156,8 @@ func (a *app) itemKey(it item) any {
 // itemView draws one list item inside the capped content column.
 func (a *app) itemView(c *ui.Context, i int, it item) {
 	switch it.kind {
+	case itemDaily:
+		a.dailyView(c, it.p)
 	case itemHeader:
 		a.header(c)
 	case itemDay:
@@ -173,6 +179,7 @@ func (a *app) itemView(c *ui.Context, i int, it item) {
 func (a *app) header(c *ui.Context) {
 	ui.Column(c).Padding(pick(a.zoom != nil, float32(8), 16), a.gut, pick(a.zoom != nil, float32(0), 12), a.gut).Children(func() {
 		if a.zoom != nil {
+			a.dailyReplyHeader(c)
 			return
 		}
 		if a.shown.journal() {
@@ -580,7 +587,7 @@ func shownProps(b *core.Block) []int {
 	var out []int
 	for i, kv := range b.Properties {
 		k := strings.ToLower(kv[0])
-		if hiddenProps[k] || strings.HasPrefix(k, "logseq.") || strings.HasPrefix(k, "hl-") {
+		if hiddenProps[k] || k == "grove-source-id" || strings.HasPrefix(k, "logseq.") || strings.HasPrefix(k, "hl-") {
 			continue
 		}
 		out = append(out, i)
