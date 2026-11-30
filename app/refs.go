@@ -161,8 +161,7 @@ func refersTo(refs []string, lower string) bool {
 	return false
 }
 
-// refsLabel is a references section's label (DESIGN.md section 4): 12px
-// uppercase text/secondary over a full-width divider at 40%. The
+// refsLabel is a references section's caption over a full-width divider. The
 // unlinked one opens and closes its section.
 func (a *app) refsLabel(c *ui.Context, it item) {
 	th := a.th
@@ -181,7 +180,7 @@ func (a *app) refsLabel(c *ui.Context, it item) {
 	}
 	col := ui.Column(c).Padding(top, a.gut, 8, a.gut).Gap(8)
 	col.Children(func() {
-		t := tsCaption.on(ui.Text(c, label)).TextColor(th.text3)
+		t := tsCaption.on(ui.Text(c, label)).TextColor(th.text2)
 		if it.kind == itemUnlinked {
 			t.Cursor(ui.CursorPointer)
 			if t.Hovered() {
@@ -192,7 +191,7 @@ func (a *app) refsLabel(c *ui.Context, it item) {
 				a.version++
 			}
 		}
-		ui.Box(c).Height(1).Background(th.divider.Alpha(0.4))
+		ui.Box(c).Height(1).Background(th.divider)
 	})
 }
 

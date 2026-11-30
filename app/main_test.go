@@ -962,7 +962,7 @@ func TestRestSpansStyleEveryInlineKind(t *testing.T) {
 		t.Errorf("block ref %+v", got["ref text"])
 	}
 	done := restSpans("DONE ship", th, nil)
-	if len(done) != 1 || done[0].Text != "ship" || !done[0].Strikethrough || done[0].Color != th.text.Alpha(0.5) {
+	if len(done) != 1 || done[0].Text != "ship" || !done[0].Strikethrough || done[0].Color != th.text2 {
 		t.Errorf("DONE %+v", done)
 	}
 	doing := restSpans("DOING ship", th, nil)
@@ -970,7 +970,7 @@ func TestRestSpansStyleEveryInlineKind(t *testing.T) {
 		t.Errorf("DOING %+v", doing)
 	}
 	canceled := restSpans("CANCELED ship", darkTheme, nil)
-	if canceled[0].Color != darkTheme.canceled || !canceled[0].Strikethrough {
+	if canceled[0].Color != darkTheme.canceledText || !canceled[0].Strikethrough {
 		t.Errorf("CANCELED %+v", canceled)
 	}
 	pri := restSpans("TODO [#A] x", th, nil)
@@ -1021,7 +1021,7 @@ func TestThemeFollowsTheSystem(t *testing.T) {
 		c := img.RGBAAt(5, 5) // the sidebar, on background
 		return [3]uint8{c.R, c.G, c.B}
 	}
-	if got := px(); got != [3]uint8{0xEF, 0xF0, 0xF1} {
+	if got := px(); got != [3]uint8{0xD2, 0xCE, 0xC6} {
 		t.Fatalf("light background %x", got)
 	}
 	h.tt.SetDark(true)
@@ -1029,7 +1029,7 @@ func TestThemeFollowsTheSystem(t *testing.T) {
 	if h.a.th != darkTheme {
 		t.Fatal("not dark")
 	}
-	if got := px(); got != [3]uint8{0x24, 0x25, 0x25} {
+	if got := px(); got != [3]uint8{0x25, 0x24, 0x22} {
 		t.Fatalf("dark background %x", got)
 	}
 }

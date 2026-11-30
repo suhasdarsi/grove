@@ -260,14 +260,16 @@ func editRanges(s string, th *theme) []ui.TextRange {
 			r.Weight = 600
 		}
 		switch t.kind {
-		case tokPunct, tokPriority:
+		case tokPunct:
 			r.Color, r.Weight = th.text3, 0
+		case tokPriority:
+			r.Color, r.Weight = th.text2, 0
 		case tokLink:
 			r.Color, r.Weight = th.link, 500
 		case tokTag:
 			r.Color, r.Weight = th.tag, 500
 		case tokMarker:
-			r.Color, r.Weight = th.text3, 500
+			r.Color, r.Weight = th.text2, 500
 		case tokCode, tokBlockRef, tokFence, tokFenceMark:
 			r.Color = th.text2
 		}
@@ -323,16 +325,16 @@ func atWeight(spans []ui.Span) []ui.Span {
 // text/tertiary, around the name in link at 500; tags are in tag at 500
 // with their #. A block reference shows the text of the block it names
 // (resolve), as a chip. A DOING block's text is in task/doing, a DONE one
-// struck through in text/tertiary, a CANCELED one struck through in
-// task/canceled.
+// struck through in text/secondary, a CANCELED one struck through in
+// canceledText.
 func restRuns(s string, th *theme, resolve func(id string) string) []run {
 	r := []rune(s)
 	base := ui.Span{Color: th.text}
 	switch marker(s) {
 	case "DONE":
-		base = ui.Span{Color: th.text.Alpha(0.5), Strikethrough: true}
+		base = ui.Span{Color: th.text2, Strikethrough: true}
 	case "CANCELED":
-		base = ui.Span{Color: th.canceled, Strikethrough: true}
+		base = ui.Span{Color: th.canceledText, Strikethrough: true}
 	case "DOING", "NOW":
 		base = ui.Span{Color: th.doing}
 	}

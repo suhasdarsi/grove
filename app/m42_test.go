@@ -24,35 +24,35 @@ func TestTheDarkSidebarAndNoteMeetAtASeam(t *testing.T) {
 	h.tt.Frame()
 	y := h.tt.Image().Bounds().Dy() - 10
 	side, note := rgbAt(h, 10, y), rgbAt(h, sidebarW+60, y)
-	if side != [3]uint8{0x24, 0x25, 0x25} {
-		t.Errorf("sidebar %x, want #242525", side)
+	if side != [3]uint8{0x25, 0x24, 0x22} {
+		t.Errorf("sidebar %x, want #252422", side)
 	}
-	if note != [3]uint8{0x1D, 0x1D, 0x1D} {
-		t.Errorf("note %x, want #1D1D1D", note)
+	if note != [3]uint8{0x1F, 0x1E, 0x1C} {
+		t.Errorf("note %x, want #1F1E1C", note)
 	}
 	if side[0] <= note[0] {
 		t.Errorf("sidebar %x not lighter than the note %x", side, note)
 	}
 	want := map[string][2]ui.Color{
-		"background": {darkTheme.background, ui.Hex("#242525")},
-		"surface":    {darkTheme.surface, ui.Hex("#1D1D1D")},
-		"raised":     {darkTheme.raised, ui.Hex("#2C2C2E")},
-		"text":       {darkTheme.text, ui.Hex("#E8E8E8")},
-		"text2":      {darkTheme.text2, ui.Hex("#9A9A9D")},
-		"text3":      {darkTheme.text3, ui.Hex("#6E6E71")},
-		"link":       {darkTheme.link, ui.Hex("#5B9BD9")},
+		"background": {darkTheme.background, ui.Hex("#252422")},
+		"surface":    {darkTheme.surface, ui.Hex("#1F1E1C")},
+		"raised":     {darkTheme.raised, ui.Hex("#2D2C2A")},
+		"text":       {darkTheme.text, ui.Hex("#ECEBE8")},
+		"text2":      {darkTheme.text2, ui.Hex("#A3A19F")},
+		"text3":      {darkTheme.text3, ui.Hex("#878683")},
+		"link":       {darkTheme.link, ui.Hex("#6EA6DD")},
 		"linkHover":  {darkTheme.linkHover, ui.Hex("#7FB3E8")},
 		"tag":        {darkTheme.tag, ui.Hex("#34C796")},
 		"textSel":    {darkTheme.textSel, ui.Hex("#3A85F7").Alpha(0.28)},
 		"selection":  {darkTheme.selection, ui.Hex("#3A85F7").Alpha(0.18)},
-		"hover":      {darkTheme.hover, ui.RGBA(255, 255, 255, 0.06)},
-		"sideChosen": {darkTheme.sideChosen, ui.RGBA(255, 255, 255, 0.07)},
-		"divider":    {darkTheme.divider, ui.RGBA(255, 255, 255, 0.08)},
-		"border":     {darkTheme.border, ui.RGBA(255, 255, 255, 0.10)},
-		"codeBg":     {darkTheme.codeBg, ui.Hex("#262626")},
-		"highlight":  {darkTheme.highlight, ui.Hex("#4A3F00")},
+		"hover":      {darkTheme.hover, ui.Hex("#F8F7F4").Alpha(0.06)},
+		"sideChosen": {darkTheme.sideChosen, ui.Hex("#F8F7F4").Alpha(0.07)},
+		"divider":    {darkTheme.divider, ui.Hex("#3B3A38")},
+		"border":     {darkTheme.border, ui.Hex("#3B3A38")},
+		"codeBg":     {darkTheme.codeBg, ui.Hex("#2D2C2A")},
+		"highlight":  {darkTheme.highlight, ui.Hex("#423800")},
 		"doing":      {darkTheme.doing, ui.Hex("#E0983A")},
-		"canceled":   {darkTheme.canceled, ui.Hex("#E24C5E")},
+		"canceled":   {darkTheme.canceled, ui.Hex("#EB6676")},
 	}
 	for k, v := range want {
 		if v[0] != v[1] {
@@ -651,8 +651,8 @@ func TestGROVETHEMEForcesATheme(t *testing.T) {
 		t.Error("forced dark draws light")
 	}
 	h.tt.Frame()
-	if y := h.tt.Image().Bounds().Dy() - 10; rgbAt(h, sidebarW+60, y) != [3]uint8{0x1D, 0x1D, 0x1D} {
-		t.Errorf("forced dark note %x, want #1D1D1D", rgbAt(h, sidebarW+60, y))
+	if y := h.tt.Image().Bounds().Dy() - 10; rgbAt(h, sidebarW+60, y) != [3]uint8{0x1F, 0x1E, 0x1C} {
+		t.Errorf("forced dark note %x, want #1F1E1C", rgbAt(h, sidebarW+60, y))
 	}
 	h.a.forceTheme = "light"
 	if h.a.dark(true) {

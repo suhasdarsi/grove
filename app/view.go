@@ -99,7 +99,7 @@ func (a *app) view(c *ui.Context) {
 			}
 			if err := a.writeError(); err != nil {
 				ui.Row(c).Padding(8, 64).Background(th.canceled.Alpha(0.12)).Children(func() {
-					tsUI.on(ui.Text(c, "Could not save: "+err.Error())).TextColor(th.canceled)
+					tsUI.on(ui.Text(c, "Could not save: "+err.Error())).TextColor(th.canceledText)
 				})
 			}
 			a.list.Key = func(i int) any { return a.itemKey(a.items[i]) }
@@ -311,7 +311,7 @@ func (a *app) dayHeading(c *ui.Context, p *pageState, first bool) {
 
 // emptyRow invites writing on a page with no blocks; clicking it adds one.
 func (a *app) emptyRow(c *ui.Context, p *pageState) {
-	t := tsBody.on(ui.Text(c, "Click to start writing")).TextColor(a.th.text3).
+	t := tsBody.on(ui.Text(c, "Click to start writing")).TextColor(a.th.text2).
 		Padding(0, a.gut, 0, a.gut+bulletW+bulletGap)
 	if t.Clicked() {
 		a.cur = p
@@ -596,7 +596,7 @@ func shownProps(b *core.Block) []int {
 }
 
 // propRow is one property, page or block, at rest (DESIGN.md section 4:
-// 13px, key text3, the value as text without brackets); clicking the
+// 13px, key text/secondary, the value as text without brackets); clicking the
 // value edits its raw line.
 func (a *app) propRow(c *ui.Context, p *pageState, b *core.Block, i int, kv [2]string) {
 	if a.propEdit == i && a.propBlock == b && a.propIn == a.sheet {
@@ -646,7 +646,7 @@ func (a *app) zoomTitle(c *ui.Context, b *core.Block, editing bool, fs, lh float
 			runs[k].span.Weight = max(runs[k].span.Weight, tsH1.weight)
 		}
 		if b.Content == "" {
-			runs = []run{{span: ui.Span{Text: "Untitled", Color: th.text3, Weight: tsH1.weight}}}
+			runs = []run{{span: ui.Span{Text: "Untitled", Color: th.text2, Weight: tsH1.weight}}}
 		}
 		text, at, clicked := a.linkText(c, "text", b, runs, fs, lh/fs)
 		text.Grow(1)
@@ -665,7 +665,7 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 	s := a.sheet // its keys act on the sheet it is in
 	in := ui.TextAreaBase(c.Key("edit"), &a.text).Bind(a.ref(b)).Label("block").
 		Lines(1, 1000).Grow(1).Font(fontText).FontSize(fs).LineHeight(lh / fs).FontWeight(wt(pick(b == a.zoom, tsH1.weight, tsBody.weight))).
-		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).
+		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
 		TrackLines(&a.lines).
 		OnTextKey(func(k ui.TextKey) bool { defer a.use(s)(); return a.onKey(k) }).
 		OnPaste(func(t string) bool { defer a.use(s)(); return a.onPaste(t) })
@@ -721,7 +721,7 @@ func (a *app) propInput(c *ui.Context) {
 	th := a.th
 	in := ui.TextInputBase(c.Key("prop edit"), &a.propText).Bind(&a.propRef).Label("property").
 		Font(fontText).FontSize(tsUI.size).LineHeight(tsUI.lh()).
-		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).
+		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
 		OnTextKey(func(k ui.TextKey) bool {
 			switch {
 			case k.Key == ui.KeyEnter && k.Mods == 0:

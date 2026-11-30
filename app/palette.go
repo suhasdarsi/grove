@@ -251,8 +251,8 @@ func (a *app) paletteView(c *ui.Context) {
 		panel.Children(func() {
 			ui.Row(c).Height(palInput).PaddingX(16).AlignItems(ui.Center).Shrink(0).Children(func() {
 				in := ui.TextInputBase(c.Key("query"), &pl.query).Bind(&pl.ref).Label("search").Grow(1).
-					Font(fontText).FontSize(tsBody.size).LineHeight(tsBody.lh()).TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).
-					Placeholder("Search pages and blocks").
+					Font(fontText).FontSize(tsBody.size).LineHeight(tsBody.lh()).TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
+					Placeholder("Search pages and blocks").PlaceholderColor(th.text2).
 					OnTextKey(func(k ui.TextKey) bool {
 						pl.query = k.Text()
 						a.search()
@@ -275,7 +275,7 @@ func (a *app) paletteView(c *ui.Context) {
 			ui.Box(c).Height(1).Shrink(0).Background(th.divider)
 			if len(pl.items) == 0 {
 				tsUI.on(ui.Text(c.Key("none"), pick(pl.query == "", "No recent pages", "No pages or blocks match"))).
-					TextColor(th.text3).Padding(14, 16)
+					TextColor(th.text2).Padding(14, 16)
 				return
 			}
 			ui.Scroll(c.Key("results")).Shrink(1).Children(func() {
@@ -286,7 +286,7 @@ func (a *app) paletteView(c *ui.Context) {
 				})
 			})
 			ui.Box(c).Height(1).Shrink(0).Background(th.divider)
-			tsCaption.on(ui.Text(c.Key("hint"), palHint)).TextColor(th.text3).Padding(8, 16).Shrink(0)
+			tsCaption.on(ui.Text(c.Key("hint"), palHint)).TextColor(th.text2).Padding(8, 16).Shrink(0)
 		})
 		if pl.done != 0 {
 			c.Invalidate()
@@ -299,7 +299,7 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 	pl := a.pal
 	if it.kind == palLabel {
 		tsCaption.on(ui.Text(c, it.name)).
-			TextColor(th.text3).Padding(pick(i == 0, float32(4), 12), 12, 4, 12)
+			TextColor(th.text2).Padding(pick(i == 0, float32(4), 12), 12, 4, 12)
 		return
 	}
 	r := ui.Row(c).Height(palRow).MinWidth(0).ClipX().PaddingX(12).AlignItems(ui.Center).Radius(8).Gap(10).Transition(hoverMotion)
@@ -331,7 +331,7 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 			}
 			runs := restRuns(it.name, th, a.g.resolve)
 			ui.RichText(c, atWeight(matchRuns(runs, it.match, th))...).FontSize(tsUI.size).LineHeight(tsUI.lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-			tsCaption.on(ui.Text(c, it.p.name)).TextColor(th.text3).SingleLine().MaxWidth(160).Shrink(0)
+			tsCaption.on(ui.Text(c, it.p.name)).TextColor(th.text2).SingleLine().MaxWidth(160).Shrink(0)
 		default:
 			ui.RichText(c, atWeight(matchSpans(it.name, it.match, th))...).FontSize(tsUI.size).LineHeight(tsUI.lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 		}
@@ -344,7 +344,7 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 }
 
 // matchRuns is a block's runs at rest with the source runes at match
-// in accent at 600, where a run shows its source as written.
+// in accentText at 600, where a run shows its source as written.
 func matchRuns(runs []run, match []int, th *theme) []ui.Span {
 	at := map[int]bool{}
 	for _, m := range match {
@@ -365,7 +365,7 @@ func matchRuns(runs []run, match []int, th *theme) []ui.Span {
 			sp := r.span
 			sp.Text = string(text[from:k])
 			if at[r.src0+from] {
-				sp.Color, sp.Weight = th.accent, 600
+				sp.Color, sp.Weight = th.accentText, 600
 			}
 			out = append(out, sp)
 			from = k
@@ -374,7 +374,7 @@ func matchRuns(runs []run, match []int, th *theme) []ui.Span {
 	return out
 }
 
-// matchSpans draws s with the runes at match bold in accent.
+// matchSpans draws s with the runes at match in accentText at 600.
 func matchSpans(s string, match []int, th *theme) []ui.Span {
 	var spans []ui.Span
 	at := map[int]bool{}
@@ -389,7 +389,7 @@ func matchSpans(s string, match []int, th *theme) []ui.Span {
 		}
 		sp := ui.Span{Text: cur.String(), Color: th.text}
 		if curOn {
-			sp.Color, sp.Weight = th.accent, 600
+			sp.Color, sp.Weight = th.accentText, 600
 		}
 		spans = append(spans, sp)
 		cur.Reset()

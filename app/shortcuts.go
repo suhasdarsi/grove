@@ -59,7 +59,7 @@ func (a *app) shortcutsView(c *ui.Context) {
 		panel.Children(func() {
 			tsH3.on(ui.Text(c, "Keyboard shortcuts")).TextColor(th.text).Padding(0, 0, 8, 0)
 			for _, g := range shortcutGroups {
-				tsCaption.on(ui.Text(c, g.name)).TextColor(th.text3).Padding(10, 0, 2, 0)
+				tsCaption.on(ui.Text(c, g.name)).TextColor(th.text2).Padding(10, 0, 2, 0)
 				for _, k := range g.keys {
 					ui.Row(c).Height(26).Gap(12).AlignItems(ui.Center).Children(func() {
 						tsUI.on(ui.Text(c, k[1])).TextColor(th.text).Grow(1)

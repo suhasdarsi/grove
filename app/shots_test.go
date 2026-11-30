@@ -47,7 +47,7 @@ func TestShots(t *testing.T) {
 	files := map[string]string{
 		"pages/Grove.md":           samplePage,
 		"pages/Outliner Design.md": "- Bullets, guides and arrows.\n",
-		"pages/Release Plan.md":    "- M2: the editor.\n",
+		"pages/Release Plan.md":    "- M2: the editor.\n- TODO Check the release notes.\n- CANCELED Ship a web view.\n",
 		"journals/2026_11_30.md":   "- Shot the M2 screenshots.\n",
 	}
 	// Each shot in light, as name.png, and in dark, as name-dark.png
@@ -94,6 +94,33 @@ func TestShots(t *testing.T) {
 	}
 	shot("light", []string{"Grove ships an outliner"}, func(h *harness) {})
 	shot("wide", []string{"Grove ships an outliner"}, func(h *harness) { h.tt.SetSize(1440, 860) })
+	layout := func(h *harness) {
+		h.tt.SetSize(1440, 860)
+		h.a.openBeside("Release Plan", tokLink)
+		h.tt.Frame()
+	}
+	shot("theme-note", []string{"Measure typing on 5,000 blocks", "Close sidebar", "Check the release notes."}, func(h *harness) {
+		layout(h)
+		h.a.flatten()
+		for _, r := range h.a.rows {
+			if marker(r.b.Content) == "DOING" {
+				h.a.choose(r.b, r.b)
+				break
+			}
+		}
+	})
+	shot("theme-search", []string{"Search@100", "Measure typing on 5,000 blocks", "Close sidebar"}, func(h *harness) {
+		layout(h)
+		h.key(ui.Cmd, ui.KeyK)
+		h.tt.Frame()
+		h.tt.Type("measure")
+		h.tt.Frame()
+		h.key(0, ui.KeyDown)
+		pl := h.a.pal
+		if selected := pl.items[pl.chosen]; selected.kind != palBlock || marker(selected.name) != "DOING" {
+			t.Fatalf("search did not select the Doing block: %+v", selected)
+		}
+	})
 	shot("nested", []string{"Logseq's file format", "Blocks start with a dash."}, func(h *harness) {
 		find(h, "Research")
 		h.key(ui.Cmd, ui.KeyPeriod)

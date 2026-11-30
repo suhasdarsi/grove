@@ -319,7 +319,7 @@ func (a *app) calendarView(c *ui.Context) {
 			})
 			ui.Row(c).Children(func() {
 				for k, d := range []string{"S", "M", "T", "W", "T", "F", "S"} {
-					tsCaption.on(ui.Text(c.Key(k), d)).TextColor(th.text3).Width(calCell).TextAlign(ui.Center)
+					tsCaption.on(ui.Text(c.Key(k), d)).TextColor(th.text2).Width(calCell).TextAlign(ui.Center)
 				}
 			})
 			first := a.calMonth
@@ -362,12 +362,9 @@ func (a *app) calDay(c *ui.Context, date string, n int, today, shown string, not
 	case b.Hovered():
 		b.Background(th.hover)
 	}
-	col, wt := th.text, tsUI.weight
-	if date == today {
-		col, wt = th.accent, 700
-	}
+	weight := pick(date == today, 700, tsUI.weight)
 	b.Children(func() {
-		tsUI.w(wt).on(ui.Text(c, itoa(n))).TextColor(col)
+		tsUI.w(weight).on(ui.Text(c, itoa(n))).TextColor(th.text)
 		dot := ui.Box(c.Key("dot")).Size(4, 4).Radius(2)
 		if notes[date] {
 			dot.Background(pick(date == today, th.accent, th.text3))

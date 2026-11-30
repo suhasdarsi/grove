@@ -332,7 +332,7 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 			heads := ac.heads()
 			for i, it := range ac.items {
 				if g, ok := heads[i]; ok {
-					head := ui.Text(c.Key("group-"+g), g).TextColor(th.text3).Height(acHeadH).Padding(10, 8, 0, 8).Shrink(0)
+					head := ui.Text(c.Key("group-"+g), g).TextColor(th.text2).Height(acHeadH).Padding(10, 8, 0, 8).Shrink(0)
 					tsCaption.w(500).on(head)
 				}
 				row := ui.Row(c.Key(i)).Height(acRowH).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(8).Transition(hoverMotion)
@@ -348,7 +348,7 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 					var label ui.Element
 					switch {
 					case it.create:
-						label = ui.RichText(c, ui.Span{Text: "New page ", Color: th.text3}, ui.Span{Text: it.name, Color: th.text})
+						label = ui.RichText(c, ui.Span{Text: "New page ", Color: th.text2}, ui.Span{Text: it.name, Color: th.text})
 					case ac.kind == tokBlockRef:
 						label = ui.RichText(c, spansOf(restRuns(it.name, th, a.g.resolve))...)
 					default:

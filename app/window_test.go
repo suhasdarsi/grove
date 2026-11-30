@@ -202,7 +202,7 @@ func TestThePaletteRanksPagesThenBlocksAndBoldsMatches(t *testing.T) {
 		t.Fatalf("pineapple matches %v", it.match)
 	}
 	sp := matchSpans(it.name, it.match, h.a.th)
-	if len(sp) != 2 || sp[1].Text != "apple" || sp[1].Color != h.a.th.accent || sp[1].Weight != 600 {
+	if len(sp) != 2 || sp[1].Text != "apple" || sp[1].Color != h.a.th.accentText || sp[1].Weight != 600 {
 		t.Fatalf("spans %+v", sp)
 	}
 }

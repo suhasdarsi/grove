@@ -120,7 +120,7 @@ func (a *app) title(c *ui.Context) {
 	}
 	in := ui.TextInputBase(c.Key("title edit"), &a.titleText).Bind(&a.titleRef).Label("title").
 		Font(fontText).FontSize(tsTitle.size).LineHeight(tsTitle.lh()).FontWeight(wt(tsTitle.weight)).LetterSpacing(tsTitle.track * tsTitle.size).
-		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).
+		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
 		OnTextKey(func(k ui.TextKey) bool {
 			switch {
 			case k.Key == ui.KeyEnter && k.Mods == 0:

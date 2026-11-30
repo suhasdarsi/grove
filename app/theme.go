@@ -2,97 +2,103 @@ package main
 
 import "github.com/egoist/mygo/ui"
 
-// theme is DESIGN.md section 0's colors (Quiet's "Craft" look): one
-// struct, a light and a dark value of it, chosen each frame from the
-// setting or the system's appearance (Context.Theme().Dark).
+// theme holds DESIGN.md 0.13's Stone and Graphite colors. The
+// setting or system appearance (Context.Theme().Dark) chooses one.
 type theme struct {
-	dark       bool
-	background ui.Color // the window; the sidebar sits on it
-	surface    ui.Color // the note
-	raised     ui.Color // menus, the palette, popovers
-	text       ui.Color // text
-	text2      ui.Color // caption: secondary text
-	text3      ui.Color // placeholder: bullets, dimmed punctuation
-	sideText   ui.Color // a sidebar row's label
-	accent     ui.Color // accent, caret, a done task
-	link       ui.Color
-	linkHover  ui.Color
-	tag        ui.Color
-	textSel    ui.Color // selected text
-	selection  ui.Color // chosen blocks
-	hover      ui.Color // row and menu hover; the editing wash
-	sideChosen ui.Color // the sidebar's row of the page shown
-	divider    ui.Color
-	border     ui.Color // a popover's rim
-	codeBg     ui.Color // code's chip
-	codeRim    ui.Color // and its rim
-	taskRim    ui.Color // an open task's box
-	doing      ui.Color
-	done       ui.Color
-	canceled   ui.Color
-	highlight  ui.Color // ==text== and ^^text^^
-	shadow     ui.Color // a popover's
+	dark         bool
+	background   ui.Color // window and left sidebar
+	surface      ui.Color // note
+	raised       ui.Color // menus, palette and popovers
+	text         ui.Color // primary text
+	text2        ui.Color // secondary text, including captions
+	text3        ui.Color // non-text marks and disabled menu items
+	sideText     ui.Color // sidebar row labels
+	accent       ui.Color // controls
+	accentText   ui.Color // palette matches on raised surfaces
+	link         ui.Color
+	linkHover    ui.Color
+	tag          ui.Color
+	textSel      ui.Color // selected text
+	selection    ui.Color // chosen blocks
+	hover        ui.Color // row and menu hover; the editing wash
+	sideChosen   ui.Color // the sidebar's row of the page shown
+	divider      ui.Color
+	border       ui.Color // a popover's rim
+	codeBg       ui.Color // code chip and panel
+	codeRim      ui.Color // and their rim
+	taskRim      ui.Color // an open task's box
+	doing        ui.Color
+	done         ui.Color
+	canceled     ui.Color // box fill and error wash
+	canceledText ui.Color // canceled tasks and save errors
+	highlight    ui.Color // ==text== and ^^text^^
+	shadow       ui.Color // a popover's
 }
+
+var (
+	stoneAccent    = ui.Hex("#1D63C9")
+	graphiteAccent = ui.Hex("#3A85F7")
+)
 
 var lightTheme = &theme{
-	background: ui.Hex("#EFF0F1"),
-	surface:    ui.Hex("#FFFFFF"),
-	raised:     ui.Hex("#FAFAFA"),
-	text:       ui.Hex("#1F2225"),
-	text2:      ui.Hex("#737477"),
-	text3:      ui.Hex("#9C9FA0"),
-	sideText:   ui.Hex("#1F2225").Alpha(0.85),
-	accent:     ui.Hex("#3A85F7"),
-	link:       ui.Hex("#105592"),
-	linkHover:  ui.Hex("#144571"),
-	tag:        ui.Hex("#008658"),
-	textSel:    ui.Hex("#3A85F7").Alpha(0.24),
-	selection:  ui.Hex("#3A85F7").Alpha(0.14),
-	hover:      ui.RGBA(0, 0, 0, 0.045),
-	sideChosen: ui.RGBA(0, 0, 0, 0.072),
-	divider:    ui.RGBA(0, 0, 0, 0.06),
-	border:     ui.RGBA(0, 0, 0, 0.08),
-	codeBg:     ui.Hex("#F8F8F8"),
-	codeRim:    ui.Hex("#E2E3E3"),
-	taskRim:    ui.RGBA(0, 0, 0, 0.22),
-	doing:      ui.Hex("#D97C00"),
-	done:       ui.Hex("#3A85F7"),
-	canceled:   ui.Hex("#CB0424"),
-	highlight:  ui.Hex("#FFF100").Alpha(0.35),
-	shadow:     ui.RGBA(0, 0, 0, 0.10),
+	background:   ui.Hex("#D2CEC6"),
+	surface:      ui.Hex("#DAD6CD"),
+	raised:       ui.Hex("#FBF6ED"),
+	text:         ui.Hex("#27241D"),
+	text2:        ui.Hex("#56524B"),
+	text3:        ui.Hex("#6F6B63"),
+	sideText:     ui.Hex("#27241D"),
+	accent:       stoneAccent,
+	accentText:   ui.Hex("#1C60C2"),
+	link:         ui.Hex("#105490"),
+	linkHover:    ui.Hex("#144571"),
+	tag:          ui.Hex("#005F3D"),
+	textSel:      stoneAccent.Alpha(0.24),
+	selection:    stoneAccent.Alpha(0.14),
+	hover:        ui.Hex("#27241D").Alpha(0.06),
+	sideChosen:   ui.Hex("#27241D").Alpha(0.08),
+	divider:      ui.Hex("#C1BDB5"),
+	border:       ui.Hex("#C1BDB5"),
+	codeBg:       ui.Hex("#EFEBE2"),
+	codeRim:      ui.Hex("#C1BDB5"),
+	taskRim:      ui.Hex("#6F6B63"),
+	doing:        ui.Hex("#7C4500"),
+	done:         stoneAccent,
+	canceled:     ui.Hex("#A3031D"),
+	canceledText: ui.Hex("#A3031D"),
+	highlight:    ui.Hex("#FFF100").Alpha(0.35),
+	shadow:       ui.RGBA(0, 0, 0, 0.10),
 }
 
-// darkTheme is DESIGN.md 0.9's table with 0.10's revision, measured on
-// the owner's Quiet screenshot: the window and sidebar (#242525) a step
-// lighter than the note (#1D1D1D). The two fills meeting is the whole
-// seam: no line is drawn between them.
 var darkTheme = &theme{
-	dark:       true,
-	background: ui.Hex("#242525"),
-	surface:    ui.Hex("#1D1D1D"),
-	raised:     ui.Hex("#2C2C2E"),
-	text:       ui.Hex("#E8E8E8"),
-	text2:      ui.Hex("#9A9A9D"),
-	text3:      ui.Hex("#6E6E71"),
-	sideText:   ui.Hex("#E8E8E8"),
-	accent:     ui.Hex("#3A85F7"),
-	link:       ui.Hex("#5B9BD9"),
-	linkHover:  ui.Hex("#7FB3E8"),
-	tag:        ui.Hex("#34C796"),
-	textSel:    ui.Hex("#3A85F7").Alpha(0.28),
-	selection:  ui.Hex("#3A85F7").Alpha(0.18),
-	hover:      ui.RGBA(255, 255, 255, 0.06),
-	sideChosen: ui.RGBA(255, 255, 255, 0.07),
-	divider:    ui.RGBA(255, 255, 255, 0.08),
-	border:     ui.RGBA(255, 255, 255, 0.10),
-	codeBg:     ui.Hex("#262626"),
-	codeRim:    ui.Hex("#3A3A3C"),
-	taskRim:    ui.RGBA(255, 255, 255, 0.28),
-	doing:      ui.Hex("#E0983A"),
-	done:       ui.Hex("#3A85F7"),
-	canceled:   ui.Hex("#E24C5E"),
-	highlight:  ui.Hex("#4A3F00"),
-	shadow:     ui.RGBA(0, 0, 0, 0.45),
+	dark:         true,
+	background:   ui.Hex("#252422"),
+	surface:      ui.Hex("#1F1E1C"),
+	raised:       ui.Hex("#2D2C2A"),
+	text:         ui.Hex("#ECEBE8"),
+	text2:        ui.Hex("#A3A19F"),
+	text3:        ui.Hex("#878683"),
+	sideText:     ui.Hex("#ECEBE8"),
+	accent:       graphiteAccent,
+	accentText:   ui.Hex("#69A2F9"),
+	link:         ui.Hex("#6EA6DD"),
+	linkHover:    ui.Hex("#7FB3E8"),
+	tag:          ui.Hex("#34C796"),
+	textSel:      graphiteAccent.Alpha(0.28),
+	selection:    graphiteAccent.Alpha(0.18),
+	hover:        ui.Hex("#F8F7F4").Alpha(0.06),
+	sideChosen:   ui.Hex("#F8F7F4").Alpha(0.07),
+	divider:      ui.Hex("#3B3A38"),
+	border:       ui.Hex("#3B3A38"),
+	codeBg:       ui.Hex("#2D2C2A"),
+	codeRim:      ui.Hex("#3B3A38"),
+	taskRim:      ui.Hex("#878683"),
+	doing:        ui.Hex("#E0983A"),
+	done:         graphiteAccent,
+	canceled:     ui.Hex("#EB6676"),
+	canceledText: ui.Hex("#EF818E"),
+	highlight:    ui.Hex("#423800"),
+	shadow:       ui.RGBA(0, 0, 0, 0.45),
 }
 
 func themeFor(dark bool) *theme {
@@ -119,7 +125,7 @@ var (
 	tsBody    = textStyle{15, 24, 400, 0}     // block text, the search field
 	tsMono    = textStyle{15, 24, 400, 0}     // code: body size, told apart by its chip
 	tsUI      = textStyle{13, 18, 400, 0}     // sidebar, menus, breadcrumb, properties, palette
-	tsCaption = textStyle{13, 18, 500, 0}     // section labels, counts: UI size, 500, text/tertiary
+	tsCaption = textStyle{13, 18, 500, 0}     // section labels, counts: UI size, 500, text/secondary
 )
 
 // typeScale is every style, for the test.

@@ -115,7 +115,7 @@ func (a *app) sidebar(c *ui.Context) {
 			last := i == len(items)-1
 			ui.Column(c).Padding(0, 12, pick(last, float32(24), 0), 12).Children(func() {
 				if it.kind == sideLabel {
-					tsCaption.on(ui.Text(c, it.label)).TextColor(a.th.text3).Padding(18, 10, 6, 10)
+					tsCaption.on(ui.Text(c, it.label)).TextColor(a.th.text2).Padding(18, 10, 6, 10)
 					return
 				}
 				a.sideRow(c, it, i == mark)

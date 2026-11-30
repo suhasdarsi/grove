@@ -278,7 +278,7 @@ func (a *app) paneHeader(c *ui.Context, e *paneEntry, first bool) {
 			ui.Row(c.Key("name")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 				switch {
 				case zoomed: // the page, which opens in the note
-					t := tsUI.on(ui.Text(c, e.p.name)).TextColor(pick(hovered, th.text2, th.text3)).
+					t := tsUI.on(ui.Text(c, e.p.name)).TextColor(pick(hovered, th.text, th.text2)).
 						SingleLine().Cursor(ui.CursorPointer).Label("Open " + e.p.name)
 					if t.Clicked() {
 						a.goTo = &place{p: e.p, zoom: e.path}

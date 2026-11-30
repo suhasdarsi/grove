@@ -111,16 +111,16 @@ func TestTheSidebarsChosenRowIsANeutralWash(t *testing.T) {
 		t.Fatalf("no Journals row: %v", r)
 	}
 	img := h.tt.Image()
-	// Right of the label, inside the row: black at 7.2% on #EFF0F1.
+	// Right of the label, inside the row: Stone 900 at 8% on #D2CEC6.
 	c := img.RGBAAt(sidebarW-30, int(r.Y+r.H/2))
-	want := [3]uint8{222, 223, 224}
+	want := [3]uint8{0xC4, 0xC0, 0xB8}
 	got := [3]uint8{c.R, c.G, c.B}
 	for k := range got {
 		if d := int(got[k]) - int(want[k]); d < -2 || d > 2 {
 			t.Fatalf("chosen row %v, want %v", got, want)
 		}
 	}
-	if lightTheme.sideChosen != ui.RGBA(0, 0, 0, 0.072) || lightTheme.accent != ui.Hex("#3A85F7") {
+	if lightTheme.sideChosen != ui.Hex("#27241D").Alpha(0.08) || lightTheme.accent != ui.Hex("#1D63C9") {
 		t.Fatal("tokens are not Section 0's")
 	}
 }

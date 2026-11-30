@@ -110,31 +110,32 @@ func TestThePaletteScalesInAndFadesOut(t *testing.T) {
 	h.tt.Type("zzz")
 	h.tt.Frame()
 	panel, _ := h.tt.Find("Create page zzz")
-	// Ink is any pixel darker than the raised panel, so the accent row's
-	// text still counts part way through the fade.
+	// Count text during the fade, excluding the darker edges of the
+	// scaling panel and its shadow.
+	const inkLevel = 160
 	under := 0
 	for y := int(panel.Y); y < int(panel.Y+panel.H); y++ {
 		for x := int(panel.X); x < int(panel.X+panel.W); x++ {
-			if shot.RGBAAt(x, y).R < 200 {
+			if shot.RGBAAt(x, y).R < inkLevel {
 				under++
 			}
 		}
 	}
 	h.wait(30 * time.Millisecond)
-	early := h.inkBelow(panel, 200)
+	early := h.inkBelow(panel, inkLevel)
 	h.wait(200 * time.Millisecond)
-	full := h.inkBelow(panel, 200)
+	full := h.inkBelow(panel, inkLevel)
 	if early >= full || full == 0 {
 		t.Fatalf("ink %d early, %d open: not fading in", early, full)
 	}
 	h.key(0, ui.KeyEscape)
 	h.tt.Frame()
 	h.wait(20 * time.Millisecond)
-	if closing := h.inkBelow(panel, 200); closing == under || closing >= full {
+	if closing := h.inkBelow(panel, inkLevel); closing == under || closing >= full {
 		t.Fatalf("ink %d 20ms into closing, %d open: no fade out", closing, full)
 	}
 	h.wait(120 * time.Millisecond)
-	if gone := h.inkBelow(panel, 200); gone != under {
+	if gone := h.inkBelow(panel, inkLevel); gone != under {
 		t.Fatalf("ink %d after 80ms: still there", gone)
 	}
 }

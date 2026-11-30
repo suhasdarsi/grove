@@ -180,7 +180,7 @@ func (a *app) settingsView(c *ui.Context) {
 func (a *app) settingsBody(c *ui.Context) {
 	th := a.th
 	section := func(name string) {
-		tsCaption.on(ui.Text(c, name)).TextColor(th.text3).Padding(10, 0, 2, 0)
+		tsCaption.on(ui.Text(c, name)).TextColor(th.text2).Padding(10, 0, 2, 0)
 	}
 
 	section("Graph folder")
@@ -221,7 +221,7 @@ func (a *app) settingsBody(c *ui.Context) {
 		}
 		r.Children(func() {
 			tsUI.w(pick(chosen, 500, tsUI.weight)).on(ui.Text(c, name)).TextColor(th.text).Grow(1)
-			tsCaption.on(ui.Text(c, f)).Font(fontMono).TextColor(th.text3)
+			tsCaption.on(ui.Text(c, f)).Font(fontMono).TextColor(pick(chosen, th.text, th.text2))
 		})
 		if r.Clicked() && !chosen {
 			a.setDateFormat(f)

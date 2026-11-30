@@ -365,7 +365,7 @@ func (a *app) updateSettings(c *ui.Context, section func(string)) {
 			}
 		})
 	} else if v.line != "" {
-		tsUI.on(ui.Text(c, v.line)).TextColor(th.text3).Padding(2, 0)
+		tsUI.on(ui.Text(c, v.line)).TextColor(th.text2).Padding(2, 0)
 	}
 	on := !a.prefs.NoAutoUpdate
 	r := ui.Row(c.Key("auto update")).Height(28).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).
