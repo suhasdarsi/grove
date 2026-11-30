@@ -70,19 +70,38 @@ func gettingStarted(dir string) string {
 	return fmt.Sprintf(gettingStartedPage, shown)
 }
 
+// gettingStartedName is the starter page's name.
+const gettingStartedName = "Getting started"
+
 // ensureGraph makes dir a graph folder if it is not one yet: it creates
-// pages/ and journals/ and, when there is no page at all, pages/Getting
-// started.md. A user's page is never overwritten.
-func ensureGraph(dir string) error {
+// pages/ and journals/ and, when it makes pages/ and there is no page at
+// all, pages/Getting started.md, reporting whether it wrote it (the
+// launch that did opens on it). A user's page is never overwritten, and
+// a graph whose pages/ is already there never gets the page again, even
+// once the user has deleted it.
+func ensureGraph(dir string) (made bool, err error) {
+	_, err = os.Stat(filepath.Join(dir, "pages"))
+	fresh := os.IsNotExist(err)
 	for _, sub := range []string{"pages", "journals"} {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
-			return err
+			return false, err
 		}
 	}
-	if len(listPages(dir, "")) > 0 {
-		return nil
+	if !fresh || len(listPages(dir, "")) > 0 {
+		return false, nil
 	}
-	return writeAtomic(filepath.Join(dir, "pages", "Getting started.md"), []byte(gettingStarted(dir)))
+	if err := writeAtomic(filepath.Join(dir, "pages", gettingStartedName+".md"), []byte(gettingStarted(dir))); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// showGettingStarted opens the starter page in place of the journal, on
+// the launch that wrote it: an empty journal gives no hint it exists.
+func (a *app) showGettingStarted() {
+	if p := a.g.page(gettingStartedName); p.exists {
+		a.show(place{p: p})
+	}
 }
 
 // pageFile is one page of the sidebar's list.

@@ -38,7 +38,7 @@ func BenchmarkType5000(b *testing.B) {
 	if err := os.WriteFile(filepath.Join(dir, "pages", "big.md"), []byte(sb.String()), 0o644); err != nil {
 		b.Fatal(err)
 	}
-	if err := ensureGraph(dir); err != nil {
+	if _, err := ensureGraph(dir); err != nil {
 		b.Fatal(err)
 	}
 	a, err := newApp(dir)

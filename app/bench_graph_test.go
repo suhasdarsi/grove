@@ -48,7 +48,7 @@ func bigGraph(b *testing.B) string {
 			b.Fatal(err)
 		}
 	}
-	if err := ensureGraph(dir); err != nil {
+	if _, err := ensureGraph(dir); err != nil {
 		b.Fatal(err)
 	}
 	return dir

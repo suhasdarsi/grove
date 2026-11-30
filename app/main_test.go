@@ -34,7 +34,7 @@ func open(t *testing.T, first string, files map[string]string) *harness {
 			t.Fatal(err)
 		}
 	}
-	if err := ensureGraph(dir); err != nil {
+	if _, err := ensureGraph(dir); err != nil {
 		t.Fatal(err)
 	}
 	a, err := newApp(dir)
@@ -166,8 +166,9 @@ func TestFirstRunMakesAGraphWithAGettingStartedPage(t *testing.T) {
 	if err != nil || got != dir {
 		t.Fatalf("graphDir = %q, %v", got, err)
 	}
-	if err := ensureGraph(dir); err != nil {
-		t.Fatal(err)
+	made, err := ensureGraph(dir)
+	if err != nil || !made {
+		t.Fatalf("ensureGraph = %v, %v", made, err)
 	}
 	for _, sub := range []string{"pages", "journals"} {
 		if st, err := os.Stat(filepath.Join(dir, sub)); err != nil || !st.IsDir() {
@@ -190,14 +191,11 @@ func TestFirstRunMakesAGraphWithAGettingStartedPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer a.closeAll()
+	// The launch that wrote the page opens on it, as main does.
+	a.showGettingStarted()
 	tt := ui.NewTester(a.view, 1000, 700)
-	// It opens on the journal, today on top; Getting started is in the sidebar.
-	today, _ := core.JournalName(time.Now().Format("2006-01-02"))
-	if !a.journal || a.shown.name != today || !tt.HasText(today) {
-		t.Fatalf("not on the journal: %q; texts %q", a.shown.name, tt.Texts())
-	}
-	if err := tt.Click("Getting started"); err != nil {
-		t.Fatal(err)
+	if a.journal || a.shown.name != gettingStartedName {
+		t.Fatalf("first launch shows %q, not Getting started", a.shown.name)
 	}
 	if !tt.HasText("Grove is an outliner. Every line is a block, and blocks nest under each other.") || !tt.HasText("Try it") {
 		t.Fatalf("texts %q", tt.Texts())
@@ -214,19 +212,38 @@ func TestFirstRunMakesAGraphWithAGettingStartedPage(t *testing.T) {
 	if ents, _ := os.ReadDir(filepath.Join(dir, "journals")); len(ents) != 0 {
 		t.Fatalf("journal written without writing: %v", ents)
 	}
-	// A second run leaves a graph with pages as it is.
+	// A second run leaves a graph with pages as it is, and opens on the
+	// journal, today on top, with Getting started still in the sidebar.
 	os.WriteFile(gs, []byte("- mine\n"), 0o644)
-	if err := ensureGraph(dir); err != nil {
-		t.Fatal(err)
+	if made, err := ensureGraph(dir); err != nil || made {
+		t.Fatalf("second run: ensureGraph = %v, %v", made, err)
 	}
 	if data, _ := os.ReadFile(gs); string(data) != "- mine\n" {
 		t.Fatalf("getting started page rewritten: %q", data)
+	}
+	b, err := newApp(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.closeAll()
+	bt := ui.NewTester(b.view, 1000, 700)
+	today, _ := core.JournalName(time.Now().Format("2006-01-02"))
+	if !b.journal || b.shown.name != today || !bt.HasText(today) || !bt.HasText(gettingStartedName) {
+		t.Fatalf("later launch not on the journal: %q; texts %q", b.shown.name, bt.Texts())
+	}
+	// Deleted, it does not come back, even with no page left at all.
+	os.Remove(gs)
+	if made, err := ensureGraph(dir); err != nil || made {
+		t.Fatalf("after delete: ensureGraph = %v, %v", made, err)
+	}
+	if _, err := os.Stat(gs); !os.IsNotExist(err) {
+		t.Fatalf("deleted getting started page came back: %v", err)
 	}
 	// So does a graph whose only page is the user's own.
 	other := t.TempDir()
 	os.MkdirAll(filepath.Join(other, "pages"), 0o755)
 	os.WriteFile(filepath.Join(other, "pages", "Mine.md"), []byte("- x\n"), 0o644)
-	if err := ensureGraph(other); err != nil {
+	if _, err := ensureGraph(other); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(other, "pages", "Getting started.md")); !os.IsNotExist(err) {

@@ -23,12 +23,16 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := ensureGraph(dir); err != nil {
+	made, err := ensureGraph(dir)
+	if err != nil {
 		log.Fatalf("graph folder %s: %v", dir, err)
 	}
 	a, err := newApp(dir)
 	if err != nil {
 		log.Fatal(err)
+	}
+	if made {
+		a.showGettingStarted()
 	}
 	a.scanAsync = true
 	a.post = func(fn func()) { mygo.RunOnMain(fn) } // saves without frames

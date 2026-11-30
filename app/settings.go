@@ -251,7 +251,8 @@ func (s *shell) view(c *ui.Context) {
 	}
 	old := s.a
 	old.switchTo = ""
-	if err := ensureGraph(dir); err != nil {
+	made, err := ensureGraph(dir)
+	if err != nil {
 		old.notice = "Could not open " + dir + ": " + err.Error()
 		return
 	}
@@ -259,6 +260,9 @@ func (s *shell) view(c *ui.Context) {
 	if err != nil {
 		old.notice = "Could not open " + dir + ": " + err.Error()
 		return
+	}
+	if made {
+		a.showGettingStarted()
 	}
 	old.closeAll()
 	a.scanAsync, a.settingsFile, a.pickFolder, a.prefs, a.post = old.scanAsync, old.settingsFile, old.pickFolder, old.prefs, old.post
