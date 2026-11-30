@@ -18,8 +18,8 @@ import (
 
 func TestTheTypeScaleIsSectionZeros(t *testing.T) {
 	want := map[string]textStyle{
-		"title": {34, 44, 700, -0.01}, "h1": {21, 27, 700, -0.01}, "h2": {19, 25, 700, -0.01}, "h3": {18, 24, 600, -0.01},
-		"body": {15, 24, 400, 0}, "ui": {13, 18, 400, 0}, "caption": {12, 16, 500, 0}, "mono": {13, 20, 400, 0},
+		"title": {24, 32, 700, -0.01}, "h1": {18, 26, 700, -0.01}, "h2": {15, 24, 700, 0}, "h3": {15, 24, 600, 0},
+		"body": {15, 24, 400, 0}, "ui": {13, 18, 400, 0}, "caption": {13, 18, 500, 0}, "mono": {15, 24, 400, 0},
 	}
 	got := map[string]textStyle{
 		"title": tsTitle, "h1": tsH1, "h2": tsH2, "h3": tsH3,
@@ -53,6 +53,9 @@ func TestOneTypeScale(t *testing.T) {
 			t.Fatal(err)
 		}
 		checked++
+		for _, b := range offScale(string(data)) { // a size named from a number: 14, 21, 12…
+			t.Errorf("%s:%s sets a size off the scale", f, b)
+		}
 		for n, line := range strings.Split(string(data), "\n") {
 			if i := strings.Index(line, "//"); i >= 0 {
 				line = line[:i]
@@ -88,7 +91,7 @@ func TestADaysTitleIsTheSameInTheJournalAndOnItsPage(t *testing.T) {
 	h.tt.Frame()
 	h.showing("Nov 29th, 2026")
 	page := findIn(h, "Nov 29th, 2026", sidebarW+1) // under the breadcrumb, which names it too
-	if page.W != feed.W || page.H != feed.H {
+	if d := page.W - feed.W; d > 0.01 || d < -0.01 || page.H != feed.H {
 		t.Fatalf("title %v on the page, %v in the journal", page, feed)
 	}
 	// And a page's own title is in the same style.

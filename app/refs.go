@@ -181,7 +181,7 @@ func (a *app) refsLabel(c *ui.Context, it item) {
 	}
 	col := ui.Column(c).Padding(top, rowRight, 8, 64).Gap(8)
 	col.Children(func() {
-		t := tsCaption.on(ui.Text(c, label)).TextColor(th.text2)
+		t := tsCaption.on(ui.Text(c, label)).TextColor(th.text3)
 		if it.kind == itemUnlinked {
 			t.Cursor(ui.CursorPointer)
 			if t.Hovered() {

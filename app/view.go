@@ -168,7 +168,7 @@ func (a *app) itemView(c *ui.Context, i int, it item) {
 // the block's row and the breadcrumb is in the header row.
 func (a *app) header(c *ui.Context) {
 	th := a.th
-	ui.Column(c).Padding(pick(a.zoom != nil, float32(8), 24), rowRight, pick(a.zoom != nil, float32(0), 16), colLeft).Children(func() {
+	ui.Column(c).Padding(pick(a.zoom != nil, float32(8), 16), rowRight, pick(a.zoom != nil, float32(0), 12), colLeft).Children(func() {
 		if a.zoom != nil {
 			return
 		}
@@ -281,12 +281,12 @@ func plainRuns(runs []run) string {
 }
 
 // dayHeading is a day of the journal: the day's title, in the same
-// style as on the day's own page, 48 above it. Clicking it opens the day
-// as a page.
+// style as on the day's own page, 32 above it (DESIGN.md 0.12: the gaps
+// shrank with the title). Clicking it opens the day as a page.
 func (a *app) dayHeading(c *ui.Context, p *pageState, first bool) {
-	top := float32(32)
+	top := float32(24)
 	if !first {
-		top = 48 - rowGap // the last row above ends in its gap
+		top = 32 - rowGap // the last row above ends in its gap
 	}
 	ui.Row(c).Padding(top, rowRight, 8, colLeft).Children(func() {
 		h := a.dayTitle(c, "day title", p).Cursor(ui.CursorPointer)
@@ -326,15 +326,19 @@ func (a *app) rowView(c *ui.Context, i int) {
 		a.titleRow(c, r, editing, chosen)
 		return
 	}
+	top, bottom := float32(0), float32(rowGap)
+	if r.heading() { // the row above ends in its gap
+		top, bottom = headAbove-rowGap, headBelow
+	}
 	line := ui.Row(c).AlignItems(ui.Start).
-		Padding(0, rowRight, rowGap, float32(rowLeft+24*r.depth))
+		Padding(top, rowRight, bottom, float32(rowLeft+24*r.depth))
 	hovered := line.Hovered()
 	line.Draw(func(p *ui.Painter, rc ui.Rect) {
 		if chosen { // one continuous band across the content width
 			p.Fill(ui.Rect{X: rc.X + rowLeft + arrowW - 8, Y: rc.Y, W: rc.W - rowLeft - arrowW + 8 - rowRight + 8, H: rc.H}, th.selection, 0)
 		}
 		guide := th.divider.Alpha(0.4)
-		mid := rc.Y + lh/2
+		mid := rc.Y + top + lh/2
 		for k, g := range r.guides {
 			x := rc.X + bulletX(k)
 			switch g {

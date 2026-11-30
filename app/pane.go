@@ -198,7 +198,7 @@ func (a *app) paneLine(c *ui.Context, l paneLine) {
 		return
 	}
 	b := l.b
-	const fs, lh = 14, 21
+	fs, lh := tsBody.size, tsBody.line
 	ui.Row(c.Key(paneID{l.e, b})).Padding(0, 16, 6, float32(18+24*l.depth)).AlignItems(ui.Start).Children(func() {
 		ringed := b.Collapsed && len(b.Children) > 0
 		dot := ui.Box(c.Key("bullet")).Size(bulletW, lh).Shrink(0).Draw(func(p *ui.Painter, rc ui.Rect) {

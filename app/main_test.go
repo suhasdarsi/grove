@@ -948,7 +948,7 @@ func TestRestSpansStyleEveryInlineKind(t *testing.T) {
 		t.Errorf("bold %+v", got["b"])
 	case !got["i"].Italic:
 		t.Errorf("italic %+v", got["i"])
-	case got["c"].Font != fontMono || got["c"].Size != 13:
+	case got["c"].Font != fontMono || got["c"].Size != tsBody.size || got["c"].Color != th.text || got["c"].Background != th.codeBg:
 		t.Errorf("code %+v", got["c"])
 	case !got["s"].Strikethrough:
 		t.Errorf("strike %+v", got["s"])

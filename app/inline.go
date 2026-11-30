@@ -375,11 +375,12 @@ func restRuns(s string, th *theme, resolve func(id string) string) []run {
 		case tokPriority: // a caption-size chip with the letter (DESIGN.md 0.9)
 			sp = ui.Span{Text: strings.Trim(sp.Text, "[#]"), Size: tsCaption.size, Weight: 600, Color: th.text2,
 				Background: th.hover, Radius: 4, PaddingX: 5, PaddingY: 1}
-		case tokCode:
-			sp.Font, sp.Size = fontMono, tsMono.size
-			sp.Background, sp.Radius, sp.PaddingX = th.codeBg, 3, 3 // Section 0's rim: MyGo's spans have no border
+		case tokCode: // on a chip; linkText draws its rim (DESIGN.md 0.12)
+			sp.Font, sp.Size, sp.Color = fontMono, tsMono.size, th.text
+			sp.Background, sp.Radius, sp.PaddingX = th.codeBg, 3, 3
 		case tokFence:
-			sp.Font, sp.Size, sp.Color = fontMono, tsMono.size, th.text2
+			sp.Font, sp.Size, sp.Color = fontMono, tsMono.size, th.text
+			sp.Background, sp.Radius, sp.PaddingX = th.codeBg, 3, 3
 		case tokLink, tokTag: // its color wins over the styles around it (DESIGN.md section 3)
 			sp.Color = pick(t.kind == tokLink, th.link, th.tag)
 			sp.Weight, sp.Italic, sp.Strikethrough = 500, false, base.Strikethrough
@@ -398,7 +399,7 @@ func restRuns(s string, th *theme, resolve func(id string) string) []run {
 			out = append(out, run{span: sp, src0: src0, src1: t.end, target: t.target, kind: t.kind})
 		}
 	}
-	out = hidePrefix(s, out)
+	out = hidePrefix(s, out, th)
 	if len(out) == 0 {
 		out = append(out, run{span: ui.Span{Text: " "}}) // an empty block keeps its line
 	}
@@ -406,8 +407,9 @@ func restRuns(s string, th *theme, resolve func(id string) string) []run {
 }
 
 // hidePrefix takes a heading's "## " or a quote's "> " out of the runs
-// at rest; a heading's words are at 600 (the row sets its size).
-func hidePrefix(s string, out []run) []run {
+// at rest; a heading's words take its style's weight and tracking, and
+// ### and deeper text/secondary (the row sets the size).
+func hidePrefix(s string, out []run, th *theme) []run {
 	lv, from, to := headingAt(s)
 	if lv == 0 {
 		var ok bool
@@ -423,7 +425,14 @@ func hidePrefix(s string, out []run) []run {
 			r.src0 = to
 		}
 		if lv > 0 {
-			r.span.Weight = max(r.span.Weight, 600)
+			st := headingStyle(lv)
+			r.span.Weight = max(r.span.Weight, st.weight)
+			if st.track != 0 && r.span.LetterSpacing == 0 {
+				r.span.LetterSpacing = st.track * st.size
+			}
+			if lv >= 3 && th != nil && (r.span.Color.A == 0 || r.span.Color == th.text) {
+				r.span.Color = th.text2
+			}
 		}
 		if r.span.Text != "" {
 			kept = append(kept, r)

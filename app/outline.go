@@ -46,14 +46,31 @@ func (r row) font() (size, lh float32) {
 	case r.title: // DESIGN.md section 0: the zoomed block's title is h1
 		st = tsH1
 	case r.ref:
-	case lv == 1:
-		st = tsH1
-	case lv == 2:
-		st = tsH2
-	case lv >= 3:
-		st = tsH3
+	case lv > 0:
+		st = headingStyle(lv)
 	}
 	return st.size, st.line
+}
+
+// headingStyle is the style of a heading of level lv: #, ##, then ###
+// and deeper.
+func headingStyle(lv int) textStyle {
+	switch {
+	case lv == 1:
+		return tsH1
+	case lv == 2:
+		return tsH2
+	}
+	return tsH3
+}
+
+// heading reports a row drawn as a heading: 16 above it, 4 below.
+func (r row) heading() bool {
+	if r.title || r.ref {
+		return false
+	}
+	lv, _, _ := headingAt(r.b.Content)
+	return lv > 0
 }
 
 // editFont is the edited row's font.

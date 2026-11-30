@@ -143,7 +143,7 @@ func (w *win) title(label string) node {
 	w.t.Helper()
 	n, ok := w.wait(func(nodes []node) (node, bool) {
 		for _, n := range nodes {
-			if n.Label == label && n.Bounds.Height >= 40 {
+			if n.Label == label && n.Bounds.Height >= 30 { // the title is 32 tall, a crumb 18
 				return n, true
 			}
 		}
