@@ -136,7 +136,7 @@ func (a *app) view(c *ui.Context) {
 func (a *app) itemKey(it item) any {
 	switch it.kind {
 	case itemDaily:
-		return "action items " + it.p.rel
+		return [2]any{it.p.rel, it.row}
 	case itemRow:
 		return a.id(a.rows[it.row].b)
 	case itemDay:
@@ -157,7 +157,7 @@ func (a *app) itemKey(it item) any {
 func (a *app) itemView(c *ui.Context, i int, it item) {
 	switch it.kind {
 	case itemDaily:
-		a.dailyView(c, it.p)
+		a.dailyOutlineHeading(c, it.row)
 	case itemHeader:
 		a.header(c)
 	case itemDay:
@@ -179,7 +179,6 @@ func (a *app) itemView(c *ui.Context, i int, it item) {
 func (a *app) header(c *ui.Context) {
 	ui.Column(c).Padding(pick(a.zoom != nil, float32(8), 16), a.gut, pick(a.zoom != nil, float32(0), 12), a.gut).Children(func() {
 		if a.zoom != nil {
-			a.dailyReplyHeader(c)
 			return
 		}
 		if a.shown.journal() {
@@ -667,6 +666,11 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 		Lines(1, 1000).Grow(1).Font(fontText).FontSize(fs).LineHeight(lh / fs).FontWeight(wt(pick(b == a.zoom, tsH1.weight, tsBody.weight))).
 		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
 		TrackLines(&a.lines).
+		ObserveInput(func(ev ui.InputEvent) {
+			if ev.Kind == ui.InputText && a.daily != nil && a.daily.input.block == b {
+				a.daily.input.typed = true
+			}
+		}).
 		OnTextKey(func(k ui.TextKey) bool { defer a.use(s)(); return a.onKey(k) }).
 		OnPaste(func(t string) bool { defer a.use(s)(); return a.onPaste(t) })
 	a.syncText(a.text)

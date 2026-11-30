@@ -3,9 +3,10 @@
 Open Journals or today's journal page to see **Action items**. An open task
 appears when its due date has passed or is today, or when it was captured
 today. A task written in today's journal already counts as captured today.
-The section links to tasks on other pages by their stable block IDs. Tasks
-already in the journal keep their original position. Today is the computer's
-local date.
+Tasks written in the journal stay in place. Action items from other
+pages appear as normal outline rows. Their existing checkbox changes the
+original task and supports Undo. Click a block's bullet to open the
+focused outline. Today uses the computer's local date.
 
 Use ordinary Markdown block properties for dates, with the ISO form
 YYYY-MM-DD. For example:
@@ -44,39 +45,53 @@ the journal of their captured date, including older items discovered later.
 A repeated ID preserves the local copy and its progress. Removing the feed
 stops further imports. It leaves already captured tasks in the graph.
 
-## Preparation and review
+## Suggestions and review
 
-Today shows up to three new suggestions, ordered by task priority and
-due date, with source order breaking ties. Outstanding Codex review
-requests have their own count. Dismissing a suggestion leaves its task open.
+Today shows up to three suggestions, ordered by task priority and due
+date, with source order breaking ties. Suggestions and replies appear
+as ordinary nested blocks. Outstanding Codex review requests have their
+own count.
 
-**Automatic preparation** is per graph and starts off. Use **Run** for a
-single suggestion. In **Settings → Daily actions**, **Sign in to Codex…**
-opens the installed Codex CLI's managed ChatGPT sign-in in your browser.
-Grove's Codex home is isolated from other Codex clients. Once signed in,
-its own managed credentials and thread history persist there.
+Choose **More → Suggest actions** from Today to share excerpts from up
+to three eligible tasks with Codex. Grove saves the plans by task and
+context. Refreshing or reopening the graph reuses a completed plan.
+Grove labels its fallback suggestions as local. The planner sorts advice
+into **Agent can handle** and **Needs your review**. Imported work and
+external actions stay in review even when the model marks them as ready.
+Choose **Dismiss suggestion** from the focused task's More menu to leave
+its task open without the suggestion.
 
-Drafting, summarizing, and comparing supplied material can run as
-preparation. Research in this release reviews material already in the task
-subtree. Grove does not fetch source URLs. Ambiguous tasks and external
-actions go to review. Imported text starts in review and does not trigger
-a turn, even with automatic preparation on.
+## Hand off a task
 
-To continue a conversation, open the task in block zoom, write or select a
-child instruction, and choose **Send instruction to Codex**. Grove resumes
-the same thread and appends the result under the instruction. Plain editing
-does not send a message. A result remains a draft, and the task stays open.
-Use **Open source** in the focused task to visit its imported source.
-**Cancel** interrupts an active turn. **Retry** checks the provider's saved
-turn before starting another. If the original task was deleted, **Recover to
-Today** writes the preserved draft into the current journal.
+Type an instruction as an immediate child of an open checkbox task and
+press Enter at its end:
 
-Grove runs one local Codex preparation at a time, with a three-minute
-deadline, a read-only sandbox, and no approval escalation, command tools,
-web search, browser tools, plugins, or connectors. Only the selected
-task subtree and the explicit instruction, if any, are passed as task
-context. Grove writes drafts through its normal note save path.
-External sends, publishes and writes require manual action.
+    - TODO Send a reply to the team
+      - @agent Draft a short email with two possible meeting dates
+
+A bare **@agent** asks Codex to prepare the next step from the task
+context. A new **@agent** child continues the same task thread. A materially
+edited, previously submitted instruction can be submitted again. The
+checkbox remains the completion control. Grove does not start a turn when
+it loads or pastes a mention, when the editor loses focus, or when it
+refreshes advice. If Grove closes before a queued instruction starts,
+type a fresh @agent child and press Enter.
+
+**Sign in to Codex…** in Settings → Daily actions opens the installed
+Codex CLI's managed ChatGPT sign-in. Its credentials and thread history
+stay in Grove's dedicated Codex home.
+
+Grove writes status and replies as nested blocks under the submitted
+instruction. The focused task's More menu provides **Cancel Codex task**
+and **Retry Codex task** when relevant. A retry checks the saved turn first.
+From Today, **Recover deleted draft** writes a retained result into the
+current journal when its task was deleted.
+
+The local runner handles one request at a time with a three-minute
+deadline, a read-only sandbox and no approval escalation, command tools,
+web search, browser tools, plugins, or connectors. Research uses material
+already in the task. Grove writes results through its normal note save
+path. External sends, publishes, and writes require manual action.
 
 The graph's local action state, reply records and feed preferences are under
 Grove's user configuration directory, keyed by the graph's resolved path.

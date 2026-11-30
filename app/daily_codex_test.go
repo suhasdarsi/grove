@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"grove/core"
 )
 
@@ -94,7 +95,36 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 			turn := codexTurn{ID: fmt.Sprintf("turn-%d", len(history)+1), Status: "completed"}
 			user := codexItem{Type: "userMessage", Content: []struct{ Text string }{{Text: p.Input[0].Text}}}
 			answer := "READY: Draft agenda\nReview the action owners."
-			if strings.Contains(p.Input[0].Text, "User instruction:") {
+			if _, input, planning := strings.Cut(p.Input[0].Text, planningPrefix); planning {
+				var candidates []planCandidate
+				if json.Unmarshal([]byte(input), &candidates) != nil || len(candidates) == 0 || len(candidates) > 3 {
+					os.Exit(12)
+				}
+				var plans []dailyPlan
+				for _, c := range candidates {
+					plan := dailyPlan{ID: c.ID, Group: "agent", Action: "Draft a three-point agenda covering service rollout.", Expected: "An agenda with owners and discussion slots."}
+					if strings.Contains(c.Excerpt, "security approval") {
+						plan.Action = "Draft an agenda item about the security approval decision."
+					}
+					if strings.Contains(c.Excerpt, "partner update") {
+						plan.Action = "Draft a partner update with the next milestone and owner."
+						plan.Expected = "A short partner update for review."
+					}
+					if strings.Contains(c.Excerpt, "launch notes") {
+						plan.Group = "review"
+						plan.Action = "Prepare release copy for the customer site."
+						plan.Expected = "A launch announcement draft."
+						plan.Question = "Who should approve the copy before it goes live?"
+					}
+					plans = append(plans, plan)
+				}
+				if err := writeDailyJSON(filepath.Join(home, "fake-plan-input.json"), candidates); err != nil {
+					os.Exit(13)
+				}
+				data, _ := json.Marshal(map[string]any{"plans": plans})
+				answer = string(data)
+			}
+			if strings.Contains(p.Input[0].Text, "User instruction: Make it shorter") {
 				answer = "REVIEW: Which day should the draft mention?"
 			}
 			turn.Items = []codexItem{user, {Type: "agentMessage", Text: answer}}
@@ -150,7 +180,7 @@ func TestDailyCodexRetriesWithoutRepeatingCompletedTurnAndNestsReply(t *testing.
 	h.tt.Frame()
 	s := h.a.daily
 	id := s.items[0].ID
-	h.a.startDaily(id, "", "")
+	submitTestInstruction(t, h, id, "@agent")
 	finishFakeDaily(t, h)
 	record := s.Records[id]
 	if j := record.Job; j.State != "Failed" {
@@ -186,16 +216,7 @@ func TestDailyCodexRetriesWithoutRepeatingCompletedTurnAndNestsReply(t *testing.
 	if !first.Delivered || strings.Count(string(core.Serialize(p.doc)), "Codex: Draft agenda") != 1 {
 		t.Fatal("duplicate draft")
 	}
-	comment := core.AppendBlock(p.doc, b, "Make it shorter", [2]string{"id", newUUID()})
-	a.dailyEdit(p)
-	a.focusDaily(id)
-	h.tt.Frame()
-	a.choose(comment, comment)
-	h.tt.Frame()
-	if err := h.tt.Click("Send instruction to Codex"); err != nil {
-		t.Fatal(err)
-	}
-	h.tt.Frame()
+	comment := submitTestInstruction(t, h, id, "@agent Make it shorter")
 	finishFakeDaily(t, h)
 	job := record.Job
 	if job.State != "Needs your review" || record.Thread != "thread-1" {
@@ -204,12 +225,20 @@ func TestDailyCodexRetriesWithoutRepeatingCompletedTurnAndNestsReply(t *testing.
 	if _, reply = a.g.block(importedID("reply:" + job.ID)); reply == nil || !withinBlock(p, comment, reply) {
 		t.Fatal("reply was not a child of the instruction")
 	}
+	if _, status := a.g.block(importedID("status:" + job.ID)); status == nil || !withinBlock(p, comment, status) || !strings.Contains(status.Content, "Needs your review") {
+		t.Fatal("the review status was not nested under the submitted instruction")
+	}
 	if a.zoom != b {
 		t.Fatal("task zoom did not survive the reply")
 	}
-	a.startDaily(id, "Make it shorter", comment.ID)
-	if s.active != "" {
-		t.Fatal("the same instruction started another turn")
+	reopenDaily(t, a, s.path)
+	a.daily.buildBridge = s.buildBridge
+	a.edit(comment, runeLen(comment.Content))
+	h.tt.Frame()
+	h.tt.Key(0, ui.KeyEnter)
+	h.tt.Advance(time.Second)
+	if raw, _ := os.ReadFile(filepath.Join(root, "fake-starts")); string(raw) != "start\nstart\n" || a.daily.active != "" {
+		t.Fatal("the same instruction started another turn after reopen")
 	}
 }
 
@@ -219,7 +248,7 @@ func TestDailyCancelAndDeletedParentRecovery(t *testing.T) {
 	h.tt.Frame()
 	s := h.a.daily
 	id := s.items[0].ID
-	h.a.startDaily(id, "", "")
+	submitTestInstruction(t, h, id, "@agent")
 	r := s.Records[id]
 	deadline := time.Now().Add(7 * time.Second)
 	for {

@@ -31,27 +31,30 @@ type feedItem struct {
 
 type dailyTask struct {
 	ID, Title, Due, Urgency string
-	Imported                bool
+	Imported, Planned       bool
 	Group, Plan             string
 	Hash                    string
 }
 
 type dailyRecord struct {
 	Hash, Dismissed, Started, Thread string
+	SuggestionText                   string
 	Replies                          map[string]bool
+	Submitted                        map[string]bool
+	Plans                            map[string]dailyPlan
 	Job                              *dailyJob
 }
 
 type dailyJob struct {
 	Delivered, Acknowledged                      bool
 	ID, Parent, Child, Input, State, Text, Error string
-	Explicit                                     bool
+	Planning, ReviewRequired                     bool
 }
 
 type dailyDisk struct {
 	Feed         string
-	Auto         bool
 	ReviewClosed bool
+	PlanPending  *planBatch
 	Imported     map[string]bool
 	Records      map[string]*dailyRecord
 }
@@ -62,20 +65,24 @@ type dailyState struct {
 	login   chan error
 	recover bool
 	dailyDisk
-	path          string
-	today         string
-	gen           int
-	force         bool
-	items         []dailyTask
-	loadedFeed    string
-	feedStamp     stamp
-	feedError     string
-	feedReadError string
-	feedItems     []feedItem
-	active        string
-	cancel        context.CancelFunc
-	finished      chan codexResult
-	buildBridge   func() (*codexBridge, error)
+	path           string
+	today          string
+	gen            int
+	force          bool
+	items          []dailyTask
+	loadedFeed     string
+	feedStamp      stamp
+	feedError      string
+	feedReadError  string
+	feedItems      []feedItem
+	active         string
+	cancel         context.CancelFunc
+	finished       chan codexResult
+	buildBridge    func() (*codexBridge, error)
+	planning       chan codexResult
+	cancelPlanning context.CancelFunc
+	input          dailyInput
+	queue          []dailySubmission
 }
 
 func newDaily(dir string) *dailyState {
@@ -171,13 +178,22 @@ func taskTitle(b *core.Block) string {
 	return title
 }
 
-func classifyTask(title string, imported bool) (group, plan string) {
-	lower := strings.ToLower(title)
+func actionNeedsReview(text string) bool {
+	lower := strings.ToLower(text)
 	for _, word := range []string{"send ", "publish ", "post ", "delete ", "deploy ", "buy ", "pay ", "exploit ", "attack ", "intrusion", "malware", "pathogen", "weapon"} {
 		if strings.Contains(lower, word) {
-			return "review", "Confirm the proposed action and its destination. Grove can prepare a draft for you to review."
+			return true
 		}
 	}
+	return false
+}
+
+func classifyTask(title string, imported bool) (group, plan string) {
+	lower := strings.ToLower(title)
+	if actionNeedsReview(title) {
+		return "review", "Confirm the proposed action and its destination. Grove can prepare a draft for you to review."
+	}
+
 	if imported {
 		return "review", "Review the imported task and add a nested instruction if you want a draft or summary."
 	}
@@ -203,7 +219,7 @@ func taskContext(b *core.Block) string {
 	var out strings.Builder
 	var add func(*core.Block, int)
 	add = func(b *core.Block, depth int) {
-		if out.Len() >= 16000 || depth > 12 || strings.HasPrefix(b.Content, "Grove suggestion: ") || strings.HasPrefix(b.Content, "Codex: ") {
+		if out.Len() >= 16000 || depth > 12 || strings.HasPrefix(b.Content, "Grove suggestion: ") || strings.HasPrefix(b.Content, "Codex: ") || strings.HasPrefix(b.Content, "Grove status: ") {
 			return
 		}
 		fmt.Fprintf(&out, "%s- %s\n", strings.Repeat("  ", depth), b.Content)
@@ -405,7 +421,9 @@ func (a *app) refreshDaily(day string, checkFeed bool) {
 			imported := s.Imported[id] || property(b, "grove-source-id") != ""
 			group, plan := classifyTask(title, imported)
 			hash := fmt.Sprintf("%x", sha256.Sum256([]byte(taskContext(b))))
-			s.items = append(s.items, dailyTask{ID: id, Title: title, Due: property(b, "due"), Urgency: b.Priority, Imported: imported, Group: group, Plan: plan, Hash: hash})
+			task := dailyTask{ID: id, Title: title, Due: property(b, "due"), Urgency: b.Priority, Imported: imported, Group: group, Plan: plan, Hash: hash}
+			s.applyPlan(&task)
+			s.items = append(s.items, task)
 		})
 		if addedID {
 			a.dailyEdit(p)
@@ -439,12 +457,23 @@ func (a *app) refreshDaily(day string, checkFeed bool) {
 		// A deterministic block ID covers a crash between writing Markdown
 		// and recording the suggestion in local state.
 		id := importedID("suggestion:" + task.ID + ":" + task.Hash)
-		if _, old := a.g.block(id); old == nil {
-			core.AppendBlock(p.doc, b, "Grove suggestion: "+task.Plan, [2]string{"id", id})
-			a.dailyEdit(p)
+		text := dailySuggestionText(task)
+		if r.Hash != "" && r.Hash != task.Hash {
+			a.removeDailySuggestion(task.ID, r.Hash, r.SuggestionText)
 		}
-		if r.Hash != task.Hash {
-			r.Hash = task.Hash
+		if owner, old := a.g.block(id); old == nil {
+			core.AppendBlock(p.doc, b, text, [2]string{"id", id})
+			a.dailyEdit(p)
+		} else if owner == p && withinBlock(p, b, old) && strings.HasPrefix(old.Content, "Grove suggestion: ") && old.Content != text && task.Planned {
+			_, fallback := classifyTask(taskTitle(b), task.Imported)
+			if old.Content == "Grove suggestion: "+fallback || old.Content == "Grove suggestion: Local suggestion — "+fallback {
+				if core.ApplyOps(p.doc, []core.Op{{Op: "set_content", At: p.doc.PathOf(old), Content: text}}) == nil {
+					a.dailyEdit(p)
+				}
+			}
+		}
+		if r.Hash != task.Hash || r.SuggestionText != text {
+			r.Hash, r.SuggestionText = task.Hash, text
 			changed = true
 		}
 	}
@@ -477,4 +506,38 @@ func (s *dailyState) suggestions() []dailyTask {
 		}
 	}
 	return out
+}
+
+func dailySuggestionText(task dailyTask) string {
+	label := "Local suggestion"
+	if task.Planned {
+		label = pick(task.Group == "agent", "Agent can handle", "Needs your review")
+	}
+	return "Grove suggestion: " + label + " — " + task.Plan
+}
+
+// Leave user edits or conversation under a generated child intact.
+func (a *app) removeDailySuggestion(taskID, hash, text string) {
+	p, b := a.g.block(taskID)
+	owner, child := a.g.block(importedID("suggestion:" + taskID + ":" + hash))
+	if p == nil || owner != p || child == nil || child.Content != text || a.editing == child || len(child.Children) > 0 || !immediateDailyChild(p, b, child) {
+		return
+	}
+	if core.ApplyOps(p.doc, []core.Op{{Op: "delete", At: p.doc.PathOf(child)}}) == nil {
+		a.dailyEdit(p)
+	}
+}
+
+func (a *app) dismissDaily(task dailyTask) {
+	s := a.daily
+	r := s.record(task.ID)
+	old := r.Dismissed
+	r.Dismissed = task.Hash
+	if err := s.persist(); err != nil {
+		r.Dismissed = old
+		a.notice = err.Error()
+		return
+	}
+	a.removeDailySuggestion(task.ID, task.Hash, dailySuggestionText(task))
+	s.force = true
 }

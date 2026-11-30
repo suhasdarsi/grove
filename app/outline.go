@@ -578,6 +578,26 @@ func (a *app) flatten() {
 			a.items = append(a.items, item{kind: itemEmpty, p: p})
 		}
 	}
+	appendDaily := func(day *pageState) {
+		if !a.dailyVisible(day) {
+			return
+		}
+		a.items = append(a.items, item{kind: itemDaily, p: day, row: dailyHeading})
+		for _, group := range a.dailyOutline(day) {
+			if group.heading != dailyOther {
+				a.items = append(a.items, item{kind: itemDaily, p: day, row: group.heading})
+			}
+			inRefs = true
+			for _, id := range group.ids {
+				var block *core.Block
+				pg, block = a.g.block(id)
+				if block != nil {
+					walk([]*core.Block{block}, nil, 0, nil)
+				}
+			}
+			inRefs = false
+		}
+	}
 	switch {
 	case a.zoom != nil: // the block as a title, its children as the outline
 		a.items = append(a.items, item{kind: itemHeader, p: a.shown})
@@ -593,10 +613,8 @@ func (a *app) flatten() {
 		}
 		for _, d := range a.days {
 			a.items = append(a.items, item{kind: itemDay, p: d})
-			if a.dailyVisible(d) {
-				a.items = append(a.items, item{kind: itemDaily, p: d})
-			}
 			page(d, d.doc.Blocks)
+			appendDaily(d)
 			inRefs = true
 			a.references(d, loaded, func(_ int, g refGroup) {
 				a.items = append(a.items, item{kind: itemRefPage, p: g.p})
@@ -607,10 +625,8 @@ func (a *app) flatten() {
 		}
 	default:
 		a.items = append(a.items, item{kind: itemHeader, p: a.shown})
-		if a.dailyVisible(a.shown) {
-			a.items = append(a.items, item{kind: itemDaily, p: a.shown})
-		}
 		page(a.shown, a.shown.doc.Blocks)
+		appendDaily(a.shown)
 		inRefs = true
 		a.references(a.shown, nil, func(section int, g refGroup) {
 			a.items = append(a.items, item{kind: itemRefPage, p: g.p, row: section})
@@ -784,6 +800,9 @@ func (a *app) edit(b *core.Block, caret int) {
 	}
 	if a.editing != b {
 		a.typing = false
+		if a.daily != nil {
+			a.daily.input = dailyInput{block: b, before: b.Content}
+		}
 	}
 	caret = min(max(caret, 0), runeLen(b.Content))
 	if p := a.pageOf(b); p != nil {
@@ -934,6 +953,9 @@ func (a *app) onKey(k ui.TextKey) bool {
 	switch {
 	case k.Key == ui.KeyEnter && k.Mods == 0:
 		sync()
+		if plain && caret == n {
+			a.submitDailyInstruction(r, text)
+		}
 		return a.enter(r, caret)
 	case k.Key == ui.KeyEnter && k.Mods == cmd:
 		sync()
@@ -1389,6 +1411,9 @@ func isOutline(s string) bool {
 // pasted.
 func (a *app) onPaste(text string) bool {
 	b := a.editing
+	if a.daily != nil && a.daily.input.block == b {
+		a.daily.input.pasted = true
+	}
 	if b == nil || !isOutline(text) {
 		return false
 	}
