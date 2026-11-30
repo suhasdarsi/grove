@@ -128,6 +128,15 @@ func findIn(h *harness, s string, x float32) ui.Rect {
 	return ui.Rect{}
 }
 
+// clickTitle clicks a text below the header row, as a day's title, which
+// the header's breadcrumb also names.
+func clickTitle(h *harness, s string) {
+	h.t.Helper()
+	r := findIn(h, s, sidebarW+1)
+	h.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	h.tt.Frame()
+}
+
 func TestThePageShownIsMarkedOnceInTheSidebar(t *testing.T) {
 	h := open(t, "pages/p.md", map[string]string{
 		"pages/p.md":        "- a\n",

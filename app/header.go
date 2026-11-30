@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"grove/core"
@@ -193,19 +192,11 @@ func (a *app) menuView(c *ui.Context) {
 // --- Journal days ----------------------------------------------------------
 
 // dayTitle is a day's title, the same in the journal and on the day's
-// own page: its weekday in caption color (unless the graph's format
-// names it already) and its name, in the title style.
+// own page: its name exactly as the graph's date format writes it, in
+// the title style and text color (DESIGN.md 0.12). Grove adds nothing,
+// not even the weekday; a format that names the weekday keeps it.
 func (a *app) dayTitle(c *ui.Context, key string, p *pageState) ui.Element {
-	th := a.th
-	var spans []ui.Span
-	if t, err := time.Parse("2006-01-02", p.date()); err == nil {
-		wd := t.Weekday().String()
-		if !strings.Contains(strings.ToLower(p.name), strings.ToLower(wd[:3])) {
-			spans = append(spans, ui.Span{Text: wd + " ", Color: th.text2})
-		}
-	}
-	spans = append(spans, ui.Span{Text: p.name, Color: th.text})
-	return tsTitle.on(ui.RichText(c.Key(key), spans...))
+	return tsTitle.on(ui.Text(c.Key(key), p.name)).TextColor(a.th.text)
 }
 
 // dayTitleRow is a day page's title, which opens the calendar, with the

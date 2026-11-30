@@ -77,20 +77,17 @@ func TestADaysTitleIsTheSameInTheJournalAndOnItsPage(t *testing.T) {
 	h := openJournal(t, map[string]string{"journals/2026_11_29.md": "- yesterday\n"})
 	h.tt.SetSize(1440, 900)
 	h.tt.Frame()
-	feed, ok := h.tt.Find("Sunday Nov 29th, 2026")
+	feed, ok := h.tt.Find("Nov 29th, 2026")
 	if !ok {
 		t.Fatalf("no heading; texts %q", h.tt.Texts())
 	}
 	if feed.H != tsTitle.line {
 		t.Fatalf("heading %v tall, want the title's %v", feed.H, tsTitle.line)
 	}
-	h.click("Sunday Nov 29th, 2026")
+	h.click("Nov 29th, 2026")
 	h.tt.Frame()
 	h.showing("Nov 29th, 2026")
-	page, ok := h.tt.Find("Sunday Nov 29th, 2026")
-	if !ok {
-		t.Fatalf("no title; texts %q", h.tt.Texts())
-	}
+	page := findIn(h, "Nov 29th, 2026", sidebarW+1) // under the breadcrumb, which names it too
 	if page.W != feed.W || page.H != feed.H {
 		t.Fatalf("title %v on the page, %v in the journal", page, feed)
 	}
@@ -176,7 +173,7 @@ func TestBackAndForwardInTheHeader(t *testing.T) {
 
 func TestTheJournalShowsTodayEvenWithNoDays(t *testing.T) {
 	h := openJournal(t, map[string]string{})
-	h.shown("Monday Nov 30th, 2026")
+	h.shown("Nov 30th, 2026")
 	if len(h.a.days) != 1 || h.a.days[0].exists {
 		t.Fatalf("days %v", h.a.days)
 	}
@@ -192,7 +189,7 @@ func TestJournalsInTheSidebarOpensTheJournal(t *testing.T) {
 	if !h.a.journal {
 		t.Fatal("not the journal")
 	}
-	h.shown("Monday Nov 30th, 2026", "Friday Nov 20th, 2026", "earlier")
+	h.shown("Nov 30th, 2026", "Nov 20th, 2026", "earlier")
 }
 
 // openDay shows the day of date as a page, on Nov 30th, 2026.
@@ -277,8 +274,7 @@ func TestTheCalendarJumpsToAnyDayAndMarksDaysWithNotes(t *testing.T) {
 		"journals/2026_11_03.md": "- early\n",
 		"journals/2026_10_15.md": "- october\n",
 	})
-	h.click("Sunday Nov 29th, 2026") // the title opens it
-	h.tt.Frame()
+	clickTitle(h, "Nov 29th, 2026") // the title opens it
 	if !h.a.calOpen {
 		t.Fatal("the calendar is not open")
 	}

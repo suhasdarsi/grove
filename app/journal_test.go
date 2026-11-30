@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,7 +44,7 @@ func TestTheJournalShowsTodayThenEarlierDays(t *testing.T) {
 		"journals/2026_11_27.md": "- friday\n",
 		"journals/2026_12_02.md": "- not yet\n",
 	})
-	h.shown("Monday Nov 30th, 2026", "Sunday Nov 29th, 2026", "yesterday", "Friday Nov 27th, 2026", "friday")
+	h.shown("Nov 30th, 2026", "Nov 29th, 2026", "yesterday", "Nov 27th, 2026", "friday")
 	h.notShown("not yet")
 	var names []string
 	for _, d := range h.a.days {
@@ -53,8 +54,8 @@ func TestTheJournalShowsTodayThenEarlierDays(t *testing.T) {
 		t.Fatalf("days %q", names)
 	}
 	// Today's heading comes before yesterday's.
-	t1, _ := h.tt.Find("Monday Nov 30th, 2026")
-	t2, _ := h.tt.Find("Sunday Nov 29th, 2026")
+	t1, _ := h.tt.Find("Nov 30th, 2026")
+	t2, _ := h.tt.Find("Nov 29th, 2026")
 	if !(t1.Y < t2.Y) {
 		t.Fatalf("today at %v, yesterday at %v", t1, t2)
 	}
@@ -158,7 +159,7 @@ func TestALinkToADayWithoutAFileOpensItEmpty(t *testing.T) {
 
 func TestADayHeadingOpensTheDayAndJournalGoesBack(t *testing.T) {
 	h := openJournal(t, map[string]string{"journals/2026_11_29.md": "- yesterday\n"})
-	if err := h.tt.Click("Sunday Nov 29th, 2026"); err != nil {
+	if err := h.tt.Click("Nov 29th, 2026"); err != nil {
 		t.Fatal(err)
 	}
 	h.tt.Frame()
@@ -170,7 +171,7 @@ func TestADayHeadingOpensTheDayAndJournalGoesBack(t *testing.T) {
 	if !h.a.journal {
 		t.Fatal("Journals did not open the journal")
 	}
-	h.shown("Monday Nov 30th, 2026")
+	h.shown("Nov 30th, 2026")
 }
 
 // Each day of the journal shows its linked references under it, editable
@@ -182,9 +183,9 @@ func TestADayShowsItsLinkedReferences(t *testing.T) {
 		"pages/Beta.md":          "- due [[Nov 30th, 2026]]\n",
 	})
 	h.shown("today", "1 linked reference", "Beta", "due [[Nov 30th, 2026]]", "plan for [[Nov 30th, 2026]]")
-	day, _ := h.tt.Find("Monday Nov 30th, 2026")
+	day, _ := h.tt.Find("Nov 30th, 2026")
 	ref, _ := h.tt.Find("due [[Nov 30th, 2026]]")
-	next, _ := h.tt.Find("Sunday Nov 29th, 2026")
+	next, _ := h.tt.Find("Nov 29th, 2026")
 	if !(day.Y < ref.Y && ref.Y < next.Y) {
 		t.Fatalf("reference at %v, between %v and %v", ref.Y, day.Y, next.Y)
 	}
@@ -192,5 +193,54 @@ func TestADayShowsItsLinkedReferences(t *testing.T) {
 	h.tt.Type("!")
 	if got := h.read("pages/Beta.md"); got != "- due [[Nov 30th, 2026]]!\n" {
 		t.Fatalf("Beta %q", got)
+	}
+}
+
+// DESIGN.md 0.12: a day's title is its name as the graph's format writes
+// it, with no weekday added, in the journal and on the day's own page; a
+// format that names the weekday keeps it, once.
+func TestADaysTitleHasNoWeekdayAdded(t *testing.T) {
+	weekdays := []string{"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Mon ", "Sun "}
+	noWeekday := func(h *harness) {
+		t.Helper()
+		for _, s := range h.tt.Texts() {
+			for _, wd := range weekdays {
+				if strings.Contains(s, wd) {
+					t.Fatalf("%q names a weekday; texts %q", s, h.tt.Texts())
+				}
+			}
+		}
+	}
+	h := openJournal(t, map[string]string{"journals/2026_11_29.md": "- yesterday\n"})
+	h.tt.SetSize(1440, 900)
+	h.tt.Frame()
+	noWeekday(h)
+	day := findIn(h, "Nov 30th, 2026", sidebarW+1)
+	if day.H != tsTitle.line {
+		t.Fatalf("today's title %v, want one title line", day)
+	}
+	findIn(h, "Nov 29th, 2026", sidebarW+1)
+	clickTitle(h, "Nov 29th, 2026")
+	h.showing("Nov 29th, 2026")
+	noWeekday(h)
+	if r := findIn(h, "Nov 29th, 2026", sidebarW+1); r.H != tsTitle.line {
+		t.Fatalf("page title %v", r)
+	}
+
+	// A format that names the weekday: the name is the title, once.
+	h = openJournal(t, map[string]string{
+		"logseq/config.edn":      "{:journal/page-title-format \"EEEE, MMM do, yyyy\"}\n",
+		"journals/2026_11_29.md": "- yesterday\n",
+	})
+	h.tt.SetSize(1440, 900)
+	h.tt.Frame()
+	r := findIn(h, "Sunday, Nov 29th, 2026", sidebarW+1)
+	if r.H != tsTitle.line {
+		t.Fatalf("title %v", r)
+	}
+	for _, s := range h.tt.Texts() {
+		if strings.Count(s, "Sunday") > 1 {
+			t.Fatalf("weekday twice in %q", s)
+		}
 	}
 }

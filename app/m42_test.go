@@ -78,21 +78,26 @@ func overlaps(a, b ui.Rect) bool {
 }
 
 func TestTheCalendarNeverCoversTheDaysTitle(t *testing.T) {
-	const title = "Sunday Nov 29th, 2026"
+	const title = "Nov 29th, 2026"
 	for _, w := range []int{640, 1000, 1440} {
 		for _, from := range []string{"Calendar", title} {
 			h := openDay(t, "2026-11-29", map[string]string{"journals/2026_11_29.md": "- yesterday\n"})
 			h.tt.SetSize(w, 760)
 			h.tt.Frame()
 			h.tt.Frame()
+			tr := findIn(h, title, sidebarW+1) // the title, not the breadcrumb
 			clicked, ok := h.tt.Find(from)
 			if !ok {
 				t.Fatalf("no %q", from)
 			}
-			h.click(from)
-			h.tt.Frame()
+			if from == title {
+				clicked = tr
+				clickTitle(h, title)
+			} else {
+				h.click(from)
+				h.tt.Frame()
+			}
 			cal := calendarRect(t, h)
-			tr, _ := h.tt.Find(title)
 			if overlaps(cal, tr) {
 				t.Errorf("width %d, from %q: calendar %v covers the title %v", w, from, cal, tr)
 			}
