@@ -176,3 +176,53 @@ func TestAPageWithNoReferencesShowsOnlyTheUnlinkedSection(t *testing.T) {
 		}
 	}
 }
+
+func TestTodaysReferencesStayVisibleWhenCarriedTasksAreCollapsed(t *testing.T) {
+	const linked = "Draft notes for [[Dec 1st, 2026]]"
+	const unlinked = "Review the Dec 1st, 2026 agenda"
+	h := dailyHarness(t, map[string]string{
+		"journals/2026_12_01.md": "- Today's notes\n- [[Action Item]]\n  collapsed:: true\n",
+		"pages/Project.md": "- TODO " + linked + "\n  due:: 2026-12-01\n" +
+			"- TODO " + unlinked + "\n  due:: 2026-12-01\n",
+	})
+	h.a.goDay(todayDaily)
+	h.tt.SetSize(1360, 1050)
+	h.tt.Frame()
+
+	h.shown("1 linked reference", linked)
+	h.notShown(unlinked)
+	h.click("Unlinked references")
+	h.shown("1 unlinked reference", unlinked)
+
+	refs := []string{"Project: TODO " + linked, "Project: TODO " + unlinked}
+	check := func(wantProjections int) {
+		t.Helper()
+		got := h.refRows()
+		// Each regular reference appears once, including when the same task
+		// is rendered as a separate carried occurrence.
+		for _, want := range refs {
+			count := 0
+			for _, row := range got {
+				if row == want {
+					count++
+				}
+			}
+			if count != 1 {
+				t.Fatalf("expected one regular reference to %q, got %v", want, got)
+			}
+		}
+		projected := 0
+		for _, it := range h.a.items {
+			if it.kind == itemProjection && marker(it.projection.b.Content) == "TODO" {
+				projected++
+			}
+		}
+		if projected != wantProjections {
+			t.Fatalf("got %d carried tasks, want %d", projected, wantProjections)
+		}
+	}
+	check(0)
+	h.click("Expand")
+	h.shown("1 linked reference", "1 unlinked reference")
+	check(2)
+}

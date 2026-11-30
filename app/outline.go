@@ -566,15 +566,6 @@ func (a *app) flatten() {
 	for _, r := range carried {
 		carryRoots[r.b] = true
 	}
-	var covered map[*core.Block]bool
-	if parentBlock != nil {
-		covered = make(map[*core.Block]bool, len(carried))
-		for _, r := range carried {
-			covered[r.b] = true
-			walk(r.b.Children, func(b *core.Block) { covered[b] = true })
-		}
-	}
-	var skipRefs map[*core.Block]bool
 	guides := func(prefix []uint8, depth int, last bool) (own, desc []uint8) {
 		if depth == 0 {
 			return prefix, prefix
@@ -605,7 +596,7 @@ func (a *app) flatten() {
 	walk = func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8) {
 		hasCarry := parent != nil && parent == parentBlock
 		for i, b := range bs {
-			if _, dup := a.rowOf[b]; b.Pre || dup || skipRefs[b] {
+			if _, dup := a.rowOf[b]; b.Pre || dup {
 				continue
 			}
 			own, desc := guides(prefix, depth, i == len(bs)-1 && !hasCarry)
@@ -649,23 +640,18 @@ func (a *app) flatten() {
 			a.items = append(a.items, item{kind: itemDay, p: d})
 			page(d, d.doc.Blocks)
 			inRefs = true
-			if d == a.days[0] {
-				skipRefs = covered
-			}
-			a.references(d, loaded, skipRefs, func(_ int, g refGroup) {
+			a.references(d, loaded, func(_ int, g refGroup) {
 				a.items = append(a.items, item{kind: itemRefPage, p: g.p})
 				pg = g.p
 				walk(g.blocks, nil, 0, nil)
 			})
 			inRefs = false
-			skipRefs = nil
 		}
 	default:
 		a.items = append(a.items, item{kind: itemHeader, p: a.shown})
 		page(a.shown, a.shown.doc.Blocks)
 		inRefs = true
-		skipRefs = covered
-		a.references(a.shown, nil, skipRefs, func(section int, g refGroup) {
+		a.references(a.shown, nil, func(section int, g refGroup) {
 			a.items = append(a.items, item{kind: itemRefPage, p: g.p, row: section})
 			pg = g.p
 			walk(g.blocks, nil, 0, nil)
