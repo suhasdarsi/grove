@@ -4,7 +4,7 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-01
 
 ### Added
 
@@ -107,6 +107,7 @@ First public release.
   Org-mode files.
 - Reloading after an outside change waits until the window next draws.
 
+[0.3.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.3.0
 [0.2.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.2.0
 [0.1.1]: https://github.com/suhasdarsi/grove/releases/tag/v0.1.1
 [0.1.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.1.0
