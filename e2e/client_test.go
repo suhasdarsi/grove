@@ -185,16 +185,32 @@ func (w *win) wait(f func([]node) (node, bool)) (node, bool) {
 	}
 }
 
-// editing is the edited block's text, or "" with ok false.
-func (w *win) editing() (string, bool) {
+// edited is the input of the block being edited. It is the focused text
+// field while the window has the keyboard. While it does not (macOS has
+// not made it key yet, as on a first launch while the owner works in
+// another app, or another window took the keyboard), MyGo reports no
+// focus at all (ui/access.go: the tree's Focus only when windowFocus()),
+// though the app is editing and takes keys: then it is the text field
+// labelled "block", which the app builds only for the edited block.
+func (w *win) edited() (node, bool) {
 	w.t.Helper()
 	nodes, focus := w.tree()
 	for _, n := range nodes {
-		if n.ID == focus && n.Role == "textField" {
-			return n.Value, true
+		if n.Role != "textField" {
+			continue
+		}
+		if focus != "" && n.ID == focus || focus == "" && n.Label == "block" {
+			return n, true
 		}
 	}
-	return "", false
+	return node{}, false
+}
+
+// editing is the edited block's text, or "" with ok false.
+func (w *win) editing() (string, bool) {
+	w.t.Helper()
+	n, ok := w.edited()
+	return n.Value, ok
 }
 
 func (w *win) wantEditing(want string) {
@@ -207,7 +223,7 @@ func (w *win) wantEditing(want string) {
 			return
 		}
 		if time.Now().After(deadline) {
-			w.t.Fatalf("editing %q (%v), want %q", got, ok, want)
+			w.t.Fatalf("editing %q (%v), want %q; windows %s", got, ok, want, w.must("windows", nil))
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -271,19 +287,6 @@ func (w *win) fileHas(rel, part string) string {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-}
-
-// focused is the focused element.
-func (w *win) focused() node {
-	w.t.Helper()
-	nodes, focus := w.tree()
-	for _, n := range nodes {
-		if n.ID == focus {
-			return n
-		}
-	}
-	w.t.Fatal("nothing focused")
-	return node{}
 }
 
 func (w *win) findWithin(label string, d time.Duration) node {

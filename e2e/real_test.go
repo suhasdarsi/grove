@@ -63,7 +63,7 @@ func TestEditing(t *testing.T) {
 	// block, editing, with the caret where it was and no suggestion list.
 	w.clickEnd(w.find("[[Gamma]] here", true))
 	w.wantEditing("[[Gamma]] here")
-	gamma := w.focused()
+	gamma, _ := w.edited()
 	w.clickAt(gamma.Bounds.X+12, gamma.Bounds.Y+gamma.Bounds.Height/2, "cmdOrCtrl")
 	w.find("g", true)
 	w.key("CmdOrCtrl+[")
