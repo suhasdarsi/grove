@@ -24,7 +24,7 @@ func TestRealWindowShot(t *testing.T) {
 		t.Skip("GROVE_SHOTS not set")
 	}
 	day := time.Now().Format("2006_01_02")
-	note := map[string][3]uint8{"light": {0xFF, 0xFF, 0xFF}, "dark": {0x1C, 0x1C, 0x1C}}
+	note := map[string][3]uint8{"light": {0xFF, 0xFF, 0xFF}, "dark": {0x1D, 0x1D, 0x1D}}
 	for _, theme := range []string{"light", "dark"} {
 		for _, size := range [][2]int{{2560, 1300}, {1440, 900}} {
 			name := fmt.Sprintf("real-window-%s-%d.png", theme, size[0])

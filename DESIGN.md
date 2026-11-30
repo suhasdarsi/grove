@@ -107,6 +107,15 @@ Rules:
 - "More" menu holds only what Grove has: Add to favorites, Rename, Copy page as Markdown, Open in sidebar, Delete page, Keyboard shortcuts, Settings. No page-width, focus-mode, export or note-type items.
 - Sections 2 and 4 below still say 28/600 title, 18/600 day heading, 760 not centered, 240 sidebar, "no top bar": all void.
 
+### 0.10 Revision 2.2 (2026-11-30): owner review of the sidebar, measured on the owner's own Quiet screenshot. Wins over everything above where they differ.
+
+- **No title bar and no app name.** The window has no separate title strip and never draws "Grove" in it. Content runs to the top edge of the window; the close/minimise/zoom buttons sit inside the sidebar's top-left corner, as in Quiet. The top 52pt of the sidebar is an empty drag area holding only those buttons (and, at its right end, the sidebar toggle); the first row starts below it. With the sidebar hidden, the buttons sit over the header row and the header's controls start after them (left inset 80). The header row and the sidebar's top strip drag the window; double-click zooms.
+- **Dark sidebar is lighter than the note, not darker.** Dark `window, sidebar` = `#242525` (was `#141414`); note stays `#1D1D1D` (was `#1C1C1C`). Raised surfaces stay `#2C2C2E`.
+- **No line between sidebar and note**, in either theme: the two fills meeting is the whole seam. Remove the divider.
+- Sidebar chosen row, dark: white @ 7% on the new fill. Section label and icons unchanged.
+- Light theme values unchanged (`#EFF0F1` sidebar, `#FFFFFF` note), also with no divider line.
+- The sidebar keeps Grove's own content (Journals, favorites, recent, all pages). Nothing from Quiet's sidebar content is copied, and no app or folder name is added at its top.
+
 ## 1. Feeling
 
 Grove should feel like writing in a quiet room with nothing between you and

@@ -46,6 +46,7 @@ func TestShotsM3(t *testing.T) {
 				h.a.visit(h.a.g.find(n))
 			}
 			h.tt.SetScale(2)
+			h.tt.SetTitleBar(lightsBar) // as the real window's traffic lights
 			h.tt.SetDark(dark)
 			h.tt.Frame()
 			setup(h)

@@ -29,15 +29,17 @@ func TestEditingInAWindowWithoutTheKeyboard(t *testing.T) {
 	w := open(t, g, "Search")
 	other := open(t, graph(t, map[string]string{"pages/B.md": "- b\n"}), "Search")
 	other.idle()
-	unfocused := !w.windowFocused()
-	t.Logf("window without the keyboard: %v", unfocused)
 
 	w.key("CmdOrCtrl+K")
 	w.typ("Alpha")
 	w.key("Enter")
+	// Read at the click, not once before: on a cold first launch macOS
+	// can hand this window the keyboard late, after the other took it.
+	unfocused := !w.windowFocused()
+	t.Logf("window without the keyboard at the click: %v", unfocused)
 	w.clickEnd(w.find("first", true))
 	w.wantEditing("first")
-	if _, focus := w.tree(); unfocused && focus != "" {
+	if _, focus := w.tree(); unfocused && focus != "" && !w.windowFocused() {
 		t.Fatalf("focus %q reported while the window lacks the keyboard: this test no longer covers that case", focus)
 	}
 	w.typ(" one")

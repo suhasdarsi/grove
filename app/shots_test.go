@@ -57,6 +57,7 @@ func TestShots(t *testing.T) {
 			h := open(t, "pages/Grove.md", files)
 			h.a.clock = func() time.Time { return time.Date(2026, 11, 30, 10, 0, 0, 0, time.Local) }
 			h.tt.SetScale(2)
+			h.tt.SetTitleBar(lightsBar) // as the real window's traffic lights
 			h.tt.SetDark(dark)
 			h.tt.Frame()
 			setup(h)

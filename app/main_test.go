@@ -953,7 +953,7 @@ func TestThemeFollowsTheSystem(t *testing.T) {
 	if h.a.th != darkTheme {
 		t.Fatal("not dark")
 	}
-	if got := px(); got != [3]uint8{0x14, 0x14, 0x14} {
+	if got := px(); got != [3]uint8{0x24, 0x25, 0x25} {
 		t.Fatalf("dark background %x", got)
 	}
 }

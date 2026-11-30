@@ -17,24 +17,25 @@ func rgbAt(h *harness, x, y int) [3]uint8 {
 	return [3]uint8{c.R, c.G, c.B}
 }
 
+// 0.10: the dark sidebar is a step lighter than the note.
 func TestTheDarkSidebarAndNoteMeetAtASeam(t *testing.T) {
 	h := openPage(t, "- a\n")
 	h.tt.SetDark(true)
 	h.tt.Frame()
 	y := h.tt.Image().Bounds().Dy() - 10
 	side, note := rgbAt(h, 10, y), rgbAt(h, sidebarW+60, y)
-	if side != [3]uint8{0x14, 0x14, 0x14} {
-		t.Errorf("sidebar %x, want #141414", side)
+	if side != [3]uint8{0x24, 0x25, 0x25} {
+		t.Errorf("sidebar %x, want #242525", side)
 	}
-	if note != [3]uint8{0x1C, 0x1C, 0x1C} {
-		t.Errorf("note %x, want #1C1C1C", note)
+	if note != [3]uint8{0x1D, 0x1D, 0x1D} {
+		t.Errorf("note %x, want #1D1D1D", note)
 	}
-	if side == note {
-		t.Error("no seam between the sidebar and the note")
+	if side[0] <= note[0] {
+		t.Errorf("sidebar %x not lighter than the note %x", side, note)
 	}
 	want := map[string][2]ui.Color{
-		"background": {darkTheme.background, ui.Hex("#141414")},
-		"surface":    {darkTheme.surface, ui.Hex("#1C1C1C")},
+		"background": {darkTheme.background, ui.Hex("#242525")},
+		"surface":    {darkTheme.surface, ui.Hex("#1D1D1D")},
 		"raised":     {darkTheme.raised, ui.Hex("#2C2C2E")},
 		"text":       {darkTheme.text, ui.Hex("#E8E8E8")},
 		"text2":      {darkTheme.text2, ui.Hex("#9A9A9D")},
@@ -45,7 +46,7 @@ func TestTheDarkSidebarAndNoteMeetAtASeam(t *testing.T) {
 		"textSel":    {darkTheme.textSel, ui.Hex("#3A85F7").Alpha(0.28)},
 		"selection":  {darkTheme.selection, ui.Hex("#3A85F7").Alpha(0.18)},
 		"hover":      {darkTheme.hover, ui.RGBA(255, 255, 255, 0.06)},
-		"sideChosen": {darkTheme.sideChosen, ui.RGBA(255, 255, 255, 0.09)},
+		"sideChosen": {darkTheme.sideChosen, ui.RGBA(255, 255, 255, 0.07)},
 		"divider":    {darkTheme.divider, ui.RGBA(255, 255, 255, 0.08)},
 		"border":     {darkTheme.border, ui.RGBA(255, 255, 255, 0.10)},
 		"codeBg":     {darkTheme.codeBg, ui.Hex("#262626")},
@@ -645,8 +646,8 @@ func TestGROVETHEMEForcesATheme(t *testing.T) {
 		t.Error("forced dark draws light")
 	}
 	h.tt.Frame()
-	if y := h.tt.Image().Bounds().Dy() - 10; rgbAt(h, sidebarW+60, y) != [3]uint8{0x1C, 0x1C, 0x1C} {
-		t.Errorf("forced dark note %x, want #1C1C1C", rgbAt(h, sidebarW+60, y))
+	if y := h.tt.Image().Bounds().Dy() - 10; rgbAt(h, sidebarW+60, y) != [3]uint8{0x1D, 0x1D, 0x1D} {
+		t.Errorf("forced dark note %x, want #1D1D1D", rgbAt(h, sidebarW+60, y))
 	}
 	h.a.forceTheme = "light"
 	if h.a.dark(true) {

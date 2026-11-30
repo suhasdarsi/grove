@@ -60,13 +60,14 @@ var lightTheme = &theme{
 	shadow:     ui.RGBA(0, 0, 0, 0.10),
 }
 
-// darkTheme is DESIGN.md 0.9's table, measured on Quiet by Lens: the
-// window and sidebar (#141414) a step darker than the note (#1C1C1C), so
-// the two meet at a seam.
+// darkTheme is DESIGN.md 0.9's table with 0.10's revision, measured on
+// the owner's Quiet screenshot: the window and sidebar (#242525) a step
+// lighter than the note (#1D1D1D). The two fills meeting is the whole
+// seam: no line is drawn between them.
 var darkTheme = &theme{
 	dark:       true,
-	background: ui.Hex("#141414"),
-	surface:    ui.Hex("#1C1C1C"),
+	background: ui.Hex("#242525"),
+	surface:    ui.Hex("#1D1D1D"),
 	raised:     ui.Hex("#2C2C2E"),
 	text:       ui.Hex("#E8E8E8"),
 	text2:      ui.Hex("#9A9A9D"),
@@ -79,7 +80,7 @@ var darkTheme = &theme{
 	textSel:    ui.Hex("#3A85F7").Alpha(0.28),
 	selection:  ui.Hex("#3A85F7").Alpha(0.18),
 	hover:      ui.RGBA(255, 255, 255, 0.06),
-	sideChosen: ui.RGBA(255, 255, 255, 0.09),
+	sideChosen: ui.RGBA(255, 255, 255, 0.07),
 	divider:    ui.RGBA(255, 255, 255, 0.08),
 	border:     ui.RGBA(255, 255, 255, 0.10),
 	codeBg:     ui.Hex("#262626"), // 0.9's rim #3A3A3C: MyGo's spans have no border

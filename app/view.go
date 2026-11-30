@@ -27,8 +27,12 @@ const (
 	sidebarW  = 280
 	colMax    = 820 // the content column's widest (Quiet's page width)
 	itemMaxW  = colLeft + colMax + rowRight
-	headerH   = 44          // the header row over the note
-	pollEvery = time.Second // how often the page's file is checked for outside changes
+	headerH   = 52                // the header row over the note, on the traffic lights' centre line
+	stripH    = 52                // the sidebar's top strip: the traffic lights, then the sidebar toggle (DESIGN.md 0.10)
+	lightsX   = 18                // the close button's top-left corner from the window's (TrafficLightPosition),
+	lightsY   = (stripH - 16) / 2 // centring the 16-tall buttons on the strip
+	lightsEnd = 80                // with the sidebar hidden, the header's controls start here, after the buttons
+	pollEvery = time.Second       // how often the page's file is checked for outside changes
 )
 
 // bulletX is the x of the bullet's center at depth d, from the row's left.
@@ -75,11 +79,6 @@ func (a *app) view(c *ui.Context) {
 		a.sidebar(c)
 		note := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Background(th.surface). // never wider than the window
 												Bind(&a.outline).Focusable().FocusRing(false)
-		if !a.sideHidden { // the note's edge on the window: a hairline
-			note.DrawOver(func(p *ui.Painter, r ui.Rect) {
-				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 1, H: r.H}, th.divider, 0)
-			})
-		}
 		if a.editing == nil {
 			a.selectionKeys(c, note)
 			a.chordKeys(c, note)

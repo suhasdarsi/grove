@@ -46,13 +46,17 @@ func main() {
 	mygo.App.WhenReady(func() {
 		width, height := windowSize()
 		w := mygo.NewWindow(mygo.WindowOptions{
-			Title:     "Grove",
-			Width:     width,
-			Height:    height,
-			MinWidth:  640,
-			MinHeight: 400,
-			StateKey:  "main",
-			Content:   ui.View(timed(s.view)),
+			Title: "Grove", // the Dock's and the Window menu's: the hidden title bar never draws it
+			// No title strip (DESIGN.md 0.10): the view fills the window and
+			// the traffic lights sit in the sidebar's top strip.
+			TitleBarStyle:        mygo.TitleBarHidden,
+			TrafficLightPosition: &mygo.Point{X: lightsX, Y: lightsY},
+			Width:                width,
+			Height:               height,
+			MinWidth:             640,
+			MinHeight:            400,
+			StateKey:             "main",
+			Content:              ui.View(timed(s.view)),
 		})
 		// Edits reach the disk at once when the window or the app leaves
 		// the user's sight; the save timer covers what MyGo does not report.

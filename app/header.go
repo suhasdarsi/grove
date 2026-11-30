@@ -11,14 +11,21 @@ import (
 )
 
 // headerRow is the slim row over the note (DESIGN.md section 0), with no
-// fill and no line: the sidebar toggle, back and forward, then the
+// fill and no line: the sidebar toggle (when the sidebar is hidden, after
+// the traffic lights), back and forward, then the
 // breadcrumb; the calendar (on journal pages), search and the "more"
 // menu on the right.
 func (a *app) headerRow(c *ui.Context) {
 	th := a.th
-	ui.Row(c.Key("header")).Height(headerH).Shrink(0).PaddingX(12).Gap(2).AlignItems(ui.Center).Children(func() {
-		if a.iconButton(c, "sidebar", "panel-left", pick(a.sideHidden, "Show sidebar", "Hide sidebar"), true).Clicked() {
-			a.sideHidden = !a.sideHidden
+	left := float32(12)
+	if bar := c.TitleBar(); a.sideHidden && bar.Height > 0 { // the traffic lights are over the header
+		left = max(lightsEnd, bar.Left+8)
+	}
+	// The header drags the window, and a double click on it zooms it, as
+	// on a title bar; its buttons and crumbs keep their clicks.
+	ui.Row(c.Key("header")).Height(headerH).Shrink(0).Padding(0, 12, 0, left).Gap(2).AlignItems(ui.Center).DragWindow().Children(func() {
+		if a.sideHidden { // shown, the sidebar holds it in its top strip
+			a.sideToggle(c)
 		}
 		if a.iconButton(c, "back", "arrow-left", "Back", len(a.back) > 0).Clicked() {
 			a.goBack()
@@ -70,6 +77,14 @@ func (a *app) headerRow(c *ui.Context) {
 			a.popRef.Focus() // so that Escape closes it
 		}
 	})
+}
+
+// sideToggle is the button that hides and shows the sidebar: at the right
+// end of the sidebar's top strip, or first in the header without it.
+func (a *app) sideToggle(c *ui.Context) {
+	if a.iconButton(c, "sidebar", "panel-left", pick(a.sideHidden, "Show sidebar", "Hide sidebar"), true).Clicked() {
+		a.sideHidden = !a.sideHidden
+	}
 }
 
 // popover is the look of every menu and popover: raised, a hairline rim,

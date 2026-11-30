@@ -103,12 +103,17 @@ func (a *app) sidebar(c *ui.Context) {
 	}
 	mark := a.markIndex(items)
 	ui.Column(c).Width(sidebarW).Shrink(0).Children(func() {
+		// The top strip (DESIGN.md 0.10): empty but for the traffic lights
+		// at its left and the sidebar toggle at its right end, on the
+		// header's centre line; it drags the window and zooms it on a
+		// double click.
+		ui.Row(c.Key("strip")).Height(stripH).Shrink(0).PaddingX(12).AlignItems(ui.Center).Justify(ui.End).DragWindow().Children(func() {
+			a.sideToggle(c)
+		})
 		ui.List(c, &a.sideList, len(items), func(i int) {
 			it := items[i]
-			first := i == 0
 			last := i == len(items)-1
-			// the first row's middle on the header row's
-			ui.Column(c).Padding(pick(first, float32((headerH-28)/2), 0), 12, pick(last, float32(24), 0), 12).Children(func() {
+			ui.Column(c).Padding(0, 12, pick(last, float32(24), 0), 12).Children(func() {
 				if it.kind == sideLabel {
 					tsCaption.on(ui.Text(c, it.label)).TextColor(a.th.text3).Padding(18, 10, 6, 10)
 					return
