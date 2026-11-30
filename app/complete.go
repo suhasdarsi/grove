@@ -312,7 +312,9 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 	r := []rune(a.text)
 	at := len(utf16.Encode(r[:min(a.caret, len(r))]))
 	fs, _ := a.editFont()
-	l := ui.ShapeRichText([]ui.Span{{Text: a.text}}, ui.Font{Family: fontText, Size: fs, LineHeight: 1.5}, box.W)
+	f := textFont(fs, wt(400))
+	f.LineHeight = 1.5
+	l := ui.ShapeRichText([]ui.Span{{Text: a.text}}, f, box.W)
 	cr := l.Caret(at)
 	x, y := box.X+cr.X-acPadding-8, box.Y+cr.Y+cr.H+4
 	ww, wh := c.Size()
@@ -324,7 +326,7 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 	y = max(min(y, wh-8-h), 8) // room on neither side: kept in the window
 	ac := a.ac
 	ui.Overlay(c, func() {
-		panel := ui.Column(c.Key("completion")).Absolute().Left(x).Top(y).Width(acWidth).Padding(acPadding).
+		panel := typed(ui.Column(c.Key("completion"))).Absolute().Left(x).Top(y).Width(acWidth).Padding(acPadding).
 			Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).Label("Suggestions").Transition(popMotion)
 		panel.Children(func() {
 			heads := ac.heads()

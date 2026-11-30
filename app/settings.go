@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -12,14 +13,17 @@ import (
 )
 
 // Settings: the graph folder (chosen and switched), the theme (system,
-// light or dark) and the journal title format. The folder and the theme
-// are Grove's own, kept in settings.json in the user's config folder
-// (never in tests); the format is the graph's, in logseq/config.edn as
-// Logseq keeps :journal/page-title-format.
+// light or dark), the journal title format and the font's weight and
+// options. The folder, the theme and the font are Grove's own, kept in
+// settings.json in the user's config folder (never in tests); the format
+// is the graph's, in logseq/config.edn as Logseq keeps
+// :journal/page-title-format.
 
 type settings struct {
-	Graph string `json:"graph,omitempty"`
-	Theme string `json:"theme,omitempty"` // "", "light" or "dark"; "" follows the system
+	Graph    string   `json:"graph,omitempty"`
+	Theme    string   `json:"theme,omitempty"`    // "", "light" or "dark"; "" follows the system
+	Weight   int      `json:"weight,omitempty"`   // the text weight, 100 to 800; 0 is 400
+	Features []string `json:"features,omitempty"` // fontOptions' tags turned on
 }
 
 // settingsPath is where Grove keeps its settings, "" when it cannot.
@@ -151,7 +155,8 @@ func (a *app) settingsView(c *ui.Context) {
 			c.Invalidate()
 		}
 		const pw = 440
-		panel := ui.Column(c.Key("settings")).Absolute().Left((w-pw)/2).Top(max(h*0.12, 24)).Width(pw).
+		top := max(h*0.12, 24)
+		panel := typed(ui.Column(c.Key("settings"))).Absolute().Left((w-pw)/2).Top(top).Width(pw).MaxHeight(h-top-24).
 			Padding(20).Gap(6).Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).
 			Label("Settings").Bind(&a.settingsRef).Focusable().FocusRing(false).Transition(popMotion)
 		if panel.Shortcut(0, ui.KeyEscape) {
@@ -159,58 +164,137 @@ func (a *app) settingsView(c *ui.Context) {
 			c.Invalidate()
 		}
 		panel.Children(func() {
-			tsH3.on(ui.Text(c, "Settings")).TextColor(th.text).Padding(0, 0, 8, 0)
-			section := func(name string) {
-				tsCaption.on(ui.Text(c, name)).TextColor(th.text3).Padding(10, 0, 2, 0)
-			}
-
-			section("Graph folder")
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				tsUI.on(ui.Text(c, a.dir)).TextColor(th.text2).SingleLine().Grow(1)
-				if a.button(c, "choose", pick(a.picking != nil, "Choosing…", "Choose…"), false).Clicked() {
-					a.chooseFolder()
-					c.Invalidate()
-				}
+			tsH3.on(ui.Text(c, "Settings")).TextColor(th.text).Padding(0, 0, 8, 0).Shrink(0)
+			ui.Scroll(c.Key("settings body")).Shrink(1).Children(func() {
+				ui.Column(c).Gap(6).Padding(0, 12, 0, 0).Children(func() { a.settingsBody(c) }) // clear of the scrollbar
 			})
-
-			section("Theme")
-			ui.Row(c).Gap(4).Children(func() {
-				for _, o := range [][2]string{{"", "System"}, {"light", "Light"}, {"dark", "Dark"}} {
-					if a.button(c, "theme "+o[1], o[1], a.prefs.Theme == o[0]).Clicked() && a.prefs.Theme != o[0] {
-						a.prefs.Theme = o[0]
-						a.saveSettings()
-						c.Invalidate()
-					}
-				}
-			})
-
-			section("Journal title")
-			today := a.clock().Format("2006-01-02")
-			formats := dateFormats
-			if !contains(formats, a.g.dateFmt) {
-				formats = append([]string{a.g.dateFmt}, formats...)
-			}
-			for _, f := range formats {
-				name, _ := core.FormatJournalName(today, f)
-				chosen := f == a.g.dateFmt
-				r := ui.Row(c.Key("format " + f)).Height(28).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).
-					Cursor(ui.CursorPointer).Label(name).Transition(hoverMotion)
-				if chosen {
-					r.Background(th.sideChosen)
-				} else if r.Hovered() {
-					r.Background(th.hover)
-				}
-				r.Children(func() {
-					tsUI.w(pick(chosen, 500, tsUI.weight)).on(ui.Text(c, name)).TextColor(th.text).Grow(1)
-					tsCaption.on(ui.Text(c, f)).Font(fontMono).TextColor(th.text3)
-				})
-				if r.Clicked() && !chosen {
-					a.setDateFormat(f)
-					c.Invalidate()
-				}
-			}
 		})
 	})
+}
+
+// settingsBody is the settings' sections, scrolled when the window is
+// short.
+func (a *app) settingsBody(c *ui.Context) {
+	th := a.th
+	section := func(name string) {
+		tsCaption.on(ui.Text(c, name)).TextColor(th.text3).Padding(10, 0, 2, 0)
+	}
+
+	section("Graph folder")
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		tsUI.on(ui.Text(c, a.dir)).TextColor(th.text2).SingleLine().Grow(1)
+		if a.button(c, "choose", pick(a.picking != nil, "Choosing…", "Choose…"), false).Clicked() {
+			a.chooseFolder()
+			c.Invalidate()
+		}
+	})
+
+	section("Theme")
+	ui.Row(c).Gap(4).Children(func() {
+		for _, o := range [][2]string{{"", "System"}, {"light", "Light"}, {"dark", "Dark"}} {
+			if a.button(c, "theme "+o[1], o[1], a.prefs.Theme == o[0]).Clicked() && a.prefs.Theme != o[0] {
+				a.prefs.Theme = o[0]
+				a.saveSettings()
+				c.Invalidate()
+			}
+		}
+	})
+
+	section("Journal title")
+	today := a.clock().Format("2006-01-02")
+	formats := dateFormats
+	if !contains(formats, a.g.dateFmt) {
+		formats = append([]string{a.g.dateFmt}, formats...)
+	}
+	for _, f := range formats {
+		name, _ := core.FormatJournalName(today, f)
+		chosen := f == a.g.dateFmt
+		r := ui.Row(c.Key("format " + f)).Height(28).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).
+			Cursor(ui.CursorPointer).Label(name).Transition(hoverMotion)
+		if chosen {
+			r.Background(th.sideChosen)
+		} else if r.Hovered() {
+			r.Background(th.hover)
+		}
+		r.Children(func() {
+			tsUI.w(pick(chosen, 500, tsUI.weight)).on(ui.Text(c, name)).TextColor(th.text).Grow(1)
+			tsCaption.on(ui.Text(c, f)).Font(fontMono).TextColor(th.text3)
+		})
+		if r.Clicked() && !chosen {
+			a.setDateFormat(f)
+			c.Invalidate()
+		}
+	}
+
+	a.fontSettings(c, section)
+}
+
+// fontSettings is the Font section: Paper Mono's eight
+// weights for all of Grove's text, and its optional features, each shown
+// in a sample drawn with it on.
+func (a *app) fontSettings(c *ui.Context, section func(string)) {
+	th := a.th
+	cur := a.prefs.Weight
+	if cur == 0 {
+		cur = 400
+	}
+	name := ""
+	for _, fw := range fontWeights {
+		if fw.weight == cur {
+			name = fw.name
+		}
+	}
+	section("Font weight · " + name)
+	ui.Row(c).Gap(4).Children(func() {
+		for _, fw := range fontWeights {
+			n := strconv.Itoa(fw.weight)
+			b := a.button(c, "weight "+n, n, fw.weight == cur)
+			if b.Clicked() && fw.weight != cur {
+				a.prefs.Weight = fw.weight
+				if fw.weight == 400 {
+					a.prefs.Weight = 0
+				}
+				a.version++ // rows measured at the old weight lay out again
+				a.saveSettings()
+				c.Invalidate()
+			}
+		}
+	})
+
+	section("Font options")
+	for _, o := range fontOptions {
+		on := contains(a.prefs.Features, o.tag)
+		r := ui.Row(c.Key("option " + o.tag)).Height(28).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).
+			Cursor(ui.CursorPointer).Label(o.name).Transition(hoverMotion)
+		if r.Hovered() {
+			r.Background(th.hover)
+		}
+		r.Children(func() {
+			iconEl(c, pick(on, "square-check-big", "square"), pick(on, th.accent, th.text3))
+			tsUI.on(ui.Text(c, o.name)).TextColor(th.text).SingleLine().Grow(1)
+			tsUI.on(ui.Text(c, o.sample)).FontFeatures(o.tag).TextColor(th.text2).SingleLine()
+		})
+		if r.Clicked() {
+			a.toggleFontOption(o.tag)
+			c.Invalidate()
+		}
+	}
+}
+
+// toggleFontOption turns one of fontOptions on or off and keeps it.
+func (a *app) toggleFontOption(tag string) {
+	var kept []string
+	for _, f := range a.prefs.Features {
+		if f != tag {
+			kept = append(kept, f)
+		}
+	}
+	if !contains(a.prefs.Features, tag) {
+		kept = append(kept, tag)
+	}
+	a.prefs.Features = kept
+	a.version++ // rows measured with the old options lay out again
+	a.saveSettings()
 }
 
 // button is a small text button; on, it is the chosen one of a set.
@@ -220,7 +304,7 @@ func (a *app) button(c *ui.Context, key, label string, on bool) ui.Element {
 		Cursor(ui.CursorPointer).Transition(hoverMotion)
 	switch {
 	case on:
-		b.Background(th.sideChosen).TextColor(th.text).FontWeight(500)
+		b.Background(th.sideChosen).TextColor(th.text).FontWeight(wt(500))
 	case b.Hovered():
 		b.Background(th.hover).TextColor(th.text)
 	default:

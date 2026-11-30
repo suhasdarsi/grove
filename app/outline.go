@@ -1225,11 +1225,15 @@ func weightsOf(s string) []int {
 			w[i] = weight
 		}
 	}
+	for i := range w {
+		w[i] = wt(w[i])
+	}
 	return w
 }
 
 // advances returns the x of every caret position in rs (len(rs)+1 of
-// them), shaping each run of one weight in Paper Mono at size.
+// them), shaping each run of one weight in Paper Mono at size, with the
+// chosen options.
 func advances(rs []rune, weights []int, size float32) []float32 {
 	xs := make([]float32, len(rs)+1)
 	var base float32
@@ -1238,7 +1242,7 @@ func advances(rs []rune, weights []int, size float32) []float32 {
 		for e < len(rs) && weights[e] == weights[s] {
 			e++
 		}
-		glyphs := ui.Shape(string(rs[s:e]), ui.Font{Family: fontText, Size: size, Weight: weights[s]})
+		glyphs := ui.Shape(string(rs[s:e]), textFont(size, weights[s]))
 		var width float32
 		for _, g := range glyphs {
 			for k := 0; k < max(g.Runes, 1) && s+g.Cluster+k < e; k++ {

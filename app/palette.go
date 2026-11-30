@@ -246,7 +246,7 @@ func (a *app) paletteView(c *ui.Context) {
 		}
 		maxH := h * 0.6
 		top := max((h-maxH)/2-h*0.08, 24)
-		panel := ui.Column(c.Key("palette")).Label("Search").Absolute().Left((w-palWidth)/2).Top(top).Width(palWidth).MaxHeight(maxH).
+		panel := typed(ui.Column(c.Key("palette"))).Label("Search").Absolute().Left((w-palWidth)/2).Top(top).Width(palWidth).MaxHeight(maxH).
 			Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).Transition(popMotion)
 		panel.Children(func() {
 			ui.Row(c).Height(palInput).PaddingX(16).AlignItems(ui.Center).Shrink(0).Children(func() {
@@ -319,10 +319,10 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 		iconEl(c, name, th.text2)
 		switch it.kind {
 		case palCreate:
-			ui.RichText(c,
-				ui.Span{Text: "Create page ", Color: th.text2},
-				ui.Span{Text: it.name, Color: th.text, Weight: 500},
-			).FontSize(tsUI.size).LineHeight(tsUI.lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			ui.RichText(c, atWeight([]ui.Span{
+				{Text: "Create page ", Color: th.text2},
+				{Text: it.name, Color: th.text, Weight: 500},
+			})...).FontSize(tsUI.size).LineHeight(tsUI.lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 		case palBlock: // as the outline draws it: the task box, chips, colors
 			lh := tsUI.line
 			if m := marker(it.name); m != "" {
@@ -330,10 +330,10 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 					Draw(func(p *ui.Painter, rc ui.Rect) { drawTaskBox(p, rc, lh, m, th) })
 			}
 			runs := restRuns(it.name, th, a.g.resolve)
-			ui.RichText(c, matchRuns(runs, it.match, th)...).FontSize(tsUI.size).LineHeight(tsUI.lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			ui.RichText(c, atWeight(matchRuns(runs, it.match, th))...).FontSize(tsUI.size).LineHeight(tsUI.lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 			tsCaption.on(ui.Text(c, it.p.name)).TextColor(th.text3).SingleLine().MaxWidth(160).Shrink(0)
 		default:
-			ui.RichText(c, matchSpans(it.name, it.match, th)...).FontSize(tsUI.size).LineHeight(tsUI.lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			ui.RichText(c, atWeight(matchSpans(it.name, it.match, th))...).FontSize(tsUI.size).LineHeight(tsUI.lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 		}
 	})
 	if r.Clicked() {

@@ -125,9 +125,10 @@ var typeScale = []textStyle{tsTitle, tsH1, tsH2, tsH3, tsBody, tsUI, tsCaption, 
 // lh is the line height as a multiple of the size, as MyGo takes it.
 func (s textStyle) lh() float32 { return s.line / s.size }
 
-// on gives el the style's size, line height, weight and tracking.
+// on gives el the style's size, line height, weight (at the chosen text
+// weight) and tracking.
 func (s textStyle) on(el ui.Element) ui.Element {
-	el = el.FontSize(s.size).LineHeight(s.lh()).FontWeight(s.weight)
+	el = el.FontSize(s.size).LineHeight(s.lh()).FontWeight(wt(s.weight))
 	if s.track != 0 {
 		el = el.LetterSpacing(s.track * s.size)
 	}

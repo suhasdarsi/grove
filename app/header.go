@@ -91,7 +91,7 @@ func (a *app) sideToggle(c *ui.Context) {
 // radius 12 and a soft shadow.
 func (a *app) popover(el ui.Element) ui.Element {
 	th := a.th
-	return el.Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).
+	return typed(el).Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).
 		Bind(&a.popRef).Focusable().FocusRing(false).Transition(popMotion)
 }
 

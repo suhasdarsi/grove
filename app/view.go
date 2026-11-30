@@ -75,7 +75,8 @@ func (a *app) view(c *ui.Context) {
 	}
 	a.flatten()
 
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Background(th.background).Font(fontText).TextColor(th.text).Children(func() {
+	useType(a.prefs)
+	typed(ui.Row(c).Fill().AlignItems(ui.Stretch).Background(th.background).TextColor(th.text)).Children(func() {
 		a.sidebar(c)
 		note := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Background(th.surface). // never wider than the window
 												Bind(&a.outline).Focusable().FocusRing(false)
@@ -545,7 +546,7 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 	th := a.th
 	fs, lh := a.editFont()
 	in := ui.TextAreaBase(c.Key("edit"), &a.text).Bind(a.ref(b)).Label("block").
-		Lines(1, 1000).Grow(1).Font(fontText).FontSize(fs).LineHeight(lh / fs).FontWeight(pick(b == a.zoom, tsH1.weight, tsBody.weight)).
+		Lines(1, 1000).Grow(1).Font(fontText).FontSize(fs).LineHeight(lh / fs).FontWeight(wt(pick(b == a.zoom, tsH1.weight, tsBody.weight))).
 		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).
 		TrackLines(&a.lines).OnTextKey(a.onKey).OnPaste(a.onPaste)
 	a.syncText(a.text)

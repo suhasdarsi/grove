@@ -49,7 +49,7 @@ func (a *app) shortcutsView(c *ui.Context) {
 			c.Invalidate()
 		}
 		const pw = 440
-		panel := ui.Column(c.Key("shortcuts")).Absolute().Left((w-pw)/2).Top(max(h*0.1, 24)).Width(pw).
+		panel := typed(ui.Column(c.Key("shortcuts"))).Absolute().Left((w-pw)/2).Top(max(h*0.1, 24)).Width(pw).
 			Padding(20).Gap(2).Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).
 			Label("Keyboard shortcuts").Bind(&a.shortcutsRef).Focusable().FocusRing(false).Transition(popMotion)
 		if panel.Shortcut(0, ui.KeyEscape) {
