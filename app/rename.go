@@ -110,7 +110,7 @@ func (a *app) undoRename() bool {
 // name: Enter or leaving it renames the page, Escape keeps the name.
 func (a *app) title(c *ui.Context) {
 	th := a.th
-	if !a.titleEdit {
+	if !a.titleEdit || a.titleIn != a.sheet {
 		t := tsTitle.on(ui.Text(c.Key("title"), a.shown.name)).TextColor(th.text)
 		t.Cursor(ui.CursorText)
 		if t.Clicked() {
@@ -156,7 +156,7 @@ func (a *app) startRename() {
 		a.version++
 	}
 	a.selAnchor, a.selHead = nil, nil
-	a.titleEdit, a.titleText, a.titleHad = true, a.shown.name, false
+	a.titleEdit, a.titleText, a.titleHad, a.titleIn = true, a.shown.name, false, a.sheet
 	a.titleRef.Focus()
 }
 
@@ -208,7 +208,19 @@ func (a *app) titleCommit() {
 	}
 	a.titleDone, a.titleEdit = 0, false
 	if done > 0 {
-		a.renamePage(a.shown, a.titleText)
+		p, keep := a.note.shown, (*place)(nil)
+		if a.titleIn != &a.note && a.live(a.titleIn) { // renamed in the right sidebar: the note stays
+			p = a.titleIn.shown
+			if a.note.shown != p || a.note.journal {
+				h := a.here()
+				keep = &h
+			}
+		}
+		if a.renamePage(p, a.titleText) && keep != nil {
+			notice := a.notice
+			a.show(*keep)
+			a.notice = notice
+		}
 	}
 	if a.editing == nil {
 		a.outline.Focus()

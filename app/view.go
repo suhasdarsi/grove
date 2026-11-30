@@ -35,9 +35,6 @@ const (
 	pollEvery = time.Second       // how often the page's file is checked for outside changes
 )
 
-// bulletX is the x of the bullet's center at depth d, from the row's left.
-func bulletX(d int) float32 { return float32(rowLeft + arrowW + 24*d + bulletW/2) }
-
 func (a *app) view(c *ui.Context) {
 	a.building = true
 	defer func() { a.building = false }()
@@ -81,8 +78,10 @@ func (a *app) view(c *ui.Context) {
 		note := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Background(th.surface). // never wider than the window
 												Bind(&a.outline).Focusable().FocusRing(false)
 		if a.editing == nil {
+			done := a.use(a.selIn) // the chosen blocks' sheet
 			a.selectionKeys(c, note)
 			a.chordKeys(c, note)
+			done()
 		}
 		a.flatten() // again: the keys above may have changed the outline
 		note.Children(func() {
@@ -100,24 +99,7 @@ func (a *app) view(c *ui.Context) {
 					tsUI.on(ui.Text(c, "Could not save: "+err.Error())).TextColor(th.canceled)
 				})
 			}
-			a.list.Key = func(i int) any {
-				it := a.items[i]
-				switch it.kind {
-				case itemRow:
-					return a.id(a.rows[it.row].b)
-				case itemDay:
-					return "day " + it.p.rel
-				case itemEmpty:
-					return "empty " + it.p.rel
-				case itemRefs:
-					return "refs"
-				case itemUnlinked:
-					return "unlinked"
-				case itemRefPage:
-					return "refpage " + strconv.Itoa(it.row) + " " + it.p.rel
-				}
-				return "header"
-			}
+			a.list.Key = func(i int) any { return a.itemKey(a.items[i]) }
 			var l ui.Element
 			// Another page fades in: the column is known by what it shows.
 			ui.Column(c.Key(pageKey{a.shown, a.journal, a.zoom})).Grow(1).Transition(pageMotion).Children(func() {
@@ -145,6 +127,25 @@ func (a *app) view(c *ui.Context) {
 	})
 }
 
+// itemKey is what the list knows an item of the sheet by.
+func (a *app) itemKey(it item) any {
+	switch it.kind {
+	case itemRow:
+		return a.id(a.rows[it.row].b)
+	case itemDay:
+		return "day " + it.p.rel
+	case itemEmpty:
+		return "empty " + it.p.rel
+	case itemRefs:
+		return "refs"
+	case itemUnlinked:
+		return "unlinked"
+	case itemRefPage:
+		return "refpage " + strconv.Itoa(it.row) + " " + it.p.rel
+	}
+	return "header"
+}
+
 // itemView draws one list item inside the capped content column.
 func (a *app) itemView(c *ui.Context, i int, it item) {
 	switch it.kind {
@@ -167,8 +168,7 @@ func (a *app) itemView(c *ui.Context, i int, it item) {
 // page's properties (DESIGN.md sections 0 and 4). Zoomed in, the title is
 // the block's row and the breadcrumb is in the header row.
 func (a *app) header(c *ui.Context) {
-	th := a.th
-	ui.Column(c).Padding(pick(a.zoom != nil, float32(8), 16), rowRight, pick(a.zoom != nil, float32(0), 12), colLeft).Children(func() {
+	ui.Column(c).Padding(pick(a.zoom != nil, float32(8), 16), a.gut, pick(a.zoom != nil, float32(0), 12), a.gut).Children(func() {
 		if a.zoom != nil {
 			return
 		}
@@ -177,6 +177,15 @@ func (a *app) header(c *ui.Context) {
 		} else {
 			a.title(c)
 		}
+		a.pageProps(c)
+	})
+}
+
+// pageProps is the shown page's properties and the text before its
+// first block, under its title.
+func (a *app) pageProps(c *ui.Context) {
+	th := a.th
+	{
 		pre := a.shown.doc.Pre()
 		if pre == nil {
 			return
@@ -191,7 +200,7 @@ func (a *app) header(c *ui.Context) {
 		if strings.TrimSpace(pre.Content) != "" {
 			tsUI.on(ui.Text(c, pre.Content)).TextColor(th.text2).Padding(8, 0, 0, 0)
 		}
-	})
+	}
 }
 
 // breadcrumb names the page and the blocks above the zoomed one, then the
@@ -288,7 +297,7 @@ func (a *app) dayHeading(c *ui.Context, p *pageState, first bool) {
 	if !first {
 		top = 32 - rowGap // the last row above ends in its gap
 	}
-	ui.Row(c).Padding(top, rowRight, 8, colLeft).Children(func() {
+	ui.Row(c).Padding(top, a.gut, 8, a.gut).Children(func() {
 		h := a.dayTitle(c, "day title", p).Cursor(ui.CursorPointer)
 		if h.Clicked() {
 			a.goTo = &place{p: p}
@@ -300,7 +309,7 @@ func (a *app) dayHeading(c *ui.Context, p *pageState, first bool) {
 // emptyRow invites writing on a page with no blocks; clicking it adds one.
 func (a *app) emptyRow(c *ui.Context, p *pageState) {
 	t := tsBody.on(ui.Text(c, "Click to start writing")).TextColor(a.th.text3).
-		Padding(0, rowRight, 0, rowLeft+arrowW+bulletW+bulletGap)
+		Padding(0, a.gut, 0, a.gut+bulletW+bulletGap)
 	if t.Clicked() {
 		a.cur = p
 		a.change(func() error {
@@ -319,7 +328,7 @@ func (a *app) rowView(c *ui.Context, i int) {
 	th := a.th
 	r := a.rows[i]
 	b := r.b
-	editing := a.editing == b
+	editing := a.editing == b && a.editIn == a.sheet
 	chosen := a.selected(i)
 	fs, lh := r.font()
 	if r.title {
@@ -331,16 +340,16 @@ func (a *app) rowView(c *ui.Context, i int) {
 		top, bottom = headAbove-rowGap, headBelow
 	}
 	line := ui.Row(c).AlignItems(ui.Start).
-		Padding(top, rowRight, bottom, float32(rowLeft+24*r.depth))
+		Padding(top, a.gut, bottom, a.gut-arrowW+float32(24*r.depth))
 	hovered := line.Hovered()
 	line.Draw(func(p *ui.Painter, rc ui.Rect) {
 		if chosen { // one continuous band across the content width
-			p.Fill(ui.Rect{X: rc.X + rowLeft + arrowW - 8, Y: rc.Y, W: rc.W - rowLeft - arrowW + 8 - rowRight + 8, H: rc.H}, th.selection, 0)
+			p.Fill(ui.Rect{X: rc.X + a.gut - 8, Y: rc.Y, W: rc.W - 2*a.gut + 16, H: rc.H}, th.selection, 0)
 		}
 		guide := th.divider.Alpha(0.4)
 		mid := rc.Y + top + lh/2
 		for k, g := range r.guides {
-			x := rc.X + bulletX(k)
+			x := rc.X + a.bulletAt(k)
 			switch g {
 			case guideFull:
 				p.Fill(ui.Rect{X: x - 0.5, Y: rc.Y, W: 1, H: rc.H}, guide, 0)
@@ -349,7 +358,7 @@ func (a *app) rowView(c *ui.Context, i int) {
 			}
 		}
 		if r.open {
-			x := rc.X + bulletX(r.depth)
+			x := rc.X + a.bulletAt(r.depth)
 			p.Fill(ui.Rect{X: x - 0.5, Y: mid + 6, W: 1, H: rc.Y + rc.H - mid - 6}, guide, 0)
 		}
 	})
@@ -486,7 +495,7 @@ func shownProps(b *core.Block) []int {
 // 13px, key text3, the value as text without brackets); clicking the
 // value edits its raw line.
 func (a *app) propRow(c *ui.Context, p *pageState, b *core.Block, i int, kv [2]string) {
-	if a.propEdit == i && a.propBlock == b {
+	if a.propEdit == i && a.propBlock == b && a.propIn == a.sheet {
 		a.propInput(c)
 		return
 	}
@@ -507,7 +516,7 @@ func (a *app) titleRow(c *ui.Context, r row, editing, chosen bool) {
 	th := a.th
 	b := r.b
 	fs, lh := r.font()
-	line := ui.Row(c).AlignItems(ui.Start).Padding(0, rowRight, 32, colLeft)
+	line := ui.Row(c).AlignItems(ui.Start).Padding(0, a.gut, 32, a.gut)
 	a.boxes[b] = line.Bounds()
 	line.Children(func() {
 		wash := ui.Row(c.Key("content")).Grow(1).AlignItems(ui.Start) // like a row's: from the inset to the column's edge
@@ -549,10 +558,13 @@ func (a *app) zoomTitle(c *ui.Context, b *core.Block, editing bool, fs, lh float
 func (a *app) input(c *ui.Context, b *core.Block) {
 	th := a.th
 	fs, lh := a.editFont()
+	s := a.sheet // its keys act on the sheet it is in
 	in := ui.TextAreaBase(c.Key("edit"), &a.text).Bind(a.ref(b)).Label("block").
 		Lines(1, 1000).Grow(1).Font(fontText).FontSize(fs).LineHeight(lh / fs).FontWeight(wt(pick(b == a.zoom, tsH1.weight, tsBody.weight))).
 		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).
-		TrackLines(&a.lines).OnTextKey(a.onKey).OnPaste(a.onPaste)
+		TrackLines(&a.lines).
+		OnTextKey(func(k ui.TextKey) bool { defer a.use(s)(); return a.onKey(k) }).
+		OnPaste(func(t string) bool { defer a.use(s)(); return a.onPaste(t) })
 	a.syncText(a.text)
 	in.TextRanges(editRanges(a.text, th)...)
 	if a.wantCaret >= 0 {
@@ -594,7 +606,7 @@ func (a *app) editProp(p *pageState, b *core.Block, i int, kv [2]string) {
 		a.stopEditing()
 	}
 	a.selAnchor, a.selHead = nil, nil
-	a.propPage, a.propBlock = p, b
+	a.propPage, a.propBlock, a.propIn = p, b, a.sheet
 	a.propEdit, a.propText, a.propHad, a.propDone = i, kv[0]+":: "+kv[1], false, 0
 	a.propRef.Focus()
 }

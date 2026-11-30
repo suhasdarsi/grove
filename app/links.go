@@ -11,6 +11,7 @@ import (
 type hoverLink struct {
 	id  any
 	run int
+	in  *sheet // the same text can be in the note and the sidebar
 }
 
 // linkText draws runs as rich text in which links open: under the pointer
@@ -20,7 +21,7 @@ type hoverLink struct {
 // else and where: the source offset nearest the point.
 func (a *app) linkText(c *ui.Context, key, id any, runs []run, size, lh float32) (el ui.Element, src int, clicked bool) {
 	drawn := -1
-	if a.hover.id == id {
+	if a.hover.id == id && a.hover.in == a.sheet {
 		drawn = a.hover.run
 	}
 	if drawn >= 0 && drawn < len(runs) {
@@ -43,8 +44,8 @@ func (a *app) linkText(c *ui.Context, key, id any, runs []run, size, lh float32)
 	hit := textHit{run: -1}
 	if x, y, over := el.PointerPosition(); over {
 		hit = hitRuns(runs, size, lh, el.Bounds().W, x, y)
-		a.hover = hoverLink{id, hit.run}
-	} else if a.hover.id == id {
+		a.hover = hoverLink{id, hit.run, a.sheet}
+	} else if a.hover.id == id && a.hover.in == a.sheet {
 		a.hover = hoverLink{}
 	}
 	if hit.run != drawn {

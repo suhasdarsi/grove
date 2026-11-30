@@ -44,8 +44,9 @@ func TestShiftClickOpensALinkBesideTheNote(t *testing.T) {
 	}
 }
 
-// A block reference opens just that block (and its children), headed
-// "page › block"; the newest entry is on top; opening one again moves it.
+// A block reference opens just that block, zoomed in: its page named
+// above it, the block as the title, its children under it. The newest
+// entry is on top; opening one again moves it.
 func TestTheSidebarIsAStackNewestOnTop(t *testing.T) {
 	h := paneGraph(t)
 	src := "see [[Other]] and ((6566b2a0-0000-4000-8000-000000000001))"
@@ -53,13 +54,17 @@ func TestTheSidebarIsAStackNewestOnTop(t *testing.T) {
 	h.a.openBeside("6566b2a0-0000-4000-8000-000000000001", tokBlockRef)
 	h.tt.Frame()
 	h.tt.Advance(300 * time.Millisecond)
-	if !h.inPane("Third  ›  quoted") || !h.inPane("under it") {
+	if !h.inPane("Open Third") || !h.inPane("quoted") || !h.inPane("under it") {
 		t.Fatalf("block entry missing; texts %q", h.tt.Texts())
 	}
 	if h.tt.HasText("not this") {
 		t.Fatal("a block entry shows its whole page")
 	}
-	top, _ := h.tt.Find("Third  ›  quoted")
+	title, _ := h.tt.Find("quoted")
+	if title.H != tsH1.line {
+		t.Fatalf("the block entry's title is %v tall, want the zoomed title's %v", title.H, tsH1.line)
+	}
+	top, _ := h.tt.Find("Open Third")
 	below, _ := h.tt.Find("other body")
 	if top.Y >= below.Y {
 		t.Fatalf("newest not on top: %v vs %v", top, below)
@@ -144,8 +149,9 @@ func TestTheSidebarResizesFromItsEdgeNoNarrowerThan420(t *testing.T) {
 	}
 }
 
-// A click on a block's text in the sidebar edits it in the note.
-func TestClickingASidebarBlockEditsItInTheNote(t *testing.T) {
+// A click on a block's text in the sidebar edits it there, in place; the
+// note stays where it is.
+func TestClickingASidebarBlockEditsItInPlace(t *testing.T) {
 	h := paneGraph(t)
 	h.a.openBeside("Other", tokLink)
 	h.tt.Frame()
@@ -154,8 +160,12 @@ func TestClickingASidebarBlockEditsItInTheNote(t *testing.T) {
 	h.tt.ClickAt(r.X+r.W-2, r.Y+r.H/2)
 	h.tt.Frame()
 	h.tt.Frame()
-	h.showing("Other")
+	h.showing("p")
 	if h.input() != "other child" {
 		t.Fatalf("editing %q", h.input())
+	}
+	in, _ := h.tt.AccessByRole(ui.RoleTextField, "block")
+	if in.Bounds.X < 1400-h.a.paneW {
+		t.Fatalf("the input is in the note at %v", in.Bounds)
 	}
 }

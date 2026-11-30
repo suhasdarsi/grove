@@ -179,7 +179,7 @@ func (a *app) refsLabel(c *ui.Context, it item) {
 	if it.kind == itemUnlinked || a.journal { // under a day, they stay with it
 		top = 32
 	}
-	col := ui.Column(c).Padding(top, rowRight, 8, 64).Gap(8)
+	col := ui.Column(c).Padding(top, a.gut, 8, a.gut).Gap(8)
 	col.Children(func() {
 		t := tsCaption.on(ui.Text(c, label)).TextColor(th.text3)
 		if it.kind == itemUnlinked {
@@ -207,7 +207,7 @@ func plural(n int, s string) string {
 // opens the page.
 func (a *app) refPage(c *ui.Context, p *pageState) {
 	t := tsUI.w(500).on(ui.Text(c, p.name)).TextColor(a.th.link).
-		Padding(16, rowRight, 4, 64).Cursor(ui.CursorPointer).
+		Padding(16, a.gut, 4, a.gut).Cursor(ui.CursorPointer).
 		Label("From " + p.name)
 	if t.Clicked() {
 		a.goTo = &place{p: p}

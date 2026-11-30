@@ -85,6 +85,7 @@ func (a *app) editFont() (size, lh float32) {
 // node keeps its raw lines and the file stays lossless), and where the
 // caret and the zoom were.
 type snapshot struct {
+	s     *sheet // where it was edited
 	p     *pageState
 	doc   *core.Document
 	focus []int // the path of the block being edited, nil for none
@@ -96,26 +97,74 @@ type snapshot struct {
 // keeps no copy of the outline, only pointers into a.cur.doc. The editing
 // approach is M0's: a virtualized list whose rows are styled text, except
 // the one block being edited, which is the only text input.
+// sheet is one outline on screen: the note's, or an entry of the right
+// sidebar (DESIGN.md 0.12: the sidebar is the page). Each lists its own
+// rows; the same code draws and edits them all. The app embeds the sheet
+// being drawn or acted on, so a.rows, a.zoom and a.shown are its.
+type sheet struct {
+	shown   *pageState // the page shown
+	journal bool       // the journal's days, the note only
+	zoom    *core.Block
+
+	// The visible rows, rebuilt when the structure changes (app.version),
+	// and the list's items: the rows with the page header or the days'
+	// headings.
+	rowsVersion int
+	rows        []row
+	rowOf       map[*core.Block]int
+	items       []item
+
+	list  ui.ListState
+	gut   float32                 // the gutter either side of the content column: colLeft, or 24 in the right sidebar
+	noteW float32                 // the outline's width, last frame
+	boxes map[*core.Block]ui.Rect // each built row's bounds, last frame
+	texts map[*core.Block]ui.Rect // each row's text's bounds at rest, last frame
+
+	// Blocks edited in the references since the page was shown stay
+	// listed (with their page) until another page is shown; whether the
+	// unlinked ones are open.
+	kept         map[*core.Block]*pageState
+	unlinkedOpen bool
+}
+
+func newSheet(gut float32) sheet {
+	return sheet{gut: gut, rowsVersion: -1, boxes: map[*core.Block]ui.Rect{}, texts: map[*core.Block]ui.Rect{},
+		kept: map[*core.Block]*pageState{}, rowOf: map[*core.Block]int{}}
+}
+
+// bulletAt is the x of the bullet's center at depth d, from the row's left.
+func (s *sheet) bulletAt(d int) float32 { return s.gut + float32(24*d+bulletW/2) }
+
+// use makes s the sheet acted on, until the returned func runs; nil
+// keeps the one there is.
+func (a *app) use(s *sheet) func() {
+	old := a.sheet
+	if s != nil {
+		a.sheet = s
+	}
+	return func() { a.sheet = old }
+}
+
 type app struct {
-	dir   string
-	g     *graph
-	shown *pageState // the page shown
-	cur   *pageState // the page whose blocks are edited or chosen
+	dir string
+	g   *graph
+	cur *pageState // the page whose blocks are edited or chosen
+
+	// The note's sheet, and the one acted on now: the note's, but while a
+	// sidebar entry is drawn or its input takes a key, that entry's.
+	note sheet
+	*sheet
+	editIn, selIn, titleIn, propIn *sheet // where the edited block, the chosen ones, the title and the property being edited are
 
 	// Where Cmd+[ and Cmd+] go, and a page to open next frame.
 	back, fwd []place
 	goTo      *place
 
-	// The visible rows, rebuilt when the structure changes (version), and
-	// the list's items: the rows with the page header or the days' headings.
-	version, rowsVersion int
-	rows                 []row
-	rowOf                map[*core.Block]int
-	items                []item
+	// Bumped when what the sheets show changes: each rebuilds its rows.
+	version int
 
 	// The journal: today and the days before it that have files, newest
 	// first, as many as dayCount; daysKey says what they were made from.
-	journal  bool
 	days     []*pageState
 	dayCount int
 	daysKey  string
@@ -138,7 +187,6 @@ type app struct {
 
 	selAnchor, selHead *core.Block // several blocks chosen, nil for none
 	outline            ui.Ref      // takes the keys while blocks are chosen
-	zoom               *core.Block
 
 	unsaved map[*pageState]bool // pages with edits not written yet
 	// post runs fn on the UI thread without drawing a frame (the window:
@@ -153,13 +201,9 @@ type app struct {
 	scanning  chan scanResult // the scan under way
 	notice    string
 
-	list     ui.ListState
-	noteW    float32                 // the outline's width, last frame
-	boxes    map[*core.Block]ui.Rect // each built row's bounds, last frame
-	texts    map[*core.Block]ui.Rect // each row's text's bounds at rest, last frame
-	drag     *core.Block             // the row a press started on
-	dragged  bool                    // that press chose blocks
-	dragY    float32                 // the pointer's y in the window, while it does
+	drag     *core.Block // the row a press started on
+	dragged  bool        // that press chose blocks
+	dragY    float32     // the pointer's y in the window, while it does
 	th       *theme
 	hover    hoverLink    // the link under the pointer, as last drawn
 	ac       *completion  // the list under the caret, nil when closed
@@ -168,15 +212,11 @@ type app struct {
 	files    []*pageState // the sidebar's list, as of filesGen
 	filesGen int
 
-	// The shown page's references: blocks edited there since it was
-	// shown stay listed (with their page) until another page is shown;
-	// whether the unlinked ones are open; the index generation they were
-	// made from; and the pages that mention the page, as of that.
-	kept         map[*core.Block]*pageState
-	unlinkedOpen bool
-	refsGen      int
-	mentions     []*pageState
-	mentionsKey  string
+	// The index generation the references were made from, and the pages
+	// that mention the page, as of that.
+	refsGen     int
+	mentions    []*pageState
+	mentionsKey string
 
 	// The title as a name being edited: its text, whether it had the
 	// keyboard yet, and how it ended (1 rename, -1 keep, 0 not yet). A
@@ -197,7 +237,7 @@ type app struct {
 	anims     map[*core.Block]rowAnim // the rows opening or closing
 	toggle    *toggle                 // a block to open or close next frame
 	now       time.Time               // this frame's
-	paneShut  *paneEntry              // closed this frame
+	paneShut  *sheet                  // the entry closed this frame
 	paneList  ui.ListState
 	propEdit  int
 	propPage  *pageState
@@ -253,7 +293,8 @@ type app struct {
 }
 
 func newApp(dir string) (*app, error) {
-	a := &app{dir: dir, wantCaret: -1, propEdit: -1, th: lightTheme, unsaved: map[*pageState]bool{}, dayCount: daysPerLoad, clock: time.Now, kept: map[*core.Block]*pageState{}}
+	a := &app{dir: dir, wantCaret: -1, propEdit: -1, th: lightTheme, unsaved: map[*pageState]bool{}, dayCount: daysPerLoad, clock: time.Now, note: newSheet(colLeft)}
+	a.sheet = &a.note
 	a.g = loadGraph(dir)
 	a.forget()
 	a.loadFavorites()
@@ -308,6 +349,7 @@ type place struct {
 }
 
 func (a *app) here() place {
+	defer a.use(&a.note)()
 	first, _ := a.list.Visible()
 	return place{journal: a.journal, p: a.shown, fp: a.cur, zoom: a.pathIn(a.shown, a.zoom), focus: a.pathIn(a.cur, a.editing), caret: a.caret, top: first}
 }
@@ -320,6 +362,7 @@ func (a *app) openPage(p *pageState) error {
 
 // navigate shows to, remembering where the note was for back.
 func (a *app) navigate(to place) {
+	defer a.use(&a.note)()
 	if to.journal == a.journal && (to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil {
 		return
 	}
@@ -329,6 +372,7 @@ func (a *app) navigate(to place) {
 }
 
 func (a *app) goBack() {
+	defer a.use(&a.note)()
 	if len(a.back) == 0 {
 		return
 	}
@@ -339,6 +383,7 @@ func (a *app) goBack() {
 }
 
 func (a *app) goForward() {
+	defer a.use(&a.note)()
 	if len(a.fwd) == 0 {
 		return
 	}
@@ -351,6 +396,7 @@ func (a *app) goForward() {
 // show puts the note at to. Leaving a page saves what is not saved yet;
 // opening one writes nothing.
 func (a *app) show(to place) {
+	defer a.use(&a.note)()
 	if to.journal {
 		a.daysKey = ""
 		a.journalDays()
@@ -432,8 +478,10 @@ func (a *app) setDoc(p *pageState, doc *core.Document) {
 func (a *app) forget() {
 	a.ids = map[*core.Block]int{}
 	a.refs = map[*core.Block]*ui.Ref{}
-	a.boxes = map[*core.Block]ui.Rect{}
-	a.texts = map[*core.Block]ui.Rect{}
+	for _, s := range a.sheets() {
+		s.boxes = map[*core.Block]ui.Rect{}
+		s.texts = map[*core.Block]ui.Rect{}
+	}
 	a.version++
 }
 
@@ -597,7 +645,7 @@ func (a *app) pathIn(p *pageState, b *core.Block) []int {
 }
 
 func (a *app) current() snapshot {
-	return snapshot{p: a.cur, doc: a.cur.doc, focus: a.path(a.editing), caret: a.caret, zoom: a.pathIn(a.shown, a.zoom)}
+	return snapshot{s: a.sheet, p: a.cur, doc: a.cur.doc, focus: a.path(a.editing), caret: a.caret, zoom: a.pathIn(a.shown, a.zoom)}
 }
 
 func (a *app) pushUndo() {
@@ -653,6 +701,10 @@ func (a *app) markDirty(p *pageState) {
 // restore puts a snapshot back: its page's document, and where the
 // caret was. A page not shown is opened first.
 func (a *app) restore(s snapshot) {
+	if !a.live(s.s) {
+		s.s, s.zoom = &a.note, nil
+	}
+	defer a.use(s.s)()
 	if !a.visible(s.p) {
 		a.navigate(place{p: s.p})
 	}
@@ -730,7 +782,7 @@ func (a *app) edit(b *core.Block, caret int) {
 	if a.editing != b { // a caret put inside a link opens no list: typing does
 		a.ac, a.acShut = nil, b.Content
 	}
-	a.editing = b
+	a.editing, a.editIn = b, a.sheet
 	a.text = b.Content
 	a.prevText = b.Content
 	a.caretText = b.Content
@@ -766,7 +818,7 @@ func (a *app) syncText(text string) {
 
 // selection returns the chosen rows, lo to hi, when blocks are chosen.
 func (a *app) selection() (lo, hi int, ok bool) {
-	if a.selAnchor == nil {
+	if a.selAnchor == nil || a.selIn != a.sheet {
 		return 0, 0, false
 	}
 	a.flatten()
@@ -824,7 +876,7 @@ func (a *app) choose(anchor, head *core.Block) {
 	if p := a.pageOf(anchor); p != nil {
 		a.cur = p
 	}
-	a.selAnchor, a.selHead = anchor, head
+	a.selAnchor, a.selHead, a.selIn = anchor, head, a.sheet
 	a.outline.Focus()
 }
 
@@ -1213,7 +1265,7 @@ func abs(f float32) float32 {
 // the outline's width less the row's indent, arrow, bullet and margins
 // (see rowView).
 func (a *app) textWidth(depth int) float32 {
-	w := a.noteW - float32(rowLeft+arrowW+bulletW+bulletGap+rowRight+24*depth)
+	w := a.noteW - 2*a.gut - float32(bulletW+bulletGap+24*depth)
 	if w <= 0 {
 		return 1e9
 	}

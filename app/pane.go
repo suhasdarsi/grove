@@ -8,23 +8,27 @@ import (
 	"grove/core"
 )
 
-// The right sidebar (DESIGN.md section 5): a stack of pages and blocks
-// opened with Shift+click beside the note, the newest on top. At least
-// 420 wide, resizable from its left edge, set apart from the note as the
-// note is from the sidebar. Its blocks show at rest; a link in them opens
-// in the note (Shift+click: on the stack), and a click on a block's text
-// edits it in the note.
+// The right sidebar (DESIGN.md section 5 and 0.12): a stack of pages and
+// blocks opened with Shift+click beside the note, the newest on top. At
+// least 420 wide, resizable from its left edge, set apart from the note as
+// the note is from the sidebar. Each entry is a sheet, drawn and edited by
+// the same code as the note: title, blocks, properties and references,
+// with 24 either side instead of the centred column, and a close button
+// by its title. A block entry shows the block zoomed in.
 
 const (
 	paneMinW = 420
-	paneGrip = 6 // the resize handle, at the left edge
+	paneGrip = 6  // the resize handle, at the left edge
+	paneGut  = 24 // the side padding of an entry's column
 )
 
 // paneEntry is one item of the stack: a page, or a block of it (at path,
-// looked up each frame, as blocks are replaced on reload and undo).
+// looked up each frame, as blocks are replaced on reload and undo), and
+// the sheet it is drawn on.
 type paneEntry struct {
 	p    *pageState
 	path []int // nil for the whole page
+	s    *sheet
 }
 
 func (e paneEntry) block() *core.Block {
@@ -34,18 +38,43 @@ func (e paneEntry) block() *core.Block {
 	return e.p.doc.At(e.path)
 }
 
-// paneLine is one row of the stack's list.
-type paneLine struct {
-	head  bool // the entry's breadcrumb header
-	e     int
-	b     *core.Block
-	depth int
+// sync points the entry's sheet at what it shows: a zoom made in the
+// sheet moves the entry; a block replaced (reload, undo) is found again
+// at the entry's path.
+func (e *paneEntry) sync() {
+	s := e.s
+	s.shown = e.p
+	switch {
+	case s.zoom == nil:
+		e.path = nil
+	case e.p.doc.PathOf(s.zoom) != nil:
+		e.path = e.p.doc.PathOf(s.zoom)
+	default:
+		s.zoom = e.p.doc.At(e.path)
+		if s.zoom == nil {
+			e.path = nil
+		}
+		s.rowsVersion = -1
+	}
 }
 
-// paneID names a block's text in the stack, as linkText knows texts.
-type paneID struct {
-	e int
-	b *core.Block
+// sheets is every sheet on screen: the note's, then the stack's.
+func (a *app) sheets() []*sheet {
+	out := []*sheet{&a.note}
+	for _, e := range a.pane {
+		out = append(out, e.s)
+	}
+	return out
+}
+
+// live reports whether s is still on screen.
+func (a *app) live(s *sheet) bool {
+	for _, o := range a.sheets() {
+		if o == s {
+			return true
+		}
+	}
+	return false
 }
 
 // openBeside puts what a link names on top of the stack.
@@ -67,9 +96,18 @@ func (a *app) openBeside(target string, kind tokKind) {
 func (a *app) pushPane(e paneEntry) {
 	for i, o := range a.pane { // already there: it moves to the top
 		if o.p == e.p && equalPath(o.path, e.path) {
+			e.s = o.s
 			a.pane = append(a.pane[:i], a.pane[i+1:]...)
 			break
 		}
+	}
+	if err := a.open(e.p); err != nil { // read again if changed, and watched, as in the note
+		a.notice = err.Error()
+	}
+	if e.s == nil {
+		sh := newSheet(paneGut)
+		sh.shown, sh.zoom = e.p, e.block()
+		e.s = &sh
 	}
 	a.pane = append([]paneEntry{e}, a.pane...)
 	if a.paneW < paneMinW {
@@ -89,45 +127,25 @@ func equalPath(x, y []int) bool {
 	return true
 }
 
-// paneLines flattens the stack: each entry's header, then its blocks
-// (open ones' children too), depth from the entry's top.
-func (a *app) paneLines() []paneLine {
-	var out []paneLine
-	for i, e := range a.pane {
-		out = append(out, paneLine{head: true, e: i})
-		var walk func(bs []*core.Block, d int)
-		walk = func(bs []*core.Block, d int) {
-			for _, b := range bs {
-				out = append(out, paneLine{e: i, b: b, depth: d})
-				if !b.Collapsed {
-					walk(b.Children, d+1)
-				}
-			}
-		}
-		if b := e.block(); b != nil {
-			walk([]*core.Block{b}, 0)
-		} else if e.path == nil {
-			var top []*core.Block
-			for _, b := range e.p.doc.Blocks {
-				if !b.Pre {
-					top = append(top, b)
-				}
-			}
-			walk(top, 0)
-		}
-	}
-	return out
-}
+// paneItem is one item of the stack's list: item i of entry e's sheet.
+type paneItem struct{ e, i int }
 
 // paneView draws the stack, when it holds anything.
 func (a *app) paneView(c *ui.Context, winW float32) {
 	th := a.th
 	if a.paneShut != nil {
 		for i := range a.pane {
-			if &a.pane[i] == a.paneShut {
+			if a.pane[i].s == a.paneShut {
 				a.pane = append(a.pane[:i:i], a.pane[i+1:]...)
 				break
 			}
+		}
+		if a.editIn == a.paneShut && a.editing != nil {
+			a.syncText(a.text)
+			a.stopEditing()
+		}
+		if a.selIn == a.paneShut {
+			a.selAnchor, a.selHead = nil, nil
 		}
 		a.paneShut = nil
 	}
@@ -135,7 +153,17 @@ func (a *app) paneView(c *ui.Context, winW float32) {
 		return
 	}
 	a.paneW = max(paneMinW, min(a.paneW, winW-240-360)) // the note keeps 360
-	lines := a.paneLines()
+	var items []paneItem
+	for k := range a.pane {
+		e := &a.pane[k]
+		e.sync()
+		done := a.use(e.s)
+		a.flatten()
+		for i := range a.items {
+			items = append(items, paneItem{k, i})
+		}
+		done()
+	}
 	tr := ui.ElementTransition{Width: true, Duration: 200 * time.Millisecond, Ease: ui.EaseInOut,
 		Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true}}
 	if a.paneDrag { // resizing is never animated
@@ -159,28 +187,60 @@ func (a *app) paneView(c *ui.Context, winW float32) {
 		} else if a.paneDrag && !grip.Pressed() {
 			a.paneDrag = false
 		}
-		ui.List(c, &a.paneList, len(lines), func(i int) { a.paneLine(c, lines[i]) }).Grow(1).Padding(36, 0, 48, 0)
+		a.paneList.Key = func(i int) any {
+			e := a.pane[items[i].e]
+			defer a.use(e.s)()
+			return [2]any{e.s, a.itemKey(a.items[items[i].i])}
+		}
+		l := ui.List(c, &a.paneList, len(items), func(i int) {
+			e := &a.pane[items[i].e]
+			defer a.use(e.s)()
+			it := a.items[items[i].i]
+			col := ui.Column(c).FillWidth()
+			a.rowMotion(col, it, a.now)
+			col.Children(func() {
+				if it.kind == itemHeader {
+					a.paneHeader(c, e, items[i].e == 0)
+					return
+				}
+				a.itemView(c, items[i].i, it)
+			})
+		}).Grow(1).Padding(headerH, 0, 48, 0) // the first title level with the note's
+		for _, e := range a.pane {
+			e.s.noteW = l.Bounds().W
+		}
 	})
 }
 
-// paneLine draws one row of the stack.
-func (a *app) paneLine(c *ui.Context, l paneLine) {
+// paneHeader is an entry's title, as the note's (a block entry's is the
+// block's row under it, the page named above it), with the entry's close
+// button, shown while the title is hovered, and the page's properties.
+func (a *app) paneHeader(c *ui.Context, e *paneEntry, first bool) {
 	th := a.th
-	e := a.pane[l.e]
-	if l.head { // a 12px text3 breadcrumb, a close button on hover
-		row := ui.Row(c.Key(paneID{l.e, nil})).Padding(pick(l.e == 0, float32(0), 24), 16, 8, 18).Gap(8).AlignItems(ui.Center)
+	zoomed := a.zoom != nil
+	ui.Column(c).Padding(pick(first, float32(16), 40), a.gut, pick(zoomed, float32(8), 12), a.gut).Children(func() {
+		row := ui.Row(c.Key("head")).Gap(8).AlignItems(ui.Center)
 		hovered := row.Hovered()
 		row.Children(func() {
-			crumb := e.p.name
-			if b := e.block(); b != nil {
-				crumb += "  ›  " + plainRuns(propRuns(firstLine(b.Content), th, a.g.resolve))
-			}
-			t := tsCaption.on(ui.Text(c, crumb)).TextColor(pick(hovered, th.text2, th.text3)).
-				SingleLine().Grow(1).Cursor(ui.CursorPointer)
-			if t.Clicked() { // opens it in the note
-				a.goTo = &place{p: e.p, zoom: e.path}
-				c.Invalidate()
-			}
+			ui.Row(c.Key("name")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+				switch {
+				case zoomed: // the page, which opens in the note
+					t := tsUI.on(ui.Text(c, e.p.name)).TextColor(pick(hovered, th.text2, th.text3)).
+						SingleLine().Cursor(ui.CursorPointer).Label("Open " + e.p.name)
+					if t.Clicked() {
+						a.goTo = &place{p: e.p, zoom: e.path}
+						c.Invalidate()
+					}
+				case e.p.journal():
+					t := a.dayTitle(c, "title", e.p).Cursor(ui.CursorPointer)
+					if t.Clicked() { // a day opens in the note
+						a.goTo = &place{p: e.p}
+						c.Invalidate()
+					}
+				default:
+					a.title(c)
+				}
+			})
 			x := ui.Box(c.Key("close")).Size(16, 16).Shrink(0).Cursor(ui.CursorPointer).Label("Close " + e.p.name)
 			xcol := pick(x.Hovered(), th.text2, th.text3)
 			x.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -191,42 +251,13 @@ func (a *app) paneLine(c *ui.Context, l paneLine) {
 				line(p, r.X+12, r.Y+4, r.X+4, r.Y+12, 1.25, xcol)
 			})
 			if x.Clicked() { // next frame: the stack is being drawn
-				a.paneShut = &a.pane[l.e]
+				a.paneShut = e.s
 				c.Invalidate()
 			}
 		})
-		return
-	}
-	b := l.b
-	fs, lh := tsBody.size, tsBody.line
-	ui.Row(c.Key(paneID{l.e, b})).Padding(0, 16, 6, float32(18+24*l.depth)).AlignItems(ui.Start).Children(func() {
-		ringed := b.Collapsed && len(b.Children) > 0
-		dot := ui.Box(c.Key("bullet")).Size(bulletW, lh).Shrink(0).Draw(func(p *ui.Painter, rc ui.Rect) {
-			cx, cy := rc.X+bulletW/2, rc.Y+lh/2
-			if ringed {
-				p.Fill(ui.Rect{X: cx - 4.5, Y: cy - 4.5, W: 9, H: 9}, th.divider, 4.5)
-			}
-			p.Fill(ui.Rect{X: cx - 3, Y: cy - 3, W: 6, H: 6}, th.text3, 3)
-		})
-		_ = dot
-		ui.Box(c).Width(bulletGap).Shrink(0)
-		ui.Column(c.Key("body")).Grow(1).Children(func() {
-			if m := marker(b.Content); m != "" {
-				tsCaption.on(ui.Text(c, m)).Font(fontMono).TextColor(th.text3)
-			}
-			_, at, clicked := a.linkText(c, "text", paneID{l.e, b}, restRuns(b.Content, th, a.g.resolve), fs, lh/fs)
-			if clicked { // edits it in the note
-				a.goTo = &place{p: e.p, focus: e.p.doc.PathOf(b), caret: at}
-				c.Invalidate()
-			}
-			for _, i := range shownProps(b) {
-				kv := b.Properties[i]
-				ui.Row(c.Key([2]any{"prop", i})).Gap(8).Children(func() {
-					tsCaption.on(ui.Text(c, kv[0])).TextColor(th.text3)
-					ui.RichText(c, spansOf(propRuns(kv[1], th, a.g.resolve))...).FontSize(tsCaption.size).LineHeight(tsCaption.lh())
-				})
-			}
-		})
+		if !zoomed {
+			a.pageProps(c)
+		}
 	})
 }
 
