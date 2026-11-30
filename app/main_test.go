@@ -159,7 +159,7 @@ func (h *harness) caret(want int) {
 
 // --- The graph folder ---------------------------------------------------
 
-func TestFirstRunMakesAGraphWithAWelcomePage(t *testing.T) {
+func TestFirstRunMakesAGraphWithAGettingStartedPage(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "Grove")
 	t.Setenv("GROVE_GRAPH", dir)
 	got, err := graphDir("")
@@ -174,9 +174,16 @@ func TestFirstRunMakesAGraphWithAWelcomePage(t *testing.T) {
 			t.Fatalf("%s: %v", sub, err)
 		}
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "pages", "Welcome.md"))
-	if err != nil || string(data) != welcomePage {
-		t.Fatalf("welcome page %q, %v", data, err)
+	gs := filepath.Join(dir, "pages", "Getting started.md")
+	data, err := os.ReadFile(gs)
+	if err != nil || string(data) != gettingStarted(dir) {
+		t.Fatalf("getting started page %q, %v", data, err)
+	}
+	if !strings.Contains(string(data), "`"+dir+"`") && !strings.Contains(string(data), "`~/") {
+		t.Fatalf("the page does not name the graph folder: %q", data)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pages", "Welcome.md")); !os.IsNotExist(err) {
+		t.Fatalf("Welcome.md written: %v", err)
 	}
 	a, err := newApp(dir)
 	if err != nil {
@@ -184,27 +191,77 @@ func TestFirstRunMakesAGraphWithAWelcomePage(t *testing.T) {
 	}
 	defer a.closeAll()
 	tt := ui.NewTester(a.view, 1000, 700)
-	// It opens on the journal, today on top; Welcome is in the sidebar.
+	// It opens on the journal, today on top; Getting started is in the sidebar.
 	today, _ := core.JournalName(time.Now().Format("2006-01-02"))
 	if !a.journal || a.shown.name != today || !tt.HasText(today) {
 		t.Fatalf("not on the journal: %q; texts %q", a.shown.name, tt.Texts())
 	}
-	if err := tt.Click("Welcome"); err != nil {
+	if err := tt.Click("Getting started"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.HasText("Welcome to Grove, an outliner whose pages are plain Markdown files.") {
+	if !tt.HasText("Grove is an outliner. Every line is a block, and blocks nest under each other.") || !tt.HasText("Try it") {
 		t.Fatalf("texts %q", tt.Texts())
+	}
+	// Its tasks tick off with the box Grove draws for every task.
+	if err := tt.Click("TODO"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	a.shown.st.flush()
+	if data, _ := os.ReadFile(gs); !strings.Contains(string(data), "\t- DONE Click at the end of this line") {
+		t.Fatalf("first task not ticked: %q", data)
 	}
 	if ents, _ := os.ReadDir(filepath.Join(dir, "journals")); len(ents) != 0 {
 		t.Fatalf("journal written without writing: %v", ents)
 	}
 	// A second run leaves a graph with pages as it is.
-	os.WriteFile(filepath.Join(dir, "pages", "Welcome.md"), []byte("- mine\n"), 0o644)
+	os.WriteFile(gs, []byte("- mine\n"), 0o644)
 	if err := ensureGraph(dir); err != nil {
 		t.Fatal(err)
 	}
-	if data, _ := os.ReadFile(filepath.Join(dir, "pages", "Welcome.md")); string(data) != "- mine\n" {
-		t.Fatalf("welcome page rewritten: %q", data)
+	if data, _ := os.ReadFile(gs); string(data) != "- mine\n" {
+		t.Fatalf("getting started page rewritten: %q", data)
+	}
+	// So does a graph whose only page is the user's own.
+	other := t.TempDir()
+	os.MkdirAll(filepath.Join(other, "pages"), 0o755)
+	os.WriteFile(filepath.Join(other, "pages", "Mine.md"), []byte("- x\n"), 0o644)
+	if err := ensureGraph(other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(other, "pages", "Getting started.md")); !os.IsNotExist(err) {
+		t.Fatalf("starter page added to a graph with pages: %v", err)
+	}
+}
+
+// Every key the Getting started page names is one Grove answers, as the
+// Keyboard shortcuts panel lists it; the typed triggers are the slash
+// menu (whose TODO row the page names) and the link and tag syntax.
+func TestGettingStartedNamesOnlyRealShortcuts(t *testing.T) {
+	known := map[string]bool{}
+	for _, g := range shortcutGroups {
+		for _, k := range g.keys {
+			for _, one := range strings.Split(k[0], "  ") {
+				known[strings.TrimSpace(one)] = true
+			}
+		}
+	}
+	typed := map[string]bool{"[[": true, "#": true, "/": true}
+	page := gettingStarted("/g")
+	for i, part := range strings.Split(page, "`") {
+		if i%2 == 0 || part == "/g" {
+			continue
+		}
+		if !known[part] && !typed[part] {
+			t.Errorf("the page names %q, which is not in shortcuts.go", part)
+		}
+	}
+	todo := false
+	for _, it := range slashCmds {
+		todo = todo || it.name == "TODO"
+	}
+	if !todo || !strings.Contains(page, "pick TODO") {
+		t.Error("the page's slash step does not name the menu's TODO row")
 	}
 }
 
@@ -522,8 +579,10 @@ func TestTaskCheckboxAtRestAndClickingIt(t *testing.T) {
 // --- The caret across blocks ----------------------------------------------
 
 func TestUpAndDownCrossBlocksKeepingTheX(t *testing.T) {
-	h := openPage(t, "- WWWWWWWW\n- iiiiiiiiiiiiiiii\n- abcdefgh\n")
-	h.editAt("iiiiiiiiiiiiiiii", 16)
+	// Paper Mono gives letters one advance; its ⌘ is wider, so a line of
+	// them still tells keeping the x from keeping the character count.
+	h := openPage(t, "- ⌘⌘⌘⌘⌘⌘⌘⌘\n- iiiiiii\n- abcdefgh\n")
+	h.editAt("iiiiiii", 7)
 	before, ok := h.tt.TextCaret()
 	if !ok {
 		t.Fatal("no caret")
@@ -532,18 +591,18 @@ func TestUpAndDownCrossBlocksKeepingTheX(t *testing.T) {
 	h.tt.Frame()
 	after, _ := h.tt.TextCaret()
 	// The error the M2 report states: how far the rendered caret moved
-	// sideways, against the best a caret between W's can do (half a W).
-	half := advances([]rune("W"), weightsOf("W"), 15)[1] / 2
+	// sideways, against the best a caret between ⌘'s can do (half a ⌘).
+	half := advances([]rune("⌘"), weightsOf("⌘"), 15)[1] / 2
 	t.Logf("rendered caret x %.1f -> %.1f: off by %.1f DIPs (best possible: within %.1f)", before.X, after.X, abs(after.X-before.X), half)
 	if abs(after.X-before.X) > half+0.5 {
 		t.Fatalf("caret moved %.1f DIPs sideways", abs(after.X-before.X))
 	}
-	if got := h.input(); got != "WWWWWWWW" {
+	if got := h.input(); got != "⌘⌘⌘⌘⌘⌘⌘⌘" {
 		t.Fatalf("Up edits %q", got)
 	}
-	// 16 i's are narrower than 8 W's: the nearest x is in the W's.
-	ix := advances([]rune("iiiiiiiiiiiiiiii"), weightsOf("iiiiiiiiiiiiiiii"), 15)[16]
-	wx := advances([]rune("WWWWWWWW"), weightsOf("WWWWWWWW"), 15)
+	// 7 i's are narrower than 7 ⌘'s: the nearest x is before the 7th.
+	ix := advances([]rune("iiiiiii"), weightsOf("iiiiiii"), 15)[7]
+	wx := advances([]rune("⌘⌘⌘⌘⌘⌘⌘⌘"), weightsOf("⌘⌘⌘⌘⌘⌘⌘⌘"), 15)
 	want := 0
 	for k := range wx {
 		if abs(wx[k]-ix) < abs(wx[want]-ix) {
@@ -552,7 +611,7 @@ func TestUpAndDownCrossBlocksKeepingTheX(t *testing.T) {
 	}
 	h.caret(want)
 	t.Logf("x %.1f lands at %d of 8 (error %.1f DIPs)", ix, want, abs(wx[want]-ix))
-	if want == 0 || want == 8 {
+	if want == 0 || want == 8 || want == 7 { // 7 is where keeping the count would land
 		t.Fatalf("test text does not exercise x: lands at %d", want)
 	}
 	h.key(0, ui.KeyDown)
@@ -959,18 +1018,32 @@ func TestThemeFollowsTheSystem(t *testing.T) {
 }
 
 func TestFontsAreBundled(t *testing.T) {
-	for _, f := range []string{"Inter-Regular.ttf", "Inter-Medium.ttf", "Inter-SemiBold.ttf", "Inter-Italic.ttf", "JetBrainsMono-Regular.ttf"} {
+	for _, f := range paperMonoFiles {
 		if _, err := fontFiles.ReadFile("fonts/" + f); err != nil {
 			t.Error(err)
 		}
 	}
-	for _, f := range []string{"fonts/Inter-OFL.txt", "fonts/JetBrainsMono-OFL.txt"} {
-		if data, err := os.ReadFile(f); err != nil || !strings.Contains(string(data), "SIL OPEN FONT LICENSE") {
-			t.Errorf("%s: %v", f, err)
-		}
+	if data, err := os.ReadFile("fonts/PaperMono-OFL.txt"); err != nil || !strings.Contains(string(data), "SIL OPEN FONT LICENSE") || !strings.Contains(string(data), "Paper Mono") {
+		t.Errorf("fonts/PaperMono-OFL.txt: %v", err)
 	}
-	if g := ui.Shape("W", ui.Font{Family: fontText, Size: 15}); len(g) != 1 || g[0].Advance <= 0 {
-		t.Fatalf("Inter does not shape: %+v", g)
+	if fontText != "Paper Mono" || fontMono != "Paper Mono" {
+		t.Fatalf("fonts %q, %q; want Paper Mono for both", fontText, fontMono)
+	}
+	// Mono: every character the same advance, at every weight Grove draws.
+	var adv float32
+	for _, w := range []int{400, 500, 600, 700} {
+		for _, s := range []string{"W", "i", "↑"} { // ⌘ and ⇧ are drawn wider
+			g := ui.Shape(s, ui.Font{Family: fontText, Size: 15, Weight: w})
+			if len(g) != 1 || g[0].Advance <= 0 {
+				t.Fatalf("Paper Mono %d does not shape %q: %+v", w, s, g)
+			}
+			if adv == 0 {
+				adv = g[0].Advance
+			}
+			if g[0].Advance != adv {
+				t.Errorf("Paper Mono %d %q advance %v, want %v", w, s, g[0].Advance, adv)
+			}
+		}
 	}
 }
 

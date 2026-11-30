@@ -106,8 +106,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 Grove is released under the [MIT licence](LICENSE).
 
 - [MyGo](https://github.com/egoist/mygo), MIT.
-- [Inter](https://rsms.me/inter/) and
-  [JetBrains Mono](https://www.jetbrains.com/lp/mono/), SIL Open Font
+- [Paper Mono](https://github.com/paper-design/paper-mono), SIL Open Font
   License (`app/fonts/`).
 - [Lucide](https://lucide.dev) icons, ISC (`app/icons/LICENSE`).
 - Behaviour follows [Logseq](https://github.com/logseq/logseq); the look is

@@ -7,33 +7,30 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// DESIGN.md section 0, Type: the system's font (SF Pro on macOS) and its
-// mono (SF Mono), as Quiet draws; Inter and JetBrains Mono, bundled (SIL
-// Open Font License 1.1; the license texts are beside the fonts in
-// fonts/), stand in where the system has none.
+// DESIGN.md section 0, Type: Paper Mono for all of Grove's text, the
+// interface and the notes alike, bundled (SIL Open Font License 1.1; the
+// license text is beside the fonts in fonts/). The variable font is
+// instanced at the four weights Grove draws (400, 500, 600 and 700).
 //
 //go:embed fonts/*.ttf
 var fontFiles embed.FS
 
 const (
-	fontText = "system-ui, Inter"
-	fontMono = "monospace, JetBrains Mono"
+	fontText = "Paper Mono"
+	fontMono = "Paper Mono"
 )
 
+// paperMonoFiles are the bundled instances, one per weight.
+var paperMonoFiles = []string{"PaperMono-400.ttf", "PaperMono-500.ttf", "PaperMono-600.ttf", "PaperMono-700.ttf"}
+
 func init() {
-	for _, f := range []struct{ file, family string }{
-		{"Inter-Regular.ttf", "Inter"},
-		{"Inter-Medium.ttf", "Inter"},
-		{"Inter-SemiBold.ttf", "Inter"},
-		{"Inter-Italic.ttf", "Inter"},
-		{"JetBrainsMono-Regular.ttf", "JetBrains Mono"},
-	} {
-		data, err := fontFiles.ReadFile("fonts/" + f.file)
+	for _, f := range paperMonoFiles {
+		data, err := fontFiles.ReadFile("fonts/" + f)
 		if err != nil {
 			log.Fatal(err)
 		}
-		if err := ui.RegisterFont(data, f.family); err != nil {
-			log.Fatalf("font %s: %v", f.file, err)
+		if err := ui.RegisterFont(data, "Paper Mono"); err != nil {
+			log.Fatalf("font %s: %v", f, err)
 		}
 	}
 }

@@ -111,6 +111,7 @@ func TestShots(t *testing.T) {
 		find(h, "Prior art")
 		h.key(0, ui.KeyEscape)
 		h.key(0, ui.KeyEscape)
+		h.a.list.ScrollTo(len(h.a.items)-1, ui.End) // the tagged block is the page's last
 	})
 	shot("collapsed", []string{"Grove ships an outliner", "Research"}, func(h *harness) {
 		find(h, "Grove ships")

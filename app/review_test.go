@@ -18,8 +18,8 @@ import (
 
 func TestTheTypeScaleIsSectionZeros(t *testing.T) {
 	want := map[string]textStyle{
-		"title": {34, 44, 700}, "h1": {21, 27, 700}, "h2": {19, 25, 700}, "h3": {18, 24, 600},
-		"body": {15, 22, 400}, "ui": {13, 18, 400}, "caption": {12, 16, 500}, "mono": {13, 20, 400},
+		"title": {34, 44, 700, -0.01}, "h1": {21, 27, 700, -0.01}, "h2": {19, 25, 700, -0.01}, "h3": {18, 24, 600, -0.01},
+		"body": {15, 24, 400, 0}, "ui": {13, 18, 400, 0}, "caption": {12, 16, 500, 0}, "mono": {13, 20, 400, 0},
 	}
 	got := map[string]textStyle{
 		"title": tsTitle, "h1": tsH1, "h2": tsH2, "h3": tsH3,

@@ -23,7 +23,7 @@ const (
 	colLeft   = rowLeft + arrowW // the gutter left of the content column (title, bullets, properties)
 	rowRight  = colLeft          // and right of it: the column sits in the middle
 	rowGap    = 6                // between rows, drawn as each row's bottom padding so the selection band is continuous
-	lineH     = 22               // body text's line
+	lineH     = 24               // body text's line (tsBody)
 	sidebarW  = 280
 	colMax    = 820 // the content column's widest (Quiet's page width)
 	itemMaxW  = colLeft + colMax + rowRight

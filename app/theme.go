@@ -105,17 +105,18 @@ func themeFor(dark bool) *theme {
 type textStyle struct {
 	size, line float32
 	weight     int
+	track      float32 // letter spacing, in em; Paper Mono's headings take -0.01
 }
 
 var (
-	tsTitle   = textStyle{34, 44, 700} // a page's title and a journal day's heading, everywhere
-	tsH1      = textStyle{21, 27, 700} // # and the zoomed block's title
-	tsH2      = textStyle{19, 25, 700}
-	tsH3      = textStyle{18, 24, 600}
-	tsBody    = textStyle{15, 22, 400} // block text
-	tsUI      = textStyle{13, 18, 400} // sidebar, menus, breadcrumb, properties, palette
-	tsCaption = textStyle{12, 16, 500} // section labels, counts, reference headers
-	tsMono    = textStyle{13, 20, 400} // code
+	tsTitle   = textStyle{34, 44, 700, -0.01} // a page's title and a journal day's heading, everywhere
+	tsH1      = textStyle{21, 27, 700, -0.01} // # and the zoomed block's title
+	tsH2      = textStyle{19, 25, 700, -0.01}
+	tsH3      = textStyle{18, 24, 600, -0.01}
+	tsBody    = textStyle{15, 24, 400, 0} // block text: 24 for Paper Mono's wider set
+	tsUI      = textStyle{13, 18, 400, 0} // sidebar, menus, breadcrumb, properties, palette
+	tsCaption = textStyle{12, 16, 500, 0} // section labels, counts, reference headers
+	tsMono    = textStyle{13, 20, 400, 0} // code
 )
 
 // typeScale is every style, for the test.
@@ -124,9 +125,13 @@ var typeScale = []textStyle{tsTitle, tsH1, tsH2, tsH3, tsBody, tsUI, tsCaption, 
 // lh is the line height as a multiple of the size, as MyGo takes it.
 func (s textStyle) lh() float32 { return s.line / s.size }
 
-// on gives el the style's size, line height and weight.
+// on gives el the style's size, line height, weight and tracking.
 func (s textStyle) on(el ui.Element) ui.Element {
-	return el.FontSize(s.size).LineHeight(s.lh()).FontWeight(s.weight)
+	el = el.FontSize(s.size).LineHeight(s.lh()).FontWeight(s.weight)
+	if s.track != 0 {
+		el = el.LetterSpacing(s.track * s.size)
+	}
+	return el
 }
 
 // w is the style with another weight (500 for a chosen row, 700 bold).

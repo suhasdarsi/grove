@@ -16,7 +16,7 @@ import (
 
 // The graph folder: GROVE_GRAPH, else the one chosen in Settings, else
 // ~/Documents/Grove. A folder with no
-// pages yet gets pages/, journals/ and a short welcome page.
+// pages yet gets pages/, journals/ and the Getting started page.
 func graphDir(saved string) (string, error) {
 	if d := os.Getenv("GROVE_GRAPH"); d != "" {
 		return d, nil
@@ -31,18 +31,48 @@ func graphDir(saved string) (string, error) {
 	return filepath.Join(home, "Documents", "Grove"), nil
 }
 
-const welcomePage = `- Welcome to **Grove**, an outliner whose pages are plain Markdown files.
-- Every line is a block. Press Enter for a new one, Tab to nest it, Shift+Tab to bring it back out.
-	- Blocks nest as deep as you like.
-	- Click the arrow beside a bullet, or press Cmd+Up and Cmd+Down, to fold and unfold.
-- Write [[links to pages]] and #tags, **bold**, *italic*, ` + "`code`" + `, ~~struck~~ and ^^highlighted^^ text.
-- TODO Press Cmd+Enter to cycle a block through TODO, DOING and DONE.
-- Click a bullet, or press Cmd+., to zoom into a block; Cmd+, goes back out.
-- Shift+Up and Shift+Down choose several blocks, to indent, move, copy or delete them together.
+// gettingStartedPage is the page a new graph starts with (DESIGN.md
+// 0.11): an ordinary page of blocks, headings and tasks, ticked off by
+// doing them. %s is the graph folder.
+const gettingStartedPage = `- Grove is an outliner. Every line is a block, and blocks nest under each other.
+	- Your pages are plain Markdown files in ` + "`%s`" + `. Open them in any editor and sync them with any service. You can change the folder in Settings.
+- ## Try it
+	- TODO Click at the end of this line and press ` + "`Enter`" + ` to make a new block
+	- TODO Press ` + "`Tab`" + ` to nest the new block under this one, and ` + "`⇧Tab`" + ` to bring it back out
+	- TODO Type [[My first page]], then press ` + "`⌘O`" + ` to open it
+	- TODO Type ` + "`/`" + ` on an empty block and pick TODO
+	- TODO Press ` + "`⌘K`" + ` and search for "first"
+	- TODO Click the box beside any task to tick it off. Try it on this one.
+- ## Link your thinking
+	- Type ` + "`[[`" + ` to link a page, or ` + "`#`" + ` for a tag, like [[My first page]] #ideas
+	- A linked page is made for you if it doesn't exist yet.
+	- Every page lists the blocks that link to it at the bottom.
+- ## Start with today
+	- Grove opens on today's journal page. Jot things there and link them out.
+	- ` + "`g p`" + ` and ` + "`g n`" + ` go to the day before and the day after.
+- ## Good to know
+	- Click a bullet to zoom into it; ` + "`⌘,`" + ` goes back out.
+	- ` + "`⌘↑`" + ` and ` + "`⌘↓`" + ` fold and unfold a block.
+	- ` + "`⌘Enter`" + ` cycles a block through TODO, DOING and DONE.
+	- Every shortcut is listed in the ··· menu under Keyboard shortcuts.
+	- Delete this page when you're done.
 `
 
+// gettingStarted is the starter page's text for the graph folder dir,
+// written as the user sees it: their home folder as ~.
+func gettingStarted(dir string) string {
+	shown := dir
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		if rest, ok := strings.CutPrefix(dir, home+string(filepath.Separator)); ok {
+			shown = "~/" + filepath.ToSlash(rest)
+		}
+	}
+	return fmt.Sprintf(gettingStartedPage, shown)
+}
+
 // ensureGraph makes dir a graph folder if it is not one yet: it creates
-// pages/ and journals/ and, when there is no page at all, pages/Welcome.md.
+// pages/ and journals/ and, when there is no page at all, pages/Getting
+// started.md. A user's page is never overwritten.
 func ensureGraph(dir string) error {
 	for _, sub := range []string{"pages", "journals"} {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
@@ -52,7 +82,7 @@ func ensureGraph(dir string) error {
 	if len(listPages(dir, "")) > 0 {
 		return nil
 	}
-	return writeAtomic(filepath.Join(dir, "pages", "Welcome.md"), []byte(welcomePage))
+	return writeAtomic(filepath.Join(dir, "pages", "Getting started.md"), []byte(gettingStarted(dir)))
 }
 
 // pageFile is one page of the sidebar's list.

@@ -1117,7 +1117,7 @@ func (a *app) onLastRow(text string, caret int) bool {
 
 // crossTo moves the caret from the edited block into the row above (up)
 // or below, keeping its horizontal position: the caret's x in its visual
-// row is measured by shaping the text in Inter 15 at each run's weight
+// row is measured by shaping the text in Paper Mono 15 at each run's weight
 // (as the input draws it, bold at 600, links and tags at 500), and the
 // caret lands at the nearest x in the target's last visual row (up) or
 // first (down). The target is not laid out as an input yet, so its rows
@@ -1229,7 +1229,7 @@ func weightsOf(s string) []int {
 }
 
 // advances returns the x of every caret position in rs (len(rs)+1 of
-// them), shaping each run of one weight in Inter at size.
+// them), shaping each run of one weight in Paper Mono at size.
 func advances(rs []rune, weights []int, size float32) []float32 {
 	xs := make([]float32, len(rs)+1)
 	var base float32

@@ -429,7 +429,7 @@ type textHit struct {
 }
 
 // hitRuns finds what is at (x, y), relative to the text's top left, in
-// runs laid out as a row's text is (Inter at size, line height lh, width
+// runs laid out as a row's text is (Paper Mono at size, line height lh, width
 // w): by shaping them as MyGo draws them.
 func hitRuns(runs []run, size, lh, w, x, y float32) textHit {
 	l := ui.ShapeRichText(spansOf(runs), ui.Font{Family: fontText, Size: size, LineHeight: lh}, w)
