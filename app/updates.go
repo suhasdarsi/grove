@@ -1,0 +1,385 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"grove/core/update"
+)
+
+// In-app updates (SPEC.md, Updates): a check a few seconds after launch
+// and at most once a day, a quiet row at the foot of the sidebar, and the
+// Updates section of Settings. The network and the install run off the
+// UI thread; the view reads what they leave under mu.
+
+const (
+	updateFirstCheck = 5 * time.Second
+	updateEvery      = 24 * time.Hour
+	updatePoll       = 200 * time.Millisecond // frames while a check or a download runs
+)
+
+type updPhase int
+
+const (
+	updIdle updPhase = iota
+	updChecking
+	updAvailable
+	updDownloading
+	updInstalling
+	updReady // installed: "Restart to update"
+)
+
+// updates is the updater's state, kept across a graph switch.
+type updates struct {
+	version string // the running version; "" for a development build
+	u       *update.Updater
+
+	mu      sync.Mutex
+	phase   updPhase
+	rel     *update.Release
+	pct     float64
+	line    string // Settings' one line: up to date, or couldn't check
+	notice  string // a failure, for the notice bar
+	reached bool   // a check reached GitHub: its time is kept in the settings
+	bundle  string // the app being replaced, once installed
+	page    string // a release page to open, from off the UI thread
+
+	due            time.Time // the next background check
+	install, start bool      // asked for by a click, done before the next frame
+
+	// What the window does; tests set their own.
+	run      func(func())           // off the UI thread
+	findApp  func() (string, error) // the running Grove.app
+	installT func(dmg, bundle string) (string, error)
+	openURL  func(string)
+	relaunch func(bundle string)
+}
+
+func newUpdates(version string) *updates {
+	return &updates{
+		version:  version,
+		u:        update.New(version),
+		run:      func(fn func()) { go fn() },
+		findApp:  update.Bundle,
+		installT: update.Install,
+		openURL:  func(u string) { mygo.Shell.OpenExternal(u) },
+		relaunch: func(bundle string) {
+			if exec.Command("open", "-n", bundle).Start() == nil {
+				mygo.App.Quit()
+			}
+		},
+	}
+}
+
+// updView is what the view shows of the updater.
+type updView struct {
+	phase updPhase
+	rel   *update.Release
+	pct   float64
+	line  string
+}
+
+func (u *updates) view() updView {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return updView{u.phase, u.rel, u.pct, u.line}
+}
+
+// updateClicks does, before a frame is built (so that a save is a save,
+// not a save asked for), what a click on the update row asked for: save
+// everything, then install, or relaunch.
+func (a *app) updateClicks() {
+	u := a.upd
+	if u == nil || !u.install && !u.start {
+		return
+	}
+	a.flushNow()
+	if u.install {
+		u.install = false
+		a.beginInstall()
+	}
+	if u.start {
+		u.start = false
+		u.relaunch(u.bundle)
+	}
+}
+
+// updateTick, as each frame is built, starts the background check when
+// it is due and hands on what a check or an install left.
+func (a *app) updateTick(c *ui.Context, now time.Time) {
+	u := a.upd
+	if u == nil {
+		return
+	}
+	if u.due.IsZero() {
+		u.due = now.Add(updateFirstCheck)
+	}
+
+	u.mu.Lock()
+	phase := u.phase
+	if u.notice != "" {
+		a.notice, u.notice = u.notice, ""
+	}
+	if u.page != "" {
+		u.openURL(u.page)
+		u.page = ""
+	}
+	if u.reached {
+		a.prefs.UpdateChecked, u.reached = now, false
+		a.saveSettings()
+	}
+	u.mu.Unlock()
+
+	switch phase {
+	case updChecking, updDownloading, updInstalling:
+		c.After(updatePoll)
+	case updIdle:
+		if a.prefs.NoAutoUpdate || u.version == "" {
+			return
+		}
+		next := a.prefs.UpdateChecked.Add(updateEvery)
+		if next.Before(u.due) {
+			next = u.due
+		}
+		if now.Before(next) {
+			c.After(next.Sub(now))
+			return
+		}
+		u.due = now.Add(updateEvery) // tried once a day, reached or not
+		a.checkUpdate(false)
+		c.After(updatePoll)
+	}
+}
+
+// checkUpdate asks for the latest release off the UI thread. A background
+// check that fails says nothing; a manual one says it couldn't check.
+func (a *app) checkUpdate(manual bool) {
+	u := a.upd
+	u.mu.Lock()
+	if u.phase != updIdle && u.phase != updAvailable {
+		u.mu.Unlock()
+		return
+	}
+	u.phase, u.line = updChecking, ""
+	u.mu.Unlock()
+	u.run(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		r, err := u.u.Check(ctx)
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		u.phase = updIdle
+		switch {
+		case err != nil:
+			if manual {
+				u.line = "Couldn't check for updates"
+			}
+		case r != nil:
+			u.phase, u.rel = updAvailable, r
+			u.reached = true
+		default:
+			u.reached = true
+			if manual {
+				u.line = "Grove is up to date"
+			}
+		}
+	})
+}
+
+// askInstall is a click on "Update to …": the install starts before the
+// next frame, once everything is saved.
+func (a *app) askInstall(c *ui.Context) {
+	a.upd.install = true
+	c.Invalidate()
+}
+
+// askRestart is a click on "Restart to update".
+func (a *app) askRestart(c *ui.Context) {
+	a.upd.start = true
+	c.Invalidate()
+}
+
+// readOnlyNotice is the one line shown when Grove cannot replace itself.
+const readOnlyNotice = "Grove can't update itself where it is: drag Grove to Applications from the release page, then open it from there."
+
+// beginInstall downloads and installs the release, or, where Grove cannot
+// replace itself, opens the release page and says to drag Grove to
+// Applications. It never asks for a password.
+func (a *app) beginInstall() {
+	u := a.upd
+	u.mu.Lock()
+	r := u.rel
+	if u.phase != updAvailable || r == nil {
+		u.mu.Unlock()
+		return
+	}
+	u.mu.Unlock()
+	bundle, err := u.findApp()
+	if err == nil {
+		err = update.Writable(bundle)
+	}
+	if err != nil {
+		u.openURL(r.Page)
+		a.notice = readOnlyNotice
+		return
+	}
+	u.mu.Lock()
+	u.phase, u.pct = updDownloading, 0
+	u.mu.Unlock()
+	u.run(func() {
+		fail := func(what string, err error) {
+			u.mu.Lock()
+			u.phase, u.notice = updAvailable, what+": "+err.Error()
+			u.mu.Unlock()
+		}
+		dir, err := os.MkdirTemp("", "grove-update-")
+		if err != nil {
+			fail("Couldn't download the update", err)
+			return
+		}
+		defer os.RemoveAll(dir) // the download goes once installed or refused
+		dmg, err := u.u.Download(context.Background(), r, dir, func(p float64) {
+			u.mu.Lock()
+			u.pct = p
+			u.mu.Unlock()
+		})
+		if err != nil {
+			fail("Couldn't download the update", err)
+			return
+		}
+		u.mu.Lock()
+		u.phase = updInstalling
+		u.mu.Unlock()
+		if _, err := u.installT(dmg, bundle); err != nil {
+			if errors.Is(err, update.ErrReadOnly) {
+				u.mu.Lock()
+				u.phase, u.page, u.notice = updAvailable, r.Page, readOnlyNotice
+				u.mu.Unlock()
+				return
+			}
+			fail("Couldn't install the update", err)
+			return
+		}
+		u.mu.Lock()
+		u.phase, u.bundle = updReady, bundle
+		u.mu.Unlock()
+	})
+}
+
+// updateLabel is the sidebar row's text for a phase, "" for no row.
+func updateLabel(v updView) string {
+	switch v.phase {
+	case updAvailable:
+		return "Update to " + v.rel.Version
+	case updDownloading:
+		return "Downloading… " + strconv.Itoa(int(v.pct*100)) + "%"
+	case updInstalling:
+		return "Installing…"
+	case updReady:
+		return "Restart to update"
+	}
+	return ""
+}
+
+// updateRow is the quiet row at the foot of the sidebar while an update
+// is offered, downloading, or installed.
+func (a *app) updateRow(c *ui.Context) {
+	if a.upd == nil {
+		return
+	}
+	v := a.upd.view()
+	label := updateLabel(v)
+	if label == "" {
+		return
+	}
+	th := a.th
+	acts := v.phase == updAvailable || v.phase == updReady
+	ui.Column(c.Key("update")).Shrink(0).Padding(4, 12, 12, 12).Children(func() {
+		r := ui.Row(c).Height(28).PaddingX(10).AlignItems(ui.Center).Radius(6).Gap(8).Label(label).Transition(hoverMotion)
+		if acts {
+			r.Cursor(ui.CursorPointer)
+			if r.Hovered() {
+				r.Background(th.hover)
+			}
+		}
+		r.Children(func() {
+			iconEl(c, pick(v.phase == updReady, "rotate-cw", "circle-arrow-down"), th.accent)
+			tsUI.on(ui.Text(c, label)).TextColor(th.sideText).SingleLine().Grow(1)
+		})
+		if r.Clicked() {
+			switch v.phase {
+			case updAvailable:
+				a.askInstall(c)
+			case updReady:
+				a.askRestart(c)
+			}
+		}
+	})
+}
+
+// updateSettings is Settings' Updates section.
+func (a *app) updateSettings(c *ui.Context, section func(string)) {
+	u := a.upd
+	if u == nil {
+		return
+	}
+	th := a.th
+	v := u.view()
+	section("Updates")
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		name := "Grove " + u.version
+		if u.version == "" {
+			name = "Grove (a development build, never updated)"
+		}
+		tsUI.on(ui.Text(c, name)).TextColor(th.text2).SingleLine().Grow(1)
+		if a.button(c, "check updates", pick(v.phase == updChecking, "Checking…", "Check for updates"), false).Clicked() {
+			a.checkUpdate(true)
+			c.Invalidate()
+		}
+	})
+	if v.rel != nil && v.phase >= updAvailable {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			label := updateLabel(v)
+			if v.phase == updAvailable || v.phase == updReady {
+				if a.button(c, "update now", label, true).Clicked() {
+					if v.phase == updAvailable {
+						a.askInstall(c)
+					} else {
+						a.askRestart(c)
+					}
+				}
+			} else {
+				tsUI.on(ui.Text(c, label)).TextColor(th.text2).Padding(4, 10)
+			}
+			notes := tsUI.on(ui.Text(c.Key("release notes"), "Release notes")).TextColor(th.link).Cursor(ui.CursorPointer).Padding(4, 0)
+			if notes.Clicked() {
+				u.openURL(v.rel.Page)
+			}
+		})
+	} else if v.line != "" {
+		tsUI.on(ui.Text(c, v.line)).TextColor(th.text3).Padding(2, 0)
+	}
+	on := !a.prefs.NoAutoUpdate
+	r := ui.Row(c.Key("auto update")).Height(28).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).
+		Cursor(ui.CursorPointer).Label("Check for updates automatically").Transition(hoverMotion)
+	if r.Hovered() {
+		r.Background(th.hover)
+	}
+	r.Children(func() {
+		iconEl(c, pick(on, "square-check-big", "square"), pick(on, th.accent, th.text3))
+		tsUI.on(ui.Text(c, "Check for updates automatically")).TextColor(th.text).SingleLine().Grow(1)
+	})
+	if r.Clicked() {
+		a.prefs.NoAutoUpdate = on
+		a.saveSettings()
+		c.Invalidate()
+	}
+}

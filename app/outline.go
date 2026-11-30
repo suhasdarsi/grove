@@ -286,6 +286,7 @@ type app struct {
 	settingsFile string
 	forceTheme   string // "light" or "dark" from GROVE_THEME; never saved
 	settingsOpen bool
+	upd          *updates // in-app updates; nil in tests that don't set it
 	settingsRef  ui.Ref
 	pickFolder   func(from string) string
 	picking      chan string

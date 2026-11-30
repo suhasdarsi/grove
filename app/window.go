@@ -121,6 +121,7 @@ func (a *app) sidebar(c *ui.Context) {
 				a.sideRow(c, it, i == mark)
 			})
 		}).Grow(1)
+		a.updateRow(c)
 	})
 }
 

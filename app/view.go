@@ -36,6 +36,7 @@ const (
 )
 
 func (a *app) view(c *ui.Context) {
+	a.updateClicks()
 	a.building = true
 	defer func() { a.building = false }()
 	a.th = themeFor(a.dark(c.Theme().Dark))
@@ -60,6 +61,7 @@ func (a *app) view(c *ui.Context) {
 	a.paletteCommit()
 	a.navKeys(c)
 	a.saveDue(c, now)
+	a.updateTick(c, now)
 	if !now.Before(a.nextPoll) {
 		a.poll(now)
 		a.nextPoll = now.Add(pollEvery)

@@ -11,6 +11,8 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"grove/core/update"
 )
 
 // launched is when the process started, for GROVE_TIMING.
@@ -46,6 +48,16 @@ func main() {
 		return dirs[0]
 	}
 	a.setRecentFile()
+	// The running version is mygo.json's, which mygo build writes into the
+	// bundle's Info.plist; a development build has none and never updates.
+	version := ""
+	if !mygo.IsDev() {
+		version = mygo.App.Version()
+	}
+	a.upd = newUpdates(version)
+	if bundle, err := update.Bundle(); err == nil {
+		update.Cleanup(bundle) // the old app an update left, or an interrupted copy
+	}
 	s := &shell{a: a}
 	mygo.App.WhenReady(func() {
 		width, height := windowSize()

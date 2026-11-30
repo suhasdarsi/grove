@@ -24,6 +24,9 @@ type settings struct {
 	Theme    string   `json:"theme,omitempty"`    // "", "light" or "dark"; "" follows the system
 	Weight   int      `json:"weight,omitempty"`   // the text weight, 100 to 800; 0 is 400
 	Features []string `json:"features,omitempty"` // fontOptions' tags turned on
+
+	NoAutoUpdate  bool      `json:"noAutoUpdate,omitempty"` // "Check for updates automatically" off
+	UpdateChecked time.Time `json:"updateChecked,omitzero"` // the last check that reached GitHub
 }
 
 // settingsPath is where Grove keeps its settings, "" when it cannot.
@@ -227,6 +230,7 @@ func (a *app) settingsBody(c *ui.Context) {
 	}
 
 	a.fontSettings(c, section)
+	a.updateSettings(c, section)
 }
 
 // fontSettings is the Font section: Paper Mono's eight
@@ -349,7 +353,7 @@ func (s *shell) view(c *ui.Context) {
 		a.showGettingStarted()
 	}
 	old.closeAll()
-	a.scanAsync, a.settingsFile, a.pickFolder, a.prefs, a.post = old.scanAsync, old.settingsFile, old.pickFolder, old.prefs, old.post
+	a.scanAsync, a.settingsFile, a.pickFolder, a.prefs, a.post, a.upd = old.scanAsync, old.settingsFile, old.pickFolder, old.prefs, old.post, old.upd
 	a.prefs.Graph = dir
 	a.saveSettings()
 	a.setRecentFile()
