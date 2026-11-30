@@ -96,10 +96,11 @@ func TestShots(t *testing.T) {
 	shot("wide", []string{"Grove ships an outliner"}, func(h *harness) { h.tt.SetSize(1440, 860) })
 	layout := func(h *harness) {
 		h.tt.SetSize(1440, 860)
+		h.a.toggleFavorite("Grove")
 		h.a.openBeside("Release Plan", tokLink)
 		h.tt.Frame()
 	}
-	shot("theme-note", []string{"Measure typing on 5,000 blocks", "Close sidebar", "Check the release notes."}, func(h *harness) {
+	shot("theme-note", []string{"Favorites", "All pages", "Measure typing on 5,000 blocks", "Close sidebar", "Check the release notes."}, func(h *harness) {
 		layout(h)
 		h.a.flatten()
 		for _, r := range h.a.rows {

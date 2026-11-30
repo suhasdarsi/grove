@@ -566,7 +566,7 @@ func TestLongCrumbsStayInTheWindow(t *testing.T) {
 }
 
 // The page shown is one sidebar row washed with sideChosen (0.9), though it
-// is listed under Favorites, Recent and All pages: tested in the pixels
+// is listed under Favorites and All pages: tested in the pixels
 // after the wash's transition, in both themes.
 func TestExactlyOneSidebarRowIsChosenInBothThemes(t *testing.T) {
 	for _, dark := range []bool{false, true} {
@@ -596,8 +596,8 @@ func TestExactlyOneSidebarRowIsChosenInBothThemes(t *testing.T) {
 				got = at
 			}
 		}
-		if rows < 5 {
-			t.Fatalf("dark %v: %d sidebar rows for p and q, want favorites, recent and all pages", dark, rows)
+		if rows != 4 {
+			t.Fatalf("dark %v: %d sidebar rows for p and q, want both pages in Favorites and All pages", dark, rows)
 		}
 		if len(washed) != 1 || washed[0] != "p" {
 			t.Fatalf("dark %v: washed rows %q, want only p's", dark, washed)

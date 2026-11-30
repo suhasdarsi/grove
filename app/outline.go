@@ -254,14 +254,13 @@ type app struct {
 	// favorites (as the config holds them) and the recent pages, where
 	// those are kept, the first key of a chord, and the search palette.
 	side        []sideItem
-	sideKey     [3]int
+	sideKey     [2]int
 	sideList    ui.ListState
 	sideHidden  bool
 	favorites   []string
 	favGen      int
 	configStamp stamp
 	recent      []string
-	recentGen   int
 	recentFile  string
 	chordT      time.Time
 	chordG      time.Time

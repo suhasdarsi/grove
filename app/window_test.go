@@ -26,19 +26,23 @@ func sideLabels(h *harness) []string {
 	return out
 }
 
-func TestTheSidebarHasJournalFavoritesRecentAndAllPages(t *testing.T) {
+func TestTheSidebarHasJournalsFavoritesAndAllPages(t *testing.T) {
 	h := open(t, "pages/a.md", map[string]string{
 		"pages/a.md":             "- in a\n",
 		"pages/b.md":             "- in b\n",
+		"pages/c.md":             "- in c\n",
 		"journals/2026_11_30.md": "- today\n",
 		"logseq/config.edn":      "{:meta/version 1\n ;; mine\n :favorites [\"b\"]}\n",
 	})
+	h.a.navigate(place{p: h.a.g.find("c")})
 	h.tt.Frame()
-	got := strings.Join(sideLabels(h), "|")
-	if got != "Journals|Favorites|b|Recent|a|All pages|a|b" {
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Favorites|b|All pages|a|b|c" {
 		t.Fatalf("sidebar %q", got)
 	}
-	h.shown("Journals", "Favorites", "Recent", "All pages")
+	h.shown("Journals", "Favorites", "All pages")
+	if h.tt.HasText("Recent") {
+		t.Fatal("the sidebar lists recently visited pages")
+	}
 }
 
 func TestEmptySectionsAreLeftOut(t *testing.T) {
@@ -57,7 +61,7 @@ func TestTheStarMakesAFavoriteInConfigEdn(t *testing.T) {
 		"logseq/config.edn": cfg,
 	})
 	h.tt.Frame()
-	if err := h.tt.Click("Add to favorites"); err != nil { // a's, the first page row's star after recent a
+	if err := h.tt.Click("Add to favorites"); err != nil { // a's, the first page row's star
 		t.Fatal(err)
 	}
 	h.tt.Frame()
@@ -66,7 +70,7 @@ func TestTheStarMakesAFavoriteInConfigEdn(t *testing.T) {
 	if string(data) != want {
 		t.Fatalf("config.edn:\ngot:  %q\nwant: %q", data, want)
 	}
-	if !strings.Contains(strings.Join(sideLabels(h), "|"), "Favorites|a|") {
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Favorites|a|All pages|a|b" {
 		t.Fatalf("sidebar %q", sideLabels(h))
 	}
 	if err := h.tt.Click("Remove from favorites"); err != nil {
@@ -76,6 +80,9 @@ func TestTheStarMakesAFavoriteInConfigEdn(t *testing.T) {
 	data, _ = os.ReadFile(filepath.Join(h.a.dir, "logseq", "config.edn"))
 	if string(data) != cfg {
 		t.Fatalf("config.edn after removing: %q", data)
+	}
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|All pages|a|b" {
+		t.Fatalf("sidebar after removing the favorite: %q", got)
 	}
 }
 
@@ -368,7 +375,7 @@ func TestTheSidebarBuildsOnlyTheRowsInView(t *testing.T) {
 	}
 	h := open(t, "pages/page 0000.md", files)
 	h.tt.Frame()
-	if n := len(h.a.sideItems()); n != 2004 { // Journals, Recent, one, All pages and 2,000
+	if n := len(h.a.sideItems()); n != 2002 { // Journals, All pages and 2,000 pages
 		t.Fatalf("%d items", n)
 	}
 	first, last := h.a.sideList.Visible()

@@ -12,20 +12,19 @@ import (
 )
 
 // The sidebar (DESIGN.md sections 0 and 5): the Journals row, then
-// Favorites, Recent and All pages, each under a caption label. It is a
+// Favorites and All pages, each under a caption label. It is a
 // virtualized list: a graph of thousands of pages builds only the rows
 // in view.
 const (
 	sideLabel = iota
 	sideJournal
 	sideFavorite
-	sideRecent
 	sidePage
 )
 
 type sideItem struct {
 	kind  uint8
-	label string     // sideLabel's text; a favorite's or recent page's name
+	label string     // sideLabel's text; a favorite's name
 	p     *pageState // sidePage
 }
 
@@ -34,7 +33,7 @@ const maxRecent = 8
 // sideItems lists the sidebar's rows, made again when what they show
 // changes.
 func (a *app) sideItems() []sideItem {
-	key := [3]int{a.g.filesGen, a.favGen, a.recentGen}
+	key := [2]int{a.g.filesGen, a.favGen}
 	if a.side != nil && key == a.sideKey {
 		return a.side
 	}
@@ -44,12 +43,6 @@ func (a *app) sideItems() []sideItem {
 		items = append(items, sideItem{kind: sideLabel, label: "Favorites"})
 		for _, n := range a.favorites {
 			items = append(items, sideItem{kind: sideFavorite, label: n})
-		}
-	}
-	if len(a.recent) > 0 {
-		items = append(items, sideItem{kind: sideLabel, label: "Recent"})
-		for _, n := range a.recent {
-			items = append(items, sideItem{kind: sideRecent, label: n})
 		}
 	}
 	items = append(items, sideItem{kind: sideLabel, label: "All pages"})
@@ -63,7 +56,7 @@ func (a *app) sideItems() []sideItem {
 }
 
 // markIndex is the first sidebar row showing what the note shows, or -1:
-// a page in Favorites, Recent and All pages at once is marked only once.
+// a page in both Favorites and All pages is marked only once.
 func (a *app) markIndex(items []sideItem) int {
 	for i, it := range items {
 		switch it.kind {
@@ -96,8 +89,8 @@ func (a *app) sidebar(c *ui.Context) {
 		switch it.kind {
 		case sidePage:
 			return "page " + it.p.rel
-		case sideFavorite, sideRecent:
-			return string(rune('0'+it.kind)) + " " + strings.ToLower(it.label)
+		case sideFavorite:
+			return "favorite " + strings.ToLower(it.label)
 		}
 		return it.label
 	}
@@ -199,7 +192,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 }
 
 // sideIcons is each kind of row's icon.
-var sideIcons = map[uint8]string{sideJournal: "calendar-days", sideFavorite: "star", sideRecent: "clock", sidePage: "file-text"}
+var sideIcons = map[uint8]string{sideJournal: "calendar-days", sideFavorite: "star", sidePage: "file-text"}
 
 // drawStar draws a five-pointed star in rc, filled or as an outline.
 func drawStar(p *ui.Painter, rc ui.Rect, col ui.Color, filled bool) {
@@ -301,7 +294,6 @@ func (a *app) visit(p *pageState) {
 		return
 	}
 	a.recent = next
-	a.recentGen++
 	if a.recentFile != "" {
 		_ = os.MkdirAll(filepath.Dir(a.recentFile), 0o755)
 		_ = writeAtomic(a.recentFile, []byte(strings.Join(next, "\n")+"\n"))
@@ -322,7 +314,6 @@ func (a *app) loadRecent() {
 			a.recent = append(a.recent, n)
 		}
 	}
-	a.recentGen++
 }
 
 // --- The window's keys and standing controls -----------------------------

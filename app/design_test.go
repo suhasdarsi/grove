@@ -150,8 +150,8 @@ func TestThePageShownIsMarkedOnceInTheSidebar(t *testing.T) {
 			n++
 		}
 	}
-	if n < 3 {
-		t.Fatalf("p appears %d times; want favorites, recent and all pages", n)
+	if n != 2 {
+		t.Fatalf("p appears %d times; want a row in Favorites and All pages", n)
 	}
 	mark := h.a.markIndex(items)
 	if mark < 0 || items[mark].kind != sideFavorite {
