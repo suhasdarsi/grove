@@ -1,0 +1,57 @@
+# Changelog
+
+All notable changes to Grove are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-11-30
+
+First public release.
+
+### Added
+
+- **Outline editing:** new block, indent and outdent, move up and down, merge,
+  delete, collapse and expand, zoom into a block with a breadcrumb, choosing
+  several blocks, undo and redo.
+- **Clipboard:** copy, cut and paste blocks as Markdown.
+- **Links:** `[[page]]`, `#tag`, `#[[two words]]` and `((block))` references;
+  completion for pages, tags and blocks; open by click, Cmd+click or Cmd+O;
+  back and forward history.
+- **References:** linked and unlinked references under each page, editable in
+  place and drawn like the outline.
+- **Pages:** rename from the title with every reference rewritten, favourites,
+  recent pages, delete to the graph's recycle folder, copy a page as Markdown,
+  open a second page in a side pane.
+- **Journal:** daily notes, a feed of days, previous and next day (`g p`,
+  `g n`), Today, and a calendar marking days that have notes. An empty day is
+  written to disk only once something is typed in it.
+- **Tasks:** TODO, DOING, DONE (LATER, NOW, WAITING, CANCELED are read),
+  priorities, Cmd+Enter to cycle.
+- **Search:** a centred Cmd+K palette over pages and blocks, with recent pages
+  when empty.
+- **Slash menu** for common block types.
+- **Storage:** Logseq-compatible Markdown folders (`journals/`, `pages/`,
+  namespaces as `___`). Unedited files are never rewritten and round-trip byte
+  for byte; atomic writes; files changed by another app are reloaded; a
+  conflict backup is kept.
+- **Saving:** edits reach disk about 0.4 s after typing stops, and at once on
+  page switch, minimise, hide, window close and quit.
+- **Design:** one type scale, a centred 820-point column, light and dark
+  themes, a keyboard shortcuts panel and settings.
+- **Command-line tool** (`cmd/grove`): parse, format, apply operations,
+  journal names, pages, backlinks, unlinked references, block lookup, search,
+  rename and stats, all as JSON.
+- **Tests:** unit and randomized tests for the core, headless interface
+  tests, real-window tests, and 49 black-box checks in `verify/`.
+
+### Known limitations
+
+- Built and tested on macOS on Apple silicon only. Other platforms MyGo
+  supports are untried.
+- The app is not signed or notarized; the icon is a placeholder.
+- Inline code has a background but no outline (a toolkit limit).
+- No sync, plugins, queries, whiteboards, flashcards, PDF annotation or
+  Org-mode files.
+- Reloading after an outside change waits until the window next draws.
+
+[0.1.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.1.0

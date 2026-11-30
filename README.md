@@ -1,0 +1,101 @@
+# Grove
+
+A fast, quiet outliner for the desktop. Every page is an outline of blocks,
+pages link to each other with `[[double brackets]]`, and each day has its own
+note. Your notes are plain Markdown files in a folder that
+[Logseq](https://github.com/logseq/logseq) can open too.
+
+Grove is written entirely in Go with [MyGo](https://mygo.run), a native UI
+toolkit drawn on the GPU. There is no webview, no JavaScript, no Rust and no
+cgo.
+
+![Grove in light mode](docs/shots/real-window-light-1440.png)
+![Grove in dark mode](docs/shots/real-window-dark-1440.png)
+
+> **Status: 0.1.0, early.** Developed and tested on macOS (Apple silicon).
+> The app is not signed or notarized. Keep a backup of any notes you point it
+> at. See [CHANGELOG.md](CHANGELOG.md) for what is in and what is not.
+
+## What it does
+
+- **Outliner.** Indent, outdent, move, collapse, zoom into a block, choose
+  several blocks, copy and paste as Markdown, undo and redo.
+- **Links.** `[[Page]]`, `#tag` and `((block))` references with completion as
+  you type; click, Cmd+click or Cmd+O to follow; back and forward.
+- **References.** Linked and unlinked references under every page, editable
+  in place.
+- **Journal.** A daily note, a feed of days, previous/next day, a calendar
+  that marks the days with notes.
+- **Tasks.** `TODO`, `DOING`, `DONE` with priorities; Cmd+Enter cycles.
+- **Search.** Cmd+K finds pages and blocks.
+- **Plain files.** A Logseq-compatible folder (`journals/`, `pages/`). A file
+  you did not edit is never rewritten; editing one block changes only that
+  block's lines. Writes are atomic, and files changed by another app are
+  reloaded rather than overwritten.
+- **Light and dark themes**, following the system.
+
+## Build and run
+
+You need Go 1.27 or newer. MyGo is fetched as a Go tool dependency.
+
+```sh
+git clone https://github.com/suhasdarsi/grove
+cd grove/app
+go tool mygo dev      # run with live reload
+go tool mygo build    # build/darwin-arm64/Grove.app and a .dmg
+```
+
+The built app is unsigned: the first time, right-click it and choose Open.
+
+On first launch Grove asks for a folder. Choose an empty one or an existing
+Logseq graph.
+
+## Keyboard
+
+| Keys | Action |
+| --- | --- |
+| ⌘K | Search pages and blocks |
+| ⌘[ / ⌘] | Back / forward |
+| ⌘\ or `t l` | Show or hide the sidebar |
+| `g j` | Journals |
+| `g p` / `g n` | The day before / after |
+| Enter | New block |
+| Tab / ⇧Tab | Indent / outdent |
+| ⌘Enter | Cycle TODO, DOING, DONE |
+| ⌘. / ⌘, | Zoom in / out |
+| ⌘↑ / ⌘↓ | Collapse / expand |
+| ⌘O | Open the link at the caret |
+| ⌘Z / ⇧⌘Z | Undo / redo |
+| Esc | Choose the block |
+| ⌥⇧↑ / ⌥⇧↓ | Move chosen blocks up / down |
+
+The full list is in the app under the "more" menu, Keyboard shortcuts.
+
+## How the code is laid out
+
+```
+core/        the outline engine: parse, serialize, operations, graph index,
+             search, undo. No UI imports; plain `go test`.
+cmd/grove/   a command-line tool over core, printing JSON.
+app/         the MyGo user interface.
+e2e/         tests that drive the built app in a real window.
+verify/      black-box checks of the core through the command-line tool.
+SPEC.md      what Grove must do.  DESIGN.md  how it must look.
+```
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Credits and licences
+
+Grove is released under the [MIT licence](LICENSE).
+
+- [MyGo](https://github.com/egoist/mygo), MIT.
+- [Inter](https://rsms.me/inter/) and
+  [JetBrains Mono](https://www.jetbrains.com/lp/mono/), SIL Open Font
+  License (`app/fonts/`).
+- [Lucide](https://lucide.dev) icons, ISC (`app/icons/LICENSE`).
+- Behaviour follows [Logseq](https://github.com/logseq/logseq); the look is
+  inspired by [Quiet](https://github.com/s1dashu/quiet-md). Grove shares no
+  code with either and is not affiliated with them.
