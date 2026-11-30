@@ -179,7 +179,7 @@ graph's date format writes it (`Nov 30th, 2026`), in `text/primary`, in the
 journal and on the day's own page. Grove adds nothing to it. A graph whose
 own format names the weekday keeps it, because that is the page's name.
 
-**Five sizes, no more.** One monospaced face reads as a grid; many sizes
+**Four sizes, no more.** One monospaced face reads as a grid; many sizes
 break it. The whole app draws only these:
 
 | Style | Size/line | Weight | Used for |
@@ -189,11 +189,13 @@ break it. The whole app draws only these:
 | Heading 2 | 15/24 | 700 | `##` |
 | Heading 3 | 15/24 | 600, `text/secondary` | `###` and deeper |
 | Body | 15/24 | 400 | block text, the search field |
-| Code | 15/24 | 400 | inline and fenced code: the face is already mono, so code is body size and is told apart by its tint alone |
+| Code | 15/24 | 400 | inline and fenced code: body size, `text/primary`, on a chip (light `#F8F8F8` with a `#E2E3E3` rim, dark `#262626` with a `#3A3A3C` rim, radius 3) so that colour is not the only signal |
 | UI | 13/18 | 400 | sidebar, menus, breadcrumb, properties, palette rows, reference page names |
-| Caption | 12/16 | 500 | section labels, counts |
+| Caption | 13/18 | 500, `text/tertiary` | section labels, counts: the UI size, told apart by weight and tint |
 
-So: 24, 18, 15, 13, 12. Nothing draws at 34, 21, 19 or 14. Gaps that were
+So: 24, 18, 15, 13 (reviewed by Lens, who merged the 12 caption into 13).
+Nothing draws at 34, 21, 19, 14 or 12. A heading block has 16 above it and 4
+below, so that a 15pt `##` reads as a heading and not as a bold line. Gaps that were
 sized for the 34 title (above and below it, between journal days) shrink in
 proportion so the title sits with its page, not above it.
 
