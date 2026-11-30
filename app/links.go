@@ -79,7 +79,7 @@ func (a *app) codeRims(el ui.Element, runs []run, size, lh float32) {
 	n := 0
 	for _, r := range runs {
 		k := len(utf16.Encode([]rune(r.span.Text)))
-		if (r.kind == tokCode || r.kind == tokFence) && r.span.Background.A > 0 && k > 0 {
+		if r.kind == tokCode && r.span.Background.A > 0 && k > 0 {
 			code = append(code, ui.TextInputRange{Start: n, End: n + k})
 		}
 		n += k

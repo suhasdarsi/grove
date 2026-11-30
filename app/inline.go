@@ -12,15 +12,16 @@ import (
 type tokKind int
 
 const (
-	tokPlain    tokKind = iota
-	tokPunct            // **, [[, ]], `, ~~, ^^, *, _, ((, )): dim while editing, hidden at rest (but [[ ]])
-	tokCode             // `code`
-	tokFence            // a line of a ``` code fence, the fence lines too
-	tokLink             // the name inside [[ ]]
-	tokTag              // #tag, or the name of #[[tag]]
-	tokMarker           // TODO, DOING, DONE, ... at the start of the block
-	tokPriority         // [#A], [#B], [#C]
-	tokBlockRef         // the id inside (( ))
+	tokPlain     tokKind = iota
+	tokPunct             // **, [[, ]], `, ~~, ^^, *, _, ((, )): dim while editing, hidden at rest (but [[ ]])
+	tokCode              // `code`
+	tokFence             // a line inside a ``` code fence
+	tokFenceMark         // a ``` line opening or closing a fence
+	tokLink              // the name inside [[ ]]
+	tokTag               // #tag, or the name of #[[tag]]
+	tokMarker            // TODO, DOING, DONE, ... at the start of the block
+	tokPriority          // [#A], [#B], [#C]
+	tokBlockRef          // the id inside (( ))
 )
 
 // Styles a run takes from the spans around it: they nest, so a link in
@@ -66,7 +67,7 @@ func tokenize(s string) []tok {
 		switch {
 		case isFence || fence:
 			if end > i {
-				out = append(out, tok{start: i, end: end, kind: tokFence})
+				out = append(out, tok{start: i, end: end, kind: pick(isFence, tokFenceMark, tokFence)})
 			}
 			if isFence {
 				fence = !fence
@@ -267,7 +268,7 @@ func editRanges(s string, th *theme) []ui.TextRange {
 			r.Color, r.Weight = th.tag, 500
 		case tokMarker:
 			r.Color, r.Weight = th.text3, 500
-		case tokCode, tokBlockRef, tokFence:
+		case tokCode, tokBlockRef, tokFence, tokFenceMark:
 			r.Color = th.text2
 		}
 		if r.Color == (ui.Color{}) && r.Weight == 0 {
@@ -378,9 +379,8 @@ func restRuns(s string, th *theme, resolve func(id string) string) []run {
 		case tokCode: // on a chip; linkText draws its rim (DESIGN.md 0.12)
 			sp.Font, sp.Size, sp.Color = fontMono, tsMono.size, th.text
 			sp.Background, sp.Radius, sp.PaddingX = th.codeBg, 3, 3
-		case tokFence:
+		case tokFence, tokFenceMark: // on the block's code panel (codePanel), not a chip
 			sp.Font, sp.Size, sp.Color = fontMono, tsMono.size, th.text
-			sp.Background, sp.Radius, sp.PaddingX = th.codeBg, 3, 3
 		case tokLink, tokTag: // its color wins over the styles around it (DESIGN.md section 3)
 			sp.Color = pick(t.kind == tokLink, th.link, th.tag)
 			sp.Weight, sp.Italic, sp.Strikethrough = 500, false, base.Strikethrough

@@ -463,12 +463,113 @@ func (a *app) blockText(c *ui.Context, b *core.Block, fs, lh float32) {
 }
 
 func (a *app) restText(c *ui.Context, b *core.Block, fs, lh float32) {
-	text, at, clicked := a.linkText(c, "text", b, restRuns(b.Content, a.th, a.g.resolve), fs, lh/fs)
-	text.Grow(1)
-	a.dragSelect(text, b)
-	if clicked {
-		a.edit(b, at)
+	runs := restRuns(b.Content, a.th, a.g.resolve)
+	segs := codeSegments(runs)
+	if segs == nil {
+		text, at, clicked := a.linkText(c, "text", b, runs, fs, lh/fs)
+		text.Grow(1)
+		a.dragSelect(text, b)
+		if clicked {
+			a.edit(b, at)
+		}
+		return
 	}
+	// A block with a ``` fence: its text, and each fence as one code
+	// block on a chip-coloured panel, the fence lines hidden.
+	var els []ui.Element
+	ui.Column(c.Key("segments")).Grow(1).Gap(4).Children(func() {
+		for i, sg := range segs {
+			id := segID{b, i}
+			var text ui.Element
+			var at int
+			var clicked bool
+			if sg.code {
+				a.codePanel(c.Key(i), func() {
+					text, at, clicked = a.linkText(c, "code", id, sg.runs, fs, lh/fs)
+					text.Grow(1)
+				})
+			} else {
+				text, at, clicked = a.linkText(c, i, id, sg.runs, fs, lh/fs)
+			}
+			els = append(els, text)
+			if clicked {
+				a.edit(b, at)
+			}
+		}
+	})
+	drag := els[0] // the part pressed, if any, chooses blocks as a single text does
+	for _, el := range els {
+		if _, _, ok := el.Dragged(); ok {
+			drag = el
+			break
+		}
+	}
+	a.dragSelect(drag, b)
+}
+
+// codePanel is the panel a fenced code block is drawn on: the inline
+// code chip's colours and rim, radius 3, 8 inside.
+func (a *app) codePanel(c *ui.Context, body func()) {
+	ui.Column(c).Background(a.th.codeBg).Border(1, a.th.codeRim).Radius(3).Padding(8).Children(body)
+}
+
+// segID names one part of a block with a code fence, as linkText knows texts.
+type segID struct {
+	b *core.Block
+	i int
+}
+
+// segment is a run of a block's text at rest: prose, or the inside of
+// one ``` fence.
+type segment struct {
+	code bool
+	runs []run
+}
+
+// codeSegments splits a block's runs at its ``` fences: the fence lines
+// and the line breaks beside them go, and each fence's lines become one
+// code segment (an empty fence keeps a blank line). nil when the block
+// has no fence.
+func codeSegments(runs []run) []segment {
+	fenced := false
+	for _, r := range runs {
+		if r.kind == tokFenceMark || r.kind == tokFence {
+			fenced = true
+			break
+		}
+	}
+	if !fenced {
+		return nil
+	}
+	var out []segment
+	cur := segment{}
+	flush := func() {
+		for len(cur.runs) > 0 && cur.runs[len(cur.runs)-1].span.Text == "\n" {
+			cur.runs = cur.runs[:len(cur.runs)-1]
+		}
+		if cur.code && len(cur.runs) == 0 {
+			cur.runs = []run{{span: ui.Span{Text: " ", Font: fontMono, Size: tsMono.size}}}
+		}
+		if len(cur.runs) > 0 {
+			out = append(out, cur)
+		}
+	}
+	in, mark := false, false
+	for _, r := range runs {
+		switch {
+		case r.kind == tokFenceMark:
+			flush()
+			in, mark = !in, true
+			cur = segment{code: in}
+		case mark && r.span.Text == "\n": // the break after a fence line
+			mark = false
+		default:
+			cur.runs = append(cur.runs, r)
+			mark = false
+		}
+	}
+	flush()
+	return out
 }
 
 // hiddenProps are the properties Logseq keeps for itself and never shows.
