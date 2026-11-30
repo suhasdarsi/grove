@@ -358,7 +358,7 @@ func (a *app) calDay(c *ui.Context, date string, n int, today, shown string, not
 	}
 	switch {
 	case date == shown:
-		b.Background(th.selection)
+		b.Background(th.calendarDay)
 	case b.Hovered():
 		b.Background(th.hover)
 	}

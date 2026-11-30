@@ -20,6 +20,7 @@ type theme struct {
 	tag          ui.Color
 	textSel      ui.Color // selected text
 	selection    ui.Color // chosen blocks
+	calendarDay  ui.Color // shown day in the calendar
 	hover        ui.Color // row and menu hover; the editing wash
 	sideChosen   ui.Color // the sidebar's row of the page shown
 	divider      ui.Color
@@ -54,7 +55,8 @@ var lightTheme = &theme{
 	linkHover:    ui.Hex("#144571"),
 	tag:          ui.Hex("#005F3D"),
 	textSel:      stoneAccent.Alpha(0.24),
-	selection:    stoneAccent.Alpha(0.14),
+	selection:    stoneAccent.Alpha(0.13),
+	calendarDay:  stoneAccent.Alpha(0.14),
 	hover:        ui.Hex("#27241D").Alpha(0.06),
 	sideChosen:   ui.Hex("#27241D").Alpha(0.08),
 	divider:      ui.Hex("#C1BDB5"),
@@ -86,6 +88,7 @@ var darkTheme = &theme{
 	tag:          ui.Hex("#34C796"),
 	textSel:      graphiteAccent.Alpha(0.28),
 	selection:    graphiteAccent.Alpha(0.18),
+	calendarDay:  graphiteAccent.Alpha(0.18),
 	hover:        ui.Hex("#F8F7F4").Alpha(0.06),
 	sideChosen:   ui.Hex("#F8F7F4").Alpha(0.07),
 	divider:      ui.Hex("#3B3A38"),

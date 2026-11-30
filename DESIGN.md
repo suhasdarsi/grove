@@ -114,7 +114,7 @@ Rules:
 - **No line between sidebar and note**, in either theme: the two fills meeting is the whole seam. Remove the divider.
 - Sidebar chosen row, dark: white @ 7% on the new fill. Section label and icons unchanged.
 - Light theme values unchanged (`#EFF0F1` sidebar, `#FFFFFF` note), also with no divider line.
-- The sidebar keeps Grove's own content (Journals, favorites, recent, all pages). Nothing from Quiet's sidebar content is copied, and no app or folder name is added at its top.
+- The left sidebar shows Journals, Favorites when populated, and All pages. Favorites is manually curated, and favorited pages also appear in All pages. Cmd+K shows Recent suggestions when its query is empty. The top strip has no app or folder name.
 
 ### 0.11 Revision 2.3 (2026-11-30): Paper Mono and the Getting started page, designed by Lens at the owner's request; onboarding cut back to a plain page by the owner the same day. Wins over everything above where they differ.
 
@@ -203,9 +203,107 @@ proportion so the title sits with its page, not above it.
 by the same code as the centre column: the same title, block text, headings,
 task boxes, properties, bullets, collapse arrows, indent and line heights,
 and the same linked references underneath. It is edited in place, exactly as
-in the centre (Logseq does this). The only differences are its width, 24pt
-side padding instead of the centred column, and the close button by each
-entry's title. There is no second, smaller renderer.
+in the centre (Logseq does this). Each entry uses 24pt side padding. A fixed
+**Close sidebar** button above the scrolling stack dismisses the whole pane.
+The always-visible **×** by each entry title dismisses that entry. Dismissing
+the last entry closes the pane.
+
+### 0.13 Revision 2.5 (2026-12-01): Stone (light) and Graphite (dark) neutrals, chosen by the owner, mapped by Lens. Wins over every earlier colour value in this file.
+
+Every neutral now comes from two warm scales the owner picked. Where this table names a token, the older values for it in section 0's light table, 0.9, 0.10, 0.12's code chip and section 2 are void. Layout rules stand: the sidebar and note meet with no line (0.10), and the sidebar is a small step off the note, darker in light and lighter in dark.
+
+Scales. Stone: 50 `#FBF6ED`, 100 `#EFEBE2`, 200 `#DAD6CD`, 300 `#C1BDB5`, 400 `#A5A199`, 500 `#89867E`, 600 `#6F6B63`, 700 `#56524B`, 800 `#3D3A33`, 900 `#27241D`. Graphite: 50 `#F8F7F4`, 100 `#ECEBE8`, 200 `#D9D7D4`, 300 `#BFBDBB`, 400 `#A3A19F`, 500 `#878683`, 600 `#6D6C69`, 700 `#535250`, 800 `#3B3A38`, 900 `#1F1E1C`.
+
+| Token | Light (Stone) | Dark (Graphite) |
+|---|---|---|
+| note (main surface) | 200 `#DAD6CD` | 900 `#1F1E1C` |
+| window, sidebar | `#D2CEC6` (200 with 30% of 300) | `#252422` (900 with 20% of 800) |
+| raised: menu, palette, popover, autocomplete | 50 `#FBF6ED` | `#2D2C2A` (900 with 50% of 800) |
+| popover ring, border | 300 `#C1BDB5` | 800 `#3B3A38` |
+| divider (references rule, palette input line) | 300 `#C1BDB5` | 800 `#3B3A38` |
+| text/primary | 900 `#27241D` | 100 `#ECEBE8` |
+| text/secondary (also captions and section labels) | 700 `#56524B` | 400 `#A3A19F` |
+| text/tertiary (non-text only: bullets, `›`, dimmed `[[ ]]` `**`, glyphs) | 600 `#6F6B63` | 500 `#878683` |
+| task box rim (TODO) | 600 `#6F6B63` | 500 `#878683` |
+| hover, editing wash | 900 @ 6% (`#CFCBC2`) | 50 @ 6% (`#2C2B29`) |
+| sidebar chosen row | 900 @ 8% on sidebar (`#C4C0B8`), label text/primary | 50 @ 7% on sidebar (`#343331`), label text/primary |
+| inline/fenced code chip | 100 `#EFEBE2`, rim 300 `#C1BDB5`, radius 3 | `#2D2C2A`, rim 800 `#3B3A38`, radius 3 |
+| text/sidebar (`sideText`, sidebar row labels) | = text/primary, 900 `#27241D` | = text/primary, 100 `#ECEBE8` |
+| accent (controls only: caret, focus ring, checked box, today dot, favourite star, update icon) | `#1D63C9` (was `#3A85F7`) | `#3A85F7` (kept) |
+| accentText (new: palette match text; only on raised) | `#1C60C2` | `#69A2F9` |
+| selected text / chosen blocks | accent @ 24% / @ 13% | accent @ 28% / @ 18% |
+| shown day in calendar | accent @ 14% | accent @ 18% |
+| link / hover | `#105490` (was `#105592`) / `#144571` (kept) | `#6EA6DD` (was `#5B9BD9`) / `#7FB3E8` (kept) |
+| tag | `#005F3D` (was `#008658`) | `#34C796` (kept) |
+| highlight | `#FFF100` @ 35% (kept) | `#423800` (was `#4A3F00`) |
+| doing (text and box rim) | `#7C4500` (was `#D97C00`) | `#E0983A` (kept) |
+| canceled (box fill) | `#A3031D` (was `#CB0424`) | `#EB6676` (was `#E24C5E`) |
+| canceledText (new: cancelled-task text, save-error text) | `#A3031D` (same as canceled) | `#EF818E` |
+| done text | text/secondary + strikethrough | text/secondary + strikethrough |
+| checked box tick | white | white |
+| shadows | unchanged | unchanged |
+
+Rules that come with it:
+- **Any word a person reads uses text/primary, text/secondary or one of the text tokens above** (link, tag, doing, canceledText, accentText). Text/tertiary is only for marks that are not words: bullets, the `›` breadcrumb separator, dimmed Markdown punctuation (`[[ ]]`, `**`), suggestion glyphs and the task rim. It fails 4.5 as text: Stone 600 on the note is 3.66, Graphite 500 on the sidebar is 4.26.
+- The one exception is a disabled menu item (header.go menu rows with `enabled` false). It stays text/tertiary, because WCAG exempts inactive controls.
+- **These words move from text/tertiary to text/secondary.** Hovered rows that already brighten to text/secondary or text/primary keep doing so.
+
+  | Where | What |
+  |---|---|
+  | window.go sidebar labels | the sidebar section labels |
+  | complete.go | autocomplete group heads, the "New page " prefix |
+  | palette.go | "No recent pages" / "No pages or blocks match", the hint line, group labels, the page name beside a block result |
+  | settings.go | section names, the date-format string |
+  | updates.go | the status line |
+  | shortcuts.go | the group names |
+  | refs.go | the references label |
+  | pane.go | the zoomed pane's page link |
+  | header.go | the calendar weekday letters |
+  | view.go | the "Click to start writing" and "Untitled" placeholders |
+- In a chosen row (`sideChosen` wash on raised, e.g. the date-format list), secondary words use text/primary. Graphite 400 there is 4.41.
+- **Done-task text is text/secondary with a strikethrough,** not text/primary at 50% alpha. The headless render measured 50% alpha at 2.83 light and 4.47 dark on the note.
+- **Cancelled-task text is canceledText** wherever a block renders: the outline, palette and autocomplete results, references. The box fill stays `canceled`. In dark the two differ, because white on `#EF818E` would be too faint for the ✕ glyph. Old dark canceled on a raised palette row was 3.73: palette block results do show cancelled tasks.
+- **Palette match text is accentText at 600,** not accent. Old dark accent on the chosen palette row was 3.28. Light accentText only passes on raised (4.14 on the note), so it is never used on the note.
+- **The calendar's today number is text/primary at weight 700,** also when today is the shown day. The accent marks today only through its dot. Accent on the selected cell measured 4.34 light and 3.13 dark; text/primary is 11.78 / 9.37.
+- **The save-error banner keeps its `canceled` @ 12% wash,** and its text is canceledText: 4.54 light, 5.53 dark. Old light canceled on that wash was 4.09.
+- The accent and semantic colours keep their hue and change only lightness. Each was solved to pass 4.5 on its worst real background, which is a selected block (note + selection) or a chosen palette row (raised + hover).
+
+Contrast (WCAG 2.x, AA: 4.5 text, 3.0 large text and non-text). Text is measured on every background it actually appears on, in this order:
+- note
+- sidebar
+- note + block selection
+- note + highlight
+- raised
+- raised + chosen row (hover wash)
+
+| Text token | Light (Stone) | Dark (Graphite) |
+|---|---|---|
+| text/primary | 10.68 / 9.87 / 9.09 / 11.27 / 14.38 / 12.81 | 13.97 / 13.01 / 11.04 / 9.80 / 11.70 / 9.82 |
+| text/secondary (captions, done) | 5.36 / 4.95 / 4.56 / 5.65 / 7.21 / 6.43 | 6.47 / 6.02 / 5.11 / 4.54 / 5.42 / 4.55 |
+| link | 5.38 / 4.97 / 4.58 / 5.68 / 7.24 / 6.45 | 6.47 / 6.03 / 5.12 / 4.54 / 5.42 / 4.55 |
+| tag | 5.35 / 4.95 / 4.56 / 5.65 / 7.21 / 6.43 | 7.74 / 7.20 / 6.11 / 5.43 / 6.48 / 5.44 |
+| doing | 5.35 / 4.94 / 4.55 / 5.65 / 7.20 / 6.42 | 6.92 / 6.44 / 5.47 / 4.85 / 5.79 / 4.86 |
+| canceledText | 5.60 / 5.17 / 4.77 / 5.91 / 7.54 / 6.71 | 6.50 / 6.06 / 5.14 / 4.56 / 5.45 / 4.57 |
+| accentText (raised only) | — / — / — / — / 5.57 / 4.96 | — / — / — / — / 5.41 / 4.54 |
+
+| Other pairs | Light | Dark |
+|---|---|---|
+| today number, text/primary 700 on selected calendar cell | 11.78 | 9.37 |
+| save error, canceledText on canceled @ 12% | 4.54 | 5.53 |
+| text/secondary on chosen row on raised | 6.19 | 4.41: use text/primary there |
+| text/tertiary, task rim (non-text, 3.0) on note / sidebar / raised | 3.66 / 3.38 / 4.93 | 4.58 / 4.26 / 3.83 |
+| accent as control (3.0) on note / sidebar / raised | 3.93 / 3.64 / 5.30 | 4.66 / 4.34 / 3.90 |
+| white tick on accent; white ✕ on canceled | 5.71; 8.11 | 3.57; 3.14 (glyphs, 3.0) |
+| highlight against the note | (alpha wash) | 1.43 |
+
+**Measurement scope.** The Stone chosen-block wash renders as `#C2C7CC` at 13%. Contrast against that sampled fill is 4.555:1 for Doing, the tightest selected-block pair, and 4.561:1 for both secondary text and tags. The selected Graphite palette match measured 4.538:1 in a headless render. Other pairs were calculated from the palette values and alpha compositing. The dark highlight is 1.43:1 against the note so secondary text, links and cancelled-task text inside it clear 4.5:1.
+
+**Not measured.** Coloured text on a hovered outline row, if outline rows ever gain a hover wash, and link hover colours on selection. Both are darker (light) or lighter (dark) than their base, so they should pass, but they were not measured.
+
+**Replaced values and why.**
+- Light: accent `#3A85F7` (2.46 on note), tag `#008658` (3.18), doing `#D97C00` (2.12), canceled `#CB0424` (4.04).
+- Dark: canceled `#E24C5E` (4.31).
+- This round, on real backgrounds: light link `#105592` (4.45 on selected block), light doing `#814800` (4.26), light canceled `#B0031F` (4.23); dark link `#5B9BD9` (3.98 on chosen palette row), dark canceled as text (3.73), dark accent as match text (3.28), dark highlight `#4A3F00` (secondary text 4.07 on it).
 
 ## 1. Feeling
 
@@ -340,20 +438,22 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
 
 ## 5. The window
 
-- **Sidebar**: 240 wide, directly on `background`: no fill, border or shadow.
-  Sections Journal, Favorites, Recent, All pages, each with an 11px uppercase
-  `text/tertiary` label; rows 28 tall at 13px; `hover` wash on hover; the
-  page shown in `accent` text on a `selection` wash.
+- **Left sidebar.** The 280pt column sits on `background` and meets the note
+  without a line. It shows Journals, Favorites when populated, and All pages,
+  including favorited pages. Section labels use the caption style in
+  `text/secondary`. Rows are 28pt tall at 13pt. The active row uses
+  `text/primary` on the `sideChosen` wash.
 - **No top bar.** The note starts at the top of the window. The only standing
   controls are a ghost "Search ⌘K" at the top right over the note and the
   sidebar toggle, both text only.
 - **Search (⌘K)**: a centered overlay 560 wide, at most 60% of the window's
   height, the elevated treatment. A 44px input row, one `divider` line, then
-  results in the sidebar's row style. Matched characters bold in `accent`.
-- **Right sidebar**: opens a second page; at least 420 wide, resizable; a
-  stack of pages and blocks. Set apart from the note exactly as the note is
-  from the sidebar. Each item has a small `text/tertiary` breadcrumb header
-  with a close button shown on hover.
+  results in the sidebar's row style. Matched characters use `accentText`
+  at weight 600. An empty query lists Recent suggestions.
+- **Right sidebar.** A resizable stack of pages and blocks, at least 420pt
+  wide when space allows. A fixed **Close sidebar** button above the
+  scrolling stack closes the pane. An always-visible **×** by each entry's
+  title closes that entry. Closing the last entry also closes the pane.
 - **Autocomplete (`[[`, `/`)**: under the caret, 280 wide, the elevated
   treatment, rows 32 tall with a 16px glyph, the chosen row washed in
   `hover`.
