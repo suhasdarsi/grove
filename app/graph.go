@@ -27,6 +27,7 @@ type pageState struct {
 	dirty   bool // changed since the last save
 	changed bool // changed since the last frame: restarts the save delay
 	saveAt  time.Time
+	saveBy  time.Time // the save timer's deadline, on the wall clock
 
 	// What the index holds for the page, as of its last save: the names
 	// it refers to (lower case) and its blocks' ids.

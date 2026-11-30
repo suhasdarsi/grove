@@ -31,6 +31,7 @@ func main() {
 		log.Fatal(err)
 	}
 	a.scanAsync = true
+	a.post = func(fn func()) { mygo.RunOnMain(fn) } // saves without frames
 	a.settingsFile, a.prefs = sf, prefs
 	a.forceTheme = themeOverride(os.Getenv("GROVE_THEME"))
 	a.pickFolder = func(from string) string {
@@ -53,8 +54,17 @@ func main() {
 			StateKey:  "main",
 			Content:   ui.View(timed(s.view)),
 		})
+		// Edits reach the disk at once when the window or the app leaves
+		// the user's sight; the save timer covers what MyGo does not report.
+		flush := func() { s.a.flushNow() }
+		w.OnClose(func(*mygo.CloseEvent) { flush() })
+		w.OnBlur(flush)
+		w.OnHide(flush)
+		w.OnMinimize(flush)
 		w.OnClosed(func() { s.a.shutdown() })
 	})
+	mygo.App.OnDidResignActive(func() { s.a.flushNow() })
+	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { s.a.flushNow() })
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}

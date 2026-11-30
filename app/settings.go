@@ -261,7 +261,7 @@ func (s *shell) view(c *ui.Context) {
 		return
 	}
 	old.closeAll()
-	a.scanAsync, a.settingsFile, a.pickFolder, a.prefs = old.scanAsync, old.settingsFile, old.pickFolder, old.prefs
+	a.scanAsync, a.settingsFile, a.pickFolder, a.prefs, a.post = old.scanAsync, old.settingsFile, old.pickFolder, old.prefs, old.post
 	a.prefs.Graph = dir
 	a.saveSettings()
 	a.setRecentFile()

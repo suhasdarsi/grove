@@ -35,6 +35,8 @@ const (
 func bulletX(d int) float32 { return float32(rowLeft + arrowW + 24*d + bulletW/2) }
 
 func (a *app) view(c *ui.Context) {
+	a.building = true
+	defer func() { a.building = false }()
 	a.th = themeFor(a.dark(c.Theme().Dark))
 	th := a.th
 	now := c.Now()

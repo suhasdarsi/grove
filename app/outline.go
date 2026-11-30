@@ -123,7 +123,14 @@ type app struct {
 	outline            ui.Ref      // takes the keys while blocks are chosen
 	zoom               *core.Block
 
-	unsaved   map[*pageState]bool // pages with edits not written yet
+	unsaved map[*pageState]bool // pages with edits not written yet
+	// post runs fn on the UI thread without drawing a frame (the window:
+	// mygo.RunOnMain); with it, saves run on a wall-clock timer, so an edit
+	// reaches the disk though the window draws nothing (a locked screen, a
+	// hidden or minimised window). Nil in tests that step frames.
+	post      func(fn func())
+	saveArmed bool // the save timer is pending; UI thread only
+	building  bool // inside view: a posted save waits until it returns
 	nextPoll  time.Time
 	scanAsync bool            // scan the folders off the UI thread (the window; tests scan in place)
 	scanning  chan scanResult // the scan under way
@@ -415,6 +422,9 @@ func (a *app) forget() {
 
 // shutdown writes what is not saved yet and waits for it.
 func (a *app) shutdown() {
+	if a.editing != nil {
+		a.syncText(a.text)
+	}
 	for p := range a.unsaved {
 		a.save(p)
 	}
@@ -612,10 +622,15 @@ func (a *app) touch() {
 	a.markDirty(a.cur)
 }
 
-// markDirty makes a save of p due, after the save delay.
+// markDirty makes a save of p due, after the save delay: at the next
+// frame past it, or by the save timer, whichever comes first.
 func (a *app) markDirty(p *pageState) {
 	p.dirty, p.changed = true, true
 	a.unsaved[p] = true
+	if a.post != nil {
+		p.saveBy = time.Now().Add(saveDelay)
+		a.armSave(saveDelay)
+	}
 }
 
 // restore puts a snapshot back: its page's document, and where the
@@ -1510,6 +1525,59 @@ func (a *app) save(p *pageState) {
 		a.g.filesGen++
 	}
 	a.g.reindex(p)
+}
+
+// armSave starts the save timer unless it is pending. Later keystrokes
+// leave it alone: when it fires, saveTick saves what is due and starts it
+// again for the rest, so typing costs no timer work. The timer's own
+// goroutine touches nothing of the app: it hands saveTick to the UI
+// thread with post, where all of the model lives, so no lock is needed.
+func (a *app) armSave(d time.Duration) {
+	if a.saveArmed || a.post == nil {
+		return
+	}
+	a.saveArmed = true
+	post := a.post
+	time.AfterFunc(d, func() { post(a.saveTick) })
+}
+
+// saveTick, on the UI thread from the save timer, saves the pages whose
+// delay has passed and starts the timer for the next. Run inside a
+// frame's build (a nested event loop), it waits a little instead.
+func (a *app) saveTick() {
+	a.saveArmed = false
+	if a.building {
+		a.armSave(20 * time.Millisecond)
+		return
+	}
+	now := time.Now()
+	var next time.Duration
+	for p := range a.unsaved {
+		if !now.Before(p.saveBy) {
+			a.save(p)
+		} else if d := p.saveBy.Sub(now); next == 0 || d < next {
+			next = d
+		}
+	}
+	if next > 0 {
+		a.armSave(next)
+	}
+}
+
+// flushNow writes every edit at once, for the window closing, the app
+// quitting or going to the background, and the window hiding: a collapse
+// still animating is applied, the edited block's text synced and every
+// unsaved page written, and the writes waited for. Inside a frame's build
+// it leaves the work to the save timer, due at once.
+func (a *app) flushNow() {
+	if a.building {
+		a.armSave(0)
+		return
+	}
+	if a.toggle != nil {
+		a.runToggle(a.toggle.at)
+	}
+	a.flushEditing()
 }
 
 // saveDue saves the pages whose save delay has passed, and asks for a
