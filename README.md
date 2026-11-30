@@ -34,6 +34,20 @@ cgo.
   reloaded rather than overwritten.
 - **Light and dark themes**, following the system.
 
+## Install a release
+
+Download `grove-0.1.0-arm64.dmg` from
+[Releases](https://github.com/suhasdarsi/grove/releases) (Macs with Apple
+silicon), open it and drag Grove to Applications.
+
+The app is not signed with an Apple developer certificate, so macOS blocks
+the first launch. Either open System Settings, Privacy & Security, and click
+"Open Anyway" after the first attempt, or run:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Grove.app
+```
+
 ## Build and run
 
 You need Go 1.27 or newer. MyGo is fetched as a Go tool dependency.
@@ -45,7 +59,7 @@ go tool mygo dev      # run with live reload
 go tool mygo build    # build/darwin-arm64/Grove.app and a .dmg
 ```
 
-The built app is unsigned: the first time, right-click it and choose Open.
+A locally built app opens directly.
 
 On first launch Grove asks for a folder. Choose an empty one or an existing
 Logseq graph.
