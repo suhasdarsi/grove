@@ -228,17 +228,20 @@ type app struct {
 	titleDone int
 	renamed   *[2]string
 
+	pane         []paneEntry // the right sidebar's stack, newest first
+	paneW        float32
+	paneDrag     bool
+	paneShut     *sheet // the entry to close next frame
+	paneCloseAll bool
+	paneList     ui.ListState
+
+	anims  map[*core.Block]rowAnim // the rows opening or closing
+	toggle *toggle                 // a block to open or close next frame
+	now    time.Time               // this frame's
+
 	// A page property being edited as its raw "key:: value" line: which
 	// (-1 none), its text, and, as for the title, whether it had the
 	// keyboard and how it ended.
-	pane      []paneEntry // the right sidebar's stack, newest first
-	paneW     float32
-	paneDrag  bool
-	anims     map[*core.Block]rowAnim // the rows opening or closing
-	toggle    *toggle                 // a block to open or close next frame
-	now       time.Time               // this frame's
-	paneShut  *sheet                  // the entry closed this frame
-	paneList  ui.ListState
 	propEdit  int
 	propPage  *pageState
 	propBlock *core.Block

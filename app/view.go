@@ -56,6 +56,7 @@ func (a *app) view(c *ui.Context) {
 			a.navigate(to)
 		}
 	}
+	a.closePane()
 	a.titleCommit()
 	a.propCommit()
 	a.paletteCommit()

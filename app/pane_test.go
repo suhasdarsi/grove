@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -76,22 +77,18 @@ func TestTheSidebarIsAStackNewestOnTop(t *testing.T) {
 	}
 }
 
-// The close button shows on hover of the header and removes the entry.
-func TestTheCloseButtonShowsOnHoverAndCloses(t *testing.T) {
+// Each entry has a visible close button and can be dismissed on its own.
+func TestTheEntryCloseButtonIsVisibleWithoutHover(t *testing.T) {
 	h := paneGraph(t)
 	h.a.openBeside("Other", tokLink)
 	h.a.openBeside("Third", tokLink)
 	h.tt.Frame()
 	h.tt.Advance(300 * time.Millisecond)
-	x, _ := h.tt.Find("Close Third")
 	h.tt.Move(1, 1)
 	h.tt.Frame()
-	px := h.tt.Image().RGBAAt(int(x.X+x.W/2), int(x.Y+x.H/2))
-	h.tt.Move(1100, x.Y+x.H/2) // on the header, away from the button
-	h.tt.Frame()
-	after := h.tt.Image().RGBAAt(int(x.X+x.W/2), int(x.Y+x.H/2))
-	if px == after {
-		t.Fatalf("no close mark drawn on hover (%v)", after)
+	x, ok := h.tt.AccessByRole(ui.RoleButton, "Close Third")
+	if !ok || h.ink(x.Bounds) == 0 {
+		t.Fatal("no visible close button by the title while the pointer is away")
 	}
 	if err := h.tt.Click("Close Third"); err != nil {
 		t.Fatal(err)
@@ -100,11 +97,166 @@ func TestTheCloseButtonShowsOnHoverAndCloses(t *testing.T) {
 	if len(h.a.pane) != 1 || h.a.pane[0].p.name != "Other" || h.inPane("Third") {
 		t.Fatalf("Third not closed: %d entries", len(h.a.pane))
 	}
-	h.tt.Click("Close Other")
+	if err := h.tt.Click("Close Other"); err != nil {
+		t.Fatal(err)
+	}
 	h.tt.Advance(300 * time.Millisecond)
 	if len(h.a.pane) != 0 || h.tt.HasText("other body") {
 		t.Fatal("sidebar still open")
 	}
+}
+
+func TestCloseSidebarStaysVisibleWhileScrolledAndClosesAllEntries(t *testing.T) {
+	h := links(t, "- main note\n", map[string]string{
+		"pages/Other.md": "- other body\n",
+		"pages/Long.md":  strings.Repeat("- more content\n", 100),
+	})
+	h.tt.SetSize(1400, 800)
+	h.tt.Frame()
+	h.a.openBeside("Other", tokLink)
+	h.a.openBeside("Long", tokLink)
+	h.tt.Frame()
+	h.tt.Advance(300 * time.Millisecond)
+	button, ok := h.tt.AccessByRole(ui.RoleButton, "Close sidebar")
+	if !ok || !h.inPane("Close sidebar") {
+		t.Fatal("no Close sidebar button at the top of the pane")
+	}
+	h.a.paneList.ScrollTo(50, ui.Start)
+	h.tt.Frame()
+	if h.inPane("Close Long") {
+		t.Fatal("the pane did not scroll away from the first entry's title")
+	}
+	scrolled, ok := h.tt.AccessByRole(ui.RoleButton, "Close sidebar")
+	if !ok || scrolled.Bounds != button.Bounds {
+		t.Fatalf("Close sidebar moved while scrolling: %v to %v", button.Bounds, scrolled.Bounds)
+	}
+	if err := h.tt.Click("Close sidebar"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Advance(300 * time.Millisecond)
+	if len(h.a.pane) != 0 || h.tt.HasText("Close sidebar") || !h.tt.HasText("main note") {
+		t.Fatal("closing the sidebar should dismiss every entry and leave the main note open")
+	}
+	h.a.openBeside("Long", tokLink)
+	h.tt.Frame()
+	h.tt.Advance(300 * time.Millisecond)
+	if len(h.a.pane) != 1 || !h.inPane("Close Long") {
+		t.Fatal("reopening should show the new sidebar at the top")
+	}
+}
+
+func TestRightSidebarCloseButtonsFitInTheSmallestWindow(t *testing.T) {
+	const page = "A page with a long title in the right sidebar"
+	h := links(t, "- main note\n", map[string]string{"pages/" + page + ".md": "- other body\n"})
+	h.a.openBeside(page, tokLink)
+	h.tt.SetSize(640, 400)
+	h.tt.Advance(300 * time.Millisecond)
+	for _, label := range []string{"Close sidebar", "Close " + page} {
+		button, ok := h.tt.AccessByRole(ui.RoleButton, label)
+		r := button.Bounds
+		if !ok || r.W <= 0 || r.H <= 0 || r.X < 0 || r.X+r.W > 640 || r.Y < 0 || r.Y+r.H > 400 {
+			t.Fatalf("%s is clipped at the minimum window size: %v", label, r)
+		}
+	}
+	if err := h.tt.Click("Close " + page); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Advance(300 * time.Millisecond)
+	if len(h.a.pane) != 0 {
+		t.Fatal("the entry close button did not dismiss the sidebar at the minimum window size")
+	}
+}
+
+func TestCloseSidebarKeepsAnActiveBlockEdit(t *testing.T) {
+	h := sideBySide(t)
+	_, block := h.both("a child")
+	h.tt.ClickAt(block.X+block.W-1, block.Y+block.H/2)
+	h.tt.Frame()
+	h.tt.Type(" edited")
+	if err := h.tt.Click("Close sidebar"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if h.a.editing != nil || len(h.a.pane) != 0 {
+		t.Fatal("closed sidebar still has an active editor")
+	}
+	h.wantFileOf("pages/p.md", strings.Replace(specPage, "a child", "a child edited", 1))
+}
+
+func TestCloseSidebarKeepsTheMainNoteEdit(t *testing.T) {
+	h := sideBySide(t)
+	block, _ := h.both("a child")
+	h.tt.ClickAt(block.X+block.W-1, block.Y+block.H/2)
+	h.tt.Frame()
+	h.tt.Type(" edited in the note")
+	if err := h.tt.Click("Close sidebar"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	h.showing("p")
+	if len(h.a.pane) != 0 || h.a.editing == nil || h.a.editIn != &h.a.note {
+		t.Fatal("closing the sidebar should leave the main note's block editor open")
+	}
+	h.wantFileOf("pages/p.md", strings.Replace(specPage, "a child", "a child edited in the note", 1))
+}
+
+func TestClosingASidebarEntryKeepsItsTitleEdit(t *testing.T) {
+	h := links(t, "- see [[Other]]\n", map[string]string{
+		"pages/Other.md": "- other body\n",
+		"pages/Third.md": "- third body\n",
+	})
+	h.tt.SetSize(1400, 800)
+	h.tt.Frame()
+	h.a.openBeside("Third", tokLink)
+	h.a.openBeside("Other", tokLink)
+	h.tt.Frame()
+	h.tt.Advance(300 * time.Millisecond)
+	var title ui.Rect
+	for _, info := range h.tt.AccessAll() {
+		if info.Name == "Other" && info.Bounds.H == tsTitle.line && info.Bounds.X >= 1400-h.a.paneW {
+			title = info.Bounds
+		}
+	}
+	if title.H == 0 {
+		t.Fatal("no page title in the sidebar")
+	}
+	h.tt.ClickAt(title.X+4, title.Y+title.H/2)
+	h.tt.Frame()
+	if !h.tt.Focused("title") {
+		t.Fatal("the sidebar title is not being edited")
+	}
+	h.tt.Key(ui.Cmd, ui.KeyA)
+	h.tt.Type("Renamed")
+	if err := h.tt.Click("Close Other"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	h.showing("p")
+	if h.a.titleEdit || len(h.a.pane) != 1 || h.a.pane[0].p.name != "Third" {
+		t.Fatal("closing the entry should end its title edit and keep the other entry")
+	}
+	h.wantFileOf("pages/Renamed.md", "- other body\n")
+	h.wantFileOf("pages/p.md", "- see [[Renamed]]\n")
+}
+
+func TestCloseSidebarKeepsAnActivePropertyEdit(t *testing.T) {
+	h := sideBySide(t)
+	_, value := h.both("draft")
+	h.tt.ClickAt(value.X+4, value.Y+value.H/2)
+	h.tt.Frame()
+	if !h.tt.Focused("property") {
+		t.Fatal("the sidebar property is not being edited")
+	}
+	h.tt.Key(ui.Cmd, ui.KeyA)
+	h.tt.Type("status:: done")
+	if err := h.tt.Click("Close sidebar"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if h.a.propEdit >= 0 || len(h.a.pane) != 0 || !h.tt.HasText("done") {
+		t.Fatal("the property should be saved and visible in the main note")
+	}
+	h.wantFileOf("pages/p.md", strings.Replace(specPage, "status:: draft", "status:: done", 1))
 }
 
 // Dragging the left edge resizes, never below 420, and the note keeps
@@ -144,7 +296,7 @@ func TestTheSidebarResizesFromItsEdgeNoNarrowerThan420(t *testing.T) {
 	}
 	h.a.paneW = 5000
 	h.tt.Frame()
-	if h.a.paneW > 1400-240-360 {
+	if h.a.paneW > 1400-sidebarW-360 {
 		t.Fatalf("width %v leaves the note under 360", h.a.paneW)
 	}
 }

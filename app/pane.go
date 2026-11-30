@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -10,8 +11,8 @@ import (
 
 // The right sidebar (DESIGN.md section 5 and 0.12): a stack of pages and
 // blocks opened with Shift+click beside the note, the newest on top. At
-// least 420 wide, resizable from its left edge, set apart from the note as
-// the note is from the sidebar. Each entry is a sheet, drawn and edited by
+// least 420 wide when room allows, resizable from its left edge and
+// divided from the note. Each entry is a sheet, drawn and edited by
 // the same code as the note: title, blocks, properties and references,
 // with 24 either side instead of the centred column, and a close button
 // by its title. A block entry shows the block zoomed in.
@@ -130,29 +131,71 @@ func equalPath(x, y []int) bool {
 // paneItem is one item of the stack's list: item i of entry e's sheet.
 type paneItem struct{ e, i int }
 
-// paneView draws the stack, when it holds anything.
-func (a *app) paneView(c *ui.Context, winW float32) {
-	th := a.th
-	if a.paneShut != nil {
-		for i := range a.pane {
-			if a.pane[i].s == a.paneShut {
-				a.pane = append(a.pane[:i:i], a.pane[i+1:]...)
+// closePane applies the previous frame's dismissal while the sheets are
+// still live, so their editors can finish as they do on blur.
+func (a *app) closePane() {
+	entry, all := a.paneShut, a.paneCloseAll
+	if entry == nil && !all {
+		return
+	}
+	a.paneShut, a.paneCloseAll = nil, false
+	closing := func(s *sheet) bool {
+		return s != nil && s != &a.note && (all || s == entry)
+	}
+	if a.editing != nil && closing(a.editIn) {
+		done := a.use(a.editIn)
+		a.syncText(a.text)
+		done()
+		a.stopEditing()
+		a.editIn = nil
+	}
+	if a.titleEdit && closing(a.titleIn) {
+		if a.titleDone == 0 {
+			a.titleDone = 1
+		}
+		a.titleCommit()
+		a.titleIn = nil
+	}
+	if a.propEdit >= 0 && closing(a.propIn) {
+		if a.propDone == 0 {
+			a.propDone = 1
+		}
+		a.propCommit()
+		a.propIn = nil
+	}
+	if closing(a.selIn) {
+		a.selAnchor, a.selHead, a.selIn = nil, nil, nil
+	}
+	if all {
+		a.pane = nil
+	} else {
+		for i, e := range a.pane {
+			if e.s == entry {
+				a.pane = slices.Delete(a.pane, i, i+1)
 				break
 			}
 		}
-		if a.editIn == a.paneShut && a.editing != nil {
-			a.syncText(a.text)
-			a.stopEditing()
-		}
-		if a.selIn == a.paneShut {
-			a.selAnchor, a.selHead = nil, nil
-		}
-		a.paneShut = nil
 	}
+	if len(a.pane) == 0 {
+		a.paneDrag = false
+		a.paneList = ui.ListState{}
+	}
+}
+
+// paneView draws the stack, when it holds anything.
+func (a *app) paneView(c *ui.Context, winW float32) {
+	th := a.th
 	if len(a.pane) == 0 {
 		return
 	}
-	a.paneW = max(paneMinW, min(a.paneW, winW-240-360)) // the note keeps 360
+	available := winW
+	if !a.sideHidden {
+		available -= sidebarW
+	}
+	// Keep 360 for the note when possible. At the smallest window sizes,
+	// let the pane get narrower so its controls stay inside the window.
+	maxPaneW := min(max(paneMinW, available-360), available-160)
+	a.paneW = min(max(paneMinW, a.paneW), maxPaneW)
 	var items []paneItem
 	for k := range a.pane {
 		e := &a.pane[k]
@@ -187,34 +230,44 @@ func (a *app) paneView(c *ui.Context, winW float32) {
 		} else if a.paneDrag && !grip.Pressed() {
 			a.paneDrag = false
 		}
-		a.paneList.Key = func(i int) any {
-			e := a.pane[items[i].e]
-			defer a.use(e.s)()
-			return [2]any{e.s, a.itemKey(a.items[items[i].i])}
-		}
-		l := ui.List(c, &a.paneList, len(items), func(i int) {
-			e := &a.pane[items[i].e]
-			defer a.use(e.s)()
-			it := a.items[items[i].i]
-			col := ui.Column(c).FillWidth()
-			a.rowMotion(col, it, a.now)
-			col.Children(func() {
-				if it.kind == itemHeader {
-					a.paneHeader(c, e, items[i].e == 0)
-					return
+		ui.Column(c.Key("pane content")).Grow(1).MinWidth(0).Children(func() {
+			ui.Row(c.Key("pane toolbar")).Height(headerH).Shrink(0).PaddingX(paneGut).
+				AlignItems(ui.Center).Justify(ui.End).Children(func() {
+				close := a.button(c, "close sidebar", "Close sidebar", false).Role(ui.RoleButton)
+				if close.Clicked() {
+					a.paneCloseAll = true
+					c.Invalidate()
 				}
-				a.itemView(c, items[i].i, it)
 			})
-		}).Grow(1).Padding(headerH, 0, 48, 0) // the first title level with the note's
-		for _, e := range a.pane {
-			e.s.noteW = l.Bounds().W
-		}
+			a.paneList.Key = func(i int) any {
+				e := a.pane[items[i].e]
+				defer a.use(e.s)()
+				return [2]any{e.s, a.itemKey(a.items[items[i].i])}
+			}
+			l := ui.List(c, &a.paneList, len(items), func(i int) {
+				e := &a.pane[items[i].e]
+				defer a.use(e.s)()
+				it := a.items[items[i].i]
+				col := ui.Column(c).FillWidth()
+				a.rowMotion(col, it, a.now)
+				col.Children(func() {
+					if it.kind == itemHeader {
+						a.paneHeader(c, e, items[i].e == 0)
+						return
+					}
+					a.itemView(c, items[i].i, it)
+				})
+			}).Grow(1).Padding(0, 0, 48, 0)
+			for _, e := range a.pane {
+				e.s.noteW = l.Bounds().W
+			}
+		})
 	})
 }
 
 // paneHeader is an entry's title, as the note's (a block entry's is the
 // block's row under it, the page named above it), with the entry's close
-// button, shown while the title is hovered, and the page's properties.
+// button and the page's properties.
 func (a *app) paneHeader(c *ui.Context, e *paneEntry, first bool) {
 	th := a.th
 	zoomed := a.zoom != nil
@@ -241,14 +294,17 @@ func (a *app) paneHeader(c *ui.Context, e *paneEntry, first bool) {
 					a.title(c)
 				}
 			})
-			x := ui.Box(c.Key("close")).Size(16, 16).Shrink(0).Cursor(ui.CursorPointer).Label("Close " + e.p.name)
-			xcol := pick(x.Hovered(), th.text2, th.text3)
+			x := ui.Box(c.Key("close")).Size(28, 24).Shrink(0).Radius(6).Cursor(ui.CursorPointer).
+				Label("Close " + e.p.name).Role(ui.RoleButton).Transition(hoverMotion)
+			xcol := th.text2
+			if x.Hovered() {
+				x.Background(th.hover)
+				xcol = th.text
+			}
 			x.Draw(func(p *ui.Painter, r ui.Rect) {
-				if !hovered {
-					return
-				}
-				line(p, r.X+4, r.Y+4, r.X+12, r.Y+12, 1.25, xcol)
-				line(p, r.X+12, r.Y+4, r.X+4, r.Y+12, 1.25, xcol)
+				cx, cy := r.X+r.W/2, r.Y+r.H/2
+				line(p, cx-4, cy-4, cx+4, cy+4, 1.5, xcol)
+				line(p, cx+4, cy-4, cx-4, cy+4, 1.5, xcol)
 			})
 			if x.Clicked() { // next frame: the stack is being drawn
 				a.paneShut = e.s
