@@ -33,8 +33,8 @@ Grove stays an outliner: take Quiet's look, not its features.
 | caption | 12 / 16 | 500 | section labels, counts, reference headers |
 | mono | 13 / 20 | 400 | code |
 
-Font: the system font (SF Pro on macOS) as Quiet does, if MyGo can use it;
-otherwise Inter. Mono: the system mono, else JetBrains Mono.
+Font: **Paper Mono** (OFL, bundled) for all interface and editor text, code
+included. See 0.11, which replaces the system font, Inter and JetBrains Mono.
 
 **Color, light** (Quiet's "Craft" look)
 
@@ -116,6 +116,58 @@ Rules:
 - Light theme values unchanged (`#EFF0F1` sidebar, `#FFFFFF` note), also with no divider line.
 - The sidebar keeps Grove's own content (Journals, favorites, recent, all pages). Nothing from Quiet's sidebar content is copied, and no app or folder name is added at its top.
 
+### 0.11 Revision 2.3 (2026-11-30): Paper Mono and the Getting started page, designed by Lens at the owner's request; onboarding cut back to a plain page by the owner the same day. Wins over everything above where they differ.
+
+**Font: Paper Mono everywhere**
+
+- One family, "Paper Mono" (SIL OFL 1.1, variable weight 100 to 800), for every piece of text Grove draws: sidebar, menus, title, blocks, code. `fontText` and `fontMono` both name it. The font file and `PaperMono-OFL.txt` ship in `app/fonts/`; Inter and JetBrains Mono are removed once nothing uses them. No system-font fallback: Grove looks the same on every machine.
+- Weights used: 400, 500, 600, 700. If MyGo cannot pick weights from the variable file, bundle static instances at those four.
+- Scale changes (the table in section 0 otherwise stands):
+
+| Style | Was | Now |
+|---|---|---|
+| body | 15 / 22 | 15 / 24 |
+| title, h1, h2, h3 | tracking 0 | tracking -0.01em, if MyGo can set it |
+| caption used as an uppercase section label (JOURNAL, PAGES) | as typed | uppercase, +0.06em tracking, if MyGo can set it |
+
+- ui stays 13 / 18, caption 12 / 16, mono 13 / 20. (Code and prose now differ only by the code fill, not by face.)
+- Mono runs 10 to 12% wider than Inter. The 820 column holds about 75 to 80 characters at 15px, which is right. Sidebar labels at 280 truncate sooner: they end in an ellipsis, never wrap, never clip mid-glyph.
+- Italic: Paper Mono has no italic file. `*emphasis*` is drawn with MyGo's synthetic slant if it has one; raise it if it does not.
+
+**Getting started page (replaces Welcome.md). This is the whole of onboarding.**
+
+- No new components. Onboarding is one ordinary page, drawn by the outline exactly as any other page: blocks, headings, TODO tasks with the existing checkbox, page links, tags and inline code. There is no welcome sheet, no progress bar or step dots, no keycaps, no demo boxes, no "Welcome tour" menu row, no `onboarded` setting and no `GROVE_ONBOARD`.
+- `ensureGraph` writes `pages/Getting started.md` instead of `pages/Welcome.md`, under the same rule as before: only when the graph has no page at all. Never overwrites or re-creates over a user's page. Grove still opens on today's journal; the page waits in the sidebar.
+- It is an ordinary editable page. Content, exactly (`<graph folder>` is the user's folder with home shortened to `~`):
+
+```
+- Grove is an outliner. Every line is a block, and blocks nest under each other.
+	- Your pages are plain Markdown files in `<graph folder>`. Open them in any editor and sync them with any service. You can change the folder in Settings.
+- ## Try it
+	- TODO Click at the end of this line and press `Enter` to make a new block
+	- TODO Press `Tab` to nest the new block under this one, and `⇧Tab` to bring it back out
+	- TODO Type [[My first page]], then press `⌘O` to open it
+	- TODO Type `/` on an empty block and pick TODO
+	- TODO Press `⌘K` and search for "first"
+	- TODO Click the box beside any task to tick it off. Try it on this one.
+- ## Link your thinking
+	- Type `[[` to link a page, or `#` for a tag, like [[My first page]] #ideas
+	- A linked page is made for you if it doesn't exist yet.
+	- Every page lists the blocks that link to it at the bottom.
+- ## Start with today
+	- Grove opens on today's journal page. Jot things there and link them out.
+	- `g p` and `g n` go to the day before and the day after.
+- ## Good to know
+	- Click a bullet to zoom into it; `⌘,` goes back out.
+	- `⌘↑` and `⌘↓` fold and unfold a block.
+	- `⌘Enter` cycles a block through TODO, DOING and DONE.
+	- Every shortcut is listed in the ··· menu under Keyboard shortcuts.
+	- Delete this page when you're done.
+```
+
+- Key names are inline code, nothing else. The ticked TODOs are the progress.
+- The text lives in `gettingStartedPage` in `app/store.go`; this block and that constant must match. Every shortcut it names is held to `app/shortcuts.go` by a test so the copy cannot drift.
+
 ## 1. Feeling
 
 Grove should feel like writing in a quiet room with nothing between you and
@@ -172,8 +224,7 @@ carrying state (TODO, DONE), and read both forwards (a page) and backwards
 One family for interface and content: in an outliner the block text is the
 interface. Bundled, so it looks the same everywhere.
 
-- **Inter** (OFL): Regular 400, Medium 500, Semibold 600.
-- **JetBrains Mono** (OFL): code, inline code, timestamps, priorities.
+- Void: see 0.11. Paper Mono (OFL) is the one family, code included.
 
 | Element | Size | Weight | Line height |
 |---|---|---|---|
