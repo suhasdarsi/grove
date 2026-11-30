@@ -4,6 +4,22 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-01
+
+### Changed
+
+- Stone light and Graphite dark themes improve contrast for selections, search
+  matches, calendar dates, and task states.
+- The left sidebar shows Journals, Favorites, and All pages. Recent pages remain
+  available in the search palette.
+- Reicon supplies the interface icons. Favorited pages keep their document icon
+  and show a separate star.
+
+### Fixed
+
+- The right sidebar has a fixed Close sidebar button and a visible close button
+  on each entry. Closing the sidebar preserves edits.
+
 ## [0.3.0] - 2026-12-01
 
 ### Added
@@ -107,6 +123,7 @@ First public release.
   Org-mode files.
 - Reloading after an outside change waits until the window next draws.
 
+[0.3.1]: https://github.com/suhasdarsi/grove/releases/tag/v0.3.1
 [0.3.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.3.0
 [0.2.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.2.0
 [0.1.1]: https://github.com/suhasdarsi/grove/releases/tag/v0.1.1
