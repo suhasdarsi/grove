@@ -109,7 +109,8 @@ Grove is released under the [MIT licence](LICENSE).
 - [MyGo](https://github.com/egoist/mygo), MIT.
 - [Paper Mono](https://github.com/paper-design/paper-mono), SIL Open Font
   License (`app/fonts/`).
-- [Lucide](https://lucide.dev) icons, ISC (`app/icons/LICENSE`).
+- [Reicon](https://reicon.dev/) icons, [MIT licence](app/icons/LICENSE).
+  See the [icon mapping and upstream credits](app/icons/README.md).
 - Behaviour follows [Logseq](https://github.com/logseq/logseq); the look is
   inspired by [Quiet](https://github.com/s1dashu/quiet-md). Grove shares no
   code with either and is not affiliated with them.
