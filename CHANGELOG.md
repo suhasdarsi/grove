@@ -4,6 +4,18 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-11-30
+
+### Changed
+
+- The window has no title bar and no app name: the page runs to the top
+  edge, and the close, minimise and zoom buttons sit inside the sidebar.
+- Dark theme: the sidebar is now lighter than the page (`#242525` on
+  `#1D1D1D`) instead of darker.
+- The line between the sidebar and the page is gone in both themes.
+- The header row is 52 points tall so its controls line up with the window
+  buttons.
+
 ## [0.1.0] - 2026-11-30
 
 First public release.
@@ -54,4 +66,5 @@ First public release.
   Org-mode files.
 - Reloading after an outside change waits until the window next draws.
 
+[0.1.1]: https://github.com/suhasdarsi/grove/releases/tag/v0.1.1
 [0.1.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.1.0

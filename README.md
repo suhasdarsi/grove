@@ -12,7 +12,7 @@ cgo.
 ![Grove in light mode](docs/shots/real-window-light-1440.png)
 ![Grove in dark mode](docs/shots/real-window-dark-1440.png)
 
-> **Status: 0.1.0, early.** Developed and tested on macOS (Apple silicon).
+> **Status: 0.1.x, early.** Developed and tested on macOS (Apple silicon).
 > The app is not signed or notarized. Keep a backup of any notes you point it
 > at. See [CHANGELOG.md](CHANGELOG.md) for what is in and what is not.
 
@@ -36,7 +36,7 @@ cgo.
 
 ## Install a release
 
-Download `grove-0.1.0-arm64.dmg` from
+Download the latest `grove-…-arm64.dmg` from
 [Releases](https://github.com/suhasdarsi/grove/releases) (Macs with Apple
 silicon), open it and drag Grove to Applications.
 
