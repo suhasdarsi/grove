@@ -35,6 +35,7 @@ const (
 	acPages   = 8  // pages listed at most
 	acBlocks  = 10 // blocks listed at most
 	acPadding = 4
+	acHeadH   = 28 // a group's label in the / menu
 )
 
 // completionAt finds what is being typed at caret: inside an open [[ or
@@ -315,17 +316,23 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 	cr := l.Caret(at)
 	x, y := box.X+cr.X-acPadding-8, box.Y+cr.Y+cr.H+4
 	ww, wh := c.Size()
-	h := float32(len(a.ac.items)*acRowH + 2*acPadding)
+	h := float32(len(a.ac.items)*acRowH+2*acPadding) + float32(len(a.ac.heads()))*acHeadH
 	x = max(min(x, ww-acWidth-8), 8)
 	if y+h > wh-8 { // no room below: above the line
 		y = box.Y + cr.Y - h - 4
 	}
+	y = max(min(y, wh-8-h), 8) // room on neither side: kept in the window
 	ac := a.ac
 	ui.Overlay(c, func() {
 		panel := ui.Column(c.Key("completion")).Absolute().Left(x).Top(y).Width(acWidth).Padding(acPadding).
 			Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).Label("Suggestions").Transition(popMotion)
 		panel.Children(func() {
+			heads := ac.heads()
 			for i, it := range ac.items {
+				if g, ok := heads[i]; ok {
+					head := ui.Text(c.Key("group-"+g), g).TextColor(th.text3).Height(acHeadH).Padding(10, 8, 0, 8).Shrink(0)
+					tsCaption.w(500).on(head)
+				}
 				row := ui.Row(c.Key(i)).Height(acRowH).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(8).Transition(hoverMotion)
 				if i == ac.chosen {
 					row.Background(th.hover)
@@ -345,7 +352,7 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 					default:
 						label = ui.Text(c, it.name).TextColor(th.text)
 					}
-					tsUI.on(label).NoWrap().Ellipsis("…").Grow(1)
+					tsUI.on(label).SingleLine().Grow(1)
 				})
 				if row.Hovered() && ac.chosen != i {
 					ac.chosen = i
@@ -365,6 +372,21 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 			}
 		})
 	})
+}
+
+// heads are the / menu's group labels: the item index each goes above.
+// Other lists have none.
+func (ac *completion) heads() map[int]string {
+	if ac == nil || ac.kind != tokSlash {
+		return nil
+	}
+	out, last := map[int]string{}, ""
+	for i, it := range ac.items {
+		if g := slashGroup(it.name); g != last {
+			out[i], last = g, g
+		}
+	}
+	return out
 }
 
 // glyph is the 16px mark before a suggestion: a page, a new page (a

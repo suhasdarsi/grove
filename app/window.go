@@ -154,7 +154,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	starClicked := false
 	r.Children(func() {
 		iconEl(c, sideIcons[it.kind], pick(current && marked, th.text, th.text2))
-		tsUI.w(w).on(ui.Text(c, name)).TextColor(t).NoWrap().Ellipsis("…").Grow(1)
+		tsUI.w(w).on(ui.Text(c, name)).TextColor(t).SingleLine().Grow(1)
 		if it.kind == sideJournal {
 			return
 		}

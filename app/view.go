@@ -71,8 +71,8 @@ func (a *app) view(c *ui.Context) {
 
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Background(th.background).Font(fontText).TextColor(th.text).Children(func() {
 		a.sidebar(c)
-		note := ui.Column(c).Grow(1).Background(th.surface).
-			Bind(&a.outline).Focusable().FocusRing(false)
+		note := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Background(th.surface). // never wider than the window
+												Bind(&a.outline).Focusable().FocusRing(false)
 		if !a.sideHidden { // the note's edge on the window: a hairline
 			note.DrawOver(func(p *ui.Painter, r ui.Rect) {
 				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 1, H: r.H}, th.divider, 0)
@@ -139,6 +139,7 @@ func (a *app) view(c *ui.Context) {
 		a.menuView(c)
 		a.calendarView(c)
 		a.settingsView(c)
+		a.shortcutsView(c)
 	})
 }
 
@@ -204,15 +205,15 @@ func (a *app) breadcrumb(c *ui.Context) {
 			a.version++
 		}
 	}()
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(1).Children(func() {
-		crumb := func(key any, runs []run, to *core.Block) {
+	ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(1).MinWidth(0).ClipX().Children(func() {
+		crumb := func(key any, runs []run, to *core.Block, shrink float32) {
 			label := plainRuns(runs)
 			for k := range runs {
 				if runs[k].kind != tokLink && runs[k].kind != tokTag {
 					runs[k].span.Color = th.text2
 				}
 			}
-			ui.Box(c.Key(key)).MaxWidth(240).Shrink(1).Children(func() {
+			ui.Row(c.Key(key)).MaxWidth(240).Shrink(shrink).MinWidth(0).ClipX().Children(func() {
 				if a.hover.id == (crumbID{to}) && a.hover.run < 0 { // over the crumb, not a link in it
 					for k := range runs {
 						if runs[k].kind != tokLink && runs[k].kind != tokTag {
@@ -221,15 +222,27 @@ func (a *app) breadcrumb(c *ui.Context) {
 					}
 				}
 				t, _, clicked := a.linkText(c, "crumb", crumbID{to}, runs, tsUI.size, tsUI.lh())
-				t.NoWrap().Ellipsis("…").Label("Back to " + label).Cursor(ui.CursorPointer)
+				t.SingleLine().Shrink(1).MinWidth(0).Label("Back to " + label).Cursor(ui.CursorPointer)
 				if clicked { // not on a link: go back to it
 					back, went = to, true
 				}
 			})
 		}
 		sep := func(k any) { tsUI.on(ui.Text(c.Key(k), "›")).TextColor(th.text3) }
-		crumb("page", []run{{span: ui.Span{Text: a.shown.name}}}, nil)
-		for k := 1; k < len(p); k++ {
+		crumb("page", []run{{span: ui.Span{Text: a.shown.name}}}, nil, 0) // the middle and the shown block give way, not the page
+		from := 1
+		if len(p)+1 > maxCrumbs { // the middle collapses to one "…", back one level
+			from = len(p)
+			sep("more")
+			t := tsUI.on(ui.Text(c.Key("hidden"), "…")).TextColor(th.text2).Cursor(ui.CursorPointer).Label("Hidden crumbs")
+			if t.Hovered() {
+				t.TextColor(th.text)
+			}
+			if t.Clicked() {
+				back, went = a.shown.doc.At(p[:len(p)-1]), true
+			}
+		}
+		for k := from; k < len(p); k++ {
 			b := a.shown.doc.At(p[:k])
 			sep(k)
 			first, _, _ := strings.Cut(b.Content, "\n")
@@ -237,14 +250,21 @@ func (a *app) breadcrumb(c *ui.Context) {
 			if len(runs) == 0 {
 				runs = []run{{span: ui.Span{Text: "(empty)"}}}
 			}
-			crumb(b, runs, b)
+			crumb(b, runs, b, 1)
 		}
 		sep("last")
 		first, _, _ := strings.Cut(a.zoom.Content, "\n")
-		tsUI.on(ui.Text(c.Key("here"), pick(first == "", "Untitled", plainRuns(propRuns(first, th, a.g.resolve))))).
-			TextColor(th.text).NoWrap().Ellipsis("…").MaxWidth(240).Shrink(1)
+		tsCrumbHere.on(ui.Text(c.Key("here"), pick(first == "", "Untitled", plainRuns(propRuns(first, th, a.g.resolve))))).
+			TextColor(th.text).SingleLine().MaxWidth(240).Shrink(1)
 	})
 }
+
+// maxCrumbs is the most segments a breadcrumb shows: the page, "…" for
+// the blocks between, and the one shown.
+const maxCrumbs = 3
+
+// tsCrumbHere is a breadcrumb's current segment, in text color.
+var tsCrumbHere = tsUI.w(500)
 
 // crumbID names a crumb's text, as linkText knows texts.
 type crumbID struct{ b *core.Block }
@@ -642,23 +662,7 @@ type propID struct {
 func (a *app) checkbox(c *ui.Context, b *core.Block, m string, lh float32) {
 	th := a.th
 	box := ui.Box(c.Key("task")).Size(24, lh).Shrink(0).Cursor(ui.CursorPointer).Label(m).
-		Draw(func(p *ui.Painter, rc ui.Rect) {
-			r := ui.Rect{X: rc.X, Y: rc.Y + (lh-taskBox)/2, W: taskBox, H: taskBox}
-			white := ui.RGB(255, 255, 255)
-			switch m {
-			case "DONE":
-				p.Fill(r, th.done, 5)
-				p.StrokePath((&ui.Path{}).MoveTo(r.X+4.5, r.Y+8.5).LineTo(r.X+7.5, r.Y+11.5).LineTo(r.X+12.5, r.Y+5.5), 1.75, white)
-			case "CANCELED":
-				p.Fill(r, th.canceled, 5)
-				p.StrokePath((&ui.Path{}).MoveTo(r.X+5.5, r.Y+5.5).LineTo(r.X+11.5, r.Y+11.5), 1.75, white)
-				p.StrokePath((&ui.Path{}).MoveTo(r.X+11.5, r.Y+5.5).LineTo(r.X+5.5, r.Y+11.5), 1.75, white)
-			case "DOING", "NOW":
-				p.Stroke(r, th.doing, 5, 1.5)
-			default:
-				p.Stroke(r, th.taskRim, 5, 1.25)
-			}
-		})
+		Draw(func(p *ui.Painter, rc ui.Rect) { drawTaskBox(p, rc, lh, m, th) })
 	if box.Clicked() {
 		if p := a.pageOf(b); p != nil {
 			a.cur = p
@@ -668,6 +672,26 @@ func (a *app) checkbox(c *ui.Context, b *core.Block, m string, lh float32) {
 			next = "TODO"
 		}
 		a.do(core.Op{Op: "set_content", At: a.path(b), Content: next + strings.TrimPrefix(b.Content, m)})
+	}
+}
+
+// drawTaskBox draws a task marker's box at the left of rc, in the middle
+// of a line lh tall: the outline's, and the palette's and references'.
+func drawTaskBox(p *ui.Painter, rc ui.Rect, lh float32, m string, th *theme) {
+	r := ui.Rect{X: rc.X, Y: rc.Y + (lh-taskBox)/2, W: taskBox, H: taskBox}
+	white := ui.RGB(255, 255, 255)
+	switch m {
+	case "DONE":
+		p.Fill(r, th.done, 5)
+		p.StrokePath((&ui.Path{}).MoveTo(r.X+4.5, r.Y+8.5).LineTo(r.X+7.5, r.Y+11.5).LineTo(r.X+12.5, r.Y+5.5), 1.75, white)
+	case "CANCELED":
+		p.Fill(r, th.canceled, 5)
+		p.StrokePath((&ui.Path{}).MoveTo(r.X+5.5, r.Y+5.5).LineTo(r.X+11.5, r.Y+11.5), 1.75, white)
+		p.StrokePath((&ui.Path{}).MoveTo(r.X+11.5, r.Y+5.5).LineTo(r.X+5.5, r.Y+11.5), 1.75, white)
+	case "DOING", "NOW":
+		p.Stroke(r, th.doing, 5, 1.5)
+	default:
+		p.Stroke(r, th.taskRim, 5, 1.25)
 	}
 }
 

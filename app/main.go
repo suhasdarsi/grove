@@ -32,6 +32,7 @@ func main() {
 	}
 	a.scanAsync = true
 	a.settingsFile, a.prefs = sf, prefs
+	a.forceTheme = themeOverride(os.Getenv("GROVE_THEME"))
 	a.pickFolder = func(from string) string {
 		dirs, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Choose a graph folder", DefaultPath: from, Directory: true, CreateDirectories: true})
 		if err != nil || len(dirs) == 0 {
@@ -68,6 +69,16 @@ func windowSize() (int, int) {
 		return w, h
 	}
 	return 1100, 760
+}
+
+// themeOverride is GROVE_THEME ("light" or "dark"), which draws the app
+// in that theme whatever the setting and the system say, for the
+// screenshots and the e2e run; anything else is no override.
+func themeOverride(env string) string {
+	if env == "light" || env == "dark" {
+		return env
+	}
+	return ""
 }
 
 // setRecentFile points the recent pages at the graph's own list, kept

@@ -40,18 +40,7 @@ func (a *app) renamePage(p *pageState, name string) bool {
 		return false
 	}
 
-	// The disk must hold everything first: core works on the files.
-	if a.editing != nil {
-		a.syncText(a.text)
-	}
-	for q := range a.unsaved {
-		a.save(q)
-	}
-	for _, q := range a.g.byName {
-		if q.st != nil {
-			q.st.flush()
-		}
-	}
+	a.flushEditing() // the disk must hold everything first: core works on the files
 	cg, err := core.LoadGraph(a.dir)
 	if err == nil && cg.ByLower[strings.ToLower(old)] != nil {
 		err = cg.Rename(old, name)
@@ -125,12 +114,7 @@ func (a *app) title(c *ui.Context) {
 		t := tsTitle.on(ui.Text(c.Key("title"), a.shown.name)).TextColor(th.text)
 		t.Cursor(ui.CursorText)
 		if t.Clicked() {
-			if a.editing != nil {
-				a.stopEditing()
-			}
-			a.selAnchor, a.selHead = nil, nil
-			a.titleEdit, a.titleText, a.titleHad = true, a.shown.name, false
-			a.titleRef.Focus()
+			a.startRename()
 		}
 		return
 	}
@@ -159,6 +143,60 @@ func (a *app) title(c *ui.Context) {
 	if a.titleDone != 0 {
 		c.Invalidate()
 	}
+}
+
+// startRename puts the shown page's title in an input, as clicking it
+// does; a zoomed block gives way to the page's title.
+func (a *app) startRename() {
+	if a.editing != nil {
+		a.stopEditing()
+	}
+	if a.zoom != nil {
+		a.zoom = nil
+		a.version++
+	}
+	a.selAnchor, a.selHead = nil, nil
+	a.titleEdit, a.titleText, a.titleHad = true, a.shown.name, false
+	a.titleRef.Focus()
+}
+
+// flushEditing writes what is being edited and every unsaved page to
+// disk, for work on the files themselves.
+func (a *app) flushEditing() {
+	if a.editing != nil {
+		a.syncText(a.text)
+	}
+	for q := range a.unsaved {
+		a.save(q)
+	}
+	for _, q := range a.g.byName {
+		if q.st != nil {
+			q.st.flush()
+		}
+	}
+}
+
+// deletePage deletes p with core's Trash: its file moves to
+// logseq/.recycle, where it can be fetched back, and links to it stay,
+// as links to a page without a file. Undo's steps are dropped, as for
+// a rename; the journal is shown.
+func (a *app) deletePage(p *pageState) {
+	a.flushEditing()
+	cg, err := core.LoadGraph(a.dir)
+	rel := ""
+	if err == nil {
+		rel, err = cg.Trash(p.name)
+	}
+	if err != nil {
+		a.notice = "Could not delete: " + err.Error()
+		return
+	}
+	a.removed(p)
+	delete(a.unsaved, p)
+	p.dirty, p.changed = false, false
+	a.undo, a.redo, a.renamed = nil, nil, nil
+	a.navigate(place{journal: true})
+	a.notice = fmt.Sprintf("Deleted %q: its file is in %s.", p.name, rel)
 }
 
 // titleCommit ends editing the title, renaming the page when asked;

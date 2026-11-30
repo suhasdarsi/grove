@@ -38,7 +38,7 @@ func TestShotsM3(t *testing.T) {
 		"logseq/config.edn":        "{:meta/version 1\n :favorites [\"Grove\" \"Reading list\"]}\n",
 	}
 	clock := func() time.Time { return time.Date(2026, 11, 30, 10, 0, 0, 0, time.Local) }
-	shot := func(name string, setup func(h *harness)) {
+	shot := func(name string, want []string, setup func(h *harness)) {
 		for _, dark := range []bool{false, true} {
 			h := open(t, "pages/Grove.md", files)
 			h.a.clock = clock
@@ -50,7 +50,11 @@ func TestShotsM3(t *testing.T) {
 			h.tt.Frame()
 			setup(h)
 			h.tt.Frame()
-			h.tt.Frame()
+			// Past the page's fade-in, a popover's scale-in and the
+			// sidebar wash's transition: without it the shot caught them
+			// at their start (a blank page, no palette, no wash).
+			h.tt.Advance(300 * time.Millisecond)
+			mustShow(t, h, 2, name, want)
 			suffix := "-light"
 			if dark {
 				suffix = "-dark"
@@ -65,11 +69,11 @@ func TestShotsM3(t *testing.T) {
 			f.Close()
 		}
 	}
-	shot("journal", func(h *harness) { h.a.navigate(place{journal: true}) })
-	shot("linked-references", func(h *harness) {
+	shot("journal", []string{"Shot the M3 screenshots."}, func(h *harness) { h.a.navigate(place{journal: true}) })
+	shot("linked-references", []string{"M2: the editor.", "Plant the apple trees"}, func(h *harness) {
 		h.a.navigate(place{p: h.a.g.find("Release Plan")})
 	})
-	shot("autocomplete", func(h *harness) {
+	shot("autocomplete", []string{"Suggestions@60", "Outliner Design"}, func(h *harness) {
 		h.a.navigate(place{p: h.a.g.find("Garden")})
 		h.tt.Frame()
 		h.a.flatten()
@@ -81,12 +85,12 @@ func TestShotsM3(t *testing.T) {
 			h.tt.Frame()
 		}
 	})
-	shot("palette", func(h *harness) {
+	shot("palette", []string{"Search@100", "Release Plan"}, func(h *harness) {
 		h.key(ui.Cmd, ui.KeyK)
 		h.tt.Frame()
 		h.tt.Type("re")
 	})
-	shot("sidebar", func(h *harness) {
+	shot("sidebar", []string{"How to Take Smart Notes"}, func(h *harness) {
 		h.a.navigate(place{p: h.a.g.find("Reading list")})
 	})
 }

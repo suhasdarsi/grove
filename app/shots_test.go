@@ -52,7 +52,7 @@ func TestShots(t *testing.T) {
 	}
 	// Each shot in light, as name.png, and in dark, as name-dark.png
 	// ("light" makes light.png and dark.png).
-	shot := func(name string, setup func(h *harness)) {
+	shot := func(name string, want []string, setup func(h *harness)) {
 		for _, dark := range []bool{false, true} {
 			h := open(t, "pages/Grove.md", files)
 			h.a.clock = func() time.Time { return time.Date(2026, 11, 30, 10, 0, 0, 0, time.Local) }
@@ -61,7 +61,8 @@ func TestShots(t *testing.T) {
 			h.tt.Frame()
 			setup(h)
 			h.tt.Frame()
-			h.tt.Advance(300 * time.Millisecond)
+			h.tt.Advance(time.Second)
+			mustShow(t, h, 2, name, want)
 			file := name
 			switch {
 			case dark && name == "light":
@@ -90,27 +91,27 @@ func TestShots(t *testing.T) {
 		}
 		t.Fatalf("no block %q", prefix)
 	}
-	shot("light", func(h *harness) {})
-	shot("wide", func(h *harness) { h.tt.SetSize(1440, 860) })
-	shot("nested", func(h *harness) {
+	shot("light", []string{"Grove ships an outliner"}, func(h *harness) {})
+	shot("wide", []string{"Grove ships an outliner"}, func(h *harness) { h.tt.SetSize(1440, 860) })
+	shot("nested", []string{"Logseq's file format", "Blocks start with a dash."}, func(h *harness) {
 		find(h, "Research")
 		h.key(ui.Cmd, ui.KeyPeriod)
 		h.key(0, ui.KeyEscape)
 		h.key(0, ui.KeyEscape)
 	})
-	shot("tasks", func(h *harness) { find(h, "TODO"); h.key(0, ui.KeyEscape); h.key(0, ui.KeyEscape) })
-	shot("links", func(h *harness) {
+	shot("tasks", []string{"Write the release notes", "Measure typing"}, func(h *harness) { find(h, "TODO"); h.key(0, ui.KeyEscape); h.key(0, ui.KeyEscape) })
+	shot("links", []string{"Keyboard Map"}, func(h *harness) {
 		find(h, "Pages link")
 		h.key(ui.Cmd, ui.KeyPeriod)
 		h.key(0, ui.KeyEscape)
 		h.key(0, ui.KeyEscape)
 	})
-	shot("tags", func(h *harness) {
+	shot("tags", []string{"Prior art"}, func(h *harness) {
 		find(h, "Prior art")
 		h.key(0, ui.KeyEscape)
 		h.key(0, ui.KeyEscape)
 	})
-	shot("collapsed", func(h *harness) {
+	shot("collapsed", []string{"Grove ships an outliner", "Research"}, func(h *harness) {
 		find(h, "Grove ships")
 		h.key(ui.Cmd, ui.KeyUp)
 		find(h, "Research")
@@ -118,21 +119,21 @@ func TestShots(t *testing.T) {
 		h.key(0, ui.KeyEscape)
 		h.key(0, ui.KeyEscape)
 	})
-	shot("editing", func(h *harness) { find(h, "Pages link") })
-	shot("several-selected", func(h *harness) {
+	shot("editing", []string{"block@20"}, func(h *harness) { find(h, "Pages link") })
+	shot("several-selected", []string{"Write the release notes", "Ship a web view"}, func(h *harness) {
 		find(h, "TODO")
 		h.key(ui.Shift, ui.KeyDown)
 		h.key(ui.Shift, ui.KeyDown)
 		h.key(ui.Shift, ui.KeyDown)
 		h.key(ui.Shift, ui.KeyDown)
 	})
-	shot("zoomed", func(h *harness) { find(h, "Logseq's file format"); h.key(ui.Cmd, ui.KeyPeriod) })
-	shot("journal", func(h *harness) { h.a.navigate(place{journal: true}) })
-	shot("day", func(h *harness) { h.a.goDay("2026-11-30") })
-	shot("calendar", func(h *harness) {
+	shot("zoomed", []string{"Blocks start with a dash."}, func(h *harness) { find(h, "Logseq's file format"); h.key(ui.Cmd, ui.KeyPeriod) })
+	shot("journal", []string{"Nov 30th, 2026"}, func(h *harness) { h.a.navigate(place{journal: true}) })
+	shot("day", []string{"Nov 30th, 2026"}, func(h *harness) { h.a.goDay("2026-11-30") })
+	shot("calendar", []string{"Calendar@100"}, func(h *harness) {
 		h.a.goDay("2026-11-30")
 		h.tt.Frame()
 		h.click("Calendar")
 	})
-	shot("menu", func(h *harness) { h.click("More") })
+	shot("menu", []string{"More@100", "Copy page as Markdown"}, func(h *harness) { h.click("More") })
 }

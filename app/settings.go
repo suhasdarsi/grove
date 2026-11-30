@@ -57,9 +57,14 @@ func (a *app) saveSettings() {
 	}
 }
 
-// dark reports whether to draw dark: the setting, else the system's.
+// dark reports whether to draw dark: GROVE_THEME's override, else the
+// setting, else the system's.
 func (a *app) dark(system bool) bool {
-	switch a.prefs.Theme {
+	theme := a.prefs.Theme
+	if a.forceTheme != "" {
+		theme = a.forceTheme
+	}
+	switch theme {
 	case "light":
 		return false
 	case "dark":
@@ -148,7 +153,7 @@ func (a *app) settingsView(c *ui.Context) {
 		const pw = 440
 		panel := ui.Column(c.Key("settings")).Absolute().Left((w-pw)/2).Top(max(h*0.12, 24)).Width(pw).
 			Padding(20).Gap(6).Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).
-			Label("Settings").Focusable().FocusRing(false).Transition(popMotion)
+			Label("Settings").Bind(&a.settingsRef).Focusable().FocusRing(false).Transition(popMotion)
 		if panel.Shortcut(0, ui.KeyEscape) {
 			a.settingsOpen = false
 			c.Invalidate()
@@ -161,7 +166,7 @@ func (a *app) settingsView(c *ui.Context) {
 
 			section("Graph folder")
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				tsUI.on(ui.Text(c, a.dir)).TextColor(th.text2).NoWrap().Ellipsis("…").Grow(1)
+				tsUI.on(ui.Text(c, a.dir)).TextColor(th.text2).SingleLine().Grow(1)
 				if a.button(c, "choose", pick(a.picking != nil, "Choosing…", "Choose…"), false).Clicked() {
 					a.chooseFolder()
 					c.Invalidate()

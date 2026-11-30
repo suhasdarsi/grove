@@ -176,7 +176,7 @@ func (a *app) paneLine(c *ui.Context, l paneLine) {
 				crumb += "  ›  " + plainRuns(propRuns(firstLine(b.Content), th, a.g.resolve))
 			}
 			t := tsCaption.on(ui.Text(c, crumb)).TextColor(pick(hovered, th.text2, th.text3)).
-				NoWrap().Ellipsis("…").Grow(1).Cursor(ui.CursorPointer)
+				SingleLine().Grow(1).Cursor(ui.CursorPointer)
 			if t.Clicked() { // opens it in the note
 				a.goTo = &place{p: e.p, zoom: e.path}
 				c.Invalidate()

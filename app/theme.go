@@ -60,34 +60,34 @@ var lightTheme = &theme{
 	shadow:     ui.RGBA(0, 0, 0, 0.10),
 }
 
-// darkTheme: Section 0 fixes the note (#1C1C1C) and the raised surfaces
-// (#2C2C2E); the rest mirrors the light lightness with the vivid colors
-// kept, until Lens's measured values arrive.
+// darkTheme is DESIGN.md 0.9's table, measured on Quiet by Lens: the
+// window and sidebar (#141414) a step darker than the note (#1C1C1C), so
+// the two meet at a seam.
 var darkTheme = &theme{
 	dark:       true,
-	background: ui.Hex("#262628"),
+	background: ui.Hex("#141414"),
 	surface:    ui.Hex("#1C1C1C"),
 	raised:     ui.Hex("#2C2C2E"),
-	text:       ui.Hex("#E6E6E6"),
-	text2:      ui.Hex("#9A9B9E"),
-	text3:      ui.Hex("#6E7072"),
-	sideText:   ui.Hex("#E6E6E6").Alpha(0.85),
+	text:       ui.Hex("#E8E8E8"),
+	text2:      ui.Hex("#9A9A9D"),
+	text3:      ui.Hex("#6E6E71"),
+	sideText:   ui.Hex("#E8E8E8"),
 	accent:     ui.Hex("#3A85F7"),
-	link:       ui.Hex("#6CB0F0"),
-	linkHover:  ui.Hex("#94C6F5"),
-	tag:        ui.Hex("#3CC28E"),
-	textSel:    ui.Hex("#3A85F7").Alpha(0.34),
-	selection:  ui.Hex("#3A85F7").Alpha(0.20),
+	link:       ui.Hex("#5B9BD9"),
+	linkHover:  ui.Hex("#7FB3E8"),
+	tag:        ui.Hex("#34C796"),
+	textSel:    ui.Hex("#3A85F7").Alpha(0.28),
+	selection:  ui.Hex("#3A85F7").Alpha(0.18),
 	hover:      ui.RGBA(255, 255, 255, 0.06),
 	sideChosen: ui.RGBA(255, 255, 255, 0.09),
 	divider:    ui.RGBA(255, 255, 255, 0.08),
 	border:     ui.RGBA(255, 255, 255, 0.10),
-	codeBg:     ui.Hex("#2A2A2A"),
+	codeBg:     ui.Hex("#262626"), // 0.9's rim #3A3A3C: MyGo's spans have no border
 	taskRim:    ui.RGBA(255, 255, 255, 0.28),
-	doing:      ui.Hex("#F0A030"),
+	doing:      ui.Hex("#E0983A"),
 	done:       ui.Hex("#3A85F7"),
-	canceled:   ui.Hex("#FF5A6E"),
-	highlight:  ui.Hex("#FFD60A").Alpha(0.25),
+	canceled:   ui.Hex("#E24C5E"),
+	highlight:  ui.Hex("#4A3F00"),
 	shadow:     ui.RGBA(0, 0, 0, 0.45),
 }
 

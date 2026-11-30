@@ -303,7 +303,7 @@ func spansOf(runs []run) []ui.Span {
 
 // restRuns is restSpans with where each span comes from. The marker
 // becomes the checkbox the row draws, so it is left out; the priority
-// shows in JetBrains Mono, text/tertiary; ** ~~ ^^ ` * _ and (( )) are
+// is a caption-size chip with its letter; ** ~~ ^^ ` * _ and (( )) are
 // hidden and their words styled, nested styles adding up; [[ ]] stay, in
 // text/tertiary, around the name in link at 500; tags are in tag at 500
 // with their #. A block reference shows the text of the block it names
@@ -358,8 +358,9 @@ func restRuns(s string, th *theme, resolve func(id string) string) []run {
 				continue // the brackets of #[[tag]] are hidden
 			}
 			sp.Color = th.text3
-		case tokPriority:
-			sp.Font, sp.Size, sp.Color, sp.Strikethrough = fontMono, tsMono.size, th.text3, false
+		case tokPriority: // a caption-size chip with the letter (DESIGN.md 0.9)
+			sp = ui.Span{Text: strings.Trim(sp.Text, "[#]"), Size: tsCaption.size, Weight: 600, Color: th.text2,
+				Background: th.hover, Radius: 4, PaddingX: 5, PaddingY: 1}
 		case tokCode:
 			sp.Font, sp.Size = fontMono, tsMono.size
 			sp.Background, sp.Radius, sp.PaddingX = th.codeBg, 3, 3 // Section 0's rim: MyGo's spans have no border

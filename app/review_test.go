@@ -151,7 +151,7 @@ func TestTheMoreMenuOpensSettings(t *testing.T) {
 	h.tt.Frame()
 	h.click("More")
 	h.tt.Frame()
-	h.shown("Search pages", "Journals", "Settings")
+	h.shown("Add to favorites", "Rename", "Copy page as Markdown", "Open in sidebar", "Delete page", "Keyboard shortcuts", "Settings")
 	h.click("Settings")
 	h.tt.Frame()
 	if !h.a.settingsOpen || h.a.menuOpen {

@@ -1,8 +1,11 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"time"
+
+	"grove/core"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -23,12 +26,12 @@ func (a *app) headerRow(c *ui.Context) {
 		if a.iconButton(c, "forward", "arrow-right", "Forward", len(a.fwd) > 0).Clicked() {
 			a.goForward()
 		}
-		ui.Row(c.Key("crumbs")).Grow(1).Shrink(1).PaddingX(8).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Row(c.Key("crumbs")).Grow(1).Shrink(1).MinWidth(0).ClipX().PaddingX(8).Gap(6).AlignItems(ui.Center).Children(func() {
 			crumb := func(key, label string, here bool) ui.Element {
-				t := tsUI.on(ui.Text(c.Key(key), label)).NoWrap().Ellipsis("…").Shrink(1)
-				if here {
-					return t.TextColor(th.text)
+				if here { // the current segment: text color, 500
+					return tsCrumbHere.on(ui.Text(c.Key(key), label)).SingleLine().Shrink(1).TextColor(th.text)
 				}
+				t := tsUI.on(ui.Text(c.Key(key), label)).SingleLine().Shrink(1)
 				t.TextColor(th.text2).Cursor(ui.CursorPointer)
 				if t.Hovered() {
 					t.TextColor(th.text)
@@ -78,52 +81,95 @@ func (a *app) popover(el ui.Element) ui.Element {
 }
 
 // menuRow is a menu's row: a 16px icon and a label.
-func (a *app) menuRow(c *ui.Context, key, name, label string) ui.Element {
+func (a *app) menuRow(c *ui.Context, key, name, label string, enabled bool) ui.Element {
 	th := a.th
 	r := ui.Row(c.Key(key)).Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).
-		Cursor(ui.CursorPointer).Label(label).Role(ui.RoleButton).Transition(hoverMotion)
-	if r.Hovered() {
-		r.Background(th.hover)
+		Label(label).Role(ui.RoleButton).Transition(hoverMotion)
+	col, icol := th.text, th.text2
+	if enabled {
+		r.Cursor(ui.CursorPointer)
+		if r.Hovered() {
+			r.Background(th.hover)
+		}
+	} else {
+		col, icol = th.text3, th.text3
 	}
 	r.Children(func() {
-		iconEl(c, name, th.text2)
-		tsUI.on(ui.Text(c, label)).TextColor(th.text).NoWrap().Grow(1)
+		iconEl(c, name, icol)
+		tsUI.on(ui.Text(c, label)).TextColor(col).NoWrap().Grow(1)
 	})
 	return r
 }
 
-// menuView is the "more" menu, under its button, when open.
+// menuView is the "more" menu, under its button, when open: the page's
+// own actions, then Keyboard shortcuts and Settings (DESIGN.md 0.9).
+// The journal feed is no one page: its page actions are dimmed. Delete
+// page asks once more on the same row before it deletes.
 func (a *app) menuView(c *ui.Context) {
 	if !a.menuOpen {
+		a.deleteArmed = false
 		return
 	}
+	th := a.th
 	w, h := c.Size()
+	closeMenu := func() {
+		a.menuOpen, a.deleteArmed = false, false
+		c.Invalidate()
+	}
 	ui.Overlay(c, func() {
 		if ui.Box(c.Key("menu scrim")).Absolute().Left(0).Top(0).Size(w, h).Clicked() {
-			a.menuOpen = false
-			c.Invalidate()
+			closeMenu()
 		}
-		const mw = 220
+		const mw = 236
 		at := a.menuAt
 		m := a.popover(ui.Column(c.Key("menu")).Absolute().Left(max(8, at.X+at.W-mw)).Top(at.Y + at.H + 4).Width(mw).
 			Padding(6).Gap(1).Label("More"))
 		if m.Shortcut(0, ui.KeyEscape) {
-			a.menuOpen = false
+			closeMenu()
 			a.outline.Focus()
-			c.Invalidate()
 		}
+		p := a.shown
+		page := !a.journal && p != nil
 		m.Children(func() {
-			if a.menuRow(c, "search", "search", "Search pages").Clicked() {
-				a.menuOpen = false
-				a.openPalette()
+			fav := page && a.isFavorite(p.name)
+			if a.menuRow(c, "favorite", "star", pick(fav, "Remove from favorites", "Add to favorites"), page).Clicked() && page {
+				closeMenu()
+				a.toggleFavorite(p.name)
 			}
-			if a.menuRow(c, "journals", "calendar-days", "Journals").Clicked() {
-				a.menuOpen = false
-				a.navigate(place{journal: true})
+			if a.menuRow(c, "rename", "pencil", "Rename", page && !p.journal()).Clicked() && page && !p.journal() {
+				closeMenu()
+				a.startRename()
 			}
-			if a.menuRow(c, "settings", "settings", "Settings").Clicked() {
-				a.menuOpen = false
+			if a.menuRow(c, "copy", "copy", "Copy page as Markdown", page).Clicked() && page {
+				closeMenu()
+				a.flushEditing()
+				c.WriteClipboard(string(core.Serialize(p.doc)))
+				a.notice = fmt.Sprintf("Copied %q as Markdown.", p.name)
+			}
+			if a.menuRow(c, "sidebar", "panel-right", "Open in sidebar", page).Clicked() && page {
+				closeMenu()
+				a.pushPane(paneEntry{p: p})
+			}
+			del := page && p.exists
+			if a.menuRow(c, "delete", "trash-2", pick(a.deleteArmed, "Click again to delete", "Delete page"), del).Clicked() && del {
+				if !a.deleteArmed {
+					a.deleteArmed = true
+					c.Invalidate()
+				} else {
+					closeMenu()
+					a.deletePage(p)
+				}
+			}
+			ui.Box(c.Key("menu divider")).Height(1).Background(th.divider).Margin(4, 4, 4, 4)
+			if a.menuRow(c, "shortcuts", "keyboard", "Keyboard shortcuts", true).Clicked() {
+				closeMenu()
+				a.shortcutsOpen = true
+				a.shortcutsRef.Focus() // so that Escape closes it
+			}
+			if a.menuRow(c, "settings", "settings", "Settings", true).Clicked() {
+				closeMenu()
 				a.settingsOpen = true
+				a.settingsRef.Focus() // so that Escape closes it
 			}
 		})
 	})
@@ -152,6 +198,7 @@ func (a *app) dayTitle(c *ui.Context, key string, p *pageState) ui.Element {
 func (a *app) dayTitleRow(c *ui.Context, p *pageState) {
 	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 		t := a.dayTitle(c, "title", p).Cursor(ui.CursorPointer).Shrink(1)
+		a.titleAt = t.Bounds()
 		if t.Clicked() {
 			b := t.Bounds()
 			a.openCalendar(ui.Rect{X: b.X, Y: b.Y, W: 0, H: b.H})
@@ -242,7 +289,12 @@ func (a *app) calendarView(c *ui.Context) {
 		if at.W == 0 {
 			left = min(at.X, w-pw-8)
 		}
-		panel := a.popover(ui.Column(c.Key("calendar")).Absolute().Left(left).Top(at.Y + at.H + 6).Width(pw).
+		top := at.Y + at.H + 6
+		if tt := a.titleAt; !a.journal && a.shown.journal() && a.zoom == nil && tt.W > 0 &&
+			left < tt.X+tt.W && left+pw > tt.X && top < tt.Y+tt.H {
+			top = tt.Y + tt.H + 6 // under the title, never over it
+		}
+		panel := a.popover(ui.Column(c.Key("calendar")).Absolute().Left(left).Top(top).Width(pw).
 			Padding(10).Gap(2).Label("Calendar"))
 		if panel.Shortcut(0, ui.KeyEscape) {
 			a.calOpen = false

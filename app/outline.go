@@ -203,12 +203,16 @@ type app struct {
 	// The header's menu and the journal's calendar: whether open, where
 	// they hang from (their button's or the title's last bounds), and
 	// the month the calendar shows (its first day).
-	menuOpen bool
-	menuAt   ui.Rect
-	calOpen  bool
-	calAt    ui.Rect
-	calMonth time.Time
-	popRef   ui.Ref // the open one
+	menuOpen      bool
+	menuAt        ui.Rect
+	deleteArmed   bool // Delete page clicked once: the next click deletes
+	shortcutsOpen bool
+	shortcutsRef  ui.Ref
+	calOpen       bool
+	calAt         ui.Rect
+	titleAt       ui.Rect // a day page's title, last frame: the calendar keeps off it
+	calMonth      time.Time
+	popRef        ui.Ref // the open one
 
 	// Settings: Grove's own (the graph folder, the theme) and where they
 	// are kept ("" in tests), whether the panel is open, the folder
@@ -216,7 +220,9 @@ type app struct {
 	// chosen, which the shell opens after this frame.
 	prefs        settings
 	settingsFile string
+	forceTheme   string // "light" or "dark" from GROVE_THEME; never saved
 	settingsOpen bool
+	settingsRef  ui.Ref
 	pickFolder   func(from string) string
 	picking      chan string
 	switchTo     string

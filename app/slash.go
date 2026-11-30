@@ -15,33 +15,56 @@ const tokSlash tokKind = 100
 type slashCmd struct {
 	name  string // as listed
 	words string // more words it is found by
+	group string // the labelled group it is listed under
 }
 
-// slashCmds is the / menu, in its order.
+// slashGroups are the / menu's labelled groups, in their order.
+var slashGroups = []string{"Basic", "Common"}
+
+// slashCmds is the / menu, in its order: Basic shapes a block, Common
+// inserts a reference or a date.
 var slashCmds = []slashCmd{
-	{"TODO", "task"}, {"DOING", "task"}, {"DONE", "task"},
-	{"Priority A", "high"}, {"Priority B", "medium"}, {"Priority C", "low"},
-	{"Page reference", "link [["}, {"Block reference", "(("},
-	{"Today", "date journal"}, {"Tomorrow", "date journal"}, {"Yesterday", "date journal"},
-	{"Heading 1", "h1 title"}, {"Heading 2", "h2"}, {"Heading 3", "h3"},
-	{"Code block", "fence pre"}, {"Quote", "blockquote"},
+	{"TODO", "task", "Basic"}, {"DOING", "task", "Basic"}, {"DONE", "task", "Basic"},
+	{"Priority A", "high", "Basic"}, {"Priority B", "medium", "Basic"}, {"Priority C", "low", "Basic"},
+	{"Heading 1", "h1 title", "Basic"}, {"Heading 2", "h2", "Basic"}, {"Heading 3", "h3", "Basic"},
+	{"Code block", "fence pre", "Basic"}, {"Quote", "blockquote", "Basic"},
+	{"Page reference", "link [[", "Common"}, {"Block reference", "((", "Common"},
+	{"Today", "date journal", "Common"}, {"Tomorrow", "date journal", "Common"}, {"Yesterday", "date journal", "Common"},
+}
+
+// slashGroup is the group a command is listed under.
+func slashGroup(name string) string {
+	for _, c := range slashCmds {
+		if c.name == name {
+			return c.group
+		}
+	}
+	return ""
 }
 
 // findCommands lists the commands whose name or words hold query, without
-// regard to case, those whose name starts with it first.
+// regard to case, group by group, those whose name starts with it first
+// in each group.
 func findCommands(query string) []acItem {
 	q := strings.ToLower(strings.TrimSpace(query))
-	var first, rest []acItem
-	for _, c := range slashCmds {
-		name := strings.ToLower(c.name)
-		switch {
-		case strings.HasPrefix(name, q):
-			first = append(first, acItem{name: c.name})
-		case strings.Contains(name, q) || strings.Contains(c.words, q):
-			rest = append(rest, acItem{name: c.name})
+	var out []acItem
+	for _, g := range slashGroups {
+		var first, rest []acItem
+		for _, c := range slashCmds {
+			if c.group != g {
+				continue
+			}
+			name := strings.ToLower(c.name)
+			switch {
+			case strings.HasPrefix(name, q):
+				first = append(first, acItem{name: c.name})
+			case strings.Contains(name, q) || strings.Contains(c.words, q):
+				rest = append(rest, acItem{name: c.name})
+			}
 		}
+		out = append(append(out, first...), rest...)
 	}
-	return append(first, rest...)
+	return out
 }
 
 // slashAt finds a / command being typed at caret on the line from ls: a /

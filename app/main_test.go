@@ -507,8 +507,8 @@ func TestCmdEnterCyclesTheTaskMarker(t *testing.T) {
 
 func TestTaskCheckboxAtRestAndClickingIt(t *testing.T) {
 	h := openPage(t, "- TODO [#A] write\n- DONE shipped\n- other\n")
-	h.shown("[#A] write", "shipped") // the markers are boxes, labelled with them
-	h.notShown("TODO [#A] write", "DONE shipped")
+	h.shown("A write", "shipped") // the markers are boxes, labelled with them; the priority a chip
+	h.notShown("TODO [#A] write", "[#A] write", "DONE shipped")
 	if err := h.tt.Click("TODO"); err != nil { // the box, labelled with its marker
 		t.Fatal(err)
 	}
@@ -898,7 +898,7 @@ func TestRestSpansStyleEveryInlineKind(t *testing.T) {
 		t.Errorf("CANCELED %+v", canceled)
 	}
 	pri := restSpans("TODO [#A] x", th, nil)
-	if pri[0].Text != "[#A]" || pri[0].Font != fontMono || pri[0].Color != th.text3 {
+	if pri[0].Text != "A" || pri[0].Size != tsCaption.size || pri[0].Background != th.hover || pri[0].Radius == 0 {
 		t.Errorf("priority %+v", pri)
 	}
 }
@@ -953,7 +953,7 @@ func TestThemeFollowsTheSystem(t *testing.T) {
 	if h.a.th != darkTheme {
 		t.Fatal("not dark")
 	}
-	if got := px(); got != [3]uint8{0x26, 0x26, 0x28} {
+	if got := px(); got != [3]uint8{0x14, 0x14, 0x14} {
 		t.Fatalf("dark background %x", got)
 	}
 }
@@ -993,11 +993,11 @@ func TestABreadcrumbsLinkOpens(t *testing.T) {
 		"pages/p.md":   "- about [[Far]]\n\t- kid\n\t\t- leaf\n",
 		"pages/Far.md": "- far body\n",
 	})
-	h.editAt("leaf", 0)
+	h.editAt("kid", 0) // p › about Far › kid: three segments, none hidden
 	h.key(ui.Cmd, ui.KeyPeriod)
 	h.key(0, ui.KeyEscape)
 	h.key(0, ui.KeyEscape)
-	h.shown("Back to about Far", "Back to kid")
+	h.shown("Back to about Far")
 	box, _ := h.tt.Find("Back to about Far")
 	h.tt.ClickAt(box.X+box.W-4, box.Y+box.H/2) // "Far"
 	h.tt.Frame()

@@ -75,6 +75,38 @@ exact values.
   calendar to jump to any day; days with notes are marked.
 - "Today" (`g j` goes to journals) always returns to today.
 
+### 0.9 Revision 2.1 (2026-11-30): measured on Quiet by Lens. Wins over the rest of Section 0 where they differ.
+
+Dark theme, exact:
+
+| Token | Value |
+|---|---|
+| window, sidebar | `#141414` |
+| note | `#1C1C1C` |
+| raised (menu, palette, popover) | `#2C2C2E` |
+| text primary / secondary / tertiary | `#E8E8E8` / `#9A9A9D` / `#6E6E71` |
+| accent, caret, checked | `#3A85F7` |
+| link / link hover | `#5B9BD9` / `#7FB3E8` |
+| tag | `#34C796`, weight 500 at most |
+| selection | accent @ 28% |
+| editing wash, hover | white @ 6% |
+| chosen blocks | accent @ 18% |
+| sidebar chosen row | white @ 9%, label in text colour |
+| divider / border | white @ 8% / white @ 10% |
+| inline code | `#262626`, rim `#3A3A3C` |
+| highlight | `#4A3F00`, text stays primary |
+| doing / canceled | `#E0983A` / `#E24C5E` |
+
+Rules:
+- Bullets stay one shape at every depth (a hollow ring is reserved for "collapsed").
+- Previous/next day arrows, "Today" and the calendar belong to a day's own page, not to each day in the feed. The calendar opens from the date title or the header's calendar icon, anchored under what was clicked, and never covers the title.
+- Cmd+K palette: centered overlay, 560 wide, raised surface, radius 12; when the query is empty it lists "Recent"; each row has a 16px icon; footer hint "↑↓ to select, Enter to open" in caption style; task markers and priorities in result rows are drawn as in the outline, never as raw text.
+- Reference excerpts follow the outline's rendering rules (dimmed `[[ ]]`, tag and link colours, task boxes).
+- Slash menu: two labelled groups (Basic, Common), 32px rows with icon and label.
+- Breadcrumb: at most three segments shown, middle ones collapse to "…"; current segment in text colour, weight 500.
+- "More" menu holds only what Grove has: Add to favorites, Rename, Copy page as Markdown, Open in sidebar, Delete page, Keyboard shortcuts, Settings. No page-width, focus-mode, export or note-type items.
+- Sections 2 and 4 below still say 28/600 title, 18/600 day heading, 760 not centered, 240 sidebar, "no top bar": all void.
+
 ## 1. Feeling
 
 Grove should feel like writing in a quiet room with nothing between you and

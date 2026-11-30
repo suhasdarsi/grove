@@ -20,6 +20,7 @@ const (
 	palRow    = 28
 	palPages  = 8
 	palBlocks = 20
+	palHint   = "↑↓ to select, Enter to open" // DESIGN.md 0.9's footer
 )
 
 type palette struct {
@@ -245,7 +246,7 @@ func (a *app) paletteView(c *ui.Context) {
 		}
 		maxH := h * 0.6
 		top := max((h-maxH)/2-h*0.08, 24)
-		panel := ui.Column(c.Key("palette")).Absolute().Left((w-palWidth)/2).Top(top).Width(palWidth).MaxHeight(maxH).
+		panel := ui.Column(c.Key("palette")).Label("Search").Absolute().Left((w-palWidth)/2).Top(top).Width(palWidth).MaxHeight(maxH).
 			Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).Transition(popMotion)
 		panel.Children(func() {
 			ui.Row(c).Height(palInput).PaddingX(16).AlignItems(ui.Center).Shrink(0).Children(func() {
@@ -273,6 +274,8 @@ func (a *app) paletteView(c *ui.Context) {
 			})
 			ui.Box(c).Height(1).Shrink(0).Background(th.divider)
 			if len(pl.items) == 0 {
+				tsUI.on(ui.Text(c.Key("none"), pick(pl.query == "", "No recent pages", "No pages or blocks match"))).
+					TextColor(th.text3).Padding(14, 16)
 				return
 			}
 			ui.Scroll(c.Key("results")).Shrink(1).Children(func() {
@@ -282,6 +285,8 @@ func (a *app) paletteView(c *ui.Context) {
 					}
 				})
 			})
+			ui.Box(c).Height(1).Shrink(0).Background(th.divider)
+			tsCaption.on(ui.Text(c.Key("hint"), palHint)).TextColor(th.text3).Padding(8, 16).Shrink(0)
 		})
 		if pl.done != 0 {
 			c.Invalidate()
@@ -297,22 +302,38 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 			TextColor(th.text3).Padding(pick(i == 0, float32(4), 12), 12, 4, 12)
 		return
 	}
-	r := ui.Row(c).Height(palRow).PaddingX(12).AlignItems(ui.Center).Radius(8).Gap(8).Transition(hoverMotion)
+	r := ui.Row(c).Height(palRow).MinWidth(0).ClipX().PaddingX(12).AlignItems(ui.Center).Radius(8).Gap(10).Transition(hoverMotion)
 	if i == pl.chosen || r.Hovered() {
 		r.Background(th.hover)
 	}
 	r.Children(func() {
+		name := "file-text"
+		switch {
+		case it.kind == palCreate:
+			name = "plus"
+		case it.kind == palBlock:
+			name = "text"
+		case it.p != nil && it.p.journal():
+			name = "calendar-days"
+		}
+		iconEl(c, name, th.text2)
 		switch it.kind {
 		case palCreate:
 			ui.RichText(c,
 				ui.Span{Text: "Create page ", Color: th.text2},
 				ui.Span{Text: it.name, Color: th.text, Weight: 500},
-			).FontSize(tsUI.size).LineHeight(tsUI.lh()).NoWrap().Ellipsis("…").Grow(1)
-		default:
-			ui.RichText(c, matchSpans(it.name, it.match, th)...).FontSize(tsUI.size).LineHeight(tsUI.lh()).NoWrap().Ellipsis("…").Grow(1)
-			if it.kind == palBlock {
-				tsCaption.on(ui.Text(c, it.p.name)).TextColor(th.text3).NoWrap().Ellipsis("…").MaxWidth(160).Shrink(0)
+			).FontSize(tsUI.size).LineHeight(tsUI.lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		case palBlock: // as the outline draws it: the task box, chips, colors
+			lh := tsUI.line
+			if m := marker(it.name); m != "" {
+				ui.Box(c.Key("task")).Size(taskBox, lh).Shrink(0).Label(m).
+					Draw(func(p *ui.Painter, rc ui.Rect) { drawTaskBox(p, rc, lh, m, th) })
 			}
+			runs := restRuns(it.name, th, a.g.resolve)
+			ui.RichText(c, matchRuns(runs, it.match, th)...).FontSize(tsUI.size).LineHeight(tsUI.lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			tsCaption.on(ui.Text(c, it.p.name)).TextColor(th.text3).SingleLine().MaxWidth(160).Shrink(0)
+		default:
+			ui.RichText(c, matchSpans(it.name, it.match, th)...).FontSize(tsUI.size).LineHeight(tsUI.lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 		}
 	})
 	if r.Clicked() {
@@ -320,6 +341,37 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 		pl.done = 1
 		c.Invalidate()
 	}
+}
+
+// matchRuns is a block's runs at rest with the source runes at match
+// in accent at 600, where a run shows its source as written.
+func matchRuns(runs []run, match []int, th *theme) []ui.Span {
+	at := map[int]bool{}
+	for _, m := range match {
+		at[m] = true
+	}
+	var out []ui.Span
+	for _, r := range runs {
+		text := []rune(r.span.Text)
+		if len(match) == 0 || len(text) != r.src1-r.src0 {
+			out = append(out, r.span)
+			continue
+		}
+		from := 0
+		for k := 1; k <= len(text); k++ {
+			if k < len(text) && at[r.src0+k] == at[r.src0+from] {
+				continue
+			}
+			sp := r.span
+			sp.Text = string(text[from:k])
+			if at[r.src0+from] {
+				sp.Color, sp.Weight = th.accent, 600
+			}
+			out = append(out, sp)
+			from = k
+		}
+	}
+	return out
 }
 
 // matchSpans draws s with the runes at match bold in accent.
