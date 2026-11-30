@@ -4,6 +4,26 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-11-30
+
+### Added
+
+- **Getting started page.** A new, empty folder gets an ordinary page of
+  tasks that teach the basics; it opens on the launch that created it. It is
+  never written into a folder that already has pages, and a deleted copy
+  never comes back.
+- **Font settings.** A text weight from 100 to 800 that moves all of Grove's
+  text together, and six options with live samples: coding ligatures,
+  duospace, narrow spaces, small arrows, single-story a and slashed zero.
+
+### Changed
+
+- **Paper Mono is the only typeface**, for interface, notes and code,
+  replacing Inter and JetBrains Mono. Body text is 15/24 and headings are
+  tracked slightly tighter.
+- Search, menus, settings, shortcuts and completion lists are drawn in the
+  same typeface as the rest of the app (they had used the system font).
+
 ## [0.1.1] - 2026-11-30
 
 ### Changed
@@ -66,5 +86,6 @@ First public release.
   Org-mode files.
 - Reloading after an outside change waits until the window next draws.
 
+[0.2.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.2.0
 [0.1.1]: https://github.com/suhasdarsi/grove/releases/tag/v0.1.1
 [0.1.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.1.0

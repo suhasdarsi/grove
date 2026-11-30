@@ -12,7 +12,7 @@ cgo.
 ![Grove in light mode](docs/shots/real-window-light-1440.png)
 ![Grove in dark mode](docs/shots/real-window-dark-1440.png)
 
-> **Status: 0.1.x, early.** Developed and tested on macOS (Apple silicon).
+> **Status: 0.2.x, early.** Developed and tested on macOS (Apple silicon).
 > The app is not signed or notarized. Keep a backup of any notes you point it
 > at. See [CHANGELOG.md](CHANGELOG.md) for what is in and what is not.
 
@@ -32,7 +32,8 @@ cgo.
   you did not edit is never rewritten; editing one block changes only that
   block's lines. Writes are atomic, and files changed by another app are
   reloaded rather than overwritten.
-- **Light and dark themes**, following the system.
+- **Light and dark themes**, following the system, set in one typeface
+  (Paper Mono) with adjustable weight and font options in Settings.
 
 ## Install a release
 
