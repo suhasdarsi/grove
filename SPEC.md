@@ -165,3 +165,44 @@ graph view, flashcards.
   and asserts on both what is shown and the file written.
 - `go vet ./...` clean; `gofmt`; no dependency added without a reason in the
   commit message.
+
+## Updates (added 2026-11-30, owner request)
+
+The owner: "add update feature in the app itself, can't ask the user to keep
+going to GitHub and install".
+
+**Checking.** Grove asks GitHub for the latest release of
+`suhasdarsi/grove` (`/releases/latest`) a few seconds after launch, at most
+once every 24 hours, and whenever "Check for updates" is pressed in Settings.
+The request carries nothing about the user or their notes: no identifiers,
+only a `Grove/<version>` user agent. A Settings switch, "Check for updates
+automatically" (on by default), turns the background check off; the manual
+button always works. A failed or offline check is silent in the background
+and says "Couldn't check for updates" only when the user pressed the button.
+Pre-releases and drafts are ignored. Versions compare as numbers
+(0.10.0 is newer than 0.9.0).
+
+**Telling.** When a newer version exists, one quiet row appears at the
+bottom of the sidebar, "Update to 0.3.0", and the same in Settings beside
+the current version, with the release's notes a click away. Nothing pops
+up, nothing interrupts typing, and nothing downloads until the user asks.
+
+**Installing.** On click: save everything; download the release's
+`grove-<version>-arm64.dmg` and its `checksums.txt` over HTTPS from GitHub
+only; refuse unless the dmg's SHA-256 matches; mount it read-only; copy the
+new Grove.app beside the running one on the same volume; swap them by
+rename so that there is never a moment without a whole app at the path;
+relaunch; remove the old copy and the download. Progress shows in the row
+("Downloading… 42%", "Restart to update"). Any failure leaves the installed
+app exactly as it was and says what went wrong in one line.
+
+**When it can't.** If Grove is running from a read-only place (the dmg
+itself, a translocated copy, a folder it cannot write to), the row opens
+the release page in the browser instead and says to drag Grove to
+Applications. Grove never asks for an administrator password.
+
+**Never.** No update without the user's click. No download from any host
+but GitHub's. No install of a version that is not newer. No touching the
+graph folder. Tests never contact GitHub and never replace an app outside
+a temporary folder: the release address is overridable (`GROVE_UPDATE_URL`)
+and the tests serve a fake release locally.
