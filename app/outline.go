@@ -28,14 +28,16 @@ const (
 // its parent (nil at the top), its guide pieces per ancestor level, and
 // whether it shows children.
 type row struct {
-	b      *core.Block
-	depth  int
-	parent *core.Block
-	guides []uint8
-	open   bool
-	p      *pageState // the page the block is on
-	ref    bool       // under the page's references: drawn small
-	title  bool       // the zoomed-in block, drawn as the title
+	b           *core.Block
+	depth       int
+	parent      *core.Block
+	guides      []uint8
+	open        bool
+	p           *pageState // the page the block is on
+	ref         bool       // under the page's references: drawn small
+	title       bool       // the zoomed-in block, drawn as the title
+	carryParent bool       // a normal block with carried tasks among its visible children
+	projected   bool       // a carried occurrence, outside the editable row index
 }
 
 // font is the size and line height a row's text is drawn at: 15 in the
@@ -549,24 +551,76 @@ func (a *app) flatten() {
 	a.rowOf = make(map[*core.Block]int, len(a.rowOf))
 	var pg *pageState
 	inRefs := false
+	var parentBlock *core.Block
+	var carried []row
+	if a.sheet == &a.note {
+		day := a.shown
+		if a.journal && len(a.days) != 0 {
+			day = a.days[0]
+		}
+		if carried = a.dailyCarry(day); len(carried) != 0 {
+			parentBlock = dailyParent(day)
+		}
+	}
+	carryRoots := make(map[*core.Block]bool, len(carried))
+	for _, r := range carried {
+		carryRoots[r.b] = true
+	}
+	var covered map[*core.Block]bool
+	if parentBlock != nil {
+		covered = make(map[*core.Block]bool, len(carried))
+		for _, r := range carried {
+			covered[r.b] = true
+			walk(r.b.Children, func(b *core.Block) { covered[b] = true })
+		}
+	}
+	var skipRefs map[*core.Block]bool
+	guides := func(prefix []uint8, depth int, last bool) (own, desc []uint8) {
+		if depth == 0 {
+			return prefix, prefix
+		}
+		own = append(append([]uint8(nil), prefix...), pick(last, guideEnd, guideFull))
+		desc = append(append([]uint8(nil), prefix...), pick(last, guideNone, guideFull))
+		return own, desc
+	}
+	var project func(r row, depth int, prefix []uint8, last bool)
+	project = func(r row, depth int, prefix []uint8, last bool) {
+		children := make([]*core.Block, 0, len(r.b.Children))
+		for _, b := range r.b.Children {
+			if !b.Pre && !carryRoots[b] {
+				children = append(children, b)
+			}
+		}
+		own, desc := guides(prefix, depth, last)
+		r.depth, r.guides = depth, own
+		r.open = len(children) != 0 && !r.b.Collapsed
+		a.items = append(a.items, item{kind: itemProjection, projection: r})
+		if r.open {
+			for i, b := range children {
+				project(row{b: b, p: r.p, ref: true, projected: true}, depth+1, desc, i == len(children)-1)
+			}
+		}
+	}
 	var walk func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8)
 	walk = func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8) {
+		hasCarry := parent != nil && parent == parentBlock
 		for i, b := range bs {
-			if _, dup := a.rowOf[b]; b.Pre || dup {
+			if _, dup := a.rowOf[b]; b.Pre || dup || skipRefs[b] {
 				continue
 			}
-			own, desc := prefix, prefix
-			if depth > 0 {
-				last := i == len(bs)-1
-				own = append(append([]uint8(nil), prefix...), pick(last, guideEnd, guideFull))
-				desc = append(append([]uint8(nil), prefix...), pick(last, guideNone, guideFull))
-			}
-			open := len(b.Children) > 0 && (!b.Collapsed || b == a.zoom)
+			own, desc := guides(prefix, depth, i == len(bs)-1 && !hasCarry)
+			carryParent := b == parentBlock
+			open := (len(b.Children) > 0 || carryParent) && (!b.Collapsed || b == a.zoom)
 			a.rowOf[b] = len(a.rows)
 			a.items = append(a.items, item{kind: itemRow, p: pg, row: len(a.rows)})
-			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs})
+			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs, carryParent: carryParent})
 			if open {
 				walk(b.Children, b, depth+1, desc)
+			}
+		}
+		if hasCarry {
+			for i, r := range carried {
+				project(r, depth, prefix, i == len(carried)-1)
 			}
 		}
 	}
@@ -576,26 +630,6 @@ func (a *app) flatten() {
 		walk(bs, nil, 0, nil)
 		if len(a.rows) == n {
 			a.items = append(a.items, item{kind: itemEmpty, p: p})
-		}
-	}
-	appendDaily := func(day *pageState) {
-		if !a.dailyVisible(day) {
-			return
-		}
-		a.items = append(a.items, item{kind: itemDaily, p: day, row: dailyHeading})
-		for _, group := range a.dailyOutline(day) {
-			if group.heading != dailyOther {
-				a.items = append(a.items, item{kind: itemDaily, p: day, row: group.heading})
-			}
-			inRefs = true
-			for _, id := range group.ids {
-				var block *core.Block
-				pg, block = a.g.block(id)
-				if block != nil {
-					walk([]*core.Block{block}, nil, 0, nil)
-				}
-			}
-			inRefs = false
 		}
 	}
 	switch {
@@ -614,21 +648,24 @@ func (a *app) flatten() {
 		for _, d := range a.days {
 			a.items = append(a.items, item{kind: itemDay, p: d})
 			page(d, d.doc.Blocks)
-			appendDaily(d)
 			inRefs = true
-			a.references(d, loaded, func(_ int, g refGroup) {
+			if d == a.days[0] {
+				skipRefs = covered
+			}
+			a.references(d, loaded, skipRefs, func(_ int, g refGroup) {
 				a.items = append(a.items, item{kind: itemRefPage, p: g.p})
 				pg = g.p
 				walk(g.blocks, nil, 0, nil)
 			})
 			inRefs = false
+			skipRefs = nil
 		}
 	default:
 		a.items = append(a.items, item{kind: itemHeader, p: a.shown})
 		page(a.shown, a.shown.doc.Blocks)
-		appendDaily(a.shown)
 		inRefs = true
-		a.references(a.shown, nil, func(section int, g refGroup) {
+		skipRefs = covered
+		a.references(a.shown, nil, skipRefs, func(section int, g refGroup) {
 			a.items = append(a.items, item{kind: itemRefPage, p: g.p, row: section})
 			pg = g.p
 			walk(g.blocks, nil, 0, nil)
@@ -640,14 +677,15 @@ func (a *app) flatten() {
 // properties, or the breadcrumb), a day's heading in the journal, a row,
 // or the invitation to write on a page with no blocks.
 type item struct {
-	kind uint8
-	p    *pageState
-	row  int // itemRow: the index in a.rows; see the kinds
+	kind       uint8
+	p          *pageState
+	row        int // itemRow: the index in a.rows; see the kinds
+	projection row // itemProjection: an occurrence of a carried block
 }
 
 const (
 	itemHeader = iota
-	itemDaily
+	itemProjection
 	itemDay
 	itemRow
 	itemEmpty
@@ -1059,14 +1097,14 @@ func (a *app) onKey(k ui.TextKey) bool {
 		return true
 	case k.Key == ui.KeyUp && k.Mods == cmd:
 		sync()
-		if len(b.Children) > 0 && !b.Collapsed {
-			a.toggleLater(a.cur, b, a.now)
+		if (len(b.Children) > 0 || r.carryParent) && !b.Collapsed {
+			a.toggleLater(a.cur, b, a.now, r.carryParent)
 		}
 		return true
 	case k.Key == ui.KeyDown && k.Mods == cmd:
 		sync()
 		if b.Collapsed {
-			a.toggleLater(a.cur, b, a.now)
+			a.toggleLater(a.cur, b, a.now, r.carryParent)
 		}
 		return true
 	case k.Key == ui.KeyO && k.Mods == cmd: // Logseq's follow link under cursor

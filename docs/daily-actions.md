@@ -1,12 +1,11 @@
 # Daily actions with Codex
 
-Open Journals or today's journal page to see **Action items**. An open task
-appears when its due date has passed or is today, or when it was captured
+Open Journals or today's journal page. An open task appears when its due date has passed or is today, or when it was captured
 today. A task written in today's journal already counts as captured today.
-Tasks written in the journal stay in place. Action items from other
-pages appear as normal outline rows. Their existing checkbox changes the
-original task and supports Undo. Click a block's bullet to open the
-focused outline. Today uses the computer's local date.
+Tasks written in Today stay in place. Tasks carried from other pages appear
+under a regular `[[Action Item]]` outline block, with their nested notes.
+Their checkbox changes the original task and supports Undo. Click a carried
+row or its bullet to edit the task in the focused outline. Today uses the computer's local date.
 
 Use ordinary Markdown block properties for dates, with the ISO form
 YYYY-MM-DD. For example:
@@ -49,8 +48,8 @@ stops further imports. It leaves already captured tasks in the graph.
 
 Today shows up to three suggestions, ordered by task priority and due
 date, with source order breaking ties. Suggestions and replies appear
-as ordinary nested blocks. Outstanding Codex review requests have their
-own count.
+as ordinary nested blocks. Outstanding Codex review requests stay in
+the corresponding task's subtree.
 
 Choose **More → Suggest actions** from Today to share excerpts from up
 to three eligible tasks with Codex. Grove saves the plans by task and

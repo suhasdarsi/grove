@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"grove/core"
 )
 
@@ -113,7 +115,7 @@ func TestDailyCaptureSurvivesRefreshRestartAndRollover(t *testing.T) {
 	}
 }
 
-func TestDailyShowsBothGroupsCapsSuggestionsAndKeepsPendingReview(t *testing.T) {
+func TestDailyCapsSuggestionsAndKeepsPendingReviewInItsTask(t *testing.T) {
 	h := dailyHarness(t, map[string]string{"pages/Planning.md": "- TODO Draft the roadmap\n  due:: 2026-11-28\n" +
 		"- TODO Figure out the event\n  due:: 2026-11-29\n" +
 		"- TODO Compare agenda options\n  due:: 2026-11-30\n" +
@@ -128,23 +130,25 @@ func TestDailyShowsBothGroupsCapsSuggestionsAndKeepsPendingReview(t *testing.T) 
 	if len(tasks) != 3 || tasks[0].Title != "Draft an urgent briefing" {
 		t.Fatalf("ranking: %+v", tasks)
 	}
-	h.shown("Action items", "Agent can handle", "Needs your review")
-
+	h.notShown("Action items", "Needs your review (")
 	fourth := s.items[3]
-	r := s.record(fourth.ID)
-	r.Job = &dailyJob{ID: newUUID(), Parent: fourth.ID, State: "Needs your review", Text: "Which option should the briefing recommend?", Delivered: true}
-	h.a.version++
-	h.tt.Frame()
-	h.shown("Needs your review (1 pending)")
-	if len(s.suggestions()) != 3 {
-		t.Fatal("pending review counts against the suggestion cap")
-	}
-	if err := h.tt.Click("Needs your review (1 pending)"); err != nil {
+	p, b := h.a.g.block(fourth.ID)
+	if err := core.ApplyOps(p.doc, []core.Op{{Op: "set_content", At: p.doc.PathOf(b), Content: "DONE " + fourth.Title}}); err != nil {
 		t.Fatal(err)
 	}
+	instruction := core.AppendBlock(p.doc, b, "@agent Help me decide")
+	question := "Which option should the briefing recommend?"
+	core.AppendBlock(p.doc, instruction, question)
+	s.record(fourth.ID).Job = &dailyJob{ID: newUUID(), Parent: fourth.ID, State: "Needs your review", Text: question, Delivered: true}
+	h.a.dailyEdit(p)
 	h.tt.Frame()
-	if !s.ReviewClosed || len(s.reviewIDs()) != 1 {
-		t.Fatal("collapse discarded the pending request")
+	task, taskOK := h.tt.Find(fourth.Title)
+	detail, detailOK := h.tt.Find(question)
+	if !taskOK || !detailOK || detail.X <= task.X || detail.Y <= task.Y {
+		t.Fatalf("pending review is not nested beneath the carried task: task %v, question %v", task, detail)
+	}
+	if len(s.suggestions()) != 3 {
+		t.Fatal("pending review counts against the suggestion cap")
 	}
 	h.a.dismissDaily(tasks[0])
 	h.tt.Frame()
@@ -171,4 +175,116 @@ func TestDailyImportedTextDoesNotStartCodex(t *testing.T) {
 	if got := h.a.daily.suggestions(); len(got) != 1 || got[0].Group != "review" {
 		t.Fatalf("imported task did not remain in review: %+v", got)
 	}
+}
+
+func TestDailyProjectionPreservesTheEarlierJournalTask(t *testing.T) {
+	const yesterday = "journals/2026_11_30.md"
+	const today = "journals/2026_12_01.md"
+	const title = "Draft yesterday's agenda"
+	const child = "Yesterday's detail"
+	h := dailyHarness(t, map[string]string{
+		today:     "- Today's own note\n",
+		yesterday: "- TODO " + title + "\n  due:: 2026-11-30\n  - " + child + "\n",
+	})
+	h.a.show(place{journal: true})
+	h.tt.SetSize(1360, 900)
+	h.tt.Frame()
+
+	rows := func() ui.Rect {
+		t.Helper()
+		day, ok := h.tt.Find("Nov 30th, 2026")
+		if !ok {
+			t.Fatal("yesterday's heading is missing")
+		}
+		var projected, original, detail ui.Rect
+		for _, n := range h.tt.AccessAll() {
+			if n.Name == child && n.Bounds.Y > day.Y {
+				detail = n.Bounds
+			}
+			if n.Name != title {
+				continue
+			}
+			if n.Bounds.Y < day.Y {
+				projected = n.Bounds
+			} else {
+				original = n.Bounds
+			}
+		}
+		if projected.W == 0 || original.W == 0 {
+			t.Fatalf("task must appear in both days: projected %v, original %v", projected, original)
+		}
+		if detail.W == 0 || detail.Y <= original.Y {
+			t.Fatalf("the original lost its child: detail %v, task %v", detail, original)
+		}
+		return projected
+	}
+	checkSaved := func(marker string) {
+		t.Helper()
+		h.a.flushNow()
+		for _, rel := range []string{yesterday, today} {
+			data, err := os.ReadFile(filepath.Join(h.a.dir, rel))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rel == yesterday && (strings.Count(string(data), "- "+marker+" "+title) != 1 || !strings.Contains(string(data), child)) ||
+				rel == today && (strings.Contains(string(data), title) || strings.Count(string(data), "- "+dailyParentLink) != 1) {
+				t.Fatalf("%s after %s: %q", rel, marker, data)
+			}
+		}
+	}
+
+	task := rows()
+	parent := dailyParent(h.a.days[0])
+	if parent == nil || parent.Content != dailyParentLink || h.a.rows[h.a.rowOf[parent]].projected {
+		t.Fatal("the carried tasks have no normal linked parent block")
+	}
+	parentText, ok := h.tt.Find(dailyParentLink)
+	if !ok || parentText.Y >= task.Y || parentText.X >= task.X {
+		t.Fatalf("carried task is not indented beneath its parent: parent %v, task %v", parentText, task)
+	}
+	var box ui.Rect
+	for _, n := range h.tt.AccessAll() {
+		if n.Name == "TODO" && n.Bounds.Y == task.Y {
+			box = n.Bounds
+		}
+	}
+	if box.W == 0 {
+		t.Fatalf("no checkbox beside projected task at %v", task)
+	}
+	h.tt.ClickAt(box.X+8, box.Y+box.H/2)
+	h.tt.Frame()
+	checkSaved("DONE")
+	h.key(ui.Cmd, ui.KeyZ)
+	h.tt.Frame()
+	checkSaved("TODO")
+
+	task = rows()
+	parent = dailyParent(h.a.days[0])
+	parentText, _ = h.tt.Find(dailyParentLink)
+	arrowX := parentText.X - bulletW - bulletGap - arrowW/2
+	arrowY := parentText.Y + parentText.H/2
+	h.tt.ClickAt(arrowX, arrowY)
+	h.tt.Advance(collapseFor)
+	if !parent.Collapsed || strings.Count(strings.Join(h.tt.Texts(), "\n"), title) != 1 {
+		t.Fatalf("collapse should hide only the carried rows: %q", h.tt.Texts())
+	}
+	h.tt.ClickAt(arrowX, arrowY)
+	h.tt.Frame()
+	task = rows()
+	h.tt.ClickAt(task.X+8, task.Y+task.H/2)
+	h.tt.Frame()
+	if h.a.shown.rel != yesterday || h.a.zoom == nil || h.a.zoom.Content != "TODO "+title {
+		t.Fatalf("projection did not focus the canonical task: page %s, block %v", h.a.shown.rel, h.a.zoom)
+	}
+	h.shown(child)
+}
+
+func TestDailyLocalTasksAloneDoNotShowActionItemsHeading(t *testing.T) {
+	h := dailyHarness(t, map[string]string{
+		"journals/2026_12_01.md": "- TODO Today's own task\n",
+	})
+	h.a.show(place{journal: true})
+	h.tt.Frame()
+	h.shown("Today's own task")
+	h.notShown("Action items", "Action Item")
 }

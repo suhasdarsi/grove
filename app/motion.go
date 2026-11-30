@@ -46,13 +46,14 @@ type rowAnim struct {
 }
 
 type toggle struct {
-	p  *pageState
-	b  *core.Block
-	at time.Time
+	p       *pageState
+	b       *core.Block
+	at      time.Time
+	carried bool
 }
 
 // toggleLater opens or closes b, animating the rows under it.
-func (a *app) toggleLater(p *pageState, b *core.Block, now time.Time) {
+func (a *app) toggleLater(p *pageState, b *core.Block, now time.Time, carried bool) {
 	if a.toggle != nil { // one still closing: finish it first
 		t := a.toggle
 		t.at = now
@@ -79,7 +80,7 @@ func (a *app) toggleLater(p *pageState, b *core.Block, now time.Time) {
 	if closing {
 		at = now.Add(collapseFor)
 	}
-	a.toggle = &toggle{p, b, at}
+	a.toggle = &toggle{p, b, at, carried}
 	a.runToggle(now)
 }
 
@@ -110,8 +111,19 @@ func (a *app) runToggle(now time.Time) {
 	}
 	a.toggle = nil
 	if path := t.p.doc.PathOf(t.b); path != nil {
+		if a.cur != t.p && a.editing != nil {
+			a.syncText(a.text)
+			a.stopEditing()
+		}
 		a.cur = t.p
-		a.do(core.Op{Op: "toggle_collapse", At: path})
+		if t.carried && len(t.b.Children) == 0 {
+			a.change(func() error {
+				t.b.SetCollapsed(!t.b.Collapsed)
+				return nil
+			})
+		} else {
+			a.do(core.Op{Op: "toggle_collapse", At: path})
+		}
 	}
 }
 

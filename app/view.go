@@ -135,8 +135,8 @@ func (a *app) view(c *ui.Context) {
 // itemKey is what the list knows an item of the sheet by.
 func (a *app) itemKey(it item) any {
 	switch it.kind {
-	case itemDaily:
-		return [2]any{it.p.rel, it.row}
+	case itemProjection:
+		return [1]int{a.id(it.projection.b)}
 	case itemRow:
 		return a.id(a.rows[it.row].b)
 	case itemDay:
@@ -156,8 +156,8 @@ func (a *app) itemKey(it item) any {
 // itemView draws one list item inside the capped content column.
 func (a *app) itemView(c *ui.Context, i int, it item) {
 	switch it.kind {
-	case itemDaily:
-		a.dailyOutlineHeading(c, it.row)
+	case itemProjection:
+		a.rowView(c, it.projection, false)
 	case itemHeader:
 		a.header(c)
 	case itemDay:
@@ -169,7 +169,7 @@ func (a *app) itemView(c *ui.Context, i int, it item) {
 	case itemRefPage:
 		a.refPage(c, it.p)
 	default:
-		a.rowView(c, it.row)
+		a.rowView(c, a.rows[it.row], a.selected(it.row))
 	}
 }
 
@@ -202,7 +202,7 @@ func (a *app) pageProps(c *ui.Context) {
 		if len(pre.Properties) > 0 {
 			ui.Column(c).Padding(8, 0).Gap(2).Children(func() {
 				for i, kv := range pre.Properties {
-					a.propRow(c.Key(i), a.shown, pre, i, kv)
+					a.propRow(c.Key(i), a.shown, pre, i, kv, false)
 				}
 			})
 		}
@@ -333,12 +333,10 @@ func (a *app) emptyRow(c *ui.Context, p *pageState) {
 }
 
 // rowView draws one block (DESIGN.md section 3).
-func (a *app) rowView(c *ui.Context, i int) {
+func (a *app) rowView(c *ui.Context, r row, chosen bool) {
 	th := a.th
-	r := a.rows[i]
 	b := r.b
-	editing := a.editing == b && a.editIn == a.sheet
-	chosen := a.selected(i)
+	editing := !r.projected && a.editing == b && a.editIn == a.sheet
 	fs, lh := r.font()
 	if r.title {
 		a.titleRow(c, r, editing, chosen)
@@ -371,11 +369,13 @@ func (a *app) rowView(c *ui.Context, i int) {
 			p.Fill(ui.Rect{X: x - 0.5, Y: mid + 6, W: 1, H: rc.Y + rc.H - mid - 6}, guide, 0)
 		}
 	})
-	a.boxes[b] = line.Bounds()
+	if !r.projected {
+		a.boxes[b] = line.Bounds()
+	}
 	line.Children(func() {
 		// The collapse arrow: shown on a collapsed block, and on an open
 		// block with children while its row is hovered; never on a leaf.
-		hasKids := len(b.Children) > 0 && b != a.zoom
+		hasKids := (len(b.Children) > 0 || r.carryParent) && b != a.zoom
 		showArrow := hasKids && (b.Collapsed || hovered)
 		arrow := ui.Box(c.Key("arrow")).Size(arrowW, lh).Shrink(0)
 		if hasKids {
@@ -388,7 +388,7 @@ func (a *app) rowView(c *ui.Context, i int) {
 				drawIcon(p, rc, pick(collapsed, "chevron-right", "chevron-down"), 14, col)
 			})
 			if arrow.Clicked() {
-				a.toggleLater(r.p, b, a.now)
+				a.toggleLater(r.p, b, a.now, r.carryParent)
 				c.Invalidate()
 			}
 		}
@@ -407,7 +407,7 @@ func (a *app) rowView(c *ui.Context, i int) {
 			case hovered:
 				bulletColor = th.text2
 			}
-			ringed := b.Collapsed && len(b.Children) > 0 && b != a.zoom
+			ringed := b.Collapsed && hasKids
 			dot := ui.Box(c.Key("bullet")).Size(bulletW, lh).Shrink(0).Cursor(ui.CursorPointer).Label("Zoom in").
 				Draw(func(p *ui.Painter, rc ui.Rect) {
 					cx, cy := rc.X+bulletW/2, rc.Y+lh/2
@@ -432,18 +432,18 @@ func (a *app) rowView(c *ui.Context, i int) {
 				return
 			}
 			if m := marker(b.Content); m != "" {
-				a.checkbox(c, b, m, lh)
+				a.checkbox(c, r, m, lh)
 			}
 			props := shownProps(b)
 			if len(props) == 0 {
-				a.blockText(c, b, fs, lh)
+				a.blockText(c, r, fs, lh)
 				return
 			}
 			ui.Column(c.Key("body")).Grow(1).Children(func() {
-				a.blockText(c, b, fs, lh)
+				a.blockText(c, r, fs, lh)
 				ui.Column(c.Key("props")).Padding(2, 0, 2, 0).Gap(2).Children(func() {
 					for _, i := range props {
-						a.propRow(c.Key(i), r.p, b, i, b.Properties[i])
+						a.propRow(c.Key(i), r.p, b, i, b.Properties[i], r.projected)
 					}
 				})
 			})
@@ -453,26 +453,37 @@ func (a *app) rowView(c *ui.Context, i int) {
 
 // blockText is a block's text at rest; a click edits it at the caret. A
 // quote has a 2px divider bar at its left.
-func (a *app) blockText(c *ui.Context, b *core.Block, fs, lh float32) {
-	if _, _, ok := quoteAt(b.Content); ok {
+func (a *app) blockText(c *ui.Context, r row, fs, lh float32) {
+	if _, _, ok := quoteAt(r.b.Content); ok {
 		ui.Row(c.Key("quote")).Grow(1).Gap(10).AlignItems(ui.Stretch).Children(func() {
 			ui.Box(c).Width(2).Shrink(0).Background(a.th.divider)
-			a.restText(c, b, fs, lh)
+			a.restText(c, r, fs, lh)
 		})
 		return
 	}
-	a.restText(c, b, fs, lh)
+	a.restText(c, r, fs, lh)
 }
 
-func (a *app) restText(c *ui.Context, b *core.Block, fs, lh float32) {
+func (a *app) restText(c *ui.Context, r row, fs, lh float32) {
+	b := r.b
+	activate := func(at int) {
+		if r.projected {
+			a.goTo = &place{p: r.p, zoom: a.pathIn(r.p, b)}
+			c.Invalidate()
+		} else {
+			a.edit(b, at)
+		}
+	}
 	runs := restRuns(b.Content, a.th, a.g.resolve)
 	segs := codeSegments(runs)
 	if segs == nil {
-		text, at, clicked := a.linkText(c, "text", b, runs, fs, lh/fs)
+		text, at, clicked := a.linkText(c, "text", occurrence(b, r.projected), runs, fs, lh/fs)
 		text.Grow(1)
-		a.dragSelect(text, b)
+		if !r.projected {
+			a.dragSelect(text, b)
+		}
 		if clicked {
-			a.edit(b, at)
+			activate(at)
 		}
 		return
 	}
@@ -481,7 +492,7 @@ func (a *app) restText(c *ui.Context, b *core.Block, fs, lh float32) {
 	var els []ui.Element
 	ui.Column(c.Key("segments")).Grow(1).Gap(4).Children(func() {
 		for i, sg := range segs {
-			id := segID{b, i}
+			id := occurrence(segID{b, i}, r.projected)
 			var text ui.Element
 			var at int
 			var clicked bool
@@ -495,10 +506,13 @@ func (a *app) restText(c *ui.Context, b *core.Block, fs, lh float32) {
 			}
 			els = append(els, text)
 			if clicked {
-				a.edit(b, at)
+				activate(at)
 			}
 		}
 	})
+	if r.projected {
+		return
+	}
 	drag := els[0] // the part pressed, if any, chooses blocks as a single text does
 	for _, el := range els {
 		if _, _, ok := el.Dragged(); ok {
@@ -507,6 +521,14 @@ func (a *app) restText(c *ui.Context, b *core.Block, fs, lh float32) {
 		}
 	}
 	a.dragSelect(drag, b)
+}
+
+// The same source text can be visible in its original day and in Today.
+func occurrence(id any, projected bool) any {
+	if projected {
+		return [1]any{id}
+	}
+	return id
 }
 
 // codePanel is the panel a fenced code block is drawn on: the inline
@@ -597,16 +619,16 @@ func shownProps(b *core.Block) []int {
 // propRow is one property, page or block, at rest (DESIGN.md section 4:
 // 13px, key text/secondary, the value as text without brackets); clicking the
 // value edits its raw line.
-func (a *app) propRow(c *ui.Context, p *pageState, b *core.Block, i int, kv [2]string) {
-	if a.propEdit == i && a.propBlock == b && a.propIn == a.sheet {
+func (a *app) propRow(c *ui.Context, p *pageState, b *core.Block, i int, kv [2]string, projected bool) {
+	if !projected && a.propEdit == i && a.propBlock == b && a.propIn == a.sheet {
 		a.propInput(c)
 		return
 	}
 	ui.Row(c).Gap(8).Children(func() {
 		tsUI.on(ui.Text(c, kv[0])).TextColor(a.th.text2)
-		v, _, clicked := a.linkText(c, "value", propID{b, i}, propRuns(kv[1], a.th, a.g.resolve), tsUI.size, tsUI.lh())
+		v, _, clicked := a.linkText(c, "value", occurrence(propID{b, i}, projected), propRuns(kv[1], a.th, a.g.resolve), tsUI.size, tsUI.lh())
 		v.Grow(1)
-		if clicked {
+		if clicked && !projected {
 			a.editProp(p, b, i, kv)
 		}
 	})
@@ -785,14 +807,17 @@ type propID struct {
 
 // checkbox is Section 0's 17px task box, radius 5; clicking it marks the
 // task done, or, done, back to TODO.
-func (a *app) checkbox(c *ui.Context, b *core.Block, m string, lh float32) {
+func (a *app) checkbox(c *ui.Context, r row, m string, lh float32) {
+	b := r.b
 	th := a.th
 	box := ui.Box(c.Key("task")).Size(24, lh).Shrink(0).Cursor(ui.CursorPointer).Label(m).
 		Draw(func(p *ui.Painter, rc ui.Rect) { drawTaskBox(p, rc, lh, m, th) })
 	if box.Clicked() {
-		if p := a.pageOf(b); p != nil {
-			a.cur = p
+		if r.projected && a.editing != nil {
+			a.syncText(a.text)
+			a.stopEditing()
 		}
+		a.cur = r.p
 		next := "DONE"
 		if m == "DONE" {
 			next = "TODO"

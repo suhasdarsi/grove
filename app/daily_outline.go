@@ -1,89 +1,58 @@
 package main
 
 import (
-	"fmt"
 	"net/url"
-	"slices"
 
 	"github.com/egoist/mygo/ui"
+
+	"grove/core"
 )
 
-const (
-	dailyHeading = iota
-	dailyAgent
-	dailyReview
-	dailyOther
-)
+const dailyParentLink = "[[Action Item]]"
 
-type dailyGroup struct {
-	heading int
-	ids     []string
+// Locate an ordinary outline block, preferring a user-written link.
+// An edited generated parent keeps its carried rows by its stable ID.
+func dailyParent(day *pageState) *core.Block {
+	var linked, generated *core.Block
+	id := importedID("action-item-parent:" + day.date())
+	walk(day.doc.Blocks, func(b *core.Block) {
+		if linked == nil && !b.Pre && b.Content == dailyParentLink {
+			linked = b
+		}
+		if b.ID == id {
+			generated = b
+		}
+	})
+	if linked != nil {
+		return linked
+	}
+	return generated
 }
 
-// Today's own tasks stay where the user wrote them. Only tasks from
-// elsewhere enter this projection, and its rows point at the real blocks.
-func (a *app) dailyOutline(day *pageState) []dailyGroup {
+// Keep the actual tasks and their threads on their source pages. A pending
+// decision remains in view even when the corresponding task leaves the
+// ranked list of open work.
+func (a *app) dailyCarry(day *pageState) []row {
 	s := a.daily
-	reviews := s.reviewIDs()
-	groups := []dailyGroup{{heading: dailyAgent}, {heading: dailyReview}, {heading: dailyOther}}
-	seen := map[string]bool{}
-	add := func(id string, group int) {
-		if seen[id] {
-			return
-		}
-		seen[id] = true
+	if s == nil || day.date() != s.today || s.today == "" {
+		return nil
+	}
+	var carried []row
+	seen := map[*core.Block]bool{}
+	add := func(id string) {
 		p, b := a.g.block(id)
-		if b != nil && p != day {
-			g := &groups[group-dailyAgent]
-			g.ids = append(g.ids, id)
+		if b != nil && p != day && !seen[b] {
+			seen[b] = true
+			carried = append(carried, row{b: b, p: p, ref: true, projected: true})
 		}
 	}
-	if !s.ReviewClosed {
-		for _, id := range reviews {
-			add(id, dailyReview)
-		}
+	for _, id := range s.reviewIDs() {
+		add(id)
 	}
-	for _, t := range s.suggestions() {
-		add(t.ID, pick(t.Group == "agent", dailyAgent, dailyReview))
+	for _, task := range s.items {
+		add(task.ID)
 	}
-	for _, t := range s.items {
-		add(t.ID, dailyOther)
-	}
-	return slices.DeleteFunc(groups, func(g dailyGroup) bool {
-		return len(g.ids) == 0 && (g.heading != dailyReview || len(reviews) == 0)
-	})
-}
-
-func (a *app) dailyOutlineHeading(c *ui.Context, heading int) {
-	s, th := a.daily, a.th
-	name := "Action items"
-	switch heading {
-	case dailyAgent:
-		name = "Agent can handle"
-	case dailyReview:
-		name = "Needs your review"
-		if n := len(s.reviewIDs()); n != 0 {
-			name = fmt.Sprintf("%s (%d pending)", name, n)
-		}
-	}
-	ui.Column(c).Padding(headAbove-rowGap, a.gut, headBelow, a.gut).Children(func() {
-		t := tsH2.on(ui.Text(c, name)).TextColor(th.text)
-		if heading == dailyReview && len(s.reviewIDs()) > 0 {
-			t.Role(ui.RoleButton).Cursor(ui.CursorPointer)
-			if t.Clicked() {
-				a.queueDaily(c, func() {
-					s.ReviewClosed = !s.ReviewClosed
-					if err := s.persist(); err != nil {
-						a.notice = err.Error()
-					}
-					a.version++
-				})
-			}
-		}
-		if heading == dailyHeading && s.feedError != "" {
-			tsUI.on(ui.Text(c, s.feedError)).TextColor(th.canceledText)
-		}
-	})
+	return carried
 }
 
 func (a *app) dailyMenu(c *ui.Context, closeMenu func()) {

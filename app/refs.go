@@ -26,7 +26,7 @@ type refGroup struct {
 // On a day of the journal, skip holds the days loaded: a block is one row,
 // so one from a day shown stays in its day; and there are no unlinked
 // references.
-func (a *app) references(t *pageState, skip map[*pageState]bool, add func(section int, g refGroup)) {
+func (a *app) references(t *pageState, skip map[*pageState]bool, carried map[*core.Block]bool, add func(section int, g refGroup)) {
 	name := strings.ToLower(t.name)
 	a.refsGen = a.g.gen
 
@@ -37,7 +37,7 @@ func (a *app) references(t *pageState, skip map[*pageState]bool, add func(sectio
 		}
 	}
 	pages = a.withKept(pages)
-	groups, n := a.refGroups(t, pages, func(b *core.Block) bool {
+	groups, n := a.refGroups(t, pages, carried, func(b *core.Block) bool {
 		return refersTo(b.PageRefs, name)
 	})
 	if n > 0 || len(groups) > 0 {
@@ -54,7 +54,7 @@ func (a *app) references(t *pageState, skip map[*pageState]bool, add func(sectio
 		a.items = append(a.items, item{kind: itemUnlinked, p: t, row: -1})
 		return
 	}
-	groups, n = a.refGroups(t, a.withKept(a.mentioning(name)), func(b *core.Block) bool {
+	groups, n = a.refGroups(t, a.withKept(a.mentioning(name)), carried, func(b *core.Block) bool {
 		return !refersTo(b.PageRefs, name) && strings.Contains(strings.ToLower(b.Content), name)
 	})
 	a.items = append(a.items, item{kind: itemUnlinked, p: t, row: n})
@@ -66,7 +66,7 @@ func (a *app) references(t *pageState, skip map[*pageState]bool, add func(sectio
 // refGroups finds, on each page but the shown one, the blocks that match
 // (and the kept ones), not looking under a block found: it shows with
 // its children. n counts the matches.
-func (a *app) refGroups(t *pageState, pages []*pageState, match func(*core.Block) bool) (groups []refGroup, n int) {
+func (a *app) refGroups(t *pageState, pages []*pageState, carried map[*core.Block]bool, match func(*core.Block) bool) (groups []refGroup, n int) {
 	sortPages(pages)
 	for _, p := range pages {
 		if p == t {
@@ -76,7 +76,7 @@ func (a *app) refGroups(t *pageState, pages []*pageState, match func(*core.Block
 		var find func([]*core.Block)
 		find = func(blocks []*core.Block) {
 			for _, b := range blocks {
-				if b.Pre {
+				if b.Pre || carried[b] {
 					continue
 				}
 				m := match(b)

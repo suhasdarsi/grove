@@ -52,11 +52,10 @@ type dailyJob struct {
 }
 
 type dailyDisk struct {
-	Feed         string
-	ReviewClosed bool
-	PlanPending  *planBatch
-	Imported     map[string]bool
-	Records      map[string]*dailyRecord
+	Feed        string
+	PlanPending *planBatch
+	Imported    map[string]bool
+	Records     map[string]*dailyRecord
 }
 
 type dailyState struct {
@@ -480,6 +479,14 @@ func (a *app) refreshDaily(day string, checkFeed bool) {
 	if changed {
 		if err := s.persist(); err != nil {
 			a.notice = err.Error()
+		}
+	}
+	if len(a.dailyCarry(today)) != 0 && dailyParent(today) == nil {
+		if err := a.open(today); err != nil {
+			a.notice = "Could not open Today for carried tasks."
+		} else if dailyParent(today) == nil {
+			core.AppendBlock(today.doc, nil, dailyParentLink, [2]string{"id", importedID("action-item-parent:" + day)})
+			a.dailyEdit(today)
 		}
 	}
 	s.gen = a.g.gen

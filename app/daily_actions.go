@@ -364,11 +364,6 @@ func (a *app) deliverDaily(j *dailyJob) {
 	a.version++
 }
 
-func (a *app) dailyVisible(p *pageState) bool {
-	s := a.daily
-	return s != nil && a.sheet == &a.note && p.date() != "" && p.date() == s.today && (len(s.items) > 0 || len(s.statusIDs()) > 0 || s.feedError != "")
-}
-
 func (s *dailyState) statusIDs() []string {
 	var ids []string
 	for id, r := range s.Records {

@@ -99,7 +99,8 @@ func removeAt(s []*Block, i int) []*Block {
 	return append(s[:i:i], s[i+1:]...)
 }
 
-func setCollapsed(b *Block, val bool) {
+// SetCollapsed persists the fold state, including for blocks with projected children.
+func (b *Block) SetCollapsed(val bool) {
 	b.Collapsed = val
 	kept := make([][2]string, 0, len(b.Properties)+1)
 	for _, kv := range b.Properties {
@@ -145,7 +146,7 @@ func opIndent(doc *Document, at []int) error {
 	}
 	*siblings = removeAt(*siblings, idx)
 	if prev.Collapsed {
-		setCollapsed(prev, false)
+		prev.SetCollapsed(false)
 	}
 	prev.Children = append(prev.Children, block)
 	return nil
@@ -355,7 +356,7 @@ func opToggleCollapse(doc *Document, at []int) error {
 	if len(block.Children) == 0 {
 		return nil // nothing to hide
 	}
-	setCollapsed(block, !block.Collapsed)
+	block.SetCollapsed(!block.Collapsed)
 	return nil
 }
 

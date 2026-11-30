@@ -15,7 +15,7 @@ import (
 
 func TestDailyCodexPlanningPreservesTheOutlineAndCachesByContext(t *testing.T) {
 	h := dailyHarness(t, map[string]string{
-		"journals/2026_12_01.md": "- Notes from my morning walk\n- TODO Draft the team agenda\n  - Include the service rollout.\n",
+		"journals/2026_12_01.md": "- Notes from my morning walk\n- TODO Draft the team agenda\n  - Include the service rollout.\n- [[Action Item]]\n",
 		"pages/Launch.md":        "- TODO Publish launch notes\n  due:: 2026-12-01\n",
 	})
 	installDailyFeed(t, h, "Draft a partner update")
@@ -35,7 +35,7 @@ func TestDailyCodexPlanningPreservesTheOutlineAndCachesByContext(t *testing.T) {
 	h.click("Suggest actions")
 	h.tt.Frame()
 	finishFakePlanning(t, h)
-	h.shown("Notes from my morning walk", "Draft the team agenda", "Publish launch notes", "Needs your review")
+	h.shown("Notes from my morning walk", "Draft the team agenda", "Publish launch notes", "Action Item")
 	var local, external, imported dailyTask
 	for _, item := range s.suggestions() {
 		switch item.Title {
@@ -60,26 +60,38 @@ func TestDailyCodexPlanningPreservesTheOutlineAndCachesByContext(t *testing.T) {
 	}
 	p, b := a.g.block(local.ID)
 	ep, eb := a.g.block(external.ID)
-	if p.date() != todayDaily || a.rows[a.rowOf[b]].p != p || a.rows[a.rowOf[eb]].p != ep {
-		t.Fatal("rows do not point at the canonical outline blocks")
+	if p.date() != todayDaily || a.rows[a.rowOf[b]].p != p {
+		t.Fatal("the handwritten task is missing from the canonical outline")
+	}
+	parent := dailyParent(p)
+	if parent == nil || parent.ID != "" || parent != p.doc.Blocks[2] {
+		t.Fatal("the original Action Item link was not reused")
 	}
 	ordinary, projected := 0, 0
 	for _, r := range a.rows {
-		switch r.b {
-		case b:
+		if r.b == b {
 			if r.ref || r.depth != 0 {
 				t.Fatal("the handwritten task moved")
 			}
 			ordinary++
-		case eb:
-			if !r.ref || r.depth != 0 {
-				t.Fatal("the external task is not a normal reference row")
+		}
+	}
+	for _, it := range a.items {
+		if it.kind == itemProjection && it.projection.b == eb {
+			r := it.projection
+			if !r.ref || r.depth != 1 || r.p != ep {
+				t.Fatal("the external task is not a reference beneath Action Item")
 			}
 			projected++
 		}
 	}
 	if ordinary != 1 || projected != 1 {
 		t.Fatalf("duplicated task rows: %d local, %d projected", ordinary, projected)
+	}
+	review, ok := h.tt.Find(dailySuggestionText(external))
+	task, taskOK := h.tt.Find("Publish launch notes")
+	if !ok || !taskOK || review.X < task.X || review.Y <= task.Y {
+		t.Fatalf("review advice is not nested beneath the task: task %v, review %v", task, review)
 	}
 	checkbox := func(title string) ui.Rect {
 		row, ok := h.tt.Find(title)
