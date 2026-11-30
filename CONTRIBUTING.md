@@ -58,7 +58,7 @@ gofmt -l .                        # prints nothing
 go vet ./... && go vet -tags e2e ./e2e
 go test -count=1 ./...
 python3 verify/run.py             # "49 passed, 0 failed" or more
-CGO_ENABLED=0 go test -count=1 -tags e2e ./e2e -v   # if you touched app/ on macOS
+CGO_ENABLED=0 go test -count=1 -tags e2e ./e2e -v   # if you touched app/ on macOS; opens real windows (people only, see AGENTS.md)
 ```
 
 - Add a test that fails without your change. For a bug, reproduce it first.
