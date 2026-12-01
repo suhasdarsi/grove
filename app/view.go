@@ -596,9 +596,17 @@ func (a *app) restText(c *ui.Context, r row, fs, lh float32) {
 			a.edit(b, at)
 		}
 	}
+	if r.table != nil {
+		a.siblingTableText(c, r, fs, lh)
+		return
+	}
 	runs := a.noteRuns(b)
 	segs := codeSegments(runs)
 	if segs == nil {
+		if tables := parseTables(b.Content); tables != nil {
+			a.tableText(c, r, tables, fs, lh, activate)
+			return
+		}
 		text, at, clicked := a.linkText(c, "text", occurrence(b, r.projected), runs, fs, lh/fs)
 		text.Grow(1)
 		if tip := a.turnTooltip(b); tip != "" {

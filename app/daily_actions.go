@@ -558,10 +558,15 @@ func withinBlock(p *pageState, parent, child *core.Block) bool {
 
 func appendDraft(p *pageState, parent *core.Block, id, prefix, text string) {
 	head, rest, _ := strings.Cut(text, "\n")
+	parts := draftParts(rest)
+	if tableAt(strings.Split(text, "\n"), 0) > 0 { // a reply that opens with a table
+		head, parts = "", draftParts(text)
+	}
 	reply := core.AppendBlock(p.doc, parent, prefix+head, [2]string{"id", id})
-	for _, line := range strings.Split(rest, "\n") {
-		if strings.TrimSpace(line) != "" {
-			core.AppendBlock(p.doc, reply, line)
+	for _, part := range parts {
+		b := core.AppendBlock(p.doc, reply, part)
+		if strings.Contains(part, "\n") { // a table: one block, its lines kept
+			_ = core.ApplyOps(p.doc, []core.Op{{Op: "set_content", At: p.doc.PathOf(b), Content: part}})
 		}
 	}
 }
