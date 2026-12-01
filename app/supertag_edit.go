@@ -303,7 +303,9 @@ func (a *app) supertagDefinitionSheet(p *pageState) *sheet {
 	return nil
 }
 
-func (a *app) setSupertagColor(p *pageState, teal bool) {
+// setSupertagColor saves color, a tagPalette name, on p's definition, or
+// clears it for "".
+func (a *app) setSupertagColor(p *pageState, color string) {
 	a.finishSupertagEdit(true)
 	if a.editing != nil {
 		restore := a.use(a.editIn)
@@ -319,7 +321,7 @@ func (a *app) setSupertagColor(p *pageState, teal bool) {
 	a.cur = p
 	a.change(func() error {
 		template := templateBlock(p)
-		if teal {
+		if color != "" {
 			var err error
 			template, err = ensureSupertagTemplate(p)
 			if err != nil {
@@ -336,10 +338,10 @@ func (a *app) setSupertagColor(p *pageState, teal bool) {
 				break
 			}
 		}
-		if !teal && i == len(template.Properties) {
+		if color == "" && i == len(template.Properties) {
 			return nil
 		}
-		content := pick(teal, supertagColorProperty+":: teal", "")
+		content := pick(color != "", supertagColorProperty+":: "+color, "")
 		return core.ApplyOps(p.doc, []core.Op{{Op: "set_property", At: p.doc.PathOf(template), Offset: i, Content: content}})
 	})
 }
@@ -360,16 +362,15 @@ func (a *app) supertagDefinition(c *ui.Context, e paneEntry) {
 			}
 		})
 		tsTitle.on(ui.Text(c, "#"+name)).TextColor(th.text).SingleLine().Shrink(1)
-		ui.Row(c.Key("tag color")).AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Row(c.Key("tag color")).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
 			tsUI.on(ui.Text(c, "Color")).TextColor(th.text2)
-			teal := supertagIsTeal(e.p)
-			if a.tagButton(c, "default color", "Default", !teal) && teal {
-				a.setSupertagColor(e.p, false)
-				c.Invalidate()
-			}
-			if a.tagButton(c, "teal color", "Teal", teal) && !teal {
-				a.setSupertagColor(e.p, true)
-				c.Invalidate()
+			current := supertagColor(e.p)
+			for _, name := range append([]string{""}, tagPalette...) {
+				label := tagColorLabel(name)
+				if a.tagButton(c, "color "+label, label, current == name) && current != name {
+					a.setSupertagColor(e.p, name)
+					c.Invalidate()
+				}
 			}
 		})
 		tsCaption.on(ui.Text(c, "Defaults apply when this tag is added to a block. Existing blocks keep their values.")).TextColor(th.text2)
@@ -429,4 +430,12 @@ func supertagMarkdown(name string) string {
 		return "#[[" + name + "]]"
 	}
 	return "#" + name
+}
+
+// tagColorLabel is a palette name as the picker shows it: "Default" for "".
+func tagColorLabel(name string) string {
+	if name == "" {
+		return "Default"
+	}
+	return strings.ToUpper(name[:1]) + name[1:]
 }

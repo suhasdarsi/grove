@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -97,16 +98,25 @@ func supertagSpan(text string, th *theme) ui.Span {
 
 const supertagColorProperty = "supertag-color"
 
-func supertagIsTeal(p *pageState) bool {
+// supertagColor is the palette name saved on p's definition, or "" for the
+// default green (an unknown name reads as the default).
+func supertagColor(p *pageState) string {
 	template := templateBlock(p)
-	return template != nil && property(template, supertagColorProperty) == "teal"
+	if template == nil {
+		return ""
+	}
+	name := strings.ToLower(strings.TrimSpace(property(template, supertagColorProperty)))
+	if !slices.Contains(tagPalette, name) {
+		return ""
+	}
+	return name
 }
 
 func (g *graph) supertagChip(name string, th *theme) ui.Span {
 	name = g.supertagName(name)
 	span := supertagSpan("#"+name, th)
-	if supertagIsTeal(g.find(name)) {
-		span.Color, span.Background = th.tagTeal, th.tagTealBg
+	if color, ok := th.tagColors[supertagColor(g.find(name))]; ok {
+		span.Color, span.Background = color.fg, color.bg
 	}
 	return span
 }
