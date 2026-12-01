@@ -6,6 +6,30 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
+## [0.10.3] - 2026-12-01
+
+### Added
+
+- **Catch up on Today.** Today's journal opens with a short, collapsible
+  Catch up section above the outline: failed runs, work ready for review,
+  overdue and due-today tasks, then finished agent work, with a link to
+  the rest on the Board. The day's outline below is unchanged.
+- **Tables.** A Markdown table in a block draws as a quiet table. Click a
+  cell to edit the Markdown. Agent replies keep a table in one block, and
+  tables from older replies, saved a row per block, draw as one table.
+- **Paste images.** Pasting a screenshot, a copied image file or an image
+  path attaches the image under the block and sends it with an agent
+  request. WebP and GIF are accepted.
+- **Agent settings.** Every agent, including the built-in `@agent`, can
+  have its name, description, avatar (an emoji or an image) and reasoning
+  level changed. The built-in agent can also choose its model.
+
+### Changed
+
+- An agent asked to change Grove itself now says plainly that it cannot,
+  instead of asking for more material.
+- **New agent** is an outlined button.
+
 ## [0.10.2] - 2026-12-01
 
 ### Changed

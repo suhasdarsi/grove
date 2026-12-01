@@ -377,6 +377,189 @@ The picker is the same row of buttons in the definition pane: Default, then the 
 
 **Captions (ruling on 0.12).** Captions are `text/secondary`, as 0.13 requires; the 0.12 type table now says so.
 
+### 0.15 Revision 2.7 (2026-12-01): Today's catch-up, tables in notes, pasted images and agent identity. Designed by Lens, image paste by Dev, at the owner's request. Wins over everything above where they differ.
+
+#### Today's catch-up and tables
+
+**What it is.**
+
+A short, collapsible outline section at the top of **today's** journal page.
+It lists what needs Suhas today. The day's own outline sits below it,
+unchanged. It is drawn from data Grove already holds. It makes no model or
+network call and writes nothing to Markdown.
+
+**Shape.**
+
+- An outline parent, **Catch up**, in body 15/24 at weight 600, followed by
+  a caption count: "3 need you · 7 in all", or just "7" when nothing needs you.
+- The section sits in a quiet frame (1px `divider` border, radius 8, no fill)
+  so it reads as generated rather than typed. Its bullets and arrow line up
+  with the outline's columns.
+- Child rows are ordinary outline rows:
+  - bullet, then the task's own checkbox
+  - **lead-in:** in weight 600, then the title in `text`, then one line of
+    detail in UI 13 `text2`
+  - the guide line is the outline's own (1px `divider` at 40%)
+- At most 5 rows, then a quiet "N more on Board" link in `link` at 500.
+- Collapsing uses the parent's arrow, as anywhere in the outline: a chevron
+  on hover or when collapsed, and a ringed bullet when collapsed. Collapsed
+  state lasts for the session only.
+- Empty state: one line, "Nothing needs you today", in UI `text2`, with no
+  frame.
+- Past days and zoomed views show nothing.
+
+**Ranking (one list).**
+
+1. **Run failed**: Board status colour (`canceledText`). Detail: the error.
+2. **Ready for review**: `doing`. Detail: the agent's latest line, or else
+   the page name.
+3. **Overdue**, then **Due today**: ink `text`. These are open tasks from
+   Today's carried list, in its existing priority and due order. Detail:
+   the page name.
+4. **Done**: agent work that was delivered, has a work summary, and has not
+   been dismissed or opened this session. Detail: the summary line.
+
+A block appears at most once. Lead-ins reuse the Board's status words, so
+there is one vocabulary. "Overdue" and "Due today" are date phrases and are
+deliberately not red, so that red still means a failed run.
+
+**Behaviour.**
+
+- Checkbox: completes the real task (or objective), the same as a carried
+  row.
+- Clicking or pressing Enter on the text opens the real block, zoomed, and
+  marks it opened (the Board's `read` map).
+- Reply or delegate: from the zoomed block, Enter adds a child where
+  `@handle …` is typed. There is no inline composer.
+- "N more on Board" opens the Board on **Needs you** when any hidden row is
+  there. Otherwise it opens **All tasks**.
+
+**Accessibility.**
+
+- The head is a disclosure ("Catch up", expanded or collapsed) and toggles
+  with Enter or Space.
+- Rows are links labelled "lead: title", and the frame is a group.
+- Every colour is an existing token already checked for AA in DESIGN 0.13
+  and 0.14. No new colours were added.
+
+**Not in this version.**
+
+- "Finished since you last opened Today". This needs a stored timestamp,
+  which is a data-format change.
+- Persisting the collapsed state, which is a settings change.
+- Typing a reply inline under a catch-up row, which is an editor change.
+- Waiting and On hold rows: these wait on others or were parked by Suhas.
+
+**Tables in notes.**
+
+Code: `app/md_table.go`.
+
+- A GFM table (a header row, then a `|---|` row with the same number of cells)
+  is one block, and its lines are kept. Agent replies save it that way. A
+  pasted table without `- ` bullets already lands in one block.
+- At rest it is drawn as a quiet table:
+  - the header row is at weight 600 and sits on the block's bullet;
+  - each row has a 1px `divider` rule under it, and the last row has none;
+  - no fills, no zebra striping, no outer frame;
+  - cells have 5px above and below, and columns have a 20px gap;
+  - cells use the outline's body text and its inline Markdown (bold, code,
+    links), so a cell reads like any other line.
+- Column widths: each column takes its natural width when the table fits.
+  When it does not fit, a column that fits its fair share keeps its natural
+  width, and wider columns share what is left in proportion and wrap. No
+  column goes below 56px.
+- Clicking a cell edits the block's raw Markdown, with the caret where you
+  clicked. Leaving the block draws it as a table again.
+- A line with pipes but no delimiter row stays plain text.
+- Older replies were saved as one block per table line. When sibling blocks,
+  each a single `|` line with no children, form a table, they are drawn as one
+  table. The file is not rewritten. Clicking a cell edits that row's block,
+  and all the rows show as raw lines until you leave it.
+- Not in this version: column alignment (`:--:`), which is drawn left; and
+  horizontal scrolling, so a table too wide even at 56px per column runs
+  past the page.
+
+#### Pasted images
+
+- Pasting an image, a copied image file, or text that is only image paths or `file://` URLs attaches each image under the edited block as an `Image · name` child, the same as the attachment picker. Up to four at a time, 16 MB each. PNG and JPEG are kept; WebP and GIF (first frame) are stored as PNG.
+- A clipboard that holds text and a picture pastes the text. The picture is used only when there is no text.
+- An agent asked to change Grove itself says plainly that it cannot, and the turn ends Ready.
+
+#### Agent settings
+
+Every agent, including the built-in `@agent`, gets one settings form with a
+name, description, avatar, model and reasoning level.
+
+**Form.**
+
+The form is laid out in this order: Identity, then Model, then Access.
+
+- **Identity**
+  - Avatar: a 30 px preview, an "Avatar emoji" field, "Choose image…", and "Remove avatar" (one action, shown only when an avatar is set).
+  - Display name.
+  - Mention handle. The built-in agent shows `@agent` as fixed text, with the reason underneath.
+  - Description. This is the existing Role field, relabelled; the stored field is unchanged.
+  - Instructions, or a link to the agent note.
+- **Model**
+  - Engine track (named agents only; the built-in agent always runs on Codex).
+  - Provider status, the model list or a typed model ID, and the **Reasoning** track (`settingsSegment`).
+  - The Reasoning track shows Default plus only the levels the model reports. Default's caption names the model's own default ("Default sends no level; Codex sample default uses Medium.").
+  - A saved level the model no longer reports is marked "not reported for this model", with "Use default" next to it.
+  - A model with no levels says so. A typed model ID shows no levels, because Grove cannot know them.
+  - Changing the model clears a level the new model does not support. Changing the engine clears both the model and the level.
+- **Access** (named agents only): note access, memory and apps. These are unchanged.
+
+Buttons follow DESIGN.md 0.14:
+
+- "Save agent" is the only solid button.
+- "New agent", "Choose image…", "Remove avatar", "Archive", "Cancel" and "Connection settings" are outlined.
+
+Every control is a labelled, focusable element. The emoji field is labelled "Avatar emoji". The avatar mark is an image labelled "Avatar".
+
+**Where the avatar shows.**
+
+The avatar is a small round mark before the @handle in each of these places:
+
+- the Agents list (18 px)
+- the agent note title (20 px)
+- reply rows (14 px)
+- the reply caption under agent actions (14 px)
+
+With no avatar, nothing is drawn, so the layout is exactly what it was before. A missing image file keeps its place as an empty ring.
+
+**What is saved where.**
+
+| What | Where | Field |
+|---|---|---|
+| Named agent avatar and reasoning level | `actions.json` in Grove's app-support folder, in `daily/<graph sha>/` | `Agents[id].Avatar`, `Agents[id].Effort` (both omitempty) |
+| Built-in agent's name, description, avatar, model and level | same file | `DefaultAgent {Name, Role, Avatar, Model, Effort}` (omitempty; removed when it matches the defaults again) |
+| Picked avatar image | the graph: `assets/grove-images/<sha256>.png\|jpg` | `Avatar = "image:<file name>"` |
+| Reasoning level for a run | run record | `agentRun.Effort` (omitempty) |
+
+- **Avatar storage.** An emoji is stored as the text itself. An image is copied into the graph when it is picked (content-addressed, so the same image is stored once), so it travels with the graph and no temp path is ever stored.
+- **Compatibility.** All new fields are additive. A 0.10.2 `actions.json` loads unchanged, and saving it again without edits writes no new keys (tested). Older Grove builds decode with plain `json.Unmarshal`, so they ignore the new fields.
+
+**Reasoning level on runs.**
+
+- **Codex.** `model/list` gives `supportedReasoningEfforts` and `defaultReasoningEffort`. Named agents send `effort` on `turn/start` from the snapshot taken when the run is submitted. The built-in agent sends it from its saved settings when the run starts.
+- **Claude.** `/v1/models` gives `capabilities.effort`. The request carries `output_config: {effort}`.
+- **Default** sends no field at all.
+- **Rejections.** If the provider rejects the level, the run shows a fixed error: "Codex/Claude rejected the reasoning level. Choose another in Agent settings." Upstream text is still never shown.
+
+**ContextVersion.**
+
+`ContextVersion` is the sha256 of the context text, which includes the description (Role). Avatar, name, model and reasoning level are not part of it.
+
+- Editing a named agent's description starts one fresh provider thread, as it already did.
+- The built-in agent's context now reads its edited description, so editing that description also starts one fresh thread. Before this change, its description could not be edited.
+
+**Choices that differ from the brief.**
+
+- **Built-in agent's handle and engine are fixed** (`@agent`, Codex). Older notes keep resolving, and the task hand-off path stays Codex-only.
+- **No Access section for the built-in agent.** Adding one would change its behaviour.
+- **The built-in agent gains a model choice**, because its reasoning levels depend on the model.
+- **Images are copied when picked, not when saved.** If the form is cancelled after choosing an image, the copied file stays in `assets/grove-images` as an unreferenced file.
+
 ## 1. Feeling
 
 Grove should feel like writing in a quiet room with nothing between you and
