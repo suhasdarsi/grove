@@ -173,6 +173,7 @@ type app struct {
 	goTo              *place
 	agentView         bool
 	boardView         bool
+	catchUpClosed     bool // Today's catch-up folded, for this session
 	taskBoard         taskBoardView
 	agentID           string
 	agentQuery        string
@@ -763,6 +764,9 @@ func (a *app) flatten() {
 		}
 		for _, d := range a.days {
 			a.items = append(a.items, item{kind: itemDay, p: d})
+			if a.catchUpDay(d) {
+				a.items = append(a.items, item{kind: itemCatchUp, p: d})
+			}
 			page(d, d.doc.Blocks)
 			inRefs = true
 			a.references(d, loaded, func(_ int, g refGroup) {
@@ -774,6 +778,9 @@ func (a *app) flatten() {
 		}
 	default:
 		a.items = append(a.items, item{kind: itemHeader, p: a.shown})
+		if a.catchUpDay(a.shown) {
+			a.items = append(a.items, item{kind: itemCatchUp, p: a.shown})
+		}
 		page(a.shown, a.shown.doc.Blocks)
 		inRefs = true
 		a.references(a.shown, nil, func(section int, g refGroup) {
@@ -809,6 +816,7 @@ const (
 	itemRefs     // "3 linked references"; row is the count
 	itemRefPage  // a page in the references; row is 0 linked, 1 unlinked
 	itemUnlinked // "Unlinked references", opening them; row is the count
+	itemCatchUp  // Today's catch-up, above the day's own blocks
 )
 
 func pick[T any](c bool, a, b T) T {

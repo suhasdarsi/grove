@@ -173,6 +173,8 @@ func (a *app) itemKey(it item) any {
 		return "refs"
 	case itemUnlinked:
 		return "unlinked"
+	case itemCatchUp:
+		return "catch up " + it.p.rel
 	case itemRefPage:
 		return "refpage " + strconv.Itoa(it.row) + " " + it.p.rel
 	}
@@ -196,6 +198,8 @@ func (a *app) itemView(c *ui.Context, i int, it item) {
 		a.header(c)
 	case itemDay:
 		a.dayHeading(c, it.p, i == 0)
+	case itemCatchUp:
+		a.catchUpView(c, it.p)
 	case itemEmpty:
 		a.emptyRow(c, it.p)
 	case itemRefs, itemUnlinked:
