@@ -228,6 +228,8 @@ func TestDailyProjectionPreservesTheEarlierJournalTask(t *testing.T) {
 		today:     "- Today's own note\n",
 		yesterday: "- TODO " + title + "\n  due:: 2026-11-30\n  - " + child + "\n",
 	})
+	// Today's catch-up repeats task titles; this test is about the outline.
+	h.a.catchUpClosed = true
 	h.a.show(place{journal: true})
 	h.tt.SetSize(1360, 900)
 	h.tt.Frame()
