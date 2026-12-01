@@ -8,6 +8,7 @@ All notable changes to Grove are recorded here. The format follows
 
 - Browse, filter, and configure the graph’s supertags from a dedicated
   Supertags entry next to Journals.
+- Open a supertag to see the blocks that use it and their field values.
 
 ## [0.5.0] - 2026-12-01
 

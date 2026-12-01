@@ -164,8 +164,10 @@ type app struct {
 	back, fwd         []place
 	goTo              *place
 	supertagDirectory bool
+	supertagDetail    bool
 	supertagQuery     string
 	supertagList      ui.ListState
+	supertagNodes     ui.ListState
 
 	// Bumped when what the sheets show changes: each rebuilds its rows.
 	version int
@@ -354,6 +356,7 @@ type place struct {
 	back      int // -1 or 1: not a place but a step back or forward (a.goTo)
 	journal   bool
 	supertags bool
+	tagDetail bool
 	p         *pageState
 	fp        *pageState // the page of focus: in the journal, any day
 	zoom      []int
@@ -368,7 +371,7 @@ func (a *app) here() place {
 		return place{supertags: true}
 	}
 	first, _ := a.list.Visible()
-	return place{journal: a.journal, p: a.shown, fp: a.cur, zoom: a.pathIn(a.shown, a.zoom), focus: a.pathIn(a.cur, a.editing), caret: a.caret, top: first}
+	return place{journal: a.journal, p: a.shown, tagDetail: a.supertagDetail, fp: a.cur, zoom: a.pathIn(a.shown, a.zoom), focus: a.pathIn(a.cur, a.editing), caret: a.caret, top: first}
 }
 
 // openPage opens p as following a link does: back comes here.
@@ -381,7 +384,8 @@ func (a *app) openPage(p *pageState) error {
 func (a *app) navigate(to place) {
 	defer a.use(&a.note)()
 	if to.supertags && a.supertagDirectory ||
-		!to.supertags && !a.supertagDirectory && to.journal == a.journal && (to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil {
+		!to.supertags && !a.supertagDirectory && to.tagDetail == a.supertagDetail && to.journal == a.journal &&
+			(to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil {
 		return
 	}
 	a.back = append(a.back, a.here())
@@ -416,6 +420,10 @@ func (a *app) goForward() {
 func (a *app) show(to place) {
 	defer a.use(&a.note)()
 	a.supertagDirectory = to.supertags
+	a.supertagDetail = to.tagDetail
+	if to.tagDetail {
+		a.supertagNodes.ScrollTo(0, ui.Start)
+	}
 	if to.supertags {
 		a.flushEditing()
 		a.stopEditing()
@@ -797,6 +805,9 @@ func (a *app) restore(s snapshot) {
 func (a *app) visible(p *pageState) bool {
 	if p == a.shown {
 		return true
+	}
+	if a.supertagDetail {
+		return a.g.linked[strings.ToLower(a.shown.name)][p] > 0
 	}
 	a.flatten()
 	for _, r := range a.rows {

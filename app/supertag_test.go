@@ -100,7 +100,8 @@ func TestSupertagDirectoryOpensReferencesAndTemplates(t *testing.T) {
 	h.notShown("Action Item", "Configure Project")
 	h.click("launch")
 	h.tt.Frame()
-	h.shown("1 linked reference", "Ship the release #launch")
+	h.shown("Tagged block", "Ship the release #launch")
+	h.notShown("Unlinked references")
 	h.click("Back")
 	h.tt.Frame()
 	if !h.a.supertagDirectory {
@@ -117,6 +118,63 @@ func TestSupertagDirectoryOpensReferencesAndTemplates(t *testing.T) {
 	h.tt.Frame()
 	if !h.a.journal || h.a.supertagDirectory {
 		t.Fatal("Journals did not return to the journal")
+	}
+}
+
+func TestSupertagDetailShowsEachTaggedBlockAndItsOwnFieldValues(t *testing.T) {
+	h := open(t, "journals/2026_12_01.md", map[string]string{
+		"journals/2026_12_01.md": "- TODO Ship the launch #Project\n  - Owner: Morgan\n  - Confirm the date #project\n- See [[Project]]\n",
+		"pages/Project.md":       "- Supertag fields\n  supertag-template:: true\n  - Owner: Default\n  - Sample #project\n",
+		"pages/Release Plan.md":  "- Prepare release notes #project\n  - Owner: Sam\n",
+	})
+	h.tt.SetSize(1040, 650)
+	h.a.clock = func() time.Time { return time.Date(2026, 12, 1, 10, 0, 0, 0, time.Local) }
+	h.tt.Frame()
+	h.click("Supertags")
+	h.tt.Frame()
+	h.click("Configure Project")
+	h.tt.Frame()
+	if h.a.supertagDetail || h.input() != "Owner: Default" {
+		t.Fatal("the field definition should open separately")
+	}
+	h.click("Back")
+	h.tt.Frame()
+	h.a.navigate(place{p: h.a.g.find("Project"), tagDetail: true})
+	h.tt.Frame()
+	h.shown("Tagged block", "Owner", "Page", "Ship the launch #Project", "Morgan", "Confirm the date #project", "Prepare release notes #project", "Sam")
+	h.notShown("See [[Project]]", "Sample #project", "Owner: Default")
+	if len(h.a.g.taggedBlocks("Project")) != 3 {
+		t.Fatal("each tagged block should have its own row")
+	}
+	if path := os.Getenv("GROVE_SUPERTAG_DETAIL_PREVIEW"); path != "" {
+		h.tt.SetScale(2)
+		h.tt.SetDark(false)
+		h.tt.SetTitleBar(lightsBar)
+		h.tt.Advance(time.Second)
+		f, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := png.Encode(f, h.tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.click("TODO")
+	h.tt.Frame()
+	if !h.a.supertagDetail || marker(h.a.g.taggedBlocks("Project")[0].b.Content) != "DONE" {
+		t.Fatal("the checkbox should update the original task and keep the table open")
+	}
+	h.key(ui.Cmd, ui.KeyZ)
+	h.tt.Frame()
+	if !h.a.supertagDetail || marker(h.a.g.taggedBlocks("Project")[0].b.Content) != "TODO" {
+		t.Fatal("Undo should restore the original task and keep the table open")
+	}
+	h.click("Confirm the date #project")
+	h.tt.Frame()
+	h.tt.Frame()
+	if h.a.supertagDetail || h.a.zoom == nil || h.a.zoom.Content != "Confirm the date #project" {
+		t.Fatal("the row did not open its original block")
 	}
 }
 

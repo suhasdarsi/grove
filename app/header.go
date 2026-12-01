@@ -48,6 +48,12 @@ func (a *app) headerRow(c *ui.Context) {
 			switch {
 			case a.supertagDirectory:
 				crumb("supertags", "Supertags", true)
+			case a.supertagDetail:
+				if crumb("supertags", "Supertags", false).Clicked() {
+					a.navigate(place{supertags: true})
+				}
+				sep("sep")
+				crumb("tag", "#"+a.shown.name, true)
 			case a.zoom != nil:
 				a.breadcrumb(c)
 			case a.journal:
@@ -62,7 +68,7 @@ func (a *app) headerRow(c *ui.Context) {
 				crumb("page", a.shown.name, true)
 			}
 		})
-		if !a.supertagDirectory && (a.journal || a.shown.journal() && a.zoom == nil) {
+		if !a.supertagDirectory && !a.supertagDetail && (a.journal || a.shown.journal() && a.zoom == nil) {
 			cal := a.iconButton(c, "calendar", "calendar", "Calendar", true)
 			if cal.Clicked() {
 				a.openCalendar(cal.Bounds())
@@ -148,9 +154,9 @@ func (a *app) menuView(c *ui.Context) {
 			a.outline.Focus()
 		}
 		p := a.shown
-		page := !a.supertagDirectory && !a.journal && p != nil
+		page := !a.supertagDirectory && !a.supertagDetail && !a.journal && p != nil
 		m.Children(func() {
-			if !a.supertagDirectory {
+			if !a.supertagDirectory && !a.supertagDetail {
 				a.dailyMenu(c, closeMenu)
 			}
 			if page && !p.journal() && a.menuRow(c, "supertag", "hashtag", "Configure supertag", true).Clicked() {

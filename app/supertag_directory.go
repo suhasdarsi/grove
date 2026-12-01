@@ -55,7 +55,7 @@ func (a *app) supertagsView(c *ui.Context) {
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 				open := a.menuRow(c, "open", "hashtag", name, true).Grow(1).Focusable()
 				if open.Clicked() || open.Shortcut(0, ui.KeyEnter) {
-					a.navigate(place{p: a.g.page(name)})
+					a.navigate(place{p: a.g.page(name), tagDetail: true})
 				}
 				if a.iconButton(c, "configure", "settings", "Configure "+name, true).Clicked() {
 					p := a.g.page(name)

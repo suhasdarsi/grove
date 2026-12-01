@@ -110,6 +110,10 @@ func (a *app) view(c *ui.Context) {
 				a.supertagsView(c)
 				return
 			}
+			if a.supertagDetail {
+				a.supertagDetailView(c)
+				return
+			}
 			a.list.Key = func(i int) any { return a.itemKey(a.items[i]) }
 			var l ui.Element
 			// Another page fades in: the column is known by what it shows.

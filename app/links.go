@@ -128,7 +128,7 @@ func (a *app) follow(c *ui.Context, target string, kind tokKind) {
 		}
 		a.goTo = &place{p: p, zoom: p.doc.PathOf(b)}
 	} else {
-		a.goTo = &place{p: a.g.page(target)}
+		a.goTo = &place{p: a.g.page(target), tagDetail: kind == tokTag}
 	}
 	if c != nil {
 		c.Invalidate()
