@@ -6,13 +6,21 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
-- Agent requests and replies share an outline level, with distinct
-  **To** and **Reply** labels.
+## [0.9.0] - 2026-12-01
+
+### Added
 
 - Agent mentions turn their parent block into a checkable objective.
   Checking it off keeps a short outcome at the bottom of the source
   outline and archives the branch in a linked work note. A new mention in
   that note reopens the same objective.
+- Explicitly delegate completion for a linked checkout by naming a command
+  that must pass. Grove verifies the recorded command and exit status.
+
+### Changed
+
+- Agent requests and replies share an outline level, with distinct
+  **To** and **Reply** labels.
 
 ## [0.8.0] - 2026-12-01
 
