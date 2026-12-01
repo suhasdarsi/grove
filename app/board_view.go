@@ -15,7 +15,7 @@ type taskBoardView struct {
 	search, status, agent, source, selected string
 	reason, dependencySearch                string
 	newTitle                                string
-	creating, needsYou, taskSettings        bool
+	creating, allTasks, taskSettings        bool // the zero Board opens on Needs you
 	lanes                                   [len(boardLaneNames)]ui.ListState
 	scroll                                  ui.ScrollState
 	review                                  ui.ListState
@@ -72,7 +72,7 @@ func (a *app) taskBoardScreen(c *ui.Context) {
 	if len(a.pane) > 0 {
 		width -= a.paneW
 	}
-	clear := board.needsYou && len(needsReview) == 0
+	clear := !board.allTasks && len(needsReview) == 0
 	ui.Column(c.Key("board main")).Grow(1).MinWidth(0).Padding(14, 16, 12, 16).Gap(10).Children(func() {
 		ui.Row(c.Key("board heading")).AlignItems(ui.Center).Gap(8).Children(func() {
 			tsTitle.on(ui.Text(c, "Board")).TextColor(th.text).Grow(1)
@@ -84,7 +84,7 @@ func (a *app) taskBoardScreen(c *ui.Context) {
 		if board.creating && !clear {
 			a.boardCreateView(c)
 		}
-		if board.needsYou {
+		if !board.allTasks {
 			a.boardReviewView(c, needsReview)
 			return
 		}
@@ -107,7 +107,7 @@ func (a *app) boardViewTabs(c *ui.Context, waiting int) {
 	ui.Row(c.Key("board views")).Role(ui.RoleTabList).Gap(14).BorderWidth(0, 0, 1, 0).BorderColor(th.divider).
 		Children(func() {
 			tab := func(label string, review bool) {
-				active := board.needsYou == review
+				active := board.allTasks != review
 				item := ui.Column(c.Key(label)).Gap(4).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleTab).
 					Label(label).AccessSelected(active)
 				item.Children(func() {
@@ -120,7 +120,7 @@ func (a *app) boardViewTabs(c *ui.Context, waiting int) {
 					ui.Box(c).Height(2).Background(pick(active, th.accent, th.surface.Alpha(0)))
 				})
 				if (item.Clicked() || item.Shortcut(0, ui.KeyEnter) || item.Shortcut(0, ui.KeySpace)) && !active {
-					board.needsYou = review
+					board.allTasks = !review
 					board.selected = ""
 					board.creating = false
 					c.Invalidate()
@@ -297,7 +297,7 @@ func (a *app) boardCreateView(c *ui.Context) {
 				board.creating = false
 				board.newTitle = ""
 				a.setBoardSelection(b.ID)
-				board.needsYou = false
+				board.allTasks = true
 				c.Invalidate()
 				board.search, board.status, board.agent, board.source = "", "", "", ""
 			}

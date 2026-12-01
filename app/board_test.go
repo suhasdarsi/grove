@@ -19,6 +19,11 @@ func TestBoardShowsAndNavigatesOutlineTasks(t *testing.T) {
 	h.tt.Frame()
 	h.click("Board")
 	h.tt.Frame()
+	if tab, ok := h.tt.AccessByRole(ui.RoleTab, "Needs you"); !ok || !tab.Selected {
+		t.Fatal("the Board should open on Needs you")
+	}
+	h.click("All tasks")
+	h.tt.Frame()
 	h.shown("To do", "In progress", "Needs attention", "Done", "Manage Attach screenshots", "Manage Ship the outline")
 	open, openOK := h.tt.AccessByRole(ui.RoleButton, "Manage Attach screenshots")
 	done, doneOK := h.tt.AccessByRole(ui.RoleButton, "Manage Ship the outline")
