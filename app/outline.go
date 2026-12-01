@@ -853,6 +853,13 @@ func (a *app) visible(p *pageState) bool {
 	return false
 }
 
+func (a *app) oppositeSnapshot(target snapshot) snapshot {
+	if a.cur == target.p {
+		return a.current()
+	}
+	return snapshot{s: target.s, p: target.p, doc: target.p.doc, zoom: target.zoom}
+}
+
 func (a *app) undoStep() {
 	if len(a.undo) == 0 {
 		a.undoRename()
@@ -860,7 +867,7 @@ func (a *app) undoStep() {
 	}
 	s := a.undo[len(a.undo)-1]
 	a.undo = a.undo[:len(a.undo)-1]
-	a.redo = append(a.redo, a.current())
+	a.redo = append(a.redo, a.oppositeSnapshot(s))
 	a.restore(s)
 }
 
@@ -870,7 +877,7 @@ func (a *app) redoStep() {
 	}
 	s := a.redo[len(a.redo)-1]
 	a.redo = a.redo[:len(a.redo)-1]
-	a.undo = append(a.undo, a.current())
+	a.undo = append(a.undo, a.oppositeSnapshot(s))
 	a.restore(s)
 }
 

@@ -83,7 +83,7 @@ func TestNamedAgentsOutlineThreadsSurviveReopen(t *testing.T) {
 		for _, block := range note.Children {
 			if block.Content == want.mention {
 				for _, child := range block.Children {
-					finished = finished || child.Content == "Grove status: Ready"
+					finished = finished || strings.HasPrefix(child.Content, "Grove status: Ready")
 					replied = replied || strings.HasPrefix(child.Content, want.reply)
 				}
 			}
@@ -282,7 +282,7 @@ func TestNamedAgentPickerAndContinueFromDirectory(t *testing.T) {
 	h.tt.Frame()
 	h.click("@editor")
 	h.tt.Frame()
-	if !h.a.agentView || h.a.agentID != p.ID {
+	if h.a.agentView || agentNoteID(h.a.shown) != p.ID {
 		t.Fatal("directory did not open the profile")
 	}
 	h.click("Open in note")
@@ -305,7 +305,7 @@ func TestNamedAgentPickerAndContinueFromDirectory(t *testing.T) {
 	}
 	h.a.goBack()
 	h.tt.Frame()
-	if !h.a.agentView || h.a.agentID != p.ID {
+	if h.a.agentView || agentNoteID(h.a.shown) != p.ID {
 		t.Fatal("Back did not return to the profile")
 	}
 }

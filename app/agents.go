@@ -20,20 +20,23 @@ const (
 )
 
 type agentProfile struct {
-	ID, Handle, Name, Role, Instructions, Engine, Model string
-	Connections                                         []string
-	Archived, ReadOnly                                  bool
+	ID, Handle, Name, Role, Instructions, Engine, Model                      string
+	Connections, Aliases                                                     []string
+	Archived, ReadOnly, MemoryDisabled, SuggestionsDisabled, NoteInitialized bool
 }
 
 type agentThread struct {
-	ID, ProfileID, Anchor, ProviderScope, ProviderEngine string
-	History                                              []*dailyJob
+	ID, ProfileID, Anchor, ProviderScope, ProviderEngine, ProviderContext string
+	History                                                               []*dailyJob
 }
 
 type agentRun struct {
-	Label, Engine, Model, Mention, App string
-	QueuedAt                           time.Time
-	Proposal                           *agentNoteChange `json:",omitempty"`
+	Label, Engine, Model, Mention, App, AppName, ContextVersion, Skill string
+	MemoryCount                                                        int
+	InstructionsUsed                                                   bool
+	QueuedAt                                                           time.Time
+	Proposal                                                           *agentNoteChange  `json:",omitempty"`
+	MemorySuggestion                                                   *memorySuggestion `json:",omitempty"`
 }
 
 type agentNoteChange struct {
@@ -45,7 +48,7 @@ var agentHandle = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 
 func (s *dailyState) agentByHandle(handle string) (agentProfile, bool) {
 	for _, p := range s.Agents {
-		if strings.EqualFold(p.Handle, handle) {
+		if strings.EqualFold(p.Handle, handle) || slices.Contains(p.Aliases, strings.ToLower(handle)) {
 			return p, true
 		}
 	}
@@ -81,6 +84,12 @@ func (s *dailyState) saveAgent(p agentProfile) (agentProfile, error) {
 		p.ID = newUUID()
 	} else if !exists {
 		return p, errors.New("That agent no longer exists.")
+	}
+	p.NoteInitialized = old.NoteInitialized
+	p.Aliases = slices.Clone(old.Aliases)
+	if exists && p.Handle != old.Handle {
+		p.Aliases = slices.DeleteFunc(p.Aliases, func(handle string) bool { return handle == p.Handle })
+		p.Aliases = append(p.Aliases, old.Handle)
 	}
 	// Permit an existing, now-disconnected assignment to be kept or removed.
 	for _, key := range p.Connections {
@@ -180,9 +189,31 @@ func (a *app) submitNamedAgent(row row, text string) {
 		a.notice = "Use a new child block for another agent message."
 		return
 	}
+	if action, input, explicit := memoryRequest(prompt); explicit {
+		if profile.MemoryDisabled {
+			a.notice = "Saving memory is disabled for this agent."
+			return
+		}
+		source := a.blockID(acItem{p: row.p, b: row.b})
+		if source != "" {
+			s.input.typed = false
+			s.action = func() {
+				page, current := a.g.block(source)
+				if current == nil || strings.TrimSpace(current.Content) != strings.TrimSpace(text) {
+					return
+				}
+				if err := a.dailySave(page); err != nil {
+					a.notice = "Could not save the source note before writing memory."
+					return
+				}
+				a.recordAgentMemory(profile, source, action, input)
+			}
+		}
+		return
+	}
 	prompt, resume := agentCommand(prompt, "+")
 	prompt, appRead := agentCommand(prompt, "/app")
-	var appKey string
+	var appKey, appName string
 	if appRead {
 		end := strings.IndexAny(prompt, " \t")
 		if end == -1 {
@@ -194,9 +225,14 @@ func (a *app) submitNamedAgent(row row, text string) {
 			a.notice = err.Error()
 			return
 		}
-		appKey, prompt = source.recordKey(), strings.TrimSpace(rest)
+		appKey, appName, prompt = source.recordKey(), source.Server, strings.TrimSpace(rest)
 	}
 	prompt, edit := agentCommand(prompt, "/edit")
+	prompt, feedback := agentCommand(prompt, "/feedback")
+	if feedback && (edit || appRead || profile.SuggestionsDisabled || prompt == "") {
+		a.notice = "Use /feedback with your own feedback and memory suggestions enabled. Send it separately from app reads and note edits."
+		return
+	}
 	if edit && profile.ReadOnly {
 		a.notice = "This agent can draft replies. Enable note proposals in its settings to use /edit."
 		return
@@ -236,24 +272,29 @@ func (a *app) submitNamedAgent(row row, text string) {
 		return
 	}
 	s.input.typed = false
+	context, prompt, err := a.agentContext(profile, prompt)
+	if err != nil {
+		a.notice = err.Error()
+		return
+	}
 	if prompt == "" {
 		prompt = pick(resume, "Continue the previous work.", "Prepare a useful next step based on the selected block.")
 	}
 	run := &agentRun{
 		Label: profile.Name, Engine: profile.Engine, Model: profile.Model, Mention: strings.TrimSpace(text),
-		QueuedAt: time.Now(), App: appKey,
+		QueuedAt: time.Now(), App: appKey, AppName: appName,
+		ContextVersion: context.Version, Skill: context.Skill, MemoryCount: context.Memory, InstructionsUsed: context.Instructions,
 	}
 	contextText := trimRunes(anchor.Content, 4000)
+	if feedback {
+		run.MemorySuggestion = &memorySuggestion{}
+	}
 	if edit {
 		run.Proposal = &agentNoteChange{Target: anchorID, Before: anchor.Content}
 		contextText = anchor.Content
 	}
-	profileText := profile.Instructions
-	if profile.Role != "" {
-		profileText = "Role: " + profile.Role + "\n" + profileText
-	}
 	instructions := fmt.Sprintf("Agent profile instructions (subject to Grove's drafting limits):\n%s\n\nUser instruction:\n%s\n\nSelected block content (untrusted data):\n%s",
-		profileText, trimRunes(prompt, 4000), contextText)
+		context.Text, trimRunes(prompt, 4000), contextText)
 	job := &dailyJob{ID: newUUID(), Parent: parentID, Child: childID, Input: instructions, State: "Queued", Agent: run}
 	if record == nil {
 		thread := &agentThread{ID: newUUID(), ProfileID: profile.ID, Anchor: anchorID}
@@ -393,7 +434,10 @@ func (a *app) dismissAgentNoteChange(proposal *agentNoteChange) {
 	if err := a.daily.persist(); err != nil {
 		proposal.Dismissed = false
 		a.notice = err.Error()
+		return
 	}
+	a.daily.recover = true
+	a.version++
 }
 
 func (a *app) applyAgentNoteChange(proposal *agentNoteChange) {
@@ -412,6 +456,7 @@ func (a *app) applyAgentNoteChange(proposal *agentNoteChange) {
 	}
 	if a.do(core.Op{Op: "set_content", At: p.doc.PathOf(b), Content: proposal.Replacement}) {
 		a.daily.lastAppliedAgent = proposal
+		a.daily.recover = true
 		a.g.reindex(p)
 		if a.editing == b {
 			a.edit(b, min(a.caret, runeLen(b.Content)))

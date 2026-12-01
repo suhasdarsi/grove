@@ -67,8 +67,9 @@ type dailyDisk struct {
 	PlanPending     *planBatch
 	Imported        map[string]bool
 	Records         map[string]*dailyRecord
-	Agents          map[string]agentProfile `json:",omitempty"`
-	AppChecks       map[string]appCheck     `json:",omitempty"`
+	Agents          map[string]agentProfile       `json:",omitempty"`
+	AppChecks       map[string]appCheck           `json:",omitempty"`
+	MemoryReceipts  map[string]agentMemoryReceipt `json:",omitempty"`
 }
 
 type dailyState struct {
@@ -118,6 +119,8 @@ type dailyState struct {
 	agentDraft        agentProfile
 	agentError        string
 	lastAppliedAgent  *agentNoteChange
+	memoryUndoSource  string
+	memoryUndoDoc     *core.Document
 	queue             []dailySubmission
 }
 
@@ -151,6 +154,9 @@ func newDaily(dir string) *dailyState {
 	}
 	if s.Records == nil {
 		s.Records = map[string]*dailyRecord{}
+	}
+	if s.MemoryReceipts == nil {
+		s.MemoryReceipts = map[string]agentMemoryReceipt{}
 	}
 	s.agentProviders = map[string]agentProviderStatus{}
 	s.providerResults = map[string]chan agentProviderStatus{}

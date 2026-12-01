@@ -278,6 +278,7 @@ func (a *app) launchDaily(r *dailyRecord) error {
 	ch, job, thread, checkpoint := s.finished, *j, r.Thread, s.checkpoint(j.ID)
 	a.updateDailyInstructionStatus(j)
 	if r.Agent != nil && (r.Agent.ProviderScope != j.Agent.App ||
+		r.Agent.ProviderContext != j.Agent.ContextVersion ||
 		pick(r.Agent.ProviderEngine == "", codexAgent, r.Agent.ProviderEngine) != j.Agent.Engine) {
 		thread = ""
 	}
@@ -294,7 +295,7 @@ func (a *app) finishDaily(result codexResult) {
 	if result.Thread != "" {
 		r.Thread = result.Thread
 		if r.Agent != nil {
-			r.Agent.ProviderScope, r.Agent.ProviderEngine = j.Agent.App, j.Agent.Engine
+			r.Agent.ProviderScope, r.Agent.ProviderEngine, r.Agent.ProviderContext = j.Agent.App, j.Agent.Engine, j.Agent.ContextVersion
 		}
 	}
 	if result.Err != nil {
@@ -306,6 +307,7 @@ func (a *app) finishDaily(result codexResult) {
 	} else {
 		j.State, j.Text = result.State, result.Text
 		j.readNoteProposal()
+		j.readMemorySuggestion()
 		if j.ReviewRequired && j.State == "Ready" {
 			// External actions remain reviewable drafts.
 			j.State = "Needs your review"

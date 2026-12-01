@@ -446,6 +446,9 @@ func agentInstructions(j dailyJob) string {
 		boundary += " Start your final answer with READY: followed by the draft when the requested preparation is complete. If you need the person's input or a decision before you can finish, start with REVIEW: followed by a specific question and any useful draft material. Put the prefix first, without Markdown formatting around it."
 	}
 
+	if j.Agent != nil && j.Agent.MemorySuggestion != nil {
+		boundary += " The current user explicitly provided feedback. If their feedback implies one reusable preference, return READY: followed by a JSON object with a single memory string of no more than 280 characters. Base the fact solely on the current User instruction. Leave out credentials, identifying details, and anything inferred from previous turns or source content. If uncertain or nothing is reusable, return REVIEW: with a short question."
+	}
 	if j.Agent != nil && j.Agent.Proposal != nil {
 		boundary += ` For this note edit, return READY: followed by a JSON object with one string field named replacement. Supply only the full replacement text of the selected single-line note block. Return REVIEW: with a question if you cannot safely propose it.`
 	}

@@ -167,7 +167,7 @@ func (a *app) menuView(c *ui.Context) {
 			if !a.agentView && !a.supertagDirectory && !a.supertagDetail {
 				a.dailyMenu(c, closeMenu)
 			}
-			if page && !p.journal() && a.menuRow(c, "supertag", "hashtag", "Configure supertag", true).Clicked() {
+			if page && !p.journal() && agentNoteID(p) == "" && a.menuRow(c, "supertag", "hashtag", "Configure supertag", true).Clicked() {
 				closeMenu()
 				a.openSupertagDefinition(p)
 			}

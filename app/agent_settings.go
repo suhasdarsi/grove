@@ -95,7 +95,7 @@ func (a *app) agentDirectoryRow(c *ui.Context, p agentProfile) {
 			if p.ID == "" {
 				a.openAgentTab("Agent")
 			} else {
-				a.navigate(place{agents: true, agentID: p.ID})
+				a.openAgentNote(p, false)
 			}
 		}
 		if p.ID != "" {
@@ -187,7 +187,7 @@ func (a *app) agentThreadList(c *ui.Context, p agentProfile) {
 				title = page.name + " · " + firstLine(block.Content)
 			}
 			tsUI.on(ui.Text(c, title)).TextColor(a.th.text).SingleLine().Grow(1).Shrink(1)
-			tsCaption.on(ui.Text(c, thread.Job.State)).TextColor(a.th.text2).SingleLine()
+			tsCaption.on(ui.Text(c, a.agentVisibleState(thread.Job))).TextColor(a.th.text2).SingleLine()
 			if a.settingsPrimary(c, "open original", "Open in note", block != nil).Clicked() {
 				a.focusDaily(first.Child)
 			}
@@ -209,11 +209,35 @@ func (a *app) agentForm(c *ui.Context) {
 		tsCaption.on(ui.Text(c, "Call this agent with @"+handle)).TextColor(th.text2)
 	}
 	a.sourceInput(c, "Role", &draft.Role)
-	ui.Column(c.Key("instructions")).Gap(4).Children(func() {
-		tsUI.on(ui.Text(c, "Instructions")).TextColor(th.text)
-		ui.TextAreaBase(c.Key("agent instructions"), &draft.Instructions).Label("Agent instructions").
-			Height(80).Padding(8).TextColor(th.text).Background(th.raised).Radius(6).Border(1, th.taskRim)
-	})
+	if draft.ID == "" {
+		ui.Column(c.Key("instructions")).Gap(4).Children(func() {
+			tsUI.on(ui.Text(c, "Instructions")).TextColor(th.text)
+			ui.TextAreaBase(c.Key("agent instructions"), &draft.Instructions).Label("Agent instructions").
+				Height(80).Padding(8).TextColor(th.text).Background(th.raised).Radius(6).Border(1, th.taskRim)
+		})
+	} else {
+		note, err := a.findAgentNote(draft.ID)
+		switch {
+		case err != nil:
+			tsCaption.on(ui.Text(c, err.Error())).TextColor(th.canceledText)
+		case note == nil && s.Agents[draft.ID].NoteInitialized:
+			tsCaption.on(ui.Text(c, "Agent note missing. Recreating it starts with empty memory.")).TextColor(th.canceledText)
+			if a.threadSecondary(c, "Recreate agent note").Clicked() {
+				profile := s.Agents[draft.ID]
+				page, createErr := a.createAgentNote(profile)
+				if createErr != nil {
+					s.agentError = createErr.Error()
+				} else {
+					a.navigate(place{p: page})
+				}
+			}
+		default:
+			tsCaption.on(ui.Text(c, "Instructions and memory are editable on the agent note.")).TextColor(th.text2)
+			if a.threadSecondary(c, "Open memory").Clicked() {
+				a.openAgentNote(*draft, true)
+			}
+		}
+	}
 	settingsTrack(c.Key("engine"), th).Children(func() {
 		for _, choice := range [][2]string{{codexAgent, "Codex"}, {claudeAgent, "Claude"}} {
 			if a.settingsSegment(c, choice[1], draft.Engine == choice[0], 0).Clicked() && draft.Engine != choice[0] {
@@ -238,6 +262,16 @@ func (a *app) agentForm(c *ui.Context) {
 			}
 		}
 	})
+	allowMemory := !draft.MemoryDisabled
+	if a.agentAssignment(c.Key("memory policy"), "Save memory when I ask", &allowMemory).Changed() {
+		draft.MemoryDisabled = !allowMemory
+		c.Invalidate()
+	}
+	suggestMemory := !draft.SuggestionsDisabled
+	if a.agentAssignment(c.Key("memory suggestions policy"), "Suggest memory from feedback", &suggestMemory).Changed() {
+		draft.SuggestionsDisabled = !suggestMemory
+		c.Invalidate()
+	}
 	a.agentConnectionSettings(c, draft)
 	if s.agentError != "" {
 		tsUI.on(ui.Text(c, s.agentError)).TextColor(th.canceledText)
@@ -252,7 +286,11 @@ func (a *app) agentForm(c *ui.Context) {
 			a.saveAgentDraft(c, p)
 		}
 		if a.settingsSegment(c, "Cancel", false, 0).Clicked() {
+			id := draft.ID
 			s.agentDraft, s.agentError = agentProfile{}, ""
+			if id != "" {
+				a.openAgentNote(s.Agents[id], false)
+			}
 			c.Invalidate()
 		}
 	})
@@ -264,7 +302,7 @@ func (a *app) saveAgentDraft(c *ui.Context, p agentProfile) {
 		s.agentError = err.Error()
 	} else {
 		s.agentDraft, s.agentError = agentProfile{}, ""
-		a.navigate(place{agents: true, agentID: saved.ID})
+		a.openAgentNote(saved, false)
 	}
 	c.Invalidate()
 }
@@ -324,7 +362,7 @@ func (a *app) agentAssignment(c *ui.Context, label string, checked *bool) ui.Ele
 
 func (a *app) agentThreadMenu(c *ui.Context, r *dailyRecord, add func(string, string, string, func())) {
 	j := r.Job
-	tsCaption.on(ui.Text(c, j.State)).TextColor(a.th.text2).Padding(0, 8, 4, 8)
+	tsCaption.on(ui.Text(c, a.agentVisibleState(j))).TextColor(a.th.text2).Padding(0, 8, 4, 8)
 	if j.Error != "" {
 		tsUI.on(ui.Text(c, j.Error)).TextColor(a.th.canceledText).Padding(0, 8, 4, 8)
 	}
@@ -353,6 +391,7 @@ func (a *app) agentThreadActions(c *ui.Context, row row, r *dailyRecord) {
 		if proposal := shownJob.Agent.Proposal; proposal != nil && proposal.Replacement != "" {
 			a.agentProposalView(c, proposal)
 		}
+		a.memorySuggestionView(c, profile, shownJob)
 		if !profile.Archived && profile.ID != "" && (r.Job.Delivered || r.Job.State == "Canceled") {
 			if a.threadSecondary(c, "Continue thread").Clicked() {
 				a.queueThreadAction(c, func() { a.writeAgentContinuation(row.p, row.b, profile.Handle) })

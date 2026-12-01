@@ -184,7 +184,7 @@ func (a *app) itemView(c *ui.Context, i int, it item) {
 	case itemRefPage:
 		a.refPage(c, it.p)
 	default:
-		a.rowView(c, a.rows[it.row], a.selected(it.row))
+		a.agentOutlineRow(c, a.rows[it.row], a.selected(it.row))
 	}
 }
 
@@ -196,9 +196,17 @@ func (a *app) header(c *ui.Context) {
 		if a.zoom != nil {
 			return
 		}
-		if a.shown.journal() {
+		profile, typedAgent := agentProfile{}, false
+		if a.daily != nil {
+			profile, typedAgent = a.daily.Agents[agentNoteID(a.shown)]
+		}
+		switch {
+		case typedAgent:
+			tsTitle.on(ui.Text(c, profile.Name)).TextColor(a.th.text)
+			a.agentNoteHeader(c, profile)
+		case a.shown.journal():
 			a.dayTitleRow(c, a.shown)
-		} else {
+		default:
 			a.title(c)
 		}
 		a.pageProps(c)
@@ -217,6 +225,9 @@ func (a *app) pageProps(c *ui.Context) {
 		if len(pre.Properties) > 0 {
 			ui.Column(c).Padding(8, 0).Gap(2).Children(func() {
 				for i, kv := range pre.Properties {
+					if agentNoteID(a.shown) != "" && (kv[0] == "type" || kv[0] == "agent-id") {
+						continue
+					}
 					a.propRow(c.Key(i), a.shown, pre, i, kv, false)
 				}
 			})
@@ -634,6 +645,7 @@ var hiddenProps = map[string]bool{
 	"grove-kaneo":           true,
 	"grove-mcp-task":        true,
 	"grove-source-proposal": true,
+	"agent-section":         true,
 }
 
 // shownProps is the indexes of b's properties shown under it: all but
@@ -949,6 +961,9 @@ func (a *app) noteRuns(b *core.Block) []run {
 	}
 	mention := runs[0]
 	mention.span.Text, mention.span.Color, mention.span.Weight, mention.src1 = raw[:width], a.th.link, 500, width
+	if registered {
+		mention.kind, mention.target = tokAgent, handle
+	}
 	if len(raw) == width {
 		runs[0] = mention
 		return runs

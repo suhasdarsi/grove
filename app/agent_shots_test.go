@@ -119,7 +119,20 @@ func TestAgentShots(t *testing.T) {
 		s.agentProviders[claudeAgent] = agentProviderStatus{Status: "API key verified", Ready: true, Models: []agentModel{
 			{ID: "claude-sample", Name: "Claude sample model"},
 		}}
+		h.a.settingsExpanded = ""
+		h.tt.Frame()
 		h.click("Choose model")
 		capture("13-claude-models", "Claude sample model", "Newest available Claude model", "Draft replies only")
+		memory := submitTestInstruction(t, h, agentTestAnchor, "@editor remember that release summaries use bullets")
+		h.a.focusDaily(memory.ID)
+		capture("14-memory-saved", "Grove status: Saved to", "Undo memory change", "Open memory")
+		h.a.openAgentNote(s.Agents[editor.ID], false)
+		capture("15-agent-note", "Copy Editor", "Instructions", "1 of 100 memory entries loaded", "Skills", "Updated by Grove")
+		suggestion := submitTestInstruction(t, h, agentTestAnchor, "@editor /feedback The draft was too long")
+		if s.finished != nil {
+			finishFakeDaily(t, h)
+		}
+		h.a.focusDaily(suggestion.ID)
+		capture("16-memory-suggestion", "Suggested memory", "Save to memory", "Dismiss suggestion", "Memory (1)")
 	}
 }

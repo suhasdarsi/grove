@@ -49,7 +49,7 @@ func (a *app) sideItems() []sideItem {
 	}
 	items = append(items, sideItem{kind: sideLabel, label: "All pages"})
 	for _, p := range a.fileList() {
-		if !p.journal() {
+		if !p.journal() && agentNoteID(p) == "" {
 			items = append(items, sideItem{kind: sidePage, p: p})
 		}
 	}
@@ -60,9 +60,10 @@ func (a *app) sideItems() []sideItem {
 // markIndex is the first sidebar row showing what the note shows, or -1:
 // a page in both Favorites and All pages is marked only once.
 func (a *app) markIndex(items []sideItem) int {
-	if a.agentView || a.supertagDirectory || a.supertagDetail {
+	onAgent := a.agentView || !a.journal && !a.supertagDirectory && !a.supertagDetail && agentNoteID(a.shown) != ""
+	if onAgent || a.supertagDirectory || a.supertagDetail {
 		for i, item := range items {
-			if item.kind == pick(a.agentView, uint8(sideAgents), uint8(sideSupertags)) {
+			if item.kind == pick(onAgent, uint8(sideAgents), uint8(sideSupertags)) {
 				return i
 			}
 		}
@@ -144,7 +145,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	case sideSupertags:
 		current = a.supertagDirectory || a.supertagDetail
 	case sideAgents:
-		current = a.agentView
+		current = a.agentView || !a.journal && !a.supertagDirectory && !a.supertagDetail && agentNoteID(a.shown) != ""
 	case sidePage:
 		p, name = it.p, it.p.name
 		fallthrough
@@ -201,7 +202,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	if it.kind == sideAgents {
 		r.Role(ui.RoleButton).Label("Agents").Focusable()
 	}
-	openDirectory := it.kind == sideSupertags && a.supertagDetail || it.kind == sideAgents && a.agentID != ""
+	openDirectory := it.kind == sideSupertags && a.supertagDetail || it.kind == sideAgents && (a.agentID != "" || !a.agentView)
 	if !(r.Clicked() || it.kind == sideAgents && r.Shortcut(0, ui.KeyEnter)) || starClicked || current && !openDirectory {
 		return
 	}

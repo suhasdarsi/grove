@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 
 	"grove/core"
@@ -80,7 +81,10 @@ func (a *app) updateDailyInstructionStatus(j *dailyJob) {
 		return
 	}
 	id := importedID("status:" + j.ID)
-	text := "Grove status: " + j.State
+	text := "Grove status: " + a.agentVisibleState(j)
+	if use := agentStatusDetails(j); use != "" {
+		text += " · " + use
+	}
 	if j.Error != "" {
 		text += " — " + j.Error
 	}
@@ -95,4 +99,54 @@ func (a *app) updateDailyInstructionStatus(j *dailyJob) {
 		core.AppendBlock(p.doc, child, text, [2]string{"id", id})
 	}
 	a.dailyEdit(p)
+}
+
+func (a *app) agentVisibleState(j *dailyJob) string {
+	if j.Agent == nil {
+		return j.State
+	}
+	if proposal := j.Agent.Proposal; proposal != nil && proposal.Replacement != "" {
+		_, target := a.g.block(proposal.Target)
+		if proposal.Dismissed {
+			return "Proposal dismissed"
+		}
+		if target != nil && target.Content == proposal.Replacement {
+			return "Edit applied"
+		}
+	}
+	if suggestion := j.Agent.MemorySuggestion; suggestion != nil && suggestion.Fact != "" {
+		if suggestion.Dismissed {
+			return "Memory suggestion dismissed"
+		}
+		if receipt, ok := a.daily.MemoryReceipts[j.Child]; ok {
+			if _, entry := a.g.block(receipt.Entry); entry != nil && entry.Content == receipt.After {
+				return "Saved to memory"
+			}
+			return "Memory entry changed"
+		}
+	}
+	return j.State
+}
+
+func agentStatusDetails(j *dailyJob) string {
+	if j.Agent == nil || j.Text == "" {
+		return ""
+	}
+	var used []string
+	if j.Agent.InstructionsUsed {
+		used = append(used, "Instructions")
+	}
+	if j.Agent.MemoryCount != 0 {
+		used = append(used, fmt.Sprintf("Memory (%d)", j.Agent.MemoryCount))
+	}
+	if j.Agent.Skill != "" {
+		used = append(used, "Skill: "+j.Agent.Skill)
+	}
+	if j.Agent.AppName != "" {
+		used = append(used, "App: "+j.Agent.AppName)
+	}
+	if len(used) == 0 {
+		return ""
+	}
+	return "Used: " + strings.Join(used, " · ")
 }

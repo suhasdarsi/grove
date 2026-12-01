@@ -152,7 +152,7 @@ func claudeHistory(r *dailyRecord, current *agentRun) []claudeMessage {
 	start := len(history)
 	for start > max(0, len(history)-6) {
 		prior := history[start-1]
-		if prior.Agent == nil || prior.Agent.Engine != claudeAgent || prior.Agent.App != current.App {
+		if prior.Agent == nil || prior.Agent.Engine != claudeAgent || prior.Agent.App != current.App || prior.Agent.ContextVersion != current.ContextVersion {
 			break
 		}
 		start--

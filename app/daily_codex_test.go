@@ -157,6 +157,8 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 			}
 			if strings.Contains(instructions, "full replacement text") {
 				answer = `READY: {"replacement":"Revised project note"}`
+			} else if strings.Contains(instructions, "one reusable preference") {
+				answer = `READY: {"memory":"Release summaries are concise."}`
 			} else if strings.Contains(p.Input[0].Text, "Agent profile instructions") {
 				answer = fmt.Sprintf("READY: %s, turn %d, model %s", threadID, len(history)+1, p.Model)
 			}
