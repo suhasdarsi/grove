@@ -278,6 +278,28 @@ func newUUID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
+// Exact agent mentions keep plain Enter for the outline submission.
+func (a *app) completionTakesEnter(text string) bool {
+	ac := a.ac
+	if ac == nil || len(ac.items) == 0 {
+		return false
+	}
+	if ac.kind != tokAgent || a.daily == nil {
+		return true
+	}
+	mention := strings.TrimSpace(text)
+	if mention == "@agent" {
+		return false
+	}
+	handle, _ := namedAgentMention(text)
+	if handle != "" && strings.EqualFold(mention, "@"+handle) {
+		if profile, ok := a.daily.agentByHandle(handle); ok && !profile.Archived {
+			return false
+		}
+	}
+	return true
+}
+
 // completionKey takes the list's keys while it is open: Up and Down
 // choose, Enter or Tab puts the choice in, Escape closes it.
 func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
@@ -290,16 +312,8 @@ func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
 		ac.chosen = (ac.chosen + n - 1) % n
 	case (k.Key == ui.KeyEnter || k.Key == ui.KeyTab) && k.Mods == 0 && n > 0:
 		it := ac.items[ac.chosen]
-		if ac.kind == tokAgent && k.Key == ui.KeyEnter && a.daily != nil {
-			mention := strings.TrimSpace(text)
-			if mention == "@agent" {
-				return false // preserve the default task hand-off's Enter
-			}
-			if handle, _ := namedAgentMention(text); handle != "" && strings.EqualFold(mention, "@"+handle) {
-				if profile, ok := a.daily.agentByHandle(handle); ok && !profile.Archived {
-					return false
-				}
-			}
+		if k.Key == ui.KeyEnter && !a.completionTakesEnter(text) {
+			return false
 		}
 		s, at, reopen := a.completed(text, caret, it)
 		k.SetText(s)

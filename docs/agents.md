@@ -4,7 +4,7 @@ Create or open a named agent from **Agents**. Its note contains live Supertag qu
 
 ### From a note
 
-Type the request in a child block, then press Enter. For a pasted or previously saved mention, select **Run agent** beside the block or in its context menu. Each saved block can be submitted once this way. Use a new child block for another run.
+Type the request in a child block, then press Enter at the end. To send a pasted or previously saved mention, edit that block and press **Shift+Cmd+Enter**, or choose **Send to @handle** from its context menu. Each saved block can be submitted once this way. Use a new child block for another run.
 
 - `@editor Draft a short announcement` starts a thread.
 - **Continue thread** inserts `@editor + ` so you can type the follow-up.

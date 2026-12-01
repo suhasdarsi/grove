@@ -1104,6 +1104,29 @@ func (a *app) onKey(k ui.TextKey) bool {
 	cmd := ui.Cmd
 
 	switch {
+	case k.Key == ui.KeyEnter && k.Mods == cmd|ui.Shift:
+		handle, _ := agentMention(text)
+		if handle == "" {
+			return false
+		}
+		_, _, _, problem := a.agentMentionTarget(r, text)
+		if problem != "" {
+			a.notice = problem
+			return false
+		}
+		if _, submitted := a.daily.mentionSubmission(b.ID); submitted {
+			a.notice = "This mention was already submitted. Use a new child block for another run."
+			return false
+		}
+		sync()
+		sheet := a.sheet
+		a.daily.action = func() {
+			if a.live(sheet) {
+				defer a.use(sheet)()
+				a.runSavedAgentMention(r.p, b, text)
+			}
+		}
+		return true
 	case k.Key == ui.KeyEnter && k.Mods == 0:
 		sync()
 		if plain && caret == n {
@@ -1111,7 +1134,7 @@ func (a *app) onKey(k ui.TextKey) bool {
 			if a.addAgentItem(r) {
 				return true
 			}
-			a.submitDailyInstruction(r, text)
+			a.submitAgentMention(r, text, false)
 		}
 		return a.enter(r, caret)
 	case k.Key == ui.KeyEnter && k.Mods == cmd:

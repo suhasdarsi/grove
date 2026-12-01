@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"strings"
@@ -38,17 +39,6 @@ func immediateDailyChild(p *pageState, parent, child *core.Block) bool {
 	return len(p.doc.PathOf(child)) == len(p.doc.PathOf(parent))+1
 }
 
-// A mention in Markdown is inert. The editor must observe typed input in
-// this editing session and then receive an unmodified Enter at the end.
-func (a *app) submitDailyInstruction(r row, text string) {
-	s := a.daily
-	if s == nil || s.path == "" || s.input.block != r.b || !s.input.typed || s.input.pasted ||
-		strings.TrimSpace(s.input.before) == strings.TrimSpace(text) {
-		return
-	}
-	a.submitAgentMention(r, text, false)
-}
-
 func agentMention(text string) (handle, prompt string) {
 	if prompt, builtIn := agentInstruction(text); builtIn {
 		return "agent", prompt
@@ -56,43 +46,72 @@ func agentMention(text string) (handle, prompt string) {
 	return namedAgentMention(text)
 }
 
-func (a *app) submitAgentMention(r row, text string, manual bool) {
-	s := a.daily
+// Resolve once for both send paths and the editor hint.
+func (a *app) agentMentionTarget(r row, text string) (profile agentProfile, prompt string, builtInTask bool, problem string) {
 	handle, prompt := agentMention(text)
 	if handle == "" {
 		return
 	}
-	if r.parent == nil || r.b.Pre || r.parent.Pre || !immediateDailyChild(r.p, r.parent, r.b) {
-		if manual {
-			a.notice = "Put the agent mention in a child block under the note or task it should use."
+	s := a.daily
+	switch {
+	case s == nil || s.path == "":
+		problem = "Agent run history is unavailable. Reopen Grove before trying again."
+	case r.projected || r.parent == nil || r.b.Pre || r.parent.Pre || !immediateDailyChild(r.p, r.parent, r.b):
+		problem = "Put the agent mention in a child block under the note or task it should use."
+	default:
+		var known bool
+		profile, known = s.agentByHandle(handle)
+		_, _, memory := memoryRequest(prompt)
+		builtInTask = profile.ID == defaultAgentID && taskOpen(r.parent)
+		switch {
+		case !known:
+			problem = "No agent named @" + handle + ". Check the handle in Agents."
+		case profile.Archived:
+			problem = "That agent is archived."
+		case profile.ID == defaultAgentID && !builtInTask && !memory && marker(r.parent.Content) != "":
+			problem = "Put @agent under an open task or an ordinary block."
 		}
-		return
 	}
-	profile, known := s.agentByHandle(handle)
-	if !known {
-		if manual {
-			a.notice = "No agent named @" + handle + ". Check the handle in Agents."
+	return
+}
+
+func instructionFingerprint(id, text string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(id+"\x00"+strings.TrimSpace(text))))
+}
+
+// Plain Enter requires new typed input. Only an already-submitted built-in
+// task instruction can be revised and sent again from the same block.
+func (a *app) automaticAgentMention(r row, text string, builtInTask bool, prompt string) bool {
+	s := a.daily
+	if s.input.block != r.b || !s.input.typed || s.input.pasted ||
+		strings.TrimSpace(s.input.before) == strings.TrimSpace(text) {
+		return false
+	}
+	for _, pending := range s.queue {
+		if r.b.ID != "" && pending.Child == r.b.ID {
+			return false
 		}
-		return
 	}
-	if profile.Archived {
-		a.notice = "That agent is archived."
-		return
+	before, _ := agentMention(s.input.before)
+	if _, submitted := s.mentionSubmission(r.b.ID); !submitted {
+		return before == ""
 	}
-	builtInTask := profile.ID == defaultAgentID && taskOpen(r.parent)
 	_, _, memory := memoryRequest(prompt)
-	if !manual {
-		before, _ := agentMention(s.input.before)
-		taskRecord := s.Records[r.parent.ID]
-		taskRevision := builtInTask && !memory && before == "agent" && taskRecord != nil && taskRecord.Submitted[r.b.ID]
-		if before != "" && !taskRevision {
-			return // A saved mention stays inert without an explicit action.
-		}
-	}
-	if profile.ID == defaultAgentID && !builtInTask && !memory && marker(r.parent.Content) != "" {
+	record := s.Records[r.parent.ID]
+	return builtInTask && !memory && before == "agent" && record != nil &&
+		record.Submitted[r.b.ID] && !record.Replies[instructionFingerprint(r.b.ID, text)]
+}
+
+func (a *app) submitAgentMention(r row, text string, manual bool) {
+	s := a.daily
+	profile, prompt, builtInTask, problem := a.agentMentionTarget(r, text)
+	if problem != "" {
 		if manual {
-			a.notice = "Put @agent under an open task or an ordinary block."
+			a.notice = problem
 		}
+		return
+	}
+	if profile.ID == "" || !manual && !a.automaticAgentMention(r, text, builtInTask, prompt) {
 		return
 	}
 	if a.submitAgentMemory(r, text, prompt, profile) {
@@ -154,7 +173,6 @@ func (a *app) runSavedAgentMention(p *pageState, b *core.Block, expected string)
 	}
 	if a.editing != nil {
 		a.syncText(a.text)
-		a.stopEditing()
 	}
 	if err := a.open(p); err != nil {
 		a.notice = "Could not open the mention’s note."
@@ -185,46 +203,75 @@ func (a *app) runSavedAgentMention(p *pageState, b *core.Block, expected string)
 	if len(path) > 1 {
 		parent = p.doc.At(path[:len(path)-1])
 	}
+	r := row{p: p, b: b, parent: parent}
+	if _, _, _, problem := a.agentMentionTarget(r, expected); problem != "" {
+		a.notice = problem
+		return
+	}
 	if err := a.dailySave(p); err != nil {
 		a.notice = "Could not save the mention’s note."
 		return
 	}
-	a.submitAgentMention(row{p: p, b: b, parent: parent}, expected, true)
+	if a.editing != nil {
+		a.stopEditing()
+	}
+	a.submitAgentMention(r, expected, true)
 }
 
-// Agent mentions have a quiet explicit action for saved text, including
-// input methods that do not generate the editor's typed-input event.
+// Saved mentions can be sent explicitly once, from their row menu or editor.
 func (a *app) agentMentionControls(c *ui.Context, r row) (func(*ui.Menu), func()) {
-	if a.daily == nil || r.projected {
+	s := a.daily
+	if s == nil || r.projected {
 		return nil, nil
 	}
 	text := r.b.Content
-	if handle, _ := agentMention(text); handle == "" {
-		return nil, nil
-	}
-	if state, submitted := a.daily.mentionSubmission(r.b.ID); submitted {
+	if state, submitted := s.mentionSubmission(r.b.ID); submitted {
 		switch state {
 		case "Queued", "Running", "Canceling", "Failed":
-			return nil, func() { tsCaption.on(ui.Text(c, state)).TextColor(a.th.text2) }
+			handle := "agent" // built-in task or queued hand-off
+			if record := s.agentThreadAt(r.b.ID); record != nil {
+				handle = s.currentHandle(authorOfReply(record, record.Job))
+			}
+			return nil, func() {
+				label := state
+				if agentHandle.MatchString(handle) {
+					label += " · @" + handle
+				}
+				tsCaption.on(ui.Text(c, label)).TextColor(a.th.text2)
+			}
 		default:
 			return nil, nil
 		}
 	}
-	run := func() { a.queueThreadAction(c, func() { a.runSavedAgentMention(r.p, r.b, text) }) }
-	menu := func(m *ui.Menu) {
-		if m.Item("Run agent").Chosen() {
-			run()
-		}
+	handle, _ := agentMention(text)
+	if handle == "" {
+		return nil, nil
 	}
-	trailing := func() {
-		link := tsCaption.on(ui.Text(c.Key("run agent"), "Run agent")).SingleLine().Shrink(0).
-			TextColor(a.th.link).Role(ui.RoleButton).Focusable().Cursor(ui.CursorPointer).
-			Tooltip("Run this saved agent mention")
-		if link.Clicked() || link.Shortcut(0, ui.KeyEnter) {
-			run()
-		}
+	if profile, ok := s.agentByHandle(handle); ok {
+		handle = profile.Handle
 	}
-	return menu, trailing
+	return func(m *ui.Menu) {
+		if m.Item("Send to @" + handle).Chosen() {
+			a.queueThreadAction(c, func() { a.runSavedAgentMention(r.p, r.b, text) })
+		}
+	}, nil
+}
+
+func (a *app) agentSendHint(r row) string {
+	profile, prompt, builtInTask, problem := a.agentMentionTarget(r, a.text)
+	if problem != "" || profile.ID == "" {
+		return ""
+	}
+	automatic := a.anchor == a.caret && a.caret == runeLen(a.text) &&
+		!a.completionTakesEnter(a.text) && a.ownedAgentQuery(r).tag == "" &&
+		a.automaticAgentMention(r, a.text, builtInTask, prompt)
+	if automatic {
+		return "↵ Send to @" + profile.Handle
+	}
+	if _, submitted := a.daily.mentionSubmission(r.b.ID); !submitted {
+		return "⇧⌘↵ Send to @" + profile.Handle
+	}
+	return ""
 }
 
 func (a *app) updateDailyInstructionStatus(j *dailyJob) {

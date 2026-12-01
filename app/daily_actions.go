@@ -221,7 +221,7 @@ func (a *app) startDaily(id, text, childID string) {
 		a.notice = "Resolve the earlier Codex result first."
 		return
 	}
-	replyHash := fmt.Sprintf("%x", sha256.Sum256([]byte(childID+"\x00"+text)))
+	replyHash := instructionFingerprint(childID, text)
 	if r.Replies[replyHash] {
 		return
 	}

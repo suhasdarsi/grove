@@ -805,6 +805,12 @@ func (a *app) zoomTitle(c *ui.Context, b *core.Block, editing bool, fs, lh float
 // input is the edited block's text input: its Markdown, the punctuation
 // dimmed (DESIGN.md section 3, Editing).
 func (a *app) input(c *ui.Context, b *core.Block) {
+	ui.Column(c.Key("block input")).Grow(1).MinWidth(0).Children(func() {
+		a.blockInput(c, b)
+	})
+}
+
+func (a *app) blockInput(c *ui.Context, b *core.Block) {
 	th := a.th
 	fs, lh := a.editFont()
 	s := a.sheet // its keys act on the sheet it is in
@@ -841,6 +847,17 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 	a.autoPair(c)
 	a.updateCompletion()
 	a.completionView(c, in)
+	if i, ok := a.rowOf[b]; ok {
+		r := a.rows[i]
+		if menu, _ := a.agentMentionControls(c, r); menu != nil {
+			in.ContextMenu(menu)
+		}
+		if in.Focused() {
+			if hint := a.agentSendHint(r); hint != "" {
+				tsCaption.on(ui.Text(c.Key("agent send hint"), hint)).TextColor(th.text2)
+			}
+		}
+	}
 	if in.Clicked() && c.Modifiers()&ui.Cmd != 0 { // Cmd+click on a link opens it
 		if target, kind, ok := linkAt(a.text, a.caret); ok {
 			a.follow(c, target, kind)
