@@ -118,6 +118,9 @@ func boolRank(b bool) int { return pick(b, 1, 0) }
 // left, the current view's filters at its right end.
 func (a *app) boardViewTabs(c *ui.Context, waiting, total int, sources []string) {
 	board, th := &a.taskBoard, a.th
+	// With the task pane open the Board is too narrow for the filters beside
+	// the tabs, so they move to their own line under them.
+	below := board.allTasks && board.selected != ""
 	ui.Row(c.Key("board views")).Height(42).AlignItems(ui.End).Gap(14).BorderWidth(0, 0, 1, 0).BorderColor(th.divider).
 		Children(func() {
 			ui.Row(c.Key("board tabs")).Role(ui.RoleTabList).Gap(14).Shrink(0).Children(func() {
@@ -145,10 +148,13 @@ func (a *app) boardViewTabs(c *ui.Context, waiting, total int, sources []string)
 				tab("All tasks", false, total)
 			})
 			ui.Box(c).Grow(1)
-			if board.allTasks {
+			if board.allTasks && !below {
 				a.boardFilters(c, sources)
 			}
 		})
+	if below {
+		ui.Row(c.Key("board filters below")).PaddingY(8).Children(func() { a.boardFilters(c, sources) })
+	}
 }
 
 // boardReviewView is Needs you: a flat, ranked inbox on the page surface.

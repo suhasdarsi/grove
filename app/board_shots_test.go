@@ -70,6 +70,10 @@ func TestBoardShots(t *testing.T) {
 		capture("03-board-needs-you")
 		a.setBoardSelection(draft.ID)
 		capture("04-board-pane")
+		h.click("All tasks")
+		a.setBoardSelection(draft.ID)
+		capture("04b-board-all-pane")
+		h.click("Needs you")
 		a.taskBoard.selected = ""
 		a.paneCloseAll = true
 		h.tt.Frame()

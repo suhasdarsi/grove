@@ -54,4 +54,24 @@ func TestBoardLanesKeepAReadableWidthWhenNarrow(t *testing.T) {
 	if !ok || card.Bounds.W < boardLaneMin-2*8-1 {
 		t.Fatalf("a narrow Board squeezed its cards: %+v", card.Bounds)
 	}
+	h.tt.SetSize(1300, 700)
+	h.tt.Frame()
+	h.click("Manage One")
+	h.tt.Advance(300 * time.Millisecond)
+	h.tt.Frame()
+	tabs, _ := h.tt.AccessByRole(ui.RoleTabList, "")
+	newTask, ok := h.tt.AccessByRole(ui.RoleButton, "New task")
+	if !ok {
+		t.Fatal("no New task button")
+	}
+	right := newTask.Bounds.X + newTask.Bounds.W
+	for _, label := range []string{"All statuses", "All agents"} {
+		filter, ok := h.tt.AccessByRole(ui.RoleMenuButton, label)
+		if !ok {
+			t.Fatalf("no %s filter", label)
+		}
+		if filter.Bounds.X+filter.Bounds.W > right+0.5 {
+			t.Fatalf("%s runs past the Board's edge with the pane open: %+v > %.1f (tabs %+v)", label, filter.Bounds, right, tabs.Bounds)
+		}
+	}
 }
