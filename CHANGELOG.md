@@ -6,6 +6,14 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
+## [0.7.1] - 2026-12-01
+
+### Fixed
+
+- Saved agent mentions have a **Run agent** action. It submits the selected
+  child block once and shows its status or explains why it cannot run.
+  Pasting a mention on its own leaves it idle.
+
 ## [0.7.0] - 2026-12-01
 
 ### Added
@@ -188,6 +196,7 @@ First public release.
   Org-mode files.
 - Reloading after an outside change waits until the window next draws.
 
+[0.7.1]: https://github.com/suhasdarsi/grove/releases/tag/v0.7.1
 [0.7.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.7.0
 [0.6.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.6.0
 [0.5.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.5.0
