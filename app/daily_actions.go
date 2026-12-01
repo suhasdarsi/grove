@@ -369,7 +369,7 @@ func (a *app) finishDaily(result codexResult) {
 		}
 		j.readNoteProposal()
 		j.readMemorySuggestion()
-		if j.ReviewRequired && j.State == "Ready" {
+		if j.ReviewRequired && j.State == "Ready" && j.Text != groveAppLimitReply {
 			// External actions remain reviewable drafts.
 			j.State = "Needs your review"
 		}

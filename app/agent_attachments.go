@@ -25,6 +25,8 @@ const (
 
 var storedFileName = regexp.MustCompile(`^[a-f0-9]{64}(\.[a-z0-9]{1,12})?$`)
 var safeFileExt = regexp.MustCompile(`^\.[a-z0-9]{1,12}$`)
+var errRegularFile = errors.New("Choose a regular file.")
+var errAttachmentCount = errors.New("Choose up to four attachments at a time.")
 
 type fileReference struct {
 	Asset string
@@ -55,7 +57,7 @@ func readRegularFile(root *os.Root, path string, limit int) ([]byte, error) {
 	}
 	info, err := stat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		return nil, errors.New("Choose a regular file.")
+		return nil, errRegularFile
 	}
 	if info.Size() > int64(limit) {
 		return nil, errors.New("The file exceeds the attachment size limit.")
@@ -72,33 +74,36 @@ func readRegularFile(root *os.Root, path string, limit int) ([]byte, error) {
 	return data, nil
 }
 
-func selectAttachment(path string) (attachedFile, error) {
-	name := strings.Join(strings.Fields(filepath.Base(path)), " ")
-	ext := strings.ToLower(filepath.Ext(name))
-	if ext == ".png" || ext == ".jpg" || ext == ".jpeg" {
-		info, err := os.Stat(path)
-		if err != nil || !info.Mode().IsRegular() {
-			return attachedFile{}, errors.New("Choose a regular image file.")
-		}
-		f, err := os.Open(path)
-		if err != nil {
-			return attachedFile{}, err
-		}
-		defer f.Close()
-		data, asset, err := imageData(f)
-		if err != nil {
-			return attachedFile{}, err
-		}
-		thumb, err := ui.DecodeBitmapScaled(data, 480)
-		if err != nil {
-			return attachedFile{}, errors.New("Could not decode the selected image.")
-		}
-		return attachedFile{name: name, asset: asset, property: imageProperty, data: data, thumb: thumb}, nil
+func isImageFile(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".png", ".jpg", ".jpeg", ".webp", ".gif":
+		return true
 	}
+	return false
+}
+
+func selectImage(name string, data []byte) (attachedFile, error) {
+	data, asset, err := imageData(data)
+	if err != nil {
+		return attachedFile{}, err
+	}
+	thumb, err := ui.DecodeBitmapScaled(data, 480)
+	if err != nil {
+		return attachedFile{}, errors.New("Could not decode the selected image.")
+	}
+	return attachedFile{name: name, asset: asset, property: imageProperty, data: data, thumb: thumb}, nil
+}
+
+func selectAttachment(path string) (attachedFile, error) {
 	data, err := readRegularFile(nil, path, maxAttachmentBytes)
 	if err != nil {
 		return attachedFile{}, err
 	}
+	name := strings.Join(strings.Fields(filepath.Base(path)), " ")
+	if isImageFile(path) {
+		return selectImage(name, data)
+	}
+	ext := strings.ToLower(filepath.Ext(name))
 	if !safeFileExt.MatchString(ext) {
 		ext = ""
 	}
@@ -154,23 +159,22 @@ func (a *app) attachFiles(r row, choose func() []string) {
 	}
 	done := make(chan attachmentResult, 1)
 	a.attachmentSelection = &attachmentSelection{page: r.p, block: r.b, done: done}
-	go func() {
-		paths := choose()
-		if len(paths) > maxAttachments {
-			done <- attachmentResult{err: errors.New("Choose up to four attachments at a time.")}
-			return
+	go func() { done <- selectAttachments(choose()) }()
+}
+
+func selectAttachments(paths []string) attachmentResult {
+	if len(paths) > maxAttachments {
+		return attachmentResult{err: errAttachmentCount}
+	}
+	files := make([]attachedFile, 0, len(paths))
+	for _, path := range paths {
+		file, err := selectAttachment(path)
+		if err != nil {
+			return attachmentResult{err: fmt.Errorf("Could not attach %q: %w", filepath.Base(path), err)}
 		}
-		files := make([]attachedFile, 0, len(paths))
-		for _, path := range paths {
-			file, err := selectAttachment(path)
-			if err != nil {
-				done <- attachmentResult{err: fmt.Errorf("Could not attach %q: %w", filepath.Base(path), err)}
-				return
-			}
-			files = append(files, file)
-		}
-		done <- attachmentResult{files: files}
-	}()
+		files = append(files, file)
+	}
+	return attachmentResult{files: files}
 }
 
 func (a *app) attachmentTick(c *ui.Context) {
@@ -181,44 +185,47 @@ func (a *app) attachmentTick(c *ui.Context) {
 	select {
 	case result := <-selection.done:
 		a.attachmentSelection = nil
-		if result.err != nil {
-			a.notice = result.err.Error()
-			return
-		}
-		if len(result.files) == 0 {
-			return
-		}
-		p, parent := selection.page, selection.block
-		if p.doc.PathOf(parent) == nil {
-			a.notice = "The target block changed. Attach the files again."
-			return
-		}
-		root, err := os.OpenRoot(a.dir)
-		if err != nil {
-			a.notice = "Could not open the graph’s attachment folder."
-			return
-		}
-		defer root.Close()
-		for _, file := range result.files {
-			if err := saveAttachment(root, file); err != nil {
-				a.notice = "Could not save the selected attachments."
-				return
-			}
-		}
-		for _, file := range result.files {
-			prefix := "File · "
-			if file.property == imageProperty {
-				a.cacheImage(file.asset, file.thumb)
-				prefix = "Image · "
-			}
-			core.AppendBlock(p.doc, parent, prefix+trimRunes(file.name, 120), [2]string{file.property, file.asset})
-		}
-		a.dailyEdit(p)
-		if err := a.dailySave(p); err != nil {
-			a.notice = "Could not save the attachment blocks."
-		}
+		a.addAttachments(selection.page, selection.block, result)
 	default:
 		c.After(100 * time.Millisecond)
+	}
+}
+
+func (a *app) addAttachments(p *pageState, parent *core.Block, result attachmentResult) {
+	if result.err != nil {
+		a.notice = result.err.Error()
+		return
+	}
+	if len(result.files) == 0 {
+		return
+	}
+	if p.doc.PathOf(parent) == nil {
+		a.notice = "The target block changed. Attach the files again."
+		return
+	}
+	root, err := os.OpenRoot(a.dir)
+	if err != nil {
+		a.notice = "Could not open the graph’s attachment folder."
+		return
+	}
+	defer root.Close()
+	for _, file := range result.files {
+		if err := saveAttachment(root, file); err != nil {
+			a.notice = "Could not save the selected attachments."
+			return
+		}
+	}
+	for _, file := range result.files {
+		prefix := "File · "
+		if file.property == imageProperty {
+			a.cacheImage(file.asset, file.thumb)
+			prefix = "Image · "
+		}
+		core.AppendBlock(p.doc, parent, prefix+trimRunes(file.name, 120), [2]string{file.property, file.asset})
+	}
+	a.dailyEdit(p)
+	if err := a.dailySave(p); err != nil {
+		a.notice = "Could not save the attachment blocks."
 	}
 }
 

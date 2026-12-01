@@ -1643,11 +1643,13 @@ func isOutline(s string) bool {
 	return false
 }
 
-// onPaste pastes an outline after the edited block as its siblings (in
-// place of it when it is empty), and edits the end of the last block
-// pasted.
-func (a *app) onPaste(text string) bool {
+// onPaste attaches images to the edited block. An outline pastes as
+// siblings and replaces the edited block if it is empty.
+func (a *app) onPaste(text string, clipboard ui.Services) bool {
 	b := a.editing
+	if b != nil && attachmentTarget(row{b: b}) && a.pasteImages(a.cur, b, text, clipboard) {
+		return true
+	}
 	if a.daily != nil && a.daily.input.block == b {
 		a.daily.input.pasted = true
 	}
