@@ -6,42 +6,70 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	_ "image/gif"
 	_ "image/jpeg"
-	_ "image/png"
-	"io"
+	"image/png"
 	"os"
 	"path/filepath"
 	"regexp"
 
 	"github.com/egoist/mygo/ui"
+	_ "golang.org/x/image/webp"
 	"grove/core"
 )
 
 const (
 	imageProperty = "grove-image"
 	imageFolder   = "assets/grove-images"
-	maxImageBytes = 8 << 20
 )
 
 var imageName = regexp.MustCompile(`^[a-f0-9]{64}\.(png|jpg)$`)
 
-func imageData(f *os.File) ([]byte, string, error) {
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, "", errors.New("Choose a regular PNG or JPEG file.")
+func imageData(data []byte) ([]byte, string, error) {
+	if len(data) == 0 || len(data) > maxAttachmentBytes {
+		return nil, "", errors.New("Each image must be readable and no larger than 16 MB.")
 	}
-	data, err := io.ReadAll(io.LimitReader(f, maxImageBytes+1))
-	if err != nil || len(data) == 0 || len(data) > maxImageBytes {
-		return nil, "", errors.New("Each image must be readable and no larger than 8 MB.")
+	format, err := attachmentImageFormat(data)
+	if err != nil {
+		return nil, "", err
 	}
+	ext := ".png"
+	switch format {
+	case "jpeg":
+		ext = ".jpg"
+	case "webp", "gif":
+		// The graph and agent bridge use PNG and JPEG assets. Decode one
+		// frame of a GIF, just as the attachment preview shows one image.
+		img, _, err := image.Decode(bytes.NewReader(data))
+		if err != nil {
+			return nil, "", errors.New("Could not decode the selected image.")
+		}
+		var converted bytes.Buffer
+		if err := png.Encode(&converted, img); err != nil {
+			return nil, "", errors.New("Could not convert the selected image to PNG.")
+		}
+		if converted.Len() > maxAttachmentBytes {
+			return nil, "", errors.New("Each image must be no larger than 16 MB after conversion to PNG.")
+		}
+		data = converted.Bytes()
+	}
+	return data, imageAssetName(data, ext), nil
+}
+
+func attachmentImageFormat(data []byte) (string, error) {
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || (format != "png" && format != "jpeg") ||
-		cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 8192 || cfg.Height > 8192 ||
-		int64(cfg.Width)*int64(cfg.Height) > 16_000_000 {
-		return nil, "", errors.New("Choose a PNG or JPEG under 16 megapixels.")
+	if err == nil && cfg.Width > 0 && cfg.Height > 0 && cfg.Width <= 8192 && cfg.Height <= 8192 &&
+		int64(cfg.Width)*int64(cfg.Height) <= 16_000_000 {
+		switch format {
+		case "png", "jpeg", "webp", "gif":
+			return format, nil
+		}
 	}
-	ext := pick(format == "png", "png", "jpg")
-	return data, fmt.Sprintf("%x.%s", sha256.Sum256(data), ext), nil
+	return "", errors.New("Choose a PNG, JPEG, WebP or GIF under 16 megapixels.")
+}
+
+func imageAssetName(data []byte, ext string) string {
+	return fmt.Sprintf("%x%s", sha256.Sum256(data), ext)
 }
 
 func readImageAsset(root *os.Root, name string) ([]byte, error) {
@@ -49,17 +77,16 @@ func readImageAsset(root *os.Root, name string) ([]byte, error) {
 		return nil, errors.New("An image reference has an invalid filename.")
 	}
 	path := filepath.Join(imageFolder, name)
-	info, err := root.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
+	data, err := readRegularFile(root, path, maxAttachmentBytes)
+	if errors.Is(err, errRegularFile) {
 		return nil, errors.New("An attached image is missing from this graph.")
 	}
-	f, err := root.Open(path)
-	if err != nil {
-		return nil, errors.New("An attached image is missing from this graph.")
+	ext := filepath.Ext(name)
+	if err != nil || imageAssetName(data, ext) != name {
+		return nil, errors.New("An attached image changed. Attach it again before sending.")
 	}
-	defer f.Close()
-	data, digest, err := imageData(f)
-	if err != nil || digest != name {
+	format, err := attachmentImageFormat(data)
+	if err != nil || format != pick(ext == ".png", "png", "jpeg") {
 		return nil, errors.New("An attached image changed. Attach it again before sending.")
 	}
 	return data, nil

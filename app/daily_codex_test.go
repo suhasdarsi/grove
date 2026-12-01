@@ -176,6 +176,18 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 			} else if strings.Contains(p.Input[0].Text, "Agent profile instructions") {
 				answer = fmt.Sprintf("READY: %s, turn %d, model %s", threadID, len(history)+1, p.Model)
 			}
+			if strings.Contains(p.Input[0].Text, "Deploy a fix to Grove’s table rendering.") {
+				for _, want := range []string{
+					"read the provided Grove notes and connected-source context, and draft notes or note edits",
+					"For a request to change Grove itself, reply exactly: READY: " + groveAppLimitReply,
+					"Do not ask for more material or offer to draft a fix to the app",
+				} {
+					if !strings.Contains(instructions, want) {
+						os.Exit(17)
+					}
+				}
+				answer = "READY: " + groveAppLimitReply
+			}
 			turn.Items = []codexItem{user, {Type: "agentMessage", Text: answer}}
 			history = append([]codexTurn{turn}, history...)
 			if err := writeDailyJSON(historyPath, history); err != nil {
@@ -221,6 +233,31 @@ func finishFakeDaily(t *testing.T, h *harness) {
 		t.Fatal("fake server did not finish")
 	}
 	h.tt.Frame()
+}
+
+func TestGroveAppChangeLimitReachesDefaultAndCustomAgentPrompts(t *testing.T) {
+	for _, handle := range []string{"agent", "editor"} {
+		t.Run(handle, func(t *testing.T) {
+			h := dailyHarness(t, map[string]string{"pages/Design.md": "- TODO Tables in Grove\n  id:: " + agentTestAnchor + "\n"})
+			fakeCodex(t, h)
+			s := h.a.daily
+			if handle != "agent" {
+				addTestAgent(t, s, handle, "")
+			}
+			const request = " Deploy a fix to Grove’s table rendering."
+			child := submitTestInstruction(t, h, agentTestAnchor, "@"+handle+request)
+			finishFakeDaily(t, h)
+			record := s.Records[agentTestAnchor]
+			if handle != "agent" {
+				record = s.agentThreadAt(child.ID)
+			} else if record == nil || !record.Job.ReviewRequired {
+				t.Fatal("default request did not exercise the external-action review gate")
+			}
+			if record == nil || record.Job.State != "Ready" || record.Job.Text != groveAppLimitReply || !record.Job.Delivered {
+				t.Fatalf("unexpected capability-limit result: %+v", record)
+			}
+		})
+	}
 }
 
 func TestDailyCodexRetriesWithoutRepeatingCompletedTurnAndNestsReply(t *testing.T) {

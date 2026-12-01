@@ -842,6 +842,7 @@ func (a *app) blockInput(c *ui.Context, b *core.Block) {
 	th := a.th
 	fs, lh := a.editFont()
 	s := a.sheet // its keys act on the sheet it is in
+	clipboard := c.Services()
 	in := ui.TextAreaBase(c.Key("edit"), &a.text).Bind(a.ref(b)).Label("block").
 		Lines(1, 1000).Grow(1).Font(fontText).FontSize(fs).LineHeight(lh / fs).FontWeight(wt(pick(b == a.zoom, tsH1.weight, tsBody.weight))).
 		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
@@ -852,7 +853,7 @@ func (a *app) blockInput(c *ui.Context, b *core.Block) {
 			}
 		}).
 		OnTextKey(func(k ui.TextKey) bool { defer a.use(s)(); return a.onKey(k) }).
-		OnPaste(func(t string) bool { defer a.use(s)(); return a.onPaste(t) })
+		OnPaste(func(t string) bool { defer a.use(s)(); return a.onPaste(t, clipboard) })
 	if parent := a.parentOf(b); parent != nil && property(parent, "supertag-template") == "true" {
 		in.Placeholder("Field name: default value").PlaceholderColor(th.text2)
 	}
