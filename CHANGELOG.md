@@ -6,6 +6,35 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
+## [0.10.2] - 2026-12-01
+
+### Changed
+
+- The Board opens on **Needs you**, now a flat inbox: source, title with a
+  one-line preview, and the status on the right, failed runs first. The
+  four lanes stay under **All tasks** and are wider.
+- **New task** is a quiet outlined button with a one-line entry. Press
+  Enter to create, Escape to cancel.
+- The Board task pane has one close control and one visible action. Open
+  in outline, Open work note and Task settings are in its ··· menu.
+- Board statuses use one set of words everywhere: To do, Queued, Waiting,
+  Running, In progress, On hold, Ready for review, Run failed, Done,
+  Canceled.
+- Agent turns are quieter. The "To" and "Reply ·" labels are gone, a
+  finished turn shows no status row, and usage moved to a tooltip.
+- Completed objectives link to their work note without brackets, and work
+  notes no longer appear under All pages. They remain reachable from the
+  objective, the task pane and search.
+- Supertags can use six colours: teal, blue, purple, rose, amber and
+  slate. Existing teal tags are unchanged.
+
+### Fixed
+
+- Pressing Enter to send an agent mention no longer leaves an empty bullet
+  under the reply.
+- Board filters no longer run past the Board's edge while the task pane is
+  open.
+
 ## [0.10.1] - 2026-12-01
 
 ### Fixed
