@@ -155,3 +155,42 @@ func TestBoardCancelsQueuedWorkAndReopens(t *testing.T) {
 		t.Fatal("Board is absent from navigation")
 	}
 }
+
+func TestBoardNeedsYouShowsAgentResultsAndClearsOnCompletion(t *testing.T) {
+	h := dailyHarness(t, map[string]string{"pages/Grove.md": "- TODO Prepare the release notes\n- TODO Wait for the source files\n"})
+	a := h.a
+	fakeCodex(t, h)
+	h.tt.SetSize(1350, 760)
+	p := a.g.find("Grove")
+	a.show(place{p: p})
+	draft, held := p.doc.Blocks[0], p.doc.Blocks[1]
+	a.setBoardProperty(p, held, taskHold, "Waiting for source files")
+	a.navigate(place{board: true})
+	h.tt.Frame()
+	h.click("Needs you")
+	h.tt.Frame()
+	h.shown("Nothing needs your review", "New task")
+	if h.tt.HasText("Manage Wait for the source files") {
+		t.Fatal("a manually held task appeared in the review inbox")
+	}
+	if err := a.startBoardTask(boardTask{page: p, block: draft}); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	finishFakeDaily(t, h)
+	h.shown("Manage Prepare the release notes", "Ready for review")
+	h.click("Manage Prepare the release notes")
+	h.tt.Frame()
+	h.shown("Outline", "To @agent", "Reply · @agent")
+	h.click("Complete task")
+	h.tt.Frame()
+	h.shown("Nothing needs your review")
+	h.click("Close task details")
+	h.tt.Frame()
+	h.click("New task")
+	h.tt.Frame()
+	h.shown("Task title", "Create task")
+	h.click("All tasks")
+	h.tt.Frame()
+	h.shown("Done", "Manage Prepare the release notes", "Manage Wait for the source files")
+}

@@ -16,9 +16,10 @@ type taskBoardView struct {
 	search, status, agent, source, selected string
 	reason, dependencySearch                string
 	newTitle, newPage                       string
-	creating                                bool
+	creating, needsYou                      bool
 	lanes                                   [len(boardLaneNames)]ui.ListState
 	scroll                                  ui.ScrollState
+	review                                  ui.ListState
 }
 
 var boardLaneNames = [...]string{"To do", "In progress", "Needs attention", "Done"}
@@ -41,6 +42,7 @@ func (a *app) taskBoardScreen(c *ui.Context) {
 	all := a.boardProjection()
 	var lanes [len(boardLaneNames)][]boardTask
 	var selected *boardTask
+	var needsReview []boardTask
 	var sources []string
 	seen := map[string]bool{}
 	search := strings.ToLower(strings.TrimSpace(board.search))
@@ -48,6 +50,9 @@ func (a *app) taskBoardScreen(c *ui.Context) {
 		task := &all[i]
 		if board.selected != "" && task.block.ID == board.selected {
 			selected = task
+		}
+		if task.state == boardFailed || task.state == boardBlocked && property(task.block, taskHold) == "" {
+			needsReview = append(needsReview, *task)
 		}
 		if !seen[task.page.name] {
 			seen[task.page.name] = true
@@ -80,18 +85,21 @@ func (a *app) taskBoardScreen(c *ui.Context) {
 			if selected != nil {
 				boardWidth -= inspectorWidth
 			}
+			clear := board.needsYou && len(needsReview) == 0
 			ui.Column(c.Key("board main")).Grow(1).MinWidth(0).Padding(14, 16, 12, 16).Gap(10).Children(func() {
 				ui.Row(c.Key("board heading")).AlignItems(ui.Center).Gap(8).Children(func() {
 					tsTitle.on(ui.Text(c, "Board")).TextColor(th.text).Grow(1)
-					if a.daily != nil && a.daily.path != "" && a.settingsPrimary(c, "new task", "New task", true).Clicked() {
-						board.creating = !board.creating
-						if board.newPage == "" && a.shown != nil {
-							board.newPage = a.shown.name
-						}
+					if !clear {
+						a.boardNewTaskButton(c)
 					}
 				})
-				if board.creating {
+				a.boardViewTabs(c, len(needsReview))
+				if board.creating && !clear {
 					a.boardCreateView(c)
+				}
+				if board.needsYou {
+					a.boardReviewView(c, needsReview)
+					return
 				}
 				a.boardFilters(c, sources)
 				if len(all) == 0 {
@@ -115,6 +123,80 @@ func (a *app) taskBoardScreen(c *ui.Context) {
 			}
 			details.Children(func() { a.boardTaskDetails(c, *selected, all) })
 		}
+	})
+}
+
+func (a *app) boardViewTabs(c *ui.Context, waiting int) {
+	board, th := &a.taskBoard, a.th
+	ui.Row(c.Key("board views")).Role(ui.RoleTabList).Gap(14).BorderWidth(0, 0, 1, 0).BorderColor(th.divider).
+		Children(func() {
+			tab := func(label string, review bool) {
+				active := board.needsYou == review
+				item := ui.Column(c.Key(label)).Gap(4).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleTab).
+					Label(label).AccessSelected(active)
+				item.Children(func() {
+					ui.Row(c.Key("tab label")).Padding(4, 3, 3, 3).Gap(7).AlignItems(ui.Center).Children(func() {
+						tsUI.w(pick(active, 600, 400)).on(ui.Text(c, label)).TextColor(pick(active, th.text, th.text2))
+						if review && waiting != 0 {
+							tsCaption.on(ui.Text(c, strconv.Itoa(waiting))).TextColor(th.text2).Padding(1, 5).Radius(4).Background(th.hover)
+						}
+					})
+					ui.Box(c).Height(2).Background(pick(active, th.accent, th.surface.Alpha(0)))
+				})
+				if (item.Clicked() || item.Shortcut(0, ui.KeyEnter) || item.Shortcut(0, ui.KeySpace)) && !active {
+					board.needsYou = review
+					board.selected = ""
+					board.creating = false
+					c.Invalidate()
+				}
+			}
+			tab("All tasks", false)
+			tab("Needs you", true)
+		})
+}
+
+func (a *app) boardReviewView(c *ui.Context, tasks []boardTask) {
+	board, th := &a.taskBoard, a.th
+	ui.Column(c.Key("review queue")).Grow(1).MinWidth(0).Radius(8).Border(1, th.divider).Background(th.raised).Children(func() {
+		if len(tasks) == 0 {
+			ui.Column(c.Key("review clear")).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Gap(12).Padding(16).
+				Children(func() {
+					ui.Row(c.Key("review clear icon")).Size(40, 40).Radius(10).Background(th.tag.Alpha(0.08)).
+						AlignItems(ui.Center).Justify(ui.Center).Children(func() { iconEl(c, "square-check-big", th.tag) })
+					tsH2.on(ui.Text(c, "Nothing needs your review")).TextColor(th.text)
+					if board.creating {
+						ui.Column(c.Key("create from review")).Width(450).MaxWidthPercent(100).Children(func() { a.boardCreateView(c) })
+					} else {
+						a.boardNewTaskButton(c)
+					}
+				})
+			return
+		}
+		board.review.Key = func(i int) any { return tasks[i].block }
+		ui.List(c.Key("tasks needing review"), &board.review, len(tasks), func(i int) {
+			task := tasks[i]
+			title := objectiveTitle(task.block)
+			row := ui.Row(c.Key("review task")).Padding(10, 14, 10, 14).Gap(10).AlignItems(ui.Center).
+				BorderWidth(0, 0, 1, 0).BorderColor(th.divider).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label("Manage " + title)
+			if row.Hovered() || board.selected != "" && board.selected == task.block.ID {
+				row.Background(th.hover)
+			}
+			row.Children(func() {
+				color := a.boardStatusColor(task.state)
+				ui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(color)
+				ui.Column(c.Key("review caption")).Grow(1).MinWidth(0).Gap(3).Children(func() {
+					tsUI.w(600).on(ui.Text(c, title)).TextColor(th.text).SingleLine().MinWidth(0)
+					source := task.page.name
+					if task.actor != "" {
+						source += " · " + task.actor
+					}
+					tsCaption.on(ui.Text(c, source)).TextColor(th.text2).SingleLine().MinWidth(0)
+				})
+				status := pick(task.state == boardFailed, "Run failed", "Ready for review")
+				tsCaption.on(ui.Text(c, status)).TextColor(color).SingleLine()
+			})
+			a.selectBoardTask(c, row, task)
+		}).Grow(1)
 	})
 }
 
@@ -199,6 +281,16 @@ func (a *app) boardLaneView(c *ui.Context, lane int, width float32, tasks []boar
 	})
 }
 
+func (a *app) boardNewTaskButton(c *ui.Context) {
+	board := &a.taskBoard
+	if a.daily != nil && a.daily.path != "" && a.settingsPrimary(c, "new task", "New task", true).Clicked() {
+		board.creating = !board.creating
+		if board.newPage == "" && a.shown != nil {
+			board.newPage = a.shown.name
+		}
+	}
+}
+
 func (a *app) boardCreateView(c *ui.Context) {
 	board, th := &a.taskBoard, a.th
 	ui.Column(c.Key("new board task")).Gap(6).Padding(8).Background(th.raised).Radius(6).Children(func() {
@@ -240,6 +332,7 @@ func (a *app) boardCreateView(c *ui.Context) {
 				board.creating = false
 				board.newTitle = ""
 				board.selected = b.ID
+				board.needsYou = false
 				board.search, board.status, board.agent, board.source = "", "", "", ""
 			}
 		})
@@ -288,11 +381,15 @@ func (a *app) boardTaskCard(c *ui.Context, task boardTask) {
 			tsCaption.on(ui.Text(c, "#"+strings.Join(task.labels, " #"))).TextColor(th.tag).SingleLine().MinWidth(0)
 		}
 	})
-	if card.Clicked() || card.Shortcut(0, ui.KeyEnter) {
+	a.selectBoardTask(c, card, task)
+}
+
+func (a *app) selectBoardTask(c *ui.Context, item ui.Element, task boardTask) {
+	if item.Clicked() || item.Shortcut(0, ui.KeyEnter) || item.Shortcut(0, ui.KeySpace) {
 		if id := a.blockID(acItem{p: task.page, b: task.block}); id != "" {
-			board.selected = id
-			board.reason = ""
-			board.dependencySearch = ""
+			a.taskBoard.selected = id
+			a.taskBoard.reason = ""
+			a.taskBoard.dependencySearch = ""
 			c.Invalidate()
 		}
 	}

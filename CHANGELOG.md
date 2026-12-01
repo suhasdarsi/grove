@@ -8,7 +8,8 @@ All notable changes to Grove are recorded here. The format follows
 
 - The Board shows outline tasks as cards grouped by status. Filter by page,
   status, or agent. Select a card to view its outline and manage the task
-  in a side pane.
+  in a side pane. **Needs you** surfaces agent results ready for review
+  and failed runs.
 
 - Attach images, documents, and other files by picker or drag-and-drop.
   Ordinary Codex note runs receive image and document context. Coding
