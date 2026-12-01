@@ -343,6 +343,19 @@ func (a *app) boardNewTaskButton(c *ui.Context) {
 	}
 }
 
+// boardQuietButton is the Board's one button style: a 1pt outline that
+// washes on hover, like New task. Nothing on the Board is a solid button.
+func (a *app) boardQuietButton(c *ui.Context, key, label string) ui.Element {
+	th := a.th
+	item := ui.ButtonBase(c.Key(key)).Label(label).Height(30).PaddingX(12).Radius(6).Center().
+		Border(1, th.taskRim).Cursor(ui.CursorPointer).Transition(hoverMotion)
+	if item.Hovered() {
+		item.Background(th.hover)
+	}
+	item.Children(func() { tsUI.w(500).on(ui.Text(c, label)).TextColor(th.text).SingleLine() })
+	return item
+}
+
 // boardCreateView is new-task entry: one line you type into and press
 // Enter; Escape puts it away.
 func (a *app) boardCreateView(c *ui.Context) {
@@ -563,7 +576,7 @@ func (a *app) boardTaskPaneHeader(c *ui.Context, entry *paneEntry) {
 		})
 		if primary != "" {
 			ui.Row(c.Key("task primary row")).Children(func() {
-				if a.settingsPrimary(c, "task primary", primary, true).Clicked() {
+				if a.boardQuietButton(c, "task primary", primary).Clicked() {
 					act()
 					c.Invalidate()
 				}
