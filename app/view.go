@@ -72,6 +72,7 @@ func (a *app) view(c *ui.Context) {
 	c.After(a.nextPoll.Sub(now))
 	a.dailyTick(c, poll)
 	a.projectFolderTick(c)
+	a.imageSelectionTick(c)
 	if a.journal {
 		a.journalDays()
 	} else if a.zoom == nil && a.refsGen != a.g.gen { // a page changed: its references may have
@@ -521,6 +522,11 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, menu func(*ui.Me
 			drawText := func() {
 				if isField {
 					a.fieldText(c, r, field, fs, lh)
+				} else if property(b, imageProperty) != "" {
+					ui.Column(c.Key("image reference")).Grow(1).MinWidth(0).Gap(4).Children(func() {
+						a.blockText(c, r, fs, lh)
+						a.imagePreview(c, b)
+					})
 				} else {
 					a.blockText(c, r, fs, lh)
 				}
@@ -713,6 +719,7 @@ var hiddenProps = map[string]bool{
 	"agent-section":         true,
 	objectiveProperty:       true,
 	workOriginProperty:      true,
+	imageProperty:           true,
 }
 
 // shownProps is the indexes of b's properties shown under it: all but

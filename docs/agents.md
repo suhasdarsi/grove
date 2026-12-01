@@ -11,6 +11,15 @@ Type the request in a child block, then press Enter at the end. To send a pasted
 - `@editor /edit Tighten this headline` proposes a replacement for the source block. Review the before and after text, then Apply or Dismiss. Undo restores the original.
 - `@editor /app wiki Summarize the checklist` reads the operation saved in **Settings → Apps**. Enable agent reads and assign the app first. A turn can select one app read and receives its bounded text. App writes are unavailable.
 
+### Give an agent an image reference
+
+Right-click an outline block and choose **Attach image…** to add a PNG or
+JPEG. Grove copies it into the graph and shows a preview below the block.
+Send a Codex mention as another child of that block. The send hint says
+how many images will accompany the request. A saved mention can also hold
+its own attachment children. Each request can include up to four images,
+each up to 8 MB and 16 megapixels.
+
 ### Work on code from an outline
 
 On a regular page, open **More → Link code checkout** and choose the root of a

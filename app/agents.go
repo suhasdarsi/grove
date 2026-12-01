@@ -31,9 +31,10 @@ type agentThread struct {
 }
 
 type agentRun struct {
-	Handle                                                                        string `json:",omitempty"`
-	Project                                                                       string `json:",omitempty"`
-	Objective, CompletionCheck                                                    string `json:",omitempty"`
+	Handle                                                                        string   `json:",omitempty"`
+	Project                                                                       string   `json:",omitempty"`
+	Images                                                                        []string `json:",omitempty"`
+	Objective, CompletionCheck                                                    string   `json:",omitempty"`
 	Label, Engine, Model, Mention, App, AppName, ContextVersion, Skill, ReadQuery string
 	MemoryCount                                                                   int
 	InstructionsUsed                                                              bool
@@ -294,6 +295,7 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 		Label: profile.Name, Handle: profile.Handle, Engine: profile.Engine, Model: profile.Model, Mention: strings.TrimSpace(text), Project: project,
 		QueuedAt: time.Now(), App: appKey, AppName: appName,
 		ContextVersion: context.Version, Skill: context.Skill, ReadQuery: context.ReadQuery, MemoryCount: context.Memory, InstructionsUsed: context.Instructions,
+		Images: mentionImages(row),
 	}
 	contextText := trimRunes(anchor.Content, 4000)
 	if assignedAnchor {
@@ -414,6 +416,7 @@ func (s *dailyState) jobProvider(r *dailyRecord, j *dailyJob) (agentProvider, er
 	bridge.appInput = appInput
 	if j.Agent != nil {
 		bridge.project = j.Agent.Project
+		bridge.imageRoot = s.imageRoot
 	}
 	return bridge, nil
 }

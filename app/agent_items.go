@@ -564,6 +564,14 @@ func (a *app) checkDailyAgentContext(record *dailyRecord) error {
 			return err
 		}
 	}
+	if run != nil && len(run.Images) != 0 {
+		p, parent := a.g.block(record.Job.Parent)
+		childPage, child := a.g.block(record.Job.Child)
+		if p == nil || childPage != p || !immediateDailyChild(p, parent, child) ||
+			!slices.Equal(mentionImages(row{b: child, parent: parent}), run.Images) {
+			return fmt.Errorf("The image references changed. Review them and send a new mention.")
+		}
+	}
 	if run == nil || run.ContextVersion == "" {
 		return nil
 	}

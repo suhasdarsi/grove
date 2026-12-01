@@ -6,6 +6,10 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
+- Attach PNG or JPEG references to outline blocks and send them with
+  Codex mentions. Grove saves the image beside the graph's notes and
+  shows which requests will include it.
+
 ## [0.9.0] - 2026-12-01
 
 ### Added

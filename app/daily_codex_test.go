@@ -101,11 +101,22 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 		case "turn/start":
 			var p struct {
 				ThreadID, Model string
-				Input           []struct{ Text string }
+				Input           []struct{ Type, Text, Path string }
 			}
 			_ = json.Unmarshal(m.Params, &p)
-			if p.ThreadID != threadID || len(p.Input) != 1 {
+			if p.ThreadID != threadID || len(p.Input) == 0 || p.Input[0].Type != "text" {
 				os.Exit(4)
+			}
+			expectedImage := strings.Contains(p.Input[0].Text, "Describe the fixture image")
+			if expectedImage != (len(p.Input) == 2) || len(p.Input) > 2 {
+				os.Exit(15)
+			}
+			if expectedImage {
+				input := p.Input[1]
+				raw, err := os.ReadFile(input.Path)
+				if input.Type != "localImage" || err != nil || !strings.HasPrefix(string(raw), "\x89PNG\r\n\x1a\n") {
+					os.Exit(16)
+				}
 			}
 			f, err := os.OpenFile(filepath.Join(home, "fake-starts"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 			if err != nil {

@@ -62,9 +62,10 @@ func (a *app) agentMentionTarget(r row, text string) (profile agentProfile, prom
 		var known bool
 		profile, known = s.agentByHandle(handle)
 		_, _, memory := memoryRequest(prompt)
+		images := len(mentionImages(r))
 		builtInTask = profile.ID == defaultAgentID && taskOpen(r.parent)
 		code := a.checkoutForPage(r.p) != "" && projectMention(prompt)
-		if code {
+		if code || images > 0 && !memory {
 			builtInTask = false
 		}
 		switch {
@@ -72,9 +73,13 @@ func (a *app) agentMentionTarget(r row, text string) (profile agentProfile, prom
 			problem = "No agent named @" + handle + ". Check the handle in Agents."
 		case profile.Archived:
 			problem = "That agent is archived."
+		case !memory && images > maxAgentImages:
+			problem = "Use up to four images per request."
+		case !memory && images > 0 && profile.Engine != codexAgent:
+			problem = "Use a Codex agent to send image references."
 		case code && (profile.Engine != codexAgent || profile.ReadOnly):
 			problem = "Use a Codex agent with edits enabled on this linked page."
-		case !code && profile.ID == defaultAgentID && !builtInTask && !memory && marker(r.parent.Content) != "":
+		case !code && images == 0 && profile.ID == defaultAgentID && !builtInTask && !memory && marker(r.parent.Content) != "":
 			problem = "Put @agent under an open task or an ordinary block."
 		}
 	}
@@ -112,7 +117,7 @@ func (a *app) submitAgentMention(r row, text string, manual bool) {
 	s := a.daily
 	profile, prompt, builtInTask, problem := a.agentMentionTarget(r, text)
 	if problem != "" {
-		if manual {
+		if manual || s.input.typed && len(mentionImages(r)) > 0 {
 			a.notice = problem
 		}
 		return
@@ -252,15 +257,17 @@ func (a *app) agentMentionControls(c *ui.Context, r row) (func(*ui.Menu), func()
 			return nil, nil
 		}
 	}
-	handle, _ := agentMention(text)
+	handle, prompt := agentMention(text)
 	if handle == "" {
 		return nil, nil
 	}
 	if profile, ok := s.agentByHandle(handle); ok {
 		handle = profile.Handle
 	}
+	_, _, memory := memoryRequest(prompt)
+	count := pick(memory, 0, len(mentionImages(r)))
 	return func(m *ui.Menu) {
-		if m.Item("Send to @" + handle).Chosen() {
+		if m.Item(imageSendLabel("Send to @"+handle, count)).Chosen() {
 			a.queueThreadAction(c, func() { a.runSavedAgentMention(r.p, r.b, text) })
 		}
 	}, nil
@@ -271,14 +278,16 @@ func (a *app) agentSendHint(r row) string {
 	if problem != "" || profile.ID == "" {
 		return ""
 	}
+	_, _, memory := memoryRequest(prompt)
+	count := pick(memory, 0, len(mentionImages(r)))
 	automatic := a.anchor == a.caret && a.caret == runeLen(a.text) &&
 		!a.completionTakesEnter(a.text) && a.ownedAgentQuery(r).tag == "" &&
 		a.automaticAgentMention(r, a.text, builtInTask, prompt)
 	if automatic {
-		return "↵ Send to @" + profile.Handle
+		return imageSendLabel("↵ Send to @"+profile.Handle, count)
 	}
 	if _, submitted := a.daily.mentionSubmission(r.b.ID); !submitted {
-		return "⇧⌘↵ Send to @" + profile.Handle
+		return imageSendLabel("⇧⌘↵ Send to @"+profile.Handle, count)
 	}
 	return ""
 }
@@ -366,6 +375,9 @@ func agentStatusDetails(j *dailyJob) string {
 	}
 	if run.AppName != "" {
 		used = append(used, "App: "+run.AppName)
+	}
+	if len(run.Images) != 0 {
+		used = append(used, plural(len(run.Images), "image"))
 	}
 	if len(used) == 0 {
 		return ""

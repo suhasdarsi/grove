@@ -83,6 +83,7 @@ type dailyState struct {
 	recover bool
 	dailyDisk
 	path              string
+	imageRoot         string
 	today             string
 	gen               int
 	force             bool
@@ -130,7 +131,7 @@ type dailyState struct {
 }
 
 func newDaily(dir string) *dailyState {
-	s := &dailyState{gen: -1, readTaskSource: listMCPContext, readAgentApp: listAgentAppContext, inspectTaskServer: inspectTaskMCP}
+	s := &dailyState{gen: -1, imageRoot: dir, readTaskSource: listMCPContext, readAgentApp: listAgentAppContext, inspectTaskServer: inspectTaskMCP}
 	if settings := settingsPath(); settings != "" {
 		root := filepath.Join(filepath.Dir(settings), "daily")
 		if canonical, err := filepath.EvalSymlinks(dir); err == nil {

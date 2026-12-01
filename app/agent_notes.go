@@ -424,6 +424,17 @@ func (a *app) agentOutlineRow(c *ui.Context, row row, chosen bool) {
 		}
 	}
 	menu, action := a.agentMentionControls(c, row)
+	if a.daily != nil && a.daily.path != "" && a.pickImage != nil && !row.projected && !row.b.Pre && property(row.b, imageProperty) == "" {
+		previous := menu
+		menu = func(m *ui.Menu) {
+			if previous != nil {
+				previous(m)
+			}
+			if m.Item("Attach image…").Chosen() {
+				a.queueThreadAction(c, func() { a.chooseImage(row) })
+			}
+		}
+	}
 	a.outlineRowView(c, row, chosen, menu, action)
 	if a.daily == nil {
 		return
