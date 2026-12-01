@@ -137,11 +137,11 @@ func validateGroveConfig(folder string) error {
 	cfg := filepath.Join(folder, "app", "mygo.json")
 	resolved, err := filepath.EvalSymlinks(cfg)
 	if err != nil || resolved != cfg {
-		return errors.New("Choose a Grove checkout with app/mygo.json.")
+		return errors.New("That folder doesn’t hold Grove’s code.")
 	}
 	data, err := os.ReadFile(cfg)
 	if err != nil || !isGroveConfig(data) {
-		return errors.New("Choose a checkout with Grove’s app identifier.")
+		return errors.New("That folder doesn’t hold Grove’s code.")
 	}
 	return nil
 }
@@ -156,15 +156,15 @@ func isGroveConfig(data []byte) bool {
 func (g groveTools) recoveryCheckout(ctx context.Context, dir, graph, daily, base string) (string, error) {
 	folder, err := projectCheckout(dir, graph, daily)
 	if err != nil || folder != dir || !gitObjectID(base) {
-		return "", errors.New("Couldn’t validate the Grove checkout for recovery.")
+		return "", errors.New("Couldn’t check Grove’s code folder.")
 	}
 	head, err := g.sourceHead(ctx, folder)
 	if err != nil || head != base {
-		return "", errors.New("Grove’s current commit moved. The unfinished change was kept.")
+		return "", errors.New("Grove’s code changed since this run started. The unfinished change was kept.")
 	}
 	cfg, err := g.git(ctx, folder, "show", base+":app/mygo.json")
 	if err != nil || !isGroveConfig([]byte(cfg)) {
-		return "", errors.New("Couldn’t verify Grove’s app identifier at the starting commit.")
+		return "", errors.New("Couldn’t check Grove’s code at the starting point.")
 	}
 	return folder, nil
 }
@@ -201,12 +201,12 @@ func (g groveTools) source(ctx context.Context, folder, graph, daily string) (st
 		if folder, existing := groveCheckout(g.managed, graph, daily); existing == nil {
 			return folder, nil
 		}
-		return "", errors.New("Couldn’t save Grove’s cloned checkout.")
+		return "", errors.New("Couldn’t save Grove’s code.")
 	}
 	return groveCheckout(g.managed, graph, daily)
 }
 
-var errGroveDirty = errors.New("Grove’s checkout has uncommitted changes. Review them before starting another change or release.")
+var errGroveDirty = errors.New("Grove’s code has unsaved edits. Discard them or finish that change first.")
 
 type groveDirtyTree struct{ head string }
 
@@ -219,7 +219,7 @@ func (g groveTools) sourceHead(ctx context.Context, dir string) (string, error) 
 		return "", errors.New("Install Git to work on Grove’s source.")
 	}
 	if err != nil || !gitObjectID(head) {
-		return "", errors.New("Couldn’t read the Grove checkout’s current commit.")
+		return "", errors.New("Couldn’t read Grove’s code folder.")
 	}
 	return head, nil
 }
@@ -265,14 +265,14 @@ func (g groveTools) checks(ctx context.Context, dir string, env []string, verify
 		if out, err := g.command(ctx, dir, env, "go", check, "./..."); err != nil {
 			name := "go " + check
 			if errors.Is(err, exec.ErrNotFound) {
-				return &groveFailure{Kind: groveGoMissing, Step: name, Message: "Install Go to run Grove’s headless checks."}
+				return &groveFailure{Kind: groveGoMissing, Step: name, Message: "Checks need Go, and it isn’t installed."}
 			}
-			return &groveFailure{Kind: groveCheckFailed, Step: name, Tail: groveOutputTail(out, err), Message: "Grove’s headless " + name + " check failed."}
+			return &groveFailure{Kind: groveCheckFailed, Step: name, Tail: groveOutputTail(out, err), Message: "A check fails: " + name + "."}
 		}
 	}
 	if verify {
 		if out, err := g.command(ctx, dir, env, "python3", "verify/run.py"); err != nil {
-			return &groveFailure{Kind: groveCheckFailed, Step: "python3 verify/run.py", Tail: groveOutputTail(out, err), Message: "Grove’s headless verifier failed."}
+			return &groveFailure{Kind: groveCheckFailed, Step: "python3 verify/run.py", Tail: groveOutputTail(out, err), Message: "A check fails: verify."}
 		}
 	}
 	return nil
@@ -280,10 +280,10 @@ func (g groveTools) checks(ctx context.Context, dir string, env []string, verify
 
 func (g groveTools) commit(ctx context.Context, dir, base, message, checkedTree string) (string, error) {
 	if _, err := g.git(ctx, dir, "diff", "--cached", "--quiet", "--"); err != nil {
-		return "", errors.New("Grove’s Git index changed during the run. Review the checkout before committing.")
+		return "", errors.New("Grove’s code changed during the run, so nothing was saved.")
 	}
 	if current, err := g.git(ctx, dir, "rev-parse", "--verify", "HEAD"); err != nil || current != base {
-		return "", errors.New("Grove’s current commit changed during the run. Review the checkout before committing.")
+		return "", errors.New("Grove’s code changed during the run, so nothing was saved.")
 	}
 	if _, err := g.git(ctx, dir, "add", "--all", "--"); err != nil {
 		return "", errors.New("Couldn’t stage Grove’s changes.")
@@ -292,7 +292,7 @@ func (g groveTools) commit(ctx context.Context, dir, base, message, checkedTree 
 		staged, err := g.git(ctx, dir, "write-tree")
 		if err != nil || staged != checkedTree {
 			g.unstage(ctx, dir, base)
-			return "", errors.New("Grove’s changes changed during its checks. Review them before committing.")
+			return "", errors.New("Files changed during the checks, so nothing was saved.")
 		}
 	}
 	if _, err := g.git(ctx, dir, "diff", "--cached", "--quiet", "--"); err == nil {
@@ -304,11 +304,11 @@ func (g groveTools) commit(ctx context.Context, dir, base, message, checkedTree 
 	}
 	if _, err := g.git(ctx, dir, args...); err != nil {
 		g.unstage(ctx, dir, base)
-		return "", errors.New("Couldn’t commit Grove’s changes. Check your Git name and email.")
+		return "", errors.New("Couldn’t save the change. Git needs your name and email.")
 	}
 	head, err := g.git(ctx, dir, "rev-parse", "--verify", "HEAD")
 	if err != nil || !gitObjectID(head) {
-		return "", errors.New("Grove created a commit but couldn’t read its ID.")
+		return "", errors.New("Saved the change but couldn’t read it back.")
 	}
 	return head, nil
 }
@@ -343,7 +343,7 @@ func (g groveTools) checkAndCommit(ctx context.Context, dir, base, message strin
 	defer os.RemoveAll(work)
 	env, err := groveHeadlessEnv(work)
 	if err != nil {
-		return "", errors.New("Couldn’t prepare Grove’s headless checks.")
+		return "", errors.New("Couldn’t prepare the checks.")
 	}
 	tree, err := g.worktreeSnapshot(ctx, dir, base, filepath.Join(work, "index"))
 	if err != nil {
@@ -356,13 +356,16 @@ func (g groveTools) checkAndCommit(ctx context.Context, dir, base, message strin
 }
 
 func (a *app) groveSourceSettings(c *ui.Context, section func(string)) {
-	section("Grove source")
+	section("Grove’s code")
+	folder := a.prefs.GroveSource
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		folder := a.prefs.GroveSource
-		label := pick(folder != "", folder, "Grove fetches its source on the first code request.")
-		tsUI.on(ui.Text(c, label)).TextColor(a.th.text2).SingleLine().Grow(1).Tooltip(label)
+		label := folder
+		if folder == "" {
+			label = "Not downloaded yet"
+		}
+		tsUI.on(ui.Text(c, settingsPathSummary(label))).TextColor(a.th.text2).SingleLine().Grow(1).Tooltip(label)
 		if a.pickGroveSource != nil && !a.groveBusy() && a.groveSourcePick == nil {
-			if a.button(c, "choose grove source", "Choose checkout…", false).Clicked() {
+			if a.button(c, "choose grove source", pick(folder == "", "Choose folder…", "Change…"), false).Clicked() {
 				done, choose := make(chan string, 1), a.pickGroveSource
 				a.groveSourcePick = done
 				go func() { done <- choose(folder) }()
@@ -370,4 +373,13 @@ func (a *app) groveSourceSettings(c *ui.Context, section func(string)) {
 			}
 		}
 	})
+	if folder == "" {
+		managed := a.sourceTools().managed
+		tsCaption.on(ui.Text(c, "Grove gets its code from GitHub the first time you ask an agent to change Grove. It goes in "+settingsPathSummary(managed)+".")).
+			TextColor(a.th.text2).Tooltip(managed)
+		return
+	}
+	if summary := a.groveCodeSummary(folder); summary != "" {
+		tsCaption.on(ui.Text(c, summary)).TextColor(a.th.text2)
+	}
 }

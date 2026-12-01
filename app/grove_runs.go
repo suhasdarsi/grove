@@ -227,7 +227,7 @@ func (a *app) prepareGrove(r *dailyRecord) {
 	tools, selected, graph, daily := a.sourceTools(), a.prefs.GroveSource, a.dir, a.groveDailyDir()
 	line := ""
 	if selected == "" {
-		line = "Fetching Grove’s source from GitHub."
+		line = "Getting Grove’s code from GitHub…"
 	}
 	if j.Grove.Forwarded {
 		line = strings.TrimSpace("Passed to Grove’s own agent. " + line)
@@ -280,7 +280,7 @@ func (a *app) prepareGrove(r *dailyRecord) {
 		}
 		p, parent := a.g.block(j.Parent)
 		if p == nil {
-			a.groveJobState(j, "Failed", "The source block moved. Send a new Grove mention.")
+			a.groveJobState(j, "Failed", "The request moved. Send it again.")
 			return
 		}
 		request := j.Grove.Request
@@ -300,7 +300,7 @@ func (a *app) prepareGrove(r *dailyRecord) {
 			}
 		}
 		if err := a.launchDaily(r); err != nil {
-			a.groveJobState(j, "Failed", "Couldn’t start Grove’s source agent.")
+			a.groveJobState(j, "Failed", "Couldn’t start the agent in Grove’s code.")
 		}
 	})
 }
@@ -325,7 +325,7 @@ func (a *app) finishGroveEdit(r *dailyRecord, result codexResult) {
 	}
 	a.runGroveOperation(30*time.Minute, func(ctx context.Context) groveResult {
 		if base == "" {
-			return groveResult{err: errors.New("The run has no starting commit. Review the checkout before continuing.")}
+			return groveResult{err: errors.New("This run has no saved starting point in Grove’s code.")}
 		}
 		commit, err := tools.checkAndCommit(ctx, source, base, trimRunes(message, 240))
 		return groveResult{commit: commit, err: err}
@@ -341,9 +341,9 @@ func (a *app) finishGroveEdit(r *dailyRecord, result codexResult) {
 			result.Text = "Passed to Grove’s own agent. " + result.Text
 		}
 		if checked.commit != "" {
-			result.Text += " Committed locally as " + checked.commit[:12] + ". Headless vet and tests passed."
+			result.Text += " Saved in Grove’s code. Checks pass."
 		} else {
-			result.Text += " Headless vet and tests passed. There were no changes to commit."
+			result.Text += " Checks pass. Nothing needed saving in Grove’s code."
 		}
 		a.saveDailyResult(r, result)
 	})
@@ -383,7 +383,7 @@ func (a *app) retryDailyRun(r *dailyRecord) {
 		return
 	}
 	if a.groveBusy() || a.daily.active != "" || a.daily.planning != nil {
-		a.notice = "Wait for Grove’s current source operation to finish."
+		a.notice = "Wait for the current change to Grove’s code to finish."
 		return
 	}
 	if j.Grove.Publish || j.Grove.Base == "" {
@@ -399,7 +399,7 @@ func (a *app) retryDailyRun(r *dailyRecord) {
 	tools, source, graph, daily := a.sourceTools(), a.prefs.GroveSource, a.dir, a.groveDailyDir()
 	base := j.Grove.Base
 	if source != j.Agent.Project || a.daily.unfinishedGroveIn(source) != j {
-		a.notice = "Retry the newest unfinished change in the selected Grove checkout."
+		a.notice = "Try again on the newest unfinished change first."
 		return
 	}
 	a.runGroveOperation(30*time.Second, func(ctx context.Context) groveResult {

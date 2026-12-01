@@ -122,7 +122,7 @@ func TestGroveRemoveRevertsAndPreservesLaterCommits(t *testing.T) {
 		t.Fatal("remove lost a later change")
 	}
 	f.remoteMain = f.localHead
-	if _, err := f.tools.revertChange(t.Context(), f.source, first); err == nil || !strings.Contains(err.Error(), "origin/main") {
+	if _, err := f.tools.revertChange(t.Context(), f.source, first); err == nil || !strings.Contains(err.Error(), "already published") {
 		t.Fatalf("a published commit could be removed: %v", err)
 	}
 }

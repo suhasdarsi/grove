@@ -48,16 +48,28 @@ func (a *app) statusRuns(b *core.Block) []run {
 	if !ok || a.daily == nil {
 		return nil
 	}
-	handle := "Grove"
+	handle, grove := "Grove", false
 	if i, ok := a.rowOf[b]; ok && i < len(a.rows) && a.rows[i].parent != nil {
 		if job := a.daily.groveJobAt(a.rows[i].parent.ID); job != nil {
-			handle = "@grove"
+			handle, grove = "@grove", true
 		} else if h := a.requestHandle(a.rows[i].parent.Content); h != "" {
 			handle = "@" + h
 		}
 	}
 	n := runeLen(b.Content)
 	head := runeLen(statusPrefix)
+	if grove { // a Grove's-code run says what it is doing in plain words
+		words, reason, failed := groveStatusWords(s.state, s.err)
+		runs := []run{
+			{span: ui.Span{Text: handle, Color: a.th.link, Weight: 500}, src1: head},
+			{span: ui.Span{Text: " · ", Color: a.th.text2}, src0: head, src1: head},
+			{span: ui.Span{Text: words, Color: pick(failed, a.th.canceledText, a.th.text2)}, src0: head, src1: n},
+		}
+		if reason != "" {
+			runs = append(runs, run{span: ui.Span{Text: " — " + reason, Color: a.th.text2}, src0: n, src1: n})
+		}
+		return runs
+	}
 	text := " · " + s.state
 	if s.err != "" {
 		text += " — " + s.err

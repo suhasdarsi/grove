@@ -446,6 +446,7 @@ func (a *app) agentOutlineRow(c *ui.Context, row row, chosen bool) {
 	if a.daily == nil {
 		return
 	}
+	a.groveBelowRow(c, row)
 	if receipt, ok := a.daily.MemoryReceipts[row.b.ID]; ok {
 		a.agentMemoryReceiptView(c, row, receipt)
 	}

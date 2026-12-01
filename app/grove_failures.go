@@ -55,17 +55,17 @@ func groveRemoteFailure(out string, err error, pushing bool) *groveFailure {
 	}
 	switch {
 	case has("authentication failed", "could not read username", "http 401"):
-		return &groveFailure{Kind: groveNotSignedIn, Message: "Sign in to GitHub with gh auth login before publishing Grove."}
+		return &groveFailure{Kind: groveNotSignedIn, Message: "GitHub is not signed in on this Mac."}
 	case has("permission", "forbidden", "403", "protected branch", "repository not found", "rule violations", "hook declined"):
 		return &groveFailure{Kind: groveNoPermission, Message: "This GitHub account can’t publish to the Grove repository."}
 	case has("already exists"):
-		return &groveFailure{Kind: groveTagExists, Message: "This Grove version’s tag already exists on GitHub."}
+		return &groveFailure{Kind: groveTagExists, Message: "This Grove version already exists on GitHub."}
 	case has("non-fast-forward", "fetch first", "stale info"):
-		return &groveFailure{Kind: groveRemoteAhead, Message: "GitHub has newer Grove changes."}
+		return &groveFailure{Kind: groveRemoteAhead, Message: "GitHub has changes this Mac doesn’t have yet."}
 	case pushing:
-		return &groveFailure{Kind: grovePushUnknown, Message: "Couldn’t confirm the push of Grove’s main and tag. Retry Publish new version to resume."}
+		return &groveFailure{Kind: grovePushUnknown, Message: "Couldn’t tell whether the changes reached GitHub. Try again to finish."}
 	default:
-		return &groveFailure{Kind: groveOffline, Message: "Couldn’t reach GitHub to check Grove’s release."}
+		return &groveFailure{Kind: groveOffline, Message: "Couldn’t reach GitHub."}
 	}
 }
 

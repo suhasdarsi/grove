@@ -91,7 +91,7 @@ func TestGroveSourceHandoffClonesAndCommitsOnOriginalBlock(t *testing.T) {
 			}
 			finishFakeDaily(t, h)
 			waitGroveFixture(t, h, func() bool { return job.Delivered })
-			if job.State != "Ready" || !gitObjectID(job.Grove.Commit) || !strings.Contains(job.Text, "Committed locally") ||
+			if job.State != "Ready" || !gitObjectID(job.Grove.Commit) || !strings.Contains(job.Text, "Saved in Grove’s code") ||
 				!slices.Equal(seen, []string{"clone", "vet", "test"}) || loadSettings(a.settingsFile).GroveSource != job.Agent.Project {
 				t.Fatalf("unexpected Grove result: %+v, %+v, %v", job, job.Grove, seen)
 			}
@@ -163,7 +163,7 @@ func TestGroveSourceCloneAndChecksFailClosed(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(checkout, "local-change"), []byte("review this"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tools.checkAndCommit(context.Background(), checkout, base, "No commit"); err == nil || err.Error() != "Grove’s headless go vet check failed." {
+	if _, err := tools.checkAndCommit(context.Background(), checkout, base, "No commit"); err == nil || err.Error() != "A check fails: go vet." {
 		t.Fatalf("unsanitized check error: %v", err)
 	}
 	head, err := tools.git(context.Background(), checkout, "rev-parse", "HEAD")
@@ -183,7 +183,7 @@ func TestGroveExplicitReleaseWaitsForConfirmation(t *testing.T) {
 	child := submitTestInstruction(t, h, agentTestAnchor, "@grove push to prod")
 	waitGroveFixture(t, h, func() bool { return a.groveRelease != nil })
 	job := a.daily.groveJobAt(child.ID)
-	field, ok := h.tt.AccessByRole(ui.RoleTextField, "Changelog entry")
+	field, ok := h.tt.AccessByRole(ui.RoleTextField, "Change note")
 	if !ok || field.Bounds.W <= 0 || job.State != groveReleaseReady || a.groveRelease.plan.Version != "0.10.4" {
 		t.Fatalf("missing release preview: %+v", job)
 	}
@@ -205,7 +205,7 @@ func TestGroveExplicitReleaseWaitsForConfirmation(t *testing.T) {
 	}
 	next := submitTestInstruction(t, h, agentTestAnchor, "@grove release this")
 	waitGroveFixture(t, h, func() bool { return a.groveRelease != nil })
-	h.click("Publish new version")
+	h.click("Publish Grove 0.10.4 to GitHub, can’t be undone")
 	h.tt.Frame()
 	nextJob := a.daily.groveJobAt(next.ID)
 	waitGroveFixture(t, h, func() bool { return nextJob.Grove.ReleaseURL != "" })

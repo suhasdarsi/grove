@@ -340,6 +340,12 @@ type app struct {
 	groveRelease     *groveReleasePrompt
 	groveDiff        *groveChangeDetails
 	groveRemoveArmed string
+	// Presentation only: which run the inline Grove frames sit under.
+	groveDiffJob      *dailyJob
+	groveDiffOpen     bool
+	groveReleaseJob   *dailyJob
+	groveReleaseVer   string
+	groveFocusPublish bool
 }
 
 func newApp(dir string) (*app, error) {

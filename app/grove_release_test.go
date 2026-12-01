@@ -222,14 +222,14 @@ func TestGroveReleaseDoesNotPushOnFailures(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(f.source, "unrelated"), []byte("keep"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.tools.planRelease(t.Context(), f.source); err == nil || !strings.Contains(err.Error(), "uncommitted changes") || f.pushes != 0 {
+		if _, err := f.tools.planRelease(t.Context(), f.source); err == nil || !strings.Contains(err.Error(), "unsaved edits") || f.pushes != 0 {
 			t.Fatalf("dirty checkout: %v", err)
 		}
 	})
 	t.Run("missing login", func(t *testing.T) {
 		f := newGroveReleaseFixture(t)
 		f.authFail = "private details"
-		if _, err := f.tools.planRelease(t.Context(), f.source); err == nil || err.Error() != "Sign in to GitHub with gh auth login before publishing Grove." || f.pushes != 0 {
+		if _, err := f.tools.planRelease(t.Context(), f.source); err == nil || err.Error() != "GitHub is not signed in on this Mac." || f.pushes != 0 {
 			t.Fatalf("login failure: %v", err)
 		}
 	})
@@ -240,7 +240,7 @@ func TestGroveReleaseDoesNotPushOnFailures(t *testing.T) {
 			t.Fatal(err)
 		}
 		plan.Line, f.fail = "Preflight", "verify"
-		if _, _, err := f.tools.publishRelease(t.Context(), plan); err == nil || err.Error() != "Grove’s headless verifier failed." {
+		if _, _, err := f.tools.publishRelease(t.Context(), plan); err == nil || err.Error() != "A check fails: verify." {
 			t.Fatalf("verifier failure: %v", err)
 		}
 		head, err := f.tools.cleanHead(t.Context(), f.source)

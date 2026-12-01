@@ -4,8 +4,6 @@ import (
 	"context"
 	"strings"
 	"time"
-
-	"github.com/egoist/mygo/ui"
 )
 
 type groveReleasePrompt struct {
@@ -18,20 +16,21 @@ type groveReleasePrompt struct {
 
 func (a *app) requestGroveRelease(j *dailyJob) {
 	if a.groveBusy() || a.daily.active != "" || a.daily.planning != nil {
-		a.notice = "Wait for the current agent run before preparing a Grove release."
+		a.notice = "Wait for the current agent run before publishing."
 		return
 	}
 	_, b := a.g.block(j.Child)
 	if b == nil || strings.TrimSpace(b.Content) != j.Agent.Mention {
-		a.notice = "The Grove request changed. Send a new release mention."
+		a.notice = "The request changed. Send it again."
 		return
 	}
 	tools, folder, graph, daily := a.sourceTools(), a.prefs.GroveSource, a.dir, a.groveDailyDir()
 	if folder == "" || folder != j.Agent.Project {
-		a.notice = "Grove’s source changed. Send a new @grove release request."
+		a.notice = "Grove’s code folder changed. Send the request again."
 		return
 	}
-	a.setGroveReleaseLine(j, "Preparing Grove release…", "")
+	a.setGroveReleaseLine(j, "Checking the changes…", "")
+	a.groveReleaseJob, a.groveReleaseVer = j, ""
 	a.runGroveOperation(5*time.Minute, func(ctx context.Context) groveResult {
 		folder, err := groveCheckout(folder, graph, daily)
 		if err != nil {
@@ -40,6 +39,7 @@ func (a *app) requestGroveRelease(j *dailyJob) {
 		plan, err := tools.planRelease(ctx, folder)
 		return groveResult{release: plan, err: err}
 	}, func(result groveResult) {
+		a.groveReleaseJob = nil
 		if result.err != nil {
 			a.setGroveReleaseFailure(j, result.err, a.explainGroveBlock(j, folder, result.err))
 			return
@@ -129,11 +129,13 @@ func (a *app) startGroveRelease(prompt *groveReleasePrompt) {
 		a.setGroveReleaseLine(j, "Publishing Grove "+plan.Version+"…", "")
 	}
 	tools := a.sourceTools()
+	a.groveReleaseJob, a.groveReleaseVer = j, plan.Version
 	progress := make(chan groveReleaseStage, 4)
 	a.runGroveOperation(45*time.Minute, func(ctx context.Context) groveResult {
 		url, line, err := tools.publishRelease(ctx, &plan, func(stage groveReleaseStage) { progress <- stage })
 		return groveResult{url: url, line: line, err: err}
 	}, func(result groveResult) {
+		a.groveReleaseJob, a.groveReleaseVer = nil, ""
 		if result.err != nil {
 			a.setGroveReleaseFailure(j, result.err, "")
 			if j.Grove.Publish {
@@ -163,91 +165,6 @@ func (a *app) startGroveRelease(prompt *groveReleasePrompt) {
 		a.setGroveReleaseLine(j, line, "")
 		if j.Grove.Publish {
 			a.groveJobState(j, grovePublishing, line)
-		}
-	}
-}
-
-func (a *app) groveReleaseView(c *ui.Context) {
-	prompt := a.groveRelease
-	if prompt == nil {
-		return
-	}
-	if prompt.confirmed {
-		a.startGroveRelease(prompt)
-		c.Invalidate()
-		return
-	}
-	w, h := c.Size()
-	width := min(w-32, 470)
-	ui.Overlay(c, func() {
-		overlay := ui.Box(c.Key("grove release scrim")).Absolute().Size(w, h).Background(ui.Hex("#000000").Alpha(0.30))
-		if overlay.Clicked() {
-			a.closeGroveRelease()
-			c.Invalidate()
-		}
-		ui.Column(c.Key("grove release")).Absolute().Left((w-width)/2).Top(max(18, h*0.19)).
-			Width(width).Padding(20).Gap(12).Background(a.th.raised).Radius(12).
-			Border(0.5, a.th.border).Label("Publish Grove").Children(func() {
-			tsH3.on(ui.Text(c, "Publish Grove "+prompt.version)).TextColor(a.th.text)
-			tsUI.on(ui.Text(c, "Publish the local commits ahead of origin/main to GitHub.")).TextColor(a.th.text2)
-			if prompt.plan.Commit != "" {
-				tsUI.on(ui.Text(c, prompt.line)).TextColor(a.th.text)
-			} else {
-				tsUI.on(ui.TextInputBase(c.Key("grove changelog"), &prompt.line)).Label("Changelog entry").
-					TextColor(a.th.text).Height(32).PaddingX(8).Radius(6).Border(1, a.th.border)
-			}
-			ui.Scroll(c.Key("outgoing Grove changes")).MaxHeight(max(60, h*0.38)).Children(func() {
-				ui.Column(c).Gap(4).Children(func() {
-					for _, change := range prompt.plan.Changes {
-						date := change.Date
-						if parsed, err := time.Parse(time.RFC3339, date); err == nil {
-							date = parsed.Local().Format("Jan 2, 2006")
-						}
-						text := change.Subject + " · " + date
-						if change.Block == "" {
-							tsCaption.on(ui.Text(c.Key(change.ID), "Made outside Grove · "+text)).TextColor(a.th.text2)
-						} else {
-							row := tsCaption.on(ui.Text(c.Key(change.ID), text)).TextColor(a.th.link).Cursor(ui.CursorPointer)
-							if row.Clicked() {
-								a.queueDaily(c, func() { a.focusDaily(change.Block) })
-							}
-						}
-					}
-				})
-			})
-			ui.Row(c).Gap(8).Children(func() {
-				ui.Box(c).Grow(1)
-				if prompt.plan.Commit == "" && prompt.plan.MinorVersion != "" {
-					other := pick(prompt.version == prompt.plan.PatchVersion, prompt.plan.MinorVersion, prompt.plan.PatchVersion)
-					if a.button(c, "grove release version", "Use "+other+" instead", false).Clicked() {
-						prompt.version = other
-						c.Invalidate()
-					}
-				}
-				if a.button(c, "cancel grove release", "Cancel", false).Clicked() {
-					a.closeGroveRelease()
-					c.Invalidate()
-				}
-				if line := strings.TrimSpace(prompt.line); line != "" && runeLen(line) <= 240 {
-					if a.button(c, "confirm grove release", "Publish new version", true).Clicked() {
-						prompt.confirmed = true
-						c.Invalidate()
-					}
-				}
-			})
-		})
-	})
-}
-
-func (a *app) groveReleaseLine(c *ui.Context, j *dailyJob) {
-	if j.Grove.ReleaseLine == "" {
-		return
-	}
-	line := tsCaption.on(ui.Text(c.Key("grove release result"), j.Grove.ReleaseLine)).TextColor(a.th.text2)
-	if j.Grove.ReleaseURL != "" && a.openDailyURL != nil {
-		line.TextColor(a.th.link).Cursor(ui.CursorPointer).Tooltip(j.Grove.ReleaseURL)
-		if line.Clicked() {
-			a.openDailyURL(j.Grove.ReleaseURL)
 		}
 	}
 }

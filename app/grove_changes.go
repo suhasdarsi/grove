@@ -21,7 +21,7 @@ type groveChangeDetails struct {
 
 func (g groveTools) changeDetails(ctx context.Context, dir, commit string) (*groveChangeDetails, error) {
 	if !gitObjectID(commit) {
-		return nil, errors.New("There’s no saved Grove commit to show.")
+		return nil, errors.New("There’s no saved change to show.")
 	}
 	args := []string{"show", "--format=", "--no-ext-diff", "--no-textconv"}
 	files, err := g.git(ctx, dir, append(append([]string{}, args...), "--name-status", commit, "--")...)
@@ -40,26 +40,26 @@ func (g groveTools) changeDetails(ctx context.Context, dir, commit string) (*gro
 func (g groveTools) discardChange(ctx context.Context, dir, base string) error {
 	head, err := g.sourceHead(ctx, dir)
 	if err != nil || head != base || !gitObjectID(base) {
-		return errors.New("Grove’s current commit moved. The unfinished change was kept.")
+		return errors.New("Grove’s code changed since this run started. The unfinished change was kept.")
 	}
 	if _, err := g.git(ctx, dir, "restore", "--source="+base, "--staged", "--worktree", "--", "."); err != nil {
-		return errors.New("Couldn’t restore the tracked files in Grove’s checkout.")
+		return errors.New("Couldn’t put back the files this change edited.")
 	}
 	if head, err = g.sourceHead(ctx, dir); err != nil || head != base {
-		return errors.New("Grove’s current commit moved during discard.")
+		return errors.New("Grove’s code changed while discarding.")
 	}
 	if _, err := g.git(ctx, dir, "clean", "-fd", "--", "."); err != nil {
-		return errors.New("Couldn’t remove the untracked files in Grove’s checkout.")
+		return errors.New("Couldn’t remove the files this change added.")
 	}
 	if head, err := g.cleanHead(ctx, dir); err != nil || head != base {
-		return errors.New("Grove’s checkout still has changes Git couldn’t discard.")
+		return errors.New("Some edits in Grove’s code couldn’t be discarded.")
 	}
 	return nil
 }
 
 func (g groveTools) revertChange(ctx context.Context, dir, commit string) (string, error) {
 	if !gitObjectID(commit) {
-		return "", errors.New("There’s no saved Grove commit to remove.")
+		return "", errors.New("There’s no saved change to remove.")
 	}
 	head, err := g.cleanHead(ctx, dir)
 	if err != nil {
@@ -70,18 +70,18 @@ func (g groveTools) revertChange(ctx context.Context, dir, commit string) (strin
 	}
 	origin, err := g.git(ctx, dir, "rev-parse", "--verify", "refs/remotes/origin/main")
 	if err != nil || !gitObjectID(origin) {
-		return "", errors.New("Couldn’t read Grove’s origin/main.")
+		return "", errors.New("Couldn’t read what is already on GitHub.")
 	}
 	_, err = g.git(ctx, dir, "merge-base", "--is-ancestor", commit, origin)
 	if err == nil {
-		return "", errors.New("This change is already in origin/main.")
+		return "", errors.New("This change is already published.")
 	}
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
 		return "", errors.New("Couldn’t verify whether this change was published.")
 	}
 	if current, err := g.cleanHead(ctx, dir); err != nil || current != head {
-		return "", errors.New("The Grove checkout changed before removal.")
+		return "", errors.New("Grove’s code changed before removal.")
 	}
 	if _, err := g.git(ctx, dir, "merge-base", "--is-ancestor", commit, head); err != nil {
 		return "", errors.New("This change isn’t in the current Grove branch.")
@@ -104,7 +104,7 @@ func (g groveTools) revertChange(ctx context.Context, dir, commit string) (strin
 		defer cancel()
 		_, _ = g.git(cleanup, dir, "revert", "--abort")
 		if current, stateErr := g.cleanHead(cleanup, dir); stateErr != nil || current != head {
-			return "", errors.New("Couldn’t finish or clean up the Grove revert. Review the checkout.")
+			return "", errors.New("Couldn’t finish removing the change from Grove’s code.")
 		}
 		return "", errors.New("Couldn’t remove the change. Git could not apply the revert cleanly.")
 	}
@@ -113,7 +113,7 @@ func (g groveTools) revertChange(ctx context.Context, dir, commit string) (strin
 
 func (a *app) changeGroveJob(j *dailyJob, remove bool) {
 	if a.groveBusy() || a.daily.active != "" || a.daily.planning != nil {
-		a.notice = "Wait for Grove’s current source operation to finish."
+		a.notice = "Wait for the current change to Grove’s code to finish."
 		return
 	}
 	if remove && (j.Grove.Commit == "" || j.Grove.Revert != "" || j.Grove.ReleaseURL != "") ||
@@ -122,7 +122,7 @@ func (a *app) changeGroveJob(j *dailyJob, remove bool) {
 	}
 	tools, source, graph, daily := a.sourceTools(), a.prefs.GroveSource, a.dir, a.groveDailyDir()
 	if j.Agent.Project != source {
-		a.notice = "Select this change’s Grove checkout before continuing."
+		a.notice = "This change was made in a different copy of Grove’s code. Choose that folder in Settings first."
 		return
 	}
 	id := pick(remove, j.Grove.Commit, j.Grove.Base)
@@ -174,46 +174,7 @@ func (a *app) showGroveChange(j *dailyJob) {
 			a.notice = result.err.Error()
 			return
 		}
-		a.groveDiff = result.details
-	})
-}
-
-func (a *app) groveChangeView(c *ui.Context) {
-	d := a.groveDiff
-	if d == nil {
-		return
-	}
-	w, h := c.Size()
-	width := min(w-32, 780)
-	ui.Overlay(c, func() {
-		scrim := ui.Box(c.Key("grove diff scrim")).Absolute().Size(w, h).Background(ui.Hex("#000000").Alpha(.3))
-		if scrim.Clicked() {
-			a.groveDiff = nil
-			c.Invalidate()
-		}
-		ui.Column(c.Key("grove diff")).Absolute().Left((w - width) / 2).Top(24).Width(width).Height(h - 48).Padding(16).
-			Gap(8).Background(a.th.raised).Children(func() {
-			ui.Row(c).Children(func() {
-				tsH3.on(ui.Text(c, "Grove change "+d.Commit[:12])).TextColor(a.th.text).Grow(1)
-				if a.button(c, "close diff", "Close", false).Clicked() {
-					a.groveDiff = nil
-					c.Invalidate()
-				}
-			})
-			ui.Scroll(c.Key("grove diff contents")).Grow(1).Children(func() {
-				ui.Column(c).Gap(8).Children(func() {
-					for _, file := range d.Files {
-						tsUI.on(ui.Text(c, file)).TextColor(a.th.text2)
-					}
-					for line := range strings.SplitSeq(d.Diff, "\n") {
-						tsCaption.on(ui.Text(c, line)).TextColor(a.th.text)
-					}
-					if d.Truncated {
-						tsUI.on(ui.Text(c, "Diff truncated.")).TextColor(a.th.text2)
-					}
-				})
-			})
-		})
+		a.groveDiff, a.groveDiffJob, a.groveDiffOpen = result.details, j, false
 	})
 }
 
@@ -231,49 +192,49 @@ func (a *app) groveChangeControls(c *ui.Context, j *dailyJob) (func(*ui.Menu), f
 	if retry || show || publish {
 		menu = func(m *ui.Menu) {
 			if retry {
-				if m.Item("Retry Grove change").Chosen() {
-					a.queueThreadAction(c, func() {
-						for _, r := range a.daily.Records {
-							if r.Job == j {
-								a.retryDailyRun(r)
-								return
-							}
-						}
-					})
+				if m.Item("Try again").Chosen() {
+					a.queueThreadAction(c, func() { a.retryGroveJob(j) })
 				}
 				a.groveDestructiveItem(c, m, j, false)
 			}
-			if publish && m.Item("Publish new version").Chosen() {
+			if publish && m.Item("Publish new version…").Chosen() {
 				a.queueThreadAction(c, func() { a.requestGroveRelease(j) })
 			}
 			if show && m.Item("Show what changed").Chosen() {
 				a.queueThreadAction(c, func() { a.showGroveChange(j) })
 			}
 			if remove {
+				m.Separator()
 				a.groveDestructiveItem(c, m, j, true)
 			}
 		}
 	}
+	// The result line, the publish frames and Show what changed sit under
+	// the row (groveBelowRow); only the blocked-by link stays beside it.
 	var trailing func()
-	if run.ReleaseLine != "" || run.Revert != "" || run.Discarded || run.BlockedBy != "" {
+	if run.BlockedBy != "" {
 		trailing = func() {
-			a.groveReleaseLine(c, j)
-			if run.Revert != "" || run.Discarded {
-				tsCaption.on(ui.Text(c, pick(run.Revert != "", "Removed from Grove’s code", "Discarded Grove change"))).TextColor(a.th.text2)
-			}
-			if run.BlockedBy != "" {
-				link := tsCaption.on(ui.Text(c, "Open unfinished Grove change")).TextColor(a.th.link).Cursor(ui.CursorPointer)
-				if link.Clicked() {
-					a.queueThreadAction(c, func() { a.focusDaily(run.BlockedBy) })
-				}
+			link := tsCaption.on(ui.Text(c, "Go to the unfinished change")).TextColor(a.th.link).Cursor(ui.CursorPointer)
+			if link.Clicked() {
+				a.queueThreadAction(c, func() { a.focusDaily(run.BlockedBy) })
 			}
 		}
 	}
 	return menu, trailing
 }
 
+// retryGroveJob runs the record holding j again, as the menu's Try again.
+func (a *app) retryGroveJob(j *dailyJob) {
+	for _, r := range a.daily.Records {
+		if r.Job == j {
+			a.retryDailyRun(r)
+			return
+		}
+	}
+}
+
 func (a *app) groveDestructiveItem(c *ui.Context, m *ui.Menu, j *dailyJob, remove bool) {
-	label := pick(remove, "Remove from Grove’s code", "Discard Grove change")
+	label := pick(remove, "Remove from Grove’s code", "Discard this change")
 	key := j.ID + label
 	if a.groveRemoveArmed == key {
 		label = pick(remove, "Click again to remove", "Click again to discard")

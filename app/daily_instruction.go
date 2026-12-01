@@ -281,6 +281,9 @@ func (a *app) agentMentionControls(c *ui.Context, r row) (func(*ui.Menu), func()
 			}
 			return nil, func() {
 				label := state
+				if job != nil {
+					label, _, _ = groveStatusWords(state, "")
+				}
 				if agentHandle.MatchString(handle) {
 					label += " · @" + handle
 				}
