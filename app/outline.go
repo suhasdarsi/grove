@@ -293,6 +293,7 @@ type app struct {
 	forceTheme       string // "light" or "dark" from GROVE_THEME; never saved
 	settingsOpen     bool
 	settingsExpanded string
+	settingsTab      string
 	upd              *updates // in-app updates; nil in tests that don't set it
 	settingsRef      ui.Ref
 	pickFolder       func(from string) string
@@ -1076,7 +1077,7 @@ func (a *app) onKey(k ui.TextKey) bool {
 		a.zoomTo(b)
 		a.edit(b, caret) // its input moves into the title: keep the keyboard
 		return true
-	case k.Key == ui.KeyComma && k.Mods == cmd:
+	case k.Key == ui.KeyComma && k.Mods == cmd|ui.Alt:
 		sync()
 		a.zoomOut()
 		a.edit(b, caret)

@@ -617,6 +617,7 @@ var hiddenProps = map[string]bool{
 	"created-at": true, "updated-at": true, "custom-id": true,
 	"supertag-template": true,
 	"grove-kaneo":       true,
+	"grove-mcp-task":    true,
 }
 
 // shownProps is the indexes of b's properties shown under it: all but

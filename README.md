@@ -32,7 +32,7 @@ cgo.
   that marks the days with notes.
 - **Tasks.** `TODO`, `DOING`, `DONE` with priorities; Cmd+Enter cycles.
   See [Daily actions with Codex](docs/daily-actions.md) for Today, connected
-  Kaneo tasks, and optional preparation.
+  MCP task sources, and optional preparation.
 - **Search.** Cmd+K finds pages and blocks.
 - **Plain files.** A Logseq-compatible folder (`journals/`, `pages/`). A file
   you did not edit is never rewritten; editing one block changes only that
@@ -83,7 +83,8 @@ Logseq graph.
 | Enter | New block |
 | Tab / ⇧Tab | Indent / outdent |
 | ⌘Enter | Cycle TODO, DOING, DONE |
-| ⌘. / ⌘, | Zoom in / out |
+| ⌘. / ⌥⌘, | Zoom in / out |
+| ⌘, | Open Settings |
 | ⌘↑ / ⌘↓ | Collapse / expand |
 | ⌘O | Open the link at the caret |
 | ⌘Z / ⇧⌘Z | Undo / redo |

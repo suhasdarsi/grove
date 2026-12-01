@@ -187,8 +187,7 @@ func (a *app) menuView(c *ui.Context) {
 			}
 			if a.menuRow(c, "settings", "settings", "Settings", true).Clicked() {
 				closeMenu()
-				a.settingsOpen = true
-				a.settingsRef.Focus() // so that Escape closes it
+				a.openSettings()
 			}
 		})
 	})

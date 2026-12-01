@@ -896,10 +896,10 @@ func TestZoomInAndBackOut(t *testing.T) {
 	h.key(ui.Cmd, ui.KeyPeriod)
 	h.shown("p", "›", "top", "mid", "leaf")
 	h.notShown("other")
-	h.key(ui.Cmd, ui.KeyComma)
+	h.key(ui.Cmd|ui.Alt, ui.KeyComma)
 	h.shown("top", "mid", "leaf")
 	h.notShown("other")
-	h.key(ui.Cmd, ui.KeyComma)
+	h.key(ui.Cmd|ui.Alt, ui.KeyComma)
 	h.shown("other")
 	// The bullet zooms too; the breadcrumb goes back.
 	if err := h.tt.Click("Zoom in"); err != nil {

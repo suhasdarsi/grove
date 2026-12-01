@@ -29,12 +29,27 @@ func (h *harness) openSettings() {
 	}
 }
 
+func TestCommandCommaOpensTabbedSettingsWhileEditing(t *testing.T) {
+	h := openPage(t, "- Edit this block\n")
+	h.editAt("Edit this block", 4)
+	h.tt.Key(ui.Cmd, ui.KeyComma)
+	h.tt.Frame()
+	h.shown("General", "Appearance", "Sources", "Agent", "Updates", "Journal title")
+	h.notShown("Font settings")
+	h.click("Appearance")
+	h.tt.Frame()
+	h.shown("Font settings", "Theme")
+	h.notShown("Journal title")
+}
+
 // The theme follows the system until Light or Dark is chosen, and the
 // choice is kept in Grove's settings file.
 func TestTheThemeSettingOverridesTheSystem(t *testing.T) {
 	h := openPage(t, "- x\n")
 	h.a.settingsFile = filepath.Join(t.TempDir(), "settings.json")
 	h.openSettings()
+	h.click("Appearance")
+	h.tt.Frame()
 	if h.a.th.dark {
 		t.Fatal("dark before choosing (the tester's system is light)")
 	}
@@ -225,6 +240,8 @@ func TestFontSettingsAreKeptAndUsed(t *testing.T) {
 	h := openPage(t, "- x\n")
 	h.a.settingsFile = filepath.Join(t.TempDir(), "settings.json")
 	h.openSettings()
+	h.click("Appearance")
+	h.tt.Frame()
 	h.click("Font settings")
 	h.tt.Frame()
 	if !h.tt.HasText("Font weight · Regular") {

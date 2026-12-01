@@ -143,6 +143,11 @@ func (a *app) pickedFolder(c *ui.Context) {
 	}
 }
 
+func (a *app) openSettings() {
+	a.settingsOpen = true
+	a.settingsRef.Focus()
+}
+
 // settingsView draws the settings over the window, when open.
 func (a *app) settingsView(c *ui.Context) {
 	a.pickedFolder(c) // the dialog may outlast the panel
@@ -157,7 +162,7 @@ func (a *app) settingsView(c *ui.Context) {
 			a.settingsOpen = false
 			c.Invalidate()
 		}
-		const pw = 440
+		pw := min(570, w-32)
 		top := max(h*0.12, 24)
 		panel := typed(ui.Column(c.Key("settings"))).Absolute().Left((w-pw)/2).Top(top).Width(pw).MaxHeight(h-top-24).
 			Padding(20).Gap(6).Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).
@@ -168,10 +173,28 @@ func (a *app) settingsView(c *ui.Context) {
 		}
 		panel.Children(func() {
 			tsH3.on(ui.Text(c, "Settings")).TextColor(th.text).Padding(0, 0, 8, 0).Shrink(0)
-			ui.Scroll(c.Key("settings body")).Shrink(1).Children(func() {
-				ui.Column(c).Gap(6).Padding(0, 12, 0, 0).Children(func() { a.settingsBody(c) }) // clear of the scrollbar
+			a.settingsTabs(c)
+			ui.Scroll(c.Key("settings body " + a.settingsTab)).Shrink(1).Children(func() {
+				ui.Column(c).Role(ui.RoleTabPanel).Label(a.settingsTab+" settings").Gap(6).Padding(0, 12, 0, 0).
+					Children(func() { a.settingsBody(c) }) // clear of the scrollbar
 			})
 		})
+	})
+}
+
+func (a *app) settingsTabs(c *ui.Context) {
+	if a.settingsTab == "" {
+		a.settingsTab = "General"
+	}
+	ui.Row(c.Key("settings tabs")).Role(ui.RoleTabList).Gap(4).Padding(0, 0, 7, 0).Shrink(0).Children(func() {
+		for _, tab := range []string{"General", "Appearance", "Sources", "Agent", "Updates"} {
+			item := a.button(c, "settings tab "+tab, tab, a.settingsTab == tab).Role(ui.RoleTab).Label(tab).
+				AccessSelected(a.settingsTab == tab).Focusable()
+			if item.Clicked() && tab != a.settingsTab {
+				a.settingsTab, a.settingsExpanded = tab, ""
+				c.Invalidate()
+			}
+		}
 	})
 }
 
@@ -182,7 +205,22 @@ func (a *app) settingsBody(c *ui.Context) {
 	section := func(name string) {
 		tsCaption.on(ui.Text(c, name)).TextColor(th.text2).Padding(10, 0, 2, 0)
 	}
+	switch a.settingsTab {
+	case "Appearance":
+		a.appearanceSettings(c, section)
+	case "Sources":
+		a.taskSourceSettings(c)
+	case "Agent":
+		a.dailySettings(c)
+	case "Updates":
+		a.updateSettings(c)
+	default:
+		a.generalSettings(c, section)
+	}
+}
 
+func (a *app) generalSettings(c *ui.Context, section func(string)) {
+	th := a.th
 	section("Graph folder")
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 		tsUI.on(ui.Text(c, a.dir)).TextColor(th.text2).SingleLine().Grow(1)
@@ -191,7 +229,12 @@ func (a *app) settingsBody(c *ui.Context) {
 			c.Invalidate()
 		}
 	})
+	today := a.clock().Format(dayLayout)
+	title, _ := core.FormatJournalName(today, a.g.dateFmt)
+	a.settingsGroup(c, "Journal title", title, func(c *ui.Context) { a.journalTitleSettings(c, today) })
+}
 
+func (a *app) appearanceSettings(c *ui.Context, section func(string)) {
 	section("Theme")
 	ui.Row(c).Gap(4).Children(func() {
 		for _, o := range [][2]string{{"", "System"}, {"light", "Light"}, {"dark", "Dark"}} {
@@ -203,16 +246,7 @@ func (a *app) settingsBody(c *ui.Context) {
 		}
 	})
 
-	today := a.clock().Format(dayLayout)
-	title, _ := core.FormatJournalName(today, a.g.dateFmt)
-	a.settingsGroup(c, "Journal title", title, func(c *ui.Context) { a.journalTitleSettings(c, today) })
 	a.settingsGroup(c, "Font settings", "Paper Mono", func(c *ui.Context) { a.fontSettings(c, section) })
-	if a.upd != nil {
-		a.settingsGroup(c, "Updates", "", a.updateSettings)
-	}
-	if a.daily != nil {
-		a.settingsGroup(c, "Daily actions", "", a.dailySettings)
-	}
 }
 
 func (a *app) settingsGroup(c *ui.Context, name, detail string, body func(*ui.Context)) {

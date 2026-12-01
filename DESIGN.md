@@ -161,7 +161,7 @@ Rules:
 	- Grove opens on today's journal page. Jot things there and link them out.
 	- `g p` and `g n` go to the day before and the day after.
 - ## Good to know
-	- Click a bullet to zoom into it; `⌘,` goes back out.
+	- Click a bullet to zoom into it; `⌥⌘,` goes back out.
 	- `⌘↑` and `⌘↓` fold and unfold a block.
 	- `⌘Enter` cycles a block through TODO, DOING and DONE.
 	- Every shortcut is listed in the ··· menu under Keyboard shortcuts.

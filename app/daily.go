@@ -57,11 +57,11 @@ type dailyJob struct {
 }
 
 type dailyDisk struct {
-	KaneoProject   string
-	ConnectedTasks map[string]bool
-	PlanPending    *planBatch
-	Imported       map[string]bool
-	Records        map[string]*dailyRecord
+	Sources     []mcpTaskSource
+	MCPTaskIDs  map[string][]string
+	PlanPending *planBatch
+	Imported    map[string]bool
+	Records     map[string]*dailyRecord
 }
 
 type dailyState struct {
@@ -69,29 +69,37 @@ type dailyState struct {
 	login   chan error
 	recover bool
 	dailyDisk
-	path              string
-	today             string
-	gen               int
-	force             bool
-	items             []dailyTask
-	sourceError       string
-	sourceProjectText string
-	sourceNext        time.Time
-	sourceCancel      context.CancelFunc
-	sourceResult      chan taskSourceResult
-	readTaskSource    func(context.Context, string, string) ([]sourceTask, error)
-	active            string
-	cancel            context.CancelFunc
-	finished          chan codexResult
-	buildBridge       func() (*codexBridge, error)
-	planning          chan codexResult
-	cancelPlanning    context.CancelFunc
-	input             dailyInput
-	queue             []dailySubmission
+	path               string
+	today              string
+	gen                int
+	force              bool
+	items              []dailyTask
+	sourceError        string
+	sourceDraft        mcpTaskSource
+	sourceServers      []string
+	sourceOptions      mcpTaskOptions
+	discoveryAttempted bool
+	discoveryError     string
+	discoveryCancel    context.CancelFunc
+	discoveryResult    chan taskSourceDiscovery
+	listTaskServers    func(context.Context) ([]string, error)
+	inspectTaskServer  func(context.Context, string) (mcpTaskOptions, error)
+	sourceNext         time.Time
+	sourceCancel       context.CancelFunc
+	sourceResult       chan []taskSourceResult
+	readTaskSource     func(context.Context, mcpTaskSource, string) ([]sourceTask, error)
+	active             string
+	cancel             context.CancelFunc
+	finished           chan codexResult
+	buildBridge        func() (*codexBridge, error)
+	planning           chan codexResult
+	cancelPlanning     context.CancelFunc
+	input              dailyInput
+	queue              []dailySubmission
 }
 
 func newDaily(dir string) *dailyState {
-	s := &dailyState{gen: -1, readTaskSource: listKaneoTasks}
+	s := &dailyState{gen: -1, readTaskSource: listMCPTasks, listTaskServers: listTaskServers, inspectTaskServer: inspectTaskMCP}
 	if settings := settingsPath(); settings != "" {
 		root := filepath.Join(filepath.Dir(settings), "daily")
 		if canonical, err := filepath.EvalSymlinks(dir); err == nil {
@@ -109,7 +117,9 @@ func newDaily(dir string) *dailyState {
 			s.path = ""
 		}
 	}
-	s.sourceProjectText = s.KaneoProject
+	if s.MCPTaskIDs == nil {
+		s.MCPTaskIDs = map[string][]string{}
+	}
 	if s.Imported == nil {
 		s.Imported = map[string]bool{}
 	}
@@ -287,7 +297,7 @@ func taskContext(b *core.Block) string {
 		}
 		fmt.Fprintf(&out, "%s- %s\n", strings.Repeat("  ", depth), b.Content)
 		for _, kv := range b.Properties {
-			if kv[0] != "id" && kv[0] != "collapsed" && kv[0] != "grove-source-id" && kv[0] != "grove-kaneo" {
+			if kv[0] != "id" && kv[0] != "collapsed" && kv[0] != "grove-source-id" && kv[0] != "grove-kaneo" && kv[0] != "grove-mcp-task" {
 				fmt.Fprintf(&out, "  %s:: %s\n", kv[0], kv[1])
 			}
 		}
@@ -355,7 +365,7 @@ func (a *app) importDaily(day string, items []sourceTask) {
 		}
 		props := [][2]string{{"id", id}, {"grove-source-id", id}}
 		if it.Connected {
-			props = append(props, [2]string{"grove-kaneo", "true"})
+			props = append(props, [2]string{"grove-mcp-task", "true"})
 		}
 		b := core.AppendBlock(p.doc, nil, addActionSupertag("TODO "+strings.Join(strings.Fields(it.Title), " ")), props...)
 		core.AppendBlock(p.doc, b, taskCaptured+it.Captured)
@@ -395,14 +405,15 @@ func (a *app) refreshDaily(day string) {
 		pages = append(append([]*pageState(nil), pages...), today)
 	}
 	seen := map[string]bool{}
+	activeSourceTasks := s.activeSourceTasks()
 	for _, p := range pages {
 		changed := false
 		walk(p.doc.Blocks, func(b *core.Block) {
 			if convertImportedTaskFields(p.doc, b) {
 				changed = true
 			}
-			if property(b, "grove-kaneo") == "true" {
-				if !s.ConnectedTasks[b.ID] || !taskOpen(b) {
+			if property(b, "grove-mcp-task") == "true" || property(b, "grove-kaneo") == "true" {
+				if !activeSourceTasks[b.ID] || !taskOpen(b) {
 					return
 				}
 				due := taskField(b, taskDue, "due")

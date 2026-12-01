@@ -264,7 +264,7 @@ func (h *harness) toUpdates() {
 	h.openSettings()
 	h.click("Updates")
 	h.tt.Frame()
-	at, _ := h.tt.Find("Theme")
+	at, _ := h.tt.Find("Updates")
 	for range 40 {
 		if r, ok := h.tt.Find("Check for updates automatically"); ok && r.Y+r.H < 690 {
 			return

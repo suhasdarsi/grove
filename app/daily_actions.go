@@ -76,7 +76,6 @@ func (a *app) dailySettings(c *ui.Context) {
 	if s == nil {
 		return
 	}
-	a.taskSourceSettings(c)
 	if s.path == "" {
 		tsUI.on(ui.Text(c, "Daily action storage is unavailable")).TextColor(a.th.canceledText)
 		return
@@ -377,6 +376,9 @@ func (a *app) stopDailyFeature() {
 		return
 	}
 	a.daily.stopTaskSource()
+	if a.daily.discoveryCancel != nil {
+		a.daily.discoveryCancel()
+	}
 	if a.daily.cancel != nil {
 		a.daily.cancel()
 	}

@@ -6,78 +6,90 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
-	"os"
 	"testing"
 	"time"
 )
 
-func TestKaneoReadsOnlyAssignedOpenTasksAcrossPages(t *testing.T) {
-	client, server := net.Pipe()
-	defer client.Close()
-	defer server.Close()
-	deadline := time.Now().Add(5 * time.Second)
-	_ = client.SetDeadline(deadline)
-	_ = server.SetDeadline(deadline)
-	result := make(chan error, 1)
-	go func() { result <- serveTaskSource(server) }()
-	r := codexRPC{in: client, out: bufio.NewScanner(client)}
-	items, err := readKaneoTasks(&r, t.TempDir(), "project-1", "https://example.org/dashboard/workspace/work-1/project/project-1", todayDaily)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := <-result; err != nil {
-		t.Fatal(err)
-	}
-	if len(items) != 2 || items[0].ID != "kaneo:project-1:1" || items[1].ID != "kaneo:project-1:2" || items[0].Due != "2026-12-02" || !items[0].Connected ||
-		items[0].URL != "https://example.org/dashboard/workspace/work-1/project/project-1/task/1" {
-		t.Fatalf("bad task import: %+v", items)
+func TestMCPTasksFromResourceAndReadOnlyTool(t *testing.T) {
+	for _, kind := range []string{"Resource", "Tool"} {
+		t.Run(kind, func(t *testing.T) {
+			client, server := net.Pipe()
+			defer client.Close()
+			defer server.Close()
+			deadline := time.Now().Add(5 * time.Second)
+			_ = client.SetDeadline(deadline)
+			_ = server.SetDeadline(deadline)
+			result := make(chan error, 1)
+			go func() { result <- serveTaskSource(server, kind) }()
+			r := codexRPC{in: client, out: bufio.NewScanner(client)}
+			source := mcpTaskSource{Server: "tasks", Kind: kind, Target: "tasks://assigned", Arguments: `{"mine":true}`, Path: "data.groups.*.cards",
+				IDKey: "number", TitleKey: "display.label", StatusKey: "progress", DueKey: "dueAt", LinkKey: "link"}
+			if kind == "Tool" {
+				source.Target = "list_tasks"
+			}
+			items, err := readMCPTasks(&r, t.TempDir(), source, todayDaily)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := <-result; err != nil {
+				t.Fatal(err)
+			}
+			if len(items) != 1 || items[0].Title != "Sample task" || items[0].Due != "2026-12-02" || !items[0].Connected ||
+				items[0].URL != "https://example.org/tasks/42" {
+				t.Fatalf("bad task import: %+v", items)
+			}
+		})
 	}
 }
 
-func serveTaskSource(server net.Conn) error {
+func serveTaskSource(server net.Conn, kind string) error {
 	decoder, encoder := json.NewDecoder(server), json.NewEncoder(server)
-	methods := []string{"initialize", "initialized", "thread/start", "mcpServer/tool/call", "mcpServer/tool/call", "mcpServer/tool/call"}
-	for i, want := range methods {
+	methods := []string{"mcpServer/resource/read"}
+	if kind == "Tool" {
+		methods = []string{"thread/start", "mcpServerStatus/list", "mcpServer/tool/call"}
+	}
+	for _, want := range methods {
 		var request struct {
 			Method string
 			ID     json.RawMessage
 			Params struct {
-				Tool, Server string
-				Ephemeral    bool
-				Arguments    struct {
-					AssigneeID, ProjectID string
-					Page                  int
-				}
+				Tool, Server, URI string
+				Ephemeral         bool
+				Arguments         map[string]bool
 			}
 		}
 		if err := decoder.Decode(&request); err != nil {
 			return err
 		}
 		if request.Method != want {
-			return fmt.Errorf("method %q, want %q", request.Method, want)
+			return fmt.Errorf("received %s, want %s", request.Method, want)
 		}
-		var data json.RawMessage
-		switch i {
-		case 0:
-			data = json.RawMessage(`{}`)
-		case 1:
-			continue
-		case 2:
+		taskData := json.RawMessage(`{"data":{"groups":[{"cards":[
+			{"number":42,"display":{"label":"Sample task"},"dueAt":"2026-12-02T00:00:00Z","link":"https://example.org/tasks/42"},
+			{"number":43,"display":{"label":"Done"},"progress":"closed"}
+		]},{"isFinal":true,"cards":[{"number":44,"display":{"label":"Final column"}}]}]}}`)
+		var data any
+		switch want {
+		case "thread/start":
 			if !request.Params.Ephemeral {
 				return fmt.Errorf("task lookup created a persistent thread")
 			}
 			data = json.RawMessage(`{"thread":{"id":"lookup"}}`)
-		case 3:
-			if request.Params.Tool != "whoami" || request.Params.Server != "kaneo" {
-				return fmt.Errorf("unexpected identity request: %+v", request.Params)
+		case "mcpServerStatus/list":
+			data = json.RawMessage(`{"data":[{"name":"tasks","tools":{
+				"list_tasks":{"annotations":{"readOnlyHint":true}},
+				"delete_task":{"annotations":{"readOnlyHint":true,"destructiveHint":true}}
+			}}]}`)
+		case "mcpServer/tool/call":
+			if request.Params.Tool != "list_tasks" || request.Params.Server != "tasks" || !request.Params.Arguments["mine"] {
+				return fmt.Errorf("unexpected tool call: %+v", request.Params)
 			}
-			data = json.RawMessage(`{"content":[{"type":"text","text":"{\"id\":\"me\"}"}]}`)
-		case 4, 5:
-			args := request.Params.Arguments
-			if request.Params.Tool != "list_tasks" || request.Params.Server != "kaneo" || args.AssigneeID != "me" || args.ProjectID != "project-1" || args.Page != i-3 {
-				return fmt.Errorf("unexpected task request: %+v", request.Params)
+			data = map[string]any{"structuredContent": taskData}
+		case "mcpServer/resource/read":
+			if request.Params.Server != "tasks" || request.Params.URI != "tasks://assigned" {
+				return fmt.Errorf("unexpected resource read: %+v", request.Params)
 			}
-			data = json.RawMessage(fmt.Sprintf(`{"content":[],"structuredContent":{"pagination":{"totalPages":2},"data":{"columns":[{"isFinal":false,"tasks":[{"id":"%d","title":"My open task","assigneeId":"me","status":"todo","dueDate":"2026-12-02T00:00:00Z"},{"id":"other","title":"Another person’s task","assigneeId":"other"}]},{"isFinal":true,"tasks":[{"id":"done","title":"Finished","assigneeId":"me"}]}]}}}`, i-3))
+			data = map[string]any{"contents": []map[string]string{{"text": string(taskData)}}}
 		}
 		if err := encoder.Encode(map[string]any{"id": request.ID, "result": data}); err != nil {
 			return err
@@ -88,22 +100,37 @@ func serveTaskSource(server net.Conn) error {
 
 func TestConnectedTasksRefreshAndStayInTheirOriginalJournal(t *testing.T) {
 	h := dailyHarness(t, nil)
-	h.a.daily.readTaskSource = func(_ context.Context, project, day string) ([]sourceTask, error) {
-		if project != "project-1" {
-			return nil, fmt.Errorf("wrong project: %s", project)
+	s := h.a.daily
+	s.discoveryAttempted = true
+	s.sourceServers = []string{"tasks"}
+	s.inspectTaskServer = func(context.Context, string) (mcpTaskOptions, error) {
+		return mcpTaskOptions{Resources: []string{"tasks://mine"}}, nil
+	}
+	s.readTaskSource = func(_ context.Context, source mcpTaskSource, day string) ([]sourceTask, error) {
+		if source.Server != "tasks" || source.Target != "tasks://mine" {
+			return nil, fmt.Errorf("wrong source: %+v", source)
 		}
-		return []sourceTask{{ID: "kaneo:project-1:1", Title: "Sample Kaneo task", Captured: day, Status: "open", Connected: true}}, nil
+		return []sourceTask{{ID: "mcp:tasks:tasks://mine:1", Title: "Sample connected task", Captured: day, Status: "open", Connected: true}}, nil
 	}
 	h.openSettings()
-	h.click("Daily actions")
+	h.click("Sources")
 	h.tt.Frame()
-	h.notShown("Choose task feed")
-	h.click("Kaneo project URL or ID")
-	h.tt.Type("project-1")
+	h.click("tasks")
 	h.tt.Frame()
-	h.click("Connect Kaneo")
+	if ch := s.discoveryResult; ch != nil {
+		select {
+		case result := <-ch:
+			ch <- result
+		case <-time.After(5 * time.Second):
+			t.Fatal("no source discovery result")
+		}
+	}
+	h.tt.Advance(100 * time.Millisecond)
+	h.click("tasks://mine")
 	h.tt.Frame()
-	if ch := h.a.daily.sourceResult; ch != nil {
+	h.click("Connect source")
+	h.tt.Frame()
+	if ch := s.sourceResult; ch != nil {
 		select {
 		case snapshot := <-ch:
 			ch <- snapshot
@@ -112,26 +139,23 @@ func TestConnectedTasksRefreshAndStayInTheirOriginalJournal(t *testing.T) {
 		}
 	}
 	h.tt.Advance(100 * time.Millisecond)
-	id := importedID("kaneo:project-1:1")
+	id := importedID("mcp:tasks:tasks://mine:1")
 	p, b := h.a.g.block(id)
-	if b == nil || p.date() != todayDaily || !h.a.daily.ConnectedTasks[id] {
-		t.Fatal("Kaneo snapshot did not reach the journal")
+	if b == nil || p.date() != todayDaily || !s.activeSourceTasks()[id] || len(s.Sources) != 1 {
+		t.Fatal("source snapshot did not reach the journal")
 	}
 	h.a.refreshDaily("2026-12-02")
-	if len(h.a.daily.items) != 1 || h.a.daily.items[0].ID != id {
-		t.Fatal("open assigned task should carry to the next day")
+	if len(s.items) != 1 || s.items[0].ID != id {
+		t.Fatal("open task should carry to the next day")
 	}
-	h.a.acceptTaskSource("2026-12-02", taskSourceResult{err: fmt.Errorf("temporarily unavailable")})
-	if !h.a.daily.ConnectedTasks[id] {
+	h.a.acceptTaskSource("2026-12-02", []taskSourceResult{{source: s.Sources[0], err: fmt.Errorf("temporarily unavailable")}})
+	if !s.activeSourceTasks()[id] {
 		t.Fatal("failed refresh cleared the last successful snapshot")
 	}
-	h.a.acceptTaskSource("2026-12-02", taskSourceResult{})
+	h.a.acceptTaskSource("2026-12-02", []taskSourceResult{{source: s.Sources[0]}})
 	h.a.refreshDaily("2026-12-02")
-	if len(h.a.daily.items) != 0 {
-		t.Fatal("task still carried after Kaneo stopped returning it")
-	}
-	if _, err := os.Stat(p.st.path); err != nil {
-		t.Fatalf("the original journal was removed: %v", err)
+	if len(s.items) != 0 {
+		t.Fatal("task still carried after the source stopped returning it")
 	}
 	if _, b := h.a.g.block(id); b == nil {
 		t.Fatal("the original task was removed")

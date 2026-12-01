@@ -21,21 +21,22 @@ and choose **Action Item**. Any checkbox still works on its own.
 
 ## Connected tasks
 
-In **Settings → Daily actions**, paste a Kaneo project URL or ID and choose
-**Connect Kaneo**. Grove uses your existing enabled `kaneo` connection in
-the Codex CLI. If Kaneo asks for sign-in, sign in to that connection in Codex
-and choose **Refresh tasks** in Grove.
+Open **Settings → Sources** with **⌘,**. Choose an enabled MCP server from
+your Codex configuration. Choose a JSON resource or a tool the server
+advertises as read-only. To scope a tool to the tasks you want, enter its
+arguments as a JSON object. Authenticate the server in Codex if needed.
 
-Grove checks the chosen project when the graph opens and every ten minutes
-while it is open. It brings open tasks assigned to your Kaneo account into
-the journal on the day it first sees them. Pasting a project URL lets Grove
-include a link in the nested `Source:` field. Use **Open task source** in the
-focused task's More menu to follow it.
+Grove accepts a JSON array or a result with a standard task list such as
+`tasks`, `items`, or `issues`. For other responses, supply the task list
+path. Dots traverse objects and `*` traverses arrays, as in
+`data.groups.*.tasks`. Use **Field mapping** for custom ID, title, status,
+due-date, or link keys. Each source reads one response per refresh.
 
-Grove preserves local edits and checkbox progress on refresh. When a task
-leaves your open assignments, it stops carrying into Today and stays in its
-original journal. **Disconnect** stops future imports for this graph.
-The connection reads from Kaneo. Local checkbox changes are saved in Grove.
+Grove checks connected sources when the graph opens and every ten minutes
+while it is open. It imports open tasks into the journal on the day it
+first sees them. When a task leaves the successful source result it stops
+carrying into Today. Local edits and checkbox progress stay in the original
+journal. **Disconnect** stops future reads of that source.
 
 ## Suggestions and review
 
@@ -69,7 +70,7 @@ it loads or pastes a mention, when the editor loses focus, or when it
 refreshes advice. If Grove closes before a queued instruction starts,
 type a fresh @agent child and press Enter.
 
-**Sign in to Codex…** in Settings → Daily actions opens the installed
+**Sign in to Codex…** in **Settings → Agent** opens the installed
 Codex CLI's managed ChatGPT sign-in. Its credentials and thread history
 stay in Grove's dedicated Codex home.
 

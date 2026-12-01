@@ -291,6 +291,8 @@ const chordWindow = time.Second
 // sidebar (Cmd+\) and search (Cmd+K).
 func (a *app) navKeys(c *ui.Context) {
 	switch {
+	case c.Shortcut(ui.Cmd, ui.KeyComma):
+		a.openSettings()
 	case c.Shortcut(ui.Cmd, ui.KeyBracketLeft):
 		a.goBack()
 	case c.Shortcut(ui.Cmd, ui.KeyBracketRight):

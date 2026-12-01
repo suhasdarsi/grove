@@ -9,6 +9,7 @@ var shortcutGroups = []struct {
 	keys [][2]string
 }{
 	{"Anywhere", [][2]string{
+		{"⌘,", "Open Settings"},
 		{"⌘K", "Search pages and blocks"},
 		{"⌘[  ⌘]", "Back, forward"},
 		{"⌘\\", "Show or hide the sidebar"},
@@ -20,7 +21,7 @@ var shortcutGroups = []struct {
 		{"Enter", "New block"},
 		{"Tab  ⇧Tab", "Indent, outdent"},
 		{"⌘Enter", "Cycle TODO, DOING, DONE"},
-		{"⌘.  ⌘,", "Zoom in, zoom out"},
+		{"⌘.  ⌥⌘,", "Zoom in, zoom out"},
 		{"⌘↑  ⌘↓", "Collapse, expand"},
 		{"⌘O", "Open the link at the caret"},
 		{"⌘Z  ⇧⌘Z", "Undo, redo"},
