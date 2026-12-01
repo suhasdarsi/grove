@@ -12,7 +12,7 @@ cgo.
 ![Grove in light mode](docs/shots/real-window-light-1440.png)
 ![Grove in dark mode](docs/shots/real-window-dark-1440.png)
 
-> **Status: 0.9.x, early.** Built and tested on Apple silicon Macs. The app
+> **Status: 0.10.x, early.** Built and tested on Apple silicon Macs. The app
 > is ad hoc signed and ships without notarization. Keep a backup of your notes.
 > See the [changelog](CHANGELOG.md) for release details and known limitations.
 
@@ -64,6 +64,9 @@ cgo.
 
 ### Journals, tasks and Codex
 
+- **Board.** See outline tasks in status columns or open **Needs you** to
+  review agent results and failed runs. Select a task to see its source
+  outline, assign an agent, or set prerequisites.
 - **Daily journals.** Start in Today, browse the feed of earlier days, move
   between days, or use the calendar to find dates with notes. Choose a journal
   title format in Settings.
