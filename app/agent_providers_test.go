@@ -165,7 +165,7 @@ func TestGroveClaudeMissingKeyAndDraftOnlyPolicy(t *testing.T) {
 func TestGroveCodexModelDiscoveryAndManualChoice(t *testing.T) {
 	h := dailyHarness(t, nil)
 	fakeCodex(t, h)
-	h.tt.SetSize(1200, 1100)
+	h.tt.SetSize(1200, 1400)
 	s := h.a.daily
 	p := addTestAgent(t, s, "editor", "previous-manual-choice")
 	h.tt.Frame()
