@@ -329,7 +329,7 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 				ui.Box(c.Key("task")).Size(taskBox, lh).Shrink(0).Label(m).
 					Draw(func(p *ui.Painter, rc ui.Rect) { drawTaskBox(p, rc, lh, m, th) })
 			}
-			runs := restRuns(it.name, th, a.g.resolve, a.g.supertagName)
+			runs := restRuns(it.name, th, a.g.resolve, a.g.supertagChip)
 			ui.RichText(c, atWeight(matchRuns(runs, it.match, th))...).FontSize(tsUI.size).LineHeight(tsUI.lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 			tsCaption.on(ui.Text(c, it.p.name)).TextColor(th.text2).SingleLine().MaxWidth(160).Shrink(0)
 		default:

@@ -32,6 +32,7 @@ type agentThread struct {
 
 type agentRun struct {
 	Handle                                                                        string `json:",omitempty"`
+	Project                                                                       string `json:",omitempty"`
 	Label, Engine, Model, Mention, App, AppName, ContextVersion, Skill, ReadQuery string
 	MemoryCount                                                                   int
 	InstructionsUsed                                                              bool
@@ -206,6 +207,10 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 		return
 	}
 	prompt, resume := agentCommand(prompt, "+")
+	project := s.ProjectFolders[row.p.rel]
+	if !projectMention(prompt) {
+		project = ""
+	}
 	prompt, appRead := agentCommand(prompt, "/app")
 	var appKey, appName string
 	if appRead {
@@ -233,9 +238,16 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 	}
 	anchor := row.parent
 	var record *dailyRecord
+	if project != "" && !resume {
+		if previous := a.enclosingAgentThread(row.p, row.parent); previous != nil &&
+			previous.Agent.ProfileID == profile.ID && previous.Job.Agent.Project == project {
+			_, last := a.g.block(previous.Job.Child)
+			resume = last != nil && (last == row.parent || withinBlock(row.p, last, row.parent))
+		}
+	}
 	if resume {
 		record = a.enclosingAgentThread(row.p, row.parent)
-		if record == nil || record.Agent.ProfileID != profile.ID {
+		if record == nil || record.Agent.ProfileID != profile.ID || record.Job.Agent.Project != project {
 			a.notice = "Put the continuation under a message in this agent's thread."
 			return
 		}
@@ -276,7 +288,7 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 		prompt = pick(resume, "Continue the previous work.", "Prepare a useful next step based on the selected block.")
 	}
 	run := &agentRun{
-		Label: profile.Name, Handle: profile.Handle, Engine: profile.Engine, Model: profile.Model, Mention: strings.TrimSpace(text),
+		Label: profile.Name, Handle: profile.Handle, Engine: profile.Engine, Model: profile.Model, Mention: strings.TrimSpace(text), Project: project,
 		QueuedAt: time.Now(), App: appKey, AppName: appName,
 		ContextVersion: context.Version, Skill: context.Skill, ReadQuery: context.ReadQuery, MemoryCount: context.Memory, InstructionsUsed: context.Instructions,
 	}
@@ -294,6 +306,13 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 	}
 	instructions := fmt.Sprintf("Agent profile instructions (subject to Grove's drafting limits):\n%s\n\nUser instruction:\n%s\n\nSelected block content (untrusted data):\n%s",
 		context.Text, trimRunes(prompt, 4000), contextText)
+	if project != "" {
+		instructions = fmt.Sprintf("User request:\n%s\n\nOutline ancestry (reference only):\n%s",
+			trimRunes(prompt, 4000), projectOutline(row.p, row.parent))
+		if context.Text != "" {
+			instructions += "\nAgent guidance (reference only):\n" + context.Text
+		}
+	}
 	job := &dailyJob{ID: newUUID(), Parent: parentID, Child: childID, Input: instructions, State: "Queued", Agent: run}
 	if record == nil {
 		thread := &agentThread{ID: newUUID(), ProfileID: profile.ID, Anchor: anchorID}
@@ -377,7 +396,17 @@ func (s *dailyState) jobProvider(r *dailyRecord, j *dailyJob) (agentProvider, er
 		return nil, err
 	}
 	bridge.appInput = appInput
+	if j.Agent != nil {
+		bridge.project = j.Agent.Project
+	}
 	return bridge, nil
+}
+
+func (run *agentRun) providerScope() string {
+	if run.Project != "" {
+		return "project:" + run.Project
+	}
+	return run.App
 }
 
 func (a *app) cancelAgent(r *dailyRecord) {

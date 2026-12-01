@@ -95,6 +95,22 @@ func supertagSpan(text string, th *theme) ui.Span {
 	return ui.Span{Text: text, Color: th.tag, Weight: 500, Background: background, Radius: 5, PaddingX: 5}
 }
 
+const supertagColorProperty = "supertag-color"
+
+func supertagIsTeal(p *pageState) bool {
+	template := templateBlock(p)
+	return template != nil && property(template, supertagColorProperty) == "teal"
+}
+
+func (g *graph) supertagChip(name string, th *theme) ui.Span {
+	name = g.supertagName(name)
+	span := supertagSpan("#"+name, th)
+	if supertagIsTeal(g.find(name)) {
+		span.Color, span.Background = th.tagTeal, th.tagTealBg
+	}
+	return span
+}
+
 func addActionSupertag(text string) string { return addSupertag(text, actionSupertag) }
 
 func addSupertag(text, tag string) string {
@@ -208,7 +224,7 @@ func (a *app) fieldText(c *ui.Context, r row, field supertagField, fs, lh float3
 			}
 			a.dragged = false
 		}
-		runs := restRuns(value, a.th, a.g.resolve, a.g.supertagName)
+		runs := restRuns(value, a.th, a.g.resolve, a.g.supertagChip)
 		if strings.TrimSpace(value) == "" {
 			runs = []run{{span: ui.Span{Text: "Empty", Color: a.th.text2}}}
 		}

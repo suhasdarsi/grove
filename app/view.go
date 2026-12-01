@@ -71,6 +71,7 @@ func (a *app) view(c *ui.Context) {
 	}
 	c.After(a.nextPoll.Sub(now))
 	a.dailyTick(c, poll)
+	a.projectFolderTick(c)
 	if a.journal {
 		a.journalDays()
 	} else if a.zoom == nil && a.refsGen != a.g.gen { // a page changed: its references may have
@@ -308,7 +309,7 @@ func (a *app) breadcrumb(c *ui.Context) {
 			b := a.shown.doc.At(p[:k])
 			sep(k)
 			first, _, _ := strings.Cut(b.Content, "\n")
-			runs := propRuns(first, th, a.g.resolve, a.g.supertagName)
+			runs := propRuns(first, th, a.g.resolve, a.g.supertagChip)
 			if len(runs) == 0 {
 				runs = []run{{span: ui.Span{Text: "(empty)"}}}
 			}
@@ -316,7 +317,7 @@ func (a *app) breadcrumb(c *ui.Context) {
 		}
 		sep("last")
 		first, _, _ := strings.Cut(a.zoom.Content, "\n")
-		tsCrumbHere.on(ui.Text(c.Key("here"), pick(first == "", "Untitled", plainRuns(propRuns(first, th, a.g.resolve, a.g.supertagName))))).
+		tsCrumbHere.on(ui.Text(c.Key("here"), pick(first == "", "Untitled", plainRuns(propRuns(first, th, a.g.resolve, a.g.supertagChip))))).
 			TextColor(th.text).SingleLine().MaxWidth(240).Shrink(1)
 	})
 }
@@ -734,7 +735,7 @@ func (a *app) propRow(c *ui.Context, p *pageState, b *core.Block, i int, kv [2]s
 	}
 	ui.Row(c).Gap(8).Children(func() {
 		tsUI.on(ui.Text(c, kv[0])).TextColor(a.th.text2)
-		runs := propRuns(kv[1], a.th, a.g.resolve, a.g.supertagName)
+		runs := propRuns(kv[1], a.th, a.g.resolve, a.g.supertagChip)
 		if kv[0] == "remembered-from" && agentNoteID(p) != "" {
 			for i := range runs {
 				if runs[i].kind == tokBlockRef {
@@ -867,8 +868,8 @@ func (a *app) blockInput(c *ui.Context, b *core.Block) {
 
 // propRuns is a property's value at rest: as a block's, without the
 // brackets of its links (DESIGN.md section 4).
-func propRuns(v string, th *theme, resolve func(string) string, tagName ...func(string) string) []run {
-	runs := restRuns(v, th, resolve, tagName...)
+func propRuns(v string, th *theme, resolve func(string) string, tagChip ...func(string, *theme) ui.Span) []run {
+	runs := restRuns(v, th, resolve, tagChip...)
 	out := runs[:0]
 	for _, r := range runs {
 		if r.kind == tokPunct && (r.span.Text == "[[" || r.span.Text == "]]") {
@@ -1036,7 +1037,7 @@ func (a *app) noteRuns(b *core.Block) []run {
 			return runs
 		}
 	}
-	runs := restRuns(b.Content, a.th, a.g.resolve, a.g.supertagName)
+	runs := restRuns(b.Content, a.th, a.g.resolve, a.g.supertagChip)
 	if a.daily == nil || len(runs) == 0 || runs[0].src0 != 0 || runs[0].kind != tokPlain {
 		return runs
 	}

@@ -316,6 +316,8 @@ type app struct {
 	settingsRef      ui.Ref
 	pickFolder       func(from string) string
 	picking          chan string
+	pickProject      func(from string) string
+	projectSelection *projectSelection
 	switchTo         string
 }
 

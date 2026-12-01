@@ -74,6 +74,7 @@ type dailyDisk struct {
 	AppChecks       map[string]appCheck           `json:",omitempty"`
 	AgentItemGrants map[string]string             `json:",omitempty"`
 	MemoryReceipts  map[string]agentMemoryReceipt `json:",omitempty"`
+	ProjectFolders  map[string]string             `json:",omitempty"`
 }
 
 type dailyState struct {

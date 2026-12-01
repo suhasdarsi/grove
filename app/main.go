@@ -48,6 +48,13 @@ func main() {
 		return dirs[0]
 	}
 	a.openDailyURL = func(u string) { mygo.Shell.OpenExternal(u) }
+	a.pickProject = func(from string) string {
+		dirs, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Link a Git checkout to this page", DefaultPath: from, Directory: true})
+		if err != nil || len(dirs) == 0 {
+			return ""
+		}
+		return dirs[0]
+	}
 	a.startDailyFeature()
 	a.setRecentFile()
 	// The running version is mygo.json's, which mygo build writes into the

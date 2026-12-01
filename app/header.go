@@ -171,6 +171,9 @@ func (a *app) menuView(c *ui.Context) {
 				closeMenu()
 				a.openSupertagDefinition(p)
 			}
+			if page && !p.journal() && agentNoteID(p) == "" {
+				a.projectPageMenu(c, p, closeMenu)
+			}
 			fav := page && a.isFavorite(p.name)
 			if a.menuRow(c, "favorite", "star", pick(fav, "Remove from favorites", "Add to favorites"), page).Clicked() && page {
 				closeMenu()

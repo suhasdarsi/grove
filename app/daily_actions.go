@@ -318,7 +318,7 @@ func (a *app) launchDaily(r *dailyRecord) error {
 	s.active, s.cancel, s.finished = r.key(), cancel, make(chan codexResult, 1)
 	ch, job, thread, checkpoint := s.finished, *j, r.Thread, s.checkpoint(j.ID)
 	a.updateDailyInstructionStatus(j)
-	if r.Agent != nil && (r.Agent.ProviderScope != j.Agent.App ||
+	if r.Agent != nil && (r.Agent.ProviderScope != j.Agent.providerScope() ||
 		r.Agent.ProviderContext != j.Agent.ContextVersion ||
 		pick(r.Agent.ProviderEngine == "", codexAgent, r.Agent.ProviderEngine) != j.Agent.Engine) {
 		thread = ""
@@ -339,7 +339,7 @@ func (a *app) finishDaily(result codexResult) {
 	if result.Thread != "" {
 		r.Thread = result.Thread
 		if r.Agent != nil {
-			r.Agent.ProviderScope, r.Agent.ProviderEngine, r.Agent.ProviderContext = j.Agent.App, j.Agent.Engine, j.Agent.ContextVersion
+			r.Agent.ProviderScope, r.Agent.ProviderEngine, r.Agent.ProviderContext = j.Agent.providerScope(), j.Agent.Engine, j.Agent.ContextVersion
 		} else {
 			r.TaskAgentContext = taskAgentContext(j)
 		}
@@ -441,7 +441,11 @@ func (a *app) deliverDaily(r *dailyRecord, j *dailyJob) {
 		}
 		author := s.rememberReplyAuthor(r, j, id, false)
 		prefix := author.prefix(author.Handle)
-		appendDraft(p, parent, id, prefix, j.Text)
+		if j.Agent != nil && j.Agent.Project != "" {
+			core.AppendBlock(p.doc, parent, prefix+strings.Join(strings.Fields(j.Text), " "), [2]string{"id", id})
+		} else {
+			appendDraft(p, parent, id, prefix, j.Text)
+		}
 		a.dailyEdit(p)
 	}
 	j.Error = ""

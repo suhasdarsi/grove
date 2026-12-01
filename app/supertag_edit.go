@@ -303,6 +303,47 @@ func (a *app) supertagDefinitionSheet(p *pageState) *sheet {
 	return nil
 }
 
+func (a *app) setSupertagColor(p *pageState, teal bool) {
+	a.finishSupertagEdit(true)
+	if a.editing != nil {
+		restore := a.use(a.editIn)
+		a.syncText(a.text)
+		a.stopEditing()
+		restore()
+	}
+	if err := a.open(p); err != nil {
+		a.notice = err.Error()
+		return
+	}
+	defer a.use(&a.note)()
+	a.cur = p
+	a.change(func() error {
+		template := templateBlock(p)
+		if teal {
+			var err error
+			template, err = ensureSupertagTemplate(p)
+			if err != nil {
+				return err
+			}
+		}
+		if template == nil {
+			return nil
+		}
+		i := len(template.Properties)
+		for j, kv := range template.Properties {
+			if kv[0] == supertagColorProperty {
+				i = j
+				break
+			}
+		}
+		if !teal && i == len(template.Properties) {
+			return nil
+		}
+		content := pick(teal, supertagColorProperty+":: teal", "")
+		return core.ApplyOps(p.doc, []core.Op{{Op: "set_property", At: p.doc.PathOf(template), Offset: i, Content: content}})
+	})
+}
+
 func (a *app) supertagDefinition(c *ui.Context, e paneEntry) {
 	th := a.th
 	name := a.g.supertagName(e.p.name)
@@ -319,6 +360,18 @@ func (a *app) supertagDefinition(c *ui.Context, e paneEntry) {
 			}
 		})
 		tsTitle.on(ui.Text(c, "#"+name)).TextColor(th.text).SingleLine().Shrink(1)
+		ui.Row(c.Key("tag color")).AlignItems(ui.Center).Gap(8).Children(func() {
+			tsUI.on(ui.Text(c, "Color")).TextColor(th.text2)
+			teal := supertagIsTeal(e.p)
+			if a.tagButton(c, "default color", "Default", !teal) && teal {
+				a.setSupertagColor(e.p, false)
+				c.Invalidate()
+			}
+			if a.tagButton(c, "teal color", "Teal", teal) && !teal {
+				a.setSupertagColor(e.p, true)
+				c.Invalidate()
+			}
+		})
 		tsCaption.on(ui.Text(c, "Defaults apply when this tag is added to a block. Existing blocks keep their values.")).TextColor(th.text2)
 		ui.Row(c.Key("definition headings")).Padding(6, 8).Background(th.hover).Radius(5).Gap(12).Children(func() {
 			tsCaption.on(ui.Text(c, "Field")).TextColor(th.text2).Width(0).Grow(1).MinWidth(0).SingleLine()

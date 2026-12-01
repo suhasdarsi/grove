@@ -63,6 +63,58 @@ func TestConfigureSupertagFromPageMenu(t *testing.T) {
 	}
 }
 
+func TestSupertagDefinitionColorStylesOutlineChips(t *testing.T) {
+	const outline = "- Reading #[[bOoK]] #Other\n"
+	h := open(t, "pages/Book.md", map[string]string{"pages/Book.md": outline})
+	checkChips := func(h *harness, teal bool) {
+		t.Helper()
+		th := h.a.th
+		runs := h.a.noteRuns(h.a.shown.doc.Blocks[0])
+		var chips []ui.Span
+		for _, r := range runs {
+			if r.kind == tokTag {
+				chips = append(chips, r.span)
+			}
+		}
+		if len(chips) != 2 || chips[0].Text != "#Book" || chips[1] != supertagSpan("#Other", th) {
+			t.Fatalf("unexpected outline chips: %+v", chips)
+		}
+		base := supertagSpan("#Book", th)
+		if teal {
+			if chips[0].Color == base.Color || chips[0].Background == base.Background {
+				t.Fatal("Teal did not change the chip's foreground and background")
+			}
+			base.Color, base.Background = chips[0].Color, chips[0].Background
+		}
+		if chips[0] != base {
+			t.Fatalf("unexpected Book chip: %+v", chips[0])
+		}
+	}
+	h.tt.Frame()
+	h.click("More")
+	h.click("Configure supertag")
+	h.tt.Advance(time.Second)
+	h.click("Default")
+	h.wantFile(outline)
+	checkChips(h, false)
+	h.click("Teal")
+	h.tt.Frame()
+	checkChips(h, true)
+	saved := h.file()
+	if !strings.Contains(saved, "supertag-template:: true\n  supertag-color:: teal\n") {
+		t.Fatalf("Teal was not saved on the definition: %q", saved)
+	}
+	reopened := open(t, "pages/Book.md", map[string]string{"pages/Book.md": saved})
+	reopened.tt.Frame()
+	checkChips(reopened, true)
+	h.click("Default")
+	h.tt.Frame()
+	checkChips(h, false)
+	if strings.Contains(h.file(), "supertag-color::") {
+		t.Fatal("Default did not clear the saved color")
+	}
+}
+
 func TestSupertagDirectoryOpensResultsAndDefinitions(t *testing.T) {
 	h := open(t, "journals/2026_12_01.md", map[string]string{
 		"journals/2026_12_01.md": "- Ship the release #launch\n",
@@ -174,7 +226,7 @@ func TestSupertagChipDirectoryAndPageLinkKeepTheirOwnDestinations(t *testing.T) 
 	}
 	h.click("Back")
 	h.tt.Frame()
-	x, y := h.atRuns(restRuns("Second #[[pRoJeCt]]", h.a.th, h.a.g.resolve, h.a.g.supertagName), "#Project", 15, 1.5)
+	x, y := h.atRuns(restRuns("Second #[[pRoJeCt]]", h.a.th, h.a.g.resolve, h.a.g.supertagChip), "#Project", 15, 1.5)
 	h.tt.ClickAt(x, y)
 	h.tt.Frame()
 	if !h.a.supertagDetail || h.a.shown != tag {

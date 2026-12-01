@@ -328,7 +328,7 @@ func atWeight(spans []ui.Span) []ui.Span {
 // (resolve), as a chip. A DOING block's text is in task/doing, a DONE one
 // struck through in text/secondary, a CANCELED one struck through in
 // canceledText.
-func restRuns(s string, th *theme, resolve func(id string) string, tagName ...func(string) string) []run {
+func restRuns(s string, th *theme, resolve func(id string) string, tagChip ...func(string, *theme) ui.Span) []run {
 	r := []rune(s)
 	base := ui.Span{Color: th.text}
 	switch marker(s) {
@@ -392,10 +392,11 @@ func restRuns(s string, th *theme, resolve func(id string) string, tagName ...fu
 				sp.Text = "#" + sp.Text
 				src0 = toks[k-1].start
 			}
-			if len(tagName) > 0 {
-				sp.Text = "#" + tagName[0](t.target)
+			if len(tagChip) > 0 {
+				sp = tagChip[0](t.target, th)
+			} else {
+				sp = supertagSpan(sp.Text, th)
 			}
-			sp = supertagSpan(sp.Text, th)
 			sp.Strikethrough = base.Strikethrough
 		case tokBlockRef:
 			text := sp.Text

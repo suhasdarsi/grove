@@ -18,6 +18,8 @@ type theme struct {
 	link         ui.Color
 	linkHover    ui.Color
 	tag          ui.Color
+	tagTeal      ui.Color
+	tagTealBg    ui.Color
 	textSel      ui.Color // selected text
 	selection    ui.Color // chosen blocks
 	calendarDay  ui.Color // shown day in the calendar
@@ -54,6 +56,8 @@ var lightTheme = &theme{
 	link:         ui.Hex("#105490"),
 	linkHover:    ui.Hex("#144571"),
 	tag:          ui.Hex("#005F3D"),
+	tagTeal:      ui.Hex("#005C56"),
+	tagTealBg:    ui.Hex("#CEE8E4"),
 	textSel:      stoneAccent.Alpha(0.24),
 	selection:    stoneAccent.Alpha(0.13),
 	calendarDay:  stoneAccent.Alpha(0.14),
@@ -86,6 +90,8 @@ var darkTheme = &theme{
 	link:         ui.Hex("#6EA6DD"),
 	linkHover:    ui.Hex("#7FB3E8"),
 	tag:          ui.Hex("#34C796"),
+	tagTeal:      ui.Hex("#65DCD0"),
+	tagTealBg:    ui.Hex("#193D3B"),
 	textSel:      graphiteAccent.Alpha(0.28),
 	selection:    graphiteAccent.Alpha(0.18),
 	calendarDay:  graphiteAccent.Alpha(0.18),

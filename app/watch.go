@@ -139,6 +139,7 @@ func (a *app) added(f pageFile, st stamp) {
 // removed lets go of a page whose file went away. Its name stays, as any
 // page linked to without a file does.
 func (a *app) removed(p *pageState) {
+	a.setProjectFolder(p.rel, "")
 	if p.st != nil {
 		p.st.close()
 		p.st = nil

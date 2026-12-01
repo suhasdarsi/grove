@@ -23,7 +23,7 @@ func fakeCodex(t *testing.T, h *harness) string {
 	}
 	root := t.TempDir()
 	sh := filepath.Join(root, "fake-codex")
-	script := "#!/bin/sh\nexec '" + strings.ReplaceAll(exe, "'", "'\\''") + "' -test.run '^TestGroveFakeCodexProcess$' -- grove-codex-fake\n"
+	script := "#!/bin/sh\nexec '" + strings.ReplaceAll(exe, "'", "'\\''") + "' -test.run '^TestGroveFakeCodexProcess$' -- grove-codex-fake \"$@\"\n"
 	if err := os.WriteFile(sh, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -65,9 +65,11 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 				{"id": "fixture-other", "model": "fixture-other", "displayName": "Other model"},
 			}})
 		case "thread/start", "thread/resume":
-			var p struct{ ThreadID, Sandbox, ApprovalPolicy, DeveloperInstructions string }
+			var p struct{ ThreadID, Sandbox, ApprovalPolicy, DeveloperInstructions, Cwd string }
 			_ = json.Unmarshal(m.Params, &p)
-			if p.Sandbox != "read-only" || p.ApprovalPolicy != "never" {
+			code := strings.Contains(p.DeveloperInstructions, "local Git checkout")
+			if p.Sandbox != pick(code, "", "read-only") || p.ApprovalPolicy != "never" || code &&
+				!slices.Contains(os.Args, `default_permissions="grove-project"`) {
 				os.Exit(3)
 			}
 			threadID = p.ThreadID
@@ -92,7 +94,8 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 				os.Exit(3)
 			}
 			instructions = p.DeveloperInstructions
-			respond(map[string]any{"thread": map[string]string{"id": threadID}})
+			respond(map[string]any{"thread": map[string]string{"id": threadID}, "cwd": p.Cwd,
+				"sandbox": map[string]string{"type": pick(code, "workspaceWrite", "readOnly")}})
 		case "thread/turns/list":
 			respond(map[string]any{"data": history})
 		case "turn/start":

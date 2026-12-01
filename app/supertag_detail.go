@@ -146,7 +146,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 					if m := marker(entry.b.Content); m != "" {
 						a.checkbox(c, row{p: entry.p, b: entry.b, projected: true}, m, 22)
 					}
-					runs := restRuns(firstLine(entry.b.Content), th, a.g.resolve, a.g.supertagName)
+					runs := restRuns(firstLine(entry.b.Content), th, a.g.resolve, a.g.supertagChip)
 					title := tsUI.on(ui.RichText(c.Key("source"), spansOf(runs)...)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
 						Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Tooltip("Open original block")
 					if title.Clicked() || title.Shortcut(0, ui.KeyEnter) {

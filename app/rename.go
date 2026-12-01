@@ -55,7 +55,9 @@ func (a *app) renamePage(p *pageState, name string) bool {
 		p.st = nil
 	}
 	delete(a.g.byName, strings.ToLower(old))
+	oldRel := p.rel
 	p.name, p.rel = name, core.PageFileFor(name, a.g.dateFmt)
+	a.moveProjectFolder(oldRel, p.rel)
 	a.g.byName[strings.ToLower(name)] = p
 	pages := 0
 	for _, q := range a.g.byName {

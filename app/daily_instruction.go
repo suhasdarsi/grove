@@ -63,12 +63,18 @@ func (a *app) agentMentionTarget(r row, text string) (profile agentProfile, prom
 		profile, known = s.agentByHandle(handle)
 		_, _, memory := memoryRequest(prompt)
 		builtInTask = profile.ID == defaultAgentID && taskOpen(r.parent)
+		code := s.ProjectFolders[r.p.rel] != "" && projectMention(prompt)
+		if code {
+			builtInTask = false
+		}
 		switch {
 		case !known:
 			problem = "No agent named @" + handle + ". Check the handle in Agents."
 		case profile.Archived:
 			problem = "That agent is archived."
-		case profile.ID == defaultAgentID && !builtInTask && !memory && marker(r.parent.Content) != "":
+		case code && (profile.Engine != codexAgent || profile.ReadOnly):
+			problem = "Use a Codex agent with edits enabled on this linked page."
+		case !code && profile.ID == defaultAgentID && !builtInTask && !memory && marker(r.parent.Content) != "":
 			problem = "Put @agent under an open task or an ordinary block."
 		}
 	}
@@ -281,6 +287,15 @@ func (a *app) updateDailyInstructionStatus(j *dailyJob) {
 		return
 	}
 	id := importedID("status:" + j.ID)
+	if j.Agent != nil && j.Agent.Project != "" && j.State == "Ready" && j.Error == "" {
+		if owner, old := a.g.block(id); old != nil && owner == p && immediateDailyChild(p, child, old) &&
+			old != a.editing && len(old.Children) == 0 && strings.HasPrefix(old.Content, "Grove status: ") {
+			if core.ApplyOps(p.doc, []core.Op{{Op: "delete", At: p.doc.PathOf(old)}}) == nil {
+				a.dailyEdit(p)
+			}
+		}
+		return
+	}
 	text := "Grove status: " + a.agentVisibleState(j)
 	if use := agentStatusDetails(j); use != "" {
 		text += " · " + use

@@ -6,6 +6,23 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
+## [0.8.0] - 2026-12-01
+
+### Added
+
+- Link a Grove page to a local Git checkout. A Codex mention can edit the
+  checkout and run headless checks. Send a follow-up beneath the result to
+  continue the thread, or use a separate outline item for a new feature.
+- Pick Teal in a Supertag definition to color that tag's chips. Default
+  restores the original color.
+
+### Changed
+
+- Coding results appear in a single attributed outline block. Successful
+  results replace the temporary status row.
+- Press Enter to send a typed agent mention. Send a saved or pasted mention
+  with Shift+Cmd+Enter or its row menu. Replies show the agent's @handle.
+
 ## [0.7.1] - 2026-12-01
 
 ### Fixed

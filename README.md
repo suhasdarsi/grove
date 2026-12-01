@@ -12,7 +12,7 @@ cgo.
 ![Grove in light mode](docs/shots/real-window-light-1440.png)
 ![Grove in dark mode](docs/shots/real-window-dark-1440.png)
 
-> **Status: 0.7.x, early.** Built and tested on Apple silicon Macs. The app
+> **Status: 0.8.x, early.** Built and tested on Apple silicon Macs. The app
 > is ad hoc signed and ships without notarization. Keep a backup of your notes.
 > See the [changelog](CHANGELOG.md) for release details and known limitations.
 

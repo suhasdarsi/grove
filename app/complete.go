@@ -425,7 +425,7 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 					case ac.kind == tokTag:
 						label = ui.RichText(c, supertagSpan("#"+it.name, th))
 					case ac.kind == tokBlockRef:
-						label = ui.RichText(c, spansOf(restRuns(it.name, th, a.g.resolve, a.g.supertagName))...)
+						label = ui.RichText(c, spansOf(restRuns(it.name, th, a.g.resolve, a.g.supertagChip))...)
 					default:
 						label = ui.Text(c, it.name).TextColor(th.text)
 					}

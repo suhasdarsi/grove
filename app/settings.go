@@ -483,7 +483,7 @@ func (s *shell) view(c *ui.Context) {
 	}
 	old.closeAll()
 	a.scanAsync, a.settingsFile, a.pickFolder, a.prefs, a.post, a.upd = old.scanAsync, old.settingsFile, old.pickFolder, old.prefs, old.post, old.upd
-	a.openDailyURL = old.openDailyURL
+	a.openDailyURL, a.pickProject = old.openDailyURL, old.pickProject
 	a.startDailyFeature()
 	a.prefs.Graph = dir
 	a.saveSettings()

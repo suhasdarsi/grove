@@ -11,6 +11,19 @@ Type the request in a child block, then press Enter at the end. To send a pasted
 - `@editor /edit Tighten this headline` proposes a replacement for the source block. Review the before and after text, then Apply or Dismiss. Undo restores the original.
 - `@editor /app wiki Summarize the checklist` reads the operation saved in **Settings → Apps**. Enable agent reads and assign the app first. A turn can select one app read and receives its bounded text. App writes are unavailable.
 
+### Work on code from an outline
+
+On a regular page, open **More → Link code checkout** and choose the root of a
+local Git checkout. The link is local to this computer. Create a top-level
+block for each feature, then send a child block such as `@builder Add Teal to
+Supertags` with a signed-in Codex agent that has edits enabled. Code runs use
+Codex 0.171 or newer and make local edits in the linked checkout. Headless
+checks can use tools and dependencies already installed on the computer.
+
+The agent's result appears as one child block. Add another mention beneath
+that result to continue with the same agent, or start a new feature in a
+sibling block. Use **More → Unlink code checkout** to revoke the folder.
+
 ### Agent Supertags
 
 The agent note shows three independently collapsible queries such as `#memories | Agent = @editor`. The same queries work in any outline. Use `#projects | Status = Active` for a single-word tag or `#[[Reading list]] | Author = [[Asha]]` for a multiword tag. Equality uses the whole field value, ignoring case and surrounding space.
