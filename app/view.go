@@ -87,7 +87,7 @@ func (a *app) view(c *ui.Context) {
 												Bind(&a.outline).Focusable().FocusRing(false)
 		if a.editing == nil {
 			done := a.use(a.selIn) // the chosen blocks' sheet
-			if !a.agentView && !a.supertagDirectory {
+			if !a.boardView && !a.agentView && !a.supertagDirectory {
 				a.selectionKeys(c, note)
 			}
 			a.chordKeys(c, note)
@@ -111,6 +111,10 @@ func (a *app) view(c *ui.Context) {
 			}
 			if a.agentView {
 				a.agentsView(c)
+				return
+			}
+			if a.boardView {
+				a.taskBoardScreen(c)
 				return
 			}
 			if a.supertagDirectory {
@@ -723,6 +727,11 @@ var hiddenProps = map[string]bool{
 	workOriginProperty:      true,
 	imageProperty:           true,
 	fileProperty:            true,
+	taskAssignee:            true,
+	taskNeeds:               true,
+	taskHold:                true,
+	taskCanceled:            true,
+	taskReopened:            true,
 }
 
 // shownProps is the indexes of b's properties shown under it: all but
@@ -981,6 +990,12 @@ func (a *app) checkbox(c *ui.Context, r row, m string, lh float32) {
 		if r.queryResult {
 			a.openOutlineSource(c, r)
 			return
+		}
+		if m != "DONE" && (property(b, taskNeeds) != "" || property(b, taskHold) != "" || property(b, taskCanceled) != "") {
+			if reason := a.boardTaskGate(b); reason != "" {
+				a.notice = reason
+				return
+			}
 		}
 		if r.projected && a.editing != nil {
 			a.syncText(a.text)

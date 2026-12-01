@@ -76,12 +76,14 @@ func (a *app) dailyTick(c *ui.Context, poll bool) {
 	}
 	if s.active == "" && s.planning == nil && a.launchNextAgent() {
 		c.After(100 * time.Millisecond)
-	} else if s.active == "" && s.planning == nil && len(s.queue) > 0 {
-		next := s.queue[0]
-		s.queue = s.queue[1:]
-		a.startDaily(next.Parent, next.Text, next.Child)
-		if s.finished != nil || len(s.queue) > 0 {
-			c.After(100 * time.Millisecond)
+	} else if s.active == "" && s.planning == nil {
+		if i := a.nextDailySubmissionIndex(); i >= 0 {
+			next := s.queue[i]
+			s.queue = slices.Delete(s.queue, i, i+1)
+			a.startDaily(next.Parent, next.Text, next.Child)
+			if s.finished != nil || a.nextDailySubmissionIndex() >= 0 {
+				c.After(100 * time.Millisecond)
+			}
 		}
 	}
 }
@@ -296,6 +298,11 @@ func (a *app) launchDaily(r *dailyRecord) error {
 		return errors.New("There is already an agent run or a saved result")
 	}
 	j := r.Job
+	if _, task := a.jobBoardTask(j); task != nil {
+		if reason := a.boardTaskGate(task); reason != "" {
+			return errors.New(reason)
+		}
+	}
 	if err := a.checkDailyAgentContext(r); err != nil {
 		j.State, j.Error = "Failed", err.Error()
 		a.updateDailyInstructionStatus(j)
@@ -303,6 +310,7 @@ func (a *app) launchDaily(r *dailyRecord) error {
 		return s.persist()
 	}
 	j.State, j.Error = "Running", ""
+	j.StartedAt = time.Now()
 	if j.Agent != nil && j.ObjectiveContext == "" {
 		j.ObjectiveContext = a.objectiveContext(j)
 	}

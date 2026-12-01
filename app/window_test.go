@@ -38,7 +38,7 @@ func TestTheSidebarHasJournalsSupertagsFavoritesAndAllPages(t *testing.T) {
 	})
 	h.a.navigate(place{p: h.a.g.find("c")})
 	h.tt.Frame()
-	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Supertags|Agents|Favorites|b|All pages|a|b|c" {
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Supertags|Agents|Board|Favorites|b|All pages|a|b|c" {
 		t.Fatalf("sidebar %q", got)
 	}
 	h.shown("Journals", "Supertags", "Favorites", "All pages")
@@ -50,7 +50,7 @@ func TestTheSidebarHasJournalsSupertagsFavoritesAndAllPages(t *testing.T) {
 func TestEmptySectionsAreLeftOut(t *testing.T) {
 	h := open(t, "", map[string]string{"pages/a.md": "- in a\n"})
 	h.tt.Frame()
-	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Supertags|Agents|All pages|a" {
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Supertags|Agents|Board|All pages|a" {
 		t.Fatalf("sidebar %q", got)
 	}
 }
@@ -72,7 +72,7 @@ func TestTheStarMakesAFavoriteInConfigEdn(t *testing.T) {
 	if string(data) != want {
 		t.Fatalf("config.edn:\ngot:  %q\nwant: %q", data, want)
 	}
-	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Supertags|Agents|Favorites|a|All pages|a|b" {
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Supertags|Agents|Board|Favorites|a|All pages|a|b" {
 		t.Fatalf("sidebar %q", sideLabels(h))
 	}
 	if err := h.tt.Click("Remove from favorites"); err != nil {
@@ -83,7 +83,7 @@ func TestTheStarMakesAFavoriteInConfigEdn(t *testing.T) {
 	if string(data) != cfg {
 		t.Fatalf("config.edn after removing: %q", data)
 	}
-	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Supertags|Agents|All pages|a|b" {
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Supertags|Agents|Board|All pages|a|b" {
 		t.Fatalf("sidebar after removing the favorite: %q", got)
 	}
 }
@@ -420,7 +420,7 @@ func TestTheSidebarBuildsOnlyTheRowsInView(t *testing.T) {
 	}
 	h := open(t, "pages/page 0000.md", files)
 	h.tt.Frame()
-	if n := len(h.a.sideItems()); n != 2004 { // Journals, Supertags, Agents, All pages and 2,000 pages
+	if n := len(h.a.sideItems()); n != 2005 { // Journals, Supertags, Agents, Board, All pages and 2,000 pages
 		t.Fatalf("%d items", n)
 	}
 	first, last := h.a.sideList.Visible()

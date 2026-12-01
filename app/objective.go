@@ -230,6 +230,9 @@ func (a *app) completeObjective(source *pageState, b *core.Block) error {
 	if b.ID == "" || property(b, objectiveProperty) != objectiveDoing {
 		return errors.New("This objective is no longer active.")
 	}
+	if reason := a.boardTaskGate(b); reason != "" {
+		return errors.New(reason)
+	}
 	if a.objectiveBusy(b.ID) {
 		return errors.New("Wait for the objective's agent work to finish before checking it off.")
 	}

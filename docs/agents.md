@@ -87,3 +87,21 @@ Each request reads the current Instructions and the first 100 Memory blocks or 1
 Codex uses the local app-server with the ChatGPT sign-in in **Settings → Agent**. Grove can load the signed-in model list, use the provider default, or take a manually supplied model ID.
 
 For Claude, create a workspace-scoped developer API key in Claude Console. Set it as `GROVE_ANTHROPIC_API_KEY` in the environment that launches Grove, then restart Grove. **Settings → Agent** verifies the key and loads the available models. Claude API usage is billed by Anthropic. This provider continues a thread by sending up to six recent exchanges from its current scope. App reads use Grove’s local Codex connection bridge.
+
+## Board
+
+Open **Board** in the sidebar to find tasks across your notes and journals.
+Search by task title, source page, agent handle, or Supertag. Use **New task**
+to add an item to a source page, or **Make task** on an existing outline block.
+Select the task title to open its original block.
+
+The row menu opens task controls. Assign an agent, add prerequisites, hold
+the task, or start work. Starting from the Board adds an ordinary, attributed
+agent request to the outline. You can still ask another agent for a follow-up
+directly in the same outline. Queued work waits until the prerequisite tasks
+are complete. Grove runs one local agent job at a time.
+
+A finished agent reply stays ready for your review. Complete the objective
+when you're satisfied. Grove files its history in a linked work note and
+leaves the outcome in the source outline. You can reopen the task from the
+Board or send a new mention from its work note.

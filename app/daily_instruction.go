@@ -63,6 +63,7 @@ func (a *app) agentMentionTarget(r row, text string) (profile agentProfile, prom
 	default:
 		var known bool
 		profile, known = s.agentByHandle(handle)
+		_, task := a.boardTaskFor(r.p, r.parent)
 		_, _, memory := memoryRequest(prompt)
 		attachments := a.mentionAttachments(r).count()
 		builtInTask = profile.ID == defaultAgentID && taskOpen(r.parent)
@@ -75,6 +76,8 @@ func (a *app) agentMentionTarget(r row, text string) (profile agentProfile, prom
 			problem = "No agent named @" + handle + ". Check the handle in Agents."
 		case profile.Archived:
 			problem = "That agent is archived."
+		case boardTaskCanceled(task):
+			problem = "Reopen the task from the Board before sending work."
 		case !memory && attachments > maxAttachments:
 			problem = "Use up to four attachments per request."
 		case !memory && attachments > 0 && profile.Engine != codexAgent:
@@ -119,7 +122,7 @@ func (a *app) submitAgentMention(r row, text string, manual bool) {
 	s := a.daily
 	profile, prompt, builtInTask, problem := a.agentMentionTarget(r, text)
 	if problem != "" {
-		if manual || s.input.typed && a.mentionAttachments(r).count() > 0 {
+		if manual || s.input.typed && (a.mentionAttachments(r).count() > 0 || problem == "Reopen the task from the Board before sending work.") {
 			a.notice = problem
 		}
 		return
@@ -183,6 +186,10 @@ func (s *dailyState) mentionSubmission(id string) (string, bool) {
 }
 
 func (a *app) runSavedAgentMention(p *pageState, b *core.Block, expected string) {
+	a.sendSavedAgentMention(p, b, expected, false)
+}
+
+func (a *app) sendSavedAgentMention(p *pageState, b *core.Block, expected string, durable bool) {
 	a.notice = ""
 	if a.daily.path == "" {
 		a.notice = "Agent run history is unavailable. Reopen Grove before trying again."
@@ -221,7 +228,8 @@ func (a *app) runSavedAgentMention(p *pageState, b *core.Block, expected string)
 		parent = p.doc.At(path[:len(path)-1])
 	}
 	r := row{p: p, b: b, parent: parent}
-	if _, _, _, problem := a.agentMentionTarget(r, expected); problem != "" {
+	profile, prompt, _, problem := a.agentMentionTarget(r, expected)
+	if problem != "" {
 		a.notice = problem
 		return
 	}
@@ -232,7 +240,11 @@ func (a *app) runSavedAgentMention(p *pageState, b *core.Block, expected string)
 	if a.editing != nil {
 		a.stopEditing()
 	}
-	a.submitAgentMention(r, expected, true)
+	if durable {
+		a.submitNamedAgent(r, expected, prompt, profile)
+	} else {
+		a.submitAgentMention(r, expected, true)
+	}
 }
 
 // Saved mentions can be sent explicitly once, from their row menu or editor.

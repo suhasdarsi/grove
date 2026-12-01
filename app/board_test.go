@@ -1,0 +1,144 @@
+package main
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func TestBoardShowsAndNavigatesOutlineTasks(t *testing.T) {
+	h := dailyHarness(t, map[string]string{
+		"pages/Grove.md": "- A regular block\n- TODO Attach screenshots\n  - Keep this reference\n- DONE Ship the outline\n",
+	})
+	a := h.a
+	p := a.g.find("Grove")
+	a.show(place{p: p})
+	h.tt.Frame()
+	h.click("Board")
+	h.tt.Frame()
+	h.shown("Open Attach screenshots", "Open Ship the outline", "Ready", "Completed")
+	h.click("Open Attach screenshots")
+	h.tt.Frame()
+	if a.boardView || a.shown != p || a.zoom != p.doc.Blocks[1] {
+		t.Fatal("Board did not open the original task")
+	}
+	h.click("Back")
+	h.tt.Frame()
+	h.click("Manage Attach screenshots")
+	h.tt.Frame()
+	h.shown("Assign agent", "Complete task")
+	h.click("Complete task")
+	h.tt.Frame()
+	if !strings.HasPrefix(p.doc.Blocks[1].Content, "DONE ") {
+		t.Fatal("Completing a Board task did not update the source")
+	}
+	h.click("Reopen task")
+	h.tt.Frame()
+	if !strings.HasPrefix(p.doc.Blocks[1].Content, "TODO ") {
+		t.Fatal("Reopening a Board task did not update the source")
+	}
+}
+
+func TestBoardDependenciesAndAgentHandoffs(t *testing.T) {
+	h := dailyHarness(t, map[string]string{
+		"pages/Grove.md": "- TODO Design the change\n- TODO Implement the change\n- TODO Review the docs\n",
+	})
+	fakeCodex(t, h)
+	a, s := h.a, h.a.daily
+	builder, err := s.saveAgent(agentProfile{Handle: "builder", Name: "Builder", Engine: codexAgent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := a.g.find("Grove")
+	a.show(place{p: p})
+	design, build, docs := p.doc.Blocks[0], p.doc.Blocks[1], p.doc.Blocks[2]
+	designTask, buildTask, docsTask := boardTask{page: p, block: design}, boardTask{page: p, block: build}, boardTask{page: p, block: docs}
+	a.boardDependency(p, build, designTask, false)
+	a.boardDependency(p, design, buildTask, false)
+	if got := property(design, taskNeeds); got != "" {
+		t.Fatalf("cycle was inserted: %s", got)
+	}
+	if !a.setBoardProperty(p, build, taskAssignee, builder.ID) {
+		t.Fatal(a.notice)
+	}
+	if _, b := loadGraph(a.dir).block(build.ID); b == nil || property(b, taskAssignee) != builder.ID || property(b, taskNeeds) != design.ID {
+		t.Fatal("assignment and prerequisite did not survive a graph reload")
+	}
+	if err := a.startBoardTask(buildTask); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.startBoardTask(docsTask); err != nil {
+		t.Fatal(err)
+	}
+	waiting := s.agentThreadAt(build.Children[0].ID)
+	runnable := s.agentThreadAt(docs.Children[0].ID)
+	if waiting == nil || runnable == nil || waiting.Agent.ProfileID != builder.ID {
+		t.Fatal("Board did not persist both queued requests with the selected assignee")
+	}
+	waiting.Job.Agent.QueuedAt = runnable.Job.Agent.QueuedAt.Add(-1)
+	if state, _, _ := a.boardStatus(build, a.boardTaskActivity()[build]); state != boardWaiting {
+		t.Fatalf("build status = %s before prerequisite", state)
+	}
+	if !a.launchNextAgent() || s.active != runnable.key() || waiting.Job.State != "Queued" {
+		t.Fatal("waiting task prevented an eligible task from claiming work")
+	}
+	finishFakeDaily(t, h)
+	a.boardDone(designTask)
+	if !a.launchNextAgent() || s.active != waiting.key() {
+		t.Fatal("completing the prerequisite did not release the queued work")
+	}
+	finishFakeDaily(t, h)
+	if state, _, actor := a.boardStatus(build, a.boardTaskActivity()[build]); state != boardBlocked || actor != "@builder" {
+		t.Fatalf("build status = %s, actor = %s after agent output", state, actor)
+	}
+	h.a.navigate(place{board: true})
+	h.tt.Frame()
+	h.click("Manage Implement the change")
+	h.tt.Frame()
+	h.click("Complete task")
+	h.tt.Frame()
+	_, archived := a.g.block(build.ID)
+	if _, work := a.g.block(workRecordID(build.ID)); work == nil || archived == nil || property(archived, objectiveProperty) != objectiveDone {
+		t.Fatalf("Board did not archive the completed task: %s", a.notice)
+	}
+	h.click("Open work note")
+	h.tt.Frame()
+	if a.boardView || a.shown == p {
+		t.Fatal("Board did not open the saved work note")
+	}
+}
+
+func TestBoardCancelsQueuedWorkAndReopens(t *testing.T) {
+	h := dailyHarness(t, map[string]string{"pages/Grove.md": "- TODO Draft the proposal\n"})
+	a := h.a
+	p := a.g.find("Grove")
+	a.show(place{p: p})
+	b := p.doc.Blocks[0]
+	task := boardTask{page: p, block: b}
+	if !a.setBoardProperty(p, b, taskHold, "Waiting on review") {
+		t.Fatal(a.notice)
+	}
+	if err := a.startBoardTask(task); err != nil {
+		t.Fatal(err)
+	}
+	record := a.daily.agentThreadAt(b.Children[0].ID)
+	if record == nil || a.launchNextAgent() {
+		t.Fatal("a held task acquired a claim")
+	}
+	a.cancelBoardTask(task, "Changed direction")
+	if record.Job.State != "Canceled" || !boardTaskCanceled(b) {
+		t.Fatal("canceling did not remove the queued request")
+	}
+	a.reopenBoardTask(task)
+	if state, _, _ := a.boardStatus(b, a.boardTaskActivity()[b]); state != boardBlocked {
+		t.Fatalf("task should still be held after reopening, got %s", state)
+	}
+	a.setBoardProperty(p, b, taskHold, "")
+	if state, _, _ := a.boardStatus(b, a.boardTaskActivity()[b]); state != boardReady || a.launchNextAgent() {
+		t.Fatal("reopening should restore task readiness without rescheduling the canceled request")
+	}
+	if _, ok := h.tt.AccessByRole(ui.RoleButton, "Board"); !ok {
+		t.Fatal("Board is absent from navigation")
+	}
+}

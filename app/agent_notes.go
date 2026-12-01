@@ -424,14 +424,24 @@ func (a *app) agentOutlineRow(c *ui.Context, row row, chosen bool) {
 		}
 	}
 	menu, action := a.agentMentionControls(c, row)
-	if a.daily != nil && a.daily.path != "" && a.pickAttachments != nil && attachmentTarget(row) {
+	boardAction := a.daily != nil && a.daily.path != "" && attachmentTarget(row)
+	canAttach := boardAction && a.pickAttachments != nil
+	makeTask := boardAction && !isBoardTask(row.b) && strings.TrimSpace(row.b.Content) != "" && agentNoteID(row.p) == "" && !a.agentTurn(row.b)
+	if canAttach || makeTask {
 		previous := menu
 		menu = func(m *ui.Menu) {
 			if previous != nil {
 				previous(m)
 			}
-			if m.Item("Attach files…").Chosen() {
+			if canAttach && m.Item("Attach files…").Chosen() {
 				a.queueThreadAction(c, func() { a.attachFiles(row, a.pickAttachments) })
+			}
+			if makeTask && m.Item("Make task").Chosen() {
+				a.queueThreadAction(c, func() {
+					if a.blockID(acItem{p: row.p, b: row.b}) != "" {
+						a.setBoardProperty(row.p, row.b, objectiveProperty, objectiveDoing)
+					}
+				})
 			}
 		}
 	}

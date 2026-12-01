@@ -357,14 +357,14 @@ func (a *app) launchNextAgent() bool {
 	s := a.daily
 	var next *dailyRecord
 	for _, r := range s.Records {
-		if r.Agent != nil && r.Job.State == "Queued" && (next == nil || r.Job.Agent.QueuedAt.Before(next.Job.Agent.QueuedAt)) {
+		if r.Agent != nil && r.Job.State == "Queued" && a.boardJobMayStart(r.Job) && (next == nil || r.Job.Agent.QueuedAt.Before(next.Job.Agent.QueuedAt)) {
 			next = r
 		}
 	}
 	if next == nil {
 		return false
 	}
-	if len(s.queue) > 0 && !s.queue[0].QueuedAt.After(next.Job.Agent.QueuedAt) {
+	if i := a.nextDailySubmissionIndex(); i >= 0 && !s.queue[i].QueuedAt.After(next.Job.Agent.QueuedAt) {
 		return false
 	}
 	j := next.Job

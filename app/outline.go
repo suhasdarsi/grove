@@ -172,6 +172,8 @@ type app struct {
 	back, fwd         []place
 	goTo              *place
 	agentView         bool
+	boardView         bool
+	taskBoard         taskBoardView
 	agentID           string
 	agentQuery        string
 	agentList         ui.ListState
@@ -375,6 +377,7 @@ type place struct {
 	journal      bool
 	supertags    bool
 	agents       bool
+	board        bool
 	agentID      string
 	tagDetail    bool
 	p            *pageState
@@ -388,6 +391,9 @@ type place struct {
 
 func (a *app) here() place {
 	defer a.use(&a.note)()
+	if a.boardView {
+		return place{board: true}
+	}
 	if a.agentView {
 		return place{agents: true, agentID: a.agentID}
 	}
@@ -407,10 +413,10 @@ func (a *app) openPage(p *pageState) error {
 // navigate shows to, remembering where the note was for back.
 func (a *app) navigate(to place) {
 	defer a.use(&a.note)()
-	if to.agents && a.agentView && to.agentID == a.agentID ||
+	if to.board && a.boardView || !to.board && !a.boardView && (to.agents && a.agentView && to.agentID == a.agentID ||
 		!to.agents && !a.agentView && (to.supertags && a.supertagDirectory ||
 			!to.supertags && !a.supertagDirectory && to.tagDetail == a.supertagDetail && to.journal == a.journal &&
-				(to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil) {
+				(to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil)) {
 		return
 	}
 	a.back = append(a.back, a.here())
@@ -445,6 +451,7 @@ func (a *app) goForward() {
 func (a *app) show(to place) {
 	defer a.use(&a.note)()
 	a.finishSupertagEdit(true)
+	a.boardView = to.board
 	a.agentView, a.agentID = to.agents, to.agentID
 	if a.daily != nil {
 		a.daily.agentDraft = agentProfile{}
@@ -456,7 +463,7 @@ func (a *app) show(to place) {
 		a.supertagNodes.ScrollTo(0, ui.Start)
 		a.supertagScroll.X = 0
 	}
-	if to.supertags || to.agents {
+	if to.supertags || to.agents || to.board {
 		a.flushEditing()
 		a.stopEditing()
 		a.selAnchor, a.selHead = nil, nil

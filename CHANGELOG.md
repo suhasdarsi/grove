@@ -6,6 +6,10 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
+- The Board lists tasks from the outline with search and status and agent
+  filters. Assign agents, add prerequisites, hold or cancel work, and open
+  the original task or its linked work note.
+
 - Attach images, documents, and other files by picker or drag-and-drop.
   Ordinary Codex note runs receive image and document context. Coding
   runs can also open read-only copies of selected files.
