@@ -102,7 +102,7 @@ func (a *app) startDailyPlanning() {
 			a.syncText(a.text)
 			a.flushEditing()
 		}
-		a.refreshDaily(a.clock().Format(dayLayout), false)
+		a.refreshDaily(a.clock().Format(dayLayout))
 		batch = &planBatch{ID: newUUID()}
 		for _, t := range s.planTargets() {
 			p, b := a.g.block(t.ID)

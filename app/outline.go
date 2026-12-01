@@ -149,7 +149,6 @@ func (a *app) use(s *sheet) func() {
 
 type app struct {
 	daily        *dailyState
-	pickFeed     func() string
 	openDailyURL func(string)
 	dir          string
 	g            *graph
@@ -289,15 +288,16 @@ type app struct {
 	// are kept ("" in tests), whether the panel is open, the folder
 	// dialog (the system's in the window) and its answer, and a folder
 	// chosen, which the shell opens after this frame.
-	prefs        settings
-	settingsFile string
-	forceTheme   string // "light" or "dark" from GROVE_THEME; never saved
-	settingsOpen bool
-	upd          *updates // in-app updates; nil in tests that don't set it
-	settingsRef  ui.Ref
-	pickFolder   func(from string) string
-	picking      chan string
-	switchTo     string
+	prefs            settings
+	settingsFile     string
+	forceTheme       string // "light" or "dark" from GROVE_THEME; never saved
+	settingsOpen     bool
+	settingsExpanded string
+	upd              *updates // in-app updates; nil in tests that don't set it
+	settingsRef      ui.Ref
+	pickFolder       func(from string) string
+	picking          chan string
+	switchTo         string
 }
 
 func newApp(dir string) (*app, error) {

@@ -326,14 +326,13 @@ func (a *app) updateRow(c *ui.Context) {
 }
 
 // updateSettings is Settings' Updates section.
-func (a *app) updateSettings(c *ui.Context, section func(string)) {
+func (a *app) updateSettings(c *ui.Context) {
 	u := a.upd
 	if u == nil {
 		return
 	}
 	th := a.th
 	v := u.view()
-	section("Updates")
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 		name := "Grove " + u.version
 		if u.version == "" {

@@ -25,16 +25,6 @@ func (a *app) dailyTick(c *ui.Context, poll bool) {
 		s.action = nil
 		fn()
 	}
-	if s.picking != nil {
-		select {
-		case path := <-s.picking:
-			s.picking = nil
-			if path != "" {
-				a.setDailyFeed(path)
-			}
-		default:
-		}
-	}
 	if s.login != nil {
 		select {
 		case err := <-s.login:
@@ -61,11 +51,12 @@ func (a *app) dailyTick(c *ui.Context, poll bool) {
 		default:
 		}
 	}
-	if s.finished != nil || s.picking != nil || s.login != nil || s.planning != nil {
+	if s.finished != nil || s.login != nil || s.planning != nil {
 		c.After(100 * time.Millisecond)
 	}
 	day := a.clock().Format(dayLayout)
-	a.refreshDaily(day, poll)
+	a.checkTaskSource(c, day)
+	a.refreshDaily(day)
 	if poll || s.recover {
 		s.recover = false
 		a.recoverDailyReplies()
@@ -80,49 +71,12 @@ func (a *app) dailyTick(c *ui.Context, poll bool) {
 	}
 }
 
-func (a *app) setDailyFeed(path string) {
-	s := a.daily
-	if path != "" {
-		if _, err := readTaskFeed(path); err != nil {
-			a.notice = "Choose a readable version 1 JSON task feed."
-			return
-		}
-	}
-	previous := s.Feed
-	s.Feed = path
-	if err := s.persist(); err != nil {
-		s.Feed = previous
-		a.notice = err.Error()
-		return
-	}
-	s.force = true
-	s.loadedFeed = ""
-	s.feedError = ""
-}
-
 func (a *app) dailySettings(c *ui.Context) {
 	s := a.daily
 	if s == nil {
 		return
 	}
-	tsCaption.on(ui.Text(c, "Daily actions")).TextColor(a.th.text2).Padding(10, 0, 2, 0)
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-		if a.button(c, "daily feed", pick(s.Feed == "", "Choose task feed…", "Change task feed…"), false).Clicked() && a.pickFeed != nil && s.picking == nil {
-			s.picking = make(chan string, 1)
-			ch := s.picking
-			go func() { ch <- a.pickFeed() }()
-			c.Invalidate()
-		}
-		if s.Feed != "" && a.button(c, "daily feed off", "Remove feed", false).Clicked() {
-			a.queueDaily(c, func() { a.setDailyFeed("") })
-		}
-	})
-	if s.Feed != "" {
-		tsUI.on(ui.Text(c, filepath.Base(s.Feed))).TextColor(a.th.text2).SingleLine()
-	}
-	if s.feedError != "" {
-		tsUI.on(ui.Text(c, s.feedError)).TextColor(a.th.canceledText)
-	}
+	a.taskSourceSettings(c)
 	if s.path == "" {
 		tsUI.on(ui.Text(c, "Daily action storage is unavailable")).TextColor(a.th.canceledText)
 		return
@@ -422,6 +376,7 @@ func (a *app) stopDailyFeature() {
 	if a.daily == nil {
 		return
 	}
+	a.daily.stopTaskSource()
 	if a.daily.cancel != nil {
 		a.daily.cancel()
 	}

@@ -19,33 +19,23 @@ carryover. Capture alone shows a task on its capture date. Add a due date
 to carry overdue work forward. To insert the available fields, type `#act`
 and choose **Action Item**. Any checkbox still works on its own.
 
-## Task feed
+## Connected tasks
 
-In **Settings → Daily actions**, choose a local version 1 JSON file. Use a
-stable, source-qualified ID per item. Dates use YYYY-MM-DD. The due date
-and HTTP(S) source URL are optional.
+In **Settings → Daily actions**, paste a Kaneo project URL or ID and choose
+**Connect Kaneo**. Grove uses your existing enabled `kaneo` connection in
+the Codex CLI. If Kaneo asks for sign-in, sign in to that connection in Codex
+and choose **Refresh tasks** in Grove.
 
-    {
-      "version": 1,
-      "items": [
-        {
-          "id": "meeting:2026-12-01:agenda",
-          "title": "Confirm the meeting agenda",
-          "captured": "2026-12-01",
-          "due": "2026-12-02",
-          "url": "https://example.org/meeting",
-          "status": "open"
-        }
-      ]
-    }
+Grove checks the chosen project when the graph opens and every ten minutes
+while it is open. It brings open tasks assigned to your Kaneo account into
+the journal on the day it first sees them. Pasting a project URL lets Grove
+include a link in the nested `Source:` field. Use **Open task source** in the
+focused task's More menu to follow it.
 
-The file must be a regular JSON file under 1 MiB and IDs must be unique
-within it. Status accepts open or done. Grove imports new open items into
-the journal of their captured date, including older items discovered later.
-A source URL appears in a `Source:` child bullet. **Open task source** in
-the focused task's More menu opens the URL. A repeated ID preserves the
-local copy and its progress. Removing the feed
-stops further imports. It leaves already captured tasks in the graph.
+Grove preserves local edits and checkbox progress on refresh. When a task
+leaves your open assignments, it stops carrying into Today and stays in its
+original journal. **Disconnect** stops future imports for this graph.
+The connection reads from Kaneo. Local checkbox changes are saved in Grove.
 
 ## Suggestions and review
 
@@ -95,7 +85,7 @@ web search, browser tools, plugins, or connectors. Research uses material
 already in the task. Grove writes results through its normal note save
 path. External sends, publishes, and writes require manual action.
 
-The graph's local action state, reply records and feed preferences are under
+The graph's local action state, reply records and connection preferences are under
 Grove's user configuration directory, keyed by the graph's resolved path.
 Provider thread and turn IDs stay there. The Markdown contains regular
 blocks, stable block IDs, and drafted text.

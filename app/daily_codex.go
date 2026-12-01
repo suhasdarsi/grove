@@ -26,7 +26,7 @@ type codexResult struct {
 	Err                       error
 }
 
-func localCodex(home string) (*codexBridge, error) {
+func codexExecutable() string {
 	exe, err := exec.LookPath("codex")
 	if err != nil {
 		// GUI apps launched from Finder commonly lack Homebrew on PATH.
@@ -37,6 +37,11 @@ func localCodex(home string) (*codexBridge, error) {
 			}
 		}
 	}
+	return exe
+}
+
+func localCodex(home string) (*codexBridge, error) {
+	exe := codexExecutable()
 	if exe == "" {
 		return nil, errors.New("Codex is not installed. Install Codex and retry")
 	}

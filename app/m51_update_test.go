@@ -262,6 +262,8 @@ func TestAReadOnlyGroveOpensTheReleasePage(t *testing.T) {
 func (h *harness) toUpdates() {
 	h.t.Helper()
 	h.openSettings()
+	h.click("Updates")
+	h.tt.Frame()
 	at, _ := h.tt.Find("Theme")
 	for range 40 {
 		if r, ok := h.tt.Find("Check for updates automatically"); ok && r.Y+r.H < 690 {

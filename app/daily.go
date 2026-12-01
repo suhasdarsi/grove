@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,13 +24,14 @@ const (
 	taskSource   = "Source: "
 )
 
-type feedItem struct {
-	ID       string
-	Title    string
-	Captured string
-	Due      string
-	URL      string
-	Status   string
+type sourceTask struct {
+	ID        string
+	Title     string
+	Captured  string
+	Due       string
+	URL       string
+	Status    string
+	Connected bool
 }
 
 type dailyTask struct {
@@ -58,40 +57,41 @@ type dailyJob struct {
 }
 
 type dailyDisk struct {
-	Feed        string
-	PlanPending *planBatch
-	Imported    map[string]bool
-	Records     map[string]*dailyRecord
+	KaneoProject   string
+	ConnectedTasks map[string]bool
+	PlanPending    *planBatch
+	Imported       map[string]bool
+	Records        map[string]*dailyRecord
 }
 
 type dailyState struct {
 	action  func()
-	picking chan string
 	login   chan error
 	recover bool
 	dailyDisk
-	path           string
-	today          string
-	gen            int
-	force          bool
-	items          []dailyTask
-	loadedFeed     string
-	feedStamp      stamp
-	feedError      string
-	feedReadError  string
-	feedItems      []feedItem
-	active         string
-	cancel         context.CancelFunc
-	finished       chan codexResult
-	buildBridge    func() (*codexBridge, error)
-	planning       chan codexResult
-	cancelPlanning context.CancelFunc
-	input          dailyInput
-	queue          []dailySubmission
+	path              string
+	today             string
+	gen               int
+	force             bool
+	items             []dailyTask
+	sourceError       string
+	sourceProjectText string
+	sourceNext        time.Time
+	sourceCancel      context.CancelFunc
+	sourceResult      chan taskSourceResult
+	readTaskSource    func(context.Context, string, string) ([]sourceTask, error)
+	active            string
+	cancel            context.CancelFunc
+	finished          chan codexResult
+	buildBridge       func() (*codexBridge, error)
+	planning          chan codexResult
+	cancelPlanning    context.CancelFunc
+	input             dailyInput
+	queue             []dailySubmission
 }
 
 func newDaily(dir string) *dailyState {
-	s := &dailyState{gen: -1}
+	s := &dailyState{gen: -1, readTaskSource: listKaneoTasks}
 	if settings := settingsPath(); settings != "" {
 		root := filepath.Join(filepath.Dir(settings), "daily")
 		if canonical, err := filepath.EvalSymlinks(dir); err == nil {
@@ -109,6 +109,7 @@ func newDaily(dir string) *dailyState {
 			s.path = ""
 		}
 	}
+	s.sourceProjectText = s.KaneoProject
 	if s.Imported == nil {
 		s.Imported = map[string]bool{}
 	}
@@ -286,7 +287,7 @@ func taskContext(b *core.Block) string {
 		}
 		fmt.Fprintf(&out, "%s- %s\n", strings.Repeat("  ", depth), b.Content)
 		for _, kv := range b.Properties {
-			if kv[0] != "id" && kv[0] != "collapsed" && kv[0] != "grove-source-id" {
+			if kv[0] != "id" && kv[0] != "collapsed" && kv[0] != "grove-source-id" && kv[0] != "grove-kaneo" {
 				fmt.Fprintf(&out, "  %s:: %s\n", kv[0], kv[1])
 			}
 		}
@@ -296,70 +297,6 @@ func taskContext(b *core.Block) string {
 	}
 	add(b, 0)
 	return trimRunes(out.String(), 16000)
-}
-
-func (s *dailyState) feed() []feedItem {
-	if s.Feed == "" {
-		return nil
-	}
-	st, err := stampOf(s.Feed)
-	if err == nil && s.loadedFeed == s.Feed && s.feedStamp == st {
-		if s.feedReadError != "" {
-			s.feedError = s.feedReadError
-		}
-		return s.feedItems
-	}
-	s.loadedFeed, s.feedStamp, s.feedItems = s.Feed, st, nil
-	s.feedError, s.feedReadError = "", ""
-	if err == nil {
-		s.feedItems, err = readTaskFeed(s.Feed)
-	}
-	if err != nil {
-		s.feedError = "Could not read the task feed. Check its path and version 1 JSON."
-		s.feedReadError = s.feedError
-	}
-	return s.feedItems
-}
-
-func readTaskFeed(path string) ([]feedItem, error) {
-	stat, err := os.Stat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !stat.Mode().IsRegular() {
-		return nil, errors.New("expected a regular JSON file")
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	const limit = 1 << 20
-	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil {
-		return nil, err
-	}
-	var feed struct {
-		Version int
-		Items   []feedItem
-	}
-	if len(raw) > limit || json.Unmarshal(raw, &feed) != nil || feed.Version != 1 {
-		return nil, errors.New("expected a version 1 task feed under 1 MiB")
-	}
-	seen := map[string]bool{}
-	for _, it := range feed.Items {
-		if it.ID == "" || strings.TrimSpace(it.Title) == "" || !validDate(it.Captured) || it.Due != "" && !validDate(it.Due) || it.Status != "open" && it.Status != "done" || seen[it.ID] {
-			return nil, errors.New("invalid or duplicate task item")
-		}
-		seen[it.ID] = true
-		if it.URL != "" {
-			u, err := url.Parse(it.URL)
-			if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") || strings.ContainsAny(it.URL, "\r\n") {
-				return nil, errors.New("invalid source URL")
-			}
-		}
-	}
-	return feed.Items, nil
 }
 
 func importedID(id string) string {
@@ -388,7 +325,7 @@ func (a *app) dailySave(p *pageState) error {
 	return nil
 }
 
-func (a *app) importDaily(day string, items []feedItem) {
+func (a *app) importDaily(day string, items []sourceTask) {
 	s := a.daily
 	for _, it := range items {
 		id := importedID(it.ID)
@@ -397,26 +334,30 @@ func (a *app) importDaily(day string, items []feedItem) {
 		}
 		if p, b := a.g.block(id); b != nil {
 			if err := a.dailySave(p); err != nil {
-				s.feedError = "Could not save imported tasks."
+				s.sourceError = "Could not save imported tasks."
 				continue
 			}
 			s.Imported[id] = true
 			if err := s.persist(); err != nil {
-				s.feedError = err.Error()
+				s.sourceError = err.Error()
 			}
 			continue
 		}
 		// Keep first capture on its own local day, even after a closed-app gap.
 		p := a.g.page(a.g.dayName(it.Captured))
 		if err := a.open(p); err != nil {
-			s.feedError = "Could not open the capture journal."
+			s.sourceError = "Could not open the capture journal."
 			continue
 		}
 		if !p.exists && len(p.doc.Blocks) == 1 && p.doc.Blocks[0].Content == "" && len(p.doc.Blocks[0].Properties) == 0 && len(p.doc.Blocks[0].Children) == 0 {
 			// This is the empty, unwritten placeholder created by graph.page.
 			_ = core.ApplyOps(p.doc, []core.Op{{Op: "delete", At: []int{0}}})
 		}
-		b := core.AppendBlock(p.doc, nil, addActionSupertag("TODO "+strings.Join(strings.Fields(it.Title), " ")), [2]string{"id", id}, [2]string{"grove-source-id", id})
+		props := [][2]string{{"id", id}, {"grove-source-id", id}}
+		if it.Connected {
+			props = append(props, [2]string{"grove-kaneo", "true"})
+		}
+		b := core.AppendBlock(p.doc, nil, addActionSupertag("TODO "+strings.Join(strings.Fields(it.Title), " ")), props...)
 		core.AppendBlock(p.doc, b, taskCaptured+it.Captured)
 		if it.Due != "" {
 			core.AppendBlock(p.doc, b, taskDue+it.Due)
@@ -426,30 +367,22 @@ func (a *app) importDaily(day string, items []feedItem) {
 		}
 		a.dailyEdit(p)
 		if err := a.dailySave(p); err != nil {
-			s.feedError = "Could not save imported tasks."
+			s.sourceError = "Could not save imported tasks."
 			continue
 		}
 		s.Imported[id] = true
 		if err := s.persist(); err != nil {
-			s.feedError = err.Error()
+			s.sourceError = err.Error()
 		}
 	}
 }
 
 // refreshDaily projects the current journal's action section without copying
 // source blocks. Generated suggestions are ordinary children of the sources.
-func (a *app) refreshDaily(day string, checkFeed bool) {
+func (a *app) refreshDaily(day string) {
 	s := a.daily
 	if s == nil || s.path == "" {
 		return
-	}
-	if checkFeed || day != s.today || s.force {
-		last := s.feedError
-		s.feedError = ""
-		a.importDaily(day, s.feed())
-		if last != s.feedError {
-			a.version++
-		}
 	}
 	if s.gen == a.g.gen && s.today == day && !s.force {
 		return
@@ -468,7 +401,15 @@ func (a *app) refreshDaily(day string, checkFeed bool) {
 			if convertImportedTaskFields(p.doc, b) {
 				changed = true
 			}
-			if !taskEligible(p, b, day) {
+			if property(b, "grove-kaneo") == "true" {
+				if !s.ConnectedTasks[b.ID] || !taskOpen(b) {
+					return
+				}
+				due := taskField(b, taskDue, "due")
+				if validDate(due) && due > day && p.date() != day {
+					return
+				}
+			} else if !taskEligible(p, b, day) {
 				return
 			}
 			if b.ID == "" {

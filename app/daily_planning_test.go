@@ -18,7 +18,7 @@ func TestDailyCodexPlanningPreservesTheOutlineAndCachesByContext(t *testing.T) {
 		"journals/2026_12_01.md": "- Notes from my morning walk\n- TODO Draft the team agenda\n  - Include the service rollout.\n- [[Action Item]]\n",
 		"pages/Launch.md":        "- TODO Publish launch notes\n  due:: 2026-12-01\n",
 	})
-	installDailyFeed(t, h, "Draft a partner update")
+	installSampleTasks(h, "Draft a partner update")
 	root := fakeCodex(t, h)
 	h.tt.SetSize(1360, 900)
 	h.tt.Frame()

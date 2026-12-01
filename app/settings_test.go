@@ -70,6 +70,11 @@ func TestChoosingAJournalFormatRenamesTheJournals(t *testing.T) {
 	})
 	h.a.clock = func() time.Time { return time.Date(2026, 3, 5, 9, 0, 0, 0, time.Local) }
 	h.openSettings()
+	if h.tt.HasText("2026-03-05") {
+		t.Fatal("journal formats are visible before opening their group")
+	}
+	h.click("Journal title")
+	h.tt.Frame()
 	if !h.tt.HasText("Mar 5th, 2026") || !h.tt.HasText("2026-03-05") {
 		t.Fatalf("formats not shown with today; texts %q", h.tt.Texts())
 	}
@@ -220,7 +225,7 @@ func TestFontSettingsAreKeptAndUsed(t *testing.T) {
 	h := openPage(t, "- x\n")
 	h.a.settingsFile = filepath.Join(t.TempDir(), "settings.json")
 	h.openSettings()
-	h.tt.Scroll(500, 400, 0, 1000) // the Font section is below the fold at 700 high
+	h.click("Font settings")
 	h.tt.Frame()
 	if !h.tt.HasText("Font weight · Regular") {
 		t.Fatalf("no Font section; texts %q", h.tt.Texts())

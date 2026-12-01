@@ -47,13 +47,6 @@ func main() {
 		}
 		return dirs[0]
 	}
-	a.pickFeed = func() string {
-		files, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Choose a local JSON task feed"})
-		if err != nil || len(files) == 0 {
-			return ""
-		}
-		return files[0]
-	}
 	a.openDailyURL = func(u string) { mygo.Shell.OpenExternal(u) }
 	a.startDailyFeature()
 	a.setRecentFile()

@@ -203,8 +203,44 @@ func (a *app) settingsBody(c *ui.Context) {
 		}
 	})
 
-	section("Journal title")
-	today := a.clock().Format("2006-01-02")
+	today := a.clock().Format(dayLayout)
+	title, _ := core.FormatJournalName(today, a.g.dateFmt)
+	a.settingsGroup(c, "Journal title", title, func(c *ui.Context) { a.journalTitleSettings(c, today) })
+	a.settingsGroup(c, "Font settings", "Paper Mono", func(c *ui.Context) { a.fontSettings(c, section) })
+	if a.upd != nil {
+		a.settingsGroup(c, "Updates", "", a.updateSettings)
+	}
+	if a.daily != nil {
+		a.settingsGroup(c, "Daily actions", "", a.dailySettings)
+	}
+}
+
+func (a *app) settingsGroup(c *ui.Context, name, detail string, body func(*ui.Context)) {
+	th := a.th
+	open := a.settingsExpanded == name
+	header := ui.Row(c.Key("heading " + name)).Height(34).PaddingX(8).Gap(8).AlignItems(ui.Center).
+		Radius(6).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(name)
+	if header.Hovered() || open {
+		header.Background(th.hover)
+	}
+	header.Children(func() {
+		iconEl(c.Key("chevron"), pick(open, "chevron-down", "chevron-right"), th.text2)
+		tsUI.w(500).on(ui.Text(c, name)).Grow(1).TextColor(th.text)
+		if detail != "" {
+			tsCaption.on(ui.Text(c, detail)).TextColor(th.text2).SingleLine()
+		}
+	})
+	if header.Clicked() {
+		a.settingsExpanded = pick(open, "", name)
+		c.Invalidate()
+	}
+	if open {
+		ui.Column(c.Key("options "+name)).Gap(6).Padding(0, 4, 8, 12).Children(func() { body(c) })
+	}
+}
+
+func (a *app) journalTitleSettings(c *ui.Context, today string) {
+	th := a.th
 	formats := dateFormats
 	if !contains(formats, a.g.dateFmt) {
 		formats = append([]string{a.g.dateFmt}, formats...)
@@ -228,10 +264,6 @@ func (a *app) settingsBody(c *ui.Context) {
 			c.Invalidate()
 		}
 	}
-
-	a.fontSettings(c, section)
-	a.updateSettings(c, section)
-	a.dailySettings(c)
 }
 
 // fontSettings is the Font section: Paper Mono's eight
@@ -355,7 +387,7 @@ func (s *shell) view(c *ui.Context) {
 	}
 	old.closeAll()
 	a.scanAsync, a.settingsFile, a.pickFolder, a.prefs, a.post, a.upd = old.scanAsync, old.settingsFile, old.pickFolder, old.prefs, old.post, old.upd
-	a.pickFeed, a.openDailyURL = old.pickFeed, old.openDailyURL
+	a.openDailyURL = old.openDailyURL
 	a.startDailyFeature()
 	a.prefs.Graph = dir
 	a.saveSettings()
