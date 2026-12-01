@@ -250,6 +250,9 @@ func (a *app) paneView(c *ui.Context, winW float32) {
 			ui.Row(c.Key("pane toolbar")).Height(headerH).Shrink(0).PaddingX(paneGut).
 				AlignItems(ui.Center).Justify(ui.End).Children(func() {
 				soloDefinition := len(a.pane) == 1 && a.pane[0].definition
+				if len(a.pane) == 1 && a.pane[0].boardTask != "" {
+					return // a lone Board task closes from its own header
+				}
 				label := pick(soloDefinition, "Close definition", "Close sidebar")
 				close := a.button(c, "close sidebar", label, false).Role(ui.RoleButton).Focusable()
 				if close.Clicked() || close.Shortcut(0, ui.KeyEnter) {

@@ -32,7 +32,7 @@ func TestBoardUsesOneStatusVocabulary(t *testing.T) {
 	h.shown("Ready for review", "On hold", "Done", "In progress")
 	h.click("Manage Prepare the release notes")
 	h.tt.Advance(250 * time.Millisecond)
-	h.shown("Grove · Ready for review")
+	h.shown("Ready for review · from Grove")
 	for _, text := range h.tt.Texts() {
 		for _, raw := range []string{"Blocked", "Claimed", "Completed"} {
 			if strings.Contains(text, raw) {

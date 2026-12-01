@@ -504,6 +504,9 @@ func (a *app) syncBoardTaskPane() {
 	}
 }
 
+// boardTaskPaneHeader heads a Board task beside the Board: a plain caption,
+// one primary action, a ··· menu for the rest and the pane's one close
+// control. Task settings open as a compact section under it.
 func (a *app) boardTaskPaneHeader(c *ui.Context, entry *paneEntry) {
 	th, board := a.th, &a.taskBoard
 	p, b := a.g.block(entry.boardTask)
@@ -515,69 +518,84 @@ func (a *app) boardTaskPaneHeader(c *ui.Context, entry *paneEntry) {
 	terminal := boardTaskDone(b) || boardTaskCanceled(b)
 	active := task.state == boardClaimed && task.actor != ""
 	pending := a.boardTaskHasPending(b)
-	ui.Column(c.Key("task controls")).Padding(8, paneGut, 12, paneGut).Gap(7).Children(func() {
-		ui.Row(c.Key("task detail title")).Gap(8).AlignItems(ui.Center).Children(func() {
-			tsCaption.on(ui.Text(c, p.name+" · "+taskStatus(task))).TextColor(th.text2).Grow(1).MinWidth(0)
-			if a.iconButton(c, "close task details", "x", "Close task details", true).Clicked() {
+	work, _ := a.g.block(workRecordID(b.ID))
+	var primary string
+	var act func()
+	if hasAgent {
+		switch {
+		case task.state == boardCompleted || task.state == boardFailed || task.state == boardCanceled:
+			primary, act = "Reopen task", func() { a.reopenBoardTask(task) }
+		case active && task.reason == "Running":
+			primary, act = "Release claim", func() { a.releaseBoardClaim(task) }
+		case !active && !pending && a.boardTaskGate(b) == "":
+			primary, act = "Complete task", func() { a.boardDone(task) }
+		}
+	}
+	ui.Column(c.Key("task controls")).Padding(8, paneGut, 12, paneGut).Gap(10).Children(func() {
+		ui.Row(c.Key("task detail title")).Gap(6).AlignItems(ui.Center).Children(func() {
+			tsCaption.on(ui.Text(c, taskStatus(task)+" · from "+p.name)).TextColor(th.text2).Grow(1).MinWidth(0).MaxLines(2)
+			more := a.iconButton(c, "more task actions", "ellipsis", "More task actions", true).Focusable()
+			more.Menu(func(m *ui.Menu) {
+				if m.Item("Open in outline").Chosen() {
+					a.goTo = &place{p: p, zoom: p.doc.PathOf(b)}
+				}
+				if work != nil && m.Item("Open work note").Chosen() {
+					a.goTo = &place{p: work}
+				}
+				if hasAgent && !terminal {
+					m.Separator()
+					if m.Item("Task settings").Checked(board.taskSettings).Chosen() {
+						board.taskSettings = !board.taskSettings
+					}
+				}
+			})
+			close := a.iconButton(c, "close task details", "x", "Close task details", true).Focusable()
+			if close.Clicked() || close.Shortcut(0, ui.KeyEnter) {
 				a.paneShut = entry.s
 				c.Invalidate()
 			}
 		})
-		ui.Row(c.Key("task actions")).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
-			if a.button(c, "open outline", "Open in outline", false).Clicked() {
-				a.goTo = &place{p: p, zoom: p.doc.PathOf(b)}
-				c.Invalidate()
-			}
-			if work, _ := a.g.block(workRecordID(b.ID)); work != nil {
-				if a.button(c, "work note", "Open work note", false).Clicked() {
-					a.goTo = &place{p: work}
+		if primary != "" {
+			ui.Row(c.Key("task primary row")).Children(func() {
+				if a.settingsPrimary(c, "task primary", primary, true).Clicked() {
+					act()
 					c.Invalidate()
-				}
-			}
-			if hasAgent {
-				switch {
-				case task.state == boardCompleted || task.state == boardFailed || task.state == boardCanceled:
-					if a.button(c, "reopen task", "Reopen task", false).Clicked() {
-						a.reopenBoardTask(task)
-					}
-				case active && task.reason == "Running":
-					if a.button(c, "release claim", "Release claim", false).Clicked() {
-						a.releaseBoardClaim(task)
-					}
-				case !active && !pending && a.boardTaskGate(b) == "":
-					if a.button(c, "complete task", "Complete task", false).Clicked() {
-						a.boardDone(task)
-					}
-				}
-				if !terminal && a.button(c, "task settings", "Task settings", board.taskSettings).Clicked() {
-					board.taskSettings = !board.taskSettings
-					c.Invalidate()
-				}
-			}
-		})
-		if !hasAgent || terminal || !board.taskSettings {
-			return
-		}
-		if !active && !pending {
-			ui.Row(c.Key("dispatch")).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
-				ui.MenuButton(c.Key("assignee"), pick(task.assignee == "", "Assign agent", task.assignee), func(m *ui.Menu) {
-					if m.Item("Unassigned").Chosen() {
-						a.setBoardProperty(p, b, taskAssignee, "")
-					}
-					for _, profile := range append([]agentProfile{defaultAgent()}, a.daily.agentProfiles()...) {
-						if !profile.Archived && m.Item("@"+profile.Handle).Chosen() {
-							a.setBoardProperty(p, b, taskAssignee, profile.ID)
-						}
-					}
-				})
-				if a.button(c, "start task", pick(task.state == boardWaiting || property(b, taskHold) != "", "Queue task", "Start task"), false).Clicked() {
-					if err := a.startBoardTask(task); err != nil {
-						a.notice = err.Error()
-					}
 				}
 			})
 		}
-		a.boardTaskControls(c, task, a.boardProjection())
+		if !hasAgent || terminal || !board.taskSettings {
+			return
+		}
+		ui.Column(c.Key("task settings")).Gap(8).Padding(10).Radius(6).Border(1, th.divider).Children(func() {
+			ui.Row(c.Key("task settings heading")).AlignItems(ui.Center).Children(func() {
+				tsCaption.on(ui.Text(c, "Task settings")).TextColor(th.text).Grow(1)
+				if a.iconButton(c, "close task settings", "x", "Close task settings", true).Clicked() {
+					board.taskSettings = false
+					c.Invalidate()
+				}
+			})
+			if !active && !pending {
+				ui.Row(c.Key("dispatch")).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
+					tsCaption.on(ui.Text(c, "Agent")).TextColor(th.text2).Width(84)
+					ui.MenuButton(c.Key("assignee"), pick(task.assignee == "", "Unassigned", task.assignee), func(m *ui.Menu) {
+						if m.Item("Unassigned").Chosen() {
+							a.setBoardProperty(p, b, taskAssignee, "")
+						}
+						for _, profile := range append([]agentProfile{defaultAgent()}, a.daily.agentProfiles()...) {
+							if !profile.Archived && m.Item("@"+profile.Handle).Chosen() {
+								a.setBoardProperty(p, b, taskAssignee, profile.ID)
+							}
+						}
+					})
+					if a.button(c, "start task", pick(task.state == boardWaiting || property(b, taskHold) != "", "Queue task", "Start task"), false).Clicked() {
+						if err := a.startBoardTask(task); err != nil {
+							a.notice = err.Error()
+						}
+					}
+				})
+			}
+			a.boardTaskControls(c, task, a.boardProjection())
+		})
 	})
 }
 
@@ -586,10 +604,10 @@ func (a *app) boardTaskControls(c *ui.Context, task boardTask, all []boardTask) 
 	th := a.th
 	active := task.state == boardClaimed && task.actor != ""
 	ui.Row(c.Key("hold controls")).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
-		ui.TextInputBase(c.Key("task reason"), &board.reason).Label("Reason for hold or cancellation").Placeholder("Optional reason").
+		ui.TextInputBase(c.Key("task reason"), &board.reason).Label("Reason for hold or cancellation").Placeholder("Reason (optional)").
 			Padding(6).TextColor(th.text).PlaceholderColor(th.text2).Border(1, th.taskRim).Radius(6).Grow(1).MinWidth(150)
 		if property(b, taskHold) != "" {
-			if a.button(c, "unblock task", "Unblock", false).Clicked() {
+			if a.button(c, "unblock task", "Release hold", false).Clicked() {
 				a.setBoardProperty(p, b, taskHold, "")
 			}
 		} else if !active && a.button(c, "block task", "Hold task", false).Clicked() {
@@ -625,7 +643,7 @@ func (a *app) boardTaskControls(c *ui.Context, task boardTask, all []boardTask) 
 	}
 	if len(all) > 1 {
 		ui.Row(c.Key("prerequisite choices")).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
-			ui.TextInputBase(c.Key("find prerequisite"), &board.dependencySearch).Label("Find a prerequisite").Placeholder("Filter tasks").
+			ui.TextInputBase(c.Key("find prerequisite"), &board.dependencySearch).Label("Find a prerequisite").Placeholder("Find a task").
 				Padding(6).TextColor(th.text).PlaceholderColor(th.text2).Border(1, th.taskRim).Radius(6).Grow(1).MinWidth(0)
 			ui.MenuButton(c.Key("add prerequisite"), "Add prerequisite", func(m *ui.Menu) {
 				found := 0

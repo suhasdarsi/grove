@@ -32,13 +32,17 @@ func TestBoardShowsAndNavigatesOutlineTasks(t *testing.T) {
 	}
 	h.click("Manage Attach screenshots")
 	h.tt.Advance(250 * time.Millisecond)
-	h.shown("Keep this reference", "Open in outline", "Manage Attach screenshots")
-	inspector, ok := h.tt.Find("Open in outline")
+	h.shown("Keep this reference", "To do · from Grove", "Manage Attach screenshots")
+	inspector, ok := h.tt.Find("More task actions")
 	if !ok || inspector.X <= open.Bounds.X {
 		t.Fatal("the inspector should open to the right of the board")
 	}
-	h.click("Open in outline")
-	h.tt.Frame()
+	// One close control and one primary action; the rest is behind ···.
+	if h.tt.HasText("Close sidebar") || h.tt.HasText("Open in outline") || h.tt.HasText("Task settings") {
+		t.Fatalf("the task pane header is still a row of buttons: %q", h.tt.Texts())
+	}
+	h.click("More task actions")
+	h.chooseMenu("Open in outline")
 	if a.boardView || a.shown != p || a.zoom != p.doc.Blocks[1] {
 		t.Fatal("Board did not open the original task")
 	}
@@ -46,7 +50,12 @@ func TestBoardShowsAndNavigatesOutlineTasks(t *testing.T) {
 	h.tt.Frame()
 	h.click("Manage Attach screenshots")
 	h.tt.Advance(250 * time.Millisecond)
-	h.shown("Task settings", "Complete task")
+	h.click("More task actions")
+	h.chooseMenu("Task settings")
+	h.shown("Task settings", "Agent", "Reason for hold or cancellation", "Complete task")
+	h.click("Close task settings")
+	h.tt.Frame()
+	h.notShown("Reason for hold or cancellation")
 	h.click("Complete task")
 	h.tt.Frame()
 	if !strings.HasPrefix(p.doc.Blocks[1].Content, "DONE ") {
@@ -121,8 +130,8 @@ func TestBoardDependenciesAndAgentHandoffs(t *testing.T) {
 	if _, work := a.g.block(workRecordID(build.ID)); work == nil || archived == nil || property(archived, objectiveProperty) != objectiveDone {
 		t.Fatalf("Board did not archive the completed task: %s", a.notice)
 	}
-	h.click("Open work note")
-	h.tt.Frame()
+	h.click("More task actions")
+	h.chooseMenu("Open work note")
 	if a.boardView || a.shown == p {
 		t.Fatal("Board did not open the saved work note")
 	}
