@@ -93,6 +93,16 @@ func (a *app) turnTooltip(b *core.Block) string {
 	if a.daily == nil {
 		return ""
 	}
+	used := a.turnUsed(b)
+	if i, ok := a.rowOf[b]; ok && i < len(a.rows) && a.rows[i].parent != nil {
+		if run := a.daily.poweredRunAt(a.rows[i].parent.ID); run != nil {
+			return strings.TrimSpace(workedOn(run.Job.Access) + "\n" + used)
+		}
+	}
+	return used
+}
+
+func (a *app) turnUsed(b *core.Block) string {
 	if s, ok := parseAgentStatus(b.Content); ok {
 		return s.used
 	}

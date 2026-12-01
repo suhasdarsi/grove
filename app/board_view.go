@@ -436,8 +436,8 @@ func (a *app) boardTaskCard(c *ui.Context, task boardTask) {
 	card.Children(func() {
 		tsUI.w(600).on(ui.Text(c, title)).TextColor(th.text).MaxLines(3).MinWidth(0).Tooltip(title)
 		source := task.page.name
-		if byline, _ := a.noteAuthorship(task.block); byline != "" {
-			source += " · " + firstLine(byline)
+		if handle := agentAuthorHandle(task.block); handle != "" {
+			source = "from " + source + " · by @" + a.daily.currentHandle(replyAuthor{ProfileID: authorProfile(task.block), Handle: handle})
 		}
 		tsCaption.on(ui.Text(c, source)).TextColor(th.text2).SingleLine().MinWidth(0).Tooltip(source)
 		ui.Row(c.Key("card metadata")).Gap(6).Wrap().Children(func() {
@@ -549,7 +549,7 @@ func (a *app) boardTaskPaneHeader(c *ui.Context, entry *paneEntry) {
 	if hasAgent {
 		switch {
 		case task.state == boardNeedsAnswer:
-			primary, act = "Answer in the note", func() { a.focusAgentQuestion(task.question) }
+			// the question, its choices and "Answer in the note" are links below
 		case task.state == boardCompleted || task.state == boardFailed || task.state == boardCanceled:
 			primary, act = "Reopen task", func() { a.reopenBoardTask(task) }
 		case active && task.reason == "Running":
@@ -583,7 +583,7 @@ func (a *app) boardTaskPaneHeader(c *ui.Context, entry *paneEntry) {
 			}
 		})
 		if task.question != nil {
-			tsCaption.on(ui.Text(c, questionPreview(task.question))).TextColor(th.text2)
+			a.paneQuestion(c, task.question)
 		}
 		if primary != "" {
 			ui.Row(c.Key("task primary row")).Children(func() {

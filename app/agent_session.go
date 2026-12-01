@@ -12,8 +12,6 @@ import (
 
 	"grove/core"
 	"strings"
-
-	"github.com/egoist/mygo/ui"
 )
 
 const agentWaiting = "Waiting for you"
@@ -509,133 +507,9 @@ func (s *dailyState) poweredRunAt(id string) *dailyRecord {
 	return nil
 }
 
-func (a *app) agentRunControls(c *ui.Context, r *dailyRecord, onOutline bool) {
-	j := r.Job
-	if j.Access == nil || j.Grove != nil {
-		return
-	}
-	if a.daily.fullAccessShown[authorOfReply(r, j).ProfileID] == j.ID {
-		tsCaption.on(ui.Text(c, "This run can change or delete any file your account can access.")).TextColor(a.th.text2).SingleLine().
-			Tooltip("Change access in Agent settings")
-	}
-	if j.State == "Running" && len(j.Activity) > 0 {
-		latest := j.Activity[len(j.Activity)-1]
-		tsCaption.on(ui.Text(c, latest.display())).TextColor(a.th.text2).SingleLine().Tooltip(strings.TrimSpace(latest.Detail + " " + latest.Command))
-		if latest.Command != "" {
-			tsCaption.on(ui.Text(c, latest.Command)).TextColor(a.th.text2).SingleLine().
-				Tooltip(strings.TrimSpace(latest.Command + "\n" + latest.FailureTail))
-		}
-		if !onOutline && len(j.Activity) > 1 {
-			s := a.daily
-			if a.threadSecondary(c.Key("agent step history"), pick(s.activityRun == j.ID, "Hide earlier steps", fmt.Sprintf("Show %d earlier steps", len(j.Activity)-1))).Clicked() {
-				s.activityRun = pick(s.activityRun == j.ID, "", j.ID)
-				c.Invalidate()
-			}
-			if s.activityRun == j.ID {
-				for i, step := range j.Activity[:len(j.Activity)-1] {
-					label := step.display()
-					if step.Command != "" {
-						label += " · " + step.Command
-					}
-					tsCaption.on(ui.Text(c.Key(i), label)).TextColor(a.th.text2).SingleLine().
-						Tooltip(strings.TrimSpace(step.Command + "\n" + step.FailureTail))
-				}
-			}
-		}
-	}
-	if !onOutline && j.State != "Running" && j.State != agentWaiting && j.State != "Canceling" {
-		a.agentRunAudit(c, j)
-	}
-	q := j.Question
-	if j.State == agentWaiting && q != nil {
-		if onOutline {
-			if a.threadSecondary(c.Key("open question"), agentWaiting).Tooltip(questionPreview(j)).Clicked() {
-				a.focusAgentQuestion(j)
-				c.Invalidate()
-			}
-		} else {
-			a.agentQuestionControls(c, r, q)
-		}
-	}
-	if j.State == "Running" || j.State == agentWaiting {
-		if a.threadSecondary(c.Key("cancel active agent"), "Cancel run").Clicked() {
-			a.queueThreadAction(c, func() { a.cancelAgent(r) })
-		}
-	}
-}
-
 func (a *app) focusAgentQuestion(j *dailyJob) {
 	a.daily.focusQuestion = j.Child
 	a.focusDaily(j.Child)
-}
-
-func (a *app) agentQuestionControls(c *ui.Context, r *dailyRecord, q *agentQuestion) {
-	s := a.daily
-	if s.questionDraftFor != q {
-		s.questionDraftFor, s.questionDraft = q, make(map[string]*string)
-	}
-	submit := false
-	ui.Column(c.Key("agent question")).Gap(4).AlignItems(ui.Start).Children(func() {
-		tsCaption.on(ui.Text(c, agentWaiting)).TextColor(a.th.link)
-		for i, prompt := range q.Prompts {
-			ui.Column(c.Key(fmt.Sprintf("question %d", i))).Gap(4).AlignItems(ui.Start).Children(func() {
-				if prompt.Header != "" {
-					tsUI.on(ui.Text(c, prompt.Header)).TextColor(a.th.text)
-				}
-				tsCaption.on(ui.Text(c, prompt.Question)).TextColor(a.th.text2).Tooltip(prompt.Question)
-				if len(q.Decisions) != 0 {
-					return
-				}
-				value := s.questionDraft[prompt.ID]
-				if value == nil {
-					value = new(string)
-					s.questionDraft[prompt.ID] = value
-				}
-				for i, option := range prompt.Options {
-					if a.settingsSegment(c.Key(i), option.Label, *value == option.Label, 0).Tooltip(option.Description).Clicked() {
-						*value = option.Label
-						c.Invalidate()
-					}
-				}
-				if len(prompt.Options) == 0 || prompt.IsOther {
-					input := ui.TextInputBase(c.Key("agent answer"), value).Label("Your answer").
-						Placeholder("Type your answer and press Enter").TextColor(a.th.text).Padding(6).Border(1, a.th.taskRim)
-					if i == 0 {
-						input.Bind(&s.questionRef)
-						if s.focusQuestion == r.Job.Child {
-							s.focusQuestion = ""
-							s.questionRef.Focus()
-							c.Invalidate()
-						}
-					}
-					if input.Shortcut(0, ui.KeyEnter) {
-						submit = true
-					}
-				}
-			})
-		}
-		if len(q.Decisions) > 0 {
-			for _, decision := range q.Decisions {
-				label := map[string]string{"accept": "Approve once", "decline": "Decline", "cancel": "Cancel request"}[decision]
-				if decision == "accept" && s.active != r.key() {
-					label = "Resume and ask again"
-				}
-				if a.threadSecondary(c.Key(decision), label).Clicked() {
-					a.queueThreadAction(c, func() { a.answerAgent(r, q, agentAnswer{Decision: decision}) })
-				}
-			}
-			return
-		}
-		values := make(map[string]string, len(q.Prompts))
-		for _, prompt := range q.Prompts {
-			if value := strings.TrimSpace(*s.questionDraft[prompt.ID]); value != "" && runeLen(value) <= 4000 {
-				values[prompt.ID] = value
-			}
-		}
-		if (a.settingsPrimary(c, "send agent answer", "Send answer", len(values) == len(q.Prompts)).Clicked() || submit) && len(values) == len(q.Prompts) {
-			a.queueThreadAction(c, func() { a.answerAgent(r, q, agentAnswer{Values: values}) })
-		}
-	})
 }
 
 func (a *app) checkAgentRunAccess(r *dailyRecord) error {
