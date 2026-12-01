@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -38,15 +39,23 @@ func TestAgentAccessModesAndSavedSettings(t *testing.T) {
 	if got := h.a.daily.builtInAgent().Access; got != p.Access {
 		t.Fatalf("restored access = %+v", got)
 	}
+	userHome := t.TempDir()
+	userTemp := t.TempDir()
+	userPath := filepath.Join(userHome, "custom-tools")
+	t.Setenv("PATH", userPath)
+	t.Setenv("TMPDIR", userTemp)
+	t.Setenv(notesTokenEnv, "fake-private-run-token")
+	t.Setenv(claudeKeyEnv, "fake-private-grove-key")
+	t.Setenv("CODEX_HOME", "fake-caller-codex-home")
 	for _, tc := range []struct {
 		level, mode, approval, web, shell, cwd string
 	}{
 		{agentNotesOnly, "read-only", "never", "disabled", "false", "/scratch"},
 		{agentFolder, "workspace-write", "on-request", "live", "true", folder},
-		{agentThisMac, "danger-full-access", "never", "live", "true", "/person"},
+		{agentThisMac, "danger-full-access", "never", "live", "true", userHome},
 	} {
 		t.Run(tc.level, func(t *testing.T) {
-			b := codexBridge{work: "/scratch", home: "/codex", userHome: "/person", access: agentAccess{Level: tc.level}}
+			b := codexBridge{work: "/scratch", home: "/codex", userHome: userHome, access: agentAccess{Level: tc.level}}
 			if tc.level == agentFolder {
 				b.access.Folder = folder
 			}
@@ -64,8 +73,54 @@ func TestAgentAccessModesAndSavedSettings(t *testing.T) {
 			if b.runDirectory() != tc.cwd {
 				t.Errorf("cwd %q, want %q", b.runDirectory(), tc.cwd)
 			}
-			if tc.level == agentFolder && !slices.Contains(args, "sandbox_workspace_write.network_access=true") {
-				t.Error("folder network was not enabled")
+			shellEnv := make(map[string]string)
+			for _, arg := range args {
+				if setting, ok := strings.CutPrefix(arg, "shell_environment_policy.set."); ok {
+					name, value, _ := strings.Cut(setting, "=")
+					shellEnv[name], _ = strconv.Unquote(value)
+				}
+			}
+			if slices.ContainsFunc(args, func(arg string) bool { return strings.Contains(arg, "fake-private-") }) {
+				t.Fatal("Grove-private values were exported to Codex commands")
+			}
+			switch tc.level {
+			case agentNotesOnly:
+				if len(shellEnv) != 0 || slices.Contains(args, `shell_environment_policy.inherit="none"`) {
+					t.Fatalf("Notes only gained a shell environment: %v", shellEnv)
+				}
+			case agentFolder:
+				for _, flag := range []string{
+					`sandbox_workspace_write.network_access=true`, `shell_environment_policy.inherit="none"`,
+					`allow_login_shell=false`, `approvals_reviewer="user"`, `sandbox_workspace_write.exclude_slash_tmp=true`,
+					`sandbox_workspace_write.exclude_tmpdir_env_var=true`,
+				} {
+					if !slices.Contains(args, flag) {
+						t.Errorf("One folder lost %s", flag)
+					}
+				}
+				if len(shellEnv) != 4 || shellEnv["HOME"] != "/scratch" || shellEnv["TMPDIR"] != "/scratch" ||
+					shellEnv["PATH"] != "/opt/homebrew/bin:/opt/zerobrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" ||
+					shellEnv["GIT_CONFIG_NOSYSTEM"] != "1" {
+					t.Fatalf("One folder shell environment changed: %v", shellEnv)
+				}
+			case agentThisMac:
+				if !slices.Contains(args, `shell_environment_policy.inherit="none"`) || !slices.Contains(args, `allow_login_shell=false`) {
+					t.Fatal("This Mac must use the explicit command environment without a login shell")
+				}
+				path := filepath.SplitList(shellEnv["PATH"])
+				if shellEnv["HOME"] != userHome || shellEnv["TMPDIR"] != userTemp || len(path) == 0 || path[0] != userPath ||
+					!slices.Contains(path, "/opt/homebrew/bin") || !slices.Contains(path, filepath.Join(userHome, ".local/bin")) {
+					t.Fatalf("This Mac shell environment: %v", shellEnv)
+				}
+				for _, name := range []string{"GIT_CONFIG_NOSYSTEM", "CODEX_HOME", notesTokenEnv, claudeKeyEnv} {
+					if _, ok := shellEnv[name]; ok {
+						t.Errorf("This Mac shell unexpectedly receives %s", name)
+					}
+				}
+				appServer := b.command(context.Background()).Env
+				if !slices.Contains(appServer, "HOME=/codex") || !slices.Contains(appServer, "CODEX_HOME=/codex") {
+					t.Error("Codex app-server lost its isolated auth home")
+				}
 			}
 		})
 	}

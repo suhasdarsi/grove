@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -62,7 +63,7 @@ func (scope *agentAccess) validate() error {
 func (a *app) agentAccessSettings(c *ui.Context, draft *agentProfile) {
 	tsUI.w(500).on(ui.Text(c, "Works on")).TextColor(a.th.text)
 	settingsTrack(c.Key("computer access"), a.th).Children(func() {
-		for _, choice := range [][2]string{{agentNotesOnly, "Notes only"}, {agentFolder, "A folder"}, {agentThisMac, "This Mac"}} {
+		for _, choice := range [][2]string{{agentNotesOnly, "Notes only"}, {agentFolder, "One folder"}, {agentThisMac, "This Mac"}} {
 			if a.settingsSegment(c, choice[1], draft.Access.level() == choice[0], 0).Clicked() {
 				draft.Access.Level = choice[0]
 				c.Invalidate()
@@ -159,22 +160,56 @@ func (b *codexBridge) poweredCodexConfig() []string {
 		"-c", `allow_login_shell=false`,
 		"-c", `projects={` + quote(b.runDirectory()) + `={trust_level="untrusted"}}`,
 		"-c", `shell_environment_policy.inherit="none"`,
-		"-c", `shell_environment_policy.set.HOME=` + quote(b.work),
+	}
+	if b.access.level() == agentThisMac {
+		return append(args, b.thisMacShellConfig()...)
+	}
+	roots := []string{quote(b.work)}
+	if b.access.Folder != b.runDirectory() {
+		roots = append(roots, quote(b.access.Folder))
+	}
+	return append(args,
+		"-c", `shell_environment_policy.set.HOME=`+quote(b.work),
 		"-c", `shell_environment_policy.set.PATH="/opt/homebrew/bin:/opt/zerobrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"`,
 		"-c", `shell_environment_policy.set.GIT_CONFIG_NOSYSTEM="1"`,
+		"-c", `approvals_reviewer="user"`,
+		"-c", `sandbox_workspace_write.network_access=true`,
+		"-c", `sandbox_workspace_write.exclude_tmpdir_env_var=true`,
+		"-c", `sandbox_workspace_write.exclude_slash_tmp=true`,
+		"-c", `sandbox_workspace_write.writable_roots=[`+strings.Join(roots, ",")+`]`,
+		"-c", `shell_environment_policy.set.TMPDIR=`+quote(b.work),
+	)
+}
+
+func (b *codexBridge) thisMacShellConfig() []string {
+	// Keep the app-server environment separate. In particular, neither its
+	// CODEX_HOME nor its notes bearer token belongs in command environments.
+	var args []string
+	set := func(name, value string) {
+		args = append(args, "-c", "shell_environment_policy.set."+name+"="+strconv.Quote(value))
 	}
-	if b.access.level() == agentFolder {
-		roots := []string{quote(b.work)}
-		if b.access.Folder != b.runDirectory() {
-			roots = append(roots, quote(b.access.Folder))
+	set("HOME", b.userHome)
+	path := filepath.SplitList(os.Getenv("PATH"))
+	// Finder can launch Grove with a minimal PATH. Preserve the user's order
+	// and use the same fallback locations as Grove's other command runner.
+	for _, dir := range groveToolSearchPaths {
+		if !slices.Contains(path, dir) {
+			path = append(path, dir)
 		}
-		args = append(args, "-c", `approvals_reviewer="user"`,
-			"-c", `sandbox_workspace_write.network_access=true`,
-			"-c", `sandbox_workspace_write.exclude_tmpdir_env_var=true`,
-			"-c", `sandbox_workspace_write.exclude_slash_tmp=true`,
-			"-c", `sandbox_workspace_write.writable_roots=[`+strings.Join(roots, ",")+`]`)
 	}
-	return append(args, "-c", `shell_environment_policy.set.TMPDIR=`+quote(b.work))
+	for _, dir := range []string{"bin", ".local/bin", "go/bin", ".cargo/bin"} {
+		dir = filepath.Join(b.userHome, dir)
+		if !slices.Contains(path, dir) {
+			path = append(path, dir)
+		}
+	}
+	set("PATH", strings.Join(path, string(os.PathListSeparator)))
+	for _, name := range []string{"TMPDIR", "LANG", "USER", "LOGNAME", "SHELL", "SSH_AUTH_SOCK", "SystemRoot"} {
+		if value, ok := os.LookupEnv(name); ok {
+			set(name, value)
+		}
+	}
+	return args
 }
 
 func (scope agentAccess) display() string {

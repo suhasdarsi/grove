@@ -64,8 +64,10 @@ func (a *app) sourceTools() groveTools {
 	}
 }
 
+var groveToolSearchPaths = [...]string{"/opt/homebrew/bin", "/opt/zerobrew/bin", "/usr/local/go/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"}
+
 func runGroveCommand(ctx context.Context, dir string, env []string, name string, args ...string) (string, error) {
-	paths := []string{"/opt/homebrew/bin", "/opt/zerobrew/bin", "/usr/local/go/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"}
+	paths := groveToolSearchPaths[:]
 	exe, err := exec.LookPath(name)
 	if err != nil {
 		for _, path := range paths {

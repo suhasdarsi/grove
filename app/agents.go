@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -476,6 +477,14 @@ func (s *dailyState) jobProvider(r *dailyRecord, j *dailyJob) (agentProvider, er
 	if j.Agent != nil && j.Agent.Engine != codexAgent {
 		return nil, errors.New("The selected agent engine is unavailable.")
 	}
+	var userHome string
+	if j.Access != nil && j.Grove == nil && j.Access.level() == agentThisMac {
+		var err error
+		userHome, err = os.UserHomeDir()
+		if err != nil || !filepath.IsAbs(userHome) {
+			return nil, errors.New("Could not find your home folder for This Mac access.")
+		}
+	}
 	bridge, err := s.buildBridge()
 	if err != nil {
 		return nil, err
@@ -483,7 +492,7 @@ func (s *dailyState) jobProvider(r *dailyRecord, j *dailyJob) (agentProvider, er
 	bridge.appInput = appInput
 	if j.Access != nil && j.Grove == nil {
 		bridge.access = *j.Access
-		bridge.userHome, _ = os.UserHomeDir()
+		bridge.userHome = userHome
 		profile := s.builtInAgent()
 		if r.Agent != nil {
 			profile, _ = s.agentProfileByID(r.Agent.ProfileID)
