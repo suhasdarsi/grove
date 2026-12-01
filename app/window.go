@@ -11,13 +11,14 @@ import (
 	"grove/core"
 )
 
-// The sidebar (DESIGN.md sections 0 and 5): the Journals row, then
+// The sidebar starts with Journals and Supertags, then
 // Favorites and All pages, each under a caption label. It is a
 // virtualized list: a graph of thousands of pages builds only the rows
 // in view.
 const (
 	sideLabel = iota
 	sideJournal
+	sideSupertags
 	sideFavorite
 	sidePage
 )
@@ -38,7 +39,7 @@ func (a *app) sideItems() []sideItem {
 		return a.side
 	}
 	a.sideKey = key
-	items := []sideItem{{kind: sideJournal, label: "Journals"}}
+	items := []sideItem{{kind: sideJournal, label: "Journals"}, {kind: sideSupertags, label: "Supertags"}}
 	if len(a.favorites) > 0 {
 		items = append(items, sideItem{kind: sideLabel, label: "Favorites"})
 		for _, n := range a.favorites {
@@ -58,9 +59,17 @@ func (a *app) sideItems() []sideItem {
 // markIndex is the first sidebar row showing what the note shows, or -1:
 // a page in both Favorites and All pages is marked only once.
 func (a *app) markIndex(items []sideItem) int {
+	if a.supertagDirectory {
+		for i, item := range items {
+			if item.kind == sideSupertags {
+				return i
+			}
+		}
+		return -1
+	}
 	for i, it := range items {
 		switch it.kind {
-		case sideLabel:
+		case sideLabel, sideSupertags:
 			continue
 		case sideJournal:
 			if a.journal {
@@ -130,7 +139,9 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	current := false
 	switch it.kind {
 	case sideJournal:
-		current = a.journal
+		current = a.journal && !a.supertagDirectory
+	case sideSupertags:
+		current = a.supertagDirectory
 	case sidePage:
 		p, name = it.p, it.p.name
 		fallthrough
@@ -138,7 +149,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		if p == nil {
 			p = a.g.find(name)
 		}
-		current = !a.journal && p != nil && p == a.shown
+		current = !a.journal && !a.supertagDirectory && p != nil && p == a.shown
 	}
 	r := ui.Row(c).Height(28).PaddingX(10).AlignItems(ui.Center).Radius(6).Gap(8).Transition(hoverMotion)
 	t, w := th.sideText, tsUI.weight
@@ -152,9 +163,16 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	}
 	starClicked := false
 	r.Children(func() {
-		iconEl(c, pick(it.kind == sideJournal, "calendar-days", "file-text"), pick(current && marked, th.text, th.text2))
+		icon := "file-text"
+		switch it.kind {
+		case sideJournal:
+			icon = "calendar-days"
+		case sideSupertags:
+			icon = "hashtag"
+		}
+		iconEl(c, icon, pick(current && marked, th.text, th.text2))
 		tsUI.w(w).on(ui.Text(c, name)).TextColor(t).SingleLine().Grow(1)
-		if it.kind == sideJournal {
+		if it.kind == sideJournal || it.kind == sideSupertags {
 			return
 		}
 		fav := a.isFavorite(name)
@@ -181,6 +199,8 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	switch it.kind {
 	case sideJournal:
 		a.navigate(place{journal: true})
+	case sideSupertags:
+		a.navigate(place{supertags: true})
 	default:
 		if p == nil {
 			p = a.g.page(name)

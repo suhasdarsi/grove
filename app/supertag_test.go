@@ -58,6 +58,68 @@ func TestConfigureSupertagFromPageMenu(t *testing.T) {
 	}
 }
 
+func TestSupertagDirectoryOpensReferencesAndTemplates(t *testing.T) {
+	h := open(t, "journals/2026_12_01.md", map[string]string{
+		"journals/2026_12_01.md": "- Ship the release #launch\n",
+		"pages/Project.md":       "- Supertag fields\n  supertag-template:: true\n  - Owner: Alex\n",
+		"pages/Plain page.md":    "- Just a note\n",
+	})
+	h.click("Supertags")
+	h.tt.Frame()
+	h.shown("Action Item", "launch", "Project")
+	h.notShown("Ship the release", "Configure Plain page")
+	items := h.a.sideItems()
+	if selected := h.a.markIndex(items); !h.a.supertagDirectory || selected < 0 || items[selected].kind != sideSupertags {
+		t.Fatal("the Supertags sidebar entry is not selected")
+	}
+
+	if path := os.Getenv("GROVE_SUPERTAG_DIRECTORY_PREVIEW"); path != "" {
+		h.tt.SetSize(1040, 650)
+		h.tt.SetScale(2)
+		h.tt.SetDark(false)
+		h.tt.SetTitleBar(lightsBar)
+		h.tt.Advance(time.Second)
+		f, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := png.Encode(f, h.tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	filter, ok := h.tt.AccessByRole(ui.RoleTextField, "Filter supertags")
+	if !ok {
+		t.Fatal("missing supertag filter")
+	}
+	h.tt.ClickAt(filter.Bounds.X+20, filter.Bounds.Y+filter.Bounds.H/2)
+	h.tt.Type("#LAUN")
+	h.tt.Frame()
+	h.shown("launch")
+	h.notShown("Action Item", "Configure Project")
+	h.click("launch")
+	h.tt.Frame()
+	h.shown("1 linked reference", "Ship the release #launch")
+	h.click("Back")
+	h.tt.Frame()
+	if !h.a.supertagDirectory {
+		t.Fatal("Back did not return to Supertags")
+	}
+	h.a.supertagQuery = ""
+	h.tt.Frame()
+	h.click("Configure Project")
+	h.tt.Frame()
+	if h.a.supertagDirectory || h.a.shown != h.a.g.find("Project") || h.input() != "Owner: Alex" {
+		t.Fatal("Configure did not open the existing field template")
+	}
+	h.click("Journals")
+	h.tt.Frame()
+	if !h.a.journal || h.a.supertagDirectory {
+		t.Fatal("Journals did not return to the journal")
+	}
+}
+
 func TestSupertagFieldValueReturnsToItsColumnAfterEditing(t *testing.T) {
 	h := links(t, "- TODO Confirm the agenda #[[Action Item]]\n  - Due:\n  - Captured: 2026-12-01\n  - Ask everyone for availability\n", nil)
 	h.tt.Frame()

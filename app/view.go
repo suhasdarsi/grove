@@ -84,7 +84,9 @@ func (a *app) view(c *ui.Context) {
 												Bind(&a.outline).Focusable().FocusRing(false)
 		if a.editing == nil {
 			done := a.use(a.selIn) // the chosen blocks' sheet
-			a.selectionKeys(c, note)
+			if !a.supertagDirectory {
+				a.selectionKeys(c, note)
+			}
 			a.chordKeys(c, note)
 			done()
 		}
@@ -103,6 +105,10 @@ func (a *app) view(c *ui.Context) {
 				ui.Row(c).Padding(8, 64).Background(th.canceled.Alpha(0.12)).Children(func() {
 					tsUI.on(ui.Text(c, "Could not save: "+err.Error())).TextColor(th.canceledText)
 				})
+			}
+			if a.supertagDirectory {
+				a.supertagsView(c)
+				return
 			}
 			a.list.Key = func(i int) any { return a.itemKey(a.items[i]) }
 			var l ui.Element

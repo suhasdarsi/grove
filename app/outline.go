@@ -161,8 +161,11 @@ type app struct {
 	editIn, selIn, titleIn, propIn *sheet // where the edited block, the chosen ones, the title and the property being edited are
 
 	// Where Cmd+[ and Cmd+] go, and a page to open next frame.
-	back, fwd []place
-	goTo      *place
+	back, fwd         []place
+	goTo              *place
+	supertagDirectory bool
+	supertagQuery     string
+	supertagList      ui.ListState
 
 	// Bumped when what the sheets show changes: each rebuilds its rows.
 	version int
@@ -348,18 +351,22 @@ func (a *app) moreDays() bool {
 // edited and the caret, and the first row in view. Back and forward go
 // between places.
 type place struct {
-	back    int // -1 or 1: not a place but a step back or forward (a.goTo)
-	journal bool
-	p       *pageState
-	fp      *pageState // the page of focus: in the journal, any day
-	zoom    []int
-	focus   []int
-	caret   int
-	top     int
+	back      int // -1 or 1: not a place but a step back or forward (a.goTo)
+	journal   bool
+	supertags bool
+	p         *pageState
+	fp        *pageState // the page of focus: in the journal, any day
+	zoom      []int
+	focus     []int
+	caret     int
+	top       int
 }
 
 func (a *app) here() place {
 	defer a.use(&a.note)()
+	if a.supertagDirectory {
+		return place{supertags: true}
+	}
 	first, _ := a.list.Visible()
 	return place{journal: a.journal, p: a.shown, fp: a.cur, zoom: a.pathIn(a.shown, a.zoom), focus: a.pathIn(a.cur, a.editing), caret: a.caret, top: first}
 }
@@ -373,7 +380,8 @@ func (a *app) openPage(p *pageState) error {
 // navigate shows to, remembering where the note was for back.
 func (a *app) navigate(to place) {
 	defer a.use(&a.note)()
-	if to.journal == a.journal && (to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil {
+	if to.supertags && a.supertagDirectory ||
+		!to.supertags && !a.supertagDirectory && to.journal == a.journal && (to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil {
 		return
 	}
 	a.back = append(a.back, a.here())
@@ -407,6 +415,14 @@ func (a *app) goForward() {
 // opening one writes nothing.
 func (a *app) show(to place) {
 	defer a.use(&a.note)()
+	a.supertagDirectory = to.supertags
+	if to.supertags {
+		a.flushEditing()
+		a.stopEditing()
+		a.selAnchor, a.selHead = nil, nil
+		a.notice = ""
+		return
+	}
 	if to.journal {
 		a.daysKey = ""
 		a.journalDays()

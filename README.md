@@ -34,6 +34,8 @@ cgo.
   See [Daily actions with Codex](docs/daily-actions.md) for Today, connected
   connected source review, and optional preparation.
 - **Search.** Cmd+K finds pages and blocks.
+- **Supertags.** Open the Supertags entry under Journals to find tags, see
+  their references, or edit their field templates.
 - **Plain files.** A Logseq-compatible folder (`journals/`, `pages/`). A file
   you did not edit is never rewritten; editing one block changes only that
   block's lines. Writes are atomic, and files changed by another app are

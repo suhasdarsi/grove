@@ -28,7 +28,7 @@ func sideLabels(h *harness) []string {
 	return out
 }
 
-func TestTheSidebarHasJournalsFavoritesAndAllPages(t *testing.T) {
+func TestTheSidebarHasJournalsSupertagsFavoritesAndAllPages(t *testing.T) {
 	h := open(t, "pages/a.md", map[string]string{
 		"pages/a.md":             "- in a\n",
 		"pages/b.md":             "- in b\n",
@@ -38,10 +38,10 @@ func TestTheSidebarHasJournalsFavoritesAndAllPages(t *testing.T) {
 	})
 	h.a.navigate(place{p: h.a.g.find("c")})
 	h.tt.Frame()
-	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Favorites|b|All pages|a|b|c" {
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Supertags|Favorites|b|All pages|a|b|c" {
 		t.Fatalf("sidebar %q", got)
 	}
-	h.shown("Journals", "Favorites", "All pages")
+	h.shown("Journals", "Supertags", "Favorites", "All pages")
 	if h.tt.HasText("Recent") {
 		t.Fatal("the sidebar lists recently visited pages")
 	}
@@ -50,7 +50,7 @@ func TestTheSidebarHasJournalsFavoritesAndAllPages(t *testing.T) {
 func TestEmptySectionsAreLeftOut(t *testing.T) {
 	h := open(t, "", map[string]string{"pages/a.md": "- in a\n"})
 	h.tt.Frame()
-	if got := strings.Join(sideLabels(h), "|"); got != "Journals|All pages|a" {
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Supertags|All pages|a" {
 		t.Fatalf("sidebar %q", got)
 	}
 }
@@ -72,7 +72,7 @@ func TestTheStarMakesAFavoriteInConfigEdn(t *testing.T) {
 	if string(data) != want {
 		t.Fatalf("config.edn:\ngot:  %q\nwant: %q", data, want)
 	}
-	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Favorites|a|All pages|a|b" {
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Supertags|Favorites|a|All pages|a|b" {
 		t.Fatalf("sidebar %q", sideLabels(h))
 	}
 	if err := h.tt.Click("Remove from favorites"); err != nil {
@@ -83,7 +83,7 @@ func TestTheStarMakesAFavoriteInConfigEdn(t *testing.T) {
 	if string(data) != cfg {
 		t.Fatalf("config.edn after removing: %q", data)
 	}
-	if got := strings.Join(sideLabels(h), "|"); got != "Journals|All pages|a|b" {
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Supertags|All pages|a|b" {
 		t.Fatalf("sidebar after removing the favorite: %q", got)
 	}
 }
@@ -420,7 +420,7 @@ func TestTheSidebarBuildsOnlyTheRowsInView(t *testing.T) {
 	}
 	h := open(t, "pages/page 0000.md", files)
 	h.tt.Frame()
-	if n := len(h.a.sideItems()); n != 2002 { // Journals, All pages and 2,000 pages
+	if n := len(h.a.sideItems()); n != 2003 { // Journals, Supertags, All pages and 2,000 pages
 		t.Fatalf("%d items", n)
 	}
 	first, last := h.a.sideList.Visible()
