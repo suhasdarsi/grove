@@ -50,9 +50,15 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	rows := a.g.taggedBlocks(name)
 	fields := a.supertagFields(name)
 	th := a.th
-	const blockWidth, fieldWidth, pageWidth, columnGap = 2.5, 1.3, 1.4, 8
-	heading := func(label string, weight, pad float32) {
-		ui.Row(c).Width(0).Grow(weight).MinWidth(0).Children(func() {
+	const (
+		blockWidth, fieldWidth, pageWidth = 220, 112, 148
+		blockGrow, fieldGrow, pageGrow    = 2.5, 1.3, 1.4
+		columnGap, tablePad               = 8, 10
+		rowHeight, rowGap                 = 34, 2
+	)
+	minWidth := float32(blockWidth + fieldWidth*len(fields) + pageWidth + columnGap*(len(fields)+1) + 2*tablePad)
+	heading := func(label string, width, weight, pad float32) {
+		ui.Row(c).Width(width).Grow(weight).Shrink(0).Children(func() {
 			ui.Row(c).Grow(1).MinWidth(0).PaddingX(pad).Children(func() {
 				tsCaption.on(ui.Text(c, label)).SingleLine().TextColor(th.text2).Shrink(1).MinWidth(0)
 			})
@@ -83,31 +89,42 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				c.Invalidate()
 			}
 		})
-		ui.Column(c.Key("tagged block headers")).Gap(4).Shrink(0).Children(func() {
-			ui.Column(c.Key("fields toolbar")).Role(ui.RoleToolbar).Label("Fields on #" + name).Children(func() {
-				a.supertagFieldAction(c, tag, nil)
-			})
-			ui.Row(c.Key("tagged block headings")).Gap(columnGap).Padding(7, 10).Background(th.hover).Radius(5).Children(func() {
-				heading("Tagged block", blockWidth, 0)
+		ui.Column(c.Key("fields toolbar")).Role(ui.RoleToolbar).Label("Fields on #" + name).Children(func() {
+			a.supertagFieldAction(c, tag, nil)
+		})
+		head := ui.Row(c.Key("tagged block headings")).Clip().Shrink(0).Background(th.hover).Radius(5)
+		head.Children(func() {
+			ui.Row(c).MinWidth(minWidth).Grow(1).Gap(columnGap).Padding(7, tablePad).Children(func() {
+				heading("Tagged block", blockWidth, blockGrow, 0)
 				for _, field := range fields {
-					heading(field.name, fieldWidth, supertagCellPad)
+					heading(field.name, fieldWidth, fieldGrow, supertagCellPad)
 				}
-				heading("Page", pageWidth, 0)
+				heading("Page", pageWidth, pageGrow, 0)
 			})
 		})
-		if len(rows) == 0 {
-			tsUI.on(ui.Text(c, "No tagged blocks")).TextColor(th.text2)
-			return
+		count := max(1, len(rows))
+		a.supertagNodes.Key = func(i int) any {
+			if len(rows) == 0 {
+				return "empty"
+			}
+			return a.id(rows[i].b)
 		}
-		a.supertagNodes.Key = func(i int) any { return a.id(rows[i].b) }
-		ui.List(c, &a.supertagNodes, len(rows), func(i int) {
+		list := ui.List(c, &a.supertagNodes, count).Grow(1).MinHeight(0).RowWidth(minWidth).
+			MaxHeight(float32(count)*(rowHeight+rowGap) + 14).Gap(rowGap).
+			TrackScroll(&a.supertagScroll).KeepScrollbars(true)
+		list.Rows(func(rowUI ui.ListRow) {
+			c, i := rowUI.Context, rowUI.Index
+			if len(rows) == 0 {
+				tsUI.on(ui.Text(c, "No tagged blocks")).TextColor(th.text2).Height(rowHeight).PaddingX(tablePad)
+				return
+			}
 			entry := rows[i]
-			r := ui.Row(c).Height(34).Gap(columnGap).PaddingX(10).AlignItems(ui.Center).Radius(5)
+			r := ui.Row(c).Height(rowHeight).Gap(columnGap).PaddingX(tablePad).AlignItems(ui.Center).Radius(5)
 			if r.Hovered() {
 				r.Background(th.hover)
 			}
 			r.Children(func() {
-				ui.Row(c).Width(0).Grow(blockWidth).MinWidth(0).AlignItems(ui.Center).Gap(4).Children(func() {
+				ui.Row(c).Width(blockWidth).Grow(blockGrow).Shrink(0).AlignItems(ui.Center).Gap(4).Children(func() {
 					if m := marker(entry.b.Content); m != "" {
 						a.checkbox(c, row{p: entry.p, b: entry.b, projected: true}, m, 22)
 					}
@@ -122,12 +139,13 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				})
 				for _, field := range fields {
 					value := valueOfSupertagField(entry.b, field.name)
-					ui.Row(c.Key(field.name)).Width(0).Grow(fieldWidth).MinWidth(0).AlignItems(ui.Center).Children(func() {
+					ui.Row(c.Key(field.name)).Width(fieldWidth).Grow(fieldGrow).Shrink(0).AlignItems(ui.Center).Children(func() {
 						a.supertagValue(c, supertagCell{p: entry.p, b: entry.b, field: field.name}, value, "Edit "+field.name)
 					})
 				}
-				tsCaption.on(ui.Text(c, entry.p.name)).SingleLine().TextColor(th.text2).Width(0).Grow(pageWidth).MinWidth(0)
+				tsCaption.on(ui.Text(c, entry.p.name)).SingleLine().TextColor(th.text2).Width(pageWidth).Grow(pageGrow).Shrink(0)
 			})
-		}).Gap(2).Grow(1)
+		})
+		head.ScrollWith(list)
 	})
 }

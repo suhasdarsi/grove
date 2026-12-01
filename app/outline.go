@@ -168,6 +168,7 @@ type app struct {
 	supertagQuery     string
 	supertagList      ui.ListState
 	supertagNodes     ui.ListState
+	supertagScroll    ui.ScrollState
 	supertagEdit      *supertagEdit
 
 	// Bumped when what the sheets show changes: each rebuilds its rows.
@@ -428,6 +429,7 @@ func (a *app) show(to place) {
 	a.supertagDetail = to.tagDetail
 	if to.tagDetail {
 		a.supertagNodes.ScrollTo(0, ui.Start)
+		a.supertagScroll.X = 0
 	}
 	if to.supertags {
 		a.flushEditing()

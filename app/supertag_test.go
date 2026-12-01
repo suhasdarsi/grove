@@ -403,6 +403,48 @@ func TestSupertagAddFieldFitsAnEmptyTableInTheSmallestWindow(t *testing.T) {
 	}
 }
 
+func TestSupertagTableScrollsColumnsTogetherWhenTheyOverflow(t *testing.T) {
+	h := links(t, "- Alpha #Project\n  - Status: Ready\n", map[string]string{
+		"pages/Project.md": "- Supertag fields\n  supertag-template:: true\n  - Owner:\n  - Scope:\n  - Status:\n",
+	})
+	h.clickPart(0, "Alpha #Project", "#Project")
+	h.tt.SetSize(1440, 760)
+	h.tt.Advance(time.Second)
+	if h.a.supertagScroll.MaxX != 0 {
+		t.Fatalf("table scrolls sideways even though all columns fit: %v", h.a.supertagScroll.MaxX)
+	}
+	h.click("Edit definition")
+	h.tt.SetSize(1040, 650)
+	h.tt.Advance(time.Second)
+	if h.a.supertagScroll.MaxX <= 0 {
+		t.Fatal("table has no horizontal overflow at a narrow width")
+	}
+	renderSupertag(t, h, "GROVE_SUPERTAG_SCROLL_START_PREVIEW")
+	head, headOK := h.tt.Find("Status")
+	cell, cellOK := h.tt.Find("Ready")
+	alpha, alphaOK := h.tt.Find("Alpha #Project")
+	toolbar, toolbarOK := h.tt.Find("Add field")
+	if !headOK || !cellOK || !alphaOK || !toolbarOK || head.X != cell.X {
+		t.Fatalf("field heading and value do not start together: %v, %v", head, cell)
+	}
+	h.tt.Scroll(alpha.X+30, alpha.Y+alpha.H/2, h.a.supertagScroll.MaxX, 0)
+	h.tt.Frame()
+	afterHead, headOK := h.tt.Find("Status")
+	afterCell, cellOK := h.tt.Find("Ready")
+	afterToolbar, toolbarOK := h.tt.Find("Add field")
+	if !headOK || !cellOK || !toolbarOK || afterHead.X >= head.X || afterHead.X != afterCell.X || afterToolbar.X != toolbar.X {
+		t.Fatalf("heading and cell should scroll together while Add field stays put: %v, %v, %v", afterHead, afterCell, afterToolbar)
+	}
+	renderSupertag(t, h, "GROVE_SUPERTAG_SCROLLED_PREVIEW")
+	h.click("Ready")
+	h.tt.Type("Done")
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	if rows := h.a.g.taggedBlocks("Project"); len(rows) != 1 || valueOfSupertagField(rows[0].b, "Status") != "Done" {
+		t.Fatal("the scrolled cell did not update its original block")
+	}
+}
+
 func TestSupertagCreateInAnUnwrittenJournal(t *testing.T) {
 	h := links(t, "- Earlier #Intro\n", nil)
 	h.a.clock = func() time.Time { return time.Date(2026, 12, 1, 10, 0, 0, 0, time.Local) }
