@@ -560,6 +560,119 @@ With no avatar, nothing is drawn, so the layout is exactly what it was before. A
 - **The built-in agent gains a model choice**, because its reasoning levels depend on the model.
 - **Images are copied when picked, not when saved.** If the form is cancelled after choosing an image, the copied file stays in `assets/grove-images` as an unreferenced file.
 
+### 0.16 Revision 2.8 (2026-12-01): Changing Grove from inside Grove. Designed by Lens, rulings by Orbit, at the owner's request. Wins over everything above where they differ.
+
+This describes what is built in commits a8c692a and d2f2a02 on branch `self-build`. Code: `app/grove_frames.go`.
+
+**Principle.** Changing and publishing Grove happens in the outline, under the request that asked for it. There are no modals, no scrim and no filled buttons. Every action is a caption-size link. The words are plain: never "commit", "checkout", "origin/main" or "gh auth".
+
+#### Where things sit
+- Every Grove surface is drawn under the request's last row: the reply if there is one, otherwise the status row. It is indented to the row's text column (gutter + 24 × depth + bullet + gap).
+- In order:
+  1. The publish confirm, or the publish progress, or the "Not published" frame.
+  2. The "What changed" frame, if it is open for this change.
+  3. The result line.
+- **Frame:** 1px `divider` border, radius 8, padding 10/12, gap 6, role group with a label. The frame has no fill.
+- **Result line:** tsCaption in `text2`, padded `rowGap` below. Links are `link` colour. A " · " in `text3` separates the parts.
+
+#### Status row (saved text unchanged: "Grove status: …")
+- The row reads `@handle · words`, with " — reason" after it when there is one. When the run failed, the words are in `canceledText`.
+- While a publish frame shows under the row (confirm, progress or Not published), the row keeps only the state: `@grove · Run failed`, `@grove · Publishing Grove V`. The frame carries the detail, so no sentence is printed twice. A failed change with no frame keeps its reason on the row.
+- The request row shows no status label of its own while its status row is showing; when the request is folded, the label beside it stays.
+
+| State | Words |
+|---|---|
+| Running | Working in Grove's code |
+| Preparing | Getting Grove's code from GitHub… (only while it is fetching; otherwise Working) |
+| Checking | Checking the change… |
+| Release ready | Waiting for you to publish |
+| Publishing | Publishing Grove V (the stage line goes in the frame) |
+| Failed | Run failed — reason |
+
+#### Result line
+| Case | Line |
+|---|---|
+| Saved, not released | Saved in Grove's code · not published |
+| Saved and released | Saved in Grove's code · Published in **Grove V** (a link to the release) |
+| Unfinished or failed | Not saved in Grove's code · **Try again** |
+| Discarded | Discarded · nothing was saved in Grove's code |
+| Reverted | Removed from Grove's code |
+| A publish request, done | Published Grove V · **Open release** |
+
+- The tooltip on "Saved in Grove's code" is "Saved as <short id>".
+
+#### Publish confirm (inline, replaces the old dialog)
+- **Title:** "Publish Grove V" (body, 600).
+- **Warning:** one line in `text2`.
+- **Change note:**
+  - A caption label, then a one-line field that takes focus when the confirm opens.
+  - Enter in the note does **not** publish. It moves focus to "Publish V".
+  - Escape cancels.
+- **Count line:** "N changes go out" (or "1 change goes out").
+- **Change list:**
+  - Scrolls past 200pt.
+  - Each row is a bullet, then the change's request as a link to its block, then the date ("Dec 1").
+  - A change with no request reads "Change made outside Grove · subject".
+- **Actions, as links:**
+  - **Publish V** (600). Its accessible label is "Publish Grove V to GitHub, can't be undone".
+  - · Use X instead
+  - · Cancel (`text2`)
+- **Publishing:** the frame shows the stage line (body, 500, role status), e.g. "Building Grove V…", then the caption "Step N of 4 · you can keep working". Its title is on the status row, not repeated in the frame.
+  - While the plan is still being made, there is only the caption "Checking the changes…".
+
+#### Not published
+- **Title:** "Not published" (`canceledText`, 600).
+- **Reason:** the reason, followed by " Nothing was sent." The exception is when the changes already reached GitHub, or might have.
+- **The step to take**, when there is a one-line fix, is a visible line: "Open Terminal and run: " then the command on the inline code chip (mono, codeBg, rim). Not signed in: `gh auth login`. GitHub tool missing: `brew install gh`. Go missing: `brew install go`. The command is shown because it is the step only the person can take.
+- **Actions:**
+
+| Failure | Actions |
+|---|---|
+| Not signed in, Go or GitHub tool missing | (the step line above) then Try again |
+| Release left unmade | Make the release |
+| No permission, offline, unknown push, local failure | Try again |
+| Anything else | no action |
+
+- **Nothing new:** "Nothing new to publish. Grove has every saved change."
+
+#### What changed (inline, replaces the old dialog)
+- **Header:** "What changed" (600), with **Close** at the right (`text2`). Escape also closes it.
+- **Files** are listed in plain words: Added, Removed, Changed, Renamed X to Y.
+- **Show the code changes / Hide the code changes:** a disclosure link.
+  - Inside is a code panel that scrolls past 360pt, mono at the UI step (13/18).
+  - Line colours: + lines in `tag`, − lines in `canceledText`, and headers in `text2`.
+  - When the diff is cut short, the panel ends with "Only the first part is shown."
+
+#### Change menu
+- The menu items are:
+  - Try again
+  - Discard this change (needs a second click)
+  - Publish new version…
+  - Show what changed
+  - (separator)
+  - Remove from Grove's code
+- A blocked change keeps the link "Go to the unfinished change".
+
+#### Settings: Grove's code
+- The row shows where the code lives, shortened, with the full path in the tooltip, or "Not downloaded yet". The action is a plain button: "Choose folder…" or "Change…".
+- When no folder is set, the caption reads: "Grove gets its code from GitHub the first time you ask an agent to change Grove. It goes in <path>." The default path is "Grove Source/grove", beside the settings.
+- Once a folder is set, the caption reads "Everything is published" or "N changes not published yet · last published Grove V".
+
+#### Messages (selected)
+- GitHub is not signed in on this Mac.
+- Couldn't reach GitHub.
+- GitHub has changes this Mac doesn't have yet.
+- Couldn't tell whether the changes reached GitHub. Try again to finish.
+- The changes are on GitHub, but the release wasn't made. …
+- A check fails: <step>.
+- Checks need Go, and it isn't installed.
+- Grove's code has unsaved edits. Discard them or finish that change first.
+- Grove V didn't build.
+- Grove is already publishing. Wait for that to finish.
+- Couldn't make a separate copy of Grove's code to publish from.
+- Published Grove V. Grove's code on this Mac doesn't include the published version yet.
+- Couldn't remove the change: later changes touch the same code.
+
 ## 1. Feeling
 
 Grove should feel like writing in a quiet room with nothing between you and
