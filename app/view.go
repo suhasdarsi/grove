@@ -479,8 +479,11 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, menu func(*ui.Me
 				c.Invalidate()
 			}
 		}
-		content := ui.Row(c.Key("content")).Grow(1).AlignItems(ui.Start)
-		if kind.section == "memory" || trailing != nil {
+		// A live status row keeps its trailing " · 2 min · Stop" beside its words.
+		_, statusLine := parseAgentStatus(b.Content)
+		statusLine = statusLine && trailing != nil
+		content := ui.Row(c.Key("content")).Grow(pick(statusLine, float32(0), 1)).Shrink(pick(statusLine, float32(0), 1)).AlignItems(ui.Start)
+		if kind.section == "memory" || trailing != nil && !statusLine {
 			content.MinWidth(0)
 		}
 		if !editing { // the hover wash eases in; the editing wash is there at once
@@ -565,6 +568,11 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, menu func(*ui.Me
 				})
 			})
 		})
+		if byline != "" && hovered && !editing && trailing == nil {
+			ui.Row(c.Key("row metadata")).MinHeight(lh).AlignItems(ui.Center).Shrink(0).Padding(0, 0, 0, 12).Children(func() {
+				a.agentAuthorHint(c, byline)
+			})
+		}
 		if kind.tag != "" && !editing || trailing != nil {
 			ui.Row(c.Key("row metadata")).Gap(8).MinHeight(lh).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
 				if kind.section == "memory" {
@@ -618,6 +626,9 @@ func (a *app) restText(c *ui.Context, r row, fs, lh float32) {
 		}
 		text, at, clicked := a.linkText(c, "text", occurrence(b, r.projected), runs, fs, lh/fs)
 		text.Grow(1)
+		if run := a.poweredStatusRun(r); run != nil && liveAgentState(run.Job.State) {
+			text.Grow(0).NoWrap() // one line, with " · 2 min · Stop" right after it
+		}
 		if tip := a.turnTooltip(b); tip != "" {
 			text.Tooltip(tip)
 		}

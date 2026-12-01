@@ -271,20 +271,11 @@ func (a *app) agentMentionControls(c *ui.Context, r row) (func(*ui.Menu), func()
 		return menu, trailing
 	}
 	if state, submitted := s.mentionSubmission(r.b.ID); submitted {
-		if run := s.poweredRunAt(r.b.ID); run != nil && (state == "Running" || state == agentWaiting || len(run.Job.NoteWrites) > 0 || len(run.Job.ExternalNotes) > 0 || len(run.Job.Commands) > 0 || run.Job.WebLookups > 0) {
-			return nil, func() {
-				if !r.title && state != "Running" && state != agentWaiting {
-					if a.threadSecondary(c.Key("run changes link"), "Run details").Clicked() {
-						a.focusDaily(r.b.ID)
-						c.Invalidate()
-					}
-				} else {
-					a.agentRunControls(c, run, !r.title)
-				}
-			}
+		if run := s.poweredRunAt(r.b.ID); run != nil && !r.b.Collapsed && len(r.b.Children) > 0 {
+			return nil, nil // the status row, step line and result line under the request say it
 		}
 		switch state {
-		case "Queued", "Running", "Canceling", "Failed", grovePreparing, groveChecking, groveReleaseReady, grovePublishing:
+		case "Queued", "Running", agentWaiting, "Canceling", "Failed", grovePreparing, groveChecking, groveReleaseReady, grovePublishing:
 			handle := "agent" // built-in task or queued hand-off
 			if job != nil && !r.b.Collapsed && a.groveStatusShowing(r.b, job) {
 				return nil, nil // its status row under the request already says it

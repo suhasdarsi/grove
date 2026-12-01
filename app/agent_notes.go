@@ -407,15 +407,7 @@ func (a *app) agentNoteHeader(c *ui.Context, profile agentProfile) {
 	})
 	tsCaption.on(ui.Text(c, a.agentProviderStatus(profile))).TextColor(a.th.text2)
 	if profile.ID != groveAgentID && profile.Engine == codexAgent {
-		ui.Row(c.Key("agent access")).Gap(6).AlignItems(ui.Center).Children(func() {
-			label := profile.Access.display()
-			tsCaption.on(ui.Text(c, "Works on · "+label)).TextColor(a.th.text2).Tooltip(profile.Access.Folder)
-			if a.threadSecondary(c, "Change access").Clicked() {
-				a.navigate(place{agents: true, agentID: profile.ID})
-				a.editAgentProfile(profile)
-				c.Invalidate()
-			}
-		})
+		a.agentNoteAccessLine(c, profile)
 	}
 }
 
@@ -431,6 +423,9 @@ func (a *app) agentOutlineRow(c *ui.Context, row row, chosen bool) {
 		}
 	}
 	menu, action := a.agentMentionControls(c, row)
+	if run := a.poweredStatusRun(row); run != nil && action == nil {
+		action = a.agentStatusTrailing(c, run)
+	}
 	boardAction := a.daily != nil && a.daily.path != "" && attachmentTarget(row)
 	canAttach := boardAction && a.pickAttachments != nil
 	makeTask := boardAction && !isBoardTask(row.b) && strings.TrimSpace(row.b.Content) != "" && agentNoteID(row.p) == "" && !a.agentTurn(row.b)
@@ -457,6 +452,7 @@ func (a *app) agentOutlineRow(c *ui.Context, row row, chosen bool) {
 		return
 	}
 	a.groveBelowRow(c, row)
+	a.agentBelowRow(c, row)
 	if receipt, ok := a.daily.MemoryReceipts[row.b.ID]; ok {
 		a.agentMemoryReceiptView(c, row, receipt)
 	}

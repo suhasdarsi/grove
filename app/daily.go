@@ -160,6 +160,9 @@ type dailyState struct {
 	undoRunUntil                   time.Time
 	agentFolderPicked              chan string
 	folderDraftID                  string
+	folderPickLevel                string
+	stepSaid                       string
+	stepSaidAt                     time.Time
 	questionRef                    ui.Ref
 	focusQuestion                  string
 }

@@ -60,45 +60,44 @@ func (scope *agentAccess) validate() error {
 	return errors.New("The agent's selected folder is unavailable.")
 }
 
+// agentAccessSettings is the first row of Access in Agent settings: the
+// level as a link that opens the "Works on" menu, its caption, and the
+// warning (DESIGN.md 0.17 §1). It is saved with "Save agent".
 func (a *app) agentAccessSettings(c *ui.Context, draft *agentProfile) {
-	tsUI.w(500).on(ui.Text(c, "Works on")).TextColor(a.th.text)
-	settingsTrack(c.Key("computer access"), a.th).Children(func() {
-		for _, choice := range [][2]string{{agentNotesOnly, "Notes only"}, {agentFolder, "One folder"}, {agentThisMac, "This Mac"}} {
-			if a.settingsSegment(c, choice[1], draft.Access.level() == choice[0], 0).Clicked() {
-				draft.Access.Level = choice[0]
-				c.Invalidate()
-			}
-		}
+	th := a.th
+	tsUI.w(500).on(ui.Text(c, "Works on")).TextColor(th.text)
+	scope := draft.Access
+	label := pick(scope.level() == agentFolder && scope.Folder == "", "One folder", scope.display())
+	a.accessValueLink(c, "computer access", label, pick(scope.level() == agentFolder, scope.Folder, ""), func(m *ui.Menu) {
+		a.accessMenu(m, scope, func(next agentAccess) {
+			draft.Access = next
+			c.Invalidate()
+		}, func() { a.startAgentFolderPick(c, draft, agentFolder) })
 	})
-	switch draft.Access.level() {
-	case agentFolder:
-		a.agentFolderInput(c, "Folder path", draft)
-		tsCaption.on(ui.Text(c, "Codex can read files and use the internet. Writes outside the workspace can require your approval.")).TextColor(a.th.text2)
-	case agentThisMac:
-		a.agentFolderInput(c, "Starting folder (optional)", draft)
-		tsCaption.on(ui.Text(c, "Codex can read and change files and run commands anywhere your account can, without asking.")).TextColor(a.th.text2)
+	tsCaption.on(ui.Text(c, accessCaption(scope))).TextColor(th.text2)
+	if warning := accessWarning(scope); warning != "" {
+		tsCaption.on(ui.Text(c, warning)).TextColor(th.text2)
 	}
-	if r := a.daily.Records[a.daily.active]; r != nil && r.Job.Access != nil &&
-		authorOfReply(r, r.Job).ProfileID == draft.ID {
-		tsCaption.on(ui.Text(c, "This run keeps its current access. Your changes apply to the next run.")).TextColor(a.th.text2)
+	switch {
+	case a.pickProject == nil && scope.level() == agentFolder:
+		a.sourceInput(c, "Folder path", &draft.Access.Folder)
+	case a.pickProject == nil && scope.level() == agentThisMac:
+		a.sourceInput(c, "Starts in (optional)", &draft.Access.Folder)
+	case scope.level() == agentThisMac:
+		ui.Row(c.Key("starts in")).Gap(6).AlignItems(ui.Baseline).Children(func() {
+			start := pick(scope.Folder == "", "your home folder", filepath.Base(scope.Folder))
+			tsCaption.on(ui.Text(c, "Starts in "+start)).TextColor(th.text2).Tooltip(scope.Folder)
+			groveDot(c, th)
+			if _, clicked := a.groveLink(c, "choose start folder", pick(scope.Folder == "", "Choose a folder…", "Change"), th.link, 500); clicked {
+				a.startAgentFolderPick(c, draft, agentThisMac)
+			}
+		})
 	}
+	a.accessChangedDuringRun(c, draft.ID)
 }
 
-func (a *app) agentFolderInput(c *ui.Context, label string, draft *agentProfile) {
-	a.sourceInput(c, label, &draft.Access.Folder)
-	s := a.daily
-	if a.pickProject == nil || s.agentFolderPicked != nil {
-		return
-	}
-	if a.threadSecondary(c, "Choose folder…").Clicked() {
-		from, choose := draft.Access.Folder, a.pickProject
-		done := make(chan string, 1)
-		s.agentFolderPicked, s.folderDraftID = done, draft.ID
-		go func() { done <- choose(from) }()
-		c.After(100 * time.Millisecond)
-	}
-}
-
+// pollAgentFolder takes the folder the system chooser returned. A cancel
+// keeps the level and folder the agent had.
 func (a *app) pollAgentFolder(c *ui.Context) {
 	s := a.daily
 	if s.agentFolderPicked == nil {
@@ -107,9 +106,10 @@ func (a *app) pollAgentFolder(c *ui.Context) {
 	select {
 	case folder := <-s.agentFolderPicked:
 		s.agentFolderPicked = nil
-		if folder != "" && s.agentDraft.ID == s.folderDraftID && s.agentDraft.Engine == codexAgent && s.agentDraft.Access.level() != agentNotesOnly {
-			s.agentDraft.Access.Folder = folder
+		if folder != "" && s.agentDraft.ID == s.folderDraftID && s.agentDraft.Engine == codexAgent {
+			s.agentDraft.Access = agentAccess{Level: pick(s.folderPickLevel == "", agentFolder, s.folderPickLevel), Folder: folder}
 		}
+		s.folderPickLevel = ""
 	default:
 		c.After(100 * time.Millisecond)
 	}
