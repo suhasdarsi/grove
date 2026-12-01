@@ -436,7 +436,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, menu func(*ui.Me
 				p.Fill(ui.Rect{X: x - 0.5, Y: rc.Y, W: 1, H: mid - rc.Y - 5}, guide, 0)
 			}
 		}
-		if r.open {
+		if r.open && !r.agentTurn {
 			x := rc.X + a.bulletAt(r.depth)
 			p.Fill(ui.Rect{X: x - 0.5, Y: mid + 6, W: 1, H: rc.Y + rc.H - mid - 6}, guide, 0)
 		}
@@ -1045,14 +1045,8 @@ func (a *app) noteRuns(b *core.Block) []run {
 	if a.daily == nil || len(runs) == 0 || runs[0].src0 != 0 || runs[0].kind != tokPlain {
 		return runs
 	}
-	handle, _ := namedAgentMention(b.Content)
-	_, registered := a.daily.agentByHandle(handle)
-	legacy := strings.HasPrefix(b.Content, "@agent") && handle == ""
-	if legacy {
-		_, legacy = agentInstruction(b.Content)
-		handle = "agent"
-	}
-	if !registered && !legacy {
+	handle := a.requestHandle(b.Content)
+	if handle == "" {
 		return runs
 	}
 	raw := runs[0].span.Text
@@ -1063,10 +1057,11 @@ func (a *app) noteRuns(b *core.Block) []run {
 	mention := runs[0]
 	mention.span.Text, mention.span.Color, mention.span.Weight, mention.src1 = raw[:width], a.th.link, 500, width
 	mention.kind, mention.target = tokAgent, handle
+	label := run{span: ui.Span{Text: "To ", Color: a.th.text2, Weight: 500}}
 	if len(raw) == width {
 		runs[0] = mention
-		return runs
+		return append([]run{label}, runs...)
 	}
 	runs[0].span.Text, runs[0].src0 = raw[width:], width
-	return append([]run{mention}, runs...)
+	return append([]run{label, mention}, runs...)
 }

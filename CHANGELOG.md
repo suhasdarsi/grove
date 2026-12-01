@@ -6,6 +6,9 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
+- Agent requests and replies share an outline level, with distinct
+  **To** and **Reply** labels.
+
 - Agent mentions turn their parent block into a checkable objective.
   Checking it off keeps a short outcome at the bottom of the source
   outline and archives the branch in a linked work note. A new mention in

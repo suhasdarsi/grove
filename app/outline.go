@@ -41,6 +41,7 @@ type row struct {
 	projected   bool       // a carried occurrence, outside the editable row index
 	queryBranch bool       // this row owns live Supertag results
 	queryResult bool       // a projected result opens its original block
+	agentTurn   bool       // a conversational row whose continuations align beside it
 }
 
 // font is the size and line height a row's text is drawn at: 15 in the
@@ -659,7 +660,7 @@ func (a *app) flatten() {
 			}
 		}
 	}
-	var walk func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8)
+	var walk func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8, parentTurn bool)
 	appendQuery := func(block *core.Block, q supertagQuery, entries []taggedBlock, depth int) {
 		if !q.valid {
 			a.items = append(a.items, item{kind: itemQueryError, query: block, projection: row{depth: depth}})
@@ -676,20 +677,26 @@ func (a *app) flatten() {
 			a.items = append(a.items, a.queryResultItem(block, entry, depth))
 		}
 	}
-	walk = func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8) {
+	walk = func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8, parentTurn bool) {
 		hasCarry := parent != nil && parent == parentBlock
 		for i, b := range bs {
 			if _, dup := a.rowOf[b]; b.Pre || dup {
 				continue
 			}
-			own, desc := guides(prefix, depth, i == len(bs)-1 && !hasCarry)
+			turn := a.agentTurn(b)
+			rowDepth, rowPrefix := depth, prefix
+			if parentTurn && depth > 0 && (turn || b.Content == "" && len(b.Properties) == 0) {
+				rowDepth--
+				rowPrefix = prefix[:min(len(prefix), max(0, rowDepth-1))]
+			}
+			own, desc := guides(rowPrefix, rowDepth, i == len(bs)-1 && !hasCarry)
 			carryParent := b == parentBlock
 			query, branch := parseSupertagQuery(b.Content)
 			open := (len(b.Children) > 0 || carryParent || branch) && (!b.Collapsed || b == a.zoom)
 			a.rowOf[b] = len(a.rows)
 			a.items = append(a.items, item{kind: itemRow, p: pg, row: len(a.rows)})
-			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs,
-				carryParent: carryParent, queryBranch: branch})
+			a.rows = append(a.rows, row{b: b, depth: rowDepth, parent: parent, guides: own, open: open, p: pg, ref: inRefs,
+				carryParent: carryParent, queryBranch: branch, agentTurn: turn})
 			if open {
 				children := b.Children
 				var entries []taggedBlock
@@ -708,9 +715,9 @@ func (a *app) flatten() {
 						return tagged != 0 && !matches[child]
 					})
 				}
-				walk(children, b, depth+1, desc)
+				walk(children, b, rowDepth+1, desc, turn)
 				if branch {
-					appendQuery(b, query, entries, depth+1)
+					appendQuery(b, query, entries, rowDepth+1)
 				}
 			}
 		}
@@ -723,7 +730,7 @@ func (a *app) flatten() {
 	page := func(p *pageState, bs []*core.Block) {
 		pg = p
 		n := len(a.rows)
-		walk(bs, nil, 0, nil)
+		walk(bs, nil, 0, nil, false)
 		if len(a.rows) == n {
 			a.items = append(a.items, item{kind: itemEmpty, p: p})
 		}
@@ -735,7 +742,7 @@ func (a *app) flatten() {
 		a.rowOf[a.zoom] = len(a.rows)
 		a.items = append(a.items, item{kind: itemRow, p: pg, row: len(a.rows)})
 		a.rows = append(a.rows, row{b: a.zoom, p: pg, title: true})
-		walk(a.zoom.Children, a.zoom, 0, nil) // a leaf: Enter in the title adds its first child
+		walk(a.zoom.Children, a.zoom, 0, nil, false) // a leaf: Enter in the title adds its first child
 		if query, branch := parseSupertagQuery(a.zoom.Content); branch {
 			appendQuery(a.zoom, query, a.querySupertags(query), 0)
 		}
@@ -751,7 +758,7 @@ func (a *app) flatten() {
 			a.references(d, loaded, func(_ int, g refGroup) {
 				a.items = append(a.items, item{kind: itemRefPage, p: g.p})
 				pg = g.p
-				walk(g.blocks, nil, 0, nil)
+				walk(g.blocks, nil, 0, nil, false)
 			})
 			inRefs = false
 		}
@@ -762,7 +769,7 @@ func (a *app) flatten() {
 		a.references(a.shown, nil, func(section int, g refGroup) {
 			a.items = append(a.items, item{kind: itemRefPage, p: g.p, row: section})
 			pg = g.p
-			walk(g.blocks, nil, 0, nil)
+			walk(g.blocks, nil, 0, nil, false)
 		})
 	}
 	a.rowsGraph = a.g.gen

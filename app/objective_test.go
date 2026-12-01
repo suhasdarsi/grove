@@ -90,6 +90,14 @@ func TestObjectiveArchivesAndReopensFromItsWorkNote(t *testing.T) {
 	if property(origin, objectiveProperty) != objectiveDoing {
 		t.Fatal("the fresh mention did not reopen the original objective")
 	}
+	_, followReply := a.g.block(importedID("reply:" + next.Job.ID))
+	h.shown("To @builder Verify Teal survives restart", "Reply · @builder:")
+	for _, turn := range []*core.Block{reply, follow, followReply} {
+		ri, ok := a.rowOf[turn]
+		if !ok || a.rows[ri].depth != a.rows[a.rowOf[reply]].depth {
+			t.Fatal("the request and reply should be shown at the same outline level")
+		}
+	}
 	h.click("Complete objective")
 	h.tt.Frame()
 	if again, b := a.g.block(workRecordID(agentTestAnchor)); again != work || b == nil || !strings.Contains(string(core.Serialize(again.doc)), follow.Content) {

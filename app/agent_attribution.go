@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"grove/core"
 )
 
 // Attribution comes from Grove's saved run records, keyed by the generated
@@ -91,6 +92,36 @@ func (author replyAuthor) legacyPrefix() string {
 	return author.LegacyLabel + ": "
 }
 
+func (author replyAuthor) sourcePrefix(content string) string {
+	for _, prefix := range []string{author.prefix(author.Handle), author.legacyPrefix()} {
+		if prefix != "" && strings.HasPrefix(content, prefix) {
+			return prefix
+		}
+	}
+	return ""
+}
+
+func (a *app) agentTurn(b *core.Block) bool {
+	if a.daily == nil {
+		return false
+	}
+	if author, ok := a.daily.ReplyAuthors[b.ID]; ok && author.sourcePrefix(b.Content) != "" {
+		return true
+	}
+	return a.requestHandle(b.Content) != ""
+}
+
+func (a *app) requestHandle(content string) string {
+	if !strings.HasPrefix(content, "@") {
+		return ""
+	}
+	handle, _ := agentMention(content)
+	if _, ok := a.daily.agentByHandle(handle); ok {
+		return handle
+	}
+	return ""
+}
+
 // Render the current handle while editing and saving the original text.
 // Body run offsets still point into that text, even after a handle rename.
 func (a *app) attributedReplyRuns(id, content string) []run {
@@ -103,18 +134,13 @@ func (a *app) attributedReplyRuns(id, content string) []run {
 		return nil
 	}
 	prefix := author.prefix(handle)
-	for _, old := range []string{author.prefix(author.Handle), author.legacyPrefix()} {
-		if old == "" {
-			continue
-		}
-		body, ok := strings.CutPrefix(content, old)
-		if !ok {
-			continue
-		}
+	if old := author.sourcePrefix(content); old != "" {
+		body := content[len(old):]
 		start := len(prefix) // display prefixes are ASCII
 		oldEnd := runeLen(old)
 		runs := restRuns(prefix+body, a.th, a.g.resolve, a.g.supertagChip)
-		out := []run{{span: ui.Span{Text: prefix, Color: a.th.link, Weight: 500}, src1: oldEnd}}
+		out := []run{{span: ui.Span{Text: "Reply · ", Color: a.th.text2, Weight: 500}},
+			{span: ui.Span{Text: prefix, Color: a.th.tagTeal, Weight: 500}, src1: oldEnd}}
 		for _, r := range runs {
 			if r.src1 <= start {
 				continue

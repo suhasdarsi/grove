@@ -86,7 +86,7 @@ func TestSavedTaskMentionRunsExplicitlyAndQueuesOnce(t *testing.T) {
 		t.Fatal("opening the saved mention submitted it")
 	}
 	s.planning = make(chan codexResult)
-	if err := h.tt.RightClick(prompt); err != nil {
+	if err := h.tt.RightClick("To " + prompt); err != nil {
 		t.Fatal(err)
 	}
 	h.chooseMenu("Send to @agent")
@@ -155,11 +155,11 @@ func TestRunSavedAgentMentionExplainsInvalidRows(t *testing.T) {
 	h := dailyHarness(t, map[string]string{"pages/Example.md": "- @agent Top level\n- Draft\n  - @missing An unknown agent\n"})
 	h.a.show(place{p: h.a.g.find("Example")})
 	h.tt.Frame()
-	for _, tc := range []struct{ text, notice string }{
-		{"@agent Top level", "Put the agent mention in a child block under the note or task it should use."},
-		{"@missing An unknown agent", "No agent named @missing. Check the handle in Agents."},
+	for _, tc := range []struct{ text, shown, notice string }{
+		{"@agent Top level", "To @agent Top level", "Put the agent mention in a child block under the note or task it should use."},
+		{"@missing An unknown agent", "@missing An unknown agent", "No agent named @missing. Check the handle in Agents."},
 	} {
-		if err := h.tt.RightClick(tc.text); err != nil {
+		if err := h.tt.RightClick(tc.shown); err != nil {
 			t.Fatal(err)
 		}
 		handle, _ := agentMention(tc.text)
