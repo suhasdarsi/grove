@@ -81,8 +81,21 @@ func TestDailyCaptureSurvivesRefreshRestartAndRollover(t *testing.T) {
 	}
 	imported := importedID("meeting:4")
 	p, b := h.a.g.block(imported)
-	if b == nil || p.date() != todayDaily || property(b, "source") != "https://example.org/notes" {
-		t.Fatal("missing imported task or source")
+	if b == nil || p.date() != todayDaily {
+		t.Fatal("missing imported task")
+	}
+	for i, line := range []string{"Captured: " + todayDaily, "Due: " + todayDaily, "Source: https://example.org/notes"} {
+		if i >= len(b.Children) || b.Children[i].Content != line {
+			t.Fatalf("missing task child %q", line)
+		}
+	}
+	for _, key := range []string{"captured", "due", "source"} {
+		if property(b, key) != "" {
+			t.Fatalf("found legacy property %q on new import", key)
+		}
+	}
+	if taskField(b, taskSource, "source") != "https://example.org/notes" {
+		t.Fatal("source child did not resolve")
 	}
 	h.a.startDaily(imported, "", "")
 	if s.Records[imported].Job != nil {
@@ -112,6 +125,36 @@ func TestDailyCaptureSurvivesRefreshRestartAndRollover(t *testing.T) {
 	day, _ := restarted.g.block(imported)
 	if text := string(core.Serialize(day.doc)); strings.Count(text, "Local edit") != 1 || strings.Contains(text, "Publish the attached") || !strings.HasPrefix(text, "- Manual journal opener") {
 		t.Fatalf("local edits not preserved: %q", text)
+	}
+}
+
+func TestDailyConvertsExistingImportedTaskFields(t *testing.T) {
+	id := importedID("legacy:1")
+	h := dailyHarness(t, map[string]string{
+		"journals/2026_11_30.md": "- TODO Legacy import\n  id:: " + id + "\n  grove-source-id:: " + id + "\n" +
+			"  captured:: 2026-11-30\n  due:: 2026-12-01\n  source:: https://example.org/notes\n  custom:: keep\n" +
+			"  - My notes\n  - Due: 2026-12-01\n",
+	})
+	h.a.refreshDaily(todayDaily, true)
+	p, b := h.a.g.block(id)
+	if b == nil || len(h.a.daily.items) != 1 || h.a.daily.items[0].Due != todayDaily {
+		t.Fatal("converted task stopped carrying forward")
+	}
+	if property(b, "custom") != "keep" || taskField(b, taskSource, "source") != "https://example.org/notes" {
+		t.Fatal("conversion lost the source or an unrelated property")
+	}
+	h.a.daily.force = true
+	h.a.refreshDaily(todayDaily, true)
+	text := string(core.Serialize(p.doc))
+	for _, line := range []string{"  - My notes", "  - Due: " + todayDaily, "  - Captured: 2026-11-30", "  - Source: https://example.org/notes"} {
+		if strings.Count(text, "\n"+line+"\n") != 1 {
+			t.Fatalf("want one occurrence of %q in %s", line, text)
+		}
+	}
+	for _, key := range []string{"captured", "due", "source"} {
+		if property(b, key) != "" {
+			t.Fatalf("legacy property %q survived conversion", key)
+		}
 	}
 }
 

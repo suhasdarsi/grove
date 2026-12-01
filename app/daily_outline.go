@@ -87,7 +87,7 @@ func (a *app) dailyMenu(c *ui.Context, closeMenu func()) {
 		return
 	}
 	id := root.ID
-	if source := property(root, "source"); source != "" && a.openDailyURL != nil {
+	if source := taskField(root, taskSource, "source"); source != "" && a.openDailyURL != nil {
 		u, err := url.Parse(source)
 		if err == nil && u.Host != "" && u.User == nil && (u.Scheme == "https" || u.Scheme == "http") {
 			add("task source", "link", "Open task source", func() { a.openDailyURL(source) })

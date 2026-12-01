@@ -7,12 +7,12 @@ under a regular `[[Action Item]]` outline block, with their nested notes.
 Their checkbox changes the original task and supports Undo. Click a carried
 row or its bullet to edit the task in the focused outline. Today uses the computer's local date.
 
-Use ordinary Markdown block properties for dates, with the ISO form
+Use ordinary child bullets for dates, with the ISO form
 YYYY-MM-DD. For example:
 
     - TODO Draft the meeting agenda
-      due:: 2026-12-03
-      captured:: 2026-12-01
+      - Due: 2026-12-03
+      - Captured: 2026-12-01
 
 TODO, DOING, NOW, LATER, and WAITING are open. DONE and CANCELED stop
 carryover. Capture alone shows a task on its capture date. Add a due date
@@ -41,7 +41,9 @@ and HTTP(S) source URL are optional.
 The file must be a regular JSON file under 1 MiB and IDs must be unique
 within it. Status accepts open or done. Grove imports new open items into
 the journal of their captured date, including older items discovered later.
-A repeated ID preserves the local copy and its progress. Removing the feed
+A source URL appears in a `Source:` child bullet. **Open task source** in
+the focused task's More menu opens the URL. A repeated ID preserves the
+local copy and its progress. Removing the feed
 stops further imports. It leaves already captured tasks in the graph.
 
 ## Suggestions and review
@@ -95,7 +97,7 @@ path. External sends, publishes, and writes require manual action.
 The graph's local action state, reply records and feed preferences are under
 Grove's user configuration directory, keyed by the graph's resolved path.
 Provider thread and turn IDs stay there. The Markdown contains regular
-blocks, stable block IDs, date and source properties, and drafted text.
+blocks, stable block IDs, and drafted text.
 Moving the graph to a different path starts a separate local action record.
 
 The bridge uses local CLI sign-in for this prototype. Public plan-backed

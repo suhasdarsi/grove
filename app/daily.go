@@ -20,6 +20,12 @@ import (
 
 const dayLayout = "2006-01-02"
 
+const (
+	taskCaptured = "Captured: "
+	taskDue      = "Due: "
+	taskSource   = "Source: "
+)
+
 type feedItem struct {
 	ID       string
 	Title    string
@@ -142,6 +148,57 @@ func property(b *core.Block, key string) string {
 	return ""
 }
 
+func taskField(b *core.Block, prefix, legacyKey string) string {
+	for _, child := range b.Children {
+		if value, ok := strings.CutPrefix(firstLine(child.Content), prefix); ok {
+			return strings.TrimSpace(value)
+		}
+	}
+	return property(b, legacyKey)
+}
+
+// Convert only tasks marked by the old importer. Other block properties are user data.
+func convertImportedTaskFields(doc *core.Document, b *core.Block) bool {
+	if property(b, "grove-source-id") == "" {
+		return false
+	}
+	var ops []core.Op
+	var lines []string
+	for i, kv := range b.Properties {
+		var prefix string
+		switch kv[0] {
+		case "captured":
+			prefix = taskCaptured
+		case "due":
+			prefix = taskDue
+		case "source":
+			prefix = taskSource
+		default:
+			continue
+		}
+		line := prefix + kv[1]
+		if !slices.Contains(lines, line) && !slices.ContainsFunc(b.Children, func(child *core.Block) bool { return child.Content == line }) {
+			lines = append(lines, line)
+		}
+		ops = append(ops, core.Op{Op: "set_property", Offset: i})
+	}
+	if len(ops) == 0 {
+		return false
+	}
+	path := doc.PathOf(b)
+	for i := range ops {
+		ops[i].At = path
+	}
+	slices.Reverse(ops)
+	if err := core.ApplyOps(doc, ops); err != nil {
+		return false
+	}
+	for _, line := range lines {
+		core.AppendBlock(doc, b, line)
+	}
+	return true
+}
+
 func validDate(day string) bool {
 	_, err := time.Parse(dayLayout, day)
 	return err == nil
@@ -159,7 +216,7 @@ func taskEligible(p *pageState, b *core.Block, day string) bool {
 	if !taskOpen(b) {
 		return false
 	}
-	due, capture := property(b, "due"), property(b, "captured")
+	due, capture := taskField(b, taskDue, "due"), taskField(b, taskCaptured, "captured")
 	if capture == "" {
 		capture = p.date()
 	}
@@ -353,14 +410,14 @@ func (a *app) importDaily(day string, items []feedItem) {
 			// This is the empty, unwritten placeholder created by graph.page.
 			_ = core.ApplyOps(p.doc, []core.Op{{Op: "delete", At: []int{0}}})
 		}
-		props := [][2]string{{"id", id}, {"captured", it.Captured}, {"grove-source-id", id}}
+		b := core.AppendBlock(p.doc, nil, "TODO "+it.Title, [2]string{"id", id}, [2]string{"grove-source-id", id})
+		core.AppendBlock(p.doc, b, taskCaptured+it.Captured)
 		if it.Due != "" {
-			props = append(props, [2]string{"due", it.Due})
+			core.AppendBlock(p.doc, b, taskDue+it.Due)
 		}
 		if it.URL != "" {
-			props = append(props, [2]string{"source", it.URL})
+			core.AppendBlock(p.doc, b, taskSource+it.URL)
 		}
-		core.AppendBlock(p.doc, nil, "TODO "+it.Title, props...)
 		a.dailyEdit(p)
 		if err := a.dailySave(p); err != nil {
 			s.feedError = "Could not save imported tasks."
@@ -400,8 +457,11 @@ func (a *app) refreshDaily(day string, checkFeed bool) {
 	}
 	seen := map[string]bool{}
 	for _, p := range pages {
-		addedID := false
+		changed := false
 		walk(p.doc.Blocks, func(b *core.Block) {
+			if convertImportedTaskFields(p.doc, b) {
+				changed = true
+			}
 			if !taskEligible(p, b, day) {
 				return
 			}
@@ -409,7 +469,7 @@ func (a *app) refreshDaily(day string, checkFeed bool) {
 				if _, err := core.EnsureID(p.doc, p.doc.PathOf(b), newUUID); err != nil {
 					return
 				}
-				addedID = true
+				changed = true
 			}
 			id := b.ID
 			if seen[id] {
@@ -420,11 +480,11 @@ func (a *app) refreshDaily(day string, checkFeed bool) {
 			imported := s.Imported[id] || property(b, "grove-source-id") != ""
 			group, plan := classifyTask(title, imported)
 			hash := fmt.Sprintf("%x", sha256.Sum256([]byte(taskContext(b))))
-			task := dailyTask{ID: id, Title: title, Due: property(b, "due"), Urgency: b.Priority, Imported: imported, Group: group, Plan: plan, Hash: hash}
+			task := dailyTask{ID: id, Title: title, Due: taskField(b, taskDue, "due"), Urgency: b.Priority, Imported: imported, Group: group, Plan: plan, Hash: hash}
 			s.applyPlan(&task)
 			s.items = append(s.items, task)
 		})
-		if addedID {
+		if changed {
 			a.dailyEdit(p)
 		}
 	}
