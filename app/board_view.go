@@ -14,7 +14,7 @@ const taskReopened = "grove-task-reopened"
 type taskBoardView struct {
 	search, status, agent, source, selected string
 	reason, dependencySearch                string
-	newTitle, newPage                       string
+	newTitle                                string
 	creating, needsYou, taskSettings        bool
 	lanes                                   [len(boardLaneNames)]ui.ListState
 	scroll                                  ui.ScrollState
@@ -261,9 +261,6 @@ func (a *app) boardNewTaskButton(c *ui.Context) {
 	board := &a.taskBoard
 	if a.daily != nil && a.daily.path != "" && a.settingsPrimary(c, "new task", "New task", true).Clicked() {
 		board.creating = !board.creating
-		if board.newPage == "" && a.shown != nil {
-			board.newPage = a.shown.name
-		}
 	}
 }
 
@@ -278,17 +275,9 @@ func (a *app) boardCreateView(c *ui.Context) {
 				if title == "" {
 					return
 				}
-				name := strings.TrimSpace(board.newPage)
-				if name == "" {
-					name = a.g.dayName(a.clock().Format(dayLayout))
-				}
-				p := a.g.page(name)
+				p := a.g.page(a.dayName(a.clock()))
 				if err := a.open(p); err != nil {
 					a.notice = err.Error()
-					return
-				}
-				if agentNoteID(p) != "" {
-					a.notice = "Choose a source page outside the Agents directory."
 					return
 				}
 				before := p.doc.Clone()
@@ -313,8 +302,6 @@ func (a *app) boardCreateView(c *ui.Context) {
 				board.search, board.status, board.agent, board.source = "", "", "", ""
 			}
 		})
-		ui.TextInputBase(c.Key("task page"), &board.newPage).Label("Source page").Placeholder("Page name (defaults to Today)").
-			Padding(7).TextColor(th.text).PlaceholderColor(th.text2).Border(1, th.taskRim).Radius(6)
 	})
 }
 

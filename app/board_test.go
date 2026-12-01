@@ -255,3 +255,35 @@ func TestBoardTaskPaneContinuesAnArchivedAgentThread(t *testing.T) {
 	}
 	h.shown("To @agent Tighten the release summary", "Reply · @agent: thread-1, turn 2, model")
 }
+
+func TestBoardNewTaskIsSavedToTodayFromAnotherPage(t *testing.T) {
+	h := dailyHarness(t, map[string]string{
+		"pages/Grove.md":         "- Keep this on the project page\n",
+		"journals/2026_12_01.md": "- Existing plan for today\n",
+	})
+	a := h.a
+	p := a.g.find("Grove")
+	a.show(place{p: p})
+	h.tt.Frame()
+	h.click("Board")
+	h.tt.Frame()
+	h.click("New task")
+	h.tt.Frame()
+	h.click("Task title")
+	h.tt.Type("Draft the outline")
+	h.click("Create task")
+	h.tt.Advance(250 * time.Millisecond)
+
+	page, task := loadGraph(a.dir).block(a.taskBoard.selected)
+	if page == nil || task == nil || page.date() != todayDaily ||
+		task.Content != "Draft the outline" || property(task, objectiveProperty) != objectiveDoing ||
+		len(page.doc.Blocks) != 2 || page.doc.Blocks[0].Content != "Existing plan for today" || page.doc.Blocks[1] != task {
+		t.Fatal("the task was not appended and saved to today's journal")
+	}
+	if len(p.doc.Blocks) != 1 || p.doc.Blocks[0].Content != "Keep this on the project page" {
+		t.Fatal("a Board task was written to the last open page")
+	}
+	if !a.boardView || len(a.pane) != 1 || a.pane[0].p.date() != todayDaily {
+		t.Fatal("the Board should open the new task from Today in the sidebar")
+	}
+}

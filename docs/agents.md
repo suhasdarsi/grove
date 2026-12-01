@@ -93,7 +93,7 @@ For Claude, create a workspace-scoped developer API key in Claude Console. Set i
 Open **Board** in the sidebar to see tasks from your notes and journals in
 status columns. Switch to **Needs you** for agent results ready for review
 and failed runs. Search **All tasks** by title, page, agent handle, or Supertag.
-Use **New task** to add an item to a source page, or **Make task** on an
+Use **New task** to add an item to Today’s journal, or **Make task** on an
 existing outline block.
 
 Select a task to open its editable outline beside the Board. Use the usual
