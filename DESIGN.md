@@ -194,7 +194,7 @@ break it. The whole app draws only these:
 | Body | 15/24 | 400 | block text, the search field |
 | Code | 15/24 | 400 | inline and fenced code: body size, `text/primary`, on a chip (light `#F8F8F8` with a `#E2E3E3` rim, dark `#262626` with a `#3A3A3C` rim, radius 3) so that colour is not the only signal |
 | UI | 13/18 | 400 | sidebar, menus, breadcrumb, properties, palette rows, reference page names |
-| Caption | 13/18 | 500, `text/tertiary` | section labels, counts: the UI size, told apart by weight and tint |
+| Caption | 13/18 | 500, `text/secondary` (0.13: no word uses `text/tertiary`) | section labels, counts: the UI size, told apart by weight and tint |
 
 So: 24, 18, 15, 13 (reviewed by Lens, who merged the 12 caption into 13).
 Nothing draws at 34, 21, 19, 14 or 12. A heading block has 16 above it and 4
@@ -307,6 +307,75 @@ Contrast (WCAG 2.x, AA: 4.5 text, 3.0 large text and non-text). Text is measured
 - Light: accent `#3A85F7` (2.46 on note), tag `#008658` (3.18), doing `#D97C00` (2.12), canceled `#CB0424` (4.04).
 - Dark: canceled `#E24C5E` (4.31).
 - This round, on real backgrounds: light link `#105592` (4.45 on selected block), light doing `#814800` (4.26), light canceled `#B0031F` (4.23); dark link `#5B9BD9` (3.98 on chosen palette row), dark canceled as text (3.73), dark accent as match text (3.28), dark highlight `#4A3F00` (secondary text 4.07 on it).
+
+### 0.14 Revision 2.6 (2026-12-01): Board, objectives, agent turns and tag colours. Designed by Lens, rulings by the owner. Wins over everything above where they differ.
+
+This describes what the code draws. Where it differs from an earlier section, this wins.
+
+**Reference.** The Board layout comes from the **Dream inbox, frame at 0.34s**: a flat, ranked inbox list. The empty-state frame of the same recording is a secondary reference, used only for the empty Needs you state.
+
+What was taken from it:
+- **Flat rows on the page surface (Needs you only).** Needs you has no cards and no lane backgrounds. Rows are 40pt tall, split by a hairline `divider`, with a `hover` wash and radius 6 on hover. All tasks keeps its lanes and cards (below).
+- **An unread dot.** A 6pt `accent` dot at the start of a row the person has not opened yet. Opening the task clears it.
+- **The source first.** UI 13 in `text/secondary`, 150pt wide, hidden below 760pt of Board width.
+- **A bold title, then a muted preview on the same line.** The title is UI at 600 in `text/primary`. The preview is `text/secondary`: the task's reason, or else the first line of the agent's latest reply.
+- **A right-aligned trailing column** holding the status word in its status colour.
+- **Tabs with counts.** "Needs you" and "All tasks" are UI 13, 600 when active, with a 2pt `accent` underline. Counts are plain caption numbers in `text/secondary`, not pills.
+- **A quiet outlined button at top right.** "New task" has a 1pt `taskRim` outline, radius 6, a hover wash and a plus icon.
+- **Filters at the right end of the tab row.** A pill search ("Find tasks", 180pt, radius 14) and menu buttons: All pages (only with more than one source), All statuses and All agents. They show on All tasks only. While the task pane is open they move to their own line under the tabs, so they never run past the Board's edge.
+
+What was left out on purpose:
+- Dream's fonts, colours, icons and illustration. The Board uses Paper Mono (0.11), the Stone and Graphite tokens (0.13) and Grove's own icons.
+- The priority bars and timestamps from the reference rows. Grove tasks have neither as a first-class field.
+- The reference's single list for everything. **All tasks keeps the four lanes** (To do, In progress, Needs attention, Done).
+
+**Buttons.** Nothing on the Board or in its task pane is a solid button. Every Board button is the New task style: 1pt `taskRim` outline, radius 6, 30pt tall, `hover` wash, label UI at 500 in `text/primary`.
+
+**Structure.**
+- **The Board opens on Needs you.** It lists the tasks waiting on the person, Run failed first and then Ready for review. When the list is empty it says "Nothing needs you" and shows the one-line new-task row.
+- **New task is a single line.** A hairline row with a plus icon and the placeholder "New task — type a title and press Enter". Enter creates the task, switches to All tasks and selects it. Escape cancels.
+- **All tasks cards.** Each lane is at least 216pt wide; below that the lanes scroll sideways instead of squeezing the cards. A card is a `raised` box, radius 6, 1pt `divider` rim (`taskRim` on hover, `accent` when selected), 9pt padding, 5pt gaps. Top to bottom:
+  - the title, UI at 600 in `text/primary`, up to 3 lines;
+  - the source page, caption in `text/secondary`, one line;
+  - a row with the status chip (the status word from the one vocabulary below, in its status colour on that colour at 9%, radius 4) and the assignee handle in `text/secondary`;
+  - an optional detail line, caption in `text/secondary`, up to 2 lines;
+  - labels, if any, as `#label` in `tag`, one line.
+- **The task pane header**, left to right: a caption `<status> · from <page>` (up to 2 lines); a `···` menu with Open in outline, Open work note, a separator and a Task settings toggle; one `×` labelled "Close task details".
+- **Under the header**, one outlined action fits the state: Complete task, Reopen task or Release claim. It is the only action visible.
+- **Task settings** is a compact bordered section (radius 6) behind the `···` toggle: the agent assignee menu, Start or Queue, and the hold and cancel controls. Their reasons are optional.
+
+**The right sidebar (ruling on 5 and 0.12).** A pane stack that holds only a Board task has no "Close sidebar" bar; its header `×` is the one close control. Any other stack keeps the bar as in section 5.
+
+**One status vocabulary.** The Board and its pane use these words, defined in one place (`board_status.go`), and no others: To do · Queued · Waiting · Running · In progress · On hold · Ready for review · Run failed · Done · Canceled. Run failed uses `canceledText`; Ready for review, In progress and On hold use `doing`; Done uses `tag`; the rest use `text/secondary`. The pane, the cards, the inbox rows and the status filter use the same word for the same state.
+
+**Objectives.**
+- **A completed objective's outcome** is a sentence followed by a link to its work note: "Completed. Add Teal to Supertags — Work".
+- **Links (ruling on 3).** The outcome line under a completed objective draws its work-note link without brackets at rest; the brackets show while editing. The saved Markdown keeps `[[…]]`. This is the only exception to section 3.
+- **Work notes** (pages whose first block carries `grove-work-origin`) are left out of the sidebar's All pages list. A page only named like one (ending in " — Work") is listed as usual. Work notes stay reachable from the objective's checked box ("Open completed work"), the task pane's `···` → Open work note, the link itself, and search.
+
+**Agent turns.**
+- **The request** reads as the person wrote it: an `@handle` in `link` at 500, then the text. No "To" label.
+- **The reply** starts with `@handle:` in `link` at 500, then the reply. No "Reply ·" label.
+- **The status row** is led by the handle, as in `@builder · Running`. The state is in `text/secondary`; an error is appended after ` — `.
+- **Usage is a tooltip.** "Used: …" no longer shows inline; it is the tooltip of the status row and of its reply.
+- **A finished turn shows no status row.** When the status is Ready with no error and no children, the row is hidden at render time. The saved `Grove status: Ready` line is unchanged.
+- **Enter that sends a mention** keeps the caret in the request and leaves no empty bullet under it.
+- **The memory receipt caption** is just the message, without the "Grove status:" prefix.
+
+**Supertag colours.** Six named colours, in this order: teal, blue, purple, rose, amber and slate. Every pair (text on fill) is 6:1 or better.
+
+| Name | Light text / fill | Dark text / fill |
+|---|---|---|
+| teal | `#005C56` / `#CEE8E4` | `#65DCD0` / `#193D3B` |
+| blue | `#1A4F8B` / `#D6E3F3` | `#8DB8EE` / `#1C2E45` |
+| purple | `#5B3A8C` / `#E4DCF0` | `#C3A8EE` / `#2E2440` |
+| rose | `#8C2341` / `#F3D9E0` | `#F09AB2` / `#42202B` |
+| amber | `#6B4500` / `#F2E2C2` | `#E8B862` / `#3D2E12` |
+| slate | `#3F4650` / `#DDE0E4` | `#B7BEC8` / `#2C3036` |
+
+The picker is the same row of buttons in the definition pane: Default, then the six names, wrapping when narrow. Storage is unchanged: `supertag-color:: <name>`. An unknown name reads as Default.
+
+**Captions (ruling on 0.12).** Captions are `text/secondary`, as 0.13 requires; the 0.12 type table now says so.
 
 ## 1. Feeling
 
