@@ -287,7 +287,7 @@ func (a *app) boardFilters(c *ui.Context, sources []string) {
 					board.agent = ""
 					reset()
 				}
-				for _, profile := range append([]agentProfile{defaultAgent()}, a.daily.agentProfiles()...) {
+				for _, profile := range append([]agentProfile{a.daily.builtInAgent()}, a.daily.agentProfiles()...) {
 					handle := "@" + profile.Handle
 					if m.Item(handle).Chosen() {
 						board.agent = handle
@@ -600,7 +600,7 @@ func (a *app) boardTaskPaneHeader(c *ui.Context, entry *paneEntry) {
 						if m.Item("Unassigned").Chosen() {
 							a.setBoardProperty(p, b, taskAssignee, "")
 						}
-						for _, profile := range append([]agentProfile{defaultAgent()}, a.daily.agentProfiles()...) {
+						for _, profile := range append([]agentProfile{a.daily.builtInAgent()}, a.daily.agentProfiles()...) {
 							if !profile.Archived && m.Item("@"+profile.Handle).Chosen() {
 								a.setBoardProperty(p, b, taskAssignee, profile.ID)
 							}

@@ -62,7 +62,9 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 		case "model/list":
 			respond(map[string]any{"data": []map[string]any{
 				{"id": "fixture-default", "model": "fixture-default", "displayName": "Default model", "isDefault": true},
-				{"id": "fixture-other", "model": "fixture-other", "displayName": "Other model"},
+				{"id": "fixture-other", "model": "fixture-other", "displayName": "Other model",
+					"supportedReasoningEfforts": []map[string]string{{"reasoningEffort": "low"}, {"reasoningEffort": "medium"}, {"reasoningEffort": "high"}},
+					"defaultReasoningEffort":    "medium"},
 			}})
 		case "thread/start", "thread/resume":
 			var p struct{ ThreadID, Sandbox, ApprovalPolicy, DeveloperInstructions, Cwd string }
@@ -100,10 +102,17 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 			respond(map[string]any{"data": history})
 		case "turn/start":
 			var p struct {
-				ThreadID, Model string
-				Input           []struct{ Type, Text, Path string }
+				ThreadID, Model, Effort string
+				Input                   []struct{ Type, Text, Path string }
 			}
 			_ = json.Unmarshal(m.Params, &p)
+			var raw map[string]json.RawMessage
+			_ = json.Unmarshal(m.Params, &raw)
+			if record, err := os.OpenFile(filepath.Join(home, "fake-turn-params"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+				_, sent := raw["effort"]
+				_, _ = fmt.Fprintf(record, "model=%s effort=%s sent=%t\n", p.Model, p.Effort, sent)
+				_ = record.Close()
+			}
 			if p.ThreadID != threadID || len(p.Input) == 0 || p.Input[0].Type != "text" {
 				os.Exit(4)
 			}

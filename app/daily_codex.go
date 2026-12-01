@@ -21,7 +21,9 @@ type codexBridge struct {
 	exe, home, work string
 	imageRoot       string
 	project         string
-	appInput        func(context.Context) (string, error)
+	// model and effort apply to built-in @agent runs, which carry no agentRun.
+	model, effort string
+	appInput      func(context.Context) (string, error)
 }
 
 type codexResult struct {
@@ -154,6 +156,8 @@ func codexError(raw json.RawMessage) error {
 		return errors.New("Codex reached a usage limit")
 	case strings.Contains(s, "unauthorized"), strings.Contains(s, "401"), strings.Contains(s, "sign in"):
 		return errors.New("Sign in to Codex from Grove Settings")
+	case strings.Contains(s, "effort"), strings.Contains(s, "reasoning"):
+		return errors.New("Codex rejected the reasoning level. Choose another in Agent settings")
 	}
 	// Never show arbitrary upstream errors, which can echo input or credentials.
 	return errors.New("Codex could not finish the request")
@@ -402,8 +406,15 @@ func (b *codexBridge) run(ctx context.Context, j dailyJob, thread, checkpoint st
 		input = append(input, images...)
 	}
 	turnParams := map[string]any{"threadId": thread, "input": input}
-	if j.Agent != nil && j.Agent.Model != "" {
-		turnParams["model"] = j.Agent.Model
+	model, effort := b.model, b.effort
+	if j.Agent != nil {
+		model, effort = j.Agent.Model, j.Agent.Effort
+	}
+	if model != "" {
+		turnParams["model"] = model
+	}
+	if effort != "" {
+		turnParams["effort"] = effort
 	}
 	if err := r.call("turn/start", turnParams, &started); err != nil {
 		return codexResult{Thread: thread, Err: err}

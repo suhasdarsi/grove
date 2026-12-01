@@ -33,13 +33,14 @@ func (a *app) agentsView(c *ui.Context) {
 			return
 		}
 		if a.agentID != "" {
-			a.agentProfileView(c, s.Agents[a.agentID])
+			profile, _ := s.agentProfileByID(a.agentID)
+			a.agentProfileView(c, profile)
 			return
 		}
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			tsTitle.on(ui.Text(c, "Agents")).TextColor(th.text).Grow(1)
-			if a.settingsPrimary(c, "new agent", "New agent", true).Clicked() {
-				s.agentDraft = agentProfile{Engine: codexAgent}
+			if a.threadSecondary(c.Key("new agent"), "New agent").Clicked() {
+				s.agentDraft, s.agentEmoji = agentProfile{Engine: codexAgent}, ""
 				c.Invalidate()
 			}
 		})
@@ -50,7 +51,7 @@ func (a *app) agentsView(c *ui.Context) {
 				TextColor(th.text).PlaceholderColor(th.text2).Grow(1)
 		})
 		query := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(a.agentQuery), "@")))
-		profiles := append([]agentProfile{defaultAgent()}, s.agentProfiles()...)
+		profiles := append([]agentProfile{s.builtInAgent()}, s.agentProfiles()...)
 		profiles = slices.DeleteFunc(profiles, func(p agentProfile) bool {
 			return !strings.Contains(strings.ToLower(p.Handle+" "+p.Name+" "+p.Role), query)
 		})
@@ -83,6 +84,7 @@ func (a *app) agentDirectoryRow(c *ui.Context, p agentProfile) {
 			open.Background(th.hover)
 		}
 		open.Children(func() {
+			a.agentAvatar(c, p.Avatar, 18)
 			tsUI.w(500).on(ui.Text(c, "@"+p.Handle)).TextColor(th.link).SingleLine()
 			label := p.Role
 			if label == "" {
@@ -94,14 +96,12 @@ func (a *app) agentDirectoryRow(c *ui.Context, p agentProfile) {
 		if open.Clicked() || open.Shortcut(0, ui.KeyEnter) {
 			a.openAgentNote(p, false)
 		}
-		if p.ID != defaultAgentID {
-			label := "Edit settings for @" + p.Handle
-			edit := a.iconButton(c, "configure", "settings", label, true).Tooltip(label).Focusable()
-			if edit.Clicked() || edit.Shortcut(0, ui.KeyEnter) {
-				a.navigate(place{agents: true, agentID: p.ID})
-				a.editAgentProfile(p)
-				c.Invalidate()
-			}
+		label := "Edit settings for @" + p.Handle
+		edit := a.iconButton(c, "configure", "settings", label, true).Tooltip(label).Focusable()
+		if edit.Clicked() || edit.Shortcut(0, ui.KeyEnter) {
+			a.navigate(place{agents: true, agentID: p.ID})
+			a.editAgentProfile(p)
+			c.Invalidate()
 		}
 	})
 }
@@ -128,6 +128,7 @@ func (a *app) agentProviderStatus(p agentProfile) string {
 func (a *app) editAgentProfile(p agentProfile) {
 	p.Connections = slices.Clone(p.Connections)
 	a.daily.agentDraft, a.daily.agentError = p, ""
+	a.daily.agentEmoji = pick(strings.HasPrefix(p.Avatar, avatarImagePrefix), "", p.Avatar)
 }
 
 func (a *app) agentProfileView(c *ui.Context, p agentProfile) {
@@ -204,16 +205,27 @@ func (a *app) agentForm(c *ui.Context) {
 	s := a.daily
 	draft := &s.agentDraft
 	th := a.th
+	builtIn := draft.ID == defaultAgentID
 	tsTitle.on(ui.Text(c, pick(draft.ID == "", "New agent", "Agent settings"))).TextColor(th.text)
 	if draft.ID == "" {
 		a.agentPresetChoices(c, draft)
 	}
+	a.agentFormHeading(c, "Identity")
+	a.agentAvatarSettings(c, draft)
 	a.sourceInput(c, "Display name", &draft.Name)
-	a.sourceInput(c, "Mention handle", &draft.Handle)
-	if handle := strings.ToLower(strings.TrimSpace(draft.Handle)); handle != "" {
-		tsCaption.on(ui.Text(c, "Call this agent with @"+handle)).TextColor(th.text2)
+	if builtIn {
+		ui.Column(c.Key("fixed handle")).Gap(4).Children(func() {
+			tsUI.on(ui.Text(c, "Mention handle")).TextColor(th.text)
+			tsUI.w(500).on(ui.Text(c, "@agent")).TextColor(th.link)
+			tsCaption.on(ui.Text(c, "The built-in handle stays @agent so existing notes keep working.")).TextColor(th.text2)
+		})
+	} else {
+		a.sourceInput(c, "Mention handle", &draft.Handle)
+		if handle := strings.ToLower(strings.TrimSpace(draft.Handle)); handle != "" {
+			tsCaption.on(ui.Text(c, "Call this agent with @"+handle)).TextColor(th.text2)
+		}
 	}
-	a.sourceInput(c, "Role", &draft.Role)
+	a.sourceInput(c, "Description", &draft.Role)
 	if draft.ID == "" {
 		ui.Column(c.Key("instructions")).Gap(4).Children(func() {
 			tsUI.on(ui.Text(c, "Instructions")).TextColor(th.text)
@@ -243,67 +255,176 @@ func (a *app) agentForm(c *ui.Context) {
 			}
 		}
 	}
-	settingsTrack(c.Key("engine"), th).Children(func() {
-		for _, choice := range [][2]string{{codexAgent, "Codex"}, {claudeAgent, "Claude"}} {
-			if a.settingsSegment(c, choice[1], draft.Engine == choice[0], 0).Clicked() && draft.Engine != choice[0] {
-				draft.Engine, draft.Model = choice[0], ""
-				c.Invalidate()
+	a.agentFormHeading(c, "Model")
+	if builtIn {
+		tsCaption.on(ui.Text(c, "The built-in agent runs on Codex.")).TextColor(th.text2)
+	} else {
+		settingsTrack(c.Key("engine"), th).Children(func() {
+			for _, choice := range [][2]string{{codexAgent, "Codex"}, {claudeAgent, "Claude"}} {
+				if a.settingsSegment(c, choice[1], draft.Engine == choice[0], 0).Clicked() && draft.Engine != choice[0] {
+					draft.Engine, draft.Model, draft.Effort = choice[0], "", ""
+					c.Invalidate()
+				}
 			}
-		}
-	})
+		})
+	}
 	tsCaption.on(ui.Text(c, a.agentProviderStatus(*draft))).TextColor(th.text2)
 	if !s.agentProviders[draft.Engine].Ready {
-		if a.settingsSegment(c.Key("auth"), "Connection settings", false, 0).Clicked() {
+		if a.threadSecondary(c.Key("auth"), "Connection settings").Clicked() {
 			a.openAgentTab("Agent")
 		}
 	}
 	a.agentModelSettings(c, draft)
-	tsUI.w(500).on(ui.Text(c, "Note access")).TextColor(th.text)
-	settingsTrack(c.Key("note access"), th).Children(func() {
-		for _, readOnly := range []bool{false, true} {
-			if a.settingsSegment(c, pick(readOnly, "Draft replies only", "Allow edit proposals"), draft.ReadOnly == readOnly, 0).Clicked() {
-				draft.ReadOnly = readOnly
-				c.Invalidate()
+	a.agentEffortSettings(c, draft)
+	if !builtIn {
+		a.agentFormHeading(c, "Access")
+		tsUI.w(500).on(ui.Text(c, "Note access")).TextColor(th.text)
+		settingsTrack(c.Key("note access"), th).Children(func() {
+			for _, readOnly := range []bool{false, true} {
+				if a.settingsSegment(c, pick(readOnly, "Draft replies only", "Allow edit proposals"), draft.ReadOnly == readOnly, 0).Clicked() {
+					draft.ReadOnly = readOnly
+					c.Invalidate()
+				}
 			}
+		})
+		allowMemory := !draft.MemoryDisabled
+		if a.agentAssignment(c.Key("memory policy"), "Save memory when I ask", &allowMemory).Changed() {
+			draft.MemoryDisabled = !allowMemory
+			c.Invalidate()
 		}
-	})
-	allowMemory := !draft.MemoryDisabled
-	if a.agentAssignment(c.Key("memory policy"), "Save memory when I ask", &allowMemory).Changed() {
-		draft.MemoryDisabled = !allowMemory
-		c.Invalidate()
+		suggestMemory := !draft.SuggestionsDisabled
+		if a.agentAssignment(c.Key("memory suggestions policy"), "Suggest memory from feedback", &suggestMemory).Changed() {
+			draft.SuggestionsDisabled = !suggestMemory
+			c.Invalidate()
+		}
+		a.agentConnectionSettings(c, draft)
 	}
-	suggestMemory := !draft.SuggestionsDisabled
-	if a.agentAssignment(c.Key("memory suggestions policy"), "Suggest memory from feedback", &suggestMemory).Changed() {
-		draft.SuggestionsDisabled = !suggestMemory
-		c.Invalidate()
-	}
-	a.agentConnectionSettings(c, draft)
 	if s.agentError != "" {
 		tsUI.on(ui.Text(c, s.agentError)).TextColor(th.canceledText)
 	}
-	ui.Row(c.Key("agent actions")).Gap(8).Children(func() {
+	ui.Row(c.Key("agent actions")).Gap(8).Padding(8, 0, 0, 0).Children(func() {
 		if a.settingsPrimary(c, "save agent", "Save agent", true).Clicked() {
 			a.saveAgentDraft(c, *draft)
 		}
-		if draft.ID != "" && a.settingsSegment(c, pick(draft.Archived, "Restore", "Archive"), false, 0).Clicked() {
+		if draft.ID != "" && !builtIn && a.threadSecondary(c, pick(draft.Archived, "Restore", "Archive")).Clicked() {
 			p := s.Agents[draft.ID]
 			p.Archived = !p.Archived
 			a.saveAgentDraft(c, p)
 		}
-		if a.settingsSegment(c, "Cancel", false, 0).Clicked() {
+		if a.threadSecondary(c, "Cancel").Clicked() {
 			id := draft.ID
 			s.agentDraft, s.agentError = agentProfile{}, ""
-			if id != "" {
-				a.openAgentNote(s.Agents[id], false)
+			if profile, ok := s.agentProfileByID(id); ok && id != "" {
+				a.openAgentNote(profile, false)
 			}
 			c.Invalidate()
 		}
 	})
 }
 
+func (a *app) agentFormHeading(c *ui.Context, name string) {
+	ui.Row(c.Key("heading "+name)).Padding(12, 0, 0, 0).Children(func() {
+		tsCaption.on(ui.Text(c, name)).TextColor(a.th.text2)
+	})
+}
+
+// agentAvatarSettings is the avatar row: a preview, an emoji field, an image
+// picker and a one-step removal.
+func (a *app) agentAvatarSettings(c *ui.Context, draft *agentProfile) {
+	s, th := a.daily, a.th
+	ui.Column(c.Key("avatar field")).Gap(4).Children(func() {
+		tsUI.on(ui.Text(c, "Avatar")).TextColor(th.text)
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			if draft.Avatar == "" {
+				ui.Row(c.Key("avatar")).Size(30, 30).Radius(15).Border(1, th.taskRim).Shrink(0).
+					Role(ui.RoleImage).Label("No avatar")
+			} else {
+				a.agentAvatar(c, draft.Avatar, 30)
+			}
+			before := s.agentEmoji
+			ui.TextInputBase(c.Key("avatar emoji"), &s.agentEmoji).Label("Avatar emoji").Placeholder("Emoji").
+				TextColor(th.text).PlaceholderColor(th.text2).Width(96).Height(30).PaddingX(8).
+				Background(th.raised).Radius(6).Border(1, th.taskRim)
+			if s.agentEmoji != before {
+				if emoji := strings.TrimSpace(s.agentEmoji); emoji != "" {
+					draft.Avatar = emoji
+				} else if !strings.HasPrefix(draft.Avatar, avatarImagePrefix) {
+					draft.Avatar = ""
+				}
+			}
+			if a.pickAvatar != nil {
+				label := pick(a.avatarSelection != nil, "Choosing…", "Choose image…")
+				if a.threadSecondary(c.Key("choose avatar"), label).Clicked() {
+					a.chooseAvatar(draft.ID)
+					c.Invalidate()
+				}
+			}
+			if draft.Avatar != "" && a.threadSecondary(c.Key("remove avatar"), "Remove avatar").Clicked() {
+				draft.Avatar, s.agentEmoji = "", ""
+				c.Invalidate()
+			}
+		})
+		tsCaption.on(ui.Text(c, "One emoji, or a PNG or JPEG copied into this graph.")).TextColor(th.text2)
+	})
+}
+
+// agentEffortSettings offers the reasoning levels the resolved model reports.
+// Default sends no level, so the provider uses its own.
+func (a *app) agentEffortSettings(c *ui.Context, draft *agentProfile) {
+	th := a.th
+	model, known := agentEffortModel(a.daily.agentProviders[draft.Engine], draft.Engine, draft.Model)
+	switch {
+	case known && len(model.Efforts) > 0:
+	case draft.Effort != "":
+		// The saved level stays until changed; it is shown, not hidden.
+		tsUI.w(500).on(ui.Text(c, "Reasoning")).TextColor(th.text).Padding(4, 0, 0, 0)
+		ui.Row(c.Key("unlisted effort")).Gap(8).AlignItems(ui.Center).Children(func() {
+			tsCaption.on(ui.Text(c, effortLabel(draft.Effort)+" · not reported for this model")).TextColor(th.text2)
+			if a.threadSecondary(c.Key("clear effort"), "Use default").Clicked() {
+				draft.Effort = ""
+				c.Invalidate()
+			}
+		})
+		return
+	default:
+		if known || draft.Model == "" {
+			tsCaption.on(ui.Text(c, "This model has no reasoning levels to choose.")).TextColor(th.text2)
+		} else {
+			tsCaption.on(ui.Text(c, "Reasoning levels appear for models from the list.")).TextColor(th.text2)
+		}
+		return
+	}
+	tsUI.w(500).on(ui.Text(c, "Reasoning")).TextColor(th.text).Padding(4, 0, 0, 0)
+	settingsTrack(c.Key("reasoning"), th).Children(func() {
+		if a.settingsSegment(c, "Default", draft.Effort == "", 0).Clicked() {
+			draft.Effort = ""
+			c.Invalidate()
+		}
+		for _, level := range model.Efforts {
+			if a.settingsSegment(c.Key("effort "+level), effortLabel(level), draft.Effort == level, 0).Clicked() {
+				draft.Effort = level
+				c.Invalidate()
+			}
+		}
+	})
+	if draft.Effort == "" {
+		detail := "Default sends no level; the provider decides."
+		if model.DefaultEffort != "" {
+			detail = "Default sends no level; " + model.Name + " uses " + effortLabel(model.DefaultEffort) + "."
+		}
+		tsCaption.on(ui.Text(c, detail)).TextColor(th.text2)
+	} else if !slices.Contains(model.Efforts, draft.Effort) {
+		tsCaption.on(ui.Text(c, effortLabel(draft.Effort)+" is not reported for "+model.Name+". Choose another level.")).TextColor(th.canceledText)
+	}
+}
+
 func (a *app) saveAgentDraft(c *ui.Context, p agentProfile) {
 	s := a.daily
-	if saved, err := s.saveAgent(p); err != nil {
+	save := s.saveAgent
+	if p.ID == defaultAgentID {
+		save = s.saveDefaultAgent
+	}
+	if saved, err := save(p); err != nil {
 		s.agentError = err.Error()
 	} else {
 		s.agentDraft, s.agentError = agentProfile{}, ""
@@ -393,8 +514,14 @@ func (a *app) agentThreadActions(c *ui.Context, row row, r *dailyRecord) {
 	}
 	profile, _ := a.daily.agentProfileByID(r.Agent.ProfileID)
 	ui.Column(c.Key("agent thread actions")).AlignItems(ui.Start).Gap(8).Padding(8, a.gut, 24, a.gut).Children(func() {
-		if handle := a.daily.currentHandle(authorOfReply(r, shownJob)); agentHandle.MatchString(handle) {
-			tsCaption.on(ui.Text(c, "@"+handle)).TextColor(a.th.link)
+		author := authorOfReply(r, shownJob)
+		if handle := a.daily.currentHandle(author); agentHandle.MatchString(handle) {
+			ui.Row(c.Key("reply author")).Gap(6).AlignItems(ui.Center).Children(func() {
+				if who, ok := a.daily.agentProfileByID(author.ProfileID); ok {
+					a.agentAvatar(c, who.Avatar, 14)
+				}
+				tsCaption.on(ui.Text(c, "@"+handle)).TextColor(a.th.link)
+			})
 		}
 		if proposal := shownJob.Agent.Proposal; proposal != nil && proposal.Replacement != "" {
 			a.agentProposalView(c, proposal)
@@ -506,14 +633,19 @@ func (a *app) agentModelSettings(c *ui.Context, draft *agentProfile) {
 		}
 	}
 	a.settingsGroup(c, "Choose model", detail, func(c *ui.Context) {
-		if a.settingsSegment(c, fallback, draft.Model == "", 0).Clicked() {
-			draft.Model = ""
+		choose := func(id string) {
+			draft.Model = id
+			if m, ok := agentEffortModel(provider, draft.Engine, id); !ok || !slices.Contains(m.Efforts, draft.Effort) {
+				draft.Effort = "" // a level the new model does not offer is never sent
+			}
 			c.Invalidate()
+		}
+		if a.settingsSegment(c, fallback, draft.Model == "", 0).Clicked() {
+			choose("")
 		}
 		for _, model := range provider.Models {
 			if a.settingsSegment(c.Key(model.ID), model.Name, draft.Model == model.ID, 0).Clicked() {
-				draft.Model = model.ID
-				c.Invalidate()
+				choose(model.ID)
 			}
 		}
 		if provider.CatalogError {

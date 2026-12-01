@@ -73,6 +73,7 @@ func (a *app) view(c *ui.Context) {
 	a.dailyTick(c, poll)
 	a.projectFolderTick(c)
 	a.attachmentTick(c)
+	a.avatarTick(c)
 	a.syncBoardTaskPane()
 	if a.journal {
 		a.journalDays()
@@ -530,6 +531,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, menu func(*ui.Me
 			} else if m := marker(b.Content); m != "" {
 				a.checkbox(c, r, m, lh)
 			}
+			a.replyAvatar(c, b, lh)
 			drawText := func() {
 				if isField {
 					a.fieldText(c, r, field, fs, lh)

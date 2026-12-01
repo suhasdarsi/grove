@@ -230,7 +230,7 @@ func TestNamedAgentQueuedRunRecoversFromGraphSettings(t *testing.T) {
 
 func TestNamedAgentSettingsCreatesProfile(t *testing.T) {
 	h := dailyHarness(t, page("- Project note\n"))
-	h.tt.SetSize(1000, 1000)
+	h.tt.SetSize(1000, 1300) // the form leads with identity: avatar, name, handle, description
 	fakeCodex(t, h)
 	h.tt.Frame()
 	h.click("Agents")

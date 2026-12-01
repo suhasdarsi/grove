@@ -10,6 +10,10 @@ import (
 type agentModel struct {
 	ID, Name  string
 	IsDefault bool
+	// Efforts are the reasoning levels the provider reports for this model,
+	// in its order; DefaultEffort is the one it uses when none is sent.
+	Efforts       []string
+	DefaultEffort string
 }
 
 type agentProviderStatus struct {
@@ -50,9 +54,13 @@ func readCodexModels(r *codexRPC) ([]agentModel, error) {
 		}
 		var page struct {
 			Data []struct {
-				ID, Model, DisplayName string
-				IsDefault, Hidden      bool
-				InputModalities        []string
+				ID, Model, DisplayName    string
+				IsDefault, Hidden         bool
+				InputModalities           []string
+				SupportedReasoningEfforts []struct {
+					ReasoningEffort string
+				}
+				DefaultReasoningEffort string
 			}
 			NextCursor string
 		}
@@ -64,7 +72,16 @@ func readCodexModels(r *codexRPC) ([]agentModel, error) {
 			if id != "" && !m.Hidden && !seen[id] &&
 				(len(m.InputModalities) == 0 || slices.Contains(m.InputModalities, "text")) {
 				seen[id] = true
-				models = append(models, agentModel{ID: id, Name: pick(m.DisplayName != "", m.DisplayName, id), IsDefault: m.IsDefault})
+				model := agentModel{ID: id, Name: pick(m.DisplayName != "", m.DisplayName, id), IsDefault: m.IsDefault}
+				for _, e := range m.SupportedReasoningEfforts {
+					if agentEffortName.MatchString(e.ReasoningEffort) && !slices.Contains(model.Efforts, e.ReasoningEffort) {
+						model.Efforts = append(model.Efforts, e.ReasoningEffort)
+					}
+				}
+				if slices.Contains(model.Efforts, m.DefaultReasoningEffort) {
+					model.DefaultEffort = m.DefaultReasoningEffort
+				}
+				models = append(models, model)
 			}
 		}
 		if page.NextCursor == "" {

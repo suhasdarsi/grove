@@ -553,7 +553,7 @@ func (a *app) addAgentItem(r row) bool {
 // A queued or retried request can outlive a grant. Compare what would load
 // now before starting a provider with the previously assembled request.
 func (a *app) checkDailyAgentContext(record *dailyRecord) error {
-	profile := defaultAgent()
+	profile := a.daily.builtInAgent()
 	run := record.Job.TaskAgent
 	if record.Agent != nil {
 		run = record.Job.Agent
