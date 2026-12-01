@@ -53,8 +53,9 @@ func (a *app) headerRow(c *ui.Context) {
 					a.navigate(place{agents: true})
 				}
 				if a.agentID != "" && a.daily != nil {
+					who, _ := a.daily.agentProfileByID(a.agentID)
 					sep("agent sep")
-					crumb("agent", "@"+a.daily.Agents[a.agentID].Handle, true)
+					crumb("agent", "@"+who.Handle, true)
 				}
 			case a.supertagDirectory:
 				crumb("supertags", "Supertags", true)
