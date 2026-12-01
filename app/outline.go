@@ -1108,6 +1108,9 @@ func (a *app) onKey(k ui.TextKey) bool {
 		sync()
 		if plain && caret == n {
 			a.finishOutlineSupertags()
+			if a.addAgentItem(r) {
+				return true
+			}
 			a.submitDailyInstruction(r, text)
 		}
 		return a.enter(r, caret)

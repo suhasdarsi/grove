@@ -93,6 +93,12 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 		})
 		return
 	}
+	if cell.in == nil && cell.b != nil && strings.EqualFold(cell.field, agentField) && agentItemTarget(cell.b) != "" {
+		if owner := a.queryAgent(value); owner != nil {
+			a.supertagAgentCell(c, cell, owner, value)
+			return
+		}
+	}
 	th := a.th
 	v := ui.Row(c.Key("value")).Label(label).Role(ui.RoleButton).Tooltip(label).Focusable().
 		Cursor(ui.CursorText).Grow(1).Shrink(1).MinWidth(0).PaddingX(supertagCellPad).Radius(4)
@@ -108,15 +114,37 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 	}
 }
 
+func (a *app) supertagAgentCell(c *ui.Context, cell supertagCell, owner *pageState, value string) {
+	profile, _ := a.daily.agentProfileByID(agentNoteID(owner))
+	link := tsUI.on(ui.Text(c.Key("agent link"), "@"+profile.Handle)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
+		TextColor(a.th.link).Role(ui.RoleButton).Focusable().Label("Open agent @" + profile.Handle).
+		Tooltip("Open agent @" + profile.Handle).Cursor(ui.CursorPointer)
+	if link.Clicked() || link.Shortcut(0, ui.KeyEnter) {
+		a.finishSupertagEdit(true)
+		a.goTo = &place{p: owner}
+		c.Invalidate()
+	}
+	edit := a.iconButton(c, "edit agent", "pencil", "Edit Agent", true).Focusable().Tooltip("Edit Agent")
+	if edit.Clicked() || edit.Shortcut(0, ui.KeyEnter) || edit.Shortcut(0, ui.KeySpace) {
+		a.startSupertagEdit(c, cell, value)
+	}
+}
+
 func (a *app) supertagFieldAction(c *ui.Context, p *pageState, in *sheet) {
 	cell := supertagCell{p: p, in: in}
 	ui.Row(c.Key("add tag field")).AlignItems(ui.Center).Justify(pick(in == nil, ui.End, ui.Start)).
 		Gap(8).Shrink(0).Children(func() {
 		if edit := a.supertagEdit; edit != nil && edit.supertagCell == cell {
-			a.supertagInput(c, edit, "Field name")
-			if a.tagButton(c, "save field", "Add", true) {
+			ui.Row(c.Key("field name")).Width(pick(in == nil, float32(110), 0)).Grow(pick(in == nil, float32(0), 1)).
+				MinWidth(0).Children(func() { a.supertagInput(c, edit, "Field name") })
+			if in != nil && a.tagButton(c, "save field", "Add", true) {
 				edit.done = 1
 				c.Invalidate()
+			}
+		} else if in == nil {
+			add := a.iconButton(c, "add field", "plus", "Add field", true).Focusable().Tooltip("Add field")
+			if add.Clicked() || add.Shortcut(0, ui.KeyEnter) || add.Shortcut(0, ui.KeySpace) {
+				a.startSupertagEdit(c, cell, "")
 			}
 		} else if a.tagButton(c, "add field", "Add field", false) {
 			a.startSupertagEdit(c, cell, "")

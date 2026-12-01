@@ -176,7 +176,7 @@ func (a *app) itemKey(it item) any {
 func (a *app) itemView(c *ui.Context, i int, it item) {
 	switch it.kind {
 	case itemQueryResult:
-		a.supertagQueryProjection(c, it.projection, it.agentItem)
+		a.supertagQueryProjection(c, it.projection, it.agentItem, it.query)
 	case itemQueryError, itemQueryEmpty:
 		label, ink := "No matching blocks", a.th.text2
 		if it.kind == itemQueryError {
@@ -376,6 +376,10 @@ func (a *app) emptyRow(c *ui.Context, p *pageState) {
 
 // rowView draws one block (DESIGN.md section 3).
 func (a *app) rowView(c *ui.Context, r row, chosen bool) {
+	a.outlineRowView(c, r, chosen, nil, nil)
+}
+
+func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, menu func(*ui.Menu), trailing func()) {
 	th := a.th
 	b := r.b
 	editing := !r.projected && a.editing == b && a.editIn == a.sheet
@@ -392,6 +396,17 @@ func (a *app) rowView(c *ui.Context, r row, chosen bool) {
 	line := ui.Row(c).AlignItems(ui.Start).
 		Padding(top, a.gut, bottom, a.gut-arrowW+float32(24*r.depth))
 	hovered := line.Hovered()
+	if menu != nil {
+		line.ContextMenu(menu)
+	}
+	kind := a.ownedAgentQuery(r)
+	if kind.tag != "" && !editing {
+		line.ContextMenu(func(m *ui.Menu) {
+			if m.Item("Add " + kind.singular).Chosen() {
+				a.queueThreadAction(c, func() { a.addAgentItem(r) })
+			}
+		})
+	}
 	line.Draw(func(p *ui.Painter, rc ui.Rect) {
 		if chosen { // one continuous band across the content width
 			p.Fill(ui.Rect{X: rc.X + a.gut - 8, Y: rc.Y, W: rc.W - 2*a.gut + 16, H: rc.H}, th.selection, 0)
@@ -436,6 +451,9 @@ func (a *app) rowView(c *ui.Context, r row, chosen bool) {
 			}
 		}
 		content := ui.Row(c.Key("content")).Grow(1).AlignItems(ui.Start)
+		if kind.section == "memory" || trailing != nil {
+			content.MinWidth(0)
+		}
 		if !editing { // the hover wash eases in; the editing wash is there at once
 			content.Transition(hoverMotion)
 		}
@@ -463,9 +481,13 @@ func (a *app) rowView(c *ui.Context, r row, chosen bool) {
 					}
 					p.Fill(ui.Rect{X: cx - 3, Y: cy - 3, W: 6, H: 6}, bulletColor, 3)
 				})
+			if r.queryResult {
+				dot.Label("Open original block").Role(ui.RoleButton).Focusable().Tooltip("Open original block")
+			}
+			openFromKeyboard := r.queryResult && (dot.Shortcut(0, ui.KeyEnter) || dot.Shortcut(0, ui.KeySpace))
 			if dot.Clicked() && dot.ClickModifiers()&ui.Shift != 0 {
 				a.pushPane(paneEntry{p: r.p, path: a.pathIn(r.p, b)})
-			} else if dot.Clicked() {
+			} else if dot.Clicked() || openFromKeyboard {
 				if r.p == a.shown && !a.journal && !r.queryResult {
 					a.zoomTo(b)
 				} else { // a day of the journal: open it, zoomed in
@@ -501,6 +523,16 @@ func (a *app) rowView(c *ui.Context, r row, chosen bool) {
 				})
 			})
 		})
+		if kind.tag != "" && !editing || trailing != nil {
+			ui.Row(c.Key("row metadata")).Gap(8).MinHeight(lh).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+				if kind.section == "memory" {
+					a.agentMemoryCount(c, r.p)
+				}
+				if trailing != nil {
+					trailing()
+				}
+			})
+		}
 	})
 }
 

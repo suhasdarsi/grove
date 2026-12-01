@@ -31,7 +31,8 @@ func TestSupertagQueryOutlineUsesLiveOriginals(t *testing.T) {
 	h.shown("Read an essay #Reading list")
 	a.toggleLater(queryPage, branch, a.now, true)
 	h.tt.Frame()
-	h.click("Open source")
+	h.tabTo("Open original in Work")
+	h.key(0, ui.KeyEnter)
 	h.tt.Frame()
 	source := a.g.find("Work")
 	if a.shown != source || a.zoom != source.doc.Blocks[0] {
@@ -132,7 +133,7 @@ func TestAgentQueryMigrationPreservesLegacyGrantsAndExistingTags(t *testing.T) {
 	a.daily.AgentItemGrants[old.grant().key()] = old.seal
 	a.openAgentNote(defaultAgent(), false)
 	h.tt.Frame()
-	h.shown("#memories | Agent = @agent", "Working notes [[Guide]]", "From Guide · Approved")
+	h.shown("#memories | Agent = @agent", "Working notes [[Guide]]", "Approved")
 	if tagged := a.g.taggedBlocks("memories"); len(tagged) != 2 {
 		t.Fatalf("canonical and alias tags duplicated objects or lost existing rows: %+v", tagged)
 	}
@@ -158,4 +159,18 @@ func fieldNames(fields []supertagField) string {
 		names = append(names, field.name)
 	}
 	return strings.Join(names, ",")
+}
+
+func (h *harness) tabTo(label string) {
+	h.t.Helper()
+	for range 40 {
+		for _, control := range h.tt.AccessAll() {
+			if control.Name == label && control.Focused {
+				return
+			}
+		}
+		h.key(0, ui.KeyTab)
+		h.tt.Frame()
+	}
+	h.t.Fatalf("could not focus %q from the keyboard", label)
 }

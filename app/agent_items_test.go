@@ -115,22 +115,27 @@ func TestAgentSupertagsExternalApprovalRequiresExactSourceAndGuidance(t *testing
 	}
 	a.openAgentNote(editor, false)
 	h.tt.Frame()
-	h.shown("Release checklist #skills", "From Guide · Pending approval", "Open source", "Threads")
+	h.shown("Release checklist #skills", "Pending approval", "Open original in Guide", "Threads")
 	h.shown("#instructions | Agent = @editor", "#memories | Agent = @editor", "#skills | Agent = @editor")
 	if _, _, err := a.agentContext(editor, "/skill Release checklist: review"); err == nil {
 		t.Fatal("an external skill was usable before its approval")
 	}
-	h.click("Open source")
+	h.click("Open original in Guide")
 	h.tt.Frame()
 	if a.shown != guide || a.zoom != block {
-		t.Fatal("Open source did not open the underlying tagged block")
+		t.Fatal("Source link did not open the underlying tagged block")
 	}
 	h.shown("Agent", note.name)
 	a.openAgentNote(editor, false)
 	h.tt.Frame()
-	h.click("Approve")
+	h.tabTo("Approve")
+	h.key(0, ui.KeyEnter)
 	h.tt.Frame()
-	h.shown("From Guide · Approved", "Revoke access")
+	h.shown("Approved")
+	h.notShown("Revoke access")
+	if _, visible := h.tt.AccessByRole(ui.RoleButton, "Approve"); visible {
+		t.Fatal("the approval button stayed visible after approval")
+	}
 	job := submitTestInstruction(t, h, agentTestAnchor, "@editor /skill Release checklist: review")
 	finishFakeDaily(t, h)
 	input := a.daily.agentThreadAt(job.ID).Job.Input
@@ -190,9 +195,18 @@ func TestAgentSupertagsExternalApprovalRequiresExactSourceAndGuidance(t *testing
 	h = &harness{t: t, a: reopened, tt: ui.NewTester(reopened.view, 1220, 1120)}
 	reopened.openAgentNote(editor, false)
 	h.tt.Frame()
-	h.click("Revoke access")
+	if err := h.tt.RightClick("Release checklist #skills"); err != nil {
+		t.Fatal(err)
+	}
+	if choices := h.tt.Menu(); len(choices) != 1 || choices[0] != "Revoke access" {
+		t.Fatalf("the approved result has the wrong context actions: %v", choices)
+	}
+	h.tt.CloseMenu()
+	h.tabTo("Open original block")
+	h.key(ui.Shift, ui.KeyF10)
+	h.chooseMenu("Revoke access")
 	h.tt.Frame()
-	h.shown("From Guide · Pending approval")
+	h.shown("Pending approval")
 	if _, _, err := reopened.agentContext(editor, "/skill Release checklist: review"); err == nil {
 		t.Fatal("the revoked skill was still loaded")
 	}
@@ -205,10 +219,28 @@ func TestAgentSupertagNoteAddUsesEditableOriginal(t *testing.T) {
 	a.openAgentNote(defaultAgent(), false)
 	h.tt.Frame()
 	h.shown("#memories | Agent = @agent", "0 of 100 memory entries loaded", "Threads")
-	h.click("Add memory")
+	memory := agentSection(a.shown, "memory")
+	a.toggleLater(a.shown, memory, a.now, true)
+	h.tt.Advance(time.Second)
+	h.editAt(memory.Content, runeLen(memory.Content))
+	h.key(0, ui.KeyEnter)
 	h.tt.Frame()
-	if a.zoom != agentSection(a.shown, "memory") || a.editing == nil {
-		t.Fatal("Add memory did not focus an editable entry at its source")
+	if memory.Collapsed || len(memory.Children) != 1 || a.editing != memory.Children[0] || a.zoom != nil {
+		t.Fatal("Enter did not expand the branch and focus a real entry in the outline")
+	}
+	h.key(ui.Cmd, ui.KeyZ)
+	h.tt.Frame()
+	memory = agentSection(a.shown, "memory")
+	if !memory.Collapsed || len(memory.Children) != 0 {
+		t.Fatal("Undo did not restore the empty, collapsed query")
+	}
+	h.key(0, ui.KeyEscape)
+	if err := h.tt.RightClick(memory.Content); err != nil {
+		t.Fatal(err)
+	}
+	h.chooseMenu("Add memory")
+	if memory.Collapsed || len(memory.Children) != 1 || a.editing != memory.Children[0] {
+		t.Fatal("query context menu did not focus its real new item")
 	}
 	h.tt.Type("Use short titles.")
 	h.key(0, ui.KeyEscape)
@@ -219,6 +251,29 @@ func TestAgentSupertagNoteAddUsesEditableOriginal(t *testing.T) {
 	ctx, _, err := a.agentContext(defaultAgent(), "check")
 	if err != nil || ctx.Memory != 1 || !strings.Contains(ctx.Text, "Use short titles.") {
 		t.Fatalf("the new original did not produce a usable memory: %+v %v", ctx, err)
+	}
+}
+
+func TestAgentSupertagEnterDoesNotCreateForAnotherOwner(t *testing.T) {
+	h := dailyHarness(t, nil)
+	a := h.a
+	editor := addTestAgent(t, a.daily, "editor", "")
+	other, err := a.agentNote(editor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.openAgentNote(defaultAgent(), false)
+	h.tt.Frame()
+	memory := agentSection(a.shown, "memory")
+	h.editAt(memory.Content, runeLen(memory.Content))
+	h.key(ui.Cmd, ui.KeyA)
+	h.tt.Type("#memories | Agent = @editor")
+	h.key(0, ui.KeyEscape)
+	h.editAt(memory.Content, runeLen(memory.Content))
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	if a.editing == nil || a.editing == memory || len(memory.Children) != 0 || len(a.agentItems(other, agentKind("memory"))) != 0 {
+		t.Fatal("a query of another agent's collection created an assigned item")
 	}
 }
 
@@ -264,16 +319,18 @@ func TestAgentSupertagPreviews(t *testing.T) {
 		h.tt.Frame()
 		h.click("Approve")
 		capture("agent-query-outline", "#instructions | Agent = @editor", "#memories | Agent = @editor", "#skills | Agent = @editor",
-			"Use short product names #memories", "From Launch plan · Approved", "Threads")
+			"Use short product names #memories", "Approved", "Pending approval", "Approve", "Threads")
 		h.notShown("agent-items-version")
 		h.click("Supertags")
 		h.tt.Frame()
 		h.click("#memories")
-		capture("agent-query-table", "Agent", "Tagged block", "Use short product names #memories")
+		capture("agent-query-table", "Agent", "Tagged block", "Use short product names #memories", "@editor", "Add field")
 		a.navigate(place{p: a.g.find("Queries")})
-		capture("ordinary-supertag-query", "#projects | Status = Active", "Prepare the launch #projects", "Open source")
-		h.click("Open source")
+		capture("ordinary-supertag-query", "#projects | Status = Active", "Prepare the launch #projects", "Open original in Launch plan")
+		h.click("Open original in Launch plan")
 		capture("query-original-block", "Prepare the launch #projects", "Status", "Active")
+		a.openAgentNote(defaultAgent(), false)
+		capture("agent-empty-query", "#memories | Agent = @agent", "No matching blocks")
 	}
 }
 

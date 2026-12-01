@@ -80,41 +80,45 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	}
 	ui.Column(c.Key("supertag results")).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
 		Padding(16, 14, 0, 14).Gap(12).Children(func() {
-		tsTitle.on(ui.Text(c, "#"+name)).TextColor(th.text).SingleLine().Shrink(1)
-		ui.Row(c.Key("tag actions")).AlignItems(ui.Center).Gap(8).Wrap().Shrink(0).Children(func() {
-			if a.tagButton(c, "create", "Create new", true) {
+		ui.Row(c.Key("tag title")).AlignItems(ui.Center).Gap(8).Children(func() {
+			tsTitle.on(ui.Text(c, "#"+name)).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
+			a.iconButton(c, "tag options", "ellipsis", "Supertag options", true).Tooltip("Supertag options").Menu(func(m *ui.Menu) {
+				definition := a.supertagDefinitionSheet(tag)
+				if m.Item(pick(definition == nil, "Edit definition", "Close definition")).Chosen() {
+					a.finishSupertagEdit(true)
+					if definition == nil {
+						a.openSupertagDefinition(tag)
+					} else {
+						a.paneShut = definition
+					}
+					c.Invalidate()
+				}
+			})
+			ui.Box(c.Key("space")).Grow(1)
+			if a.tagButton(c, "create", "New", true) {
 				a.finishSupertagEdit(true)
 				a.createTaggedBlock(tag)
 				c.Invalidate()
 			}
-			definition := a.supertagDefinitionSheet(tag)
-			toggle := a.button(c, "configure", "Edit definition", definition != nil).
-				Role(ui.RoleToggleButton).Checked(definition != nil).Focusable()
-			if definition != nil {
-				toggle.Border(1, th.accent.Alpha(0.65))
-			}
-			if toggle.Clicked() || toggle.Shortcut(0, ui.KeyEnter) || toggle.Shortcut(0, ui.KeySpace) {
-				a.finishSupertagEdit(true)
-				if definition == nil {
-					a.openSupertagDefinition(tag)
-				} else {
-					a.paneShut = definition
-				}
-				c.Invalidate()
-			}
 		})
-		ui.Column(c.Key("fields toolbar")).Role(ui.RoleToolbar).Label("Fields on #" + name).Children(func() {
-			a.supertagFieldAction(c, tag, nil)
-		})
-		head := ui.Row(c.Key("tagged block headings")).Clip().Shrink(0).Background(th.hover).Radius(5)
-		head.Children(func() {
-			ui.Row(c).MinWidth(minWidth).Grow(1).Gap(columnGap).Padding(7, tablePad).Children(func() {
-				heading("Tagged block", blockWidth, blockGrow, 0)
-				for _, field := range fields {
-					heading(field.name, fieldWidth, fieldGrow, supertagCellPad)
-				}
-				heading("Page", pageWidth, pageGrow, 0)
+		var head ui.Element
+		ui.Row(c.Key("table header")).AlignItems(ui.Center).Shrink(0).Background(th.hover).Radius(5).Children(func() {
+			head = ui.Row(c.Key("tagged block headings")).Clip().Grow(1).MinWidth(0)
+			head.Children(func() {
+				ui.Row(c).MinWidth(minWidth).Grow(1).Gap(columnGap).Padding(7, tablePad).Children(func() {
+					heading("Tagged block", blockWidth, blockGrow, 0)
+					for _, field := range fields {
+						heading(field.name, fieldWidth, fieldGrow, supertagCellPad)
+					}
+					heading("Page", pageWidth, pageGrow, 0)
+				})
 			})
+			toolbar := ui.Row(c.Key("fields toolbar")).Absolute().Right(0).Top(0).Bottom(0).
+				Role(ui.RoleToolbar).Label("Fields on #" + name).AlignItems(ui.Center).PaddingX(4)
+			if edit := a.supertagEdit; edit != nil && edit.supertagCell == (supertagCell{p: tag}) {
+				toolbar.Background(th.raised)
+			}
+			toolbar.Children(func() { a.supertagFieldAction(c, tag, nil) })
 		})
 		count := max(1, len(rows))
 		a.supertagNodes.Key = func(i int) any {

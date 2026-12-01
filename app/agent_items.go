@@ -404,56 +404,76 @@ func (a *app) agentEntriesText(page *pageState, kind string, maxEntries, maxByte
 	return boundedAgentLines(lines, maxEntries, maxBytes)
 }
 
-func (a *app) supertagQueryProjection(c *ui.Context, r row, it agentItem) {
-	a.rowView(c.Key("item"), r, false)
-	ui.Row(c.Key("assignment")).Padding(0, a.gut, 6, a.gut+float32(r.depth+1)*24).Gap(8).AlignItems(ui.Center).Children(func() {
-		if a.threadSecondary(c, "Open source").Clicked() {
+func (a *app) supertagQueryProjection(c *ui.Context, r row, it agentItem, query *core.Block) {
+	ownerView := it.agent != "" && !it.local && agentNoteID(a.shown) == it.agent
+	var menu func(*ui.Menu)
+	page := a.shown
+	if ownerView && it.approved {
+		menu = func(m *ui.Menu) {
+			if m.Item("Revoke access").Chosen() {
+				a.queueThreadAction(c, func() { a.setAgentItemApproval(page, it, false) })
+			}
+		}
+	}
+	a.outlineRowView(c.Key("item"), r, false, menu, func() {
+		source := tsCaption.on(ui.Text(c.Key("source"), r.p.name)).SingleLine().Shrink(1).MinWidth(0).
+			TextColor(a.th.link).Label("Open original in " + r.p.name).Role(ui.RoleButton).Focusable().
+			Tooltip("Open original in " + r.p.name).Cursor(ui.CursorPointer)
+		if source.Clicked() || source.Shortcut(0, ui.KeyEnter) {
 			a.openOutlineSource(c, r)
 		}
-		if it.agent == "" || it.local {
-			tsCaption.on(ui.Text(c, r.p.name)).TextColor(a.th.text2)
-			return
+		if it.agent != "" {
+			q, _ := parseSupertagQuery(query.Content)
+			ownerImplied := strings.EqualFold(q.field, agentField) && agentNoteID(a.queryAgent(q.value)) == it.agent
+			if profile, found := a.daily.agentProfileByID(it.agent); found && !ownerImplied {
+				tsCaption.on(ui.Text(c, "@"+profile.Handle)).SingleLine().Shrink(1).TextColor(a.th.text2)
+			}
 		}
-		state, action := "Pending approval", "Approve"
-		if it.approved {
-			state, action = "Approved", "Revoke access"
-		}
-		tsCaption.on(ui.Text(c, "From "+it.p.name+" · "+state)).TextColor(a.th.text2)
-		if agentNoteID(a.shown) == it.agent && a.threadSecondary(c, action).Clicked() {
-			page := a.shown
-			a.queueThreadAction(c, func() { a.setAgentItemApproval(page, it, !it.approved) })
+		if it.agent != "" && !it.local {
+			state := pick(it.approved, "Approved", "Pending approval")
+			tsCaption.on(ui.Text(c, state)).SingleLine().Shrink(0).TextColor(a.th.text2)
+			if ownerView && !it.approved {
+				approve := a.threadSecondary(c, "Approve").Focusable().Role(ui.RoleButton)
+				if approve.Clicked() || approve.Shortcut(0, ui.KeyEnter) || approve.Shortcut(0, ui.KeySpace) {
+					a.queueThreadAction(c, func() { a.setAgentItemApproval(page, it, true) })
+				}
+			}
 		}
 	})
-	if !it.approved && len(it.lines) != 0 {
+	if it.agent != "" && !it.approved && len(it.lines) != 0 {
 		preview, _, more := boundedAgentLines(it.lines, 8, 1100)
 		preview = strings.TrimSpace(preview)
 		if more > 0 {
-			preview += "\nOpen the source to review the rest."
+			preview += "\nOpen the original to review the rest."
 		}
 		tsCaption.on(ui.Text(c, preview)).TextColor(a.th.text2).Padding(0, a.gut, 8, a.gut+float32(r.depth+1)*24)
 	}
 }
 
-func (a *app) agentQueryActions(c *ui.Context, r row, kind agentItemKind) {
-	_, found := a.daily.agentProfileByID(agentNoteID(r.p))
-	q, parsed := parseSupertagQuery(r.b.Content)
-	if !found || !parsed || !q.valid || agentItemTag(q.tag) != kind ||
-		!strings.EqualFold(q.field, agentField) || a.queryAgent(q.value) != r.p {
-		return
+func (a *app) ownedAgentQuery(r row) agentItemKind {
+	kind := agentKind(property(r.b, "agent-section"))
+	if a.daily == nil || r.projected || r.ref || r.p != a.shown || kind.tag == "" || agentSection(r.p, kind.section) != r.b {
+		return agentItemKind{}
 	}
-	ui.Row(c.Key("query actions")).Padding(0, a.gut, 6, a.gut+float32(r.depth+1)*24).Gap(10).AlignItems(ui.Center).Children(func() {
-		if a.threadSecondary(c, "Add "+kind.singular).Clicked() {
-			a.queueThreadAction(c, func() { a.addAgentItem(r.p, kind) })
-		}
-		if kind.section == "memory" {
-			_, loaded, remaining := a.agentEntriesText(r.p, "memory", agentMemoryLimit, agentMemoryBytes)
-			label := fmt.Sprintf("%d of %d memory entries loaded", loaded, agentMemoryLimit)
-			if remaining > 0 {
-				label += fmt.Sprintf(" · %d entries not loaded", remaining)
-			}
-			tsCaption.on(ui.Text(c, label)).TextColor(a.th.text2)
-		}
-	})
+	q, parsed := parseSupertagQuery(r.b.Content)
+	if !parsed || !q.valid || agentItemTag(q.tag) != kind ||
+		!strings.EqualFold(q.field, agentField) || a.queryAgent(q.value) != r.p {
+		return agentItemKind{}
+	}
+	_, known := a.daily.agentProfileByID(agentNoteID(r.p))
+	if !known {
+		return agentItemKind{}
+	}
+	return kind
+}
+
+func (a *app) agentMemoryCount(c *ui.Context, page *pageState) {
+	_, loaded, remaining := a.agentEntriesText(page, "memory", agentMemoryLimit, agentMemoryBytes)
+	label := fmt.Sprintf("%d of %d memory entries loaded", loaded, agentMemoryLimit)
+	if remaining > 0 {
+		label += fmt.Sprintf(" · %d entries not loaded", remaining)
+	}
+	tsCaption.on(ui.Text(c, label)).SingleLine().Shrink(1).MinWidth(0).TextColor(a.th.text2)
 }
 
 func (a *app) readSharedAgentItems(expression string) (string, error) {
@@ -509,23 +529,25 @@ func (a *app) canOpenAgentMemory(agent string, owner *pageState, entry *core.Blo
 	})
 }
 
-func (a *app) addAgentItem(page *pageState, kind agentItemKind) {
-	if !a.changeAgentPage(page, func() error {
-		section := agentSection(page, kind.section)
-		if section == nil {
-			profile, _ := a.daily.agentProfileByID(agentNoteID(page))
-			section = core.AppendBlock(page.doc, nil, queryBlockFor(kind, profile.Handle),
-				[2]string{"agent-section", kind.section},
-				[2]string{"id", agentSectionID(agentProfile{ID: agentNoteID(page)}, kind.section)})
-		}
-		entry := core.AppendBlock(page.doc, section, "")
-		return tagAgentItem(page.doc, entry, kind, page.name)
-	}) {
-		return
+func (a *app) addAgentItem(r row) bool {
+	kind := a.ownedAgentQuery(r)
+	if kind.tag == "" || r.p.doc.PathOf(r.b) == nil {
+		return false
 	}
-	section := agentSection(page, kind.section)
-	entry := section.Children[len(section.Children)-1]
-	a.navigate(place{p: page, zoom: page.doc.PathOf(section), focus: page.doc.PathOf(entry)})
+	if a.editing != nil && a.editing != r.b {
+		a.syncText(a.text)
+		a.stopEditing()
+	}
+	var entry *core.Block
+	if a.changeAgentPage(r.p, func() error {
+		r.b.SetCollapsed(false)
+		entry = core.AppendBlock(r.p.doc, r.b, "")
+		return tagAgentItem(r.p.doc, entry, kind, r.p.name)
+	}) {
+		a.cur = r.p
+		a.edit(entry, 0)
+	}
+	return true
 }
 
 // A queued or retried request can outlive a grant. Compare what would load

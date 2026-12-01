@@ -427,9 +427,6 @@ func (a *app) agentOutlineRow(c *ui.Context, row row, chosen bool) {
 	if a.daily == nil {
 		return
 	}
-	if kind := agentKind(property(row.b, "agent-section")); kind.tag != "" && agentNoteID(row.p) != "" && (!row.b.Collapsed || row.title) {
-		a.agentQueryActions(c, row, kind)
-	}
 	if receipt, ok := a.daily.MemoryReceipts[row.b.ID]; ok {
 		a.agentMemoryReceiptView(c, row, receipt)
 	}
