@@ -84,15 +84,15 @@ func (g groveTools) revertChange(ctx context.Context, dir, commit string) (strin
 		return "", errors.New("Grove’s code changed before removal.")
 	}
 	if _, err := g.git(ctx, dir, "merge-base", "--is-ancestor", commit, head); err != nil {
-		return "", errors.New("This change isn’t in the current Grove branch.")
+		return "", errors.New("This change isn’t in Grove’s code on this Mac.")
 	}
 	for _, name := range []string{"sequencer", "REVERT_HEAD", "CHERRY_PICK_HEAD", "MERGE_HEAD", "rebase-merge", "rebase-apply"} {
 		path, err := g.git(ctx, dir, "rev-parse", "--path-format=absolute", "--git-path", name)
 		if err != nil || !filepath.IsAbs(path) {
-			return "", errors.New("Couldn’t check Grove’s Git operation state.")
+			return "", errors.New("Couldn’t check whether Grove’s code is in the middle of another change.")
 		}
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
-			return "", errors.New("Finish the current Git operation before removing a Grove change.")
+			return "", errors.New("Grove’s code is in the middle of another change. Finish it before removing this one.")
 		}
 	}
 	args := []string{"revert", "--no-edit", commit}
@@ -106,7 +106,7 @@ func (g groveTools) revertChange(ctx context.Context, dir, commit string) (strin
 		if current, stateErr := g.cleanHead(cleanup, dir); stateErr != nil || current != head {
 			return "", errors.New("Couldn’t finish removing the change from Grove’s code.")
 		}
-		return "", errors.New("Couldn’t remove the change. Git could not apply the revert cleanly.")
+		return "", errors.New("Couldn’t remove the change: later changes touch the same code.")
 	}
 	return g.sourceHead(ctx, dir)
 }

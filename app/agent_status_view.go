@@ -49,9 +49,10 @@ func (a *app) statusRuns(b *core.Block) []run {
 		return nil
 	}
 	handle, grove := "Grove", false
+	var groveJob *dailyJob
 	if i, ok := a.rowOf[b]; ok && i < len(a.rows) && a.rows[i].parent != nil {
 		if job := a.daily.groveJobAt(a.rows[i].parent.ID); job != nil {
-			handle, grove = "@grove", true
+			handle, grove, groveJob = "@grove", true, job
 		} else if h := a.requestHandle(a.rows[i].parent.Content); h != "" {
 			handle = "@" + h
 		}
@@ -60,6 +61,12 @@ func (a *app) statusRuns(b *core.Block) []run {
 	head := runeLen(statusPrefix)
 	if grove { // a Grove's-code run says what it is doing in plain words
 		words, reason, failed := groveStatusWords(s.state, s.err)
+		if a.groveFrameShowing(groveJob) { // the frame below carries the detail
+			reason = ""
+			if s.state == grovePublishing && a.groveReleaseVer != "" {
+				words = "Publishing Grove " + a.groveReleaseVer
+			}
+		}
 		runs := []run{
 			{span: ui.Span{Text: handle, Color: a.th.link, Weight: 500}, src1: head},
 			{span: ui.Span{Text: " · ", Color: a.th.text2}, src0: head, src1: head},

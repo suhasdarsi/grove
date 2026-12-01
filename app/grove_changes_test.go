@@ -143,7 +143,7 @@ func TestGroveRemoveAbortsConflictingRevert(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.tools.revertChange(t.Context(), f.source, first); err == nil || !strings.Contains(err.Error(), "cleanly") {
+	if _, err := f.tools.revertChange(t.Context(), f.source, first); err == nil || !strings.Contains(err.Error(), "later changes touch the same code") {
 		t.Fatalf("unexpected conflicting revert result: %v", err)
 	}
 	if current, err := f.tools.cleanHead(t.Context(), f.source); current != head || err != nil {

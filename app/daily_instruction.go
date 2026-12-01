@@ -274,6 +274,9 @@ func (a *app) agentMentionControls(c *ui.Context, r row) (func(*ui.Menu), func()
 		switch state {
 		case "Queued", "Running", "Canceling", "Failed", grovePreparing, groveChecking, groveReleaseReady, grovePublishing:
 			handle := "agent" // built-in task or queued hand-off
+			if job != nil && !r.b.Collapsed && a.groveStatusShowing(r.b, job) {
+				return nil, nil // its status row under the request already says it
+			}
 			if job != nil {
 				handle = "grove"
 			} else if record := s.agentThreadAt(r.b.ID); record != nil {

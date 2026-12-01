@@ -156,7 +156,7 @@ func (g groveTools) planRelease(ctx context.Context, source string) (*groveRelea
 		return nil, err
 	}
 	if _, err := g.git(ctx, source, "symbolic-ref", "--quiet", "--short", "HEAD"); err != nil {
-		return nil, errors.New("Grove’s code folder isn’t on a branch Grove can publish from.")
+		return nil, errors.New("Grove’s code folder isn’t on the main version of Grove’s code, so it can’t publish.")
 	}
 	if err := g.fetchGroveMain(ctx, source); err != nil {
 		return nil, err
@@ -282,7 +282,7 @@ func (g groveTools) prepareRelease(ctx context.Context, p *groveReleasePlan, pro
 		return errors.New("Grove’s code changed after you opened Publish. Open it again.")
 	}
 	if _, err := g.git(ctx, p.Source, "symbolic-ref", "--quiet", "HEAD"); err != nil {
-		return errors.New("Grove’s code folder isn’t on a branch Grove can publish from.")
+		return errors.New("Grove’s code folder isn’t on the main version of Grove’s code, so it can’t publish.")
 	}
 	// A detached worktree keeps both the checked-out branch and origin intact
 	// while preparing the version commit and running validation.
@@ -291,7 +291,7 @@ func (g groveTools) prepareRelease(ctx context.Context, p *groveReleasePlan, pro
 	}
 	checkout := filepath.Join(p.Store, "checkout")
 	if _, err := g.git(ctx, p.Source, "worktree", "add", "--detach", checkout, p.Head); err != nil {
-		return errors.New("Couldn’t create a temporary checkout for Grove’s release.")
+		return errors.New("Couldn’t make a separate copy of Grove’s code to publish from.")
 	}
 	prepared := false
 	defer func() {
@@ -341,7 +341,7 @@ func (g groveTools) prepareRelease(ctx context.Context, p *groveReleasePlan, pro
 		return errors.New("Couldn’t write Grove’s release checksums.")
 	}
 	if err := p.savePending(); err != nil {
-		return errors.New("Couldn’t save Grove’s release before pushing.")
+		return errors.New("Couldn’t save the release before sending it to GitHub.")
 	}
 	prepared = true
 	return nil
@@ -409,7 +409,7 @@ func (g groveTools) pushRelease(ctx context.Context, p *groveReleasePlan) error 
 	p.PushAttempted = true
 	if err := p.savePending(); err != nil {
 		p.PushAttempted = previousAttempt
-		return p.releaseError(errors.New("Couldn’t save Grove’s release before pushing."))
+		return p.releaseError(errors.New("Couldn’t save the release before sending it to GitHub."))
 	}
 	if out, err := g.releaseGit(ctx, p.Source, "push", "--atomic", groveRemote+".git",
 		p.Commit+":refs/heads/main", p.Commit+":refs/tags/"+p.tag()); err != nil {
@@ -443,7 +443,7 @@ func (g groveTools) publishRelease(ctx context.Context, p *groveReleasePlan, sta
 	}
 	defer lock.Close()
 	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		return "", "", p.releaseError(errors.New("Another Grove release is already running for this checkout."))
+		return "", "", p.releaseError(errors.New("Grove is already publishing. Wait for that to finish."))
 	}
 	if p.Commit == "" {
 		// A release interrupted before it saved its journal has not pushed.
@@ -484,17 +484,17 @@ func (g groveTools) publishRelease(ctx context.Context, p *groveReleasePlan, sta
 	}
 	p.RemotePushed = true
 	if err := p.savePending(); err != nil {
-		return "", "", p.releaseError(errors.New("Couldn’t save Grove’s progress after the push."))
+		return "", "", p.releaseError(errors.New("Couldn’t save Grove’s progress after sending to GitHub."))
 	}
 	if err := g.publishAssets(ctx, p, progress); err != nil {
 		return "", "", err
 	}
 	_, _ = g.git(ctx, p.Source, "update-ref", "refs/remotes/origin/main", p.Commit, p.Origin)
-	line := "Published Grove " + p.Version + " and verified the disk image checksum."
+	line := "Published Grove " + p.Version + "."
 	if head, err := g.cleanHead(ctx, p.Source); err != nil || head != p.Head {
-		line += " The checkout changed and still needs to be synced with origin/main."
+		line += " Grove’s code on this Mac changed while publishing, so it doesn’t include the published version yet."
 	} else if _, err := g.git(ctx, p.Source, "merge", "--ff-only", p.Commit); err != nil {
-		line += " Couldn’t sync the local branch with origin/main."
+		line += " Grove’s code on this Mac doesn’t include the published version yet."
 	}
 	g.cleanRelease(p)
 	return p.releaseURL(), line, nil

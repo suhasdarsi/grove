@@ -190,7 +190,7 @@ func (g groveTools) source(ctx context.Context, folder, graph, daily string) (st
 	checkout := filepath.Join(stage, "grove")
 	if _, err := g.git(ctx, stage, "clone", "--", groveRemote+".git", checkout); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
-			return "", errors.New("Install Git so Grove can fetch its source.")
+			return "", errors.New("Install Git so Grove can get its code from GitHub.")
 		}
 		return "", errors.New("Couldn’t clone Grove’s source from GitHub.")
 	}
@@ -216,7 +216,7 @@ func (e groveDirtyTree) Unwrap() error { return errGroveDirty }
 func (g groveTools) sourceHead(ctx context.Context, dir string) (string, error) {
 	head, err := g.git(ctx, dir, "rev-parse", "--verify", "HEAD")
 	if errors.Is(err, exec.ErrNotFound) {
-		return "", errors.New("Install Git to work on Grove’s source.")
+		return "", errors.New("Install Git so Grove can change its code.")
 	}
 	if err != nil || !gitObjectID(head) {
 		return "", errors.New("Couldn’t read Grove’s code folder.")

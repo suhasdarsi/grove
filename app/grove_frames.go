@@ -82,6 +82,17 @@ func (a *app) groveLastChild(request *core.Block, j *dailyJob) *core.Block {
 	return status
 }
 
+// groveStatusShowing reports whether the request's status row is drawn
+// under it (not folded away as quiet).
+func (a *app) groveStatusShowing(request *core.Block, j *dailyJob) bool {
+	for _, child := range request.Children {
+		if child.ID == importedID("status:"+j.ID) {
+			return !a.quietStatus(child)
+		}
+	}
+	return false
+}
+
 // groveBelowRow draws the Grove's-code lines under the anchor row.
 func (a *app) groveBelowRow(c *ui.Context, r row) {
 	j := a.groveAnchor(r)
@@ -216,14 +227,22 @@ func (a *app) groveConfirm(c *ui.Context, prompt *groveReleasePrompt) {
 	})
 }
 
-// groveProgress is the publishing frame: the title and one line of words.
+// groveProgress is the publishing frame: the stage, and how far along it is.
+// The status row above already says "Publishing Grove V".
 func (a *app) groveProgress(c *ui.Context, j *dailyJob) {
-	tsBody.w(600).on(ui.Text(c, "Publishing Grove "+a.groveReleaseVer)).TextColor(a.th.text)
-	line := ""
-	if j.Grove.ReleaseStage != "" {
-		line = j.Grove.ReleaseStage.line(a.groveReleaseVer)
+	stage := j.Grove.ReleaseStage
+	if stage == "" {
+		stage = groveReleaseChecking
 	}
-	tsUI.on(ui.Text(c, pick(line != "", line, "Checking the changes…"))).TextColor(a.th.text2).Role(ui.RoleStatus)
+	steps := []groveReleaseStage{groveReleaseChecking, groveReleaseBuilding, groveReleaseUploading, groveReleaseMaking}
+	step := 1
+	for i, s := range steps {
+		if s == stage {
+			step = i + 1
+		}
+	}
+	tsBody.w(500).on(ui.Text(c, stage.line(a.groveReleaseVer))).TextColor(a.th.text).Role(ui.RoleStatus)
+	tsUI.on(ui.Text(c, "Step "+strconv.Itoa(step)+" of "+strconv.Itoa(len(steps))+" · you can keep working")).TextColor(a.th.text2)
 }
 
 // groveFailure is the frame after a publish stopped: "Not published", the
@@ -241,6 +260,9 @@ func (a *app) groveFailure(c *ui.Context, j *dailyJob) {
 		reason += " Nothing was sent."
 	}
 	tsUI.on(ui.Text(c, reason)).TextColor(th.text)
+	if command := groveFixCommand(f.Kind); command != "" { // the one step only he can take
+		a.groveStep(c, command)
+	}
 	tryAgain := func(label string) {
 		if _, clicked := a.groveLink(c, "grove release again", label, th.link, 500); clicked {
 			a.queueThreadAction(c, func() { a.requestGroveRelease(j) })
@@ -248,17 +270,51 @@ func (a *app) groveFailure(c *ui.Context, j *dailyJob) {
 	}
 	ui.Row(c.Key("grove failure actions")).Gap(8).AlignItems(ui.Baseline).Children(func() {
 		switch f.Kind {
-		case groveNotSignedIn:
-			tsCaption.on(ui.Text(c, "How to sign in")).TextColor(th.text2).Focusable().
-				Tooltip("In Terminal, sign in to GitHub with the GitHub command line tool, then try again.")
-			groveDot(c, th)
-			tryAgain("Try again")
 		case groveReleaseLeft:
 			tryAgain("Make the release")
-		case groveNoPermission, groveOffline, groveGoMissing, groveGHMissing, grovePushUnknown, groveLocalFailure, "":
+		case groveNotSignedIn, groveGoMissing, groveGHMissing,
+			groveNoPermission, groveOffline, grovePushUnknown, groveLocalFailure, "":
 			tryAgain("Try again")
 		}
 	})
+}
+
+// groveFixCommand is the Terminal line that fixes a failure on this Mac,
+// or "" when there is no one-line fix.
+func groveFixCommand(kind groveFailureKind) string {
+	switch kind {
+	case groveNotSignedIn:
+		return "gh auth login"
+	case groveGHMissing:
+		return "brew install gh"
+	case groveGoMissing:
+		return "brew install go"
+	}
+	return ""
+}
+
+// groveStep is a visible instruction with the command on the inline code
+// chip, so the step can be read and copied, not hidden in a tooltip.
+func (a *app) groveStep(c *ui.Context, command string) {
+	th := a.th
+	runs := []run{
+		{span: ui.Span{Text: "Open Terminal and run: ", Color: th.text}},
+		{span: ui.Span{Text: command, Font: fontMono, Color: th.text, Background: th.codeBg, Radius: 3, PaddingX: 3}, kind: tokCode},
+	}
+	el := ui.RichText(c.Key("grove step"), spansOf(runs)...).Font(fontText).FontSize(tsUI.size).LineHeight(tsUI.lh()).
+		Selectable().Label("Open Terminal and run: " + command)
+	a.codeRims(el, runs, tsUI.size, tsUI.lh())
+}
+
+// groveFrameShowing reports whether a publish frame under j carries the
+// detail, so its status row keeps only the state.
+func (a *app) groveFrameShowing(j *dailyJob) bool {
+	if j == nil || j.Grove == nil {
+		return false
+	}
+	return a.groveRelease != nil && a.groveRelease.job == j ||
+		a.groveReleaseJob == j && a.groveOperation != nil && a.groveReleaseVer != "" ||
+		j.Grove.ReleaseFailure != nil
 }
 
 // groveFileWords turns one "M\tpath" line into plain words.
