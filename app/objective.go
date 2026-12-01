@@ -167,7 +167,7 @@ func (a *app) objectiveBusy(id string) bool {
 	}
 	for _, record := range a.daily.Records {
 		if j := record.Job; j != nil && within(j.Child) &&
-			(slices.Contains([]string{"Queued", "Running", "Canceling"}, j.State) || j.Text != "" && !j.Delivered) {
+			(slices.Contains([]string{"Queued", "Running", "Canceling", agentWaiting}, j.State) || j.Text != "" && !j.Delivered) {
 			return true
 		}
 	}

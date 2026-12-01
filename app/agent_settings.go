@@ -28,8 +28,9 @@ func (a *app) agentsView(c *ui.Context) {
 		a.checkAgentStatus(c, claudeAgent)
 		if s.agentDraft.Engine != "" {
 			ui.Scroll(c.Key("agent form scroll")).Grow(1).Children(func() {
-				ui.Column(c).Gap(8).Padding(0, 12, 24, 0).Children(func() { a.agentForm(c) })
+				ui.Column(c).Gap(8).Padding(0, 12, 12, 0).Children(func() { a.agentForm(c) })
 			})
+			a.agentFormActions(c)
 			return
 		}
 		if a.agentID != "" {
@@ -276,11 +277,13 @@ func (a *app) agentForm(c *ui.Context) {
 	}
 	a.agentModelSettings(c, draft)
 	a.agentEffortSettings(c, draft)
+	if draft.Engine == codexAgent || !builtIn {
+		a.agentFormHeading(c, "Access")
+	}
 	if draft.Engine == codexAgent {
 		a.agentAccessSettings(c, draft)
 	}
 	if !builtIn {
-		a.agentFormHeading(c, "Access")
 		tsUI.w(500).on(ui.Text(c, "Note access")).TextColor(th.text)
 		settingsTrack(c.Key("note access"), th).Children(func() {
 			for _, readOnly := range []bool{false, true} {
@@ -302,10 +305,16 @@ func (a *app) agentForm(c *ui.Context) {
 		}
 		a.agentConnectionSettings(c, draft)
 	}
+}
+
+func (a *app) agentFormActions(c *ui.Context) {
+	s, th := a.daily, a.th
+	draft := &s.agentDraft
+	builtIn := draft.ID == defaultAgentID
 	if s.agentError != "" {
 		tsUI.on(ui.Text(c, s.agentError)).TextColor(th.canceledText)
 	}
-	ui.Row(c.Key("agent actions")).Gap(8).Padding(8, 0, 0, 0).Children(func() {
+	ui.Row(c.Key("agent actions")).Gap(8).Padding(0, 0, 12, 0).Shrink(0).Children(func() {
 		if a.settingsPrimary(c, "save agent", "Save agent", true).Clicked() {
 			a.saveAgentDraft(c, *draft)
 		}

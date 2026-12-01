@@ -60,7 +60,7 @@ func (scope *agentAccess) validate() error {
 }
 
 func (a *app) agentAccessSettings(c *ui.Context, draft *agentProfile) {
-	a.agentFormHeading(c, "Computer access")
+	tsUI.w(500).on(ui.Text(c, "Works on")).TextColor(a.th.text)
 	settingsTrack(c.Key("computer access"), a.th).Children(func() {
 		for _, choice := range [][2]string{{agentNotesOnly, "Notes only"}, {agentFolder, "A folder"}, {agentThisMac, "This Mac"}} {
 			if a.settingsSegment(c, choice[1], draft.Access.level() == choice[0], 0).Clicked() {

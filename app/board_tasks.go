@@ -426,30 +426,8 @@ func (a *app) cancelBoardTask(task boardTask, reason string) {
 		if owner != task.block {
 			continue
 		}
-		if record.Agent != nil {
-			a.cancelAgent(record)
-		} else {
-			a.cancelActiveBoardRun(record)
-		}
-	}
-}
-
-func (a *app) cancelActiveBoardRun(record *dailyRecord) {
-	s, j := a.daily, record.Job
-	if j == nil || j.State != "Running" || s.active != record.key() {
-		return
-	}
-	if record.Agent != nil {
 		a.cancelAgent(record)
-		return
 	}
-	j.State = "Canceling"
-	if err := s.persist(); err != nil {
-		j.State = "Running"
-		a.notice = err.Error()
-		return
-	}
-	s.cancel()
 }
 
 func (a *app) releaseBoardClaim(task boardTask) {
@@ -462,7 +440,7 @@ func (a *app) releaseBoardClaim(task boardTask) {
 		return
 	}
 	if a.setBoardProperty(task.page, task.block, taskReopened, time.Now().UTC().Format(time.RFC3339Nano)) {
-		a.cancelActiveBoardRun(record)
+		a.cancelAgent(record)
 	}
 }
 
