@@ -41,7 +41,8 @@ func TestALinksColorWinsOverTheStylesAroundIt(t *testing.T) {
 				continue
 			}
 			want := pick(r.kind == tokLink, th.link, th.tag)
-			if r.span.Color != want || r.span.Weight != 500 || r.span.Italic || r.span.Background != (ui.Color{}) {
+			background := pick(r.kind == tokLink, ui.Color{}, supertagSpan("", th).Background)
+			if r.span.Color != want || r.span.Weight != 500 || r.span.Italic || r.span.Background != background {
 				t.Errorf("%s: %+v", src, r.span)
 			}
 		}

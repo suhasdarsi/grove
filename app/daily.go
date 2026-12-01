@@ -150,8 +150,8 @@ func property(b *core.Block, key string) string {
 
 func taskField(b *core.Block, prefix, legacyKey string) string {
 	for _, child := range b.Children {
-		if value, ok := strings.CutPrefix(firstLine(child.Content), prefix); ok {
-			return strings.TrimSpace(value)
+		if field, ok := readSupertagField(firstLine(child.Content)); ok && strings.EqualFold(field.name, strings.TrimSuffix(prefix, ": ")) {
+			return field.value
 		}
 	}
 	return property(b, legacyKey)
@@ -164,6 +164,11 @@ func convertImportedTaskFields(doc *core.Document, b *core.Block) bool {
 	}
 	var ops []core.Op
 	var lines []string
+	if marker(b.Content) != "" {
+		if tagged := addActionSupertag(b.Content); tagged != b.Content {
+			ops = append(ops, core.Op{Op: "set_content", Content: tagged})
+		}
+	}
 	for i, kv := range b.Properties {
 		var prefix string
 		switch kv[0] {
@@ -225,6 +230,7 @@ func taskEligible(p *pageState, b *core.Block, day string) bool {
 
 func taskTitle(b *core.Block) string {
 	title := strings.TrimSpace(strings.TrimPrefix(firstLine(b.Content), marker(b.Content)))
+	title = strings.TrimSpace(strings.TrimSuffix(title, actionTagSuffix))
 	if b.Priority != "" && strings.HasPrefix(title, "[#") {
 		_, rest, ok := strings.Cut(title, "]")
 		if ok {
@@ -410,7 +416,7 @@ func (a *app) importDaily(day string, items []feedItem) {
 			// This is the empty, unwritten placeholder created by graph.page.
 			_ = core.ApplyOps(p.doc, []core.Op{{Op: "delete", At: []int{0}}})
 		}
-		b := core.AppendBlock(p.doc, nil, "TODO "+it.Title, [2]string{"id", id}, [2]string{"grove-source-id", id})
+		b := core.AppendBlock(p.doc, nil, addActionSupertag("TODO "+strings.Join(strings.Fields(it.Title), " ")), [2]string{"id", id}, [2]string{"grove-source-id", id})
 		core.AppendBlock(p.doc, b, taskCaptured+it.Captured)
 		if it.Due != "" {
 			core.AppendBlock(p.doc, b, taskDue+it.Due)

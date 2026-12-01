@@ -32,7 +32,8 @@ func (h *harness) suggestions() []string {
 	var out []string
 	for _, it := range h.a.ac.items {
 		if it.create {
-			out = append(out, "New page "+it.name)
+			prefix := pick(h.a.ac.kind == tokTag, "New supertag ", "New page ")
+			out = append(out, prefix+it.name)
 		} else {
 			out = append(out, it.name)
 		}
@@ -102,10 +103,15 @@ func TestDownChoosesAndANewNameIsOffered(t *testing.T) {
 	}
 }
 
-func TestTagsComplete(t *testing.T) {
-	h := completing(t)
+func TestSupertagsComplete(t *testing.T) {
+	h := links(t, "- x\n", map[string]string{
+		"pages/Other.md":   "- Other body\n",
+		"pages/twofold.md": "- Ordinary page\n",
+		"pages/Already.md": "- Existing #Other and #[[two words]]\n",
+	})
+	h.editAt("x", 1)
 	h.typeEach(" #two")
-	if got := strings.Join(h.suggestions(), "|"); got != "two words|New page two" {
+	if got := strings.Join(h.suggestions(), "|"); got != "two words|New supertag two" {
 		t.Fatalf("suggestions %q", got)
 	}
 	h.tt.Key(0, ui.KeyEnter)

@@ -12,7 +12,7 @@ import (
 	"grove/core"
 )
 
-// completion is the list under the caret while a [[link]], a #tag or a
+// completion is the list under the caret while a [[link]], a #supertag or a
 // ((block reference)) is typed (DESIGN.md section 5, Autocomplete).
 type completion struct {
 	kind   tokKind // tokLink, tokTag or tokBlockRef
@@ -67,6 +67,9 @@ func completionAt(text string, caret int) (kind tokKind, start int, ok bool) {
 		case "]]", "))":
 			j = ls // closed: no completion from brackets
 		case "[[":
+			if j > ls && r[j-1] == '#' {
+				return tokTag, j + 2, true
+			}
 			return tokLink, j + 2, true
 		case "((":
 			return tokBlockRef, j + 2, true
@@ -107,6 +110,8 @@ func (a *app) updateCompletion() {
 		a.ac.items = findCommands(query)
 	case tokBlockRef:
 		a.ac.items = a.findBlocks(query)
+	case tokTag:
+		a.ac.items = a.findSupertags(query)
 	default:
 		a.ac.items = a.findPages(query)
 	}
@@ -116,6 +121,14 @@ func (a *app) updateCompletion() {
 // case: the name itself first, then names starting with it, then the
 // rest, shorter first; "New page" last when no page has the name.
 func (a *app) findPages(query string) []acItem {
+	return a.referenceChoices(query, false)
+}
+
+func (a *app) findSupertags(query string) []acItem {
+	return a.referenceChoices(query, true)
+}
+
+func (a *app) referenceChoices(query string, supertags bool) []acItem {
 	q := strings.ToLower(strings.TrimSpace(query))
 	type hit struct {
 		name string
@@ -123,13 +136,10 @@ func (a *app) findPages(query string) []acItem {
 	}
 	var hits []hit
 	exact := false
-	for lower, p := range a.g.byName {
-		if !p.exists && len(a.g.linked[lower]) == 0 {
-			continue // a page opened once, never written or linked
-		}
+	add := func(lower, name string) {
 		i := strings.Index(lower, q)
 		if i < 0 {
-			continue
+			return
 		}
 		rank := 2
 		switch {
@@ -138,7 +148,24 @@ func (a *app) findPages(query string) []acItem {
 		case i == 0:
 			rank = 1
 		}
-		hits = append(hits, hit{p.name, rank})
+		hits = append(hits, hit{name, rank})
+	}
+	for lower, p := range a.g.byName {
+		if supertags {
+			if !strings.EqualFold(lower, actionSupertag) && (a.g.supertags[lower] > 0 || templateBlock(p) != nil) {
+				add(lower, p.name)
+			}
+		} else if p.exists || len(a.g.linked[lower]) != 0 {
+			add(lower, p.name)
+		}
+	}
+	if supertags {
+		add(strings.ToLower(actionSupertag), actionSupertag)
+		for name := range a.g.supertags {
+			if !strings.EqualFold(name, actionSupertag) && a.g.find(name) == nil {
+				add(name, name)
+			}
+		}
 	}
 	sort.Slice(hits, func(i, j int) bool {
 		if hits[i].rank != hits[j].rank {
@@ -206,7 +233,9 @@ func (a *app) completed(text string, caret int, it acItem) (s string, at int, re
 		ins, closer = a.blockID(it), "))"
 	case tokTag:
 		ins = it.name
-		if strings.ContainsAny(ins, " \t,") {
+		if strings.HasSuffix(head, "#[[") {
+			closer = "]]"
+		} else if strings.ContainsFunc(ins, func(r rune) bool { return !isTagChar(r) }) {
 			ins = "[[" + ins + "]]"
 		}
 	}
@@ -252,9 +281,13 @@ func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
 	case k.Key == ui.KeyUp && k.Mods == 0 && n > 0:
 		ac.chosen = (ac.chosen + n - 1) % n
 	case (k.Key == ui.KeyEnter || k.Key == ui.KeyTab) && k.Mods == 0 && n > 0:
-		s, at, reopen := a.completed(text, caret, ac.items[ac.chosen])
+		it := ac.items[ac.chosen]
+		s, at, reopen := a.completed(text, caret, it)
 		k.SetText(s)
 		a.putText(s, at)
+		if ac.kind == tokTag {
+			a.applySupertag(it.name)
+		}
 		if reopen {
 			a.acShut = ""
 		}
@@ -348,7 +381,10 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 					var label ui.Element
 					switch {
 					case it.create:
-						label = ui.RichText(c, ui.Span{Text: "New page ", Color: th.text2}, ui.Span{Text: it.name, Color: th.text})
+						prefix := pick(ac.kind == tokTag, "New supertag ", "New page ")
+						label = ui.RichText(c, ui.Span{Text: prefix, Color: th.text2}, ui.Span{Text: it.name, Color: th.text})
+					case ac.kind == tokTag:
+						label = ui.RichText(c, supertagSpan("#"+it.name, th))
 					case ac.kind == tokBlockRef:
 						label = ui.RichText(c, spansOf(restRuns(it.name, th, a.g.resolve))...)
 					default:
@@ -363,6 +399,9 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 				if row.Clicked() {
 					s, at, reopen := a.completed(a.text, a.caret, it)
 					a.putText(s, at)
+					if ac.kind == tokTag {
+						a.applySupertag(it.name)
+					}
 					if reopen {
 						a.acShut = ""
 					}
@@ -379,6 +418,9 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 // heads are the / menu's group labels: the item index each goes above.
 // Other lists have none.
 func (ac *completion) heads() map[int]string {
+	if ac != nil && ac.kind == tokTag {
+		return map[int]string{0: "Supertags"}
+	}
 	if ac == nil || ac.kind != tokSlash {
 		return nil
 	}

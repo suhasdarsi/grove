@@ -368,8 +368,7 @@ func restRuns(s string, th *theme, resolve func(id string) string) []run {
 				continue
 			}
 			if sp.Text == "#[[" {
-				sp.Text, sp.Color, sp.Weight, sp.Italic = "#", th.tag, 500, false
-				break
+				continue // the bracketed supertag draws its own #
 			}
 			if k > 0 && toks[k-1].kind == tokTag || k+1 < len(toks) && toks[k+1].kind == tokTag {
 				continue // the brackets of #[[tag]] are hidden
@@ -383,10 +382,17 @@ func restRuns(s string, th *theme, resolve func(id string) string) []run {
 			sp.Background, sp.Radius, sp.PaddingX = th.codeBg, 3, 3
 		case tokFence, tokFenceMark: // on the block's code panel (codePanel), not a chip
 			sp.Font, sp.Size, sp.Color = fontMono, tsMono.size, th.text
-		case tokLink, tokTag: // its color wins over the styles around it (DESIGN.md section 3)
-			sp.Color = pick(t.kind == tokLink, th.link, th.tag)
+		case tokLink: // its color wins over the styles around it (DESIGN.md section 3)
+			sp.Color = th.link
 			sp.Weight, sp.Italic, sp.Strikethrough = 500, false, base.Strikethrough
 			sp.Background, sp.Radius, sp.PaddingX, sp.PaddingY = ui.Color{}, 0, 0, 0
+		case tokTag:
+			if k > 0 && toks[k-1].kind == tokPunct && string(r[toks[k-1].start:t.start]) == "#[[" {
+				sp.Text = "#" + sp.Text
+				src0 = toks[k-1].start
+			}
+			sp = supertagSpan(sp.Text, th)
+			sp.Strikethrough = base.Strikethrough
 		case tokBlockRef:
 			text := sp.Text
 			if resolve != nil {

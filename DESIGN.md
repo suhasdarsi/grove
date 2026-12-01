@@ -107,7 +107,7 @@ Rules:
 - Reference excerpts follow the outline's rendering rules (dimmed `[[ ]]`, tag and link colours, task boxes).
 - Slash menu: two labelled groups (Basic, Common), 32px rows with icon and label.
 - Breadcrumb: at most three segments shown, middle ones collapse to "…"; current segment in text colour, weight 500.
-- "More" menu holds only what Grove has: Add to favorites, Rename, Copy page as Markdown, Open in sidebar, Delete page, Keyboard shortcuts, Settings. No page-width, focus-mode, export or note-type items.
+- A regular page's **More** menu lists Configure supertag, Add to favorites, Rename, Copy page as Markdown, Open in sidebar, Delete page, Keyboard shortcuts and Settings.
 - Sections 2 and 4 below still say 28/600 title, 18/600 day heading, 760 not centered, 240 sidebar, "no top bar": all void.
 
 ### 0.10 Revision 2.2 (2026-11-30): owner review of the sidebar, measured on the owner's own Quiet screenshot. Wins over everything above where they differ.
@@ -154,7 +154,7 @@ Rules:
 	- TODO Press `⌘K` and search for "first"
 	- TODO Click the box beside any task to tick it off. Try it on this one.
 - ## Link your thinking
-	- Type `[[` to link a page, or `#` for a tag, like [[My first page]] #ideas
+	- Type `[[` to link a page, or `#` for a supertag, like [[My first page]] #ideas
 	- A linked page is made for you if it doesn't exist yet.
 	- Every page lists the blocks that link to it at the bottom.
 - ## Start with today
@@ -403,7 +403,9 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
   content width, not a box per block. Bullets keep their color.
 - **`[[links]]`**: brackets `text/tertiary`, the name in `link` at 500, no
   underline at rest, underlined on hover.
-- **`#tags`**: `tag` at 500, with the `#`, no pill, no background.
+- **`#supertags`**: `tag` at 500, with the `#` and a quiet rounded fill.
+  Clicking opens the supertag's page with its references. Its template fields
+  live in the outline and draw the field names in text/secondary.
 - **Block references `((…))`**: an inline chip: the block's text in
   `text/secondary` italic on `hover`, a 0.5pt `divider` ring, radius 4,
   padding 2 by 6.
@@ -457,7 +459,7 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
   wide when space allows. A fixed **Close sidebar** button above the
   scrolling stack closes the pane. An always-visible **×** by each entry's
   title closes that entry. Closing the last entry also closes the pane.
-- **Autocomplete (`[[`, `/`)**: under the caret, 280 wide, the elevated
+- **Autocomplete (`[[`, `#`, `/`)**: under the caret, 280 wide, the elevated
   treatment, rows 32 tall with a 16px glyph, the chosen row washed in
   `hover`.
 

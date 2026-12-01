@@ -474,7 +474,7 @@ func (a *app) restText(c *ui.Context, r row, fs, lh float32) {
 			a.edit(b, at)
 		}
 	}
-	runs := restRuns(b.Content, a.th, a.g.resolve)
+	runs := a.outlineRuns(r)
 	segs := codeSegments(runs)
 	if segs == nil {
 		text, at, clicked := a.linkText(c, "text", occurrence(b, r.projected), runs, fs, lh/fs)
@@ -600,6 +600,7 @@ func codeSegments(runs []run) []segment {
 var hiddenProps = map[string]bool{
 	"id": true, "collapsed": true, "heading": true, "background-color": true,
 	"created-at": true, "updated-at": true, "custom-id": true,
+	"supertag-template": true,
 }
 
 // shownProps is the indexes of b's properties shown under it: all but
@@ -695,6 +696,9 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 		}).
 		OnTextKey(func(k ui.TextKey) bool { defer a.use(s)(); return a.onKey(k) }).
 		OnPaste(func(t string) bool { defer a.use(s)(); return a.onPaste(t) })
+	if parent := a.parentOf(b); parent != nil && property(parent, "supertag-template") == "true" {
+		in.Placeholder("Field name: default value").PlaceholderColor(th.text2)
+	}
 	a.syncText(a.text)
 	in.TextRanges(editRanges(a.text, th)...)
 	if a.wantCaret >= 0 {

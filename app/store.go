@@ -44,7 +44,7 @@ const gettingStartedPage = `- Grove is an outliner. Every line is a block, and b
 	- TODO Press ` + "`⌘K`" + ` and search for "first"
 	- TODO Click the box beside any task to tick it off. Try it on this one.
 - ## Link your thinking
-	- Type ` + "`[[`" + ` to link a page, or ` + "`#`" + ` for a tag, like [[My first page]] #ideas
+	- Type ` + "`[[`" + ` to link a page, or ` + "`#`" + ` for a supertag, like [[My first page]] #ideas
 	- A linked page is made for you if it doesn't exist yet.
 	- Every page lists the blocks that link to it at the bottom.
 - ## Start with today

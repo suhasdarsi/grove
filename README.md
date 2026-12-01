@@ -20,8 +20,12 @@ cgo.
 
 - **Outliner.** Indent, outdent, move, collapse, zoom into a block, choose
   several blocks, copy and paste as Markdown, undo and redo.
-- **Links.** `[[Page]]`, `#tag` and `((block))` references with completion as
+- **Links.** `[[Page]]`, `#supertag` and `((block))` references with completion as
   you type; click, Cmd+click or Cmd+O to follow; back and forward.
+- **Supertags.** Type `#` to choose a supertag. Its fields appear as child
+  bullets. Click the chip to open its page and see its references. Choose
+  **More → Configure supertag** on that page and enter one `Name: value`
+  child per field. Leave the value empty for a blank field.
 - **References.** Linked and unlinked references under every page, editable
   in place.
 - **Journal.** A daily note, a feed of days, previous/next day, a calendar

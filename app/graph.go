@@ -31,8 +31,9 @@ type pageState struct {
 
 	// What the index holds for the page, as of its last save: the names
 	// it refers to (lower case) and its blocks' ids.
-	refs []string
-	ids  []string
+	refs      []string
+	ids       []string
+	supertags []string
 }
 
 func (p *pageState) journal() bool { return strings.HasPrefix(p.rel, "journals/") }
@@ -54,13 +55,14 @@ func (p *pageState) date() string {
 // The index is kept per page and updated when a page is saved or read,
 // so typing never waits on it.
 type graph struct {
-	dir      string
-	byName   map[string]*pageState
-	linked   map[string]map[*pageState]int // lower name -> pages referring to it, with counts
-	blocks   map[string]*pageState         // block id -> page
-	gen      int                           // bumped whenever the index changes
-	filesGen int                           // bumped whenever a page gets or loses its file
-	dateFmt  string                        // journal titles' format: logseq/config.edn's
+	dir       string
+	byName    map[string]*pageState
+	linked    map[string]map[*pageState]int // lower name -> pages referring to it, with counts
+	blocks    map[string]*pageState         // block id -> page
+	supertags map[string]int                // lower name -> indexed occurrences
+	gen       int                           // bumped whenever the index changes
+	filesGen  int                           // bumped whenever a page gets or loses its file
+	dateFmt   string                        // journal titles' format: logseq/config.edn's
 }
 
 // readDateFormat is the graph's :journal/page-title-format.
@@ -122,7 +124,7 @@ func loadGraph(dir string) *graph {
 	}
 	close(next)
 	wg.Wait()
-	g := &graph{dir: dir, dateFmt: format, byName: map[string]*pageState{}, linked: map[string]map[*pageState]int{}, blocks: map[string]*pageState{}}
+	g := &graph{dir: dir, dateFmt: format, byName: map[string]*pageState{}, linked: map[string]map[*pageState]int{}, blocks: map[string]*pageState{}, supertags: map[string]int{}}
 	for _, p := range pages {
 		g.byName[strings.ToLower(p.name)] = p
 		g.reindex(p)
@@ -186,13 +188,30 @@ func (g *graph) reindex(p *pageState) {
 			delete(g.blocks, id)
 		}
 	}
-	p.refs, p.ids = p.refs[:0], p.ids[:0]
+	for _, name := range p.supertags {
+		g.supertags[name]--
+		if g.supertags[name] == 0 {
+			delete(g.supertags, name)
+		}
+	}
+	p.refs, p.ids, p.supertags = p.refs[:0], p.ids[:0], p.supertags[:0]
 	walk(p.doc.Blocks, func(b *core.Block) {
 		for _, r := range b.PageRefs {
 			p.refs = append(p.refs, strings.ToLower(r))
 		}
 		if b.ID != "" {
 			p.ids = append(p.ids, b.ID)
+		}
+		addSupertag := func(name string) {
+			key := strings.ToLower(strings.TrimSpace(name))
+			if key != "" {
+				p.supertags = append(p.supertags, key)
+				g.supertags[key]++
+			}
+		}
+		supertagNames(b.Content, addSupertag)
+		for _, kv := range b.Properties {
+			supertagNames(kv[1], addSupertag)
 		}
 	})
 	for _, name := range p.refs {

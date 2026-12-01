@@ -381,8 +381,8 @@ func crumbInk(t *testing.T, h *harness, s string) {
 	t.Fatalf("no %q in the header", s)
 }
 
-// moreItems are the "more" menu's rows, as DESIGN.md 0.9 lists them.
-var moreItems = []string{"Add to favorites", "Rename", "Copy page as Markdown", "Open in sidebar", "Delete page", "Keyboard shortcuts", "Settings"}
+// moreItems are the rows in a regular page's More menu.
+var moreItems = []string{"Configure supertag", "Add to favorites", "Rename", "Copy page as Markdown", "Open in sidebar", "Delete page", "Keyboard shortcuts", "Settings"}
 
 // more opens the "more" menu and clicks item.
 func (h *harness) more(item string) {
@@ -394,8 +394,7 @@ func (h *harness) more(item string) {
 	h.tt.Advance(300 * time.Millisecond)
 }
 
-// The "more" menu holds exactly 0.9's seven items, in order, and each
-// does what it says.
+// The More menu lists the available page actions in order.
 func TestTheMoreMenuHoldsOnlyWhatGroveHas(t *testing.T) {
 	h := open(t, "pages/p.md", map[string]string{
 		"pages/p.md":     "- alpha\n\t- beta\n",

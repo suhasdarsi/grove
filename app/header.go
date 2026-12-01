@@ -146,6 +146,10 @@ func (a *app) menuView(c *ui.Context) {
 		page := !a.journal && p != nil
 		m.Children(func() {
 			a.dailyMenu(c, closeMenu)
+			if page && !p.journal() && a.menuRow(c, "supertag", "hashtag", "Configure supertag", true).Clicked() {
+				closeMenu()
+				a.configureSupertag(p)
+			}
 			fav := page && a.isFavorite(p.name)
 			if a.menuRow(c, "favorite", "star", pick(fav, "Remove from favorites", "Add to favorites"), page).Clicked() && page {
 				closeMenu()
