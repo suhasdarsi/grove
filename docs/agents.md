@@ -90,13 +90,14 @@ For Claude, create a workspace-scoped developer API key in Claude Console. Set i
 
 ## Board
 
-Open **Board** in the sidebar to find tasks across your notes and journals.
-Search by task title, source page, agent handle, or Supertag. Use **New task**
-to add an item to a source page, or **Make task** on an existing outline block.
-Select the task title to open its original block.
+Open **Board** in the sidebar to see tasks from your notes and journals in
+status columns. Search by task title, source page, agent handle, or Supertag.
+Use **New task** to add an item to a source page, or **Make task** on an
+existing outline block.
 
-The row menu opens task controls. Assign an agent, add prerequisites, hold
-the task, or start work. Starting from the Board adds an ordinary, attributed
+Select a task card to see its outline and controls beside the board. Choose
+**Open in outline** to edit the original block. From the card, you can
+assign an agent, add prerequisites, hold the task, or start work. Starting from the Board adds an ordinary, attributed
 agent request to the outline. You can still ask another agent for a follow-up
 directly in the same outline. Queued work waits until the prerequisite tasks
 are complete. Grove runs one local agent job at a time.

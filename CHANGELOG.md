@@ -6,9 +6,9 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
-- The Board lists tasks from the outline with search and status and agent
-  filters. Assign agents, add prerequisites, hold or cancel work, and open
-  the original task or its linked work note.
+- The Board shows outline tasks as cards grouped by status. Filter by page,
+  status, or agent. Select a card to view its outline and manage the task
+  in a side pane.
 
 - Attach images, documents, and other files by picker or drag-and-drop.
   Ordinary Codex note runs receive image and document context. Coding

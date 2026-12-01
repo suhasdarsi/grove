@@ -11,14 +11,27 @@ func TestBoardShowsAndNavigatesOutlineTasks(t *testing.T) {
 	h := dailyHarness(t, map[string]string{
 		"pages/Grove.md": "- A regular block\n- TODO Attach screenshots\n  - Keep this reference\n- DONE Ship the outline\n",
 	})
+	h.tt.SetSize(1350, 760)
 	a := h.a
 	p := a.g.find("Grove")
 	a.show(place{p: p})
 	h.tt.Frame()
 	h.click("Board")
 	h.tt.Frame()
-	h.shown("Open Attach screenshots", "Open Ship the outline", "Ready", "Completed")
-	h.click("Open Attach screenshots")
+	h.shown("To do", "In progress", "Needs attention", "Done", "Manage Attach screenshots", "Manage Ship the outline", "Ready", "Completed")
+	open, openOK := h.tt.AccessByRole(ui.RoleButton, "Manage Attach screenshots")
+	done, doneOK := h.tt.AccessByRole(ui.RoleButton, "Manage Ship the outline")
+	if !openOK || !doneOK || open.Bounds.X >= done.Bounds.X || open.Bounds.Y != done.Bounds.Y {
+		t.Fatalf("ready and completed cards should have separate columns: %+v, %+v", open.Bounds, done.Bounds)
+	}
+	h.click("Manage Attach screenshots")
+	h.tt.Frame()
+	h.shown("Keep this reference", "Open in outline", "Manage Attach screenshots")
+	inspector, ok := h.tt.Find("Open in outline")
+	if !ok || inspector.X <= open.Bounds.X {
+		t.Fatal("the inspector should open to the right of the board")
+	}
+	h.click("Open in outline")
 	h.tt.Frame()
 	if a.boardView || a.shown != p || a.zoom != p.doc.Blocks[1] {
 		t.Fatal("Board did not open the original task")
