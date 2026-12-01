@@ -166,8 +166,15 @@ func (a *app) agentAvatar(c *ui.Context, avatar string, size float32) {
 		mark.Border(1, a.th.taskRim) // a missing image keeps its place as an empty ring
 		return
 	}
+	style := tsUI // reply rows (14)
+	switch {
+	case size >= 30:
+		style = tsTitle // the form's preview
+	case size >= 18:
+		style = tsBody // the Agents list and the agent note title
+	}
 	mark.Children(func() {
-		ui.Text(c, avatar).FontSize(size * 0.72).LineHeight(1).SingleLine()
+		style.on(ui.Text(c, avatar)).SingleLine()
 	})
 }
 
