@@ -67,3 +67,124 @@ func TestDailyPastedAndLoadedMentionsAreInert(t *testing.T) {
 		t.Fatal("a pasted mention entered the queue")
 	}
 }
+
+func TestSavedTaskMentionRunsExplicitlyAndQueuesOnce(t *testing.T) {
+	const prompt = "@agent Reply with exactly GROVE_OK"
+	h := dailyHarness(t, map[string]string{
+		"pages/Agenda.md": "- TODO Draft the agenda\n  id:: " + agentTestAnchor + "\n  - " + prompt + "\n",
+	})
+	a := h.a
+	s := a.daily
+	fakeCodex(t, h)
+	a.focusDaily(agentTestAnchor)
+	h.tt.Frame()
+	_, parent := a.g.block(agentTestAnchor)
+	child := parent.Children[0]
+	if len(s.Records) != 0 || len(s.queue) != 0 {
+		t.Fatal("opening the saved mention submitted it")
+	}
+	s.planning = make(chan codexResult)
+	if err := h.tt.RightClick(prompt); err != nil {
+		t.Fatal(err)
+	}
+	h.chooseMenu("Run agent")
+	h.shown("Queued")
+	if len(s.queue) != 1 || s.queue[0].Text != prompt || s.queue[0].Child != child.ID {
+		t.Fatalf("the exact saved child was not queued: %+v", s.queue)
+	}
+	a.runSavedAgentMention(a.shown, child, prompt)
+	h.tt.Frame()
+	h.shown("This mention was already submitted. Use a new child block for another run.")
+	if len(s.queue) != 1 {
+		t.Fatal("the same child was queued twice")
+	}
+	s.planning = nil
+	h.tt.Frame()
+	finishFakeDaily(t, h)
+	record := s.Records[parent.ID]
+	if record.Job.Child != child.ID || !record.Job.Delivered || !strings.Contains(record.Job.Input, "GROVE_OK") {
+		t.Fatalf("the saved task turn did not complete: %+v", record.Job)
+	}
+	if _, reply := a.g.block(importedID("reply:" + record.Job.ID)); reply == nil || !withinBlock(a.shown, child, reply) {
+		t.Fatal("the reply was not attached to the submitted child")
+	}
+}
+
+func TestPastedNamedMentionRunsOnlyWithExplicitAction(t *testing.T) {
+	const prompt = "@editor Draft a heading"
+	h := dailyHarness(t, map[string]string{
+		"pages/Note.md": "- Launch brief\n  id:: " + agentTestAnchor + "\n  - \n",
+	})
+	a := h.a
+	s := a.daily
+	fakeCodex(t, h)
+	profile := addTestAgent(t, s, "editor", "")
+	a.focusDaily(agentTestAnchor)
+	h.tt.Frame()
+	_, anchor := a.g.block(agentTestAnchor)
+	child := anchor.Children[0]
+	a.edit(child, 0)
+	h.tt.Frame()
+	h.tt.SetClipboard(prompt)
+	h.key(ui.Cmd, ui.KeyV)
+	h.tt.Frame()
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	if len(s.queue) != 0 || len(s.Records) != 0 || child.Content != prompt {
+		t.Fatal("pasting then pressing Enter should only save the text")
+	}
+	for _, item := range h.tt.AccessAll() {
+		if item.Name == "Run agent" && item.Role == ui.RoleButton && item.Bounds.W > 0 && !item.Focusable {
+			t.Fatal("the Run agent action is inaccessible by keyboard")
+		}
+	}
+	h.click("Run agent")
+	h.tt.Frame()
+	finishFakeDaily(t, h)
+	record := s.agentThreadAt(child.ID)
+	if record == nil || record.Agent.ProfileID != profile.ID || !record.Job.Delivered ||
+		!strings.Contains(record.Job.Input, "Draft a heading") || len(s.Records) != 1 {
+		t.Fatalf("the pasted child did not start a named turn: %+v", record)
+	}
+}
+
+func TestRunSavedAgentMentionExplainsInvalidRows(t *testing.T) {
+	h := dailyHarness(t, map[string]string{"pages/Example.md": "- @agent Top level\n- Draft\n  - @missing An unknown agent\n"})
+	h.a.show(place{p: h.a.g.find("Example")})
+	h.tt.Frame()
+	for _, tc := range []struct{ text, notice string }{
+		{"@agent Top level", "Put the agent mention in a child block under the note or task it should use."},
+		{"@missing An unknown agent", "No agent named @missing. Check the handle in Agents."},
+	} {
+		if err := h.tt.RightClick(tc.text); err != nil {
+			t.Fatal(err)
+		}
+		h.chooseMenu("Run agent")
+		h.shown(tc.notice)
+	}
+	if len(h.a.daily.Records) != 0 || len(h.a.daily.queue) != 0 {
+		t.Fatal("an invalid saved mention entered the submission pipeline")
+	}
+}
+
+func TestAgentMentionTypedCharacterByCharacterSubmitsOnEnter(t *testing.T) {
+	h := dailyHarness(t, map[string]string{"pages/Example.md": "- TODO Draft the agenda\n  id:: " + agentTestAnchor + "\n  - \n"})
+	fakeCodex(t, h)
+	h.a.focusDaily(agentTestAnchor)
+	h.tt.Frame()
+	_, task := h.a.g.block(agentTestAnchor)
+	child := task.Children[0]
+	h.a.edit(child, 0)
+	h.tt.Frame()
+	h.typeEach("@agent")
+	if h.a.ac == nil || h.a.ac.kind != tokAgent || !h.a.daily.input.typed {
+		t.Fatal("expected typed input observation and an open mention picker")
+	}
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	finishFakeDaily(t, h)
+	record := h.a.daily.Records[task.ID]
+	if record == nil || record.Job.Child != child.ID || !record.Job.Delivered {
+		t.Fatal("the exact built-in mention was consumed by autocomplete")
+	}
+}

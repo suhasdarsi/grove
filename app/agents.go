@@ -197,10 +197,6 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 		a.notice = "That agent is archived."
 		return
 	}
-	_, wasDefault := agentInstruction(s.input.before)
-	if before, _ := namedAgentMention(s.input.before); before != "" || wasDefault {
-		return // A saved mention stays inert when edited; a new child starts a turn.
-	}
 	if row.b.ID != "" && s.agentThreadAt(row.b.ID) != nil {
 		a.notice = "Use a new child block for another agent message."
 		return
@@ -336,6 +332,7 @@ func (a *app) launchNextAgent() bool {
 	childPage, child := a.g.block(j.Child)
 	if parent == nil || childPage != p || !immediateDailyChild(p, parent, child) || strings.TrimSpace(child.Content) != j.Agent.Mention {
 		j.State, j.Error = "Failed", "The instruction changed before the agent started. Submit it as a new mention."
+		a.notice = j.Error
 		if err := s.persist(); err != nil {
 			a.notice = err.Error()
 		}

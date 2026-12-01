@@ -423,7 +423,8 @@ func (a *app) agentOutlineRow(c *ui.Context, row row, chosen bool) {
 			return
 		}
 	}
-	a.rowView(c, row, chosen)
+	menu, action := a.agentMentionControls(c, row)
+	a.outlineRowView(c, row, chosen, menu, action)
 	if a.daily == nil {
 		return
 	}

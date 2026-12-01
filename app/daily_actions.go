@@ -192,6 +192,7 @@ func (a *app) startDaily(id, text, childID string) {
 	}
 	p, b := a.g.block(id)
 	if b == nil {
+		a.notice = "The queued task was removed before @agent could start."
 		return
 	}
 	if err := a.open(p); err != nil {
@@ -200,6 +201,7 @@ func (a *app) startDaily(id, text, childID string) {
 	}
 	p, b = a.g.block(id)
 	if b == nil || !taskOpen(b) {
+		a.notice = "The task is no longer open. Reopen it before running @agent."
 		return
 	}
 	childPage, child := a.g.block(childID)

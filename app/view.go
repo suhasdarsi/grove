@@ -385,7 +385,20 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, menu func(*ui.Me
 	editing := !r.projected && a.editing == b && a.editIn == a.sheet
 	fs, lh := r.font()
 	if r.title {
-		a.titleRow(c, r, editing, chosen)
+		if menu != nil || trailing != nil {
+			title := ui.Column(c.Key("agent mention title"))
+			if menu != nil {
+				title.ContextMenu(menu)
+			}
+			title.Children(func() {
+				a.titleRow(c, r, editing, chosen)
+				if trailing != nil {
+					ui.Row(c.Key("title action")).Padding(0, a.gut, 6, a.gut).Children(trailing)
+				}
+			})
+		} else {
+			a.titleRow(c, r, editing, chosen)
+		}
 		return
 	}
 	field, isField := a.outlineSupertagField(r)
