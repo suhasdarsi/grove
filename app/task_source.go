@@ -288,10 +288,10 @@ func (a *app) taskSourceSettings(c *ui.Context) {
 	if len(s.Sources) > 0 {
 		a.connectedSourcesSettings(c, s)
 	}
-	ui.Column(c.Key("source servers")).Gap(6).Padding(10, 0, 0, 0).Children(func() {
-		ui.Row(c.Key("servers heading")).AlignItems(ui.Center).Children(func() {
+	ui.Column(c.Key("source servers")).Gap(6).Children(func() {
+		ui.Row(c.Key("servers heading")).Height(30).AlignItems(ui.Center).Children(func() {
 			tsUI.w(500).on(ui.Text(c, "MCP servers")).TextColor(th.text).Grow(1)
-			reload := tsUI.on(ui.Text(c.Key("reload servers"), "Reload servers")).TextColor(th.link).
+			reload := tsUI.on(ui.Text(c.Key("reload servers"), "Reload servers")).TextColor(th.text).Underline().
 				Role(ui.RoleButton).Label("Reload servers").Focusable().Cursor(ui.CursorPointer)
 			if reload.Clicked() {
 				s.startSourceDiscovery(c, "")
@@ -316,8 +316,8 @@ func (a *app) taskSourceSettings(c *ui.Context) {
 
 func (a *app) connectedSourcesSettings(c *ui.Context, s *dailyState) {
 	th := a.th
-	ui.Column(c.Key("connected sources")).Gap(6).Padding(8, 0, 8, 0).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Column(c.Key("connected sources")).Gap(6).Padding(0, 0, 12, 0).Children(func() {
+		ui.Row(c).Height(30).Gap(8).AlignItems(ui.Center).Children(func() {
 			tsUI.w(500).on(ui.Text(c, "Connected sources")).Grow(1).TextColor(th.text)
 			if a.button(c, "refresh sources", "Refresh tasks", false).Clicked() {
 				a.queueDaily(c, s.scheduleTaskRefresh)
@@ -354,22 +354,23 @@ func (a *app) sourceServerRow(c *ui.Context, s *dailyState, server string) {
 	case "Needs attention":
 		color = th.canceledText
 	}
-	ui.Row(c.Key("mcp server " + server)).Gap(8).AlignItems(ui.Center).Children(func() {
-		row := ui.ButtonBase(c.Key("select server")).Label(server).AccessSelected(selected).Grow(1).Height(29).
-			PaddingX(8).Radius(6).Cursor(ui.CursorPointer).AlignItems(ui.Center)
-		if selected || row.Hovered() {
-			row.Background(th.hover)
-		}
+	line := ui.Row(c.Key("mcp server " + server)).Height(29).AlignItems(ui.Stretch).Radius(6)
+	if selected || line.Hovered() {
+		line.Background(th.hover)
+	}
+	line.Children(func() {
+		row := ui.ButtonBase(c.Key("select server")).Label(server).AccessSelected(selected).Grow(1).
+			PaddingX(8).Cursor(ui.CursorPointer).AlignItems(ui.Center)
 		row.Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
-				ui.Box(c).Size(7, 7).Shrink(0).Radius(4).Background(color)
-				tsUI.on(ui.Text(c, server)).Grow(1).SingleLine().TextColor(th.text)
-				tsCaption.on(ui.Text(c, state)).TextColor(th.text2).SingleLine()
 				if selected {
 					iconEl(c, "check", th.text)
 				} else {
 					ui.Box(c).Size(16, 16).Shrink(0)
 				}
+				ui.Box(c).Size(7, 7).Shrink(0).Radius(4).Background(color)
+				tsUI.on(ui.Text(c, server)).Grow(1).SingleLine().TextColor(th.text)
+				tsCaption.on(ui.Text(c, state)).TextColor(th.text2).SingleLine()
 			})
 		})
 		if row.Clicked() && !selected {
@@ -379,11 +380,17 @@ func (a *app) sourceServerRow(c *ui.Context, s *dailyState, server string) {
 			s.startSourceDiscovery(c, server)
 		}
 		if selected {
-			if a.button(c, "check server", "Check server", false).Width(114).Clicked() {
+			check := ui.ButtonBase(c.Key("check server")).Label("Check server").Width(60).Shrink(0).Radius(6).
+				Center().Cursor(ui.CursorPointer)
+			if check.Hovered() {
+				check.Background(th.sideChosen)
+			}
+			check.Children(func() { tsUI.on(ui.Text(c, "Check")).SingleLine().TextColor(th.text) })
+			if check.Clicked() {
 				s.startSourceDiscovery(c, server)
 			}
 		} else {
-			ui.Box(c).Width(114).Shrink(0)
+			ui.Box(c).Width(60).Shrink(0)
 		}
 	})
 }

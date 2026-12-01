@@ -333,7 +333,7 @@ func (a *app) updateSettings(c *ui.Context) {
 	}
 	th := a.th
 	v := u.view()
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Height(30).Gap(8).AlignItems(ui.Center).Children(func() {
 		name := "Grove " + u.version
 		if u.version == "" {
 			name = "Grove (a development build, never updated)"

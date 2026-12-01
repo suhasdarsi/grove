@@ -66,7 +66,7 @@ var fontOptions = []fontOption{
 	{"ss03", "Narrow spaces", "npm run dev"},
 	{"ss04", "Small arrows", "← ↑ → ↓ ↗ ↘"},
 	{"cv01", "Single-story a", "a blank canvas"},
-	{"zero", "Slashed zero", "0O $1,280.50"},
+	{"zero", "Slashed zero", "0 / O  $1,280.50"},
 }
 
 // The type settings every piece of text takes, set from the settings by

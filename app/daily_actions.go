@@ -111,7 +111,7 @@ func (a *app) dailySettings(c *ui.Context) {
 	if s.login != nil {
 		status = "Signing in…"
 	}
-	ui.Row(c.Key("agent status")).Gap(12).Children(func() {
+	ui.Row(c.Key("agent status")).Height(30).Gap(12).AlignItems(ui.Center).Children(func() {
 		tsUI.w(500).on(ui.Text(c, "Codex")).TextColor(a.th.text)
 		tsUI.on(ui.Text(c, status)).TextColor(a.th.text2)
 	})

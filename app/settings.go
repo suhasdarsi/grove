@@ -184,7 +184,7 @@ func (a *app) settingsView(c *ui.Context) {
 			})
 			a.settingsTabs(c)
 			ui.Scroll(c.Key("settings body " + a.settingsTab)).Shrink(1).Children(func() {
-				ui.Column(c).Role(ui.RoleTabPanel).Label(a.settingsTab+" settings").Gap(6).Padding(0, 12, 0, 0).
+				ui.Column(c).Role(ui.RoleTabPanel).Label(a.settingsTab+" settings").Gap(6).Padding(18, 12, 0, 0).
 					Children(func() { a.settingsBody(c) }) // clear of the scrollbar
 			})
 		})
@@ -256,7 +256,9 @@ func (a *app) settingsPrimary(c *ui.Context, key, label string, enabled bool) ui
 func (a *app) settingsBody(c *ui.Context) {
 	th := a.th
 	section := func(name string) {
-		tsUI.w(500).on(ui.Text(c, name)).TextColor(th.text).Padding(12, 0, 2, 0)
+		ui.Row(c).Height(30).AlignItems(ui.Center).Children(func() {
+			tsUI.w(500).on(ui.Text(c, name)).TextColor(th.text)
+		})
 	}
 	switch a.settingsTab {
 	case "Appearance":
@@ -307,7 +309,7 @@ func (a *app) appearanceSettings(c *ui.Context, section func(string)) {
 		}
 	})
 
-	a.settingsGroup(c, "Font settings", "Paper Mono", func(c *ui.Context) { a.fontSettings(c, section) })
+	a.settingsGroup(c, "Font settings", "", func(c *ui.Context) { a.fontSettings(c, section) })
 }
 
 func (a *app) settingsGroup(c *ui.Context, name, detail string, body func(*ui.Context)) {
