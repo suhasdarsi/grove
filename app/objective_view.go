@@ -43,3 +43,19 @@ func (a *app) objectiveCheckbox(c *ui.Context, r row, marker string, lh float32)
 		})
 	}
 }
+
+// workSummary reports whether b is the outcome line Grove writes under a
+// completed objective ("Summary [[Title — Work]]"). At rest it reads as a
+// sentence with a link, without the brackets other links show.
+func (a *app) workSummary(b *core.Block) bool {
+	if b == nil || b.ID == "" {
+		return false
+	}
+	i, ok := a.rowOf[b]
+	if !ok || i >= len(a.rows) || a.rows[i].b != b {
+		return false
+	}
+	parent := a.rows[i].parent
+	return parent != nil && parent.ID != "" && b.ID == workSummaryID(parent.ID) &&
+		property(parent, objectiveProperty) != ""
+}

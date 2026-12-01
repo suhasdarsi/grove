@@ -1073,6 +1073,9 @@ func (a *app) noteRuns(b *core.Block) []run {
 	if runs := a.statusRuns(b); runs != nil {
 		return runs
 	}
+	if a.workSummary(b) {
+		return propRuns(b.Content, a.th, a.g.resolve, a.g.supertagChip)
+	}
 	runs := restRuns(b.Content, a.th, a.g.resolve, a.g.supertagChip)
 	if a.daily == nil || len(runs) == 0 || runs[0].src0 != 0 || runs[0].kind != tokPlain {
 		return runs
