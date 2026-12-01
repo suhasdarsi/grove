@@ -167,6 +167,11 @@ func TestBoardNeedsYouShowsAgentResultsAndClearsOnCompletion(t *testing.T) {
 	a.setBoardProperty(p, held, taskHold, "Waiting for source files")
 	a.navigate(place{board: true})
 	h.tt.Frame()
+	reviewTab, hasReview := h.tt.AccessByRole(ui.RoleTab, "Needs you")
+	allTab, hasAll := h.tt.AccessByRole(ui.RoleTab, "All tasks")
+	if !hasReview || !hasAll || reviewTab.Bounds.X >= allTab.Bounds.X {
+		t.Fatal("Needs you should come before All tasks")
+	}
 	h.click("Needs you")
 	h.tt.Frame()
 	h.shown("Nothing needs your review", "New task")

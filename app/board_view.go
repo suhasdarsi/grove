@@ -150,8 +150,8 @@ func (a *app) boardViewTabs(c *ui.Context, waiting int) {
 					c.Invalidate()
 				}
 			}
-			tab("All tasks", false)
 			tab("Needs you", true)
+			tab("All tasks", false)
 		})
 }
 
