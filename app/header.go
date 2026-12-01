@@ -53,7 +53,7 @@ func (a *app) headerRow(c *ui.Context) {
 					a.navigate(place{supertags: true})
 				}
 				sep("sep")
-				tsCrumbHere.on(ui.RichText(c.Key("tag"), supertagSpan("#"+a.g.supertagName(a.shown.name), th))).SingleLine().Shrink(1).MinWidth(0)
+				crumb("tag", "#"+a.g.supertagName(a.shown.name), true)
 			case a.zoom != nil:
 				a.breadcrumb(c)
 			case a.journal:

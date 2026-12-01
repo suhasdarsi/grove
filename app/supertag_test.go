@@ -287,6 +287,11 @@ func TestSupertagWorkflowEditsFieldsAndCreatesTodayBlock(t *testing.T) {
 	h.shown("Taylor", "Morgan", "Lee")
 	h.notShown("Alex")
 	renderSupertag(t, h, "GROVE_SUPERTAG_DEFINITION_PREVIEW")
+	h.tt.SetSize(1040, 650)
+	h.tt.Advance(time.Second)
+	renderSupertag(t, h, "GROVE_SUPERTAG_NARROW_PREVIEW")
+	h.tt.SetSize(1440, 760)
+	h.tt.Advance(time.Second)
 
 	h.click("Close definition")
 	h.tt.Advance(time.Second)
@@ -313,6 +318,89 @@ func TestSupertagWorkflowEditsFieldsAndCreatesTodayBlock(t *testing.T) {
 	h.click("Back")
 	h.tt.Frame()
 	h.shown("Gamma #Project", "Taylor", "Morgan", "Lee")
+}
+
+func TestSupertagDefinitionToggleKeepsResultsAndOtherPanes(t *testing.T) {
+	h := links(t, "- Alpha #Project\n  - Owner: Morgan\n", map[string]string{
+		"pages/Project.md": "- Supertag fields\n  supertag-template:: true\n  - Owner: Alex\n",
+		"pages/Other.md":   "- Other note\n",
+	})
+	h.clickPart(0, "Alpha #Project", "#Project")
+	h.tt.SetSize(1040, 650)
+	h.tt.Frame()
+	checkOpen := func(open bool) {
+		t.Helper()
+		control, ok := h.tt.AccessByRole(ui.RoleToggleButton, "Edit definition")
+		if !ok || control.Checked != open {
+			t.Fatalf("Edit definition pressed = %v, want %v (control found: %v)", control.Checked, open, ok)
+		}
+		h.shown("Tagged block", "Alpha #Project", "Morgan")
+	}
+	checkOpen(false)
+	h.click("Edit definition")
+	h.tt.Advance(time.Second)
+	checkOpen(true)
+	h.shown("Close definition", "Existing blocks keep their values.")
+	h.notShown("Close sidebar")
+	for _, pair := range [][2]string{{"Owner", "Morgan"}, {"Default value", "Alex"}} {
+		heading, headOK := h.tt.Find(pair[0])
+		value, valueOK := h.tt.Find(pair[1])
+		if !headOK || !valueOK || heading.X != value.X {
+			t.Fatalf("%q starts at %v, %q starts at %v", pair[0], heading.X, pair[1], value.X)
+		}
+	}
+	h.click("Edit definition")
+	h.tt.Advance(time.Second)
+	checkOpen(false)
+	if len(h.a.pane) != 0 {
+		t.Fatal("the toggle left a definition pane open")
+	}
+	h.click("Edit definition")
+	h.tt.Advance(time.Second)
+	h.click("Close definition")
+	h.tt.Advance(time.Second)
+	checkOpen(false)
+
+	h.a.openBeside("Other", tokLink)
+	h.tt.Advance(time.Second)
+	h.click("Edit definition")
+	h.tt.Advance(time.Second)
+	checkOpen(true)
+	h.shown("Close sidebar", "Close definition", "Other note")
+	h.click("Edit definition")
+	h.tt.Advance(time.Second)
+	checkOpen(false)
+	h.shown("Other note", "Close sidebar")
+	if len(h.a.pane) != 1 || h.a.pane[0].p.name != "Other" {
+		t.Fatal("the toggle closed another sidebar entry")
+	}
+}
+
+func TestSupertagAddFieldFitsAnEmptyTableInTheSmallestWindow(t *testing.T) {
+	h := links(t, "- Main note\n", map[string]string{
+		"pages/Project.md": "- Supertag fields\n  supertag-template:: true\n  - Owner: Alex\n",
+	})
+	h.a.navigate(h.a.supertagPlace("Project"))
+	h.a.openSupertagDefinition(h.a.shown)
+	h.tt.SetSize(640, 400)
+	h.tt.Advance(time.Second)
+	h.shown("No tagged blocks", "Close definition")
+	toolbar, ok := h.tt.AccessByRole(ui.RoleToolbar, "Fields on #Project")
+	if !ok {
+		t.Fatal("missing the tag table fields toolbar")
+	}
+	button, ok := h.tt.Find("Add field")
+	if !ok || button.X < toolbar.Bounds.X || button.X+button.W > toolbar.Bounds.X+toolbar.Bounds.W {
+		t.Fatalf("Add field is outside the table toolbar: %v in %v", button, toolbar.Bounds)
+	}
+	h.click("Add field")
+	h.tt.Type("Status")
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	fields := h.a.supertagFields("Project")
+	if len(fields) != 2 || fields[1].name != "Status" {
+		t.Fatalf("the narrow toolbar did not add the field: %v", fields)
+	}
 }
 
 func TestSupertagCreateInAnUnwrittenJournal(t *testing.T) {

@@ -243,9 +243,15 @@ func (a *app) paneView(c *ui.Context, winW float32) {
 		ui.Column(c.Key("pane content")).Grow(1).MinWidth(0).Children(func() {
 			ui.Row(c.Key("pane toolbar")).Height(headerH).Shrink(0).PaddingX(paneGut).
 				AlignItems(ui.Center).Justify(ui.End).Children(func() {
-				close := a.button(c, "close sidebar", "Close sidebar", false).Role(ui.RoleButton)
-				if close.Clicked() {
-					a.paneCloseAll = true
+				soloDefinition := len(a.pane) == 1 && a.pane[0].definition
+				label := pick(soloDefinition, "Close definition", "Close sidebar")
+				close := a.button(c, "close sidebar", label, false).Role(ui.RoleButton).Focusable()
+				if close.Clicked() || close.Shortcut(0, ui.KeyEnter) {
+					if soloDefinition {
+						a.paneShut = a.pane[0].s
+					} else {
+						a.paneCloseAll = true
+					}
 					c.Invalidate()
 				}
 			})

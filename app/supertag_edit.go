@@ -24,6 +24,8 @@ type supertagEdit struct {
 	done         int // Enter or blur commits, Escape cancels
 }
 
+const supertagCellPad = 4
+
 func findSupertagField(b *core.Block, name string) (*core.Block, string) {
 	for _, child := range b.Children {
 		if f, ok := readSupertagField(firstLine(child.Content)); ok && strings.EqualFold(f.name, name) {
@@ -86,12 +88,14 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 
 func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label string) {
 	if edit := a.supertagEdit; edit != nil && edit.supertagCell == cell {
-		a.supertagInput(c, edit, label)
+		ui.Row(c.Key("value editor")).PaddingX(supertagCellPad).Grow(1).MinWidth(0).Children(func() {
+			a.supertagInput(c, edit, label)
+		})
 		return
 	}
 	th := a.th
 	v := ui.Row(c.Key("value")).Label(label).Role(ui.RoleButton).Tooltip(label).Focusable().
-		Cursor(ui.CursorText).Grow(1).Shrink(1).MinWidth(0).PaddingX(4).Radius(4)
+		Cursor(ui.CursorText).Grow(1).Shrink(1).MinWidth(0).PaddingX(supertagCellPad).Radius(4)
 	if v.Hovered() {
 		v.Background(th.raised)
 	}
@@ -106,7 +110,8 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 
 func (a *app) supertagFieldAction(c *ui.Context, p *pageState, in *sheet) {
 	cell := supertagCell{p: p, in: in}
-	ui.Row(c.Key("add tag field")).AlignItems(ui.Center).Gap(8).Children(func() {
+	ui.Row(c.Key("add tag field")).AlignItems(ui.Center).Justify(pick(in == nil, ui.End, ui.Start)).
+		Gap(8).Shrink(0).Children(func() {
 		if edit := a.supertagEdit; edit != nil && edit.supertagCell == cell {
 			a.supertagInput(c, edit, "Field name")
 			if a.tagButton(c, "save field", "Add", true) {
@@ -261,23 +266,39 @@ func (a *app) openSupertagDefinition(p *pageState) {
 	a.pushPane(paneEntry{p: p, definition: true})
 }
 
+func (a *app) supertagDefinitionSheet(p *pageState) *sheet {
+	for _, entry := range a.pane {
+		if entry.definition && entry.p == p {
+			return entry.s
+		}
+	}
+	return nil
+}
+
 func (a *app) supertagDefinition(c *ui.Context, e paneEntry) {
 	th := a.th
 	name := a.g.supertagName(e.p.name)
 	ui.Column(c.Key("tag definition")).Padding(16, paneGut, 20, paneGut).Gap(12).Children(func() {
 		ui.Row(c.Key("title")).AlignItems(ui.Center).Gap(8).Children(func() {
 			tsUI.on(ui.Text(c, "Definition")).TextColor(th.text2).Grow(1)
-			close := a.iconButton(c, "close definition", "x", "Close definition", true).Focusable()
-			if close.Clicked() || close.Shortcut(0, ui.KeyEnter) {
-				a.paneShut = e.s
-				c.Invalidate()
+			if len(a.pane) > 1 {
+				close := a.iconButton(c, "close definition", "x", "Close definition", true).
+					Tooltip("Close definition").Focusable()
+				if close.Clicked() || close.Shortcut(0, ui.KeyEnter) {
+					a.paneShut = e.s
+					c.Invalidate()
+				}
 			}
 		})
-		tsTitle.on(ui.RichText(c, supertagSpan("#"+name, th))).SingleLine().Shrink(1)
-		tsCaption.on(ui.Text(c, "Defaults apply when this tag is added to a block.")).TextColor(th.text2)
+		tsTitle.on(ui.Text(c, "#"+name)).TextColor(th.text).SingleLine().Shrink(1)
+		tsCaption.on(ui.Text(c, "Defaults apply when this tag is added to a block. Existing blocks keep their values.")).TextColor(th.text2)
 		ui.Row(c.Key("definition headings")).Padding(6, 8).Background(th.hover).Radius(5).Gap(12).Children(func() {
-			tsCaption.on(ui.Text(c, "Field")).TextColor(th.text2).Width(0).Grow(1)
-			tsCaption.on(ui.Text(c, "Default value")).TextColor(th.text2).Width(0).Grow(1)
+			tsCaption.on(ui.Text(c, "Field")).TextColor(th.text2).Width(0).Grow(1).MinWidth(0).SingleLine()
+			ui.Row(c).Width(0).Grow(1).MinWidth(0).Children(func() {
+				ui.Row(c).Grow(1).MinWidth(0).PaddingX(supertagCellPad).Children(func() {
+					tsCaption.on(ui.Text(c, "Default value")).TextColor(th.text2).MinWidth(0).Shrink(1).SingleLine()
+				})
+			})
 		})
 		template := templateBlock(e.p)
 		for _, field := range a.supertagFields(name) {

@@ -50,31 +50,50 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	rows := a.g.taggedBlocks(name)
 	fields := a.supertagFields(name)
 	th := a.th
-	heading := func(label string, weight float32) {
-		tsCaption.on(ui.Text(c, label)).SingleLine().TextColor(th.text2).Width(0).Grow(weight).MinWidth(0)
+	const blockWidth, fieldWidth, pageWidth, columnGap = 2.5, 1.3, 1.4, 8
+	heading := func(label string, weight, pad float32) {
+		ui.Row(c).Width(0).Grow(weight).MinWidth(0).Children(func() {
+			ui.Row(c).Grow(1).MinWidth(0).PaddingX(pad).Children(func() {
+				tsCaption.on(ui.Text(c, label)).SingleLine().TextColor(th.text2).Shrink(1).MinWidth(0)
+			})
+		})
 	}
 	ui.Column(c.Key("supertag results")).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
-		Padding(16, min(a.gut, float32(24)), 0, min(a.gut, float32(24))).Gap(12).Children(func() {
-		tsTitle.on(ui.RichText(c, supertagSpan("#"+name, th))).SingleLine().Shrink(1)
-		ui.Row(c.Key("tag actions")).AlignItems(ui.Center).Gap(8).Children(func() {
+		Padding(16, 14, 0, 14).Gap(12).Children(func() {
+		tsTitle.on(ui.Text(c, "#"+name)).TextColor(th.text).SingleLine().Shrink(1)
+		ui.Row(c.Key("tag actions")).AlignItems(ui.Center).Gap(8).Wrap().Shrink(0).Children(func() {
 			if a.tagButton(c, "create", "Create new", true) {
 				a.finishSupertagEdit(true)
 				a.createTaggedBlock(tag)
 				c.Invalidate()
 			}
-			if a.tagButton(c, "configure", "Edit definition", false) {
+			definition := a.supertagDefinitionSheet(tag)
+			toggle := a.button(c, "configure", "Edit definition", definition != nil).
+				Role(ui.RoleToggleButton).Checked(definition != nil).Focusable()
+			if definition != nil {
+				toggle.Border(1, th.accent.Alpha(0.65))
+			}
+			if toggle.Clicked() || toggle.Shortcut(0, ui.KeyEnter) || toggle.Shortcut(0, ui.KeySpace) {
 				a.finishSupertagEdit(true)
-				a.openSupertagDefinition(tag)
+				if definition == nil {
+					a.openSupertagDefinition(tag)
+				} else {
+					a.paneShut = definition
+				}
 				c.Invalidate()
 			}
 		})
-		a.supertagFieldAction(c, tag, nil)
-		ui.Row(c.Key("tagged block headings")).Gap(12).Padding(7, 10).Background(th.hover).Radius(5).Children(func() {
-			heading("Tagged block", 3)
-			for _, field := range fields {
-				heading(field.name, 1)
-			}
-			heading("Page", 1.4)
+		ui.Column(c.Key("tagged block headers")).Gap(4).Shrink(0).Children(func() {
+			ui.Column(c.Key("fields toolbar")).Role(ui.RoleToolbar).Label("Fields on #" + name).Children(func() {
+				a.supertagFieldAction(c, tag, nil)
+			})
+			ui.Row(c.Key("tagged block headings")).Gap(columnGap).Padding(7, 10).Background(th.hover).Radius(5).Children(func() {
+				heading("Tagged block", blockWidth, 0)
+				for _, field := range fields {
+					heading(field.name, fieldWidth, supertagCellPad)
+				}
+				heading("Page", pageWidth, 0)
+			})
 		})
 		if len(rows) == 0 {
 			tsUI.on(ui.Text(c, "No tagged blocks")).TextColor(th.text2)
@@ -83,12 +102,12 @@ func (a *app) supertagDetailView(c *ui.Context) {
 		a.supertagNodes.Key = func(i int) any { return a.id(rows[i].b) }
 		ui.List(c, &a.supertagNodes, len(rows), func(i int) {
 			entry := rows[i]
-			r := ui.Row(c).Height(34).Gap(12).PaddingX(10).AlignItems(ui.Center).Radius(5)
+			r := ui.Row(c).Height(34).Gap(columnGap).PaddingX(10).AlignItems(ui.Center).Radius(5)
 			if r.Hovered() {
 				r.Background(th.hover)
 			}
 			r.Children(func() {
-				ui.Row(c).Width(0).Grow(3).MinWidth(0).AlignItems(ui.Center).Gap(4).Children(func() {
+				ui.Row(c).Width(0).Grow(blockWidth).MinWidth(0).AlignItems(ui.Center).Gap(4).Children(func() {
 					if m := marker(entry.b.Content); m != "" {
 						a.checkbox(c, row{p: entry.p, b: entry.b, projected: true}, m, 22)
 					}
@@ -103,11 +122,11 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				})
 				for _, field := range fields {
 					value := valueOfSupertagField(entry.b, field.name)
-					ui.Row(c.Key(field.name)).Width(0).Grow(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
+					ui.Row(c.Key(field.name)).Width(0).Grow(fieldWidth).MinWidth(0).AlignItems(ui.Center).Children(func() {
 						a.supertagValue(c, supertagCell{p: entry.p, b: entry.b, field: field.name}, value, "Edit "+field.name)
 					})
 				}
-				tsCaption.on(ui.Text(c, entry.p.name)).SingleLine().TextColor(th.text2).Width(0).Grow(1.4).MinWidth(0)
+				tsCaption.on(ui.Text(c, entry.p.name)).SingleLine().TextColor(th.text2).Width(0).Grow(pageWidth).MinWidth(0)
 			})
 		}).Gap(2).Grow(1)
 	})
