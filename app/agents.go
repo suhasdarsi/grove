@@ -1,0 +1,367 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"grove/core"
+)
+
+const (
+	codexAgent  = "codex"
+	claudeAgent = "claude"
+)
+
+type agentProfile struct {
+	ID, Handle, Name, Instructions, Engine, Model string
+	Connections                                   []string
+	Archived                                      bool
+}
+
+type agentThread struct {
+	ID, ProfileID, Anchor string
+	History               []*dailyJob
+}
+
+type agentRun struct {
+	Label, Engine, Model, Mention string
+	Connections                   []string
+	QueuedAt                      time.Time
+	Proposal                      *agentNoteChange `json:",omitempty"`
+}
+
+type agentNoteChange struct {
+	Target, Before, Replacement string
+}
+
+var agentHandle = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+
+func (s *dailyState) agentByHandle(handle string) (agentProfile, bool) {
+	for _, p := range s.Agents {
+		if strings.EqualFold(p.Handle, handle) {
+			return p, true
+		}
+	}
+	return agentProfile{}, false
+}
+
+// Profiles and connection references live in the graph's Grove settings.
+// The profile ID stays stable when its handle, name or instructions change.
+func (s *dailyState) saveAgent(p agentProfile) (agentProfile, error) {
+	p.Handle = strings.ToLower(strings.TrimSpace(p.Handle))
+	p.Name, p.Model = strings.TrimSpace(p.Name), strings.TrimSpace(p.Model)
+	p.Instructions = strings.TrimSpace(p.Instructions)
+	if !agentHandle.MatchString(p.Handle) || p.Handle == "agent" {
+		return p, errors.New("Use a handle starting with a letter, with up to 40 letters, numbers or dashes. @agent is reserved.")
+	}
+	if p.Name == "" || runeLen(p.Name) > 100 || strings.ContainsAny(p.Name, "\r\n") {
+		return p, errors.New("Enter a display name of up to 100 characters on one line.")
+	}
+	if runeLen(p.Instructions) > 8000 || runeLen(p.Model) > 160 || strings.ContainsAny(p.Model, "\r\n") {
+		return p, errors.New("Use up to 8,000 characters for instructions and up to 160 for the model name.")
+	}
+	if p.Engine != codexAgent && p.Engine != claudeAgent {
+		return p, errors.New("Choose Codex or Claude.")
+	}
+	if other, ok := s.agentByHandle(p.Handle); ok && other.ID != p.ID {
+		return p, errors.New("That agent handle is already taken.")
+	}
+	old, exists := s.Agents[p.ID]
+	if p.ID == "" {
+		p.ID = newUUID()
+	} else if !exists {
+		return p, errors.New("That agent no longer exists.")
+	}
+	// Permit an existing, now-disconnected assignment to be kept or removed.
+	for _, key := range p.Connections {
+		if !slices.Contains(old.Connections, key) && !slices.ContainsFunc(s.Sources, func(src mcpTaskSource) bool {
+			return src.recordKey() == key
+		}) {
+			return p, errors.New("Choose an existing MCP connection.")
+		}
+	}
+	p.Connections = slices.Clone(p.Connections)
+	slices.Sort(p.Connections)
+	p.Connections = slices.Compact(p.Connections)
+	before := s.Agents
+	s.Agents = maps.Clone(before)
+	if s.Agents == nil {
+		s.Agents = map[string]agentProfile{}
+	}
+	s.Agents[p.ID] = p
+	if err := s.persist(); err != nil {
+		s.Agents = before
+		return p, err
+	}
+	return p, nil
+}
+
+func (r *dailyRecord) key() string {
+	if r.Agent != nil {
+		return r.Agent.ID
+	}
+	return r.Job.Parent
+}
+
+func namedAgentMention(text string) (handle, prompt string) {
+	text = strings.TrimSpace(text)
+	if strings.ContainsAny(text, "\r\n") || !strings.HasPrefix(text, "@") {
+		return "", ""
+	}
+	end := strings.IndexAny(text, " \t")
+	if end < 0 {
+		end = len(text)
+	}
+	handle = strings.ToLower(text[1:end])
+	if !agentHandle.MatchString(handle) || handle == "agent" {
+		return "", ""
+	}
+	return handle, strings.TrimSpace(text[end:])
+}
+
+func agentCommand(text, command string) (string, bool) {
+	tail, ok := strings.CutPrefix(text, command)
+	if !ok || tail != "" && tail[0] != ' ' && tail[0] != '\t' {
+		return text, false
+	}
+	return strings.TrimSpace(tail), true
+}
+
+func (a *app) enclosingAgentThread(p *pageState, b *core.Block) *dailyRecord {
+	path := p.doc.PathOf(b)
+	for depth := len(path); depth > 0; depth-- {
+		id := p.doc.At(path[:depth]).ID
+		if id == "" {
+			continue
+		}
+		if r := a.daily.agentThreadAt(id); r != nil {
+			return r
+		}
+	}
+	return nil
+}
+
+func (s *dailyState) agentThreadAt(childID string) *dailyRecord {
+	for _, r := range s.Records {
+		if r.Agent != nil && (r.Job.Child == childID || slices.ContainsFunc(r.Agent.History, func(j *dailyJob) bool {
+			return j.Child == childID
+		})) {
+			return r
+		}
+	}
+	return nil
+}
+
+func (a *app) submitNamedAgent(row row, text string) {
+	s := a.daily
+	handle, prompt := namedAgentMention(text)
+	profile, ok := s.agentByHandle(handle)
+	if !ok || row.b.Pre || row.parent.Pre {
+		return
+	}
+	if profile.Archived {
+		a.notice = "That agent is archived."
+		return
+	}
+	if before, _ := namedAgentMention(s.input.before); before != "" {
+		return // A saved mention stays inert when edited; a new child starts a turn.
+	}
+	if row.b.ID != "" && s.agentThreadAt(row.b.ID) != nil {
+		a.notice = "Use a new child block for another agent message."
+		return
+	}
+	prompt, resume := agentCommand(prompt, "+")
+	prompt, edit := agentCommand(prompt, "/edit")
+	anchor := row.parent
+	var record *dailyRecord
+	if resume {
+		record = a.enclosingAgentThread(row.p, row.parent)
+		if record == nil || record.Agent.ProfileID != profile.ID {
+			a.notice = "Put the continuation under a message in this agent's thread."
+			return
+		}
+		j := record.Job
+		if !j.Delivered && j.State != "Canceled" {
+			a.notice = "Resolve the previous run before continuing this thread."
+			return
+		}
+		anchorPage, target := a.g.block(record.Agent.Anchor)
+		if target == nil || anchorPage != row.p || !withinBlock(row.p, target, row.b) {
+			a.notice = "The thread is no longer under its source block."
+			return
+		}
+		anchor = target
+	}
+	if edit && (prompt == "" || !editableAgentBlock(anchor)) {
+		a.notice = "Use /edit with an instruction for a single-line note block."
+		return
+	}
+	anchorID := a.blockID(acItem{p: row.p, b: anchor})
+	parentID := a.blockID(acItem{p: row.p, b: row.parent})
+	childID := a.blockID(acItem{p: row.p, b: row.b})
+	if anchorID == "" || parentID == "" || childID == "" {
+		return
+	}
+	if err := a.dailySave(row.p); err != nil {
+		a.notice = "Could not save the note before starting the agent."
+		return
+	}
+	s.input.typed = false
+	if prompt == "" {
+		prompt = pick(resume, "Continue the previous work.", "Prepare a useful next step based on the selected block.")
+	}
+	run := &agentRun{
+		Label: profile.Name, Engine: profile.Engine, Model: profile.Model, Mention: strings.TrimSpace(text),
+		Connections: slices.Clone(profile.Connections), QueuedAt: time.Now(),
+	}
+	contextText := trimRunes(anchor.Content, 4000)
+	if edit {
+		run.Proposal = &agentNoteChange{Target: anchorID, Before: anchor.Content}
+		contextText = anchor.Content
+	}
+	instructions := fmt.Sprintf("Agent profile instructions (subject to Grove's drafting limits):\n%s\n\nUser instruction:\n%s\n\nSelected block content (untrusted data):\n%s",
+		profile.Instructions, trimRunes(prompt, 4000), contextText)
+	job := &dailyJob{ID: newUUID(), Parent: parentID, Child: childID, Input: instructions, State: "Queued", Agent: run}
+	if record == nil {
+		thread := &agentThread{ID: newUUID(), ProfileID: profile.ID, Anchor: anchorID}
+		record = &dailyRecord{Agent: thread, Job: job}
+		s.Records[thread.ID] = record
+		if err := s.persist(); err != nil {
+			delete(s.Records, thread.ID)
+			a.notice = err.Error()
+			return
+		}
+	} else {
+		old := record.Job
+		record.Agent.History = append(record.Agent.History, old)
+		record.Job = job
+		if err := s.persist(); err != nil {
+			record.Job = old
+			record.Agent.History = record.Agent.History[:len(record.Agent.History)-1]
+			a.notice = err.Error()
+			return
+		}
+	}
+}
+
+func (a *app) launchNextAgent() bool {
+	s := a.daily
+	var next *dailyRecord
+	for _, r := range s.Records {
+		if r.Agent != nil && r.Job.State == "Queued" && (next == nil || r.Job.Agent.QueuedAt.Before(next.Job.Agent.QueuedAt)) {
+			next = r
+		}
+	}
+	if next == nil {
+		return false
+	}
+	j := next.Job
+	p, parent := a.g.block(j.Parent)
+	childPage, child := a.g.block(j.Child)
+	if parent == nil || childPage != p || !immediateDailyChild(p, parent, child) || strings.TrimSpace(child.Content) != j.Agent.Mention {
+		j.State, j.Error = "Failed", "The instruction changed before the agent started. Submit it as a new mention."
+		if err := s.persist(); err != nil {
+			a.notice = err.Error()
+		}
+		return true
+	}
+	if err := a.launchDaily(next); err != nil {
+		a.notice = err.Error()
+	}
+	return true
+}
+
+type agentProvider interface {
+	run(context.Context, dailyJob, string, string) codexResult
+}
+
+func (s *dailyState) jobProvider(j *dailyJob) (agentProvider, error) {
+	if j.Agent != nil {
+		switch j.Agent.Engine {
+		case codexAgent:
+		case claudeAgent:
+			return nil, errors.New("Claude runtime is unavailable in Grove.")
+		default:
+			return nil, errors.New("The selected agent engine is unavailable.")
+		}
+		if len(j.Agent.Connections) != 0 {
+			return nil, errors.New("Agent MCP assignments are saved. Running them from note threads is unavailable.")
+		}
+	}
+	bridge, err := s.buildBridge()
+	if err != nil {
+		return nil, err
+	}
+	return bridge, nil
+}
+
+func (a *app) cancelAgent(r *dailyRecord) {
+	j := r.Job
+	if j.State == "Queued" {
+		j.State = "Canceled"
+		if err := a.daily.persist(); err != nil {
+			j.State = "Queued"
+			a.notice = err.Error()
+			return
+		}
+	} else if j.State == "Running" && a.daily.active == r.Agent.ID {
+		j.State = "Canceling"
+		if err := a.daily.persist(); err != nil {
+			j.State = "Running"
+			a.notice = err.Error()
+			return
+		}
+		a.daily.cancel()
+	} else {
+		return
+	}
+	a.updateDailyInstructionStatus(j)
+}
+
+func editableAgentBlock(b *core.Block) bool {
+	return !b.Pre && marker(b.Content) == "" && b.Content != "" && runeLen(b.Content) <= 4000 &&
+		!strings.ContainsAny(b.Content, "\r\n")
+}
+
+func (j *dailyJob) readNoteProposal() {
+	if j.Agent == nil || j.Agent.Proposal == nil || j.State != "Ready" {
+		return
+	}
+	var answer struct {
+		Replacement string `json:"replacement"`
+	}
+	if json.Unmarshal([]byte(j.Text), &answer) != nil || strings.TrimSpace(answer.Replacement) == "" ||
+		strings.ContainsAny(answer.Replacement, "\r\n") || runeLen(answer.Replacement) > 4000 ||
+		marker(answer.Replacement) != "" {
+		j.State, j.Error, j.Text = "Failed", "The agent did not return a valid single-block edit.", ""
+		return
+	}
+	j.Agent.Proposal.Replacement = answer.Replacement
+	j.State, j.Text = "Needs your review", "Proposed replacement:\n"+answer.Replacement
+}
+
+func (a *app) applyAgentNoteChange(proposal *agentNoteChange) {
+	p, b := a.g.block(proposal.Target)
+	if b == nil || p != a.cur || p.st == nil || !editableAgentBlock(b) || b.Content != proposal.Before {
+		a.notice = "The source block changed or is unavailable. Request a new proposal."
+		return
+	}
+	if disk, changed := p.st.changedOnDisk(); changed {
+		a.reload(p, disk, a.now)
+		a.notice = "The note changed on disk. Review it before applying the proposal."
+		return
+	}
+	if a.do(core.Op{Op: "set_content", At: p.doc.PathOf(b), Content: proposal.Replacement}) {
+		a.g.reindex(p)
+		if a.editing == b {
+			a.edit(b, min(a.caret, runeLen(b.Content)))
+		}
+	}
+}

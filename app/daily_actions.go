@@ -70,7 +70,9 @@ func (a *app) dailyTick(c *ui.Context, poll bool) {
 		s.recover = false
 		a.recoverDailyReplies()
 	}
-	if s.active == "" && s.planning == nil && len(s.queue) > 0 {
+	if s.active == "" && s.planning == nil && a.launchNextAgent() {
+		c.After(100 * time.Millisecond)
+	} else if s.active == "" && s.planning == nil && len(s.queue) > 0 {
 		next := s.queue[0]
 		s.queue = s.queue[1:]
 		a.startDaily(next.Parent, next.Text, next.Child)
@@ -132,7 +134,8 @@ func (a *app) dailySettings(c *ui.Context) {
 			c.Invalidate()
 		}
 	})
-	tsUI.on(ui.Text(c, "Only the selected task and its notes are sent to Codex.")).TextColor(a.th.text2)
+	tsUI.on(ui.Text(c, "Grove sends selected task or note context to Codex.")).TextColor(a.th.text2)
+	a.namedAgentSettings(c)
 }
 
 func (a *app) queueDaily(c *ui.Context, fn func()) {
@@ -231,17 +234,17 @@ func (a *app) launchDaily(r *dailyRecord) error {
 		return err
 	}
 	a.version++
-	bridge, err := s.buildBridge()
+	provider, err := s.jobProvider(j)
 	if err != nil {
 		j.State, j.Error = "Failed", err.Error()
 		a.updateDailyInstructionStatus(j)
 		return s.persist()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s.active, s.cancel, s.finished = j.Parent, cancel, make(chan codexResult, 1)
+	s.active, s.cancel, s.finished = r.key(), cancel, make(chan codexResult, 1)
 	ch, job, thread, checkpoint := s.finished, *j, r.Thread, s.checkpoint(j.ID)
 	a.updateDailyInstructionStatus(j)
-	go func() { ch <- bridge.run(ctx, job, thread, checkpoint) }()
+	go func() { ch <- provider.run(ctx, job, thread, checkpoint) }()
 	return nil
 }
 
@@ -255,9 +258,14 @@ func (a *app) finishDaily(result codexResult) {
 	}
 	j := r.Job
 	if result.Err != nil {
-		j.State, j.Error = "Failed", result.Err.Error()
+		if j.State == "Canceling" {
+			j.State, j.Error = "Canceled", ""
+		} else {
+			j.State, j.Error = "Failed", result.Err.Error()
+		}
 	} else {
 		j.State, j.Text = result.State, result.Text
+		j.readNoteProposal()
 		if j.ReviewRequired && j.State == "Ready" {
 			// External actions remain reviewable drafts.
 			j.State = "Needs your review"
@@ -284,7 +292,7 @@ func (a *app) recoverDailyReplies() {
 		if j == nil {
 			continue
 		}
-		if j.State == "Running" && s.active != id {
+		if (j.State == "Running" || j.State == "Canceling") && s.active != id {
 			j.State, j.Error = "Failed", "Grove closed during the Codex turn. Retry checks its saved status first."
 			a.updateDailyInstructionStatus(j)
 			if err := s.persist(); err != nil {
@@ -295,6 +303,9 @@ func (a *app) recoverDailyReplies() {
 		if j.Text != "" && !j.Delivered {
 			a.deliverDaily(j)
 		}
+		if r.Agent != nil {
+			a.updateDailyInstructionStatus(j)
+		}
 	}
 }
 
@@ -304,7 +315,10 @@ func (a *app) deliverDaily(j *dailyJob) {
 	// block ID makes the insertion idempotent if the process stops here.
 	p, b := a.g.block(j.Parent)
 	if b == nil {
-		const message = "Task was deleted. The result is saved locally."
+		message := "Task was deleted. The result is saved locally."
+		if j.Agent != nil {
+			message = "The source block is missing. The result is saved locally."
+		}
 		if j.Error != message {
 			j.Error = message
 			a.version++
@@ -337,14 +351,22 @@ func (a *app) deliverDaily(j *dailyJob) {
 		if childPage, child := a.g.block(j.Child); childPage == p && child != nil && withinBlock(p, b, child) {
 			parent = child
 		}
-		appendDraft(p, parent, id, "Codex: ", j.Text)
+		prefix := "Codex: "
+		if j.Agent != nil {
+			prefix = j.Agent.Label + ": "
+		}
+		appendDraft(p, parent, id, prefix, j.Text)
 		a.dailyEdit(p)
 	}
+	j.Error = ""
+	if j.Agent != nil {
+		a.updateDailyInstructionStatus(j)
+	}
 	if err := a.dailySave(p); err != nil {
-		j.Error = "Could not save the reply to the task."
+		j.Error = pick(j.Agent != nil, "Could not save the reply to the note.", "Could not save the reply to the task.")
 		return
 	}
-	j.Error, j.Delivered = "", true
+	j.Delivered = true
 	if err := s.persist(); err != nil {
 		a.notice = err.Error()
 	}
@@ -365,7 +387,7 @@ func (s *dailyState) statusIDs() []string {
 func (s *dailyState) reviewIDs() []string {
 	var ids []string
 	for _, id := range s.statusIDs() {
-		if s.Records[id].Job.State == "Needs your review" {
+		if s.Records[id].Agent == nil && s.Records[id].Job.State == "Needs your review" {
 			ids = append(ids, id)
 		}
 	}
@@ -386,7 +408,11 @@ func (a *app) recoverDeletedDaily(j *dailyJob) {
 	}
 	id := importedID("recover:" + j.ID)
 	if _, b := a.g.block(id); b == nil {
-		appendDraft(p, nil, id, "Recovered Codex draft: ", j.Text)
+		prefix := "Recovered Codex draft: "
+		if j.Agent != nil {
+			prefix = "Recovered " + j.Agent.Label + " draft: "
+		}
+		appendDraft(p, nil, id, prefix, j.Text)
 		a.dailyEdit(p)
 	}
 	if err := a.dailySave(p); err != nil {

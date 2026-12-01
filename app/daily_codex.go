@@ -281,6 +281,10 @@ func (b *codexBridge) run(ctx context.Context, j dailyJob, thread, checkpoint st
 		boundary += " Start your final answer with READY: followed by the draft when the requested preparation is complete. If you need the person's input or a decision before you can finish, start with REVIEW: followed by a specific question and any useful draft material. Put the prefix first, without Markdown formatting around it."
 	}
 
+	if j.Agent != nil && j.Agent.Proposal != nil {
+		boundary += ` For this note edit, return READY: followed by a JSON object with one string field named replacement. Supply only the full replacement text of the selected single-line note block. Return REVIEW: with a question if you cannot safely propose it.`
+	}
+
 	method := "thread/start"
 	params := map[string]any{"cwd": b.work, "sandbox": "read-only", "approvalPolicy": "never", "developerInstructions": boundary}
 	if thread != "" {
@@ -350,7 +354,11 @@ func (b *codexBridge) run(ctx context.Context, j dailyJob, thread, checkpoint st
 	}
 	var started struct{ Turn codexTurn }
 	text := token + "\n\n" + j.Input
-	if err := r.call("turn/start", map[string]any{"threadId": thread, "input": []map[string]string{{"type": "text", "text": text}}}, &started); err != nil {
+	turnParams := map[string]any{"threadId": thread, "input": []map[string]string{{"type": "text", "text": text}}}
+	if j.Agent != nil && j.Agent.Model != "" {
+		turnParams["model"] = j.Agent.Model
+	}
+	if err := r.call("turn/start", turnParams, &started); err != nil {
 		return codexResult{Thread: thread, Err: err}
 	}
 	cp.Turn = started.Turn.ID

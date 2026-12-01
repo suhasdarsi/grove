@@ -50,12 +50,14 @@ type dailyRecord struct {
 	Submitted                        map[string]bool
 	Plans                            map[string]dailyPlan
 	Job                              *dailyJob
+	Agent                            *agentThread `json:",omitempty"`
 }
 
 type dailyJob struct {
 	Delivered, Acknowledged                      bool
 	ID, Parent, Child, Input, State, Text, Error string
 	Planning, ReviewRequired, SourceReview       bool
+	Agent                                        *agentRun `json:",omitempty"`
 }
 
 type dailyDisk struct {
@@ -65,6 +67,7 @@ type dailyDisk struct {
 	PlanPending     *planBatch
 	Imported        map[string]bool
 	Records         map[string]*dailyRecord
+	Agents          map[string]agentProfile `json:",omitempty"`
 }
 
 type dailyState struct {
@@ -109,6 +112,7 @@ type dailyState struct {
 	planning          chan codexResult
 	cancelPlanning    context.CancelFunc
 	input             dailyInput
+	agentDraft        agentProfile
 	queue             []dailySubmission
 }
 

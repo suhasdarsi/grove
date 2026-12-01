@@ -39,10 +39,17 @@ func immediateDailyChild(p *pageState, parent, child *core.Block) bool {
 // this editing session and then receive an unmodified Enter at the end.
 func (a *app) submitDailyInstruction(r row, text string) {
 	s := a.daily
-	if s == nil || s.path == "" || s.input.block != r.b || !s.input.typed || s.input.pasted || r.parent == nil || !taskOpen(r.parent) || !immediateDailyChild(r.p, r.parent, r.b) {
+	if s == nil || s.path == "" || s.input.block != r.b || !s.input.typed || s.input.pasted || r.parent == nil || !immediateDailyChild(r.p, r.parent, r.b) {
 		return
 	}
-	if _, ok := agentInstruction(text); !ok || strings.TrimSpace(s.input.before) == strings.TrimSpace(text) {
+	if strings.TrimSpace(s.input.before) == strings.TrimSpace(text) {
+		return
+	}
+	if _, legacy := agentInstruction(text); !legacy {
+		a.submitNamedAgent(r, text)
+		return
+	}
+	if !taskOpen(r.parent) {
 		return
 	}
 	if _, wasMention := agentInstruction(s.input.before); wasMention {
