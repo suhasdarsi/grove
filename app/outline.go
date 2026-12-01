@@ -690,7 +690,7 @@ func (a *app) flatten() {
 	walk = func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8, parentTurn bool) {
 		hasCarry := parent != nil && parent == parentBlock
 		for i, b := range bs {
-			if _, dup := a.rowOf[b]; b.Pre || dup {
+			if _, dup := a.rowOf[b]; b.Pre || dup || parentTurn && a.quietStatus(b) {
 				continue
 			}
 			turn := a.agentTurn(b)

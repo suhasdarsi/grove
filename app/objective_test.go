@@ -91,7 +91,7 @@ func TestObjectiveArchivesAndReopensFromItsWorkNote(t *testing.T) {
 		t.Fatal("the fresh mention did not reopen the original objective")
 	}
 	_, followReply := a.g.block(importedID("reply:" + next.Job.ID))
-	h.shown("To @builder Verify Teal survives restart", "Reply · @builder:")
+	h.shown("@builder Verify Teal survives restart", "@builder:")
 	for _, turn := range []*core.Block{reply, follow, followReply} {
 		ri, ok := a.rowOf[turn]
 		if !ok || a.rows[ri].depth != a.rows[a.rowOf[reply]].depth {

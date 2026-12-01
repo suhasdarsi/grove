@@ -73,7 +73,7 @@ func TestDefaultAgentKeepsLegacyThreadsAndIsolatesMemoryAcrossRestart(t *testing
 	if r := s.MemoryReceipts[remember.ID]; r.Profile != defaultAgentID || r.After != "release notes use cobalt titles" || s.active != "" {
 		t.Fatalf("the task-child remember did not reach the built-in note: %+v", r)
 	}
-	h.shown("Grove status: Saved to @agent memory", "Open memory")
+	h.shown("Saved to @agent memory", "Open memory")
 	h.click("Open memory")
 	h.tt.Frame()
 	if h.a.shown != page || h.a.zoom == nil || agentEntryText(h.a.zoom.Content) != "release notes use cobalt titles" {

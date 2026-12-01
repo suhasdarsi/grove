@@ -597,6 +597,9 @@ func (a *app) restText(c *ui.Context, r row, fs, lh float32) {
 	if segs == nil {
 		text, at, clicked := a.linkText(c, "text", occurrence(b, r.projected), runs, fs, lh/fs)
 		text.Grow(1)
+		if tip := a.turnTooltip(b); tip != "" {
+			text.Tooltip(tip)
+		}
 		if !r.projected {
 			a.dragSelect(text, b)
 		}
@@ -1067,6 +1070,9 @@ func (a *app) noteRuns(b *core.Block) []run {
 			return runs
 		}
 	}
+	if runs := a.statusRuns(b); runs != nil {
+		return runs
+	}
 	runs := restRuns(b.Content, a.th, a.g.resolve, a.g.supertagChip)
 	if a.daily == nil || len(runs) == 0 || runs[0].src0 != 0 || runs[0].kind != tokPlain {
 		return runs
@@ -1083,11 +1089,10 @@ func (a *app) noteRuns(b *core.Block) []run {
 	mention := runs[0]
 	mention.span.Text, mention.span.Color, mention.span.Weight, mention.src1 = raw[:width], a.th.link, 500, width
 	mention.kind, mention.target = tokAgent, handle
-	label := run{span: ui.Span{Text: "To ", Color: a.th.text2, Weight: 500}}
 	if len(raw) == width {
 		runs[0] = mention
-		return append([]run{label}, runs...)
+		return runs
 	}
 	runs[0].span.Text, runs[0].src0 = raw[width:], width
-	return append([]run{label, mention}, runs...)
+	return append([]run{mention}, runs...)
 }

@@ -187,7 +187,7 @@ func TestBoardNeedsYouShowsAgentResultsAndClearsOnCompletion(t *testing.T) {
 	h.shown("Manage Prepare the release notes", "Ready for review")
 	h.click("Manage Prepare the release notes")
 	h.tt.Advance(250 * time.Millisecond)
-	h.shown("To @agent", "Reply · @agent")
+	h.shown("@agent Work on this objective", "@agent: thread-1")
 	h.click("Complete task")
 	h.tt.Frame()
 	h.shown("Nothing needs your review")
@@ -230,10 +230,10 @@ func TestBoardTaskPaneContinuesAnArchivedAgentThread(t *testing.T) {
 		t.Fatal("the Board pane did not follow the objective into its work note")
 	}
 	_, reply := a.g.block(importedID("reply:" + firstRun))
-	if reply == nil || !h.inPane("Reply · @agent: thread-1, turn 1, model") {
+	if reply == nil || !h.inPane("@agent: thread-1, turn 1, model") {
 		t.Fatal("the archived agent response is missing from the outline pane")
 	}
-	h.click("Reply · @agent: thread-1, turn 1, model")
+	h.click("@agent: thread-1, turn 1, model")
 	h.key(ui.Cmd, ui.KeyRight)
 	h.key(0, ui.KeyEnter)
 	h.key(0, ui.KeyTab)
@@ -253,7 +253,7 @@ func TestBoardTaskPaneContinuesAnArchivedAgentThread(t *testing.T) {
 	if property(origin, objectiveProperty) != objectiveDoing || !a.boardView || a.pane[0].p != work {
 		t.Fatal("the follow-up should reopen the objective and leave its work note beside the Board")
 	}
-	h.shown("To @agent Tighten the release summary", "Reply · @agent: thread-1, turn 2, model")
+	h.shown("@agent Tighten the release summary", "@agent: thread-1, turn 2, model")
 }
 
 func TestBoardNewTaskIsSavedToTodayFromAnotherPage(t *testing.T) {

@@ -125,7 +125,7 @@ func TestAgentShots(t *testing.T) {
 		capture("13-claude-models", "Claude sample model", "Newest available Claude model", "Draft replies only")
 		memory := submitTestInstruction(t, h, agentTestAnchor, "@editor remember that release summaries use bullets")
 		h.a.focusDaily(memory.ID)
-		capture("14-memory-saved", "Grove status: Saved to", "Undo memory change", "Open memory")
+		capture("14-memory-saved", "Saved to", "Undo memory change", "Open memory")
 		h.a.openAgentNote(s.Agents[editor.ID], false)
 		capture("15-agent-note", "Copy Editor", "Instructions", "1 of 100 memory entries loaded", "Skills", "Updated by Grove")
 		suggestion := submitTestInstruction(t, h, agentTestAnchor, "@editor /feedback The draft was too long")

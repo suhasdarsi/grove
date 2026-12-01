@@ -139,8 +139,7 @@ func (a *app) attributedReplyRuns(id, content string) []run {
 		start := len(prefix) // display prefixes are ASCII
 		oldEnd := runeLen(old)
 		runs := restRuns(prefix+body, a.th, a.g.resolve, a.g.supertagChip)
-		out := []run{{span: ui.Span{Text: "Reply · ", Color: a.th.text2, Weight: 500}},
-			{span: ui.Span{Text: prefix, Color: a.th.tagTeal, Weight: 500}, src1: oldEnd}}
+		out := []run{{span: ui.Span{Text: prefix, Color: a.th.link, Weight: 500}, src1: oldEnd}}
 		for _, r := range runs {
 			if r.src1 <= start {
 				continue

@@ -476,7 +476,7 @@ func (a *app) agentMemoryReceiptView(c *ui.Context, row row, receipt agentMemory
 		message = "Memory change undone"
 	}
 	ui.Column(c.Key("memory receipt")).Padding(4, a.gut, 8, a.gut+float32(row.depth+1)*24).Gap(4).Children(func() {
-		tsCaption.on(ui.Text(c, "Grove status: "+message)).TextColor(a.th.text2)
+		tsCaption.on(ui.Text(c, message)).TextColor(a.th.text2)
 		if receipt.Action == "correct" {
 			tsCaption.on(ui.Text(c, "Was: "+receipt.Before)).TextColor(a.th.text2)
 			tsCaption.on(ui.Text(c, "Now: "+receipt.After)).TextColor(a.th.text)
