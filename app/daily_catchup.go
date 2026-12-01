@@ -1,6 +1,7 @@
 package main
 
 import (
+	"hash/fnv"
 	"strconv"
 
 	"github.com/egoist/mygo/ui"
@@ -14,8 +15,9 @@ const catchUpLimit = 5
 // catchUpRow is one line of Today's catch-up: a reference to a real block,
 // never a copy of it. Nothing here is written to the day's Markdown.
 type catchUpRow struct {
-	lead   string // the bold lead-in: a status word or a due phrase
-	ink    ui.Color
+	lead   string     // the bold lead-in: a status word or a due phrase
+	state  boardState // its Board state, for the lead-in's colour; due rows are ink
+	due    bool
 	page   *pageState
 	block  *core.Block
 	detail string // where it lives, or the agent's latest line
@@ -26,13 +28,66 @@ type catchUpRow struct {
 // the Board's Needs you (Run failed, then Ready for review), then open tasks
 // due today or overdue in the order Today already carries them, then agent
 // work finished and not yet opened or dismissed. No model call, no network.
+// The list is built once per change of what it reads (catchUpKey) and
+// reused on every other frame: building it walks every page.
 func (a *app) catchUp(day string) []catchUpRow {
+	key := a.catchUpKey(day)
+	if a.catchUpCache.rows != nil && key == a.catchUpCache.key {
+		return a.catchUpCache.rows
+	}
+	a.catchUpCache.key, a.catchUpCache.builds = key, a.catchUpCache.builds+1
+	a.catchUpCache.rows = a.buildCatchUp(day)
+	if a.catchUpCache.rows == nil {
+		a.catchUpCache.rows = []catchUpRow{}
+	}
+	return a.catchUpCache.rows
+}
+
+// catchUpCache holds the last list built and what it was built from.
+type catchUpCache struct {
+	key    catchUpKey
+	rows   []catchUpRow
+	builds int // how many times the list was built, for tests
+}
+
+// catchUpKey is everything the list reads: the day, the graph's index
+// (bumped on every save, reload and new page), the outline's structure,
+// the rows opened this session, and a fingerprint of the agents' jobs,
+// which change in place and have no counter of their own.
+type catchUpKey struct {
+	day                  string
+	gen, version         int
+	read, queue, replies int
+	jobs                 uint64
+}
+
+func (a *app) catchUpKey(day string) catchUpKey {
+	key := catchUpKey{day: day, gen: a.g.gen, version: a.version, read: len(a.taskBoard.read)}
+	if s := a.daily; s != nil {
+		key.queue, key.replies = len(s.queue), len(s.ReplyAuthors)
+		for id, r := range s.Records {
+			h := fnv.New64a()
+			h.Write([]byte(id))
+			if j := r.Job; j != nil {
+				h.Write([]byte{0, pick[byte](j.Delivered, 1, 0), pick[byte](j.Acknowledged, 1, 0)})
+				for _, f := range []string{j.ID, j.Parent, j.Child, j.State, j.Error} {
+					h.Write([]byte(f))
+					h.Write([]byte{0})
+				}
+			}
+			key.jobs += h.Sum64() // order-free: map iteration order varies
+		}
+	}
+	return key
+}
+
+func (a *app) buildCatchUp(day string) []catchUpRow {
 	var failed, review, due, finished []catchUpRow
 	seen := map[*core.Block]bool{}
-	activity := a.boardTaskActivity()
-	for _, task := range a.boardProjection() {
+	activity, tasks := a.boardProjectionActivity()
+	for _, task := range tasks {
 		status := taskStatus(task)
-		row := catchUpRow{lead: status, ink: a.boardStatusColor(task.state), page: task.page, block: task.block}
+		row := catchUpRow{lead: status, state: task.state, page: task.page, block: task.block}
 		switch {
 		case status == statusRunFailed || status == statusReview:
 			row.review = true
@@ -66,7 +121,7 @@ func (a *app) catchUp(day string) []catchUpRow {
 			}
 			seen[b] = true
 			due = append(due, catchUpRow{lead: pick(item.Due < day, "Overdue", "Due today"),
-				ink: a.th.text, page: p, block: b, detail: p.name})
+				due: true, page: p, block: b, detail: p.name})
 		}
 	}
 	return append(append(append(failed, review...), due...), finished...)
@@ -210,7 +265,11 @@ func (a *app) catchUpLine(c *ui.Context, r catchUpRow, last bool) {
 			text.Background(th.hover)
 		}
 		text.Children(func() {
-			tsBody.w(600).on(ui.Text(c, r.lead+":")).TextColor(r.ink).SingleLine().Shrink(0)
+			ink := th.text
+			if !r.due {
+				ink = a.boardStatusColor(r.state)
+			}
+			tsBody.w(600).on(ui.Text(c, r.lead+":")).TextColor(ink).SingleLine().Shrink(0)
 			tsBody.on(ui.Text(c, title)).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
 			if r.detail != "" {
 				tsUI.on(ui.Text(c, firstLine(r.detail))).TextColor(th.text2).SingleLine().Grow(1).MinWidth(0)

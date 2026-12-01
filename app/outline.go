@@ -174,6 +174,7 @@ type app struct {
 	agentView         bool
 	boardView         bool
 	catchUpClosed     bool // Today's catch-up folded, for this session
+	catchUpCache      catchUpCache
 	taskBoard         taskBoardView
 	agentID           string
 	agentQuery        string

@@ -240,3 +240,34 @@ func TestCatchUpShots(t *testing.T) {
 		shoot(clear, "03-today-clear")
 	}
 }
+
+func TestCatchUpIsBuiltOncePerChange(t *testing.T) {
+	h := catchUpBusy(t)
+	built := h.a.catchUpCache.builds
+	h.tt.Frame()
+	h.tt.Frame()
+	if got := h.a.catchUpCache.builds; got != built {
+		t.Fatalf("two frames with no change built the list %d more times", got-built)
+	}
+	// A job changing in place is a change.
+	h.a.daily.Records[cuFailed].Job.State = "Ready"
+	h.a.daily.Records[cuFailed].Job.Delivered = true
+	h.tt.Frame()
+	h.tt.Frame()
+	if got := h.a.catchUpCache.builds; got != built+1 {
+		t.Fatalf("a job change built the list %d times, want once", got-built)
+	}
+	if leads := catchUpLeads(h); leads[0] != "Ready for review: Import the Kaneo backlog" {
+		t.Fatalf("the rebuilt list is stale: %q", leads)
+	}
+	// So is a save of an edited task.
+	_, b := h.a.g.block(cuDue)
+	p, _ := h.a.g.block(cuDue)
+	b.Content = "DONE Add setup-guide screenshots"
+	h.a.markDirty(p)
+	h.a.flushNow()
+	h.tt.Frame()
+	if slices.Contains(catchUpLeads(h), "Due today: Add setup-guide screenshots") {
+		t.Fatalf("a task done and saved is still listed: %q", catchUpLeads(h))
+	}
+}
