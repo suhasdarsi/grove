@@ -25,7 +25,7 @@ func TestAgentSupertagsMigrateExistingItemsOnlyOnce(t *testing.T) {
 	page := a.g.find("Release helper")
 	a.openAgentNote(defaultAgent(), false)
 	h.tt.Frame()
-	if page != a.shown || property(page.doc.Pre(), "agent-items-version") != "1" {
+	if page != a.shown || property(page.doc.Pre(), "agent-items-version") != "2" {
 		t.Fatal("opening the agent note did not migrate it")
 	}
 	_, memory := a.g.block(memoryID)
@@ -87,7 +87,7 @@ func TestAgentSupertagsExternalApprovalRequiresExactSourceAndGuidance(t *testing
 	guide := a.g.find("Guide")
 	a.show(place{p: guide})
 	h.editAt("Release checklist", runeLen("Release checklist"))
-	h.typeEach(" #[[agent skill")
+	h.typeEach(" #skills")
 	h.key(0, ui.KeyEnter)
 	h.tt.Frame()
 	block := guide.doc.Blocks[0]
@@ -115,10 +115,8 @@ func TestAgentSupertagsExternalApprovalRequiresExactSourceAndGuidance(t *testing
 	}
 	a.openAgentNote(editor, false)
 	h.tt.Frame()
-	h.click("Skills")
-	h.tt.Frame()
-	h.shown("Release checklist #Agent skill", "From Guide · Pending approval", "Open source", "Threads")
-	h.notShown("Keep the answer short.")
+	h.shown("Release checklist #skills", "From Guide · Pending approval", "Open source", "Threads")
+	h.shown("#instructions | Agent = @editor", "#memories | Agent = @editor", "#skills | Agent = @editor")
 	if _, _, err := a.agentContext(editor, "/skill Release checklist: review"); err == nil {
 		t.Fatal("an external skill was usable before its approval")
 	}
@@ -129,8 +127,6 @@ func TestAgentSupertagsExternalApprovalRequiresExactSourceAndGuidance(t *testing
 	}
 	h.shown("Agent", note.name)
 	a.openAgentNote(editor, false)
-	h.tt.Frame()
-	h.click("Skills")
 	h.tt.Frame()
 	h.click("Approve")
 	h.tt.Frame()
@@ -194,8 +190,6 @@ func TestAgentSupertagsExternalApprovalRequiresExactSourceAndGuidance(t *testing
 	h = &harness{t: t, a: reopened, tt: ui.NewTester(reopened.view, 1220, 1120)}
 	reopened.openAgentNote(editor, false)
 	h.tt.Frame()
-	h.click("Skills")
-	h.tt.Frame()
 	h.click("Revoke access")
 	h.tt.Frame()
 	h.shown("From Guide · Pending approval")
@@ -210,9 +204,7 @@ func TestAgentSupertagNoteAddUsesEditableOriginal(t *testing.T) {
 	h.tt.SetSize(1200, 1080)
 	a.openAgentNote(defaultAgent(), false)
 	h.tt.Frame()
-	h.click("Memories")
-	h.tt.Frame()
-	h.shown("No memories assigned", "Threads")
+	h.shown("#memories | Agent = @agent", "0 of 100 memory entries loaded", "Threads")
 	h.click("Add memory")
 	h.tt.Frame()
 	if a.zoom != agentSection(a.shown, "memory") || a.editing == nil {
@@ -237,8 +229,11 @@ func TestAgentSupertagPreviews(t *testing.T) {
 	}
 	for _, dark := range []bool{false, true} {
 		h := dailyHarness(t, map[string]string{
+			"pages/Queries.md":  "- #projects | Status = Active\n",
+			"pages/projects.md": "- Supertag fields\n  supertag-template:: true\n  - Status:\n",
 			"pages/Launch plan.md": "- Use short product names #[[Agent memory]]\n  - Agent: [[agents/editor]]\n" +
-				"- Release checklist #[[Agent skill]]\n  - Explain changes users will notice.\n  - Agent: [[agents/editor]]\n",
+				"- Release checklist #[[Agent skill]]\n  - Explain changes users will notice.\n  - Agent: [[agents/editor]]\n" +
+				"- Prepare the launch #projects\n  - Status: Active\n",
 		})
 		a := h.a
 		h.tt.SetSize(1220, 1020)
@@ -251,7 +246,9 @@ func TestAgentSupertagPreviews(t *testing.T) {
 		capture := func(name string, want ...string) {
 			t.Helper()
 			h.tt.Advance(300 * time.Millisecond)
-			mustShow(t, h, 1.5, name, want)
+			for _, caption := range want {
+				onScreen(t, h, 1.5, caption, 0)
+			}
 			file, err := os.Create(filepath.Join(out, name+"-"+pick(dark, "dark", "light")+".png"))
 			if err != nil {
 				t.Fatal(err)
@@ -265,17 +262,18 @@ func TestAgentSupertagPreviews(t *testing.T) {
 			}
 		}
 		h.tt.Frame()
-		h.click("Memories")
-		h.tt.Frame()
 		h.click("Approve")
-		h.tt.Frame()
-		h.click("All")
-		capture("agent-items-all", "Use short product names #Agent memory", "From Launch plan · Approved")
+		capture("agent-query-outline", "#instructions | Agent = @editor", "#memories | Agent = @editor", "#skills | Agent = @editor",
+			"Use short product names #memories", "From Launch plan · Approved", "Threads")
 		h.notShown("agent-items-version")
-		h.click("Skills")
-		capture("agent-items-skills", "Release checklist #Agent skill", "From Launch plan · Pending approval", "Explain changes users will notice.")
+		h.click("Supertags")
+		h.tt.Frame()
+		h.click("#memories")
+		capture("agent-query-table", "Agent", "Tagged block", "Use short product names #memories")
+		a.navigate(place{p: a.g.find("Queries")})
+		capture("ordinary-supertag-query", "#projects | Status = Active", "Prepare the launch #projects", "Open source")
 		h.click("Open source")
-		capture("agent-items-source", "Release checklist #Agent skill", "Agent", "agents/editor")
+		capture("query-original-block", "Prepare the launch #projects", "Status", "Active")
 	}
 }
 

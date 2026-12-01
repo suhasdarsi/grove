@@ -45,12 +45,19 @@ func (a *app) supertagFields(name string) []supertagField {
 		}
 		fields = append(fields, f)
 	}
-	if template := templateBlock(a.g.find(name)); template != nil {
-		for _, row := range template.Children {
-			if field, ok := readSupertagField(firstLine(row.Content)); ok {
-				add(field)
+	addTemplate := func(name string) {
+		if template := templateBlock(a.g.find(name)); template != nil {
+			for _, row := range template.Children {
+				if field, ok := readSupertagField(firstLine(row.Content)); ok {
+					add(field)
+				}
 			}
 		}
+	}
+	addTemplate(name)
+	if kind := agentItemTag(name); kind.tag != "" {
+		addTemplate(kind.tag)
+		addTemplate(kind.legacy)
 	}
 	if strings.EqualFold(name, actionSupertag) {
 		for _, name := range []string{"Due", "Captured", "Source"} {
@@ -74,6 +81,9 @@ func supertagNames(content string, visit func(string)) {
 }
 
 func blockSupertagNames(b *core.Block, visit func(string)) {
+	if isSupertagQuerySource(b.Content) {
+		return
+	}
 	supertagNames(b.Content, visit)
 	for _, field := range b.Properties {
 		supertagNames(field[1], visit)
@@ -106,6 +116,9 @@ func (a *app) applySupertag(name string) {
 	b := a.editing
 	key := strings.ToLower(name)
 	if b == nil || b.Pre || a.cur.doc.PathOf(b) == nil || a.editTags[key] {
+		return
+	}
+	if isSupertagQuerySource(b.Content) {
 		return
 	}
 	a.editTags[key] = true

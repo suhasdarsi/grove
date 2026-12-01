@@ -43,6 +43,9 @@ func (a *app) submitDailyInstruction(r row, text string) {
 	if s == nil || s.path == "" || s.input.block != r.b || !s.input.typed || s.input.pasted || r.parent == nil || !immediateDailyChild(r.p, r.parent, r.b) {
 		return
 	}
+	if _, query := parseSupertagQuery(text); query {
+		return
+	}
 	if strings.TrimSpace(s.input.before) == strings.TrimSpace(text) {
 		return
 	}

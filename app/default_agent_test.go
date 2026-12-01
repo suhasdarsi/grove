@@ -54,7 +54,7 @@ func TestDefaultAgentKeepsLegacyThreadsAndIsolatesMemoryAcrossRestart(t *testing
 	if agentNoteID(page) != defaultAgentID || len(s.Agents) != 0 || page.name == "agents/agent" {
 		t.Fatal("the default agent did not open a distinct typed note")
 	}
-	h.shown("Instructions", "Memory", "Skills", "Open in note")
+	h.shown("#instructions | Agent = @agent", "#memories | Agent = @agent", "#skills | Agent = @agent", "Open in note")
 	h.click("Open in note")
 	h.tt.Frame()
 	if h.a.zoom == nil || h.a.zoom.ID != defaultTestTask {

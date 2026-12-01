@@ -231,13 +231,12 @@ func (a *app) startDaily(id, text, childID string) {
 	}
 	task := taskContext(b)
 	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(task)))
-	if _, tags := agentTags(b); tags != 0 {
+	if a.isAssignedAgentItem(b) || isSupertagQuerySource(b.Content) {
 		task = "" // Agent items are supplied only through approved agent context.
 	} else {
 		task = taskContextExcept(b, func(child *core.Block) bool {
 			_, remembered := s.MemoryReceipts[child.ID]
-			_, tags := agentTags(child)
-			return remembered || tags != 0
+			return remembered || a.isAssignedAgentItem(child) || isSupertagQuerySource(child.Content)
 		})
 	}
 	instruction := "User instruction: " + trimRunes(prompt, 4000)
@@ -254,10 +253,10 @@ func (a *app) startDaily(id, text, childID string) {
 		ID: newUUID(), Parent: id, Child: childID, Input: instruction + "\n\nTask context:\n" + task,
 		ReviewRequired: actionNeedsReview(prompt) || actionNeedsReview(taskTitle(b)),
 	}
-	if context.Instructions || context.Memory != 0 || context.Skill != "" {
+	if context.Instructions || context.Memory != 0 || context.Skill != "" || context.ReadQuery != "" {
 		j.Input += "\n\nDefault agent guidance:\n" + context.Text
 		j.TaskAgent = &agentRun{ContextVersion: context.Version, InstructionsUsed: context.Instructions,
-			MemoryCount: context.Memory, Skill: context.Skill}
+			MemoryCount: context.Memory, Skill: context.Skill, ReadQuery: context.ReadQuery}
 	}
 	oldJob, oldStarted := r.Job, r.Started
 	r.Job, r.Started = j, hash

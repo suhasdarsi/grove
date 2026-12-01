@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,7 +39,8 @@ type row struct {
 	title       bool       // the zoomed-in block, drawn as the title
 	carryParent bool       // a normal block with carried tasks among its visible children
 	projected   bool       // a carried occurrence, outside the editable row index
-	agentItems  int        // the number of scoped items under an agent section
+	queryBranch bool       // this row owns live Supertag results
+	queryResult bool       // a projected result opens its original block
 }
 
 // font is the size and line height a row's text is drawn at: 15 in the
@@ -113,6 +115,7 @@ type sheet struct {
 	// and the list's items: the rows with the page header or the days'
 	// headings.
 	rowsVersion int
+	rowsGraph   int
 	rows        []row
 	rowOf       map[*core.Block]int
 	items       []item
@@ -167,7 +170,6 @@ type app struct {
 	agentView         bool
 	agentID           string
 	agentQuery        string
-	agentItemFilter   string
 	agentList         ui.ListState
 	supertagDirectory bool
 	supertagDetail    bool
@@ -461,9 +463,6 @@ func (a *app) show(to place) {
 		to.p = a.days[0]
 	}
 	p := to.p
-	if a.shown != p {
-		a.agentItemFilter = ""
-	}
 	if a.editing != nil {
 		a.syncText(a.text)
 		a.finishOutlineSupertags()
@@ -608,7 +607,7 @@ func (a *app) ref(b *core.Block) *ui.Ref {
 // what is under it, without the pre-block and without the children of
 // collapsed blocks.
 func (a *app) flatten() {
-	if a.rowsVersion == a.version && a.rows != nil {
+	if a.rowsVersion == a.version && a.rowsGraph == a.g.gen && a.rows != nil {
 		return
 	}
 	a.rowsVersion = a.version
@@ -618,21 +617,6 @@ func (a *app) flatten() {
 	var pg *pageState
 	inRefs := false
 	var parentBlock *core.Block
-	agentPage := false
-	if a.daily != nil && a.zoom == nil && !a.journal {
-		_, agentPage = a.daily.agentProfileByID(agentNoteID(a.shown))
-	}
-	sections := map[*core.Block][]agentItem{}
-	if agentPage {
-		if a.shown.dirty {
-			a.g.reindex(a.shown)
-		}
-		for _, kind := range agentItemKinds {
-			if section := agentSection(a.shown, kind.section); section != nil {
-				sections[section] = a.agentItems(a.shown, kind)
-			}
-		}
-	}
 	var carried []row
 	if a.sheet == &a.note {
 		day := a.shown
@@ -674,43 +658,58 @@ func (a *app) flatten() {
 		}
 	}
 	var walk func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8)
+	appendQuery := func(block *core.Block, q supertagQuery, entries []taggedBlock, depth int) {
+		if !q.valid {
+			a.items = append(a.items, item{kind: itemQueryError, query: block, projection: row{depth: depth}})
+			return
+		}
+		if len(entries) == 0 {
+			a.items = append(a.items, item{kind: itemQueryEmpty, query: block, projection: row{depth: depth}})
+		}
+		for _, entry := range entries {
+			// A stored child is already an editable original in this branch.
+			if entry.p == pg && slices.Contains(block.Children, entry.b) {
+				continue
+			}
+			a.items = append(a.items, a.queryResultItem(block, entry, depth))
+		}
+	}
 	walk = func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8) {
 		hasCarry := parent != nil && parent == parentBlock
 		for i, b := range bs {
-			if agentPage && !inRefs && parent == nil && depth == 0 && a.agentItemFilter != "" {
-				kind := property(b, "agent-section")
-				if kind != a.agentItemFilter && kind != "threads" {
-					continue
-				}
-			}
 			if _, dup := a.rowOf[b]; b.Pre || dup {
 				continue
 			}
 			own, desc := guides(prefix, depth, i == len(bs)-1 && !hasCarry)
 			carryParent := b == parentBlock
-			items, agentSection := sections[b]
-			open := (len(b.Children) > 0 || carryParent || len(items) != 0) && (!b.Collapsed || b == a.zoom)
+			query, branch := parseSupertagQuery(b.Content)
+			open := (len(b.Children) > 0 || carryParent || branch) && (!b.Collapsed || b == a.zoom)
 			a.rowOf[b] = len(a.rows)
 			a.items = append(a.items, item{kind: itemRow, p: pg, row: len(a.rows)})
-			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs, carryParent: carryParent, agentItems: len(items)})
-			if agentSection {
-				if !b.Collapsed {
-					var local []*core.Block
-					for _, it := range items {
-						if it.local {
-							local = append(local, it.b)
-						}
-					}
-					walk(local, b, depth+1, desc)
-					for _, it := range items {
-						if !it.local {
-							a.items = append(a.items, item{kind: itemAgentProjection, agentItem: it,
-								projection: row{b: it.b, p: it.p, depth: depth + 1, ref: true, projected: true}})
-						}
-					}
+			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs,
+				carryParent: carryParent, queryBranch: branch})
+			if open {
+				children := b.Children
+				var entries []taggedBlock
+				if branch {
+					entries = a.querySupertags(query)
 				}
-			} else if open {
-				walk(b.Children, b, depth+1, desc)
+				if branch && query.valid && agentKind(property(b, "agent-section")).tag != "" && agentNoteID(pg) != "" {
+					// Keep source blocks in their original branch. A narrowed query
+					// only displays matching agent items here. Zoom shows all originals.
+					matches := make(map[*core.Block]bool)
+					for _, entry := range entries {
+						matches[entry.b] = true
+					}
+					children = slices.DeleteFunc(slices.Clone(children), func(child *core.Block) bool {
+						_, tagged := agentTags(child)
+						return tagged != 0 && !matches[child]
+					})
+				}
+				walk(children, b, depth+1, desc)
+				if branch {
+					appendQuery(b, query, entries, depth+1)
+				}
 			}
 		}
 		if hasCarry {
@@ -735,6 +734,9 @@ func (a *app) flatten() {
 		a.items = append(a.items, item{kind: itemRow, p: pg, row: len(a.rows)})
 		a.rows = append(a.rows, row{b: a.zoom, p: pg, title: true})
 		walk(a.zoom.Children, a.zoom, 0, nil) // a leaf: Enter in the title adds its first child
+		if query, branch := parseSupertagQuery(a.zoom.Content); branch {
+			appendQuery(a.zoom, query, a.querySupertags(query), 0)
+		}
 	case a.journal:
 		loaded := make(map[*pageState]bool, len(a.days))
 		for _, d := range a.days {
@@ -761,6 +763,7 @@ func (a *app) flatten() {
 			walk(g.blocks, nil, 0, nil)
 		})
 	}
+	a.rowsGraph = a.g.gen
 }
 
 // item is one entry of the note's list: the page's header (title and
@@ -772,12 +775,15 @@ type item struct {
 	row        int // itemRow: the index in a.rows; see the kinds
 	projection row // an occurrence of a block on another page
 	agentItem  agentItem
+	query      *core.Block
 }
 
 const (
 	itemHeader = iota
 	itemProjection
-	itemAgentProjection
+	itemQueryResult
+	itemQueryError
+	itemQueryEmpty
 	itemDay
 	itemRow
 	itemEmpty
@@ -887,7 +893,9 @@ func (a *app) visible(p *pageState) bool {
 		return true
 	}
 	if a.supertagDetail {
-		return a.g.supertags[strings.ToLower(a.shown.name)][p] != ""
+		return slices.ContainsFunc(supertagIndexKeys(a.shown.name), func(key string) bool {
+			return a.g.supertags[key][p] != ""
+		})
 	}
 	a.flatten()
 	for _, r := range a.rows {

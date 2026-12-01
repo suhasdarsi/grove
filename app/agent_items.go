@@ -15,13 +15,13 @@ import (
 const agentField = "Agent"
 
 type agentItemKind struct {
-	section, tag, filter, singular string
+	section, tag, legacy, singular string
 }
 
 var agentItemKinds = [...]agentItemKind{
-	{"instructions", "Agent instruction", "Instructions", "instruction"},
-	{"memory", "Agent memory", "Memories", "memory"},
-	{"skills", "Agent skill", "Skills", "skill"},
+	{"instructions", "instructions", "Agent instruction", "instruction"},
+	{"memory", "memories", "Agent memory", "memory"},
+	{"skills", "skills", "Agent skill", "skill"},
 }
 
 func agentKind(section string) agentItemKind {
@@ -35,7 +35,7 @@ func agentKind(section string) agentItemKind {
 
 func agentItemTag(name string) agentItemKind {
 	for _, kind := range agentItemKinds {
-		if strings.EqualFold(kind.tag, name) {
+		if strings.EqualFold(kind.tag, name) || strings.EqualFold(kind.legacy, name) {
 			return kind
 		}
 	}
@@ -44,7 +44,7 @@ func agentItemTag(name string) agentItemKind {
 
 func agentTags(b *core.Block) (kind agentItemKind, count int) {
 	supertagNames(b.Content, func(name string) {
-		if match := agentItemTag(name); match.tag != "" {
+		if match := agentItemTag(name); match.tag != "" && match != kind {
 			kind, count = match, count+1
 		}
 	})
@@ -67,7 +67,7 @@ func tagAgentItem(doc *core.Document, b *core.Block, kind agentItemKind, page st
 
 func (a *app) migrateAgentItems(page *pageState) error {
 	pre := page.doc.Pre()
-	if pre == nil || property(pre, "agent-items-version") != "" {
+	if pre == nil || property(pre, "agent-items-version") == "2" {
 		return nil
 	}
 	id := agentNoteID(page)
@@ -77,17 +77,37 @@ func (a *app) migrateAgentItems(page *pageState) error {
 	if agentNoteID(page) != id {
 		return fmt.Errorf("The agent note identity changed. Reopen it before continuing.")
 	}
-	if property(page.doc.Pre(), "agent-items-version") != "" {
+	version := property(page.doc.Pre(), "agent-items-version")
+	if version == "2" {
+		return nil
+	}
+	profile, known := a.daily.agentProfileByID(id)
+	if !known {
 		return nil
 	}
 	// Work on a copy so an unsuccessful migration leaves the old note intact.
 	doc := page.doc.Clone()
 	for _, kind := range agentItemKinds {
 		section := agentSectionIn(doc, kind.section)
+		query := queryBlockFor(kind, profile.Handle)
 		if section == nil {
+			core.AppendBlock(doc, nil, query, [2]string{"agent-section", kind.section},
+				[2]string{"id", agentSectionID(profile, kind.section)})
 			continue
 		}
-		for _, b := range section.Children {
+		originalLabel := ""
+		if _, tagged := parseSupertagQuery(section.Content); !tagged {
+			originalLabel = strings.TrimSpace(section.Content)
+			if err := core.ApplyOps(doc, []core.Op{{Op: "set_content", At: doc.PathOf(section), Content: query}}); err != nil {
+				return err
+			}
+		}
+		// A previously migrated item may have been deliberately untagged.
+		var oldEntries []*core.Block
+		if version == "" {
+			oldEntries = section.Children
+		}
+		for _, b := range oldEntries {
 			existing, count := agentTags(b)
 			if count > 1 || count == 1 && existing != kind || valueOfSupertagField(b, agentField) != "" {
 				continue
@@ -95,13 +115,31 @@ func (a *app) migrateAgentItems(page *pageState) error {
 			if field, _ := findSupertagField(b, agentField); field != nil {
 				continue
 			}
-			if err := tagAgentItem(doc, b, kind, page.name); err != nil {
+			field := supertagField{name: agentField, value: "[[" + page.name + "]]"}
+			var err error
+			if count == 1 {
+				err = appendSupertagField(doc, b, field)
+			} else {
+				err = tagAgentItem(doc, b, kind, page.name)
+			}
+			if err != nil {
 				return err
 			}
 		}
+		if originalLabel != "" && !strings.EqualFold(originalLabel, kind.section) &&
+			!strings.EqualFold(originalLabel, kind.tag) {
+			core.AppendBlock(doc, section, originalLabel)
+		}
+	}
+	offset := len(doc.Pre().Properties)
+	for i, kv := range doc.Pre().Properties {
+		if kv[0] == "agent-items-version" {
+			offset = i
+			break
+		}
 	}
 	if err := core.ApplyOps(doc, []core.Op{{Op: "set_property", At: doc.PathOf(doc.Pre()),
-		Offset: len(doc.Pre().Properties), Content: "agent-items-version:: 1"}}); err != nil {
+		Offset: offset, Content: "agent-items-version:: 2"}}); err != nil {
 		return err
 	}
 	a.replaceDoc(page, doc)
@@ -132,6 +170,11 @@ func agentItemTarget(b *core.Block) string {
 		return ""
 	}
 	return strings.TrimSpace(name)
+}
+
+func (a *app) isAssignedAgentItem(b *core.Block) bool {
+	_, tags := agentTags(b)
+	return tags != 0 && agentNoteID(a.g.find(agentItemTarget(b))) != ""
 }
 
 func agentEntryText(text string) string {
@@ -169,7 +212,7 @@ type agentItemGrant struct {
 }
 
 func (it agentItem) grant() agentItemGrant {
-	return agentItemGrant{it.agent, it.b.ID, it.kind.tag, it.p.rel}
+	return agentItemGrant{it.agent, it.b.ID, it.kind.legacy, it.p.rel}
 }
 
 func (g agentItemGrant) key() string {
@@ -189,7 +232,7 @@ func (a *app) agentItemLines(b *core.Block) []string {
 			})) {
 				continue
 			}
-			if _, n := agentTags(child); n != 0 || strings.HasPrefix(strings.TrimSpace(child.Content), "@") || strings.HasPrefix(child.Content, "Codex: ") || strings.HasPrefix(child.Content, "Claude: ") || strings.HasPrefix(child.Content, "Grove status: ") {
+			if a.isAssignedAgentItem(child) || isSupertagQuerySource(child.Content) || strings.HasPrefix(strings.TrimSpace(child.Content), "@") || strings.HasPrefix(child.Content, "Codex: ") || strings.HasPrefix(child.Content, "Claude: ") || strings.HasPrefix(child.Content, "Grove status: ") {
 				continue
 			}
 			if line := agentEntryText(child.Content); line != "" {
@@ -202,24 +245,32 @@ func (a *app) agentItemLines(b *core.Block) []string {
 	return out
 }
 
+func (a *app) agentItemFor(owner *pageState, kind agentItemKind, entry taggedBlock) agentItem {
+	section := agentSection(owner, kind.section)
+	it := agentItem{taggedBlock: entry, kind: kind, agent: agentNoteID(owner),
+		local: entry.p == owner && section != nil && slices.Contains(section.Children, entry.b),
+		title: agentEntryText(entry.b.Content), lines: a.agentItemLines(entry.b)}
+	effective, _ := json.Marshal(append([]string{it.title}, it.lines...))
+	it.seal = fmt.Sprintf("%x", sha256.Sum256(effective))
+	it.approved = it.local || it.b.ID != "" && a.daily.AgentItemGrants[it.grant().key()] == it.seal && uniqueEntryID(it)
+	return it
+}
+
 func (a *app) agentItems(page *pageState, kind agentItemKind) []agentItem {
 	if page == nil || kind.tag == "" {
 		return nil
 	}
-	agent := agentNoteID(page)
-	section := agentSection(page, kind.section)
+	return a.agentItemsFromQuery(page, kind, agentSupertagQuery(kind, page))
+}
+
+func (a *app) agentItemsFromQuery(page *pageState, kind agentItemKind, query supertagQuery) []agentItem {
 	var local, external []agentItem
-	for _, entry := range a.g.taggedBlocks(kind.tag) {
+	for _, entry := range a.querySupertags(query) {
 		tag, count := agentTags(entry.b)
 		if count != 1 || tag != kind || a.g.find(agentItemTarget(entry.b)) != page {
 			continue
 		}
-		it := agentItem{taggedBlock: entry, kind: kind, agent: agent,
-			local: entry.p == page && section != nil && slices.Contains(section.Children, entry.b),
-			title: agentEntryText(entry.b.Content), lines: a.agentItemLines(entry.b)}
-		effective, _ := json.Marshal(append([]string{it.title}, it.lines...))
-		it.seal = fmt.Sprintf("%x", sha256.Sum256(effective))
-		it.approved = it.local || it.b.ID != "" && a.daily.AgentItemGrants[it.grant().key()] == it.seal && uniqueEntryID(it)
+		it := a.agentItemFor(page, kind, entry)
 		if it.local {
 			local = append(local, it)
 		} else {
@@ -241,12 +292,15 @@ func uniqueEntryID(it agentItem) bool {
 
 // Refresh only sources that could have an effect. A future approval always
 // rechecks its source, so a new unindexed external tag cannot confer access.
-func (a *app) refreshAgentItemSources(page *pageState) error {
+func (a *app) refreshAgentItemSources(page *pageState, kinds ...agentItemKind) error {
 	if err := a.refreshAgentItemPage(page); err != nil {
 		return err
 	}
 	visited := map[*pageState]bool{page: true}
-	for _, kind := range agentItemKinds {
+	if len(kinds) == 0 {
+		kinds = agentItemKinds[:]
+	}
+	for _, kind := range kinds {
 		for _, entry := range a.agentItems(page, kind) {
 			if entry.approved && !visited[entry.p] {
 				visited[entry.p] = true
@@ -350,18 +404,22 @@ func (a *app) agentEntriesText(page *pageState, kind string, maxEntries, maxByte
 	return boundedAgentLines(lines, maxEntries, maxBytes)
 }
 
-func (a *app) agentItemProjection(c *ui.Context, r row, it agentItem) {
+func (a *app) supertagQueryProjection(c *ui.Context, r row, it agentItem) {
 	a.rowView(c.Key("item"), r, false)
 	ui.Row(c.Key("assignment")).Padding(0, a.gut, 6, a.gut+float32(r.depth+1)*24).Gap(8).AlignItems(ui.Center).Children(func() {
 		if a.threadSecondary(c, "Open source").Clicked() {
 			a.openOutlineSource(c, r)
+		}
+		if it.agent == "" || it.local {
+			tsCaption.on(ui.Text(c, r.p.name)).TextColor(a.th.text2)
+			return
 		}
 		state, action := "Pending approval", "Approve"
 		if it.approved {
 			state, action = "Approved", "Revoke access"
 		}
 		tsCaption.on(ui.Text(c, "From "+it.p.name+" · "+state)).TextColor(a.th.text2)
-		if a.threadSecondary(c, action).Clicked() {
+		if agentNoteID(a.shown) == it.agent && a.threadSecondary(c, action).Clicked() {
 			page := a.shown
 			a.queueThreadAction(c, func() { a.setAgentItemApproval(page, it, !it.approved) })
 		}
@@ -374,6 +432,61 @@ func (a *app) agentItemProjection(c *ui.Context, r row, it agentItem) {
 		}
 		tsCaption.on(ui.Text(c, preview)).TextColor(a.th.text2).Padding(0, a.gut, 8, a.gut+float32(r.depth+1)*24)
 	}
+}
+
+func (a *app) agentQueryActions(c *ui.Context, r row, kind agentItemKind) {
+	_, found := a.daily.agentProfileByID(agentNoteID(r.p))
+	q, parsed := parseSupertagQuery(r.b.Content)
+	if !found || !parsed || !q.valid || agentItemTag(q.tag) != kind ||
+		!strings.EqualFold(q.field, agentField) || a.queryAgent(q.value) != r.p {
+		return
+	}
+	ui.Row(c.Key("query actions")).Padding(0, a.gut, 6, a.gut+float32(r.depth+1)*24).Gap(10).AlignItems(ui.Center).Children(func() {
+		if a.threadSecondary(c, "Add "+kind.singular).Clicked() {
+			a.queueThreadAction(c, func() { a.addAgentItem(r.p, kind) })
+		}
+		if kind.section == "memory" {
+			_, loaded, remaining := a.agentEntriesText(r.p, "memory", agentMemoryLimit, agentMemoryBytes)
+			label := fmt.Sprintf("%d of %d memory entries loaded", loaded, agentMemoryLimit)
+			if remaining > 0 {
+				label += fmt.Sprintf(" · %d entries not loaded", remaining)
+			}
+			tsCaption.on(ui.Text(c, label)).TextColor(a.th.text2)
+		}
+	})
+}
+
+func (a *app) readSharedAgentItems(expression string) (string, error) {
+	query, parsed := parseSupertagQuery(expression)
+	kind := agentItemTag(query.tag)
+	if !parsed || !query.valid || kind.tag == "" || !strings.EqualFold(query.field, agentField) {
+		return "", fmt.Errorf("Use /read #memories | Agent = @name :: your request.")
+	}
+	owner := a.queryAgent(query.value)
+	if owner == nil {
+		return "", fmt.Errorf("Choose a known agent note in the query's Agent field.")
+	}
+	id := agentNoteID(owner)
+	if err := a.refreshAgentItemSources(owner, kind); err != nil {
+		return "", err
+	}
+	if agentNoteID(owner) != id {
+		return "", fmt.Errorf("The source agent note changed. Review it and try again.")
+	}
+	var lines []string
+	for _, it := range a.agentItemsFromQuery(owner, kind, query) {
+		if it.approved && it.title != "" {
+			entry := strings.Join(append([]string{it.title}, it.lines...), "\n")
+			data, _ := json.Marshal(memorySecretPattern.ReplaceAllString(entry, "«redacted»"))
+			lines = append(lines, string(data))
+		}
+	}
+	reference, count, _ := boundedAgentLines(lines, 20, 6000)
+	if count == 0 {
+		return "", fmt.Errorf("That query has no approved reference entries within the read limit.")
+	}
+	profile, _ := a.daily.agentProfileByID(id)
+	return fmt.Sprintf("Reference collection %s from @%s\n%s", kind.tag, profile.Handle, reference), nil
 }
 
 func agentMemoryLeaf(b *core.Block) bool {
@@ -400,7 +513,8 @@ func (a *app) addAgentItem(page *pageState, kind agentItemKind) {
 	if !a.changeAgentPage(page, func() error {
 		section := agentSection(page, kind.section)
 		if section == nil {
-			section = core.AppendBlock(page.doc, nil, kind.filter,
+			profile, _ := a.daily.agentProfileByID(agentNoteID(page))
+			section = core.AppendBlock(page.doc, nil, queryBlockFor(kind, profile.Handle),
 				[2]string{"agent-section", kind.section},
 				[2]string{"id", agentSectionID(agentProfile{ID: agentNoteID(page)}, kind.section)})
 		}
@@ -432,6 +546,9 @@ func (a *app) checkDailyAgentContext(record *dailyRecord) error {
 	prompt := ""
 	if run.Skill != "" {
 		prompt = "/skill " + run.Skill
+	}
+	if run.ReadQuery != "" {
+		prompt = "/read " + run.ReadQuery
 	}
 	current, _, err := a.agentContext(profile, prompt)
 	if err != nil || current.Version != run.ContextVersion {

@@ -1,6 +1,6 @@
 # Agents in Grove
 
-Create or open a named agent from **Agents**. Its typed note contains editable Instructions, Memory, and Skills, plus a live list of its threads. **Agent settings** holds the role, provider, model, assigned apps, and permissions. The built-in `@agent` has its own note and can still handle tasks directly. Today’s automatic review and planning use their existing context. Existing profiles create their agent note on first use. Grove keeps the stable profile ID and existing threads. A handle change keeps the old handle as an alias.
+Create or open a named agent from **Agents**. Its note contains live Supertag queries for instructions, memories, and skills, plus its threads. **Agent settings** holds the role, provider, model, assigned apps, and permissions. The built-in `@agent` has its own note and can still handle tasks directly. Today’s automatic review and planning use their existing context. Existing profiles create their agent note on first use. Grove keeps the stable profile ID and existing threads. A handle change keeps the old handle as an alias.
 
 ### From a note
 
@@ -10,6 +10,14 @@ Type the request in a child block, then press Enter. A pasted or previously save
 - **Continue thread** inserts `@editor + ` so you can type the follow-up.
 - `@editor /edit Tighten this headline` proposes a replacement for the source block. Review the before and after text, then Apply or Dismiss. Undo restores the original.
 - `@editor /app wiki Summarize the checklist` reads the operation saved in **Settings → Apps**. Enable agent reads and assign the app first. A turn can select one app read and receives its bounded text. App writes are unavailable.
+
+### Agent Supertags
+
+The agent note shows three independently collapsible queries such as `#memories | Agent = @editor`. The same queries work in any outline. Use `#projects | Status = Active` for a single-word tag or `#[[Reading list]] | Author = [[Asha]]` for a multiword tag. Equality uses the whole field value, ignoring case and surrounding space.
+
+The shared `#memories`, `#instructions`, and `#skills` tables each show an **Agent** field. Use **Add memory**, **Add instruction**, or **Add skill** to create an original under its branch. You can also tag a block in another note and set its Agent field to the owning agent’s note link. **Open source** takes you to the original. External items need approval from the owner’s agent note before a run can use them. Editing approved guidance requires fresh approval. Queries show matching items even while approval is pending.
+
+To read another agent’s approved entries for one turn, type `@research /read #memories | Agent = @editor :: Compare these with the launch brief`. The filter also accepts the owner’s page link, such as `Agent = [[agents/editor]]`. A read includes up to 20 matching approved entries or 6 KB of reference text. Shared instructions and skills arrive as quoted reference material. Use `/skill` to select a skill owned by the agent handling the turn.
 
 ### Memory and skills
 

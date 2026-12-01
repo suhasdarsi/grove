@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -24,18 +25,31 @@ func walkTagged(blocks []*core.Block, visit func(*core.Block, string)) {
 	}
 }
 
+func supertagIndexKeys(tag string) []string {
+	if kind := agentItemTag(tag); kind.tag != "" {
+		return []string{kind.tag, strings.ToLower(kind.legacy)}
+	}
+	return []string{strings.ToLower(tag)}
+}
+
 func (g *graph) taggedBlocks(name string) []taggedBlock {
 	var pages []*pageState
-	key := strings.ToLower(name)
-	for p := range g.supertags[key] {
-		pages = append(pages, p)
+	keys := supertagIndexKeys(name)
+	seen := map[*pageState]bool{}
+	for _, key := range keys {
+		for p := range g.supertags[key] {
+			if !seen[p] {
+				seen[p] = true
+				pages = append(pages, p)
+			}
+		}
 	}
 	sortPages(pages)
 	var tagged []taggedBlock
 	for _, p := range pages {
 		var last *core.Block
 		walkTagged(p.doc.Blocks, func(b *core.Block, name string) {
-			if b != last && strings.ToLower(name) == key {
+			if b != last && slices.Contains(keys, strings.ToLower(name)) {
 				tagged = append(tagged, taggedBlock{p, b})
 				last = b
 			}

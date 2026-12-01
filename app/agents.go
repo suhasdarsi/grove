@@ -31,12 +31,12 @@ type agentThread struct {
 }
 
 type agentRun struct {
-	Label, Engine, Model, Mention, App, AppName, ContextVersion, Skill string
-	MemoryCount                                                        int
-	InstructionsUsed                                                   bool
-	QueuedAt                                                           time.Time
-	Proposal                                                           *agentNoteChange  `json:",omitempty"`
-	MemorySuggestion                                                   *memorySuggestion `json:",omitempty"`
+	Label, Engine, Model, Mention, App, AppName, ContextVersion, Skill, ReadQuery string
+	MemoryCount                                                                   int
+	InstructionsUsed                                                              bool
+	QueuedAt                                                                      time.Time
+	Proposal                                                                      *agentNoteChange  `json:",omitempty"`
+	MemorySuggestion                                                              *memorySuggestion `json:",omitempty"`
 }
 
 type agentNoteChange struct {
@@ -254,8 +254,8 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 		}
 		anchor = target
 	}
-	_, anchorTags := agentTags(anchor)
-	if edit && (prompt == "" || !editableAgentBlock(anchor) || anchorTags != 0) {
+	assignedAnchor := a.isAssignedAgentItem(anchor) || isSupertagQuerySource(anchor.Content)
+	if edit && (prompt == "" || !editableAgentBlock(anchor) || assignedAnchor) {
 		a.notice = "Use /edit with an instruction for a single-line note block."
 		return
 	}
@@ -281,10 +281,10 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 	run := &agentRun{
 		Label: profile.Name, Engine: profile.Engine, Model: profile.Model, Mention: strings.TrimSpace(text),
 		QueuedAt: time.Now(), App: appKey, AppName: appName,
-		ContextVersion: context.Version, Skill: context.Skill, MemoryCount: context.Memory, InstructionsUsed: context.Instructions,
+		ContextVersion: context.Version, Skill: context.Skill, ReadQuery: context.ReadQuery, MemoryCount: context.Memory, InstructionsUsed: context.Instructions,
 	}
 	contextText := trimRunes(anchor.Content, 4000)
-	if anchorTags != 0 {
+	if assignedAnchor {
 		// The approved scope above already carries eligible agent items.
 		contextText = ""
 	}

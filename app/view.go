@@ -150,8 +150,10 @@ func (a *app) view(c *ui.Context) {
 // itemKey is what the list knows an item of the sheet by.
 func (a *app) itemKey(it item) any {
 	switch it.kind {
-	case itemAgentProjection:
-		return [2]int{a.id(it.projection.b), itemAgentProjection}
+	case itemQueryResult:
+		return [2]int{a.id(it.projection.b), a.id(it.query)}
+	case itemQueryError, itemQueryEmpty:
+		return [2]int{0, a.id(it.query)}
 	case itemProjection:
 		return [1]int{a.id(it.projection.b)}
 	case itemRow:
@@ -173,8 +175,14 @@ func (a *app) itemKey(it item) any {
 // itemView draws one list item inside the capped content column.
 func (a *app) itemView(c *ui.Context, i int, it item) {
 	switch it.kind {
-	case itemAgentProjection:
-		a.agentItemProjection(c, it.projection, it.agentItem)
+	case itemQueryResult:
+		a.supertagQueryProjection(c, it.projection, it.agentItem)
+	case itemQueryError, itemQueryEmpty:
+		label, ink := "No matching blocks", a.th.text2
+		if it.kind == itemQueryError {
+			label, ink = "Use #tag | Field = value", a.th.canceledText
+		}
+		tsCaption.on(ui.Text(c, label)).TextColor(ink).Padding(0, a.gut, 6, a.gut+float32(it.projection.depth)*24)
 	case itemProjection:
 		a.rowView(c, it.projection, false)
 	case itemHeader:
@@ -410,7 +418,7 @@ func (a *app) rowView(c *ui.Context, r row, chosen bool) {
 	line.Children(func() {
 		// The collapse arrow: shown on a collapsed block, and on an open
 		// block with children while its row is hovered; never on a leaf.
-		hasKids := (len(b.Children) > 0 || r.carryParent || r.agentItems != 0) && b != a.zoom
+		hasKids := (len(b.Children) > 0 || r.carryParent || r.queryBranch) && b != a.zoom && !r.queryResult
 		showArrow := hasKids && (b.Collapsed || hovered)
 		arrow := ui.Box(c.Key("arrow")).Size(arrowW, lh).Shrink(0)
 		if hasKids {
@@ -423,7 +431,7 @@ func (a *app) rowView(c *ui.Context, r row, chosen bool) {
 				drawIcon(p, rc, pick(collapsed, "chevron-right", "chevron-down"), 14, col)
 			})
 			if arrow.Clicked() {
-				a.toggleLater(r.p, b, a.now, r.carryParent || r.agentItems != 0)
+				a.toggleLater(r.p, b, a.now, r.carryParent || r.queryBranch)
 				c.Invalidate()
 			}
 		}
@@ -458,7 +466,7 @@ func (a *app) rowView(c *ui.Context, r row, chosen bool) {
 			if dot.Clicked() && dot.ClickModifiers()&ui.Shift != 0 {
 				a.pushPane(paneEntry{p: r.p, path: a.pathIn(r.p, b)})
 			} else if dot.Clicked() {
-				if r.p == a.shown && !a.journal {
+				if r.p == a.shown && !a.journal && !r.queryResult {
 					a.zoomTo(b)
 				} else { // a day of the journal: open it, zoomed in
 					a.openOutlineSource(c, r)
@@ -893,6 +901,10 @@ func (a *app) checkbox(c *ui.Context, r row, m string, lh float32) {
 	box := ui.Box(c.Key("task")).Size(24, lh).Shrink(0).Cursor(ui.CursorPointer).Label(m).
 		Draw(func(p *ui.Painter, rc ui.Rect) { drawTaskBox(p, rc, lh, m, th) })
 	if box.Clicked() {
+		if r.queryResult {
+			a.openOutlineSource(c, r)
+			return
+		}
 		if r.projected && a.editing != nil {
 			a.syncText(a.text)
 			a.stopEditing()
