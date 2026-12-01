@@ -45,7 +45,13 @@ func (a *app) agentNote(profile agentProfile) (*pageState, error) {
 	}
 	if page != nil {
 		a.markAgentNoteInitialized(profile.ID)
-		return page, a.open(page)
+		if err := a.open(page); err != nil {
+			return nil, err
+		}
+		if agentNoteID(page) != profile.ID {
+			return nil, errors.New("The agent note identity changed. Reopen it before continuing.")
+		}
+		return page, a.migrateAgentItems(page)
 	}
 	if a.daily.Agents[profile.ID].NoteInitialized {
 		return nil, errors.New("The agent note is missing. Recreate it from Agent settings or restore its file.")
@@ -80,7 +86,7 @@ func (a *app) createAgentNote(profile agentProfile) (*pageState, error) {
 		if page.exists || page.st != nil && page.dirty {
 			continue
 		}
-		doc := core.ParseBytes([]byte("type:: agent\nagent-id:: " + profile.ID + "\n"))
+		doc := core.ParseBytes([]byte("type:: agent\nagent-id:: " + profile.ID + "\nagent-items-version:: 1\n"))
 		for _, kind := range []string{"instructions", "memory", "skills", "threads"} {
 			title := strings.ToUpper(kind[:1]) + kind[1:]
 			section := core.AppendBlock(doc, nil, title, [2]string{"agent-section", kind},
@@ -88,7 +94,10 @@ func (a *app) createAgentNote(profile agentProfile) (*pageState, error) {
 			if kind == "instructions" {
 				for _, paragraph := range strings.Split(profile.Instructions, "\n\n") {
 					if strings.TrimSpace(paragraph) != "" {
-						core.AppendBlock(doc, section, paragraph)
+						entry := core.AppendBlock(doc, section, agentEntryText(paragraph))
+						if err := tagAgentItem(doc, entry, agentKind(kind), page.name); err != nil {
+							return nil, err
+						}
 					}
 				}
 			}
@@ -124,7 +133,11 @@ func agentSectionID(p agentProfile, kind string) string {
 }
 
 func agentSection(page *pageState, kind string) *core.Block {
-	for _, block := range page.doc.Blocks {
+	return agentSectionIn(page.doc, kind)
+}
+
+func agentSectionIn(doc *core.Document, kind string) *core.Block {
+	for _, block := range doc.Blocks {
 		if property(block, "agent-section") == kind {
 			return block
 		}
@@ -147,27 +160,6 @@ func (a *app) openAgentNote(profile agentProfile, focusMemory bool) {
 	a.navigate(to)
 }
 
-func agentSectionText(section *core.Block, maxEntries, maxBytes int) (text string, loaded, skipped int) {
-	if section == nil {
-		return "", 0, 0
-	}
-	var out strings.Builder
-	walk(section.Children, func(block *core.Block) {
-		wording := strings.TrimSpace(block.Content)
-		if wording == "" {
-			return
-		}
-		if skipped != 0 || loaded == maxEntries || out.Len()+len(wording)+1 > maxBytes {
-			skipped++
-			return
-		}
-		out.WriteString(wording)
-		out.WriteByte('\n')
-		loaded++
-	})
-	return out.String(), loaded, skipped
-}
-
 type agentNoteContext struct {
 	Text, Version, Skill string
 	Memory               int
@@ -179,22 +171,23 @@ func (a *app) agentContext(profile agentProfile, prompt string) (agentNoteContex
 	if err != nil {
 		return agentNoteContext{}, prompt, err
 	}
-	if data, changed := page.st.changedOnDisk(); changed {
-		a.reload(page, data, a.now)
+	if err := a.refreshAgentItemSources(page); err != nil {
+		return agentNoteContext{}, prompt, err
 	}
-	instructions, _, _ := agentSectionText(agentSection(page, "instructions"), 100, 12000)
-	memory, count, _ := agentSectionText(agentSection(page, "memory"), agentMemoryLimit, agentMemoryBytes)
-	memory = memorySecretPattern.ReplaceAllString(memory, "«redacted»")
+	if agentNoteID(page) != profile.ID {
+		return agentNoteContext{}, prompt, errors.New("The agent note identity changed. Reopen it before continuing.")
+	}
+	instructions, _, _ := a.agentEntriesText(page, "instructions", 100, 12000)
+	memory, count, _ := a.agentEntriesText(page, "memory", agentMemoryLimit, agentMemoryBytes)
+	redact := func(text string) string { return memorySecretPattern.ReplaceAllString(text, "«redacted»") }
 	var selected, guidance string
 	if request, ok := agentCommand(prompt, "/skill"); ok {
-		if section := agentSection(page, "skills"); section != nil {
-			for _, skill := range section.Children {
-				name := strings.TrimSpace(skill.Content)
-				if name != "" && len(request) >= len(name) && strings.EqualFold(request[:len(name)], name) &&
-					(len(request) == len(name) || strings.ContainsRune(" \t:", rune(request[len(name)]))) && len(name) > len(selected) {
-					selected = name
-					guidance, _, _ = agentSectionText(skill, 30, 4000)
-				}
+		for _, skill := range a.agentItems(page, agentKind("skills")) {
+			name := skill.title
+			if skill.approved && name != "" && len(request) >= len(name) && strings.EqualFold(request[:len(name)], name) &&
+				(len(request) == len(name) || strings.ContainsRune(" \t:", rune(request[len(name)]))) && len(name) > len(selected) {
+				selected = name
+				guidance, _, _ = boundedAgentLines(skill.lines, 30, 4000)
 			}
 		}
 		if selected == "" {
@@ -203,9 +196,9 @@ func (a *app) agentContext(profile agentProfile, prompt string) (agentNoteContex
 		prompt = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(request[len(selected):]), ":"))
 	}
 	context := fmt.Sprintf("Role: %s\n\nInstructions:\n%s\n\nMemory:\n%s\n\nSelected skill %s:\n%s",
-		profile.Role, instructions, memory, selected, guidance)
+		profile.Role, redact(instructions), redact(memory), redact(selected), redact(guidance))
 	version := sha256.Sum256([]byte(context))
-	return agentNoteContext{Text: context, Version: fmt.Sprintf("%x", version[:]), Skill: selected, Memory: count,
+	return agentNoteContext{Text: context, Version: fmt.Sprintf("%x", version[:]), Skill: redact(selected), Memory: count,
 		Instructions: strings.TrimSpace(instructions) != ""}, prompt, nil
 }
 
@@ -281,30 +274,35 @@ func (a *app) recordAgentMemory(profile agentProfile, source, action, input stri
 		a.notice = err.Error()
 		return
 	}
+	page.st.flush()
 	if disk, changed := page.st.changedOnDisk(); changed {
 		a.reload(page, disk, a.now)
 		a.notice = "The agent note changed on disk. Review it and submit a new memory request."
+		return
+	}
+	if err := a.refreshAgentItemSources(page); err != nil {
+		a.notice = err.Error()
+		return
+	}
+	if agentNoteID(page) != profile.ID {
+		a.notice = "The agent note identity changed. Reopen it before continuing."
 		return
 	}
 	first, second, split := strings.Cut(input, " -> ")
 	if action != "correct" {
 		first = input
 	}
-	before, after := memoryText(first), memoryText(second)
+	before, after := memoryText(agentEntryText(first)), memoryText(agentEntryText(second))
 	if before == "" || runeLen(before) > 280 || action == "correct" && (!split || after == "" || runeLen(after) > 280) {
 		a.notice = "Use a fact of 1–280 characters. To correct one, use correct OLD -> NEW."
 		return
 	}
 	section := agentSection(page, "memory")
-	var matches []*core.Block
-	var children []*core.Block
-	if section != nil {
-		children = section.Children
-		walk(children, func(b *core.Block) {
-			if strings.EqualFold(memoryText(b.Content), before) {
-				matches = append(matches, b)
-			}
-		})
+	var matches []agentItem
+	for _, it := range a.agentItems(page, agentKind("memory")) {
+		if it.approved && strings.EqualFold(memoryText(it.title), before) {
+			matches = append(matches, it)
+		}
 	}
 	receipt := agentMemoryReceipt{Profile: profile.ID, Source: source, Date: a.clock().Format(dayLayout), Action: action}
 	var change func() error
@@ -320,16 +318,17 @@ func (a *app) recordAgentMemory(profile agentProfile, source, action, input stri
 				section = core.AppendBlock(page.doc, nil, "Memory", [2]string{"agent-section", "memory"},
 					[2]string{"id", agentSectionID(profile, "memory")})
 			}
-			core.AppendBlock(page.doc, section, before, [2]string{"id", receipt.Entry},
+			entry := core.AppendBlock(page.doc, section, before, [2]string{"id", receipt.Entry},
 				[2]string{"remembered-on", receipt.Date}, [2]string{"remembered-from", "((" + source + "))"})
-			return nil
+			return tagAgentItem(page.doc, entry, agentKind("memory"), page.name)
 		}
 	case "forget", "correct":
-		if len(matches) != 1 || len(matches[0].Children) != 0 {
+		if len(matches) != 1 || !agentMemoryLeaf(matches[0].b) {
 			a.notice = "Choose one exact memory entry. Open the agent note to review similar entries."
 			return
 		}
-		target := matches[0]
+		target := matches[0].b
+		page = matches[0].p
 		if target.ID == "" {
 			receipt.Entry = a.blockID(acItem{p: page, b: target})
 		} else {
@@ -338,11 +337,11 @@ func (a *app) recordAgentMemory(profile agentProfile, source, action, input stri
 		if receipt.Entry == "" {
 			return
 		}
-		receipt.Before, receipt.After = target.Content, after
+		receipt.Before, receipt.After = matches[0].title, after
 		change = func() error {
 			op := core.Op{Op: "delete", At: page.doc.PathOf(target)}
 			if action == "correct" {
-				op.Op, op.Content = "set_content", after
+				op.Op, op.Content = "set_content", replaceAgentMemoryText(target.Content, after)
 			}
 			return core.ApplyOps(page.doc, []core.Op{op})
 		}
@@ -393,6 +392,21 @@ func (a *app) agentNoteHeader(c *ui.Context, profile agentProfile) {
 		}
 	})
 	tsCaption.on(ui.Text(c, a.agentProviderStatus(profile))).TextColor(a.th.text2)
+	settingsTrack(c.Key("Agent item filters"), a.th).Children(func() {
+		filter := func(value, label string) {
+			if a.settingsSegment(c, label, a.agentItemFilter == value, 0).Clicked() && a.agentItemFilter != value {
+				a.agentItemFilter = value
+				a.version++
+				a.list.ScrollTo(0, ui.Start)
+				c.Invalidate()
+			}
+		}
+		filter("", "All")
+		for _, kind := range agentItemKinds {
+			filter(kind.section, kind.filter)
+		}
+	})
+	tsCaption.on(ui.Text(c, "To use a block from another note, tag it, link this note in its Agent field, and approve it here.")).TextColor(a.th.text2)
 }
 
 func (a *app) agentOutlineRow(c *ui.Context, row row, chosen bool) {
@@ -410,8 +424,22 @@ func (a *app) agentOutlineRow(c *ui.Context, row row, chosen bool) {
 	if a.daily == nil {
 		return
 	}
-	if property(row.b, "agent-section") == "memory" && agentNoteID(row.p) != "" {
-		_, loaded, remaining := agentSectionText(row.b, agentMemoryLimit, agentMemoryBytes)
+	kind := agentKind(property(row.b, "agent-section"))
+	if kind.tag != "" && agentNoteID(row.p) != "" {
+		ui.Row(c.Key("section actions")).Padding(0, a.gut, 6, a.gut+float32(row.depth+1)*24).Gap(8).AlignItems(ui.Center).Children(func() {
+			if a.threadSecondary(c, "Add "+kind.singular).Clicked() {
+				a.queueThreadAction(c, func() { a.addAgentItem(row.p, kind) })
+			}
+			if !row.title && a.threadSecondary(c, "Open section").Clicked() {
+				a.openOutlineSource(c, row)
+			}
+			if !row.title && a.zoom == nil && row.agentItems == 0 {
+				tsCaption.on(ui.Text(c, "No "+strings.ToLower(kind.filter)+" assigned")).TextColor(a.th.text2)
+			}
+		})
+	}
+	if kind.section == "memory" && agentNoteID(row.p) != "" {
+		_, loaded, remaining := a.agentEntriesText(row.p, "memory", agentMemoryLimit, agentMemoryBytes)
 		text := fmt.Sprintf("%d of %d memory entries loaded", loaded, agentMemoryLimit)
 		color := a.th.text2
 		if remaining > 0 {
@@ -432,7 +460,7 @@ func (a *app) agentMemoryReceiptView(c *ui.Context, row row, receipt agentMemory
 		return
 	}
 	_, entry := a.g.block(receipt.Entry)
-	active := receipt.Action == "forget" && entry == nil || receipt.Action != "forget" && entry != nil && entry.Content == receipt.After
+	active := receipt.Action == "forget" && entry == nil || receipt.Action != "forget" && entry != nil && agentEntryText(entry.Content) == receipt.After
 	message := "Memory entry changed"
 	if active {
 		switch receipt.Action {
@@ -443,7 +471,7 @@ func (a *app) agentMemoryReceiptView(c *ui.Context, row row, receipt agentMemory
 		case "correct":
 			message = "Updated @" + profile.Handle + " memory"
 		}
-	} else if receipt.Action == "remember" && entry == nil || receipt.Action != "remember" && entry != nil && entry.Content == receipt.Before {
+	} else if receipt.Action == "remember" && entry == nil || receipt.Action != "remember" && entry != nil && agentEntryText(entry.Content) == receipt.Before {
 		message = "Memory change undone"
 	}
 	ui.Column(c.Key("memory receipt")).Padding(4, a.gut, 8, a.gut+float32(row.depth+1)*24).Gap(4).Children(func() {
@@ -462,7 +490,7 @@ func (a *app) agentMemoryReceiptView(c *ui.Context, row row, receipt agentMemory
 			}
 			if a.threadSecondary(c, "Open memory").Clicked() {
 				a.queueThreadAction(c, func() {
-					if owner, entry := a.g.block(receipt.Entry); entry != nil && agentNoteID(owner) == profile.ID {
+					if owner, entry := a.g.block(receipt.Entry); entry != nil && a.canOpenAgentMemory(profile.ID, owner, entry) {
 						a.focusDaily(receipt.Entry)
 					} else {
 						a.openAgentNote(profile, true)

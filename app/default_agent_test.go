@@ -61,7 +61,10 @@ func TestDefaultAgentKeepsLegacyThreadsAndIsolatesMemoryAcrossRestart(t *testing
 		t.Fatal("the default note did not link to the existing task thread")
 	}
 	instructions := agentSection(page, "instructions")
-	core.AppendBlock(page.doc, instructions, "Use release language that a new customer can understand.")
+	entry := core.AppendBlock(page.doc, instructions, "Use release language that a new customer can understand.")
+	if err := tagAgentItem(page.doc, entry, agentKind("instructions"), page.name); err != nil {
+		t.Fatal(err)
+	}
 	h.a.dailyEdit(page)
 	if err := h.a.dailySave(page); err != nil {
 		t.Fatal(err)
@@ -73,7 +76,7 @@ func TestDefaultAgentKeepsLegacyThreadsAndIsolatesMemoryAcrossRestart(t *testing
 	h.shown("Grove status: Saved to @agent memory", "Open memory")
 	h.click("Open memory")
 	h.tt.Frame()
-	if h.a.shown != page || h.a.zoom == nil || h.a.zoom.Content != "release notes use cobalt titles" {
+	if h.a.shown != page || h.a.zoom == nil || agentEntryText(h.a.zoom.Content) != "release notes use cobalt titles" {
 		t.Fatal("the memory acknowledgement did not open the saved entry")
 	}
 

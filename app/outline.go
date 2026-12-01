@@ -38,6 +38,7 @@ type row struct {
 	title       bool       // the zoomed-in block, drawn as the title
 	carryParent bool       // a normal block with carried tasks among its visible children
 	projected   bool       // a carried occurrence, outside the editable row index
+	agentItems  int        // the number of scoped items under an agent section
 }
 
 // font is the size and line height a row's text is drawn at: 15 in the
@@ -166,6 +167,7 @@ type app struct {
 	agentView         bool
 	agentID           string
 	agentQuery        string
+	agentItemFilter   string
 	agentList         ui.ListState
 	supertagDirectory bool
 	supertagDetail    bool
@@ -459,6 +461,9 @@ func (a *app) show(to place) {
 		to.p = a.days[0]
 	}
 	p := to.p
+	if a.shown != p {
+		a.agentItemFilter = ""
+	}
 	if a.editing != nil {
 		a.syncText(a.text)
 		a.finishOutlineSupertags()
@@ -468,9 +473,13 @@ func (a *app) show(to place) {
 			a.save(q)
 		}
 	}
+	var openErr error
 	if !to.tagDetail {
-		if err := a.open(p); err != nil {
-			a.notice = err.Error()
+		openErr = a.open(p)
+		if openErr == nil && a.daily != nil {
+			if _, typed := a.daily.agentProfileByID(agentNoteID(p)); typed {
+				openErr = a.migrateAgentItems(p)
+			}
 		}
 	}
 	if a.shown != p || a.journal != to.journal {
@@ -486,6 +495,9 @@ func (a *app) show(to place) {
 	a.zoom, a.editing, a.selAnchor, a.selHead = nil, nil, nil, nil
 	a.typing = false
 	a.notice = ""
+	if openErr != nil {
+		a.notice = openErr.Error()
+	}
 	a.zoom = p.doc.At(to.zoom)
 	a.version++
 	a.list.ScrollTo(to.top, ui.Start)
@@ -606,6 +618,21 @@ func (a *app) flatten() {
 	var pg *pageState
 	inRefs := false
 	var parentBlock *core.Block
+	agentPage := false
+	if a.daily != nil && a.zoom == nil && !a.journal {
+		_, agentPage = a.daily.agentProfileByID(agentNoteID(a.shown))
+	}
+	sections := map[*core.Block][]agentItem{}
+	if agentPage {
+		if a.shown.dirty {
+			a.g.reindex(a.shown)
+		}
+		for _, kind := range agentItemKinds {
+			if section := agentSection(a.shown, kind.section); section != nil {
+				sections[section] = a.agentItems(a.shown, kind)
+			}
+		}
+	}
 	var carried []row
 	if a.sheet == &a.note {
 		day := a.shown
@@ -650,16 +677,39 @@ func (a *app) flatten() {
 	walk = func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8) {
 		hasCarry := parent != nil && parent == parentBlock
 		for i, b := range bs {
+			if agentPage && !inRefs && parent == nil && depth == 0 && a.agentItemFilter != "" {
+				kind := property(b, "agent-section")
+				if kind != a.agentItemFilter && kind != "threads" {
+					continue
+				}
+			}
 			if _, dup := a.rowOf[b]; b.Pre || dup {
 				continue
 			}
 			own, desc := guides(prefix, depth, i == len(bs)-1 && !hasCarry)
 			carryParent := b == parentBlock
-			open := (len(b.Children) > 0 || carryParent) && (!b.Collapsed || b == a.zoom)
+			items, agentSection := sections[b]
+			open := (len(b.Children) > 0 || carryParent || len(items) != 0) && (!b.Collapsed || b == a.zoom)
 			a.rowOf[b] = len(a.rows)
 			a.items = append(a.items, item{kind: itemRow, p: pg, row: len(a.rows)})
-			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs, carryParent: carryParent})
-			if open {
+			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs, carryParent: carryParent, agentItems: len(items)})
+			if agentSection {
+				if !b.Collapsed {
+					var local []*core.Block
+					for _, it := range items {
+						if it.local {
+							local = append(local, it.b)
+						}
+					}
+					walk(local, b, depth+1, desc)
+					for _, it := range items {
+						if !it.local {
+							a.items = append(a.items, item{kind: itemAgentProjection, agentItem: it,
+								projection: row{b: it.b, p: it.p, depth: depth + 1, ref: true, projected: true}})
+						}
+					}
+				}
+			} else if open {
 				walk(b.Children, b, depth+1, desc)
 			}
 		}
@@ -720,12 +770,14 @@ type item struct {
 	kind       uint8
 	p          *pageState
 	row        int // itemRow: the index in a.rows; see the kinds
-	projection row // itemProjection: an occurrence of a carried block
+	projection row // an occurrence of a block on another page
+	agentItem  agentItem
 }
 
 const (
 	itemHeader = iota
 	itemProjection
+	itemAgentProjection
 	itemDay
 	itemRow
 	itemEmpty

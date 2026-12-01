@@ -125,12 +125,15 @@ func TestNamedAgentNoteUsesEditableSectionsAndRedactsMemory(t *testing.T) {
 	instructions := agentSection(note, "instructions")
 	if err := core.ApplyOps(note.doc, []core.Op{
 		{Op: "set_content", At: note.doc.PathOf(instructions), Content: "Working guidance"},
-		{Op: "set_content", At: note.doc.PathOf(instructions.Children[0]), Content: "Use plain English only."},
+		{Op: "set_content", At: note.doc.PathOf(instructions.Children[0]), Content: addSupertag("Use plain English only.", agentKind("instructions").tag)},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	skill := core.AppendBlock(note.doc, agentSection(note, "skills"), "Release summary")
 	core.AppendBlock(note.doc, skill, "List user-visible changes first.")
+	if err := tagAgentItem(note.doc, skill, agentKind("skills"), note.name); err != nil {
+		t.Fatal(err)
+	}
 	h.a.dailyEdit(note)
 	if err := h.a.dailySave(note); err != nil {
 		t.Fatal(err)
@@ -169,7 +172,7 @@ func TestNamedAgentFeedbackRequiresAnExplicitSave(t *testing.T) {
 	h.tt.Frame()
 	h.click("Save to memory")
 	h.tt.Frame()
-	if entries := agentSection(note, "memory").Children; len(entries) != 1 || entries[0].Content != "Release summaries are concise." {
+	if entries := agentSection(note, "memory").Children; len(entries) != 1 || agentEntryText(entries[0].Content) != "Release summaries are concise." {
 		t.Fatal("approved suggestion did not become memory")
 	}
 	second := submitTestInstruction(t, h, agentTestAnchor, "@editor /feedback Try a different form of guidance.")
@@ -197,9 +200,13 @@ func TestNamedAgentMemoryLimitAndHandleAlias(t *testing.T) {
 	}
 	section := agentSection(page, "memory")
 	for range agentMemoryLimit + 2 {
-		core.AppendBlock(page.doc, section, "A short entry.")
+		entry := core.AppendBlock(page.doc, section, "A short entry.")
+		if err := tagAgentItem(page.doc, entry, agentKind("memory"), page.name); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, read, skipped := agentSectionText(section, agentMemoryLimit, agentMemoryBytes); read != 100 || skipped != 2 {
+	h.a.g.reindex(page)
+	if _, read, skipped := h.a.agentEntriesText(page, "memory", agentMemoryLimit, agentMemoryBytes); read != 100 || skipped != 2 {
 		t.Fatalf("loaded %d entries, skipped %d", read, skipped)
 	}
 	p.Handle = "reviser"

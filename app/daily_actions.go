@@ -231,10 +231,13 @@ func (a *app) startDaily(id, text, childID string) {
 	}
 	task := taskContext(b)
 	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(task)))
-	if len(s.MemoryReceipts) != 0 {
+	if _, tags := agentTags(b); tags != 0 {
+		task = "" // Agent items are supplied only through approved agent context.
+	} else {
 		task = taskContextExcept(b, func(child *core.Block) bool {
 			_, remembered := s.MemoryReceipts[child.ID]
-			return remembered
+			_, tags := agentTags(child)
+			return remembered || tags != 0
 		})
 	}
 	instruction := "User instruction: " + trimRunes(prompt, 4000)
@@ -289,6 +292,12 @@ func (a *app) launchDaily(r *dailyRecord) error {
 		return errors.New("There is already an agent run or a saved result")
 	}
 	j := r.Job
+	if err := a.checkDailyAgentContext(r); err != nil {
+		j.State, j.Error = "Failed", err.Error()
+		a.updateDailyInstructionStatus(j)
+		a.version++
+		return s.persist()
+	}
 	j.State, j.Error = "Running", ""
 	if err := s.persist(); err != nil {
 		j.State, j.Error = "Failed", err.Error()

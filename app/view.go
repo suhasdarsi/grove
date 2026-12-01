@@ -150,6 +150,8 @@ func (a *app) view(c *ui.Context) {
 // itemKey is what the list knows an item of the sheet by.
 func (a *app) itemKey(it item) any {
 	switch it.kind {
+	case itemAgentProjection:
+		return [2]int{a.id(it.projection.b), itemAgentProjection}
 	case itemProjection:
 		return [1]int{a.id(it.projection.b)}
 	case itemRow:
@@ -171,6 +173,8 @@ func (a *app) itemKey(it item) any {
 // itemView draws one list item inside the capped content column.
 func (a *app) itemView(c *ui.Context, i int, it item) {
 	switch it.kind {
+	case itemAgentProjection:
+		a.agentItemProjection(c, it.projection, it.agentItem)
 	case itemProjection:
 		a.rowView(c, it.projection, false)
 	case itemHeader:
@@ -222,13 +226,17 @@ func (a *app) pageProps(c *ui.Context) {
 		if pre == nil {
 			return
 		}
-		if len(pre.Properties) > 0 {
+		var properties []int
+		for i, kv := range pre.Properties {
+			if agentNoteID(a.shown) != "" && (kv[0] == "type" || kv[0] == "agent-id" || kv[0] == "agent-items-version") {
+				continue
+			}
+			properties = append(properties, i)
+		}
+		if len(properties) > 0 {
 			ui.Column(c).Padding(8, 0).Gap(2).Children(func() {
-				for i, kv := range pre.Properties {
-					if agentNoteID(a.shown) != "" && (kv[0] == "type" || kv[0] == "agent-id") {
-						continue
-					}
-					a.propRow(c.Key(i), a.shown, pre, i, kv, false)
+				for _, i := range properties {
+					a.propRow(c.Key(i), a.shown, pre, i, pre.Properties[i], false)
 				}
 			})
 		}
@@ -402,7 +410,7 @@ func (a *app) rowView(c *ui.Context, r row, chosen bool) {
 	line.Children(func() {
 		// The collapse arrow: shown on a collapsed block, and on an open
 		// block with children while its row is hovered; never on a leaf.
-		hasKids := (len(b.Children) > 0 || r.carryParent) && b != a.zoom
+		hasKids := (len(b.Children) > 0 || r.carryParent || r.agentItems != 0) && b != a.zoom
 		showArrow := hasKids && (b.Collapsed || hovered)
 		arrow := ui.Box(c.Key("arrow")).Size(arrowW, lh).Shrink(0)
 		if hasKids {
@@ -415,7 +423,7 @@ func (a *app) rowView(c *ui.Context, r row, chosen bool) {
 				drawIcon(p, rc, pick(collapsed, "chevron-right", "chevron-down"), 14, col)
 			})
 			if arrow.Clicked() {
-				a.toggleLater(r.p, b, a.now, r.carryParent)
+				a.toggleLater(r.p, b, a.now, r.carryParent || r.agentItems != 0)
 				c.Invalidate()
 			}
 		}
@@ -645,6 +653,7 @@ var hiddenProps = map[string]bool{
 	"grove-kaneo":           true,
 	"grove-mcp-task":        true,
 	"grove-source-proposal": true,
+	"agent-items-version":   true,
 	"agent-section":         true,
 }
 

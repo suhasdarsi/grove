@@ -133,7 +133,7 @@ func (a *app) agentVisibleState(j *dailyJob) string {
 			return "Memory suggestion dismissed"
 		}
 		if receipt, ok := a.daily.MemoryReceipts[j.Child]; ok {
-			if _, entry := a.g.block(receipt.Entry); entry != nil && entry.Content == receipt.After {
+			if _, entry := a.g.block(receipt.Entry); entry != nil && agentEntryText(entry.Content) == receipt.After {
 				return "Saved to memory"
 			}
 			return "Memory entry changed"

@@ -71,6 +71,7 @@ type dailyDisk struct {
 	Records         map[string]*dailyRecord
 	Agents          map[string]agentProfile       `json:",omitempty"`
 	AppChecks       map[string]appCheck           `json:",omitempty"`
+	AgentItemGrants map[string]string             `json:",omitempty"`
 	MemoryReceipts  map[string]agentMemoryReceipt `json:",omitempty"`
 }
 
@@ -159,6 +160,9 @@ func newDaily(dir string) *dailyState {
 	}
 	if s.MemoryReceipts == nil {
 		s.MemoryReceipts = map[string]agentMemoryReceipt{}
+	}
+	if s.AgentItemGrants == nil {
+		s.AgentItemGrants = map[string]string{}
 	}
 	s.agentProviders = map[string]agentProviderStatus{}
 	s.providerResults = map[string]chan agentProviderStatus{}

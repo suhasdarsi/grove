@@ -57,6 +57,9 @@ func (a *app) supertagFields(name string) []supertagField {
 			add(supertagField{name: name})
 		}
 	}
+	if agentItemTag(name).tag != "" {
+		add(supertagField{name: agentField})
+	}
 	return fields
 }
 
@@ -82,14 +85,16 @@ func supertagSpan(text string, th *theme) ui.Span {
 	return ui.Span{Text: text, Color: th.tag, Weight: 500, Background: background, Radius: 5, PaddingX: 5}
 }
 
-func addActionSupertag(text string) string {
+func addActionSupertag(text string) string { return addSupertag(text, actionSupertag) }
+
+func addSupertag(text, tag string) string {
 	tagged := false
-	supertagNames(text, func(name string) { tagged = tagged || strings.EqualFold(name, actionSupertag) })
+	supertagNames(text, func(name string) { tagged = tagged || strings.EqualFold(name, tag) })
 	if tagged {
 		return text
 	}
 	line, rest, multiline := strings.Cut(text, "\n")
-	line = strings.TrimRight(line, " \t") + actionTagSuffix
+	line = strings.TrimRight(line, " \t") + " #[[" + tag + "]]"
 	if multiline {
 		line += "\n" + rest
 	}

@@ -254,7 +254,8 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 		}
 		anchor = target
 	}
-	if edit && (prompt == "" || !editableAgentBlock(anchor)) {
+	_, anchorTags := agentTags(anchor)
+	if edit && (prompt == "" || !editableAgentBlock(anchor) || anchorTags != 0) {
 		a.notice = "Use /edit with an instruction for a single-line note block."
 		return
 	}
@@ -283,6 +284,10 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 		ContextVersion: context.Version, Skill: context.Skill, MemoryCount: context.Memory, InstructionsUsed: context.Instructions,
 	}
 	contextText := trimRunes(anchor.Content, 4000)
+	if anchorTags != 0 {
+		// The approved scope above already carries eligible agent items.
+		contextText = ""
+	}
 	if feedback {
 		run.MemorySuggestion = &memorySuggestion{}
 	}

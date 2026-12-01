@@ -1,0 +1,441 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"grove/core"
+)
+
+const agentField = "Agent"
+
+type agentItemKind struct {
+	section, tag, filter, singular string
+}
+
+var agentItemKinds = [...]agentItemKind{
+	{"instructions", "Agent instruction", "Instructions", "instruction"},
+	{"memory", "Agent memory", "Memories", "memory"},
+	{"skills", "Agent skill", "Skills", "skill"},
+}
+
+func agentKind(section string) agentItemKind {
+	for _, kind := range agentItemKinds {
+		if kind.section == section {
+			return kind
+		}
+	}
+	return agentItemKind{}
+}
+
+func agentItemTag(name string) agentItemKind {
+	for _, kind := range agentItemKinds {
+		if strings.EqualFold(kind.tag, name) {
+			return kind
+		}
+	}
+	return agentItemKind{}
+}
+
+func agentTags(b *core.Block) (kind agentItemKind, count int) {
+	supertagNames(b.Content, func(name string) {
+		if match := agentItemTag(name); match.tag != "" {
+			kind, count = match, count+1
+		}
+	})
+	return
+}
+
+func tagAgentItem(doc *core.Document, b *core.Block, kind agentItemKind, page string) error {
+	content := addSupertag(b.Content, kind.tag)
+	tagged := false
+	supertagNames(content, func(name string) { tagged = tagged || strings.EqualFold(name, kind.tag) })
+	if !tagged {
+		// A tag beside a fenced line belongs to the code. Keep it on its own line.
+		content = "#[[" + kind.tag + "]]\n" + b.Content
+	}
+	if err := core.ApplyOps(doc, []core.Op{{Op: "set_content", At: doc.PathOf(b), Content: content}}); err != nil {
+		return err
+	}
+	return appendSupertagField(doc, b, supertagField{name: agentField, value: "[[" + page + "]]"})
+}
+
+func (a *app) migrateAgentItems(page *pageState) error {
+	pre := page.doc.Pre()
+	if pre == nil || property(pre, "agent-items-version") != "" {
+		return nil
+	}
+	id := agentNoteID(page)
+	if err := a.refreshAgentItemPage(page); err != nil {
+		return err
+	}
+	if agentNoteID(page) != id {
+		return fmt.Errorf("The agent note identity changed. Reopen it before continuing.")
+	}
+	if property(page.doc.Pre(), "agent-items-version") != "" {
+		return nil
+	}
+	// Work on a copy so an unsuccessful migration leaves the old note intact.
+	doc := page.doc.Clone()
+	for _, kind := range agentItemKinds {
+		section := agentSectionIn(doc, kind.section)
+		if section == nil {
+			continue
+		}
+		for _, b := range section.Children {
+			existing, count := agentTags(b)
+			if count > 1 || count == 1 && existing != kind || valueOfSupertagField(b, agentField) != "" {
+				continue
+			}
+			if field, _ := findSupertagField(b, agentField); field != nil {
+				continue
+			}
+			if err := tagAgentItem(doc, b, kind, page.name); err != nil {
+				return err
+			}
+		}
+	}
+	if err := core.ApplyOps(doc, []core.Op{{Op: "set_property", At: doc.PathOf(doc.Pre()),
+		Offset: len(doc.Pre().Properties), Content: "agent-items-version:: 1"}}); err != nil {
+		return err
+	}
+	a.replaceDoc(page, doc)
+	a.version++
+	a.markDirty(page)
+	return a.dailySave(page)
+}
+
+// Read the reference from the same field the Supertags table edits. Multiple
+// Agent values and free text are ambiguous, even if the first link is valid.
+func agentItemTarget(b *core.Block) string {
+	value, count := "", 0
+	for _, child := range b.Children {
+		if field, ok := readSupertagField(child.Content); ok && strings.EqualFold(field.name, agentField) {
+			value, count = field.value, count+1
+		}
+	}
+	for _, kv := range b.Properties {
+		if strings.EqualFold(kv[0], agentField) {
+			value, count = kv[1], count+1
+		}
+	}
+	if count != 1 || !strings.HasPrefix(value, "[[") || !strings.HasSuffix(value, "]]") {
+		return ""
+	}
+	name := value[2 : len(value)-2]
+	if strings.ContainsAny(name, "[]\r\n") {
+		return ""
+	}
+	return strings.TrimSpace(name)
+}
+
+func agentEntryText(text string) string {
+	runes := []rune(text)
+	var out strings.Builder
+	from := 0
+	for _, token := range tokenize(text) {
+		if token.kind != tokTag {
+			continue
+		}
+		start, end := token.start, token.end
+		if start >= 3 && end+2 <= len(runes) && string(runes[start-3:start]) == "#[[" && string(runes[end:end+2]) == "]]" {
+			start, end = start-3, end+2
+		}
+		out.WriteString(string(runes[from:start]))
+		from = end
+	}
+	out.WriteString(string(runes[from:]))
+	return strings.TrimSpace(out.String())
+}
+
+type agentItem struct {
+	taggedBlock
+	kind     agentItemKind
+	agent    string
+	local    bool
+	approved bool
+	title    string
+	lines    []string
+	seal     string
+}
+
+type agentItemGrant struct {
+	Agent, Entry, Tag, Source string
+}
+
+func (it agentItem) grant() agentItemGrant {
+	return agentItemGrant{it.agent, it.b.ID, it.kind.tag, it.p.rel}
+}
+
+func (g agentItemGrant) key() string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{g.Agent, g.Entry, g.Tag, g.Source}, "\x00"))))
+}
+
+func (a *app) agentItemLines(b *core.Block) []string {
+	var out []string
+	var visit func(*core.Block)
+	visit = func(parent *core.Block) {
+		var fields []supertagField
+		blockSupertagNames(parent, func(name string) { fields = append(fields, a.supertagFields(name)...) })
+		for _, child := range parent.Children {
+			field, fieldLike := readSupertagField(firstLine(child.Content))
+			if fieldLike && (strings.EqualFold(field.name, agentField) || slices.ContainsFunc(fields, func(f supertagField) bool {
+				return strings.EqualFold(field.name, f.name)
+			})) {
+				continue
+			}
+			if _, n := agentTags(child); n != 0 || strings.HasPrefix(strings.TrimSpace(child.Content), "@") || strings.HasPrefix(child.Content, "Codex: ") || strings.HasPrefix(child.Content, "Claude: ") || strings.HasPrefix(child.Content, "Grove status: ") {
+				continue
+			}
+			if line := agentEntryText(child.Content); line != "" {
+				out = append(out, line)
+			}
+			visit(child)
+		}
+	}
+	visit(b)
+	return out
+}
+
+func (a *app) agentItems(page *pageState, kind agentItemKind) []agentItem {
+	if page == nil || kind.tag == "" {
+		return nil
+	}
+	agent := agentNoteID(page)
+	section := agentSection(page, kind.section)
+	var local, external []agentItem
+	for _, entry := range a.g.taggedBlocks(kind.tag) {
+		tag, count := agentTags(entry.b)
+		if count != 1 || tag != kind || a.g.find(agentItemTarget(entry.b)) != page {
+			continue
+		}
+		it := agentItem{taggedBlock: entry, kind: kind, agent: agent,
+			local: entry.p == page && section != nil && slices.Contains(section.Children, entry.b),
+			title: agentEntryText(entry.b.Content), lines: a.agentItemLines(entry.b)}
+		effective, _ := json.Marshal(append([]string{it.title}, it.lines...))
+		it.seal = fmt.Sprintf("%x", sha256.Sum256(effective))
+		it.approved = it.local || it.b.ID != "" && a.daily.AgentItemGrants[it.grant().key()] == it.seal && uniqueEntryID(it)
+		if it.local {
+			local = append(local, it)
+		} else {
+			external = append(external, it)
+		}
+	}
+	return append(local, external...)
+}
+
+func uniqueEntryID(it agentItem) bool {
+	count := 0
+	walk(it.p.doc.Blocks, func(b *core.Block) {
+		if b.ID == it.b.ID {
+			count++
+		}
+	})
+	return count == 1
+}
+
+// Refresh only sources that could have an effect. A future approval always
+// rechecks its source, so a new unindexed external tag cannot confer access.
+func (a *app) refreshAgentItemSources(page *pageState) error {
+	if err := a.refreshAgentItemPage(page); err != nil {
+		return err
+	}
+	visited := map[*pageState]bool{page: true}
+	for _, kind := range agentItemKinds {
+		for _, entry := range a.agentItems(page, kind) {
+			if entry.approved && !visited[entry.p] {
+				visited[entry.p] = true
+				if err := a.refreshAgentItemPage(entry.p); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func (a *app) refreshAgentItemPage(page *pageState) error {
+	if err := a.open(page); err != nil {
+		return err
+	}
+	page.st.flush()
+	if _, err := os.Stat(page.st.path); err != nil {
+		return err
+	}
+	if data, changed := page.st.changedOnDisk(); changed {
+		dirty := page.dirty
+		a.reload(page, data, a.now)
+		if dirty {
+			return fmt.Errorf("%s changed on disk. Save and review the source before continuing.", page.name)
+		}
+	}
+	if !page.exists {
+		return fmt.Errorf("Could not find %s. Review the source before running the agent.", page.name)
+	}
+	if page.dirty {
+		a.g.reindex(page)
+	}
+	return nil
+}
+
+func (a *app) setAgentItemApproval(page *pageState, shown agentItem, approve bool) {
+	foundPage, err := a.findAgentNote(shown.agent)
+	if err != nil || foundPage != page || a.refreshAgentItemPage(page) != nil || agentNoteID(page) != shown.agent ||
+		shown.p != page && a.refreshAgentItemPage(shown.p) != nil {
+		a.notice = "Could not verify this agent item. Open its source and try again."
+		return
+	}
+	for _, it := range a.agentItems(page, shown.kind) {
+		if it.b != shown.b || it.p != shown.p || it.seal != shown.seal || it.local {
+			continue
+		}
+		if approve {
+			if a.blockID(acItem{p: it.p, b: it.b}) == "" || a.dailySave(it.p) != nil {
+				a.notice = "Could not save the item identity."
+				return
+			}
+		}
+		if approve && (it.title == "" || !uniqueEntryID(it)) {
+			a.notice = "Give this item a unique identity and some text before approving it."
+			return
+		}
+		key := it.grant().key()
+		grants := a.daily.AgentItemGrants
+		before, had := grants[key]
+		if approve {
+			grants[key] = it.seal
+		} else {
+			delete(grants, key)
+		}
+		if err := a.daily.persist(); err != nil {
+			if had {
+				grants[key] = before
+			} else {
+				delete(grants, key)
+			}
+			a.notice = err.Error()
+		}
+		a.version++
+		return
+	}
+	a.notice = "The item changed. Review its current text before approving it."
+}
+
+func boundedAgentLines(lines []string, maxEntries, maxBytes int) (text string, loaded, skipped int) {
+	var out strings.Builder
+	for _, line := range lines {
+		if skipped != 0 || loaded == maxEntries || out.Len()+len(line)+1 > maxBytes {
+			skipped++
+			continue
+		}
+		out.WriteString(line)
+		out.WriteByte('\n')
+		loaded++
+	}
+	return out.String(), loaded, skipped
+}
+
+func (a *app) agentEntriesText(page *pageState, kind string, maxEntries, maxBytes int) (string, int, int) {
+	var lines []string
+	for _, it := range a.agentItems(page, agentKind(kind)) {
+		if it.approved && it.title != "" {
+			lines = append(lines, strings.Join(append([]string{it.title}, it.lines...), "\n"))
+		}
+	}
+	return boundedAgentLines(lines, maxEntries, maxBytes)
+}
+
+func (a *app) agentItemProjection(c *ui.Context, r row, it agentItem) {
+	a.rowView(c.Key("item"), r, false)
+	ui.Row(c.Key("assignment")).Padding(0, a.gut, 6, a.gut+float32(r.depth+1)*24).Gap(8).AlignItems(ui.Center).Children(func() {
+		if a.threadSecondary(c, "Open source").Clicked() {
+			a.openOutlineSource(c, r)
+		}
+		state, action := "Pending approval", "Approve"
+		if it.approved {
+			state, action = "Approved", "Revoke access"
+		}
+		tsCaption.on(ui.Text(c, "From "+it.p.name+" · "+state)).TextColor(a.th.text2)
+		if a.threadSecondary(c, action).Clicked() {
+			page := a.shown
+			a.queueThreadAction(c, func() { a.setAgentItemApproval(page, it, !it.approved) })
+		}
+	})
+	if !it.approved && len(it.lines) != 0 {
+		preview, _, more := boundedAgentLines(it.lines, 8, 1100)
+		preview = strings.TrimSpace(preview)
+		if more > 0 {
+			preview += "\nOpen the source to review the rest."
+		}
+		tsCaption.on(ui.Text(c, preview)).TextColor(a.th.text2).Padding(0, a.gut, 8, a.gut+float32(r.depth+1)*24)
+	}
+}
+
+func agentMemoryLeaf(b *core.Block) bool {
+	field, _ := findSupertagField(b, agentField)
+	return len(b.Children) == 0 || len(b.Children) == 1 && b.Children[0] == field && len(field.Children) == 0
+}
+
+func replaceAgentMemoryText(original, next string) string {
+	supertagNames(original, func(name string) { next = addSupertag(next, name) })
+	return next
+}
+
+func (a *app) canOpenAgentMemory(agent string, owner *pageState, entry *core.Block) bool {
+	page, err := a.findAgentNote(agent)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(a.agentItems(page, agentKind("memory")), func(it agentItem) bool {
+		return it.b == entry && it.p == owner
+	})
+}
+
+func (a *app) addAgentItem(page *pageState, kind agentItemKind) {
+	if !a.changeAgentPage(page, func() error {
+		section := agentSection(page, kind.section)
+		if section == nil {
+			section = core.AppendBlock(page.doc, nil, kind.filter,
+				[2]string{"agent-section", kind.section},
+				[2]string{"id", agentSectionID(agentProfile{ID: agentNoteID(page)}, kind.section)})
+		}
+		entry := core.AppendBlock(page.doc, section, "")
+		return tagAgentItem(page.doc, entry, kind, page.name)
+	}) {
+		return
+	}
+	section := agentSection(page, kind.section)
+	entry := section.Children[len(section.Children)-1]
+	a.navigate(place{p: page, zoom: page.doc.PathOf(section), focus: page.doc.PathOf(entry)})
+}
+
+// A queued or retried request can outlive a grant. Compare what would load
+// now before starting a provider with the previously assembled request.
+func (a *app) checkDailyAgentContext(record *dailyRecord) error {
+	profile := defaultAgent()
+	run := record.Job.TaskAgent
+	if record.Agent != nil {
+		run = record.Job.Agent
+		profile, _ = a.daily.agentProfileByID(record.Agent.ProfileID)
+	}
+	if run == nil || run.ContextVersion == "" {
+		return nil
+	}
+	if profile.ID == "" || profile.Archived {
+		return fmt.Errorf("This agent is unavailable.")
+	}
+	prompt := ""
+	if run.Skill != "" {
+		prompt = "/skill " + run.Skill
+	}
+	current, _, err := a.agentContext(profile, prompt)
+	if err != nil || current.Version != run.ContextVersion {
+		return fmt.Errorf("Agent guidance or approval changed. Submit a new mention to use the current guidance.")
+	}
+	return nil
+}
