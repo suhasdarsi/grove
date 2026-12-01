@@ -673,6 +673,89 @@ This describes what is built in commits a8c692a and d2f2a02 on branch `self-buil
 - Published Grove V. Grove's code on this Mac doesn't include the published version yet.
 - Couldn't remove the change: later changes touch the same code.
 
+### 0.17 Revision 2.9 (2026-12-02): Agents that work on this Mac. Designed by Lens, rulings by Orbit, at the owner's request. Wins over everything above where they differ.
+
+Code: `app/agent_power_view.go`, with the access row in `app/agent_access.go`. Renders: `TestAgentPowerShots` (set `GROVE_AGENT_POWER_SHOTS` to an output folder; `GROVE_AGENT_POWER_DARK=1` for dark).
+
+**Principle.** An agent's power is shown in the outline, under the request that used it. It follows 0.16: no modal, no scrim, no filled buttons. Actions are caption-size links separated by " · " in `text3`, and lists sit in the quiet frame. The words are plain: never "commit", "branch", "sandbox" or "MCP". Raw output never shows. It is reachable only from a tooltip.
+
+#### 1. Access ("Works on")
+- **Three levels**, in this order in every menu:
+  - **Notes only**: "Reads and writes your notes. Nothing else on this Mac."
+  - **One folder…**: "Works inside {folder}: runs commands there and uses the web."
+  - **This Mac**: "Runs any command and opens any file, as you. Uses the web."
+- Each item has its caption as a subtitle and a check beside the current level.
+- When a folder is set, the menu adds a separator, then "Use a different folder…" and "Show folder in Finder".
+- Access is saved per Mac.
+- This Mac never asks before each command. One folder asks before changing anything outside the folder.
+- **Agent note**: a drawn line under the title, never written to the Markdown. It reads "Works on: {level} · Change", where Change is a menu-button link that opens the menu above. A level chosen there saves straight away.
+  - This Mac and One folder add an always-visible warning in `text2`:
+    - This Mac: "Can change or delete any file on this Mac, and follows what it reads in your notes."
+    - One folder: "Can change anything inside {folder}."
+  - Picking a folder from the agent note opens Agent settings and then the system folder chooser.
+- **Agent settings**: the first row of Access is "Works on", then the level as a `link` tsUI 500 value with a chevron (role menu button). Below it come the caption and the warning.
+  - This Mac adds "Starts in {folder or your home folder} · Choose a folder…/Change".
+  - These changes save with "Save agent".
+- If access changes while one of the agent's runs is going, this line shows: "This run keeps its old access. The change applies to the next run."
+- On a run's first This Mac use, a line under the status row reads "@handle can change any file on this Mac · Change access".
+- The tooltip on the reply handle starts with "Worked on: This Mac", "Worked on: {folder} (~/path)" or "Worked on: notes only".
+
+#### 2. Run in progress
+- **Status row** `@handle · {state}`. While the run is live, the row stays on one line (no wrap). It is followed by " · {elapsed} · Stop" in tsUI `text2`, and Stop turns `link` on hover.
+  - Elapsed appears from 10 s as "{n} s", and from one minute as "{n} min".
+  - Stop is labelled "Stop @handle's run" and answers Enter.
+- **Current step**: one line under the status row at the child text column, in tsUI `text2`, max one line.
+  - Commands sit on the code chip. A failed step adds " — failed" in `canceledText`.
+  - The command and the failure tail go in the tooltip only.
+- Step words:
+
+| Kind | Words |
+|---|---|
+| command | Running `cmd` |
+| readFile / writeFile | Reading {file} / Changing {file} |
+| webSearch / webOpen | Looking up "…" / Reading {page} |
+| searchNotes | Searching notes for "…" |
+| readPage / writePage / makePage / makeTask | Reading {page} / Adding to {page} / Making page {page} / Adding a task to {page} |
+| reply | Writing a reply |
+| anything else | Thinking |
+
+- **Earlier steps**: the link "Show N earlier steps" or "Hide earlier steps" (role button, expanded state) lists the previous steps in the same style.
+- There is no progress bar.
+- Screen readers hear the current step as a polite status, at most once every 5 s.
+
+#### 3. Waiting for you
+- **"Waiting for you"** is a status of its own. It sorts first wherever runs are listed.
+- The question is the agent's reply block. Under it are the choices as links (at most 4), each option's description in its tooltip, then "Something else, type below" in `text2`.
+- An answer row follows: an empty child bullet with the placeholder "Type your answer and press Enter". Enter sends the answer and Escape clears it.
+- Choosing a link answers straight away. A chosen choice is weight 600.
+- Approval questions get the links "Yes, this once · No · No, and stop the run". After a restart, Yes reads "Resume and ask again".
+- The status row keeps " · Stop" while waiting.
+
+#### 4. Today's catch-up and Board
+- **Catch up** header: "{n} need you · {n} in all". Waiting runs come first, as "**Waiting for you:** @handle {request} {question…}", with the status words in the waiting colour.
+- **Board**: "Needs you" is the first tab and holds waiting runs first. Each row ends with "Waiting for you" in the same colour.
+
+#### 5. Finished run
+- **Result line** under the request's last row: tsCaption `text2` with " · " separators, built in this order:
+  1. "Ran {n} commands on this Mac" (or "in {folder}").
+  2. "Looked up {n} pages on the web".
+  3. "Added {n} blocks on {Page link}" and "Edited {n}".
+     - "Made page {Page link}".
+     - More than 3 pages collapses to "Changed {n} pages · {n} blocks".
+  4. "Added a task" / "Added {n} tasks".
+  5. "Changed {n} pages outside Grove".
+  6. "Show" / "Hide". This link's accessible name is "Show/Hide what this run changed".
+  7. "Undo", which reads "Undo note changes" when the run ran commands.
+- **Undo covers note changes only.**
+  - The first click turns the link into "Click again to undo {n} changes" for 4 s.
+  - The tooltip says "Files and commands on this Mac are not undone."
+  - After undoing, the line reads "Undone · {n} changes removed · Redo". If some blocks were changed since the run, it reads "Undone, except {n} blocks you changed since · Show".
+- **"What this run changed"** frame (0.16 frame):
+  - One row per page: the page link, then "Added n · Edited n · 1 task".
+  - Then "Commands", one per line on the code chip, with " — failed" in `canceledText`.
+  - Then anything changed outside Grove.
+- Blocks the agent wrote show the agent's avatar and handle as their byline.
+
 ## 1. Feeling
 
 Grove should feel like writing in a quiet room with nothing between you and

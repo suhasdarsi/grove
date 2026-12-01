@@ -6,6 +6,31 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
+## [0.11.0] - 2026-12-02
+
+### Added
+
+- **Agents that work on this Mac.** Each agent has a "Works on" level:
+  Notes only, One folder, or This Mac. At This Mac an agent runs commands
+  in your terminal, opens any file and uses the web, as you. `@agent` and
+  new Codex agents start at This Mac; agents you already made stay at
+  Notes only until you change them. The choice is kept per Mac.
+- **Agents read and write notes directly.** A running agent can search
+  notes, read pages and blocks, add and edit blocks, and create pages and
+  tasks. Each finished run says what it did and offers "Undo note changes".
+- **Live runs.** A run shows its current step, the time it has taken and
+  Stop. When an agent needs an answer it asks in the outline, shows as
+  "Waiting for you" on Today and the Board, and carries on once you answer.
+- **Change Grove from inside Grove.** Write `@grove …` on any page to
+  change Grove's own code. The change is saved, not published; say
+  "push to prod" to confirm, build and publish a new version.
+
+### Security
+
+- An agent at This Mac can change or delete any file your account can, and
+  it follows what it reads in notes, files and web pages. Undo covers note
+  changes only. Use Notes only or One folder for anything you don't trust.
+
 ## [0.10.3] - 2026-12-01
 
 ### Added
