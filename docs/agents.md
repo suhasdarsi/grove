@@ -96,9 +96,9 @@ and failed runs. Search **All tasks** by title, page, agent handle, or Supertag.
 Use **New task** to add an item to a source page, or **Make task** on an
 existing outline block.
 
-Select a task card to see its outline and controls beside the board. Choose
-**Open in outline** to edit the original block. From the card, you can
-assign an agent, add prerequisites, hold the task, or start work. Starting from the Board adds an ordinary, attributed
+Select a task to open its editable outline beside the Board. Use the usual
+outline keys to add a child block or send an agent mention. **Task settings**
+contains assignment, prerequisites, holds, and dispatch controls. Starting from the Board adds an ordinary, attributed
 agent request to the outline. You can still ask another agent for a follow-up
 directly in the same outline. Queued work waits until the prerequisite tasks
 are complete. Grove runs one local agent job at a time.

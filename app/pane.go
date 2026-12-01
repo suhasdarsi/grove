@@ -31,6 +31,7 @@ type paneEntry struct {
 	path       []int // nil for the whole page
 	s          *sheet
 	definition bool
+	boardTask  string
 }
 
 func (e paneEntry) block() *core.Block {
@@ -97,7 +98,7 @@ func (a *app) openBeside(target string, kind tokKind) {
 
 func (a *app) pushPane(e paneEntry) {
 	for i, o := range a.pane { // already there: it moves to the top
-		if o.p == e.p && o.definition == e.definition && equalPath(o.path, e.path) {
+		if o.p == e.p && o.definition == e.definition && o.boardTask == e.boardTask && equalPath(o.path, e.path) {
 			e.s = o.s
 			a.pane = append(a.pane[:i], a.pane[i+1:]...)
 			break
@@ -171,6 +172,11 @@ func (a *app) closePane() {
 	}
 	if a.supertagEdit != nil && a.supertagEdit.in != nil && closing(a.supertagEdit.in) {
 		a.finishSupertagEdit(true)
+	}
+	for _, e := range a.pane {
+		if e.boardTask != "" && e.boardTask == a.taskBoard.selected && closing(e.s) {
+			a.taskBoard.selected = ""
+		}
 	}
 	if all {
 		a.pane = nil
@@ -275,7 +281,11 @@ func (a *app) paneView(c *ui.Context, winW float32) {
 				a.rowMotion(col, it, a.now)
 				col.Children(func() {
 					if it.kind == itemHeader {
-						a.paneHeader(c, e, items[i].e == 0)
+						if e.boardTask != "" {
+							a.boardTaskPaneHeader(c, e)
+						} else {
+							a.paneHeader(c, e, items[i].e == 0)
+						}
 						return
 					}
 					a.itemView(c, items[i].i, it)

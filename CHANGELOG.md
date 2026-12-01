@@ -6,6 +6,9 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
+- Board tasks open in the editable outline sidebar, including their linked
+  work notes, so you can continue agent conversations beside the Board.
+
 ## [0.10.0] - 2026-12-01
 
 ### Added

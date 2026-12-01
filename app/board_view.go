@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"grove/core"
 )
 
 const taskReopened = "grove-task-reopened"
@@ -16,7 +15,7 @@ type taskBoardView struct {
 	search, status, agent, source, selected string
 	reason, dependencySearch                string
 	newTitle, newPage                       string
-	creating, needsYou                      bool
+	creating, needsYou, taskSettings        bool
 	lanes                                   [len(boardLaneNames)]ui.ListState
 	scroll                                  ui.ScrollState
 	review                                  ui.ListState
@@ -41,16 +40,12 @@ func (a *app) taskBoardScreen(c *ui.Context) {
 	board, th := &a.taskBoard, a.th
 	all := a.boardProjection()
 	var lanes [len(boardLaneNames)][]boardTask
-	var selected *boardTask
 	var needsReview []boardTask
 	var sources []string
 	seen := map[string]bool{}
 	search := strings.ToLower(strings.TrimSpace(board.search))
 	for i := range all {
 		task := &all[i]
-		if board.selected != "" && task.block.ID == board.selected {
-			selected = task
-		}
 		if task.state == boardFailed || task.state == boardBlocked && property(task.block, taskHold) == "" {
 			needsReview = append(needsReview, *task)
 		}
@@ -77,52 +72,33 @@ func (a *app) taskBoardScreen(c *ui.Context) {
 	if len(a.pane) > 0 {
 		width -= a.paneW
 	}
-	const inspectorWidth = 330
-	compact := selected != nil && width < 670
-	ui.Row(c.Key("task board")).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
-		if !compact {
-			boardWidth := width
-			if selected != nil {
-				boardWidth -= inspectorWidth
+	clear := board.needsYou && len(needsReview) == 0
+	ui.Column(c.Key("board main")).Grow(1).MinWidth(0).Padding(14, 16, 12, 16).Gap(10).Children(func() {
+		ui.Row(c.Key("board heading")).AlignItems(ui.Center).Gap(8).Children(func() {
+			tsTitle.on(ui.Text(c, "Board")).TextColor(th.text).Grow(1)
+			if !clear {
+				a.boardNewTaskButton(c)
 			}
-			clear := board.needsYou && len(needsReview) == 0
-			ui.Column(c.Key("board main")).Grow(1).MinWidth(0).Padding(14, 16, 12, 16).Gap(10).Children(func() {
-				ui.Row(c.Key("board heading")).AlignItems(ui.Center).Gap(8).Children(func() {
-					tsTitle.on(ui.Text(c, "Board")).TextColor(th.text).Grow(1)
-					if !clear {
-						a.boardNewTaskButton(c)
-					}
-				})
-				a.boardViewTabs(c, len(needsReview))
-				if board.creating && !clear {
-					a.boardCreateView(c)
-				}
-				if board.needsYou {
-					a.boardReviewView(c, needsReview)
-					return
-				}
-				a.boardFilters(c, sources)
-				if len(all) == 0 {
-					tsUI.on(ui.Text(c, "Tasks from your outlines will appear here.")).TextColor(th.text2)
-				}
-				laneWidth := max(168, (boardWidth-32-10*float32(len(lanes)-1))/float32(len(lanes)))
-				ui.ScrollHorizontal(c.Key("board lanes")).Grow(1).MinWidth(0).Gap(10).Padding(0, 0, 10, 0).
-					AlignItems(ui.Stretch).TrackScroll(&board.scroll).Children(func() {
-					for i, tasks := range lanes {
-						a.boardLaneView(c.Key(boardLaneNames[i]), i, laneWidth, tasks)
-					}
-				})
-			})
+		})
+		a.boardViewTabs(c, len(needsReview))
+		if board.creating && !clear {
+			a.boardCreateView(c)
 		}
-		if selected != nil {
-			details := ui.Column(c.Key("board inspector")).MinWidth(0).Background(th.raised)
-			if compact {
-				details.Grow(1)
-			} else {
-				details.Width(inspectorWidth).Shrink(0).BorderWidth(0, 0, 0, 1).BorderColor(th.divider)
+		if board.needsYou {
+			a.boardReviewView(c, needsReview)
+			return
+		}
+		a.boardFilters(c, sources)
+		if len(all) == 0 {
+			tsUI.on(ui.Text(c, "Tasks from your outlines will appear here.")).TextColor(th.text2)
+		}
+		laneWidth := max(168, (width-32-10*float32(len(lanes)-1))/float32(len(lanes)))
+		ui.ScrollHorizontal(c.Key("board lanes")).Grow(1).MinWidth(0).Gap(10).Padding(0, 0, 10, 0).
+			AlignItems(ui.Stretch).TrackScroll(&board.scroll).Children(func() {
+			for i, tasks := range lanes {
+				a.boardLaneView(c.Key(boardLaneNames[i]), i, laneWidth, tasks)
 			}
-			details.Children(func() { a.boardTaskDetails(c, *selected, all) })
-		}
+		})
 	})
 }
 
@@ -331,8 +307,9 @@ func (a *app) boardCreateView(c *ui.Context) {
 				}
 				board.creating = false
 				board.newTitle = ""
-				board.selected = b.ID
+				a.setBoardSelection(b.ID)
 				board.needsYou = false
+				c.Invalidate()
 				board.search, board.status, board.agent, board.source = "", "", "", ""
 			}
 		})
@@ -387,126 +364,146 @@ func (a *app) boardTaskCard(c *ui.Context, task boardTask) {
 func (a *app) selectBoardTask(c *ui.Context, item ui.Element, task boardTask) {
 	if item.Clicked() || item.Shortcut(0, ui.KeyEnter) || item.Shortcut(0, ui.KeySpace) {
 		if id := a.blockID(acItem{p: task.page, b: task.block}); id != "" {
-			a.taskBoard.selected = id
-			a.taskBoard.reason = ""
-			a.taskBoard.dependencySearch = ""
+			a.setBoardSelection(id)
 			c.Invalidate()
 		}
 	}
 }
 
-func (a *app) boardTaskDetails(c *ui.Context, task boardTask, all []boardTask) {
-	th, board := a.th, &a.taskBoard
-	p, b := task.page, task.block
-	ui.Scroll(c.Key("task details scroll")).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c.Key("task details")).Gap(10).Padding(14).Children(func() {
-			ui.Row(c.Key("task detail title")).Gap(8).AlignItems(ui.Center).Children(func() {
-				tsH3.on(ui.Text(c, objectiveTitle(b))).TextColor(th.text).MaxLines(3).Grow(1).MinWidth(0)
-				if a.iconButton(c, "close task details", "x", "Close task details", true).Clicked() {
-					board.selected = ""
-				}
-			})
-			tsCaption.on(ui.Text(c, task.page.name+" · "+string(task.state))).TextColor(th.text2)
-			if a.button(c, "open outline", "Open in outline", false).Clicked() {
-				a.navigate(place{p: p, zoom: p.doc.PathOf(b)})
+func (a *app) setBoardSelection(id string) {
+	board := &a.taskBoard
+	if board.selected != id {
+		board.selected = id
+		board.reason = ""
+		board.dependencySearch = ""
+		board.taskSettings = false
+	}
+}
+
+// The pane uses the same zoomed outline and editor as a block opened beside a
+// note. Follow the stable task ID when completion moves its work to an archive.
+func (a *app) syncBoardTaskPane() {
+	id := a.taskBoard.selected
+	if !a.boardView {
+		id = ""
+		a.taskBoard.selected = ""
+	}
+	source, task := a.g.block(id)
+	target, root := source, task
+	if task != nil {
+		if work, anchor := a.g.block(workRecordID(id)); anchor != nil {
+			target, root = work, anchor
+		}
+	}
+	for _, entry := range a.pane {
+		if entry.boardTask == "" {
+			continue
+		}
+		if entry.boardTask == id && root != nil && entry.p == target {
+			if entry.s.zoom != root && !withinBlock(target, root, entry.s.zoom) {
+				entry.s.zoom = root
+				entry.s.rowsVersion = -1
 			}
-			ui.Row(c.Key("task actions")).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
-				if work, _ := a.g.block(workRecordID(b.ID)); b.ID != "" && work != nil {
-					if a.button(c, "work note", "Open work note", false).Clicked() {
-						a.navigate(place{p: work})
-					}
+			return
+		}
+		a.paneShut = entry.s
+		a.closePane()
+		break
+	}
+	if root == nil {
+		a.taskBoard.selected = ""
+		return
+	}
+	if err := a.open(target); err != nil {
+		a.notice = err.Error()
+		a.taskBoard.selected = ""
+		return
+	}
+	if page, current := a.g.block(root.ID); page == target && current != nil {
+		// Closing the previous pane may have cleared the selection for this task.
+		a.taskBoard.selected = id
+		a.pushPane(paneEntry{p: target, path: target.doc.PathOf(current), boardTask: id})
+		a.paneList.ScrollTo(0, ui.Start)
+	} else {
+		a.taskBoard.selected = ""
+	}
+}
+
+func (a *app) boardTaskPaneHeader(c *ui.Context, entry *paneEntry) {
+	th, board := a.th, &a.taskBoard
+	p, b := a.g.block(entry.boardTask)
+	if b == nil {
+		return
+	}
+	task := a.describeBoardTask(p, b, a.boardTaskActivity()[b])
+	hasAgent := a.daily != nil && a.daily.path != ""
+	terminal := boardTaskDone(b) || boardTaskCanceled(b)
+	active := task.state == boardClaimed && task.actor != ""
+	pending := a.boardTaskHasPending(b)
+	ui.Column(c.Key("task controls")).Padding(8, paneGut, 12, paneGut).Gap(7).Children(func() {
+		ui.Row(c.Key("task detail title")).Gap(8).AlignItems(ui.Center).Children(func() {
+			tsCaption.on(ui.Text(c, p.name+" · "+string(task.state))).TextColor(th.text2).Grow(1).MinWidth(0)
+			if a.iconButton(c, "close task details", "x", "Close task details", true).Clicked() {
+				a.paneShut = entry.s
+				c.Invalidate()
+			}
+		})
+		ui.Row(c.Key("task actions")).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
+			if a.button(c, "open outline", "Open in outline", false).Clicked() {
+				a.goTo = &place{p: p, zoom: p.doc.PathOf(b)}
+				c.Invalidate()
+			}
+			if work, _ := a.g.block(workRecordID(b.ID)); work != nil {
+				if a.button(c, "work note", "Open work note", false).Clicked() {
+					a.goTo = &place{p: work}
+					c.Invalidate()
 				}
-				if task.state == boardCompleted || task.state == boardFailed || task.state == boardCanceled {
+			}
+			if hasAgent {
+				switch {
+				case task.state == boardCompleted || task.state == boardFailed || task.state == boardCanceled:
 					if a.button(c, "reopen task", "Reopen task", false).Clicked() {
 						a.reopenBoardTask(task)
 					}
-				}
-				active := task.state == boardClaimed && task.actor != ""
-				if active && task.reason == "Running" && a.button(c, "release claim", "Release claim", false).Clicked() {
-					a.releaseBoardClaim(task)
-				}
-				pending := a.boardTaskHasPending(b)
-				terminal := boardTaskDone(b) || boardTaskCanceled(b)
-				if !terminal && !active && !pending && a.daily != nil && a.daily.path != "" {
-					ui.MenuButton(c.Key("assignee"), pick(task.assignee == "", "Assign agent", task.assignee), func(m *ui.Menu) {
-						if m.Item("Unassigned").Chosen() {
-							a.setBoardProperty(p, b, taskAssignee, "")
-						}
-						for _, profile := range append([]agentProfile{defaultAgent()}, a.daily.agentProfiles()...) {
-							if !profile.Archived && m.Item("@"+profile.Handle).Chosen() {
-								a.setBoardProperty(p, b, taskAssignee, profile.ID)
-							}
-						}
-					})
-				}
-				if !terminal && !active && !pending && a.daily != nil && a.daily.path != "" {
-					if a.button(c, "start task", pick(task.state == boardWaiting || property(b, taskHold) != "", "Queue task", "Start task"), false).Clicked() {
-						if err := a.startBoardTask(task); err != nil {
-							a.notice = err.Error()
-						}
+				case active && task.reason == "Running":
+					if a.button(c, "release claim", "Release claim", false).Clicked() {
+						a.releaseBoardClaim(task)
 					}
-					if a.boardTaskGate(b) == "" && a.button(c, "complete task", "Complete task", false).Clicked() {
+				case !active && !pending && a.boardTaskGate(b) == "":
+					if a.button(c, "complete task", "Complete task", false).Clicked() {
 						a.boardDone(task)
 					}
 				}
-			})
-			if !boardTaskDone(b) && !boardTaskCanceled(b) && a.daily != nil && a.daily.path != "" {
-				a.boardTaskControls(c, task, all)
-			}
-			a.boardOutlinePreview(c, task)
-		})
-	})
-}
-
-func (a *app) boardOutlinePreview(c *ui.Context, task boardTask) {
-	th := a.th
-	root := task.block
-	if _, work := a.g.block(workRecordID(root.ID)); work != nil {
-		root = work
-	}
-	ui.Box(c).Height(1).Background(th.divider)
-	tsCaption.w(600).on(ui.Text(c, "Outline")).TextColor(th.text2)
-	if len(root.Children) == 0 {
-		tsCaption.on(ui.Text(c, "No child blocks")).TextColor(th.text2)
-		return
-	}
-	var render func([]*core.Block, int)
-	shown := 0
-	render = func(blocks []*core.Block, depth int) {
-		for _, b := range blocks {
-			if shown == 12 {
-				return
-			}
-			body := strings.TrimSpace(b.Content)
-			if strings.HasPrefix(body, "Grove status: ") || b.ID == workSummaryID(task.block.ID) {
-				continue
-			}
-			if body == "" {
-				render(b.Children, depth)
-				continue
-			}
-			shown++
-			label, color := "•", th.text3
-			if a.daily != nil {
-				if author, ok := a.daily.ReplyAuthors[b.ID]; ok && author.sourcePrefix(body) != "" {
-					label, color = "Reply · @"+a.daily.currentHandle(author), th.tagTeal
-					body = strings.TrimSpace(strings.TrimPrefix(body, author.sourcePrefix(body)))
-				} else if handle := a.requestHandle(body); handle != "" {
-					label, color = "To @"+handle, th.text2
-					_, body = agentMention(body)
+				if !terminal && a.button(c, "task settings", "Task settings", board.taskSettings).Clicked() {
+					board.taskSettings = !board.taskSettings
+					c.Invalidate()
 				}
 			}
-			ui.Row(c.Key(b)).Gap(6).Padding(0, 0, 0, float32(min(depth, 3)*11)).Children(func() {
-				tsCaption.w(600).on(ui.Text(c, label)).TextColor(color).Shrink(0)
-				tsCaption.on(ui.Text(c, body)).TextColor(th.text).Grow(1).MinWidth(0).MaxLines(4)
-			})
-			render(b.Children, depth+1)
+		})
+		if !hasAgent || terminal || !board.taskSettings {
+			return
 		}
-	}
-	render(root.Children, 0)
-	if shown == 12 {
-		tsCaption.on(ui.Text(c, "Open the outline to see more")).TextColor(th.text2)
-	}
+		if !active && !pending {
+			ui.Row(c.Key("dispatch")).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
+				ui.MenuButton(c.Key("assignee"), pick(task.assignee == "", "Assign agent", task.assignee), func(m *ui.Menu) {
+					if m.Item("Unassigned").Chosen() {
+						a.setBoardProperty(p, b, taskAssignee, "")
+					}
+					for _, profile := range append([]agentProfile{defaultAgent()}, a.daily.agentProfiles()...) {
+						if !profile.Archived && m.Item("@"+profile.Handle).Chosen() {
+							a.setBoardProperty(p, b, taskAssignee, profile.ID)
+						}
+					}
+				})
+				if a.button(c, "start task", pick(task.state == boardWaiting || property(b, taskHold) != "", "Queue task", "Start task"), false).Clicked() {
+					if err := a.startBoardTask(task); err != nil {
+						a.notice = err.Error()
+					}
+				}
+			})
+		}
+		a.boardTaskControls(c, task, a.boardProjection())
+	})
 }
 
 func (a *app) boardTaskControls(c *ui.Context, task boardTask, all []boardTask) {

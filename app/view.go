@@ -73,6 +73,7 @@ func (a *app) view(c *ui.Context) {
 	a.dailyTick(c, poll)
 	a.projectFolderTick(c)
 	a.attachmentTick(c)
+	a.syncBoardTaskPane()
 	if a.journal {
 		a.journalDays()
 	} else if a.zoom == nil && a.refsGen != a.g.gen { // a page changed: its references may have
@@ -87,7 +88,7 @@ func (a *app) view(c *ui.Context) {
 												Bind(&a.outline).Focusable().FocusRing(false)
 		if a.editing == nil {
 			done := a.use(a.selIn) // the chosen blocks' sheet
-			if !a.boardView && !a.agentView && !a.supertagDirectory {
+			if (!a.boardView || a.selIn != nil && a.selIn != &a.note) && !a.agentView && !a.supertagDirectory {
 				a.selectionKeys(c, note)
 			}
 			a.chordKeys(c, note)

@@ -185,24 +185,28 @@ func (a *app) boardProjection() []boardTask {
 			if !isBoardTask(b) {
 				return
 			}
-			entry := boardTask{page: p, block: b}
-			if id := property(b, taskAssignee); id != "" && a.daily != nil {
-				if profile, ok := a.daily.agentProfileByID(id); ok {
-					entry.assignee = "@" + profile.Handle
-				} else {
-					entry.assignee = "Unavailable agent"
-				}
-			}
-			blockSupertagNames(b, func(tag string) {
-				if !slices.Contains(entry.labels, tag) {
-					entry.labels = append(entry.labels, tag)
-				}
-			})
-			entry.state, entry.reason, entry.actor = a.boardStatus(b, activity[b])
-			tasks = append(tasks, entry)
+			tasks = append(tasks, a.describeBoardTask(p, b, activity[b]))
 		})
 	}
 	return tasks
+}
+
+func (a *app) describeBoardTask(p *pageState, b *core.Block, activity taskActivity) boardTask {
+	task := boardTask{page: p, block: b}
+	if id := property(b, taskAssignee); id != "" && a.daily != nil {
+		if profile, ok := a.daily.agentProfileByID(id); ok {
+			task.assignee = "@" + profile.Handle
+		} else {
+			task.assignee = "Unavailable agent"
+		}
+	}
+	blockSupertagNames(b, func(tag string) {
+		if !slices.Contains(task.labels, tag) {
+			task.labels = append(task.labels, tag)
+		}
+	})
+	task.state, task.reason, task.actor = a.boardStatus(b, activity)
+	return task
 }
 
 func (a *app) boardStatus(b *core.Block, activity taskActivity) (boardState, string, string) {

@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -25,7 +26,7 @@ func TestBoardShowsAndNavigatesOutlineTasks(t *testing.T) {
 		t.Fatalf("ready and completed cards should have separate columns: %+v, %+v", open.Bounds, done.Bounds)
 	}
 	h.click("Manage Attach screenshots")
-	h.tt.Frame()
+	h.tt.Advance(250 * time.Millisecond)
 	h.shown("Keep this reference", "Open in outline", "Manage Attach screenshots")
 	inspector, ok := h.tt.Find("Open in outline")
 	if !ok || inspector.X <= open.Bounds.X {
@@ -39,8 +40,8 @@ func TestBoardShowsAndNavigatesOutlineTasks(t *testing.T) {
 	h.click("Back")
 	h.tt.Frame()
 	h.click("Manage Attach screenshots")
-	h.tt.Frame()
-	h.shown("Assign agent", "Complete task")
+	h.tt.Advance(250 * time.Millisecond)
+	h.shown("Task settings", "Complete task")
 	h.click("Complete task")
 	h.tt.Frame()
 	if !strings.HasPrefix(p.doc.Blocks[1].Content, "DONE ") {
@@ -108,7 +109,7 @@ func TestBoardDependenciesAndAgentHandoffs(t *testing.T) {
 	h.a.navigate(place{board: true})
 	h.tt.Frame()
 	h.click("Manage Implement the change")
-	h.tt.Frame()
+	h.tt.Advance(250 * time.Millisecond)
 	h.click("Complete task")
 	h.tt.Frame()
 	_, archived := a.g.block(build.ID)
@@ -185,8 +186,8 @@ func TestBoardNeedsYouShowsAgentResultsAndClearsOnCompletion(t *testing.T) {
 	finishFakeDaily(t, h)
 	h.shown("Manage Prepare the release notes", "Ready for review")
 	h.click("Manage Prepare the release notes")
-	h.tt.Frame()
-	h.shown("Outline", "To @agent", "Reply · @agent")
+	h.tt.Advance(250 * time.Millisecond)
+	h.shown("To @agent", "Reply · @agent")
 	h.click("Complete task")
 	h.tt.Frame()
 	h.shown("Nothing needs your review")
@@ -198,4 +199,59 @@ func TestBoardNeedsYouShowsAgentResultsAndClearsOnCompletion(t *testing.T) {
 	h.click("All tasks")
 	h.tt.Frame()
 	h.shown("Done", "Manage Prepare the release notes", "Manage Wait for the source files")
+}
+
+func TestBoardTaskPaneContinuesAnArchivedAgentThread(t *testing.T) {
+	h := dailyHarness(t, map[string]string{"pages/Grove.md": "- TODO Draft the release notes\n- Keep this outside the task\n"})
+	a := h.a
+	fakeCodex(t, h)
+	h.tt.SetSize(1400, 850)
+	p := a.g.find("Grove")
+	a.show(place{p: p})
+	root := p.doc.Blocks[0]
+	if err := a.startBoardTask(boardTask{page: p, block: root}); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	finishFakeDaily(t, h)
+	first := a.daily.agentThreadAt(root.Children[0].ID)
+	if first == nil || !first.Job.Delivered {
+		t.Fatal("the first reply was not delivered")
+	}
+	sourceID, thread, firstRun := root.ID, first.Thread, first.Job.ID
+	a.navigate(place{board: true})
+	h.tt.Frame()
+	h.click("Manage Draft the release notes")
+	h.tt.Advance(250 * time.Millisecond)
+	h.click("Complete task")
+	h.tt.Advance(250 * time.Millisecond)
+	work, workRoot := a.g.block(workRecordID(sourceID))
+	if !a.boardView || len(a.pane) != 1 || a.pane[0].p != work || a.pane[0].s.zoom != workRoot {
+		t.Fatal("the Board pane did not follow the objective into its work note")
+	}
+	_, reply := a.g.block(importedID("reply:" + firstRun))
+	if reply == nil || !h.inPane("Reply · @agent: thread-1, turn 1, model") {
+		t.Fatal("the archived agent response is missing from the outline pane")
+	}
+	h.click("Reply · @agent: thread-1, turn 1, model")
+	h.key(ui.Cmd, ui.KeyRight)
+	h.key(0, ui.KeyEnter)
+	h.key(0, ui.KeyTab)
+	h.tt.Frame()
+	follow := a.editing
+	if follow == nil || a.editIn != a.pane[0].s || len(reply.Children) != 1 || reply.Children[0] != follow {
+		t.Fatalf("Enter and Tab did not create an editable follow-up under the reply")
+	}
+	h.typeEach("@agent Tighten the release summary")
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	finishFakeDaily(t, h)
+	_, origin := a.g.block(sourceID)
+	if a.daily.agentThreadAt(follow.ID) != first || first.Thread != thread || first.Job.ID == firstRun || !first.Job.Delivered {
+		t.Fatal("the Board follow-up did not continue the existing provider conversation")
+	}
+	if property(origin, objectiveProperty) != objectiveDoing || !a.boardView || a.pane[0].p != work {
+		t.Fatal("the follow-up should reopen the objective and leave its work note beside the Board")
+	}
+	h.shown("To @agent Tighten the release summary", "Reply · @agent: thread-1, turn 2, model")
 }
