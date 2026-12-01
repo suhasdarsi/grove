@@ -26,13 +26,23 @@ const (
 )
 
 type groveRun struct {
-	Request     string
-	Publish     bool   `json:",omitempty"`
-	Forwarded   bool   `json:",omitempty"`
-	ReleaseLine string `json:",omitempty"`
-	ReleaseURL  string `json:",omitempty"`
-	Base        string `json:",omitempty"`
-	Commit      string `json:",omitempty"`
+	Request        string
+	Publish        bool              `json:",omitempty"`
+	Forwarded      bool              `json:",omitempty"`
+	ReleaseLine    string            `json:",omitempty"`
+	ReleaseURL     string            `json:",omitempty"`
+	Base           string            `json:",omitempty"`
+	Commit         string            `json:",omitempty"`
+	Revert         string            `json:",omitempty"`
+	Superseded     bool              `json:",omitempty"`
+	Thread         string            `json:",omitempty"`
+	Discarded      bool              `json:",omitempty"`
+	Attempt        int               `json:",omitempty"`
+	Failure        *groveFailure     `json:",omitempty"`
+	ReleaseFailure *groveFailure     `json:",omitempty"`
+	ReleaseStage   groveReleaseStage `json:",omitempty"`
+	ReleaseVersion string            `json:",omitempty"`
+	BlockedBy      string            `json:",omitempty"`
 }
 
 type groveCommand func(ctx context.Context, dir string, env []string, name string, args ...string) (string, error)
@@ -130,11 +140,33 @@ func validateGroveConfig(folder string) error {
 		return errors.New("Choose a Grove checkout with app/mygo.json.")
 	}
 	data, err := os.ReadFile(cfg)
-	var config struct{ Identifier string }
-	if err != nil || json.Unmarshal(data, &config) != nil || config.Identifier != groveBundleID {
+	if err != nil || !isGroveConfig(data) {
 		return errors.New("Choose a checkout with Grove’s app identifier.")
 	}
 	return nil
+}
+
+func isGroveConfig(data []byte) bool {
+	var config struct{ Identifier string }
+	return json.Unmarshal(data, &config) == nil && config.Identifier == groveBundleID
+}
+
+// The unfinished edit may itself have damaged app/mygo.json. A recovery
+// action authenticates the checkout using the unchanged starting commit.
+func (g groveTools) recoveryCheckout(ctx context.Context, dir, graph, daily, base string) (string, error) {
+	folder, err := projectCheckout(dir, graph, daily)
+	if err != nil || folder != dir || !gitObjectID(base) {
+		return "", errors.New("Couldn’t validate the Grove checkout for recovery.")
+	}
+	head, err := g.sourceHead(ctx, folder)
+	if err != nil || head != base {
+		return "", errors.New("Grove’s current commit moved. The unfinished change was kept.")
+	}
+	cfg, err := g.git(ctx, folder, "show", base+":app/mygo.json")
+	if err != nil || !isGroveConfig([]byte(cfg)) {
+		return "", errors.New("Couldn’t verify Grove’s app identifier at the starting commit.")
+	}
+	return folder, nil
 }
 
 func (g groveTools) source(ctx context.Context, folder, graph, daily string) (string, error) {
@@ -174,7 +206,14 @@ func (g groveTools) source(ctx context.Context, folder, graph, daily string) (st
 	return groveCheckout(g.managed, graph, daily)
 }
 
-func (g groveTools) cleanHead(ctx context.Context, dir string) (string, error) {
+var errGroveDirty = errors.New("Grove’s checkout has uncommitted changes. Review them before starting another change or release.")
+
+type groveDirtyTree struct{ head string }
+
+func (e groveDirtyTree) Error() string { return errGroveDirty.Error() }
+func (e groveDirtyTree) Unwrap() error { return errGroveDirty }
+
+func (g groveTools) sourceHead(ctx context.Context, dir string) (string, error) {
 	head, err := g.git(ctx, dir, "rev-parse", "--verify", "HEAD")
 	if errors.Is(err, exec.ErrNotFound) {
 		return "", errors.New("Install Git to work on Grove’s source.")
@@ -182,12 +221,20 @@ func (g groveTools) cleanHead(ctx context.Context, dir string) (string, error) {
 	if err != nil || !gitObjectID(head) {
 		return "", errors.New("Couldn’t read the Grove checkout’s current commit.")
 	}
+	return head, nil
+}
+
+func (g groveTools) cleanHead(ctx context.Context, dir string) (string, error) {
+	head, err := g.sourceHead(ctx, dir)
+	if err != nil {
+		return "", err
+	}
 	status, err := g.git(ctx, dir, "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none")
 	if err != nil {
 		return "", errors.New("Couldn’t check Grove’s working tree.")
 	}
 	if status != "" {
-		return "", errors.New("Grove’s checkout has uncommitted changes. Review them before starting another change or release.")
+		return "", groveDirtyTree{head: head}
 	}
 	return head, nil
 }
@@ -215,16 +262,17 @@ func groveHeadlessEnv(dir string) ([]string, error) {
 
 func (g groveTools) checks(ctx context.Context, dir string, env []string, verify bool) error {
 	for _, check := range []string{"vet", "test"} {
-		if _, err := g.command(ctx, dir, env, "go", check, "./..."); err != nil {
+		if out, err := g.command(ctx, dir, env, "go", check, "./..."); err != nil {
+			name := "go " + check
 			if errors.Is(err, exec.ErrNotFound) {
-				return errors.New("Install Go to run Grove’s headless checks.")
+				return &groveFailure{Kind: groveGoMissing, Step: name, Message: "Install Go to run Grove’s headless checks."}
 			}
-			return errors.New("Grove’s headless go " + check + " check failed.")
+			return &groveFailure{Kind: groveCheckFailed, Step: name, Tail: groveOutputTail(out, err), Message: "Grove’s headless " + name + " check failed."}
 		}
 	}
 	if verify {
-		if _, err := g.command(ctx, dir, env, "python3", "verify/run.py"); err != nil {
-			return errors.New("Grove’s headless verifier failed.")
+		if out, err := g.command(ctx, dir, env, "python3", "verify/run.py"); err != nil {
+			return &groveFailure{Kind: groveCheckFailed, Step: "python3 verify/run.py", Tail: groveOutputTail(out, err), Message: "Grove’s headless verifier failed."}
 		}
 	}
 	return nil

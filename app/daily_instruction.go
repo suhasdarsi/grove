@@ -262,16 +262,13 @@ func (a *app) agentMentionControls(c *ui.Context, r row) (func(*ui.Menu), func()
 	var job *dailyJob
 	if handle, _ := agentMention(text); handle != "" {
 		job = s.groveJobAt(r.b.ID)
+	} else if r.parent != nil && s.ReplyAuthors[r.b.ID].ProfileID == groveAgentID {
+		if parent := s.groveJobAt(r.parent.ID); parent != nil && r.b.ID == importedID("reply:"+parent.ID) {
+			job = parent
+		}
 	}
-	if job != nil && (job.State == "Ready" && !job.Grove.Publish || job.State == "Failed" && job.Grove.Publish && job.Agent.Project != "") {
-		return func(m *ui.Menu) {
-			if m.Item("Publish new version").Chosen() {
-				a.queueThreadAction(c, func() { a.requestGroveRelease(job) })
-			}
-		}, func() { a.groveReleaseLine(c, job) }
-	}
-	if job != nil && job.Grove.ReleaseLine != "" {
-		return nil, func() { a.groveReleaseLine(c, job) }
+	if menu, trailing := a.groveChangeControls(c, job); menu != nil || trailing != nil {
+		return menu, trailing
 	}
 	if state, submitted := s.mentionSubmission(r.b.ID); submitted {
 		switch state {

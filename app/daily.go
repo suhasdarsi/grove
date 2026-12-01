@@ -77,6 +77,7 @@ type dailyDisk struct {
 	AppChecks       map[string]appCheck           `json:",omitempty"`
 	AgentItemGrants map[string]string             `json:",omitempty"`
 	MemoryReceipts  map[string]agentMemoryReceipt `json:",omitempty"`
+	GroveHistory    map[string]*dailyJob          `json:",omitempty"`
 	ProjectFolders  map[string]string             `json:",omitempty"`
 	// DefaultAgent holds edits to the built-in @agent; nil keeps its defaults.
 	DefaultAgent *defaultAgentSettings `json:",omitempty"`

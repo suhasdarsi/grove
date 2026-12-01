@@ -223,6 +223,10 @@ func (a *app) startDaily(id, text, childID string) {
 		return
 	}
 	r := s.record(id)
+	if unfinishedGrove(r.Job) {
+		a.notice = a.explainGroveBlock(&dailyJob{Grove: &groveRun{}}, r.Job.Agent.Project, errGroveDirty)
+		return
+	}
 	if r.Job != nil && (r.Job.State == "Failed" || r.Job.Text != "" && !r.Job.Delivered) {
 		a.notice = "Resolve the earlier Codex result first."
 		return
@@ -270,6 +274,14 @@ func (a *app) startDaily(id, text, childID string) {
 			MemoryCount: context.Memory, Skill: context.Skill, ReadQuery: context.ReadQuery}
 	}
 	oldJob, oldStarted := r.Job, r.Started
+	oldThread := r.Thread
+	if oldJob != nil && oldJob.Grove != nil {
+		r.Thread = "" // never restore a source thread as a drafting thread
+		if s.GroveHistory == nil {
+			s.GroveHistory = map[string]*dailyJob{}
+		}
+		s.GroveHistory[oldJob.Child] = oldJob
+	}
 	r.Job, r.Started = j, hash
 	if r.Replies == nil {
 		r.Replies = map[string]bool{}
@@ -284,7 +296,10 @@ func (a *app) startDaily(id, text, childID string) {
 		if !wasSubmitted {
 			delete(r.Submitted, childID)
 		}
-		r.Job, r.Started = oldJob, oldStarted
+		if oldJob != nil && oldJob.Grove != nil {
+			delete(s.GroveHistory, oldJob.Child)
+		}
+		r.Job, r.Started, r.Thread = oldJob, oldStarted, oldThread
 		a.notice = err.Error()
 	}
 }
@@ -336,7 +351,7 @@ func (a *app) launchDaily(r *dailyRecord) error {
 	s.active, s.cancel, s.finished = r.key(), cancel, make(chan codexResult, 1)
 	checkpointID := j.ID
 	if j.Grove != nil {
-		checkpointID += "-grove"
+		checkpointID = groveCheckpointID(j)
 	}
 	ch, job, thread, checkpoint := s.finished, *j, r.Thread, s.checkpoint(checkpointID)
 	job.Input += job.ObjectiveContext
@@ -346,8 +361,12 @@ func (a *app) launchDaily(r *dailyRecord) error {
 		pick(r.Agent.ProviderEngine == "", codexAgent, r.Agent.ProviderEngine) != j.Agent.Engine) {
 		thread = ""
 	}
-	if r.Agent == nil && (j.Grove != nil || r.TaskAgentContext != taskAgentContext(j)) {
-		thread = ""
+	if r.Agent == nil {
+		if j.Grove != nil {
+			thread = j.Grove.Thread
+		} else if r.TaskAgentContext != taskAgentContext(j) {
+			thread = ""
+		}
 	}
 	go func() { ch <- provider.run(ctx, job, thread, checkpoint) }()
 	return nil
@@ -382,11 +401,14 @@ func (a *app) finishDaily(result codexResult) {
 func (a *app) saveDailyResult(r *dailyRecord, result codexResult) {
 	s, j := a.daily, r.Job
 	if result.Thread != "" {
-		r.Thread = result.Thread
-		if r.Agent != nil {
+		switch {
+		case r.Agent != nil:
+			r.Thread = result.Thread
 			r.Agent.ProviderScope, r.Agent.ProviderEngine, r.Agent.ProviderContext = j.Agent.providerScope(), j.Agent.Engine, j.Agent.ContextVersion
-		} else {
-			r.TaskAgentContext = taskAgentContext(j)
+		case j.Grove != nil:
+			j.Grove.Thread = result.Thread
+		default:
+			r.Thread, r.TaskAgentContext = result.Thread, taskAgentContext(j)
 		}
 	}
 	if result.Err != nil {
@@ -486,7 +508,7 @@ func (a *app) deliverDaily(r *dailyRecord, j *dailyJob) {
 		return
 	}
 	id := importedID("reply:" + j.ID)
-	if _, reply := a.g.block(id); reply == nil {
+	if replyPage, reply := a.g.block(id); reply == nil {
 		parent := b
 		if childPage, child := a.g.block(j.Child); childPage == p && child != nil && withinBlock(p, b, child) {
 			parent = child
@@ -499,6 +521,18 @@ func (a *app) deliverDaily(r *dailyRecord, j *dailyJob) {
 			appendDraft(p, parent, id, prefix, j.Text)
 		}
 		a.dailyEdit(p)
+	} else if j.Grove != nil && j.Grove.Attempt > 0 && replyPage == p {
+		if reply == a.editing {
+			return
+		}
+		text := "@grove: " + strings.Join(strings.Fields(j.Text), " ")
+		if reply.Content != text {
+			if err := core.ApplyOps(p.doc, []core.Op{{Op: "set_content", At: p.doc.PathOf(reply), Content: text}}); err != nil {
+				j.Error = "Couldn’t update the saved Grove reply."
+				return
+			}
+			a.dailyEdit(p)
+		}
 	}
 	j.Error = ""
 	if j.Agent != nil || j.TaskAgent != nil {

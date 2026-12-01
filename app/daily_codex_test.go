@@ -198,6 +198,28 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 					answer = "READY: " + groveChangeMarker
 				}
 			}
+			if strings.Contains(p.Input[0].Text, "Retry Grove fixture") && strings.Contains(instructions, "own local source checkout") {
+				change := filepath.Join(cwd, "retry-change.txt")
+				input := p.Input[0].Text
+				if strings.Contains(input, "Previous Grove attempt") {
+					want := pick(strings.Contains(input, "partial"), "Agent could not finish the first edit", "fixture check tail")
+					if want == "fixture check tail" && !strings.Contains(input, "go vet") {
+						os.Exit(23)
+					}
+					if existing, err := os.ReadFile(change); err != nil || string(existing) != "first edit" || !strings.Contains(input, want) {
+						os.Exit(20)
+					}
+					if err := os.WriteFile(change, []byte("fixed edit"), 0o600); err != nil {
+						os.Exit(21)
+					}
+					answer = "READY: Finished the original Grove edit."
+				} else {
+					if err := os.WriteFile(change, []byte("first edit"), 0o600); err != nil {
+						os.Exit(22)
+					}
+					answer = pick(strings.Contains(input, "partial"), "REVIEW: Agent could not finish the first edit.", "READY: Changed Grove.")
+				}
+			}
 			turn.Items = []codexItem{user, {Type: "agentMessage", Text: answer}}
 			history = append([]codexTurn{turn}, history...)
 			if err := writeDailyJSON(historyPath, history); err != nil {

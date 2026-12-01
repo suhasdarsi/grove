@@ -177,6 +177,9 @@ func TestGroveExplicitReleaseWaitsForConfirmation(t *testing.T) {
 	f := newGroveReleaseFixture(t)
 	a := h.a
 	a.groveTools, a.prefs.GroveSource = &f.tools, f.source
+	a.daily.GroveHistory = map[string]*dailyJob{agentTestAnchor: {
+		Child: agentTestAnchor, Agent: &agentRun{Project: f.source}, Grove: &groveRun{Commit: f.localHead},
+	}}
 	child := submitTestInstruction(t, h, agentTestAnchor, "@grove push to prod")
 	waitGroveFixture(t, h, func() bool { return a.groveRelease != nil })
 	job := a.daily.groveJobAt(child.ID)
@@ -186,6 +189,14 @@ func TestGroveExplicitReleaseWaitsForConfirmation(t *testing.T) {
 	}
 	if f.pushes != 0 || len(f.checks) != 0 {
 		t.Fatal("release ran before confirmation")
+	}
+	changes := a.groveRelease.plan.Changes
+	if len(changes) != 2 || changes[0].Block != agentTestAnchor || changes[1].Block != "" {
+		t.Fatalf("outgoing commits were not matched to their blocks: %+v", changes)
+	}
+	h.click("Use 0.11.0 instead")
+	if a.groveRelease.version != "0.11.0" {
+		t.Fatal("the preview did not switch to the next minor version")
 	}
 	a.closeGroveRelease()
 	h.tt.Frame()
@@ -198,7 +209,7 @@ func TestGroveExplicitReleaseWaitsForConfirmation(t *testing.T) {
 	h.tt.Frame()
 	nextJob := a.daily.groveJobAt(next.ID)
 	waitGroveFixture(t, h, func() bool { return nextJob.Grove.ReleaseURL != "" })
-	if f.pushes != 1 || f.published != 1 || nextJob.State != "Ready" {
+	if f.pushes != 1 || f.published != 1 || nextJob.State != "Ready" || a.daily.GroveHistory[agentTestAnchor].Grove.ReleaseVersion != "0.10.4" {
 		t.Fatalf("confirmation did not publish the fake release once: %+v", nextJob)
 	}
 }

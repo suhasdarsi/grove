@@ -153,6 +153,7 @@ func (a *app) view(c *ui.Context) {
 		a.calendarView(c)
 		a.settingsView(c)
 		a.groveReleaseView(c)
+		a.groveChangeView(c)
 		a.shortcutsView(c)
 	})
 }

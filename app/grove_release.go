@@ -24,6 +24,37 @@ import (
 type groveReleasePlan struct {
 	Source, Head, Origin, Version, Suggestion, Store string
 	Commit, DMG, Checksum, Line                      string
+	PatchVersion, MinorVersion                       string
+	Changes                                          []groveOutgoingChange
+	PushAttempted, RemotePushed                      bool
+}
+
+type groveOutgoingChange struct {
+	ID, Subject, Date string
+	Block             string `json:",omitempty"`
+}
+
+type groveReleaseStage string
+
+const (
+	groveReleaseChecking  groveReleaseStage = "checking"
+	groveReleaseBuilding  groveReleaseStage = "building"
+	groveReleaseUploading groveReleaseStage = "uploading"
+	groveReleaseMaking    groveReleaseStage = "making-release"
+)
+
+func (s groveReleaseStage) line(version string) string {
+	switch s {
+	case groveReleaseChecking:
+		return "Checking the changes…"
+	case groveReleaseBuilding:
+		return "Building Grove " + version + "…"
+	case groveReleaseUploading:
+		return "Uploading to GitHub…"
+	case groveReleaseMaking:
+		return "Making the release…"
+	}
+	return ""
 }
 
 var groveVersion = regexp.MustCompile(`^([0-9]+)\.([0-9]+)\.([0-9]+)$`)
@@ -38,12 +69,15 @@ func (g groveTools) releaseGit(ctx context.Context, dir string, args ...string) 
 }
 
 func (g groveTools) releaseAccess(ctx context.Context, dir string) error {
-	_, err := g.gh(ctx, dir, "auth", "status", "--hostname", "github.com")
+	out, err := g.gh(ctx, dir, "auth", "status", "--hostname", "github.com")
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, exec.ErrNotFound) {
-		return errors.New("Install the GitHub CLI (gh) to publish Grove.")
+		return &groveFailure{Kind: groveGHMissing, Message: "Install the GitHub CLI (gh) to publish Grove."}
 	}
 	if err != nil {
-		return errors.New("Sign in to GitHub with gh auth login before publishing Grove.")
+		if groveCLIUnavailable(out, err) {
+			return &groveFailure{Kind: groveOffline, Message: "Couldn’t reach GitHub to check sign-in."}
+		}
+		return &groveFailure{Kind: groveNotSignedIn, Message: "Sign in to GitHub with gh auth login before publishing Grove."}
 	}
 	for _, args := range [][]string{{"remote", "get-url", "origin"}, {"remote", "get-url", "--push", "origin"}} {
 		remote, err := g.git(ctx, dir, args...)
@@ -58,10 +92,31 @@ func (g groveTools) releaseAccess(ctx context.Context, dir string) error {
 	return nil
 }
 
-func (g groveTools) planRelease(ctx context.Context, source string) (*groveReleasePlan, error) {
-	if err := g.releaseAccess(ctx, source); err != nil {
-		return nil, err
+func (g groveTools) fetchGroveMain(ctx context.Context, source string) error {
+	out, err := g.releaseGit(ctx, source, "fetch", "--no-tags", groveRemote+".git", "+refs/heads/main:refs/remotes/origin/main")
+	if err != nil {
+		return groveRemoteFailure(out, err, false)
 	}
+	return nil
+}
+
+func (g groveTools) outgoingChanges(ctx context.Context, source, origin, head string) ([]groveOutgoingChange, error) {
+	out, err := g.git(ctx, source, "log", "--format=%H%x00%s%x00%cI", origin+".."+head, "--")
+	if err != nil {
+		return nil, errors.New("Couldn’t list the Grove commits waiting to publish.")
+	}
+	var changes []groveOutgoingChange
+	for line := range strings.SplitSeq(out, "\n") {
+		fields := strings.Split(line, "\x00")
+		if len(fields) != 3 || !gitObjectID(fields[0]) {
+			return nil, errors.New("Couldn’t read a Grove commit waiting to publish.")
+		}
+		changes = append(changes, groveOutgoingChange{ID: fields[0], Subject: fields[1], Date: fields[2]})
+	}
+	return changes, nil
+}
+
+func (g groveTools) planRelease(ctx context.Context, source string) (*groveReleasePlan, error) {
 	gitDir, err := g.git(ctx, source, "rev-parse", "--absolute-git-dir")
 	if err != nil || !filepath.IsAbs(gitDir) {
 		return nil, errors.New("Couldn’t find the checkout’s Git data.")
@@ -73,10 +128,28 @@ func (g groveTools) planRelease(ctx context.Context, source string) (*groveRelea
 		if json.Unmarshal(pending, &plan) != nil || !plan.validPending(source, store) {
 			return nil, errors.New("Couldn’t read Grove’s saved release. Review the checkout’s release state.")
 		}
+		if err := g.releaseAccess(ctx, source); err != nil {
+			return nil, plan.releaseError(err)
+		}
+		if plan.PatchVersion == "" {
+			plan.PushAttempted = true // older journals did not record push attempts
+		}
+		cfg, err := g.git(ctx, source, "show", plan.Head+":app/mygo.json")
+		plan.PatchVersion, plan.MinorVersion = groveVersions([]byte(cfg))
+		if err != nil || !plan.hasVersion(plan.Version) {
+			return nil, plan.releaseError(errors.New("Grove’s saved release version does not match its starting commit."))
+		}
+		plan.Changes, err = g.outgoingChanges(ctx, source, plan.Origin, plan.Head)
+		if err != nil {
+			return nil, plan.releaseError(err)
+		}
 		return &plan, nil
 	}
 	if !os.IsNotExist(err) {
 		return nil, errors.New("Couldn’t read Grove’s saved release.")
+	}
+	if err := g.releaseAccess(ctx, source); err != nil {
+		return nil, err
 	}
 	head, err := g.cleanHead(ctx, source)
 	if err != nil {
@@ -85,8 +158,8 @@ func (g groveTools) planRelease(ctx context.Context, source string) (*groveRelea
 	if _, err := g.git(ctx, source, "symbolic-ref", "--quiet", "--short", "HEAD"); err != nil {
 		return nil, errors.New("Switch the Grove checkout to a branch before publishing.")
 	}
-	if _, err := g.releaseGit(ctx, source, "fetch", "--no-tags", groveRemote+".git", "+refs/heads/main:refs/remotes/origin/main"); err != nil {
-		return nil, errors.New("Couldn’t fetch Grove’s origin/main.")
+	if err := g.fetchGroveMain(ctx, source); err != nil {
+		return nil, err
 	}
 	origin, err := g.git(ctx, source, "rev-parse", "--verify", "refs/remotes/origin/main")
 	if err != nil || !gitObjectID(origin) {
@@ -96,31 +169,60 @@ func (g groveTools) planRelease(ctx context.Context, source string) (*groveRelea
 		return nil, errors.New("There are no local Grove commits to publish.")
 	}
 	if _, err := g.git(ctx, source, "merge-base", "--is-ancestor", origin, head); err != nil {
-		return nil, errors.New("This branch can’t fast-forward Grove’s origin/main. Bring it up to date before publishing.")
+		return nil, &groveFailure{Kind: groveRemoteAhead, Message: "GitHub has newer Grove changes. Bring the checkout up to date before publishing."}
 	}
 	cfg, err := os.ReadFile(filepath.Join(source, "app", "mygo.json"))
-	version := nextGroveVersion(cfg)
-	if err != nil || version == "" {
+	patch, minor := groveVersions(cfg)
+	if err != nil || patch == "" {
 		return nil, errors.New("Grove’s app version must have a numeric major, minor, and patch.")
 	}
-	suggestion, _ := g.git(ctx, source, "log", "-1", "--format=%s", head)
-	return &groveReleasePlan{Source: source, Head: head, Origin: origin, Version: version, Suggestion: suggestion, Store: store}, nil
+	changes, err := g.outgoingChanges(ctx, source, origin, head)
+	if err != nil {
+		return nil, err
+	}
+	return &groveReleasePlan{Source: source, Head: head, Origin: origin, Version: patch, PatchVersion: patch,
+		MinorVersion: minor, Suggestion: changes[0].Subject, Changes: changes, Store: store}, nil
 }
 
-func nextGroveVersion(config []byte) string {
+func groveVersions(config []byte) (patchVersion, minorVersion string) {
 	var val struct{ Version string }
 	if json.Unmarshal(config, &val) != nil {
-		return ""
+		return "", ""
 	}
 	m := groveVersion.FindStringSubmatch(val.Version)
 	if len(m) != 4 {
-		return ""
+		return "", ""
 	}
 	patch, err := strconv.ParseUint(m[3], 10, 63)
 	if err != nil || patch == 1<<63-1 {
-		return ""
+		return "", ""
 	}
-	return m[1] + "." + m[2] + "." + strconv.FormatUint(patch+1, 10)
+	patchVersion = m[1] + "." + m[2] + "." + strconv.FormatUint(patch+1, 10)
+	if minor, err := strconv.ParseUint(m[2], 10, 63); err == nil && minor < 1<<63-1 {
+		minorVersion = m[1] + "." + strconv.FormatUint(minor+1, 10) + ".0"
+	}
+	return patchVersion, minorVersion
+}
+
+func nextGroveVersion(config []byte) string {
+	patch, _ := groveVersions(config)
+	return patch
+}
+
+func (p *groveReleasePlan) hasVersion(version string) bool {
+	return version != "" && (version == p.PatchVersion || version == p.MinorVersion)
+}
+
+func (p *groveReleasePlan) releaseError(err error) *groveFailure {
+	failure := *groveErrorDetails(err)
+	if p.RemotePushed {
+		if failure.Kind != groveReleaseLeft {
+			failure = groveFailure{Kind: groveReleaseLeft, Message: "Grove’s main and tag were pushed. " + failure.Message}
+		}
+	} else if p.PushAttempted {
+		failure = groveFailure{Kind: grovePushUnknown, Message: "Grove’s earlier push is unconfirmed. " + failure.Message}
+	}
+	return &failure
 }
 
 func (p *groveReleasePlan) validPending(source, store string) bool {
@@ -139,7 +241,8 @@ func (p *groveReleasePlan) releaseURL() string {
 func writeGroveVersion(dir, version, line string) error {
 	cfg := filepath.Join(dir, "app", "mygo.json")
 	data, err := os.ReadFile(cfg)
-	if err != nil || nextGroveVersion(data) != version || len(groveVersionField.FindAllIndex(data, -1)) != 1 {
+	patch, minor := groveVersions(data)
+	if err != nil || version == "" || version != patch && version != minor || len(groveVersionField.FindAllIndex(data, -1)) != 1 {
 		return errors.New("Grove’s app version changed before the release.")
 	}
 	log := filepath.Join(dir, "CHANGELOG.md")
@@ -173,7 +276,7 @@ func fileSHA256(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func (g groveTools) prepareRelease(ctx context.Context, p *groveReleasePlan) error {
+func (g groveTools) prepareRelease(ctx context.Context, p *groveReleasePlan, progress func(groveReleaseStage)) error {
 	head, err := g.cleanHead(ctx, p.Source)
 	if err != nil || head != p.Head {
 		return errors.New("The Grove checkout changed after release preview. Open a new preview.")
@@ -215,28 +318,37 @@ func (g groveTools) prepareRelease(ctx context.Context, p *groveReleasePlan) err
 	if err != nil {
 		return errors.New("Couldn’t prepare Grove’s headless release checks.")
 	}
+	progress(groveReleaseChecking)
 	if err := g.checks(ctx, checkout, env, true); err != nil {
 		return err
 	}
+	progress(groveReleaseBuilding)
 	output := filepath.Join(p.Store, "build")
-	if _, err := g.command(ctx, filepath.Join(checkout, "app"), env, "go", "tool", "mygo", "build",
+	if out, err := g.command(ctx, filepath.Join(checkout, "app"), env, "go", "tool", "mygo", "build",
 		"-platform", "darwin/arm64", "-sign", "-", "-skip-notarize", "-o", output); err != nil {
-		return errors.New("Grove’s release build failed.")
+		if errors.Is(err, exec.ErrNotFound) {
+			return &groveFailure{Kind: groveGoMissing, Step: "go tool mygo build", Message: "Install Go to build Grove’s release."}
+		}
+		return &groveFailure{Kind: groveBuildFailed, Step: "go tool mygo build", Tail: groveOutputTail(out, err), Message: "Grove’s release build failed."}
 	}
 	dmg := update.DMGName(p.Version)
 	checksum, err := fileSHA256(p.artifact(dmg))
 	if err != nil {
-		return errors.New("Couldn’t read the Grove release disk image.")
+		return &groveFailure{Kind: groveBuildFailed, Step: "disk image", Message: "Couldn’t read the Grove release disk image."}
 	}
 	p.Commit, p.DMG, p.Checksum = commit, dmg, checksum
 	if err := os.WriteFile(p.checksums(), []byte(checksum+"  "+p.DMG+"\n"), 0o600); err != nil {
 		return errors.New("Couldn’t write Grove’s release checksums.")
 	}
-	if err := writeDailyJSON(filepath.Join(p.Store, "pending.json"), p); err != nil {
+	if err := p.savePending(); err != nil {
 		return errors.New("Couldn’t save Grove’s release before pushing.")
 	}
 	prepared = true
 	return nil
+}
+
+func (p *groveReleasePlan) savePending() error {
+	return writeDailyJSON(filepath.Join(p.Store, "pending.json"), p)
 }
 
 func (p *groveReleasePlan) artifact(name string) string {
@@ -255,7 +367,7 @@ func (g groveTools) cleanRelease(p *groveReleasePlan) {
 func (g groveTools) pushRelease(ctx context.Context, p *groveReleasePlan) error {
 	refs, err := g.releaseGit(ctx, p.Source, "ls-remote", "--refs", groveRemote+".git", "refs/heads/main", "refs/tags/"+p.tag())
 	if err != nil {
-		return errors.New("Couldn’t check Grove’s remote branch and tag. Retry Publish new version to resume.")
+		return p.releaseError(groveRemoteFailure(refs, err, false))
 	}
 	var main, tag string
 	for line := range strings.SplitSeq(refs, "\n") {
@@ -280,34 +392,58 @@ func (g groveTools) pushRelease(ctx context.Context, p *groveReleasePlan) error 
 			}
 		}
 	}
-	if main != p.Origin || tag != "" {
-		return errors.New("Grove’s remote branch or tag changed. Review origin/main and the release tag before continuing.")
+	if tag != "" {
+		return p.releaseError(&groveFailure{Kind: groveTagExists, Message: "Grove " + p.Version + " already exists on GitHub."})
+	}
+	if main != p.Origin {
+		return p.releaseError(&groveFailure{Kind: groveRemoteAhead, Message: "GitHub has newer Grove changes."})
 	}
 	head, err := g.cleanHead(ctx, p.Source)
 	if err != nil || head != p.Head {
-		return errors.New("The Grove checkout changed during release preparation. Review it before pushing.")
+		return p.releaseError(errors.New("The Grove checkout changed during release preparation. Review it before pushing."))
 	}
 	if _, err := g.git(ctx, p.Source, "merge-base", "--is-ancestor", p.Origin, p.Commit); err != nil {
-		return errors.New("The prepared release can’t fast-forward Grove’s origin/main.")
+		return p.releaseError(&groveFailure{Kind: groveRemoteAhead, Message: "The prepared release can’t fast-forward Grove’s origin/main."})
 	}
-	if _, err := g.releaseGit(ctx, p.Source, "push", "--atomic", groveRemote+".git",
+	previousAttempt := p.PushAttempted
+	p.PushAttempted = true
+	if err := p.savePending(); err != nil {
+		p.PushAttempted = previousAttempt
+		return p.releaseError(errors.New("Couldn’t save Grove’s release before pushing."))
+	}
+	if out, err := g.releaseGit(ctx, p.Source, "push", "--atomic", groveRemote+".git",
 		p.Commit+":refs/heads/main", p.Commit+":refs/tags/"+p.tag()); err != nil {
-		return errors.New("Couldn’t confirm the push of Grove’s main and tag. Retry Publish new version to resume.")
+		failure := groveRemoteFailure(out, err, true)
+		if !previousAttempt && failure.Kind != grovePushUnknown {
+			// The remote explicitly rejected the first atomic push.
+			p.PushAttempted = false
+			_ = p.savePending()
+			return failure
+		}
+		return p.releaseError(failure)
 	}
 	return nil
 }
 
-func (g groveTools) publishRelease(ctx context.Context, p *groveReleasePlan) (string, string, error) {
+func (g groveTools) publishRelease(ctx context.Context, p *groveReleasePlan, stages ...func(groveReleaseStage)) (string, string, error) {
+	progress := func(stage groveReleaseStage) {
+		for _, report := range stages {
+			report(stage)
+		}
+	}
+	if !p.hasVersion(p.Version) {
+		return "", "", p.releaseError(errors.New("Choose Grove’s next patch or minor version."))
+	}
 	if err := g.releaseAccess(ctx, p.Source); err != nil {
-		return "", "", err
+		return "", "", p.releaseError(err)
 	}
 	lock, err := os.OpenFile(p.Store+".lock", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return "", "", errors.New("Couldn’t lock Grove’s release folder.")
+		return "", "", p.releaseError(errors.New("Couldn’t lock Grove’s release folder."))
 	}
 	defer lock.Close()
 	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		return "", "", errors.New("Another Grove release is already running for this checkout.")
+		return "", "", p.releaseError(errors.New("Another Grove release is already running for this checkout."))
 	}
 	if p.Commit == "" {
 		// A release interrupted before it saved its journal has not pushed.
@@ -320,19 +456,37 @@ func (g groveTools) publishRelease(ctx context.Context, p *groveReleasePlan) (st
 		if _, err := os.Stat(p.Store); err == nil {
 			g.cleanRelease(p)
 		}
-		if err := g.prepareRelease(ctx, p); err != nil {
+		if err := g.prepareRelease(ctx, p, progress); err != nil {
 			return "", "", err
 		}
+	} else {
+		var saved groveReleasePlan
+		data, err := os.ReadFile(filepath.Join(p.Store, "pending.json"))
+		if err != nil || json.Unmarshal(data, &saved) != nil || !saved.validPending(p.Source, p.Store) ||
+			saved.Version != p.Version || saved.Commit != p.Commit || saved.Checksum != p.Checksum {
+			return "", "", p.releaseError(errors.New("The confirmed version doesn’t match Grove’s prepared release. Reopen the preview."))
+		}
+		p.PushAttempted = p.PushAttempted || saved.PushAttempted
+		p.RemotePushed = saved.RemotePushed
 	}
 	checksum, err := fileSHA256(p.artifact(p.DMG))
 	sums, sumsErr := os.ReadFile(p.checksums())
 	if err != nil || checksum != p.Checksum || sumsErr != nil || string(sums) != p.Checksum+"  "+p.DMG+"\n" {
-		return "", "", errors.New("Couldn’t verify Grove’s prepared release files.")
+		return "", "", p.releaseError(errors.New("Couldn’t verify Grove’s prepared release files."))
 	}
+	progress(groveReleaseUploading)
 	if err := g.pushRelease(ctx, p); err != nil {
+		failure := groveErrorDetails(err)
+		if !p.PushAttempted && !p.RemotePushed && (failure.Kind == groveTagExists || failure.Kind == groveRemoteAhead) {
+			g.cleanRelease(p)
+		}
 		return "", "", err
 	}
-	if err := g.publishAssets(ctx, p); err != nil {
+	p.RemotePushed = true
+	if err := p.savePending(); err != nil {
+		return "", "", p.releaseError(errors.New("Couldn’t save Grove’s progress after the push."))
+	}
+	if err := g.publishAssets(ctx, p, progress); err != nil {
 		return "", "", err
 	}
 	_, _ = g.git(ctx, p.Source, "update-ref", "refs/remotes/origin/main", p.Commit, p.Origin)
@@ -346,9 +500,9 @@ func (g groveTools) publishRelease(ctx context.Context, p *groveReleasePlan) (st
 	return p.releaseURL(), line, nil
 }
 
-func (g groveTools) publishAssets(ctx context.Context, p *groveReleasePlan) error {
+func (g groveTools) publishAssets(ctx context.Context, p *groveReleasePlan, progress func(groveReleaseStage)) error {
 	releaseFailure := func(step string) error {
-		return errors.New("Grove’s main and tag were pushed. " + step + " Retry Publish new version to resume.")
+		return &groveFailure{Kind: groveReleaseLeft, Message: "Grove’s main and tag were pushed. " + step + " Retry Publish new version to resume."}
 	}
 	dir, tag := p.Source, p.tag()
 	info, err := g.gh(ctx, dir, "release", "view", tag, "--repo", groveRepo, "--json", "isDraft")
@@ -368,6 +522,7 @@ func (g groveTools) publishAssets(ctx context.Context, p *groveReleasePlan) erro
 			return releaseFailure("Couldn’t upload the release files.")
 		}
 	}
+	progress(groveReleaseMaking)
 	download, err := os.MkdirTemp("", "grove-release-verify-")
 	if err != nil {
 		return releaseFailure("Couldn’t create a folder to verify the download.")

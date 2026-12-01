@@ -338,6 +338,8 @@ type app struct {
 	groveTools       *groveTools
 	groveOperation   *groveOperation
 	groveRelease     *groveReleasePrompt
+	groveDiff        *groveChangeDetails
+	groveRemoveArmed string
 }
 
 func newApp(dir string) (*app, error) {

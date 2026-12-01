@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 
 type groveReleaseFixture struct {
 	source, origin, localHead, remoteMain, remoteTag string
+	remoteTagRef                                     string
 	tools                                            groveTools
 	checks                                           []string
 	pushes, downloads, published                     int
@@ -67,8 +69,8 @@ func (f *groveReleaseFixture) command(ctx context.Context, dir string, env []str
 			return runGroveCommand(ctx, dir, env, name, "update-ref", "refs/remotes/origin/main", f.remoteMain)
 		case "ls-remote":
 			out := f.remoteMain + "\trefs/heads/main"
-			if f.remoteTag != "" {
-				out += "\n" + f.remoteTag + "\trefs/tags/v0.10.4"
+			if f.remoteTag != "" && f.remoteTagRef == a[len(a)-1] {
+				out += "\n" + f.remoteTag + "\t" + f.remoteTagRef
 			}
 			return out, nil
 		case "push":
@@ -78,7 +80,7 @@ func (f *groveReleaseFixture) command(ctx context.Context, dir string, env []str
 			}
 			f.pushes++
 			f.remoteMain, _, _ = strings.Cut(a[3], ":")
-			f.remoteTag, _, _ = strings.Cut(a[4], ":")
+			f.remoteTag, f.remoteTagRef, _ = strings.Cut(a[4], ":")
 			return "", nil
 		}
 	}
@@ -99,14 +101,15 @@ func (f *groveReleaseFixture) command(ctx context.Context, dir string, env []str
 		}
 		if step == "build" {
 			data, err := os.ReadFile(filepath.Join(dir, "mygo.json"))
-			if err != nil || nextGroveVersion(data) != "0.10.5" {
+			var config struct{ Version string }
+			if err != nil || json.Unmarshal(data, &config) != nil || !groveVersion.MatchString(config.Version) {
 				return "", errors.New("wrong build version")
 			}
 			built := filepath.Join(args[len(args)-1], "darwin-arm64")
 			if err := os.MkdirAll(built, 0o700); err != nil {
 				return "", err
 			}
-			return "", os.WriteFile(filepath.Join(built, update.DMGName("0.10.4")), []byte("fake dmg"), 0o600)
+			return "", os.WriteFile(filepath.Join(built, update.DMGName(config.Version)), []byte("fake dmg"), 0o600)
 		}
 		return "", nil
 	}
@@ -178,8 +181,13 @@ func TestGroveReleaseResumesAndPublishesVerifiedDraft(t *testing.T) {
 	}
 	plan.Line = "Refine tables and headings"
 	f.corrupt = true
-	if _, _, err := f.tools.publishRelease(t.Context(), plan); err == nil || !strings.Contains(err.Error(), "checksum verification") {
+	var stages []groveReleaseStage
+	record := func(stage groveReleaseStage) { stages = append(stages, stage) }
+	if _, _, err := f.tools.publishRelease(t.Context(), plan, record); err == nil || !strings.Contains(err.Error(), "checksum verification") || groveErrorDetails(err).Kind != groveReleaseLeft {
 		t.Fatalf("corrupted download: %v", err)
+	}
+	if !slices.Equal(stages, []groveReleaseStage{groveReleaseChecking, groveReleaseBuilding, groveReleaseUploading, groveReleaseMaking}) {
+		t.Fatalf("unexpected publishing stages: %v", stages)
 	}
 	if f.pushes != 1 || !f.draft || f.published != 0 || f.remoteTag != plan.Commit {
 		t.Fatalf("release escaped its draft or remote refs are wrong: %+v", f)
@@ -238,6 +246,59 @@ func TestGroveReleaseDoesNotPushOnFailures(t *testing.T) {
 		head, err := f.tools.cleanHead(t.Context(), f.source)
 		if err != nil || head != f.localHead || f.pushes != 0 || !slices.Equal(f.checks, []string{"vet", "test", "verify"}) {
 			t.Fatalf("failed release changed HEAD/pushed: %q %v %+v", head, err, f)
+		}
+	})
+}
+
+func TestGroveReleaseMinorVersionAndOutgoingChanges(t *testing.T) {
+	f := newGroveReleaseFixture(t)
+	plan, err := f.tools.planRelease(t.Context(), f.source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Changes) != 2 || plan.Changes[0].ID != f.localHead || plan.Changes[0].Subject != "Change second" ||
+		plan.Changes[0].Date == "" || plan.Changes[1].Subject != "Change first" || plan.MinorVersion != "0.11.0" {
+		t.Fatalf("wrong outgoing changes or version: %+v", plan)
+	}
+	plan.Version, plan.Line = "0.11.1", "Combine the changes"
+	if _, _, err := f.tools.publishRelease(t.Context(), plan); err == nil || f.pushes != 0 {
+		t.Fatal("an arbitrary version was accepted")
+	}
+	plan.Version = plan.MinorVersion
+	url, _, err := f.tools.publishRelease(t.Context(), plan)
+	if err != nil || !strings.HasSuffix(url, "/v0.11.0") || f.remoteTagRef != "refs/tags/v0.11.0" || f.published != 1 {
+		t.Fatalf("minor release: %q, %v, %+v", url, err, f)
+	}
+}
+
+func TestGroveReleaseTypesTagCollisionAndCheckFailure(t *testing.T) {
+	t.Run("existing tag", func(t *testing.T) {
+		f := newGroveReleaseFixture(t)
+		f.remoteTag, f.remoteTagRef = f.origin, "refs/tags/v0.10.4"
+		plan, err := f.tools.planRelease(t.Context(), f.source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan.Line = "Preview"
+		_, _, err = f.tools.publishRelease(t.Context(), plan)
+		if err == nil || groveErrorDetails(err).Kind != groveTagExists || f.pushes != 0 {
+			t.Fatalf("existing tag: %v", err)
+		}
+		next, err := f.tools.planRelease(t.Context(), f.source)
+		if err != nil || next.Commit != "" || next.MinorVersion != "0.11.0" {
+			t.Fatalf("tag collision should allow a new version preview: %+v, %v", next, err)
+		}
+	})
+	t.Run("failed check", func(t *testing.T) {
+		f := newGroveReleaseFixture(t)
+		plan, err := f.tools.planRelease(t.Context(), f.source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan.Line, f.fail = "Preview", "test"
+		_, _, err = f.tools.publishRelease(t.Context(), plan)
+		if err == nil || groveErrorDetails(err).Kind != groveCheckFailed || groveErrorDetails(err).Step != "go test" || f.pushes != 0 {
+			t.Fatalf("failed check: %v", err)
 		}
 	})
 }

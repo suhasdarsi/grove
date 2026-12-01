@@ -188,11 +188,9 @@ func (a *app) checkProjectRun(run *agentRun, job *dailyJob, profile agentProfile
 	if profile.ID == "" || profile.Archived || profile.Engine != codexAgent || profile.ReadOnly {
 		return errors.New("This agent is no longer available for code changes.")
 	}
-	validate := projectCheckout
-	if job.Grove != nil {
-		validate = groveCheckout
-	}
-	folder, err := validate(run.Project, a.dir, filepath.Dir(a.daily.path))
+	// Grove-source runs validate the app identifier in their preflight or
+	// recovery. The run may be fixing the worktree’s app configuration.
+	folder, err := projectCheckout(run.Project, a.dir, filepath.Dir(a.daily.path))
 	if err != nil || folder != run.Project {
 		return errors.New("The linked checkout moved or is unavailable. Link it again and send a new mention.")
 	}

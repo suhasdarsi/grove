@@ -274,6 +274,10 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 			return
 		}
 		j := record.Job
+		if unfinishedGrove(j) {
+			a.notice = "Retry or discard the unfinished Grove change on its block before continuing this thread."
+			return
+		}
 		if !j.Delivered && j.State != "Canceled" {
 			a.notice = "Resolve the previous run before continuing this thread."
 			return
