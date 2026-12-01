@@ -69,6 +69,7 @@ type dailyDisk struct {
 	PlanPending     *planBatch
 	Imported        map[string]bool
 	Records         map[string]*dailyRecord
+	ReplyAuthors    map[string]replyAuthor        `json:",omitempty"`
 	Agents          map[string]agentProfile       `json:",omitempty"`
 	AppChecks       map[string]appCheck           `json:",omitempty"`
 	AgentItemGrants map[string]string             `json:",omitempty"`

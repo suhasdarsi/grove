@@ -77,7 +77,7 @@ func (a *app) dailyMenu(c *ui.Context, closeMenu func()) {
 		for _, id := range s.statusIDs() {
 			j := s.Records[id].Job
 			if _, b := a.g.block(j.Parent); b == nil && j.Text != "" && !j.Delivered {
-				add("recover "+id, "copy", "Recover deleted draft", func() { a.recoverDeletedDaily(j) })
+				add("recover "+id, "copy", "Recover deleted draft", func() { a.recoverDeletedDaily(s.Records[id]) })
 			}
 		}
 		return

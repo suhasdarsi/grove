@@ -396,7 +396,7 @@ func (a *app) changeAgentPage(p *pageState, change func() error) bool {
 func (a *app) agentNoteHeader(c *ui.Context, profile agentProfile) {
 	a.checkAgentStatus(c, profile.Engine)
 	ui.Row(c.Key("typed agent")).Gap(8).AlignItems(ui.Center).Children(func() {
-		tsUI.w(500).on(ui.Text(c, "@"+profile.Handle)).TextColor(a.th.link)
+		tsUI.w(500).on(ui.Text(c, profile.Name)).TextColor(a.th.text)
 		tsCaption.on(ui.Text(c, profile.Role)).TextColor(a.th.text2).Grow(1)
 		if a.threadSecondary(c, "Agent settings").Clicked() {
 			if profile.ID == defaultAgentID {

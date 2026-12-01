@@ -214,7 +214,7 @@ func (a *app) header(c *ui.Context) {
 		}
 		switch {
 		case typedAgent:
-			tsTitle.on(ui.Text(c, profile.Name)).TextColor(a.th.text)
+			tsTitle.on(ui.Text(c, "@"+profile.Handle)).TextColor(a.th.text)
 			a.agentNoteHeader(c, profile)
 		case a.shown.journal():
 			a.dayTitleRow(c, a.shown)
@@ -1014,6 +1014,11 @@ func (a *app) dragSelect(text ui.Element, b *core.Block) {
 }
 
 func (a *app) noteRuns(b *core.Block) []run {
+	if a.daily != nil && b.ID != "" {
+		if runs := a.attributedReplyRuns(b.ID, b.Content); runs != nil {
+			return runs
+		}
+	}
 	runs := restRuns(b.Content, a.th, a.g.resolve, a.g.supertagName)
 	if a.daily == nil || len(runs) == 0 || runs[0].src0 != 0 || runs[0].kind != tokPlain {
 		return runs

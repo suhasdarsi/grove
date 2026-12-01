@@ -68,6 +68,9 @@ func (a *app) dailyTick(c *ui.Context, poll bool) {
 	a.checkTaskSource(c, day)
 	a.refreshDaily(day)
 	if poll || s.recover {
+		if s.recover {
+			s.readLegacyReplyAuthors()
+		}
 		s.recover = false
 		a.recoverDailyReplies()
 	}
@@ -360,7 +363,7 @@ func (a *app) finishDaily(result codexResult) {
 		a.notice = "Could not save the agent result locally: " + err.Error()
 	} else {
 		if j.Text != "" {
-			a.deliverDaily(j)
+			a.deliverDaily(r, j)
 		}
 		a.updateDailyInstructionStatus(j)
 	}
@@ -386,7 +389,7 @@ func (a *app) recoverDailyReplies() {
 			a.version++
 		}
 		if j.Text != "" && !j.Delivered {
-			a.deliverDaily(j)
+			a.deliverDaily(r, j)
 		}
 		if r.Agent != nil {
 			a.updateDailyInstructionStatus(j)
@@ -394,7 +397,7 @@ func (a *app) recoverDailyReplies() {
 	}
 }
 
-func (a *app) deliverDaily(j *dailyJob) {
+func (a *app) deliverDaily(r *dailyRecord, j *dailyJob) {
 	s := a.daily
 	// Store the provider result before touching Markdown. A stable Grove
 	// block ID makes the insertion idempotent if the process stops here.
@@ -436,10 +439,8 @@ func (a *app) deliverDaily(j *dailyJob) {
 		if childPage, child := a.g.block(j.Child); childPage == p && child != nil && withinBlock(p, b, child) {
 			parent = child
 		}
-		prefix := "Codex: "
-		if j.Agent != nil {
-			prefix = j.Agent.Label + ": "
-		}
+		author := s.rememberReplyAuthor(r, j, id, false)
+		prefix := author.prefix(author.Handle)
 		appendDraft(p, parent, id, prefix, j.Text)
 		a.dailyEdit(p)
 	}
@@ -485,7 +486,8 @@ func (a *app) focusDaily(id string) {
 	}
 }
 
-func (a *app) recoverDeletedDaily(j *dailyJob) {
+func (a *app) recoverDeletedDaily(r *dailyRecord) {
+	j := r.Job
 	p := a.g.page(a.g.dayName(a.daily.today))
 	if err := a.open(p); err != nil {
 		a.notice = "Could not open Today for recovery."
@@ -493,10 +495,8 @@ func (a *app) recoverDeletedDaily(j *dailyJob) {
 	}
 	id := importedID("recover:" + j.ID)
 	if _, b := a.g.block(id); b == nil {
-		prefix := "Recovered Codex draft: "
-		if j.Agent != nil {
-			prefix = "Recovered " + j.Agent.Label + " draft: "
-		}
+		author := a.daily.rememberReplyAuthor(r, j, id, true)
+		prefix := author.prefix(author.Handle)
 		appendDraft(p, nil, id, prefix, j.Text)
 		a.dailyEdit(p)
 	}

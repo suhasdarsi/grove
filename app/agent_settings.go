@@ -135,13 +135,13 @@ func (a *app) agentProfileView(c *ui.Context, p agentProfile) {
 	ui.Scroll(c.Key("profile scroll")).Grow(1).Children(func() {
 		ui.Column(c).Gap(10).Padding(0, 12, 24, 0).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				tsTitle.on(ui.Text(c, p.Name)).TextColor(th.text).Grow(1)
+				tsTitle.on(ui.Text(c, "@"+p.Handle)).TextColor(th.text).Grow(1)
 				if a.settingsPrimary(c, "edit agent", "Agent settings", true).Clicked() {
 					a.editAgentProfile(p)
 					c.Invalidate()
 				}
 			})
-			tsUI.w(500).on(ui.Text(c, "@"+p.Handle)).TextColor(th.link)
+			tsUI.w(500).on(ui.Text(c, p.Name)).TextColor(th.text)
 			if p.Role != "" {
 				tsUI.on(ui.Text(c, p.Role)).TextColor(th.text2)
 			}
@@ -393,6 +393,9 @@ func (a *app) agentThreadActions(c *ui.Context, row row, r *dailyRecord) {
 	}
 	profile, _ := a.daily.agentProfileByID(r.Agent.ProfileID)
 	ui.Column(c.Key("agent thread actions")).AlignItems(ui.Start).Gap(8).Padding(8, a.gut, 24, a.gut).Children(func() {
+		if handle := a.daily.currentHandle(authorOfReply(r, shownJob)); agentHandle.MatchString(handle) {
+			tsCaption.on(ui.Text(c, "@"+handle)).TextColor(a.th.link)
+		}
 		if proposal := shownJob.Agent.Proposal; proposal != nil && proposal.Replacement != "" {
 			a.agentProposalView(c, proposal)
 		}

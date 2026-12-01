@@ -41,7 +41,7 @@ func TestDefaultAgentKeepsLegacyThreadsAndIsolatesMemoryAcrossRestart(t *testing
 	waitDefaultTurn(t, h)
 	task := s.Records[defaultTestTask]
 	_, reply := h.a.g.block(importedID("reply:" + task.Job.ID))
-	if task.Agent != nil || task.Job.Child != legacy.ID || !task.Job.Delivered || reply == nil || reply.Content != "Codex: Draft agenda" {
+	if task.Agent != nil || task.Job.Child != legacy.ID || !task.Job.Delivered || reply == nil || reply.Content != "@agent: Draft agenda" {
 		t.Fatalf("legacy task hand-off changed: %+v", task.Job)
 	}
 	oldProviderThread := task.Thread

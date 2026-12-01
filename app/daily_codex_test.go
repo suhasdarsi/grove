@@ -248,7 +248,7 @@ func TestDailyCodexRetriesWithoutRepeatingCompletedTurnAndNestsReply(t *testing.
 	first := record.Job
 	first.Delivered = false // crash after the note write, before acknowledgement
 	a.recoverDailyReplies()
-	if !first.Delivered || strings.Count(string(core.Serialize(p.doc)), "Codex: Draft agenda") != 1 {
+	if !first.Delivered || strings.Count(string(core.Serialize(p.doc)), "@agent: Draft agenda") != 1 {
 		t.Fatal("duplicate draft")
 	}
 	comment := submitTestInstruction(t, h, id, "@agent Make it shorter")
@@ -314,10 +314,10 @@ func TestDailyCancelAndDeletedParentRecovery(t *testing.T) {
 	if r.Job.Delivered || !strings.Contains(r.Job.Error, "deleted") || r.Job.Text == "" {
 		t.Fatalf("deleted result: %+v", r.Job)
 	}
-	h.a.recoverDeletedDaily(r.Job)
-	h.a.recoverDeletedDaily(r.Job)
+	h.a.recoverDeletedDaily(r)
+	h.a.recoverDeletedDaily(r)
 	day := h.a.g.page(h.a.g.dayName(todayDaily))
-	if !r.Job.Delivered || strings.Count(string(core.Serialize(day.doc)), "Recovered Codex draft: Draft agenda") != 1 {
+	if !r.Job.Delivered || strings.Count(string(core.Serialize(day.doc)), "Recovered draft from @agent: Draft agenda") != 1 {
 		t.Fatal("recovery was not idempotent")
 	}
 	if raw, _ := os.ReadFile(filepath.Join(root, "fake-starts")); string(raw) != "start\n" {

@@ -31,6 +31,7 @@ type agentThread struct {
 }
 
 type agentRun struct {
+	Handle                                                                        string `json:",omitempty"`
 	Label, Engine, Model, Mention, App, AppName, ContextVersion, Skill, ReadQuery string
 	MemoryCount                                                                   int
 	InstructionsUsed                                                              bool
@@ -275,7 +276,7 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 		prompt = pick(resume, "Continue the previous work.", "Prepare a useful next step based on the selected block.")
 	}
 	run := &agentRun{
-		Label: profile.Name, Engine: profile.Engine, Model: profile.Model, Mention: strings.TrimSpace(text),
+		Label: profile.Name, Handle: profile.Handle, Engine: profile.Engine, Model: profile.Model, Mention: strings.TrimSpace(text),
 		QueuedAt: time.Now(), App: appKey, AppName: appName,
 		ContextVersion: context.Version, Skill: context.Skill, ReadQuery: context.ReadQuery, MemoryCount: context.Memory, InstructionsUsed: context.Instructions,
 	}

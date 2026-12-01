@@ -76,8 +76,8 @@ func TestNamedAgentsOutlineThreadsSurviveReopen(t *testing.T) {
 	disk := core.ParseBytes(file)
 	note := disk.At([]int{0})
 	for _, want := range []struct{ mention, reply string }{
-		{"@EDITOR Draft an opening", "Editor: thread-1"},
-		{"@research Summarize the note", "Research: thread-2"},
+		{"@EDITOR Draft an opening", "@editor: thread-1"},
+		{"@research Summarize the note", "@research: thread-2"},
 	} {
 		var finished, replied bool
 		for _, block := range note.Children {
