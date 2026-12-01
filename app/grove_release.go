@@ -101,11 +101,15 @@ func (g groveTools) fetchGroveMain(ctx context.Context, source string) error {
 }
 
 func (g groveTools) outgoingChanges(ctx context.Context, source, origin, head string) ([]groveOutgoingChange, error) {
-	out, err := g.git(ctx, source, "log", "--format=%H%x00%s%x00%cI", origin+".."+head, "--")
+	// Merges only bring in GitHub's version; they are not changes he made.
+	out, err := g.git(ctx, source, "log", "--no-merges", "--format=%H%x00%s%x00%cI", origin+".."+head, "--")
 	if err != nil {
 		return nil, errors.New("Couldn’t list the changes waiting to publish.")
 	}
 	var changes []groveOutgoingChange
+	if out == "" {
+		return nil, errors.New("Nothing new to publish.")
+	}
 	for line := range strings.SplitSeq(out, "\n") {
 		fields := strings.Split(line, "\x00")
 		if len(fields) != 3 || !gitObjectID(fields[0]) {
@@ -159,6 +163,15 @@ func (g groveTools) planRelease(ctx context.Context, source string) (*groveRelea
 		return nil, errors.New("Grove’s code folder isn’t on the main version of Grove’s code, so it can’t publish.")
 	}
 	if err := g.fetchGroveMain(ctx, source); err != nil {
+		return nil, err
+	}
+	// Bring GitHub's newer version in first, so publishing goes out on top
+	// of it. Only a clash with a saved change still stops here.
+	if head, err = g.catchUp(ctx, source, head); err != nil {
+		var clash *groveCatchUpClash
+		if errors.As(err, &clash) {
+			return nil, &groveFailure{Kind: groveRemoteAhead, Message: clash.Error()}
+		}
 		return nil, err
 	}
 	origin, err := g.git(ctx, source, "rev-parse", "--verify", "refs/remotes/origin/main")

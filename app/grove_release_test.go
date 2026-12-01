@@ -22,6 +22,8 @@ type groveReleaseFixture struct {
 	assets                                           []string
 	draft, corrupt                                   bool
 	fail, authFail                                   string
+	fetches                                          int
+	fetchFail                                        bool
 }
 
 func newGroveReleaseFixture(t *testing.T) *groveReleaseFixture {
@@ -66,6 +68,10 @@ func (f *groveReleaseFixture) command(ctx context.Context, dir string, env []str
 		}
 		switch a[0] {
 		case "fetch":
+			f.fetches++
+			if f.fetchFail {
+				return "", errors.New("fatal: unable to access: Could not resolve host: github.com")
+			}
 			return runGroveCommand(ctx, dir, env, name, "update-ref", "refs/remotes/origin/main", f.remoteMain)
 		case "ls-remote":
 			out := f.remoteMain + "\trefs/heads/main"

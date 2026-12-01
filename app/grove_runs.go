@@ -225,15 +225,15 @@ func (a *app) handoffToGrove(r *dailyRecord, publish bool) bool {
 func (a *app) prepareGrove(r *dailyRecord) {
 	j := r.Job
 	tools, selected, graph, daily := a.sourceTools(), a.prefs.GroveSource, a.dir, a.groveDailyDir()
+	publish := j.Grove.Publish
 	line := ""
-	if selected == "" {
+	if selected == "" || !publish {
 		line = "Getting Grove’s code from GitHub…"
 	}
 	if j.Grove.Forwarded {
 		line = strings.TrimSpace("Passed to Grove’s own agent. " + line)
 	}
 	a.groveJobState(j, grovePreparing, line)
-	publish := j.Grove.Publish
 	var ownerBase string
 	if owner := a.daily.unfinishedGroveIn(selected); owner != nil {
 		ownerBase = owner.Grove.Base
@@ -254,7 +254,8 @@ func (a *app) prepareGrove(r *dailyRecord) {
 			plan, err := tools.planRelease(ctx, folder)
 			return groveResult{folder: folder, release: plan, err: err}
 		}
-		head, err := tools.cleanHead(ctx, folder)
+		// Catch up with GitHub only when no unfinished change owns the folder.
+		head, err := tools.changeStart(ctx, folder, ownerBase == "")
 		return groveResult{folder: folder, base: head, err: err}
 	}, func(result groveResult) {
 		if result.folder != "" && a.prefs.GroveSource != result.folder {

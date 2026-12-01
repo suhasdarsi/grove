@@ -273,7 +273,7 @@ func (a *app) groveFailure(c *ui.Context, j *dailyJob) {
 		case groveReleaseLeft:
 			tryAgain("Make the release")
 		case groveNotSignedIn, groveGoMissing, groveGHMissing,
-			groveNoPermission, groveOffline, grovePushUnknown, groveLocalFailure, "":
+			groveNoPermission, groveOffline, grovePushUnknown, groveLocalFailure, groveRemoteAhead, "":
 			tryAgain("Try again")
 		}
 	})

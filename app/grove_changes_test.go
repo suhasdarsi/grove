@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -25,6 +26,9 @@ func TestGroveRetriesTheSameChangesWithDiagnostics(t *testing.T) {
 			fail := kind == "checked"
 			a.prefs.GroveSource = dir
 			a.groveTools = &groveTools{command: func(ctx context.Context, dir string, env []string, name string, args ...string) (string, error) {
+				if name == "git" && slices.Contains(args, "fetch") {
+					return "", errors.New("offline fixture") // no network in tests
+				}
 				if name == "go" {
 					if fail {
 						fail = false

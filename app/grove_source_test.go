@@ -70,6 +70,10 @@ func TestGroveSourceHandoffClonesAndCommitsOnOriginalBlock(t *testing.T) {
 					}
 					seen = append(seen, "clone")
 					return "", fixtureGrove(args[len(args)-1])
+				case name == "git" && slices.Contains(args, "fetch"):
+					// Offline: the change run still goes ahead on the code here.
+					seen = append(seen, "fetch")
+					return "", errors.New("fatal: unable to access: Could not resolve host: github.com")
 				case name == "go":
 					if !headlessFixture(env) {
 						return "", errors.New("unsafe headless environment")
@@ -92,7 +96,7 @@ func TestGroveSourceHandoffClonesAndCommitsOnOriginalBlock(t *testing.T) {
 			finishFakeDaily(t, h)
 			waitGroveFixture(t, h, func() bool { return job.Delivered })
 			if job.State != "Ready" || !gitObjectID(job.Grove.Commit) || !strings.Contains(job.Text, "Saved in Grove’s code") ||
-				!slices.Equal(seen, []string{"clone", "vet", "test"}) || loadSettings(a.settingsFile).GroveSource != job.Agent.Project {
+				!slices.Equal(seen, []string{"clone", "fetch", "vet", "test"}) || loadSettings(a.settingsFile).GroveSource != job.Agent.Project {
 				t.Fatalf("unexpected Grove result: %+v, %+v, %v", job, job.Grove, seen)
 			}
 			_, reply := a.g.block(importedID("reply:" + job.ID))
