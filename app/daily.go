@@ -46,6 +46,7 @@ type dailyTask struct {
 type dailyRecord struct {
 	Hash, Dismissed, Started, Thread string
 	SuggestionText                   string
+	TaskAgentContext                 string `json:",omitempty"`
 	Replies                          map[string]bool
 	Submitted                        map[string]bool
 	Plans                            map[string]dailyPlan
@@ -58,6 +59,7 @@ type dailyJob struct {
 	ID, Parent, Child, Input, State, Text, Error string
 	Planning, ReviewRequired, SourceReview       bool
 	Agent                                        *agentRun `json:",omitempty"`
+	TaskAgent                                    *agentRun `json:",omitempty"`
 }
 
 type dailyDisk struct {
@@ -327,9 +329,16 @@ func classifyTask(title string, imported bool) (group, plan string) {
 }
 
 func taskContext(b *core.Block) string {
+	return taskContextExcept(b, nil)
+}
+
+func taskContextExcept(b *core.Block, skip func(*core.Block) bool) string {
 	var out strings.Builder
 	var add func(*core.Block, int)
 	add = func(b *core.Block, depth int) {
+		if depth != 0 && skip != nil && skip(b) {
+			return
+		}
 		if out.Len() >= 16000 || depth > 12 || strings.HasPrefix(b.Content, "Grove suggestion: ") || strings.HasPrefix(b.Content, "Codex: ") || strings.HasPrefix(b.Content, "Grove status: ") {
 			return
 		}

@@ -54,6 +54,9 @@ func (a *app) agentNote(profile agentProfile) (*pageState, error) {
 }
 
 func (a *app) markAgentNoteInitialized(id string) {
+	if id == defaultAgentID {
+		return // The built-in has no named profile to update.
+	}
 	p := a.daily.Agents[id]
 	if p.NoteInitialized {
 		return
@@ -234,9 +237,37 @@ func memoryRequest(text string) (action, input string, ok bool) {
 	return "", "", false
 }
 
+func (a *app) submitAgentMemory(row row, text, prompt string, profile agentProfile) bool {
+	action, input, explicit := memoryRequest(prompt)
+	if !explicit {
+		return false
+	}
+	if profile.MemoryDisabled {
+		a.notice = "Saving memory is disabled for this agent."
+		return true
+	}
+	source := a.blockID(acItem{p: row.p, b: row.b})
+	if source == "" {
+		return true
+	}
+	a.daily.input.typed = false
+	a.daily.action = func() {
+		page, current := a.g.block(source)
+		if current == nil || strings.TrimSpace(current.Content) != strings.TrimSpace(text) {
+			return
+		}
+		if err := a.dailySave(page); err != nil {
+			a.notice = "Could not save the source note before writing memory."
+			return
+		}
+		a.recordAgentMemory(profile, source, action, input)
+	}
+	return true
+}
+
 func (a *app) recordAgentMemory(profile agentProfile, source, action, input string) {
 	s := a.daily
-	current, found := s.Agents[profile.ID]
+	current, found := s.agentProfileByID(profile.ID)
 	if !found || current.Archived || current.MemoryDisabled {
 		a.notice = "Saving memory is disabled for this agent."
 		return
@@ -352,8 +383,12 @@ func (a *app) agentNoteHeader(c *ui.Context, profile agentProfile) {
 		tsUI.w(500).on(ui.Text(c, "@"+profile.Handle)).TextColor(a.th.link)
 		tsCaption.on(ui.Text(c, profile.Role)).TextColor(a.th.text2).Grow(1)
 		if a.threadSecondary(c, "Agent settings").Clicked() {
-			a.navigate(place{agents: true, agentID: profile.ID})
-			a.editAgentProfile(profile)
+			if profile.ID == defaultAgentID {
+				a.openAgentTab("Agent")
+			} else {
+				a.navigate(place{agents: true, agentID: profile.ID})
+				a.editAgentProfile(profile)
+			}
 			c.Invalidate()
 		}
 	})
@@ -362,7 +397,7 @@ func (a *app) agentNoteHeader(c *ui.Context, profile agentProfile) {
 
 func (a *app) agentOutlineRow(c *ui.Context, row row, chosen bool) {
 	if a.daily != nil {
-		if profile, ok := a.daily.Agents[agentNoteID(row.p)]; ok && property(row.b, "agent-section") == "threads" && !row.title {
+		if profile, ok := a.daily.agentProfileByID(agentNoteID(row.p)); ok && property(row.b, "agent-section") == "threads" && !row.title {
 			ui.Column(c.Key("agent threads")).Padding(8, a.gut).Gap(4).Children(func() {
 				tsH2.on(ui.Text(c, "Threads")).TextColor(a.th.text)
 				tsCaption.on(ui.Text(c, "Updated by Grove")).TextColor(a.th.text2)
@@ -383,7 +418,7 @@ func (a *app) agentOutlineRow(c *ui.Context, row row, chosen bool) {
 			text += fmt.Sprintf(" · %d entries not loaded", remaining)
 			color = a.th.canceledText
 		}
-		tsCaption.on(ui.Text(c, text)).TextColor(color).Padding(0, a.gut, 6, a.gut)
+		tsCaption.on(ui.Text(c, text)).TextColor(color).Padding(0, a.gut, 6, a.gut+float32(row.depth+1)*24)
 	}
 	if receipt, ok := a.daily.MemoryReceipts[row.b.ID]; ok {
 		a.agentMemoryReceiptView(c, row, receipt)
@@ -392,7 +427,7 @@ func (a *app) agentOutlineRow(c *ui.Context, row row, chosen bool) {
 
 func (a *app) agentMemoryReceiptView(c *ui.Context, row row, receipt agentMemoryReceipt) {
 	s := a.daily
-	profile, ok := s.Agents[receipt.Profile]
+	profile, ok := s.agentProfileByID(receipt.Profile)
 	if !ok {
 		return
 	}

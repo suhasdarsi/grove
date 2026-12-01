@@ -1,6 +1,6 @@
 # Agents in Grove
 
-Create or open a named agent from **Agents**. Its typed note contains editable Instructions, Memory, and Skills, plus a live list of its threads. **Agent settings** holds the role, provider, model, assigned apps, and permissions. Existing profiles create their agent note on first use. Grove keeps the stable profile ID and existing threads. A handle change keeps the old handle as an alias.
+Create or open a named agent from **Agents**. Its typed note contains editable Instructions, Memory, and Skills, plus a live list of its threads. **Agent settings** holds the role, provider, model, assigned apps, and permissions. The built-in `@agent` has its own note and can still handle tasks directly. Today’s automatic review and planning use their existing context. Existing profiles create their agent note on first use. Grove keeps the stable profile ID and existing threads. A handle change keeps the old handle as an alias.
 
 ### From a note
 

@@ -50,7 +50,7 @@ func (a *app) agentsView(c *ui.Context) {
 				TextColor(th.text).PlaceholderColor(th.text2).Grow(1)
 		})
 		query := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(a.agentQuery), "@")))
-		profiles := append([]agentProfile{{Handle: "agent", Role: "Default for task hand-offs"}}, s.agentProfiles()...)
+		profiles := append([]agentProfile{defaultAgent()}, s.agentProfiles()...)
 		profiles = slices.DeleteFunc(profiles, func(p agentProfile) bool {
 			return !strings.Contains(strings.ToLower(p.Handle+" "+p.Name+" "+p.Role), query)
 		})
@@ -71,7 +71,7 @@ func (a *app) agentsView(c *ui.Context) {
 func (a *app) agentDirectoryRow(c *ui.Context, p agentProfile) {
 	th := a.th
 	status := a.agentProviderStatus(p)
-	if p.ID == "" {
+	if p.ID == defaultAgentID {
 		status = "Built in"
 	} else if p.Archived {
 		status = "Archived"
@@ -92,13 +92,9 @@ func (a *app) agentDirectoryRow(c *ui.Context, p agentProfile) {
 			tsCaption.on(ui.Text(c, status)).TextColor(th.text2).SingleLine()
 		})
 		if open.Clicked() || open.Shortcut(0, ui.KeyEnter) {
-			if p.ID == "" {
-				a.openAgentTab("Agent")
-			} else {
-				a.openAgentNote(p, false)
-			}
+			a.openAgentNote(p, false)
 		}
-		if p.ID != "" {
+		if p.ID != defaultAgentID {
 			label := "Edit settings for @" + p.Handle
 			edit := a.iconButton(c, "configure", "settings", label, true).Tooltip(label).Focusable()
 			if edit.Clicked() || edit.Shortcut(0, ui.KeyEnter) {
@@ -162,26 +158,35 @@ func (a *app) agentProfileView(c *ui.Context, p agentProfile) {
 func (a *app) agentThreadList(c *ui.Context, p agentProfile) {
 	var threads []*dailyRecord
 	for _, r := range a.daily.Records {
-		if r.Agent != nil && r.Agent.ProfileID == p.ID {
+		legacy := r.Agent == nil && r.Job != nil && r.Job.Child != ""
+		if legacy && p.ID == defaultAgentID || r.Agent != nil && r.Agent.ProfileID == p.ID {
 			threads = append(threads, r)
 		}
 	}
 	slices.SortFunc(threads, func(x, y *dailyRecord) int {
-		if byTime := y.Job.Agent.QueuedAt.Compare(x.Job.Agent.QueuedAt); byTime != 0 {
-			return byTime
+		if x.Agent != nil && y.Agent != nil {
+			if byTime := y.Job.Agent.QueuedAt.Compare(x.Job.Agent.QueuedAt); byTime != 0 {
+				return byTime
+			}
+		} else if (x.Agent == nil) != (y.Agent == nil) {
+			return pick(x.Agent != nil, -1, 1)
 		}
-		return cmp.Compare(x.Agent.ID, y.Agent.ID)
+		return cmp.Compare(x.key(), y.key())
 	})
 	if len(threads) == 0 {
 		tsUI.on(ui.Text(c, "No threads yet. Type @"+p.Handle+" in a child block and press Enter.")).TextColor(a.th.text2)
 	}
 	for _, thread := range threads {
-		first := thread.Job
-		if len(thread.Agent.History) > 0 {
-			first = thread.Agent.History[0]
+		target := thread.Job.Parent
+		if thread.Agent != nil {
+			first := thread.Job
+			if len(thread.Agent.History) > 0 {
+				first = thread.Agent.History[0]
+			}
+			target = first.Child
 		}
-		page, block := a.g.block(first.Child)
-		ui.Row(c.Key(thread.Agent.ID)).Height(34).Gap(8).AlignItems(ui.Center).Children(func() {
+		page, block := a.g.block(target)
+		ui.Row(c.Key(thread.key())).Height(34).Gap(8).AlignItems(ui.Center).Children(func() {
 			title := "Original note unavailable"
 			if block != nil {
 				title = page.name + " · " + firstLine(block.Content)
@@ -189,7 +194,7 @@ func (a *app) agentThreadList(c *ui.Context, p agentProfile) {
 			tsUI.on(ui.Text(c, title)).TextColor(a.th.text).SingleLine().Grow(1).Shrink(1)
 			tsCaption.on(ui.Text(c, a.agentVisibleState(thread.Job))).TextColor(a.th.text2).SingleLine()
 			if a.settingsPrimary(c, "open original", "Open in note", block != nil).Clicked() {
-				a.focusDaily(first.Child)
+				a.focusDaily(target)
 			}
 		})
 	}
@@ -233,8 +238,8 @@ func (a *app) agentForm(c *ui.Context) {
 			}
 		default:
 			tsCaption.on(ui.Text(c, "Instructions and memory are editable on the agent note.")).TextColor(th.text2)
-			if a.threadSecondary(c, "Open memory").Clicked() {
-				a.openAgentNote(*draft, true)
+			if a.threadSecondary(c, "Open agent note").Clicked() {
+				a.openAgentNote(*draft, false)
 			}
 		}
 	}
@@ -386,7 +391,7 @@ func (a *app) agentThreadActions(c *ui.Context, row row, r *dailyRecord) {
 			break
 		}
 	}
-	profile := a.daily.Agents[r.Agent.ProfileID]
+	profile, _ := a.daily.agentProfileByID(r.Agent.ProfileID)
 	ui.Column(c.Key("agent thread actions")).AlignItems(ui.Start).Gap(8).Padding(8, a.gut, 24, a.gut).Children(func() {
 		if proposal := shownJob.Agent.Proposal; proposal != nil && proposal.Replacement != "" {
 			a.agentProposalView(c, proposal)

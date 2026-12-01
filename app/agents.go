@@ -46,7 +46,24 @@ type agentNoteChange struct {
 
 var agentHandle = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 
+const defaultAgentID = "grove-default-agent"
+
+func defaultAgent() agentProfile {
+	return agentProfile{ID: defaultAgentID, Handle: "agent", Name: "Default agent", Role: "Default for task hand-offs", Engine: codexAgent}
+}
+
+func (s *dailyState) agentProfileByID(id string) (agentProfile, bool) {
+	if id == defaultAgentID {
+		return defaultAgent(), true
+	}
+	p, ok := s.Agents[id]
+	return p, ok
+}
+
 func (s *dailyState) agentByHandle(handle string) (agentProfile, bool) {
+	if handle == "agent" {
+		return defaultAgent(), true
+	}
 	for _, p := range s.Agents {
 		if strings.EqualFold(p.Handle, handle) || slices.Contains(p.Aliases, strings.ToLower(handle)) {
 			return p, true
@@ -171,44 +188,24 @@ func (s *dailyState) agentThreadAt(childID string) *dailyRecord {
 	return nil
 }
 
-func (a *app) submitNamedAgent(row row, text string) {
+func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfile) {
 	s := a.daily
-	handle, prompt := namedAgentMention(text)
-	profile, ok := s.agentByHandle(handle)
-	if !ok || row.b.Pre || row.parent.Pre {
+	if row.b.Pre || row.parent.Pre {
 		return
 	}
 	if profile.Archived {
 		a.notice = "That agent is archived."
 		return
 	}
-	if before, _ := namedAgentMention(s.input.before); before != "" {
+	_, wasDefault := agentInstruction(s.input.before)
+	if before, _ := namedAgentMention(s.input.before); before != "" || wasDefault {
 		return // A saved mention stays inert when edited; a new child starts a turn.
 	}
 	if row.b.ID != "" && s.agentThreadAt(row.b.ID) != nil {
 		a.notice = "Use a new child block for another agent message."
 		return
 	}
-	if action, input, explicit := memoryRequest(prompt); explicit {
-		if profile.MemoryDisabled {
-			a.notice = "Saving memory is disabled for this agent."
-			return
-		}
-		source := a.blockID(acItem{p: row.p, b: row.b})
-		if source != "" {
-			s.input.typed = false
-			s.action = func() {
-				page, current := a.g.block(source)
-				if current == nil || strings.TrimSpace(current.Content) != strings.TrimSpace(text) {
-					return
-				}
-				if err := a.dailySave(page); err != nil {
-					a.notice = "Could not save the source note before writing memory."
-					return
-				}
-				a.recordAgentMemory(profile, source, action, input)
-			}
-		}
+	if a.submitAgentMemory(row, text, prompt, profile) {
 		return
 	}
 	prompt, resume := agentCommand(prompt, "+")
@@ -352,7 +349,7 @@ type agentProvider interface {
 func (s *dailyState) jobProvider(r *dailyRecord, j *dailyJob) (agentProvider, error) {
 	var appInput func(context.Context) (string, error)
 	if j.Agent != nil && j.Agent.App != "" {
-		profile := s.Agents[r.Agent.ProfileID]
+		profile, _ := s.agentProfileByID(r.Agent.ProfileID)
 		source, err := s.agentAppByKey(profile, j.Agent.App)
 		if err != nil {
 			return nil, err

@@ -164,6 +164,11 @@ func (a *app) dailySettings(c *ui.Context) {
 		}
 		c.Invalidate()
 	}
+	if a.settingsSegment(c, "Open agent note", false, 0).Clicked() {
+		a.settingsOpen = false
+		a.openAgentNote(defaultAgent(), false)
+		c.Invalidate()
+	}
 	if a.settingsSegment(c, "Manage named agents", false, 0).Clicked() {
 		a.settingsOpen = false
 		a.navigate(place{agents: true})
@@ -219,8 +224,19 @@ func (a *app) startDaily(id, text, childID string) {
 		a.notice = "Could not save the source task before starting Codex."
 		return
 	}
+	context, prompt, err := a.agentContext(defaultAgent(), prompt)
+	if err != nil {
+		a.notice = err.Error()
+		return
+	}
 	task := taskContext(b)
 	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(task)))
+	if len(s.MemoryReceipts) != 0 {
+		task = taskContextExcept(b, func(child *core.Block) bool {
+			_, remembered := s.MemoryReceipts[child.ID]
+			return remembered
+		})
+	}
 	instruction := "User instruction: " + trimRunes(prompt, 4000)
 	if prompt == "" {
 		instruction = "User instruction: prepare the task's next step from the context."
@@ -234,6 +250,11 @@ func (a *app) startDaily(id, text, childID string) {
 	j := &dailyJob{
 		ID: newUUID(), Parent: id, Child: childID, Input: instruction + "\n\nTask context:\n" + task,
 		ReviewRequired: actionNeedsReview(prompt) || actionNeedsReview(taskTitle(b)),
+	}
+	if context.Instructions || context.Memory != 0 || context.Skill != "" {
+		j.Input += "\n\nDefault agent guidance:\n" + context.Text
+		j.TaskAgent = &agentRun{ContextVersion: context.Version, InstructionsUsed: context.Instructions,
+			MemoryCount: context.Memory, Skill: context.Skill}
 	}
 	oldJob, oldStarted := r.Job, r.Started
 	r.Job, r.Started = j, hash
@@ -253,6 +274,13 @@ func (a *app) startDaily(id, text, childID string) {
 		r.Job, r.Started = oldJob, oldStarted
 		a.notice = err.Error()
 	}
+}
+
+func taskAgentContext(j *dailyJob) string {
+	if j.TaskAgent != nil {
+		return j.TaskAgent.ContextVersion
+	}
+	return ""
 }
 
 func (a *app) launchDaily(r *dailyRecord) error {
@@ -282,6 +310,9 @@ func (a *app) launchDaily(r *dailyRecord) error {
 		pick(r.Agent.ProviderEngine == "", codexAgent, r.Agent.ProviderEngine) != j.Agent.Engine) {
 		thread = ""
 	}
+	if r.Agent == nil && r.TaskAgentContext != taskAgentContext(j) {
+		thread = ""
+	}
 	go func() { ch <- provider.run(ctx, job, thread, checkpoint) }()
 	return nil
 }
@@ -296,6 +327,8 @@ func (a *app) finishDaily(result codexResult) {
 		r.Thread = result.Thread
 		if r.Agent != nil {
 			r.Agent.ProviderScope, r.Agent.ProviderEngine, r.Agent.ProviderContext = j.Agent.App, j.Agent.Engine, j.Agent.ContextVersion
+		} else {
+			r.TaskAgentContext = taskAgentContext(j)
 		}
 	}
 	if result.Err != nil {
@@ -401,7 +434,7 @@ func (a *app) deliverDaily(j *dailyJob) {
 		a.dailyEdit(p)
 	}
 	j.Error = ""
-	if j.Agent != nil {
+	if j.Agent != nil || j.TaskAgent != nil {
 		a.updateDailyInstructionStatus(j)
 	}
 	if err := a.dailySave(p); err != nil {

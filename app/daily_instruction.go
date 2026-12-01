@@ -46,11 +46,25 @@ func (a *app) submitDailyInstruction(r row, text string) {
 	if strings.TrimSpace(s.input.before) == strings.TrimSpace(text) {
 		return
 	}
-	if _, legacy := agentInstruction(text); !legacy {
-		a.submitNamedAgent(r, text)
+	prompt, builtIn := agentInstruction(text)
+	if !builtIn {
+		handle, prompt := namedAgentMention(text)
+		if profile, ok := s.agentByHandle(handle); ok {
+			a.submitNamedAgent(r, text, prompt, profile)
+		}
+		return
+	}
+	profile := defaultAgent()
+	if _, _, isMemory := memoryRequest(prompt); isMemory {
+		if _, old := agentInstruction(s.input.before); !old && !r.b.Pre && !r.parent.Pre {
+			a.submitAgentMemory(r, text, prompt, profile)
+		}
 		return
 	}
 	if !taskOpen(r.parent) {
+		if marker(r.parent.Content) == "" {
+			a.submitNamedAgent(r, text, prompt, profile)
+		}
 		return
 	}
 	if _, wasMention := agentInstruction(s.input.before); wasMention {
@@ -129,21 +143,25 @@ func (a *app) agentVisibleState(j *dailyJob) string {
 }
 
 func agentStatusDetails(j *dailyJob) string {
-	if j.Agent == nil || j.Text == "" {
+	run := j.Agent
+	if run == nil {
+		run = j.TaskAgent
+	}
+	if run == nil || j.Text == "" {
 		return ""
 	}
 	var used []string
-	if j.Agent.InstructionsUsed {
+	if run.InstructionsUsed {
 		used = append(used, "Instructions")
 	}
-	if j.Agent.MemoryCount != 0 {
-		used = append(used, fmt.Sprintf("Memory (%d)", j.Agent.MemoryCount))
+	if run.MemoryCount != 0 {
+		used = append(used, fmt.Sprintf("Memory (%d)", run.MemoryCount))
 	}
-	if j.Agent.Skill != "" {
-		used = append(used, "Skill: "+j.Agent.Skill)
+	if run.Skill != "" {
+		used = append(used, "Skill: "+run.Skill)
 	}
-	if j.Agent.AppName != "" {
-		used = append(used, "App: "+j.Agent.AppName)
+	if run.AppName != "" {
+		used = append(used, "App: "+run.AppName)
 	}
 	if len(used) == 0 {
 		return ""

@@ -198,7 +198,7 @@ func (a *app) header(c *ui.Context) {
 		}
 		profile, typedAgent := agentProfile{}, false
 		if a.daily != nil {
-			profile, typedAgent = a.daily.Agents[agentNoteID(a.shown)]
+			profile, typedAgent = a.daily.agentProfileByID(agentNoteID(a.shown))
 		}
 		switch {
 		case typedAgent:
@@ -672,7 +672,15 @@ func (a *app) propRow(c *ui.Context, p *pageState, b *core.Block, i int, kv [2]s
 	}
 	ui.Row(c).Gap(8).Children(func() {
 		tsUI.on(ui.Text(c, kv[0])).TextColor(a.th.text2)
-		v, _, clicked := a.linkText(c, "value", occurrence(propID{b, i}, projected), propRuns(kv[1], a.th, a.g.resolve, a.g.supertagName), tsUI.size, tsUI.lh())
+		runs := propRuns(kv[1], a.th, a.g.resolve, a.g.supertagName)
+		if kv[0] == "remembered-from" && agentNoteID(p) != "" {
+			for i := range runs {
+				if runs[i].kind == tokBlockRef {
+					runs[i].span.Color, runs[i].span.Underline = a.th.link, true
+				}
+			}
+		}
+		v, _, clicked := a.linkText(c, "value", occurrence(propID{b, i}, projected), runs, tsUI.size, tsUI.lh())
 		v.Grow(1)
 		if clicked && !projected {
 			a.editProp(p, b, i, kv)
@@ -961,9 +969,7 @@ func (a *app) noteRuns(b *core.Block) []run {
 	}
 	mention := runs[0]
 	mention.span.Text, mention.span.Color, mention.span.Weight, mention.src1 = raw[:width], a.th.link, 500, width
-	if registered {
-		mention.kind, mention.target = tokAgent, handle
-	}
+	mention.kind, mention.target = tokAgent, handle
 	if len(raw) == width {
 		runs[0] = mention
 		return runs
