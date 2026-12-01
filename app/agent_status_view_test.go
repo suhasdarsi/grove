@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"grove/core"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // An agent turn reads as the handle and the words: no "To"/"Reply"
@@ -62,5 +64,41 @@ func TestAgentStatusRunsKeepErrorsAndMoveUsedToTooltip(t *testing.T) {
 		a.quietStatus(&core.Block{Content: "Grove status: Ready — failed to save"}) ||
 		a.quietStatus(&core.Block{Content: "Grove status: Edit applied"}) {
 		t.Fatal("only a clean Ready status is left out")
+	}
+}
+
+// Enter that sends a mention keeps the caret in it, so the reply does not
+// land above a leftover empty bullet. A second Enter adds a block as usual.
+func TestSendingAMentionLeavesNoEmptyBullet(t *testing.T) {
+	h := dailyHarness(t, map[string]string{"pages/p.md": "- TODO Draft the agenda\n  due:: 2026-12-01\n"})
+	fakeCodex(t, h)
+	h.tt.Frame()
+	s := h.a.daily
+	id := s.items[0].ID
+	request := submitTestInstruction(t, h, id, "@agent Outline the agenda")
+	_, task := h.a.g.block(id)
+	empty := func() int {
+		n := 0
+		for _, b := range append(append([]*core.Block{}, task.Children...), request.Children...) {
+			if b.Content == "" {
+				n++
+			}
+		}
+		return n
+	}
+	if empty() != 0 || h.a.editing != request {
+		t.Fatalf("send split the request: %d empty blocks", empty())
+	}
+	finishFakeDaily(t, h)
+	h.tt.Frame()
+	if empty() != 0 {
+		t.Fatal("an empty bullet was left beside the reply")
+	}
+	h.a.edit(request, runeLen(request.Content))
+	h.tt.Frame()
+	h.tt.Key(0, ui.KeyEnter)
+	h.tt.Frame()
+	if empty() != 1 {
+		t.Fatalf("a second Enter did not add a block: %d empty", empty())
 	}
 }

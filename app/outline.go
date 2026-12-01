@@ -1153,7 +1153,17 @@ func (a *app) onKey(k ui.TextKey) bool {
 			if a.addAgentItem(r) {
 				return true
 			}
-			a.submitAgentMention(r, text, false)
+			// A sent mention keeps the caret: the reply lands under it, and
+			// a split here would leave an empty bullet below the reply.
+			if a.daily == nil {
+				a.submitAgentMention(r, text, false)
+			} else {
+				_, was := a.daily.mentionSubmission(b.ID)
+				a.submitAgentMention(r, text, false)
+				if _, sent := a.daily.mentionSubmission(b.ID); sent && !was {
+					return true
+				}
+			}
 		}
 		return a.enter(r, caret)
 	case k.Key == ui.KeyEnter && k.Mods == cmd:
