@@ -267,6 +267,9 @@ func validDate(day string) bool {
 }
 
 func taskOpen(b *core.Block) bool {
+	if property(b, objectiveProperty) == objectiveDone {
+		return false
+	}
 	switch marker(b.Content) {
 	case "TODO", "DOING", "NOW", "LATER", "WAITING":
 		return true

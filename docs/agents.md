@@ -24,6 +24,22 @@ The agent's result appears as one child block. Add another mention beneath
 that result to continue with the same agent, or start a new feature in a
 sibling block. Use **More → Unlink code checkout** to revoke the folder.
 
+### Complete and reopen an objective
+
+Sending an agent mention adds a checkbox to its parent block. Mentions
+inside that objective share its checkbox. Click the checkbox when satisfied
+with the work. Grove moves the objective to the bottom of its outline,
+leaves a short result and a link, and moves the full branch to a work note.
+Existing block links still point to the original content.
+
+Open the work note by clicking the checked box or its link. Send another
+mention in the work note, or click its checkbox, to reopen the source
+objective. Every round uses the same work note.
+
+For a linked checkout, you can explicitly delegate completion with a final
+sentence such as “Mark this done if `go test ./app` passes.” Grove checks the
+recorded command and exit status in that checkout.
+
 ### Agent Supertags
 
 The agent note shows three independently collapsible queries such as `#memories | Agent = @editor`. The same queries work in any outline. Use `#projects | Status = Active` for a single-word tag or `#[[Reading list]] | Author = [[Asha]]` for a multiword tag. Equality uses the whole field value, ignoring case and surrounding space.

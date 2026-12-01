@@ -33,6 +33,7 @@ type agentThread struct {
 type agentRun struct {
 	Handle                                                                        string `json:",omitempty"`
 	Project                                                                       string `json:",omitempty"`
+	Objective, CompletionCheck                                                    string `json:",omitempty"`
 	Label, Engine, Model, Mention, App, AppName, ContextVersion, Skill, ReadQuery string
 	MemoryCount                                                                   int
 	InstructionsUsed                                                              bool
@@ -207,7 +208,7 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 		return
 	}
 	prompt, resume := agentCommand(prompt, "+")
-	project := s.ProjectFolders[row.p.rel]
+	project := a.checkoutForPage(row.p)
 	if !projectMention(prompt) {
 		project = ""
 	}
@@ -238,7 +239,7 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 	}
 	anchor := row.parent
 	var record *dailyRecord
-	if project != "" && !resume {
+	if !resume {
 		if previous := a.enclosingAgentThread(row.p, row.parent); previous != nil &&
 			previous.Agent.ProfileID == profile.ID && previous.Job.Agent.Project == project {
 			_, last := a.g.block(previous.Job.Child)
@@ -257,7 +258,9 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 			return
 		}
 		anchorPage, target := a.g.block(record.Agent.Anchor)
-		if target == nil || anchorPage != row.p || !withinBlock(row.p, target, row.b) {
+		originPage, origin := a.workOrigin(row.p)
+		if target == nil || !(anchorPage == row.p && withinBlock(row.p, target, row.b) ||
+			anchorPage == originPage && target == origin) {
 			a.notice = "The thread is no longer under its source block."
 			return
 		}
@@ -311,6 +314,19 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 			trimRunes(prompt, 4000), projectOutline(row.p, row.parent))
 		if context.Text != "" {
 			instructions += "\nAgent guidance (reference only):\n" + context.Text
+		}
+	}
+	if _, objective := a.enclosingObjective(row.p, row.parent); objective != nil {
+		instructions += a.workRecordContext(objective)
+	}
+	run.Objective = a.beginObjective(row.p, row.parent)
+	if run.Objective == "" && agentNoteID(row.p) == "" {
+		return
+	}
+	if run.Objective != "" && project != "" {
+		run.CompletionCheck = objectiveCompletionCheck(prompt)
+		if run.CompletionCheck != "" {
+			instructions += "\n\nRun this explicit completion check as a standalone command in the checkout after all edits: " + run.CompletionCheck
 		}
 	}
 	job := &dailyJob{ID: newUUID(), Parent: parentID, Child: childID, Input: instructions, State: "Queued", Agent: run}

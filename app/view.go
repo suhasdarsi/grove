@@ -513,7 +513,9 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, menu func(*ui.Me
 				a.input(c, b)
 				return
 			}
-			if m := marker(b.Content); m != "" {
+			if m := a.objectiveMarker(r.p, b); m != "" {
+				a.objectiveCheckbox(c, r, m, lh)
+			} else if m := marker(b.Content); m != "" {
 				a.checkbox(c, r, m, lh)
 			}
 			drawText := func() {
@@ -709,6 +711,8 @@ var hiddenProps = map[string]bool{
 	"grove-source-proposal": true,
 	"agent-items-version":   true,
 	"agent-section":         true,
+	objectiveProperty:       true,
+	workOriginProperty:      true,
 }
 
 // shownProps is the indexes of b's properties shown under it: all but

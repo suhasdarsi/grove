@@ -26,6 +26,7 @@ type codexBridge struct {
 type codexResult struct {
 	Thread, Turn, Text, State string
 	Err                       error
+	CompletionVerified        bool
 }
 
 func codexExecutable() string {
@@ -158,8 +159,11 @@ func codexError(raw json.RawMessage) error {
 }
 
 type codexItem struct {
-	Type, Text string
-	Content    []struct{ Text string }
+	Type, Text               string
+	Content                  []struct{ Text string }
+	ID, Command, Cwd, Status string
+	ExitCode                 *int
+	CommandActions           []struct{ Command string }
 }
 type codexTurn struct {
 	ID, Status string
@@ -356,7 +360,7 @@ func (b *codexBridge) run(ctx context.Context, j dailyJob, thread, checkpoint st
 			found = true
 			switch prior.Status {
 			case "completed":
-				return codexOutput(thread, prior, "", j.Planning)
+				return codexOutput(thread, prior, "", j)
 			case "failed", "interrupted":
 			default:
 				return codexResult{Thread: thread, Err: errors.New("The previous Codex turn may still be running")}
@@ -394,6 +398,7 @@ func (b *codexBridge) run(ctx context.Context, j dailyJob, thread, checkpoint st
 	}
 	interrupt <- cp
 	var answer string
+	var checks []codexItem
 	for {
 		m, err := r.read()
 		if err != nil {
@@ -405,8 +410,13 @@ func (b *codexBridge) run(ctx context.Context, j dailyJob, thread, checkpoint st
 				TurnID string
 				Item   codexItem
 			}
-			if json.Unmarshal(m.Params, &p) == nil && p.TurnID == cp.Turn && p.Item.Type == "agentMessage" {
-				answer = trimRunes(p.Item.Text, 16000)
+			if json.Unmarshal(m.Params, &p) == nil && p.TurnID == cp.Turn {
+				if p.Item.Type == "agentMessage" {
+					answer = trimRunes(p.Item.Text, 16000)
+				}
+				if j.Agent != nil && j.Agent.CompletionCheck != "" && p.Item.Type == "commandExecution" {
+					checks = append(checks, p.Item)
+				}
 			}
 		case "turn/completed":
 			var p struct {
@@ -414,13 +424,14 @@ func (b *codexBridge) run(ctx context.Context, j dailyJob, thread, checkpoint st
 				Turn     codexTurn
 			}
 			if json.Unmarshal(m.Params, &p) == nil && p.ThreadID == thread && p.Turn.ID == cp.Turn {
-				return codexOutput(thread, p.Turn, answer, j.Planning)
+				p.Turn.Items = append(checks, p.Turn.Items...)
+				return codexOutput(thread, p.Turn, answer, j)
 			}
 		}
 	}
 }
 
-func codexOutput(thread string, turn codexTurn, answer string, planning bool) codexResult {
+func codexOutput(thread string, turn codexTurn, answer string, job dailyJob) codexResult {
 	r := codexResult{Thread: thread, Turn: turn.ID}
 	if turn.Status != "completed" {
 		r.Err = codexError(turn.Error)
@@ -430,8 +441,11 @@ func codexOutput(thread string, turn codexTurn, answer string, planning bool) co
 		if it.Type == "agentMessage" {
 			answer = it.Text
 		}
+		if job.Agent != nil && matchesObjectiveCheck(job.Agent, it) {
+			r.CompletionVerified = it.Status == "completed" && it.ExitCode != nil && *it.ExitCode == 0
+		}
 	}
-	return agentOutput(r, answer, planning)
+	return agentOutput(r, answer, job.Planning)
 }
 
 func agentOutput(r codexResult, answer string, planning bool) codexResult {

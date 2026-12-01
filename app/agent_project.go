@@ -21,6 +21,9 @@ func (a *app) projectPageMenu(c *ui.Context, p *pageState, closeMenu func()) {
 	if a.daily == nil || a.daily.path == "" || a.pickProject == nil {
 		return
 	}
+	if _, origin := a.workOrigin(p); origin != nil {
+		return
+	}
 	folder := a.daily.ProjectFolders[p.rel]
 	if a.menuRow(c, "project folder", "code", pick(folder == "", "Link code checkout…", "Change code checkout…"), a.projectSelection == nil).Tooltip(folder).Clicked() &&
 		a.projectSelection == nil {
@@ -80,8 +83,13 @@ func (a *app) setProjectFolder(page, folder string) bool {
 		return false
 	}
 	if r := s.Records[s.active]; r != nil && r.Agent != nil && r.Job.Agent.Project != "" {
-		if p, _ := a.g.block(r.Job.Parent); p != nil && p.rel == page {
-			a.cancelAgent(r)
+		if p, _ := a.g.block(r.Job.Parent); p != nil {
+			if origin, _ := a.workOrigin(p); origin != nil {
+				p = origin
+			}
+			if p.rel == page {
+				a.cancelAgent(r)
+			}
 		}
 	}
 	return true
@@ -167,7 +175,7 @@ func (a *app) checkProjectRun(run *agentRun, job *dailyJob, profile agentProfile
 	p, parent := a.g.block(job.Parent)
 	childPage, child := a.g.block(job.Child)
 	if p == nil || childPage != p || !immediateDailyChild(p, parent, child) ||
-		strings.TrimSpace(child.Content) != run.Mention || a.daily.ProjectFolders[p.rel] != run.Project {
+		strings.TrimSpace(child.Content) != run.Mention || a.checkoutForPage(p) != run.Project {
 		return errors.New("The mention or linked checkout changed. Review the page and send a new mention.")
 	}
 	if profile.ID == "" || profile.Archived || profile.Engine != codexAgent || profile.ReadOnly {

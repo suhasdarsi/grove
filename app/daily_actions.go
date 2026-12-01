@@ -352,6 +352,9 @@ func (a *app) finishDaily(result codexResult) {
 		}
 	} else {
 		j.State, j.Text = result.State, result.Text
+		if j.Agent != nil && j.Agent.CompletionCheck != "" && j.State == "Ready" && result.CompletionVerified {
+			j.Text += " Verified: `" + j.Agent.CompletionCheck + "` exited 0."
+		}
 		j.readNoteProposal()
 		j.readMemorySuggestion()
 		if j.ReviewRequired && j.State == "Ready" {
@@ -366,6 +369,7 @@ func (a *app) finishDaily(result codexResult) {
 			a.deliverDaily(r, j)
 		}
 		a.updateDailyInstructionStatus(j)
+		a.finishDelegatedObjective(j, result)
 	}
 	a.version++
 }
@@ -517,6 +521,7 @@ func (a *app) recoverDeletedDaily(r *dailyRecord) {
 
 func (a *app) startDailyFeature() {
 	a.daily = newDaily(a.dir)
+	a.recoverObjectiveArchive()
 	a.daily.recover = true
 }
 

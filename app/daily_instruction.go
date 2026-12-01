@@ -63,7 +63,7 @@ func (a *app) agentMentionTarget(r row, text string) (profile agentProfile, prom
 		profile, known = s.agentByHandle(handle)
 		_, _, memory := memoryRequest(prompt)
 		builtInTask = profile.ID == defaultAgentID && taskOpen(r.parent)
-		code := s.ProjectFolders[r.p.rel] != "" && projectMention(prompt)
+		code := a.checkoutForPage(r.p) != "" && projectMention(prompt)
 		if code {
 			builtInTask = false
 		}
@@ -137,6 +137,9 @@ func (a *app) submitAgentMention(r row, text string, manual bool) {
 		if next == queued {
 			return
 		}
+	}
+	if a.beginObjective(r.p, r.parent) == "" && agentNoteID(r.p) == "" {
+		return
 	}
 	s.queue = append(s.queue, next)
 	s.input.typed = false
