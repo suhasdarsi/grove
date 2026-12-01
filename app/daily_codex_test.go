@@ -48,6 +48,7 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 	_ = json.Unmarshal(raw, &history)
 	in := bufio.NewScanner(os.Stdin)
 	out := json.NewEncoder(os.Stdout)
+	var instructions string
 	for in.Scan() {
 		var m rpcMessage
 		if json.Unmarshal(in.Bytes(), &m) != nil {
@@ -61,11 +62,12 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 		case "account/read":
 			respond(map[string]any{"account": map[string]string{"type": "chatgpt"}})
 		case "thread/start", "thread/resume":
-			var p struct{ ThreadID, Sandbox, ApprovalPolicy string }
+			var p struct{ ThreadID, Sandbox, ApprovalPolicy, DeveloperInstructions string }
 			_ = json.Unmarshal(m.Params, &p)
 			if p.Sandbox != "read-only" || p.ApprovalPolicy != "never" || m.Method == "thread/resume" && p.ThreadID != "thread-1" {
 				os.Exit(3)
 			}
+			instructions = p.DeveloperInstructions
 			respond(map[string]any{"thread": map[string]string{"id": "thread-1"}})
 		case "thread/turns/list":
 			respond(map[string]any{"data": history})
@@ -123,6 +125,8 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 				}
 				data, _ := json.Marshal(map[string]any{"plans": plans})
 				answer = string(data)
+			} else if !strings.Contains(instructions, "READY:") || !strings.Contains(instructions, "REVIEW:") {
+				os.Exit(14)
 			}
 			if strings.Contains(p.Input[0].Text, "User instruction: Make it shorter") {
 				answer = "REVIEW: Which day should the draft mention?"
