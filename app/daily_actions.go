@@ -82,15 +82,8 @@ func (a *app) dailyTick(c *ui.Context, poll bool) {
 	}
 }
 
-func (a *app) dailySettings(c *ui.Context) {
+func (a *app) checkAgentStatus(c *ui.Context) {
 	s := a.daily
-	if s == nil {
-		return
-	}
-	if s.path == "" {
-		tsUI.on(ui.Text(c, "Daily action storage is unavailable")).TextColor(a.th.canceledText)
-		return
-	}
 	if s.agentStatus == "" && s.agentStatusResult == nil && s.login == nil {
 		s.agentStatusResult = make(chan string, 1)
 		out, build := s.agentStatusResult, s.buildBridge
@@ -106,6 +99,18 @@ func (a *app) dailySettings(c *ui.Context) {
 		}()
 		c.After(100 * time.Millisecond)
 	}
+}
+
+func (a *app) dailySettings(c *ui.Context) {
+	s := a.daily
+	if s == nil {
+		return
+	}
+	if s.path == "" {
+		tsUI.on(ui.Text(c, "Daily action storage is unavailable")).TextColor(a.th.canceledText)
+		return
+	}
+	a.checkAgentStatus(c)
 	status := s.agentStatus
 	if status == "" {
 		status = "Checking sign-in…"
@@ -135,7 +140,13 @@ func (a *app) dailySettings(c *ui.Context) {
 		}
 	})
 	tsUI.on(ui.Text(c, "Grove sends selected task or note context to Codex.")).TextColor(a.th.text2)
-	a.namedAgentSettings(c)
+	tsUI.w(500).on(ui.Text(c, "Claude")).TextColor(a.th.text)
+	tsUI.on(ui.Text(c, "Claude runtime unavailable")).TextColor(a.th.text2)
+	if a.settingsSegment(c, "Manage named agents", false, 0).Clicked() {
+		a.settingsOpen = false
+		a.navigate(place{agents: true})
+		c.Invalidate()
+	}
 }
 
 func (a *app) queueDaily(c *ui.Context, fn func()) {
@@ -234,7 +245,7 @@ func (a *app) launchDaily(r *dailyRecord) error {
 		return err
 	}
 	a.version++
-	provider, err := s.jobProvider(j)
+	provider, err := s.jobProvider(r, j)
 	if err != nil {
 		j.State, j.Error = "Failed", err.Error()
 		a.updateDailyInstructionStatus(j)
@@ -244,6 +255,9 @@ func (a *app) launchDaily(r *dailyRecord) error {
 	s.active, s.cancel, s.finished = r.key(), cancel, make(chan codexResult, 1)
 	ch, job, thread, checkpoint := s.finished, *j, r.Thread, s.checkpoint(j.ID)
 	a.updateDailyInstructionStatus(j)
+	if r.Agent != nil && r.Agent.ProviderScope != j.Agent.App {
+		thread = ""
+	}
 	go func() { ch <- provider.run(ctx, job, thread, checkpoint) }()
 	return nil
 }
@@ -253,10 +267,13 @@ func (a *app) finishDaily(result codexResult) {
 	r := s.Records[s.active]
 	s.cancel()
 	s.active, s.cancel, s.finished = "", nil, nil
+	j := r.Job
 	if result.Thread != "" {
 		r.Thread = result.Thread
+		if r.Agent != nil {
+			r.Agent.ProviderScope = j.Agent.App
+		}
 	}
-	j := r.Job
 	if result.Err != nil {
 		if j.State == "Canceling" {
 			j.State, j.Error = "Canceled", ""

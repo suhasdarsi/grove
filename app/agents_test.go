@@ -186,14 +186,9 @@ func TestNamedAgentCancelAndConnectionStatus(t *testing.T) {
 	if _, err := s.saveAgent(profile); err != nil {
 		t.Fatal(err)
 	}
-	submitTestInstruction(t, h, agentTestAnchor, "@editor Use the wiki")
-	h.tt.Advance(time.Second)
-	var failed bool
-	for _, r := range namedTestRecords(s, profile) {
-		failed = failed || r.Job.State == "Failed" && strings.Contains(r.Job.Error, "MCP assignments are saved")
-	}
-	if !failed || s.active != "" {
-		t.Fatal("unavailable tool access was reported as a connected run")
+	submitTestInstruction(t, h, agentTestAnchor, "@editor /app custom-wiki Use the wiki")
+	if !strings.Contains(h.a.notice, "Enable agent reads") || s.active != "" || len(namedTestRecords(s, profile)) != 1 {
+		t.Fatal("disabled tool access started a named run")
 	}
 	p, _ := h.a.g.block(agentTestAnchor)
 	note := string(core.Serialize(p.doc))
@@ -236,11 +231,10 @@ func TestNamedAgentQueuedRunRecoversFromGraphSettings(t *testing.T) {
 
 func TestNamedAgentSettingsCreatesProfile(t *testing.T) {
 	h := dailyHarness(t, page("- Project note\n"))
-	h.tt = ui.NewTester(h.a.view, 1000, 1000)
+	h.tt.SetSize(1000, 1000)
 	fakeCodex(t, h)
-	h.openSettings()
-	h.click("Agent")
-	h.click("Named agents")
+	h.tt.Frame()
+	h.click("Agents")
 	h.tt.Advance(200 * time.Millisecond)
 	h.click("New agent")
 	h.tt.Advance(200 * time.Millisecond)
@@ -248,9 +242,95 @@ func TestNamedAgentSettingsCreatesProfile(t *testing.T) {
 	fillSourceField(h, "Mention handle", "Copy-Edit")
 	h.click("Save agent")
 	h.tt.Frame()
-	h.shown("Copy Editor (@copy-edit)")
+	h.shown("Copy Editor", "Threads")
 	p, ok := h.a.daily.agentByHandle("COPY-EDIT")
 	if !ok || p.Name != "Copy Editor" || p.Engine != codexAgent || p.ID == "" {
 		t.Fatalf("settings did not create a usable profile: %+v", p)
+	}
+}
+
+func TestNamedAgentPickerAndContinueFromDirectory(t *testing.T) {
+	h := dailyHarness(t, map[string]string{"pages/Project.md": "- Project note\n  id:: " + agentTestAnchor + "\n"})
+	fakeCodex(t, h)
+	p := addTestAgent(t, h.a.daily, "editor", "")
+	h.a.focusDaily(agentTestAnchor)
+	h.tt.Frame()
+	page, root := h.a.g.block(agentTestAnchor)
+	child := core.AppendBlock(page.doc, root, "")
+	h.a.dailyEdit(page)
+	h.a.edit(child, 0)
+	h.tt.Frame()
+	h.tt.Type("@ed")
+	h.tt.Frame()
+	if _, ok := h.tt.AccessByRole(ui.RoleButton, "@editor"); !ok {
+		t.Fatal("the picker does not expose an accessible agent choice")
+	}
+	h.tt.Key(0, ui.KeyTab)
+	h.tt.Frame()
+	if h.a.text != "@editor " || h.a.daily.active != "" {
+		t.Fatalf("choosing a mention submitted a run or inserted the wrong text: %q", h.a.text)
+	}
+	h.tt.Type("Draft the first line")
+	h.tt.Frame()
+	h.tt.Key(0, ui.KeyEnter)
+	h.tt.Frame()
+	finishFakeDaily(t, h)
+	r := h.a.daily.agentThreadAt(child.ID)
+	if r == nil {
+		t.Fatal("picked handle did not dispatch")
+	}
+	h.click("Agents")
+	h.tt.Frame()
+	h.click("@editor")
+	h.tt.Frame()
+	if !h.a.agentView || h.a.agentID != p.ID {
+		t.Fatal("directory did not open the profile")
+	}
+	h.click("Open in note")
+	h.tt.Frame()
+	if h.a.agentView || h.a.zoom != child {
+		t.Fatal("open in note did not find the original mention")
+	}
+	h.click("Continue thread")
+	h.tt.Frame()
+	if h.a.editing == nil || h.a.text != "@editor + " || h.a.daily.active != "" {
+		t.Fatalf("continuation did not open for editing: %q", h.a.text)
+	}
+	h.tt.Type("Add the next step")
+	h.tt.Frame()
+	h.tt.Key(0, ui.KeyEnter)
+	h.tt.Frame()
+	finishFakeDaily(t, h)
+	if len(r.Agent.History) != 1 || r.Thread != "thread-1" || !r.Job.Delivered {
+		t.Fatal("in-thread continuation did not reuse the provider thread")
+	}
+	h.a.goBack()
+	h.tt.Frame()
+	if !h.a.agentView || h.a.agentID != p.ID {
+		t.Fatal("Back did not return to the profile")
+	}
+}
+
+func TestNamedAgentDismissProposal(t *testing.T) {
+	h := dailyHarness(t, map[string]string{"pages/Project.md": "- Project note\n  id:: " + agentTestAnchor + "\n"})
+	fakeCodex(t, h)
+	addTestAgent(t, h.a.daily, "editor", "")
+	comment := submitTestInstruction(t, h, agentTestAnchor, "@editor /edit Tighten this")
+	finishFakeDaily(t, h)
+	h.a.focusDaily(comment.ID)
+	h.tt.Frame()
+	h.click("More")
+	h.click("Dismiss proposal")
+	h.tt.Frame()
+	path := h.a.daily.path
+	reopenDaily(t, h.a, path)
+	proposal := h.a.daily.agentThreadAt(comment.ID).Job.Agent.Proposal
+	if !proposal.Dismissed {
+		t.Fatal("proposal dismissal was lost after reopening")
+	}
+	h.a.applyAgentNoteChange(proposal)
+	_, anchor := h.a.g.block(agentTestAnchor)
+	if anchor.Content != "Project note" {
+		t.Fatal("dismissed proposal applied an edit")
 	}
 }

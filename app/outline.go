@@ -163,6 +163,10 @@ type app struct {
 	// Where Cmd+[ and Cmd+] go, and a page to open next frame.
 	back, fwd         []place
 	goTo              *place
+	agentView         bool
+	agentID           string
+	agentQuery        string
+	agentList         ui.ListState
 	supertagDirectory bool
 	supertagDetail    bool
 	supertagQuery     string
@@ -360,6 +364,8 @@ type place struct {
 	back         int // -1 or 1: not a place but a step back or forward (a.goTo)
 	journal      bool
 	supertags    bool
+	agents       bool
+	agentID      string
 	tagDetail    bool
 	p            *pageState
 	fp           *pageState // the page of focus: in the journal, any day
@@ -372,6 +378,9 @@ type place struct {
 
 func (a *app) here() place {
 	defer a.use(&a.note)()
+	if a.agentView {
+		return place{agents: true, agentID: a.agentID}
+	}
 	if a.supertagDirectory {
 		return place{supertags: true}
 	}
@@ -388,9 +397,10 @@ func (a *app) openPage(p *pageState) error {
 // navigate shows to, remembering where the note was for back.
 func (a *app) navigate(to place) {
 	defer a.use(&a.note)()
-	if to.supertags && a.supertagDirectory ||
-		!to.supertags && !a.supertagDirectory && to.tagDetail == a.supertagDetail && to.journal == a.journal &&
-			(to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil {
+	if to.agents && a.agentView && to.agentID == a.agentID ||
+		!to.agents && !a.agentView && (to.supertags && a.supertagDirectory ||
+			!to.supertags && !a.supertagDirectory && to.tagDetail == a.supertagDetail && to.journal == a.journal &&
+				(to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil) {
 		return
 	}
 	a.back = append(a.back, a.here())
@@ -425,13 +435,18 @@ func (a *app) goForward() {
 func (a *app) show(to place) {
 	defer a.use(&a.note)()
 	a.finishSupertagEdit(true)
+	a.agentView, a.agentID = to.agents, to.agentID
+	if a.daily != nil {
+		a.daily.agentDraft = agentProfile{}
+		a.daily.agentError = ""
+	}
 	a.supertagDirectory = to.supertags
 	a.supertagDetail = to.tagDetail
 	if to.tagDetail {
 		a.supertagNodes.ScrollTo(0, ui.Start)
 		a.supertagScroll.X = 0
 	}
-	if to.supertags {
+	if to.supertags || to.agents {
 		a.flushEditing()
 		a.stopEditing()
 		a.selAnchor, a.selHead = nil, nil

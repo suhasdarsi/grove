@@ -18,6 +18,7 @@ import (
 type mcpTaskSource struct {
 	Server, Kind, Target, Arguments                   string
 	Endpoint, Command, CommandArgs, TokenEnv, Purpose string
+	AgentRead                                         bool `json:",omitempty"`
 }
 
 func (s mcpTaskSource) label() string { return s.Server }
@@ -60,6 +61,13 @@ func configuredTaskServers(ctx context.Context, exe, work string) ([]mcpTaskServ
 }
 
 func withTaskMCP(ctx context.Context, source mcpTaskSource, workFn func(*codexRPC, string) error) error {
+	return withScopedMCP(ctx, source, false, workFn)
+}
+
+func withScopedMCP(ctx context.Context, source mcpTaskSource, agent bool, workFn func(*codexRPC, string) error) error {
+	if agent && source.Endpoint == "" && source.Command == "" {
+		return errors.New("Enter the connection in Grove before using it from an agent.")
+	}
 	exe := codexExecutable()
 	if exe == "" {
 		return errors.New("Install Codex to use MCP connections.")
@@ -113,7 +121,16 @@ func withTaskMCP(ctx context.Context, source mcpTaskSource, workFn func(*codexRP
 	}
 	cmd := exec.CommandContext(ctx, exe, args...)
 	cmd.Dir = work
-	if home != "" {
+	if agent {
+		cmd.Env = []string{"HOME=" + home, "CODEX_HOME=" + home}
+		for _, name := range []string{"PATH", "LANG", "TMPDIR", source.TokenEnv} {
+			if name != "" {
+				if value, ok := os.LookupEnv(name); ok {
+					cmd.Env = append(cmd.Env, name+"="+value)
+				}
+			}
+		}
+	} else if home != "" {
 		cmd.Env = append(os.Environ(), "CODEX_HOME="+home)
 	}
 	in, err := cmd.StdinPipe()
@@ -196,18 +213,38 @@ func readTaskMCPOptions(r *codexRPC, server, thread string) (mcpTaskOptions, err
 
 func listMCPContext(ctx context.Context, source mcpTaskSource) (items []sourceContextItem, err error) {
 	err = withTaskMCP(ctx, source, func(r *codexRPC, work string) error {
-		items, err = readMCPContext(r, work, source)
+		items, err = readMCPContext(r, work, source, false)
 		return err
 	})
 	return items, err
 }
 
-func readMCPContext(r *codexRPC, work string, source mcpTaskSource) ([]sourceContextItem, error) {
+func listAgentAppContext(ctx context.Context, source mcpTaskSource) (items []sourceContextItem, err error) {
+	err = withScopedMCP(ctx, source, true, func(r *codexRPC, work string) error {
+		items, err = readMCPContext(r, work, source, true)
+		return err
+	})
+	return items, err
+}
+
+func readMCPContext(r *codexRPC, work string, source mcpTaskSource, agent bool) ([]sourceContextItem, error) {
 	thread, err := startMCPSourceThread(r, work)
 	if err != nil {
 		return nil, err
 	}
 	if source.Kind == "Resource" {
+		if agent {
+			options, err := readTaskMCPOptions(r, source.Server, thread)
+			if err != nil {
+				return nil, err
+			}
+			if options.AuthStatus == "notLoggedIn" {
+				return nil, errors.New("Sign in to this MCP server from Apps.")
+			}
+			if !slices.Contains(options.Resources, source.Target) {
+				return nil, errors.New("The saved resource is unavailable on this MCP server.")
+			}
+		}
 		var response struct{ Contents []struct{ Text string } }
 		params := map[string]any{"server": source.Server, "uri": source.Target, "threadId": thread}
 		if err := r.call("mcpServer/resource/read", params, &response); err != nil {
@@ -410,7 +447,10 @@ func normalizeTaskSource(source mcpTaskSource) (mcpTaskSource, error) {
 	if source.Target == "" {
 		return source, errors.New("Choose which resource or read-only tool will supply context.")
 	}
-	if len(source.Purpose) < 8 || len(source.Purpose) > 500 {
+	if source.AgentRead && source.Endpoint == "" && source.Command == "" {
+		return source, errors.New("Enter the remote URL or local command before enabling agent reads.")
+	}
+	if (!source.AgentRead || source.Purpose != "") && (len(source.Purpose) < 8 || len(source.Purpose) > 500) {
 		return source, errors.New("Describe what should become an action item in 8–500 characters.")
 	}
 	switch source.Kind {

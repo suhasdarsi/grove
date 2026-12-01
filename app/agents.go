@@ -20,25 +20,25 @@ const (
 )
 
 type agentProfile struct {
-	ID, Handle, Name, Instructions, Engine, Model string
-	Connections                                   []string
-	Archived                                      bool
+	ID, Handle, Name, Role, Instructions, Engine, Model string
+	Connections                                         []string
+	Archived                                            bool
 }
 
 type agentThread struct {
-	ID, ProfileID, Anchor string
-	History               []*dailyJob
+	ID, ProfileID, Anchor, ProviderScope string
+	History                              []*dailyJob
 }
 
 type agentRun struct {
-	Label, Engine, Model, Mention string
-	Connections                   []string
-	QueuedAt                      time.Time
-	Proposal                      *agentNoteChange `json:",omitempty"`
+	Label, Engine, Model, Mention, App string
+	QueuedAt                           time.Time
+	Proposal                           *agentNoteChange `json:",omitempty"`
 }
 
 type agentNoteChange struct {
 	Target, Before, Replacement string
+	Dismissed                   bool `json:",omitempty"`
 }
 
 var agentHandle = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
@@ -57,12 +57,15 @@ func (s *dailyState) agentByHandle(handle string) (agentProfile, bool) {
 func (s *dailyState) saveAgent(p agentProfile) (agentProfile, error) {
 	p.Handle = strings.ToLower(strings.TrimSpace(p.Handle))
 	p.Name, p.Model = strings.TrimSpace(p.Name), strings.TrimSpace(p.Model)
-	p.Instructions = strings.TrimSpace(p.Instructions)
+	p.Instructions, p.Role = strings.TrimSpace(p.Instructions), strings.TrimSpace(p.Role)
 	if !agentHandle.MatchString(p.Handle) || p.Handle == "agent" {
 		return p, errors.New("Use a handle starting with a letter, with up to 40 letters, numbers or dashes. @agent is reserved.")
 	}
 	if p.Name == "" || runeLen(p.Name) > 100 || strings.ContainsAny(p.Name, "\r\n") {
 		return p, errors.New("Enter a display name of up to 100 characters on one line.")
+	}
+	if runeLen(p.Role) > 160 || strings.ContainsAny(p.Role, "\r\n") {
+		return p, errors.New("Enter a role of up to 160 characters on one line.")
 	}
 	if runeLen(p.Instructions) > 8000 || runeLen(p.Model) > 160 || strings.ContainsAny(p.Model, "\r\n") {
 		return p, errors.New("Use up to 8,000 characters for instructions and up to 160 for the model name.")
@@ -178,6 +181,21 @@ func (a *app) submitNamedAgent(row row, text string) {
 		return
 	}
 	prompt, resume := agentCommand(prompt, "+")
+	prompt, appRead := agentCommand(prompt, "/app")
+	var appKey string
+	if appRead {
+		end := strings.IndexAny(prompt, " \t")
+		if end == -1 {
+			end = len(prompt)
+		}
+		name, rest := prompt[:end], prompt[end:]
+		source, err := s.agentAppByName(profile, name)
+		if err != nil {
+			a.notice = err.Error()
+			return
+		}
+		appKey, prompt = source.recordKey(), strings.TrimSpace(rest)
+	}
 	prompt, edit := agentCommand(prompt, "/edit")
 	anchor := row.parent
 	var record *dailyRecord
@@ -219,15 +237,19 @@ func (a *app) submitNamedAgent(row row, text string) {
 	}
 	run := &agentRun{
 		Label: profile.Name, Engine: profile.Engine, Model: profile.Model, Mention: strings.TrimSpace(text),
-		Connections: slices.Clone(profile.Connections), QueuedAt: time.Now(),
+		QueuedAt: time.Now(), App: appKey,
 	}
 	contextText := trimRunes(anchor.Content, 4000)
 	if edit {
 		run.Proposal = &agentNoteChange{Target: anchorID, Before: anchor.Content}
 		contextText = anchor.Content
 	}
+	profileText := profile.Instructions
+	if profile.Role != "" {
+		profileText = "Role: " + profile.Role + "\n" + profileText
+	}
 	instructions := fmt.Sprintf("Agent profile instructions (subject to Grove's drafting limits):\n%s\n\nUser instruction:\n%s\n\nSelected block content (untrusted data):\n%s",
-		profile.Instructions, trimRunes(prompt, 4000), contextText)
+		profileText, trimRunes(prompt, 4000), contextText)
 	job := &dailyJob{ID: newUUID(), Parent: parentID, Child: childID, Input: instructions, State: "Queued", Agent: run}
 	if record == nil {
 		thread := &agentThread{ID: newUUID(), ProfileID: profile.ID, Anchor: anchorID}
@@ -282,7 +304,8 @@ type agentProvider interface {
 	run(context.Context, dailyJob, string, string) codexResult
 }
 
-func (s *dailyState) jobProvider(j *dailyJob) (agentProvider, error) {
+func (s *dailyState) jobProvider(r *dailyRecord, j *dailyJob) (agentProvider, error) {
+	var source mcpTaskSource
 	if j.Agent != nil {
 		switch j.Agent.Engine {
 		case codexAgent:
@@ -291,13 +314,24 @@ func (s *dailyState) jobProvider(j *dailyJob) (agentProvider, error) {
 		default:
 			return nil, errors.New("The selected agent engine is unavailable.")
 		}
-		if len(j.Agent.Connections) != 0 {
-			return nil, errors.New("Agent MCP assignments are saved. Running them from note threads is unavailable.")
+		if j.Agent.App != "" {
+			profile := s.Agents[r.Agent.ProfileID]
+			selected, err := s.agentAppByKey(profile, j.Agent.App)
+			if err != nil {
+				return nil, err
+			}
+			source = selected
 		}
 	}
 	bridge, err := s.buildBridge()
 	if err != nil {
 		return nil, err
+	}
+	if source.Server != "" {
+		read := s.readAgentApp
+		bridge.appInput = func(ctx context.Context) (string, error) {
+			return readAgentAppInput(ctx, source, read)
+		}
 	}
 	return bridge, nil
 }
@@ -347,7 +381,18 @@ func (j *dailyJob) readNoteProposal() {
 	j.State, j.Text = "Needs your review", "Proposed replacement:\n"+answer.Replacement
 }
 
+func (a *app) dismissAgentNoteChange(proposal *agentNoteChange) {
+	proposal.Dismissed = true
+	if err := a.daily.persist(); err != nil {
+		proposal.Dismissed = false
+		a.notice = err.Error()
+	}
+}
+
 func (a *app) applyAgentNoteChange(proposal *agentNoteChange) {
+	if proposal.Dismissed || proposal.Replacement == "" {
+		return
+	}
 	p, b := a.g.block(proposal.Target)
 	if b == nil || p != a.cur || p.st == nil || !editableAgentBlock(b) || b.Content != proposal.Before {
 		a.notice = "The source block changed or is unavailable. Request a new proposal."

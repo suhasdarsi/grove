@@ -68,6 +68,7 @@ type dailyDisk struct {
 	Imported        map[string]bool
 	Records         map[string]*dailyRecord
 	Agents          map[string]agentProfile `json:",omitempty"`
+	AppChecks       map[string]appCheck     `json:",omitempty"`
 }
 
 type dailyState struct {
@@ -97,6 +98,7 @@ type dailyState struct {
 	sourceCancel      context.CancelFunc
 	sourceResult      chan []taskSourceResult
 	readTaskSource    func(context.Context, mcpTaskSource) ([]sourceContextItem, error)
+	readAgentApp      func(context.Context, mcpTaskSource) ([]sourceContextItem, error)
 	reviewSource      func(context.Context, mcpTaskSource, []sourceContextItem) ([]sourceProposal, error)
 	sourceSetup       bool
 	sourceEditingKey  string
@@ -113,11 +115,12 @@ type dailyState struct {
 	cancelPlanning    context.CancelFunc
 	input             dailyInput
 	agentDraft        agentProfile
+	agentError        string
 	queue             []dailySubmission
 }
 
 func newDaily(dir string) *dailyState {
-	s := &dailyState{gen: -1, readTaskSource: listMCPContext, inspectTaskServer: inspectTaskMCP}
+	s := &dailyState{gen: -1, readTaskSource: listMCPContext, readAgentApp: listAgentAppContext, inspectTaskServer: inspectTaskMCP}
 	if settings := settingsPath(); settings != "" {
 		root := filepath.Join(filepath.Dir(settings), "daily")
 		if canonical, err := filepath.EvalSymlinks(dir); err == nil {

@@ -34,7 +34,7 @@ func TestCommandCommaOpensTabbedSettingsWhileEditing(t *testing.T) {
 	h.editAt("Edit this block", 4)
 	h.tt.Key(ui.Cmd, ui.KeyComma)
 	h.tt.Frame()
-	h.shown("General", "Appearance", "Sources", "Agent", "Updates", "Journal title")
+	h.shown("General", "Appearance", "Apps", "Agent", "Updates", "Journal title")
 	h.notShown("Font settings")
 	h.click("Appearance")
 	h.tt.Frame()

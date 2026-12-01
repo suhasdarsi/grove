@@ -85,7 +85,7 @@ func (a *app) view(c *ui.Context) {
 												Bind(&a.outline).Focusable().FocusRing(false)
 		if a.editing == nil {
 			done := a.use(a.selIn) // the chosen blocks' sheet
-			if !a.supertagDirectory {
+			if !a.agentView && !a.supertagDirectory {
 				a.selectionKeys(c, note)
 			}
 			a.chordKeys(c, note)
@@ -107,6 +107,10 @@ func (a *app) view(c *ui.Context) {
 					tsUI.on(ui.Text(c, "Could not save: "+err.Error())).TextColor(th.canceledText)
 				})
 			}
+			if a.agentView {
+				a.agentsView(c)
+				return
+			}
 			if a.supertagDirectory {
 				a.supertagsView(c)
 				return
@@ -115,6 +119,7 @@ func (a *app) view(c *ui.Context) {
 				a.supertagDetailView(c)
 				return
 			}
+			a.agentThreadActions(c)
 			a.list.Key = func(i int) any { return a.itemKey(a.items[i]) }
 			var l ui.Element
 			// Another page fades in: the column is known by what it shows.

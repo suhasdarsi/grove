@@ -19,6 +19,7 @@ import (
 // The executable owns authentication. Grove never opens its token storage.
 type codexBridge struct {
 	exe, home, work string
+	appInput        func(context.Context) (string, error)
 }
 
 type codexResult struct {
@@ -348,6 +349,13 @@ func (b *codexBridge) run(ctx context.Context, j dailyJob, thread, checkpoint st
 		}
 	}
 
+	if b.appInput != nil {
+		additional, err := b.appInput(parent)
+		if err != nil {
+			return codexResult{Thread: thread, Err: err}
+		}
+		j.Input += additional
+	}
 	cp = codexCheckpoint{Thread: thread}
 	if err := writeDailyJSON(checkpoint, cp); err != nil {
 		return codexResult{Thread: thread, Err: errors.New("Could not save the Codex thread ID")}

@@ -15,6 +15,10 @@ import (
 
 const taskSourceInterval = 10 * time.Minute
 
+type appCheck struct {
+	Tools, Resources int
+}
+
 type taskSourceResult struct {
 	source mcpTaskSource
 	items  []sourceContextItem
@@ -67,8 +71,19 @@ func (a *app) addTaskSource(draft mcpTaskSource) {
 		next = append(next, source)
 	}
 	s.Sources = next
+	previousChecks := s.AppChecks
+	s.AppChecks = maps.Clone(previousChecks)
+	if s.AppChecks == nil {
+		s.AppChecks = map[string]appCheck{}
+	}
+	for _, old := range previous {
+		if !slices.ContainsFunc(next, func(app mcpTaskSource) bool { return old.recordKey() == app.recordKey() }) {
+			delete(s.AppChecks, old.recordKey())
+		}
+	}
+	s.AppChecks[source.recordKey()] = appCheck{Tools: len(s.sourceOptions.Tools), Resources: len(s.sourceOptions.Resources)}
 	if err := s.persist(); err != nil {
-		s.Sources, s.sourceError = previous, err.Error()
+		s.Sources, s.AppChecks, s.sourceError = previous, previousChecks, err.Error()
 		return
 	}
 	preview := *s.sourcePreview
@@ -79,13 +94,21 @@ func (a *app) addTaskSource(draft mcpTaskSource) {
 
 func (a *app) removeTaskSource(source mcpTaskSource) {
 	s := a.daily
-	previous := s.Sources
+	previous, previousChecks := s.Sources, s.AppChecks
 	s.Sources = slices.DeleteFunc(slices.Clone(previous), func(item mcpTaskSource) bool { return item == source })
+	s.AppChecks = maps.Clone(previousChecks)
+	if !slices.ContainsFunc(s.Sources, func(app mcpTaskSource) bool { return source.recordKey() == app.recordKey() }) {
+		delete(s.AppChecks, source.recordKey())
+	}
 	if err := s.persist(); err != nil {
-		s.Sources, s.sourceError = previous, err.Error()
+		s.Sources, s.AppChecks, s.sourceError = previous, previousChecks, err.Error()
 		return
 	}
 	s.scheduleTaskRefresh()
+}
+
+func (s *dailyState) hasReviewSources() bool {
+	return slices.ContainsFunc(s.Sources, func(source mcpTaskSource) bool { return source.Purpose != "" })
 }
 
 func (s *dailyState) scheduleTaskRefresh() {
@@ -105,7 +128,7 @@ func (a *app) checkTaskSource(c *ui.Context, day string) {
 	s.readSourceDiscovery(c)
 	s.readSourceCheck(c)
 	a.readSourceOAuth(c)
-	if len(s.Sources) == 0 || s.path == "" {
+	if !s.hasReviewSources() || s.path == "" {
 		return
 	}
 	now := c.Now()
@@ -290,6 +313,9 @@ func (a *app) checkSourceDraft(c *ui.Context, draft mcpTaskSource) {
 	result := make(chan taskSourceResult, 1)
 	s.draftCheckCancel, s.draftCheckResult = cancel, result
 	read := s.readTaskSource
+	if source.AgentRead {
+		read = s.readAgentApp
+	}
 	go func() {
 		items, err := read(ctx, source)
 		result <- taskSourceResult{source: source, items: items, err: err}
@@ -394,27 +420,37 @@ func (a *app) taskSourceSettings(c *ui.Context) {
 	s := a.daily
 	th := a.th
 	if s == nil || s.path == "" {
-		tsUI.on(ui.Text(c, "Task connections are unavailable for this graph.")).TextColor(th.text2)
+		tsUI.on(ui.Text(c, "Apps are unavailable for this graph.")).TextColor(th.text2)
 		return
 	}
 	ui.Row(c.Key("sources heading")).Height(30).AlignItems(ui.Center).Children(func() {
-		tsUI.w(500).on(ui.Text(c, "Sources")).TextColor(th.text).Grow(1)
-		if !s.sourceSetup && a.settingsPrimary(c, "add source", "Add MCP source", true).Clicked() {
+		tsUI.w(500).on(ui.Text(c, "Apps")).TextColor(th.text).Grow(1)
+		if !s.sourceSetup && a.settingsPrimary(c, "add source", "Add app", true).Clicked() {
 			s.openSourceSetup(mcpTaskSource{})
 			c.Invalidate()
 		}
 	})
 	if len(s.Sources) == 0 && !s.sourceSetup {
-		tsUI.on(ui.Text(c, "Connect a source for Grove to review and turn into action items.")).TextColor(th.text2)
+		tsUI.on(ui.Text(c, "Connect an app so agents can read a resource or so Grove can review it for Today.")).TextColor(th.text2)
 	}
 	for _, source := range s.Sources {
 		ui.Row(c.Key(source.key())).Gap(8).AlignItems(ui.Center).Children(func() {
 			title := source.label()
-			if source.Purpose == "" {
-				title += " · Review setup needed"
-			}
 			tsUI.on(ui.Text(c, title)).TextColor(th.text).Grow(1).SingleLine()
-			if a.button(c, "edit source", pick(source.Purpose == "", "Set up review", "Edit"), false).Clicked() {
+			status := "Review setup needed"
+			switch {
+			case source.AgentRead && source.Purpose != "":
+				status = "Saved read · Today and agents"
+			case source.AgentRead:
+				status = "Saved read · Agents"
+			case source.Purpose != "":
+				status = "Saved read · Today"
+			}
+			if check, ok := s.AppChecks[source.recordKey()]; ok {
+				status += fmt.Sprintf(" · Checked %d", check.Tools+check.Resources)
+			}
+			tsCaption.on(ui.Text(c, status)).TextColor(th.text2).SingleLine()
+			if a.button(c, "edit source", "Edit", false).Clicked() {
 				s.openSourceSetup(source)
 				c.Invalidate()
 			}
@@ -423,7 +459,7 @@ func (a *app) taskSourceSettings(c *ui.Context) {
 			}
 		})
 	}
-	if len(s.Sources) > 0 && !s.sourceSetup {
+	if s.hasReviewSources() && !s.sourceSetup {
 		if a.button(c, "review sources", "Review sources now", false).Clicked() {
 			a.queueDaily(c, s.scheduleTaskRefresh)
 		}
@@ -438,6 +474,12 @@ func (a *app) taskSourceSettings(c *ui.Context) {
 	}
 	if s.sourceSetup {
 		a.taskSourceEditor(c, s)
+		for _, source := range s.Sources {
+			if source.key() == s.sourceEditingKey && source.AgentRead {
+				a.appAssignments(c, source)
+				break
+			}
+		}
 	}
 }
 
@@ -451,6 +493,7 @@ func (a *app) taskSourceEditor(c *ui.Context, s *dailyState) {
 				if a.settingsSegment(c, transport, s.sourceTransport == transport, 0).Clicked() && s.sourceTransport != transport {
 					s.sourceTransport = transport
 					draft.Endpoint, draft.Command, draft.CommandArgs, draft.TokenEnv, draft.Target, draft.Arguments = "", "", "", "", "", ""
+					draft.AgentRead = false
 					s.sourceDiscovered, s.sourceOptions, s.sourcePreview = mcpTaskSource{}, mcpTaskOptions{}, nil
 					c.Invalidate()
 				}
@@ -496,7 +539,7 @@ func (a *app) taskSourceEditor(c *ui.Context, s *dailyState) {
 		return
 	}
 	ui.Column(c.Key("source context")).Gap(6).Padding(14, 0, 0, 0).Children(func() {
-		tsUI.w(500).on(ui.Text(c, "Context to review")).TextColor(th.text)
+		tsUI.w(500).on(ui.Text(c, "Saved read")).TextColor(th.text)
 		settingsTrack(c.Key("source kind"), th).Children(func() {
 			for _, kind := range []string{"Resource", "Tool"} {
 				if a.settingsSegment(c, kind, draft.Kind == kind, 0).Clicked() && draft.Kind != kind {
@@ -523,11 +566,19 @@ func (a *app) taskSourceEditor(c *ui.Context, s *dailyState) {
 		if draft.Kind == "Tool" {
 			a.sourceInput(c, "Tool arguments (JSON)", &draft.Arguments)
 		}
+		if s.sourceTransport != "Existing" {
+			toggle := a.settingsSegment(c.Key("agent reads"), pick(draft.AgentRead, "Agent reads enabled", "Enable agent reads"), draft.AgentRead, 0)
+			if toggle.Clicked() {
+				draft.AgentRead = !draft.AgentRead
+				c.Invalidate()
+			}
+			tsCaption.on(ui.Text(c, "Assigned agents can request this exact resource or read-only tool with /app.")).TextColor(th.text2)
+		}
 		a.sourceInput(c, "What should become an action item?", &draft.Purpose)
-		tsCaption.on(ui.Text(c, "For example, surface emails that need my reply or a decision.")).TextColor(th.text2)
+		tsCaption.on(ui.Text(c, pick(draft.AgentRead, "Optional. Leave empty to use this app only in agent threads.", "For example, surface emails that need my reply or a decision."))).TextColor(th.text2)
 	})
 	ui.Column(c.Key("context review")).Gap(6).Padding(14, 0, 0, 0).Children(func() {
-		tsUI.w(500).on(ui.Text(c, "Review")).TextColor(th.text)
+		tsUI.w(500).on(ui.Text(c, "Test connection")).TextColor(th.text)
 		value, err := normalizeTaskSource(*draft)
 		checked := err == nil && s.sourcePreview != nil && s.sourcePreview.source == value
 		switch {
@@ -538,13 +589,15 @@ func (a *app) taskSourceEditor(c *ui.Context, s *dailyState) {
 		case checked:
 			tsUI.on(ui.Text(c, fmt.Sprintf("Read %d source %s", len(s.sourcePreview.items), pick(len(s.sourcePreview.items) == 1, "item", "items")))).TextColor(th.text)
 		}
-		tsCaption.on(ui.Text(c, "Connecting lets Codex review excerpts from this source. Grove adds proposed actions to Today and leaves external actions to you.")).TextColor(th.text2)
+		if strings.TrimSpace(draft.Purpose) != "" {
+			tsCaption.on(ui.Text(c, "Codex reviews excerpts from this app and proposes action items in Today.")).TextColor(th.text2)
+		}
 		ui.Row(c).Gap(8).Children(func() {
 			ui.Box(c).Grow(1)
 			if a.button(c, "check context", "Check context", false).Clicked() {
 				a.checkSourceDraft(c, *draft)
 			}
-			if a.settingsPrimary(c, "connect source", "Connect and review", checked && s.sourcePreview.err == nil).Clicked() {
+			if a.settingsPrimary(c, "connect source", pick(strings.TrimSpace(draft.Purpose) == "", "Connect app", "Connect and review"), checked && s.sourcePreview.err == nil).Clicked() {
 				a.queueDaily(c, func() { a.addTaskSource(value) })
 			}
 		})
@@ -558,4 +611,28 @@ func (a *app) sourceInput(c *ui.Context, label string, value *string) {
 		ui.TextInputBase(c.Key("source "+label), value).Label(label).TextColor(th.text).Height(30).PaddingX(8).
 			Background(th.raised).Radius(6).Border(1, th.taskRim)
 	})
+}
+
+func (a *app) appAssignments(c *ui.Context, app mcpTaskSource) {
+	s := a.daily
+	tsUI.w(500).on(ui.Text(c, "Agents that can use this app")).TextColor(a.th.text)
+	key := app.recordKey()
+	for _, p := range s.agentProfiles() {
+		if p.Archived {
+			continue
+		}
+		assigned := slices.Contains(p.Connections, key)
+		if a.settingsSegment(c.Key(p.ID), pick(assigned, "Remove @", "Assign @")+p.Handle, assigned, 0).Clicked() {
+			p.Connections = slices.Clone(p.Connections)
+			if assigned {
+				p.Connections = slices.DeleteFunc(p.Connections, func(id string) bool { return id == key })
+			} else {
+				p.Connections = append(p.Connections, key)
+			}
+			if _, err := s.saveAgent(p); err != nil {
+				s.sourceError = err.Error()
+			}
+			c.Invalidate()
+		}
+	}
 }

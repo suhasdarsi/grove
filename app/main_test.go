@@ -145,7 +145,7 @@ func (h *harness) notShown(texts ...string) {
 // chrome is the window's own words, which hold no page's text.
 var chrome = map[string]bool{
 	"Hide sidebar": true, "Show sidebar": true, "Back": true, "Forward": true, "Search": true, "More": true,
-	"Calendar": true, "Unlinked references": true, "Journals": true, "Favorites": true, "Recent": true, "All pages": true,
+	"Calendar": true, "Unlinked references": true, "Journals": true, "Agents": true, "Favorites": true, "Recent": true, "All pages": true,
 	"Add to favorites": true, "Remove from favorites": true,
 }
 

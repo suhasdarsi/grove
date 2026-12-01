@@ -19,6 +19,7 @@ const (
 	sideLabel = iota
 	sideJournal
 	sideSupertags
+	sideAgents
 	sideFavorite
 	sidePage
 )
@@ -39,7 +40,7 @@ func (a *app) sideItems() []sideItem {
 		return a.side
 	}
 	a.sideKey = key
-	items := []sideItem{{kind: sideJournal, label: "Journals"}, {kind: sideSupertags, label: "Supertags"}}
+	items := []sideItem{{kind: sideJournal, label: "Journals"}, {kind: sideSupertags, label: "Supertags"}, {kind: sideAgents, label: "Agents"}}
 	if len(a.favorites) > 0 {
 		items = append(items, sideItem{kind: sideLabel, label: "Favorites"})
 		for _, n := range a.favorites {
@@ -59,9 +60,9 @@ func (a *app) sideItems() []sideItem {
 // markIndex is the first sidebar row showing what the note shows, or -1:
 // a page in both Favorites and All pages is marked only once.
 func (a *app) markIndex(items []sideItem) int {
-	if a.supertagDirectory || a.supertagDetail {
+	if a.agentView || a.supertagDirectory || a.supertagDetail {
 		for i, item := range items {
-			if item.kind == sideSupertags {
+			if item.kind == pick(a.agentView, uint8(sideAgents), uint8(sideSupertags)) {
 				return i
 			}
 		}
@@ -69,7 +70,7 @@ func (a *app) markIndex(items []sideItem) int {
 	}
 	for i, it := range items {
 		switch it.kind {
-		case sideLabel, sideSupertags:
+		case sideLabel, sideSupertags, sideAgents:
 			continue
 		case sideJournal:
 			if a.journal {
@@ -139,9 +140,11 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	current := false
 	switch it.kind {
 	case sideJournal:
-		current = a.journal && !a.supertagDirectory && !a.supertagDetail
+		current = a.journal && !a.agentView && !a.supertagDirectory && !a.supertagDetail
 	case sideSupertags:
 		current = a.supertagDirectory || a.supertagDetail
+	case sideAgents:
+		current = a.agentView
 	case sidePage:
 		p, name = it.p, it.p.name
 		fallthrough
@@ -149,7 +152,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		if p == nil {
 			p = a.g.find(name)
 		}
-		current = !a.journal && !a.supertagDirectory && !a.supertagDetail && p != nil && p == a.shown
+		current = !a.journal && !a.agentView && !a.supertagDirectory && !a.supertagDetail && p != nil && p == a.shown
 	}
 	r := ui.Row(c).Height(28).PaddingX(10).AlignItems(ui.Center).Radius(6).Gap(8).Transition(hoverMotion)
 	t, w := th.sideText, tsUI.weight
@@ -169,10 +172,12 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 			icon = "calendar-days"
 		case sideSupertags:
 			icon = "hashtag"
+		case sideAgents:
+			icon = "code"
 		}
 		iconEl(c, icon, pick(current && marked, th.text, th.text2))
 		tsUI.w(w).on(ui.Text(c, name)).TextColor(t).SingleLine().Grow(1)
-		if it.kind == sideJournal || it.kind == sideSupertags {
+		if it.kind == sideJournal || it.kind == sideSupertags || it.kind == sideAgents {
 			return
 		}
 		fav := a.isFavorite(name)
@@ -193,7 +198,11 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 			a.toggleFavorite(name)
 		}
 	})
-	if !r.Clicked() || starClicked || current && !(it.kind == sideSupertags && a.supertagDetail) {
+	if it.kind == sideAgents {
+		r.Role(ui.RoleButton).Label("Agents").Focusable()
+	}
+	openDirectory := it.kind == sideSupertags && a.supertagDetail || it.kind == sideAgents && a.agentID != ""
+	if !(r.Clicked() || it.kind == sideAgents && r.Shortcut(0, ui.KeyEnter)) || starClicked || current && !openDirectory {
 		return
 	}
 	switch it.kind {
@@ -201,6 +210,8 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		a.navigate(place{journal: true})
 	case sideSupertags:
 		a.navigate(place{supertags: true})
+	case sideAgents:
+		a.navigate(place{agents: true})
 	default:
 		if p == nil {
 			p = a.g.page(name)
