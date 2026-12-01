@@ -19,6 +19,8 @@ func TestDailyCodexPlanningPreservesTheOutlineAndCachesByContext(t *testing.T) {
 		"pages/Launch.md":        "- TODO Publish launch notes\n  due:: 2026-12-01\n",
 	})
 	installSampleTasks(h, "Draft a partner update")
+	// Today's catch-up repeats task titles; this test is about the outline.
+	h.a.catchUpClosed = true
 	root := fakeCodex(t, h)
 	h.tt.SetSize(1360, 900)
 	h.tt.Frame()

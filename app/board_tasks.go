@@ -173,6 +173,13 @@ func activityPriority(job *dailyJob) int {
 }
 
 func (a *app) boardProjection() []boardTask {
+	_, tasks := a.boardProjectionActivity()
+	return tasks
+}
+
+// boardProjectionActivity is boardProjection with the activity it was
+// built from, for callers that need both without computing it twice.
+func (a *app) boardProjectionActivity() (map[*core.Block]taskActivity, []boardTask) {
 	var tasks []boardTask
 	activity := a.boardTaskActivity()
 	for _, p := range a.fileList() {
@@ -186,7 +193,7 @@ func (a *app) boardProjection() []boardTask {
 			tasks = append(tasks, a.describeBoardTask(p, b, activity[b]))
 		})
 	}
-	return tasks
+	return activity, tasks
 }
 
 func (a *app) describeBoardTask(p *pageState, b *core.Block, activity taskActivity) boardTask {

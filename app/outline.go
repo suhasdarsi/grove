@@ -34,14 +34,15 @@ type row struct {
 	parent      *core.Block
 	guides      []uint8
 	open        bool
-	p           *pageState // the page the block is on
-	ref         bool       // under the page's references: drawn small
-	title       bool       // the zoomed-in block, drawn as the title
-	carryParent bool       // a normal block with carried tasks among its visible children
-	projected   bool       // a carried occurrence, outside the editable row index
-	queryBranch bool       // this row owns live Supertag results
-	queryResult bool       // a projected result opens its original block
-	agentTurn   bool       // a conversational row whose continuations align beside it
+	p           *pageState    // the page the block is on
+	ref         bool          // under the page's references: drawn small
+	title       bool          // the zoomed-in block, drawn as the title
+	carryParent bool          // a normal block with carried tasks among its visible children
+	projected   bool          // a carried occurrence, outside the editable row index
+	queryBranch bool          // this row owns live Supertag results
+	queryResult bool          // a projected result opens its original block
+	agentTurn   bool          // a conversational row whose continuations align beside it
+	table       []*core.Block // a table saved a row per block: this header row and the rows it draws
 }
 
 // font is the size and line height a row's text is drawn at: 15 in the
@@ -117,6 +118,8 @@ type sheet struct {
 	// headings.
 	rowsVersion int
 	rowsGraph   int
+	rowsTables  bool        // a table saved a row per block is in the rows: they change with editing
+	rowsEditing *core.Block // the block edited when they were made
 	rows        []row
 	rowOf       map[*core.Block]int
 	items       []item
@@ -173,6 +176,9 @@ type app struct {
 	goTo              *place
 	agentView         bool
 	boardView         bool
+	catchUpClosed     bool // Today's catch-up folded, for this session
+	catchUpCache      catchUpCache
+	tableWidths       map[any]float32 // the room each table had when last drawn
 	taskBoard         taskBoardView
 	agentID           string
 	agentQuery        string
@@ -620,10 +626,11 @@ func (a *app) ref(b *core.Block) *ui.Ref {
 // what is under it, without the pre-block and without the children of
 // collapsed blocks.
 func (a *app) flatten() {
-	if a.rowsVersion == a.version && a.rowsGraph == a.g.gen && a.rows != nil {
+	if a.rowsVersion == a.version && a.rowsGraph == a.g.gen && a.rows != nil && (!a.rowsTables || a.rowsEditing == a.editing) {
 		return
 	}
 	a.rowsVersion = a.version
+	a.rowsTables, a.rowsEditing = false, a.editing
 	a.rows = a.rows[:0]
 	a.items = a.items[:0]
 	a.rowOf = make(map[*core.Block]int, len(a.rowOf))
@@ -689,9 +696,23 @@ func (a *app) flatten() {
 	}
 	walk = func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8, parentTurn bool) {
 		hasCarry := parent != nil && parent == parentBlock
+		skip := 0
 		for i, b := range bs {
+			if skip > 0 {
+				skip--
+				continue
+			}
 			if _, dup := a.rowOf[b]; b.Pre || dup || parentTurn && a.quietStatus(b) {
 				continue
+			}
+			// A table saved a row per block draws as one table on its
+			// header row, and as its rows while one of them is edited.
+			var table []*core.Block
+			if n := siblingTable(bs, i); n > 0 {
+				a.rowsTables = true
+				if !slices.Contains(bs[i:i+n], a.editing) {
+					table, skip = bs[i:i+n], n-1
+				}
 			}
 			turn := a.agentTurn(b)
 			rowDepth, rowPrefix := depth, prefix
@@ -699,14 +720,14 @@ func (a *app) flatten() {
 				rowDepth--
 				rowPrefix = prefix[:min(len(prefix), max(0, rowDepth-1))]
 			}
-			own, desc := guides(rowPrefix, rowDepth, i == len(bs)-1 && !hasCarry)
+			own, desc := guides(rowPrefix, rowDepth, i+max(len(table), 1) == len(bs) && !hasCarry)
 			carryParent := b == parentBlock
 			query, branch := parseSupertagQuery(b.Content)
 			open := (len(b.Children) > 0 || carryParent || branch) && (!b.Collapsed || b == a.zoom)
 			a.rowOf[b] = len(a.rows)
 			a.items = append(a.items, item{kind: itemRow, p: pg, row: len(a.rows)})
 			a.rows = append(a.rows, row{b: b, depth: rowDepth, parent: parent, guides: own, open: open, p: pg, ref: inRefs,
-				carryParent: carryParent, queryBranch: branch, agentTurn: turn})
+				carryParent: carryParent, queryBranch: branch, agentTurn: turn, table: table})
 			if open {
 				children := b.Children
 				var entries []taggedBlock
@@ -763,6 +784,9 @@ func (a *app) flatten() {
 		}
 		for _, d := range a.days {
 			a.items = append(a.items, item{kind: itemDay, p: d})
+			if a.catchUpDay(d) {
+				a.items = append(a.items, item{kind: itemCatchUp, p: d})
+			}
 			page(d, d.doc.Blocks)
 			inRefs = true
 			a.references(d, loaded, func(_ int, g refGroup) {
@@ -774,6 +798,9 @@ func (a *app) flatten() {
 		}
 	default:
 		a.items = append(a.items, item{kind: itemHeader, p: a.shown})
+		if a.catchUpDay(a.shown) {
+			a.items = append(a.items, item{kind: itemCatchUp, p: a.shown})
+		}
 		page(a.shown, a.shown.doc.Blocks)
 		inRefs = true
 		a.references(a.shown, nil, func(section int, g refGroup) {
@@ -809,6 +836,7 @@ const (
 	itemRefs     // "3 linked references"; row is the count
 	itemRefPage  // a page in the references; row is 0 linked, 1 unlinked
 	itemUnlinked // "Unlinked references", opening them; row is the count
+	itemCatchUp  // Today's catch-up, above the day's own blocks
 )
 
 func pick[T any](c bool, a, b T) T {

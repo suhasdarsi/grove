@@ -185,6 +185,8 @@ func TestTodaysReferencesStayVisibleWhenCarriedTasksAreCollapsed(t *testing.T) {
 		"pages/Project.md": "- TODO " + linked + "\n  due:: 2026-12-01\n" +
 			"- TODO " + unlinked + "\n  due:: 2026-12-01\n",
 	})
+	// Today's catch-up repeats task titles; this test is about the outline.
+	h.a.catchUpClosed = true
 	h.a.goDay(todayDaily)
 	h.tt.SetSize(1360, 1050)
 	h.tt.Frame()
