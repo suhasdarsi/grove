@@ -33,7 +33,7 @@ type pageState struct {
 	// it refers to (lower case) and its blocks' ids.
 	refs      []string
 	ids       []string
-	supertags []string
+	supertags map[string]string // lower name -> authored spelling
 }
 
 func (p *pageState) journal() bool { return strings.HasPrefix(p.rel, "journals/") }
@@ -57,12 +57,12 @@ func (p *pageState) date() string {
 type graph struct {
 	dir       string
 	byName    map[string]*pageState
-	linked    map[string]map[*pageState]int // lower name -> pages referring to it, with counts
-	blocks    map[string]*pageState         // block id -> page
-	supertags map[string]int                // lower name -> indexed occurrences
-	gen       int                           // bumped whenever the index changes
-	filesGen  int                           // bumped whenever a page gets or loses its file
-	dateFmt   string                        // journal titles' format: logseq/config.edn's
+	linked    map[string]map[*pageState]int    // lower name -> pages referring to it, with counts
+	blocks    map[string]*pageState            // block id -> page
+	supertags map[string]map[*pageState]string // lower name -> authored spelling per page
+	gen       int                              // bumped whenever the index changes
+	filesGen  int                              // bumped whenever a page gets or loses its file
+	dateFmt   string                           // journal titles' format: logseq/config.edn's
 }
 
 // readDateFormat is the graph's :journal/page-title-format.
@@ -124,7 +124,7 @@ func loadGraph(dir string) *graph {
 	}
 	close(next)
 	wg.Wait()
-	g := &graph{dir: dir, dateFmt: format, byName: map[string]*pageState{}, linked: map[string]map[*pageState]int{}, blocks: map[string]*pageState{}, supertags: map[string]int{}}
+	g := &graph{dir: dir, dateFmt: format, byName: map[string]*pageState{}, linked: map[string]map[*pageState]int{}, blocks: map[string]*pageState{}, supertags: map[string]map[*pageState]string{}}
 	for _, p := range pages {
 		g.byName[strings.ToLower(p.name)] = p
 		g.reindex(p)
@@ -188,13 +188,14 @@ func (g *graph) reindex(p *pageState) {
 			delete(g.blocks, id)
 		}
 	}
-	for _, name := range p.supertags {
-		g.supertags[name]--
-		if g.supertags[name] == 0 {
+	for name := range p.supertags {
+		delete(g.supertags[name], p)
+		if len(g.supertags[name]) == 0 {
 			delete(g.supertags, name)
 		}
 	}
-	p.refs, p.ids, p.supertags = p.refs[:0], p.ids[:0], p.supertags[:0]
+	p.refs, p.ids = p.refs[:0], p.ids[:0]
+	clear(p.supertags)
 	walk(p.doc.Blocks, func(b *core.Block) {
 		for _, r := range b.PageRefs {
 			p.refs = append(p.refs, strings.ToLower(r))
@@ -202,18 +203,22 @@ func (g *graph) reindex(p *pageState) {
 		if b.ID != "" {
 			p.ids = append(p.ids, b.ID)
 		}
-		addSupertag := func(name string) {
-			key := strings.ToLower(strings.TrimSpace(name))
-			if key != "" {
-				p.supertags = append(p.supertags, key)
-				g.supertags[key]++
-			}
+	})
+	walkTagged(p.doc.Blocks, func(_ *core.Block, name string) {
+		key := strings.ToLower(name)
+		if p.supertags == nil {
+			p.supertags = make(map[string]string)
 		}
-		supertagNames(b.Content, addSupertag)
-		for _, kv := range b.Properties {
-			supertagNames(kv[1], addSupertag)
+		if prev := p.supertags[key]; prev == "" || name < prev {
+			p.supertags[key] = name
 		}
 	})
+	for key, name := range p.supertags {
+		if g.supertags[key] == nil {
+			g.supertags[key] = make(map[*pageState]string)
+		}
+		g.supertags[key][p] = name
+	}
 	for _, name := range p.refs {
 		m := g.linked[name]
 		if m == nil {

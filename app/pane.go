@@ -27,9 +27,10 @@ const (
 // looked up each frame, as blocks are replaced on reload and undo), and
 // the sheet it is drawn on.
 type paneEntry struct {
-	p    *pageState
-	path []int // nil for the whole page
-	s    *sheet
+	p          *pageState
+	path       []int // nil for the whole page
+	s          *sheet
+	definition bool
 }
 
 func (e paneEntry) block() *core.Block {
@@ -96,14 +97,16 @@ func (a *app) openBeside(target string, kind tokKind) {
 
 func (a *app) pushPane(e paneEntry) {
 	for i, o := range a.pane { // already there: it moves to the top
-		if o.p == e.p && equalPath(o.path, e.path) {
+		if o.p == e.p && o.definition == e.definition && equalPath(o.path, e.path) {
 			e.s = o.s
 			a.pane = append(a.pane[:i], a.pane[i+1:]...)
 			break
 		}
 	}
-	if err := a.open(e.p); err != nil { // read again if changed, and watched, as in the note
-		a.notice = err.Error()
+	if !e.definition {
+		if err := a.open(e.p); err != nil { // read again if changed, and watched, as in the note
+			a.notice = err.Error()
+		}
 	}
 	if e.s == nil {
 		sh := newSheet(paneGut)
@@ -129,7 +132,7 @@ func equalPath(x, y []int) bool {
 }
 
 // paneItem is one item of the stack's list: item i of entry e's sheet.
-type paneItem struct{ e, i int }
+type paneItem struct{ e, i int } // i == -1 draws a supertag definition
 
 // closePane applies the previous frame's dismissal while the sheets are
 // still live, so their editors can finish as they do on blur.
@@ -166,6 +169,9 @@ func (a *app) closePane() {
 	if closing(a.selIn) {
 		a.selAnchor, a.selHead, a.selIn = nil, nil, nil
 	}
+	if a.supertagEdit != nil && a.supertagEdit.in != nil && closing(a.supertagEdit.in) {
+		a.finishSupertagEdit(true)
+	}
 	if all {
 		a.pane = nil
 	} else {
@@ -199,6 +205,10 @@ func (a *app) paneView(c *ui.Context, winW float32) {
 	var items []paneItem
 	for k := range a.pane {
 		e := &a.pane[k]
+		if e.definition {
+			items = append(items, paneItem{k, -1})
+			continue
+		}
 		e.sync()
 		done := a.use(e.s)
 		a.flatten()
@@ -241,11 +251,18 @@ func (a *app) paneView(c *ui.Context, winW float32) {
 			})
 			a.paneList.Key = func(i int) any {
 				e := a.pane[items[i].e]
+				if items[i].i < 0 {
+					return e.s
+				}
 				defer a.use(e.s)()
 				return [2]any{e.s, a.itemKey(a.items[items[i].i])}
 			}
 			l := ui.List(c, &a.paneList, len(items), func(i int) {
 				e := &a.pane[items[i].e]
+				if items[i].i < 0 {
+					a.supertagDefinition(c, *e)
+					return
+				}
 				defer a.use(e.s)()
 				it := a.items[items[i].i]
 				col := ui.Column(c).FillWidth()

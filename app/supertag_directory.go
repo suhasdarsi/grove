@@ -12,15 +12,39 @@ func (g *graph) eachSupertag(visit func(key, name string)) {
 	builtIn := strings.ToLower(actionSupertag)
 	visit(builtIn, actionSupertag)
 	for key, p := range g.byName {
-		if key != builtIn && (g.supertags[key] > 0 || templateBlock(p) != nil) {
+		if key != builtIn && templateBlock(p) != nil && len(g.supertags[key]) == 0 {
 			visit(key, p.name)
 		}
 	}
 	for key := range g.supertags {
-		if key != builtIn && g.byName[key] == nil {
-			visit(key, key)
+		if key != builtIn {
+			visit(key, g.supertagName(key))
 		}
 	}
+}
+
+func (g *graph) supertagName(name string) string {
+	key := strings.ToLower(name)
+	if key == strings.ToLower(actionSupertag) {
+		return actionSupertag
+	}
+	if p := g.byName[key]; p != nil && (p.exists || templateBlock(p) != nil) {
+		return p.name
+	}
+	var spelling string
+	for _, n := range g.supertags[key] {
+		if spelling == "" || n < spelling {
+			spelling = n
+		}
+	}
+	if spelling != "" {
+		return spelling
+	}
+	return name
+}
+
+func (a *app) supertagPlace(name string) place {
+	return place{p: a.g.page(a.g.supertagName(name)), tagDetail: true}
 }
 
 func (a *app) supertagsView(c *ui.Context) {
@@ -53,14 +77,23 @@ func (a *app) supertagsView(c *ui.Context) {
 		ui.List(c, &a.supertagList, len(names), func(i int) {
 			name := names[i]
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				open := a.menuRow(c, "open", "hashtag", name, true).Grow(1).Focusable()
-				if open.Clicked() || open.Shortcut(0, ui.KeyEnter) {
-					a.navigate(place{p: a.g.page(name), tagDetail: true})
+				open := ui.Row(c.Key("open")).Grow(1).MinWidth(0).Height(34).PaddingX(10).AlignItems(ui.Center).
+					Radius(6).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label(name)
+				if open.Hovered() {
+					open.Background(th.hover)
 				}
-				if a.iconButton(c, "configure", "settings", "Configure "+name, true).Clicked() {
-					p := a.g.page(name)
-					a.navigate(place{p: p})
-					a.configureSupertag(p)
+				open.Children(func() {
+					tsUI.on(ui.RichText(c, supertagSpan("#"+name, th))).SingleLine().Shrink(1)
+				})
+				if open.Clicked() || open.Shortcut(0, ui.KeyEnter) {
+					a.navigate(a.supertagPlace(name))
+				}
+				label := "Edit definition for " + name
+				configure := a.iconButton(c, "configure", "settings", label, true).Tooltip(label).Focusable()
+				if configure.Clicked() || configure.Shortcut(0, ui.KeyEnter) {
+					to := a.supertagPlace(name)
+					a.navigate(to)
+					a.openSupertagDefinition(to.p)
 				}
 			})
 		}).Grow(1)

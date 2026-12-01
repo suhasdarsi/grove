@@ -70,7 +70,7 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 			p = a.g.find(f.name)
 		}
 		if p == nil || p.rel != f.rel {
-			if p != nil { // another file for that name: the first one stays
+			if p != nil && (p.exists || p.dirty) { // another file for that name: the first one stays
 				continue
 			}
 			a.added(f, st)
@@ -127,7 +127,7 @@ func (a *app) added(f pageFile, st stamp) {
 		p = &pageState{name: f.name, rel: f.rel}
 		a.g.byName[strings.ToLower(f.name)] = p
 	}
-	p.rel, p.exists, p.stamp = f.rel, true, st
+	p.name, p.rel, p.exists, p.stamp = f.name, f.rel, true, st
 	if p.st != nil {
 		p.st.close()
 		p.st = nil

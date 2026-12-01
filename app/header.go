@@ -53,7 +53,7 @@ func (a *app) headerRow(c *ui.Context) {
 					a.navigate(place{supertags: true})
 				}
 				sep("sep")
-				crumb("tag", "#"+a.shown.name, true)
+				tsCrumbHere.on(ui.RichText(c.Key("tag"), supertagSpan("#"+a.g.supertagName(a.shown.name), th))).SingleLine().Shrink(1).MinWidth(0)
 			case a.zoom != nil:
 				a.breadcrumb(c)
 			case a.journal:
@@ -161,7 +161,7 @@ func (a *app) menuView(c *ui.Context) {
 			}
 			if page && !p.journal() && a.menuRow(c, "supertag", "hashtag", "Configure supertag", true).Clicked() {
 				closeMenu()
-				a.configureSupertag(p)
+				a.openSupertagDefinition(p)
 			}
 			fav := page && a.isFavorite(p.name)
 			if a.menuRow(c, "favorite", "star", pick(fav, "Remove from favorites", "Add to favorites"), page).Clicked() && page {

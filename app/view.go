@@ -56,6 +56,7 @@ func (a *app) view(c *ui.Context) {
 			a.navigate(to)
 		}
 	}
+	a.supertagEditTick()
 	a.closePane()
 	a.titleCommit()
 	a.propCommit()
@@ -276,7 +277,7 @@ func (a *app) breadcrumb(c *ui.Context) {
 			b := a.shown.doc.At(p[:k])
 			sep(k)
 			first, _, _ := strings.Cut(b.Content, "\n")
-			runs := propRuns(first, th, a.g.resolve)
+			runs := propRuns(first, th, a.g.resolve, a.g.supertagName)
 			if len(runs) == 0 {
 				runs = []run{{span: ui.Span{Text: "(empty)"}}}
 			}
@@ -284,7 +285,7 @@ func (a *app) breadcrumb(c *ui.Context) {
 		}
 		sep("last")
 		first, _, _ := strings.Cut(a.zoom.Content, "\n")
-		tsCrumbHere.on(ui.Text(c.Key("here"), pick(first == "", "Untitled", plainRuns(propRuns(first, th, a.g.resolve))))).
+		tsCrumbHere.on(ui.Text(c.Key("here"), pick(first == "", "Untitled", plainRuns(propRuns(first, th, a.g.resolve, a.g.supertagName))))).
 			TextColor(th.text).SingleLine().MaxWidth(240).Shrink(1)
 	})
 }
@@ -499,7 +500,7 @@ func (a *app) restText(c *ui.Context, r row, fs, lh float32) {
 			a.edit(b, at)
 		}
 	}
-	runs := restRuns(b.Content, a.th, a.g.resolve)
+	runs := restRuns(b.Content, a.th, a.g.resolve, a.g.supertagName)
 	segs := codeSegments(runs)
 	if segs == nil {
 		text, at, clicked := a.linkText(c, "text", occurrence(b, r.projected), runs, fs, lh/fs)
@@ -655,7 +656,7 @@ func (a *app) propRow(c *ui.Context, p *pageState, b *core.Block, i int, kv [2]s
 	}
 	ui.Row(c).Gap(8).Children(func() {
 		tsUI.on(ui.Text(c, kv[0])).TextColor(a.th.text2)
-		v, _, clicked := a.linkText(c, "value", occurrence(propID{b, i}, projected), propRuns(kv[1], a.th, a.g.resolve), tsUI.size, tsUI.lh())
+		v, _, clicked := a.linkText(c, "value", occurrence(propID{b, i}, projected), propRuns(kv[1], a.th, a.g.resolve, a.g.supertagName), tsUI.size, tsUI.lh())
 		v.Grow(1)
 		if clicked && !projected {
 			a.editProp(p, b, i, kv)
@@ -691,7 +692,7 @@ func (a *app) zoomTitle(c *ui.Context, b *core.Block, editing bool, fs, lh float
 			a.input(c, b)
 			return
 		}
-		runs := restRuns(b.Content, th, a.g.resolve)
+		runs := restRuns(b.Content, th, a.g.resolve, a.g.supertagName)
 		for k := range runs {
 			runs[k].span.Weight = max(runs[k].span.Weight, tsH1.weight)
 		}
@@ -730,8 +731,14 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 	a.syncText(a.text)
 	in.TextRanges(editRanges(a.text, th)...)
 	if a.wantCaret >= 0 {
-		in.SetTextSelection(a.wantCaret, a.wantCaret)
-		a.anchor, a.caret = a.wantCaret, a.wantCaret
+		if a.selectPrefix > 0 {
+			in.SetTextSelection(0, a.selectPrefix)
+			a.anchor, a.caret = 0, a.selectPrefix
+			a.selectPrefix = 0
+		} else {
+			in.SetTextSelection(a.wantCaret, a.wantCaret)
+			a.anchor, a.caret = a.wantCaret, a.wantCaret
+		}
 		a.wantCaret = -1
 	} else {
 		a.anchor, a.caret = in.TextAnchorCaret()
@@ -749,8 +756,8 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 
 // propRuns is a property's value at rest: as a block's, without the
 // brackets of its links (DESIGN.md section 4).
-func propRuns(v string, th *theme, resolve func(string) string) []run {
-	runs := restRuns(v, th, resolve)
+func propRuns(v string, th *theme, resolve func(string) string, tagName ...func(string) string) []run {
+	runs := restRuns(v, th, resolve, tagName...)
 	out := runs[:0]
 	for _, r := range runs {
 		if r.kind == tokPunct && (r.span.Text == "[[" || r.span.Text == "]]") {

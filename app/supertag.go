@@ -37,15 +37,25 @@ func templateBlock(p *pageState) *core.Block {
 
 func (a *app) supertagFields(name string) []supertagField {
 	var fields []supertagField
+	add := func(f supertagField) {
+		for _, old := range fields {
+			if strings.EqualFold(old.name, f.name) {
+				return
+			}
+		}
+		fields = append(fields, f)
+	}
 	if template := templateBlock(a.g.find(name)); template != nil {
 		for _, row := range template.Children {
 			if field, ok := readSupertagField(firstLine(row.Content)); ok {
-				fields = append(fields, field)
+				add(field)
 			}
 		}
 	}
 	if strings.EqualFold(name, actionSupertag) {
-		fields = append(fields, supertagField{name: "Due"}, supertagField{name: "Captured"}, supertagField{name: "Source"})
+		for _, name := range []string{"Due", "Captured", "Source"} {
+			add(supertagField{name: name})
+		}
 	}
 	return fields
 }
@@ -53,10 +63,17 @@ func (a *app) supertagFields(name string) []supertagField {
 func supertagNames(content string, visit func(string)) {
 	if strings.ContainsRune(content, '#') {
 		for _, token := range tokenize(content) {
-			if token.kind == tokTag {
+			if token.kind == tokTag && token.target != "" {
 				visit(token.target)
 			}
 		}
+	}
+}
+
+func blockSupertagNames(b *core.Block, visit func(string)) {
+	supertagNames(b.Content, visit)
+	for _, field := range b.Properties {
+		supertagNames(field[1], visit)
 	}
 }
 
@@ -79,61 +96,45 @@ func addActionSupertag(text string) string {
 	return line
 }
 
-// Materialize the chosen template in the same undo step as typing the tag.
+// Materialize a newly added tag's fields in the same undo step as typing it.
 func (a *app) applySupertag(name string) {
 	b := a.editing
-	if b == nil || b.Pre {
+	key := strings.ToLower(name)
+	if b == nil || b.Pre || a.cur.doc.PathOf(b) == nil || a.editTags[key] {
 		return
 	}
-	fields := a.supertagFields(name)
-	if len(fields) == 0 {
-		return
-	}
-	existing := make(map[string]bool, len(b.Children))
+	a.editTags[key] = true
 	changed := false
-	for _, child := range b.Children {
-		if field, ok := readSupertagField(firstLine(child.Content)); ok {
-			existing[strings.ToLower(field.name)] = true
+	for _, field := range a.supertagFields(name) {
+		if child, _ := findSupertagField(b, field.name); child != nil {
+			continue
 		}
-	}
-	for _, field := range fields {
-		key := strings.ToLower(field.name)
-		if !existing[key] {
-			if !changed && !a.typing {
-				a.pushUndo()
-				a.typing = true
+		for _, kv := range b.Properties {
+			if kv[0] == strings.ToLower(field.name) {
+				field.value = kv[1]
+				break
 			}
-			if field.value == "" && strings.EqualFold(name, actionSupertag) {
-				field.value = property(b, key)
-			}
-			core.AppendBlock(a.cur.doc, b, field.name+": "+field.value)
-			existing[key] = true
-			changed = true
 		}
+		if !changed && !a.typing {
+			a.pushUndo()
+			a.typing = true
+		}
+		if err := appendSupertagField(a.cur.doc, b, field); err != nil {
+			a.notice = err.Error()
+			break
+		}
+		changed = true
 	}
 	if changed {
 		a.touch()
 	}
 }
 
-func (a *app) configureSupertag(p *pageState) {
-	a.stopEditing()
-	a.cur = p
-	template := templateBlock(p)
-	if template == nil || len(template.Children) == 0 {
-		if !a.change(func() error {
-			if template == nil {
-				template = core.AppendBlock(p.doc, nil, supertagTemplate, [2]string{"supertag-template", "true"})
-			}
-			core.AppendBlock(p.doc, template, "")
-			return nil
-		}) {
-			return
-		}
+func (a *app) finishOutlineSupertags() {
+	if a.editing != nil {
+		defer a.use(a.editIn)()
+		supertagNames(a.editing.Content, a.applySupertag)
 	}
-	a.zoomTo(template)
-	field := template.Children[0]
-	a.edit(field, runeLen(field.Content))
 }
 
 func (a *app) outlineSupertagField(r row) (supertagField, bool) {
@@ -145,7 +146,7 @@ func (a *app) outlineSupertagField(r row) (supertagField, bool) {
 		return field, true
 	}
 	matched := false
-	supertagNames(r.parent.Content, func(name string) {
+	blockSupertagNames(r.parent, func(name string) {
 		for _, f := range a.supertagFields(name) {
 			matched = matched || strings.EqualFold(field.name, f.name)
 		}
@@ -189,7 +190,7 @@ func (a *app) fieldText(c *ui.Context, r row, field supertagField, fs, lh float3
 			}
 			a.dragged = false
 		}
-		runs := restRuns(value, a.th, a.g.resolve)
+		runs := restRuns(value, a.th, a.g.resolve, a.g.supertagName)
 		if strings.TrimSpace(value) == "" {
 			runs = []run{{span: ui.Span{Text: "Empty", Color: a.th.text2}}}
 		}

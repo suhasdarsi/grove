@@ -165,6 +165,7 @@ func (a *app) startRename() {
 func (a *app) flushEditing() {
 	if a.editing != nil {
 		a.syncText(a.text)
+		a.finishOutlineSupertags()
 	}
 	for q := range a.unsaved {
 		a.save(q)
