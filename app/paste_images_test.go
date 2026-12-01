@@ -114,6 +114,28 @@ func TestGrovePastesImagesUnderTheEditedBlock(t *testing.T) {
 	}
 }
 
+func TestGrovePastesTextWhenClipboardAlsoContainsPNG(t *testing.T) {
+	h := openPage(t, "- Design\n")
+	h.editAt("Design", 6)
+	parent := h.a.editing
+	pngData, err := os.ReadFile(imageFixture(t, "Clipboard.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const text = "A\tB\n1\t2"
+	h.tt.SetClipboardData(transfer.New(transfer.NewItem(
+		transfer.Bytes(transfer.Text, []byte(text)),
+		transfer.Bytes(transfer.PNG, pngData),
+	)))
+	h.key(ui.Cmd, ui.KeyV)
+	if got := h.input(); got != "Design"+text {
+		t.Errorf("pasted text %q, want %q", got, "Design"+text)
+	}
+	if len(parent.Children) != 0 {
+		t.Errorf("paste added %d attachment blocks", len(parent.Children))
+	}
+}
+
 func TestGrovePreservesMixedPathTextAndReportsImagePasteLimits(t *testing.T) {
 	path := imageFixture(t, "Toolbar.png")
 	big := filepath.Join(t.TempDir(), "Large Screenshot.png")

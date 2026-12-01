@@ -78,6 +78,9 @@ func (a *app) pasteImages(p *pageState, parent *core.Block, text string, clipboa
 		a.addAttachments(p, parent, selectAttachments(paths))
 		return true
 	}
+	if strings.TrimSpace(text) != "" {
+		return false
+	}
 	images := clipboard.ReadClipboardData(transfer.PNG).Items()
 	if len(images) == 0 {
 		return false
