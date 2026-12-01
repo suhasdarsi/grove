@@ -456,7 +456,7 @@ func (a *app) startBoardTask(task boardTask) error {
 		return errors.New("Reopen the task before starting work.")
 	}
 	id := property(b, taskAssignee)
-	profile := defaultAgent()
+	profile := a.daily.builtInAgent()
 	if id != "" {
 		var ok bool
 		profile, ok = a.daily.agentProfileByID(id)

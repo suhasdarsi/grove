@@ -52,6 +52,14 @@ func main() {
 		files, _ := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Attach files", ButtonLabel: "Attach", Multiple: true})
 		return files
 	}
+	a.pickAvatar = func() string {
+		files, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Choose an avatar image", ButtonLabel: "Choose",
+			Filters: []mygo.FileFilter{{Name: "Images", Extensions: []string{"png", "jpg", "jpeg"}}}})
+		if err != nil || len(files) == 0 {
+			return ""
+		}
+		return files[0]
+	}
 	a.pickProject = func(from string) string {
 		dirs, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Link a Git checkout to this page", DefaultPath: from, Directory: true})
 		if err != nil || len(dirs) == 0 {

@@ -396,15 +396,12 @@ func (a *app) changeAgentPage(p *pageState, change func() error) bool {
 func (a *app) agentNoteHeader(c *ui.Context, profile agentProfile) {
 	a.checkAgentStatus(c, profile.Engine)
 	ui.Row(c.Key("typed agent")).Gap(8).AlignItems(ui.Center).Children(func() {
+		a.agentAvatar(c, profile.Avatar, 20)
 		tsUI.w(500).on(ui.Text(c, profile.Name)).TextColor(a.th.text)
 		tsCaption.on(ui.Text(c, profile.Role)).TextColor(a.th.text2).Grow(1)
 		if a.threadSecondary(c, "Agent settings").Clicked() {
-			if profile.ID == defaultAgentID {
-				a.openAgentTab("Agent")
-			} else {
-				a.navigate(place{agents: true, agentID: profile.ID})
-				a.editAgentProfile(profile)
-			}
+			a.navigate(place{agents: true, agentID: profile.ID})
+			a.editAgentProfile(profile)
 			c.Invalidate()
 		}
 	})

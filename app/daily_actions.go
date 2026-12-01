@@ -171,7 +171,7 @@ func (a *app) dailySettings(c *ui.Context) {
 	}
 	if a.settingsSegment(c, "Open agent note", false, 0).Clicked() {
 		a.settingsOpen = false
-		a.openAgentNote(defaultAgent(), false)
+		a.openAgentNote(a.daily.builtInAgent(), false)
 		c.Invalidate()
 	}
 	if a.settingsSegment(c, "Manage named agents", false, 0).Clicked() {
@@ -231,7 +231,7 @@ func (a *app) startDaily(id, text, childID string) {
 		a.notice = "Could not save the source task before starting Codex."
 		return
 	}
-	context, prompt, err := a.agentContext(defaultAgent(), prompt)
+	context, prompt, err := a.agentContext(a.daily.builtInAgent(), prompt)
 	if err != nil {
 		a.notice = err.Error()
 		return

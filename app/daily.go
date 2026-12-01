@@ -77,6 +77,8 @@ type dailyDisk struct {
 	AgentItemGrants map[string]string             `json:",omitempty"`
 	MemoryReceipts  map[string]agentMemoryReceipt `json:",omitempty"`
 	ProjectFolders  map[string]string             `json:",omitempty"`
+	// DefaultAgent holds edits to the built-in @agent; nil keeps its defaults.
+	DefaultAgent *defaultAgentSettings `json:",omitempty"`
 }
 
 type dailyState struct {
@@ -125,6 +127,7 @@ type dailyState struct {
 	cancelPlanning    context.CancelFunc
 	input             dailyInput
 	agentDraft        agentProfile
+	agentEmoji        string // the avatar field's text while the form is open
 	agentError        string
 	lastAppliedAgent  *agentNoteChange
 	memoryUndoSource  string

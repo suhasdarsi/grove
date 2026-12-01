@@ -23,6 +23,10 @@ type agentProfile struct {
 	ID, Handle, Name, Role, Instructions, Engine, Model                      string
 	Connections, Aliases                                                     []string
 	Archived, ReadOnly, MemoryDisabled, SuggestionsDisabled, NoteInitialized bool
+	// Avatar is an emoji or "image:<sha256>.png|jpg" in the graph's image folder.
+	Avatar string `json:",omitempty"`
+	// Effort is a reasoning level the model reported; empty sends nothing.
+	Effort string `json:",omitempty"`
 }
 
 type agentThread struct {
@@ -42,6 +46,7 @@ type agentRun struct {
 	QueuedAt                                                                      time.Time
 	Proposal                                                                      *agentNoteChange  `json:",omitempty"`
 	MemorySuggestion                                                              *memorySuggestion `json:",omitempty"`
+	Effort                                                                        string            `json:",omitempty"`
 }
 
 type agentNoteChange struct {
@@ -59,7 +64,7 @@ func defaultAgent() agentProfile {
 
 func (s *dailyState) agentProfileByID(id string) (agentProfile, bool) {
 	if id == defaultAgentID {
-		return defaultAgent(), true
+		return s.builtInAgent(), true
 	}
 	p, ok := s.Agents[id]
 	return p, ok
@@ -67,7 +72,7 @@ func (s *dailyState) agentProfileByID(id string) (agentProfile, bool) {
 
 func (s *dailyState) agentByHandle(handle string) (agentProfile, bool) {
 	if handle == "agent" {
-		return defaultAgent(), true
+		return s.builtInAgent(), true
 	}
 	for _, p := range s.Agents {
 		if strings.EqualFold(p.Handle, handle) || slices.Contains(p.Aliases, strings.ToLower(handle)) {
@@ -89,11 +94,11 @@ func (s *dailyState) saveAgent(p agentProfile) (agentProfile, error) {
 	if p.Name == "" || runeLen(p.Name) > 100 || strings.ContainsAny(p.Name, "\r\n") {
 		return p, errors.New("Enter a display name of up to 100 characters on one line.")
 	}
-	if runeLen(p.Role) > 160 || strings.ContainsAny(p.Role, "\r\n") {
-		return p, errors.New("Enter a role of up to 160 characters on one line.")
+	if err := checkAgentIdentity(&p); err != nil {
+		return p, err
 	}
-	if runeLen(p.Instructions) > 8000 || runeLen(p.Model) > 160 || strings.ContainsAny(p.Model, "\r\n") {
-		return p, errors.New("Use up to 8,000 characters for instructions and up to 160 for the model name.")
+	if runeLen(p.Instructions) > 8000 {
+		return p, errors.New("Use up to 8,000 characters for instructions.")
 	}
 	if p.Engine != codexAgent && p.Engine != claudeAgent {
 		return p, errors.New("Choose Codex or Claude.")
@@ -294,7 +299,7 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 	}
 	attachments := a.mentionAttachments(row)
 	run := &agentRun{
-		Label: profile.Name, Handle: profile.Handle, Engine: profile.Engine, Model: profile.Model, Mention: strings.TrimSpace(text), Project: project,
+		Label: profile.Name, Handle: profile.Handle, Engine: profile.Engine, Model: profile.Model, Effort: profile.Effort, Mention: strings.TrimSpace(text), Project: project,
 		QueuedAt: time.Now(), App: appKey, AppName: appName,
 		ContextVersion: context.Version, Skill: context.Skill, ReadQuery: context.ReadQuery, MemoryCount: context.Memory, InstructionsUsed: context.Instructions,
 		Images: attachments.images, Files: attachments.files,
@@ -419,6 +424,8 @@ func (s *dailyState) jobProvider(r *dailyRecord, j *dailyJob) (agentProvider, er
 	if j.Agent != nil {
 		bridge.project = j.Agent.Project
 		bridge.imageRoot = s.imageRoot
+	} else if custom := s.DefaultAgent; custom != nil {
+		bridge.model, bridge.effort = custom.Model, custom.Effort
 	}
 	return bridge, nil
 }

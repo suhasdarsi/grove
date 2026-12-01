@@ -157,6 +157,8 @@ type app struct {
 	openDailyURL        func(string)
 	pickAttachments     func() []string
 	attachmentSelection *attachmentSelection
+	avatarSelection     *avatarSelection
+	pickAvatar          func() string
 	images              map[string]*ui.Bitmap
 	dir                 string
 	g                   *graph

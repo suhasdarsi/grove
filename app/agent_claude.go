@@ -84,6 +84,13 @@ func (a *claudeAPI) request(ctx context.Context, method, path string, payload, r
 		return errors.New("Claude reached an API rate limit. Try again later.")
 	case http.StatusNotFound:
 		return errors.New("Claude could not find the specified model or API route.")
+	case http.StatusBadRequest:
+		// Name only a rejected reasoning level; other upstream text is not shown.
+		body, _ := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+		if text := strings.ToLower(string(body)); strings.Contains(text, "effort") || strings.Contains(text, "output_config") {
+			return errors.New("Claude rejected the reasoning level. Choose another in Agent settings.")
+		}
+		return errClaudeRequest
 	default:
 		return errClaudeRequest
 	}
@@ -104,8 +111,11 @@ func (a *claudeAPI) listModels(ctx context.Context, firstOnly bool) ([]agentMode
 		}
 		var page struct {
 			Data []struct {
-				ID          string
-				DisplayName string `json:"display_name"`
+				ID           string
+				DisplayName  string `json:"display_name"`
+				Capabilities struct {
+					Effort map[string]json.RawMessage
+				}
 			}
 			HasMore bool   `json:"has_more"`
 			LastID  string `json:"last_id"`
@@ -116,7 +126,8 @@ func (a *claudeAPI) listModels(ctx context.Context, firstOnly bool) ([]agentMode
 		for _, model := range page.Data {
 			if model.ID != "" && !seen[model.ID] {
 				seen[model.ID] = true
-				models = append(models, agentModel{ID: model.ID, Name: pick(model.DisplayName != "", model.DisplayName, model.ID)})
+				models = append(models, agentModel{ID: model.ID, Name: pick(model.DisplayName != "", model.DisplayName, model.ID),
+					Efforts: claudeEfforts(model.Capabilities.Effort)})
 			}
 		}
 		if !page.HasMore || firstOnly && len(models) != 0 {
@@ -199,13 +210,17 @@ func (p *claudeProvider) run(parent context.Context, job dailyJob, _, checkpoint
 		job.Input += appContext
 	}
 	payload := struct {
-		Model     string          `json:"model"`
-		System    string          `json:"system"`
-		MaxTokens int             `json:"max_tokens"`
-		Messages  []claudeMessage `json:"messages"`
+		Model        string          `json:"model"`
+		System       string          `json:"system"`
+		MaxTokens    int             `json:"max_tokens"`
+		Messages     []claudeMessage `json:"messages"`
+		OutputConfig *claudeOutput   `json:"output_config,omitempty"`
 	}{
 		Model: model, System: agentInstructions(job), MaxTokens: 4096,
 		Messages: append(slices.Clone(p.history), claudeMessage{"user", job.Input}),
+	}
+	if job.Agent.Effort != "" {
+		payload.OutputConfig = &claudeOutput{Effort: job.Agent.Effort}
 	}
 	var response struct {
 		ID         string
