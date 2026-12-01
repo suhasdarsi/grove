@@ -59,6 +59,11 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 		case "initialized":
 		case "account/read":
 			respond(map[string]any{"account": map[string]string{"type": "chatgpt"}})
+		case "model/list":
+			respond(map[string]any{"data": []map[string]any{
+				{"id": "fixture-default", "model": "fixture-default", "displayName": "Default model", "isDefault": true},
+				{"id": "fixture-other", "model": "fixture-other", "displayName": "Other model"},
+			}})
 		case "thread/start", "thread/resume":
 			var p struct{ ThreadID, Sandbox, ApprovalPolicy, DeveloperInstructions string }
 			_ = json.Unmarshal(m.Params, &p)

@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"grove/core"
 )
 
@@ -46,7 +45,11 @@ func TestAgentShots(t *testing.T) {
 		}
 		s := h.a.daily
 		fakeCodex(t, h)
-		s.agentStatus = "Signed in with ChatGPT"
+		s.agentProviders[codexAgent] = agentProviderStatus{Status: "Signed in with ChatGPT", Ready: true, Models: []agentModel{
+			{ID: "codex-sample", Name: "Codex sample default", IsDefault: true},
+			{ID: "codex-sample-fast", Name: "Codex sample fast"},
+		}}
+		s.agentProviders[claudeAgent] = agentProviderStatus{Status: "API key needed"}
 		h.click("Agents")
 		capture("01-empty", "No named agents yet", "@agent")
 		editor, err := s.saveAgent(agentProfile{Handle: "editor", Name: "Copy Editor", Role: "Tightens internal release notes", Engine: codexAgent, Instructions: "Use short sentences. Preserve dates, names, and decisions."})
@@ -61,7 +64,7 @@ func TestAgentShots(t *testing.T) {
 		finishFakeDaily(t, h)
 		h.a.navigate(place{agents: true})
 		capture("02-directory", "@editor", "@researcher", "New agent")
-		h.shown("Claude · Unavailable")
+		h.shown("Claude API · API key needed")
 		h.click("@editor")
 		capture("03-profile", "Copy Editor", "Open in note", "Needs your review")
 		wiki := mcpTaskSource{Server: "release-wiki", Endpoint: "https://example.org/mcp", AgentRead: true, Kind: "Resource", Target: "wiki://releases/checklist"}
@@ -72,20 +75,26 @@ func TestAgentShots(t *testing.T) {
 			t.Fatal(err)
 		}
 		h.click("Agent settings")
-		capture("04-assignment", "Model ID (optional)", "Remove release-wiki · Checked")
+		capture("04-assignment", "Model ID (optional)", "Connection checked", "Draft replies only")
+		h.click("Choose model")
+		capture("11-codex-models", "Codex sample fast", "Model ID (optional)")
 		h.click("Cancel")
 		h.a.openAgentTab("Agent")
-		capture("05-auth", "Sign in again", "Claude runtime unavailable")
+		capture("05-auth", "Sign in again", "API key needed")
 		h.shown("Signed in with ChatGPT")
 		h.a.settingsTab = "Apps"
 		s.openSourceSetup(wiki)
 		capture("06-app-setup", "Connection name", "Agents that can use this app")
 		h.a.settingsOpen = false
 		h.a.focusDaily(first.ID)
-		capture("10-thread", "Continue thread", "Revised project note")
-		h.click("More")
-		capture("07-thread-apply", "Apply proposed edit", "Dismiss proposal")
-		h.tt.Key(0, ui.KeyEscape)
+		capture("07-proposal", "Continue thread", "Apply proposed edit", "Dismiss proposal", "Before", "After")
+		h.click("Apply proposed edit")
+		capture("10-applied", "Edit applied · Undo with ⌘Z", "Continue thread")
+		h.click("Continue thread")
+		if h.a.editing == nil || h.a.text != "@editor + " {
+			t.Fatalf("follow-up was not inserted for editing: %q", h.a.text)
+		}
+		capture("12-follow-up", "Continue thread", "block")
 		page, anchor := h.a.g.block(agentTestAnchor)
 		h.a.focusDaily(agentTestAnchor)
 		h.tt.Frame()
@@ -102,6 +111,15 @@ func TestAgentShots(t *testing.T) {
 		fillSourceField(h, "Display name", "Second Editor")
 		fillSourceField(h, "Mention handle", "editor")
 		h.click("Save agent")
-		capture("09-duplicate", "That agent handle is already taken.")
+		capture("09-duplicate", "That agent handle is already taken.", "Note editor", "Research assistant")
+		h.click("Cancel")
+		h.click("@researcher")
+		h.tt.Frame()
+		h.click("Agent settings")
+		s.agentProviders[claudeAgent] = agentProviderStatus{Status: "API key verified", Ready: true, Models: []agentModel{
+			{ID: "claude-sample", Name: "Claude sample model"},
+		}}
+		h.click("Choose model")
+		capture("13-claude-models", "Claude sample model", "Newest available Claude model", "Draft replies only")
 	}
 }

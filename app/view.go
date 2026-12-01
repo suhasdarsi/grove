@@ -119,7 +119,6 @@ func (a *app) view(c *ui.Context) {
 				a.supertagDetailView(c)
 				return
 			}
-			a.agentThreadActions(c)
 			a.list.Key = func(i int) any { return a.itemKey(a.items[i]) }
 			var l ui.Element
 			// Another page fades in: the column is known by what it shows.
@@ -505,7 +504,7 @@ func (a *app) restText(c *ui.Context, r row, fs, lh float32) {
 			a.edit(b, at)
 		}
 	}
-	runs := restRuns(b.Content, a.th, a.g.resolve, a.g.supertagName)
+	runs := a.noteRuns(b)
 	segs := codeSegments(runs)
 	if segs == nil {
 		text, at, clicked := a.linkText(c, "text", occurrence(b, r.projected), runs, fs, lh/fs)
@@ -676,10 +675,15 @@ func (a *app) titleRow(c *ui.Context, r row, editing, chosen bool) {
 	th := a.th
 	b := r.b
 	fs, lh := r.font()
-	line := ui.Row(c).AlignItems(ui.Start).Padding(0, a.gut, 32, a.gut)
+	var thread *dailyRecord
+	if a.daily != nil && b.ID != "" {
+		thread = a.enclosingAgentThread(r.p, b)
+	}
+	bottom := pick(thread != nil, float32(0), float32(32))
+	line := ui.Row(c).AlignItems(ui.Start).Padding(0, a.gut, bottom, a.gut)
 	a.boxes[b] = line.Bounds()
 	line.Children(func() {
-		wash := ui.Row(c.Key("content")).Grow(1).AlignItems(ui.Start) // like a row's: from the inset to the column's edge
+		wash := ui.Row(c.Key("content")).Grow(1).AlignItems(ui.Start)
 		if editing {
 			wash.Background(th.hover)
 		} else if chosen {
@@ -687,6 +691,9 @@ func (a *app) titleRow(c *ui.Context, r row, editing, chosen bool) {
 		}
 		wash.Children(func() { a.zoomTitle(c, b, editing, fs, lh) })
 	})
+	if thread != nil {
+		a.agentThreadActions(c, r, thread)
+	}
 }
 
 // zoomTitle is the title's text, or its input while edited.
@@ -697,7 +704,7 @@ func (a *app) zoomTitle(c *ui.Context, b *core.Block, editing bool, fs, lh float
 			a.input(c, b)
 			return
 		}
-		runs := restRuns(b.Content, th, a.g.resolve, a.g.supertagName)
+		runs := a.noteRuns(b)
 		for k := range runs {
 			runs[k].span.Weight = max(runs[k].span.Weight, tsH1.weight)
 		}
@@ -918,4 +925,34 @@ func (a *app) dragSelect(text ui.Element, b *core.Block) {
 		}
 		break
 	}
+}
+
+func (a *app) noteRuns(b *core.Block) []run {
+	runs := restRuns(b.Content, a.th, a.g.resolve, a.g.supertagName)
+	if a.daily == nil || len(runs) == 0 || runs[0].src0 != 0 || runs[0].kind != tokPlain {
+		return runs
+	}
+	handle, _ := namedAgentMention(b.Content)
+	_, registered := a.daily.agentByHandle(handle)
+	legacy := strings.HasPrefix(b.Content, "@agent") && handle == ""
+	if legacy {
+		_, legacy = agentInstruction(b.Content)
+		handle = "agent"
+	}
+	if !registered && !legacy {
+		return runs
+	}
+	raw := runs[0].span.Text
+	width := len(handle) + 1
+	if len(raw) < width || !strings.EqualFold(raw[:width], "@"+handle) {
+		return runs
+	}
+	mention := runs[0]
+	mention.span.Text, mention.span.Color, mention.span.Weight, mention.src1 = raw[:width], a.th.link, 500, width
+	if len(raw) == width {
+		runs[0] = mention
+		return runs
+	}
+	runs[0].span.Text, runs[0].src0 = raw[width:], width
+	return append([]run{mention}, runs...)
 }

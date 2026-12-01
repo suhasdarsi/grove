@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestNamedAgentScopedAppRead(t *testing.T) {
@@ -235,8 +237,14 @@ func TestGroveConnectsAnAppWithoutTodayReview(t *testing.T) {
 	s.openSourceSetup(s.Sources[0])
 	h.tt.Frame()
 	h.tt.Advance(350 * time.Millisecond)
-	h.click("Assign @editor")
+	if check, ok := h.tt.AccessByRole(ui.RoleCheckBox, "@editor"); !ok || check.Checked {
+		t.Fatal("the app did not expose the unchecked assignment")
+	}
+	h.click("@editor")
 	h.tt.Frame()
+	if check, ok := h.tt.AccessByRole(ui.RoleCheckBox, "@editor"); !ok || !check.Checked {
+		t.Fatal("the app did not expose the checked assignment")
+	}
 	if connections := s.Agents[p.ID].Connections; len(connections) != 1 || connections[0] != s.Sources[0].recordKey() {
 		t.Fatal("assigning from Apps did not update the agent")
 	}

@@ -24,7 +24,8 @@ func (a *app) agentsView(c *ui.Context) {
 			tsUI.on(ui.Text(c, "Agents are unavailable for this graph.")).TextColor(th.text2)
 			return
 		}
-		a.checkAgentStatus(c)
+		a.checkAgentStatus(c, codexAgent)
+		a.checkAgentStatus(c, claudeAgent)
 		if s.agentDraft.Engine != "" {
 			ui.Scroll(c.Key("agent form scroll")).Grow(1).Children(func() {
 				ui.Column(c).Gap(8).Padding(0, 12, 24, 0).Children(func() { a.agentForm(c) })
@@ -82,7 +83,7 @@ func (a *app) agentDirectoryRow(c *ui.Context, p agentProfile) {
 			open.Background(th.hover)
 		}
 		open.Children(func() {
-			tsUI.w(500).on(ui.Text(c, "@"+p.Handle)).TextColor(th.accentText).SingleLine()
+			tsUI.w(500).on(ui.Text(c, "@"+p.Handle)).TextColor(th.link).SingleLine()
 			label := p.Role
 			if label == "" {
 				label = p.Name
@@ -115,20 +116,17 @@ func (a *app) openAgentTab(tab string) {
 }
 
 func (a *app) agentProviderStatus(p agentProfile) string {
-	if p.Engine == claudeAgent {
-		return "Claude · Unavailable"
-	}
 	if p.Archived {
 		return "Archived"
 	}
-	status := a.daily.agentStatus
-	if status == "Codex unavailable" {
+	status := a.daily.agentProviders[p.Engine].Status
+	if status == "" {
+		status = "Checking connection…"
+	}
+	if status == "Codex unavailable" || status == "Codex status unavailable" {
 		return status
 	}
-	if status == "" {
-		status = "Checking sign-in…"
-	}
-	return "Codex · " + status
+	return pick(p.Engine == claudeAgent, "Claude API", "Codex") + " · " + status
 }
 
 func (a *app) editAgentProfile(p agentProfile) {
@@ -147,7 +145,7 @@ func (a *app) agentProfileView(c *ui.Context, p agentProfile) {
 					c.Invalidate()
 				}
 			})
-			tsUI.w(500).on(ui.Text(c, "@"+p.Handle)).TextColor(th.accentText)
+			tsUI.w(500).on(ui.Text(c, "@"+p.Handle)).TextColor(th.link)
 			if p.Role != "" {
 				tsUI.on(ui.Text(c, p.Role)).TextColor(th.text2)
 			}
@@ -202,6 +200,9 @@ func (a *app) agentForm(c *ui.Context) {
 	draft := &s.agentDraft
 	th := a.th
 	tsTitle.on(ui.Text(c, pick(draft.ID == "", "New agent", "Agent settings"))).TextColor(th.text)
+	if draft.ID == "" {
+		a.agentPresetChoices(c, draft)
+	}
 	a.sourceInput(c, "Display name", &draft.Name)
 	a.sourceInput(c, "Mention handle", &draft.Handle)
 	if handle := strings.ToLower(strings.TrimSpace(draft.Handle)); handle != "" {
@@ -222,13 +223,21 @@ func (a *app) agentForm(c *ui.Context) {
 		}
 	})
 	tsCaption.on(ui.Text(c, a.agentProviderStatus(*draft))).TextColor(th.text2)
-	if draft.Engine == codexAgent && s.agentStatus != "Signed in with ChatGPT" {
+	if !s.agentProviders[draft.Engine].Ready {
 		if a.settingsSegment(c.Key("auth"), "Connection settings", false, 0).Clicked() {
 			a.openAgentTab("Agent")
 		}
 	}
-	a.sourceInput(c, "Model ID (optional)", &draft.Model)
-	tsCaption.on(ui.Text(c, "Leave blank to use the provider default.")).TextColor(th.text2)
+	a.agentModelSettings(c, draft)
+	tsUI.w(500).on(ui.Text(c, "Note access")).TextColor(th.text)
+	settingsTrack(c.Key("note access"), th).Children(func() {
+		for _, readOnly := range []bool{false, true} {
+			if a.settingsSegment(c, pick(readOnly, "Draft replies only", "Allow edit proposals"), draft.ReadOnly == readOnly, 0).Clicked() {
+				draft.ReadOnly = readOnly
+				c.Invalidate()
+			}
+		}
+	})
 	a.agentConnectionSettings(c, draft)
 	if s.agentError != "" {
 		tsUI.on(ui.Text(c, s.agentError)).TextColor(th.canceledText)
@@ -261,23 +270,24 @@ func (a *app) saveAgentDraft(c *ui.Context, p agentProfile) {
 }
 
 func (a *app) agentConnectionSettings(c *ui.Context, draft *agentProfile) {
+	type assignment struct{ name, status string }
 	tsUI.w(500).on(ui.Text(c, "Apps")).TextColor(a.th.text)
-	labels := map[string]string{}
+	apps := map[string]assignment{}
 	for _, source := range a.daily.Sources {
 		if source.AgentRead || slices.Contains(draft.Connections, source.recordKey()) {
-			label := source.label() + pick(source.AgentRead, " · Saved read", " · Agent reads disabled")
+			status := pick(source.AgentRead, "Saved read", "Agent reads disabled")
 			if _, ok := a.daily.AppChecks[source.recordKey()]; ok && source.AgentRead {
-				label = source.label() + " · Checked"
+				status = "Connection checked"
 			}
-			labels[source.recordKey()] = label
+			apps[source.recordKey()] = assignment{source.label(), status}
 		}
 	}
 	for _, id := range draft.Connections {
-		if _, exists := labels[id]; !exists {
-			labels[id] = "Unavailable app"
+		if _, exists := apps[id]; !exists {
+			apps[id] = assignment{"Unavailable app", "Disconnected"}
 		}
 	}
-	if len(labels) == 0 {
+	if len(apps) == 0 {
 		tsCaption.on(ui.Text(c, "No apps enabled for agent reads.")).TextColor(a.th.text2)
 		if a.settingsSegment(c, "Open Apps settings", false, 0).Clicked() {
 			a.openAgentTab("Apps")
@@ -285,17 +295,31 @@ func (a *app) agentConnectionSettings(c *ui.Context, draft *agentProfile) {
 		return
 	}
 	tsCaption.on(ui.Text(c, "Use /app followed by the app name in a note request to run its saved read.")).TextColor(a.th.text2)
-	for _, id := range slices.Sorted(maps.Keys(labels)) {
+	for _, id := range slices.Sorted(maps.Keys(apps)) {
+		app := apps[id]
 		selected := slices.Contains(draft.Connections, id)
-		if a.settingsSegment(c.Key(id), pick(selected, "Remove ", "Assign ")+labels[id], selected, 0).Clicked() {
-			if selected {
-				draft.Connections = slices.DeleteFunc(draft.Connections, func(key string) bool { return key == id })
-			} else {
-				draft.Connections = append(draft.Connections, id)
+		ui.Row(c.Key(id)).Gap(8).AlignItems(ui.Center).Children(func() {
+			if a.agentAssignment(c, app.name, &selected).Grow(1).Changed() {
+				if selected {
+					draft.Connections = append(draft.Connections, id)
+				} else {
+					draft.Connections = slices.DeleteFunc(draft.Connections, func(key string) bool { return key == id })
+				}
+				c.Invalidate()
 			}
-			c.Invalidate()
-		}
+			tsCaption.on(ui.Text(c, app.status)).TextColor(a.th.text2)
+		})
 	}
+}
+
+func (a *app) agentAssignment(c *ui.Context, label string, checked *bool) ui.Element {
+	return ui.CheckboxBase(c.Key(label), checked).Label(label).Height(28).Gap(8).AlignItems(ui.Center).
+		Cursor(ui.CursorPointer).Children(func() {
+		ui.Box(c.Key("box")).Size(taskBox, 28).Shrink(0).Draw(func(p *ui.Painter, bounds ui.Rect) {
+			drawTaskBox(p, bounds, 28, pick(*checked, "DONE", "TODO"), a.th)
+		})
+		tsUI.on(ui.Text(c, label)).TextColor(a.th.text)
+	})
 }
 
 func (a *app) agentThreadMenu(c *ui.Context, r *dailyRecord, add func(string, string, string, func())) {
@@ -314,49 +338,72 @@ func (a *app) agentThreadMenu(c *ui.Context, r *dailyRecord, add func(string, st
 			}
 		})
 	}
-	shownJob := j
+}
+
+func (a *app) agentThreadActions(c *ui.Context, row row, r *dailyRecord) {
+	shownJob := r.Job
 	for _, run := range r.Agent.History {
-		if run.Child == a.zoom.ID {
+		if run.Child == row.b.ID {
 			shownJob = run
 			break
 		}
 	}
-	if proposal := shownJob.Agent.Proposal; proposal != nil && proposal.Replacement != "" {
-		_, target := a.g.block(proposal.Target)
-		switch {
-		case proposal.Dismissed:
-			tsCaption.on(ui.Text(c, "Proposal dismissed")).TextColor(a.th.text2).Padding(0, 8, 4, 8)
-		case target != nil && target.Content == proposal.Replacement:
-			tsCaption.on(ui.Text(c, "Edit applied")).TextColor(a.th.text2).Padding(0, 8, 4, 8)
-		default:
-			add("apply note edit", "check", "Apply proposed edit", func() { a.applyAgentNoteChange(proposal) })
-			add("dismiss note edit", "x", "Dismiss proposal", func() { a.dismissAgentNoteChange(proposal) })
-		}
-	}
-}
-
-func (a *app) agentThreadActions(c *ui.Context) {
-	if a.daily == nil || a.zoom == nil || a.zoom.ID == "" {
-		return
-	}
-	p := a.pageOf(a.zoom)
-	if p == nil {
-		return
-	}
-	r := a.enclosingAgentThread(p, a.zoom)
-	if r == nil {
-		return
-	}
 	profile := a.daily.Agents[r.Agent.ProfileID]
-	if profile.Archived || profile.ID == "" || !r.Job.Delivered && r.Job.State != "Canceled" {
-		return
-	}
-	ui.Row(c.Key("agent thread actions")).Padding(0, 12, 4, 12).Justify(ui.End).Children(func() {
-		if a.settingsSegment(c, "Continue thread", false, 0).Clicked() {
-			root := a.zoom
-			a.queueDaily(c, func() { a.writeAgentContinuation(p, root, profile.Handle) })
+	ui.Column(c.Key("agent thread actions")).AlignItems(ui.Start).Gap(8).Padding(8, a.gut, 24, a.gut).Children(func() {
+		if proposal := shownJob.Agent.Proposal; proposal != nil && proposal.Replacement != "" {
+			a.agentProposalView(c, proposal)
+		}
+		if !profile.Archived && profile.ID != "" && (r.Job.Delivered || r.Job.State == "Canceled") {
+			if a.threadSecondary(c, "Continue thread").Clicked() {
+				a.queueThreadAction(c, func() { a.writeAgentContinuation(row.p, row.b, profile.Handle) })
+			}
 		}
 	})
+}
+
+func (a *app) queueThreadAction(c *ui.Context, action func()) {
+	sheet := a.sheet
+	a.queueDaily(c, func() {
+		if a.live(sheet) {
+			defer a.use(sheet)()
+			action()
+		}
+	})
+}
+
+func (a *app) threadSecondary(c *ui.Context, label string) ui.Element {
+	button := a.settingsSegment(c, label, false, 0)
+	return button.Background(pick(button.Hovered(), a.th.hover, a.th.raised)).Border(1, a.th.taskRim)
+}
+
+func (a *app) agentProposalView(c *ui.Context, proposal *agentNoteChange) {
+	th := a.th
+	_, target := a.g.block(proposal.Target)
+	switch {
+	case proposal.Dismissed:
+		tsCaption.on(ui.Text(c, "Proposal dismissed")).TextColor(th.text2)
+	case target != nil && target.Content == proposal.Replacement && proposal.Replacement != proposal.Before:
+		label := pick(a.daily.lastAppliedAgent == proposal, "Edit applied · Undo with ⌘Z", "Edit applied")
+		tsCaption.on(ui.Text(c, label)).TextColor(th.text2)
+	default:
+		ui.Column(c.Key("edit preview")).Gap(4).FillWidth().Padding(10).Radius(6).Background(th.raised).Children(func() {
+			tsCaption.w(500).on(ui.Text(c, "Before")).TextColor(th.text2)
+			tsUI.on(ui.Text(c, proposal.Before)).TextColor(th.text)
+			tsCaption.w(500).on(ui.Text(c, "After")).TextColor(th.text2)
+			tsUI.on(ui.Text(c, proposal.Replacement)).TextColor(th.text)
+			if target == nil || target.Content != proposal.Before {
+				tsCaption.on(ui.Text(c, "The original block changed. Request a new proposal.")).TextColor(th.canceledText)
+			}
+			ui.Row(c.Key("proposal actions")).Gap(8).Children(func() {
+				if a.settingsPrimary(c, "apply edit", "Apply proposed edit", target != nil && target.Content == proposal.Before).Clicked() {
+					a.queueThreadAction(c, func() { a.applyAgentNoteChange(proposal) })
+				}
+				if a.threadSecondary(c, "Dismiss proposal").Clicked() {
+					a.queueThreadAction(c, func() { a.dismissAgentNoteChange(proposal) })
+				}
+			})
+		})
+	}
 }
 
 func (a *app) writeAgentContinuation(p *pageState, root *core.Block, handle string) {
@@ -373,4 +420,60 @@ func (a *app) writeAgentContinuation(p *pageState, root *core.Block, handle stri
 		// Programmatic insertion needs user input and a subsequent Enter.
 		a.daily.input.before = ""
 	}
+}
+
+func (a *app) agentPresetChoices(c *ui.Context, draft *agentProfile) {
+	tsCaption.on(ui.Text(c, "Start from")).TextColor(a.th.text2)
+	settingsTrack(c.Key("agent presets"), a.th).Children(func() {
+		for _, preset := range []struct{ name, role, instructions string }{
+			{"Blank", "", ""},
+			{"Note editor", "Edits and summarizes notes", "Use clear, concise language. Preserve facts, dates, and decisions. Ask when the source is ambiguous."},
+			{"Research assistant", "Synthesizes selected references", "Answer from the note and supplied app extracts. Attribute claims to their source and identify gaps in the evidence."},
+		} {
+			selected := draft.Role == preset.role && draft.Instructions == preset.instructions
+			if a.settingsSegment(c, preset.name, selected, 0).Clicked() {
+				draft.Role, draft.Instructions = preset.role, preset.instructions
+				c.Invalidate()
+			}
+		}
+	})
+}
+
+func (a *app) agentModelSettings(c *ui.Context, draft *agentProfile) {
+	provider := a.daily.agentProviders[draft.Engine]
+	fallback := "Provider default"
+	if draft.Engine == claudeAgent {
+		fallback = "Newest available Claude model"
+	}
+	detail := fallback
+	if draft.Model != "" {
+		detail = draft.Model
+	}
+	for _, model := range provider.Models {
+		if model.ID == draft.Model || draft.Model == "" && model.IsDefault {
+			detail = model.Name
+			if draft.Model == "" {
+				detail += " · Default"
+			}
+			break
+		}
+	}
+	a.settingsGroup(c, "Choose model", detail, func(c *ui.Context) {
+		if a.settingsSegment(c, fallback, draft.Model == "", 0).Clicked() {
+			draft.Model = ""
+			c.Invalidate()
+		}
+		for _, model := range provider.Models {
+			if a.settingsSegment(c.Key(model.ID), model.Name, draft.Model == model.ID, 0).Clicked() {
+				draft.Model = model.ID
+				c.Invalidate()
+			}
+		}
+		if provider.CatalogError {
+			tsCaption.on(ui.Text(c, "Model discovery failed. Refresh in Settings → Agent or enter a model ID.")).TextColor(a.th.text2)
+		} else if len(provider.Models) == 0 {
+			tsCaption.on(ui.Text(c, "No model list available. You can enter a model ID below.")).TextColor(a.th.text2)
+		}
+	})
+	a.sourceInput(c, "Model ID (optional)", &draft.Model)
 }

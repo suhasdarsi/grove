@@ -31,18 +31,19 @@ func (a *app) dailyTick(c *ui.Context, poll bool) {
 			s.login = nil
 			if err != nil {
 				a.notice = err.Error()
-				s.agentStatus = "Sign-in did not finish"
+				s.agentProviders[codexAgent] = agentProviderStatus{Status: "Sign-in did not finish"}
 			} else {
 				a.notice = "Codex sign-in finished"
-				s.agentStatus = "Signed in with ChatGPT"
+				delete(s.agentProviders, codexAgent)
 			}
 		default:
 		}
 	}
-	if s.agentStatusResult != nil {
+	for engine, result := range s.providerResults {
 		select {
-		case status := <-s.agentStatusResult:
-			s.agentStatus, s.agentStatusResult = status, nil
+		case status := <-result:
+			s.agentProviders[engine] = status
+			delete(s.providerResults, engine)
 		default:
 		}
 	}
@@ -60,7 +61,7 @@ func (a *app) dailyTick(c *ui.Context, poll bool) {
 		default:
 		}
 	}
-	if s.finished != nil || s.login != nil || s.planning != nil || s.agentStatusResult != nil {
+	if s.finished != nil || s.login != nil || s.planning != nil || len(s.providerResults) != 0 {
 		c.After(100 * time.Millisecond)
 	}
 	day := a.clock().Format(dayLayout)
@@ -82,23 +83,35 @@ func (a *app) dailyTick(c *ui.Context, poll bool) {
 	}
 }
 
-func (a *app) checkAgentStatus(c *ui.Context) {
+func (a *app) checkAgentStatus(c *ui.Context, engine string) {
 	s := a.daily
-	if s.agentStatus == "" && s.agentStatusResult == nil && s.login == nil {
-		s.agentStatusResult = make(chan string, 1)
-		out, build := s.agentStatusResult, s.buildBridge
-		go func() {
-			bridge, err := build()
+	if _, known := s.agentProviders[engine]; known || s.providerResults[engine] != nil ||
+		engine == codexAgent && s.login != nil {
+		return
+	}
+	result := make(chan agentProviderStatus, 1)
+	s.providerResults[engine] = result
+	buildCodex, buildClaude := s.buildBridge, s.buildClaude
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		if engine == claudeAgent {
+			api, err := buildClaude()
 			if err != nil {
-				out <- "Codex unavailable"
+				result <- agentProviderStatus{Status: "API key needed"}
 				return
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			out <- bridge.loginStatus(ctx)
-		}()
-		c.After(100 * time.Millisecond)
-	}
+			result <- api.models(ctx)
+			return
+		}
+		bridge, err := buildCodex()
+		if err != nil {
+			result <- agentProviderStatus{Status: "Codex unavailable"}
+			return
+		}
+		result <- bridge.models(ctx)
+	}()
+	c.After(100 * time.Millisecond)
 }
 
 func (a *app) dailySettings(c *ui.Context) {
@@ -110,11 +123,10 @@ func (a *app) dailySettings(c *ui.Context) {
 		tsUI.on(ui.Text(c, "Daily action storage is unavailable")).TextColor(a.th.canceledText)
 		return
 	}
-	a.checkAgentStatus(c)
-	status := s.agentStatus
-	if status == "" {
-		status = "Checking sign-in…"
-	}
+	a.checkAgentStatus(c, codexAgent)
+	a.checkAgentStatus(c, claudeAgent)
+	codex := s.agentProviders[codexAgent]
+	status := pick(codex.Status != "", codex.Status, "Checking sign-in…")
 	if s.login != nil {
 		status = "Signing in…"
 	}
@@ -123,7 +135,7 @@ func (a *app) dailySettings(c *ui.Context) {
 		tsUI.on(ui.Text(c, status)).TextColor(a.th.text2)
 	})
 	ui.Row(c.Key("agent sign in")).Gap(6).Children(func() {
-		if a.settingsPrimary(c, "daily sign in", pick(s.agentStatus == "Signed in with ChatGPT", "Sign in again…", "Sign in to Codex…"), s.login == nil && s.agentStatusResult == nil).Clicked() {
+		if a.settingsPrimary(c, "daily sign in", pick(codex.Ready, "Sign in again…", "Sign in to Codex…"), s.login == nil && s.providerResults[codexAgent] == nil).Clicked() {
 			bridge, err := s.buildBridge()
 			if err != nil {
 				a.notice = err.Error()
@@ -139,9 +151,19 @@ func (a *app) dailySettings(c *ui.Context) {
 			c.Invalidate()
 		}
 	})
-	tsUI.on(ui.Text(c, "Grove sends selected task or note context to Codex.")).TextColor(a.th.text2)
-	tsUI.w(500).on(ui.Text(c, "Claude")).TextColor(a.th.text)
-	tsUI.on(ui.Text(c, "Claude runtime unavailable")).TextColor(a.th.text2)
+	claude := s.agentProviders[claudeAgent]
+	ui.Row(c.Key("claude status")).Height(30).Gap(12).AlignItems(ui.Center).Children(func() {
+		tsUI.w(500).on(ui.Text(c, "Claude API")).TextColor(a.th.text)
+		tsUI.on(ui.Text(c, pick(claude.Status != "", claude.Status, "Checking API key…"))).TextColor(a.th.text2)
+	})
+	tsCaption.on(ui.Text(c, "Set a workspace-scoped Claude Console API key as GROVE_ANTHROPIC_API_KEY in the environment that launches Grove. Restart Grove to use a new key. Claude API usage is billed by Anthropic.")).TextColor(a.th.text2)
+	if a.settingsSegment(c.Key("refresh providers"), "Refresh model lists", false, 0).Clicked() {
+		for _, engine := range []string{codexAgent, claudeAgent} {
+			delete(s.agentProviders, engine)
+			a.checkAgentStatus(c, engine)
+		}
+		c.Invalidate()
+	}
 	if a.settingsSegment(c, "Manage named agents", false, 0).Clicked() {
 		a.settingsOpen = false
 		a.navigate(place{agents: true})
@@ -236,7 +258,7 @@ func (a *app) startDaily(id, text, childID string) {
 func (a *app) launchDaily(r *dailyRecord) error {
 	s := a.daily
 	if s.active != "" || s.planning != nil || r.Job == nil || r.Job.Text != "" {
-		return errors.New("There is already a Codex run or a saved result")
+		return errors.New("There is already an agent run or a saved result")
 	}
 	j := r.Job
 	j.State, j.Error = "Running", ""
@@ -255,7 +277,8 @@ func (a *app) launchDaily(r *dailyRecord) error {
 	s.active, s.cancel, s.finished = r.key(), cancel, make(chan codexResult, 1)
 	ch, job, thread, checkpoint := s.finished, *j, r.Thread, s.checkpoint(j.ID)
 	a.updateDailyInstructionStatus(j)
-	if r.Agent != nil && r.Agent.ProviderScope != j.Agent.App {
+	if r.Agent != nil && (r.Agent.ProviderScope != j.Agent.App ||
+		pick(r.Agent.ProviderEngine == "", codexAgent, r.Agent.ProviderEngine) != j.Agent.Engine) {
 		thread = ""
 	}
 	go func() { ch <- provider.run(ctx, job, thread, checkpoint) }()
@@ -271,7 +294,7 @@ func (a *app) finishDaily(result codexResult) {
 	if result.Thread != "" {
 		r.Thread = result.Thread
 		if r.Agent != nil {
-			r.Agent.ProviderScope = j.Agent.App
+			r.Agent.ProviderScope, r.Agent.ProviderEngine = j.Agent.App, j.Agent.Engine
 		}
 	}
 	if result.Err != nil {
@@ -289,7 +312,7 @@ func (a *app) finishDaily(result codexResult) {
 		}
 	}
 	if err := s.persist(); err != nil {
-		a.notice = "Could not save the Codex result locally: " + err.Error()
+		a.notice = "Could not save the agent result locally: " + err.Error()
 	} else {
 		if j.Text != "" {
 			a.deliverDaily(j)
@@ -310,7 +333,7 @@ func (a *app) recoverDailyReplies() {
 			continue
 		}
 		if (j.State == "Running" || j.State == "Canceling") && s.active != id {
-			j.State, j.Error = "Failed", "Grove closed during the Codex turn. Retry checks its saved status first."
+			j.State, j.Error = "Failed", "Grove closed during the turn. Retry checks its saved status first."
 			a.updateDailyInstructionStatus(j)
 			if err := s.persist(); err != nil {
 				a.notice = err.Error()

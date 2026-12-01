@@ -142,7 +142,6 @@ func TestNamedAgentProposalAndUndo(t *testing.T) {
 		}
 		h.a.focusDaily(comment.ID)
 		h.tt.Frame()
-		h.click("More")
 		h.click("Apply proposed edit")
 		h.tt.Frame()
 		if anchor.Content != "Revised project note" {
@@ -319,7 +318,6 @@ func TestNamedAgentDismissProposal(t *testing.T) {
 	finishFakeDaily(t, h)
 	h.a.focusDaily(comment.ID)
 	h.tt.Frame()
-	h.click("More")
 	h.click("Dismiss proposal")
 	h.tt.Frame()
 	path := h.a.daily.path

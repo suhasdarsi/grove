@@ -22,12 +22,12 @@ const (
 type agentProfile struct {
 	ID, Handle, Name, Role, Instructions, Engine, Model string
 	Connections                                         []string
-	Archived                                            bool
+	Archived, ReadOnly                                  bool
 }
 
 type agentThread struct {
-	ID, ProfileID, Anchor, ProviderScope string
-	History                              []*dailyJob
+	ID, ProfileID, Anchor, ProviderScope, ProviderEngine string
+	History                                              []*dailyJob
 }
 
 type agentRun struct {
@@ -197,6 +197,10 @@ func (a *app) submitNamedAgent(row row, text string) {
 		appKey, prompt = source.recordKey(), strings.TrimSpace(rest)
 	}
 	prompt, edit := agentCommand(prompt, "/edit")
+	if edit && profile.ReadOnly {
+		a.notice = "This agent can draft replies. Enable note proposals in its settings to use /edit."
+		return
+	}
 	anchor := row.parent
 	var record *dailyRecord
 	if resume {
@@ -305,34 +309,33 @@ type agentProvider interface {
 }
 
 func (s *dailyState) jobProvider(r *dailyRecord, j *dailyJob) (agentProvider, error) {
-	var source mcpTaskSource
-	if j.Agent != nil {
-		switch j.Agent.Engine {
-		case codexAgent:
-		case claudeAgent:
-			return nil, errors.New("Claude runtime is unavailable in Grove.")
-		default:
-			return nil, errors.New("The selected agent engine is unavailable.")
+	var appInput func(context.Context) (string, error)
+	if j.Agent != nil && j.Agent.App != "" {
+		profile := s.Agents[r.Agent.ProfileID]
+		source, err := s.agentAppByKey(profile, j.Agent.App)
+		if err != nil {
+			return nil, err
 		}
-		if j.Agent.App != "" {
-			profile := s.Agents[r.Agent.ProfileID]
-			selected, err := s.agentAppByKey(profile, j.Agent.App)
-			if err != nil {
-				return nil, err
-			}
-			source = selected
+		read := s.readAgentApp
+		appInput = func(ctx context.Context) (string, error) {
+			return readAgentAppInput(ctx, source, read)
 		}
+	}
+	if j.Agent != nil && j.Agent.Engine == claudeAgent {
+		api, err := s.buildClaude()
+		if err != nil {
+			return nil, err
+		}
+		return &claudeProvider{api: api, thread: r.Agent.ID, history: claudeHistory(r, j.Agent), appInput: appInput}, nil
+	}
+	if j.Agent != nil && j.Agent.Engine != codexAgent {
+		return nil, errors.New("The selected agent engine is unavailable.")
 	}
 	bridge, err := s.buildBridge()
 	if err != nil {
 		return nil, err
 	}
-	if source.Server != "" {
-		read := s.readAgentApp
-		bridge.appInput = func(ctx context.Context) (string, error) {
-			return readAgentAppInput(ctx, source, read)
-		}
-	}
+	bridge.appInput = appInput
 	return bridge, nil
 }
 
@@ -377,6 +380,10 @@ func (j *dailyJob) readNoteProposal() {
 		j.State, j.Error, j.Text = "Failed", "The agent did not return a valid single-block edit.", ""
 		return
 	}
+	if answer.Replacement == j.Agent.Proposal.Before {
+		j.State, j.Text = "Needs your review", "The agent proposed keeping the original text."
+		return
+	}
 	j.Agent.Proposal.Replacement = answer.Replacement
 	j.State, j.Text = "Needs your review", "Proposed replacement:\n"+answer.Replacement
 }
@@ -404,6 +411,7 @@ func (a *app) applyAgentNoteChange(proposal *agentNoteChange) {
 		return
 	}
 	if a.do(core.Op{Op: "set_content", At: p.doc.PathOf(b), Content: proposal.Replacement}) {
+		a.daily.lastAppliedAgent = proposal
 		a.g.reindex(p)
 		if a.editing == b {
 			a.edit(b, min(a.caret, runeLen(b.Content)))

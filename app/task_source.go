@@ -622,12 +622,12 @@ func (a *app) appAssignments(c *ui.Context, app mcpTaskSource) {
 			continue
 		}
 		assigned := slices.Contains(p.Connections, key)
-		if a.settingsSegment(c.Key(p.ID), pick(assigned, "Remove @", "Assign @")+p.Handle, assigned, 0).Clicked() {
+		if a.agentAssignment(c.Key(p.ID), "@"+p.Handle, &assigned).Changed() {
 			p.Connections = slices.Clone(p.Connections)
 			if assigned {
-				p.Connections = slices.DeleteFunc(p.Connections, func(id string) bool { return id == key })
-			} else {
 				p.Connections = append(p.Connections, key)
+			} else {
+				p.Connections = slices.DeleteFunc(p.Connections, func(id string) bool { return id == key })
 			}
 			if _, err := s.saveAgent(p); err != nil {
 				s.sourceError = err.Error()

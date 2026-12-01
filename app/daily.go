@@ -91,8 +91,9 @@ type dailyState struct {
 	draftCheckCancel  context.CancelFunc
 	draftCheckResult  chan taskSourceResult
 	sourcePreview     *taskSourceResult
-	agentStatus       string
-	agentStatusResult chan string
+	agentProviders    map[string]agentProviderStatus
+	providerResults   map[string]chan agentProviderStatus
+	buildClaude       func() (*claudeAPI, error)
 	inspectTaskServer func(context.Context, mcpTaskSource) (mcpTaskOptions, error)
 	sourceNext        time.Time
 	sourceCancel      context.CancelFunc
@@ -116,6 +117,7 @@ type dailyState struct {
 	input             dailyInput
 	agentDraft        agentProfile
 	agentError        string
+	lastAppliedAgent  *agentNoteChange
 	queue             []dailySubmission
 }
 
@@ -150,6 +152,9 @@ func newDaily(dir string) *dailyState {
 	if s.Records == nil {
 		s.Records = map[string]*dailyRecord{}
 	}
+	s.agentProviders = map[string]agentProviderStatus{}
+	s.providerResults = map[string]chan agentProviderStatus{}
+	s.buildClaude = newClaudeAPI
 	s.buildBridge = func() (*codexBridge, error) {
 		return localCodex(filepath.Join(filepath.Dir(settingsPath()), "codex"))
 	}
