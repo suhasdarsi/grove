@@ -150,20 +150,12 @@ func (a *app) referenceChoices(query string, supertags bool) []acItem {
 		}
 		hits = append(hits, hit{name, rank})
 	}
-	for lower, p := range a.g.byName {
-		if supertags {
-			if !strings.EqualFold(lower, actionSupertag) && (a.g.supertags[lower] > 0 || templateBlock(p) != nil) {
-				add(lower, p.name)
-			}
-		} else if p.exists || len(a.g.linked[lower]) != 0 {
-			add(lower, p.name)
-		}
-	}
 	if supertags {
-		add(strings.ToLower(actionSupertag), actionSupertag)
-		for name := range a.g.supertags {
-			if !strings.EqualFold(name, actionSupertag) && a.g.find(name) == nil {
-				add(name, name)
+		a.g.eachSupertag(add)
+	} else {
+		for lower, p := range a.g.byName {
+			if p.exists || len(a.g.linked[lower]) != 0 {
+				add(lower, p.name)
 			}
 		}
 	}
@@ -386,7 +378,7 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 					case ac.kind == tokTag:
 						label = ui.RichText(c, supertagSpan("#"+it.name, th))
 					case ac.kind == tokBlockRef:
-						label = ui.RichText(c, spansOf(restRuns(it.name, th, a.g.resolve))...)
+						label = ui.RichText(c, spansOf(restRuns(it.name, th, a.g.resolve, a.g.supertagName))...)
 					default:
 						label = ui.Text(c, it.name).TextColor(th.text)
 					}

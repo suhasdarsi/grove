@@ -46,6 +46,14 @@ func (a *app) headerRow(c *ui.Context) {
 			}
 			sep := func(key string) { tsUI.on(ui.Text(c.Key(key), "›")).TextColor(th.text3) }
 			switch {
+			case a.supertagDirectory:
+				crumb("supertags", "Supertags", true)
+			case a.supertagDetail:
+				if crumb("supertags", "Supertags", false).Clicked() {
+					a.navigate(place{supertags: true})
+				}
+				sep("sep")
+				crumb("tag", "#"+a.g.supertagName(a.shown.name), true)
 			case a.zoom != nil:
 				a.breadcrumb(c)
 			case a.journal:
@@ -60,7 +68,7 @@ func (a *app) headerRow(c *ui.Context) {
 				crumb("page", a.shown.name, true)
 			}
 		})
-		if a.journal || a.shown.journal() && a.zoom == nil {
+		if !a.supertagDirectory && !a.supertagDetail && (a.journal || a.shown.journal() && a.zoom == nil) {
 			cal := a.iconButton(c, "calendar", "calendar", "Calendar", true)
 			if cal.Clicked() {
 				a.openCalendar(cal.Bounds())
@@ -146,12 +154,14 @@ func (a *app) menuView(c *ui.Context) {
 			a.outline.Focus()
 		}
 		p := a.shown
-		page := !a.journal && p != nil
+		page := !a.supertagDirectory && !a.supertagDetail && !a.journal && p != nil
 		m.Children(func() {
-			a.dailyMenu(c, closeMenu)
+			if !a.supertagDirectory && !a.supertagDetail {
+				a.dailyMenu(c, closeMenu)
+			}
 			if page && !p.journal() && a.menuRow(c, "supertag", "hashtag", "Configure supertag", true).Clicked() {
 				closeMenu()
-				a.configureSupertag(p)
+				a.openSupertagDefinition(p)
 			}
 			fav := page && a.isFavorite(p.name)
 			if a.menuRow(c, "favorite", "star", pick(fav, "Remove from favorites", "Add to favorites"), page).Clicked() && page {

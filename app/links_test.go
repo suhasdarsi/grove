@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 
 	"github.com/egoist/mygo/ui"
@@ -188,11 +189,16 @@ func TestNamespaceLinkOpensItsFile(t *testing.T) {
 	h.shown("spice")
 }
 
-func TestTagsOpenTheirPages(t *testing.T) {
+func TestTagsOpenTaggedBlocks(t *testing.T) {
 	h := links(t, "- a #tag and #[[two words]]\n", map[string]string{"pages/tag.md": "- tagged\n"})
 	h.clickPart(0, "a #tag and #[[two words]]", "tag")
 	h.showing("tag")
-	h.shown("tagged")
+	h.shown("Tagged block", "Edit definition", "a #tag and #two words")
+	h.notShown("tagged")
+	h.click("Edit definition")
+	h.tt.Advance(time.Second)
+	h.shown("Definition", "Default value", "a #tag and #two words")
+	h.click("Close definition")
 	h.tt.Key(ui.Cmd, ui.KeyBracketLeft)
 	h.tt.Frame()
 	h.showing("p")

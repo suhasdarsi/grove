@@ -127,6 +127,9 @@ func (a *app) follow(c *ui.Context, target string, kind tokKind) {
 			return
 		}
 		a.goTo = &place{p: p, zoom: p.doc.PathOf(b)}
+	} else if kind == tokTag {
+		to := a.supertagPlace(target)
+		a.goTo = &to
 	} else {
 		a.goTo = &place{p: a.g.page(target)}
 	}

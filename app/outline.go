@@ -161,8 +161,15 @@ type app struct {
 	editIn, selIn, titleIn, propIn *sheet // where the edited block, the chosen ones, the title and the property being edited are
 
 	// Where Cmd+[ and Cmd+] go, and a page to open next frame.
-	back, fwd []place
-	goTo      *place
+	back, fwd         []place
+	goTo              *place
+	supertagDirectory bool
+	supertagDetail    bool
+	supertagQuery     string
+	supertagList      ui.ListState
+	supertagNodes     ui.ListState
+	supertagScroll    ui.ScrollState
+	supertagEdit      *supertagEdit
 
 	// Bumped when what the sheets show changes: each rebuilds its rows.
 	version int
@@ -178,14 +185,16 @@ type app struct {
 	nextID int
 	refs   map[*core.Block]*ui.Ref
 
-	editing   *core.Block
-	text      string // the input's bound value
-	lines     ui.TextLines
-	anchor    int    // the input's selection, in runes, as last read
-	caret     int    //
-	caretText string // the text when anchor and caret were read
-	wantCaret int    // where to put the caret as the input appears, -1 none
-	typing    bool   // an undo step is open for the typing under way
+	editing      *core.Block
+	editTags     map[string]bool // tags already present or applied during this editing session
+	selectPrefix int
+	text         string // the input's bound value
+	lines        ui.TextLines
+	anchor       int    // the input's selection, in runes, as last read
+	caret        int    //
+	caretText    string // the text when anchor and caret were read
+	wantCaret    int    // where to put the caret as the input appears, -1 none
+	typing       bool   // an undo step is open for the typing under way
 
 	undo, redo []snapshot
 
@@ -348,20 +357,26 @@ func (a *app) moreDays() bool {
 // edited and the caret, and the first row in view. Back and forward go
 // between places.
 type place struct {
-	back    int // -1 or 1: not a place but a step back or forward (a.goTo)
-	journal bool
-	p       *pageState
-	fp      *pageState // the page of focus: in the journal, any day
-	zoom    []int
-	focus   []int
-	caret   int
-	top     int
+	back         int // -1 or 1: not a place but a step back or forward (a.goTo)
+	journal      bool
+	supertags    bool
+	tagDetail    bool
+	p            *pageState
+	fp           *pageState // the page of focus: in the journal, any day
+	zoom         []int
+	focus        []int
+	caret        int
+	selectPrefix int // select the starter title of a new tagged block
+	top          int
 }
 
 func (a *app) here() place {
 	defer a.use(&a.note)()
+	if a.supertagDirectory {
+		return place{supertags: true}
+	}
 	first, _ := a.list.Visible()
-	return place{journal: a.journal, p: a.shown, fp: a.cur, zoom: a.pathIn(a.shown, a.zoom), focus: a.pathIn(a.cur, a.editing), caret: a.caret, top: first}
+	return place{journal: a.journal, p: a.shown, tagDetail: a.supertagDetail, fp: a.cur, zoom: a.pathIn(a.shown, a.zoom), focus: a.pathIn(a.cur, a.editing), caret: a.caret, top: first}
 }
 
 // openPage opens p as following a link does: back comes here.
@@ -373,7 +388,9 @@ func (a *app) openPage(p *pageState) error {
 // navigate shows to, remembering where the note was for back.
 func (a *app) navigate(to place) {
 	defer a.use(&a.note)()
-	if to.journal == a.journal && (to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil {
+	if to.supertags && a.supertagDirectory ||
+		!to.supertags && !a.supertagDirectory && to.tagDetail == a.supertagDetail && to.journal == a.journal &&
+			(to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil {
 		return
 	}
 	a.back = append(a.back, a.here())
@@ -407,22 +424,39 @@ func (a *app) goForward() {
 // opening one writes nothing.
 func (a *app) show(to place) {
 	defer a.use(&a.note)()
+	a.finishSupertagEdit(true)
+	a.supertagDirectory = to.supertags
+	a.supertagDetail = to.tagDetail
+	if to.tagDetail {
+		a.supertagNodes.ScrollTo(0, ui.Start)
+		a.supertagScroll.X = 0
+	}
+	if to.supertags {
+		a.flushEditing()
+		a.stopEditing()
+		a.selAnchor, a.selHead = nil, nil
+		a.notice = ""
+		return
+	}
 	if to.journal {
 		a.daysKey = ""
 		a.journalDays()
 		to.p = a.days[0]
 	}
 	p := to.p
+	if a.editing != nil {
+		a.syncText(a.text)
+		a.finishOutlineSupertags()
+	}
 	if a.shown != nil && a.shown != p {
-		if a.editing != nil {
-			a.syncText(a.text)
-		}
 		for q := range a.unsaved {
 			a.save(q)
 		}
 	}
-	if err := a.open(p); err != nil {
-		a.notice = err.Error()
+	if !to.tagDetail {
+		if err := a.open(p); err != nil {
+			a.notice = err.Error()
+		}
 	}
 	if a.shown != p || a.journal != to.journal {
 		a.kept = map[*core.Block]*pageState{}
@@ -431,7 +465,7 @@ func (a *app) show(to place) {
 		a.propEdit, a.propDone = -1, 0
 	}
 	a.shown, a.cur, a.journal = p, p, to.journal
-	if !to.journal {
+	if !to.journal && !to.tagDetail {
 		a.visit(p)
 	}
 	a.zoom, a.editing, a.selAnchor, a.selHead = nil, nil, nil, nil
@@ -446,6 +480,7 @@ func (a *app) show(to place) {
 	}
 	if b := fp.doc.At(to.focus); b != nil && to.focus != nil {
 		a.edit(b, to.caret)
+		a.selectPrefix = to.selectPrefix
 	} else {
 		a.outline.Focus()
 	}
@@ -497,9 +532,11 @@ func (a *app) forget() {
 
 // shutdown writes what is not saved yet and waits for it.
 func (a *app) shutdown() {
+	a.finishSupertagEdit(true)
 	a.stopDailyFeature()
 	if a.editing != nil {
 		a.syncText(a.text)
+		a.finishOutlineSupertags()
 	}
 	for p := range a.unsaved {
 		a.save(p)
@@ -782,6 +819,9 @@ func (a *app) visible(p *pageState) bool {
 	if p == a.shown {
 		return true
 	}
+	if a.supertagDetail {
+		return a.g.supertags[strings.ToLower(a.shown.name)][p] != ""
+	}
 	a.flatten()
 	for _, r := range a.rows {
 		if r.p == p {
@@ -825,6 +865,9 @@ func (a *app) edit(b *core.Block, caret int) {
 		return
 	}
 	if a.editing != b {
+		a.finishOutlineSupertags()
+		a.editTags = make(map[string]bool)
+		supertagNames(b.Content, func(name string) { a.editTags[strings.ToLower(name)] = true })
 		a.typing = false
 		if a.daily != nil {
 			a.daily.input = dailyInput{block: b, before: b.Content}
@@ -846,12 +889,14 @@ func (a *app) edit(b *core.Block, caret int) {
 	a.prevText = b.Content
 	a.caretText = b.Content
 	a.anchor, a.caret, a.wantCaret = caret, caret, caret
+	a.selectPrefix = 0
 	a.selAnchor, a.selHead = nil, nil
 	a.ref(b).Focus()
 }
 
 // stopEditing ends editing; the keyboard goes to the outline.
 func (a *app) stopEditing() {
+	a.finishOutlineSupertags()
 	a.editing = nil
 	a.typing = false
 	a.outline.Focus()
@@ -980,6 +1025,7 @@ func (a *app) onKey(k ui.TextKey) bool {
 	case k.Key == ui.KeyEnter && k.Mods == 0:
 		sync()
 		if plain && caret == n {
+			a.finishOutlineSupertags()
 			a.submitDailyInstruction(r, text)
 		}
 		return a.enter(r, caret)
@@ -1715,6 +1761,7 @@ func (a *app) flushNow() {
 	if a.toggle != nil {
 		a.runToggle(a.toggle.at)
 	}
+	a.finishSupertagEdit(true)
 	a.flushEditing()
 }
 

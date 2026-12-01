@@ -1,0 +1,151 @@
+package main
+
+import (
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"grove/core"
+)
+
+type taggedBlock struct {
+	p *pageState
+	b *core.Block
+}
+
+// The template is data for future instances, even if a default contains a tag.
+func walkTagged(blocks []*core.Block, visit func(*core.Block, string)) {
+	for _, b := range blocks {
+		if b.Pre || property(b, "supertag-template") == "true" {
+			continue
+		}
+		blockSupertagNames(b, func(name string) { visit(b, name) })
+		walkTagged(b.Children, visit)
+	}
+}
+
+func (g *graph) taggedBlocks(name string) []taggedBlock {
+	var pages []*pageState
+	key := strings.ToLower(name)
+	for p := range g.supertags[key] {
+		pages = append(pages, p)
+	}
+	sortPages(pages)
+	var tagged []taggedBlock
+	for _, p := range pages {
+		var last *core.Block
+		walkTagged(p.doc.Blocks, func(b *core.Block, name string) {
+			if b != last && strings.ToLower(name) == key {
+				tagged = append(tagged, taggedBlock{p, b})
+				last = b
+			}
+		})
+	}
+	return tagged
+}
+
+func (a *app) supertagDetailView(c *ui.Context) {
+	tag := a.shown
+	name := a.g.supertagName(tag.name)
+	rows := a.g.taggedBlocks(name)
+	fields := a.supertagFields(name)
+	th := a.th
+	const (
+		blockWidth, fieldWidth, pageWidth = 220, 112, 148
+		blockGrow, fieldGrow, pageGrow    = 2.5, 1.3, 1.4
+		columnGap, tablePad               = 8, 10
+		rowHeight, rowGap                 = 34, 2
+	)
+	minWidth := float32(blockWidth + fieldWidth*len(fields) + pageWidth + columnGap*(len(fields)+1) + 2*tablePad)
+	heading := func(label string, width, weight, pad float32) {
+		ui.Row(c).Width(width).Grow(weight).Shrink(0).Children(func() {
+			ui.Row(c).Grow(1).MinWidth(0).PaddingX(pad).Children(func() {
+				tsCaption.on(ui.Text(c, label)).SingleLine().TextColor(th.text2).Shrink(1).MinWidth(0)
+			})
+		})
+	}
+	ui.Column(c.Key("supertag results")).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
+		Padding(16, 14, 0, 14).Gap(12).Children(func() {
+		tsTitle.on(ui.Text(c, "#"+name)).TextColor(th.text).SingleLine().Shrink(1)
+		ui.Row(c.Key("tag actions")).AlignItems(ui.Center).Gap(8).Wrap().Shrink(0).Children(func() {
+			if a.tagButton(c, "create", "Create new", true) {
+				a.finishSupertagEdit(true)
+				a.createTaggedBlock(tag)
+				c.Invalidate()
+			}
+			definition := a.supertagDefinitionSheet(tag)
+			toggle := a.button(c, "configure", "Edit definition", definition != nil).
+				Role(ui.RoleToggleButton).Checked(definition != nil).Focusable()
+			if definition != nil {
+				toggle.Border(1, th.accent.Alpha(0.65))
+			}
+			if toggle.Clicked() || toggle.Shortcut(0, ui.KeyEnter) || toggle.Shortcut(0, ui.KeySpace) {
+				a.finishSupertagEdit(true)
+				if definition == nil {
+					a.openSupertagDefinition(tag)
+				} else {
+					a.paneShut = definition
+				}
+				c.Invalidate()
+			}
+		})
+		ui.Column(c.Key("fields toolbar")).Role(ui.RoleToolbar).Label("Fields on #" + name).Children(func() {
+			a.supertagFieldAction(c, tag, nil)
+		})
+		head := ui.Row(c.Key("tagged block headings")).Clip().Shrink(0).Background(th.hover).Radius(5)
+		head.Children(func() {
+			ui.Row(c).MinWidth(minWidth).Grow(1).Gap(columnGap).Padding(7, tablePad).Children(func() {
+				heading("Tagged block", blockWidth, blockGrow, 0)
+				for _, field := range fields {
+					heading(field.name, fieldWidth, fieldGrow, supertagCellPad)
+				}
+				heading("Page", pageWidth, pageGrow, 0)
+			})
+		})
+		count := max(1, len(rows))
+		a.supertagNodes.Key = func(i int) any {
+			if len(rows) == 0 {
+				return "empty"
+			}
+			return a.id(rows[i].b)
+		}
+		list := ui.List(c, &a.supertagNodes, count).Grow(1).MinHeight(0).RowWidth(minWidth).
+			MaxHeight(float32(count)*(rowHeight+rowGap) + 14).Gap(rowGap).
+			TrackScroll(&a.supertagScroll).KeepScrollbars(true)
+		list.Rows(func(rowUI ui.ListRow) {
+			c, i := rowUI.Context, rowUI.Index
+			if len(rows) == 0 {
+				tsUI.on(ui.Text(c, "No tagged blocks")).TextColor(th.text2).Height(rowHeight).PaddingX(tablePad)
+				return
+			}
+			entry := rows[i]
+			r := ui.Row(c).Height(rowHeight).Gap(columnGap).PaddingX(tablePad).AlignItems(ui.Center).Radius(5)
+			if r.Hovered() {
+				r.Background(th.hover)
+			}
+			r.Children(func() {
+				ui.Row(c).Width(blockWidth).Grow(blockGrow).Shrink(0).AlignItems(ui.Center).Gap(4).Children(func() {
+					if m := marker(entry.b.Content); m != "" {
+						a.checkbox(c, row{p: entry.p, b: entry.b, projected: true}, m, 22)
+					}
+					runs := restRuns(firstLine(entry.b.Content), th, a.g.resolve, a.g.supertagName)
+					title := tsUI.on(ui.RichText(c.Key("source"), spansOf(runs)...)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
+						Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Tooltip("Open original block")
+					if title.Clicked() || title.Shortcut(0, ui.KeyEnter) {
+						a.finishSupertagEdit(true)
+						a.goTo = &place{p: entry.p, zoom: entry.p.doc.PathOf(entry.b)}
+						c.Invalidate()
+					}
+				})
+				for _, field := range fields {
+					value := valueOfSupertagField(entry.b, field.name)
+					ui.Row(c.Key(field.name)).Width(fieldWidth).Grow(fieldGrow).Shrink(0).AlignItems(ui.Center).Children(func() {
+						a.supertagValue(c, supertagCell{p: entry.p, b: entry.b, field: field.name}, value, "Edit "+field.name)
+					})
+				}
+				tsCaption.on(ui.Text(c, entry.p.name)).SingleLine().TextColor(th.text2).Width(pageWidth).Grow(pageGrow).Shrink(0)
+			})
+		})
+		head.ScrollWith(list)
+	})
+}
