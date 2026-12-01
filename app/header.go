@@ -111,6 +111,9 @@ func (a *app) menuRow(c *ui.Context, key, name, label string, enabled bool) ui.E
 	r.Children(func() {
 		iconEl(c, name, icol)
 		tsUI.on(ui.Text(c, label)).TextColor(col).NoWrap().Grow(1)
+		if key == "settings" {
+			tsCaption.on(ui.Text(c, "⌘,")).TextColor(th.text2)
+		}
 	})
 	return r
 }

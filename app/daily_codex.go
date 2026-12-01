@@ -79,6 +79,19 @@ func (b *codexBridge) signIn(ctx context.Context) error {
 	return nil
 }
 
+func (b *codexBridge) loginStatus(ctx context.Context) string {
+	defer os.RemoveAll(b.work)
+	output, _ := b.command(ctx, "login", "status", "-c", `forced_login_method="chatgpt"`, "-c", `cli_auth_credentials_store="file"`).CombinedOutput()
+	switch strings.TrimSpace(string(output)) {
+	case "Logged in using ChatGPT":
+		return "Signed in with ChatGPT"
+	case "Not logged in":
+		return "Not signed in"
+	default:
+		return "Sign-in status unavailable"
+	}
+}
+
 type rpcMessage struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`

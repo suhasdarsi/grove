@@ -157,22 +157,31 @@ func (a *app) settingsView(c *ui.Context) {
 	th := a.th
 	w, h := c.Size()
 	ui.Overlay(c, func() {
-		scrim := ui.Box(c.Key("settings scrim")).Absolute().Left(0).Top(0).Size(w, h)
+		scrim := ui.Box(c.Key("settings scrim")).Absolute().Left(0).Top(0).Size(w, h).
+			Background(ui.Hex("#000000").Alpha(0.30))
 		if scrim.Clicked() {
 			a.settingsOpen = false
 			c.Invalidate()
 		}
 		pw := min(570, w-32)
-		top := max(h*0.12, 24)
+		top := max(h*0.16, 24)
+		motion := popMotion
+		motion.Height = true
 		panel := typed(ui.Column(c.Key("settings"))).Absolute().Left((w-pw)/2).Top(top).Width(pw).MaxHeight(h-top-24).
 			Padding(20).Gap(6).Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).
-			Label("Settings").Bind(&a.settingsRef).Focusable().FocusRing(false).Transition(popMotion)
+			Label("Settings").Bind(&a.settingsRef).Focusable().FocusRing(false).Transition(motion)
 		if panel.Shortcut(0, ui.KeyEscape) {
 			a.settingsOpen = false
 			c.Invalidate()
 		}
 		panel.Children(func() {
-			tsH3.on(ui.Text(c, "Settings")).TextColor(th.text).Padding(0, 0, 8, 0).Shrink(0)
+			ui.Row(c.Key("settings title")).AlignItems(ui.Center).Padding(0, 0, 8, 0).Shrink(0).Children(func() {
+				tsH3.on(ui.Text(c, "Settings")).TextColor(th.text).Grow(1)
+				if a.iconButton(c, "close settings", "x", "Close Settings", true).Clicked() {
+					a.settingsOpen = false
+					c.Invalidate()
+				}
+			})
 			a.settingsTabs(c)
 			ui.Scroll(c.Key("settings body " + a.settingsTab)).Shrink(1).Children(func() {
 				ui.Column(c).Role(ui.RoleTabPanel).Label(a.settingsTab+" settings").Gap(6).Padding(0, 12, 0, 0).
@@ -183,19 +192,63 @@ func (a *app) settingsView(c *ui.Context) {
 }
 
 func (a *app) settingsTabs(c *ui.Context) {
+	tabs := []string{"General", "Appearance", "Sources", "Agent", "Updates"}
 	if a.settingsTab == "" {
-		a.settingsTab = "General"
+		a.settingsTab = tabs[0]
 	}
-	ui.Row(c.Key("settings tabs")).Role(ui.RoleTabList).Gap(4).Padding(0, 0, 7, 0).Shrink(0).Children(func() {
-		for _, tab := range []string{"General", "Appearance", "Sources", "Agent", "Updates"} {
-			item := a.button(c, "settings tab "+tab, tab, a.settingsTab == tab).Role(ui.RoleTab).Label(tab).
-				AccessSelected(a.settingsTab == tab).Focusable()
-			if item.Clicked() && tab != a.settingsTab {
-				a.settingsTab, a.settingsExpanded = tab, ""
+	settingsTrack(c.Key("settings tabs"), a.th).Role(ui.RoleTabList).Shrink(0).Children(func() {
+		for i, tab := range tabs {
+			item := a.settingsSegment(c, tab, a.settingsTab == tab, 0).Role(ui.RoleTab).
+				AccessSelected(a.settingsTab == tab).Bind(&a.settingsTabRefs[i])
+			next := -1
+			switch {
+			case item.Shortcut(0, ui.KeyLeft):
+				next = (i + len(tabs) - 1) % len(tabs)
+			case item.Shortcut(0, ui.KeyRight):
+				next = (i + 1) % len(tabs)
+			case item.Clicked() && tab != a.settingsTab:
+				next = i
+			}
+			if next >= 0 {
+				a.settingsTab, a.settingsExpanded = tabs[next], ""
+				a.settingsTabRefs[next].Focus()
 				c.Invalidate()
 			}
 		}
 	})
+}
+
+func settingsTrack(c *ui.Context, th *theme) ui.Element {
+	return ui.Row(c).Gap(2).Padding(3).Radius(8).Background(th.hover).AlignSelf(ui.Start)
+}
+
+func (a *app) settingsSegment(c *ui.Context, label string, selected bool, weight int) ui.Element {
+	th := a.th
+	item := ui.ButtonBase(c.Key(label)).Label(label).Height(28).PaddingX(8).Radius(6).Center().Cursor(ui.CursorPointer)
+	if selected {
+		item.Background(th.raised).Border(1, th.taskRim).Shadow(0, 1, 3, 0, th.shadow)
+	} else if item.Hovered() {
+		item.Background(th.hover)
+	}
+	item.Children(func() {
+		label := tsUI.on(ui.Text(c, label)).SingleLine().TextColor(th.text)
+		if weight != 0 {
+			label.FontWeight(faceWeight(weight))
+		}
+	})
+	return item
+}
+
+func (a *app) settingsPrimary(c *ui.Context, key, label string, enabled bool) ui.Element {
+	th := a.th
+	item := ui.ButtonBase(c.Key(key)).Label(label).Height(30).PaddingX(12).Radius(6).Center().Disabled(!enabled)
+	fill, ink := th.hover, th.text2
+	if enabled {
+		fill, ink = th.text, th.raised
+		item.Cursor(ui.CursorPointer)
+	}
+	item.Background(fill).Children(func() { tsUI.w(500).on(ui.Text(c, label)).TextColor(ink).SingleLine() })
+	return item
 }
 
 // settingsBody is the settings' sections, scrolled when the window is
@@ -203,7 +256,7 @@ func (a *app) settingsTabs(c *ui.Context) {
 func (a *app) settingsBody(c *ui.Context) {
 	th := a.th
 	section := func(name string) {
-		tsCaption.on(ui.Text(c, name)).TextColor(th.text2).Padding(10, 0, 2, 0)
+		tsUI.w(500).on(ui.Text(c, name)).TextColor(th.text).Padding(12, 0, 2, 0)
 	}
 	switch a.settingsTab {
 	case "Appearance":
@@ -223,7 +276,7 @@ func (a *app) generalSettings(c *ui.Context, section func(string)) {
 	th := a.th
 	section("Graph folder")
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		tsUI.on(ui.Text(c, a.dir)).TextColor(th.text2).SingleLine().Grow(1)
+		tsUI.on(ui.Text(c, settingsPathSummary(a.dir))).TextColor(th.text2).SingleLine().Grow(1).Tooltip(a.dir)
 		if a.button(c, "choose", pick(a.picking != nil, "Choosing…", "Choose…"), false).Clicked() {
 			a.chooseFolder()
 			c.Invalidate()
@@ -234,11 +287,19 @@ func (a *app) generalSettings(c *ui.Context, section func(string)) {
 	a.settingsGroup(c, "Journal title", title, func(c *ui.Context) { a.journalTitleSettings(c, today) })
 }
 
+func settingsPathSummary(path string) string {
+	runes := []rune(path)
+	if len(runes) <= 47 {
+		return path
+	}
+	return string(runes[:19]) + "…" + string(runes[len(runes)-27:])
+}
+
 func (a *app) appearanceSettings(c *ui.Context, section func(string)) {
 	section("Theme")
-	ui.Row(c).Gap(4).Children(func() {
+	settingsTrack(c.Key("theme"), a.th).Children(func() {
 		for _, o := range [][2]string{{"", "System"}, {"light", "Light"}, {"dark", "Dark"}} {
-			if a.button(c, "theme "+o[1], o[1], a.prefs.Theme == o[0]).Clicked() && a.prefs.Theme != o[0] {
+			if a.settingsSegment(c, o[1], a.prefs.Theme == o[0], 0).Clicked() && a.prefs.Theme != o[0] {
 				a.prefs.Theme = o[0]
 				a.saveSettings()
 				c.Invalidate()
@@ -253,13 +314,13 @@ func (a *app) settingsGroup(c *ui.Context, name, detail string, body func(*ui.Co
 	th := a.th
 	open := a.settingsExpanded == name
 	header := ui.Row(c.Key("heading " + name)).Height(34).PaddingX(8).Gap(8).AlignItems(ui.Center).
-		Radius(6).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(name)
+		Radius(6).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(name).Expanded(open)
 	if header.Hovered() || open {
 		header.Background(th.hover)
 	}
 	header.Children(func() {
 		iconEl(c.Key("chevron"), pick(open, "chevron-down", "chevron-right"), th.text2)
-		tsUI.w(500).on(ui.Text(c, name)).Grow(1).TextColor(th.text)
+		tsUI.on(ui.Text(c, name)).Grow(1).TextColor(th.text)
 		if detail != "" {
 			tsCaption.on(ui.Text(c, detail)).TextColor(th.text2).SingleLine()
 		}
@@ -269,7 +330,7 @@ func (a *app) settingsGroup(c *ui.Context, name, detail string, body func(*ui.Co
 		c.Invalidate()
 	}
 	if open {
-		ui.Column(c.Key("options "+name)).Gap(6).Padding(0, 4, 8, 12).Children(func() { body(c) })
+		ui.Column(c.Key("options "+name)).Gap(6).Padding(0, 4, 8, 32).Children(func() { body(c) })
 	}
 }
 
@@ -290,6 +351,11 @@ func (a *app) journalTitleSettings(c *ui.Context, today string) {
 			r.Background(th.hover)
 		}
 		r.Children(func() {
+			if chosen {
+				iconEl(c, "check", th.text)
+			} else {
+				ui.Box(c).Size(16, 16).Shrink(0)
+			}
 			tsUI.w(pick(chosen, 500, tsUI.weight)).on(ui.Text(c, name)).TextColor(th.text).Grow(1)
 			tsCaption.on(ui.Text(c, f)).Font(fontMono).TextColor(pick(chosen, th.text, th.text2))
 		})
@@ -309,17 +375,11 @@ func (a *app) fontSettings(c *ui.Context, section func(string)) {
 	if cur == 0 {
 		cur = 400
 	}
-	name := ""
-	for _, fw := range fontWeights {
-		if fw.weight == cur {
-			name = fw.name
-		}
-	}
-	section("Font weight · " + name)
-	ui.Row(c).Gap(4).Children(func() {
+	section("Font weight")
+	settingsTrack(c.Key("font weights"), th).Children(func() {
 		for _, fw := range fontWeights {
 			n := strconv.Itoa(fw.weight)
-			b := a.button(c, "weight "+n, n, fw.weight == cur)
+			b := a.settingsSegment(c, n, fw.weight == cur, fw.weight).Tooltip(fw.name)
 			if b.Clicked() && fw.weight != cur {
 				a.prefs.Weight = fw.weight
 				if fw.weight == 400 {
@@ -335,7 +395,7 @@ func (a *app) fontSettings(c *ui.Context, section func(string)) {
 	section("Font options")
 	for _, o := range fontOptions {
 		on := contains(a.prefs.Features, o.tag)
-		r := ui.Row(c.Key("option " + o.tag)).Height(28).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).
+		r := ui.Row(c.Key("option " + o.tag)).Height(28).Gap(8).AlignItems(ui.Center).Radius(6).
 			Cursor(ui.CursorPointer).Label(o.name).Transition(hoverMotion)
 		if r.Hovered() {
 			r.Background(th.hover)

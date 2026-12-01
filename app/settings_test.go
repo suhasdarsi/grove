@@ -40,6 +40,14 @@ func TestCommandCommaOpensTabbedSettingsWhileEditing(t *testing.T) {
 	h.tt.Frame()
 	h.shown("Font settings", "Theme")
 	h.notShown("Journal title")
+	h.tt.Key(0, ui.KeyLeft)
+	h.tt.Frame()
+	h.shown("Journal title")
+	h.click("Close Settings")
+	h.tt.Frame()
+	if h.a.settingsOpen {
+		t.Fatal("Close Settings did not dismiss the panel")
+	}
 }
 
 // The theme follows the system until Light or Dark is chosen, and the
@@ -89,7 +97,7 @@ func TestChoosingAJournalFormatRenamesTheJournals(t *testing.T) {
 		t.Fatal("journal formats are visible before opening their group")
 	}
 	h.click("Journal title")
-	h.tt.Frame()
+	h.tt.Advance(150 * time.Millisecond)
 	if !h.tt.HasText("Mar 5th, 2026") || !h.tt.HasText("2026-03-05") {
 		t.Fatalf("formats not shown with today; texts %q", h.tt.Texts())
 	}
@@ -243,8 +251,8 @@ func TestFontSettingsAreKeptAndUsed(t *testing.T) {
 	h.click("Appearance")
 	h.tt.Frame()
 	h.click("Font settings")
-	h.tt.Frame()
-	if !h.tt.HasText("Font weight · Regular") {
+	h.tt.Advance(150 * time.Millisecond)
+	if !h.tt.HasText("Font weight") {
 		t.Fatalf("no Font section; texts %q", h.tt.Texts())
 	}
 	for _, fw := range fontWeights {
@@ -257,9 +265,6 @@ func TestFontSettingsAreKeptAndUsed(t *testing.T) {
 			t.Fatal(err)
 		}
 		h.tt.Frame()
-	}
-	if !h.tt.HasText("Font weight · Light") {
-		t.Fatal("the section does not name the weight")
 	}
 	if weightShift != -100 || typeFeatures != "ss01,zero" {
 		t.Fatalf("shift %d, features %q", weightShift, typeFeatures)

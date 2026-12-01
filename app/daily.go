@@ -82,6 +82,12 @@ type dailyState struct {
 	discoveryError     string
 	discoveryCancel    context.CancelFunc
 	discoveryResult    chan taskSourceDiscovery
+	serverStates       map[string]string
+	draftCheckCancel   context.CancelFunc
+	draftCheckResult   chan taskSourceResult
+	sourcePreview      *taskSourceResult
+	agentStatus        string
+	agentStatusResult  chan string
 	listTaskServers    func(context.Context) ([]string, error)
 	inspectTaskServer  func(context.Context, string) (mcpTaskOptions, error)
 	sourceNext         time.Time

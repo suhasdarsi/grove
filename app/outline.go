@@ -294,6 +294,7 @@ type app struct {
 	settingsOpen     bool
 	settingsExpanded string
 	settingsTab      string
+	settingsTabRefs  [5]ui.Ref
 	upd              *updates // in-app updates; nil in tests that don't set it
 	settingsRef      ui.Ref
 	pickFolder       func(from string) string

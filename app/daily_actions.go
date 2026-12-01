@@ -31,9 +31,18 @@ func (a *app) dailyTick(c *ui.Context, poll bool) {
 			s.login = nil
 			if err != nil {
 				a.notice = err.Error()
+				s.agentStatus = "Sign-in did not finish"
 			} else {
 				a.notice = "Codex sign-in finished"
+				s.agentStatus = "Signed in with ChatGPT"
 			}
+		default:
+		}
+	}
+	if s.agentStatusResult != nil {
+		select {
+		case status := <-s.agentStatusResult:
+			s.agentStatus, s.agentStatusResult = status, nil
 		default:
 		}
 	}
@@ -51,7 +60,7 @@ func (a *app) dailyTick(c *ui.Context, poll bool) {
 		default:
 		}
 	}
-	if s.finished != nil || s.login != nil || s.planning != nil {
+	if s.finished != nil || s.login != nil || s.planning != nil || s.agentStatusResult != nil {
 		c.After(100 * time.Millisecond)
 	}
 	day := a.clock().Format(dayLayout)
@@ -80,10 +89,34 @@ func (a *app) dailySettings(c *ui.Context) {
 		tsUI.on(ui.Text(c, "Daily action storage is unavailable")).TextColor(a.th.canceledText)
 		return
 	}
-	tsUI.on(ui.Text(c, "Only the selected task and its notes are sent to Codex.")).TextColor(a.th.text2)
-	ui.Row(c).Gap(6).Children(func() {
-
-		if a.button(c, "daily sign in", pick(s.login == nil, "Sign in to Codex…", "Signing in…"), false).Clicked() && s.login == nil {
+	if s.agentStatus == "" && s.agentStatusResult == nil && s.login == nil {
+		s.agentStatusResult = make(chan string, 1)
+		out, build := s.agentStatusResult, s.buildBridge
+		go func() {
+			bridge, err := build()
+			if err != nil {
+				out <- "Codex unavailable"
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			out <- bridge.loginStatus(ctx)
+		}()
+		c.After(100 * time.Millisecond)
+	}
+	status := s.agentStatus
+	if status == "" {
+		status = "Checking sign-in…"
+	}
+	if s.login != nil {
+		status = "Signing in…"
+	}
+	ui.Row(c.Key("agent status")).Gap(12).Children(func() {
+		tsUI.w(500).on(ui.Text(c, "Codex")).TextColor(a.th.text)
+		tsUI.on(ui.Text(c, status)).TextColor(a.th.text2)
+	})
+	ui.Row(c.Key("agent sign in")).Gap(6).Children(func() {
+		if a.settingsPrimary(c, "daily sign in", pick(s.agentStatus == "Signed in with ChatGPT", "Sign in again…", "Sign in to Codex…"), s.login == nil && s.agentStatusResult == nil).Clicked() {
 			bridge, err := s.buildBridge()
 			if err != nil {
 				a.notice = err.Error()
@@ -99,6 +132,7 @@ func (a *app) dailySettings(c *ui.Context) {
 			c.Invalidate()
 		}
 	})
+	tsUI.on(ui.Text(c, "Only the selected task and its notes are sent to Codex.")).TextColor(a.th.text2)
 }
 
 func (a *app) queueDaily(c *ui.Context, fn func()) {
@@ -376,6 +410,7 @@ func (a *app) stopDailyFeature() {
 		return
 	}
 	a.daily.stopTaskSource()
+	a.daily.stopSourceCheck()
 	if a.daily.discoveryCancel != nil {
 		a.daily.discoveryCancel()
 	}

@@ -100,6 +100,7 @@ func serveTaskSource(server net.Conn, kind string) error {
 
 func TestConnectedTasksRefreshAndStayInTheirOriginalJournal(t *testing.T) {
 	h := dailyHarness(t, nil)
+	h.tt.SetSize(1200, 960)
 	s := h.a.daily
 	s.discoveryAttempted = true
 	s.sourceServers = []string{"tasks"}
@@ -128,6 +129,21 @@ func TestConnectedTasksRefreshAndStayInTheirOriginalJournal(t *testing.T) {
 	h.tt.Advance(100 * time.Millisecond)
 	h.click("tasks://mine")
 	h.tt.Frame()
+	h.click("Check tasks")
+	h.tt.Frame()
+	if ch := s.draftCheckResult; ch != nil {
+		select {
+		case result := <-ch:
+			ch <- result
+		case <-time.After(5 * time.Second):
+			t.Fatal("no draft check result")
+		}
+	}
+	h.tt.Advance(100 * time.Millisecond)
+	h.shown("Found 1 open task")
+	if len(s.Sources) != 0 || len(s.items) != 0 {
+		t.Fatal("checking a source imported tasks before Connect")
+	}
 	h.click("Connect source")
 	h.tt.Frame()
 	if ch := s.sourceResult; ch != nil {

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -53,6 +54,10 @@ func (a *app) addTaskSource(draft mcpTaskSource) {
 		s.sourceError = "This source is already connected."
 		return
 	}
+	if s.sourcePreview == nil || s.sourcePreview.source != source || s.sourcePreview.err != nil {
+		s.sourceError = "Check this source before connecting it."
+		return
+	}
 	previous := s.Sources
 	s.Sources = append(slices.Clone(previous), source)
 	if err := s.persist(); err != nil {
@@ -60,7 +65,11 @@ func (a *app) addTaskSource(draft mcpTaskSource) {
 		return
 	}
 	s.sourceDraft = mcpTaskSource{Kind: source.Kind, Server: source.Server}
-	s.scheduleTaskRefresh()
+	a.acceptTaskSource(a.clock().Format(dayLayout), []taskSourceResult{*s.sourcePreview})
+	s.sourcePreview = nil
+	if s.sourceResult == nil {
+		s.sourceNext = a.now.Add(taskSourceInterval)
+	}
 }
 
 func (a *app) removeTaskSource(source mcpTaskSource) {
@@ -96,6 +105,7 @@ func (s *dailyState) stopTaskSource() {
 func (a *app) checkTaskSource(c *ui.Context, day string) {
 	s := a.daily
 	s.readSourceDiscovery(c)
+	s.readSourceCheck(c)
 	if len(s.Sources) == 0 || s.path == "" {
 		return
 	}
@@ -213,6 +223,53 @@ func (s *dailyState) readSourceDiscovery(c *ui.Context) {
 				s.discoveryError = "This server did not report any resources or read-only tools."
 			}
 		}
+		if result.server != "" {
+			if s.serverStates == nil {
+				s.serverStates = map[string]string{}
+			}
+			s.serverStates[result.server] = pick(s.discoveryError == "", "Available", "Needs attention")
+		}
+	default:
+		c.After(100 * time.Millisecond)
+	}
+}
+
+func (a *app) checkSourceDraft(c *ui.Context, draft mcpTaskSource) {
+	s := a.daily
+	s.stopSourceCheck()
+	s.sourcePreview = nil
+	s.sourceError = ""
+	source, err := normalizeTaskSource(draft)
+	if err != nil {
+		s.sourceError = err.Error()
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	result := make(chan taskSourceResult, 1)
+	s.draftCheckCancel, s.draftCheckResult = cancel, result
+	day, read := a.clock().Format(dayLayout), s.readTaskSource
+	go func() {
+		items, err := read(ctx, source, day)
+		result <- taskSourceResult{source: source, items: items, err: err}
+	}()
+	c.After(100 * time.Millisecond)
+}
+
+func (s *dailyState) stopSourceCheck() {
+	if s.draftCheckCancel != nil {
+		s.draftCheckCancel()
+		s.draftCheckCancel, s.draftCheckResult = nil, nil
+	}
+}
+
+func (s *dailyState) readSourceCheck(c *ui.Context) {
+	if s.draftCheckResult == nil {
+		return
+	}
+	select {
+	case result := <-s.draftCheckResult:
+		s.stopSourceCheck()
+		s.sourcePreview = &result
 	default:
 		c.After(100 * time.Millisecond)
 	}
@@ -220,110 +277,192 @@ func (s *dailyState) readSourceDiscovery(c *ui.Context) {
 
 func (a *app) taskSourceSettings(c *ui.Context) {
 	s := a.daily
+	th := a.th
 	if s == nil || s.path == "" {
-		tsUI.on(ui.Text(c, "Task connections are unavailable for this graph.")).TextColor(a.th.text2)
+		tsUI.on(ui.Text(c, "Task connections are unavailable for this graph.")).TextColor(th.text2)
 		return
 	}
-	th := a.th
 	if !s.discoveryAttempted {
 		s.startSourceDiscovery(c, "")
 	}
 	if len(s.Sources) > 0 {
-		for _, source := range s.Sources {
-			ui.Row(c.Key(source.key())).Gap(8).AlignItems(ui.Center).Children(func() {
-				tsUI.on(ui.Text(c, source.label())).Grow(1).SingleLine().TextColor(th.text)
-				if a.button(c, "remove source", "Disconnect", false).Clicked() {
-					a.queueDaily(c, func() { a.removeTaskSource(source) })
-				}
-			})
+		a.connectedSourcesSettings(c, s)
+	}
+	ui.Column(c.Key("source servers")).Gap(6).Padding(10, 0, 0, 0).Children(func() {
+		ui.Row(c.Key("servers heading")).AlignItems(ui.Center).Children(func() {
+			tsUI.w(500).on(ui.Text(c, "MCP servers")).TextColor(th.text).Grow(1)
+			reload := tsUI.on(ui.Text(c.Key("reload servers"), "Reload servers")).TextColor(th.link).
+				Role(ui.RoleButton).Label("Reload servers").Focusable().Cursor(ui.CursorPointer)
+			if reload.Clicked() {
+				s.startSourceDiscovery(c, "")
+			}
+		})
+		switch {
+		case s.discoveryResult != nil:
+			tsUI.on(ui.Text(c, "Checking MCP connections…")).TextColor(th.text2)
+		case s.discoveryError != "":
+			tsUI.on(ui.Text(c, s.discoveryError)).TextColor(th.canceledText)
+		case len(s.sourceServers) == 0:
+			tsUI.on(ui.Text(c, "Add an MCP server in Codex, then reload this list.")).TextColor(th.text2)
 		}
-		if a.button(c, "refresh sources", "Refresh tasks", false).Clicked() {
-			a.queueDaily(c, s.scheduleTaskRefresh)
-		}
-	}
-	tsCaption.on(ui.Text(c, "MCP servers")).TextColor(th.text2).Padding(8, 0, 0, 0)
-	if s.discoveryResult != nil {
-		tsUI.on(ui.Text(c, "Checking MCP connections…")).TextColor(th.text2)
-	}
-	if s.discoveryError != "" {
-		tsUI.on(ui.Text(c, s.discoveryError)).TextColor(th.canceledText)
-	}
-	if s.discoveryResult == nil && len(s.sourceServers) == 0 && s.discoveryError == "" {
-		tsUI.on(ui.Text(c, "Add an MCP server in Codex, then reload this list.")).TextColor(th.text2)
-	}
-	for _, server := range s.sourceServers {
-		if a.button(c, "mcp server "+server, server, s.sourceDraft.Server == server).Clicked() {
-			s.sourceDraft = mcpTaskSource{Server: server, Kind: "Resource"}
-			s.sourceOptions = mcpTaskOptions{}
-			s.sourceError = ""
-			s.startSourceDiscovery(c, server)
-		}
-	}
-	ui.Row(c.Key("discovery actions")).Gap(6).Children(func() {
-		if a.button(c, "reload servers", "Reload servers", false).Clicked() {
-			s.startSourceDiscovery(c, "")
-		}
-		if s.sourceDraft.Server != "" && a.button(c, "check server", "Check server", false).Clicked() {
-			s.startSourceDiscovery(c, s.sourceDraft.Server)
+		for _, server := range s.sourceServers {
+			a.sourceServerRow(c, s, server)
 		}
 	})
 	if s.sourceDraft.Server != "" {
 		a.taskSourceEditor(c, s)
 	}
-	switch {
-	case s.sourceResult != nil:
-		tsUI.on(ui.Text(c, "Checking connected tasks…")).TextColor(th.text2)
-	case s.sourceError != "":
-		tsUI.on(ui.Text(c, s.sourceError)).TextColor(th.canceledText)
-	case len(s.Sources) > 0 && !s.sourceNext.IsZero():
-		tsUI.on(ui.Text(c, "Connected tasks checked")).TextColor(th.text2)
+}
+
+func (a *app) connectedSourcesSettings(c *ui.Context, s *dailyState) {
+	th := a.th
+	ui.Column(c.Key("connected sources")).Gap(6).Padding(8, 0, 8, 0).Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			tsUI.w(500).on(ui.Text(c, "Connected sources")).Grow(1).TextColor(th.text)
+			if a.button(c, "refresh sources", "Refresh tasks", false).Clicked() {
+				a.queueDaily(c, s.scheduleTaskRefresh)
+			}
+		})
+		for _, source := range s.Sources {
+			ui.Row(c.Key(source.key())).Gap(8).AlignItems(ui.Center).Children(func() {
+				tsUI.on(ui.Text(c, source.label())).Grow(1).SingleLine().TextColor(th.text).Tooltip(source.label())
+				if a.button(c, "remove source", "Disconnect", false).Clicked() {
+					a.queueDaily(c, func() { a.removeTaskSource(source) })
+				}
+			})
+		}
+		switch {
+		case s.sourceResult != nil:
+			tsUI.on(ui.Text(c, "Refreshing connected tasks…")).TextColor(th.text2)
+		case s.sourceError != "":
+			tsUI.on(ui.Text(c, s.sourceError)).TextColor(th.canceledText)
+		}
+	})
+}
+
+func (a *app) sourceServerRow(c *ui.Context, s *dailyState, server string) {
+	th := a.th
+	selected := s.sourceDraft.Server == server
+	state := s.serverStates[server]
+	if state == "" {
+		state = "Unchecked"
 	}
+	color := th.text3
+	switch state {
+	case "Available":
+		color = th.tag
+	case "Needs attention":
+		color = th.canceledText
+	}
+	ui.Row(c.Key("mcp server " + server)).Gap(8).AlignItems(ui.Center).Children(func() {
+		row := ui.ButtonBase(c.Key("select server")).Label(server).AccessSelected(selected).Grow(1).Height(29).
+			PaddingX(8).Radius(6).Cursor(ui.CursorPointer).AlignItems(ui.Center)
+		if selected || row.Hovered() {
+			row.Background(th.hover)
+		}
+		row.Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
+				ui.Box(c).Size(7, 7).Shrink(0).Radius(4).Background(color)
+				tsUI.on(ui.Text(c, server)).Grow(1).SingleLine().TextColor(th.text)
+				tsCaption.on(ui.Text(c, state)).TextColor(th.text2).SingleLine()
+				if selected {
+					iconEl(c, "check", th.text)
+				} else {
+					ui.Box(c).Size(16, 16).Shrink(0)
+				}
+			})
+		})
+		if row.Clicked() && !selected {
+			s.stopSourceCheck()
+			s.sourceDraft = mcpTaskSource{Server: server, Kind: "Resource"}
+			s.sourceOptions, s.sourcePreview, s.sourceError = mcpTaskOptions{}, nil, ""
+			s.startSourceDiscovery(c, server)
+		}
+		if selected {
+			if a.button(c, "check server", "Check server", false).Width(114).Clicked() {
+				s.startSourceDiscovery(c, server)
+			}
+		} else {
+			ui.Box(c).Width(114).Shrink(0)
+		}
+	})
 }
 
 func (a *app) taskSourceEditor(c *ui.Context, s *dailyState) {
 	th := a.th
 	draft := &s.sourceDraft
-	ui.Row(c.Key("source kind")).Gap(6).Children(func() {
-		for _, kind := range []string{"Resource", "Tool"} {
-			if a.button(c, "kind "+kind, kind, draft.Kind == kind).Clicked() && draft.Kind != kind {
-				draft.Kind, draft.Target, draft.Arguments = kind, "", ""
-				c.Invalidate()
+	ui.Column(c.Key("read source")).Gap(6).Padding(18, 0, 0, 0).Children(func() {
+		tsUI.w(500).on(ui.Text(c, "Read tasks from")).TextColor(th.text)
+		settingsTrack(c.Key("source kind"), th).Children(func() {
+			for _, kind := range []string{"Resource", "Tool"} {
+				if a.settingsSegment(c, kind, draft.Kind == kind, 0).Clicked() && draft.Kind != kind {
+					s.stopSourceCheck()
+					draft.Kind, draft.Target, draft.Arguments = kind, "", ""
+					s.sourcePreview = nil
+					c.Invalidate()
+				}
+			}
+		})
+		options, label := s.sourceOptions.Resources, "Resource URI"
+		if draft.Kind == "Tool" {
+			options, label = s.sourceOptions.Tools, "Read-only tool"
+		}
+		if draft.Target == "" {
+			for _, option := range options {
+				if a.button(c, "target "+option, option, false).Clicked() {
+					draft.Target = option
+					c.Invalidate()
+				}
 			}
 		}
-	})
-	options, label := s.sourceOptions.Resources, "Resource URI"
-	if draft.Kind == "Tool" {
-		options, label = s.sourceOptions.Tools, "Read-only tool"
-	}
-	if draft.Target == "" {
-		for _, option := range options {
-			if a.button(c, "target "+option, option, false).Clicked() {
-				draft.Target = option
-				c.Invalidate()
-			}
+		a.sourceInput(c, label, &draft.Target)
+		if draft.Kind == "Tool" {
+			a.sourceInput(c, "Tool arguments (JSON)", &draft.Arguments)
 		}
-	}
-	a.sourceInput(c, label, &draft.Target)
-	if draft.Kind == "Tool" {
-		a.sourceInput(c, "Tool arguments (JSON)", &draft.Arguments)
-	}
-	a.sourceInput(c, "Task list path", &draft.Path)
-	a.settingsGroup(c, "Field mapping", "", func(c *ui.Context) {
-		a.sourceInput(c, "ID key", &draft.IDKey)
-		a.sourceInput(c, "Title key", &draft.TitleKey)
-		a.sourceInput(c, "Status key", &draft.StatusKey)
-		a.sourceInput(c, "Due date key", &draft.DueKey)
-		a.sourceInput(c, "Link key", &draft.LinkKey)
+		a.sourceInput(c, "Task list path (optional)", &draft.Path)
+		tsCaption.on(ui.Text(c, "Use a path like data.tasks when tasks are nested.")).TextColor(th.text2)
+		a.settingsGroup(c, "Field mapping (optional)", "", func(c *ui.Context) {
+			a.sourceInput(c, "ID key", &draft.IDKey)
+			a.sourceInput(c, "Title key", &draft.TitleKey)
+			a.sourceInput(c, "Status key", &draft.StatusKey)
+			a.sourceInput(c, "Due date key", &draft.DueKey)
+			a.sourceInput(c, "Link key", &draft.LinkKey)
+		})
 	})
-	tsCaption.on(ui.Text(c, "Leave the task list path and field mapping empty for standard task JSON.")).TextColor(th.text2)
-	if a.button(c, "connect task source", "Connect source", draft.Target != "").Clicked() {
-		value := *draft
-		a.queueDaily(c, func() { a.addTaskSource(value) })
-	}
+	ui.Column(c.Key("connect source")).Gap(6).Padding(18, 0, 0, 0).Children(func() {
+		tsUI.w(500).on(ui.Text(c, "Connect")).TextColor(th.text)
+		value, err := normalizeTaskSource(*draft)
+		checked := err == nil && s.sourcePreview != nil && s.sourcePreview.source == value
+		switch {
+		case s.draftCheckResult != nil:
+			tsUI.on(ui.Text(c, "Checking for tasks…")).TextColor(th.text2)
+		case checked && s.sourcePreview.err != nil:
+			tsUI.on(ui.Text(c, s.sourcePreview.err.Error())).TextColor(th.canceledText)
+		case checked:
+			count := len(s.sourcePreview.items)
+			tsUI.on(ui.Text(c, fmt.Sprintf("Found %d open %s", count, pick(count == 1, "task", "tasks")))).TextColor(th.text)
+		case s.sourceError != "" && len(s.Sources) == 0:
+			tsUI.on(ui.Text(c, s.sourceError)).TextColor(th.canceledText)
+		default:
+			tsCaption.on(ui.Text(c, "Check the source before importing tasks into Today.")).TextColor(th.text2)
+		}
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Box(c).Grow(1)
+			if a.button(c, "check tasks", "Check tasks", false).Clicked() {
+				a.checkSourceDraft(c, *draft)
+			}
+			if a.settingsPrimary(c, "connect task source", "Connect source", checked && s.sourcePreview.err == nil).Clicked() {
+				a.queueDaily(c, func() { a.addTaskSource(value) })
+			}
+		})
+	})
 }
 
 func (a *app) sourceInput(c *ui.Context, label string, value *string) {
 	th := a.th
-	ui.TextInputBase(c.Key("source "+label), value).Label(label).Placeholder(label).PlaceholderColor(th.text2).
-		TextColor(th.text).Height(30).PaddingX(8).Background(th.surface).Radius(6).Border(1, th.border)
+	ui.Column(c.Key("field " + label)).Gap(4).Children(func() {
+		tsUI.on(ui.Text(c, label)).TextColor(th.text)
+		ui.TextInputBase(c.Key("source "+label), value).Label(label).TextColor(th.text).Height(30).PaddingX(8).
+			Background(th.raised).Radius(6).Border(1, th.taskRim)
+	})
 }

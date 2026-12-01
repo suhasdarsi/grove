@@ -25,6 +25,8 @@ Open **Settings → Sources** with **⌘,**. Choose an enabled MCP server from
 your Codex configuration. Choose a JSON resource or a tool the server
 advertises as read-only. To scope a tool to the tasks you want, enter its
 arguments as a JSON object. Authenticate the server in Codex if needed.
+Choose **Check tasks** to see how many open tasks the source returns, then
+choose **Connect source** to import them.
 
 Grove accepts a JSON array or a result with a standard task list such as
 `tasks`, `items`, or `issues`. For other responses, supply the task list
