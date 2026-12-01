@@ -31,18 +31,19 @@ func (a *app) dailyTick(c *ui.Context, poll bool) {
 			s.login = nil
 			if err != nil {
 				a.notice = err.Error()
-				s.agentStatus = "Sign-in did not finish"
+				s.agentProviders[codexAgent] = agentProviderStatus{Status: "Sign-in did not finish"}
 			} else {
 				a.notice = "Codex sign-in finished"
-				s.agentStatus = "Signed in with ChatGPT"
+				delete(s.agentProviders, codexAgent)
 			}
 		default:
 		}
 	}
-	if s.agentStatusResult != nil {
+	for engine, result := range s.providerResults {
 		select {
-		case status := <-s.agentStatusResult:
-			s.agentStatus, s.agentStatusResult = status, nil
+		case status := <-result:
+			s.agentProviders[engine] = status
+			delete(s.providerResults, engine)
 		default:
 		}
 	}
@@ -60,7 +61,7 @@ func (a *app) dailyTick(c *ui.Context, poll bool) {
 		default:
 		}
 	}
-	if s.finished != nil || s.login != nil || s.planning != nil || s.agentStatusResult != nil {
+	if s.finished != nil || s.login != nil || s.planning != nil || len(s.providerResults) != 0 {
 		c.After(100 * time.Millisecond)
 	}
 	day := a.clock().Format(dayLayout)
@@ -70,7 +71,9 @@ func (a *app) dailyTick(c *ui.Context, poll bool) {
 		s.recover = false
 		a.recoverDailyReplies()
 	}
-	if s.active == "" && s.planning == nil && len(s.queue) > 0 {
+	if s.active == "" && s.planning == nil && a.launchNextAgent() {
+		c.After(100 * time.Millisecond)
+	} else if s.active == "" && s.planning == nil && len(s.queue) > 0 {
 		next := s.queue[0]
 		s.queue = s.queue[1:]
 		a.startDaily(next.Parent, next.Text, next.Child)
@@ -78,6 +81,37 @@ func (a *app) dailyTick(c *ui.Context, poll bool) {
 			c.After(100 * time.Millisecond)
 		}
 	}
+}
+
+func (a *app) checkAgentStatus(c *ui.Context, engine string) {
+	s := a.daily
+	if _, known := s.agentProviders[engine]; known || s.providerResults[engine] != nil ||
+		engine == codexAgent && s.login != nil {
+		return
+	}
+	result := make(chan agentProviderStatus, 1)
+	s.providerResults[engine] = result
+	buildCodex, buildClaude := s.buildBridge, s.buildClaude
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		if engine == claudeAgent {
+			api, err := buildClaude()
+			if err != nil {
+				result <- agentProviderStatus{Status: "API key needed"}
+				return
+			}
+			result <- api.models(ctx)
+			return
+		}
+		bridge, err := buildCodex()
+		if err != nil {
+			result <- agentProviderStatus{Status: "Codex unavailable"}
+			return
+		}
+		result <- bridge.models(ctx)
+	}()
+	c.After(100 * time.Millisecond)
 }
 
 func (a *app) dailySettings(c *ui.Context) {
@@ -89,25 +123,10 @@ func (a *app) dailySettings(c *ui.Context) {
 		tsUI.on(ui.Text(c, "Daily action storage is unavailable")).TextColor(a.th.canceledText)
 		return
 	}
-	if s.agentStatus == "" && s.agentStatusResult == nil && s.login == nil {
-		s.agentStatusResult = make(chan string, 1)
-		out, build := s.agentStatusResult, s.buildBridge
-		go func() {
-			bridge, err := build()
-			if err != nil {
-				out <- "Codex unavailable"
-				return
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			out <- bridge.loginStatus(ctx)
-		}()
-		c.After(100 * time.Millisecond)
-	}
-	status := s.agentStatus
-	if status == "" {
-		status = "Checking sign-in…"
-	}
+	a.checkAgentStatus(c, codexAgent)
+	a.checkAgentStatus(c, claudeAgent)
+	codex := s.agentProviders[codexAgent]
+	status := pick(codex.Status != "", codex.Status, "Checking sign-in…")
 	if s.login != nil {
 		status = "Signing in…"
 	}
@@ -116,7 +135,7 @@ func (a *app) dailySettings(c *ui.Context) {
 		tsUI.on(ui.Text(c, status)).TextColor(a.th.text2)
 	})
 	ui.Row(c.Key("agent sign in")).Gap(6).Children(func() {
-		if a.settingsPrimary(c, "daily sign in", pick(s.agentStatus == "Signed in with ChatGPT", "Sign in again…", "Sign in to Codex…"), s.login == nil && s.agentStatusResult == nil).Clicked() {
+		if a.settingsPrimary(c, "daily sign in", pick(codex.Ready, "Sign in again…", "Sign in to Codex…"), s.login == nil && s.providerResults[codexAgent] == nil).Clicked() {
 			bridge, err := s.buildBridge()
 			if err != nil {
 				a.notice = err.Error()
@@ -132,7 +151,29 @@ func (a *app) dailySettings(c *ui.Context) {
 			c.Invalidate()
 		}
 	})
-	tsUI.on(ui.Text(c, "Only the selected task and its notes are sent to Codex.")).TextColor(a.th.text2)
+	claude := s.agentProviders[claudeAgent]
+	ui.Row(c.Key("claude status")).Height(30).Gap(12).AlignItems(ui.Center).Children(func() {
+		tsUI.w(500).on(ui.Text(c, "Claude API")).TextColor(a.th.text)
+		tsUI.on(ui.Text(c, pick(claude.Status != "", claude.Status, "Checking API key…"))).TextColor(a.th.text2)
+	})
+	tsCaption.on(ui.Text(c, "Set a workspace-scoped Claude Console API key as GROVE_ANTHROPIC_API_KEY in the environment that launches Grove. Restart Grove to use a new key. Claude API usage is billed by Anthropic.")).TextColor(a.th.text2)
+	if a.settingsSegment(c.Key("refresh providers"), "Refresh model lists", false, 0).Clicked() {
+		for _, engine := range []string{codexAgent, claudeAgent} {
+			delete(s.agentProviders, engine)
+			a.checkAgentStatus(c, engine)
+		}
+		c.Invalidate()
+	}
+	if a.settingsSegment(c, "Open agent note", false, 0).Clicked() {
+		a.settingsOpen = false
+		a.openAgentNote(defaultAgent(), false)
+		c.Invalidate()
+	}
+	if a.settingsSegment(c, "Manage named agents", false, 0).Clicked() {
+		a.settingsOpen = false
+		a.navigate(place{agents: true})
+		c.Invalidate()
+	}
 }
 
 func (a *app) queueDaily(c *ui.Context, fn func()) {
@@ -183,8 +224,21 @@ func (a *app) startDaily(id, text, childID string) {
 		a.notice = "Could not save the source task before starting Codex."
 		return
 	}
+	context, prompt, err := a.agentContext(defaultAgent(), prompt)
+	if err != nil {
+		a.notice = err.Error()
+		return
+	}
 	task := taskContext(b)
 	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(task)))
+	if a.isAssignedAgentItem(b) || isSupertagQuerySource(b.Content) {
+		task = "" // Agent items are supplied only through approved agent context.
+	} else {
+		task = taskContextExcept(b, func(child *core.Block) bool {
+			_, remembered := s.MemoryReceipts[child.ID]
+			return remembered || a.isAssignedAgentItem(child) || isSupertagQuerySource(child.Content)
+		})
+	}
 	instruction := "User instruction: " + trimRunes(prompt, 4000)
 	if prompt == "" {
 		instruction = "User instruction: prepare the task's next step from the context."
@@ -198,6 +252,11 @@ func (a *app) startDaily(id, text, childID string) {
 	j := &dailyJob{
 		ID: newUUID(), Parent: id, Child: childID, Input: instruction + "\n\nTask context:\n" + task,
 		ReviewRequired: actionNeedsReview(prompt) || actionNeedsReview(taskTitle(b)),
+	}
+	if context.Instructions || context.Memory != 0 || context.Skill != "" || context.ReadQuery != "" {
+		j.Input += "\n\nDefault agent guidance:\n" + context.Text
+		j.TaskAgent = &agentRun{ContextVersion: context.Version, InstructionsUsed: context.Instructions,
+			MemoryCount: context.Memory, Skill: context.Skill, ReadQuery: context.ReadQuery}
 	}
 	oldJob, oldStarted := r.Job, r.Started
 	r.Job, r.Started = j, hash
@@ -219,29 +278,50 @@ func (a *app) startDaily(id, text, childID string) {
 	}
 }
 
+func taskAgentContext(j *dailyJob) string {
+	if j.TaskAgent != nil {
+		return j.TaskAgent.ContextVersion
+	}
+	return ""
+}
+
 func (a *app) launchDaily(r *dailyRecord) error {
 	s := a.daily
 	if s.active != "" || s.planning != nil || r.Job == nil || r.Job.Text != "" {
-		return errors.New("There is already a Codex run or a saved result")
+		return errors.New("There is already an agent run or a saved result")
 	}
 	j := r.Job
+	if err := a.checkDailyAgentContext(r); err != nil {
+		j.State, j.Error = "Failed", err.Error()
+		a.updateDailyInstructionStatus(j)
+		a.version++
+		return s.persist()
+	}
 	j.State, j.Error = "Running", ""
 	if err := s.persist(); err != nil {
 		j.State, j.Error = "Failed", err.Error()
 		return err
 	}
 	a.version++
-	bridge, err := s.buildBridge()
+	provider, err := s.jobProvider(r, j)
 	if err != nil {
 		j.State, j.Error = "Failed", err.Error()
 		a.updateDailyInstructionStatus(j)
 		return s.persist()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s.active, s.cancel, s.finished = j.Parent, cancel, make(chan codexResult, 1)
+	s.active, s.cancel, s.finished = r.key(), cancel, make(chan codexResult, 1)
 	ch, job, thread, checkpoint := s.finished, *j, r.Thread, s.checkpoint(j.ID)
 	a.updateDailyInstructionStatus(j)
-	go func() { ch <- bridge.run(ctx, job, thread, checkpoint) }()
+	if r.Agent != nil && (r.Agent.ProviderScope != j.Agent.App ||
+		r.Agent.ProviderContext != j.Agent.ContextVersion ||
+		pick(r.Agent.ProviderEngine == "", codexAgent, r.Agent.ProviderEngine) != j.Agent.Engine) {
+		thread = ""
+	}
+	if r.Agent == nil && r.TaskAgentContext != taskAgentContext(j) {
+		thread = ""
+	}
+	go func() { ch <- provider.run(ctx, job, thread, checkpoint) }()
 	return nil
 }
 
@@ -250,21 +330,32 @@ func (a *app) finishDaily(result codexResult) {
 	r := s.Records[s.active]
 	s.cancel()
 	s.active, s.cancel, s.finished = "", nil, nil
+	j := r.Job
 	if result.Thread != "" {
 		r.Thread = result.Thread
+		if r.Agent != nil {
+			r.Agent.ProviderScope, r.Agent.ProviderEngine, r.Agent.ProviderContext = j.Agent.App, j.Agent.Engine, j.Agent.ContextVersion
+		} else {
+			r.TaskAgentContext = taskAgentContext(j)
+		}
 	}
-	j := r.Job
 	if result.Err != nil {
-		j.State, j.Error = "Failed", result.Err.Error()
+		if j.State == "Canceling" {
+			j.State, j.Error = "Canceled", ""
+		} else {
+			j.State, j.Error = "Failed", result.Err.Error()
+		}
 	} else {
 		j.State, j.Text = result.State, result.Text
+		j.readNoteProposal()
+		j.readMemorySuggestion()
 		if j.ReviewRequired && j.State == "Ready" {
 			// External actions remain reviewable drafts.
 			j.State = "Needs your review"
 		}
 	}
 	if err := s.persist(); err != nil {
-		a.notice = "Could not save the Codex result locally: " + err.Error()
+		a.notice = "Could not save the agent result locally: " + err.Error()
 	} else {
 		if j.Text != "" {
 			a.deliverDaily(j)
@@ -284,8 +375,8 @@ func (a *app) recoverDailyReplies() {
 		if j == nil {
 			continue
 		}
-		if j.State == "Running" && s.active != id {
-			j.State, j.Error = "Failed", "Grove closed during the Codex turn. Retry checks its saved status first."
+		if (j.State == "Running" || j.State == "Canceling") && s.active != id {
+			j.State, j.Error = "Failed", "Grove closed during the turn. Retry checks its saved status first."
 			a.updateDailyInstructionStatus(j)
 			if err := s.persist(); err != nil {
 				a.notice = err.Error()
@@ -294,6 +385,9 @@ func (a *app) recoverDailyReplies() {
 		}
 		if j.Text != "" && !j.Delivered {
 			a.deliverDaily(j)
+		}
+		if r.Agent != nil {
+			a.updateDailyInstructionStatus(j)
 		}
 	}
 }
@@ -304,7 +398,10 @@ func (a *app) deliverDaily(j *dailyJob) {
 	// block ID makes the insertion idempotent if the process stops here.
 	p, b := a.g.block(j.Parent)
 	if b == nil {
-		const message = "Task was deleted. The result is saved locally."
+		message := "Task was deleted. The result is saved locally."
+		if j.Agent != nil {
+			message = "The source block is missing. The result is saved locally."
+		}
 		if j.Error != message {
 			j.Error = message
 			a.version++
@@ -337,14 +434,22 @@ func (a *app) deliverDaily(j *dailyJob) {
 		if childPage, child := a.g.block(j.Child); childPage == p && child != nil && withinBlock(p, b, child) {
 			parent = child
 		}
-		appendDraft(p, parent, id, "Codex: ", j.Text)
+		prefix := "Codex: "
+		if j.Agent != nil {
+			prefix = j.Agent.Label + ": "
+		}
+		appendDraft(p, parent, id, prefix, j.Text)
 		a.dailyEdit(p)
 	}
+	j.Error = ""
+	if j.Agent != nil || j.TaskAgent != nil {
+		a.updateDailyInstructionStatus(j)
+	}
 	if err := a.dailySave(p); err != nil {
-		j.Error = "Could not save the reply to the task."
+		j.Error = pick(j.Agent != nil, "Could not save the reply to the note.", "Could not save the reply to the task.")
 		return
 	}
-	j.Error, j.Delivered = "", true
+	j.Delivered = true
 	if err := s.persist(); err != nil {
 		a.notice = err.Error()
 	}
@@ -365,7 +470,7 @@ func (s *dailyState) statusIDs() []string {
 func (s *dailyState) reviewIDs() []string {
 	var ids []string
 	for _, id := range s.statusIDs() {
-		if s.Records[id].Job.State == "Needs your review" {
+		if s.Records[id].Agent == nil && s.Records[id].Job.State == "Needs your review" {
 			ids = append(ids, id)
 		}
 	}
@@ -386,7 +491,11 @@ func (a *app) recoverDeletedDaily(j *dailyJob) {
 	}
 	id := importedID("recover:" + j.ID)
 	if _, b := a.g.block(id); b == nil {
-		appendDraft(p, nil, id, "Recovered Codex draft: ", j.Text)
+		prefix := "Recovered Codex draft: "
+		if j.Agent != nil {
+			prefix = "Recovered " + j.Agent.Label + " draft: "
+		}
+		appendDraft(p, nil, id, prefix, j.Text)
 		a.dailyEdit(p)
 	}
 	if err := a.dailySave(p); err != nil {

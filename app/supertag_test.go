@@ -197,7 +197,7 @@ func TestSupertagChipDirectoryAndPageLinkKeepTheirOwnDestinations(t *testing.T) 
 	h.a.openPage(h.a.g.find("p"))
 	h.tt.Frame()
 	h.clickPart(0, "Other #Unconfigured", "#Unconfigured")
-	h.click("Edit definition")
+	h.tagDefinitionMenu()
 	h.tt.Advance(time.Second)
 	h.noFile("pages/Unconfigured.md")
 	if h.a.shown.st != nil {
@@ -277,7 +277,7 @@ func TestSupertagWorkflowEditsFieldsAndCreatesTodayBlock(t *testing.T) {
 	h.notShown("Control [[Project]]")
 	renderSupertag(t, h, "GROVE_SUPERTAG_DETAIL_PREVIEW")
 
-	h.click("Edit definition")
+	h.tagDefinitionMenu()
 	h.tt.Advance(time.Second)
 	h.shown("Definition", "Field", "Default value", "Alex", "Morgan", "Lee", "Status")
 	h.click("Default for Owner")
@@ -295,7 +295,7 @@ func TestSupertagWorkflowEditsFieldsAndCreatesTodayBlock(t *testing.T) {
 
 	h.click("Close definition")
 	h.tt.Advance(time.Second)
-	h.click("Create new")
+	h.click("New")
 	h.tt.Frame()
 	if h.input() != "Untitled #Project" || h.a.zoom != h.a.editing || h.a.shown.date() != "2026-12-01" {
 		t.Fatalf("did not open the new block in Today: %q", h.input())
@@ -330,14 +330,16 @@ func TestSupertagDefinitionToggleKeepsResultsAndOtherPanes(t *testing.T) {
 	h.tt.Frame()
 	checkOpen := func(open bool) {
 		t.Helper()
-		control, ok := h.tt.AccessByRole(ui.RoleToggleButton, "Edit definition")
-		if !ok || control.Checked != open {
-			t.Fatalf("Edit definition pressed = %v, want %v (control found: %v)", control.Checked, open, ok)
+		if _, ok := h.tt.AccessByRole(ui.RoleMenuButton, "Supertag options"); !ok {
+			t.Fatal("missing Supertag options menu")
+		}
+		if (h.a.supertagDefinitionSheet(h.a.shown) != nil) != open {
+			t.Fatalf("definition menu pane state did not become %v", open)
 		}
 		h.shown("Tagged block", "Alpha #Project", "Morgan")
 	}
 	checkOpen(false)
-	h.click("Edit definition")
+	h.tagDefinitionMenu()
 	h.tt.Advance(time.Second)
 	checkOpen(true)
 	h.shown("Close definition", "Existing blocks keep their values.")
@@ -349,13 +351,13 @@ func TestSupertagDefinitionToggleKeepsResultsAndOtherPanes(t *testing.T) {
 			t.Fatalf("%q starts at %v, %q starts at %v", pair[0], heading.X, pair[1], value.X)
 		}
 	}
-	h.click("Edit definition")
+	h.tagDefinitionMenu()
 	h.tt.Advance(time.Second)
 	checkOpen(false)
 	if len(h.a.pane) != 0 {
 		t.Fatal("the toggle left a definition pane open")
 	}
-	h.click("Edit definition")
+	h.tagDefinitionMenu()
 	h.tt.Advance(time.Second)
 	h.click("Close definition")
 	h.tt.Advance(time.Second)
@@ -363,11 +365,11 @@ func TestSupertagDefinitionToggleKeepsResultsAndOtherPanes(t *testing.T) {
 
 	h.a.openBeside("Other", tokLink)
 	h.tt.Advance(time.Second)
-	h.click("Edit definition")
+	h.tagDefinitionMenu()
 	h.tt.Advance(time.Second)
 	checkOpen(true)
 	h.shown("Close sidebar", "Close definition", "Other note")
-	h.click("Edit definition")
+	h.tagDefinitionMenu()
 	h.tt.Advance(time.Second)
 	checkOpen(false)
 	h.shown("Other note", "Close sidebar")
@@ -413,7 +415,7 @@ func TestSupertagTableScrollsColumnsTogetherWhenTheyOverflow(t *testing.T) {
 	if h.a.supertagScroll.MaxX != 0 {
 		t.Fatalf("table scrolls sideways even though all columns fit: %v", h.a.supertagScroll.MaxX)
 	}
-	h.click("Edit definition")
+	h.tagDefinitionMenu()
 	h.tt.SetSize(1040, 650)
 	h.tt.Advance(time.Second)
 	if h.a.supertagScroll.MaxX <= 0 {
@@ -449,7 +451,7 @@ func TestSupertagCreateInAnUnwrittenJournal(t *testing.T) {
 	h := links(t, "- Earlier #Intro\n", nil)
 	h.a.clock = func() time.Time { return time.Date(2026, 12, 1, 10, 0, 0, 0, time.Local) }
 	h.clickPart(0, "Earlier #Intro", "#Intro")
-	h.click("Create new")
+	h.click("New")
 	h.tt.Frame()
 	if h.input() != "Untitled #Intro" || len(h.a.shown.doc.Blocks) != 1 {
 		t.Fatalf("new journal should have only the new tagged block: %q", h.file())
@@ -558,5 +560,63 @@ func TestSupertagOutlinePreview(t *testing.T) {
 	defer f.Close()
 	if err := png.Encode(f, h.tt.Image()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func (h *harness) tagDefinitionMenu() {
+	h.t.Helper()
+	action := pick(h.a.supertagDefinitionSheet(h.a.shown) == nil, "Edit definition", "Close definition")
+	h.click("Supertag options")
+	h.chooseMenu(action)
+}
+
+func (h *harness) chooseMenu(action string) {
+	h.t.Helper()
+	if err := h.tt.ChooseMenuItem(action); err != nil {
+		h.t.Fatalf("choose %q in %v: %v", action, h.tt.Menu(), err)
+	}
+	h.tt.Frame()
+}
+
+func TestSupertagAgentCellOpensOwnerAndEditsOriginalField(t *testing.T) {
+	h := dailyHarness(t, map[string]string{
+		"pages/Guide.md": "- Return a bulleted summary #memories\n  - Agent: [[agents/editor]]\n",
+	})
+	a := h.a
+	editor := addTestAgent(t, a.daily, "editor", "")
+	owner, err := a.agentNote(editor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.tt.SetSize(1200, 780)
+	a.navigate(a.supertagPlace("memories"))
+	h.tt.Frame()
+	h.shown("Agent", "Open agent @editor", "Edit Agent", "New")
+	h.tabTo("Open agent @editor")
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	if a.shown != owner {
+		t.Fatal("the Agent link did not open its typed note")
+	}
+	a.goBack()
+	h.tt.Frame()
+	h.click("Edit Agent")
+	h.tt.Type("Missing owner")
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	entry := a.g.taggedBlocks("memories")[0]
+	if got := valueOfSupertagField(entry.b, agentField); got != "Missing owner" {
+		t.Fatalf("Agent editing changed the wrong field: %q", got)
+	}
+	h.shown("Missing owner", "Edit Agent")
+	h.notShown("Open agent @editor")
+	h.click("Edit Agent")
+	h.tt.Type("")
+	h.key(0, ui.KeyBackspace)
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.shown("Empty", "Edit Agent")
+	if valueOfSupertagField(entry.b, agentField) != "" {
+		t.Fatal("the empty Agent value was lost")
 	}
 }

@@ -46,16 +46,20 @@ type dailyTask struct {
 type dailyRecord struct {
 	Hash, Dismissed, Started, Thread string
 	SuggestionText                   string
+	TaskAgentContext                 string `json:",omitempty"`
 	Replies                          map[string]bool
 	Submitted                        map[string]bool
 	Plans                            map[string]dailyPlan
 	Job                              *dailyJob
+	Agent                            *agentThread `json:",omitempty"`
 }
 
 type dailyJob struct {
 	Delivered, Acknowledged                      bool
 	ID, Parent, Child, Input, State, Text, Error string
 	Planning, ReviewRequired, SourceReview       bool
+	Agent                                        *agentRun `json:",omitempty"`
+	TaskAgent                                    *agentRun `json:",omitempty"`
 }
 
 type dailyDisk struct {
@@ -65,6 +69,10 @@ type dailyDisk struct {
 	PlanPending     *planBatch
 	Imported        map[string]bool
 	Records         map[string]*dailyRecord
+	Agents          map[string]agentProfile       `json:",omitempty"`
+	AppChecks       map[string]appCheck           `json:",omitempty"`
+	AgentItemGrants map[string]string             `json:",omitempty"`
+	MemoryReceipts  map[string]agentMemoryReceipt `json:",omitempty"`
 }
 
 type dailyState struct {
@@ -87,13 +95,15 @@ type dailyState struct {
 	draftCheckCancel  context.CancelFunc
 	draftCheckResult  chan taskSourceResult
 	sourcePreview     *taskSourceResult
-	agentStatus       string
-	agentStatusResult chan string
+	agentProviders    map[string]agentProviderStatus
+	providerResults   map[string]chan agentProviderStatus
+	buildClaude       func() (*claudeAPI, error)
 	inspectTaskServer func(context.Context, mcpTaskSource) (mcpTaskOptions, error)
 	sourceNext        time.Time
 	sourceCancel      context.CancelFunc
 	sourceResult      chan []taskSourceResult
 	readTaskSource    func(context.Context, mcpTaskSource) ([]sourceContextItem, error)
+	readAgentApp      func(context.Context, mcpTaskSource) ([]sourceContextItem, error)
 	reviewSource      func(context.Context, mcpTaskSource, []sourceContextItem) ([]sourceProposal, error)
 	sourceSetup       bool
 	sourceEditingKey  string
@@ -109,11 +119,16 @@ type dailyState struct {
 	planning          chan codexResult
 	cancelPlanning    context.CancelFunc
 	input             dailyInput
+	agentDraft        agentProfile
+	agentError        string
+	lastAppliedAgent  *agentNoteChange
+	memoryUndoSource  string
+	memoryUndoDoc     *core.Document
 	queue             []dailySubmission
 }
 
 func newDaily(dir string) *dailyState {
-	s := &dailyState{gen: -1, readTaskSource: listMCPContext, inspectTaskServer: inspectTaskMCP}
+	s := &dailyState{gen: -1, readTaskSource: listMCPContext, readAgentApp: listAgentAppContext, inspectTaskServer: inspectTaskMCP}
 	if settings := settingsPath(); settings != "" {
 		root := filepath.Join(filepath.Dir(settings), "daily")
 		if canonical, err := filepath.EvalSymlinks(dir); err == nil {
@@ -143,6 +158,15 @@ func newDaily(dir string) *dailyState {
 	if s.Records == nil {
 		s.Records = map[string]*dailyRecord{}
 	}
+	if s.MemoryReceipts == nil {
+		s.MemoryReceipts = map[string]agentMemoryReceipt{}
+	}
+	if s.AgentItemGrants == nil {
+		s.AgentItemGrants = map[string]string{}
+	}
+	s.agentProviders = map[string]agentProviderStatus{}
+	s.providerResults = map[string]chan agentProviderStatus{}
+	s.buildClaude = newClaudeAPI
 	s.buildBridge = func() (*codexBridge, error) {
 		return localCodex(filepath.Join(filepath.Dir(settingsPath()), "codex"))
 	}
@@ -309,9 +333,16 @@ func classifyTask(title string, imported bool) (group, plan string) {
 }
 
 func taskContext(b *core.Block) string {
+	return taskContextExcept(b, nil)
+}
+
+func taskContextExcept(b *core.Block, skip func(*core.Block) bool) string {
 	var out strings.Builder
 	var add func(*core.Block, int)
 	add = func(b *core.Block, depth int) {
+		if depth != 0 && skip != nil && skip(b) {
+			return
+		}
 		if out.Len() >= 16000 || depth > 12 || strings.HasPrefix(b.Content, "Grove suggestion: ") || strings.HasPrefix(b.Content, "Codex: ") || strings.HasPrefix(b.Content, "Grove status: ") {
 			return
 		}

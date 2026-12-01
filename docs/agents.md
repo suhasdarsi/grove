@@ -1,0 +1,35 @@
+# Agents in Grove
+
+Create or open a named agent from **Agents**. Its note contains live Supertag queries for instructions, memories, and skills, plus its threads. **Agent settings** holds the role, provider, model, assigned apps, and permissions. The built-in `@agent` has its own note and can still handle tasks directly. Today’s automatic review and planning use their existing context. Existing profiles create their agent note on first use. Grove keeps the stable profile ID and existing threads. A handle change keeps the old handle as an alias.
+
+### From a note
+
+Type the request in a child block, then press Enter. A pasted or previously saved mention stays inert.
+
+- `@editor Draft a short announcement` starts a thread.
+- **Continue thread** inserts `@editor + ` so you can type the follow-up.
+- `@editor /edit Tighten this headline` proposes a replacement for the source block. Review the before and after text, then Apply or Dismiss. Undo restores the original.
+- `@editor /app wiki Summarize the checklist` reads the operation saved in **Settings → Apps**. Enable agent reads and assign the app first. A turn can select one app read and receives its bounded text. App writes are unavailable.
+
+### Agent Supertags
+
+The agent note shows three independently collapsible queries such as `#memories | Agent = @editor`. The same queries work in any outline. Use `#projects | Status = Active` for a single-word tag or `#[[Reading list]] | Author = [[Asha]]` for a multiword tag. Equality uses the whole field value, ignoring case and surrounding space.
+
+The shared `#memories`, `#instructions`, and `#skills` tables each show an **Agent** field. Press Enter at the end of your agent’s query block to add an original. You can also choose Add from the query’s context menu. You can also tag a block in another note and set its Agent field to the owning agent’s note link. Select the result’s bullet or source name to open the original. External items need approval from the owner’s agent note before a run can use them. Use the result’s context menu to revoke access. Editing approved guidance requires fresh approval. Queries show matching items even while approval is pending.
+
+To read another agent’s approved entries for one turn, type `@research /read #memories | Agent = @editor :: Compare these with the launch brief`. The filter also accepts the owner’s page link, such as `Agent = [[agents/editor]]`. A read includes up to 20 matching approved entries or 6 KB of reference text. Shared instructions and skills arrive as quoted reference material. Use `/skill` to select a skill owned by the agent handling the turn.
+
+### Memory and skills
+
+- `@editor remember that release summaries use bullets` saves the fact in that agent’s Memory. You can open its note, edit entries directly, or undo the change.
+- `@editor correct release summaries use bullets -> release summaries use numbered lists` changes an exact matching entry in place.
+- `@editor forget release summaries use numbered lists` removes an exact matching leaf entry. Multiple matches require you to choose which one to remove in the agent note.
+- `@editor /feedback The previous draft was too wordy` asks for a reusable memory suggestion. Saving or dismissing that suggestion is a separate action.
+
+Each request reads the current Instructions and the first 100 Memory blocks or 12 KB, whichever comes first, in outline order. The Memory heading shows how many fit. Use `/skill Release summary: Draft the intro` to load a named skill's text. Skills supply guidance. The status records the instructions, memory, skill, and app used. Changing memory or instructions starts fresh provider context on the next turn in an existing Grove thread. Other agents and unrelated threads receive their own context. Forgetting changes future requests. Earlier provider transcripts follow their provider’s retention policy.
+
+### Providers
+
+Codex uses the local app-server with the ChatGPT sign-in in **Settings → Agent**. Grove can load the signed-in model list, use the provider default, or take a manually supplied model ID.
+
+For Claude, create a workspace-scoped developer API key in Claude Console. Set it as `GROVE_ANTHROPIC_API_KEY` in the environment that launches Grove, then restart Grove. **Settings → Agent** verifies the key and loads the available models. Claude API usage is billed by Anthropic. This provider continues a thread by sending up to six recent exchanges from its current scope. App reads use Grove’s local Codex connection bridge.

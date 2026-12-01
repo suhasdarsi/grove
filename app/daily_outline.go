@@ -76,14 +76,22 @@ func (a *app) dailyMenu(c *ui.Context, closeMenu func()) {
 		}
 		for _, id := range s.statusIDs() {
 			j := s.Records[id].Job
-			if _, b := a.g.block(id); b == nil && j.Text != "" && !j.Delivered {
+			if _, b := a.g.block(j.Parent); b == nil && j.Text != "" && !j.Delivered {
 				add("recover "+id, "copy", "Recover deleted draft", func() { a.recoverDeletedDaily(j) })
 			}
 		}
 		return
 	}
 	root := a.zoom
-	if root == nil || marker(root.Content) == "" {
+	if root == nil {
+		return
+	}
+	if p := a.pageOf(root); p != nil {
+		if r := a.enclosingAgentThread(p, root); r != nil {
+			a.agentThreadMenu(c, r, add)
+		}
+	}
+	if marker(root.Content) == "" {
 		return
 	}
 	id := root.ID

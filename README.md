@@ -12,7 +12,7 @@ cgo.
 ![Grove in light mode](docs/shots/real-window-light-1440.png)
 ![Grove in dark mode](docs/shots/real-window-dark-1440.png)
 
-> **Status: 0.6.x, early.** Built and tested on Apple silicon Macs. The app
+> **Status: 0.7.x, early.** Built and tested on Apple silicon Macs. The app
 > is ad hoc signed and ships without notarization. Keep a backup of your notes.
 > See the [changelog](CHANGELOG.md) for release details and known limitations.
 
@@ -42,14 +42,25 @@ cgo.
 - Type `#` to find or create a tag. The **Supertags** directory lets you filter
   tags, and clicking a tag chip opens the same results table. Case variants
   share a tag while the Markdown keeps the spelling you wrote.
-- Open **Edit definition** beside the table to set fields and defaults. Add
+- Choose **Edit definition** in the menu beside the tag to set fields and defaults. Add
   schema fields from the table or definition, and edit individual cell values
   directly in the table with Undo support. Values live in the original outline.
   Existing blocks keep their values when defaults change.
-- Open any result in its original outline or choose **Create new** to add a
+- Open any result in its original outline or choose **New** to add a
   tagged block to Today with its defaults and its title ready to edit. Scroll
   horizontally when the table needs more room. Column headings stay with
   their cells.
+
+### Work with agents in notes
+
+- Create named agents in the **Agents** directory and mention them in
+  outline blocks to start or continue a thread. Review proposed note edits
+  before applying them.
+- Agent notes show independently collapsible queries for `#instructions`,
+  `#memories` and `#skills`. Write a query such as
+  `#projects | Status = Active` in any outline to see matching blocks.
+- Choose Codex or the Claude API and assign saved read-only app operations
+  per agent. See [Working with agents](docs/agents.md).
 
 ### Journals, tasks and Codex
 

@@ -192,7 +192,7 @@ func (a *app) settingsView(c *ui.Context) {
 }
 
 func (a *app) settingsTabs(c *ui.Context) {
-	tabs := []string{"General", "Appearance", "Sources", "Agent", "Updates"}
+	tabs := []string{"General", "Appearance", "Apps", "Agent", "Updates"}
 	if a.settingsTab == "" {
 		a.settingsTab = tabs[0]
 	}
@@ -263,7 +263,7 @@ func (a *app) settingsBody(c *ui.Context) {
 	switch a.settingsTab {
 	case "Appearance":
 		a.appearanceSettings(c, section)
-	case "Sources":
+	case "Apps":
 		a.taskSourceSettings(c)
 	case "Agent":
 		a.dailySettings(c)

@@ -42,10 +42,8 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 		return
 	}
 	home := os.Getenv("CODEX_HOME")
-	historyPath := filepath.Join(home, "fake-history.json")
-	raw, _ := os.ReadFile(historyPath)
+	var threadID, historyPath string
 	history := []codexTurn{}
-	_ = json.Unmarshal(raw, &history)
 	in := bufio.NewScanner(os.Stdin)
 	out := json.NewEncoder(os.Stdout)
 	var instructions string
@@ -61,23 +59,49 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 		case "initialized":
 		case "account/read":
 			respond(map[string]any{"account": map[string]string{"type": "chatgpt"}})
+		case "model/list":
+			respond(map[string]any{"data": []map[string]any{
+				{"id": "fixture-default", "model": "fixture-default", "displayName": "Default model", "isDefault": true},
+				{"id": "fixture-other", "model": "fixture-other", "displayName": "Other model"},
+			}})
 		case "thread/start", "thread/resume":
 			var p struct{ ThreadID, Sandbox, ApprovalPolicy, DeveloperInstructions string }
 			_ = json.Unmarshal(m.Params, &p)
-			if p.Sandbox != "read-only" || p.ApprovalPolicy != "never" || m.Method == "thread/resume" && p.ThreadID != "thread-1" {
+			if p.Sandbox != "read-only" || p.ApprovalPolicy != "never" {
+				os.Exit(3)
+			}
+			threadID = p.ThreadID
+			if m.Method == "thread/start" {
+				for i := 1; ; i++ {
+					threadID = fmt.Sprintf("thread-%d", i)
+					_, err := os.Stat(filepath.Join(home, threadID+".json"))
+					if os.IsNotExist(err) {
+						break
+					}
+					if err != nil {
+						os.Exit(3)
+					}
+				}
+			}
+			historyPath = filepath.Join(home, threadID+".json")
+			if m.Method == "thread/start" {
+				if writeDailyJSON(historyPath, history) != nil {
+					os.Exit(3)
+				}
+			} else if raw, err := os.ReadFile(historyPath); err != nil || json.Unmarshal(raw, &history) != nil {
 				os.Exit(3)
 			}
 			instructions = p.DeveloperInstructions
-			respond(map[string]any{"thread": map[string]string{"id": "thread-1"}})
+			respond(map[string]any{"thread": map[string]string{"id": threadID}})
 		case "thread/turns/list":
 			respond(map[string]any{"data": history})
 		case "turn/start":
 			var p struct {
-				ThreadID string
-				Input    []struct{ Text string }
+				ThreadID, Model string
+				Input           []struct{ Text string }
 			}
 			_ = json.Unmarshal(m.Params, &p)
-			if p.ThreadID != "thread-1" || len(p.Input) != 1 {
+			if p.ThreadID != threadID || len(p.Input) != 1 {
 				os.Exit(4)
 			}
 			f, err := os.OpenFile(filepath.Join(home, "fake-starts"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
@@ -131,6 +155,13 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 			if strings.Contains(p.Input[0].Text, "User instruction: Make it shorter") {
 				answer = "REVIEW: Which day should the draft mention?"
 			}
+			if strings.Contains(instructions, "full replacement text") {
+				answer = `READY: {"replacement":"Revised project note"}`
+			} else if strings.Contains(instructions, "one reusable preference") {
+				answer = `READY: {"memory":"Release summaries are concise."}`
+			} else if strings.Contains(p.Input[0].Text, "Agent profile instructions") {
+				answer = fmt.Sprintf("READY: %s, turn %d, model %s", threadID, len(history)+1, p.Model)
+			}
 			turn.Items = []codexItem{user, {Type: "agentMessage", Text: answer}}
 			history = append([]codexTurn{turn}, history...)
 			if err := writeDailyJSON(historyPath, history); err != nil {
@@ -142,7 +173,7 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 				os.Exit(0)
 			}
 			respond(map[string]any{"turn": map[string]string{"id": turn.ID, "status": "inProgress"}})
-			if strings.Contains(p.Input[0].Text, "hold") && len(history) == 1 {
+			if (strings.Contains(p.Input[0].Text, "hold") || strings.Contains(p.Input[0].Text, "wait-for-cancel")) && len(history) == 1 {
 				if !in.Scan() {
 					os.Exit(9)
 				}
@@ -157,7 +188,7 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 				// but the client loses the completion notification.
 				os.Exit(0)
 			}
-			_ = out.Encode(map[string]any{"method": "turn/completed", "params": map[string]any{"threadId": "thread-1", "turn": turn}})
+			_ = out.Encode(map[string]any{"method": "turn/completed", "params": map[string]any{"threadId": threadID, "turn": turn}})
 		}
 	}
 	os.Exit(0)

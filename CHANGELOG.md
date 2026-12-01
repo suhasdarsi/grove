@@ -6,6 +6,25 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
+## [0.7.0] - 2026-12-01
+
+### Added
+
+- An Agents directory and editable agent notes with instructions, memory,
+  skills, and links to their threads. Start or continue work with an
+  `@agent-name` mention in a note, and review proposed edits before applying.
+- Three shared supertags with an Agent column. Live outline queries such as
+  `#memories | Agent = @editor` show the original blocks. Agents can
+  explicitly read another agent’s approved entries for one turn.
+- Live Codex model discovery, a Claude API option, and per-agent access to saved
+  read-only app operations.
+
+### Changed
+
+- Add agent entries with Enter, open a result from its bullet or source link,
+  and approve external entries from the outline. The Supertag table groups
+  definition and field controls around its title and columns.
+
 ## [0.6.0] - 2026-12-01
 
 ### Added
@@ -169,6 +188,7 @@ First public release.
   Org-mode files.
 - Reloading after an outside change waits until the window next draws.
 
+[0.7.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.7.0
 [0.6.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.6.0
 [0.5.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.5.0
 [0.4.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.4.0

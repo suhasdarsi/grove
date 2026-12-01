@@ -29,7 +29,7 @@ func TestMCPReadsEmailContextWithoutATaskSchema(t *testing.T) {
 			if kind == "Tool" {
 				source.Target = "search_messages"
 			}
-			items, err := readMCPContext(&r, t.TempDir(), source)
+			items, err := readMCPContext(&r, t.TempDir(), source, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -114,7 +114,7 @@ func TestSourceProposalRequiresRealEvidenceAndKeepsExternalActionInReview(t *tes
 
 func TestGroveTurnsSourceContextIntoTodayProposals(t *testing.T) {
 	h := dailyHarness(t, nil)
-	h.tt.SetSize(1200, 1100)
+	h.tt.SetSize(1200, 1300)
 	s := h.a.daily
 	items := []sourceContextItem{
 		{ID: "msg1", Excerpt: "Morgan asked if you can confirm Tuesday.", URL: "https://example.org/mail/1"},
@@ -134,9 +134,9 @@ func TestGroveTurnsSourceContextIntoTodayProposals(t *testing.T) {
 		return []sourceProposal{{ID: "msg1", Title: "Reply to Morgan about Tuesday", Why: "Morgan asked for confirmation", Prepare: "Draft a short reply", Question: "Does Tuesday work for you?"}}, nil
 	}
 	h.openSettings()
-	h.click("Sources")
+	h.click("Apps")
 	h.tt.Frame()
-	h.click("Add MCP source")
+	h.click("Add app")
 	h.tt.Advance(150 * time.Millisecond)
 	fillSourceField(h, "Connection name", "my-mail")
 	fillSourceField(h, "MCP server URL", "https://example.org/mcp")
@@ -152,6 +152,7 @@ func TestGroveTurnsSourceContextIntoTodayProposals(t *testing.T) {
 	}
 	h.tt.Advance(150 * time.Millisecond)
 	fillSourceField(h, "What should become an action item?", "Surface emails that need my reply")
+	h.tt.Advance(350 * time.Millisecond)
 	h.click("Check context")
 	h.tt.Frame()
 	if ch := s.draftCheckResult; ch != nil {

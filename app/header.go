@@ -46,6 +46,14 @@ func (a *app) headerRow(c *ui.Context) {
 			}
 			sep := func(key string) { tsUI.on(ui.Text(c.Key(key), "›")).TextColor(th.text3) }
 			switch {
+			case a.agentView:
+				if crumb("agents", "Agents", a.agentID == "").Clicked() {
+					a.navigate(place{agents: true})
+				}
+				if a.agentID != "" && a.daily != nil {
+					sep("agent sep")
+					crumb("agent", "@"+a.daily.Agents[a.agentID].Handle, true)
+				}
 			case a.supertagDirectory:
 				crumb("supertags", "Supertags", true)
 			case a.supertagDetail:
@@ -68,7 +76,7 @@ func (a *app) headerRow(c *ui.Context) {
 				crumb("page", a.shown.name, true)
 			}
 		})
-		if !a.supertagDirectory && !a.supertagDetail && (a.journal || a.shown.journal() && a.zoom == nil) {
+		if !a.agentView && !a.supertagDirectory && !a.supertagDetail && (a.journal || a.shown.journal() && a.zoom == nil) {
 			cal := a.iconButton(c, "calendar", "calendar", "Calendar", true)
 			if cal.Clicked() {
 				a.openCalendar(cal.Bounds())
@@ -154,12 +162,12 @@ func (a *app) menuView(c *ui.Context) {
 			a.outline.Focus()
 		}
 		p := a.shown
-		page := !a.supertagDirectory && !a.supertagDetail && !a.journal && p != nil
+		page := !a.agentView && !a.supertagDirectory && !a.supertagDetail && !a.journal && p != nil
 		m.Children(func() {
-			if !a.supertagDirectory && !a.supertagDetail {
+			if !a.agentView && !a.supertagDirectory && !a.supertagDetail {
 				a.dailyMenu(c, closeMenu)
 			}
-			if page && !p.journal() && a.menuRow(c, "supertag", "hashtag", "Configure supertag", true).Clicked() {
+			if page && !p.journal() && agentNoteID(p) == "" && a.menuRow(c, "supertag", "hashtag", "Configure supertag", true).Clicked() {
 				closeMenu()
 				a.openSupertagDefinition(p)
 			}

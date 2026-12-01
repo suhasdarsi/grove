@@ -23,8 +23,9 @@ type completion struct {
 }
 
 type acItem struct {
-	name   string      // the page's name; a block's first line
-	create bool        // "New page": no page has the name
+	name   string // the page's name; a block's first line
+	create bool   // "New page": no page has the name
+	detail string
 	p      *pageState  // a block's page
 	b      *core.Block // a block, for ((
 }
@@ -82,6 +83,17 @@ func completionAt(text string, caret int) (kind tokKind, start int, ok bool) {
 	for k > ls && isTagChar(r[k-1]) {
 		k--
 	}
+	m := caret
+	for m > ls {
+		ch := r[m-1]
+		if !(ch >= 'A' && ch <= 'Z' || ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' || ch == '-') {
+			break
+		}
+		m--
+	}
+	if m > ls && r[m-1] == '@' && (m-1 == ls || strings.ContainsRune(" \t", r[m-2])) {
+		return tokAgent, m, true
+	}
 	if k > ls && r[k-1] == '#' && (k-1 == ls || strings.ContainsRune(" \t(", r[k-2])) {
 		return tokTag, k, true
 	}
@@ -112,6 +124,8 @@ func (a *app) updateCompletion() {
 		a.ac.items = a.findBlocks(query)
 	case tokTag:
 		a.ac.items = a.findSupertags(query)
+	case tokAgent:
+		a.ac.items = a.findAgentMentions(query)
 	default:
 		a.ac.items = a.findPages(query)
 	}
@@ -219,6 +233,8 @@ func (a *app) completed(text string, caret int, it acItem) (s string, at int, re
 	head, tail := string(r[:start]), string(r[caret:])
 	var ins, closer string
 	switch ac.kind {
+	case tokAgent:
+		ins = it.name + " "
 	case tokLink:
 		ins, closer = it.name, "]]"
 	case tokBlockRef:
@@ -274,6 +290,17 @@ func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
 		ac.chosen = (ac.chosen + n - 1) % n
 	case (k.Key == ui.KeyEnter || k.Key == ui.KeyTab) && k.Mods == 0 && n > 0:
 		it := ac.items[ac.chosen]
+		if ac.kind == tokAgent && k.Key == ui.KeyEnter && a.daily != nil {
+			mention := strings.TrimSpace(text)
+			if mention == "@agent" {
+				return false // preserve the default task hand-off's Enter
+			}
+			if handle, _ := namedAgentMention(text); handle != "" && strings.EqualFold(mention, "@"+handle) {
+				if profile, ok := a.daily.agentByHandle(handle); ok && !profile.Archived {
+					return false
+				}
+			}
+		}
 		s, at, reopen := a.completed(text, caret, it)
 		k.SetText(s)
 		a.putText(s, at)
@@ -364,6 +391,9 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 				if i == ac.chosen {
 					row.Background(th.hover)
 				}
+				if ac.kind == tokAgent {
+					row.Role(ui.RoleButton).Label("@" + it.name)
+				}
 				row.Children(func() {
 					if ac.kind == tokSlash {
 						slashGlyph(c, th, it.name)
@@ -375,6 +405,9 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 					case it.create:
 						prefix := pick(ac.kind == tokTag, "New supertag ", "New page ")
 						label = ui.RichText(c, ui.Span{Text: prefix, Color: th.text2}, ui.Span{Text: it.name, Color: th.text})
+					case ac.kind == tokAgent:
+						label = ui.RichText(c, ui.Span{Text: "@" + it.name, Color: th.accentText},
+							ui.Span{Text: "  " + it.detail, Color: th.text2})
 					case ac.kind == tokTag:
 						label = ui.RichText(c, supertagSpan("#"+it.name, th))
 					case ac.kind == tokBlockRef:
@@ -435,6 +468,28 @@ func glyph(c *ui.Context, th *theme, kind tokKind, create bool) {
 		name = "text"
 	case kind == tokTag:
 		name = "hashtag"
+	case kind == tokAgent:
+		name = "code"
 	}
 	iconEl(c.Key("glyph"), name, th.text3)
+}
+
+func (a *app) findAgentMentions(query string) []acItem {
+	if a.daily == nil || a.daily.path == "" {
+		return nil
+	}
+	query = strings.ToLower(query)
+	var items []acItem
+	if strings.HasPrefix("agent", query) {
+		items = append(items, acItem{name: "agent", detail: "Default for tasks"})
+	}
+	for _, p := range a.daily.agentProfiles() {
+		if !p.Archived && strings.HasPrefix(p.Handle, query) {
+			items = append(items, acItem{name: p.Handle, detail: pick(p.Role != "", p.Role, p.Name)})
+			if len(items) == acPages {
+				break
+			}
+		}
+	}
+	return items
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,6 +39,8 @@ type row struct {
 	title       bool       // the zoomed-in block, drawn as the title
 	carryParent bool       // a normal block with carried tasks among its visible children
 	projected   bool       // a carried occurrence, outside the editable row index
+	queryBranch bool       // this row owns live Supertag results
+	queryResult bool       // a projected result opens its original block
 }
 
 // font is the size and line height a row's text is drawn at: 15 in the
@@ -112,6 +115,7 @@ type sheet struct {
 	// and the list's items: the rows with the page header or the days'
 	// headings.
 	rowsVersion int
+	rowsGraph   int
 	rows        []row
 	rowOf       map[*core.Block]int
 	items       []item
@@ -163,6 +167,10 @@ type app struct {
 	// Where Cmd+[ and Cmd+] go, and a page to open next frame.
 	back, fwd         []place
 	goTo              *place
+	agentView         bool
+	agentID           string
+	agentQuery        string
+	agentList         ui.ListState
 	supertagDirectory bool
 	supertagDetail    bool
 	supertagQuery     string
@@ -360,6 +368,8 @@ type place struct {
 	back         int // -1 or 1: not a place but a step back or forward (a.goTo)
 	journal      bool
 	supertags    bool
+	agents       bool
+	agentID      string
 	tagDetail    bool
 	p            *pageState
 	fp           *pageState // the page of focus: in the journal, any day
@@ -372,6 +382,9 @@ type place struct {
 
 func (a *app) here() place {
 	defer a.use(&a.note)()
+	if a.agentView {
+		return place{agents: true, agentID: a.agentID}
+	}
 	if a.supertagDirectory {
 		return place{supertags: true}
 	}
@@ -388,9 +401,10 @@ func (a *app) openPage(p *pageState) error {
 // navigate shows to, remembering where the note was for back.
 func (a *app) navigate(to place) {
 	defer a.use(&a.note)()
-	if to.supertags && a.supertagDirectory ||
-		!to.supertags && !a.supertagDirectory && to.tagDetail == a.supertagDetail && to.journal == a.journal &&
-			(to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil {
+	if to.agents && a.agentView && to.agentID == a.agentID ||
+		!to.agents && !a.agentView && (to.supertags && a.supertagDirectory ||
+			!to.supertags && !a.supertagDirectory && to.tagDetail == a.supertagDetail && to.journal == a.journal &&
+				(to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil) {
 		return
 	}
 	a.back = append(a.back, a.here())
@@ -425,13 +439,18 @@ func (a *app) goForward() {
 func (a *app) show(to place) {
 	defer a.use(&a.note)()
 	a.finishSupertagEdit(true)
+	a.agentView, a.agentID = to.agents, to.agentID
+	if a.daily != nil {
+		a.daily.agentDraft = agentProfile{}
+		a.daily.agentError = ""
+	}
 	a.supertagDirectory = to.supertags
 	a.supertagDetail = to.tagDetail
 	if to.tagDetail {
 		a.supertagNodes.ScrollTo(0, ui.Start)
 		a.supertagScroll.X = 0
 	}
-	if to.supertags {
+	if to.supertags || to.agents {
 		a.flushEditing()
 		a.stopEditing()
 		a.selAnchor, a.selHead = nil, nil
@@ -453,9 +472,13 @@ func (a *app) show(to place) {
 			a.save(q)
 		}
 	}
+	var openErr error
 	if !to.tagDetail {
-		if err := a.open(p); err != nil {
-			a.notice = err.Error()
+		openErr = a.open(p)
+		if openErr == nil && a.daily != nil {
+			if _, typed := a.daily.agentProfileByID(agentNoteID(p)); typed {
+				openErr = a.migrateAgentItems(p)
+			}
 		}
 	}
 	if a.shown != p || a.journal != to.journal {
@@ -471,6 +494,9 @@ func (a *app) show(to place) {
 	a.zoom, a.editing, a.selAnchor, a.selHead = nil, nil, nil, nil
 	a.typing = false
 	a.notice = ""
+	if openErr != nil {
+		a.notice = openErr.Error()
+	}
 	a.zoom = p.doc.At(to.zoom)
 	a.version++
 	a.list.ScrollTo(to.top, ui.Start)
@@ -581,7 +607,7 @@ func (a *app) ref(b *core.Block) *ui.Ref {
 // what is under it, without the pre-block and without the children of
 // collapsed blocks.
 func (a *app) flatten() {
-	if a.rowsVersion == a.version && a.rows != nil {
+	if a.rowsVersion == a.version && a.rowsGraph == a.g.gen && a.rows != nil {
 		return
 	}
 	a.rowsVersion = a.version
@@ -632,6 +658,22 @@ func (a *app) flatten() {
 		}
 	}
 	var walk func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8)
+	appendQuery := func(block *core.Block, q supertagQuery, entries []taggedBlock, depth int) {
+		if !q.valid {
+			a.items = append(a.items, item{kind: itemQueryError, query: block, projection: row{depth: depth}})
+			return
+		}
+		if len(entries) == 0 {
+			a.items = append(a.items, item{kind: itemQueryEmpty, query: block, projection: row{depth: depth}})
+		}
+		for _, entry := range entries {
+			// A stored child is already an editable original in this branch.
+			if entry.p == pg && slices.Contains(block.Children, entry.b) {
+				continue
+			}
+			a.items = append(a.items, a.queryResultItem(block, entry, depth))
+		}
+	}
 	walk = func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8) {
 		hasCarry := parent != nil && parent == parentBlock
 		for i, b := range bs {
@@ -640,12 +682,34 @@ func (a *app) flatten() {
 			}
 			own, desc := guides(prefix, depth, i == len(bs)-1 && !hasCarry)
 			carryParent := b == parentBlock
-			open := (len(b.Children) > 0 || carryParent) && (!b.Collapsed || b == a.zoom)
+			query, branch := parseSupertagQuery(b.Content)
+			open := (len(b.Children) > 0 || carryParent || branch) && (!b.Collapsed || b == a.zoom)
 			a.rowOf[b] = len(a.rows)
 			a.items = append(a.items, item{kind: itemRow, p: pg, row: len(a.rows)})
-			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs, carryParent: carryParent})
+			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs,
+				carryParent: carryParent, queryBranch: branch})
 			if open {
-				walk(b.Children, b, depth+1, desc)
+				children := b.Children
+				var entries []taggedBlock
+				if branch {
+					entries = a.querySupertags(query)
+				}
+				if branch && query.valid && agentKind(property(b, "agent-section")).tag != "" && agentNoteID(pg) != "" {
+					// Keep source blocks in their original branch. A narrowed query
+					// only displays matching agent items here. Zoom shows all originals.
+					matches := make(map[*core.Block]bool)
+					for _, entry := range entries {
+						matches[entry.b] = true
+					}
+					children = slices.DeleteFunc(slices.Clone(children), func(child *core.Block) bool {
+						_, tagged := agentTags(child)
+						return tagged != 0 && !matches[child]
+					})
+				}
+				walk(children, b, depth+1, desc)
+				if branch {
+					appendQuery(b, query, entries, depth+1)
+				}
 			}
 		}
 		if hasCarry {
@@ -670,6 +734,9 @@ func (a *app) flatten() {
 		a.items = append(a.items, item{kind: itemRow, p: pg, row: len(a.rows)})
 		a.rows = append(a.rows, row{b: a.zoom, p: pg, title: true})
 		walk(a.zoom.Children, a.zoom, 0, nil) // a leaf: Enter in the title adds its first child
+		if query, branch := parseSupertagQuery(a.zoom.Content); branch {
+			appendQuery(a.zoom, query, a.querySupertags(query), 0)
+		}
 	case a.journal:
 		loaded := make(map[*pageState]bool, len(a.days))
 		for _, d := range a.days {
@@ -696,6 +763,7 @@ func (a *app) flatten() {
 			walk(g.blocks, nil, 0, nil)
 		})
 	}
+	a.rowsGraph = a.g.gen
 }
 
 // item is one entry of the note's list: the page's header (title and
@@ -705,12 +773,17 @@ type item struct {
 	kind       uint8
 	p          *pageState
 	row        int // itemRow: the index in a.rows; see the kinds
-	projection row // itemProjection: an occurrence of a carried block
+	projection row // an occurrence of a block on another page
+	agentItem  agentItem
+	query      *core.Block
 }
 
 const (
 	itemHeader = iota
 	itemProjection
+	itemQueryResult
+	itemQueryError
+	itemQueryEmpty
 	itemDay
 	itemRow
 	itemEmpty
@@ -820,7 +893,9 @@ func (a *app) visible(p *pageState) bool {
 		return true
 	}
 	if a.supertagDetail {
-		return a.g.supertags[strings.ToLower(a.shown.name)][p] != ""
+		return slices.ContainsFunc(supertagIndexKeys(a.shown.name), func(key string) bool {
+			return a.g.supertags[key][p] != ""
+		})
 	}
 	a.flatten()
 	for _, r := range a.rows {
@@ -838,6 +913,13 @@ func (a *app) visible(p *pageState) bool {
 	return false
 }
 
+func (a *app) oppositeSnapshot(target snapshot) snapshot {
+	if a.cur == target.p {
+		return a.current()
+	}
+	return snapshot{s: target.s, p: target.p, doc: target.p.doc, zoom: target.zoom}
+}
+
 func (a *app) undoStep() {
 	if len(a.undo) == 0 {
 		a.undoRename()
@@ -845,7 +927,7 @@ func (a *app) undoStep() {
 	}
 	s := a.undo[len(a.undo)-1]
 	a.undo = a.undo[:len(a.undo)-1]
-	a.redo = append(a.redo, a.current())
+	a.redo = append(a.redo, a.oppositeSnapshot(s))
 	a.restore(s)
 }
 
@@ -855,7 +937,7 @@ func (a *app) redoStep() {
 	}
 	s := a.redo[len(a.redo)-1]
 	a.redo = a.redo[:len(a.redo)-1]
-	a.undo = append(a.undo, a.current())
+	a.undo = append(a.undo, a.oppositeSnapshot(s))
 	a.restore(s)
 }
 
@@ -1026,6 +1108,9 @@ func (a *app) onKey(k ui.TextKey) bool {
 		sync()
 		if plain && caret == n {
 			a.finishOutlineSupertags()
+			if a.addAgentItem(r) {
+				return true
+			}
 			a.submitDailyInstruction(r, text)
 		}
 		return a.enter(r, caret)
