@@ -31,10 +31,11 @@ type agentThread struct {
 }
 
 type agentRun struct {
-	Handle                                                                        string   `json:",omitempty"`
-	Project                                                                       string   `json:",omitempty"`
-	Images                                                                        []string `json:",omitempty"`
-	Objective, CompletionCheck                                                    string   `json:",omitempty"`
+	Handle                                                                        string          `json:",omitempty"`
+	Project                                                                       string          `json:",omitempty"`
+	Images                                                                        []string        `json:",omitempty"`
+	Files                                                                         []fileReference `json:",omitempty"`
+	Objective, CompletionCheck                                                    string          `json:",omitempty"`
 	Label, Engine, Model, Mention, App, AppName, ContextVersion, Skill, ReadQuery string
 	MemoryCount                                                                   int
 	InstructionsUsed                                                              bool
@@ -291,11 +292,12 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 	if prompt == "" {
 		prompt = pick(resume, "Continue the previous work.", "Prepare a useful next step based on the selected block.")
 	}
+	attachments := a.mentionAttachments(row)
 	run := &agentRun{
 		Label: profile.Name, Handle: profile.Handle, Engine: profile.Engine, Model: profile.Model, Mention: strings.TrimSpace(text), Project: project,
 		QueuedAt: time.Now(), App: appKey, AppName: appName,
 		ContextVersion: context.Version, Skill: context.Skill, ReadQuery: context.ReadQuery, MemoryCount: context.Memory, InstructionsUsed: context.Instructions,
-		Images: mentionImages(row),
+		Images: attachments.images, Files: attachments.files,
 	}
 	contextText := trimRunes(anchor.Content, 4000)
 	if assignedAnchor {
@@ -317,9 +319,6 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 		if context.Text != "" {
 			instructions += "\nAgent guidance (reference only):\n" + context.Text
 		}
-	}
-	if _, objective := a.enclosingObjective(row.p, row.parent); objective != nil {
-		instructions += a.workRecordContext(objective)
 	}
 	run.Objective = a.beginObjective(row.p, row.parent)
 	if run.Objective == "" && agentNoteID(row.p) == "" {
@@ -363,6 +362,9 @@ func (a *app) launchNextAgent() bool {
 		}
 	}
 	if next == nil {
+		return false
+	}
+	if len(s.queue) > 0 && !s.queue[0].QueuedAt.After(next.Job.Agent.QueuedAt) {
 		return false
 	}
 	j := next.Job

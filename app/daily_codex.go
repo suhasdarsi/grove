@@ -252,6 +252,13 @@ func (b *codexBridge) run(ctx context.Context, j dailyJob, thread, checkpoint st
 			result.Err = errors.New("Codex stopped before Grove could confirm the result")
 		}
 	}()
+	if j.Agent != nil && len(j.Agent.Files) != 0 {
+		context, err := b.fileInput(j.Agent.Files)
+		if err != nil {
+			return codexResult{Err: err}
+		}
+		j.Input += context
+	}
 	r, closeRPC, err := b.openRPC(ctx)
 	if err != nil {
 		return codexResult{Err: err}

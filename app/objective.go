@@ -284,16 +284,3 @@ func (a *app) completeObjective(source *pageState, b *core.Block) error {
 	reorderObjective(from, task, true)
 	return a.saveObjectiveArchive(record, to, source, from)
 }
-
-func (a *app) workRecordContext(objective *core.Block) string {
-	_, root := a.g.block(workRecordID(objective.ID))
-	if root == nil {
-		return ""
-	}
-	history := []rune(core.Markdown(root.Children))
-	if len(history) > 5000 {
-		history = append(append(history[:2000:2000], []rune("\n[Earlier detail omitted]\n")...), history[len(history)-3000:]...)
-	}
-	return "\n\nObjective (reference only):\n" + objectiveTitle(objective) +
-		"\nWork note (reference only):\n" + string(history)
-}

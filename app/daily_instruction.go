@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"grove/core"
@@ -18,6 +19,7 @@ type dailyInput struct {
 
 type dailySubmission struct {
 	Parent, Child, Text string
+	QueuedAt            time.Time
 }
 
 func agentInstruction(text string) (string, bool) {
@@ -62,10 +64,10 @@ func (a *app) agentMentionTarget(r row, text string) (profile agentProfile, prom
 		var known bool
 		profile, known = s.agentByHandle(handle)
 		_, _, memory := memoryRequest(prompt)
-		images := len(mentionImages(r))
+		attachments := a.mentionAttachments(r).count()
 		builtInTask = profile.ID == defaultAgentID && taskOpen(r.parent)
 		code := a.checkoutForPage(r.p) != "" && projectMention(prompt)
-		if code || images > 0 && !memory {
+		if code || attachments > 0 && !memory {
 			builtInTask = false
 		}
 		switch {
@@ -73,13 +75,13 @@ func (a *app) agentMentionTarget(r row, text string) (profile agentProfile, prom
 			problem = "No agent named @" + handle + ". Check the handle in Agents."
 		case profile.Archived:
 			problem = "That agent is archived."
-		case !memory && images > maxAgentImages:
-			problem = "Use up to four images per request."
-		case !memory && images > 0 && profile.Engine != codexAgent:
-			problem = "Use a Codex agent to send image references."
+		case !memory && attachments > maxAttachments:
+			problem = "Use up to four attachments per request."
+		case !memory && attachments > 0 && profile.Engine != codexAgent:
+			problem = "Use a Codex agent to send attachments."
 		case code && (profile.Engine != codexAgent || profile.ReadOnly):
 			problem = "Use a Codex agent with edits enabled on this linked page."
-		case !code && images == 0 && profile.ID == defaultAgentID && !builtInTask && !memory && marker(r.parent.Content) != "":
+		case !code && attachments == 0 && profile.ID == defaultAgentID && !builtInTask && !memory && marker(r.parent.Content) != "":
 			problem = "Put @agent under an open task or an ordinary block."
 		}
 	}
@@ -117,7 +119,7 @@ func (a *app) submitAgentMention(r row, text string, manual bool) {
 	s := a.daily
 	profile, prompt, builtInTask, problem := a.agentMentionTarget(r, text)
 	if problem != "" {
-		if manual || s.input.typed && len(mentionImages(r)) > 0 {
+		if manual || s.input.typed && a.mentionAttachments(r).count() > 0 {
 			a.notice = problem
 		}
 		return
@@ -139,13 +141,14 @@ func (a *app) submitAgentMention(r row, text string, manual bool) {
 	}
 	next := dailySubmission{Parent: parentID, Child: childID, Text: strings.TrimSpace(text)}
 	for _, queued := range s.queue {
-		if next == queued {
+		if next.Parent == queued.Parent && next.Child == queued.Child && next.Text == queued.Text {
 			return
 		}
 	}
 	if a.beginObjective(r.p, r.parent) == "" && agentNoteID(r.p) == "" {
 		return
 	}
+	next.QueuedAt = time.Now()
 	s.queue = append(s.queue, next)
 	s.input.typed = false
 }
@@ -265,9 +268,9 @@ func (a *app) agentMentionControls(c *ui.Context, r row) (func(*ui.Menu), func()
 		handle = profile.Handle
 	}
 	_, _, memory := memoryRequest(prompt)
-	count := pick(memory, 0, len(mentionImages(r)))
+	refs := pick(memory, requestAttachments{}, a.mentionAttachments(r))
 	return func(m *ui.Menu) {
-		if m.Item(imageSendLabel("Send to @"+handle, count)).Chosen() {
+		if m.Item(refs.sendLabel("Send to @" + handle)).Chosen() {
 			a.queueThreadAction(c, func() { a.runSavedAgentMention(r.p, r.b, text) })
 		}
 	}, nil
@@ -279,15 +282,15 @@ func (a *app) agentSendHint(r row) string {
 		return ""
 	}
 	_, _, memory := memoryRequest(prompt)
-	count := pick(memory, 0, len(mentionImages(r)))
+	refs := pick(memory, requestAttachments{}, a.mentionAttachments(r))
 	automatic := a.anchor == a.caret && a.caret == runeLen(a.text) &&
 		!a.completionTakesEnter(a.text) && a.ownedAgentQuery(r).tag == "" &&
 		a.automaticAgentMention(r, a.text, builtInTask, prompt)
 	if automatic {
-		return imageSendLabel("↵ Send to @"+profile.Handle, count)
+		return refs.sendLabel("↵ Send to @" + profile.Handle)
 	}
 	if _, submitted := a.daily.mentionSubmission(r.b.ID); !submitted {
-		return imageSendLabel("⇧⌘↵ Send to @"+profile.Handle, count)
+		return refs.sendLabel("⇧⌘↵ Send to @" + profile.Handle)
 	}
 	return ""
 }
@@ -378,6 +381,9 @@ func agentStatusDetails(j *dailyJob) string {
 	}
 	if len(run.Images) != 0 {
 		used = append(used, plural(len(run.Images), "image"))
+	}
+	if len(run.Files) != 0 {
+		used = append(used, plural(len(run.Files), "file"))
 	}
 	if len(used) == 0 {
 		return ""

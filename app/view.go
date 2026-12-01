@@ -72,7 +72,7 @@ func (a *app) view(c *ui.Context) {
 	c.After(a.nextPoll.Sub(now))
 	a.dailyTick(c, poll)
 	a.projectFolderTick(c)
-	a.imageSelectionTick(c)
+	a.attachmentTick(c)
 	if a.journal {
 		a.journalDays()
 	} else if a.zoom == nil && a.refsGen != a.g.gen { // a page changed: its references may have
@@ -389,6 +389,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, menu func(*ui.Me
 	if r.title {
 		if menu != nil || trailing != nil {
 			title := ui.Column(c.Key("agent mention title"))
+			a.attachmentDrop(title, r)
 			if menu != nil {
 				title.ContextMenu(menu)
 			}
@@ -410,6 +411,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, menu func(*ui.Me
 	}
 	line := ui.Row(c).AlignItems(ui.Start).
 		Padding(top, a.gut, bottom, a.gut-arrowW+float32(24*r.depth))
+	a.attachmentDrop(line, r)
 	hovered := line.Hovered()
 	if menu != nil {
 		line.ContextMenu(menu)
@@ -720,6 +722,7 @@ var hiddenProps = map[string]bool{
 	objectiveProperty:       true,
 	workOriginProperty:      true,
 	imageProperty:           true,
+	fileProperty:            true,
 }
 
 // shownProps is the indexes of b's properties shown under it: all but

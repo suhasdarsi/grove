@@ -48,13 +48,9 @@ func main() {
 		return dirs[0]
 	}
 	a.openDailyURL = func(u string) { mygo.Shell.OpenExternal(u) }
-	a.pickImage = func() string {
-		files, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Attach an image", ButtonLabel: "Attach",
-			Filters: []mygo.FileFilter{{Name: "PNG and JPEG images", Extensions: []string{"png", "jpg", "jpeg"}}}})
-		if err != nil || len(files) == 0 {
-			return ""
-		}
-		return files[0]
+	a.pickAttachments = func() []string {
+		files, _ := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Attach files", ButtonLabel: "Attach", Multiple: true})
+		return files
 	}
 	a.pickProject = func(from string) string {
 		dirs, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Link a Git checkout to this page", DefaultPath: from, Directory: true})

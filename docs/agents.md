@@ -11,14 +11,30 @@ Type the request in a child block, then press Enter at the end. To send a pasted
 - `@editor /edit Tighten this headline` proposes a replacement for the source block. Review the before and after text, then Apply or Dismiss. Undo restores the original.
 - `@editor /app wiki Summarize the checklist` reads the operation saved in **Settings → Apps**. Enable agent reads and assign the app first. A turn can select one app read and receives its bounded text. App writes are unavailable.
 
-### Give an agent an image reference
+### Give an agent a file reference
 
-Right-click an outline block and choose **Attach image…** to add a PNG or
-JPEG. Grove copies it into the graph and shows a preview below the block.
-Send a Codex mention as another child of that block. The send hint says
-how many images will accompany the request. A saved mention can also hold
-its own attachment children. Each request can include up to four images,
-each up to 8 MB and 16 megapixels.
+Drop files onto an outline block or use **Attach files…** from its context
+menu. Grove copies the files into the graph, with previews for PNG and JPEG.
+Send a Codex mention under the same objective. The send hint counts the
+files it will receive. Attach files directly to a particular request or
+reply to keep them with that part of the outline.
+
+Codex receives images as images. Grove extracts bounded text from PDFs
+with selectable text, DOCX, XLSX, PPTX, and UTF-8 files such as Markdown,
+CSV, JSON, and source code. ZIP attachments provide a file list. Coding runs
+in a linked checkout also get read-only copies of the selected files,
+including binary files. Each request can include up to four attachments.
+Images can be up to 8 MB and 16 megapixels, and other files up to 16 MB.
+
+### Hand work to another agent
+
+Mention another named agent under the same objective. Grove starts a
+separate provider thread for that agent and collects the objective's
+current outline when its run begins. An agent queued behind another can
+read that agent's finished reply and the objective's shared attachments.
+Private memory commands and one-turn connector and guidance reads stay
+with their addressed agent. Turns run in submission order. You decide who
+goes next by sending their mention.
 
 ### Work on code from an outline
 

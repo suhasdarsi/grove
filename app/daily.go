@@ -58,6 +58,7 @@ type dailyJob struct {
 	Delivered, Acknowledged                      bool
 	ID, Parent, Child, Input, State, Text, Error string
 	Planning, ReviewRequired, SourceReview       bool
+	ObjectiveContext                             string    `json:",omitempty"`
 	Agent                                        *agentRun `json:",omitempty"`
 	TaskAgent                                    *agentRun `json:",omitempty"`
 }

@@ -564,12 +564,15 @@ func (a *app) checkDailyAgentContext(record *dailyRecord) error {
 			return err
 		}
 	}
-	if run != nil && len(run.Images) != 0 {
+	if run != nil && len(run.Images)+len(run.Files) != 0 {
 		p, parent := a.g.block(record.Job.Parent)
 		childPage, child := a.g.block(record.Job.Child)
-		if p == nil || childPage != p || !immediateDailyChild(p, parent, child) ||
-			!slices.Equal(mentionImages(row{b: child, parent: parent}), run.Images) {
-			return fmt.Errorf("The image references changed. Review them and send a new mention.")
+		if p == nil || childPage != p || !immediateDailyChild(p, parent, child) {
+			return fmt.Errorf("The attachment’s request moved. Review it and send a new mention.")
+		}
+		refs := a.mentionAttachments(row{p: p, b: child, parent: parent})
+		if !slices.Equal(refs.images, run.Images) || !slices.Equal(refs.files, run.Files) {
+			return fmt.Errorf("The attachments changed. Review them and send a new mention.")
 		}
 	}
 	if run == nil || run.ContextVersion == "" {

@@ -28,6 +28,7 @@ func (b *codexBridge) projectCodexConfig() []string {
 	fs(filepath.Join(b.project, ".git"), "read")
 	fs(filepath.Join(b.project, ".codex"), "deny")
 	fs(b.work, "write")
+	fs(filepath.Join(b.work, attachmentDirectory), "read")
 	env("HOME", b.work)
 	env("TMPDIR", b.work)
 	env("GOCACHE", filepath.Join(b.work, "go-build"))

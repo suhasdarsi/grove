@@ -153,14 +153,14 @@ func (a *app) use(s *sheet) func() {
 }
 
 type app struct {
-	daily          *dailyState
-	openDailyURL   func(string)
-	pickImage      func() string
-	imageSelection *imageSelection
-	images         map[string]*ui.Bitmap
-	dir            string
-	g              *graph
-	cur            *pageState // the page whose blocks are edited or chosen
+	daily               *dailyState
+	openDailyURL        func(string)
+	pickAttachments     func() []string
+	attachmentSelection *attachmentSelection
+	images              map[string]*ui.Bitmap
+	dir                 string
+	g                   *graph
+	cur                 *pageState // the page whose blocks are edited or chosen
 
 	// The note's sheet, and the one acted on now: the note's, but while a
 	// sidebar entry is drawn or its input takes a key, that entry's.

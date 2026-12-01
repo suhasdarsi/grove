@@ -303,6 +303,9 @@ func (a *app) launchDaily(r *dailyRecord) error {
 		return s.persist()
 	}
 	j.State, j.Error = "Running", ""
+	if j.Agent != nil && j.ObjectiveContext == "" {
+		j.ObjectiveContext = a.objectiveContext(j)
+	}
 	if err := s.persist(); err != nil {
 		j.State, j.Error = "Failed", err.Error()
 		return err
@@ -317,6 +320,7 @@ func (a *app) launchDaily(r *dailyRecord) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.active, s.cancel, s.finished = r.key(), cancel, make(chan codexResult, 1)
 	ch, job, thread, checkpoint := s.finished, *j, r.Thread, s.checkpoint(j.ID)
+	job.Input += job.ObjectiveContext
 	a.updateDailyInstructionStatus(j)
 	if r.Agent != nil && (r.Agent.ProviderScope != j.Agent.providerScope() ||
 		r.Agent.ProviderContext != j.Agent.ContextVersion ||

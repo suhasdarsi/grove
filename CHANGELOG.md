@@ -6,9 +6,11 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
-- Attach PNG or JPEG references to outline blocks and send them with
-  Codex mentions. Grove saves the image beside the graph's notes and
-  shows which requests will include it.
+- Attach images, documents, and other files by picker or drag-and-drop.
+  Ordinary Codex note runs receive image and document context. Coding
+  runs can also open read-only copies of selected files.
+- Named agents taking over an objective get its latest outline and
+  shared references, including the prior agent's finished reply.
 
 ## [0.9.0] - 2026-12-01
 

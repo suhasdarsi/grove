@@ -40,12 +40,12 @@ func imageFixture(t *testing.T, name string) string {
 
 func attachFixtureImage(t *testing.T, h *harness, label, file string) {
 	t.Helper()
-	h.a.pickImage = func() string { return file }
+	h.a.pickAttachments = func() []string { return []string{file} }
 	h.tt.Frame()
 	if err := h.tt.RightClick(label); err != nil {
 		t.Fatal(err)
 	}
-	h.chooseMenu("Attach image…")
+	h.chooseMenu("Attach files…")
 	name := "Image · " + filepath.Base(file)
 	deadline := time.Now().Add(4 * time.Second)
 	for !h.tt.HasText(name) && time.Now().Before(deadline) {

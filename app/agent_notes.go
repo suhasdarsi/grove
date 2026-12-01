@@ -424,14 +424,14 @@ func (a *app) agentOutlineRow(c *ui.Context, row row, chosen bool) {
 		}
 	}
 	menu, action := a.agentMentionControls(c, row)
-	if a.daily != nil && a.daily.path != "" && a.pickImage != nil && !row.projected && !row.b.Pre && property(row.b, imageProperty) == "" {
+	if a.daily != nil && a.daily.path != "" && a.pickAttachments != nil && attachmentTarget(row) {
 		previous := menu
 		menu = func(m *ui.Menu) {
 			if previous != nil {
 				previous(m)
 			}
-			if m.Item("Attach image…").Chosen() {
-				a.queueThreadAction(c, func() { a.chooseImage(row) })
+			if m.Item("Attach files…").Chosen() {
+				a.queueThreadAction(c, func() { a.attachFiles(row, a.pickAttachments) })
 			}
 		}
 	}

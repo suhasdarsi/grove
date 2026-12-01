@@ -84,7 +84,7 @@ func TestObjectiveArchivesAndReopensFromItsWorkNote(t *testing.T) {
 	h.tt.Frame()
 	next := run(follow, "@builder Verify Teal survives restart")
 	if next.Thread != thread || next != agent || next.Job.Agent.Project != dir ||
-		!strings.Contains(next.Job.Input, "Preserve this detail") {
+		!strings.Contains(next.Job.ObjectiveContext, "Preserve this detail") {
 		t.Fatal("work note did not continue the same thread, checkout and context")
 	}
 	if property(origin, objectiveProperty) != objectiveDoing {
