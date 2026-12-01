@@ -52,7 +52,7 @@ func (a *app) sideItems() []sideItem {
 	items = append(items, sideItem{kind: sideLabel, label: "All pages"})
 	for _, p := range a.fileList() {
 		// Work notes stay reachable from their task and from search.
-		if _, origin := a.workOrigin(p); !p.journal() && agentNoteID(p) == "" && origin == nil {
+		if !p.journal() && agentNoteID(p) == "" && !a.isWorkNote(p) {
 			items = append(items, sideItem{kind: sidePage, p: p})
 		}
 	}

@@ -40,6 +40,18 @@ func (a *app) workOrigin(p *pageState) (*pageState, *core.Block) {
 	return nil, nil
 }
 
+// isWorkNote is workOrigin for the sidebar, which asks it of every page:
+// archiving writes the work-origin block as a work note's first block, so
+// any page whose first block lacks the property is answered without a
+// lookup. A page only named like a work note is not one.
+func (a *app) isWorkNote(p *pageState) bool {
+	if p == nil || len(p.doc.Blocks) == 0 || property(p.doc.Blocks[0], workOriginProperty) == "" {
+		return false
+	}
+	origin, _ := a.workOrigin(p)
+	return origin != nil
+}
+
 func (a *app) enclosingObjective(p *pageState, b *core.Block) (*pageState, *core.Block) {
 	path := p.doc.PathOf(b)
 	for n := len(path); n > 0; n-- {

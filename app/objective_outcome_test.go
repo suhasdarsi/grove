@@ -10,10 +10,13 @@ import (
 
 // A completed objective's outcome reads as a sentence with a link to its
 // work note; the saved [[link]] is unchanged. Work notes leave the All
-// pages list but stay reachable from the objective and from search.
+// pages list but stay reachable from the objective and from search; a page
+// only named like a work note stays listed.
 func TestCompletedObjectiveLinksItsWorkNoteQuietly(t *testing.T) {
 	h := dailyHarness(t, map[string]string{
 		"pages/Grove.md": "- Add Teal to Supertags\n  id:: " + agentTestAnchor + "\n  grove-objective:: doing\n  - Spec\n- See [[Grove]] here\n",
+		// Named like a work note, but with no work-origin block: an ordinary page.
+		"pages/Launch — Work.md": "- Plan the launch\n",
 	})
 	a := h.a
 	p := a.g.find("Grove")
@@ -57,6 +60,10 @@ func TestCompletedObjectiveLinksItsWorkNoteQuietly(t *testing.T) {
 	}
 	if !slices.ContainsFunc(a.sideItems(), func(item sideItem) bool { return item.kind == sidePage && item.p == p }) {
 		t.Fatal("ordinary pages left All pages")
+	}
+	lookalike := a.g.find("Launch — Work")
+	if lookalike == nil || !slices.ContainsFunc(a.sideItems(), func(item sideItem) bool { return item.kind == sidePage && item.p == lookalike }) {
+		t.Fatal("a page only named like a work note left All pages")
 	}
 	if !slices.ContainsFunc(a.findPages("Supertags — Work"), func(it acItem) bool { return !it.create && it.name == work.name }) {
 		t.Fatal("the work note is not found by search")
