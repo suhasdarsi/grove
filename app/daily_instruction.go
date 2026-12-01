@@ -63,17 +63,22 @@ func (a *app) agentMentionTarget(r row, text string) (profile agentProfile, prom
 	default:
 		var known bool
 		profile, known = s.agentByHandle(handle)
+		if known && profile.ID != groveAgentID && a.groveReleaseMention(r, prompt) {
+			profile = groveAgent()
+		}
 		_, task := a.boardTaskFor(r.p, r.parent)
 		_, _, memory := memoryRequest(prompt)
 		attachments := a.mentionAttachments(r).count()
 		builtInTask = profile.ID == defaultAgentID && taskOpen(r.parent)
-		code := a.checkoutForPage(r.p) != "" && projectMention(prompt)
+		code := (profile.ID == groveAgentID || a.checkoutForPage(r.p) != "") && projectMention(prompt)
 		if code || attachments > 0 && !memory {
 			builtInTask = false
 		}
 		switch {
 		case !known:
 			problem = "No agent named @" + handle + ". Check the handle in Agents."
+		case profile.ID == groveAgentID && !projectMention(prompt):
+			problem = "Type a code change or release request after @grove."
 		case profile.Archived:
 			problem = "That agent is archived."
 		case boardTaskCanceled(task):
@@ -254,11 +259,27 @@ func (a *app) agentMentionControls(c *ui.Context, r row) (func(*ui.Menu), func()
 		return nil, nil
 	}
 	text := r.b.Content
+	var job *dailyJob
+	if handle, _ := agentMention(text); handle != "" {
+		job = s.groveJobAt(r.b.ID)
+	}
+	if job != nil && (job.State == "Ready" && !job.Grove.Publish || job.State == "Failed" && job.Grove.Publish && job.Agent.Project != "") {
+		return func(m *ui.Menu) {
+			if m.Item("Publish new version").Chosen() {
+				a.queueThreadAction(c, func() { a.requestGroveRelease(job) })
+			}
+		}, func() { a.groveReleaseLine(c, job) }
+	}
+	if job != nil && job.Grove.ReleaseLine != "" {
+		return nil, func() { a.groveReleaseLine(c, job) }
+	}
 	if state, submitted := s.mentionSubmission(r.b.ID); submitted {
 		switch state {
-		case "Queued", "Running", "Canceling", "Failed":
+		case "Queued", "Running", "Canceling", "Failed", grovePreparing, groveChecking, groveReleaseReady, grovePublishing:
 			handle := "agent" // built-in task or queued hand-off
-			if record := s.agentThreadAt(r.b.ID); record != nil {
+			if job != nil {
+				handle = "grove"
+			} else if record := s.agentThreadAt(r.b.ID); record != nil {
 				handle = s.currentHandle(authorOfReply(record, record.Job))
 			}
 			return nil, func() {

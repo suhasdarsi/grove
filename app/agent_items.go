@@ -559,6 +559,9 @@ func (a *app) checkDailyAgentContext(record *dailyRecord) error {
 		run = record.Job.Agent
 		profile, _ = a.daily.agentProfileByID(record.Agent.ProfileID)
 	}
+	if record.Job.Grove != nil {
+		run, profile = record.Job.Agent, groveAgent()
+	}
 	if run != nil && run.Project != "" {
 		if err := a.checkProjectRun(run, record.Job, profile); err != nil {
 			return err

@@ -46,7 +46,7 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 	history := []codexTurn{}
 	in := bufio.NewScanner(os.Stdin)
 	out := json.NewEncoder(os.Stdout)
-	var instructions string
+	var instructions, cwd string
 	for in.Scan() {
 		var m rpcMessage
 		if json.Unmarshal(in.Bytes(), &m) != nil {
@@ -69,7 +69,7 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 		case "thread/start", "thread/resume":
 			var p struct{ ThreadID, Sandbox, ApprovalPolicy, DeveloperInstructions, Cwd string }
 			_ = json.Unmarshal(m.Params, &p)
-			code := strings.Contains(p.DeveloperInstructions, "local Git checkout")
+			code := strings.Contains(p.DeveloperInstructions, "local Git checkout") || strings.Contains(p.DeveloperInstructions, "own local source checkout")
 			if p.Sandbox != pick(code, "", "read-only") || p.ApprovalPolicy != "never" || code &&
 				!slices.Contains(os.Args, `default_permissions="grove-project"`) {
 				os.Exit(3)
@@ -95,7 +95,7 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 			} else if raw, err := os.ReadFile(historyPath); err != nil || json.Unmarshal(raw, &history) != nil {
 				os.Exit(3)
 			}
-			instructions = p.DeveloperInstructions
+			instructions, cwd = p.DeveloperInstructions, p.Cwd
 			respond(map[string]any{"thread": map[string]string{"id": threadID}, "cwd": p.Cwd,
 				"sandbox": map[string]string{"type": pick(code, "workspaceWrite", "readOnly")}})
 		case "thread/turns/list":
@@ -185,17 +185,18 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 			} else if strings.Contains(p.Input[0].Text, "Agent profile instructions") {
 				answer = fmt.Sprintf("READY: %s, turn %d, model %s", threadID, len(history)+1, p.Model)
 			}
-			if strings.Contains(p.Input[0].Text, "Deploy a fix to Grove’s table rendering.") {
-				for _, want := range []string{
-					"read the provided Grove notes and connected-source context, and draft notes or note edits",
-					"For a request to change Grove itself, reply exactly: READY: " + groveAppLimitReply,
-					"Do not ask for more material or offer to draft a fix to the app",
-				} {
-					if !strings.Contains(instructions, want) {
+			if strings.Contains(p.Input[0].Text, "Change Grove’s table rendering.") {
+				if strings.Contains(instructions, "own local source checkout") {
+					if err := os.WriteFile(filepath.Join(cwd, "table-change.txt"), []byte("edited"), 0o600); err != nil {
 						os.Exit(17)
 					}
+					answer = "READY: Changed the table renderer."
+				} else {
+					if !strings.Contains(instructions, "READY: "+groveChangeMarker) {
+						os.Exit(17)
+					}
+					answer = "READY: " + groveChangeMarker
 				}
-				answer = "READY: " + groveAppLimitReply
 			}
 			turn.Items = []codexItem{user, {Type: "agentMessage", Text: answer}}
 			history = append([]codexTurn{turn}, history...)
@@ -242,31 +243,6 @@ func finishFakeDaily(t *testing.T, h *harness) {
 		t.Fatal("fake server did not finish")
 	}
 	h.tt.Frame()
-}
-
-func TestGroveAppChangeLimitReachesDefaultAndCustomAgentPrompts(t *testing.T) {
-	for _, handle := range []string{"agent", "editor"} {
-		t.Run(handle, func(t *testing.T) {
-			h := dailyHarness(t, map[string]string{"pages/Design.md": "- TODO Tables in Grove\n  id:: " + agentTestAnchor + "\n"})
-			fakeCodex(t, h)
-			s := h.a.daily
-			if handle != "agent" {
-				addTestAgent(t, s, handle, "")
-			}
-			const request = " Deploy a fix to Grove’s table rendering."
-			child := submitTestInstruction(t, h, agentTestAnchor, "@"+handle+request)
-			finishFakeDaily(t, h)
-			record := s.Records[agentTestAnchor]
-			if handle != "agent" {
-				record = s.agentThreadAt(child.ID)
-			} else if record == nil || !record.Job.ReviewRequired {
-				t.Fatal("default request did not exercise the external-action review gate")
-			}
-			if record == nil || record.Job.State != "Ready" || record.Job.Text != groveAppLimitReply || !record.Job.Delivered {
-				t.Fatalf("unexpected capability-limit result: %+v", record)
-			}
-		})
-	}
 }
 
 func TestDailyCodexRetriesWithoutRepeatingCompletedTurnAndNestsReply(t *testing.T) {

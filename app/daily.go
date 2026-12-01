@@ -55,6 +55,7 @@ type dailyRecord struct {
 }
 
 type dailyJob struct {
+	Grove                                        *groveRun `json:",omitempty"`
 	Delivered, Acknowledged                      bool
 	StartedAt                                    time.Time `json:",omitzero"`
 	ID, Parent, Child, Input, State, Text, Error string

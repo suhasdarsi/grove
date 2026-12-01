@@ -15,6 +15,9 @@ type replyAuthor struct {
 }
 
 func authorOfReply(r *dailyRecord, j *dailyJob) replyAuthor {
+	if j.Grove != nil {
+		return replyAuthor{ProfileID: groveAgentID, Handle: "grove", LegacyLabel: "Grove"}
+	}
 	if r.Agent != nil && j.Agent != nil && r.Agent.ProfileID != "" {
 		handle := j.Agent.Handle
 		if handle == "" {

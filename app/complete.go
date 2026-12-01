@@ -497,8 +497,11 @@ func (a *app) findAgentMentions(query string) []acItem {
 	if strings.HasPrefix("agent", query) {
 		items = append(items, acItem{name: "agent", detail: "Default for tasks"})
 	}
+	if strings.HasPrefix("grove", query) {
+		items = append(items, acItem{name: "grove", detail: "Change Grove’s source code"})
+	}
 	for _, p := range a.daily.agentProfiles() {
-		if !p.Archived && strings.HasPrefix(p.Handle, query) {
+		if !p.Archived && p.Handle != "grove" && strings.HasPrefix(p.Handle, query) {
 			items = append(items, acItem{name: p.Handle, detail: pick(p.Role != "", p.Role, p.Name)})
 			if len(items) == acPages {
 				break

@@ -74,6 +74,10 @@ func (a *app) dailyTick(c *ui.Context, poll bool) {
 		s.recover = false
 		a.recoverDailyReplies()
 	}
+	if a.groveOperation != nil || a.groveRelease != nil {
+		c.After(100 * time.Millisecond)
+		return
+	}
 	if s.active == "" && s.planning == nil && a.launchNextAgent() {
 		c.After(100 * time.Millisecond)
 	} else if s.active == "" && s.planning == nil {
@@ -294,10 +298,13 @@ func taskAgentContext(j *dailyJob) string {
 
 func (a *app) launchDaily(r *dailyRecord) error {
 	s := a.daily
-	if s.active != "" || s.planning != nil || r.Job == nil || r.Job.Text != "" {
+	if s.active != "" || s.planning != nil || a.groveOperation != nil || a.groveRelease != nil || r.Job == nil || r.Job.Text != "" {
 		return errors.New("There is already an agent run or a saved result")
 	}
 	j := r.Job
+	if j.Grove != nil && (j.Grove.Publish || j.Agent.Project == "" || j.Grove.Base == "") {
+		return errors.New("Prepare Grove’s source before starting this run.")
+	}
 	if _, task := a.jobBoardTask(j); task != nil {
 		if reason := a.boardTaskGate(task); reason != "" {
 			return errors.New(reason)
@@ -327,7 +334,11 @@ func (a *app) launchDaily(r *dailyRecord) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.active, s.cancel, s.finished = r.key(), cancel, make(chan codexResult, 1)
-	ch, job, thread, checkpoint := s.finished, *j, r.Thread, s.checkpoint(j.ID)
+	checkpointID := j.ID
+	if j.Grove != nil {
+		checkpointID += "-grove"
+	}
+	ch, job, thread, checkpoint := s.finished, *j, r.Thread, s.checkpoint(checkpointID)
 	job.Input += job.ObjectiveContext
 	a.updateDailyInstructionStatus(j)
 	if r.Agent != nil && (r.Agent.ProviderScope != j.Agent.providerScope() ||
@@ -335,7 +346,7 @@ func (a *app) launchDaily(r *dailyRecord) error {
 		pick(r.Agent.ProviderEngine == "", codexAgent, r.Agent.ProviderEngine) != j.Agent.Engine) {
 		thread = ""
 	}
-	if r.Agent == nil && r.TaskAgentContext != taskAgentContext(j) {
+	if r.Agent == nil && (j.Grove != nil || r.TaskAgentContext != taskAgentContext(j)) {
 		thread = ""
 	}
 	go func() { ch <- provider.run(ctx, job, thread, checkpoint) }()
@@ -348,6 +359,28 @@ func (a *app) finishDaily(result codexResult) {
 	s.cancel()
 	s.active, s.cancel, s.finished = "", nil, nil
 	j := r.Job
+	if j.Grove != nil && j.State == "Canceling" {
+		result.Err = errors.New("Grove’s source run was canceled")
+	}
+	if result.Err == nil && j.Grove == nil && result.State == "Ready" &&
+		(result.Text == groveChangeMarker || result.Text == grovePublishMarker) {
+		if a.handoffToGrove(r, result.Text == grovePublishMarker) {
+			return
+		}
+		result = codexResult{Err: errors.New("Couldn’t pass the request to Grove. Send it again from its block.")}
+	}
+	if result.Err == nil && result.State == "Ready" && j.Grove != nil && !j.Grove.Publish {
+		if result.Text != groveChangeMarker && result.Text != grovePublishMarker {
+			a.finishGroveEdit(r, result)
+			return
+		}
+		result = codexResult{Err: errors.New("Grove’s source agent returned an incomplete result. Retry the run.")}
+	}
+	a.saveDailyResult(r, result)
+}
+
+func (a *app) saveDailyResult(r *dailyRecord, result codexResult) {
+	s, j := a.daily, r.Job
 	if result.Thread != "" {
 		r.Thread = result.Thread
 		if r.Agent != nil {
@@ -369,7 +402,7 @@ func (a *app) finishDaily(result codexResult) {
 		}
 		j.readNoteProposal()
 		j.readMemorySuggestion()
-		if j.ReviewRequired && j.State == "Ready" && j.Text != groveAppLimitReply {
+		if j.ReviewRequired && j.State == "Ready" && j.Grove == nil {
 			// External actions remain reviewable drafts.
 			j.State = "Needs your review"
 		}
@@ -396,7 +429,10 @@ func (a *app) recoverDailyReplies() {
 		if j == nil {
 			continue
 		}
-		if (j.State == "Running" || j.State == "Canceling") && s.active != id {
+		interruptedAgent := (j.State == "Running" || j.State == "Canceling") && s.active != id
+		interruptedGrove := (j.State == grovePreparing || j.State == groveChecking || j.State == grovePublishing) && a.groveOperation == nil ||
+			j.State == groveReleaseReady && a.groveRelease == nil
+		if interruptedAgent || interruptedGrove {
 			j.State, j.Error = "Failed", "Grove closed during the turn. Retry checks its saved status first."
 			a.updateDailyInstructionStatus(j)
 			if err := s.persist(); err != nil {
@@ -407,7 +443,7 @@ func (a *app) recoverDailyReplies() {
 		if j.Text != "" && !j.Delivered {
 			a.deliverDaily(r, j)
 		}
-		if r.Agent != nil {
+		if r.Agent != nil || j.Grove != nil {
 			a.updateDailyInstructionStatus(j)
 		}
 	}

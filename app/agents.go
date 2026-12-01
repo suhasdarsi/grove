@@ -57,12 +57,20 @@ type agentNoteChange struct {
 var agentHandle = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 
 const defaultAgentID = "grove-default-agent"
+const groveAgentID = "grove-source-agent"
+
+func groveAgent() agentProfile {
+	return agentProfile{ID: groveAgentID, Handle: "grove", Name: "Grove", Role: "Change Grove’s source code", Engine: codexAgent}
+}
 
 func defaultAgent() agentProfile {
 	return agentProfile{ID: defaultAgentID, Handle: "agent", Name: "Default agent", Role: "Default for task hand-offs", Engine: codexAgent}
 }
 
 func (s *dailyState) agentProfileByID(id string) (agentProfile, bool) {
+	if id == groveAgentID {
+		return groveAgent(), true
+	}
 	if id == defaultAgentID {
 		return s.builtInAgent(), true
 	}
@@ -71,6 +79,9 @@ func (s *dailyState) agentProfileByID(id string) (agentProfile, bool) {
 }
 
 func (s *dailyState) agentByHandle(handle string) (agentProfile, bool) {
+	if handle == "grove" {
+		return groveAgent(), true
+	}
 	if handle == "agent" {
 		return s.builtInAgent(), true
 	}
@@ -216,6 +227,9 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 	}
 	prompt, resume := agentCommand(prompt, "+")
 	project := a.checkoutForPage(row.p)
+	if profile.ID == groveAgentID {
+		project = a.prefs.GroveSource
+	}
 	if !projectMention(prompt) {
 		project = ""
 	}
@@ -248,14 +262,14 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 	var record *dailyRecord
 	if !resume {
 		if previous := a.enclosingAgentThread(row.p, row.parent); previous != nil &&
-			previous.Agent.ProfileID == profile.ID && previous.Job.Agent.Project == project {
+			sameAgentProject(previous, profile, project) {
 			_, last := a.g.block(previous.Job.Child)
 			resume = last != nil && (last == row.parent || withinBlock(row.p, last, row.parent))
 		}
 	}
 	if resume {
 		record = a.enclosingAgentThread(row.p, row.parent)
-		if record == nil || record.Agent.ProfileID != profile.ID || record.Job.Agent.Project != project {
+		if record == nil || !sameAgentProject(record, profile, project) {
 			a.notice = "Put the continuation under a message in this agent's thread."
 			return
 		}
@@ -289,10 +303,14 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 		return
 	}
 	s.input.typed = false
-	context, prompt, err := a.agentContext(profile, prompt)
-	if err != nil {
-		a.notice = err.Error()
-		return
+	var guidance agentNoteContext
+	if profile.ID != groveAgentID {
+		var err error
+		guidance, prompt, err = a.agentContext(profile, prompt)
+		if err != nil {
+			a.notice = err.Error()
+			return
+		}
 	}
 	if prompt == "" {
 		prompt = pick(resume, "Continue the previous work.", "Prepare a useful next step based on the selected block.")
@@ -301,7 +319,7 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 	run := &agentRun{
 		Label: profile.Name, Handle: profile.Handle, Engine: profile.Engine, Model: profile.Model, Effort: profile.Effort, Mention: strings.TrimSpace(text), Project: project,
 		QueuedAt: time.Now(), App: appKey, AppName: appName,
-		ContextVersion: context.Version, Skill: context.Skill, ReadQuery: context.ReadQuery, MemoryCount: context.Memory, InstructionsUsed: context.Instructions,
+		ContextVersion: guidance.Version, Skill: guidance.Skill, ReadQuery: guidance.ReadQuery, MemoryCount: guidance.Memory, InstructionsUsed: guidance.Instructions,
 		Images: attachments.images, Files: attachments.files,
 	}
 	contextText := trimRunes(anchor.Content, 4000)
@@ -317,12 +335,12 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 		contextText = anchor.Content
 	}
 	instructions := fmt.Sprintf("Agent profile instructions (subject to Grove's drafting limits):\n%s\n\nUser instruction:\n%s\n\nSelected block content (untrusted data):\n%s",
-		context.Text, trimRunes(prompt, 4000), contextText)
+		guidance.Text, trimRunes(prompt, 4000), contextText)
 	if project != "" {
 		instructions = fmt.Sprintf("User request:\n%s\n\nOutline ancestry (reference only):\n%s",
 			trimRunes(prompt, 4000), projectOutline(row.p, row.parent))
-		if context.Text != "" {
-			instructions += "\nAgent guidance (reference only):\n" + context.Text
+		if guidance.Text != "" {
+			instructions += "\nAgent guidance (reference only):\n" + guidance.Text
 		}
 	}
 	run.Objective = a.beginObjective(row.p, row.parent)
@@ -336,6 +354,9 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 		}
 	}
 	job := &dailyJob{ID: newUUID(), Parent: parentID, Child: childID, Input: instructions, State: "Queued", Agent: run}
+	if profile.ID == groveAgentID {
+		job.Grove = &groveRun{Request: prompt, Publish: grovePublishRequest(prompt)}
+	}
 	if record == nil {
 		thread := &agentThread{ID: newUUID(), ProfileID: profile.ID, Anchor: anchorID}
 		record = &dailyRecord{Agent: thread, Job: job}
@@ -358,11 +379,18 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 	}
 }
 
+func sameAgentProject(record *dailyRecord, profile agentProfile, project string) bool {
+	if profile.ID == groveAgentID {
+		return record.Job.Grove != nil && record.Job.Agent.Project == project
+	}
+	return record.Agent.ProfileID == profile.ID && record.Job.Agent.Project == project
+}
+
 func (a *app) launchNextAgent() bool {
 	s := a.daily
 	var next *dailyRecord
 	for _, r := range s.Records {
-		if r.Agent != nil && r.Job.State == "Queued" && a.boardJobMayStart(r.Job) && (next == nil || r.Job.Agent.QueuedAt.Before(next.Job.Agent.QueuedAt)) {
+		if r.Job != nil && (r.Agent != nil || r.Job.Grove != nil) && r.Job.State == "Queued" && a.boardJobMayStart(r.Job) && (next == nil || r.Job.Agent.QueuedAt.Before(next.Job.Agent.QueuedAt)) {
 			next = r
 		}
 	}
@@ -381,6 +409,10 @@ func (a *app) launchNextAgent() bool {
 		if err := s.persist(); err != nil {
 			a.notice = err.Error()
 		}
+		return true
+	}
+	if j.Grove != nil {
+		a.prepareGrove(next)
 		return true
 	}
 	if err := a.launchDaily(next); err != nil {

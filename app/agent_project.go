@@ -174,14 +174,25 @@ func projectOutline(p *pageState, parent *core.Block) string {
 func (a *app) checkProjectRun(run *agentRun, job *dailyJob, profile agentProfile) error {
 	p, parent := a.g.block(job.Parent)
 	childPage, child := a.g.block(job.Child)
+	checkout := ""
+	if p != nil {
+		checkout = a.checkoutForPage(p)
+	}
+	if job.Grove != nil {
+		checkout = a.prefs.GroveSource
+	}
 	if p == nil || childPage != p || !immediateDailyChild(p, parent, child) ||
-		strings.TrimSpace(child.Content) != run.Mention || a.checkoutForPage(p) != run.Project {
+		strings.TrimSpace(child.Content) != run.Mention || checkout != run.Project {
 		return errors.New("The mention or linked checkout changed. Review the page and send a new mention.")
 	}
 	if profile.ID == "" || profile.Archived || profile.Engine != codexAgent || profile.ReadOnly {
 		return errors.New("This agent is no longer available for code changes.")
 	}
-	folder, err := projectCheckout(run.Project, a.dir, filepath.Dir(a.daily.path))
+	validate := projectCheckout
+	if job.Grove != nil {
+		validate = groveCheckout
+	}
+	folder, err := validate(run.Project, a.dir, filepath.Dir(a.daily.path))
 	if err != nil || folder != run.Project {
 		return errors.New("The linked checkout moved or is unavailable. Link it again and send a new mention.")
 	}

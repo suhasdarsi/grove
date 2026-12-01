@@ -333,6 +333,11 @@ type app struct {
 	pickProject      func(from string) string
 	projectSelection *projectSelection
 	switchTo         string
+	pickGroveSource  func(string) string
+	groveSourcePick  chan string
+	groveTools       *groveTools
+	groveOperation   *groveOperation
+	groveRelease     *groveReleasePrompt
 }
 
 func newApp(dir string) (*app, error) {

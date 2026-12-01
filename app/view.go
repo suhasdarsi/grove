@@ -72,6 +72,7 @@ func (a *app) view(c *ui.Context) {
 	c.After(a.nextPoll.Sub(now))
 	a.dailyTick(c, poll)
 	a.projectFolderTick(c)
+	a.groveTick(c)
 	a.attachmentTick(c)
 	a.avatarTick(c)
 	a.syncBoardTaskPane()
@@ -151,6 +152,7 @@ func (a *app) view(c *ui.Context) {
 		a.menuView(c)
 		a.calendarView(c)
 		a.settingsView(c)
+		a.groveReleaseView(c)
 		a.shortcutsView(c)
 	})
 }

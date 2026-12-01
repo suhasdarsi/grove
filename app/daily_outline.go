@@ -111,12 +111,8 @@ func (a *app) dailyMenu(c *ui.Context, closeMenu func()) {
 		switch {
 		case j.State == "Running" && s.active == id:
 			add("cancel task", "x", "Cancel Codex task", s.cancel)
-		case j.State == "Failed" && !busy:
-			add("retry task", "rotate-cw", "Retry Codex task", func() {
-				if err := a.launchDaily(r); err != nil {
-					a.notice = err.Error()
-				}
-			})
+		case j.State == "Failed" && !busy && !a.groveBusy():
+			add("retry task", "rotate-cw", "Retry Codex task", func() { a.retryDailyRun(r) })
 		case j.Delivered:
 			add("dismiss result", "x", "Dismiss result status", func() {
 				j.Acknowledged = true

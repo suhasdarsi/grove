@@ -495,12 +495,8 @@ func (a *app) agentThreadMenu(c *ui.Context, r *dailyRecord, add func(string, st
 	switch {
 	case j.State == "Queued" || j.State == "Running":
 		add("cancel agent run", "x", "Cancel agent run", func() { a.cancelAgent(r) })
-	case j.State == "Failed" && a.daily.active == "" && a.daily.planning == nil:
-		add("retry agent run", "rotate-cw", "Retry agent run", func() {
-			if err := a.launchDaily(r); err != nil {
-				a.notice = err.Error()
-			}
-		})
+	case j.State == "Failed" && a.daily.active == "" && a.daily.planning == nil && !a.groveBusy():
+		add("retry agent run", "rotate-cw", "Retry agent run", func() { a.retryDailyRun(r) })
 	}
 }
 

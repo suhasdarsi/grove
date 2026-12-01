@@ -50,7 +50,9 @@ func (a *app) statusRuns(b *core.Block) []run {
 	}
 	handle := "Grove"
 	if i, ok := a.rowOf[b]; ok && i < len(a.rows) && a.rows[i].parent != nil {
-		if h := a.requestHandle(a.rows[i].parent.Content); h != "" {
+		if job := a.daily.groveJobAt(a.rows[i].parent.ID); job != nil {
+			handle = "@grove"
+		} else if h := a.requestHandle(a.rows[i].parent.Content); h != "" {
 			handle = "@" + h
 		}
 	}

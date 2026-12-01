@@ -20,10 +20,11 @@ import (
 // :journal/page-title-format.
 
 type settings struct {
-	Graph    string   `json:"graph,omitempty"`
-	Theme    string   `json:"theme,omitempty"`    // "", "light" or "dark"; "" follows the system
-	Weight   int      `json:"weight,omitempty"`   // the text weight, 100 to 800; 0 is 400
-	Features []string `json:"features,omitempty"` // fontOptions' tags turned on
+	GroveSource string   `json:"groveSource,omitempty"`
+	Graph       string   `json:"graph,omitempty"`
+	Theme       string   `json:"theme,omitempty"`    // "", "light" or "dark"; "" follows the system
+	Weight      int      `json:"weight,omitempty"`   // the text weight, 100 to 800; 0 is 400
+	Features    []string `json:"features,omitempty"` // fontOptions' tags turned on
 
 	NoAutoUpdate  bool      `json:"noAutoUpdate,omitempty"` // "Check for updates automatically" off
 	UpdateChecked time.Time `json:"updateChecked,omitzero"` // the last check that reached GitHub
@@ -269,6 +270,7 @@ func (a *app) settingsBody(c *ui.Context) {
 		a.dailySettings(c)
 	case "Updates":
 		a.updateSettings(c)
+		a.groveSourceSettings(c, section)
 	default:
 		a.generalSettings(c, section)
 	}
@@ -468,6 +470,10 @@ func (s *shell) view(c *ui.Context) {
 	}
 	old := s.a
 	old.switchTo = ""
+	if old.groveBusy() || old.groveSourcePick != nil {
+		old.notice = "Wait for Grove’s source operation to finish before switching graphs."
+		return
+	}
 	made, err := ensureGraph(dir)
 	if err != nil {
 		old.notice = "Could not open " + dir + ": " + err.Error()
@@ -485,6 +491,7 @@ func (s *shell) view(c *ui.Context) {
 	a.scanAsync, a.settingsFile, a.pickFolder, a.prefs, a.post, a.upd = old.scanAsync, old.settingsFile, old.pickFolder, old.prefs, old.post, old.upd
 	a.openDailyURL, a.pickProject = old.openDailyURL, old.pickProject
 	a.pickAttachments, a.pickAvatar = old.pickAttachments, old.pickAvatar
+	a.pickGroveSource, a.groveTools = old.pickGroveSource, old.groveTools
 	a.startDailyFeature()
 	a.prefs.Graph = dir
 	a.saveSettings()
