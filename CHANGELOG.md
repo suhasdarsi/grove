@@ -4,6 +4,30 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-01
+
+### Added
+
+- **Supertags.** Type `#` to choose or create a supertag. A template can add
+  editable child fields to a block. Filled fields align their labels and values
+  inside the outline, and clicking a supertag opens its page and references.
+- **Daily actions.** Today gathers eligible open tasks under `[[Action Item]]`
+  while keeping each task on its original page. Due dates drive carryover,
+  and changing a carried checkbox edits the original task with Undo support.
+- **Connected task sources.** Settings discovers enabled MCP servers from
+  Codex. Check a JSON resource or read-only tool before connecting it to import
+  open tasks. Custom field mapping supports different response formats.
+- **Codex preparation.** Type `@agent` in a child block and press Enter to ask
+  Codex to prepare a draft. Replies and review questions appear under the
+  instruction. See [Daily actions with Codex](docs/daily-actions.md).
+
+### Changed
+
+- **Settings** uses five tabs with keyboard navigation, clearer selections,
+  and an explicit close button. `⌘,` opens Settings and `⌥⌘,` zooms out.
+- Existing `#` tags display as supertags. Settings uses connected sources for
+  task imports in place of local JSON files.
+
 ## [0.3.1] - 2026-12-01
 
 ### Changed
@@ -123,6 +147,7 @@ First public release.
   Org-mode files.
 - Reloading after an outside change waits until the window next draws.
 
+[0.4.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.4.0
 [0.3.1]: https://github.com/suhasdarsi/grove/releases/tag/v0.3.1
 [0.3.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.3.0
 [0.2.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.2.0
