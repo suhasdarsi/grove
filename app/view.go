@@ -342,6 +342,7 @@ func (a *app) rowView(c *ui.Context, r row, chosen bool) {
 		a.titleRow(c, r, editing, chosen)
 		return
 	}
+	field, isField := a.outlineSupertagField(r)
 	top, bottom := float32(0), float32(rowGap)
 	if r.heading() { // the row above ends in its gap
 		top, bottom = headAbove-rowGap, headBelow
@@ -410,6 +411,10 @@ func (a *app) rowView(c *ui.Context, r row, chosen bool) {
 			ringed := b.Collapsed && hasKids
 			dot := ui.Box(c.Key("bullet")).Size(bulletW, lh).Shrink(0).Cursor(ui.CursorPointer).Label("Zoom in").
 				Draw(func(p *ui.Painter, rc ui.Rect) {
+					if isField {
+						drawIcon(p, rc, field.icon(), 12, bulletColor)
+						return
+					}
 					cx, cy := rc.X+bulletW/2, rc.Y+lh/2
 					if ringed { // a folded block: a 1.5px divider ring
 						p.Fill(ui.Rect{X: cx - 4.5, Y: cy - 4.5, W: 9, H: 9}, th.divider, 4.5)
@@ -422,8 +427,7 @@ func (a *app) rowView(c *ui.Context, r row, chosen bool) {
 				if r.p == a.shown && !a.journal {
 					a.zoomTo(b)
 				} else { // a day of the journal: open it, zoomed in
-					a.goTo = &place{p: r.p, zoom: a.pathIn(r.p, b)}
-					c.Invalidate()
+					a.openOutlineSource(c, r)
 				}
 			}
 			ui.Box(c).Width(bulletGap).Shrink(0)
@@ -434,13 +438,20 @@ func (a *app) rowView(c *ui.Context, r row, chosen bool) {
 			if m := marker(b.Content); m != "" {
 				a.checkbox(c, r, m, lh)
 			}
+			drawText := func() {
+				if isField {
+					a.fieldText(c, r, field, fs, lh)
+				} else {
+					a.blockText(c, r, fs, lh)
+				}
+			}
 			props := shownProps(b)
 			if len(props) == 0 {
-				a.blockText(c, r, fs, lh)
+				drawText()
 				return
 			}
 			ui.Column(c.Key("body")).Grow(1).Children(func() {
-				a.blockText(c, r, fs, lh)
+				drawText()
 				ui.Column(c.Key("props")).Padding(2, 0, 2, 0).Gap(2).Children(func() {
 					for _, i := range props {
 						a.propRow(c.Key(i), r.p, b, i, b.Properties[i], r.projected)
@@ -449,6 +460,11 @@ func (a *app) rowView(c *ui.Context, r row, chosen bool) {
 			})
 		})
 	})
+}
+
+func (a *app) openOutlineSource(c *ui.Context, r row) {
+	a.goTo = &place{p: r.p, zoom: a.pathIn(r.p, r.b)}
+	c.Invalidate()
 }
 
 // blockText is a block's text at rest; a click edits it at the caret. A
@@ -468,13 +484,12 @@ func (a *app) restText(c *ui.Context, r row, fs, lh float32) {
 	b := r.b
 	activate := func(at int) {
 		if r.projected {
-			a.goTo = &place{p: r.p, zoom: a.pathIn(r.p, b)}
-			c.Invalidate()
+			a.openOutlineSource(c, r)
 		} else {
 			a.edit(b, at)
 		}
 	}
-	runs := a.outlineRuns(r)
+	runs := restRuns(b.Content, a.th, a.g.resolve)
 	segs := codeSegments(runs)
 	if segs == nil {
 		text, at, clicked := a.linkText(c, "text", occurrence(b, r.projected), runs, fs, lh/fs)

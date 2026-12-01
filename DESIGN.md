@@ -405,7 +405,8 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
   underline at rest, underlined on hover.
 - **`#supertags`**: `tag` at 500, with the `#` and a quiet rounded fill.
   Clicking opens the supertag's page with its references. Its template fields
-  live in the outline and draw the field names in text/secondary.
+  live in the outline. At rest a field icon sits in the bullet position,
+  with its name in text/secondary and its value aligned in a separate column.
 - **Block references `((…))`**: an inline chip: the block's text in
   `text/secondary` italic on `hover`, a 0.5pt `divider` ring, radius 4,
   padding 2 by 6.

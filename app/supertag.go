@@ -136,13 +136,13 @@ func (a *app) configureSupertag(p *pageState) {
 	a.edit(field, runeLen(field.Content))
 }
 
-func (a *app) supertagFieldLabel(r row) (int, bool) {
+func (a *app) outlineSupertagField(r row) (supertagField, bool) {
 	field, ok := readSupertagField(firstLine(r.b.Content))
 	if r.parent == nil || !ok {
-		return 0, false
+		return supertagField{}, false
 	}
 	if property(r.parent, "supertag-template") == "true" {
-		return strings.Index(r.b.Content, ":"), true
+		return field, true
 	}
 	matched := false
 	supertagNames(r.parent.Content, func(name string) {
@@ -150,20 +150,60 @@ func (a *app) supertagFieldLabel(r row) (int, bool) {
 			matched = matched || strings.EqualFold(field.name, f.name)
 		}
 	})
-	return strings.Index(r.b.Content, ":"), matched
+	return field, matched
 }
 
-func (a *app) outlineRuns(r row) []run {
-	if colon, ok := a.supertagFieldLabel(r); ok {
-		text, value := r.b.Content[:colon+1], r.b.Content[colon+1:]
-		offset := runeLen(text)
-		runs := []run{{span: ui.Span{Text: text, Color: a.th.text2, Weight: 500}, src1: offset}}
-		for _, v := range restRuns(value, a.th, a.g.resolve) {
-			v.src0 += offset
-			v.src1 += offset
-			runs = append(runs, v)
-		}
-		return runs
+func (f supertagField) icon() string {
+	switch strings.ToLower(f.name) {
+	case "due", "captured":
+		return "calendar"
+	case "source":
+		return "link"
+	default:
+		return "text"
 	}
-	return restRuns(r.b.Content, a.th, a.g.resolve)
+}
+
+// fieldText keeps the property's name and value visually separate while
+// preserving the source offsets of the underlying outline block.
+func (a *app) fieldText(c *ui.Context, r row, field supertagField, fs, lh float32) {
+	b := r.b
+	labelWidth := min(156, max(76, a.textWidth(r.depth)*0.30))
+	colon := strings.IndexByte(b.Content, ':')
+	rawValue := b.Content[colon+1:]
+	value := strings.TrimLeft(rawValue, " \t")
+	offset := runeLen(b.Content[:colon+1]) + runeLen(rawValue) - runeLen(value)
+	activate := func(at int) {
+		if r.projected {
+			a.openOutlineSource(c, r)
+		} else {
+			a.edit(b, at)
+		}
+	}
+	ui.Row(c.Key("field")).Grow(1).AlignItems(ui.Start).Gap(10).Children(func() {
+		label := ui.Text(c.Key("label"), field.name).Font(fontText).FontSize(fs).FontWeight(wt(500)).
+			Width(labelWidth).Shrink(0).LineHeight(lh / fs).SingleLine().TextColor(a.th.text2).Cursor(ui.CursorText)
+		if label.Clicked() {
+			if !a.dragged {
+				activate(offset)
+			}
+			a.dragged = false
+		}
+		runs := restRuns(value, a.th, a.g.resolve)
+		if strings.TrimSpace(value) == "" {
+			runs = []run{{span: ui.Span{Text: "Empty", Color: a.th.text2}}}
+		}
+		text, at, clicked := a.linkText(c, "value", occurrence(b, r.projected), runs, fs, lh/fs)
+		text.Grow(1)
+		if !r.projected {
+			drag := text
+			if _, _, ok := label.Dragged(); ok {
+				drag = label
+			}
+			a.dragSelect(drag, b)
+		}
+		if clicked {
+			activate(offset + at)
+		}
+	})
 }

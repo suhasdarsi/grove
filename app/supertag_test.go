@@ -58,6 +58,23 @@ func TestConfigureSupertagFromPageMenu(t *testing.T) {
 	}
 }
 
+func TestSupertagFieldValueReturnsToItsColumnAfterEditing(t *testing.T) {
+	h := links(t, "- TODO Confirm the agenda #[[Action Item]]\n  - Due:\n  - Captured: 2026-12-01\n  - Ask everyone for availability\n", nil)
+	h.tt.Frame()
+	h.click("Empty")
+	h.typeEach(" 2026-12-03")
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	h.shown("Due", "Captured", "2026-12-03", "2026-12-01", "Ask everyone for availability")
+	h.notShown("Due: 2026-12-03")
+	due, _ := h.tt.Find("2026-12-03")
+	capture, _ := h.tt.Find("2026-12-01")
+	label, _ := h.tt.Find("Due")
+	if due.X <= label.X+label.W || due.X != capture.X {
+		t.Fatalf("values should share a column after editing: due %v, captured %v, label %v", due, capture, label)
+	}
+}
+
 func TestSupertagOutlinePreview(t *testing.T) {
 	path := os.Getenv("GROVE_SUPERTAG_PREVIEW")
 	if path == "" {
@@ -82,7 +99,7 @@ func TestSupertagOutlinePreview(t *testing.T) {
 	h.tt.SetDark(false)
 	h.tt.Frame()
 	h.tt.Advance(time.Second)
-	h.shown("Due: 2026-12-03", "Captured: 2026-12-01", "@agent Draft a reply with two possible times")
+	h.shown("Due", "2026-12-03", "Captured", "2026-12-01", "@agent Draft a reply with two possible times")
 	f, err := os.Create(path)
 	if err != nil {
 		t.Fatal(err)
