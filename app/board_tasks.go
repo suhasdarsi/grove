@@ -29,8 +29,6 @@ const (
 	boardCanceled  boardState = "Canceled"
 )
 
-var boardStates = []boardState{boardWaiting, boardReady, boardClaimed, boardBlocked, boardCompleted, boardFailed, boardCanceled}
-
 type boardTask struct {
 	page                    *pageState
 	block                   *core.Block

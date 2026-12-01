@@ -19,7 +19,7 @@ func TestBoardShowsAndNavigatesOutlineTasks(t *testing.T) {
 	h.tt.Frame()
 	h.click("Board")
 	h.tt.Frame()
-	h.shown("To do", "In progress", "Needs attention", "Done", "Manage Attach screenshots", "Manage Ship the outline", "Ready", "Completed")
+	h.shown("To do", "In progress", "Needs attention", "Done", "Manage Attach screenshots", "Manage Ship the outline")
 	open, openOK := h.tt.AccessByRole(ui.RoleButton, "Manage Attach screenshots")
 	done, doneOK := h.tt.AccessByRole(ui.RoleButton, "Manage Ship the outline")
 	if !openOK || !doneOK || open.Bounds.X >= done.Bounds.X || open.Bounds.Y != done.Bounds.Y {

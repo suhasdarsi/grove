@@ -46,7 +46,7 @@ func (a *app) taskBoardScreen(c *ui.Context) {
 	search := strings.ToLower(strings.TrimSpace(board.search))
 	for i := range all {
 		task := &all[i]
-		if task.state == boardFailed || task.state == boardBlocked && property(task.block, taskHold) == "" {
+		if status := taskStatus(*task); status == statusReview || status == statusRunFailed {
 			needsReview = append(needsReview, *task)
 		}
 		if !seen[task.page.name] {
@@ -54,7 +54,7 @@ func (a *app) taskBoardScreen(c *ui.Context) {
 			sources = append(sources, task.page.name)
 		}
 		if board.source != "" && board.source != task.page.name ||
-			board.status != "" && board.status != string(task.state) ||
+			board.status != "" && board.status != taskStatus(*task) ||
 			board.agent != "" && board.agent != task.assignee && board.agent != task.actor {
 			continue
 		}
@@ -168,7 +168,7 @@ func (a *app) boardReviewView(c *ui.Context, tasks []boardTask) {
 					}
 					tsCaption.on(ui.Text(c, source)).TextColor(th.text2).SingleLine().MinWidth(0)
 				})
-				status := pick(task.state == boardFailed, "Run failed", "Ready for review")
+				status := taskStatus(task)
 				tsCaption.on(ui.Text(c, status)).TextColor(color).SingleLine()
 			})
 			a.selectBoardTask(c, row, task)
@@ -210,9 +210,9 @@ func (a *app) boardFilters(c *ui.Context, sources []string) {
 				board.status = ""
 				reset()
 			}
-			for _, state := range boardStates {
-				if m.Item(string(state)).Chosen() {
-					board.status = string(state)
+			for _, status := range taskStatuses {
+				if m.Item(status).Chosen() {
+					board.status = status
 					reset()
 				}
 			}
@@ -333,13 +333,13 @@ func (a *app) boardTaskCard(c *ui.Context, task boardTask) {
 		tsCaption.on(ui.Text(c, task.page.name)).TextColor(th.text2).SingleLine().MinWidth(0)
 		ui.Row(c.Key("card metadata")).Gap(6).Wrap().Children(func() {
 			color := a.boardStatusColor(task.state)
-			tsCaption.on(ui.Text(c, string(task.state))).TextColor(color).Padding(2, 5).Background(color.Alpha(0.09)).Radius(4)
+			tsCaption.on(ui.Text(c, taskStatus(task))).TextColor(color).Padding(2, 5).Background(color.Alpha(0.09)).Radius(4)
 			if handle := pick(task.assignee != "", task.assignee, task.actor); handle != "" {
 				tsCaption.on(ui.Text(c, handle)).TextColor(th.text2).SingleLine().MinWidth(0)
 			}
 		})
-		if task.reason != "" && task.reason != string(task.state) && task.reason != "Running" {
-			tsCaption.on(ui.Text(c, task.reason)).TextColor(th.text2).MaxLines(2).MinWidth(0)
+		if detail := taskDetail(task); detail != "" {
+			tsCaption.on(ui.Text(c, detail)).TextColor(th.text2).MaxLines(2).MinWidth(0)
 		}
 		if len(task.labels) > 0 {
 			tsCaption.on(ui.Text(c, "#"+strings.Join(task.labels, " #"))).TextColor(th.tag).SingleLine().MinWidth(0)
@@ -429,7 +429,7 @@ func (a *app) boardTaskPaneHeader(c *ui.Context, entry *paneEntry) {
 	pending := a.boardTaskHasPending(b)
 	ui.Column(c.Key("task controls")).Padding(8, paneGut, 12, paneGut).Gap(7).Children(func() {
 		ui.Row(c.Key("task detail title")).Gap(8).AlignItems(ui.Center).Children(func() {
-			tsCaption.on(ui.Text(c, p.name+" · "+string(task.state))).TextColor(th.text2).Grow(1).MinWidth(0)
+			tsCaption.on(ui.Text(c, p.name+" · "+taskStatus(task))).TextColor(th.text2).Grow(1).MinWidth(0)
 			if a.iconButton(c, "close task details", "x", "Close task details", true).Clicked() {
 				a.paneShut = entry.s
 				c.Invalidate()
