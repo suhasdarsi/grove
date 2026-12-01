@@ -180,7 +180,10 @@ func TestBoardNeedsYouShowsAgentResultsAndClearsOnCompletion(t *testing.T) {
 	}
 	h.click("Needs you")
 	h.tt.Frame()
-	h.shown("Nothing needs your review", "New task")
+	h.shown("Nothing needs you", "New task title")
+	if _, ok := h.tt.AccessByRole(ui.RoleButton, "New task"); ok {
+		t.Fatal("an empty Needs you should offer one new-task entry, not two")
+	}
 	if h.tt.HasText("Manage Wait for the source files") {
 		t.Fatal("a manually held task appeared in the review inbox")
 	}
@@ -195,13 +198,15 @@ func TestBoardNeedsYouShowsAgentResultsAndClearsOnCompletion(t *testing.T) {
 	h.shown("@agent Work on this objective", "@agent: thread-1")
 	h.click("Complete task")
 	h.tt.Frame()
-	h.shown("Nothing needs your review")
+	h.shown("Nothing needs you", "New task title")
 	h.click("Close task details")
+	h.tt.Frame()
+	h.click("All tasks")
 	h.tt.Frame()
 	h.click("New task")
 	h.tt.Frame()
-	h.shown("Task title", "Create task")
-	h.click("All tasks")
+	h.shown("New task title")
+	h.notShown("Create task")
 	h.tt.Frame()
 	h.shown("Done", "Manage Prepare the release notes", "Manage Wait for the source files")
 }
@@ -272,11 +277,10 @@ func TestBoardNewTaskIsSavedToTodayFromAnotherPage(t *testing.T) {
 	h.tt.Frame()
 	h.click("Board")
 	h.tt.Frame()
-	h.click("New task")
-	h.tt.Frame()
-	h.click("Task title")
+	// An empty Needs you puts the one-line entry right under its note.
+	h.click("New task title")
 	h.tt.Type("Draft the outline")
-	h.click("Create task")
+	h.key(0, ui.KeyEnter)
 	h.tt.Advance(250 * time.Millisecond)
 
 	page, task := loadGraph(a.dir).block(a.taskBoard.selected)

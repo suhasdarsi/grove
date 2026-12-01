@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"grove/core"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,6 +21,7 @@ type taskBoardView struct {
 	lanes                                   [len(boardLaneNames)]ui.ListState
 	scroll                                  ui.ScrollState
 	review                                  ui.ListState
+	read                                    map[string]bool // Needs you rows opened this session
 }
 
 var boardLaneNames = [...]string{"To do", "In progress", "Needs attention", "Done"}
@@ -64,6 +67,10 @@ func (a *app) taskBoardScreen(c *ui.Context) {
 			lanes[lane] = append(lanes[lane], *task)
 		}
 	}
+	// Needs you is ranked: failed runs first, then results to review.
+	slices.SortStableFunc(needsReview, func(x, y boardTask) int {
+		return boolRank(x.state != boardFailed) - boolRank(y.state != boardFailed)
+	})
 	slices.Sort(sources)
 	width, _ := c.Size()
 	if !a.sideHidden {
@@ -80,7 +87,7 @@ func (a *app) taskBoardScreen(c *ui.Context) {
 				a.boardNewTaskButton(c)
 			}
 		})
-		a.boardViewTabs(c, len(needsReview))
+		a.boardViewTabs(c, len(needsReview), len(all), sources)
 		if board.creating && !clear {
 			a.boardCreateView(c)
 		}
@@ -88,11 +95,11 @@ func (a *app) taskBoardScreen(c *ui.Context) {
 			a.boardReviewView(c, needsReview)
 			return
 		}
-		a.boardFilters(c, sources)
 		if len(all) == 0 {
 			tsUI.on(ui.Text(c, "Tasks from your outlines will appear here.")).TextColor(th.text2)
 		}
-		laneWidth := max(168, (width-32-10*float32(len(lanes)-1))/float32(len(lanes)))
+		// Lanes keep a readable card width; narrower windows scroll them.
+		laneWidth := max(boardLaneMin, (width-32-10*float32(len(lanes)-1))/float32(len(lanes)))
 		ui.ScrollHorizontal(c.Key("board lanes")).Grow(1).MinWidth(0).Gap(10).Padding(0, 0, 10, 0).
 			AlignItems(ui.Stretch).TrackScroll(&board.scroll).Children(func() {
 			for i, tasks := range lanes {
@@ -102,78 +109,126 @@ func (a *app) taskBoardScreen(c *ui.Context) {
 	})
 }
 
-func (a *app) boardViewTabs(c *ui.Context, waiting int) {
+// boardLaneMin keeps a card's title, status and handle on readable lines.
+const boardLaneMin = 216
+
+func boolRank(b bool) int { return pick(b, 1, 0) }
+
+// boardViewTabs is the tab row: the two views with their counts on the
+// left, the current view's filters at its right end.
+func (a *app) boardViewTabs(c *ui.Context, waiting, total int, sources []string) {
 	board, th := &a.taskBoard, a.th
-	ui.Row(c.Key("board views")).Role(ui.RoleTabList).Gap(14).BorderWidth(0, 0, 1, 0).BorderColor(th.divider).
+	ui.Row(c.Key("board views")).Height(42).AlignItems(ui.End).Gap(14).BorderWidth(0, 0, 1, 0).BorderColor(th.divider).
 		Children(func() {
-			tab := func(label string, review bool) {
-				active := board.allTasks != review
-				item := ui.Column(c.Key(label)).Gap(4).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleTab).
-					Label(label).AccessSelected(active)
-				item.Children(func() {
-					ui.Row(c.Key("tab label")).Padding(4, 3, 3, 3).Gap(7).AlignItems(ui.Center).Children(func() {
-						tsUI.w(pick(active, 600, 400)).on(ui.Text(c, label)).TextColor(pick(active, th.text, th.text2))
-						if review && waiting != 0 {
-							tsCaption.on(ui.Text(c, strconv.Itoa(waiting))).TextColor(th.text2).Padding(1, 5).Radius(4).Background(th.hover)
-						}
+			ui.Row(c.Key("board tabs")).Role(ui.RoleTabList).Gap(14).Shrink(0).Children(func() {
+				tab := func(label string, review bool, count int) {
+					active := board.allTasks != review
+					item := ui.Column(c.Key(label)).Gap(4).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleTab).
+						Label(label).AccessSelected(active)
+					item.Children(func() {
+						ui.Row(c.Key("tab label")).Padding(4, 3, 3, 3).Gap(6).AlignItems(ui.Baseline).Children(func() {
+							tsUI.w(pick(active, 600, 400)).on(ui.Text(c, label)).TextColor(pick(active, th.text, th.text2))
+							if count != 0 {
+								tsCaption.on(ui.Text(c, strconv.Itoa(count))).TextColor(th.text2)
+							}
+						})
+						ui.Box(c).Height(2).Background(pick(active, th.accent, th.surface.Alpha(0)))
 					})
-					ui.Box(c).Height(2).Background(pick(active, th.accent, th.surface.Alpha(0)))
-				})
-				if (item.Clicked() || item.Shortcut(0, ui.KeyEnter) || item.Shortcut(0, ui.KeySpace)) && !active {
-					board.allTasks = !review
-					board.selected = ""
-					board.creating = false
-					c.Invalidate()
+					if (item.Clicked() || item.Shortcut(0, ui.KeyEnter) || item.Shortcut(0, ui.KeySpace)) && !active {
+						board.allTasks = !review
+						board.selected = ""
+						board.creating = false
+						c.Invalidate()
+					}
 				}
+				tab("Needs you", true, waiting)
+				tab("All tasks", false, total)
+			})
+			ui.Box(c).Grow(1)
+			if board.allTasks {
+				a.boardFilters(c, sources)
 			}
-			tab("Needs you", true)
-			tab("All tasks", false)
 		})
 }
 
+// boardReviewView is Needs you: a flat, ranked inbox on the page surface.
+// Each row is an unread dot, the source, the bold title with a muted
+// preview, and the status word in a trailing column.
 func (a *app) boardReviewView(c *ui.Context, tasks []boardTask) {
 	board, th := &a.taskBoard, a.th
-	ui.Column(c.Key("review queue")).Grow(1).MinWidth(0).Radius(8).Border(1, th.divider).Background(th.raised).Children(func() {
-		if len(tasks) == 0 {
-			ui.Column(c.Key("review clear")).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Gap(12).Padding(16).
-				Children(func() {
-					ui.Row(c.Key("review clear icon")).Size(40, 40).Radius(10).Background(th.tag.Alpha(0.08)).
-						AlignItems(ui.Center).Justify(ui.Center).Children(func() { iconEl(c, "square-check-big", th.tag) })
-					tsH2.on(ui.Text(c, "Nothing needs your review")).TextColor(th.text)
-					if board.creating {
-						ui.Column(c.Key("create from review")).Width(450).MaxWidthPercent(100).Children(func() { a.boardCreateView(c) })
-					} else {
-						a.boardNewTaskButton(c)
-					}
-				})
-			return
+	if len(tasks) == 0 {
+		ui.Column(c.Key("review clear")).Gap(10).Padding(6, 0, 0, 0).Children(func() {
+			tsUI.on(ui.Text(c, "Nothing needs you")).TextColor(th.text2)
+			a.boardCreateView(c)
+		})
+		return
+	}
+	width, _ := c.Size()
+	sourceW := float32(pick(width < 760, 0, 150))
+	board.review.Key = func(i int) any { return tasks[i].block }
+	ui.List(c.Key("tasks needing review"), &board.review, len(tasks), func(i int) {
+		task := tasks[i]
+		title := objectiveTitle(task.block)
+		status := taskStatus(task)
+		row := ui.Row(c.Key("review task")).Height(40).PaddingX(8).Gap(10).AlignItems(ui.Center).Radius(6).
+			BorderWidth(0, 0, 1, 0).BorderColor(th.divider).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).
+			Label("Manage " + title).Transition(hoverMotion)
+		if row.Hovered() || board.selected != "" && board.selected == task.block.ID {
+			row.Background(th.hover)
 		}
-		board.review.Key = func(i int) any { return tasks[i].block }
-		ui.List(c.Key("tasks needing review"), &board.review, len(tasks), func(i int) {
-			task := tasks[i]
-			title := objectiveTitle(task.block)
-			row := ui.Row(c.Key("review task")).Padding(10, 14, 10, 14).Gap(10).AlignItems(ui.Center).
-				BorderWidth(0, 0, 1, 0).BorderColor(th.divider).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label("Manage " + title)
-			if row.Hovered() || board.selected != "" && board.selected == task.block.ID {
-				row.Background(th.hover)
+		row.Children(func() {
+			unread := !board.read[task.block.ID]
+			dot := ui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(pick(unread, th.accent, th.surface.Alpha(0)))
+			if unread {
+				dot.Label("Unread")
 			}
-			row.Children(func() {
-				color := a.boardStatusColor(task.state)
-				ui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(color)
-				ui.Column(c.Key("review caption")).Grow(1).MinWidth(0).Gap(3).Children(func() {
-					tsUI.w(600).on(ui.Text(c, title)).TextColor(th.text).SingleLine().MinWidth(0)
-					source := task.page.name
-					if task.actor != "" {
-						source += " · " + task.actor
-					}
-					tsCaption.on(ui.Text(c, source)).TextColor(th.text2).SingleLine().MinWidth(0)
-				})
-				status := taskStatus(task)
-				tsCaption.on(ui.Text(c, status)).TextColor(color).SingleLine()
+			source := task.page.name
+			if task.actor != "" {
+				source += " · " + task.actor
+			}
+			preview := a.boardPreview(task)
+			if sourceW > 0 {
+				tsUI.on(ui.Text(c, source)).TextColor(th.text2).SingleLine().Width(sourceW).Shrink(0)
+			} else if preview == "" {
+				preview = source
+			}
+			ui.Row(c.Key("review line")).Grow(1).MinWidth(0).Gap(8).AlignItems(ui.Baseline).Children(func() {
+				tsUI.w(600).on(ui.Text(c, title)).TextColor(th.text).SingleLine().Shrink(0).MaxWidthPercent(70).Tooltip(title)
+				if preview != "" {
+					tsUI.on(ui.Text(c, preview)).TextColor(th.text2).SingleLine().Grow(1).MinWidth(0)
+				}
 			})
-			a.selectBoardTask(c, row, task)
-		}).Grow(1)
-	})
+			tsCaption.on(ui.Text(c, status)).TextColor(a.boardStatusColor(task.state)).SingleLine().Shrink(0)
+		})
+		a.selectBoardTask(c, row, task)
+	}).Grow(1)
+}
+
+// boardPreview is the line after a Needs you title: the agent's latest
+// reply, or why the run failed.
+func (a *app) boardPreview(task boardTask) string {
+	if detail := taskDetail(task); detail != "" {
+		return firstLine(detail)
+	}
+	if a.daily == nil {
+		return ""
+	}
+	var latest string
+	var walk func(b *core.Block, depth int)
+	walk = func(b *core.Block, depth int) {
+		for _, child := range b.Children {
+			if author, ok := a.daily.ReplyAuthors[child.ID]; ok {
+				if prefix := author.sourcePrefix(child.Content); prefix != "" {
+					latest = child.Content[len(prefix):]
+				}
+			}
+			if depth < 2 {
+				walk(child, depth+1)
+			}
+		}
+	}
+	walk(task.block, 0)
+	return firstLine(strings.TrimSpace(latest))
 }
 
 func (a *app) boardFilters(c *ui.Context, sources []string) {
@@ -184,15 +239,18 @@ func (a *app) boardFilters(c *ui.Context, sources []string) {
 		}
 		board.scroll.X = 0
 	}
-	ui.Row(c.Key("task filters")).AlignItems(ui.Center).Wrap().Gap(6).Children(func() {
-		ui.Row(c.Key("board search")).Height(34).PaddingX(8).Gap(6).AlignItems(ui.Center).Background(th.raised).
-			Radius(6).Border(1, th.divider).Grow(1).MinWidth(130).Children(func() {
+	ui.Row(c.Key("task filters")).AlignItems(ui.Center).Gap(6).Padding(0, 0, 6, 0).MinWidth(0).Children(func() {
+		ui.Row(c.Key("board search")).Height(28).PaddingX(8).Gap(6).AlignItems(ui.Center).
+			Radius(14).Border(1, th.divider).Width(180).MinWidth(90).Shrink(1).Children(func() {
 			iconEl(c, "search", th.text2)
 			ui.TextInputBase(c, &board.search).Label("Find tasks").Placeholder("Find tasks").TextColor(th.text).
 				PlaceholderColor(th.text2).Grow(1).MinWidth(0)
 		})
+		chip := func(key, label string, build func(m *ui.Menu)) {
+			ui.MenuButton(c.Key(key), label, build)
+		}
 		if len(sources) > 1 || board.source != "" {
-			ui.MenuButton(c.Key("page filter"), pick(board.source == "", "All pages", trimRunes(board.source, 16)), func(m *ui.Menu) {
+			chip("page filter", pick(board.source == "", "All pages", trimRunes(board.source, 16)), func(m *ui.Menu) {
 				if m.Item("All pages").Chosen() {
 					board.source = ""
 					reset()
@@ -205,7 +263,7 @@ func (a *app) boardFilters(c *ui.Context, sources []string) {
 				}
 			})
 		}
-		ui.MenuButton(c.Key("status filter"), pick(board.status == "", "All statuses", board.status), func(m *ui.Menu) {
+		chip("status filter", pick(board.status == "", "All statuses", board.status), func(m *ui.Menu) {
 			if m.Item("All statuses").Chosen() {
 				board.status = ""
 				reset()
@@ -218,7 +276,7 @@ func (a *app) boardFilters(c *ui.Context, sources []string) {
 			}
 		})
 		if a.daily != nil {
-			ui.MenuButton(c.Key("agent filter"), pick(board.agent == "", "All agents", board.agent), func(m *ui.Menu) {
+			chip("agent filter", pick(board.agent == "", "All agents", board.agent), func(m *ui.Menu) {
 				if m.Item("All agents").Chosen() {
 					board.agent = ""
 					reset()
@@ -257,51 +315,77 @@ func (a *app) boardLaneView(c *ui.Context, lane int, width float32, tasks []boar
 	})
 }
 
+// boardNewTaskButton is the quiet outlined New task control at the top
+// right; it opens the one-line entry below the tabs.
 func (a *app) boardNewTaskButton(c *ui.Context) {
-	board := &a.taskBoard
-	if a.daily != nil && a.daily.path != "" && a.settingsPrimary(c, "new task", "New task", true).Clicked() {
+	board, th := &a.taskBoard, a.th
+	if a.daily == nil || a.daily.path == "" {
+		return
+	}
+	item := ui.Row(c.Key("new task")).Height(30).PaddingX(10).Gap(6).AlignItems(ui.Center).Radius(6).
+		Border(1, th.taskRim).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label("New task").Transition(hoverMotion)
+	if item.Hovered() || board.creating {
+		item.Background(th.hover)
+	}
+	item.Children(func() {
+		iconEl(c, "plus", th.text2)
+		tsUI.w(500).on(ui.Text(c, "New task")).TextColor(th.text).SingleLine()
+	})
+	if item.Clicked() || item.Shortcut(0, ui.KeyEnter) || item.Shortcut(0, ui.KeySpace) {
 		board.creating = !board.creating
+		c.Invalidate()
 	}
 }
 
+// boardCreateView is new-task entry: one line you type into and press
+// Enter; Escape puts it away.
 func (a *app) boardCreateView(c *ui.Context) {
 	board, th := &a.taskBoard, a.th
-	ui.Column(c.Key("new board task")).Gap(6).Padding(8).Background(th.raised).Radius(6).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			field := ui.TextInputBase(c.Key("task title"), &board.newTitle).Label("Task title").Placeholder("Task title").
-				Padding(7).TextColor(th.text).PlaceholderColor(th.text2).Border(1, th.taskRim).Radius(6).Grow(1).MinWidth(0)
-			if a.settingsPrimary(c, "create task", "Create task", strings.TrimSpace(board.newTitle) != "").Clicked() || field.Shortcut(0, ui.KeyEnter) {
-				title := firstLine(strings.TrimSpace(board.newTitle))
-				if title == "" {
-					return
-				}
-				p := a.g.page(a.dayName(a.clock()))
-				if err := a.open(p); err != nil {
-					a.notice = err.Error()
-					return
-				}
-				before := p.doc.Clone()
-				b, err := appendSupertagRoot(p, trimRunes(title, 300), [2]string{"id", newUUID()}, [2]string{objectiveProperty, objectiveDoing})
-				if err != nil {
-					a.notice = err.Error()
-					return
-				}
-				reorderObjective(p.doc, b, false)
-				a.dailyEdit(p)
-				if err := a.dailySave(p); err != nil {
-					a.replaceDoc(p, before)
-					a.dailyEdit(p)
-					a.notice = "Could not save the new task."
-					return
-				}
-				board.creating = false
-				board.newTitle = ""
-				a.setBoardSelection(b.ID)
-				board.allTasks = true
-				c.Invalidate()
-				board.search, board.status, board.agent, board.source = "", "", "", ""
-			}
-		})
+	if a.daily == nil || a.daily.path == "" {
+		return
+	}
+	ui.Row(c.Key("new board task")).Height(36).Gap(8).PaddingX(8).AlignItems(ui.Center).
+		BorderWidth(0, 0, 1, 0).BorderColor(th.divider).Children(func() {
+		iconEl(c, "plus", th.text2)
+		field := ui.TextInputBase(c.Key("task title"), &board.newTitle).Label("New task title").
+			Placeholder("New task — type a title and press Enter").TextColor(th.text).PlaceholderColor(th.text2).Grow(1).MinWidth(0)
+		if board.creating && field.Shortcut(0, ui.KeyEscape) {
+			board.creating = false
+			board.newTitle = ""
+			c.Invalidate()
+		}
+		if !field.Submitted() && !field.Shortcut(0, ui.KeyEnter) {
+			return
+		}
+		title := firstLine(strings.TrimSpace(board.newTitle))
+		if title == "" {
+			return
+		}
+		p := a.g.page(a.dayName(a.clock()))
+		if err := a.open(p); err != nil {
+			a.notice = err.Error()
+			return
+		}
+		before := p.doc.Clone()
+		b, err := appendSupertagRoot(p, trimRunes(title, 300), [2]string{"id", newUUID()}, [2]string{objectiveProperty, objectiveDoing})
+		if err != nil {
+			a.notice = err.Error()
+			return
+		}
+		reorderObjective(p.doc, b, false)
+		a.dailyEdit(p)
+		if err := a.dailySave(p); err != nil {
+			a.replaceDoc(p, before)
+			a.dailyEdit(p)
+			a.notice = "Could not save the new task."
+			return
+		}
+		board.creating = false
+		board.newTitle = ""
+		a.setBoardSelection(b.ID)
+		board.allTasks = true
+		c.Invalidate()
+		board.search, board.status, board.agent, board.source = "", "", "", ""
 	})
 }
 
@@ -351,6 +435,10 @@ func (a *app) boardTaskCard(c *ui.Context, task boardTask) {
 func (a *app) selectBoardTask(c *ui.Context, item ui.Element, task boardTask) {
 	if item.Clicked() || item.Shortcut(0, ui.KeyEnter) || item.Shortcut(0, ui.KeySpace) {
 		if id := a.blockID(acItem{p: task.page, b: task.block}); id != "" {
+			if a.taskBoard.read == nil {
+				a.taskBoard.read = map[string]bool{}
+			}
+			a.taskBoard.read[id] = true
 			a.setBoardSelection(id)
 			c.Invalidate()
 		}
