@@ -19,26 +19,31 @@ carryover. Capture alone shows a task on its capture date. Add a due date
 to carry overdue work forward. To insert the available fields, type `#act`
 and choose **Action Item**. Any checkbox still works on its own.
 
-## Connected tasks
+## Review connected sources
 
-Open **Settings → Sources** with **⌘,**. Choose an enabled MCP server from
-your Codex configuration. Choose a JSON resource or a tool the server
-advertises as read-only. To scope a tool to the tasks you want, enter its
-arguments as a JSON object. Authenticate the server in Codex if needed.
-Choose **Check tasks** to see how many open tasks the source returns, then
-choose **Connect source** to import them.
+Open **Settings → Sources** with **⌘,** and choose **Add MCP source**.
+Enter a remote MCP URL, a local executable and its arguments, or the
+name of an existing Codex connection. Use the source sign-in control if
+the server supports OAuth.
 
-Grove accepts a JSON array or a result with a standard task list such as
-`tasks`, `items`, or `issues`. For other responses, supply the task list
-path. Dots traverse objects and `*` traverses arrays, as in
-`data.groups.*.tasks`. Use **Field mapping** for custom ID, title, status,
-due-date, or link keys. Each source reads one response per refresh.
+Discover the server's resources and tools it advertises as read-only.
+Pick the operation that reads the context you care about. For example,
+with a Gmail MCP you could select a tool that reads recent messages and
+tell Grove to surface direct requests that need a reply or decision.
+If the tool accepts filters, provide the arguments as a JSON object.
 
-Grove checks connected sources when the graph opens and every ten minutes
-while it is open. It imports open tasks into the journal on the day it
-first sees them. When a task leaves the successful source result it stops
-carrying into Today. Local edits and checkbox progress stay in the original
-journal. **Disconnect** stops future reads of that source.
+**Check context** confirms that Grove can read records. **Connect and review**
+lets Grove send excerpts from those records and your review instructions
+to Codex. Grove checks again when the graph opens and every ten minutes
+while it is open. Each review processes a small batch of new or changed
+records.
+
+If an email asks you to confirm a date, Grove can add a checkbox in
+Today under `[[Action Item]]` with why it matters, what Codex can prepare,
+and which date it needs you to confirm. When the source provides a link,
+Grove includes it in the outline. Use `@agent` to request the draft and
+review it before acting. **Disconnect** stops future reads. Proposals
+already in your journal remain editable.
 
 ## Suggestions and review
 

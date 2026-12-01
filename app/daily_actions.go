@@ -410,10 +410,7 @@ func (a *app) stopDailyFeature() {
 		return
 	}
 	a.daily.stopTaskSource()
-	a.daily.stopSourceCheck()
-	if a.daily.discoveryCancel != nil {
-		a.daily.discoveryCancel()
-	}
+	a.daily.closeSourceSetup()
 	if a.daily.cancel != nil {
 		a.daily.cancel()
 	}

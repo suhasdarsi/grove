@@ -6,11 +6,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
-func TestMCPTasksFromResourceAndReadOnlyTool(t *testing.T) {
+func TestMCPReadsEmailContextWithoutATaskSchema(t *testing.T) {
 	for _, kind := range []string{"Resource", "Tool"} {
 		t.Run(kind, func(t *testing.T) {
 			client, server := net.Pipe()
@@ -20,34 +23,39 @@ func TestMCPTasksFromResourceAndReadOnlyTool(t *testing.T) {
 			_ = client.SetDeadline(deadline)
 			_ = server.SetDeadline(deadline)
 			result := make(chan error, 1)
-			go func() { result <- serveTaskSource(server, kind) }()
+			go func() { result <- serveSourceContext(server, kind) }()
 			r := codexRPC{in: client, out: bufio.NewScanner(client)}
-			source := mcpTaskSource{Server: "tasks", Kind: kind, Target: "tasks://assigned", Arguments: `{"mine":true}`, Path: "data.groups.*.cards",
-				IDKey: "number", TitleKey: "display.label", StatusKey: "progress", DueKey: "dueAt", LinkKey: "link"}
+			source := mcpTaskSource{Server: "mail", Kind: kind, Target: "mail://inbox", Arguments: `{"unread":true}`}
 			if kind == "Tool" {
-				source.Target = "list_tasks"
+				source.Target = "search_messages"
 			}
-			items, err := readMCPTasks(&r, t.TempDir(), source, todayDaily)
+			items, err := readMCPContext(&r, t.TempDir(), source)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if err := <-result; err != nil {
 				t.Fatal(err)
 			}
-			if len(items) != 1 || items[0].Title != "Sample task" || items[0].Due != "2026-12-02" || !items[0].Connected ||
-				items[0].URL != "https://example.org/tasks/42" {
-				t.Fatalf("bad task import: %+v", items)
+			if len(items) != 2 || !strings.Contains(items[0].Excerpt, "Can you confirm Tuesday?") ||
+				!strings.Contains(items[1].Excerpt, "Product newsletter") || items[0].ID == "" ||
+				items[0].URL != "https://example.org/messages/42" {
+				t.Fatalf("source context: %+v", items)
 			}
 		})
 	}
+	plain := decodeMCPContext("Morgan asked for a decision by Friday.")
+	if len(plain) != 1 || !strings.Contains(plain[0].Excerpt, "decision") {
+		t.Fatalf("plain text context: %+v", plain)
+	}
 }
 
-func serveTaskSource(server net.Conn, kind string) error {
+func serveSourceContext(server net.Conn, kind string) error {
 	decoder, encoder := json.NewDecoder(server), json.NewEncoder(server)
-	methods := []string{"mcpServer/resource/read"}
+	methods := []string{"thread/start", "mcpServer/resource/read"}
 	if kind == "Tool" {
 		methods = []string{"thread/start", "mcpServerStatus/list", "mcpServer/tool/call"}
 	}
+	payload := json.RawMessage(`{"data":{"messages":[{"id":"42","subject":"Schedule","snippet":"Can you confirm Tuesday?","url":"https://example.org/messages/42"},{"id":"43","subject":"Product newsletter"}]}}`)
 	for _, want := range methods {
 		var request struct {
 			Method string
@@ -64,32 +72,25 @@ func serveTaskSource(server net.Conn, kind string) error {
 		if request.Method != want {
 			return fmt.Errorf("received %s, want %s", request.Method, want)
 		}
-		taskData := json.RawMessage(`{"data":{"groups":[{"cards":[
-			{"number":42,"display":{"label":"Sample task"},"dueAt":"2026-12-02T00:00:00Z","link":"https://example.org/tasks/42"},
-			{"number":43,"display":{"label":"Done"},"progress":"closed"}
-		]},{"isFinal":true,"cards":[{"number":44,"display":{"label":"Final column"}}]}]}}`)
 		var data any
 		switch want {
 		case "thread/start":
 			if !request.Params.Ephemeral {
-				return fmt.Errorf("task lookup created a persistent thread")
+				return fmt.Errorf("source lookup created a persistent thread")
 			}
 			data = json.RawMessage(`{"thread":{"id":"lookup"}}`)
 		case "mcpServerStatus/list":
-			data = json.RawMessage(`{"data":[{"name":"tasks","tools":{
-				"list_tasks":{"annotations":{"readOnlyHint":true}},
-				"delete_task":{"annotations":{"readOnlyHint":true,"destructiveHint":true}}
-			}}]}`)
+			data = json.RawMessage(`{"data":[{"name":"mail","tools":{"search_messages":{"annotations":{"readOnlyHint":true}},"send_mail":{"annotations":{"destructiveHint":true}}}}]}`)
 		case "mcpServer/tool/call":
-			if request.Params.Tool != "list_tasks" || request.Params.Server != "tasks" || !request.Params.Arguments["mine"] {
+			if request.Params.Tool != "search_messages" || request.Params.Server != "mail" || !request.Params.Arguments["unread"] {
 				return fmt.Errorf("unexpected tool call: %+v", request.Params)
 			}
-			data = map[string]any{"structuredContent": taskData}
+			data = map[string]any{"structuredContent": payload}
 		case "mcpServer/resource/read":
-			if request.Params.Server != "tasks" || request.Params.URI != "tasks://assigned" {
+			if request.Params.Server != "mail" || request.Params.URI != "mail://inbox" {
 				return fmt.Errorf("unexpected resource read: %+v", request.Params)
 			}
-			data = map[string]any{"contents": []map[string]string{{"text": string(taskData)}}}
+			data = map[string]any{"contents": []map[string]string{{"text": string(payload)}}}
 		}
 		if err := encoder.Encode(map[string]any{"id": request.ID, "result": data}); err != nil {
 			return err
@@ -98,82 +99,124 @@ func serveTaskSource(server net.Conn, kind string) error {
 	return nil
 }
 
-func TestConnectedTasksRefreshAndStayInTheirOriginalJournal(t *testing.T) {
-	h := dailyHarness(t, nil)
-	h.tt.SetSize(1200, 960)
-	s := h.a.daily
-	s.discoveryAttempted = true
-	s.sourceServers = []string{"tasks"}
-	s.inspectTaskServer = func(context.Context, string) (mcpTaskOptions, error) {
-		return mcpTaskOptions{Resources: []string{"tasks://mine"}}, nil
-	}
-	s.readTaskSource = func(_ context.Context, source mcpTaskSource, day string) ([]sourceTask, error) {
-		if source.Server != "tasks" || source.Target != "tasks://mine" {
-			return nil, fmt.Errorf("wrong source: %+v", source)
+func TestSourceProposalRequiresRealEvidenceAndKeepsExternalActionInReview(t *testing.T) {
+	items := []sourceContextItem{{ID: "one", Excerpt: "Can you confirm Tuesday?"}}
+	for _, bad := range []string{`{}`, `{"proposals":[{"id":"invented","title":"Reply to Morgan","why":"Morgan asked about Tuesday","prepare":"Draft a reply"}]}`} {
+		if _, err := decodeSourceProposals(bad, items); err == nil {
+			t.Fatalf("accepted %s", bad)
 		}
-		return []sourceTask{{ID: "mcp:tasks:tasks://mine:1", Title: "Sample connected task", Captured: day, Status: "open", Connected: true}}, nil
+	}
+	got, err := decodeSourceProposals(`{"proposals":[{"id":"one","title":"Send a reply to Morgan","why":"Morgan asked about Tuesday","prepare":"Send an email"}]}`, items)
+	if err != nil || len(got) != 1 || got[0].Prepare != "" || got[0].Question == "" {
+		t.Fatalf("external action leaked into preparation: %+v, %v", got, err)
+	}
+}
+
+func TestGroveTurnsSourceContextIntoTodayProposals(t *testing.T) {
+	h := dailyHarness(t, nil)
+	h.tt.SetSize(1200, 1100)
+	s := h.a.daily
+	items := []sourceContextItem{
+		{ID: "msg1", Excerpt: "Morgan asked if you can confirm Tuesday.", URL: "https://example.org/mail/1"},
+		{ID: "msg2", Excerpt: "Monthly newsletter; no reply needed."},
+	}
+	s.inspectTaskServer = func(_ context.Context, conn mcpTaskSource) (mcpTaskOptions, error) {
+		if conn.Server != "my-mail" || conn.Endpoint != "https://example.org/mcp" {
+			return mcpTaskOptions{}, fmt.Errorf("unexpected connection")
+		}
+		return mcpTaskOptions{Resources: []string{"mail://inbox"}}, nil
+	}
+	s.readTaskSource = func(context.Context, mcpTaskSource) ([]sourceContextItem, error) { return items, nil }
+	s.reviewSource = func(_ context.Context, source mcpTaskSource, pending []sourceContextItem) ([]sourceProposal, error) {
+		if len(pending) != 2 || source.Purpose != "Surface emails that need my reply" {
+			return nil, fmt.Errorf("missing review context")
+		}
+		return []sourceProposal{{ID: "msg1", Title: "Reply to Morgan about Tuesday", Why: "Morgan asked for confirmation", Prepare: "Draft a short reply", Question: "Does Tuesday work for you?"}}, nil
 	}
 	h.openSettings()
 	h.click("Sources")
 	h.tt.Frame()
-	h.click("tasks")
+	h.click("Add MCP source")
+	h.tt.Advance(150 * time.Millisecond)
+	fillSourceField(h, "Connection name", "my-mail")
+	fillSourceField(h, "MCP server URL", "https://example.org/mcp")
+	h.click("Discover context")
 	h.tt.Frame()
 	if ch := s.discoveryResult; ch != nil {
 		select {
 		case result := <-ch:
 			ch <- result
 		case <-time.After(5 * time.Second):
-			t.Fatal("no source discovery result")
+			t.Fatal("no discovery result")
 		}
 	}
-	h.tt.Advance(100 * time.Millisecond)
-	h.click("tasks://mine")
-	h.tt.Frame()
-	h.click("Check tasks")
+	h.tt.Advance(150 * time.Millisecond)
+	fillSourceField(h, "What should become an action item?", "Surface emails that need my reply")
+	h.click("Check context")
 	h.tt.Frame()
 	if ch := s.draftCheckResult; ch != nil {
 		select {
 		case result := <-ch:
 			ch <- result
 		case <-time.After(5 * time.Second):
-			t.Fatal("no draft check result")
+			t.Fatal("no preview result")
 		}
 	}
-	h.tt.Advance(100 * time.Millisecond)
-	h.shown("Found 1 open task")
+	h.tt.Advance(150 * time.Millisecond)
+	h.shown("Read 2 source items")
 	if len(s.Sources) != 0 || len(s.items) != 0 {
-		t.Fatal("checking a source imported tasks before Connect")
+		t.Fatal("checking context created tasks or connected a source")
 	}
-	h.click("Connect source")
+	h.click("Connect and review")
 	h.tt.Frame()
 	if ch := s.sourceResult; ch != nil {
 		select {
-		case snapshot := <-ch:
-			ch <- snapshot
+		case result := <-ch:
+			ch <- result
 		case <-time.After(5 * time.Second):
-			t.Fatal("no connected task snapshot returned")
+			t.Fatal("no review result")
 		}
 	}
-	h.tt.Advance(100 * time.Millisecond)
-	id := importedID("mcp:tasks:tasks://mine:1")
-	p, b := h.a.g.block(id)
-	if b == nil || p.date() != todayDaily || !s.activeSourceTasks()[id] || len(s.Sources) != 1 {
-		t.Fatal("source snapshot did not reach the journal")
+	h.tt.Advance(150 * time.Millisecond)
+	if len(s.Sources) != 1 || len(s.items) != 1 {
+		t.Fatalf("connected sources %d, tasks %d, error %s", len(s.Sources), len(s.items), s.sourceError)
+	}
+	source := s.Sources[0]
+	id := importedID("source-proposal:" + source.recordKey() + ":msg1")
+	page, block := h.a.g.block(id)
+	parent := dailyParent(page)
+	if block == nil || parent == nil || len(parent.Children) != 1 || parent.Children[0] != block {
+		t.Fatal("proposal is outside Today’s Action Item outline")
+	}
+	var notes []string
+	for _, child := range block.Children {
+		notes = append(notes, child.Content)
+	}
+	if text := strings.Join(notes, "\n"); !strings.Contains(text, "Agent can prepare: Draft a short reply") ||
+		!strings.Contains(text, "Needs your feedback: Does Tuesday work for you?") || !strings.Contains(text, "Source: https://example.org/mail/1") {
+		t.Fatalf("proposal did not retain its source and plan: %s", text)
+	}
+	if unseen := pendingSourceContext(items, s.ReviewedContext[source.key()]); len(unseen) != 0 {
+		t.Fatal("repeated source review would duplicate unchanged context")
 	}
 	h.a.refreshDaily("2026-12-02")
 	if len(s.items) != 1 || s.items[0].ID != id {
-		t.Fatal("open task should carry to the next day")
+		t.Fatal("proposal disappeared from Today while it was still open")
 	}
-	h.a.acceptTaskSource("2026-12-02", []taskSourceResult{{source: s.Sources[0], err: fmt.Errorf("temporarily unavailable")}})
-	if !s.activeSourceTasks()[id] {
-		t.Fatal("failed refresh cleared the last successful snapshot")
-	}
-	h.a.acceptTaskSource("2026-12-02", []taskSourceResult{{source: s.Sources[0]}})
+	h.a.removeTaskSource(source)
 	h.a.refreshDaily("2026-12-02")
-	if len(s.items) != 0 {
-		t.Fatal("task still carried after the source stopped returning it")
+	if len(s.items) != 1 {
+		t.Fatal("disconnect removed an accepted local outline task")
 	}
-	if _, b := h.a.g.block(id); b == nil {
-		t.Fatal("the original task was removed")
+}
+
+func fillSourceField(h *harness, label, value string) {
+	h.t.Helper()
+	field, ok := h.tt.AccessByRole(ui.RoleTextField, label)
+	if !ok {
+		h.t.Fatalf("missing field %q", label)
 	}
+	h.tt.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	h.tt.Type(value)
+	h.tt.Frame()
 }

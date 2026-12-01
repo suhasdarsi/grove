@@ -615,9 +615,10 @@ func codeSegments(runs []run) []segment {
 var hiddenProps = map[string]bool{
 	"id": true, "collapsed": true, "heading": true, "background-color": true,
 	"created-at": true, "updated-at": true, "custom-id": true,
-	"supertag-template": true,
-	"grove-kaneo":       true,
-	"grove-mcp-task":    true,
+	"supertag-template":     true,
+	"grove-kaneo":           true,
+	"grove-mcp-task":        true,
+	"grove-source-proposal": true,
 }
 
 // shownProps is the indexes of b's properties shown under it: all but

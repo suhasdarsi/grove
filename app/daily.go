@@ -25,20 +25,22 @@ const (
 )
 
 type sourceTask struct {
-	ID        string
-	Title     string
-	Captured  string
-	Due       string
-	URL       string
-	Status    string
-	Connected bool
+	ID         string
+	Title      string
+	Captured   string
+	Due        string
+	URL        string
+	Status     string
+	Connected  bool
+	Proposal   *sourceProposal
+	SourceName string
 }
 
 type dailyTask struct {
-	ID, Title, Due, Urgency string
-	Imported, Planned       bool
-	Group, Plan             string
-	Hash                    string
+	ID, Title, Due, Urgency           string
+	Imported, Planned, SourceProposal bool
+	Group, Plan                       string
+	Hash                              string
 }
 
 type dailyRecord struct {
@@ -53,15 +55,16 @@ type dailyRecord struct {
 type dailyJob struct {
 	Delivered, Acknowledged                      bool
 	ID, Parent, Child, Input, State, Text, Error string
-	Planning, ReviewRequired                     bool
+	Planning, ReviewRequired, SourceReview       bool
 }
 
 type dailyDisk struct {
-	Sources     []mcpTaskSource
-	MCPTaskIDs  map[string][]string
-	PlanPending *planBatch
-	Imported    map[string]bool
-	Records     map[string]*dailyRecord
+	Sources         []mcpTaskSource
+	MCPTaskIDs      map[string][]string
+	ReviewedContext map[string][]sourceReceipt
+	PlanPending     *planBatch
+	Imported        map[string]bool
+	Records         map[string]*dailyRecord
 }
 
 type dailyState struct {
@@ -69,43 +72,48 @@ type dailyState struct {
 	login   chan error
 	recover bool
 	dailyDisk
-	path               string
-	today              string
-	gen                int
-	force              bool
-	items              []dailyTask
-	sourceError        string
-	sourceDraft        mcpTaskSource
-	sourceServers      []string
-	sourceOptions      mcpTaskOptions
-	discoveryAttempted bool
-	discoveryError     string
-	discoveryCancel    context.CancelFunc
-	discoveryResult    chan taskSourceDiscovery
-	serverStates       map[string]string
-	draftCheckCancel   context.CancelFunc
-	draftCheckResult   chan taskSourceResult
-	sourcePreview      *taskSourceResult
-	agentStatus        string
-	agentStatusResult  chan string
-	listTaskServers    func(context.Context) ([]string, error)
-	inspectTaskServer  func(context.Context, string) (mcpTaskOptions, error)
-	sourceNext         time.Time
-	sourceCancel       context.CancelFunc
-	sourceResult       chan []taskSourceResult
-	readTaskSource     func(context.Context, mcpTaskSource, string) ([]sourceTask, error)
-	active             string
-	cancel             context.CancelFunc
-	finished           chan codexResult
-	buildBridge        func() (*codexBridge, error)
-	planning           chan codexResult
-	cancelPlanning     context.CancelFunc
-	input              dailyInput
-	queue              []dailySubmission
+	path              string
+	today             string
+	gen               int
+	force             bool
+	items             []dailyTask
+	sourceError       string
+	sourceSummary     string
+	sourceDraft       mcpTaskSource
+	sourceOptions     mcpTaskOptions
+	discoveryError    string
+	discoveryCancel   context.CancelFunc
+	discoveryResult   chan taskSourceDiscovery
+	draftCheckCancel  context.CancelFunc
+	draftCheckResult  chan taskSourceResult
+	sourcePreview     *taskSourceResult
+	agentStatus       string
+	agentStatusResult chan string
+	inspectTaskServer func(context.Context, mcpTaskSource) (mcpTaskOptions, error)
+	sourceNext        time.Time
+	sourceCancel      context.CancelFunc
+	sourceResult      chan []taskSourceResult
+	readTaskSource    func(context.Context, mcpTaskSource) ([]sourceContextItem, error)
+	reviewSource      func(context.Context, mcpTaskSource, []sourceContextItem) ([]sourceProposal, error)
+	sourceSetup       bool
+	sourceEditingKey  string
+	sourceDiscovered  mcpTaskSource
+	sourceInitial     *taskSourceResult
+	sourceTransport   string
+	sourceOAuth       chan sourceOAuthEvent
+	sourceOAuthCancel context.CancelFunc
+	active            string
+	cancel            context.CancelFunc
+	finished          chan codexResult
+	buildBridge       func() (*codexBridge, error)
+	planning          chan codexResult
+	cancelPlanning    context.CancelFunc
+	input             dailyInput
+	queue             []dailySubmission
 }
 
 func newDaily(dir string) *dailyState {
-	s := &dailyState{gen: -1, readTaskSource: listMCPTasks, listTaskServers: listTaskServers, inspectTaskServer: inspectTaskMCP}
+	s := &dailyState{gen: -1, readTaskSource: listMCPContext, inspectTaskServer: inspectTaskMCP}
 	if settings := settingsPath(); settings != "" {
 		root := filepath.Join(filepath.Dir(settings), "daily")
 		if canonical, err := filepath.EvalSymlinks(dir); err == nil {
@@ -126,6 +134,9 @@ func newDaily(dir string) *dailyState {
 	if s.MCPTaskIDs == nil {
 		s.MCPTaskIDs = map[string][]string{}
 	}
+	if s.ReviewedContext == nil {
+		s.ReviewedContext = map[string][]sourceReceipt{}
+	}
 	if s.Imported == nil {
 		s.Imported = map[string]bool{}
 	}
@@ -134,6 +145,9 @@ func newDaily(dir string) *dailyState {
 	}
 	s.buildBridge = func() (*codexBridge, error) {
 		return localCodex(filepath.Join(filepath.Dir(settingsPath()), "codex"))
+	}
+	s.reviewSource = func(ctx context.Context, source mcpTaskSource, items []sourceContextItem) ([]sourceProposal, error) {
+		return reviewSource(ctx, s.buildBridge, s.checkpoint(newUUID()), source, items)
 	}
 	return s
 }
@@ -303,7 +317,7 @@ func taskContext(b *core.Block) string {
 		}
 		fmt.Fprintf(&out, "%s- %s\n", strings.Repeat("  ", depth), b.Content)
 		for _, kv := range b.Properties {
-			if kv[0] != "id" && kv[0] != "collapsed" && kv[0] != "grove-source-id" && kv[0] != "grove-kaneo" && kv[0] != "grove-mcp-task" {
+			if kv[0] != "id" && kv[0] != "collapsed" && kv[0] != "grove-source-id" && kv[0] != "grove-kaneo" && kv[0] != "grove-mcp-task" && kv[0] != "grove-source-proposal" {
 				fmt.Fprintf(&out, "  %s:: %s\n", kv[0], kv[1])
 			}
 		}
@@ -373,13 +387,32 @@ func (a *app) importDaily(day string, items []sourceTask) {
 		if it.Connected {
 			props = append(props, [2]string{"grove-mcp-task", "true"})
 		}
-		b := core.AppendBlock(p.doc, nil, addActionSupertag("TODO "+strings.Join(strings.Fields(it.Title), " ")), props...)
+		var parent *core.Block
+		if it.Proposal != nil {
+			parent = dailyParent(p)
+			if parent == nil {
+				parent = core.AppendBlock(p.doc, nil, dailyParentLink, [2]string{"id", importedID("action-item-parent:" + it.Captured)})
+			}
+			props = append(props, [2]string{"grove-source-proposal", "true"})
+		}
+		b := core.AppendBlock(p.doc, parent, addActionSupertag("TODO "+strings.Join(strings.Fields(it.Title), " ")), props...)
 		core.AppendBlock(p.doc, b, taskCaptured+it.Captured)
 		if it.Due != "" {
 			core.AppendBlock(p.doc, b, taskDue+it.Due)
 		}
 		if it.URL != "" {
 			core.AppendBlock(p.doc, b, taskSource+it.URL)
+		} else if it.SourceName != "" {
+			core.AppendBlock(p.doc, b, taskSource+it.SourceName)
+		}
+		if proposal := it.Proposal; proposal != nil {
+			core.AppendBlock(p.doc, b, "Why it matters: "+proposal.Why)
+			if proposal.Prepare != "" {
+				core.AppendBlock(p.doc, b, "Agent can prepare: "+proposal.Prepare)
+			}
+			if proposal.Question != "" {
+				core.AppendBlock(p.doc, b, "Needs your feedback: "+proposal.Question)
+			}
 		}
 		a.dailyEdit(p)
 		if err := a.dailySave(p); err != nil {
@@ -418,7 +451,12 @@ func (a *app) refreshDaily(day string) {
 			if convertImportedTaskFields(p.doc, b) {
 				changed = true
 			}
-			if property(b, "grove-mcp-task") == "true" || property(b, "grove-kaneo") == "true" {
+			proposed := property(b, "grove-source-proposal") == "true"
+			if proposed {
+				if !taskOpen(b) {
+					return
+				}
+			} else if property(b, "grove-mcp-task") == "true" || property(b, "grove-kaneo") == "true" {
 				if !activeSourceTasks[b.ID] || !taskOpen(b) {
 					return
 				}
@@ -444,7 +482,7 @@ func (a *app) refreshDaily(day string) {
 			imported := s.Imported[id] || property(b, "grove-source-id") != ""
 			group, plan := classifyTask(title, imported)
 			hash := fmt.Sprintf("%x", sha256.Sum256([]byte(taskContext(b))))
-			task := dailyTask{ID: id, Title: title, Due: taskField(b, taskDue, "due"), Urgency: b.Priority, Imported: imported, Group: group, Plan: plan, Hash: hash}
+			task := dailyTask{ID: id, Title: title, Due: taskField(b, taskDue, "due"), Urgency: b.Priority, Imported: imported, SourceProposal: proposed, Group: group, Plan: plan, Hash: hash}
 			s.applyPlan(&task)
 			s.items = append(s.items, task)
 		})
@@ -527,6 +565,9 @@ func (s *dailyState) record(id string) *dailyRecord {
 func (s *dailyState) suggestions() []dailyTask {
 	var out []dailyTask
 	for _, task := range s.items {
+		if task.SourceProposal {
+			continue
+		}
 		r := s.Records[task.ID]
 		if r != nil && (r.Dismissed == task.Hash || r.Started == task.Hash || r.Job != nil && (r.Job.State == "Running" || r.Job.State == "Needs your review")) {
 			continue

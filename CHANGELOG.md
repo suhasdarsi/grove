@@ -4,6 +4,12 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- Add MCP sources by URL, local command, or existing connection name.
+- Review source context with Codex and create editable action items with
+  a reason, preparation options, and questions for the user.
+
 ## [0.4.0] - 2026-12-01
 
 ### Added

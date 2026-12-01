@@ -2,28 +2,39 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 )
 
 type mcpTaskSource struct {
-	Server, Kind, Target, Arguments, Path       string
-	IDKey, TitleKey, StatusKey, DueKey, LinkKey string
+	Server, Kind, Target, Arguments                   string
+	Endpoint, Command, CommandArgs, TokenEnv, Purpose string
 }
 
-func (s mcpTaskSource) label() string { return s.Server + " · " + s.Target }
+func (s mcpTaskSource) label() string { return s.Server }
+
+func (s mcpTaskSource) recordKey() string {
+	raw, _ := json.Marshal([]string{s.Server, s.Endpoint, s.Command, s.CommandArgs, s.TokenEnv, s.Kind, s.Target, s.Arguments})
+	return importedID("mcp-source:" + string(raw))
+}
 
 func (s mcpTaskSource) key() string {
-	// Targets and arguments identify independently refreshable views.
-	raw, _ := json.Marshal(s)
-	return importedID("mcp-source:" + string(raw))
+	return importedID(s.recordKey() + "\x00" + s.Purpose)
+}
+
+type sourceContextItem struct {
+	ID      string `json:"id"`
+	Excerpt string `json:"excerpt"`
+	URL     string `json:"-"`
 }
 
 type mcpTaskOptions struct {
@@ -37,27 +48,6 @@ type mcpTaskServer struct {
 	Enabled bool
 }
 
-func listTaskServers(ctx context.Context) ([]string, error) {
-	exe := codexExecutable()
-	if exe == "" {
-		return nil, errors.New("Install Codex to use MCP connections.")
-	}
-	work, err := os.MkdirTemp("", "grove-mcp-list-")
-	if err != nil {
-		return nil, errors.New("Could not open a temporary connection workspace.")
-	}
-	defer os.RemoveAll(work)
-	configured, err := configuredTaskServers(ctx, exe, work)
-	var names []string
-	for _, server := range configured {
-		if server.Enabled {
-			names = append(names, server.Name)
-		}
-	}
-	slices.Sort(names)
-	return names, err
-}
-
 func configuredTaskServers(ctx context.Context, exe, work string) ([]mcpTaskServer, error) {
 	cmd := exec.CommandContext(ctx, exe, "mcp", "list", "--json")
 	cmd.Dir = work
@@ -69,7 +59,7 @@ func configuredTaskServers(ctx context.Context, exe, work string) ([]mcpTaskServ
 	return servers, nil
 }
 
-func withTaskMCP(ctx context.Context, server string, workFn func(*codexRPC, string) error) error {
+func withTaskMCP(ctx context.Context, source mcpTaskSource, workFn func(*codexRPC, string) error) error {
 	exe := codexExecutable()
 	if exe == "" {
 		return errors.New("Install Codex to use MCP connections.")
@@ -79,28 +69,53 @@ func withTaskMCP(ctx context.Context, server string, workFn func(*codexRPC, stri
 		return errors.New("Could not open a temporary connection workspace.")
 	}
 	defer os.RemoveAll(work)
-	configured, err := configuredTaskServers(ctx, exe, work)
-	if err != nil {
-		return err
-	}
 	args := []string{"app-server", "--stdio", "-c", `features.apps=false`, "-c", `features.plugins=false`,
 		"-c", `approval_policy="never"`, "-c", `sandbox_mode="read-only"`}
-	enabled := false
-	for _, connection := range configured {
-		if connection.Name == server {
-			enabled = connection.Enabled
-		} else if connection.Enabled {
-			if !taskSourceID(connection.Name) {
-				return errors.New("Could not isolate this connection from other Codex connections.")
-			}
-			args = append(args, "-c", "mcp_servers."+connection.Name+".enabled=false")
+	var home string
+	if source.Endpoint != "" || source.Command != "" {
+		config := settingsPath()
+		if config == "" {
+			return errors.New("Grove’s connection storage is unavailable.")
 		}
-	}
-	if !enabled {
-		return errors.New("Enable this MCP server in Codex before connecting it.")
+		namespace := importedID("source-connection:" + source.Server + "\x00" + source.Endpoint + "\x00" + source.Command + "\x00" + source.CommandArgs + "\x00" + source.TokenEnv)
+		home = filepath.Join(filepath.Dir(config), "connections", namespace)
+		if err := os.MkdirAll(home, 0o700); err != nil {
+			return errors.New("Could not open connection storage.")
+		}
+		prefix := "mcp_servers." + source.Server + "."
+		if source.Endpoint != "" {
+			args = append(args, "-c", prefix+"url="+tomlSourceString(source.Endpoint))
+			if source.TokenEnv != "" {
+				args = append(args, "-c", prefix+"bearer_token_env_var="+tomlSourceString(source.TokenEnv))
+			}
+		} else {
+			args = append(args, "-c", prefix+"command="+tomlSourceString(source.Command), "-c", prefix+"args="+source.CommandArgs)
+		}
+	} else {
+		configured, err := configuredTaskServers(ctx, exe, work)
+		if err != nil {
+			return err
+		}
+		enabled := false
+		for _, connection := range configured {
+			if connection.Name == source.Server {
+				enabled = connection.Enabled
+			} else if connection.Enabled {
+				if !taskSourceID(connection.Name) {
+					return errors.New("Could not isolate this connection from other Codex connections.")
+				}
+				args = append(args, "-c", "mcp_servers."+connection.Name+".enabled=false")
+			}
+		}
+		if !enabled {
+			return errors.New("Enable this MCP server in Codex or enter its connection details in Grove.")
+		}
 	}
 	cmd := exec.CommandContext(ctx, exe, args...)
 	cmd.Dir = work
+	if home != "" {
+		cmd.Env = append(os.Environ(), "CODEX_HOME="+home)
+	}
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return errors.New("Could not start the MCP connection.")
@@ -125,9 +140,13 @@ func withTaskMCP(ctx context.Context, server string, workFn func(*codexRPC, stri
 	return err
 }
 
-func inspectTaskMCP(ctx context.Context, server string) (options mcpTaskOptions, err error) {
-	err = withTaskMCP(ctx, server, func(r *codexRPC, _ string) error {
-		options, err = readTaskMCPOptions(r, server, "")
+func inspectTaskMCP(ctx context.Context, source mcpTaskSource) (options mcpTaskOptions, err error) {
+	err = withTaskMCP(ctx, source, func(r *codexRPC, work string) error {
+		thread, err := startMCPSourceThread(r, work)
+		if err != nil {
+			return err
+		}
+		options, err = readTaskMCPOptions(r, source.Server, thread)
 		return err
 	})
 	return options, err
@@ -136,8 +155,8 @@ func inspectTaskMCP(ctx context.Context, server string) (options mcpTaskOptions,
 func readTaskMCPOptions(r *codexRPC, server, thread string) (mcpTaskOptions, error) {
 	var response struct {
 		Data []struct {
-			Name, AuthStatus string
-			Tools            map[string]struct {
+			Name, AuthStatus, RuntimeStatus string
+			Tools                           map[string]struct {
 				Annotations struct{ ReadOnlyHint, DestructiveHint bool }
 			}
 			Resources []struct{ URI string }
@@ -155,6 +174,9 @@ func readTaskMCPOptions(r *codexRPC, server, thread string) (mcpTaskOptions, err
 			continue
 		}
 		options := mcpTaskOptions{AuthStatus: entry.AuthStatus}
+		if entry.RuntimeStatus == "failed" && entry.AuthStatus != "notLoggedIn" {
+			return options, errors.New("The MCP server could not start. Check its connection details and sign-in.")
+		}
 		for name, tool := range entry.Tools {
 			if tool.Annotations.ReadOnlyHint && !tool.Annotations.DestructiveHint {
 				options.Tools = append(options.Tools, name)
@@ -172,40 +194,32 @@ func readTaskMCPOptions(r *codexRPC, server, thread string) (mcpTaskOptions, err
 	return mcpTaskOptions{}, errors.New("The MCP server did not respond to discovery.")
 }
 
-func listMCPTasks(ctx context.Context, source mcpTaskSource, day string) (items []sourceTask, err error) {
-	err = withTaskMCP(ctx, source.Server, func(r *codexRPC, work string) error {
-		items, err = readMCPTasks(r, work, source, day)
+func listMCPContext(ctx context.Context, source mcpTaskSource) (items []sourceContextItem, err error) {
+	err = withTaskMCP(ctx, source, func(r *codexRPC, work string) error {
+		items, err = readMCPContext(r, work, source)
 		return err
 	})
 	return items, err
 }
 
-func readMCPTasks(r *codexRPC, work string, source mcpTaskSource, day string) ([]sourceTask, error) {
+func readMCPContext(r *codexRPC, work string, source mcpTaskSource) ([]sourceContextItem, error) {
+	thread, err := startMCPSourceThread(r, work)
+	if err != nil {
+		return nil, err
+	}
 	if source.Kind == "Resource" {
 		var response struct{ Contents []struct{ Text string } }
-		params := map[string]any{"server": source.Server, "uri": source.Target}
+		params := map[string]any{"server": source.Server, "uri": source.Target, "threadId": thread}
 		if err := r.call("mcpServer/resource/read", params, &response); err != nil {
-			return nil, errors.New("Could not read the MCP resource. Check its URL and sign-in in Codex.")
+			return nil, errors.New("Could not read the MCP resource. Check its address and sign-in.")
 		}
-		var result []sourceTask
+		var items []sourceContextItem
 		for _, content := range response.Contents {
-			items, err := decodeMCPTasks([]byte(content.Text), source, day)
-			if err != nil {
-				return nil, err
-			}
-			result = append(result, items...)
+			items = append(items, decodeMCPContext(content.Text)...)
 		}
-		if len(response.Contents) == 0 {
-			return nil, errors.New("The MCP resource returned no data.")
-		}
-		return result, nil
+		return boundedSourceContext(items), nil
 	}
-	var thread struct{ Thread struct{ ID string } }
-	params := map[string]any{"cwd": work, "ephemeral": true, "sandbox": "read-only", "approvalPolicy": "never"}
-	if r.call("thread/start", params, &thread) != nil || thread.Thread.ID == "" {
-		return nil, errors.New("Could not open the MCP connection in Codex.")
-	}
-	options, err := readTaskMCPOptions(r, source.Server, thread.Thread.ID)
+	options, err := readTaskMCPOptions(r, source.Server, thread)
 	if err != nil {
 		return nil, err
 	}
@@ -224,128 +238,94 @@ func readMCPTasks(r *codexRPC, work string, source mcpTaskSource, day string) ([
 		StructuredContent json.RawMessage
 		Content           []struct{ Type, Text string }
 	}
-	params = map[string]any{"threadId": thread.Thread.ID, "server": source.Server, "tool": source.Target, "arguments": arguments}
+	params := map[string]any{"threadId": thread, "server": source.Server, "tool": source.Target, "arguments": arguments}
 	if r.call("mcpServer/tool/call", params, &result) != nil || result.IsError {
-		return nil, errors.New("Could not read tasks from the MCP tool. Check its arguments and sign-in in Codex.")
+		return nil, errors.New("Could not read context from the MCP tool. Check its arguments and sign-in.")
 	}
 	if len(result.StructuredContent) > 0 && string(result.StructuredContent) != "null" {
-		return decodeMCPTasks(result.StructuredContent, source, day)
+		return boundedSourceContext(decodeMCPContext(string(result.StructuredContent))), nil
 	}
-	var items []sourceTask
-	found := false
+	var items []sourceContextItem
 	for _, content := range result.Content {
-		if content.Type != "text" {
-			continue
+		if content.Type == "text" {
+			items = append(items, decodeMCPContext(content.Text)...)
 		}
-		part, err := decodeMCPTasks([]byte(content.Text), source, day)
-		if err != nil {
-			return nil, err
-		}
-		found = true
-		items = append(items, part...)
 	}
-	if !found {
-		return nil, errors.New("The MCP tool returned no JSON task data.")
-	}
-	return items, nil
+	return boundedSourceContext(items), nil
 }
 
-func decodeMCPTasks(raw []byte, source mcpTaskSource, day string) ([]sourceTask, error) {
+func startMCPSourceThread(r *codexRPC, work string) (string, error) {
+	var thread struct{ Thread struct{ ID string } }
+	params := map[string]any{"cwd": work, "ephemeral": true, "sandbox": "read-only", "approvalPolicy": "never"}
+	if r.call("thread/start", params, &thread) != nil || thread.Thread.ID == "" {
+		return "", errors.New("Could not open the MCP connection in Codex.")
+	}
+	return thread.Thread.ID, nil
+}
+
+func decodeMCPContext(raw string) []sourceContextItem {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "null" {
+		return nil
+	}
 	var root any
-	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder := json.NewDecoder(strings.NewReader(raw))
 	decoder.UseNumber()
-	if decoder.Decode(&root) != nil || !json.Valid(raw) {
-		return nil, errors.New("The MCP source did not return JSON. Choose a task source that returns structured data.")
+	if !json.Valid([]byte(raw)) || decoder.Decode(&root) != nil {
+		return []sourceContextItem{makeSourceContext("", raw, "")}
 	}
-	rows, ok := mcpTaskRows(root, source.Path)
+	rows, ok := contextRows(root)
 	if !ok {
-		return nil, errors.New("The task list was not found. Check the task list path.")
+		rows = []any{root}
 	}
-	var out []sourceTask
-	for _, row := range rows {
-		object, ok := row.(map[string]any)
-		if !ok {
-			return nil, errors.New("The task list must contain task objects.")
-		}
-		if closedMCPTask(object, source.StatusKey) {
+	items := make([]sourceContextItem, 0, min(20, len(rows)))
+	for _, row := range rows[:min(20, len(rows))] {
+		if row == nil {
 			continue
 		}
-		id := taskString(object, source.IDKey, "id", "taskId", "key", "number", "identifier")
-		title := taskString(object, source.TitleKey, "title", "summary", "name", "content")
-		if id == "" || strings.TrimSpace(title) == "" {
-			return nil, errors.New("A task is missing its ID or title. Check the field mapping.")
+		if text, ok := row.(string); ok {
+			if strings.TrimSpace(text) != "" {
+				items = append(items, makeSourceContext("", text, ""))
+			}
+			continue
 		}
-		item := sourceTask{ID: "mcp:" + source.Server + ":" + source.Target + ":" + id, Title: title, Captured: day, Status: "open", Connected: true}
-		due := taskString(object, source.DueKey, "due", "dueDate", "due_date", "dueAt", "due_on")
-		if due = due[:min(len(due), len(dayLayout))]; validDate(due) {
-			item.Due = due
-		}
-		link := taskString(object, source.LinkKey, "url", "webUrl", "html_url", "permalink")
-		if u, err := url.Parse(link); err == nil && u.Host != "" && u.User == nil && (u.Scheme == "https" || u.Scheme == "http") {
-			item.URL = link
-		}
-		out = append(out, item)
-	}
-	return out, nil
-}
-
-func mcpTaskRows(root any, path string) ([]any, bool) {
-	if path == "" {
-		if rows, ok := root.([]any); ok {
-			return rows, true
-		}
-		object, _ := root.(map[string]any)
-		for _, key := range []string{"tasks", "items", "issues", "results", "data"} {
-			if data, ok := object[key]; ok {
-				if rows, ok := mcpTaskRows(data, ""); ok {
-					return rows, true
-				}
+		fields, _ := row.(map[string]any)
+		id := sourceString(fields, "id", "messageId", "threadId", "key", "identifier", "uri")
+		link := sourceString(fields, "url", "webUrl", "html_url", "permalink")
+		raw, _ := json.Marshal(row)
+		var useful []string
+		for _, key := range []string{"subject", "title", "from", "sender", "snippet", "body", "text", "description", "content", "summary"} {
+			if value := sourceString(fields, key); value != "" {
+				useful = append(useful, key+": "+trimRunes(value, 500))
 			}
 		}
-		return nil, false
-	}
-	head, tail, _ := strings.Cut(path, ".")
-	if head == "*" {
-		array, ok := root.([]any)
-		if !ok {
-			return nil, false
+		excerpt := string(raw)
+		if len(useful) > 0 {
+			excerpt = strings.Join(useful, "\n") + "\nRecord: " + trimRunes(excerpt, 500)
 		}
-		var out []any
-		var matched bool
-		for _, branch := range array {
-			if final, _ := taskValue(branch, "isFinal").(bool); final {
-				matched = true
-				continue
-			}
-			if rows, ok := mcpTaskRows(branch, tail); ok {
-				out = append(out, rows...)
-				matched = true
-			}
-		}
-		return out, matched || len(array) == 0
+		items = append(items, makeSourceContext(id, excerpt, link))
 	}
-	object, _ := root.(map[string]any)
-	next, ok := object[head]
-	if !ok {
-		return nil, false
-	}
-	return mcpTaskRows(next, tail)
+	return items
 }
 
-func taskValue(v any, key string) any {
-	for _, part := range strings.Split(key, ".") {
-		object, _ := v.(map[string]any)
-		v = object[part]
+func contextRows(root any) ([]any, bool) {
+	if rows, ok := root.([]any); ok {
+		return rows, true
 	}
-	return v
+	fields, _ := root.(map[string]any)
+	for _, key := range []string{"messages", "emails", "items", "issues", "records", "entries", "notifications", "tasks", "results", "data", "result", "content"} {
+		if value, exists := fields[key]; exists {
+			if rows, ok := contextRows(value); ok {
+				return rows, true
+			}
+		}
+	}
+	return nil, false
 }
 
-func taskString(row map[string]any, key string, defaults ...string) string {
-	if key != "" {
-		defaults = []string{key}
-	}
-	for _, field := range defaults {
-		switch value := taskValue(row, field).(type) {
+func sourceString(fields map[string]any, keys ...string) string {
+	for _, key := range keys {
+		switch value := fields[key].(type) {
 		case string:
 			if value != "" {
 				return value
@@ -357,27 +337,81 @@ func taskString(row map[string]any, key string, defaults ...string) string {
 	return ""
 }
 
-func closedMCPTask(row map[string]any, statusKey string) bool {
-	for _, key := range []string{"done", "completed", "isCompleted", "closed", "archived"} {
-		if done, _ := row[key].(bool); done {
-			return true
+func makeSourceContext(id, excerpt, link string) sourceContextItem {
+	if strings.TrimSpace(id) == "" {
+		id = excerpt
+	}
+	if u, err := url.Parse(link); err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		link = ""
+	}
+	return sourceContextItem{ID: fmt.Sprintf("%x", sha256.Sum256([]byte(id)))[:32], Excerpt: trimRunes(excerpt, 1300), URL: link}
+}
+
+func boundedSourceContext(items []sourceContextItem) []sourceContextItem {
+	var result []sourceContextItem
+	seen := map[string]bool{}
+	for _, item := range items {
+		if len(result) == 12 {
+			break
+		}
+		if !seen[item.ID] {
+			seen[item.ID] = true
+			result = append(result, item)
 		}
 	}
-	if done, _ := taskValue(row, statusKey).(bool); done {
-		return true
+	return result
+}
+
+func tomlSourceString(s string) string {
+	raw, _ := json.Marshal(s)
+	return string(raw)
+}
+
+func normalizeMCPConnection(source mcpTaskSource) (mcpTaskSource, error) {
+	source.Server, source.Endpoint, source.Command = strings.TrimSpace(source.Server), strings.TrimSpace(source.Endpoint), strings.TrimSpace(source.Command)
+	source.TokenEnv = strings.TrimSpace(source.TokenEnv)
+	if !taskSourceID(source.Server) {
+		return source, errors.New("Enter a connection name using letters, numbers, dashes or underscores.")
 	}
-	status := taskString(row, statusKey, "status", "state", "status.type", "status.name", "state.type", "state.name")
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "done", "completed", "closed", "resolved", "archived", "canceled", "cancelled":
-		return true
+	if source.Endpoint != "" && source.Command != "" {
+		return source, errors.New("Enter a remote URL or a local command.")
 	}
-	return false
+	if source.Endpoint != "" {
+		u, err := url.Parse(source.Endpoint)
+		if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") {
+			return source, errors.New("Enter a valid HTTP or HTTPS MCP server URL without credentials.")
+		}
+	}
+	if source.TokenEnv != "" && (source.Endpoint == "" || !taskSourceID(source.TokenEnv) || strings.Contains(source.TokenEnv, "-")) {
+		return source, errors.New("Enter the name of the remote server’s token environment variable, rather than the token.")
+	}
+	if source.Command != "" {
+		if strings.TrimSpace(source.CommandArgs) == "" {
+			source.CommandArgs = "[]"
+		}
+		var args []string
+		if json.Unmarshal([]byte(source.CommandArgs), &args) != nil || args == nil {
+			return source, errors.New("Local command arguments must be a JSON array of strings.")
+		}
+		raw, _ := json.Marshal(args)
+		source.CommandArgs = string(raw)
+	} else {
+		source.CommandArgs = ""
+	}
+	return source, nil
 }
 
 func normalizeTaskSource(source mcpTaskSource) (mcpTaskSource, error) {
-	source.Server, source.Target, source.Path = strings.TrimSpace(source.Server), strings.TrimSpace(source.Target), strings.TrimSpace(source.Path)
-	if source.Server == "" || source.Target == "" {
-		return source, errors.New("Choose an MCP server and a resource or tool.")
+	source, err := normalizeMCPConnection(source)
+	if err != nil {
+		return source, err
+	}
+	source.Target, source.Purpose = strings.TrimSpace(source.Target), strings.TrimSpace(source.Purpose)
+	if source.Target == "" {
+		return source, errors.New("Choose which resource or read-only tool will supply context.")
+	}
+	if len(source.Purpose) < 8 || len(source.Purpose) > 500 {
+		return source, errors.New("Describe what should become an action item in 8–500 characters.")
 	}
 	switch source.Kind {
 	case "Resource":
@@ -387,10 +421,10 @@ func normalizeTaskSource(source mcpTaskSource) (mcpTaskSource, error) {
 		}
 		source.Arguments = ""
 	case "Tool":
-		var fields map[string]json.RawMessage
 		if strings.TrimSpace(source.Arguments) == "" {
 			source.Arguments = "{}"
 		}
+		var fields map[string]json.RawMessage
 		if json.Unmarshal([]byte(source.Arguments), &fields) != nil || fields == nil {
 			return source, errors.New("Tool arguments must be a JSON object.")
 		}
@@ -400,4 +434,45 @@ func normalizeTaskSource(source mcpTaskSource) (mcpTaskSource, error) {
 		return source, errors.New("Choose Resource or Tool.")
 	}
 	return source, nil
+}
+
+type sourceOAuthEvent struct {
+	URL string
+	Err error
+}
+
+func signInSourceMCP(ctx context.Context, source mcpTaskSource, events chan<- sourceOAuthEvent) {
+	err := withTaskMCP(ctx, source, func(r *codexRPC, _ string) error {
+		var login struct{ AuthorizationURL, LoginID string }
+		if r.call("mcpServer/oauth/login", map[string]any{"name": source.Server, "timeoutSecs": 240}, &login) != nil {
+			return errors.New("Could not start OAuth for this MCP server.")
+		}
+		u, err := url.Parse(login.AuthorizationURL)
+		if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
+			return errors.New("The MCP server did not return a valid sign-in page.")
+		}
+		events <- sourceOAuthEvent{URL: login.AuthorizationURL}
+		for {
+			message, err := r.read()
+			if err != nil {
+				return errors.New("The MCP sign-in ended before completing.")
+			}
+			if message.Method != "mcpServer/oauthLogin/completed" {
+				continue
+			}
+			var status struct {
+				Name, LoginID string
+				Success       bool
+			}
+			if json.Unmarshal(message.Params, &status) != nil || status.Name != source.Server ||
+				(login.LoginID != "" && status.LoginID != "" && login.LoginID != status.LoginID) {
+				continue
+			}
+			if !status.Success {
+				return errors.New("The MCP sign-in did not finish.")
+			}
+			return nil
+		}
+	})
+	events <- sourceOAuthEvent{Err: err}
 }
