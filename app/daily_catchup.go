@@ -82,13 +82,18 @@ func (a *app) catchUpKey(day string) catchUpKey {
 }
 
 func (a *app) buildCatchUp(day string) []catchUpRow {
-	var failed, review, due, finished []catchUpRow
+	var waiting, failed, review, due, finished []catchUpRow
 	seen := map[*core.Block]bool{}
 	activity, tasks := a.boardProjectionActivity()
-	for _, task := range tasks {
+	for _, task := range append(tasks, a.unlistedAgentQuestions(tasks)...) {
 		status := taskStatus(task)
 		row := catchUpRow{lead: status, state: task.state, page: task.page, block: task.block}
 		switch {
+		case status == statusWaitingForYou:
+			row.review, row.detail = true, questionPreview(task.question)
+			if p, request := a.g.block(task.question.Child); request != nil {
+				row.page, row.block = p, request
+			}
 		case status == statusRunFailed || status == statusReview:
 			row.review = true
 			row.detail = a.boardPreview(task)
@@ -102,6 +107,8 @@ func (a *app) buildCatchUp(day string) []catchUpRow {
 		}
 		seen[task.block] = true
 		switch status {
+		case statusWaitingForYou:
+			waiting = append(waiting, row)
 		case statusRunFailed:
 			failed = append(failed, row)
 		case statusReview:
@@ -124,7 +131,7 @@ func (a *app) buildCatchUp(day string) []catchUpRow {
 				due: true, page: p, block: b, detail: p.name})
 		}
 	}
-	return append(append(append(failed, review...), due...), finished...)
+	return append(append(append(append(waiting, failed...), review...), due...), finished...)
 }
 
 // catchUpFinished: an agent completed the task, its result is delivered,
@@ -290,6 +297,9 @@ func (a *app) openCatchUp(r catchUpRow) {
 			a.taskBoard.read = map[string]bool{}
 		}
 		a.taskBoard.read[r.block.ID] = true
+	}
+	if r.state == boardNeedsAnswer && a.daily != nil {
+		a.daily.focusQuestion = r.block.ID
 	}
 	a.goTo = &place{p: r.page, zoom: r.page.doc.PathOf(r.block)}
 }

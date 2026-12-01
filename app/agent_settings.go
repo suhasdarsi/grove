@@ -40,7 +40,7 @@ func (a *app) agentsView(c *ui.Context) {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			tsTitle.on(ui.Text(c, "Agents")).TextColor(th.text).Grow(1)
 			if a.threadSecondary(c.Key("new agent"), "New agent").Clicked() {
-				s.agentDraft, s.agentEmoji = agentProfile{Engine: codexAgent}, ""
+				s.agentDraft, s.agentEmoji = agentProfile{Engine: codexAgent, Access: agentAccess{Level: agentThisMac}}, ""
 				c.Invalidate()
 			}
 		})
@@ -276,6 +276,9 @@ func (a *app) agentForm(c *ui.Context) {
 	}
 	a.agentModelSettings(c, draft)
 	a.agentEffortSettings(c, draft)
+	if draft.Engine == codexAgent {
+		a.agentAccessSettings(c, draft)
+	}
 	if !builtIn {
 		a.agentFormHeading(c, "Access")
 		tsUI.w(500).on(ui.Text(c, "Note access")).TextColor(th.text)
@@ -493,7 +496,7 @@ func (a *app) agentThreadMenu(c *ui.Context, r *dailyRecord, add func(string, st
 		tsUI.on(ui.Text(c, j.Error)).TextColor(a.th.canceledText).Padding(0, 8, 4, 8)
 	}
 	switch {
-	case j.State == "Queued" || j.State == "Running":
+	case j.State == "Queued" || j.State == "Running" || j.State == agentWaiting:
 		add("cancel agent run", "x", "Cancel agent run", func() { a.cancelAgent(r) })
 	case j.State == "Failed" && a.daily.active == "" && a.daily.planning == nil && !a.groveBusy():
 		add("retry agent run", "rotate-cw", "Retry agent run", func() { a.retryDailyRun(r) })

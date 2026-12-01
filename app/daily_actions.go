@@ -20,6 +20,7 @@ func (a *app) dailyTick(c *ui.Context, poll bool) {
 	if s == nil {
 		return
 	}
+	a.pollAgentFolder(c)
 	if s.action != nil {
 		fn := s.action
 		s.action = nil
@@ -47,6 +48,7 @@ func (a *app) dailyTick(c *ui.Context, poll bool) {
 		default:
 		}
 	}
+	a.tickAgentSession()
 	if s.finished != nil {
 		select {
 		case result := <-s.finished:
@@ -227,7 +229,7 @@ func (a *app) startDaily(id, text, childID string) {
 		a.notice = a.explainGroveBlock(&dailyJob{Grove: &groveRun{}}, r.Job.Agent.Project, errGroveDirty)
 		return
 	}
-	if r.Job != nil && (r.Job.State == "Failed" || r.Job.Text != "" && !r.Job.Delivered) {
+	if r.Job != nil && (r.Job.State == "Failed" || r.Job.State == agentWaiting || r.Job.Text != "" && !r.Job.Delivered) {
 		a.notice = "Resolve the earlier Codex result first."
 		return
 	}
@@ -264,8 +266,10 @@ func (a *app) startDaily(id, text, childID string) {
 			}
 		}
 	}
+	access := a.daily.builtInAgent().Access
 	j := &dailyJob{
-		ID: newUUID(), Parent: id, Child: childID, Input: instruction + "\n\nTask context:\n" + task,
+		Access: &access,
+		ID:     newUUID(), Parent: id, Child: childID, Input: instruction + "\n\nTask context:\n" + task,
 		ReviewRequired: actionNeedsReview(prompt) || actionNeedsReview(taskTitle(b)),
 	}
 	if context.Instructions || context.Memory != 0 || context.Skill != "" || context.ReadQuery != "" {
@@ -281,6 +285,10 @@ func (a *app) startDaily(id, text, childID string) {
 			s.GroveHistory = map[string]*dailyJob{}
 		}
 		s.GroveHistory[oldJob.Child] = oldJob
+	}
+	priorLen := len(r.PriorJobs)
+	if oldJob != nil && oldJob.Access != nil && oldJob.Grove == nil {
+		r.PriorJobs = append(r.PriorJobs, oldJob)
 	}
 	r.Job, r.Started = j, hash
 	if r.Replies == nil {
@@ -300,6 +308,7 @@ func (a *app) startDaily(id, text, childID string) {
 			delete(s.GroveHistory, oldJob.Child)
 		}
 		r.Job, r.Started, r.Thread = oldJob, oldStarted, oldThread
+		r.PriorJobs = r.PriorJobs[:priorLen]
 		a.notice = err.Error()
 	}
 }
@@ -325,6 +334,9 @@ func (a *app) launchDaily(r *dailyRecord) error {
 			return errors.New(reason)
 		}
 	}
+	if err := a.checkAgentRunAccess(r); err != nil {
+		return err
+	}
 	if err := a.checkDailyAgentContext(r); err != nil {
 		j.State, j.Error = "Failed", err.Error()
 		a.updateDailyInstructionStatus(j)
@@ -349,12 +361,31 @@ func (a *app) launchDaily(r *dailyRecord) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.active, s.cancel, s.finished = r.key(), cancel, make(chan codexResult, 1)
+	if interactive, ok := provider.(interactiveAgentProvider); ok && j.Access != nil && j.Grove == nil {
+		s.runSession = newAgentSession()
+		interactive.setAgentSession(s.runSession)
+		if j.Access.level() == agentThisMac {
+			if s.fullAccessShown == nil {
+				s.fullAccessShown = make(map[string]string)
+			}
+			id := authorOfReply(r, j).ProfileID
+			if s.fullAccessShown[id] == "" {
+				s.fullAccessShown[id] = j.ID
+			}
+		}
+	}
 	checkpointID := j.ID
+	if j.FollowUpID != "" {
+		checkpointID = j.FollowUpID
+	}
 	if j.Grove != nil {
 		checkpointID = groveCheckpointID(j)
 	}
 	ch, job, thread, checkpoint := s.finished, *j, r.Thread, s.checkpoint(checkpointID)
 	job.Input += job.ObjectiveContext
+	if job.FollowUp != "" {
+		job.Input = job.FollowUp
+	}
 	a.updateDailyInstructionStatus(j)
 	if r.Agent != nil && (r.Agent.ProviderScope != j.Agent.providerScope() ||
 		r.Agent.ProviderContext != j.Agent.ContextVersion ||
@@ -368,18 +399,40 @@ func (a *app) launchDaily(r *dailyRecord) error {
 			thread = ""
 		}
 	}
+	if job.FollowUp != "" && j.State == "Running" {
+		thread = r.Thread
+	}
 	go func() { ch <- provider.run(ctx, job, thread, checkpoint) }()
 	return nil
 }
 
 func (a *app) finishDaily(result codexResult) {
+	a.tickAgentSession()
 	s := a.daily
 	r := s.Records[s.active]
+	if s.runSession != nil && r.Job.Access.level() != agentNotesOnly {
+		a.applyScan(a.scan(), a.now)
+	}
 	s.cancel()
-	s.active, s.cancel, s.finished = "", nil, nil
+	s.active, s.cancel, s.finished, s.runSession = "", nil, nil, nil
 	j := r.Job
-	if j.Grove != nil && j.State == "Canceling" {
-		result.Err = errors.New("Grove’s source run was canceled")
+	finishState := "interrupted"
+	if j.State == "Canceling" {
+		finishState = "canceled"
+	}
+	for i := range j.Activity {
+		if j.Activity[i].Ended.IsZero() {
+			j.Activity[i].Ended = time.Now()
+			j.Activity[i].State = finishState
+		}
+	}
+	for i := range j.Commands {
+		if j.Commands[i].State == "inProgress" {
+			j.Commands[i].State = finishState
+		}
+	}
+	if j.State == "Canceling" {
+		result.Err = errors.New("The run was canceled")
 	}
 	if result.Err == nil && j.Grove == nil && result.State == "Ready" &&
 		(result.Text == groveChangeMarker || result.Text == grovePublishMarker) {
@@ -412,13 +465,15 @@ func (a *app) saveDailyResult(r *dailyRecord, result codexResult) {
 		}
 	}
 	if result.Err != nil {
-		if j.State == "Canceling" {
-			j.State, j.Error = "Canceled", ""
+		if j.Question != nil && j.State != "Canceling" && !result.Terminal {
+			j.State, j.Error = agentWaiting, ""
+		} else if j.State == "Canceling" {
+			j.State, j.Error, j.Question = "Canceled", "", nil
 		} else {
-			j.State, j.Error = "Failed", result.Err.Error()
+			j.State, j.Error, j.Question = "Failed", result.Err.Error(), nil
 		}
 	} else {
-		j.State, j.Text = result.State, result.Text
+		j.State, j.Text, j.Question = result.State, result.Text, nil
 		if j.Agent != nil && j.Agent.CompletionCheck != "" && j.State == "Ready" && result.CompletionVerified {
 			j.Text += " Verified: `" + j.Agent.CompletionCheck + "` exited 0."
 		}
@@ -455,7 +510,14 @@ func (a *app) recoverDailyReplies() {
 		interruptedGrove := (j.State == grovePreparing || j.State == groveChecking || j.State == grovePublishing) && a.groveOperation == nil ||
 			j.State == groveReleaseReady && a.groveRelease == nil
 		if interruptedAgent || interruptedGrove {
-			j.State, j.Error = "Failed", "Grove closed during the turn. Retry checks its saved status first."
+			switch {
+			case j.State == "Canceling" && j.Access != nil && j.Grove == nil:
+				j.State, j.Error, j.Question = "Canceled", "", nil
+			case j.Question != nil:
+				j.State, j.Error = agentWaiting, ""
+			default:
+				j.State, j.Error = "Failed", "Grove closed during the turn. Retry checks its saved status first."
+			}
 			a.updateDailyInstructionStatus(j)
 			if err := s.persist(); err != nil {
 				a.notice = err.Error()

@@ -271,6 +271,18 @@ func (a *app) agentMentionControls(c *ui.Context, r row) (func(*ui.Menu), func()
 		return menu, trailing
 	}
 	if state, submitted := s.mentionSubmission(r.b.ID); submitted {
+		if run := s.poweredRunAt(r.b.ID); run != nil && (state == "Running" || state == agentWaiting || len(run.Job.NoteWrites) > 0 || len(run.Job.ExternalNotes) > 0 || len(run.Job.Commands) > 0 || run.Job.WebLookups > 0) {
+			return nil, func() {
+				if !r.title && state != "Running" && state != agentWaiting {
+					if a.threadSecondary(c.Key("run changes link"), "Run details").Clicked() {
+						a.focusDaily(r.b.ID)
+						c.Invalidate()
+					}
+				} else {
+					a.agentRunControls(c, run, !r.title)
+				}
+			}
+		}
 		switch state {
 		case "Queued", "Running", "Canceling", "Failed", grovePreparing, groveChecking, groveReleaseReady, grovePublishing:
 			handle := "agent" // built-in task or queued hand-off

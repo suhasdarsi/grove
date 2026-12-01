@@ -20,13 +20,14 @@ const (
 type boardState string
 
 const (
-	boardWaiting   boardState = "Waiting"
-	boardReady     boardState = "Ready"
-	boardClaimed   boardState = "Claimed"
-	boardBlocked   boardState = "Blocked"
-	boardCompleted boardState = "Completed"
-	boardFailed    boardState = "Failed"
-	boardCanceled  boardState = "Canceled"
+	boardNeedsAnswer boardState = agentWaiting
+	boardWaiting     boardState = "Waiting"
+	boardReady       boardState = "Ready"
+	boardClaimed     boardState = "Claimed"
+	boardBlocked     boardState = "Blocked"
+	boardCompleted   boardState = "Completed"
+	boardFailed      boardState = "Failed"
+	boardCanceled    boardState = "Canceled"
 )
 
 type boardTask struct {
@@ -35,6 +36,7 @@ type boardTask struct {
 	state                   boardState
 	reason, assignee, actor string
 	labels                  []string
+	question                *dailyJob
 }
 
 type taskActivity struct {
@@ -164,6 +166,8 @@ func (a *app) boardTaskActivity() map[*core.Block]taskActivity {
 
 func activityPriority(job *dailyJob) int {
 	switch job.State {
+	case agentWaiting:
+		return 3
 	case "Running", "Canceling":
 		return 2
 	case "Queued":
@@ -211,6 +215,9 @@ func (a *app) describeBoardTask(p *pageState, b *core.Block, activity taskActivi
 		}
 	})
 	task.state, task.reason, task.actor = a.boardStatus(b, activity)
+	if task.state == boardNeedsAnswer {
+		task.question = activity.job
+	}
 	return task
 }
 
@@ -247,6 +254,8 @@ func (a *app) boardStatus(b *core.Block, activity taskActivity) (boardState, str
 	}
 	if j != nil {
 		switch j.State {
+		case agentWaiting:
+			return boardNeedsAnswer, questionPreview(j), activity.handle
 		case "Queued":
 			return boardReady, "Queued", activity.handle
 		case "Running":
@@ -495,4 +504,37 @@ func (a *app) startBoardTask(task boardTask) error {
 		return errors.New(pick(a.notice != "", a.notice, "The request could not be queued."))
 	}
 	return nil
+}
+
+func questionPreview(j *dailyJob) string {
+	if j == nil || j.Question == nil || len(j.Question.Prompts) == 0 {
+		return ""
+	}
+	return strings.TrimSpace(j.Question.Prompts[0].Question)
+}
+
+// Some agent questions originate in prose (including agent notes), with
+// no Board task to represent them.
+func (a *app) unlistedAgentQuestions(tasks []boardTask) []boardTask {
+	if a.daily == nil {
+		return nil
+	}
+	seen := make(map[*dailyJob]bool)
+	for _, task := range tasks {
+		seen[task.question] = true
+	}
+	var waiting []boardTask
+	for _, id := range a.daily.statusIDs() {
+		r := a.daily.Records[id]
+		j := r.Job
+		if j.State != agentWaiting || j.Question == nil || seen[j] {
+			continue
+		}
+		if p, request := a.g.block(j.Child); request != nil {
+			handle := a.daily.currentHandle(authorOfReply(r, j))
+			waiting = append(waiting, boardTask{page: p, block: request, state: boardNeedsAnswer,
+				question: j, reason: questionPreview(j), actor: "@" + handle})
+		}
+	}
+	return waiting
 }

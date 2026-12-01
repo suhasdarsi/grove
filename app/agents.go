@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -20,6 +21,7 @@ const (
 )
 
 type agentProfile struct {
+	Access                                                                   agentAccess `json:",omitzero"`
 	ID, Handle, Name, Role, Instructions, Engine, Model                      string
 	Connections, Aliases                                                     []string
 	Archived, ReadOnly, MemoryDisabled, SuggestionsDisabled, NoteInitialized bool
@@ -64,7 +66,7 @@ func groveAgent() agentProfile {
 }
 
 func defaultAgent() agentProfile {
-	return agentProfile{ID: defaultAgentID, Handle: "agent", Name: "Default agent", Role: "Default for task hand-offs", Engine: codexAgent}
+	return agentProfile{Access: agentAccess{Level: agentThisMac}, ID: defaultAgentID, Handle: "agent", Name: "Default agent", Role: "Default for task hand-offs", Engine: codexAgent}
 }
 
 func (s *dailyState) agentProfileByID(id string) (agentProfile, bool) {
@@ -110,6 +112,12 @@ func (s *dailyState) saveAgent(p agentProfile) (agentProfile, error) {
 	}
 	if runeLen(p.Instructions) > 8000 {
 		return p, errors.New("Use up to 8,000 characters for instructions.")
+	}
+	if p.ID == "" && p.Engine == codexAgent && p.Access.Level == "" {
+		p.Access.Level = agentThisMac
+	}
+	if err := p.Access.validate(); err != nil {
+		return p, err
 	}
 	if p.Engine != codexAgent && p.Engine != claudeAgent {
 		return p, errors.New("Choose Codex or Claude.")
@@ -358,6 +366,10 @@ func (a *app) submitNamedAgent(row row, text, prompt string, profile agentProfil
 		}
 	}
 	job := &dailyJob{ID: newUUID(), Parent: parentID, Child: childID, Input: instructions, State: "Queued", Agent: run}
+	if profile.Engine == codexAgent && profile.ID != groveAgentID {
+		scope := profile.Access
+		job.Access = &scope
+	}
 	if profile.ID == groveAgentID {
 		job.Grove = &groveRun{Request: prompt, Publish: grovePublishRequest(prompt)}
 	}
@@ -420,6 +432,9 @@ func (a *app) launchNextAgent() bool {
 		return true
 	}
 	if err := a.launchDaily(next); err != nil {
+		j.State, j.Error = "Failed", err.Error()
+		_ = s.persist()
+		a.updateDailyInstructionStatus(j)
 		a.notice = err.Error()
 	}
 	return true
@@ -427,6 +442,15 @@ func (a *app) launchNextAgent() bool {
 
 type agentProvider interface {
 	run(context.Context, dailyJob, string, string) codexResult
+}
+
+type interactiveAgentProvider interface {
+	agentProvider
+	setAgentSession(*agentSession)
+}
+
+func (b *codexBridge) setAgentSession(session *agentSession) {
+	b.session = session
 }
 
 func (s *dailyState) jobProvider(r *dailyRecord, j *dailyJob) (agentProvider, error) {
@@ -457,6 +481,15 @@ func (s *dailyState) jobProvider(r *dailyRecord, j *dailyJob) (agentProvider, er
 		return nil, err
 	}
 	bridge.appInput = appInput
+	if j.Access != nil && j.Grove == nil {
+		bridge.access = *j.Access
+		bridge.userHome, _ = os.UserHomeDir()
+		profile := s.builtInAgent()
+		if r.Agent != nil {
+			profile, _ = s.agentProfileByID(r.Agent.ProfileID)
+		}
+		bridge.notesWritable = !profile.ReadOnly && (j.Agent == nil || j.Agent.Proposal == nil && j.Agent.MemorySuggestion == nil)
+	}
 	if j.Agent != nil {
 		bridge.project = j.Agent.Project
 		bridge.imageRoot = s.imageRoot
@@ -475,17 +508,19 @@ func (run *agentRun) providerScope() string {
 
 func (a *app) cancelAgent(r *dailyRecord) {
 	j := r.Job
-	if j.State == "Queued" {
-		j.State = "Canceled"
+	if j.State == "Queued" || j.State == agentWaiting && a.daily.active != r.key() {
+		oldState, question := j.State, j.Question
+		j.State, j.Question = "Canceled", nil
 		if err := a.daily.persist(); err != nil {
-			j.State = "Queued"
+			j.State, j.Question = oldState, question
 			a.notice = err.Error()
 			return
 		}
-	} else if j.State == "Running" && a.daily.active == r.Agent.ID {
+	} else if (j.State == "Running" || j.State == agentWaiting) && a.daily.active == r.key() {
+		oldState := j.State
 		j.State = "Canceling"
 		if err := a.daily.persist(); err != nil {
-			j.State = "Running"
+			j.State = oldState
 			a.notice = err.Error()
 			return
 		}

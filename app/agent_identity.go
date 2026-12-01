@@ -16,11 +16,12 @@ import (
 // defaultAgentSettings are the owner's edits to the built-in @agent. Its id,
 // handle and engine stay fixed so that older notes and replies keep resolving.
 type defaultAgentSettings struct {
-	Name   string `json:",omitempty"`
-	Role   string // kept even when empty: an emptied description stays empty
-	Avatar string `json:",omitempty"`
-	Model  string `json:",omitempty"`
-	Effort string `json:",omitempty"`
+	Access agentAccess `json:",omitzero"`
+	Name   string      `json:",omitempty"`
+	Role   string      // kept even when empty: an emptied description stays empty
+	Avatar string      `json:",omitempty"`
+	Model  string      `json:",omitempty"`
+	Effort string      `json:",omitempty"`
 }
 
 // agentEffortName is the shape of a reasoning level as providers name them
@@ -42,6 +43,9 @@ func (s *dailyState) builtInAgent() agentProfile {
 	if d.Name != "" {
 		p.Name = d.Name
 	}
+	if d.Access.Level != "" {
+		p.Access = d.Access
+	}
 	p.Role, p.Avatar, p.Model, p.Effort = d.Role, d.Avatar, d.Model, d.Effort
 	return p
 }
@@ -57,7 +61,13 @@ func (s *dailyState) saveDefaultAgent(p agentProfile) (agentProfile, error) {
 		return p, err
 	}
 	base := defaultAgent()
-	next := &defaultAgentSettings{Name: p.Name, Role: p.Role, Avatar: p.Avatar, Model: p.Model, Effort: p.Effort}
+	if p.Access == base.Access {
+		p.Access = agentAccess{}
+	}
+	if err := p.Access.validate(); err != nil {
+		return p, err
+	}
+	next := &defaultAgentSettings{Access: p.Access, Name: p.Name, Role: p.Role, Avatar: p.Avatar, Model: p.Model, Effort: p.Effort}
 	if *next == (defaultAgentSettings{Name: base.Name, Role: base.Role}) {
 		next = nil
 	}

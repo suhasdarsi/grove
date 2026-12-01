@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"grove/core"
+
+	"github.com/egoist/mygo/ui"
 )
 
 const dayLayout = "2006-01-02"
@@ -51,6 +53,7 @@ type dailyRecord struct {
 	Submitted                        map[string]bool
 	Plans                            map[string]dailyPlan
 	Job                              *dailyJob
+	PriorJobs                        []*dailyJob  `json:",omitempty"`
 	Agent                            *agentThread `json:",omitempty"`
 }
 
@@ -63,6 +66,19 @@ type dailyJob struct {
 	ObjectiveContext                             string    `json:",omitempty"`
 	Agent                                        *agentRun `json:",omitempty"`
 	TaskAgent                                    *agentRun `json:",omitempty"`
+
+	Access        *agentAccess         `json:",omitempty"`
+	NoteWrites    []agentNoteWrite     `json:",omitempty"`
+	WritesUndone  bool                 `json:",omitempty"`
+	UndoneWrites  []int                `json:",omitempty"`
+	SkippedWrites []string             `json:",omitempty"`
+	Commands      []agentCommandRecord `json:",omitempty"`
+	ExternalNotes []string             `json:",omitempty"`
+	WebLookups    int                  `json:",omitempty"`
+	Activity      []agentStep          `json:",omitempty"`
+	Question      *agentQuestion       `json:",omitempty"`
+	FollowUp      string               `json:",omitempty"`
+	FollowUpID    string               `json:",omitempty"`
 }
 
 type dailyDisk struct {
@@ -135,6 +151,17 @@ type dailyState struct {
 	memoryUndoSource  string
 	memoryUndoDoc     *core.Document
 	queue             []dailySubmission
+
+	runSession                     *agentSession
+	questionDraftFor               *agentQuestion
+	questionDraft                  map[string]*string
+	fullAccessShown                map[string]string
+	auditRun, undoRun, activityRun string
+	undoRunUntil                   time.Time
+	agentFolderPicked              chan string
+	folderDraftID                  string
+	questionRef                    ui.Ref
+	focusQuestion                  string
 }
 
 func newDaily(dir string) *dailyState {

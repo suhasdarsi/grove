@@ -73,6 +73,7 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 			if p != nil && (p.exists || p.dirty) { // another file for that name: the first one stays
 				continue
 			}
+			a.flagExternalAgentNote(f.name)
 			a.added(f, st)
 			continue
 		}
@@ -86,6 +87,7 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 				a.reload(p, data, now)
 			}
 		case !p.exists:
+			a.flagExternalAgentNote(f.name)
 			a.added(f, st)
 		case st != p.stamp:
 			data, err := os.ReadFile(filepath.Join(a.dir, filepath.FromSlash(p.rel)))
@@ -101,6 +103,7 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 			if _, err := os.Stat(filepath.Join(a.dir, filepath.FromSlash(p.rel))); err == nil {
 				continue // written since the scan began
 			}
+			a.flagExternalAgentNote(p.name)
 			a.removed(p)
 		}
 	}
@@ -180,6 +183,7 @@ func (a *app) replaceDoc(p *pageState, doc *core.Document) {
 // reload takes in a page's new bytes from disk. Unsaved edits win: the
 // disk's version goes to logseq/bak and a notice says where.
 func (a *app) reload(p *pageState, data []byte, now time.Time) {
+	a.flagExternalAgentNote(p.name)
 	if p.dirty || a.typing && p.changed {
 		rel, err := backup(a.dir, p.rel, data, now)
 		if err != nil {

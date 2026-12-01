@@ -92,12 +92,13 @@ func (a *app) editFont() (size, lh float32) {
 // node keeps its raw lines and the file stays lossless), and where the
 // caret and the zoom were.
 type snapshot struct {
-	s     *sheet // where it was edited
-	p     *pageState
-	doc   *core.Document
-	focus []int // the path of the block being edited, nil for none
-	caret int
-	zoom  []int
+	s       *sheet // where it was edited
+	p       *pageState
+	doc     *core.Document
+	missing bool  // the file did not exist before an agent created the page
+	focus   []int // the path of the block being edited, nil for none
+	caret   int
+	zoom    []int
 }
 
 // app is the outliner. Every change to the page is a core op: the view
@@ -988,6 +989,16 @@ func (a *app) undoStep() {
 		return
 	}
 	s := a.undo[len(a.undo)-1]
+	if s.missing {
+		opposite := a.oppositeSnapshot(s)
+		if err := a.undoAgentPage(s); err != nil {
+			a.notice = "Could not undo the page creation: " + err.Error()
+			return
+		}
+		a.undo = a.undo[:len(a.undo)-1]
+		a.redo = append(a.redo, opposite)
+		return
+	}
 	a.undo = a.undo[:len(a.undo)-1]
 	a.redo = append(a.redo, a.oppositeSnapshot(s))
 	a.restore(s)
@@ -999,7 +1010,9 @@ func (a *app) redoStep() {
 	}
 	s := a.redo[len(a.redo)-1]
 	a.redo = a.redo[:len(a.redo)-1]
-	a.undo = append(a.undo, a.oppositeSnapshot(s))
+	opposite := a.oppositeSnapshot(s)
+	opposite.missing = !s.p.exists
+	a.undo = append(a.undo, opposite)
 	a.restore(s)
 }
 
@@ -1057,7 +1070,7 @@ func (a *app) syncText(text string) {
 		a.pushUndo()
 		a.typing = true
 	}
-	if err := core.ApplyOps(a.cur.doc, []core.Op{{Op: "set_content", At: a.path(b), Content: text}}); err != nil {
+	if err := markAgentNoteHumanEdit(a.cur, b, text); err != nil {
 		a.notice = "That edit failed: " + err.Error()
 		return
 	}

@@ -406,7 +406,17 @@ func (a *app) agentNoteHeader(c *ui.Context, profile agentProfile) {
 		}
 	})
 	tsCaption.on(ui.Text(c, a.agentProviderStatus(profile))).TextColor(a.th.text2)
-
+	if profile.ID != groveAgentID && profile.Engine == codexAgent {
+		ui.Row(c.Key("agent access")).Gap(6).AlignItems(ui.Center).Children(func() {
+			label := profile.Access.display()
+			tsCaption.on(ui.Text(c, "Works on · "+label)).TextColor(a.th.text2).Tooltip(profile.Access.Folder)
+			if a.threadSecondary(c, "Change access").Clicked() {
+				a.navigate(place{agents: true, agentID: profile.ID})
+				a.editAgentProfile(profile)
+				c.Invalidate()
+			}
+		})
+	}
 }
 
 func (a *app) agentOutlineRow(c *ui.Context, row row, chosen bool) {

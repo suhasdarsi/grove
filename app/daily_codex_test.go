@@ -69,9 +69,23 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 		case "thread/start", "thread/resume":
 			var p struct{ ThreadID, Sandbox, ApprovalPolicy, DeveloperInstructions, Cwd string }
 			_ = json.Unmarshal(m.Params, &p)
-			code := strings.Contains(p.DeveloperInstructions, "local Git checkout") || strings.Contains(p.DeveloperInstructions, "own local source checkout")
-			if p.Sandbox != pick(code, "", "read-only") || p.ApprovalPolicy != "never" || code &&
-				!slices.Contains(os.Args, `default_permissions="grove-project"`) {
+			code := slices.Contains(os.Args, `default_permissions="grove-project"`)
+			powered := slices.Contains(os.Args, `web_search="live"`)
+			expectedSandbox, expectedApproval, sandboxType := "read-only", "never", "readOnly"
+			if code {
+				expectedSandbox, sandboxType = "", "workspaceWrite"
+			}
+			if powered {
+				switch {
+				case slices.Contains(os.Args, `sandbox_mode="danger-full-access"`):
+					expectedSandbox, sandboxType = "danger-full-access", "dangerFullAccess"
+				case slices.Contains(os.Args, `sandbox_mode="workspace-write"`) && slices.Contains(os.Args, `sandbox_workspace_write.network_access=true`):
+					expectedSandbox, expectedApproval, sandboxType = "workspace-write", "on-request", "workspaceWrite"
+				default:
+					os.Exit(3)
+				}
+			}
+			if p.Sandbox != expectedSandbox || p.ApprovalPolicy != expectedApproval {
 				os.Exit(3)
 			}
 			threadID = p.ThreadID
@@ -97,7 +111,7 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 			}
 			instructions, cwd = p.DeveloperInstructions, p.Cwd
 			respond(map[string]any{"thread": map[string]string{"id": threadID}, "cwd": p.Cwd,
-				"sandbox": map[string]string{"type": pick(code, "workspaceWrite", "readOnly")}})
+				"sandbox": map[string]any{"type": sandboxType, "networkAccess": expectedApproval == "on-request"}})
 		case "thread/turns/list":
 			respond(map[string]any{"data": history})
 		case "turn/start":
@@ -133,6 +147,13 @@ func TestGroveFakeCodexProcess(t *testing.T) {
 			}
 			_, _ = fmt.Fprintln(f, "start")
 			_ = f.Close()
+			if strings.Contains(p.Input[0].Text, "Grove power fixture") {
+				if question := strings.Contains(p.Input[0].Text, "ask"); question || strings.Contains(p.Input[0].Text, "child") {
+					turn := fakePowerTurn(in, out, home, threadID, historyPath, m, p.Input[0].Text, history)
+					history = append([]codexTurn{turn}, history...)
+					continue
+				}
+			}
 			_ = out.Encode(map[string]any{"id": "tool-1", "method": "item/commandExecution/requestApproval", "params": map[string]any{}})
 			if !in.Scan() {
 				os.Exit(7)

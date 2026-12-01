@@ -407,7 +407,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, menu func(*ui.Me
 			title.Children(func() {
 				a.titleRow(c, r, editing, chosen)
 				if trailing != nil {
-					ui.Row(c.Key("title action")).Padding(0, a.gut, 6, a.gut).Children(trailing)
+					ui.Column(c.Key("title action")).Padding(0, a.gut, 6, a.gut).Gap(4).AlignItems(ui.Start).Children(trailing)
 				}
 			})
 		} else {
@@ -427,6 +427,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, menu func(*ui.Me
 	if menu != nil {
 		line.ContextMenu(menu)
 	}
+	byline, fresh := a.noteAuthorship(b)
 	kind := a.ownedAgentQuery(r)
 	if kind.tag != "" && !editing {
 		line.ContextMenu(func(m *ui.Menu) {
@@ -493,6 +494,8 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, menu func(*ui.Me
 			switch {
 			case editing:
 				bulletColor = th.accent
+			case fresh:
+				bulletColor = th.link
 			case hovered:
 				bulletColor = th.text2
 			}
@@ -509,6 +512,9 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, menu func(*ui.Me
 					}
 					p.Fill(ui.Rect{X: cx - 3, Y: cy - 3, W: 6, H: 6}, bulletColor, 3)
 				})
+			if byline != "" {
+				dot.Label("Zoom in, " + byline).Tooltip(byline)
+			}
 			if r.queryResult {
 				dot.Label("Open original block").Role(ui.RoleButton).Focusable().Tooltip("Open original block")
 			}
@@ -740,6 +746,7 @@ var hiddenProps = map[string]bool{
 	"grove-kaneo":           true,
 	"grove-mcp-task":        true,
 	"grove-source-proposal": true,
+	agentAuthorProperty:     true,
 	"agent-items-version":   true,
 	"agent-section":         true,
 	objectiveProperty:       true,

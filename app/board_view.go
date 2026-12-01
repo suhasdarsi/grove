@@ -30,7 +30,7 @@ func boardLane(state boardState) int {
 	switch state {
 	case boardClaimed:
 		return 1
-	case boardBlocked, boardFailed:
+	case boardBlocked, boardFailed, boardNeedsAnswer:
 		return 2
 	case boardCompleted, boardCanceled:
 		return 3
@@ -43,13 +43,13 @@ func (a *app) taskBoardScreen(c *ui.Context) {
 	board, th := &a.taskBoard, a.th
 	all := a.boardProjection()
 	var lanes [len(boardLaneNames)][]boardTask
-	var needsReview []boardTask
+	needsReview := a.unlistedAgentQuestions(all)
 	var sources []string
 	seen := map[string]bool{}
 	search := strings.ToLower(strings.TrimSpace(board.search))
 	for i := range all {
 		task := &all[i]
-		if status := taskStatus(*task); status == statusReview || status == statusRunFailed {
+		if needsYouRank(*task) < 3 {
 			needsReview = append(needsReview, *task)
 		}
 		if !seen[task.page.name] {
@@ -67,9 +67,8 @@ func (a *app) taskBoardScreen(c *ui.Context) {
 			lanes[lane] = append(lanes[lane], *task)
 		}
 	}
-	// Needs you is ranked: failed runs first, then results to review.
 	slices.SortStableFunc(needsReview, func(x, y boardTask) int {
-		return boolRank(x.state != boardFailed) - boolRank(y.state != boardFailed)
+		return needsYouRank(x) - needsYouRank(y)
 	})
 	slices.Sort(sources)
 	width, _ := c.Size()
@@ -111,8 +110,6 @@ func (a *app) taskBoardScreen(c *ui.Context) {
 
 // boardLaneMin keeps a card's title, status and handle on readable lines.
 const boardLaneMin = 216
-
-func boolRank(b bool) int { return pick(b, 1, 0) }
 
 // boardViewTabs is the tab row: the two views with their counts on the
 // left, the current view's filters at its right end.
@@ -175,6 +172,11 @@ func (a *app) boardReviewView(c *ui.Context, tasks []boardTask) {
 	ui.List(c.Key("tasks needing review"), &board.review, len(tasks), func(i int) {
 		task := tasks[i]
 		title := objectiveTitle(task.block)
+		if task.question != nil {
+			if _, request := a.g.block(task.question.Child); request != nil {
+				title = request.Content
+			}
+		}
 		status := taskStatus(task)
 		row := ui.Row(c.Key("review task")).Height(40).PaddingX(8).Gap(10).AlignItems(ui.Center).Radius(6).
 			BorderWidth(0, 0, 1, 0).BorderColor(th.divider).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).
@@ -410,7 +412,7 @@ func (a *app) boardCreateView(c *ui.Context) {
 
 func (a *app) boardStatusColor(state boardState) ui.Color {
 	switch state {
-	case boardClaimed, boardBlocked:
+	case boardClaimed, boardBlocked, boardNeedsAnswer:
 		return a.th.doing
 	case boardFailed:
 		return a.th.canceledText
@@ -433,7 +435,11 @@ func (a *app) boardTaskCard(c *ui.Context, task boardTask) {
 	}
 	card.Children(func() {
 		tsUI.w(600).on(ui.Text(c, title)).TextColor(th.text).MaxLines(3).MinWidth(0).Tooltip(title)
-		tsCaption.on(ui.Text(c, task.page.name)).TextColor(th.text2).SingleLine().MinWidth(0)
+		source := task.page.name
+		if byline, _ := a.noteAuthorship(task.block); byline != "" {
+			source += " · " + firstLine(byline)
+		}
+		tsCaption.on(ui.Text(c, source)).TextColor(th.text2).SingleLine().MinWidth(0).Tooltip(source)
 		ui.Row(c.Key("card metadata")).Gap(6).Wrap().Children(func() {
 			color := a.boardStatusColor(task.state)
 			tsCaption.on(ui.Text(c, taskStatus(task))).TextColor(color).Padding(2, 5).Background(color.Alpha(0.09)).Radius(4)
@@ -542,6 +548,8 @@ func (a *app) boardTaskPaneHeader(c *ui.Context, entry *paneEntry) {
 	var act func()
 	if hasAgent {
 		switch {
+		case task.state == boardNeedsAnswer:
+			primary, act = "Answer in the note", func() { a.focusAgentQuestion(task.question) }
 		case task.state == boardCompleted || task.state == boardFailed || task.state == boardCanceled:
 			primary, act = "Reopen task", func() { a.reopenBoardTask(task) }
 		case active && task.reason == "Running":
@@ -574,6 +582,9 @@ func (a *app) boardTaskPaneHeader(c *ui.Context, entry *paneEntry) {
 				c.Invalidate()
 			}
 		})
+		if task.question != nil {
+			tsCaption.on(ui.Text(c, questionPreview(task.question))).TextColor(th.text2)
+		}
 		if primary != "" {
 			ui.Row(c.Key("task primary row")).Children(func() {
 				if a.boardQuietButton(c, "task primary", primary).Clicked() {
