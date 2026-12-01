@@ -4,7 +4,9 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## [0.5.0] - 2026-12-01
+
+### Changed
 
 - Add MCP sources by URL, local command, or existing connection name.
 - Review source context with Codex and create editable action items with
@@ -153,6 +155,7 @@ First public release.
   Org-mode files.
 - Reloading after an outside change waits until the window next draws.
 
+[0.5.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.5.0
 [0.4.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.4.0
 [0.3.1]: https://github.com/suhasdarsi/grove/releases/tag/v0.3.1
 [0.3.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.3.0
