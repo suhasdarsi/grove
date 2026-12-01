@@ -6,9 +6,17 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
-- Browse, filter, and configure the graph’s supertags from a dedicated
-  Supertags entry next to Journals.
-- Open a supertag to see the blocks that use it and their field values.
+## [0.6.0] - 2026-12-01
+
+### Added
+
+- A searchable Supertags directory and a results table for each tag. Inline
+  chips open the same table. The table scrolls horizontally as needed.
+- A definition panel beside the results for setting field defaults. Add
+  fields from the table or definition, and edit each block’s field values
+  directly in the table with Undo support.
+- **Create new** opens a tagged block in Today with the current field
+  defaults. Existing blocks keep their values when defaults change.
 
 ## [0.5.0] - 2026-12-01
 
@@ -161,6 +169,7 @@ First public release.
   Org-mode files.
 - Reloading after an outside change waits until the window next draws.
 
+[0.6.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.6.0
 [0.5.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.5.0
 [0.4.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.4.0
 [0.3.1]: https://github.com/suhasdarsi/grove/releases/tag/v0.3.1

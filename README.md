@@ -12,36 +12,78 @@ cgo.
 ![Grove in light mode](docs/shots/real-window-light-1440.png)
 ![Grove in dark mode](docs/shots/real-window-dark-1440.png)
 
-> **Status: 0.5.x, early.** Developed and tested on macOS (Apple silicon).
-> The app is not signed or notarized. Keep a backup of any notes you point it
-> at. See [CHANGELOG.md](CHANGELOG.md) for what is in and what is not.
+> **Status: 0.6.x, early.** Built and tested on Apple silicon Macs. The app
+> is ad hoc signed and ships without notarization. Keep a backup of your notes.
+> See the [changelog](CHANGELOG.md) for release details and known limitations.
 
-## What it does
+## Features
 
-- **Outliner.** Indent, outdent, move, collapse, zoom into a block, choose
-  several blocks, copy and paste as Markdown, undo and redo.
-- **Links.** `[[Page]]`, `#supertag` and `((block))` references with completion as
-  you type; click, Cmd+click or Cmd+O to follow; back and forward.
-- **Supertags.** Type `#` to choose a supertag. Its fields appear as child
-  bullets. Click the chip to open its page and see its references. Choose
-  **More → Configure supertag** on that page and enter one `Name: value`
-  child per field. Leave the value empty for a blank field.
-- **References.** Linked and unlinked references under every page, editable
-  in place.
-- **Journal.** A daily note, a feed of days, previous/next day, a calendar
-  that marks the days with notes.
-- **Tasks.** `TODO`, `DOING`, `DONE` with priorities; Cmd+Enter cycles.
-  See [Daily actions with Codex](docs/daily-actions.md) for Today, connected
-  connected source review, and optional preparation.
-- **Search.** Cmd+K finds pages and blocks.
-- **Supertags.** Open the Supertags entry under Journals to find tags and
-  browse tagged blocks in a table. Edit a tag’s field template separately.
-- **Plain files.** A Logseq-compatible folder (`journals/`, `pages/`). A file
-  you did not edit is never rewritten; editing one block changes only that
-  block's lines. Writes are atomic, and files changed by another app are
-  reloaded rather than overwritten.
-- **Light and dark themes**, following the system, set in one typeface
-  (Paper Mono) with adjustable weight and font options in Settings.
+### Write and organize
+
+- **Block outliner.** Create, split, merge, move, indent, outdent, fold and zoom
+  into blocks. Select a range, copy or cut it as Markdown, paste an outline, and
+  undo or redo edits.
+- **Markdown and properties.** Use headings, quotes, inline styling, inline code
+  and fenced code blocks. Edit page and block properties using `key:: value`.
+  The `/` menu inserts common block types, task states, priorities, links and
+  relative dates.
+- **Links and references.** Autocomplete `[[page]]`, `#tag`, `#[[multiword tag]]`
+  and `((block))` references. Follow links with a click or from the keyboard,
+  and use Back and Forward to retrace your path. Browse linked and unlinked
+  references below pages and edit their source blocks in place.
+- **Pages and navigation.** Search pages and blocks with ⌘K, where an empty
+  search shows recent pages. Browse and favorite pages in the left sidebar.
+  Rename pages with references updated across the graph, copy pages as
+  Markdown, or move deleted pages to the graph’s recycle folder. Open pages
+  or blocks beside your note in a resizable right sidebar and edit them there.
+
+### Organize with supertags
+
+- Type `#` to find or create a tag. The **Supertags** directory lets you filter
+  tags, and clicking a tag chip opens the same results table. Case variants
+  share a tag while the Markdown keeps the spelling you wrote.
+- Open **Edit definition** beside the table to set fields and defaults. Add
+  schema fields from the table or definition, and edit individual cell values
+  directly in the table with Undo support. Values live in the original outline.
+  Existing blocks keep their values when defaults change.
+- Open any result in its original outline or choose **Create new** to add a
+  tagged block to Today with its defaults and its title ready to edit. Scroll
+  horizontally when the table needs more room. Column headings stay with
+  their cells.
+
+### Journals, tasks and Codex
+
+- **Daily journals.** Start in Today, browse the feed of earlier days, move
+  between days, or use the calendar to find dates with notes. Choose a journal
+  title format in Settings.
+- **Tasks and daily actions.** Use checkbox task states and A, B and C
+  priorities. ⌘Enter cycles TODO, DOING and DONE. Today carries eligible open
+  tasks into the `[[Action Item]]` outline based on due or capture dates. Toggling
+  a carried task updates its original checkbox.
+- **Connected sources.** Add an MCP source by URL, local command or existing
+  Codex connection name. Preview a resource or read-only tool, then let Codex
+  review relevant context and propose editable action items in Today.
+- **Optional Codex preparation.** Generate suggested next steps from Today,
+  or add an `@agent` child under an open task to request a draft. Replies and
+  questions appear as outline blocks for you to review. Codex setup, source
+  review and data handling are covered in [Daily actions with Codex](docs/daily-actions.md).
+
+### Files, appearance and updates
+
+- **Local files.** Open or switch between Logseq-compatible Markdown folders.
+  New graphs get a Getting started page. Grove saves edits atomically, reloads
+  external changes and keeps a backup when changes conflict. Files you
+  haven’t edited are left intact.
+- **Appearance.** Use light, dark or system appearance. Paper Mono has eight
+  weights and six options with live previews: coding ligatures, duospace,
+  narrow spaces, small arrows, single-story a and slashed zero.
+- **In-app updates.** Grove checks GitHub automatically unless you turn off
+  checks in Settings. You can also check manually. Installing an update saves
+  your notes, verifies the download against the published SHA-256 checksum,
+  and offers a restart.
+- **JSON command-line tool.** `cmd/grove` can parse, format and edit outlines,
+  list pages and journals, search and inspect references, resolve block IDs,
+  rename pages and report graph statistics.
 
 ## Install a release
 
@@ -59,7 +101,7 @@ xattr -dr com.apple.quarantine /Applications/Grove.app
 
 ## Build and run
 
-You need Go 1.27 or newer. MyGo is fetched as a Go tool dependency.
+You need Go 1.27.4 or newer. MyGo is fetched as a Go tool dependency.
 
 ```sh
 git clone https://github.com/suhasdarsi/grove
