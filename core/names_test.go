@@ -10,8 +10,8 @@ func TestPageFile(t *testing.T) {
 		"nov 1st, 2026":  "journals/2026_11_01.md",
 		"Nov 29, 2026":   "pages/Nov 29, 2026.md",
 	} {
-		if got := PageFile(name); got != want {
-			t.Errorf("PageFile(%q) = %q, want %q", name, got, want)
+		if got := PageFileFor(name, ""); got != want {
+			t.Errorf("PageFileFor(%q) = %q, want %q", name, got, want)
 		}
 	}
 }
@@ -25,9 +25,9 @@ func TestJournalDate(t *testing.T) {
 		"Nov 31st, 2026": "",
 		"Dune":           "",
 	} {
-		got, ok := JournalDate(name)
+		got, ok := ParseJournalName(name, "")
 		if got != want || ok != (want != "") {
-			t.Errorf("JournalDate(%q) = %q %v, want %q", name, got, ok, want)
+			t.Errorf("ParseJournalName(%q) = %q %v, want %q", name, got, ok, want)
 		}
 	}
 }

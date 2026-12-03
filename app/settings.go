@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -323,7 +324,7 @@ func (a *app) settingsGroup(c *ui.Context, name, detail string, body func(*ui.Co
 func (a *app) journalTitleSettings(c *ui.Context, today string) {
 	th := a.th
 	formats := dateFormats
-	if !contains(formats, a.g.dateFmt) {
+	if !slices.Contains(formats, a.g.dateFmt) {
 		formats = append([]string{a.g.dateFmt}, formats...)
 	}
 	for _, f := range formats {
@@ -380,7 +381,7 @@ func (a *app) fontSettings(c *ui.Context, section func(string)) {
 
 	section("Font options")
 	for _, o := range fontOptions {
-		on := contains(a.prefs.Features, o.tag)
+		on := slices.Contains(a.prefs.Features, o.tag)
 		r := ui.Row(c.Key("option " + o.tag)).Height(28).Gap(8).AlignItems(ui.Center).Radius(6).
 			Cursor(ui.CursorPointer).Label(o.name).Transition(hoverMotion)
 		if r.Hovered() {
@@ -406,7 +407,7 @@ func (a *app) toggleFontOption(tag string) {
 			kept = append(kept, f)
 		}
 	}
-	if !contains(a.prefs.Features, tag) {
+	if !slices.Contains(a.prefs.Features, tag) {
 		kept = append(kept, tag)
 	}
 	a.prefs.Features = kept
@@ -428,15 +429,6 @@ func (a *app) button(c *ui.Context, key, label string, on bool) ui.Element {
 		b.Background(th.hover.Alpha(0.5)).TextColor(th.text2)
 	}
 	return b
-}
-
-func contains(xs []string, x string) bool {
-	for _, y := range xs {
-		if y == x {
-			return true
-		}
-	}
-	return false
 }
 
 // shell holds the app, so that choosing another graph folder replaces it.

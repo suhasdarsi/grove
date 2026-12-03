@@ -360,8 +360,6 @@ func opToggleCollapse(doc *Document, at []int) error {
 	return nil
 }
 
-var cycleOrder = []string{"TODO", "DOING", "DONE"}
-
 func opCycleTodo(doc *Document, at []int) error {
 	block, _, _, _, ok := locate(doc, at)
 	if !ok {

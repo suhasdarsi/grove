@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"log"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -87,7 +88,7 @@ func useType(s settings) {
 	}
 	var on []string
 	for _, o := range fontOptions {
-		if contains(s.Features, o.tag) {
+		if slices.Contains(s.Features, o.tag) {
 			on = append(on, o.tag)
 		}
 	}
