@@ -241,19 +241,20 @@ go build -o grove ./cmd/grove
   advanced queries are kept in the file but not run. Whiteboards, PDFs,
   flashcards and plugins are not supported.
 - Grove keeps the whole graph in memory. A 100,000-block graph opens in
-  about 0.13 s and holds about 90 MB in the benchmarks below.
+  about 0.11 s and holds about 90 MB in the benchmarks below.
 
 ## Speed
 
 Measured headless on an Apple M4 with `BenchmarkSuite` (`app/bench_suite_test.go`),
-on graphs of pages of 50 blocks:
+on graphs of pages of 50 blocks (median of 3). Headless frames include
+MyGo's CPU rasterizer, which the GPU-drawn window does not pay:
 
 | | 1,000 blocks | 10,000 blocks | 100,000 blocks |
 | --- | --- | --- | --- |
-| Open the graph to the first frame | 12 ms | 23 ms | 128 ms |
-| A keystroke, with the frame it causes | 0.7 ms | 0.9 ms | 1.4 ms |
-| Save a page that size after a keystroke | 0.13 ms | 1.3 ms | 17 ms |
-| Undo on a page that size | 1.1 ms | 2.6 ms | 19 ms |
+| Open the graph to the first frame | 12 ms | 22 ms | 111 ms |
+| A keystroke, with the frame it causes | 0.9 ms | 0.9 ms | 1.0 ms |
+| Save a page that size after a keystroke | 0.13 ms | 1.4 ms | 17 ms |
+| Undo on a page that size | 1.3 ms | 2.6 ms | 21 ms |
 
 ```sh
 CGO_ENABLED=0 go test ./app -run '^$' -bench Suite -benchtime=10x
