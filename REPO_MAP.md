@@ -1,4 +1,4 @@
-<!-- commit: 9feffd9 -->
+<!-- commit: cff1ac6 -->
 # grove — fast native outliner (Logseq-compatible Markdown)
 
 ## Stack
@@ -9,11 +9,13 @@
 - Vet: `go vet ./... && go vet -tags e2e ./e2e`
 - Test (headless): `go test -count=1 ./...`; one test: `go test ./app -run TestName`
 - Black-box core checks: `python3 verify/run.py`
+- Speed: `CGO_ENABLED=0 go test ./app -run '^$' -bench Suite -benchtime=10x -count=3`
+- README shots: `cd app && GROVE_SHOTS=../docs/screenshots go test . -run TestReadmeShots`
 - Dev run: `cd app && go tool mygo dev`; build: `cd app && go tool mygo build`
 - Real-window e2e (`-tags e2e`): OFF for coding agents on the owner's desktop (see AGENTS.md)
 
 ## Layout
-- `core/` — outline engine: parse, serialize, ops, graph index, search, undo. No UI imports.
+- `core/` — outline engine: parse, serialize, ops, graph index, search, undo clone, `WriteFileAtomic` (atomic.go). No UI imports.
 - `core/update/` — in-app updates: release check, download, install.
 - `cmd/grove/` — JSON CLI over core (contract in SPEC.md).
 - `app/` — MyGo UI. Views are functions of state; edits go through core ops.
@@ -21,9 +23,10 @@
   - `view.go`, `header.go`, `window.go`, `pane.go` — note, header/menu, sidebar, right sidebar.
   - `supertag*.go` — supertags: fields, directory, results table, definition, live queries (`#tag | Field = value`).
   - `daily.go`, `daily_outline.go` — Today carries open tasks due (or captured) today from other pages under `[[Action Item]]`, as projected rows; only that parent block is written.
-  - `settings.go` (General, Appearance, Updates), `updates.go`, `palette.go`, `complete.go`, `refs.go`, `store.go`, `watch.go`.
+  - `settings.go` (General, Appearance, Updates), `updates.go`, `palette.go`, `complete.go`, `refs.go`, `store.go` (writer goroutine per page, backups to `logseq/bak`), `watch.go` (`scanGraph` off the UI thread).
+  - Tests: `health_test.go` (leaks, heap, data loss), `speed_test.go` (alloc budgets), `bench_suite_test.go` (`BenchmarkSuite`, 1k/10k/100k blocks), `readme_shots_test.go` (README screenshots from `docs/demo`).
 - `e2e/` — real-window tests. `verify/` — black-box CLI checks (reviewer-owned).
-- `docs/daily-actions.md` — user doc for carried tasks in Today.
+- `docs/daily-actions.md` — user doc for carried tasks in Today. `docs/demo/` — small demo graph; `docs/screenshots/` — README shots rendered from it.
 
 ## Entry points & data flow
 - `app/main.go` starts the UI; graph folder chosen on first launch (`GROVE_GRAPH` overrides).
@@ -35,4 +38,5 @@
 - Tests use a temp `GROVE_GRAPH` and temp `HOME`; never a real notes folder. With a temp `HOME`, keep `GOMODCACHE`/`GOCACHE` pointed at the real ones or Go refetches the toolchain.
 - Carried tasks are off in tests unless `dailyHarness` (or `startDailyFeature`) turns them on.
 - `GROVE_TIMING=1` prints first-frame times and, every 100 frames, p50/p95/max frame time to stderr; `TestTypingFrames2000` (e2e) reads them.
+- Undo keeps at most `maxUndo` whole-page snapshots, fewer on huge pages (`undoBlocks`). Per-block view maps are pruned by `pruneBlockMaps`; each page memoizes its texts' supertag names (`walkTags`).
 - Unedited files are never rewritten; block edits change only their lines. Blocks and properties from older Grove versions are plain Markdown (`legacy_notes_test.go`).

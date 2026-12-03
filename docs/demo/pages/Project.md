@@ -1,0 +1,1 @@
+- A page type for longer pieces of work.

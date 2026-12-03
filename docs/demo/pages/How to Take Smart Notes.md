@@ -1,0 +1,1 @@
+- Zettelkasten in one sentence: write notes you can link, in your own words.

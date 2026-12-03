@@ -1,0 +1,9 @@
+- How to Take Smart Notes #book
+	- Author: Sönke Ahrens
+	- Status: reading
+- The Well-Tempered Garden #book
+	- Author: Christopher Lloyd
+	- Status: done
+- Braiding Sweetgrass #book
+	- Author: Robin Wall Kimmerer
+	- Status: reading

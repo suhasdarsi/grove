@@ -49,7 +49,8 @@ cheap to test and hard to get wrong twice.
 
 The real-window tests open Grove windows on your screen for about 25 seconds
 and use the system clipboard (they restore its text). They are macOS only.
-Set `GROVE_SHOTS=docs/shots` to regenerate the screenshots.
+The README's screenshots are rendered headless from `docs/demo`:
+`cd app && GROVE_SHOTS=../docs/screenshots go test . -run TestReadmeShots`.
 
 ## Before you open a pull request
 
@@ -62,8 +63,10 @@ CGO_ENABLED=0 go test -count=1 -tags e2e ./e2e -v   # if you touched app/ on mac
 ```
 
 - Add a test that fails without your change. For a bug, reproduce it first.
-- Keep typing fast: compare `go test -bench Type ./app` before and after
-  your change; a keystroke in a 2,000-page graph should not get slower.
+- Keep Grove fast: compare
+  `CGO_ENABLED=0 go test ./app -run '^$' -bench Suite -benchtime=10x -count=3`
+  before and after your change (open, typing, search, backlinks, save and
+  undo on 1,000 to 100,000 blocks); nothing should get slower.
 - One topic per pull request, with a short description of what changed and
   how you checked it. Add a line to `CHANGELOG.md` under an "Unreleased"
   heading.

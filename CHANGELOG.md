@@ -6,6 +6,17 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
+- A new page invites writing ("Click to start writing") instead of showing
+  a lone bullet. Settings writes the graph folder under your home as `~/…`.
+- Faster on large graphs: saving or undoing on a 100,000-block page takes
+  under a fifth of the time, a 100,000-block graph opens about a third
+  sooner, and backlinks on a much-linked page build about three times
+  faster.
+- Fixed: undo history could grow without bound on a large page; a page
+  unreadable at launch could be overwritten once readable (its version is
+  now backed up first); a failed save is retried without another edit; the
+  view kept memory for deleted blocks; `grove rename` could overwrite an
+  existing page.
 - Browse, filter, and configure the graph’s supertags from a dedicated
   Supertags entry next to Journals.
 - Open a supertag to see the blocks that use it and their field values.

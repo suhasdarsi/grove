@@ -2,46 +2,152 @@
 
 A fast, quiet outliner for the desktop. Every page is an outline of blocks,
 pages link to each other with `[[double brackets]]`, and each day has its own
-note. Your notes are plain Markdown files in a folder that
+journal page. Your notes are plain Markdown files in a folder that
 [Logseq](https://github.com/logseq/logseq) can open too.
 
 Grove is written entirely in Go with [MyGo](https://mygo.run), a native UI
-toolkit drawn on the GPU. There is no webview, no JavaScript, no Rust and no
-cgo.
+toolkit drawn on the GPU. There is no webview, no JavaScript and no cgo.
 
-![Grove in light mode](docs/shots/real-window-light-1440.png)
-![Grove in dark mode](docs/shots/real-window-dark-1440.png)
+![A page in Grove: properties, headings, nested blocks and tasks](docs/screenshots/page.png)
 
 > **Status: 0.5.x, early.** Developed and tested on macOS (Apple silicon).
 > The app is not signed or notarized. Keep a backup of any notes you point it
 > at. See [CHANGELOG.md](CHANGELOG.md) for what is in and what is not.
 
-## What it does
+## Features
 
-- **Outliner.** Indent, outdent, move, collapse, zoom into a block, choose
-  several blocks, copy and paste as Markdown, undo and redo.
-- **Links.** `[[Page]]`, `#supertag` and `((block))` references with completion as
-  you type; click, Cmd+click or Cmd+O to follow; back and forward.
-- **Supertags.** Type `#` to choose a supertag. Its fields appear as child
-  bullets. Click the chip to open its page and see its references. Choose
-  **More → Configure supertag** on that page and enter one `Name: value`
-  child per field. Leave the value empty for a blank field.
-- **References.** Linked and unlinked references under every page, editable
-  in place.
-- **Journal.** A daily note, a feed of days, previous/next day, a calendar
-  that marks the days with notes.
-- **Tasks.** `TODO`, `DOING`, `DONE` with priorities; Cmd+Enter cycles.
-  Today carries open tasks that are due from other pages; see
-  [Daily actions](docs/daily-actions.md).
-- **Search.** Cmd+K finds pages and blocks.
-- **Supertags.** Open the Supertags entry under Journals to find tags and
-  browse tagged blocks in a table. Edit a tag’s field template separately.
-- **Plain files.** A Logseq-compatible folder (`journals/`, `pages/`). A file
-  you did not edit is never rewritten; editing one block changes only that
-  block's lines. Writes are atomic, and files changed by another app are
-  reloaded rather than overwritten.
-- **Light and dark themes**, following the system, set in one typeface
-  (Paper Mono) with adjustable weight and font options in Settings.
+### Outline
+
+- Every line is a block. `Enter` makes a new one, `Tab` and `⇧Tab` nest and
+  un-nest it, `⌥⇧↑` and `⌥⇧↓` move it.
+- Fold a block with `⌘↑` (and open it with `⌘↓`) or its arrow. Click a bullet
+  to zoom into the block; `⌥⌘,` zooms back out.
+- `Esc` chooses the block you are editing. Then `↑`/`↓` move, `⇧↑`/`⇧↓`
+  choose more, and `⌘C`, `⌘X`, `⌘V` copy, cut and paste them as Markdown.
+  `Delete` removes them. Dragging across blocks also chooses them.
+- Undo and redo with `⌘Z` and `⇧⌘Z`.
+- Inline Markdown is drawn as you would read it, and shown raw only in the
+  block you are editing: `**bold**`, `*italic*`, `~~strikethrough~~`,
+  `==highlight==`, `^^highlight^^`, `` `code` ``, fenced code blocks, quotes,
+  and `#`, `##` and `###` headings.
+- Type `/` in a block for the command menu: TODO, DOING, DONE, priorities A to C,
+  headings 1 to 3, code block, quote, page reference, block reference, and
+  today's, tomorrow's or yesterday's date.
+
+### Links and references
+
+- `[[Page]]` links a page, and a linked page is made when you need it.
+  `#tag` and `#[[two words]]` link too. `((block id))` embeds another
+  block's text. Completion opens as you type `[[`, `#` or `((`.
+- Click a link to follow it, or `⌘O` with the caret on it. `⌘[` and `⌘]` go
+  back and forward.
+- Every page lists its **linked references** underneath, grouped by page and
+  editable in place. **Unlinked references**, the blocks that mention the
+  page's name without linking it, are one click away.
+
+![Linked references under a page](docs/screenshots/references.png)
+
+![Completion for a page link while typing](docs/screenshots/editing.png)
+
+### Journal
+
+- Grove opens on today's journal: a feed of days, newest first. `g j` goes
+  there from anywhere; `g p` and `g n` step to the day before and after.
+- A calendar in the header marks the days that have notes.
+- **Today carries your due tasks.** An open task from any page shows on
+  Today when its due date has come or it was captured today, under an
+  `[[Action Item]]` block. The task stays on its own page and ticking it
+  there or here is the same task. See [Daily actions](docs/daily-actions.md).
+- The journal title format (`Dec 4th, 2026`, `2026-12-04` and others) is set
+  in Settings and written to the graph's `logseq/config.edn`, as Logseq
+  reads it.
+
+![Today's journal](docs/screenshots/today.png)
+
+### Tasks
+
+- `TODO`, `DOING` and `DONE` (Logseq's `LATER`, `NOW`, `WAITING` and
+  `CANCELED` are read too), each with a checkbox. `⌘Enter` cycles a block
+  through TODO, DOING and DONE; clicking the box ticks it.
+- Priorities `[#A]`, `[#B]` and `[#C]`.
+
+### Supertags
+
+- A tag can carry fields. On the tag's page, **More → Configure supertag**
+  adds a `Supertag fields` block with one `Name: value` child per field (an
+  empty value leaves the field blank). Typing the tag on a block adds its
+  fields as children.
+- A live query lists the blocks with a tag whose field has a value:
+  `#book | Status = reading`. The results update as you edit.
+- **Supertags**, under Journals in the sidebar, lists every tag in the graph.
+  Open one to see its blocks and their field values in a table.
+
+![A supertag page with its fields and a live query](docs/screenshots/supertag.png)
+
+### Pages and navigation
+
+- `⌘K` searches page names and block text. An empty search lists recent
+  pages, and a page that does not exist yet can be made from it.
+- The left sidebar lists Journals, Supertags, your Favorites and all pages.
+  `⌘\` (or `t l`) hides it.
+- **⇧-click** a link or a bullet to open it in the right sidebar, beside the
+  page. It is drawn and edited exactly like the page.
+- Each page's **More** menu: Configure supertag, Add to favorites, Rename
+  (every link to the page is rewritten), Copy page as Markdown, Open in
+  sidebar, Delete page, Keyboard shortcuts and Settings.
+- Page properties (`type:: [[Project]]`) show as a compact list under the
+  title.
+
+![Search across pages and blocks](docs/screenshots/search.png)
+
+![A page open in the right sidebar](docs/screenshots/sidebar.png)
+
+### Settings and looks
+
+- Light and dark themes, following the system or chosen.
+- One bundled typeface, Paper Mono, with an adjustable text weight and its
+  options: coding ligatures, duospace, narrow spaces, small arrows,
+  single-story a and slashed zero.
+- The graph folder, changed at any time. Settings live in your user config
+  folder (`Grove/settings.json`); everything else is in your Markdown.
+- In-app updates: Grove checks GitHub for a newer release at most once a
+  day (you can turn this off), and installs one only when you click it,
+  after checking its checksum.
+
+![Settings](docs/screenshots/settings.png)
+
+![Dark theme](docs/screenshots/page-dark.png)
+
+## Your files
+
+A graph is a folder you can also open in Logseq, and the reverse:
+
+```
+<graph>/journals/2026_12_04.md      the page "Dec 4th, 2026"
+<graph>/pages/Garden plan.md        the page "Garden plan"
+<graph>/pages/books___Dune.md       the page "books/Dune" ("/" is "___")
+<graph>/logseq/config.edn           the journal title format and favorites
+```
+
+- A block is a line starting `- `; a child is one tab deeper (two-space
+  indentation is read too). Properties are `key:: value` lines;
+  `collapsed:: true` folds a block and `id:: <uuid>` names it for
+  `((uuid))`.
+- **A file you did not edit is never rewritten.** Reading and writing a file
+  gives back the same bytes, whatever it holds: blank lines, Windows line
+  endings, `*` bullets, front matter, odd indentation, a byte order mark.
+  Editing one block changes that block's lines and nothing else.
+- Saves happen in the background a moment after you stop typing, and every
+  write is atomic (a temporary file, then a rename). A save that fails is
+  retried, and the error shows until it succeeds.
+- Files changed by another app while Grove is open are reloaded. If a page
+  you are editing changed on disk too, the other version is kept in
+  `logseq/bak/`, where Logseq keeps such copies, before Grove writes yours.
+- A new folder gets `pages/`, `journals/` and a short **Getting started**
+  page.
+
+The folder [docs/demo](docs/demo) is the small graph the screenshots show.
+Point Grove at a copy of it to try things out.
 
 ## Install a release
 
@@ -68,10 +174,10 @@ go tool mygo dev      # run with live reload
 go tool mygo build    # build/darwin-arm64/Grove.app and a .dmg
 ```
 
-A locally built app opens directly.
-
-On first launch Grove asks for a folder. Choose an empty one or an existing
-Logseq graph.
+A locally built app opens directly. On first launch Grove asks for a
+folder: choose an empty one or an existing Logseq graph. `GROVE_GRAPH=<folder>`
+opens that folder instead, and `GROVE_TIMING=1` prints launch and frame
+times to the terminal.
 
 ## Keyboard
 
@@ -80,32 +186,97 @@ Logseq graph.
 | ⌘K | Search pages and blocks |
 | ⌘[ / ⌘] | Back / forward |
 | ⌘\ or `t l` | Show or hide the sidebar |
+| ⌘, | Settings |
 | `g j` | Journals |
 | `g p` / `g n` | The day before / after |
 | Enter | New block |
 | Tab / ⇧Tab | Indent / outdent |
 | ⌘Enter | Cycle TODO, DOING, DONE |
 | ⌘. / ⌥⌘, | Zoom in / out |
-| ⌘, | Open Settings |
 | ⌘↑ / ⌘↓ | Collapse / expand |
 | ⌘O | Open the link at the caret |
 | ⌘Z / ⇧⌘Z | Undo / redo |
 | Esc | Choose the block |
+| ↑ / ↓, ⇧↑ / ⇧↓ | Choose the block above or below, choose more |
 | ⌥⇧↑ / ⌥⇧↓ | Move chosen blocks up / down |
+| ⌘C / ⌘X / ⌘V | Copy, cut, paste chosen blocks as Markdown |
+| Delete | Delete chosen blocks |
 
-The full list is in the app under the "more" menu, Keyboard shortcuts.
+The same list is in the app: **More → Keyboard shortcuts**.
+
+## Command line
+
+`cmd/grove` is a small tool over the same engine, printing JSON. It is what
+the black-box checks in `verify/` drive; [SPEC.md](SPEC.md) has the full
+contract.
+
+```sh
+go build -o grove ./cmd/grove
+./grove pages ~/Notes                 # every page, with its file
+./grove search ~/Notes "apple"        # matching pages and blocks
+./grove backlinks ~/Notes "Garden plan"
+./grove rename ~/Notes "Sam" "Sam Rivers"   # renames and rewrites every link
+```
+
+| Command | Prints |
+| --- | --- |
+| `grove parse <file>` | the file's blocks |
+| `grove format <file>` | the file written back (the same bytes for any file) |
+| `grove apply <file> <ops.json>` | the file after outline operations; the file is not changed |
+| `grove journal <YYYY-MM-DD>` | a day's page name and file |
+| `grove pages <graph>` | every page, journal or not, with its file |
+| `grove backlinks <graph> <page>` | blocks that link the page |
+| `grove unlinked <graph> <page>` | blocks that name it without a link |
+| `grove resolve <graph> <uuid>` | the block with that id |
+| `grove search <graph> <query>` | matching pages and blocks |
+| `grove rename <graph> <old> <new>` | renames the page's file and rewrites every reference; refuses if the new name is taken |
+| `grove stats <graph>` | counts of pages, blocks and links |
+
+## Limits
+
+- Built and tested on macOS with Apple silicon only.
+- Images, attachments and web links (`[text](https://…)`) show as their
+  Markdown text: they are not drawn or opened.
+- Live queries are `#tag | Field = value` only; Logseq's `{{query}}` and
+  advanced queries are kept in the file but not run. Whiteboards, PDFs,
+  flashcards and plugins are not supported.
+- Grove keeps the whole graph in memory. A 100,000-block graph opens in
+  about 0.13 s and holds about 90 MB in the benchmarks below.
+
+## Speed
+
+Measured headless on an Apple M4 with `BenchmarkSuite` (`app/bench_suite_test.go`),
+on graphs of pages of 50 blocks:
+
+| | 1,000 blocks | 10,000 blocks | 100,000 blocks |
+| --- | --- | --- | --- |
+| Open the graph to the first frame | 12 ms | 23 ms | 128 ms |
+| A keystroke, with the frame it causes | 0.7 ms | 0.9 ms | 1.4 ms |
+| Save a page that size after a keystroke | 0.13 ms | 1.3 ms | 17 ms |
+| Undo on a page that size | 1.1 ms | 2.6 ms | 19 ms |
+
+```sh
+CGO_ENABLED=0 go test ./app -run '^$' -bench Suite -benchtime=10x
+```
 
 ## How the code is laid out
 
 ```
 core/        the outline engine: parse, serialize, operations, graph index,
              search, undo. No UI imports; plain `go test`.
-cmd/grove/   a command-line tool over core, printing JSON.
+cmd/grove/   the command-line tool over core, printing JSON.
 app/         the MyGo user interface.
 e2e/         tests that drive the built app in a real window.
 verify/      black-box checks of the core through the command-line tool.
+docs/        user docs, the demo graph and the screenshots.
 SPEC.md      what Grove must do.  DESIGN.md  how it must look.
 ```
+
+The screenshots are rendered by the app's own headless renderer from
+`docs/demo` (`GROVE_SHOTS=../docs/screenshots go test ./app -run TestReadmeShots`
+in `app/`). They show the window's content only: the macOS traffic lights
+and window shadow are not drawn, and text is rasterised at 1.25× rather
+than the 2× of a Retina screen.
 
 ## Contributing
 
