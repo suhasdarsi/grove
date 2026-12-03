@@ -70,12 +70,18 @@ func supertagNames(content string, visit func(string)) {
 }
 
 func blockSupertagNames(b *core.Block, visit func(string)) {
-	if _, query := parseSupertagQuery(b.Content); query {
-		return
+	blockSupertagNamesWith(b, supertagNames, visit)
+}
+
+func blockSupertagNamesWith(b *core.Block, names func(string, func(string)), visit func(string)) {
+	if strings.Contains(b.Content, "|") { // a query has one; most blocks don't
+		if _, query := parseSupertagQuery(b.Content); query {
+			return
+		}
 	}
-	supertagNames(b.Content, visit)
+	names(b.Content, visit)
 	for _, field := range b.Properties {
-		supertagNames(field[1], visit)
+		names(field[1], visit)
 	}
 }
 

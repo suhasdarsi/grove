@@ -37,7 +37,7 @@ func (a *app) references(t *pageState, skip map[*pageState]bool, add func(sectio
 		}
 	}
 	pages = a.withKept(pages)
-	groups, n := a.refGroups(t, pages, func(b *core.Block) bool {
+	groups, n := a.refGroups(t, pages, a.g.linked[name], func(b *core.Block) bool {
 		return refersTo(b.PageRefs, name)
 	})
 	if n > 0 || len(groups) > 0 {
@@ -54,7 +54,7 @@ func (a *app) references(t *pageState, skip map[*pageState]bool, add func(sectio
 		a.items = append(a.items, item{kind: itemUnlinked, p: t, row: -1})
 		return
 	}
-	groups, n = a.refGroups(t, a.withKept(a.mentioning(name)), func(b *core.Block) bool {
+	groups, n = a.refGroups(t, a.withKept(a.mentioning(name)), nil, func(b *core.Block) bool {
 		return !refersTo(b.PageRefs, name) && strings.Contains(strings.ToLower(b.Content), name)
 	})
 	a.items = append(a.items, item{kind: itemUnlinked, p: t, row: n})
@@ -66,16 +66,32 @@ func (a *app) references(t *pageState, skip map[*pageState]bool, add func(sectio
 // refGroups finds, on each page but the shown one, the blocks that match
 // (and the kept ones), not looking under a block found: it shows with
 // its children. n counts the matches.
-func (a *app) refGroups(t *pageState, pages []*pageState, match func(*core.Block) bool) (groups []refGroup, n int) {
+//
+// want, when given, is how many references to the page the index holds
+// for each page: every matching block holds one at least, so on a page
+// saved since (its index is current) and with no kept blocks, the walk
+// stops once it has found that many.
+func (a *app) refGroups(t *pageState, pages []*pageState, want map[*pageState]int, match func(*core.Block) bool) (groups []refGroup, n int) {
 	sortPages(pages)
+	keptOn := map[*pageState]bool{}
+	for _, p := range a.kept {
+		keptOn[p] = true
+	}
 	for _, p := range pages {
 		if p == t {
 			continue
 		}
 		var bs []*core.Block
+		left := -1 // matches still to find; -1, walk the whole page
+		if w := want[p]; w > 0 && !p.dirty && !keptOn[p] {
+			left = w
+		}
 		var find func([]*core.Block)
 		find = func(blocks []*core.Block) {
 			for _, b := range blocks {
+				if left == 0 {
+					return
+				}
 				if b.Pre {
 					continue
 				}
@@ -83,6 +99,9 @@ func (a *app) refGroups(t *pageState, pages []*pageState, match func(*core.Block
 				if m || a.kept[b] == p {
 					if m {
 						n++
+						if left > 0 {
+							left--
+						}
 					}
 					bs = append(bs, b)
 					continue

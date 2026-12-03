@@ -20,9 +20,13 @@ func Serialize(doc *Document) []byte {
 	}
 	out = emitSiblings(out, blocks, 0, -1, "", doc)
 
-	var sb strings.Builder
+	n := len(bom)
+	for _, ln := range out {
+		n += len(ln.text) + max(len(ln.end), len(doc.Newline))
+	}
+	buf := make([]byte, 0, n) // one allocation, however large the page
 	if doc.BOM {
-		sb.Write(bom)
+		buf = append(buf, bom...)
 	}
 	for i, ln := range out {
 		end := ln.end
@@ -36,19 +40,23 @@ func Serialize(doc *Document) []byte {
 		case end == "":
 			end = doc.Newline
 		}
-		sb.WriteString(ln.text)
-		sb.WriteString(end)
+		buf = append(buf, ln.text...)
+		buf = append(buf, end...)
 	}
-	return []byte(sb.String())
+	return buf
 }
 
 // emitSiblings writes the blocks at depth whose parent was written with
 // parentIndent (parentWidth is -1 at the top level).
 func emitSiblings(out []rawLine, blocks []*Block, depth, parentWidth int, parentIndent string, doc *Document) []rawLine {
+	if len(blocks) == 0 {
+		return out
+	}
 	var prev *string
+	var last string // the previous sibling's indentation, once there is one
 	for _, b := range blocks {
 		ind := chooseIndent(b, depth, parentWidth, parentIndent, prev, doc)
-		prev = &ind
+		last, prev = ind, &last
 		out = emitHead(out, b, ind, doc)
 		out = append(out, b.tail...)
 		out = emitSiblings(out, b.Children, depth+1, width(ind), ind, doc)

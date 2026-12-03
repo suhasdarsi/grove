@@ -34,6 +34,53 @@ type pageState struct {
 	refs      []string
 	ids       []string
 	supertags map[string]string // lower name -> authored spelling
+	// The supertag names in each text with a # an index walk read: the
+	// next one tokenizes only text it has not seen (walkTags).
+	tags    map[string]*textTags
+	tagWalk uint32
+}
+
+type textTags struct {
+	names []string
+	walk  uint32 // the last walk that read the text
+}
+
+// walkTags visits the page's supertag names as walkTagged does, reading
+// a text's from an earlier walk when it had it. Texts no longer on the
+// page are dropped once they outnumber the ones that are, so p.tags
+// never grows past twice the page.
+func (p *pageState) walkTags(visit func(string)) {
+	if p.tags == nil {
+		p.tags = map[string]*textTags{}
+	}
+	p.tagWalk++
+	live := 0
+	names := func(s string, visit func(string)) {
+		if !strings.ContainsRune(s, '#') {
+			return
+		}
+		t := p.tags[s]
+		if t == nil {
+			t = &textTags{}
+			supertagNames(s, func(name string) { t.names = append(t.names, name) })
+			p.tags[s] = t
+		}
+		if t.walk != p.tagWalk {
+			t.walk = p.tagWalk
+			live++
+		}
+		for _, name := range t.names {
+			visit(name)
+		}
+	}
+	walkTaggedWith(p.doc.Blocks, names, func(_ *core.Block, name string) { visit(name) })
+	if len(p.tags) > 2*live+64 {
+		for s, t := range p.tags {
+			if t.walk != p.tagWalk {
+				delete(p.tags, s)
+			}
+		}
+	}
 }
 
 func (p *pageState) journal() bool { return strings.HasPrefix(p.rel, "journals/") }
@@ -118,7 +165,9 @@ func loadGraph(dir string) *graph {
 				if err == nil {
 					st, _ = stampOf(path)
 				}
-				pages[i] = &pageState{name: f.name, rel: f.rel, doc: core.ParseBytes(data), exists: true, stamp: st}
+				p := &pageState{name: f.name, rel: f.rel, doc: core.ParseBytes(data), exists: true, stamp: st}
+				p.walkTags(func(string) {}) // the costly part of indexing, here in parallel
+				pages[i] = p
 			}
 		}()
 	}
@@ -207,7 +256,7 @@ func (g *graph) reindex(p *pageState) {
 			p.ids = append(p.ids, b.ID)
 		}
 	})
-	walkTagged(p.doc.Blocks, func(_ *core.Block, name string) {
+	p.walkTags(func(name string) {
 		key := strings.ToLower(name)
 		if p.supertags == nil {
 			p.supertags = make(map[string]string)

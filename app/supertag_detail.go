@@ -15,12 +15,23 @@ type taggedBlock struct {
 
 // The template is data for future instances, even if a default contains a tag.
 func walkTagged(blocks []*core.Block, visit func(*core.Block, string)) {
+	walkTaggedWith(blocks, supertagNames, visit)
+}
+
+// walkTaggedWith is walkTagged reading each text's names with names.
+func walkTaggedWith(blocks []*core.Block, names func(string, func(string)), visit func(*core.Block, string)) {
+	if len(blocks) == 0 {
+		return
+	}
+	var cur *core.Block
+	each := func(name string) { visit(cur, name) } // one closure, not one a block
 	for _, b := range blocks {
 		if b.Pre || property(b, "supertag-template") == "true" {
 			continue
 		}
-		blockSupertagNames(b, func(name string) { visit(b, name) })
-		walkTagged(b.Children, visit)
+		cur = b
+		blockSupertagNamesWith(b, names, each)
+		walkTaggedWith(b.Children, names, visit)
 	}
 }
 
