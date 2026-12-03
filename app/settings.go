@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -275,6 +276,11 @@ func (a *app) generalSettings(c *ui.Context, section func(string)) {
 }
 
 func settingsPathSummary(path string) string {
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		if rest, ok := strings.CutPrefix(path, home+string(filepath.Separator)); ok {
+			path = "~/" + filepath.ToSlash(rest) // as the Getting started page writes it
+		}
+	}
 	runes := []rune(path)
 	if len(runes) <= 47 {
 		return path

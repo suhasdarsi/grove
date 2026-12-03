@@ -518,6 +518,20 @@ func (a *app) blockText(c *ui.Context, r row, fs, lh float32) {
 	a.restText(c, r, fs, lh)
 }
 
+// onlyBlankBlock reports whether r is the one block of a page, at rest
+// and empty, as a new page is: it shows the same invitation as a page
+// with no blocks (emptyRow) rather than a lone bullet.
+func onlyBlankBlock(r row) bool {
+	if r.b.Content != "" || r.projected || r.ref || r.title || r.p == nil || len(r.b.Children) > 0 || len(r.b.Properties) > 0 {
+		return false
+	}
+	bs := r.p.doc.Blocks
+	if len(bs) > 0 && bs[0].Pre {
+		bs = bs[1:]
+	}
+	return len(bs) == 1 && bs[0] == r.b
+}
+
 func (a *app) restText(c *ui.Context, r row, fs, lh float32) {
 	b := r.b
 	activate := func(at int) {
@@ -528,9 +542,16 @@ func (a *app) restText(c *ui.Context, r row, fs, lh float32) {
 		}
 	}
 	runs := restRuns(b.Content, a.th, a.g.resolve, a.g.supertagName)
+	blank := onlyBlankBlock(r)
+	if blank {
+		runs = []run{{span: ui.Span{Text: "Click to start writing", Color: a.th.text2}}}
+	}
 	segs := codeSegments(runs)
 	if segs == nil {
 		text, at, clicked := a.linkText(c, "text", occurrence(b, r.projected), runs, fs, lh/fs)
+		if blank {
+			at = 0
+		}
 		text.Grow(1)
 		if !r.projected {
 			a.dragSelect(text, b)
