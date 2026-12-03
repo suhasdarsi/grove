@@ -119,10 +119,10 @@ func BenchmarkScanGraph2000(b *testing.B) {
 	defer a.closeAll()
 	b.Run("scan", func(b *testing.B) {
 		for i := 0; i < b.N; i++ {
-			a.scan()
+			scanGraph(a.dir, a.g.dateFmt)
 		}
 	})
-	r := a.scan()
+	r := scanGraph(a.dir, a.g.dateFmt)
 	b.Run("apply", func(b *testing.B) {
 		for i := 0; i < b.N; i++ {
 			a.applyScan(r, time.Now())

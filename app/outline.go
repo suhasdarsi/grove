@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -96,7 +98,17 @@ type snapshot struct {
 	focus []int // the path of the block being edited, nil for none
 	caret int
 	zoom  []int
+	size  int // blocks in doc, counted when the step is trimmed; 0 not yet
 }
+
+// Undo keeps a whole copy of the page per step. The oldest steps are let
+// go once there are more than maxUndo, or once together they hold more
+// than undoBlocks blocks, but the newest minUndo always stay.
+const (
+	maxUndo    = 200
+	minUndo    = 10
+	undoBlocks = 500_000
+)
 
 // app is the outliner. Every change to the page is a core op: the view
 // keeps no copy of the outline, only pointers into a.cur.doc. The editing
@@ -184,9 +196,10 @@ type app struct {
 	daysKey  string
 	clock    func() time.Time
 
-	ids    map[*core.Block]int // a stable key per block for the list
-	nextID int
-	refs   map[*core.Block]*ui.Ref
+	ids     map[*core.Block]int // a stable key per block for the list
+	pruneAt int                 // the size of ids at which pruneBlockMaps next looks
+	nextID  int
+	refs    map[*core.Block]*ui.Ref
 
 	editing      *core.Block
 	editTags     map[string]bool // tags already present or applied during this editing session
@@ -508,6 +521,17 @@ func (a *app) open(p *pageState) error {
 		a.forget()
 		a.g.reindex(p)
 	}
+	if p.dirty && st.stamp != p.stamp && len(data) > 0 {
+		// The edits were made on a version the file no longer holds (it
+		// could not be read, or changed since): keep the file's first.
+		bak, err := backup(a.dir, rel, data, time.Now())
+		if err != nil {
+			p.st = nil
+			st.close()
+			return fmt.Errorf("not saved: %s changed on disk and could not be backed up: %w", p.name, err)
+		}
+		a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; the disk version is in %s.", p.name, bak)
+	}
 	if data != nil && !p.exists {
 		p.exists = true
 	}
@@ -559,6 +583,31 @@ func (a *app) closeAll() {
 			p.st = nil
 		}
 	}
+}
+
+// pruneBlockMaps lets go of what the view keeps for blocks that no page
+// holds any more (deleted by an edit), once ids has doubled since it last
+// looked: a long session of writing and deleting stays bounded.
+func (a *app) pruneBlockMaps() {
+	if len(a.ids) < max(a.pruneAt, 1024) {
+		return
+	}
+	live := make(map[*core.Block]bool, len(a.ids))
+	for _, p := range a.g.byName {
+		walk(p.doc.Blocks, func(b *core.Block) {
+			if _, ok := a.ids[b]; ok {
+				live[b] = true
+			}
+		})
+	}
+	gone := func(b *core.Block) bool { return !live[b] }
+	maps.DeleteFunc(a.ids, func(b *core.Block, _ int) bool { return gone(b) })
+	maps.DeleteFunc(a.refs, func(b *core.Block, _ *ui.Ref) bool { return gone(b) })
+	for _, s := range a.sheets() {
+		maps.DeleteFunc(s.boxes, func(b *core.Block, _ ui.Rect) bool { return gone(b) })
+		maps.DeleteFunc(s.texts, func(b *core.Block, _ ui.Rect) bool { return gone(b) })
+	}
+	a.pruneAt = 2 * len(a.ids)
 }
 
 func (a *app) id(b *core.Block) int {
@@ -777,6 +826,34 @@ func (a *app) pushUndo() {
 	s.doc = a.cur.doc.Clone()
 	a.undo = append(a.undo, s)
 	a.redo = nil
+	a.trimUndo()
+}
+
+// trimUndo lets go of the oldest steps beyond maxUndo and undoBlocks.
+func (a *app) trimUndo() {
+	total, keep := 0, 0
+	for i := len(a.undo) - 1; i >= 0; i-- {
+		if a.undo[i].size == 0 {
+			a.undo[i].size = countBlocks(a.undo[i].doc.Blocks)
+		}
+		total += a.undo[i].size
+		if keep >= minUndo && (keep >= maxUndo || total > undoBlocks) {
+			break
+		}
+		keep++
+	}
+	if drop := len(a.undo) - keep; drop > 0 {
+		clear(a.undo[:drop]) // the copies go with the steps
+		a.undo = append(a.undo[:0], a.undo[drop:]...)
+	}
+}
+
+func countBlocks(bs []*core.Block) int {
+	n := len(bs)
+	for _, b := range bs {
+		n += countBlocks(b.Children)
+	}
+	return n
 }
 
 // change runs fn, which changes a.cur.doc through core ops, as one step of

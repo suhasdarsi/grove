@@ -271,6 +271,10 @@ func (g *Graph) Rename(oldName, newName string) error {
 		return fmt.Errorf("no such page %q", oldName)
 	}
 
+	if q, ok := g.ByLower[strings.ToLower(newName)]; ok && q != p && q.HasFile {
+		return fmt.Errorf("a page named %q exists already", q.Name)
+	}
+
 	var oldAbs, newAbs, newRel string
 	if p.HasFile {
 		oldAbs = filepath.Join(g.Dir, p.File)
@@ -299,7 +303,7 @@ func (g *Graph) Rename(oldName, newName string) error {
 		if isRenamed && !sameFileName(oldAbs, newAbs) {
 			dest = newAbs
 		}
-		if err := os.WriteFile(dest, []byte(rewritten), 0o644); err != nil {
+		if err := WriteFileAtomic(dest, []byte(rewritten)); err != nil {
 			return err
 		}
 	}

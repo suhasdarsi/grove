@@ -113,8 +113,11 @@ func loadGraph(dir string) *graph {
 			for i := range next {
 				f := files[i]
 				path := filepath.Join(dir, filepath.FromSlash(f.rel))
-				data, _ := os.ReadFile(path)
-				st, _ := stampOf(path)
+				var st stamp // none if unread: opening it later reads it again
+				data, err := os.ReadFile(path)
+				if err == nil {
+					st, _ = stampOf(path)
+				}
 				pages[i] = &pageState{name: f.name, rel: f.rel, doc: core.ParseBytes(data), exists: true, stamp: st}
 			}
 		}()

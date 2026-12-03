@@ -57,6 +57,7 @@ func (a *app) view(c *ui.Context) {
 		}
 	}
 	a.supertagEditTick()
+	a.pruneBlockMaps()
 	a.closePane()
 	a.titleCommit()
 	a.propCommit()

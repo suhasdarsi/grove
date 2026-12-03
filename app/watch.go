@@ -23,27 +23,36 @@ type scanResult struct {
 	config stamp
 }
 
-func (a *app) scan() scanResult {
-	r := scanResult{files: listPages(a.dir, a.g.dateFmt), stamps: map[string]stamp{}}
+// scanGraph lists the graph in dir, naming journals in format. It takes
+// copies, not the app: the window runs it off the UI thread.
+func scanGraph(dir, format string) scanResult {
+	r := scanResult{files: listPages(dir, format), stamps: map[string]stamp{}}
 	for _, f := range r.files {
-		if st, err := stampOf(filepath.Join(a.dir, filepath.FromSlash(f.rel))); err == nil {
+		if st, err := stampOf(filepath.Join(dir, filepath.FromSlash(f.rel))); err == nil {
 			r.stamps[f.rel] = st
 		}
 	}
-	r.config, _ = stampOf(a.configPath())
+	r.config, _ = stampOf(configPath(dir))
 	return r
 }
 
-// poll checks the graph's folders for outside changes.
+// poll checks the graph's folders for outside changes, and tries again
+// any write that failed.
 func (a *app) poll(now time.Time) {
+	for _, p := range a.g.byName {
+		if p.st != nil && !p.dirty && p.st.writeFailed() {
+			a.markDirty(p)
+		}
+	}
 	if !a.scanAsync {
-		a.applyScan(a.scan(), now)
+		a.applyScan(scanGraph(a.dir, a.g.dateFmt), now)
 		return
 	}
 	if a.scanning == nil {
 		ch := make(chan scanResult, 1)
 		a.scanning = ch
-		go func() { ch <- a.scan() }()
+		dir, format := a.dir, a.g.dateFmt
+		go func() { ch <- scanGraph(dir, format) }()
 		return
 	}
 	select {

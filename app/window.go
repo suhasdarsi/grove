@@ -213,7 +213,9 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 
 // --- Favorites: logseq/config.edn's :favorites, as Logseq keeps them ----
 
-func (a *app) configPath() string { return filepath.Join(a.dir, "logseq", "config.edn") }
+func (a *app) configPath() string { return configPath(a.dir) }
+
+func configPath(dir string) string { return filepath.Join(dir, "logseq", "config.edn") }
 
 // loadFavorites reads the favorites from the graph's config.
 func (a *app) loadFavorites() {
@@ -256,7 +258,7 @@ func (a *app) toggleFavorite(name string) {
 		a.notice = "Could not save the favorites: " + err.Error()
 		return
 	}
-	if err := writeAtomic(a.configPath(), []byte(core.SetFavorites(string(data), next))); err != nil {
+	if err := core.WriteFileAtomic(a.configPath(), []byte(core.SetFavorites(string(data), next))); err != nil {
 		a.notice = "Could not save the favorites: " + err.Error()
 		return
 	}
@@ -282,7 +284,7 @@ func (a *app) visit(p *pageState) {
 	a.recent = next
 	if a.recentFile != "" {
 		_ = os.MkdirAll(filepath.Dir(a.recentFile), 0o755)
-		_ = writeAtomic(a.recentFile, []byte(strings.Join(next, "\n")+"\n"))
+		_ = core.WriteFileAtomic(a.recentFile, []byte(strings.Join(next, "\n")+"\n"))
 	}
 }
 

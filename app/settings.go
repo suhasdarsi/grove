@@ -57,7 +57,7 @@ func (a *app) saveSettings() {
 	data, _ := json.MarshalIndent(a.prefs, "", "  ")
 	err := os.MkdirAll(filepath.Dir(a.settingsFile), 0o755)
 	if err == nil {
-		err = writeAtomic(a.settingsFile, append(data, '\n'))
+		err = core.WriteFileAtomic(a.settingsFile, append(data, '\n'))
 	}
 	if err != nil {
 		a.notice = "Could not save the settings: " + err.Error()
@@ -105,7 +105,7 @@ func (a *app) setDateFormat(format string) {
 		a.notice = "Could not save the date format: " + err.Error()
 		return
 	}
-	if err := writeAtomic(a.configPath(), []byte(core.SetJournalTitleFormat(string(data), format))); err != nil {
+	if err := core.WriteFileAtomic(a.configPath(), []byte(core.SetJournalTitleFormat(string(data), format))); err != nil {
 		a.notice = "Could not save the date format: " + err.Error()
 		return
 	}

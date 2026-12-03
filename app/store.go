@@ -90,7 +90,7 @@ func ensureGraph(dir string) (made bool, err error) {
 	if !fresh || len(listPages(dir, "")) > 0 {
 		return false, nil
 	}
-	if err := writeAtomic(filepath.Join(dir, "pages", gettingStartedName+".md"), []byte(gettingStarted(dir))); err != nil {
+	if err := core.WriteFileAtomic(filepath.Join(dir, "pages", gettingStartedName+".md"), []byte(gettingStarted(dir))); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -162,36 +162,6 @@ func displayName(sub, file, format string) string {
 	return sb.String()
 }
 
-// writeAtomic writes data to a temporary file beside path, then renames it
-// over path, so a crash leaves either the old file or the new one, never
-// half of one.
-func writeAtomic(path string, data []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	_, err = f.Write(data)
-	if err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		if st, serr := os.Stat(path); serr == nil {
-			_ = os.Chmod(tmp, st.Mode().Perm()) // keep the file's permissions
-		} else {
-			_ = os.Chmod(tmp, 0o644)
-		}
-		err = os.Rename(tmp, path)
-	}
-	if err != nil {
-		os.Remove(tmp)
-	}
-	return err
-}
-
 // stamp is what the disk check compares: a file's modification time and
 // size, as last read or written.
 type stamp struct {
@@ -249,7 +219,7 @@ func (s *store) writer() {
 		if !bytes.Equal(data, s.disk) {
 			err := s.keepTheirs(data)
 			if err == nil {
-				err = writeAtomic(s.path, data)
+				err = core.WriteFileAtomic(s.path, data)
 			}
 			s.writeErr = err
 			if err == nil {
@@ -348,6 +318,16 @@ func (s *store) changedOnDisk() ([]byte, bool) {
 	return data, true
 }
 
+// writeFailed reports whether the last write failed. It does not wait for
+// a write under way: the UI thread asks it every second.
+func (s *store) writeFailed() bool {
+	if !s.mu.TryLock() {
+		return false
+	}
+	defer s.mu.Unlock()
+	return s.writeErr != nil
+}
+
 func (s *store) lastWriteError() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -362,7 +342,7 @@ func backup(graph, rel string, data []byte, now time.Time) (string, error) {
 		return "", err
 	}
 	name := now.Format("2006-01-02T15_04_05.000") + ".md"
-	if err := writeAtomic(filepath.Join(dir, name), data); err != nil {
+	if err := core.WriteFileAtomic(filepath.Join(dir, name), data); err != nil {
 		return "", err
 	}
 	return filepath.ToSlash(filepath.Join("logseq", "bak", strings.TrimSuffix(rel, ".md"), name)), nil
