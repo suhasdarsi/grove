@@ -9,14 +9,14 @@ All notable changes to Grove are recorded here. The format follows
 - Browse, filter, and configure the graph’s supertags from a dedicated
   Supertags entry next to Journals.
 - Open a supertag to see the blocks that use it and their field values.
+- Settings has three tabs: General, Appearance and Updates.
+- Today finds carried tasks without adding block ids to their pages.
 
 ## [0.5.0] - 2026-12-01
 
 ### Changed
 
-- Add MCP sources by URL, local command, or existing connection name.
-- Review source context with Codex and create editable action items with
-  a reason, preparation options, and questions for the user.
+- Internal changes only.
 
 ## [0.4.0] - 2026-12-01
 
@@ -28,19 +28,13 @@ All notable changes to Grove are recorded here. The format follows
 - **Daily actions.** Today gathers eligible open tasks under `[[Action Item]]`
   while keeping each task on its original page. Due dates drive carryover,
   and changing a carried checkbox edits the original task with Undo support.
-- **Connected task sources.** Settings discovers enabled MCP servers from
-  Codex. Check a JSON resource or read-only tool before connecting it to import
-  open tasks. Custom field mapping supports different response formats.
-- **Codex preparation.** Type `@agent` in a child block and press Enter to ask
-  Codex to prepare a draft. Replies and review questions appear under the
-  instruction. See [Daily actions with Codex](docs/daily-actions.md).
+  See [Daily actions](docs/daily-actions.md).
 
 ### Changed
 
-- **Settings** uses five tabs with keyboard navigation, clearer selections,
+- **Settings** uses tabs with keyboard navigation, clearer selections,
   and an explicit close button. `⌘,` opens Settings and `⌥⌘,` zooms out.
-- Existing `#` tags display as supertags. Settings uses connected sources for
-  task imports in place of local JSON files.
+- Existing `#` tags display as supertags.
 
 ## [0.3.1] - 2026-12-01
 

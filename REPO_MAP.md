@@ -1,4 +1,4 @@
-<!-- commit: 80ff855 -->
+<!-- commit: 9feffd9 -->
 # grove — fast native outliner (Logseq-compatible Markdown)
 
 ## Stack
@@ -23,6 +23,7 @@
   - `daily.go`, `daily_outline.go` — Today carries open tasks due (or captured) today from other pages under `[[Action Item]]`, as projected rows; only that parent block is written.
   - `settings.go` (General, Appearance, Updates), `updates.go`, `palette.go`, `complete.go`, `refs.go`, `store.go`, `watch.go`.
 - `e2e/` — real-window tests. `verify/` — black-box CLI checks (reviewer-owned).
+- `docs/daily-actions.md` — user doc for carried tasks in Today.
 
 ## Entry points & data flow
 - `app/main.go` starts the UI; graph folder chosen on first launch (`GROVE_GRAPH` overrides).
@@ -34,4 +35,4 @@
 - Tests use a temp `GROVE_GRAPH` and temp `HOME`; never a real notes folder. With a temp `HOME`, keep `GOMODCACHE`/`GOCACHE` pointed at the real ones or Go refetches the toolchain.
 - Carried tasks are off in tests unless `dailyHarness` (or `startDailyFeature`) turns them on.
 - `GROVE_TIMING=1` prints first-frame times and, every 100 frames, p50/p95/max frame time to stderr; `TestTypingFrames2000` (e2e) reads them.
-- Unedited files are never rewritten; block edits change only their lines. Old agent-era blocks and properties are plain Markdown (`legacy_notes_test.go`).
+- Unedited files are never rewritten; block edits change only their lines. Blocks and properties from older Grove versions are plain Markdown (`legacy_notes_test.go`).

@@ -31,8 +31,8 @@ cgo.
 - **Journal.** A daily note, a feed of days, previous/next day, a calendar
   that marks the days with notes.
 - **Tasks.** `TODO`, `DOING`, `DONE` with priorities; Cmd+Enter cycles.
-  See [Daily actions with Codex](docs/daily-actions.md) for Today, connected
-  connected source review, and optional preparation.
+  Today carries open tasks that are due from other pages; see
+  [Daily actions](docs/daily-actions.md).
 - **Search.** Cmd+K finds pages and blocks.
 - **Supertags.** Open the Supertags entry under Journals to find tags and
   browse tagged blocks in a table. Edit a tag’s field template separately.
