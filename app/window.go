@@ -19,7 +19,6 @@ const (
 	sideLabel = iota
 	sideJournal
 	sideSupertags
-	sideAgents
 	sideFavorite
 	sidePage
 )
@@ -40,7 +39,7 @@ func (a *app) sideItems() []sideItem {
 		return a.side
 	}
 	a.sideKey = key
-	items := []sideItem{{kind: sideJournal, label: "Journals"}, {kind: sideSupertags, label: "Supertags"}, {kind: sideAgents, label: "Agents"}}
+	items := []sideItem{{kind: sideJournal, label: "Journals"}, {kind: sideSupertags, label: "Supertags"}}
 	if len(a.favorites) > 0 {
 		items = append(items, sideItem{kind: sideLabel, label: "Favorites"})
 		for _, n := range a.favorites {
@@ -49,7 +48,7 @@ func (a *app) sideItems() []sideItem {
 	}
 	items = append(items, sideItem{kind: sideLabel, label: "All pages"})
 	for _, p := range a.fileList() {
-		if !p.journal() && agentNoteID(p) == "" {
+		if !p.journal() {
 			items = append(items, sideItem{kind: sidePage, p: p})
 		}
 	}
@@ -60,10 +59,9 @@ func (a *app) sideItems() []sideItem {
 // markIndex is the first sidebar row showing what the note shows, or -1:
 // a page in both Favorites and All pages is marked only once.
 func (a *app) markIndex(items []sideItem) int {
-	onAgent := a.agentView || !a.journal && !a.supertagDirectory && !a.supertagDetail && agentNoteID(a.shown) != ""
-	if onAgent || a.supertagDirectory || a.supertagDetail {
+	if a.supertagDirectory || a.supertagDetail {
 		for i, item := range items {
-			if item.kind == pick(onAgent, uint8(sideAgents), uint8(sideSupertags)) {
+			if item.kind == sideSupertags {
 				return i
 			}
 		}
@@ -71,7 +69,7 @@ func (a *app) markIndex(items []sideItem) int {
 	}
 	for i, it := range items {
 		switch it.kind {
-		case sideLabel, sideSupertags, sideAgents:
+		case sideLabel, sideSupertags:
 			continue
 		case sideJournal:
 			if a.journal {
@@ -141,11 +139,9 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	current := false
 	switch it.kind {
 	case sideJournal:
-		current = a.journal && !a.agentView && !a.supertagDirectory && !a.supertagDetail
+		current = a.journal && !a.supertagDirectory && !a.supertagDetail
 	case sideSupertags:
 		current = a.supertagDirectory || a.supertagDetail
-	case sideAgents:
-		current = a.agentView || !a.journal && !a.supertagDirectory && !a.supertagDetail && agentNoteID(a.shown) != ""
 	case sidePage:
 		p, name = it.p, it.p.name
 		fallthrough
@@ -153,7 +149,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		if p == nil {
 			p = a.g.find(name)
 		}
-		current = !a.journal && !a.agentView && !a.supertagDirectory && !a.supertagDetail && p != nil && p == a.shown
+		current = !a.journal && !a.supertagDirectory && !a.supertagDetail && p != nil && p == a.shown
 	}
 	r := ui.Row(c).Height(28).PaddingX(10).AlignItems(ui.Center).Radius(6).Gap(8).Transition(hoverMotion)
 	t, w := th.sideText, tsUI.weight
@@ -173,12 +169,10 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 			icon = "calendar-days"
 		case sideSupertags:
 			icon = "hashtag"
-		case sideAgents:
-			icon = "code"
 		}
 		iconEl(c, icon, pick(current && marked, th.text, th.text2))
 		tsUI.w(w).on(ui.Text(c, name)).TextColor(t).SingleLine().Grow(1)
-		if it.kind == sideJournal || it.kind == sideSupertags || it.kind == sideAgents {
+		if it.kind == sideJournal || it.kind == sideSupertags {
 			return
 		}
 		fav := a.isFavorite(name)
@@ -199,11 +193,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 			a.toggleFavorite(name)
 		}
 	})
-	if it.kind == sideAgents {
-		r.Role(ui.RoleButton).Label("Agents").Focusable()
-	}
-	openDirectory := it.kind == sideSupertags && a.supertagDetail || it.kind == sideAgents && (a.agentID != "" || !a.agentView)
-	if !(r.Clicked() || it.kind == sideAgents && r.Shortcut(0, ui.KeyEnter)) || starClicked || current && !openDirectory {
+	if !r.Clicked() || starClicked || current && !(it.kind == sideSupertags && a.supertagDetail) {
 		return
 	}
 	switch it.kind {
@@ -211,8 +201,6 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		a.navigate(place{journal: true})
 	case sideSupertags:
 		a.navigate(place{supertags: true})
-	case sideAgents:
-		a.navigate(place{agents: true})
 	default:
 		if p == nil {
 			p = a.g.page(name)

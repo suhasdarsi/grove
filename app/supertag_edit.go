@@ -93,12 +93,6 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 		})
 		return
 	}
-	if cell.in == nil && cell.b != nil && strings.EqualFold(cell.field, agentField) && agentItemTarget(cell.b) != "" {
-		if owner := a.queryAgent(value); owner != nil {
-			a.supertagAgentCell(c, cell, owner, value)
-			return
-		}
-	}
 	th := a.th
 	v := ui.Row(c.Key("value")).Label(label).Role(ui.RoleButton).Tooltip(label).Focusable().
 		Cursor(ui.CursorText).Grow(1).Shrink(1).MinWidth(0).PaddingX(supertagCellPad).Radius(4)
@@ -110,22 +104,6 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 			TextColor(pick(value == "", th.text2, th.text))
 	})
 	if v.Clicked() || v.Shortcut(0, ui.KeyEnter) {
-		a.startSupertagEdit(c, cell, value)
-	}
-}
-
-func (a *app) supertagAgentCell(c *ui.Context, cell supertagCell, owner *pageState, value string) {
-	profile, _ := a.daily.agentProfileByID(agentNoteID(owner))
-	link := tsUI.on(ui.Text(c.Key("agent link"), "@"+profile.Handle)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
-		TextColor(a.th.link).Role(ui.RoleButton).Focusable().Label("Open agent @" + profile.Handle).
-		Tooltip("Open agent @" + profile.Handle).Cursor(ui.CursorPointer)
-	if link.Clicked() || link.Shortcut(0, ui.KeyEnter) {
-		a.finishSupertagEdit(true)
-		a.goTo = &place{p: owner}
-		c.Invalidate()
-	}
-	edit := a.iconButton(c, "edit agent", "pencil", "Edit Agent", true).Focusable().Tooltip("Edit Agent")
-	if edit.Clicked() || edit.Shortcut(0, ui.KeyEnter) || edit.Shortcut(0, ui.KeySpace) {
 		a.startSupertagEdit(c, cell, value)
 	}
 }

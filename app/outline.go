@@ -152,11 +152,10 @@ func (a *app) use(s *sheet) func() {
 }
 
 type app struct {
-	daily        *dailyState
-	openDailyURL func(string)
-	dir          string
-	g            *graph
-	cur          *pageState // the page whose blocks are edited or chosen
+	daily *dailyState
+	dir   string
+	g     *graph
+	cur   *pageState // the page whose blocks are edited or chosen
 
 	// The note's sheet, and the one acted on now: the note's, but while a
 	// sidebar entry is drawn or its input takes a key, that entry's.
@@ -167,10 +166,6 @@ type app struct {
 	// Where Cmd+[ and Cmd+] go, and a page to open next frame.
 	back, fwd         []place
 	goTo              *place
-	agentView         bool
-	agentID           string
-	agentQuery        string
-	agentList         ui.ListState
 	supertagDirectory bool
 	supertagDetail    bool
 	supertagQuery     string
@@ -311,7 +306,7 @@ type app struct {
 	settingsOpen     bool
 	settingsExpanded string
 	settingsTab      string
-	settingsTabRefs  [5]ui.Ref
+	settingsTabRefs  [3]ui.Ref
 	upd              *updates // in-app updates; nil in tests that don't set it
 	settingsRef      ui.Ref
 	pickFolder       func(from string) string
@@ -368,8 +363,6 @@ type place struct {
 	back         int // -1 or 1: not a place but a step back or forward (a.goTo)
 	journal      bool
 	supertags    bool
-	agents       bool
-	agentID      string
 	tagDetail    bool
 	p            *pageState
 	fp           *pageState // the page of focus: in the journal, any day
@@ -382,9 +375,6 @@ type place struct {
 
 func (a *app) here() place {
 	defer a.use(&a.note)()
-	if a.agentView {
-		return place{agents: true, agentID: a.agentID}
-	}
 	if a.supertagDirectory {
 		return place{supertags: true}
 	}
@@ -401,10 +391,9 @@ func (a *app) openPage(p *pageState) error {
 // navigate shows to, remembering where the note was for back.
 func (a *app) navigate(to place) {
 	defer a.use(&a.note)()
-	if to.agents && a.agentView && to.agentID == a.agentID ||
-		!to.agents && !a.agentView && (to.supertags && a.supertagDirectory ||
-			!to.supertags && !a.supertagDirectory && to.tagDetail == a.supertagDetail && to.journal == a.journal &&
-				(to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil) {
+	if to.supertags && a.supertagDirectory ||
+		!to.supertags && !a.supertagDirectory && to.tagDetail == a.supertagDetail && to.journal == a.journal &&
+			(to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil {
 		return
 	}
 	a.back = append(a.back, a.here())
@@ -439,18 +428,13 @@ func (a *app) goForward() {
 func (a *app) show(to place) {
 	defer a.use(&a.note)()
 	a.finishSupertagEdit(true)
-	a.agentView, a.agentID = to.agents, to.agentID
-	if a.daily != nil {
-		a.daily.agentDraft = agentProfile{}
-		a.daily.agentError = ""
-	}
 	a.supertagDirectory = to.supertags
 	a.supertagDetail = to.tagDetail
 	if to.tagDetail {
 		a.supertagNodes.ScrollTo(0, ui.Start)
 		a.supertagScroll.X = 0
 	}
-	if to.supertags || to.agents {
+	if to.supertags {
 		a.flushEditing()
 		a.stopEditing()
 		a.selAnchor, a.selHead = nil, nil
@@ -472,13 +456,9 @@ func (a *app) show(to place) {
 			a.save(q)
 		}
 	}
-	var openErr error
 	if !to.tagDetail {
-		openErr = a.open(p)
-		if openErr == nil && a.daily != nil {
-			if _, typed := a.daily.agentProfileByID(agentNoteID(p)); typed {
-				openErr = a.migrateAgentItems(p)
-			}
+		if err := a.open(p); err != nil {
+			a.notice = err.Error()
 		}
 	}
 	if a.shown != p || a.journal != to.journal {
@@ -494,9 +474,6 @@ func (a *app) show(to place) {
 	a.zoom, a.editing, a.selAnchor, a.selHead = nil, nil, nil, nil
 	a.typing = false
 	a.notice = ""
-	if openErr != nil {
-		a.notice = openErr.Error()
-	}
 	a.zoom = p.doc.At(to.zoom)
 	a.version++
 	a.list.ScrollTo(to.top, ui.Start)
@@ -559,7 +536,6 @@ func (a *app) forget() {
 // shutdown writes what is not saved yet and waits for it.
 func (a *app) shutdown() {
 	a.finishSupertagEdit(true)
-	a.stopDailyFeature()
 	if a.editing != nil {
 		a.syncText(a.text)
 		a.finishOutlineSupertags()
@@ -689,26 +665,9 @@ func (a *app) flatten() {
 			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs,
 				carryParent: carryParent, queryBranch: branch})
 			if open {
-				children := b.Children
-				var entries []taggedBlock
+				walk(b.Children, b, depth+1, desc)
 				if branch {
-					entries = a.querySupertags(query)
-				}
-				if branch && query.valid && agentKind(property(b, "agent-section")).tag != "" && agentNoteID(pg) != "" {
-					// Keep source blocks in their original branch. A narrowed query
-					// only displays matching agent items here. Zoom shows all originals.
-					matches := make(map[*core.Block]bool)
-					for _, entry := range entries {
-						matches[entry.b] = true
-					}
-					children = slices.DeleteFunc(slices.Clone(children), func(child *core.Block) bool {
-						_, tagged := agentTags(child)
-						return tagged != 0 && !matches[child]
-					})
-				}
-				walk(children, b, depth+1, desc)
-				if branch {
-					appendQuery(b, query, entries, depth+1)
+					appendQuery(b, query, a.querySupertags(query), depth+1)
 				}
 			}
 		}
@@ -774,7 +733,6 @@ type item struct {
 	p          *pageState
 	row        int // itemRow: the index in a.rows; see the kinds
 	projection row // an occurrence of a block on another page
-	agentItem  agentItem
 	query      *core.Block
 }
 
@@ -893,9 +851,7 @@ func (a *app) visible(p *pageState) bool {
 		return true
 	}
 	if a.supertagDetail {
-		return slices.ContainsFunc(supertagIndexKeys(a.shown.name), func(key string) bool {
-			return a.g.supertags[key][p] != ""
-		})
+		return a.g.supertags[strings.ToLower(a.shown.name)][p] != ""
 	}
 	a.flatten()
 	for _, r := range a.rows {
@@ -951,9 +907,6 @@ func (a *app) edit(b *core.Block, caret int) {
 		a.editTags = make(map[string]bool)
 		supertagNames(b.Content, func(name string) { a.editTags[strings.ToLower(name)] = true })
 		a.typing = false
-		if a.daily != nil {
-			a.daily.input = dailyInput{block: b, before: b.Content}
-		}
 	}
 	caret = min(max(caret, 0), runeLen(b.Content))
 	if p := a.pageOf(b); p != nil {
@@ -1108,10 +1061,6 @@ func (a *app) onKey(k ui.TextKey) bool {
 		sync()
 		if plain && caret == n {
 			a.finishOutlineSupertags()
-			if a.addAgentItem(r) {
-				return true
-			}
-			a.submitDailyInstruction(r, text)
 		}
 		return a.enter(r, caret)
 	case k.Key == ui.KeyEnter && k.Mods == cmd:
@@ -1568,9 +1517,6 @@ func isOutline(s string) bool {
 // pasted.
 func (a *app) onPaste(text string) bool {
 	b := a.editing
-	if a.daily != nil && a.daily.input.block == b {
-		a.daily.input.pasted = true
-	}
 	if b == nil || !isOutline(text) {
 		return false
 	}

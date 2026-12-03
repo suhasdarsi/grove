@@ -22,7 +22,6 @@ const (
 	tokMarker            // TODO, DOING, DONE, ... at the start of the block
 	tokPriority          // [#A], [#B], [#C]
 	tokBlockRef          // the id inside (( ))
-	tokAgent             // @handle completion
 )
 
 // Styles a run takes from the spans around it: they nest, so a link in

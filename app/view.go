@@ -64,13 +64,12 @@ func (a *app) view(c *ui.Context) {
 	a.navKeys(c)
 	a.saveDue(c, now)
 	a.updateTick(c, now)
-	poll := !now.Before(a.nextPoll)
-	if poll {
+	if !now.Before(a.nextPoll) {
 		a.poll(now)
 		a.nextPoll = now.Add(pollEvery)
 	}
 	c.After(a.nextPoll.Sub(now))
-	a.dailyTick(c, poll)
+	a.dailyTick()
 	if a.journal {
 		a.journalDays()
 	} else if a.zoom == nil && a.refsGen != a.g.gen { // a page changed: its references may have
@@ -85,7 +84,7 @@ func (a *app) view(c *ui.Context) {
 												Bind(&a.outline).Focusable().FocusRing(false)
 		if a.editing == nil {
 			done := a.use(a.selIn) // the chosen blocks' sheet
-			if !a.agentView && !a.supertagDirectory {
+			if !a.supertagDirectory {
 				a.selectionKeys(c, note)
 			}
 			a.chordKeys(c, note)
@@ -106,10 +105,6 @@ func (a *app) view(c *ui.Context) {
 				ui.Row(c).Padding(8, 64).Background(th.canceled.Alpha(0.12)).Children(func() {
 					tsUI.on(ui.Text(c, "Could not save: "+err.Error())).TextColor(th.canceledText)
 				})
-			}
-			if a.agentView {
-				a.agentsView(c)
-				return
 			}
 			if a.supertagDirectory {
 				a.supertagsView(c)
@@ -176,7 +171,7 @@ func (a *app) itemKey(it item) any {
 func (a *app) itemView(c *ui.Context, i int, it item) {
 	switch it.kind {
 	case itemQueryResult:
-		a.supertagQueryProjection(c, it.projection, it.agentItem, it.query)
+		a.supertagQueryProjection(c, it.projection)
 	case itemQueryError, itemQueryEmpty:
 		label, ink := "No matching blocks", a.th.text2
 		if it.kind == itemQueryError {
@@ -196,7 +191,7 @@ func (a *app) itemView(c *ui.Context, i int, it item) {
 	case itemRefPage:
 		a.refPage(c, it.p)
 	default:
-		a.agentOutlineRow(c, a.rows[it.row], a.selected(it.row))
+		a.rowView(c, a.rows[it.row], a.selected(it.row))
 	}
 }
 
@@ -208,17 +203,9 @@ func (a *app) header(c *ui.Context) {
 		if a.zoom != nil {
 			return
 		}
-		profile, typedAgent := agentProfile{}, false
-		if a.daily != nil {
-			profile, typedAgent = a.daily.agentProfileByID(agentNoteID(a.shown))
-		}
-		switch {
-		case typedAgent:
-			tsTitle.on(ui.Text(c, profile.Name)).TextColor(a.th.text)
-			a.agentNoteHeader(c, profile)
-		case a.shown.journal():
+		if a.shown.journal() {
 			a.dayTitleRow(c, a.shown)
-		default:
+		} else {
 			a.title(c)
 		}
 		a.pageProps(c)
@@ -234,17 +221,10 @@ func (a *app) pageProps(c *ui.Context) {
 		if pre == nil {
 			return
 		}
-		var properties []int
-		for i, kv := range pre.Properties {
-			if agentNoteID(a.shown) != "" && (kv[0] == "type" || kv[0] == "agent-id" || kv[0] == "agent-items-version") {
-				continue
-			}
-			properties = append(properties, i)
-		}
-		if len(properties) > 0 {
+		if len(pre.Properties) > 0 {
 			ui.Column(c).Padding(8, 0).Gap(2).Children(func() {
-				for _, i := range properties {
-					a.propRow(c.Key(i), a.shown, pre, i, pre.Properties[i], false)
+				for i, kv := range pre.Properties {
+					a.propRow(c.Key(i), a.shown, pre, i, kv, false)
 				}
 			})
 		}
@@ -376,10 +356,12 @@ func (a *app) emptyRow(c *ui.Context, p *pageState) {
 
 // rowView draws one block (DESIGN.md section 3).
 func (a *app) rowView(c *ui.Context, r row, chosen bool) {
-	a.outlineRowView(c, r, chosen, nil, nil)
+	a.outlineRowView(c, r, chosen, nil)
 }
 
-func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, menu func(*ui.Menu), trailing func()) {
+// outlineRowView is rowView with trailing drawn after the block's text,
+// as a live query's result shows its page.
+func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func()) {
 	th := a.th
 	b := r.b
 	editing := !r.projected && a.editing == b && a.editIn == a.sheet
@@ -396,17 +378,6 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, menu func(*ui.Me
 	line := ui.Row(c).AlignItems(ui.Start).
 		Padding(top, a.gut, bottom, a.gut-arrowW+float32(24*r.depth))
 	hovered := line.Hovered()
-	if menu != nil {
-		line.ContextMenu(menu)
-	}
-	kind := a.ownedAgentQuery(r)
-	if kind.tag != "" && !editing {
-		line.ContextMenu(func(m *ui.Menu) {
-			if m.Item("Add " + kind.singular).Chosen() {
-				a.queueThreadAction(c, func() { a.addAgentItem(r) })
-			}
-		})
-	}
 	line.Draw(func(p *ui.Painter, rc ui.Rect) {
 		if chosen { // one continuous band across the content width
 			p.Fill(ui.Rect{X: rc.X + a.gut - 8, Y: rc.Y, W: rc.W - 2*a.gut + 16, H: rc.H}, th.selection, 0)
@@ -451,7 +422,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, menu func(*ui.Me
 			}
 		}
 		content := ui.Row(c.Key("content")).Grow(1).AlignItems(ui.Start)
-		if kind.section == "memory" || trailing != nil {
+		if trailing != nil {
 			content.MinWidth(0)
 		}
 		if !editing { // the hover wash eases in; the editing wash is there at once
@@ -523,15 +494,8 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, menu func(*ui.Me
 				})
 			})
 		})
-		if kind.tag != "" && !editing || trailing != nil {
-			ui.Row(c.Key("row metadata")).Gap(8).MinHeight(lh).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
-				if kind.section == "memory" {
-					a.agentMemoryCount(c, r.p)
-				}
-				if trailing != nil {
-					trailing()
-				}
-			})
+		if trailing != nil {
+			ui.Row(c.Key("row metadata")).Gap(8).MinHeight(lh).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(trailing)
 		}
 	})
 }
@@ -563,7 +527,7 @@ func (a *app) restText(c *ui.Context, r row, fs, lh float32) {
 			a.edit(b, at)
 		}
 	}
-	runs := a.noteRuns(b)
+	runs := restRuns(b.Content, a.th, a.g.resolve, a.g.supertagName)
 	segs := codeSegments(runs)
 	if segs == nil {
 		text, at, clicked := a.linkText(c, "text", occurrence(b, r.projected), runs, fs, lh/fs)
@@ -689,12 +653,7 @@ func codeSegments(runs []run) []segment {
 var hiddenProps = map[string]bool{
 	"id": true, "collapsed": true, "heading": true, "background-color": true,
 	"created-at": true, "updated-at": true, "custom-id": true,
-	"supertag-template":     true,
-	"grove-kaneo":           true,
-	"grove-mcp-task":        true,
-	"grove-source-proposal": true,
-	"agent-items-version":   true,
-	"agent-section":         true,
+	"supertag-template": true,
 }
 
 // shownProps is the indexes of b's properties shown under it: all but
@@ -703,7 +662,7 @@ func shownProps(b *core.Block) []int {
 	var out []int
 	for i, kv := range b.Properties {
 		k := strings.ToLower(kv[0])
-		if hiddenProps[k] || k == "grove-source-id" || strings.HasPrefix(k, "logseq.") || strings.HasPrefix(k, "hl-") {
+		if hiddenProps[k] || strings.HasPrefix(k, "logseq.") || strings.HasPrefix(k, "hl-") {
 			continue
 		}
 		out = append(out, i)
@@ -721,15 +680,7 @@ func (a *app) propRow(c *ui.Context, p *pageState, b *core.Block, i int, kv [2]s
 	}
 	ui.Row(c).Gap(8).Children(func() {
 		tsUI.on(ui.Text(c, kv[0])).TextColor(a.th.text2)
-		runs := propRuns(kv[1], a.th, a.g.resolve, a.g.supertagName)
-		if kv[0] == "remembered-from" && agentNoteID(p) != "" {
-			for i := range runs {
-				if runs[i].kind == tokBlockRef {
-					runs[i].span.Color, runs[i].span.Underline = a.th.link, true
-				}
-			}
-		}
-		v, _, clicked := a.linkText(c, "value", occurrence(propID{b, i}, projected), runs, tsUI.size, tsUI.lh())
+		v, _, clicked := a.linkText(c, "value", occurrence(propID{b, i}, projected), propRuns(kv[1], a.th, a.g.resolve, a.g.supertagName), tsUI.size, tsUI.lh())
 		v.Grow(1)
 		if clicked && !projected {
 			a.editProp(p, b, i, kv)
@@ -744,15 +695,10 @@ func (a *app) titleRow(c *ui.Context, r row, editing, chosen bool) {
 	th := a.th
 	b := r.b
 	fs, lh := r.font()
-	var thread *dailyRecord
-	if a.daily != nil && b.ID != "" {
-		thread = a.enclosingAgentThread(r.p, b)
-	}
-	bottom := pick(thread != nil, float32(0), float32(32))
-	line := ui.Row(c).AlignItems(ui.Start).Padding(0, a.gut, bottom, a.gut)
+	line := ui.Row(c).AlignItems(ui.Start).Padding(0, a.gut, 32, a.gut)
 	a.boxes[b] = line.Bounds()
 	line.Children(func() {
-		wash := ui.Row(c.Key("content")).Grow(1).AlignItems(ui.Start)
+		wash := ui.Row(c.Key("content")).Grow(1).AlignItems(ui.Start) // like a row's: from the inset to the column's edge
 		if editing {
 			wash.Background(th.hover)
 		} else if chosen {
@@ -760,9 +706,6 @@ func (a *app) titleRow(c *ui.Context, r row, editing, chosen bool) {
 		}
 		wash.Children(func() { a.zoomTitle(c, b, editing, fs, lh) })
 	})
-	if thread != nil {
-		a.agentThreadActions(c, r, thread)
-	}
 }
 
 // zoomTitle is the title's text, or its input while edited.
@@ -773,7 +716,7 @@ func (a *app) zoomTitle(c *ui.Context, b *core.Block, editing bool, fs, lh float
 			a.input(c, b)
 			return
 		}
-		runs := a.noteRuns(b)
+		runs := restRuns(b.Content, th, a.g.resolve, a.g.supertagName)
 		for k := range runs {
 			runs[k].span.Weight = max(runs[k].span.Weight, tsH1.weight)
 		}
@@ -799,11 +742,6 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 		Lines(1, 1000).Grow(1).Font(fontText).FontSize(fs).LineHeight(lh / fs).FontWeight(wt(pick(b == a.zoom, tsH1.weight, tsBody.weight))).
 		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
 		TrackLines(&a.lines).
-		ObserveInput(func(ev ui.InputEvent) {
-			if ev.Kind == ui.InputText && a.daily != nil && a.daily.input.block == b {
-				a.daily.input.typed = true
-			}
-		}).
 		OnTextKey(func(k ui.TextKey) bool { defer a.use(s)(); return a.onKey(k) }).
 		OnPaste(func(t string) bool { defer a.use(s)(); return a.onPaste(t) })
 	if parent := a.parentOf(b); parent != nil && property(parent, "supertag-template") == "true" {
@@ -998,35 +936,4 @@ func (a *app) dragSelect(text ui.Element, b *core.Block) {
 		}
 		break
 	}
-}
-
-func (a *app) noteRuns(b *core.Block) []run {
-	runs := restRuns(b.Content, a.th, a.g.resolve, a.g.supertagName)
-	if a.daily == nil || len(runs) == 0 || runs[0].src0 != 0 || runs[0].kind != tokPlain {
-		return runs
-	}
-	handle, _ := namedAgentMention(b.Content)
-	_, registered := a.daily.agentByHandle(handle)
-	legacy := strings.HasPrefix(b.Content, "@agent") && handle == ""
-	if legacy {
-		_, legacy = agentInstruction(b.Content)
-		handle = "agent"
-	}
-	if !registered && !legacy {
-		return runs
-	}
-	raw := runs[0].span.Text
-	width := len(handle) + 1
-	if len(raw) < width || !strings.EqualFold(raw[:width], "@"+handle) {
-		return runs
-	}
-	mention := runs[0]
-	mention.span.Text, mention.span.Color, mention.span.Weight, mention.src1 = raw[:width], a.th.link, 500, width
-	mention.kind, mention.target = tokAgent, handle
-	if len(raw) == width {
-		runs[0] = mention
-		return runs
-	}
-	runs[0].span.Text, runs[0].src0 = raw[width:], width
-	return append([]run{mention}, runs...)
 }

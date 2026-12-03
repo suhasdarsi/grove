@@ -539,7 +539,7 @@ func TestSupertagOutlinePreview(t *testing.T) {
     - Due: 2026-12-03
     - Captured: 2026-12-01
     - Source: https://example.org/meeting
-    - @agent Draft a reply with two possible times
+    - Draft a reply with two possible times
   - TODO Review the launch notes #[[Action Item]]
     - Due: 2026-12-04
 - Notes
@@ -552,7 +552,7 @@ func TestSupertagOutlinePreview(t *testing.T) {
 	h.tt.SetDark(false)
 	h.tt.Frame()
 	h.tt.Advance(time.Second)
-	h.shown("Due", "2026-12-03", "Captured", "2026-12-01", "@agent Draft a reply with two possible times")
+	h.shown("Due", "2026-12-03", "Captured", "2026-12-01", "Draft a reply with two possible times")
 	f, err := os.Create(path)
 	if err != nil {
 		t.Fatal(err)
@@ -576,47 +576,4 @@ func (h *harness) chooseMenu(action string) {
 		h.t.Fatalf("choose %q in %v: %v", action, h.tt.Menu(), err)
 	}
 	h.tt.Frame()
-}
-
-func TestSupertagAgentCellOpensOwnerAndEditsOriginalField(t *testing.T) {
-	h := dailyHarness(t, map[string]string{
-		"pages/Guide.md": "- Return a bulleted summary #memories\n  - Agent: [[agents/editor]]\n",
-	})
-	a := h.a
-	editor := addTestAgent(t, a.daily, "editor", "")
-	owner, err := a.agentNote(editor)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.tt.SetSize(1200, 780)
-	a.navigate(a.supertagPlace("memories"))
-	h.tt.Frame()
-	h.shown("Agent", "Open agent @editor", "Edit Agent", "New")
-	h.tabTo("Open agent @editor")
-	h.key(0, ui.KeyEnter)
-	h.tt.Frame()
-	if a.shown != owner {
-		t.Fatal("the Agent link did not open its typed note")
-	}
-	a.goBack()
-	h.tt.Frame()
-	h.click("Edit Agent")
-	h.tt.Type("Missing owner")
-	h.key(0, ui.KeyEnter)
-	h.tt.Frame()
-	entry := a.g.taggedBlocks("memories")[0]
-	if got := valueOfSupertagField(entry.b, agentField); got != "Missing owner" {
-		t.Fatalf("Agent editing changed the wrong field: %q", got)
-	}
-	h.shown("Missing owner", "Edit Agent")
-	h.notShown("Open agent @editor")
-	h.click("Edit Agent")
-	h.tt.Type("")
-	h.key(0, ui.KeyBackspace)
-	h.key(0, ui.KeyEnter)
-	h.tt.Frame()
-	h.shown("Empty", "Edit Agent")
-	if valueOfSupertagField(entry.b, agentField) != "" {
-		t.Fatal("the empty Agent value was lost")
-	}
 }

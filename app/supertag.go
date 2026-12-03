@@ -11,7 +11,6 @@ import (
 const (
 	supertagTemplate = "Supertag fields"
 	actionSupertag   = "Action Item"
-	actionTagSuffix  = " #[[" + actionSupertag + "]]"
 )
 
 type supertagField struct {
@@ -45,27 +44,17 @@ func (a *app) supertagFields(name string) []supertagField {
 		}
 		fields = append(fields, f)
 	}
-	addTemplate := func(name string) {
-		if template := templateBlock(a.g.find(name)); template != nil {
-			for _, row := range template.Children {
-				if field, ok := readSupertagField(firstLine(row.Content)); ok {
-					add(field)
-				}
+	if template := templateBlock(a.g.find(name)); template != nil {
+		for _, row := range template.Children {
+			if field, ok := readSupertagField(firstLine(row.Content)); ok {
+				add(field)
 			}
 		}
-	}
-	addTemplate(name)
-	if kind := agentItemTag(name); kind.tag != "" {
-		addTemplate(kind.tag)
-		addTemplate(kind.legacy)
 	}
 	if strings.EqualFold(name, actionSupertag) {
 		for _, name := range []string{"Due", "Captured", "Source"} {
 			add(supertagField{name: name})
 		}
-	}
-	if agentItemTag(name).tag != "" {
-		add(supertagField{name: agentField})
 	}
 	return fields
 }
@@ -81,7 +70,7 @@ func supertagNames(content string, visit func(string)) {
 }
 
 func blockSupertagNames(b *core.Block, visit func(string)) {
-	if isSupertagQuerySource(b.Content) {
+	if _, query := parseSupertagQuery(b.Content); query {
 		return
 	}
 	supertagNames(b.Content, visit)
@@ -95,22 +84,6 @@ func supertagSpan(text string, th *theme) ui.Span {
 	return ui.Span{Text: text, Color: th.tag, Weight: 500, Background: background, Radius: 5, PaddingX: 5}
 }
 
-func addActionSupertag(text string) string { return addSupertag(text, actionSupertag) }
-
-func addSupertag(text, tag string) string {
-	tagged := false
-	supertagNames(text, func(name string) { tagged = tagged || strings.EqualFold(name, tag) })
-	if tagged {
-		return text
-	}
-	line, rest, multiline := strings.Cut(text, "\n")
-	line = strings.TrimRight(line, " \t") + " #[[" + tag + "]]"
-	if multiline {
-		line += "\n" + rest
-	}
-	return line
-}
-
 // Materialize a newly added tag's fields in the same undo step as typing it.
 func (a *app) applySupertag(name string) {
 	b := a.editing
@@ -118,7 +91,7 @@ func (a *app) applySupertag(name string) {
 	if b == nil || b.Pre || a.cur.doc.PathOf(b) == nil || a.editTags[key] {
 		return
 	}
-	if isSupertagQuerySource(b.Content) {
+	if _, query := parseSupertagQuery(b.Content); query {
 		return
 	}
 	a.editTags[key] = true

@@ -28,7 +28,7 @@ func (a *app) linkText(c *ui.Context, key, id any, runs []run, size, lh float32)
 		t := runs[drawn].target
 		over := func(k int) { // a link darkens under the pointer (DESIGN.md section 0)
 			runs[k].span.Underline = true
-			if runs[k].kind == tokLink || runs[k].kind == tokAgent {
+			if runs[k].kind == tokLink {
 				runs[k].span.Color = a.th.linkHover
 			}
 		}
@@ -58,7 +58,7 @@ func (a *app) linkText(c *ui.Context, key, id any, runs []run, size, lh float32)
 			return el, 0, false
 		}
 		if hit.run >= 0 {
-			if el.ClickModifiers()&ui.Shift != 0 && hit.kind != tokAgent { // beside the note
+			if el.ClickModifiers()&ui.Shift != 0 { // beside the note
 				a.openBeside(hit.target, hit.kind)
 				c.Invalidate()
 			} else {
@@ -120,18 +120,7 @@ func (a *app) codeRims(el ui.Element, runs []run, size, lh float32) {
 // are being built): the page, made empty and without a file if there is
 // none, or the block a reference names, zoomed in on its page.
 func (a *app) follow(c *ui.Context, target string, kind tokKind) {
-	if kind == tokAgent && a.daily != nil {
-		profile, ok := a.daily.agentByHandle(target)
-		if !ok {
-			return
-		}
-		page, err := a.agentNote(profile)
-		if err != nil {
-			a.notice = err.Error()
-			return
-		}
-		a.goTo = &place{p: page}
-	} else if kind == tokBlockRef {
+	if kind == tokBlockRef {
 		p, b := a.g.block(target)
 		if b == nil {
 			a.notice = "No block has the id " + target + "."

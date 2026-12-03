@@ -3,6 +3,8 @@ package main
 import (
 	"strings"
 
+	"github.com/egoist/mygo/ui"
+
 	"grove/core"
 )
 
@@ -43,63 +45,6 @@ func parseSupertagQuery(content string) (supertagQuery, bool) {
 	return q, true
 }
 
-func isSupertagQuerySource(content string) bool {
-	if _, query := parseSupertagQuery(content); query {
-		return true
-	}
-	if !strings.HasPrefix(strings.TrimSpace(content), "@") {
-		return false
-	}
-	handle, prompt := namedAgentMention(content)
-	if handle == "" {
-		var builtIn bool
-		prompt, builtIn = agentInstruction(content)
-		if !builtIn {
-			return false
-		}
-	}
-	prompt, _ = agentCommand(prompt, "+")
-	if app, ok := agentCommand(prompt, "/app"); ok {
-		if end := strings.IndexAny(app, " \t"); end >= 0 {
-			prompt = strings.TrimSpace(app[end:])
-		}
-	}
-	prompt, _ = agentCommand(prompt, "/edit")
-	prompt, _ = agentCommand(prompt, "/feedback")
-	query, ok := agentCommand(prompt, "/read")
-	if !ok {
-		return false
-	}
-	expression, _, _ := strings.Cut(query, " :: ")
-	_, parsed := parseSupertagQuery(expression)
-	return parsed
-}
-
-func (a *app) queryAgent(value string) *pageState {
-	if a.daily == nil {
-		return nil
-	}
-	if handle, ok := strings.CutPrefix(value, "@"); ok {
-		profile, found := a.daily.agentByHandle(strings.ToLower(handle))
-		if found {
-			p, _ := a.findAgentNote(profile.ID)
-			return p
-		}
-	}
-	if strings.HasPrefix(value, "[[") && strings.HasSuffix(value, "]]") {
-		page := a.g.find(strings.TrimSpace(value[2 : len(value)-2]))
-		if id := agentNoteID(page); id != "" {
-			if _, known := a.daily.agentProfileByID(id); known {
-				unique, _ := a.findAgentNote(id)
-				if unique == page {
-					return page
-				}
-			}
-		}
-	}
-	return nil
-}
-
 func equalSupertagValues(actual, expected string) bool {
 	normalize := func(value string) string {
 		value = strings.TrimSpace(value)
@@ -115,45 +60,30 @@ func (a *app) querySupertags(q supertagQuery) []taggedBlock {
 	if !q.valid {
 		return nil
 	}
-	var owner *pageState
-	if strings.EqualFold(q.field, agentField) && agentItemTag(q.tag).tag != "" {
-		owner = a.queryAgent(q.value)
-		if owner == nil && strings.HasPrefix(q.value, "@") {
-			return nil
-		}
-	}
 	var results []taggedBlock
 	for _, entry := range a.g.taggedBlocks(q.tag) {
-		if owner != nil {
-			if a.g.find(agentItemTarget(entry.b)) == owner {
-				results = append(results, entry)
-			}
-		} else if equalSupertagValues(valueOfSupertagField(entry.b, q.field), q.value) {
+		if equalSupertagValues(valueOfSupertagField(entry.b, q.field), q.value) {
 			results = append(results, entry)
 		}
 	}
 	return results
 }
 
-func agentSupertagQuery(kind agentItemKind, owner *pageState) supertagQuery {
-	return supertagQuery{tag: kind.tag, field: agentField, value: "[[" + owner.name + "]]", valid: true}
-}
-
-func queryBlockFor(kind agentItemKind, handle string) string {
-	return "#" + kind.tag + " | " + agentField + " = @" + handle
-}
-
 func (a *app) queryResultItem(query *core.Block, entry taggedBlock, depth int) item {
-	result := item{kind: itemQueryResult, query: query, projection: row{
+	return item{kind: itemQueryResult, query: query, projection: row{
 		b: entry.b, p: entry.p, depth: depth, ref: true, projected: true, queryResult: true,
 	}}
-	if a.daily != nil {
-		if kind, n := agentTags(entry.b); n == 1 {
-			owner := a.g.find(agentItemTarget(entry.b))
-			if _, known := a.daily.agentProfileByID(agentNoteID(owner)); known {
-				result.agentItem = a.agentItemFor(owner, kind, entry)
-			}
+}
+
+// supertagQueryProjection draws a live query's result as its block, with
+// its page after it; the page opens the original.
+func (a *app) supertagQueryProjection(c *ui.Context, r row) {
+	a.outlineRowView(c.Key("item"), r, false, func() {
+		source := tsCaption.on(ui.Text(c.Key("source"), r.p.name)).SingleLine().Shrink(1).MinWidth(0).
+			TextColor(a.th.link).Label("Open original in " + r.p.name).Role(ui.RoleButton).Focusable().
+			Tooltip("Open original in " + r.p.name).Cursor(ui.CursorPointer)
+		if source.Clicked() || source.Shortcut(0, ui.KeyEnter) {
+			a.openOutlineSource(c, r)
 		}
-	}
-	return result
+	})
 }

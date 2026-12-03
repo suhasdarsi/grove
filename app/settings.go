@@ -192,7 +192,7 @@ func (a *app) settingsView(c *ui.Context) {
 }
 
 func (a *app) settingsTabs(c *ui.Context) {
-	tabs := []string{"General", "Appearance", "Apps", "Agent", "Updates"}
+	tabs := []string{"General", "Appearance", "Updates"}
 	if a.settingsTab == "" {
 		a.settingsTab = tabs[0]
 	}
@@ -239,18 +239,6 @@ func (a *app) settingsSegment(c *ui.Context, label string, selected bool, weight
 	return item
 }
 
-func (a *app) settingsPrimary(c *ui.Context, key, label string, enabled bool) ui.Element {
-	th := a.th
-	item := ui.ButtonBase(c.Key(key)).Label(label).Height(30).PaddingX(12).Radius(6).Center().Disabled(!enabled)
-	fill, ink := th.hover, th.text2
-	if enabled {
-		fill, ink = th.text, th.raised
-		item.Cursor(ui.CursorPointer)
-	}
-	item.Background(fill).Children(func() { tsUI.w(500).on(ui.Text(c, label)).TextColor(ink).SingleLine() })
-	return item
-}
-
 // settingsBody is the settings' sections, scrolled when the window is
 // short.
 func (a *app) settingsBody(c *ui.Context) {
@@ -263,10 +251,6 @@ func (a *app) settingsBody(c *ui.Context) {
 	switch a.settingsTab {
 	case "Appearance":
 		a.appearanceSettings(c, section)
-	case "Apps":
-		a.taskSourceSettings(c)
-	case "Agent":
-		a.dailySettings(c)
 	case "Updates":
 		a.updateSettings(c)
 	default:
@@ -483,7 +467,6 @@ func (s *shell) view(c *ui.Context) {
 	}
 	old.closeAll()
 	a.scanAsync, a.settingsFile, a.pickFolder, a.prefs, a.post, a.upd = old.scanAsync, old.settingsFile, old.pickFolder, old.prefs, old.post, old.upd
-	a.openDailyURL = old.openDailyURL
 	a.startDailyFeature()
 	a.prefs.Graph = dir
 	a.saveSettings()

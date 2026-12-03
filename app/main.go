@@ -47,7 +47,6 @@ func main() {
 		}
 		return dirs[0]
 	}
-	a.openDailyURL = func(u string) { mygo.Shell.OpenExternal(u) }
 	a.startDailyFeature()
 	a.setRecentFile()
 	// The running version is mygo.json's, which mygo build writes into the

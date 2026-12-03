@@ -9,33 +9,24 @@ import (
 
 // Include tags used in the graph and templates that have never been used.
 func (g *graph) eachSupertag(visit func(key, name string)) {
-	visit(strings.ToLower(actionSupertag), actionSupertag)
-	for _, kind := range agentItemKinds {
-		visit(strings.ToLower(kind.tag), kind.tag)
-	}
+	builtIn := strings.ToLower(actionSupertag)
+	visit(builtIn, actionSupertag)
 	for key, p := range g.byName {
-		if builtInSupertag(key) == "" && templateBlock(p) != nil && len(g.supertags[key]) == 0 {
+		if key != builtIn && templateBlock(p) != nil && len(g.supertags[key]) == 0 {
 			visit(key, p.name)
 		}
 	}
 	for key := range g.supertags {
-		if builtInSupertag(key) == "" {
+		if key != builtIn {
 			visit(key, g.supertagName(key))
 		}
 	}
 }
 
-func builtInSupertag(name string) string {
-	if strings.EqualFold(name, actionSupertag) {
-		return actionSupertag
-	}
-	return agentItemTag(name).tag
-}
-
 func (g *graph) supertagName(name string) string {
 	key := strings.ToLower(name)
-	if builtIn := builtInSupertag(key); builtIn != "" {
-		return builtIn
+	if key == strings.ToLower(actionSupertag) {
+		return actionSupertag
 	}
 	if p := g.byName[key]; p != nil && (p.exists || templateBlock(p) != nil) {
 		return p.name
