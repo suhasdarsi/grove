@@ -1,4 +1,4 @@
-<!-- commit: cff1ac6 -->
+<!-- commit: 796c70e -->
 # grove — fast native outliner (Logseq-compatible Markdown)
 
 ## Stack
@@ -37,6 +37,7 @@
 - SPEC.md, DESIGN.md, verify/ belong to the reviewer; commit locally, reviewer pushes.
 - Tests use a temp `GROVE_GRAPH` and temp `HOME`; never a real notes folder. With a temp `HOME`, keep `GOMODCACHE`/`GOCACHE` pointed at the real ones or Go refetches the toolchain.
 - Carried tasks are off in tests unless `dailyHarness` (or `startDailyFeature`) turns them on.
+- Typing benchmarks alternate x and Backspace (`typeOrErase`) so the text length does not grow with b.N. Headless frame times include MyGo's CPU rasterizer (a goroutine team), which the GPU window does not pay.
 - `GROVE_TIMING=1` prints first-frame times and, every 100 frames, p50/p95/max frame time to stderr; `TestTypingFrames2000` (e2e) reads them.
-- Undo keeps at most `maxUndo` whole-page snapshots, fewer on huge pages (`undoBlocks`). Per-block view maps are pruned by `pruneBlockMaps`; each page memoizes its texts' supertag names (`walkTags`).
+- Undo keeps at most `maxUndo` whole-page snapshots, fewer on huge pages (`undoBlocks`). Per-block view maps are pruned by `pruneBlockMaps`; each page memoizes its texts' supertag names (`walkTags`, read by `scanTags` in tagscan.go, held equal to `tokenize` by a randomized test).
 - Unedited files are never rewritten; block edits change only their lines. Blocks and properties from older Grove versions are plain Markdown (`legacy_notes_test.go`).

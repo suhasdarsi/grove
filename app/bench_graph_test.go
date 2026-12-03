@@ -100,10 +100,10 @@ func BenchmarkTypeGraph2000(b *testing.B) {
 	tt.Advance(time.Second)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		tt.Type("x")
+		typeOrErase(tt, i)
 	}
 	b.StopTimer()
-	if !strings.HasSuffix(target.Content, strings.Repeat("x", b.N+1)) {
+	if !strings.HasSuffix(target.Content, "x") {
 		b.Fatalf("typing did not reach the block: %q", target.Content)
 	}
 }

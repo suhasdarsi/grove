@@ -61,11 +61,7 @@ func (a *app) supertagFields(name string) []supertagField {
 
 func supertagNames(content string, visit func(string)) {
 	if strings.ContainsRune(content, '#') {
-		for _, token := range tokenize(content) {
-			if token.kind == tokTag && token.target != "" {
-				visit(token.target)
-			}
-		}
+		scanTags(content, visit)
 	}
 }
 

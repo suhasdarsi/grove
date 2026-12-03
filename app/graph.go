@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -107,6 +108,7 @@ type graph struct {
 	linked    map[string]map[*pageState]int    // lower name -> pages referring to it, with counts
 	blocks    map[string]*pageState            // block id -> page
 	supertags map[string]map[*pageState]string // lower name -> authored spelling per page
+	spelling  map[string]string                // lower name -> the least of its spellings: supertagName's, kept until reindex changes it
 	gen       int                              // bumped whenever the index changes
 	filesGen  int                              // bumped whenever a page gets or loses its file
 	dateFmt   string                           // journal titles' format: logseq/config.edn's
@@ -146,6 +148,35 @@ func (g *graph) setDateFormat(format string) bool {
 	return true
 }
 
+// readStamped reads the file at path and its stamp, from the one open
+// file rather than a second lookup of the path. The stamp is taken before
+// the read: a change made meanwhile is seen by the next disk check.
+func readStamped(path string) ([]byte, stamp, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, stamp{}, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, stamp{}, err
+	}
+	data := make([]byte, 0, info.Size()+1) // +1: the read that finds the end
+	for {
+		n, err := f.Read(data[len(data):cap(data)])
+		data = data[:len(data)+n]
+		if err == io.EOF {
+			return data, stamp{info.ModTime(), info.Size()}, nil
+		}
+		if err != nil {
+			return nil, stamp{}, err
+		}
+		if len(data) == cap(data) {
+			data = append(data, 0)[:len(data)] // it grew while read
+		}
+	}
+}
+
 // loadGraph reads and parses every page under dir in parallel.
 func loadGraph(dir string) *graph {
 	format := readDateFormat(dir)
@@ -160,10 +191,9 @@ func loadGraph(dir string) *graph {
 			for i := range next {
 				f := files[i]
 				path := filepath.Join(dir, filepath.FromSlash(f.rel))
-				var st stamp // none if unread: opening it later reads it again
-				data, err := os.ReadFile(path)
-				if err == nil {
-					st, _ = stampOf(path)
+				data, st, err := readStamped(path)
+				if err != nil {
+					st = stamp{} // none if unread: opening it later reads it again
 				}
 				p := &pageState{name: f.name, rel: f.rel, doc: core.ParseBytes(data), exists: true, stamp: st}
 				p.walkTags(func(string) {}) // the costly part of indexing, here in parallel
@@ -242,6 +272,7 @@ func (g *graph) reindex(p *pageState) {
 	}
 	for name := range p.supertags {
 		delete(g.supertags[name], p)
+		delete(g.spelling, name)
 		if len(g.supertags[name]) == 0 {
 			delete(g.supertags, name)
 		}
@@ -270,6 +301,7 @@ func (g *graph) reindex(p *pageState) {
 			g.supertags[key] = make(map[*pageState]string)
 		}
 		g.supertags[key][p] = name
+		delete(g.spelling, key)
 	}
 	for _, name := range p.refs {
 		m := g.linked[name]

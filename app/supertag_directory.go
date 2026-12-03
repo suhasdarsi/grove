@@ -23,19 +23,28 @@ func (g *graph) eachSupertag(visit func(key, name string)) {
 	}
 }
 
+// actionKey is the built-in supertag's key.
+var actionKey = strings.ToLower(actionSupertag)
+
 func (g *graph) supertagName(name string) string {
 	key := strings.ToLower(name)
-	if key == strings.ToLower(actionSupertag) {
+	if key == actionKey {
 		return actionSupertag
 	}
 	if p := g.byName[key]; p != nil && (p.exists || templateBlock(p) != nil) {
 		return p.name
 	}
-	var spelling string
-	for _, n := range g.supertags[key] {
-		if spelling == "" || n < spelling {
-			spelling = n
+	spelling, ok := g.spelling[key]
+	if !ok {
+		for _, n := range g.supertags[key] {
+			if spelling == "" || n < spelling {
+				spelling = n
+			}
 		}
+		if g.spelling == nil {
+			g.spelling = map[string]string{}
+		}
+		g.spelling[key] = spelling // bounded by the tags supertagName is asked about
 	}
 	if spelling != "" {
 		return spelling

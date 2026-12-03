@@ -179,7 +179,7 @@ func BenchmarkSuite(b *testing.B) {
 			typeReady(b, a, tt, "page 00001")
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				tt.Type("x")
+				typeOrErase(tt, i)
 			}
 		})
 		b.Run(fmt.Sprintf("type-page/%d", n), func(b *testing.B) {
@@ -187,7 +187,7 @@ func BenchmarkSuite(b *testing.B) {
 			typeReady(b, a, tt, "big")
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				tt.Type("x")
+				typeOrErase(tt, i)
 			}
 		})
 		b.Run(fmt.Sprintf("search/%d", n), func(b *testing.B) {

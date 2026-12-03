@@ -19,7 +19,10 @@ import (
 //
 //	CGO_ENABLED=0 GOMAXPROCS=1 go test ./app -run '^$' -bench Type5000 -benchtime=200x -count=3
 //
-// It must stay under 2 ms.
+// It must stay under 2 ms. The keys alternate x and Backspace, so the
+// block stays the same length however many are timed: typing x alone
+// grew it by b.N characters, and with -benchtime=4s the time went to
+// shaping a paragraph thousands of characters long.
 
 const benchRows = 5000
 
@@ -68,10 +71,20 @@ func BenchmarkType5000(b *testing.B) {
 	tt.Advance(time.Second)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		tt.Type("x")
+		typeOrErase(tt, i)
 	}
 	b.StopTimer()
-	if !strings.HasSuffix(a.rows[3].b.Content, strings.Repeat("x", b.N+1)) {
+	if !strings.HasSuffix(a.rows[3].b.Content, "x") {
 		b.Fatalf("typing did not reach block 3: %q", a.rows[3].b.Content)
+	}
+}
+
+// typeOrErase is keystroke i of a typing benchmark: x, then Backspace,
+// so the text stays one length.
+func typeOrErase(tt *ui.Tester, i int) {
+	if i%2 == 0 {
+		tt.Type("x")
+	} else {
+		tt.Key(0, ui.KeyBackspace)
 	}
 }

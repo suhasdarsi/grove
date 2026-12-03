@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -88,5 +90,47 @@ func TestReferencesShowALinkNotSavedYet(t *testing.T) {
 	got := strings.Join(shown, "|")
 	if !strings.Contains(got, "one [[hub]]") || !strings.Contains(got, "three [[hub]]") {
 		t.Fatalf("the hub's references show %q", got)
+	}
+}
+
+// supertagName remembers a tag's least spelling until reindex changes
+// the pages that use it.
+func TestSupertagSpellingFollowsEdits(t *testing.T) {
+	h := open(t, "pages/a.md", map[string]string{
+		"pages/a.md": "- one #Zeta\n",
+		"pages/b.md": "- two #zeta\n",
+	})
+	g := h.a.g
+	if got := g.supertagName("ZETA"); got != "Zeta" {
+		t.Fatalf("spelling %q, want the least of Zeta and zeta", got)
+	}
+	a := g.find("a")
+	a.doc.Blocks[0].Content = "one, untagged"
+	g.reindex(a)
+	if got := g.supertagName("ZETA"); got != "zeta" {
+		t.Fatalf("after the edit the spelling is %q, want zeta", got)
+	}
+	if allocs := testing.AllocsPerRun(100, func() { g.supertagName("zeta") }); allocs > 0 {
+		t.Fatalf("a remembered spelling made %.0f allocations", allocs)
+	}
+}
+
+// readStamped reads what os.ReadFile does, with the stamp stampOf gives.
+func TestReadStampedReadsWholeFiles(t *testing.T) {
+	dir := t.TempDir()
+	for _, size := range []int{0, 1, 4096, 1 << 20} {
+		path := filepath.Join(dir, fmt.Sprint(size))
+		want := []byte(strings.Repeat("x", size))
+		if err := os.WriteFile(path, want, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		data, st, err := readStamped(path)
+		wantSt, _ := stampOf(path)
+		if err != nil || string(data) != string(want) || st != wantSt {
+			t.Fatalf("size %d: read %d bytes, stamp %v (want %v), %v", size, len(data), st, wantSt, err)
+		}
+	}
+	if _, _, err := readStamped(filepath.Join(dir, "missing")); err == nil {
+		t.Fatal("a missing file read without an error")
 	}
 }
