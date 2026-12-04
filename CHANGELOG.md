@@ -11,6 +11,9 @@ All notable changes to Grove are recorded here. The format follows
 - The journal shows today's notes alone, not a feed of earlier days. The
   arrows beside the date, `g p` and `g n`, and the calendar open other days.
 - Undoing the tick of a task Today carries keeps you on Today.
+- Settings › Appearance › Show link brackets: turned off, `[[Page]]` shows
+  as just Page in the link colour, except in the block you are editing.
+  Your files are unchanged.
 
 ## [0.12.0] - 2026-12-04
 

@@ -135,6 +135,7 @@ func useType(s settings) {
 		textFace = s.TextFont
 	}
 	codeFace = pick(s.CodeFont != "", s.CodeFont, fontMono)
+	linkBrackets = !s.HideBrackets
 
 	weightShift = 0
 	if s.Weight != 0 {

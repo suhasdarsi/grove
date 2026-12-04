@@ -134,6 +134,9 @@ Library and About.
   coding ligatures, duospace, narrow spaces, small arrows, single-story a
   and slashed zero.
 - On launch: today's journal or the page you had open.
+- **Show link brackets**: turn it off and `[[Page]]` shows as just Page, in
+  the link colour, still a link; the block you are editing shows the
+  brackets as typed. The files keep them either way.
 - **Shortcuts** (`⌘/`) lists every command by group, with a search. Click
   a key to record a new one; Delete clears it; a key another command had
   moves, and the page says so; Restore default shortcuts puts them all back. The

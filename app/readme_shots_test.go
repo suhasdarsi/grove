@@ -155,6 +155,10 @@ func TestReadmeShots(t *testing.T) {
 		h.tt.Frame()
 		h.tt.Type("bed")
 	})
+	shot("links-plain", false, []string{"Ask Sam about the rotavator"}, func(h *harness) {
+		h.a.prefs.HideBrackets = true
+		h.a.navigate(place{p: h.a.g.find("Garden plan")})
+	})
 	for _, th := range themeSpecs[1:] {
 		for _, dark := range []bool{false, true} {
 			name := "theme-" + th.id + pick(dark, "-dark", "")

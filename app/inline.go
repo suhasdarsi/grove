@@ -284,6 +284,11 @@ func editRanges(s string, th *theme) []ui.TextRange {
 	return out
 }
 
+// linkBrackets is whether a block at rest shows its links' [[ ]]
+// (Settings › Appearance, settings.HideBrackets); useType sets it each
+// frame. The block edited always shows them: its text is the file's.
+var linkBrackets = true
+
 // run is one span of a block at rest and where it comes from: the source
 // runes [src0, src1) of the block's Markdown, and the page (or block id)
 // it links to, if any.
@@ -375,6 +380,9 @@ func restRuns(s string, th *theme, resolve func(id string) string, tagName ...fu
 			}
 			if sp.Text == "#[[" {
 				continue // the bracketed supertag draws its own #
+			}
+			if !linkBrackets {
+				continue // Settings › Appearance: the link's colour says it is one
 			}
 			if k > 0 && toks[k-1].kind == tokTag || k+1 < len(toks) && toks[k+1].kind == tokTag {
 				continue // the brackets of #[[tag]] are hidden

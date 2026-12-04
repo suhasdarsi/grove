@@ -352,6 +352,13 @@ func (a *app) appearancePage(c *ui.Context) {
 		row("text size", "Text size", "⌘+ and ⌘− step it; ⌘0 puts it back.", func() {
 			a.segmented(c, "Text size", sizes, cur, func(v string) { a.prefs.TextSize, _ = strconv.Atoi(v) })
 		})
+		if a.switchRow(c, row, "link brackets", "Show link brackets",
+			"Off: [[Page]] shows as Page, in the link colour. The block you edit still shows them.", !a.prefs.HideBrackets) {
+			a.prefs.HideBrackets = !a.prefs.HideBrackets
+			a.version++
+			a.saveSettings()
+			c.Invalidate()
+		}
 		row("title size", "Page title", "", func() {
 			a.segmented(c, "Page title", [][2]string{{"small", "Small"}, {"", "Default"}, {"large", "Large"}}, a.prefs.TitleSize,
 				func(v string) { a.prefs.TitleSize = v })
