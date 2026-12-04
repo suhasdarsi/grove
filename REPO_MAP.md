@@ -1,4 +1,4 @@
-<!-- commit: f61ad61 -->
+<!-- commit: e42c20a -->
 # grove — fast native outliner (Logseq-compatible Markdown)
 
 ## Stack
@@ -17,7 +17,7 @@
 ## Layout
 - `core/` — outline engine: parse, serialize, ops, graph index, search, undo clone, `WriteFileAtomic` (atomic.go). No UI imports.
 - `core/update/` — in-app updates: release check, download, install.
-- `cmd/grove/` — JSON CLI over core (contract in SPEC.md).
+- `cli/` — the grove command (JSON over core; contract in SPEC.md) and `guide.md`, its `help` text and Claude Code's skill. `cmd/grove/` runs it; so does the app binary as `Grove cli …`.
 - `app/` — MyGo UI. Views are functions of state; edits go through core ops.
   - `outline.go` — app state, places/navigation, `flatten` (rows, carried and query projections), keys.
   - `view.go`, `header.go`, `window.go`, `pane.go` — note, header/menu, sidebar, right sidebar.
@@ -26,6 +26,7 @@
   - `commands.go` — the command table: every command's id, name, group, menu, default key, scope; drives keys, menu bar (`menubar.go`), palette and Settings › Shortcuts. `keymap.go` — key combos, user bindings, conflicts.
   - `settings_view.go` — Settings as a full-window page (rail + cards: General, Appearance, Shortcuts, Library, About). `settings.go` — the settings file (load reports a corrupt file, never resets it).
   - `themes.go` — built-in themes (Classic, Moon haze, Ink, Reading); `theme.go` palettes + type scale (`applyType`); `fonts.go` families; `useType` sets them per frame.
+  - `agent.go` — Settings › Agent: installs `~/.local/bin/grove` (a script running the app binary) and the skill in `~/.claude/skills/grove`.
   - `writing.go` — find/replace bar, focus mode, typewriter, block focus, text zoom.
   - `updates.go`, `palette.go`, `complete.go`, `refs.go`, `store.go` (writer goroutine per page, backups to `logseq/bak`), `watch.go` (`scanGraph` off the UI thread).
   - Tests: `health_test.go` (leaks, heap, data loss), `speed_test.go` (alloc budgets), `bench_suite_test.go` (`BenchmarkSuite`, 1k/10k/100k blocks), `readme_shots_test.go` (README screenshots from `docs/demo`).

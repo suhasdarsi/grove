@@ -324,7 +324,8 @@ type app struct {
 	twKey            [2]int  // typewriter: the block and line last scrolled to
 	listH            float32 // the note's list's height, last frame
 	find             *findState
-	deleteAsk        *pageState // a page the sidebar's menu would delete, asked about first
+	agentExe         func() (string, error) // the binary the grove command runs (agent.go)
+	deleteAsk        *pageState             // a page the sidebar's menu would delete, asked about first
 	settingsOpen     bool
 	settingsExpanded string
 	settingsTab      string
@@ -347,7 +348,7 @@ type app struct {
 }
 
 func newApp(dir string) (*app, error) {
-	a := &app{dir: dir, wantCaret: -1, wantAnchor: -1, propEdit: -1, th: lightTheme, unsaved: map[*pageState]bool{}, clock: time.Now, note: newSheet(colLeft)}
+	a := &app{dir: dir, agentExe: groveExe, wantCaret: -1, wantAnchor: -1, propEdit: -1, th: lightTheme, unsaved: map[*pageState]bool{}, clock: time.Now, note: newSheet(colLeft)}
 	a.sheet = &a.note
 	a.g = loadGraph(dir)
 	a.forget()

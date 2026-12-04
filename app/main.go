@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"grove/cli"
 	"grove/core/update"
 )
 
@@ -19,6 +20,11 @@ import (
 var launched = time.Now()
 
 func main() {
+	// "Grove cli …" is the grove command (cli/), which Settings › Agent
+	// installs as a script calling this binary: no window, no app.
+	if len(os.Args) > 1 && os.Args[1] == "cli" {
+		os.Exit(cli.Main(os.Args[2:]))
+	}
 	sf := settingsPath()
 	prefs, prefsErr := loadSettings(sf)
 	dir, err := graphDir(prefs.Graph)

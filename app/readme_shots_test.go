@@ -148,6 +148,10 @@ func TestReadmeShots(t *testing.T) {
 	})
 	shot("settings-general", false, []string{"On launch"}, func(h *harness) { h.a.openSettingsAt("General") })
 	shot("settings-library", false, []string{"Graph folder"}, func(h *harness) { h.a.openSettingsAt("Library") })
+	shot("settings-agent", false, []string{"The grove command", "Grove skill"}, func(h *harness) {
+		h.a.agentExe = func() (string, error) { return "/Applications/Grove.app/Contents/MacOS/Grove", nil }
+		h.a.openSettingsAt("Agent")
+	})
 	shot("find", false, []string{"Replace all"}, func(h *harness) {
 		h.a.navigate(place{p: h.a.g.find("Garden plan")})
 		h.tt.Frame()

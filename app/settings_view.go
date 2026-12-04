@@ -18,11 +18,11 @@ import (
 // notes.
 
 // settingsPagesN sizes the pages' focus handles.
-const settingsPagesN = "GASLA"
+const settingsPagesN = "GASLAA"
 
 var settingsPages = []struct{ name, icon string }{
 	{"General", "settings"}, {"Appearance", "palette"}, {"Shortcuts", "keyboard"},
-	{"Library", "folder"}, {"About", "info"},
+	{"Library", "folder"}, {"Agent", "terminal"}, {"About", "info"},
 }
 
 // settingsColW is the settings' column, as wide as a card reads well.
@@ -123,6 +123,8 @@ func (a *app) settingsPage(c *ui.Context) {
 					a.shortcutsPage(c)
 				case "Library":
 					a.libraryPage(c)
+				case "Agent":
+					a.agentPage(c)
 				case "About":
 					a.aboutPage(c)
 				default:

@@ -261,11 +261,20 @@ times to the terminal.
 
 Every key can be changed in **Settings › Shortcuts** (`⌘/`).
 
-## Command line
+## Command line and agents
 
-`cmd/grove` is a small tool over the same engine, printing JSON. It is what
-the black-box checks in `verify/` drive; [SPEC.md](SPEC.md) has the full
-contract.
+`grove` is a small tool over the same engine, printing JSON. **Settings ›
+Agent** installs it as `~/.local/bin/grove`, a script that runs the app's
+own binary, and installs a skill that teaches Claude Code to use it. Then
+ask Claude Code things like "add a TODO to today's journal to call Sam" or
+"tidy up my Garden plan page". For any other agent, paste: Run `grove help`
+and follow it. Everything stays on your Mac.
+
+`grove help` prints the guide the skill holds. To build the tool from source:
+`go build -o grove ./cmd/grove`. It is also what the black-box checks in
+`verify/` drive; [SPEC.md](SPEC.md) has the full contract.
+
+![Settings › Agent](docs/screenshots/settings-agent.png)
 
 ```sh
 go build -o grove ./cmd/grove
@@ -288,6 +297,14 @@ go build -o grove ./cmd/grove
 | `grove search <graph> <query>` | matching pages and blocks |
 | `grove rename <graph> <old> <new>` | renames the page's file and rewrites every reference; refuses if the new name is taken |
 | `grove stats <graph>` | counts of pages, blocks and links |
+| `grove where [--plain]` | the graph folder Grove opens |
+| `grove read <graph> <page>` | the page's Markdown |
+| `grove write <graph> <page> [file\|-]` | replaces the page with a file or standard input, making it if new |
+| `grove append <graph> <page> <text>` | adds one block at the end of the page, making it if new |
+| `grove delete <graph> <page>` | moves the page's file to `logseq/.recycle` |
+| `grove help` | how to use all this, written for an agent |
+
+A `<page>` of `today` or `YYYY-MM-DD` names that day's journal.
 
 ## Limits
 

@@ -1,0 +1,274 @@
+// Package cli is the grove command over core, per SPEC.md's CLI contract:
+// cmd/grove runs it, and so does the app's own binary ("Grove cli …"),
+// which Settings › Agent puts on the PATH as a small script.
+package cli
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+
+	"grove/core"
+)
+
+// stdout and stdin are where the commands print and read; Run sets them.
+var (
+	stdout io.Writer = os.Stdout
+	stdin  io.Reader = os.Stdin
+)
+
+// Main runs the command in args and returns the exit status, an error
+// printed to standard error.
+func Main(args []string) int {
+	if err := Run(args, os.Stdout, os.Stdin); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
+
+// Run runs one command, printing to out and reading (write -) from in.
+func Run(args []string, out io.Writer, in io.Reader) error {
+	stdout, stdin = out, in
+	if len(args) == 0 {
+		return fmt.Errorf("usage: grove <command> [args...]; grove help explains them")
+	}
+	cmd, rest := args[0], args[1:]
+	switch cmd {
+	case "help", "-h", "--help":
+		_, err := io.WriteString(stdout, Guide)
+		return err
+	case "where":
+		return cmdWhere(rest)
+	case "read":
+		return cmdRead(rest)
+	case "write":
+		return cmdWrite(rest)
+	case "append":
+		return cmdAppend(rest)
+	case "delete":
+		return cmdDelete(rest)
+	case "parse":
+		return cmdParse(rest)
+	case "format":
+		return cmdFormat(rest)
+	case "apply":
+		return cmdApply(rest)
+	case "journal":
+		return cmdJournal(rest)
+	case "pages":
+		return cmdPages(rest)
+	case "backlinks":
+		return cmdBacklinks(rest)
+	case "unlinked":
+		return cmdUnlinked(rest)
+	case "resolve":
+		return cmdResolve(rest)
+	case "search":
+		return cmdSearch(rest)
+	case "rename":
+		return cmdRename(rest)
+	case "stats":
+		return cmdStats(rest)
+	default:
+		return fmt.Errorf("unknown command %q", cmd)
+	}
+}
+
+func need(args []string, n int, usage string) error {
+	if len(args) < n {
+		return fmt.Errorf("usage: grove %s", usage)
+	}
+	return nil
+}
+
+func printJSON(v interface{}) error {
+	out, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(stdout, string(out))
+	return err
+}
+
+type parseResult struct {
+	Blocks []*core.Block `json:"blocks"`
+}
+
+func docBlocks(doc *core.Document) []*core.Block {
+	return doc.Blocks
+}
+
+func cmdParse(args []string) error {
+	if err := need(args, 1, "parse <file>"); err != nil {
+		return err
+	}
+	raw, err := os.ReadFile(args[0])
+	if err != nil {
+		return err
+	}
+	doc := core.ParseBytes(raw)
+	return printJSON(parseResult{Blocks: docBlocks(doc)})
+}
+
+func cmdFormat(args []string) error {
+	if err := need(args, 1, "format <file>"); err != nil {
+		return err
+	}
+	raw, err := os.ReadFile(args[0])
+	if err != nil {
+		return err
+	}
+	doc := core.ParseBytes(raw)
+	stdout.Write(core.Serialize(doc))
+	return nil
+}
+
+func cmdApply(args []string) error {
+	if err := need(args, 2, "apply <file> <ops.json>"); err != nil {
+		return err
+	}
+	raw, err := os.ReadFile(args[0])
+	if err != nil {
+		return err
+	}
+	opsRaw, err := os.ReadFile(args[1])
+	if err != nil {
+		return err
+	}
+	var ops []core.Op
+	if err := json.Unmarshal(opsRaw, &ops); err != nil {
+		return fmt.Errorf("bad ops.json: %w", err)
+	}
+	doc := core.ParseBytes(raw)
+	if err := core.ApplyOps(doc, ops); err != nil {
+		return err
+	}
+	stdout.Write(core.Serialize(doc))
+	return nil
+}
+
+func cmdJournal(args []string) error {
+	if err := need(args, 1, "journal <YYYY-MM-DD>"); err != nil {
+		return err
+	}
+	name, err := core.JournalName(args[0])
+	if err != nil {
+		return err
+	}
+	file, err := core.JournalFile(args[0])
+	if err != nil {
+		return err
+	}
+	return printJSON(struct {
+		Name string `json:"name"`
+		File string `json:"file"`
+	}{name, file})
+}
+
+type pageJSON struct {
+	Name    string  `json:"name"`
+	Journal bool    `json:"journal"`
+	Date    *string `json:"date,omitempty"`
+	File    *string `json:"file"`
+}
+
+func cmdPages(args []string) error {
+	if err := need(args, 1, "pages <graph>"); err != nil {
+		return err
+	}
+	g, err := core.LoadGraph(args[0])
+	if err != nil {
+		return err
+	}
+	out := make([]pageJSON, 0, len(g.Pages))
+	for _, p := range g.Pages {
+		pj := pageJSON{Name: p.Name, Journal: p.Journal}
+		if p.Journal {
+			date := p.Date
+			pj.Date = &date
+		}
+		if p.HasFile {
+			file := p.File
+			pj.File = &file
+		}
+		out = append(out, pj)
+	}
+	return printJSON(out)
+}
+
+func cmdBacklinks(args []string) error {
+	if err := need(args, 2, "backlinks <graph> <page>"); err != nil {
+		return err
+	}
+	g, err := core.LoadGraph(args[0])
+	if err != nil {
+		return err
+	}
+	return printJSON(g.Backlinks(args[1]))
+}
+
+func cmdUnlinked(args []string) error {
+	if err := need(args, 2, "unlinked <graph> <page>"); err != nil {
+		return err
+	}
+	g, err := core.LoadGraph(args[0])
+	if err != nil {
+		return err
+	}
+	return printJSON(g.Unlinked(args[1]))
+}
+
+func cmdResolve(args []string) error {
+	if err := need(args, 2, "resolve <graph> <uuid>"); err != nil {
+		return err
+	}
+	g, err := core.LoadGraph(args[0])
+	if err != nil {
+		return err
+	}
+	ref, err := g.Resolve(args[1])
+	if err != nil {
+		return err
+	}
+	return printJSON(ref)
+}
+
+func cmdSearch(args []string) error {
+	if err := need(args, 2, "search <graph> <query>"); err != nil {
+		return err
+	}
+	g, err := core.LoadGraph(args[0])
+	if err != nil {
+		return err
+	}
+	return printJSON(g.Search(args[1]))
+}
+
+func cmdRename(args []string) error {
+	if err := need(args, 3, "rename <graph> <old> <new>"); err != nil {
+		return err
+	}
+	g, err := core.LoadGraph(args[0])
+	if err != nil {
+		return err
+	}
+	return g.Rename(args[1], args[2])
+}
+
+func cmdStats(args []string) error {
+	if err := need(args, 1, "stats <graph>"); err != nil {
+		return err
+	}
+	g, err := core.LoadGraph(args[0])
+	if err != nil {
+		return err
+	}
+	pages, blocks, links := g.Stats()
+	return printJSON(struct {
+		Pages  int `json:"pages"`
+		Blocks int `json:"blocks"`
+		Links  int `json:"links"`
+	}{pages, blocks, links})
+}

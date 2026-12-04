@@ -6,6 +6,11 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
+- Settings › Agent lets Claude Code (or any agent that runs commands)
+  manage your notes. Install puts the `grove` command in `~/.local/bin`,
+  and the Grove skill in Claude Code's skills folder. The command gains
+  `where`, `read`, `write`, `append`, `delete` and `help`; `today` or a
+  date names a journal day.
 - Right-click (or Control-click) a page in the left sidebar for Open, Open
   in sidebar, Add to or Remove from favorites, Rename, Copy page as
   Markdown and Delete page. Delete asks first.
