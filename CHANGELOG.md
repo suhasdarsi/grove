@@ -6,6 +6,9 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
+- Typing `[` or `(` over selected text wraps it and keeps it selected, so
+  `[` twice turns the words into a `[[page link]]`.
+
 ## [0.12.0] - 2026-12-04
 
 Grove is a pure outliner again. Your notes are unchanged: everything an

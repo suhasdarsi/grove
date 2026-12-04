@@ -247,3 +247,45 @@ func TestACaretInALinkOpensNoListUntilTyping(t *testing.T) {
 		t.Fatal("typing opened no list")
 	}
 }
+
+// sel selects runes lo to hi of the block being edited.
+func (h *harness) sel(lo, hi int) {
+	h.a.wantAnchor, h.a.wantCaret = lo, hi
+	h.tt.Frame()
+	h.tt.Frame()
+}
+
+func TestBracketOverASelectionWrapsItIntoAPageLink(t *testing.T) {
+	h := openPage(t, "- read the soil notes today\n- `soil notes` in code\n")
+	h.editAt("read the soil notes today", 0)
+	h.sel(9, 19) // soil notes
+	h.typeEach("[")
+	if got := h.input(); got != "read the [soil notes] today" {
+		t.Fatalf("one bracket: %q", got)
+	}
+	if h.a.anchor != 10 || h.a.caret != 20 {
+		t.Fatalf("selection %d–%d, want the words still selected", h.a.anchor, h.a.caret)
+	}
+	h.typeEach("[")
+	if got := h.input(); got != "read the [[soil notes]] today" {
+		t.Fatalf("two brackets: %q", got)
+	}
+	h.typeEach("x") // typing over the selection is still plain typing
+	if got := h.input(); got != "read the [[x]] today" {
+		t.Fatalf("typing over: %q", got)
+	}
+
+	h.editAt("`soil notes` in code", 0)
+	h.sel(1, 5)
+	h.typeEach("[")
+	if got := h.input(); got != "`[ notes` in code" {
+		t.Fatalf("in code: %q", got)
+	}
+
+	h.editAt("read the [[x]] today", 0)
+	h.sel(0, 4)
+	h.typeEach("(")
+	if got := h.input(); got != "(read) the [[x]] today" {
+		t.Fatalf("parenthesis: %q", got)
+	}
+}

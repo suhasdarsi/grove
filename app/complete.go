@@ -38,6 +38,22 @@ const (
 	acHeadH   = 28 // a group's label in the / menu
 )
 
+// inCode reports whether caret is in code: in a ``` fence or after an odd
+// number of ` on its line. ls is where that line starts.
+func inCode(r []rune, caret int) (ls int, code bool) {
+	ls = caret
+	for ls > 0 && r[ls-1] != '\n' {
+		ls--
+	}
+	fences := 0
+	for _, line := range strings.Split(string(r[:ls]), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			fences++
+		}
+	}
+	return ls, fences%2 == 1 || strings.Count(string(r[ls:caret]), "`")%2 == 1
+}
+
 // completionAt finds what is being typed at caret: inside an open [[ or
 // ((, or a # that starts a tag. Code is left alone.
 func completionAt(text string, caret int) (kind tokKind, start int, ok bool) {
@@ -45,21 +61,8 @@ func completionAt(text string, caret int) (kind tokKind, start int, ok bool) {
 	if caret > len(r) || caret < 0 {
 		return 0, 0, false
 	}
-	ls := caret
-	for ls > 0 && r[ls-1] != '\n' {
-		ls--
-	}
-	// inside a fence: an odd number of ``` lines above
-	fences := 0
-	for _, line := range strings.Split(string(r[:ls]), "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "```") {
-			fences++
-		}
-	}
-	if fences%2 == 1 {
-		return 0, 0, false
-	}
-	if strings.Count(string(r[ls:caret]), "`")%2 == 1 {
+	ls, code := inCode(r, caret)
+	if code {
 		return 0, 0, false
 	}
 	for j := caret - 2; j >= ls; j-- {
@@ -300,8 +303,37 @@ func (a *app) putText(s string, caret int) {
 	a.acShut, a.ac = s, nil
 }
 
+// wrapSelection puts back a selection that [ or ( was typed over, inside
+// the bracket and its closer, still selected: so [ twice over a word makes
+// it a [[page link]], as in Logseq. lo and hi are last frame's selection.
+func (a *app) wrapSelection(c *ui.Context, lo, hi int) bool {
+	prev, text := []rune(a.prevText), []rune(a.text)
+	if lo >= hi || hi > len(prev) || a.anchor != a.caret || a.caret != lo+1 || len(text) != len(prev)-(hi-lo)+1 {
+		return false
+	}
+	closer := map[rune]string{'[': "]", '(': ")"}[text[lo]]
+	if closer == "" || string(text[:lo]) != string(prev[:lo]) || string(text[lo+1:]) != string(prev[hi:]) {
+		return false
+	}
+	if _, code := inCode(prev, lo); code {
+		return false
+	}
+	s := string(text[:lo+1]) + string(prev[lo:hi]) + closer + string(prev[hi:])
+	a.syncText(s)
+	a.text, a.caretText, a.prevText = s, s, s
+	a.wantAnchor, a.wantCaret = lo+1, hi+1
+	c.Invalidate()
+	return true
+}
+
 // autoPair closes a [[ or (( just typed: ]] or )) goes after the caret.
 func (a *app) autoPair(c *ui.Context) {
+	lo, hi := a.prevLo, a.prevHi
+	a.prevLo, a.prevHi = min(a.anchor, a.caret), max(a.anchor, a.caret)
+	if a.wrapSelection(c, lo, hi) {
+		a.prevLo, a.prevHi = lo+1, hi+1
+		return
+	}
 	prev, text, caret := a.prevText, a.text, a.caret
 	a.prevText = text
 	if text == prev || caret < 2 || a.anchor != caret || runeLen(text) != runeLen(prev)+1 {

@@ -230,16 +230,17 @@ type app struct {
 	scanning  chan scanResult // the scan under way
 	notice    string
 
-	drag     *core.Block // the row a press started on
-	dragged  bool        // that press chose blocks
-	dragY    float32     // the pointer's y in the window, while it does
-	th       *theme
-	hover    hoverLink    // the link under the pointer, as last drawn
-	ac       *completion  // the list under the caret, nil when closed
-	acShut   string       // the text as Escape closed the list: it stays closed until the text changes
-	prevText string       // the edited text last frame, to see [[ just typed
-	files    []*pageState // the sidebar's list, as of filesGen
-	filesGen int
+	drag           *core.Block // the row a press started on
+	dragged        bool        // that press chose blocks
+	dragY          float32     // the pointer's y in the window, while it does
+	th             *theme
+	hover          hoverLink    // the link under the pointer, as last drawn
+	ac             *completion  // the list under the caret, nil when closed
+	acShut         string       // the text as Escape closed the list: it stays closed until the text changes
+	prevText       string       // the edited text last frame, to see [[ just typed
+	prevLo, prevHi int          // the selection last frame, to wrap it when [ is typed over it
+	files          []*pageState // the sidebar's list, as of filesGen
+	filesGen       int
 
 	// The index generation the references were made from, and the pages
 	// that mention the page, as of that.
