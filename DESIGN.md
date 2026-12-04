@@ -71,8 +71,8 @@ mirrored, vivid colors kept (accent stays `#3A85F7`-like). Lens sets the
 exact values.
 
 **Journal navigation**
-- "Journals" in the sidebar opens the feed: today first, earlier days below,
-  loading on scroll.
+- "Journals" in the sidebar opens today alone. Earlier days are not listed
+  under it; they open one at a time.
 - A day's own page has previous-day and next-day arrows beside its title
   (keys `g p` and `g n`, as Logseq), and the date opens a small month
   calendar to jump to any day; days with notes are marked.
@@ -102,7 +102,7 @@ Dark theme, exact:
 
 Rules:
 - Bullets stay one shape at every depth (a hollow ring is reserved for "collapsed").
-- Previous/next day arrows, "Today" and the calendar belong to a day's own page, not to each day in the feed. The calendar opens from the date title or the header's calendar icon, anchored under what was clicked, and never covers the title.
+- Previous/next day arrows, "Today" and the calendar sit beside the date on the journal and on a day's own page. The calendar opens from the date title or the header's calendar icon, anchored under what was clicked, and never covers the title.
 - Cmd+K palette: centered overlay, 560 wide, raised surface, radius 12; when the query is empty it lists "Recent"; each row has a 16px icon; footer hint "↑↓ to select, Enter to open" in caption style; task markers and priorities in result rows are drawn as in the outline, never as raw text.
 - Reference excerpts follow the outline's rendering rules (dimmed `[[ ]]`, tag and link colours, task boxes).
 - Slash menu: two labelled groups (Basic, Common), 32px rows with icon and label.

@@ -82,17 +82,14 @@ func TestADaysTitleIsTheSameInTheJournalAndOnItsPage(t *testing.T) {
 	h := openJournal(t, map[string]string{"journals/2026_11_29.md": "- yesterday\n"})
 	h.tt.SetSize(1440, 900)
 	h.tt.Frame()
-	feed, ok := h.tt.Find("Nov 29th, 2026")
-	if !ok {
-		t.Fatalf("no heading; texts %q", h.tt.Texts())
-	}
+	feed := findIn(h, "Nov 30th, 2026", sidebarW+1)
 	if feed.H != tsTitle.line {
 		t.Fatalf("heading %v tall, want the title's %v", feed.H, tsTitle.line)
 	}
-	h.click("Nov 29th, 2026")
+	h.a.goDay("2026-11-30")
 	h.tt.Frame()
-	h.showing("Nov 29th, 2026")
-	page := findIn(h, "Nov 29th, 2026", sidebarW+1) // under the breadcrumb, which names it too
+	h.showing("Nov 30th, 2026")
+	page := findIn(h, "Nov 30th, 2026", sidebarW+1) // under the breadcrumb, which names it too
 	if d := page.W - feed.W; d > 0.01 || d < -0.01 || page.H != feed.H {
 		t.Fatalf("title %v on the page, %v in the journal", page, feed)
 	}
@@ -219,7 +216,8 @@ func TestJournalsInTheSidebarOpensTheJournal(t *testing.T) {
 	if !h.a.journal {
 		t.Fatal("not the journal")
 	}
-	h.shown("Nov 30th, 2026", "Nov 20th, 2026", "earlier")
+	h.shown("Nov 30th, 2026")
+	h.notShown("Nov 20th, 2026", "earlier")
 }
 
 // openDay shows the day of date as a page, on Nov 30th, 2026.

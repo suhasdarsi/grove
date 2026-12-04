@@ -141,8 +141,9 @@ redo, zoom into a block with a breadcrumb back. Inline rendering when a block
 is not being edited: bold, italic, code, strikethrough, highlight, links, tags,
 task checkboxes. Saved as you type (debounced), atomically.
 
-**M3. Links and daily notes.** The journal opens at launch: today on top,
-earlier days below, loading as you scroll. `[[` and `#` autocomplete pages;
+**M3. Links and daily notes.** The journal opens at launch and shows today
+alone; other days open one at a time, by the arrows beside the date, `g p`
+and `g n`, or the calendar. `[[` and `#` autocomplete pages;
 clicking a link opens the page, creating it on first write. Linked references
 and unlinked references under each page, grouped by page, editable in place.
 `((` finds a block and embeds its reference. Rename a page and its links

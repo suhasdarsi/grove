@@ -155,11 +155,6 @@ func (a *app) view(c *ui.Context) {
 			a.noteW = min(l.Bounds().W, itemMaxW)
 			a.listH = l.Bounds().H
 			a.typewriterScroll()
-			// The journal loads more days as its end comes into view.
-			if _, last := a.list.Visible(); a.journal && a.zoom == nil && last >= len(a.items)-4 && a.moreDays() {
-				a.dayCount += daysPerLoad
-				c.Invalidate()
-			}
 		})
 		ww, _ := c.Size()
 		if !a.focusMode {
@@ -215,7 +210,7 @@ func (a *app) itemView(c *ui.Context, i int, it item) {
 	case itemHeader:
 		a.header(c)
 	case itemDay:
-		a.dayHeading(c, it.p, i == 0)
+		a.dayHeading(c, it.p)
 	case itemEmpty:
 		a.emptyRow(c, it.p)
 	case itemRefs, itemUnlinked:
@@ -359,20 +354,11 @@ func plainRuns(runs []run) string {
 	return strings.TrimSpace(sb.String())
 }
 
-// dayHeading is a day of the journal: the day's title, in the same
-// style as on the day's own page, 32 above it (DESIGN.md 0.12: the gaps
-// shrank with the title). Clicking it opens the day as a page.
-func (a *app) dayHeading(c *ui.Context, p *pageState, first bool) {
-	top := float32(24)
-	if !first {
-		top = 32 - rowGap // the last row above ends in its gap
-	}
-	ui.Row(c).Padding(top, a.gut, 8, a.gut).Children(func() {
-		h := a.dayTitle(c, "day title", p).Cursor(ui.CursorPointer)
-		if h.Clicked() {
-			a.goTo = &place{p: p}
-			c.Invalidate()
-		}
+// dayHeading is the journal's day: today's title with the previous and
+// next day, Today and the calendar beside it, as on a day's own page.
+func (a *app) dayHeading(c *ui.Context, p *pageState) {
+	ui.Row(c).Padding(24, a.gut, 8, a.gut).Children(func() {
+		a.dayTitleRow(c, p)
 	})
 }
 

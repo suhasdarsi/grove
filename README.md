@@ -51,8 +51,9 @@ toolkit drawn on the GPU. There is no webview, no JavaScript and no cgo.
 
 ### Journal
 
-- Grove opens on today's journal: a feed of days, newest first. `g j` goes
-  there from anywhere; `g p` and `g n` step to the day before and after.
+- Grove opens on today's journal: today's notes alone. The arrows beside
+  the date, or `g p` and `g n`, step to the day before and after; `g j`
+  comes back to today from anywhere.
 - A calendar in the header marks the days that have notes.
 - **Today carries your due tasks.** An open task from any page shows on
   Today when its due date has come or it was captured today, under an

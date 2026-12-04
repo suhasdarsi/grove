@@ -140,7 +140,7 @@ func TestANameInUseIsRefused(t *testing.T) {
 
 func TestAJournalTitleIsNotRenamed(t *testing.T) {
 	h := openJournal(t, map[string]string{"journals/2026_11_29.md": "- yesterday\n"})
-	h.click("Nov 29th, 2026")
+	h.a.goDay("2026-11-29")
 	h.tt.Frame()
 	h.clickTitle()
 	if h.tt.Focused("title") {

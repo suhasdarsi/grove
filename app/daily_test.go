@@ -33,31 +33,19 @@ func TestDailyProjectionPreservesTheEarlierJournalTask(t *testing.T) {
 	h.tt.SetSize(1360, 900)
 	h.tt.Frame()
 
+	// Today shows the carried task; its own day is not listed under today.
 	rows := func() ui.Rect {
 		t.Helper()
-		day, ok := h.tt.Find("Nov 30th, 2026")
-		if !ok {
-			t.Fatal("yesterday's heading is missing")
-		}
-		var projected, original, detail ui.Rect
-		for _, n := range h.tt.AccessAll() {
-			if n.Name == child && n.Bounds.Y > day.Y {
-				detail = n.Bounds
-			}
-			if n.Name != title {
-				continue
-			}
-			if n.Bounds.Y < day.Y {
-				projected = n.Bounds
-			} else {
-				original = n.Bounds
+		var projected ui.Rect
+		n := 0
+		for _, node := range h.tt.AccessAll() {
+			if node.Name == title {
+				projected = node.Bounds
+				n++
 			}
 		}
-		if projected.W == 0 || original.W == 0 {
-			t.Fatalf("task must appear in both days: projected %v, original %v", projected, original)
-		}
-		if detail.W == 0 || detail.Y <= original.Y {
-			t.Fatalf("the original lost its child: detail %v, task %v", detail, original)
+		if n != 1 {
+			t.Fatalf("the task shows %d times, want once, carried on today", n)
 		}
 		return projected
 	}
@@ -108,7 +96,10 @@ func TestDailyProjectionPreservesTheEarlierJournalTask(t *testing.T) {
 	arrowY := parentText.Y + parentText.H/2
 	h.tt.ClickAt(arrowX, arrowY)
 	h.tt.Advance(collapseFor)
-	if !parent.Collapsed || strings.Count(strings.Join(h.tt.Texts(), "\n"), title) != 1 {
+	if !h.a.journal {
+		t.Fatal("undoing the tick left Today")
+	}
+	if !parent.Collapsed || strings.Count(strings.Join(h.tt.Texts(), "\n"), title) != 0 {
 		t.Fatalf("collapse should hide only the carried rows: %q", h.tt.Texts())
 	}
 	h.tt.ClickAt(arrowX, arrowY)

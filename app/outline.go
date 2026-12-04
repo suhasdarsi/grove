@@ -189,12 +189,10 @@ type app struct {
 	// Bumped when what the sheets show changes: each rebuilds its rows.
 	version int
 
-	// The journal: today and the days before it that have files, newest
-	// first, as many as dayCount; daysKey says what they were made from.
-	days     []*pageState
-	dayCount int
-	daysKey  string
-	clock    func() time.Time
+	// The journal: today's page alone; daysKey says what it was made from.
+	days    []*pageState
+	daysKey string
+	clock   func() time.Time
 
 	ids     map[*core.Block]int // a stable key per block for the list
 	pruneAt int                 // the size of ids at which pruneBlockMaps next looks
@@ -348,7 +346,7 @@ type app struct {
 }
 
 func newApp(dir string) (*app, error) {
-	a := &app{dir: dir, wantCaret: -1, wantAnchor: -1, propEdit: -1, th: lightTheme, unsaved: map[*pageState]bool{}, dayCount: daysPerLoad, clock: time.Now, note: newSheet(colLeft)}
+	a := &app{dir: dir, wantCaret: -1, wantAnchor: -1, propEdit: -1, th: lightTheme, unsaved: map[*pageState]bool{}, clock: time.Now, note: newSheet(colLeft)}
 	a.sheet = &a.note
 	a.g = loadGraph(dir)
 	a.forget()
@@ -358,35 +356,18 @@ func newApp(dir string) (*app, error) {
 	return a, nil
 }
 
-// daysPerLoad is how many days the journal adds as it is scrolled.
-const daysPerLoad = 10
-
-// journalDays brings the journal's days up to date: today, written or
-// not, then the earlier days with files. Later days are not shown.
+// journalDays brings the journal up to date: it is today, written or
+// not. Other days open as their own pages, by the arrows beside the title,
+// the calendar, or g p and g n.
 func (a *app) journalDays() {
 	today := a.g.dayName(a.clock().Format("2006-01-02"))
-	key := today + "|" + strconv.Itoa(a.g.filesGen) + "|" + strconv.Itoa(a.dayCount)
+	key := today + "|" + strconv.Itoa(a.g.filesGen)
 	if key == a.daysKey && a.days != nil {
 		return
 	}
 	a.daysKey = key
-	t := a.g.page(today)
-	days := []*pageState{t}
-	for _, p := range a.fileList() {
-		if !p.journal() || len(days) >= a.dayCount {
-			break
-		}
-		if p != t && p.date() < t.date() {
-			days = append(days, p)
-		}
-	}
-	a.days = days
+	a.days = []*pageState{a.g.page(today)}
 	a.version++
-}
-
-// moreDays reports whether the journal has days it has not shown yet.
-func (a *app) moreDays() bool {
-	return len(a.days) >= a.dayCount
 }
 
 // place is where the note is: a page, zoomed or not, the block being
@@ -926,11 +907,16 @@ func (a *app) restore(s snapshot) {
 		s.s, s.zoom = &a.note, nil
 	}
 	defer a.use(s.s)()
-	if !a.visible(s.p) {
-		a.navigate(place{p: s.p})
-	}
 	a.cur = s.p
 	a.setDoc(s.p, s.doc)
+	// Looked for after the page is put back: undoing a carried task's tick
+	// on Today brings its row back there, and the note stays on Today.
+	a.version++
+	a.dailyTick()
+	if !a.visible(s.p) {
+		a.navigate(place{p: s.p})
+		a.cur = s.p
+	}
 	a.zoom = a.shown.doc.At(s.zoom)
 	a.selAnchor, a.selHead = nil, nil
 	a.editing = nil
@@ -954,6 +940,13 @@ func (a *app) visible(p *pageState) bool {
 	for _, r := range a.rows {
 		if r.p == p {
 			return true
+		}
+	}
+	if day := a.shown; a.sheet == &a.note && day != nil {
+		for _, r := range a.dailyCarry(day) { // a task Today carries from p
+			if r.p == p {
+				return true
+			}
 		}
 	}
 	if a.journal {
