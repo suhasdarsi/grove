@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -42,7 +43,8 @@ func TestALinksColorWinsOverTheStylesAroundIt(t *testing.T) {
 			}
 			want := pick(r.kind == tokLink, th.link, th.tag)
 			background := pick(r.kind == tokLink, ui.Color{}, supertagSpan("", th).Background)
-			if r.span.Color != want || r.span.Weight != 500 || r.span.Italic || r.span.Background != background {
+			bold := pick(strings.HasPrefix(src, "**"), 600, 0) // the weight is the text's: bold only in ** **
+			if r.span.Color != want || r.span.Weight != bold || r.span.Italic || r.span.Background != background {
 				t.Errorf("%s: %+v", src, r.span)
 			}
 		}

@@ -14,6 +14,9 @@ All notable changes to Grove are recorded here. The format follows
 - Settings › Appearance › Show link brackets: turned off, `[[Page]]` shows
   as just Page in the link colour, except in the block you are editing.
   Your files are unchanged.
+- Links, tags and block references are told apart by their colour only:
+  they draw at the weight of the text around them, so a link no longer
+  looks bold. Inside `**bold**` they are bold.
 
 ## [0.12.0] - 2026-12-04
 

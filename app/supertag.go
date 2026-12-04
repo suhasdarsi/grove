@@ -82,7 +82,7 @@ func blockSupertagNamesWith(b *core.Block, names func(string, func(string)), vis
 }
 
 func supertagSpan(text string, th *theme) ui.Span {
-	return ui.Span{Text: text, Color: th.tag, Weight: 500, Background: th.tagBg, Radius: 5, PaddingX: 5}
+	return ui.Span{Text: text, Color: th.tag, Background: th.tagBg, Radius: 5, PaddingX: 5}
 }
 
 // Materialize a newly added tag's fields in the same undo step as typing it.

@@ -248,8 +248,9 @@ func linkAt(s string, i int) (target string, kind tokKind, ok bool) {
 
 // editRanges colors the Markdown of the block being edited (DESIGN.md
 // section 3, Editing): the punctuation in text/tertiary and the words in
-// text/primary, links and tags keeping their colors at 500 and bold at 600
-// so the words do not jump as the block goes in and out of editing. An
+// text/primary, links and tags keeping their colors at the text's weight
+// (bold, 600, only inside ** **) so the words do not jump as the block
+// goes in and out of editing. An
 // input's ranges take a color and a weight only, so code is not in mono
 // and highlight has no wash while editing.
 func editRanges(s string, th *theme) []ui.TextRange {
@@ -264,10 +265,10 @@ func editRanges(s string, th *theme) []ui.TextRange {
 			r.Color, r.Weight = th.text3, 0
 		case tokPriority:
 			r.Color, r.Weight = th.text2, 0
-		case tokLink:
-			r.Color, r.Weight = th.link, 500
+		case tokLink: // the colour tells a link, never the weight
+			r.Color = th.link
 		case tokTag:
-			r.Color, r.Weight = th.tag, 500
+			r.Color = th.tag
 		case tokMarker:
 			r.Color, r.Weight = th.text2, 500
 		case tokCode, tokBlockRef, tokFence, tokFenceMark:
@@ -327,8 +328,9 @@ func atWeight(spans []ui.Span) []ui.Span {
 // becomes the checkbox the row draws, so it is left out; the priority
 // is a caption-size chip with its letter; ** ~~ ^^ ` * _ and (( )) are
 // hidden and their words styled, nested styles adding up; [[ ]] stay, in
-// text/tertiary, around the name in link at 500; tags are in tag at 500
-// with their #. A block reference shows the text of the block it names
+// text/tertiary, around the name in link; tags are in tag with their #.
+// Links and tags are told by their colour alone: their weight is the
+// text's around them, bold only inside ** **. A block reference shows the text of the block it names
 // (resolve), as a chip. A DOING block's text is in task/doing, a DONE one
 // struck through in text/secondary, a CANCELED one struck through in
 // canceledText.
@@ -398,7 +400,7 @@ func restRuns(s string, th *theme, resolve func(id string) string, tagName ...fu
 			sp.Font, sp.Size, sp.Color = codeFace, tsMono.size, th.text
 		case tokLink: // its color wins over the styles around it (DESIGN.md section 3)
 			sp.Color = th.link
-			sp.Weight, sp.Italic, sp.Strikethrough = 500, false, base.Strikethrough
+			sp.Italic, sp.Strikethrough = false, base.Strikethrough // the weight is the text's: bold only in ** **
 			sp.Background, sp.Radius, sp.PaddingX, sp.PaddingY = ui.Color{}, 0, 0, 0
 		case tokTag:
 			if k > 0 && toks[k-1].kind == tokPunct && string(r[toks[k-1].start:t.start]) == "#[[" {
@@ -408,8 +410,9 @@ func restRuns(s string, th *theme, resolve func(id string) string, tagName ...fu
 			if len(tagName) > 0 {
 				sp.Text = "#" + tagName[0](t.target)
 			}
+			w := sp.Weight
 			sp = supertagSpan(sp.Text, th)
-			sp.Strikethrough = base.Strikethrough
+			sp.Strikethrough, sp.Weight = base.Strikethrough, w
 		case tokBlockRef:
 			text := sp.Text
 			if resolve != nil {
@@ -418,7 +421,7 @@ func restRuns(s string, th *theme, resolve func(id string) string, tagName ...fu
 				}
 			}
 			sp = ui.Span{Text: text, Color: th.text2, Italic: true, Background: th.hover,
-				Radius: 4, PaddingX: 6, PaddingY: 2}
+				Radius: 4, PaddingX: 6, PaddingY: 2, Weight: sp.Weight}
 		}
 		if sp.Text != "" {
 			out = append(out, run{span: sp, src0: src0, src1: t.end, target: t.target, kind: t.kind})

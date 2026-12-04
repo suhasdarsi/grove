@@ -964,7 +964,7 @@ func TestRestSpansStyleEveryInlineKind(t *testing.T) {
 		t.Errorf("strike %+v", got["s"])
 	case got["h"].Background != th.highlight:
 		t.Errorf("highlight %+v", got["h"])
-	case got["L"].Color != th.link || got["L"].Weight != 500 || got["[["].Color != th.text3:
+	case got["L"].Color != th.link || got["L"].Weight != 0 || got["[["].Color != th.text3:
 		t.Errorf("link %+v %+v", got["L"], got["[["])
 	case got["#t"].Color != th.tag || got["#two words"].Color != th.tag:
 		t.Errorf("tags %+v %+v", got["#t"], got["two words"])
@@ -997,9 +997,9 @@ func TestEditRangesDimPunctuationCountingRunes(t *testing.T) {
 		{Start: 4, End: 5, Weight: 600},
 		{Start: 5, End: 7, Color: th.text3},
 		{Start: 8, End: 10, Color: th.text3},
-		{Start: 10, End: 11, Color: th.link, Weight: 500},
+		{Start: 10, End: 11, Color: th.link},
 		{Start: 11, End: 13, Color: th.text3},
-		{Start: 14, End: 16, Color: th.tag, Weight: 500},
+		{Start: 14, End: 16, Color: th.tag},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("ranges %+v", got)
