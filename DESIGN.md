@@ -90,7 +90,7 @@ Dark theme, exact:
 | text primary / secondary / tertiary | `#E8E8E8` / `#9A9A9D` / `#6E6E71` |
 | accent, caret, checked | `#3A85F7` |
 | link / link hover | `#5B9BD9` / `#7FB3E8` |
-| tag | `#34C796`, weight 500 at most |
+| tag | `#34C796`, at the weight of the text around it |
 | selection | accent @ 28% |
 | editing wash, hover | white @ 6% |
 | chosen blocks | accent @ 18% |
@@ -104,7 +104,7 @@ Rules:
 - Bullets stay one shape at every depth (a hollow ring is reserved for "collapsed").
 - Previous/next day arrows, "Today" and the calendar sit beside the date on the journal and on a day's own page. The calendar opens from the date title or the header's calendar icon, anchored under what was clicked, and never covers the title.
 - Cmd+K palette: centered overlay, 560 wide, raised surface, radius 12; when the query is empty it lists "Recent"; each row has a 16px icon; footer hint "↑↓ to select, Enter to open" in caption style; task markers and priorities in result rows are drawn as in the outline, never as raw text.
-- Reference excerpts follow the outline's rendering rules (dimmed `[[ ]]`, tag and link colours, task boxes).
+- Reference excerpts follow the outline's rendering rules (dimmed `[[ ]]`, or none when Show link brackets is off, tag and link colours, task boxes).
 - Slash menu: two labelled groups (Basic, Common), 32px rows with icon and label.
 - Breadcrumb: at most three segments shown, middle ones collapse to "…"; current segment in text colour, weight 500.
 - A regular page's **More** menu lists Configure supertag, Add to favorites, Rename, Copy page as Markdown, Open in sidebar, Delete page, Keyboard shortcuts and Settings.
@@ -401,9 +401,12 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
   The caret is `accent`.
 - **Several blocks chosen**: one continuous band of `selection` across the
   content width, not a box per block. Bullets keep their color.
-- **`[[links]]`**: brackets `text/tertiary`, the name in `link` at 500, no
-  underline at rest, underlined on hover.
-- **`#supertags`**: `tag` at 500, with the `#` and a quiet rounded fill.
+- **`[[links]]`**: brackets `text/tertiary`, the name in `link` at the weight of
+  the text around it (bold only inside `**`), no underline at rest,
+  underlined on hover. With Settings › Appearance › Show link brackets off,
+  a block not being edited shows the name alone. A link is told by its
+  colour, never its weight.
+- **`#supertags`**: `tag` at the text's weight, with the `#` and a quiet rounded fill.
   Clicking opens the supertag's page with its references. Its template fields
   live in the outline. At rest a field icon sits in the bullet position,
   with its name in text/secondary and its value aligned in a separate column.
@@ -433,7 +436,7 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
   its outline. 48 between days.
 - **Page properties**: a compact `key:: value` block under the title, before
   the outline: 13px rows, keys `text/tertiary`, values `text/primary` at 400 (links
-  and tags keep their colors, the name at 500), 8 above and below, no border.
+  and tags keep their colors, at the text's weight), 8 above and below, no border.
   At rest no `::` and no `[[ ]]` are shown; raw text only while the row is
   edited.
 - **References**: after the outline, under a 12px uppercase `text/secondary`

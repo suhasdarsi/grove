@@ -6,20 +6,30 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
+## [0.12.1] - 2026-12-04
+
+### Added
+
 - Typing `[` or `(` over selected text wraps it and keeps it selected, so
   `[` twice turns the words into a `[[page link]]`.
-- The journal shows today's notes alone, not a feed of earlier days. The
-  arrows beside the date, `g p` and `g n`, and the calendar open other days.
-- Undoing the tick of a task Today carries keeps you on Today.
 - Settings › Appearance › Show link brackets: turned off, `[[Page]]` shows
   as just Page in the link colour, except in the block you are editing.
   Your files are unchanged.
+
+### Changed
+
+- The journal shows today's notes alone, not a feed of earlier days. The
+  arrows beside the date, `g p` and `g n`, and the calendar open other days.
 - Links, tags and block references are told apart by their colour only:
   they draw at the weight of the text around them, so a link no longer
   looks bold. Inside `**bold**` they are bold.
 - Grove checks for updates twice a day instead of once, and soon after
   the Mac wakes if a check fell due while it slept. A check that could not
   reach GitHub is tried again an hour later.
+
+### Fixed
+
+- Undoing the tick of a task Today carries keeps you on Today.
 
 ## [0.12.0] - 2026-12-04
 

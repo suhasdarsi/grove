@@ -174,12 +174,14 @@ going to GitHub and install".
 
 **Checking.** Grove asks GitHub for the latest release of
 `suhasdarsi/grove` (`/releases/latest`) a few seconds after launch, at most
-once every 24 hours, and whenever "Check for updates" is pressed in Settings.
+once every 12 hours (twice a day), soon after the Mac wakes if a check fell
+due during sleep, and whenever "Check for updates" is pressed in Settings.
 The request carries nothing about the user or their notes: no identifiers,
 only a `Grove/<version>` user agent. A Settings switch, "Check for updates
 automatically" (on by default), turns the background check off; the manual
 button always works. A failed or offline check is silent in the background
-and says "Couldn't check for updates" only when the user pressed the button.
+and says "Couldn't check for updates" only when the user pressed the button; a
+failed background check is tried again an hour later.
 Pre-releases and drafts are ignored. Versions compare as numbers
 (0.10.0 is newer than 0.9.0).
 
