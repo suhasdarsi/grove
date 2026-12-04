@@ -99,6 +99,9 @@ toolkit drawn on the GPU. There is no webview, no JavaScript and no cgo.
 - Each page's **More** menu: Configure supertag, Add to favorites, Rename
   (every link to the page is rewritten), Copy page as Markdown, Open in
   sidebar, Delete page, Keyboard shortcuts and Settings.
+- Right-click a page in the left sidebar for Open, Open in sidebar,
+  favorites, Rename, Copy page as Markdown and Delete page (which asks
+  first).
 - Page properties (`type:: [[Project]]`) show as a compact list under the
   title.
 

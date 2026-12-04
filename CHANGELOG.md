@@ -6,6 +6,10 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
+- Right-click (or Control-click) a page in the left sidebar for Open, Open
+  in sidebar, Add to or Remove from favorites, Rename, Copy page as
+  Markdown and Delete page. Delete asks first.
+
 ## [0.12.1] - 2026-12-04
 
 ### Added

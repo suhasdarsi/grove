@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -193,6 +194,9 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 			a.toggleFavorite(name)
 		}
 	})
+	if it.kind != sideJournal && it.kind != sideSupertags {
+		r.ContextMenu(func(m *ui.Menu) { a.pageMenu(c, m, name) })
+	}
 	if !r.Clicked() || starClicked || current && !(it.kind == sideSupertags && a.supertagDetail) {
 		return
 	}
@@ -367,4 +371,73 @@ func (a *app) chordKeys(c *ui.Context, el ui.Element) {
 		}
 		a.chordT, a.chordG = time.Time{}, time.Time{}
 	}
+}
+
+// pageMenu is a sidebar page's context menu (a right-click or a
+// Control-click): what the page's More menu does, for any page listed.
+// Delete asks first, in the bar under the header.
+func (a *app) pageMenu(c *ui.Context, m *ui.Menu, name string) {
+	p := a.g.find(name)
+	open := func() bool {
+		if p == nil {
+			p = a.g.page(name)
+		}
+		if err := a.openPage(p); err != nil {
+			a.notice = err.Error()
+			return false
+		}
+		return true
+	}
+	if m.Item("Open").Chosen() {
+		open()
+	}
+	if m.Item("Open in sidebar").Chosen() {
+		if p == nil {
+			p = a.g.page(name)
+		}
+		a.pushPane(paneEntry{p: p})
+	}
+	m.Separator()
+	if m.Item(pick(a.isFavorite(name), "Remove from favorites", "Add to favorites")).Chosen() {
+		a.toggleFavorite(name)
+	}
+	journal := p != nil && p.journal()
+	if m.Item("Rename…").Disabled(journal).Chosen() && !journal && open() {
+		a.startRename()
+	}
+	if m.Item("Copy page as Markdown").Disabled(p == nil).Chosen() && p != nil {
+		a.flushEditing()
+		c.WriteClipboard(string(core.Serialize(p.doc)))
+		a.notice = fmt.Sprintf("Copied %q as Markdown.", p.name)
+	}
+	m.Separator()
+	gone := p == nil || !p.exists
+	if m.Item("Delete page…").Disabled(gone).Chosen() && !gone {
+		a.deleteAsk = p
+	}
+}
+
+// deleteBar asks before a page chosen in the sidebar's menu is deleted:
+// its file goes to the graph's recycle folder, as Delete page does.
+func (a *app) deleteBar(c *ui.Context) {
+	p := a.deleteAsk
+	if p != nil && !p.exists { // gone by other means
+		a.deleteAsk, p = nil, nil
+	}
+	if p == nil {
+		return
+	}
+	th := a.th
+	ui.Row(c.Key("delete bar")).Padding(8, 64).Gap(8).AlignItems(ui.Center).Background(th.canceled.Alpha(0.12)).Label("Delete page").Children(func() {
+		tsUI.on(ui.Text(c, fmt.Sprintf("Delete %q? Its file moves to the graph's recycle folder.", p.name))).TextColor(th.text).Grow(1)
+		if a.button(c, "confirm delete", "Delete", true).Clicked() {
+			a.deleteAsk = nil
+			a.deletePage(p)
+			c.Invalidate()
+		}
+		if a.button(c, "cancel delete", "Cancel", false).Clicked() {
+			a.deleteAsk = nil
+			c.Invalidate()
+		}
+	})
 }

@@ -324,6 +324,7 @@ type app struct {
 	twKey            [2]int  // typewriter: the block and line last scrolled to
 	listH            float32 // the note's list's height, last frame
 	find             *findState
+	deleteAsk        *pageState // a page the sidebar's menu would delete, asked about first
 	settingsOpen     bool
 	settingsExpanded string
 	settingsTab      string
