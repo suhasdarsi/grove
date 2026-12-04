@@ -92,8 +92,20 @@ the operation runs. Offsets count Unicode code points.
 | `grove unlinked <graph> <page>` | the same, for blocks that name the page in plain text |
 | `grove resolve <graph> <uuid>` | `{"page","path","content"}` |
 | `grove search <graph> <query>` | `{"pages":[name],"blocks":[{"page","path","content"}]}` |
-| `grove rename <graph> <old> <new>` | renames the file and rewrites every reference, in place |
+| `grove rename <graph> <old> <new>` | `{"page","renamed_to","backups":[path]}`; renames the file and rewrites every reference, in place, keeping a `logseq/bak/…` copy of every file it rewrote |
+| `grove where [--plain]` | `{"graph":"/path/to/graph"}`; with `--plain`, the path alone. The graph is `GROVE_GRAPH`, else `"graph"` in the user's `Grove/settings.json`, else `~/Documents/Grove` |
+| `grove read <graph> <page>` | the page file's bytes as they are (not JSON); an error if the page has no file |
+| `grove write <graph> <page> [<file>\|-]` | `{"page","file","created"?,"backup"?}`; replaces the page with the file's bytes or standard input's, creating it if new. `backup` is the `logseq/bak/…` copy of the version replaced, present only when the content changed; identical content writes nothing; if the backup fails nothing is written |
+| `grove append <graph> <page> <text…>` | `{"page","file","created"?}`; adds one top-level block at the end, creating the page if new. No other byte of the file changes, except that it ends with a newline |
+| `grove delete <graph> <page>` | `{"page","moved_to"}`; the file moves to `logseq/.recycle/` |
+| `grove help` | the agent guide as Markdown (not JSON) |
 | `grove stats <graph>` | `{"pages","blocks","links"}` |
+
+A `<page>` of `today` or `YYYY-MM-DD` names that day's journal. Any other
+name resolves, without regard to case, to an existing page, or for a new
+page to `pages/<name>.md` encoded as the app encodes it; a name can never
+reach outside the graph. When Grove has the page open with unsaved typing,
+the typing wins and the command's text is kept in `logseq/bak`.
 
 `Block` is `{"content","properties":[[key,value]],"marker","priority",
 "collapsed","id","pre"?,"page_refs","block_refs","children"}`. `content` is
