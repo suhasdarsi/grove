@@ -58,7 +58,7 @@ func commandByID(id string) *command {
 }
 
 // The groups in Settings' order.
-var commandGroups = []string{"App & window", "Navigate", "Page", "Editing", "Format", "Turn into", "Chosen blocks"}
+var commandGroups = []string{"App & window", "Navigate", "Page", "Writing", "Editing", "Format", "Turn into", "Chosen blocks"}
 
 // Whether there is a page shown, a block edited, blocks chosen.
 func pageShown(a *app) bool {
@@ -80,11 +80,41 @@ func init() {
 		{id: "shortcuts", name: "Keyboard shortcuts", group: "App & window", menu: "Help", key: "Cmd+/",
 			run: func(a *app, c *ui.Context) { a.openSettingsAt("Shortcuts") }},
 		{id: "sidebar", name: "Show or hide the sidebar", group: "App & window", menu: "View", key: "Cmd+\\",
-			run: func(a *app, c *ui.Context) { a.sideHidden = !a.sideHidden }, checked: func(a *app) bool { return !a.sideHidden }},
+			run: func(a *app, c *ui.Context) {
+				if a.focusMode {
+					a.toggleFocusMode()
+					return
+				}
+				a.sideHidden = !a.sideHidden
+			}, checked: func(a *app) bool { return !a.sideHidden }},
 		{id: "darkMode", name: "Toggle dark mode", group: "App & window", menu: "View", key: "Ctrl+Cmd+D",
 			run: func(a *app, c *ui.Context) { a.toggleDark(c) }, checked: func(a *app) bool { return a.th.dark }},
 		{id: "fixedQuit", name: "Quit, hide, minimise, close", group: "App & window", fixed: true,
 			keys: []string{"Cmd+Q", "Cmd+H", "Cmd+M", "Cmd+W"}},
+
+		// Writing (writing.go)
+		{id: "find", name: "Find in page", group: "Writing", menu: "Edit", key: "Cmd+F",
+			run: func(a *app, c *ui.Context) { a.openFind(false) }},
+		{id: "replace", name: "Find and replace", group: "Writing", menu: "Edit", key: "Alt+Cmd+F",
+			run: func(a *app, c *ui.Context) { a.openFind(true) }},
+		{id: "focusMode", name: "Focus mode", group: "Writing", menu: "View", key: "Shift+Cmd+\\",
+			run: func(a *app, c *ui.Context) { a.toggleFocusMode() }, checked: func(a *app) bool { return a.focusMode }},
+		{id: "typewriter", name: "Typewriter mode", group: "Writing", menu: "View", key: "Shift+Cmd+T",
+			run: func(a *app, c *ui.Context) {
+				a.prefs.Typewriter = !a.prefs.Typewriter
+				a.twKey = [2]int{}
+				a.saveSettings()
+			},
+			checked: func(a *app) bool { return a.prefs.Typewriter }},
+		{id: "blockFocus", name: "Block focus", group: "Writing", menu: "View", key: "Shift+Cmd+P",
+			run:     func(a *app, c *ui.Context) { a.prefs.BlockFocus = !a.prefs.BlockFocus; a.saveSettings() },
+			checked: func(a *app) bool { return a.prefs.BlockFocus }},
+		{id: "textBigger", name: "Bigger text", group: "Writing", menu: "View", key: "Cmd+=",
+			run: func(a *app, c *ui.Context) { a.zoomText(1) }},
+		{id: "textSmaller", name: "Smaller text", group: "Writing", menu: "View", key: "Cmd+-",
+			run: func(a *app, c *ui.Context) { a.zoomText(-1) }},
+		{id: "textActual", name: "Actual text size", group: "Writing", menu: "View", key: "Cmd+0",
+			run: func(a *app, c *ui.Context) { a.zoomText(0) }},
 
 		// Navigate
 		{id: "search", name: "Search pages and blocks", group: "Navigate", menu: "Go", key: "Cmd+K",

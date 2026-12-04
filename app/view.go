@@ -104,11 +104,22 @@ func (a *app) view(c *ui.Context) {
 				a.selectionKeys(c, note)
 			}
 			a.chordKeys(c, note)
+			if a.focusMode && a.selHead == nil && a.find == nil && a.pal == nil && !a.menuOpen && c.Shortcut(0, ui.KeyEscape) {
+				a.toggleFocusMode()
+			}
 			done()
 		}
+		note.HandleInput(a.zoomWheel)
 		a.flatten() // again: the keys above may have changed the outline
 		note.Children(func() {
-			a.headerRow(c)
+			if a.focusMode {
+				a.focusStrip(c)
+			} else {
+				a.headerRow(c)
+			}
+			if a.find != nil {
+				a.findBar(c)
+			}
 			if a.notice != "" {
 				n := ui.Row(c).Padding(8, 64).Background(th.hover).Children(func() {
 					tsUI.on(ui.Text(c, a.notice)).TextColor(th.text2).Grow(1)
@@ -139,9 +150,11 @@ func (a *app) view(c *ui.Context) {
 					col := ui.Column(c).FillWidth().MaxWidth(itemMaxW).AlignSelf(ui.Center)
 					a.rowMotion(col, it, now)
 					col.Children(func() { a.itemView(c, i, it) })
-				}).Grow(1).Padding(0, 0, 96, 0)
+				}).Grow(1).Padding(pick(a.prefs.Typewriter, a.listH/2, 0), 0, pick(a.prefs.Typewriter, a.listH/2, 96), 0)
 			})
 			a.noteW = min(l.Bounds().W, itemMaxW)
+			a.listH = l.Bounds().H
+			a.typewriterScroll()
 			// The journal loads more days as its end comes into view.
 			if _, last := a.list.Visible(); a.journal && a.zoom == nil && last >= len(a.items)-4 && a.moreDays() {
 				a.dayCount += daysPerLoad
@@ -149,7 +162,9 @@ func (a *app) view(c *ui.Context) {
 			}
 		})
 		ww, _ := c.Size()
-		a.paneView(c, ww)
+		if !a.focusMode {
+			a.paneView(c, ww)
+		}
 		a.paletteView(c)
 		a.menuView(c)
 		a.calendarView(c)
@@ -454,6 +469,9 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 		}
 		if editing { // a wash, no box, no border
 			content.Background(th.hover)
+		}
+		if !r.projected && a.sheet == &a.note {
+			a.rowMarks(content, b, editing)
 		}
 		content.Children(func() {
 			bulletColor := th.bullet
@@ -803,6 +821,10 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 			in.SetTextSelection(0, a.selectPrefix)
 			a.anchor, a.caret = 0, a.selectPrefix
 			a.selectPrefix = 0
+		} else if a.wantAnchor >= 0 {
+			in.SetTextSelection(a.wantAnchor, a.wantCaret)
+			a.anchor, a.caret = a.wantAnchor, a.wantCaret
+			a.wantAnchor = -1
 		} else {
 			in.SetTextSelection(a.wantCaret, a.wantCaret)
 			a.anchor, a.caret = a.wantCaret, a.wantCaret

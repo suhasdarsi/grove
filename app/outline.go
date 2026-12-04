@@ -316,8 +316,15 @@ type app struct {
 	// chosen, which the shell opens after this frame.
 	prefs            settings
 	settingsFile     string
-	forceTheme       string // "light" or "dark" from GROVE_THEME; never saved
-	prefsBad         bool   // the settings file could not be read: kept aside before the first save
+	forceTheme       string  // "light" or "dark" from GROVE_THEME; never saved
+	prefsBad         bool    // the settings file could not be read: kept aside before the first save
+	wantAnchor       int     // with wantCaret, the other end of the selection to put; -1 none
+	zoomAcc          float32 // ⌘-scroll not yet a step of text size
+	focusMode        bool    // only the note shows (writing.go)
+	focusSide        bool    // the sidebar's hiding before focus mode
+	twKey            [2]int  // typewriter: the block and line last scrolled to
+	listH            float32 // the note's list's height, last frame
+	find             *findState
 	settingsOpen     bool
 	settingsExpanded string
 	settingsTab      string
@@ -340,7 +347,7 @@ type app struct {
 }
 
 func newApp(dir string) (*app, error) {
-	a := &app{dir: dir, wantCaret: -1, propEdit: -1, th: lightTheme, unsaved: map[*pageState]bool{}, dayCount: daysPerLoad, clock: time.Now, note: newSheet(colLeft)}
+	a := &app{dir: dir, wantCaret: -1, wantAnchor: -1, propEdit: -1, th: lightTheme, unsaved: map[*pageState]bool{}, dayCount: daysPerLoad, clock: time.Now, note: newSheet(colLeft)}
 	a.sheet = &a.note
 	a.g = loadGraph(dir)
 	a.forget()
@@ -1013,6 +1020,7 @@ func (a *app) edit(b *core.Block, caret int) {
 	a.prevText = b.Content
 	a.caretText = b.Content
 	a.anchor, a.caret, a.wantCaret = caret, caret, caret
+	a.wantAnchor = -1
 	a.selectPrefix = 0
 	a.selAnchor, a.selHead = nil, nil
 	a.ref(b).Focus()
