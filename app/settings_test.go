@@ -24,7 +24,7 @@ func (h *harness) openSettings() {
 	}
 	h.tt.Frame()
 	h.tt.Advance(200 * time.Millisecond)
-	if !h.tt.HasText("Journal title") {
+	if !h.tt.HasText("On launch") {
 		h.t.Fatalf("settings not open; texts %q", h.tt.Texts())
 	}
 }
@@ -34,19 +34,19 @@ func TestCommandCommaOpensTabbedSettingsWhileEditing(t *testing.T) {
 	h.editAt("Edit this block", 4)
 	h.tt.Key(ui.Cmd, ui.KeyComma)
 	h.tt.Frame()
-	h.shown("General", "Appearance", "Updates", "Journal title")
-	h.notShown("Font settings")
+	h.shown("General", "Appearance", "Shortcuts", "Library", "About", "On launch")
+	h.notShown("Interface font")
 	h.click("Appearance")
 	h.tt.Frame()
-	h.shown("Font settings", "Theme")
-	h.notShown("Journal title")
-	h.tt.Key(0, ui.KeyLeft)
+	h.shown("Interface font", "Built-in theme")
+	h.notShown("On launch")
+	h.click("Library")
 	h.tt.Frame()
-	h.shown("Journal title")
-	h.click("Close Settings")
+	h.shown("Journal title", "Graph folder")
+	h.click("Back to notes")
 	h.tt.Frame()
 	if h.a.settingsOpen {
-		t.Fatal("Close Settings did not dismiss the panel")
+		t.Fatal("Back to notes did not close Settings")
 	}
 }
 
@@ -94,9 +94,9 @@ func TestChoosingAJournalFormatRenamesTheJournals(t *testing.T) {
 	h.a.clock = func() time.Time { return time.Date(2026, 3, 5, 9, 0, 0, 0, time.Local) }
 	h.openSettings()
 	if h.tt.HasText("2026-03-05") {
-		t.Fatal("journal formats are visible before opening their group")
+		t.Fatal("journal formats are visible off the Library page")
 	}
-	h.click("Journal title")
+	h.click("Library")
 	h.tt.Advance(150 * time.Millisecond)
 	if !h.tt.HasText("Mar 5th, 2026") || !h.tt.HasText("2026-03-05") {
 		t.Fatalf("formats not shown with today; texts %q", h.tt.Texts())
@@ -146,6 +146,8 @@ func TestChoosingAGraphFolderSwitchesToIt(t *testing.T) {
 	tt.Click("More")
 	tt.Frame()
 	tt.Click("Settings")
+	tt.Frame()
+	tt.Click("Library")
 	tt.Frame()
 	tt.Advance(200 * time.Millisecond)
 	if err := tt.Click("Choose…"); err != nil {
@@ -250,9 +252,8 @@ func TestFontSettingsAreKeptAndUsed(t *testing.T) {
 	h.openSettings()
 	h.click("Appearance")
 	h.tt.Frame()
-	h.click("Font settings")
 	h.tt.Advance(150 * time.Millisecond)
-	if !h.tt.HasText("Font weight") {
+	if !h.tt.HasText("Weight") {
 		t.Fatalf("no Font section; texts %q", h.tt.Texts())
 	}
 	for _, fw := range fontWeights {
@@ -261,6 +262,7 @@ func TestFontSettingsAreKeptAndUsed(t *testing.T) {
 		}
 	}
 	for _, label := range []string{"300", "Coding ligatures", "Slashed zero"} {
+		h.scrollTo(label)
 		if err := h.tt.Click(label); err != nil {
 			t.Fatal(err)
 		}
@@ -315,4 +317,18 @@ func TestMeasuringFollowsTheFontOptions(t *testing.T) {
 			t.Errorf("caret %d drawn at %.2f, measured %.2f", k, x.X-x0.X, xs[k])
 		}
 	}
+}
+
+// scrollTo scrolls Settings until name is in the window.
+func (h *harness) scrollTo(name string) {
+	h.t.Helper()
+	at, _ := h.tt.Find(h.a.settingsTab + " settings")
+	for range 60 {
+		if r, ok := h.tt.Find(name); ok && r.Y >= 0 && r.Y+r.H < 690 {
+			return
+		}
+		h.tt.Scroll(at.X+10, 300, 0, 100)
+		h.tt.Frame()
+	}
+	h.t.Fatalf("%q never came into view", name)
 }

@@ -369,19 +369,4 @@ func (a *app) updateSettings(c *ui.Context) {
 	if !a.prefs.UpdateChecked.IsZero() {
 		tsCaption.on(ui.Text(c, "Last checked "+a.prefs.UpdateChecked.Local().Format("Jan 2, 15:04"))).TextColor(th.text2)
 	}
-	on := !a.prefs.NoAutoUpdate
-	r := ui.Row(c.Key("auto update")).Height(28).Gap(8).AlignItems(ui.Center).Radius(6).
-		Cursor(ui.CursorPointer).Label("Check for updates automatically").Transition(hoverMotion)
-	if r.Hovered() {
-		r.Background(th.hover)
-	}
-	r.Children(func() {
-		iconEl(c, pick(on, "square-check-big", "square"), pick(on, th.text, th.text3))
-		tsUI.on(ui.Text(c, "Check for updates automatically")).TextColor(th.text).SingleLine().Grow(1)
-	})
-	if r.Clicked() {
-		a.prefs.NoAutoUpdate = on
-		a.saveSettings()
-		c.Invalidate()
-	}
 }

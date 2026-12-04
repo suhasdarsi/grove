@@ -458,14 +458,13 @@ func TestTheMoreMenuHoldsOnlyWhatGroveHas(t *testing.T) {
 	})
 	t.Run("Keyboard shortcuts", func(t *testing.T) {
 		h.more("Keyboard shortcuts")
-		box, ok := h.tt.Find("Keyboard shortcuts")
-		if !ok || box.H < 200 {
-			t.Fatalf("no shortcuts panel: %v", box)
+		if !h.a.settingsOpen || h.a.settingsTab != "Shortcuts" {
+			t.Fatalf("settings %v on %q", h.a.settingsOpen, h.a.settingsTab)
 		}
 		h.shown("Search pages and blocks", "Cycle TODO, DOING, DONE")
 		h.key(0, ui.KeyEscape)
 		h.tt.Frame()
-		if h.a.shortcutsOpen {
+		if h.a.settingsOpen {
 			t.Fatal("Escape left it open")
 		}
 	})

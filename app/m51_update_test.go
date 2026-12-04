@@ -150,6 +150,8 @@ func TestTheLastCheckAndTheSwitchHoldTheBackgroundCheck(t *testing.T) {
 	h = openPage(t, "- x\n")
 	withUpdates(t, h, "0.2.0")
 	h.toUpdates()
+	h.click("General")
+	h.tt.Frame()
 	h.click("Check for updates automatically")
 	h.tt.Frame()
 	if !h.a.prefs.NoAutoUpdate || !readSettings(h.a.settingsFile).NoAutoUpdate {
@@ -160,6 +162,8 @@ func TestTheLastCheckAndTheSwitchHoldTheBackgroundCheck(t *testing.T) {
 		t.Fatal("checked with the switch off")
 	}
 	// the button always works
+	h.click("About")
+	h.tt.Frame()
 	h.click("Check for updates")
 	h.tt.Frame()
 	h.shown("Update to 0.3.0", "Release notes")
@@ -262,11 +266,11 @@ func TestAReadOnlyGroveOpensTheReleasePage(t *testing.T) {
 func (h *harness) toUpdates() {
 	h.t.Helper()
 	h.openSettings()
-	h.click("Updates")
+	h.click("About")
 	h.tt.Frame()
-	at, _ := h.tt.Find("Updates")
+	at, _ := h.tt.Find("About settings")
 	for range 40 {
-		if r, ok := h.tt.Find("Check for updates automatically"); ok && r.Y+r.H < 690 {
+		if r, ok := h.tt.Find("Check for updates"); ok && r.Y+r.H < 690 {
 			return
 		}
 		h.tt.Scroll(at.X, at.Y, 0, 100)

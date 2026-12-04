@@ -298,16 +298,17 @@ type app struct {
 	// The header's menu and the journal's calendar: whether open, where
 	// they hang from (their button's or the title's last bounds), and
 	// the month the calendar shows (its first day).
-	menuOpen      bool
-	menuAt        ui.Rect
-	deleteArmed   bool // Delete page clicked once: the next click deletes
-	shortcutsOpen bool
-	shortcutsRef  ui.Ref
-	calOpen       bool
-	calAt         ui.Rect
-	titleAt       ui.Rect // a day page's title, last frame: the calendar keeps off it
-	calMonth      time.Time
-	popRef        ui.Ref // the open one
+	menuOpen    bool
+	menuAt      ui.Rect
+	deleteArmed bool       // Delete page clicked once: the next click deletes
+	menuRan     []string   // commands the menu bar chose, run next frame
+	menuChanged func()     // the menu bar is built again (a key changed); nil in tests
+	menuSync    func(*app) // brings the menu bar's items up to date; nil in tests
+	calOpen     bool
+	calAt       ui.Rect
+	titleAt     ui.Rect // a day page's title, last frame: the calendar keeps off it
+	calMonth    time.Time
+	popRef      ui.Ref // the open one
 
 	// Settings: Grove's own (the graph folder, the theme) and where they
 	// are kept ("" in tests), whether the panel is open, the folder
@@ -320,8 +321,18 @@ type app struct {
 	settingsOpen     bool
 	settingsExpanded string
 	settingsTab      string
-	settingsTabRefs  [3]ui.Ref
-	upd              *updates // in-app updates; nil in tests that don't set it
+	settingsTabRefs  [len(settingsPagesN)]ui.Ref
+	settingsDrop     string // the open dropdown's key, "" none
+	dropAt           ui.Rect
+	dropOptions      []familyChoice
+	dropSet          func(string)
+	dropCur          string
+	recording        string // the command whose keys are being pressed anew
+	keyNote          string // what the last key pressed there did
+	keySearch        string
+	recordRefs       map[string]*recordRef
+	reveal           func(path string) // shows a folder in Finder; nil in tests
+	upd              *updates          // in-app updates; nil in tests that don't set it
 	settingsRef      ui.Ref
 	pickFolder       func(from string) string
 	picking          chan string
@@ -1134,6 +1145,18 @@ func (a *app) onKey(k ui.TextKey) bool {
 	sync := func() { a.syncText(text) }
 	cmd := ui.Cmd
 
+	// The commands' keys (commands.go), as the user has them.
+	if c := a.keyCommand(k.Mods, k.Key, scopeEdit, scopeBlock); c != nil {
+		sync()
+		if c.enabled == nil || c.enabled(a) {
+			c.run(a, nil)
+		}
+		if a.editing == b && b.Content != text {
+			k.SetText(b.Content)
+		}
+		return true
+	}
+
 	switch {
 	case k.Key == ui.KeyEnter && k.Mods == 0:
 		sync()
@@ -1141,16 +1164,6 @@ func (a *app) onKey(k ui.TextKey) bool {
 			a.finishOutlineSupertags()
 		}
 		return a.enter(r, caret)
-	case k.Key == ui.KeyEnter && k.Mods == cmd:
-		sync()
-		before := runeLen(b.Content)
-		if a.do(core.Op{Op: "cycle_todo", At: a.path(b)}) {
-			a.text, a.caretText = b.Content, b.Content
-			k.SetText(b.Content)
-			c := max(caret+runeLen(b.Content)-before, 0)
-			a.anchor, a.caret, a.wantCaret = c, c, c
-		}
-		return true
 	case k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift):
 		sync()
 		if k.Mods == 0 {
@@ -1160,11 +1173,6 @@ func (a *app) onKey(k ui.TextKey) bool {
 		} else if r.parent != nil && r.parent != a.zoom {
 			a.do(core.Op{Op: "outdent", At: a.path(b)})
 		}
-		a.edit(b, caret)
-		return true
-	case (k.Key == ui.KeyUp || k.Key == ui.KeyDown) && k.Mods == ui.Alt|ui.Shift:
-		sync()
-		a.move(b, k.Key == ui.KeyUp)
 		a.edit(b, caret)
 		return true
 	case k.Key == ui.KeyBackspace && k.Mods == 0 && plain && caret == 0:
@@ -1230,42 +1238,6 @@ func (a *app) onKey(k ui.TextKey) bool {
 	case k.Key == ui.KeyEscape && k.Mods == 0:
 		sync()
 		a.choose(b, b)
-		return true
-	case k.Key == ui.KeyPeriod && k.Mods == cmd:
-		sync()
-		a.zoomTo(b)
-		a.edit(b, caret) // its input moves into the title: keep the keyboard
-		return true
-	case k.Key == ui.KeyComma && k.Mods == cmd|ui.Alt:
-		sync()
-		a.zoomOut()
-		a.edit(b, caret)
-		return true
-	case k.Key == ui.KeyUp && k.Mods == cmd:
-		sync()
-		if (len(b.Children) > 0 || r.carryParent) && !b.Collapsed {
-			a.toggleLater(a.cur, b, a.now, r.carryParent)
-		}
-		return true
-	case k.Key == ui.KeyDown && k.Mods == cmd:
-		sync()
-		if b.Collapsed {
-			a.toggleLater(a.cur, b, a.now, r.carryParent)
-		}
-		return true
-	case k.Key == ui.KeyO && k.Mods == cmd: // Logseq's follow link under cursor
-		sync()
-		if target, kind, ok := linkAt(text, caret); ok {
-			a.follow(nil, target, kind)
-		}
-		return true
-	case k.Key == ui.KeyBracketLeft && k.Mods == cmd:
-		sync()
-		a.goTo = &place{back: -1}
-		return true
-	case k.Key == ui.KeyBracketRight && k.Mods == cmd:
-		sync()
-		a.goTo = &place{back: 1}
 		return true
 	case k.Key == ui.KeyZ && (k.Mods == cmd || k.Mods == cmd|ui.Shift):
 		sync()
@@ -1744,6 +1716,18 @@ func (a *app) chosenMarkdown() string { return core.Markdown(a.tops()) }
 func (a *app) selectionKeys(c *ui.Context, el ui.Element) {
 	lo, hi, ok := a.selection()
 	cmd := ui.Cmd
+	if ok {
+		for i := range commands {
+			bc := &commands[i]
+			if bc.fixed || bc.scope != scopeBlock {
+				continue
+			}
+			if k := a.binding(bc.id); !k.zero() && el.Shortcut(k.mods, k.key) {
+				bc.run(a, c)
+				return
+			}
+		}
+	}
 	switch {
 	case !ok:
 		if el.Shortcut(cmd, ui.KeyZ) {
@@ -1766,10 +1750,6 @@ func (a *app) selectionKeys(c *ui.Context, el ui.Element) {
 	case el.Shortcut(0, ui.KeyDown):
 		b := a.rows[min(hi+1, len(a.rows)-1)].b
 		a.choose(b, b)
-	case el.Shortcut(ui.Alt|ui.Shift, ui.KeyUp):
-		a.moveChosen(true)
-	case el.Shortcut(ui.Alt|ui.Shift, ui.KeyDown):
-		a.moveChosen(false)
 	case el.Shortcut(0, ui.KeyBackspace), el.Shortcut(0, ui.KeyDelete):
 		a.deleteChosen()
 	case el.Shortcut(0, ui.KeyTab):

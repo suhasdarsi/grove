@@ -140,8 +140,21 @@ func TestReadmeShots(t *testing.T) {
 		h.tt.Frame()
 		h.tt.Type(" Ask [[Sa")
 	})
-	shot("settings", false, []string{"Theme", "Font settings"}, func(h *harness) {
-		h.a.openSettings()
-		h.a.settingsTab = "Appearance"
+	shot("settings", false, []string{"Theme", "Interface font"}, func(h *harness) {
+		h.a.openSettingsAt("Appearance")
 	})
+	shot("settings-shortcuts", false, []string{"Search pages and blocks", "Keys for Back"}, func(h *harness) {
+		h.a.openSettingsAt("Shortcuts")
+	})
+	shot("settings-general", false, []string{"On launch"}, func(h *harness) { h.a.openSettingsAt("General") })
+	shot("settings-library", false, []string{"Graph folder"}, func(h *harness) { h.a.openSettingsAt("Library") })
+	for _, th := range themeSpecs[1:] {
+		for _, dark := range []bool{false, true} {
+			name := "theme-" + th.id + pick(dark, "-dark", "")
+			shot(name, dark, []string{"Beds"}, func(h *harness) {
+				h.a.prefs.Look = th.id
+				h.a.navigate(place{p: h.a.g.find("Garden plan")})
+			})
+		}
+	}
 }

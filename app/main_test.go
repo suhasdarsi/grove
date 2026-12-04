@@ -257,11 +257,20 @@ func TestFirstRunMakesAGraphWithAGettingStartedPage(t *testing.T) {
 // menu (whose TODO row the page names) and the link and tag syntax.
 func TestGettingStartedNamesOnlyRealShortcuts(t *testing.T) {
 	known := map[string]bool{}
-	for _, g := range shortcutGroups {
-		for _, k := range g.keys {
-			for _, one := range strings.Split(k[0], "  ") {
-				known[strings.TrimSpace(one)] = true
-			}
+	add := func(k combo) { // as keycaps, and with the key by name: ⌘↩ and ⌘Enter
+		known[k.label()] = true
+		name, _ := keyName(k.key)
+		known[strings.TrimSuffix(k.label(), k.caps()[len(k.caps())-1])+name] = true
+	}
+	for _, c := range commands {
+		if k := parseCombo(c.key); !k.zero() {
+			add(k)
+		}
+		for _, k := range c.alsoKeys() {
+			add(k)
+		}
+		for _, chord := range strings.Split(c.shows, "   ") {
+			known[strings.TrimSpace(chord)] = true
 		}
 	}
 	typed := map[string]bool{"[[": true, "#": true, "/": true}
@@ -271,7 +280,7 @@ func TestGettingStartedNamesOnlyRealShortcuts(t *testing.T) {
 			continue
 		}
 		if !known[part] && !typed[part] {
-			t.Errorf("the page names %q, which is not in shortcuts.go", part)
+			t.Errorf("the page names %q, which is not in commands.go", part)
 		}
 	}
 	todo := false

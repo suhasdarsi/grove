@@ -323,18 +323,11 @@ const chordWindow = time.Second
 // navKeys are the keys that work anywhere: back and forward, the
 // sidebar (Cmd+\) and search (Cmd+K).
 func (a *app) navKeys(c *ui.Context) {
-	switch {
-	case c.Shortcut(ui.Cmd, ui.KeyComma):
-		a.openSettings()
-	case c.Shortcut(ui.Cmd, ui.KeyBracketLeft):
-		a.goBack()
-	case c.Shortcut(ui.Cmd, ui.KeyBracketRight):
-		a.goForward()
-	case c.Shortcut(ui.Cmd, ui.KeyBackslash):
-		a.sideHidden = !a.sideHidden
-	case c.Shortcut(ui.Cmd, ui.KeyK):
-		a.openPalette()
+	for _, id := range a.menuRan { // the menu bar's, since the last frame
+		a.runCommand(c, id)
 	}
+	a.menuRan = a.menuRan[:0]
+	a.windowKeys(c)
 }
 
 // chordKeys are the keys that work while no text has the keyboard,

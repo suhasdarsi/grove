@@ -54,7 +54,7 @@ const gettingStartedPage = `- Grove is an outliner. Every line is a block, and b
 	- Click a bullet to zoom into it; ` + "`⌥⌘,`" + ` goes back out.
 	- ` + "`⌘↑`" + ` and ` + "`⌘↓`" + ` fold and unfold a block.
 	- ` + "`⌘Enter`" + ` cycles a block through TODO, DOING and DONE.
-	- Every shortcut is listed in the ··· menu under Keyboard shortcuts.
+	- Every shortcut is listed, and can be changed, in Settings › Shortcuts (` + "`⌘/`" + `).
 	- Delete this page when you're done.
 `
 

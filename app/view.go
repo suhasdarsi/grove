@@ -88,6 +88,10 @@ func (a *app) view(c *ui.Context) {
 
 	useType(a.prefs)
 	typed(ui.Row(c).Fill().AlignItems(ui.Stretch).Background(th.background).TextColor(th.text)).Children(func() {
+		if a.settingsOpen { // Settings take the window's place
+			a.settingsPage(c)
+			return
+		}
 		a.sidebar(c)
 		note := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Background(th.surface). // never wider than the window
 												Bind(&a.outline).Focusable().FocusRing(false)
@@ -149,8 +153,9 @@ func (a *app) view(c *ui.Context) {
 		a.paletteView(c)
 		a.menuView(c)
 		a.calendarView(c)
-		a.settingsView(c)
-		a.shortcutsView(c)
+		if a.menuSync != nil {
+			a.menuSync(a)
+		}
 	})
 }
 

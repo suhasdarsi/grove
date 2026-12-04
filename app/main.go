@@ -51,6 +51,7 @@ func main() {
 		}
 		return dirs[0]
 	}
+	a.reveal = func(path string) { mygo.Shell.ShowItemInFolder(path) }
 	a.startDailyFeature()
 	a.setRecentFile()
 	if !made {
@@ -90,6 +91,7 @@ func main() {
 		w.OnHide(flush)
 		w.OnMinimize(flush)
 		w.OnClosed(func() { s.a.shutdown() })
+		installMenu(s, w)
 	})
 	mygo.App.OnDidResignActive(func() { s.a.flushNow() })
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { s.a.flushNow() })

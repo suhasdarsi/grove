@@ -51,3 +51,6 @@ for base icon elements. Upstream credits both sets for the collection.
 | `text.svg` | `list/list3` | Outline |
 | `trash-2.svg` | `ui/trash` | Outline |
 | `x.svg` | `ui/x` | Outline |
+
+Drawn for Grove (not from Reicon), same 24px grid and 1.5 stroke:
+`info.svg`, `folder.svg`, `palette.svg`.

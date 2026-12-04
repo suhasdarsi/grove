@@ -196,8 +196,7 @@ func (a *app) menuView(c *ui.Context) {
 			ui.Box(c.Key("menu divider")).Height(1).Background(th.divider).Margin(4, 4, 4, 4)
 			if a.menuRow(c, "shortcuts", "keyboard", "Keyboard shortcuts", true).Clicked() {
 				closeMenu()
-				a.shortcutsOpen = true
-				a.shortcutsRef.Focus() // so that Escape closes it
+				a.openSettingsAt("Shortcuts")
 			}
 			if a.menuRow(c, "settings", "settings", "Settings", true).Clicked() {
 				closeMenu()
