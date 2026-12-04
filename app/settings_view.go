@@ -292,7 +292,7 @@ func (a *app) generalPage(c *ui.Context) {
 	})
 	a.card(c, "Updates", func(row func(string, string, string, func()) ui.Element) {
 		if a.switchRow(c, row, "auto update", "Check for updates automatically",
-			"Once a day Grove asks GitHub for its latest release. Nothing about you or your notes is sent.", !a.prefs.NoAutoUpdate) {
+			"Twice a day Grove asks GitHub for its latest release. Nothing about you or your notes is sent.", !a.prefs.NoAutoUpdate) {
 			a.prefs.NoAutoUpdate = !a.prefs.NoAutoUpdate
 			a.saveSettings()
 			c.Invalidate()

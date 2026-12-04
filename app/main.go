@@ -92,6 +92,9 @@ func main() {
 		w.OnMinimize(flush)
 		w.OnClosed(func() { s.a.shutdown() })
 		installMenu(s, w)
+		// A Mac that slept through a background update check makes it on
+		// waking (updates.go): a frame sees the wall clock.
+		mygo.Power.OnResume(w.Invalidate)
 	})
 	mygo.App.OnDidResignActive(func() { s.a.flushNow() })
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { s.a.flushNow() })

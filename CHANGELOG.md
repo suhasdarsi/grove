@@ -17,6 +17,9 @@ All notable changes to Grove are recorded here. The format follows
 - Links, tags and block references are told apart by their colour only:
   they draw at the weight of the text around them, so a link no longer
   looks bold. Inside `**bold**` they are bold.
+- Grove checks for updates twice a day instead of once, and soon after
+  the Mac wakes if a check fell due while it slept. A check that could not
+  reach GitHub is tried again an hour later.
 
 ## [0.12.0] - 2026-12-04
 

@@ -146,8 +146,8 @@ Library and About.
   live in your user config folder (`Grove/settings.json`); everything else
   is in your Markdown. A settings file that cannot be read is reported
   and kept aside, never silently replaced.
-- In-app updates: Grove checks GitHub for a newer release at most once a
-  day (you can turn this off in General; nothing about you or your notes
+- In-app updates: Grove checks GitHub for a newer release twice a day
+  (you can turn this off in General; nothing about you or your notes
   is sent), and installs one only when you click it, after
   checking its checksum.
 

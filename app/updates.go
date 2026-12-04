@@ -16,13 +16,14 @@ import (
 )
 
 // In-app updates (SPEC.md, Updates): a check a few seconds after launch
-// and at most once a day, a quiet row at the foot of the sidebar, and the
+// and then twice a day (updateEvery), a quiet row at the foot of the sidebar, and the
 // Updates section of Settings. The network and the install run off the
 // UI thread; the view reads what they leave under mu.
 
 const (
 	updateFirstCheck = 5 * time.Second
-	updateEvery      = 24 * time.Hour
+	updateEvery      = 12 * time.Hour         // twice a day, after a check that reached GitHub
+	updateRetry      = time.Hour              // after one that did not (offline): soon, not in 12 hours
 	updatePoll       = 200 * time.Millisecond // frames while a check or a download runs
 )
 
@@ -119,6 +120,9 @@ func (a *app) updateTick(c *ui.Context, now time.Time) {
 	if u == nil {
 		return
 	}
+	// The wall clock, not the monotonic one, which stops while the Mac
+	// sleeps: a check due during sleep is due at once on waking.
+	now = now.Round(0)
 	if u.due.IsZero() {
 		u.due = now.Add(updateFirstCheck)
 	}
@@ -150,10 +154,16 @@ func (a *app) updateTick(c *ui.Context, now time.Time) {
 			next = u.due
 		}
 		if now.Before(next) {
-			c.After(next.Sub(now))
+			// A timer counts no sleep: wake within the retry interval
+			// at most, to see the wall clock (main.go also wakes the
+			// window when the Mac does).
+			c.After(min(next.Sub(now), updateRetry))
 			return
 		}
-		u.due = now.Add(updateEvery) // tried once a day, reached or not
+		// One check at a time: the phase is Checking until it ends. One
+		// that reaches GitHub moves UpdateChecked, and the next is 12
+		// hours on; one that does not is tried again in an hour.
+		u.due = now.Add(updateRetry)
 		a.checkUpdate(false)
 		c.After(updatePoll)
 	}
@@ -366,7 +376,11 @@ func (a *app) updateSettings(c *ui.Context) {
 	} else if v.line != "" {
 		tsUI.on(ui.Text(c, v.line)).TextColor(th.text2).Padding(2, 0)
 	}
+	often := pick(a.prefs.NoAutoUpdate, "Automatic checks are off (General).", "Grove checks twice a day on its own.")
 	if !a.prefs.UpdateChecked.IsZero() {
-		tsCaption.on(ui.Text(c, "Last checked "+a.prefs.UpdateChecked.Local().Format("Jan 2, 15:04"))).TextColor(th.text2)
+		often = "Last checked " + a.prefs.UpdateChecked.Local().Format("Jan 2, 15:04") + ". " + often
+	}
+	if u.version != "" {
+		tsCaption.on(ui.Text(c.Key("how often"), often)).TextColor(th.text2)
 	}
 }
