@@ -15,12 +15,13 @@ import (
 // one divider, then pages and blocks in the sidebar's row style, the
 // characters that matched bold in accent.
 const (
-	palWidth  = 560
-	palInput  = 44
-	palRow    = 28
-	palPages  = 8
-	palBlocks = 20
-	palHint   = "↑↓ to select, Enter to open" // DESIGN.md 0.9's footer
+	palWidth    = 560
+	palInput    = 44
+	palRow      = 28
+	palPages    = 8
+	palBlocks   = 20
+	palCommands = 5
+	palHint     = "↑↓ to select, Enter to open" // DESIGN.md 0.9's footer
 )
 
 type palette struct {
@@ -38,6 +39,7 @@ const (
 	palPage
 	palCreate
 	palBlock
+	palCommand // a command (commands.go): it runs
 )
 
 type palItem struct {
@@ -46,6 +48,7 @@ type palItem struct {
 	p     *pageState  // a page, or a block's page
 	b     *core.Block // a block
 	match []int       // the runes of name that matched, in order
+	cmd   string      // a command's id
 }
 
 func (a *app) openPalette() {
@@ -116,6 +119,20 @@ func (a *app) search() {
 	if !exact {
 		typed := strings.Join(strings.Fields(pl.query), " ")
 		pl.items = append(pl.items, palItem{kind: palCreate, name: typed})
+	}
+	// The commands that apply now and match, as the menu bar names them.
+	var cmds []palItem
+	for _, c := range commands {
+		if c.fixed || c.enabled != nil && !c.enabled(a) || len(cmds) >= palCommands {
+			continue
+		}
+		if i := strings.Index(strings.ToLower(c.name), q); i >= 0 { // words, not scattered letters
+			cmds = append(cmds, palItem{kind: palCommand, name: c.name, cmd: c.id, match: runeRange(strings.ToLower(c.name), i, len(q))})
+		}
+	}
+	if len(cmds) > 0 {
+		pl.items = append(pl.items, palItem{kind: palLabel, name: "Commands"})
+		pl.items = append(pl.items, cmds...)
 	}
 	var blocks []palItem
 	for _, p := range a.fileList() {
@@ -227,6 +244,8 @@ func (a *app) openItem(it palItem) {
 		if path := it.p.doc.PathOf(it.b); path != nil {
 			a.navigate(place{p: it.p, zoom: path})
 		}
+	case palCommand: // next frame, as a menu's would
+		a.menuRan = append(a.menuRan, it.cmd)
 	}
 }
 
@@ -313,6 +332,8 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 			name = "plus"
 		case it.kind == palBlock:
 			name = "text"
+		case it.kind == palCommand:
+			name = "keyboard"
 		case it.p != nil && it.p.journal():
 			name = "calendar-days"
 		}
@@ -334,6 +355,9 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 			tsCaption.on(ui.Text(c, it.p.name)).TextColor(th.text2).SingleLine().MaxWidth(160).Shrink(0)
 		default:
 			ui.RichText(c, atWeight(matchSpans(it.name, it.match, th))...).FontSize(tsUI.size).LineHeight(tsUI.lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			if it.kind == palCommand {
+				tsCaption.on(ui.Text(c, a.binding(it.cmd).label())).TextColor(th.text2).SingleLine().Shrink(0)
+			}
 		}
 	})
 	if r.Clicked() {

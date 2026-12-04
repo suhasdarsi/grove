@@ -259,3 +259,20 @@ func TestAMenuCommandRunsOnTheBlockEdited(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// The palette lists the commands that match and apply, with their keys,
+// and runs the one chosen.
+func TestThePaletteRunsCommands(t *testing.T) {
+	h := openPage(t, "- x\n")
+	h.tt.Key(ui.Cmd, ui.KeyK)
+	h.tt.Frame()
+	h.tt.Type("dark")
+	h.tt.Frame()
+	h.shown("Commands", "Toggle dark mode", "⌃⌘D")
+	h.click("Toggle dark mode")
+	h.tt.Frame()
+	h.tt.Frame()
+	if !h.a.th.dark || h.a.pal != nil {
+		t.Fatalf("dark %v, palette open %v", h.a.th.dark, h.a.pal != nil)
+	}
+}
