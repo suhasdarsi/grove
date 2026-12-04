@@ -110,6 +110,7 @@ type changed struct {
 	Page    string `json:"page"`
 	File    string `json:"file"`
 	Created bool   `json:"created,omitempty"`
+	Backup  string `json:"backup,omitempty"` // the page as it was, in logseq/bak
 }
 
 func cmdRead(args []string) error {
@@ -132,8 +133,9 @@ func cmdRead(args []string) error {
 }
 
 // cmdWrite replaces a page's Markdown with a file's, or standard input's
-// ("-" or nothing), making the page if it is new. A page written as it
-// already is is left alone.
+// ("-" or nothing), making the page if it is new. The page as it was goes
+// to logseq/bak first, as the app keeps a version it writes over, and the
+// output says where. A page written as it already is is left alone.
 func cmdWrite(args []string) error {
 	if err := need(args, 2, "write <graph> <page> [<file>|-]"); err != nil {
 		return err
@@ -156,15 +158,26 @@ func cmdWrite(args []string) error {
 		return err
 	}
 	path := filepath.Join(args[0], filepath.FromSlash(t.file))
-	if old, err := os.ReadFile(path); err != nil || string(old) != string(data) {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return err
-		}
-		if err := core.WriteFileAtomic(path, data); err != nil {
-			return err
+	out := changed{Page: t.name, File: t.file, Created: !t.exists}
+	old, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if err == nil && string(old) == string(data) {
+		return printJSON(out)
+	}
+	if err == nil {
+		if out.Backup, err = core.Backup(args[0], t.file, old, now()); err != nil {
+			return fmt.Errorf("not written: could not keep the page as it was: %w", err)
 		}
 	}
-	return printJSON(changed{t.name, t.file, !t.exists})
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	if err := core.WriteFileAtomic(path, data); err != nil {
+		return err
+	}
+	return printJSON(out)
 }
 
 // cmdAppend adds a block at the end of a page, as one line; only the new
@@ -190,13 +203,17 @@ func cmdAppend(args []string) error {
 	}
 	doc := core.ParseBytes(raw)
 	core.AppendBlock(doc, nil, text)
+	data := core.Serialize(doc)
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		data = append(data, '\n')
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if err := core.WriteFileAtomic(path, core.Serialize(doc)); err != nil {
+	if err := core.WriteFileAtomic(path, data); err != nil {
 		return err
 	}
-	return printJSON(changed{t.name, t.file, !t.exists})
+	return printJSON(changed{Page: t.name, File: t.file, Created: !t.exists})
 }
 
 // cmdDelete moves a page's file to logseq/.recycle, as Grove's Delete
@@ -209,12 +226,16 @@ func cmdDelete(args []string) error {
 	if err != nil {
 		return err
 	}
-	rel, err := g.Trash(args[1])
+	name := args[1]
+	if p, ok := g.ByLower[strings.ToLower(name)]; ok {
+		name = p.Name
+	}
+	rel, err := g.Trash(name)
 	if err != nil {
 		return err
 	}
 	return printJSON(struct {
 		Page  string `json:"page"`
 		Moved string `json:"moved_to"`
-	}{args[1], rel})
+	}{name, rel})
 }

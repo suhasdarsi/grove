@@ -125,3 +125,72 @@ func TestHelpIsTheGuide(t *testing.T) {
 		t.Fatal("help is not the guide")
 	}
 }
+
+func baks(t *testing.T, g, page string) []string {
+	t.Helper()
+	files, _ := filepath.Glob(filepath.Join(g, "logseq", "bak", "pages", page, "*.md"))
+	var out []string
+	for _, f := range files {
+		data, _ := os.ReadFile(f)
+		out = append(out, string(data))
+	}
+	return out
+}
+
+// write keeps the page as it was in logseq/bak and says where; the same
+// text again, or a new page, makes no backup.
+func TestWriteKeepsThePageItReplaces(t *testing.T) {
+	g := graph(t, map[string]string{"pages/Odd.md": "title:: Odd\n- keep me\n\t- and me"})
+	out := grove(t, "- one line\n", "write", g, "odd")
+	if !strings.Contains(out, `"backup":"logseq/bak/pages/Odd/`) {
+		t.Fatalf("%q", out)
+	}
+	if got := baks(t, g, "Odd"); len(got) != 1 || got[0] != "title:: Odd\n- keep me\n\t- and me" {
+		t.Fatalf("backups %q", got)
+	}
+	if out := grove(t, "- one line\n", "write", g, "odd"); strings.Contains(out, "backup") {
+		t.Fatalf("the same text again: %q", out)
+	}
+	grove(t, "- two\n", "write", g, "odd")
+	grove(t, "- three\n", "write", g, "odd") // within the same millisecond, likely: kept apart
+	if got := baks(t, g, "Odd"); len(got) != 3 {
+		t.Fatalf("backups %q", got)
+	}
+	if out := grove(t, "- new\n", "write", g, "Fresh"); strings.Contains(out, "backup") {
+		t.Fatalf("a new page: %q", out)
+	}
+}
+
+// rename keeps every file it rewrites, and names the page as it is.
+func TestRenameKeepsTheFilesItRewrites(t *testing.T) {
+	g := graph(t, map[string]string{
+		"pages/Sam.md":   "- about [[Sam]]\n",
+		"pages/b.md":     "- ask [[sam]] and #Sam\n",
+		"pages/plain.md": "- nothing here\n",
+	})
+	out := grove(t, "", "rename", g, "sam", "Sam Rivers")
+	if !strings.Contains(out, `"page":"Sam"`) || !strings.Contains(out, `"renamed_to":"Sam Rivers"`) {
+		t.Fatalf("%q", out)
+	}
+	if got := baks(t, g, "Sam"); len(got) != 1 || got[0] != "- about [[Sam]]\n" {
+		t.Fatalf("Sam's backups %q", got)
+	}
+	if got := baks(t, g, "b"); len(got) != 1 || got[0] != "- ask [[sam]] and #Sam\n" {
+		t.Fatalf("b's backups %q", got)
+	}
+	if got := baks(t, g, "plain"); len(got) != 0 {
+		t.Fatalf("an unchanged page was backed up: %q", got)
+	}
+}
+
+// append ends the file with a newline; delete names the page as it is.
+func TestAppendEndsTheLineAndDeleteNamesThePage(t *testing.T) {
+	g := graph(t, map[string]string{"pages/Garden.md": "- one"})
+	grove(t, "", "append", g, "Garden", "two")
+	if got := file(t, g, "pages/Garden.md"); got != "- one\n- two\n" {
+		t.Fatalf("%q", got)
+	}
+	if out := grove(t, "", "delete", g, "garden"); !strings.Contains(out, `"page":"Garden"`) {
+		t.Fatalf("%q", out)
+	}
+}

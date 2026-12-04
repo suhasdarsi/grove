@@ -335,15 +335,8 @@ func (s *store) lastWriteError() error {
 }
 
 // backup keeps a copy of data, a version of the page Grove is about to
-// write over, where Logseq keeps such copies: logseq/bak/<page path>/<time>.md.
+// write over, where Logseq keeps such copies (core.Backup), as the grove
+// command does before it writes over a page.
 func backup(graph, rel string, data []byte, now time.Time) (string, error) {
-	dir := filepath.Join(graph, "logseq", "bak", strings.TrimSuffix(rel, ".md"))
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
-	name := now.Format("2006-01-02T15_04_05.000") + ".md"
-	if err := core.WriteFileAtomic(filepath.Join(dir, name), data); err != nil {
-		return "", err
-	}
-	return filepath.ToSlash(filepath.Join("logseq", "bak", strings.TrimSuffix(rel, ".md"), name)), nil
+	return core.Backup(graph, rel, data, now)
 }

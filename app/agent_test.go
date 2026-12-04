@@ -7,6 +7,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"grove/cli"
 )
@@ -83,4 +86,63 @@ func TestTheCommandNeedsTheInstalledApp(t *testing.T) {
 	h.a.openSettingsAt("Agent")
 	h.tt.Frame()
 	h.shown("Available in the installed app, not a development build.")
+}
+
+// groveWrite runs `grove write` on the page shown, as an agent would.
+func (h *harness) groveWrite(content string) {
+	h.t.Helper()
+	var out strings.Builder
+	if err := cli.Run([]string{"write", h.a.dir, h.a.shown.name}, &out, strings.NewReader(content)); err != nil {
+		h.t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"backup":"logseq/bak/pages/p/`) {
+		h.t.Fatalf("no backup said: %s", out.String())
+	}
+}
+
+func (h *harness) baks() map[string]bool {
+	files, _ := filepath.Glob(filepath.Join(h.a.dir, "logseq", "bak", "pages", "p", "*.md"))
+	out := map[string]bool{}
+	for _, f := range files {
+		data, _ := os.ReadFile(f)
+		out[string(data)] = true
+	}
+	return out
+}
+
+// `grove write` while Grove has the page open. With nothing unsaved the
+// page reloads with the agent's text and ⌘Z goes back. With the owner's
+// typing unsaved, whether Grove looks at the disk or saves first, the
+// typing wins and the agent's text is kept in logseq/bak: nothing is lost
+// either way, and the command kept the page as it was before it wrote.
+func TestGroveWriteWhileTheAppHasThePageOpen(t *testing.T) {
+	h := openPage(t, "- one\n")
+	h.shown("one")
+	h.groveWrite("- from the agent\n")
+	h.tt.Advance(2 * pollEvery)
+	h.shown("from the agent")
+	if !h.baks()["- one\n"] {
+		t.Fatalf("the page before the write is not kept: %v", h.baks())
+	}
+	h.key(ui.Cmd, ui.KeyZ)
+	h.tt.Frame()
+	h.shown("one")
+
+	for _, checkFirst := range []bool{true, false} {
+		h := openPage(t, "- one\n")
+		h.click("one")
+		h.tt.Type(" mine")
+		h.groveWrite("- from the agent\n")
+		if checkFirst {
+			h.a.nextPoll = time.Time{}
+			h.tt.Frame()
+		} else {
+			h.a.nextPoll = time.Now().Add(time.Hour)
+			h.tt.Advance(2 * saveDelay)
+		}
+		h.wantFile("- one mine\n")
+		if b := h.baks(); !b["- one\n"] || !b["- from the agent\n"] {
+			t.Fatalf("check first %v: backups %v", checkFirst, b)
+		}
+	}
 }

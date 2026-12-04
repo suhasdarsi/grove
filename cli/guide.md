@@ -49,7 +49,14 @@ standard error with a non-zero exit status.
 - Read a page before changing it, and keep everything you were not asked to
   change exactly as it was, including properties and indentation.
 - To add something, prefer `append`: it adds one line and touches nothing
-  else. Use `write` to restructure a page, with the whole page's new text.
+  else. To change a page, read it, make the whole new text from what you
+  just read, and `write` it at once; never write from an old or partial read.
+- `write` keeps the page as it was in `logseq/bak/<file>/<time>.md` and
+  prints that path as `backup`; `rename` does the same for every file it
+  rewrites (`backups`). Tell the user where, if they may want it back.
+- If Grove is open with unsaved typing on the page you write, their typing
+  wins and your version goes to `logseq/bak`. Read the page back after
+  writing to check.
 - Delete or rename only when the user asks. `delete` keeps the file in
   `logseq/.recycle`, from where it can be put back.
 - Say which pages you changed.

@@ -266,6 +266,13 @@ func (g *Graph) Stats() (pages, blocks, links int) {
 // Rename renames a page: its file (if any) and every reference to it, across
 // the whole graph, in place.
 func (g *Graph) Rename(oldName, newName string) error {
+	return g.RenameKeeping(oldName, newName, nil)
+}
+
+// RenameKeeping is Rename that first gives keep, when not nil, each file's
+// bytes before Rename changes them (rel is the file's path before the
+// rename); an error from keep stops the rename before that file changes.
+func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old []byte) error) error {
 	p, ok := g.ByLower[strings.ToLower(oldName)]
 	if !ok {
 		return fmt.Errorf("no such page %q", oldName)
@@ -298,6 +305,11 @@ func (g *Graph) Rename(oldName, newName string) error {
 		isRenamed := other == p
 		if rewritten == string(raw) && !isRenamed {
 			continue
+		}
+		if keep != nil && rewritten != string(raw) {
+			if err := keep(other.File, raw); err != nil {
+				return err
+			}
 		}
 		dest := filepath.Join(g.Dir, other.File)
 		if isRenamed && !sameFileName(oldAbs, newAbs) {

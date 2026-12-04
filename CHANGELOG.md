@@ -11,6 +11,9 @@ All notable changes to Grove are recorded here. The format follows
   and the Grove skill in Claude Code's skills folder. The command gains
   `where`, `read`, `write`, `append`, `delete` and `help`; `today` or a
   date names a journal day.
+- `grove write` keeps the page it replaces in `logseq/bak`, and `grove
+  rename` every file it rewrites, as the app keeps a page before writing
+  over it; both print where.
 - Right-click (or Control-click) a page in the left sidebar for Open, Open
   in sidebar, Add to or Remove from favorites, Rename, Copy page as
   Markdown and Delete page. Delete asks first.

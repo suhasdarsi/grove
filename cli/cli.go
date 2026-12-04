@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"grove/core"
 )
@@ -254,7 +255,29 @@ func cmdRename(args []string) error {
 	if err != nil {
 		return err
 	}
-	return g.Rename(args[1], args[2])
+	name := args[1]
+	if p, ok := g.ByLower[strings.ToLower(name)]; ok {
+		name = p.Name
+	}
+	// Every file the rename rewrites is kept first, as write keeps a page.
+	backups := []string{}
+	at := now()
+	err = g.RenameKeeping(args[1], args[2], func(rel string, old []byte) error {
+		b, err := core.Backup(args[0], rel, old, at)
+		if err != nil {
+			return fmt.Errorf("not renamed further: could not keep %s as it was: %w", rel, err)
+		}
+		backups = append(backups, b)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return printJSON(struct {
+		Page    string   `json:"page"`
+		Renamed string   `json:"renamed_to"`
+		Backups []string `json:"backups"`
+	}{name, args[2], backups})
 }
 
 func cmdStats(args []string) error {
