@@ -80,8 +80,62 @@ var (
 	typeFeatures string
 )
 
-// useType makes the settings' weight and options the ones text takes.
+// The families text takes this frame (useType): the interface's, the
+// notes' and code's. Each is Paper Mono unless Settings or the theme
+// names another; a family list falls back along itself, then to the
+// system's face.
+var (
+	uiFace   = fontText
+	textFace = fontText
+	codeFace = fontMono
+)
+
+// faceName is the family of f this frame.
+func faceName(f face) string {
+	switch f {
+	case faceText:
+		return textFace
+	case faceCode:
+		return codeFace
+	}
+	return uiFace
+}
+
+// A familyChoice is a family Settings offers: bundled Paper Mono, or one
+// macOS has; nothing is downloaded or bundled for them.
+type familyChoice struct{ family, name string }
+
+var (
+	uiFamilies = []familyChoice{
+		{"", "Theme's"}, {fontText, "Paper Mono"}, {"system-ui", "System (SF Pro)"},
+		{"Avenir Next", "Avenir Next"}, {"Helvetica Neue", "Helvetica Neue"},
+	}
+	textFamilies = []familyChoice{
+		{"", "Theme's"}, {fontText, "Paper Mono"}, {"system-ui", "System (SF Pro)"},
+		{"New York", "New York"}, {"Charter", "Charter"}, {"Georgia", "Georgia"}, {"Iowan Old Style", "Iowan Old Style"},
+	}
+	codeFamilies = []familyChoice{
+		{"", "Paper Mono"}, {"Menlo", "Menlo"}, {"Monaco", "Monaco"}, {"Courier New", "Courier New"},
+	}
+)
+
+// useType makes the settings' theme, sizes, families, weight and options
+// the ones text takes this frame.
 func useType(s settings) {
+	look = themeByID(s.Look)
+	applyType(look.typ, s)
+	colMax = look.colMax
+	itemMaxW = colLeft + colMax + rowRight
+	uiFace = pick(s.UIFont != "", s.UIFont, fontText)
+	textFace = fontText
+	if look.textFace != "" {
+		textFace = look.textFace
+	}
+	if s.TextFont != "" {
+		textFace = s.TextFont
+	}
+	codeFace = pick(s.CodeFont != "", s.CodeFont, fontMono)
+
 	weightShift = 0
 	if s.Weight != 0 {
 		weightShift = s.Weight - 400
@@ -107,15 +161,18 @@ func wt(w int) int {
 // options, for its text and its children's: the window's root and each
 // overlay's, which does not take the root's.
 func typed(el ui.Element) ui.Element {
-	el = el.Font(fontText).FontWeight(wt(400))
+	el = el.Font(uiFace).FontWeight(wt(400))
 	if typeFeatures != "" {
 		el = el.FontFeatures(typeFeatures)
 	}
 	return el
 }
 
-// textFont is Paper Mono at size and weight (already moved by wt) with
-// the chosen options, for text shaped outside an element.
-func textFont(size float32, weight int) ui.Font {
-	return ui.Font{Family: fontText, Size: size, Weight: weight, Features: typeFeatures}
+// textFont is the notes' family at size and weight (already moved by wt)
+// with the chosen options, for text shaped outside an element; fontIn is
+// any family's.
+func textFont(size float32, weight int) ui.Font { return fontIn(textFace, size, weight) }
+
+func fontIn(family string, size float32, weight int) ui.Font {
+	return ui.Font{Family: family, Size: size, Weight: weight, Features: typeFeatures}
 }

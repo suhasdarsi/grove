@@ -1,6 +1,10 @@
 package main
 
-import "github.com/egoist/mygo/ui"
+import (
+	"math"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // theme holds DESIGN.md 0.13's Stone and Graphite colors. The
 // setting or system appearance (Context.Theme().Dark) chooses one.
@@ -34,6 +38,10 @@ type theme struct {
 	canceledText ui.Color // canceled tasks and save errors
 	highlight    ui.Color // ==text== and ^^text^^
 	shadow       ui.Color // a popover's
+	bullet       ui.Color // a block's dot at rest
+	guide        ui.Color // the indent guide
+	checkInk     ui.Color // the tick and cross on a filled task box
+	tagBg        ui.Color // a #tag chip's fill
 }
 
 var (
@@ -70,6 +78,10 @@ var lightTheme = &theme{
 	canceledText: ui.Hex("#A3031D"),
 	highlight:    ui.Hex("#FFF100").Alpha(0.35),
 	shadow:       ui.RGBA(0, 0, 0, 0.10),
+	bullet:       ui.Hex("#6F6B63"),
+	guide:        ui.Hex("#C1BDB5").Alpha(0.4),
+	checkInk:     ui.RGB(255, 255, 255),
+	tagBg:        ui.Hex("#D9E5D9"),
 }
 
 var darkTheme = &theme{
@@ -102,37 +114,133 @@ var darkTheme = &theme{
 	canceledText: ui.Hex("#EF818E"),
 	highlight:    ui.Hex("#423800"),
 	shadow:       ui.RGBA(0, 0, 0, 0.45),
+	bullet:       ui.Hex("#878683"),
+	guide:        ui.Hex("#3B3A38").Alpha(0.4),
+	checkInk:     ui.RGB(255, 255, 255),
+	tagBg:        ui.Hex("#26392F"),
 }
 
+// themeFor is the chosen theme's palette for dark or light.
 func themeFor(dark bool) *theme {
 	if dark {
-		return darkTheme
+		return look.dark
 	}
-	return lightTheme
+	return look.light
 }
 
-// textStyle is one step of DESIGN.md 0.12's type scale: four sizes, 24,
-// 18, 15 and 13. These are the only sizes Grove draws; TestOneTypeScale
+// textStyle is one step of a theme's type scale; Classic's is DESIGN.md
+// 0.12's, four sizes, 24, 18, 15 and 13. Only the scale (here) and the
+// sizes Settings derives from it (applyType) are drawn; TestOneTypeScale
 // holds the rest of app/ to them.
 type textStyle struct {
 	size, line float32
 	weight     int
 	track      float32 // letter spacing, in em; Paper Mono's headings take -0.01
+	face       face    // whose family it takes: the interface's (inherited), the text's or code's
 }
 
-var (
-	tsTitle   = textStyle{24, 32, 700, -0.01} // a page's title and a journal day's heading, everywhere
-	tsH1      = textStyle{18, 26, 700, -0.01} // # and the zoomed block's title
-	tsH2      = textStyle{15, 24, 700, 0}     // ##
-	tsH3      = textStyle{15, 24, 600, 0}     // ### and deeper, in text/secondary
-	tsBody    = textStyle{15, 24, 400, 0}     // block text, the search field
-	tsMono    = textStyle{15, 24, 400, 0}     // code: body size, told apart by its chip
-	tsUI      = textStyle{13, 18, 400, 0}     // sidebar, menus, breadcrumb, properties, palette
-	tsCaption = textStyle{13, 18, 500, 0}     // section labels, counts: UI size, 500, text/secondary
+// A face is one of the three families Settings chooses: the interface's,
+// the notes' text and code.
+type face uint8
+
+const (
+	faceUI face = iota
+	faceText
+	faceCode
 )
 
-// typeScale is every style, for the test.
+// typeSet is a theme's type scale.
+type typeSet struct {
+	title, h1, h2, h3, body, mono, ui, caption textStyle
+}
+
+// classicType is DESIGN.md 0.12's scale.
+var classicType = typeSet{
+	title:   textStyle{24, 32, 700, -0.01, faceText}, // a page's title and a journal day's heading, everywhere
+	h1:      textStyle{18, 26, 700, -0.01, faceText}, // # and the zoomed block's title
+	h2:      textStyle{15, 24, 700, 0, faceText},     // ##
+	h3:      textStyle{15, 24, 600, 0, faceText},     // ### and deeper, in text/secondary
+	body:    textStyle{15, 24, 400, 0, faceText},     // block text, the search field
+	mono:    textStyle{15, 24, 400, 0, faceCode},     // code: body size, told apart by its chip
+	ui:      textStyle{13, 18, 400, 0, faceUI},       // sidebar, menus, breadcrumb, properties, palette
+	caption: textStyle{13, 18, 500, 0, faceUI},       // section labels, counts: UI size, 500, text/secondary
+}
+
+// The other themes' scales (themes.go): Moon haze a lighter, larger title;
+// Ink a big heavy one; Reading a book's measure, 17 on 29.
+var (
+	moonType = classicType.with(func(t *typeSet) {
+		t.title = textStyle{28, 36, 600, -0.02, faceText}
+		t.h1 = textStyle{18, 26, 600, -0.01, faceText}
+	})
+	inkType = classicType.with(func(t *typeSet) {
+		t.title = textStyle{36, 44, 800, -0.03, faceText}
+		t.h1 = textStyle{20, 28, 700, -0.02, faceText}
+		t.h2 = textStyle{15, 24, 800, 0, faceText}
+	})
+	readingType = classicType.with(func(t *typeSet) {
+		t.title = textStyle{32, 40, 600, -0.01, faceText}
+		t.h1 = textStyle{22, 30, 600, 0, faceText}
+		t.h2 = textStyle{19, 28, 600, 0, faceText}
+		t.h3 = textStyle{17, 28, 600, 0, faceText}
+		t.body = textStyle{17, 29, 400, 0, faceText}
+		t.mono = textStyle{15, 29, 400, 0, faceCode}
+	})
+)
+
+func (t typeSet) with(fn func(*typeSet)) typeSet { fn(&t); return t }
+
+// The styles drawn this frame: the theme's scale as Settings sizes it.
+var (
+	tsTitle   = classicType.title
+	tsH1      = classicType.h1
+	tsH2      = classicType.h2
+	tsH3      = classicType.h3
+	tsBody    = classicType.body
+	tsMono    = classicType.mono
+	tsUI      = classicType.ui
+	tsCaption = classicType.caption
+)
+
+// typeScale is Classic's every style, for the test.
 var typeScale = []textStyle{tsTitle, tsH1, tsH2, tsH3, tsBody, tsMono, tsUI, tsCaption}
+
+// textSizes are the text sizes Settings and the zoom keys step through;
+// uiSizes the interface's: small, standard, large.
+var (
+	textSizes = []float32{12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 28}
+	uiSizes   = map[string]textStyle{
+		"small": {12, 16, 400, 0, faceUI},
+		"":      {13, 18, 400, 0, faceUI},
+		"large": {14, 20, 400, 0, faceUI},
+	}
+)
+
+// applyType sets the styles drawn from the theme's scale and the
+// settings: the text size moves the notes' styles in proportion, lines
+// to whole points; the title size picks a smaller or larger title; the
+// interface size the interface's two.
+func applyType(t typeSet, s settings) {
+	if n := float32(s.TextSize); n > 0 && n != t.body.size {
+		f := n / t.body.size
+		for _, st := range []*textStyle{&t.title, &t.h1, &t.h2, &t.h3, &t.body, &t.mono} {
+			st.size = float32(math.Round(float64(st.size * f)))
+			st.line = float32(math.Round(float64(st.line * f)))
+		}
+	}
+	switch s.TitleSize {
+	case "small":
+		t.title.size, t.title.line = t.h1.size, t.h1.line
+	case "large":
+		t.title.size = float32(math.Round(float64(t.title.size * 1.25)))
+		t.title.line = float32(math.Round(float64(t.title.line * 1.25)))
+	}
+	if u, ok := uiSizes[s.UISize]; ok {
+		t.ui.size, t.ui.line = u.size, u.line
+		t.caption.size, t.caption.line = u.size, u.line
+	}
+	tsTitle, tsH1, tsH2, tsH3, tsBody, tsMono, tsUI, tsCaption = t.title, t.h1, t.h2, t.h3, t.body, t.mono, t.ui, t.caption
+}
 
 // Heading blocks stand apart from the rows around them (DESIGN.md 0.12):
 // 16 above and 4 below, so that a 15pt ## reads as a heading.
@@ -148,6 +256,9 @@ func (s textStyle) lh() float32 { return s.line / s.size }
 // weight) and tracking.
 func (s textStyle) on(el ui.Element) ui.Element {
 	el = el.FontSize(s.size).LineHeight(s.lh()).FontWeight(wt(s.weight))
+	if s.face != faceUI {
+		el = el.Font(faceName(s.face))
+	}
 	if s.track != 0 {
 		el = el.LetterSpacing(s.track * s.size)
 	}

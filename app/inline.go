@@ -335,8 +335,14 @@ func restRuns(s string, th *theme, resolve func(id string) string, tagName ...fu
 		base = ui.Span{Color: th.text2, Strikethrough: true}
 	case "CANCELED":
 		base = ui.Span{Color: th.canceledText, Strikethrough: true}
+		if look.calmTasks {
+			base.Color = th.text2
+		}
 	case "DOING", "NOW":
 		base = ui.Span{Color: th.doing}
+		if look.calmTasks {
+			base.Color = th.text
+		}
 	}
 	var out []run
 	toks := tokenize(s)
@@ -378,10 +384,10 @@ func restRuns(s string, th *theme, resolve func(id string) string, tagName ...fu
 			sp = ui.Span{Text: strings.Trim(sp.Text, "[#]"), Size: tsCaption.size, Weight: 600, Color: th.text2,
 				Background: th.hover, Radius: 4, PaddingX: 5, PaddingY: 1}
 		case tokCode: // on a chip; linkText draws its rim (DESIGN.md 0.12)
-			sp.Font, sp.Size, sp.Color = fontMono, tsMono.size, th.text
+			sp.Font, sp.Size, sp.Color = codeFace, tsMono.size, th.text
 			sp.Background, sp.Radius, sp.PaddingX = th.codeBg, 3, 3
 		case tokFence, tokFenceMark: // on the block's code panel (codePanel), not a chip
-			sp.Font, sp.Size, sp.Color = fontMono, tsMono.size, th.text
+			sp.Font, sp.Size, sp.Color = codeFace, tsMono.size, th.text
 		case tokLink: // its color wins over the styles around it (DESIGN.md section 3)
 			sp.Color = th.link
 			sp.Weight, sp.Italic, sp.Strikethrough = 500, false, base.Strikethrough
@@ -465,8 +471,8 @@ type textHit struct {
 // hitRuns finds what is at (x, y), relative to the text's top left, in
 // runs laid out as a row's text is (Paper Mono at size, line height lh, width
 // w, at the chosen weight and options): by shaping them as MyGo draws them.
-func hitRuns(runs []run, size, lh, w, x, y float32) textHit {
-	f := textFont(size, wt(400))
+func hitRuns(runs []run, family string, size, lh, w, x, y float32) textHit {
+	f := fontIn(family, size, wt(400))
 	f.LineHeight = lh
 	l := ui.ShapeRichText(spansOf(runs), f, w)
 	// display rune offset of each run, and UTF-16 offset of each rune

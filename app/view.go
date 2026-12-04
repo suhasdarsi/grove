@@ -15,6 +15,13 @@ import (
 // is centered in the note: a depth-0 bullet's slot starts at the column's
 // left edge, its collapse arrow one step (24) into the gutter. Each level
 // indents 24.
+// colMax is the content column's widest (Quiet's page width), the
+// theme's (useType sets it each frame).
+var (
+	colMax   float32 = 820
+	itemMaxW         = colLeft + colMax + rowRight
+)
+
 const (
 	rowLeft   = 40 // where a depth-0 row's arrow slot starts
 	arrowW    = 24
@@ -24,8 +31,6 @@ const (
 	rowRight  = colLeft          // and right of it: the column sits in the middle
 	rowGap    = 6                // between rows, drawn as each row's bottom padding so the selection band is continuous
 	sidebarW  = 280
-	colMax    = 820 // the content column's widest (Quiet's page width)
-	itemMaxW  = colLeft + colMax + rowRight
 	headerH   = 52                // the header row over the note, on the traffic lights' centre line
 	stripH    = 52                // the sidebar's top strip: the traffic lights, then the sidebar toggle (DESIGN.md 0.10)
 	lightsX   = 18                // the close button's top-left corner from the window's (TrafficLightPosition),
@@ -38,6 +43,10 @@ func (a *app) view(c *ui.Context) {
 	a.updateClicks()
 	a.building = true
 	defer func() { a.building = false }()
+	useType(a.prefs) // the theme, its type and the families, before anything is drawn
+	if a.prefs.NoMotion {
+		c.DisableAnimations()
+	}
 	a.th = themeFor(a.dark(c.Theme().Dark))
 	th := a.th
 	now := c.Now()
@@ -82,6 +91,9 @@ func (a *app) view(c *ui.Context) {
 		a.sidebar(c)
 		note := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Background(th.surface). // never wider than the window
 												Bind(&a.outline).Focusable().FocusRing(false)
+		if look.sideRule && !a.sideHidden {
+			note.Draw(func(p *ui.Painter, r ui.Rect) { p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 1, H: r.H}, th.divider, 0) })
+		}
 		if a.editing == nil {
 			done := a.use(a.selIn) // the chosen blocks' sheet
 			if !a.supertagDirectory {
@@ -222,7 +234,14 @@ func (a *app) pageProps(c *ui.Context) {
 			return
 		}
 		if len(pre.Properties) > 0 {
-			ui.Column(c).Padding(8, 0).Gap(2).Children(func() {
+			props := ui.Column(c).Padding(8, 0).Gap(2)
+			if look.propTable {
+				props.Margin(8, 0, 4, 0).Padding(10, 0).Gap(6).Draw(func(p *ui.Painter, rc ui.Rect) {
+					p.Fill(ui.Rect{X: rc.X, Y: rc.Y, W: rc.W, H: 1}, th.divider, 0)
+					p.Fill(ui.Rect{X: rc.X, Y: rc.Y + rc.H - 1, W: rc.W, H: 1}, th.divider, 0)
+				})
+			}
+			props.Children(func() {
 				for i, kv := range pre.Properties {
 					a.propRow(c.Key(i), a.shown, pre, i, kv, false)
 				}
@@ -263,7 +282,7 @@ func (a *app) breadcrumb(c *ui.Context) {
 						}
 					}
 				}
-				t, _, clicked := a.linkText(c, "crumb", crumbID{to}, runs, tsUI.size, tsUI.lh())
+				t, _, clicked := a.linkText(c, "crumb", crumbID{to}, runs, uiFace, tsUI.size, tsUI.lh())
 				t.SingleLine().Shrink(1).MinWidth(0).Label("Back to " + label).Cursor(ui.CursorPointer)
 				if clicked { // not on a link: go back to it
 					back, went = to, true
@@ -382,7 +401,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 		if chosen { // one continuous band across the content width
 			p.Fill(ui.Rect{X: rc.X + a.gut - 8, Y: rc.Y, W: rc.W - 2*a.gut + 16, H: rc.H}, th.selection, 0)
 		}
-		guide := th.divider.Alpha(0.4)
+		guide := th.guide
 		mid := rc.Y + top + lh/2
 		for k, g := range r.guides {
 			x := rc.X + a.bulletAt(k)
@@ -432,7 +451,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 			content.Background(th.hover)
 		}
 		content.Children(func() {
-			bulletColor := th.text3
+			bulletColor := th.bullet
 			switch {
 			case editing:
 				bulletColor = th.accent
@@ -450,7 +469,8 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 					if ringed { // a folded block: a 1.5px divider ring
 						p.Fill(ui.Rect{X: cx - 4.5, Y: cy - 4.5, W: 9, H: 9}, th.divider, 4.5)
 					}
-					p.Fill(ui.Rect{X: cx - 3, Y: cy - 3, W: 6, H: 6}, bulletColor, 3)
+					d := look.bulletD
+					p.Fill(ui.Rect{X: cx - d/2, Y: cy - d/2, W: d, H: d}, bulletColor, d/2)
 				})
 			if r.queryResult {
 				dot.Label("Open original block").Role(ui.RoleButton).Focusable().Tooltip("Open original block")
@@ -548,7 +568,7 @@ func (a *app) restText(c *ui.Context, r row, fs, lh float32) {
 	}
 	segs := codeSegments(runs)
 	if segs == nil {
-		text, at, clicked := a.linkText(c, "text", occurrence(b, r.projected), runs, fs, lh/fs)
+		text, at, clicked := a.linkText(c, "text", occurrence(b, r.projected), runs, textFace, fs, lh/fs)
 		if blank {
 			at = 0
 		}
@@ -572,11 +592,11 @@ func (a *app) restText(c *ui.Context, r row, fs, lh float32) {
 			var clicked bool
 			if sg.code {
 				a.codePanel(c.Key(i), func() {
-					text, at, clicked = a.linkText(c, "code", id, sg.runs, fs, lh/fs)
+					text, at, clicked = a.linkText(c, "code", id, sg.runs, textFace, fs, lh/fs)
 					text.Grow(1)
 				})
 			} else {
-				text, at, clicked = a.linkText(c, i, id, sg.runs, fs, lh/fs)
+				text, at, clicked = a.linkText(c, i, id, sg.runs, textFace, fs, lh/fs)
 			}
 			els = append(els, text)
 			if clicked {
@@ -646,7 +666,7 @@ func codeSegments(runs []run) []segment {
 			cur.runs = cur.runs[:len(cur.runs)-1]
 		}
 		if cur.code && len(cur.runs) == 0 {
-			cur.runs = []run{{span: ui.Span{Text: " ", Font: fontMono, Size: tsMono.size}}}
+			cur.runs = []run{{span: ui.Span{Text: " ", Font: codeFace, Size: tsMono.size}}}
 		}
 		if len(cur.runs) > 0 {
 			out = append(out, cur)
@@ -700,8 +720,11 @@ func (a *app) propRow(c *ui.Context, p *pageState, b *core.Block, i int, kv [2]s
 		return
 	}
 	ui.Row(c).Gap(8).Children(func() {
-		tsUI.on(ui.Text(c, kv[0])).TextColor(a.th.text2)
-		v, _, clicked := a.linkText(c, "value", occurrence(propID{b, i}, projected), propRuns(kv[1], a.th, a.g.resolve, a.g.supertagName), tsUI.size, tsUI.lh())
+		key := tsUI.on(ui.Text(c, kv[0])).TextColor(a.th.text2)
+		if look.propTable {
+			key.Width(look.propKeyW).Shrink(0)
+		}
+		v, _, clicked := a.linkText(c, "value", occurrence(propID{b, i}, projected), propRuns(kv[1], a.th, a.g.resolve, a.g.supertagName), uiFace, tsUI.size, tsUI.lh())
 		v.Grow(1)
 		if clicked && !projected {
 			a.editProp(p, b, i, kv)
@@ -744,7 +767,7 @@ func (a *app) zoomTitle(c *ui.Context, b *core.Block, editing bool, fs, lh float
 		if b.Content == "" {
 			runs = []run{{span: ui.Span{Text: "Untitled", Color: th.text2, Weight: tsH1.weight}}}
 		}
-		text, at, clicked := a.linkText(c, "text", b, runs, fs, lh/fs)
+		text, at, clicked := a.linkText(c, "text", b, runs, textFace, fs, lh/fs)
 		text.Grow(1)
 		a.dragSelect(text, b)
 		if clicked {
@@ -760,7 +783,7 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 	fs, lh := a.editFont()
 	s := a.sheet // its keys act on the sheet it is in
 	in := ui.TextAreaBase(c.Key("edit"), &a.text).Bind(a.ref(b)).Label("block").
-		Lines(1, 1000).Grow(1).Font(fontText).FontSize(fs).LineHeight(lh / fs).FontWeight(wt(pick(b == a.zoom, tsH1.weight, tsBody.weight))).
+		Lines(1, 1000).Grow(1).Font(textFace).FontSize(fs).LineHeight(lh / fs).FontWeight(wt(pick(b == a.zoom, tsH1.weight, tsBody.weight))).
 		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
 		TrackLines(&a.lines).
 		OnTextKey(func(k ui.TextKey) bool { defer a.use(s)(); return a.onKey(k) }).
@@ -825,7 +848,7 @@ func (a *app) editProp(p *pageState, b *core.Block, i int, kv [2]string) {
 func (a *app) propInput(c *ui.Context) {
 	th := a.th
 	in := ui.TextInputBase(c.Key("prop edit"), &a.propText).Bind(&a.propRef).Label("property").
-		Font(fontText).FontSize(tsUI.size).LineHeight(tsUI.lh()).
+		Font(uiFace).FontSize(tsUI.size).LineHeight(tsUI.lh()).
 		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
 		OnTextKey(func(k ui.TextKey) bool {
 			switch {
@@ -913,14 +936,13 @@ func (a *app) checkbox(c *ui.Context, r row, m string, lh float32) {
 // of a line lh tall: the outline's, and the palette's and references'.
 func drawTaskBox(p *ui.Painter, rc ui.Rect, lh float32, m string, th *theme) {
 	r := ui.Rect{X: rc.X, Y: rc.Y + (lh-taskBox)/2, W: taskBox, H: taskBox}
-	white := ui.RGB(255, 255, 255)
 	switch m {
 	case "DONE":
 		p.Fill(r, th.done, 5)
-		drawIcon(p, r, "check", 14, white)
+		drawIcon(p, r, "check", 14, th.checkInk)
 	case "CANCELED":
 		p.Fill(r, th.canceled, 5)
-		drawIcon(p, r, "x", 14, white)
+		drawIcon(p, r, "x", 14, th.checkInk)
 	case "DOING", "NOW":
 		p.Stroke(r, th.doing, 5, 1.5)
 	default:

@@ -22,7 +22,11 @@ func (a *app) headerRow(c *ui.Context) {
 	}
 	// The header drags the window, and a double click on it zooms it, as
 	// on a title bar; its buttons and crumbs keep their clicks.
-	ui.Row(c.Key("header")).Height(headerH).Shrink(0).Padding(0, 12, 0, left).Gap(2).AlignItems(ui.Center).DragWindow().Children(func() {
+	hdr := ui.Row(c.Key("header")).Height(headerH).Shrink(0).Padding(0, 12, 0, left).Gap(2).AlignItems(ui.Center).DragWindow()
+	if look.headerRule {
+		hdr.Draw(func(p *ui.Painter, r ui.Rect) { p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}, th.divider, 0) })
+	}
+	hdr.Children(func() {
 		if a.sideHidden { // shown, the sidebar holds it in its top strip
 			a.sideToggle(c)
 		}

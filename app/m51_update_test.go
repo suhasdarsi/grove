@@ -111,7 +111,7 @@ func TestAnUpdateIsOfferedAFewSecondsAfterLaunch(t *testing.T) {
 	h.tt.Advance(4 * time.Second)
 	h.tt.Frame()
 	h.shown("Update to 0.3.0")
-	if h.a.prefs.UpdateChecked.IsZero() || !loadSettings(h.a.settingsFile).UpdateChecked.Equal(h.a.prefs.UpdateChecked) {
+	if h.a.prefs.UpdateChecked.IsZero() || !readSettings(h.a.settingsFile).UpdateChecked.Equal(h.a.prefs.UpdateChecked) {
 		t.Fatal("the check's time is not kept")
 	}
 	// at most once a day
@@ -152,7 +152,7 @@ func TestTheLastCheckAndTheSwitchHoldTheBackgroundCheck(t *testing.T) {
 	h.toUpdates()
 	h.click("Check for updates automatically")
 	h.tt.Frame()
-	if !h.a.prefs.NoAutoUpdate || !loadSettings(h.a.settingsFile).NoAutoUpdate {
+	if !h.a.prefs.NoAutoUpdate || !readSettings(h.a.settingsFile).NoAutoUpdate {
 		t.Fatal("the switch is not kept")
 	}
 	h.tt.Advance(10 * time.Second)

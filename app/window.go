@@ -117,7 +117,7 @@ func (a *app) sidebar(c *ui.Context) {
 			last := i == len(items)-1
 			ui.Column(c).Padding(0, 12, pick(last, float32(24), 0), 12).Children(func() {
 				if it.kind == sideLabel {
-					tsCaption.on(ui.Text(c, it.label)).TextColor(a.th.text2).Padding(18, 10, 6, 10)
+					labelText(c, it.label).TextColor(a.th.text2).Padding(18, 10, 6, 10)
 					return
 				}
 				a.sideRow(c, it, i == mark)
@@ -285,6 +285,17 @@ func (a *app) visit(p *pageState) {
 	if a.recentFile != "" {
 		_ = os.MkdirAll(filepath.Dir(a.recentFile), 0o755)
 		_ = core.WriteFileAtomic(a.recentFile, []byte(strings.Join(next, "\n")+"\n"))
+	}
+}
+
+// openStart shows what Settings says opens at start: today's journal (as
+// newApp has it), or the page shown last, when it is still there.
+func (a *app) openStart() {
+	if a.prefs.Start != "last" || len(a.recent) == 0 {
+		return
+	}
+	if p := a.g.find(a.recent[0]); p != nil {
+		a.show(place{p: p})
 	}
 }
 

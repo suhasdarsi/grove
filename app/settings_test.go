@@ -72,7 +72,7 @@ func TestTheThemeSettingOverridesTheSystem(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), `"theme": "dark"`) {
 		t.Fatalf("settings file %q %v", data, err)
 	}
-	if loadSettings(h.a.settingsFile).Theme != "dark" {
+	if readSettings(h.a.settingsFile).Theme != "dark" {
 		t.Fatal("not read back")
 	}
 	h.tt.Click("System")
@@ -161,7 +161,7 @@ func TestChoosingAGraphFolderSwitchesToIt(t *testing.T) {
 	if !tt.HasText("elsewhere") || tt.HasText("in the first graph") {
 		t.Fatalf("second graph not shown; texts %q", tt.Texts())
 	}
-	if loadSettings(sf).Graph != other {
+	if readSettings(sf).Graph != other {
 		t.Fatal("folder not remembered")
 	}
 	if got, _ := graphDir(other); got != other && os.Getenv("GROVE_GRAPH") == "" {
@@ -272,7 +272,7 @@ func TestFontSettingsAreKeptAndUsed(t *testing.T) {
 	if wt(400) != faceWeight(300) || wt(700) != 600 || wt(100) != 100 {
 		t.Fatalf("wt: %d %d %d", wt(400), wt(700), wt(100))
 	}
-	got := loadSettings(h.a.settingsFile)
+	got := readSettings(h.a.settingsFile)
 	if got.Weight != 300 || !reflect.DeepEqual(got.Features, []string{"ss01", "zero"}) {
 		t.Fatalf("kept %+v", got)
 	}
@@ -282,7 +282,7 @@ func TestFontSettingsAreKeptAndUsed(t *testing.T) {
 	if weightShift != 0 || typeFeatures != "zero" {
 		t.Fatalf("shift %d, features %q", weightShift, typeFeatures)
 	}
-	if got := loadSettings(h.a.settingsFile); got.Weight != 0 || !reflect.DeepEqual(got.Features, []string{"zero"}) {
+	if got := readSettings(h.a.settingsFile); got.Weight != 0 || !reflect.DeepEqual(got.Features, []string{"zero"}) {
 		t.Fatalf("kept %+v", got)
 	}
 }

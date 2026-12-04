@@ -82,8 +82,7 @@ func blockSupertagNamesWith(b *core.Block, names func(string, func(string)), vis
 }
 
 func supertagSpan(text string, th *theme) ui.Span {
-	background := pick(th.dark, ui.Hex("#26392F"), ui.Hex("#D9E5D9"))
-	return ui.Span{Text: text, Color: th.tag, Weight: 500, Background: background, Radius: 5, PaddingX: 5}
+	return ui.Span{Text: text, Color: th.tag, Weight: 500, Background: th.tagBg, Radius: 5, PaddingX: 5}
 }
 
 // Materialize a newly added tag's fields in the same undo step as typing it.
@@ -175,7 +174,7 @@ func (a *app) fieldText(c *ui.Context, r row, field supertagField, fs, lh float3
 		}
 	}
 	ui.Row(c.Key("field")).Grow(1).AlignItems(ui.Start).Gap(10).Children(func() {
-		label := ui.Text(c.Key("label"), field.name).Font(fontText).FontSize(fs).FontWeight(wt(500)).
+		label := ui.Text(c.Key("label"), field.name).Font(textFace).FontSize(fs).FontWeight(wt(500)).
 			Width(labelWidth).Shrink(0).LineHeight(lh / fs).SingleLine().TextColor(a.th.text2).Cursor(ui.CursorText)
 		if label.Clicked() {
 			if !a.dragged {
@@ -187,7 +186,7 @@ func (a *app) fieldText(c *ui.Context, r row, field supertagField, fs, lh float3
 		if strings.TrimSpace(value) == "" {
 			runs = []run{{span: ui.Span{Text: "Empty", Color: a.th.text2}}}
 		}
-		text, at, clicked := a.linkText(c, "value", occurrence(b, r.projected), runs, fs, lh/fs)
+		text, at, clicked := a.linkText(c, "value", occurrence(b, r.projected), runs, textFace, fs, lh/fs)
 		text.Grow(1)
 		if !r.projected {
 			drag := text

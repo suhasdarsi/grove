@@ -199,7 +199,7 @@ func (a *app) refsLabel(c *ui.Context, it item) {
 	}
 	col := ui.Column(c).Padding(top, a.gut, 8, a.gut).Gap(8)
 	col.Children(func() {
-		t := tsCaption.on(ui.Text(c, label)).TextColor(th.text2)
+		t := labelText(c, label).TextColor(th.text2)
 		if it.kind == itemUnlinked {
 			t.Cursor(ui.CursorPointer)
 			if t.Hovered() {
@@ -212,6 +212,15 @@ func (a *app) refsLabel(c *ui.Context, it item) {
 		}
 		ui.Box(c).Height(1).Background(th.divider)
 	})
+}
+
+// labelText is a section label: caption type, or in a theme with
+// capsLabels small capitals, tracked.
+func labelText(c *ui.Context, s string) ui.Element {
+	if look.capsLabels {
+		return tsCaption.on(ui.Text(c, strings.ToUpper(s))).LetterSpacing(0.08 * tsCaption.size)
+	}
+	return tsCaption.on(ui.Text(c, s))
 }
 
 func plural(n int, s string) string {

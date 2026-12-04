@@ -316,6 +316,7 @@ type app struct {
 	prefs            settings
 	settingsFile     string
 	forceTheme       string // "light" or "dark" from GROVE_THEME; never saved
+	prefsBad         bool   // the settings file could not be read: kept aside before the first save
 	settingsOpen     bool
 	settingsExpanded string
 	settingsTab      string

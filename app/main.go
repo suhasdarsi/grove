@@ -20,7 +20,7 @@ var launched = time.Now()
 
 func main() {
 	sf := settingsPath()
-	prefs := loadSettings(sf)
+	prefs, prefsErr := loadSettings(sf)
 	dir, err := graphDir(prefs.Graph)
 	if err != nil {
 		log.Fatal(err)
@@ -39,6 +39,10 @@ func main() {
 	a.scanAsync = true
 	a.post = func(fn func()) { mygo.RunOnMain(fn) } // saves without frames
 	a.settingsFile, a.prefs = sf, prefs
+	if prefsErr != nil {
+		a.prefsBad = true
+		a.notice = settingsUnreadable(sf, prefsErr)
+	}
 	a.forceTheme = themeOverride(os.Getenv("GROVE_THEME"))
 	a.pickFolder = func(from string) string {
 		dirs, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Choose a graph folder", DefaultPath: from, Directory: true, CreateDirectories: true})
@@ -49,6 +53,9 @@ func main() {
 	}
 	a.startDailyFeature()
 	a.setRecentFile()
+	if !made {
+		a.openStart()
+	}
 	// The running version is mygo.json's, which mygo build writes into the
 	// bundle's Info.plist; a development build has none and never updates.
 	version := ""

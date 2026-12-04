@@ -19,7 +19,8 @@ type hoverLink struct {
 // without Cmd, opens its page (or, for a block reference, its block).
 // Each text is known by id across frames. It reports a click anywhere
 // else and where: the source offset nearest the point.
-func (a *app) linkText(c *ui.Context, key, id any, runs []run, size, lh float32) (el ui.Element, src int, clicked bool) {
+// family is the text's: the notes' (textFace) or the interface's (uiFace).
+func (a *app) linkText(c *ui.Context, key, id any, runs []run, family string, size, lh float32) (el ui.Element, src int, clicked bool) {
 	drawn := -1
 	if a.hover.id == id && a.hover.in == a.sheet {
 		drawn = a.hover.run
@@ -39,11 +40,11 @@ func (a *app) linkText(c *ui.Context, key, id any, runs []run, size, lh float32)
 			over(k)
 		}
 	}
-	el = ui.RichText(c.Key(key), spansOf(runs)...).Font(fontText).FontSize(size).LineHeight(lh)
-	a.codeRims(el, runs, size, lh)
+	el = ui.RichText(c.Key(key), spansOf(runs)...).Font(family).FontSize(size).LineHeight(lh)
+	a.codeRims(el, runs, family, size, lh)
 	hit := textHit{run: -1}
 	if x, y, over := el.PointerPosition(); over {
-		hit = hitRuns(runs, size, lh, el.Bounds().W, x, y)
+		hit = hitRuns(runs, family, size, lh, el.Bounds().W, x, y)
 		a.hover = hoverLink{id, hit.run, a.sheet}
 	} else if a.hover.id == id && a.hover.in == a.sheet {
 		a.hover = hoverLink{}
@@ -74,7 +75,7 @@ func (a *app) linkText(c *ui.Context, key, id any, runs []run, size, lh float32)
 // codeRims draws the rim of each code chip in runs (DESIGN.md 0.12), over
 // the chip MyGo fills behind the span, which has no border of its own: in
 // the same place, from the span's glyphs, padded as MyGo pads it.
-func (a *app) codeRims(el ui.Element, runs []run, size, lh float32) {
+func (a *app) codeRims(el ui.Element, runs []run, family string, size, lh float32) {
 	var code []ui.TextInputRange
 	n := 0
 	for _, r := range runs {
@@ -90,7 +91,7 @@ func (a *app) codeRims(el ui.Element, runs []run, size, lh float32) {
 	rim := a.th.codeRim
 	spans := spansOf(runs)
 	el.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		f := textFont(size, wt(400))
+		f := fontIn(family, size, wt(400))
 		f.LineHeight = lh
 		l := ui.ShapeRichText(spans, f, r.W)
 		lines := l.Lines()

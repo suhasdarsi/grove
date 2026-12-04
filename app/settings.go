@@ -29,6 +29,17 @@ type settings struct {
 
 	NoAutoUpdate  bool      `json:"noAutoUpdate,omitempty"` // "Check for updates automatically" off
 	UpdateChecked time.Time `json:"updateChecked,omitzero"` // the last check that reached GitHub
+
+	Look      string            `json:"look,omitempty"`      // the theme's id (themes.go); "" Classic
+	UISize    string            `json:"uiSize,omitempty"`    // "small", "" or "large"
+	TextSize  int               `json:"textSize,omitempty"`  // the notes' body size in points; 0 the theme's
+	TitleSize string            `json:"titleSize,omitempty"` // "small", "" or "large"
+	UIFont    string            `json:"uiFont,omitempty"`    // a family; "" Paper Mono
+	TextFont  string            `json:"textFont,omitempty"`  // a family; "" the theme's
+	CodeFont  string            `json:"codeFont,omitempty"`  // a family; "" Paper Mono
+	NoMotion  bool              `json:"noMotion,omitempty"`  // "Animate" off
+	Start     string            `json:"start,omitempty"`     // "" today's journal, "last" the page shown last
+	Keys      map[string]string `json:"keys,omitempty"`      // a command's key as the user set it, "" none (keymap.go)
 }
 
 // settingsPath is where Grove keeps its settings, "" when it cannot.
@@ -40,21 +51,43 @@ func settingsPath() string {
 	return filepath.Join(cfg, "Grove", "settings.json")
 }
 
-func loadSettings(path string) settings {
+// loadSettings reads the settings; a missing file is the defaults. A file
+// that cannot be read or parsed is the defaults too, with the error: the
+// app says so, and keeps the file aside before it first writes over it.
+func loadSettings(path string) (settings, error) {
 	var s settings
 	if path == "" {
-		return s
+		return s, nil
 	}
 	data, err := os.ReadFile(path)
-	if err == nil {
-		_ = json.Unmarshal(data, &s)
+	if os.IsNotExist(err) {
+		return s, nil
 	}
-	return s
+	if err == nil {
+		err = json.Unmarshal(data, &s)
+	}
+	if err != nil {
+		return settings{}, err
+	}
+	return s, nil
+}
+
+// settingsUnreadable says what loadSettings' error means to the user.
+func settingsUnreadable(path string, err error) string {
+	return "Grove could not read its settings (" + err.Error() + "), so it uses the defaults. " +
+		"The file stays as it is until a setting changes; then it is kept as " + filepath.Base(path) + ".unreadable."
 }
 
 func (a *app) saveSettings() {
 	if a.settingsFile == "" {
 		return
+	}
+	if a.prefsBad { // keep what could not be read before writing over it
+		a.prefsBad = false
+		if err := os.Rename(a.settingsFile, a.settingsFile+".unreadable"); err != nil && !os.IsNotExist(err) {
+			a.notice = "Could not keep the unreadable settings aside: " + err.Error()
+			return
+		}
 	}
 	data, _ := json.MarshalIndent(a.prefs, "", "  ")
 	err := os.MkdirAll(filepath.Dir(a.settingsFile), 0o755)
@@ -469,6 +502,9 @@ func (s *shell) view(c *ui.Context) {
 	a.prefs.Graph = dir
 	a.saveSettings()
 	a.setRecentFile()
+	if !made {
+		a.openStart()
+	}
 	s.a = a
 	c.Invalidate()
 }

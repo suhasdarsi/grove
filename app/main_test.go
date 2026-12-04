@@ -48,6 +48,7 @@ func open(t *testing.T, first string, files map[string]string) *harness {
 	}
 	tt := ui.NewTester(a.view, 1000, 700)
 	t.Cleanup(a.closeAll)
+	t.Cleanup(func() { useType(settings{}) }) // the theme and type are package state, set each frame
 	return &harness{t, a, tt}
 }
 
