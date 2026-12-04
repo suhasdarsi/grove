@@ -6,6 +6,10 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
+## [0.13.0] - 2026-12-04
+
+### Added
+
 - Settings › Agent lets Claude Code (or any agent that runs commands)
   manage your notes. Install puts the `grove` command in `~/.local/bin`,
   and the Grove skill in Claude Code's skills folder. The command gains
