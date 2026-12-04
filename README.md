@@ -86,8 +86,11 @@ toolkit drawn on the GPU. There is no webview, no JavaScript and no cgo.
 
 ### Pages and navigation
 
-- `⌘K` searches page names and block text. An empty search lists recent
-  pages, and a page that does not exist yet can be made from it.
+- `⌘K` searches page names and block text, and the commands: type a
+  command's name to run it. An empty search lists recent pages, and a page
+  that does not exist yet can be made from it.
+- The menu bar holds every command with its key: File, Edit, Format (with
+  Turn into), Block, View, Go, Window and Help.
 - The left sidebar lists Journals, Supertags, your Favorites and all pages.
   `⌘\` (or `t l`) hides it.
 - **⇧-click** a link or a bullet to open it in the right sidebar, beside the
@@ -102,21 +105,58 @@ toolkit drawn on the GPU. There is no webview, no JavaScript and no cgo.
 
 ![A page open in the right sidebar](docs/screenshots/sidebar.png)
 
+### Writing
+
+- **Find in page** (`⌘F`) and **Find and replace** (`⌥⌘F`) search the page
+  shown, or the journal's days, without regard to case. Turn on `.*` for a
+  regular expression; `${1}` in the replacement is its first group. Enter
+  and ⇧Enter step through the matches; Escape opens the one chosen. Replace
+  all is one undo step and rewrites only the blocks it changed.
+- **Focus mode** (`⇧⌘\`) hides everything but the note; Escape leaves it.
+- **Typewriter mode** (`⇧⌘T`) keeps the block you are writing in the middle
+  of the window; **Block focus** (`⇧⌘P`) fades every other block.
+- **Text size**: `⌘=`, `⌘−` and `⌘0`, or ⌘ with the scroll wheel.
+
+![Find and replace in a page](docs/screenshots/find.png)
+
 ### Settings and looks
 
-- Light and dark themes, following the system or chosen.
-- One bundled typeface, Paper Mono, with an adjustable text weight and its
-  options: coding ligatures, duospace, narrow spaces, small arrows,
-  single-story a and slashed zero.
-- The graph folder, changed at any time. Settings live in your user config
-  folder (`Grove/settings.json`); everything else is in your Markdown.
-- In-app updates: Grove checks GitHub for a newer release at most once a
-  day (you can turn this off), and installs one only when you click it,
-  after checking its checksum.
+Settings (`⌘,`) take the window's place: General, Appearance, Shortcuts,
+Library and About.
 
-![Settings](docs/screenshots/settings.png)
+- Four built-in themes, each light and dark: Classic (the default), Moon
+  haze, Ink and Reading (a serif for the notes). Light and dark follow the
+  system or are chosen.
+- Interface size and family, the notes' family and text size (presets or
+  any size), the page title's size, the code family, and animation on or
+  off. Paper Mono, the bundled typeface, keeps its weight and options:
+  coding ligatures, duospace, narrow spaces, small arrows, single-story a
+  and slashed zero.
+- On launch: today's journal or the page you had open.
+- **Shortcuts** (`⌘/`) lists every command by group, with a search. Click
+  a key to record a new one; Delete clears it; a key another command had
+  moves, and the page says so; Restore default shortcuts puts them all back. The
+  menu bar, the search palette and the keys all read the same command
+  table, so they always agree.
+- The graph folder (with Show in Finder), changed at any time. Settings
+  live in your user config folder (`Grove/settings.json`); everything else
+  is in your Markdown. A settings file that cannot be read is reported
+  and kept aside, never silently replaced.
+- In-app updates: Grove checks GitHub for a newer release at most once a
+  day (you can turn this off in General; nothing about you or your notes
+  is sent), and installs one only when you click it, after
+  checking its checksum.
+
+![Settings › Appearance](docs/screenshots/settings.png)
+
+![Settings › Shortcuts](docs/screenshots/settings-shortcuts.png)
 
 ![Dark theme](docs/screenshots/page-dark.png)
+
+| Moon haze | Ink | Reading |
+| --- | --- | --- |
+| ![Moon haze](docs/screenshots/theme-moon.png) | ![Ink](docs/screenshots/theme-ink.png) | ![Reading](docs/screenshots/theme-reading.png) |
+| ![Moon haze, dark](docs/screenshots/theme-moon-dark.png) | ![Ink, dark](docs/screenshots/theme-ink-dark.png) | ![Reading, dark](docs/screenshots/theme-reading-dark.png) |
 
 ## Your files
 
@@ -187,6 +227,16 @@ times to the terminal.
 | ⌘[ / ⌘] | Back / forward |
 | ⌘\ or `t l` | Show or hide the sidebar |
 | ⌘, | Settings |
+| ⌘/ | Keyboard shortcuts |
+| ⌘N | New page |
+| ⌘F / ⌥⌘F | Find / find and replace in the page |
+| ⇧⌘\ | Focus mode |
+| ⇧⌘T / ⇧⌘P | Typewriter mode / block focus |
+| ⌘= / ⌘− / ⌘0 | Bigger / smaller / actual text size |
+| ⌃⌘D | Toggle dark mode |
+| ⌘B / ⌘I / ⇧⌘X / ⌘E / ⇧⌘H | Bold / italic / strikethrough / code / highlight |
+| ⌘L | Link the selection as a page |
+| ⌥⌘0 – ⌥⌘3 | Turn into text, heading 1–3 |
 | `g j` | Journals |
 | `g p` / `g n` | The day before / after |
 | Enter | New block |
@@ -202,7 +252,7 @@ times to the terminal.
 | ⌘C / ⌘X / ⌘V | Copy, cut, paste chosen blocks as Markdown |
 | Delete | Delete chosen blocks |
 
-The same list is in the app: **More → Keyboard shortcuts**.
+Every key can be changed in **Settings › Shortcuts** (`⌘/`).
 
 ## Command line
 

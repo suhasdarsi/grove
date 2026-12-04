@@ -148,6 +148,13 @@ func TestReadmeShots(t *testing.T) {
 	})
 	shot("settings-general", false, []string{"On launch"}, func(h *harness) { h.a.openSettingsAt("General") })
 	shot("settings-library", false, []string{"Graph folder"}, func(h *harness) { h.a.openSettingsAt("Library") })
+	shot("find", false, []string{"Replace all"}, func(h *harness) {
+		h.a.navigate(place{p: h.a.g.find("Garden plan")})
+		h.tt.Frame()
+		h.key(ui.Cmd|ui.Alt, ui.KeyF)
+		h.tt.Frame()
+		h.tt.Type("bed")
+	})
 	for _, th := range themeSpecs[1:] {
 		for _, dark := range []bool{false, true} {
 			name := "theme-" + th.id + pick(dark, "-dark", "")

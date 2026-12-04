@@ -1,4 +1,4 @@
-<!-- commit: 796c70e -->
+<!-- commit: d0f3c3e -->
 # grove — fast native outliner (Logseq-compatible Markdown)
 
 ## Stack
@@ -23,7 +23,11 @@
   - `view.go`, `header.go`, `window.go`, `pane.go` — note, header/menu, sidebar, right sidebar.
   - `supertag*.go` — supertags: fields, directory, results table, definition, live queries (`#tag | Field = value`).
   - `daily.go`, `daily_outline.go` — Today carries open tasks due (or captured) today from other pages under `[[Action Item]]`, as projected rows; only that parent block is written.
-  - `settings.go` (General, Appearance, Updates), `updates.go`, `palette.go`, `complete.go`, `refs.go`, `store.go` (writer goroutine per page, backups to `logseq/bak`), `watch.go` (`scanGraph` off the UI thread).
+  - `commands.go` — the command table: every command's id, name, group, menu, default key, scope; drives keys, menu bar (`menubar.go`), palette and Settings › Shortcuts. `keymap.go` — key combos, user bindings, conflicts.
+  - `settings_view.go` — Settings as a full-window page (rail + cards: General, Appearance, Shortcuts, Library, About). `settings.go` — the settings file (load reports a corrupt file, never resets it).
+  - `themes.go` — built-in themes (Classic, Moon haze, Ink, Reading); `theme.go` palettes + type scale (`applyType`); `fonts.go` families; `useType` sets them per frame.
+  - `writing.go` — find/replace bar, focus mode, typewriter, block focus, text zoom.
+  - `updates.go`, `palette.go`, `complete.go`, `refs.go`, `store.go` (writer goroutine per page, backups to `logseq/bak`), `watch.go` (`scanGraph` off the UI thread).
   - Tests: `health_test.go` (leaks, heap, data loss), `speed_test.go` (alloc budgets), `bench_suite_test.go` (`BenchmarkSuite`, 1k/10k/100k blocks), `readme_shots_test.go` (README screenshots from `docs/demo`).
 - `e2e/` — real-window tests. `verify/` — black-box CLI checks (reviewer-owned).
 - `docs/daily-actions.md` — user doc for carried tasks in Today. `docs/demo/` — small demo graph; `docs/screenshots/` — README shots rendered from it.
@@ -31,11 +35,13 @@
 ## Entry points & data flow
 - `app/main.go` starts the UI; graph folder chosen on first launch (`GROVE_GRAPH` overrides).
 - Pages load into `graph` (index: refs, block ids, supertags); edits → core ops → debounced save of the changed lines.
-- Settings (theme, fonts, graph, updates) live in the user config dir `Grove/settings.json`; everything else is the Markdown.
+- Keys: `navKeys` → menu-bar picks + `windowKeys` (scopeWindow); block editing `onKey` and chosen blocks `selectionKeys` look up scopeEdit/scopeBlock commands.
+- Settings (theme, fonts, keys, graph, updates) live in the user config dir `Grove/settings.json`; everything else is the Markdown.
 
 ## Conventions & gotchas
 - SPEC.md, DESIGN.md, verify/ belong to the reviewer; commit locally, reviewer pushes.
 - Tests use a temp `GROVE_GRAPH` and temp `HOME`; never a real notes folder. With a temp `HOME`, keep `GOMODCACHE`/`GOCACHE` pointed at the real ones or Go refetches the toolchain.
+- Theme/type are package state set by `useType(a.prefs)` each frame; tests reset with `useType(settings{})`. Headless `Wheel` carries no modifiers: call `zoomWheel` directly.
 - Carried tasks are off in tests unless `dailyHarness` (or `startDailyFeature`) turns them on.
 - Typing benchmarks alternate x and Backspace (`typeOrErase`) so the text length does not grow with b.N. Headless frame times include MyGo's CPU rasterizer (a goroutine team), which the GPU window does not pay.
 - `GROVE_TIMING=1` prints first-frame times and, every 100 frames, p50/p95/max frame time to stderr; `TestTypingFrames2000` (e2e) reads them.
