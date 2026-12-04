@@ -6,28 +6,241 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
-- A new page invites writing ("Click to start writing") instead of showing
-  a lone bullet. Settings writes the graph folder under your home as `~/…`.
+## [0.12.0] - 2026-12-04
+
+Grove is a pure outliner again. Your notes are unchanged: everything an
+earlier version wrote is plain Markdown and still opens.
+
+### Added
+
+- **Themes.** Classic (the default), Moon haze, Ink and Reading, each light
+  and dark, with a live preview under the picker. Interface and note fonts
+  and sizes are separate settings, with animation on or off and a choice of
+  start page.
+- **Settings as a page.** Settings opens inside the window with General,
+  Appearance, Shortcuts, Library and About, and a back arrow to the note.
+- **Shortcuts.** A searchable list of every command (Cmd-/). Rebind or clear
+  a key; a conflict moves the key and says so. Restore the defaults at any
+  time.
+- **Menu bar.** File, Edit, Format, Block, View, Go, Window and Help. Menus,
+  keys, the Cmd-K palette and the Shortcuts page share one command table.
+  Cmd-K also lists and runs commands.
+- **Find and replace.** Cmd-F finds in the page; Opt-Cmd-F replaces, with a
+  regular-expression option. Replace all is one step of undo per page.
+- **Writing modes.** Focus mode, typewriter mode, block focus, and text zoom
+  (Cmd-=, Cmd-−, Cmd-0).
+- New commands: Toggle dark mode, Copy as Markdown, Turn into, bold, italic
+  and inline code.
+
+### Changed
+
 - Faster on large graphs: saving or undoing on a 100,000-block page takes
   under a fifth of the time, a 100,000-block graph opens about a third
-  sooner, and backlinks on a much-linked page build about three times
-  faster.
-- Fixed: undo history could grow without bound on a large page; a page
-  unreadable at launch could be overwritten once readable (its version is
-  now backed up first); a failed save is retried without another edit; the
-  view kept memory for deleted blocks; `grove rename` could overwrite an
-  existing page.
-- Browse, filter, and configure the graph’s supertags from a dedicated
-  Supertags entry next to Journals.
-- Open a supertag to see the blocks that use it and their field values.
-- Settings has three tabs: General, Appearance and Updates.
-- Today finds carried tasks without adding block ids to their pages.
+  sooner, backlinks on a much-linked page build about three times faster,
+  and typing no longer rescans the page for tags or spelling.
+- A new page invites writing instead of showing a lone bullet. Settings
+  writes the graph folder under your home as `~/…`.
+- A settings file that cannot be read is kept aside as
+  `settings.json.unreadable`, never silently reset.
+
+### Removed
+
+- **Agents.** `@agent`, Codex and Claude runs, the Board, catch-up on Today,
+  connected task sources (MCP) and changing Grove from inside Grove are
+  gone. Blocks they wrote stay in your notes as plain Markdown.
+- **Tables and pasted images** from 0.10.3 are not in this version. A
+  Markdown table or image link written by 0.10.3 or 0.11.0 stays in the
+  file and shows as text.
+
+### Fixed
+
+- Undo history could grow without bound on a large page.
+- A page unreadable at launch could be overwritten once readable; its
+  version is now backed up first.
+- A failed save is retried without another edit.
+- The view kept memory for deleted blocks, and the file watcher had a data
+  race.
+- `grove rename` could overwrite an existing page.
+
+## [0.11.0] - 2026-12-02
+
+### Added
+
+- **Agents that work on this Mac.** Each agent has a "Works on" level:
+  Notes only, One folder, or This Mac. At This Mac an agent runs commands
+  in your terminal, opens any file and uses the web, as you. `@agent` and
+  new Codex agents start at This Mac; agents you already made stay at
+  Notes only until you change them. The choice is kept per Mac.
+- **Agents read and write notes directly.** A running agent can search
+  notes, read pages and blocks, add and edit blocks, and create pages and
+  tasks. Each finished run says what it did and offers "Undo note changes".
+- **Live runs.** A run shows its current step, the time it has taken and
+  Stop. When an agent needs an answer it asks in the outline, shows as
+  "Waiting for you" on Today and the Board, and carries on once you answer.
+- **Change Grove from inside Grove.** Write `@grove …` on any page to
+  change Grove's own code. The change is saved, not published; say
+  "push to prod" to confirm, build and publish a new version.
+
+### Security
+
+- An agent at This Mac can change or delete any file your account can, and
+  it follows what it reads in notes, files and web pages. Undo covers note
+  changes only. Use Notes only or One folder for anything you don't trust.
+
+## [0.10.3] - 2026-12-01
+
+### Added
+
+- **Catch up on Today.** Today's journal opens with a short, collapsible
+  Catch up section above the outline: failed runs, work ready for review,
+  overdue and due-today tasks, then finished agent work, with a link to
+  the rest on the Board. The day's outline below is unchanged.
+- **Tables.** A Markdown table in a block draws as a quiet table. Click a
+  cell to edit the Markdown. Agent replies keep a table in one block, and
+  tables from older replies, saved a row per block, draw as one table.
+- **Paste images.** Pasting a screenshot, a copied image file or an image
+  path attaches the image under the block and sends it with an agent
+  request. WebP and GIF are accepted.
+- **Agent settings.** Every agent, including the built-in `@agent`, can
+  have its name, description, avatar (an emoji or an image) and reasoning
+  level changed. The built-in agent can also choose its model.
+
+### Changed
+
+- An agent asked to change Grove itself now says plainly that it cannot,
+  instead of asking for more material.
+- **New agent** is an outlined button.
+
+## [0.10.2] - 2026-12-01
+
+### Changed
+
+- The Board opens on **Needs you**, now a flat inbox: source, title with a
+  one-line preview, and the status on the right, failed runs first. The
+  four lanes stay under **All tasks** and are wider.
+- **New task** is a quiet outlined button with a one-line entry. Press
+  Enter to create, Escape to cancel.
+- The Board task pane has one close control and one visible action. Open
+  in outline, Open work note and Task settings are in its ··· menu.
+- Board statuses use one set of words everywhere: To do, Queued, Waiting,
+  Running, In progress, On hold, Ready for review, Run failed, Done,
+  Canceled.
+- Agent turns are quieter. The "To" and "Reply ·" labels are gone, a
+  finished turn shows no status row, and usage moved to a tooltip.
+- Completed objectives link to their work note without brackets, and work
+  notes no longer appear under All pages. They remain reachable from the
+  objective, the task pane and search.
+- Supertags can use six colours: teal, blue, purple, rose, amber and
+  slate. Existing teal tags are unchanged.
+
+### Fixed
+
+- Pressing Enter to send an agent mention no longer leaves an empty bullet
+  under the reply.
+- Board filters no longer run past the Board's edge while the task pane is
+  open.
+
+## [0.10.1] - 2026-12-01
+
+### Fixed
+
+- Board tasks open in the editable outline sidebar, including their linked
+  work notes, so you can continue agent conversations beside the Board.
+- New Board tasks are saved directly to Today’s journal.
+
+## [0.10.0] - 2026-12-01
+
+### Added
+
+- The Board shows outline tasks as cards grouped by status. Filter by page,
+  status, or agent. Select a card to view its outline and manage the task
+  in a side pane. **Needs you** is the first tab and surfaces agent results
+  ready for review and failed runs.
+- Attach images, documents, and other files by picker or drag-and-drop.
+  Ordinary Codex note runs receive image and document context. Coding
+  runs can also open read-only copies of selected files.
+- Named agents taking over an objective get its latest outline and
+  shared references, including the prior agent's finished reply.
+
+## [0.9.0] - 2026-12-01
+
+### Added
+
+- Agent mentions turn their parent block into a checkable objective.
+  Checking it off keeps a short outcome at the bottom of the source
+  outline and archives the branch in a linked work note. A new mention in
+  that note reopens the same objective.
+- Explicitly delegate completion for a linked checkout by naming a command
+  that must pass. Grove verifies the recorded command and exit status.
+
+### Changed
+
+- Agent requests and replies share an outline level, with distinct
+  **To** and **Reply** labels.
+
+## [0.8.0] - 2026-12-01
+
+### Added
+
+- Link a Grove page to a local Git checkout. A Codex mention can edit the
+  checkout and run headless checks. Send a follow-up beneath the result to
+  continue the thread, or use a separate outline item for a new feature.
+- Pick Teal in a Supertag definition to color that tag's chips. Default
+  restores the original color.
+
+### Changed
+
+- Coding results appear in a single attributed outline block. Successful
+  results replace the temporary status row.
+- Press Enter to send a typed agent mention. Send a saved or pasted mention
+  with Shift+Cmd+Enter or its row menu. Replies show the agent's @handle.
+
+## [0.7.1] - 2026-12-01
+
+### Fixed
+
+- Saved agent mentions have a **Run agent** action. It submits the selected
+  child block once and shows its status or explains why it cannot run.
+  Pasting a mention on its own leaves it idle.
+
+## [0.7.0] - 2026-12-01
+
+### Added
+
+- An Agents directory and editable agent notes with instructions, memory,
+  skills, and links to their threads. Start or continue work with an
+  `@agent-name` mention in a note, and review proposed edits before applying.
+- Three shared supertags with an Agent column. Live outline queries such as
+  `#memories | Agent = @editor` show the original blocks. Agents can
+  explicitly read another agent’s approved entries for one turn.
+- Live Codex model discovery, a Claude API option, and per-agent access to saved
+  read-only app operations.
+
+### Changed
+
+- Add agent entries with Enter, open a result from its bullet or source link,
+  and approve external entries from the outline. The Supertag table groups
+  definition and field controls around its title and columns.
+
+## [0.6.0] - 2026-12-01
+
+### Added
+
+- A searchable Supertags directory and a results table for each tag. Inline
+  chips open the same table. The table scrolls horizontally as needed.
+- A definition panel beside the results for setting field defaults. Add
+  fields from the table or definition, and edit each block’s field values
+  directly in the table with Undo support.
+- **Create new** opens a tagged block in Today with the current field
+  defaults. Existing blocks keep their values when defaults change.
 
 ## [0.5.0] - 2026-12-01
 
 ### Changed
 
-- Internal changes only.
+- Add MCP sources by URL, local command, or existing connection name.
+- Review source context with Codex and create editable action items with
+  a reason, preparation options, and questions for the user.
 
 ## [0.4.0] - 2026-12-01
 
@@ -39,13 +252,19 @@ All notable changes to Grove are recorded here. The format follows
 - **Daily actions.** Today gathers eligible open tasks under `[[Action Item]]`
   while keeping each task on its original page. Due dates drive carryover,
   and changing a carried checkbox edits the original task with Undo support.
-  See [Daily actions](docs/daily-actions.md).
+- **Connected task sources.** Settings discovers enabled MCP servers from
+  Codex. Check a JSON resource or read-only tool before connecting it to import
+  open tasks. Custom field mapping supports different response formats.
+- **Codex preparation.** Type `@agent` in a child block and press Enter to ask
+  Codex to prepare a draft. Replies and review questions appear under the
+  instruction. See [Daily actions with Codex](docs/daily-actions.md).
 
 ### Changed
 
-- **Settings** uses tabs with keyboard navigation, clearer selections,
+- **Settings** uses five tabs with keyboard navigation, clearer selections,
   and an explicit close button. `⌘,` opens Settings and `⌥⌘,` zooms out.
-- Existing `#` tags display as supertags.
+- Existing `#` tags display as supertags. Settings uses connected sources for
+  task imports in place of local JSON files.
 
 ## [0.3.1] - 2026-12-01
 
@@ -166,6 +385,9 @@ First public release.
   Org-mode files.
 - Reloading after an outside change waits until the window next draws.
 
+[0.7.1]: https://github.com/suhasdarsi/grove/releases/tag/v0.7.1
+[0.7.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.7.0
+[0.6.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.6.0
 [0.5.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.5.0
 [0.4.0]: https://github.com/suhasdarsi/grove/releases/tag/v0.4.0
 [0.3.1]: https://github.com/suhasdarsi/grove/releases/tag/v0.3.1
