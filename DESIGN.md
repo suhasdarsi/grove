@@ -439,6 +439,17 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
   and tags keep their colors, at the text's weight), 8 above and below, no border.
   At rest no `::` and no `[[ ]]` are shown; raw text only while the row is
   edited.
+- **Page supertags** (added 2026-12-05): directly under the title, the
+  page's tags as the same chips the outline uses, then its fields as the
+  page-property rows above (name in `text/tertiary`, value in
+  `text/primary`), each edited in place by the one field editor. A chip
+  keeps its words on one line. No raw `#[[ ]]` or `Name:` syntax at rest.
+- **Live query results** (`#tag | Field = value`): each result is read
+  once. A page is named by its title; a block by its text without the
+  queried tag, with its page beside it only when that adds something. The
+  tag is not repeated as a chip on every row. The tag's other fields sit in
+  columns under one heading row; a long title wraps inside its own column
+  and never runs under the next.
 - **References**: after the outline, under a 12px uppercase `text/secondary`
   label ("3 linked references") and a full-width `divider @ 40%` line. Each
   shows the source page's name in `link`, then the referring block in small

@@ -1,4 +1,4 @@
-<!-- commit: 2fbc28c -->
+<!-- commit: 1a5bf0f -->
 # grove — fast native outliner (Logseq-compatible Markdown)
 
 ## Stack

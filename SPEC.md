@@ -41,6 +41,19 @@ A graph is a folder a person can also open in Logseq, and the reverse:
   `collapsed:: true` folds a block; `id:: <uuid>` names it for `((uuid))`.
 - Lines before the first bullet (page properties, usually) are the page's
   first block, the "pre-block" (`"pre": true`, index 0).
+- **Supertags** (added 2026-12-05, owner request; the one way to classify).
+  A supertag is a tag whose page holds a block marked
+  `supertag-template:: true`, with one `Name: default` child per field.
+  A page carries its tags in its header, before the first bullet: a first
+  line of only tags (`#[[Blog Post]] #idea`), then one `Name: value` line
+  per field, then a blank line. A block carries a tag in its text and its
+  fields as `Name: value` children. A `Name: value` line is a field only
+  where a tag on that page or block defines the name; anywhere else it is
+  text. The header ends at its first line that is neither a tag line nor
+  such a field. `id`, `collapsed` and the template marker are bookkeeping:
+  never shown as fields, never settable. Older `key:: value` page
+  properties still read, as fields of the same name. Adding a tag that
+  defines a field X makes an existing header line `X: …` that field.
 - A page reference is `[[Name]]`, `#name` or `#[[two words]]`, also in a
   property's value; never inside `` `code` `` or a fenced block. Page names
   compare without regard to case; the name shown is the file's, or for a page
@@ -98,6 +111,13 @@ the operation runs. Offsets count Unicode code points.
 | `grove write <graph> <page> [<file>\|-]` | `{"page","file","created"?,"backup"?}`; replaces the page with the file's bytes or standard input's, creating it if new. `backup` is the `logseq/bak/…` copy of the version replaced, present only when the content changed; identical content writes nothing; if the backup fails nothing is written |
 | `grove append <graph> <page> <text…>` | `{"page","file","created"?}`; adds one top-level block at the end, creating the page if new. No other byte of the file changes, except that it ends with a newline |
 | `grove delete <graph> <page>` | `{"page","moved_to"}`; the file moves to `logseq/.recycle/` |
+| `grove tags <graph>` | `[{"name","fields":[{"name","value"}],"pages","blocks"}]`: every tag, its fields with their defaults, and how many pages and blocks have it |
+| `grove tagged <graph> <tag> [Field=value…]` | `[{"page","file","kind":"page"\|"block","text"?,"path"?,"fields":{name:value}}]`: what has the tag, narrowed by the filters; a filter matches only a field the tag defines |
+| `grove tag <graph> <page> <tag>` | `{"page","file","created"?,"backup"?,"became_fields"?}`; adds the tag to the page's header with the tag's fields. `became_fields` lists header lines that were text and are now the tag's fields |
+| `grove untag <graph> <page> <tag>` | `{"page","file","backup"?}`; an error if the page does not have the tag |
+| `grove set <graph> <page> <field> <value>` | `{"page","file","backup"?}`; sets a field a tag of the page defines, or an older property the page has; refuses any other name and bookkeeping |
+| `grove migrate-tags <graph>` | the plan, nothing written: `{"convert":[{"page","file","sha256","removed_block","tags","fields"}],"leave_alone":[{"page","file","block"?,"reason"}]}` |
+| `grove migrate-tags <graph> --apply <plan.json\|->` | `{"applied":true,"converted":[…+"backup"],"skipped":[{…,"reason"}],"failed":[{"page","file","error","backup"?}],"untouched":[…]}`, and a non-zero status if a page failed |
 | `grove help` | the agent guide as Markdown (not JSON) |
 | `grove stats <graph>` | `{"pages","blocks","links"}` |
 
@@ -106,6 +126,29 @@ name resolves, without regard to case, to an existing page, or for a new
 page to `pages/<name>.md` encoded as the app encodes it; a name can never
 reach outside the graph. When Grove has the page open with unsaved typing,
 the typing wins and the command's text is kept in `logseq/bak`.
+
+Rules for the commands that write (`write`, `append`, `rename`, `tag`,
+`untag`, `set`, `migrate-tags --apply`):
+
+- The page as it was is kept in `logseq/bak/<file without .md>/<time>.md`
+  first; if that copy cannot be made, nothing is written. Unchanged content
+  writes nothing and makes no copy.
+- A file is replaced only if it still holds the bytes the command read.
+- A page, or its backup folder, that resolves through a symbolic link to
+  somewhere outside the graph is refused.
+- `tag`, `untag` and `set` refuse an edit after which another header line
+  would read differently (text becoming a property, a field becoming text),
+  apart from the adoption `became_fields` reports.
+- `migrate-tags --apply` converts only pages the plan lists, only while the
+  file's sha256 is the plan's, and only if the conversion made again from
+  the file equals the plan's; anything else is `skipped`. It converts a
+  page whose first block repeats the page's title (case and repeated spaces
+  aside) and carries the tags; a page it cannot convert without changing
+  what other lines mean is left alone, with the reason. It stops at the
+  first failure and reports the rest as `untouched`. Running it again
+  changes nothing.
+- A command that takes flags (`where`, `migrate-tags`) refuses unknown
+  flags and `--`.
 
 `Block` is `{"content","properties":[[key,value]],"marker","priority",
 "collapsed","id","pre"?,"page_refs","block_refs","children"}`. `content` is
