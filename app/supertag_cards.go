@@ -1,6 +1,8 @@
 package main
 
 import (
+	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -9,13 +11,14 @@ import (
 	"grove/core"
 )
 
-// A tag's results as cards: each a note's title, a thin rule, a preview
-// of the note as the outline shows it (tasks with their boxes, children
-// bulleted, links and marks styled, headings as headings), fading at the
-// foot when there is more, then its fields that have values and its page
-// when it is a block. Every card is the same size, on a grid of equal
-// columns that reflows with the pane; group headings span it. Cards are
-// read-only: a click opens the note.
+// A tag's results as cards: each a note's title (body size, 600, two
+// lines at most), a quiet preview of what it says (its first blocks as
+// running text, a step smaller, in text/secondary: five lines at most,
+// one ellipsis at the end), and one line at the foot of its state: the
+// choices as chips, a date, then other fields as room allows, "+N" for
+// the rest, the page for a block at the right. Every card is the same
+// size, on a grid of equal columns that reflows with the pane; group
+// headings span it. Cards are read-only: a click opens the note.
 //
 // The grid is a list of lines, each a group's heading or a row of up to
 // cols cards, so only the lines in view are built.
@@ -23,24 +26,51 @@ import (
 // controlLabelW is the widest a Sort or Group control's label gets.
 const controlLabelW = 180
 
+// cardRule draws a rule under the title (tried; the calmer card has none).
+var cardRule = false
+
 const (
-	cardMinW      = 220 // a card is never narrower; the columns share what is left
-	cardGap       = 12
-	cardFieldRows = 2 // lines of fields a card shows; the rest are counted ("+N")
-	cardFieldGap  = 6
-	cardPad       = 12
-	cardHeadH     = 40
-	cardsPadX     = 2  // the grid's inset: card rims stay inside the clip
-	cardsBarW     = 10 // room at the right for the scroll bar
-	cardTitleN    = 2
-	cardPreviewN  = 8 // preview lines read: more than a card shows, so it fades
-	cardIndent    = 16
+	cardMinW     = 220 // a card is never narrower; the columns share what is left
+	cardGap      = 12
+	cardPad      = 16
+	cardTitleGap = 8  // between the title and the preview
+	cardFootGap  = 12 // at least, above the foot
+	cardFieldGap = 8
+	cardHeadH    = 40
+	cardsPadX    = 2  // the grid's inset: card rims stay inside the clip
+	cardsBarW    = 10 // room at the right for the scroll bar
+	cardTitleN   = 2
+	cardPreviewN = 5   // preview lines a card shows
+	cardBlocksN  = 8   // blocks read for them: more than five lines' worth
+	cardTextMax  = 600 // bytes of a block read: more than five lines hold
+	cardIndent   = 12  // a child's one small step in
 )
 
-// cardH is every card's height: two title lines, the rule, six preview
-// lines, the fields and the page, in the type scale drawn.
+// The card's type: the title at the body size, 600; the preview a step
+// smaller than the body, on a comfortable line; the foot in the UI size.
+func cardTitleSt() textStyle { return tsBody.w(600) }
+
+func cardTextSt() textStyle {
+	st := tsBody
+	st.size = tsBody.size - 2
+	st.line = float32(int(st.size*1.5 + 0.5))
+	st.weight = 400
+	return st
+}
+
+func cardFootSt() textStyle { return tsUI }
+
+// cardFootH is the foot's height: a chip's line.
+func cardFootH() float32 { return cardFootSt().line + 2 }
+
+// cardH is every card's height: two title lines, five preview lines and
+// the foot, in the type scale drawn, and the rim.
 func cardH() float32 {
-	return 2*cardPad + cardTitleN*tsH2.line + 2*6 + 1 + 6*tsUI.line + 6 + 2*tsCaption.line
+	h := 2 + 2*cardPad + cardTitleN*cardTitleSt().line + cardTitleGap + cardPreviewN*cardTextSt().line + cardFootGap + cardFootH()
+	if cardRule {
+		h += 1 + cardTitleGap
+	}
+	return h
 }
 
 // cardLine is one line of the grid: group k's heading (n == 0), or the
@@ -151,65 +181,32 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supertagField, inner float32) {
 	th := a.th
 	title := a.resultTitle(tag, e)
-	r := ui.Column(c.Key("card")).Grow(1).Height(cardH()).Padding(cardPad).Gap(6).Radius(8).Border(1, th.divider).
+	r := ui.Column(c.Key("card")).Grow(1).Height(cardH()).Padding(cardPad).Radius(8).Border(1, th.divider).
 		Background(th.surface).Clip().Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Open " + title)
-	if r.Hovered() {
-		r.Background(th.hover)
+	if r.Hovered() { // a slightly stronger rim, nothing else
+		r.BorderColor(th.divider.Mix(th.text3, 0.45))
 	}
 	r.Children(func() {
+		tst := cardTitleSt()
 		ui.Row(c.Key("head")).Gap(6).AlignItems(ui.Start).Shrink(0).Children(func() {
 			if !e.b.Pre {
 				if m := marker(e.b.Content); m != "" { // drawn, not a control: cards are read-only
-					lh := tsH2.line
+					lh := tst.line
 					ui.Box(c.Key("task")).Size(taskBox+4, lh).Shrink(0).Label(m).
 						Draw(func(p *ui.Painter, rc ui.Rect) { drawTaskBox(p, rc, lh, m, th) })
 				}
 			}
-			tsH2.on(ui.Text(c.Key("title"), pick(title == "", "Untitled", title))).TextColor(pick(title == "", th.text3, th.text)).
+			tst.on(ui.Text(c.Key("title"), pick(title == "", "Untitled", title))).TextColor(pick(title == "", th.text3, th.text)).
 				MaxLines(cardTitleN).Grow(1).Shrink(1).MinWidth(0)
 		})
-		ui.Box(c.Key("rule")).Height(1).Shrink(0).Background(th.divider)
-		lines := a.cardPreviewLines(tag, e)
-		body := ui.Column(c.Key("preview")).Grow(1).Shrink(1).MinHeight(0).Clip().Gap(2)
-		if h := body.Bounds().H; h > 0 && len(lines) > 0 { // the last line fades out, when there is more
-			black := ui.RGB(0, 0, 0)
-			from := max(0, 1-tsUI.line/h)
-			body.MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{{Color: black, At: 0}, {Color: black, At: from}, {Color: ui.Transparent, At: 1}}})
+		if cardRule {
+			ui.Box(c.Key("rule")).Height(1).Shrink(0).Margin(cardTitleGap, 0, 0, 0).Background(th.divider)
 		}
-		body.Children(func() {
-			for i, l := range lines {
-				a.previewLine(c.Key("line "+itoa(i)), l)
-			}
+		ui.Column(c.Key("preview")).Grow(1).Shrink(1).MinHeight(0).Clip().Padding(cardTitleGap, 0, 0, 0).Children(func() {
+			a.cardPreviewText(c, a.cardPreviewBlocks(tag, e), inner)
 		})
-		ui.Column(c.Key("foot")).Gap(4).Shrink(0).Children(func() {
-			var parts []cardFieldParts
-			for _, f := range fields {
-				if fp, ok := a.cardFieldParts(tag, e, f.name); ok {
-					parts = append(parts, fp)
-				}
-			}
-			lines := a.cardFieldsFit(c, parts, inner)
-			shown := 0
-			for _, l := range lines {
-				shown += l
-			}
-			from := 0
-			for k, n := range lines { // each line as packed: none left to the layout to wrap
-				last := k == len(lines)-1
-				ui.Row(c.Key("fields " + itoa(k))).Gap(cardFieldGap).AlignItems(ui.Center).MinWidth(0).Children(func() {
-					for _, fp := range parts[from : from+n] {
-						a.cardField(c, fp)
-					}
-					if more := len(parts) - shown; last && more > 0 { // the rest, counted: open the note for them
-						tsCaption.on(ui.Text(c.Key("more fields"), "+"+itoa(more))).TextColor(th.text3).SingleLine().Shrink(0).
-							Label(plural(more, "more field"))
-					}
-				})
-				from += n
-			}
-			if !e.b.Pre { // a block: the page it is on
-				tsCaption.on(ui.Text(c.Key("page"), e.p.name)).TextColor(th.text3).SingleLine().MinWidth(0)
-			}
+		ui.Row(c.Key("foot")).Height(cardFootH()).Shrink(0).Margin(cardFootGap, 0, 0, 0).Gap(cardFieldGap).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			a.cardFoot(c, tag, e, fields, inner)
 		})
 	})
 	if r.Clicked() || r.Shortcut(0, ui.KeyEnter) {
@@ -223,96 +220,145 @@ func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supert
 	}
 }
 
-// previewLine is one line of a card's preview: indented one level at
-// most, a task's box (drawn, inert), a child's bullet or number, then
-// the text as the outline shows it at rest, links without brackets; a
-// heading in its weight.
-type previewLine struct {
+// previewBlock is one block of a card's preview, as plain running text:
+// a task's marker (its box drawn, inert), a child's bullet or number one
+// small step in, and the words as they read, without Markdown: links
+// their text, a URL its host, code and emphasis as plain text, a heading
+// as a line of text.
+type previewBlock struct {
 	depth int    // 0 or 1
 	mark  string // a task's marker
 	num   int    // a numbered child's number; 0 a bullet (depth 1)
-	head  bool   // a heading
-	text  string // the Markdown shown, without a heading's #s
+	head  bool   // a heading: a little weight, the same size
+	text  string
 }
 
-func (a *app) previewLine(c *ui.Context, l previewLine) {
+// cardPreviewText draws the preview: each block from a new line, wrapping
+// to the card's width w, at most cardPreviewN lines in all, the last
+// shown ending in one ellipsis when there is more.
+func (a *app) cardPreviewText(c *ui.Context, blocks []previewBlock, w float32) {
 	th := a.th
-	lh := tsUI.line
-	st := tsUI
-	if l.head {
-		st = tsUI.w(700)
-		st.size++
-	}
-	ui.Row(c).Gap(6).AlignItems(ui.Start).Padding(0, 0, 0, float32(l.depth)*cardIndent).MinWidth(0).Shrink(0).Children(func() {
+	st := cardTextSt()
+	left := cardPreviewN
+	for i, b := range blocks {
+		if left == 0 {
+			break
+		}
+		lead := float32(b.depth) * cardIndent
+		var markW float32
 		switch {
-		case l.depth > 0 && l.num > 0:
-			tsUI.on(ui.Text(c.Key("num"), itoa(l.num)+".")).TextColor(th.text2).SingleLine().Shrink(0)
-		case l.depth > 0:
-			ui.Box(c.Key("bullet")).Size(6, lh).Shrink(0).Draw(func(p *ui.Painter, rc ui.Rect) {
-				p.Fill(ui.Rect{X: rc.X + 1, Y: rc.Y + lh/2 - 2, W: 4, H: 4}, th.text3, 2)
-			})
+		case b.mark != "":
+			markW = taskBox + 6
+		case b.depth > 0 && b.num > 0:
+			markW = a.textW(c, itoa(b.num)+".", st) + 6
+		case b.depth > 0:
+			markW = 6 + 6
 		}
-		if l.mark != "" {
-			ui.Box(c.Key("task")).Size(taskBox, lh).Shrink(0).Label(l.mark).
-				Draw(func(p *ui.Painter, rc ui.Rect) { drawTaskBox(p, rc, lh, l.mark, th) })
+		text := b.text
+		n := a.linesOf(c, text, st, w-lead-markW)
+		more := i < len(blocks)-1
+		shown := min(n, left)
+		if more && n >= left { // the last that shows, with more after it: one ellipsis, at its end
+			text = strings.TrimRight(text, ".,;:… ") + "…"
 		}
-		runs := propRuns(l.text, th, a.g.resolve, a.g.supertagName)
-		st.on(ui.RichText(c.Key("text"), spansOf(runs)...)).TextColor(th.text).MaxLines(2).Grow(1).Shrink(1).MinWidth(0)
-	})
+		left -= shown
+		ui.Row(c.Key("block "+itoa(i))).Gap(6).AlignItems(ui.Start).Padding(0, 0, 0, lead).MinWidth(0).Shrink(0).Children(func() {
+			switch {
+			case b.mark != "":
+				lh := st.line
+				ui.Box(c.Key("task")).Size(taskBox, lh).Shrink(0).Label(b.mark).
+					Draw(func(p *ui.Painter, rc ui.Rect) { drawTaskBox(p, rc, lh, b.mark, th) })
+			case b.depth > 0 && b.num > 0:
+				st.on(ui.Text(c.Key("num"), itoa(b.num)+".")).TextColor(th.text3).SingleLine().Shrink(0)
+			case b.depth > 0:
+				lh := st.line
+				ui.Box(c.Key("bullet")).Size(6, lh).Shrink(0).Draw(func(p *ui.Painter, rc ui.Rect) {
+					p.Fill(ui.Rect{X: rc.X + 1, Y: rc.Y + lh/2 - 2, W: 4, H: 4}, th.text3, 2)
+				})
+			}
+			bst := st
+			if b.head {
+				bst = st.w(500)
+			}
+			bst.on(ui.Text(c.Key("text"), text)).TextColor(th.text2).MaxLines(shown).Grow(1).Shrink(1).MinWidth(0)
+		})
+	}
 }
 
-// cardPreviewLines are a result's first lines as a card shows them: a
-// page's blocks after its header; a block's own further lines, then its
+// linesOf is how many lines text takes in style st at width w, kept per
+// text until the type or the width changes.
+func (a *app) linesOf(c *ui.Context, text string, st textStyle, w float32) int {
+	key := measureKey{text, st, w}
+	if n, ok := a.lineNs[key]; ok {
+		return n
+	}
+	if a.lineNs == nil || len(a.lineNs) > 4096 {
+		a.lineNs = map[measureKey]int{}
+	}
+	sp := spanIn(text, st)
+	_, one := c.MeasureText(0, spanIn("x", st))
+	_, h := c.MeasureText(max(w, 1), sp)
+	n := 1
+	if one > 0 {
+		n = max(1, int(h/one+0.5))
+	}
+	a.lineNs[key] = n
+	return n
+}
+
+// spanIn is text as a span of style st, as st.on draws it.
+func spanIn(text string, st textStyle) ui.Span {
+	return ui.Span{Text: text, Size: st.size, Weight: wt(st.weight), Font: faceName(st.face), Features: typeFeatures,
+		LetterSpacing: st.track * st.size}
+}
+
+type measureKey struct {
+	text string
+	st   textStyle
+	w    float32
+}
+
+// cardPreviewBlocks are a result's first blocks as its card reads them:
+// a page's blocks after its header; a block's own further lines, then its
 // children but the fields its tags define (its own field lines only);
-// queries and definitions left out. Work stops at cardPreviewN lines:
+// queries and definitions left out. Work stops at cardBlocksN blocks:
 // nothing past them is read. Kept until the next edit.
-func (a *app) cardPreviewLines(tag string, e taggedBlock) []previewLine {
+func (a *app) cardPreviewBlocks(tag string, e taggedBlock) []previewBlock {
 	if a.cardPrevAt != [2]int{a.edits, a.g.gen} || a.cardPrev == nil || len(a.cardPrev) > 4096 {
-		a.cardPrev, a.cardPrevAt = map[*core.Block][]previewLine{}, [2]int{a.edits, a.g.gen}
+		a.cardPrev, a.cardPrevAt = map[*core.Block][]previewBlock{}, [2]int{a.edits, a.g.gen}
 	}
 	if l, ok := a.cardPrev[e.b]; ok {
 		return l
 	}
-	var lines []previewLine
-	cut := func(l string) string {
-		l = strings.TrimSpace(l)
-		if len(l) > cardLineMax { // more than a card shows: cut at a rune
-			n := cardLineMax
-			for n > 0 && !utf8.RuneStart(l[n]) {
-				n--
+	var out []previewBlock
+	add := func(l previewBlock, lines string) {
+		var words []string
+		for _, line := range strings.Split(lines, "\n") {
+			if t := a.cardPlain(line); t != "" {
+				words = append(words, t)
 			}
-			l = l[:n]
 		}
-		return l
-	}
-	addText := func(text string, depth int) {
-		for text != "" && len(lines) < cardPreviewN {
-			var l string
-			l, text, _ = strings.Cut(text, "\n")
-			if l = cut(l); l != "" {
-				lines = append(lines, previewLine{depth: depth, text: l})
-			}
+		l.text = cutText(strings.Join(words, " "), cardTextMax)
+		if l.text != "" || l.mark != "" {
+			out = append(out, l)
 		}
 	}
 	addBlock := func(b *core.Block, depth, num int) {
-		first, more, _ := strings.Cut(b.Content, "\n")
-		more = strings.Replace(more, orderListLine, "", 1)
-		l := previewLine{depth: depth, num: num, mark: marker(first)}
+		text := strings.Replace(b.Content, orderListLine, "", 1)
+		first, _, _ := strings.Cut(text, "\n")
+		l := previewBlock{depth: depth, num: num, mark: marker(first)}
 		if lv, from, to := headingAt(first); lv > 0 {
-			first, l.head = first[:from]+first[to:], true
+			text, l.head = text[:from]+text[to:], true
 		}
-		l.text = cut(first)
-		if l.text != "" || l.mark != "" {
-			lines = append(lines, l)
-		}
-		addText(more, depth)
+		add(l, text)
 	}
 	var blocks []*core.Block
 	if e.b.Pre {
 		blocks = e.p.doc.Blocks
 	} else {
-		_, more, _ := strings.Cut(e.b.Content, "\n")
-		addText(more, 0)
+		if _, more, _ := strings.Cut(e.b.Content, "\n"); more != "" {
+			add(previewBlock{}, more)
+		}
 		blocks = e.b.Children
 	}
 	tags := core.BlockTags(e.b)
@@ -332,14 +378,14 @@ func (a *app) cardPreviewLines(tag string, e taggedBlock) []previewLine {
 	walk = func(bs []*core.Block, depth int) {
 		n := 0
 		for _, b := range bs {
-			if len(lines) >= cardPreviewN {
+			if len(out) >= cardBlocksN {
 				return
 			}
 			if b.Pre || core.IsTemplate(b) {
 				continue
 			}
 			if depth == 0 && !e.b.Pre && field(b) {
-				continue // a field: shown below, not as text
+				continue // a field: shown at the foot, not as text
 			}
 			if _, query := parseSupertagQuery(b.Content); query {
 				continue
@@ -356,8 +402,49 @@ func (a *app) cardPreviewLines(tag string, e taggedBlock) []previewLine {
 		}
 	}
 	walk(blocks, 0)
-	a.cardPrev[e.b] = lines
-	return lines
+	a.cardPrev[e.b] = out
+	return out
+}
+
+// cardPlain is a line of a note as a card reads it: as the outline shows
+// it at rest (no [[ ]], **, backticks, task marker), then a Markdown link
+// as its text and a bare URL as its host.
+func (a *app) cardPlain(line string) string {
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return ""
+	}
+	if len(line) > cardTextMax { // more than a card shows: cut at a rune
+		line = cutText(line, cardTextMax)
+	}
+	t := plainRuns(propRuns(line, a.th, a.g.resolve, a.g.supertagName))
+	t = mdLink.ReplaceAllString(t, "$1")
+	t = bareURL.ReplaceAllStringFunc(t, urlHost)
+	return strings.Join(strings.Fields(t), " ")
+}
+
+var (
+	mdLink  = regexp.MustCompile(`!?\[([^\]\n]*)\]\([^)\s]*\)`)
+	bareURL = regexp.MustCompile(`\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s)\]]+`)
+)
+
+// urlHost is a URL as a card shows it: its host, without "www.".
+func urlHost(u string) string {
+	_, rest, _ := strings.Cut(u, "://")
+	host, _, _ := strings.Cut(rest, "/")
+	host, _, _ = strings.Cut(host, "?")
+	return strings.TrimPrefix(host, "www.")
+}
+
+// cutText is s cut to at most n bytes, at a rune.
+func cutText(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // orderListLine marks a numbered block, as Logseq writes it: a line of
@@ -374,25 +461,25 @@ func numbered(b *core.Block) bool {
 	return false
 }
 
-// cardPreview is a card's preview as plain text, a line each: what the
+// cardPreview is a card's preview as plain text, a block a line: what the
 // filter matches.
 func (a *app) cardPreview(tag string, e taggedBlock) string {
 	var out []string
-	for _, l := range a.cardPreviewLines(tag, e) {
-		if t := strings.TrimSpace(plainRuns(propRuns(l.text, a.th, a.g.resolve, a.g.supertagName))); t != "" {
-			out = append(out, t)
+	for _, b := range a.cardPreviewBlocks(tag, e) {
+		if b.text != "" {
+			out = append(out, b.text)
 		}
 	}
 	return strings.Join(out, "\n")
 }
 
-// cardFieldParts is how a card shows a field: a choice's option alone, a
-// checkbox's box and name, else the name and the value as the outline
-// shows it. Not shown: an empty value.
+// cardFieldParts is how a card's foot shows a field: a choice's option
+// alone, as a chip; a date alone; a ticked checkbox as its name with a
+// tick; else the name and the value. Not shown: an empty value, an
+// unticked box.
 type cardFieldParts struct {
 	name, value, label string
-	kind               byte // 'c' choice, 'x' checkbox, 0 a name and value
-	yes                bool // a checkbox's tick
+	kind               byte // 'c' choice, 'd' date, 'x' ticked checkbox, 0 a name and value
 }
 
 func (a *app) cardFieldParts(tag string, e taggedBlock, name string) (cardFieldParts, bool) {
@@ -406,66 +493,140 @@ func (a *app) cardFieldParts(tag string, e taggedBlock, name string) (cardFieldP
 	case fits && def.TypeOf() == core.TypeChoice:
 		return cardFieldParts{name: name, value: fit, label: name + ": " + fit, kind: 'c'}, true
 	case fits && def.TypeOf() == core.TypeCheckbox:
-		return cardFieldParts{name: name, value: fit, label: name + ": " + fit, kind: 'x', yes: fit == core.CheckboxYes}, true
-	}
-	shown := value
-	if def.TypeOf() == core.TypeDate {
+		return cardFieldParts{name: name, value: fit, label: name + ": " + fit, kind: 'x'}, fit == core.CheckboxYes
+	case def.TypeOf() == core.TypeDate:
 		if day, ok := core.DateOf(value, a.g.dateFmt); ok {
-			shown = a.g.dayName(day)
+			shown := a.g.dayName(day)
+			return cardFieldParts{name: name, value: shown, label: name + ": " + shown, kind: 'd'}, true
 		}
-	} else {
-		shown = plainRuns(a.cellRuns(def, value))
 	}
+	shown := plainRuns(a.cellRuns(def, value))
 	return cardFieldParts{name: name, value: shown, label: name + ": " + shown}, true
+}
+
+// footOrder is where a field goes on the foot: choices, then dates, then
+// ticked boxes, then the rest.
+func footOrder(f cardFieldParts) int {
+	switch f.kind {
+	case 'c':
+		return 0
+	case 'd':
+		return 1
+	case 'x':
+		return 2
+	}
+	return 3
+}
+
+// cardFoot is the card's one line of state: its fields in footOrder as
+// many as fit whole in w, "+N" for the rest, then the page for a block,
+// at the right, if it fits whole. Nothing is cut.
+func (a *app) cardFoot(c *ui.Context, tag string, e taggedBlock, fields []supertagField, w float32) {
+	th := a.th
+	st := cardFootSt()
+	var parts []cardFieldParts
+	for _, f := range fields {
+		if fp, ok := a.cardFieldParts(tag, e, f.name); ok {
+			parts = append(parts, fp)
+		}
+	}
+	slices.SortStableFunc(parts, func(x, y cardFieldParts) int { return footOrder(x) - footOrder(y) })
+	shown := a.footFit(c, parts, w)
+	x := float32(0)
+	for _, k := range shown {
+		x += pick[float32](x > 0, cardFieldGap, 0) + a.fieldW(c, parts[k])
+		a.cardField(c, parts[k])
+	}
+	if more := len(parts) - len(shown); more > 0 { // the rest, counted: open the note for them
+		x += pick[float32](x > 0, cardFieldGap, 0) + a.textW(c, "+"+itoa(more), st)
+		st.on(ui.Text(c.Key("more fields"), "+"+itoa(more))).TextColor(th.text3).SingleLine().Shrink(0).
+			Label(plural(more, "more field"))
+	}
+	ui.Box(c.Key("foot gap")).Grow(1).MinWidth(0)
+	if !e.b.Pre { // a block: the page it is on, whole or not at all
+		if pw := a.textW(c, e.p.name, st); x+pick[float32](x > 0, 2*cardFieldGap, 0)+pw <= w {
+			st.on(ui.Text(c.Key("page"), e.p.name)).TextColor(th.text3).SingleLine().Shrink(0)
+		}
+	}
+}
+
+// footFit picks the fields shown on the foot: in order, each that fits
+// whole in what is left of w (one that does not is skipped and counted),
+// leaving room for the count of those not shown.
+func (a *app) footFit(c *ui.Context, parts []cardFieldParts, w float32) []int {
+	fit := func(room float32) ([]int, float32) {
+		var shown []int
+		x := float32(0)
+		for k, f := range parts {
+			if fw := a.fieldW(c, f) + pick[float32](x > 0, cardFieldGap, 0); x+fw <= room {
+				shown = append(shown, k)
+				x += fw
+			}
+		}
+		return shown, x
+	}
+	shown, x := fit(w)
+	for range 3 { // room for the count: fit again in less (its digits may grow)
+		if len(shown) == len(parts) {
+			break
+		}
+		count := a.textW(c, "+"+itoa(len(parts)-len(shown)), cardFootSt()) + pick[float32](x > 0, cardFieldGap, 0)
+		if x+count <= w {
+			break
+		}
+		shown, x = fit(w - count - cardFieldGap)
+	}
+	return shown
 }
 
 func (a *app) cardField(c *ui.Context, f cardFieldParts) {
 	th := a.th
+	st := cardFootSt()
 	k := c.Key("field " + f.name)
 	switch f.kind {
 	case 'c':
-		tsCaption.on(ui.Text(k, f.value)).TextColor(th.text2).Background(th.hover).Radius(5).Padding(1, 6).SingleLine().Shrink(1).MinWidth(0).
+		st.w(500).on(ui.Text(k, f.value)).TextColor(th.text2).Background(th.hover).Radius(5).Padding(1, 6).SingleLine().Shrink(0).
 			Label(f.label)
+	case 'd':
+		st.on(ui.Text(k, f.value)).TextColor(th.text3).SingleLine().Shrink(0).Label(f.label)
 	case 'x':
-		ui.Row(k).Gap(3).AlignItems(ui.Center).Shrink(1).MinWidth(0).Label(f.label).Children(func() {
-			ui.Icon(c, icon(pick(f.yes, "square-check-big", "square"))).Size(12, 12).Shrink(0).TextColor(th.text2)
-			tsCaption.on(ui.Text(c, f.name)).TextColor(th.text2).SingleLine().Shrink(1).MinWidth(0)
+		ui.Row(k).Gap(3).AlignItems(ui.Center).Shrink(0).Label(f.label).Children(func() {
+			ui.Icon(c, icon("check")).Size(12, 12).Shrink(0).TextColor(th.text2)
+			st.on(ui.Text(c, f.name)).TextColor(th.text2).SingleLine().Shrink(0)
 		})
 	default:
-		ui.Row(k).Gap(4).AlignItems(ui.Center).Shrink(1).MinWidth(0).Label(f.label).Children(func() {
-			tsCaption.on(ui.Text(c, f.name)).TextColor(th.text3).SingleLine().Shrink(0)
-			tsCaption.on(ui.Text(c, f.value)).TextColor(th.text2).SingleLine().Shrink(1).MinWidth(0)
+		ui.Row(k).Gap(4).AlignItems(ui.Center).Shrink(0).Label(f.label).Children(func() {
+			st.on(ui.Text(c, f.name)).TextColor(th.text3).SingleLine().Shrink(0)
+			st.on(ui.Text(c, f.value)).TextColor(th.text2).SingleLine().Shrink(0)
 		})
 	}
 }
 
-// fieldW is the width a card's field takes, as cardField draws it.
+// fieldW is the width a field takes on the foot, as cardField draws it.
 func (a *app) fieldW(c *ui.Context, f cardFieldParts) float32 {
+	st := cardFootSt()
 	switch f.kind {
 	case 'c':
-		return a.captionW(c, f.value) + 12
+		return a.textW(c, f.value, st.w(500)) + 12
+	case 'd':
+		return a.textW(c, f.value, st)
 	case 'x':
-		return 12 + 3 + a.captionW(c, f.name)
+		return 12 + 3 + a.textW(c, f.name, st)
 	}
-	return a.captionW(c, f.name) + 4 + a.captionW(c, f.value)
+	return a.textW(c, f.name, st) + 4 + a.textW(c, f.value, st)
 }
 
-// captionW is text's width in the caption style, kept per text until the
-// type changes.
-func (a *app) captionW(c *ui.Context, text string) float32 {
-	key := captionKey{text, tsCaption}
+// textW is text's width in style st, kept per text until the type
+// changes.
+func (a *app) textW(c *ui.Context, text string, st textStyle) float32 {
+	key := captionKey{text, st}
 	if w, ok := a.captionWs[key]; ok {
 		return w
 	}
 	if a.captionWs == nil || len(a.captionWs) > 4096 {
 		a.captionWs = map[captionKey]float32{}
 	}
-	sp := ui.Span{Text: text, Size: tsCaption.size, Weight: wt(tsCaption.weight)}
-	if tsCaption.face != faceUI {
-		sp.Font = faceName(tsCaption.face)
-	}
-	w, _ := c.MeasureText(0, sp)
-	w += tsCaption.track * tsCaption.size * float32(utf8.RuneCountInString(text))
+	w, _ := c.MeasureText(0, spanIn(text, st))
 	a.captionWs[key] = w
 	return w
 }
@@ -474,58 +635,6 @@ type captionKey struct {
 	text string
 	st   textStyle
 }
-
-// cardFieldsFit packs fields into the lines a card shows: as many, in
-// order, as fill cardFieldRows lines of width w, with the count of the
-// rest ("+N") at the end of the last; a field wider than a line takes a
-// line, cut. It returns how many go on each line (one line, maybe of
-// none, for the count alone).
-func (a *app) cardFieldsFit(c *ui.Context, fields []cardFieldParts, w float32) []int {
-	if len(fields) == 0 {
-		return nil
-	}
-	type end struct {
-		line int
-		x    float32
-	}
-	var ends []end // after each field placed: its line and the x it ends at
-	line, x := 0, float32(0)
-	for _, f := range fields {
-		fw := min(a.fieldW(c, f), w)
-		if x > 0 && x+cardFieldGap+fw > w {
-			line, x = line+1, 0
-		}
-		if line >= cardFieldRows {
-			break
-		}
-		x += pick[float32](x > 0, cardFieldGap, 0) + fw
-		ends = append(ends, end{line, x})
-	}
-	n := len(ends)
-	if n < len(fields) { // the count goes after the last shown: fields give way to it from the end
-		for ; n > 0; n-- {
-			more := a.captionW(c, "+"+itoa(len(fields)-n))
-			if e := ends[n-1]; e.x+cardFieldGap+more <= w || e.line < cardFieldRows-1 {
-				break
-			}
-		}
-	}
-	lines := []int{0}
-	for _, e := range ends[:n] {
-		for len(lines) <= e.line {
-			lines = append(lines, 0)
-		}
-		lines[e.line]++
-	}
-	if n < len(fields) && n > 0 && ends[n-1].x+cardFieldGap+a.captionW(c, "+"+itoa(len(fields)-n)) > w {
-		lines = append(lines, 0) // the count on a line of its own
-	}
-	return lines
-}
-
-// cardLineMax is how much of a line a card reads: more than three lines
-// of its width hold.
-const cardLineMax = 240
 
 // cardLineOf is the grid line showing result i.
 func cardLineOf(lines []cardLine, arr *arrangement, i int) int {

@@ -179,6 +179,9 @@ func TestValuesThatDontFitAreShownAndKept(t *testing.T) {
 		t.Error("a choice in another case and with spaces fits")
 	}
 	h.openTagTable("Blog Post")
+	h.shown("soon") // on its card's one-line foot; the rest in the list
+	h.a.setTagView("Blog Post", tableView{})
+	h.tt.Frame()
 	h.shown("many", "maybe", "soon")
 	h.flushAll()
 	if h.fileOf("pages/Beta.md") != beta {

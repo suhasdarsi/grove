@@ -94,9 +94,10 @@ func TestCardsByDefaultAndASavedListKept(t *testing.T) {
 	}
 }
 
-// A card's preview reads as the outline: a heading as a heading, tasks
-// with their boxes (drawn, not controls), links without brackets, bold
-// styled, children bulleted or numbered one level in.
+// A card's preview reads as plain running text: a heading as a line of
+// text, tasks with their boxes (drawn, not controls), links without
+// brackets, bold as plain, children one small step in with a bullet or
+// their number.
 func TestCardPreviewShowsTheNotesMarks(t *testing.T) {
 	h := previewHarness(t, 1300)
 	var e taggedBlock
@@ -105,23 +106,23 @@ func TestCardPreviewShowsTheNotesMarks(t *testing.T) {
 			e = r
 		}
 	}
-	lines := h.a.cardPreviewLines("Blog Post", e)
-	want := []previewLine{
+	blocks := h.a.cardPreviewBlocks("Blog Post", e)
+	want := []previewBlock{
 		{head: true, text: "Plan"},
-		{mark: "TODO", text: "TODO Call [[Sam]] about the **venue**"},
-		{mark: "DONE", text: "DONE Book the room"},
+		{mark: "TODO", text: "Call Sam about the venue"},
+		{mark: "DONE", text: "Book the room"},
 		{text: "Steps"},
 		{depth: 1, text: "Draft the invite"},
 		{depth: 1, text: "Send it"},
 		{text: "Order"},
 		{depth: 1, num: 1, text: "First"},
 	}
-	if len(lines) != cardPreviewN {
-		t.Fatalf("%d lines: %+v", len(lines), lines)
+	if len(blocks) != cardBlocksN {
+		t.Fatalf("%d blocks: %+v", len(blocks), blocks)
 	}
 	for i, w := range want {
-		if lines[i] != w {
-			t.Fatalf("line %d: %+v, want %+v", i, lines[i], w)
+		if blocks[i] != w {
+			t.Fatalf("block %d: %+v, want %+v", i, blocks[i], w)
 		}
 	}
 	_, texts := h.cardOf("Launch notes")

@@ -72,17 +72,34 @@ func TestCardsShowTitleBodyFieldsAndPage(t *testing.T) {
 		}
 	}
 	// The body: the first lines under it, its fields left out, links
-	// without brackets, three at most.
-	// Each field reads as its label: a choice as a chip, a number as its
-	// name and value, a date in the journal format, a ticked box as a tick
-	// and its name; a block's card ends in its page.
+	// without brackets. The foot, one line: a choice as its chip, then the
+	// date; what does not fit whole is counted, a box saved No not shown.
 	has(alpha, "First line of the body, see Garden", "Second line", "Third line",
-		"Status: Published", "Words: 10", "Published: Jan 5th, 2026", "Jan 5th, 2026", "Featured: Yes", "Dec 1st, 2026")
+		"Status: Published", "Published: Jan 5th, 2026")
+	counted := func(card []string, fields ...string) {
+		t.Helper()
+		n, more := 0, 0
+		all := "\x00" + strings.Join(card, "\x00") + "\x00"
+		for _, f := range fields {
+			if strings.Contains(all, "\x00"+f) {
+				n++
+			}
+		}
+		for k := 1; k <= len(fields); k++ {
+			if strings.Contains(all, "\x00"+plural(k, "more field")+"\x00") {
+				more = k
+			}
+		}
+		if n+more != len(fields) {
+			t.Fatalf("%d of %d shown, +%d: %q", n, len(fields), more, card)
+		}
+	}
+	counted(alpha, "Status: ", "Words: ", "Published: ", "Featured: ")
 	_, bravo := h.cardOf("Bravo")
-	has(bravo, "Status: Draft", "Words: 9", "Featured: No") // a box saved No: an empty box
+	has(bravo, "Status: Draft")
 	for _, n := range bravo {
-		if strings.HasPrefix(n, "Published") {
-			t.Fatalf("an empty value shows: %q", bravo)
+		if strings.HasPrefix(n, "Published") || strings.HasPrefix(n, "Featured") {
+			t.Fatalf("an empty value or an unticked box shows: %q", bravo)
 		}
 	}
 	_, charlie := h.cardOf("Charlie")
@@ -96,7 +113,7 @@ func TestCardsShowTitleBodyFieldsAndPage(t *testing.T) {
 	}
 	// The long title stops at two lines.
 	title, _ := h.tt.Find("Alpha and a much longer title that goes on and on so that it has to wrap over more than two lines of a card")
-	if title.H > 2*tsH2.line+1 {
+	if title.H > 2*cardTitleSt().line+1 {
 		t.Fatalf("the title is %v tall", title.H)
 	}
 	// A click opens the block.

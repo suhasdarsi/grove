@@ -55,34 +55,30 @@ func TestCardPreviewRules(t *testing.T) {
 	if got := h.a.cardPreview("topic", h.a.cardsOf.out[1]); got != "ordinary\nOwner: regular prose" {
 		t.Fatalf("nested: %q", got)
 	}
-	if got := h.a.cardPreview("topic", h.a.cardsOf.out[2]); len(got) > 3*cardLineMax || !strings.HasSuffix(got, "after it") {
+	if got := h.a.cardPreview("topic", h.a.cardsOf.out[2]); len(got) > 2*cardTextMax || !strings.HasSuffix(got, "after it") {
 		t.Fatalf("a long line read whole: %d bytes", len(got))
 	}
 }
 
-func TestCardFieldsShowNoAndFitTheCard(t *testing.T) {
+// A value is never cut: one too wide for the foot is left out and
+// counted; a box saved No is not shown.
+func TestCardFieldsLeaveOutWhatDoesNotFitWhole(t *testing.T) {
 	long := strings.Repeat("y", 100)
 	h := topicHarness(t, map[string]string{"pages/Notes.md": "- Task #topic\n\t- Owner: " + long + "\n\t- Kind: " + longOption + "\n\t- Done: No\n" +
 		"- Other #topic\n\t- Kind: " + longOption + "\n\t- Done: No\n"}, 600)
-	// The value is cut, with an ellipsis, inside the card: its text is no
-	// wider than the card's inside.
-	for _, c := range []struct{ card, s string }{{"Task", long}, {"Other", "Kind: " + longOption}} { // a value, a choice's chip
-		card, _ := h.cardOf(c.card)
-		v, ok := h.tt.Find(c.s)
-		if !ok {
-			t.Fatalf("no %.10q", c.s)
+	for _, c := range []struct {
+		card string
+		more int
+	}{{"Task", 2}, {"Other", 1}} {
+		card, texts := h.cardOf(c.card)
+		all := strings.Join(texts, "|")
+		if strings.Contains(all, "yyyy") || strings.Contains(all, "zzzz") || strings.Contains(all, "Done") {
+			t.Fatalf("%s: a cut value or an unticked box shows: %q", c.card, texts)
 		}
-		if v.X+v.W > card.X+card.W-cardPad+0.5 {
-			t.Fatalf("%.10q runs out of the card: %v in %v", c.s, v, card)
+		if !strings.Contains(all, plural(c.more, "more field")) {
+			t.Fatalf("%s: not counted: %q", c.card, texts)
 		}
-	}
-	// The long value takes a line of the two; Done, the next, fits on the
-	// other, and the long Kind is counted after it.
-	if _, ok := h.tt.Find("1 more field"); !ok {
-		t.Fatal("the fields not shown are not counted")
-	}
-	if _, texts := h.cardOf("Task"); !strings.Contains(strings.Join(texts, "|"), "Done: No") {
-		t.Fatalf("a box saved No is not shown: %q", texts)
+		_ = card
 	}
 }
 

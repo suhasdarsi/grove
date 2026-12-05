@@ -8,8 +8,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Known limit 6: a card shows as many fields as two lines of its width
-// hold, then counts the rest.
+// A card's foot shows as many fields as its one line holds, whole, then
+// counts the rest.
 
 func fieldsGraph(t *testing.T, n int, name func(int) string) *harness {
 	var def, vals strings.Builder
@@ -43,7 +43,7 @@ func (h *harness) fieldsShown(n int, name func(int) string) ([]ui.Rect, int) {
 	return shown, more
 }
 
-func TestCardFieldsFillTwoLines(t *testing.T) {
+func TestCardFieldsFillTheFootLine(t *testing.T) {
 	short := func(i int) string { return fmt.Sprintf("F%d", i) }
 	for _, w := range []int{1300, 760} {
 		h := fieldsGraph(t, 40, short)
@@ -54,8 +54,8 @@ func TestCardFieldsFillTwoLines(t *testing.T) {
 		h.tt.Frame()
 		card, _ := h.cardOf("Packed")
 		shown, more := h.fieldsShown(40, short)
-		if len(shown) <= 6 {
-			t.Fatalf("width %d: %d short fields shown: two lines hold more", w, len(shown))
+		if len(shown) < 2 {
+			t.Fatalf("width %d: %d short fields shown: the line holds more", w, len(shown))
 		}
 		if len(shown)+more != 40 {
 			t.Fatalf("width %d: %d shown and +%d of 40", w, len(shown), more)
@@ -67,7 +67,7 @@ func TestCardFieldsFillTwoLines(t *testing.T) {
 				t.Fatalf("width %d: field %v outside the card %v", w, r, card)
 			}
 		}
-		if len(lines) > 2 {
+		if len(lines) > 1 {
 			t.Fatalf("width %d: fields on %d lines", w, len(lines))
 		}
 		r, _ := h.tt.Find(plural(more, "more field"))

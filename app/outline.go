@@ -194,7 +194,7 @@ type app struct {
 	cardsCols         int
 	cardsView         tableView // the view the cards showed last frame
 	cardsLines        []cardLine
-	cardPrev          map[*core.Block][]previewLine // cards' previews, kept until an edit
+	cardPrev          map[*core.Block][]previewBlock // cards' previews, kept until an edit
 	cardPrevAt        [2]int
 	tagFilter         string // the tag view's filter, for tagFilterFor
 	tagFilterFor      string
@@ -206,7 +206,8 @@ type app struct {
 	pageRowsKey       [3][2]int
 	taggedOf          map[string][]taggedBlock // tagged, by lower name, kept until taggedAt changes
 	taggedAt          [2]int
-	captionWs         map[captionKey]float32 // captionW's widths
+	captionWs         map[captionKey]float32 // textW's widths
+	lineNs            map[measureKey]int     // linesOf's counts
 	supertagNodes     ui.ListState
 	supertagScroll    ui.ScrollState
 	supertagEdit      *supertagEdit
