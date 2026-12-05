@@ -42,27 +42,41 @@ func (c Config) Format() string {
 // ReadConfig reads grove/config.json. Missing, it is what an older
 // graph's logseq/config.edn says, until CarryLogseq moves that across
 // (so a command that only reads names journals as before), else the
-// defaults. A file that is not a JSON object is an error: it may be the
-// user's own.
+// defaults. A file Grove can't read (not a JSON object, or a setting of
+// another kind: it may be the user's own) gives what config.edn says,
+// with the error. Reading config.edn through a link out of the graph
+// changes nothing there, so it is allowed; only the move is refused.
 func ReadConfig(dir string) (Config, error) {
 	var c Config
 	data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(ConfigFile)))
 	if errors.Is(err, fs.ErrNotExist) {
-		if edn, err := os.ReadFile(filepath.Join(dir, "logseq", "config.edn")); err == nil && within(dir, "logseq") == nil {
-			c.Favorites = Favorites(string(edn))
-			if _, _, ok := topString(string(edn), ":journal/page-title-format"); ok {
-				c.JournalTitleFormat = JournalTitleFormat(string(edn))
-			}
-		}
-		return c, nil
+		return ednConfig(dir), nil
 	}
 	if err == nil {
 		err = json.Unmarshal(data, &c)
+		if err == nil && bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+			err = errors.New("it is null")
+		}
 	}
 	if err != nil {
-		return Config{}, fmt.Errorf("%s is not a config Grove can read: %w", ConfigFile, err)
+		return ednConfig(dir), fmt.Errorf("%s is not a config Grove can read: %w", ConfigFile, err)
 	}
 	return c, nil
+}
+
+// ednConfig is the journal title format and favorites an older graph's
+// logseq/config.edn holds; none when it has none.
+func ednConfig(dir string) Config {
+	var c Config
+	edn, err := os.ReadFile(filepath.Join(dir, "logseq", "config.edn"))
+	if err != nil {
+		return c
+	}
+	c.Favorites = Favorites(string(edn))
+	if _, _, ok := topString(string(edn), ":journal/page-title-format"); ok {
+		c.JournalTitleFormat = JournalTitleFormat(string(edn))
+	}
+	return c
 }
 
 // UpdateConfig changes grove/config.json with edit, keeping every key it
@@ -85,7 +99,11 @@ func UpdateConfig(dir string, edit func(*Config)) error {
 		}
 	}
 	var c Config
-	json.Unmarshal(data, &c)
+	if data != nil {
+		if err := json.Unmarshal(data, &c); err != nil { // a setting of another kind: the user's
+			return fmt.Errorf("%s holds a setting Grove can't read (%v); nothing changed", ConfigFile, err)
+		}
+	}
 	edit(&c)
 	set := func(key string, v any, empty bool) {
 		if empty {
@@ -114,11 +132,13 @@ func UpdateConfig(dir string, edit func(*Config)) error {
 // CarryLogseq moves an older graph's housekeeping from logseq/ to grove/:
 // logseq/bak and logseq/.recycle become grove/bak and grove/.recycle,
 // and logseq/config.edn's journal title format and favorites go into
-// grove/config.json where that has none. Nothing is overwritten: a file
-// already at its new place stays, and the old one is removed only if it
-// has the same bytes, otherwise kept where it was. Every other file in
-// logseq/ (config.edn among them) stays; logseq/ goes only if it is left
-// empty. It does nothing the second time, finishes what a stopped run
+// grove/config.json, once: only while there is no grove/config.json yet,
+// so a favorite removed later stays removed. Nothing is overwritten: a
+// file already at its new place stays; the old one is removed when it
+// has the same bytes, else moved beside it as name.1.md (.2, …), as Trash
+// names a clash. Every other file in logseq/ (config.edn among them)
+// stays; logseq/ goes only if it is left empty, and never when it is a
+// link. It does nothing the second time, finishes what a stopped run
 // began, and follows no link out of the graph. It reports what it moved
 // (relative paths) and, after doing all it could, what it could not.
 func CarryLogseq(dir string) (moved []string, err error) {
@@ -134,10 +154,17 @@ func CarryLogseq(dir string) (moved []string, err error) {
 	}
 	var problems []string
 	for _, sub := range []string{"bak", ".recycle"} {
+		if e := within(dir, HomeDir+"/"+sub); e != nil {
+			if _, err := os.Lstat(filepath.Join(old, sub)); err == nil {
+				problems = append(problems, e.Error())
+			}
+			continue
+		}
 		m, p := carryTree(dir, "logseq/"+sub, HomeDir+"/"+sub)
 		moved, problems = append(moved, m...), append(problems, p...)
 	}
-	if data, e := os.ReadFile(filepath.Join(old, "config.edn")); e == nil {
+	_, noConfig := os.Lstat(filepath.Join(dir, filepath.FromSlash(ConfigFile)))
+	if data, e := os.ReadFile(filepath.Join(old, "config.edn")); e == nil && errors.Is(noConfig, fs.ErrNotExist) {
 		edn := string(data)
 		format, favs := "", Favorites(edn)
 		if _, _, ok := topString(edn, ":journal/page-title-format"); ok {
@@ -158,7 +185,9 @@ func CarryLogseq(dir string) (moved []string, err error) {
 			moved = append(moved, "logseq/config.edn → "+ConfigFile)
 		}
 	}
-	os.Remove(old) // only if empty
+	if st, e := os.Lstat(old); e == nil && st.IsDir() { // never a link, whatever it leads to
+		os.Remove(old) // only if empty
+	}
 	if len(problems) > 0 {
 		err = fmt.Errorf("some of logseq/ could not move to grove/ and stays where it was: %s", strings.Join(problems, "; "))
 	}
@@ -195,26 +224,38 @@ func carryTree(dir, from, to string) (moved, problems []string) {
 		target := filepath.Join(dst, rel)
 		name := from + "/" + filepath.ToSlash(rel)
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			problems = append(problems, err.Error())
-			return nil
-		}
-		// A link fails if the target is there: nothing is ever replaced.
-		if err := os.Link(path, target); err == nil {
-			os.Remove(path)
-			moved = append(moved, name)
-			return nil
-		} else if !errors.Is(err, fs.ErrExist) {
 			problems = append(problems, name+": "+err.Error())
 			return nil
 		}
-		a, errA := os.ReadFile(path)
-		b, errB := os.ReadFile(target)
-		if errA == nil && errB == nil && bytes.Equal(a, b) { // carried before, by a run that stopped
-			os.Remove(path)
-			return nil
+		ext := filepath.Ext(target)
+		stem := strings.TrimSuffix(target, ext)
+		for i := 0; ; i++ {
+			at := target
+			if i > 0 { // a different file has the name: beside it, as Trash names a clash
+				at = fmt.Sprintf("%s.%d%s", stem, i, ext)
+			}
+			// A link fails if the target is there: nothing is ever replaced.
+			err := os.Link(path, at)
+			if err == nil {
+				os.Remove(path)
+				moved = append(moved, name)
+				return nil
+			}
+			if !errors.Is(err, fs.ErrExist) {
+				problems = append(problems, name+": "+err.Error())
+				return nil
+			}
+			a, errA := os.ReadFile(path)
+			b, errB := os.ReadFile(at)
+			if errA != nil {
+				problems = append(problems, name+": "+errA.Error())
+				return nil
+			}
+			if errB == nil && bytes.Equal(a, b) { // carried before, by a run that stopped
+				os.Remove(path)
+				return nil
+			}
 		}
-		problems = append(problems, name+" differs from "+to+"/"+filepath.ToSlash(rel)+", which is there already")
-		return nil
 	})
 	sort.Sort(sort.Reverse(sort.StringSlice(dirs))) // deepest first
 	for _, d := range dirs {

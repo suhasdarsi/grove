@@ -219,3 +219,16 @@ func TestCommandsOnAnOlderGraph(t *testing.T) {
 		t.Fatal("logseq/bak stayed")
 	}
 }
+
+// A grove/config.json Grove can't read: commands name journals by
+// logseq/config.edn's format, as the app does, and leave the file alone.
+func TestCommandsWithAConfigGroveCantRead(t *testing.T) {
+	g := graph(t, map[string]string{
+		"grove/config.json": "my own notes, not json",
+		"logseq/config.edn": "{:journal/page-title-format \"yyyy-MM-dd\"}\n",
+	})
+	grove(t, "", "append", g, "2026-03-04", "that day")
+	if file(t, g, "journals/2026_03_04.md") != "- that day\n" || file(t, g, "grove/config.json") != "my own notes, not json" {
+		t.Fatal("not the journal's file, or the config changed")
+	}
+}

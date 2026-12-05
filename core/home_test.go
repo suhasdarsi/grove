@@ -98,7 +98,8 @@ func TestCarryLogseqMovesHousekeepingOnce(t *testing.T) {
 
 // When grove/ has backups already (or a run stopped half way), files
 // merge: nothing is replaced, a copy carried before is not kept twice,
-// and one that differs stays in logseq/, reported.
+// and one that differs moves beside it as name.1.md. An existing
+// grove/config.json means the settings were carried (or set) already.
 func TestCarryLogseqMergesWithoutReplacing(t *testing.T) {
 	dir := writeTagGraph(t, map[string]string{
 		"logseq/bak/pages/A/1.md": "one",      // not in grove/ yet
@@ -110,15 +111,15 @@ func TestCarryLogseqMergesWithoutReplacing(t *testing.T) {
 		"logseq/config.edn":       oldEdn,
 	})
 	moved, err := CarryLogseq(dir)
-	if err == nil || !strings.Contains(err.Error(), "logseq/bak/pages/A/3.md differs") || len(moved) != 2 {
+	if err != nil || len(moved) != 2 {
 		t.Fatalf("moved %q, %v", moved, err)
 	}
 	got := files(t, dir)
 	for rel, want := range map[string]string{
-		"grove/bak/pages/A/1.md":  "one",
-		"grove/bak/pages/A/2.md":  "two",
-		"grove/bak/pages/A/3.md":  "grove 3",
-		"logseq/bak/pages/A/3.md": "logseq 3",
+		"grove/bak/pages/A/1.md":   "one",
+		"grove/bak/pages/A/2.md":   "two",
+		"grove/bak/pages/A/3.md":   "grove 3",
+		"grove/bak/pages/A/3.1.md": "logseq 3",
 	} {
 		if got[rel] != want {
 			t.Errorf("%s: %q", rel, got[rel])
@@ -127,8 +128,11 @@ func TestCarryLogseqMergesWithoutReplacing(t *testing.T) {
 	if _, ok := got["logseq/bak/pages/A/2.md"]; ok {
 		t.Error("a carried copy stayed twice")
 	}
+	if _, err := os.Stat(filepath.Join(dir, "logseq", "bak")); err == nil {
+		t.Error("logseq/bak stayed")
+	}
 	c, _ := ReadConfig(dir)
-	if c.Format() != "MMMM do, yyyy" || len(c.Favorites) != 2 || !strings.Contains(got["grove/config.json"], `"mine": 1`) {
+	if c.Format() != "MMMM do, yyyy" || len(c.Favorites) != 0 || got["grove/config.json"] != "{\"journalTitleFormat\": \"MMMM do, yyyy\", \"mine\": 1}\n" {
 		t.Fatalf("config %+v %q", c, got["grove/config.json"])
 	}
 }
@@ -157,16 +161,98 @@ func TestCarryLogseqFollowsNoLinkOut(t *testing.T) {
 	}
 }
 
-// A grove/config.json Grove can't read (the user's own) is never written.
+// A grove/config.json Grove can't read (the user's own) is never
+// written; the journal format and favorites are then config.edn's.
 func TestConfigLeavesAForeignFileAlone(t *testing.T) {
-	dir := writeTagGraph(t, map[string]string{"grove/config.json": "my notes, not JSON"})
-	if _, err := ReadConfig(dir); err == nil {
+	dir := writeTagGraph(t, map[string]string{"grove/config.json": "my notes, not JSON", "logseq/config.edn": oldEdn})
+	c, err := ReadConfig(dir)
+	if err == nil {
 		t.Fatal("read a foreign file as config")
 	}
+	if c.Format() != "yyyy-MM-dd" || len(c.Favorites) != 2 {
+		t.Fatalf("config.edn is not the fallback: %+v", c)
+	}
+	CarryLogseq(dir)
 	if err := UpdateConfig(dir, func(c *Config) { c.Favorites = []string{"A"} }); err == nil {
 		t.Fatal("wrote over a foreign file")
 	}
 	if got := files(t, dir)["grove/config.json"]; got != "my notes, not JSON" {
 		t.Fatalf("%q", got)
+	}
+}
+
+// The settings are carried once: a favorite removed after the carry
+// stays removed, and the next run reports nothing.
+func TestCarryLogseqSettingsOnce(t *testing.T) {
+	dir := writeTagGraph(t, map[string]string{"logseq/config.edn": oldEdn})
+	if moved, err := CarryLogseq(dir); err != nil || len(moved) != 1 {
+		t.Fatalf("%q %v", moved, err)
+	}
+	if err := UpdateConfig(dir, func(c *Config) { c.Favorites = nil }); err != nil {
+		t.Fatal(err)
+	}
+	if moved, err := CarryLogseq(dir); moved != nil || err != nil {
+		t.Fatalf("second run: %q %v", moved, err)
+	}
+	if c, _ := ReadConfig(dir); len(c.Favorites) != 0 || c.Format() != "yyyy-MM-dd" {
+		t.Fatalf("removed favorites came back: %+v", c)
+	}
+}
+
+// A logseq link to a folder elsewhere is read (it changes nothing there)
+// but not moved; a logseq link to a folder in the graph is never removed.
+func TestLinkedLogseqIsReadNotRemoved(t *testing.T) {
+	outside := writeTagGraph(t, map[string]string{"config.edn": oldEdn})
+	dir := writeTagGraph(t, map[string]string{"pages/A.md": "- a\n"})
+	if err := os.Symlink(outside, filepath.Join(dir, "logseq")); err != nil {
+		t.Skip(err)
+	}
+	CarryLogseq(dir)
+	if c, _ := ReadConfig(dir); c.Format() != "yyyy-MM-dd" || len(c.Favorites) != 2 {
+		t.Fatalf("config.edn through the link: %+v", c)
+	}
+	if got := files(t, outside); len(got) != 1 {
+		t.Fatalf("outside changed: %q", got)
+	}
+
+	dir = writeTagGraph(t, map[string]string{"real-logseq/custom.css": "body {}"})
+	os.Symlink("real-logseq", filepath.Join(dir, "logseq"))
+	CarryLogseq(dir)
+	if st, err := os.Lstat(filepath.Join(dir, "logseq")); err != nil || st.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the logseq link was removed: %v", err)
+	}
+}
+
+// grove/bak or grove/.recycle linked out of the graph: nothing moves
+// there, the old files stay, and the run says so.
+func TestCarryLogseqFollowsNoLinkAtGroveSubfolders(t *testing.T) {
+	for _, sub := range []string{"bak", ".recycle"} {
+		outside := t.TempDir()
+		dir := writeTagGraph(t, map[string]string{"logseq/" + sub + "/x.md": "old", "grove/keep.md": "k"})
+		os.Symlink(outside, filepath.Join(dir, "grove", sub))
+		_, err := CarryLogseq(dir)
+		if err == nil || !strings.Contains(err.Error(), "outside the graph") {
+			t.Fatalf("%s: %v", sub, err)
+		}
+		if got := files(t, outside); len(got) != 0 {
+			t.Fatalf("%s: moved out of the graph: %q", sub, got)
+		}
+		if files(t, dir)["logseq/"+sub+"/x.md"] != "old" {
+			t.Fatalf("%s: the old file did not stay", sub)
+		}
+	}
+}
+
+// A setting of another kind in the user's config.json is refused, not
+// overwritten.
+func TestUpdateConfigRefusesASettingOfAnotherKind(t *testing.T) {
+	for _, body := range []string{`{"favorites": {"mine": 1}}`, `{"journalTitleFormat": 7}`} {
+		dir := writeTagGraph(t, map[string]string{"grove/config.json": body})
+		if err := UpdateConfig(dir, func(c *Config) { c.Favorites = []string{"A"}; c.JournalTitleFormat = "yyyy" }); err == nil {
+			t.Fatalf("%s overwritten", body)
+		}
+		if files(t, dir)["grove/config.json"] != body {
+			t.Fatalf("%s changed", body)
+		}
 	}
 }

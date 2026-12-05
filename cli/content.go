@@ -99,10 +99,7 @@ func pageTarget(dir, name string) (target, *core.Graph, error) {
 	if p, ok := g.ByLower[strings.ToLower(name)]; ok && p.HasFile {
 		return target{p.Name, p.File, true}, g, nil
 	}
-	cfg, err := core.ReadConfig(dir)
-	if err != nil {
-		return target{}, nil, err
-	}
+	cfg, _ := core.ReadConfig(dir) // one Grove can't read: config.edn's, as the app reads it
 	format := cfg.Format()
 	file := core.PageFileFor(name, format)
 	// The file that name would have may be there already, under another

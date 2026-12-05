@@ -40,17 +40,21 @@ func TestOpeningAnOlderGraphCarriesItsHousekeeping(t *testing.T) {
 	}
 }
 
-// What can't move stays where it was, and the window says so.
+// What can't move stays where it was, and the window says so. A file
+// that clashes with one in grove/ moves beside it.
 func TestOpeningAGraphSaysWhatCouldNotMove(t *testing.T) {
 	h := open(t, "pages/p.md", map[string]string{
-		"pages/p.md":              "- p\n",
-		"logseq/bak/pages/p/1.md": "logseq's",
-		"grove/bak/pages/p/1.md":  "grove's",
+		"pages/p.md":                 "- p\n",
+		"logseq/bak/pages/p/1.md":    "logseq's",
+		"grove/bak/pages/p/1.md":     "grove's",
+		"logseq/.recycle/pages_x.md": "x",
+		"grove/.recycle":             "a file where the folder would be",
 	})
 	h.tt.Frame()
-	if !strings.Contains(h.a.carryNotice, "logseq/bak/pages/p/1.md differs") || !h.tt.HasText(h.a.carryNotice) {
+	if !strings.Contains(h.a.carryNotice, "logseq/.recycle/pages_x.md") || !h.tt.HasText(h.a.carryNotice) {
 		t.Fatalf("notice %q", h.a.carryNotice)
 	}
-	h.wantFileOf("logseq/bak/pages/p/1.md", "logseq's")
+	h.wantFileOf("logseq/.recycle/pages_x.md", "x")
 	h.wantFileOf("grove/bak/pages/p/1.md", "grove's")
+	h.wantFileOf("grove/bak/pages/p/1.1.md", "logseq's")
 }
