@@ -2,6 +2,7 @@ package main
 
 import (
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -36,6 +37,7 @@ type pageState struct {
 	ids       []string
 	supertags map[string]string // lower name -> authored spelling
 	tagBlocks map[string]int    // lower name -> how many of its blocks (and its header) have it
+	template  bool              // it has a definition block, as last indexed
 	// The supertag names in each text with a # an index walk read: the
 	// next one tokenizes only text it has not seen (walkTags).
 	tags    map[string]*textTags
@@ -110,6 +112,7 @@ type graph struct {
 	blocks    map[string]*pageState            // block id -> page
 	supertags map[string]map[*pageState]string // lower name -> authored spelling per page
 	tagBlocks map[string]int                   // lower name -> blocks (and pages) that have it: the directory's counts
+	tagsGen   int                              // bumped when a page's tags (or its having a definition) change: the sidebar's tags
 	lastTag   map[string]*core.Block           // reindex's scratch: the last block counted for each name
 	spelling  map[string]string                // lower name -> the least of its spellings: supertagName's, kept until reindex changes it
 	gen       int                              // bumped whenever the index changes
@@ -279,6 +282,7 @@ func (g *graph) reindex(p *pageState) {
 		}
 	}
 	clear(p.tagBlocks)
+	before := maps.Clone(p.supertags)
 	for name := range p.supertags {
 		delete(g.supertags[name], p)
 		delete(g.spelling, name)
@@ -332,6 +336,10 @@ func (g *graph) reindex(p *pageState) {
 	}
 	for _, id := range p.ids {
 		g.blocks[id] = p
+	}
+	if tpl := templateBlock(p) != nil; tpl != p.template || !maps.Equal(before, p.supertags) {
+		p.template = tpl
+		g.tagsGen++
 	}
 	g.gen++
 }

@@ -20,10 +20,11 @@ const (
 // pageListPages are the pages a list shows, by name, made again when the
 // files or the index change.
 func (a *app) pageListPages(which uint8) []*pageState {
-	key := [3]int{a.g.filesGen, a.g.gen, int(which)}
-	if a.pageRows != nil && key == a.pageRowsKey {
+	key := [3]int{a.g.filesGen, a.g.tagsGen, int(which)}
+	if a.pageRowsOK && key == a.pageRowsKey { // an empty list is kept too
 		return a.pageRows
 	}
+	listBuilds++
 	var out []*pageState
 	for _, p := range a.fileList() {
 		if p.journal() || which == pagesUntagged && len(p.supertags) > 0 {
@@ -31,9 +32,13 @@ func (a *app) pageListPages(which uint8) []*pageState {
 		}
 		out = append(out, p)
 	}
-	a.pageRows, a.pageRowsKey = out, key
+	a.pageRows, a.pageRowsKey, a.pageRowsOK = out, key, true
 	return out
 }
+
+// listBuilds and markScans count page lists made and sidebar marks
+// looked for: tests hold them to once per change.
+var listBuilds, markScans int
 
 // pageTags are the tags a page carries, on itself or its blocks, by name.
 func (a *app) pageTags(p *pageState) []string {

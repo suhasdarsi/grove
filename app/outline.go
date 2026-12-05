@@ -304,7 +304,11 @@ type app struct {
 	chordT      time.Time
 	chordG      time.Time
 	pal         *palette
-	viewAnchor  int         // a tag view switching List and Cards: 1 + the result to keep in view, or 0
+	viewAnchor  int  // a tag view switching List and Cards: 1 + the result to keep in view, or 0
+	pageRowsOK  bool // pageRows is for pageRowsKey (an empty list too)
+	markKey     markKey
+	markOK      bool
+	mark        int
 	anchorCards bool        // the anchor is for the cards (else the list)
 	renameBack  *place      // a tag's view a rename from its row returns to
 	picker      *iconPicker // the tag icon picker, when open

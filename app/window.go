@@ -41,7 +41,7 @@ const maxRecent = 8
 // sideItems lists the sidebar's rows, made again when what they show
 // changes: the pages, the favorites or the index (a tag comes or goes).
 func (a *app) sideItems() []sideItem {
-	key := [3]int{a.g.filesGen, a.favGen, a.g.gen}
+	key := [3]int{a.g.filesGen, a.favGen, a.g.tagsGen} // not every edit: only one that adds or drops a tag
 	if a.side != nil && key == a.sideKey {
 		return a.side
 	}
@@ -101,6 +101,24 @@ func (a *app) sideCurrent(it sideItem) bool {
 // markIndex is the first sidebar row showing what the note shows, or -1:
 // a page both a favorite and a tag is marked only once.
 func (a *app) markIndex(items []sideItem) int {
+	key := markKey{a.sideKey, a.shown, a.journal, a.supertagDirectory, a.supertagDetail, a.pageList}
+	if a.markOK && key == a.markKey && len(items) > 0 && &items[0] == &a.side[0] {
+		return a.mark
+	}
+	a.markKey, a.markOK, a.mark = key, true, a.findMark(items)
+	return a.mark
+}
+
+// markKey is what the sidebar's mark depends on: its rows and the place.
+type markKey struct {
+	side              [3]int
+	shown             *pageState
+	journal, dir, tag bool
+	pages             uint8
+}
+
+func (a *app) findMark(items []sideItem) int {
+	markScans++
 	for i, it := range items {
 		if a.sideCurrent(it) {
 			return i
@@ -168,7 +186,8 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	th := a.th
 	name := it.label
 	current := a.sideCurrent(it) && marked
-	r := ui.Row(c).Height(28).PaddingX(10).AlignItems(ui.Center).Radius(6).Gap(8).Transition(hoverMotion)
+	r := ui.Row(c).Height(28).PaddingX(10).AlignItems(ui.Center).Radius(6).Gap(8).Transition(hoverMotion).
+		Focusable().Role(ui.RoleListItem) // reached by Tab, opened by Enter or Space; its texts stay readable
 	t, w := th.sideText, tsUI.weight
 	hovered := r.Hovered()
 	switch {
@@ -231,7 +250,8 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	case sideTag:
 		r.ContextMenu(func(m *ui.Menu) { a.tagMenu(c, m, name) })
 	}
-	if !r.Clicked() || starClicked || current {
+	activated := r.Clicked() || r.Shortcut(0, ui.KeyEnter) || r.Shortcut(0, ui.KeySpace) // as the page list's rows
+	if !activated || starClicked || current {
 		return
 	}
 	switch it.kind {

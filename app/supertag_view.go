@@ -102,14 +102,20 @@ func (a *app) arrange(tag string, rows []taggedBlock, v tableView) ([]taggedBloc
 // frame then sorts and groups nothing.
 func (a *app) arrangement(tag string, rows []taggedBlock, v tableView) *arrangement {
 	v.Cards = false // how they show is not how they are arranged
-	if v.Sort == "" && v.Group == "" || len(rows) == 0 {
-		return &arrangement{out: rows}
+	if len(rows) == 0 {
+		return &arrangement{}
 	}
 	key := arrangeKey{tag: strings.ToLower(tag), v: v, edits: a.edits, gen: a.g.gen, format: a.g.dateFmt}
 	if c := a.arranged[key]; c != nil && slices.Equal(c.in, rows) {
-		return c
+		return c // the same one as last frame: what is kept by it (the cards' lines) is kept too
 	}
-	out, groups := a.arrangeNow(tag, rows, v)
+	var out []taggedBlock
+	var groups []resultGroup
+	if v.Sort == "" && v.Group == "" {
+		out = slices.Clone(rows)
+	} else {
+		out, groups = a.arrangeNow(tag, rows, v)
+	}
 	if len(a.arranged) > 8 || a.arranged == nil {
 		a.arranged = map[arrangeKey]*arrangement{}
 	}
