@@ -8,6 +8,33 @@ import (
 	"grove/core"
 )
 
+const zoomNoteGap = 16
+
+// emptyZoomNote is a focusable writing target, without a stored blank
+// block until the user starts writing.
+func (a *app) emptyZoomNote(c *ui.Context, p *pageState) {
+	prompt := tsBody.on(ui.Text(c, "Start writing")).TextColor(a.th.text2).
+		Padding(zoomNoteGap, a.gut, 0, a.gut+bulletW+bulletGap).
+		Cursor(ui.CursorText).Role(ui.RoleButton).Focusable().Label("Start writing")
+	if prompt.Clicked() || prompt.Shortcut(0, ui.KeyEnter) || prompt.Shortcut(0, ui.KeySpace) {
+		a.startZoomNote(p)
+		c.Invalidate()
+	}
+}
+
+func (a *app) startZoomNote(p *pageState) {
+	a.finishSupertagEdit(true)
+	a.cur = p
+	var note *core.Block
+	if a.change(func() error {
+		note = core.AppendBlock(p.doc, a.zoom, "")
+		return nil
+	}) {
+		a.flatten()
+		a.edit(note, 0)
+	}
+}
+
 // zoomTagRuns moves the title's rendered tag tokens into chips. The
 // remaining runs still point into the original text for caret placement.
 func zoomTagRuns(b *core.Block, runs []run) ([]run, []string) {
@@ -101,7 +128,7 @@ func (a *app) zoomFieldRow(c *ui.Context, r row, chosen bool) {
 		line.Background(a.th.selection)
 	}
 	line.Children(func() {
-		label := a.headingFieldLabel(c, cell.field).Cursor(ui.CursorText)
+		label := a.headingFieldLabel(c, cell.field, tsBody).Cursor(ui.CursorText)
 		a.dragSelect(label, r.b)
 		if label.Clicked() {
 			if !a.dragged {

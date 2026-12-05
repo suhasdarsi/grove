@@ -76,7 +76,7 @@ func (a *app) pageProps(c *ui.Context) {
 			ui.Column(c.Key("page fields")).Gap(0).Children(func() {
 				for _, f := range fields {
 					headingFieldRow(c.Key(strings.ToLower(f.name))).Children(func() {
-						a.headingFieldLabel(c, f.name)
+						a.headingFieldLabel(c, f.name, tsUI)
 						a.headingFieldValue(c, supertagCell{p: p, b: pre, field: f.name, in: a.sheet}, f.value)
 					})
 				}
@@ -92,8 +92,8 @@ func headingFieldRow(c *ui.Context) ui.Element {
 	return ui.Row(c).MinHeight(28).AlignItems(ui.Center).Gap(10)
 }
 
-func (a *app) headingFieldLabel(c *ui.Context, name string) ui.Element {
-	return tsUI.on(ui.Text(c, name)).TextColor(a.th.text2).Width(120).Shrink(0).SingleLine()
+func (a *app) headingFieldLabel(c *ui.Context, name string, style textStyle) ui.Element {
+	return style.on(ui.Text(c, name)).TextColor(a.th.text2).Width(120).Shrink(0).SingleLine()
 }
 
 // headingFieldValue keeps links live; a click away from a link edits
@@ -120,7 +120,9 @@ func (a *app) headingFieldValue(c *ui.Context, cell supertagCell, value string) 
 	}
 	clicked := false
 	box.Children(func() {
-		t, _, onText := a.linkText(c, "text", cell, runs, uiFace, tsUI.size, tsUI.lh())
+		style := cell.textStyle()
+		family := pick(style.face == faceText, textFace, uiFace)
+		t, _, onText := a.linkText(c, "text", cell, runs, family, style.size, style.lh())
 		t.Grow(1)
 		clicked = onText
 		a.unfitMark(c, def, value)
@@ -145,7 +147,11 @@ func (a *app) tagChip(c *ui.Context, tag string, p *pageState) {
 	over := chip.Hovered()
 	chip.Children(func() {
 		a.tagIcon(c, name, 16, th.text2).Margin(0, 2, 0, 0) // its icon, or #, in its colour
-		tsUI.on(ui.Text(c, nbsp(name))).Label("#" + nbsp(name)).TextColor(th.text).SingleLine()
+		style := tsUI
+		if p == nil {
+			style.face = faceText
+		}
+		style.on(ui.Text(c, nbsp(name))).Label("#" + nbsp(name)).TextColor(th.text).SingleLine()
 		if p != nil && over {
 			x := tsUI.on(ui.Text(c.Key("remove"), "×")).TextColor(th.text2).Label("Remove #"+name+" from this page").
 				Role(ui.RoleButton).Cursor(ui.CursorPointer).Padding(0, 0, 0, 2)

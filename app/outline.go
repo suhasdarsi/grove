@@ -39,7 +39,9 @@ type row struct {
 	p           *pageState // the page the block is on
 	ref         bool       // under the page's references: drawn small
 	title       bool       // the zoomed-in block, drawn as the title
+	taggedTitle bool       // a zoomed supertag uses page title typography
 	zoomField   string     // a simple field child shown as a header field when zoomed
+	afterFields bool       // the first note row following a run of zoom fields
 	carryParent bool       // a normal block with carried tasks among its visible children
 	projected   bool       // a carried occurrence, outside the editable row index
 	queryBranch bool       // this row owns live Supertag results
@@ -51,6 +53,8 @@ type row struct {
 func (r row) font() (size, lh float32) {
 	st := tsBody
 	switch lv, _, _ := headingAt(r.b.Content); {
+	case r.taggedTitle:
+		st = tsTitle
 	case r.title: // DESIGN.md section 0: the zoomed block's title is h1
 		st = tsH1
 	case r.ref:
@@ -847,6 +851,7 @@ func (a *app) flatten() {
 			a.rowOf[b] = len(a.rows)
 			a.items = append(a.items, item{kind: itemRow, p: pg, row: len(a.rows)})
 			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs, zoomField: zoomFields[b],
+				afterFields: i > 0 && zoomFields[bs[i-1]] != "" && zoomFields[b] == "",
 				carryParent: carryParent, queryBranch: branch})
 			if open {
 				walk(b.Children, b, depth+1, desc)
@@ -875,9 +880,13 @@ func (a *app) flatten() {
 		pg = a.shown
 		a.rowOf[a.zoom] = len(a.rows)
 		a.items = append(a.items, item{kind: itemRow, p: pg, row: len(a.rows)})
-		a.rows = append(a.rows, row{b: a.zoom, p: pg, title: true})
+		tagged := len(core.BlockTags(a.zoom)) > 0
+		a.rows = append(a.rows, row{b: a.zoom, p: pg, title: true, taggedTitle: tagged})
 		zoomFields = a.zoomFields(a.zoom)
 		walk(a.zoom.Children, a.zoom, 0, nil) // a leaf: Enter in the title adds its first child
+		if tagged && len(zoomFields) == len(a.zoom.Children) {
+			a.items = append(a.items, item{kind: itemZoomEmpty, p: pg})
+		}
 		if query, branch := parseSupertagQuery(a.zoom.Content); branch {
 			appendQuery(a.zoom, query, a.querySupertags(query), 0)
 		}
@@ -934,6 +943,7 @@ const (
 	itemDay
 	itemRow
 	itemEmpty
+	itemZoomEmpty
 	itemRefs     // "3 linked references"; row is the count
 	itemRefPage  // a page in the references; row is 0 linked, 1 unlinked
 	itemUnlinked // "Unlinked references", opening them; row is the count
@@ -1353,6 +1363,10 @@ func (a *app) onKey(k ui.TextKey) bool {
 		sync()
 		if plain && caret == n {
 			a.finishOutlineSupertags()
+			if b == a.zoom && len(core.BlockTags(b)) > 0 && len(a.zoomFields(b)) == len(b.Children) {
+				a.startZoomNote(r.p)
+				return true
+			}
 		}
 		return a.enter(r, caret)
 	case k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift):

@@ -53,6 +53,11 @@ func TestZoomedOrganizationBlockShowsChipsAndEditsItsOwnFields(t *testing.T) {
 	if chip.Bounds.Y < title.Y || category.Y < chip.Bounds.Y+chip.Bounds.H || category.X != title.X {
 		t.Fatalf("zoomed layout: title %v, chip %v, field %v", title, chip.Bounds, category)
 	}
+	related := h.a.boxes[block.Children[3]]
+	body := h.a.boxes[block.Children[4]]
+	if title.H != tsTitle.line || category.H != tsBody.line || body.Y-(related.Y+related.H) < zoomNoteGap-0.5 {
+		t.Fatalf("title, field typography and note spacing: title %v, Category %v, Related %v, note %v", title, category, related, body)
+	}
 	h.wantFile(auvikBlock + auvikBody)
 	if path := os.Getenv("GROVE_AUVIK_ZOOM_PREVIEW"); path != "" {
 		h.tt.SetDark(true)
@@ -107,6 +112,38 @@ func TestZoomedOrganizationBlockShowsChipsAndEditsItsOwnFields(t *testing.T) {
 	h.key(0, ui.KeyEscape)
 	h.tt.Frame()
 	h.wantFile(strings.Replace(edited, "Auvik", "About Auvik", 1) + auvikBody)
+}
+
+func TestZoomedOrganizationStartsWritingBelowItsFields(t *testing.T) {
+	for _, how := range []string{"writing prompt", "enter from title"} {
+		t.Run(how, func(t *testing.T) {
+			const sibling = "- Separate journal entry\n"
+			h := organizationFixture(t, auvikBlock+sibling)
+			block := h.a.shown.doc.Blocks[0]
+			h.a.zoomTo(block)
+			h.tt.Frame()
+			h.shown("Start writing")
+			h.wantFile(auvikBlock + sibling)
+			if how == "writing prompt" {
+				renderSupertag(t, h, "GROVE_AUVIK_EMPTY_NOTE_PREVIEW")
+				h.click("Start writing")
+			} else {
+				title := findIn(h, "Auvik", sidebarW+1)
+				h.tt.ClickAt(title.X+2, title.Y+title.H/2)
+				h.tt.Frame()
+				h.key(ui.Cmd, ui.KeyRight)
+				h.key(0, ui.KeyEnter)
+			}
+			h.tt.Frame()
+			if len(block.Children) != 5 || h.a.editing != block.Children[4] || h.input() != "" {
+				t.Fatalf("writing did not open a new note below the fields, children=%d, edit=%v", len(block.Children), h.a.editing)
+			}
+			h.notShown("Start writing")
+			h.tt.Type("Meeting notes")
+			h.key(0, ui.KeyEscape)
+			h.wantFile(auvikBlock + "  - Meeting notes\n" + sibling)
+		})
+	}
 }
 
 func TestOrganizationTypedOrCompletedInZoomedTitleTagsTheBlock(t *testing.T) {

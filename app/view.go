@@ -214,6 +214,8 @@ func (a *app) itemKey(it item) any {
 		return "day " + it.p.rel
 	case itemEmpty:
 		return "empty " + it.p.rel
+	case itemZoomEmpty:
+		return "zoom note"
 	case itemRefs:
 		return "refs"
 	case itemUnlinked:
@@ -249,6 +251,8 @@ func (a *app) itemView(c *ui.Context, i int, it item) {
 		a.dayHeading(c, it.p)
 	case itemEmpty:
 		a.emptyRow(c, it.p)
+	case itemZoomEmpty:
+		a.emptyZoomNote(c, it.p)
 	case itemRefs, itemUnlinked:
 		a.refsLabel(c, it)
 	case itemRefPage:
@@ -390,6 +394,12 @@ func (a *app) emptyRow(c *ui.Context, p *pageState) {
 
 // rowView draws one block (DESIGN.md section 3).
 func (a *app) rowView(c *ui.Context, r row, chosen bool) {
+	if r.afterFields {
+		ui.Column(c).Padding(zoomNoteGap, 0, 0, 0).Children(func() {
+			a.outlineRowView(c, r, chosen, nil)
+		})
+		return
+	}
 	a.outlineRowView(c, r, chosen, nil)
 }
 
@@ -753,6 +763,7 @@ func (a *app) titleRow(c *ui.Context, r row, editing, chosen bool) {
 	th := a.th
 	b := r.b
 	fs, lh := r.font()
+	weight := pick(r.taggedTitle, tsTitle.weight, tsH1.weight)
 	runs, tags := zoomTagRuns(b, restRuns(b.Content, th, a.g.resolve, a.g.supertagName))
 	line := ui.Column(c).Padding(0, a.gut, pick(len(tags) > 0, float32(6), 32), a.gut)
 	a.boxes[b] = line.Bounds()
@@ -769,10 +780,10 @@ func (a *app) titleRow(c *ui.Context, r row, editing, chosen bool) {
 				return
 			}
 			for k := range runs {
-				runs[k].span.Weight = max(runs[k].span.Weight, tsH1.weight)
+				runs[k].span.Weight = max(runs[k].span.Weight, weight)
 			}
 			if b.Content == "" || len(runs) == 0 {
-				runs = []run{{span: ui.Span{Text: "Untitled", Color: th.text2, Weight: tsH1.weight}}}
+				runs = []run{{span: ui.Span{Text: "Untitled", Color: th.text2, Weight: weight}}}
 			}
 			text, at, clicked := a.linkText(c, "text", b, runs, textFace, fs, lh/fs)
 			text.Grow(1)
@@ -796,9 +807,13 @@ func (a *app) titleRow(c *ui.Context, r row, editing, chosen bool) {
 func (a *app) input(c *ui.Context, b *core.Block) {
 	th := a.th
 	fs, lh := a.editFont()
+	weight := tsBody.weight
+	if b == a.zoom {
+		weight = pick(len(core.BlockTags(b)) > 0, tsTitle.weight, tsH1.weight)
+	}
 	s := a.sheet // its keys act on the sheet it is in
 	in := ui.TextAreaBase(c.Key("edit"), &a.text).Bind(a.ref(b)).Label("block").
-		Lines(1, 1000).Grow(1).Font(textFace).FontSize(fs).LineHeight(lh / fs).FontWeight(wt(pick(b == a.zoom, tsH1.weight, tsBody.weight))).
+		Lines(1, 1000).Grow(1).Font(textFace).FontSize(fs).LineHeight(lh / fs).FontWeight(wt(weight)).
 		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
 		TrackLines(&a.lines).
 		OnTextKey(func(k ui.TextKey) bool { defer a.use(s)(); return a.onKey(k) }).

@@ -25,6 +25,13 @@ type supertagCell struct {
 	name   bool   // the field's name in tag p's definition
 }
 
+func (cell supertagCell) textStyle() textStyle {
+	if cell.in != nil && cell.b != nil && cell.b == cell.in.zoom && !cell.def {
+		return tsBody
+	}
+	return tsUI
+}
+
 type supertagEdit struct {
 	supertagCell
 	text, before string
@@ -115,7 +122,7 @@ func (a *app) startSupertagEdit(c *ui.Context, cell supertagCell, value string) 
 func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 	th := a.th
 	edit.seen = true
-	input := tsUI.on(ui.TextInputBase(c.Key("input"), &edit.text).Bind(&edit.ref).Label(label)).
+	input := edit.textStyle().on(ui.TextInputBase(c.Key("input"), &edit.text).Bind(&edit.ref).Label(label)).
 		Placeholder(label).TextColor(th.text).PlaceholderColor(th.text2).CaretColor(th.accent).
 		SelectionColor(th.textSel).FocusRingColor(th.accent).Grow(1).MinWidth(0).
 		OnTextKey(func(k ui.TextKey) bool {
