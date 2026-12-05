@@ -143,3 +143,15 @@ func TestTagIconInPageProperties(t *testing.T) {
 		t.Fatalf("add %q", got)
 	}
 }
+
+// Review round 2: only the supertag markers are left out of tag and link
+// scanning; another hidden property's value is read as before.
+func TestOtherPropertiesStillLinkAndTag(t *testing.T) {
+	b := ParseBytes([]byte("- a highlight\n  hl-source:: [[Target]] #topic\n")).Blocks[0]
+	if tags := BlockTags(b); len(tags) != 1 || tags[0] != "topic" {
+		t.Fatalf("tags %v", tags)
+	}
+	if len(b.PageRefs) != 2 || b.PageRefs[0] != "Target" { // the tag is a link too
+		t.Fatalf("links %v", b.PageRefs)
+	}
+}

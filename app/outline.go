@@ -304,8 +304,9 @@ type app struct {
 	chordT      time.Time
 	chordG      time.Time
 	pal         *palette
-	viewAnchor  int  // a tag view switching List and Cards: 1 + the result to keep in view, or 0
-	pageRowsOK  bool // pageRows is for pageRowsKey (an empty list too)
+	viewAnchor  *core.Block // a tag view switching List and Cards: the result to keep in view
+	anchorTries int         // frames spent reaching it in the cards
+	pageRowsOK  bool        // pageRows is for pageRowsKey (an empty list too)
 	markKey     markKey
 	markOK      bool
 	mark        int

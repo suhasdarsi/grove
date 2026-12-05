@@ -20,15 +20,18 @@ import (
 // its tallest card, and every card in it stretches to that: the title,
 // up to three lines of body, then the fields right under it.
 
+// controlLabelW is the widest a Sort or Group control's label gets.
+const controlLabelW = 180
+
 const (
-	cardMinW   = 220 // a card is never narrower; the columns share what is left
-	cardGap    = 12
-	cardMaxH   = 260 // no card grows past this
-	cardPad    = 12
-	cardHeadH  = 40
-	cardsPadX  = 2 // the grid's inset: card rims stay inside the clip
-	cardTitleN = 2
-	cardBodyN  = 3
+	cardMinW    = 220 // a card is never narrower; the columns share what is left
+	cardGap     = 12
+	cardFieldsN = 6 // fields a card shows; more are counted ("+N")
+	cardPad     = 12
+	cardHeadH   = 40
+	cardsPadX   = 2 // the grid's inset: card rims stay inside the clip
+	cardTitleN  = 2
+	cardBodyN   = 3
 )
 
 // cardLine is one line of the grid: group k's heading (n == 0), or the
@@ -80,11 +83,16 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 	lines := a.cardLines(arr, cols)
 	v := a.tagView(tag)
 	v.Cards = false
+	target := -1 // the line the anchor's result is on, while it is being reached
 	switch {
-	case a.viewAnchor > 0 && a.anchorCards: // from the list: the same first result in view
-		a.cardList.ScrollTo(cardLineOf(lines, arr, a.viewAnchor-1), ui.Start)
-		a.viewAnchor = 0
+	case a.viewAnchor != nil && a.anchorCards: // from the list: the same first result in view
 		a.cardsView = v
+		if i := resultIndex(arr, a.viewAnchor); i >= 0 {
+			target = cardLineOf(lines, arr, i)
+			a.cardList.ScrollTo(target, ui.Start)
+		} else {
+			a.viewAnchor = nil
+		}
 	case v != a.cardsView: // another sort or grouping starts at the top
 		a.cardsView = v
 		a.cardList.ScrollTo(0, ui.Start)
@@ -117,6 +125,15 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 	}).Grow(1).MinHeight(0).Gap(cardGap).KeepScrollbars(true)
 	if a.cardsW = list.Bounds().W; cardCols(a.cardsW-2*cardsPadX) != cols {
 		c.Invalidate() // the pane changed width: reflow
+	} else if target >= 0 {
+		// Kept until the columns are the pane's and the rows above are
+		// measured: then the line in view is the anchor's.
+		if first, _ := a.cardList.Visible(); first == target || a.anchorTries >= 8 {
+			a.viewAnchor, a.anchorTries = nil, 0
+		} else {
+			a.anchorTries++
+			c.Invalidate()
+		}
 	}
 }
 
@@ -124,7 +141,7 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supertagField) {
 	th := a.th
 	title := a.resultTitle(tag, e)
-	r := ui.Column(c.Key("card")).Grow(1).MaxHeight(cardMaxH).Padding(cardPad).Gap(6).Radius(8).Border(1, th.divider).
+	r := ui.Column(c.Key("card")).Grow(1).Padding(cardPad).Gap(6).Radius(8).Border(1, th.divider).
 		Background(th.surface).Clip().Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Open " + title)
 	if r.Hovered() {
 		r.Background(th.hover)
@@ -146,8 +163,21 @@ func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supert
 			tsCaption.on(ui.Text(c.Key("body"), body)).TextColor(th.text2).MaxLines(cardBodyN).MinWidth(0)
 		}
 		ui.Row(c.Key("fields")).Gap(6).Wrap().AlignItems(ui.Center).MinWidth(0).Shrink(0).Children(func() {
+			shown, more := 0, 0
 			for _, f := range fields {
+				if strings.TrimSpace(a.fieldValue(e.b, f.name)) == "" {
+					continue
+				}
+				if shown == cardFieldsN {
+					more++
+					continue
+				}
 				a.cardField(c, tag, e, f.name)
+				shown++
+			}
+			if more > 0 { // the rest, counted: open the note for them
+				tsCaption.on(ui.Text(c.Key("more fields"), "+"+itoa(more))).TextColor(th.text3).SingleLine().Shrink(0).
+					Label(plural(more, "more field"))
 			}
 		})
 		if !e.b.Pre { // a block: the page it is on
@@ -330,13 +360,14 @@ func (a *app) sortControl(c *ui.Context, fields []string, v tableView, set func(
 	default:
 		label = "Sort: " + v.Sort + sortArrow(v, v.Sort)
 	}
-	b := ui.Row(c.Key("sort by")).Height(24).PaddingX(8).Gap(4).AlignItems(ui.Center).Radius(5).Shrink(0).
+	b := ui.Row(c.Key("sort by")).Height(24).PaddingX(8).Gap(4).AlignItems(ui.Center).Radius(5).Shrink(1).MinWidth(0).
 		Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Sort by").Tooltip("Sort by a field")
 	if b.Hovered() || b.Focused() {
 		b.Background(th.hover)
 	}
 	b.Children(func() {
-		tsCaption.on(ui.Text(c, label)).TextColor(pick(v.Sort == "", th.text2, th.text)).SingleLine()
+		tsCaption.on(ui.Text(c, label)).TextColor(pick(v.Sort == "", th.text2, th.text)).SingleLine().
+			MaxWidth(controlLabelW).Shrink(1).MinWidth(0) // a long field name ends in an ellipsis
 		iconEl(c, "chevron-down", th.text3)
 	})
 	b.Menu(func(m *ui.Menu) {
@@ -395,4 +426,14 @@ func (a *app) firstResultShown(arr *arrangement, cards bool) int {
 	} else {
 		return arr.groups[-1-l].start
 	}
+}
+
+// resultIndex is where b's result is in arr, or -1.
+func resultIndex(arr *arrangement, b *core.Block) int {
+	for i, e := range arr.out {
+		if e.b == b {
+			return i
+		}
+	}
+	return -1
 }

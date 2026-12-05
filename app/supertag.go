@@ -92,7 +92,7 @@ func blockSupertagNamesWith(b *core.Block, names func(string, func(string)), vis
 	}
 	names(b.Content, visit)
 	for _, field := range b.Properties {
-		if !core.HiddenProperty(field[0]) { // as core.BlockTags
+		if !core.SupertagMarker(field[0]) { // as core.BlockTags
 			names(field[1], visit)
 		}
 	}

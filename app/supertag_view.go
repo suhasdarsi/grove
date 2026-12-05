@@ -311,13 +311,14 @@ func (a *app) sortHeading(c *ui.Context, col, label string, v tableView, set fun
 // or not at all; compact, it is no taller than a caption's line.
 func (a *app) groupControl(c *ui.Context, fields []string, v tableView, set func(tableView), compact bool) {
 	th := a.th
-	b := ui.Row(c.Key("group by")).Height(pick(compact, tsCaption.lh()*tsCaption.size, 24)).PaddingX(pick(compact, float32(4), 8)).Gap(4).AlignItems(ui.Center).Radius(5).Shrink(0).
+	b := ui.Row(c.Key("group by")).Height(pick(compact, tsCaption.lh()*tsCaption.size, 24)).PaddingX(pick(compact, float32(4), 8)).Gap(4).AlignItems(ui.Center).Radius(5).Shrink(1).MinWidth(0).
 		Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Group by").Tooltip("Group by a field")
 	if b.Hovered() || b.Focused() {
 		b.Background(th.hover)
 	}
 	b.Children(func() {
-		tsCaption.on(ui.Text(c, pick(v.Group == "", "Group", "Group: "+v.Group))).TextColor(pick(v.Group == "", th.text2, th.text)).SingleLine()
+		tsCaption.on(ui.Text(c, pick(v.Group == "", "Group", "Group: "+v.Group))).TextColor(pick(v.Group == "", th.text2, th.text)).SingleLine().
+			MaxWidth(controlLabelW).Shrink(1).MinWidth(0) // a long field name ends in an ellipsis
 		iconEl(c, "chevron-down", th.text3)
 	})
 	b.Menu(func(m *ui.Menu) {

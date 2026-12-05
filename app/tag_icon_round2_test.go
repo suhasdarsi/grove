@@ -122,3 +122,21 @@ func TestIconKeepsTheCaretInItsBlock(t *testing.T) {
 		t.Fatalf("file %q", got)
 	}
 }
+
+// Review round 2: an hl- property's tag and link count, in the app too.
+func TestAnHlPropertyStillTagsAndLinks(t *testing.T) {
+	h := open(t, "pages/Notes.md", map[string]string{
+		"pages/Notes.md":  "- a highlight\n  hl-source:: [[Target]] #topic\n",
+		"pages/Target.md": "- the target\n",
+	})
+	h.tt.Frame()
+	if h.a.g.tagBlocks["topic"] != 1 {
+		t.Fatalf("topic used %d times", h.a.g.tagBlocks["topic"])
+	}
+	if len(h.a.g.linked["target"]) != 1 {
+		t.Fatal("no backlink to Target")
+	}
+	if got := h.a.pageListPages(pagesUntagged); len(got) != 1 || got[0].name != "Target" {
+		t.Fatal("Notes is Untagged")
+	}
+}

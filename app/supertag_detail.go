@@ -70,8 +70,8 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	name := a.g.supertagName(tag.name)
 	view := a.tagView(name)
 	arr := a.arrangement(name, a.g.taggedBlocks(name), view)
-	if len(arr.out) == 0 && !tag.exists && !tag.unsaved() && strings.ToLower(name) != actionKey {
-		a.goTo = &place{pages: pagesAll} // the tag is gone: no use, no page
+	if len(arr.out) == 0 && (!tag.exists || templateBlock(tag) == nil) && !tag.unsaved() && strings.ToLower(name) != actionKey {
+		a.goTo = &place{pages: pagesAll} // the tag is gone: no use, no definition
 		c.Invalidate()
 	}
 	rows, groups := arr.out, arr.groups
@@ -135,7 +135,9 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				}
 				a.viewSwitch(c, view, func(v tableView) { // the other layout opens on the same first result
 					if v.Cards != view.Cards {
-						a.viewAnchor, a.anchorCards = a.firstResultShown(arr, view.Cards)+1, v.Cards
+						if i := a.firstResultShown(arr, view.Cards); i < len(arr.out) {
+							a.viewAnchor, a.anchorCards, a.anchorTries = arr.out[i].b, v.Cards, 0
+						}
 					}
 					setView(v)
 				})
@@ -170,9 +172,10 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			toolbar.Children(func() { a.supertagFieldAction(c, tag, nil) })
 		})
 		count := max(1, arr.count())
-		if a.viewAnchor > 0 && !a.anchorCards { // from the cards: the same first result in view
+		if a.viewAnchor != nil && !a.anchorCards { // from the cards: the same first result in view
+			at := resultIndex(arr, a.viewAnchor)
 			for i := 0; i < arr.count(); i++ {
-				if arr.line(i) == a.viewAnchor-1 {
+				if at >= 0 && arr.line(i) == at {
 					if i > 0 && arr.line(i-1) < 0 {
 						i-- // the first of its group: from the heading
 					}
@@ -180,7 +183,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 					break
 				}
 			}
-			a.viewAnchor = 0
+			a.viewAnchor = nil
 		}
 		a.supertagNodes.Key = func(i int) any {
 			if len(rows) == 0 {

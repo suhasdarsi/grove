@@ -126,7 +126,7 @@ func collectRefs(content string, properties [][2]string) (pageRefs, blockRefs []
 	}
 	scanText(content, addPage, addBlock)
 	for _, kv := range properties {
-		if !HiddenProperty(kv[0]) { // bookkeeping links nothing
+		if !SupertagMarker(kv[0]) { // an icon's name links nothing
 			scanText(kv[1], addPage, addBlock)
 		}
 	}

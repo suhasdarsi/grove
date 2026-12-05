@@ -19,6 +19,13 @@ import (
 // IconProperty is the property holding a tag's icon.
 const IconProperty = "supertag-icon"
 
+// SupertagMarker is whether a property is one of the supertag markers
+// (supertag-template, supertag-icon), whose values are never read for
+// tags or links. Other properties' values are, hidden or not.
+func SupertagMarker(key string) bool {
+	return strings.EqualFold(key, TemplateMarker) || strings.EqualFold(key, IconProperty)
+}
+
 // TemplateContent is the definition block's text when Grove adds it.
 const TemplateContent = "Supertag fields"
 
