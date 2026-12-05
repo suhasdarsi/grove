@@ -112,3 +112,34 @@ func TestMigrationStaysInsideTheGraph(t *testing.T) {
 		t.Fatalf("outside %q", data)
 	}
 }
+
+// A graph given as "." or another relative path holds its own files.
+func TestInsideWithARelativeGraph(t *testing.T) {
+	dir := writeTagGraph(t, map[string]string{"pages/A.md": "- a\n"})
+	t.Chdir(dir)
+	for _, graph := range []string{".", "./", "../" + filepath.Base(dir)} {
+		if err := Inside(graph, "pages/A.md"); err != nil {
+			t.Fatalf("%q: %v", graph, err)
+		}
+	}
+}
+
+// A page folder swapped for a link to another folder during the backup
+// stops the write: neither folder's page changes.
+func TestWriteBackedRefusesAFolderSwappedDuringTheBackup(t *testing.T) {
+	dir := writeTagGraph(t, map[string]string{"pages/A.md": "old"})
+	other := writeTagGraph(t, map[string]string{"pages/A.md": "old"})
+	afterBackup = func() {
+		os.Rename(filepath.Join(dir, "pages"), filepath.Join(dir, "pages-aside"))
+		os.Symlink(filepath.Join(other, "pages"), filepath.Join(dir, "pages"))
+	}
+	defer func() { afterBackup = nil }()
+	if _, err := WriteBacked(dir, "pages/A.md", []byte("old"), true, []byte("new"), time.Now()); err == nil {
+		t.Fatal("wrote through a swapped folder")
+	}
+	for _, p := range []string{filepath.Join(other, "pages", "A.md"), filepath.Join(dir, "pages-aside", "A.md")} {
+		if data, _ := os.ReadFile(p); string(data) != "old" {
+			t.Fatalf("%s: %q", p, data)
+		}
+	}
+}

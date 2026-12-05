@@ -96,7 +96,7 @@ func suiteApp(b *testing.B, dir string) (*app, *ui.Tester) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	b.Cleanup(a.closeAll)
+	b.Cleanup(func() { a.closeAll() })
 	tt := ui.NewTester(a.view, 1100, 760)
 	tt.Frame()
 	return a, tt

@@ -92,22 +92,37 @@ func main() {
 		// Edits reach the disk at once when the window or the app leaves
 		// the user's sight; the save timer covers what MyGo does not report.
 		flush := func() { s.a.flushNow() }
-		w.OnClose(func(*mygo.CloseEvent) { flush() })
+		w.OnClose(func(e *mygo.CloseEvent) {
+			if s.a.unsavedOnClose() { // the window stays, with the notice
+				e.PreventDefault()
+				w.Invalidate()
+			}
+		})
 		w.OnBlur(flush)
 		w.OnHide(flush)
 		w.OnMinimize(flush)
-		w.OnClosed(func() { s.a.shutdown() })
+		w.OnClosed(func() {
+			if err := s.a.shutdown(); err != nil {
+				log.Print("grove: ", err)
+			}
+		})
 		installMenu(s, w)
 		// A Mac that slept through a background update check makes it on
 		// waking (updates.go): a frame sees the wall clock.
 		mygo.Power.OnResume(w.Invalidate)
 	})
 	mygo.App.OnDidResignActive(func() { s.a.flushNow() })
-	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { s.a.flushNow() })
+	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+		if s.a.unsavedOnClose() && !e.SessionEnding {
+			e.PreventDefault()
+		}
+	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
-	s.a.shutdown()
+	if err := s.a.shutdown(); err != nil {
+		log.Print("grove: ", err) // too late for the window: the log has it
+	}
 }
 
 // windowSize is the first window's size: 1100 by 760, or GROVE_WINDOW

@@ -103,3 +103,18 @@ func TestFieldLinesNeedATagThatDefinesThem(t *testing.T) {
 		"- Meeting #[[Blog Post]]\n  - Status: Draft\n  - Agenda: plan the week\n"+
 		"- Untagged\n  - Status: Draft\n")
 }
+
+// Adding a tag that defines a name an existing header line has makes
+// that line its field, by the rule; a notice names the line.
+func TestAddingATagNamesTheLinesItMakesFields(t *testing.T) {
+	h := open(t, "pages/Post.md", map[string]string{
+		"pages/Post.md":      "#idea\nStatus: written by hand\n\n- Body\n",
+		"pages/Blog Post.md": blogPostTag,
+	})
+	h.tt.Frame()
+	h.a.addPageTag(h.a.shown, "Blog Post")
+	h.tt.Frame()
+	if h.a.notice != "#Blog Post made these lines its fields: Status: written by hand" {
+		t.Fatalf("notice %q", h.a.notice)
+	}
+}

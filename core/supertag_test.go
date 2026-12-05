@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -89,8 +90,8 @@ func TestPageHeaderOnPageWithoutOne(t *testing.T) {
 	if got := doc.text(); got != "#idea\n\n- First\n" {
 		t.Fatalf("got %q", got)
 	}
-	RemovePageTag(doc, "idea", blogDefs)
-	if got := doc.text(); got != "- First\n" {
+	RemovePageTag(doc, "idea", blogDefs) // only the tag line goes: the blank line may be the person's
+	if got := doc.text(); got != "\n- First\n" {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -162,6 +163,44 @@ func TestHeaderEditsKeepTheMeaningOfOtherLines(t *testing.T) {
 	_, adopted, err := AddPageTagAdopting(doc, "Book", blogDefs)
 	if err != nil || len(adopted) != 1 || adopted[0] != "Author: someone" || doc.text() != "#Tag #Book\nAuthor: someone\n\n- body\n" {
 		t.Fatalf("adopting: %v %q %q", err, adopted, doc.text())
+	}
+}
+
+// An existing field changes in place beside prose; a hand-written blank
+// line after the tag line stays when the tag goes.
+func TestFieldBesideProseChangesInPlace(t *testing.T) {
+	doc := parseText("#[[Blog Post]]\nStatus: Ready\nordinary prose\n\n- body\n")
+	if ok, err := SetPageField(doc, "Status", "Edited", blogDefs); !ok || err != nil {
+		t.Fatalf("refused: %v", err)
+	}
+	if got := doc.text(); got != "#[[Blog Post]]\nStatus: Edited\nordinary prose\n\n- body\n" {
+		t.Fatalf("got %q", got)
+	}
+	doc = parseText("#Tag\r\n\r\n- body\n")
+	RemovePageTag(doc, "Tag", blogDefs)
+	if got := doc.text(); got != "\r\n- body\n" {
+		t.Fatalf("untag took the blank line: %q", got)
+	}
+}
+
+// A field edit on a page with a long preamble costs time and memory in
+// proportion to the page, not its square.
+func TestHeaderEditOnALongPreambleAllocatesLittle(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString("#[[Blog Post]]\nStatus: Ready\n\n")
+	for i := range 20_000 {
+		fmt.Fprintf(&sb, "prose line %d\n", i)
+	}
+	sb.WriteString("- body\n")
+	doc := parseText(sb.String())
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	if ok, err := SetPageField(doc, "Status", "Edited", blogDefs); !ok || err != nil {
+		t.Fatalf("refused: %v", err)
+	}
+	runtime.ReadMemStats(&after)
+	if mb := (after.TotalAlloc - before.TotalAlloc) >> 20; mb > 64 { // an LCS matrix: 3.2 GB
+		t.Fatalf("one field edit allocated %d MB", mb)
 	}
 }
 

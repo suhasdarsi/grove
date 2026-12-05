@@ -134,6 +134,10 @@ func WriteBacked(graph, rel string, old []byte, existed bool, data []byte, now t
 		return "", err
 	}
 	path := filepath.Join(graph, filepath.FromSlash(rel))
+	folder, err := resolved(filepath.Dir(path))
+	if err != nil {
+		return "", err
+	}
 	backup := ""
 	if existed {
 		cur, err := os.ReadFile(throughLinks(path))
@@ -146,16 +150,31 @@ func WriteBacked(graph, rel string, old []byte, existed bool, data []byte, now t
 	} else if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
+	if afterBackup != nil {
+		afterBackup()
+	}
+	// The page's folder is still the one checked: a folder swapped for a
+	// link during the backup would take the write elsewhere.
+	if now, err := resolved(filepath.Dir(path)); err != nil || now != folder || Inside(graph, rel) != nil {
+		return backup, fmt.Errorf("the folder of %s moved while it was written; nothing was written", rel)
+	}
 	if err := ReplaceFile(path, old, existed, data); err != nil {
 		return backup, err
 	}
 	return backup, nil
 }
 
+// afterBackup, in tests, runs between WriteBacked's backup and its write.
+var afterBackup func()
+
 // Inside refuses a page at rel whose file, or whose backup folder, is
 // outside the graph at graph through a symbolic link: grove writes only
 // inside the folder it was given.
 func Inside(graph, rel string) error {
+	graph, err := filepath.Abs(graph) // "." or any relative path: from here on, absolute
+	if err != nil {
+		return err
+	}
 	root, err := filepath.EvalSymlinks(graph)
 	if err != nil {
 		return err

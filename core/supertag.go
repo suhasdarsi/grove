@@ -436,33 +436,67 @@ type headerEdit struct {
 // property or blank line, and no new field line sits on text.
 func meansTheSame(before, after []string, defs Defs, e *headerEdit) bool {
 	kb, ka := lineKinds(before, defs), lineKinds(after, defs)
-	untouchedB, untouchedA := map[int]bool{}, map[int]bool{}
-	for _, p := range matchLines(before, after) {
-		untouchedB[p[0]], untouchedA[p[1]] = true, true
-		x, y := kb[p[0]], ka[p[1]]
+	same := func(i, j int) bool { // before[i] and after[j], the same text: the same meaning?
+		x, y := kb[i], ka[j]
 		switch {
 		case x == y:
 		case e.adopt != "" && x == "text" && strings.HasPrefix(y, "field ") && tagDefines(e.adopt, defs, y[6:]):
-			e.adopted = append(e.adopted, after[p[1]])
+			e.adopted = append(e.adopted, after[j])
 		case e.drop != "" && strings.HasPrefix(x, "field ") && y == "text" && tagDefines(e.drop, defs, x[6:]):
 		default:
 			return false
 		}
+		return true
 	}
-	for i, k := range kb {
-		if !untouchedB[i] && k == "text" {
+	// The lines before and after the edit are where they were, counted
+	// from the start and from the end: compared by position, in linear
+	// time. Only the few lines between are lined up by text.
+	pre := 0
+	for pre < len(before) && pre < len(after) && before[pre] == after[pre] {
+		pre++
+	}
+	suf := 0
+	for suf < len(before)-pre && suf < len(after)-pre && before[len(before)-1-suf] == after[len(after)-1-suf] {
+		suf++
+	}
+	mb, ma := before[pre:len(before)-suf], after[pre:len(after)-suf]
+	if len(mb)+len(ma) > 400 { // an edit writes a few lines; this is something else
+		return false
+	}
+	var untouchedB, untouchedA []bool = make([]bool, len(mb)), make([]bool, len(ma))
+	for i := 0; i < pre; i++ {
+		if !same(i, i) {
 			return false
 		}
 	}
-	for j, k := range ka {
-		if untouchedA[j] {
+	for _, p := range matchLines(mb, ma) {
+		untouchedB[p[0]], untouchedA[p[1]] = true, true
+		if !same(pre+p[0], pre+p[1]) {
+			return false
+		}
+	}
+	for k := 1; k <= suf; k++ {
+		if !same(len(before)-k, len(after)-k) {
+			return false
+		}
+	}
+	for i := range mb {
+		if !untouchedB[i] && kb[pre+i] == "text" {
+			return false
+		}
+	}
+	for i := range ma {
+		j := pre + i
+		if untouchedA[i] {
 			continue
 		}
-		if k == "text" {
+		if ka[j] == "text" {
 			return false
 		}
-		if strings.HasPrefix(k, "field ") && j+1 < len(ka) && ka[j+1] == "text" {
-			return false // a new field right on prose or a fence: refused
+		// A new field line right on prose or a fence: refused. A field
+		// line changed in place is not new.
+		if len(after) > len(before) && strings.HasPrefix(ka[j], "field ") && j+1 < len(ka) && ka[j+1] == "text" {
+			return false
 		}
 	}
 	return true
@@ -511,9 +545,6 @@ func editHeader(doc *Document, defs Defs, e *headerEdit, fn func(pre *Block) (bo
 		return false, err
 	}
 	refreshPre(pre)
-	if len(pre.head) == 1 && pre.head[0].text == "" && len(before) == 2 && !hasText(pre.tail) {
-		pre.head = nil // the tag line went and only the separator AddPageTag writes is left
-	}
 	if len(pre.head) == 0 && !hasText(pre.tail) { // nothing left of a header
 		doc.Blocks = removeAt(doc.Blocks, 0)
 	}

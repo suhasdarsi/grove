@@ -154,9 +154,12 @@ func TestPagesResolveOneWay(t *testing.T) {
 	os.WriteFile(outside, []byte("- outside\n"), 0o644)
 	os.Symlink(outside, filepath.Join(dir, "pages", "Out.md"))
 	for _, args := range [][]string{
-		{"tag", dir, "Out", "Blog Post"}, {"append", dir, "Out", "more"}, {"write", dir, "Out", "- new"}, {"rename", dir, "Out", "Moved"},
+		{"tag", dir, "Out", "Blog Post"}, {"append", dir, "Out", "more"}, {"write", dir, "Out"}, {"rename", dir, "Out", "Moved"},
 	} {
-		groveErr(t, args...)
+		var out bytes.Buffer
+		if err := Run(args, &out, strings.NewReader("- new\n")); err == nil || !strings.Contains(err.Error(), "outside the graph") {
+			t.Fatalf("%q: %v", args, err)
+		}
 	}
 	if data, _ := os.ReadFile(outside); string(data) != "- outside\n" {
 		t.Fatalf("wrote outside the graph: %q", data)
@@ -240,5 +243,25 @@ func TestMigrateTagsAppliesThePreview(t *testing.T) {
 	}
 	if got := file(t, dir, "pages/A.md"); got != "#[[Blog Post]]\nStatus: Draft\n\n- Body\n" {
 		t.Fatalf("A %q", got)
+	}
+}
+
+// Every command that writes works on a graph given as ".".
+func TestRelativeGraph(t *testing.T) {
+	dir := graph(t, map[string]string{"pages/Blog Post.md": blogDef, "pages/P.md": "- body\n", "pages/Old.md": "- Old #[[Blog Post]]\n\t- Status: Draft\n"})
+	t.Chdir(dir)
+	grove(t, "", "tag", ".", "P", "Blog Post")
+	grove(t, "", "set", ".", "P", "Status", "Done")
+	grove(t, "", "untag", ".", "P", "Blog Post")
+	grove(t, "", "append", ".", "P", "more")
+	grove(t, "- new\n", "write", ".", "P")
+	grove(t, "", "rename", ".", "P", "Q")
+	plan := grove(t, "", "migrate-tags", ".")
+	if strings.Contains(plan, "outside") || !strings.Contains(plan, `"page":"Old"`) {
+		t.Fatalf("plan %s", plan)
+	}
+	var out bytes.Buffer
+	if err := Run([]string{"migrate-tags", ".", "--apply", "-"}, &out, strings.NewReader(plan)); err != nil || !strings.Contains(out.String(), `"converted":[{`) {
+		t.Fatalf("apply: %v %s", err, out.String())
 	}
 }

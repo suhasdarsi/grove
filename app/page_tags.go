@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -204,9 +205,12 @@ func (a *app) addPageTag(p *pageState, typed string) {
 	}
 	a.cur = p
 	if a.change(func() error {
-		added, err := core.AddPageTag(p.doc, name, a.tagDefs)
+		added, adopted, err := core.AddPageTagAdopting(p.doc, name, a.tagDefs)
 		if err == nil && !added {
 			a.notice = "This page has that tag already."
+		}
+		if len(adopted) > 0 { // the rule made existing lines its fields: say which
+			a.notice = fmt.Sprintf("#%s made these lines its fields: %s", name, strings.Join(adopted, "; "))
 		}
 		return err
 	}) {

@@ -31,6 +31,9 @@ All notable changes to Grove are recorded here. The format follows
 
 ### Changed
 
+- Closing the window, quitting or switching graphs stops while a page
+  can't be saved, and the notice names it; the edit stays in the window.
+
 - A live query's results read once: a page by its title, a block by its
   text without the queried tag, its page beside it only when that says
   more. The tag's other fields line up in columns under one heading, and

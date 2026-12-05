@@ -147,7 +147,7 @@ func ApplyPageTags(dir string, plan *TagPlan, now time.Time) (*TagResult, error)
 		case reason != "":
 			skip(reason)
 			continue
-		case move.Page != m.Page || fmt.Sprint(move.Tags, move.Fields) != fmt.Sprint(m.Tags, m.Fields):
+		case move.Page != m.Page || move.Removed != m.Removed || fmt.Sprint(move.Tags, move.Fields) != fmt.Sprint(m.Tags, m.Fields):
 			skip("its tags or fields are not the ones previewed")
 			continue
 		}

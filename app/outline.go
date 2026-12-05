@@ -565,7 +565,7 @@ func (a *app) forget() {
 }
 
 // shutdown writes what is not saved yet and waits for it.
-func (a *app) shutdown() {
+func (a *app) shutdown() error {
 	a.finishSupertagEdit(true)
 	if a.editing != nil {
 		a.syncText(a.text)
@@ -585,17 +585,24 @@ func (a *app) shutdown() {
 			p.st.flush()
 		}
 	}
+	// A save that failed while it waited is tried once more; one that
+	// fails again leaves its page unsaved, and the error names it.
+	return a.flushEditing()
 }
 
-// closeAll stops every file's writer, after shutdown (tests).
-func (a *app) closeAll() {
-	a.shutdown()
+// closeAll stops every file's writer, after shutdown; it refuses, and
+// stops nothing, while a page can't be saved.
+func (a *app) closeAll() error {
+	if err := a.shutdown(); err != nil {
+		return err
+	}
 	for _, p := range a.g.byName {
 		if p.st != nil {
 			p.st.close()
 			p.st = nil
 		}
 	}
+	return nil
 }
 
 // pruneBlockMaps lets go of what the view keeps for blocks that no page
@@ -1875,16 +1882,26 @@ func (a *app) saveTick() {
 // still animating is applied, the edited block's text synced and every
 // unsaved page written, and the writes waited for. Inside a frame's build
 // it leaves the work to the save timer, due at once.
-func (a *app) flushNow() {
+func (a *app) flushNow() error {
 	if a.building {
 		a.armSave(0)
-		return
+		return nil
 	}
 	if a.toggle != nil {
 		a.runToggle(a.toggle.at)
 	}
 	a.finishSupertagEdit(true)
-	a.flushEditing()
+	return a.flushEditing()
+}
+
+// unsavedOnClose is flushNow before the window closes or Grove quits: a
+// page that can't be saved stops it, and the notice says which.
+func (a *app) unsavedOnClose() bool {
+	if err := a.flushNow(); err != nil {
+		a.notice = "Not closed: " + err.Error()
+		return true
+	}
+	return false
 }
 
 // saveDue saves the pages whose save delay has passed, and asks for a

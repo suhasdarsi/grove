@@ -262,6 +262,17 @@ func TestApplyRefusesAForgedPlan(t *testing.T) {
 		{Page: "", File: "pages/A.md", SHA256: good.SHA256, Tags: good.Tags, Fields: good.Fields},
 		{},
 	}
+	// The title block changed since the preview, and the digest in the
+	// plan was made to match: what it removes is not what was agreed to.
+	retitled := "- a #[[Blog Post]]\n\t- Status: Draft\n- Body\n"
+	os.WriteFile(filepath.Join(dir, "pages", "A.md"), []byte(retitled), 0o644)
+	m := good
+	m.SHA256 = sum([]byte(retitled))
+	res, _ := ApplyPageTags(dir, &TagPlan{Convert: []TagMove{m}}, time.Now())
+	if len(res.Converted) != 0 {
+		t.Fatalf("converted a changed title block: %+v", res)
+	}
+	os.WriteFile(filepath.Join(dir, "pages", "A.md"), []byte(post), 0o644)
 	for i, m := range forged {
 		res, err := ApplyPageTags(dir, &TagPlan{Convert: []TagMove{m}}, time.Now())
 		if err != nil || len(res.Converted) != 0 || len(res.Skipped) != 1 {

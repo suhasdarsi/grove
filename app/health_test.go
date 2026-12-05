@@ -192,7 +192,7 @@ func TestAPageUnreadableAtLaunchIsBackedUpBeforeItIsWritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(a.closeAll)
+	t.Cleanup(func() { a.closeAll() })
 	tt := ui.NewTester(a.view, 1000, 700)
 	p := a.g.find("locked")
 	a.show(place{p: p})

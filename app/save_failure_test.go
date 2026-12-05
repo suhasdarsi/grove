@@ -84,3 +84,31 @@ func TestUnchangedPropertyCommitWritesNothing(t *testing.T) {
 	h.tt.Advance(time.Second)
 	h.wantFile(src)
 }
+
+// A save already queued that fails while shutdown waits for it is tried
+// again; failing again, the page stays unsaved and the error names it,
+// and closing (or switching graphs) refuses.
+func TestShutdownRetriesASaveThatFailsWhileItWaits(t *testing.T) {
+	h := links(t, "- one\n", nil)
+	p := h.a.shown
+	dir := filepath.Join(h.a.dir, "pages")
+	os.Chmod(dir, 0o555)
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	h.a.cur = p
+	h.a.do(core.Op{Op: "set_content", At: []int{0}, Content: "edited"})
+	h.a.save(p) // queued; it fails while shutdown waits
+	err := h.a.shutdown()
+	if err == nil || !strings.Contains(err.Error(), `"p"`) || !p.dirty || !p.unsaved() {
+		t.Fatalf("shutdown: %v, dirty %v", err, p.dirty)
+	}
+	if h.a.closeAll() == nil || p.st == nil {
+		t.Fatal("closed the page's writer with its edit unsaved")
+	}
+	if !h.a.unsavedOnClose() || !strings.HasPrefix(h.a.notice, "Not closed:") {
+		t.Fatalf("closing was not stopped: %q", h.a.notice)
+	}
+	os.Chmod(dir, 0o755)
+	if err := h.a.shutdown(); err != nil || h.file() != "- edited\n" {
+		t.Fatalf("after: %v %q", err, h.file())
+	}
+}
