@@ -190,10 +190,13 @@ func (a *app) replaceDoc(p *pageState, doc *core.Document) {
 func (a *app) reload(p *pageState, data []byte, now time.Time) {
 	if p.unsaved() || a.typing && p.changed {
 		rel, err := backup(a.dir, p.rel, data, now)
-		if err != nil {
-			a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; could not back up the disk version: %v", p.name, err)
+		if err != nil { // not taken: the saves refuse until it is kept
+			a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits, not saved: could not back up the disk version: %v", p.name, err)
 		} else {
 			a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; the disk version is in %s.", p.name, rel)
+			if p.st != nil {
+				p.st.took(data)
+			}
 		}
 		a.markDirty(p)
 		return
@@ -205,6 +208,9 @@ func (a *app) reload(p *pageState, data []byte, now time.Time) {
 	}
 	p.exists = true
 	a.replaceDoc(p, core.ParseBytes(data))
+	if p.st != nil {
+		p.st.took(data)
+	}
 	if shown {
 		a.notice = p.name + " changed on disk and was reloaded."
 	}

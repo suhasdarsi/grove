@@ -188,6 +188,7 @@ type store struct {
 
 	mu       sync.Mutex
 	disk     []byte // the file's bytes as last read or written by us
+	exists   bool   // and whether there was a file then
 	stamp    stamp  // its stamp then
 	writeErr error  // the last write's error, shown in the window
 	// keep copies a version of the file someone else wrote, that a save
@@ -209,7 +210,11 @@ func openStore(path string) (*store, []byte, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	s := &store{path: path, disk: data, queue: make(chan []byte, 1)}
+	s := &store{path: path, disk: data, exists: data != nil, queue: make(chan []byte, 1)}
+	if data == nil {
+		_, statErr := os.Stat(path)
+		s.exists = statErr == nil // an empty file
+	}
 	s.stamp, _ = stampOf(path)
 	go s.writer()
 	return s, data, nil
@@ -218,42 +223,65 @@ func openStore(path string) (*store, []byte, error) {
 func (s *store) writer() {
 	for data := range s.queue {
 		s.mu.Lock()
-		if !bytes.Equal(data, s.disk) {
-			err := s.keepTheirs(data)
-			if err == nil {
-				err = core.WriteFileAtomic(s.path, data)
-			}
+		if !bytes.Equal(data, s.disk) || !s.exists {
+			err := s.replace(data)
 			s.writeErr = err
 			s.failed.Store(err != nil)
-			if err == nil {
-				s.disk = data
-				s.stamp, _ = stampOf(s.path)
-			}
 		}
 		s.mu.Unlock()
 		s.pending.Done()
 	}
 }
 
-// keepTheirs backs up what the file holds when someone else changed it
-// since we read or wrote it, and it is about to be written over: a change
-// made between two disk checks is never lost. A failed backup stops the
-// write. Called with mu held.
-func (s *store) keepTheirs(data []byte) error {
-	st, err := stampOf(s.path)
-	if err != nil || st == s.stamp || s.keep == nil {
-		return nil
+// replace writes data over the file only while it holds the bytes Grove
+// last read or wrote (core.ReplaceFile: compared, then replaced). When
+// it holds others, someone else wrote them: they are kept in grove/bak
+// first, then the compare is against them, so a change landing while
+// they are kept is kept too. A version that cannot be kept is never
+// written over: the save fails, and so does every save until it is kept
+// or read. Called with mu held.
+func (s *store) replace(data []byte) error {
+	for try := 0; try < 8; try++ {
+		err := core.ReplaceFile(s.path, s.disk, s.exists, data)
+		if err == nil {
+			s.disk, s.exists = data, true
+			s.stamp, _ = stampOf(s.path)
+			return nil
+		}
+		if !errors.Is(err, core.ErrChanged) {
+			return err
+		}
+		theirs, rerr := os.ReadFile(s.path)
+		switch {
+		case errors.Is(rerr, os.ErrNotExist): // removed: nothing of theirs to keep
+			s.disk, s.exists = nil, false
+			continue
+		case rerr != nil:
+			return rerr
+		case bytes.Equal(theirs, data):
+			s.disk, s.exists = data, true
+			s.stamp, _ = stampOf(s.path)
+			return nil
+		}
+		if s.keep == nil {
+			return errors.New("not saved: the file changed on disk")
+		}
+		rel, kerr := s.keep(theirs)
+		if kerr != nil {
+			return fmt.Errorf("not saved: the file changed on disk and could not be backed up: %w", kerr)
+		}
+		s.kept = append(s.kept, rel)
+		s.disk, s.exists = theirs, true
 	}
-	theirs, err := os.ReadFile(s.path)
-	if err != nil || bytes.Equal(theirs, s.disk) || bytes.Equal(theirs, data) {
-		return nil
-	}
-	rel, err := s.keep(theirs)
-	if err != nil {
-		return fmt.Errorf("not saved: the file changed on disk and could not be backed up: %w", err)
-	}
-	s.kept = append(s.kept, rel)
-	return nil
+	return errors.New("not saved: the file kept changing on disk")
+}
+
+// took records data as what the file holds, read and taken by the page
+// (shown, or kept in grove/bak): the next save may write over it.
+func (s *store) took(data []byte) {
+	s.mu.Lock()
+	s.disk, s.exists = data, true
+	s.mu.Unlock()
 }
 
 // takeKept returns the backups made since it was last called.
@@ -321,8 +349,7 @@ func (s *store) changedOnDisk() ([]byte, bool) {
 	if bytes.Equal(data, s.disk) {
 		return nil, false
 	}
-	s.disk = data
-	return data, true
+	return data, true // taken (took) once the page reads or keeps it
 }
 
 // writeFailed reports whether the last write failed. It does not wait for
