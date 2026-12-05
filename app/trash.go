@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
@@ -79,16 +80,20 @@ func (a *app) restoreTrash(r core.Recycled, as string) {
 		askAs(fmt.Sprintf("A page %q exists: restore it under another name.", name))
 		return
 	}
-	to, err := core.Restore(a.dir, r.File, as)
+	to, err := core.RestoreEntry(a.dir, r, as)
 	if err != nil && to != "" { // put back, but its copy stayed in Trash: both exist
 		a.loadTrash()
 		a.notice = strings.ToUpper(err.Error()[:1]) + err.Error()[1:] + "."
 		return
 	}
 	if err != nil {
-		if strings.Contains(err.Error(), "exists") {
+		if errors.Is(err, core.ErrRestoreNameTaken) {
 			askAs(fmt.Sprintf("%s exists: restore it under another name.", core.PageFileFor(name, a.g.dateFmt)))
 			return
+		}
+		if errors.Is(err, core.ErrRecycledChanged) {
+			a.trashAsk = nil
+			a.loadTrash()
 		}
 		a.notice = "Not restored: " + err.Error()
 		return

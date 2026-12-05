@@ -1,9 +1,12 @@
 package core
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -259,7 +262,7 @@ func TestPurgeEntriesActsOnWhatWasShown(t *testing.T) {
 	g.Trash("B")
 	shown, _ := ListRecycled(dir)
 	g.Trash("C") // after the confirmation opened
-	os.WriteFile(filepath.Join(dir, RecycleDir, "pages_B.md"), []byte("- another b, longer\n"), 0o644)
+	replaceRecycled(t, filepath.Join(dir, RecycleDir, "pages_B.md"), "- B\n")
 	gone, left, err := PurgeEntries(dir, shown, false)
 	if err != nil || len(gone) != 1 || gone[0] != RecycleDir+"/pages_A.md" || len(left) != 1 || left[0].File != RecycleDir+"/pages_B.md" {
 		t.Fatalf("%v %+v %v", gone, left, err)
@@ -305,5 +308,212 @@ func TestRestoreUndoesAPartialRestore(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, RecycleDir, "pages_X.md"), []byte("- x\n"), 0o644)
 	if to, err := Restore(dir, "pages_X.md", "A B"); err == nil || !strings.Contains(err.Error(), `a page "A B" exists (pages/A%20B.md)`) {
 		t.Fatalf("%q %v", to, err)
+	}
+}
+
+func replaceRecycled(t *testing.T, file, data string) {
+	t.Helper()
+	old, err := os.Lstat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := file + ".replacement"
+	if err := os.WriteFile(tmp, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(tmp, old.Mode().Perm()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(tmp, old.ModTime(), old.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, file); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPurgeRechecksIdentityImmediatelyBeforeRemove(t *testing.T) {
+	dir := writeGraph(t, map[string]string{RecycleDir + "/pages_X.md": "- old\n"})
+	shown, err := ListRecycled(dir)
+	if err != nil || len(shown) != 1 {
+		t.Fatalf("listed %v: %v", shown, err)
+	}
+	file := filepath.Join(dir, RecycleDir, "pages_X.md")
+	beforePurgeRemove = func() { replaceRecycled(t, file, "- new\n") }
+	t.Cleanup(func() { beforePurgeRemove = nil })
+	gone, left, err := PurgeEntries(dir, shown, false)
+	if err != nil || len(gone) != 0 || len(left) != 1 {
+		t.Fatalf("gone %v, left %v: %v", gone, left, err)
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != "- new\n" {
+		t.Fatalf("replacement: %q, %v", data, err)
+	}
+}
+
+func TestTrashIndexWriteDoesNotFollowTheOldScratchLink(t *testing.T) {
+	dir := writeGraph(t, map[string]string{
+		RecycleDir + "/pages_Keep.md":   "- keep\n",
+		RecycleDir + "/pages_Remove.md": "- remove\n",
+	})
+	root := filepath.Join(dir, RecycleDir)
+	legacyTemp := filepath.Join(root, recycleIndex+".tmp")
+	if err := os.Symlink("pages_Keep.md", legacyTemp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Purge(dir, []string{"pages_Remove.md"}, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "pages_Keep.md")); err != nil || string(got) != "- keep\n" {
+		t.Fatalf("kept file = %q, %v", got, err)
+	}
+	if target, err := os.Readlink(legacyTemp); err != nil || target != "pages_Keep.md" {
+		t.Fatalf("scratch link = %q, %v", target, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, recycleIndex)); err != nil || string(data) != "{}\n" {
+		t.Fatalf("index = %q, %v", data, err)
+	}
+}
+
+func TestTrashCommandsIgnoreAPipeAtTheIndexPath(t *testing.T) {
+	for _, operation := range []string{"list", "purge", "restore"} {
+		t.Run(operation, func(t *testing.T) {
+			dir := writeGraph(t, map[string]string{RecycleDir + "/pages_X.md": "- x\n"})
+			index := filepath.Join(dir, RecycleDir, recycleIndex)
+			if err := syscall.Mkfifo(index, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() {
+				switch operation {
+				case "list":
+					list, err := ListRecycled(dir)
+					if err == nil && (len(list) != 1 || list[0].Page != "X") {
+						err = fmt.Errorf("listed %v", list)
+					}
+					done <- err
+				case "purge":
+					_, err := Purge(dir, nil, true, false)
+					done <- err
+				case "restore":
+					_, err := Restore(dir, "pages_X.md", "")
+					done <- err
+				}
+			}()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatalf("%s blocked on the deletion index", operation)
+			}
+		})
+	}
+}
+
+func TestRestoreRollsBackWhenTheTrashFileIsReplaced(t *testing.T) {
+	for _, edit := range []string{"none", "in place", "atomic replacement"} {
+		t.Run(edit, func(t *testing.T) {
+			dir := writeGraph(t, map[string]string{RecycleDir + "/pages_X.md": "- old\n"})
+			file := filepath.Join(dir, RecycleDir, "pages_X.md")
+			dst := filepath.Join(dir, "pages", "X.md")
+			beforeRestoreRemove = func() {
+				replaceRecycled(t, file, "- new\n")
+				switch edit {
+				case "in place":
+					if err := os.WriteFile(dst, []byte("- edited in place"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				case "atomic replacement":
+					replaceRecycled(t, dst, "- edit") // same size and mtime, different file
+				}
+			}
+			t.Cleanup(func() { beforeRestoreRemove = nil })
+			to, err := Restore(dir, "pages_X.md", "")
+			if edit != "none" {
+				if err == nil || to != "pages/X.md" || !strings.Contains(err.Error(), "left in place") {
+					t.Fatalf("restore returned %q, %v", to, err)
+				}
+				want := "- edit"
+				if edit == "in place" {
+					want = "- edited in place"
+				}
+				if got, err := os.ReadFile(dst); err != nil || string(got) != want {
+					t.Fatalf("destination = %q, %v", got, err)
+				}
+			} else {
+				if to != "" || !errors.Is(err, ErrRecycledChanged) {
+					t.Fatalf("restore returned %q, %v", to, err)
+				}
+				if _, err := os.Lstat(dst); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("destination should have rolled back: %v", err)
+				}
+			}
+			if got, err := os.ReadFile(file); err != nil || string(got) != "- new\n" {
+				t.Fatalf("Trash replacement = %q, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestRestoreKeepsTrashWhenTheRestoredFileIsEdited(t *testing.T) {
+	dir := writeGraph(t, map[string]string{RecycleDir + "/pages_X.md": "- old\n"})
+	dst := filepath.Join(dir, "pages", "X.md")
+	beforeRestoreRemove = func() { replaceRecycled(t, dst, "- edit") }
+	t.Cleanup(func() { beforeRestoreRemove = nil })
+	to, err := Restore(dir, "pages_X.md", "")
+	if to != "pages/X.md" || err == nil || !strings.Contains(err.Error(), "was left in Trash") {
+		t.Fatalf("restore returned %q, %v", to, err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "- edit" {
+		t.Fatalf("destination = %q, %v", got, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, RecycleDir, "pages_X.md")); err != nil || string(got) != "- old\n" {
+		t.Fatalf("Trash entry = %q, %v", got, err)
+	}
+}
+
+func TestRestoreAsRefusesWhenTheGraphCannotBeRead(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("file permissions do not hold for root")
+	}
+	dir := writeGraph(t, map[string]string{
+		"pages/A%20B.md":           "- live\n",
+		"pages/Unreadable.md":      "- unreadable\n",
+		RecycleDir + "/pages_X.md": "- old\n",
+	})
+	if err := os.Chmod(filepath.Join(dir, "pages", "Unreadable.md"), 0); err != nil {
+		t.Fatal(err)
+	}
+	to, err := Restore(dir, "pages_X.md", "A B")
+	if to != "" || err == nil || !strings.Contains(err.Error(), "pages/Unreadable.md") || errors.Is(err, ErrRestoreNameTaken) {
+		t.Fatalf("restore returned %q, %v", to, err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "pages", "A B.md")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("duplicate page appeared: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, RecycleDir, "pages_X.md")); err != nil || string(got) != "- old\n" {
+		t.Fatalf("Trash entry = %q, %v", got, err)
+	}
+}
+
+func TestRestorePreservesPermissionsUnderARestrictiveUmask(t *testing.T) {
+	dir := writeGraph(t, map[string]string{RecycleDir + "/pages_X.md": "- x\n"})
+	file := filepath.Join(dir, RecycleDir, "pages_X.md")
+	if err := os.Chmod(file, 0o664); err != nil {
+		t.Fatal(err)
+	}
+	old := syscall.Umask(0o077)
+	defer syscall.Umask(old)
+	to, err := Restore(dir, "pages_X.md", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(dir, to))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o664 {
+		t.Fatalf("restored permissions = %o, want 0664", info.Mode().Perm())
 	}
 }

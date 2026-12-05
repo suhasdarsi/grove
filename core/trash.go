@@ -1,6 +1,7 @@
 package core
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -95,19 +97,23 @@ func (g *Graph) TrashPage(p *Page) (string, error) {
 // Two deletions of one page differ in File (the second is in 2/) and
 // Moved. Link says it is a symbolic link, deleted as itself.
 type Recycled struct {
-	File  string    `json:"file"`
-	From  string    `json:"from"`
-	Page  string    `json:"page"`
-	Moved time.Time `json:"moved"`
-	Link  bool      `json:"link,omitempty"`
-	size  int64     // the entry as listed: a confirmation acts on it only
-	mod   time.Time // while it is still this
+	File  string      `json:"file"`
+	From  string      `json:"from"`
+	Page  string      `json:"page"`
+	Moved time.Time   `json:"moved"`
+	Link  bool        `json:"link,omitempty"`
+	info  os.FileInfo // the entry as listed (Lstat): a confirmation acts on it only while it is still this file
 }
 
-// Same is whether r and o are one entry as listed: the same file, the
-// same record, the same size and time.
+// Same is whether r and o are one entry as listed: at the same name, the
+// same file (os.SameFile), with the same record, size and time.
 func (r Recycled) Same(o Recycled) bool {
-	return r.File == o.File && r.Moved.Equal(o.Moved) && r.size == o.size && r.mod.Equal(o.mod) && r.Link == o.Link
+	return r.File == o.File && r.Moved.Equal(o.Moved) && r.Link == o.Link && sameInfo(r.info, o.info)
+}
+
+// sameInfo is whether two Lstats are of one file, unchanged.
+func sameInfo(a, b os.FileInfo) bool {
+	return a != nil && b != nil && os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime()) && a.Mode() == b.Mode()
 }
 
 // openRecycle opens grove/.recycle as a root: everything Trash reads or
@@ -158,7 +164,7 @@ func listRoot(root *os.Root, dir string) ([]Recycled, error) {
 			moved = info.ModTime()
 		}
 		out = append(out, Recycled{File: RecycleDir + "/" + rel, From: from, Page: recycledPage(from, cfg.Format()), Moved: moved,
-			Link: info.Mode()&os.ModeSymlink != 0, size: info.Size(), mod: info.ModTime()})
+			Link: info.Mode()&os.ModeSymlink != 0, info: info})
 	}
 	for _, e := range entries {
 		if !e.IsDir() {
@@ -189,7 +195,7 @@ func listRoot(root *os.Root, dir string) ([]Recycled, error) {
 
 // readDir lists a folder of root, through root.
 func readDir(root *os.Root, name string) ([]os.DirEntry, error) {
-	f, err := root.Open(name)
+	f, err := openAs(root, name, nil, true)
 	if err != nil {
 		return nil, err
 	}
@@ -197,11 +203,46 @@ func readDir(root *os.Root, name string) ([]os.DirEntry, error) {
 	return f.ReadDir(-1)
 }
 
-// readIndex reads the deletion records; one that can't be read is none
-// (each entry then goes by its file's time).
+// openAs opens name in root for reading, only as what it was seen as: a
+// folder (dir), else a plain file, and, given the Lstat it was listed
+// with, that very file. It is checked without opening it (Lstat) and
+// opened without waiting (O_NONBLOCK: a pipe put there meanwhile can't
+// hang Trash), then checked again, open, against what was checked.
+func openAs(root *os.Root, name string, want os.FileInfo, dir bool) (*os.File, error) {
+	seen, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	kind := func(i os.FileInfo) bool {
+		if dir {
+			return i.IsDir()
+		}
+		return i.Mode().IsRegular()
+	}
+	if !kind(seen) || want != nil && !sameInfo(seen, want) {
+		return nil, fmt.Errorf("%s is not %s", name, pick(want != nil, "the file it was", pick(dir, "a folder", "a plain file")))
+	}
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	if got, err := f.Stat(); err != nil || !sameInfo(got, seen) {
+		f.Close()
+		return nil, fmt.Errorf("%s changed while it was opened", name)
+	}
+	return f, nil
+}
+
+// readIndex reads the deletion records; one that can't be read, or that
+// is not a plain file, is none (each entry then goes by its file's time).
 func readIndex(root *os.Root) map[string]time.Time {
 	out := map[string]time.Time{}
-	data, err := root.ReadFile(recycleIndex)
+	f, err := openAs(root, recycleIndex, nil, false)
+	if err != nil {
+		return out
+	}
+	data, err := io.ReadAll(io.LimitReader(f, 16<<20))
+	f.Close()
 	if err != nil {
 		return out
 	}
@@ -216,7 +257,9 @@ func readIndex(root *os.Root) map[string]time.Time {
 
 // recordDeleted and forgetDeleted keep the records: set for an entry
 // just deleted, dropped for one restored or purged, and dropped for any
-// entry no longer there. Written whole, through a temporary file.
+// entry no longer there. Written whole, to a scratch file of its own
+// (a new name, made only if nothing is there: never through an existing
+// file or a link), then renamed over the index, all inside the root.
 func recordDeleted(root *os.Root, rel string, when time.Time) {
 	updateIndex(root, func(m map[string]time.Time) { m[rel] = when.UTC() })
 }
@@ -241,9 +284,20 @@ func updateIndex(root *os.Root, change func(map[string]time.Time)) {
 	if err != nil {
 		return
 	}
-	tmp := recycleIndex + ".tmp"
-	if root.WriteFile(tmp, append(data, '\n'), 0o644) == nil {
-		root.Rename(tmp, recycleIndex)
+	tmp := recycleIndex + "." + rand.Text() + ".tmp"
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return
+	}
+	_, err = f.Write(append(data, '\n'))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = root.Rename(tmp, recycleIndex)
+	}
+	if err != nil {
+		root.Remove(tmp)
 	}
 }
 
@@ -296,10 +350,13 @@ func Purge(dir string, files []string, all, dry bool) ([]string, error) {
 }
 
 // PurgeEntries deletes for good exactly the entries given, as a listing
-// gave them: an entry no longer there, or no longer the same (another
-// file at its name, its size or time changed), is left and returned in
-// left. Everything goes through one root on grove/.recycle (os.Root), so
-// a folder changed into a link between the check and the removal can't
+// gave them: an entry no longer there, or no longer the same (Same:
+// another file at its name, even one of the same size and time, or its
+// size or time changed), is left and returned in left. (Between the last
+// check and the removal by name, a moment remains: no system call
+// removes a name only if it is still a given file.) Everything goes
+// through one root on grove/.recycle (os.Root), so a folder changed
+// into a link between the check and the removal can't
 // make it remove anything elsewhere; a link in Trash is removed itself,
 // never what it points to. An emptied numbered folder goes too.
 func PurgeEntries(dir string, entries []Recycled, dry bool) (gone []string, left []Recycled, err error) {
@@ -331,7 +388,15 @@ func PurgeEntries(dir string, entries []Recycled, dry bool) (gone []string, left
 		if beforePurgeRemove != nil {
 			beforePurgeRemove()
 		}
-		if err := root.Remove(rel); err != nil {
+		info, err := root.Lstat(rel)
+		if errors.Is(err, os.ErrNotExist) || err == nil && !sameInfo(info, e.info) {
+			left = append(left, e)
+			continue
+		}
+		if err == nil {
+			err = root.Remove(rel)
+		}
+		if err != nil {
 			forgetDeleted(root, rels...)
 			return gone, left, err
 		}
@@ -395,20 +460,61 @@ func recycledFrom(rel string) (string, bool) {
 // as. It is read through grove/.recycle's root and written new: a file
 // there now is never overwritten, and a page name any existing file
 // already reads as (another spelling of it) is taken too: both refused.
-// The file keeps its times; a link goes back as the link. When the copy
-// in Trash can't be removed after, the page put back is taken away
-// again, so nothing changed; if even that fails, the error names both
-// files, which then exist.
+// The file keeps its modification time and permissions; a link goes
+// back as the link. If the Trash copy changes or cannot be removed, the
+// restored copy is rolled back. A rollback failure names both paths.
 func Restore(dir, file, as string) (string, error) {
 	file = filepath.ToSlash(file)
 	if !strings.HasPrefix(file, RecycleDir+"/") {
 		file = RecycleDir + "/" + file
 	}
+	return restore(dir, file, as, nil)
+}
+
+// RestoreEntry restores the exact entry returned by ListRecycled.
+func RestoreEntry(dir string, entry Recycled, as string) (string, error) {
+	return restore(dir, entry.File, as, &entry)
+}
+
+// ErrRecycledChanged means the listed entry changed or went before the operation finished.
+var ErrRecycledChanged = errors.New("no longer the one shown in Trash (it changed or went)")
+
+// ErrRestoreNameTaken means another page occupies the requested destination.
+var ErrRestoreNameTaken = errors.New("exists")
+
+const restoreAsHint = "; nothing restored. Restore it under another page name with --as <page name>"
+
+func restore(dir, file, as string, want *Recycled) (string, error) {
 	rel := strings.TrimPrefix(file, RecycleDir+"/")
 	from, ok := recycledFrom(rel)
 	if !ok || path.Clean(rel) != rel {
 		return "", fmt.Errorf("%s is not a recycled page", file)
 	}
+	root, err := openRecycle(dir)
+	if err != nil {
+		if want != nil && errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("%s: %w", file, ErrRecycledChanged)
+		}
+		return "", err
+	}
+	defer root.Close()
+	info, err := root.Lstat(rel)
+	if err != nil {
+		if want != nil && errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("%s: %w", file, ErrRecycledChanged)
+		}
+		return "", err
+	}
+	if want != nil {
+		moved, ok := readIndex(root)[rel]
+		if !ok {
+			moved = info.ModTime()
+		}
+		if !sameInfo(info, want.info) || !moved.Equal(want.Moved) {
+			return "", fmt.Errorf("%s: %w", file, ErrRecycledChanged)
+		}
+	}
+
 	cfg, _ := ReadConfig(dir)
 	name := recycledPage(from, cfg.Format())
 	if as = strings.TrimSpace(as); as != "" {
@@ -425,36 +531,52 @@ func Restore(dir, file, as string) (string, error) {
 	}
 	dst := filepath.Join(dir, filepath.FromSlash(from))
 	if _, err := os.Lstat(dst); err == nil {
-		return "", fmt.Errorf("%s exists; nothing restored. Restore it under another page name with --as <page name>", from)
-	}
-	if g, err := LoadGraph(dir); err == nil {
-		if p := g.ByLower[strings.ToLower(name)]; p != nil && p.HasFile {
-			return "", fmt.Errorf("a page %q exists (%s); nothing restored. Restore it under another page name with --as <page name>", name, p.File)
-		}
-	}
-	root, err := openRecycle(dir)
-	if err != nil {
+		return "", fmt.Errorf("%s %w%s", from, ErrRestoreNameTaken, restoreAsHint)
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
-	defer root.Close()
-	info, err := root.Lstat(rel)
+	g, err := LoadGraph(dir)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("cannot check whether page %q exists: %w; nothing restored", name, err)
+	}
+	if p := g.ByLower[strings.ToLower(name)]; p != nil && p.HasFile {
+		return "", fmt.Errorf("a page %q %w (%s)%s", name, ErrRestoreNameTaken, p.File, restoreAsHint)
 	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return "", err
 	}
-	if err := putBack(root, rel, info, dst); err != nil {
+	created, err := putBack(root, rel, info, dst)
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return "", fmt.Errorf("%s %w%s", from, ErrRestoreNameTaken, restoreAsHint)
+		}
 		return "", err
 	}
 	if beforeRestoreRemove != nil {
 		beforeRestoreRemove()
 	}
-	if err := root.Remove(rel); err != nil {
-		if uerr := os.Remove(dst); uerr != nil {
+	current, err := root.Lstat(rel)
+	if errors.Is(err, os.ErrNotExist) || err == nil && !sameInfo(current, info) {
+		err = ErrRecycledChanged
+	}
+	if err == nil {
+		// Keep the Trash copy if another editor has taken over the live copy.
+		if err := checkRestoreCopy(dst, created); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return "", fmt.Errorf("%s went away during restore; %s was left in Trash", from, file)
+			}
+			return from, fmt.Errorf("could not verify the restored copy at %s (%w); %s was left in Trash", from, err, file)
+		}
+		err = root.Remove(rel)
+	}
+	if err != nil {
+		if uerr := removeRestoreCopy(dst, created); uerr != nil {
+			if errors.Is(uerr, errRestoreCopyChanged) {
+				return from, fmt.Errorf("%s could not be removed from Trash (%v); %s changed after it was restored and was left in place", file, err, from)
+			}
 			return from, fmt.Errorf("restored to %s, but %s could not be removed from Trash (%v), nor the restored page taken back (%v): both files exist now", from, file, err, uerr)
 		}
-		return "", fmt.Errorf("%s could not be removed from Trash: %v; nothing restored", file, err)
+		return "", fmt.Errorf("%s could not be removed from Trash: %w; nothing restored", file, err)
 	}
 	if d := path.Dir(rel); d != "." {
 		root.Remove(d)
@@ -467,38 +589,84 @@ func Restore(dir, file, as string) (string, error) {
 // from Trash: tests make the removal fail there.
 var beforeRestoreRemove func()
 
+var errRestoreCopyChanged = errors.New("the restored copy changed")
+
+func checkRestoreCopy(dst string, created os.FileInfo) error {
+	current, err := os.Lstat(dst)
+	if err != nil {
+		return err
+	}
+	if !sameInfo(current, created) {
+		return errRestoreCopyChanged
+	}
+	return nil
+}
+
+// removeRestoreCopy rolls back only the file putBack created, while it
+// still matches the snapshot taken after writing it.
+func removeRestoreCopy(dst string, created os.FileInfo) error {
+	err := checkRestoreCopy(dst, created)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return os.Remove(dst)
+}
+
 // putBack writes rel, read through root, as dst: a new file (never over
-// one) with its mode and times, or the same link.
-func putBack(root *os.Root, rel string, info os.FileInfo, dst string) error {
+// one) with its permissions and modification time, or the same link.
+// A relative link keeps its text even when restored to another folder.
+func putBack(root *os.Root, rel string, info os.FileInfo, dst string) (os.FileInfo, error) {
 	if info.Mode()&os.ModeSymlink != 0 {
 		target, err := root.Readlink(rel)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		return os.Symlink(target, dst)
+		if err := os.Symlink(target, dst); err != nil {
+			return nil, err
+		}
+		created, err := os.Lstat(dst)
+		if err == nil && created.Mode()&os.ModeSymlink == 0 {
+			err = errRestoreCopyChanged
+		}
+		return created, err
 	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%s is not a plain file", rel)
-	}
-	src, err := root.Open(rel)
+	src, err := openAs(root, rel, info, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer src.Close()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	_, err = io.Copy(out, src)
-	if cerr := out.Close(); err == nil {
-		err = cerr
+	if err == nil {
+		err = out.Chmod(info.Mode().Perm())
+	}
+	created, statErr := out.Stat()
+	if err == nil {
+		err = statErr
+	}
+	if err == nil {
+		err = checkRestoreCopy(dst, created)
 	}
 	if err == nil {
 		err = os.Chtimes(dst, info.ModTime(), info.ModTime())
 	}
-	if err != nil {
-		os.Remove(dst)
-		return err
+	if err == nil {
+		created, err = out.Stat()
 	}
-	return nil
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		if rollbackErr := removeRestoreCopy(dst, created); rollbackErr != nil {
+			return nil, fmt.Errorf("could not write %s (%v) or roll it back (%v)", dst, err, rollbackErr)
+		}
+		return nil, err
+	}
+	return created, nil
 }

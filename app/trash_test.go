@@ -233,3 +233,56 @@ func TestTrashConfirmationsActOnWhatTheyShowed(t *testing.T) {
 		t.Fatal("deleted the replaced entry")
 	}
 }
+
+func TestTrashRestoreUsesTheListedFile(t *testing.T) {
+	for _, as := range []string{"", "Restored"} {
+		name := "Restore"
+		if as != "" {
+			name = "Restore as"
+		}
+		t.Run(name, func(t *testing.T) {
+			h := trashHarness(t)
+			item := h.a.trash[0]
+			if as != "" {
+				h.key(0, ui.KeyEnter) // restore the newest x
+				h.tt.Frame()
+				h.key(0, ui.KeyEnter) // the older x now needs a new name
+				h.tt.Frame()
+				if h.a.trashAsk == nil || h.a.trashAsk.kind != askRestoreAs {
+					t.Fatal("no Restore as prompt")
+				}
+				item = h.a.trashAsk.item
+			}
+
+			file := filepath.Join(h.a.dir, filepath.FromSlash(item.File))
+			replacement := "- swapped in after listing\n"
+			if err := os.WriteFile(file+".new", []byte(replacement), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(file+".new", file); err != nil {
+				t.Fatal(err)
+			}
+			if as != "" {
+				h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+				h.tt.Frame()
+				h.key(ui.Cmd, ui.KeyA)
+				h.tt.Type(as)
+			}
+			h.key(0, ui.KeyEnter)
+			h.tt.Frame()
+			if !strings.Contains(h.a.notice, "no longer the one shown in Trash") || h.a.trashAsk != nil {
+				t.Fatalf("notice %q, prompt %+v", h.a.notice, h.a.trashAsk)
+			}
+			if got, err := os.ReadFile(file); err != nil || string(got) != replacement {
+				t.Fatalf("replacement = %q, %v", got, err)
+			}
+			target := "pages/x.md"
+			if as != "" {
+				target = "pages/Restored.md"
+			}
+			if _, err := os.Stat(filepath.Join(h.a.dir, target)); !os.IsNotExist(err) {
+				t.Fatalf("a replacement was restored: %v", err)
+			}
+		})
+	}
+}
