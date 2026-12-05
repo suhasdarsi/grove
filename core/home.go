@@ -29,6 +29,10 @@ const (
 type Config struct {
 	JournalTitleFormat string   `json:"journalTitleFormat,omitempty"`
 	Favorites          []string `json:"favorites,omitempty"`
+	// Carried is set once CarryLogseq has copied logseq/config.edn's
+	// settings: they are never copied again, so a favorite removed later
+	// stays removed.
+	Carried bool `json:"carriedFromLogseq,omitempty"`
 }
 
 // Format is the journal title format, or the default.
@@ -60,6 +64,15 @@ func ReadConfig(dir string) (Config, error) {
 	}
 	if err != nil {
 		return ednConfig(dir), fmt.Errorf("%s is not a config Grove can read: %w", ConfigFile, err)
+	}
+	if !c.Carried { // not carried yet: what config.edn says fills what this lacks
+		edn := ednConfig(dir)
+		if c.JournalTitleFormat == "" {
+			c.JournalTitleFormat = edn.JournalTitleFormat
+		}
+		if len(c.Favorites) == 0 {
+			c.Favorites = edn.Favorites
+		}
 	}
 	return c, nil
 }
@@ -115,6 +128,7 @@ func UpdateConfig(dir string, edit func(*Config)) error {
 	}
 	set("journalTitleFormat", c.JournalTitleFormat, c.JournalTitleFormat == "")
 	set("favorites", c.Favorites, len(c.Favorites) == 0)
+	set("carriedFromLogseq", c.Carried, !c.Carried)
 	out, err := json.MarshalIndent(raw, "", "  ")
 	if err != nil {
 		return err
@@ -132,8 +146,8 @@ func UpdateConfig(dir string, edit func(*Config)) error {
 // CarryLogseq moves an older graph's housekeeping from logseq/ to grove/:
 // logseq/bak and logseq/.recycle become grove/bak and grove/.recycle,
 // and logseq/config.edn's journal title format and favorites go into
-// grove/config.json, once: only while there is no grove/config.json yet,
-// so a favorite removed later stays removed. Nothing is overwritten: a
+// grove/config.json where it has none, once: the carry marks the file
+// (carriedFromLogseq), so a favorite removed later stays removed. Nothing is overwritten: a
 // file already at its new place stays; the old one is removed when it
 // has the same bytes, else moved beside it as name.1.md (.2, …), as Trash
 // names a clash. Every other file in logseq/ (config.edn among them)
@@ -163,8 +177,7 @@ func CarryLogseq(dir string) (moved []string, err error) {
 		m, p := carryTree(dir, "logseq/"+sub, HomeDir+"/"+sub)
 		moved, problems = append(moved, m...), append(problems, p...)
 	}
-	_, noConfig := os.Lstat(filepath.Join(dir, filepath.FromSlash(ConfigFile)))
-	if data, e := os.ReadFile(filepath.Join(old, "config.edn")); e == nil && errors.Is(noConfig, fs.ErrNotExist) {
+	if data, e := os.ReadFile(filepath.Join(old, "config.edn")); e == nil {
 		edn := string(data)
 		format, favs := "", Favorites(edn)
 		if _, _, ok := topString(edn, ":journal/page-title-format"); ok {
@@ -172,6 +185,10 @@ func CarryLogseq(dir string) (moved []string, err error) {
 		}
 		changed := false
 		e := UpdateConfig(dir, func(c *Config) {
+			if c.Carried {
+				return
+			}
+			c.Carried = true
 			if c.JournalTitleFormat == "" && format != "" {
 				c.JournalTitleFormat, changed = format, true
 			}
@@ -180,7 +197,9 @@ func CarryLogseq(dir string) (moved []string, err error) {
 			}
 		})
 		if e != nil {
-			problems = append(problems, e.Error())
+			if _, err := ReadConfig(dir); err == nil { // a file Grove reads but can't write: say so once a run
+				problems = append(problems, e.Error())
+			}
 		} else if changed {
 			moved = append(moved, "logseq/config.edn → "+ConfigFile)
 		}
@@ -223,6 +242,11 @@ func carryTree(dir, from, to string) (moved, problems []string) {
 		}
 		target := filepath.Join(dst, rel)
 		name := from + "/" + filepath.ToSlash(rel)
+		folder, _ := filepath.Rel(dir, filepath.Dir(target))
+		if err := within(dir, filepath.ToSlash(folder)); err != nil { // a link below grove/bak: not followed
+			problems = append(problems, name+": "+err.Error())
+			return nil
+		}
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			problems = append(problems, name+": "+err.Error())
 			return nil

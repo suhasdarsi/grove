@@ -99,7 +99,7 @@ func TestCarryLogseqMovesHousekeepingOnce(t *testing.T) {
 // When grove/ has backups already (or a run stopped half way), files
 // merge: nothing is replaced, a copy carried before is not kept twice,
 // and one that differs moves beside it as name.1.md. An existing
-// grove/config.json means the settings were carried (or set) already.
+// grove/config.json keeps what it has and gets what it lacks, once.
 func TestCarryLogseqMergesWithoutReplacing(t *testing.T) {
 	dir := writeTagGraph(t, map[string]string{
 		"logseq/bak/pages/A/1.md": "one",      // not in grove/ yet
@@ -111,7 +111,7 @@ func TestCarryLogseqMergesWithoutReplacing(t *testing.T) {
 		"logseq/config.edn":       oldEdn,
 	})
 	moved, err := CarryLogseq(dir)
-	if err != nil || len(moved) != 2 {
+	if err != nil || len(moved) != 3 {
 		t.Fatalf("moved %q, %v", moved, err)
 	}
 	got := files(t, dir)
@@ -132,7 +132,7 @@ func TestCarryLogseqMergesWithoutReplacing(t *testing.T) {
 		t.Error("logseq/bak stayed")
 	}
 	c, _ := ReadConfig(dir)
-	if c.Format() != "MMMM do, yyyy" || len(c.Favorites) != 0 || got["grove/config.json"] != "{\"journalTitleFormat\": \"MMMM do, yyyy\", \"mine\": 1}\n" {
+	if c.Format() != "MMMM do, yyyy" || len(c.Favorites) != 2 || !c.Carried || !strings.Contains(got["grove/config.json"], `"mine": 1`) {
 		t.Fatalf("config %+v %q", c, got["grove/config.json"])
 	}
 }
@@ -254,5 +254,49 @@ func TestUpdateConfigRefusesASettingOfAnotherKind(t *testing.T) {
 		if files(t, dir)["grove/config.json"] != body {
 			t.Fatalf("%s changed", body)
 		}
+	}
+}
+
+// A grove/config.json there before the carry, an object without Grove's
+// settings, gets config.edn's once; read-only commands see them before.
+func TestCarryLogseqFillsAConfigThatWasThere(t *testing.T) {
+	for _, body := range []string{"{}", `{"theme":"dark"}`} {
+		dir := writeTagGraph(t, map[string]string{"logseq/config.edn": oldEdn, "grove/config.json": body})
+		if c, _ := ReadConfig(dir); c.Format() != "yyyy-MM-dd" || len(c.Favorites) != 2 {
+			t.Fatalf("%s before the carry: %+v", body, c)
+		}
+		CarryLogseq(dir)
+		c, _ := ReadConfig(dir)
+		if c.Format() != "yyyy-MM-dd" || len(c.Favorites) != 2 || !c.Carried {
+			t.Fatalf("%s: %+v", body, c)
+		}
+		if body != "{}" && !strings.Contains(files(t, dir)["grove/config.json"], `"theme": "dark"`) {
+			t.Fatal("the user's key was lost")
+		}
+		UpdateConfig(dir, func(c *Config) { c.Favorites = nil })
+		if moved, _ := CarryLogseq(dir); moved != nil {
+			t.Fatalf("carried twice: %q", moved)
+		}
+		if c, _ := ReadConfig(dir); len(c.Favorites) != 0 {
+			t.Fatalf("%s: removed favorites came back", body)
+		}
+	}
+}
+
+// A link below grove/bak (or grove/.recycle) is not followed either.
+func TestCarryLogseqFollowsNoLinkBelowGroveSubfolders(t *testing.T) {
+	outside := t.TempDir()
+	dir := writeTagGraph(t, map[string]string{"logseq/bak/pages/A/1.md": "old", "logseq/bak/pages/B/1.md": "b", "grove/bak/keep.md": "k"})
+	if err := os.Symlink(outside, filepath.Join(dir, "grove", "bak", "pages")); err != nil {
+		t.Skip(err)
+	}
+	if _, err := CarryLogseq(dir); err == nil || !strings.Contains(err.Error(), "outside the graph") {
+		t.Fatalf("%v", err)
+	}
+	if got := files(t, outside); len(got) != 0 {
+		t.Fatalf("moved out of the graph: %q", got)
+	}
+	if files(t, dir)["logseq/bak/pages/A/1.md"] != "old" {
+		t.Fatal("the old file did not stay")
 	}
 }

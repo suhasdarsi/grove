@@ -207,8 +207,8 @@ A graph is a folder of Markdown files:
 - A graph that has a `logseq/` folder from an older Grove (or from
   Logseq) has its `logseq/bak`, `logseq/.recycle` and the journal title
   format and favorites of `logseq/config.edn` copied to `grove/` the
-  first time Grove opens it (the settings only while there is no
-  `grove/config.json` yet). Nothing is overwritten: a file that differs
+  first time Grove opens it (the settings once, where `grove/config.json`
+  has none; it then records `"carriedFromLogseq": true`). Nothing is overwritten: a file that differs
   from one already in `grove/` moves beside it as `name.1.md`; what can't
   move stays where it was, and Grove says so. Every other file in
   `logseq/` stays; the folder goes only if it is left empty, and a

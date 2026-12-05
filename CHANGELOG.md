@@ -39,13 +39,14 @@ All notable changes to Grove are recorded here. The format follows
 - Opening a graph with a `logseq/` folder (and the first `grove` command
   that writes to it) moves `logseq/bak` and `logseq/.recycle` to `grove/`
   and copies the journal title format and favorites from
-  `logseq/config.edn` once (while there is no `grove/config.json`), so
+  `logseq/config.edn` once (where `grove/config.json` has none; it records
+  `"carriedFromLogseq": true`), so
   journal titles stay as they were. Nothing is overwritten: a file that
   differs from one in `grove/` moves beside it as `name.1.md`; what can't
   move stays where it was and Grove says so. Other files in `logseq/`
   stay, and the folder goes only if it is left empty (never a `logseq`
-  link). Journal titles follow `logseq/config.edn` while
-  `grove/config.json` is missing or unreadable, also through a link.
+  link). Until then, and while `grove/config.json` is unreadable, journal
+  titles follow `logseq/config.edn`, also through a link.
 
 ## [0.14.0] - 2026-12-05
 
