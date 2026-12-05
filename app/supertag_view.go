@@ -1,7 +1,9 @@
 package main
 
 import (
+	"cmp"
 	"math"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,16 +19,31 @@ import (
 
 // tableView is how results are sorted and grouped.
 type tableView struct {
-	Sort  string `json:"sort,omitempty"`  // a column: a field's name, or "Title" or "Page" in the table; "" none
+	Sort  string `json:"sort,omitempty"`  // a column: a field's name, or columnTitle or columnPage in the table; "" none
 	Desc  bool   `json:"desc,omitempty"`  // descending; empty values stay last
 	Group string `json:"group,omitempty"` // a field's name; "" none
 }
 
-// Title and Page are the table's own columns, sortable as text.
+// The table's own columns, Title and Page, sortable as text: named so no
+// field is (a field's name holds no colon), whatever fields are called.
 const (
-	columnTitle = "Title"
-	columnPage  = "Page"
+	columnTitle = ":title"
+	columnPage  = ":page"
 )
+
+// checkView is v without a sort or group naming a field tag does not
+// define (the table's own columns aside), and the first such name.
+func (a *app) checkView(tag string, v tableView, columns bool) (tableView, string) {
+	unknown := ""
+	if v.Sort != "" && !(columns && (v.Sort == columnTitle || v.Sort == columnPage)) && !a.tagDefines(tag, v.Sort) {
+		unknown, v.Sort, v.Desc = v.Sort, "", false
+	}
+	if v.Group != "" && !a.tagDefines(tag, v.Group) {
+		unknown = cmp.Or(unknown, v.Group)
+		v.Group = ""
+	}
+	return v, unknown
+}
 
 // nextSort is the view after a click on a column's heading: ascending,
 // then descending, then not sorted.
@@ -42,10 +59,11 @@ func (v tableView) nextSort(col string) tableView {
 	return v
 }
 
-// resultGroup is one group of arranged results: its label (the value, or
+// resultGroup is one group of arranged results: what it is known by (the
+// value as its type reads it, core.SortKey.ID), its label (the value, or
 // "No <field>"), how many it has, and where its results start.
 type resultGroup struct {
-	label        string
+	id, label    string
 	count, start int
 }
 
@@ -113,10 +131,10 @@ func (a *app) arrangeNow(tag string, rows []taggedBlock, v tableView) ([]taggedB
 		keys := make(map[*core.Block]core.SortKey, len(out))
 		for _, e := range out {
 			var value string
-			switch {
-			case strings.EqualFold(v.Sort, columnTitle) && !a.tagDefines(tag, v.Sort):
+			switch v.Sort {
+			case columnTitle:
 				value, def = a.resultTitle(tag, e), core.Field{Type: core.TypeText}
-			case strings.EqualFold(v.Sort, columnPage) && !a.tagDefines(tag, v.Sort):
+			case columnPage:
 				value, def = e.p.name, core.Field{Type: core.TypeText}
 			default:
 				value = a.fieldValue(e.b, def.Name)
@@ -141,20 +159,17 @@ func (a *app) arrangeNow(tag string, rows []taggedBlock, v tableView) ([]taggedB
 	byID := map[string]*group{}
 	for _, e := range out {
 		value := strings.TrimSpace(a.fieldValue(e.b, def.Name))
-		id, label := strings.ToLower(value), value
+		key := def.Key(value, format)
+		id, label := key.ID(), value // one group a value as its type reads it
 		if fit, ok := def.Fit(value, format); ok && value != "" {
 			label = fit // a choice as its option is spelled, a box as Yes or No
-			id = strings.ToLower(fit)
-			if day, ok := core.DateOf(value, format); ok && def.TypeOf() == core.TypeDate {
-				id = day
-			}
 		}
 		if value == "" {
 			label = "No " + def.Name
 		}
 		g := byID[id]
 		if g == nil {
-			g = &group{resultGroup: resultGroup{label: label}, key: def.Key(value, format)}
+			g = &group{resultGroup: resultGroup{id: id, label: label}, key: key}
 			byID[id] = g
 			groups = append(groups, g)
 		}
@@ -180,14 +195,36 @@ func (a *app) tagDefines(tag, field string) bool {
 	return false
 }
 
-// tagView is the tag's own table's view, from the settings.
+// tagViewKey is where the settings keep a tag's table's view: by notes
+// folder and tag, so another folder's tag of the same name has its own.
+func tagViewKey(dir, tag string) string {
+	return filepath.Clean(dir) + " #" + strings.ToLower(tag)
+}
+
+// tagView is the tag's own table's view, from the settings: a sort or
+// group on a field the tag no longer defines is dropped, there and here.
 func (a *app) tagView(tag string) tableView {
-	return a.prefs.TagViews[strings.ToLower(tag)]
+	v := a.prefs.TagViews[tagViewKey(a.dir, tag)]
+	if clean, unknown := a.checkView(tag, v, true); unknown != "" {
+		a.setTagView(tag, clean)
+		return clean
+	}
+	return v
+}
+
+// moveTagView carries a tag's table's view to its new name.
+func (a *app) moveTagView(old, name string) {
+	from, to := tagViewKey(a.dir, old), tagViewKey(a.dir, name)
+	if v, ok := a.prefs.TagViews[from]; ok && from != to {
+		delete(a.prefs.TagViews, from)
+		a.prefs.TagViews[to] = v
+		a.saveSettings()
+	}
 }
 
 // setTagView keeps the tag's own table's view in the settings.
 func (a *app) setTagView(tag string, v tableView) {
-	key := strings.ToLower(tag)
+	key := tagViewKey(a.dir, tag)
 	if v == (tableView{}) {
 		delete(a.prefs.TagViews, key)
 	} else {
@@ -209,21 +246,22 @@ func sortArrow(v tableView, col string) string {
 }
 
 // sortHeading is a column's heading, which a click (or Enter) sorts by:
-// ascending, descending, then not.
-func (a *app) sortHeading(c *ui.Context, label string, v tableView, set func(tableView)) ui.Element {
+// ascending, descending, then not. col is what the view names the column
+// by (a field's name, or columnTitle or columnPage), label what it shows.
+func (a *app) sortHeading(c *ui.Context, col, label string, v tableView, set func(tableView)) ui.Element {
 	th := a.th
 	state := "not sorted"
-	if strings.EqualFold(v.Sort, label) {
+	if strings.EqualFold(v.Sort, col) {
 		state = pick(v.Desc, "sorted descending", "sorted ascending")
 	}
-	h := ui.Row(c.Key("sort " + label)).Grow(1).MinWidth(0).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().
+	h := ui.Row(c.Key("sort " + col)).Grow(1).MinWidth(0).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().
 		Label("Sort by " + label).Description(state)
 	h.Children(func() {
-		tsCaption.on(ui.Text(c, label+sortArrow(v, label))).SingleLine().TextColor(pick(v.Sort != "" && strings.EqualFold(v.Sort, label), th.text, th.text2)).
+		tsCaption.on(ui.Text(c, label+sortArrow(v, col))).SingleLine().TextColor(pick(v.Sort != "" && strings.EqualFold(v.Sort, col), th.text, th.text2)).
 			Shrink(1).MinWidth(0)
 	})
 	if h.Clicked() || h.Shortcut(0, ui.KeyEnter) {
-		set(v.nextSort(label))
+		set(v.nextSort(col))
 		c.Invalidate()
 	}
 	return h
@@ -273,8 +311,9 @@ func (q supertagQuery) view() tableView {
 }
 
 // queryLine is the query block's first line with view as its sort and
-// group: the tag and condition as written, then "| sort Field [desc]"
-// and "| group Field" when set.
+// group: the tag and condition as written, then "| sort Field asc|desc"
+// (the direction always written, so a field named "Due desc" reads back
+// as itself) and "| group Field" when set.
 func queryLine(content string, v tableView) string {
 	line := strings.TrimSpace(firstLine(content))
 	parts := strings.Split(line, "|")
@@ -283,7 +322,7 @@ func queryLine(content string, v tableView) string {
 		out = append(out, strings.TrimSpace(parts[1]))
 	}
 	if v.Sort != "" {
-		out = append(out, "sort "+v.Sort+pick(v.Desc, " desc", ""))
+		out = append(out, "sort "+v.Sort+pick(v.Desc, " desc", " asc"))
 	}
 	if v.Group != "" {
 		out = append(out, "group "+v.Group)

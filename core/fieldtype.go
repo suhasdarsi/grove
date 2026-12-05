@@ -177,11 +177,16 @@ func (f Field) Refusal(value, format string) error {
 	return fmt.Errorf("%q is not a value %s takes: it takes %s", strings.TrimSpace(value), f.Name, f.Allowed(format))
 }
 
-// MatchValue is whether a field's value is the one a filter asks for:
-// the same text ignoring case, spaces at the ends and [[ ]] around it
-// (SameFieldValue), or, for a typed field, the same option, number, box
-// or day however each is written.
+// MatchValue is whether a field's value is the one a filter asks for.
+// A choice's is the editor's and the sort's rule: the same text ignoring
+// case and spaces at the ends, so [[Draft]] is not Draft. Other fields
+// match the same text ignoring case, spaces at the ends and [[ ]] around
+// it (SameFieldValue), or, typed, the same number, box or day however
+// each is written.
 func (f Field) MatchValue(actual, want, format string) bool {
+	if f.TypeOf() == TypeChoice {
+		return strings.TrimSpace(actual) != "" && strings.EqualFold(strings.TrimSpace(actual), strings.TrimSpace(want))
+	}
 	if SameFieldValue(actual, want) {
 		return true
 	}
@@ -210,7 +215,6 @@ type SortKey struct {
 	rank int     // 0 fits its type, 1 does not, 2 empty
 	n    float64 // a number, an option's place, a box (0 or 1)
 	s    string  // a day, or text in lower case
-	raw  string
 }
 
 // Key reads value for sorting: numbers by number, days by day, options
@@ -222,7 +226,7 @@ func (f Field) Key(value, format string) SortKey {
 	if v == "" {
 		return SortKey{rank: 2}
 	}
-	k := SortKey{s: strings.ToLower(v), raw: v}
+	k := SortKey{s: strings.ToLower(v)}
 	switch f.TypeOf() {
 	case TypeChoice:
 		if i := optionIndex(f.Options, v); i >= 0 {
@@ -250,6 +254,16 @@ func (f Field) Key(value, format string) SortKey {
 // Empty is whether the key is an empty value's.
 func (k SortKey) Empty() bool { return k.rank == 2 }
 
+// ID names the value the key reads: two values have one ID exactly when
+// they tie (-2.5 and -2.50, Draft and draft, a day however written), and
+// an empty value's is none other's.
+func (k SortKey) ID() string {
+	if k.n == 0 {
+		k.n = 0 // -0 is 0
+	}
+	return strconv.Itoa(k.rank) + " " + strconv.FormatFloat(k.n, 'g', -1, 64) + " " + k.s
+}
+
 // CompareKeysDir is CompareKeys, descending when desc: values that fit
 // their type still come first, and empty values last.
 func CompareKeysDir(a, b SortKey, desc bool) int {
@@ -262,7 +276,8 @@ func CompareKeysDir(a, b SortKey, desc bool) int {
 
 // CompareKeys orders two keys of one field, ascending; values that don't
 // fit their type after those that do, empty values last. Values that are
-// the same for their type (an option however it is spelled) tie.
+// the same for their type (an option however it is spelled, text in any
+// case) tie: a stable sort keeps them in the order they came.
 func CompareKeys(a, b SortKey) int {
 	switch {
 	case a.rank != b.rank:
@@ -271,8 +286,6 @@ func CompareKeys(a, b SortKey) int {
 		return -1
 	case a.n > b.n:
 		return 1
-	case a.s != b.s:
-		return strings.Compare(a.s, b.s)
 	}
-	return strings.Compare(a.raw, b.raw)
+	return strings.Compare(a.s, b.s)
 }

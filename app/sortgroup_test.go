@@ -53,7 +53,7 @@ func TestSortFollowsTheFieldType(t *testing.T) {
 		{tableView{Sort: "Published"}, "Bravo Echo Alpha Foxtrot Delta Charlie"},         // days however written
 		{tableView{Sort: "Published", Desc: true}, "Foxtrot Alpha Echo Bravo Delta Charlie"},
 		{tableView{Sort: "Status"}, "Bravo Foxtrot Echo Alpha Delta Charlie"}, // option order, case ignored; ties keep their order
-		{tableView{Sort: "Title", Desc: true}, "Foxtrot Echo Delta Charlie Bravo Alpha"},
+		{tableView{Sort: columnTitle, Desc: true}, "Foxtrot Echo Delta Charlie Bravo Alpha"},
 		{tableView{Sort: "Featured"}, "Alpha Bravo Charlie Delta Echo Foxtrot"}, // all empty: as they were
 	}
 	for _, c := range cases {
@@ -84,7 +84,7 @@ func TestTheTableSortsAndGroupsAndRemembers(t *testing.T) {
 	h.openTagTable("Blog Post")
 	h.click("Sort by Words")
 	h.tt.Frame()
-	if v := h.a.prefs.TagViews["blog post"]; v != (tableView{Sort: "Words"}) {
+	if v := h.a.prefs.TagViews[tagViewKey(h.a.dir, "Blog Post")]; v != (tableView{Sort: "Words"}) {
 		t.Fatalf("view %+v", v)
 	}
 	h.shown("Words ↑")
@@ -102,13 +102,13 @@ func TestTheTableSortsAndGroupsAndRemembers(t *testing.T) {
 	if _, ok := h.tt.Access("Draft, 2"); !ok {
 		t.Fatal("no Draft group with its count")
 	}
-	if v := h.a.prefs.TagViews["blog post"]; v != (tableView{Sort: "Words", Desc: true, Group: "Status"}) {
+	if v := h.a.prefs.TagViews[tagViewKey(h.a.dir, "Blog Post")]; v != (tableView{Sort: "Words", Desc: true, Group: "Status"}) {
 		t.Fatalf("view %+v", v)
 	}
 	// Kept in the settings, not the notes: a new window of the same
 	// settings shows it so.
 	saved, err := loadSettings(h.a.settingsFile)
-	if err != nil || saved.TagViews["blog post"] != h.a.prefs.TagViews["blog post"] {
+	if err != nil || saved.TagViews[tagViewKey(h.a.dir, "Blog Post")] != h.a.prefs.TagViews[tagViewKey(h.a.dir, "Blog Post")] {
 		t.Fatalf("not in the settings file: %+v %v", saved.TagViews, err)
 	}
 	h.click("Sort by Words")
@@ -217,7 +217,7 @@ func TestRenderSortedGroupedTable(t *testing.T) {
 		h := sortGraph(t, map[string]string{"pages/Posts.md": "- #[[Blog Post]] | Status = draft | sort Words desc | group Published\n"})
 		h.tt.SetDark(dark)
 		h.tt.SetTitleBar(lightsBar)
-		h.a.prefs.TagViews = map[string]tableView{"blog post": {Sort: "Words", Desc: true, Group: "Status"}}
+		h.a.prefs.TagViews = map[string]tableView{tagViewKey(h.a.dir, "Blog Post"): {Sort: "Words", Desc: true, Group: "Status"}}
 		h.openTagTable("Blog Post")
 		renderTo(t, h, "table-sorted-grouped"+pick(dark, "-dark", "-light")+".png")
 		h.a.navigate(place{p: h.a.g.find("Posts")})

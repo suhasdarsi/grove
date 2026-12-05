@@ -99,10 +99,10 @@ func (a *app) supertagDetailView(c *ui.Context) {
 		fieldsW += widths[i]
 	}
 	minWidth := float32(blockWidth) + fieldsW + float32(pageWidth+columnGap*(len(fields)+1)+2*tablePad)
-	heading := func(label string, width, weight, pad float32) {
-		ui.Row(c.Key("heading " + label)).Width(width).Grow(weight).Shrink(0).Children(func() {
+	heading := func(col, label string, width, weight, pad float32) {
+		ui.Row(c.Key("heading " + col)).Width(width).Grow(weight).Shrink(0).Children(func() {
 			ui.Row(c).Grow(1).MinWidth(0).PaddingX(pad).Children(func() {
-				a.sortHeading(c, label, view, setView)
+				a.sortHeading(c, col, label, view, setView)
 			})
 		})
 	}
@@ -141,11 +141,11 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			head = ui.Row(c.Key("tagged block headings")).Clip().Grow(1).MinWidth(0)
 			head.Children(func() {
 				ui.Row(c).MinWidth(minWidth).Grow(1).Gap(columnGap).Padding(7, tablePad).Children(func() {
-					heading("Title", blockWidth, blockGrow, 0)
+					heading(columnTitle, "Title", blockWidth, blockGrow, 0)
 					for i, field := range fields {
-						heading(field.name, widths[i], fieldGrow, supertagCellPad)
+						heading(field.name, field.name, widths[i], fieldGrow, supertagCellPad)
 					}
-					heading("Page", pageWidth, pageGrow, 0)
+					heading(columnPage, "Page", pageWidth, pageGrow, 0)
 				})
 			})
 			toolbar := ui.Row(c.Key("fields toolbar")).Absolute().Right(0).Top(0).Bottom(0).
@@ -161,7 +161,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				return "empty"
 			}
 			if lines[i] < 0 {
-				return "group " + groups[-1-lines[i]].label
+				return "group " + groups[-1-lines[i]].id
 			}
 			return a.id(rows[lines[i]].b)
 		}

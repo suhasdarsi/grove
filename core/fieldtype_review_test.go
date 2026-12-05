@@ -134,3 +134,50 @@ func TestRenameOptionLeavesOtherDefinitionsAndFollowsItsOwnDefault(t *testing.T)
 		t.Fatalf("the other lines' endings changed: %q", got)
 	}
 }
+
+// T4: a choice filter tells Draft from [[Draft]], as the editor and the
+// sort do.
+func TestAChoiceFilterIsTheEditorsMatch(t *testing.T) {
+	f := Field{Name: "Status", Type: TypeChoice, Options: []string{"Draft", "[[Draft]]"}}
+	cases := []struct {
+		actual, want string
+		match        bool
+	}{
+		{"Draft", "Draft", true},
+		{" draft ", "DRAFT", true},
+		{"[[Draft]]", "[[Draft]]", true},
+		{"Draft", "[[Draft]]", false},
+		{"[[Draft]]", "Draft", false},
+		{"bogus", "Bogus", true},
+		{"", "Draft", false},
+	}
+	for _, c := range cases {
+		if got := f.MatchValue(c.actual, c.want, ""); got != c.match {
+			t.Errorf("%q = %q: %v", c.actual, c.want, got)
+		}
+		if same := f.Key(c.actual, "").ID() == f.Key(c.want, "").ID() && c.actual != ""; same != c.match {
+			t.Errorf("%q, %q: the sort's tie is %v, the filter's %v", c.actual, c.want, same, c.match)
+		}
+	}
+}
+
+// S8: an option can't hold a |, which a live query reads as a new part.
+func TestAnOptionCantHoldAPipe(t *testing.T) {
+	if CheckOption("A | B") == nil {
+		t.Fatal("accepted")
+	}
+}
+
+// S7: text ties, whatever the case; equal numbers are one value.
+func TestKeysTieWhereTheValuesAreTheSame(t *testing.T) {
+	text, num := Field{}, Field{Type: TypeNumber}
+	if CompareKeys(text.Key("apple", ""), text.Key("Apple", "")) != 0 {
+		t.Fatal("apple and Apple do not tie")
+	}
+	if num.Key("-2.5", "").ID() != num.Key("-2.50", "").ID() || num.Key("0", "").ID() != num.Key("-0", "").ID() {
+		t.Fatal("equal numbers read as two")
+	}
+	if text.Key("", "").ID() == text.Key("No Status", "").ID() {
+		t.Fatal("empty is a value")
+	}
+}

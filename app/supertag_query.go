@@ -155,7 +155,7 @@ func (a *app) queryHeadView(c *ui.Context, it item) {
 		ui.Box(c).Grow(1)
 		for _, name := range cols {
 			ui.Row(c.Key(name)).Width(a.queryColWidth(q.tag, name)).Shrink(0).PaddingX(supertagCellPad).Children(func() {
-				a.sortHeading(c, name, v, set)
+				a.sortHeading(c, name, name, v, set)
 			})
 		}
 	})

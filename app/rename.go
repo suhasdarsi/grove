@@ -82,6 +82,7 @@ func (a *app) renamePage(p *pageState, name string) bool {
 		}
 	}
 	a.g.filesGen++
+	a.moveTagView(old, name) // a tag's table keeps its sort and group
 	a.undo, a.redo = nil, nil
 	a.renamed = &[2]string{name, old}
 	a.show(place{p: p})

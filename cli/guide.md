@@ -74,7 +74,7 @@ A supertag is a tag with fields. Classify with supertags, never with
       		- type: date
 
   Types: `text` (no type line: what every field was before), `choice`
-  (options separated by commas), `date` (`2026-12-05`, or a journal
+  (options separated by commas; an option holds no `,` or `|`), `date` (`2026-12-05`, or a journal
   link such as `[[Dec 5th, 2026]]`), `number`, `checkbox` (`Yes` or `No`).
   `grove set` refuses a value that does not fit, saying what the field
   takes, and writes a choice as its option is spelled. A value already in
@@ -115,7 +115,8 @@ A supertag is a tag with fields. Classify with supertags, never with
   `migrate-tags` leaves linked page files alone.
 - A live query is a block of its own: `#[[Blog Post]] | Status = Draft`.
   Grove shows what matches under it; nothing is written. It may end with
-  `| sort Field` (or `sort Field desc`) and `| group Field`:
+  `| sort Field asc` (or `desc`) and `| group Field`, each naming a field
+  the tag defines (any other shows as the query's error):
   `#[[Blog Post]] | Status = Draft | sort Published desc | group Author`.
 - Older pages may still start with `key:: value` properties. Grove shows
   them as fields of the same name; leave them as they are unless asked.

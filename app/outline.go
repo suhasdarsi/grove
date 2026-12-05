@@ -722,6 +722,11 @@ func (a *app) flatten() {
 			a.items = append(a.items, item{kind: itemQueryError, query: block, projection: row{depth: depth}})
 			return
 		}
+		if _, unknown := a.checkView(q.tag, q.view(), false); unknown != "" { // a sort or group on no field of the tag
+			a.items = append(a.items, item{kind: itemQueryError, query: block, label: "No field " + unknown + " on #" + a.g.supertagName(q.tag),
+				projection: row{depth: depth}})
+			return
+		}
 		if len(entries) == 0 {
 			a.items = append(a.items, item{kind: itemQueryEmpty, query: block, projection: row{depth: depth}})
 		} else {
@@ -755,7 +760,7 @@ func (a *app) flatten() {
 		for i, entry := range shown {
 			for ; k < len(groups) && groups[k].start == i; k++ {
 				a.items = append(a.items, item{kind: itemQueryGroup, p: pg, query: block, row: groups[k].count,
-					label: groups[k].label, projection: row{depth: depth}})
+					label: groups[k].label, group: groups[k].id, projection: row{depth: depth}})
 			}
 			a.items = append(a.items, a.queryResultItem(block, entry, depth))
 		}
@@ -844,7 +849,8 @@ type item struct {
 	row        int // itemRow: the index in a.rows; see the kinds
 	projection row // an occurrence of a block on another page
 	query      *core.Block
-	label      string // itemQueryGroup: the group's value
+	label      string // itemQueryGroup: the group's value; itemQueryError: what is wrong, when not the syntax
+	group      string // itemQueryGroup: the group's id (resultGroup)
 }
 
 const (

@@ -81,13 +81,14 @@ func SetFieldType(doc *Document, template *Block, field, typ string) error {
 }
 
 // CheckOption is whether s can be one of a choice's options: one line,
-// no comma (they separate options), not empty.
+// no comma (they separate options), no | (it separates a live query's
+// parts), not empty.
 func CheckOption(s string) error {
 	switch {
 	case strings.TrimSpace(s) == "":
 		return errors.New("an option needs a name")
-	case strings.ContainsAny(s, ",\r\n"):
-		return errors.New("an option can't hold a comma or a line break")
+	case strings.ContainsAny(s, ",|\r\n"):
+		return errors.New("an option can't hold a comma, a | or a line break")
 	}
 	return nil
 }

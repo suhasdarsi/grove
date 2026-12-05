@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"strconv"
 	"strings"
 	"time"
@@ -189,7 +190,7 @@ func (a *app) itemKey(it item) any {
 	case itemQueryHead:
 		return [2]int{-1, a.id(it.query)}
 	case itemQueryGroup:
-		return "group " + strconv.Itoa(a.id(it.query)) + " " + it.label
+		return "group " + strconv.Itoa(a.id(it.query)) + " " + it.group
 	case itemProjection:
 		return [1]int{a.id(it.projection.b)}
 	case itemRow:
@@ -222,7 +223,7 @@ func (a *app) itemView(c *ui.Context, i int, it item) {
 	case itemQueryError, itemQueryEmpty:
 		label, ink := "Nothing matches", a.th.text2
 		if it.kind == itemQueryError {
-			label, ink = "Use #tag | Field = value", a.th.canceledText
+			label, ink = cmp.Or(it.label, "Use #tag | Field = value"), a.th.canceledText
 		}
 		tsCaption.on(ui.Text(c, label)).TextColor(ink).Padding(0, a.gut, 6, a.queryInset(it.projection.depth))
 	case itemProjection:
