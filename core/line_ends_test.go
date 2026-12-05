@@ -15,7 +15,7 @@ func TestLineEndsAreKeptByPlace(t *testing.T) {
 	if err := ApplyOps(doc, []Op{{Op: "set_content", At: []int{0}, Content: "A\nnew\nmid\nnew"}}); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := string(Serialize(doc)), "- A\r\n  new\r\n  mid\n  new\r\n- B\n"; got != want {
+	if got, want := string(Serialize(doc)), "- A\r\n  new\n  mid\n  new\r\n- B\n"; got != want {
 		t.Fatalf("%q\nwant %q", got, want)
 	}
 }

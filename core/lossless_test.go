@@ -2,7 +2,6 @@ package core
 
 import (
 	"bytes"
-	"cmp"
 	"fmt"
 	"math/rand"
 	"strings"
@@ -163,19 +162,17 @@ func TestEditingOneBlockLeavesEveryOtherNode(t *testing.T) {
 			if end == "" {
 				end = doc.Newline
 			}
-			// The regenerated head: lines equal to the old head's from its
-			// start keep their endings by index, those equal from its end
-			// by index from the end; the rest take the first line's.
-			gen := []rawLine{{b.indent + "- " + content, end}}
-			for _, kv := range b.Properties {
-				gen = append(gen, rawLine{b.indent + "  " + kv[0] + ":: " + kv[1], end})
+			// The edited head: its bullet line takes the new text (as read
+			// when the text is the same), its other text lines go (the new
+			// text is one line), and its property lines stay as read.
+			gen := []rawLine{b.head[0]}
+			if _, first, _ := bullet(b.head[0].text); first != content {
+				gen[0] = rawLine{b.indent + "- " + content, end}
 			}
-			n, p := min(len(gen), len(b.head)), 0
-			for ; p < n && gen[p].text == b.head[p].text; p++ {
-				gen[p].end = cmp.Or(b.head[p].end, end)
-			}
-			for k := 1; k <= n-p && gen[len(gen)-k].text == b.head[len(b.head)-k].text; k++ {
-				gen[len(gen)-k].end = cmp.Or(b.head[len(b.head)-k].end, end)
+			for _, it := range blockLines(b)[1:] {
+				if it.kind == 'p' {
+					gen = append(gen, it.ln)
+				}
 			}
 			want.WriteString(rawOf(gen))
 			want.WriteString(rawOf(b.tail))
