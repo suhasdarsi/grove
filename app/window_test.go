@@ -38,7 +38,7 @@ func TestTheSidebarHasJournalsFavoritesNotesAndTags(t *testing.T) {
 	})
 	h.a.navigate(place{p: h.a.g.find("c")})
 	h.tt.Frame()
-	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Favorites|b|Notes|All pages|Untagged|Tags|alpha|Zeta" {
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Favorites|b|Notes|All pages|Untagged|Trash|Tags|alpha|Zeta" {
 		t.Fatalf("sidebar %q", got)
 	}
 	h.shown("Journals", "Favorites", "All pages", "Untagged", "Tags")
@@ -50,7 +50,7 @@ func TestTheSidebarHasJournalsFavoritesNotesAndTags(t *testing.T) {
 func TestEmptySectionsAreLeftOut(t *testing.T) {
 	h := open(t, "", map[string]string{"pages/a.md": "- in a\n"})
 	h.tt.Frame()
-	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Notes|All pages|Untagged|Tags" { // Tags: the directory, tags or none
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Notes|All pages|Untagged|Trash|Tags" { // Tags: the directory, tags or none
 		t.Fatalf("sidebar %q", got)
 	}
 }
@@ -66,7 +66,7 @@ func TestTheStarMakesAFavoriteInTheConfig(t *testing.T) {
 	h.rightClickSide("a") // the tag a, whose page is a
 	h.choose("Add to favorites")
 	h.wantFileOf("grove/config.json", "{\n  \"favorites\": [\n    \"a\"\n  ],\n  \"other\": \"x\"\n}\n")
-	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Favorites|a|Notes|All pages|Untagged|Tags|a" {
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Favorites|a|Notes|All pages|Untagged|Trash|Tags|a" {
 		t.Fatalf("sidebar %q", sideLabels(h))
 	}
 	h.a.openPage(h.a.g.find("a")) // the favorite's star shows while it is the page shown
@@ -76,7 +76,7 @@ func TestTheStarMakesAFavoriteInTheConfig(t *testing.T) {
 	}
 	h.tt.Frame()
 	h.wantFileOf("grove/config.json", cfg)
-	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Notes|All pages|Untagged|Tags|a" {
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Notes|All pages|Untagged|Trash|Tags|a" {
 		t.Fatalf("sidebar after removing the favorite: %q", got)
 	}
 	if _, err := os.Stat(filepath.Join(h.a.dir, "logseq")); err == nil {
@@ -414,7 +414,7 @@ func TestTheSidebarBuildsOnlyTheRowsInView(t *testing.T) {
 	}
 	h := open(t, "pages/page 0000.md", files)
 	h.tt.Frame()
-	if n := len(h.a.sideItems()); n != 2005 { // Journals, Notes, All pages, Untagged, Tags and 2,000 tags
+	if n := len(h.a.sideItems()); n != 2006 { // Journals, Notes, All pages, Untagged, Trash, Tags and 2,000 tags
 		t.Fatalf("%d items", n)
 	}
 	first, last := h.a.sideList.Visible()

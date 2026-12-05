@@ -15,7 +15,18 @@ import (
 const (
 	pagesAll      = 1
 	pagesUntagged = 2
+	pagesTrash    = 3 // the deleted pages: trash.go
 )
+
+func pageListTitle(which uint8) string {
+	switch which {
+	case pagesAll:
+		return "All pages"
+	case pagesTrash:
+		return "Trash"
+	}
+	return "Untagged"
+}
 
 // pageListPages are the pages a list shows, by name, made again when the
 // files or the index change.
@@ -64,7 +75,7 @@ func lastChanged(p *pageState) time.Time {
 func (a *app) pageListView(c *ui.Context) {
 	th := a.th
 	pages := a.pageListPages(a.pageList)
-	title := pick(a.pageList == pagesAll, "All pages", "Untagged")
+	title := pageListTitle(a.pageList)
 	ui.Column(c.Key("page list")).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
 		Padding(16, a.gut, 0, a.gut).Gap(12).Children(func() {
 		ui.Row(c.Key("title")).AlignItems(ui.End).Gap(10).Children(func() {

@@ -21,6 +21,7 @@ type scanResult struct {
 	files  []pageFile
 	stamps map[string]stamp // rel -> stamp
 	config stamp
+	trash  []core.Recycled
 }
 
 // scanGraph lists the graph in dir, naming journals in format. It takes
@@ -33,6 +34,7 @@ func scanGraph(dir, format string) scanResult {
 		}
 	}
 	r.config, _ = stampOf(configPath(dir))
+	r.trash, _ = core.ListRecycled(dir)
 	return r
 }
 
@@ -112,6 +114,9 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 			}
 			a.removed(p)
 		}
+	}
+	if r.trash != nil {
+		a.setTrash(r.trash)
 	}
 	if r.config != a.configStamp {
 		a.configStamp = r.config

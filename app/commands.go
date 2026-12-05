@@ -127,6 +127,8 @@ func init() {
 			enabled: func(a *app) bool { return len(a.fwd) > 0 }},
 		{id: "journals", name: "Journals", group: "Navigate", menu: "Go",
 			run: func(a *app, c *ui.Context) { a.navigate(place{journal: true}) }},
+		{id: "trash", name: "Trash", group: "Navigate", menu: "Go",
+			run: func(a *app, c *ui.Context) { a.navigate(place{pages: pagesTrash}) }},
 		{id: "dayBefore", name: "The day before", group: "Navigate", menu: "Go",
 			run: func(a *app, c *ui.Context) { a.stepDay(-1) }},
 		{id: "dayAfter", name: "The day after", group: "Navigate", menu: "Go",

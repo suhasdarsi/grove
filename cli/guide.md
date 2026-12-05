@@ -24,6 +24,7 @@ below.
     grove delete $G "Page name"      # moves the file to grove/.recycle
     grove recycled $G                # deleted pages in grove/.recycle, newest first
     grove restore $G <file> [--as <page>] # puts one back under the name it had, or --as one (never over a file)
+    grove purge $G <file>|--all [--dry-run] # deletes it (or every one) for good; only ever inside grove/.recycle
     grove favorites $G [add|remove "Page name"]
     grove stats $G                   # counts of pages, blocks and links
 

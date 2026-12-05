@@ -53,7 +53,7 @@ func (a *app) headerRow(c *ui.Context) {
 			case a.supertagDirectory:
 				crumb("supertags", "Supertags", true)
 			case a.pageList != 0:
-				crumb("pages", pick(a.pageList == pagesAll, "All pages", "Untagged"), true)
+				crumb("pages", pageListTitle(a.pageList), true)
 			case a.supertagDetail:
 				if crumb("supertags", "Supertags", false).Clicked() {
 					a.navigate(place{supertags: true})

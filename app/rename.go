@@ -272,6 +272,7 @@ func (a *app) deletePage(p *pageState) {
 		return
 	}
 	a.removed(p)
+	a.loadTrash()
 	delete(a.unsaved, p)
 	p.dirty, p.changed = false, false
 	a.undo, a.redo, a.renamed = nil, nil, nil

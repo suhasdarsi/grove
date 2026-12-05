@@ -26,6 +26,7 @@ const (
 	sideFavorite
 	sideAllPages
 	sideUntagged
+	sideTrash
 	sideTag
 	sideTags // the Tags heading: it opens the Supertags directory
 )
@@ -41,7 +42,7 @@ const maxRecent = 8
 // sideItems lists the sidebar's rows, made again when what they show
 // changes: the pages, the favorites or the index (a tag comes or goes).
 func (a *app) sideItems() []sideItem {
-	key := [3]int{a.g.filesGen, a.favGen, a.g.tagsGen} // not every edit: only one that adds or drops a tag
+	key := [4]int{a.g.filesGen, a.favGen, a.g.tagsGen, a.trashGen} // not every edit: only one that adds or drops a tag
 	if a.side != nil && key == a.sideKey {
 		return a.side
 	}
@@ -54,7 +55,8 @@ func (a *app) sideItems() []sideItem {
 		}
 	}
 	items = append(items, sideItem{kind: sideLabel, label: "Notes"},
-		sideItem{kind: sideAllPages, label: "All pages"}, sideItem{kind: sideUntagged, label: "Untagged"})
+		sideItem{kind: sideAllPages, label: "All pages"}, sideItem{kind: sideUntagged, label: "Untagged"},
+		sideItem{kind: sideTrash, label: "Trash"})
 	items = append(items, sideItem{kind: sideTags, label: "Tags"}) // always: the directory, even with no tags
 	for _, name := range a.g.tagNames() {
 		items = append(items, sideItem{kind: sideTag, label: name})
@@ -91,6 +93,8 @@ func (a *app) sideCurrent(it sideItem) bool {
 		return a.pageList == pagesAll
 	case sideUntagged:
 		return a.pageList == pagesUntagged
+	case sideTrash:
+		return a.pageList == pagesTrash
 	case sideTag:
 		return a.supertagDetail && a.shown != nil && strings.EqualFold(a.shown.name, it.label)
 	}
@@ -111,7 +115,7 @@ func (a *app) markIndex(items []sideItem) int {
 
 // markKey is what the sidebar's mark depends on: its rows and the place.
 type markKey struct {
-	side              [3]int
+	side              [4]int
 	shown             *pageState
 	journal, dir, tag bool
 	pages             uint8
@@ -210,6 +214,8 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 			iconEl(c, "file-text", ink)
 		case sideUntagged:
 			iconEl(c, "file-text", ink)
+		case sideTrash:
+			iconEl(c, "trash-2", ink)
 		case sideTag:
 			a.tagIcon(c, name, 16, ink)
 		default:
@@ -221,6 +227,12 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 			n := a.g.tagBlocks[strings.ToLower(name)]
 			tsCaption.on(ui.Text(c.Key("count"), strconv.Itoa(n))).TextColor(th.text3).Shrink(0).
 				Label(strconv.Itoa(n) + pick(n == 1, " has it", " have it"))
+			return
+		case sideTrash: // its count when it holds anything; quiet when empty
+			if n := len(a.trash); n > 0 {
+				tsCaption.on(ui.Text(c.Key("count"), strconv.Itoa(n))).TextColor(th.text3).Shrink(0).
+					Label(plural(n, "deleted page") + " in Trash")
+			}
 			return
 		case sideFavorite:
 		default:
@@ -261,6 +273,8 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		a.navigate(place{pages: pagesAll})
 	case sideUntagged:
 		a.navigate(place{pages: pagesUntagged})
+	case sideTrash:
+		a.navigate(place{pages: pagesTrash})
 	case sideTag:
 		a.navigate(a.supertagPlace(name))
 	default:

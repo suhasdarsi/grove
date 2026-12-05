@@ -183,7 +183,12 @@ type app struct {
 	back, fwd         []place
 	goTo              *place
 	supertagDirectory bool
-	pageList          uint8 // pagesAll or pagesUntagged: a list of pages in the note's place; 0 none
+	pageList          uint8           // pagesAll, pagesUntagged or pagesTrash: a list in the note's place; 0 none
+	trash             []core.Recycled // grove/.recycle, newest first (loadTrash)
+	trashGen          int
+	trashSel          int       // the Trash screen's chosen row
+	trashAsk          *trashAsk // a question the Trash screen is asking
+	trashListState    ui.ListState
 	supertagDetail    bool
 	supertagQuery     string
 	supertagList      ui.ListState
@@ -309,7 +314,7 @@ type app struct {
 	// favorites (as the config holds them) and the recent pages, where
 	// those are kept, the first key of a chord, and the search palette.
 	side        []sideItem
-	sideKey     [3]int
+	sideKey     [4]int
 	sideList    ui.ListState
 	sideHidden  bool
 	favorites   []string
@@ -403,6 +408,7 @@ func newApp(dir string) (*app, error) {
 	a.g = loadGraph(dir)
 	a.forget()
 	a.loadFavorites()
+	a.loadTrash()
 	a.configStamp, _ = stampOf(a.configPath())
 	a.show(place{journal: true})
 	var say []string

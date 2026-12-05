@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -62,18 +63,26 @@ func (g *Graph) TrashPage(p *Page) (string, error) {
 			return "", err
 		}
 	}
-	if err := os.Rename(filepath.Join(g.Dir, filepath.FromSlash(p.File)), filepath.Join(g.Dir, filepath.FromSlash(rel))); err != nil {
+	dst := filepath.Join(g.Dir, filepath.FromSlash(rel))
+	if err := os.Rename(filepath.Join(g.Dir, filepath.FromSlash(p.File)), dst); err != nil {
 		return "", err
 	}
+	// Stamped with when it was deleted: a move keeps the file's last edit,
+	// and Trash lists by (and shows) the deletion. The bytes are untouched.
+	now := time.Now()
+	_ = os.Chtimes(dst, now, now)
 	p.HasFile, p.File, p.Top = false, "", nil
 	return rel, nil
 }
 
 // Recycled is a page file in grove/.recycle: where it is, the file it
-// was (and goes back to), and when it was moved there.
+// was (and goes back to), the page it held, and when it was moved there.
+// Two deletions of one page differ in File (the second is in 2/) and
+// Moved.
 type Recycled struct {
 	File  string    `json:"file"`
 	From  string    `json:"from"`
+	Page  string    `json:"page"`
 	Moved time.Time `json:"moved"`
 }
 
@@ -89,13 +98,14 @@ func ListRecycled(dir string) ([]Recycled, error) {
 		return nil, err
 	}
 	out := []Recycled{}
+	cfg, _ := ReadConfig(dir)
 	add := func(rel string, e os.DirEntry) {
 		info, err := e.Info()
-		if err != nil {
+		if err != nil || !info.Mode().IsRegular() {
 			return
 		}
 		if from, ok := recycledFrom(rel); ok {
-			out = append(out, Recycled{File: RecycleDir + "/" + rel, From: from, Moved: info.ModTime()})
+			out = append(out, Recycled{File: RecycleDir + "/" + rel, From: from, Page: recycledPage(from, cfg.Format()), Moved: info.ModTime()})
 		}
 	}
 	for _, e := range entries {
@@ -116,8 +126,123 @@ func ListRecycled(dir string) ([]Recycled, error) {
 			}
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Moved.After(out[j].Moved) })
+	sort.SliceStable(out, func(i, j int) bool {
+		if !out[i].Moved.Equal(out[j].Moved) {
+			return out[i].Moved.After(out[j].Moved)
+		}
+		return out[i].File < out[j].File
+	})
 	return out, nil
+}
+
+// recycledPage is the name of the page the file from held: a day's
+// journal by its title in format, a page by its file's name.
+func recycledPage(from, format string) string {
+	sub, base, _ := strings.Cut(from, "/")
+	if sub == "journals" {
+		if _, name, err := journalFromFilename(base, format); err == nil {
+			return name
+		}
+		return strings.TrimSuffix(base, ".md")
+	}
+	return PageName(base)
+}
+
+// Purge deletes recycled files for good: each as ListRecycled names it
+// (grove/.recycle/pages_x.md, grove/.recycle/2/pages_x.md), or every one
+// with all. It is the only way Grove removes a page's file, so it touches
+// nothing outside grove/.recycle: a name that is not a recycled page's,
+// that is not a plain file, or whose folder is, or leads through, a
+// symbolic link out of grove/.recycle is refused, and nothing is removed
+// when any is. dry removes nothing and says what would go. It returns the
+// files removed (or that would be); an emptied numbered folder goes too.
+func Purge(dir string, files []string, all, dry bool) ([]string, error) {
+	if all {
+		list, err := ListRecycled(dir)
+		if err != nil {
+			return nil, err
+		}
+		files = files[:0]
+		for _, r := range list {
+			files = append(files, r.File)
+		}
+	}
+	root, err := recycleRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	var paths []string
+	for _, f := range files {
+		rel, p, err := purgeable(root, f)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(out, rel) {
+			out, paths = append(out, rel), append(paths, p)
+		}
+	}
+	if dry {
+		return out, nil
+	}
+	for i, p := range paths {
+		if err := os.Remove(p); err != nil {
+			return out[:i], err
+		}
+		if d := filepath.Dir(p); d != root {
+			os.Remove(d) // a numbered folder, when it is empty now; else it stays
+		}
+	}
+	return out, nil
+}
+
+// recycleRoot is grove/.recycle's real path: refused when it, or grove/,
+// is a symbolic link, so nothing purged can be elsewhere.
+func recycleRoot(dir string) (string, error) {
+	graph, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	real, err := filepath.EvalSymlinks(graph)
+	if err != nil {
+		return "", err
+	}
+	root := filepath.Join(real, filepath.FromSlash(RecycleDir))
+	if got, err := filepath.EvalSymlinks(root); err != nil {
+		return "", err
+	} else if got != root {
+		return "", fmt.Errorf("%s leads elsewhere through a symbolic link; nothing purged", RecycleDir)
+	}
+	return root, nil
+}
+
+// purgeable checks one file for Purge: its name as ListRecycled gives it
+// and its path, inside root itself or one numbered folder of it, never
+// through a link.
+func purgeable(root, file string) (string, string, error) {
+	file = filepath.ToSlash(strings.TrimSpace(file))
+	if !strings.HasPrefix(file, RecycleDir+"/") {
+		file = RecycleDir + "/" + file
+	}
+	sub := strings.TrimPrefix(file, RecycleDir+"/")
+	if _, ok := recycledFrom(sub); !ok || path.Clean(file) != file {
+		return "", "", fmt.Errorf("%s is not a deleted page in %s (grove recycled lists them); nothing purged", file, RecycleDir)
+	}
+	p := filepath.Join(root, filepath.FromSlash(sub))
+	parent := filepath.Dir(p)
+	if real, err := filepath.EvalSymlinks(parent); err != nil {
+		return "", "", fmt.Errorf("%s: %w; nothing purged", file, err)
+	} else if real != parent {
+		return "", "", fmt.Errorf("%s leads outside %s through a symbolic link; nothing purged", file, RecycleDir)
+	}
+	info, err := os.Lstat(p)
+	if err != nil {
+		return "", "", fmt.Errorf("%s: %w; nothing purged", file, err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", "", fmt.Errorf("%s is not a plain file; nothing purged", file)
+	}
+	return file, p, nil
 }
 
 // recycledFrom is the file a recycled one was, from its name exactly:

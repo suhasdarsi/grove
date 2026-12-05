@@ -154,6 +154,10 @@ func (a *app) view(c *ui.Context) {
 				a.supertagsView(c)
 				return
 			}
+			if a.pageList == pagesTrash {
+				a.trashView(c)
+				return
+			}
 			if a.pageList != 0 {
 				a.pageListView(c)
 				return

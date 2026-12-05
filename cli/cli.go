@@ -108,6 +108,8 @@ func Run(args []string, out io.Writer, in io.Reader) error {
 		return cmdRecycled(rest)
 	case "restore":
 		return cmdRestore(rest)
+	case "purge":
+		return cmdPurge(rest)
 	case "favorites":
 		return cmdFavorites(rest)
 	default:
@@ -116,7 +118,7 @@ func Run(args []string, out io.Writer, in io.Reader) error {
 }
 
 // writes are the commands that change the graph's files.
-var writes = map[string]bool{"write": true, "append": true, "delete": true, "rename": true, "tag": true, "untag": true, "set": true, "migrate-tags": true, "tag-icon": true, "tag-color": true, "tag-delete": true, "rename-option": true, "restore": true, "favorites": true}
+var writes = map[string]bool{"write": true, "append": true, "delete": true, "rename": true, "tag": true, "untag": true, "set": true, "migrate-tags": true, "tag-icon": true, "tag-color": true, "tag-delete": true, "rename-option": true, "restore": true, "purge": true, "favorites": true}
 
 // commandFlags are the flags each command takes; any other argument that
 // starts with "--" is refused, so a mistyped flag never runs the command
@@ -128,6 +130,7 @@ var commandFlags = map[string][]string{
 	"tag-delete":    {"--dry-run", "--remove-fields"},
 	"rename-option": {"--definition-only"},
 	"restore":       {"--as"},
+	"purge":         {"--all", "--dry-run"},
 }
 
 func checkFlags(cmd string, args []string) ([]string, error) {

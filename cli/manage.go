@@ -78,6 +78,43 @@ func cmdRestore(args []string) error {
 	return printJSON(map[string]string{"restored": to, "page": page}) // the name it is under now
 }
 
+// cmdPurge deletes deleted pages for good: one file of grove/.recycle (as
+// grove recycled names it), or --all; --dry-run lists what would go and
+// removes nothing. Nothing outside grove/.recycle is touched.
+func cmdPurge(args []string) error {
+	const usage = "usage: grove purge <graph> <recycled file>|--all [--dry-run]"
+	var rest []string
+	all, dry := false, false
+	for _, a := range args {
+		switch a {
+		case "--all":
+			all = true
+		case "--dry-run":
+			dry = true
+		default:
+			rest = append(rest, a)
+		}
+	}
+	if len(rest) != pick(all, 1, 2) {
+		return fmt.Errorf("%s", usage)
+	}
+	var files []string
+	if !all {
+		files = rest[1:]
+	}
+	gone, err := core.Purge(rest[0], files, all, dry)
+	if err != nil && len(gone) == 0 { // refused, or the first failed: nothing went
+		return err
+	}
+	if perr := printJSON(struct {
+		Purged []string `json:"purged"`
+		DryRun bool     `json:"dry_run"`
+	}{gone, dry}); perr != nil {
+		return perr
+	}
+	return err
+}
+
 // cmdFavorites lists the favorites, or adds or removes one.
 func cmdFavorites(args []string) error {
 	const usage = "favorites <graph> [add|remove <page>]"
