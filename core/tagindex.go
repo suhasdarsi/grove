@@ -29,7 +29,8 @@ type TagInfo struct {
 }
 
 // BlockTags are a block's tags, in order, read as the app reads them
-// (ScanTags over its text and its property values); a page's header
+// (ScanTags over its text and its property values, not HiddenProperty
+// ones); a page's header
 // block has its tag line's. A live query's block ("#tag | Field =
 // value") and a tag's definition block have none.
 func BlockTags(b *Block) []string {
@@ -48,7 +49,9 @@ func BlockTags(b *Block) []string {
 	add := func(name string) { tags = append(tags, name) }
 	ScanTags(b.Content, add)
 	for _, kv := range b.Properties {
-		ScanTags(kv[1], add)
+		if !HiddenProperty(kv[0]) { // bookkeeping (an icon's name) is never a tag use
+			ScanTags(kv[1], add)
+		}
 	}
 	return tags
 }

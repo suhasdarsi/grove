@@ -50,3 +50,69 @@ func TestTagIconMakesTheDefinitionBlock(t *testing.T) {
 		}
 	}
 }
+
+// Review: replacing or clearing an icon rewrote the rest of the block
+// (tabs to spaces, the detail moved, endings changed).
+func TestTagIconLeavesTheOtherLinesAsWritten(t *testing.T) {
+	src := "- Definition\r\n\tsupertag-template:: true\n\tbefore::  keep exactly\r\n\tDetail after properties\n\tsupertag-icon:: book-open\r\n- untouched\n"
+	doc := ParseBytes([]byte(src))
+	if _, err := SetTagIcon(doc, "star"); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(src, "book-open", "star", 1)
+	if got := string(Serialize(doc)); got != want {
+		t.Fatalf("set:\n%q\nwant\n%q", got, want)
+	}
+	doc = ParseBytes([]byte(want))
+	if _, err := SetTagIcon(doc, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(Serialize(doc)), strings.Replace(src, "\tsupertag-icon:: book-open\r\n", "", 1); got != want {
+		t.Fatalf("clear:\n%q\nwant\n%q", got, want)
+	}
+	// A new line goes under the template line, as it is indented and ended.
+	doc = ParseBytes([]byte(strings.Replace(src, "\tsupertag-icon:: book-open\r\n", "", 1)))
+	SetTagIcon(doc, "star")
+	if got, want := string(Serialize(doc)), "- Definition\r\n\tsupertag-template:: true\n\tsupertag-icon:: star\n\tbefore::  keep exactly\r\n\tDetail after properties\n- untouched\n"; got != want {
+		t.Fatalf("add:\n%q\nwant\n%q", got, want)
+	}
+}
+
+// Review: with two icon lines, clearing left the second one.
+func TestTagIconDuplicateLines(t *testing.T) {
+	src := "- Supertag fields\n  supertag-template:: true\n  supertag-icon:: star\n  supertag-icon:: book-open\n"
+	doc := ParseBytes([]byte(src))
+	SetTagIcon(doc, "")
+	if got := string(Serialize(doc)); got != "- Supertag fields\n  supertag-template:: true\n" {
+		t.Fatalf("clear %q", got)
+	}
+	doc = ParseBytes([]byte(src))
+	SetTagIcon(doc, "bolt")
+	if got := string(Serialize(doc)); got != "- Supertag fields\n  supertag-template:: true\n  supertag-icon:: bolt\n" {
+		t.Fatalf("set %q", got)
+	}
+	if TagIcon(ParseBytes([]byte(src))) != "star" {
+		t.Fatal("the first line is the icon")
+	}
+}
+
+// Review: a page holding just a blank bullet lost it.
+func TestTagIconKeepsABlankBullet(t *testing.T) {
+	doc := ParseBytes([]byte("- \n"))
+	SetTagIcon(doc, "star")
+	if got := string(Serialize(doc)); got != "- \n- Supertag fields\n  supertag-template:: true\n  supertag-icon:: star\n" {
+		t.Fatalf("%q", got)
+	}
+}
+
+// Review: an icon property's value made a tag use (and a link).
+func TestAnIconValueIsNeverATagOrLink(t *testing.T) {
+	doc := ParseBytes([]byte("- a note\n  supertag-icon:: #ghost [[Phantom]]\n"))
+	b := doc.Blocks[0]
+	if tags := BlockTags(b); len(tags) != 0 {
+		t.Fatalf("tags %v", tags)
+	}
+	if len(b.PageRefs) != 0 {
+		t.Fatalf("links %v", b.PageRefs)
+	}
+}

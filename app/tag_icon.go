@@ -1,6 +1,10 @@
 package main
 
 import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -58,15 +62,83 @@ func (a *app) tagIcon(c *ui.Context, tag string, size float32, ink ui.Color) ui.
 	return ui.Icon(c, s).Size(size, size).Shrink(0).TextColor(ink)
 }
 
-// setTagIcon names tag's icon on its page ("" for none), making the page
-// when there is none. Only the icon's line changes.
+// setTagIcon names tag's icon on its page ("" for none). Only the icon's
+// line changes. The page is the tag's own, never a file another page
+// owns; the edit starts from the file as it is on disk (or the open page,
+// when it has edits not saved yet) and is written only if the file still
+// holds the bytes read, after a backup, as the grove command writes. It
+// leaves the page being edited, and where, as they are.
 func (a *app) setTagIcon(tag, name string) {
-	p := a.g.page(a.g.supertagName(tag))
-	a.cur = p
-	a.change(func() error {
-		_, err := core.SetTagIcon(p.doc, name)
+	if err := a.writeTagIcon(tag, name); err != nil {
+		a.notice = "Icon not changed: " + err.Error()
+	}
+}
+
+func (a *app) writeTagIcon(tag, name string) error {
+	tag = a.g.supertagName(tag)
+	p := a.g.find(tag)
+	if p != nil && p.exists && p.unsaved() { // its save carries the icon; a disk change is backed up then
+		changed, err := core.SetTagIcon(p.doc, name)
+		if err != nil || !changed {
+			return err
+		}
+		a.forgetDefs()
+		a.version++
+		a.g.reindex(p)
+		a.markDirty(p)
+		return nil
+	}
+	rel, err := a.tagPageFile(tag, p)
+	if err != nil {
 		return err
-	})
+	}
+	if p != nil && p.st != nil {
+		p.st.flush()
+	}
+	path := filepath.Join(a.dir, filepath.FromSlash(rel))
+	old, err := os.ReadFile(path)
+	exists := err == nil
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	doc := core.ParseBytes(old)
+	if changed, err := core.SetTagIcon(doc, name); err != nil || !changed {
+		return err
+	}
+	if _, err := core.WriteBacked(a.dir, rel, old, exists, core.Serialize(doc), a.clock()); err != nil {
+		if errors.Is(err, core.ErrChanged) {
+			return fmt.Errorf("%s changed while Grove was writing it; nothing written, try again", rel)
+		}
+		return err
+	}
+	st, _ := stampOf(path)
+	pageName := tag
+	if p != nil {
+		pageName = p.name
+	}
+	a.added(pageFile{name: pageName, rel: rel}, st)
+	return nil
+}
+
+// tagPageFile is the file of tag's own page: its file when it has one,
+// else the one its name gives, unless that is another page's.
+func (a *app) tagPageFile(tag string, p *pageState) (string, error) {
+	if p != nil && p.exists {
+		return p.rel, nil
+	}
+	rel := core.PageFileFor(tag, a.g.dateFmt)
+	for _, q := range a.g.byName {
+		if q != p && q.exists && strings.EqualFold(q.rel, rel) {
+			return "", fmt.Errorf("%s is the page %q, not #%s's page", rel, q.name, tag)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(a.dir, filepath.FromSlash(rel))); err == nil {
+		dir, file := filepath.Split(filepath.FromSlash(rel))
+		if !strings.EqualFold(displayName(filepath.Base(dir), file, a.g.dateFmt), tag) {
+			return "", fmt.Errorf("%s is not #%s's page", rel, tag)
+		}
+	}
+	return rel, nil
 }
 
 // iconPicker is the open icon picker: a search box over a grid of every
@@ -198,7 +270,9 @@ func (a *app) iconPickerView(c *ui.Context) {
 							}
 							pk.move(-1)
 						case ui.KeyEnter:
-							pk.done = 1
+							if len(pk.items) > 0 { // nothing found: nothing to set (No icon is its own row)
+								pk.done = 1
+							}
 						case ui.KeyEscape:
 							pk.done = -1
 						default:

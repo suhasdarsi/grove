@@ -368,3 +368,30 @@ func TestTagIconCommand(t *testing.T) {
 		t.Fatal("tags after none")
 	}
 }
+
+// Review: tag-icon wrote through a file another page owns, made an empty
+// file for none, and took Today for a journal.
+func TestTagIconTargetsOnlyTheTagsPage(t *testing.T) {
+	dir := graph(t, map[string]string{
+		"pages/A___B.md": "- Existing irreplaceable data\n",
+		"pages/Notes.md": "- Work #[[A___B]] #Missing\n",
+		"pages/today.md": "- Supertag fields\n  supertag-template:: true\n",
+	})
+	if _, err := groveErr(t, "tag-icon", dir, "A___B", "star"); !strings.Contains(err.Error(), "not the tag's page") {
+		t.Fatalf("collision: %v", err)
+	}
+	if got := file(t, dir, "pages/A___B.md"); got != "- Existing irreplaceable data\n" {
+		t.Fatalf("overwritten %q", got)
+	}
+	grove(t, "", "tag-icon", dir, "Missing", "none")
+	if _, err := os.Stat(filepath.Join(dir, "pages", "Missing.md")); err == nil {
+		t.Fatal("none made a file")
+	}
+	out := grove(t, "", "tag-icon", dir, "Today", "star")
+	if !strings.Contains(out, `"file":"pages/today.md"`) || file(t, dir, "pages/today.md") != "- Supertag fields\n  supertag-template:: true\n  supertag-icon:: star\n" {
+		t.Fatalf("today: %s", out)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(dir, "journals")); len(entries) != 0 {
+		t.Fatal("a journal was written")
+	}
+}

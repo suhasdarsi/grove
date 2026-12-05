@@ -22,7 +22,7 @@ const IconProperty = "supertag-icon"
 // TemplateContent is the definition block's text when Grove adds it.
 const TemplateContent = "Supertag fields"
 
-// TagIcon is the icon a tag's page names, or "".
+// TagIcon is the icon a tag's page names, or "": the first icon line.
 func TagIcon(page *Document) string {
 	if b := TemplateBlock(page); b != nil {
 		for _, kv := range b.Properties {
@@ -48,9 +48,12 @@ func ValidIconName(name string) bool {
 	return true
 }
 
-// SetTagIcon sets the icon a tag's page names; "" removes it. Only the
-// icon's line changes; a page without a definition block gets one at its
-// end. It reports whether the page changed.
+// SetTagIcon sets the icon a tag's page names; "" removes it. Only icon
+// lines change: the first is rewritten in place (its indentation and
+// ending kept) and any others removed; a new one goes right under the
+// supertag-template line, indented and ended as that line is. A page
+// without a definition block gets one at its end; everything above it
+// stays. It reports whether the page changed.
 func SetTagIcon(doc *Document, name string) (bool, error) {
 	if name != "" && !ValidIconName(name) {
 		return false, fmt.Errorf("not an icon name: %q", name)
@@ -60,26 +63,93 @@ func SetTagIcon(doc *Document, name string) (bool, error) {
 		if name == "" {
 			return false, nil
 		}
-		if len(doc.Blocks) == 1 && doc.Blocks[0].Content == "" && len(doc.Blocks[0].Properties) == 0 && len(doc.Blocks[0].Children) == 0 && !doc.Blocks[0].Pre {
-			doc.Blocks = nil // an empty new page: the block replaces its blank one
-		}
 		AppendBlock(doc, nil, TemplateContent, [2]string{TemplateMarker, "true"}, [2]string{IconProperty, name})
 		return true, nil
 	}
-	for i, kv := range b.Properties {
-		if strings.EqualFold(kv[0], IconProperty) {
-			if strings.TrimSpace(kv[1]) == name {
-				return false, nil
-			}
-			line := ""
-			if name != "" {
-				line = IconProperty + ":: " + name
-			}
-			return true, ApplyOps(doc, []Op{{Op: "set_property", At: doc.PathOf(b), Offset: i, Content: line}})
+	if b.Pre {
+		return false, fmt.Errorf("the tag's definition is in its page properties; edit the page to change its icon")
+	}
+	// The properties as read, with the icon's set as asked.
+	var props [][2]string
+	placed := false
+	for _, kv := range b.Properties {
+		if !strings.EqualFold(kv[0], IconProperty) {
+			props = append(props, kv)
+			continue
+		}
+		if name != "" && !placed {
+			props = append(props, [2]string{IconProperty, name})
+			placed = true
 		}
 	}
-	if name == "" {
+	if name != "" && !placed {
+		var with [][2]string
+		for _, kv := range props {
+			with = append(with, kv)
+			if kv[0] == TemplateMarker && !placed {
+				with = append(with, [2]string{IconProperty, name})
+				placed = true
+			}
+		}
+		props = with
+	}
+	if equalProps(props, b.Properties) {
 		return false, nil
 	}
-	return true, ApplyOps(doc, []Op{{Op: "set_property", At: doc.PathOf(b), Offset: len(b.Properties), Content: IconProperty + ":: " + name}})
+	if b.edited || len(b.head) == 0 { // regenerated anyway
+		b.Properties = props
+		b.edited = true
+		return true, nil
+	}
+	// Edit the raw lines: everything else is written as read.
+	head := []rawLine{b.head[0]}
+	inFence, done := false, false
+	for _, ln := range b.head[1:] {
+		rest := unindent(ln.text, b.indent)
+		if isFence(rest) {
+			inFence = !inFence
+		}
+		m := propertyLine.FindStringSubmatch(rest)
+		if inFence || m == nil {
+			head = append(head, ln)
+			continue
+		}
+		lead := ln.text[:len(ln.text)-len(strings.TrimLeft(ln.text, " \t"))]
+		switch {
+		case strings.EqualFold(m[1], IconProperty):
+			if name != "" && !done {
+				head = append(head, rawLine{lead + IconProperty + ":: " + name, ln.end})
+				done = true
+			}
+		case m[1] == TemplateMarker && name != "" && !done && !hasIconLine(b):
+			head = append(head, ln, rawLine{lead + IconProperty + ":: " + name, ln.end})
+			done = true
+		default:
+			head = append(head, ln)
+		}
+	}
+	b.head = head
+	b.Properties = props
+	return true, nil
+}
+
+func hasIconLine(b *Block) bool {
+	for _, kv := range b.Properties {
+		if strings.EqualFold(kv[0], IconProperty) {
+			return true
+		}
+	}
+	return false
+}
+
+func equalProps(a, b [][2]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }

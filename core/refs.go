@@ -126,7 +126,9 @@ func collectRefs(content string, properties [][2]string) (pageRefs, blockRefs []
 	}
 	scanText(content, addPage, addBlock)
 	for _, kv := range properties {
-		scanText(kv[1], addPage, addBlock)
+		if !HiddenProperty(kv[0]) { // bookkeeping links nothing
+			scanText(kv[1], addPage, addBlock)
+		}
 	}
 	if pageRefs == nil {
 		pageRefs = []string{}

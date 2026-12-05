@@ -207,22 +207,55 @@ func cmdTagIcon(args []string) error {
 		}
 		return fmt.Errorf("no icon %q; did you mean %s", args[2], strings.Join(like, ", "))
 	}
-	if g, err := core.LoadGraph(args[0]); err == nil {
-		if p := g.ByLower[strings.ToLower(tag)]; p != nil {
-			tag = p.Name
-		}
-	}
-	out, err := changeDoc(args[0], tag, func(doc *core.Document, _ *core.Graph) error {
-		_, err := core.SetTagIcon(doc, name)
-		return err
-	})
+	t, err := tagTarget(args[0], tag)
 	if err != nil {
 		return err
 	}
-	return printJSON(struct {
+	type result struct {
 		changed
 		Icon string `json:"icon"`
-	}{out, name})
+	}
+	var old []byte
+	if t.exists {
+		if old, err = os.ReadFile(filepath.Join(args[0], filepath.FromSlash(t.file))); err != nil {
+			return err
+		}
+	}
+	doc := core.ParseBytes(old)
+	if did, err := core.SetTagIcon(doc, name); err != nil {
+		return err
+	} else if !did { // nothing to write: no file made, none touched
+		return printJSON(result{changed{Page: t.name, File: t.file}, name})
+	}
+	out, err := changePage(args[0], t, func([]byte) ([]byte, error) { return core.Serialize(doc), nil })
+	if err != nil {
+		return err
+	}
+	return printJSON(result{out, name})
+}
+
+// tagTarget is a tag's own page: the page of that name, never a journal
+// for "today" or a date, and never another page whose file name the
+// tag's would be ("A___B" is the file of "A/B"): that is refused.
+func tagTarget(dir, tag string) (target, error) {
+	g, err := core.LoadGraph(dir)
+	if err != nil {
+		return target{}, err
+	}
+	if p, ok := g.ByLower[strings.ToLower(tag)]; ok && p.HasFile {
+		return target{p.Name, p.File, true}, nil
+	}
+	cfg, _ := core.ReadConfig(dir)
+	file := core.PageFileFor(tag, cfg.Format())
+	for _, p := range g.Pages {
+		if p.HasFile && strings.EqualFold(p.File, file) {
+			return target{}, fmt.Errorf("%s is the page %q, not the tag's page %q; nothing changed", p.File, p.Name, tag)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(file))); err == nil {
+		return target{}, fmt.Errorf("%s is there but is not a page Grove reads; nothing changed", file)
+	}
+	return target{tag, file, false}, nil
 }
 
 // fieldDef is the definition of the field name among defs.
