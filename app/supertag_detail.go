@@ -36,7 +36,7 @@ func walkTaggedWith(blocks []*core.Block, names func(string, func(string)), visi
 			}
 			continue
 		}
-		if property(b, "supertag-template") == "true" {
+		if core.IsTemplate(b) {
 			continue
 		}
 		cur = b

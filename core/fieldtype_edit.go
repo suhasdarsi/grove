@@ -279,11 +279,7 @@ func RenameOption(dir, tag, field, from, to string, notes bool, now time.Time) (
 		var walk func([]*Block)
 		walk = func(bs []*Block) {
 			for _, b := range bs {
-				template := false
-				for _, kv := range b.Properties {
-					template = template || kv[0] == TemplateMarker
-				}
-				if template {
+				if IsTemplate(b) {
 					continue // a definition's defaults, not a note
 				}
 				if hasTag(BlockTags(b), tag) {

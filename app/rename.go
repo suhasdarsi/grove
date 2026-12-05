@@ -41,7 +41,7 @@ func (a *app) renamePage(p *pageState, name string) bool {
 		return false
 	}
 
-	if err := a.flushEditing(); err != nil { // the disk must hold everything first: core works on the files
+	if err := a.leaveForFiles(); err != nil { // the disk must hold everything first: core works on the files
 		a.notice = "Could not rename: " + err.Error()
 		return false
 	}
@@ -163,6 +163,22 @@ func (a *app) startRename() {
 	a.selAnchor, a.selHead = nil, nil
 	a.titleEdit, a.titleText, a.titleHad, a.titleIn = true, a.shown.name, false, a.sheet
 	a.titleRef.Focus()
+}
+
+// leaveForFiles is flushEditing, then edit mode ends: for work that
+// rewrites notes on disk (delete tag, option rename, tag conversion, page
+// rename). After it, nothing is being edited, so the reload re-attaches
+// no editor and nothing is typed into a block the user did not click.
+func (a *app) leaveForFiles() error {
+	if err := a.flushEditing(); err != nil {
+		return err
+	}
+	if a.editing != nil {
+		a.selAnchor, a.selHead = nil, nil
+		a.stopEditing()
+	}
+	a.typing = false
+	return nil
 }
 
 // flushEditing writes what is being edited and every unsaved page to

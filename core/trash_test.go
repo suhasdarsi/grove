@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -96,7 +97,7 @@ func TestRestoreKeepsANumberInTheName(t *testing.T) {
 	if len(list) != 1 || list[0].From != "pages/Release.2.md" {
 		t.Fatalf("%+v", list)
 	}
-	if to, err := Restore(dir, rel); err != nil || to != "pages/Release.2.md" {
+	if to, err := Restore(dir, rel, ""); err != nil || to != "pages/Release.2.md" {
 		t.Fatalf("restored to %q %v", to, err)
 	}
 	// Twice: the second keeps its name, in grove/.recycle/2.
@@ -108,12 +109,35 @@ func TestRestoreKeepsANumberInTheName(t *testing.T) {
 	if rel != "grove/.recycle/2/pages_Release.md" {
 		t.Fatalf("%q", rel)
 	}
-	if to, err := Restore(dir, rel); err != nil || to != "pages/Release.md" {
+	if to, err := Restore(dir, rel, ""); err != nil || to != "pages/Release.md" {
 		t.Fatalf("restored to %q %v", to, err)
 	}
 	// An older count-named file: its exact name when free.
 	os.WriteFile(filepath.Join(dir, "grove", ".recycle", "pages_Old.1.md"), []byte("- old\n"), 0o644)
-	if to, err := Restore(dir, "grove/.recycle/pages_Old.1.md"); err != nil || to != "pages/Old.1.md" {
+	if to, err := Restore(dir, "grove/.recycle/pages_Old.1.md", ""); err != nil || to != "pages/Old.1.md" {
 		t.Fatalf("restored to %q %v", to, err)
+	}
+}
+
+// R2.6: a recycled name restores to exactly the file it encodes; a page
+// there refuses, and --as names another; no count is stripped.
+func TestRestoreUsesTheExactNameOrRefuses(t *testing.T) {
+	dir := writeTagGraph(t, map[string]string{"pages/Release.2.md": "- live\n"})
+	os.MkdirAll(filepath.Join(dir, "grove", ".recycle"), 0o755)
+	os.WriteFile(filepath.Join(dir, "grove", ".recycle", "pages_Release.2.md"), []byte("- recycled\n"), 0o644)
+	if to, err := Restore(dir, "pages_Release.2.md", ""); err == nil || !strings.Contains(err.Error(), "pages/Release.2.md exists") {
+		t.Fatalf("restored to %q %v", to, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pages", "Release.md")); err == nil {
+		t.Fatal("restored to a name with the count stripped")
+	}
+	if to, err := Restore(dir, "pages_Release.2.md", "Release two"); err != nil || to != "pages/Release two.md" {
+		t.Fatalf("--as: %q %v", to, err)
+	}
+	// An older second copy: under its own name, not the first's.
+	os.WriteFile(filepath.Join(dir, "grove", ".recycle", "pages_Release.md"), []byte("- first\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "grove", ".recycle", "pages_Release.1.md"), []byte("- second\n"), 0o644)
+	if to, err := Restore(dir, "pages_Release.1.md", ""); err != nil || to != "pages/Release.1.md" {
+		t.Fatalf("%q %v", to, err)
 	}
 }

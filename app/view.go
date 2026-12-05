@@ -793,7 +793,7 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 		TrackLines(&a.lines).
 		OnTextKey(func(k ui.TextKey) bool { defer a.use(s)(); return a.onKey(k) }).
 		OnPaste(func(t string) bool { defer a.use(s)(); return a.onPaste(t) })
-	if parent := a.parentOf(b); parent != nil && property(parent, "supertag-template") == "true" {
+	if parent := a.parentOf(b); parent != nil && core.IsTemplate(parent) {
 		in.Placeholder("Field name: default value").PlaceholderColor(th.text2)
 	}
 	a.syncText(a.text)

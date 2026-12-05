@@ -109,6 +109,10 @@ func PlanPageTags(dir string) (*TagPlan, error) {
 		case skip != "":
 			plan.Skip = append(plan.Skip, TagSkip{Page: p.Name, File: p.File, Block: move.Removed, Reason: skip})
 		default:
+			if err := canMake(dir, backupFolder(p.File)); err != nil { // the conversion could not keep it first
+				plan.Skip = append(plan.Skip, TagSkip{Page: p.Name, File: p.File, Block: move.Removed, Reason: err.Error()})
+				continue
+			}
 			plan.Convert = append(plan.Convert, move)
 		}
 	}

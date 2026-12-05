@@ -37,10 +37,8 @@ func BlockTags(b *Block) []string {
 	if b.Pre {
 		return PreHeader(b, nil).Tags
 	}
-	for _, kv := range b.Properties {
-		if kv[0] == TemplateMarker {
-			return nil
-		}
+	if IsTemplate(b) {
+		return nil
 	}
 	if IsQuery(b.Content) {
 		return nil
@@ -78,10 +76,7 @@ func BlockField(b *Block, name string, defs Defs) (string, bool) {
 	if HiddenProperty(name) {
 		return "", false
 	}
-	template := false // a tag's definition: its children are the defaults
-	for _, kv := range b.Properties {
-		template = template || kv[0] == TemplateMarker
-	}
+	template := IsTemplate(b) // a tag's definition: its children are the defaults
 	if _, def := defined(BlockTags(b), defs, name); !def && !template {
 		for _, kv := range b.Properties {
 			if strings.EqualFold(kv[0], name) {
@@ -120,7 +115,7 @@ func (g *Graph) Tagged(tag string) []Tagged {
 		if !p.HasFile {
 			continue
 		}
-		walkBlocks(p.Top, nil, func(path []int, b *Block) {
+		walkUses(p.Top, nil, func(path []int, b *Block) {
 			if !hasTag(BlockTags(b), tag) {
 				return
 			}
@@ -157,7 +152,7 @@ func (g *Graph) Tags() []TagInfo {
 		if TemplateBlock(&Document{Blocks: p.Top}) != nil {
 			add(p.Name)
 		}
-		walkBlocks(p.Top, nil, func(_ []int, b *Block) {
+		walkUses(p.Top, nil, func(_ []int, b *Block) {
 			seen := map[string]bool{}
 			for _, t := range BlockTags(b) {
 				if seen[strings.ToLower(t)] {

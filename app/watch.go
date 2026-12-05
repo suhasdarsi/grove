@@ -168,6 +168,10 @@ func (a *app) removed(p *pageState) {
 func (a *app) replaceDoc(p *pageState, doc *core.Document) {
 	mine := a.editing != nil && p.doc != nil && p.doc.PathOf(a.editing) != nil // a page just found has none
 	focus, caret, zoom := a.pathIn(p, a.editing), a.caret, a.pathIn(p, a.zoom)
+	var was string
+	if mine {
+		was = a.editing.Content
+	}
 	inZoom := a.zoom != nil && zoom != nil
 	if mine {
 		a.selAnchor, a.selHead, a.editing = nil, nil, nil
@@ -177,8 +181,8 @@ func (a *app) replaceDoc(p *pageState, doc *core.Document) {
 		a.zoom = p.doc.At(zoom)
 	}
 	switch {
-	case mine:
-		if b := p.doc.At(focus); b != nil {
+	case mine: // the same block only if the block at its place reads as it did
+		if b := p.doc.At(focus); b != nil && b.Content == was {
 			a.edit(b, caret)
 		} else {
 			a.stopEditing()

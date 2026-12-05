@@ -23,7 +23,7 @@ below.
     grove rename $G "Old" "New"      # renames and rewrites every link to it
     grove delete $G "Page name"      # moves the file to grove/.recycle
     grove recycled $G                # deleted pages in grove/.recycle, newest first
-    grove restore $G <file>          # puts one back where it was (never over a file)
+    grove restore $G <file> [--as <page>] # puts one back under the name it had, or --as one (never over a file)
     grove favorites $G [add|remove "Page name"]
     grove stats $G                   # counts of pages, blocks and links
 

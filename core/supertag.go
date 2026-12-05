@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -39,6 +40,32 @@ import (
 
 // TemplateMarker is the property marking a tag page's field definitions.
 const TemplateMarker = "supertag-template"
+
+// IsTemplate is whether b is a definition block: its TemplateMarker
+// (the first, as the app reads properties) is "true". Its descendants
+// are the fields' defaults, never uses of a tag: the one rule for the
+// index, its counts, tagged, the app and tag deletion (walkUses).
+func IsTemplate(b *Block) bool {
+	for _, kv := range b.Properties {
+		if kv[0] == TemplateMarker {
+			return kv[1] == "true"
+		}
+	}
+	return false
+}
+
+// walkUses is walkBlocks without definition blocks and what is under
+// them: the blocks that can use a tag.
+func walkUses(blocks []*Block, prefix []int, visit func(path []int, b *Block)) {
+	for i, b := range blocks {
+		if IsTemplate(b) {
+			continue
+		}
+		path := append(slices.Clip(prefix), i)
+		visit(path, b)
+		walkUses(b.Children, path, visit)
+	}
+}
 
 // ActionItem is the built-in tag Today uses for carried tasks.
 const ActionItem = "Action Item"

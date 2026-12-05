@@ -157,14 +157,10 @@ func (a *app) applyPageTags() {
 	if plan == nil {
 		return
 	}
-	if err := a.flushEditing(); err != nil {
+	if err := a.leaveForFiles(); err != nil { // nothing typed may win over the converted files
 		a.notice = "Not converted: " + err.Error()
 		return
 	}
-	if a.editing != nil { // nothing typed may win over the converted files
-		a.stopEditing()
-	}
-	a.typing = false
 	for _, p := range a.g.byName {
 		if p.unsaved() {
 			a.notice = fmt.Sprintf("Not converted: %q has edits not yet saved.", p.name)

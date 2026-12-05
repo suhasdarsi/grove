@@ -335,7 +335,7 @@ func (a *app) cardPreviewLines(tag string, e taggedBlock) []previewLine {
 			if len(lines) >= cardPreviewN {
 				return
 			}
-			if b.Pre || property(b, "supertag-template") == "true" {
+			if b.Pre || core.IsTemplate(b) {
 				continue
 			}
 			if depth == 0 && !e.b.Pre && field(b) {

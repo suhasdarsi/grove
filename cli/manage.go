@@ -54,14 +54,28 @@ func cmdRecycled(args []string) error {
 
 // cmdRestore puts a deleted page back where it was.
 func cmdRestore(args []string) error {
-	if err := need(args, 2, "restore <graph> <recycled file>"); err != nil {
-		return err
+	const usage = "restore <graph> <recycled file> [--as <page name>]"
+	as := ""
+	if len(args) == 4 && args[2] == "--as" {
+		as, args = args[3], args[:2]
 	}
-	to, err := core.Restore(args[0], args[1])
+	if len(args) != 2 {
+		return fmt.Errorf("usage: grove %s", usage)
+	}
+	to, err := core.Restore(args[0], args[1], as)
 	if err != nil {
 		return err
 	}
-	return printJSON(map[string]string{"restored": to})
+	g, err := core.LoadGraph(args[0])
+	page := ""
+	if err == nil {
+		for _, p := range g.Pages {
+			if p.File == to {
+				page = p.Name
+			}
+		}
+	}
+	return printJSON(map[string]string{"restored": to, "page": page}) // the name it is under now
 }
 
 // cmdFavorites lists the favorites, or adds or removes one.

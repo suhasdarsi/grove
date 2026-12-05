@@ -1,8 +1,11 @@
 package core
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -18,7 +21,7 @@ const BackupDir = HomeDir + "/bak"
 // millisecond gets ".1", ".2"… before ".md". Nothing is pruned: the copies
 // stay until the user removes them.
 func Backup(graph, rel string, data []byte, now time.Time) (string, error) {
-	sub := BackupDir + "/" + strings.TrimSuffix(filepath.ToSlash(rel), ".md")
+	sub := backupFolder(rel)
 	if err := within(graph, sub); err != nil { // a grove/ linked out of the graph is not followed
 		return "", err
 	}
@@ -40,4 +43,33 @@ func Backup(graph, rel string, data []byte, now time.Time) (string, error) {
 		return "", err
 	}
 	return sub + "/" + name, nil
+}
+
+// backupFolder is the folder Backup keeps rel's versions in.
+func backupFolder(rel string) string {
+	return BackupDir + "/" + strings.TrimSuffix(filepath.ToSlash(rel), ".md")
+}
+
+// canMake checks, writing nothing, that each folder (relative to the
+// graph) is inside it and can be made: what of it is there already is
+// folders. A dry run that passes is a run whose folders can be made.
+func canMake(dir string, folders ...string) error {
+	for _, sub := range folders {
+		if err := within(dir, sub); err != nil {
+			return err
+		}
+		for at := sub; at != "." && at != "/"; at = path.Dir(at) {
+			st, err := os.Stat(filepath.Join(dir, filepath.FromSlash(at)))
+			if err == nil {
+				if !st.IsDir() {
+					return fmt.Errorf("%s is not a folder, so %s can't be kept there", at, sub)
+				}
+				break
+			}
+			if !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		}
+	}
+	return nil
 }

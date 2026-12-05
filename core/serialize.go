@@ -33,23 +33,37 @@ func Serialize(doc *Document) []byte {
 		buf = append(buf, bom...)
 	}
 	for i, ln := range out {
-		end := ln.end
-		switch {
-		case i < len(out)-1:
-			if end == "" {
-				end = doc.Newline // a line that was last no longer is
-			}
-		case !doc.finalNewline && ln.text != "":
-			end = "" // an empty last line is only there by its ending: it keeps one
-		case !doc.finalNewline && end == "":
-			end = doc.Newline
-		case end == "":
-			end = doc.Newline
-		}
 		buf = append(buf, ln.text...)
-		buf = append(buf, end...)
+		buf = append(buf, endOf(ln, i == len(out)-1, doc)...)
 	}
 	return buf
+}
+
+// endOf is the ending a line is written with: its own; a line that was
+// last and no longer is gets the file's; the file's last line ends as
+// the file did (none when it had none, but an empty line keeps one: it is
+// only there by its ending). readsBack writes by the same rule.
+func endOf(ln rawLine, last bool, doc *Document) string {
+	switch {
+	case !last:
+		return cmp.Or(ln.end, doc.Newline)
+	case !doc.finalNewline && ln.text != "":
+		return ""
+	default:
+		return cmp.Or(ln.end, doc.Newline)
+	}
+}
+
+// lastBlock is the block whose lines end the file: the last one, and
+// its last descendant.
+func lastBlock(doc *Document) *Block {
+	bs := doc.Blocks
+	var b *Block
+	for len(bs) > 0 {
+		b = bs[len(bs)-1]
+		bs = b.Children
+	}
+	return b
 }
 
 // emitSiblings writes the blocks at depth whose parent was written with
@@ -200,6 +214,14 @@ func mergeHead(out []rawLine, items []headLine, content []string, props [][2]str
 				oldOf[j] = olds[i]
 			}
 		}
+		next := make([]int, n+1) // the item the first paired new one from j on is paired with: one pass, from the end
+		next[n] = -1
+		for j := n - 1; j >= 0; j-- {
+			next[j] = next[j+1]
+			if oldOf[j] >= 0 {
+				next[j] = oldOf[j]
+			}
+		}
 		prev := -1
 		for j := 0; j < n; j++ {
 			if oldOf[j] >= 0 {
@@ -210,11 +232,7 @@ func mergeHead(out []rawLine, items []headLine, content []string, props [][2]str
 			case prev >= 0:
 				after[prev] = append(after[prev], line(j))
 			default:
-				next := -1
-				for k := j + 1; k < n && next < 0; k++ {
-					next = oldOf[k]
-				}
-				if next >= 0 {
+				if next := next[j+1]; next >= 0 {
 					before[next] = append(before[next], line(j))
 				} else {
 					deflt(line(j))
@@ -361,7 +379,7 @@ func emitHead(out []rawLine, b *Block, ind string, doc *Document) []rawLine {
 		for _, ln := range b.head {
 			out = append(out, reindent(ln))
 		}
-		if !readsBack(out[from:], b, ind) {
+		if !readsBack(out[from:], b, ind, doc) {
 			misreads++ // moved where a line of its tail reads as its own: counted
 		}
 		return out
@@ -385,7 +403,7 @@ func emitHead(out []rawLine, b *Block, ind string, doc *Document) []rawLine {
 		// text, properties in order, tail and child. If not, the head is
 		// written anew as Grove wrote it before keeping lines: its text,
 		// then its properties.
-		if readsBack(out[from:], b, ind) {
+		if readsBack(out[from:], b, ind, doc) {
 			return out
 		}
 		out = out[:from]
@@ -398,7 +416,7 @@ func emitHead(out []rawLine, b *Block, ind string, doc *Document) []rawLine {
 		out = append(out, rawLine{ind + "  " + kv[0] + ":: " + kv[1], end})
 	}
 	keepEnds(out[from:], b.head, b.indent, ind)
-	if !readsBack(out[from:], b, ind) {
+	if !readsBack(out[from:], b, ind, doc) {
 		misreads++ // text that reads as more than it is (an open fence, a "- " line): written as typed
 	}
 	return out
@@ -411,10 +429,9 @@ var misreads int
 // readsBack reports whether head, written at ind before b's tail, reads
 // back with the real parser as b: its text, its properties in order, its
 // tail, and (when it has children) a child after it still a child.
-func readsBack(head []rawLine, b *Block, ind string) bool {
+func readsBack(head []rawLine, b *Block, ind string, doc *Document) bool {
 	var sb strings.Builder
-	writeLines(&sb, head)
-	writeLines(&sb, b.tail)
+	writeLines(&sb, head, b.tail, b == lastBlock(doc), doc)
 	kids := 0
 	if len(b.Children) > 0 { // its children stay its children (an open fence would take them)
 		sb.WriteString(ind + "  - \x00probe\n")
@@ -429,12 +446,18 @@ func readsBack(head []rawLine, b *Block, ind string) bool {
 		len(r.Children) == kids && (kids == 0 || r.Children[0].Content == "\x00probe")
 }
 
-// writeLines writes lines with their own endings, as the file has them
-// (a line's text may end in a \r its ending makes part of it).
-func writeLines(sb *strings.Builder, lines []rawLine) {
-	for _, ln := range lines {
+// writeLines writes head and tail with the endings Serialize gives them
+// (endOf; a line's text may end in a \r its ending makes part of it):
+// eof when they end the file.
+func writeLines(sb *strings.Builder, head, tail []rawLine, eof bool, doc *Document) {
+	n := len(head) + len(tail)
+	for i, ln := range head {
 		sb.WriteString(ln.text)
-		sb.WriteString(cmp.Or(ln.end, "\n"))
+		sb.WriteString(endOf(ln, eof && i == n-1, doc))
+	}
+	for i, ln := range tail {
+		sb.WriteString(ln.text)
+		sb.WriteString(endOf(ln, eof && len(head)+i == n-1, doc))
 	}
 }
 
@@ -496,7 +519,7 @@ func emitPre(out []rawLine, b *Block, doc *Document) []rawLine {
 	mkProp := func(k, v string) string { return k + ":: " + v }
 	from := len(out)
 	out = mergeHead(out, preLines(b), content, b.Properties, false, true, same, mk, mkProp, lineEnd(b, doc))
-	if preReadsBack(out[from:], b) {
+	if preReadsBack(out[from:], b, doc) {
 		return append(out, b.tail...)
 	}
 	out = out[:from]
@@ -513,7 +536,7 @@ func emitPre(out []rawLine, b *Block, doc *Document) []rawLine {
 	}
 	keepEnds(out[from:], b.head[:n], "", "")
 	out = append(out, b.head[n:]...)
-	if !preReadsBack(out[from:], b) {
+	if !preReadsBack(out[from:], b, doc) {
 		misreads++
 	}
 	return append(out, b.tail...)
@@ -521,16 +544,20 @@ func emitPre(out []rawLine, b *Block, doc *Document) []rawLine {
 
 // preReadsBack is readsBack for the pre-block: its lines, its tail, then
 // a block, read as the same pre-block and that block.
-func preReadsBack(head []rawLine, b *Block) bool {
+func preReadsBack(head []rawLine, b *Block, doc *Document) bool {
 	var sb strings.Builder
-	writeLines(&sb, head)
-	writeLines(&sb, b.tail)
-	sb.WriteString("- \x00probe\n")
+	eof := len(doc.Blocks) == 1 // the page header alone: its lines end the file
+	writeLines(&sb, head, b.tail, eof, doc)
+	blocks := 1
+	if !eof {
+		sb.WriteString("- \x00probe\n")
+		blocks = 2
+	}
 	d := ParseBytes([]byte(sb.String()))
-	if len(d.Blocks) != 2 || !d.Blocks[0].Pre {
+	if len(d.Blocks) != blocks || !d.Blocks[0].Pre {
 		return false
 	}
 	r := d.Blocks[0]
 	return r.Content == b.Content && slices.Equal(r.Properties, b.Properties) && sameTexts(r.tail, b.tail) &&
-		d.Blocks[1].Content == "\x00probe"
+		(eof || d.Blocks[1].Content == "\x00probe")
 }

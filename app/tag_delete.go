@@ -127,7 +127,7 @@ func (a *app) tagDeleteBar(c *ui.Context) {
 // when that went), and its view, if shown. Refused while any page has
 // edits that could not be saved.
 func (a *app) deleteTag(tag string, plan core.TagDeletion) {
-	if err := a.flushEditing(); err != nil {
+	if err := a.leaveForFiles(); err != nil {
 		a.notice = "Could not delete #" + tag + ": " + err.Error()
 		return
 	}

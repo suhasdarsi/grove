@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The file written reads back as the outline held: the same text,
@@ -233,4 +234,45 @@ func endsEmpty(bs []*Block) bool {
 		}
 	}
 	return false
+}
+
+// R2.1: the check ends the file's last line as the output does: a last
+// line ending in a bare CR, with no newline after it, keeps its CR and
+// the block keeps its lines in place.
+func TestALastLineEndingInACRReadsBack(t *testing.T) {
+	doc := ParseBytes([]byte("- A\n  id:: 1\n  last\r"))
+	if err := ApplyOps(doc, []Op{{Op: "set_content", At: []int{0}, Content: "B\nlast\r"}}); err != nil {
+		t.Fatal(err)
+	}
+	before := misreads
+	if got := string(Serialize(doc)); got != "- B\n  id:: 1\n  last\r" {
+		t.Fatalf("%q", got)
+	}
+	if misreads != before {
+		t.Fatal("counted as a misread")
+	}
+}
+
+// R2.2: placing many new properties is one pass: 64,000 cost about 16
+// times what 4,000 do, not 256 times.
+func TestManyNewPropertiesArePlacedInOnePass(t *testing.T) {
+	cost := func(n int) time.Duration {
+		doc := ParseBytes([]byte("- A\n"))
+		b := doc.Blocks[0]
+		for i := range n {
+			b.Properties = append(b.Properties, [2]string{fmt.Sprintf("k%d", i), "v"})
+		}
+		b.edited = true
+		best := time.Hour
+		for range 3 {
+			start := time.Now()
+			Serialize(doc)
+			best = min(best, time.Since(start))
+		}
+		return best
+	}
+	small, large := cost(4000), cost(64000)
+	if large > 40*small {
+		t.Fatalf("4,000 new properties: %v; 64,000: %v", small, large)
+	}
 }

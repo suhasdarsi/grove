@@ -819,7 +819,7 @@ func (a *app) renameOption(r *optionRename, notes bool) {
 		a.renameInDefinition(r.p, r.field, options, r.from, r.to)
 		return
 	}
-	if err := a.flushEditing(); err != nil { // core works on the files: they must hold everything first
+	if err := a.leaveForFiles(); err != nil { // core works on the files: they must hold everything first
 		a.notice = "Could not rename the option: " + err.Error()
 		return
 	}
@@ -886,7 +886,7 @@ func (a *app) reloadFiles(rels []string) {
 			q.st = nil
 		}
 		q.stamp, _ = stampOf(path)
-		a.replaceDoc(q, core.ParseBytes(data)) // as an outside change: the block being edited is found again
+		a.replaceDoc(q, core.ParseBytes(data)) // nothing is being edited: callers left edit mode first
 
 	}
 	a.g.filesGen++

@@ -3,9 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -156,37 +154,19 @@ func planTagDeletion(dir, tag string, fields bool) (TagDeletion, error) {
 	return res, nil
 }
 
-// canWrite checks what a deletion needs, writing nothing: that grove/bak
-// (and grove/.recycle, when a page goes there) can be made inside the
-// graph: a file in their place, or a link out, refuses the plan.
+// canWrite checks what a deletion needs, writing nothing: that each
+// file's folder in grove/bak (and grove/.recycle, when a page goes
+// there) can be made inside the graph: a file in their place, or a link
+// out, refuses the plan.
 func canWrite(dir string, plan TagDeletion) error {
-	need := []string{BackupDir}
+	var need []string
 	for _, f := range plan.Written {
+		need = append(need, backupFolder(f.File))
 		if f.Recycle {
 			need = append(need, RecycleDir)
 		}
 	}
-	for _, sub := range need {
-		if err := within(dir, sub); err != nil {
-			return err
-		}
-		for at := sub; ; at = path.Dir(at) {
-			st, err := os.Stat(filepath.Join(dir, filepath.FromSlash(at)))
-			if err == nil {
-				if !st.IsDir() {
-					return fmt.Errorf("%s is not a folder, so %s can't be kept there", at, sub)
-				}
-				break
-			}
-			if !errors.Is(err, fs.ErrNotExist) {
-				return err
-			}
-			if at == "." || at == "/" {
-				break
-			}
-		}
-	}
-	return nil
+	return canMake(dir, need...)
 }
 
 // ApplyTagDeletion carries out a plan DeleteTag made dry: each file it
@@ -378,7 +358,7 @@ func untagDoc(doc *Document, tag string, fields bool, defs Defs, f *DeleteFile) 
 			if b.Pre {
 				continue
 			}
-			if isTemplate(b) {
+			if IsTemplate(b) {
 				continue // a definition's defaults, and all under it: not uses
 			}
 			tags := BlockTags(b) // the index's uses: none in a query
@@ -391,7 +371,7 @@ func untagDoc(doc *Document, tag string, fields bool, defs Defs, f *DeleteFile) 
 					}
 					if v, k := RemoveTagText(kv[1], tag); k > 0 {
 						n += k
-						ops = append(ops, Op{Op: "set_property", At: doc.PathOf(b), Offset: i, Content: kv[0] + ":: " + strings.TrimSpace(v)})
+						ops = append(ops, Op{Op: "set_property", At: doc.PathOf(b), Offset: i, Content: kv[0] + ":: " + v}) // only the tag goes: the value's other spaces stay
 					}
 				}
 				if n > 0 {
@@ -422,15 +402,6 @@ func untagDoc(doc *Document, tag string, fields bool, defs Defs, f *DeleteFile) 
 		return nil
 	}
 	return walk(doc.Blocks)
-}
-
-func isTemplate(b *Block) bool {
-	for _, kv := range b.Properties {
-		if kv[0] == TemplateMarker {
-			return true
-		}
-	}
-	return false
 }
 
 // removeField takes the field line c is off its block, when c is a field

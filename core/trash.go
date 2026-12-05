@@ -5,7 +5,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,6 +30,13 @@ func (g *Graph) Trash(name string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("no such page %q", name)
 	}
+	return g.TrashPage(p)
+}
+
+// TrashPage is Trash of p itself: a journal day found by its date, when
+// its name is another day's too.
+func (g *Graph) TrashPage(p *Page) (string, error) {
+	name := p.Name
 	if !p.HasFile {
 		return "", fmt.Errorf("page %q has no file", name)
 	}
@@ -88,7 +94,7 @@ func ListRecycled(dir string) ([]Recycled, error) {
 		if err != nil {
 			return
 		}
-		if from, ok := restoreTo(dir, rel); ok {
+		if from, ok := recycledFrom(rel); ok {
 			out = append(out, Recycled{File: RecycleDir + "/" + rel, From: from, Moved: info.ModTime()})
 		}
 	}
@@ -114,63 +120,43 @@ func ListRecycled(dir string) ([]Recycled, error) {
 	return out, nil
 }
 
-// recycledFrom is the file a recycled one was, from its name: pages_x.md
-// was pages/x.md, as is 2/pages_x.md. Grove before 0.16 put a second
-// deletion beside the first as pages_x.1.md: legacy is that name without
-// its count, for a name that has one.
-func recycledFrom(rel string) (exact, legacy string, ok bool) {
+// recycledFrom is the file a recycled one was, from its name exactly:
+// pages_x.md was pages/x.md, as is 2/pages_x.md, and pages_x.1.md was
+// pages/x.1.md (whatever older Grove meant by the count: no guessing).
+func recycledFrom(rel string) (string, bool) {
 	name := rel
 	if d, n, sub := strings.Cut(rel, "/"); sub {
 		if _, err := strconv.Atoi(d); err != nil || strings.Contains(n, "/") {
-			return "", "", false
+			return "", false
 		}
 		name = n
 	}
-	from := func(name string) string {
-		for _, sub := range []string{"pages", "journals"} {
-			if rest, ok := strings.CutPrefix(name, sub+"_"); ok && strings.HasSuffix(rest, ".md") && rest != ".md" {
-				return sub + "/" + rest
-			}
-		}
-		return ""
-	}
-	exact = from(name)
-	if name == rel && recycledCount.MatchString(name) {
-		legacy = from(recycledCount.ReplaceAllString(name, ".md"))
-	}
-	return exact, legacy, exact != ""
-}
-
-// restoreTo is where a recycled file goes back to: the file its name
-// says; for an older count-named one whose exact name is taken, the name
-// without its count, if that is free.
-func restoreTo(dir, rel string) (string, bool) {
-	exact, legacy, ok := recycledFrom(rel)
-	if !ok {
-		return "", false
-	}
-	if legacy != "" {
-		if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(exact))); err == nil {
-			if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(legacy))); os.IsNotExist(err) {
-				return legacy, true
-			}
+	for _, sub := range []string{"pages", "journals"} {
+		if rest, ok := strings.CutPrefix(name, sub+"_"); ok && strings.HasSuffix(rest, ".md") && rest != ".md" {
+			return sub + "/" + rest, true
 		}
 	}
-	return exact, true
+	return "", false
 }
-
-var recycledCount = regexp.MustCompile(`\.[0-9]+\.md$`)
 
 // Restore moves a recycled file (as ListRecycled names it) back to the
-// file it was. A file there now is never overwritten: it is refused.
-func Restore(dir, file string) (string, error) {
+// file its name says it was, or, as given, to the file of the page named
+// as. A file there now is never overwritten: it is refused.
+func Restore(dir, file, as string) (string, error) {
 	file = filepath.ToSlash(file)
 	if !strings.HasPrefix(file, RecycleDir+"/") {
 		file = RecycleDir + "/" + file
 	}
-	from, ok := restoreTo(dir, strings.TrimPrefix(file, RecycleDir+"/"))
+	from, ok := recycledFrom(strings.TrimPrefix(file, RecycleDir+"/"))
 	if !ok {
 		return "", fmt.Errorf("%s is not a recycled page", file)
+	}
+	if as = strings.TrimSpace(as); as != "" {
+		if strings.ContainsAny(as, "[]") {
+			return "", fmt.Errorf("a page name cannot hold [[ or ]]")
+		}
+		cfg, _ := ReadConfig(dir)
+		from = PageFileFor(as, cfg.Format())
 	}
 	for _, rel := range []string{file, from} {
 		if err := within(dir, rel); err != nil {
@@ -183,7 +169,7 @@ func Restore(dir, file string) (string, error) {
 	}
 	dst := filepath.Join(dir, filepath.FromSlash(from))
 	if _, err := os.Lstat(dst); err == nil {
-		return "", fmt.Errorf("%s exists; rename or delete it first, then restore", from)
+		return "", fmt.Errorf("%s exists; nothing restored. Restore it under another page name with --as <page name>", from)
 	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return "", err

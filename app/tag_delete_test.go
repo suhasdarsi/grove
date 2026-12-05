@@ -113,31 +113,32 @@ func TestDeleteTagRunsThePlanShown(t *testing.T) {
 	}
 }
 
-// B14: deleting a tag while a block is being edited leaves the editor on
-// that block, in the page as read back: typing goes on.
-func TestDeleteTagKeepsTheEditor(t *testing.T) {
+// R2.3: a bulk rewrite commits the edit and leaves edit mode first;
+// after the reload no editor is re-attached, so typing goes into no
+// block, least of all the one now at the edited block's old place.
+func TestDeleteTagLeavesEditMode(t *testing.T) {
 	h := open(t, "pages/Notes.md", map[string]string{
 		"pages/Post.md":  "- Supertag fields\n  supertag-template:: true\n\t- Status:\n",
-		"pages/Notes.md": "- hello #Post\n- other\n",
+		"pages/Notes.md": "- note #Post\n\t- Status: Draft\n\t- target\n\t- neighbor\n",
 	})
 	h.tt.Frame()
-	h.editAt("hello #Post", len("hello"))
-	plan, err := core.DeleteTag(h.a.dir, "Post", false, true, time.Now())
+	h.editAt("target", len("target"))
+	h.tt.Type("ed")
+	h.tt.Frame()
+	h.a.flushEditing() // as the bar does before it plans; the editor stays
+	plan, err := core.DeleteTag(h.a.dir, "Post", true, true, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	h.a.deleteTag("Post", plan)
 	h.tt.Frame()
-	if h.a.editing == nil || h.a.cur.doc.PathOf(h.a.editing) == nil {
-		t.Fatal("the editor is on a block no longer in the page")
+	if h.a.editing != nil {
+		t.Fatalf("still editing %q", h.a.editing.Content)
 	}
 	h.tt.Type("!")
 	h.tt.Frame()
 	h.flushAll()
-	if strings.Contains(h.a.notice, "failed") {
-		t.Fatal(h.a.notice)
-	}
-	if got := h.fileOf("pages/Notes.md"); !strings.HasPrefix(got, "- hello!") {
+	if got := h.fileOf("pages/Notes.md"); got != "- note\n\t- targeted\n\t- neighbor\n" {
 		t.Fatalf("%q", got)
 	}
 }

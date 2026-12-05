@@ -226,20 +226,25 @@ func cmdDelete(args []string) error {
 	if err := need(args, 2, "delete <graph> <page>"); err != nil {
 		return err
 	}
-	g, err := core.LoadGraph(args[0])
+	t, g, err := pageTarget(args[0], args[1]) // as read and append: today and YYYY-MM-DD name a day
 	if err != nil {
 		return err
 	}
-	name := args[1]
-	if p, ok := g.ByLower[strings.ToLower(name)]; ok {
-		name = p.Name
+	var page *core.Page
+	for _, p := range g.Pages {
+		if p.HasFile && p.File == t.file {
+			page = p
+		}
 	}
-	rel, err := g.Trash(name)
+	if page == nil {
+		return fmt.Errorf("no such page %q", args[1])
+	}
+	rel, err := g.TrashPage(page)
 	if err != nil {
 		return err
 	}
 	return printJSON(struct {
 		Page  string `json:"page"`
 		Moved string `json:"moved_to"`
-	}{name, rel})
+	}{page.Name, rel})
 }

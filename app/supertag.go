@@ -26,7 +26,7 @@ func readSupertagField(text string) (supertagField, bool) {
 func templateBlock(p *pageState) *core.Block {
 	if p != nil {
 		for _, b := range p.doc.Blocks {
-			if property(b, "supertag-template") == "true" {
+			if core.IsTemplate(b) {
 				return b
 			}
 		}
@@ -151,7 +151,7 @@ func (a *app) outlineSupertagField(r row) (supertagField, bool) {
 	if r.parent == nil || !ok {
 		return supertagField{}, false
 	}
-	if property(r.parent, "supertag-template") == "true" {
+	if core.IsTemplate(r.parent) {
 		return field, true
 	}
 	matched := false
@@ -193,7 +193,7 @@ func (a *app) fieldText(c *ui.Context, r row, field supertagField, fs, lh float3
 	// A typed field's value: its own editor (a box, the options, the
 	// calendar); the label still edits the line as text.
 	cell := supertagCell{p: r.p, b: r.parent, field: field.name, in: a.sheet}
-	if property(r.parent, "supertag-template") == "true" {
+	if core.IsTemplate(r.parent) {
 		cell.def = true
 	}
 	def := a.cellDef(cell)

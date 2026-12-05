@@ -340,11 +340,23 @@ func cmdRename(args []string) error {
 	if err := need(args, 3, "rename <graph> <old> <new>"); err != nil {
 		return err
 	}
-	g, err := core.LoadGraph(args[0])
+	shared := func(name string) error { // a day keeps its file (its date): a rename rewrites the links to its name, the other days' too
+		return fmt.Errorf("%q is the name of more than one journal day: renaming one would change the links to all of them; nothing renamed. Choose a journal title format with the day, month and year", name)
+	}
+	if g, err := core.LoadGraph(args[0]); err == nil && g.Unambiguous(args[1]) != nil {
+		return shared(args[1])
+	}
+	t, g, err := pageTarget(args[0], args[1]) // as read and append: today and YYYY-MM-DD name a day
 	if err != nil {
 		return err
 	}
-	name := args[1]
+	name := t.name
+	if !t.exists && g.ByLower[strings.ToLower(name)] == nil {
+		return fmt.Errorf("no such page %q", args[1])
+	}
+	if g.Unambiguous(name) != nil {
+		return shared(name)
+	}
 	if p, ok := g.ByLower[strings.ToLower(name)]; ok {
 		name = p.Name
 		if p.HasFile { // the page and where it goes: inside the graph
@@ -360,7 +372,7 @@ func cmdRename(args []string) error {
 	// a file that changes while the rename runs stops it there.
 	backups := []string{}
 	at := now()
-	err = g.RenameKeeping(args[1], args[2], func(rel string, old []byte) error {
+	err = g.RenameKeeping(name, args[2], func(rel string, old []byte) error {
 		if err := core.Inside(args[0], rel); err != nil {
 			return err
 		}

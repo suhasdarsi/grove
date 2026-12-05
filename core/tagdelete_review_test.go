@@ -39,8 +39,8 @@ func TestDeleteTagTakesEveryUseTheIndexCounts(t *testing.T) {
 		t.Fatalf("%+v", res)
 	}
 	g, _ := LoadGraph(dir)
-	if left := g.Tagged("Post"); len(left) != 1 || left[0].File != "pages/Other.md" {
-		t.Fatalf("uses left besides the other tag's default: %+v", left)
+	if left := g.Tagged("Post"); len(left) != 0 { // a default is no use (R2.4)
+		t.Fatalf("uses left: %+v", left)
 	}
 }
 
@@ -115,5 +115,74 @@ func TestDeleteTagDryRunChecksTheBackups(t *testing.T) {
 	dir := deleteGraph(t, map[string]string{"pages/Post.md": statusDef, "pages/A.md": "- a #Post\n", "grove/bak": "a file"})
 	if _, err := DeleteTag(dir, "Post", false, true, when); err == nil {
 		t.Fatal("the dry run said yes to a run that cannot keep its backups")
+	}
+}
+
+// R2.4: only supertag-template:: true marks a definition; what is under
+// one is never a use of a tag: not in the index, its counts, nor for
+// deletion. Under a false marker, a tag is a use like any other.
+func TestOnlyATrueTemplateHidesItsDescendants(t *testing.T) {
+	other := "- Supertag fields\n  supertag-template:: true\n\t- Label: #Post\n"
+	dir := deleteGraph(t, map[string]string{
+		"pages/Post.md":  statusDef,
+		"pages/A.md":     "- ordinary parent\n  supertag-template:: false\n\t- live note #Post\n",
+		"pages/Other.md": other,
+	})
+	g, _ := LoadGraph(dir)
+	if got := g.Tagged("Post"); len(got) != 1 || got[0].File != "pages/A.md" {
+		t.Fatalf("tagged %+v", got)
+	}
+	for _, info := range g.Tags() {
+		if info.Name == "Post" && info.Blocks != 1 {
+			t.Fatalf("counted %+v", info)
+		}
+	}
+	res, err := DeleteTag(dir, "Post", false, false, when)
+	if err != nil || res.Blocks != 1 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if got := fileAt(t, dir, "pages/A.md"); got != "- ordinary parent\n  supertag-template:: false\n\t- live note\n" {
+		t.Fatalf("%q", got)
+	}
+	if fileAt(t, dir, "pages/Other.md") != other {
+		t.Fatal("a default changed")
+	}
+}
+
+// R2.8: taking a tag off a property value leaves the value's other
+// spaces as they were.
+func TestDeleteTagKeepsAValuesSpaces(t *testing.T) {
+	dir := deleteGraph(t, map[string]string{"pages/A.md": "- A\n  label:: prefix #Post   \n"})
+	if _, err := DeleteTag(dir, "Post", false, false, when); err != nil {
+		t.Fatal(err)
+	}
+	if got := fileAt(t, dir, "pages/A.md"); got != "- A\n  label:: prefix   \n" {
+		t.Fatalf("%q", got)
+	}
+}
+
+// R2.5: a dry run checks each file's own backup folder: one blocked
+// fails the dry run, as it would stop the run.
+func TestDeleteTagDryRunChecksEachFilesBackupFolder(t *testing.T) {
+	dir := deleteGraph(t, map[string]string{"pages/A.md": "- A #Post\n", "grove/bak/pages/A": "a file"})
+	if res, err := DeleteTag(dir, "Post", false, true, when); err == nil {
+		t.Fatalf("the dry run promised %+v", res)
+	}
+}
+
+// R2.5: migrate-tags' preview lists a page whose backup folder is
+// blocked as skipped, with why: its plan converts only what can be kept.
+func TestPageTagsPreviewSkipsAPageItCannotKeep(t *testing.T) {
+	dir := deleteGraph(t, map[string]string{
+		"pages/Post.md":         statusDef,
+		"pages/Essay.md":        "- Essay #Post\n\t- Status: Draft\n",
+		"grove/bak/pages/Essay": "a file",
+	})
+	plan, err := PlanPageTags(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Convert) != 0 || len(plan.Skip) != 1 || !strings.Contains(plan.Skip[0].Reason, "not a folder") {
+		t.Fatalf("%+v", plan)
 	}
 }
