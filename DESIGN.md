@@ -493,6 +493,49 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
   links in `link`, headings) fading out at the bottom, then the fields
   that fit two lines and "+N", and the page for a block, pinned at the
   foot. No icon or `#` before a card's title.
+- **Card, second version** (2026-12-05, owner: "ugly as hell"; wins over
+  the two Cards entries above where they differ): padding 16, radius 8,
+  1px `divider` border that darkens on hover, no divider inside, no fade.
+  Title at body size, weight 600, 2 lines at most. Preview at 13/20 in
+  `text/secondary`, at most 5 lines across the note's first blocks, one
+  ellipsis at the end, plain text only. Foot: one line, pinned to the
+  bottom: choice chips, then a date, then `Label value` pairs, as many as
+  fit whole, then "+N"; a block's page name last. A ticked checkbox shows
+  a tick and its label; an unticked one shows nothing and is not counted.
+  Equal heights stay.
+- **Card text** is what a reader would read: a link is its label, a bare
+  URL its host, an image its alt text, `[[a]]` its name, a block
+  reference the block's text or nothing, macros and HTML tags nothing,
+  code without its fence, no heading or quote marks. A tagged page's
+  preview starts with its prose before the first bullet. Text is cut after
+  cleaning, on a word and never inside a letter with its marks, and a cut
+  ends in the one ellipsis. Reference-style links stay as written.
+  Text that is not a construct is shown exactly as written (`a ]] b`,
+  `10://`). `<…>` is a tag only with a known element name and
+  attribute-shaped contents. The reader walks at most 4 KB of a block and
+  16 KB in all; a construct it cannot see the end of is left out whole,
+  and any early stop ends in the ellipsis.
+- **Tag colours** (2026-12-05, owner reference: a coloured outline icon
+  per type). Token `tagHues`, eight in this order: blue, teal, green,
+  yellow, orange, red, pink, purple; each at least 3:1 on its theme's
+  background.
+  Classic light `#2669B7 #107878 #187D35 #846304 #9E5109 #AA413D #A14074 #7652AC`;
+  Moon light `#437EC8 #038F8F #3D914E #9D7603 #B66522 #BE5A54 #B55988 #8969BE`;
+  Ink light `#3D84DB #179696 #329B4B #A57C00 #C56604 #CE5954 #C35890 #926BCF`;
+  Reading light `#4A81C5 #0B9191 #469254 #A07809 #B56930 #BC605A #B35F89 #8A6DBC`;
+  every dark theme `#6AA7F4 #16BBBC #67BB75 #CA9D33 #E28D4F #EB827B #E181B0 #B191EA`.
+  The hue colours the tag's icon (or `#`) in the sidebar, breadcrumb,
+  picker and page-header chips; a chip's fill is the hue at 12% (light)
+  or 16% (dark). Names stay in the text colour. `none` uses the text
+  colour. Inline `#tags` in the outline keep the theme's chip colours.
+- **Icon and colour picker** (replaces the Icon picker entry): a row of
+  nine swatches (None and the eight), then search, "No icon", and the
+  curated icons in named groups. The menu item is "Change icon and
+  colour…". Only a click, Enter on a highlighted result of a non-empty
+  search or in the grid, or "No icon" chooses an icon; editing the search
+  never does. An arrow chooses only if the value now differs from what
+  the picker opened with; a click or Enter on a result always chooses.
+  Enter with nothing chosen writes nothing.
 - **Delete tag**: a confirmation bar stating the numbers ("Remove #Blog
   Post from 12 pages and 30 blocks, and delete its definition"), with a
   choice to keep the fields as text (default) or remove them. It runs the

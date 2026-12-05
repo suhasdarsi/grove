@@ -1,4 +1,4 @@
-<!-- commit: 36da780 -->
+<!-- commit: c0f5ae1 -->
 # grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack

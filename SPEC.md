@@ -120,12 +120,13 @@ the operation runs. Offsets count Unicode code points.
 | `grove write <graph> <page> [<file>\|-]` | `{"page","file","created"?,"backup"?}`; replaces the page with the file's bytes or standard input's, creating it if new. `backup` is the `grove/bak/…` copy of the version replaced, present only when the content changed; identical content writes nothing; if the backup fails nothing is written |
 | `grove append <graph> <page> <text…>` | `{"page","file","created"?}`; adds one top-level block at the end, creating the page if new. No other byte of the file changes, except that it ends with a newline |
 | `grove delete <graph> <page>` | `{"page","moved_to"}`; the file moves to `grove/.recycle/` |
-| `grove tags <graph>` | `[{"name","fields":[{"name","value","type","options"?}],"pages","blocks","icon"?}]`: every tag, its fields with their defaults, types and options, and how many pages and blocks have it |
+| `grove tags <graph>` | `[{"name","fields":[{"name","value","type","options"?}],"pages","blocks","icon"?,"color","clash"?}]`: every tag, its fields with their defaults, types and options, how many pages and blocks have it, the colour it shows in (stored or the default for its name) and, when two files read as its page, those files |
 | `grove tagged <graph> <tag> [Field=value…]` | `[{"page","file","kind":"page"\|"block","text"?,"path"?,"fields":{name:value}}]`: what has the tag, narrowed by the filters; a filter matches only a field the tag defines, by value for its type (a choice whatever its case) |
 | `grove tag <graph> <page> <tag>` | `{"page","file","created"?,"backup"?,"became_fields"?}`; adds the tag to the page's header with the tag's fields. `became_fields` lists header lines that were text and are now the tag's fields |
 | `grove untag <graph> <page> <tag>` | `{"page","file","backup"?}`; an error if the page does not have the tag |
 | `grove set <graph> <page> <field> <value>` | `{"page","file","backup"?}`; sets a field a tag of the page defines, or an older property the page has; refuses any other name, bookkeeping, and a value that does not fit the field's type, saying what it takes |
 | `grove tag-icon <graph> <tag> <icon\|none>` | `{"page","file","backup"?,"icon"}`; sets or clears the tag's icon, changing only its line. Refuses a name not in the bundled set, and a file another page owns; `none` on a tag with no page writes nothing. A tag named `today` or a date is the tag's page, not a journal |
+| `grove tag-color <graph> <tag> <color\|none\|default>` | `{"page","file","backup"?,"color"}`; sets the tag's colour (`blue`, `teal`, `green`, `yellow`, `orange`, `red`, `pink`, `purple`), `none` for no colour, or `default` to remove the line and return to the colour chosen from its name. Changes only that line. A blank value is refused, here and in `tag-icon` |
 | `grove tag-delete <graph> <tag> [--dry-run] [--remove-fields]` | `{"tag","dry_run","pages","blocks","fields","fields_kept","definition","recycled"?,"written":[…],"not_written":[…]}`; removes the tag from every page header and block the index counts as a use, and its definition (the tag's page goes to `grove/.recycle` only if it holds nothing else). Field lines stay as text unless `--remove-fields`, which removes only a field's own line. A dry run makes the same checks and writes nothing. Prose inside the definition refuses the deletion |
 | `grove rename-option <graph> <tag> <field> <old> <new>` | `{"written","not_written","rolled_back","changed_since","values","definition","default"}`; renames a choice's option in the notes, then the definition. If it stops part-way every note it wrote is put back and it fails (`not renamed`) |
 | `grove recycled <graph>` | the deleted pages in `grove/.recycle` |
@@ -166,6 +167,42 @@ every other property's value is. Setting or clearing it changes only that
 line (all duplicates on clear, one left on set), and makes a minimal tag
 page when there is none. In the app it is an ordinary edit of that page:
 one undo step, saved by the page's writer. An unknown name shows `#`.
+
+A tag's colour (added 2026-12-05, owner request) is a second hidden line
+beside the icon, `supertag-color:: <name>`: one of `blue`, `teal`, `green`,
+`yellow`, `orange`, `red`, `pink`, `purple`, or `none`. With no line the
+tag takes one of the eight from its name (FNV-1a of the lowercased, trimmed
+name, in that order), so it is the same on every machine and in the CLI.
+An unknown value is kept as written and shows the default. The line follows
+every rule of the icon line: never a field, text, tag or link; one line
+changed; one undo step with the icon when both change. The picker writes
+only what was chosen in it: a colour-only save leaves the icon line as it
+is, even a name no longer in the set, and the reverse. The bundled icon
+set is a curated 159 names (`reicon/icons.txt`).
+
+File names and page names (2026-12-05): `core.PageName` reads a page's
+name from its file name and `core.FileName` writes it, each the other's
+inverse, used by the app and the CLI alike. `/` is `___`; `%XX` in a file
+name is decoded; in a new file name a literal `%XX` is written `%25XX` and
+a run of three or more `_`, or one beside a `/`, is written `%5F`. When
+two files read as the same page (`A B.md` and `A%20B.md`) every command
+that writes to it, or that reads its fields to check a write (`set`,
+`tag`, `untag`, `rename-option`, `migrate-tags`, `tag-delete
+--remove-fields`), refuses and names both; `read` of that name refuses the
+same way; graph-wide reads go on and say so (`clash`). A name no page has
+finds an existing file whose literal stem is that name (a 0.16.0 file
+`Release%20Notes.md` asked for as `Release%20Notes`), so no second file
+is made.
+
+Saving and outside changes (2026-12-05): a page with a save queued,
+running or failed counts as unsaved. A scan never drops such a page when
+its file is missing, and never takes an outside version of its file as
+read without first keeping it in `grove/bak`. Comparing with the
+disk, deciding and accepting are one step under the page's lock: once
+saves and scans settle, the text shown is the file, or the page is
+unsaved. Outside bytes equal to the pending save are not a conflict. Known limit: a save that
+never returns (a hung disk) keeps the page pending and can hold the
+window and quitting; nothing times it out.
 
 Added 2026-12-05 (owner request: fix the known limits; delete a tag):
 

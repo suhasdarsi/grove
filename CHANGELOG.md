@@ -4,6 +4,43 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.17.0] - 2026-12-05
+
+### Added
+
+- A colour for each tag: eight colours and "none". A tag with no colour
+  set takes one from its name, the same everywhere. The colour shows on
+  the tag's icon in the sidebar, breadcrumb, picker and page-header chips.
+  Set it in "Change icon and colour…" or with `grove tag-color <graph>
+  <tag> <color|none|default>`; it is stored as one hidden line,
+  `supertag-color::`, on the tag's definition. `grove tags` reports it.
+
+### Changed
+
+- Cards are calmer: a title at text size, up to five lines of plain
+  preview with one ellipsis, and a single line of fields at the foot.
+  Previews read as a reader would (a link is its label, a bare address its
+  host, no Markdown or HTML marks) and include a note's text before its
+  first bullet.
+- The icon picker offers a curated 159 icons in groups instead of the
+  whole pack. An icon already set that is no longer offered stays on the
+  tag's page and shows `#`.
+- A tag or page name containing `%XX` or `___` now keeps its name when
+  read back; the app and `grove` read page names from file names the same
+  way.
+
+### Fixed
+
+- A note whose save was queued, running or failed is no longer taken for
+  deleted or replaced by an outside version without a copy in `grove/bak`,
+  and the text shown always matches the file once saves settle.
+- The picker writes only what you chose: changing the colour keeps the
+  icon and the reverse, and searching never removes an icon.
+- `grove tag-color` and `grove tag-icon` refuse a blank value.
+- When two files read as the same page (`A B.md` and `A%20B.md`), commands
+  that write refuse and name both instead of picking one.
+- Card measurements follow a change of font.
+
 ## [0.16.0] - 2026-12-05
 
 ### Added
