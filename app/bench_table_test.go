@@ -10,14 +10,14 @@ import (
 )
 
 // BenchmarkResultsTable is one frame of a tag's results table in a graph
-// of n blocks, a twentieth of them tagged #post with a choice, a number
-// and a date:
+// of n blocks, a twentieth of them tagged #post with a choice, a number,
+// a date and a slug of its own:
 //
 //	CGO_ENABLED=0 go test ./app -run '^$' -bench ResultsTable -benchtime=200x -count=3
 //
 // Each b.N is a pointer move over the table and its frame.
 func BenchmarkResultsTable(b *testing.B) {
-	for _, n := range []int{1_000, 10_000} {
+	for _, n := range []int{1_000, 10_000, 100_000} {
 		dir := tableGraph(b, n)
 		b.Run(fmt.Sprintf("table/%d", n), func(b *testing.B) {
 			a, tt := suiteApp(b, dir)
@@ -67,15 +67,16 @@ func tableGraph(b testing.TB, n int) string {
 				continue
 			}
 			fmt.Fprintf(&sb, "- post %d #post\n", j)
-			if s := statuses[j%len(statuses)]; s != "" {
+			if s := statuses[j/20%len(statuses)]; s != "" { // every status, the empty one too
 				fmt.Fprintf(&sb, "\t- Status: %s\n", s)
 			}
+			fmt.Fprintf(&sb, "\t- Slug: post-%d\n", j)
 			fmt.Fprintf(&sb, "\t- Words: %d\n\t- Published: 2026-%02d-%02d\n", (j*37)%5000, j%12+1, j%28+1)
 		}
 		os.WriteFile(filepath.Join(dir, "pages", fmt.Sprintf("page %05d.md", i)), []byte(sb.String()), 0o644)
 	}
 	os.WriteFile(filepath.Join(dir, "pages", "post.md"), []byte("- Supertag fields\n  supertag-template:: true\n"+
 		"\t- Status: Draft\n\t\t- type: choice\n\t\t- options: Draft, In review, Published\n"+
-		"\t- Words:\n\t\t- type: number\n\t- Published:\n\t\t- type: date\n"), 0o644)
+		"\t- Words:\n\t\t- type: number\n\t- Published:\n\t\t- type: date\n\t- Slug:\n"), 0o644)
 	return dir
 }

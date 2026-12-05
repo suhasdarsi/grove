@@ -173,3 +173,25 @@ func TestRawOutlineEditKeepsAndMarksAValueThatDoesntFit(t *testing.T) {
 		t.Fatal("no mark")
 	}
 }
+
+// S3: the list's lines come with the arrangement, made once: each
+// group's heading before its results.
+func TestGroupedLinesAreMadeOnceWithTheArrangement(t *testing.T) {
+	h := reviewGraph(t, "\t- Status:\n", "- a #T\n\t- Status: x\n- b #T\n\t- Status: y\n- c #T\n\t- Status: x\n- d #T\n", nil)
+	rows := h.a.g.taggedBlocks("T")
+	arr := h.a.arrangement("T", rows, tableView{Group: "Status"})
+	var got []string
+	for i := 0; i < arr.count(); i++ {
+		if l := arr.line(i); l < 0 {
+			got = append(got, "["+arr.groups[-1-l].label+"]")
+		} else {
+			got = append(got, strings.Fields(arr.out[l].b.Content)[0])
+		}
+	}
+	if strings.Join(got, " ") != "[x] a c [y] b [No Status] d" {
+		t.Fatalf("%s", got)
+	}
+	if h.a.arrangement("T", rows, tableView{Group: "Status"}) != arr {
+		t.Fatal("not kept for the next frame")
+	}
+}

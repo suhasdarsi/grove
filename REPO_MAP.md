@@ -1,4 +1,4 @@
-<!-- commit: fbb73d6 -->
+<!-- commit: e720e73 -->
 # grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -24,7 +24,7 @@
 - `app/` — MyGo UI. Views are functions of state; edits go through core ops.
   - `outline.go` — app state, places/navigation, `flatten` (rows, carried and query projections), keys.
   - `view.go`, `header.go`, `window.go`, `pane.go` — note, header/menu, sidebar, right sidebar.
-  - `supertag*.go` — supertags: fields, directory, results table, definition (type menu, options editor, option rename), live queries (`#tag | Field = value | sort F [desc] | group F`; results drawn once with field columns). `supertag_view.go` — `arrange` (sort by field type, group; kept across frames until an edit), sort headings, group control; the table's view in settings `TagViews`. `page_tags.go` — a page's tags and fields under its title. `migrate_view.go` — Settings › Library › Page tags (preview, convert).
+  - `supertag*.go` — supertags: fields, directory, results table, definition (type menu, options editor, option rename), live queries (`#tag | Field = value | sort F [desc] | group F`; results drawn once with field columns). `supertag_view.go` — `arrange`/`arrangement` (sort by field type, group by `SortKey.ID`, the list's lines; kept across frames until an edit), sort headings (Title/Page columns are `:title`/`:page`), group control; the table's view in settings `TagViews`, keyed by notes folder + tag (`tagViewKey`). `page_tags.go` — a page's tags and fields under its title. `migrate_view.go` — Settings › Library › Page tags (preview, convert).
   - `daily.go`, `daily_outline.go` — Today carries open tasks due (or captured) today from other pages under `[[Action Item]]`, as projected rows; only that parent block is written.
   - `commands.go` — the command table: every command's id, name, group, menu, default key, scope; drives keys, menu bar (`menubar.go`), palette and Settings › Shortcuts. `keymap.go` — key combos, user bindings, conflicts.
   - `settings_view.go` — Settings as a full-window page (rail + cards: General, Appearance, Shortcuts, Library, About). `settings.go` — the settings file (load reports a corrupt file, never resets it).
@@ -32,7 +32,7 @@
   - `agent.go` — Settings › Agent: installs `~/.local/bin/grove` (a script running the app binary) and the skill in `~/.claude/skills/grove`.
   - `writing.go` — find/replace bar, focus mode, typewriter, block focus, text zoom.
   - `updates.go`, `palette.go`, `complete.go`, `refs.go`, `store.go` (writer goroutine per page, backups to `grove/bak`), `watch.go` (`scanGraph` off the UI thread).
-  - Tests: `health_test.go` (leaks, heap, data loss), `speed_test.go` (alloc budgets), `bench_suite_test.go` (`BenchmarkSuite`, 1k/10k/100k blocks), `bench_table_test.go` (`BenchmarkResultsTable`: a tag's table, plain and sorted+grouped), `readme_shots_test.go` (README screenshots from `docs/demo`).
+  - Tests: `health_test.go` (leaks, heap, data loss), `speed_test.go` (alloc budgets), `bench_suite_test.go` (`BenchmarkSuite`, 1k/10k/100k blocks), `bench_table_test.go` (`BenchmarkResultsTable`: a tag's table at 1k/10k/100k blocks, plain, sorted+grouped, and grouped by a value per result), `readme_shots_test.go` (README screenshots from `docs/demo`).
 - `e2e/` — real-window tests. `verify/` — black-box CLI checks (reviewer-owned).
 - `docs/daily-actions.md` — user doc for carried tasks in Today. `docs/demo/` — small demo graph; `docs/screenshots/` — README shots rendered from it.
 

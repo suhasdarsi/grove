@@ -69,19 +69,10 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	tag := a.shown
 	name := a.g.supertagName(tag.name)
 	view := a.tagView(name)
-	rows, groups := a.arrange(name, a.g.taggedBlocks(name), view)
+	arr := a.arrangement(name, a.g.taggedBlocks(name), view)
+	rows, groups := arr.out, arr.groups
 	fields := a.supertagFields(name)
 	setView := func(v tableView) { a.setTagView(name, v) }
-	// The list's lines: each group's heading before its results.
-	lines := make([]int, 0, len(rows)+len(groups)) // a result's index, or -1-k for group k's heading
-	for i := range rows {
-		for k, g := range groups {
-			if g.start == i {
-				lines = append(lines, -1-k)
-			}
-		}
-		lines = append(lines, i)
-	}
 	th := a.th
 	const (
 		blockWidth, fieldWidth, pageWidth = 220, 112, 148
@@ -155,15 +146,15 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			}
 			toolbar.Children(func() { a.supertagFieldAction(c, tag, nil) })
 		})
-		count := max(1, len(lines))
+		count := max(1, arr.count())
 		a.supertagNodes.Key = func(i int) any {
 			if len(rows) == 0 {
 				return "empty"
 			}
-			if lines[i] < 0 {
-				return "group " + groups[-1-lines[i]].id
+			if l := arr.line(i); l < 0 {
+				return "group " + groups[-1-l].id
 			}
-			return a.id(rows[lines[i]].b)
+			return a.id(rows[arr.line(i)].b)
 		}
 		list := ui.List(c, &a.supertagNodes, count).Grow(1).MinHeight(0).RowWidth(minWidth).
 			MaxHeight(float32(count)*(rowHeight+rowGap) + 14).Gap(rowGap).
@@ -174,13 +165,13 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				tsUI.on(ui.Text(c, "Nothing has this tag yet")).TextColor(th.text2).Height(rowHeight).PaddingX(tablePad)
 				return
 			}
-			if lines[i] < 0 {
+			if l := arr.line(i); l < 0 {
 				ui.Row(c).Height(rowHeight).PaddingX(tablePad).AlignItems(ui.End).Padding(0, tablePad, 4, tablePad).Children(func() {
-					a.groupHeading(c, groups[-1-lines[i]])
+					a.groupHeading(c, groups[-1-l])
 				})
 				return
 			}
-			entry := rows[lines[i]]
+			entry := rows[arr.line(i)]
 			r := ui.Row(c).Height(rowHeight).Gap(columnGap).PaddingX(tablePad).AlignItems(ui.Center).Radius(5)
 			if r.Hovered() {
 				r.Background(th.hover)

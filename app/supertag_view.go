@@ -92,21 +92,38 @@ func (a *app) resultTitle(tag string, e taggedBlock) string {
 // one group a value, in the same order, "No <field>" last. Results keep
 // their order where they tie. Nothing is written.
 func (a *app) arrange(tag string, rows []taggedBlock, v tableView) ([]taggedBlock, []resultGroup) {
+	arr := a.arrangement(tag, rows, v)
+	return arr.out, arr.groups
+}
+
+// arrangement is arrange's results with the list's lines: kept from the
+// last frame while nothing was edited and the same results came in, so a
+// frame then sorts and groups nothing.
+func (a *app) arrangement(tag string, rows []taggedBlock, v tableView) *arrangement {
 	if v.Sort == "" && v.Group == "" || len(rows) == 0 {
-		return rows, nil
+		return &arrangement{out: rows}
 	}
-	// Kept from the last frame while nothing was edited and the same
-	// results came in: a frame then sorts nothing.
 	key := arrangeKey{tag: strings.ToLower(tag), v: v, edits: a.edits, gen: a.g.gen, format: a.g.dateFmt}
 	if c := a.arranged[key]; c != nil && slices.Equal(c.in, rows) {
-		return c.out, c.groups
+		return c
 	}
 	out, groups := a.arrangeNow(tag, rows, v)
 	if len(a.arranged) > 8 || a.arranged == nil {
 		a.arranged = map[arrangeKey]*arrangement{}
 	}
-	a.arranged[key] = &arrangement{in: slices.Clone(rows), out: out, groups: groups}
-	return out, groups
+	c := &arrangement{in: slices.Clone(rows), out: out, groups: groups}
+	if len(groups) > 0 { // each group's heading before its results, in one pass
+		c.lines = make([]int, 0, len(out)+len(groups))
+		k := 0
+		for i := range out {
+			for ; k < len(groups) && groups[k].start == i; k++ {
+				c.lines = append(c.lines, -1-k)
+			}
+			c.lines = append(c.lines, i)
+		}
+	}
+	a.arranged[key] = c
+	return c
 }
 
 // arrangeKey and arrangement are results arranged, kept for the frames
@@ -121,6 +138,21 @@ type arrangeKey struct {
 type arrangement struct {
 	in, out []taggedBlock
 	groups  []resultGroup
+	lines   []int // the list's: a result's index, or -1-k for group k's heading; nil, the results alone
+}
+
+// line is the list's line i: a result's index, or -1-k for group k's
+// heading.
+func (c *arrangement) line(i int) int {
+	if c.lines == nil {
+		return i
+	}
+	return c.lines[i]
+}
+
+// count is how many lines the list has.
+func (c *arrangement) count() int {
+	return len(c.out) + len(c.groups)
 }
 
 func (a *app) arrangeNow(tag string, rows []taggedBlock, v tableView) ([]taggedBlock, []resultGroup) {
