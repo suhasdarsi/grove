@@ -143,7 +143,7 @@ func TestCheckboxNumberAndDateFields(t *testing.T) {
 	}
 
 	// A date opens the calendar; a day writes a link to its journal.
-	h.click("[[Dec 2nd, 2026]]")
+	h.click("Dec 2nd, 2026") // shown as its day, without brackets
 	h.tt.Frame()
 	if !h.a.calOpen || h.a.calPick == nil || h.a.calPick.day != "2026-12-02" {
 		t.Fatalf("the calendar did not open on the value's day: %+v", h.a.calPick)

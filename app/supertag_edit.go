@@ -161,8 +161,11 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 		v.Background(th.raised)
 	}
 	v.Children(func() { // an empty value shows nothing at rest, its placeholder on hover or focus
-		tsUI.on(ui.Text(c, pick(value == "", pick(over, "Empty", ""), value))).SingleLine().Shrink(1).MinWidth(0).
-			TextColor(pick(value == "", th.text3, th.text))
+		if value == "" {
+			tsUI.on(ui.Text(c, pick(over, "Empty", ""))).SingleLine().Shrink(1).MinWidth(0).TextColor(th.text3)
+		} else {
+			tsUI.on(ui.RichText(c.Key("shown"), spansOf(a.cellRuns(def, value))...)).SingleLine().Shrink(1).MinWidth(0)
+		}
 		a.unfitMark(c, def, value)
 	})
 	if v.Clicked() || v.Shortcut(0, ui.KeyEnter) {

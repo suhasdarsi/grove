@@ -308,10 +308,11 @@ type app struct {
 	calAt        ui.Rect
 	calPick      *datePick // the calendar chooses a date field's value, not a day to open
 	optionRename *optionRename
-	defsSeen     map[string][]core.Field     // tagDefs this frame, by tag as asked
-	edits        int                         // counts every edit: arranged results are kept until the next
-	arranged     map[arrangeKey]*arrangement // a renamed option notes use: its definition asks whether they follow
-	titleAt      ui.Rect                     // a day page's title, last frame: the calendar keeps off it
+	defsSeen     map[string][]core.Field // tagDefs this frame, by tag as asked
+	edits        int                     // counts every edit: arranged results are kept until the next
+	arranged     map[arrangeKey]*arrangement
+	dateWs       map[string]float32 // dateColumnW by journal format and type // a renamed option notes use: its definition asks whether they follow
+	titleAt      ui.Rect            // a day page's title, last frame: the calendar keeps off it
 	calMonth     time.Time
 	popRef       ui.Ref // the open one
 

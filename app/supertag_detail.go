@@ -89,7 +89,16 @@ func (a *app) supertagDetailView(c *ui.Context) {
 		columnGap, tablePad               = 8, 10
 		rowHeight, rowGap                 = 34, 2
 	)
-	minWidth := float32(blockWidth + fieldWidth*len(fields) + pageWidth + columnGap*(len(fields)+1) + 2*tablePad)
+	widths := make([]float32, len(fields)) // a date's column fits its longest day
+	fieldsW := float32(0)
+	for i, f := range fields {
+		widths[i] = fieldWidth
+		if a.fieldDefOf(name, f.name).TypeOf() == core.TypeDate {
+			widths[i] = max(fieldWidth, a.dateColumnW())
+		}
+		fieldsW += widths[i]
+	}
+	minWidth := float32(blockWidth) + fieldsW + float32(pageWidth+columnGap*(len(fields)+1)+2*tablePad)
 	heading := func(label string, width, weight, pad float32) {
 		ui.Row(c.Key("heading " + label)).Width(width).Grow(weight).Shrink(0).Children(func() {
 			ui.Row(c).Grow(1).MinWidth(0).PaddingX(pad).Children(func() {
@@ -133,8 +142,8 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			head.Children(func() {
 				ui.Row(c).MinWidth(minWidth).Grow(1).Gap(columnGap).Padding(7, tablePad).Children(func() {
 					heading("Title", blockWidth, blockGrow, 0)
-					for _, field := range fields {
-						heading(field.name, fieldWidth, fieldGrow, supertagCellPad)
+					for i, field := range fields {
+						heading(field.name, widths[i], fieldGrow, supertagCellPad)
 					}
 					heading("Page", pageWidth, pageGrow, 0)
 				})
@@ -205,9 +214,9 @@ func (a *app) supertagDetailView(c *ui.Context) {
 						open()
 					}
 				})
-				for _, field := range fields {
+				for i, field := range fields {
 					value := a.fieldValue(entry.b, field.name)
-					ui.Row(c.Key(field.name)).Width(fieldWidth).Grow(fieldGrow).Shrink(0).AlignItems(ui.Center).Children(func() {
+					ui.Row(c.Key(field.name)).Width(widths[i]).Grow(fieldGrow).Shrink(0).AlignItems(ui.Center).Children(func() {
 						a.supertagValue(c, supertagCell{p: entry.p, b: entry.b, field: field.name, in: a.sheet}, value, "Edit "+field.name)
 					})
 				}

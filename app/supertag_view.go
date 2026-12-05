@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -308,4 +309,41 @@ func (a *app) setQueryView(p *pageState, query *core.Block, v tableView) {
 	a.change(func() error {
 		return core.ApplyOps(p.doc, []core.Op{{Op: "set_content", At: p.doc.PathOf(query), Content: line}})
 	})
+}
+
+// cellRuns is a value as a cell shows it at rest: a date as its day's
+// journal title, in the link colour, however the note writes it
+// (2026-02-01, [[2026-01-01]], [[Dec 5th, 2026]]); anything else with
+// its links' brackets left out, whatever the brackets setting. The note
+// keeps its text; the editor shows it as written.
+func (a *app) cellRuns(def core.Field, value string) []run {
+	th := a.th
+	if def.TypeOf() == core.TypeDate {
+		if day, ok := core.DateOf(value, a.g.dateFmt); ok {
+			return []run{{span: ui.Span{Text: a.g.dayName(day), Color: th.link}}}
+		}
+	}
+	return propRuns(value, th, a.g.resolve, a.g.supertagName)
+}
+
+// dateColumnW is how wide a date field's column must be for its longest
+// day in the graph's journal title format, beside its cell's padding
+// and the mark of a value that doesn't fit.
+func (a *app) dateColumnW() float32 {
+	key := a.g.dateFmt + "\x00" + uiFace + "\x00" + strconv.FormatFloat(float64(tsUI.size), 'f', 2, 64)
+	if w, ok := a.dateWs[key]; ok {
+		return w
+	}
+	widest := float32(0)
+	for _, day := range []string{"2026-09-30", "2026-12-31", "2026-05-27"} { // the longest month, weekday and day names
+		l := ui.ShapeRichText([]ui.Span{{Text: a.g.dayName(day)}}, fontIn(uiFace, tsUI.size, wt(tsUI.weight)), 0)
+		w, _ := l.Size()
+		widest = max(widest, w)
+	}
+	w := float32(math.Ceil(float64(widest))) + 2*supertagCellPad + 16
+	if a.dateWs == nil {
+		a.dateWs = map[string]float32{}
+	}
+	a.dateWs[key] = w
+	return w
 }

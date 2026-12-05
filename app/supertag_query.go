@@ -108,13 +108,26 @@ const (
 // tag's fields but the queried one, as many as fit beside the title.
 func (a *app) queryColumns(q supertagQuery, depth int) []string {
 	var cols []string
+	room := a.textWidth(depth) - queryTitleMin
 	for _, f := range a.supertagFields(q.tag) {
-		if !strings.EqualFold(f.name, q.field) {
-			cols = append(cols, f.name)
+		if strings.EqualFold(f.name, q.field) {
+			continue
 		}
+		if room -= a.queryColWidth(q.tag, f.name); room < 0 {
+			break
+		}
+		cols = append(cols, f.name)
 	}
-	fit := int((a.textWidth(depth) - queryTitleMin) / queryColW)
-	return cols[:max(0, min(len(cols), fit))]
+	return cols
+}
+
+// queryColWidth is a field column's width in query results: a date's
+// fits its longest day.
+func (a *app) queryColWidth(tag, field string) float32 {
+	if a.fieldDefOf(tag, field).TypeOf() == core.TypeDate {
+		return max(queryColW, a.dateColumnW())
+	}
+	return queryColW
 }
 
 // queryInset is where a result's text starts: under the query's text.
@@ -141,7 +154,7 @@ func (a *app) queryHeadView(c *ui.Context, it item) {
 		}
 		ui.Box(c).Grow(1)
 		for _, name := range cols {
-			ui.Row(c.Key(name)).Width(queryColW).Shrink(0).PaddingX(supertagCellPad).Children(func() {
+			ui.Row(c.Key(name)).Width(a.queryColWidth(q.tag, name)).Shrink(0).PaddingX(supertagCellPad).Children(func() {
 				a.sortHeading(c, name, v, set)
 			})
 		}
@@ -219,7 +232,7 @@ func (a *app) supertagQueryProjection(c *ui.Context, it item) {
 			}
 		})
 		for _, name := range cols {
-			ui.Row(c.Key("col " + name)).Width(queryColW).Shrink(0).MinHeight(lh).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("col " + name)).Width(a.queryColWidth(q.tag, name)).Shrink(0).MinHeight(lh).AlignItems(ui.Center).Children(func() {
 				a.supertagValue(c, supertagCell{p: r.p, b: r.b, field: name, in: a.sheet}, a.fieldValue(r.b, name), name+" of "+title)
 			})
 		}
