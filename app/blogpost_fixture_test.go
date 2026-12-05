@@ -1,12 +1,16 @@
 package main
 
 import (
-	"github.com/egoist/mygo/ui"
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"grove/core"
 )
 
 // blogFixture is a temporary graph shaped like the owner's: Blog Post
@@ -105,9 +109,19 @@ func TestQueryResultsReadOnce(t *testing.T) {
 			t.Fatalf("width %v: the Ideas result: %q", w, texts)
 		}
 		title, _ := h.tt.Find("A field guide to slow software that respects your time")
-		col, ok := h.tt.Find("Empty") // its Published value
+		col, ok := h.tt.Find("Published of A field guide to slow software that respects your time")
 		if !ok || title.X+title.W > col.X+0.5 {
 			t.Fatalf("width %v: title %v runs into the column at %v", w, title, col)
+		}
+		// The column's name sits on the first result's line, flush; an
+		// empty value shows nothing until the pointer is on it.
+		head, _ := h.tt.Find("Published")
+		first, _ := h.tt.Find("Open original in A field guide to slow software that respects your time")
+		if gap := first.Y - (head.Y + head.H); head.H > tsCaption.lh()*tsCaption.size+0.5 || gap < -0.5 || gap > 1 {
+			t.Fatalf("width %v: the heading %v floats above the first row %v", w, head, first)
+		}
+		if count("Empty") != 0 {
+			t.Fatalf("width %v: empty values print a placeholder at rest", w)
 		}
 		if w == 640 && title.H < 30 {
 			t.Fatalf("width %v: a long title should wrap within its column: %v", w, title)
@@ -117,6 +131,46 @@ func TestQueryResultsReadOnce(t *testing.T) {
 			t.Fatalf("width %v: a chip split across lines: %v", w, chip)
 		}
 	}
+}
+
+// A result shows once even when it is under the query block itself, at
+// any depth; a page result shows its other tags; and a query nested deep
+// in a narrow window drops its columns, never its title.
+func TestQueryResultsUnderTheQueryAndDeep(t *testing.T) {
+	deep := ""
+	for i := range 16 {
+		deep += strings.Repeat("\t", i) + "- level\n"
+	}
+	deep += strings.Repeat("\t", 16) + "- #[[Blog Post]] | Status = Draft\n"
+	h := open(t, "pages/Q.md", map[string]string{
+		"pages/Blog Post.md": blogFixture()["pages/Blog Post.md"],
+		"pages/P.md":         "#[[Blog Post]] #essay\nStatus: Draft\n\n- body\n",
+		"pages/Q.md":         "- #[[Blog Post]] | Status = Draft\n\t- child\n\t\t- grandchild #[[Blog Post]]\n\t\t\t- Status: Draft\n",
+		"pages/Deep.md":      deep,
+	})
+	h.click("Hide sidebar")
+	h.tt.SetSize(1100, 900)
+	h.tt.Advance(400 * time.Millisecond)
+	n := 0
+	for _, x := range h.tt.Texts() {
+		if strings.HasPrefix(x, "grandchild") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("the grandchild shows %d times: %q", n, h.tt.Texts())
+	}
+	h.shown("P #essay")
+
+	h.a.navigate(place{p: h.a.g.find("Deep")})
+	h.tt.SetSize(640, 900)
+	h.tt.Advance(400 * time.Millisecond)
+	h.tt.Frame() // the width is the last layout's: one frame takes in the new one
+	title, ok := h.tt.Find("Open P")
+	if !ok || title.W < 40 {
+		t.Fatalf("a deep result's title has %v; texts %q", title, h.tt.Texts())
+	}
+	h.notShown("Published")
 }
 
 // Settings › Library previews the conversion of the fixture's posts, and
@@ -165,9 +219,70 @@ func TestConvertPageTagsFromSettings(t *testing.T) {
 	// Preview again: nothing left to convert.
 	h.a.openSettingsAt("Library")
 	h.tt.Frame()
+	h.shown("Converted 4 pages", "Done")
+	h.click("Done")
+	h.tt.Frame()
 	h.click("Preview")
 	h.tt.Frame()
 	h.shown("Nothing to convert.")
+}
+
+// Convert converts the pages the preview listed and no others, each only
+// as the preview read it, and lists what it did; it refuses while an edit
+// could not be saved, and never loses that edit.
+func TestConvertAppliesThePreviewOnly(t *testing.T) {
+	const why = "pages/Why plain text outlives every app.md"
+	h := open(t, "pages/Blog.md", blogFixture())
+	h.tt.SetSize(1100, 1400)
+	p := h.a.g.find("Why plain text outlives every app")
+	h.a.navigate(place{p: p})
+	h.tt.Frame()
+	h.a.openSettingsAt("Library")
+	h.tt.Frame()
+	h.click("Preview")
+	h.tt.Frame()
+	h.shown("Convert 4")
+
+	// A post written after the preview, and a previewed one changed since.
+	late := "- Late post #[[Blog Post]]\n\t- Status: Draft\n- Body\n"
+	os.WriteFile(filepath.Join(h.a.dir, "pages", "Late post.md"), []byte(late), 0o644)
+	notes := blogFixture()["pages/Notes on writing in public.md"] + "- Added elsewhere.\n"
+	os.WriteFile(filepath.Join(h.a.dir, "pages", "Notes on writing in public.md"), []byte(notes), 0o644)
+
+	// An edit whose save fails: Convert refuses, and the page stays unsaved.
+	pages := filepath.Join(h.a.dir, "pages")
+	os.Chmod(pages, 0o555)
+	defer os.Chmod(pages, 0o755)
+	h.a.cur = p
+	h.a.do(core.Op{Op: "set_content", At: []int{1}, Content: "Edited here."})
+	h.a.save(p)
+	p.st.flush()
+	h.click("Convert 4")
+	h.tt.Frame()
+	if !strings.Contains(h.a.notice, "could not be saved") || !p.unsaved() {
+		t.Fatalf("converted over a failed save: %q, unsaved %v", h.a.notice, p.unsaved())
+	}
+	if _, err := os.Stat(filepath.Join(h.a.dir, "logseq", "bak")); err == nil {
+		t.Fatal("refused, but backed up files")
+	}
+
+	// Saving works again: Convert saves the edit, then converts the rest.
+	os.Chmod(pages, 0o755)
+	h.click("Convert 4")
+	h.tt.Frame()
+	h.shown("Converted 2 pages", "Skipped 2 pages", "it changed since the preview")
+	if got := h.fileOf(why); !strings.Contains(got, "Edited here.") {
+		t.Fatalf("the edit was lost: %q", got)
+	}
+	if got := h.fileOf("pages/Late post.md"); got != late {
+		t.Fatalf("a page the preview never listed was converted: %q", got)
+	}
+	if got := h.fileOf("pages/Notes on writing in public.md"); got != notes {
+		t.Fatalf("a page changed since the preview was converted: %q", got)
+	}
+	if got := h.fileOf("pages/How I keep a daily log without it becoming a second job.md"); !strings.HasPrefix(got, "#[[Blog Post]]\nStatus: Published\n") {
+		t.Fatalf("not converted: %q", got)
+	}
 }
 
 // renderTo writes the window to $GROVE_RENDER_DIR/name, when it is set.

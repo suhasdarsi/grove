@@ -100,7 +100,7 @@ func (a *app) supertagsView(c *ui.Context) {
 					}
 					tsCaption.on(ui.Text(c.Key("fields"), strings.Join(fields, " · "))).TextColor(th.text3).
 						SingleLine().Grow(1).Shrink(1).MinWidth(0).Padding(0, 0, 0, 4)
-					n := len(a.g.taggedBlocks(name))
+					n := a.g.tagBlocks[strings.ToLower(name)] // the index's count: no walk per frame
 					tsCaption.on(ui.Text(c.Key("count"), strconv.Itoa(n))).TextColor(th.text2).Shrink(0).
 						Label(strconv.Itoa(n) + pick(n == 1, " has it", " have it"))
 				})

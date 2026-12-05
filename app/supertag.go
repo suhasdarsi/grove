@@ -48,6 +48,15 @@ func (a *app) supertagFields(name string) []supertagField {
 	return fields
 }
 
+// tagDefs gives the fields a tag defines, as core reads a page header.
+func (a *app) tagDefs(tag string) []core.Field {
+	var doc *core.Document
+	if p := a.g.find(tag); p != nil {
+		doc = p.doc
+	}
+	return core.TemplateFields(tag, doc)
+}
+
 func supertagNames(content string, visit func(string)) {
 	if strings.ContainsRune(content, '#') {
 		scanTags(content, visit)
@@ -162,7 +171,9 @@ func (a *app) fieldText(c *ui.Context, r row, field supertagField, fs, lh float3
 			a.edit(b, at)
 		}
 	}
-	ui.Row(c.Key("field")).Grow(1).AlignItems(ui.Start).Gap(10).Children(func() {
+	fieldRow := ui.Row(c.Key("field")).Grow(1).AlignItems(ui.Start).Gap(10)
+	over := fieldRow.Hovered()
+	fieldRow.Children(func() {
 		label := ui.Text(c.Key("label"), field.name).Font(textFace).FontSize(fs).FontWeight(wt(500)).
 			Width(labelWidth).Shrink(0).LineHeight(lh / fs).SingleLine().TextColor(a.th.text2).Cursor(ui.CursorText)
 		if label.Clicked() {
@@ -172,8 +183,8 @@ func (a *app) fieldText(c *ui.Context, r row, field supertagField, fs, lh float3
 			a.dragged = false
 		}
 		runs := restRuns(value, a.th, a.g.resolve, a.g.supertagName)
-		if strings.TrimSpace(value) == "" {
-			runs = []run{{span: ui.Span{Text: "Empty", Color: a.th.text2}}}
+		if strings.TrimSpace(value) == "" { // nothing at rest; the placeholder under the pointer
+			runs = []run{{span: ui.Span{Text: pick(over, "Empty", ""), Color: a.th.text3}}}
 		}
 		text, at, clicked := a.linkText(c, "value", occurrence(b, r.projected), runs, textFace, fs, lh/fs)
 		text.Grow(1)

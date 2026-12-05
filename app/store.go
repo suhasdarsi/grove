@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"grove/core"
@@ -197,6 +198,7 @@ type store struct {
 
 	queue   chan []byte
 	pending sync.WaitGroup // writes queued and not done
+	failed  atomic.Bool    // the last write failed: the page has edits the file lacks
 }
 
 func openStore(path string) (*store, []byte, error) {
@@ -222,6 +224,7 @@ func (s *store) writer() {
 				err = core.WriteFileAtomic(s.path, data)
 			}
 			s.writeErr = err
+			s.failed.Store(err != nil)
 			if err == nil {
 				s.disk = data
 				s.stamp, _ = stampOf(s.path)
@@ -319,13 +322,14 @@ func (s *store) changedOnDisk() ([]byte, bool) {
 }
 
 // writeFailed reports whether the last write failed. It does not wait for
-// a write under way: the UI thread asks it every second.
-func (s *store) writeFailed() bool {
-	if !s.mu.TryLock() {
-		return false
-	}
-	defer s.mu.Unlock()
-	return s.writeErr != nil
+// a write under way.
+func (s *store) writeFailed() bool { return s.failed.Load() }
+
+// unsaved is whether p holds edits its file lacks: not yet saved, or
+// saved by a write that failed. Whatever would take the disk's version
+// over p's asks this, not p.dirty alone.
+func (p *pageState) unsaved() bool {
+	return p.dirty || p.st != nil && p.st.writeFailed()
 }
 
 func (s *store) lastWriteError() error {

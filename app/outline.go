@@ -267,12 +267,13 @@ type app struct {
 	toggle *toggle                 // a block to open or close next frame
 	now    time.Time               // this frame's
 
-	// A page property being edited as its raw "key:: value" line: which
-	// (-1 none), its text, and, as for the title, whether it had the
-	// keyboard and how it ended.
+	// A property being edited: which (-1 none), its key (shown, not
+	// edited), its value's text, and, as for the title, whether it had
+	// the keyboard and how it ended.
 	propEdit  int
 	propPage  *pageState
 	propBlock *core.Block
+	propKey   string
 	propText  string
 	propRef   ui.Ref
 	propHad   bool
@@ -327,6 +328,8 @@ type app struct {
 	agentExe         func() (string, error) // the binary the grove command runs (agent.go)
 	deleteAsk        *pageState             // a page the sidebar's menu would delete, asked about first
 	tagPlan          *core.TagPlan          // Settings › Library: the page-tag conversion previewed, before it runs
+	tagResult        *core.TagResult        // and what Convert did with it
+	queryUnder       []*core.Block          // flatten's scratch: a query block's descendants
 	settingsOpen     bool
 	settingsExpanded string
 	settingsTab      string
@@ -697,9 +700,20 @@ func (a *app) flatten() {
 		} else {
 			a.items = append(a.items, item{kind: itemQueryHead, query: block, projection: row{depth: depth}})
 		}
+		under := a.queryUnder[:0] // the query's own descendants: shown already, as originals
+		if len(entries) > 0 {
+			var add func([]*core.Block)
+			add = func(bs []*core.Block) {
+				for _, b := range bs {
+					under = append(under, b)
+					add(b.Children)
+				}
+			}
+			add(block.Children)
+			a.queryUnder = under
+		}
 		for _, entry := range entries {
-			// A stored child is already an editable original in this branch.
-			if entry.p == pg && slices.Contains(block.Children, entry.b) {
+			if entry.p == pg && slices.Contains(under, entry.b) {
 				continue
 			}
 			a.items = append(a.items, a.queryResultItem(block, entry, depth))
@@ -1464,12 +1478,13 @@ func abs(f float32) float32 {
 // textWidth is the width of a block's text at depth while it is edited:
 // the outline's width less the row's indent, arrow, bullet and margins
 // (see rowView).
+// Before the first layout (noteW unknown) it is unbounded; once space
+// runs out it is 1, never more: a deep row has no room to give.
 func (a *app) textWidth(depth int) float32 {
-	w := a.noteW - 2*a.gut - float32(bulletW+bulletGap+24*depth)
-	if w <= 0 {
+	if a.noteW <= 0 {
 		return 1e9
 	}
-	return w
+	return max(1, a.noteW-2*a.gut-float32(bulletW+bulletGap+24*depth))
 }
 
 // weightsOf gives the weight each rune of a block's Markdown is drawn at

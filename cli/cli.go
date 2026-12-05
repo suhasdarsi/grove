@@ -36,6 +36,10 @@ func Run(args []string, out io.Writer, in io.Reader) error {
 		return fmt.Errorf("usage: grove <command> [args...]; grove help explains them")
 	}
 	cmd, rest := args[0], args[1:]
+	rest, err := checkFlags(cmd, rest)
+	if err != nil {
+		return err
+	}
 	switch cmd {
 	case "help", "-h", "--help":
 		_, err := io.WriteString(stdout, Guide)
@@ -87,6 +91,38 @@ func Run(args []string, out io.Writer, in io.Reader) error {
 	default:
 		return fmt.Errorf("unknown command %q", cmd)
 	}
+}
+
+// commandFlags are the flags each command takes; any other argument that
+// starts with "--" is refused, so a mistyped flag never runs the command
+// as if it were absent. A lone "--" ends the flags: what follows is text.
+var commandFlags = map[string][]string{
+	"where":        {"--plain"},
+	"migrate-tags": {"--apply"},
+}
+
+func checkFlags(cmd string, args []string) ([]string, error) {
+	seen := map[string]bool{}
+	for i, a := range args {
+		if a == "--" {
+			return append(append([]string(nil), args[:i]...), args[i+1:]...), nil
+		}
+		if !strings.HasPrefix(a, "--") {
+			continue
+		}
+		known := false
+		for _, f := range commandFlags[cmd] {
+			known = known || f == a
+		}
+		switch {
+		case !known:
+			return nil, fmt.Errorf("grove %s: unknown flag %s (put -- before text that starts with --)", cmd, a)
+		case seen[a]:
+			return nil, fmt.Errorf("grove %s: %s given twice", cmd, a)
+		}
+		seen[a] = true
+	}
+	return args, nil
 }
 
 func need(args []string, n int, usage string) error {
@@ -271,7 +307,8 @@ func cmdRename(args []string) error {
 	if p, ok := g.ByLower[strings.ToLower(name)]; ok {
 		name = p.Name
 	}
-	// Every file the rename rewrites is kept first, as write keeps a page.
+	// Every file the rename rewrites is kept first, as write keeps a page;
+	// a file that changes while the rename runs stops it there.
 	backups := []string{}
 	at := now()
 	err = g.RenameKeeping(args[1], args[2], func(rel string, old []byte) error {

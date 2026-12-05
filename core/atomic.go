@@ -1,17 +1,47 @@
 package core
 
 import (
+	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // WriteFileAtomic writes data to a temporary file beside path, then renames it
 // over path, so a crash leaves either the old file or the new one, never
-// half of one.
+// half of one. A path that is a symbolic link is written through: the
+// file it points at gets the new bytes, and the link stays.
 func WriteFileAtomic(path string, data []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	path = throughLinks(path)
+	tmp, err := writeTemp(path, data)
 	if err != nil {
 		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// throughLinks is the file path names, following symbolic links; path
+// itself when it is not a link (or names nothing yet).
+func throughLinks(path string) string {
+	if st, err := os.Lstat(path); err == nil && st.Mode()&os.ModeSymlink != 0 {
+		if real, err := filepath.EvalSymlinks(path); err == nil {
+			return real
+		}
+	}
+	return path
+}
+
+// writeTemp writes data, synced, to a new file beside path with path's
+// permissions (0644 for a new file), and returns its name.
+func writeTemp(path string, data []byte) (string, error) {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return "", err
 	}
 	tmp := f.Name()
 	_, err = f.Write(data)
@@ -23,14 +53,95 @@ func WriteFileAtomic(path string, data []byte) error {
 	}
 	if err == nil {
 		if st, serr := os.Stat(path); serr == nil {
-			_ = os.Chmod(tmp, st.Mode().Perm()) // keep the file's permissions
+			err = os.Chmod(tmp, st.Mode().Perm()) // keep the file's permissions
 		} else {
-			_ = os.Chmod(tmp, 0o644)
+			err = os.Chmod(tmp, 0o644)
 		}
-		err = os.Rename(tmp, path)
 	}
 	if err != nil {
 		os.Remove(tmp)
+		return "", err
 	}
-	return err
+	return tmp, nil
+}
+
+// ErrChanged is ReplaceFile's refusal: the file is no longer what the
+// caller read, so writing would lose what changed it.
+var ErrChanged = errors.New("the file changed on disk after it was read; nothing was written")
+
+// ReplaceFile writes data at path in place of old, the bytes the caller
+// read and made data from; old nil with existed false means the file
+// must not exist yet. It checks the file still holds old before writing
+// anything, and again once data is on disk beside it, just before the
+// rename that puts it in place; either check failing writes nothing and
+// returns ErrChanged, and what is on disk stays.
+//
+// What remains: a write landing between that last check and the rename,
+// a window of one system call, is lost. The file system offers no
+// compare-and-rename, so this narrows the race; it cannot close it.
+func ReplaceFile(path string, old []byte, existed bool, data []byte) error {
+	path = throughLinks(path)
+	same := func() bool {
+		cur, err := os.ReadFile(path)
+		if !existed {
+			return os.IsNotExist(err)
+		}
+		return err == nil && bytes.Equal(cur, old)
+	}
+	if !same() {
+		return ErrChanged
+	}
+	tmp, err := writeTemp(path, data)
+	if err != nil {
+		return err
+	}
+	if afterTemp != nil {
+		afterTemp()
+	}
+	if !existed { // a new file: a link fails if one appeared meanwhile
+		err = os.Link(tmp, path)
+		os.Remove(tmp)
+		if os.IsExist(err) {
+			return ErrChanged
+		}
+		return err
+	}
+	if !same() {
+		os.Remove(tmp)
+		return ErrChanged
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// afterTemp, in tests, runs once ReplaceFile's new bytes are on disk
+// beside the file: where another writer could race it.
+var afterTemp func()
+
+// WriteBacked is how the grove command and the conversions write a page:
+// old, the bytes read, goes to logseq/bak first (when the file existed),
+// then ReplaceFile puts data in its place. It returns the backup's path.
+// When the file changed since it was read, nothing is written and the
+// error is ErrChanged; the backup, if made, holds the bytes read.
+func WriteBacked(graph, rel string, old []byte, existed bool, data []byte, now time.Time) (string, error) {
+	path := filepath.Join(graph, filepath.FromSlash(rel))
+	backup := ""
+	if existed {
+		cur, err := os.ReadFile(throughLinks(path))
+		if err != nil || !bytes.Equal(cur, old) {
+			return "", ErrChanged
+		}
+		if backup, err = Backup(graph, rel, old, now); err != nil {
+			return "", err
+		}
+	} else if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", err
+	}
+	if err := ReplaceFile(path, old, existed, data); err != nil {
+		return backup, err
+	}
+	return backup, nil
 }

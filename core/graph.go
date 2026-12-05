@@ -311,24 +311,29 @@ func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old
 				return err
 			}
 		}
-		dest := filepath.Join(g.Dir, other.File)
-		if isRenamed && !sameFileName(oldAbs, newAbs) {
-			dest = newAbs
+		src := filepath.Join(g.Dir, other.File)
+		if isRenamed && !sameFileName(oldAbs, newAbs) && newAbs != oldAbs {
+			// The page under its new name: made only if no file is there,
+			// then the old file goes, only if nothing changed it meanwhile.
+			if err := ReplaceFile(newAbs, nil, false, []byte(rewritten)); err != nil {
+				return err
+			}
+			if cur, err := os.ReadFile(src); err != nil || string(cur) != string(raw) {
+				return fmt.Errorf("%s changed during the rename; it is kept, beside %s", other.File, newRel)
+			}
+			if err := os.Remove(src); err != nil {
+				return err
+			}
+			continue
 		}
-		if err := WriteFileAtomic(dest, []byte(rewritten)); err != nil {
-			return err
+		if err := ReplaceFile(src, raw, true, []byte(rewritten)); err != nil {
+			return fmt.Errorf("%s: %w", other.File, err)
 		}
 	}
-	switch {
-	case !p.HasFile || newAbs == oldAbs:
-	case sameFileName(oldAbs, newAbs):
+	if p.HasFile && sameFileName(oldAbs, newAbs) {
 		// Only the case changes: on a disk that ignores case both names are
 		// one file, so it is renamed, never written anew and the old removed.
 		if err := os.Rename(oldAbs, newAbs); err != nil {
-			return err
-		}
-	default:
-		if err := os.Remove(oldAbs); err != nil {
 			return err
 		}
 	}

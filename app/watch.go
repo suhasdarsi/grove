@@ -106,7 +106,7 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 		}
 	}
 	for _, p := range a.g.byName {
-		if p.exists && !seen[p] && !p.dirty {
+		if p.exists && !seen[p] && !p.unsaved() {
 			if _, err := os.Stat(filepath.Join(a.dir, filepath.FromSlash(p.rel))); err == nil {
 				continue // written since the scan began
 			}
@@ -129,7 +129,7 @@ func (a *app) added(f pageFile, st stamp) {
 		return
 	}
 	p := a.g.find(f.name)
-	if p != nil && p.dirty { // written here too: the next save keeps ours, the disk's is backed up
+	if p != nil && p.unsaved() { // written here too: the next save keeps ours, the disk's is backed up
 		return
 	}
 	if p == nil {
@@ -188,7 +188,7 @@ func (a *app) replaceDoc(p *pageState, doc *core.Document) {
 // reload takes in a page's new bytes from disk. Unsaved edits win: the
 // disk's version goes to logseq/bak and a notice says where.
 func (a *app) reload(p *pageState, data []byte, now time.Time) {
-	if p.dirty || a.typing && p.changed {
+	if p.unsaved() || a.typing && p.changed {
 		rel, err := backup(a.dir, p.rel, data, now)
 		if err != nil {
 			a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; could not back up the disk version: %v", p.name, err)

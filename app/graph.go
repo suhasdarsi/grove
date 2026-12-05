@@ -35,6 +35,7 @@ type pageState struct {
 	refs      []string
 	ids       []string
 	supertags map[string]string // lower name -> authored spelling
+	tagBlocks map[string]int    // lower name -> how many of its blocks (and its header) have it
 	// The supertag names in each text with a # an index walk read: the
 	// next one tokenizes only text it has not seen (walkTags).
 	tags    map[string]*textTags
@@ -50,7 +51,7 @@ type textTags struct {
 // a text's from an earlier walk when it had it. Texts no longer on the
 // page are dropped once they outnumber the ones that are, so p.tags
 // never grows past twice the page.
-func (p *pageState) walkTags(visit func(string)) {
+func (p *pageState) walkTags(visit func(*core.Block, string)) {
 	if p.tags == nil {
 		p.tags = map[string]*textTags{}
 	}
@@ -74,7 +75,7 @@ func (p *pageState) walkTags(visit func(string)) {
 			visit(name)
 		}
 	}
-	walkTaggedWith(p.doc.Blocks, names, func(_ *core.Block, name string) { visit(name) })
+	walkTaggedWith(p.doc.Blocks, names, visit)
 	if len(p.tags) > 2*live+64 {
 		for s, t := range p.tags {
 			if t.walk != p.tagWalk {
@@ -108,6 +109,8 @@ type graph struct {
 	linked    map[string]map[*pageState]int    // lower name -> pages referring to it, with counts
 	blocks    map[string]*pageState            // block id -> page
 	supertags map[string]map[*pageState]string // lower name -> authored spelling per page
+	tagBlocks map[string]int                   // lower name -> blocks (and pages) that have it: the directory's counts
+	lastTag   map[string]*core.Block           // reindex's scratch: the last block counted for each name
 	spelling  map[string]string                // lower name -> the least of its spellings: supertagName's, kept until reindex changes it
 	gen       int                              // bumped whenever the index changes
 	filesGen  int                              // bumped whenever a page gets or loses its file
@@ -196,7 +199,7 @@ func loadGraph(dir string) *graph {
 					st = stamp{} // none if unread: opening it later reads it again
 				}
 				p := &pageState{name: f.name, rel: f.rel, doc: core.ParseBytes(data), exists: true, stamp: st}
-				p.walkTags(func(string) {}) // the costly part of indexing, here in parallel
+				p.walkTags(func(*core.Block, string) {}) // the costly part of indexing, here in parallel
 				pages[i] = p
 			}
 		}()
@@ -206,7 +209,7 @@ func loadGraph(dir string) *graph {
 	}
 	close(next)
 	wg.Wait()
-	g := &graph{dir: dir, dateFmt: format, byName: map[string]*pageState{}, linked: map[string]map[*pageState]int{}, blocks: map[string]*pageState{}, supertags: map[string]map[*pageState]string{}}
+	g := &graph{dir: dir, dateFmt: format, byName: map[string]*pageState{}, linked: map[string]map[*pageState]int{}, blocks: map[string]*pageState{}, supertags: map[string]map[*pageState]string{}, tagBlocks: map[string]int{}, lastTag: map[string]*core.Block{}}
 	for _, p := range pages {
 		g.byName[strings.ToLower(p.name)] = p
 		g.reindex(p)
@@ -270,6 +273,12 @@ func (g *graph) reindex(p *pageState) {
 			delete(g.blocks, id)
 		}
 	}
+	for name, n := range p.tagBlocks {
+		if g.tagBlocks[name] -= n; g.tagBlocks[name] <= 0 {
+			delete(g.tagBlocks, name)
+		}
+	}
+	clear(p.tagBlocks)
 	for name := range p.supertags {
 		delete(g.supertags[name], p)
 		delete(g.spelling, name)
@@ -287,15 +296,25 @@ func (g *graph) reindex(p *pageState) {
 			p.ids = append(p.ids, b.ID)
 		}
 	})
-	p.walkTags(func(name string) {
+	clear(g.lastTag)
+	p.walkTags(func(b *core.Block, name string) {
 		key := strings.ToLower(name)
 		if p.supertags == nil {
 			p.supertags = make(map[string]string)
+			p.tagBlocks = make(map[string]int)
+		}
+		if g.lastTag[key] != b { // a block's names come together: count each block once
+			g.lastTag[key] = b
+			p.tagBlocks[key]++
 		}
 		if prev := p.supertags[key]; prev == "" || name < prev {
 			p.supertags[key] = name
 		}
 	})
+	clear(g.lastTag)
+	for key, n := range p.tagBlocks {
+		g.tagBlocks[key] += n
+	}
 	for key, name := range p.supertags {
 		if g.supertags[key] == nil {
 			g.supertags[key] = make(map[*pageState]string)

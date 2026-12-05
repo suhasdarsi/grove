@@ -3,15 +3,39 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
+const blogDef = "- Supertag fields\n  supertag-template:: true\n\t- Status: Draft\n\t- Published:\n"
+
+// groveErr runs a command that must fail, and returns its output and error.
+func groveErr(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	var out bytes.Buffer
+	err := Run(args, &out, strings.NewReader(""))
+	if err == nil {
+		t.Fatalf("grove %q succeeded: %s", args, out.String())
+	}
+	return out.String(), err
+}
+
+func stat(t *testing.T, dir, rel string) (uint64, int64) {
+	t.Helper()
+	info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(rel)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info.Sys().(*syscall.Stat_t).Ino, info.ModTime().UnixNano()
+}
+
 func TestSupertagCommands(t *testing.T) {
 	dir := graph(t, map[string]string{
-		"pages/Blog Post.md": "- Supertag fields\n  supertag-template:: true\n\t- Status: Draft\n\t- Published:\n",
-		"pages/Old post.md":  "- Old post #[[Blog Post]]\n\t- Status: Published\n- Body\n",
-		"pages/Ideas.md":     "- A post about outliners #[[Blog Post]] #idea\n\t- Status: Draft\n- `#[[Blog Post]]` in code is not a tag\n- #[[Blog Post]] | Status = Draft\n",
+		"pages/Blog Post.md": blogDef,
+		"pages/Ideas.md":     "- A post about outliners #[[Blog Post]] #idea\n\t- Status: Draft\n- `#[[Blog Post]]` in code is not a tag\n- #[[Blog Post]] | Status = Draft\n- Mention #[[Blog Post]],\n",
 		"pages/New post.md":  "- Body\n",
 	})
 
@@ -37,8 +61,14 @@ func TestSupertagCommands(t *testing.T) {
 	if got := file(t, dir, "pages/New post.md"); got != "#[[Blog Post]]\nStatus: Published\nPublished: [[2026-12-05]]\n\n- Body\n" {
 		t.Fatalf("set %q", got)
 	}
-	var errOut bytes.Buffer
-	if err := Run([]string{"set", dir, "New post", "Mood", "happy"}, &errOut, nil); err == nil || !strings.Contains(err.Error(), "no tag of the page defines") {
+	// Writing what is there already writes nothing: same file, same time.
+	ino, mod := stat(t, dir, "pages/New post.md")
+	out = grove(t, "", "set", dir, "New post", "Status", "Published")
+	grove(t, "", "tag", dir, "New post", "Blog Post")
+	if ino2, mod2 := stat(t, dir, "pages/New post.md"); ino2 != ino || mod2 != mod || strings.Contains(out, "backup") {
+		t.Fatalf("a no-op set rewrote the file: %s", out)
+	}
+	if _, err := groveErr(t, "set", dir, "New post", "Mood", "happy"); !strings.Contains(err.Error(), "no tag of the page defines") {
 		t.Fatalf("set of an undefined field: %v", err)
 	}
 
@@ -47,31 +77,145 @@ func TestSupertagCommands(t *testing.T) {
 		Fields           map[string]string
 	}
 	json.Unmarshal([]byte(grove(t, "", "tagged", dir, "Blog Post", "Status=published")), &tagged)
-	if len(tagged) != 2 || tagged[0].Page != "New post" || tagged[0].Kind != "page" || tagged[1].Page != "Old post" || tagged[1].Text != "Old post #[[Blog Post]]" {
+	if len(tagged) != 1 || tagged[0].Page != "New post" || tagged[0].Kind != "page" {
 		t.Fatalf("tagged %+v", tagged)
 	}
-	json.Unmarshal([]byte(grove(t, "", "tagged", dir, "#idea")), &tagged)
-	if len(tagged) != 1 || tagged[0].Page != "Ideas" || tagged[0].Kind != "block" {
-		t.Fatalf("tagged idea %+v", tagged)
+	// The same tags the app reads: "#[[Blog Post]]," is a tag, code is not.
+	json.Unmarshal([]byte(grove(t, "", "tagged", dir, "Blog Post")), &tagged)
+	if len(tagged) != 3 || tagged[0].Text != "A post about outliners #[[Blog Post]] #idea" || tagged[1].Text != "Mention #[[Blog Post]]," || tagged[2].Page != "New post" {
+		t.Fatalf("tagged all %+v", tagged)
 	}
 
 	grove(t, "", "untag", dir, "New post", "Blog Post")
 	if got := file(t, dir, "pages/New post.md"); got != "Status: Published\nPublished: [[2026-12-05]]\n\n- Body\n" {
 		t.Fatalf("untag %q", got)
 	}
+}
 
-	plan := grove(t, "", "migrate-tags", dir)
-	if !strings.Contains(plan, `"applied":false`) || !strings.Contains(plan, `"page":"Old post"`) || !strings.Contains(plan, `"reason":"its first block's text is not the page's name"`) {
-		t.Fatalf("plan %s", plan)
+// grove set writes only fields: not prose a tag doesn't define, not lines
+// inside a fence under the tag line, never bookkeeping.
+func TestSetWritesOnlyFields(t *testing.T) {
+	const memo = "#[[Blog Post]]\nMemo: ordinary prose\n\n- body\n"
+	const fence = "#[[Blog Post]]\n```\nStatus: example\n```\n\n- body\n"
+	const id = "id:: 6566b2a0-0000-4000-8000-000000000001\n\n- body\n"
+	dir := graph(t, map[string]string{
+		"pages/Blog Post.md": blogDef, "pages/Memo.md": memo, "pages/Fence.md": fence, "pages/Id.md": id,
+	})
+	groveErr(t, "set", dir, "Memo", "Memo", "Overwritten")
+	groveErr(t, "set", dir, "Id", "id", "new")
+	grove(t, "", "set", dir, "Fence", "Status", "Set")
+	if got := file(t, dir, "pages/Memo.md"); got != memo {
+		t.Fatalf("memo %q", got)
 	}
-	if got := file(t, dir, "pages/Old post.md"); got != "- Old post #[[Blog Post]]\n\t- Status: Published\n- Body\n" {
+	if got := file(t, dir, "pages/Id.md"); got != id {
+		t.Fatalf("id %q", got)
+	}
+	if got := file(t, dir, "pages/Fence.md"); got != "#[[Blog Post]]\nStatus: Set\n```\nStatus: example\n```\n\n- body\n" {
+		t.Fatalf("fence %q", got)
+	}
+	var tagged []json.RawMessage
+	json.Unmarshal([]byte(grove(t, "", "tagged", dir, "Blog Post", "Memo=prose")), &tagged)
+	if len(tagged) != 0 {
+		t.Fatalf("matched prose as a field: %s", tagged)
+	}
+}
+
+// A name finds the page whose file it would have, under that page's real
+// name, and every write keeps a backup; a page that is a symbolic link is
+// written through.
+func TestPagesResolveOneWay(t *testing.T) {
+	dir := graph(t, map[string]string{
+		"pages/Blog Post.md":        blogDef,
+		"pages/Namespace___Real.md": "- body\n",
+	})
+	out := grove(t, "", "tag", dir, "Namespace___Real", "Blog Post")
+	if !strings.Contains(out, `"page":"Namespace/Real"`) || strings.Contains(out, `"created":true`) || !strings.Contains(out, `"backup":"logseq/bak/pages/Namespace___Real/`) {
+		t.Fatalf("tag: %s", out)
+	}
+	if got := grove(t, "", "read", dir, "Namespace___Real"); got != file(t, dir, "pages/Namespace___Real.md") {
+		t.Fatalf("read disagrees: %q", got)
+	}
+
+	target := filepath.Join(t.TempDir(), "elsewhere.md")
+	os.WriteFile(target, []byte("- linked\n"), 0o644)
+	if err := os.Symlink(target, filepath.Join(dir, "pages", "Linked.md")); err != nil {
+		t.Skip(err)
+	}
+	grove(t, "", "tag", dir, "Linked", "Blog Post")
+	if st, _ := os.Lstat(filepath.Join(dir, "pages", "Linked.md")); st.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("the link became a file")
+	}
+	if data, _ := os.ReadFile(target); !strings.HasPrefix(string(data), "#[[Blog Post]]\n") {
+		t.Fatalf("target %q", data)
+	}
+}
+
+func TestFlagsAreChecked(t *testing.T) {
+	dir := graph(t, map[string]string{"pages/Blog Post.md": blogDef, "pages/Old.md": "- Old #[[Blog Post]]\n\t- Status: Draft\n- Body\n"})
+	for _, args := range [][]string{
+		{"migrate-tags", dir, "--apply", "--dry-run"},
+		{"migrate-tags", dir, "--dry-run"},
+		{"migrate-tags", dir, "--apply", "--apply"},
+		{"where", "--plian"},
+		{"read", dir, "Old", "--raw"},
+		{"append", dir, "Old", "--force"},
+	} {
+		groveErr(t, args...)
+	}
+	if got := file(t, dir, "pages/Old.md"); got != "- Old #[[Blog Post]]\n\t- Status: Draft\n- Body\n" {
+		t.Fatalf("a refused command wrote: %q", got)
+	}
+	grove(t, "", "append", dir, "Old", "--", "--not a flag")
+	if got := file(t, dir, "pages/Old.md"); !strings.HasSuffix(got, "- --not a flag\n") {
+		t.Fatalf("append after --: %q", got)
+	}
+}
+
+// migrate-tags previews; --apply converts exactly what a saved preview
+// lists, and reports converted, skipped, failed and untouched pages even
+// when it stops.
+func TestMigrateTagsAppliesThePreview(t *testing.T) {
+	post := func(title string) string { return "- " + title + " #[[Blog Post]]\n\t- Status: Draft\n- Body\n" }
+	dir := graph(t, map[string]string{
+		"pages/Blog Post.md": blogDef,
+		"pages/A.md":         post("A"),
+		"pages/B.md":         post("B"),
+		"pages/C.md":         post("C"),
+		"pages/D.md":         post("D"),
+	})
+	plan := grove(t, "", "migrate-tags", dir)
+	if file(t, dir, "pages/A.md") != post("A") {
 		t.Fatal("the preview wrote")
 	}
-	grove(t, "", "migrate-tags", dir, "--apply")
-	if got := file(t, dir, "pages/Old post.md"); got != "#[[Blog Post]]\nStatus: Published\n\n- Body\n" {
-		t.Fatalf("migrated %q", got)
+	os.WriteFile(filepath.Join(dir, "pages", "D.md"), []byte(post("D")+"- edited after the preview\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "pages", "E.md"), []byte(post("E")), 0o644)
+	bak := filepath.Join(dir, "logseq", "bak", "pages", "C")
+	os.MkdirAll(filepath.Dir(bak), 0o755)
+	os.WriteFile(bak, []byte("in the way"), 0o644) // C can't be backed up
+
+	var out bytes.Buffer
+	err := Run([]string{"migrate-tags", dir, "--apply", "-"}, &out, strings.NewReader(plan))
+	if err == nil {
+		t.Fatal("a failed page did not fail the command")
 	}
-	if again := grove(t, "", "migrate-tags", dir, "--apply"); !strings.Contains(again, `"convert":[]`) {
-		t.Fatalf("second run %s", again)
+	var res struct {
+		Applied   bool
+		Converted []struct{ Page, Backup string }
+		Skipped   []struct{ Page, Reason string }
+		Failed    []struct{ Page, Error string }
+		Untouched []struct{ Page string }
+	}
+	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
+		t.Fatalf("no JSON report: %q", out.String())
+	}
+	if len(res.Converted) != 2 || res.Converted[0].Page != "A" || res.Converted[1].Page != "B" || res.Converted[0].Backup == "" ||
+		len(res.Failed) != 1 || res.Failed[0].Page != "C" || len(res.Untouched) != 1 || res.Untouched[0].Page != "D" {
+		t.Fatalf("report %+v", res)
+	}
+	if got := file(t, dir, "pages/E.md"); got != post("E") {
+		t.Fatalf("a page the preview never listed was converted: %q", got)
+	}
+	if got := file(t, dir, "pages/A.md"); got != "#[[Blog Post]]\nStatus: Draft\n\n- Body\n" {
+		t.Fatalf("A %q", got)
 	}
 }

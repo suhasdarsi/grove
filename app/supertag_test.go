@@ -140,7 +140,7 @@ func TestSupertagDetailShowsEachTaggedBlockAndItsOwnFieldValues(t *testing.T) {
 	h.tt.Frame()
 	h.click("#Project")
 	h.tt.Frame()
-	h.shown("Title", "Owner", "Page", "Ship the launch", "Morgan", "Confirm the date", "Prepare release notes", "Sam", "Empty")
+	h.shown("Title", "Owner", "Page", "Ship the launch", "Morgan", "Confirm the date", "Prepare release notes", "Sam")
 	h.notShown("See [[Project]]", "Sample #project", "Default")
 	if len(h.a.g.taggedBlocks("Project")) != 3 {
 		t.Fatal("each tagged block should have its own row")
@@ -228,7 +228,7 @@ func TestSupertagWorkflowEditsFieldsAndCreatesTodayBlock(t *testing.T) {
 	h.tt.Type("Status")
 	h.key(0, ui.KeyEnter)
 	h.tt.Frame()
-	h.shown("Status", "Empty", "Morgan", "Sam")
+	h.shown("Status", "Morgan", "Sam")
 	h.tt.Advance(time.Second)
 	for rel, want := range map[string]string{"journals/2026_12_01.md": journal, "pages/Release Plan.md": release} {
 		data, err := os.ReadFile(h.a.dir + "/" + rel)
@@ -267,7 +267,7 @@ func TestSupertagWorkflowEditsFieldsAndCreatesTodayBlock(t *testing.T) {
 	h.tt.Type("Ready")
 	h.key(0, ui.KeyEnter)
 	h.tt.Frame()
-	h.shown("Ready", "Empty")
+	h.shown("Ready")
 	h.tt.Advance(time.Second)
 	releasePage.st.flush()
 	if data, err := os.ReadFile(releasePage.st.path); err != nil || string(data) != "- Beta #[[project]]\n  - Owner: Lee\n  - Status: Ready\n" {
@@ -306,10 +306,10 @@ func TestSupertagWorkflowEditsFieldsAndCreatesTodayBlock(t *testing.T) {
 		t.Fatalf("editing the new title lost the tag: %q", h.input())
 	}
 	b := h.a.editing
-	if len(b.Children) != 2 || valueOfSupertagField(b, "Owner") != "Taylor" || valueOfSupertagField(b, "Status") != "" {
+	if len(b.Children) != 2 || h.a.fieldValue(b, "Owner") != "Taylor" || h.a.fieldValue(b, "Status") != "" {
 		t.Fatalf("new block defaults: %v", b)
 	}
-	h.shown("Owner", "Taylor", "Status", "Empty")
+	h.shown("Owner", "Taylor", "Status")
 	renderSupertag(t, h, "GROVE_SUPERTAG_NEW_PREVIEW")
 	if got := h.file(); !strings.Contains(got, journal) || strings.Count(got, "Owner: Taylor") != 1 ||
 		!strings.Contains(got, "- Gamma #Project\n  - Owner: Taylor\n  - Status:\n") {
@@ -442,7 +442,7 @@ func TestSupertagTableScrollsColumnsTogetherWhenTheyOverflow(t *testing.T) {
 	h.tt.Type("Done")
 	h.key(0, ui.KeyEnter)
 	h.tt.Frame()
-	if rows := h.a.g.taggedBlocks("Project"); len(rows) != 1 || valueOfSupertagField(rows[0].b, "Status") != "Done" {
+	if rows := h.a.g.taggedBlocks("Project"); len(rows) != 1 || h.a.fieldValue(rows[0].b, "Status") != "Done" {
 		t.Fatal("the scrolled cell did not update its original block")
 	}
 }
@@ -479,7 +479,7 @@ func TestSupertagDefaultsApplyOnlyToNewApplications(t *testing.T) {
 	h.key(0, ui.KeyEscape)
 	h.tt.Frame()
 	blocks := h.a.shown.doc.Blocks
-	if len(blocks[0].Children) != 0 || len(blocks[1].Children) != 1 || valueOfSupertagField(blocks[1], "Owner") != "Taylor" {
+	if len(blocks[0].Children) != 0 || len(blocks[1].Children) != 1 || h.a.fieldValue(blocks[1], "Owner") != "Taylor" {
 		t.Fatalf("defaults were not limited to the newly tagged block: %s", h.file())
 	}
 	h.key(ui.Cmd, ui.KeyZ)
@@ -514,7 +514,10 @@ func renderSupertag(t *testing.T, h *harness, env string) {
 func TestSupertagFieldValueReturnsToItsColumnAfterEditing(t *testing.T) {
 	h := links(t, "- TODO Confirm the agenda #[[Action Item]]\n  - Due:\n  - Captured: 2026-12-01\n  - Ask everyone for availability\n", nil)
 	h.tt.Frame()
-	h.click("Empty")
+	h.notShown("Empty") // nothing at rest; the empty value is where the others are
+	at, _ := h.tt.Find("Due")
+	col, _ := h.tt.Find("2026-12-01")
+	h.tt.ClickAt(col.X+4, at.Y+at.H/2)
 	h.typeEach(" 2026-12-03")
 	h.tt.Key(0, ui.KeyEscape)
 	h.tt.Frame()

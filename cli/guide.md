@@ -31,7 +31,8 @@ Supertags (see below):
     grove tag $G "Page name" "Blog Post"        # tags the page, with the tag's fields
     grove untag $G "Page name" "Blog Post"
     grove set $G "Page name" Status Published   # sets one of the page's fields
-    grove migrate-tags $G            # lists pages to move tags onto; --apply converts
+    grove migrate-tags $G > plan.json           # lists pages to move tags onto, writes nothing
+    grove migrate-tags $G --apply plan.json     # converts exactly what plan.json lists
 
 Everything prints JSON except `read` (Markdown) and `help`. Errors go to
 standard error with a non-zero exit status.
@@ -78,7 +79,12 @@ A supertag is a tag with fields. Classify with supertags, never with
       	- Due: [[2026-12-05]]
 
 - A `Name: value` line is a field only if a tag on its page or block
-  defines that name; otherwise it is ordinary text.
+  defines that name; otherwise it is ordinary text. A page's header ends
+  at its first line that is not a tag line or such a field: a code fence
+  or prose there, and everything after it, is the page's own text.
+  `grove set` writes only fields a tag of the page defines (or an existing
+  property), never `id`, `collapsed` or other bookkeeping, and refuses a
+  name or value that would not read back as the same field.
 - A live query is a block of its own: `#[[Blog Post]] | Status = Draft`.
   Grove shows what matches under it; nothing is written.
 - Older pages may still start with `key:: value` properties. Grove shows
@@ -95,8 +101,13 @@ A supertag is a tag with fields. Classify with supertags, never with
   `logseq/bak/<file>/<time>.md` and print that path as `backup`; `rename`
   and `migrate-tags --apply` do the same for every file they rewrite. Tell
   the user where, if they may want it back.
-- Run `migrate-tags` without `--apply` first and show the user its list;
-  apply only when they agree.
+- Run `migrate-tags` without `--apply` first, save its output and show the
+  user its list; when they agree, pass that saved list to `--apply`. Only
+  pages in it are converted, and only if unchanged since; the result lists
+  every page as converted (with its backup), skipped (with why), failed or
+  untouched, even when it stops early.
+- Pages whose name has a `/` live in files with `___`; either spelling
+  finds the same page, and the output gives its real name.
 - If Grove is open with unsaved typing on the page you write, their typing
   wins and your version goes to `logseq/bak`. Read the page back after
   writing to check.

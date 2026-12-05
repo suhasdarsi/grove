@@ -28,24 +28,22 @@ type supertagEdit struct {
 
 const supertagCellPad = 4
 
+// findSupertagField is b's "Name: value" child for a field, read as core
+// reads it (core.BlockField).
 func findSupertagField(b *core.Block, name string) (*core.Block, string) {
 	for _, child := range b.Children {
-		if f, ok := readSupertagField(firstLine(child.Content)); ok && strings.EqualFold(f.name, name) {
-			return child, f.value
+		if f, ok := core.ReadField(firstLine(child.Content)); ok && strings.EqualFold(f.Name, name) {
+			return child, f.Value
 		}
 	}
 	return nil, ""
 }
 
-func valueOfSupertagField(b *core.Block, name string) string {
-	if b.Pre {
-		v, _ := core.PreField(b, name)
-		return v
-	}
-	if child, value := findSupertagField(b, name); child != nil {
-		return value
-	}
-	return property(b, strings.ToLower(name))
+// fieldValue is b's value for a field its tags define, read by the one
+// rule the query and the grove command use (core.BlockField).
+func (a *app) fieldValue(b *core.Block, name string) string {
+	v, _ := core.BlockField(b, name, a.tagDefs)
+	return v
 }
 
 func (a *app) tagButton(c *ui.Context, key, label string, primary bool) bool {
@@ -102,11 +100,12 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 	th := a.th
 	v := ui.Row(c.Key("value")).Label(label).Role(ui.RoleButton).Tooltip(label).Focusable().
 		Cursor(ui.CursorText).Grow(1).Shrink(1).MinWidth(0).PaddingX(supertagCellPad).Radius(4)
+	over := v.Hovered() || v.Focused()
 	if v.Hovered() {
 		v.Background(th.raised)
 	}
-	v.Children(func() {
-		tsUI.on(ui.Text(c, pick(value == "", "Empty", value))).SingleLine().Shrink(1).MinWidth(0).
+	v.Children(func() { // an empty value shows nothing at rest, its placeholder on hover or focus
+		tsUI.on(ui.Text(c, pick(value == "", pick(over, "Empty", ""), value))).SingleLine().Shrink(1).MinWidth(0).
 			TextColor(pick(value == "", th.text3, th.text))
 	})
 	if v.Clicked() || v.Shortcut(0, ui.KeyEnter) {
@@ -181,7 +180,7 @@ func (a *app) finishSupertagEdit(save bool) {
 	}
 	if edit.def {
 		template := templateBlock(edit.p)
-		if template != edit.b || template != nil && valueOfSupertagField(template, edit.field) != edit.before {
+		if template != edit.b || template != nil && a.fieldValue(template, edit.field) != edit.before {
 			a.notice = "This default changed while you were editing it."
 			return
 		}
@@ -191,26 +190,29 @@ func (a *app) finishSupertagEdit(save bool) {
 			if err != nil {
 				return err
 			}
-			return setSupertagField(edit.p.doc, template, edit.field, value)
+			return setSupertagField(edit.p.doc, template, edit.field, value, a.tagDefs)
 		})
 		return
 	}
-	if edit.p.doc.PathOf(edit.b) == nil || valueOfSupertagField(edit.b, edit.field) != edit.before {
+	if edit.p.doc.PathOf(edit.b) == nil || a.fieldValue(edit.b, edit.field) != edit.before {
 		a.notice = "This field changed while you were editing it."
 		return
 	}
 	a.cur = edit.p
 	if a.change(func() error {
-		return setSupertagField(edit.p.doc, edit.b, edit.field, value)
+		return setSupertagField(edit.p.doc, edit.b, edit.field, value, a.tagDefs)
 	}) {
 		a.g.reindex(edit.p)
 	}
 }
 
-func setSupertagField(doc *core.Document, b *core.Block, name, value string) error {
+func setSupertagField(doc *core.Document, b *core.Block, name, value string, defs core.Defs) error {
+	if core.HiddenProperty(name) || strings.ContainsAny(value, "\r\n") {
+		return core.ErrHeader
+	}
 	if b.Pre {
-		core.SetPageField(doc, name, value)
-		return nil
+		_, err := core.SetPageField(doc, name, value, defs)
+		return err
 	}
 	if child, _ := findSupertagField(b, name); child != nil {
 		line, tail, multiline := strings.Cut(child.Content, "\n")
@@ -225,7 +227,7 @@ func setSupertagField(doc *core.Document, b *core.Block, name, value string) err
 		return core.ApplyOps(doc, []core.Op{{Op: "set_content", At: doc.PathOf(child), Content: content}})
 	}
 	for i, kv := range b.Properties {
-		if kv[0] == strings.ToLower(name) {
+		if strings.EqualFold(kv[0], name) {
 			return core.ApplyOps(doc, []core.Op{{Op: "set_property", At: doc.PathOf(b), Offset: i, Content: kv[0] + ":: " + value}})
 		}
 	}

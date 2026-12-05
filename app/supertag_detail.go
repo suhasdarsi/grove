@@ -30,12 +30,9 @@ func walkTaggedWith(blocks []*core.Block, names func(string, func(string)), visi
 	var cur *core.Block
 	each := func(name string) { visit(cur, name) } // one closure, not one a block
 	for _, b := range blocks {
-		if b.Pre { // the page's own tags: its header's tag line
-			if first := firstLine(b.Content); strings.HasPrefix(first, "#") {
-				if _, ok := core.TagLine(first); ok {
-					cur = b
-					names(first, each)
-				}
+		if b.Pre { // the page's own tags: its header's tag line, as core reads it
+			for _, tag := range core.PreHeader(b, nil).Tags {
+				visit(b, tag)
 			}
 			continue
 		}
@@ -181,7 +178,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 					}
 				})
 				for _, field := range fields {
-					value := valueOfSupertagField(entry.b, field.name)
+					value := a.fieldValue(entry.b, field.name)
 					ui.Row(c.Key(field.name)).Width(fieldWidth).Grow(fieldGrow).Shrink(0).AlignItems(ui.Center).Children(func() {
 						a.supertagValue(c, supertagCell{p: entry.p, b: entry.b, field: field.name, in: a.sheet}, value, "Edit "+field.name)
 					})

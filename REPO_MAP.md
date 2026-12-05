@@ -15,8 +15,9 @@
 - Real-window e2e (`-tags e2e`): OFF for coding agents on the owner's desktop (see AGENTS.md)
 
 ## Layout
-- `core/` — outline engine: parse, serialize, ops, graph index, search, undo clone, `WriteFileAtomic` (atomic.go). No UI imports.
-  - `supertag.go` — the supertag model shared by app and CLI: fields, tag lines, a page's header (tags + `Name: value` lines before the first bullet), template fields. `tagindex.go` — graph-wide tags/tagged for the CLI. `migrate.go` — `PlanPageTags`/`ApplyPageTags` (title-repeating first block → page tags; backups; idempotent).
+- `core/` — outline engine: parse, serialize, ops, graph index, search, undo clone. No UI imports.
+  - `atomic.go` — `WriteFileAtomic` (through symlinks); `ReplaceFile` (writes only if the file still holds the bytes read, else `ErrChanged`) and `WriteBacked` (backup, then ReplaceFile): every CLI/migration write goes through these. `tagscan.go` — `ScanTags`, the one tag reader for app and CLI.
+  - `supertag.go` — the supertag model shared by app and CLI: fields, tag lines, a page's header (tag line + only the fields its tags define; ends at the first other line), `Defs`, transactional header edits (`ErrHeader` if it wouldn't read back), `HiddenProperty`. `tagindex.go` — graph-wide tags/tagged, `BlockField`. `migrate.go` — `PlanPageTags`/`ApplyPageTags(plan)` (converts only the plan's pages whose sha256 still matches; result: converted/skipped/failed/untouched).
 - `core/update/` — in-app updates: release check, download, install.
 - `cli/` — the grove command (JSON over core; contract in SPEC.md) and `guide.md`, its `help` text and Claude Code's skill. `supertags.go`: tags, tagged, tag/untag, set, migrate-tags. `cmd/grove/` runs it; so does the app binary as `Grove cli …`.
 - `app/` — MyGo UI. Views are functions of state; edits go through core ops.
@@ -50,4 +51,6 @@
 - Undo keeps at most `maxUndo` whole-page snapshots, fewer on huge pages (`undoBlocks`). Per-block view maps are pruned by `pruneBlockMaps`; each page memoizes its texts' supertag names (`walkTags`, read by `scanTags` in tagscan.go, held equal to `tokenize` by a randomized test).
 - A `Name: value` line is a field only where a tag on its block/page defines it. Tag chips use NBSP (`nbsp`), so texts in tests read `#two\u00a0words`.
 - `blogFixture` (app/blogpost_fixture_test.go) is the owner's Blog Post shape; `GROVE_RENDER_DIR=… go test ./app -run 'Render|ConvertPageTags'` writes query/page/migration renders.
+- A failed save leaves the page unsaved (`p.unsaved()`; `flushEditing` returns the error): file-level work (rename, delete, tag conversion) refuses then.
+- The supertag directory's counts are the index's (`g.tagBlocks`, kept by reindex), not a walk per frame.
 - Unedited files are never rewritten; block edits change only their lines. Blocks and properties from older Grove versions are plain Markdown (`legacy_notes_test.go`).

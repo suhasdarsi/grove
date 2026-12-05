@@ -2,6 +2,9 @@ package core
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,145 +22,350 @@ import (
 //		- Status: Draft
 //	- The first paragraph.
 //
-// PlanPageTags finds them; ApplyPageTags rewrites each into the page's
-// own tags and fields, keeping a copy of the file in logseq/bak first:
+// PlanPageTags finds them; ApplyPageTags rewrites the pages a plan lists,
+// and only those, into the page's own tags and fields, keeping a copy of
+// each file in logseq/bak first:
 //
 //	#[[Blog Post]]
 //	Status: Draft
 //
 //	- The first paragraph.
 //
-// Only that exact shape is converted: the first block's text, without its
-// tags, is the page's name; everything under it is a field one of its tags
-// defines, one line each, with nothing under it; nothing refers to the
-// block; and the page has no tags or text of its own before it yet. Every
-// other page with a tagged first block is listed with why it was left as
-// it is. Once converted, a page is no longer a candidate, so a second run
-// changes nothing.
+// Only that shape is converted: a page (not a journal day) with nothing
+// above its first bullet; a first block that is not a task, one line,
+// its text the page's name (ignoring case and repeated spaces) followed
+// only by tags, each with a definition; under it only fields those tags
+// define, one line each, nothing under them; and nothing anywhere in the
+// graph's text naming the block's id. Every other page whose first block
+// has a tag is listed with why it stays. A converted page is no longer a
+// candidate, so a second run changes nothing.
 
 // TagMove is one page the conversion rewrites (or rewrote).
 type TagMove struct {
 	Page    string   `json:"page"`
 	File    string   `json:"file"`
+	SHA256  string   `json:"sha256"`        // the file's bytes the plan was made from
 	Removed string   `json:"removed_block"` // the first block's text, which goes
 	Tags    []string `json:"tags"`
 	Fields  []Field  `json:"fields"`
 	Backup  string   `json:"backup,omitempty"` // once applied: the file as it was
 }
 
-// TagSkip is a page with a tagged first block that stays as it is.
+// TagSkip is a page left as it is, and why.
 type TagSkip struct {
 	Page   string `json:"page"`
 	File   string `json:"file"`
-	Block  string `json:"block"`
+	Block  string `json:"block,omitempty"`
 	Reason string `json:"reason"`
 }
 
-// TagPlan is what the conversion does to a graph.
+// TagPlan is what the conversion would do to a graph.
 type TagPlan struct {
 	Convert []TagMove `json:"convert"`
 	Skip    []TagSkip `json:"leave_alone"`
 }
 
+// TagFailure is a page the conversion could not write.
+type TagFailure struct {
+	Page  string `json:"page"`
+	File  string `json:"file"`
+	Error string `json:"error"`
+}
+
+// TagResult is what ApplyPageTags did with a plan: every page the plan
+// listed to convert is in exactly one of its lists.
+type TagResult struct {
+	Converted []TagMove    `json:"converted"`
+	Skipped   []TagSkip    `json:"skipped"`   // changed since the plan, or no longer the shape
+	Failed    []TagFailure `json:"failed"`    // could not be written; the conversion stopped there
+	Untouched []TagMove    `json:"untouched"` // not tried, after a failure
+}
+
+// Err is the failure, if one stopped the conversion.
+func (r *TagResult) Err() error {
+	if len(r.Failed) == 0 {
+		return nil
+	}
+	f := r.Failed[0]
+	return fmt.Errorf("stopped at %s: %s", f.File, f.Error)
+}
+
 // PlanPageTags lists what ApplyPageTags would change in the graph at dir,
 // and what it would leave alone and why. It writes nothing.
 func PlanPageTags(dir string) (*TagPlan, error) {
-	plan, _, err := planPageTags(dir)
-	return plan, err
-}
-
-// ApplyPageTags converts the pages PlanPageTags lists, reading each file
-// again just before writing it, backing it up first.
-func ApplyPageTags(dir string, now time.Time) (*TagPlan, error) {
-	plan, docs, err := planPageTags(dir)
+	snap, err := takeSnapshot(dir)
 	if err != nil {
 		return nil, err
 	}
-	for i := range plan.Convert {
-		m := &plan.Convert[i]
-		path := filepath.Join(dir, filepath.FromSlash(m.File))
-		old, err := os.ReadFile(path)
-		if err != nil {
-			return plan, err
+	plan := &TagPlan{Convert: []TagMove{}, Skip: []TagSkip{}}
+	for _, p := range snap.g.Pages {
+		if !p.HasFile {
+			continue
 		}
-		if !bytes.Equal(old, docs[i].raw) {
-			return plan, fmt.Errorf("%s changed while converting; run it again", m.File)
-		}
-		bak, err := Backup(dir, m.File, old, now)
-		if err != nil {
-			return plan, err
-		}
-		m.Backup = bak
-		if err := WriteFileAtomic(path, docs[i].out); err != nil {
-			return plan, err
+		move, _, skip, candidate := snap.convert(p, snap.raw[p.File])
+		switch {
+		case !candidate:
+		case skip != "":
+			plan.Skip = append(plan.Skip, TagSkip{Page: p.Name, File: p.File, Block: move.Removed, Reason: skip})
+		default:
+			plan.Convert = append(plan.Convert, move)
 		}
 	}
 	return plan, nil
 }
 
-type converted struct {
-	raw, out []byte
+// ApplyPageTags converts exactly the pages plan lists, each only if its
+// file still has the bytes the plan was made from and is still the shape
+// above; any other is reported skipped. Each file is backed up, then
+// replaced only if nothing wrote it meanwhile (WriteBacked). A page that
+// can't be written stops the conversion; the result says what was
+// converted, skipped, failed and left untouched. The error is for a graph
+// that can't be read at all.
+func ApplyPageTags(dir string, plan *TagPlan, now time.Time) (*TagResult, error) {
+	snap, err := takeSnapshot(dir)
+	if err != nil {
+		return nil, err
+	}
+	res := &TagResult{Converted: []TagMove{}, Skipped: []TagSkip{}, Failed: []TagFailure{}, Untouched: []TagMove{}}
+	for i, m := range plan.Convert {
+		skip := func(reason string) {
+			res.Skipped = append(res.Skipped, TagSkip{Page: m.Page, File: m.File, Block: m.Removed, Reason: reason})
+		}
+		p, raw := snap.byFile[m.File], snap.raw[m.File]
+		if p == nil || sum(raw) != m.SHA256 {
+			skip("it changed since the preview")
+			continue
+		}
+		move, out, reason, _ := snap.convert(p, raw)
+		if reason != "" {
+			skip(reason)
+			continue
+		}
+		if fmt.Sprint(move.Tags, move.Fields) != fmt.Sprint(m.Tags, m.Fields) {
+			skip("its tags' fields changed since the preview")
+			continue
+		}
+		bak, err := WriteBacked(dir, m.File, raw, true, out, now)
+		switch {
+		case errors.Is(err, ErrChanged):
+			skip("it changed since the preview")
+			continue
+		case err != nil:
+			res.Failed = append(res.Failed, TagFailure{Page: m.Page, File: m.File, Error: err.Error()})
+			res.Untouched = append(res.Untouched, plan.Convert[i+1:]...)
+			return res, nil
+		}
+		move.Backup = bak
+		res.Converted = append(res.Converted, move)
+	}
+	return res, nil
 }
 
-func planPageTags(dir string) (*TagPlan, []converted, error) {
+func sum(b []byte) string {
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
+}
+
+// snapshot is the graph's pages and every page file's bytes, read once.
+type snapshot struct {
+	g      *Graph
+	raw    map[string][]byte
+	lower  map[string][]byte // raw, lower-cased, for finding ids
+	byFile map[string]*Page
+}
+
+func takeSnapshot(dir string) (*snapshot, error) {
 	g, err := LoadGraph(dir)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	referenced := map[string]bool{}
-	for _, p := range g.Pages {
-		walkBlocks(p.Top, nil, func(_ []int, b *Block) {
-			for _, id := range b.BlockRefs {
-				referenced[strings.ToLower(id)] = true
-			}
-		})
-	}
-	defs := map[string][]Field{}
-	fieldsOf := func(tag string) []Field {
-		key := strings.ToLower(tag)
-		if f, ok := defs[key]; ok {
-			return f
-		}
-		var doc *Document
-		if p := g.ByLower[key]; p != nil && p.HasFile {
-			doc = &Document{Blocks: p.Top}
-		}
-		defs[key] = TemplateFields(tag, doc)
-		return defs[key]
-	}
-	plan := &TagPlan{Convert: []TagMove{}, Skip: []TagSkip{}}
-	var docs []converted
+	s := &snapshot{g: g, raw: map[string][]byte{}, lower: map[string][]byte{}, byFile: map[string]*Page{}}
 	for _, p := range g.Pages {
 		if !p.HasFile {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p.File)))
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		doc := ParseBytes(raw)
-		first := firstOutlineBlock(doc)
-		if first == nil {
-			continue
-		}
-		line, _, _ := strings.Cut(first.Content, "\n")
-		title, tags := titleAndTags(line)
-		if len(tags) == 0 {
-			continue
-		}
-		skip := func(reason string) {
-			plan.Skip = append(plan.Skip, TagSkip{Page: p.Name, File: p.File, Block: line, Reason: reason})
-		}
-		move, reason := convertPage(doc, p.Name, first, title, tags, fieldsOf, referenced)
-		if reason != "" {
-			skip(reason)
-			continue
-		}
-		move.File = p.File
-		plan.Convert = append(plan.Convert, move)
-		docs = append(docs, converted{raw: raw, out: Serialize(doc)})
+		s.raw[p.File], s.lower[p.File], s.byFile[p.File] = raw, bytes.ToLower(raw), p
 	}
-	return plan, docs, nil
+	return s, nil
+}
+
+// definition is whether tag has a definition: a tag page with a fields
+// block, or a built-in tag.
+func (s *snapshot) definition(tag string) bool {
+	if builtinFields[strings.ToLower(tag)] != nil {
+		return true
+	}
+	p := s.g.ByLower[strings.ToLower(tag)]
+	return p != nil && p.HasFile && TemplateBlock(&Document{Blocks: p.Top}) != nil
+}
+
+// named is whether any page's text, with the file at rel as out, has id.
+func (s *snapshot) named(id, rel string, out []byte) bool {
+	id = strings.ToLower(id)
+	for file, text := range s.lower {
+		if file == rel {
+			text = bytes.ToLower(out)
+		}
+		if bytes.Contains(text, []byte(id)) {
+			return true
+		}
+	}
+	return false
+}
+
+// convert reads a page's bytes and, if its first block has a tag (it is
+// a candidate), converts it: the move and the new bytes, or why not.
+func (s *snapshot) convert(p *Page, raw []byte) (move TagMove, out []byte, skip string, candidate bool) {
+	doc := ParseBytes(raw)
+	first := firstOutlineBlock(doc)
+	if first == nil {
+		return move, nil, "", false
+	}
+	var found []string
+	ScanTags(first.Content, func(t string) { found = append(found, t) })
+	if len(found) == 0 {
+		return move, nil, "", false
+	}
+	move = TagMove{Page: p.Name, File: p.File, SHA256: sum(raw), Removed: first.Content, Fields: []Field{}}
+	out, skip = s.rewrite(doc, p, first, &move)
+	return move, out, skip, true
+}
+
+func (s *snapshot) rewrite(doc *Document, p *Page, first *Block, move *TagMove) ([]byte, string) {
+	switch {
+	case p.Journal:
+		return nil, "journal days stay as they are"
+	case first.Marker != nil:
+		return nil, "its first block is a task"
+	case strings.Contains(first.Content, "\n"):
+		return nil, "its first block has more than one line"
+	case hasText(first.tail):
+		return nil, "text follows its first block outside the outline"
+	}
+	if pre := doc.Pre(); pre != nil && (!allBlank(pre) || hasText(pre.tail)) {
+		return nil, "it has properties or text above its first block"
+	}
+	title, tags := trailingTags(first.Content)
+	var all []string
+	ScanTags(first.Content, func(t string) { all = append(all, t) })
+	if fmt.Sprint(all) != fmt.Sprint(tags) {
+		return nil, "a tag is inside its first block's text, not after it"
+	}
+	if !strings.EqualFold(strings.Join(strings.Fields(title), " "), strings.Join(strings.Fields(p.Name), " ")) {
+		return nil, "its first block's text is not the page's name"
+	}
+	move.Tags = tags
+	for _, t := range tags {
+		if !s.definition(t) {
+			return nil, TagMarkdown(t) + " has no definition (a tag page with fields)"
+		}
+	}
+	id := ""
+	for _, kv := range first.Properties {
+		switch kv[0] {
+		case "id":
+			id = kv[1]
+		case "collapsed":
+		default:
+			return nil, "its first block has the property " + kv[0] + "::"
+		}
+	}
+	defs := func(tag string) []Field { return s.g.TagFields(tag) }
+	seen := map[string]bool{}
+	lines := []string{}
+	for _, child := range first.Children {
+		f, ok := ReadField(child.Content)
+		switch {
+		case strings.Contains(child.Content, "\n") || !ok:
+			return nil, fmt.Sprintf("%q under its first block is not a field", firstLineOf(child.Content))
+		case seen[strings.ToLower(f.Name)]:
+			return nil, fmt.Sprintf("the field %q is under it twice", f.Name)
+		case len(child.Children) > 0 || len(child.Properties) > 0 || hasText(child.tail):
+			return nil, fmt.Sprintf("the field %q has more under it", f.Name)
+		}
+		if _, def := defined(tags, defs, f.Name); !def {
+			return nil, fmt.Sprintf("no tag of its first block defines the field %q", f.Name)
+		}
+		seen[strings.ToLower(f.Name)] = true
+		move.Fields = append(move.Fields, f)
+		lines = append(lines, child.Content)
+	}
+
+	// The new header: the blank lines there were above the first block,
+	// the tag line, the fields, then the blank lines that were in and
+	// after the block, which kept the outline apart.
+	end := doc.Newline
+	if len(first.head) > 0 && first.head[0].end != "" {
+		end = first.head[0].end
+	}
+	var head []rawLine
+	if pre := doc.Pre(); pre != nil {
+		head = append(head, pre.head...)
+	}
+	var tagText []string
+	for _, t := range tags {
+		tagText = append(tagText, TagMarkdown(t))
+	}
+	head = append(head, rawLine{strings.Join(tagText, " "), end})
+	for _, l := range lines {
+		head = append(head, rawLine{l, end})
+	}
+	kept := append([]rawLine(nil), first.tail...)
+	for _, child := range first.Children {
+		kept = append(kept, child.tail...)
+	}
+	last := lastRawLine(first)
+	rest := len(doc.Blocks) - 1
+	if doc.Pre() != nil {
+		rest--
+	}
+	if len(kept) == 0 && rest > 0 {
+		kept = append(kept, rawLine{"", end})
+	}
+	head = append(head, kept...)
+	if rest == 0 { // the file ends as the block did
+		head[len(head)-1].end = last.end
+	}
+	pre := newBlock()
+	pre.Pre = true
+	pre.head = head
+	refreshPre(pre)
+	var blocks []*Block
+	blocks = append(blocks, pre)
+	for _, b := range doc.Blocks {
+		if !b.Pre && b != first {
+			blocks = append(blocks, b)
+		}
+	}
+	bodyBefore := body(&Document{Blocks: blocks[1:], Newline: doc.Newline, IndentUnit: doc.IndentUnit, finalNewline: doc.finalNewline})
+	doc.Blocks = blocks
+	out := Serialize(doc)
+
+	re := ParseBytes(out)
+	got := PreHeader(re.Pre(), defs)
+	if re.Pre() == nil || len(re.Pre().head) != len(head) || !bytes.Equal(body(re), bodyBefore) ||
+		fmt.Sprint(got.Tags, got.Fields) != fmt.Sprint(tags, move.Fields) {
+		return nil, "it would not read back the same once converted"
+	}
+	if id != "" && s.named(id, move.File, out) {
+		return nil, "other text names its first block's id"
+	}
+	return out, ""
+}
+
+// lastRawLine is the last line a block and its children own.
+func lastRawLine(b *Block) rawLine {
+	for len(b.Children) > 0 {
+		b = b.Children[len(b.Children)-1]
+	}
+	if len(b.tail) > 0 {
+		return b.tail[len(b.tail)-1]
+	}
+	return b.head[len(b.head)-1]
 }
 
 func firstOutlineBlock(doc *Document) *Block {
@@ -169,112 +377,40 @@ func firstOutlineBlock(doc *Document) *Block {
 	return nil
 }
 
-// convertPage rewrites doc's first block, b, into the page's tags and
-// fields, or says why it doesn't.
-func convertPage(doc *Document, page string, b *Block, title string, tags []string, fieldsOf func(string) []Field, referenced map[string]bool) (TagMove, string) {
-	move := TagMove{Page: page, Removed: b.Content, Tags: tags, Fields: []Field{}}
-	switch {
-	case strings.Contains(b.Content, "\n"):
-		return move, "its first block has more than one line"
-	case !strings.EqualFold(title, page):
-		return move, "its first block's text is not the page's name"
-	case hasText(b.tail):
-		return move, "text follows its first block outside the outline"
-	}
-	if pre := doc.Pre(); pre != nil {
-		if strings.TrimSpace(pre.Content) != "" {
-			return move, "it has text before its first block"
-		}
-	}
-	for _, kv := range b.Properties {
-		switch kv[0] {
-		case "id":
-			if referenced[strings.ToLower(kv[1])] {
-				return move, "other blocks refer to its first block"
-			}
-		case "collapsed":
-		default:
-			return move, "its first block has the property " + kv[0] + "::"
-		}
-	}
-	defined := func(name string) bool {
-		for _, t := range tags {
-			for _, f := range fieldsOf(t) {
-				if strings.EqualFold(f.Name, name) {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	var lines []string
-	for _, child := range b.Children {
-		f, ok := ReadField(child.Content)
-		switch {
-		case strings.Contains(child.Content, "\n") || !ok:
-			return move, fmt.Sprintf("%q under its first block is not a field", firstLineOf(child.Content))
-		case !defined(f.Name):
-			return move, fmt.Sprintf("no tag of its first block defines the field %q", f.Name)
-		case len(child.Children) > 0 || len(child.Properties) > 0 || hasText(child.tail):
-			return move, fmt.Sprintf("the field %q has more under it", f.Name)
-		}
-		if _, dup := PreField(doc.Pre(), f.Name); dup {
-			return move, fmt.Sprintf("the page already has a property %q", f.Name)
-		}
-		move.Fields = append(move.Fields, f)
-		lines = append(lines, strings.TrimSpace(child.Content))
-	}
-	if err := opDelete(doc, doc.PathOf(b)); err != nil {
-		return move, err.Error()
-	}
-	setHeader(doc, Header{Tags: tags, Lines: lines})
-	return move, ""
-}
-
 func firstLineOf(s string) string {
 	line, _, _ := strings.Cut(s, "\n")
 	return line
 }
 
-// titleAndTags splits a line into its text without tags, spaces made
-// single, and its tags in order.
-func titleAndTags(line string) (string, []string) {
-	var words, tags []string
-	r := []rune(line)
-	start := 0
-	flush := func(end int) {
-		words = append(words, strings.Fields(string(r[start:end]))...)
-	}
-	for i := 0; i < len(r); i++ {
-		if r[i] != '#' || i > 0 && r[i-1] != ' ' && r[i-1] != '\t' {
-			continue
-		}
+// trailingTags splits a line into its text and the tags at its end, each
+// after a space: "Title #[[Blog Post]] #idea" is "Title" and both.
+func trailingTags(line string) (string, []string) {
+	var tags []string
+	s := strings.TrimRight(line, " \t")
+	for {
 		var name string
-		end := i
-		if i+2 < len(r) && r[i+1] == '[' && r[i+2] == '[' {
-			k := strings.Index(string(r[i+3:]), "]]")
-			if k < 0 {
-				continue
+		at := -1
+		if strings.HasSuffix(s, "]]") {
+			if k := strings.LastIndex(s, "#[["); k >= 0 {
+				name, at = strings.TrimSpace(s[k+3:len(s)-2]), k
+				if name == "" || strings.ContainsAny(name, "[]") {
+					at = -1
+				}
 			}
-			inner := []rune(string(r[i+3:])[:k])
-			name = strings.TrimSpace(string(inner))
-			end = i + 3 + len(inner) + 2
-		} else {
-			j := i + 1
-			for j < len(r) && isTagRune(r[j]) {
-				j++
+		} else if k := strings.LastIndexByte(s, '#'); k >= 0 && k+1 < len(s) {
+			name, at = s[k+1:], k
+			for _, r := range name {
+				if !isTagRune(r) {
+					at = -1
+					break
+				}
 			}
-			name = string(r[i+1 : j])
-			end = j
 		}
-		if name == "" || strings.ContainsAny(name, "[]") || end < len(r) && r[end] != ' ' && r[end] != '\t' {
-			continue
+		if at < 0 || at > 0 && s[at-1] != ' ' && s[at-1] != '\t' {
+			break
 		}
-		flush(i)
-		tags = append(tags, name)
-		start = end
-		i = end - 1
+		tags = append([]string{name}, tags...)
+		s = strings.TrimRight(s[:at], " \t")
 	}
-	flush(len(r))
-	return strings.Join(words, " "), tags
+	return s, tags
 }

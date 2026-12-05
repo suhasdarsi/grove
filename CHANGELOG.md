@@ -15,7 +15,10 @@ All notable changes to Grove are recorded here. The format follows
 - Settings › Library › Page tags moves tags from a first block that repeats
   the page's title onto the page, after a preview of what changes and what
   stays and why. Each file is kept in `logseq/bak` first; running it again
-  changes nothing. `grove migrate-tags` does the same (`--apply` to write).
+  changes nothing. Convert writes exactly the pages previewed, skips any
+  changed since, refuses while an edit could not be saved, and lists what
+  it converted, skipped and could not. `grove migrate-tags` previews;
+  `--apply <plan>` converts the saved preview.
 - `grove tags`, `grove tagged <tag> [Field=value…]`, `grove tag`/`untag
   <page> <tag>` and `grove set <page> <field> <value>`, for agents.
 - The Supertags list shows each tag's fields and how many pages and blocks

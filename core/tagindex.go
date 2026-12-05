@@ -27,61 +27,51 @@ type TagInfo struct {
 	Blocks int     `json:"blocks"` // blocks that have it
 }
 
-// BlockTags are the tags in a block's text, outside code, in order. A
-// live query's block ("#tag | Field = value") and a tag's definition
-// block have none.
+// BlockTags are a block's tags, in order, read as the app reads them
+// (ScanTags over its text and its property values); a page's header
+// block has its tag line's. A live query's block ("#tag | Field =
+// value") and a tag's definition block have none.
 func BlockTags(b *Block) []string {
 	if b.Pre {
-		return PreHeader(b).Tags
+		return PreHeader(b, nil).Tags
 	}
 	for _, kv := range b.Properties {
 		if kv[0] == TemplateMarker {
 			return nil
 		}
 	}
-	first := strings.TrimSpace(firstLineOf(b.Content))
-	if strings.HasPrefix(first, "#") && strings.Contains(first, "|") {
+	if IsQuery(b.Content) {
 		return nil
 	}
 	var tags []string
-	fence := false
-	for _, line := range strings.Split(b.Content, "\n") {
-		if isFence(line) {
-			fence = !fence
-			continue
-		}
-		if fence {
-			continue
-		}
-		_, found := titleAndTags(withoutCode(line))
-		tags = append(tags, found...)
+	add := func(name string) { tags = append(tags, name) }
+	ScanTags(b.Content, add)
+	for _, kv := range b.Properties {
+		ScanTags(kv[1], add)
 	}
 	return tags
 }
 
-// withoutCode blanks `code` spans, whose tags are not tags.
-func withoutCode(line string) string {
-	if !strings.Contains(line, "`") {
-		return line
+// IsQuery is whether a block's text is a live query: its first line a
+// lone tag, a pipe, then the condition.
+func IsQuery(content string) bool {
+	line := strings.TrimSpace(firstLineOf(content))
+	head, _, pipe := strings.Cut(line, "|")
+	if !pipe {
+		return false
 	}
-	r := []rune(line)
-	in := false
-	for i, c := range r {
-		if c == '`' {
-			in = !in
-			r[i] = ' '
-		} else if in {
-			r[i] = ' '
-		}
-	}
-	return string(r)
+	toks, ok := tagTokens(strings.TrimSpace(head))
+	return ok && len(toks) == 1
 }
 
 // BlockField is a block's value for a field: its "Name: value" child,
-// else a property of that name.
-func BlockField(b *Block, name string) (string, bool) {
+// else a property of that name; a page's, from its header (PreField).
+func BlockField(b *Block, name string, defs Defs) (string, bool) {
 	if b.Pre {
-		return PreField(b, name)
+		return PreField(b, name, defs)
+	}
+	if HiddenProperty(name) {
+		return "", false
 	}
 	for _, child := range b.Children {
 		if f, ok := ReadField(firstLineOf(child.Content)); ok && strings.EqualFold(f.Name, name) {
@@ -124,7 +114,7 @@ func (g *Graph) Tagged(tag string) []Tagged {
 				t.Text, t.Path = firstLineOf(b.Content), path
 			}
 			for _, f := range fields {
-				v, _ := BlockField(b, f.Name)
+				v, _ := BlockField(b, f.Name, g.TagFields)
 				t.Fields[f.Name] = v
 			}
 			out = append(out, t)

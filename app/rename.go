@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -40,7 +41,10 @@ func (a *app) renamePage(p *pageState, name string) bool {
 		return false
 	}
 
-	a.flushEditing() // the disk must hold everything first: core works on the files
+	if err := a.flushEditing(); err != nil { // the disk must hold everything first: core works on the files
+		a.notice = "Could not rename: " + err.Error()
+		return false
+	}
 	cg, err := core.LoadGraph(a.dir)
 	if err == nil && cg.ByLower[strings.ToLower(old)] != nil {
 		err = cg.Rename(old, name)
@@ -161,8 +165,10 @@ func (a *app) startRename() {
 }
 
 // flushEditing writes what is being edited and every unsaved page to
-// disk, for work on the files themselves.
-func (a *app) flushEditing() {
+// disk, for work on the files themselves. A page whose write failed
+// stays unsaved (dirty, its save due again), and the error names it:
+// work on the files must not go ahead, as the disk lacks its edits.
+func (a *app) flushEditing() error {
 	if a.editing != nil {
 		a.syncText(a.text)
 		a.finishOutlineSupertags()
@@ -170,11 +176,26 @@ func (a *app) flushEditing() {
 	for q := range a.unsaved {
 		a.save(q)
 	}
+	var failed []string
+	var first error
 	for _, q := range a.g.byName {
-		if q.st != nil {
-			q.st.flush()
+		if q.st == nil {
+			continue
+		}
+		q.st.flush()
+		if err := q.st.lastWriteError(); err != nil {
+			a.markDirty(q)
+			failed = append(failed, fmt.Sprintf("%q", q.name))
+			if first == nil {
+				first = err
+			}
 		}
 	}
+	if len(failed) == 0 {
+		return nil
+	}
+	sort.Strings(failed)
+	return fmt.Errorf("%s could not be saved (%v); save it first", strings.Join(failed, ", "), first)
 }
 
 // deletePage deletes p with core's Trash: its file moves to
@@ -182,7 +203,10 @@ func (a *app) flushEditing() {
 // as links to a page without a file. Undo's steps are dropped, as for
 // a rename; the journal is shown.
 func (a *app) deletePage(p *pageState) {
-	a.flushEditing()
+	if err := a.flushEditing(); err != nil {
+		a.notice = "Could not delete: " + err.Error()
+		return
+	}
 	cg, err := core.LoadGraph(a.dir)
 	rel := ""
 	if err == nil {

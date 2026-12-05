@@ -134,3 +134,37 @@ func TestReadStampedReadsWholeFiles(t *testing.T) {
 		t.Fatal("a missing file read without an error")
 	}
 }
+
+// The supertag directory's counts come from the index: a frame of it over
+// a dense 10,000-block page with 12 tags walks no blocks, and the counts
+// stay equal to the tagged blocks as pages change.
+func TestSupertagDirectoryCountsFromTheIndex(t *testing.T) {
+	var sb strings.Builder
+	for i := 0; i < 10_000; i++ {
+		fmt.Fprintf(&sb, "- block %d #t%d #t%d\n", i, i%12, (i+1)%12)
+	}
+	h := open(t, "pages/dense.md", map[string]string{"pages/dense.md": sb.String(), "pages/other.md": "#t1\n\n- one #t1\n\t- child #t1 #t1\n"})
+	h.tt.SetSize(1100, 900)
+	h.a.navigate(place{supertags: true})
+	h.tt.Frame()
+	h.shown("#t1", "1671 have it") // 1,668 blocks of dense; the other page, its block and child
+	allocs := testing.AllocsPerRun(5, func() { h.a.version++; h.tt.Frame() })
+	if allocs > 10_000 { // 3,167 now; 4.8 million when each frame walked every tagged block
+		t.Fatalf("a directory frame made %.0f allocations", allocs)
+	}
+	count := func() {
+		t.Helper()
+		for key := range h.a.g.supertags {
+			if got, want := h.a.g.tagBlocks[key], len(h.a.g.taggedBlocks(key)); got != want {
+				t.Fatalf("#%s: the index counts %d, the pages have %d", key, got, want)
+			}
+		}
+	}
+	count()
+	other := h.a.g.find("other")
+	other.doc.Blocks[1].Content = "one, untagged"
+	h.a.g.reindex(other)
+	count()
+	h.a.g.reindex(other) // the same again: no double counting
+	count()
+}

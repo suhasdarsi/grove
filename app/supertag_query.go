@@ -51,7 +51,7 @@ func (a *app) querySupertags(q supertagQuery) []taggedBlock {
 	}
 	var results []taggedBlock
 	for _, entry := range a.g.taggedBlocks(q.tag) {
-		if core.SameFieldValue(valueOfSupertagField(entry.b, q.field), q.value) {
+		if core.SameFieldValue(a.fieldValue(entry.b, q.field), q.value) {
 			results = append(results, entry)
 		}
 	}
@@ -89,7 +89,8 @@ func (a *app) queryInset(depth int) float32 {
 	return a.gut + float32(24*depth) + bulletW + bulletGap
 }
 
-// queryHeadView names a query's field columns, once, above its results.
+// queryHeadView names a query's field columns, once, on a compact line
+// that sits on its first result: caption type, no space around it.
 func (a *app) queryHeadView(c *ui.Context, it item) {
 	q, _ := parseSupertagQuery(it.query.Content)
 	cols := a.queryColumns(q, it.projection.depth)
@@ -97,7 +98,7 @@ func (a *app) queryHeadView(c *ui.Context, it item) {
 		return
 	}
 	th := a.th
-	ui.Row(c.Key("query head")).Padding(2, a.gut, 2, a.queryInset(it.projection.depth)).Gap(0).Children(func() {
+	ui.Row(c.Key("query head")).Padding(0, a.gut, 0, a.queryInset(it.projection.depth)).Gap(0).Children(func() {
 		ui.Box(c).Grow(1)
 		for _, name := range cols {
 			ui.Row(c.Key(name)).Width(queryColW).Shrink(0).PaddingX(supertagCellPad).Children(func() {
@@ -144,9 +145,20 @@ func (a *app) supertagQueryProjection(c *ui.Context, it item) {
 			}
 		}
 		col.Children(func() {
-			if page {
-				t := ui.Text(c.Key("page"), title).Font(textFace).FontSize(fs).LineHeight(lh / fs).
-					TextColor(pick(hovered, th.linkHover, th.link)).MinWidth(0).Cursor(ui.CursorPointer)
+			if page { // its name, then its other tags, as a block result shows its own
+				spans := []ui.Span{{Text: title, Color: pick(hovered, th.linkHover, th.link)}}
+				for _, tag := range core.PreHeader(r.b, nil).Tags {
+					if !strings.EqualFold(tag, q.tag) {
+						spans = append(spans, ui.Span{Text: " "}, supertagSpan("#"+a.g.supertagName(tag), th))
+					}
+				}
+				var t ui.Element
+				if len(spans) == 1 {
+					t = ui.Text(c.Key("page"), title).TextColor(spans[0].Color)
+				} else {
+					t = ui.RichText(c.Key("page"), spans...)
+				}
+				t.Font(textFace).FontSize(fs).LineHeight(lh / fs).MinWidth(0).Cursor(ui.CursorPointer)
 				if t.Clicked() {
 					a.goTo = &place{p: r.p}
 					c.Invalidate()
@@ -168,7 +180,7 @@ func (a *app) supertagQueryProjection(c *ui.Context, it item) {
 		})
 		for _, name := range cols {
 			ui.Row(c.Key("col " + name)).Width(queryColW).Shrink(0).MinHeight(lh).AlignItems(ui.Center).Children(func() {
-				a.supertagValue(c, supertagCell{p: r.p, b: r.b, field: name, in: a.sheet}, valueOfSupertagField(r.b, name), name+" of "+title)
+				a.supertagValue(c, supertagCell{p: r.p, b: r.b, field: name, in: a.sheet}, a.fieldValue(r.b, name), name+" of "+title)
 			})
 		}
 	})

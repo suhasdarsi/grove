@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,37 +81,51 @@ func cmdTagged(args []string) error {
 	return printJSON(out)
 }
 
-// changePage rewrites a page with fn, keeping it as it was in logseq/bak
-// first; a page fn leaves as it was is not written.
-func changePage(dir, page string, fn func(doc *core.Document, g *core.Graph) error) (changed, error) {
+// changePage writes a page with what edit makes of its bytes (nil for
+// a page with no file yet), the one way every grove write goes: the page
+// as it was is kept in logseq/bak first, and nothing is written if the
+// file changed since it was read (core.WriteBacked). A page edit leaves
+// as it was is not written at all.
+func changePage(dir string, t target, edit func(old []byte) ([]byte, error)) (changed, error) {
+	path := filepath.Join(dir, filepath.FromSlash(t.file))
+	out := changed{Page: t.name, File: t.file, Created: !t.exists}
+	var old []byte
+	if t.exists {
+		var err error
+		if old, err = os.ReadFile(path); err != nil {
+			return out, err
+		}
+	}
+	data, err := edit(old)
+	if err != nil {
+		return out, err
+	}
+	if t.exists && string(data) == string(old) {
+		return out, nil
+	}
+	out.Backup, err = core.WriteBacked(dir, t.file, old, t.exists, data, now())
+	if errors.Is(err, core.ErrChanged) {
+		return out, fmt.Errorf("%s changed while grove was writing it; nothing written, read it again", t.file)
+	}
+	if err != nil {
+		return out, fmt.Errorf("not written: %w", err)
+	}
+	return out, nil
+}
+
+// changeDoc is changePage for an edit of the parsed page.
+func changeDoc(dir, page string, edit func(doc *core.Document, g *core.Graph) error) (changed, error) {
 	t, g, err := pageTarget(dir, page)
 	if err != nil {
 		return changed{}, err
 	}
-	path := filepath.Join(dir, filepath.FromSlash(t.file))
-	out := changed{Page: t.name, File: t.file, Created: !t.exists}
-	old, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return out, err
-	}
-	doc := core.ParseBytes(old)
-	if err := fn(doc, g); err != nil {
-		return out, err
-	}
-	data := core.Serialize(doc)
-	if string(data) == string(old) {
-		out.Created = false
-		return out, nil
-	}
-	if t.exists {
-		if out.Backup, err = core.Backup(dir, t.file, old, now()); err != nil {
-			return out, fmt.Errorf("not written: could not keep the page as it was: %w", err)
+	return changePage(dir, t, func(old []byte) ([]byte, error) {
+		doc := core.ParseBytes(old)
+		if err := edit(doc, g); err != nil {
+			return nil, err
 		}
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return out, err
-	}
-	return out, core.WriteFileAtomic(path, data)
+		return core.Serialize(doc), nil
+	})
 }
 
 func cmdTag(args []string, add bool) error {
@@ -116,20 +133,26 @@ func cmdTag(args []string, add bool) error {
 	if err := need(args, 3, usage); err != nil {
 		return err
 	}
+	if len(args) > 3 {
+		return fmt.Errorf("usage: grove %s (quote a tag or page with spaces)", usage)
+	}
 	tag, err := tagArg(args[2])
 	if err != nil {
 		return err
 	}
-	out, err := changePage(args[0], args[1], func(doc *core.Document, g *core.Graph) error {
+	out, err := changeDoc(args[0], args[1], func(doc *core.Document, g *core.Graph) error {
 		if p := g.ByLower[strings.ToLower(tag)]; p != nil {
 			tag = p.Name // as the tag's page spells it
 		}
 		if add {
-			core.AddPageTag(doc, tag, g.TagFields(tag))
-		} else if !core.RemovePageTag(doc, tag) {
+			_, err := core.AddPageTag(doc, tag, g.TagFields)
+			return err
+		}
+		had, err := core.RemovePageTag(doc, tag, g.TagFields)
+		if err == nil && !had {
 			return fmt.Errorf("the page does not have the tag %q", tag)
 		}
-		return nil
+		return err
 	})
 	if err != nil {
 		return err
@@ -137,30 +160,20 @@ func cmdTag(args []string, add bool) error {
 	return printJSON(out)
 }
 
-// cmdSet sets one of a page's fields. The page needs a tag that defines
-// the field; an older page property of that name is set where it is.
+// cmdSet sets one of a page's fields: one a tag of the page defines, or
+// an older property the page has. Bookkeeping (id::, collapsed::) is not
+// a field.
 func cmdSet(args []string) error {
 	if err := need(args, 4, "set <graph> <page> <field> <value>"); err != nil {
 		return err
 	}
-	field, value := strings.TrimSpace(args[2]), strings.TrimSpace(strings.Join(args[3:], " "))
-	if field == "" || strings.ContainsAny(field, ":[]#\r\n") || strings.ContainsAny(value, "\r\n") {
-		return fmt.Errorf("use a field name without :, brackets or #, and a value on one line")
-	}
-	out, err := changePage(args[0], args[1], func(doc *core.Document, g *core.Graph) error {
-		if _, ok := core.HeaderField(doc, field); ok {
-			core.SetPageField(doc, field, value)
-			return nil
+	field, value := strings.TrimSpace(args[2]), strings.Join(args[3:], " ")
+	out, err := changeDoc(args[0], args[1], func(doc *core.Document, g *core.Graph) error {
+		_, err := core.SetPageField(doc, field, value, g.TagFields)
+		if err != nil && strings.Contains(err.Error(), "defines") {
+			err = fmt.Errorf("%w; grove tags lists each tag's fields", err)
 		}
-		for _, tag := range core.ReadHeader(doc).Tags {
-			for _, f := range g.TagFields(tag) {
-				if strings.EqualFold(f.Name, field) {
-					core.SetPageField(doc, f.Name, value)
-					return nil
-				}
-			}
-		}
-		return fmt.Errorf("no tag of the page defines the field %q; grove tags lists each tag's fields", field)
+		return err
 	})
 	if err != nil {
 		return err
@@ -168,30 +181,53 @@ func cmdSet(args []string) error {
 	return printJSON(out)
 }
 
-// cmdMigrateTags lists the pages whose first block repeats the title with
-// a tag, and with --apply makes those tags and fields the page's own.
+// cmdMigrateTags previews moving tags from first blocks that repeat the
+// page's title onto their pages; --apply <plan> converts exactly the
+// pages a saved preview lists ("-" reads it from standard input), and
+// prints what it converted, skipped, failed and left untouched, even when
+// it stops on a failure.
 func cmdMigrateTags(args []string) error {
-	if err := need(args, 1, "migrate-tags <graph> [--apply]"); err != nil {
-		return err
+	const usage = "usage: grove migrate-tags <graph> [--apply <plan.json>|-]"
+	switch {
+	case len(args) == 1:
+		plan, err := core.PlanPageTags(args[0])
+		if err != nil {
+			return err
+		}
+		return printJSON(plan)
+	case len(args) != 3 || args[1] != "--apply":
+		return errors.New(usage + "; the plan is what grove migrate-tags <graph> printed")
 	}
-	apply := len(args) > 1 && args[1] == "--apply"
-	if len(args) > 1 && !apply {
-		return fmt.Errorf("usage: grove migrate-tags <graph> [--apply]")
-	}
-	var plan *core.TagPlan
+	var raw []byte
 	var err error
-	if apply {
-		plan, err = core.ApplyPageTags(args[0], now())
+	if args[2] == "-" {
+		raw, err = io.ReadAll(stdin)
 	} else {
-		plan, err = core.PlanPageTags(args[0])
+		raw, err = os.ReadFile(args[2])
 	}
 	if err != nil {
 		return err
 	}
-	return printJSON(struct {
+	var plan core.TagPlan
+	if err := json.Unmarshal(raw, &plan); err != nil || plan.Convert == nil {
+		return fmt.Errorf("not a plan grove migrate-tags printed: %v", err)
+	}
+	for _, m := range plan.Convert {
+		if m.File == "" || len(m.SHA256) != 64 {
+			return errors.New("not a plan grove migrate-tags printed: a page has no file or sha256")
+		}
+	}
+	res, err := core.ApplyPageTags(args[0], &plan, now())
+	if err != nil {
+		return err
+	}
+	if err := printJSON(struct {
 		Applied bool `json:"applied"`
-		*core.TagPlan
-	}{apply, plan})
+		*core.TagResult
+	}{true, res}); err != nil {
+		return err
+	}
+	return res.Err()
 }
 
 func pick[T any](c bool, a, b T) T {

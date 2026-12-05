@@ -675,20 +675,12 @@ func codeSegments(runs []run) []segment {
 	return out
 }
 
-// hiddenProps are the properties Logseq keeps for itself and never shows.
-var hiddenProps = map[string]bool{
-	"id": true, "collapsed": true, "heading": true, "background-color": true,
-	"created-at": true, "updated-at": true, "custom-id": true,
-	"supertag-template": true,
-}
-
 // shownProps is the indexes of b's properties shown under it: all but
-// the hidden ones and Logseq's own (logseq.*, hl-*).
+// bookkeeping (core.HiddenProperty).
 func shownProps(b *core.Block) []int {
 	var out []int
 	for i, kv := range b.Properties {
-		k := strings.ToLower(kv[0])
-		if hiddenProps[k] || strings.HasPrefix(k, "logseq.") || strings.HasPrefix(k, "hl-") {
+		if core.HiddenProperty(kv[0]) {
 			continue
 		}
 		out = append(out, i)
@@ -698,16 +690,17 @@ func shownProps(b *core.Block) []int {
 
 // propRow is one property, page or block, at rest (DESIGN.md section 4:
 // 13px, key text/secondary, the value as text without brackets); clicking the
-// value edits its raw line.
+// value edits it, beside its key as at rest; never a raw "key::" line.
 func (a *app) propRow(c *ui.Context, p *pageState, b *core.Block, i int, kv [2]string, projected bool) {
-	if !projected && a.propEdit == i && a.propBlock == b && a.propIn == a.sheet {
-		a.propInput(c)
-		return
-	}
-	ui.Row(c).Gap(8).Children(func() {
+	editing := !projected && a.propEdit == i && a.propBlock == b && a.propIn == a.sheet
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 		key := tsUI.on(ui.Text(c, kv[0])).TextColor(a.th.text2)
 		if look.propTable {
 			key.Width(look.propKeyW).Shrink(0)
+		}
+		if editing {
+			a.propInput(c)
+			return
 		}
 		v, _, clicked := a.linkText(c, "value", occurrence(propID{b, i}, projected), propRuns(kv[1], a.th, a.g.resolve, a.g.supertagName), uiFace, tsUI.size, tsUI.lh())
 		v.Grow(1)
@@ -821,22 +814,22 @@ func propRuns(v string, th *theme, resolve func(string) string, tagName ...func(
 }
 
 // editProp starts editing property i of b, a block of p (its pre-block
-// for a page property), as its raw line.
+// for a page property): its value, under its key.
 func (a *app) editProp(p *pageState, b *core.Block, i int, kv [2]string) {
 	if a.editing != nil {
 		a.stopEditing()
 	}
 	a.selAnchor, a.selHead = nil, nil
 	a.propPage, a.propBlock, a.propIn = p, b, a.sheet
-	a.propEdit, a.propText, a.propHad, a.propDone = i, kv[0]+":: "+kv[1], false, 0
+	a.propEdit, a.propKey, a.propText, a.propHad, a.propDone = i, kv[0], kv[1], false, 0
 	a.propRef.Focus()
 }
 
-// propInput is the property being edited: Enter or leaving it keeps the
-// line (an empty one removes the property), Escape drops the change.
+// propInput is the property's value being edited: Enter or leaving it
+// keeps it (an empty value removes the property), Escape drops the change.
 func (a *app) propInput(c *ui.Context) {
 	th := a.th
-	in := ui.TextInputBase(c.Key("prop edit"), &a.propText).Bind(&a.propRef).Label("property").
+	in := ui.TextInputBase(c.Key("prop edit"), &a.propText).Bind(&a.propRef).Label("property").Grow(1).MinWidth(0).
 		Font(uiFace).FontSize(tsUI.size).LineHeight(tsUI.lh()).
 		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
 		OnTextKey(func(k ui.TextKey) bool {
@@ -879,7 +872,11 @@ func (a *app) propCommit() {
 		}
 		if at != nil {
 			a.cur = p
-			a.do(core.Op{Op: "set_property", At: at, Offset: i, Content: strings.TrimSpace(a.propText)})
+			line := "" // an empty value removes the property
+			if v := strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(a.propText)); v != "" {
+				line = a.propKey + ":: " + v
+			}
+			a.do(core.Op{Op: "set_property", At: at, Offset: i, Content: line})
 		}
 	}
 	if a.editing == nil {

@@ -83,7 +83,7 @@ func (a *app) refGroups(t *pageState, pages []*pageState, want map[*pageState]in
 		}
 		var bs []*core.Block
 		left := -1 // matches still to find; -1, walk the whole page
-		if w := want[p]; w > 0 && !p.dirty && !keptOn[p] {
+		if w := want[p]; w > 0 && !p.unsaved() && !keptOn[p] {
 			left = w
 		}
 		var find func([]*core.Block)

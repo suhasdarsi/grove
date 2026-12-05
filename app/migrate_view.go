@@ -20,11 +20,15 @@ func (a *app) pageTagsCard(c *ui.Context) {
 		row("tag migration", "Move tags onto their pages",
 			"Pages that start with a block repeating their title, with a tag and its fields under it, get that tag and those fields under the title instead. Each file it changes is kept in logseq/bak first.",
 			func() {
-				if a.tagPlan == nil && a.button(c, "preview tags", "Preview", false).Clicked() {
+				if a.tagPlan == nil && a.tagResult == nil && a.button(c, "preview tags", "Preview", false).Clicked() {
 					a.previewPageTags()
 					c.Invalidate()
 				}
 			})
+		if a.tagResult != nil {
+			a.tagResultView(c, a.tagResult)
+			return
+		}
 		plan := a.tagPlan
 		if plan == nil {
 			return
@@ -78,33 +82,107 @@ func (a *app) pageTagsCard(c *ui.Context) {
 	})
 }
 
+// tagResultView is what Convert did: every page the preview listed is
+// converted (with its backup), skipped (and why), failed, or untouched.
+func (a *app) tagResultView(c *ui.Context, r *core.TagResult) {
+	th := a.th
+	ui.Column(c.Key("tag result")).Padding(0, 14, 12, 14).Gap(6).Children(func() {
+		group := func(key, title string, n int, rows func(row func(page, detail string))) {
+			if n == 0 {
+				return
+			}
+			tsUI.w(600).on(ui.Text(c.Key(key), fmt.Sprintf("%s %d %s", title, n, pick(n == 1, "page", "pages")))).TextColor(th.text).Padding(4, 0, 0, 0)
+			i := 0
+			rows(func(page, detail string) {
+				ui.Row(c.Key(fmt.Sprint(key, i))).Gap(8).Children(func() {
+					tsUI.on(ui.Text(c, page)).TextColor(th.text).Shrink(0).MaxWidth(240)
+					tsCaption.on(ui.Text(c, detail)).TextColor(th.text2).Grow(1).Shrink(1).MinWidth(0)
+				})
+				i++
+			})
+		}
+		group("converted", "Converted", len(r.Converted), func(row func(string, string)) {
+			for _, m := range r.Converted {
+				row(m.Page, "as it was: "+m.Backup)
+			}
+		})
+		group("skipped", "Skipped", len(r.Skipped), func(row func(string, string)) {
+			for _, s := range r.Skipped {
+				row(s.Page, s.Reason)
+			}
+		})
+		group("failed", "Failed", len(r.Failed), func(row func(string, string)) {
+			for _, f := range r.Failed {
+				row(f.Page, f.Error)
+			}
+		})
+		group("untouched", "Not tried", len(r.Untouched), func(row func(string, string)) {
+			for _, m := range r.Untouched {
+				row(m.Page, "left as it is, after the failure")
+			}
+		})
+		if len(r.Converted)+len(r.Skipped)+len(r.Failed)+len(r.Untouched) == 0 {
+			tsUI.on(ui.Text(c, "Nothing was converted.")).TextColor(th.text)
+		}
+		ui.Row(c.Key("tag result actions")).Gap(8).Padding(8, 0, 0, 0).Children(func() {
+			if a.button(c, "close tag result", "Done", false).Clicked() {
+				a.tagResult = nil
+				c.Invalidate()
+			}
+		})
+	})
+}
+
 // previewPageTags lists the conversion, from the files as they are with
-// every edit saved.
+// every edit saved; it refuses while an edit could not be saved, as the
+// files would not be what the outline shows.
 func (a *app) previewPageTags() {
-	a.flushEditing()
+	if err := a.flushEditing(); err != nil {
+		a.notice = "Not previewed: " + err.Error()
+		return
+	}
 	plan, err := core.PlanPageTags(a.dir)
 	if err != nil {
 		a.notice = "Could not read the pages: " + err.Error()
 		return
 	}
-	a.tagPlan = plan
+	a.tagPlan, a.tagResult = plan, nil
 }
 
-// applyPageTags converts the pages, then takes in the new files.
+// applyPageTags converts the pages the preview listed, those only, each
+// only if its file is still what the preview read; then takes in the new
+// files. Nothing is converted while a save is failed or pending.
 func (a *app) applyPageTags() {
-	a.flushEditing()
+	plan := a.tagPlan
+	if plan == nil {
+		return
+	}
+	if err := a.flushEditing(); err != nil {
+		a.notice = "Not converted: " + err.Error()
+		return
+	}
 	if a.editing != nil { // nothing typed may win over the converted files
 		a.stopEditing()
 	}
 	a.typing = false
-	plan, err := core.ApplyPageTags(a.dir, a.clock())
+	for _, p := range a.g.byName {
+		if p.unsaved() {
+			a.notice = fmt.Sprintf("Not converted: %q has edits not yet saved.", p.name)
+			return
+		}
+	}
+	res, err := core.ApplyPageTags(a.dir, plan, a.clock())
 	a.applyScan(scanGraph(a.dir, a.g.dateFmt), a.clock())
 	a.version++
 	a.tagPlan = nil
 	if err != nil {
-		a.notice = "Stopped converting: " + err.Error()
+		a.notice = "Could not convert: " + err.Error()
 		return
 	}
-	n := len(plan.Convert)
+	a.tagResult = res
+	n := len(res.Converted)
 	a.notice = fmt.Sprintf("Converted %d %s; the files as they were are in logseq/bak.", n, pick(n == 1, "page", "pages"))
+	if err := res.Err(); err != nil {
+		a.notice = fmt.Sprintf("Converted %d, then %v. Settings lists what was and wasn't converted.", n, err)
+	}
 }

@@ -19,23 +19,24 @@ type pageField struct {
 	name, value string
 }
 
-// pageFields are the page's fields, and the header lines that are not
-// fields (its own text).
+// pageFields are the page's fields: those its tags define (written or
+// not), then its other properties; and its own text, which is everything
+// before its first bullet after the header.
 func (a *app) pageFields(pre *core.Block) (fields []pageField, text string) {
 	if pre == nil {
 		return nil, ""
 	}
-	h := core.PreHeader(pre)
+	h := core.PreHeader(pre, a.tagDefs)
 	seen := map[string]bool{}
 	for _, tag := range h.Tags {
-		for _, f := range a.supertagFields(tag) {
-			key := strings.ToLower(f.name)
+		for _, f := range a.tagDefs(tag) {
+			key := strings.ToLower(f.Name)
 			if seen[key] {
 				continue
 			}
 			seen[key] = true
-			v, _ := core.PreField(pre, f.name)
-			fields = append(fields, pageField{f.name, v})
+			v, _ := core.PreField(pre, f.Name, a.tagDefs)
+			fields = append(fields, pageField{f.Name, v})
 		}
 	}
 	for _, i := range shownProps(pre) {
@@ -45,20 +46,7 @@ func (a *app) pageFields(pre *core.Block) (fields []pageField, text string) {
 			fields = append(fields, pageField{kv[0], kv[1]})
 		}
 	}
-	var rest []string
-	for _, line := range h.Lines {
-		if f, ok := core.ReadField(line); ok && seen[strings.ToLower(f.Name)] {
-			continue
-		}
-		rest = append(rest, line)
-	}
-	if h.Rest != "" {
-		if len(rest) > 0 {
-			rest = append(rest, "")
-		}
-		rest = append(rest, h.Rest)
-	}
-	return fields, strings.Join(rest, "\n")
+	return fields, core.HeaderText(pre, h)
 }
 
 // pageProps is the shown page's tags, fields and the text before its
@@ -67,7 +55,7 @@ func (a *app) pageProps(c *ui.Context) {
 	th := a.th
 	p := a.shown
 	pre := p.doc.Pre()
-	tags := core.PreHeader(pre).Tags
+	tags := core.PreHeader(pre, a.tagDefs).Tags
 	fields, text := a.pageFields(pre)
 	adding := a.supertagEdit != nil && a.supertagEdit.p == p && a.supertagEdit.addTag
 	head := ui.Column(c.Key("page header")).Gap(4)
@@ -117,12 +105,12 @@ func (a *app) pageFieldValue(c *ui.Context, cell supertagCell, value string) {
 	}
 	th := a.th
 	runs := propRuns(value, th, a.g.resolve, a.g.supertagName)
-	if strings.TrimSpace(value) == "" {
-		runs = []run{{span: ui.Span{Text: "Empty", Color: th.text3}}}
-	}
 	box := ui.Row(c.Key("value")).Grow(1).Shrink(1).MinWidth(0).PaddingX(supertagCellPad).Radius(4).Cursor(ui.CursorText)
 	if box.Hovered() {
 		box.Background(th.hover)
+	}
+	if strings.TrimSpace(value) == "" { // nothing at rest; the placeholder under the pointer
+		runs = []run{{span: ui.Span{Text: pick(box.Hovered(), "Empty", ""), Color: th.text3}}}
 	}
 	clicked := false
 	box.Children(func() {
@@ -214,16 +202,13 @@ func (a *app) addPageTag(p *pageState, typed string) {
 	if known := a.g.supertagName(name); strings.EqualFold(known, name) {
 		name = known
 	}
-	var fields []core.Field
-	for _, f := range a.supertagFields(name) {
-		fields = append(fields, core.Field{Name: f.name, Value: f.value})
-	}
 	a.cur = p
 	if a.change(func() error {
-		if !core.AddPageTag(p.doc, name, fields) {
+		added, err := core.AddPageTag(p.doc, name, a.tagDefs)
+		if err == nil && !added {
 			a.notice = "This page has that tag already."
 		}
-		return nil
+		return err
 	}) {
 		a.g.reindex(p)
 	}
@@ -238,8 +223,8 @@ func (a *app) removePageTag(p *pageState, tag string) {
 	defer a.use(&a.note)()
 	a.cur = p
 	if a.change(func() error {
-		core.RemovePageTag(p.doc, tag)
-		return nil
+		_, err := core.RemovePageTag(p.doc, tag, a.tagDefs)
+		return err
 	}) {
 		a.g.reindex(p)
 	}

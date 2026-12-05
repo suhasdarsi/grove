@@ -103,7 +103,18 @@ func pageTarget(dir, name string) (target, *core.Graph, error) {
 	if data, err := os.ReadFile(filepath.Join(dir, "logseq", "config.edn")); err == nil {
 		format = core.JournalTitleFormat(string(data))
 	}
-	return target{name, core.PageFileFor(name, format), false}, g, nil
+	file := core.PageFileFor(name, format)
+	// The file that name would have may be there already, under another
+	// name ("A___B" is the file of "A/B"): that page, by its real name.
+	for _, p := range g.Pages {
+		if p.HasFile && strings.EqualFold(p.File, file) {
+			return target{p.Name, p.File, true}, g, nil
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(file))); err == nil {
+		return target{}, nil, fmt.Errorf("%s is there but is not a page Grove reads; nothing changed", file)
+	}
+	return target{name, file, false}, g, nil
 }
 
 type changed struct {
@@ -157,24 +168,8 @@ func cmdWrite(args []string) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(args[0], filepath.FromSlash(t.file))
-	out := changed{Page: t.name, File: t.file, Created: !t.exists}
-	old, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	if err == nil && string(old) == string(data) {
-		return printJSON(out)
-	}
-	if err == nil {
-		if out.Backup, err = core.Backup(args[0], t.file, old, now()); err != nil {
-			return fmt.Errorf("not written: could not keep the page as it was: %w", err)
-		}
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	if err := core.WriteFileAtomic(path, data); err != nil {
+	out, err := changePage(args[0], t, func([]byte) ([]byte, error) { return data, nil })
+	if err != nil {
 		return err
 	}
 	return printJSON(out)
@@ -210,7 +205,9 @@ func cmdAppend(args []string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if err := core.WriteFileAtomic(path, data); err != nil {
+	// Only the new line is added, so no backup; but not over a change
+	// made since the read.
+	if err := core.ReplaceFile(path, raw, t.exists, data); err != nil {
 		return err
 	}
 	return printJSON(changed{Page: t.name, File: t.file, Created: !t.exists})
