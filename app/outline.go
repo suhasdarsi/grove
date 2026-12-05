@@ -184,6 +184,12 @@ type app struct {
 	supertagQuery     string
 	supertagList      ui.ListState
 	pageListState     ui.ListState
+	cardList          ui.ListState
+	cardsW            float32      // the card grid's width, last frame
+	cardsOf           *arrangement // cardLines', kept for this arrangement and cardsCols
+	cardsCols         int
+	cardsView         tableView // the view the cards showed last frame
+	cardsLines        []cardLine
 	pageRows          []*pageState // pageListPages, kept until pageRowsKey changes
 	pageRowsKey       [3]int
 	supertagNodes     ui.ListState
@@ -474,6 +480,7 @@ func (a *app) show(to place) {
 	a.supertagDetail = to.tagDetail
 	if to.tagDetail {
 		a.supertagNodes.ScrollTo(0, ui.Start)
+		a.cardList.ScrollTo(0, ui.Start)
 		a.supertagScroll.X = 0
 	}
 	if to.supertags || to.pages != 0 {

@@ -22,6 +22,7 @@ type tableView struct {
 	Sort  string `json:"sort,omitempty"`  // a column: a field's name, or columnTitle or columnPage in the table; "" none
 	Desc  bool   `json:"desc,omitempty"`  // descending; empty values stay last
 	Group string `json:"group,omitempty"` // a field's name; "" none
+	Cards bool   `json:"cards,omitempty"` // shown as cards, not as the list (a tag's own view only)
 }
 
 // The table's own columns, Title and Page, sortable as text: named so no
@@ -100,6 +101,7 @@ func (a *app) arrange(tag string, rows []taggedBlock, v tableView) ([]taggedBloc
 // last frame while nothing was edited and the same results came in, so a
 // frame then sorts and groups nothing.
 func (a *app) arrangement(tag string, rows []taggedBlock, v tableView) *arrangement {
+	v.Cards = false // how they show is not how they are arranged
 	if v.Sort == "" && v.Group == "" || len(rows) == 0 {
 		return &arrangement{out: rows}
 	}

@@ -114,19 +114,27 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				}
 			})
 			ui.Box(c.Key("space")).Grow(1)
+			var names []string
+			for _, f := range fields {
+				names = append(names, f.name)
+			}
+			if view.Cards { // the list sorts by its headings; cards by this
+				a.sortControl(c, names, view, setView)
+			}
 			if len(fields) > 0 {
-				var names []string
-				for _, f := range fields {
-					names = append(names, f.name)
-				}
 				a.groupControl(c, names, view, setView, false)
 			}
+			a.viewSwitch(c, view, setView)
 			if a.tagButton(c, "create", "New", true) {
 				a.finishSupertagEdit(true)
 				a.createTaggedBlock(tag)
 				c.Invalidate()
 			}
 		})
+		if view.Cards {
+			a.cardGrid(c, name, arr)
+			return
+		}
 		var head ui.Element
 		ui.Row(c.Key("table header")).AlignItems(ui.Center).Shrink(0).Background(th.hover).Radius(5).Children(func() {
 			head = ui.Row(c.Key("tagged block headings")).Clip().Grow(1).MinWidth(0)
