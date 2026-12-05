@@ -122,6 +122,8 @@ func TestDeleteTagLeavesEditMode(t *testing.T) {
 		"pages/Notes.md": "- note #Post\n\t- Status: Draft\n\t- target\n\t- neighbor\n",
 	})
 	h.tt.Frame()
+	h.click("Open note")
+	h.tt.Frame()
 	h.editAt("target", len("target"))
 	h.tt.Type("ed")
 	h.tt.Frame()

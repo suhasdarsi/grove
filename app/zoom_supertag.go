@@ -10,6 +10,42 @@ import (
 
 const zoomNoteGap = 16
 
+// A block with a field template opens as a note. Plain tags and tasks
+// still annotate ordinary outline branches.
+func (a *app) isSupertagNote(b *core.Block) bool {
+	if b.Marker != nil {
+		return false
+	}
+	// PageRefs already includes tags. Skip parsing the text on rows
+	// that don't reference a supertag with a field template.
+	for _, ref := range b.PageRefs {
+		if a.hasNoteFields(ref) {
+			for _, tag := range core.BlockTags(b) {
+				if a.hasNoteFields(tag) {
+					return true
+				}
+			}
+			break
+		}
+	}
+	return false
+}
+
+func (a *app) hasNoteFields(name string) bool {
+	return !strings.EqualFold(name, actionSupertag) && len(a.tagDefs(name)) > 0
+}
+
+// Outline edits use the same neighbor rules as a folded branch without
+// storing a collapsed property on the note.
+func (a *app) withNoteFolded(b *core.Block, fn func() error) error {
+	if b == a.zoom || b.Collapsed || !a.isSupertagNote(b) {
+		return fn()
+	}
+	b.Collapsed = true
+	defer func() { b.Collapsed = false }()
+	return fn()
+}
+
 // emptyZoomNote is a focusable writing target, without a stored blank
 // block until the user starts writing.
 func (a *app) emptyZoomNote(c *ui.Context, p *pageState) {

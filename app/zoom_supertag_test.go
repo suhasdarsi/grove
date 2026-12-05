@@ -34,6 +34,7 @@ func TestZoomedOrganizationBlockShowsChipsAndEditsItsOwnFields(t *testing.T) {
 	page := h.a.shown
 	block := page.doc.Blocks[0]
 	h.shown("Auvik #Organization") // the ordinary journal outline stays inline
+	h.notShown("Verify the asset inventory.", "Cybersecurity")
 	h.tt.ClickAt(h.a.boxes[block].X+h.a.gut+bulletW/2, h.a.boxes[block].Y+tsBody.line/2)
 	h.tt.Advance(time.Second)
 	if h.a.shown != page || h.a.zoom != block {
@@ -112,6 +113,57 @@ func TestZoomedOrganizationBlockShowsChipsAndEditsItsOwnFields(t *testing.T) {
 	h.key(0, ui.KeyEscape)
 	h.tt.Frame()
 	h.wantFile(strings.Replace(edited, "Auvik", "About Auvik", 1) + auvikBody)
+}
+
+func TestSupertagNoteBodyStaysInsideTheNote(t *testing.T) {
+	const other = "- Ordinary outline #topic\n  - Ordinary child\n"
+	journal := other + auvikBlock
+	h := organizationFixture(t, journal)
+	h.tt.Frame()
+	h.shown("Ordinary child", "Auvik #Organization")
+	h.notShown("Cybersecurity")
+	h.click("Open note")
+	h.tt.Frame()
+	h.click("Start writing")
+	h.tt.Type("Inside Auvik")
+	h.tt.Frame()
+	h.a.zoomOut()
+	h.tt.Frame()
+	if h.a.editing != nil {
+		t.Fatal("leaving the note kept an editor in the hidden body")
+	}
+	h.wantFile(journal + "  - Inside Auvik\n")
+	h.shown("Ordinary child", "Auvik #Organization")
+	h.notShown("Inside Auvik")
+	h.click("Open note")
+	h.tt.Frame()
+	h.shown("Inside Auvik", "Cybersecurity")
+	h.wantFile(journal + "  - Inside Auvik\n")
+}
+
+func TestTypingBesideASupertagNoteDoesNotEditItsBody(t *testing.T) {
+	const title = "#Organization Auvik"
+	journal := strings.Replace(auvikBlock, "Auvik #Organization", title, 1) + "  - Inside Auvik\n"
+	h := organizationFixture(t, journal)
+	h.tt.Frame()
+	h.editAt(title, runeLen(title))
+	h.key(0, ui.KeyEnter)
+	h.tt.Type("Journal entry")
+	h.key(0, ui.KeyEscape)
+	h.wantFile(journal + "- Journal entry\n")
+	h.shown("Journal entry")
+	h.notShown("Inside Auvik")
+	h.editAt("Journal entry", 0)
+	h.key(0, ui.KeyTab)
+	h.tt.Frame()
+	if h.input() != "Journal entry" {
+		t.Fatal("Tab moved the editor into the hidden note body")
+	}
+	h.wantFile(journal + "- Journal entry\n")
+	h.key(0, ui.KeyBackspace)
+	h.key(0, ui.KeyEscape)
+	h.wantFile(strings.Replace(journal, title, title+"Journal entry", 1))
+	h.notShown("Inside Auvik")
 }
 
 func TestZoomedOrganizationStartsWritingBelowItsFields(t *testing.T) {

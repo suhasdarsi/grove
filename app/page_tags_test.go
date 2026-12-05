@@ -98,6 +98,9 @@ func TestFieldLinesNeedATagThatDefinesThem(t *testing.T) {
 	if is(untagged, untagged.Children[0]) {
 		t.Fatal("a colon line under an untagged block was read as a field")
 	}
+	h.notShown("Agenda: plan the week")
+	h.a.zoomTo(meeting)
+	h.tt.Frame()
 	h.shown("Agenda: plan the week")
 	h.wantFileOf("pages/Post.md", "#[[Blog Post]]\nStatus: Done\nNote: bring snacks\n\n"+
 		"- Meeting #[[Blog Post]]\n  - Status: Draft\n  - Agenda: plan the week\n"+

@@ -288,8 +288,7 @@ func (a *app) breadcrumb(c *ui.Context) {
 	back, went := (*core.Block)(nil), false
 	defer func() { // after the row: the crumbs read a.zoom
 		if went {
-			a.zoom = back
-			a.version++
+			a.zoomBack(back)
 		}
 	}()
 	ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(1).MinWidth(0).ClipX().Children(func() {
@@ -452,7 +451,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 	line.Children(func() {
 		// The collapse arrow: shown on a collapsed block, and on an open
 		// block with children while its row is hovered; never on a leaf.
-		hasKids := (len(b.Children) > 0 || r.carryParent || r.queryBranch) && b != a.zoom && !r.queryResult
+		hasKids := (len(b.Children) > 0 || r.carryParent || r.queryBranch) && b != a.zoom && !r.queryResult && !r.noteLink
 		showArrow := hasKids && (b.Collapsed || hovered)
 		arrow := ui.Box(c.Key("arrow")).Size(arrowW, lh).Shrink(0)
 		if hasKids {
@@ -505,8 +504,10 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 				})
 			if r.queryResult {
 				dot.Label("Open original block").Role(ui.RoleButton).Focusable().Tooltip("Open original block")
+			} else if r.noteLink {
+				dot.Label("Open note").Role(ui.RoleButton).Focusable().Tooltip("Open note")
 			}
-			openFromKeyboard := r.queryResult && (dot.Shortcut(0, ui.KeyEnter) || dot.Shortcut(0, ui.KeySpace))
+			openFromKeyboard := (r.queryResult || r.noteLink) && (dot.Shortcut(0, ui.KeyEnter) || dot.Shortcut(0, ui.KeySpace))
 			if dot.Clicked() && dot.ClickModifiers()&ui.Shift != 0 {
 				a.pushPane(paneEntry{p: r.p, path: a.pathIn(r.p, b)})
 			} else if dot.Clicked() || openFromKeyboard {

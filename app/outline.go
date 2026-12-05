@@ -39,6 +39,7 @@ type row struct {
 	p           *pageState // the page the block is on
 	ref         bool       // under the page's references: drawn small
 	title       bool       // the zoomed-in block, drawn as the title
+	noteLink    bool       // a structured note whose body opens on its own
 	taggedTitle bool       // a zoomed supertag uses page title typography
 	zoomField   string     // a simple field child shown as a header field when zoomed
 	afterFields bool       // the first note row following a run of zoom fields
@@ -779,7 +780,8 @@ func (a *app) flatten() {
 		}
 		own, desc := guides(prefix, depth, last)
 		r.depth, r.guides = depth, own
-		r.open = len(children) != 0 && !r.b.Collapsed
+		r.noteLink = a.isSupertagNote(r.b)
+		r.open = len(children) != 0 && !r.b.Collapsed && !r.noteLink
 		a.items = append(a.items, item{kind: itemProjection, projection: r})
 		if r.open {
 			for i, b := range children {
@@ -810,7 +812,7 @@ func (a *app) flatten() {
 			add = func(bs []*core.Block) {
 				for _, b := range bs {
 					under = append(under, b)
-					if !b.Collapsed {
+					if !b.Collapsed && !a.isSupertagNote(b) {
 						add(b.Children)
 					}
 				}
@@ -846,10 +848,11 @@ func (a *app) flatten() {
 			own, desc := guides(prefix, depth, i == len(bs)-1 && !hasCarry)
 			carryParent := b == parentBlock
 			query, branch := parseSupertagQuery(b.Content)
-			open := (len(b.Children) > 0 || carryParent || branch) && (!b.Collapsed || b == a.zoom)
+			noteLink := !carryParent && a.isSupertagNote(b)
+			open := (len(b.Children) > 0 || carryParent || branch) && !b.Collapsed && !noteLink
 			a.rowOf[b] = len(a.rows)
 			a.items = append(a.items, item{kind: itemRow, p: pg, row: len(a.rows)})
-			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs, zoomField: zoomFields[b],
+			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs, zoomField: zoomFields[b], noteLink: noteLink,
 				afterFields: i > 0 && zoomFields[bs[i-1]] != "" && zoomFields[b] == "",
 				carryParent: carryParent, queryBranch: branch})
 			if open {
@@ -1237,9 +1240,13 @@ func (a *app) syncText(text string) {
 		a.pushUndo()
 		a.typing = true
 	}
+	wasNote := a.isSupertagNote(b)
 	if err := core.ApplyOps(a.cur.doc, []core.Op{{Op: "set_content", At: a.path(b), Content: text}}); err != nil {
 		a.notice = "That edit failed: " + err.Error()
 		return
+	}
+	if wasNote != a.isSupertagNote(b) {
+		a.version++
 	}
 	a.markDirty(a.cur)
 }
@@ -1371,8 +1378,9 @@ func (a *app) onKey(k ui.TextKey) bool {
 	case k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift):
 		sync()
 		if k.Mods == 0 {
-			if b != a.zoom {
-				a.do(core.Op{Op: "indent", At: a.path(b)})
+			p := a.path(b)
+			if b != a.zoom && a.canIndent(p) {
+				a.do(core.Op{Op: "indent", At: p})
 			}
 		} else if r.parent != nil && r.parent != a.zoom {
 			a.do(core.Op{Op: "outdent", At: a.path(b)})
@@ -1386,7 +1394,7 @@ func (a *app) onKey(k ui.TextKey) bool {
 		sync()
 		target := a.rows[i-1].b
 		at := runeLen(target.Content)
-		if a.do(core.Op{Op: "merge_prev", At: a.path(b)}) {
+		if a.mergePrevious(b, target) {
 			a.edit(target, at)
 		}
 		return true
@@ -1396,7 +1404,7 @@ func (a *app) onKey(k ui.TextKey) bool {
 		}
 		sync()
 		next := a.rows[i+1].b
-		if a.do(core.Op{Op: "merge_prev", At: a.path(next)}) {
+		if a.mergePrevious(next, b) {
 			a.text, a.caretText = b.Content, b.Content
 			k.SetText(b.Content)
 			a.edit(b, caret)
@@ -1455,6 +1463,14 @@ func (a *app) onKey(k ui.TextKey) bool {
 	return false
 }
 
+func (a *app) mergePrevious(b, target *core.Block) bool {
+	return a.change(func() error {
+		return a.withNoteFolded(target, func() error {
+			return core.ApplyOps(a.cur.doc, []core.Op{{Op: "merge_prev", At: a.path(b)}})
+		})
+	})
+}
+
 // enter is Enter in the edited block (Logseq's rules as far as known):
 //   - an empty last child with no children outdents;
 //   - at the start of a block with text, an empty block goes above and the
@@ -1475,18 +1491,19 @@ func (a *app) enter(r row, caret int) bool {
 	default:
 		p := a.path(b)
 		zoomed := b == a.zoom && len(b.Children) == 0
+		inlineNote := b != a.zoom && a.isSupertagNote(b)
 		if !a.change(func() error {
 			ops := []core.Op{{Op: "split", At: p, Offset: caret}}
 			if zoomed { // the zoomed block's new block is its child
 				q := append(append([]int(nil), p[:len(p)-1]...), p[len(p)-1]+1)
 				ops = append(ops, core.Op{Op: "indent", At: q})
 			}
-			return core.ApplyOps(a.cur.doc, ops)
+			return a.withNoteFolded(b, func() error { return core.ApplyOps(a.cur.doc, ops) })
 		}) {
 			return true
 		}
 		var next *core.Block
-		if len(b.Children) > 0 && (!b.Collapsed || b == a.zoom) {
+		if len(b.Children) > 0 && (b == a.zoom || !b.Collapsed && !inlineNote) {
 			next = b.Children[0]
 		} else {
 			next = a.cur.doc.At(append(append([]int(nil), p[:len(p)-1]...), p[len(p)-1]+1))
@@ -1511,7 +1528,10 @@ func (a *app) move(b *core.Block, up bool) {
 			}
 		}
 	}
-	a.do(core.Op{Op: pick(up, "move_up", "move_down"), At: a.path(b)})
+	p := a.path(b)
+	if a.canMoveAcrossParent(p, up) {
+		a.do(core.Op{Op: pick(up, "move_up", "move_down"), At: p})
+	}
 }
 
 func (a *app) parentOf(b *core.Block) *core.Block {
@@ -1532,8 +1552,19 @@ func (a *app) zoomOut() {
 	if a.zoom == nil {
 		return
 	}
-	a.zoom = a.parentOf(a.zoom)
+	a.zoomBack(a.parentOf(a.zoom))
+}
+
+func (a *app) zoomBack(to *core.Block) {
+	a.zoom = to
 	a.version++
+	if a.editing != nil && a.editIn == a.sheet {
+		a.flatten()
+		if _, visible := a.rowOf[a.editing]; !visible {
+			a.syncText(a.text)
+			a.stopEditing()
+		}
+	}
 }
 
 // --- The caret across blocks ---------------------------------------------
@@ -1801,7 +1832,7 @@ func (a *app) pasteAfter(b *core.Block, text string, replace bool) bool {
 	}
 	q := append(append([]int(nil), p[:len(p)-1]...), last)
 	if lb := a.cur.doc.At(q); lb != nil {
-		for len(lb.Children) > 0 && !lb.Collapsed {
+		for len(lb.Children) > 0 && !lb.Collapsed && !a.isSupertagNote(lb) {
 			lb = lb.Children[len(lb.Children)-1]
 		}
 		a.edit(lb, runeLen(lb.Content))
@@ -1850,7 +1881,7 @@ func (a *app) indentChosen() {
 	if len(tops) == 0 || tops[0] == a.zoom {
 		return
 	}
-	if p := a.path(tops[0]); p[len(p)-1] == 0 || a.cur.doc.At(append(append([]int(nil), p[:len(p)-1]...), p[len(p)-1]-1)).Pre {
+	if !a.canIndent(a.path(tops[0])) {
 		return
 	}
 	a.change(func() error {
@@ -1861,6 +1892,36 @@ func (a *app) indentChosen() {
 		}
 		return nil
 	})
+}
+
+func (a *app) canIndent(p []int) bool {
+	if len(p) == 0 || p[len(p)-1] == 0 {
+		return false
+	}
+	prev := a.siblings(p)[p[len(p)-1]-1]
+	return !prev.Pre && a.canMoveInto(prev)
+}
+
+func (a *app) canMoveAcrossParent(p []int, up bool) bool {
+	if len(p) < 2 {
+		return true
+	}
+	at := p[len(p)-1]
+	if at != pick(up, 0, len(a.siblings(p))-1) {
+		return true
+	}
+	parent := p[:len(p)-1]
+	neighbors := a.siblings(parent)
+	next := parent[len(parent)-1] + pick(up, -1, 1)
+	return next < 0 || next >= len(neighbors) || a.canMoveInto(neighbors[next])
+}
+
+func (a *app) canMoveInto(parent *core.Block) bool {
+	if parent != a.zoom && a.isSupertagNote(parent) {
+		a.notice = "Open the note to move blocks inside it."
+		return false
+	}
+	return true
 }
 
 // outdentChosen outdents them, last first, so they land after their old
@@ -1897,6 +1958,9 @@ func (a *app) moveChosen(up bool) {
 	}
 	sib := a.siblings(a.path(tops[0]))
 	if parent == a.zoom && a.zoom != nil && (up && sib[0] == tops[0] || !up && sib[len(sib)-1] == tops[len(tops)-1]) {
+		return
+	}
+	if !a.canMoveAcrossParent(a.path(pick(up, tops[0], tops[len(tops)-1])), up) {
 		return
 	}
 	a.change(func() error {

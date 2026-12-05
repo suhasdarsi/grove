@@ -177,7 +177,7 @@ func init() {
 			run:     func(a *app, c *ui.Context) { b := a.editing; a.zoomTo(b); a.edit(b, a.caret) },
 			enabled: editingBlock},
 		{id: "zoomOut", name: "Zoom out", group: "Editing", menu: "Block", key: "Alt+Cmd+,", scope: scopeEdit,
-			run:     func(a *app, c *ui.Context) { b := a.editing; a.zoomOut(); a.edit(b, a.caret) },
+			run:     func(a *app, c *ui.Context) { a.zoomOut(); a.edit(a.editing, a.caret) },
 			enabled: func(a *app) bool { return editingBlock(a) && a.zoom != nil }},
 		{id: "collapse", name: "Collapse", group: "Editing", menu: "Block", key: "Cmd+Up", scope: scopeEdit,
 			run: func(a *app, c *ui.Context) { a.foldEdited(true) }, enabled: editingBlock},
@@ -301,6 +301,9 @@ func (a *app) foldEdited(fold bool) {
 		return
 	}
 	r := a.rows[i]
+	if r.noteLink {
+		return
+	}
 	if fold && (len(b.Children) > 0 || r.carryParent) && !b.Collapsed || !fold && b.Collapsed {
 		a.toggleLater(a.cur, b, a.now, r.carryParent)
 	}
