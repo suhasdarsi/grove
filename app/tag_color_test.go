@@ -136,7 +136,7 @@ func TestIconPickerKeysAcrossSwatchesAndGrid(t *testing.T) {
 	}
 	// Choosing its default colour again takes the line off.
 	h.a.openIconPicker("project")
-	h.a.picker.color = core.DefaultTagColor("project")
+	h.a.picker.color, h.a.picker.colorSet = core.DefaultTagColor("project"), true
 	h.a.picker.done = 1
 	h.a.iconPickerCommit()
 	h.tt.Frame()

@@ -60,10 +60,30 @@ func journalFromFilename(base, format string) (date, name string, err error) {
 	return date, name, err
 }
 
-// pageNameFromFilename reverses the "/" -> "___" namespace encoding.
-func pageNameFromFilename(base string) string {
-	stem := strings.TrimSuffix(base, ".md")
-	return strings.ReplaceAll(stem, "___", "/")
+// pageNameFromFilename is the page a file in pages/ holds: PageName.
+func pageNameFromFilename(base string) string { return PageName(base) }
+
+// PageName is a page's name from its file name in pages/, as Logseq's
+// default :file/name-format :triple-lowbar writes it: "___" stands for
+// "/", and %XX escapes are decoded ("Project%20Work.md" is Project Work).
+// The app and the grove command both read names with it.
+func PageName(file string) string {
+	base := strings.ReplaceAll(strings.TrimSuffix(file, ".md"), "___", "/")
+	if !strings.Contains(base, "%") {
+		return base
+	}
+	var sb strings.Builder
+	for i := 0; i < len(base); i++ {
+		if base[i] == '%' && i+2 < len(base) {
+			if b, err := strconv.ParseUint(base[i+1:i+3], 16, 8); err == nil {
+				sb.WriteByte(byte(b))
+				i += 2
+				continue
+			}
+		}
+		sb.WriteByte(base[i])
+	}
+	return sb.String()
 }
 
 // pageFilenameFromName applies the "/" -> "___" namespace encoding.

@@ -195,6 +195,9 @@ func cmdTagIcon(args []string) error {
 		return err
 	}
 	name := strings.ToLower(strings.TrimSpace(args[2]))
+	if name == "" {
+		return fmt.Errorf("no icon given: name one of Grove's icons, or none")
+	}
 	if name == "none" {
 		name = ""
 	}
@@ -256,6 +259,9 @@ func cmdTagColor(args []string) error {
 		return err
 	}
 	name := strings.ToLower(strings.TrimSpace(args[2]))
+	if name == "" {
+		return fmt.Errorf("no colour given: one of %s, none or default", strings.Join(core.TagColors, ", "))
+	}
 	if name == "default" {
 		name = ""
 	}

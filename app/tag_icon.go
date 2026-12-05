@@ -239,10 +239,14 @@ type iconPicker struct {
 	chosen int // an index in items; -1 is No icon
 	color  string
 	swatch bool // the keys are on the swatches
-	list   ui.ListState
-	ref    ui.Ref
-	done   int // 1 sets the chosen icon and colour, -1 closes
-	reveal bool
+	// What the person touched: only that is written. An icon not in the
+	// set (shown as No icon) stays when only the colour is changed; a
+	// colour changed meanwhile on disk stays when only the icon is.
+	iconSet, colorSet bool
+	list              ui.ListState
+	ref               ui.Ref
+	done              int // 1 sets the chosen icon and colour, -1 closes
+	reveal            bool
 }
 
 // pickRow is a row of the grid: a group's label (n == 0), or up to
@@ -273,6 +277,9 @@ func (a *app) openIconPicker(tag string) {
 func (pk *iconPicker) find() {
 	if pk.made && pk.madeQ == pk.query {
 		return
+	}
+	if pk.made { // a new search: its first match is the choice
+		pk.iconSet = true
 	}
 	pk.items = reicon.Search(pk.query)
 	pk.madeQ, pk.made = pk.query, true
@@ -312,7 +319,11 @@ func (pk *iconPicker) rowOf(i int) int {
 // above or below at the same column (or the row's last). No icon sits
 // above the first row, the swatches above that.
 func (pk *iconPicker) move(d int) {
-	defer func() { pk.reveal = true }()
+	before := pk.chosen
+	defer func() {
+		pk.reveal = true
+		pk.iconSet = pk.iconSet || pk.chosen != before // up onto the swatches touches no icon
+	}()
 	if len(pk.items) == 0 {
 		pk.chosen = -1
 		return
@@ -353,6 +364,7 @@ func (pk *iconPicker) move(d int) {
 func (pk *iconPicker) moveSwatch(d int) {
 	i := slices.Index(pickColors, pk.color)
 	pk.color = pickColors[max(0, min(len(pickColors)-1, i+d))]
+	pk.colorSet = true
 }
 
 func (a *app) iconPickerCommit() {
@@ -367,19 +379,25 @@ func (a *app) iconPickerCommit() {
 		return
 	}
 	pk.find()
-	name := ""
-	if pk.chosen >= 0 && pk.chosen < len(pk.items) {
-		name = pk.items[pk.chosen].Name
+	var iconName, color *string
+	if pk.iconSet {
+		name := ""
+		if pk.chosen >= 0 && pk.chosen < len(pk.items) {
+			name = pk.items[pk.chosen].Name
+		}
+		iconName = &name
 	}
-	var color *string
-	if pk.color != a.tagColorName(pk.tag) {
+	if pk.colorSet && pk.color != a.tagColorName(pk.tag) {
 		c := pk.color
 		if c == core.DefaultTagColor(pk.tag) {
 			c = "" // its own colour again: the line comes off
 		}
 		color = &c
 	}
-	if err := a.writeTagLook(pk.tag, &name, color); err != nil {
+	if iconName == nil && color == nil {
+		return
+	}
+	if err := a.writeTagLook(pk.tag, iconName, color); err != nil {
 		a.notice = "Icon not changed: " + err.Error()
 	}
 }
@@ -475,7 +493,7 @@ func (a *app) iconPickerView(c *ui.Context) {
 				tsUI.on(ui.Text(c, "No icon")).TextColor(th.text)
 			})
 			if none.Clicked() {
-				pk.chosen, pk.done = -1, 1
+				pk.chosen, pk.done, pk.iconSet = -1, 1, true
 				c.Invalidate()
 			}
 			if len(pk.items) == 0 {
@@ -547,7 +565,7 @@ func (a *app) pickerSwatches(c *ui.Context) {
 				}
 			})
 			if b.Clicked() {
-				pk.color = name
+				pk.color, pk.colorSet = name, true
 				pk.swatch = true
 				pk.ref.Focus()
 				c.Invalidate()
@@ -574,7 +592,7 @@ func (a *app) pickerCell(c *ui.Context, i int, ink ui.Color) {
 		}
 	})
 	if cell.Clicked() {
-		pk.chosen, pk.done = i, 1
+		pk.chosen, pk.done, pk.iconSet = i, 1, true
 		c.Invalidate()
 	}
 }

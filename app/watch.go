@@ -106,10 +106,7 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 		}
 	}
 	for _, p := range a.g.byName {
-		if p.exists && !seen[p] && !p.unsaved() {
-			if p.st != nil && p.st.writing() {
-				continue // saved, and its file not written yet: a new page's first save
-			}
+		if p.exists && !seen[p] && a.settled(p) {
 			if _, err := os.Stat(filepath.Join(a.dir, filepath.FromSlash(p.rel))); err == nil {
 				continue // written since the scan began
 			}
@@ -124,6 +121,26 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 		}
 	}
 }
+
+// settled is whether p's content is all on disk: no write queued or
+// under way, none failed, no edit unsaved. Only such a page is let go of
+// when its file is gone; any other keeps its document (and a failed write
+// is tried again by poll). One observation, in an order the writer cannot
+// slip between: the queued count first (the writer publishes a failure
+// before it counts the write done), then the unsaved state.
+func (a *app) settled(p *pageState) bool {
+	if p.st != nil && p.st.writing() {
+		return false // a write queued: a new page's first save, or an edit's
+	}
+	if settledHook != nil {
+		settledHook(p)
+	}
+	return !p.unsaved()
+}
+
+// settledHook runs between settled's two reads: tests let a write finish
+// there.
+var settledHook func(*pageState)
 
 // added takes in a page whose file appeared.
 func (a *app) added(f pageFile, st stamp) {

@@ -147,20 +147,7 @@ func displayName(sub, file, format string) string {
 		}
 		return base
 	}
-	base = strings.ReplaceAll(base, "___", "/")
-	var sb strings.Builder
-	for i := 0; i < len(base); i++ {
-		if base[i] == '%' && i+2 < len(base) {
-			var b byte
-			if _, err := fmt.Sscanf(base[i+1:i+3], "%02X", &b); err == nil {
-				sb.WriteByte(b)
-				i += 2
-				continue
-			}
-		}
-		sb.WriteByte(base[i])
-	}
-	return sb.String()
+	return core.PageName(file)
 }
 
 // stamp is what the disk check compares: a file's modification time and
@@ -221,8 +208,14 @@ func openStore(path string) (*store, []byte, error) {
 	return s, data, nil
 }
 
+// writerHook runs before each write: tests hold the writer there.
+var writerHook func(*store)
+
 func (s *store) writer() {
 	for data := range s.queue {
+		if writerHook != nil {
+			writerHook(s)
+		}
 		s.mu.Lock()
 		if !bytes.Equal(data, s.disk) || !s.exists {
 			err := s.replace(data)
@@ -230,7 +223,7 @@ func (s *store) writer() {
 			s.failed.Store(err != nil)
 		}
 		s.mu.Unlock()
-		s.queued.Add(-1)
+		s.queued.Add(-1) // after failed is set: settled reads this first
 		s.pending.Done()
 	}
 }
