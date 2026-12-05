@@ -78,28 +78,9 @@ func parseSupertagQuery(content string) (supertagQuery, bool) {
 }
 
 // querySegments splits a query's text after its tag at each pipe, but
-// one in a quoted value: a quote that is the value's first character
-// (after the clause's first "=" and any spaces) opens it, the next closes
-// it; any other quote is text. closed is false when one is left open.
-func querySegments(s string) (segments []string, closed bool) {
-	in, from := false, 0
-	opens := func(i int) bool {
-		_, value, ok := strings.Cut(s[from:i], "=")
-		return ok && strings.TrimSpace(value) == ""
-	}
-	for i := 0; i < len(s); i++ {
-		switch {
-		case s[i] == '"' && in:
-			in = false
-		case s[i] == '"' && len(segments) == 0 && opens(i):
-			in = true
-		case s[i] == '|' && !in:
-			segments = append(segments, s[from:i])
-			from = i + 1
-		}
-	}
-	return append(segments, s[from:]), !in
-}
+// one in a quoted value: the one rule, core's (a field's rename reads
+// queries with it too).
+func querySegments(s string) ([]string, bool) { return core.QuerySegments(s) }
 
 func (a *app) querySupertags(q supertagQuery) []taggedBlock {
 	if !q.valid {

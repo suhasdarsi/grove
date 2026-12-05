@@ -40,6 +40,8 @@ Supertags (see below):
     grove tag-icon $G "Blog Post" book-open     # the tag's icon (one of Grove's set), or none
     grove tag-color $G "Blog Post" teal         # the tag's colour, none, or default
     grove rename-option $G "Blog Post" Status Draft Writing   # in the definition and every note
+    grove rename-field $G "Blog Post" Status Stage --dry-run  # counts the notes and live queries to rename
+    grove rename-field $G "Blog Post" Status Stage            # the definition, every note's line, the queries
     grove tag-delete $G "Blog Post" --dry-run   # what deleting the tag would change; writes nothing
     grove tag-delete $G "Blog Post"             # off every page and block, then its definition
 

@@ -180,9 +180,10 @@ type OptionRename struct {
 // OptionFile is one file of a rename: its values to change, and why it
 // was not written when it wasn't.
 type OptionFile struct {
-	File   string `json:"file"`
-	Values int    `json:"values"`
-	Error  string `json:"error,omitempty"`
+	File    string `json:"file"`
+	Values  int    `json:"values"`
+	Queries int    `json:"queries,omitempty"` // a field's rename: live queries renamed in it
+	Error   string `json:"error,omitempty"`
 }
 
 // Files are the files written.

@@ -40,6 +40,55 @@ func cmdRenameOption(args []string) error {
 	return printJSON(res)
 }
 
+// savedViews says why a rename from the command leaves the app's saved
+// views: they are the app's settings, not the notes.
+const savedViews = "not updated: a tag's saved sort and group are the app's settings, not the notes; renaming in the app carries them"
+
+// cmdRenameField renames a tag's field in its definition, every note's
+// line of it and the tag's live queries naming it
+// (core.PlanFieldRename, ApplyFieldRename); --dry-run counts and writes
+// nothing.
+func cmdRenameField(args []string) error {
+	const usage = "rename-field <graph> <tag> <old> <new> [--dry-run]"
+	dry := false
+	var rest []string
+	for _, a := range args {
+		if a == "--dry-run" {
+			dry = true
+			continue
+		}
+		rest = append(rest, a)
+	}
+	if len(rest) != 4 {
+		return fmt.Errorf("usage: grove %s", usage)
+	}
+	tag, err := tagArg(rest[1])
+	if err != nil {
+		return err
+	}
+	plan, err := core.PlanFieldRename(rest[0], tag, rest[2], rest[3])
+	if err != nil {
+		return err
+	}
+	if dry {
+		return printJSON(struct {
+			core.FieldRenamePlan
+			DryRun     bool   `json:"dry_run"`
+			SavedViews string `json:"saved_views"`
+		}{plan, true, savedViews})
+	}
+	res, err := core.ApplyFieldRename(plan, now())
+	out := struct {
+		core.FieldRename
+		SavedViews string `json:"saved_views"`
+	}{res, savedViews}
+	if err != nil {
+		printJSON(out)
+		return err
+	}
+	return printJSON(out)
+}
+
 // cmdRecycled lists the deleted pages in grove/.recycle.
 func cmdRecycled(args []string) error {
 	if err := need(args, 1, "recycled <graph>"); err != nil {

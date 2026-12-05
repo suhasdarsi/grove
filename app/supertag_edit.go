@@ -22,6 +22,7 @@ type supertagCell struct {
 	def    bool   // a default in tag p's definition
 	addTag bool   // the input for a new tag on page p
 	opt    int    // an option of choice field in tag p's definition: k+1 the kth, -1 a new one
+	name   bool   // the field's name in tag p's definition
 }
 
 type supertagEdit struct {
@@ -102,7 +103,7 @@ func (a *app) startSupertagEdit(c *ui.Context, cell supertagCell, value string) 
 		a.stopEditing()
 	}
 	edit := &supertagEdit{supertagCell: cell, text: value, before: value}
-	if def := a.cellDef(cell); def.TypeOf() == core.TypeChoice && !cell.addTag && cell.field != "" {
+	if def := a.cellDef(cell); def.TypeOf() == core.TypeChoice && !cell.addTag && !cell.name && cell.field != "" {
 		edit.choices = def.Options
 		edit.hi = slices.IndexFunc(def.Options, func(o string) bool { return strings.EqualFold(o, strings.TrimSpace(value)) })
 	}
@@ -390,6 +391,10 @@ func (a *app) writeCell(cell supertagCell, before, value string) {
 		a.writeOption(cell, before, value)
 		return
 	}
+	if cell.name {
+		a.askFieldRename(cell.p, before, value)
+		return
+	}
 	if cell.field != "" && !cell.addTag {
 		def := a.cellDef(cell)
 		v, fits := def.Fit(value, a.g.dateFmt)
@@ -536,7 +541,7 @@ func (a *app) supertagDefinition(c *ui.Context, e paneEntry) {
 			ui.Column(c.Key(field.name)).Gap(2).Children(func() {
 				ui.Row(c.Key("row")).PaddingX(8).MinHeight(30).AlignItems(ui.Center).Gap(12).Children(func() {
 					ui.Row(c).Width(0).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(8).Children(func() {
-						tsUI.on(ui.Text(c, field.name)).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
+						a.fieldName(c, supertagCell{p: e.p, field: field.name, in: e.s, def: true, name: true})
 						a.fieldTypeMenu(c, e.p, def)
 					})
 					ui.Row(c).Width(0).Grow(1).MinWidth(0).Children(func() {
@@ -552,6 +557,9 @@ func (a *app) supertagDefinition(c *ui.Context, e paneEntry) {
 		}
 		if r := a.optionRename; r != nil && r.p == e.p {
 			a.optionRenamePrompt(c, r)
+		}
+		if r := a.fieldRename; r != nil && r.p == e.p {
+			a.fieldRenamePrompt(c, r)
 		}
 		a.supertagFieldAction(c, e.p, e.s)
 	})
