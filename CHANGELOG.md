@@ -4,6 +4,28 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.18.0] - 2026-12-05
+
+### Added
+
+- Open a tagged block to see its supertag chips and editable fields
+  beneath the title. Its supertag results open the original block.
+- Trash in the app lists deleted notes and supports restore, restore
+  under a different name, and permanent deletion. The CLI adds
+  `grove purge`.
+- Rename a supertag field in its definition or across notes and live
+  queries. The CLI adds `grove rename-field`.
+
+### Fixed
+
+- Card previews trim shared boilerplate at sentence or label boundaries
+  and keep distinct dates, version numbers, headings, and prose.
+- Closed backtick and tilde code fences protect their contents from
+  tag scanning and field renames.
+- Trash checks that the selected file still matches before restoring or
+  deleting it. Restore preserves the file's permissions and modification
+  time and keeps newer edits to the destination if the operation rolls back.
+
 ## [0.17.0] - 2026-12-05
 
 ### Added
