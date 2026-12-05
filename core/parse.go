@@ -161,6 +161,7 @@ func ParseBytes(raw []byte) *Document {
 	finish := func() {
 		if cur != nil {
 			cur.setOwned(owned)
+			cur.openFence = inFence
 		}
 		owned = nil
 		inFence = false
@@ -233,6 +234,8 @@ func (b *Block) setOwned(owned []rawLine) {
 	b.head = append(b.head, owned[:k+1]...)
 	b.tail = append([]rawLine(nil), owned[k+1:]...)
 	inFence := false
+	var content strings.Builder // one string, not one per line: linear in a long block
+	content.WriteString(b.Content)
 	for _, ln := range owned[:k+1] {
 		rest := unindent(ln.text, b.indent)
 		if isFence(rest) {
@@ -244,8 +247,10 @@ func (b *Block) setOwned(owned []rawLine) {
 				continue
 			}
 		}
-		b.Content += "\n" + rest
+		content.WriteByte('\n')
+		content.WriteString(rest)
 	}
+	b.Content = content.String()
 }
 
 // readPre reads the pre-block's properties (the property lines it starts

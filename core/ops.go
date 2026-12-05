@@ -284,7 +284,7 @@ func opMergePrev(doc *Document, at []int) error {
 	target.Content += block.Content
 	target.Properties = append(target.Properties, block.Properties...)
 	if hasText(block.tail) {
-		target.tail = append(target.tail, block.tail...)
+		target.addTail(block.tail)
 	}
 	target.edited = true
 	recomputeDerived(target)
@@ -328,8 +328,19 @@ func opDelete(doc *Document, at []int) error {
 		before.Pre = true
 		doc.Blocks = insertAt(doc.Blocks, 0, before)
 	}
-	before.tail = append(before.tail, block.tail...)
+	before.addTail(block.tail)
 	return nil
+}
+
+// addTail puts lines after b's tail, and keeps whether b's lines leave a
+// code fence open.
+func (b *Block) addTail(lines []rawLine) {
+	b.tail = append(b.tail, lines...)
+	for _, ln := range lines {
+		if !b.Pre && continues(ln.text, b.indent) && isFence(ln.text) {
+			b.openFence = !b.openFence
+		}
+	}
 }
 
 func lastDescendant(b *Block) *Block {
