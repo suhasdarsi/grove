@@ -95,13 +95,15 @@ func Run(args []string, out io.Writer, in io.Reader) error {
 		return cmdSet(rest)
 	case "migrate-tags":
 		return cmdMigrateTags(rest)
+	case "tag-icon":
+		return cmdTagIcon(rest)
 	default:
 		return fmt.Errorf("unknown command %q", cmd)
 	}
 }
 
 // writes are the commands that change the graph's files.
-var writes = map[string]bool{"write": true, "append": true, "delete": true, "rename": true, "tag": true, "untag": true, "set": true, "migrate-tags": true}
+var writes = map[string]bool{"write": true, "append": true, "delete": true, "rename": true, "tag": true, "untag": true, "set": true, "migrate-tags": true, "tag-icon": true}
 
 // commandFlags are the flags each command takes; any other argument that
 // starts with "--" is refused, so a mistyped flag never runs the command

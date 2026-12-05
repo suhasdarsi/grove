@@ -103,8 +103,12 @@ Supertags are how Grove classifies: a tag that carries fields.
   The tag's other fields line up in columns you can edit. The results
   update as you edit.
 - The sidebar lists every tag, by name, with how many pages and blocks
-  have it, as Bear does. Click one for a table of them; right-click for
-  its actions.
+  have it, as Bear does. Click one for a table of them, or switch to
+  **Cards**; right-click for its actions.
+- A tag can have an icon: click the icon by its name, or right-click it
+  in the sidebar and choose **Change icon…**. The picker searches the
+  whole Reicon outline set. The icon is a `supertag-icon::` line on the
+  tag's page, kept out of sight.
 - Pages written before pages could carry tags often start with a block that
   repeats the title with the tag. **Settings › Library › Page tags**
   previews moving those tags and fields onto their pages, then converts
@@ -404,6 +408,8 @@ Grove is released under the [MIT licence](LICENSE).
   License (`app/fonts/`).
 - [Reicon](https://reicon.dev/) icons, [MIT licence](app/icons/LICENSE).
   See the [icon mapping and upstream credits](app/icons/README.md).
+- Tags' icons: the whole [Reicon outline set](https://reicon.dev/icons?weight=outline),
+  [MIT licence](reicon/LICENSE); see [reicon/README.md](reicon/README.md).
 - Behaviour follows [Logseq](https://github.com/logseq/logseq); the look is
   inspired by [Quiet](https://github.com/s1dashu/quiet-md). Grove shares no
   code with either and is not affiliated with them.

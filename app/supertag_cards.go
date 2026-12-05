@@ -121,6 +121,7 @@ func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supert
 	}
 	r.Children(func() {
 		ui.Row(c.Key("head")).Gap(6).AlignItems(ui.Start).Children(func() {
+			ui.Box(c.Key("icon")).Height(tsUI.line).Center().Shrink(0).Children(func() { a.tagIcon(c, tag, 16, th.text2) })
 			if !e.b.Pre {
 				if m := marker(e.b.Content); m != "" {
 					a.checkbox(c, row{p: e.p, b: e.b, projected: true}, m, 22)

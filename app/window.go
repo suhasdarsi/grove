@@ -257,6 +257,9 @@ func (a *app) tagMenu(c *ui.Context, m *ui.Menu, name string) {
 		a.navigate(to)
 		a.openSupertagDefinition(to.p)
 	}
+	if m.Item("Change icon…").Chosen() {
+		a.openIconPicker(name)
+	}
 	m.Separator()
 	a.pageMenu(c, m, a.g.supertagName(name))
 }

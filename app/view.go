@@ -72,6 +72,7 @@ func (a *app) view(c *ui.Context) {
 	a.titleCommit()
 	a.propCommit()
 	a.paletteCommit()
+	a.iconPickerCommit()
 	a.navKeys(c)
 	a.saveDue(c, now)
 	a.updateTick(c, now)
@@ -106,7 +107,7 @@ func (a *app) view(c *ui.Context) {
 				a.selectionKeys(c, note)
 			}
 			a.chordKeys(c, note)
-			if a.focusMode && a.selHead == nil && a.find == nil && a.pal == nil && !a.menuOpen && c.Shortcut(0, ui.KeyEscape) {
+			if a.focusMode && a.selHead == nil && a.find == nil && a.pal == nil && a.picker == nil && !a.menuOpen && c.Shortcut(0, ui.KeyEscape) {
 				a.toggleFocusMode()
 			}
 			done()
@@ -176,6 +177,7 @@ func (a *app) view(c *ui.Context) {
 			a.paneView(c, ww)
 		}
 		a.paletteView(c)
+		a.iconPickerView(c)
 		a.menuView(c)
 		a.calendarView(c)
 		if a.menuSync != nil {

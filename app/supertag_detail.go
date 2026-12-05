@@ -100,7 +100,10 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	ui.Column(c.Key("supertag results")).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
 		Padding(16, 14, 0, 14).Gap(12).Children(func() {
 		ui.Row(c.Key("tag title")).AlignItems(ui.Center).Gap(8).Children(func() {
-			tsTitle.on(ui.Text(c, "#"+name)).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
+			ui.Row(c.Key("name")).AlignItems(ui.Center).Gap(4).Shrink(1).MinWidth(0).Children(func() {
+				a.tagIconButton(c, name, 24)
+				tsTitle.on(ui.Text(c, name)).Label("#" + name).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
+			})
 			a.iconButton(c, "tag options", "ellipsis", "Supertag options", true).Tooltip("Supertag options").Menu(func(m *ui.Menu) {
 				definition := a.supertagDefinitionSheet(tag)
 				if m.Item(pick(definition == nil, "Edit definition", "Close definition")).Chosen() {

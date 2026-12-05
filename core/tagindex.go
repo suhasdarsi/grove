@@ -22,9 +22,10 @@ type Tagged struct {
 // TagInfo is one tag of the graph.
 type TagInfo struct {
 	Name   string  `json:"name"`
-	Fields []Field `json:"fields"` // with their defaults
-	Pages  int     `json:"pages"`  // pages that have it themselves
-	Blocks int     `json:"blocks"` // blocks that have it
+	Fields []Field `json:"fields"`         // with their defaults
+	Pages  int     `json:"pages"`          // pages that have it themselves
+	Blocks int     `json:"blocks"`         // blocks that have it
+	Icon   string  `json:"icon,omitempty"` // its page's icon (IconProperty), as written
 }
 
 // BlockTags are a block's tags, in order, read as the app reads them
@@ -175,6 +176,9 @@ func (g *Graph) Tags() []TagInfo {
 			info.Name = p.Name
 		}
 		info.Fields = g.TagFields(info.Name)
+		if p := g.ByLower[strings.ToLower(info.Name)]; p != nil && p.HasFile {
+			info.Icon = TagIcon(&Document{Blocks: p.Top})
+		}
 		if info.Fields == nil {
 			info.Fields = []Field{}
 		}

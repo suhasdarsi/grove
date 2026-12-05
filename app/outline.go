@@ -304,6 +304,7 @@ type app struct {
 	chordT      time.Time
 	chordG      time.Time
 	pal         *palette
+	picker      *iconPicker // the tag icon picker, when open
 
 	// The header's menu and the journal's calendar: whether open, where
 	// they hang from (their button's or the title's last bounds), and

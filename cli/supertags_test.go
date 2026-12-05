@@ -329,3 +329,42 @@ func TestTypedFieldsInTheCommands(t *testing.T) {
 		t.Fatal("reading changed a value that doesn't fit")
 	}
 }
+
+func TestTagIconCommand(t *testing.T) {
+	dir := graph(t, map[string]string{
+		"pages/Blog Post.md": blogDef,
+		"pages/Ideas.md":     "- A post #[[Blog Post]] #idea\n",
+	})
+	out := grove(t, "", "tag-icon", dir, "#[[blog post]]", "book-open")
+	if !strings.Contains(out, `"icon":"book-open"`) || !strings.Contains(out, `"backup":`) {
+		t.Fatalf("tag-icon: %s", out)
+	}
+	want := strings.Replace(blogDef, "true\n", "true\n  supertag-icon:: book-open\n", 1)
+	if got := file(t, dir, "pages/Blog Post.md"); got != want {
+		t.Fatalf("written %q", got)
+	}
+	// A tag without a page gets one.
+	grove(t, "", "tag-icon", dir, "idea", "star")
+	if got := file(t, dir, "pages/idea.md"); got != "- Supertag fields\n  supertag-template:: true\n  supertag-icon:: star\n" {
+		t.Fatalf("new page %q", got)
+	}
+	var tags []struct{ Name, Icon string }
+	json.Unmarshal([]byte(grove(t, "", "tags", dir)), &tags)
+	if len(tags) != 2 || tags[0].Icon != "book-open" || tags[1].Icon != "star" {
+		t.Fatalf("tags %+v", tags)
+	}
+	// An unknown icon is refused, with names like it.
+	if _, err := groveErr(t, "tag-icon", dir, "idea", "boook"); err == nil || !strings.Contains(err.Error(), "no icon") {
+		t.Fatalf("unknown: %v", err)
+	}
+	if _, err := groveErr(t, "tag-icon", dir, "idea", "book"+"-ope"); !strings.Contains(err.Error(), "did you mean book-open") {
+		t.Fatalf("suggestions: %v", err)
+	}
+	grove(t, "", "tag-icon", dir, "Blog Post", "none")
+	if got := file(t, dir, "pages/Blog Post.md"); got != blogDef {
+		t.Fatalf("none left %q", got)
+	}
+	if !strings.Contains(grove(t, "", "tags", dir), `"name":"Blog Post","fields"`) || strings.Contains(grove(t, "", "tags", dir), `"icon":"book-open"`) {
+		t.Fatal("tags after none")
+	}
+}

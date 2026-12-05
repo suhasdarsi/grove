@@ -100,8 +100,3 @@ func (a *app) pageListView(c *ui.Context) {
 		}).Grow(1)
 	})
 }
-
-// tagIcon is a tag's mark, size square, in ink: # for now.
-func (a *app) tagIcon(c *ui.Context, name string, size float32, ink ui.Color) ui.Element {
-	return ui.Icon(c, icon("hashtag")).Size(size, size).Shrink(0).TextColor(ink)
-}

@@ -138,7 +138,12 @@ func (a *app) pageTagChip(c *ui.Context, p *pageState, tag string) {
 		Background(th.tagBg).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("#" + name)
 	over := chip.Hovered()
 	chip.Children(func() {
-		tsUI.on(ui.Text(c, "#"+nbsp(name))).TextColor(th.tag).SingleLine()
+		if a.tagIconName(name) != "" { // its icon in place of #
+			a.tagIcon(c, name, 16, th.tag).Margin(0, 2, 0, 0)
+			tsUI.on(ui.Text(c, nbsp(name))).Label("#" + nbsp(name)).TextColor(th.tag).SingleLine()
+		} else {
+			tsUI.on(ui.Text(c, "#"+nbsp(name))).TextColor(th.tag).SingleLine()
+		}
 		if over {
 			x := tsUI.on(ui.Text(c.Key("remove"), "×")).TextColor(th.tag).Label("Remove #"+name+" from this page").
 				Role(ui.RoleButton).Cursor(ui.CursorPointer).Padding(0, 0, 0, 2)

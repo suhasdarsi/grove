@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"grove/core"
+	"grove/reicon"
 )
 
 // The supertag commands: list tags, list what has a tag, tag and untag a
@@ -174,6 +175,54 @@ func cmdTag(args []string, add bool) error {
 		changed
 		Adopted []string `json:"became_fields"`
 	}{out, adopted})
+}
+
+// cmdTagIcon sets the icon a tag's page names (none takes it off),
+// making the tag's page when there is none. Only the icon's line changes.
+func cmdTagIcon(args []string) error {
+	const usage = "tag-icon <graph> <tag> <icon|none>"
+	if err := need(args, 3, usage); err != nil {
+		return err
+	}
+	if len(args) > 3 {
+		return fmt.Errorf("usage: grove %s (quote a tag with spaces)", usage)
+	}
+	tag, err := tagArg(args[1])
+	if err != nil {
+		return err
+	}
+	name := strings.ToLower(strings.TrimSpace(args[2]))
+	if name == "none" {
+		name = ""
+	}
+	if name != "" && !reicon.Has(name) {
+		var like []string
+		for _, ic := range reicon.Search(name) {
+			if len(like) < 8 {
+				like = append(like, ic.Name)
+			}
+		}
+		if len(like) == 0 {
+			return fmt.Errorf("no icon %q; see https://reicon.dev/icons?weight=outline", args[2])
+		}
+		return fmt.Errorf("no icon %q; did you mean %s", args[2], strings.Join(like, ", "))
+	}
+	if g, err := core.LoadGraph(args[0]); err == nil {
+		if p := g.ByLower[strings.ToLower(tag)]; p != nil {
+			tag = p.Name
+		}
+	}
+	out, err := changeDoc(args[0], tag, func(doc *core.Document, _ *core.Graph) error {
+		_, err := core.SetTagIcon(doc, name)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return printJSON(struct {
+		changed
+		Icon string `json:"icon"`
+	}{out, name})
 }
 
 // fieldDef is the definition of the field name among defs.

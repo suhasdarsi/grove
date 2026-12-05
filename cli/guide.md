@@ -33,6 +33,7 @@ Supertags (see below):
     grove set $G "Page name" Status Published   # sets one of the page's fields
     grove migrate-tags $G > plan.json           # lists pages to move tags onto, writes nothing
     grove migrate-tags $G --apply plan.json     # converts exactly what plan.json lists
+    grove tag-icon $G "Blog Post" book-open     # the tag's icon (a Reicon outline name), or none
 
 Everything prints JSON except `read` (Markdown) and `help`. Errors go to
 standard error with a non-zero exit status.
@@ -81,6 +82,9 @@ A supertag is a tag with fields. Classify with supertags, never with
   a note that does not fit stays as it is: report it, don't fix it
   unasked. `grove tagged` filters match a choice, box, number or day
   however it is written (`Status=draft` finds `Status: Draft`).
+- A tag's icon is a `supertag-icon:: <name>` line on that same block
+  (a Reicon outline icon; `grove tags` shows it as `icon`). Set it with
+  `grove tag-icon`, never by hand; it is not a field.
 - A page carries tags in its header, before its first bullet: a first line
   of only tags, then one `Name: value` line per field, then a blank line:
 
