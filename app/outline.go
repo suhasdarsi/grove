@@ -39,6 +39,7 @@ type row struct {
 	p           *pageState // the page the block is on
 	ref         bool       // under the page's references: drawn small
 	title       bool       // the zoomed-in block, drawn as the title
+	zoomField   string     // a simple field child shown as a header field when zoomed
 	carryParent bool       // a normal block with carried tasks among its visible children
 	projected   bool       // a carried occurrence, outside the editable row index
 	queryBranch bool       // this row owns live Supertag results
@@ -127,11 +128,11 @@ type sheet struct {
 	journal bool       // the journal's days, the note only
 	zoom    *core.Block
 
-	// The visible rows, rebuilt when the structure changes (app.version),
-	// and the list's items: the rows with the page header or the days'
-	// headings.
+	// The visible rows and list items, rebuilt when the structure changes.
+	// Zoomed rows also use the latest text to classify field children.
 	rowsVersion int
 	rowsGraph   int
+	rowsEdits   int
 	rows        []row
 	rowOf       map[*core.Block]int
 	items       []item
@@ -731,10 +732,12 @@ func (a *app) ref(b *core.Block) *ui.Ref {
 // what is under it, without the pre-block and without the children of
 // collapsed blocks.
 func (a *app) flatten() {
-	if a.rowsVersion == a.version && a.rowsGraph == a.g.gen && a.rows != nil {
+	if a.rowsVersion == a.version && a.rowsGraph == a.g.gen && a.rows != nil &&
+		(a.zoom == nil || a.rowsEdits == a.edits) {
 		return
 	}
 	a.rowsVersion = a.version
+	a.rowsEdits = a.edits
 	a.rows = a.rows[:0]
 	a.items = a.items[:0]
 	a.rowOf = make(map[*core.Block]int, len(a.rowOf))
@@ -782,6 +785,7 @@ func (a *app) flatten() {
 		}
 	}
 	var walk func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8)
+	var zoomFields map[*core.Block]string
 	appendQuery := func(block *core.Block, q supertagQuery, entries []taggedBlock, depth int) {
 		if !q.valid {
 			a.items = append(a.items, item{kind: itemQueryError, query: block, projection: row{depth: depth}})
@@ -842,7 +846,7 @@ func (a *app) flatten() {
 			open := (len(b.Children) > 0 || carryParent || branch) && (!b.Collapsed || b == a.zoom)
 			a.rowOf[b] = len(a.rows)
 			a.items = append(a.items, item{kind: itemRow, p: pg, row: len(a.rows)})
-			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs,
+			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs, zoomField: zoomFields[b],
 				carryParent: carryParent, queryBranch: branch})
 			if open {
 				walk(b.Children, b, depth+1, desc)
@@ -872,6 +876,7 @@ func (a *app) flatten() {
 		a.rowOf[a.zoom] = len(a.rows)
 		a.items = append(a.items, item{kind: itemRow, p: pg, row: len(a.rows)})
 		a.rows = append(a.rows, row{b: a.zoom, p: pg, title: true})
+		zoomFields = a.zoomFields(a.zoom)
 		walk(a.zoom.Children, a.zoom, 0, nil) // a leaf: Enter in the title adds its first child
 		if query, branch := parseSupertagQuery(a.zoom.Content); branch {
 			appendQuery(a.zoom, query, a.querySupertags(query), 0)

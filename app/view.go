@@ -337,7 +337,9 @@ func (a *app) breadcrumb(c *ui.Context) {
 		}
 		sep("last")
 		first, _, _ := strings.Cut(a.zoom.Content, "\n")
-		tsCrumbHere.on(ui.Text(c.Key("here"), pick(first == "", "Untitled", plainRuns(propRuns(first, th, a.g.resolve, a.g.supertagName))))).
+		runs, _ := zoomTagRuns(a.zoom, propRuns(first, th, a.g.resolve, a.g.supertagName))
+		label := plainRuns(runs)
+		tsCrumbHere.on(ui.Text(c.Key("here"), pick(strings.TrimSpace(label) == "", "Untitled", label))).
 			TextColor(th.text).SingleLine().MaxWidth(240).Shrink(1)
 	})
 }
@@ -400,6 +402,10 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 	fs, lh := r.font()
 	if r.title {
 		a.titleRow(c, r, editing, chosen)
+		return
+	}
+	if r.zoomField != "" && !editing {
+		a.zoomFieldRow(c, r, chosen)
 		return
 	}
 	field, isField := a.outlineSupertagField(r)
@@ -741,48 +747,48 @@ func (a *app) propRow(c *ui.Context, p *pageState, b *core.Block, i int, kv [2]s
 	})
 }
 
-// titleRow is the zoomed-in block drawn as a title (DESIGN.md section 4):
-// 20/600 at the content inset, no bullet, 32 above its children. It edits
-// in place like any block.
+// titleRow draws the zoomed-in block with its own tags under its title.
+// The title editor still edits the original block text.
 func (a *app) titleRow(c *ui.Context, r row, editing, chosen bool) {
 	th := a.th
 	b := r.b
 	fs, lh := r.font()
-	line := ui.Row(c).AlignItems(ui.Start).Padding(0, a.gut, 32, a.gut)
+	runs, tags := zoomTagRuns(b, restRuns(b.Content, th, a.g.resolve, a.g.supertagName))
+	line := ui.Column(c).Padding(0, a.gut, pick(len(tags) > 0, float32(6), 32), a.gut)
 	a.boxes[b] = line.Bounds()
 	line.Children(func() {
-		wash := ui.Row(c.Key("content")).Grow(1).AlignItems(ui.Start) // like a row's: from the inset to the column's edge
+		wash := ui.Row(c.Key("content")).FillWidth().AlignItems(ui.Start)
 		if editing {
 			wash.Background(th.hover)
 		} else if chosen {
 			wash.Background(th.selection)
 		}
-		wash.Children(func() { a.zoomTitle(c, b, editing, fs, lh) })
+		wash.Children(func() {
+			if editing {
+				a.input(c, b)
+				return
+			}
+			for k := range runs {
+				runs[k].span.Weight = max(runs[k].span.Weight, tsH1.weight)
+			}
+			if b.Content == "" || len(runs) == 0 {
+				runs = []run{{span: ui.Span{Text: "Untitled", Color: th.text2, Weight: tsH1.weight}}}
+			}
+			text, at, clicked := a.linkText(c, "text", b, runs, textFace, fs, lh/fs)
+			text.Grow(1)
+			a.dragSelect(text, b)
+			if clicked {
+				a.edit(b, at)
+			}
+		})
+		if len(tags) > 0 {
+			ui.Row(c.Key("block tags")).Wrap().Gap(6).AlignItems(ui.Center).MinHeight(24).Margin(8, 0, 0, 0).Children(func() {
+				for _, tag := range tags {
+					a.tagChip(c, tag, nil)
+				}
+			})
+		}
 	})
-}
-
-// zoomTitle is the title's text, or its input while edited.
-func (a *app) zoomTitle(c *ui.Context, b *core.Block, editing bool, fs, lh float32) {
-	th := a.th
-	{
-		if editing {
-			a.input(c, b)
-			return
-		}
-		runs := restRuns(b.Content, th, a.g.resolve, a.g.supertagName)
-		for k := range runs {
-			runs[k].span.Weight = max(runs[k].span.Weight, tsH1.weight)
-		}
-		if b.Content == "" {
-			runs = []run{{span: ui.Span{Text: "Untitled", Color: th.text2, Weight: tsH1.weight}}}
-		}
-		text, at, clicked := a.linkText(c, "text", b, runs, textFace, fs, lh/fs)
-		text.Grow(1)
-		a.dragSelect(text, b)
-		if clicked {
-			a.edit(b, at)
-		}
-	}
 }
 
 // input is the edited block's text input: its Markdown, the punctuation

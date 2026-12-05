@@ -67,18 +67,17 @@ func (a *app) pageProps(c *ui.Context) {
 		if len(tags) > 0 || adding { // a page without tags gets one from its menu or the palette
 			ui.Row(c.Key("page tags")).Wrap().Gap(6).AlignItems(ui.Center).MinHeight(24).Children(func() {
 				for _, tag := range tags {
-					a.pageTagChip(c, p, tag)
+					a.tagChip(c, tag, p)
 				}
 				a.pageTagAdd(c, p, len(tags) == 0)
 			})
 		}
 		if len(fields) > 0 {
-			const labelW = 120 // the same in the note and the sidebar
 			ui.Column(c.Key("page fields")).Gap(0).Children(func() {
 				for _, f := range fields {
-					ui.Row(c.Key(strings.ToLower(f.name))).MinHeight(28).AlignItems(ui.Center).Gap(10).Children(func() {
-						tsUI.on(ui.Text(c, f.name)).TextColor(th.text2).Width(labelW).Shrink(0).SingleLine()
-						a.pageFieldValue(c, supertagCell{p: p, b: pre, field: f.name, in: a.sheet}, f.value)
+					headingFieldRow(c.Key(strings.ToLower(f.name))).Children(func() {
+						a.headingFieldLabel(c, f.name)
+						a.headingFieldValue(c, supertagCell{p: p, b: pre, field: f.name, in: a.sheet}, f.value)
 					})
 				}
 			})
@@ -89,15 +88,17 @@ func (a *app) pageProps(c *ui.Context) {
 	})
 }
 
-// pageFieldID names a page field's value for link hover.
-type pageFieldID struct {
-	p    *pageState
-	name string
+func headingFieldRow(c *ui.Context) ui.Element {
+	return ui.Row(c).MinHeight(28).AlignItems(ui.Center).Gap(10)
 }
 
-// pageFieldValue is a page field's value with its links live; a click
-// away from a link edits the value.
-func (a *app) pageFieldValue(c *ui.Context, cell supertagCell, value string) {
+func (a *app) headingFieldLabel(c *ui.Context, name string) ui.Element {
+	return tsUI.on(ui.Text(c, name)).TextColor(a.th.text2).Width(120).Shrink(0).SingleLine()
+}
+
+// headingFieldValue keeps links live; a click away from a link edits
+// the value on the page or block that owns it.
+func (a *app) headingFieldValue(c *ui.Context, cell supertagCell, value string) {
 	if edit := a.supertagEdit; edit != nil && edit.supertagCell == cell {
 		ui.Row(c.Key("value editor")).PaddingX(supertagCellPad).Grow(1).MinWidth(0).Children(func() {
 			a.supertagInput(c, edit, cell.field)
@@ -115,11 +116,11 @@ func (a *app) pageFieldValue(c *ui.Context, cell supertagCell, value string) {
 		box.Background(th.hover)
 	}
 	if strings.TrimSpace(value) == "" { // nothing at rest; the placeholder under the pointer
-		runs = []run{{span: ui.Span{Text: pick(box.Hovered(), "Empty", ""), Color: th.text3}}}
+		runs = []run{{span: ui.Span{Text: pick(box.Hovered(), "Empty", " "), Color: th.text3}}}
 	}
 	clicked := false
 	box.Children(func() {
-		t, _, onText := a.linkText(c, "text", pageFieldID{cell.p, cell.field}, runs, uiFace, tsUI.size, tsUI.lh())
+		t, _, onText := a.linkText(c, "text", cell, runs, uiFace, tsUI.size, tsUI.lh())
 		t.Grow(1)
 		clicked = onText
 		a.unfitMark(c, def, value)
@@ -129,9 +130,9 @@ func (a *app) pageFieldValue(c *ui.Context, cell supertagCell, value string) {
 	}
 }
 
-// pageTagChip is one of the page's tags: it opens the tag; its menu, or
-// the × that shows over it, removes it from the page.
-func (a *app) pageTagChip(c *ui.Context, p *pageState, tag string) {
+// tagChip opens the tag's results. When p is set it also has the
+// page-header removal controls. Block tags are edited in the block text.
+func (a *app) tagChip(c *ui.Context, tag string, p *pageState) {
 	th := a.th
 	name := a.g.supertagName(tag)
 	ink := a.tagInk(name, th.text2)
@@ -145,7 +146,7 @@ func (a *app) pageTagChip(c *ui.Context, p *pageState, tag string) {
 	chip.Children(func() {
 		a.tagIcon(c, name, 16, th.text2).Margin(0, 2, 0, 0) // its icon, or #, in its colour
 		tsUI.on(ui.Text(c, nbsp(name))).Label("#" + nbsp(name)).TextColor(th.text).SingleLine()
-		if over {
+		if p != nil && over {
 			x := tsUI.on(ui.Text(c.Key("remove"), "×")).TextColor(th.text2).Label("Remove #"+name+" from this page").
 				Role(ui.RoleButton).Cursor(ui.CursorPointer).Padding(0, 0, 0, 2)
 			if x.Clicked() {
@@ -159,12 +160,15 @@ func (a *app) pageTagChip(c *ui.Context, p *pageState, tag string) {
 		if m.Item("Open #" + name).Chosen() {
 			a.follow(c, name, tokTag)
 		}
-		if m.Item("Remove from page").Chosen() {
+		if p != nil && m.Item("Remove from page").Chosen() {
 			a.removePageTag(p, tag)
 			c.Invalidate()
 		}
 	})
-	if chip.Clicked() || chip.Shortcut(0, ui.KeyEnter) {
+	if p == nil && chip.Clicked() && chip.ClickModifiers()&ui.Shift != 0 {
+		a.openBeside(name, tokTag)
+		c.Invalidate()
+	} else if chip.Clicked() || chip.Shortcut(0, ui.KeyEnter) {
 		a.follow(c, name, tokTag)
 	}
 }
