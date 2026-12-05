@@ -103,6 +103,25 @@ func BlockField(b *Block, name string, defs Defs) (string, bool) {
 	return "", false
 }
 
+// FieldsCheck reads tags' fields for a write: Fields is TagFields, and
+// Err the first tag it was asked about whose page is two files
+// (Unambiguous), whose fields would be one file's of the two. A write
+// that read fields through it refuses with Err before anything is written.
+type FieldsCheck struct {
+	g   *Graph
+	Err error
+}
+
+// CheckFields is a FieldsCheck on g.
+func (g *Graph) CheckFields() *FieldsCheck { return &FieldsCheck{g: g} }
+
+func (c *FieldsCheck) Fields(tag string) []Field {
+	if c.Err == nil {
+		c.Err = c.g.Unambiguous(tag)
+	}
+	return c.g.TagFields(tag)
+}
+
 // TagFields are the fields tag defines, with their defaults.
 func (g *Graph) TagFields(tag string) []Field {
 	var doc *Document

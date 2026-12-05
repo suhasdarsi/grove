@@ -118,6 +118,22 @@ type graph struct {
 	gen       int                              // bumped whenever the index changes
 	filesGen  int                              // bumped whenever a page gets or loses its file
 	dateFmt   string                           // journal titles' format: grove/config.json's
+	legacy    map[string]*pageState            // a file's name as Grove 0.16 read it (core.LegacyName), lowercased
+}
+
+// addLegacy notes p's file under the name Grove 0.16 gave it, when that
+// differs (a literal %): find falls back to it.
+func (g *graph) addLegacy(p *pageState) {
+	file, ok := strings.CutPrefix(p.rel, "pages/")
+	if !ok {
+		return
+	}
+	if key := strings.ToLower(core.LegacyName(file)); key != strings.ToLower(p.name) {
+		if g.legacy == nil {
+			g.legacy = map[string]*pageState{}
+		}
+		g.legacy[key] = p
+	}
 }
 
 // readDateFormat is the graph's journal title format (grove/config.json).
@@ -215,14 +231,26 @@ func loadGraph(dir string) *graph {
 	g := &graph{dir: dir, dateFmt: format, byName: map[string]*pageState{}, linked: map[string]map[*pageState]int{}, blocks: map[string]*pageState{}, supertags: map[string]map[*pageState]string{}, tagBlocks: map[string]int{}, lastTag: map[string]*core.Block{}}
 	for _, p := range pages {
 		g.byName[strings.ToLower(p.name)] = p
+		g.addLegacy(p)
 		g.reindex(p)
 	}
 	return g
 }
 
 // find returns the page named name, without regard to case, or nil.
+//
+// A name no page has, but a file's name as Grove 0.16 read it (a literal
+// %, core.LegacyName), is that file's page: an old link, favourite or
+// argument finds it, never a second file.
 func (g *graph) find(name string) *pageState {
-	return g.byName[strings.ToLower(strings.TrimSpace(name))]
+	key := strings.ToLower(strings.TrimSpace(name))
+	p := g.byName[key]
+	if p == nil || !p.exists && !p.dirty && p.st == nil {
+		if q := g.legacy[key]; q != nil && q.exists {
+			return q
+		}
+	}
+	return p
 }
 
 // page returns the page named name, making it when there is none: an

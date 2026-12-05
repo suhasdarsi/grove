@@ -179,6 +179,19 @@ func LoadGraph(dir string) (*Graph, error) {
 		}
 	}
 
+	// A name no page has, but a file's name as Grove 0.16 read it
+	// (LegacyName: a literal %), is that file's page: an old link,
+	// favourite or argument finds it, never a second file.
+	for _, p := range g.Pages {
+		if p.Journal || !p.HasFile {
+			continue
+		}
+		key := strings.ToLower(LegacyName(p.File[strings.LastIndexByte(p.File, '/')+1:]))
+		if _, ok := g.ByLower[key]; !ok {
+			g.ByLower[key] = p
+		}
+	}
+
 	real := append([]*Page{}, g.Pages...)
 	for _, p := range real {
 		walkBlocks(p.Top, nil, func(_ []int, b *Block) {

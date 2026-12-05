@@ -177,6 +177,8 @@ type store struct {
 	disk     []byte // the file's bytes as last read or written by us
 	exists   bool   // and whether there was a file then
 	stamp    stamp  // its stamp then
+	gen      uint64 // counts changes to disk and stamp: a read is stale once it moved
+	want     []byte // the bytes the latest save queued
 	writeErr error  // the last write's error, shown in the window
 	// keep copies a version of the file someone else wrote, that a save
 	// is about to replace, and says where (backup, for a page); kept is
@@ -222,8 +224,11 @@ func (s *store) writer() {
 			s.writeErr = err
 			s.failed.Store(err != nil)
 		}
+		// Counted done after failed is set (settled reads this first),
+		// and before mu is let go: under mu, a write is either pending
+		// or on disk with its stamp (settle relies on it).
+		s.queued.Add(-1)
 		s.mu.Unlock()
-		s.queued.Add(-1) // after failed is set: settled reads this first
 		s.pending.Done()
 	}
 }
@@ -241,6 +246,7 @@ func (s *store) replace(data []byte) error {
 		if err == nil {
 			s.disk, s.exists = data, true
 			s.stamp, _ = stampOf(s.path)
+			s.gen++
 			return nil
 		}
 		if !errors.Is(err, core.ErrChanged) {
@@ -256,6 +262,7 @@ func (s *store) replace(data []byte) error {
 		case bytes.Equal(theirs, data):
 			s.disk, s.exists = data, true
 			s.stamp, _ = stampOf(s.path)
+			s.gen++
 			return nil
 		}
 		if s.keep == nil {
@@ -276,6 +283,7 @@ func (s *store) replace(data []byte) error {
 func (s *store) took(data []byte) {
 	s.mu.Lock()
 	s.disk, s.exists = data, true
+	s.gen++
 	s.mu.Unlock()
 }
 
@@ -292,6 +300,7 @@ func (s *store) takeKept() []string {
 // unchanged content is never written. A write still queued is replaced.
 func (s *store) save(data []byte) {
 	s.mu.Lock()
+	s.want = data
 	same := bytes.Equal(data, s.disk)
 	if same { // the file holds these bytes: an earlier failed write no longer matters
 		s.writeErr = nil
@@ -329,28 +338,77 @@ func (s *store) close() {
 	close(s.queue)
 }
 
+// diskRead is what changedOnDisk read: the bytes, their stamp, and the
+// store's generation then.
+type diskRead struct {
+	data  []byte
+	stamp stamp
+	gen   uint64
+}
+
 // changedOnDisk reports the file's new bytes when something other than
 // Grove changed it since Grove last read or wrote it. It does not wait:
 // while a write is under way it reports nothing, and the next check looks
-// again.
-func (s *store) changedOnDisk() ([]byte, bool) {
+// again. It decides nothing: settle does, with the store as it is then.
+func (s *store) changedOnDisk() (diskRead, bool) {
 	if !s.mu.TryLock() {
-		return nil, false
+		return diskRead{}, false
 	}
 	defer s.mu.Unlock()
 	st, err := stampOf(s.path)
 	if err != nil || st == s.stamp {
-		return nil, false
+		return diskRead{}, false
 	}
 	data, err := os.ReadFile(s.path)
 	if err != nil {
-		return nil, false
+		return diskRead{}, false
 	}
-	s.stamp = st
 	if bytes.Equal(data, s.disk) {
-		return nil, false
+		s.stamp = st
+		return diskRead{}, false
 	}
-	return data, true // taken (took) once the page reads or keeps it
+	return diskRead{data, st, s.gen}, true
+}
+
+// What settle did with a read.
+const (
+	settleStale = iota // the store or the file moved since: nothing taken, the next scan reads again
+	settleSame         // the bytes are Grove's own (what is on disk, or what the pending save writes)
+	settleKept         // the page keeps its edits; the bytes are in grove/bak (or could not be kept: err)
+	settleTaken        // the bytes are the file's: the page reads them
+)
+
+// settle compares r with the disk, decides and accepts, in one step
+// under mu, so a write cannot land between the decision and what it is
+// about: a read the writer has overtaken (the generation moved, or the
+// file's stamp is no longer the one read) is dropped. Bytes equal to the
+// pending save are Grove's. mine is whether the page holds edits the
+// file lacks (asked under mu, where a write is either pending or on
+// disk); then the bytes are kept through keep, else taken.
+func (s *store) settle(r diskRead, mine func() bool, keep func([]byte) (string, error)) (int, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if st, err := stampOf(s.path); err != nil || st != r.stamp || s.gen != r.gen {
+		return settleStale, "", nil
+	}
+	if s.writing() && s.want != nil && bytes.Equal(r.data, s.want) {
+		s.disk, s.exists, s.stamp = r.data, true, r.stamp // the queued write finds it there and writes nothing
+		s.gen++
+		return settleSame, "", nil
+	}
+	s.stamp = r.stamp
+	if mine() {
+		rel, err := keep(r.data)
+		if err != nil { // not taken: the saves refuse until it is kept
+			return settleKept, "", err
+		}
+		s.disk, s.exists = r.data, true
+		s.gen++
+		return settleKept, rel, nil
+	}
+	s.disk, s.exists = r.data, true
+	s.gen++
+	return settleTaken, "", nil
 }
 
 // writeFailed reports whether the last write failed. It does not wait for

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -158,12 +159,16 @@ func cmdTag(args []string, add bool) error {
 		if p := g.ByLower[strings.ToLower(tag)]; p != nil {
 			tag = p.Name // as the tag's page spells it
 		}
+		chk := g.CheckFields() // and so would any other tag's the page reads
 		if add {
 			var err error
-			_, adopted, err = core.AddPageTagAdopting(doc, tag, g.TagFields)
-			return err
+			_, adopted, err = core.AddPageTagAdopting(doc, tag, chk.Fields)
+			return cmp.Or(chk.Err, err)
 		}
-		had, err := core.RemovePageTag(doc, tag, g.TagFields)
+		had, err := core.RemovePageTag(doc, tag, chk.Fields)
+		if chk.Err != nil {
+			return chk.Err
+		}
 		if err == nil && !had {
 			return fmt.Errorf("the page does not have the tag %q", tag)
 		}
@@ -358,8 +363,13 @@ func cmdSet(args []string) error {
 	field, value := strings.TrimSpace(args[2]), strings.Join(args[3:], " ")
 	cfg, _ := core.ReadConfig(args[0])
 	out, err := changeDoc(args[0], args[1], func(doc *core.Document, g *core.Graph) error {
-		for _, tag := range core.ReadHeader(doc, g.TagFields).Tags {
-			if def, ok := fieldDef(g.TagFields(tag), field); ok {
+		chk := g.CheckFields() // a field's definition read from one file of two refuses
+		for _, tag := range core.ReadHeader(doc, chk.Fields).Tags {
+			def, ok := fieldDef(chk.Fields(tag), field)
+			if chk.Err != nil {
+				return chk.Err
+			}
+			if ok {
 				v, fits := def.Fit(value, cfg.Format())
 				if !fits {
 					return def.Refusal(value, cfg.Format())
@@ -368,7 +378,13 @@ func cmdSet(args []string) error {
 				break
 			}
 		}
-		_, err := core.SetPageField(doc, field, value, g.TagFields)
+		if chk.Err != nil {
+			return chk.Err
+		}
+		_, err := core.SetPageField(doc, field, value, chk.Fields)
+		if chk.Err != nil {
+			return chk.Err
+		}
 		if err != nil && strings.Contains(err.Error(), "defines") {
 			err = fmt.Errorf("%w; grove tags lists each tag's fields", err)
 		}

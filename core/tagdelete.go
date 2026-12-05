@@ -99,11 +99,12 @@ func planTagDeletion(dir, tag string, fields bool) (TagDeletion, error) {
 			return res, err
 		}
 	}
+	chk := g.CheckFields() // another tag's fields read from one file of two: nothing is written
 	defs := func(t string) []Field {
 		if strings.EqualFold(t, tag) && defDoc != nil {
 			return TemplateFields(tag, defDoc)
 		}
-		return g.TagFields(t)
+		return chk.Fields(t)
 	}
 	add := func(f DeleteFile) {
 		res.Written = append(res.Written, f)
@@ -125,6 +126,9 @@ func planTagDeletion(dir, tag string, fields bool) (TagDeletion, error) {
 		if err := untagDoc(doc, tag, fields, defs, &f); err != nil {
 			return res, fmt.Errorf("%s: %w", p.File, err)
 		}
+		if chk.Err != nil {
+			return res, fmt.Errorf("%s: %w", p.File, chk.Err)
+		}
 		if f.Pages+f.Blocks > 0 {
 			f.out = Serialize(doc)
 			add(f)
@@ -134,6 +138,9 @@ func planTagDeletion(dir, tag string, fields bool) (TagDeletion, error) {
 		f := DeleteFile{File: tp.File, raw: defRaw}
 		if err := untagDoc(defDoc, tag, fields, defs, &f); err != nil {
 			return res, fmt.Errorf("%s: %w", tp.File, err)
+		}
+		if chk.Err != nil {
+			return res, fmt.Errorf("%s: %w", tp.File, chk.Err)
 		}
 		if t := TemplateBlock(defDoc); t != nil {
 			if tailText([]*Block{t}) {

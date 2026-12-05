@@ -300,7 +300,8 @@ func (s *snapshot) rewrite(doc *Document, p *Page, first *Block, move *TagMove) 
 			return nil, "its first block has the property " + kv[0] + "::"
 		}
 	}
-	defs := func(tag string) []Field { return s.g.TagFields(tag) }
+	chk := s.g.CheckFields() // fields read from one file of two: the page stays
+	defs := chk.Fields
 	seen := map[string]bool{}
 	lines := []string{}
 	for _, child := range first.Children {
@@ -319,6 +320,9 @@ func (s *snapshot) rewrite(doc *Document, p *Page, first *Block, move *TagMove) 
 		seen[strings.ToLower(f.Name)] = true
 		move.Fields = append(move.Fields, f)
 		lines = append(lines, child.Content)
+	}
+	if chk.Err != nil {
+		return nil, chk.Err.Error()
 	}
 
 	// The new header: the blank lines there were above the first block,

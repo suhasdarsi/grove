@@ -239,14 +239,20 @@ type iconPicker struct {
 	chosen int // an index in items; -1 is No icon
 	color  string
 	swatch bool // the keys are on the swatches
-	// What the person chose: only that is written. An icon is chosen by a
-	// click (on one, or on No icon), by Enter on a search's highlighted
-	// match, or by moving to one with the arrows, No icon included (Down
-	// into the grid, Up to No icon, Enter removes the icon: an explicit
-	// choice). Typing or clearing a search chooses nothing. An icon not in
-	// the set (shown as No icon) stays when only the colour is changed; a
-	// colour changed meanwhile on disk stays when only the icon is.
+	// What the person chose: only that is written. Each means the value
+	// now differs, by the person's doing, from the one the picker opened
+	// with (icon0, color0), or was clicked or confirmed outright; never
+	// just that a key was pressed. An icon is chosen by a click (on one,
+	// or on No icon), by Enter on a search's highlighted match, or by
+	// arrowing to another than the one it opened on, No icon included
+	// (Down into the grid, Up to No icon, Enter removes the icon). Typing
+	// or clearing a search, an arrow that stops at an end, or arrowing
+	// back to where it opened chooses nothing; the same goes for the
+	// swatches, where a click chooses. An icon not in the set (shown as
+	// No icon) stays when only the colour is changed; a colour changed
+	// meanwhile on disk stays when only the icon is.
 	iconSet, colorSet bool
+	icon0, color0     string
 	list              ui.ListState
 	ref               ui.Ref
 	done              int // 1 sets the chosen icon and colour, -1 closes
@@ -274,8 +280,17 @@ func (a *app) openIconPicker(tag string) {
 			}
 		}
 	}
+	pk.icon0, pk.color0 = pk.chosenName(), pk.color
 	pk.ref.Focus()
 	a.picker = pk
+}
+
+// chosenName is the highlighted icon's name, "" for No icon.
+func (pk *iconPicker) chosenName() string {
+	if pk.chosen >= 0 && pk.chosen < len(pk.items) {
+		return pk.items[pk.chosen].Name
+	}
+	return ""
 }
 
 func (pk *iconPicker) find() {
@@ -324,7 +339,9 @@ func (pk *iconPicker) move(d int) {
 	before := pk.chosen
 	defer func() {
 		pk.reveal = true
-		pk.iconSet = pk.iconSet || pk.chosen != before // up onto the swatches touches no icon
+		if pk.chosen != before { // up onto the swatches, or an arrow at an end, touches no icon
+			pk.iconSet = pk.chosenName() != pk.icon0
+		}
 	}()
 	if len(pk.items) == 0 {
 		pk.chosen = -1
@@ -364,9 +381,12 @@ func (pk *iconPicker) move(d int) {
 
 // moveSwatch steps the colour by d along the swatches.
 func (pk *iconPicker) moveSwatch(d int) {
+	before := pk.color
 	i := slices.Index(pickColors, pk.color)
 	pk.color = pickColors[max(0, min(len(pickColors)-1, i+d))]
-	pk.colorSet = true
+	if pk.color != before { // at either end the arrow changes nothing
+		pk.colorSet = pk.color != pk.color0
+	}
 }
 
 func (a *app) iconPickerCommit() {

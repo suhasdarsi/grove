@@ -76,7 +76,7 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 		}
 		p := byRel[f.rel]
 		if p == nil {
-			p = a.g.find(f.name)
+			p = a.g.byName[strings.ToLower(f.name)] // by its own name: never another file's legacy one
 		}
 		if p == nil || p.rel != f.rel {
 			if p != nil && (p.exists || p.dirty) { // another file for that name: the first one stays
@@ -91,8 +91,8 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 			if k := p.st.takeKept(); len(k) > 0 {
 				a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; the disk version is in %s.", p.name, k[len(k)-1])
 			}
-			if data, changed := p.st.changedOnDisk(); changed {
-				a.reload(p, data, now)
+			if r, changed := p.st.changedOnDisk(); changed {
+				a.reloadRead(p, r, now)
 			}
 		case !p.exists:
 			a.added(f, st)
@@ -148,7 +148,7 @@ func (a *app) added(f pageFile, st stamp) {
 	if err != nil {
 		return
 	}
-	p := a.g.find(f.name)
+	p := a.g.byName[strings.ToLower(f.name)]
 	if p != nil && p.unsaved() { // written here too: the next save keeps ours, the disk's is backed up
 		return
 	}
@@ -156,6 +156,7 @@ func (a *app) added(f pageFile, st stamp) {
 		p = &pageState{name: f.name, rel: f.rel}
 		a.g.byName[strings.ToLower(f.name)] = p
 	}
+	defer a.g.addLegacy(p)
 	p.name, p.rel, p.exists, p.stamp = f.name, f.rel, true, st
 	if p.st != nil {
 		p.st.close()
@@ -261,6 +262,26 @@ func (a *app) refocusEditor() {
 	a.wantAnchor, a.wantCaret = a.anchor, a.caret
 }
 
+// reloadRead takes in bytes a page's store read from disk, deciding in
+// one step with the store (settle): a read a write has overtaken is
+// dropped, the page's own pending bytes are no change, and the page
+// shows what is on disk unless it holds edits the file lacks.
+func (a *app) reloadRead(p *pageState, r diskRead, now time.Time) {
+	what, rel, err := p.st.settle(r, func() bool { return p.unsaved() || a.typing && p.changed },
+		func(data []byte) (string, error) { return backup(a.dir, p.rel, data, now) })
+	switch what {
+	case settleKept:
+		if err != nil {
+			a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits, not saved: could not back up the disk version: %v", p.name, err)
+		} else {
+			a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; the disk version is in %s.", p.name, rel)
+		}
+		a.markDirty(p)
+	case settleTaken:
+		a.showDisk(p, r.data)
+	}
+}
+
 // reload takes in a page's new bytes from disk. Unsaved edits win: the
 // disk's version goes to grove/bak and a notice says where.
 func (a *app) reload(p *pageState, data []byte, now time.Time) {
@@ -277,6 +298,14 @@ func (a *app) reload(p *pageState, data []byte, now time.Time) {
 		a.markDirty(p)
 		return
 	}
+	a.showDisk(p, data)
+	if p.st != nil {
+		p.st.took(data)
+	}
+}
+
+// showDisk replaces p's document with data, read from its file.
+func (a *app) showDisk(p *pageState, data []byte) {
 	shown := a.visible(p)
 	if shown {
 		a.cur = p
@@ -284,9 +313,6 @@ func (a *app) reload(p *pageState, data []byte, now time.Time) {
 	}
 	p.exists = true
 	a.replaceDoc(p, core.ParseBytes(data))
-	if p.st != nil {
-		p.st.took(data)
-	}
 	if shown {
 		a.notice = p.name + " changed on disk and was reloaded."
 	}

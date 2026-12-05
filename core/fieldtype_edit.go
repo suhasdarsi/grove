@@ -254,11 +254,12 @@ func RenameOption(dir, tag, field, from, to string, notes bool, now time.Time) (
 	if i := optionIndex(def.Options, to); i >= 0 && i != at {
 		return res, fmt.Errorf("%q is an option already", to)
 	}
+	chk := g.CheckFields() // another tag's fields read from one file of two refuse that note
 	defs := func(t string) []Field {
 		if strings.EqualFold(t, tag) {
 			return TemplateFields(tag, defDoc)
 		}
-		return g.TagFields(t)
+		return chk.Fields(t)
 	}
 	matches := func(v string) bool { return v != "" && optionIndex([]string{from}, v) == 0 }
 	// The definition's own edit first, in memory: whatever would refuse
@@ -293,11 +294,15 @@ func RenameOption(dir, tag, field, from, to string, notes bool, now time.Time) (
 				walk(b.Children)
 			}
 		}
+		chk.Err = nil
 		walk(doc.Blocks)
 		for _, b := range targets {
 			if err := SetBlockField(doc, b, field, to, defs); err != nil {
 				return 0, err
 			}
+		}
+		if chk.Err != nil {
+			return 0, chk.Err
 		}
 		return len(targets), nil
 	}

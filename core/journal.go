@@ -86,6 +86,14 @@ func PageName(file string) string {
 	return sb.String()
 }
 
+// LegacyName is the name Grove 0.16 gave a file in pages/: its stem with
+// "___" read as "/", and a % kept as written ("Release%20Notes.md" was
+// Release%20Notes). Old links, favourites and arguments may still say it:
+// a name no page has finds the file whose LegacyName it is.
+func LegacyName(file string) string {
+	return strings.ReplaceAll(strings.TrimSuffix(file, ".md"), "___", "/")
+}
+
 // pageFilenameFromName is FileName.
 func pageFilenameFromName(name string) string { return FileName(name) }
 
