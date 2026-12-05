@@ -4,6 +4,23 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.19.0] - 2026-12-06
+
+### Added
+
+- Mermaid code blocks render as diagrams in notes. Click an outline
+  diagram to edit its Markdown. If the preview fails, the source is
+  still visible as code.
+- The `[[` picker can link to a note, create a note with a configured
+  type, or create a new type. The picker uses the icons from your graph.
+
+### Changed
+
+- Choose a note type in the `[[` picker. Typing `#Type` in the outline
+  no longer assigns a configured note type.
+- A typed note's fields and body appear when you open the note. The
+  surrounding outline shows the note's title and type.
+
 ## [0.18.1] - 2026-12-05
 
 ### Changed
