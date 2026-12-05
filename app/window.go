@@ -26,9 +26,9 @@ const (
 	sideFavorite
 	sideAllPages
 	sideUntagged
-	sideTrash
 	sideTag
 	sideTags // the Tags heading: it opens the Supertags directory
+	sideSettings
 )
 
 type sideItem struct {
@@ -42,7 +42,7 @@ const maxRecent = 8
 // sideItems lists the sidebar's rows, made again when what they show
 // changes: the pages, the favorites or the index (a tag comes or goes).
 func (a *app) sideItems() []sideItem {
-	key := [4]int{a.g.filesGen, a.favGen, a.g.tagsGen, a.trashGen} // not every edit: only one that adds or drops a tag
+	key := [3]int{a.g.filesGen, a.favGen, a.g.tagsGen} // not every edit: only one that adds or drops a tag
 	if a.side != nil && key == a.sideKey {
 		return a.side
 	}
@@ -55,8 +55,7 @@ func (a *app) sideItems() []sideItem {
 		}
 	}
 	items = append(items, sideItem{kind: sideLabel, label: "Notes"},
-		sideItem{kind: sideAllPages, label: "All pages"}, sideItem{kind: sideUntagged, label: "Untagged"},
-		sideItem{kind: sideTrash, label: "Trash"})
+		sideItem{kind: sideAllPages, label: "All pages"}, sideItem{kind: sideUntagged, label: "Untagged"})
 	items = append(items, sideItem{kind: sideTags, label: "Tags"}) // always: the directory, even with no tags
 	for _, name := range a.g.tagNames() {
 		items = append(items, sideItem{kind: sideTag, label: name})
@@ -83,7 +82,7 @@ func (g *graph) tagNames() []string {
 // sideCurrent is whether the row shows what the note shows.
 func (a *app) sideCurrent(it sideItem) bool {
 	switch it.kind {
-	case sideLabel:
+	case sideLabel, sideSettings:
 		return false
 	case sideTags:
 		return a.supertagDirectory
@@ -93,8 +92,6 @@ func (a *app) sideCurrent(it sideItem) bool {
 		return a.pageList == pagesAll
 	case sideUntagged:
 		return a.pageList == pagesUntagged
-	case sideTrash:
-		return a.pageList == pagesTrash
 	case sideTag:
 		return a.supertagDetail && a.shown != nil && strings.EqualFold(a.shown.name, it.label)
 	}
@@ -115,7 +112,7 @@ func (a *app) markIndex(items []sideItem) int {
 
 // markKey is what the sidebar's mark depends on: its rows and the place.
 type markKey struct {
-	side              [4]int
+	side              [3]int
 	shown             *pageState
 	journal, dir, tag bool
 	pages             uint8
@@ -177,6 +174,9 @@ func (a *app) sidebar(c *ui.Context) {
 			})
 		}).Grow(1)
 		a.updateRow(c)
+		ui.Column(c.Key("settings footer")).Shrink(0).Padding(4, 12, 8, 12).Children(func() {
+			a.sideRow(c, sideItem{kind: sideSettings, label: "Settings"}, false)
+		})
 	})
 }
 
@@ -203,6 +203,8 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	}
 	if it.kind == sideTag {
 		r.Label("Tag " + name)
+	} else if it.kind == sideSettings {
+		r.Role(ui.RoleButton).Label(name).Cursor(ui.CursorPointer)
 	}
 	starClicked := false
 	r.Children(func() {
@@ -214,8 +216,8 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 			iconEl(c, "file-text", ink)
 		case sideUntagged:
 			iconEl(c, "file-text", ink)
-		case sideTrash:
-			iconEl(c, "trash-2", ink)
+		case sideSettings:
+			iconEl(c, "settings", ink)
 		case sideTag:
 			a.tagIcon(c, name, 16, ink)
 		default:
@@ -227,12 +229,6 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 			n := a.g.tagBlocks[strings.ToLower(name)]
 			tsCaption.on(ui.Text(c.Key("count"), strconv.Itoa(n))).TextColor(th.text3).Shrink(0).
 				Label(strconv.Itoa(n) + pick(n == 1, " has it", " have it"))
-			return
-		case sideTrash: // its count when it holds anything; quiet when empty
-			if n := len(a.trash); n > 0 {
-				tsCaption.on(ui.Text(c.Key("count"), strconv.Itoa(n))).TextColor(th.text3).Shrink(0).
-					Label(plural(n, "deleted page") + " in Trash")
-			}
 			return
 		case sideFavorite:
 		default:
@@ -273,8 +269,9 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		a.navigate(place{pages: pagesAll})
 	case sideUntagged:
 		a.navigate(place{pages: pagesUntagged})
-	case sideTrash:
-		a.navigate(place{pages: pagesTrash})
+	case sideSettings:
+		a.openSettings()
+		c.Invalidate()
 	case sideTag:
 		a.navigate(a.supertagPlace(name))
 	default:

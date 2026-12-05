@@ -13,13 +13,23 @@ const zoomNoteGap = 16
 // emptyZoomNote is a focusable writing target, without a stored blank
 // block until the user starts writing.
 func (a *app) emptyZoomNote(c *ui.Context, p *pageState) {
-	prompt := tsBody.on(ui.Text(c, "Start writing")).TextColor(a.th.text2).
-		Padding(zoomNoteGap, a.gut, 0, a.gut+bulletW+bulletGap).
+	prompt := ui.Row(c).Padding(zoomNoteGap, a.gut, 0, a.gut).Gap(bulletGap).AlignItems(ui.Center).
 		Cursor(ui.CursorText).Role(ui.RoleButton).Focusable().Label("Start writing")
+	prompt.Children(func() {
+		ui.Box(c.Key("bullet")).Size(bulletW, tsBody.line).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+			drawOutlineDot(p, r.X+r.W/2, r.Y+r.H/2, a.th.bullet)
+		})
+		tsBody.on(ui.Text(c, "Start writing")).TextColor(a.th.text2)
+	})
 	if prompt.Clicked() || prompt.Shortcut(0, ui.KeyEnter) || prompt.Shortcut(0, ui.KeySpace) {
 		a.startZoomNote(p)
 		c.Invalidate()
 	}
+}
+
+func drawOutlineDot(p *ui.Painter, x, y float32, color ui.Color) {
+	d := look.bulletD
+	p.Fill(ui.Rect{X: x - d/2, Y: y - d/2, W: d, H: d}, color, d/2)
 }
 
 func (a *app) startZoomNote(p *pageState) {

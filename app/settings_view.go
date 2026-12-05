@@ -17,12 +17,11 @@ import (
 // line, its control on the right. Escape or the arrow goes back to the
 // notes.
 
-// settingsPagesN sizes the pages' focus handles.
-const settingsPagesN = "GASLAA"
+const settingsTrash = "Trash"
 
-var settingsPages = []struct{ name, icon string }{
+var settingsPages = [...]struct{ name, icon string }{
 	{"General", "settings"}, {"Appearance", "palette"}, {"Shortcuts", "keyboard"},
-	{"Library", "folder"}, {"Agent", "terminal"}, {"About", "info"},
+	{"Library", "folder"}, {settingsTrash, "trash-2"}, {"Agent", "terminal"}, {"About", "info"},
 }
 
 // settingsColW is the settings' column, as wide as a card reads well.
@@ -42,6 +41,9 @@ func (a *app) openSettingsAt(name string) {
 }
 
 func (a *app) closeSettings() {
+	if a.settingsTab == settingsTrash {
+		a.trashAsk = nil
+	}
 	a.settingsOpen = false
 	a.settingsDrop, a.recording, a.keyNote = "", "", ""
 	a.outline.Focus()
@@ -51,7 +53,7 @@ func (a *app) closeSettings() {
 func (a *app) settingsPage(c *ui.Context) {
 	a.pickedFolder(c)
 	th := a.th
-	if a.settingsTab == "" || !slices.ContainsFunc(settingsPages, func(p struct{ name, icon string }) bool { return p.name == a.settingsTab }) {
+	if a.settingsTab == "" || !slices.ContainsFunc(settingsPages[:], func(p struct{ name, icon string }) bool { return p.name == a.settingsTab }) {
 		a.settingsTab = settingsPages[0].name
 	}
 	ui.Column(c.Key("settings rail")).Width(sidebarW).Shrink(0).Children(func() {
@@ -86,6 +88,9 @@ func (a *app) settingsPage(c *ui.Context) {
 					next = i
 				}
 				if next >= 0 {
+					if a.settingsTab == settingsTrash && settingsPages[next].name != settingsTrash {
+						a.trashAsk = nil
+					}
 					a.settingsTab, a.settingsDrop, a.recording, a.keyNote = settingsPages[next].name, "", "", ""
 					a.settingsTabRefs[next].Focus()
 					c.Invalidate()
@@ -98,12 +103,21 @@ func (a *app) settingsPage(c *ui.Context) {
 	if look.sideRule {
 		body.Draw(func(p *ui.Painter, r ui.Rect) { p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 1, H: r.H}, th.divider, 0) })
 	}
-	if a.recording == "" && a.settingsDrop == "" && body.Shortcut(0, ui.KeyEscape) {
+	if a.recording == "" && a.settingsDrop == "" && (a.settingsTab != settingsTrash || a.trashAsk == nil) && body.Shortcut(0, ui.KeyEscape) {
 		a.closeSettings()
 		c.Invalidate()
 	}
 	body.Children(func() {
 		ui.Box(c.Key("strip")).Height(stripH).Shrink(0).DragWindow()
+		if a.settingsTab == settingsTrash {
+			if a.notice != "" {
+				tsUI.on(ui.Text(c, a.notice)).TextColor(th.text2).Padding(8, a.gut, 0, a.gut)
+			}
+			ui.Column(c.Key("trash panel")).Role(ui.RoleTabPanel).Label("Trash settings").Grow(1).Children(func() {
+				a.trashView(c)
+			})
+			return
+		}
 		ui.Scroll(c.Key("settings body " + a.settingsTab)).Grow(1).Shrink(1).Children(func() {
 			ui.Column(c).Role(ui.RoleTabPanel).Label(a.settingsTab+" settings").Width(settingsColW).MaxWidthPercent(100).
 				AlignSelf(ui.Center).Padding(8, 24, 64, 24).Gap(6).Children(func() {

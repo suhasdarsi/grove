@@ -37,16 +37,55 @@ func trashHarness(t *testing.T) *harness {
 	return h
 }
 
-// trashCount is the sidebar's count, as assistive technology reads it; 0
-// when it shows none (Trash empty).
+// trashCount is the Trash count as assistive technology reads it.
 func trashCount(h *harness) int {
 	h.tt.Frame()
 	for n := 1; n < 20; n++ {
-		if _, ok := h.tt.Access(plural(n, "deleted page") + " in Trash"); ok {
+		if _, ok := h.tt.Access(plural(n, "page")); ok {
 			return n
 		}
 	}
 	return 0
+}
+
+func TestSidebarSettingsOpensTrashAndRestoresAPage(t *testing.T) {
+	h := trashHarness(t)
+	h.a.navigate(place{p: h.a.g.find("Keep")})
+	h.tt.Advance(time.Second)
+	h.notShown("Trash")
+	footer, ok := h.tt.AccessByRole(ui.RoleButton, "Settings")
+	if !ok || footer.Bounds.Y+footer.Bounds.H < 780 {
+		t.Fatalf("Settings is not at the bottom of the 800pt sidebar: %+v", footer)
+	}
+	h.click("Settings")
+	h.tt.Frame()
+	tab, ok := h.tt.AccessByRole(ui.RoleTab, "Trash")
+	if !ok {
+		t.Fatal("Trash is missing from Settings")
+	}
+	h.tt.ClickAt(tab.Bounds.X+tab.Bounds.W/2, tab.Bounds.Y+tab.Bounds.H/2)
+	h.tt.Frame()
+	if !h.a.settingsOpen || h.a.settingsTab != settingsTrash || trashCount(h) != 2 {
+		t.Fatal("the Trash tab did not show the deleted notes")
+	}
+	renderSupertag(t, h, "GROVE_TRASH_SETTINGS_PREVIEW")
+	h.click("Empty Trash")
+	h.tt.Frame()
+	h.key(0, ui.KeyEscape)
+	h.tt.Frame()
+	if !h.a.settingsOpen || h.a.trashAsk != nil || trashCount(h) != 2 {
+		t.Fatal("Escape should cancel the confirmation and stay in Trash")
+	}
+	h.click("Restore x")
+	h.tt.Frame()
+	if got := h.fileOf("pages/x.md"); got != "- second\n" || trashCount(h) != 1 {
+		t.Fatalf("restored %q, remaining %d", got, trashCount(h))
+	}
+	h.click("Back to notes")
+	h.tt.Frame()
+	if h.a.settingsOpen || h.a.shown.name != "Keep" {
+		t.Fatal("Settings did not return to the original note")
+	}
 }
 
 func TestTrashListsDeletedPagesAndTellsRepeatsApart(t *testing.T) {

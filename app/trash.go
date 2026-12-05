@@ -14,8 +14,8 @@ import (
 )
 
 // Trash: the pages deleted from the graph, as core keeps them in
-// grove/.recycle, in the note's place (the sidebar's Trash row, or Go ›
-// Trash). Each row is the page's name, when it was deleted and where its
+// grove/.recycle, in Settings or from Go › Trash. Each row is the page's
+// name, when it was deleted and where its
 // file is kept (two deletions of one page differ there). ↑↓ choose one,
 // Enter restores it, Delete or Backspace asks to delete it for good;
 // Empty Trash asks for them all. Restoring never writes over a page: a
@@ -48,14 +48,12 @@ func (a *app) loadTrash() {
 	}
 }
 
-// setTrash takes a listing of grove/.recycle: the sidebar's count and
-// the screen follow it.
+// setTrash updates the Trash screen from grove/.recycle.
 func (a *app) setTrash(list []core.Recycled) {
 	if slices.EqualFunc(a.trash, list, func(x, y core.Recycled) bool { return x.Same(y) }) {
 		return
 	}
 	a.trash = list
-	a.trashGen++
 	a.trashSel = max(0, min(a.trashSel, len(list)-1))
 	if ask := a.trashAsk; ask != nil && ask.kind != askEmpty && !slices.ContainsFunc(list, func(r core.Recycled) bool { return r.File == ask.item.File }) {
 		a.trashAsk = nil // what it asked about is gone

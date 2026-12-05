@@ -501,8 +501,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 					if ringed { // a folded block: a 1.5px divider ring
 						p.Fill(ui.Rect{X: cx - 4.5, Y: cy - 4.5, W: 9, H: 9}, th.divider, 4.5)
 					}
-					d := look.bulletD
-					p.Fill(ui.Rect{X: cx - d/2, Y: cy - d/2, W: d, H: d}, bulletColor, d/2)
+					drawOutlineDot(p, cx, cy, bulletColor)
 				})
 			if r.queryResult {
 				dot.Label("Open original block").Role(ui.RoleButton).Focusable().Tooltip("Open original block")

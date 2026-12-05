@@ -190,9 +190,8 @@ type app struct {
 	supertagDirectory bool
 	pageList          uint8           // pagesAll, pagesUntagged or pagesTrash: a list in the note's place; 0 none
 	trash             []core.Recycled // grove/.recycle, newest first (loadTrash)
-	trashGen          int
-	trashSel          int       // the Trash screen's chosen row
-	trashAsk          *trashAsk // a question the Trash screen is asking
+	trashSel          int             // the Trash screen's chosen row
+	trashAsk          *trashAsk       // a question the Trash screen is asking
 	trashListState    ui.ListState
 	supertagDetail    bool
 	supertagQuery     string
@@ -319,7 +318,7 @@ type app struct {
 	// favorites (as the config holds them) and the recent pages, where
 	// those are kept, the first key of a chord, and the search palette.
 	side        []sideItem
-	sideKey     [4]int
+	sideKey     [3]int
 	sideList    ui.ListState
 	sideHidden  bool
 	favorites   []string
@@ -388,7 +387,7 @@ type app struct {
 	settingsOpen     bool
 	settingsExpanded string
 	settingsTab      string
-	settingsTabRefs  [len(settingsPagesN)]ui.Ref
+	settingsTabRefs  [len(settingsPages)]ui.Ref
 	settingsDrop     string // the open dropdown's key, "" none
 	dropAt           ui.Rect
 	dropOptions      []familyChoice
