@@ -265,3 +265,67 @@ func TestRelativeGraph(t *testing.T) {
 		t.Fatalf("apply: %v %s", err, out.String())
 	}
 }
+
+func TestTypedFieldsInTheCommands(t *testing.T) {
+	const def = "- Supertag fields\n  supertag-template:: true\n" +
+		"\t- Status: Draft\n\t\t- type: choice\n\t\t- options: Draft, In review, Published\n" +
+		"\t- Published:\n\t\t- type: date\n\t- Words:\n\t\t- type: number\n\t- Featured:\n\t\t- type: checkbox\n\t- Notes:\n"
+	dir := graph(t, map[string]string{
+		"pages/Blog Post.md": def,
+		"pages/Post.md":      "#[[Blog Post]]\nStatus: Draft\n\n- body\n",
+		"pages/Old.md":       "#[[Blog Post]]\nStatus:  in REVIEW \n\n- body\n",
+	})
+
+	// tags: each field's type, and a choice's options.
+	out := grove(t, "", "tags", dir)
+	for _, want := range []string{
+		`{"name":"Status","value":"Draft","type":"choice","options":["Draft","In review","Published"]}`,
+		`{"name":"Published","value":"","type":"date"}`, `{"name":"Words","value":"","type":"number"}`,
+		`{"name":"Featured","value":"","type":"checkbox"}`, `{"name":"Notes","value":"","type":"text"}`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("tags lacks %s:\n%s", want, out)
+		}
+	}
+
+	// set: refuses what doesn't fit, saying what does; writes the option's spelling.
+	before := file(t, dir, "pages/Post.md")
+	for _, c := range [][2]string{{"Status", "Drafty"}, {"Words", "many"}, {"Featured", "maybe"}, {"Published", "soon"}} {
+		_, err := groveErr(t, "set", dir, "Post", c[0], c[1])
+		if !strings.Contains(err.Error(), "is not a value "+c[0]+" takes: it takes ") {
+			t.Fatalf("set %s %q: %v", c[0], c[1], err)
+		}
+	}
+	if _, err := groveErr(t, "set", dir, "Post", "Status", "Drafty"); !strings.Contains(err.Error(), "one of: Draft, In review, Published") {
+		t.Fatal(err)
+	}
+	if file(t, dir, "pages/Post.md") != before {
+		t.Fatal("a refused set wrote")
+	}
+	grove(t, "", "set", dir, "Post", "status", "in review")
+	grove(t, "", "set", dir, "Post", "Words", "1200")
+	grove(t, "", "set", dir, "Post", "Featured", "yes")
+	grove(t, "", "set", dir, "Post", "Published", "[[Dec 5th, 2026]]")
+	grove(t, "", "set", dir, "Post", "Notes", "anything goes")
+	if got := file(t, dir, "pages/Post.md"); got != "#[[Blog Post]]\nStatus: In review\nWords: 1200\nFeatured: Yes\nPublished: [[Dec 5th, 2026]]\nNotes: anything goes\n\n- body\n" {
+		t.Fatalf("%q", got)
+	}
+
+	// tagged: a choice filter matches whatever the case; a value that
+	// doesn't fit is listed as written.
+	var tagged []struct {
+		Page   string
+		Fields map[string]string
+	}
+	json.Unmarshal([]byte(grove(t, "", "tagged", dir, "Blog Post", "Status=IN REVIEW")), &tagged)
+	if len(tagged) != 2 || tagged[0].Fields["Status"] != "in REVIEW" {
+		t.Fatalf("%+v", tagged)
+	}
+	json.Unmarshal([]byte(grove(t, "", "tagged", dir, "Blog Post", "Published=2026-12-05")), &tagged)
+	if len(tagged) != 1 || tagged[0].Page != "Post" {
+		t.Fatalf("a date filter matches the day: %+v", tagged)
+	}
+	if file(t, dir, "pages/Old.md") != "#[[Blog Post]]\nStatus:  in REVIEW \n\n- body\n" {
+		t.Fatal("reading changed a value that doesn't fit")
+	}
+}

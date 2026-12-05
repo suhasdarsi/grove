@@ -258,7 +258,7 @@ func TestApplyRefusesAForgedPlan(t *testing.T) {
 		{Page: "Plain", File: "pages/Plain.md", SHA256: sum([]byte(plain)), Tags: []string{}, Fields: []Field{}},
 		{File: "pages/Plain.md", SHA256: sum([]byte(plain))},
 		{Page: "A", File: "pages/A.md", SHA256: good.SHA256, Tags: []string{"Other"}, Fields: good.Fields},
-		{Page: "A", File: "pages/A.md", SHA256: good.SHA256, Tags: good.Tags, Fields: []Field{{"Status", "Published"}}},
+		{Page: "A", File: "pages/A.md", SHA256: good.SHA256, Tags: good.Tags, Fields: []Field{{Name: "Status", Value: "Published"}}},
 		{Page: "", File: "pages/A.md", SHA256: good.SHA256, Tags: good.Tags, Fields: good.Fields},
 		{},
 	}

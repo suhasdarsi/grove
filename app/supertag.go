@@ -171,6 +171,14 @@ func (a *app) fieldText(c *ui.Context, r row, field supertagField, fs, lh float3
 			a.edit(b, at)
 		}
 	}
+	// A typed field's value: its own editor (a box, the options, the
+	// calendar); the label still edits the line as text.
+	cell := supertagCell{p: r.p, b: r.parent, field: field.name, in: a.sheet}
+	if property(r.parent, "supertag-template") == "true" {
+		cell.def = true
+	}
+	def := a.cellDef(cell)
+	typed := def.TypeOf() == core.TypeChoice || def.TypeOf() == core.TypeDate || def.TypeOf() == core.TypeCheckbox
 	fieldRow := ui.Row(c.Key("field")).Grow(1).AlignItems(ui.Start).Gap(10)
 	over := fieldRow.Hovered()
 	fieldRow.Children(func() {
@@ -182,12 +190,26 @@ func (a *app) fieldText(c *ui.Context, r row, field supertagField, fs, lh float3
 			}
 			a.dragged = false
 		}
+		if edit := a.supertagEdit; edit != nil && edit.supertagCell == cell {
+			ui.Row(c.Key("value editor")).Grow(1).MinWidth(0).Children(func() { a.supertagInput(c, edit, field.name) })
+			return
+		}
+		if typed && a.checkboxValue(c, cell, def, value, field.name) {
+			return
+		}
 		runs := restRuns(value, a.th, a.g.resolve, a.g.supertagName)
 		if strings.TrimSpace(value) == "" { // nothing at rest; the placeholder under the pointer
 			runs = []run{{span: ui.Span{Text: pick(over, "Empty", ""), Color: a.th.text3}}}
 		}
 		text, at, clicked := a.linkText(c, "value", occurrence(b, r.projected), runs, textFace, fs, lh/fs)
 		text.Grow(1)
+		a.unfitMark(c, def, value)
+		if typed && clicked {
+			if _, fits := def.Fit(value, a.g.dateFmt); fits {
+				a.openCell(c, cell, def, value, text.Bounds())
+				return
+			}
+		}
 		if !r.projected {
 			drag := text
 			if _, _, ok := label.Dragged(); ok {

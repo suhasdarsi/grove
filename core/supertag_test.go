@@ -39,9 +39,9 @@ func TestTagLine(t *testing.T) {
 func blogDefs(tag string) []Field {
 	switch strings.ToLower(tag) {
 	case "blog post":
-		return []Field{{"Status", "Draft"}, {"Published", ""}}
+		return []Field{{Name: "Status", Value: "Draft"}, {Name: "Published"}}
 	case "book":
-		return []Field{{"Author", ""}}
+		return []Field{{Name: "Author"}}
 	}
 	return nil
 }
@@ -102,7 +102,7 @@ func TestPageHeaderOnPageWithoutOne(t *testing.T) {
 func TestHeaderEndsAtTheFirstLineThatIsNotAField(t *testing.T) {
 	doc := parseText("#[[Blog Post]]\nStatus: Ready\nMemo: ordinary prose\nPublished: later\n\n- body\n")
 	h := ReadHeader(doc, blogDefs)
-	if len(h.Fields) != 1 || h.Fields[0] != (Field{"Status", "Ready"}) {
+	if len(h.Fields) != 1 || fmt.Sprint(h.Fields[0]) != fmt.Sprint(Field{Name: "Status", Value: "Ready"}) {
 		t.Fatalf("fields %+v", h.Fields)
 	}
 	if v, ok := HeaderField(doc, "Published", blogDefs); ok {
@@ -245,7 +245,7 @@ func TestHeaderEditsReadBackOrAreRefused(t *testing.T) {
 	written, refused := 0, 0
 	for i := 0; i < 3000; i++ {
 		name, value := word(), word()
-		defs := func(string) []Field { return []Field{{name, value}} }
+		defs := func(string) []Field { return []Field{{Name: name, Value: value}} }
 		set := parseText("#T\n\n" + body)
 		_, setErr := SetPageField(set, name, value, defs)
 		tag := parseText(body)
@@ -280,7 +280,7 @@ func TestHeaderEditsReadBackOrAreRefused(t *testing.T) {
 func TestTemplateFields(t *testing.T) {
 	doc := parseText("- Supertag fields\n  supertag-template:: true\n\t- Status: Draft\n\t- not a field\n\t- status: dup\n")
 	got := TemplateFields("Blog Post", doc)
-	if !reflect.DeepEqual(got, []Field{{"Status", "Draft"}}) {
+	if !reflect.DeepEqual(got, []Field{{Name: "Status", Value: "Draft", Type: TypeText}}) {
 		t.Fatalf("%v", got)
 	}
 	if got := TemplateFields("action item", nil); len(got) != 3 || got[0].Name != "Due" {

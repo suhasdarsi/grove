@@ -1,7 +1,12 @@
 package main
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -15,6 +20,7 @@ type supertagCell struct {
 	in     *sheet // the sheet it is drawn in: one cell per sheet (nil for the results table's add-field)
 	def    bool   // a default in tag p's definition
 	addTag bool   // the input for a new tag on page p
+	opt    int    // an option of choice field in tag p's definition: k+1 the kth, -1 a new one
 }
 
 type supertagEdit struct {
@@ -23,7 +29,26 @@ type supertagEdit struct {
 	ref          ui.Ref
 	focused      bool
 	seen         bool
-	done         int // Enter or blur commits, Escape cancels
+	done         int      // Enter or blur commits, Escape cancels
+	choices      []string // a choice field's options: offered under the input
+	hi           int      // the option arrows have reached, among those shown
+	at           ui.Rect  // the input, last frame: the options hang from it
+}
+
+// shown are the options the typed text leaves: all of them until the
+// text is changed, then those holding it (case ignored).
+func (e *supertagEdit) shown() []string {
+	q := strings.ToLower(strings.TrimSpace(e.text))
+	if e.text == e.before || q == "" {
+		return e.choices
+	}
+	var out []string
+	for _, o := range e.choices {
+		if strings.Contains(strings.ToLower(o), q) {
+			out = append(out, o)
+		}
+	}
+	return out
 }
 
 const supertagCellPad = 4
@@ -59,6 +84,12 @@ func (a *app) startSupertagEdit(c *ui.Context, cell supertagCell, value string) 
 		a.stopEditing()
 	}
 	edit := &supertagEdit{supertagCell: cell, text: value, before: value}
+	if def := a.cellDef(cell); def.TypeOf() == core.TypeChoice && !cell.addTag && cell.field != "" {
+		edit.choices = def.Options
+		if i := slices.IndexFunc(def.Options, func(o string) bool { return strings.EqualFold(o, strings.TrimSpace(value)) }); i >= 0 {
+			edit.hi = i
+		}
+	}
 	a.supertagEdit = edit
 	edit.ref.Focus()
 	c.Invalidate()
@@ -71,6 +102,23 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 		Placeholder(label).TextColor(th.text).PlaceholderColor(th.text2).CaretColor(th.accent).
 		SelectionColor(th.textSel).FocusRingColor(th.accent).Grow(1).MinWidth(0).
 		OnTextKey(func(k ui.TextKey) bool {
+			if edit.choices != nil && k.Mods == 0 { // a choice: arrows walk the options, Enter takes one
+				shown := edit.shown()
+				switch k.Key {
+				case ui.KeyDown, ui.KeyUp:
+					if len(shown) > 0 {
+						edit.hi = (edit.hi + pick(k.Key == ui.KeyDown, 1, len(shown)-1)) % len(shown)
+					}
+					return true
+				case ui.KeyEnter:
+					edit.text = k.Text()
+					if shown = edit.shown(); len(shown) > 0 && strings.TrimSpace(edit.text) != "" {
+						edit.text = shown[min(edit.hi, len(shown)-1)]
+					}
+					edit.done = 1
+					return true
+				}
+			}
 			switch {
 			case k.Key == ui.KeyEnter && k.Mods == 0:
 				edit.text, edit.done = k.Text(), 1
@@ -81,6 +129,10 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 			}
 			return true
 		})
+	if edit.choices != nil {
+		edit.at = input.Bounds()
+		a.choiceList(c, edit)
+	}
 	if input.Focused() && !edit.focused {
 		input.SetTextSelection(0, runeLen(edit.text))
 		edit.focused = true
@@ -97,6 +149,10 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 		})
 		return
 	}
+	def := a.cellDef(cell)
+	if a.checkboxValue(c, cell, def, value, label) {
+		return
+	}
 	th := a.th
 	v := ui.Row(c.Key("value")).Label(label).Role(ui.RoleButton).Tooltip(label).Focusable().
 		Cursor(ui.CursorText).Grow(1).Shrink(1).MinWidth(0).PaddingX(supertagCellPad).Radius(4)
@@ -107,10 +163,136 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 	v.Children(func() { // an empty value shows nothing at rest, its placeholder on hover or focus
 		tsUI.on(ui.Text(c, pick(value == "", pick(over, "Empty", ""), value))).SingleLine().Shrink(1).MinWidth(0).
 			TextColor(pick(value == "", th.text3, th.text))
+		a.unfitMark(c, def, value)
 	})
 	if v.Clicked() || v.Shortcut(0, ui.KeyEnter) {
-		a.startSupertagEdit(c, cell, value)
+		a.openCell(c, cell, def, value, v.Bounds())
 	}
+}
+
+// cellDef is the definition of a cell's field: the tag's own for a
+// default in its definition, else the first a tag of the block (or the
+// page) gives; text when none does.
+func (a *app) cellDef(cell supertagCell) core.Field {
+	if cell.field == "" || cell.addTag || cell.opt != 0 {
+		return core.Field{}
+	}
+	var tags []string
+	switch {
+	case cell.def && cell.p != nil:
+		tags = []string{cell.p.name}
+	case cell.b != nil:
+		tags = core.BlockTags(cell.b)
+	}
+	for _, t := range tags {
+		for _, f := range a.tagDefs(t) {
+			if strings.EqualFold(f.Name, cell.field) {
+				return f
+			}
+		}
+	}
+	return core.Field{Name: cell.field, Type: core.TypeText}
+}
+
+// openCell starts changing a cell's value: a date in the calendar,
+// anything else in the input (a choice with its options under it).
+func (a *app) openCell(c *ui.Context, cell supertagCell, def core.Field, value string, at ui.Rect) {
+	if def.TypeOf() == core.TypeDate {
+		if _, fits := def.Fit(value, a.g.dateFmt); fits {
+			a.finishSupertagEdit(true)
+			a.pickDate(cell, value, at)
+			c.Invalidate()
+			return
+		}
+	}
+	a.startSupertagEdit(c, cell, value)
+}
+
+// checkboxValue draws a checkbox field's value as a box that a click or
+// Space ticks; false when the field is no checkbox or its value is not a
+// box's (that shows as written).
+func (a *app) checkboxValue(c *ui.Context, cell supertagCell, def core.Field, value, label string) bool {
+	if def.TypeOf() != core.TypeCheckbox {
+		return false
+	}
+	if _, fits := def.Fit(value, a.g.dateFmt); !fits {
+		return false
+	}
+	th := a.th
+	on := core.Checked(value)
+	box := ui.Row(c.Key("value")).Grow(1).MinWidth(0).MinHeight(24).PaddingX(supertagCellPad).AlignItems(ui.Center).
+		Role(ui.RoleCheckBox).Checked(on).Label(label).Focusable().Cursor(ui.CursorPointer)
+	box.Children(func() {
+		ui.Box(c.Key("box")).Size(16, 16).Shrink(0).Draw(func(p *ui.Painter, rc ui.Rect) {
+			if on {
+				p.Fill(rc, th.accent, 4)
+				drawIcon(p, rc, "check", 12, th.checkInk)
+				return
+			}
+			p.Stroke(rc, th.text3, 4, 1.2)
+		})
+	})
+	if box.Clicked() || box.Shortcut(0, ui.KeySpace) || box.Shortcut(0, ui.KeyEnter) {
+		a.finishSupertagEdit(true)
+		a.writeCell(cell, value, pick(on, core.CheckboxNo, core.CheckboxYes))
+		c.Invalidate()
+	}
+	return true
+}
+
+// unfitMark quietly marks a value its field's type does not take: the
+// value stays as written, with a small ring after it that says so.
+func (a *app) unfitMark(c *ui.Context, def core.Field, value string) {
+	if _, fits := def.Fit(value, a.g.dateFmt); fits {
+		return
+	}
+	th := a.th
+	why := "Doesn't match " + def.Name + ": it takes " + def.Allowed(a.g.dateFmt)
+	ui.Box(c.Key("unfit")).Size(14, 14).Shrink(0).Label(why).Tooltip(why).Draw(func(p *ui.Painter, rc ui.Rect) {
+		r := ui.Rect{X: rc.X + 4, Y: rc.Y + 4, W: 6, H: 6}
+		p.Stroke(r, th.text3, 3, 1.2)
+	})
+}
+
+// choiceList hangs a choice field's options under its input: the one the
+// arrows reached on the selection wash; a click takes one.
+func (a *app) choiceList(c *ui.Context, edit *supertagEdit) {
+	at := edit.at
+	if at.W == 0 {
+		return // not laid out yet
+	}
+	th := a.th
+	w, h := c.Size()
+	shown := edit.shown()
+	ui.Overlay(c, func() {
+		mw := max(at.W, 180)
+		top := at.Y + at.H + 4
+		list := a.popover(ui.Column(c.Key("choices")).Absolute().Left(min(at.X, w-mw-8)).Top(min(top, h-40)).Width(mw).
+			Padding(6).Gap(1).Label("Options for " + edit.field).Role(ui.RoleListBox))
+		list.FocusRing(false)
+		list.Children(func() {
+			if len(shown) == 0 {
+				tsCaption.on(ui.Text(c, pick(len(edit.choices) == 0, "No options yet: add them in the definition", "No option has that"))).
+					TextColor(th.text2).Padding(6, 8)
+				return
+			}
+			for i, o := range shown {
+				r := ui.Row(c.Key("option " + o)).Height(28).PaddingX(8).AlignItems(ui.Center).Radius(6).
+					Cursor(ui.CursorPointer).Role(ui.RoleOption).Label(o).Checked(i == edit.hi)
+				switch {
+				case i == min(edit.hi, len(shown)-1):
+					r.Background(th.textSel)
+				case r.Hovered():
+					r.Background(th.hover)
+				}
+				r.Children(func() { tsUI.on(ui.Text(c, o)).TextColor(th.text).SingleLine() })
+				if r.Clicked() {
+					edit.text, edit.done = o, 1
+					c.Invalidate()
+				}
+			}
+		})
+	})
 }
 
 func (a *app) supertagFieldAction(c *ui.Context, p *pageState, in *sheet) {
@@ -161,89 +343,83 @@ func (a *app) finishSupertagEdit(save bool) {
 	if a.editing == nil {
 		a.outline.Focus()
 	}
-	value := strings.TrimSpace(edit.text)
-	if !save || value == edit.before {
+	if !save {
 		return
 	}
-	if err := a.open(edit.p); err != nil {
+	a.writeCell(edit.supertagCell, edit.before, edit.text)
+}
+
+// writeCell writes a cell's new value: a field's value, a default, a new
+// field or a new tag. A field's value must fit its type (a choice is
+// written as its option is spelled); one that does not is refused with
+// a notice and nothing written.
+func (a *app) writeCell(cell supertagCell, before, value string) {
+	value = strings.TrimSpace(value)
+	if value == before {
+		return
+	}
+	if cell.opt != 0 {
+		a.writeOption(cell, before, value)
+		return
+	}
+	if cell.field != "" && !cell.addTag {
+		def := a.cellDef(cell)
+		v, fits := def.Fit(value, a.g.dateFmt)
+		if !fits {
+			a.notice = def.Refusal(value, a.g.dateFmt).Error() + ". Nothing was changed."
+			return
+		}
+		if value = v; value == before {
+			return
+		}
+	}
+	if err := a.open(cell.p); err != nil {
 		a.notice = err.Error()
 		return
 	}
 	defer a.use(&a.note)()
-	if edit.addTag {
-		a.addPageTag(edit.p, value)
+	if cell.addTag {
+		a.addPageTag(cell.p, value)
 		return
 	}
-	if edit.field == "" {
-		a.addSupertagField(edit.p, value)
+	if cell.field == "" {
+		a.addSupertagField(cell.p, value)
 		return
 	}
-	if edit.def {
-		template := templateBlock(edit.p)
-		if template != edit.b || template != nil && a.fieldValue(template, edit.field) != edit.before {
+	if cell.def {
+		template := templateBlock(cell.p)
+		if template != cell.b || template != nil && a.fieldValue(template, cell.field) != before {
 			a.notice = "This default changed while you were editing it."
 			return
 		}
-		a.cur = edit.p
+		a.cur = cell.p
 		a.change(func() error {
-			template, err := ensureSupertagTemplate(edit.p)
+			template, err := ensureSupertagTemplate(cell.p)
 			if err != nil {
 				return err
 			}
-			return setSupertagField(edit.p.doc, template, edit.field, value, a.tagDefs)
+			return setSupertagField(cell.p.doc, template, cell.field, value, a.tagDefs)
 		})
 		return
 	}
-	if edit.p.doc.PathOf(edit.b) == nil || a.fieldValue(edit.b, edit.field) != edit.before {
+	if cell.p.doc.PathOf(cell.b) == nil || a.fieldValue(cell.b, cell.field) != before {
 		a.notice = "This field changed while you were editing it."
 		return
 	}
-	a.cur = edit.p
+	a.cur = cell.p
 	if a.change(func() error {
-		return setSupertagField(edit.p.doc, edit.b, edit.field, value, a.tagDefs)
+		return setSupertagField(cell.p.doc, cell.b, cell.field, value, a.tagDefs)
 	}) {
-		a.g.reindex(edit.p)
+		a.g.reindex(cell.p)
 	}
 }
 
 func setSupertagField(doc *core.Document, b *core.Block, name, value string, defs core.Defs) error {
-	if core.HiddenProperty(name) || strings.ContainsAny(value, "\r\n") {
-		return core.ErrHeader
-	}
-	if b.Pre {
-		_, err := core.SetPageField(doc, name, value, defs)
-		return err
-	}
-	if child, _ := findSupertagField(b, name); child != nil {
-		line, tail, multiline := strings.Cut(child.Content, "\n")
-		label, _, _ := strings.Cut(line, ":")
-		content := label + ":"
-		if value != "" {
-			content += " " + value
-		}
-		if multiline {
-			content += "\n" + tail
-		}
-		return core.ApplyOps(doc, []core.Op{{Op: "set_content", At: doc.PathOf(child), Content: content}})
-	}
-	for i, kv := range b.Properties {
-		if strings.EqualFold(kv[0], name) {
-			return core.ApplyOps(doc, []core.Op{{Op: "set_property", At: doc.PathOf(b), Offset: i, Content: kv[0] + ":: " + value}})
-		}
-	}
-	return appendSupertagField(doc, b, supertagField{name: name, value: value})
+	return core.SetBlockField(doc, b, name, value, defs)
 }
 
 func appendSupertagField(doc *core.Document, parent *core.Block, field supertagField) error {
-	b := core.AppendBlock(doc, parent, field.name+":")
-	if field.value == "" && b.Content == field.name+":" {
-		return nil
-	}
-	content := field.name + ":"
-	if field.value != "" {
-		content += " " + field.value
-	}
-	return core.ApplyOps(doc, []core.Op{{Op: "set_content", At: doc.PathOf(b), Content: content}})
+	return core.AppendField(doc, parent, core.Field{Name: field.name, Value: field.value})
 }
 
 func (a *app) addSupertagField(p *pageState, name string) {
@@ -315,7 +491,7 @@ func (a *app) supertagDefinition(c *ui.Context, e paneEntry) {
 		tsTitle.on(ui.Text(c, "#"+name)).TextColor(th.text).SingleLine().Shrink(1)
 		tsCaption.on(ui.Text(c, "Defaults apply when this tag is added to a page or block. Existing ones keep their values.")).TextColor(th.text2)
 		ui.Row(c.Key("definition headings")).Padding(6, 8).Background(th.hover).Radius(5).Gap(12).Children(func() {
-			tsCaption.on(ui.Text(c, "Field")).TextColor(th.text2).Width(0).Grow(1).MinWidth(0).SingleLine()
+			tsCaption.on(ui.Text(c, "Field and type")).TextColor(th.text2).Width(0).Grow(1).MinWidth(0).SingleLine()
 			ui.Row(c).Width(0).Grow(1).MinWidth(0).Children(func() {
 				ui.Row(c).Grow(1).MinWidth(0).PaddingX(supertagCellPad).Children(func() {
 					tsCaption.on(ui.Text(c, "Default value")).TextColor(th.text2).MinWidth(0).Shrink(1).SingleLine()
@@ -324,12 +500,24 @@ func (a *app) supertagDefinition(c *ui.Context, e paneEntry) {
 		})
 		template := templateBlock(e.p)
 		for _, field := range a.supertagFields(name) {
-			ui.Row(c.Key(field.name)).PaddingX(8).MinHeight(30).AlignItems(ui.Center).Gap(12).Children(func() {
-				tsUI.on(ui.Text(c, field.name)).TextColor(th.text).SingleLine().Width(0).Grow(1).MinWidth(0)
-				ui.Row(c).Width(0).Grow(1).MinWidth(0).Children(func() {
-					a.supertagValue(c, supertagCell{p: e.p, b: template, field: field.name, in: e.s, def: true}, field.value, "Default for "+field.name)
+			def := a.cellDef(supertagCell{p: e.p, b: template, field: field.name, def: true})
+			ui.Column(c.Key(field.name)).Gap(2).Children(func() {
+				ui.Row(c.Key("row")).PaddingX(8).MinHeight(30).AlignItems(ui.Center).Gap(12).Children(func() {
+					ui.Row(c).Width(0).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(8).Children(func() {
+						tsUI.on(ui.Text(c, field.name)).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
+						a.fieldTypeMenu(c, e.p, def)
+					})
+					ui.Row(c).Width(0).Grow(1).MinWidth(0).Children(func() {
+						a.supertagValue(c, supertagCell{p: e.p, b: template, field: field.name, in: e.s, def: true}, field.value, "Default for "+field.name)
+					})
 				})
+				if def.TypeOf() == core.TypeChoice {
+					a.optionsEditor(c, e, def)
+				}
 			})
+		}
+		if r := a.optionRename; r != nil && r.p == e.p {
+			a.optionRenamePrompt(c, r)
 		}
 		a.supertagFieldAction(c, e.p, e.s)
 	})
@@ -370,4 +558,232 @@ func supertagMarkdown(name string) string {
 		return "#[[" + name + "]]"
 	}
 	return "#" + name
+}
+
+// fieldTypeName is a type as the definition screen names it.
+func fieldTypeName(t string) string {
+	return strings.ToUpper(t[:1]) + t[1:]
+}
+
+// fieldTypeMenu is a field's type in its definition: a button whose menu
+// sets it.
+func (a *app) fieldTypeMenu(c *ui.Context, p *pageState, def core.Field) {
+	th := a.th
+	b := ui.Row(c.Key("type")).Height(22).PaddingX(6).Gap(2).AlignItems(ui.Center).Radius(5).Shrink(0).
+		Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Type of " + def.Name).Tooltip("Type of " + def.Name)
+	if b.Hovered() || b.Focused() {
+		b.Background(th.hover)
+	}
+	b.Children(func() {
+		tsCaption.on(ui.Text(c, fieldTypeName(def.TypeOf()))).TextColor(th.text2).SingleLine()
+		iconEl(c, "chevron-down", th.text3)
+	})
+	b.Menu(func(m *ui.Menu) {
+		for _, t := range core.FieldTypes {
+			if m.Item(fieldTypeName(t)).Chosen() && t != def.TypeOf() {
+				a.finishSupertagEdit(true)
+				a.setFieldType(p, def.Name, t)
+				c.Invalidate()
+			}
+		}
+	})
+}
+
+// setFieldType writes a field's type in the tag's definition.
+func (a *app) setFieldType(p *pageState, field, typ string) {
+	if err := a.open(p); err != nil {
+		a.notice = err.Error()
+		return
+	}
+	defer a.use(&a.note)()
+	a.cur = p
+	a.change(func() error {
+		template, err := ensureSupertagTemplate(p)
+		if err != nil {
+			return err
+		}
+		return core.SetFieldType(p.doc, template, field, typ)
+	})
+}
+
+// optionsEditor lists a choice field's options under it: each a chip a
+// click renames, with an × that removes it, then a button to add one.
+func (a *app) optionsEditor(c *ui.Context, e paneEntry, def core.Field) {
+	th := a.th
+	ui.Row(c.Key("options")).Wrap().Gap(6).Padding(0, 8, 6, 20).AlignItems(ui.Center).Label("Options of " + def.Name).Children(func() {
+		for k, o := range def.Options {
+			cell := supertagCell{p: e.p, field: def.Name, in: e.s, def: true, opt: k + 1}
+			if edit := a.supertagEdit; edit != nil && edit.supertagCell == cell {
+				ui.Row(c.Key("option editor " + o)).Width(140).Children(func() { a.supertagInput(c, edit, "Rename "+o) })
+				continue
+			}
+			chip := ui.Row(c.Key("option "+o)).AlignItems(ui.Center).Gap(4).Padding(2, 8).Radius(5).Background(th.hover).
+				Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Option " + o).Tooltip("Rename " + o)
+			removed := false
+			chip.Children(func() {
+				tsUI.on(ui.Text(c, o)).TextColor(th.text).SingleLine()
+				x := tsUI.on(ui.Text(c.Key("remove"), "×")).TextColor(th.text3).Label("Remove option " + o).
+					Role(ui.RoleButton).Cursor(ui.CursorPointer)
+				if x.Clicked() {
+					removed = true
+					a.setOptions(e.p, def.Name, slices.Delete(slices.Clone(def.Options), k, k+1))
+					c.Invalidate()
+				}
+			})
+			if !removed && (chip.Clicked() || chip.Shortcut(0, ui.KeyEnter)) {
+				a.startSupertagEdit(c, cell, o)
+			}
+		}
+		add := supertagCell{p: e.p, field: def.Name, in: e.s, def: true, opt: -1}
+		if edit := a.supertagEdit; edit != nil && edit.supertagCell == add {
+			ui.Row(c.Key("new option")).Width(140).Children(func() { a.supertagInput(c, edit, "New option") })
+		} else if a.tagButton(c, "add option", "Add option", false) {
+			a.startSupertagEdit(c, add, "")
+		}
+	})
+}
+
+// setOptions writes a choice field's options in the tag's definition.
+func (a *app) setOptions(p *pageState, field string, options []string) bool {
+	if err := a.open(p); err != nil {
+		a.notice = err.Error()
+		return false
+	}
+	defer a.use(&a.note)()
+	a.cur = p
+	return a.change(func() error {
+		template, err := ensureSupertagTemplate(p)
+		if err != nil {
+			return err
+		}
+		return core.SetFieldOptions(p.doc, template, field, options)
+	})
+}
+
+// optionRename is an option renamed whose old name notes still use:
+// the definition asks whether they follow.
+type optionRename struct {
+	p        *pageState
+	field    string
+	from, to string
+	uses     int
+}
+
+// writeOption adds or renames an option. A rename that notes use asks
+// first (optionRenamePrompt); one no note uses just happens.
+func (a *app) writeOption(cell supertagCell, before, value string) {
+	def := a.cellDefOf(cell.p, cell.field)
+	if err := core.CheckOption(value); err != nil {
+		a.notice = err.Error() + ". Nothing was changed."
+		return
+	}
+	options := slices.Clone(def.Options)
+	if cell.opt < 0 {
+		a.setOptions(cell.p, cell.field, append(options, value))
+		return
+	}
+	if k := cell.opt - 1; k >= len(options) || options[k] != before {
+		a.notice = "The options changed while you were editing them."
+		return
+	}
+	uses := 0
+	for _, entry := range a.g.taggedBlocks(cell.p.name) {
+		if v := strings.TrimSpace(a.fieldValue(entry.b, cell.field)); v != "" && strings.EqualFold(v, before) {
+			uses++
+		}
+	}
+	if uses == 0 {
+		options[cell.opt-1] = value
+		a.setOptions(cell.p, cell.field, options)
+		return
+	}
+	a.optionRename = &optionRename{p: cell.p, field: cell.field, from: before, to: value, uses: uses}
+}
+
+// cellDefOf is the definition of a field of tag page p.
+func (a *app) cellDefOf(p *pageState, field string) core.Field {
+	return a.cellDef(supertagCell{p: p, field: field, def: true})
+}
+
+// optionRenamePrompt asks whether the notes using a renamed option follow.
+func (a *app) optionRenamePrompt(c *ui.Context, r *optionRename) {
+	th := a.th
+	ui.Column(c.Key("option rename")).Padding(10).Gap(8).Background(th.hover).Radius(6).Label("Rename option").Children(func() {
+		tsUI.on(ui.Text(c, fmt.Sprintf("%s %s %q. Change them to %q too? Each file is kept in grove/bak first.",
+			plural(r.uses, "note"), pick(r.uses == 1, "has "+r.field, "have "+r.field), r.from, r.to))).TextColor(th.text)
+		ui.Row(c).Gap(8).Wrap().Children(func() {
+			if a.tagButton(c, "rename update notes", "Update "+plural(r.uses, "note"), true) {
+				a.renameOption(r, true)
+				c.Invalidate()
+			}
+			if a.tagButton(c, "rename option only", "Rename only the option", false) {
+				a.renameOption(r, false)
+				c.Invalidate()
+			}
+			if a.tagButton(c, "rename cancel", "Cancel", false) {
+				a.optionRename = nil
+				c.Invalidate()
+			}
+		})
+	})
+}
+
+// renameOption renames the option: in the definition alone, as an edit
+// of the tag's page; or there and in every note that uses it, on disk
+// through core (each file kept in grove/bak first), then read back.
+func (a *app) renameOption(r *optionRename, notes bool) {
+	a.optionRename = nil
+	def := a.cellDefOf(r.p, r.field)
+	k := slices.Index(def.Options, r.from)
+	if k < 0 {
+		a.notice = "The options changed while you were editing them."
+		return
+	}
+	if !notes {
+		options := slices.Clone(def.Options)
+		options[k] = r.to
+		a.setOptions(r.p, r.field, options)
+		return
+	}
+	if err := a.flushEditing(); err != nil { // core works on the files: they must hold everything first
+		a.notice = "Could not rename the option: " + err.Error()
+		return
+	}
+	res, err := core.RenameOption(a.dir, r.p.name, r.field, r.from, r.to, true, time.Now())
+	a.reloadFiles(res.Files)
+	switch {
+	case err != nil:
+		a.notice = "Could not rename the option: " + err.Error()
+	case len(res.Skipped) > 0:
+		a.notice = fmt.Sprintf("Renamed %q to %q in %s; not in: %s", r.from, r.to, plural(res.Values, "note"), strings.Join(res.Skipped, "; "))
+	default:
+		a.notice = fmt.Sprintf("Renamed %q to %q in the definition and %s.", r.from, r.to, plural(res.Values, "note"))
+	}
+}
+
+// reloadFiles reads back pages core wrote on disk. Undo has nothing
+// older: it would put back what the files no longer hold.
+func (a *app) reloadFiles(rels []string) {
+	if len(rels) == 0 {
+		return
+	}
+	for _, q := range a.g.byName {
+		if !q.exists || !slices.Contains(rels, q.rel) {
+			continue
+		}
+		path := filepath.Join(a.dir, filepath.FromSlash(q.rel))
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		if q.st != nil {
+			q.st.close()
+			q.st = nil
+		}
+		q.stamp, _ = stampOf(path)
+		a.setDoc(q, core.ParseBytes(data))
+	}
+	a.g.filesGen++
+	a.undo, a.redo = nil, nil
+	a.version++
 }

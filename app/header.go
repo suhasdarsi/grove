@@ -267,7 +267,23 @@ func (a *app) stepDay(n int) {
 // file opens empty and gets one only when written in.
 func (a *app) goDay(date string) {
 	a.calOpen = false
+	if pick := a.calPick; pick != nil { // choosing a date field's value
+		a.calPick = nil
+		value := "" // Clear
+		if date != "" {
+			value = "[[" + a.g.dayName(date) + "]]" // a link to the day's journal, as /Today writes
+		}
+		a.writeCell(pick.cell, pick.before, value)
+		return
+	}
 	a.navigate(place{p: a.g.page(a.g.dayName(date))})
+}
+
+// datePick is the calendar open to choose a date field's value.
+type datePick struct {
+	cell   supertagCell
+	before string
+	day    string // the value's day, "" when it has none
 }
 
 // --- The calendar ------------------------------------------------------------
@@ -278,6 +294,22 @@ func (a *app) openCalendar(at ui.Rect) {
 	a.calMonth = time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
 	a.calAt = at
 	a.calOpen = true
+	a.calPick = nil
+	a.menuOpen = false
+	a.popRef.Focus()
+}
+
+// pickDate opens the calendar, hanging from at, to choose cell's date.
+func (a *app) pickDate(cell supertagCell, value string, at ui.Rect) {
+	day, _ := core.DateOf(value, a.g.dateFmt)
+	t, err := time.Parse("2006-01-02", day)
+	if err != nil {
+		t = a.clock()
+	}
+	a.calMonth = time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
+	a.calAt = at
+	a.calOpen = true
+	a.calPick = &datePick{cell: cell, before: value, day: day}
 	a.menuOpen = false
 	a.popRef.Focus()
 }
@@ -306,10 +338,13 @@ func (a *app) calendarView(c *ui.Context) {
 	w, h := c.Size()
 	today := a.clock().Format("2006-01-02")
 	shown := pick(a.journal, "", a.shownDay())
+	if a.calPick != nil {
+		shown = a.calPick.day
+	}
 	notes := a.noteDays()
 	ui.Overlay(c, func() {
 		if ui.Box(c.Key("cal scrim")).Absolute().Left(0).Top(0).Size(w, h).Clicked() {
-			a.calOpen = false
+			a.calOpen, a.calPick = false, nil
 			c.Invalidate()
 		}
 		const pw = 7*calCell + 2*10
@@ -326,7 +361,7 @@ func (a *app) calendarView(c *ui.Context) {
 		panel := a.popover(ui.Column(c.Key("calendar")).Absolute().Left(left).Top(top).Width(pw).
 			Padding(10).Gap(2).Label("Calendar"))
 		if panel.Shortcut(0, ui.KeyEscape) {
-			a.calOpen = false
+			a.calOpen, a.calPick = false, nil
 			a.outline.Focus()
 			c.Invalidate()
 		}
@@ -362,7 +397,10 @@ func (a *app) calendarView(c *ui.Context) {
 					}
 				})
 			}
-			ui.Row(c).Padding(6, 0, 0, 0).Justify(ui.End).Children(func() {
+			ui.Row(c).Padding(6, 0, 0, 0).Justify(ui.End).Gap(6).Children(func() {
+				if a.calPick != nil && a.calPick.before != "" && a.button(c, "cal clear", "Clear", false).Clicked() {
+					a.goDay("")
+				}
 				if a.button(c, "cal today", "Today", false).Clicked() {
 					a.goDay(today)
 				}

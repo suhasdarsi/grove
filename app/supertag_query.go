@@ -49,9 +49,15 @@ func (a *app) querySupertags(q supertagQuery) []taggedBlock {
 	if !q.valid {
 		return nil
 	}
+	def := core.Field{Name: q.field}
+	for _, f := range a.tagDefs(q.tag) {
+		if strings.EqualFold(f.Name, q.field) {
+			def = f
+		}
+	}
 	var results []taggedBlock
 	for _, entry := range a.g.taggedBlocks(q.tag) {
-		if core.SameFieldValue(a.fieldValue(entry.b, q.field), q.value) {
+		if def.MatchValue(a.fieldValue(entry.b, q.field), q.value, a.g.dateFmt) {
 			results = append(results, entry)
 		}
 	}

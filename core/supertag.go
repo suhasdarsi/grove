@@ -47,10 +47,13 @@ const ActionItem = "Action Item"
 // definition block.
 var builtinFields = map[string][]string{"action item": {"Due", "Captured", "Source"}}
 
-// Field is one "Name: value" line.
+// Field is one "Name: value" line. A tag's definition of it also has
+// its type and, for a choice, its options (fieldtype.go).
 type Field struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
+	Name    string   `json:"name"`
+	Value   string   `json:"value"`
+	Type    string   `json:"type,omitempty"`
+	Options []string `json:"options,omitempty"`
 }
 
 // ReadField reads a "Name: value" line. Whether it is a field depends on
@@ -176,7 +179,8 @@ func TagLine(line string) ([]string, bool) {
 }
 
 // TemplateFields are the fields a tag page's definition block defines,
-// with their defaults, plus a built-in tag's own. page may be nil.
+// with their defaults, types and options, plus a built-in tag's own
+// (text). page may be nil.
 func TemplateFields(tag string, page *Document) []Field {
 	var fields []Field
 	add := func(f Field) {
@@ -191,12 +195,13 @@ func TemplateFields(tag string, page *Document) []Field {
 		for _, row := range t.Children {
 			first, _, _ := strings.Cut(row.Content, "\n")
 			if f, ok := ReadField(first); ok { // a name that would not read back is no field
+				f.Type, f.Options = readFieldType(row)
 				add(f)
 			}
 		}
 	}
 	for _, name := range builtinFields[strings.ToLower(tag)] {
-		add(Field{Name: name})
+		add(Field{Name: name, Type: TypeText})
 	}
 	return fields
 }

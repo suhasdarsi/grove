@@ -61,7 +61,26 @@ A supertag is a tag with fields. Classify with supertags, never with
 
 - A tag's fields are defined on the tag's page, in a block marked
   `supertag-template:: true` with one `Name: default` child per field.
-  `grove tags` lists them.
+  `grove tags` lists them, each with its `type` and, for a choice, its
+  `options`.
+- A field may have a type, written under its line in the definition:
+
+      - Supertag fields
+        supertag-template:: true
+      	- Status: Draft
+      		- type: choice
+      		- options: Draft, In review, Published
+      	- Published:
+      		- type: date
+
+  Types: `text` (no type line: what every field was before), `choice`
+  (options separated by commas), `date` (`2026-12-05`, or a journal
+  link such as `[[Dec 5th, 2026]]`), `number`, `checkbox` (`Yes` or `No`).
+  `grove set` refuses a value that does not fit, saying what the field
+  takes, and writes a choice as its option is spelled. A value already in
+  a note that does not fit stays as it is: report it, don't fix it
+  unasked. `grove tagged` filters match a choice, box, number or day
+  however it is written (`Status=draft` finds `Status: Draft`).
 - A page carries tags in its header, before its first bullet: a first line
   of only tags, then one `Name: value` line per field, then a blank line:
 

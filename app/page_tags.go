@@ -104,6 +104,10 @@ func (a *app) pageFieldValue(c *ui.Context, cell supertagCell, value string) {
 		})
 		return
 	}
+	def := a.cellDef(cell)
+	if a.checkboxValue(c, cell, def, value, cell.field) {
+		return
+	}
 	th := a.th
 	runs := propRuns(value, th, a.g.resolve, a.g.supertagName)
 	box := ui.Row(c.Key("value")).Grow(1).Shrink(1).MinWidth(0).PaddingX(supertagCellPad).Radius(4).Cursor(ui.CursorText)
@@ -118,9 +122,10 @@ func (a *app) pageFieldValue(c *ui.Context, cell supertagCell, value string) {
 		t, _, onText := a.linkText(c, "text", pageFieldID{cell.p, cell.field}, runs, uiFace, tsUI.size, tsUI.lh())
 		t.Grow(1)
 		clicked = onText
+		a.unfitMark(c, def, value)
 	})
 	if clicked {
-		a.startSupertagEdit(c, cell, value)
+		a.openCell(c, cell, def, value, box.Bounds())
 	}
 }
 

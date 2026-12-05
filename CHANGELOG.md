@@ -6,6 +6,22 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
+### Added
+
+- Supertag fields can have a type: text (the default), choice, date,
+  number or checkbox, declared under the field's line in the tag's
+  definition (`- type: choice`, `- options: Draft, In review, Published`).
+  The app offers a choice's options (arrows, type to filter, Enter), the
+  calendar for a date, and a box for a checkbox; a number takes only a
+  number. Values that don't fit are shown as written with a quiet mark,
+  never changed on their own. Configure supertag sets each field's type
+  and edits a choice's options; renaming an option offers to update the
+  notes that use it, each file kept in `grove/bak` first.
+- `grove tags` lists each field's type and options; `grove set` refuses a
+  value that does not fit, saying what the field takes; `grove tagged`
+  filters and live queries match a choice whatever its case, and a date
+  however it is written.
+
 ### Changed
 
 - Grove keeps its housekeeping in the graph's `grove/` folder, not

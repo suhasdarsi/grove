@@ -298,17 +298,19 @@ type app struct {
 	// The header's menu and the journal's calendar: whether open, where
 	// they hang from (their button's or the title's last bounds), and
 	// the month the calendar shows (its first day).
-	menuOpen    bool
-	menuAt      ui.Rect
-	deleteArmed bool       // Delete page clicked once: the next click deletes
-	menuRan     []string   // commands the menu bar chose, run next frame
-	menuChanged func()     // the menu bar is built again (a key changed); nil in tests
-	menuSync    func(*app) // brings the menu bar's items up to date; nil in tests
-	calOpen     bool
-	calAt       ui.Rect
-	titleAt     ui.Rect // a day page's title, last frame: the calendar keeps off it
-	calMonth    time.Time
-	popRef      ui.Ref // the open one
+	menuOpen     bool
+	menuAt       ui.Rect
+	deleteArmed  bool       // Delete page clicked once: the next click deletes
+	menuRan      []string   // commands the menu bar chose, run next frame
+	menuChanged  func()     // the menu bar is built again (a key changed); nil in tests
+	menuSync     func(*app) // brings the menu bar's items up to date; nil in tests
+	calOpen      bool
+	calAt        ui.Rect
+	calPick      *datePick     // the calendar chooses a date field's value, not a day to open
+	optionRename *optionRename // a renamed option notes use: its definition asks whether they follow
+	titleAt      ui.Rect       // a day page's title, last frame: the calendar keeps off it
+	calMonth     time.Time
+	popRef       ui.Ref // the open one
 
 	// Settings: Grove's own (the graph folder, the theme) and where they
 	// are kept ("" in tests), whether the panel is open, the folder

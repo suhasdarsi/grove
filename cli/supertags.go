@@ -62,6 +62,8 @@ func cmdTagged(args []string) error {
 		}
 		filters = append(filters, filter{strings.TrimSpace(field), strings.TrimSpace(value)})
 	}
+	cfg, _ := core.ReadConfig(args[0])
+	defs := g.TagFields(tag)
 	out := []core.Tagged{}
 	for _, t := range g.Tagged(tag) {
 		keep := true
@@ -72,7 +74,11 @@ func cmdTagged(args []string) error {
 					value = v
 				}
 			}
-			keep = keep && core.SameFieldValue(value, f.value)
+			def := core.Field{Name: f.field}
+			if d, ok := fieldDef(defs, f.field); ok {
+				def = d
+			}
+			keep = keep && def.MatchValue(value, f.value, cfg.Format())
 		}
 		if keep {
 			out = append(out, t)
@@ -170,15 +176,37 @@ func cmdTag(args []string, add bool) error {
 	}{out, adopted})
 }
 
+// fieldDef is the definition of the field name among defs.
+func fieldDef(defs []core.Field, name string) (core.Field, bool) {
+	for _, f := range defs {
+		if strings.EqualFold(f.Name, name) {
+			return f, true
+		}
+	}
+	return core.Field{}, false
+}
+
 // cmdSet sets one of a page's fields: one a tag of the page defines, or
 // an older property the page has. Bookkeeping (id::, collapsed::) is not
-// a field.
+// a field. A value that does not fit the field's type is refused, saying
+// what it takes; a choice is written as its option is spelled.
 func cmdSet(args []string) error {
 	if err := need(args, 4, "set <graph> <page> <field> <value>"); err != nil {
 		return err
 	}
 	field, value := strings.TrimSpace(args[2]), strings.Join(args[3:], " ")
+	cfg, _ := core.ReadConfig(args[0])
 	out, err := changeDoc(args[0], args[1], func(doc *core.Document, g *core.Graph) error {
+		for _, tag := range core.ReadHeader(doc, g.TagFields).Tags {
+			if def, ok := fieldDef(g.TagFields(tag), field); ok {
+				v, fits := def.Fit(value, cfg.Format())
+				if !fits {
+					return def.Refusal(value, cfg.Format())
+				}
+				value = v
+				break
+			}
+		}
 		_, err := core.SetPageField(doc, field, value, g.TagFields)
 		if err != nil && strings.Contains(err.Error(), "defines") {
 			err = fmt.Errorf("%w; grove tags lists each tag's fields", err)
