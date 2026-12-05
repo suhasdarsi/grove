@@ -27,6 +27,10 @@ type TagInfo struct {
 	Blocks int     `json:"blocks"`         // blocks that have it
 	Icon   string  `json:"icon,omitempty"` // its page's icon (IconProperty), as written
 	Color  string  `json:"color"`          // the colour it is drawn in (TagColor): its page's, else its default
+	// Clash is the files that are all the tag's page ("A B.md",
+	// "A%20B.md"), when more than one is: its fields, icon and colour are
+	// then one file's of them, and writes to it are refused.
+	Clash []string `json:"clash,omitempty"`
 }
 
 // BlockTags are a block's tags, in order, read as the app reads them
@@ -176,6 +180,11 @@ func (g *Graph) Tags() []TagInfo {
 		}
 		info.Fields = g.TagFields(info.Name)
 		info.Color = DefaultTagColor(info.Name)
+		for _, p := range g.Clashes[strings.ToLower(info.Name)] {
+			if !p.Journal {
+				info.Clash = append(info.Clash, p.File)
+			}
+		}
 		if p := g.ByLower[strings.ToLower(info.Name)]; p != nil && p.HasFile {
 			doc := &Document{Blocks: p.Top}
 			info.Icon = TagIcon(doc)

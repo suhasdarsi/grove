@@ -86,7 +86,43 @@ func PageName(file string) string {
 	return sb.String()
 }
 
-// pageFilenameFromName applies the "/" -> "___" namespace encoding.
-func pageFilenameFromName(name string) string {
-	return strings.ReplaceAll(name, "/", "___") + ".md"
+// pageFilenameFromName is FileName.
+func pageFilenameFromName(name string) string { return FileName(name) }
+
+// FileName is the file in pages/ that holds the page name: PageName's
+// inverse, so PageName(FileName(n)) == n for every name. "/" is written
+// "___"; whatever PageName would read differently is escaped: a "%"
+// before two hex digits as %25, and an "_" in a run of three or more, or
+// next to a "/", as %5F. Any other name is written as it is ("100%",
+// "a__b"), as Logseq writes it.
+func FileName(name string) string {
+	var sb strings.Builder
+	runStart := -1
+	for i := 0; i < len(name); i++ {
+		switch c := name[i]; {
+		case c == '/':
+			sb.WriteString("___")
+		case c == '%' && i+2 < len(name) && isHex(name[i+1]) && isHex(name[i+2]):
+			sb.WriteString("%25")
+		case c == '_':
+			if runStart < 0 || name[i-1] != '_' {
+				runStart = i
+			}
+			end := i
+			for end < len(name) && name[end] == '_' {
+				end++
+			}
+			n := end - runStart
+			if n >= 3 || runStart > 0 && name[runStart-1] == '/' || end < len(name) && name[end] == '/' {
+				sb.WriteString("%5F")
+			} else {
+				sb.WriteByte('_')
+			}
+		default:
+			sb.WriteByte(c)
+		}
+	}
+	return sb.String() + ".md"
 }
+
+func isHex(c byte) bool { return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }

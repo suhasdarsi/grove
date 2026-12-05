@@ -346,8 +346,13 @@ func cmdRename(args []string) error {
 	shared := func(name string) error { // a day keeps its file (its date): a rename rewrites the links to its name, the other days' too
 		return fmt.Errorf("%q is the name of more than one journal day: renaming one would change the links to all of them; nothing renamed. Choose a journal title format with the day, month and year", name)
 	}
-	if g, err := core.LoadGraph(args[0]); err == nil && g.Unambiguous(args[1]) != nil {
-		return shared(args[1])
+	if g, err := core.LoadGraph(args[0]); err == nil {
+		if err := g.Unambiguous(args[1]); err != nil {
+			if ps := g.Clashes[strings.ToLower(strings.TrimSpace(args[1]))]; len(ps) > 0 && ps[0].Journal {
+				return shared(args[1])
+			}
+			return err // two files for one page: neither is renamed
+		}
 	}
 	t, g, err := pageTarget(args[0], args[1]) // as read and append: today and YYYY-MM-DD name a day
 	if err != nil {

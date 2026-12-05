@@ -64,8 +64,13 @@ func (g *Graph) Unambiguous(name string) error {
 		return nil
 	}
 	var each []string
+	days := true
 	for _, p := range ps {
 		each = append(each, cmp.Or(p.Date, p.File))
+		days = days && p.Journal
+	}
+	if !days { // two spellings of one page's file ("A B.md", "A%20B.md")
+		return fmt.Errorf("%q is %d files: %s; merge them into one, or rename one, first; nothing changed", name, len(ps), strings.Join(each, ", "))
 	}
 	return fmt.Errorf("%q names %d pages: %s; name the one you mean by its date (YYYY-MM-DD)", name, len(ps), strings.Join(each, ", "))
 }
@@ -167,6 +172,11 @@ func LoadGraph(dir string) (*Graph, error) {
 			g.Clashes[key] = append(g.Clashes[key], p)
 		}
 		g.ByLower[key] = p
+	}
+	for _, ps := range g.Clashes { // said once, on every read: never one of them picked in silence
+		if !ps[0].Journal {
+			Warn(g.Unambiguous(ps[0].Name).Error())
+		}
 	}
 
 	real := append([]*Page{}, g.Pages...)

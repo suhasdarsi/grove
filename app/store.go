@@ -360,8 +360,13 @@ func (s *store) writeFailed() bool { return s.failed.Load() }
 // unsaved is whether p holds edits its file lacks: not yet saved, or
 // saved by a write that failed. Whatever would take the disk's version
 // over p's asks this, not p.dirty alone.
+//
+// A write queued or under way counts: until it is on disk, bytes found
+// there are someone else's, and are kept in grove/bak before Grove's are
+// written over them (reload), never taken as the file's own. The queued
+// count is read before the failure: the writer sets the failure first.
 func (p *pageState) unsaved() bool {
-	return p.dirty || p.st != nil && p.st.writeFailed()
+	return p.dirty || p.st != nil && (p.st.writing() || p.st.writeFailed())
 }
 
 func (s *store) lastWriteError() error {

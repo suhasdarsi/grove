@@ -77,6 +77,9 @@ func planTagDeletion(dir, tag string, fields bool) (TagDeletion, error) {
 	if err != nil {
 		return res, err
 	}
+	if err := g.Unambiguous(tag); err != nil {
+		return res, err
+	}
 	tp := g.ByLower[strings.ToLower(tag)]
 	if tp != nil {
 		tag = tp.Name

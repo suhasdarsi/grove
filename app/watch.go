@@ -135,7 +135,7 @@ func (a *app) settled(p *pageState) bool {
 	if settledHook != nil {
 		settledHook(p)
 	}
-	return !p.unsaved()
+	return !p.unsaved() // reads the queued count again, then the failure
 }
 
 // settledHook runs between settled's two reads: tests let a write finish

@@ -152,6 +152,9 @@ func cmdTag(args []string, add bool) error {
 	}
 	var adopted []string
 	out, err := changeDoc(args[0], args[1], func(doc *core.Document, g *core.Graph) error {
+		if err := g.Unambiguous(tag); err != nil { // its fields would be one file's of two
+			return err
+		}
 		if p := g.ByLower[strings.ToLower(tag)]; p != nil {
 			tag = p.Name // as the tag's page spells it
 		}
@@ -313,6 +316,9 @@ var errUnchanged = errors.New("unchanged")
 func tagTarget(dir, tag string) (target, error) {
 	g, err := core.LoadGraph(dir)
 	if err != nil {
+		return target{}, err
+	}
+	if err := g.Unambiguous(tag); err != nil { // two files for the tag's page: neither is written
 		return target{}, err
 	}
 	if p, ok := g.ByLower[strings.ToLower(tag)]; ok && p.HasFile {

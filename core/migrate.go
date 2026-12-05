@@ -280,6 +280,9 @@ func (s *snapshot) rewrite(doc *Document, p *Page, first *Block, move *TagMove) 
 	}
 	move.Tags = tags
 	for _, t := range tags {
+		if err := s.g.Unambiguous(t); err != nil {
+			return nil, err.Error()
+		}
 		if !s.definition(t) {
 			return nil, TagMarkdown(t) + " has no definition (a tag page with fields)"
 		}

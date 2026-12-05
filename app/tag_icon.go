@@ -239,8 +239,12 @@ type iconPicker struct {
 	chosen int // an index in items; -1 is No icon
 	color  string
 	swatch bool // the keys are on the swatches
-	// What the person touched: only that is written. An icon not in the
-	// set (shown as No icon) stays when only the colour is changed; a
+	// What the person chose: only that is written. An icon is chosen by a
+	// click (on one, or on No icon), by Enter on a search's highlighted
+	// match, or by moving to one with the arrows, No icon included (Down
+	// into the grid, Up to No icon, Enter removes the icon: an explicit
+	// choice). Typing or clearing a search chooses nothing. An icon not in
+	// the set (shown as No icon) stays when only the colour is changed; a
 	// colour changed meanwhile on disk stays when only the icon is.
 	iconSet, colorSet bool
 	list              ui.ListState
@@ -278,9 +282,7 @@ func (pk *iconPicker) find() {
 	if pk.made && pk.madeQ == pk.query {
 		return
 	}
-	if pk.made { // a new search: its first match is the choice
-		pk.iconSet = true
-	}
+	pk.iconSet = false // a search is no choice: Enter on its match, a click or an arrow is
 	pk.items = reicon.Search(pk.query)
 	pk.madeQ, pk.made = pk.query, true
 	searching := strings.TrimSpace(pk.query) != ""
@@ -470,6 +472,9 @@ func (a *app) iconPickerView(c *ui.Context) {
 							pk.move(-1)
 						case ui.KeyEnter:
 							if len(pk.items) > 0 { // nothing found: nothing to set (No icon is its own row)
+								if strings.TrimSpace(pk.query) != "" && pk.chosen >= 0 {
+									pk.iconSet = true // the search's highlighted match, chosen
+								}
 								pk.done = 1
 							}
 						case ui.KeyEscape:

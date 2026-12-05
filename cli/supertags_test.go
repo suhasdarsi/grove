@@ -136,12 +136,21 @@ func TestPagesResolveOneWay(t *testing.T) {
 		"pages/Blog Post.md":        blogDef,
 		"pages/Namespace___Real.md": "- body\n",
 	})
-	out := grove(t, "", "tag", dir, "Namespace___Real", "Blog Post")
+	out := grove(t, "", "tag", dir, "namespace/real", "Blog Post")
 	if !strings.Contains(out, `"page":"Namespace/Real"`) || strings.Contains(out, `"created":true`) || !strings.Contains(out, `"backup":"grove/bak/pages/Namespace___Real/`) {
 		t.Fatalf("tag: %s", out)
 	}
-	if got := grove(t, "", "read", dir, "Namespace___Real"); got != file(t, dir, "pages/Namespace___Real.md") {
+	if got := grove(t, "", "read", dir, "Namespace/Real"); got != file(t, dir, "pages/Namespace___Real.md") {
 		t.Fatalf("read disagrees: %q", got)
+	}
+	// The literal name is another page, with a file of its own.
+	before := file(t, dir, "pages/Namespace___Real.md")
+	out = grove(t, "", "tag", dir, "Namespace___Real", "Blog Post")
+	if !strings.Contains(out, `"page":"Namespace___Real"`) || !strings.Contains(out, `"file":"pages/Namespace%5F%5F%5FReal.md"`) {
+		t.Fatalf("literal: %s", out)
+	}
+	if file(t, dir, "pages/Namespace___Real.md") != before {
+		t.Fatal("the literal name wrote Namespace/Real")
 	}
 
 	// A link to a file in the graph is written through; one leading out
@@ -413,8 +422,9 @@ func TestTagIconTargetsOnlyTheTagsPage(t *testing.T) {
 		"pages/Notes.md": "- Work #[[A___B]] #Missing\n",
 		"pages/today.md": "- Supertag fields\n  supertag-template:: true\n",
 	})
-	if _, err := groveErr(t, "tag-icon", dir, "A___B", "star"); !strings.Contains(err.Error(), "not the tag's page") {
-		t.Fatalf("collision: %v", err)
+	// A___B.md is A/B's file; the literal name A___B has its own.
+	if out := grove(t, "", "tag-icon", dir, "A___B", "star"); !strings.Contains(out, `"file":"pages/A%5F%5F%5FB.md"`) {
+		t.Fatalf("literal: %s", out)
 	}
 	if got := file(t, dir, "pages/A___B.md"); got != "- Existing irreplaceable data\n" {
 		t.Fatalf("overwritten %q", got)

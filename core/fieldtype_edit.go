@@ -218,6 +218,9 @@ func RenameOption(dir, tag, field, from, to string, notes bool, now time.Time) (
 	if err != nil {
 		return res, err
 	}
+	if err := g.Unambiguous(tag); err != nil {
+		return res, err
+	}
 	tp := g.ByLower[strings.ToLower(tag)]
 	if tp == nil || !tp.HasFile {
 		return res, fmt.Errorf("#%s has no page", tag)

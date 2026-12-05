@@ -11,9 +11,9 @@ import (
 
 // Review findings on the icon's write path: each test fails on 73d29c0.
 
-// The tag A___B's file name is the page A/B's: the icon is refused, the
-// page untouched.
-func TestTagIconRefusesAnotherPagesFile(t *testing.T) {
+// A___B.md is the page A/B's file: the tag A___B's icon goes to a file
+// of its own (names round-trip), and A/B is untouched.
+func TestTagIconLeavesAnotherPagesFile(t *testing.T) {
 	h := open(t, "pages/Notes.md", map[string]string{
 		"pages/A___B.md": "- Existing irreplaceable data\n",
 		"pages/Notes.md": "- Work #[[A___B]]\n",
@@ -25,8 +25,8 @@ func TestTagIconRefusesAnotherPagesFile(t *testing.T) {
 	if got := h.fileOf("pages/A___B.md"); got != "- Existing irreplaceable data\n" {
 		t.Fatalf("overwritten: %q", got)
 	}
-	if !strings.Contains(h.a.notice, "not #A___B's page") {
-		t.Fatalf("notice %q", h.a.notice)
+	if got := h.fileOf("pages/A%5F%5F%5FB.md"); !strings.Contains(got, "supertag-icon:: book-open") {
+		t.Fatalf("own file %q (notice %q)", got, h.a.notice)
 	}
 }
 
