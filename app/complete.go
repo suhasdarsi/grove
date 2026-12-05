@@ -166,7 +166,11 @@ func (a *app) referenceChoices(query string, supertags bool) []acItem {
 		hits = append(hits, hit{name, rank})
 	}
 	if supertags {
-		a.g.eachSupertag(add)
+		a.g.eachSupertag(func(lower, name string) {
+			if !a.pickerType(name) {
+				add(lower, name)
+			}
+		})
 	} else {
 		for lower, p := range a.g.byName {
 			if p.exists || len(a.g.linked[lower]) != 0 {
@@ -190,7 +194,7 @@ func (a *app) referenceChoices(query string, supertags bool) []acItem {
 		}
 		out = append(out, acItem{name: h.name})
 	}
-	if q != "" && !exact {
+	if q != "" && !exact && (!supertags || !a.pickerType(query)) {
 		out = append(out, acItem{name: strings.TrimSpace(query), create: true})
 	}
 	return out
@@ -460,7 +464,7 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 					var label ui.Element
 					switch {
 					case it.create:
-						prefix := pick(ac.kind == tokTag, "New supertag ", "New page ")
+						prefix := pick(ac.kind == tokTag, "New tag ", "New page ")
 						label = ui.RichText(c, ui.Span{Text: prefix, Color: th.text2}, ui.Span{Text: it.name, Color: th.text})
 					case ac.kind == tokTag:
 						label = ui.RichText(c, supertagSpan("#"+it.name, th))

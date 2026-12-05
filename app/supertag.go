@@ -106,7 +106,7 @@ func supertagSpan(text string, th *theme) ui.Span {
 func (a *app) applySupertag(name string) {
 	b := a.editing
 	key := strings.ToLower(name)
-	if b == nil || b.Pre || a.cur.doc.PathOf(b) == nil || a.editTags[key] {
+	if b == nil || b.Pre || a.cur.doc.PathOf(b) == nil || a.editTags[key] || a.pickerType(name) {
 		return
 	}
 	if _, query := parseSupertagQuery(b.Content); query {
@@ -142,6 +142,7 @@ func (a *app) applySupertag(name string) {
 func (a *app) finishOutlineSupertags() {
 	if a.editing != nil {
 		defer a.use(a.editIn)()
+		a.finishTypeHashtags()
 		supertagNames(a.editing.Content, a.applySupertag)
 	}
 }

@@ -66,10 +66,38 @@ func runesFind(r []rune, from, to int, p string) int {
 	return -1
 }
 
+// EscapedTagEnd is the end of a literal \#tag or \#[[tag]], or start
+// when there is no escaped tag at that position.
+func EscapedTagEnd(r []rune, start, end int) int {
+	if start+2 >= end || r[start] != '\\' || r[start+1] != '#' {
+		return start
+	}
+	name := start + 2
+	if runesAt(r, name, end, "[[") {
+		if close := runesFind(r, name+2, end, "]]"); close > name+2 {
+			return close + 2
+		}
+	}
+	last := name
+	for last < end && isTagRune(r[last]) {
+		last++
+	}
+	if last == name {
+		return start
+	}
+	return last
+}
+
 // scanTagRange is tokRange for tags only: r[from:to], one line.
 func scanTagRange(r []rune, from, to int, visit func(string, int, int)) {
 	i := from
 	for i < to {
+		if r[i] == '\\' {
+			if end := EscapedTagEnd(r, i, to); end > i {
+				i = end
+				continue
+			}
+		}
 		switch {
 		case runesAt(r, i, to, "[#") && i+3 < to && strings.ContainsRune("ABC", r[i+2]) && r[i+3] == ']':
 			i += 4

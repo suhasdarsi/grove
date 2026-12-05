@@ -10,22 +10,13 @@ import (
 
 const blogPostTag = "- Supertag fields\n  supertag-template:: true\n  - Status: Draft\n  - Published:\n"
 
-// A page takes a tag from its menu: the tag and its fields, with their
-// defaults, go under the title and into the file as plain lines; a field
-// edits in place; removing the tag keeps the values as text.
+// Stored page types and their fields remain accessible and editable.
+// Removing the tag keeps the values as text.
 func TestPageTagsAndFieldsUnderTheTitle(t *testing.T) {
 	h := open(t, "pages/Post.md", map[string]string{
-		"pages/Post.md":      "- Body\n",
+		"pages/Post.md":      "#[[Blog Post]]\nStatus: Draft\nPublished:\n\n- Body\n",
 		"pages/Blog Post.md": blogPostTag,
 	})
-	h.tt.Frame()
-	h.more("Add tag to page")
-	if !h.tt.Focused("Tag name") {
-		t.Fatalf("no tag input; texts %q", h.tt.Texts())
-	}
-	h.tt.Type("blog post")
-	h.key(0, ui.KeyEnter)
-	h.tt.Frame()
 	h.tt.Frame()
 	h.wantFileOf("pages/Post.md", "#[[Blog Post]]\nStatus: Draft\nPublished:\n\n- Body\n")
 	h.shown("#Blog Post", "Status", "Draft", "Published", "Body")
@@ -107,17 +98,24 @@ func TestFieldLinesNeedATagThatDefinesThem(t *testing.T) {
 		"- Untagged\n  - Status: Draft\n")
 }
 
-// Adding a tag that defines a name an existing header line has makes
-// that line its field, by the rule; a notice names the line.
-func TestAddingATagNamesTheLinesItMakesFields(t *testing.T) {
+func TestAddTagToPageKeepsConfiguredTypesInTheLinkPicker(t *testing.T) {
+	const note = "#idea\nStatus: written by hand\n\n- Body\n"
 	h := open(t, "pages/Post.md", map[string]string{
-		"pages/Post.md":      "#idea\nStatus: written by hand\n\n- Body\n",
+		"pages/Post.md":      note,
 		"pages/Blog Post.md": blogPostTag,
 	})
 	h.tt.Frame()
-	h.a.addPageTag(h.a.shown, "Blog Post")
+	h.more("Add tag to page")
+	h.tt.Type("Blog Post")
+	h.key(0, ui.KeyEnter)
 	h.tt.Frame()
-	if h.a.notice != "#Blog Post made these lines its fields: Status: written by hand" {
+	if h.a.notice != "Use the [[link]] picker to assign a note type." {
 		t.Fatalf("notice %q", h.a.notice)
 	}
+	h.wantFileOf("pages/Post.md", note)
+	h.more("Add tag to page")
+	h.tt.Type("planning")
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.wantFileOf("pages/Post.md", "#idea #planning\nStatus: written by hand\n\n- Body\n")
 }

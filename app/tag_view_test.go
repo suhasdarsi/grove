@@ -48,7 +48,8 @@ func TestTagViewHasNoTitleRow(t *testing.T) {
 			t.Fatalf("a title in the view: %+v", n)
 		}
 	}
-	for _, name := range []string{"New", "Cards view", "List view", "Sort by", "Group by", "Filter", "Supertag options"} {
+	h.notShown("New")
+	for _, name := range []string{"Cards view", "List view", "Sort by", "Group by", "Filter", "Supertag options"} {
 		if _, ok := h.tt.Access(name); !ok {
 			t.Fatalf("no %q in the toolbar", name)
 		}

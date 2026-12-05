@@ -18,6 +18,61 @@ type linkTypeForm struct {
 	done      int // 1 creates the type, -1 returns to the picker
 }
 
+// Configured types use the link picker. Action Item remains part of
+// Grove's task workflow, independent of assigning a note's type.
+func (a *app) pickerType(name string) bool {
+	return !strings.EqualFold(name, actionSupertag) && templateBlock(a.g.find(name)) != nil
+}
+
+// Keep newly authored type hashtags as literal Markdown. Saved tags
+// still round-trip and live queries use the same syntax as before.
+func (a *app) escapeTypeHashtags(text string, existing map[string]bool) (string, []int) {
+	if !strings.ContainsRune(text, '#') || core.IsQuery(text) {
+		return text, nil
+	}
+	var starts []int
+	core.ScanTagsAt(text, func(name string, start, _ int) {
+		if !existing[strings.ToLower(name)] && a.pickerType(name) {
+			starts = append(starts, start)
+		}
+	})
+	if len(starts) == 0 {
+		return text, nil
+	}
+	runes := []rune(text)
+	var out strings.Builder
+	from := 0
+	for _, at := range starts {
+		out.WriteString(string(runes[from:at]))
+		out.WriteByte('\\')
+		from = at
+	}
+	out.WriteString(string(runes[from:]))
+	return out.String(), starts
+}
+
+func (a *app) finishTypeHashtags() {
+	if a.editing == nil {
+		return
+	}
+	text, starts := a.escapeTypeHashtags(a.editing.Content, a.editTags)
+	if len(starts) == 0 {
+		return
+	}
+	reposition := func(at int) int {
+		return at + sort.Search(len(starts), func(i int) bool { return starts[i] >= at })
+	}
+	anchor, caret := reposition(a.anchor), reposition(a.caret)
+	ac := a.ac
+	a.putText(text, caret)
+	a.anchor, a.wantAnchor = anchor, anchor
+	if ac != nil && ac.kind == tokLinkType {
+		ac.start = reposition(ac.start)
+		a.ac = ac
+	}
+	a.notice = "Use the [[link]] picker to assign a note type."
+}
+
 func linkEndingAt(text string, caret int) string {
 	for _, t := range tokenize(text) {
 		if t.kind == tokLink && t.end+2 == caret {

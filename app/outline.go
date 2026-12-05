@@ -1369,6 +1369,10 @@ func (a *app) onKey(k ui.TextKey) bool {
 		sync()
 		if plain && caret == n {
 			a.finishOutlineSupertags()
+			if a.text != text {
+				caret = a.caret
+				k.SetText(a.text)
+			}
 			if b == a.zoom && len(core.BlockTags(b)) > 0 && len(a.zoomFields(b)) == len(b.Children) {
 				a.startZoomNote(r.p)
 				return true
@@ -2052,6 +2056,9 @@ func (a *app) selectionKeys(c *ui.Context, el ui.Element) {
 // save serializes p and queues it to be written, if it changed, and
 // brings the index up to date with it. A page with no file gets one.
 func (a *app) save(p *pageState) {
+	if a.cur == p && a.editing != nil {
+		a.finishTypeHashtags()
+	}
 	delete(a.unsaved, p)
 	if !p.dirty {
 		return

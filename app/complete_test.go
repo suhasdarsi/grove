@@ -32,7 +32,7 @@ func (h *harness) suggestions() []string {
 	var out []string
 	for _, it := range h.a.ac.items {
 		if it.create {
-			prefix := pick(h.a.ac.kind == tokTag, "New supertag ", "New page ")
+			prefix := pick(h.a.ac.kind == tokTag, "New tag ", "New page ")
 			out = append(out, prefix+it.name)
 		} else {
 			out = append(out, it.name)
@@ -111,7 +111,7 @@ func TestSupertagsComplete(t *testing.T) {
 	})
 	h.editAt("x", 1)
 	h.typeEach(" #two")
-	if got := strings.Join(h.suggestions(), "|"); got != "two words|New supertag two" {
+	if got := strings.Join(h.suggestions(), "|"); got != "two words|New tag two" {
 		t.Fatalf("suggestions %q", got)
 	}
 	h.tt.Key(0, ui.KeyEnter)

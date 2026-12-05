@@ -298,29 +298,8 @@ func TestSupertagWorkflowEditsFieldsAndCreatesTodayBlock(t *testing.T) {
 
 	h.click("Close definition")
 	h.tt.Advance(time.Second)
-	h.click("New")
-	h.tt.Frame()
-	if h.input() != "Untitled #Project" || h.a.zoom != h.a.editing || h.a.shown.date() != "2026-12-01" {
-		t.Fatalf("did not open the new block in Today: %q", h.input())
-	}
-	h.tt.Type("Gamma")
-	h.tt.Frame()
-	if h.input() != "Gamma #Project" {
-		t.Fatalf("editing the new title lost the tag: %q", h.input())
-	}
-	b := h.a.editing
-	if len(b.Children) != 2 || h.a.fieldValue(b, "Owner") != "Taylor" || h.a.fieldValue(b, "Status") != "" {
-		t.Fatalf("new block defaults: %v", b)
-	}
-	h.shown("Owner", "Taylor", "Status")
-	renderSupertag(t, h, "GROVE_SUPERTAG_NEW_PREVIEW")
-	if got := h.file(); !strings.Contains(got, journal) || strings.Count(got, "Owner: Taylor") != 1 ||
-		!strings.Contains(got, "- Gamma #Project\n  - Owner: Taylor\n  - Status:\n") {
-		t.Fatalf("unexpected Today journal: %q", got)
-	}
-	h.click("Back")
-	h.tt.Frame()
-	h.shown("Gamma", "Taylor", "Morgan", "Lee")
+	h.notShown("New") // Configured types are assigned through the link picker.
+	h.shown("Alpha", "Beta", "Morgan", "Lee")
 }
 
 func TestSupertagDefinitionToggleKeepsResultsAndOtherPanes(t *testing.T) {
@@ -329,7 +308,7 @@ func TestSupertagDefinitionToggleKeepsResultsAndOtherPanes(t *testing.T) {
 		"pages/Project.md": "- Supertag fields\n  supertag-template:: true\n  - Owner: Alex\n",
 		"pages/Other.md":   "- Other note\n",
 	})
-	h.clickPart(0, "Alpha #Project", "#Project")
+	h.clickPart(0, "Alpha Project", "Project")
 	h.tt.SetSize(1040, 650)
 	h.tt.Frame()
 	checkOpen := func(open bool) {
@@ -415,7 +394,7 @@ func TestSupertagTableScrollsColumnsTogetherWhenTheyOverflow(t *testing.T) {
 	h := links(t, "- Alpha #Project\n  - Status: Ready\n", map[string]string{
 		"pages/Project.md": "- Supertag fields\n  supertag-template:: true\n  - Owner:\n  - Scope:\n  - Status:\n",
 	})
-	h.clickPart(0, "Alpha #Project", "#Project")
+	h.clickPart(0, "Alpha Project", "Project")
 	h.tt.SetSize(1440, 760)
 	h.tt.Advance(time.Second)
 	if h.a.supertagScroll.MaxX != 0 {
@@ -472,7 +451,7 @@ func TestSupertagCreateInAnUnwrittenJournal(t *testing.T) {
 	h.shown("Earlier")
 }
 
-func TestSupertagDefaultsApplyOnlyToNewApplications(t *testing.T) {
+func TestRawConfiguredHashtagDoesNotApplyDefaults(t *testing.T) {
 	h := links(t, "- Existing #Project\n- New\n", map[string]string{
 		"pages/Project.md": "- Supertag fields\n  supertag-template:: true\n  - Owner: Taylor\n",
 	})
@@ -486,14 +465,14 @@ func TestSupertagDefaultsApplyOnlyToNewApplications(t *testing.T) {
 	h.key(0, ui.KeyEscape)
 	h.tt.Frame()
 	blocks := h.a.shown.doc.Blocks
-	if len(blocks[0].Children) != 0 || len(blocks[1].Children) != 1 || h.a.fieldValue(blocks[1], "Owner") != "Taylor" {
-		t.Fatalf("defaults were not limited to the newly tagged block: %s", h.file())
+	if len(blocks[0].Children) != 0 || len(blocks[1].Children) != 0 || blocks[1].Content != "New \\#project" {
+		t.Fatalf("a direct hashtag assigned a configured type: %s", h.file())
 	}
 	h.key(ui.Cmd, ui.KeyZ)
 	h.tt.Frame()
 	blocks = h.a.shown.doc.Blocks
 	if blocks[1].Content != "New" || len(blocks[1].Children) != 0 {
-		t.Fatalf("tag and defaults should undo together: %s", h.file())
+		t.Fatalf("undo did not remove the typed text: %s", h.file())
 	}
 }
 

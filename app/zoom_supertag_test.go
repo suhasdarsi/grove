@@ -33,7 +33,7 @@ func TestZoomedOrganizationBlockShowsChipsAndEditsItsOwnFields(t *testing.T) {
 	h.tt.Frame()
 	page := h.a.shown
 	block := page.doc.Blocks[0]
-	h.shown("Auvik #Organization") // the ordinary journal outline stays inline
+	h.shown("Auvik Organization") // the stored type reads as a label
 	h.notShown("Verify the asset inventory.", "Cybersecurity")
 	h.tt.ClickAt(h.a.boxes[block].X+h.a.gut+bulletW/2, h.a.boxes[block].Y+tsBody.line/2)
 	h.tt.Advance(time.Second)
@@ -120,7 +120,7 @@ func TestSupertagNoteBodyStaysInsideTheNote(t *testing.T) {
 	journal := other + auvikBlock
 	h := organizationFixture(t, journal)
 	h.tt.Frame()
-	h.shown("Ordinary child", "Auvik #Organization")
+	h.shown("Ordinary child", "Auvik Organization")
 	h.notShown("Cybersecurity")
 	h.click("Open note")
 	h.tt.Frame()
@@ -133,7 +133,7 @@ func TestSupertagNoteBodyStaysInsideTheNote(t *testing.T) {
 		t.Fatal("leaving the note kept an editor in the hidden body")
 	}
 	h.wantFile(journal + "  - Inside Auvik\n")
-	h.shown("Ordinary child", "Auvik #Organization")
+	h.shown("Ordinary child", "Auvik Organization")
 	h.notShown("Inside Auvik")
 	h.click("Open note")
 	h.tt.Frame()
@@ -198,43 +198,21 @@ func TestZoomedOrganizationStartsWritingBelowItsFields(t *testing.T) {
 	}
 }
 
-func TestOrganizationTypedOrCompletedInZoomedTitleTagsTheBlock(t *testing.T) {
-	for _, how := range []string{"typed", "completed"} {
-		t.Run(how, func(t *testing.T) {
-			const journal = "- Auvik\n  - Website:https://www.auvik.com/\n"
+func TestConfiguredHashtagsStayLiteralInTheOutline(t *testing.T) {
+	for _, typed := range []string{"#Organization", "#[[Organization]]"} {
+		t.Run(typed, func(t *testing.T) {
+			const journal = "- Auvik\n"
 			h := organizationFixture(t, journal)
 			h.tt.Frame()
-			p := h.a.shown
-			h.a.zoomTo(p.doc.Blocks[0])
-			h.tt.Frame()
 			h.editAt("Auvik", runeLen("Auvik"))
-			if how == "completed" {
-				h.typeEach(" #Org")
-				h.key(0, ui.KeyEnter)
-				h.tt.Frame()
-			} else {
-				h.typeEach(" #Organization")
-				h.key(0, ui.KeyEscape) // close the completion list
-			}
-			if h.input() != "Auvik #Organization" {
-				t.Fatalf("original block editor: %q", h.input())
-			}
-			h.key(0, ui.KeyEscape)
+			h.tt.Type(" " + typed + " #planning")
 			h.tt.Frame()
-			chip, ok := h.tt.AccessByRole(ui.RoleButton, "#Organization")
-			if !ok {
-				t.Fatalf("no block chip after %s tag: %q", how, h.tt.Texts())
+			h.key(0, ui.KeyEscape)
+			h.wantFileOf(auvikJournal, "- Auvik \\"+typed+" #planning\n")
+			if len(h.a.g.taggedBlocks("Organization")) != 1 || len(h.a.g.taggedBlocks("planning")) != 1 {
+				t.Fatal("a configured hashtag assigned a type, or ordinary tags stopped working")
 			}
-			h.tt.ClickAt(chip.Bounds.X+chip.Bounds.W/2, chip.Bounds.Y+chip.Bounds.H/2)
-			h.tt.Advance(time.Second)
-			h.shown("Auvik", "Feedzai")
-			h.wantFileOf(auvikJournal, "- Auvik #Organization\n  - Website:https://www.auvik.com/\n  - Category:\n  - Topics:\n  - Related:\n")
-			for _, entry := range h.a.tagged("Organization") {
-				if entry.p == p && entry.b == p.doc.Blocks[0] {
-					return
-				}
-			}
-			t.Fatal("the tag view did not index the original block")
+			h.notShown("Category", "Website")
 		})
 	}
 }

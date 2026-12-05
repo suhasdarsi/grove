@@ -594,6 +594,13 @@ func (a *app) restText(c *ui.Context, r row, fs, lh float32) {
 		}
 	}
 	runs := restRuns(b.Content, a.th, a.g.resolve, a.g.supertagName)
+	if r.noteLink {
+		for i := range runs {
+			if runs[i].kind == tokTag && a.pickerType(runs[i].target) {
+				runs[i].span.Text = strings.TrimPrefix(runs[i].span.Text, "#")
+			}
+		}
+	}
 	blank := onlyBlankBlock(r)
 	if blank {
 		runs = []run{{span: ui.Span{Text: "Click to start writing", Color: a.th.text2}}}
@@ -927,6 +934,13 @@ func (a *app) propCommit() {
 			a.cur = p
 			line := "" // an empty value removes the property
 			if v := strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(a.propText)); v != "" {
+				existing := map[string]bool{}
+				if i < len(b.Properties) {
+					supertagNames(b.Properties[i][1], func(name string) {
+						existing[strings.ToLower(name)] = true
+					})
+				}
+				v, _ = a.escapeTypeHashtags(v, existing)
 				line = a.propKey + ":: " + v
 			}
 			a.do(core.Op{Op: "set_property", At: at, Offset: i, Content: line})

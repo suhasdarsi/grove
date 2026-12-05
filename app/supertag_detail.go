@@ -139,7 +139,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 		// toolbar: New at the left; the view, sort, group, filter and the
 		// tag's menu at the right, wrapping under at a narrow width.
 		ui.Row(c.Key("tag toolbar")).Wrap().AlignItems(ui.Center).Gap(8).Role(ui.RoleToolbar).Label("#" + name).Children(func() {
-			if a.toolButton(c, "create", "plus", "New", "New", false).Clicked() {
+			if !a.pickerType(name) && a.toolButton(c, "create", "plus", "New", "New", false).Clicked() {
 				a.finishSupertagEdit(true)
 				a.createTaggedBlock(tag)
 				c.Invalidate()

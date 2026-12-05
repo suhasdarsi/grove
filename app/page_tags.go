@@ -224,6 +224,10 @@ func (a *app) addPageTag(p *pageState, typed string) {
 	if known := a.g.supertagName(name); strings.EqualFold(known, name) {
 		name = known
 	}
+	if a.pickerType(name) {
+		a.notice = "Use the [[link]] picker to assign a note type."
+		return
+	}
 	a.cur = p
 	if a.change(func() error {
 		added, adopted, err := core.AddPageTagAdopting(p.doc, name, a.tagDefs)

@@ -192,6 +192,21 @@ func TestCancelNewTypeReturnsToJustLink(t *testing.T) {
 	}
 }
 
+func TestSavingALiteralTypeHashtagKeepsTheLinkPickerOpen(t *testing.T) {
+	h := linkTypeFixture(t)
+	h.tt.Type("#Organization and ")
+	h.tt.Frame()
+	h.typeEach("[[Orbit Labs]]")
+	h.wantFileOf("pages/p.md", "- Met with \\#Organization and [[Orbit Labs]]\n")
+	h.shown("Choose type for Orbit Labs")
+	h.key(0, ui.KeyDown)
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	if got := strings.TrimSpace(h.fileOf("pages/Orbit Labs.md")); got != "#Organization" {
+		t.Fatalf("picker did not assign the linked page's type: %q", got)
+	}
+}
+
 func (h *harness) clickLinkType(name string) {
 	h.t.Helper()
 	row, ok := h.tt.AccessByRole(ui.RoleButton, name)

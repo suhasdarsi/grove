@@ -26,6 +26,12 @@ func scanLine(line string, onPageRef func(string), onBlockRef func(string)) {
 	n := len(r)
 	i := 0
 	for i < n {
+		if r[i] == '\\' {
+			if end := EscapedTagEnd(r, i, n); end > i {
+				i = end
+				continue
+			}
+		}
 		switch {
 		case r[i] == '`':
 			// An inline code span runs to the next backtick; skip it

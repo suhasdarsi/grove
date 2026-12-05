@@ -130,7 +130,7 @@ func TestTagToolbarWithALongFieldName(t *testing.T) {
 	if !ok {
 		t.Fatal("no definition pane")
 	}
-	for _, name := range []string{"Sort by", "Group by", "List view", "Cards view", "New"} {
+	for _, name := range []string{"Sort by", "Group by", "List view", "Cards view", "Supertag options"} {
 		n, ok := h.tt.Access(name)
 		if !ok {
 			t.Fatalf("no %q", name)

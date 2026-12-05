@@ -135,6 +135,14 @@ func tokRange(r []rune, from, to int, style uint8, out []tok) []tok {
 	}
 	i := from
 	for i < to {
+		if r[i] == '\\' {
+			if end := core.EscapedTagEnd(r, i, to); end > i {
+				emit(tok{start: i, end: i + 1, kind: tokPunct})
+				emit(tok{start: i + 1, end: end, kind: tokPlain})
+				i = end
+				continue
+			}
+		}
 		switch {
 		case at(i, "[#") && i+3 < to && strings.ContainsRune("ABC", r[i+2]) && r[i+3] == ']':
 			emit(tok{start: i, end: i + 4, kind: tokPriority})
