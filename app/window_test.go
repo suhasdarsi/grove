@@ -42,15 +42,15 @@ func TestTheSidebarHasJournalsFavoritesNotesAndTags(t *testing.T) {
 		t.Fatalf("sidebar %q", got)
 	}
 	h.shown("Journals", "Favorites", "All pages", "Untagged", "Tags")
-	if h.tt.HasText("Recent") || h.tt.HasText("Supertags") {
-		t.Fatal("the sidebar lists recent pages or the Supertags entry")
+	if h.tt.HasText("Recent") {
+		t.Fatal("the sidebar lists recent pages")
 	}
 }
 
 func TestEmptySectionsAreLeftOut(t *testing.T) {
 	h := open(t, "", map[string]string{"pages/a.md": "- in a\n"})
 	h.tt.Frame()
-	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Notes|All pages|Untagged" {
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Notes|All pages|Untagged|Tags" { // Tags: the directory, tags or none
 		t.Fatalf("sidebar %q", got)
 	}
 }

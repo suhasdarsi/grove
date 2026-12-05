@@ -40,7 +40,7 @@ func (h *harness) cardOf(title string) (ui.Rect, []string) {
 	h.t.Helper()
 	var card ui.Rect
 	for _, n := range h.tt.AccessAll() {
-		if n.Role == ui.RoleButton && strings.HasPrefix(n.Name, "Open "+title) && n.Bounds.H == cardH {
+		if n.Role == ui.RoleButton && strings.HasPrefix(n.Name, "Open "+title) && n.Bounds.W >= cardMinW {
 			card = n.Bounds
 		}
 	}
@@ -79,10 +79,10 @@ func TestCardsShowTitleBodyFieldsAndPage(t *testing.T) {
 	has(alpha, "First line of the body, see Garden\nSecond line\nThird line",
 		"Status: Published", "Words: 10", "Published: Jan 5th, 2026", "Jan 5th, 2026", "Featured: Yes", "Dec 1st, 2026")
 	_, bravo := h.cardOf("Bravo")
-	has(bravo, "Status: Draft", "Words: 9")
+	has(bravo, "Status: Draft", "Words: 9", "Featured: No") // a box saved No: an empty box
 	for _, n := range bravo {
-		if strings.HasPrefix(n, "Featured") || strings.HasPrefix(n, "Published") {
-			t.Fatalf("an unticked box or an empty value shows: %q", bravo)
+		if strings.HasPrefix(n, "Published") {
+			t.Fatalf("an empty value shows: %q", bravo)
 		}
 	}
 	_, charlie := h.cardOf("Charlie")

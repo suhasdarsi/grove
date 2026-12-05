@@ -304,6 +304,9 @@ type app struct {
 	chordT      time.Time
 	chordG      time.Time
 	pal         *palette
+	viewAnchor  int         // a tag view switching List and Cards: 1 + the result to keep in view, or 0
+	anchorCards bool        // the anchor is for the cards (else the list)
+	renameBack  *place      // a tag's view a rename from its row returns to
 	picker      *iconPicker // the tag icon picker, when open
 
 	// The header's menu and the journal's calendar: whether open, where

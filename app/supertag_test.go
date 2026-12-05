@@ -74,8 +74,8 @@ func TestSupertagDirectoryOpensResultsAndDefinitions(t *testing.T) {
 	h.shown("Action Item", "launch", "Project")
 	h.notShown("Ship the release", "Edit definition for Plain page")
 	items := h.a.sideItems()
-	if selected := h.a.markIndex(items); !h.a.supertagDirectory || selected >= 0 {
-		t.Fatal("a sidebar row is selected for the directory, which has none")
+	if selected := h.a.markIndex(items); !h.a.supertagDirectory || selected < 0 || items[selected].kind != sideTags {
+		t.Fatal("the Tags heading is not marked for the directory")
 	}
 
 	if path := os.Getenv("GROVE_SUPERTAG_DIRECTORY_PREVIEW"); path != "" {

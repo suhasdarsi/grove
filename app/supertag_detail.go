@@ -70,6 +70,10 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	name := a.g.supertagName(tag.name)
 	view := a.tagView(name)
 	arr := a.arrangement(name, a.g.taggedBlocks(name), view)
+	if len(arr.out) == 0 && !tag.exists && !tag.unsaved() && strings.ToLower(name) != actionKey {
+		a.goTo = &place{pages: pagesAll} // the tag is gone: no use, no page
+		c.Invalidate()
+	}
 	rows, groups := arr.out, arr.groups
 	fields := a.supertagFields(name)
 	setView := func(v tableView) { a.setTagView(name, v) }
@@ -99,40 +103,48 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	}
 	ui.Column(c.Key("supertag results")).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
 		Padding(16, 14, 0, 14).Gap(12).Children(func() {
-		ui.Row(c.Key("tag title")).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Row(c.Key("name")).AlignItems(ui.Center).Gap(4).Shrink(1).MinWidth(0).Children(func() {
+		// The title, then the controls; at a narrow width the controls go
+		// under it, and wrap themselves, rather than run off the pane.
+		ui.Row(c.Key("tag title")).Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Row(c.Key("name")).AlignItems(ui.Center).Gap(4).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 				a.tagIconButton(c, name, 24)
 				tsTitle.on(ui.Text(c, name)).Label("#" + name).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
-			})
-			a.iconButton(c, "tag options", "ellipsis", "Supertag options", true).Tooltip("Supertag options").Menu(func(m *ui.Menu) {
-				definition := a.supertagDefinitionSheet(tag)
-				if m.Item(pick(definition == nil, "Edit definition", "Close definition")).Chosen() {
-					a.finishSupertagEdit(true)
-					if definition == nil {
-						a.openSupertagDefinition(tag)
-					} else {
-						a.paneShut = definition
+				a.iconButton(c, "tag options", "ellipsis", "Supertag options", true).Tooltip("Supertag options").Menu(func(m *ui.Menu) {
+					definition := a.supertagDefinitionSheet(tag)
+					if m.Item(pick(definition == nil, "Edit definition", "Close definition")).Chosen() {
+						a.finishSupertagEdit(true)
+						if definition == nil {
+							a.openSupertagDefinition(tag)
+						} else {
+							a.paneShut = definition
+						}
+						c.Invalidate()
 					}
+				})
+			})
+			ui.Row(c.Key("view controls")).Wrap().AlignItems(ui.Center).Gap(8).Shrink(1).MinWidth(0).Children(func() {
+				var names []string
+				for _, f := range fields {
+					names = append(names, f.name)
+				}
+				if view.Cards { // the list sorts by its headings; cards by this
+					a.sortControl(c, names, view, setView)
+				}
+				if len(fields) > 0 {
+					a.groupControl(c, names, view, setView, false)
+				}
+				a.viewSwitch(c, view, func(v tableView) { // the other layout opens on the same first result
+					if v.Cards != view.Cards {
+						a.viewAnchor, a.anchorCards = a.firstResultShown(arr, view.Cards)+1, v.Cards
+					}
+					setView(v)
+				})
+				if a.tagButton(c, "create", "New", true) {
+					a.finishSupertagEdit(true)
+					a.createTaggedBlock(tag)
 					c.Invalidate()
 				}
 			})
-			ui.Box(c.Key("space")).Grow(1)
-			var names []string
-			for _, f := range fields {
-				names = append(names, f.name)
-			}
-			if view.Cards { // the list sorts by its headings; cards by this
-				a.sortControl(c, names, view, setView)
-			}
-			if len(fields) > 0 {
-				a.groupControl(c, names, view, setView, false)
-			}
-			a.viewSwitch(c, view, setView)
-			if a.tagButton(c, "create", "New", true) {
-				a.finishSupertagEdit(true)
-				a.createTaggedBlock(tag)
-				c.Invalidate()
-			}
 		})
 		if view.Cards {
 			a.cardGrid(c, name, arr)
@@ -158,6 +170,18 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			toolbar.Children(func() { a.supertagFieldAction(c, tag, nil) })
 		})
 		count := max(1, arr.count())
+		if a.viewAnchor > 0 && !a.anchorCards { // from the cards: the same first result in view
+			for i := 0; i < arr.count(); i++ {
+				if arr.line(i) == a.viewAnchor-1 {
+					if i > 0 && arr.line(i-1) < 0 {
+						i-- // the first of its group: from the heading
+					}
+					a.supertagNodes.ScrollTo(i, ui.Start)
+					break
+				}
+			}
+			a.viewAnchor = 0
+		}
 		a.supertagNodes.Key = func(i int) any {
 			if len(rows) == 0 {
 				return "empty"

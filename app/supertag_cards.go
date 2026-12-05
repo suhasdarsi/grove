@@ -2,6 +2,7 @@ package main
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -15,12 +16,14 @@ import (
 // opens the note.
 //
 // The grid is a list of lines, each a group's heading or a row of up to
-// cols cards, so only the lines in view are built.
+// cols cards, so only the lines in view are built. A row is as tall as
+// its tallest card, and every card in it stretches to that: the title,
+// up to three lines of body, then the fields right under it.
 
 const (
 	cardMinW   = 220 // a card is never narrower; the columns share what is left
 	cardGap    = 12
-	cardH      = 204 // every card: the grid aligns
+	cardMaxH   = 260 // no card grows past this
 	cardPad    = 12
 	cardHeadH  = 40
 	cardsPadX  = 2 // the grid's inset: card rims stay inside the clip
@@ -74,11 +77,18 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 		w = itemMaxW - 28
 	}
 	cols := cardCols(w - 2*cardsPadX)
-	if v := a.tagView(tag); v != a.cardsView { // another sort or grouping starts at the top
+	lines := a.cardLines(arr, cols)
+	v := a.tagView(tag)
+	v.Cards = false
+	switch {
+	case a.viewAnchor > 0 && a.anchorCards: // from the list: the same first result in view
+		a.cardList.ScrollTo(cardLineOf(lines, arr, a.viewAnchor-1), ui.Start)
+		a.viewAnchor = 0
+		a.cardsView = v
+	case v != a.cardsView: // another sort or grouping starts at the top
 		a.cardsView = v
 		a.cardList.ScrollTo(0, ui.Start)
 	}
-	lines := a.cardLines(arr, cols)
 	fields := a.supertagFields(tag)
 	a.cardList.Key = func(i int) any {
 		if l := lines[i]; l.n == 0 {
@@ -94,7 +104,7 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 			})
 			return
 		}
-		ui.Row(c).Height(cardH).Gap(cardGap).PaddingX(cardsPadX).Children(func() {
+		ui.Row(c).AlignItems(ui.Stretch).Gap(cardGap).PaddingX(cardsPadX).Children(func() {
 			for k := 0; k < cols; k++ {
 				if k >= l.n { // the last row's empty places keep the others' width
 					ui.Box(c.Key("empty " + itoa(k))).Grow(1).Basis(0)
@@ -114,7 +124,7 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supertagField) {
 	th := a.th
 	title := a.resultTitle(tag, e)
-	r := ui.Column(c.Key("card")).Height(cardH).Padding(cardPad).Gap(6).Radius(8).Border(1, th.divider).
+	r := ui.Column(c.Key("card")).Grow(1).MaxHeight(cardMaxH).Padding(cardPad).Gap(6).Radius(8).Border(1, th.divider).
 		Background(th.surface).Clip().Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Open " + title)
 	if r.Hovered() {
 		r.Background(th.hover)
@@ -123,8 +133,10 @@ func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supert
 		ui.Row(c.Key("head")).Gap(6).AlignItems(ui.Start).Children(func() {
 			ui.Box(c.Key("icon")).Height(tsUI.line).Center().Shrink(0).Children(func() { a.tagIcon(c, tag, 16, th.text2) })
 			if !e.b.Pre {
-				if m := marker(e.b.Content); m != "" {
-					a.checkbox(c, row{p: e.p, b: e.b, projected: true}, m, 22)
+				if m := marker(e.b.Content); m != "" { // drawn, not a control: cards are read-only
+					lh := float32(22)
+					ui.Box(c.Key("task")).Size(24, lh).Shrink(0).Label(m).
+						Draw(func(p *ui.Painter, rc ui.Rect) { drawTaskBox(p, rc, lh, m, th) })
 				}
 			}
 			tsUI.w(600).on(ui.Text(c.Key("title"), pick(title == "", "Untitled", title))).TextColor(pick(title == "", th.text3, th.text)).
@@ -133,8 +145,7 @@ func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supert
 		if body := a.cardPreview(tag, e); body != "" {
 			tsCaption.on(ui.Text(c.Key("body"), body)).TextColor(th.text2).MaxLines(cardBodyN).MinWidth(0)
 		}
-		ui.Box(c.Key("space")).Grow(1)
-		ui.Row(c.Key("fields")).Gap(6).Wrap().AlignItems(ui.Center).MaxHeight(44).Clip().MinWidth(0).Shrink(0).Children(func() {
+		ui.Row(c.Key("fields")).Gap(6).Wrap().AlignItems(ui.Center).MinWidth(0).Shrink(0).Children(func() {
 			for _, f := range fields {
 				a.cardField(c, tag, e, f.name)
 			}
@@ -154,10 +165,10 @@ func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supert
 	}
 }
 
-// cardField is a field with a value, quietly: a choice as a chip, a
-// ticked box as a tick and its name, a date as its day's journal title,
-// anything else as its name and value. An empty value, or a box not
-// ticked, shows nothing.
+// cardField is a field with a value, quietly: a choice as a chip, a box
+// as a tick or an empty box and its name, a date as its day's journal
+// title, anything else as its name and value. An empty value shows
+// nothing. A value too long for the card ends in an ellipsis.
 func (a *app) cardField(c *ui.Context, tag string, e taggedBlock, name string) {
 	th := a.th
 	value := strings.TrimSpace(a.fieldValue(e.b, name))
@@ -169,16 +180,13 @@ func (a *app) cardField(c *ui.Context, tag string, e taggedBlock, name string) {
 	k := c.Key("field " + name)
 	switch {
 	case fits && def.TypeOf() == core.TypeChoice:
-		tsCaption.on(ui.Text(k, fit)).TextColor(th.text2).Background(th.hover).Radius(5).Padding(1, 6).SingleLine().Shrink(0).
+		tsCaption.on(ui.Text(k, fit)).TextColor(th.text2).Background(th.hover).Radius(5).Padding(1, 6).SingleLine().Shrink(1).MinWidth(0).
 			Label(name + ": " + fit)
 		return
 	case fits && def.TypeOf() == core.TypeCheckbox:
-		if fit != core.CheckboxYes {
-			return
-		}
-		ui.Row(k).Gap(3).AlignItems(ui.Center).Shrink(0).Label(name + ": " + fit).Children(func() {
-			ui.Icon(c, icon("check")).Size(12, 12).TextColor(th.text2)
-			tsCaption.on(ui.Text(c, name)).TextColor(th.text2).SingleLine()
+		ui.Row(k).Gap(3).AlignItems(ui.Center).Shrink(1).MinWidth(0).Label(name + ": " + fit).Children(func() {
+			ui.Icon(c, icon(pick(fit == core.CheckboxYes, "square-check-big", "square"))).Size(12, 12).Shrink(0).TextColor(th.text2)
+			tsCaption.on(ui.Text(c, name)).TextColor(th.text2).SingleLine().Shrink(1).MinWidth(0)
 		})
 		return
 	}
@@ -190,34 +198,60 @@ func (a *app) cardField(c *ui.Context, tag string, e taggedBlock, name string) {
 	} else {
 		shown = plainRuns(a.cellRuns(def, value))
 	}
-	ui.Row(k).Gap(4).AlignItems(ui.Center).Shrink(0).Label(name + ": " + shown).Children(func() {
-		tsCaption.on(ui.Text(c, name)).TextColor(th.text3).SingleLine()
-		tsCaption.on(ui.Text(c, shown)).TextColor(th.text2).SingleLine()
+	ui.Row(k).Gap(4).AlignItems(ui.Center).Shrink(1).MinWidth(0).Label(name + ": " + shown).Children(func() {
+		tsCaption.on(ui.Text(c, name)).TextColor(th.text3).SingleLine().Shrink(0)
+		tsCaption.on(ui.Text(c, shown)).TextColor(th.text2).SingleLine().Shrink(1).MinWidth(0)
 	})
 }
 
-// cardPreview is the first lines under a result, as plain text with links
-// without their brackets: a page's blocks after its header, a block's
-// children but its fields; queries and definitions left out. At most
-// cardBodyN lines are read.
+// cardPreview is the first lines under a result's title, as plain text
+// with links without their brackets: a page's blocks after its header; a
+// block's own further lines, then its children but the fields its tags
+// define (its own field lines only); queries and definitions left out.
+// Work stops at cardBodyN lines, and a line is read only as far as a card
+// could show it.
 func (a *app) cardPreview(tag string, e taggedBlock) string {
+	var lines []string
+	add := func(text string) {
+		for text != "" && len(lines) < cardBodyN {
+			var l string
+			l, text, _ = strings.Cut(text, "\n")
+			l = strings.TrimSpace(l)
+			if len(l) > cardLineMax { // more than a card shows: cut at a rune
+				cut := cardLineMax
+				for cut > 0 && !utf8.RuneStart(l[cut]) {
+					cut--
+				}
+				l = l[:cut]
+			}
+			if t := strings.TrimSpace(plainRuns(propRuns(l, a.th, a.g.resolve, a.g.supertagName))); t != "" {
+				lines = append(lines, t)
+			}
+		}
+	}
 	var blocks []*core.Block
 	if e.b.Pre {
 		blocks = e.p.doc.Blocks
 	} else {
+		_, more, _ := strings.Cut(e.b.Content, "\n")
+		add(more)
 		blocks = e.b.Children
 	}
-	defines := func(b *core.Block, name string) bool {
-		for _, t := range core.BlockTags(b) {
-			if a.tagDefines(t, name) {
+	tags := core.BlockTags(e.b)
+	field := func(b *core.Block) bool { // one of the result's own field lines
+		f, ok := core.ReadField(firstLine(b.Content))
+		if !ok {
+			return false
+		}
+		for _, t := range tags {
+			if a.tagDefines(t, f.Name) {
 				return true
 			}
 		}
-		return a.tagDefines(tag, name)
+		return a.tagDefines(tag, f.Name)
 	}
-	var lines []string
-	var walk func([]*core.Block, *core.Block)
-	walk = func(bs []*core.Block, parent *core.Block) {
+	var walk func([]*core.Block, bool)
+	walk = func(bs []*core.Block, top bool) {
 		for _, b := range bs {
 			if len(lines) >= cardBodyN {
 				return
@@ -225,30 +259,35 @@ func (a *app) cardPreview(tag string, e taggedBlock) string {
 			if b.Pre || property(b, "supertag-template") == "true" {
 				continue
 			}
-			first := firstLine(b.Content)
-			if f, ok := core.ReadField(first); ok && parent != nil && defines(parent, f.Name) {
+			if top && !e.b.Pre && field(b) {
 				continue // a field: shown below, not as text
 			}
 			if _, query := parseSupertagQuery(b.Content); query {
 				continue
 			}
-			for _, l := range strings.Split(b.Content, "\n") {
-				if t := strings.TrimSpace(plainRuns(propRuns(strings.TrimSpace(l), a.th, a.g.resolve, a.g.supertagName))); t != "" && len(lines) < cardBodyN {
-					lines = append(lines, t)
-				}
-			}
-			walk(b.Children, b)
+			add(b.Content)
+			walk(b.Children, false)
 		}
 	}
-	walk(blocks, pickBlock(e.b.Pre, nil, e.b))
+	walk(blocks, true)
 	return strings.Join(lines, "\n")
 }
 
-func pickBlock(c bool, x, y *core.Block) *core.Block {
-	if c {
-		return x
+// cardLineMax is how much of a line a card reads: more than three lines
+// of its width hold.
+const cardLineMax = 240
+
+// cardLineOf is the grid line showing result i.
+func cardLineOf(lines []cardLine, arr *arrangement, i int) int {
+	for k, l := range lines {
+		if l.n > 0 && i >= l.start && i < l.start+l.n {
+			if k > 0 && lines[k-1].n == 0 && l.start == arr.groups[lines[k-1].group].start {
+				return k - 1 // the first of its group: from the heading
+			}
+			return k
+		}
 	}
-	return y
+	return 0
 }
 
 // viewSwitch chooses List or Cards for the tag's view.
@@ -330,4 +369,30 @@ func (a *app) sortControl(c *ui.Context, fields []string, v tableView, set func(
 			c.Invalidate()
 		}
 	})
+}
+
+// firstResultShown is the first result in view in the tag's list or
+// cards: what a switch between them keeps in view.
+func (a *app) firstResultShown(arr *arrangement, cards bool) int {
+	if cards {
+		first, _ := a.cardList.Visible()
+		if first < 0 || first >= len(a.cardsLines) {
+			return 0
+		}
+		if l := a.cardsLines[first]; l.n > 0 {
+			return l.start
+		} else if l.group < len(arr.groups) {
+			return arr.groups[l.group].start
+		}
+		return 0
+	}
+	first, _ := a.supertagNodes.Visible()
+	if first < 0 || first >= arr.count() {
+		return 0
+	}
+	if l := arr.line(first); l >= 0 {
+		return l
+	} else {
+		return arr.groups[-1-l].start
+	}
 }

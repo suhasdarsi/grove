@@ -233,6 +233,8 @@ func (a *app) titleCommit() {
 		return
 	}
 	a.titleDone, a.titleEdit = 0, false
+	back := a.renameBack
+	a.renameBack = nil
 	if done > 0 {
 		p, keep := a.note.shown, (*place)(nil)
 		if a.titleIn != &a.note && a.live(a.titleIn) { // renamed in the right sidebar: the note stays
@@ -242,11 +244,16 @@ func (a *app) titleCommit() {
 				keep = &h
 			}
 		}
+		if keep == nil && back != nil && back.p == p { // renamed from its tag's row: back to the tag
+			keep = back
+		}
 		if a.renamePage(p, a.titleText) && keep != nil {
 			notice := a.notice
 			a.show(*keep)
 			a.notice = notice
 		}
+	} else if back != nil && a.live(a.titleIn) && a.note.shown == back.p {
+		a.show(*back) // kept its name: back to the tag
 	}
 	if a.editing == nil {
 		a.outline.Focus()

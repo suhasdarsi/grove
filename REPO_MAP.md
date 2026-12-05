@@ -25,7 +25,7 @@
 - `cli/` — the grove command (JSON over core; contract in SPEC.md) and `guide.md`, its `help` text and Claude Code's skill. `supertags.go`: tags (with `icon`), tagged, tag/untag, set, migrate-tags, tag-icon. `cmd/grove/` runs it; so does the app binary as `Grove cli …`.
 - `app/` — MyGo UI. Views are functions of state; edits go through core ops.
   - `outline.go` — app state, places/navigation, `flatten` (rows, carried and query projections), keys.
-  - `view.go`, `header.go`, `window.go`, `pane.go` — note, header/menu, sidebar (Journals, Favorites, Notes: All pages/Untagged, then every tag by name with its count, as in Bear), right sidebar.
+  - `view.go`, `header.go`, `window.go`, `pane.go` — note, header/menu, sidebar (Journals, Favorites, Notes: All pages/Untagged, a Tags heading (opens the Supertags directory), every tag with its count), right sidebar.
   - `page_list.go` — All pages / Untagged: a list of pages in the note's place (`place.pages`).
   - `tag_icon.go` — tag icons (`tagIcon`, # when none or unknown) and the icon picker overlay; opened from the sidebar's tag menu and the icon by a tag's title.
   - `supertag_cards.go` — a tag's view as cards (List/Cards switch, `tableView.Cards`): a virtualized list of grid rows and group headings (`cardLines`), read-only cards.

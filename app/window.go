@@ -27,6 +27,7 @@ const (
 	sideAllPages
 	sideUntagged
 	sideTag
+	sideTags // the Tags heading: it opens the Supertags directory
 )
 
 type sideItem struct {
@@ -54,12 +55,9 @@ func (a *app) sideItems() []sideItem {
 	}
 	items = append(items, sideItem{kind: sideLabel, label: "Notes"},
 		sideItem{kind: sideAllPages, label: "All pages"}, sideItem{kind: sideUntagged, label: "Untagged"})
-	tags := a.g.tagNames()
-	if len(tags) > 0 {
-		items = append(items, sideItem{kind: sideLabel, label: "Tags"})
-		for _, name := range tags {
-			items = append(items, sideItem{kind: sideTag, label: name})
-		}
+	items = append(items, sideItem{kind: sideTags, label: "Tags"}) // always: the directory, even with no tags
+	for _, name := range a.g.tagNames() {
+		items = append(items, sideItem{kind: sideTag, label: name})
 	}
 	a.side = items
 	return items
@@ -85,6 +83,8 @@ func (a *app) sideCurrent(it sideItem) bool {
 	switch it.kind {
 	case sideLabel:
 		return false
+	case sideTags:
+		return a.supertagDirectory
 	case sideJournal:
 		return a.journal && !a.offNote()
 	case sideAllPages:
@@ -145,6 +145,10 @@ func (a *app) sidebar(c *ui.Context) {
 			ui.Column(c).Padding(0, 12, pick(last, float32(24), 0), 12).Children(func() {
 				if it.kind == sideLabel {
 					labelText(c, it.label).TextColor(a.th.text2).Padding(18, 10, 6, 10)
+					return
+				}
+				if it.kind == sideTags {
+					a.tagsHeading(c, i == mark)
 					return
 				}
 				a.sideRow(c, it, i == mark)
@@ -243,6 +247,25 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		if err := a.openPage(a.g.page(name)); err != nil {
 			a.notice = err.Error()
 		}
+	}
+}
+
+// tagsHeading is the Tags heading, a quiet button: it opens the
+// Supertags directory (every tag, its fields and counts, and Action Item
+// before it is used).
+func (a *app) tagsHeading(c *ui.Context, current bool) {
+	th := a.th
+	h := ui.Row(c.Key("tags heading")).Margin(12, 0, 2, 0).Padding(6, 10, 6, 10).Radius(6).AlignItems(ui.Center).
+		Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label("Supertags").Tooltip("All supertags")
+	switch {
+	case current:
+		h.Background(th.sideChosen)
+	case h.Hovered():
+		h.Background(th.hover)
+	}
+	h.Children(func() { labelText(c, "Tags").TextColor(th.text2) })
+	if (h.Clicked() || h.Shortcut(0, ui.KeyEnter) || h.Shortcut(0, ui.KeySpace)) && !current {
+		a.navigate(place{supertags: true})
 	}
 }
 
@@ -444,8 +467,15 @@ func (a *app) pageMenu(c *ui.Context, m *ui.Menu, name string) {
 		a.toggleFavorite(name)
 	}
 	journal := p != nil && p.journal()
-	if m.Item("Rename…").Disabled(journal).Chosen() && !journal && open() {
-		a.startRename()
+	if m.Item("Rename…").Disabled(journal).Chosen() && !journal {
+		var back *place
+		if a.supertagDetail && a.shown != nil && strings.EqualFold(a.shown.name, name) {
+			back = &place{p: a.shown, tagDetail: true} // the tag's view: it comes back, renamed
+		}
+		if open() {
+			a.startRename()
+			a.renameBack = back
+		}
 	}
 	if m.Item("Add tag…").Chosen() && open() {
 		a.startPageTag(c, p)
