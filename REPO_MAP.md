@@ -1,4 +1,4 @@
-<!-- commit: b4e5de3 -->
+<!-- commit: 07e3baa -->
 # grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -57,7 +57,7 @@
 - Undo keeps at most `maxUndo` whole-page snapshots, fewer on huge pages (`undoBlocks`). Per-block view maps are pruned by `pruneBlockMaps`; each page memoizes its texts' supertag names (`walkTags`, read by `scanTags` in tagscan.go, held equal to `tokenize` by a randomized test).
 - A `Name: value` line is a field only where a tag on its block/page defines it. Tag chips use NBSP (`nbsp`), so texts in tests read `#two\u00a0words`.
 - `blogFixture` (app/blogpost_fixture_test.go) is the owner's Blog Post shape.
-- Bulk rewrites from the app call `leaveForFiles` (save, leave edit mode) first.
+- Bulk rewrites from the app call `leaveForFiles` (commit editors, save, stop editing) first.
 - A failed save leaves the page unsaved (`p.unsaved()`; `flushEditing` returns the error): file-level work (rename, delete, tag conversion) refuses then.
 - The supertag directory's counts are the index's (`g.tagBlocks`, kept by reindex), not a walk per frame.
 - Unedited files are never rewritten; block edits change only their lines. Blocks and properties from older Grove versions are plain Markdown (`legacy_notes_test.go`).

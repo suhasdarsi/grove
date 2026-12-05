@@ -142,3 +142,52 @@ func TestDeleteTagLeavesEditMode(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// R3.4: a bulk rewrite commits every open editor first: a property's
+// value being typed is saved, then the tag goes.
+func TestDeleteTagCommitsAPropertyBeingEdited(t *testing.T) {
+	h := open(t, "pages/Notes.md", map[string]string{
+		"pages/Post.md":  "- Supertag fields\n  supertag-template:: true\n\t- Status:\n",
+		"pages/Notes.md": "- a #Post\n  label:: before\n",
+	})
+	h.tt.Frame()
+	p := h.a.shown
+	b := p.doc.Blocks[0]
+	h.a.editProp(p, b, 0, b.Properties[0])
+	h.a.propText = "before pending" // typed, not yet committed
+	h.a.askDeleteTag("Post")
+	if h.a.tagDeleting == nil || h.a.tagDeleting.err != nil {
+		t.Fatalf("not asked: %s", h.a.notice)
+	}
+	h.a.deleteTag("Post", h.a.tagDeleting.plan)
+	h.tt.Frame()
+	h.flushAll()
+	if got := h.fileOf("pages/Notes.md"); got != "- a\n  label:: before pending\n" {
+		t.Fatalf("%q (%s)", got, h.a.notice)
+	}
+}
+
+// R3.4: a draft its commit refuses (text in a number field) stays open
+// as typed, and the bulk work does not start, saying why.
+func TestDeleteTagRefusedWhileADraftCannotBeCommitted(t *testing.T) {
+	notes := "- a #Post\n\t- Words: 3\n"
+	h := open(t, "pages/Notes.md", map[string]string{
+		"pages/Post.md":  "- Supertag fields\n  supertag-template:: true\n\t- Words:\n\t\t- type: number\n",
+		"pages/Notes.md": notes,
+	})
+	h.tt.Frame()
+	p := h.a.shown
+	edit := &supertagEdit{supertagCell: supertagCell{p: p, b: p.doc.Blocks[0], field: "Words"}, text: "many", before: "3"}
+	h.a.supertagEdit = edit
+	h.a.askDeleteTag("Post")
+	if h.a.tagDeleting != nil || !strings.Contains(h.a.notice, "Could not delete #Post") {
+		t.Fatalf("asked anyway: %q", h.a.notice)
+	}
+	if h.a.supertagEdit != edit || edit.text != "many" {
+		t.Fatal("the draft was dropped")
+	}
+	h.flushAll()
+	if got := h.fileOf("pages/Notes.md"); got != notes {
+		t.Fatalf("%q", got)
+	}
+}

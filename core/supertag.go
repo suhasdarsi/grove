@@ -41,8 +41,9 @@ import (
 // TemplateMarker is the property marking a tag page's field definitions.
 const TemplateMarker = "supertag-template"
 
-// IsTemplate is whether b is a definition block: its TemplateMarker
-// (the first, as the app reads properties) is "true". Its descendants
+// IsTemplate is whether b is a definition block: its TemplateMarker is
+// "true". Of two, the first counts, as for every property read twice
+// (BlockField, TagIcon, the app's property). Its descendants
 // are the fields' defaults, never uses of a tag: the one rule for the
 // index, its counts, tagged, the app and tag deletion (walkUses).
 func IsTemplate(b *Block) bool {
@@ -58,7 +59,7 @@ func IsTemplate(b *Block) bool {
 // them: the blocks that can use a tag.
 func walkUses(blocks []*Block, prefix []int, visit func(path []int, b *Block)) {
 	for i, b := range blocks {
-		if IsTemplate(b) {
+		if IsTemplate(b) && !b.Pre { // a page header's tag line is the page's own, marker or not
 			continue
 		}
 		path := append(slices.Clip(prefix), i)
@@ -239,10 +240,8 @@ func TemplateBlock(page *Document) *Block {
 		return nil
 	}
 	for _, b := range page.Blocks {
-		for _, kv := range b.Properties {
-			if kv[0] == TemplateMarker && kv[1] == "true" {
-				return b
-			}
+		if IsTemplate(b) {
+			return b
 		}
 	}
 	return nil

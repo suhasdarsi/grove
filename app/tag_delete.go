@@ -32,7 +32,7 @@ type tagDeleteAsk struct {
 func (a *app) askDeleteTag(tag string) {
 	tag = a.g.supertagName(tag)
 	ask := &tagDeleteAsk{tag: tag}
-	if err := a.flushEditing(); err != nil {
+	if err := a.leaveForFiles(); err != nil { // every draft in, so the plan is read from what is shown
 		a.notice = "Could not delete #" + tag + ": " + err.Error()
 		return
 	}

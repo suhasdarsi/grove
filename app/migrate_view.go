@@ -137,7 +137,7 @@ func (a *app) tagResultView(c *ui.Context, r *core.TagResult) {
 // every edit saved; it refuses while an edit could not be saved, as the
 // files would not be what the outline shows.
 func (a *app) previewPageTags() {
-	if err := a.flushEditing(); err != nil {
+	if err := a.leaveForFiles(); err != nil {
 		a.notice = "Not previewed: " + err.Error()
 		return
 	}

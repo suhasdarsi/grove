@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -170,6 +171,9 @@ func (a *app) startRename() {
 // rename). After it, nothing is being edited, so the reload re-attaches
 // no editor and nothing is typed into a block the user did not click.
 func (a *app) leaveForFiles() error {
+	if err := a.commitEditors(); err != nil {
+		return err
+	}
 	if err := a.flushEditing(); err != nil {
 		return err
 	}
@@ -178,6 +182,40 @@ func (a *app) leaveForFiles() error {
 		a.stopEditing()
 	}
 	a.typing = false
+	return nil
+}
+
+// commitEditors commits every editor that holds a draft the outline
+// does not have yet: a property's value, a field's (in a table, a card,
+// a page's header or a definition: supertagEdit). One its commit refuses
+// (a number field holding text) stays open with its draft, and the error
+// says why: the work on the files must not go ahead. The title is not
+// committed (that is a rename of its own): while it is being edited, the
+// work is refused.
+func (a *app) commitEditors() error {
+	if a.titleEdit {
+		return errors.New("the page's title is being edited; press Enter or Escape first")
+	}
+	if a.propEdit >= 0 {
+		if a.propDone == 0 { // Escape (-1) dropped its change already
+			a.propDone = 1
+		}
+		a.propCommit()
+	}
+	if edit := a.supertagEdit; edit != nil {
+		was := a.notice
+		a.notice = "" // every refusal of a cell's value says why here
+		a.finishSupertagEdit(true)
+		if why := a.notice; why != "" {
+			if edit.done >= 0 { // kept open, as typed
+				edit.done = 0
+				a.supertagEdit = edit
+				edit.ref.Focus()
+			}
+			return errors.New(strings.TrimSuffix(strings.TrimSuffix(why, " Nothing was changed."), "."))
+		}
+		a.notice = was
+	}
 	return nil
 }
 

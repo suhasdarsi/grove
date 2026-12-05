@@ -141,3 +141,33 @@ func TestRestoreUsesTheExactNameOrRefuses(t *testing.T) {
 		t.Fatalf("%q %v", to, err)
 	}
 }
+
+// R3.2: a recycled file whose name is no file the loader reads is not
+// restored there; --as names one it reads. One odd file in journals/
+// does not stop the graph loading: it is left out, and said.
+func TestRestoreRefusesAFileTheLoaderWouldNotRead(t *testing.T) {
+	dir := writeTagGraph(t, map[string]string{"pages/A.md": "- a\n", "grove/.recycle/journals_2026_12_01.1.md": "- a day\n"})
+	if to, err := Restore(dir, "journals_2026_12_01.1.md", ""); err == nil || !strings.Contains(err.Error(), "--as") {
+		t.Fatalf("restored to %q %v", to, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "journals", "2026_12_01.1.md")); err == nil {
+		t.Fatal("moved anyway")
+	}
+	if to, err := Restore(dir, "journals_2026_12_01.1.md", "Old day"); err != nil || to != "pages/Old day.md" {
+		t.Fatalf("--as: %q %v", to, err)
+	}
+
+	var said []string
+	warn := Warn
+	Warn = func(msg string) { said = append(said, msg) }
+	defer func() { Warn = warn }()
+	os.MkdirAll(filepath.Join(dir, "journals"), 0o755)
+	os.WriteFile(filepath.Join(dir, "journals", "notes.md"), []byte("- odd\n"), 0o644)
+	g, err := LoadGraph(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.ByLower["a"] == nil || len(said) != 1 || !strings.Contains(said[0], "journals/notes.md") {
+		t.Fatalf("said %q", said)
+	}
+}

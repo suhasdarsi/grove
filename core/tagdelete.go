@@ -370,6 +370,12 @@ func untagDoc(doc *Document, tag string, fields bool, defs Defs, f *DeleteFile) 
 						continue
 					}
 					if v, k := RemoveTagText(kv[1], tag); k > 0 {
+						if strings.TrimSpace(v) == "" {
+							// A value that was only the tag is empty: the property
+							// stays, written "key:: " (the space is the parser's: a
+							// "key::" line is no property).
+							v = ""
+						}
 						n += k
 						ops = append(ops, Op{Op: "set_property", At: doc.PathOf(b), Offset: i, Content: kv[0] + ":: " + v}) // only the tag goes: the value's other spaces stay
 					}

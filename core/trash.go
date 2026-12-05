@@ -151,12 +151,15 @@ func Restore(dir, file, as string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("%s is not a recycled page", file)
 	}
+	cfg, _ := ReadConfig(dir)
 	if as = strings.TrimSpace(as); as != "" {
 		if strings.ContainsAny(as, "[]") {
 			return "", fmt.Errorf("a page name cannot hold [[ or ]]")
 		}
-		cfg, _ := ReadConfig(dir)
 		from = PageFileFor(as, cfg.Format())
+	}
+	if err := LoadsAs(from, cfg.Format()); err != nil { // as the loader reads it, or it would be lost to Grove
+		return "", fmt.Errorf("%v; nothing restored. Restore it under a page name with --as <page name>", err)
 	}
 	for _, rel := range []string{file, from} {
 		if err := within(dir, rel); err != nil {

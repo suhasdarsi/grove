@@ -125,6 +125,7 @@ var commandFlags = map[string][]string{
 	"migrate-tags":  {"--apply"},
 	"tag-delete":    {"--dry-run", "--remove-fields"},
 	"rename-option": {"--definition-only"},
+	"restore":       {"--as"},
 }
 
 func checkFlags(cmd string, args []string) ([]string, error) {

@@ -168,9 +168,10 @@ func (a *app) removed(p *pageState) {
 func (a *app) replaceDoc(p *pageState, doc *core.Document) {
 	mine := a.editing != nil && p.doc != nil && p.doc.PathOf(a.editing) != nil // a page just found has none
 	focus, caret, zoom := a.pathIn(p, a.editing), a.caret, a.pathIn(p, a.zoom)
-	var was string
+	var was, id string
+	ahead := -1
 	if mine {
-		was = a.editing.Content
+		was, id, ahead = a.editing.Content, property(a.editing, "id"), blocksBefore(p.doc, a.editing)
 	}
 	inZoom := a.zoom != nil && zoom != nil
 	if mine {
@@ -181,14 +182,54 @@ func (a *app) replaceDoc(p *pageState, doc *core.Document) {
 		a.zoom = p.doc.At(zoom)
 	}
 	switch {
-	case mine: // the same block only if the block at its place reads as it did
-		if b := p.doc.At(focus); b != nil && b.Content == was {
+	case mine: // the same block, or none: never another in its place
+		if b := sameBlock(p.doc, focus, was, id, ahead); b != nil {
 			a.edit(b, caret)
 		} else {
 			a.stopEditing()
 		}
 	case a.editing != nil: // on another page: the same block, its input given the keys again
 		a.refocusEditor()
+	}
+}
+
+// sameBlock is the block of the new doc that is the one edited: by its
+// id:: when it has one; else the block at its path, reading as it did,
+// with as many blocks before it in the page as it had (so an equal
+// sibling moved into its place is not it). nil when none is surely it.
+func sameBlock(doc *core.Document, path []int, content, id string, ahead int) *core.Block {
+	if id != "" {
+		var found *core.Block
+		walkDoc(doc.Blocks, func(b *core.Block) {
+			if found == nil && property(b, "id") == id {
+				found = b
+			}
+		})
+		return found
+	}
+	b := doc.At(path)
+	if b == nil || b.Content != content || blocksBefore(doc, b) != ahead {
+		return nil
+	}
+	return b
+}
+
+// blocksBefore counts the blocks before b in the page, in reading order.
+func blocksBefore(doc *core.Document, b *core.Block) int {
+	n, at := 0, -1
+	walkDoc(doc.Blocks, func(x *core.Block) {
+		if x == b {
+			at = n
+		}
+		n++
+	})
+	return at
+}
+
+func walkDoc(bs []*core.Block, visit func(*core.Block)) {
+	for _, b := range bs {
+		visit(b)
+		walkDoc(b.Children, visit)
 	}
 }
 

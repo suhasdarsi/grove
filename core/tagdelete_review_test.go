@@ -186,3 +186,53 @@ func TestPageTagsPreviewSkipsAPageItCannotKeep(t *testing.T) {
 		t.Fatalf("%+v", plan)
 	}
 }
+
+// R3.3: a page header's tags are the page's, whatever its properties
+// say; of two template markers on a block the first counts, for the
+// definition lookup and the index alike.
+func TestTheTemplateRuleIsOneRule(t *testing.T) {
+	dir := deleteGraph(t, map[string]string{
+		"pages/Post.md": statusDef,
+		"pages/A.md":    "supertag-template:: true\n\n#Post\n\n- ordinary body\n",
+		"pages/Keep.md": "- Supertag fields\n  supertag-template:: false\n  supertag-template:: true\n\t- Label: #Keep\n",
+	})
+	g, _ := LoadGraph(dir)
+	if got := g.Tagged("Post"); len(got) != 1 || got[0].Kind != "page" || got[0].File != "pages/A.md" {
+		t.Fatalf("tagged %+v", got)
+	}
+	posts := 0
+	for _, info := range g.Tags() {
+		if info.Name == "Post" {
+			posts = info.Pages
+		}
+	}
+	if posts != 1 {
+		t.Fatalf("tags: %d pages", posts)
+	}
+	if def := TemplateBlock(ParseBytes([]byte(fileAt(t, dir, "pages/Keep.md")))); def != nil {
+		t.Fatal("a false first marker read as a definition")
+	}
+	if got := g.Tagged("Keep"); len(got) != 1 {
+		t.Fatalf("Keep %+v", got)
+	}
+	plan, err := DeleteTag(dir, "Keep", false, true, when)
+	if err != nil || plan.Blocks != 1 {
+		t.Fatalf("%+v %v", plan, err)
+	}
+}
+
+// R2.8: a value that was only the tag (spaces and all) is left empty:
+// the property stays as "label:: ".
+func TestDeleteTagLeavesAnEmptyValue(t *testing.T) {
+	dir := deleteGraph(t, map[string]string{"pages/A.md": "- A\n  label:: #Post   \n  next:: kept\n"})
+	if _, err := DeleteTag(dir, "Post", false, false, when); err != nil {
+		t.Fatal(err)
+	}
+	if got := fileAt(t, dir, "pages/A.md"); got != "- A\n  label:: \n  next:: kept\n" {
+		t.Fatalf("%q", got)
+	}
+	doc := ParseBytes([]byte(fileAt(t, dir, "pages/A.md")))
+	if p := doc.Blocks[0].Properties; len(p) != 2 || p[0] != [2]string{"label", ""} {
+		t.Fatalf("%q", p)
+	}
+}

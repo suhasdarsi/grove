@@ -33,6 +33,28 @@ type Graph struct {
 	Clashes map[string][]*Page
 }
 
+// Warn says something the reader should know but that does not stop the
+// work: on standard error, unless a test or the app sets it.
+var Warn = func(msg string) { fmt.Fprintln(os.Stderr, "grove:", msg) }
+
+// LoadsAs is whether the loader takes the file at rel (relative to the
+// graph) as a page: any .md in pages/; in journals/, only a day's
+// YYYY_MM_DD.md. format names the day.
+func LoadsAs(rel, format string) error {
+	sub, base, _ := strings.Cut(rel, "/")
+	switch {
+	case !strings.HasSuffix(base, ".md") || strings.Contains(base, "/") || strings.HasPrefix(base, "."):
+		return fmt.Errorf("%s is not a page file Grove reads", rel)
+	case sub == "journals":
+		if _, _, err := journalFromFilename(base, format); err != nil {
+			return fmt.Errorf("%s is not a journal file Grove reads (a day's file is named YYYY_MM_DD.md)", rel)
+		}
+	case sub != "pages":
+		return fmt.Errorf("%s is not in pages/ or journals/", rel)
+	}
+	return nil
+}
+
 // Unambiguous is nil when name names at most one file; otherwise an
 // error listing them (days by their dates), so nothing is done to the
 // wrong one.
@@ -123,8 +145,9 @@ func LoadGraph(dir string) (*Graph, error) {
 		p := &Page{File: j.sub + "/" + j.name, HasFile: true, Top: top}
 		if j.journal {
 			date, name, err := journalFromFilename(j.name, g.Format)
-			if err != nil {
-				return nil, fmt.Errorf("%s/%s: %w", j.sub, j.name, err)
+			if err != nil { // one oddly named file is not the graph's failure: left out, and said
+				Warn(fmt.Sprintf("%s/%s is left out: %v (a journal's file is named YYYY_MM_DD.md)", j.sub, j.name, err))
+				continue
 			}
 			p.Journal = true
 			p.Date = date
