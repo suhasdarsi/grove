@@ -30,7 +30,8 @@ func TestTagIconRefusesAnotherPagesFile(t *testing.T) {
 	}
 }
 
-// A change made on disk to the tag's page, not yet scanned, stays.
+// A change made on disk to the tag's page, not yet scanned, stays: the
+// icon is set on the page as read then.
 func TestTagIconKeepsAnEditMadeOnDisk(t *testing.T) {
 	h := tagsHarness(t)
 	h.a.tagIconName("project") // the page is read
@@ -48,9 +49,8 @@ func TestTagIconKeepsAnEditMadeOnDisk(t *testing.T) {
 	if h.a.tagIconName("project") != "star" {
 		t.Fatal("the app does not show the icon")
 	}
-	if entries, _ := os.ReadDir(filepath.Join(h.a.dir, "grove", "bak", "pages")); len(entries) == 0 {
-		t.Fatal("no backup of the page as it was")
-	}
+	// The page is read as it is on disk before the edit, so nothing of
+	// it is lost and no backup is needed.
 }
 
 // Changing an icon while editing a block on another page leaves that

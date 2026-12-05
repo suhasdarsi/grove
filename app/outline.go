@@ -549,7 +549,13 @@ func (a *app) show(to place) {
 
 // open opens p's file, to save it and watch it, unless it is open. A
 // file that changed since launch is read again.
-func (a *app) open(p *pageState) error {
+func (a *app) open(p *pageState) error { return a.openStoreOf(p, true) }
+
+// openQuiet is open for a page that is not shown or edited: what the
+// view keeps for other pages' blocks (the one being edited) stays.
+func (a *app) openQuiet(p *pageState) error { return a.openStoreOf(p, false) }
+
+func (a *app) openStoreOf(p *pageState, forgetView bool) error {
 	if p.st != nil {
 		return nil
 	}
@@ -563,7 +569,11 @@ func (a *app) open(p *pageState) error {
 	st.keep = func(data []byte) (string, error) { return backup(a.dir, rel, data, time.Now()) }
 	if p.exists && st.stamp != p.stamp && !p.dirty {
 		p.doc = core.ParseBytes(data)
-		a.forget()
+		if forgetView {
+			a.forget()
+		}
+		a.forgetDefs()
+		a.version++
 		a.g.reindex(p)
 	}
 	if p.dirty && st.stamp != p.stamp && len(data) > 0 {

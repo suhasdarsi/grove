@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -62,83 +61,59 @@ func (a *app) tagIcon(c *ui.Context, tag string, size float32, ink ui.Color) ui.
 	return ui.Icon(c, s).Size(size, size).Shrink(0).TextColor(ink)
 }
 
-// setTagIcon names tag's icon on its page ("" for none). Only the icon's
-// line changes (core.SetTagIcon), and the page is the tag's own, never a
-// file another page owns. A page the app holds (shown, edited, new and
-// not saved, or in undo's history), or one with no page yet, takes it
-// as an ordinary edit: one undo step, saved as any edit is. Only a page
-// the app has no other hold on gets it written to its file directly
-// (after a backup, and only over the bytes read). Neither moves the
-// current page, the caret or the block being edited.
+// setTagIcon names tag's icon on its page ("" for none). Only icon lines
+// change (core.SetTagIcon normalises them), and the page is the tag's
+// own, never a file another page owns. It is an ordinary edit of the
+// page's document: one undo step on that page, saved by its writer. A
+// page not open yet is first opened as showing it would (its file read
+// and watched), but not shown; one with no file is made. The current
+// page, the caret and the block being edited stay as they are.
 func (a *app) setTagIcon(tag, name string) {
 	if err := a.writeTagIcon(tag, name); err != nil {
 		a.notice = "Icon not changed: " + err.Error()
 	}
 }
 
+// tagIconHook runs after an icon change: tests change the file there.
+var tagIconHook func()
+
 func (a *app) writeTagIcon(tag, name string) error {
-	tag = a.g.supertagName(tag)
-	p := a.g.find(tag)
-	rel, err := a.tagPageFile(tag, p)
-	if err != nil {
-		return err
-	}
-	if p == nil || !p.exists {
-		if _, err := os.Lstat(filepath.Join(a.dir, filepath.FromSlash(rel))); err == nil {
-			return fmt.Errorf("%s appeared on disk and is not read yet; try again in a moment", rel)
-		}
-		if p == nil {
-			p = a.g.page(tag)
-		}
-		return a.editTagPage(p, name)
-	}
-	if a.holds(p) {
-		return a.editTagPage(p, name)
-	}
-	return a.writeTagPage(p, name)
-}
-
-// holds is whether the app holds p beyond its index: shown, edited, with
-// unsaved edits or a store, or in undo's history.
-func (a *app) holds(p *pageState) bool {
-	if p.unsaved() || p.st != nil || a.visible(p) || a.editing != nil && p.doc.PathOf(a.editing) != nil {
-		return true
-	}
-	for _, list := range [][]snapshot{a.undo, a.redo} {
-		for _, s := range list {
-			if s.p == p {
-				return true
-			}
-		}
-	}
-	for _, e := range a.pane {
-		if e.p == p {
-			return true
-		}
-	}
-	return false
-}
-
-// editTagPage sets the icon in p's document, in place (the blocks, and
-// so the one being edited, stay the same blocks), as one undo step on p.
-// A new page's empty first block makes way for the definition, as for a
-// new field (appendSupertagRoot), unless it is being edited.
-func (a *app) editTagPage(p *pageState, name string) error {
 	if name != "" && !core.ValidIconName(name) {
 		return fmt.Errorf("not an icon name: %q", name)
 	}
-	if core.TagIcon(p.doc) == name && (name == "" || core.TemplateBlock(p.doc) != nil) {
-		return nil
+	tag = a.g.supertagName(tag)
+	p := a.g.find(tag)
+	if _, err := a.tagPageFile(tag, p); err != nil {
+		return err
 	}
+	if p == nil {
+		p = a.g.page(tag)
+	}
+	if p.exists {
+		if err := a.openQuiet(p); err != nil {
+			return err
+		}
+	}
+	err := a.editTagPage(p, name)
+	if tagIconHook != nil {
+		tagIconHook()
+	}
+	return err
+}
+
+// editTagPage sets the icon in p's document, in place (the blocks, and
+// so one being edited, stay the same blocks), as one undo step on p. A
+// new page's empty first block makes way for the definition, as for a
+// new field (appendSupertagRoot), unless it is being edited.
+func (a *app) editTagPage(p *pageState, name string) error {
 	before := p.doc.Clone()
-	if bs := p.doc.Blocks; !p.exists && len(bs) == 1 && bs[0] != a.editing && !bs[0].Pre && bs[0].Content == "" && len(bs[0].Properties) == 0 && len(bs[0].Children) == 0 {
+	if bs := p.doc.Blocks; name != "" && !p.exists && len(bs) == 1 && bs[0] != a.editing && !bs[0].Pre && bs[0].Content == "" && len(bs[0].Properties) == 0 && len(bs[0].Children) == 0 {
 		if err := core.ApplyOps(p.doc, []core.Op{{Op: "delete", At: []int{0}}}); err != nil {
 			return err
 		}
 	}
-	changed, err := core.SetTagIcon(p.doc, name)
+	changed, err := core.SetTagIcon(p.doc, name) // the name is valid: it fails before changing anything
 	if err != nil || !changed {
-		a.setDoc(p, before)
 		return err
 	}
 	a.typing = false // a step of its own: typing after it is another
@@ -152,46 +127,28 @@ func (a *app) editTagPage(p *pageState, name string) error {
 	return nil
 }
 
-// writeTagPage writes the icon to p's file, which the app holds nothing
-// of but its index, and takes the file in as a scan would.
-func (a *app) writeTagPage(p *pageState, name string) error {
-	path := filepath.Join(a.dir, filepath.FromSlash(p.rel))
-	old, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	doc := core.ParseBytes(old)
-	if changed, err := core.SetTagIcon(doc, name); err != nil || !changed {
-		return err
-	}
-	data := core.Serialize(doc)
-	if _, err := core.WriteBacked(a.dir, p.rel, old, true, data, a.clock()); err != nil {
-		if errors.Is(err, core.ErrChanged) {
-			return fmt.Errorf("%s changed while Grove was writing it; nothing written, try again", p.rel)
-		}
-		return err
-	}
-	p.stamp, _ = stampOf(path)
-	a.reload(p, data, a.clock())
-	return nil
-}
-
 // tagPageFile is the file of tag's own page: its file when it has one,
-// else the one its name gives, unless that is another page's.
+// else the one its name gives. Refused: a name whose file is another
+// page's, and any file in the folder the scanner reads as the tag's page
+// that is not the one indexed (another spelling, or not scanned yet).
 func (a *app) tagPageFile(tag string, p *pageState) (string, error) {
-	if p != nil && p.exists {
-		return p.rel, nil
-	}
 	rel := core.PageFileFor(tag, a.g.dateFmt)
+	if p != nil && p.exists {
+		rel = p.rel
+	}
 	for _, q := range a.g.byName {
 		if q != p && q.exists && strings.EqualFold(q.rel, rel) {
 			return "", fmt.Errorf("%s is the page %q, not #%s's page", rel, q.name, tag)
 		}
 	}
-	if _, err := os.Lstat(filepath.Join(a.dir, filepath.FromSlash(rel))); err == nil {
-		dir, file := filepath.Split(filepath.FromSlash(rel))
-		if !strings.EqualFold(displayName(filepath.Base(dir), file, a.g.dateFmt), tag) {
-			return "", fmt.Errorf("%s is not #%s's page", rel, tag)
+	for _, f := range listPages(a.dir, a.g.dateFmt) {
+		if strings.EqualFold(f.name, tag) && (p == nil || !p.exists || f.rel != p.rel) {
+			return "", fmt.Errorf("%s is #%s's page too and is not read yet; try again in a moment", f.rel, tag)
+		}
+	}
+	if p == nil || !p.exists {
+		if _, err := os.Lstat(filepath.Join(a.dir, filepath.FromSlash(rel))); err == nil {
+			return "", fmt.Errorf("%s is there but is not #%s's page as read", rel, tag)
 		}
 	}
 	return rel, nil

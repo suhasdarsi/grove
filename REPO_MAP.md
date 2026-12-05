@@ -1,4 +1,4 @@
-<!-- commit: 3466068 -->
+<!-- commit: 6ca3c2e -->
 # grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -27,7 +27,7 @@
   - `outline.go` — app state, places/navigation, `flatten` (rows, carried and query projections), keys.
   - `view.go`, `header.go`, `window.go`, `pane.go` — note, header/menu, sidebar (Journals, Favorites, Notes: All pages/Untagged, a Tags heading (opens the Supertags directory), every tag with its count), right sidebar.
   - `page_list.go` — All pages / Untagged: a list of pages in the note's place (`place.pages`).
-  - `tag_icon.go` — tag icons (`tagIcon`, # when none or unknown) and the icon picker overlay; opened from the sidebar's tag menu and the icon by a tag's title.
+  - `tag_icon.go` — tag icons (`tagIcon`, # when none or unknown) and the icon picker overlay; opened from the sidebar's tag menu and the icon by a tag's title. Icon change = ordinary edit of the tag page (`openQuiet` loads it unshown).
   - `supertag_cards.go` — a tag's view as cards (List/Cards switch, `tableView.Cards`): a virtualized list of grid rows and group headings (`cardLines`), read-only cards.
   - `supertag*.go` — supertags: fields, directory, results table, definition (type menu, options editor, option rename), live queries (`#tag | Field = value | sort F [desc] | group F`). `supertag_view.go` — `arrange`/`arrangement` (sort, group, lines; cached until an edit), sort headings (Title/Page columns are `:title`/`:page`), group control; the table's view in settings `TagViews`, keyed by notes folder + tag (`tagViewKey`). `page_tags.go` — a page's tags and fields under its title. `migrate_view.go` — Settings › Library › Page tags (preview, convert).
   - `daily.go`, `daily_outline.go` — Today carries open tasks due (or captured) today from other pages under `[[Action Item]]`, as projected rows; only that parent block is written.
@@ -39,7 +39,7 @@
   - `store.go` (writer goroutine per page, backups to `grove/bak`), `watch.go` (`scanGraph` off the UI thread).
   - Tests: `health_test.go` (leaks, heap, data loss), `speed_test.go` (alloc budgets), `bench_suite_test.go` (`BenchmarkSuite`, 1k/10k/100k blocks), `bench_table_test.go` (`BenchmarkResultsTable`: table and cards, 1k/10k/100k), `readme_shots_test.go` (README screenshots from `docs/demo`).
 - `e2e/` — real-window tests. `verify/` — black-box CLI checks (reviewer-owned).
-- `docs/daily-actions.md` — user doc for carried tasks in Today. `docs/demo/` — small demo graph; `docs/screenshots/` — README shots rendered from it.
+- `docs/daily-actions.md` — carried tasks doc. `docs/demo/` — small demo graph; `docs/screenshots/` — README shots rendered from it.
 
 ## Entry points & data flow
 - `app/main.go` starts the UI; graph folder chosen on first launch (`GROVE_GRAPH` overrides).
@@ -52,7 +52,7 @@
 - Tests use a temp `GROVE_GRAPH` and temp `HOME`; never a real notes folder. With a temp `HOME`, keep `GOMODCACHE`/`GOCACHE` pointed at the real ones or Go refetches the toolchain.
 - Theme/type are package state set by `useType(a.prefs)` each frame; tests reset with `useType(settings{})`. Headless `Wheel` carries no modifiers: call `zoomWheel` directly.
 - Carried tasks are off in tests unless `dailyHarness` (or `startDailyFeature`) turns them on.
-- Typing benchmarks alternate x and Backspace (`typeOrErase`) so the text length does not grow with b.N. Headless frame times include MyGo's CPU rasterizer (a goroutine team), which the GPU window does not pay.
+- Typing benchmarks alternate x and Backspace (`typeOrErase`). Headless frame times include MyGo's CPU rasterizer (a goroutine team), which the GPU window does not pay.
 - `GROVE_TIMING=1` prints first-frame times and, every 100 frames, p50/p95/max frame time to stderr; `TestTypingFrames2000` (e2e) reads them.
 - Undo keeps at most `maxUndo` whole-page snapshots, fewer on huge pages (`undoBlocks`). Per-block view maps are pruned by `pruneBlockMaps`; each page memoizes its texts' supertag names (`walkTags`, read by `scanTags` in tagscan.go, held equal to `tokenize` by a randomized test).
 - A `Name: value` line is a field only where a tag on its block/page defines it. Tag chips use NBSP (`nbsp`), so texts in tests read `#two\u00a0words`.
