@@ -158,3 +158,92 @@ func TestRenderFieldRename(t *testing.T) {
 		renderTo(t, h, "field-rename"+pick(dark, "-dark", "-light")+".png")
 	}
 }
+
+// "Only here" renames only from the bytes it counted: a definition
+// changed on disk after the count (not yet read back by the app) is not
+// written over, and nothing is renamed; a clean one is renamed and saved
+// at once, with no conflict backup (the reviewer's two cases). The same
+// holds when no note has the field and nothing asks.
+func TestOnlyHereNeverWritesOverAChangedDefinition(t *testing.T) {
+	h := fieldRenameGraph(t)
+	h.renameField("Status", "Stage")
+	path := filepath.Join(h.a.dir, "pages", "Blog Post.md")
+	outside := strings.Replace(h.fileOf("pages/Blog Post.md"), "- Status: Draft", "- Status: Published", 1) + "- Outside edit\n"
+	os.WriteFile(path, []byte(outside), 0o644)
+	h.click("Only here")
+	notice := h.a.notice // before the watcher reads the outside edit back
+	h.flushAll()
+	if h.fileOf("pages/Blog Post.md") != outside {
+		t.Fatalf("written over: %q", h.fileOf("pages/Blog Post.md"))
+	}
+	if !strings.Contains(notice, "Not renamed: 1 file changed since it was counted; nothing was written, count again. Not written: pages/Blog Post.md (it changed since it was counted).") {
+		t.Fatalf("notice %q", notice)
+	}
+
+	h = fieldRenameGraph(t)
+	h.renameField("Status", "Stage")
+	h.click("Only here")
+	h.tt.Frame()
+	if !strings.Contains(h.fileOf("pages/Blog Post.md"), "\t- Stage: Draft\n") { // saved at once
+		t.Fatalf("%q", h.fileOf("pages/Blog Post.md"))
+	}
+	if baks, _ := filepath.Glob(filepath.Join(h.a.dir, "grove", "bak", "pages", "Blog Post", "*")); len(baks) != 0 {
+		t.Fatalf("a conflict backup: %v", baks)
+	}
+
+	// The disk holds an edit the app has not read back: the count saw it,
+	// the page the app would write from lacks it. Refused (the path a
+	// rename no note uses takes, straight to the definition).
+	h = fieldRenameGraph(t)
+	path = filepath.Join(h.a.dir, "pages", "Blog Post.md")
+	os.WriteFile(path, []byte(typedBlogDef+"- Outside edit\n"), 0o644)
+	plan, _ := core.PlanFieldRename(h.a.dir, "Blog Post", "Words", "Length") // counted with the outside edit; the app holds the older page
+	h.a.renameFieldHere(h.a.g.find("Blog Post"), plan)
+	notice = h.a.notice
+	h.flushAll()
+	if got := h.fileOf("pages/Blog Post.md"); got != typedBlogDef+"- Outside edit\n" || !strings.Contains(notice, "changed since it was counted") {
+		t.Fatalf("%q %q", got, notice)
+	}
+}
+
+// Undoing "Only here" brings the saved sort and group back with the
+// field's old name (the reviewer's nit).
+func TestUndoingOnlyHereKeepsTheSavedView(t *testing.T) {
+	h := fieldRenameGraph(t)
+	h.renameField("Status", "Stage")
+	h.click("Only here")
+	h.tt.Frame()
+	h.flushAll()
+	h.a.undoStep()
+	h.tt.Frame()
+	h.flushAll()
+	if v := h.a.tagView("Blog Post"); v.Sort != "Status" || v.Group != "Status" {
+		t.Fatalf("after undo %+v", v)
+	}
+	h.a.redoStep()
+	h.tt.Frame()
+	if v := h.a.tagView("Blog Post"); v.Sort != "Stage" || v.Group != "Stage" {
+		t.Fatalf("after redo %+v", v)
+	}
+}
+
+// The confirmation lists queries it leaves as written, with their pages;
+// a field's new name a query could not hold is refused, here and when a
+// field is added.
+func TestFieldRenameSaysWhatItLeavesAndRefusesQueryBreakingNames(t *testing.T) {
+	h := fieldRenameGraph(t)
+	os.WriteFile(filepath.Join(h.a.dir, "pages", "Drafts.md"), []byte("- #[[Blog Post]] | Status = \"unfinished\n"), 0o644)
+	h.renameField("Status", "Stage")
+	h.shown("Not updated: 1 live query mentioning Status that is not a valid one-line query, on Drafts.")
+	h.key(0, ui.KeyEscape)
+	h.tt.Frame()
+	def := h.fileOf("pages/Blog Post.md")
+	h.renameField("Status", "Stage = phase")
+	if !strings.Contains(h.a.notice, `"Stage = phase" has a =, | or ": a live query could not name it. Nothing was changed.`) || h.fileOf("pages/Blog Post.md") != def {
+		t.Fatalf("notice %q", h.a.notice)
+	}
+	h.a.addSupertagField(h.a.g.find("Blog Post"), `Say "x"`)
+	if !strings.Contains(h.a.notice, "Could not add the field") {
+		t.Fatalf("notice %q", h.a.notice)
+	}
+}

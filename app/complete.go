@@ -45,13 +45,11 @@ func inCode(r []rune, caret int) (ls int, code bool) {
 	for ls > 0 && r[ls-1] != '\n' {
 		ls--
 	}
-	fences := 0
+	var fence core.Fence
 	for _, line := range strings.Split(string(r[:ls]), "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "```") {
-			fences++
-		}
+		fence.Line(line)
 	}
-	return ls, fences%2 == 1 || strings.Count(string(r[ls:caret]), "`")%2 == 1
+	return ls, fence.In() || strings.Count(string(r[ls:caret]), "`")%2 == 1
 }
 
 // completionAt finds what is being typed at caret: inside an open [[ or

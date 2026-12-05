@@ -123,7 +123,7 @@ func TestChangingOneLineChangesOnlyIt(t *testing.T) {
 		items := blockLines(b)
 		j := rng.Intn(len(items))
 		it := items[j]
-		if isFence(it.text) || it.kind == 'c' && j > 0 && it.text == "" {
+		if IsFenceLine(it.text) || it.kind == 'c' && j > 0 && it.text == "" {
 			continue // the fence state or a blank line: not one line's change
 		}
 		var op Op

@@ -6,14 +6,10 @@ import "strings"
 // file's text, leaving everything else — including code spans, fenced code,
 // and plain prose that merely mentions the name — untouched.
 func rewriteText(text, oldName, newName string) string {
-	inFence := false
+	var fence Fence
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
-		if strings.HasPrefix(strings.TrimSpace(line), "```") {
-			inFence = !inFence
-			continue
-		}
-		if inFence {
+		if fence.Line(line) || fence.In() {
 			continue
 		}
 		lines[i] = rewriteLine(line, oldName, newName)

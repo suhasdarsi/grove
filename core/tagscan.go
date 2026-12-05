@@ -31,33 +31,19 @@ func ScanTagsAt(s string, visit func(name string, start, end int)) {
 			break
 		}
 	}
-	fence := false
+	var fence Fence
 	for i <= len(r) {
 		end := i
 		for end < len(r) && r[end] != '\n' {
 			end++
 		}
-		isFence := fenceLine(r[i:end])
 		switch {
-		case isFence || fence:
-			if isFence {
-				fence = !fence
-			}
+		case fence.LineRunes(r[i:end]) || fence.In():
 		default:
 			scanTagRange(r, i, end, visit)
 		}
 		i = end + 1
 	}
-}
-
-// fenceLine reports whether the line, past its leading spaces and tabs,
-// starts ```.
-func fenceLine(line []rune) bool {
-	k := 0
-	for k < len(line) && (line[k] == ' ' || line[k] == '\t') {
-		k++
-	}
-	return len(line)-k >= 3 && line[k] == '`' && line[k+1] == '`' && line[k+2] == '`'
 }
 
 func runesAt(r []rune, i, to int, p string) bool {

@@ -1,4 +1,4 @@
-<!-- commit: 0ff69dc -->
+<!-- commit: 9d6d3a0 -->
 # grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -17,11 +17,11 @@
 ## Layout
 - `core/` — outline engine: parse, serialize, ops, graph index, search, undo clone. No UI imports.
   - `home.go` — the graph's `grove/` folder: `BackupDir` (grove/bak), `RecycleDir` (grove/.recycle), `grove/config.json` (`ReadConfig`/`UpdateConfig`), `CarryLogseq` (moves `logseq/` across once). Two files for one name: writes refused (`Graph.Unambiguous`). `journal.go`: `PageName`/`FileName`, exact inverses.
-  - `atomic.go` — `WriteFileAtomic` (through symlinks); `ReplaceFile` (else `ErrChanged`) and `WriteBacked` (backup, then ReplaceFile): every CLI/migration write goes through these. `tagscan.go` — `ScanTags`, the one tag reader for app and CLI.
-  - `supertag.go` — supertag model (app and CLI): `IsTemplate` (nothing under a definition is a use), fields, tag lines, a page's header, `Defs`, transactional header edits, `HiddenProperty`. `fieldtype.go` — field types from the definition's `type:`/`options:` lines: `Fit`, `Refusal`, `MatchValue`, sort `Key`; `fieldtype_edit.go` — `SetFieldType`/`SetFieldOptions`, `SetBlockField`, `RenameOption` (backed up; rolls back on a partial stop); `fieldrename.go` — `PlanFieldRename`/`ApplyFieldRename` (notes' lines + live queries; same safety). `tagdelete.go` — `DeleteTag` (plan + checks; dry = the plan), `ApplyTagDeletion(plan)` (skips files changed since). `trash.go` — recycle (a clash: grove/.recycle/N/, same name), `ListRecycled`, `Restore` (exact or `--as`; never overwrites), `Purge` (only inside .recycle). `tagindex.go` — graph-wide tags/tagged, `BlockField`. `migrate.go` — `PlanPageTags`/`ApplyPageTags(plan)` (only pages whose sha256 still matches).
-  - `tagicon.go`, `tagcolor.go` — `supertag-icon::`/`-color::` lines on the definition (hidden, only that line changes); `DefaultTagColor` hashes the name.
+  - `atomic.go` — `WriteFileAtomic` (through symlinks); `ReplaceFile` (else `ErrChanged`) and `WriteBacked` (backup, then ReplaceFile): every CLI/migration write goes through these. `tagscan.go` — `ScanTags`, the one tag reader; `fence.go` — `Fence` (``` and ~~~), the one fence reader; `query.go` — `ParseQuery`, the one live-query reader.
+  - `supertag.go` — supertag model (app and CLI): `IsTemplate` (nothing under a definition is a use), fields, tag lines, a page's header, `Defs`, transactional header edits, `HiddenProperty`. `fieldtype.go` — field types (`type:`/`options:` lines): `Fit`, `Refusal`, `MatchValue`, sort `Key`; `fieldtype_edit.go` — `SetFieldType`/`SetFieldOptions`, `SetBlockField`, `RenameOption` (backed up; rolls back on a partial stop); `fieldrename.go` — `PlanFieldRename`/`ApplyFieldRename` (notes' lines + valid queries; exact plan). `tagdelete.go` — `DeleteTag` (plan + checks; dry = the plan), `ApplyTagDeletion(plan)` (skips files changed since). `trash.go` — recycle (a clash: grove/.recycle/N/, same name), `ListRecycled`, `Restore` (exact or `--as`; never overwrites), `Purge` (only inside .recycle). `tagindex.go` — tags/tagged, `BlockField`. `migrate.go` — `PlanPageTags`/`ApplyPageTags(plan)` (sha256-checked).
+  - `tagicon.go`, `tagcolor.go` — `supertag-icon::`/`-color::` lines on the definition (hidden, only that line changes); default colour: hashed name.
 - `reicon/` — curated tag icons (`icons.txt`); `gen.py` regenerates.
-- `core/update/` — in-app updates: release check, download, install.
+- `core/update/` — in-app updates.
 - `cli/` — the grove command (JSON over core; contract in SPEC.md); `guide.md` is its help and Claude Code's skill. `supertags.go`: tags, tagged, tag/untag, set, migrate-tags, tag-icon, tag-color, tag-delete; `manage.go`: rename-option, rename-field, recycled, restore, purge, favorites. `cmd/grove/` runs it; so does the app binary as `Grove cli …`.
 - `app/` — MyGo UI. Views are functions of state; edits go through core ops.
   - `outline.go` — app state, places/navigation, `flatten` (rows, carried and query projections), keys.

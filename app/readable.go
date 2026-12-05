@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"grove/core"
 )
 
 // readable is a note's text as a reader reads it, for a card's title and
@@ -71,20 +73,18 @@ func readText(s string, max int, drop string, resolve, name func(string) string)
 	if r.name == nil {
 		r.name = func(s string) string { return s }
 	}
-	fence := false
+	var fence core.Fence
 	for first := true; ; first = false {
 		line, rest, more := strings.Cut(s, "\n")
 		if r.full() || r.spent() || r.scanned >= r.scanMax {
 			r.stop(s)
 			break
 		}
-		if strings.HasPrefix(strings.TrimLeft(line, " \t"), "```") {
-			fence = !fence
-		} else {
+		if !fence.Line(line) {
 			if !first {
 				r.space()
 			}
-			r.line(line, fence)
+			r.line(line, fence.In())
 		}
 		if !more {
 			break

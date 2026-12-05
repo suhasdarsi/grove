@@ -346,11 +346,12 @@ type app struct {
 	menuSync     func(*app) // brings the menu bar's items up to date; nil in tests
 	calOpen      bool
 	calAt        ui.Rect
-	calPick      *datePick               // the calendar chooses a date field's value, not a day to open
-	optionRename *optionRename           // a renamed option notes use: its definition asks whether they follow
-	fieldRename  *fieldRename            // a renamed field notes have: its definition asks whether they follow
-	defsSeen     map[string][]core.Field // tagDefs this frame, by tag as asked
-	edits        int                     // counts every edit: arranged results are kept until the next
+	calPick      *datePick                    // the calendar chooses a date field's value, not a day to open
+	optionRename *optionRename                // a renamed option notes use: its definition asks whether they follow
+	fieldRename  *fieldRename                 // a renamed field notes have: its definition asks whether they follow
+	fieldRenames map[string]map[string]string // by tag view key: field names renamed this session, each to the other, so saved views follow an undo
+	defsSeen     map[string][]core.Field      // tagDefs this frame, by tag as asked
+	edits        int                          // counts every edit: arranged results are kept until the next
 	arranged     map[arrangeKey]*arrangement
 	dateWs       map[string]float32 // dateColumnW by journal format and type
 	titleAt      ui.Rect            // a day page's title, last frame: the calendar keeps off it

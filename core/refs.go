@@ -11,13 +11,9 @@ import (
 // ((uuid)). Page references keep their first-seen original casing; callers
 // that need case-insensitive sets build that themselves.
 func scanText(text string, onPageRef func(string), onBlockRef func(string)) {
-	inFence := false
+	var fence Fence
 	for _, line := range strings.Split(text, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "```") {
-			inFence = !inFence
-			continue
-		}
-		if inFence {
+		if fence.Line(line) || fence.In() {
 			continue
 		}
 		scanLine(line, onPageRef, onBlockRef)

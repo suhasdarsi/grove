@@ -26,7 +26,7 @@ type Block struct {
 	edited bool
 	// openFence marks a block whose lines as read leave a code fence
 	// open: a deeper bullet after them reads as its text, not a child.
-	openFence bool
+	openFence Fence
 
 	Properties [][2]string
 	Marker     *string

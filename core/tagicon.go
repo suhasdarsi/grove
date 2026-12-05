@@ -124,7 +124,8 @@ func setTemplateProp(doc *Document, key, name string) bool {
 	if !b.Pre {
 		head, lines = []rawLine{b.head[0]}, b.head[1:]
 	}
-	inFence, done, leading := false, false, true
+	var fence Fence
+	done, leading := false, true
 	for _, ln := range lines {
 		var m []string
 		if b.Pre {
@@ -134,10 +135,8 @@ func setTemplateProp(doc *Document, key, name string) bool {
 			}
 		} else {
 			rest := unindent(ln.text, b.indent)
-			if isFence(rest) {
-				inFence = !inFence
-			}
-			if !inFence {
+			fence.Line(rest)
+			if !fence.In() {
 				m = propertyLine.FindStringSubmatch(rest)
 			}
 		}

@@ -105,37 +105,95 @@ func TestRenameFieldInHeadersBlocksAndQueries(t *testing.T) {
 }
 
 // A file changed between the count and the rename is not written, nor is
-// any other: nothing changes, and the result says which file.
+// any other: nothing changes, and the result says which file and why,
+// whichever way the file differs from the plan: changed, no longer a
+// candidate (its tag or field removed, the file deleted, its only query
+// removed), or a new candidate.
 func TestRenameFieldSkipsWhatChangedSinceTheCount(t *testing.T) {
-	for name, change := range map[string]func(dir string){
-		"a note edited": func(dir string) {
-			os.WriteFile(filepath.Join(dir, "pages", "Ideas.md"), []byte(frGraph["pages/Ideas.md"]+"- more\r\n"), 0o644)
-		},
-		"a note made": func(dir string) {
-			os.WriteFile(filepath.Join(dir, "pages", "Other.md"), []byte("- New #Post\n\t- Status: Done\n"), 0o644)
-		},
-		"the definition edited": func(dir string) {
-			os.WriteFile(filepath.Join(dir, "pages", "Post.md"), []byte(frGraph["pages/Post.md"]+"- more\n"), 0o644)
-		},
+	write := func(dir, rel, text string) {
+		os.WriteFile(filepath.Join(dir, filepath.FromSlash(rel)), []byte(text), 0o644)
+	}
+	for _, c := range []struct {
+		name, file, why string
+		change          func(dir string)
+	}{
+		{"a note edited", "pages/Ideas.md", "it changed since it was counted",
+			func(dir string) { write(dir, "pages/Ideas.md", frGraph["pages/Ideas.md"]+"- more\r\n") }},
+		{"a note made", "pages/Other.md", "it was not counted",
+			func(dir string) { write(dir, "pages/Other.md", "- New #Post\n\t- Status: Done\n") }},
+		{"the definition edited", "pages/Post.md", "it changed since it was counted",
+			func(dir string) { write(dir, "pages/Post.md", frGraph["pages/Post.md"]+"- more\n") }},
+		{"the tag and field removed", "pages/Ideas.md", "it no longer has the field",
+			func(dir string) { write(dir, "pages/Ideas.md", "- I removed the tag and field\n") }},
+		{"the file deleted", "pages/Ideas.md", "it no longer has the field",
+			func(dir string) { os.Remove(filepath.Join(dir, "pages", "Ideas.md")) }},
+		{"its queries removed", "pages/Essay.md", "it changed since it was counted",
+			func(dir string) {
+				write(dir, "pages/Essay.md", strings.Replace(frGraph["pages/Essay.md"], "- #Post | status = Draft | sort Status desc | group  Status\n", "", 1))
+			}},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			dir := writeGraph(t, frGraph)
 			plan, err := PlanFieldRename(dir, "Post", "Status", "State")
 			if err != nil {
 				t.Fatal(err)
 			}
-			change(dir)
-			before := readAll(t, dir, frGraph)
+			c.change(dir)
+			before := map[string]string{}
+			for rel, text := range readAllPresent(dir, frGraph) {
+				before[rel] = text
+			}
 			res, err := ApplyFieldRename(plan, time.Now())
 			if !errors.Is(err, ErrNotRenamed) || len(res.NotWritten) != 1 || len(res.Written) != 0 || res.Definition {
 				t.Fatalf("%v %+v", err, res)
 			}
-			if !strings.Contains(res.NotWritten[0].Error, "changed since it was counted") {
+			if res.NotWritten[0].File != c.file || !strings.Contains(res.NotWritten[0].Error, c.why) {
 				t.Fatalf("%+v", res.NotWritten)
 			}
-			sameFiles(t, dir, before)
+			if got := readAllPresent(dir, frGraph); len(got) != len(before) {
+				t.Fatal("files came or went")
+			} else {
+				for rel := range got {
+					if got[rel] != before[rel] {
+						t.Errorf("%s written", rel)
+					}
+				}
+			}
 		})
 	}
+}
+
+// readAllPresent is readAll of the files that exist.
+func readAllPresent(dir string, files map[string]string) map[string]string {
+	out := map[string]string{}
+	for rel := range files {
+		if data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel))); err == nil {
+			out[rel] = string(data)
+		}
+	}
+	return out
+}
+
+// A note with the old name that appears after the notes are written, just
+// before the definition's write, stops the rename: the notes go back.
+func TestRenameFieldStopsForANoteMadeBeforeTheDefinitionWrite(t *testing.T) {
+	dir := writeGraph(t, frGraph)
+	plan, err := PlanFieldRename(dir, "Post", "Status", "State")
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeDefinitionWrite = func() {
+		os.WriteFile(filepath.Join(dir, "pages", "New.md"), []byte("- New #Post\n  - Status: Draft\n"), 0o644)
+	}
+	defer func() { beforeDefinitionWrite = nil }()
+	res, err := ApplyFieldRename(plan, time.Now())
+	if !errors.Is(err, ErrNotRenamed) || res.Definition || len(res.RolledBack) != 2 || len(res.Written) != 0 {
+		t.Fatalf("%v %+v", err, res)
+	}
+	if n := res.NotWritten[len(res.NotWritten)-1]; n.File != "pages/New.md" || !strings.Contains(n.Error, "it was not counted") {
+		t.Fatalf("%+v", res.NotWritten)
+	}
+	sameFiles(t, dir, frGraph)
 }
 
 // Stopped partway, after notes were written: each goes back as it was,
@@ -242,5 +300,108 @@ func TestRenameQueryField(t *testing.T) {
 		if c.want == "" && ok || c.want != "" && got != c.want {
 			t.Errorf("%q: %q %v, want %q", c.in, got, ok, c.want)
 		}
+	}
+}
+
+// Lines inside a ~~~ fence, as inside a ``` fence, are code: never a
+// field, a tag's use, a query or a rename's line (the reviewer's case),
+// and a file with one reads and writes back byte for byte.
+func TestRenameFieldLeavesTildeFences(t *testing.T) {
+	note := "- Examples #Post\n  ~~~markdown\n  - Status: documentation\n  - #Post | Status = x\n  ~~~\n  - Status: real\n"
+	dir := writeGraph(t, map[string]string{
+		"pages/Post.md": "- Fields\n  supertag-template:: true\n  - Status:\n",
+		"pages/Note.md": note,
+		"pages/Code.md": "- Code\n  ~~~\n  #Post in code\n  ```\n  still code #Post\n  ~~~\n",
+	})
+	for _, text := range []string{note, "- a\n  ~~~\n  - not a block\n  ``` not a close\n  ~~~\n- b\n", "- a\n  ```\n  ~~~\n  - text\n  ```\n"} {
+		if got := string(Serialize(ParseBytes([]byte(text)))); got != text {
+			t.Fatalf("round trip %q: %q", text, got)
+		}
+	}
+	doc := ParseBytes([]byte(note))
+	if len(doc.Blocks[0].Children) != 1 || doc.Blocks[0].Children[0].Content != "Status: real" {
+		t.Fatalf("children %+v", doc.Blocks[0].Children)
+	}
+	g, _ := LoadGraph(dir)
+	for _, e := range g.Tagged("Post") {
+		if e.Page == "Code" {
+			t.Fatal("a tag in a ~~~ fence is a use")
+		}
+	}
+	plan, err := PlanFieldRename(dir, "Post", "Status", "State")
+	if err != nil || plan.Blocks != 1 || plan.Queries != 0 {
+		t.Fatalf("%v %+v", err, plan)
+	}
+	if _, err := ApplyFieldRename(plan, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := readAll(t, dir, map[string]string{"pages/Note.md": ""})["pages/Note.md"]; got != strings.Replace(note, "- Status: real", "- State: real", 1) {
+		t.Fatalf("%q", got)
+	}
+}
+
+// A new name a query could not hold is refused, saying why; only queries
+// the app reads as valid one-line queries are rewritten; the rest that
+// mention the name are left and listed with their pages.
+func TestRenameFieldNamesAndQueriesLeftAlone(t *testing.T) {
+	for name, why := range map[string]string{
+		"State = phase": "a live query could not name it",
+		"A|B":           "a live query could not name it",
+		`Say "x"`:       "a live query could not name it",
+		" State":        "spaces at its ends",
+		"State ":        "spaces at its ends",
+		"Two\nlines":    "one line",
+		"":              "needs a name",
+		"a:b":           "can't be a field's name",
+	} {
+		if err := CheckNewFieldName(name); err == nil || !strings.Contains(err.Error(), why) {
+			t.Errorf("%q: %v", name, err)
+		}
+	}
+	def := "- Fields\n  supertag-template:: true\n  - Status:\n"
+	dir := writeGraph(t, map[string]string{"pages/Post.md": def, "pages/Note.md": "- x\n"})
+	if _, err := PlanFieldRename(dir, "Post", "Status", "State = phase"); !errors.Is(err, ErrFieldRefused) {
+		t.Fatalf("%v", err)
+	}
+	note := "- #Post | Status = draft\n- #Post | Status = \"unfinished\n- #Post | Status = x\n  more text\n- #Post | Owner = Status\n"
+	dir = writeGraph(t, map[string]string{"pages/Post.md": def, "pages/Note.md": note})
+	plan, err := PlanFieldRename(dir, "Post", "Status", "State")
+	if err != nil || plan.Queries != 1 || len(plan.QueriesNotUpdated) != 2 {
+		t.Fatalf("%v %+v", err, plan)
+	}
+	if q := plan.QueriesNotUpdated[0]; q.Page != "Note" || q.File != "pages/Note.md" || q.Text != `#Post | Status = "unfinished` {
+		t.Fatalf("%+v", plan.QueriesNotUpdated)
+	}
+	res, err := ApplyFieldRename(plan, time.Now())
+	if err != nil || len(res.QueriesNotUpdated) != 2 {
+		t.Fatalf("%v %+v", err, res)
+	}
+	if got := readAll(t, dir, map[string]string{"pages/Note.md": ""})["pages/Note.md"]; got != strings.Replace(note, "- #Post | Status = draft", "- #Post | State = draft", 1) {
+		t.Fatalf("%q", got)
+	}
+}
+
+// A case-only rename where some lines are spelled so already renames
+// the rest; a property line the new name can't be is refused up front,
+// naming the note.
+func TestRenameFieldCaseOnlyAndPropertyNames(t *testing.T) {
+	def := "- Fields\n  supertag-template:: true\n  - Status:\n"
+	note := "- Example #Post\n  - status: draft\n- Other #Post\n  - Status: done\n"
+	dir := writeGraph(t, map[string]string{"pages/Post.md": def, "pages/Note.md": note})
+	plan, err := PlanFieldRename(dir, "Post", "Status", "status")
+	if err != nil || plan.Blocks != 1 {
+		t.Fatalf("%v %+v", err, plan)
+	}
+	if _, err := ApplyFieldRename(plan, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := readAll(t, dir, map[string]string{"pages/Note.md": ""})["pages/Note.md"]; got != strings.Replace(note, "Status: done", "status: done", 1) {
+		t.Fatalf("%q", got)
+	}
+	dir = writeGraph(t, map[string]string{"pages/Post.md": def, "pages/Note.md": "- Example #Post\n  status:: draft\n", "pages/Page.md": "status:: x\n#Post\n\n- y\n"})
+	_, err = PlanFieldRename(dir, "Post", "Status", "Current state!")
+	if !errors.Is(err, ErrFieldRefused) || !strings.Contains(err.Error(), `a block on Note (its status:: property can't be named "Current state!"`) ||
+		!strings.Contains(err.Error(), `Page (its status:: property can't be named`) {
+		t.Fatalf("%v", err)
 	}
 }

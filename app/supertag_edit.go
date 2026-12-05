@@ -456,8 +456,8 @@ func appendSupertagField(doc *core.Document, parent *core.Block, field supertagF
 }
 
 func (a *app) addSupertagField(p *pageState, name string) {
-	if strings.ContainsAny(name, ":\r\n") {
-		a.notice = "Use a field name without colons or line breaks."
+	if err := core.CheckNewFieldName(name); err != nil {
+		a.notice = "Could not add the field: " + err.Error() + ". Nothing was changed."
 		return
 	}
 	for _, f := range a.supertagFields(p.name) {

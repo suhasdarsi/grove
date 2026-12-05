@@ -6,6 +6,8 @@ import (
 	"unicode/utf16"
 
 	"github.com/egoist/mygo/ui"
+
+	"grove/core"
 )
 
 // tokKind is what a run of a block's Markdown is.
@@ -46,7 +48,7 @@ type tok struct {
 var markers = []string{"TODO", "DOING", "DONE", "LATER", "NOW", "WAITING", "CANCELED"}
 
 // tokenize splits a block's Markdown into the runs DESIGN.md section 3
-// styles. Lines of a ``` fence are code; elsewhere each line is read on
+// styles. Lines of a ``` or ~~~ fence are code; elsewhere each line is read on
 // its own, inline code first, so a link in code is no link (as core reads
 // references).
 func tokenize(s string) []tok {
@@ -57,20 +59,18 @@ func tokenize(s string) []tok {
 		out = append(out, tok{start: 0, end: len(m), kind: tokMarker})
 		i = len(m)
 	}
-	fence := false
+	var fence core.Fence
 	for i <= len(r) {
 		end := i
 		for end < len(r) && r[end] != '\n' {
 			end++
 		}
-		isFence := strings.HasPrefix(strings.TrimLeft(string(r[i:end]), " \t"), "```")
+		in := fence.In()
+		isFence := fence.LineRunes(r[i:end])
 		switch {
-		case isFence || fence:
+		case isFence || in:
 			if end > i {
 				out = append(out, tok{start: i, end: end, kind: pick(isFence, tokFenceMark, tokFence)})
-			}
-			if isFence {
-				fence = !fence
 			}
 		default:
 			out = tokRange(r, i, end, 0, out)

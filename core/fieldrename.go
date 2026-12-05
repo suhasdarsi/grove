@@ -35,8 +35,12 @@ type FieldRenamePlan struct {
 	Queries    int          `json:"queries"` // live queries of the tag naming it
 	Definition string       `json:"definition"`
 	Files      []OptionFile `json:"files"` // the notes' files, then the definition's
-	dir        string
-	sums       map[string][32]byte // each file to write, as counted
+	// QueriesNotUpdated are queries of the tag that mention the old name
+	// but that the app does not read as a valid one-line query: left as
+	// written.
+	QueriesNotUpdated []QueryNote `json:"queries_not_updated"`
+	dir               string
+	sums              map[string][32]byte // each file to write, as counted
 }
 
 // Notes is how many notes have a line of the field.
@@ -53,6 +57,42 @@ type FieldRename struct {
 	Values     int          `json:"values"`     // notes renamed, in the files written
 	Queries    int          `json:"queries"`    // live queries renamed
 	Definition bool         `json:"definition"` // the definition now has the new name
+	// QueriesNotUpdated are as the plan lists them.
+	QueriesNotUpdated []QueryNote `json:"queries_not_updated"`
+}
+
+// QueryNote is a query left as written: where it is and its text.
+type QueryNote struct {
+	File string `json:"file"`
+	Page string `json:"page"`
+	Text string `json:"text"`
+}
+
+// Counted is whether data are the bytes file had when the rename was
+// counted (the files it would write).
+func (p FieldRenamePlan) Counted(file string, data []byte) bool {
+	sum, ok := p.sums[file]
+	return ok && sum == sha256.Sum256(data)
+}
+
+// CheckNewFieldName is whether name can be given to a field, by adding
+// it or renaming one to it, and why not: a name that reads back as a
+// field's (ValidFieldName), with no "=", "|" or quote (a live query
+// could not name it), one line, and no spaces at its ends.
+func CheckNewFieldName(name string) error {
+	switch {
+	case strings.TrimSpace(name) == "":
+		return errors.New("a field needs a name")
+	case strings.TrimSpace(name) != name:
+		return fmt.Errorf("%q has spaces at its ends; a field's name has none", name)
+	case strings.ContainsAny(name, "\r\n"):
+		return errors.New("a field's name is one line")
+	case strings.ContainsAny(name, "=|\""):
+		return fmt.Errorf("%q has a =, | or \": a live query could not name it", name)
+	case !ValidFieldName(name):
+		return fmt.Errorf("%q can't be a field's name: it starts with a letter or digit, and has no colon, brackets, # or backtick", name)
+	}
+	return nil
 }
 
 // Files are the files written.
@@ -83,8 +123,8 @@ type fieldFile struct {
 // other tags defines either name, or it already has a line of the new
 // name. The error names those notes.
 func PlanFieldRename(dir, tag, from, to string) (FieldRenamePlan, error) {
-	plan := FieldRenamePlan{Tag: tag, Files: []OptionFile{}, dir: dir, sums: map[string][32]byte{}}
-	files, def, err := scanFieldRename(dir, tag, from, to, &plan)
+	plan := FieldRenamePlan{Tag: tag, Files: []OptionFile{}, QueriesNotUpdated: []QueryNote{}, dir: dir, sums: map[string][32]byte{}}
+	files, def, err := scanFieldRename(dir, tag, from, to, &plan, nil)
 	if err != nil {
 		return plan, err
 	}
@@ -97,28 +137,28 @@ func PlanFieldRename(dir, tag, from, to string) (FieldRenamePlan, error) {
 	return plan, nil
 }
 
-// ApplyFieldRename does a planned rename: counted again, refused as the
-// plan would be, and a file that changed since the count (or a note made
-// since) is not written, nor is anything else: the rename stops before
-// it starts. Each file is kept in grove/bak first; when a write fails, or
-// a note changes after it was written, the notes written are put back
-// and the definition keeps the old name.
+// ApplyFieldRename does a planned rename, exactly as planned: it counts
+// again and refuses before writing anything (naming the files) when the
+// files or their counts differ from the plan either way: a file changed,
+// one that no longer has the field, one that has it now. Each file is
+// kept in grove/bak first, the notes are written, and the graph is
+// counted once more just before the definition is written: a new note
+// with the old name, or any failure, puts back every note written and
+// the definition keeps the old name. What can still slip in is a note
+// written between that last count and the definition's write.
 func ApplyFieldRename(plan FieldRenamePlan, now time.Time) (FieldRename, error) {
-	res := FieldRename{Written: []OptionFile{}, NotWritten: []OptionFile{}, RolledBack: []OptionFile{}, Changed: []OptionFile{}}
+	res := FieldRename{Written: []OptionFile{}, NotWritten: []OptionFile{}, RolledBack: []OptionFile{}, Changed: []OptionFile{}, QueriesNotUpdated: plan.QueriesNotUpdated}
+	if res.QueriesNotUpdated == nil {
+		res.QueriesNotUpdated = []QueryNote{}
+	}
 	var again FieldRenamePlan
-	files, def, err := scanFieldRename(plan.dir, plan.Tag, plan.From, plan.To, &again)
+	files, def, err := scanFieldRename(plan.dir, plan.Tag, plan.From, plan.To, &again, nil)
 	if err != nil {
 		return res, err
 	}
-	all := append(files, def)
-	for _, f := range all {
-		if sum, ok := plan.sums[f.File]; f.data != nil && (!ok || sum != sha256.Sum256(f.raw)) {
-			f.Error = "it changed since it was counted"
-			res.NotWritten = append(res.NotWritten, f.OptionFile)
-		}
-	}
-	if len(res.NotWritten) > 0 {
-		return res, fmt.Errorf("%w: %s changed since it was counted; nothing was written, count again", ErrNotRenamed, plural(len(res.NotWritten), "file", "files"))
+	if diff := plan.differs(append(files, def), nil); len(diff) > 0 {
+		res.NotWritten = diff
+		return res, fmt.Errorf("%w: %s changed since it was counted; nothing was written, count again", ErrNotRenamed, plural(len(diff), "file", "files"))
 	}
 	written := map[string]fieldFile{}
 	stop := func(why string) (FieldRename, error) {
@@ -166,6 +206,21 @@ func ApplyFieldRename(plan FieldRenamePlan, now time.Time) (FieldRename, error) 
 			return stop("a note changed after it was written, so the definition keeps the old name")
 		}
 	}
+	// Counted once more, but for the notes written: nothing else may have
+	// the old name now, and the definition must be as counted.
+	skip := map[string]bool{}
+	for f := range written {
+		skip[f] = true
+	}
+	var last FieldRenamePlan
+	lastFiles, lastDef, err := scanFieldRename(plan.dir, plan.Tag, plan.From, plan.To, &last, skip)
+	if err != nil {
+		return stop(strings.TrimPrefix(err.Error(), ErrFieldRefused.Error()+": "))
+	}
+	if diff := plan.differs(append(lastFiles, lastDef), skip); len(diff) > 0 {
+		res.NotWritten = append(res.NotWritten, diff...)
+		return stop(plural(len(diff), "file", "files") + " changed while the notes were written, so the definition keeps the old name")
+	}
 	if !write(def) {
 		return stop("the definition could not be written")
 	}
@@ -173,16 +228,53 @@ func ApplyFieldRename(plan FieldRenamePlan, now time.Time) (FieldRename, error) 
 	return res, nil
 }
 
+// differs lists the files of a count that are not as the plan counted
+// them, either way, and why; files in skip are left out of both.
+func (p FieldRenamePlan) differs(files []fieldFile, skip map[string]bool) []OptionFile {
+	got := map[string]fieldFile{}
+	for _, f := range files {
+		if f.data != nil {
+			got[f.File] = f
+		}
+	}
+	var out []OptionFile
+	for _, want := range p.Files {
+		if skip[want.File] {
+			continue
+		}
+		f, ok := got[want.File]
+		switch {
+		case !ok:
+			want.Error = "it no longer has the field or a query naming it"
+		case f.Values != want.Values || f.Queries != want.Queries || p.sums[want.File] != sha256.Sum256(f.raw):
+			want = f.OptionFile
+			want.Error = "it changed since it was counted"
+		default:
+			continue
+		}
+		out = append(out, want)
+	}
+	for _, f := range files {
+		if _, planned := p.sums[f.File]; f.data != nil && !planned && !skip[f.File] {
+			f.Error = "it was not counted: it has the field, or a query naming it, now"
+			out = append(out, f.OptionFile)
+		}
+	}
+	return out
+}
+
 // scanFieldRename reads the graph and renames the field in memory: each
 // file with something to rename has data; the definition's file is def,
 // always written. plan gets the names and counts.
-func scanFieldRename(dir, tag, from, to string, plan *FieldRenamePlan) ([]fieldFile, fieldFile, error) {
+//
+// Files in skip are not read: a rename's last count leaves out the notes
+// it has written.
+func scanFieldRename(dir, tag, from, to string, plan *FieldRenamePlan, skip map[string]bool) ([]fieldFile, fieldFile, error) {
 	refuse := func(format string, args ...any) ([]fieldFile, fieldFile, error) {
 		return nil, fieldFile{}, fmt.Errorf("%w: %s", ErrFieldRefused, fmt.Sprintf(format, args...))
 	}
-	to = strings.TrimSpace(to)
-	if !ValidFieldName(to) {
-		return refuse("%q can't be a field's name (it starts with a letter or digit, and has no colon, brackets, #, | or backtick)", to)
+	if err := CheckNewFieldName(to); err != nil {
+		return refuse("%v", err)
 	}
 	g, err := LoadGraph(dir)
 	if err != nil {
@@ -230,7 +322,7 @@ func scanFieldRename(dir, tag, from, to string, plan *FieldRenamePlan) ([]fieldF
 		}
 	}
 	plan.From, plan.To = old, to
-	if err := renameChildLine(defDoc, row, to); err != nil {
+	if _, err := renameChildLine(defDoc, row, to); err != nil {
 		return nil, fieldFile{}, err
 	}
 	newFields := TemplateFields(tag, defDoc)
@@ -293,13 +385,17 @@ func scanFieldRename(dir, tag, from, to string, plan *FieldRenamePlan) ([]fieldF
 					continue
 				}
 				if IsQuery(b.Content) {
-					if content, ok := renameQueryField(b.Content, tag, old, to); ok {
+					content, state := renameQuery(b.Content, tag, old, to)
+					switch state {
+					case queryRenamed:
 						if err := ApplyOps(doc, []Op{{Op: "set_content", At: doc.PathOf(b), Content: content}}); err != nil {
 							return err
 						}
 						lines++
 						plan.Queries++
 						f.Queries++
+					case queryLeft:
+						plan.QueriesNotUpdated = append(plan.QueriesNotUpdated, QueryNote{File: p.File, Page: p.Name, Text: firstLineOf(b.Content)})
 					}
 				} else if tags := BlockTags(b); hasTag(tags, tag) {
 					note := "a block on " + p.Name
@@ -338,7 +434,7 @@ func scanFieldRename(dir, tag, from, to string, plan *FieldRenamePlan) ([]fieldF
 	}
 	var files []fieldFile
 	for _, p := range g.Pages {
-		if !p.HasFile || p == tp {
+		if !p.HasFile || p == tp || skip[p.File] {
 			continue
 		}
 		f, doc, err := read(p)
@@ -374,7 +470,7 @@ func scanFieldRename(dir, tag, from, to string, plan *FieldRenamePlan) ([]fieldF
 		if len(shown) > 5 {
 			shown = append(shown[:5:5], fmt.Sprintf("and %d more", len(clashes)-5))
 		}
-		return refuse("renaming %s to %s would change another field on %s: %s", old, to, plural(len(clashes), "note", "notes"), strings.Join(shown, "; "))
+		return refuse("renaming %s to %s can't be done on %s: %s", old, to, plural(len(clashes), "note", "notes"), strings.Join(shown, "; "))
 	}
 	if err := finish(&def, defDoc, n+1); err != nil {
 		return nil, fieldFile{}, err
@@ -390,7 +486,11 @@ func RenameDefinitionField(doc *Document, template *Block, from, to string) erro
 	if row == nil {
 		return fmt.Errorf("the definition has no field %q", from)
 	}
-	return renameChildLine(doc, row, strings.TrimSpace(to))
+	if err := CheckNewFieldName(to); err != nil {
+		return err
+	}
+	_, err := renameChildLine(doc, row, to)
+	return err
 }
 
 // renameLabel is line, a "Name: value" or "name:: value" line, under the
@@ -400,14 +500,26 @@ func renameLabel(line, to string) string {
 	return to + line[len(strings.TrimRight(name, " \t")):]
 }
 
-// renameChildLine renames row's own "Name: value" line (its first line).
-func renameChildLine(doc *Document, row *Block, to string) error {
+// renameChildLine renames row's own "Name: value" line (its first line),
+// saying whether it changed: one spelled so already does not.
+func renameChildLine(doc *Document, row *Block, to string) (bool, error) {
 	first, rest, more := strings.Cut(row.Content, "\n")
 	content := renameLabel(first, to)
 	if more {
 		content += "\n" + rest
 	}
-	return ApplyOps(doc, []Op{{Op: "set_content", At: doc.PathOf(row), Content: content}})
+	if content == row.Content {
+		return false, nil
+	}
+	return true, ApplyOps(doc, []Op{{Op: "set_content", At: doc.PathOf(row), Content: content}})
+}
+
+// propertyName is whether name can be a property's (name:: value).
+func propertyName(name string) bool { return propertyLine.MatchString(name + ":: x") }
+
+// noProperty is why a note's old:: property can't take the new name.
+func noProperty(key, to string) string {
+	return fmt.Sprintf("its %s:: property can't be named %q: a property's name is a letter, then letters, digits, - and _", key, to)
 }
 
 // renameBlockField renames a block's lines of a field: its "Old: value"
@@ -420,7 +532,7 @@ func renameBlockField(doc *Document, b *Block, old, to string) (int, string, err
 			switch {
 			case strings.EqualFold(f.Name, old):
 				rows = append(rows, child)
-			case strings.EqualFold(f.Name, to):
+			case strings.EqualFold(f.Name, to) && !strings.EqualFold(to, old):
 				return 0, "it has a " + f.Name + " line already", nil
 			}
 		}
@@ -430,21 +542,35 @@ func renameBlockField(doc *Document, b *Block, old, to string) (int, string, err
 		switch {
 		case strings.EqualFold(kv[0], old):
 			props = append(props, i)
-		case strings.EqualFold(kv[0], to):
+		case strings.EqualFold(kv[0], to) && !strings.EqualFold(to, old):
 			return 0, "it has a " + kv[0] + ":: property already", nil
 		}
 	}
+	n := 0
+	for _, i := range props {
+		if key := b.Properties[i][0]; key != to && !propertyName(to) {
+			return 0, noProperty(key, to), nil
+		}
+	}
 	for _, row := range rows {
-		if err := renameChildLine(doc, row, to); err != nil {
+		changed, err := renameChildLine(doc, row, to)
+		if err != nil {
 			return 0, "", err
+		}
+		if changed {
+			n++
 		}
 	}
 	for _, i := range props {
+		if b.Properties[i][0] == to {
+			continue
+		}
 		if err := ApplyOps(doc, []Op{{Op: "set_property", At: doc.PathOf(b), Offset: i, Content: to + ":: " + b.Properties[i][1]}}); err != nil {
 			return 0, "", err
 		}
+		n++
 	}
-	return len(rows) + len(props), "", nil
+	return n, "", nil
 }
 
 // renameHeader renames a page's header lines of a field: its field line
@@ -462,17 +588,26 @@ func renameHeader(pre *Block, h Header, old, to string) (int, string) {
 			return 0, "its header has a " + m[1] + ":: property already"
 		}
 	}
+	for _, kv := range pre.Properties {
+		if strings.EqualFold(kv[0], old) && kv[0] != to && !propertyName(to) {
+			return 0, noProperty(kv[0], to)
+		}
+	}
 	n := 0
+	set := func(i int) {
+		if text := renameLabel(pre.head[i].text, to); text != pre.head[i].text {
+			pre.head[i].text = text
+			n++
+		}
+	}
 	for k, f := range h.Fields {
 		if strings.EqualFold(f.Name, old) {
-			pre.head[h.lines[k]].text = renameLabel(pre.head[h.lines[k]].text, to)
-			n++
+			set(h.lines[k])
 		}
 	}
 	for i, kv := range pre.Properties { // property lines are the header's first lines
 		if strings.EqualFold(kv[0], old) {
-			pre.head[i].text = renameLabel(pre.head[i].text, to)
-			n++
+			set(i)
 		}
 	}
 	if n > 0 {
@@ -537,6 +672,46 @@ func sameValues(before *Document, oldDefs Defs, after *Document, newDefs Defs, t
 	}
 	x, y := read(before, oldDefs, old), read(after, newDefs, to)
 	return strings.Join(x, "\n") == strings.Join(y, "\n")
+}
+
+// What renameQuery did with a query of the tag.
+const (
+	queryOther   = iota // another tag's, or it does not name the field
+	queryRenamed        // the field's names in it renamed
+	queryLeft           // it mentions the old name but is not a valid one-line query: left as written
+)
+
+// renameQuery renames the field in a live query of tag that the app reads
+// as valid (ParseQuery), checking it reads back with only those names
+// changed; one it does not read as valid, or that would not read back so,
+// is left as written (queryLeft) when it mentions the old name.
+func renameQuery(content, tag, old, to string) (string, int) {
+	q, ok := ParseQuery(content)
+	if !ok || !strings.EqualFold(q.Tag, tag) {
+		return "", queryOther
+	}
+	mentions := strings.Contains(strings.ToLower(content), strings.ToLower(old))
+	if !q.Valid {
+		if mentions {
+			return "", queryLeft
+		}
+		return "", queryOther
+	}
+	names := func(s string) bool { return strings.EqualFold(s, old) }
+	if !names(q.Field) && !names(q.Sort) && !names(q.Group) {
+		return "", queryOther
+	}
+	out, renamed := renameQueryField(content, tag, old, to)
+	want := q
+	for _, s := range []*string{&want.Field, &want.Sort, &want.Group} {
+		if names(*s) {
+			*s = to
+		}
+	}
+	if got, ok := ParseQuery(out); !renamed || !ok || got != want {
+		return "", queryLeft
+	}
+	return out, queryRenamed
 }
 
 // renameQueryField renames a field in a live query of tag: its condition's

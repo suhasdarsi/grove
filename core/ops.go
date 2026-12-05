@@ -337,8 +337,8 @@ func opDelete(doc *Document, at []int) error {
 func (b *Block) addTail(lines []rawLine) {
 	b.tail = append(b.tail, lines...)
 	for _, ln := range lines {
-		if !b.Pre && continues(ln.text, b.indent) && isFence(ln.text) {
-			b.openFence = !b.openFence
+		if !b.Pre && continues(ln.text, b.indent) {
+			b.openFence.Line(ln.text)
 		}
 	}
 }

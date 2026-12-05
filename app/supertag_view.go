@@ -280,6 +280,10 @@ func (a *app) tagView(tag string) tableView {
 	if !ok {
 		return defaultTagView
 	}
+	if followed := a.followRename(tag, v); followed != v {
+		a.setTagView(tag, followed)
+		v = followed
+	}
 	if clean, unknown := a.checkView(tag, v, true); unknown != "" {
 		a.setTagView(tag, clean)
 		return clean

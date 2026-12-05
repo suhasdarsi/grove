@@ -17,64 +17,10 @@ type supertagQuery struct {
 	valid             bool
 }
 
+// parseSupertagQuery reads a live query by core's one rule.
 func parseSupertagQuery(content string) (supertagQuery, bool) {
-	line := strings.TrimSpace(firstLine(content))
-	head, expression, pipe := strings.Cut(line, "|")
-	if !pipe {
-		return supertagQuery{}, false
-	}
-	head = strings.TrimSpace(head)
-	var tag string
-	switch {
-	case strings.HasPrefix(head, "#[[") && strings.HasSuffix(head, "]]"):
-		tag = strings.TrimSpace(head[3 : len(head)-2])
-		if strings.ContainsAny(tag, "[]") {
-			return supertagQuery{}, false
-		}
-	case strings.HasPrefix(head, "#") && !strings.ContainsAny(head, " \t"):
-		supertagNames(head, func(name string) { tag = name })
-		if "#"+tag != head {
-			return supertagQuery{}, false
-		}
-	}
-	if tag == "" {
-		return supertagQuery{}, false
-	}
-	segments, closed := querySegments(expression)
-	field, value, equal := strings.Cut(segments[0], "=")
-	q := supertagQuery{tag: tag, field: strings.TrimSpace(field), value: strings.TrimSpace(value)}
-	quoted := strings.HasPrefix(q.value, `"`)
-	if quoted { // "A | B": a value that holds a pipe; nothing after its closing quote
-		inner, after, _ := strings.Cut(q.value[1:], `"`)
-		q.value, quoted = inner, strings.TrimSpace(after) == ""
-	}
-	q.valid = equal && closed && (quoted || !strings.HasPrefix(strings.TrimSpace(value), `"`)) && q.field != "" && q.value != "" &&
-		!strings.ContainsAny(q.field, "[]") && !strings.ContainsAny(strings.TrimSpace(content), "\r\n")
-	for _, seg := range segments[1:] { // "sort Field [asc|desc]", "group Field": once each
-		verb, arg, _ := strings.Cut(strings.TrimSpace(seg), " ")
-		arg = strings.TrimSpace(arg)
-		switch strings.ToLower(verb) {
-		case "sort":
-			if q.sort != "" {
-				q.valid = false
-			}
-			if name, dir, ok := cutLastWord(arg); ok && (strings.EqualFold(dir, "desc") || strings.EqualFold(dir, "asc")) {
-				arg, q.desc = name, strings.EqualFold(dir, "desc")
-			}
-			q.sort = arg
-		case "group":
-			if q.group != "" {
-				q.valid = false
-			}
-			q.group = arg
-		default:
-			q.valid = false
-		}
-		if arg == "" || strings.ContainsAny(arg, "[]") {
-			q.valid = false
-		}
-	}
-	return q, true
+	q, ok := core.ParseQuery(content)
+	return supertagQuery{tag: q.Tag, field: q.Field, value: q.Value, sort: q.Sort, group: q.Group, desc: q.Desc, valid: q.Valid}, ok
 }
 
 // querySegments splits a query's text after its tag at each pipe, but
@@ -273,14 +219,4 @@ func queryRuns(text, tag string, th *theme, resolve func(string) string, tagName
 		out[n-1].span.Text = strings.TrimRight(out[n-1].span.Text, " ")
 	}
 	return out
-}
-
-// cutLastWord splits s at its last space: "Published at desc" is
-// "Published at" and "desc".
-func cutLastWord(s string) (string, string, bool) {
-	i := strings.LastIndexByte(s, ' ')
-	if i < 0 {
-		return s, "", false
-	}
-	return strings.TrimSpace(s[:i]), s[i+1:], true
 }

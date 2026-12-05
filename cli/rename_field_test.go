@@ -41,7 +41,7 @@ func TestRenameField(t *testing.T) {
 	if err := json.Unmarshal([]byte(grove(t, "", "rename-field", dir, "#Post", "Status", "Stage")), &res); err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []string{"written", "not_written", "rolled_back", "changed_since", "values", "queries", "definition", "saved_views"} {
+	for _, k := range []string{"written", "not_written", "rolled_back", "changed_since", "values", "queries", "queries_not_updated", "definition", "saved_views"} {
 		if _, ok := res[k]; !ok {
 			t.Errorf("no %q in %v", k, res)
 		}
@@ -55,8 +55,9 @@ func TestRenameField(t *testing.T) {
 	for _, args := range [][]string{
 		{"rename-field", dir, "Post", "Stage", "Owner"}, // the tag has it
 		{"rename-field", dir, "Post", "Nope", "Other"},  // no such field
-		{"rename-field", dir, "Post", "Stage", "a:b"},   // not a name
-		{"rename-field", dir, "Post", "Stage"},          // too few
+		{"rename-field", dir, "Post", "Stage", "a:b"},
+		{"rename-field", dir, "Post", "Stage", "State = phase"}, // a query could not name it   // not a name
+		{"rename-field", dir, "Post", "Stage"},                  // too few
 		{"rename-field", dir, "Post", "Stage", "X", "--apply"},
 	} {
 		if _, err := groveErr(t, args...); err == nil {

@@ -3,6 +3,9 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -55,7 +58,7 @@ func (a *app) askFieldRename(p *pageState, from, to string) {
 		a.notice = "Could not rename the field: " + strings.TrimPrefix(err.Error(), core.ErrFieldRefused.Error()+": ") + ". Nothing was changed."
 		return
 	}
-	if plan.Notes() == 0 && plan.Queries == 0 {
+	if plan.Notes() == 0 && plan.Queries == 0 && len(plan.QueriesNotUpdated) == 0 {
 		a.renameFieldHere(p, plan)
 		return
 	}
@@ -82,8 +85,29 @@ func fieldRenameAsk(plan core.FieldRenamePlan) string {
 		}
 		fmt.Fprintf(&sb, "%s %s it", queries(plan.Queries), pick(plan.Queries == 1, "names", "name"))
 	}
-	fmt.Fprintf(&sb, ". Rename it to %s there too? Each file is kept in grove/bak first. Only here renames the definition alone: notes keep their %s lines, as text.", plan.To, plan.From)
+	if sb.Len() > 0 {
+		fmt.Fprintf(&sb, ". Rename it to %s there too? Each file is kept in grove/bak first. Only here renames the definition alone: notes keep their %s lines, as text.", plan.To, plan.From)
+	} else {
+		fmt.Fprintf(&sb, "No note has a %s line. Rename it to %s?", plan.From, plan.To)
+	}
+	sb.WriteString(notUpdated(plan.QueriesNotUpdated, plan.From))
 	return sb.String()
+}
+
+// notUpdated says which queries a rename leaves as written: they mention
+// the old name but are not valid one-line queries.
+func notUpdated(qs []core.QueryNote, from string) string {
+	if len(qs) == 0 {
+		return ""
+	}
+	var pages []string
+	for _, q := range qs {
+		if !slices.Contains(pages, q.Page) {
+			pages = append(pages, q.Page)
+		}
+	}
+	return fmt.Sprintf(" Not updated: %s mentioning %s that %s not a valid one-line query, on %s.",
+		queries(len(qs)), from, pick(len(qs) == 1, "is", "are"), strings.Join(pages, ", "))
 }
 
 // fieldRenamePrompt asks whether the notes and queries follow a renamed
@@ -140,10 +164,24 @@ func (a *app) renameFieldInNotes(r *fieldRename) {
 }
 
 // renameFieldHere renames the field in the definition alone: one edit
-// of the tag's page, undone as one.
+// of the tag's page, undone as one, saved at once. Only from the bytes
+// the count read: when the file on disk, or the page as the app holds
+// it, is not what was counted, nothing is renamed (as a rename in the
+// notes would refuse), rather than leaving the save to back up the disk's
+// version and write over it.
 func (a *app) renameFieldHere(p *pageState, plan core.FieldRenamePlan) {
+	if err := a.leaveForFiles(); err != nil {
+		a.notice = "Could not rename the field: " + err.Error()
+		return
+	}
 	if err := a.open(p); err != nil {
 		a.notice = err.Error()
+		return
+	}
+	disk, err := os.ReadFile(filepath.Join(a.dir, filepath.FromSlash(plan.Definition)))
+	if p.rel != plan.Definition || err != nil || !plan.Counted(plan.Definition, disk) || !plan.Counted(plan.Definition, core.Serialize(p.doc)) {
+		res := core.FieldRename{NotWritten: []core.OptionFile{{File: plan.Definition, Error: "it changed since it was counted"}}}
+		a.notice = fieldRenameNotice(plan, res, fmt.Errorf("%w: 1 file changed since it was counted; nothing was written, count again", core.ErrNotRenamed), false)
 		return
 	}
 	defer a.use(&a.note)()
@@ -151,6 +189,10 @@ func (a *app) renameFieldHere(p *pageState, plan core.FieldRenamePlan) {
 	if !a.change(func() error {
 		return core.RenameDefinitionField(p.doc, templateBlock(p), plan.From, plan.To)
 	}) {
+		return
+	}
+	if err := a.flushEditing(); err != nil { // saved now: the bytes checked are the bytes written over
+		a.notice = "Renamed the field in the definition, but it is not saved yet: " + err.Error()
 		return
 	}
 	views := a.carryFieldView(plan.Tag, plan.From, plan.To)
@@ -164,6 +206,7 @@ func (a *app) renameFieldHere(p *pageState, plan core.FieldRenamePlan) {
 	if views {
 		a.notice += " Its saved sort and group follow."
 	}
+	a.notice += notUpdated(plan.QueriesNotUpdated, plan.From)
 }
 
 // carryFieldView moves the tag's saved sort and group from a renamed
@@ -174,6 +217,14 @@ func (a *app) carryFieldView(tag, from, to string) bool {
 	if !ok {
 		return false
 	}
+	if a.fieldRenames == nil {
+		a.fieldRenames = map[string]map[string]string{}
+	}
+	key := tagViewKey(a.dir, tag)
+	if a.fieldRenames[key] == nil {
+		a.fieldRenames[key] = map[string]string{}
+	}
+	a.fieldRenames[key][strings.ToLower(from)], a.fieldRenames[key][strings.ToLower(to)] = to, from // either way: an undo takes it back
 	moved := false
 	if strings.EqualFold(v.Sort, from) {
 		v.Sort, moved = to, true
@@ -210,6 +261,9 @@ func fieldRenameNotice(plan core.FieldRenamePlan, res core.FieldRename, err erro
 	for _, f := range res.NotWritten {
 		fmt.Fprintf(&sb, " Not written: %s (%s).", f.File, f.Error)
 	}
+	if res.Definition {
+		sb.WriteString(notUpdated(res.QueriesNotUpdated, plan.From))
+	}
 	if len(res.RolledBack) > 0 {
 		var files []string
 		for _, f := range res.RolledBack {
@@ -225,3 +279,18 @@ func fieldRenameNotice(plan core.FieldRenamePlan, res core.FieldRename, err erro
 
 // queries counts live queries.
 func queries(n int) string { return pick(n == 1, "1 live query", fmt.Sprintf("%d live queries", n)) }
+
+// followRename is a saved view whose sort or group names a field the tag
+// no longer has, but which this session renamed (or an undo renamed
+// back): it names the field's name now. Else as it was.
+func (a *app) followRename(tag string, v tableView) tableView {
+	names := a.fieldRenames[tagViewKey(a.dir, tag)]
+	follow := func(s string) string {
+		if other, ok := names[strings.ToLower(s)]; ok && s != "" && !a.tagDefines(tag, s) && a.tagDefines(tag, other) {
+			return other
+		}
+		return s
+	}
+	v.Sort, v.Group = follow(v.Sort), follow(v.Group)
+	return v
+}

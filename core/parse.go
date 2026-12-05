@@ -132,8 +132,6 @@ func unindent(text, indent string) string {
 	return rest
 }
 
-func isFence(s string) bool { return strings.HasPrefix(strings.TrimLeft(s, " \t"), "```") }
-
 // ParseBytes parses one Logseq markdown file. It never fails and never
 // drops a byte: see Document.
 func ParseBytes(raw []byte) *Document {
@@ -155,20 +153,20 @@ func ParseBytes(raw []byte) *Document {
 	var stack []open
 	var cur *Block      // the block whose lines are being read
 	var owned []rawLine // lines after cur's bullet line
-	inFence := false
+	var fence Fence     // cur's lines leave one open
 	var preLines []rawLine
 
 	finish := func() {
 		if cur != nil {
 			cur.setOwned(owned)
-			cur.openFence = inFence
+			cur.openFence = fence
 		}
 		owned = nil
-		inFence = false
+		fence = Fence{}
 	}
 	for _, ln := range lines {
 		indent, content, isBullet := bullet(ln.text)
-		if isBullet && cur != nil && inFence && width(indent) > width(cur.indent) {
+		if isBullet && cur != nil && fence.In() && width(indent) > width(cur.indent) {
 			isBullet = false // a "- " line inside a code block of cur
 		}
 		if !isBullet {
@@ -176,8 +174,8 @@ func ParseBytes(raw []byte) *Document {
 				preLines = append(preLines, ln)
 				continue
 			}
-			if continues(ln.text, cur.indent) && isFence(ln.text) {
-				inFence = !inFence
+			if continues(ln.text, cur.indent) {
+				fence.Line(ln.text)
 			}
 			owned = append(owned, ln)
 			continue
@@ -233,15 +231,13 @@ func (b *Block) setOwned(owned []rawLine) {
 	}
 	b.head = append(b.head, owned[:k+1]...)
 	b.tail = append([]rawLine(nil), owned[k+1:]...)
-	inFence := false
+	var fence Fence
 	var content strings.Builder // one string, not one per line: linear in a long block
 	content.WriteString(b.Content)
 	for _, ln := range owned[:k+1] {
 		rest := unindent(ln.text, b.indent)
-		if isFence(rest) {
-			inFence = !inFence
-		}
-		if !inFence {
+		fence.Line(rest)
+		if !fence.In() {
 			if m := propertyLine.FindStringSubmatch(rest); m != nil {
 				b.Properties = append(b.Properties, [2]string{m[1], m[2]})
 				continue

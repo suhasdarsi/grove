@@ -79,7 +79,7 @@ func emitSiblings(out []rawLine, blocks []*Block, depth, parentWidth int, parent
 		last, prev = ind, &last
 		out = emitHead(out, b, ind, doc)
 		out = append(out, b.tail...)
-		if b.openFence && !b.edited && ind == b.indent && len(b.Children) > 0 {
+		if b.openFence.In() && !b.edited && ind == b.indent && len(b.Children) > 0 {
 			misreads++ // children put under lines that leave a fence open read as its text
 		}
 		out = emitSiblings(out, b.Children, depth+1, width(ind), ind, doc)
@@ -128,13 +128,11 @@ func blockLines(b *Block) []headLine {
 	items := make([]headLine, 0, len(b.head))
 	_, first, _ := bullet(b.head[0].text)
 	items = append(items, headLine{kind: 'c', text: first, ln: b.head[0]})
-	inFence := false
+	var fence Fence
 	for _, ln := range b.head[1:] {
 		rest := unindent(ln.text, b.indent)
-		if isFence(rest) {
-			inFence = !inFence
-		}
-		if !inFence {
+		fence.Line(rest)
+		if !fence.In() {
 			if m := propertyLine.FindStringSubmatch(rest); m != nil {
 				items = append(items, headLine{kind: 'p', key: m[1], text: m[2], ln: ln})
 				continue

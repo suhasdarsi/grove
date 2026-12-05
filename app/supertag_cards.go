@@ -976,13 +976,10 @@ func resultIndex(arr *arrangement, b *core.Block) int {
 // lines as written.
 func proseText(s string) string {
 	lines := strings.Split(s, "\n")
-	fence := false
+	var fence core.Fence
 	for i, line := range lines {
 		t := strings.TrimLeft(line, " \t")
-		if strings.HasPrefix(t, "```") {
-			fence = !fence
-		}
-		if fence {
+		if fence.Line(t); fence.In() {
 			continue
 		}
 		for strings.HasPrefix(t, ">") {
