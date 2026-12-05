@@ -4,6 +4,20 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.18.1] - 2026-12-05
+
+### Changed
+
+- Settings is pinned to the bottom of the sidebar. Find deleted notes
+  and the restore and delete controls under Settings → Trash.
+
+### Fixed
+
+- Opened supertag blocks use the page-title style and the note font for
+  their fields, with more space between the fields and the outline.
+- When the outline is empty, click the **Start writing** bullet or press
+  Enter at the end of the title to add the first note below the fields.
+
 ## [0.18.0] - 2026-12-05
 
 ### Added
