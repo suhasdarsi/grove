@@ -12,8 +12,9 @@ import (
 // that need case-insensitive sets build that themselves.
 func scanText(text string, onPageRef func(string), onBlockRef func(string)) {
 	var fence Fence
-	for _, line := range strings.Split(text, "\n") {
-		if fence.Line(line) || fence.In() {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		if fence.Line(line, SliceLines(lines, i+1)) || fence.In() {
 			continue
 		}
 		scanLine(line, onPageRef, onBlockRef)

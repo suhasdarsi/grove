@@ -6,10 +6,10 @@ import "strings"
 // file's text, leaving everything else — including code spans, fenced code,
 // and plain prose that merely mentions the name — untouched.
 func rewriteText(text, oldName, newName string) string {
-	var fence Fence
+	code := codeLines([]byte(text)) // as the parser reads the file: blocks' fences, a bullet's, the text's before the first bullet
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
-		if fence.Line(line) || fence.In() {
+		if i < len(code) && code[i] {
 			continue
 		}
 		lines[i] = rewriteLine(line, oldName, newName)

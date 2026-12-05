@@ -46,8 +46,12 @@ func inCode(r []rune, caret int) (ls int, code bool) {
 		ls--
 	}
 	var fence core.Fence
-	for _, line := range strings.Split(string(r[:ls]), "\n") {
-		fence.Line(line)
+	lines := strings.Split(string(r[:ls]), "\n") // the last is "": the caret's line, read with the rest below
+	lines = lines[:len(lines)-1]
+	at := 0
+	for _, line := range lines {
+		at += len([]rune(line)) + 1
+		fence.Line(line, core.RuneLines(r, at)) // a fence's closer may come after the caret
 	}
 	return ls, fence.In() || strings.Count(string(r[ls:caret]), "`")%2 == 1
 }

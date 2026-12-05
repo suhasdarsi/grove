@@ -338,7 +338,9 @@ func (b *Block) addTail(lines []rawLine) {
 	b.tail = append(b.tail, lines...)
 	for _, ln := range lines {
 		if !b.Pre && continues(ln.text, b.indent) {
-			b.openFence.Line(ln.text)
+			f := openBackticks(b.openFence)
+			f.Line(ln.text, nil) // a fence that needs its closer opens with it, not here
+			b.openFence = f.openRun()
 		}
 	}
 }

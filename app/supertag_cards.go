@@ -1076,7 +1076,7 @@ func proseText(s string) string {
 	var fence core.Fence
 	for i, line := range lines {
 		t := strings.TrimLeft(line, " \t")
-		if fence.Line(t); fence.In() {
+		if fence.Line(t, core.SliceLines(lines, i+1)); fence.In() {
 			continue
 		}
 		for strings.HasPrefix(t, ">") {

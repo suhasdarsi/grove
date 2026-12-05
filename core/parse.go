@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"iter"
 	"regexp"
 	"strings"
 )
@@ -134,7 +135,55 @@ func unindent(text, indent string) string {
 
 // ParseBytes parses one Logseq markdown file. It never fails and never
 // drops a byte: see Document.
-func ParseBytes(raw []byte) *Document {
+func ParseBytes(raw []byte) *Document { return parse(raw, nil) }
+
+// codeLines is, for each of raw's lines, whether the parser reads it as
+// code: a fence's line, or one inside it, wherever the fence opens (in a
+// block's text, on its bullet line, before the first bullet).
+func codeLines(raw []byte) []bool {
+	var code []bool
+	parse(raw, &code)
+	return code
+}
+
+// fenced is, for each of a block's head lines after its bullet line,
+// whether it is a fence's line, as setOwned reads them.
+func (b *Block) fenced() []bool {
+	head := b.head[1:]
+	_, first, _ := bullet(b.head[0].text)
+	var fence Fence
+	fence.first(first, width(b.indent)+2, rawTexts(head, 0))
+	out := make([]bool, len(head))
+	for i, ln := range head {
+		out[i] = fence.Line(ln.text, rawTexts(head, i+1)) || fence.In()
+	}
+	return out
+}
+
+// rawTexts yields the texts of lines[from:].
+func rawTexts(lines []rawLine, from int) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for _, ln := range lines[from:] {
+			if !yield(ln.text) {
+				return
+			}
+		}
+	}
+}
+
+// continuing yields the texts of lines[from:] while they continue a block
+// at indent: the rest of that block's text, where its fence must close.
+func continuing(lines []rawLine, from int, indent string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for _, ln := range lines[from:] {
+			if !continues(ln.text, indent) || !yield(ln.text) {
+				return
+			}
+		}
+	}
+}
+
+func parse(raw []byte, code *[]bool) *Document {
 	doc := &Document{IndentUnit: "\t", Newline: "\n", finalNewline: true}
 	if bytes.HasPrefix(raw, bom) {
 		doc.BOM = true
@@ -155,28 +204,50 @@ func ParseBytes(raw []byte) *Document {
 	var owned []rawLine // lines after cur's bullet line
 	var fence Fence     // cur's lines leave one open
 	var preLines []rawLine
+	// A fence in the text before the first bullet: its lines, bullets too,
+	// are that text. It opens and closes unindented, where no block's
+	// line is (a block's own lines are indented under its bullet), and
+	// needs its closer: an unclosed or indented one is that text's, as
+	// 0.17.0 read it, and never runs into the blocks.
+	var preFence Fence
+	if code != nil {
+		*code = make([]bool, len(lines))
+	}
+	mark := func(i int, on bool) {
+		if code != nil && on {
+			(*code)[i] = true
+		}
+	}
 
 	finish := func() {
 		if cur != nil {
 			cur.setOwned(owned)
-			cur.openFence = fence
+			cur.openFence = fence.openRun()
 		}
 		owned = nil
 		fence = Fence{}
 	}
-	for _, ln := range lines {
+	for i, ln := range lines {
 		indent, content, isBullet := bullet(ln.text)
+		if cur == nil && (!isBullet || preFence.In()) {
+			in := preFence.In()
+			if preFence.In() {
+				mark(i, preFence.Line(ln.text, nil) || in)
+			} else if w, _, _ := opens(ln.text); w == 0 {
+				mark(i, preFence.first(ln.text, 0, rawTexts(lines, i+1)))
+			}
+			preLines = append(preLines, ln)
+			continue
+		}
 		if isBullet && cur != nil && fence.In() && width(indent) > width(cur.indent) {
 			isBullet = false // a "- " line inside a code block of cur
 		}
 		if !isBullet {
-			if cur == nil {
-				preLines = append(preLines, ln)
-				continue
-			}
+			in := fence.In()
 			if continues(ln.text, cur.indent) {
-				fence.Line(ln.text)
+				mark(i, fence.Line(ln.text, continuing(lines, i+1, cur.indent)))
 			}
+			mark(i, in)
 			owned = append(owned, ln)
 			continue
 		}
@@ -198,6 +269,8 @@ func ParseBytes(raw []byte) *Document {
 		}
 		stack = append(stack, open{b, w})
 		cur = b
+		// A fence opening on the bullet's line, closed in the block's text.
+		mark(i, fence.first(content, width(indent)+2, continuing(lines, i+1, indent)))
 	}
 	finish()
 
@@ -231,17 +304,21 @@ func (b *Block) setOwned(owned []rawLine) {
 	}
 	b.head = append(b.head, owned[:k+1]...)
 	b.tail = append([]rawLine(nil), owned[k+1:]...)
+	head := owned[:k+1]
 	var fence Fence
+	fence.first(b.Content, width(b.indent)+2, rawTexts(head, 0))
 	var content strings.Builder // one string, not one per line: linear in a long block
 	content.WriteString(b.Content)
-	for _, ln := range owned[:k+1] {
+	for i, ln := range head {
 		rest := unindent(ln.text, b.indent)
-		fence.Line(rest)
-		if !fence.In() {
-			if m := propertyLine.FindStringSubmatch(rest); m != nil {
-				b.Properties = append(b.Properties, [2]string{m[1], m[2]})
-				continue
-			}
+		if fence.Line(ln.text, rawTexts(head, i+1)) || fence.In() {
+			content.WriteByte('\n')
+			content.WriteString(rest)
+			continue
+		}
+		if m := propertyLine.FindStringSubmatch(rest); m != nil {
+			b.Properties = append(b.Properties, [2]string{m[1], m[2]})
+			continue
 		}
 		content.WriteByte('\n')
 		content.WriteString(rest)

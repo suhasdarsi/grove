@@ -24,9 +24,10 @@ type Block struct {
 	// was parsed (or that was created by an operation): Serialize
 	// regenerates its head from them instead of reusing what was read.
 	edited bool
-	// openFence marks a block whose lines as read leave a code fence
-	// open: a deeper bullet after them reads as its text, not a child.
-	openFence Fence
+	// openFence is the run of the code fence a block's lines as read
+	// leave open (0: none): a deeper bullet after them reads as its text,
+	// not a child. Only a backtick fence is left open (Fence).
+	openFence int32
 
 	Properties [][2]string
 	Marker     *string

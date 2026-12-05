@@ -169,6 +169,11 @@ func (a *app) renameFieldInNotes(r *fieldRename) {
 // it, is not what was counted, nothing is renamed (as a rename in the
 // notes would refuse), rather than leaving the save to back up the disk's
 // version and write over it.
+//
+// From there on it is an ordinary edit of the page: no backup is made
+// (none is for any edit), and it is undone as any edit is. An outside write that lands
+// while it saves meets the saver's one rule for every edit: the outside
+// version goes to grove/bak and Grove's edit is written. (SPEC.md.)
 func (a *app) renameFieldHere(p *pageState, plan core.FieldRenamePlan) {
 	if err := a.leaveForFiles(); err != nil {
 		a.notice = "Could not rename the field: " + err.Error()

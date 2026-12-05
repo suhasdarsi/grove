@@ -66,7 +66,7 @@ func tokenize(s string) []tok {
 			end++
 		}
 		in := fence.In()
-		isFence := fence.LineRunes(r[i:end])
+		isFence := fence.LineRunes(r[i:end], core.RuneLines(r, end+1))
 		switch {
 		case isFence || in:
 			if end > i {

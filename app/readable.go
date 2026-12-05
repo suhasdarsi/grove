@@ -80,7 +80,7 @@ func readText(s string, max int, drop string, resolve, name func(string) string)
 			r.stop(s)
 			break
 		}
-		if !fence.Line(line) {
+		if !fence.Line(line, core.Lines(rest)) {
 			if !first {
 				r.space()
 			}

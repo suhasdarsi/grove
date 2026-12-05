@@ -38,7 +38,7 @@ func ScanTagsAt(s string, visit func(name string, start, end int)) {
 			end++
 		}
 		switch {
-		case fence.LineRunes(r[i:end]) || fence.In():
+		case fence.LineRunes(r[i:end], RuneLines(r, end+1)) || fence.In():
 		default:
 			scanTagRange(r, i, end, visit)
 		}

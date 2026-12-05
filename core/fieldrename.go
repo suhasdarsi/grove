@@ -701,6 +701,9 @@ func renameQuery(content, tag, old, to string) (string, int) {
 	if !names(q.Field) && !names(q.Sort) && !names(q.Group) {
 		return "", queryOther
 	}
+	if spelled := func(s string) bool { return !names(s) || s == to }; spelled(q.Field) && spelled(q.Sort) && spelled(q.Group) {
+		return "", queryOther // a case-only rename, spelled so already: nothing to change
+	}
 	out, renamed := renameQueryField(content, tag, old, to)
 	want := q
 	for _, s := range []*string{&want.Field, &want.Sort, &want.Group} {
@@ -733,7 +736,7 @@ func renameQueryField(content, tag, old, to string) (string, bool) {
 	// name replaces the name at s[i:] (after any spaces) when it is old.
 	name := func(s string, i int, word string) string {
 		i += len(s[i:]) - len(strings.TrimLeft(s[i:], " \t"))
-		if !strings.EqualFold(word, old) || !strings.HasPrefix(s[i:], word) {
+		if !strings.EqualFold(word, old) || !strings.HasPrefix(s[i:], word) || word == to {
 			return s
 		}
 		changed = true

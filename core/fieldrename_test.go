@@ -405,3 +405,40 @@ func TestRenameFieldCaseOnlyAndPropertyNames(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// A case-only rename leaves every line already spelled the new way (a
+// query's field, sort or group, a field line, a property, a page's
+// header) and changes the rest: an identical line is not a change.
+func TestCaseOnlyRenameLeavesWhatIsSpelledSo(t *testing.T) {
+	def := "- Fields\n  supertag-template:: true\n  - Status:\n"
+	files := map[string]string{
+		"pages/Post.md":   def,
+		"pages/Query.md":  "- #Post | status = draft\n",
+		"pages/Mixed.md":  "- #Post | status = draft | sort Status desc\n",
+		"pages/Sorted.md": "- #Post | Status = draft | group status\n",
+		"pages/Note.md":   "- A #Post\n  - status: draft\n- B #Post\n  status:: done\n",
+		"pages/Head.md":   "status:: x\n#Post\n\n- y\n",
+	}
+	dir := writeGraph(t, files)
+	plan, err := PlanFieldRename(dir, "Post", "Status", "status")
+	if err != nil || plan.Queries != 2 || plan.Notes() != 0 || len(plan.QueriesNotUpdated) != 0 {
+		t.Fatalf("%v %+v", err, plan)
+	}
+	if _, err := ApplyFieldRename(plan, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	got := readAll(t, dir, files)
+	want := map[string]string{
+		"pages/Post.md":   strings.Replace(def, "Status:", "status:", 1),
+		"pages/Mixed.md":  "- #Post | status = draft | sort status desc\n",
+		"pages/Sorted.md": "- #Post | status = draft | group status\n",
+	}
+	for f, text := range files {
+		if w, ok := want[f]; ok {
+			text = w
+		}
+		if got[f] != text {
+			t.Errorf("%s: %q, want %q", f, got[f], text)
+		}
+	}
+}
