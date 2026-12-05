@@ -174,7 +174,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 						}
 						c.Invalidate()
 					}
-					if m.Item("Change icon…").Chosen() {
+					if m.Item("Change icon and colour…").Chosen() {
 						a.openIconPicker(name)
 						c.Invalidate()
 					}

@@ -112,7 +112,7 @@ func ValidFieldName(name string) bool {
 func HiddenProperty(key string) bool {
 	k := strings.ToLower(strings.TrimSpace(key))
 	switch k {
-	case "id", "collapsed", "heading", "background-color", "created-at", "updated-at", "custom-id", TemplateMarker, IconProperty:
+	case "id", "collapsed", "heading", "background-color", "created-at", "updated-at", "custom-id", TemplateMarker, IconProperty, ColorProperty:
 		return true
 	}
 	return strings.HasPrefix(k, "logseq.") || strings.HasPrefix(k, "hl-")

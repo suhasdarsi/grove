@@ -206,7 +206,7 @@ func cmdTagIcon(args []string) error {
 			}
 		}
 		if len(like) == 0 {
-			return fmt.Errorf("no icon %q; see https://reicon.dev/icons?weight=outline", args[2])
+			return fmt.Errorf("no icon %q in Grove's set; choose one in the app's icon picker", args[2])
 		}
 		return fmt.Errorf("no icon %q; did you mean %s", args[2], strings.Join(like, ", "))
 	}
@@ -237,6 +237,61 @@ func cmdTagIcon(args []string) error {
 		return err
 	}
 	return printJSON(result{out, name})
+}
+
+// cmdTagColor sets the colour a tag's page names: one of core.TagColors,
+// none (drawn in the text colour), or default (the line taken off: the
+// tag's hashed colour again). It makes the tag's page when there is none;
+// only the colour's line changes.
+func cmdTagColor(args []string) error {
+	const usage = "tag-color <graph> <tag> <color|none|default>"
+	if err := need(args, 3, usage); err != nil {
+		return err
+	}
+	if len(args) > 3 {
+		return fmt.Errorf("usage: grove %s (quote a tag with spaces)", usage)
+	}
+	tag, err := tagArg(args[1])
+	if err != nil {
+		return err
+	}
+	name := strings.ToLower(strings.TrimSpace(args[2]))
+	if name == "default" {
+		name = ""
+	}
+	if name != "" && !core.ValidTagColor(name) {
+		return fmt.Errorf("no colour %q; one of %s, none or default", args[2], strings.Join(core.TagColors, ", "))
+	}
+	t, err := tagTarget(args[0], tag)
+	if err != nil {
+		return err
+	}
+	type result struct {
+		changed
+		Color string `json:"color"`
+	}
+	shown := name
+	if shown == "" {
+		shown = core.DefaultTagColor(t.name)
+	}
+	out, err := changePage(args[0], t, func(old []byte) ([]byte, error) {
+		doc := core.ParseBytes(old)
+		did, err := core.SetTagColor(doc, name)
+		if err != nil {
+			return nil, err
+		}
+		if !did {
+			return nil, errUnchanged
+		}
+		return core.Serialize(doc), nil
+	})
+	if errors.Is(err, errUnchanged) {
+		return printJSON(result{changed{Page: t.name, File: t.file}, shown})
+	}
+	if err != nil {
+		return err
+	}
+	return printJSON(result{out, shown})
 }
 
 // beforeRead runs before changePage reads the page: tests change the

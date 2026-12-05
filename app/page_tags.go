@@ -134,18 +134,19 @@ func (a *app) pageFieldValue(c *ui.Context, cell supertagCell, value string) {
 func (a *app) pageTagChip(c *ui.Context, p *pageState, tag string) {
 	th := a.th
 	name := a.g.supertagName(tag)
+	ink := a.tagInk(name, th.text2)
+	fill := th.tagBg // a quiet tint of the tag's colour; the theme's chip fill for none
+	if a.tagColorName(name) != core.NoColor {
+		fill = ink.Alpha(pick[float32](th.dark, 0.16, 0.12))
+	}
 	chip := ui.Row(c.Key("tag "+strings.ToLower(tag))).AlignItems(ui.Center).Gap(2).Padding(2, 6).Radius(5).
-		Background(th.tagBg).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("#" + name)
+		Background(fill).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("#" + name)
 	over := chip.Hovered()
 	chip.Children(func() {
-		if a.tagIconName(name) != "" { // its icon in place of #
-			a.tagIcon(c, name, 16, th.tag).Margin(0, 2, 0, 0)
-			tsUI.on(ui.Text(c, nbsp(name))).Label("#" + nbsp(name)).TextColor(th.tag).SingleLine()
-		} else {
-			tsUI.on(ui.Text(c, "#"+nbsp(name))).TextColor(th.tag).SingleLine()
-		}
+		a.tagIcon(c, name, 16, th.text2).Margin(0, 2, 0, 0) // its icon, or #, in its colour
+		tsUI.on(ui.Text(c, nbsp(name))).Label("#" + nbsp(name)).TextColor(th.text).SingleLine()
 		if over {
-			x := tsUI.on(ui.Text(c.Key("remove"), "×")).TextColor(th.tag).Label("Remove #"+name+" from this page").
+			x := tsUI.on(ui.Text(c.Key("remove"), "×")).TextColor(th.text2).Label("Remove #"+name+" from this page").
 				Role(ui.RoleButton).Cursor(ui.CursorPointer).Padding(0, 0, 0, 2)
 			if x.Clicked() {
 				a.removePageTag(p, tag)

@@ -666,7 +666,7 @@ func (a *app) viewSwitch(c *ui.Context, v tableView, set func(tableView)) {
 			} else if b.Hovered() {
 				col = th.text
 			}
-			b.Children(func() { ui.Icon(c, reiconSVG(pick(cards, "grid", "menu"))).Size(16, 16).TextColor(col) })
+			b.Children(func() { ui.Icon(c, icon(pick(cards, "grid", "menu"))).Size(16, 16).TextColor(col) })
 			if (b.Clicked() || b.Shortcut(0, ui.KeyEnter)) && !on {
 				v.Cards = cards
 				set(v)

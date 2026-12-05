@@ -54,6 +54,7 @@ func themeByID(id string) themeSpec {
 // guides and rims are marks, lighter on purpose.
 
 var moonLight = &theme{
+	tagHues:    hues("#437EC8", "#038F8F", "#3D914E", "#9D7603", "#B66522", "#BE5A54", "#B55988", "#8969BE"),
 	background: ui.Hex("#F1ECE2"), surface: ui.Hex("#F9F6F0"), raised: ui.Hex("#FFFDF8"),
 	text: ui.Hex("#232836"), text2: ui.Hex("#545A69"), text3: ui.Hex("#8A8577"), sideText: ui.Hex("#232836"),
 	accent: ui.Hex("#2F3E9E"), accentText: ui.Hex("#2F3E9E"), link: ui.Hex("#2F3E9E"), linkHover: ui.Hex("#1F2B7A"),
@@ -67,6 +68,7 @@ var moonLight = &theme{
 }
 
 var moonDark = &theme{
+	tagHues:    hues("#6AA7F4", "#16BBBC", "#67BB75", "#CA9D33", "#E28D4F", "#EB827B", "#E181B0", "#B191EA"),
 	dark:       true,
 	background: ui.Hex("#1B1F2A"), surface: ui.Hex("#232836"), raised: ui.Hex("#2B3142"),
 	text: ui.Hex("#ECE5D8"), text2: ui.Hex("#B8B1A4"), text3: ui.Hex("#7F7A70"), sideText: ui.Hex("#ECE5D8"),
@@ -81,6 +83,7 @@ var moonDark = &theme{
 }
 
 var inkLight = &theme{
+	tagHues:    hues("#3D84DB", "#179696", "#329B4B", "#A57C00", "#C56604", "#CE5954", "#C35890", "#926BCF"),
 	background: ui.Hex("#F7F7F5"), surface: ui.Hex("#FFFFFF"), raised: ui.Hex("#FFFFFF"),
 	text: ui.Hex("#0D0D0D"), text2: ui.Hex("#575757"), text3: ui.Hex("#8F8F8F"), sideText: ui.Hex("#0D0D0D"),
 	accent: ui.Hex("#C22D0F"), accentText: ui.Hex("#C22D0F"), link: ui.Hex("#C22D0F"), linkHover: ui.Hex("#9E230A"),
@@ -94,6 +97,7 @@ var inkLight = &theme{
 }
 
 var inkDark = &theme{
+	tagHues:    hues("#6AA7F4", "#16BBBC", "#67BB75", "#CA9D33", "#E28D4F", "#EB827B", "#E181B0", "#B191EA"),
 	dark:       true,
 	background: ui.Hex("#0A0A0A"), surface: ui.Hex("#000000"), raised: ui.Hex("#141414"),
 	text: ui.Hex("#F5F5F5"), text2: ui.Hex("#A3A3A3"), text3: ui.Hex("#6B6B6B"), sideText: ui.Hex("#F5F5F5"),
@@ -108,6 +112,7 @@ var inkDark = &theme{
 }
 
 var readLight = &theme{
+	tagHues:    hues("#4A81C5", "#0B9191", "#469254", "#A07809", "#B56930", "#BC605A", "#B35F89", "#8A6DBC"),
 	background: ui.Hex("#F2EFE9"), surface: ui.Hex("#FBFAF7"), raised: ui.Hex("#FFFFFF"),
 	text: ui.Hex("#2A2825"), text2: ui.Hex("#66625B"), text3: ui.Hex("#86817A"), sideText: ui.Hex("#2A2825"),
 	accent: ui.Hex("#2F6F62"), accentText: ui.Hex("#2F6F62"), link: ui.Hex("#2F6F62"), linkHover: ui.Hex("#1F5248"),
@@ -121,6 +126,7 @@ var readLight = &theme{
 }
 
 var readDark = &theme{
+	tagHues:    hues("#6AA7F4", "#16BBBC", "#67BB75", "#CA9D33", "#E28D4F", "#EB827B", "#E181B0", "#B191EA"),
 	dark:       true,
 	background: ui.Hex("#151513"), surface: ui.Hex("#1C1B19"), raised: ui.Hex("#262522"),
 	text: ui.Hex("#E9E5DD"), text2: ui.Hex("#A9A39A"), text3: ui.Hex("#77726A"), sideText: ui.Hex("#E9E5DD"),

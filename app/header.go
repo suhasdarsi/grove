@@ -60,14 +60,10 @@ func (a *app) headerRow(c *ui.Context) {
 				}
 				sep("sep")
 				name := a.g.supertagName(a.shown.name)
-				if reiconSVG(a.tagIconName(name)) != nil { // its icon, beside the name
-					ui.Row(c.Key("tag crumb")).Gap(5).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
-						a.tagIcon(c, name, 15, th.text2)
-						crumb("tag", name, true)
-					})
-				} else {
-					crumb("tag", "#"+name, true)
-				}
+				ui.Row(c.Key("tag crumb")).Gap(5).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+					a.tagIcon(c, name, 15, th.text2) // its icon (or #) in its colour, beside the name
+					crumb("tag", name, true).Label("#" + name)
+				})
 			case a.zoom != nil:
 				a.breadcrumb(c)
 			case a.journal:

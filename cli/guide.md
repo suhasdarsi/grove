@@ -36,7 +36,8 @@ Supertags (see below):
     grove set $G "Page name" Status Published   # sets one of the page's fields
     grove migrate-tags $G > plan.json           # lists pages to move tags onto, writes nothing
     grove migrate-tags $G --apply plan.json     # converts exactly what plan.json lists
-    grove tag-icon $G "Blog Post" book-open     # the tag's icon (a Reicon outline name), or none
+    grove tag-icon $G "Blog Post" book-open     # the tag's icon (one of Grove's set), or none
+    grove tag-color $G "Blog Post" teal         # the tag's colour, none, or default
     grove rename-option $G "Blog Post" Status Draft Writing   # in the definition and every note
     grove tag-delete $G "Blog Post" --dry-run   # what deleting the tag would change; writes nothing
     grove tag-delete $G "Blog Post"             # off every page and block, then its definition
@@ -89,8 +90,13 @@ A supertag is a tag with fields. Classify with supertags, never with
   unasked. `grove tagged` filters match a choice, box, number or day
   however it is written (`Status=draft` finds `Status: Draft`).
 - A tag's icon is a `supertag-icon:: <name>` line on that same block
-  (a Reicon outline icon; `grove tags` shows it as `icon`). Set it with
-  `grove tag-icon`, never by hand; it is not a field.
+  (one of Grove's curated Reicon outline icons; `grove tags` shows it as
+  `icon`). Set it with `grove tag-icon`, never by hand; it is not a field.
+- A tag's colour is a `supertag-color:: <name>` line there too: blue,
+  teal, green, yellow, orange, red, pink, purple, or none (the text
+  colour). With no line, a tag takes a colour from its name, always the
+  same. `grove tags` shows the colour it is drawn in as `color`; set it
+  with `grove tag-color` (`default` takes the line off), never by hand.
 - A page carries tags in its header, before its first bullet: a first line
   of only tags, then one `Name: value` line per field, then a blank line:
 

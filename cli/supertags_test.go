@@ -8,6 +8,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"grove/core"
 )
 
 const blogDef = "- Supertag fields\n  supertag-template:: true\n\t- Status: Draft\n\t- Published:\n"
@@ -366,6 +368,40 @@ func TestTagIconCommand(t *testing.T) {
 	}
 	if !strings.Contains(grove(t, "", "tags", dir), `"name":"Blog Post","fields"`) || strings.Contains(grove(t, "", "tags", dir), `"icon":"book-open"`) {
 		t.Fatal("tags after none")
+	}
+}
+
+// tag-color: only the colour's line changes; none is kept; default takes
+// the line off; an unknown name is refused; tags shows the colour drawn.
+func TestTagColorCommand(t *testing.T) {
+	dir := graph(t, map[string]string{
+		"pages/Blog Post.md": blogDef,
+		"pages/Ideas.md":     "- A post #[[Blog Post]] #idea\n",
+	})
+	out := grove(t, "", "tag-color", dir, "#[[blog post]]", "Teal")
+	if !strings.Contains(out, `"color":"teal"`) {
+		t.Fatalf("tag-color: %s", out)
+	}
+	want := strings.Replace(blogDef, "true\n", "true\n  supertag-color:: teal\n", 1)
+	if got := file(t, dir, "pages/Blog Post.md"); got != want {
+		t.Fatalf("written %q", got)
+	}
+	grove(t, "", "tag-icon", dir, "Blog Post", "book-open") // beside it, neither touched
+	grove(t, "", "tag-color", dir, "Blog Post", "none")
+	if got := file(t, dir, "pages/Blog Post.md"); !strings.Contains(got, "supertag-color:: none\n") || !strings.Contains(got, "supertag-icon:: book-open\n") || strings.Count(got, "supertag-color") != 1 {
+		t.Fatalf("none %q", got)
+	}
+	var tags []struct{ Name, Icon, Color string }
+	json.Unmarshal([]byte(grove(t, "", "tags", dir)), &tags)
+	if len(tags) != 2 || tags[0].Color != "none" || tags[1].Color != core.DefaultTagColor("idea") {
+		t.Fatalf("tags %+v", tags)
+	}
+	if _, err := groveErr(t, "tag-color", dir, "idea", "mauve"); err == nil || !strings.Contains(err.Error(), "no colour") {
+		t.Fatalf("unknown: %v", err)
+	}
+	grove(t, "", "tag-color", dir, "Blog Post", "default")
+	if got := file(t, dir, "pages/Blog Post.md"); strings.Contains(got, "supertag-color") {
+		t.Fatalf("default left %q", got)
 	}
 }
 

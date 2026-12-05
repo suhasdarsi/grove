@@ -22,7 +22,7 @@ func TestFirstIconWhileEditingElsewhere(t *testing.T) {
 	h.tt.Type(" here")
 	h.tt.Frame()
 	h.rightClickSide("Tag topic")
-	h.choose("Change icon…")
+	h.choose("Change icon and colour…")
 	h.tt.Type("rocket")
 	h.key(0, ui.KeyEnter)
 	h.tt.Frame()

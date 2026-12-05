@@ -26,6 +26,7 @@ type TagInfo struct {
 	Pages  int     `json:"pages"`          // pages that have it themselves
 	Blocks int     `json:"blocks"`         // blocks that have it
 	Icon   string  `json:"icon,omitempty"` // its page's icon (IconProperty), as written
+	Color  string  `json:"color"`          // the colour it is drawn in (TagColor): its page's, else its default
 }
 
 // BlockTags are a block's tags, in order, read as the app reads them
@@ -47,7 +48,7 @@ func BlockTags(b *Block) []string {
 	add := func(name string) { tags = append(tags, name) }
 	ScanTags(b.Content, add)
 	for _, kv := range b.Properties {
-		if !SupertagMarker(kv[0]) { // an icon's name is never a tag use
+		if !SupertagMarker(kv[0]) { // an icon's or colour's name is never a tag use
 			ScanTags(kv[1], add)
 		}
 	}
@@ -174,8 +175,11 @@ func (g *Graph) Tags() []TagInfo {
 			info.Name = p.Name
 		}
 		info.Fields = g.TagFields(info.Name)
+		info.Color = DefaultTagColor(info.Name)
 		if p := g.ByLower[strings.ToLower(info.Name)]; p != nil && p.HasFile {
-			info.Icon = TagIcon(&Document{Blocks: p.Top})
+			doc := &Document{Blocks: p.Top}
+			info.Icon = TagIcon(doc)
+			info.Color = TagColor(doc, info.Name)
 		}
 		if info.Fields == nil {
 			info.Fields = []Field{}

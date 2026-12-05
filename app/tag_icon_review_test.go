@@ -62,7 +62,7 @@ func TestTagIconLeavesTheEditorAlone(t *testing.T) {
 	h.tt.Frame()
 	cur := h.a.cur
 	h.rightClickSide("Tag project")
-	h.choose("Change icon…")
+	h.choose("Change icon and colour…")
 	h.tt.Type("rocket")
 	h.key(0, ui.KeyEnter)
 	h.tt.Frame()
@@ -106,7 +106,7 @@ func TestIconPickerEnterWithNoMatchKeepsTheIcon(t *testing.T) {
 	h.a.setTagIcon("project", "star")
 	h.tt.Frame()
 	h.rightClickSide("Tag project")
-	h.choose("Change icon…")
+	h.choose("Change icon and colour…")
 	h.tt.Type("zzzzz-no-match")
 	h.tt.Frame()
 	h.shown("No icons match")

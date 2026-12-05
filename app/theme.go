@@ -34,14 +34,23 @@ type theme struct {
 	taskRim      ui.Color // an open task's box
 	doing        ui.Color
 	done         ui.Color
-	canceled     ui.Color // box fill and error wash
-	canceledText ui.Color // canceled tasks and save errors
-	highlight    ui.Color // ==text== and ^^text^^
-	shadow       ui.Color // a popover's
-	bullet       ui.Color // a block's dot at rest
-	guide        ui.Color // the indent guide
-	checkInk     ui.Color // the tick and cross on a filled task box
-	tagBg        ui.Color // a #tag chip's fill
+	canceled     ui.Color    // box fill and error wash
+	canceledText ui.Color    // canceled tasks and save errors
+	highlight    ui.Color    // ==text== and ^^text^^
+	shadow       ui.Color    // a popover's
+	bullet       ui.Color    // a block's dot at rest
+	guide        ui.Color    // the indent guide
+	checkInk     ui.Color    // the tick and cross on a filled task box
+	tagBg        ui.Color    // a #tag chip's fill
+	tagHues      [8]ui.Color // the tag colours, core.TagColors' order: icons and a chip's mark, 3:1 or better on background, surface and raised
+}
+
+// hues is a theme's tag colours, in core.TagColors' order.
+func hues(hex ...string) (out [8]ui.Color) {
+	for i, h := range hex {
+		out[i] = ui.Hex(h)
+	}
+	return out
 }
 
 var (
@@ -50,6 +59,7 @@ var (
 )
 
 var lightTheme = &theme{
+	tagHues:      hues("#2669B7", "#107878", "#187D35", "#846304", "#9E5109", "#AA413D", "#A14074", "#7652AC"),
 	background:   ui.Hex("#D2CEC6"),
 	surface:      ui.Hex("#DAD6CD"),
 	raised:       ui.Hex("#FBF6ED"),
@@ -85,6 +95,7 @@ var lightTheme = &theme{
 }
 
 var darkTheme = &theme{
+	tagHues:      hues("#6AA7F4", "#16BBBC", "#67BB75", "#CA9D33", "#E28D4F", "#EB827B", "#E181B0", "#B191EA"),
 	dark:         true,
 	background:   ui.Hex("#252422"),
 	surface:      ui.Hex("#1F1E1C"),

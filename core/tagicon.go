@@ -20,20 +20,25 @@ import (
 const IconProperty = "supertag-icon"
 
 // SupertagMarker is whether a property is one of the supertag markers
-// (supertag-template, supertag-icon), whose values are never read for
-// tags or links. Other properties' values are, hidden or not.
+// (supertag-template, supertag-icon, supertag-color), whose values are
+// never read for tags or links. Other properties' values are, hidden or
+// not.
 func SupertagMarker(key string) bool {
-	return strings.EqualFold(key, TemplateMarker) || strings.EqualFold(key, IconProperty)
+	return strings.EqualFold(key, TemplateMarker) || strings.EqualFold(key, IconProperty) || strings.EqualFold(key, ColorProperty)
 }
 
 // TemplateContent is the definition block's text when Grove adds it.
 const TemplateContent = "Supertag fields"
 
 // TagIcon is the icon a tag's page names, or "": the first icon line.
-func TagIcon(page *Document) string {
+func TagIcon(page *Document) string { return templateProp(page, IconProperty) }
+
+// templateProp is the first key line's value on page's definition
+// block, or "".
+func templateProp(page *Document, key string) string {
 	if b := TemplateBlock(page); b != nil {
 		for _, kv := range b.Properties {
-			if strings.EqualFold(kv[0], IconProperty) {
+			if strings.EqualFold(kv[0], key) {
 				return strings.TrimSpace(kv[1])
 			}
 		}
@@ -65,24 +70,30 @@ func SetTagIcon(doc *Document, name string) (bool, error) {
 	if name != "" && !ValidIconName(name) {
 		return false, fmt.Errorf("not an icon name: %q", name)
 	}
+	return setTemplateProp(doc, IconProperty, name), nil
+}
+
+// setTemplateProp sets key's line on doc's definition block to name ("",
+// none), as SetTagIcon describes, and reports whether doc changed.
+func setTemplateProp(doc *Document, key, name string) bool {
 	b := TemplateBlock(doc)
 	if b == nil {
 		if name == "" {
-			return false, nil
+			return false
 		}
-		AppendBlock(doc, nil, TemplateContent, [2]string{TemplateMarker, "true"}, [2]string{IconProperty, name})
-		return true, nil
+		AppendBlock(doc, nil, TemplateContent, [2]string{TemplateMarker, "true"}, [2]string{key, name})
+		return true
 	}
 	// The properties as read, with the icon's set as asked.
 	var props [][2]string
 	placed := false
 	for _, kv := range b.Properties {
-		if !strings.EqualFold(kv[0], IconProperty) {
+		if !strings.EqualFold(kv[0], key) {
 			props = append(props, kv)
 			continue
 		}
 		if name != "" && !placed {
-			props = append(props, [2]string{IconProperty, name})
+			props = append(props, [2]string{key, name})
 			placed = true
 		}
 	}
@@ -91,19 +102,19 @@ func SetTagIcon(doc *Document, name string) (bool, error) {
 		for _, kv := range props {
 			with = append(with, kv)
 			if kv[0] == TemplateMarker && !placed {
-				with = append(with, [2]string{IconProperty, name})
+				with = append(with, [2]string{key, name})
 				placed = true
 			}
 		}
 		props = with
 	}
 	if equalProps(props, b.Properties) {
-		return false, nil
+		return false
 	}
 	if b.edited || len(b.head) == 0 { // regenerated anyway
 		b.Properties = props
 		b.edited = true
-		return true, nil
+		return true
 	}
 	// Edit the raw lines: everything else is written as read. A page's
 	// properties are the lines it starts with (readPre); a block's are
@@ -136,13 +147,13 @@ func SetTagIcon(doc *Document, name string) (bool, error) {
 		}
 		lead := ln.text[:len(ln.text)-len(strings.TrimLeft(ln.text, " \t"))]
 		switch {
-		case strings.EqualFold(m[1], IconProperty):
+		case strings.EqualFold(m[1], key):
 			if name != "" && !done {
-				head = append(head, rawLine{lead + IconProperty + ":: " + name, ln.end})
+				head = append(head, rawLine{lead + key + ":: " + name, ln.end})
 				done = true
 			}
-		case m[1] == TemplateMarker && name != "" && !done && !hasIconLine(b):
-			head = append(head, ln, rawLine{lead + IconProperty + ":: " + name, ln.end})
+		case m[1] == TemplateMarker && name != "" && !done && !hasProp(b, key):
+			head = append(head, ln, rawLine{lead + key + ":: " + name, ln.end})
 			done = true
 		default:
 			head = append(head, ln)
@@ -150,12 +161,12 @@ func SetTagIcon(doc *Document, name string) (bool, error) {
 	}
 	b.head = head
 	b.Properties = props
-	return true, nil
+	return true
 }
 
-func hasIconLine(b *Block) bool {
+func hasProp(b *Block, key string) bool {
 	for _, kv := range b.Properties {
-		if strings.EqualFold(kv[0], IconProperty) {
+		if strings.EqualFold(kv[0], key) {
 			return true
 		}
 	}

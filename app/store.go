@@ -199,6 +199,7 @@ type store struct {
 
 	queue   chan []byte
 	pending sync.WaitGroup // writes queued and not done
+	queued  atomic.Int32   // and their count, read without waiting
 	failed  atomic.Bool    // the last write failed: the page has edits the file lacks
 }
 
@@ -229,6 +230,7 @@ func (s *store) writer() {
 			s.failed.Store(err != nil)
 		}
 		s.mu.Unlock()
+		s.queued.Add(-1)
 		s.pending.Done()
 	}
 }
@@ -306,6 +308,7 @@ func (s *store) save(data []byte) {
 	if same {
 		select { // drop a queued write of other bytes: the file is right
 		case <-s.queue:
+			s.queued.Add(-1)
 			s.pending.Done()
 		default:
 		}
@@ -314,6 +317,7 @@ func (s *store) save(data []byte) {
 	select {
 	case <-s.queue: // replaced: its count carries over to data
 	default:
+		s.queued.Add(1)
 		s.pending.Add(1)
 	}
 	s.queue <- data
@@ -321,6 +325,10 @@ func (s *store) save(data []byte) {
 
 // flush waits until every queued write is on disk.
 func (s *store) flush() { s.pending.Wait() }
+
+// writing is whether a write is queued or under way: the file may not
+// be on disk yet.
+func (s *store) writing() bool { return s.queued.Load() > 0 }
 
 // close flushes and stops the writer.
 func (s *store) close() {

@@ -300,7 +300,7 @@ func (a *app) tagMenu(c *ui.Context, m *ui.Menu, name string) {
 		a.navigate(to)
 		a.openSupertagDefinition(to.p)
 	}
-	if m.Item("Change icon…").Chosen() {
+	if m.Item("Change icon and colour…").Chosen() {
 		a.openIconPicker(name)
 	}
 	if m.Item("Delete tag…").Chosen() {

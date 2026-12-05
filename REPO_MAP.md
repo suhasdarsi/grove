@@ -1,4 +1,4 @@
-<!-- commit: d72099a -->
+<!-- commit: b94988e -->
 # grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -19,15 +19,15 @@
   - `home.go` — the graph's `grove/` folder: `BackupDir` (grove/bak), `RecycleDir` (grove/.recycle), `grove/config.json` (`ReadConfig`/`UpdateConfig`: journal format, favorites; a name two days share is refused, `Graph.Unambiguous`), `CarryLogseq` (moves an older `logseq/` across once; app on open, CLI before writes).
   - `atomic.go` — `WriteFileAtomic` (through symlinks); `ReplaceFile` (else `ErrChanged`) and `WriteBacked` (backup, then ReplaceFile): every CLI/migration write goes through these. `tagscan.go` — `ScanTags`, the one tag reader for app and CLI.
   - `supertag.go` — the supertag model shared by app and CLI: `IsTemplate` (the one rule: nothing under a definition is a use), fields, tag lines, a page's header, `Defs`, transactional header edits, `HiddenProperty`. `fieldtype.go` — field types (text/choice/date/number/checkbox) read from the definition's `type:`/`options:` lines: `Fit`, `Refusal`, `MatchValue`, sort `Key`; `fieldtype_edit.go` — `SetFieldType`/`SetFieldOptions`, `SetBlockField`, `RenameOption` (backed up; rolls back on a partial stop). `tagdelete.go` — `DeleteTag` (plan + checks; dry = the plan), `ApplyTagDeletion(plan)` (skips files changed since). `trash.go` — recycle (a clash: grove/.recycle/N/, same name), `ListRecycled`, `Restore` (exact name or `--as`; never overwrites). `tagindex.go` — graph-wide tags/tagged, `BlockField`. `migrate.go` — `PlanPageTags`/`ApplyPageTags(plan)` (only pages whose sha256 still matches).
-  - `tagicon.go` — a tag's icon: `supertag-icon::` on its definition block (`TagIcon`/`SetTagIcon`, only that line changes; hidden).
-- `reicon/` — the Reicon outline set (2,627) for tag icons: embedded zlib chunks decoded on demand; `gen.py` regenerates.
+  - `tagicon.go`, `tagcolor.go` — `supertag-icon::`/`-color::` lines on the definition (hidden, only that line changes); `DefaultTagColor` hashes the name.
+- `reicon/` — curated Reicon icons for tags (`icons.txt`); `gen.py` regenerates.
 - `core/update/` — in-app updates: release check, download, install.
-- `cli/` — the grove command (JSON over core; contract in SPEC.md) and `guide.md`, its `help` text and Claude Code's skill. `supertags.go`: tags, tagged, tag/untag, set, migrate-tags, tag-icon, tag-delete; `manage.go`: rename-option, recycled, restore, favorites. `cmd/grove/` runs it; so does the app binary as `Grove cli …`.
+- `cli/` — the grove command (JSON over core; contract in SPEC.md) and `guide.md`, its `help` text and Claude Code's skill. `supertags.go`: tags, tagged, tag/untag, set, migrate-tags, tag-icon, tag-color, tag-delete; `manage.go`: rename-option, recycled, restore, favorites. `cmd/grove/` runs it; so does the app binary as `Grove cli …`.
 - `app/` — MyGo UI. Views are functions of state; edits go through core ops.
   - `outline.go` — app state, places/navigation, `flatten` (rows, carried and query projections), keys.
   - `view.go`, `header.go`, `window.go`, `pane.go` — note, header/menu, sidebar (Journals, Favorites, Notes: All pages/Untagged, a Tags heading (opens the Supertags directory), every tag with its count), right sidebar.
   - `page_list.go` — All pages / Untagged: a list of pages in the note's place (`place.pages`).
-  - `tag_icon.go` — tag icons (# when none) and the icon picker; parsed SVGs bounded (`svgKeep`). Icon change = a quiet undo step on the tag page (`openQuiet` loads it unshown). `tag_delete.go` — Delete tag bar.
+  - `tag_icon.go` — tag icons (# when none) in the tag's colour (`theme.tagHues`); icon+colour picker. Icon change = a quiet undo step on the tag page (`openQuiet` loads it unshown). `tag_delete.go` — Delete tag bar.
   - `supertag_cards.go` — a tag's view as cards (default; `tableView.Cards`): virtualized grid rows (`cardLines`), equal-height cards: title, 5-line preview, one-line foot; toolbar, filter.
   - `supertag*.go` — supertags: fields, directory, results, definition, live queries (`#tag | F = "v" | sort F desc | group F`); `a.tagged` collects a tag's blocks once per change. `supertag_view.go` — `arrangement` (sort, group; cached until an edit), sort headings, group control; views in settings `TagViews` (`tagViewKey`). `page_tags.go` — a page's tags and fields under its title. `migrate_view.go` — Settings › Library › Page tags (preview, convert).
   - `daily.go`, `daily_outline.go` — Today carries open tasks due (or captured) today from other pages under `[[Action Item]]`, as projected rows; only that parent block is written.

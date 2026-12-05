@@ -1,8 +1,9 @@
-// Package reicon is the Reicon icon set's outline weight, every icon of
-// it, for tags' icons: compressed in chunks of 64 (outline.bin, made by
-// gen.py from upstream's dataset), each decoded only when one of its
-// icons is asked for. The names and categories are read once, on first
-// use. Reicon is © 2025 REICON, MIT (LICENSE); see README.md.
+// Package reicon is a curated set of the Reicon icon set's outline
+// weight, for tags' icons: the icons icons.txt names, in its groups and
+// order, compressed in chunks of 64 (outline.bin, made by gen.py from
+// upstream's dataset), each decoded only when one of its icons is asked
+// for. The names and groups are read once, on first use. Reicon is
+// © 2025 REICON, MIT (LICENSE); see README.md.
 package reicon
 
 import (
@@ -22,12 +23,12 @@ var index string
 //go:embed outline.bin
 var blob []byte
 
-// Icon is one icon: its name (as a tag stores it), its category, and
-// where its SVG is.
+// Icon is one icon: its name (as a tag stores it), its group (as the
+// picker labels it), and where its SVG is.
 type Icon struct {
-	Name, Category string
-	chunk          int
-	start, end     int
+	Name, Group string
+	chunk       int
+	start, end  int
 }
 
 type chunk struct{ off, n int }
@@ -44,7 +45,7 @@ var (
 )
 
 // keepChunks is how many decoded chunks stay in memory (each about
-// 115 KB): enough for a picker's screenful and the tags in view.
+// 30 KB): enough for a picker's screenful and the tags in view.
 const keepChunks = 6
 
 func load() {
@@ -65,12 +66,12 @@ func load() {
 			s, _ := strconv.Atoi(f[3])
 			e, _ := strconv.Atoi(f[4])
 			byName[f[0]] = len(all)
-			all = append(all, Icon{Name: f[0], Category: f[1], chunk: c, start: s, end: e})
+			all = append(all, Icon{Name: f[0], Group: strings.ReplaceAll(f[1], "_", " "), chunk: c, start: s, end: e})
 		}
 	})
 }
 
-// All is every icon, by category and name.
+// All is every icon, in the picker's order (by group).
 func All() []Icon {
 	load()
 	return all
@@ -125,7 +126,7 @@ func chunkData(k int) []byte {
 	return d
 }
 
-// Search is the icons whose name or category holds every word of query
+// Search is the icons whose name or group holds every word of query
 // (case ignored): those whose name starts with the first word first,
 // then the rest, each in the set's order. An empty query is All.
 func Search(query string) []Icon {
@@ -138,7 +139,7 @@ func Search(query string) []Icon {
 	for _, ic := range all {
 		ok := true
 		for _, w := range words {
-			if !strings.Contains(ic.Name, w) && !strings.Contains(ic.Category, w) {
+			if !strings.Contains(ic.Name, w) && !strings.Contains(strings.ToLower(ic.Group), w) {
 				ok = false
 				break
 			}

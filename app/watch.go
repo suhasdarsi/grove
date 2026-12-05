@@ -107,6 +107,9 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 	}
 	for _, p := range a.g.byName {
 		if p.exists && !seen[p] && !p.unsaved() {
+			if p.st != nil && p.st.writing() {
+				continue // saved, and its file not written yet: a new page's first save
+			}
 			if _, err := os.Stat(filepath.Join(a.dir, filepath.FromSlash(p.rel))); err == nil {
 				continue // written since the scan began
 			}

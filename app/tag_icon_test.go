@@ -82,7 +82,7 @@ func TestAnUnknownIconShowsHash(t *testing.T) {
 func pickerOpen(t *testing.T) *harness {
 	h := tagsHarness(t)
 	h.rightClickSide("Tag project")
-	h.choose("Change icon…")
+	h.choose("Change icon and colour…")
 	if h.a.picker == nil || h.a.picker.tag != "project" {
 		t.Fatal("no picker")
 	}
@@ -98,7 +98,22 @@ func TestIconPickerSearchAndKeys(t *testing.T) {
 	if _, ok := h.tt.Access("No icon"); !ok {
 		t.Fatal("no No icon")
 	}
-	// Typing searches; the first match is chosen.
+	// Arrows move in the grid, by group: a row is pickCols, and the first
+	// group (Writing) has two rows.
+	h.key(0, ui.KeyDown)
+	h.key(0, ui.KeyRight)
+	h.key(0, ui.KeyDown)
+	h.tt.Frame()
+	if pk.chosen != 1+pickCols || pk.items[pk.chosen].Group != pk.items[0].Group {
+		t.Fatalf("chosen %d", pk.chosen)
+	}
+	h.key(0, ui.KeyUp)
+	h.key(0, ui.KeyUp)
+	h.tt.Frame()
+	if pk.chosen != -1 || pk.swatch {
+		t.Fatalf("up past the first row: %d", pk.chosen)
+	}
+	// Typing searches, with no group labels; the first match is chosen.
 	h.tt.Type("book")
 	h.tt.Frame()
 	if len(pk.items) == 0 || len(pk.items) == len(reicon.All()) || pk.chosen != 0 || !strings.HasPrefix(pk.items[0].Name, "book") {
@@ -107,19 +122,12 @@ func TestIconPickerSearchAndKeys(t *testing.T) {
 	if _, ok := h.tt.Access(pk.items[0].Name); !ok {
 		t.Fatal("the match is not in the grid")
 	}
-	// Arrows move in the grid: a row is pickCols.
-	h.key(0, ui.KeyRight)
-	h.key(0, ui.KeyDown)
-	h.tt.Frame()
-	if pk.chosen != 1+pickCols {
-		t.Fatalf("chosen %d", pk.chosen)
+	for _, r := range pk.rows {
+		if r.n == 0 {
+			t.Fatalf("a group label while searching: %+v", pk.rows)
+		}
 	}
 	h.key(0, ui.KeyUp)
-	h.key(0, ui.KeyUp)
-	h.tt.Frame()
-	if pk.chosen != -1 {
-		t.Fatalf("up past the first row: %d", pk.chosen)
-	}
 	h.key(0, ui.KeyDown)
 	h.key(0, ui.KeyRight)
 	h.tt.Frame()
@@ -139,7 +147,7 @@ func TestIconPickerSearchAndKeys(t *testing.T) {
 	h.click("Tag project")
 	h.tt.Frame()
 	h.click("Supertag options")
-	h.chooseMenu("Change icon…")
+	h.chooseMenu("Change icon and colour…")
 	h.tt.Frame()
 	if h.a.picker == nil || h.a.picker.items[h.a.picker.chosen].Name != want {
 		t.Fatal("the picker did not open on the icon set")
@@ -151,7 +159,7 @@ func TestIconPickerSearchAndKeys(t *testing.T) {
 	}
 	// No search matches: just No icon.
 	h.click("Supertag options")
-	h.chooseMenu("Change icon…")
+	h.chooseMenu("Change icon and colour…")
 	h.tt.Frame()
 	h.tt.Type("zzzqqq")
 	h.tt.Frame()
@@ -171,7 +179,7 @@ func TestIconPickerFromTheDefinition(t *testing.T) {
 	h.tt.Frame()
 	var n int
 	for _, a := range h.tt.AccessAll() {
-		if a.Name == "Change icon for #project" {
+		if a.Name == "Change icon and colour for #project" {
 			n++
 		}
 	}
@@ -192,13 +200,13 @@ func TestRenderTagIcons(t *testing.T) {
 		h.tt.SetTitleBar(lightsBar)
 		h.a.setTagIcon("project", "rocket")
 		h.a.setTagIcon("Reading List", "book-open")
-		h.a.setTagIcon("Ideas", "bolt")
+		h.a.setTagIcon("Ideas", "bulb")
 		h.tt.Frame()
 		h.flushAll()
 		h.click("Tag project")
 		h.tt.Frame()
 		renderTo(t, h, "sidebar-icons"+pick(dark, "-dark", "-light")+".png")
-		h.click("Change icon for #project")
+		h.click("Change icon and colour for #project")
 		h.tt.Frame()
 		renderTo(t, h, "icon-picker"+pick(dark, "-dark", "-light")+".png")
 		h.tt.Type("book")

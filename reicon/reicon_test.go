@@ -7,7 +7,7 @@ import (
 )
 
 func TestEveryIconDecodes(t *testing.T) {
-	if n := len(All()); n < 2600 {
+	if n := len(All()); n < 120 || n > 160 {
 		t.Fatalf("%d icons", n)
 	}
 	for _, ic := range All() {
@@ -19,6 +19,22 @@ func TestEveryIconDecodes(t *testing.T) {
 	if SVG("no-such-icon") != nil || Has("no-such-icon") || !Has("book") {
 		t.Fatal("names")
 	}
+	// In groups, each together, each labelled.
+	seen := map[string]bool{}
+	for i, ic := range All() {
+		if ic.Group == "" || strings.Contains(ic.Group, "_") {
+			t.Fatalf("%s: group %q", ic.Name, ic.Group)
+		}
+		if i > 0 && All()[i-1].Group != ic.Group {
+			if seen[ic.Group] {
+				t.Fatalf("%s: group %q split", ic.Name, ic.Group)
+			}
+		}
+		seen[ic.Group] = true
+	}
+	if len(seen) < 8 {
+		t.Fatalf("%d groups", len(seen))
+	}
 }
 
 func TestSearchPutsNameMatchesFirst(t *testing.T) {
@@ -26,7 +42,7 @@ func TestSearchPutsNameMatchesFirst(t *testing.T) {
 	if len(got) == 0 || !strings.HasPrefix(got[0].Name, "book") {
 		t.Fatalf("%v", got[:min(3, len(got))])
 	}
-	if len(Search("")) != len(All()) || len(Search("zzzz-none")) != 0 {
+	if len(Search("")) != len(All()) || len(Search("zzzz-none")) != 0 || len(Search("people")) < 3 {
 		t.Fatal("empty or no match")
 	}
 }
