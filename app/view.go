@@ -105,6 +105,10 @@ func (a *app) view(c *ui.Context) {
 			done := a.use(a.selIn) // the chosen blocks' sheet
 			if !a.supertagDirectory && a.pageList == 0 {
 				a.selectionKeys(c, note)
+			} else if note.Shortcut(ui.Cmd, ui.KeyZ) { // no outline shown: undo and redo still work
+				a.undoStep()
+			} else if note.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ) {
+				a.redoStep()
 			}
 			a.chordKeys(c, note)
 			if a.focusMode && a.selHead == nil && a.find == nil && a.pal == nil && a.picker == nil && !a.menuOpen && c.Shortcut(0, ui.KeyEscape) {

@@ -117,7 +117,7 @@ func (a *app) editTagPage(p *pageState, name string) error {
 		return err
 	}
 	a.typing = false // a step of its own: typing after it is another
-	a.undo = append(a.undo, snapshot{s: a.sheet, p: p, doc: before})
+	a.undo = append(a.undo, snapshot{s: a.sheet, p: p, doc: before, quiet: true})
 	a.redo = nil
 	a.trimUndo()
 	a.forgetDefs()

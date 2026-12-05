@@ -99,6 +99,10 @@ type snapshot struct {
 	caret int
 	zoom  []int
 	size  int // blocks in doc, counted when the step is trimmed; 0 not yet
+	// quiet: a step of the page's content alone (a tag's icon, set from
+	// a menu): undone, it puts the document back and moves nothing of
+	// the view: no navigation, zoom or editor change.
+	quiet bool
 }
 
 // Undo keeps a whole copy of the page per step. The oldest steps are let
@@ -1019,6 +1023,10 @@ func (a *app) markDirty(p *pageState) {
 // caret was. A page not shown is opened first.
 func (a *app) restore(s snapshot) {
 	a.forgetDefs()
+	if s.quiet {
+		a.restoreQuiet(s)
+		return
+	}
 	if !a.live(s.s) {
 		s.s, s.zoom = &a.note, nil
 	}
@@ -1043,9 +1051,50 @@ func (a *app) restore(s snapshot) {
 	a.markDirty(s.p)
 }
 
+// restoreQuiet puts back a quiet step's document. The view stays: each
+// sheet showing the page keeps its zoom, and a block edited there its
+// caret, found again by path in the document put back.
+func (a *app) restoreQuiet(s snapshot) {
+	type kept struct {
+		s    *sheet
+		zoom []int
+	}
+	var zooms []kept
+	for _, sh := range a.sheets() {
+		if sh.shown == s.p && sh.zoom != nil {
+			zooms = append(zooms, kept{sh, s.p.doc.PathOf(sh.zoom)})
+		}
+	}
+	var focus []int
+	editing := a.editing != nil && a.cur == s.p
+	if editing {
+		focus = s.p.doc.PathOf(a.editing)
+	}
+	if a.selAnchor != nil && a.cur == s.p {
+		a.selAnchor, a.selHead = nil, nil
+	}
+	a.setDoc(s.p, s.doc)
+	for _, z := range zooms {
+		z.s.zoom = s.doc.At(z.zoom)
+	}
+	if editing {
+		a.editing = nil
+		if b := s.doc.At(focus); b != nil {
+			a.edit(b, a.caret)
+		}
+	} else if a.editing != nil { // on another page: the same block, its input given the keys again
+		a.ref(a.editing).Focus()
+		a.wantAnchor, a.wantCaret = a.anchor, a.caret
+	}
+	a.markDirty(s.p)
+}
+
 // visible reports whether p's blocks are in the note: the page shown or,
 // in the journal, one of its days.
 func (a *app) visible(p *pageState) bool {
+	if a.sheet == &a.note && (a.pageList != 0 || a.supertagDirectory) {
+		return false // a list of pages or tags: no outline shown
+	}
 	if p == a.shown {
 		return true
 	}
@@ -1076,6 +1125,9 @@ func (a *app) visible(p *pageState) bool {
 }
 
 func (a *app) oppositeSnapshot(target snapshot) snapshot {
+	if target.quiet {
+		return snapshot{s: target.s, p: target.p, doc: target.p.doc, quiet: true}
+	}
 	if a.cur == target.p {
 		return a.current()
 	}
