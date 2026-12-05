@@ -454,6 +454,7 @@ func (a *app) libraryPage(c *ui.Context) {
 			}
 		})
 	})
+	a.pageTagsCard(c)
 	today := a.clock().Format(dayLayout)
 	title, _ := core.FormatJournalName(today, a.g.dateFmt)
 	a.card(c, "Journals", func(row func(string, string, string, func()) ui.Element) {

@@ -72,6 +72,18 @@ func Run(args []string, out io.Writer, in io.Reader) error {
 		return cmdRename(rest)
 	case "stats":
 		return cmdStats(rest)
+	case "tags":
+		return cmdTags(rest)
+	case "tagged":
+		return cmdTagged(rest)
+	case "tag":
+		return cmdTag(rest, true)
+	case "untag":
+		return cmdTag(rest, false)
+	case "set":
+		return cmdSet(rest)
+	case "migrate-tags":
+		return cmdMigrateTags(rest)
 	default:
 		return fmt.Errorf("unknown command %q", cmd)
 	}

@@ -1,0 +1,204 @@
+package core
+
+import (
+	"sort"
+	"strings"
+)
+
+// The graph's supertags, for the grove command: which pages and blocks
+// have a tag, and their fields. The app keeps its own index (app/graph.go)
+// and reads tags the same way.
+
+// Tagged is a page or block that has a tag.
+type Tagged struct {
+	Page   string            `json:"page"`
+	File   string            `json:"file"`
+	Kind   string            `json:"kind"`           // "page" or "block"
+	Text   string            `json:"text,omitempty"` // a block's first line
+	Path   []int             `json:"path,omitempty"` // a block's path, as apply takes it
+	Fields map[string]string `json:"fields"`         // the tag's fields: their values
+}
+
+// TagInfo is one tag of the graph.
+type TagInfo struct {
+	Name   string  `json:"name"`
+	Fields []Field `json:"fields"` // with their defaults
+	Pages  int     `json:"pages"`  // pages that have it themselves
+	Blocks int     `json:"blocks"` // blocks that have it
+}
+
+// BlockTags are the tags in a block's text, outside code, in order. A
+// live query's block ("#tag | Field = value") and a tag's definition
+// block have none.
+func BlockTags(b *Block) []string {
+	if b.Pre {
+		return PreHeader(b).Tags
+	}
+	for _, kv := range b.Properties {
+		if kv[0] == TemplateMarker {
+			return nil
+		}
+	}
+	first := strings.TrimSpace(firstLineOf(b.Content))
+	if strings.HasPrefix(first, "#") && strings.Contains(first, "|") {
+		return nil
+	}
+	var tags []string
+	fence := false
+	for _, line := range strings.Split(b.Content, "\n") {
+		if isFence(line) {
+			fence = !fence
+			continue
+		}
+		if fence {
+			continue
+		}
+		_, found := titleAndTags(withoutCode(line))
+		tags = append(tags, found...)
+	}
+	return tags
+}
+
+// withoutCode blanks `code` spans, whose tags are not tags.
+func withoutCode(line string) string {
+	if !strings.Contains(line, "`") {
+		return line
+	}
+	r := []rune(line)
+	in := false
+	for i, c := range r {
+		if c == '`' {
+			in = !in
+			r[i] = ' '
+		} else if in {
+			r[i] = ' '
+		}
+	}
+	return string(r)
+}
+
+// BlockField is a block's value for a field: its "Name: value" child,
+// else a property of that name.
+func BlockField(b *Block, name string) (string, bool) {
+	if b.Pre {
+		return PreField(b, name)
+	}
+	for _, child := range b.Children {
+		if f, ok := ReadField(firstLineOf(child.Content)); ok && strings.EqualFold(f.Name, name) {
+			return f.Value, true
+		}
+	}
+	for _, kv := range b.Properties {
+		if strings.EqualFold(kv[0], name) {
+			return kv[1], true
+		}
+	}
+	return "", false
+}
+
+// TagFields are the fields tag defines, with their defaults.
+func (g *Graph) TagFields(tag string) []Field {
+	var doc *Document
+	if p := g.ByLower[strings.ToLower(tag)]; p != nil && p.HasFile {
+		doc = &Document{Blocks: p.Top}
+	}
+	return TemplateFields(tag, doc)
+}
+
+// Tagged lists the pages and blocks that have tag, pages in file order.
+func (g *Graph) Tagged(tag string) []Tagged {
+	fields := g.TagFields(tag)
+	var out []Tagged
+	for _, p := range g.Pages {
+		if !p.HasFile {
+			continue
+		}
+		walkBlocks(p.Top, nil, func(path []int, b *Block) {
+			if !hasTag(BlockTags(b), tag) {
+				return
+			}
+			t := Tagged{Page: p.Name, File: p.File, Kind: "block", Fields: map[string]string{}}
+			if b.Pre {
+				t.Kind = "page"
+			} else {
+				t.Text, t.Path = firstLineOf(b.Content), path
+			}
+			for _, f := range fields {
+				v, _ := BlockField(b, f.Name)
+				t.Fields[f.Name] = v
+			}
+			out = append(out, t)
+		})
+	}
+	return out
+}
+
+// Tags lists every tag used or defined in the graph, by name.
+func (g *Graph) Tags() []TagInfo {
+	byKey := map[string]*TagInfo{}
+	add := func(name string) *TagInfo {
+		key := strings.ToLower(name)
+		if byKey[key] == nil {
+			byKey[key] = &TagInfo{Name: name}
+		}
+		return byKey[key]
+	}
+	for _, p := range g.Pages {
+		if !p.HasFile {
+			continue
+		}
+		if TemplateBlock(&Document{Blocks: p.Top}) != nil {
+			add(p.Name)
+		}
+		walkBlocks(p.Top, nil, func(_ []int, b *Block) {
+			seen := map[string]bool{}
+			for _, t := range BlockTags(b) {
+				if seen[strings.ToLower(t)] {
+					continue
+				}
+				seen[strings.ToLower(t)] = true
+				info := add(t)
+				if b.Pre {
+					info.Pages++
+				} else {
+					info.Blocks++
+				}
+			}
+		})
+	}
+	out := make([]TagInfo, 0, len(byKey))
+	for _, info := range byKey {
+		if p := g.ByLower[strings.ToLower(info.Name)]; p != nil {
+			info.Name = p.Name
+		}
+		info.Fields = g.TagFields(info.Name)
+		if info.Fields == nil {
+			info.Fields = []Field{}
+		}
+		out = append(out, *info)
+	}
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
+	return out
+}
+
+func hasTag(tags []string, tag string) bool {
+	for _, t := range tags {
+		if strings.EqualFold(t, tag) {
+			return true
+		}
+	}
+	return false
+}
+
+// SameFieldValue is whether a field's value is the one asked for: the
+// same text, ignoring case, spaces at the ends and [[ ]] around it.
+func SameFieldValue(actual, want string) bool {
+	norm := func(v string) string {
+		v = strings.TrimSpace(v)
+		if strings.HasPrefix(v, "[[") && strings.HasSuffix(v, "]]") {
+			v = v[2 : len(v)-2]
+		}
+		return strings.TrimSpace(v)
+	}
+	return actual != "" && strings.EqualFold(norm(actual), norm(want))
+}

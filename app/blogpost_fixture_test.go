@@ -21,6 +21,8 @@ func blogFixture() map[string]string {
 		"pages/A field guide to slow software that respects your time.md":  post("A field guide to slow software that respects your time", "Draft"),
 		"pages/Notes on writing in public.md":                              post("Notes on writing in public", "Published"),
 		"pages/How I keep a daily log without it becoming a second job.md": post("How I keep a daily log without it becoming a second job", "Published"),
+		// Not the shape the conversion takes: a note under the title block.
+		"pages/Reading notes.md": "- Reading notes #[[Blog Post]]\n\t- Status: Draft\n\t- Remember to cite the sources\n",
 		"pages/Blog.md": "- Drafts\n\t- #[[Blog Post]] | Status = Draft\n- Published\n\t- #[[Blog Post]] | Status = Published\n" +
 			"- Ideas\n\t- A post about outliners #[[Blog Post]] #idea\n\t\t- Status: Draft\n",
 	}
@@ -114,4 +116,74 @@ func TestQueryResultsReadOnce(t *testing.T) {
 			t.Fatalf("width %v: a chip split across lines: %v", w, chip)
 		}
 	}
+}
+
+// Settings › Library previews the conversion of the fixture's posts, and
+// converts them only when asked; the Blog page's queries then list the
+// pages by title.
+func TestConvertPageTagsFromSettings(t *testing.T) {
+	h := open(t, "pages/Blog.md", blogFixture())
+	h.tt.SetSize(1100, 900)
+	h.a.openSettingsAt("Library")
+	h.tt.Frame()
+	h.click("Preview")
+	h.tt.Frame()
+	h.shown("Will convert 4 pages", "Why plain text outlives every app", "Leaves 1 as it is", "Reading notes", `"Remember to cite the sources" under its first block is not a field`, "Convert 4", "Cancel")
+	if got := h.fileOf("pages/Why plain text outlives every app.md"); got != blogFixture()["pages/Why plain text outlives every app.md"] {
+		t.Fatalf("the preview wrote: %q", got)
+	}
+	renderTo(t, h, "migration-preview.png")
+	h.click("Convert 4")
+	h.tt.Frame()
+	if got := h.fileOf("pages/Why plain text outlives every app.md"); got != "#[[Blog Post]]\nStatus: Draft\n\n- First paragraph of the post.\n" {
+		t.Fatalf("converted: %q", got)
+	}
+	if got := h.fileOf("pages/Blog.md"); got != blogFixture()["pages/Blog.md"] {
+		t.Fatalf("the Blog page changed: %q", got)
+	}
+	h.shown("Converted 4 pages; the files as they were are in logseq/bak.")
+	h.a.closeSettings()
+	h.a.navigate(place{p: h.a.g.find("Blog")})
+	h.tt.Advance(400 * time.Millisecond)
+	h.shown("Open Why plain text outlives every app", "Open Notes on writing in public", "A post about outliners #idea", "Open original in Reading notes")
+	if got := h.fileOf("pages/Reading notes.md"); got != blogFixture()["pages/Reading notes.md"] {
+		t.Fatalf("a page left alone changed: %q", got)
+	}
+	if os.Getenv("GROVE_RENDER_DIR") != "" {
+		h.a.prefs.Look = "moon"
+		h.tt.SetDark(true)
+		h.tt.SetSize(1100, 640)
+		renderTo(t, h, "query-converted-moon-dark.png")
+		h.a.navigate(place{p: h.a.g.find("Why plain text outlives every app")})
+		renderTo(t, h, "page-tags-moon-dark.png")
+		h.tt.SetDark(false)
+		h.a.prefs.Look = ""
+		renderTo(t, h, "page-tags-classic.png")
+		h.tt.SetSize(1100, 900)
+	}
+	// Preview again: nothing left to convert.
+	h.a.openSettingsAt("Library")
+	h.tt.Frame()
+	h.click("Preview")
+	h.tt.Frame()
+	h.shown("Nothing to convert.")
+}
+
+// renderTo writes the window to $GROVE_RENDER_DIR/name, when it is set.
+func renderTo(t *testing.T, h *harness, name string) {
+	t.Helper()
+	if dir := os.Getenv("GROVE_RENDER_DIR"); dir != "" {
+		h.tt.Advance(400 * time.Millisecond)
+		writePNG(t, h, filepath.Join(dir, name))
+	}
+}
+
+// fileOf is the file at rel as it is now.
+func (h *harness) fileOf(rel string) string {
+	h.t.Helper()
+	data, err := os.ReadFile(filepath.Join(h.a.dir, filepath.FromSlash(rel)))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return string(data)
 }

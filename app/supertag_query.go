@@ -45,24 +45,13 @@ func parseSupertagQuery(content string) (supertagQuery, bool) {
 	return q, true
 }
 
-func equalSupertagValues(actual, expected string) bool {
-	normalize := func(value string) string {
-		value = strings.TrimSpace(value)
-		if strings.HasPrefix(value, "[[") && strings.HasSuffix(value, "]]") {
-			value = value[2 : len(value)-2]
-		}
-		return strings.TrimSpace(value)
-	}
-	return actual != "" && strings.EqualFold(normalize(actual), normalize(expected))
-}
-
 func (a *app) querySupertags(q supertagQuery) []taggedBlock {
 	if !q.valid {
 		return nil
 	}
 	var results []taggedBlock
 	for _, entry := range a.g.taggedBlocks(q.tag) {
-		if equalSupertagValues(valueOfSupertagField(entry.b, q.field), q.value) {
+		if core.SameFieldValue(valueOfSupertagField(entry.b, q.field), q.value) {
 			results = append(results, entry)
 		}
 	}

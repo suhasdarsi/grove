@@ -326,6 +326,7 @@ type app struct {
 	find             *findState
 	agentExe         func() (string, error) // the binary the grove command runs (agent.go)
 	deleteAsk        *pageState             // a page the sidebar's menu would delete, asked about first
+	tagPlan          *core.TagPlan          // Settings › Library: the page-tag conversion previewed, before it runs
 	settingsOpen     bool
 	settingsExpanded string
 	settingsTab      string
