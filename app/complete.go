@@ -20,6 +20,8 @@ type completion struct {
 	query  string
 	items  []acItem
 	chosen int
+	target string       // the new page being classified
+	list   ui.ListState // the type choices can scroll
 }
 
 type acItem struct {
@@ -30,13 +32,16 @@ type acItem struct {
 }
 
 const (
-	acWidth   = 280
-	acRowH    = 32
-	acPages   = 8  // pages listed at most
-	acBlocks  = 10 // blocks listed at most
-	acPadding = 4
-	acHeadH   = 28 // a group's label in the / menu
+	acWidth    = 280
+	acRowH     = 32
+	acPages    = 8  // pages listed at most
+	acBlocks   = 10 // blocks listed at most
+	acPadding  = 4
+	acHeadH    = 28 // a group's label in the / menu
+	acTypeRows = 6
 )
+
+const tokLinkType tokKind = 101
 
 // inCode reports whether caret is in code: in a ``` fence or after an odd
 // number of ` on its line. ls is where that line starts.
@@ -96,6 +101,10 @@ func completionAt(text string, caret int) (kind tokKind, start int, ok bool) {
 // updateCompletion opens, updates or closes the list for the text and
 // caret as they are now.
 func (a *app) updateCompletion() {
+	if ac := a.ac; ac != nil && ac.kind == tokLinkType && a.editing != nil &&
+		a.text == a.acShut && a.anchor == a.caret && a.caret == ac.start {
+		return
+	}
 	if a.editing == nil || a.anchor != a.caret || a.text == a.acShut {
 		a.ac = nil
 		return
@@ -275,18 +284,14 @@ func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
 	switch {
 	case k.Key == ui.KeyDown && k.Mods == 0 && n > 0:
 		ac.chosen = (ac.chosen + 1) % n
+		ac.revealType()
 	case k.Key == ui.KeyUp && k.Mods == 0 && n > 0:
 		ac.chosen = (ac.chosen + n - 1) % n
+		ac.revealType()
 	case (k.Key == ui.KeyEnter || k.Key == ui.KeyTab) && k.Mods == 0 && n > 0:
-		it := ac.items[ac.chosen]
-		s, at, reopen := a.completed(text, caret, it)
-		k.SetText(s)
-		a.putText(s, at)
-		if ac.kind == tokTag {
-			a.applySupertag(it.name)
-		}
-		if reopen {
-			a.acShut = ""
+		s := a.selectCompletion(text, caret, ac.items[ac.chosen])
+		if s != text {
+			k.SetText(s)
 		}
 	case k.Key == ui.KeyEscape && k.Mods == 0:
 		a.acShut, a.ac = text, nil
@@ -294,6 +299,30 @@ func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
 		return false
 	}
 	return true
+}
+
+// selectCompletion runs the same choice from the keyboard and mouse.
+func (a *app) selectCompletion(text string, caret int, it acItem) string {
+	ac := a.ac
+	if ac.kind == tokLinkType {
+		a.ac = nil
+		if it.p != nil {
+			a.createTypedLinkPage(ac.target, it.p)
+		}
+		return text
+	}
+	s, at, reopen := a.completed(text, caret, it)
+	a.putText(s, at)
+	switch ac.kind {
+	case tokTag:
+		a.applySupertag(it.name)
+	case tokLink:
+		a.offerLinkType(it.name, s, at)
+	}
+	if reopen {
+		a.acShut = ""
+	}
+	return s
 }
 
 // putText makes s the edited block's text with the caret at caret, the
@@ -345,6 +374,9 @@ func (a *app) autoPair(c *ui.Context) {
 	if caret > len(r) || string(r[:caret-1])+string(r[caret:]) != prev {
 		return // not one character typed at the caret
 	}
+	if r[caret-1] == ']' && a.closeTypedLink(c, prev, text, caret) {
+		return
+	}
 	pair := map[string]string{"[[": "]]", "((": "))"}[string(r[caret-2:caret])]
 	if pair == "" || strings.HasPrefix(string(r[caret:]), pair) {
 		return
@@ -378,6 +410,9 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 	x, y := box.X+cr.X-acPadding-8, box.Y+cr.Y+cr.H+4
 	ww, wh := c.Size()
 	h := float32(len(a.ac.items)*acRowH+2*acPadding) + float32(len(a.ac.heads()))*acHeadH
+	if a.ac.kind == tokLinkType {
+		h = float32((min(acTypeRows, len(a.ac.items)-1)+1)*acRowH + 2*acPadding + acHeadH)
+	}
 	x = max(min(x, ww-acWidth-8), 8)
 	if y+h > wh-8 { // no room below: above the line
 		y = box.Y + cr.Y - h - 4
@@ -388,6 +423,10 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 		panel := typed(ui.Column(c.Key("completion"))).Absolute().Left(x).Top(y).Width(acWidth).Padding(acPadding).
 			Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).Label("Suggestions").Transition(popMotion)
 		panel.Children(func() {
+			if ac.kind == tokLinkType {
+				a.linkTypeChoices(c, ac)
+				return
+			}
 			heads := ac.heads()
 			for i, it := range ac.items {
 				if g, ok := heads[i]; ok {
@@ -423,14 +462,7 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 					c.Invalidate()
 				}
 				if row.Clicked() {
-					s, at, reopen := a.completed(a.text, a.caret, it)
-					a.putText(s, at)
-					if ac.kind == tokTag {
-						a.applySupertag(it.name)
-					}
-					if reopen {
-						a.acShut = ""
-					}
+					a.selectCompletion(a.text, a.caret, it)
 					if a.editing != nil {
 						a.ref(a.editing).Focus()
 					}
