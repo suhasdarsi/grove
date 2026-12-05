@@ -1,4 +1,4 @@
-<!-- commit: b94988e -->
+<!-- commit: 137931b -->
 # grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -28,7 +28,7 @@
   - `view.go`, `header.go`, `window.go`, `pane.go` — note, header/menu, sidebar (Journals, Favorites, Notes: All pages/Untagged, a Tags heading (opens the Supertags directory), every tag with its count), right sidebar.
   - `page_list.go` — All pages / Untagged: a list of pages in the note's place (`place.pages`).
   - `tag_icon.go` — tag icons (# when none) in the tag's colour (`theme.tagHues`); icon+colour picker. Icon change = a quiet undo step on the tag page (`openQuiet` loads it unshown). `tag_delete.go` — Delete tag bar.
-  - `supertag_cards.go` — a tag's view as cards (default; `tableView.Cards`): virtualized grid rows (`cardLines`), equal-height cards: title, 5-line preview, one-line foot; toolbar, filter.
+  - `supertag_cards.go` — a tag's view as cards (default; `tableView.Cards`): virtualized grid rows (`cardLines`), equal-height cards: title, `readable.go` cleans text; toolbar, filter.
   - `supertag*.go` — supertags: fields, directory, results, definition, live queries (`#tag | F = "v" | sort F desc | group F`); `a.tagged` collects a tag's blocks once per change. `supertag_view.go` — `arrangement` (sort, group; cached until an edit), sort headings, group control; views in settings `TagViews` (`tagViewKey`). `page_tags.go` — a page's tags and fields under its title. `migrate_view.go` — Settings › Library › Page tags (preview, convert).
   - `daily.go`, `daily_outline.go` — Today carries open tasks due (or captured) today from other pages under `[[Action Item]]`, as projected rows; only that parent block is written.
   - `commands.go` — the command table: every command's id, name, group, menu, default key, scope; drives keys, menu bar (`menubar.go`), palette and Settings › Shortcuts. `keymap.go` — key combos, user bindings, conflicts.

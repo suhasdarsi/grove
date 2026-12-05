@@ -1,10 +1,8 @@
 package main
 
 import (
-	"regexp"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -180,7 +178,7 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 // noteCard is one result as a card.
 func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supertagField, inner float32) {
 	th := a.th
-	title := a.resultTitle(tag, e)
+	title := a.cardTitle(tag, e)
 	r := ui.Column(c.Key("card")).Grow(1).Height(cardH()).Padding(cardPad).Radius(8).Border(1, th.divider).
 		Background(th.surface).Clip().Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Open " + title)
 	if r.Hovered() { // a slightly stronger rim, nothing else
@@ -286,16 +284,16 @@ func (a *app) cardPreviewText(c *ui.Context, blocks []previewBlock, w float32) {
 }
 
 // linesOf is how many lines text takes in style st at width w, kept per
-// text until the type or the width changes.
+// what is measured (measureKey).
 func (a *app) linesOf(c *ui.Context, text string, st textStyle, w float32) int {
-	key := measureKey{text, st, w}
+	sp := spanIn(text, st)
+	key := keyOf(sp, w)
 	if n, ok := a.lineNs[key]; ok {
 		return n
 	}
 	if a.lineNs == nil || len(a.lineNs) > 4096 {
 		a.lineNs = map[measureKey]int{}
 	}
-	sp := spanIn(text, st)
 	_, one := c.MeasureText(0, spanIn("x", st))
 	_, h := c.MeasureText(max(w, 1), sp)
 	n := 1
@@ -312,10 +310,18 @@ func spanIn(text string, st textStyle) ui.Span {
 		LetterSpacing: st.track * st.size}
 }
 
+// measureKey is what a measurement depends on: the span as drawn (its
+// text, family, effective weight, features, size and spacing, which the
+// fonts and weight in Settings change) and the width it wraps at (0 for
+// none).
 type measureKey struct {
-	text string
-	st   textStyle
-	w    float32
+	text, font, features string
+	size, spacing, w     float32
+	weight               int
+}
+
+func keyOf(sp ui.Span, w float32) measureKey {
+	return measureKey{text: sp.Text, font: sp.Font, features: sp.Features, size: sp.Size, spacing: sp.LetterSpacing, w: w, weight: int(sp.Weight)}
 }
 
 // cardPreviewBlocks are a result's first blocks as its card reads them:
@@ -324,21 +330,13 @@ type measureKey struct {
 // queries and definitions left out. Work stops at cardBlocksN blocks:
 // nothing past them is read. Kept until the next edit.
 func (a *app) cardPreviewBlocks(tag string, e taggedBlock) []previewBlock {
-	if a.cardPrevAt != [2]int{a.edits, a.g.gen} || a.cardPrev == nil || len(a.cardPrev) > 4096 {
-		a.cardPrev, a.cardPrevAt = map[*core.Block][]previewBlock{}, [2]int{a.edits, a.g.gen}
-	}
-	if l, ok := a.cardPrev[e.b]; ok {
-		return l
+	m := a.cardMemo(tag, e.b)
+	if m.prevOK {
+		return m.prev
 	}
 	var out []previewBlock
 	add := func(l previewBlock, lines string) {
-		var words []string
-		for _, line := range strings.Split(lines, "\n") {
-			if t := a.cardPlain(line); t != "" {
-				words = append(words, t)
-			}
-		}
-		l.text = cutText(strings.Join(words, " "), cardTextMax)
+		l.text = a.readable(lines, cardTextMax, "") // cleaned, then cut: never half a link
 		if l.text != "" || l.mark != "" {
 			out = append(out, l)
 		}
@@ -347,6 +345,10 @@ func (a *app) cardPreviewBlocks(tag string, e taggedBlock) []previewBlock {
 		text := strings.Replace(b.Content, orderListLine, "", 1)
 		first, _, _ := strings.Cut(text, "\n")
 		l := previewBlock{depth: depth, num: num, mark: marker(first)}
+		if l.mark != "" { // drawn as its box
+			text = strings.TrimLeft(text[len(l.mark):], " ")
+			first, _, _ = strings.Cut(text, "\n")
+		}
 		if lv, from, to := headingAt(first); lv > 0 {
 			text, l.head = text[:from]+text[to:], true
 		}
@@ -354,6 +356,13 @@ func (a *app) cardPreviewBlocks(tag string, e taggedBlock) []previewBlock {
 	}
 	var blocks []*core.Block
 	if e.b.Pre {
+		// The page's own prose before its first bullet comes first: what
+		// follows its header (tag line, fields) and properties.
+		if pre := e.p.doc.Pre(); pre != nil {
+			if prose := core.HeaderText(pre, core.PreHeader(pre, a.tagDefs)); prose != "" {
+				add(previewBlock{}, prose)
+			}
+		}
 		blocks = e.p.doc.Blocks
 	} else {
 		if _, more, _ := strings.Cut(e.b.Content, "\n"); more != "" {
@@ -402,49 +411,72 @@ func (a *app) cardPreviewBlocks(tag string, e taggedBlock) []previewBlock {
 		}
 	}
 	walk(blocks, 0)
-	a.cardPrev[e.b] = out
+	m.prev, m.prevOK = out, true
 	return out
 }
 
-// cardPlain is a line of a note as a card reads it: as the outline shows
-// it at rest (no [[ ]], **, backticks, task marker), then a Markdown link
-// as its text and a bare URL as its host.
-func (a *app) cardPlain(line string) string {
-	line = strings.TrimSpace(line)
-	if line == "" {
-		return ""
-	}
-	if len(line) > cardTextMax { // more than a card shows: cut at a rune
-		line = cutText(line, cardTextMax)
-	}
-	t := plainRuns(propRuns(line, a.th, a.g.resolve, a.g.supertagName))
-	t = mdLink.ReplaceAllString(t, "$1")
-	t = bareURL.ReplaceAllStringFunc(t, urlHost)
-	return strings.Join(strings.Fields(t), " ")
+// cardMemo is what a card of b in tag's view keeps between frames: its
+// cleaned title, its preview and its foot's fields, sorted. All of it is
+// read from the notes and the tag's definition, so it is kept until the
+// next edit or graph change.
+type cardMemo struct {
+	title                    string
+	prev                     []previewBlock
+	parts                    []cardFieldParts
+	titleOK, prevOK, partsOK bool
 }
 
-var (
-	mdLink  = regexp.MustCompile(`!?\[([^\]\n]*)\]\([^)\s]*\)`)
-	bareURL = regexp.MustCompile(`\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s)\]]+`)
-)
-
-// urlHost is a URL as a card shows it: its host, without "www.".
-func urlHost(u string) string {
-	_, rest, _ := strings.Cut(u, "://")
-	host, _, _ := strings.Cut(rest, "/")
-	host, _, _ = strings.Cut(host, "?")
-	return strings.TrimPrefix(host, "www.")
+type cardMemoKey struct {
+	b   *core.Block
+	tag string
 }
 
-// cutText is s cut to at most n bytes, at a rune.
-func cutText(s string, n int) string {
-	if len(s) <= n {
-		return s
+func (a *app) cardMemo(tag string, b *core.Block) *cardMemo {
+	if at := [2]int{a.edits, a.g.gen}; a.cardMemoAt != at || a.cardMemos == nil || len(a.cardMemos) > 4096 {
+		a.cardMemos, a.cardMemoAt = map[cardMemoKey]*cardMemo{}, at
 	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
+	k := cardMemoKey{b, tag}
+	m := a.cardMemos[k]
+	if m == nil {
+		m = &cardMemo{}
+		a.cardMemos[k] = m
 	}
-	return s[:n]
+	return m
+}
+
+// cardTitle is a card's title: a page's name; a block's first line as a
+// reader reads it (readable), without its task marker (drawn as its box)
+// and without the tag whose view this is.
+func (a *app) cardTitle(tag string, e taggedBlock) string {
+	if e.b.Pre {
+		return e.p.name
+	}
+	m := a.cardMemo(tag, e.b)
+	if !m.titleOK {
+		line := firstLine(e.b.Content)
+		if mk := marker(line); mk != "" {
+			line = line[len(mk):]
+		}
+		m.title, m.titleOK = a.readable(line, cardTextMax, tag), true
+	}
+	return m.title
+}
+
+// cardParts are the foot's candidates for a card: each field with a
+// value as the foot shows it, in the foot's order (footOrder).
+func (a *app) cardParts(tag string, e taggedBlock, fields []supertagField) []cardFieldParts {
+	m := a.cardMemo(tag, e.b)
+	if !m.partsOK {
+		var parts []cardFieldParts
+		for _, f := range fields {
+			if fp, ok := a.cardFieldParts(tag, e, f.name); ok {
+				parts = append(parts, fp)
+			}
+		}
+		slices.SortStableFunc(parts, func(x, y cardFieldParts) int { return footOrder(x) - footOrder(y) })
+		m.parts, m.partsOK = parts, true
+	}
+	return m.parts
 }
 
 // orderListLine marks a numbered block, as Logseq writes it: a line of
@@ -492,7 +524,7 @@ func (a *app) cardFieldParts(tag string, e taggedBlock, name string) (cardFieldP
 	switch {
 	case fits && def.TypeOf() == core.TypeChoice:
 		return cardFieldParts{name: name, value: fit, label: name + ": " + fit, kind: 'c'}, true
-	case fits && def.TypeOf() == core.TypeCheckbox:
+	case fits && def.TypeOf() == core.TypeCheckbox: // owner's rule: ticked shows a tick and the label; unticked shows nothing and is not counted in +N
 		return cardFieldParts{name: name, value: fit, label: name + ": " + fit, kind: 'x'}, fit == core.CheckboxYes
 	case def.TypeOf() == core.TypeDate:
 		if day, ok := core.DateOf(value, a.g.dateFmt); ok {
@@ -524,13 +556,7 @@ func footOrder(f cardFieldParts) int {
 func (a *app) cardFoot(c *ui.Context, tag string, e taggedBlock, fields []supertagField, w float32) {
 	th := a.th
 	st := cardFootSt()
-	var parts []cardFieldParts
-	for _, f := range fields {
-		if fp, ok := a.cardFieldParts(tag, e, f.name); ok {
-			parts = append(parts, fp)
-		}
-	}
-	slices.SortStableFunc(parts, func(x, y cardFieldParts) int { return footOrder(x) - footOrder(y) })
+	parts := a.cardParts(tag, e, fields)
 	shown := a.footFit(c, parts, w)
 	x := float32(0)
 	for _, k := range shown {
@@ -616,24 +642,20 @@ func (a *app) fieldW(c *ui.Context, f cardFieldParts) float32 {
 	return a.textW(c, f.name, st) + 4 + a.textW(c, f.value, st)
 }
 
-// textW is text's width in style st, kept per text until the type
-// changes.
+// textW is text's width in style st, kept per what is measured
+// (measureKey).
 func (a *app) textW(c *ui.Context, text string, st textStyle) float32 {
-	key := captionKey{text, st}
+	sp := spanIn(text, st)
+	key := keyOf(sp, 0)
 	if w, ok := a.captionWs[key]; ok {
 		return w
 	}
 	if a.captionWs == nil || len(a.captionWs) > 4096 {
-		a.captionWs = map[captionKey]float32{}
+		a.captionWs = map[measureKey]float32{}
 	}
-	w, _ := c.MeasureText(0, spanIn(text, st))
+	w, _ := c.MeasureText(0, sp)
 	a.captionWs[key] = w
 	return w
-}
-
-type captionKey struct {
-	text string
-	st   textStyle
 }
 
 // cardLineOf is the grid line showing result i.
@@ -738,7 +760,7 @@ func (a *app) filterResults(tag string, rows []taggedBlock) []taggedBlock {
 	}
 	var out []taggedBlock
 	for _, e := range rows {
-		if strings.Contains(strings.ToLower(a.resultTitle(tag, e)), q) || strings.Contains(strings.ToLower(a.cardPreview(tag, e)), q) {
+		if strings.Contains(strings.ToLower(a.cardTitle(tag, e)), q) || strings.Contains(strings.ToLower(a.cardPreview(tag, e)), q) {
 			out = append(out, e)
 		}
 	}

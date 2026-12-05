@@ -71,7 +71,7 @@ func TestOnlyTheCardsShownArePreviewed(t *testing.T) {
 	h.a.navigate(place{p: h.a.g.find("topic"), tagDetail: true})
 	h.tt.Frame()
 	h.tt.Frame()
-	if n := len(h.a.cardPrev); n == 0 || n > 120 { // those in view, and the list's overscan
+	if n := len(h.a.cardMemos); n == 0 || n > 120 { // those in view, and the list's overscan
 		t.Fatalf("%d of 300 cards previewed", n)
 	}
 }
