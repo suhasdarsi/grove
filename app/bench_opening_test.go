@@ -9,14 +9,14 @@ import (
 )
 
 // BenchmarkSharedOpening is the reviewer's measure: 10,000 tagged blocks
-// on one page, each opening "Common first line". cold reads every card's
+// on one page, each opening with the same boilerplate. cold reads every card's
 // first line and finds the shared start (once per result set); memo-hit
 // is a visible card's preview on a later frame.
 func BenchmarkSharedOpening(b *testing.B) {
 	dir := b.TempDir()
 	var sb strings.Builder
 	for n := 0; n < 10_000; n++ {
-		fmt.Fprintf(&sb, "- Post %d #topic\n  - Common first line\n  - Body %d\n", n, n)
+		fmt.Fprintf(&sb, "- Post %d #topic\n  - Common first line. File: notes.md\n  - Body %d\n", n, n)
 	}
 	os.MkdirAll(filepath.Join(dir, "pages"), 0o755)
 	os.WriteFile(filepath.Join(dir, "pages", "Many.md"), []byte(sb.String()), 0o644)

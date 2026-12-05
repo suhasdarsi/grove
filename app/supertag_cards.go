@@ -359,9 +359,10 @@ func (a *app) previewBlocks(tag string, e taggedBlock, limit int) []previewBlock
 			return
 		}
 		if len(out) == 0 { // its first line apart: what sharedOpening compares
-			l.leadHead = l.leadHead || l.head
 			lines = strings.TrimLeft(lines, " \t\n")
 			first, rest, _ := strings.Cut(lines, "\n")
+			level, _, _ := headingAt(first)
+			l.leadHead = l.leadHead || l.head || level > 0
 			l.lead = a.readable(first, cardTextMax, "")
 			if strings.TrimSpace(rest) != "" {
 				l.rest = a.readable(rest, cardTextMax, "")
@@ -390,7 +391,7 @@ func (a *app) previewBlocks(tag string, e taggedBlock, limit int) []previewBlock
 		// follows its header (tag line, fields) and properties.
 		if pre := e.p.doc.Pre(); pre != nil {
 			if prose := core.HeaderText(pre, core.PreHeader(pre, a.tagDefs)); prose != "" {
-				lv, _, _ := headingAt(firstLine(prose))
+				lv, _, _ := headingAt(firstLine(strings.TrimLeft(prose, " \t\n")))
 				add(previewBlock{leadHead: lv > 0}, proseText(prose))
 			}
 		}
@@ -447,8 +448,8 @@ func (a *app) previewBlocks(tag string, e taggedBlock, limit int) []previewBlock
 
 // sharedLine is what most cards of a view open with: the opening their
 // first lines share (lineOpening) and the longest start those lines have
-// in common, cut where a word or sentence ends. A card removes only that
-// start from its first line.
+// in common, cut where a sentence or label ends. A card removes only
+// that start from its first line.
 type sharedLine struct{ key, prefix string }
 
 // sharedOpening is what most cards of arr open with, none when fewer than
@@ -499,57 +500,51 @@ func (a *app) sharedOpening(tag string, arr *arrangement) sharedLine {
 	return arr.opening
 }
 
-// commonStart is the longest start every line has, cut back to where a
-// word or a sentence ends: after a space or a sentence's mark, or at the
-// end of a line where every line ends or has a space.
+// commonStart is the longest start every line shares, cut back to the
+// last sentence or label boundary inside it.
 func commonStart(lines []string) string {
 	if len(lines) == 0 {
 		return ""
 	}
-	n := len(lines[0])
-	for _, l := range lines[1:] {
+	first := lines[0]
+	n := len(first)
+	for _, line := range lines[1:] {
 		k := 0
-		for k < n && k < len(l) && l[k] == lines[0][k] {
+		for k < n && k < len(line) && line[k] == first[k] {
 			k++
 		}
 		n = k
 	}
-	for !utf8.ValidString(lines[0][:n]) {
-		n--
-	}
-	ends := func(i int) bool { // a word ends at i in every line
-		for _, l := range lines {
-			if i < len(l) && l[i] != ' ' {
-				return false
+	last := 0
+	for i, r := range first {
+		end := i + utf8.RuneLen(r)
+		if end > n {
+			break
+		}
+		spaceAfter := end < n && first[end] == ' '
+		if openingBoundary(r, spaceAfter) {
+			last = end
+			if spaceAfter {
+				last++
 			}
 		}
-		return true
 	}
-	if ends(n) {
-		return lines[0][:n]
-	}
-	s := lines[0][:n]
-	for i := len(s); i > 0; {
-		r, size := utf8.DecodeLastRuneInString(s[:i])
-		if r == ' ' || strings.ContainsRune(".!?。！？、，：:;；", r) {
-			return s[:i]
-		}
-		i -= size
-	}
-	return ""
+	return first[:last]
 }
 
-// lineOpening is how much of a line sharedOpening compares: its first
-// sentence when more follows it, else its first four words, else the
-// line.
+// openingBoundary recognizes a sentence end or a label colon.
+func openingBoundary(mark rune, spaceAfter bool) bool {
+	return strings.ContainsRune("。！？：", mark) || spaceAfter && strings.ContainsRune(".!?:", mark)
+}
+
+// lineOpening groups first lines by their first sentence or label when
+// more text follows. Otherwise it uses the first four words, or the line.
 func lineOpening(line string) string {
 	line = strings.TrimSpace(line)
 	for i, r := range line {
-		if strings.ContainsRune(".!?。！？", r) {
-			end := i + utf8.RuneLen(r)
-			if end < len(line) && (line[end] == ' ' || r >= 0x80) {
-				return line[:end]
-			}
+		end := i + utf8.RuneLen(r)
+		if end < len(line) && openingBoundary(r, line[end] == ' ') {
+			return line[:end]
 		}
 	}
 	if f := strings.Fields(line); len(f) > 4 {
@@ -558,25 +553,34 @@ func lineOpening(line string) string {
 	return line
 }
 
-// pathLike is whether s is one token that names a file: no spaces, and a
-// "/" in it or a file's extension at its end.
-func pathLike(s string) bool {
-	if s == "" || strings.ContainsAny(s, " \t") {
+// pathLike recognizes a short filename extension or a path with an
+// explicit file label or root. A slash can also join terms in prose.
+func pathLike(s, prefix string) bool {
+	if s == "" || strings.ContainsFunc(s, unicode.IsSpace) {
 		return false
 	}
-	if strings.Contains(s, "/") {
-		return true
+	if strings.ContainsAny(s, `/\`) && strings.ContainsFunc(s, unicode.IsLetter) {
+		label := strings.TrimRight(strings.TrimSpace(prefix), ":：")
+		label = label[strings.LastIndexByte(label, ' ')+1:]
+		if strings.EqualFold(label, "file") || strings.EqualFold(label, "path") ||
+			strings.HasPrefix(s, "/") || strings.HasPrefix(s, "\\") ||
+			strings.HasPrefix(s, "./") || strings.HasPrefix(s, ".\\") ||
+			strings.HasPrefix(s, "../") || strings.HasPrefix(s, "..\\") ||
+			len(s) > 2 && s[1] == ':' && (s[2] == '/' || s[2] == '\\') {
+			return true
+		}
 	}
 	dot := strings.LastIndexByte(s, '.')
-	if dot <= 0 || len(s)-dot-1 < 1 || len(s)-dot-1 > 5 {
+	if dot <= 0 || dot == len(s)-1 {
 		return false
 	}
-	for _, r := range s[dot+1:] {
-		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+	extension := s[dot+1:]
+	for _, r := range extension {
+		if !unicode.IsLetter(r) {
 			return false
 		}
 	}
-	return true
+	return utf8.RuneCountInString(extension) <= 5
 }
 
 // shownPreview is the preview a card shows: its first line without the
@@ -597,7 +601,7 @@ func (a *app) shownPreview(tag string, e taggedBlock, opening sharedLine) []prev
 	if lead := prev[0].lead; !prev[0].leadHead && strings.HasPrefix(lead, opening.prefix) && lineOpening(lead) == opening.key {
 		rem := strings.TrimSpace(lead[len(opening.prefix):])
 		switch {
-		case rem != "" && !pathLike(rem): // its own words stay
+		case rem != "" && !pathLike(rem, opening.prefix): // its own words stay
 			shown = slices.Clone(prev)
 			shown[0].text = rem
 			if prev[0].rest != "" {
