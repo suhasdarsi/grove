@@ -17,6 +17,14 @@ All notable changes to Grove are recorded here. The format follows
   never changed on their own. Configure supertag sets each field's type
   and edits a choice's options; renaming an option offers to update the
   notes that use it, each file kept in `grove/bak` first.
+- A tag's results table sorts by a column (click its heading: ascending,
+  descending, then not), by the field's type (days, numbers, options in
+  their order, text; empty values last), and groups by a field, one
+  section a value with its count, "No <field>" last. Grove keeps each
+  tag's sort and group in its settings, never in the notes.
+- A live query sorts and groups the same way, kept in its own text:
+  `#Tag | Status = Draft | sort Published desc | group Status`. Clicking
+  a heading or choosing a group writes only the query's block.
 - `grove tags` lists each field's type and options; `grove set` refuses a
   value that does not fit, saying what the field takes; `grove tagged`
   filters and live queries match a choice whatever its case, and a date

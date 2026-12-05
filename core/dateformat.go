@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -129,6 +130,21 @@ func ParseJournalName(name, format string) (string, bool) {
 		format = DefaultJournalTitleFormat
 	}
 	toks := dateTokens(format)
+	m := journalNameRe(format, toks).FindStringSubmatch(strings.TrimSpace(name))
+	if m == nil {
+		return "", false
+	}
+	return journalDate(toks, m, name, format)
+}
+
+// journalNames keeps each format's pattern: dates are read in every
+// frame of a table sorted by one.
+var journalNames sync.Map // format -> *regexp.Regexp
+
+func journalNameRe(format string, toks []dateTok) *regexp.Regexp {
+	if re, ok := journalNames.Load(format); ok {
+		return re.(*regexp.Regexp)
+	}
 	var re strings.Builder
 	re.WriteString(`(?i)^`)
 	for _, k := range toks {
@@ -148,10 +164,13 @@ func ParseJournalName(name, format string) (string, bool) {
 		}
 	}
 	re.WriteString(`$`)
-	m := regexp.MustCompile(re.String()).FindStringSubmatch(strings.TrimSpace(name))
-	if m == nil {
-		return "", false
-	}
+	compiled := regexp.MustCompile(re.String())
+	journalNames.Store(format, compiled)
+	return compiled
+}
+
+// journalDate reads a journal name's match back into its date.
+func journalDate(toks []dateTok, m []string, name, format string) (string, bool) {
 	year, month, day := -1, -1, -1
 	g := 1
 	for _, k := range toks {

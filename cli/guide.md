@@ -114,7 +114,9 @@ A supertag is a tag with fields. Classify with supertags, never with
   reached through a symbolic link that leads out of it is refused, and
   `migrate-tags` leaves linked page files alone.
 - A live query is a block of its own: `#[[Blog Post]] | Status = Draft`.
-  Grove shows what matches under it; nothing is written.
+  Grove shows what matches under it; nothing is written. It may end with
+  `| sort Field` (or `sort Field desc`) and `| group Field`:
+  `#[[Blog Post]] | Status = Draft | sort Published desc | group Author`.
 - Older pages may still start with `key:: value` properties. Grove shows
   them as fields of the same name; leave them as they are unless asked.
 

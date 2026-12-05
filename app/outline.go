@@ -306,9 +306,12 @@ type app struct {
 	menuSync     func(*app) // brings the menu bar's items up to date; nil in tests
 	calOpen      bool
 	calAt        ui.Rect
-	calPick      *datePick     // the calendar chooses a date field's value, not a day to open
-	optionRename *optionRename // a renamed option notes use: its definition asks whether they follow
-	titleAt      ui.Rect       // a day page's title, last frame: the calendar keeps off it
+	calPick      *datePick // the calendar chooses a date field's value, not a day to open
+	optionRename *optionRename
+	defsSeen     map[string][]core.Field     // tagDefs this frame, by tag as asked
+	edits        int                         // counts every edit: arranged results are kept until the next
+	arranged     map[arrangeKey]*arrangement // a renamed option notes use: its definition asks whether they follow
+	titleAt      ui.Rect                     // a day page's title, last frame: the calendar keeps off it
 	calMonth     time.Time
 	popRef       ui.Ref // the open one
 
@@ -557,6 +560,7 @@ func (a *app) open(p *pageState) error {
 // setDoc replaces p's document (undo, reload): every block is a new
 // pointer, so the per-block maps start over.
 func (a *app) setDoc(p *pageState, doc *core.Document) {
+	a.forgetDefs()
 	p.doc = doc
 	a.forget()
 	a.g.reindex(p)
@@ -720,7 +724,7 @@ func (a *app) flatten() {
 		if len(entries) == 0 {
 			a.items = append(a.items, item{kind: itemQueryEmpty, query: block, projection: row{depth: depth}})
 		} else {
-			a.items = append(a.items, item{kind: itemQueryHead, query: block, projection: row{depth: depth}})
+			a.items = append(a.items, item{kind: itemQueryHead, p: pg, query: block, projection: row{depth: depth}})
 		}
 		under := a.queryUnder[:0] // the query's own descendants: shown already, as originals
 		if len(entries) > 0 {
@@ -738,9 +742,19 @@ func (a *app) flatten() {
 			}
 			a.queryUnder = under
 		}
+		shown := make([]taggedBlock, 0, len(entries))
 		for _, entry := range entries {
 			if entry.p == pg && slices.Contains(under, entry.b) {
 				continue
+			}
+			shown = append(shown, entry)
+		}
+		shown, groups := a.arrange(q.tag, shown, q.view())
+		k := 0
+		for i, entry := range shown {
+			for ; k < len(groups) && groups[k].start == i; k++ {
+				a.items = append(a.items, item{kind: itemQueryGroup, p: pg, query: block, row: groups[k].count,
+					label: groups[k].label, projection: row{depth: depth}})
 			}
 			a.items = append(a.items, a.queryResultItem(block, entry, depth))
 		}
@@ -829,6 +843,7 @@ type item struct {
 	row        int // itemRow: the index in a.rows; see the kinds
 	projection row // an occurrence of a block on another page
 	query      *core.Block
+	label      string // itemQueryGroup: the group's value
 }
 
 const (
@@ -837,7 +852,8 @@ const (
 	itemQueryResult
 	itemQueryError
 	itemQueryEmpty
-	itemQueryHead // a query's field column names, above its results
+	itemQueryHead  // a query's field column names, above its results
+	itemQueryGroup // a group of a query's results: label, and row its count
 	itemDay
 	itemRow
 	itemEmpty
@@ -931,6 +947,7 @@ func (a *app) do(ops ...core.Op) bool {
 
 // touch marks the page changed: the rows are rebuilt and a save is due.
 func (a *app) touch() {
+	a.forgetDefs()
 	a.version++
 	a.markDirty(a.cur)
 }
@@ -938,6 +955,7 @@ func (a *app) touch() {
 // markDirty makes a save of p due, after the save delay: at the next
 // frame past it, or by the save timer, whichever comes first.
 func (a *app) markDirty(p *pageState) {
+	a.forgetDefs()
 	p.dirty, p.changed = true, true
 	a.unsaved[p] = true
 	if a.post != nil {
@@ -949,6 +967,7 @@ func (a *app) markDirty(p *pageState) {
 // restore puts a snapshot back: its page's document, and where the
 // caret was. A page not shown is opened first.
 func (a *app) restore(s snapshot) {
+	a.forgetDefs()
 	if !a.live(s.s) {
 		s.s, s.zoom = &a.note, nil
 	}

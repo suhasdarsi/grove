@@ -41,6 +41,9 @@ type settings struct {
 	Typewriter   bool              `json:"typewriter,omitempty"`       // the block edited stays in the middle
 	BlockFocus   bool              `json:"blockFocus,omitempty"`       // blocks but the one edited fade
 	Keys         map[string]string `json:"keys,omitempty"`             // a command's key as the user set it, "" none (keymap.go)
+	// TagViews is each tag's results table's sort and group, by the tag's
+	// name in lower case (supertag_view.go).
+	TagViews map[string]tableView `json:"tagViews,omitempty"`
 }
 
 // settingsPath is where Grove keeps its settings, "" when it cannot.

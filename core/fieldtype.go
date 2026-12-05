@@ -226,26 +226,19 @@ func (f Field) Key(value, format string) SortKey {
 	switch f.TypeOf() {
 	case TypeChoice:
 		if i := optionIndex(f.Options, v); i >= 0 {
-			k.n, k.s = float64(i), ""
-			return k
+			return SortKey{n: float64(i)}
 		}
 	case TypeNumber:
 		if n, ok := parseNumber(v); ok {
-			k.n, k.s = n, ""
-			return k
+			return SortKey{n: n}
 		}
 	case TypeCheckbox:
 		if c, ok := f.Fit(v, format); ok {
-			k.n, k.s = 0, ""
-			if c == CheckboxYes {
-				k.n = 1
-			}
-			return k
+			return SortKey{n: map[bool]float64{true: 1}[c == CheckboxYes]}
 		}
 	case TypeDate:
 		if d, ok := DateOf(v, format); ok {
-			k.s = d
-			return k
+			return SortKey{s: d}
 		}
 	default:
 		return k
@@ -257,9 +250,19 @@ func (f Field) Key(value, format string) SortKey {
 // Empty is whether the key is an empty value's.
 func (k SortKey) Empty() bool { return k.rank == 2 }
 
-// CompareKeys orders two keys of one field, ascending; empty values
-// last. Sorting descending reverses it but for empty values, which stay
-// last: callers flip the result only when neither is empty.
+// CompareKeysDir is CompareKeys, descending when desc: values that fit
+// their type still come first, and empty values last.
+func CompareKeysDir(a, b SortKey, desc bool) int {
+	c := CompareKeys(a, b)
+	if desc && a.rank == b.rank {
+		c = -c
+	}
+	return c
+}
+
+// CompareKeys orders two keys of one field, ascending; values that don't
+// fit their type after those that do, empty values last. Values that are
+// the same for their type (an option however it is spelled) tie.
 func CompareKeys(a, b SortKey) int {
 	switch {
 	case a.rank != b.rank:

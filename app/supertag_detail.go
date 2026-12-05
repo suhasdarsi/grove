@@ -68,8 +68,20 @@ func (g *graph) taggedBlocks(name string) []taggedBlock {
 func (a *app) supertagDetailView(c *ui.Context) {
 	tag := a.shown
 	name := a.g.supertagName(tag.name)
-	rows := a.g.taggedBlocks(name)
+	view := a.tagView(name)
+	rows, groups := a.arrange(name, a.g.taggedBlocks(name), view)
 	fields := a.supertagFields(name)
+	setView := func(v tableView) { a.setTagView(name, v) }
+	// The list's lines: each group's heading before its results.
+	lines := make([]int, 0, len(rows)+len(groups)) // a result's index, or -1-k for group k's heading
+	for i := range rows {
+		for k, g := range groups {
+			if g.start == i {
+				lines = append(lines, -1-k)
+			}
+		}
+		lines = append(lines, i)
+	}
 	th := a.th
 	const (
 		blockWidth, fieldWidth, pageWidth = 220, 112, 148
@@ -79,9 +91,9 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	)
 	minWidth := float32(blockWidth + fieldWidth*len(fields) + pageWidth + columnGap*(len(fields)+1) + 2*tablePad)
 	heading := func(label string, width, weight, pad float32) {
-		ui.Row(c).Width(width).Grow(weight).Shrink(0).Children(func() {
+		ui.Row(c.Key("heading " + label)).Width(width).Grow(weight).Shrink(0).Children(func() {
 			ui.Row(c).Grow(1).MinWidth(0).PaddingX(pad).Children(func() {
-				tsCaption.on(ui.Text(c, label)).SingleLine().TextColor(th.text2).Shrink(1).MinWidth(0)
+				a.sortHeading(c, label, view, setView)
 			})
 		})
 	}
@@ -102,6 +114,13 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				}
 			})
 			ui.Box(c.Key("space")).Grow(1)
+			if len(fields) > 0 {
+				var names []string
+				for _, f := range fields {
+					names = append(names, f.name)
+				}
+				a.groupControl(c, names, view, setView, false)
+			}
 			if a.tagButton(c, "create", "New", true) {
 				a.finishSupertagEdit(true)
 				a.createTaggedBlock(tag)
@@ -127,12 +146,15 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			}
 			toolbar.Children(func() { a.supertagFieldAction(c, tag, nil) })
 		})
-		count := max(1, len(rows))
+		count := max(1, len(lines))
 		a.supertagNodes.Key = func(i int) any {
 			if len(rows) == 0 {
 				return "empty"
 			}
-			return a.id(rows[i].b)
+			if lines[i] < 0 {
+				return "group " + groups[-1-lines[i]].label
+			}
+			return a.id(rows[lines[i]].b)
 		}
 		list := ui.List(c, &a.supertagNodes, count).Grow(1).MinHeight(0).RowWidth(minWidth).
 			MaxHeight(float32(count)*(rowHeight+rowGap) + 14).Gap(rowGap).
@@ -143,7 +165,13 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				tsUI.on(ui.Text(c, "Nothing has this tag yet")).TextColor(th.text2).Height(rowHeight).PaddingX(tablePad)
 				return
 			}
-			entry := rows[i]
+			if lines[i] < 0 {
+				ui.Row(c).Height(rowHeight).PaddingX(tablePad).AlignItems(ui.End).Padding(0, tablePad, 4, tablePad).Children(func() {
+					a.groupHeading(c, groups[-1-lines[i]])
+				})
+				return
+			}
+			entry := rows[lines[i]]
 			r := ui.Row(c).Height(rowHeight).Gap(columnGap).PaddingX(tablePad).AlignItems(ui.Center).Radius(5)
 			if r.Hovered() {
 				r.Background(th.hover)

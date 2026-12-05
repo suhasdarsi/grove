@@ -49,12 +49,29 @@ func (a *app) supertagFields(name string) []supertagField {
 }
 
 // tagDefs gives the fields a tag defines, as core reads a page header.
+// A frame asks for them once a cell: they are read once a frame (and
+// again after any edit), from defsSeen.
 func (a *app) tagDefs(tag string) []core.Field {
+	if defs, ok := a.defsSeen[tag]; ok {
+		return defs
+	}
 	var doc *core.Document
 	if p := a.g.find(tag); p != nil {
 		doc = p.doc
 	}
-	return core.TemplateFields(tag, doc)
+	defs := core.TemplateFields(tag, doc)
+	if a.defsSeen == nil {
+		a.defsSeen = map[string][]core.Field{}
+	}
+	a.defsSeen[tag] = defs
+	return defs
+}
+
+// forgetDefs drops the definitions read this frame, and counts an edit:
+// it may change a definition, or a value results are arranged by.
+func (a *app) forgetDefs() {
+	clear(a.defsSeen)
+	a.edits++
 }
 
 func supertagNames(content string, visit func(string)) {

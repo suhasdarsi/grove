@@ -64,6 +64,7 @@ func (a *app) view(c *ui.Context) {
 			a.navigate(to)
 		}
 	}
+	clear(a.defsSeen) // read again each frame: a file may have changed one
 	a.supertagEditTick()
 	a.pruneBlockMaps()
 	a.closePane()
@@ -187,6 +188,8 @@ func (a *app) itemKey(it item) any {
 		return [2]int{0, a.id(it.query)}
 	case itemQueryHead:
 		return [2]int{-1, a.id(it.query)}
+	case itemQueryGroup:
+		return "group " + strconv.Itoa(a.id(it.query)) + " " + it.label
 	case itemProjection:
 		return [1]int{a.id(it.projection.b)}
 	case itemRow:
@@ -212,6 +215,10 @@ func (a *app) itemView(c *ui.Context, i int, it item) {
 		a.supertagQueryProjection(c, it)
 	case itemQueryHead:
 		a.queryHeadView(c, it)
+	case itemQueryGroup:
+		ui.Row(c.Key("query group")).Padding(8, a.gut, 2, a.queryInset(it.projection.depth)).Children(func() {
+			a.groupHeading(c, resultGroup{label: it.label, count: it.row})
+		})
 	case itemQueryError, itemQueryEmpty:
 		label, ink := "Nothing matches", a.th.text2
 		if it.kind == itemQueryError {

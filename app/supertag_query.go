@@ -12,6 +12,8 @@ import (
 // inline tag or a pipe away from the leading tag, remains ordinary content.
 type supertagQuery struct {
 	tag, field, value string
+	sort, group       string // "| sort Field [asc|desc]", "| group Field" after the condition
+	desc              bool
 	valid             bool
 }
 
@@ -38,10 +40,35 @@ func parseSupertagQuery(content string) (supertagQuery, bool) {
 	if tag == "" {
 		return supertagQuery{}, false
 	}
-	field, value, equal := strings.Cut(expression, "=")
+	segments := strings.Split(expression, "|")
+	field, value, equal := strings.Cut(segments[0], "=")
 	q := supertagQuery{tag: tag, field: strings.TrimSpace(field), value: strings.TrimSpace(value)}
-	q.valid = equal && q.field != "" && q.value != "" && !strings.ContainsAny(q.field, "|[]") &&
-		!strings.ContainsRune(q.value, '|') && !strings.ContainsAny(strings.TrimSpace(content), "\r\n")
+	q.valid = equal && q.field != "" && q.value != "" && !strings.ContainsAny(q.field, "[]") &&
+		!strings.ContainsAny(strings.TrimSpace(content), "\r\n")
+	for _, seg := range segments[1:] { // "sort Field [asc|desc]", "group Field": once each
+		verb, arg, _ := strings.Cut(strings.TrimSpace(seg), " ")
+		arg = strings.TrimSpace(arg)
+		switch strings.ToLower(verb) {
+		case "sort":
+			if q.sort != "" {
+				q.valid = false
+			}
+			if name, dir, ok := cutLastWord(arg); ok && (strings.EqualFold(dir, "desc") || strings.EqualFold(dir, "asc")) {
+				arg, q.desc = name, strings.EqualFold(dir, "desc")
+			}
+			q.sort = arg
+		case "group":
+			if q.group != "" {
+				q.valid = false
+			}
+			q.group = arg
+		default:
+			q.valid = false
+		}
+		if arg == "" || strings.ContainsAny(arg, "[]") {
+			q.valid = false
+		}
+	}
 	return q, true
 }
 
@@ -95,20 +122,27 @@ func (a *app) queryInset(depth int) float32 {
 	return a.gut + float32(24*depth) + bulletW + bulletGap
 }
 
-// queryHeadView names a query's field columns, once, on a compact line
-// that sits on its first result: caption type, no space around it.
+// queryHeadView names a query's field column names, once, on a compact
+// line that sits on its first result: caption type, no space around it.
+// A heading sorts by its column; the group control groups by a field.
+// Both are written into the query's own text.
 func (a *app) queryHeadView(c *ui.Context, it item) {
 	q, _ := parseSupertagQuery(it.query.Content)
 	cols := a.queryColumns(q, it.projection.depth)
-	if len(cols) == 0 {
-		return
+	v := q.view()
+	set := func(v tableView) { a.setQueryView(it.p, it.query, v) }
+	var fields []string
+	for _, f := range a.supertagFields(q.tag) {
+		fields = append(fields, f.name)
 	}
-	th := a.th
-	ui.Row(c.Key("query head")).Padding(0, a.gut, 0, a.queryInset(it.projection.depth)).Gap(0).Children(func() {
+	ui.Row(c.Key("query head")).Padding(0, a.gut, 0, a.queryInset(it.projection.depth)).Gap(0).AlignItems(ui.Center).Children(func() {
+		if len(fields) > 0 {
+			a.groupControl(c, fields, v, set, true)
+		}
 		ui.Box(c).Grow(1)
 		for _, name := range cols {
 			ui.Row(c.Key(name)).Width(queryColW).Shrink(0).PaddingX(supertagCellPad).Children(func() {
-				tsCaption.on(ui.Text(c, name)).TextColor(th.text3).SingleLine().Shrink(1).MinWidth(0)
+				a.sortHeading(c, name, v, set)
 			})
 		}
 	})
@@ -216,4 +250,14 @@ func queryRuns(text, tag string, th *theme, resolve func(string) string, tagName
 		out[n-1].span.Text = strings.TrimRight(out[n-1].span.Text, " ")
 	}
 	return out
+}
+
+// cutLastWord splits s at its last space: "Published at desc" is
+// "Published at" and "desc".
+func cutLastWord(s string) (string, string, bool) {
+	i := strings.LastIndexByte(s, ' ')
+	if i < 0 {
+		return s, "", false
+	}
+	return strings.TrimSpace(s[:i]), s[i+1:], true
 }
