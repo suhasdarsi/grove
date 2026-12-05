@@ -99,10 +99,11 @@ func pageTarget(dir, name string) (target, *core.Graph, error) {
 	if p, ok := g.ByLower[strings.ToLower(name)]; ok && p.HasFile {
 		return target{p.Name, p.File, true}, g, nil
 	}
-	format := core.DefaultJournalTitleFormat
-	if data, err := os.ReadFile(filepath.Join(dir, "logseq", "config.edn")); err == nil {
-		format = core.JournalTitleFormat(string(data))
+	cfg, err := core.ReadConfig(dir)
+	if err != nil {
+		return target{}, nil, err
 	}
+	format := cfg.Format()
 	file := core.PageFileFor(name, format)
 	// The file that name would have may be there already, under another
 	// name ("A___B" is the file of "A/B"): that page, by its real name.
@@ -121,7 +122,7 @@ type changed struct {
 	Page    string `json:"page"`
 	File    string `json:"file"`
 	Created bool   `json:"created,omitempty"`
-	Backup  string `json:"backup,omitempty"` // the page as it was, in logseq/bak
+	Backup  string `json:"backup,omitempty"` // the page as it was, in grove/bak
 }
 
 func cmdRead(args []string) error {
@@ -145,7 +146,7 @@ func cmdRead(args []string) error {
 
 // cmdWrite replaces a page's Markdown with a file's, or standard input's
 // ("-" or nothing), making the page if it is new. The page as it was goes
-// to logseq/bak first, as the app keeps a version it writes over, and the
+// to grove/bak first, as the app keeps a version it writes over, and the
 // output says where. A page written as it already is is left alone.
 func cmdWrite(args []string) error {
 	if err := need(args, 2, "write <graph> <page> [<file>|-]"); err != nil {
@@ -216,7 +217,7 @@ func cmdAppend(args []string) error {
 	return printJSON(changed{Page: t.name, File: t.file, Created: !t.exists})
 }
 
-// cmdDelete moves a page's file to logseq/.recycle, as Grove's Delete
+// cmdDelete moves a page's file to grove/.recycle, as Grove's Delete
 // page does; links to the page stay.
 func cmdDelete(args []string) error {
 	if err := need(args, 2, "delete <graph> <page>"); err != nil {

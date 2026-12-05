@@ -199,7 +199,7 @@ func (a *app) flushEditing() error {
 }
 
 // deletePage deletes p with core's Trash: its file moves to
-// logseq/.recycle, where it can be fetched back, and links to it stay,
+// grove/.recycle, where it can be fetched back, and links to it stay,
 // as links to a page without a file. Undo's steps are dropped, as for
 // a rename; the journal is shown.
 func (a *app) deletePage(p *pageState) {

@@ -186,7 +186,7 @@ func (a *app) replaceDoc(p *pageState, doc *core.Document) {
 }
 
 // reload takes in a page's new bytes from disk. Unsaved edits win: the
-// disk's version goes to logseq/bak and a notice says where.
+// disk's version goes to grove/bak and a notice says where.
 func (a *app) reload(p *pageState, data []byte, now time.Time) {
 	if p.unsaved() || a.typing && p.changed {
 		rel, err := backup(a.dir, p.rel, data, now)

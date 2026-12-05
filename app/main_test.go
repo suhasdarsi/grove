@@ -386,11 +386,11 @@ func TestFileChangedOnDiskWithUnsavedEditsKeepsTheEditsAndABackup(t *testing.T) 
 	os.WriteFile(h.a.shown.st.path, []byte("- theirs\n"), 0o644)
 	h.a.nextPoll = time.Time{} // the check comes before the save
 	h.tt.Frame()
-	if !strings.Contains(strings.Join(h.tt.Texts(), "\n"), "Kept your edits; the disk version is in logseq/bak/pages/p/") {
+	if !strings.Contains(strings.Join(h.tt.Texts(), "\n"), "Kept your edits; the disk version is in grove/bak/pages/p/") {
 		t.Fatalf("no notice; texts %q", h.tt.Texts())
 	}
 	h.wantFile("- one mine\n")
-	baks, _ := filepath.Glob(filepath.Join(h.a.dir, "logseq", "bak", "pages", "p", "*.md"))
+	baks, _ := filepath.Glob(filepath.Join(h.a.dir, "grove", "bak", "pages", "p", "*.md"))
 	if len(baks) != 1 {
 		t.Fatalf("backups %q", baks)
 	}
@@ -409,7 +409,7 @@ func TestFileChangedOnDiskJustBeforeASaveIsBackedUp(t *testing.T) {
 	h.a.nextPoll = time.Now().Add(time.Hour) // the save comes before the check
 	h.tt.Advance(2 * saveDelay)
 	h.wantFile("- one mine\n")
-	baks, _ := filepath.Glob(filepath.Join(h.a.dir, "logseq", "bak", "pages", "p", "*.md"))
+	baks, _ := filepath.Glob(filepath.Join(h.a.dir, "grove", "bak", "pages", "p", "*.md"))
 	if len(baks) != 1 {
 		t.Fatalf("backups %q", baks)
 	}
@@ -418,7 +418,7 @@ func TestFileChangedOnDiskJustBeforeASaveIsBackedUp(t *testing.T) {
 	}
 	h.a.nextPoll = time.Time{}
 	h.tt.Frame()
-	if !strings.Contains(strings.Join(h.tt.Texts(), "\n"), "Kept your edits; the disk version is in logseq/bak/pages/p/") {
+	if !strings.Contains(strings.Join(h.tt.Texts(), "\n"), "Kept your edits; the disk version is in grove/bak/pages/p/") {
 		t.Fatalf("no notice; texts %q", h.tt.Texts())
 	}
 }

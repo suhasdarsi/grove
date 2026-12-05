@@ -215,16 +215,16 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	}
 }
 
-// --- Favorites: logseq/config.edn's :favorites, as Logseq keeps them ----
+// --- Favorites: grove/config.json's "favorites" -------------------------
 
 func (a *app) configPath() string { return configPath(a.dir) }
 
-func configPath(dir string) string { return filepath.Join(dir, "logseq", "config.edn") }
+func configPath(dir string) string { return filepath.Join(dir, filepath.FromSlash(core.ConfigFile)) }
 
 // loadFavorites reads the favorites from the graph's config.
 func (a *app) loadFavorites() {
-	data, _ := os.ReadFile(a.configPath())
-	a.favorites = core.Favorites(string(data))
+	c, _ := core.ReadConfig(a.dir)
+	a.favorites = c.Favorites
 	a.favGen++
 }
 
@@ -238,31 +238,24 @@ func (a *app) isFavorite(name string) bool {
 }
 
 // toggleFavorite adds name to the favorites or takes it out, writing
-// only the :favorites entry of the config, atomically.
+// only the config's favorites, atomically.
 func (a *app) toggleFavorite(name string) {
-	data, err := os.ReadFile(a.configPath())
-	if err != nil && !os.IsNotExist(err) {
-		a.notice = "Could not read the config: " + err.Error()
-		return
-	}
-	favs := core.Favorites(string(data))
 	var next []string
-	found := false
-	for _, f := range favs {
-		if strings.EqualFold(f, name) {
-			found = true
-			continue
+	err := core.UpdateConfig(a.dir, func(c *core.Config) {
+		found := false
+		for _, f := range c.Favorites {
+			if strings.EqualFold(f, name) {
+				found = true
+				continue
+			}
+			next = append(next, f)
 		}
-		next = append(next, f)
-	}
-	if !found {
-		next = append(next, name)
-	}
-	if err := os.MkdirAll(filepath.Dir(a.configPath()), 0o755); err != nil {
-		a.notice = "Could not save the favorites: " + err.Error()
-		return
-	}
-	if err := core.WriteFileAtomic(a.configPath(), []byte(core.SetFavorites(string(data), next))); err != nil {
+		if !found {
+			next = append(next, name)
+		}
+		c.Favorites = next
+	})
+	if err != nil {
 		a.notice = "Could not save the favorites: " + err.Error()
 		return
 	}

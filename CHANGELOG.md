@@ -4,6 +4,21 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- Grove keeps its housekeeping in the graph's `grove/` folder, not
+  `logseq/`: backups in `grove/bak`, deleted pages in `grove/.recycle`,
+  and the journal title format and favorites in `grove/config.json`. A
+  fresh graph never gets a `logseq/` folder.
+- Opening a graph with a `logseq/` folder (and the first `grove` command
+  that writes to it) moves `logseq/bak` and `logseq/.recycle` to `grove/`
+  and copies the journal title format and favorites from
+  `logseq/config.edn`, so journal titles stay as they were. Nothing is
+  overwritten; what can't move stays where it was and Grove says so. Other
+  files in `logseq/` stay, and the folder goes only if it is left empty.
+
 ## [0.14.0] - 2026-12-05
 
 ### Added

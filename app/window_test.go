@@ -55,23 +55,19 @@ func TestEmptySectionsAreLeftOut(t *testing.T) {
 	}
 }
 
-func TestTheStarMakesAFavoriteInConfigEdn(t *testing.T) {
-	cfg := "{:meta/version 1\n ;; keep this comment\n :favorites []\n :other \"x\"}\n"
+func TestTheStarMakesAFavoriteInTheConfig(t *testing.T) {
+	cfg := "{\n  \"other\": \"x\"\n}\n" // a key Grove doesn't know stays
 	h := open(t, "pages/a.md", map[string]string{
 		"pages/a.md":        "- in a\n",
 		"pages/b.md":        "- in b\n",
-		"logseq/config.edn": cfg,
+		"grove/config.json": cfg,
 	})
 	h.tt.Frame()
 	if err := h.tt.Click("Add to favorites"); err != nil { // a's, the first page row's star
 		t.Fatal(err)
 	}
 	h.tt.Frame()
-	data, _ := os.ReadFile(filepath.Join(h.a.dir, "logseq", "config.edn"))
-	want := strings.Replace(cfg, ":favorites []", `:favorites ["a"]`, 1)
-	if string(data) != want {
-		t.Fatalf("config.edn:\ngot:  %q\nwant: %q", data, want)
-	}
+	h.wantFileOf("grove/config.json", "{\n  \"favorites\": [\n    \"a\"\n  ],\n  \"other\": \"x\"\n}\n")
 	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Supertags|Favorites|a|All pages|a|b" {
 		t.Fatalf("sidebar %q", sideLabels(h))
 	}
@@ -79,12 +75,12 @@ func TestTheStarMakesAFavoriteInConfigEdn(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.tt.Frame()
-	data, _ = os.ReadFile(filepath.Join(h.a.dir, "logseq", "config.edn"))
-	if string(data) != cfg {
-		t.Fatalf("config.edn after removing: %q", data)
-	}
+	h.wantFileOf("grove/config.json", cfg)
 	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Supertags|All pages|a|b" {
 		t.Fatalf("sidebar after removing the favorite: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(h.a.dir, "logseq")); err == nil {
+		t.Fatal("a logseq/ folder was made")
 	}
 }
 
@@ -397,9 +393,9 @@ func TestAPageChangedOutsideWhileEditedKeepsTheEdits(t *testing.T) {
 func TestConfigFavoritesChangedOutsideShowUp(t *testing.T) {
 	h := open(t, "pages/a.md", map[string]string{"pages/a.md": "- one\n"})
 	h.tt.Frame()
-	path := filepath.Join(h.a.dir, "logseq", "config.edn")
+	path := filepath.Join(h.a.dir, "grove", "config.json")
 	os.MkdirAll(filepath.Dir(path), 0o755)
-	if err := os.WriteFile(path, []byte("{:favorites [\"a\"]}\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("{\"favorites\": [\"a\"]}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	future := time.Now().Add(time.Minute)

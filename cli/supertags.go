@@ -14,7 +14,7 @@ import (
 
 // The supertag commands: list tags, list what has a tag, tag and untag a
 // page, set a page's field, and move tags from first blocks to their
-// pages. Each write keeps the page as it was in logseq/bak.
+// pages. Each write keeps the page as it was in grove/bak.
 
 // tagArg reads a tag as typed: "Blog Post", "#idea" or "#[[Blog Post]]".
 func tagArg(s string) (string, error) {
@@ -83,7 +83,7 @@ func cmdTagged(args []string) error {
 
 // changePage writes a page with what edit makes of its bytes (nil for
 // a page with no file yet), the one way every grove write goes: the page
-// as it was is kept in logseq/bak first, and nothing is written if the
+// as it was is kept in grove/bak first, and nothing is written if the
 // file changed since it was read (core.WriteBacked). A page edit leaves
 // as it was is not written at all.
 func changePage(dir string, t target, edit func(old []byte) ([]byte, error)) (changed, error) {

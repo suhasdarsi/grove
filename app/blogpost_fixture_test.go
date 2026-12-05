@@ -196,7 +196,7 @@ func TestConvertPageTagsFromSettings(t *testing.T) {
 	if got := h.fileOf("pages/Blog.md"); got != blogFixture()["pages/Blog.md"] {
 		t.Fatalf("the Blog page changed: %q", got)
 	}
-	h.shown("Converted 4 pages; the files as they were are in logseq/bak.")
+	h.shown("Converted 4 pages; the files as they were are in grove/bak.")
 	h.a.closeSettings()
 	h.a.navigate(place{p: h.a.g.find("Blog")})
 	h.tt.Advance(400 * time.Millisecond)
@@ -262,7 +262,7 @@ func TestConvertAppliesThePreviewOnly(t *testing.T) {
 	if !strings.Contains(h.a.notice, "could not be saved") || !p.unsaved() {
 		t.Fatalf("converted over a failed save: %q, unsaved %v", h.a.notice, p.unsaved())
 	}
-	if _, err := os.Stat(filepath.Join(h.a.dir, "logseq", "bak")); err == nil {
+	if _, err := os.Stat(filepath.Join(h.a.dir, "grove", "bak")); err == nil {
 		t.Fatal("refused, but backed up files")
 	}
 

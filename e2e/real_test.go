@@ -110,7 +110,7 @@ func TestEditing(t *testing.T) {
 
 // TestOutsideChanges: a file changed by another program shows up when
 // nothing is unsaved; with unsaved typing ours wins and theirs is kept in
-// logseq/bak.
+// grove/bak.
 func TestOutsideChanges(t *testing.T) {
 	g := graph(t, map[string]string{
 		"pages/Alpha.md": "- one\n- two\n",
@@ -138,7 +138,7 @@ func TestOutsideChanges(t *testing.T) {
 	w.file("pages/Alpha.md", "- one\n- two mine\n- three from outside\n")
 	w.waitFor(func() bool {
 		return len(baks(t, g)) > 0
-	}, 4*time.Second, "no backup in logseq/bak")
+	}, 4*time.Second, "no backup in grove/bak")
 	got := ""
 	for _, b := range baks(t, g) {
 		data, _ := os.ReadFile(b)
@@ -151,7 +151,7 @@ func TestOutsideChanges(t *testing.T) {
 
 func baks(t *testing.T, g string) []string {
 	var out []string
-	filepath.Walk(filepath.Join(g, "logseq", "bak"), func(p string, info os.FileInfo, err error) error {
+	filepath.Walk(filepath.Join(g, "grove", "bak"), func(p string, info os.FileInfo, err error) error {
 		if err == nil && !info.IsDir() {
 			out = append(out, p)
 		}

@@ -12,13 +12,13 @@ import (
 // Settings › Library › Page tags: moves tags from a page's first block,
 // where the page repeats its title to carry them, to the page itself
 // (core/migrate.go). Preview lists what would change and what stays and
-// why; only then does Convert write, keeping each file in logseq/bak.
+// why; only then does Convert write, keeping each file in grove/bak.
 
 func (a *app) pageTagsCard(c *ui.Context) {
 	th := a.th
 	a.card(c, "Page tags", func(row func(string, string, string, func()) ui.Element) {
 		row("tag migration", "Move tags onto their pages",
-			"Pages that start with a block repeating their title, with a tag and its fields under it, get that tag and those fields under the title instead. Each file it changes is kept in logseq/bak first.",
+			"Pages that start with a block repeating their title, with a tag and its fields under it, get that tag and those fields under the title instead. Each file it changes is kept in grove/bak first.",
 			func() {
 				if a.tagPlan == nil && a.tagResult == nil && a.button(c, "preview tags", "Preview", false).Clicked() {
 					a.previewPageTags()
@@ -181,7 +181,7 @@ func (a *app) applyPageTags() {
 	}
 	a.tagResult = res
 	n := len(res.Converted)
-	a.notice = fmt.Sprintf("Converted %d %s; the files as they were are in logseq/bak.", n, pick(n == 1, "page", "pages"))
+	a.notice = fmt.Sprintf("Converted %d %s; the files as they were are in grove/bak.", n, pick(n == 1, "page", "pages"))
 	if err := res.Err(); err != nil {
 		a.notice = fmt.Sprintf("Converted %d, then %v. Settings lists what was and wasn't converted.", n, err)
 	}

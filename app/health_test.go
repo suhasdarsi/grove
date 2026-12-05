@@ -207,7 +207,7 @@ func TestAPageUnreadableAtLaunchIsBackedUpBeforeItIsWritten(t *testing.T) {
 	a.do(core.Op{Op: "paste", Content: "- and more once it could be read"})
 	tt.Advance(time.Second)
 	a.flushNow()
-	baks, _ := filepath.Glob(filepath.Join(dir, "logseq", "bak", "pages", "locked", "*.md"))
+	baks, _ := filepath.Glob(filepath.Join(dir, "grove", "bak", "pages", "locked", "*.md"))
 	var kept bool
 	for _, b := range baks {
 		if data, _ := os.ReadFile(b); string(data) == theirs {

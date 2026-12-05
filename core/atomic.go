@@ -125,7 +125,7 @@ func ReplaceFile(path string, old []byte, existed bool, data []byte) error {
 var afterTemp func()
 
 // WriteBacked is how the grove command and the conversions write a page:
-// old, the bytes read, goes to logseq/bak first (when the file existed),
+// old, the bytes read, goes to grove/bak first (when the file existed),
 // then ReplaceFile puts data in its place. It returns the backup's path.
 // When the file changed since it was read, nothing is written and the
 // error is ErrChanged; the backup, if made, holds the bytes read.
@@ -171,22 +171,10 @@ var afterBackup func()
 // outside the graph at graph through a symbolic link: grove writes only
 // inside the folder it was given.
 func Inside(graph, rel string) error {
-	graph, err := filepath.Abs(graph) // "." or any relative path: from here on, absolute
-	if err != nil {
-		return err
-	}
-	root, err := filepath.EvalSymlinks(graph)
-	if err != nil {
-		return err
-	}
 	bak := BackupDir + "/" + strings.TrimSuffix(filepath.ToSlash(rel), ".md")
 	for _, sub := range []string{rel, bak} {
-		real, err := resolved(filepath.Join(graph, filepath.FromSlash(sub)))
-		if err != nil {
+		if err := within(graph, sub); err != nil {
 			return err
-		}
-		if real != root && !strings.HasPrefix(real, root+string(filepath.Separator)) {
-			return fmt.Errorf("%s leads outside the graph through a symbolic link; grove leaves it alone", sub)
 		}
 	}
 	return nil

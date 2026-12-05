@@ -24,7 +24,7 @@ func TestGraphTrashMovesThePageToRecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rel != "logseq/.recycle/pages_Project Alpha.md" {
+	if rel != "grove/.recycle/pages_Project Alpha.md" {
 		t.Fatalf("trashed to %q", rel)
 	}
 	if _, err := os.Stat(filepath.Join(dst, "pages", "Project Alpha.md")); !os.IsNotExist(err) {
@@ -68,7 +68,7 @@ func TestGraphTrashKeepsAnEarlierDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	rel, err := g.Trash("Research")
-	if err != nil || rel != "logseq/.recycle/pages_research.1.md" {
+	if err != nil || rel != "grove/.recycle/pages_research.1.md" {
 		t.Fatalf("trashed to %q, %v", rel, err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(recycle, "pages_research.md")); string(b) != "- older\n" {

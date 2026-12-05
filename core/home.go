@@ -1,0 +1,245 @@
+package core
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// Grove keeps its housekeeping in one folder of the graph, grove/:
+//
+//	grove/bak/<file without .md>/<time>.md  versions of pages it wrote over
+//	grove/.recycle/                          deleted pages
+//	grove/config.json                        {"journalTitleFormat": …, "favorites": […]}
+//
+// Older graphs kept these in logseq/ (bak, .recycle, config.edn);
+// CarryLogseq moves them across once.
+const (
+	HomeDir    = "grove"
+	ConfigFile = HomeDir + "/config.json"
+)
+
+// Config is the graph's own settings, in grove/config.json.
+type Config struct {
+	JournalTitleFormat string   `json:"journalTitleFormat,omitempty"`
+	Favorites          []string `json:"favorites,omitempty"`
+}
+
+// Format is the journal title format, or the default.
+func (c Config) Format() string {
+	if c.JournalTitleFormat == "" {
+		return DefaultJournalTitleFormat
+	}
+	return c.JournalTitleFormat
+}
+
+// ReadConfig reads grove/config.json. Missing, it is what an older
+// graph's logseq/config.edn says, until CarryLogseq moves that across
+// (so a command that only reads names journals as before), else the
+// defaults. A file that is not a JSON object is an error: it may be the
+// user's own.
+func ReadConfig(dir string) (Config, error) {
+	var c Config
+	data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(ConfigFile)))
+	if errors.Is(err, fs.ErrNotExist) {
+		if edn, err := os.ReadFile(filepath.Join(dir, "logseq", "config.edn")); err == nil && within(dir, "logseq") == nil {
+			c.Favorites = Favorites(string(edn))
+			if _, _, ok := topString(string(edn), ":journal/page-title-format"); ok {
+				c.JournalTitleFormat = JournalTitleFormat(string(edn))
+			}
+		}
+		return c, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(data, &c)
+	}
+	if err != nil {
+		return Config{}, fmt.Errorf("%s is not a config Grove can read: %w", ConfigFile, err)
+	}
+	return c, nil
+}
+
+// UpdateConfig changes grove/config.json with edit, keeping every key it
+// does not know, and writes it atomically. A file it can't read as a
+// JSON object is left as it is, with the error.
+func UpdateConfig(dir string, edit func(*Config)) error {
+	if err := within(dir, HomeDir); err != nil {
+		return err
+	}
+	path := filepath.Join(dir, filepath.FromSlash(ConfigFile))
+	raw := map[string]json.RawMessage{}
+	data, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return err
+	default:
+		if err := json.Unmarshal(data, &raw); err != nil || raw == nil {
+			return fmt.Errorf("%s is not a config Grove can read; nothing changed", ConfigFile)
+		}
+	}
+	var c Config
+	json.Unmarshal(data, &c)
+	edit(&c)
+	set := func(key string, v any, empty bool) {
+		if empty {
+			delete(raw, key)
+			return
+		}
+		b, _ := json.Marshal(v)
+		raw[key] = b
+	}
+	set("journalTitleFormat", c.JournalTitleFormat, c.JournalTitleFormat == "")
+	set("favorites", c.Favorites, len(c.Favorites) == 0)
+	out, err := json.MarshalIndent(raw, "", "  ")
+	if err != nil {
+		return err
+	}
+	out = append(out, '\n')
+	if bytes.Equal(out, data) {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return WriteFileAtomic(path, out)
+}
+
+// CarryLogseq moves an older graph's housekeeping from logseq/ to grove/:
+// logseq/bak and logseq/.recycle become grove/bak and grove/.recycle,
+// and logseq/config.edn's journal title format and favorites go into
+// grove/config.json where that has none. Nothing is overwritten: a file
+// already at its new place stays, and the old one is removed only if it
+// has the same bytes, otherwise kept where it was. Every other file in
+// logseq/ (config.edn among them) stays; logseq/ goes only if it is left
+// empty. It does nothing the second time, finishes what a stopped run
+// began, and follows no link out of the graph. It reports what it moved
+// (relative paths) and, after doing all it could, what it could not.
+func CarryLogseq(dir string) (moved []string, err error) {
+	old := filepath.Join(dir, "logseq")
+	if st, e := os.Lstat(old); e != nil || !st.IsDir() && st.Mode()&os.ModeSymlink == 0 {
+		return nil, nil // no logseq/ folder: nothing to carry
+	}
+	if e := within(dir, "logseq"); e != nil {
+		return nil, e
+	}
+	if e := within(dir, HomeDir); e != nil {
+		return nil, e
+	}
+	var problems []string
+	for _, sub := range []string{"bak", ".recycle"} {
+		m, p := carryTree(dir, "logseq/"+sub, HomeDir+"/"+sub)
+		moved, problems = append(moved, m...), append(problems, p...)
+	}
+	if data, e := os.ReadFile(filepath.Join(old, "config.edn")); e == nil {
+		edn := string(data)
+		format, favs := "", Favorites(edn)
+		if _, _, ok := topString(edn, ":journal/page-title-format"); ok {
+			format = JournalTitleFormat(edn)
+		}
+		changed := false
+		e := UpdateConfig(dir, func(c *Config) {
+			if c.JournalTitleFormat == "" && format != "" {
+				c.JournalTitleFormat, changed = format, true
+			}
+			if len(c.Favorites) == 0 && len(favs) > 0 {
+				c.Favorites, changed = favs, true
+			}
+		})
+		if e != nil {
+			problems = append(problems, e.Error())
+		} else if changed {
+			moved = append(moved, "logseq/config.edn → "+ConfigFile)
+		}
+	}
+	os.Remove(old) // only if empty
+	if len(problems) > 0 {
+		err = fmt.Errorf("some of logseq/ could not move to grove/ and stays where it was: %s", strings.Join(problems, "; "))
+	}
+	return moved, err
+}
+
+// carryTree moves the tree at from to to (both relative to dir): whole,
+// by one rename, when to is not there; else file by file, never over a
+// file that is there.
+func carryTree(dir, from, to string) (moved, problems []string) {
+	src, dst := filepath.Join(dir, filepath.FromSlash(from)), filepath.Join(dir, filepath.FromSlash(to))
+	if _, err := os.Lstat(src); err != nil {
+		return nil, nil
+	}
+	if _, err := os.Lstat(dst); errors.Is(err, fs.ErrNotExist) {
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return nil, []string{err.Error()}
+		}
+		if err := os.Rename(src, dst); err == nil {
+			return []string{from + " → " + to}, nil
+		}
+	}
+	var dirs []string
+	filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			problems = append(problems, err.Error())
+			return nil
+		}
+		rel, _ := filepath.Rel(src, path)
+		if d.IsDir() {
+			dirs = append(dirs, path)
+			return nil
+		}
+		target := filepath.Join(dst, rel)
+		name := from + "/" + filepath.ToSlash(rel)
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			problems = append(problems, err.Error())
+			return nil
+		}
+		// A link fails if the target is there: nothing is ever replaced.
+		if err := os.Link(path, target); err == nil {
+			os.Remove(path)
+			moved = append(moved, name)
+			return nil
+		} else if !errors.Is(err, fs.ErrExist) {
+			problems = append(problems, name+": "+err.Error())
+			return nil
+		}
+		a, errA := os.ReadFile(path)
+		b, errB := os.ReadFile(target)
+		if errA == nil && errB == nil && bytes.Equal(a, b) { // carried before, by a run that stopped
+			os.Remove(path)
+			return nil
+		}
+		problems = append(problems, name+" differs from "+to+"/"+filepath.ToSlash(rel)+", which is there already")
+		return nil
+	})
+	sort.Sort(sort.Reverse(sort.StringSlice(dirs))) // deepest first
+	for _, d := range dirs {
+		os.Remove(d) // only if empty
+	}
+	return moved, problems
+}
+
+// within refuses sub (relative to graph) when it leads outside the graph
+// through a symbolic link.
+func within(graph, sub string) error {
+	graph, err := filepath.Abs(graph)
+	if err != nil {
+		return err
+	}
+	root, err := filepath.EvalSymlinks(graph)
+	if err != nil {
+		return err
+	}
+	real, err := resolved(filepath.Join(graph, filepath.FromSlash(sub)))
+	if err != nil {
+		return err
+	}
+	if real != root && !strings.HasPrefix(real, root+string(filepath.Separator)) {
+		return fmt.Errorf("%s leads outside the graph through a symbolic link; grove leaves it alone", sub)
+	}
+	return nil
+}

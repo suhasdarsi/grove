@@ -21,7 +21,7 @@ below.
     grove append $G today "TODO Call [[Sam]]"   # adds one block at the end
     grove write $G "Page name" file.md          # replaces the page (or - for stdin)
     grove rename $G "Old" "New"      # renames and rewrites every link to it
-    grove delete $G "Page name"      # moves the file to logseq/.recycle
+    grove delete $G "Page name"      # moves the file to grove/.recycle
     grove stats $G                   # counts of pages, blocks and links
 
 Supertags (see below):
@@ -107,7 +107,7 @@ A supertag is a tag with fields. Classify with supertags, never with
   else. To change a page, read it, make the whole new text from what you
   just read, and `write` it at once; never write from an old or partial read.
 - `write`, `tag`, `untag` and `set` keep the page as it was in
-  `logseq/bak/<file>/<time>.md` and print that path as `backup`; `rename`
+  `grove/bak/<file>/<time>.md` and print that path as `backup`; `rename`
   and `migrate-tags --apply` do the same for every file they rewrite. Tell
   the user where, if they may want it back.
 - Run `migrate-tags` without `--apply` first, save its output and show the
@@ -118,8 +118,8 @@ A supertag is a tag with fields. Classify with supertags, never with
 - Pages whose name has a `/` live in files with `___`; either spelling
   finds the same page, and the output gives its real name.
 - If Grove is open with unsaved typing on the page you write, their typing
-  wins and your version goes to `logseq/bak`. Read the page back after
+  wins and your version goes to `grove/bak`. Read the page back after
   writing to check.
 - Delete or rename only when the user asks. `delete` keeps the file in
-  `logseq/.recycle`, from where it can be put back.
+  `grove/.recycle`, from where it can be put back.
 - Say which pages you changed.

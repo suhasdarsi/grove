@@ -24,7 +24,7 @@ import (
 //
 // PlanPageTags finds them; ApplyPageTags rewrites the pages a plan lists,
 // and only those, into the page's own tags and fields, keeping a copy of
-// each file in logseq/bak first:
+// each file in grove/bak first:
 //
 //	#[[Blog Post]]
 //	Status: Draft

@@ -106,16 +106,16 @@ func TestWriteAndReadAPage(t *testing.T) {
 	}
 }
 
-// delete keeps the file in logseq/.recycle.
+// delete keeps the file in grove/.recycle.
 func TestDeleteRecyclesThePage(t *testing.T) {
 	g := graph(t, map[string]string{"pages/a.md": "- a\n"})
-	if got := grove(t, "", "delete", g, "a"); !strings.Contains(got, "logseq/.recycle/pages_a.md") {
+	if got := grove(t, "", "delete", g, "a"); !strings.Contains(got, "grove/.recycle/pages_a.md") {
 		t.Fatalf("%q", got)
 	}
 	if _, err := os.Stat(filepath.Join(g, "pages", "a.md")); !os.IsNotExist(err) {
 		t.Fatal("still there")
 	}
-	if file(t, g, "logseq/.recycle/pages_a.md") != "- a\n" {
+	if file(t, g, "grove/.recycle/pages_a.md") != "- a\n" {
 		t.Fatal("not kept")
 	}
 }
@@ -128,7 +128,7 @@ func TestHelpIsTheGuide(t *testing.T) {
 
 func baks(t *testing.T, g, page string) []string {
 	t.Helper()
-	files, _ := filepath.Glob(filepath.Join(g, "logseq", "bak", "pages", page, "*.md"))
+	files, _ := filepath.Glob(filepath.Join(g, "grove", "bak", "pages", page, "*.md"))
 	var out []string
 	for _, f := range files {
 		data, _ := os.ReadFile(f)
@@ -137,12 +137,12 @@ func baks(t *testing.T, g, page string) []string {
 	return out
 }
 
-// write keeps the page as it was in logseq/bak and says where; the same
+// write keeps the page as it was in grove/bak and says where; the same
 // text again, or a new page, makes no backup.
 func TestWriteKeepsThePageItReplaces(t *testing.T) {
 	g := graph(t, map[string]string{"pages/Odd.md": "title:: Odd\n- keep me\n\t- and me"})
 	out := grove(t, "- one line\n", "write", g, "odd")
-	if !strings.Contains(out, `"backup":"logseq/bak/pages/Odd/`) {
+	if !strings.Contains(out, `"backup":"grove/bak/pages/Odd/`) {
 		t.Fatalf("%q", out)
 	}
 	if got := baks(t, g, "Odd"); len(got) != 1 || got[0] != "title:: Odd\n- keep me\n\t- and me" {
@@ -192,5 +192,30 @@ func TestAppendEndsTheLineAndDeleteNamesThePage(t *testing.T) {
 	}
 	if out := grove(t, "", "delete", g, "garden"); !strings.Contains(out, `"page":"Garden"`) {
 		t.Fatalf("%q", out)
+	}
+}
+
+// An older graph's commands that only read write nothing, and name
+// journals by logseq/config.edn's format; the first write carries the
+// housekeeping to grove/ and keeps that format.
+func TestCommandsOnAnOlderGraph(t *testing.T) {
+	g := graph(t, map[string]string{
+		"pages/p.md":              "- p\n",
+		"logseq/config.edn":       "{:journal/page-title-format \"yyyy-MM-dd\"}\n",
+		"logseq/bak/pages/p/1.md": "old",
+	})
+	grove(t, "", "pages", g)
+	if _, err := os.Stat(filepath.Join(g, "grove")); err == nil {
+		t.Fatal("a read made grove/")
+	}
+	grove(t, "", "append", g, "2026-03-04", "that day") // the format names it a journal day
+	if file(t, g, "journals/2026_03_04.md") != "- that day\n" {
+		t.Fatal("not the journal's file")
+	}
+	if file(t, g, "grove/bak/pages/p/1.md") != "old" || !strings.Contains(file(t, g, "grove/config.json"), `"journalTitleFormat": "yyyy-MM-dd"`) {
+		t.Fatal("not carried")
+	}
+	if _, err := os.Stat(filepath.Join(g, "logseq", "bak")); err == nil {
+		t.Fatal("logseq/bak stayed")
 	}
 }

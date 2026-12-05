@@ -40,6 +40,13 @@ func Run(args []string, out io.Writer, in io.Reader) error {
 	if err != nil {
 		return err
 	}
+	if writes[cmd] && len(rest) > 0 && (cmd != "migrate-tags" || len(rest) == 3) {
+		// An older graph's logseq/ housekeeping moves to grove/ before the
+		// first write; what can't move stays, said once on stderr.
+		if _, err := core.CarryLogseq(rest[0]); err != nil {
+			fmt.Fprintln(os.Stderr, "grove:", err)
+		}
+	}
 	switch cmd {
 	case "help", "-h", "--help":
 		_, err := io.WriteString(stdout, Guide)
@@ -92,6 +99,9 @@ func Run(args []string, out io.Writer, in io.Reader) error {
 		return fmt.Errorf("unknown command %q", cmd)
 	}
 }
+
+// writes are the commands that change the graph's files.
+var writes = map[string]bool{"write": true, "append": true, "delete": true, "rename": true, "tag": true, "untag": true, "set": true, "migrate-tags": true}
 
 // commandFlags are the flags each command takes; any other argument that
 // starts with "--" is refused, so a mistyped flag never runs the command

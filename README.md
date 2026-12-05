@@ -2,8 +2,8 @@
 
 A fast, quiet outliner for the desktop. Every page is an outline of blocks,
 pages link to each other with `[[double brackets]]`, and each day has its own
-journal page. Your notes are plain Markdown files in a folder that
-[Logseq](https://github.com/logseq/logseq) can open too.
+journal page. Your notes are plain Markdown files in a folder; Grove keeps
+its own housekeeping in that folder's `grove/`.
 
 Grove is written entirely in Go with [MyGo](https://mygo.run), a native UI
 toolkit drawn on the GPU. There is no webview, no JavaScript and no cgo.
@@ -60,8 +60,7 @@ toolkit drawn on the GPU. There is no webview, no JavaScript and no cgo.
   `[[Action Item]]` block. The task stays on its own page and ticking it
   there or here is the same task. See [Daily actions](docs/daily-actions.md).
 - The journal title format (`Dec 4th, 2026`, `2026-12-04` and others) is set
-  in Settings and written to the graph's `logseq/config.edn`, as Logseq
-  reads it.
+  in Settings and written to the graph's `grove/config.json`.
 
 ![Today's journal](docs/screenshots/today.png)
 
@@ -109,7 +108,7 @@ Supertags are how Grove classifies: a tag that carries fields.
 - Pages written before pages could carry tags often start with a block that
   repeats the title with the tag. **Settings › Library › Page tags**
   previews moving those tags and fields onto their pages, then converts
-  them, keeping each file in `logseq/bak` first. Only the exact shape is
+  them, keeping each file in `grove/bak` first. Only the exact shape is
   converted; the preview says why any other page stays as it is.
 
 ![A supertag page with its fields and a live query](docs/screenshots/supertag.png)
@@ -194,14 +193,23 @@ Library and About.
 
 ## Your files
 
-A graph is a folder you can also open in Logseq, and the reverse:
+A graph is a folder of Markdown files:
 
 ```
 <graph>/journals/2026_12_04.md      the page "Dec 4th, 2026"
 <graph>/pages/Garden plan.md        the page "Garden plan"
 <graph>/pages/books___Dune.md       the page "books/Dune" ("/" is "___")
-<graph>/logseq/config.edn           the journal title format and favorites
+<graph>/grove/config.json           the journal title format and favorites
+<graph>/grove/bak/                  pages as they were before Grove wrote over them
+<graph>/grove/.recycle/             deleted pages
 ```
+
+- A graph that has a `logseq/` folder from an older Grove (or from
+  Logseq) has its `logseq/bak`, `logseq/.recycle` and the journal title
+  format and favorites of `logseq/config.edn` moved to `grove/` the first
+  time Grove opens it. Nothing is overwritten: a file that differs from
+  one already in `grove/` stays where it was, and Grove says so. Every
+  other file in `logseq/` stays; the folder goes only if it is left empty.
 
 - A block is a line starting `- `; a child is one tab deeper (two-space
   indentation is read too). Properties are `key:: value` lines;
@@ -216,7 +224,7 @@ A graph is a folder you can also open in Logseq, and the reverse:
   retried, and the error shows until it succeeds.
 - Files changed by another app while Grove is open are reloaded. If a page
   you are editing changed on disk too, the other version is kept in
-  `logseq/bak/`, where Logseq keeps such copies, before Grove writes yours.
+  `grove/bak/` before Grove writes yours.
 - A new folder gets `pages/`, `journals/` and a short **Getting started**
   page.
 
@@ -249,7 +257,7 @@ go tool mygo build    # build/darwin-arm64/Grove.app and a .dmg
 ```
 
 A locally built app opens directly. On first launch Grove asks for a
-folder: choose an empty one or an existing Logseq graph. `GROVE_GRAPH=<folder>`
+folder: choose an empty one or an existing folder of notes. `GROVE_GRAPH=<folder>`
 opens that folder instead, and `GROVE_TIMING=1` prints launch and frame
 times to the terminal.
 
@@ -328,7 +336,7 @@ go build -o grove ./cmd/grove
 | `grove read <graph> <page>` | the page's Markdown |
 | `grove write <graph> <page> [file\|-]` | replaces the page with a file or standard input, making it if new |
 | `grove append <graph> <page> <text>` | adds one block at the end of the page, making it if new |
-| `grove delete <graph> <page>` | moves the page's file to `logseq/.recycle` |
+| `grove delete <graph> <page>` | moves the page's file to `grove/.recycle` |
 | `grove help` | how to use all this, written for an agent |
 
 A `<page>` of `today` or `YYYY-MM-DD` names that day's journal.

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"grove/core"
 )
 
 func (h *harness) openSettings() {
@@ -105,9 +107,13 @@ func TestChoosingAJournalFormatRenamesTheJournals(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.tt.Frame()
-	data, _ := os.ReadFile(filepath.Join(h.a.dir, "logseq", "config.edn"))
-	if want := "{:meta/version 1\n :favorites [\"p\"]\n :journal/page-title-format \"yyyy-MM-dd\"}\n"; string(data) != want {
-		t.Fatalf("config %q, want %q", data, want)
+	// The format goes to grove/config.json, with the favorites carried
+	// from the older logseq/config.edn, which stays as it was.
+	if c, _ := core.ReadConfig(h.a.dir); c.JournalTitleFormat != "yyyy-MM-dd" || strings.Join(c.Favorites, "|") != "p" {
+		t.Fatalf("config %+v", c)
+	}
+	if data, _ := os.ReadFile(filepath.Join(h.a.dir, "logseq", "config.edn")); string(data) != cfg {
+		t.Fatalf("logseq/config.edn changed: %q", data)
 	}
 	if p := h.a.g.page("2026-03-04"); !p.exists || p.rel != "journals/2026_03_04.md" {
 		t.Fatalf("journal under the new name: exists %v at %q", p.exists, p.rel)

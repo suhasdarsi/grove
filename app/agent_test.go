@@ -95,13 +95,13 @@ func (h *harness) groveWrite(content string) {
 	if err := cli.Run([]string{"write", h.a.dir, h.a.shown.name}, &out, strings.NewReader(content)); err != nil {
 		h.t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), `"backup":"logseq/bak/pages/p/`) {
+	if !strings.Contains(out.String(), `"backup":"grove/bak/pages/p/`) {
 		h.t.Fatalf("no backup said: %s", out.String())
 	}
 }
 
 func (h *harness) baks() map[string]bool {
-	files, _ := filepath.Glob(filepath.Join(h.a.dir, "logseq", "bak", "pages", "p", "*.md"))
+	files, _ := filepath.Glob(filepath.Join(h.a.dir, "grove", "bak", "pages", "p", "*.md"))
 	out := map[string]bool{}
 	for _, f := range files {
 		data, _ := os.ReadFile(f)
@@ -113,7 +113,7 @@ func (h *harness) baks() map[string]bool {
 // `grove write` while Grove has the page open. With nothing unsaved the
 // page reloads with the agent's text and ⌘Z goes back. With the owner's
 // typing unsaved, whether Grove looks at the disk or saves first, the
-// typing wins and the agent's text is kept in logseq/bak: nothing is lost
+// typing wins and the agent's text is kept in grove/bak: nothing is lost
 // either way, and the command kept the page as it was before it wrote.
 func TestGroveWriteWhileTheAppHasThePageOpen(t *testing.T) {
 	h := openPage(t, "- one\n")

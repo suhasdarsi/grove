@@ -458,12 +458,12 @@ func (a *app) libraryPage(c *ui.Context) {
 	today := a.clock().Format(dayLayout)
 	title, _ := core.FormatJournalName(today, a.g.dateFmt)
 	a.card(c, "Journals", func(row func(string, string, string, func()) ui.Element) {
-		row("journal title", "Journal title", "Today's page is named "+title+". Kept in logseq/config.edn, as Logseq keeps it.", nil)
+		row("journal title", "Journal title", "Today's page is named "+title+". Kept in grove/config.json.", nil)
 		ui.Column(c).Padding(0, 8, 8, 8).Gap(1).Children(func() { a.journalTitleSettings(c, today) })
 	})
 	a.card(c, "Backups", func(row func(string, string, string, func()) ui.Element) {
 		row("bak", "Copies before overwriting",
-			"When a page changes on disk while it has unsaved edits, the other copy is kept in logseq/bak.", nil)
+			"When a page changes on disk while it has unsaved edits, the other copy is kept in grove/bak.", nil)
 	})
 	_ = th
 }
@@ -471,7 +471,7 @@ func (a *app) libraryPage(c *ui.Context) {
 func (a *app) aboutPage(c *ui.Context) {
 	th := a.th
 	a.card(c, "", func(row func(string, string, string, func()) ui.Element) {
-		row("about", "Grove", "A fast outliner for Logseq-compatible Markdown. Your notes stay plain files in your folder.", nil)
+		row("about", "Grove", "A fast outliner for Markdown. Your notes stay plain files in your folder.", nil)
 		row("project", "Project page", projectURL, func() {
 			if a.button(c, "open project", "Open", false).Clicked() && a.upd != nil {
 				a.upd.openURL(projectURL)

@@ -114,13 +114,13 @@ type graph struct {
 	spelling  map[string]string                // lower name -> the least of its spellings: supertagName's, kept until reindex changes it
 	gen       int                              // bumped whenever the index changes
 	filesGen  int                              // bumped whenever a page gets or loses its file
-	dateFmt   string                           // journal titles' format: logseq/config.edn's
+	dateFmt   string                           // journal titles' format: grove/config.json's
 }
 
-// readDateFormat is the graph's :journal/page-title-format.
+// readDateFormat is the graph's journal title format (grove/config.json).
 func readDateFormat(dir string) string {
-	data, _ := os.ReadFile(filepath.Join(dir, "logseq", "config.edn"))
-	return core.JournalTitleFormat(string(data))
+	c, _ := core.ReadConfig(dir)
+	return c.Format()
 }
 
 // dayName is the journal title of a "2006-01-02" date.

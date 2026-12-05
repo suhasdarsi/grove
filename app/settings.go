@@ -17,8 +17,7 @@ import (
 // light or dark), the journal title format and the font's weight and
 // options. The folder, the theme and the font are Grove's own, kept in
 // settings.json in the user's config folder (never in tests); the format
-// is the graph's, in logseq/config.edn as Logseq keeps
-// :journal/page-title-format.
+// is the graph's, in grove/config.json.
 
 type settings struct {
 	Graph    string   `json:"graph,omitempty"`
@@ -133,16 +132,7 @@ var dateFormats = []string{
 // setDateFormat writes the graph's journal title format to its config,
 // changing only that entry, and renames the journals.
 func (a *app) setDateFormat(format string) {
-	data, err := os.ReadFile(a.configPath())
-	if err != nil && !os.IsNotExist(err) {
-		a.notice = "Could not read the config: " + err.Error()
-		return
-	}
-	if err := os.MkdirAll(filepath.Dir(a.configPath()), 0o755); err != nil {
-		a.notice = "Could not save the date format: " + err.Error()
-		return
-	}
-	if err := core.WriteFileAtomic(a.configPath(), []byte(core.SetJournalTitleFormat(string(data), format))); err != nil {
+	if err := core.UpdateConfig(a.dir, func(c *core.Config) { c.JournalTitleFormat = format }); err != nil {
 		a.notice = "Could not save the date format: " + err.Error()
 		return
 	}

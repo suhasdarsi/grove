@@ -229,7 +229,7 @@ func TestApplyReportsWhatItDidWhenItStops(t *testing.T) {
 		"pages/C.md":         post("C"),
 	})
 	plan, _ := PlanPageTags(dir)
-	bak := filepath.Join(dir, "logseq", "bak", "pages", "B")
+	bak := filepath.Join(dir, "grove", "bak", "pages", "B")
 	os.MkdirAll(filepath.Dir(bak), 0o755)
 	os.WriteFile(bak, []byte("in the way"), 0o644) // B's backup folder can't be made
 	res, err := ApplyPageTags(dir, plan, time.Now())
@@ -285,7 +285,7 @@ func TestApplyRefusesAForgedPlan(t *testing.T) {
 	if data, _ := os.ReadFile(filepath.Join(dir, "pages", "A.md")); string(data) != post {
 		t.Fatalf("A changed: %q", data)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "logseq", "bak")); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, "grove", "bak")); err == nil {
 		t.Fatal("a forged plan made backups")
 	}
 }

@@ -9,16 +9,19 @@ import (
 )
 
 // BackupDir is where a page's earlier versions are kept, relative to the
-// graph root, as Logseq keeps them: logseq/bak/<page path>/<time>.md.
-const BackupDir = "logseq/bak"
+// graph root: grove/bak/<page path>/<time>.md.
+const BackupDir = HomeDir + "/bak"
 
 // Backup keeps data, a version of the page at rel that is about to be
-// written over, in logseq/bak/<rel without .md>/<time>.md, and returns
+// written over, in grove/bak/<rel without .md>/<time>.md, and returns
 // that path relative to the graph. A second backup in the same
 // millisecond gets ".1", ".2"… before ".md". Nothing is pruned: the copies
-// stay until the user removes them, as Logseq's do.
+// stay until the user removes them.
 func Backup(graph, rel string, data []byte, now time.Time) (string, error) {
 	sub := BackupDir + "/" + strings.TrimSuffix(filepath.ToSlash(rel), ".md")
+	if err := within(graph, sub); err != nil { // a grove/ linked out of the graph is not followed
+		return "", err
+	}
 	dir := filepath.Join(graph, filepath.FromSlash(sub))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err

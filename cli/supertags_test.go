@@ -50,7 +50,7 @@ func TestSupertagCommands(t *testing.T) {
 	}
 
 	out := grove(t, "", "tag", dir, "New post", "#[[blog post]]")
-	if !strings.Contains(out, `"backup":"logseq/bak/pages/New post/`) {
+	if !strings.Contains(out, `"backup":"grove/bak/pages/New post/`) {
 		t.Fatalf("tag: %s", out)
 	}
 	if got := file(t, dir, "pages/New post.md"); got != "#[[Blog Post]]\nStatus: Draft\nPublished:\n\n- Body\n" {
@@ -135,7 +135,7 @@ func TestPagesResolveOneWay(t *testing.T) {
 		"pages/Namespace___Real.md": "- body\n",
 	})
 	out := grove(t, "", "tag", dir, "Namespace___Real", "Blog Post")
-	if !strings.Contains(out, `"page":"Namespace/Real"`) || strings.Contains(out, `"created":true`) || !strings.Contains(out, `"backup":"logseq/bak/pages/Namespace___Real/`) {
+	if !strings.Contains(out, `"page":"Namespace/Real"`) || strings.Contains(out, `"created":true`) || !strings.Contains(out, `"backup":"grove/bak/pages/Namespace___Real/`) {
 		t.Fatalf("tag: %s", out)
 	}
 	if got := grove(t, "", "read", dir, "Namespace___Real"); got != file(t, dir, "pages/Namespace___Real.md") {
@@ -215,7 +215,7 @@ func TestMigrateTagsAppliesThePreview(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(dir, "pages", "D.md"), []byte(post("D")+"- edited after the preview\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "pages", "E.md"), []byte(post("E")), 0o644)
-	bak := filepath.Join(dir, "logseq", "bak", "pages", "C")
+	bak := filepath.Join(dir, "grove", "bak", "pages", "C")
 	os.MkdirAll(filepath.Dir(bak), 0o755)
 	os.WriteFile(bak, []byte("in the way"), 0o644) // C can't be backed up
 

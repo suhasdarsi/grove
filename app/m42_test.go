@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"grove/core"
 )
 
 // M4.2, the design pass: DESIGN.md 0.9 (Revision 2.1).
@@ -433,9 +435,9 @@ func TestTheMoreMenuHoldsOnlyWhatGroveHas(t *testing.T) {
 
 	t.Run("Add to favorites", func(t *testing.T) {
 		h.more("Add to favorites")
-		cfg, _ := os.ReadFile(filepath.Join(h.a.dir, "logseq", "config.edn"))
-		if !strings.Contains(string(cfg), `:favorites ["p"]`) || !h.a.isFavorite("p") {
-			t.Fatalf("config.edn %q", cfg)
+		cfg, _ := core.ReadConfig(h.a.dir)
+		if strings.Join(cfg.Favorites, "|") != "p" || !h.a.isFavorite("p") {
+			t.Fatalf("config %+v", cfg)
 		}
 		h.more("Remove from favorites")
 		if h.a.isFavorite("p") {
@@ -511,7 +513,7 @@ func TestTheMoreMenuHoldsOnlyWhatGroveHas(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(h.a.dir, "pages", "Renamed.md")); !os.IsNotExist(err) {
 			t.Fatalf("the file is still there: %v", err)
 		}
-		data, err := os.ReadFile(filepath.Join(h.a.dir, "logseq", ".recycle", "pages_Renamed.md"))
+		data, err := os.ReadFile(filepath.Join(h.a.dir, "grove", ".recycle", "pages_Renamed.md"))
 		if err != nil || string(data) != "- alpha\n\t- beta\n" {
 			t.Fatalf("recycled %q, %v", data, err)
 		}

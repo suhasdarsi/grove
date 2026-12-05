@@ -129,6 +129,14 @@ func (a *app) view(c *ui.Context) {
 					a.notice = ""
 				}
 			}
+			if a.carryNotice != "" {
+				n := ui.Row(c.Key("carry notice")).Padding(8, 64).Background(th.hover).Children(func() {
+					tsUI.on(ui.Text(c, a.carryNotice)).TextColor(th.text2).Grow(1)
+				})
+				if n.Clicked() {
+					a.carryNotice = ""
+				}
+			}
 			if err := a.writeError(); err != nil {
 				ui.Row(c).Padding(8, 64).Background(th.canceled.Alpha(0.12)).Children(func() {
 					tsUI.on(ui.Text(c, "Could not save: "+err.Error())).TextColor(th.canceledText)

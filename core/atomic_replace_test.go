@@ -103,7 +103,7 @@ func TestMigrationStaysInsideTheGraph(t *testing.T) {
 	if err := os.Symlink(filepath.Join(other, "Outside.md"), filepath.Join(dir, "pages", "Outside.md")); err != nil {
 		t.Skip(err)
 	}
-	os.Symlink(other, filepath.Join(dir, "logseq"))
+	os.Symlink(other, filepath.Join(dir, "grove"))
 	plan, _ := PlanPageTags(dir)
 	if len(plan.Convert) != 0 || len(plan.Skip) != 2 {
 		t.Fatalf("plan %+v", plan)

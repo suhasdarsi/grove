@@ -330,6 +330,7 @@ type app struct {
 	tagPlan          *core.TagPlan          // Settings › Library: the page-tag conversion previewed, before it runs
 	tagResult        *core.TagResult        // and what Convert did with it
 	queryUnder       []*core.Block          // flatten's scratch: a query block's descendants
+	carryNotice      string                 // what of logseq/ could not move to grove/ on open
 	settingsOpen     bool
 	settingsExpanded string
 	settingsTab      string
@@ -354,11 +355,17 @@ type app struct {
 func newApp(dir string) (*app, error) {
 	a := &app{dir: dir, agentExe: groveExe, wantCaret: -1, wantAnchor: -1, propEdit: -1, th: lightTheme, unsaved: map[*pageState]bool{}, clock: time.Now, note: newSheet(colLeft)}
 	a.sheet = &a.note
+	// An older graph's logseq/ housekeeping moves to grove/ first; what
+	// can't move stays where it was, and the notice says so once.
+	_, carryErr := core.CarryLogseq(dir)
 	a.g = loadGraph(dir)
 	a.forget()
 	a.loadFavorites()
 	a.configStamp, _ = stampOf(a.configPath())
 	a.show(place{journal: true})
+	if carryErr != nil { // said until clicked away: navigating doesn't clear it
+		a.carryNotice = "Grove keeps its backups and settings in grove/ now. " + carryErr.Error()
+	}
 	return a, nil
 }
 

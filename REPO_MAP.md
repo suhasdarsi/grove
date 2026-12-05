@@ -1,5 +1,5 @@
-<!-- commit: 1a5bf0f -->
-# grove — fast native outliner (Logseq-compatible Markdown)
+<!-- commit: 7160cef -->
+# grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
 - Go 1.27, MyGo native GPU UI (no cgo, no webview, no JS). Python 3 for `verify/`.
@@ -16,6 +16,7 @@
 
 ## Layout
 - `core/` — outline engine: parse, serialize, ops, graph index, search, undo clone. No UI imports.
+  - `home.go` — the graph's `grove/` folder: `BackupDir` (grove/bak), `RecycleDir` (grove/.recycle), `grove/config.json` (`ReadConfig`/`UpdateConfig`: journal format, favorites), `CarryLogseq` (moves an older `logseq/` across once; app on open, CLI before writes).
   - `atomic.go` — `WriteFileAtomic` (through symlinks); `ReplaceFile` (writes only if the file still holds the bytes read, else `ErrChanged`) and `WriteBacked` (backup, then ReplaceFile): every CLI/migration write goes through these. `tagscan.go` — `ScanTags`, the one tag reader for app and CLI.
   - `supertag.go` — the supertag model shared by app and CLI: fields, tag lines, a page's header (tag line + only the fields its tags define; ends at the first other line), `Defs`, transactional header edits (`ErrHeader` if it wouldn't read back), `HiddenProperty`. `tagindex.go` — graph-wide tags/tagged, `BlockField`. `migrate.go` — `PlanPageTags`/`ApplyPageTags(plan)` (converts only the plan's pages whose sha256 still matches; result: converted/skipped/failed/untouched).
 - `core/update/` — in-app updates: release check, download, install.
@@ -30,7 +31,7 @@
   - `themes.go` — built-in themes (Classic, Moon haze, Ink, Reading); `theme.go` palettes + type scale (`applyType`); `fonts.go` families; `useType` sets them per frame.
   - `agent.go` — Settings › Agent: installs `~/.local/bin/grove` (a script running the app binary) and the skill in `~/.claude/skills/grove`.
   - `writing.go` — find/replace bar, focus mode, typewriter, block focus, text zoom.
-  - `updates.go`, `palette.go`, `complete.go`, `refs.go`, `store.go` (writer goroutine per page, backups to `logseq/bak`), `watch.go` (`scanGraph` off the UI thread).
+  - `updates.go`, `palette.go`, `complete.go`, `refs.go`, `store.go` (writer goroutine per page, backups to `grove/bak`), `watch.go` (`scanGraph` off the UI thread).
   - Tests: `health_test.go` (leaks, heap, data loss), `speed_test.go` (alloc budgets), `bench_suite_test.go` (`BenchmarkSuite`, 1k/10k/100k blocks), `readme_shots_test.go` (README screenshots from `docs/demo`).
 - `e2e/` — real-window tests. `verify/` — black-box CLI checks (reviewer-owned).
 - `docs/daily-actions.md` — user doc for carried tasks in Today. `docs/demo/` — small demo graph; `docs/screenshots/` — README shots rendered from it.
