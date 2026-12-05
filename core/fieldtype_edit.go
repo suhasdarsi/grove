@@ -167,9 +167,14 @@ func AppendField(doc *Document, parent *Block, f Field) error {
 type OptionRename struct {
 	Written    []OptionFile `json:"written"`     // each kept in grove/bak first
 	NotWritten []OptionFile `json:"not_written"` // left as they were
-	Values     int          `json:"values"`      // notes' values changed, in the files written
-	Definition bool         `json:"definition"`  // the definition now lists the new name
-	Default    bool         `json:"default"`     // and its default, which was the old option, is the new one
+	// RolledBack are notes written and then put back as they were, the
+	// rename having stopped before the definition; Changed are notes
+	// written whose file changed again since, left as they are now.
+	RolledBack []OptionFile `json:"rolled_back"`
+	Changed    []OptionFile `json:"changed_since"`
+	Values     int          `json:"values"`     // notes' values changed, in the files written
+	Definition bool         `json:"definition"` // the definition now lists the new name
+	Default    bool         `json:"default"`    // and its default, which was the old option, is the new one
 }
 
 // OptionFile is one file of a rename: its values to change, and why it
@@ -186,6 +191,9 @@ func (r OptionRename) Files() []string {
 	for _, f := range r.Written {
 		out = append(out, f.File)
 	}
+	for _, f := range r.RolledBack {
+		out = append(out, f.File)
+	}
 	return out
 }
 
@@ -199,7 +207,9 @@ func (r OptionRename) Files() []string {
 // every note was written: until then the old option stays valid. The
 // result lists what was written and what was not.
 func RenameOption(dir, tag, field, from, to string, notes bool, now time.Time) (OptionRename, error) {
-	res := OptionRename{Written: []OptionFile{}, NotWritten: []OptionFile{}}
+	res := OptionRename{Written: []OptionFile{}, NotWritten: []OptionFile{}, RolledBack: []OptionFile{}, Changed: []OptionFile{}}
+	type wrote struct{ raw, data []byte }
+	written := map[string]wrote{}
 	if err := CheckOption(to); err != nil {
 		return res, err
 	}
@@ -306,6 +316,7 @@ func RenameOption(dir, tag, field, from, to string, notes bool, now time.Time) (
 		}
 		res.Written = append(res.Written, OptionFile{File: file, Values: n})
 		res.Values += n
+		written[file] = wrote{raw, data}
 		return true
 	}
 	all := true
@@ -339,12 +350,50 @@ func RenameOption(dir, tag, field, from, to string, notes bool, now time.Time) (
 			return res, nil
 		}
 	}
-	if !all {
-		res.NotWritten = append(res.NotWritten, OptionFile{File: tp.File, Values: n,
-			Error: "not every note was written, so the definition keeps the old option"})
+	// Each note written must still hold what was written: else the old
+	// option may be back in it, and the definition keeps it.
+	if beforeDefinitionWrite != nil {
+		beforeDefinitionWrite()
+	}
+	changed := false
+	for _, f := range res.Written {
+		if cur, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(f.File))); err != nil || string(cur) != string(written[f.File].data) {
+			changed = true
+		}
+	}
+	if !all || changed {
+		why := "not every note was written, so the definition keeps the old option"
+		if all {
+			why = "a note changed after it was written, so the definition keeps the old option"
+		}
+		res.NotWritten = append(res.NotWritten, OptionFile{File: tp.File, Values: n, Error: why})
+		// Stopped partway: the notes written go back as they were, where
+		// they still hold what was written; the others are left, listed.
+		kept := res.Written[:0:0]
+		res.Values = 0
+		for _, f := range res.Written {
+			w := written[f.File]
+			path := filepath.Join(dir, filepath.FromSlash(f.File))
+			if err := ReplaceFile(path, w.data, true, w.raw); err != nil {
+				if errors.Is(err, ErrChanged) {
+					err = errors.New("it changed after it was written")
+				}
+				f.Error = err.Error()
+				res.Changed = append(res.Changed, f)
+				kept = append(kept, f)
+				res.Values += f.Values
+				continue
+			}
+			res.RolledBack = append(res.RolledBack, f)
+		}
+		res.Written = kept
 		return res, nil
 	}
 	res.Definition = write(tp.File, defRaw, defDoc, n)
 	res.Default = dflt && res.Definition
 	return res, nil
 }
+
+// beforeDefinitionWrite runs before RenameOption checks the notes it
+// wrote and writes the definition: tests change a note there.
+var beforeDefinitionWrite func()

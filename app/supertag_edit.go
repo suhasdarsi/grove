@@ -844,13 +844,23 @@ func renameNotice(from, to string, res core.OptionRename, err error) string {
 			sb.WriteString(" (its default too)")
 		}
 		fmt.Fprintf(&sb, " and %s.", plural(res.Values, "note"))
-	case res.Values > 0:
-		fmt.Fprintf(&sb, "Changed %q to %q in %s; the definition still lists %q.", from, to, plural(res.Values, "note"), from)
+	case len(res.Written) > 0:
+		fmt.Fprintf(&sb, "Not renamed: %s still %s %q and the definition still lists %q.", plural(len(res.Written), "note"), pick(len(res.Written) == 1, "has", "have"), to, from)
 	default:
 		fmt.Fprintf(&sb, "Nothing was renamed; the definition still lists %q.", from)
 	}
 	for _, f := range res.NotWritten {
 		fmt.Fprintf(&sb, " Not written: %s (%s).", f.File, f.Error)
+	}
+	if len(res.RolledBack) > 0 { // stopped partway: what was renamed went back
+		var files []string
+		for _, f := range res.RolledBack {
+			files = append(files, f.File)
+		}
+		fmt.Fprintf(&sb, " Put back as they were: %s.", strings.Join(files, ", "))
+	}
+	for _, f := range res.Changed {
+		fmt.Fprintf(&sb, " %s changed after it was written; left as it is now.", f.File)
 	}
 	return sb.String()
 }

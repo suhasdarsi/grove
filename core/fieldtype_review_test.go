@@ -97,7 +97,8 @@ func TestRenameOptionWritesTheDefinitionOnlyAfterEveryNote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Definition || res.Values != 1 || len(res.Written) != 1 || res.Written[0].File != "pages/A.md" {
+	// Stopped partway: A, written, is put back as it was.
+	if res.Definition || res.Values != 0 || len(res.Written) != 0 || len(res.RolledBack) != 1 || res.RolledBack[0].File != "pages/A.md" {
 		t.Fatalf("%+v", res)
 	}
 	var not []string
@@ -107,7 +108,7 @@ func TestRenameOptionWritesTheDefinitionOnlyAfterEveryNote(t *testing.T) {
 	if strings.Join(not, "; ") != "pages/B.md: it changed since it was read; pages/Tag.md: not every note was written, so the definition keeps the old option" {
 		t.Fatalf("not written: %q", not)
 	}
-	if read("pages/Tag.md") != renameDef || read("pages/A.md") != "- a #Tag\n\t- Status: Open\n" {
+	if read("pages/Tag.md") != renameDef || read("pages/A.md") != "- a #Tag\n\t- Status: Draft\n" {
 		t.Fatal("files")
 	}
 }
@@ -179,5 +180,29 @@ func TestKeysTieWhereTheValuesAreTheSame(t *testing.T) {
 	}
 	if text.Key("", "").ID() == text.Key("No Status", "").ID() {
 		t.Fatal("empty is a value")
+	}
+}
+
+// A note changed after it was written: the definition is not written,
+// the change is reported (not success), and the other notes go back.
+func TestRenameOptionChecksTheNotesBeforeTheDefinition(t *testing.T) {
+	dir, read := typesGraph(t, map[string]string{
+		"pages/Tag.md": renameDef,
+		"pages/A.md":   "- a #Tag\n\t- Status: Draft\n",
+		"pages/B.md":   "- b #Tag\n\t- Status: Draft\n",
+	})
+	beforeDefinitionWrite = func() {
+		os.WriteFile(filepath.Join(dir, "pages/B.md"), []byte("- b #Tag\n\t- Status: Draft\n"), 0o644) // the old option is back
+	}
+	defer func() { beforeDefinitionWrite = nil }()
+	res, err := RenameOption(dir, "Tag", "Status", "Draft", "Open", true, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Definition || len(res.Changed) != 1 || res.Changed[0].File != "pages/B.md" || len(res.RolledBack) != 1 || res.RolledBack[0].File != "pages/A.md" {
+		t.Fatalf("%+v", res)
+	}
+	if read("pages/Tag.md") != renameDef || read("pages/A.md") != "- a #Tag\n\t- Status: Draft\n" {
+		t.Fatal("files")
 	}
 }

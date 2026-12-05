@@ -47,13 +47,12 @@ func TestEnterOnAnUntouchedChoiceWritesNothing(t *testing.T) {
 
 // T6: the notice says what was written and what was not.
 func TestRenameNoticeSaysWhatWasWritten(t *testing.T) {
-	res := core.OptionRename{
-		Written: []core.OptionFile{{File: "pages/A.md", Values: 1}},
+	res := core.OptionRename{ // stopped at B: A, written, went back
+		RolledBack: []core.OptionFile{{File: "pages/A.md", Values: 1}},
 		NotWritten: []core.OptionFile{{File: "pages/B.md", Values: 1, Error: "it changed since it was read"},
 			{File: "pages/Tag.md", Error: "not every note was written, so the definition keeps the old option"}},
-		Values: 1,
 	}
-	want := `Changed "Draft" to "Open" in 1 note; the definition still lists "Draft". Not written: pages/B.md (it changed since it was read). Not written: pages/Tag.md (not every note was written, so the definition keeps the old option).`
+	want := `Nothing was renamed; the definition still lists "Draft". Not written: pages/B.md (it changed since it was read). Not written: pages/Tag.md (not every note was written, so the definition keeps the old option). Put back as they were: pages/A.md.`
 	if got := renameNotice("Draft", "Open", res, nil); got != want {
 		t.Fatalf("%s", got)
 	}
