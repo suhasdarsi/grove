@@ -190,6 +190,7 @@ func TestNamespaceLinkOpensItsFile(t *testing.T) {
 }
 
 func TestTagsOpenTaggedBlocks(t *testing.T) {
+	listByDefault(t) // a test of the list
 	h := links(t, "- a #tag and #[[two words]]\n", map[string]string{"pages/tag.md": "- tagged\n"})
 	h.clickPart(0, "a #tag and #[[two words]]", "tag")
 	h.showing("tag")

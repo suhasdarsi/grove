@@ -43,6 +43,7 @@ func (h *harness) arrangedT(v tableView) (string, string) {
 
 // S1: fields named Title and Page are columns of their own.
 func TestFieldsNamedTitleAndPageAreTheirOwnColumns(t *testing.T) {
+	listByDefault(t) // a test of the list
 	h := reviewGraph(t, "\t- Title:\n\t- Page:\n",
 		"- b-one #T\n\t- Title: 2\n\t- Page: z\n- a-two #T\n\t- Title: 1\n\t- Page: y\n", nil)
 	h.openTagTable("T") // two headings of one key panicked here

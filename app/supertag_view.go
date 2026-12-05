@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"encoding/json"
 	"math"
 	"path/filepath"
 	"slices"
@@ -22,8 +23,35 @@ type tableView struct {
 	Sort  string `json:"sort,omitempty"`  // a column: a field's name, or columnTitle or columnPage in the table; "" none
 	Desc  bool   `json:"desc,omitempty"`  // descending; empty values stay last
 	Group string `json:"group,omitempty"` // a field's name; "" none
-	Cards bool   `json:"cards,omitempty"` // shown as cards, not as the list (a tag's own view only)
+	Cards bool   `json:"-"`               // shown as cards, not as the list (a tag's own view only)
 }
+
+// tableViewJSON is a tag's view as the settings keep it. Layout says
+// "cards" or "list"; settings from before it have cards: true for the
+// cards, and nothing for a view kept as the list.
+type tableViewJSON struct {
+	Sort   string `json:"sort,omitempty"`
+	Desc   bool   `json:"desc,omitempty"`
+	Group  string `json:"group,omitempty"`
+	Cards  bool   `json:"cards,omitempty"`
+	Layout string `json:"layout,omitempty"`
+}
+
+func (v tableView) MarshalJSON() ([]byte, error) {
+	return json.Marshal(tableViewJSON{Sort: v.Sort, Desc: v.Desc, Group: v.Group, Layout: pick(v.Cards, "cards", "list")})
+}
+
+func (v *tableView) UnmarshalJSON(data []byte) error {
+	var j tableViewJSON
+	if err := json.Unmarshal(data, &j); err != nil {
+		return err
+	}
+	*v = tableView{Sort: j.Sort, Desc: j.Desc, Group: j.Group, Cards: j.Layout == "cards" || j.Layout == "" && j.Cards}
+	return nil
+}
+
+// defaultTagView is a tag's view until it is changed: cards.
+var defaultTagView = tableView{Cards: true}
 
 // The table's own columns, Title and Page, sortable as text: named so no
 // field is (a field's name holds no colon), whatever fields are called.
@@ -244,7 +272,10 @@ func tagViewKey(dir, tag string) string {
 // tagView is the tag's own table's view, from the settings: a sort or
 // group on a field the tag no longer defines is dropped, there and here.
 func (a *app) tagView(tag string) tableView {
-	v := a.prefs.TagViews[tagViewKey(a.dir, tag)]
+	v, ok := a.prefs.TagViews[tagViewKey(a.dir, tag)]
+	if !ok {
+		return defaultTagView
+	}
 	if clean, unknown := a.checkView(tag, v, true); unknown != "" {
 		a.setTagView(tag, clean)
 		return clean
@@ -265,7 +296,7 @@ func (a *app) moveTagView(old, name string) {
 // setTagView keeps the tag's own table's view in the settings.
 func (a *app) setTagView(tag string, v tableView) {
 	key := tagViewKey(a.dir, tag)
-	if v == (tableView{}) {
+	if v == defaultTagView {
 		delete(a.prefs.TagViews, key)
 	} else {
 		if a.prefs.TagViews == nil {

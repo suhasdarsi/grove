@@ -76,7 +76,7 @@ func TestCardsShowTitleBodyFieldsAndPage(t *testing.T) {
 	// Each field reads as its label: a choice as a chip, a number as its
 	// name and value, a date in the journal format, a ticked box as a tick
 	// and its name; a block's card ends in its page.
-	has(alpha, "First line of the body, see Garden\nSecond line\nThird line",
+	has(alpha, "First line of the body, see Garden", "Second line", "Third line",
 		"Status: Published", "Words: 10", "Published: Jan 5th, 2026", "Jan 5th, 2026", "Featured: Yes", "Dec 1st, 2026")
 	_, bravo := h.cardOf("Bravo")
 	has(bravo, "Status: Draft", "Words: 9", "Featured: No") // a box saved No: an empty box
@@ -96,7 +96,7 @@ func TestCardsShowTitleBodyFieldsAndPage(t *testing.T) {
 	}
 	// The long title stops at two lines.
 	title, _ := h.tt.Find("Alpha and a much longer title that goes on and on so that it has to wrap over more than two lines of a card")
-	if title.H > 2*tsUI.lh()*tsUI.size+1 {
+	if title.H > 2*tsH2.line+1 {
 		t.Fatalf("the title is %v tall", title.H)
 	}
 	// A click opens the block.
@@ -192,4 +192,12 @@ func TestRenderCards(t *testing.T) {
 		h.tt.Frame()
 		renderTo(t, h, "cards-grouped"+pick(dark, "-dark", "-light")+".png")
 	}
+}
+
+// listByDefault opens tags' views in the list for this test, as they
+// did before cards became the default: for tests of the list.
+func listByDefault(t *testing.T) {
+	old := defaultTagView
+	defaultTagView = tableView{}
+	t.Cleanup(func() { defaultTagView = old })
 }

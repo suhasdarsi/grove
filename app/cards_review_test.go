@@ -80,25 +80,31 @@ func TestCardFieldsShowNoAndFitTheCard(t *testing.T) {
 	}
 }
 
-// Every card in a row is as tall as the tallest; the fields come right
-// under the body; a row with no body is short.
-func TestCardHeightFollowsTheRow(t *testing.T) {
-	h := topicHarness(t, map[string]string{"pages/Notes.md": "- Alpha #topic\n\t- Owner: Sam\n- Bravo #topic\n\t- Owner: Kim\n"}, 1300)
-	a, _ := h.cardOf("Alpha")
-	b, _ := h.cardOf("Bravo")
-	if a.H != b.H || a.H > 130 {
-		t.Fatalf("cards %v and %v: equal and short without a body", a, b)
-	}
-	h2 := cardsHarness(t, 1300)
-	alpha, _ := h2.cardOf("Alpha")
-	bravo, _ := h2.cardOf("Bravo")
-	if alpha.Y == bravo.Y && alpha.H != bravo.H {
-		t.Fatalf("a row's cards differ: %v %v", alpha, bravo)
-	}
-	body, _ := h2.tt.Find("First line of the body, see Garden\nSecond line\nThird line")
-	field, _ := h2.tt.Find("Status: Published")
-	if gap := field.Y - (body.Y + body.H); gap < 0 || gap > 24 {
-		t.Fatalf("fields %v under the body %v", field, body)
+// Every card is the same size, short or long, and the cards of a row
+// line up, at two widths.
+func TestEveryCardIsTheSameSize(t *testing.T) {
+	for _, w := range []int{1300, 760} {
+		h := cardsHarness(t, w)
+		var cards []ui.Rect
+		for _, name := range []string{"Alpha", "Bravo", "Charlie"} {
+			r, _ := h.cardOf(name)
+			cards = append(cards, r)
+		}
+		for _, r := range cards[1:] {
+			if r.W != cards[0].W || r.H != cards[0].H {
+				t.Fatalf("width %d: cards %v", w, cards)
+			}
+		}
+		rows := map[float32]int{}
+		for _, r := range cards {
+			rows[r.Y]++
+		}
+		if len(rows) > len(cards) || cards[0].H != cardH() {
+			t.Fatalf("width %d: cards %v, want %v tall", w, cards, cardH())
+		}
+		if w == 1300 && cards[0].Y != cards[1].Y {
+			t.Fatalf("a row does not line up: %v", cards)
+		}
 	}
 }
 

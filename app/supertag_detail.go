@@ -69,8 +69,9 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	tag := a.shown
 	name := a.g.supertagName(tag.name)
 	view := a.tagView(name)
-	arr := a.arrangement(name, a.g.taggedBlocks(name), view)
-	if len(arr.out) == 0 && (!tag.exists || templateBlock(tag) == nil) && !tag.unsaved() && strings.ToLower(name) != actionKey {
+	all := a.g.taggedBlocks(name)
+	arr := a.arrangement(name, a.filterResults(name, all), view)
+	if len(all) == 0 && (!tag.exists || templateBlock(tag) == nil) && !tag.unsaved() && strings.ToLower(name) != actionKey {
 		a.goTo = &place{pages: pagesAll} // the tag is gone: no use, no definition
 		c.Invalidate()
 	}
@@ -103,13 +104,35 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	}
 	ui.Column(c.Key("supertag results")).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
 		Padding(16, 14, 0, 14).Gap(12).Children(func() {
-		// The title, then the controls; at a narrow width the controls go
-		// under it, and wrap themselves, rather than run off the pane.
-		ui.Row(c.Key("tag title")).Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Row(c.Key("name")).AlignItems(ui.Center).Gap(4).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				a.tagIconButton(c, name, 24)
-				tsTitle.on(ui.Text(c, name)).Label("#" + name).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
-				a.iconButton(c, "tag options", "ellipsis", "Supertag options", true).Tooltip("Supertag options").Menu(func(m *ui.Menu) {
+		// No title: the sidebar's row and the breadcrumb name the tag. One
+		// toolbar: New at the left; the view, sort, group, filter and the
+		// tag's menu at the right, wrapping under at a narrow width.
+		ui.Row(c.Key("tag toolbar")).Wrap().AlignItems(ui.Center).Gap(8).Role(ui.RoleToolbar).Label("#" + name).Children(func() {
+			if a.toolButton(c, "create", "plus", "New", "New", false).Clicked() {
+				a.finishSupertagEdit(true)
+				a.createTaggedBlock(tag)
+				c.Invalidate()
+			}
+			ui.Box(c.Key("toolbar gap")).Grow(1).Shrink(1).MinWidth(0)
+			ui.Row(c.Key("view controls")).Wrap().AlignItems(ui.Center).Gap(6).Shrink(1).MinWidth(0).Children(func() {
+				var names []string
+				for _, f := range fields {
+					names = append(names, f.name)
+				}
+				a.viewSwitch(c, view, func(v tableView) { // the other layout opens on the same first result
+					if v.Cards != view.Cards {
+						if i := a.firstResultShown(arr, view.Cards); i < len(arr.out) {
+							a.viewAnchor, a.anchorCards, a.anchorTries = arr.out[i].b, v.Cards, 0
+						}
+					}
+					setView(v)
+				})
+				a.sortControl(c, names, view, setView)
+				if len(fields) > 0 {
+					a.groupControl(c, names, view, setView, false)
+				}
+				a.tagFilterControl(c, name)
+				a.toolButton(c, "tag options", "ellipsis", "Supertag options", "Supertag options", false).Menu(func(m *ui.Menu) {
 					definition := a.supertagDefinitionSheet(tag)
 					if m.Item(pick(definition == nil, "Edit definition", "Close definition")).Chosen() {
 						a.finishSupertagEdit(true)
@@ -120,32 +143,11 @@ func (a *app) supertagDetailView(c *ui.Context) {
 						}
 						c.Invalidate()
 					}
-				})
-			})
-			ui.Row(c.Key("view controls")).Wrap().AlignItems(ui.Center).Gap(8).Shrink(1).MinWidth(0).Children(func() {
-				var names []string
-				for _, f := range fields {
-					names = append(names, f.name)
-				}
-				if view.Cards { // the list sorts by its headings; cards by this
-					a.sortControl(c, names, view, setView)
-				}
-				if len(fields) > 0 {
-					a.groupControl(c, names, view, setView, false)
-				}
-				a.viewSwitch(c, view, func(v tableView) { // the other layout opens on the same first result
-					if v.Cards != view.Cards {
-						if i := a.firstResultShown(arr, view.Cards); i < len(arr.out) {
-							a.viewAnchor, a.anchorCards, a.anchorTries = arr.out[i].b, v.Cards, 0
-						}
+					if m.Item("Change icon…").Chosen() {
+						a.openIconPicker(name)
+						c.Invalidate()
 					}
-					setView(v)
 				})
-				if a.tagButton(c, "create", "New", true) {
-					a.finishSupertagEdit(true)
-					a.createTaggedBlock(tag)
-					c.Invalidate()
-				}
 			})
 		})
 		if view.Cards {

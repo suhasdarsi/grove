@@ -78,6 +78,7 @@ func TestGroupingWithEmptyValues(t *testing.T) {
 }
 
 func TestTheTableSortsAndGroupsAndRemembers(t *testing.T) {
+	listByDefault(t) // a test of the list
 	h := sortGraph(t, nil)
 	h.a.settingsFile = filepath.Join(t.TempDir(), "settings.json")
 	journal := h.fileOf("journals/2026_12_01.md")

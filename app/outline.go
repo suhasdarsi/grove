@@ -190,6 +190,14 @@ type app struct {
 	cardsCols         int
 	cardsView         tableView // the view the cards showed last frame
 	cardsLines        []cardLine
+	cardPrev          map[*core.Block][]previewLine // cards' previews, kept until an edit
+	cardPrevAt        [2]int
+	tagFilter         string // the tag view's filter, for tagFilterFor
+	tagFilterFor      string
+	tagFilterOn       bool
+	tagFilterRef      ui.Ref
+	filtered          []taggedBlock
+	filteredAt        filterKey
 	pageRows          []*pageState // pageListPages, kept until pageRowsKey changes
 	pageRowsKey       [3]int
 	supertagNodes     ui.ListState

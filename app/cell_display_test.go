@@ -11,6 +11,7 @@ import (
 // brackets whatever the setting. The notes keep their text, and the
 // editor shows it as written.
 func TestCellsShowDatesAndLinksWithoutBrackets(t *testing.T) {
+	listByDefault(t) // a test of the list
 	h := sortGraph(t, map[string]string{
 		"pages/Book.md":    "- Supertag fields\n  supertag-template:: true\n\t- Author:\n",
 		"pages/Beloved.md": "#Book\nAuthor: [[Toni Morrison]]\n\n- body\n",

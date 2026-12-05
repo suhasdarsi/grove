@@ -134,11 +134,12 @@ func TestIconPickerSearchAndKeys(t *testing.T) {
 		t.Fatalf("file %q", got)
 	}
 
-	// Again from the tag view's title: it opens on the icon set; Esc
+	// Again from the tag view's menu: it opens on the icon set; Esc
 	// closes and changes nothing.
 	h.click("Tag project")
 	h.tt.Frame()
-	h.click("Change icon for #project")
+	h.click("Supertag options")
+	h.chooseMenu("Change icon…")
 	h.tt.Frame()
 	if h.a.picker == nil || h.a.picker.items[h.a.picker.chosen].Name != want {
 		t.Fatal("the picker did not open on the icon set")
@@ -149,7 +150,8 @@ func TestIconPickerSearchAndKeys(t *testing.T) {
 		t.Fatal("Esc changed something")
 	}
 	// No search matches: just No icon.
-	h.click("Change icon for #project")
+	h.click("Supertag options")
+	h.chooseMenu("Change icon…")
 	h.tt.Frame()
 	h.tt.Type("zzzqqq")
 	h.tt.Frame()
@@ -173,7 +175,7 @@ func TestIconPickerFromTheDefinition(t *testing.T) {
 			n++
 		}
 	}
-	if n != 2 { // the tag view's title and the definition's
+	if n != 1 { // the definition's (the tag view has it in its menu)
 		t.Fatalf("%d icon buttons", n)
 	}
 }

@@ -10,6 +10,7 @@ import (
 
 // T2: Enter writes an option only when the user picked or typed one.
 func TestEnterOnAnUntouchedChoiceWritesNothing(t *testing.T) {
+	listByDefault(t) // a test of the list
 	h := open(t, "journals/2026_12_01.md", map[string]string{
 		"pages/Blog Post.md":     typedBlogDef,
 		"journals/2026_12_01.md": "- Gamma #[[Blog Post]]\n\t- Status: bogus\n",

@@ -21,6 +21,7 @@ func BenchmarkResultsTable(b *testing.B) {
 		dir := tableGraph(b, n)
 		b.Run(fmt.Sprintf("table/%d", n), func(b *testing.B) {
 			a, tt := suiteApp(b, dir)
+			a.prefs.TagViews = map[string]tableView{tagViewKey(a.dir, "post"): {}} // the list
 			benchTableOpen(b, a, tt)
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {

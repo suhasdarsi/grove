@@ -9,30 +9,38 @@ import (
 	"grove/core"
 )
 
-// A tag's results as cards, as Bear's note list: each a note's title, the
-// first lines under it, its fields that have values, and its page when
-// it is a block. The cards share one width on a common grid that reflows
-// with the pane; group headings span it. Cards are read-only: a click
-// opens the note.
+// A tag's results as cards: each a note's title, a thin rule, a preview
+// of the note as the outline shows it (tasks with their boxes, children
+// bulleted, links and marks styled, headings as headings), fading at the
+// foot when there is more, then its fields that have values and its page
+// when it is a block. Every card is the same size, on a grid of equal
+// columns that reflows with the pane; group headings span it. Cards are
+// read-only: a click opens the note.
 //
 // The grid is a list of lines, each a group's heading or a row of up to
-// cols cards, so only the lines in view are built. A row is as tall as
-// its tallest card, and every card in it stretches to that: the title,
-// up to three lines of body, then the fields right under it.
+// cols cards, so only the lines in view are built.
 
 // controlLabelW is the widest a Sort or Group control's label gets.
 const controlLabelW = 180
 
 const (
-	cardMinW    = 220 // a card is never narrower; the columns share what is left
-	cardGap     = 12
-	cardFieldsN = 6 // fields a card shows; more are counted ("+N")
-	cardPad     = 12
-	cardHeadH   = 40
-	cardsPadX   = 2 // the grid's inset: card rims stay inside the clip
-	cardTitleN  = 2
-	cardBodyN   = 3
+	cardMinW     = 220 // a card is never narrower; the columns share what is left
+	cardGap      = 12
+	cardFieldsN  = 6 // fields a card shows; more are counted ("+N")
+	cardPad      = 12
+	cardHeadH    = 40
+	cardsPadX    = 2  // the grid's inset: card rims stay inside the clip
+	cardsBarW    = 10 // room at the right for the scroll bar
+	cardTitleN   = 2
+	cardPreviewN = 8 // preview lines read: more than a card shows, so it fades
+	cardIndent   = 16
 )
+
+// cardH is every card's height: two title lines, the rule, six preview
+// lines, the fields and the page, in the type scale drawn.
+func cardH() float32 {
+	return 2*cardPad + cardTitleN*tsH2.line + 2*6 + 1 + 6*tsUI.line + 6 + 2*tsCaption.line
+}
 
 // cardLine is one line of the grid: group k's heading (n == 0), or the
 // cards of rows start..start+n.
@@ -79,7 +87,7 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 	if w == 0 {
 		w = itemMaxW - 28
 	}
-	cols := cardCols(w - 2*cardsPadX)
+	cols := cardCols(w - 2*cardsPadX - cardsBarW)
 	lines := a.cardLines(arr, cols)
 	v := a.tagView(tag)
 	v.Cards = false
@@ -107,12 +115,12 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 	list := ui.List(c, &a.cardList, len(lines), func(i int) {
 		l := lines[i]
 		if l.n == 0 {
-			ui.Row(c).Height(cardHeadH).AlignItems(ui.End).Padding(0, cardsPadX+2, 4, cardsPadX+2).Children(func() {
+			ui.Row(c).Height(cardHeadH).AlignItems(ui.End).Padding(0, cardsPadX+2+cardsBarW, 4, cardsPadX+2).Children(func() {
 				a.groupHeading(c, arr.groups[l.group])
 			})
 			return
 		}
-		ui.Row(c).AlignItems(ui.Stretch).Gap(cardGap).PaddingX(cardsPadX).Children(func() {
+		ui.Row(c).AlignItems(ui.Stretch).Gap(cardGap).Padding(0, cardsPadX+cardsBarW, 0, cardsPadX).Children(func() {
 			for k := 0; k < cols; k++ {
 				if k >= l.n { // the last row's empty places keep the others' width
 					ui.Box(c.Key("empty " + itoa(k))).Grow(1).Basis(0)
@@ -123,7 +131,7 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 			}
 		})
 	}).Grow(1).MinHeight(0).Gap(cardGap).KeepScrollbars(true)
-	if a.cardsW = list.Bounds().W; cardCols(a.cardsW-2*cardsPadX) != cols {
+	if a.cardsW = list.Bounds().W; cardCols(a.cardsW-2*cardsPadX-cardsBarW) != cols {
 		c.Invalidate() // the pane changed width: reflow
 	} else if target >= 0 {
 		// Kept until the columns are the pane's and the rows above are
@@ -141,48 +149,59 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supertagField) {
 	th := a.th
 	title := a.resultTitle(tag, e)
-	r := ui.Column(c.Key("card")).Grow(1).Padding(cardPad).Gap(6).Radius(8).Border(1, th.divider).
+	r := ui.Column(c.Key("card")).Grow(1).Height(cardH()).Padding(cardPad).Gap(6).Radius(8).Border(1, th.divider).
 		Background(th.surface).Clip().Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Open " + title)
 	if r.Hovered() {
 		r.Background(th.hover)
 	}
 	r.Children(func() {
-		ui.Row(c.Key("head")).Gap(6).AlignItems(ui.Start).Children(func() {
-			ui.Box(c.Key("icon")).Height(tsUI.line).Center().Shrink(0).Children(func() { a.tagIcon(c, tag, 16, th.text2) })
+		ui.Row(c.Key("head")).Gap(6).AlignItems(ui.Start).Shrink(0).Children(func() {
 			if !e.b.Pre {
 				if m := marker(e.b.Content); m != "" { // drawn, not a control: cards are read-only
-					lh := float32(22)
-					ui.Box(c.Key("task")).Size(24, lh).Shrink(0).Label(m).
+					lh := tsH2.line
+					ui.Box(c.Key("task")).Size(taskBox+4, lh).Shrink(0).Label(m).
 						Draw(func(p *ui.Painter, rc ui.Rect) { drawTaskBox(p, rc, lh, m, th) })
 				}
 			}
-			tsUI.w(600).on(ui.Text(c.Key("title"), pick(title == "", "Untitled", title))).TextColor(pick(title == "", th.text3, th.text)).
+			tsH2.on(ui.Text(c.Key("title"), pick(title == "", "Untitled", title))).TextColor(pick(title == "", th.text3, th.text)).
 				MaxLines(cardTitleN).Grow(1).Shrink(1).MinWidth(0)
 		})
-		if body := a.cardPreview(tag, e); body != "" {
-			tsCaption.on(ui.Text(c.Key("body"), body)).TextColor(th.text2).MaxLines(cardBodyN).MinWidth(0)
+		ui.Box(c.Key("rule")).Height(1).Shrink(0).Background(th.divider)
+		lines := a.cardPreviewLines(tag, e)
+		body := ui.Column(c.Key("preview")).Grow(1).Shrink(1).MinHeight(0).Clip().Gap(2)
+		if h := body.Bounds().H; h > 0 && len(lines) > 0 { // the last line fades out, when there is more
+			black := ui.RGB(0, 0, 0)
+			from := max(0, 1-tsUI.line/h)
+			body.MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{{Color: black, At: 0}, {Color: black, At: from}, {Color: ui.Transparent, At: 1}}})
 		}
-		ui.Row(c.Key("fields")).Gap(6).Wrap().AlignItems(ui.Center).MinWidth(0).Shrink(0).Children(func() {
-			shown, more := 0, 0
-			for _, f := range fields {
-				if strings.TrimSpace(a.fieldValue(e.b, f.name)) == "" {
-					continue
-				}
-				if shown == cardFieldsN {
-					more++
-					continue
-				}
-				a.cardField(c, tag, e, f.name)
-				shown++
-			}
-			if more > 0 { // the rest, counted: open the note for them
-				tsCaption.on(ui.Text(c.Key("more fields"), "+"+itoa(more))).TextColor(th.text3).SingleLine().Shrink(0).
-					Label(plural(more, "more field"))
+		body.Children(func() {
+			for i, l := range lines {
+				a.previewLine(c.Key("line "+itoa(i)), l)
 			}
 		})
-		if !e.b.Pre { // a block: the page it is on
-			tsCaption.on(ui.Text(c.Key("page"), e.p.name)).TextColor(th.text3).SingleLine().MinWidth(0).Shrink(0)
-		}
+		ui.Column(c.Key("foot")).Gap(4).Shrink(0).Children(func() {
+			ui.Row(c.Key("fields")).Gap(6).Wrap().AlignItems(ui.Center).MinWidth(0).Children(func() {
+				shown, more := 0, 0
+				for _, f := range fields {
+					if strings.TrimSpace(a.fieldValue(e.b, f.name)) == "" {
+						continue
+					}
+					if shown == cardFieldsN {
+						more++
+						continue
+					}
+					a.cardField(c, tag, e, f.name)
+					shown++
+				}
+				if more > 0 { // the rest, counted: open the note for them
+					tsCaption.on(ui.Text(c.Key("more fields"), "+"+itoa(more))).TextColor(th.text3).SingleLine().Shrink(0).
+						Label(plural(more, "more field"))
+				}
+			})
+			if !e.b.Pre { // a block: the page it is on
+				tsCaption.on(ui.Text(c.Key("page"), e.p.name)).TextColor(th.text3).SingleLine().MinWidth(0)
+			}
+		})
 	})
 	if r.Clicked() || r.Shortcut(0, ui.KeyEnter) {
 		a.finishSupertagEdit(true)
@@ -193,6 +212,169 @@ func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supert
 		}
 		c.Invalidate()
 	}
+}
+
+// previewLine is one line of a card's preview: indented one level at
+// most, a task's box (drawn, inert), a child's bullet or number, then
+// the text as the outline shows it at rest, links without brackets; a
+// heading in its weight.
+type previewLine struct {
+	depth int    // 0 or 1
+	mark  string // a task's marker
+	num   int    // a numbered child's number; 0 a bullet (depth 1)
+	head  bool   // a heading
+	text  string // the Markdown shown, without a heading's #s
+}
+
+func (a *app) previewLine(c *ui.Context, l previewLine) {
+	th := a.th
+	lh := tsUI.line
+	st := tsUI
+	if l.head {
+		st = tsUI.w(700)
+		st.size++
+	}
+	ui.Row(c).Gap(6).AlignItems(ui.Start).Padding(0, 0, 0, float32(l.depth)*cardIndent).MinWidth(0).Shrink(0).Children(func() {
+		switch {
+		case l.depth > 0 && l.num > 0:
+			tsUI.on(ui.Text(c.Key("num"), itoa(l.num)+".")).TextColor(th.text2).SingleLine().Shrink(0)
+		case l.depth > 0:
+			ui.Box(c.Key("bullet")).Size(6, lh).Shrink(0).Draw(func(p *ui.Painter, rc ui.Rect) {
+				p.Fill(ui.Rect{X: rc.X + 1, Y: rc.Y + lh/2 - 2, W: 4, H: 4}, th.text3, 2)
+			})
+		}
+		if l.mark != "" {
+			ui.Box(c.Key("task")).Size(taskBox, lh).Shrink(0).Label(l.mark).
+				Draw(func(p *ui.Painter, rc ui.Rect) { drawTaskBox(p, rc, lh, l.mark, th) })
+		}
+		runs := propRuns(l.text, th, a.g.resolve, a.g.supertagName)
+		st.on(ui.RichText(c.Key("text"), spansOf(runs)...)).TextColor(th.text).MaxLines(2).Grow(1).Shrink(1).MinWidth(0)
+	})
+}
+
+// cardPreviewLines are a result's first lines as a card shows them: a
+// page's blocks after its header; a block's own further lines, then its
+// children but the fields its tags define (its own field lines only);
+// queries and definitions left out. Work stops at cardPreviewN lines:
+// nothing past them is read. Kept until the next edit.
+func (a *app) cardPreviewLines(tag string, e taggedBlock) []previewLine {
+	if a.cardPrevAt != [2]int{a.edits, a.g.gen} || a.cardPrev == nil || len(a.cardPrev) > 4096 {
+		a.cardPrev, a.cardPrevAt = map[*core.Block][]previewLine{}, [2]int{a.edits, a.g.gen}
+	}
+	if l, ok := a.cardPrev[e.b]; ok {
+		return l
+	}
+	var lines []previewLine
+	cut := func(l string) string {
+		l = strings.TrimSpace(l)
+		if len(l) > cardLineMax { // more than a card shows: cut at a rune
+			n := cardLineMax
+			for n > 0 && !utf8.RuneStart(l[n]) {
+				n--
+			}
+			l = l[:n]
+		}
+		return l
+	}
+	addText := func(text string, depth int) {
+		for text != "" && len(lines) < cardPreviewN {
+			var l string
+			l, text, _ = strings.Cut(text, "\n")
+			if l = cut(l); l != "" {
+				lines = append(lines, previewLine{depth: depth, text: l})
+			}
+		}
+	}
+	addBlock := func(b *core.Block, depth, num int) {
+		first, more, _ := strings.Cut(b.Content, "\n")
+		more = strings.Replace(more, orderListLine, "", 1)
+		l := previewLine{depth: depth, num: num, mark: marker(first)}
+		if lv, from, to := headingAt(first); lv > 0 {
+			first, l.head = first[:from]+first[to:], true
+		}
+		l.text = cut(first)
+		if l.text != "" || l.mark != "" {
+			lines = append(lines, l)
+		}
+		addText(more, depth)
+	}
+	var blocks []*core.Block
+	if e.b.Pre {
+		blocks = e.p.doc.Blocks
+	} else {
+		_, more, _ := strings.Cut(e.b.Content, "\n")
+		addText(more, 0)
+		blocks = e.b.Children
+	}
+	tags := core.BlockTags(e.b)
+	field := func(b *core.Block) bool { // one of the result's own field lines
+		f, ok := core.ReadField(firstLine(b.Content))
+		if !ok {
+			return false
+		}
+		for _, t := range tags {
+			if a.tagDefines(t, f.Name) {
+				return true
+			}
+		}
+		return a.tagDefines(tag, f.Name)
+	}
+	var walk func([]*core.Block, int)
+	walk = func(bs []*core.Block, depth int) {
+		n := 0
+		for _, b := range bs {
+			if len(lines) >= cardPreviewN {
+				return
+			}
+			if b.Pre || property(b, "supertag-template") == "true" {
+				continue
+			}
+			if depth == 0 && !e.b.Pre && field(b) {
+				continue // a field: shown below, not as text
+			}
+			if _, query := parseSupertagQuery(b.Content); query {
+				continue
+			}
+			num := 0
+			if numbered(b) {
+				n++
+				num = n
+			} else {
+				n = 0
+			}
+			addBlock(b, min(depth, 1), num)
+			walk(b.Children, depth+1)
+		}
+	}
+	walk(blocks, 0)
+	a.cardPrev[e.b] = lines
+	return lines
+}
+
+// orderListLine marks a numbered block, as Logseq writes it: a line of
+// its text (its key has a dot, so Grove does not read it as a property).
+const orderListLine = "logseq.order-list-type:: number"
+
+// numbered reports a block Logseq numbers.
+func numbered(b *core.Block) bool {
+	for _, l := range strings.Split(b.Content, "\n")[1:] {
+		if strings.TrimSpace(l) == orderListLine {
+			return true
+		}
+	}
+	return false
+}
+
+// cardPreview is a card's preview as plain text, a line each: what the
+// filter matches.
+func (a *app) cardPreview(tag string, e taggedBlock) string {
+	var out []string
+	for _, l := range a.cardPreviewLines(tag, e) {
+		if t := strings.TrimSpace(plainRuns(propRuns(l.text, a.th, a.g.resolve, a.g.supertagName))); t != "" {
+			out = append(out, t)
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 // cardField is a field with a value, quietly: a choice as a chip, a box
@@ -234,75 +416,6 @@ func (a *app) cardField(c *ui.Context, tag string, e taggedBlock, name string) {
 	})
 }
 
-// cardPreview is the first lines under a result's title, as plain text
-// with links without their brackets: a page's blocks after its header; a
-// block's own further lines, then its children but the fields its tags
-// define (its own field lines only); queries and definitions left out.
-// Work stops at cardBodyN lines, and a line is read only as far as a card
-// could show it.
-func (a *app) cardPreview(tag string, e taggedBlock) string {
-	var lines []string
-	add := func(text string) {
-		for text != "" && len(lines) < cardBodyN {
-			var l string
-			l, text, _ = strings.Cut(text, "\n")
-			l = strings.TrimSpace(l)
-			if len(l) > cardLineMax { // more than a card shows: cut at a rune
-				cut := cardLineMax
-				for cut > 0 && !utf8.RuneStart(l[cut]) {
-					cut--
-				}
-				l = l[:cut]
-			}
-			if t := strings.TrimSpace(plainRuns(propRuns(l, a.th, a.g.resolve, a.g.supertagName))); t != "" {
-				lines = append(lines, t)
-			}
-		}
-	}
-	var blocks []*core.Block
-	if e.b.Pre {
-		blocks = e.p.doc.Blocks
-	} else {
-		_, more, _ := strings.Cut(e.b.Content, "\n")
-		add(more)
-		blocks = e.b.Children
-	}
-	tags := core.BlockTags(e.b)
-	field := func(b *core.Block) bool { // one of the result's own field lines
-		f, ok := core.ReadField(firstLine(b.Content))
-		if !ok {
-			return false
-		}
-		for _, t := range tags {
-			if a.tagDefines(t, f.Name) {
-				return true
-			}
-		}
-		return a.tagDefines(tag, f.Name)
-	}
-	var walk func([]*core.Block, bool)
-	walk = func(bs []*core.Block, top bool) {
-		for _, b := range bs {
-			if len(lines) >= cardBodyN {
-				return
-			}
-			if b.Pre || property(b, "supertag-template") == "true" {
-				continue
-			}
-			if top && !e.b.Pre && field(b) {
-				continue // a field: shown below, not as text
-			}
-			if _, query := parseSupertagQuery(b.Content); query {
-				continue
-			}
-			add(b.Content)
-			walk(b.Children, false)
-		}
-	}
-	walk(blocks, true)
-	return strings.Join(lines, "\n")
-}
-
 // cardLineMax is how much of a line a card reads: more than three lines
 // of its width hold.
 const cardLineMax = 240
@@ -320,22 +433,24 @@ func cardLineOf(lines []cardLine, arr *arrangement, i int) int {
 	return 0
 }
 
-// viewSwitch chooses List or Cards for the tag's view.
+// viewSwitch chooses Cards or List for the tag's view: two icons.
 func (a *app) viewSwitch(c *ui.Context, v tableView, set func(tableView)) {
 	th := a.th
-	ui.Row(c.Key("view switch")).Height(24).Padding(2).Gap(2).Radius(6).Background(th.hover).Shrink(0).
+	ui.Row(c.Key("view switch")).Padding(2).Gap(2).Radius(7).Background(th.hover).Shrink(0).
 		Role(ui.RoleRadioGroup).Label("View").Children(func() {
-		for _, cards := range []bool{false, true} {
+		for _, cards := range []bool{true, false} {
 			label := pick(cards, "Cards", "List")
 			on := v.Cards == cards
-			b := ui.Row(c.Key(label)).Height(20).PaddingX(8).AlignItems(ui.Center).Radius(5).Cursor(ui.CursorPointer).
-				Role(ui.RoleRadio).Checked(on).Focusable().Label(label + " view")
+			b := ui.Box(c.Key(label)).Size(26, 24).Center().Radius(5).Cursor(ui.CursorPointer).
+				Role(ui.RoleRadio).Checked(on).Focusable().Label(label + " view").Tooltip(label)
+			col := th.text2
 			if on {
 				b.Background(th.surface)
+				col = th.text
+			} else if b.Hovered() {
+				col = th.text
 			}
-			b.Children(func() {
-				tsCaption.on(ui.Text(c, label)).TextColor(pick(on, th.text, th.text2)).SingleLine()
-			})
+			b.Children(func() { ui.Icon(c, reiconSVG(pick(cards, "grid", "menu"))).Size(16, 16).TextColor(col) })
 			if (b.Clicked() || b.Shortcut(0, ui.KeyEnter)) && !on {
 				v.Cards = cards
 				set(v)
@@ -343,6 +458,81 @@ func (a *app) viewSwitch(c *ui.Context, v tableView, set func(tableView)) {
 			}
 		}
 	})
+}
+
+// toolButton is a toolbar's icon button: focusable, with a tooltip, and
+// shown as on while on.
+func (a *app) toolButton(c *ui.Context, key, iconName, tip, label string, on bool) ui.Element {
+	th := a.th
+	b := ui.Box(c.Key(key)).Size(28, 28).Shrink(0).Radius(6).Center().Label(label).Tooltip(tip).
+		Role(ui.RoleButton).Focusable().Cursor(ui.CursorPointer).Transition(hoverMotion)
+	col := th.text2
+	if on || b.Hovered() || b.Focused() {
+		b.Background(th.hover)
+		col = th.text
+	}
+	b.Children(func() { iconEl(c, iconName, col) })
+	return b
+}
+
+// tagFilterControl is the filter of a tag's results: a button that opens
+// a field; what is typed keeps the results whose title or preview holds
+// it. Esc clears and closes it.
+func (a *app) tagFilterControl(c *ui.Context, tag string) {
+	th := a.th
+	if a.tagFilterFor != strings.ToLower(tag) {
+		a.tagFilterFor, a.tagFilter, a.tagFilterOn = strings.ToLower(tag), "", false
+	}
+	if !a.tagFilterOn {
+		if b := a.toolButton(c, "filter", "search", "Filter", "Filter", false); b.Clicked() || b.Shortcut(0, ui.KeyEnter) {
+			a.tagFilterOn = true
+			a.tagFilterRef.Focus()
+			c.Invalidate()
+		}
+		return
+	}
+	ui.Row(c.Key("filter field")).Height(28).Width(200).Shrink(1).MinWidth(120).PaddingX(8).Gap(6).AlignItems(ui.Center).
+		Radius(6).Background(th.hover).Children(func() {
+		iconEl(c, "search", th.text2)
+		ui.TextInputBase(c.Key("filter"), &a.tagFilter).Bind(&a.tagFilterRef).Label("Filter #" + tag).Grow(1).MinWidth(0).
+			Font(uiFace).FontSize(tsUI.size).LineHeight(tsUI.lh()).TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).
+			Placeholder("Filter").PlaceholderColor(th.text3).
+			OnTextKey(func(k ui.TextKey) bool {
+				a.tagFilter = k.Text()
+				if k.Key == ui.KeyEscape && k.Mods == 0 {
+					a.tagFilter, a.tagFilterOn = "", false
+				}
+				c.Invalidate()
+				return k.Key == ui.KeyEscape
+			})
+	})
+}
+
+// filterResults keeps the results whose title or preview holds the
+// filter's words, in their order; all of them while it is empty. Kept
+// until the next edit or another filter.
+func (a *app) filterResults(tag string, rows []taggedBlock) []taggedBlock {
+	q := strings.ToLower(strings.TrimSpace(a.tagFilter))
+	if q == "" || a.tagFilterFor != strings.ToLower(tag) {
+		return rows
+	}
+	key := filterKey{tag: strings.ToLower(tag), q: q, edits: a.edits, gen: a.g.gen, n: len(rows)}
+	if a.filteredAt == key {
+		return a.filtered
+	}
+	var out []taggedBlock
+	for _, e := range rows {
+		if strings.Contains(strings.ToLower(a.resultTitle(tag, e)), q) || strings.Contains(strings.ToLower(a.cardPreview(tag, e)), q) {
+			out = append(out, e)
+		}
+	}
+	a.filteredAt, a.filtered = key, out
+	return out
+}
+
+type filterKey struct {
+	tag, q        string
+	edits, gen, n int
 }
 
 // sortControl is the cards' sort: a button whose menu sorts by the title,
