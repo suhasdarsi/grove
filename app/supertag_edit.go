@@ -527,6 +527,7 @@ func (a *app) supertagDefinition(c *ui.Context, e paneEntry) {
 					tsCaption.on(ui.Text(c, "Default value")).TextColor(th.text2).MinWidth(0).Shrink(1).SingleLine()
 				})
 			})
+			ui.Box(c.Key("menu column")).Width(28).Shrink(0) // over each field's menu button
 		})
 		template := templateBlock(e.p)
 		for _, field := range a.supertagFields(name) {
@@ -540,6 +541,8 @@ func (a *app) supertagDefinition(c *ui.Context, e paneEntry) {
 					ui.Row(c).Width(0).Grow(1).MinWidth(0).Children(func() {
 						a.supertagValue(c, supertagCell{p: e.p, b: template, field: field.name, in: e.s, def: true}, field.value, "Default for "+field.name)
 					})
+					a.iconButton(c, "field menu", "ellipsis", "Field "+field.name, true).Focusable().Tooltip("Move or delete " + field.name).
+						Menu(func(m *ui.Menu) { a.fieldMenu(m, e.p, field.name) })
 				})
 				if def.TypeOf() == core.TypeChoice {
 					a.optionsEditor(c, e, def)
@@ -658,6 +661,22 @@ func (a *app) optionsEditor(c *ui.Context, e paneEntry, def core.Field) {
 					removed = true
 					a.setOptions(e.p, def.Name, slices.Delete(slices.Clone(def.Options), k, k+1))
 					c.Invalidate()
+				}
+			})
+			chip.ContextMenu(func(m *ui.Menu) { // the order is the choice's order: sorting and groups follow it
+				move := func(to int) {
+					opts := slices.Clone(def.Options)
+					opts[k], opts[to] = opts[to], opts[k]
+					a.setOptions(e.p, def.Name, opts)
+				}
+				if m.Item("Move left").Disabled(k == 0).Chosen() && k > 0 {
+					move(k - 1)
+				}
+				if m.Item("Move right").Disabled(k == len(def.Options)-1).Chosen() && k < len(def.Options)-1 {
+					move(k + 1)
+				}
+				if m.Item("Remove option").Chosen() {
+					a.setOptions(e.p, def.Name, slices.Delete(slices.Clone(def.Options), k, k+1))
 				}
 			})
 			if !removed && (chip.Clicked() || chip.Shortcut(0, ui.KeyEnter)) {
@@ -861,4 +880,48 @@ func (a *app) reloadFiles(rels []string) {
 	a.g.filesGen++
 	a.undo, a.redo = nil, nil
 	a.version++
+}
+
+// fieldMenu moves a field up or down in its tag's definition, or deletes
+// it there: one edit of the tag's page, one undo step. Notes keep their
+// lines of a deleted field, as text (Delete tag removes them, chosen).
+func (a *app) fieldMenu(m *ui.Menu, p *pageState, field string) {
+	template := templateBlock(p)
+	var i, n int
+	if template != nil {
+		for k, row := range template.Children {
+			if core.FieldRow(template, field) == row {
+				i = k
+			}
+		}
+		n = len(template.Children)
+	}
+	edit := func(op string) {
+		if err := a.open(p); err != nil {
+			a.notice = err.Error()
+			return
+		}
+		defer a.use(&a.note)()
+		a.cur = p
+		a.change(func() error {
+			row := core.FieldRow(templateBlock(p), field)
+			if row == nil {
+				return fmt.Errorf("#%s has no field %q", p.name, field)
+			}
+			return core.ApplyOps(p.doc, []core.Op{{Op: op, At: p.doc.PathOf(row)}})
+		})
+		a.g.reindex(p)
+		a.forgetDefs()
+	}
+	if m.Item("Move up").Disabled(template == nil || i == 0).Chosen() && i > 0 {
+		edit("move_up")
+	}
+	if m.Item("Move down").Disabled(template == nil || i >= n-1).Chosen() && i < n-1 {
+		edit("move_down")
+	}
+	m.Separator()
+	if m.Item("Delete field").Disabled(template == nil).Chosen() && template != nil {
+		edit("delete")
+		a.notice = fmt.Sprintf("Deleted the field %s from #%s. Notes keep their %s lines as text.", field, p.name, field)
+	}
 }

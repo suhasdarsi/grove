@@ -1,0 +1,103 @@
+package cli
+
+import (
+	"fmt"
+	"strings"
+
+	"grove/core"
+)
+
+// The commands that close gaps in what the grove command could do:
+// rename a choice's option, list and restore deleted pages, and the
+// favorites.
+
+// cmdRenameOption renames a choice field's option in the tag's
+// definition and every note's value of it (core.RenameOption);
+// --definition-only leaves the notes.
+func cmdRenameOption(args []string) error {
+	const usage = "rename-option <graph> <tag> <field> <from> <to> [--definition-only]"
+	notes := true
+	var rest []string
+	for _, a := range args {
+		if a == "--definition-only" {
+			notes = false
+			continue
+		}
+		rest = append(rest, a)
+	}
+	if len(rest) != 5 {
+		return fmt.Errorf("usage: grove %s", usage)
+	}
+	tag, err := tagArg(rest[1])
+	if err != nil {
+		return err
+	}
+	res, err := core.RenameOption(rest[0], tag, rest[2], rest[3], rest[4], notes, now())
+	if err != nil {
+		printJSON(res)
+		return err
+	}
+	return printJSON(res)
+}
+
+// cmdRecycled lists the deleted pages in grove/.recycle.
+func cmdRecycled(args []string) error {
+	if err := need(args, 1, "recycled <graph>"); err != nil {
+		return err
+	}
+	list, err := core.ListRecycled(args[0])
+	if err != nil {
+		return err
+	}
+	return printJSON(list)
+}
+
+// cmdRestore puts a deleted page back where it was.
+func cmdRestore(args []string) error {
+	if err := need(args, 2, "restore <graph> <recycled file>"); err != nil {
+		return err
+	}
+	to, err := core.Restore(args[0], args[1])
+	if err != nil {
+		return err
+	}
+	return printJSON(map[string]string{"restored": to})
+}
+
+// cmdFavorites lists the favorites, or adds or removes one.
+func cmdFavorites(args []string) error {
+	const usage = "favorites <graph> [add|remove <page>]"
+	if len(args) != 1 && len(args) != 3 {
+		return fmt.Errorf("usage: grove %s", usage)
+	}
+	if len(args) == 3 {
+		name := strings.TrimSpace(args[2])
+		if name == "" || (args[1] != "add" && args[1] != "remove") {
+			return fmt.Errorf("usage: grove %s", usage)
+		}
+		err := core.UpdateConfig(args[0], func(c *core.Config) {
+			var next []string
+			for _, f := range c.Favorites {
+				if !strings.EqualFold(f, name) {
+					next = append(next, f)
+				}
+			}
+			if args[1] == "add" {
+				next = append(next, name)
+			}
+			c.Favorites = next
+		})
+		if err != nil {
+			return err
+		}
+	}
+	c, err := core.ReadConfig(args[0])
+	if err != nil {
+		return err
+	}
+	fav := c.Favorites
+	if fav == nil {
+		fav = []string{}
+	}
+	return printJSON(map[string][]string{"favorites": fav})
+}

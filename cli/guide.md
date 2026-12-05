@@ -22,6 +22,9 @@ below.
     grove write $G "Page name" file.md          # replaces the page (or - for stdin)
     grove rename $G "Old" "New"      # renames and rewrites every link to it
     grove delete $G "Page name"      # moves the file to grove/.recycle
+    grove recycled $G                # deleted pages in grove/.recycle, newest first
+    grove restore $G <file>          # puts one back where it was (never over a file)
+    grove favorites $G [add|remove "Page name"]
     grove stats $G                   # counts of pages, blocks and links
 
 Supertags (see below):
@@ -34,6 +37,7 @@ Supertags (see below):
     grove migrate-tags $G > plan.json           # lists pages to move tags onto, writes nothing
     grove migrate-tags $G --apply plan.json     # converts exactly what plan.json lists
     grove tag-icon $G "Blog Post" book-open     # the tag's icon (a Reicon outline name), or none
+    grove rename-option $G "Blog Post" Status Draft Writing   # in the definition and every note
     grove tag-delete $G "Blog Post" --dry-run   # what deleting the tag would change; writes nothing
     grove tag-delete $G "Blog Post"             # off every page and block, then its definition
 

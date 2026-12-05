@@ -14,6 +14,10 @@ import (
 // field's value into a block, and renaming an option across the notes.
 
 // definitionRow is the definition block's line for a field.
+// FieldRow is the definition's row of field (its "Name: default" block),
+// or nil.
+func FieldRow(template *Block, field string) *Block { return definitionRow(template, field) }
+
 func definitionRow(template *Block, field string) *Block {
 	if template == nil {
 		return nil

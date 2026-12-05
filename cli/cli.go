@@ -100,22 +100,31 @@ func Run(args []string, out io.Writer, in io.Reader) error {
 		return cmdTagIcon(rest)
 	case "tag-delete":
 		return cmdTagDelete(rest)
+	case "rename-option":
+		return cmdRenameOption(rest)
+	case "recycled":
+		return cmdRecycled(rest)
+	case "restore":
+		return cmdRestore(rest)
+	case "favorites":
+		return cmdFavorites(rest)
 	default:
 		return fmt.Errorf("unknown command %q", cmd)
 	}
 }
 
 // writes are the commands that change the graph's files.
-var writes = map[string]bool{"write": true, "append": true, "delete": true, "rename": true, "tag": true, "untag": true, "set": true, "migrate-tags": true, "tag-icon": true, "tag-delete": true}
+var writes = map[string]bool{"write": true, "append": true, "delete": true, "rename": true, "tag": true, "untag": true, "set": true, "migrate-tags": true, "tag-icon": true, "tag-delete": true, "rename-option": true, "restore": true, "favorites": true}
 
 // commandFlags are the flags each command takes; any other argument that
 // starts with "--" is refused, so a mistyped flag never runs the command
 // as if it were absent. A lone "--" ends the flags: what follows is text;
 // a command that has flags refuses it.
 var commandFlags = map[string][]string{
-	"where":        {"--plain"},
-	"migrate-tags": {"--apply"},
-	"tag-delete":   {"--dry-run", "--remove-fields"},
+	"where":         {"--plain"},
+	"migrate-tags":  {"--apply"},
+	"tag-delete":    {"--dry-run", "--remove-fields"},
+	"rename-option": {"--definition-only"},
 }
 
 func checkFlags(cmd string, args []string) ([]string, error) {

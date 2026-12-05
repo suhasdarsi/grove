@@ -147,6 +147,10 @@ func (a *app) supertagDetailView(c *ui.Context) {
 						a.openIconPicker(name)
 						c.Invalidate()
 					}
+					if m.Item("Reset view").Disabled(view == defaultTagView).Chosen() {
+						setView(defaultTagView)
+						c.Invalidate()
+					}
 					m.Separator()
 					if m.Item("Delete tag…").Chosen() {
 						a.askDeleteTag(name)
