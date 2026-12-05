@@ -65,6 +65,10 @@ func (a *app) view(c *ui.Context) {
 			a.navigate(to)
 		}
 	}
+	if zoom := a.zoomNext; zoom != nil {
+		a.zoomNext = nil
+		zoom()
+	}
 	clear(a.defsSeen) // read again each frame: a file may have changed one
 	a.supertagEditTick()
 	a.pruneBlockMaps()
@@ -285,6 +289,13 @@ func (a *app) header(c *ui.Context) {
 func (a *app) breadcrumb(c *ui.Context) {
 	th := a.th
 	p := a.path(a.zoom)
+	blockCrumb := func(b *core.Block) []run {
+		first := firstLine(b.Content)
+		if mermaidFence(first) {
+			first = "Mermaid diagram"
+		}
+		return propRuns(first, th, a.g.resolve, a.g.supertagName)
+	}
 	back, went := (*core.Block)(nil), false
 	defer func() { // after the row: the crumbs read a.zoom
 		if went {
@@ -331,16 +342,14 @@ func (a *app) breadcrumb(c *ui.Context) {
 		for k := from; k < len(p); k++ {
 			b := a.shown.doc.At(p[:k])
 			sep(k)
-			first, _, _ := strings.Cut(b.Content, "\n")
-			runs := propRuns(first, th, a.g.resolve, a.g.supertagName)
+			runs := blockCrumb(b)
 			if len(runs) == 0 {
 				runs = []run{{span: ui.Span{Text: "(empty)"}}}
 			}
 			crumb(b, runs, b, 1)
 		}
 		sep("last")
-		first, _, _ := strings.Cut(a.zoom.Content, "\n")
-		runs, _ := zoomTagRuns(a.zoom, propRuns(first, th, a.g.resolve, a.g.supertagName))
+		runs, _ := zoomTagRuns(a.zoom, blockCrumb(a.zoom))
 		label := plainRuns(runs)
 		tsCrumbHere.on(ui.Text(c.Key("here"), pick(strings.TrimSpace(label) == "", "Untitled", label))).
 			TextColor(th.text).SingleLine().MaxWidth(240).Shrink(1)
@@ -468,10 +477,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 				c.Invalidate()
 			}
 		}
-		content := ui.Row(c.Key("content")).Grow(1).AlignItems(ui.Start)
-		if trailing != nil {
-			content.MinWidth(0)
-		}
+		content := ui.Row(c.Key("content")).Grow(1).MinWidth(0).AlignItems(ui.Start)
 		if !editing { // the hover wash eases in; the editing wash is there at once
 			content.Transition(hoverMotion)
 		}
@@ -512,7 +518,12 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 				a.pushPane(paneEntry{p: r.p, path: a.pathIn(r.p, b)})
 			} else if dot.Clicked() || openFromKeyboard {
 				if r.p == a.shown && !a.journal && !r.queryResult {
-					a.zoomTo(b)
+					s := a.sheet
+					a.zoomNext = func() {
+						defer a.use(s)()
+						a.zoomTo(b)
+					}
+					c.Invalidate()
 				} else { // a day of the journal: open it, zoomed in
 					a.openOutlineSource(c, r)
 				}
@@ -620,11 +631,27 @@ func (a *app) restText(c *ui.Context, r row, fs, lh float32) {
 		}
 		return
 	}
-	// A block with a ``` fence: its text, and each fence as one code
-	// block on a chip-coloured panel, the fence lines hidden.
+	a.fencedText(c, r, segs, fs, lh, activate)
+}
+
+// fencedText draws the prose and the previews or code panels of one block.
+func (a *app) fencedText(c *ui.Context, r row, segs []segment, fs, lh float32, activate func(int)) {
+	b := r.b
 	var els []ui.Element
-	ui.Column(c.Key("segments")).Grow(1).Gap(4).Children(func() {
+	ui.Column(c.Key("segments")).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
 		for i, sg := range segs {
+			if sg.mermaid {
+				if svg := a.mermaidPreview(sg); svg != nil {
+					label := pick(r.projected, "Open Mermaid source", "Edit Mermaid diagram")
+					img := diagramImage(c.Key(i), svg).Role(ui.RoleButton).Label(label).
+						Cursor(ui.CursorPointer).Focusable().Tooltip(label)
+					els = append(els, img)
+					if img.Clicked() || img.Shortcut(0, ui.KeyEnter) || img.Shortcut(0, ui.KeySpace) {
+						activate(sg.runs[0].src0)
+					}
+					continue
+				}
+			}
 			id := occurrence(segID{b, i}, r.projected)
 			var text ui.Element
 			var at int
@@ -679,8 +706,10 @@ type segID struct {
 // segment is a run of a block's text at rest: prose, or the inside of
 // one ``` fence.
 type segment struct {
-	code bool
-	runs []run
+	code                 bool
+	mermaid              bool // only a complete Mermaid fence can render
+	fenceStart, fenceEnd int  // rune positions spanning the opening and closing lines
+	runs                 []run
 }
 
 // codeSegments splits a block's runs at its ``` fences: the fence lines
@@ -715,9 +744,16 @@ func codeSegments(runs []run) []segment {
 	for _, r := range runs {
 		switch {
 		case r.kind == tokFenceMark:
+			if in {
+				cur.fenceEnd = r.src1
+			}
 			flush()
 			in, mark = !in, true
 			cur = segment{code: in}
+			if in {
+				cur.mermaid = mermaidFence(r.span.Text)
+				cur.fenceStart = r.src0
+			}
 		case mark && r.span.Text == "\n": // the break after a fence line
 			mark = false
 		default:
@@ -725,6 +761,7 @@ func codeSegments(runs []run) []segment {
 			mark = false
 		}
 	}
+	cur.mermaid = false // an opening fence without a matching closer
 	flush()
 	return out
 }
@@ -791,6 +828,13 @@ func (a *app) titleRow(c *ui.Context, r row, editing, chosen bool) {
 			}
 			if b.Content == "" || len(runs) == 0 {
 				runs = []run{{span: ui.Span{Text: "Untitled", Color: th.text2, Weight: weight}}}
+			}
+			segs := codeSegments(runs)
+			for _, sg := range segs {
+				if sg.mermaid {
+					a.fencedText(c, r, segs, fs, lh, func(at int) { a.edit(b, at) })
+					return
+				}
 			}
 			text, at, clicked := a.linkText(c, "text", b, runs, textFace, fs, lh/fs)
 			text.Grow(1)

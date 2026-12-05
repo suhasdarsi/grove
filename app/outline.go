@@ -188,6 +188,7 @@ type app struct {
 	// Where Cmd+[ and Cmd+] go, and a page to open next frame.
 	back, fwd         []place
 	goTo              *place
+	zoomNext          func() // a bullet click changes the sheet before the next list build
 	supertagDirectory bool
 	pageList          uint8           // pagesAll, pagesUntagged or pagesTrash: a list in the note's place; 0 none
 	trash             []core.Recycled // grove/.recycle, newest first (loadTrash)
@@ -218,6 +219,7 @@ type app struct {
 	taggedAt          [2]int
 	captionWs         map[measureKey]float32 // textW's widths
 	lineNs            map[measureKey]int     // linesOf's counts
+	diagrams          map[mermaidKey]*ui.SVG // successful and failed previews
 	supertagNodes     ui.ListState
 	supertagScroll    ui.ScrollState
 	supertagEdit      *supertagEdit

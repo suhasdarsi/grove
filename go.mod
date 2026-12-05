@@ -6,6 +6,7 @@ tool github.com/egoist/mygo/cmd/mygo
 
 require (
 	github.com/egoist/mygo v0.10.0
+	github.com/zkrebbekx/go-mermaid v0.1.6
 	golang.org/x/sys v0.48.0
 )
 

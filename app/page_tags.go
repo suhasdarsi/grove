@@ -82,7 +82,7 @@ func (a *app) pageProps(c *ui.Context) {
 				}
 			})
 		}
-		if strings.TrimSpace(text) != "" {
+		if strings.TrimSpace(text) != "" && !a.mermaidPageText(c, text) {
 			tsUI.on(ui.Text(c.Key("page text"), text)).TextColor(th.text2).Padding(4, 0, 0, 0)
 		}
 	})
