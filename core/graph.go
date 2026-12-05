@@ -26,6 +26,7 @@ type Graph struct {
 	Dir     string
 	Pages   []*Page
 	ByLower map[string]*Page
+	Format  string // journal titles' format: the folder's (ReadConfig), as the app names them
 }
 
 type loadedFile struct {
@@ -92,7 +93,8 @@ func LoadGraph(dir string) (*Graph, error) {
 		wg.Wait()
 	}
 
-	g := &Graph{Dir: dir, ByLower: map[string]*Page{}}
+	cfg, _ := ReadConfig(dir) // one Grove can't read: config.edn's, as the app reads it
+	g := &Graph{Dir: dir, ByLower: map[string]*Page{}, Format: cfg.Format()}
 	for _, j := range jobs {
 		if j.err != nil {
 			return nil, fmt.Errorf("%s/%s: %w", j.sub, j.name, j.err)
@@ -101,7 +103,7 @@ func LoadGraph(dir string) (*Graph, error) {
 
 		p := &Page{File: j.sub + "/" + j.name, HasFile: true, Top: top}
 		if j.journal {
-			date, name, err := journalFromFilename(j.name)
+			date, name, err := journalFromFilename(j.name, g.Format)
 			if err != nil {
 				return nil, fmt.Errorf("%s/%s: %w", j.sub, j.name, err)
 			}

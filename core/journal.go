@@ -42,8 +42,8 @@ func ordinal(day int) string {
 }
 
 // journalFromFilename parses a journal file's base name ("2026_11_29.md")
-// into its ISO date and display name.
-func journalFromFilename(base string) (date, name string, err error) {
+// into its ISO date and its name in format.
+func journalFromFilename(base, format string) (date, name string, err error) {
 	stem := strings.TrimSuffix(base, ".md")
 	parts := strings.Split(stem, "_")
 	if len(parts) != 3 {
@@ -56,7 +56,7 @@ func journalFromFilename(base string) (date, name string, err error) {
 		return "", "", fmt.Errorf("not a journal file name: %q", base)
 	}
 	date = fmt.Sprintf("%04d-%02d-%02d", y, m, d)
-	name, err = JournalName(date)
+	name, err = FormatJournalName(date, format)
 	return date, name, err
 }
 

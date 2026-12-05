@@ -227,11 +227,23 @@ func cmdApply(args []string) error {
 	return nil
 }
 
+// cmdJournal names a day's journal and its file, in the format of the
+// folder given, else of the one grove where names (the default format
+// when there is none).
 func cmdJournal(args []string) error {
-	if err := need(args, 1, "journal <YYYY-MM-DD>"); err != nil {
+	if err := need(args, 1, "journal <YYYY-MM-DD> [<graph>]"); err != nil {
 		return err
 	}
-	name, err := core.JournalName(args[0])
+	format := ""
+	dir, err := DefaultGraph()
+	if len(args) > 1 {
+		dir, err = args[1], nil
+	}
+	if err == nil {
+		cfg, _ := core.ReadConfig(dir)
+		format = cfg.Format()
+	}
+	name, err := core.FormatJournalName(args[0], format)
 	if err != nil {
 		return err
 	}

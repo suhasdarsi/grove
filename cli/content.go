@@ -94,6 +94,9 @@ func pageTarget(dir, name string) (target, *core.Graph, error) {
 			}
 		}
 		_, statErr := os.Stat(filepath.Join(dir, filepath.FromSlash(file)))
+		if day, err := core.FormatJournalName(name, g.Format); err == nil { // the day's name, not its date
+			name = day
+		}
 		return target{name, file, statErr == nil}, g, nil
 	}
 	if p, ok := g.ByLower[strings.ToLower(name)]; ok && p.HasFile {
