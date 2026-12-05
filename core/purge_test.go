@@ -129,8 +129,8 @@ func TestPurgeRefusesWhatLeadsOutside(t *testing.T) {
 		if err := os.Symlink(outside, filepath.Join(dir, RecycleDir, "2")); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Purge(dir, []string{RecycleDir + "/2/pages_x.md"}, false, false); err == nil || !strings.Contains(err.Error(), "symbolic link") {
-			t.Fatalf("purged through the link: %v", err)
+		if _, err := Purge(dir, []string{RecycleDir + "/2/pages_x.md"}, false, false); err == nil { // not listed: the root does not go through it
+			t.Fatal("purged through the link")
 		}
 		if got, err := Purge(dir, nil, true, false); err != nil || len(got) != 1 || got[0] != RecycleDir+"/pages_x.md" {
 			t.Fatalf("all: %v %v", got, err) // the link is not a deleted page: --all leaves it
@@ -151,15 +151,159 @@ func TestPurgeRefusesWhatLeadsOutside(t *testing.T) {
 		}
 		keep(t)
 	})
-	t.Run("an entry that is a link", func(t *testing.T) {
+	t.Run("an entry that is a link", func(t *testing.T) { // a deleted link: the link goes, never what it points to
 		dir := fresh(t)
 		os.Remove(filepath.Join(dir, RecycleDir, "pages_x.md"))
 		if err := os.Symlink(victim, filepath.Join(dir, RecycleDir, "pages_x.md")); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Purge(dir, []string{"pages_x.md"}, false, false); err == nil {
-			t.Fatal("purged a link")
+		if got, err := Purge(dir, []string{"pages_x.md"}, false, false); err != nil || len(got) != 1 {
+			t.Fatalf("%v %v", got, err)
+		}
+		if _, err := os.Lstat(filepath.Join(dir, RecycleDir, "pages_x.md")); err == nil {
+			t.Fatal("the link stayed")
 		}
 		keep(t)
 	})
+	t.Run("a folder changed into a link between the check and the removal", func(t *testing.T) {
+		// The reviewer's race: grove/.recycle/2/pages_x.md is checked, then
+		// 2/ is moved aside and a link to pages/ put in its place.
+		dir := writeGraph(t, map[string]string{"pages/pages_x.md": "- live\n"})
+		os.MkdirAll(filepath.Join(dir, RecycleDir, "2"), 0o755)
+		os.WriteFile(filepath.Join(dir, RecycleDir, "2", "pages_x.md"), []byte("- recycled\n"), 0o644)
+		list, _ := ListRecycled(dir)
+		beforePurgeRemove = func() {
+			os.Rename(filepath.Join(dir, RecycleDir, "2"), filepath.Join(dir, RecycleDir, "aside"))
+			os.Symlink(filepath.Join(dir, "pages"), filepath.Join(dir, RecycleDir, "2"))
+		}
+		defer func() { beforePurgeRemove = nil }()
+		if gone, _, err := PurgeEntries(dir, list, false); err == nil || len(gone) != 0 {
+			t.Fatalf("%v %v", gone, err)
+		}
+		if data, err := os.ReadFile(filepath.Join(dir, "pages", "pages_x.md")); err != nil || string(data) != "- live\n" {
+			t.Fatal("the live page went")
+		}
+		if _, err := os.Stat(filepath.Join(dir, RecycleDir, "aside", "pages_x.md")); err != nil {
+			t.Fatal("the recycled copy went")
+		}
+	})
+}
+
+// When a page was deleted is kept in grove/.recycle's index, never in the
+// file's times: a deleted and restored page keeps its last edit time; a
+// page that is a link is deleted as the link (listed, its target's times
+// untouched) and restored as the link; an entry without a record (older
+// Grove) goes by its file's time.
+func TestDeletionTimeIsRecordedNotStamped(t *testing.T) {
+	dir := writeGraph(t, map[string]string{"pages/Old.md": "- old\n", "pages/live.md": "- live\n"})
+	long := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, f := range []string{"Old.md", "live.md"} {
+		os.Chtimes(filepath.Join(dir, "pages", f), long, long)
+	}
+	if err := os.Symlink(filepath.Join(dir, "pages", "live.md"), filepath.Join(dir, "pages", "link.md")); err != nil {
+		t.Fatal(err)
+	}
+	g, _ := LoadGraph(dir)
+	before := time.Now().Add(-time.Second)
+	for _, name := range []string{"Old", "link"} {
+		if _, err := g.Trash(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, _ := ListRecycled(dir)
+	if len(list) != 2 {
+		t.Fatalf("%+v", list)
+	}
+	for _, r := range list {
+		if r.Moved.Before(before) {
+			t.Errorf("%s: deleted %v", r.File, r.Moved)
+		}
+		if r.Link != (r.Page == "link") {
+			t.Errorf("%s: link %v", r.File, r.Link)
+		}
+	}
+	if info, _ := os.Stat(filepath.Join(dir, "pages", "live.md")); !info.ModTime().Equal(long) {
+		t.Fatalf("the link's target was touched: %v", info.ModTime())
+	}
+	if info, _ := os.Lstat(filepath.Join(dir, RecycleDir, "pages_Old.md")); !info.ModTime().Equal(long) {
+		t.Fatalf("the deleted file was stamped: %v", info.ModTime())
+	}
+	if _, err := Restore(dir, "pages_Old.md", ""); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := os.Stat(filepath.Join(dir, "pages", "Old.md")); !info.ModTime().Equal(long) {
+		t.Fatalf("restored with another time: %v", info.ModTime())
+	}
+	if _, err := Restore(dir, "pages_link.md", ""); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(filepath.Join(dir, "pages", "link.md")); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("not restored as the link: %v", err)
+	}
+	// No record: the file's time.
+	os.WriteFile(filepath.Join(dir, RecycleDir, "pages_Older.md"), []byte("- x\n"), 0o644)
+	os.Chtimes(filepath.Join(dir, RecycleDir, "pages_Older.md"), long, long)
+	list, _ = ListRecycled(dir)
+	if len(list) != 1 || !list[0].Moved.Equal(long) {
+		t.Fatalf("%+v", list)
+	}
+}
+
+// Purging the entries a confirmation showed removes those, and only while
+// each is still the one shown: an entry deleted since stays, as does one
+// replaced at the same name.
+func TestPurgeEntriesActsOnWhatWasShown(t *testing.T) {
+	dir := writeGraph(t, map[string]string{"pages/A.md": "- a\n", "pages/B.md": "- b\n", "pages/C.md": "- c\n"})
+	g, _ := LoadGraph(dir)
+	g.Trash("A")
+	g.Trash("B")
+	shown, _ := ListRecycled(dir)
+	g.Trash("C") // after the confirmation opened
+	os.WriteFile(filepath.Join(dir, RecycleDir, "pages_B.md"), []byte("- another b, longer\n"), 0o644)
+	gone, left, err := PurgeEntries(dir, shown, false)
+	if err != nil || len(gone) != 1 || gone[0] != RecycleDir+"/pages_A.md" || len(left) != 1 || left[0].File != RecycleDir+"/pages_B.md" {
+		t.Fatalf("%v %+v %v", gone, left, err)
+	}
+	if list, _ := ListRecycled(dir); len(list) != 2 {
+		t.Fatalf("%+v", list)
+	}
+}
+
+// Restore takes back the page it put back when the copy in Trash can't be
+// removed (state as before); when even that fails, it says both files
+// exist. A name an existing file already reads as is taken.
+func TestRestoreUndoesAPartialRestore(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("folder permissions do not hold for root")
+	}
+	dir := writeGraph(t, map[string]string{"pages/X.md": "- x\n"})
+	g, _ := LoadGraph(dir)
+	g.Trash("X")
+	recycle := filepath.Join(dir, RecycleDir)
+	beforeRestoreRemove = func() { os.Chmod(recycle, 0o555) }
+	defer func() { beforeRestoreRemove = nil; os.Chmod(recycle, 0o755) }()
+	if to, err := Restore(dir, "pages_X.md", ""); err == nil || to != "" || !strings.Contains(err.Error(), "nothing restored") {
+		t.Fatalf("%q %v", to, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pages", "X.md")); err == nil {
+		t.Fatal("the restored page stayed")
+	}
+	os.Chmod(recycle, 0o755)
+	pages := filepath.Join(dir, "pages")
+	beforeRestoreRemove = func() { os.Chmod(recycle, 0o555); os.Chmod(pages, 0o555) }
+	defer os.Chmod(pages, 0o755)
+	if _, err := Restore(dir, "pages_X.md", ""); err == nil || !strings.Contains(err.Error(), "both files exist now") ||
+		!strings.Contains(err.Error(), "pages/X.md") || !strings.Contains(err.Error(), RecycleDir+"/pages_X.md") {
+		t.Fatalf("%v", err)
+	}
+	os.Chmod(pages, 0o755)
+	os.Chmod(recycle, 0o755)
+	beforeRestoreRemove = nil
+
+	dir = writeGraph(t, map[string]string{"pages/A%20B.md": "- live\n"})
+	os.MkdirAll(filepath.Join(dir, RecycleDir), 0o755)
+	os.WriteFile(filepath.Join(dir, RecycleDir, "pages_X.md"), []byte("- x\n"), 0o644)
+	if to, err := Restore(dir, "pages_X.md", "A B"); err == nil || !strings.Contains(err.Error(), `a page "A B" exists (pages/A%20B.md)`) {
+		t.Fatalf("%q %v", to, err)
+	}
 }

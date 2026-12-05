@@ -32,7 +32,8 @@ const (
 type trashAsk struct {
 	kind  int
 	item  core.Recycled
-	count int // askEmpty: how many, as asked
+	count int             // askEmpty: how many, as asked
+	items []core.Recycled // askEmpty: the entries shown when it asked, all it deletes
 	name  string
 	ref   ui.Ref
 	done  int // the name field's answer, from its keys: 1 restore, -1 cancel
@@ -49,7 +50,7 @@ func (a *app) loadTrash() {
 // setTrash takes a listing of grove/.recycle: the sidebar's count and
 // the screen follow it.
 func (a *app) setTrash(list []core.Recycled) {
-	if slices.EqualFunc(a.trash, list, func(x, y core.Recycled) bool { return x.File == y.File && x.Moved.Equal(y.Moved) }) {
+	if slices.EqualFunc(a.trash, list, func(x, y core.Recycled) bool { return x.Same(y) }) {
 		return
 	}
 	a.trash = list
@@ -79,6 +80,11 @@ func (a *app) restoreTrash(r core.Recycled, as string) {
 		return
 	}
 	to, err := core.Restore(a.dir, r.File, as)
+	if err != nil && to != "" { // put back, but its copy stayed in Trash: both exist
+		a.loadTrash()
+		a.notice = strings.ToUpper(err.Error()[:1]) + err.Error()[1:] + "."
+		return
+	}
 	if err != nil {
 		if strings.Contains(err.Error(), "exists") {
 			askAs(fmt.Sprintf("%s exists: restore it under another name.", core.PageFileFor(name, a.g.dateFmt)))
@@ -101,24 +107,32 @@ func (a *app) restoreTrash(r core.Recycled, as string) {
 	}
 }
 
-// purgeTrash deletes r for good, or with all every page in Trash.
-func (a *app) purgeTrash(r core.Recycled, all bool) {
+// purgeTrash deletes for good what the question showed: its one entry,
+// or every entry Trash listed when it asked, and only while each is still
+// the one shown. Newer entries, and one changed since, stay; the notice
+// says how many.
+func (a *app) purgeTrash(ask *trashAsk) {
 	a.trashAsk = nil
-	var files []string
-	if !all {
-		files = []string{r.File}
+	entries := []core.Recycled{ask.item}
+	if ask.kind == askEmpty {
+		entries = ask.items
 	}
-	gone, err := core.Purge(a.dir, files, all, false)
+	gone, left, err := core.PurgeEntries(a.dir, entries, false)
 	a.loadTrash()
 	switch {
 	case err != nil && len(gone) == 0:
 		a.notice = "Nothing deleted: " + err.Error()
 	case err != nil:
 		a.notice = fmt.Sprintf("Deleted %s for good, then stopped: %v", plural(len(gone), "page"), err)
-	case all:
+	case ask.kind == askEmpty:
 		a.notice = fmt.Sprintf("Emptied Trash: %s deleted for good.", plural(len(gone), "page"))
+		if n := len(a.trash); n > 0 {
+			a.notice += fmt.Sprintf(" %s %s left: deleted or changed after you confirmed.", plural(n, "page"), pick(n == 1, "was", "were"))
+		}
+	case len(left) > 0:
+		a.notice = fmt.Sprintf("Not deleted: %q in Trash is no longer the one shown (it changed or went). Look again.", ask.item.Page)
 	default:
-		a.notice = fmt.Sprintf("Deleted %q for good.", r.Page)
+		a.notice = fmt.Sprintf("Deleted %q for good.", ask.item.Page)
 	}
 }
 
@@ -137,7 +151,7 @@ func (a *app) trashView(c *ui.Context) {
 			tsTitle.on(ui.Text(c, "Trash")).TextColor(th.text)
 			tsCaption.on(ui.Text(c.Key("count"), plural(len(list), "page"))).TextColor(th.text3).Padding(0, 0, 4, 0).Grow(1)
 			if len(list) > 0 && a.button(c, "empty trash", "Empty Trash…", false).Label("Empty Trash").Clicked() {
-				a.trashAsk = &trashAsk{kind: askEmpty, count: len(list)}
+				a.trashAsk = &trashAsk{kind: askEmpty, count: len(list), items: slices.Clone(list)}
 				c.Invalidate()
 			}
 		})
@@ -202,7 +216,7 @@ func (a *app) trashKeys(c *ui.Context, list []core.Recycled, ask *trashAsk) {
 	if ask != nil {
 		switch {
 		case c.Shortcut(0, ui.KeyEnter):
-			a.purgeTrash(ask.item, ask.kind == askEmpty)
+			a.purgeTrash(ask)
 		case c.Shortcut(0, ui.KeyEscape):
 			a.trashAsk = nil
 		default:
@@ -246,7 +260,7 @@ func (a *app) trashAskBar(c *ui.Context, ask *trashAsk) {
 			}
 			tsUI.on(ui.Text(c, msg)).TextColor(th.text).Grow(1).Shrink(1).MinWidth(0)
 			if a.button(c, "confirm purge", yes, true).Clicked() {
-				a.purgeTrash(ask.item, ask.kind == askEmpty)
+				a.purgeTrash(ask)
 				c.Invalidate()
 			}
 			if a.button(c, "cancel purge", "Cancel", false).Clicked() {

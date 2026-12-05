@@ -193,3 +193,43 @@ func TestRenderTrash(t *testing.T) {
 		renderTo(t, h, "trash-empty"+sfx)
 	}
 }
+
+// A confirmation acts on what it showed (the reviewer's case): Empty
+// Trash asked about two pages, a third deleted before Enter stays and
+// the notice says so; a single delete whose entry was replaced at the
+// same name since refuses.
+func TestTrashConfirmationsActOnWhatTheyShowed(t *testing.T) {
+	h := trashHarness(t)
+	h.click("Empty Trash")
+	h.tt.Frame()
+	h.shown("Empty Trash? 2 pages: their files are removed from grove/.recycle and cannot be restored.")
+	g, _ := core.LoadGraph(h.a.dir)
+	if _, err := g.Trash("Gone"); err != nil {
+		t.Fatal(err)
+	}
+	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+	h.tt.Frame()
+	if trashCount(h) != 3 {
+		t.Fatalf("count %d", trashCount(h))
+	}
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	if len(h.a.trash) != 1 || h.a.trash[0].Page != "Gone" {
+		t.Fatalf("left %+v", h.a.trash)
+	}
+	if !strings.Contains(h.a.notice, "Emptied Trash: 2 pages deleted for good. 1 page was left: deleted or changed after you confirmed.") {
+		t.Fatalf("notice %q", h.a.notice)
+	}
+
+	h.key(0, ui.KeyBackspace) // asks about Gone
+	h.tt.Frame()
+	os.WriteFile(filepath.Join(h.a.dir, core.RecycleDir, "pages_Gone.md"), []byte("- another page, put here since\n"), 0o644)
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	if !strings.Contains(h.a.notice, `Not deleted: "Gone" in Trash is no longer the one shown`) {
+		t.Fatalf("notice %q", h.a.notice)
+	}
+	if _, err := os.Stat(filepath.Join(h.a.dir, core.RecycleDir, "pages_Gone.md")); err != nil {
+		t.Fatal("deleted the replaced entry")
+	}
+}
