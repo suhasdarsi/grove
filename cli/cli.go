@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"grove/core"
@@ -40,7 +41,7 @@ func Run(args []string, out io.Writer, in io.Reader) error {
 	if err != nil {
 		return err
 	}
-	if writes[cmd] && len(rest) > 0 && (cmd != "migrate-tags" || len(rest) == 3) {
+	if writes[cmd] && len(rest) > 0 && (cmd != "migrate-tags" || len(rest) == 3) && !(cmd == "tag-delete" && slices.Contains(rest, "--dry-run")) {
 		// An older graph's logseq/ housekeeping moves to grove/ before the
 		// first write; what can't move stays, said once on stderr.
 		if _, err := core.CarryLogseq(rest[0]); err != nil {
@@ -97,13 +98,15 @@ func Run(args []string, out io.Writer, in io.Reader) error {
 		return cmdMigrateTags(rest)
 	case "tag-icon":
 		return cmdTagIcon(rest)
+	case "tag-delete":
+		return cmdTagDelete(rest)
 	default:
 		return fmt.Errorf("unknown command %q", cmd)
 	}
 }
 
 // writes are the commands that change the graph's files.
-var writes = map[string]bool{"write": true, "append": true, "delete": true, "rename": true, "tag": true, "untag": true, "set": true, "migrate-tags": true, "tag-icon": true}
+var writes = map[string]bool{"write": true, "append": true, "delete": true, "rename": true, "tag": true, "untag": true, "set": true, "migrate-tags": true, "tag-icon": true, "tag-delete": true}
 
 // commandFlags are the flags each command takes; any other argument that
 // starts with "--" is refused, so a mistyped flag never runs the command
@@ -112,6 +115,7 @@ var writes = map[string]bool{"write": true, "append": true, "delete": true, "ren
 var commandFlags = map[string][]string{
 	"where":        {"--plain"},
 	"migrate-tags": {"--apply"},
+	"tag-delete":   {"--dry-run", "--remove-fields"},
 }
 
 func checkFlags(cmd string, args []string) ([]string, error) {

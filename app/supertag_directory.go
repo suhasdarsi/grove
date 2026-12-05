@@ -114,6 +114,10 @@ func (a *app) supertagsView(c *ui.Context) {
 					a.navigate(to)
 					a.openSupertagDefinition(to.p)
 				}
+				del := a.iconButton(c, "delete", "trash-2", "Delete #"+name, true).Tooltip("Delete tag").Focusable()
+				if del.Clicked() || del.Shortcut(0, ui.KeyEnter) {
+					a.askDeleteTag(name)
+				}
 			})
 		}).Grow(1)
 	})

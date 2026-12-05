@@ -34,6 +34,8 @@ Supertags (see below):
     grove migrate-tags $G > plan.json           # lists pages to move tags onto, writes nothing
     grove migrate-tags $G --apply plan.json     # converts exactly what plan.json lists
     grove tag-icon $G "Blog Post" book-open     # the tag's icon (a Reicon outline name), or none
+    grove tag-delete $G "Blog Post" --dry-run   # what deleting the tag would change; writes nothing
+    grove tag-delete $G "Blog Post"             # off every page and block, then its definition
 
 Everything prints JSON except `read` (Markdown) and `help`. Errors go to
 standard error with a non-zero exit status.
@@ -146,6 +148,12 @@ A supertag is a tag with fields. Classify with supertags, never with
 - If Grove is open with unsaved typing on the page you write, their typing
   wins and your version goes to `grove/bak`. Read the page back after
   writing to check.
+- `tag-delete` takes the tag off every page and block (its field lines
+  stay as text; `--remove-fields` removes the fields only it defined),
+  then deletes its definition: the tag's page goes to `grove/.recycle`
+  when that is all it holds. Run it with `--dry-run` first and show the
+  user the numbers. It stops at a file that changed since it was read
+  and lists what it did and did not change.
 - Delete or rename only when the user asks. `delete` keeps the file in
   `grove/.recycle`, from where it can be put back.
 - Say which pages you changed.

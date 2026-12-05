@@ -17,6 +17,12 @@ var taskMarkers = []string{"TODO", "DOING", "DONE", "LATER", "NOW", "WAITING", "
 func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 
 func ScanTags(s string, visit func(string)) {
+	ScanTagsAt(s, func(name string, _, _ int) { visit(name) })
+}
+
+// ScanTagsAt is ScanTags with where each tag is in s: the runes
+// [start, end) of its #tag or #[[name]].
+func ScanTagsAt(s string, visit func(name string, start, end int)) {
 	r := []rune(s)
 	i := 0
 	for _, m := range taskMarkers {
@@ -75,7 +81,7 @@ func runesFind(r []rune, from, to int, p string) int {
 }
 
 // scanTagRange is tokRange for tags only: r[from:to], one line.
-func scanTagRange(r []rune, from, to int, visit func(string)) {
+func scanTagRange(r []rune, from, to int, visit func(string, int, int)) {
 	i := from
 	for i < to {
 		switch {
@@ -119,7 +125,7 @@ func scanTagRange(r []rune, from, to int, visit func(string)) {
 		case runesAt(r, i, to, "#[["):
 			if j := runesFind(r, i+3, to, "]]"); j > i+3 {
 				if target := strings.TrimSpace(string(r[i+3 : j])); target != "" {
-					visit(target)
+					visit(target, i, j+2)
 				}
 				i = j + 2
 				continue
@@ -135,7 +141,7 @@ func scanTagRange(r []rune, from, to int, visit func(string)) {
 				j++
 			}
 			if j > i+1 {
-				visit(string(r[i+1 : j]))
+				visit(string(r[i+1:j]), i, j)
 				i = j
 				continue
 			}

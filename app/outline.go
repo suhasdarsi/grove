@@ -360,6 +360,7 @@ type app struct {
 	find             *findState
 	agentExe         func() (string, error) // the binary the grove command runs (agent.go)
 	deleteAsk        *pageState             // a page the sidebar's menu would delete, asked about first
+	tagDeleting      *tagDeleteAsk          // a tag about to be deleted, asked about first
 	tagPlan          *core.TagPlan          // Settings › Library: the page-tag conversion previewed, before it runs
 	tagResult        *core.TagResult        // and what Convert did with it
 	queryUnder       []*core.Block          // flatten's scratch: a query block's descendants

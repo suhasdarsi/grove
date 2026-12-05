@@ -411,3 +411,43 @@ func TestTagIconEditsTheBytesItChecks(t *testing.T) {
 		t.Fatalf("file %q", got)
 	}
 }
+
+// tag-delete takes the tag off its uses and deletes its definition;
+// --dry-run prints the same and writes nothing.
+func TestTagDeleteCommand(t *testing.T) {
+	files := map[string]string{
+		"pages/Blog Post.md": blogDef,
+		"pages/Ideas.md":     "- A post #[[Blog Post]] #idea\n\t- Status: Draft\n",
+		"pages/Essay.md":     "#[[Blog Post]]\nStatus: Done\n\n- body\n",
+	}
+	dir := graph(t, files)
+	dry := grove(t, "", "tag-delete", dir, "blog post", "--dry-run", "--remove-fields")
+	for rel, s := range files {
+		if file(t, dir, rel) != s {
+			t.Fatalf("the dry run wrote %s", rel)
+		}
+	}
+	out := grove(t, "", "tag-delete", dir, "#[[Blog Post]]", "--remove-fields")
+	var a, b map[string]any
+	json.Unmarshal([]byte(dry), &a)
+	json.Unmarshal([]byte(out), &b)
+	delete(a, "dry_run")
+	delete(b, "dry_run")
+	delete(a, "recycled")
+	delete(b, "recycled")
+	if a["pages"] != float64(1) || a["blocks"] != float64(1) || a["fields"] != float64(2) || a["definition"] != true {
+		t.Fatalf("dry %s", dry)
+	}
+	if ja, _ := json.Marshal(a); string(ja) != func() string { jb, _ := json.Marshal(b); return string(jb) }() {
+		t.Fatalf("dry %s\nreal %s", dry, out)
+	}
+	if got := file(t, dir, "pages/Ideas.md"); got != "- A post #idea\n" {
+		t.Fatalf("ideas %q", got)
+	}
+	if got := file(t, dir, "pages/Essay.md"); got != "\n- body\n" && got != "- body\n" {
+		t.Fatalf("essay %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pages", "Blog Post.md")); err == nil {
+		t.Fatal("the definition page is still there")
+	}
+}

@@ -124,6 +124,7 @@ func (a *app) view(c *ui.Context) {
 				a.findBar(c)
 			}
 			a.deleteBar(c)
+			a.tagDeleteBar(c)
 			if a.notice != "" {
 				n := ui.Row(c).Padding(8, 64).Background(th.hover).Children(func() {
 					tsUI.on(ui.Text(c, a.notice)).TextColor(th.text2).Grow(1)

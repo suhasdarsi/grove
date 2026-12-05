@@ -368,3 +368,36 @@ func pick[T any](c bool, a, b T) T {
 	}
 	return b
 }
+
+// cmdTagDelete deletes a tag: off every page and block that has it, then
+// its definition (the page to grove/.recycle when that is all it holds).
+// --remove-fields removes the fields only it defined from those notes
+// too; --dry-run prints the same result and writes nothing.
+func cmdTagDelete(args []string) error {
+	const usage = "tag-delete <graph> <tag> [--dry-run] [--remove-fields]"
+	var rest []string
+	dry, fields := false, false
+	for _, a := range args {
+		switch a {
+		case "--dry-run":
+			dry = true
+		case "--remove-fields":
+			fields = true
+		default:
+			rest = append(rest, a)
+		}
+	}
+	if len(rest) != 2 {
+		return fmt.Errorf("usage: grove %s (quote a tag with spaces)", usage)
+	}
+	tag, err := tagArg(rest[1])
+	if err != nil {
+		return err
+	}
+	res, err := core.DeleteTag(rest[0], tag, fields, dry, now())
+	if err != nil {
+		printJSON(res)
+		return err
+	}
+	return printJSON(res)
+}
