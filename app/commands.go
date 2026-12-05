@@ -140,6 +140,15 @@ func init() {
 		{id: "renamePage", name: "Rename page", group: "Page", menu: "File",
 			run:     func(a *app, c *ui.Context) { a.startRename() },
 			enabled: func(a *app) bool { return pageShown(a) && !a.shown.journal() }},
+		{id: "tagPage", name: "Add tag to page", group: "Page", menu: "File",
+			run: func(a *app, c *ui.Context) {
+				if a.zoom != nil {
+					a.zoom = nil
+					a.version++
+				}
+				a.startPageTag(c, a.shown)
+			},
+			enabled: pageShown},
 		{id: "favorite", name: "Favorite", group: "Page", menu: "File",
 			run:     func(a *app, c *ui.Context) { a.toggleFavorite(a.shown.name) },
 			enabled: pageShown, checked: func(a *app) bool { return pageShown(a) && a.isFavorite(a.shown.name) }},

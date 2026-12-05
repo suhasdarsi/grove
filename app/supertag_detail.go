@@ -8,12 +8,16 @@ import (
 	"grove/core"
 )
 
+// taggedBlock is a block that has a tag, or a page that has it (b is the
+// page's header block, b.Pre).
 type taggedBlock struct {
 	p *pageState
 	b *core.Block
 }
 
-// The template is data for future instances, even if a default contains a tag.
+// walkTagged visits each tag of each block, and of the page (its header
+// block). The template is data for future instances, even if a default
+// contains a tag.
 func walkTagged(blocks []*core.Block, visit func(*core.Block, string)) {
 	walkTaggedWith(blocks, supertagNames, visit)
 }
@@ -26,7 +30,16 @@ func walkTaggedWith(blocks []*core.Block, names func(string, func(string)), visi
 	var cur *core.Block
 	each := func(name string) { visit(cur, name) } // one closure, not one a block
 	for _, b := range blocks {
-		if b.Pre || property(b, "supertag-template") == "true" {
+		if b.Pre { // the page's own tags: its header's tag line
+			if first := firstLine(b.Content); strings.HasPrefix(first, "#") {
+				if _, ok := core.TagLine(first); ok {
+					cur = b
+					names(first, each)
+				}
+			}
+			continue
+		}
+		if property(b, "supertag-template") == "true" {
 			continue
 		}
 		cur = b

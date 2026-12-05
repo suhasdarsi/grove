@@ -244,16 +244,16 @@ func TestCloseSidebarKeepsAnActivePropertyEdit(t *testing.T) {
 	_, value := h.both("draft")
 	h.tt.ClickAt(value.X+4, value.Y+value.H/2)
 	h.tt.Frame()
-	if !h.tt.Focused("property") {
+	if !h.tt.Focused("status") {
 		t.Fatal("the sidebar property is not being edited")
 	}
 	h.tt.Key(ui.Cmd, ui.KeyA)
-	h.tt.Type("status:: done")
+	h.tt.Type("done")
 	if err := h.tt.Click("Close sidebar"); err != nil {
 		t.Fatal(err)
 	}
 	h.tt.Frame()
-	if h.a.propEdit >= 0 || len(h.a.pane) != 0 || !h.tt.HasText("done") {
+	if h.a.supertagEdit != nil || len(h.a.pane) != 0 || !h.tt.HasText("done") {
 		t.Fatal("the property should be saved and visible in the main note")
 	}
 	h.wantFileOf("pages/p.md", strings.Replace(specPage, "status:: draft", "status:: done", 1))

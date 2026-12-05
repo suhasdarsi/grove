@@ -34,27 +34,16 @@ func templateBlock(p *pageState) *core.Block {
 	return nil
 }
 
+// supertagFields are the fields the tag defines, with their defaults
+// (core.TemplateFields).
 func (a *app) supertagFields(name string) []supertagField {
+	var doc *core.Document
+	if p := a.g.find(name); p != nil {
+		doc = p.doc
+	}
 	var fields []supertagField
-	add := func(f supertagField) {
-		for _, old := range fields {
-			if strings.EqualFold(old.name, f.name) {
-				return
-			}
-		}
-		fields = append(fields, f)
-	}
-	if template := templateBlock(a.g.find(name)); template != nil {
-		for _, row := range template.Children {
-			if field, ok := readSupertagField(firstLine(row.Content)); ok {
-				add(field)
-			}
-		}
-	}
-	if strings.EqualFold(name, actionSupertag) {
-		for _, name := range []string{"Due", "Captured", "Source"} {
-			add(supertagField{name: name})
-		}
+	for _, f := range core.TemplateFields(name, doc) {
+		fields = append(fields, supertagField{name: f.Name, value: f.Value})
 	}
 	return fields
 }

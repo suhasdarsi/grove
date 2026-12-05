@@ -382,7 +382,7 @@ func crumbInk(t *testing.T, h *harness, s string) {
 }
 
 // moreItems are the rows in a regular page's More menu.
-var moreItems = []string{"Configure supertag", "Add to favorites", "Rename", "Copy page as Markdown", "Open in sidebar", "Delete page", "Keyboard shortcuts", "Settings"}
+var moreItems = []string{"Add tag to page", "Configure supertag", "Add to favorites", "Rename", "Copy page as Markdown", "Open in sidebar", "Delete page", "Keyboard shortcuts", "Settings"}
 
 // more opens the "more" menu and clicks item.
 func (h *harness) more(item string) {

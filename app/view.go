@@ -240,35 +240,6 @@ func (a *app) header(c *ui.Context) {
 	})
 }
 
-// pageProps is the shown page's properties and the text before its
-// first block, under its title.
-func (a *app) pageProps(c *ui.Context) {
-	th := a.th
-	{
-		pre := a.shown.doc.Pre()
-		if pre == nil {
-			return
-		}
-		if len(pre.Properties) > 0 {
-			props := ui.Column(c).Padding(8, 0).Gap(2)
-			if look.propTable {
-				props.Margin(8, 0, 4, 0).Padding(10, 0).Gap(6).Draw(func(p *ui.Painter, rc ui.Rect) {
-					p.Fill(ui.Rect{X: rc.X, Y: rc.Y, W: rc.W, H: 1}, th.divider, 0)
-					p.Fill(ui.Rect{X: rc.X, Y: rc.Y + rc.H - 1, W: rc.W, H: 1}, th.divider, 0)
-				})
-			}
-			props.Children(func() {
-				for i, kv := range pre.Properties {
-					a.propRow(c.Key(i), a.shown, pre, i, kv, false)
-				}
-			})
-		}
-		if strings.TrimSpace(pre.Content) != "" {
-			tsUI.on(ui.Text(c, pre.Content)).TextColor(th.text2).Padding(8, 0, 0, 0)
-		}
-	}
-}
-
 // breadcrumb names the page and the blocks above the zoomed one, then the
 // zoomed block in text color, in the header row; each goes back to it
 // (Cmd+, goes back one), and a link in a crumb opens its page.

@@ -405,6 +405,9 @@ func (a *app) pageMenu(c *ui.Context, m *ui.Menu, name string) {
 	if m.Item("Rename…").Disabled(journal).Chosen() && !journal && open() {
 		a.startRename()
 	}
+	if m.Item("Add tag…").Chosen() && open() {
+		a.startPageTag(c, p)
+	}
 	if m.Item("Copy page as Markdown").Disabled(p == nil).Chosen() && p != nil {
 		a.flushEditing()
 		c.WriteClipboard(string(core.Serialize(p.doc)))

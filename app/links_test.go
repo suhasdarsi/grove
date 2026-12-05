@@ -328,8 +328,8 @@ func TestClickingPutsTheCaretWhereClicked(t *testing.T) {
 }
 
 // A page property at rest has no "::" and no brackets; clicking its text
-// edits the raw line, and Enter writes it through core.
-func TestAPropertyEditsAsItsRawLine(t *testing.T) {
+// edits its value, and Enter writes it through core.
+func TestAPagePropertyEditsAsAField(t *testing.T) {
 	h := links(t, "type:: [[Project]] work\n\n- body\n", map[string]string{"pages/Project.md": "- projects\n"})
 	if h.tt.HasText("type::") || h.tt.HasText("[[Project]]") {
 		t.Fatalf("raw text at rest: %q", h.tt.Texts())
@@ -337,11 +337,11 @@ func TestAPropertyEditsAsItsRawLine(t *testing.T) {
 	x, y := h.atRuns(propRuns("[[Project]] work", h.a.th, nil), "work", 13, 1.3)
 	h.tt.ClickAt(x, y)
 	h.tt.Frame()
-	if !h.tt.Focused("property") || h.a.propText != "type:: [[Project]] work" {
-		t.Fatalf("not editing the raw line: %q", h.a.propText)
+	if !h.tt.Focused("type") || h.a.supertagEdit == nil || h.a.supertagEdit.text != "[[Project]] work" {
+		t.Fatalf("not editing the value: %+v", h.a.supertagEdit)
 	}
 	h.tt.Key(ui.Cmd, ui.KeyA)
-	h.tt.Type("type:: [[Area]]")
+	h.tt.Type("[[Area]]")
 	h.tt.Key(0, ui.KeyEnter)
 	h.tt.Frame()
 	h.tt.Frame()

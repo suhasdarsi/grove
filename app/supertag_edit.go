@@ -9,10 +9,11 @@ import (
 )
 
 type supertagCell struct {
-	p     *pageState
-	b     *core.Block // nil when adding a field to the definition
-	field string
-	in    *sheet // nil in tag results
+	p      *pageState
+	b      *core.Block // nil when adding a field to the definition
+	field  string
+	in     *sheet // nil in tag results; the definition's or the page's sheet
+	addTag bool   // the input for a new tag on page p
 }
 
 type supertagEdit struct {
@@ -36,6 +37,10 @@ func findSupertagField(b *core.Block, name string) (*core.Block, string) {
 }
 
 func valueOfSupertagField(b *core.Block, name string) string {
+	if b.Pre {
+		v, _ := core.PreField(b, name)
+		return v
+	}
 	if child, value := findSupertagField(b, name); child != nil {
 		return value
 	}
@@ -165,11 +170,15 @@ func (a *app) finishSupertagEdit(save bool) {
 		return
 	}
 	defer a.use(&a.note)()
+	if edit.addTag {
+		a.addPageTag(edit.p, value)
+		return
+	}
 	if edit.field == "" {
 		a.addSupertagField(edit.p, value)
 		return
 	}
-	if edit.in != nil {
+	if edit.in != nil && (edit.b == nil || !edit.b.Pre) {
 		template := templateBlock(edit.p)
 		if template != edit.b || template != nil && valueOfSupertagField(template, edit.field) != edit.before {
 			a.notice = "This default changed while you were editing it."
@@ -198,6 +207,10 @@ func (a *app) finishSupertagEdit(save bool) {
 }
 
 func setSupertagField(doc *core.Document, b *core.Block, name, value string) error {
+	if b.Pre {
+		core.SetPageField(doc, name, value)
+		return nil
+	}
 	if child, _ := findSupertagField(b, name); child != nil {
 		line, tail, multiline := strings.Cut(child.Content, "\n")
 		label, _, _ := strings.Cut(line, ":")

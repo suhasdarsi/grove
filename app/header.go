@@ -160,6 +160,12 @@ func (a *app) menuView(c *ui.Context) {
 		p := a.shown
 		page := !a.supertagDirectory && !a.supertagDetail && !a.journal && p != nil
 		m.Children(func() {
+			if a.menuRow(c, "tag page", "plus", "Add tag to page", page).Clicked() && page {
+				closeMenu()
+				a.zoom = nil
+				a.version++
+				a.startPageTag(c, p)
+			}
 			if page && !p.journal() && a.menuRow(c, "supertag", "hashtag", "Configure supertag", true).Clicked() {
 				closeMenu()
 				a.openSupertagDefinition(p)
