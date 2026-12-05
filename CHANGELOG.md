@@ -4,10 +4,23 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## [0.15.0] - 2026-12-05
 
 ### Added
 
+- The left sidebar lists tags in place of pages: a Notes section with All
+  pages and Untagged (each opens a list of pages in the main pane), then
+  every tag with its icon and how many pages and blocks have it. The Tags
+  heading opens the Supertags list.
+- A tag's view has a List / Cards switch. A card shows the title, up to
+  three lines of the note, up to six of the tag's fields that have values
+  (then "+N"), and the page for a block. Cards follow the view's sort and
+  group and are read-only: a click opens the note.
+- A tag can have an icon from the Reicon outline set, chosen in a
+  searchable picker (right-click a tag, or click the icon by its title).
+  It is one hidden line, `supertag-icon:: <name>`, on the tag's page, and
+  one undo step. `grove tags` lists it and `grove tag-icon <tag>
+  <icon|none>` sets it.
 - Supertag fields can have a type: text (the default), choice, date,
   number or checkbox, declared under the field's line in the tag's
   definition (`- type: choice`, `- options: Draft, In review, Published`).
@@ -32,6 +45,10 @@ All notable changes to Grove are recorded here. The format follows
 
 ### Changed
 
+- The Supertags entry and the page list are gone from the sidebar; pages
+  are under All pages, and the Supertags list is behind the Tags heading.
+- In a tag's table and in query results, a date shows as its day in the
+  journal format and links show without brackets.
 - Grove keeps its housekeeping in the graph's `grove/` folder, not
   `logseq/`: backups in `grove/bak`, deleted pages in `grove/.recycle`,
   and the journal title format and favorites in `grove/config.json`. A

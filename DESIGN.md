@@ -450,6 +450,37 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
   tag is not repeated as a chip on every row. The tag's other fields sit in
   columns under one heading row; a long title wraps inside its own column
   and never runs under the next.
+- **Result tables** (the tag's table and query results): a column heading
+  sorts on click (ascending, descending, none) and shows an arrow; a Group
+  control makes one section per value with its count, "No <field>" last. A
+  date cell shows the day in the graph's journal format in `link`, never
+  cut off; links in cells show without `[[ ]]`. Raw text only while
+  editing. A value that does not fit its field's type carries a small ring
+  with a tooltip saying what the field takes.
+- **Typed field editors**: a choice lists its options under the input
+  (arrows, type to filter, Enter); a date opens the calendar; a checkbox
+  toggles on click or Space; a number refuses anything else with a notice.
+- **Sidebar** (2026-12-05, replaces the page list): Journals, Favorites, a
+  **Notes** heading with All pages and Untagged (each opens a page list in
+  the main pane: title, tags, last changed; journals left out), then a
+  **Tags** heading, itself the way into the Supertags list, over a flat
+  list of every tag: icon (or `#`), name, count. Rows open on click, Enter
+  or Space; right-click gives Open, Configure supertag, Change icon… and
+  the page actions.
+- **Cards**: a tag's view has a List / Cards switch beside Group, and in
+  Cards a Sort menu. Minimum card width 220, gap 12, padding 12, radius 8,
+  a 1px `divider` border; every card in a row is as tall as the row's
+  tallest. Icon and title (2 lines at most), up to 3 lines of body in
+  `text/secondary` with links unbracketed, then up to 6 fields that have
+  values (a choice as a chip, a date in the journal format, a checkbox as
+  a box) and a quiet "+N", then the page name for a block. Read-only: a
+  click opens the note. No hover animation. Switching List and Cards keeps
+  the same first result in view. Controls wrap under the title when the
+  pane is narrow; a long field name in Sort or Group is cut at 180.
+- **Icon picker**: a search box, a "No icon" row, 8 columns of 44px cells
+  with 22px icons, the chosen one on `selection`; arrows, Enter, Esc.
+  Enter with no match does nothing. Icons are 16px in rows, chips and
+  cards, 24px by titles, in the text colour. No icons on inline `#tags`.
 - **References**: after the outline, under a 12px uppercase `text/secondary`
   label ("3 linked references") and a full-width `divider @ 40%` line. Each
   shows the source page's name in `link`, then the referring block in small

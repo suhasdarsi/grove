@@ -44,6 +44,15 @@ A graph is a folder a person can also open in Logseq, and the reverse:
 - **Supertags** (added 2026-12-05, owner request; the one way to classify).
   A supertag is a tag whose page holds a block marked
   `supertag-template:: true`, with one `Name: default` child per field.
+  A field has a type, declared by child lines under its line:
+  `- type: text|choice|date|number|checkbox` (none, or an unknown one, is
+  text) and for a choice `- options: A, B, C` (comma separated, so an
+  option holds no comma). Declaring a type rewrites no note. A choice is
+  read without regard to case and written as its option is spelled; a
+  checkbox is `Yes` or `No` (`true`/`false` read too); a date is a day
+  however written (`2026-12-05` or a link to that day's journal). A value
+  that does not fit is kept and shown as written, marked, never changed
+  on its own.
   A page carries its tags in its header, before the first bullet: a first
   line of only tags (`#[[Blog Post]] #idea`), then one `Name: value` line
   per field, then a blank line. A block carries a tag in its text and its
@@ -105,17 +114,18 @@ the operation runs. Offsets count Unicode code points.
 | `grove unlinked <graph> <page>` | the same, for blocks that name the page in plain text |
 | `grove resolve <graph> <uuid>` | `{"page","path","content"}` |
 | `grove search <graph> <query>` | `{"pages":[name],"blocks":[{"page","path","content"}]}` |
-| `grove rename <graph> <old> <new>` | `{"page","renamed_to","backups":[path]}`; renames the file and rewrites every reference, in place, keeping a `logseq/bak/…` copy of every file it rewrote |
+| `grove rename <graph> <old> <new>` | `{"page","renamed_to","backups":[path]}`; renames the file and rewrites every reference, in place, keeping a `grove/bak/…` copy of every file it rewrote |
 | `grove where [--plain]` | `{"graph":"/path/to/graph"}`; with `--plain`, the path alone. The graph is `GROVE_GRAPH`, else `"graph"` in the user's `Grove/settings.json`, else `~/Documents/Grove` |
 | `grove read <graph> <page>` | the page file's bytes as they are (not JSON); an error if the page has no file |
-| `grove write <graph> <page> [<file>\|-]` | `{"page","file","created"?,"backup"?}`; replaces the page with the file's bytes or standard input's, creating it if new. `backup` is the `logseq/bak/…` copy of the version replaced, present only when the content changed; identical content writes nothing; if the backup fails nothing is written |
+| `grove write <graph> <page> [<file>\|-]` | `{"page","file","created"?,"backup"?}`; replaces the page with the file's bytes or standard input's, creating it if new. `backup` is the `grove/bak/…` copy of the version replaced, present only when the content changed; identical content writes nothing; if the backup fails nothing is written |
 | `grove append <graph> <page> <text…>` | `{"page","file","created"?}`; adds one top-level block at the end, creating the page if new. No other byte of the file changes, except that it ends with a newline |
-| `grove delete <graph> <page>` | `{"page","moved_to"}`; the file moves to `logseq/.recycle/` |
-| `grove tags <graph>` | `[{"name","fields":[{"name","value"}],"pages","blocks"}]`: every tag, its fields with their defaults, and how many pages and blocks have it |
-| `grove tagged <graph> <tag> [Field=value…]` | `[{"page","file","kind":"page"\|"block","text"?,"path"?,"fields":{name:value}}]`: what has the tag, narrowed by the filters; a filter matches only a field the tag defines |
+| `grove delete <graph> <page>` | `{"page","moved_to"}`; the file moves to `grove/.recycle/` |
+| `grove tags <graph>` | `[{"name","fields":[{"name","value","type","options"?}],"pages","blocks","icon"?}]`: every tag, its fields with their defaults, types and options, and how many pages and blocks have it |
+| `grove tagged <graph> <tag> [Field=value…]` | `[{"page","file","kind":"page"\|"block","text"?,"path"?,"fields":{name:value}}]`: what has the tag, narrowed by the filters; a filter matches only a field the tag defines, by value for its type (a choice whatever its case) |
 | `grove tag <graph> <page> <tag>` | `{"page","file","created"?,"backup"?,"became_fields"?}`; adds the tag to the page's header with the tag's fields. `became_fields` lists header lines that were text and are now the tag's fields |
 | `grove untag <graph> <page> <tag>` | `{"page","file","backup"?}`; an error if the page does not have the tag |
-| `grove set <graph> <page> <field> <value>` | `{"page","file","backup"?}`; sets a field a tag of the page defines, or an older property the page has; refuses any other name and bookkeeping |
+| `grove set <graph> <page> <field> <value>` | `{"page","file","backup"?}`; sets a field a tag of the page defines, or an older property the page has; refuses any other name, bookkeeping, and a value that does not fit the field's type, saying what it takes |
+| `grove tag-icon <graph> <tag> <icon\|none>` | `{"page","file","backup"?,"icon"}`; sets or clears the tag's icon, changing only its line. Refuses a name not in the bundled set, and a file another page owns; `none` on a tag with no page writes nothing. A tag named `today` or a date is the tag's page, not a journal |
 | `grove migrate-tags <graph>` | the plan, nothing written: `{"convert":[{"page","file","sha256","removed_block","tags","fields"}],"leave_alone":[{"page","file","block"?,"reason"}]}` |
 | `grove migrate-tags <graph> --apply <plan.json\|->` | `{"applied":true,"converted":[…+"backup"],"skipped":[{…,"reason"}],"failed":[{"page","file","error","backup"?}],"untouched":[…]}`, and a non-zero status if a page failed |
 | `grove help` | the agent guide as Markdown (not JSON) |
@@ -125,12 +135,37 @@ A `<page>` of `today` or `YYYY-MM-DD` names that day's journal. Any other
 name resolves, without regard to case, to an existing page, or for a new
 page to `pages/<name>.md` encoded as the app encodes it; a name can never
 reach outside the graph. When Grove has the page open with unsaved typing,
-the typing wins and the command's text is kept in `logseq/bak`.
+the typing wins and the command's text is kept in `grove/bak`.
+
+Grove's own files live in `<graph>/grove/` (added 2026-12-05, owner request;
+no `logseq/` folder is made): `grove/bak/`, `grove/.recycle/` and
+`grove/config.json` (`journalTitleFormat`, `favorites`; unknown keys kept).
+An older graph's `logseq/bak` and `logseq/.recycle` move there once, never
+replacing a file (a clash moves in as `name.1.md`), and the format and
+favorites in `logseq/config.edn` are copied once (`carriedFromLogseq`).
+Other files in `logseq/` are left; it is removed only when empty and not a
+link.
+
+A live query is `#tag | Field = value…`, then optionally `| sort Field
+[asc|desc]` and `| group Field`. Sorting follows the field's type (choices
+in option order; values that do not fit after those that do; empty last).
+Changing a query's sort or group rewrites only that block's text; the tag's
+own results table keeps its view in Grove's settings (`tagViews`), never in
+the notes.
+
+A tag's icon (added 2026-12-05, owner request) is one hidden line on the
+tag page's definition, `supertag-icon:: <name>`, a name from the bundled
+Reicon outline set (`reicon/`, MIT). It and `supertag-template::` are never
+shown as fields or text and their values are never read as tags or links;
+every other property's value is. Setting or clearing it changes only that
+line (all duplicates on clear, one left on set), and makes a minimal tag
+page when there is none. In the app it is an ordinary edit of that page:
+one undo step, saved by the page's writer. An unknown name shows `#`.
 
 Rules for the commands that write (`write`, `append`, `rename`, `tag`,
 `untag`, `set`, `migrate-tags --apply`):
 
-- The page as it was is kept in `logseq/bak/<file without .md>/<time>.md`
+- The page as it was is kept in `grove/bak/<file without .md>/<time>.md`
   first; if that copy cannot be made, nothing is written. Unchanged content
   writes nothing and makes no copy.
 - A file is replaced only if it still holds the bytes the command read.
