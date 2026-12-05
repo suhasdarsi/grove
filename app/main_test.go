@@ -950,7 +950,7 @@ func TestRestSpansStyleEveryInlineKind(t *testing.T) {
 		got[s.Text] = s
 		texts = append(texts, s.Text)
 	}
-	if j := strings.Join(texts, ""); j != "a b i c s h [[L]] #t #two words ref text" {
+	if j := strings.Join(texts, ""); j != "a b i c s h [[L]] #t #two\u00a0words ref text" {
 		t.Fatalf("runs %q", texts)
 	}
 	switch {
@@ -966,7 +966,7 @@ func TestRestSpansStyleEveryInlineKind(t *testing.T) {
 		t.Errorf("highlight %+v", got["h"])
 	case got["L"].Color != th.link || got["L"].Weight != 0 || got["[["].Color != th.text3:
 		t.Errorf("link %+v %+v", got["L"], got["[["])
-	case got["#t"].Color != th.tag || got["#two words"].Color != th.tag:
+	case got["#t"].Color != th.tag || got["#two\u00a0words"].Color != th.tag:
 		t.Errorf("tags %+v %+v", got["#t"], got["two words"])
 	case !got["ref text"].Italic || got["ref text"].Color != th.text2 || got["ref text"].Background != th.hover:
 		t.Errorf("block ref %+v", got["ref text"])

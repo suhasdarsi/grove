@@ -116,7 +116,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			head = ui.Row(c.Key("tagged block headings")).Clip().Grow(1).MinWidth(0)
 			head.Children(func() {
 				ui.Row(c).MinWidth(minWidth).Grow(1).Gap(columnGap).Padding(7, tablePad).Children(func() {
-					heading("Tagged block", blockWidth, blockGrow, 0)
+					heading("Title", blockWidth, blockGrow, 0)
 					for _, field := range fields {
 						heading(field.name, fieldWidth, fieldGrow, supertagCellPad)
 					}
@@ -143,7 +143,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 		list.Rows(func(rowUI ui.ListRow) {
 			c, i := rowUI.Context, rowUI.Index
 			if len(rows) == 0 {
-				tsUI.on(ui.Text(c, "No tagged blocks")).TextColor(th.text2).Height(rowHeight).PaddingX(tablePad)
+				tsUI.on(ui.Text(c, "Nothing has this tag yet")).TextColor(th.text2).Height(rowHeight).PaddingX(tablePad)
 				return
 			}
 			entry := rows[i]
@@ -153,16 +153,31 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			}
 			r.Children(func() {
 				ui.Row(c).Width(blockWidth).Grow(blockGrow).Shrink(0).AlignItems(ui.Center).Gap(4).Children(func() {
+					open := func() {
+						a.finishSupertagEdit(true)
+						if entry.b.Pre {
+							a.goTo = &place{p: entry.p}
+						} else {
+							a.goTo = &place{p: entry.p, zoom: entry.p.doc.PathOf(entry.b)}
+						}
+						c.Invalidate()
+					}
+					if entry.b.Pre { // a tagged page: its title, a link to it
+						t := tsUI.on(ui.Text(c.Key("source"), entry.p.name)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
+							TextColor(th.link).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Tooltip("Open page")
+						if t.Clicked() || t.Shortcut(0, ui.KeyEnter) {
+							open()
+						}
+						return
+					}
 					if m := marker(entry.b.Content); m != "" {
 						a.checkbox(c, row{p: entry.p, b: entry.b, projected: true}, m, 22)
 					}
-					runs := restRuns(firstLine(entry.b.Content), th, a.g.resolve, a.g.supertagName)
+					runs := queryRuns(firstLine(entry.b.Content), name, th, a.g.resolve, a.g.supertagName)
 					title := tsUI.on(ui.RichText(c.Key("source"), spansOf(runs)...)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
 						Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Tooltip("Open original block")
 					if title.Clicked() || title.Shortcut(0, ui.KeyEnter) {
-						a.finishSupertagEdit(true)
-						a.goTo = &place{p: entry.p, zoom: entry.p.doc.PathOf(entry.b)}
-						c.Invalidate()
+						open()
 					}
 				})
 				for _, field := range fields {
@@ -171,7 +186,12 @@ func (a *app) supertagDetailView(c *ui.Context) {
 						a.supertagValue(c, supertagCell{p: entry.p, b: entry.b, field: field.name}, value, "Edit "+field.name)
 					})
 				}
-				tsCaption.on(ui.Text(c, entry.p.name)).SingleLine().TextColor(th.text2).Width(pageWidth).Grow(pageGrow).Shrink(0)
+				// The page, where it says more than the title does.
+				pageName := entry.p.name
+				if entry.b.Pre || strings.EqualFold(strings.TrimSpace(plainRuns(queryRuns(firstLine(entry.b.Content), name, th, a.g.resolve, a.g.supertagName))), pageName) {
+					pageName = ""
+				}
+				tsCaption.on(ui.Text(c.Key("page"), pageName)).SingleLine().TextColor(th.text2).Width(pageWidth).Grow(pageGrow).Shrink(0)
 			})
 		})
 		head.ScrollWith(list)

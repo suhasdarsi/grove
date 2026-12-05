@@ -17,7 +17,7 @@ func TestSupertagQueryOutlineUsesLiveOriginals(t *testing.T) {
 	a := h.a
 	h.tt.SetSize(1190, 960)
 	h.tt.Frame()
-	h.shown("Ship the release #projects", "Read an essay #Reading list", "Use #tag | Field = value")
+	h.shown("Ship the release", "Read an essay", "Use #tag | Field = value")
 	h.notShown("Archive the brief", "Read a novel")
 	if rows := a.g.taggedBlocks("projects"); len(rows) != 3 {
 		t.Fatalf("queries were indexed or the prose was lost: %+v", rows)
@@ -26,8 +26,8 @@ func TestSupertagQueryOutlineUsesLiveOriginals(t *testing.T) {
 	branch := queryPage.doc.Blocks[0]
 	a.toggleLater(queryPage, branch, a.now, true)
 	h.tt.Advance(time.Second)
-	h.notShown("Ship the release #projects")
-	h.shown("Read an essay #Reading list")
+	h.notShown("Ship the release")
+	h.shown("Read an essay")
 	a.toggleLater(queryPage, branch, a.now, true)
 	h.tt.Frame()
 	h.tabTo("Open original in Work")
@@ -44,8 +44,8 @@ func TestSupertagQueryOutlineUsesLiveOriginals(t *testing.T) {
 	h.tt.Frame()
 	a.goBack()
 	h.tt.Frame()
-	h.notShown("Ship the release #projects")
-	h.shown("Read an essay #Reading list")
+	h.notShown("Ship the release")
+	h.shown("Read an essay")
 	if len(branch.Children) != 0 {
 		t.Fatal("query materialized results in Markdown")
 	}

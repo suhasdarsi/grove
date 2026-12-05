@@ -75,15 +75,138 @@ func (a *app) queryResultItem(query *core.Block, entry taggedBlock, depth int) i
 	}}
 }
 
-// supertagQueryProjection draws a live query's result as its block, with
-// its page after it; the page opens the original.
-func (a *app) supertagQueryProjection(c *ui.Context, r row) {
-	a.outlineRowView(c.Key("item"), r, false, func() {
-		source := tsCaption.on(ui.Text(c.Key("source"), r.p.name)).SingleLine().Shrink(1).MinWidth(0).
-			TextColor(a.th.link).Label("Open original in " + r.p.name).Role(ui.RoleButton).Focusable().
-			Tooltip("Open original in " + r.p.name).Cursor(ui.CursorPointer)
-		if source.Clicked() || source.Shortcut(0, ui.KeyEnter) {
-			a.openOutlineSource(c, r)
+// queryColW is a field column's width in query results, and queryTitleMin
+// the narrowest the title column gets before a field column gives way.
+const (
+	queryColW     = 128
+	queryTitleMin = 220
+)
+
+// queryColumns are the fields a query's results show as columns: the
+// tag's fields but the queried one, as many as fit beside the title.
+func (a *app) queryColumns(q supertagQuery, depth int) []string {
+	var cols []string
+	for _, f := range a.supertagFields(q.tag) {
+		if !strings.EqualFold(f.name, q.field) {
+			cols = append(cols, f.name)
+		}
+	}
+	fit := int((a.textWidth(depth) - queryTitleMin) / queryColW)
+	return cols[:max(0, min(len(cols), fit))]
+}
+
+// queryInset is where a result's text starts: under the query's text.
+func (a *app) queryInset(depth int) float32 {
+	return a.gut + float32(24*depth) + bulletW + bulletGap
+}
+
+// queryHeadView names a query's field columns, once, above its results.
+func (a *app) queryHeadView(c *ui.Context, it item) {
+	q, _ := parseSupertagQuery(it.query.Content)
+	cols := a.queryColumns(q, it.projection.depth)
+	if len(cols) == 0 {
+		return
+	}
+	th := a.th
+	ui.Row(c.Key("query head")).Padding(2, a.gut, 2, a.queryInset(it.projection.depth)).Gap(0).Children(func() {
+		ui.Box(c).Grow(1)
+		for _, name := range cols {
+			ui.Row(c.Key(name)).Width(queryColW).Shrink(0).PaddingX(supertagCellPad).Children(func() {
+				tsCaption.on(ui.Text(c, name)).TextColor(th.text3).SingleLine().Shrink(1).MinWidth(0)
+			})
 		}
 	})
+}
+
+// supertagQueryProjection draws one result of a live query, once: a
+// tagged page as its title, a link to it; a tagged block as its text,
+// without the queried tag, and its page under it when that says more.
+// The tag's other fields follow in columns, each editable in place.
+func (a *app) supertagQueryProjection(c *ui.Context, it item) {
+	th := a.th
+	r := it.projection
+	q, _ := parseSupertagQuery(it.query.Content)
+	cols := a.queryColumns(q, r.depth)
+	fs, lh := r.font()
+	page := r.b.Pre
+	title := r.p.name
+	var runs []run
+	if !page {
+		runs = queryRuns(firstLine(r.b.Content), q.tag, th, a.g.resolve, a.g.supertagName)
+		title = strings.TrimSpace(plainRuns(runs))
+	}
+	line := ui.Row(c.Key("result")).AlignItems(ui.Start).Padding(0, a.gut, rowGap, a.gut+float32(24*r.depth))
+	hovered := line.Hovered()
+	line.Children(func() {
+		ui.Box(c.Key("bullet")).Size(bulletW, lh).Shrink(0).Draw(func(p *ui.Painter, rc ui.Rect) {
+			d := look.bulletD
+			cx, cy := rc.X+bulletW/2, rc.Y+lh/2
+			p.Fill(ui.Rect{X: cx - d/2, Y: cy - d/2, W: d, H: d}, pick(hovered, th.text2, th.bullet), d/2)
+		})
+		ui.Box(c).Width(bulletGap).Shrink(0)
+		label := pick(page, "Open "+r.p.name, "Open original in "+r.p.name)
+		col := ui.Column(c.Key("title")).Grow(1).Shrink(1).MinWidth(0).Gap(1).Label(label).Role(ui.RoleButton).Focusable()
+		if col.Shortcut(0, ui.KeyEnter) {
+			if page {
+				a.goTo = &place{p: r.p}
+				c.Invalidate()
+			} else {
+				a.openOutlineSource(c, r)
+			}
+		}
+		col.Children(func() {
+			if page {
+				t := ui.Text(c.Key("page"), title).Font(textFace).FontSize(fs).LineHeight(lh / fs).
+					TextColor(pick(hovered, th.linkHover, th.link)).MinWidth(0).Cursor(ui.CursorPointer)
+				if t.Clicked() {
+					a.goTo = &place{p: r.p}
+					c.Invalidate()
+				}
+				return
+			}
+			t, _, clicked := a.linkText(c, "text", occurrence(r.b, true), runs, textFace, fs, lh/fs)
+			t.MinWidth(0).Cursor(ui.CursorPointer)
+			if clicked {
+				a.openOutlineSource(c, r)
+			}
+			if r.p.journal() || !strings.EqualFold(title, r.p.name) {
+				src := tsCaption.on(ui.Text(c.Key("source"), r.p.name)).TextColor(th.text3).SingleLine().
+					Shrink(1).MinWidth(0).Cursor(ui.CursorPointer)
+				if src.Clicked() {
+					a.openOutlineSource(c, r)
+				}
+			}
+		})
+		for _, name := range cols {
+			ui.Row(c.Key("col " + name)).Width(queryColW).Shrink(0).MinHeight(lh).AlignItems(ui.Center).Children(func() {
+				a.supertagValue(c, supertagCell{p: r.p, b: r.b, field: name}, valueOfSupertagField(r.b, name), name+" of "+title)
+			})
+		}
+	})
+}
+
+// queryRuns are a result's runs without the queried tag, which every row
+// of the results has.
+func queryRuns(text, tag string, th *theme, resolve func(string) string, tagName func(string) string) []run {
+	runs := restRuns(text, th, resolve, tagName)
+	out := runs[:0]
+	trim := false // the space after a dropped tag
+	for _, r := range runs {
+		if r.kind == tokTag && strings.EqualFold(r.target, tag) {
+			if n := len(out); n > 0 && out[n-1].kind == tokPlain {
+				out[n-1].span.Text = strings.TrimRight(out[n-1].span.Text, " ")
+			}
+			trim = len(out) == 0 || out[len(out)-1].span.Text == ""
+			continue
+		}
+		if trim && r.kind == tokPlain {
+			r.span.Text = strings.TrimLeft(r.span.Text, " ")
+		}
+		trim = false
+		out = append(out, r)
+	}
+	if n := len(out); n > 0 && out[n-1].kind == tokPlain {
+		out[n-1].span.Text = strings.TrimRight(out[n-1].span.Text, " ")
+	}
+	return out
 }

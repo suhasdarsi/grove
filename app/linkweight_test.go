@@ -20,7 +20,7 @@ func TestLinksHaveTheTextsWeight(t *testing.T) {
 			weights[r.span.Text] = r.span.Weight
 		}
 		plain := weights["plain "]
-		for _, name := range []string{"Page", "#tag", "#two words", "6566b2a0-0000-4000-8000-000000000001"} {
+		for _, name := range []string{"Page", "#tag", "#two\u00a0words", "6566b2a0-0000-4000-8000-000000000001"} {
 			if w, ok := weights[name]; !ok || w != plain {
 				t.Errorf("hide %v: %q at %v, plain text at %v (%v)", hide, name, w, plain, weights)
 			}

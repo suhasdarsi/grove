@@ -44,12 +44,12 @@ func TestHiddenLinkBrackets(t *testing.T) {
 	const raw = "see [[Soil notes]] then more and #[[two words]]"
 	h := openPage(t, "- "+raw+"\n")
 	h.tt.Frame()
-	h.shown("see [[Soil notes]] then more and #two words")
+	h.shown("see [[Soil notes]] then more and #two\u00a0words")
 	h.a.prefs.HideBrackets = true
 	h.tt.Frame()
-	const drawn = "see Soil notes then more and #two words"
+	const drawn = "see Soil notes then more and #two\u00a0words"
 	h.shown(drawn)
-	h.notShown("see [[Soil notes]] then more and #two words")
+	h.notShown("see [[Soil notes]] then more and #two\u00a0words")
 
 	runs := restRuns(raw, h.a.th, nil)
 	var link *run

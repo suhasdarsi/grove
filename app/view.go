@@ -177,6 +177,8 @@ func (a *app) itemKey(it item) any {
 		return [2]int{a.id(it.projection.b), a.id(it.query)}
 	case itemQueryError, itemQueryEmpty:
 		return [2]int{0, a.id(it.query)}
+	case itemQueryHead:
+		return [2]int{-1, a.id(it.query)}
 	case itemProjection:
 		return [1]int{a.id(it.projection.b)}
 	case itemRow:
@@ -199,13 +201,15 @@ func (a *app) itemKey(it item) any {
 func (a *app) itemView(c *ui.Context, i int, it item) {
 	switch it.kind {
 	case itemQueryResult:
-		a.supertagQueryProjection(c, it.projection)
+		a.supertagQueryProjection(c, it)
+	case itemQueryHead:
+		a.queryHeadView(c, it)
 	case itemQueryError, itemQueryEmpty:
-		label, ink := "No matching blocks", a.th.text2
+		label, ink := "Nothing matches", a.th.text2
 		if it.kind == itemQueryError {
 			label, ink = "Use #tag | Field = value", a.th.canceledText
 		}
-		tsCaption.on(ui.Text(c, label)).TextColor(ink).Padding(0, a.gut, 6, a.gut+float32(it.projection.depth)*24)
+		tsCaption.on(ui.Text(c, label)).TextColor(ink).Padding(0, a.gut, 6, a.queryInset(it.projection.depth))
 	case itemProjection:
 		a.rowView(c, it.projection, false)
 	case itemHeader:

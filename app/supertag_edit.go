@@ -106,7 +106,7 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 	}
 	v.Children(func() {
 		tsUI.on(ui.Text(c, pick(value == "", "Empty", value))).SingleLine().Shrink(1).MinWidth(0).
-			TextColor(pick(value == "", th.text2, th.text))
+			TextColor(pick(value == "", th.text3, th.text))
 	})
 	if v.Clicked() || v.Shortcut(0, ui.KeyEnter) {
 		a.startSupertagEdit(c, cell, value)

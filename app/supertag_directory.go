@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -91,8 +92,17 @@ func (a *app) supertagsView(c *ui.Context) {
 				if open.Hovered() {
 					open.Background(th.hover)
 				}
-				open.Children(func() {
-					tsUI.on(ui.RichText(c, supertagSpan("#"+name, th))).SingleLine().Shrink(1)
+				open.Children(func() { // the tag, its fields, and how many pages and blocks have it
+					tsUI.on(ui.RichText(c, supertagSpan("#"+name, th))).SingleLine().Shrink(0)
+					var fields []string
+					for _, f := range a.supertagFields(name) {
+						fields = append(fields, f.name)
+					}
+					tsCaption.on(ui.Text(c.Key("fields"), strings.Join(fields, " · "))).TextColor(th.text3).
+						SingleLine().Grow(1).Shrink(1).MinWidth(0).Padding(0, 0, 0, 4)
+					n := len(a.g.taggedBlocks(name))
+					tsCaption.on(ui.Text(c.Key("count"), strconv.Itoa(n))).TextColor(th.text2).Shrink(0).
+						Label(strconv.Itoa(n) + pick(n == 1, " has it", " have it"))
 				})
 				if open.Clicked() || open.Shortcut(0, ui.KeyEnter) {
 					a.navigate(a.supertagPlace(name))

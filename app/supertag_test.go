@@ -105,7 +105,7 @@ func TestSupertagDirectoryOpensResultsAndDefinitions(t *testing.T) {
 	h.notShown("#Action Item", "Edit definition for Project")
 	h.click("launch")
 	h.tt.Frame()
-	h.shown("Tagged block", "Ship the release #launch")
+	h.shown("Title", "Ship the release")
 	h.notShown("Unlinked references")
 	h.click("Back")
 	h.tt.Frame()
@@ -116,7 +116,7 @@ func TestSupertagDirectoryOpensResultsAndDefinitions(t *testing.T) {
 	h.tt.Frame()
 	h.click("Edit definition for Project")
 	h.tt.Advance(time.Second)
-	h.shown("Definition", "Field", "Default value", "Alex", "No tagged blocks")
+	h.shown("Definition", "Field", "Default value", "Alex", "Nothing has this tag yet")
 	if !h.a.supertagDetail || h.a.shown != h.a.g.find("Project") {
 		t.Fatal("the directory gear did not open the definition beside results")
 	}
@@ -140,7 +140,7 @@ func TestSupertagDetailShowsEachTaggedBlockAndItsOwnFieldValues(t *testing.T) {
 	h.tt.Frame()
 	h.click("#Project")
 	h.tt.Frame()
-	h.shown("Tagged block", "Owner", "Page", "Ship the launch #Project", "Morgan", "Confirm the date #Project", "Prepare release notes #Project", "Sam", "Empty")
+	h.shown("Title", "Owner", "Page", "Ship the launch", "Morgan", "Confirm the date", "Prepare release notes", "Sam", "Empty")
 	h.notShown("See [[Project]]", "Sample #project", "Default")
 	if len(h.a.g.taggedBlocks("Project")) != 3 {
 		t.Fatal("each tagged block should have its own row")
@@ -155,7 +155,7 @@ func TestSupertagDetailShowsEachTaggedBlockAndItsOwnFieldValues(t *testing.T) {
 	if !h.a.supertagDetail || marker(h.a.g.taggedBlocks("Project")[0].b.Content) != "TODO" {
 		t.Fatal("Undo should restore the original task and keep the table open")
 	}
-	h.click("Confirm the date #Project")
+	h.click("Confirm the date")
 	h.tt.Frame()
 	h.tt.Frame()
 	if h.a.supertagDetail || h.a.zoom == nil || h.a.zoom.Content != "Confirm the date #project" {
@@ -167,7 +167,7 @@ func TestSupertagChipDirectoryAndPageLinkKeepTheirOwnDestinations(t *testing.T) 
 	const src = "- First #Project\n- Second #[[pRoJeCt]]\n- Other #Unconfigured\n- Visit [[project]]\n"
 	h := links(t, src, map[string]string{"pages/Project.md": "- Existing page content\n"})
 	h.clickPart(0, "First #Project", "#Project")
-	h.shown("First #Project", "Second #Project")
+	h.shown("First", "Second")
 	tag := h.a.shown
 	if !h.a.supertagDetail {
 		t.Fatal("inline tag did not open tag results")
@@ -262,7 +262,7 @@ func TestSupertagWorkflowEditsFieldsAndCreatesTodayBlock(t *testing.T) {
 		t.Fatalf("cell edit did not persist as an outline field: %q, %v", data, err)
 	}
 	status, _ := h.tt.Find("Status")
-	beta, _ := h.tt.Find("Beta #Project")
+	beta, _ := h.tt.Find("Beta")
 	h.tt.ClickAt(status.X+20, beta.Y+beta.H/2)
 	h.tt.Type("Ready")
 	h.key(0, ui.KeyEnter)
@@ -273,7 +273,7 @@ func TestSupertagWorkflowEditsFieldsAndCreatesTodayBlock(t *testing.T) {
 	if data, err := os.ReadFile(releasePage.st.path); err != nil || string(data) != "- Beta #[[project]]\n  - Owner: Lee\n  - Status: Ready\n" {
 		t.Fatalf("filling an empty cell did not append a field: %q, %v", data, err)
 	}
-	h.shown("Alpha #Project", "Beta #Project")
+	h.shown("Alpha", "Beta")
 	h.notShown("Control [[Project]]")
 	renderSupertag(t, h, "GROVE_SUPERTAG_DETAIL_PREVIEW")
 
@@ -317,7 +317,7 @@ func TestSupertagWorkflowEditsFieldsAndCreatesTodayBlock(t *testing.T) {
 	}
 	h.click("Back")
 	h.tt.Frame()
-	h.shown("Gamma #Project", "Taylor", "Morgan", "Lee")
+	h.shown("Gamma", "Taylor", "Morgan", "Lee")
 }
 
 func TestSupertagDefinitionToggleKeepsResultsAndOtherPanes(t *testing.T) {
@@ -336,7 +336,7 @@ func TestSupertagDefinitionToggleKeepsResultsAndOtherPanes(t *testing.T) {
 		if (h.a.supertagDefinitionSheet(h.a.shown) != nil) != open {
 			t.Fatalf("definition menu pane state did not become %v", open)
 		}
-		h.shown("Tagged block", "Alpha #Project", "Morgan")
+		h.shown("Title", "Alpha", "Morgan")
 	}
 	checkOpen(false)
 	h.tagDefinitionMenu()
@@ -386,7 +386,7 @@ func TestSupertagAddFieldFitsAnEmptyTableInTheSmallestWindow(t *testing.T) {
 	h.a.openSupertagDefinition(h.a.shown)
 	h.tt.SetSize(640, 400)
 	h.tt.Advance(time.Second)
-	h.shown("No tagged blocks", "Close definition")
+	h.shown("Nothing has this tag yet", "Close definition")
 	toolbar, ok := h.tt.AccessByRole(ui.RoleToolbar, "Fields on #Project")
 	if !ok {
 		t.Fatal("missing the tag table fields toolbar")
@@ -424,7 +424,7 @@ func TestSupertagTableScrollsColumnsTogetherWhenTheyOverflow(t *testing.T) {
 	renderSupertag(t, h, "GROVE_SUPERTAG_SCROLL_START_PREVIEW")
 	head, headOK := h.tt.Find("Status")
 	cell, cellOK := h.tt.Find("Ready")
-	alpha, alphaOK := h.tt.Find("Alpha #Project")
+	alpha, alphaOK := h.tt.Find("Alpha")
 	toolbar, toolbarOK := h.tt.Find("Add field")
 	if !headOK || !cellOK || !alphaOK || !toolbarOK || head.X != cell.X {
 		t.Fatalf("field heading and value do not start together: %v, %v", head, cell)
@@ -462,7 +462,7 @@ func TestSupertagCreateInAnUnwrittenJournal(t *testing.T) {
 	h.click("Back")
 	h.tt.Frame()
 	h.notShown("Untitled #Intro")
-	h.shown("Earlier #Intro")
+	h.shown("Earlier")
 }
 
 func TestSupertagDefaultsApplyOnlyToNewApplications(t *testing.T) {

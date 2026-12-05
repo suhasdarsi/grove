@@ -693,6 +693,8 @@ func (a *app) flatten() {
 		}
 		if len(entries) == 0 {
 			a.items = append(a.items, item{kind: itemQueryEmpty, query: block, projection: row{depth: depth}})
+		} else {
+			a.items = append(a.items, item{kind: itemQueryHead, query: block, projection: row{depth: depth}})
 		}
 		for _, entry := range entries {
 			// A stored child is already an editable original in this branch.
@@ -794,6 +796,7 @@ const (
 	itemQueryResult
 	itemQueryError
 	itemQueryEmpty
+	itemQueryHead // a query's field column names, above its results
 	itemDay
 	itemRow
 	itemEmpty
