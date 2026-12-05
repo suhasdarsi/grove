@@ -481,6 +481,22 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
   with 22px icons, the chosen one on `selection`; arrows, Enter, Esc.
   Enter with no match does nothing. Icons are 16px in rows, chips and
   cards, 24px by titles, in the text colour. No icons on inline `#tags`.
+- **Tag view** (2026-12-05, replaces the title row; wins over the Cards
+  entry above where they differ): no `#` and no page title. One toolbar
+  row: New (+) on the left; on the right the view switch as two icon
+  buttons (grid, list), Sort, Group, a filter button that opens a text
+  field (Esc clears), and the tag's "…" menu (Configure supertag, Change
+  icon, Reset view, Delete tag). The tag's icon sits by its name in the
+  breadcrumb. Cards are the default; a saved List stays. Every card is
+  the same height (about 240): title, a thin `divider`, the note's first
+  blocks as they read in the outline (inert checkboxes, bullets, bold,
+  links in `link`, headings) fading out at the bottom, then the fields
+  that fit two lines and "+N", and the page for a block, pinned at the
+  foot. No icon or `#` before a card's title.
+- **Delete tag**: a confirmation bar stating the numbers ("Remove #Blog
+  Post from 12 pages and 30 blocks, and delete its definition"), with a
+  choice to keep the fields as text (default) or remove them. It runs the
+  plan shown.
 - **References**: after the outline, under a 12px uppercase `text/secondary`
   label ("3 linked references") and a full-width `divider @ 40%` line. Each
   shows the source page's name in `link`, then the referring block in small

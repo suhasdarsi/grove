@@ -4,6 +4,68 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.16.0] - 2026-12-05
+
+### Added
+
+- Delete a tag: from its row in the sidebar, the "…" menu in its view, the
+  Supertags list or `⌘K`. A confirmation states how many pages and blocks
+  it is removed from; the tag's fields stay on the notes as text unless
+  you choose to remove them. The tag's page goes to `grove/.recycle` only
+  if it holds nothing but the definition. Every file is kept in
+  `grove/bak` first, and a file that changed since the confirmation is
+  skipped and reported. `grove tag-delete <tag> [--dry-run]
+  [--remove-fields]` does the same.
+- A tag's view filters its notes by text (the search button in its
+  toolbar; Esc clears).
+- Fields and a choice's options can be deleted and moved up or down in
+  Configure supertag; a tag's "…" menu has Reset view.
+- `grove recycled` lists deleted pages and `grove restore <file> [--as
+  <page>]` puts one back, never over an existing page. `grove favorites`
+  lists, adds and removes favorites. `grove rename-option` renames a
+  choice's option in the notes and the definition.
+- A live query value may be quoted to hold a pipe: `Status = "A | B"`.
+
+### Changed
+
+- A tag's view opens on a toolbar, without the `#` and the title: New on
+  the left; the cards/list switch, Sort, Group, search and the tag's menu
+  on the right. Cards are the default view; a tag you set to List stays a
+  list. Every card is the same height and previews the note as it reads
+  (checkboxes, bullets, bold, links, headings), with its fields at the
+  foot: as many as fit two lines, then "+N".
+- Editing a block rewrites only the lines that changed. Its other lines
+  keep their bytes and their place, line endings and indentation included,
+  and a `key:: value` line in the middle of a block's text stays where it
+  is.
+- Grove saves over a file only if it still holds what Grove last read or
+  wrote. A version from another program is kept in `grove/bak` first; if
+  it cannot be kept, nothing is written and Grove says so.
+- Renaming an option checks every note before it writes the definition,
+  and puts the notes back if it stops part-way.
+- Before delete tag, option rename, tag conversion or page rename, Grove
+  commits what you are typing and leaves edit mode.
+- Undo and redo work while All pages, Untagged or the Supertags list is
+  showing. Undoing an icon change leaves zoom, the sidebar and other
+  editors as they were.
+- A tag's view collects its notes once per change, not every frame, which
+  makes it much faster in very large graphs.
+- `grove pages` and the other commands name journals in the graph's own
+  date format; `grove delete` and `grove rename` take `today` or a date.
+  A name that two days share is refused, listing the dates, and Settings
+  warns under a date format without a day, month and year.
+- Nothing under a tag's definition counts as a use of a tag.
+
+### Fixed
+
+- After another program changes a note, the block being edited is found
+  again by its `id::`, or only at the same place with the same text;
+  otherwise edit mode ends, so typing never lands in another block.
+- Moving a graph's `logseq/` housekeeping says when a read-only folder
+  left copies behind, no longer reports files that did move, and says at
+  open when `grove/config.json` cannot be read.
+- The icon picker keeps a bounded number of icons in memory.
+
 ## [0.15.0] - 2026-12-05
 
 ### Added

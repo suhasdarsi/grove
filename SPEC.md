@@ -126,6 +126,11 @@ the operation runs. Offsets count Unicode code points.
 | `grove untag <graph> <page> <tag>` | `{"page","file","backup"?}`; an error if the page does not have the tag |
 | `grove set <graph> <page> <field> <value>` | `{"page","file","backup"?}`; sets a field a tag of the page defines, or an older property the page has; refuses any other name, bookkeeping, and a value that does not fit the field's type, saying what it takes |
 | `grove tag-icon <graph> <tag> <icon\|none>` | `{"page","file","backup"?,"icon"}`; sets or clears the tag's icon, changing only its line. Refuses a name not in the bundled set, and a file another page owns; `none` on a tag with no page writes nothing. A tag named `today` or a date is the tag's page, not a journal |
+| `grove tag-delete <graph> <tag> [--dry-run] [--remove-fields]` | `{"tag","dry_run","pages","blocks","fields","fields_kept","definition","recycled"?,"written":[…],"not_written":[…]}`; removes the tag from every page header and block the index counts as a use, and its definition (the tag's page goes to `grove/.recycle` only if it holds nothing else). Field lines stay as text unless `--remove-fields`, which removes only a field's own line. A dry run makes the same checks and writes nothing. Prose inside the definition refuses the deletion |
+| `grove rename-option <graph> <tag> <field> <old> <new>` | `{"written","not_written","rolled_back","changed_since","values","definition","default"}`; renames a choice's option in the notes, then the definition. If it stops part-way every note it wrote is put back and it fails (`not renamed`) |
+| `grove recycled <graph>` | the deleted pages in `grove/.recycle` |
+| `grove restore <graph> <recycled> [--as <page>]` | `{"page","restored"}`; restores to exactly the name the file carries, never over an existing page and never to a name the loader would not read; `--as` chooses another name |
+| `grove favorites <graph> [add\|remove <page>]` | the favorites, after the change |
 | `grove migrate-tags <graph>` | the plan, nothing written: `{"convert":[{"page","file","sha256","removed_block","tags","fields"}],"leave_alone":[{"page","file","block"?,"reason"}]}` |
 | `grove migrate-tags <graph> --apply <plan.json\|->` | `{"applied":true,"converted":[…+"backup"],"skipped":[{…,"reason"}],"failed":[{"page","file","error","backup"?}],"untouched":[…]}`, and a non-zero status if a page failed |
 | `grove help` | the agent guide as Markdown (not JSON) |
@@ -161,6 +166,34 @@ every other property's value is. Setting or clearing it changes only that
 line (all duplicates on clear, one left on set), and makes a minimal tag
 page when there is none. In the app it is an ordinary edit of that page:
 one undo step, saved by the page's writer. An unknown name shows `#`.
+
+Added 2026-12-05 (owner request: fix the known limits; delete a tag):
+
+- An edited block rewrites only the lines whose content changed; its other
+  lines keep their bytes and their place (endings, indentation, a
+  `key:: value` line in the middle of the text). What is written must
+  parse back to the outline held; if the kept-lines form does not, the
+  block is written in full.
+- The app's saver replaces a file only if it still holds what Grove last
+  read or wrote; another version is kept in `grove/bak` first, and if it
+  cannot be kept nothing is written.
+- Before a bulk rewrite from the app (delete tag, option rename, tag
+  conversion, page rename) every open editor is committed and edit mode
+  ends; if a draft cannot be committed, or a title is being edited, the
+  operation is refused. After an outside change the editor returns to its
+  block only by `id::`, or at the same path with the same text and the
+  same number of blocks before it.
+- Only `supertag-template:: true` (the first such property) marks a
+  definition, and nothing under one is a tag use, in the index, the
+  counts, `tagged` and deletion alike. A page's own header tags always
+  count.
+- A journal name that two days share (a title format without day, month
+  and year) is an error listing the dates; `today` and `YYYY-MM-DD` name a
+  day in every command. An oddly named file in `journals/` is left out
+  with a warning.
+- A live query value may be quoted to hold a pipe: `Status = "A | B"`. A
+  quote opens a value only as its first character.
+- A second deletion of the same page goes to `grove/.recycle/N/<name>`.
 
 Rules for the commands that write (`write`, `append`, `rename`, `tag`,
 `untag`, `set`, `migrate-tags --apply`):
