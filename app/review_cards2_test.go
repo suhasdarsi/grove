@@ -22,7 +22,7 @@ func TestCardReadsEscapesTitlesCodeAndURLs(t *testing.T) {
 		{`[Read](https://example.org/a "A ) title") tail`, "Read tail"},
 		{`[Read](<https://example.org/a b>) tail`, "Read tail"},
 		{`[the \] label](https://example.org/a)`, "the ] label"},
-		{`\*not emphasis\* and \[[not a page]]`, "*not emphasis* and [not a page]"},
+		{`\*not emphasis\* and \[[not a page]]`, "*not emphasis* and [[not a page]]"}, // escaped: text as written
 		{`<span title=">">visible</span>`, "visible"},
 		{`<a title='x > y' href="u">link</a> after`, "link after"},
 		{"https://example.org/a after words", "example.org after words"},
@@ -82,7 +82,7 @@ func TestReadingIsLinear(t *testing.T) {
 	}
 	for name, s := range inputs {
 		start := time.Now()
-		r := &reader{name: func(s string) string { return s }}
+		r := &reader{name: func(s string) string { return s }, budget: 1 << 30, total: 1 << 30, window: 1 << 30, scanMax: 1 << 30} // no bounds
 		r.line(s, false)
 		if d := time.Since(start); d > 300*time.Millisecond {
 			t.Errorf("%s: %v for %d bytes", name, d, len(s))
@@ -97,21 +97,20 @@ func TestReadingIsLinear(t *testing.T) {
 		}
 	}
 	// The budget: what follows it is not read, and the preview says so.
-	got := readText("short "+strings.Repeat("{{x}}", 2000)+" tail", cardTextMax, "", nil, nil)
-	if got != "short…" {
-		t.Fatalf("budget: %q", got)
+	got := readText(strings.Repeat("word ", 2000), 0, "", nil, nil)
+	if len(got) > readBudget+len("…") || !strings.HasSuffix(got, "word…") {
+		t.Fatalf("budget: %d bytes, ends %q", len(got), got[max(0, len(got)-12):])
 	}
 }
 
-// Whatever a note holds, reading it does not panic, gives valid UTF-8,
-// and leaves no markup a card would show.
-func TestReadingAnyTextLeavesNoMarkup(t *testing.T) {
+// Whatever a note holds, reading it does not panic, gives valid UTF-8
+// and takes little time; the markup tests are TestWellFormedMarkupNeverShows.
+func TestReadingAnyTextIsSafe(t *testing.T) {
 	parts := []string{"[", "]", "(", ")", "[[", "]]", "{{", "}}", "((", "))", "`", "```", "*", "**", "_", "~~",
-		"<", ">", "</b>", `"`, "'", `\`, "#", "#[[", "&amp;", "&#58;", "https://", "://", ":", "/", "www.", "mailto:",
-		"a", "b c", " ", "\t", "\n", "é", "́", "见", "。", " ", "‍", "example.org", "!", "[#A]", "\xff", "\xe8\xa7"}
+		"<", ">", "</b>", "<b ", "=", `"`, "'", `\`, "#", "#[[", "&amp;", "&#58;", "https://", "://", ":", "/", "www.", "mailto:",
+		"a", "b c", " ", "\t", "\n", "é", "\u0301", "见", "。", "\u2003", "\u200d", "🇮", "🇳", "example.org", "!", "[#A]", "\xff", "\xe8\xa7"}
 	resolve := func(id string) string { return "((" + id + ")) [[x]] [y](z) https://example.org/r" }
 	rng := rand.New(rand.NewSource(20261205))
-	bad := []string{"](", "[[", "]]", "{{", "://"}
 	for k := 0; k < 30000; k++ {
 		var sb strings.Builder
 		for n := rng.Intn(40); n >= 0; n-- {
@@ -119,14 +118,13 @@ func TestReadingAnyTextLeavesNoMarkup(t *testing.T) {
 		}
 		in := sb.String()
 		for _, max := range []int{0, 24, cardTextMax} {
+			start := time.Now()
 			got := readText(in, max, "a", resolve, nil)
+			if d := time.Since(start); d > 50*time.Millisecond {
+				t.Fatalf("%q: %v", in, d)
+			}
 			if !utf8.ValidString(got) {
 				t.Fatalf("%q (max %d): invalid UTF-8 %q", in, max, got)
-			}
-			for _, b := range bad {
-				if strings.Contains(got, b) {
-					t.Fatalf("%q (max %d): %q holds %q", in, max, got, b)
-				}
 			}
 		}
 	}

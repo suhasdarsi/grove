@@ -23,10 +23,11 @@ import (
 //     nothing when there is none;
 //   - {{embed …}}, {{query …}} and every other macro are nothing;
 //   - a URL (scheme://, www., <autolink>, <mailto:…>) is its host, never
-//     the user or password in it; it ends at a space or punctuation of
-//     any script, and may follow text of any script;
-//   - HTML tags go (a quoted attribute may hold a >), entities are
-//     decoded;
+//     the user or password in it; it ends at a space, punctuation of any
+//     script or a ) it did not open, and may follow text of any script;
+//   - an HTML tag goes: < then an HTML element's name (or a custom one,
+//     with a -), attributes (a quoted value may hold a >), > ; anything
+//     else between < and > is text. Entities are decoded;
 //   - `code` and a ``` fence's lines are their text, URLs and links in
 //     them read as above; the fence lines themselves go;
 //   - **, ~~, ^^, ==, *, _ and a [#A] priority go, their text stays;
@@ -35,37 +36,46 @@ import (
 // A reference-style link, [One][ref], stays as written: its definition
 // is elsewhere in the page, and the brackets say there is a link.
 //
-// Reading is linear in the text, and at most readBudget bytes of it are
-// read (readTotal with the blocks referenced): each line is scanned once
-// for its bracket pairs and its next delimiters, and every construct is
-// found from those, so no input makes a card slow.
+// Text that is not a construct is shown as written: "a ]] b" stays.
+//
+// Reading is linear, and bounded whatever the note. Each line is scanned
+// once, up to lineWindow bytes (scanTotal in all, the blocks referenced
+// included), for its bracket pairs and its next delimiters, and every
+// construct is found from those. Reading then walks at most readBudget
+// bytes of a text's own (readTotal in all): what a construct skips (a
+// link's destination, a macro) is jumped over in one step and costs
+// nothing, so "[label](<4 KB url>) tail" reads "label tail". A construct
+// whose end may lie past the window is left out whole, never shown as
+// half of its markup.
 //
 // Lines are joined with a space and runs of space made one. max bounds
 // the result: reading stops once it is reached, and a longer text is cut
 // at a word (else between graphemes), so a cut never leaves half of
-// anything. A text cut, or not read to its end, ends in one ellipsis.
-// Whatever the input, no [[, ]], ](, {{ or :// reaches the result. drop is
-// a tag left out (a card's own).
+// anything. A text cut, or left unread for any bound above (a reference
+// not followed included), ends in one ellipsis, so a preview is never
+// silently short or empty. drop is a tag left out (a card's own).
 func (a *app) readable(s string, max int, drop string) string {
 	return readText(s, max, drop, a.g.resolve, a.g.supertagName)
 }
 
 const (
-	readBudget = 4 << 10        // bytes of a text read; the rest is not looked at
-	readTotal  = 4 * readBudget // bytes read in all, referenced blocks included
+	readBudget = 4 << 10        // bytes of a text's own walked
+	readTotal  = 4 * readBudget // bytes walked in all, referenced blocks included
+	lineWindow = 32 << 10       // bytes of a line scanned
+	scanTotal  = 4 * lineWindow // bytes scanned in all
 )
 
 func readText(s string, max int, drop string, resolve, name func(string) string) string {
-	r := &reader{max: max, drop: drop, resolve: resolve, name: name}
+	r := &reader{max: max, drop: drop, resolve: resolve, name: name,
+		budget: readBudget, total: readTotal, window: lineWindow, scanMax: scanTotal}
 	if r.name == nil {
 		r.name = func(s string) string { return s }
 	}
-	s = r.budget(s)
 	fence := false
 	for first := true; ; first = false {
 		line, rest, more := strings.Cut(s, "\n")
-		if r.full() {
-			r.more = r.more || strings.TrimSpace(s) != ""
+		if r.full() || r.spent() || r.scanned >= r.scanMax {
+			r.stop(s)
 			break
 		}
 		if strings.HasPrefix(strings.TrimLeft(line, " \t"), "```") {
@@ -91,32 +101,29 @@ type reader struct {
 	resolve func(id string) string
 	name    func(tag string) string
 	depth   int  // block references followed
-	read    int  // bytes taken in, references included
 	gap     bool // a space is due before the next text
 	more    bool // text was left unread: the result ends in an ellipsis
-	p1, p2  rune // the last two runes written
+
+	// The bounds (readBudget, readTotal, lineWindow, scanTotal), and what
+	// was spent of them: walked of this text's own, all of it, scanned.
+	budget, total, window, scanMax int
+	walked, spentAll, scanned      int
 }
 
-// budget is s cut to what may still be read, on a rune boundary.
-func (r *reader) budget(s string) string {
-	n := min(len(s), readBudget, max(readTotal-r.read, 0))
-	if n < len(s) {
-		for n > 0 && !utf8.RuneStart(s[n]) {
-			n--
-		}
-		s, r.more = s[:n], true
-	}
-	r.read += len(s)
-	return s
-}
+// spent is whether reading must stop here: the walk is used up.
+func (r *reader) spent() bool { return r.walked >= r.budget || r.spentAll >= r.total }
+
+// walk counts n bytes read.
+func (r *reader) walk(n int) { r.walked += n; r.spentAll += n }
+
+// stop ends reading before rest: an ellipsis says so if any of it is text.
+func (r *reader) stop(rest string) { r.more = r.more || strings.TrimSpace(rest) != "" }
 
 func (r *reader) full() bool { return r.max > 0 && r.out.Len() >= r.max }
 
 func (r *reader) space() { r.gap = r.out.Len() > 0 }
 
-// write adds plain text, its runs of space made one. It is the last
-// guard: a rune that would make [[, ]], ](, {{ or :// is left out, so
-// an unmatched delimiter never reads as markup.
+// write adds plain text as written, its runs of space made one.
 func (r *reader) write(s string) {
 	for _, ch := range s {
 		if unicode.IsSpace(ch) {
@@ -124,20 +131,11 @@ func (r *reader) write(s string) {
 			continue
 		}
 		if r.gap {
-			r.emit(' ')
+			r.out.WriteByte(' ')
 			r.gap = false
 		}
-		if r.p1 == '[' && ch == '[' || r.p1 == ']' && (ch == ']' || ch == '(') || r.p1 == '{' && ch == '{' ||
-			r.p2 == ':' && r.p1 == '/' && ch == '/' {
-			continue
-		}
-		r.emit(ch)
+		r.out.WriteRune(ch)
 	}
-}
-
-func (r *reader) emit(ch rune) {
-	r.out.WriteRune(ch)
-	r.p2, r.p1 = r.p1, ch
 }
 
 // text is what was read, cut to max at a word (else between graphemes),
@@ -154,8 +152,8 @@ func (r *reader) text() string {
 }
 
 // cutText is s cut to at most n bytes: at a space in its last quarter,
-// else between graphemes (a letter keeps its combining marks), else at a
-// rune.
+// else between graphemes (a letter keeps its combining marks, a flag its
+// two regional indicators), else at a rune.
 func cutText(s string, n int) string {
 	if n <= 0 {
 		return ""
@@ -167,7 +165,7 @@ func cutText(s string, n int) string {
 	for n > 0 {
 		next, _ := utf8.DecodeRuneInString(s[n:])
 		prev, k := utf8.DecodeLastRuneInString(s[:n])
-		if !joins(next) && prev != '‍' {
+		if !joins(next) && prev != '‍' && !(isRegional(next) && oddRegionals(s[:n])) {
 			break
 		}
 		n -= k
@@ -186,6 +184,22 @@ func cutText(s string, n int) string {
 func joins(ch rune) bool {
 	return unicode.In(ch, unicode.Mn, unicode.Me, unicode.Mc) || ch == '‍' ||
 		ch >= 0xfe00 && ch <= 0xfe0f || ch >= 0x1f3fb && ch <= 0x1f3ff || ch >= 0xe0020 && ch <= 0xe007f
+}
+
+func isRegional(ch rune) bool { return ch >= 0x1f1e6 && ch <= 0x1f1ff }
+
+// oddRegionals is whether s ends in an odd run of regional indicators:
+// its last one waits for its pair.
+func oddRegionals(s string) bool {
+	odd := false
+	for len(s) > 0 {
+		ch, k := utf8.DecodeLastRuneInString(s)
+		if !isRegional(ch) {
+			break
+		}
+		odd, s = !odd, s[:len(s)-k]
+	}
+	return odd
 }
 
 // scan is a line's structure, found in two passes: which characters are
@@ -266,6 +280,15 @@ type frame struct {
 // with text inside (a label, emphasis, code) is read in place: its
 // closer is pushed, and reading jumps past the rest of it there.
 func (r *reader) line(s string, code bool) {
+	cut := false // the line goes on past the window
+	if n := min(r.window, r.scanMax-r.scanned); len(s) > n {
+		n = max(n, 0)
+		for n > 0 && !utf8.RuneStart(s[n]) {
+			n--
+		}
+		s, cut = s[:n], true
+	}
+	r.scanned += len(s)
 	l := scanLine(s)
 	stack := []frame{{len(s), len(s), code}}
 	plain, i := 0, 0 // s[plain:i] is text not yet written
@@ -279,17 +302,27 @@ func (r *reader) line(s string, code bool) {
 		if i >= top.end {
 			flush(top.end)
 			if len(stack) == 1 {
+				r.more = r.more || cut
 				return
 			}
 			stack = stack[:len(stack)-1]
 			i, plain = top.resume, top.resume
 			continue
 		}
-		if r.full() {
-			r.more = r.more || strings.TrimSpace(s[i:]) != ""
+		if r.full() || r.spent() {
+			flush(i)
+			if !r.full() && i > 0 && s[i] != ' ' && s[i-1] != ' ' { // stopped inside a word: it is left off
+				if out := r.out.String(); strings.LastIndexByte(out, ' ') > 0 {
+					r.out.Reset()
+					r.out.WriteString(out[:strings.LastIndexByte(out, ' ')])
+				}
+			}
+			r.stop(s[i:])
+			r.more = r.more || cut
 			return
 		}
 		c := s[i]
+		r.walk(1)
 		if !top.code && c == '\\' && i+1 < top.end && isASCIIPunct(s[i+1]) {
 			flush(i)
 			plain, i = i+1, i+2 // the escaped character is text
@@ -303,6 +336,10 @@ func (r *reader) line(s string, code bool) {
 		plain = i
 		next, push, ok := r.construct(l, i, top)
 		if !ok {
+			if cut && opener(s[i:top.end]) { // its end may be past the window: left out whole
+				r.more = true
+				return
+			}
 			i++
 			continue
 		}
@@ -311,6 +348,17 @@ func (r *reader) line(s string, code bool) {
 		}
 		i, plain = next, next
 	}
+}
+
+// opener is whether s starts with what opens a construct that has an end
+// to find.
+func opener(s string) bool {
+	for _, p := range []string{"[", "![", "{{", "((", "<", "`", "**", "~~", "^^", "==", "*", "_", "#[["} {
+		if strings.HasPrefix(s, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // starts are the bytes a construct can start with (and a URL's letter).
@@ -509,32 +557,103 @@ func (l *scan) angle(i, lim int) (k int, host string) {
 			}
 		}
 	}
+	return l.htmlTag(i, lim), ""
+}
+
+// htmlTag is the end (the >) of the HTML tag at the < at i, or -1: a
+// closing tag </name>, or <name attributes> or <name …/>, its name an
+// HTML element's (or a custom element's, with a -) and its attributes
+// name, name=value, name="…" or name='…' (a quoted value may hold a >).
+// Anything else is text: "<value and ordinary prose >".
+func (l *scan) htmlTag(i, lim int) int {
+	s := l.s
 	j := i + 1
-	if j < lim && s[j] == '/' {
+	closing := j < lim && s[j] == '/'
+	if closing {
 		j++
 	}
-	if j >= lim || !isLetterByte(s[j]) {
-		return -1, ""
+	name := j
+	for j < lim && (isAlnumByte(s[j]) || j > name && s[j] == '-') {
+		j++
 	}
-	for ; j < lim; j++ {
-		switch s[j] {
-		case '>':
-			return j, ""
-		case '<':
-			return -1, ""
-		case '"', '\'':
+	if j == name || !isLetterByte(s[name]) || !htmlElements[strings.ToLower(s[name:j])] && strings.IndexByte(s[name:j], '-') < 0 {
+		return -1
+	}
+	blank := func() bool {
+		k := j
+		for j < lim && (s[j] == ' ' || s[j] == '\t') {
+			j++
+		}
+		return j > k
+	}
+	if closing {
+		blank()
+		if j < lim && s[j] == '>' {
+			return j
+		}
+		return -1
+	}
+	for {
+		spaced := blank()
+		switch {
+		case j >= lim:
+			return -1
+		case s[j] == '>':
+			return j
+		case s[j] == '/' && j+1 < lim && s[j+1] == '>':
+			return j + 1
+		case !spaced || !(isLetterByte(s[j]) || s[j] == '_' || s[j] == ':'):
+			return -1
+		}
+		for j < lim && (isAlnumByte(s[j]) || strings.IndexByte("_.:-", s[j]) >= 0) {
+			j++
+		}
+		k := j
+		blank()
+		if j >= lim || s[j] != '=' {
+			j = k // no value: the blank is the next attribute's
+			continue
+		}
+		j++
+		blank()
+		switch {
+		case j >= lim:
+			return -1
+		case s[j] == '"' || s[j] == '\'':
 			q := l.dq[j+1]
 			if s[j] == '\'' {
 				q = l.sq[j+1]
 			}
-			if !ok(q) {
-				return -1, ""
+			if q < 0 || int(q) >= lim {
+				return -1
 			}
-			j = int(q)
+			j = int(q) + 1
+		default:
+			v := j
+			for j < lim && strings.IndexByte(" \t\"'=<>`", s[j]) < 0 {
+				j++
+			}
+			if j == v {
+				return -1
+			}
 		}
 	}
-	return -1, ""
 }
+
+// htmlElements are the HTML elements' names a note may hold.
+var htmlElements = func() map[string]bool {
+	m := map[string]bool{}
+	for _, n := range strings.Fields(`a abbr address area article aside audio b bdi bdo big blockquote body br button
+		canvas caption center cite code col colgroup data datalist dd del details dfn dialog div dl dt em embed
+		fieldset figcaption figure font footer form h1 h2 h3 h4 h5 h6 head header hgroup hr html i iframe img
+		input ins kbd label legend li link main map mark math menu meta meter nav noscript object ol optgroup
+		option output p param picture pre progress q rp rt ruby s samp script search section select slot small
+		source span strike strong style sub summary sup svg table tbody td template textarea tfoot th thead
+		time title tr track tt u ul var video wbr`) {
+		m[n] = true
+	}
+	return m
+}()
 
 // tag writes #name, unless it is the tag left out.
 func (r *reader) tag(name string) {
@@ -547,21 +666,29 @@ func (r *reader) tag(name string) {
 }
 
 // ref writes the text of the block with id, read the same way, three
-// references deep at most and within readTotal.
+// references deep at most, its own walk within readBudget; one not
+// followed for the bounds makes the ellipsis.
 func (r *reader) ref(id string) {
-	if r.depth >= 3 || r.resolve == nil || r.read >= readTotal {
+	if r.depth >= 3 || r.resolve == nil {
+		return
+	}
+	if r.spentAll >= r.total || r.scanned >= r.scanMax {
+		r.more = true // not followed: the bounds are spent
 		return
 	}
 	if t := r.resolve(id); t != "" {
+		walked := r.walked
+		r.walked = 0
 		r.depth++
-		r.line(r.budget(firstLine(t)), false)
+		r.line(firstLine(t), false)
 		r.depth--
+		r.walked = walked
 	}
 }
 
 // urlLen is the length of the URL s starts with (scheme:// or www.): it
-// ends at a space, a control, a < or any non-ASCII punctuation, and its
-// trailing punctuation and an unmatched ) are left off; 0 when none.
+// ends at a space, a control, a <, any non-ASCII punctuation or a ) it
+// did not open, and its trailing punctuation is left off; 0 when none.
 func urlLen(s string) int {
 	n := 0
 	switch {
@@ -577,7 +704,8 @@ func urlLen(s string) int {
 		}
 		n = k + 3
 	}
-	end, open, shut := n, 0, 0
+	end, open := n, 0
+scan:
 	for end < len(s) {
 		ch, size := utf8.DecodeRuneInString(s[end:])
 		if ch == '<' || unicode.IsSpace(ch) || unicode.IsControl(ch) || ch >= 0x80 && (unicode.IsPunct(ch) || ch == utf8.RuneError) {
@@ -587,21 +715,15 @@ func urlLen(s string) int {
 		case '(':
 			open++
 		case ')':
-			shut++
+			if open == 0 { // one it did not open: "(see https://x.org)", "https://x.org/a)then"
+				break scan
+			}
+			open--
 		}
 		end += size
 	}
-	for end > n {
-		switch ch := s[end-1]; {
-		case strings.IndexByte(".,;:!?'\"", ch) >= 0:
-			end--
-			continue
-		case ch == ')' && shut > open:
-			end--
-			shut--
-			continue
-		}
-		break
+	for end > n && strings.IndexByte(".,;:!?'\"", s[end-1]) >= 0 {
+		end--
 	}
 	if end == n {
 		return 0
