@@ -167,6 +167,7 @@ func CarryLogseq(dir string) (moved []string, err error) {
 		return nil, e
 	}
 	var problems []string
+	left := 0
 	for _, sub := range []string{"bak", ".recycle"} {
 		if e := within(dir, HomeDir+"/"+sub); e != nil {
 			if _, err := os.Lstat(filepath.Join(old, sub)); err == nil {
@@ -174,8 +175,8 @@ func CarryLogseq(dir string) (moved []string, err error) {
 			}
 			continue
 		}
-		m, p := carryTree(dir, "logseq/"+sub, HomeDir+"/"+sub)
-		moved, problems = append(moved, m...), append(problems, p...)
+		m, p, l := carryTree(dir, "logseq/"+sub, HomeDir+"/"+sub)
+		moved, problems, left = append(moved, m...), append(problems, p...), left+l
 	}
 	if data, e := os.ReadFile(filepath.Join(old, "config.edn")); e == nil {
 		edn := string(data)
@@ -207,35 +208,75 @@ func CarryLogseq(dir string) (moved []string, err error) {
 	if st, e := os.Lstat(old); e == nil && st.IsDir() { // never a link, whatever it leads to
 		os.Remove(old) // only if empty
 	}
+	var say []string
 	if len(problems) > 0 {
-		err = fmt.Errorf("some of logseq/ could not move to grove/ and stays where it was: %s", strings.Join(problems, "; "))
+		say = append(say, "Some of logseq/ could not move to grove/ and stays where it was: "+strings.Join(problems, "; ")+".")
+	}
+	if left > 0 { // said by the run that linked them only: later runs find them carried
+		say = append(say, fmt.Sprintf("logseq/ can't be changed, so %s linked into grove/ and also left behind in logseq/.",
+			plural(left, "file was", "files were")))
+	}
+	if len(say) > 0 {
+		err = errors.New(strings.Join(say, " "))
 	}
 	return moved, err
 }
 
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}
+
+// carryHook runs before carryTree moves a tree and before each file:
+// tests carry it there as another process would.
+var carryHook func(path string)
+
+// gone reports whether what was at src is gone, carried to dst by another
+// run meanwhile: then an error on src is no problem.
+func gone(src, dst string, err error) bool {
+	if !errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	if _, e := os.Lstat(src); !errors.Is(e, fs.ErrNotExist) {
+		return false
+	}
+	_, e := os.Lstat(dst)
+	return e == nil
+}
+
 // carryTree moves the tree at from to to (both relative to dir): whole,
 // by one rename, when to is not there; else file by file, never over a
-// file that is there.
-func carryTree(dir, from, to string) (moved, problems []string) {
+// file that is there. A file it links into to but can't remove from from
+// (a folder that can't be changed) is counted in left. What another run
+// carried meanwhile is no problem: an error on a file gone from from, and
+// at to, is not reported.
+func carryTree(dir, from, to string) (moved, problems []string, left int) {
 	src, dst := filepath.Join(dir, filepath.FromSlash(from)), filepath.Join(dir, filepath.FromSlash(to))
 	if _, err := os.Lstat(src); err != nil {
-		return nil, nil
+		return nil, nil, 0
+	}
+	if carryHook != nil {
+		carryHook(src)
 	}
 	if _, err := os.Lstat(dst); errors.Is(err, fs.ErrNotExist) {
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-			return nil, []string{err.Error()}
+			return nil, []string{err.Error()}, 0
 		}
 		if err := os.Rename(src, dst); err == nil {
-			return []string{from + " → " + to}, nil
+			return []string{from + " → " + to}, nil, 0
 		}
 	}
 	var dirs []string
 	filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		rel, _ := filepath.Rel(src, path)
 		if err != nil {
-			problems = append(problems, err.Error())
+			if !gone(path, filepath.Join(dst, rel), err) {
+				problems = append(problems, err.Error())
+			}
 			return nil
 		}
-		rel, _ := filepath.Rel(src, path)
 		if d.IsDir() {
 			dirs = append(dirs, path)
 			return nil
@@ -251,6 +292,9 @@ func carryTree(dir, from, to string) (moved, problems []string) {
 			problems = append(problems, name+": "+err.Error())
 			return nil
 		}
+		if carryHook != nil {
+			carryHook(path)
+		}
 		ext := filepath.Ext(target)
 		stem := strings.TrimSuffix(target, ext)
 		for i := 0; ; i++ {
@@ -261,18 +305,24 @@ func carryTree(dir, from, to string) (moved, problems []string) {
 			// A link fails if the target is there: nothing is ever replaced.
 			err := os.Link(path, at)
 			if err == nil {
-				os.Remove(path)
+				if os.Remove(path) != nil && !gone(path, at, fs.ErrNotExist) {
+					left++
+				}
 				moved = append(moved, name)
 				return nil
 			}
 			if !errors.Is(err, fs.ErrExist) {
-				problems = append(problems, name+": "+err.Error())
+				if !gone(path, target, err) {
+					problems = append(problems, name+": "+err.Error())
+				}
 				return nil
 			}
 			a, errA := os.ReadFile(path)
 			b, errB := os.ReadFile(at)
 			if errA != nil {
-				problems = append(problems, name+": "+errA.Error())
+				if !gone(path, target, errA) {
+					problems = append(problems, name+": "+errA.Error())
+				}
 				return nil
 			}
 			if errB == nil && bytes.Equal(a, b) { // carried before, by a run that stopped
@@ -285,7 +335,7 @@ func carryTree(dir, from, to string) (moved, problems []string) {
 	for _, d := range dirs {
 		os.Remove(d) // only if empty
 	}
-	return moved, problems
+	return moved, problems, left
 }
 
 // within refuses sub (relative to graph) when it leads outside the graph

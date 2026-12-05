@@ -58,3 +58,16 @@ func TestOpeningAGraphSaysWhatCouldNotMove(t *testing.T) {
 	h.wantFileOf("grove/bak/pages/p/1.md", "grove's")
 	h.wantFileOf("grove/bak/pages/p/1.1.md", "logseq's")
 }
+
+// A grove/config.json Grove can't read is said at open, and left alone.
+func TestAnUnreadableConfigIsSaidAtOpen(t *testing.T) {
+	h := open(t, "pages/p.md", map[string]string{
+		"pages/p.md":        "- p\n",
+		"grove/config.json": "[1, 2]",
+	})
+	h.tt.Frame()
+	if !strings.Contains(h.a.carryNotice, "grove/config.json is not a config Grove can read") || !h.tt.HasText(h.a.carryNotice) {
+		t.Fatalf("notice %q", h.a.carryNotice)
+	}
+	h.wantFileOf("grove/config.json", "[1, 2]")
+}

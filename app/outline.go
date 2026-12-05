@@ -404,9 +404,14 @@ func newApp(dir string) (*app, error) {
 	a.loadFavorites()
 	a.configStamp, _ = stampOf(a.configPath())
 	a.show(place{journal: true})
+	var say []string
 	if carryErr != nil { // said until clicked away: navigating doesn't clear it
-		a.carryNotice = "Grove keeps its backups and settings in grove/ now. " + carryErr.Error()
+		say = append(say, "Grove keeps its backups and settings in grove/ now. "+carryErr.Error())
 	}
+	if _, err := core.ReadConfig(dir); err != nil { // the user's own, maybe: left as it is
+		say = append(say, err.Error()+". Grove leaves it as it is and uses logseq/config.edn's settings, or the defaults, until it is fixed.")
+	}
+	a.carryNotice = strings.Join(say, " ")
 	return a, nil
 }
 
