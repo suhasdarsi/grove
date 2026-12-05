@@ -81,7 +81,7 @@ func TestACardWithOnlyTheSharedLineKeepsIt(t *testing.T) {
 	}
 	arr := h.a.arrangement("topic", h.a.g.taggedBlocks("topic"), tableView{})
 	op := h.a.sharedOpening("topic", arr)
-	if op == "" {
+	if op.prefix == "" {
 		t.Fatal("no shared opening")
 	}
 	if got := h.a.shownPreview("topic", e, op); len(got) != 1 || got[0].text != "Imported from the old site" {
@@ -132,6 +132,84 @@ func TestLineOpening(t *testing.T) {
 	} {
 		if got := lineOpening(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Only the start the cards share goes: each card's own words stay (the
+// reviewer's Japanese case, and a report's own news); a heading is never
+// shortened or skipped; a remainder that is only a file's path goes with
+// the line.
+func TestOnlyTheSharedStartGoes(t *testing.T) {
+	h := topicHarness(t, openingPages(3, 3, func(i int) string { return fmt.Sprintf("調査結果。停止した機器は%d号機", i) }), 1300)
+	for i := 0; i < 3; i++ {
+		if !showsSubstr(h, fmt.Sprintf("停止した機器は%d号機", i)) {
+			t.Fatalf("card %d lost its machine: %q", i, shownTexts(h))
+		}
+	}
+	if showsSubstr(h, "調査結果") {
+		t.Fatalf("the shared start shows: %q", shownTexts(h))
+	}
+
+	news := []string{"Shipped the importer", "Fixed the login bug", "Wrote the docs"}
+	h = topicHarness(t, openingPages(3, 3, func(i int) string { return "Status report. " + news[i] }), 1300)
+	for _, n := range news {
+		if !showsSubstr(h, n) {
+			t.Fatalf("lost %q: %q", n, shownTexts(h))
+		}
+	}
+	if showsSubstr(h, "Status report") {
+		t.Fatalf("the shared start shows: %q", shownTexts(h))
+	}
+
+	h = topicHarness(t, openingPages(3, 3, func(i int) string { return fmt.Sprintf("## Steps to restore database %d", i) }), 1300)
+	for i := 0; i < 3; i++ {
+		if !showsSubstr(h, fmt.Sprintf("Steps to restore database %d", i)) {
+			t.Fatalf("heading %d hidden: %q", i, shownTexts(h))
+		}
+	}
+
+	h = topicHarness(t, openingPages(3, 3, func(i int) string {
+		return fmt.Sprintf("Part of Personal Portfolio. File: content/%s/post-%d.md", []string{"blog", "notes", "talks"}[i], i)
+	}), 1300)
+	if showsSubstr(h, "Personal Portfolio") || showsSubstr(h, "content/") {
+		t.Fatalf("the boilerplate shows: %q", shownTexts(h))
+	}
+}
+
+// While the view is filtered, first lines show in full: what the filter
+// matched is never what was hidden (the reviewer's case).
+func TestAFilteredViewShowsFirstLinesInFull(t *testing.T) {
+	news := []string{"Shipped the importer", "Fixed the login bug", "Wrote the docs"}
+	h := topicHarness(t, openingPages(3, 3, func(i int) string { return "Status report. " + news[i] }), 1300)
+	h.a.tagFilterFor, h.a.tagFilter, h.a.tagFilterOn = "topic", "status", true
+	h.tt.Frame()
+	h.tt.Frame()
+	for _, n := range news {
+		if !showsSubstr(h, "Status report. "+n) {
+			t.Fatalf("filtered: %q", shownTexts(h))
+		}
+	}
+}
+
+func TestCommonStartEndsAtAWord(t *testing.T) {
+	for _, c := range []struct {
+		in   []string
+		want string
+	}{
+		{[]string{"Status report. Shipped", "Status report. Stopped"}, "Status report. "},
+		{[]string{"Same line", "Same line"}, "Same line"},
+		{[]string{"Imported from the old site", "Imported from the older one"}, "Imported from the "},
+		{[]string{"調査結果。停止した機器は1号機", "調査結果。停止した機器は2号機"}, "調査結果。"},
+		{[]string{"abc", "abd"}, ""},
+	} {
+		if got := commonStart(c.in); got != c.want {
+			t.Errorf("%q: %q, want %q", c.in, got, c.want)
+		}
+	}
+	for s, want := range map[string]bool{"content/blog/x.md": true, "notes.txt": true, "Shipped it": false, "v2": false, "Done.": false} {
+		if pathLike(s) != want {
+			t.Errorf("pathLike(%q) = %v", s, !want)
 		}
 	}
 }

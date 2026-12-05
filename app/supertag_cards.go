@@ -3,6 +3,7 @@ package main
 import (
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
@@ -136,7 +137,10 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 		a.cardList.ScrollTo(0, ui.Start)
 	}
 	fields := a.supertagFields(tag)
-	opening := a.sharedOpening(tag, arr)
+	var opening sharedLine
+	if strings.TrimSpace(a.tagFilter) == "" || a.tagFilterFor != strings.ToLower(tag) { // filtered: first lines in full, so what matched shows
+		opening = a.sharedOpening(tag, arr)
+	}
 	cardW := (w-2*cardsPadX-cardsBarW-float32(cols-1)*cardGap)/float32(cols) - 2*cardPad - 2 // inside its padding and rim
 	a.cardList.Key = func(i int) any {
 		if l := lines[i]; l.n == 0 {
@@ -178,7 +182,7 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 }
 
 // noteCard is one result as a card.
-func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supertagField, inner float32, opening string) {
+func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supertagField, inner float32, opening sharedLine) {
 	th := a.th
 	title := a.cardTitle(tag, e)
 	r := ui.Column(c.Key("card")).Grow(1).Height(cardH()).Padding(cardPad).Radius(8).Border(1, th.divider).
@@ -232,8 +236,9 @@ type previewBlock struct {
 	head  bool   // a heading: a little weight, the same size
 	text  string
 	// The first block's first line, cleaned, and the rest of it without
-	// that line (sharedOpening).
+	// that line (sharedOpening); leadHead, that line is a heading.
 	lead, rest string
+	leadHead   bool
 }
 
 // cardPreviewText draws the preview: each block from a new line, wrapping
@@ -354,6 +359,7 @@ func (a *app) previewBlocks(tag string, e taggedBlock, limit int) []previewBlock
 			return
 		}
 		if len(out) == 0 { // its first line apart: what sharedOpening compares
+			l.leadHead = l.leadHead || l.head
 			lines = strings.TrimLeft(lines, " \t\n")
 			first, rest, _ := strings.Cut(lines, "\n")
 			l.lead = a.readable(first, cardTextMax, "")
@@ -384,7 +390,8 @@ func (a *app) previewBlocks(tag string, e taggedBlock, limit int) []previewBlock
 		// follows its header (tag line, fields) and properties.
 		if pre := e.p.doc.Pre(); pre != nil {
 			if prose := core.HeaderText(pre, core.PreHeader(pre, a.tagDefs)); prose != "" {
-				add(previewBlock{}, proseText(prose))
+				lv, _, _ := headingAt(firstLine(prose))
+				add(previewBlock{leadHead: lv > 0}, proseText(prose))
 			}
 		}
 		blocks = e.p.doc.Blocks
@@ -438,40 +445,98 @@ func (a *app) previewBlocks(tag string, e taggedBlock, limit int) []previewBlock
 	return out
 }
 
-// sharedOpening is the opening line most cards of arr share, or "": when
-// at least 3 cards, and more than half of them, open on the same line,
-// or on lines whose opening (lineOpening) is the same, as boilerplate
-// does ("Part of Personal Portfolio. File: content/blog/x.md"). Read once
-// for the result set: arr is made again for another set, edit or graph.
-func (a *app) sharedOpening(tag string, arr *arrangement) string {
+// sharedLine is what most cards of a view open with: the opening their
+// first lines share (lineOpening) and the longest start those lines have
+// in common, cut where a word or sentence ends. A card removes only that
+// start from its first line.
+type sharedLine struct{ key, prefix string }
+
+// sharedOpening is what most cards of arr open with, none when fewer than
+// 3 cards, or not more than half of them, share their first line's
+// opening (lineOpening), as boilerplate does ("Part of Personal
+// Portfolio. File: content/blog/x.md"). A heading is never counted. Read
+// once for the result set: arr is made again for another set, edit or
+// graph.
+func (a *app) sharedOpening(tag string, arr *arrangement) sharedLine {
 	if arr.openingOK {
 		return arr.opening
 	}
 	arr.openingOK = true
 	if len(arr.out) < 3 {
-		return ""
+		return sharedLine{}
 	}
+	leads := make([]string, len(arr.out))
 	count := map[string]int{}
 	best, most := "", 0
-	for _, e := range arr.out {
+	for i, e := range arr.out {
 		var first []previewBlock
 		if m := a.cardMemos[cardMemoKey{e.b, tag}]; m != nil && m.prevOK && a.cardMemoAt == [2]int{a.edits, a.g.gen} {
 			first = m.prev
 		} else {
 			first = a.previewBlocks(tag, e, 1) // its first block only, not kept: 10k cards would crowd the memo
 		}
-		if len(first) == 0 || first[0].lead == "" {
+		if len(first) == 0 || first[0].lead == "" || first[0].leadHead {
 			continue
 		}
+		leads[i] = first[0].lead
 		o := lineOpening(first[0].lead)
 		if count[o]++; count[o] > most {
 			best, most = o, count[o]
 		}
 	}
-	if most >= 3 && most*2 > len(arr.out) {
-		arr.opening = best
+	if most < 3 || most*2 <= len(arr.out) {
+		return sharedLine{}
+	}
+	var group []string
+	for _, l := range leads {
+		if l != "" && lineOpening(l) == best {
+			group = append(group, l)
+		}
+	}
+	if p := commonStart(group); strings.TrimSpace(p) != "" {
+		arr.opening = sharedLine{key: best, prefix: p}
 	}
 	return arr.opening
+}
+
+// commonStart is the longest start every line has, cut back to where a
+// word or a sentence ends: after a space or a sentence's mark, or at the
+// end of a line where every line ends or has a space.
+func commonStart(lines []string) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	n := len(lines[0])
+	for _, l := range lines[1:] {
+		k := 0
+		for k < n && k < len(l) && l[k] == lines[0][k] {
+			k++
+		}
+		n = k
+	}
+	for !utf8.ValidString(lines[0][:n]) {
+		n--
+	}
+	ends := func(i int) bool { // a word ends at i in every line
+		for _, l := range lines {
+			if i < len(l) && l[i] != ' ' {
+				return false
+			}
+		}
+		return true
+	}
+	if ends(n) {
+		return lines[0][:n]
+	}
+	s := lines[0][:n]
+	for i := len(s); i > 0; {
+		r, size := utf8.DecodeLastRuneInString(s[:i])
+		if r == ' ' || strings.ContainsRune(".!?。！？、，：:;；", r) {
+			return s[:i]
+		}
+		i -= size
+	}
+	return ""
 }
 
 // lineOpening is how much of a line sharedOpening compares: its first
@@ -493,12 +558,35 @@ func lineOpening(line string) string {
 	return line
 }
 
-// shownPreview is the preview a card shows: without its first line when
-// that opens as most cards in the view do (sharedOpening), unless it is
-// all the card has. Kept with the card's memo.
-func (a *app) shownPreview(tag string, e taggedBlock, opening string) []previewBlock {
+// pathLike is whether s is one token that names a file: no spaces, and a
+// "/" in it or a file's extension at its end.
+func pathLike(s string) bool {
+	if s == "" || strings.ContainsAny(s, " \t") {
+		return false
+	}
+	if strings.Contains(s, "/") {
+		return true
+	}
+	dot := strings.LastIndexByte(s, '.')
+	if dot <= 0 || len(s)-dot-1 < 1 || len(s)-dot-1 > 5 {
+		return false
+	}
+	for _, r := range s[dot+1:] {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// shownPreview is the preview a card shows: its first line without the
+// start most cards in the view share (sharedOpening); the whole line goes
+// when nothing is left of it, or only a file's name or path, unless it is
+// all the card has. Kept with the card's memo, looked up before anything
+// is worked out.
+func (a *app) shownPreview(tag string, e taggedBlock, opening sharedLine) []previewBlock {
 	prev := a.cardPreviewBlocks(tag, e)
-	if opening == "" || len(prev) == 0 || lineOpening(prev[0].lead) != opening {
+	if opening.prefix == "" || len(prev) == 0 {
 		return prev
 	}
 	m := a.cardMemo(tag, e.b)
@@ -506,12 +594,21 @@ func (a *app) shownPreview(tag string, e taggedBlock, opening string) []previewB
 		return m.shown
 	}
 	shown := prev
-	switch {
-	case prev[0].rest != "":
-		shown = slices.Clone(prev)
-		shown[0].text, shown[0].head, shown[0].lead, shown[0].rest = prev[0].rest, false, "", ""
-	case len(prev) > 1:
-		shown = prev[1:]
+	if lead := prev[0].lead; !prev[0].leadHead && strings.HasPrefix(lead, opening.prefix) && lineOpening(lead) == opening.key {
+		rem := strings.TrimSpace(lead[len(opening.prefix):])
+		switch {
+		case rem != "" && !pathLike(rem): // its own words stay
+			shown = slices.Clone(prev)
+			shown[0].text = rem
+			if prev[0].rest != "" {
+				shown[0].text += " " + prev[0].rest
+			}
+		case prev[0].rest != "":
+			shown = slices.Clone(prev)
+			shown[0].text, shown[0].head, shown[0].lead, shown[0].rest = prev[0].rest, false, "", ""
+		case len(prev) > 1:
+			shown = prev[1:]
+		}
 	}
 	m.shown, m.shownFor, m.shownOK = shown, opening, true
 	return shown
@@ -527,7 +624,7 @@ type cardMemo struct {
 	parts                    []cardFieldParts
 	titleOK, prevOK, partsOK bool
 	shown                    []previewBlock // prev as shown: shownPreview
-	shownFor                 string
+	shownFor                 sharedLine
 	shownOK                  bool
 }
 

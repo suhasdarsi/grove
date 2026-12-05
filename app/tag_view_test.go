@@ -122,7 +122,7 @@ func TestCardPreviewShowsTheNotesMarks(t *testing.T) {
 	}
 	for i, w := range want {
 		got := blocks[i]
-		got.lead, got.rest = "", "" // sharedOpening's, not shown
+		got.lead, got.rest, got.leadHead = "", "", false // sharedOpening's, not shown
 		if got != w {
 			t.Fatalf("block %d: %+v, want %+v", i, blocks[i], w)
 		}

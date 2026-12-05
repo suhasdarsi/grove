@@ -175,9 +175,10 @@ type arrangement struct {
 	in, out []taggedBlock
 	groups  []resultGroup
 	lines   []int // the list's: a result's index, or -1-k for group k's heading; nil, the results alone
-	// opening is the opening most of these cards' previews share
-	// (sharedOpening), "" for none; read once for this result set.
-	opening   string
+	// opening is what most of these cards' previews open with
+	// (sharedOpening), none when its prefix is ""; read once for this
+	// result set.
+	opening   sharedLine
 	openingOK bool
 }
 
