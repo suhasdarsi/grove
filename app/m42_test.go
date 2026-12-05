@@ -571,8 +571,8 @@ func TestLongCrumbsStayInTheWindow(t *testing.T) {
 func TestExactlyOneSidebarRowIsChosenInBothThemes(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		h := open(t, "pages/p.md", map[string]string{
-			"pages/p.md":        "- a\n",
-			"pages/q.md":        "- b\n",
+			"pages/p.md":        "- a #p\n", // p and q are favorites and tags
+			"pages/q.md":        "- b #q\n",
 			"logseq/config.edn": "{:favorites [\"p\" \"q\"]}\n",
 		})
 		h.tt.SetDark(dark)
@@ -597,7 +597,7 @@ func TestExactlyOneSidebarRowIsChosenInBothThemes(t *testing.T) {
 			}
 		}
 		if rows != 4 {
-			t.Fatalf("dark %v: %d sidebar rows for p and q, want both pages in Favorites and All pages", dark, rows)
+			t.Fatalf("dark %v: %d sidebar rows for p and q, want both pages in Favorites and Tags", dark, rows)
 		}
 		if len(washed) != 1 || washed[0] != "p" {
 			t.Fatalf("dark %v: washed rows %q, want only p's", dark, washed)

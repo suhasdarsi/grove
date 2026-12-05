@@ -102,9 +102,9 @@ Supertags are how Grove classifies: a tag that carries fields.
   title, a block as its text with its page beside it when that says more.
   The tag's other fields line up in columns you can edit. The results
   update as you edit.
-- **Supertags**, under Journals in the sidebar, lists every tag with its
-  fields and how many pages and blocks have it. Open one for a table of
-  them.
+- The sidebar lists every tag, by name, with how many pages and blocks
+  have it, as Bear does. Click one for a table of them; right-click for
+  its actions.
 - Pages written before pages could carry tags often start with a block that
   repeats the title with the tag. **Settings › Library › Page tags**
   previews moving those tags and fields onto their pages, then converts
@@ -120,8 +120,8 @@ Supertags are how Grove classifies: a tag that carries fields.
   that does not exist yet can be made from it.
 - The menu bar holds every command with its key: File, Edit, Format (with
   Turn into), Block, View, Go, Window and Help.
-- The left sidebar lists Journals, Supertags, your Favorites and all pages.
-  `⌘\` (or `t l`) hides it.
+- The left sidebar lists Journals, your Favorites, All pages and Untagged
+  (each a list of pages), then your tags. `⌘\` (or `t l`) hides it.
 - **⇧-click** a link or a bullet to open it in the right sidebar, beside the
   page. It is drawn and edited exactly like the page.
 - Each page's **More** menu: Add tag to page, Configure supertag, Add to favorites, Rename

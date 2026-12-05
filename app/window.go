@@ -1,9 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -12,81 +15,104 @@ import (
 	"grove/core"
 )
 
-// The sidebar starts with Journals and Supertags, then
-// Favorites and All pages, each under a caption label. It is a
-// virtualized list: a graph of thousands of pages builds only the rows
-// in view.
+// The sidebar starts with Journals, then Favorites, then the notes by
+// tag as in Bear: All pages and Untagged, which open a list of pages in
+// the note's place, and every tag a page or block carries, by name, each
+// opening its table. It is a virtualized list: a graph of thousands of
+// tags builds only the rows in view.
 const (
 	sideLabel = iota
 	sideJournal
-	sideSupertags
 	sideFavorite
-	sidePage
+	sideAllPages
+	sideUntagged
+	sideTag
 )
 
 type sideItem struct {
 	kind  uint8
-	label string     // sideLabel's text; a favorite's name
-	p     *pageState // sidePage
+	label string     // sideLabel's text; a favorite's or a tag's name
+	p     *pageState // unused; kept for tests that read a row's page
 }
 
 const maxRecent = 8
 
 // sideItems lists the sidebar's rows, made again when what they show
-// changes.
+// changes: the pages, the favorites or the index (a tag comes or goes).
 func (a *app) sideItems() []sideItem {
-	key := [2]int{a.g.filesGen, a.favGen}
+	key := [3]int{a.g.filesGen, a.favGen, a.g.gen}
 	if a.side != nil && key == a.sideKey {
 		return a.side
 	}
 	a.sideKey = key
-	items := []sideItem{{kind: sideJournal, label: "Journals"}, {kind: sideSupertags, label: "Supertags"}}
+	items := []sideItem{{kind: sideJournal, label: "Journals"}}
 	if len(a.favorites) > 0 {
 		items = append(items, sideItem{kind: sideLabel, label: "Favorites"})
 		for _, n := range a.favorites {
 			items = append(items, sideItem{kind: sideFavorite, label: n})
 		}
 	}
-	items = append(items, sideItem{kind: sideLabel, label: "All pages"})
-	for _, p := range a.fileList() {
-		if !p.journal() {
-			items = append(items, sideItem{kind: sidePage, p: p})
+	items = append(items, sideItem{kind: sideLabel, label: "Notes"},
+		sideItem{kind: sideAllPages, label: "All pages"}, sideItem{kind: sideUntagged, label: "Untagged"})
+	tags := a.g.tagNames()
+	if len(tags) > 0 {
+		items = append(items, sideItem{kind: sideLabel, label: "Tags"})
+		for _, name := range tags {
+			items = append(items, sideItem{kind: sideTag, label: name})
 		}
 	}
 	a.side = items
 	return items
 }
 
-// markIndex is the first sidebar row showing what the note shows, or -1:
-// a page in both Favorites and All pages is marked only once.
-func (a *app) markIndex(items []sideItem) int {
-	if a.supertagDirectory || a.supertagDetail {
-		for i, item := range items {
-			if item.kind == sideSupertags {
-				return i
-			}
+// tagNames are every tag a page or block carries, and every tag page
+// with a definition, by name (case ignored): the sidebar's.
+func (g *graph) tagNames() []string {
+	var names []string
+	g.eachSupertag(func(key, name string) {
+		if key != actionKey || g.tagBlocks[key] > 0 || g.byName[key] != nil && templateBlock(g.byName[key]) != nil {
+			names = append(names, name)
 		}
-		return -1
+	})
+	slices.SortFunc(names, func(x, y string) int {
+		return cmp.Or(strings.Compare(strings.ToLower(x), strings.ToLower(y)), strings.Compare(x, y))
+	})
+	return names
+}
+
+// sideCurrent is whether the row shows what the note shows.
+func (a *app) sideCurrent(it sideItem) bool {
+	switch it.kind {
+	case sideLabel:
+		return false
+	case sideJournal:
+		return a.journal && !a.offNote()
+	case sideAllPages:
+		return a.pageList == pagesAll
+	case sideUntagged:
+		return a.pageList == pagesUntagged
+	case sideTag:
+		return a.supertagDetail && a.shown != nil && strings.EqualFold(a.shown.name, it.label)
 	}
+	p := a.g.find(it.label)
+	return !a.journal && !a.offNote() && p != nil && p == a.shown
+}
+
+// markIndex is the first sidebar row showing what the note shows, or -1:
+// a page both a favorite and a tag is marked only once.
+func (a *app) markIndex(items []sideItem) int {
 	for i, it := range items {
-		switch it.kind {
-		case sideLabel, sideSupertags:
-			continue
-		case sideJournal:
-			if a.journal {
-				return i
-			}
-			continue
-		}
-		p := it.p
-		if p == nil {
-			p = a.g.find(it.label)
-		}
-		if !a.journal && p != nil && p == a.shown {
+		if a.sideCurrent(it) {
 			return i
 		}
 	}
 	return -1
+}
+
+// offNote is whether the main pane shows a list (the tags' directory, a
+// tag's table, a list of pages) rather than a note.
+func (a *app) offNote() bool {
+	return a.supertagDirectory || a.supertagDetail || a.pageList != 0
 }
 
 func (a *app) sidebar(c *ui.Context) {
@@ -97,10 +123,10 @@ func (a *app) sidebar(c *ui.Context) {
 	a.sideList.Key = func(i int) any {
 		it := items[i]
 		switch it.kind {
-		case sidePage:
-			return "page " + it.p.rel
 		case sideFavorite:
 			return "favorite " + strings.ToLower(it.label)
+		case sideTag:
+			return "tag " + strings.ToLower(it.label)
 		}
 		return it.label
 	}
@@ -129,51 +155,52 @@ func (a *app) sidebar(c *ui.Context) {
 }
 
 // sideRow is one row: 28 tall, a 16px icon and the label in ui type, a
-// hover wash, the page shown on a neutral wash with its label in text
-// color at 500. A page row shows, on hover, the star that
-// makes it a favorite or not. Only the marked row (the first showing the
-// page) gets the selection; a repeat of it lower down looks like any row.
+// hover wash, the row of what the note shows on a neutral wash with its
+// label in text color at 500. A tag's row ends in how many pages and
+// blocks have it (the index's count: no walk per frame); a favorite's
+// shows, on hover, the star that takes it out. Only the marked row (the
+// first showing it) gets the selection.
 func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	th := a.th
 	name := it.label
-	var p *pageState
-	current := false
-	switch it.kind {
-	case sideJournal:
-		current = a.journal && !a.supertagDirectory && !a.supertagDetail
-	case sideSupertags:
-		current = a.supertagDirectory || a.supertagDetail
-	case sidePage:
-		p, name = it.p, it.p.name
-		fallthrough
-	default:
-		if p == nil {
-			p = a.g.find(name)
-		}
-		current = !a.journal && !a.supertagDirectory && !a.supertagDetail && p != nil && p == a.shown
-	}
+	current := a.sideCurrent(it) && marked
 	r := ui.Row(c).Height(28).PaddingX(10).AlignItems(ui.Center).Radius(6).Gap(8).Transition(hoverMotion)
 	t, w := th.sideText, tsUI.weight
 	hovered := r.Hovered()
 	switch {
-	case current && marked:
+	case current:
 		r.Background(th.sideChosen)
 		t, w = th.text, 500
 	case hovered:
 		r.Background(th.hover)
 	}
+	if it.kind == sideTag {
+		r.Label("Tag " + name)
+	}
 	starClicked := false
 	r.Children(func() {
-		icon := "file-text"
+		ink := pick(current, th.text, th.text2)
 		switch it.kind {
 		case sideJournal:
-			icon = "calendar-days"
-		case sideSupertags:
-			icon = "hashtag"
+			iconEl(c, "calendar-days", ink)
+		case sideAllPages:
+			iconEl(c, "file-text", ink)
+		case sideUntagged:
+			iconEl(c, "file-text", ink)
+		case sideTag:
+			a.tagIcon(c, name, 16, ink)
+		default:
+			iconEl(c, "file-text", ink)
 		}
-		iconEl(c, icon, pick(current && marked, th.text, th.text2))
-		tsUI.w(w).on(ui.Text(c, name)).TextColor(t).SingleLine().Grow(1)
-		if it.kind == sideJournal || it.kind == sideSupertags {
+		tsUI.w(w).on(ui.Text(c, name)).TextColor(t).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		switch it.kind {
+		case sideTag:
+			n := a.g.tagBlocks[strings.ToLower(name)]
+			tsCaption.on(ui.Text(c.Key("count"), strconv.Itoa(n))).TextColor(th.text3).Shrink(0).
+				Label(strconv.Itoa(n) + pick(n == 1, " has it", " have it"))
+			return
+		case sideFavorite:
+		default:
 			return
 		}
 		fav := a.isFavorite(name)
@@ -183,7 +210,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		if fav {
 			col = th.accent
 		}
-		show := hovered || it.kind == sideFavorite && fav && current && marked
+		show := hovered || fav && current
 		star.Draw(func(pt *ui.Painter, rc ui.Rect) {
 			if show {
 				drawIcon(pt, rc, pick(fav, "star-filled", "star"), 16, col)
@@ -194,25 +221,44 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 			a.toggleFavorite(name)
 		}
 	})
-	if it.kind != sideJournal && it.kind != sideSupertags {
+	switch it.kind {
+	case sideFavorite:
 		r.ContextMenu(func(m *ui.Menu) { a.pageMenu(c, m, name) })
+	case sideTag:
+		r.ContextMenu(func(m *ui.Menu) { a.tagMenu(c, m, name) })
 	}
-	if !r.Clicked() || starClicked || current && !(it.kind == sideSupertags && a.supertagDetail) {
+	if !r.Clicked() || starClicked || current {
 		return
 	}
 	switch it.kind {
 	case sideJournal:
 		a.navigate(place{journal: true})
-	case sideSupertags:
-		a.navigate(place{supertags: true})
+	case sideAllPages:
+		a.navigate(place{pages: pagesAll})
+	case sideUntagged:
+		a.navigate(place{pages: pagesUntagged})
+	case sideTag:
+		a.navigate(a.supertagPlace(name))
 	default:
-		if p == nil {
-			p = a.g.page(name)
-		}
-		if err := a.openPage(p); err != nil {
+		if err := a.openPage(a.g.page(name)); err != nil {
 			a.notice = err.Error()
 		}
 	}
+}
+
+// tagMenu is a sidebar tag's context menu: the tag's own actions, then
+// its page's (rename, favorites, delete and the rest).
+func (a *app) tagMenu(c *ui.Context, m *ui.Menu, name string) {
+	if m.Item("Open #" + name).Chosen() {
+		a.navigate(a.supertagPlace(name))
+	}
+	if m.Item("Configure supertag").Chosen() {
+		to := a.supertagPlace(name)
+		a.navigate(to)
+		a.openSupertagDefinition(to.p)
+	}
+	m.Separator()
+	a.pageMenu(c, m, a.g.supertagName(name))
 }
 
 // --- Favorites: grove/config.json's "favorites" -------------------------

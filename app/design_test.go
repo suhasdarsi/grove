@@ -145,23 +145,36 @@ func clickTitle(h *harness, s string) {
 
 func TestThePageShownIsMarkedOnceInTheSidebar(t *testing.T) {
 	h := open(t, "pages/p.md", map[string]string{
-		"pages/p.md":        "- a\n",
+		"pages/p.md":        "- a #p\n",
 		"logseq/config.edn": "{:favorites [\"p\"]}\n",
 	})
 	h.tt.Frame()
-	items := h.a.sideItems()
-	n := 0
-	for _, it := range items {
-		if it.p == h.a.shown || it.kind != sideLabel && it.kind != sideJournal && it.p == nil && h.a.g.find(it.label) == h.a.shown {
-			n++
+	marked := func() sideItem {
+		items := h.a.sideItems()
+		n := 0
+		for _, it := range items {
+			if h.a.sideCurrent(it) {
+				n++
+			}
 		}
+		mark := h.a.markIndex(items)
+		if mark < 0 {
+			t.Fatal("nothing marked")
+		}
+		return items[mark]
 	}
-	if n != 2 {
-		t.Fatalf("p appears %d times; want a row in Favorites and All pages", n)
+	if it := marked(); it.kind != sideFavorite || it.label != "p" {
+		t.Fatalf("marked %+v", it)
 	}
-	mark := h.a.markIndex(items)
-	if mark < 0 || items[mark].kind != sideFavorite {
-		t.Fatalf("marked %d (%+v)", mark, items)
+	h.a.navigate(h.a.supertagPlace("p")) // the tag p, whose page is the favorite p
+	h.tt.Frame()
+	if it := marked(); it.kind != sideTag || it.label != "p" {
+		t.Fatalf("marked %+v", it)
+	}
+	h.a.navigate(place{pages: pagesAll})
+	h.tt.Frame()
+	if it := marked(); it.kind != sideAllPages {
+		t.Fatalf("marked %+v", it)
 	}
 }
 

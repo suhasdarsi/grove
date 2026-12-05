@@ -1,0 +1,107 @@
+package main
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// The lists of pages the sidebar's Notes rows open in the note's place:
+// every page (journals have their own row), or those that carry no tag
+// at all. A row is the page's title, its tags and the day its file last
+// changed; a click opens the page.
+const (
+	pagesAll      = 1
+	pagesUntagged = 2
+)
+
+// pageListPages are the pages a list shows, by name, made again when the
+// files or the index change.
+func (a *app) pageListPages(which uint8) []*pageState {
+	key := [3]int{a.g.filesGen, a.g.gen, int(which)}
+	if a.pageRows != nil && key == a.pageRowsKey {
+		return a.pageRows
+	}
+	var out []*pageState
+	for _, p := range a.fileList() {
+		if p.journal() || which == pagesUntagged && len(p.supertags) > 0 {
+			continue
+		}
+		out = append(out, p)
+	}
+	a.pageRows, a.pageRowsKey = out, key
+	return out
+}
+
+// pageTags are the tags a page carries, on itself or its blocks, by name.
+func (a *app) pageTags(p *pageState) []string {
+	var names []string
+	for key := range p.supertags {
+		names = append(names, a.g.supertagName(key))
+	}
+	slices.SortFunc(names, func(x, y string) int { return strings.Compare(strings.ToLower(x), strings.ToLower(y)) })
+	return names
+}
+
+// lastChanged is when the page's file last changed, as Grove last read
+// or wrote it; zero for a page without a file.
+func lastChanged(p *pageState) time.Time {
+	if p.st != nil {
+		p.st.mu.Lock()
+		defer p.st.mu.Unlock()
+		return p.st.stamp.mod
+	}
+	return p.stamp.mod
+}
+
+func (a *app) pageListView(c *ui.Context) {
+	th := a.th
+	pages := a.pageListPages(a.pageList)
+	title := pick(a.pageList == pagesAll, "All pages", "Untagged")
+	ui.Column(c.Key("page list")).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
+		Padding(16, a.gut, 0, a.gut).Gap(12).Children(func() {
+		ui.Row(c.Key("title")).AlignItems(ui.End).Gap(10).Children(func() {
+			tsTitle.on(ui.Text(c, title)).TextColor(th.text)
+			tsCaption.on(ui.Text(c.Key("count"), plural(len(pages), "page"))).TextColor(th.text3).Padding(0, 0, 4, 0)
+		})
+		if len(pages) == 0 {
+			tsUI.on(ui.Text(c, pick(a.pageList == pagesAll, "No pages yet", "Every page has a tag"))).TextColor(th.text2)
+			return
+		}
+		a.pageListState.Key = func(i int) any { return pages[i].rel }
+		ui.List(c, &a.pageListState, len(pages), func(i int) {
+			p := pages[i]
+			r := ui.Row(c).Height(34).PaddingX(10).Gap(10).AlignItems(ui.Center).Radius(6).
+				Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label(p.name)
+			if r.Hovered() {
+				r.Background(th.hover)
+			}
+			r.Children(func() {
+				iconEl(c, "file-text", th.text2)
+				tsUI.on(ui.Text(c.Key("name"), p.name)).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
+				ui.Row(c.Key("tags")).Grow(1).Shrink(1).MinWidth(0).ClipX().Gap(4).Children(func() {
+					for _, tag := range a.pageTags(p) {
+						tsCaption.on(ui.RichText(c.Key(tag), supertagSpan("#"+tag, th))).SingleLine().Shrink(0)
+					}
+				})
+				if t := lastChanged(p); !t.IsZero() {
+					day := a.g.dayName(t.Format("2006-01-02"))
+					tsCaption.on(ui.Text(c.Key("changed"), day)).TextColor(th.text3).SingleLine().Shrink(0).
+						Label("Changed " + day)
+				}
+			})
+			if r.Clicked() || r.Shortcut(0, ui.KeyEnter) {
+				if err := a.openPage(p); err != nil {
+					a.notice = err.Error()
+				}
+			}
+		}).Grow(1)
+	})
+}
+
+// tagIcon is a tag's mark, size square, in ink: # for now.
+func (a *app) tagIcon(c *ui.Context, name string, size float32, ink ui.Color) ui.Element {
+	return ui.Icon(c, icon("hashtag")).Size(size, size).Shrink(0).TextColor(ink)
+}

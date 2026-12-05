@@ -69,13 +69,13 @@ func TestSupertagDirectoryOpensResultsAndDefinitions(t *testing.T) {
 		"pages/Project.md":       "- Supertag fields\n  supertag-template:: true\n  - Owner: Alex\n",
 		"pages/Plain page.md":    "- Just a note\n",
 	})
-	h.click("Supertags")
+	h.a.navigate(place{supertags: true})
 	h.tt.Frame()
 	h.shown("Action Item", "launch", "Project")
 	h.notShown("Ship the release", "Edit definition for Plain page")
 	items := h.a.sideItems()
-	if selected := h.a.markIndex(items); !h.a.supertagDirectory || selected < 0 || items[selected].kind != sideSupertags {
-		t.Fatal("the Supertags sidebar entry is not selected")
+	if selected := h.a.markIndex(items); !h.a.supertagDirectory || selected >= 0 {
+		t.Fatal("a sidebar row is selected for the directory, which has none")
 	}
 
 	if path := os.Getenv("GROVE_SUPERTAG_DIRECTORY_PREVIEW"); path != "" {
@@ -136,7 +136,7 @@ func TestSupertagDetailShowsEachTaggedBlockAndItsOwnFieldValues(t *testing.T) {
 	h.tt.SetSize(1040, 650)
 	h.a.clock = func() time.Time { return time.Date(2026, 12, 1, 10, 0, 0, 0, time.Local) }
 	h.tt.Frame()
-	h.click("Supertags")
+	h.a.navigate(place{supertags: true})
 	h.tt.Frame()
 	h.click("#Project")
 	h.tt.Frame()
@@ -180,7 +180,7 @@ func TestSupertagChipDirectoryAndPageLinkKeepTheirOwnDestinations(t *testing.T) 
 	if !h.a.supertagDetail || h.a.shown != tag {
 		t.Fatal("bracketed tag did not open the same results")
 	}
-	h.click("Supertags")
+	h.a.navigate(place{supertags: true})
 	h.tt.Frame()
 	h.click("#Project")
 	h.tt.Frame()
@@ -220,7 +220,7 @@ func TestSupertagWorkflowEditsFieldsAndCreatesTodayBlock(t *testing.T) {
 	h.a.clock = func() time.Time { return time.Date(2026, 12, 1, 10, 0, 0, 0, time.Local) }
 	h.tt.SetSize(1440, 760)
 	h.tt.Frame()
-	h.click("Supertags")
+	h.a.navigate(place{supertags: true})
 	h.tt.Frame()
 	h.click("#Project")
 	h.tt.Frame()

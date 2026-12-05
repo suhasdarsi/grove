@@ -40,7 +40,7 @@ func TestShiftClickOpensALinkBesideTheNote(t *testing.T) {
 			n++
 		}
 	}
-	if n < 2 || !h.inPane("Close Other") { // the page list's and the header's
+	if n < 1 || !h.inPane("Close Other") { // the header's
 		t.Fatalf("no breadcrumb header; texts %q", h.tt.Texts())
 	}
 }

@@ -28,15 +28,16 @@ func (h *harness) choose(item string) {
 	h.tt.Frame()
 }
 
-// A right-click on a page in the sidebar offers what the page's More menu
-// does; Delete asks first, and Cancel keeps the page.
+// A right-click on a tag in the sidebar offers the tag's actions, then
+// what its page's More menu does; Delete asks first, and Cancel keeps
+// the page.
 func TestTheSidebarsPagesHaveAContextMenu(t *testing.T) {
-	h := open(t, "pages/a.md", map[string]string{"pages/a.md": "- a body\n", "pages/b.md": "- b body\n"})
+	h := open(t, "pages/a.md", map[string]string{"pages/a.md": "- a body\n- #a #b\n", "pages/b.md": "- b body\n"})
 	h.tt.SetSize(1400, 800) // inPane's window
 	h.tt.Frame()
 	h.rightClickSide("b")
 	menu := h.tt.Menu()
-	for _, want := range []string{"Open", "Open in sidebar", "Add to favorites", "Rename…", "Copy page as Markdown", "Delete page…"} {
+	for _, want := range []string{"Open #b", "Configure supertag", "Open", "Open in sidebar", "Add to favorites", "Rename…", "Copy page as Markdown", "Delete page…"} {
 		if !slices.Contains(menu, want) {
 			t.Fatalf("no %q in %q", want, menu)
 		}

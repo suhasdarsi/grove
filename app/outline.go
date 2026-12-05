@@ -179,9 +179,13 @@ type app struct {
 	back, fwd         []place
 	goTo              *place
 	supertagDirectory bool
+	pageList          uint8 // pagesAll or pagesUntagged: a list of pages in the note's place; 0 none
 	supertagDetail    bool
 	supertagQuery     string
 	supertagList      ui.ListState
+	pageListState     ui.ListState
+	pageRows          []*pageState // pageListPages, kept until pageRowsKey changes
+	pageRowsKey       [3]int
 	supertagNodes     ui.ListState
 	supertagScroll    ui.ScrollState
 	supertagEdit      *supertagEdit
@@ -283,7 +287,7 @@ type app struct {
 	// favorites (as the config holds them) and the recent pages, where
 	// those are kept, the first key of a chord, and the search palette.
 	side        []sideItem
-	sideKey     [2]int
+	sideKey     [3]int
 	sideList    ui.ListState
 	sideHidden  bool
 	favorites   []string
@@ -396,6 +400,7 @@ type place struct {
 	back         int // -1 or 1: not a place but a step back or forward (a.goTo)
 	journal      bool
 	supertags    bool
+	pages        uint8 // pagesAll, pagesUntagged: a list of pages
 	tagDetail    bool
 	p            *pageState
 	fp           *pageState // the page of focus: in the journal, any day
@@ -411,6 +416,9 @@ func (a *app) here() place {
 	if a.supertagDirectory {
 		return place{supertags: true}
 	}
+	if a.pageList != 0 {
+		return place{pages: a.pageList}
+	}
 	first, _ := a.list.Visible()
 	return place{journal: a.journal, p: a.shown, tagDetail: a.supertagDetail, fp: a.cur, zoom: a.pathIn(a.shown, a.zoom), focus: a.pathIn(a.cur, a.editing), caret: a.caret, top: first}
 }
@@ -424,8 +432,8 @@ func (a *app) openPage(p *pageState) error {
 // navigate shows to, remembering where the note was for back.
 func (a *app) navigate(to place) {
 	defer a.use(&a.note)()
-	if to.supertags && a.supertagDirectory ||
-		!to.supertags && !a.supertagDirectory && to.tagDetail == a.supertagDetail && to.journal == a.journal &&
+	if to.supertags && a.supertagDirectory || to.pages != 0 && to.pages == a.pageList ||
+		!to.supertags && !a.supertagDirectory && to.pages == a.pageList && to.tagDetail == a.supertagDetail && to.journal == a.journal &&
 			(to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil {
 		return
 	}
@@ -462,12 +470,13 @@ func (a *app) show(to place) {
 	defer a.use(&a.note)()
 	a.finishSupertagEdit(true)
 	a.supertagDirectory = to.supertags
+	a.pageList = to.pages
 	a.supertagDetail = to.tagDetail
 	if to.tagDetail {
 		a.supertagNodes.ScrollTo(0, ui.Start)
 		a.supertagScroll.X = 0
 	}
-	if to.supertags {
+	if to.supertags || to.pages != 0 {
 		a.flushEditing()
 		a.stopEditing()
 		a.selAnchor, a.selHead = nil, nil

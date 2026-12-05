@@ -33,9 +33,7 @@ func typedGraph(t *testing.T) *harness {
 
 func (h *harness) openTagTable(tag string) {
 	h.t.Helper()
-	h.click("Supertags")
-	h.tt.Frame()
-	h.click("#" + nbsp(tag))
+	h.click("Tag " + tag) // the sidebar's row
 	h.tt.Frame()
 }
 

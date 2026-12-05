@@ -62,7 +62,7 @@ var commandGroups = []string{"App & window", "Navigate", "Page", "Writing", "Edi
 
 // Whether there is a page shown, a block edited, blocks chosen.
 func pageShown(a *app) bool {
-	return !a.supertagDirectory && !a.supertagDetail && !a.journal && a.shown != nil
+	return !a.offNote() && !a.journal && a.shown != nil
 }
 func editingBlock(a *app) bool { return a.editing != nil }
 func blocksChosen(a *app) bool { _, _, ok := a.selection(); return ok }

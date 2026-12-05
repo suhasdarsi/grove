@@ -71,7 +71,8 @@ func TestRenamingFromTheTitleMovesTheFileAndEveryLink(t *testing.T) {
 		t.Fatal("the old name is still a page")
 	}
 	// Grove's copy is the disk's: editing a.md now keeps the new link.
-	h.click("a")
+	h.a.openPage(h.a.g.find("a"))
+	h.tt.Frame()
 	h.editAt("see [[New name]] and #[[New name]]", 0)
 	h.tt.Type("I ")
 	h.wantFileOf("pages/a.md", "- I see [[New name]] and #[[New name]]\n")

@@ -28,29 +28,29 @@ func sideLabels(h *harness) []string {
 	return out
 }
 
-func TestTheSidebarHasJournalsSupertagsFavoritesAndAllPages(t *testing.T) {
+func TestTheSidebarHasJournalsFavoritesNotesAndTags(t *testing.T) {
 	h := open(t, "pages/a.md", map[string]string{
-		"pages/a.md":             "- in a\n",
-		"pages/b.md":             "- in b\n",
-		"pages/c.md":             "- in c\n",
+		"pages/a.md":             "- in a #Zeta\n",
+		"pages/b.md":             "- in b #alpha\n",
+		"pages/c.md":             "- in c #zeta\n",
 		"journals/2026_11_30.md": "- today\n",
 		"logseq/config.edn":      "{:meta/version 1\n ;; mine\n :favorites [\"b\"]}\n",
 	})
 	h.a.navigate(place{p: h.a.g.find("c")})
 	h.tt.Frame()
-	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Supertags|Favorites|b|All pages|a|b|c" {
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Favorites|b|Notes|All pages|Untagged|Tags|alpha|Zeta" {
 		t.Fatalf("sidebar %q", got)
 	}
-	h.shown("Journals", "Supertags", "Favorites", "All pages")
-	if h.tt.HasText("Recent") {
-		t.Fatal("the sidebar lists recently visited pages")
+	h.shown("Journals", "Favorites", "All pages", "Untagged", "Tags")
+	if h.tt.HasText("Recent") || h.tt.HasText("Supertags") {
+		t.Fatal("the sidebar lists recent pages or the Supertags entry")
 	}
 }
 
 func TestEmptySectionsAreLeftOut(t *testing.T) {
 	h := open(t, "", map[string]string{"pages/a.md": "- in a\n"})
 	h.tt.Frame()
-	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Supertags|All pages|a" {
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Notes|All pages|Untagged" {
 		t.Fatalf("sidebar %q", got)
 	}
 }
@@ -58,25 +58,25 @@ func TestEmptySectionsAreLeftOut(t *testing.T) {
 func TestTheStarMakesAFavoriteInTheConfig(t *testing.T) {
 	cfg := "{\n  \"other\": \"x\"\n}\n" // a key Grove doesn't know stays
 	h := open(t, "pages/a.md", map[string]string{
-		"pages/a.md":        "- in a\n",
+		"pages/a.md":        "- in a #a\n",
 		"pages/b.md":        "- in b\n",
 		"grove/config.json": cfg,
 	})
 	h.tt.Frame()
-	if err := h.tt.Click("Add to favorites"); err != nil { // a's, the first page row's star
-		t.Fatal(err)
-	}
-	h.tt.Frame()
+	h.rightClickSide("a") // the tag a, whose page is a
+	h.choose("Add to favorites")
 	h.wantFileOf("grove/config.json", "{\n  \"favorites\": [\n    \"a\"\n  ],\n  \"other\": \"x\"\n}\n")
-	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Supertags|Favorites|a|All pages|a|b" {
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Favorites|a|Notes|All pages|Untagged|Tags|a" {
 		t.Fatalf("sidebar %q", sideLabels(h))
 	}
+	h.a.openPage(h.a.g.find("a")) // the favorite's star shows while it is the page shown
+	h.tt.Frame()
 	if err := h.tt.Click("Remove from favorites"); err != nil {
 		t.Fatal(err)
 	}
 	h.tt.Frame()
 	h.wantFileOf("grove/config.json", cfg)
-	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Supertags|All pages|a|b" {
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Notes|All pages|Untagged|Tags|a" {
 		t.Fatalf("sidebar after removing the favorite: %q", got)
 	}
 	if _, err := os.Stat(filepath.Join(h.a.dir, "logseq")); err == nil {
@@ -84,7 +84,7 @@ func TestTheStarMakesAFavoriteInTheConfig(t *testing.T) {
 	}
 }
 
-func TestPageKeepsItsLeadingIconWhenFavorited(t *testing.T) {
+func TestAFavoriteHasTheLeadingPageIcon(t *testing.T) {
 	h := open(t, "pages/a.md", map[string]string{
 		"pages/a.md": "- in a\n",
 		"pages/b.md": "- in b\n",
@@ -113,17 +113,12 @@ func TestPageKeepsItsLeadingIconWhenFavorited(t *testing.T) {
 		}
 		return icons
 	}
-	before := pageIcons()
-	if len(before) != 1 {
-		t.Fatalf("want one All pages row, got %d", len(before))
+	if before := pageIcons(); len(before) != 0 {
+		t.Fatalf("b is in the sidebar: %d rows", len(before))
 	}
 	h.a.toggleFavorite("b")
-	if pinned := pageIcons(); len(pinned) != 2 || pinned[0] != before[0] || pinned[1] != before[0] {
-		t.Fatal("pinning changed the leading page icon in Favorites or All pages")
-	}
-	h.a.toggleFavorite("b")
-	if unpinned := pageIcons(); len(unpinned) != 1 || unpinned[0] != before[0] {
-		t.Fatal("unpinning changed the leading page icon in All pages")
+	if pinned := pageIcons(); len(pinned) != 1 {
+		t.Fatal("no Favorites row for b")
 	}
 }
 
@@ -363,9 +358,12 @@ func TestPagesAddedChangedAndRemovedOutsideShowUp(t *testing.T) {
 	}
 	h.tt.Advance(2 * pollEvery)
 	h.tt.Frame()
-	got := strings.Join(sideLabels(h), "|")
-	if !strings.HasSuffix(got, "All pages|b|c|new one") {
-		t.Fatalf("sidebar %q", got)
+	var names []string
+	for _, p := range h.a.pageListPages(pagesAll) {
+		names = append(names, p.name)
+	}
+	if got := strings.Join(names, "|"); got != "b|c|new one" {
+		t.Fatalf("All pages %q", got)
 	}
 	if b := h.a.g.find("b"); b == nil || !b.exists || b.doc.Blocks[0].Content != "b came from elsewhere" {
 		t.Fatal("b not read")
@@ -412,18 +410,18 @@ func TestConfigFavoritesChangedOutsideShowUp(t *testing.T) {
 func TestTheSidebarBuildsOnlyTheRowsInView(t *testing.T) {
 	files := map[string]string{}
 	for i := 0; i < 2000; i++ {
-		files[fmt.Sprintf("pages/page %04d.md", i)] = "- x\n"
+		files[fmt.Sprintf("pages/page %04d.md", i)] = fmt.Sprintf("- x #tag-%04d\n", i)
 	}
 	h := open(t, "pages/page 0000.md", files)
 	h.tt.Frame()
-	if n := len(h.a.sideItems()); n != 2003 { // Journals, Supertags, All pages and 2,000 pages
+	if n := len(h.a.sideItems()); n != 2005 { // Journals, Notes, All pages, Untagged, Tags and 2,000 tags
 		t.Fatalf("%d items", n)
 	}
 	first, last := h.a.sideList.Visible()
 	if last-first > 40 {
 		t.Fatalf("rows %d..%d built", first, last)
 	}
-	if h.tt.HasText("page 1999") {
-		t.Fatal("the last page is built")
+	if h.tt.HasText("tag-1999") {
+		t.Fatal("the last tag is built")
 	}
 }

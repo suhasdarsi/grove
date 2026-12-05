@@ -166,7 +166,7 @@ func TestChoosingAGraphFolderSwitchesToIt(t *testing.T) {
 		t.Fatalf("not switched: dir %q, asked from %q", s.a.dir, asked)
 	}
 	tt.Frame()
-	if !tt.HasText("elsewhere") || tt.HasText("in the first graph") {
+	if s.a.g.find("elsewhere") == nil || tt.HasText("in the first graph") {
 		t.Fatalf("second graph not shown; texts %q", tt.Texts())
 	}
 	if readSettings(sf).Graph != other {

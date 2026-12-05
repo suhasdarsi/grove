@@ -89,8 +89,10 @@ func TestAReferenceEditedOutStaysWhileEdited(t *testing.T) {
 	h.shown("2 linked references")
 	// Shown again, it is gone.
 	h.a.stopEditing()
-	h.click("apples")
-	h.click("Gardening")
+	h.a.openPage(h.a.g.find("apples"))
+	h.tt.Frame()
+	h.a.openPage(h.a.g.find("Gardening"))
+	h.tt.Frame()
 	if got := strings.Join(h.refRows(), " | "); strings.Contains(got, "see nothing") {
 		t.Fatalf("still listed: %s", got)
 	}

@@ -1,4 +1,4 @@
-<!-- commit: e720e73 -->
+<!-- commit: 569afa0 -->
 # grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -23,7 +23,8 @@
 - `cli/` — the grove command (JSON over core; contract in SPEC.md) and `guide.md`, its `help` text and Claude Code's skill. `supertags.go`: tags, tagged, tag/untag, set, migrate-tags. `cmd/grove/` runs it; so does the app binary as `Grove cli …`.
 - `app/` — MyGo UI. Views are functions of state; edits go through core ops.
   - `outline.go` — app state, places/navigation, `flatten` (rows, carried and query projections), keys.
-  - `view.go`, `header.go`, `window.go`, `pane.go` — note, header/menu, sidebar, right sidebar.
+  - `view.go`, `header.go`, `window.go`, `pane.go` — note, header/menu, sidebar (Journals, Favorites, Notes: All pages/Untagged, then every tag by name with its count, as in Bear), right sidebar.
+  - `page_list.go` — All pages / Untagged: a list of pages in the note's place (`place.pages`).
   - `supertag*.go` — supertags: fields, directory, results table, definition (type menu, options editor, option rename), live queries (`#tag | Field = value | sort F [desc] | group F`; results drawn once with field columns). `supertag_view.go` — `arrange`/`arrangement` (sort by field type, group by `SortKey.ID`, the list's lines; kept across frames until an edit), sort headings (Title/Page columns are `:title`/`:page`), group control; the table's view in settings `TagViews`, keyed by notes folder + tag (`tagViewKey`). `page_tags.go` — a page's tags and fields under its title. `migrate_view.go` — Settings › Library › Page tags (preview, convert).
   - `daily.go`, `daily_outline.go` — Today carries open tasks due (or captured) today from other pages under `[[Action Item]]`, as projected rows; only that parent block is written.
   - `commands.go` — the command table: every command's id, name, group, menu, default key, scope; drives keys, menu bar (`menubar.go`), palette and Settings › Shortcuts. `keymap.go` — key combos, user bindings, conflicts.

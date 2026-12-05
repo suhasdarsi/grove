@@ -102,7 +102,7 @@ func (a *app) view(c *ui.Context) {
 		}
 		if a.editing == nil {
 			done := a.use(a.selIn) // the chosen blocks' sheet
-			if !a.supertagDirectory {
+			if !a.supertagDirectory && a.pageList == 0 {
 				a.selectionKeys(c, note)
 			}
 			a.chordKeys(c, note)
@@ -146,6 +146,10 @@ func (a *app) view(c *ui.Context) {
 			}
 			if a.supertagDirectory {
 				a.supertagsView(c)
+				return
+			}
+			if a.pageList != 0 {
+				a.pageListView(c)
 				return
 			}
 			if a.supertagDetail {

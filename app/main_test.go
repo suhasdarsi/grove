@@ -147,7 +147,7 @@ func (h *harness) notShown(texts ...string) {
 var chrome = map[string]bool{
 	"Hide sidebar": true, "Show sidebar": true, "Back": true, "Forward": true, "Search": true, "More": true,
 	"Calendar": true, "Unlinked references": true, "Journals": true, "Favorites": true, "Recent": true, "All pages": true,
-	"Add to favorites": true, "Remove from favorites": true,
+	"Add to favorites": true, "Remove from favorites": true, "Notes": true, "Untagged": true, "Tags": true,
 }
 
 func (h *harness) caret(want int) {
@@ -229,7 +229,7 @@ func TestFirstRunMakesAGraphWithAGettingStartedPage(t *testing.T) {
 	defer b.closeAll()
 	bt := ui.NewTester(b.view, 1000, 700)
 	today, _ := core.JournalName(time.Now().Format("2006-01-02"))
-	if !b.journal || b.shown.name != today || !bt.HasText(today) || !bt.HasText(gettingStartedName) {
+	if !b.journal || b.shown.name != today || !bt.HasText(today) || b.g.find(gettingStartedName) == nil {
 		t.Fatalf("later launch not on the journal: %q; texts %q", b.shown.name, bt.Texts())
 	}
 	// Deleted, it does not come back, even with no page left at all.
@@ -308,7 +308,7 @@ func TestPageListOpensAnotherPageSavingThisOne(t *testing.T) {
 		"journals/2026_11_30.md": "- today\n",
 		"journals/2026_11_29.md": "- yesterday\n",
 	})
-	h.shown("All pages", "a", "b", "x/y", "in a")
+	h.shown("All pages", "in a")
 	var names []string
 	for _, p := range h.a.g.files() {
 		names = append(names, p.name)
@@ -318,7 +318,11 @@ func TestPageListOpensAnotherPageSavingThisOne(t *testing.T) {
 	}
 	h.click("in a")
 	h.tt.Type("!")
-	h.click("b") // before the save delay: opening b saves a first
+	h.click("All pages") // before the save delay: leaving a saves it first
+	h.tt.Frame()
+	h.shown("a", "b", "x/y")
+	h.notShown("Nov 30th, 2026")
+	h.click("b")
 	h.shown("in b")
 	h.notShown("in a!")
 	h.a.g.find("a").st.flush()

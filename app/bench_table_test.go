@@ -38,11 +38,7 @@ func benchTableOpen(b *testing.B, a *app, tt interface {
 	Advance(time.Duration)
 }) {
 	b.Helper()
-	if err := tt.Click("Supertags"); err != nil {
-		b.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.Click("#post"); err != nil {
+	if err := tt.Click("Tag post"); err != nil { // the sidebar's row
 		b.Fatal(err)
 	}
 	tt.Frame()
