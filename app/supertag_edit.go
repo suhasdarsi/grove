@@ -12,7 +12,8 @@ type supertagCell struct {
 	p      *pageState
 	b      *core.Block // nil when adding a field to the definition
 	field  string
-	in     *sheet // nil in tag results; the definition's or the page's sheet
+	in     *sheet // the sheet it is drawn in: one cell per sheet (nil for the results table's add-field)
+	def    bool   // a default in tag p's definition
 	addTag bool   // the input for a new tag on page p
 }
 
@@ -178,7 +179,7 @@ func (a *app) finishSupertagEdit(save bool) {
 		a.addSupertagField(edit.p, value)
 		return
 	}
-	if edit.in != nil && (edit.b == nil || !edit.b.Pre) {
+	if edit.def {
 		template := templateBlock(edit.p)
 		if template != edit.b || template != nil && valueOfSupertagField(template, edit.field) != edit.before {
 			a.notice = "This default changed while you were editing it."
@@ -324,7 +325,7 @@ func (a *app) supertagDefinition(c *ui.Context, e paneEntry) {
 			ui.Row(c.Key(field.name)).PaddingX(8).MinHeight(30).AlignItems(ui.Center).Gap(12).Children(func() {
 				tsUI.on(ui.Text(c, field.name)).TextColor(th.text).SingleLine().Width(0).Grow(1).MinWidth(0)
 				ui.Row(c).Width(0).Grow(1).MinWidth(0).Children(func() {
-					a.supertagValue(c, supertagCell{p: e.p, b: template, field: field.name, in: e.s}, field.value, "Default for "+field.name)
+					a.supertagValue(c, supertagCell{p: e.p, b: template, field: field.name, in: e.s, def: true}, field.value, "Default for "+field.name)
 				})
 			})
 		}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/egoist/mygo/ui"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -186,4 +187,26 @@ func (h *harness) fileOf(rel string) string {
 		h.t.Fatal(err)
 	}
 	return string(data)
+}
+
+// The same query page in the note and the right sidebar: editing a
+// result's field in one draws one editor, and the value lands once.
+func TestQueryFieldEditInTheNoteAndTheSidebar(t *testing.T) {
+	h := open(t, "pages/Blog.md", blogFixture())
+	h.tt.SetSize(1900, 900)
+	h.tt.Frame()
+	h.a.paneW = 700
+	h.a.openBeside("Blog", tokLink)
+	h.tt.Frame()
+	h.tt.Advance(400 * time.Millisecond)
+	h.clickNth("Published of Why plain text outlives every app", 1) // the sidebar's
+	if e := h.a.supertagEdit; e == nil || !h.tt.Focused("Published of Why plain text outlives every app") {
+		t.Fatalf("no editor: %+v; texts %q", e, h.tt.Texts())
+	}
+	h.tt.Type("[[2026-12-05]]")
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.tt.Frame()
+	h.wantFileOf("pages/Why plain text outlives every app.md",
+		"- Why plain text outlives every app #[[Blog Post]]\n\t- Status: Draft\n\t- Published: [[2026-12-05]]\n- First paragraph of the post.\n")
 }

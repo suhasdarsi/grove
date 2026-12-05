@@ -183,7 +183,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				for _, field := range fields {
 					value := valueOfSupertagField(entry.b, field.name)
 					ui.Row(c.Key(field.name)).Width(fieldWidth).Grow(fieldGrow).Shrink(0).AlignItems(ui.Center).Children(func() {
-						a.supertagValue(c, supertagCell{p: entry.p, b: entry.b, field: field.name}, value, "Edit "+field.name)
+						a.supertagValue(c, supertagCell{p: entry.p, b: entry.b, field: field.name, in: a.sheet}, value, "Edit "+field.name)
 					})
 				}
 				// The page, where it says more than the title does.
