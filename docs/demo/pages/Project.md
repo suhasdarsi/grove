@@ -1,1 +1,5 @@
-- A page type for longer pieces of work.
+- Supertag fields
+  supertag-template:: true
+	- Status: active
+	- Season:
+- A tag for longer pieces of work.

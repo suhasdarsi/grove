@@ -1,4 +1,4 @@
-<!-- commit: 71274d6 -->
+<!-- commit: 2ab5303 -->
 # grove — fast native outliner (Logseq-compatible Markdown)
 
 ## Stack
@@ -16,12 +16,13 @@
 
 ## Layout
 - `core/` — outline engine: parse, serialize, ops, graph index, search, undo clone, `WriteFileAtomic` (atomic.go). No UI imports.
+  - `supertag.go` — the supertag model shared by app and CLI: fields, tag lines, a page's header (tags + `Name: value` lines before the first bullet), template fields. `tagindex.go` — graph-wide tags/tagged for the CLI. `migrate.go` — `PlanPageTags`/`ApplyPageTags` (title-repeating first block → page tags; backups; idempotent).
 - `core/update/` — in-app updates: release check, download, install.
-- `cli/` — the grove command (JSON over core; contract in SPEC.md) and `guide.md`, its `help` text and Claude Code's skill. `cmd/grove/` runs it; so does the app binary as `Grove cli …`.
+- `cli/` — the grove command (JSON over core; contract in SPEC.md) and `guide.md`, its `help` text and Claude Code's skill. `supertags.go`: tags, tagged, tag/untag, set, migrate-tags. `cmd/grove/` runs it; so does the app binary as `Grove cli …`.
 - `app/` — MyGo UI. Views are functions of state; edits go through core ops.
   - `outline.go` — app state, places/navigation, `flatten` (rows, carried and query projections), keys.
   - `view.go`, `header.go`, `window.go`, `pane.go` — note, header/menu, sidebar, right sidebar.
-  - `supertag*.go` — supertags: fields, directory, results table, definition, live queries (`#tag | Field = value`).
+  - `supertag*.go` — supertags: fields, directory, results table, definition, live queries (`#tag | Field = value`; results drawn once with field columns). `page_tags.go` — a page's tags and fields under its title. `migrate_view.go` — Settings › Library › Page tags (preview, convert).
   - `daily.go`, `daily_outline.go` — Today carries open tasks due (or captured) today from other pages under `[[Action Item]]`, as projected rows; only that parent block is written.
   - `commands.go` — the command table: every command's id, name, group, menu, default key, scope; drives keys, menu bar (`menubar.go`), palette and Settings › Shortcuts. `keymap.go` — key combos, user bindings, conflicts.
   - `settings_view.go` — Settings as a full-window page (rail + cards: General, Appearance, Shortcuts, Library, About). `settings.go` — the settings file (load reports a corrupt file, never resets it).
@@ -47,4 +48,6 @@
 - Typing benchmarks alternate x and Backspace (`typeOrErase`) so the text length does not grow with b.N. Headless frame times include MyGo's CPU rasterizer (a goroutine team), which the GPU window does not pay.
 - `GROVE_TIMING=1` prints first-frame times and, every 100 frames, p50/p95/max frame time to stderr; `TestTypingFrames2000` (e2e) reads them.
 - Undo keeps at most `maxUndo` whole-page snapshots, fewer on huge pages (`undoBlocks`). Per-block view maps are pruned by `pruneBlockMaps`; each page memoizes its texts' supertag names (`walkTags`, read by `scanTags` in tagscan.go, held equal to `tokenize` by a randomized test).
+- A `Name: value` line is a field only where a tag on its block/page defines it. Tag chips use NBSP (`nbsp`), so texts in tests read `#two\u00a0words`.
+- `blogFixture` (app/blogpost_fixture_test.go) is the owner's Blog Post shape; `GROVE_RENDER_DIR=… go test ./app -run 'Render|ConvertPageTags'` writes query/page/migration renders.
 - Unedited files are never rewritten; block edits change only their lines. Blocks and properties from older Grove versions are plain Markdown (`legacy_notes_test.go`).

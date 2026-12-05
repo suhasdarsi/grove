@@ -1,8 +1,8 @@
 # Grove: reading and changing the user's notes
 
-Grove is an outliner. The user's notes are plain Markdown files in one
-folder, the graph, in the format Logseq uses. The `grove` command reads,
-searches and changes them. Grove picks up every change while it is open.
+Grove is an outliner. The user's notes are plain Markdown outlines in one
+folder, the graph. The `grove` command reads, searches, tags and changes
+them. Grove picks up every change while it is open.
 
 ## Find the graph first
 
@@ -24,6 +24,15 @@ below.
     grove delete $G "Page name"      # moves the file to logseq/.recycle
     grove stats $G                   # counts of pages, blocks and links
 
+Supertags (see below):
+
+    grove tags $G                    # every tag, its fields, how many have it
+    grove tagged $G "Blog Post" Status=Draft    # what has the tag (filters optional)
+    grove tag $G "Page name" "Blog Post"        # tags the page, with the tag's fields
+    grove untag $G "Page name" "Blog Post"
+    grove set $G "Page name" Status Published   # sets one of the page's fields
+    grove migrate-tags $G            # lists pages to move tags onto; --apply converts
+
 Everything prints JSON except `read` (Markdown) and `help`. Errors go to
 standard error with a non-zero exit status.
 
@@ -31,9 +40,9 @@ standard error with a non-zero exit status.
 
 - Every line of an outline is a block: `- ` then its text. A child block is
   indented one tab more than its parent.
-- A page may start with properties, one per line: `type:: [[Project]]`.
-  A block's properties go on the lines after it, indented like its text:
-  `  id:: 6a1f…`. Never change or remove an `id::`: other blocks point at it.
+- A block may have hidden bookkeeping lines after it, indented like its
+  text: `  id:: 6a1f…`. Never change or remove an `id::`: other blocks point
+  at it.
 - Links: `[[Page name]]`, `#tag`, `#[[two words]]`. A link to a page that does
   not exist yet is fine; the page appears once something links to it.
 - A block reference is `((uuid))`: the text of the block with that `id::`.
@@ -44,6 +53,37 @@ standard error with a non-zero exit status.
 - Journal days live in `journals/YYYY_MM_DD.md`; other pages in
   `pages/<name>.md`.
 
+## Supertags: how pages and blocks are classified
+
+A supertag is a tag with fields. Classify with supertags, never with
+`type::` or other `key:: value` properties.
+
+- A tag's fields are defined on the tag's page, in a block marked
+  `supertag-template:: true` with one `Name: default` child per field.
+  `grove tags` lists them.
+- A page carries tags in its header, before its first bullet: a first line
+  of only tags, then one `Name: value` line per field, then a blank line:
+
+      #[[Blog Post]] #idea
+      Status: Draft
+      Published: [[2026-12-01]]
+
+      - The first block of the page
+
+  Use `grove tag` and `grove set` rather than writing these lines by hand.
+  Don't repeat the page's title as a block to hang a tag on.
+- A block carries a tag in its text, its fields as children:
+
+      - Call the printer #[[Action Item]]
+      	- Due: [[2026-12-05]]
+
+- A `Name: value` line is a field only if a tag on its page or block
+  defines that name; otherwise it is ordinary text.
+- A live query is a block of its own: `#[[Blog Post]] | Status = Draft`.
+  Grove shows what matches under it; nothing is written.
+- Older pages may still start with `key:: value` properties. Grove shows
+  them as fields of the same name; leave them as they are unless asked.
+
 ## Working with the user's notes
 
 - Read a page before changing it, and keep everything you were not asked to
@@ -51,9 +91,12 @@ standard error with a non-zero exit status.
 - To add something, prefer `append`: it adds one line and touches nothing
   else. To change a page, read it, make the whole new text from what you
   just read, and `write` it at once; never write from an old or partial read.
-- `write` keeps the page as it was in `logseq/bak/<file>/<time>.md` and
-  prints that path as `backup`; `rename` does the same for every file it
-  rewrites (`backups`). Tell the user where, if they may want it back.
+- `write`, `tag`, `untag` and `set` keep the page as it was in
+  `logseq/bak/<file>/<time>.md` and print that path as `backup`; `rename`
+  and `migrate-tags --apply` do the same for every file they rewrite. Tell
+  the user where, if they may want it back.
+- Run `migrate-tags` without `--apply` first and show the user its list;
+  apply only when they agree.
 - If Grove is open with unsaved typing on the page you write, their typing
   wins and your version goes to `logseq/bak`. Read the page back after
   writing to check.

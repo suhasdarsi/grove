@@ -23,7 +23,7 @@ import (
 // when to use it.
 const skillHeader = `---
 name: grove
-description: Read, search and change the user's notes in Grove, an outliner that keeps Logseq-style Markdown files in one folder, with the grove command. Use when the user asks about their notes, journal, pages or tasks, or asks to add, edit, reorganise, rename or delete them.
+description: Read, search, tag and change the user's notes in Grove, an outliner that keeps plain Markdown outlines in one folder, with the grove command. Use when the user asks about their notes, journal, pages, tasks or supertags (tags with fields), or asks to add, edit, classify, reorganise, rename or delete them.
 ---
 
 `

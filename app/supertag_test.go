@@ -342,7 +342,7 @@ func TestSupertagDefinitionToggleKeepsResultsAndOtherPanes(t *testing.T) {
 	h.tagDefinitionMenu()
 	h.tt.Advance(time.Second)
 	checkOpen(true)
-	h.shown("Close definition", "Existing blocks keep their values.")
+	h.shown("Close definition", "Existing ones keep their values.")
 	h.notShown("Close sidebar")
 	for _, pair := range [][2]string{{"Owner", "Morgan"}, {"Default value", "Alex"}} {
 		heading, headOK := h.tt.Find(pair[0])

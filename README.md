@@ -74,14 +74,43 @@ toolkit drawn on the GPU. There is no webview, no JavaScript and no cgo.
 
 ### Supertags
 
-- A tag can carry fields. On the tag's page, **More → Configure supertag**
-  adds a `Supertag fields` block with one `Name: value` child per field (an
-  empty value leaves the field blank). Typing the tag on a block adds its
-  fields as children.
-- A live query lists the blocks with a tag whose field has a value:
-  `#book | Status = reading`. The results update as you edit.
-- **Supertags**, under Journals in the sidebar, lists every tag in the graph.
-  Open one to see its blocks and their field values in a table.
+Supertags are how Grove classifies: a tag that carries fields.
+
+- On the tag's page, **More → Configure supertag** adds a `Supertag fields`
+  block with one `Name: value` child per field (the value is the default;
+  empty leaves the field blank).
+- **A page** takes tags from **More → Add tag to page**, the sidebar's
+  right-click menu or `⌘K`. They show as chips under the title, with the
+  tags' fields beneath, each edited in place; right-click a chip (or its ×)
+  to remove it. A page can have several. In the file they are plain lines
+  before the first bullet:
+
+  ```markdown
+  #[[Blog Post]] #idea
+  Status: Draft
+  Published: [[2026-12-01]]
+
+  - The first block of the page
+  ```
+
+- **A block** takes a tag by typing it; its fields are added as children
+  (`- Status: Draft`).
+- A `Name: value` line is a field only when a tag on its page or block
+  defines that name; any other such line stays your text. Older page
+  properties (`status:: draft`) show and edit as fields of the same name.
+- A live query lists what has a tag whose field has a value:
+  `#[[Blog Post]] | Status = Draft`. Each result reads once: a page as its
+  title, a block as its text with its page beside it when that says more.
+  The tag's other fields line up in columns you can edit. The results
+  update as you edit.
+- **Supertags**, under Journals in the sidebar, lists every tag with its
+  fields and how many pages and blocks have it. Open one for a table of
+  them.
+- Pages written before pages could carry tags often start with a block that
+  repeats the title with the tag. **Settings › Library › Page tags**
+  previews moving those tags and fields onto their pages, then converts
+  them, keeping each file in `logseq/bak` first. Only the exact shape is
+  converted; the preview says why any other page stays as it is.
 
 ![A supertag page with its fields and a live query](docs/screenshots/supertag.png)
 
@@ -96,14 +125,12 @@ toolkit drawn on the GPU. There is no webview, no JavaScript and no cgo.
   `⌘\` (or `t l`) hides it.
 - **⇧-click** a link or a bullet to open it in the right sidebar, beside the
   page. It is drawn and edited exactly like the page.
-- Each page's **More** menu: Configure supertag, Add to favorites, Rename
+- Each page's **More** menu: Add tag to page, Configure supertag, Add to favorites, Rename
   (every link to the page is rewritten), Copy page as Markdown, Open in
   sidebar, Delete page, Keyboard shortcuts and Settings.
 - Right-click a page in the left sidebar for Open, Open in sidebar,
-  favorites, Rename, Copy page as Markdown and Delete page (which asks
-  first).
-- Page properties (`type:: [[Project]]`) show as a compact list under the
-  title.
+  favorites, Rename, Add tag, Copy page as Markdown and Delete page (which
+  asks first).
 
 ![Search across pages and blocks](docs/screenshots/search.png)
 

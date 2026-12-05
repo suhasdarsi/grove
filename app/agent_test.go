@@ -146,3 +146,35 @@ func TestGroveWriteWhileTheAppHasThePageOpen(t *testing.T) {
 		}
 	}
 }
+
+// A skill installed by an older Grove, which taught type:: properties, is
+// offered as an update; Update writes this version's, which teaches
+// supertags.
+func TestTheAgentPageUpdatesAnOlderSkill(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	skill, _ := agentPaths(home)
+	os.MkdirAll(filepath.Dir(skill), 0o755)
+	older := "---\nname: grove\ndescription: older\n---\n\n- A page may start with properties, one per line: `type:: [[Project]]`.\n"
+	os.WriteFile(skill, []byte(older), 0o644)
+
+	h := openPage(t, "- x\n")
+	h.a.agentExe = func() (string, error) { return "", os.ErrNotExist }
+	h.a.openSettingsAt("Agent")
+	h.tt.Frame()
+	h.shown("Update available", "Update")
+	h.click("Update")
+	got, err := os.ReadFile(skill)
+	if err != nil || string(got) != skillText() {
+		t.Fatalf("skill not updated: %v", err)
+	}
+	if strings.Contains(string(got), "type::") && !strings.Contains(string(got), "never with\n`type::`") {
+		t.Fatal("the skill still teaches type::")
+	}
+	if !strings.Contains(string(got), "grove tag $G") {
+		t.Fatal("the skill does not teach the supertag commands")
+	}
+	h.tt.Frame()
+	h.shown("Installed")
+	h.notShown("Update available")
+}

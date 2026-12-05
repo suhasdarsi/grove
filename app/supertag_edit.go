@@ -310,7 +310,7 @@ func (a *app) supertagDefinition(c *ui.Context, e paneEntry) {
 			}
 		})
 		tsTitle.on(ui.Text(c, "#"+name)).TextColor(th.text).SingleLine().Shrink(1)
-		tsCaption.on(ui.Text(c, "Defaults apply when this tag is added to a block. Existing blocks keep their values.")).TextColor(th.text2)
+		tsCaption.on(ui.Text(c, "Defaults apply when this tag is added to a page or block. Existing ones keep their values.")).TextColor(th.text2)
 		ui.Row(c.Key("definition headings")).Padding(6, 8).Background(th.hover).Radius(5).Gap(12).Children(func() {
 			tsCaption.on(ui.Text(c, "Field")).TextColor(th.text2).Width(0).Grow(1).MinWidth(0).SingleLine()
 			ui.Row(c).Width(0).Grow(1).MinWidth(0).Children(func() {

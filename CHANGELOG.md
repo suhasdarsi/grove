@@ -6,6 +6,33 @@ All notable changes to Grove are recorded here. The format follows
 
 ## Unreleased
 
+### Added
+
+- Pages carry supertags. Add one from the page's More menu, the sidebar's
+  right-click menu or `⌘K`; it shows as a chip under the title, with its
+  fields beneath, each edited in place. In the file it is a line of tags
+  before the first bullet, then one `Name: value` line per field.
+- Settings › Library › Page tags moves tags from a first block that repeats
+  the page's title onto the page, after a preview of what changes and what
+  stays and why. Each file is kept in `logseq/bak` first; running it again
+  changes nothing. `grove migrate-tags` does the same (`--apply` to write).
+- `grove tags`, `grove tagged <tag> [Field=value…]`, `grove tag`/`untag
+  <page> <tag>` and `grove set <page> <field> <value>`, for agents.
+- The Supertags list shows each tag's fields and how many pages and blocks
+  have it.
+
+### Changed
+
+- A live query's results read once: a page by its title, a block by its
+  text without the queried tag, its page beside it only when that says
+  more. The tag's other fields line up in columns under one heading, and
+  long titles wrap within their column instead of running into them.
+- Tag chips keep their words on one line.
+- Page properties show and edit as fields: a name and a value, no `::`.
+  The supertag results table names pages by title.
+- The Grove skill teaches supertags as the way to classify pages, in place
+  of `type::` properties.
+
 ## [0.13.0] - 2026-12-04
 
 ### Added

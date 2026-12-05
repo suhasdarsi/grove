@@ -1,6 +1,6 @@
-type:: [[Project]]
-status:: active
-season:: Spring 2027
+#Project
+Status: active
+Season: Spring 2027
 
 - ## Beds
 	- Four beds on the east side, rotated each year.
