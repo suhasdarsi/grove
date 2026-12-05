@@ -40,11 +40,16 @@ func parseSupertagQuery(content string) (supertagQuery, bool) {
 	if tag == "" {
 		return supertagQuery{}, false
 	}
-	segments := strings.Split(expression, "|")
+	segments, closed := querySegments(expression)
 	field, value, equal := strings.Cut(segments[0], "=")
 	q := supertagQuery{tag: tag, field: strings.TrimSpace(field), value: strings.TrimSpace(value)}
-	q.valid = equal && q.field != "" && q.value != "" && !strings.ContainsAny(q.field, "[]") &&
-		!strings.ContainsAny(strings.TrimSpace(content), "\r\n")
+	quoted := strings.HasPrefix(q.value, `"`)
+	if quoted { // "A | B": a value that holds a pipe; nothing after its closing quote
+		inner, after, _ := strings.Cut(q.value[1:], `"`)
+		q.value, quoted = inner, strings.TrimSpace(after) == ""
+	}
+	q.valid = equal && closed && (quoted || !strings.HasPrefix(strings.TrimSpace(value), `"`)) && q.field != "" && q.value != "" &&
+		!strings.ContainsAny(q.field, "[]") && !strings.ContainsAny(strings.TrimSpace(content), "\r\n")
 	for _, seg := range segments[1:] { // "sort Field [asc|desc]", "group Field": once each
 		verb, arg, _ := strings.Cut(strings.TrimSpace(seg), " ")
 		arg = strings.TrimSpace(arg)
@@ -70,6 +75,26 @@ func parseSupertagQuery(content string) (supertagQuery, bool) {
 		}
 	}
 	return q, true
+}
+
+// querySegments splits a query's text after its tag at each pipe, but
+// one in a quoted value: a quote right after the "=" opens it, the next
+// closes it; any other quote is text. closed is false when one is left
+// open.
+func querySegments(s string) (segments []string, closed bool) {
+	in, from := false, 0
+	for i := 0; i < len(s); i++ {
+		switch {
+		case s[i] == '"' && in:
+			in = false
+		case s[i] == '"' && strings.HasSuffix(strings.TrimRight(s[from:i], " \t"), "=") && len(segments) == 0:
+			in = true
+		case s[i] == '|' && !in:
+			segments = append(segments, s[from:i])
+			from = i + 1
+		}
+	}
+	return append(segments, s[from:]), !in
 }
 
 func (a *app) querySupertags(q supertagQuery) []taggedBlock {

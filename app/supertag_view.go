@@ -388,10 +388,11 @@ func (q supertagQuery) view() tableView {
 // as itself) and "| group Field" when set.
 func queryLine(content string, v tableView) string {
 	line := strings.TrimSpace(firstLine(content))
-	parts := strings.Split(line, "|")
-	out := []string{strings.TrimSpace(parts[0])}
-	if len(parts) > 1 {
-		out = append(out, strings.TrimSpace(parts[1]))
+	head, rest, pipe := strings.Cut(line, "|")
+	out := []string{strings.TrimSpace(head)}
+	if pipe { // the condition as written, a quoted pipe in it kept
+		parts, _ := querySegments(rest)
+		out = append(out, strings.TrimSpace(parts[0]))
 	}
 	if v.Sort != "" {
 		out = append(out, "sort "+v.Sort+pick(v.Desc, " desc", " asc"))

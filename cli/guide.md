@@ -124,6 +124,7 @@ A supertag is a tag with fields. Classify with supertags, never with
   reached through a symbolic link that leads out of it is refused, and
   `migrate-tags` leaves linked page files alone.
 - A live query is a block of its own: `#[[Blog Post]] | Status = Draft`.
+  A value with a pipe in it is quoted: `#Note | Topic = "A | B"`.
   Grove shows what matches under it; nothing is written. It may end with
   `| sort Field asc` (or `desc`) and `| group Field`, each naming a field
   the tag defines (any other shows as the query's error):
