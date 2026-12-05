@@ -83,7 +83,7 @@ func (a *app) querySupertags(q supertagQuery) []taggedBlock {
 		}
 	}
 	var results []taggedBlock
-	for _, entry := range a.g.taggedBlocks(q.tag) {
+	for _, entry := range a.tagged(q.tag) {
 		if def.MatchValue(a.fieldValue(entry.b, q.field), q.value, a.g.dateFmt) {
 			results = append(results, entry)
 		}

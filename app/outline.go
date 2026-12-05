@@ -202,8 +202,10 @@ type app struct {
 	tagFilterRef      ui.Ref
 	filtered          []taggedBlock
 	filteredAt        filterKey
-	pageRows          []*pageState // pageListPages, kept until pageRowsKey changes
-	pageRowsKey       [3]int
+	pageRows          [3][]*pageState // pageListPages, by list, kept until pageRowsKey changes
+	pageRowsKey       [3][2]int
+	taggedOf          map[string][]taggedBlock // tagged, by lower name, kept until taggedAt changes
+	taggedAt          [2]int
 	supertagNodes     ui.ListState
 	supertagScroll    ui.ScrollState
 	supertagEdit      *supertagEdit
@@ -318,7 +320,7 @@ type app struct {
 	pal         *palette
 	viewAnchor  *core.Block // a tag view switching List and Cards: the result to keep in view
 	anchorTries int         // frames spent reaching it in the cards
-	pageRowsOK  bool        // pageRows is for pageRowsKey (an empty list too)
+	pageRowsOK  [3]bool     // pageRows[i] is for pageRowsKey[i] (an empty list too)
 	markKey     markKey
 	markOK      bool
 	mark        int

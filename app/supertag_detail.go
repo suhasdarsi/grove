@@ -45,6 +45,27 @@ func walkTaggedWith(blocks []*core.Block, names func(string, func(string)), visi
 	}
 }
 
+// tagged is g.taggedBlocks(name), collected once per change: kept until
+// an edit or a change to the index. Callers do not change the slice.
+func (a *app) tagged(name string) []taggedBlock {
+	at := [2]int{a.edits, a.g.gen}
+	if a.taggedAt != at || a.taggedOf == nil || len(a.taggedOf) > 16 {
+		a.taggedOf, a.taggedAt = map[string][]taggedBlock{}, at
+	}
+	key := strings.ToLower(name)
+	if t, ok := a.taggedOf[key]; ok {
+		return t
+	}
+	taggedWalks++
+	t := a.g.taggedBlocks(name)
+	a.taggedOf[key] = t
+	return t
+}
+
+// taggedWalks counts the tagged blocks collected: tests hold it to once
+// per change.
+var taggedWalks int
+
 func (g *graph) taggedBlocks(name string) []taggedBlock {
 	var pages []*pageState
 	key := strings.ToLower(name)
@@ -69,7 +90,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	tag := a.shown
 	name := a.g.supertagName(tag.name)
 	view := a.tagView(name)
-	all := a.g.taggedBlocks(name)
+	all := a.tagged(name)
 	arr := a.arrangement(name, a.filterResults(name, all), view)
 	if len(all) == 0 && (!tag.exists || templateBlock(tag) == nil) && !tag.unsaved() && strings.ToLower(name) != actionKey {
 		a.goTo = &place{pages: pagesAll} // the tag is gone: no use, no definition

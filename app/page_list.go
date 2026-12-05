@@ -20,9 +20,9 @@ const (
 // pageListPages are the pages a list shows, by name, made again when the
 // files or the index change.
 func (a *app) pageListPages(which uint8) []*pageState {
-	key := [3]int{a.g.filesGen, a.g.tagsGen, int(which)}
-	if a.pageRowsOK && key == a.pageRowsKey { // an empty list is kept too
-		return a.pageRows
+	key := [2]int{a.g.filesGen, a.g.tagsGen}                // each list its own: going between them makes none again
+	if a.pageRowsOK[which] && key == a.pageRowsKey[which] { // an empty list is kept too
+		return a.pageRows[which]
 	}
 	listBuilds++
 	var out []*pageState
@@ -32,7 +32,7 @@ func (a *app) pageListPages(which uint8) []*pageState {
 		}
 		out = append(out, p)
 	}
-	a.pageRows, a.pageRowsKey, a.pageRowsOK = out, key, true
+	a.pageRows[which], a.pageRowsKey[which], a.pageRowsOK[which] = out, key, true
 	return out
 }
 
