@@ -90,10 +90,34 @@ func lineEnd(b *Block, doc *Document) string {
 	return doc.Newline
 }
 
+// keepEnds gives regenerated lines the endings they were read with: a
+// line whose text is one of the old lines' (in order) keeps that line's
+// ending, so an edit changes only the bytes of the lines it changed.
+// The others take end. Old lines are compared at indentation ind.
+func keepEnds(lines []rawLine, old []rawLine, oldIndent, ind string) {
+	j := 0
+	for i := range lines {
+		for k := j; k < len(old); k++ {
+			text := old[k].text
+			if !isBlank(text) && strings.HasPrefix(text, oldIndent) {
+				text = ind + text[len(oldIndent):]
+			}
+			if text == lines[i].text {
+				if old[k].end != "" {
+					lines[i].end = old[k].end
+				}
+				j = k + 1
+				break
+			}
+		}
+	}
+}
+
 // emitHead writes b's head at indentation ind.
 func emitHead(out []rawLine, b *Block, ind string, doc *Document) []rawLine {
 	if b.edited || len(b.head) == 0 {
 		end := lineEnd(b, doc)
+		from := len(out)
 		lines := strings.Split(b.Content, "\n")
 		out = append(out, rawLine{ind + "- " + lines[0], end})
 		for _, l := range lines[1:] {
@@ -106,6 +130,7 @@ func emitHead(out []rawLine, b *Block, ind string, doc *Document) []rawLine {
 		for _, kv := range b.Properties {
 			out = append(out, rawLine{ind + "  " + kv[0] + ":: " + kv[1], end})
 		}
+		keepEnds(out[from:], b.head, b.indent, ind)
 		return out
 	}
 	if ind == b.indent {
@@ -128,6 +153,7 @@ func emitPre(out []rawLine, b *Block, doc *Document) []rawLine {
 		return append(out, b.tail...)
 	}
 	end := lineEnd(b, doc)
+	from := len(out)
 	for _, kv := range b.Properties {
 		out = append(out, rawLine{kv[0] + ":: " + kv[1], end})
 	}
@@ -136,6 +162,7 @@ func emitPre(out []rawLine, b *Block, doc *Document) []rawLine {
 			out = append(out, rawLine{l, end})
 		}
 	}
+	keepEnds(out[from:], b.head, "", "")
 	n := len(b.head)
 	for n > 0 && isBlank(b.head[n-1].text) {
 		n--

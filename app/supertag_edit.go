@@ -31,7 +31,7 @@ type supertagEdit struct {
 	seen         bool
 	done         int      // Enter or blur commits, Escape cancels
 	choices      []string // a choice field's options: offered under the input
-	hi           int      // the option arrows have reached, among those shown
+	hi           int      // the option arrows have reached, among those shown; -1 none
 	at           ui.Rect  // the input, last frame: the options hang from it
 }
 
@@ -49,6 +49,22 @@ func (e *supertagEdit) shown() []string {
 		}
 	}
 	return out
+}
+
+// lit is the option Enter takes, among those shown: the one the arrows
+// reached, else the first once the text is typed; -1 when the user has
+// done neither, so Enter keeps the value (one that fits no option stays
+// as written, nothing highlighted for it).
+func (e *supertagEdit) lit(shown []string) int {
+	switch {
+	case len(shown) == 0 || strings.TrimSpace(e.text) == "":
+		return -1
+	case e.hi >= 0:
+		return min(e.hi, len(shown)-1)
+	case e.text != e.before:
+		return 0
+	}
+	return -1
 }
 
 const supertagCellPad = 4
@@ -86,9 +102,7 @@ func (a *app) startSupertagEdit(c *ui.Context, cell supertagCell, value string) 
 	edit := &supertagEdit{supertagCell: cell, text: value, before: value}
 	if def := a.cellDef(cell); def.TypeOf() == core.TypeChoice && !cell.addTag && cell.field != "" {
 		edit.choices = def.Options
-		if i := slices.IndexFunc(def.Options, func(o string) bool { return strings.EqualFold(o, strings.TrimSpace(value)) }); i >= 0 {
-			edit.hi = i
-		}
+		edit.hi = slices.IndexFunc(def.Options, func(o string) bool { return strings.EqualFold(o, strings.TrimSpace(value)) })
 	}
 	a.supertagEdit = edit
 	edit.ref.Focus()
@@ -107,13 +121,17 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 				switch k.Key {
 				case ui.KeyDown, ui.KeyUp:
 					if len(shown) > 0 {
-						edit.hi = (edit.hi + pick(k.Key == ui.KeyDown, 1, len(shown)-1)) % len(shown)
+						if at := edit.lit(shown); at < 0 {
+							edit.hi = pick(k.Key == ui.KeyDown, 0, len(shown)-1)
+						} else {
+							edit.hi = (at + pick(k.Key == ui.KeyDown, 1, len(shown)-1)) % len(shown)
+						}
 					}
 					return true
 				case ui.KeyEnter:
 					edit.text = k.Text()
-					if shown = edit.shown(); len(shown) > 0 && strings.TrimSpace(edit.text) != "" {
-						edit.text = shown[min(edit.hi, len(shown)-1)]
+					if shown = edit.shown(); edit.lit(shown) >= 0 {
+						edit.text = shown[edit.lit(shown)]
 					}
 					edit.done = 1
 					return true
@@ -267,6 +285,7 @@ func (a *app) choiceList(c *ui.Context, edit *supertagEdit) {
 	th := a.th
 	w, h := c.Size()
 	shown := edit.shown()
+	lit := edit.lit(shown)
 	ui.Overlay(c, func() {
 		mw := max(at.W, 180)
 		top := at.Y + at.H + 4
@@ -281,9 +300,9 @@ func (a *app) choiceList(c *ui.Context, edit *supertagEdit) {
 			}
 			for i, o := range shown {
 				r := ui.Row(c.Key("option " + o)).Height(28).PaddingX(8).AlignItems(ui.Center).Radius(6).
-					Cursor(ui.CursorPointer).Role(ui.RoleOption).Label(o).Checked(i == edit.hi)
+					Cursor(ui.CursorPointer).Role(ui.RoleOption).Label(o).Checked(i == lit)
 				switch {
-				case i == min(edit.hi, len(shown)-1):
+				case i == lit:
 					r.Background(th.textSel)
 				case r.Hovered():
 					r.Background(th.hover)
@@ -663,6 +682,30 @@ func (a *app) setOptions(p *pageState, field string, options []string) bool {
 	})
 }
 
+// renameInDefinition writes options, in which from was renamed to to, and
+// the field's default with it when the default was from: one edit.
+func (a *app) renameInDefinition(p *pageState, field string, options []string, from, to string) {
+	if err := a.open(p); err != nil {
+		a.notice = err.Error()
+		return
+	}
+	defer a.use(&a.note)()
+	a.cur = p
+	a.change(func() error {
+		template, err := ensureSupertagTemplate(p)
+		if err != nil {
+			return err
+		}
+		if err := core.SetFieldOptions(p.doc, template, field, options); err != nil {
+			return err
+		}
+		if v := a.cellDefOf(p, field).Value; strings.EqualFold(strings.TrimSpace(v), from) {
+			return core.SetBlockField(p.doc, template, field, to, a.tagDefs)
+		}
+		return nil
+	})
+}
+
 // optionRename is an option renamed whose old name notes still use:
 // the definition asks whether they follow.
 type optionRename struct {
@@ -697,7 +740,7 @@ func (a *app) writeOption(cell supertagCell, before, value string) {
 	}
 	if uses == 0 {
 		options[cell.opt-1] = value
-		a.setOptions(cell.p, cell.field, options)
+		a.renameInDefinition(cell.p, cell.field, options, before, value)
 		return
 	}
 	a.optionRename = &optionRename{p: cell.p, field: cell.field, from: before, to: value, uses: uses}
@@ -745,7 +788,7 @@ func (a *app) renameOption(r *optionRename, notes bool) {
 	if !notes {
 		options := slices.Clone(def.Options)
 		options[k] = r.to
-		a.setOptions(r.p, r.field, options)
+		a.renameInDefinition(r.p, r.field, options, r.from, r.to)
 		return
 	}
 	if err := a.flushEditing(); err != nil { // core works on the files: they must hold everything first
@@ -753,15 +796,32 @@ func (a *app) renameOption(r *optionRename, notes bool) {
 		return
 	}
 	res, err := core.RenameOption(a.dir, r.p.name, r.field, r.from, r.to, true, time.Now())
-	a.reloadFiles(res.Files)
-	switch {
-	case err != nil:
-		a.notice = "Could not rename the option: " + err.Error()
-	case len(res.Skipped) > 0:
-		a.notice = fmt.Sprintf("Renamed %q to %q in %s; not in: %s", r.from, r.to, plural(res.Values, "note"), strings.Join(res.Skipped, "; "))
-	default:
-		a.notice = fmt.Sprintf("Renamed %q to %q in the definition and %s.", r.from, r.to, plural(res.Values, "note"))
+	a.reloadFiles(res.Files())
+	a.notice = renameNotice(r.from, r.to, res, err)
+}
+
+// renameNotice says what a rename wrote and what it did not.
+func renameNotice(from, to string, res core.OptionRename, err error) string {
+	if err != nil {
+		return "Could not rename the option: " + err.Error()
 	}
+	var sb strings.Builder
+	switch {
+	case res.Definition:
+		fmt.Fprintf(&sb, "Renamed %q to %q in the definition", from, to)
+		if res.Default {
+			sb.WriteString(" (its default too)")
+		}
+		fmt.Fprintf(&sb, " and %s.", plural(res.Values, "note"))
+	case res.Values > 0:
+		fmt.Fprintf(&sb, "Changed %q to %q in %s; the definition still lists %q.", from, to, plural(res.Values, "note"), from)
+	default:
+		fmt.Fprintf(&sb, "Nothing was renamed; the definition still lists %q.", from)
+	}
+	for _, f := range res.NotWritten {
+		fmt.Fprintf(&sb, " Not written: %s (%s).", f.File, f.Error)
+	}
+	return sb.String()
 }
 
 // reloadFiles reads back pages core wrote on disk. Undo has nothing

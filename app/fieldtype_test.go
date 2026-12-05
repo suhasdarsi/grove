@@ -252,7 +252,7 @@ func TestRenamingAnOptionOffersToUpdateTheNotes(t *testing.T) {
 	h.click("Rename only the option")
 	h.tt.Frame()
 	h.flushAll()
-	if !strings.Contains(h.fileOf("pages/Blog Post.md"), "options: Drafting, In review, Published") ||
+	if !strings.Contains(h.fileOf("pages/Blog Post.md"), "\t- Status: Drafting\n\t\t- type: choice\n\t\t- options: Drafting, In review, Published") ||
 		!strings.Contains(h.fileOf("pages/Alpha.md"), "Status: Draft\n") {
 		t.Fatal("renaming only the option")
 	}
@@ -274,7 +274,7 @@ func TestRenamingAnOptionOffersToUpdateTheNotes(t *testing.T) {
 	h.tt.Frame()
 	h.click("Update 2 notes")
 	h.tt.Frame()
-	if !strings.Contains(h.a.notice, `Renamed "Draft" to "Drafting" in the definition and 2 notes.`) {
+	if !strings.Contains(h.a.notice, `Renamed "Draft" to "Drafting" in the definition (its default too) and 2 notes.`) {
 		t.Fatalf("notice %q", h.a.notice)
 	}
 	if got := h.fileOf("pages/Alpha.md"); got != strings.Replace(alpha, "Status: Draft", "Status: Drafting", 1) {

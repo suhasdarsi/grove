@@ -173,9 +173,10 @@ func TestRenameOptionRewritesNotesWithBackups(t *testing.T) {
 	read := func(rel string) string { b, _ := os.ReadFile(filepath.Join(dir, rel)); return string(b) }
 	now := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
 
-	// The option only: the notes keep their values, which no longer match.
+	// The option only: the notes keep their values, which no longer match;
+	// the definition's own default is the option, so it follows.
 	res, err := RenameOption(dir, "blog post", "status", "draft", "Drafting", false, now)
-	if err != nil || len(res.Files) != 1 || res.Values != 0 {
+	if err != nil || len(res.Written) != 1 || res.Values != 0 || !res.Definition || !res.Default {
 		t.Fatalf("%+v %v", res, err)
 	}
 	if !strings.Contains(read("pages/Blog Post.md"), "options: Drafting, Published") || read("pages/First.md") != files["pages/First.md"] {
@@ -187,13 +188,16 @@ func TestRenameOptionRewritesNotesWithBackups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Values != 0 { // nothing says Drafting
+	if res.Values != 0 || len(res.Written) != 1 || !res.Default { // no note says Drafting
 		t.Fatalf("%+v", res)
 	}
-	os.WriteFile(filepath.Join(dir, "pages/Blog Post.md"), []byte(strings.Replace(read("pages/Blog Post.md"), "Writing", "Draft", 1)), 0o644)
+	os.WriteFile(filepath.Join(dir, "pages/Blog Post.md"), []byte(files["pages/Blog Post.md"]), 0o644)
 	res, err = RenameOption(dir, "Blog Post", "Status", "Draft", "Writing", true, now.Add(2*time.Second))
-	if err != nil || res.Values != 2 || len(res.Files) != 3 {
+	if err != nil || res.Values != 2 || len(res.Written) != 3 || len(res.NotWritten) != 0 || !res.Definition {
 		t.Fatalf("%+v %v", res, err)
+	}
+	if got := read("pages/Blog Post.md"); got != "- Supertag fields\n  supertag-template:: true\n\t- Status: Writing\n\t\t- type: choice\n\t\t- options: Writing, Published\n" {
+		t.Fatalf("definition: %q", got)
 	}
 	if got := read("pages/First.md"); got != "#[[Blog Post]]\nStatus: Writing\n\n- body\n" {
 		t.Fatalf("page header: %q", got)

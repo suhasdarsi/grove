@@ -26,7 +26,9 @@ func definitionRow(template *Block, field string) *Block {
 }
 
 // setLine sets row's child "key: value" line: changed in place, added
-// when missing, removed when value is "".
+// when missing, removed when value is "". Only the line's own first line
+// changes: what is written under it (more lines, child blocks) stays,
+// and a line with anything under it is not removed (the error says so).
 func setLine(doc *Document, row *Block, key, value string) error {
 	var line *Block
 	for _, child := range row.Children {
@@ -46,9 +48,15 @@ func setLine(doc *Document, row *Block, key, value string) error {
 			return nil
 		}
 		return ApplyOps(doc, []Op{{Op: "set_content", At: doc.PathOf(b), Content: content}})
+	case value == "" && (len(line.Children) > 0 || strings.Contains(line.Content, "\n") || hasText(line.tail)):
+		return fmt.Errorf("the %q line has more written under it; remove that first, or edit the tag's page", key)
 	case value == "":
 		return ApplyOps(doc, []Op{{Op: "delete", At: doc.PathOf(line)}})
-	case line.Content == content:
+	}
+	if _, rest, more := strings.Cut(line.Content, "\n"); more {
+		content += "\n" + rest
+	}
+	if line.Content == content {
 		return nil
 	}
 	return ApplyOps(doc, []Op{{Op: "set_content", At: doc.PathOf(line), Content: content}})
@@ -145,20 +153,44 @@ func AppendField(doc *Document, parent *Block, f Field) error {
 	return ApplyOps(doc, []Op{{Op: "set_content", At: doc.PathOf(b), Content: content}})
 }
 
-// OptionRename is what RenameOption wrote.
+// OptionRename is what RenameOption did: every file it wrote, and every
+// file it meant to write but did not, with why.
 type OptionRename struct {
-	Files   []string `json:"files"`   // the files written, each kept in grove/bak first
-	Values  int      `json:"values"`  // the values changed in notes
-	Skipped []string `json:"skipped"` // values it could not change, and why
+	Written    []OptionFile `json:"written"`     // each kept in grove/bak first
+	NotWritten []OptionFile `json:"not_written"` // left as they were
+	Values     int          `json:"values"`      // notes' values changed, in the files written
+	Definition bool         `json:"definition"`  // the definition now lists the new name
+	Default    bool         `json:"default"`     // and its default, which was the old option, is the new one
+}
+
+// OptionFile is one file of a rename: its values to change, and why it
+// was not written when it wasn't.
+type OptionFile struct {
+	File   string `json:"file"`
+	Values int    `json:"values"`
+	Error  string `json:"error,omitempty"`
+}
+
+// Files are the files written.
+func (r OptionRename) Files() []string {
+	var out []string
+	for _, f := range r.Written {
+		out = append(out, f.File)
+	}
+	return out
 }
 
 // RenameOption renames one of a choice field's options on the tag's page
 // and, when notes is set, every value of that field that is the old
-// option (ignoring case) on what has the tag. Each file is kept in
-// grove/bak before it is written, and none is written if it changed
-// since it was read.
+// option (as the editor reads it: case and spaces at the ends ignored) on
+// what has the tag. Definitions' templates are not notes: only the tag's
+// own default changes, when it is the old option. Each file is read once;
+// it is written only if it still holds those bytes, kept in grove/bak
+// first. The notes are written first, and the definition last, only when
+// every note was written: until then the old option stays valid. The
+// result lists what was written and what was not.
 func RenameOption(dir, tag, field, from, to string, notes bool, now time.Time) (OptionRename, error) {
-	res := OptionRename{Files: []string{}, Skipped: []string{}}
+	res := OptionRename{Written: []OptionFile{}, NotWritten: []OptionFile{}}
 	if err := CheckOption(to); err != nil {
 		return res, err
 	}
@@ -171,8 +203,21 @@ func RenameOption(dir, tag, field, from, to string, notes bool, now time.Time) (
 	if tp == nil || !tp.HasFile {
 		return res, fmt.Errorf("#%s has no page", tag)
 	}
+	read := func(p *Page) ([]byte, *Document, error) {
+		raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p.File)))
+		if err != nil {
+			return nil, nil, err
+		}
+		return raw, ParseBytes(raw), nil
+	}
+	// The definition, read once: its options from these bytes, and these
+	// bytes are what it must still hold when it is written.
+	defRaw, defDoc, err := read(tp)
+	if err != nil {
+		return res, err
+	}
 	var def *Field
-	for _, f := range g.TagFields(tag) {
+	for _, f := range TemplateFields(tag, defDoc) {
 		if strings.EqualFold(f.Name, field) {
 			def = &f
 		}
@@ -187,51 +232,108 @@ func RenameOption(dir, tag, field, from, to string, notes bool, now time.Time) (
 	if i := optionIndex(def.Options, to); i >= 0 && i != at {
 		return res, fmt.Errorf("%q is an option already", to)
 	}
-	options := append([]string(nil), def.Options...)
-	options[at] = to
-	for _, p := range g.Pages {
-		if !p.HasFile || p != tp && !notes {
-			continue
+	defs := func(t string) []Field {
+		if strings.EqualFold(t, tag) {
+			return TemplateFields(tag, defDoc)
 		}
-		raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p.File)))
-		if err != nil {
-			return res, err
-		}
-		doc := ParseBytes(raw)
-		if p == tp {
-			if err := SetFieldOptions(doc, TemplateBlock(doc), field, options); err != nil {
-				return res, err
+		return g.TagFields(t)
+	}
+	matches := func(v string) bool { return v != "" && optionIndex([]string{from}, v) == 0 }
+	// rewrite changes the values in doc: what has the tag, outside any
+	// definition's template.
+	rewrite := func(file string, doc *Document) (int, error) {
+		var targets []*Block
+		var walk func([]*Block)
+		walk = func(bs []*Block) {
+			for _, b := range bs {
+				template := false
+				for _, kv := range b.Properties {
+					template = template || kv[0] == TemplateMarker
+				}
+				if template {
+					continue // a definition's defaults, not a note
+				}
+				if hasTag(BlockTags(b), tag) {
+					if v, _ := BlockField(b, field, defs); matches(strings.TrimSpace(v)) {
+						targets = append(targets, b)
+					}
+				}
+				walk(b.Children)
 			}
 		}
-		if notes {
-			var targets []*Block
-			walkBlocks(doc.Blocks, nil, func(_ []int, b *Block) {
-				if !hasTag(BlockTags(b), tag) {
-					return
-				}
-				if v, _ := BlockField(b, field, g.TagFields); strings.TrimSpace(v) != "" && strings.EqualFold(strings.TrimSpace(v), strings.TrimSpace(from)) {
-					targets = append(targets, b)
-				}
-			})
-			for _, b := range targets {
-				if err := SetBlockField(doc, b, field, to, g.TagFields); err != nil {
-					res.Skipped = append(res.Skipped, fmt.Sprintf("%s: %v", p.File, err))
-					continue
-				}
-				res.Values++
+		walk(doc.Blocks)
+		for _, b := range targets {
+			if err := SetBlockField(doc, b, field, to, defs); err != nil {
+				return 0, err
 			}
 		}
+		return len(targets), nil
+	}
+	write := func(file string, raw []byte, doc *Document, n int) bool {
 		data := Serialize(doc)
 		if string(data) == string(raw) {
-			continue
+			return true
 		}
-		if _, err := WriteBacked(dir, p.File, raw, true, data, now); err != nil {
+		if _, err := WriteBacked(dir, file, raw, true, data, now); err != nil {
 			if errors.Is(err, ErrChanged) {
-				err = fmt.Errorf("%s changed while it was read; it was not written", p.File)
+				err = errors.New("it changed since it was read")
 			}
+			res.NotWritten = append(res.NotWritten, OptionFile{File: file, Values: n, Error: err.Error()})
+			return false
+		}
+		res.Written = append(res.Written, OptionFile{File: file, Values: n})
+		res.Values += n
+		return true
+	}
+	all := true
+	if notes {
+		for _, p := range g.Pages {
+			if !p.HasFile || p == tp {
+				continue
+			}
+			raw, doc, err := read(p)
+			if err != nil {
+				res.NotWritten = append(res.NotWritten, OptionFile{File: p.File, Error: err.Error()})
+				all = false
+				continue
+			}
+			n, err := rewrite(p.File, doc)
+			if err != nil {
+				res.NotWritten = append(res.NotWritten, OptionFile{File: p.File, Values: n, Error: err.Error()})
+				all = false
+				continue
+			}
+			if n > 0 && !write(p.File, raw, doc, n) {
+				all = false
+			}
+		}
+	}
+	// The definition last: its options, its own default, and notes on it.
+	n := 0
+	if notes {
+		if n, err = rewrite(tp.File, defDoc); err != nil {
+			res.NotWritten = append(res.NotWritten, OptionFile{File: tp.File, Error: err.Error()})
+			return res, nil
+		}
+	}
+	if !all {
+		res.NotWritten = append(res.NotWritten, OptionFile{File: tp.File, Values: n,
+			Error: "not every note was written, so the definition keeps the old option"})
+		return res, nil
+	}
+	template := TemplateBlock(defDoc)
+	options := append([]string(nil), def.Options...)
+	options[at] = to
+	if err := SetFieldOptions(defDoc, template, field, options); err != nil {
+		return res, err
+	}
+	dflt := matches(strings.TrimSpace(def.Value))
+	if dflt {
+		if err := SetBlockField(defDoc, template, field, to, defs); err != nil {
 			return res, err
 		}
-		res.Files = append(res.Files, p.File)
 	}
+	res.Definition = write(tp.File, defRaw, defDoc, n)
+	res.Default = dflt && res.Definition
 	return res, nil
 }

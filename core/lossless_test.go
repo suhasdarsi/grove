@@ -163,8 +163,21 @@ func TestEditingOneBlockLeavesEveryOtherNode(t *testing.T) {
 				end = doc.Newline
 			}
 			want.WriteString(b.indent + "- " + content + end)
+			next := 1
 			for _, kv := range b.Properties {
-				want.WriteString(b.indent + "  " + kv[0] + ":: " + kv[1] + end)
+				// A property line written as it was read keeps its own
+				// ending: the next such line, in order.
+				line, pend := b.indent+"  "+kv[0]+":: "+kv[1], end
+				for k := next; k < len(b.head); k++ {
+					if b.head[k].text == line {
+						if b.head[k].end != "" {
+							pend = b.head[k].end
+						}
+						next = k + 1
+						break
+					}
+				}
+				want.WriteString(line + pend)
 			}
 			want.WriteString(rawOf(b.tail))
 		}
