@@ -116,3 +116,30 @@ func TestAnIconValueIsNeverATagOrLink(t *testing.T) {
 		t.Fatalf("links %v", b.PageRefs)
 	}
 }
+
+// Review round 2: a definition in the page's properties showed its icon
+// but could not change it.
+func TestTagIconInPageProperties(t *testing.T) {
+	src := "supertag-template:: true\r\nsupertag-icon:: star\nalias:: x\n\n- a note\n"
+	doc := ParseBytes([]byte(src))
+	if TagIcon(doc) != "star" {
+		t.Fatal("not read")
+	}
+	if _, err := SetTagIcon(doc, "bolt"); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(src, "star", "bolt", 1)
+	if got := string(Serialize(doc)); got != want {
+		t.Fatalf("set %q", got)
+	}
+	doc = ParseBytes([]byte(want))
+	SetTagIcon(doc, "")
+	if got := string(Serialize(doc)); got != "supertag-template:: true\r\nalias:: x\n\n- a note\n" {
+		t.Fatalf("clear %q", got)
+	}
+	doc = ParseBytes([]byte("supertag-template:: true\r\nalias:: x\n\n- a note\n"))
+	SetTagIcon(doc, "star")
+	if got := string(Serialize(doc)); got != "supertag-template:: true\r\nsupertag-icon:: star\r\nalias:: x\n\n- a note\n" {
+		t.Fatalf("add %q", got)
+	}
+}

@@ -166,7 +166,7 @@ func (a *app) removed(p *pageState) {
 // replaceDoc gives p a new document read from disk, keeping the place
 // in it when p is what is being edited.
 func (a *app) replaceDoc(p *pageState, doc *core.Document) {
-	mine := a.editing != nil && p.doc.PathOf(a.editing) != nil
+	mine := a.editing != nil && p.doc != nil && p.doc.PathOf(a.editing) != nil // a page just found has none
 	focus, caret, zoom := a.pathIn(p, a.editing), a.caret, a.pathIn(p, a.zoom)
 	inZoom := a.zoom != nil && zoom != nil
 	if mine {

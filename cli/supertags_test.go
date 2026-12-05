@@ -395,3 +395,19 @@ func TestTagIconTargetsOnlyTheTagsPage(t *testing.T) {
 		t.Fatal("a journal was written")
 	}
 }
+
+// Review round 2: tag-icon built its edit from one read and checked it
+// against another, so a change made between them was written over.
+func TestTagIconEditsTheBytesItChecks(t *testing.T) {
+	dir := graph(t, map[string]string{"pages/Topic.md": blogDef})
+	path := filepath.Join(dir, "pages", "Topic.md")
+	beforeRead = func() {
+		beforeRead = nil
+		os.WriteFile(path, []byte(blogDef+"- Added meanwhile\n"), 0o644)
+	}
+	defer func() { beforeRead = nil }()
+	grove(t, "", "tag-icon", dir, "Topic", "star")
+	if got := file(t, dir, "pages/Topic.md"); !strings.Contains(got, "- Added meanwhile\n") || !strings.Contains(got, "supertag-icon:: star\n") {
+		t.Fatalf("file %q", got)
+	}
+}

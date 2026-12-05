@@ -905,7 +905,7 @@ func runeLen(s string) int { return utf8.RuneCountInString(s) }
 func (a *app) path(b *core.Block) []int { return a.pathIn(a.cur, b) }
 
 func (a *app) pathIn(p *pageState, b *core.Block) []int {
-	if b == nil || p == nil {
+	if b == nil || p == nil || p.doc == nil {
 		return nil
 	}
 	return p.doc.PathOf(b)

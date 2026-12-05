@@ -97,6 +97,9 @@ func changePage(dir string, t target, edit func(old []byte) ([]byte, error)) (ch
 	path := filepath.Join(dir, filepath.FromSlash(t.file))
 	out := changed{Page: t.name, File: t.file, Created: !t.exists}
 	var old []byte
+	if beforeRead != nil {
+		beforeRead()
+	}
 	if t.exists {
 		var err error
 		if old, err = os.ReadFile(path); err != nil {
@@ -215,24 +218,33 @@ func cmdTagIcon(args []string) error {
 		changed
 		Icon string `json:"icon"`
 	}
-	var old []byte
-	if t.exists {
-		if old, err = os.ReadFile(filepath.Join(args[0], filepath.FromSlash(t.file))); err != nil {
-			return err
+	// The edit is made from, and checked against, one read of the file.
+	out, err := changePage(args[0], t, func(old []byte) ([]byte, error) {
+		doc := core.ParseBytes(old)
+		did, err := core.SetTagIcon(doc, name)
+		if err != nil {
+			return nil, err
 		}
-	}
-	doc := core.ParseBytes(old)
-	if did, err := core.SetTagIcon(doc, name); err != nil {
-		return err
-	} else if !did { // nothing to write: no file made, none touched
+		if !did {
+			return nil, errUnchanged
+		}
+		return core.Serialize(doc), nil
+	})
+	if errors.Is(err, errUnchanged) { // nothing to write: no file made, none touched
 		return printJSON(result{changed{Page: t.name, File: t.file}, name})
 	}
-	out, err := changePage(args[0], t, func([]byte) ([]byte, error) { return core.Serialize(doc), nil })
 	if err != nil {
 		return err
 	}
 	return printJSON(result{out, name})
 }
+
+// beforeRead runs before changePage reads the page: tests change the
+// file there, as another program could.
+var beforeRead func()
+
+// errUnchanged is an edit that leaves the page as it is: nothing written.
+var errUnchanged = errors.New("unchanged")
 
 // tagTarget is a tag's own page: the page of that name, never a journal
 // for "today" or a date, and never another page whose file name the

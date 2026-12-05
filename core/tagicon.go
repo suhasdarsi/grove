@@ -66,9 +66,6 @@ func SetTagIcon(doc *Document, name string) (bool, error) {
 		AppendBlock(doc, nil, TemplateContent, [2]string{TemplateMarker, "true"}, [2]string{IconProperty, name})
 		return true, nil
 	}
-	if b.Pre {
-		return false, fmt.Errorf("the tag's definition is in its page properties; edit the page to change its icon")
-	}
 	// The properties as read, with the icon's set as asked.
 	var props [][2]string
 	placed := false
@@ -101,16 +98,32 @@ func SetTagIcon(doc *Document, name string) (bool, error) {
 		b.edited = true
 		return true, nil
 	}
-	// Edit the raw lines: everything else is written as read.
-	head := []rawLine{b.head[0]}
-	inFence, done := false, false
-	for _, ln := range b.head[1:] {
-		rest := unindent(ln.text, b.indent)
-		if isFence(rest) {
-			inFence = !inFence
+	// Edit the raw lines: everything else is written as read. A page's
+	// properties are the lines it starts with (readPre); a block's are
+	// its owned lines outside a fence (setOwned).
+	var head []rawLine
+	lines := b.head
+	if !b.Pre {
+		head, lines = []rawLine{b.head[0]}, b.head[1:]
+	}
+	inFence, done, leading := false, false, true
+	for _, ln := range lines {
+		var m []string
+		if b.Pre {
+			if leading {
+				m = propertyLine.FindStringSubmatch(ln.text)
+				leading = m != nil
+			}
+		} else {
+			rest := unindent(ln.text, b.indent)
+			if isFence(rest) {
+				inFence = !inFence
+			}
+			if !inFence {
+				m = propertyLine.FindStringSubmatch(rest)
+			}
 		}
-		m := propertyLine.FindStringSubmatch(rest)
-		if inFence || m == nil {
+		if m == nil {
 			head = append(head, ln)
 			continue
 		}
