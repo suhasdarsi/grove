@@ -86,15 +86,23 @@ func TestCardsCountTheFieldsTheyDoNotShow(t *testing.T) {
 	h.tt.Frame()
 	h.tt.Frame()
 	card, _ := h.cardOf("Packed")
-	more, ok := h.tt.Find("30 more fields")
+	// Each field is about a line wide: two lines hold two, the count goes
+	// on the second if it fits there, else in the second field's place.
+	name := func(i int) string { return fmt.Sprintf("Field %02d wide enough to fill", i) }
+	var shown []ui.Rect
+	for i := 0; i < 36; i++ {
+		if r, ok := h.tt.Find(fmt.Sprintf("%s: value %02d", name(i), i)); ok {
+			shown = append(shown, r)
+		}
+	}
+	if len(shown) == 0 || len(shown) > 2 {
+		t.Fatalf("%d fields shown", len(shown))
+	}
+	more, ok := h.tt.Find(plural(36-len(shown), "more field"))
 	if !ok {
 		t.Fatal("the fields not shown are not counted")
 	}
-	last, ok := h.tt.Find("Field 05 wide enough to fill: value 05")
-	if !ok {
-		t.Fatal("the sixth field is not shown")
-	}
-	for _, r := range []ui.Rect{more, last} {
+	for _, r := range append(shown, more) {
 		if r.Y+r.H > card.Y+card.H+0.5 || r.X+r.W > card.X+card.W+0.5 {
 			t.Fatalf("%v outside the card %v", r, card)
 		}

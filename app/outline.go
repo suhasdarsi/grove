@@ -206,6 +206,7 @@ type app struct {
 	pageRowsKey       [3][2]int
 	taggedOf          map[string][]taggedBlock // tagged, by lower name, kept until taggedAt changes
 	taggedAt          [2]int
+	captionWs         map[captionKey]float32 // captionW's widths
 	supertagNodes     ui.ListState
 	supertagScroll    ui.ScrollState
 	supertagEdit      *supertagEdit

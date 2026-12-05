@@ -62,20 +62,26 @@ func TestCardPreviewRules(t *testing.T) {
 
 func TestCardFieldsShowNoAndFitTheCard(t *testing.T) {
 	long := strings.Repeat("y", 100)
-	h := topicHarness(t, map[string]string{"pages/Notes.md": "- Task #topic\n\t- Owner: " + long + "\n\t- Kind: " + longOption + "\n\t- Done: No\n"}, 600)
-	card, texts := h.cardOf("Task")
+	h := topicHarness(t, map[string]string{"pages/Notes.md": "- Task #topic\n\t- Owner: " + long + "\n\t- Kind: " + longOption + "\n\t- Done: No\n" +
+		"- Other #topic\n\t- Kind: " + longOption + "\n\t- Done: No\n"}, 600)
 	// The value is cut, with an ellipsis, inside the card: its text is no
 	// wider than the card's inside.
-	for _, s := range []string{long, "Kind: " + longOption} { // a value, a choice's chip
-		v, ok := h.tt.Find(s)
+	for _, c := range []struct{ card, s string }{{"Task", long}, {"Other", "Kind: " + longOption}} { // a value, a choice's chip
+		card, _ := h.cardOf(c.card)
+		v, ok := h.tt.Find(c.s)
 		if !ok {
-			t.Fatalf("no %.10q", s)
+			t.Fatalf("no %.10q", c.s)
 		}
 		if v.X+v.W > card.X+card.W-cardPad+0.5 {
-			t.Fatalf("%.10q runs out of the card: %v in %v", s, v, card)
+			t.Fatalf("%.10q runs out of the card: %v in %v", c.s, v, card)
 		}
 	}
-	if !strings.Contains(strings.Join(texts, "|"), "Done: No") {
+	// The long value takes a line of the two; Done, the next, fits on the
+	// other, and the long Kind is counted after it.
+	if _, ok := h.tt.Find("1 more field"); !ok {
+		t.Fatal("the fields not shown are not counted")
+	}
+	if _, texts := h.cardOf("Task"); !strings.Contains(strings.Join(texts, "|"), "Done: No") {
 		t.Fatalf("a box saved No is not shown: %q", texts)
 	}
 }

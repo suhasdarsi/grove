@@ -24,16 +24,17 @@ import (
 const controlLabelW = 180
 
 const (
-	cardMinW     = 220 // a card is never narrower; the columns share what is left
-	cardGap      = 12
-	cardFieldsN  = 6 // fields a card shows; more are counted ("+N")
-	cardPad      = 12
-	cardHeadH    = 40
-	cardsPadX    = 2  // the grid's inset: card rims stay inside the clip
-	cardsBarW    = 10 // room at the right for the scroll bar
-	cardTitleN   = 2
-	cardPreviewN = 8 // preview lines read: more than a card shows, so it fades
-	cardIndent   = 16
+	cardMinW      = 220 // a card is never narrower; the columns share what is left
+	cardGap       = 12
+	cardFieldRows = 2 // lines of fields a card shows; the rest are counted ("+N")
+	cardFieldGap  = 6
+	cardPad       = 12
+	cardHeadH     = 40
+	cardsPadX     = 2  // the grid's inset: card rims stay inside the clip
+	cardsBarW     = 10 // room at the right for the scroll bar
+	cardTitleN    = 2
+	cardPreviewN  = 8 // preview lines read: more than a card shows, so it fades
+	cardIndent    = 16
 )
 
 // cardH is every card's height: two title lines, the rule, six preview
@@ -106,6 +107,7 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 		a.cardList.ScrollTo(0, ui.Start)
 	}
 	fields := a.supertagFields(tag)
+	cardW := (w-2*cardsPadX-cardsBarW-float32(cols-1)*cardGap)/float32(cols) - 2*cardPad - 2 // inside its padding and rim
 	a.cardList.Key = func(i int) any {
 		if l := lines[i]; l.n == 0 {
 			return "group " + arr.groups[l.group].id
@@ -127,7 +129,7 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 					continue
 				}
 				e := arr.out[l.start+k]
-				ui.Column(c.Key(a.id(e.b))).Grow(1).Basis(0).MinWidth(0).Children(func() { a.noteCard(c, tag, e, fields) })
+				ui.Column(c.Key(a.id(e.b))).Grow(1).Basis(0).MinWidth(0).Children(func() { a.noteCard(c, tag, e, fields, cardW) })
 			}
 		})
 	}).Grow(1).MinHeight(0).Gap(cardGap).KeepScrollbars(true)
@@ -146,7 +148,7 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 }
 
 // noteCard is one result as a card.
-func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supertagField) {
+func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supertagField, inner float32) {
 	th := a.th
 	title := a.resultTitle(tag, e)
 	r := ui.Column(c.Key("card")).Grow(1).Height(cardH()).Padding(cardPad).Gap(6).Radius(8).Border(1, th.divider).
@@ -180,24 +182,31 @@ func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supert
 			}
 		})
 		ui.Column(c.Key("foot")).Gap(4).Shrink(0).Children(func() {
-			ui.Row(c.Key("fields")).Gap(6).Wrap().AlignItems(ui.Center).MinWidth(0).Children(func() {
-				shown, more := 0, 0
-				for _, f := range fields {
-					if strings.TrimSpace(a.fieldValue(e.b, f.name)) == "" {
-						continue
-					}
-					if shown == cardFieldsN {
-						more++
-						continue
-					}
-					a.cardField(c, tag, e, f.name)
-					shown++
+			var parts []cardFieldParts
+			for _, f := range fields {
+				if fp, ok := a.cardFieldParts(tag, e, f.name); ok {
+					parts = append(parts, fp)
 				}
-				if more > 0 { // the rest, counted: open the note for them
-					tsCaption.on(ui.Text(c.Key("more fields"), "+"+itoa(more))).TextColor(th.text3).SingleLine().Shrink(0).
-						Label(plural(more, "more field"))
-				}
-			})
+			}
+			lines := a.cardFieldsFit(c, parts, inner)
+			shown := 0
+			for _, l := range lines {
+				shown += l
+			}
+			from := 0
+			for k, n := range lines { // each line as packed: none left to the layout to wrap
+				last := k == len(lines)-1
+				ui.Row(c.Key("fields " + itoa(k))).Gap(cardFieldGap).AlignItems(ui.Center).MinWidth(0).Children(func() {
+					for _, fp := range parts[from : from+n] {
+						a.cardField(c, fp)
+					}
+					if more := len(parts) - shown; last && more > 0 { // the rest, counted: open the note for them
+						tsCaption.on(ui.Text(c.Key("more fields"), "+"+itoa(more))).TextColor(th.text3).SingleLine().Shrink(0).
+							Label(plural(more, "more field"))
+					}
+				})
+				from += n
+			}
 			if !e.b.Pre { // a block: the page it is on
 				tsCaption.on(ui.Text(c.Key("page"), e.p.name)).TextColor(th.text3).SingleLine().MinWidth(0)
 			}
@@ -377,30 +386,27 @@ func (a *app) cardPreview(tag string, e taggedBlock) string {
 	return strings.Join(out, "\n")
 }
 
-// cardField is a field with a value, quietly: a choice as a chip, a box
-// as a tick or an empty box and its name, a date as its day's journal
-// title, anything else as its name and value. An empty value shows
-// nothing. A value too long for the card ends in an ellipsis.
-func (a *app) cardField(c *ui.Context, tag string, e taggedBlock, name string) {
-	th := a.th
+// cardFieldParts is how a card shows a field: a choice's option alone, a
+// checkbox's box and name, else the name and the value as the outline
+// shows it. Not shown: an empty value.
+type cardFieldParts struct {
+	name, value, label string
+	kind               byte // 'c' choice, 'x' checkbox, 0 a name and value
+	yes                bool // a checkbox's tick
+}
+
+func (a *app) cardFieldParts(tag string, e taggedBlock, name string) (cardFieldParts, bool) {
 	value := strings.TrimSpace(a.fieldValue(e.b, name))
 	if value == "" {
-		return
+		return cardFieldParts{}, false
 	}
 	def := a.fieldDefOf(tag, name)
 	fit, fits := def.Fit(value, a.g.dateFmt)
-	k := c.Key("field " + name)
 	switch {
 	case fits && def.TypeOf() == core.TypeChoice:
-		tsCaption.on(ui.Text(k, fit)).TextColor(th.text2).Background(th.hover).Radius(5).Padding(1, 6).SingleLine().Shrink(1).MinWidth(0).
-			Label(name + ": " + fit)
-		return
+		return cardFieldParts{name: name, value: fit, label: name + ": " + fit, kind: 'c'}, true
 	case fits && def.TypeOf() == core.TypeCheckbox:
-		ui.Row(k).Gap(3).AlignItems(ui.Center).Shrink(1).MinWidth(0).Label(name + ": " + fit).Children(func() {
-			ui.Icon(c, icon(pick(fit == core.CheckboxYes, "square-check-big", "square"))).Size(12, 12).Shrink(0).TextColor(th.text2)
-			tsCaption.on(ui.Text(c, name)).TextColor(th.text2).SingleLine().Shrink(1).MinWidth(0)
-		})
-		return
+		return cardFieldParts{name: name, value: fit, label: name + ": " + fit, kind: 'x', yes: fit == core.CheckboxYes}, true
 	}
 	shown := value
 	if def.TypeOf() == core.TypeDate {
@@ -410,10 +416,111 @@ func (a *app) cardField(c *ui.Context, tag string, e taggedBlock, name string) {
 	} else {
 		shown = plainRuns(a.cellRuns(def, value))
 	}
-	ui.Row(k).Gap(4).AlignItems(ui.Center).Shrink(1).MinWidth(0).Label(name + ": " + shown).Children(func() {
-		tsCaption.on(ui.Text(c, name)).TextColor(th.text3).SingleLine().Shrink(0)
-		tsCaption.on(ui.Text(c, shown)).TextColor(th.text2).SingleLine().Shrink(1).MinWidth(0)
-	})
+	return cardFieldParts{name: name, value: shown, label: name + ": " + shown}, true
+}
+
+func (a *app) cardField(c *ui.Context, f cardFieldParts) {
+	th := a.th
+	k := c.Key("field " + f.name)
+	switch f.kind {
+	case 'c':
+		tsCaption.on(ui.Text(k, f.value)).TextColor(th.text2).Background(th.hover).Radius(5).Padding(1, 6).SingleLine().Shrink(1).MinWidth(0).
+			Label(f.label)
+	case 'x':
+		ui.Row(k).Gap(3).AlignItems(ui.Center).Shrink(1).MinWidth(0).Label(f.label).Children(func() {
+			ui.Icon(c, icon(pick(f.yes, "square-check-big", "square"))).Size(12, 12).Shrink(0).TextColor(th.text2)
+			tsCaption.on(ui.Text(c, f.name)).TextColor(th.text2).SingleLine().Shrink(1).MinWidth(0)
+		})
+	default:
+		ui.Row(k).Gap(4).AlignItems(ui.Center).Shrink(1).MinWidth(0).Label(f.label).Children(func() {
+			tsCaption.on(ui.Text(c, f.name)).TextColor(th.text3).SingleLine().Shrink(0)
+			tsCaption.on(ui.Text(c, f.value)).TextColor(th.text2).SingleLine().Shrink(1).MinWidth(0)
+		})
+	}
+}
+
+// fieldW is the width a card's field takes, as cardField draws it.
+func (a *app) fieldW(c *ui.Context, f cardFieldParts) float32 {
+	switch f.kind {
+	case 'c':
+		return a.captionW(c, f.value) + 12
+	case 'x':
+		return 12 + 3 + a.captionW(c, f.name)
+	}
+	return a.captionW(c, f.name) + 4 + a.captionW(c, f.value)
+}
+
+// captionW is text's width in the caption style, kept per text until the
+// type changes.
+func (a *app) captionW(c *ui.Context, text string) float32 {
+	key := captionKey{text, tsCaption}
+	if w, ok := a.captionWs[key]; ok {
+		return w
+	}
+	if a.captionWs == nil || len(a.captionWs) > 4096 {
+		a.captionWs = map[captionKey]float32{}
+	}
+	sp := ui.Span{Text: text, Size: tsCaption.size, Weight: wt(tsCaption.weight)}
+	if tsCaption.face != faceUI {
+		sp.Font = faceName(tsCaption.face)
+	}
+	w, _ := c.MeasureText(0, sp)
+	w += tsCaption.track * tsCaption.size * float32(utf8.RuneCountInString(text))
+	a.captionWs[key] = w
+	return w
+}
+
+type captionKey struct {
+	text string
+	st   textStyle
+}
+
+// cardFieldsFit packs fields into the lines a card shows: as many, in
+// order, as fill cardFieldRows lines of width w, with the count of the
+// rest ("+N") at the end of the last; a field wider than a line takes a
+// line, cut. It returns how many go on each line (one line, maybe of
+// none, for the count alone).
+func (a *app) cardFieldsFit(c *ui.Context, fields []cardFieldParts, w float32) []int {
+	if len(fields) == 0 {
+		return nil
+	}
+	type end struct {
+		line int
+		x    float32
+	}
+	var ends []end // after each field placed: its line and the x it ends at
+	line, x := 0, float32(0)
+	for _, f := range fields {
+		fw := min(a.fieldW(c, f), w)
+		if x > 0 && x+cardFieldGap+fw > w {
+			line, x = line+1, 0
+		}
+		if line >= cardFieldRows {
+			break
+		}
+		x += pick[float32](x > 0, cardFieldGap, 0) + fw
+		ends = append(ends, end{line, x})
+	}
+	n := len(ends)
+	if n < len(fields) { // the count goes after the last shown: fields give way to it from the end
+		for ; n > 0; n-- {
+			more := a.captionW(c, "+"+itoa(len(fields)-n))
+			if e := ends[n-1]; e.x+cardFieldGap+more <= w || e.line < cardFieldRows-1 {
+				break
+			}
+		}
+	}
+	lines := []int{0}
+	for _, e := range ends[:n] {
+		for len(lines) <= e.line {
+			lines = append(lines, 0)
+		}
+		lines[e.line]++
+	}
+	if n < len(fields) && n > 0 && ends[n-1].x+cardFieldGap+a.captionW(c, "+"+itoa(len(fields)-n)) > w {
+		lines = append(lines, 0) // the count on a line of its own
+	}
+	return lines
 }
 
 // cardLineMax is how much of a line a card reads: more than three lines
