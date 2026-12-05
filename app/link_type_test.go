@@ -122,6 +122,76 @@ func TestTypedLinkKeepsAPageThatAppearedWhileChoosing(t *testing.T) {
 	}
 }
 
+func TestNewTypeCanBeCreatedFromTheFirstLink(t *testing.T) {
+	h := links(t, "- Met with \n", nil)
+	h.editAt("Met with ", runeLen("Met with "))
+	h.typeEach("[[Orbit Labs]]")
+	h.shown("New type…", "Just link")
+	h.key(0, ui.KeyUp)
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	if !h.tt.Focused("Type name") {
+		t.Fatal("New type did not focus its name")
+	}
+	h.tt.Type("Vendor Profile")
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	typ := h.a.g.find("Vendor Profile")
+	if templateBlock(typ) == nil {
+		t.Fatal("the new type has no template for later fields")
+	}
+	if got := strings.TrimSpace(h.fileOf("pages/Orbit Labs.md")); got != "#[[Vendor Profile]]" {
+		t.Fatalf("linked note tagged as %q", got)
+	}
+	if !h.tt.Focused("block") || h.input() != "Met with [[Orbit Labs]]" {
+		t.Fatal("the type form did not return to the original editor")
+	}
+	h.tt.Type(" today")
+	h.wantFileOf("pages/p.md", "- Met with [[Orbit Labs]] today\n")
+}
+
+func TestNewTypeReusesAnExistingTypeAndKeepsNameCollisionsSafe(t *testing.T) {
+	h := linkTypeFixture(t)
+	h.typeEach("[[Orbit Labs]]")
+	h.clickLinkType("New type…")
+	h.tt.Frame()
+	h.tt.Type("Orbit Labs")
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.shown("Give the type a different name from the linked note.")
+	if _, err := os.Stat(filepath.Join(h.a.dir, "pages", "Orbit Labs.md")); !os.IsNotExist(err) {
+		t.Fatalf("a rejected type created the linked page: %v", err)
+	}
+	h.key(ui.Cmd, ui.KeyA)
+	h.tt.Type("organization")
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	if got := strings.TrimSpace(h.fileOf("pages/Orbit Labs.md")); got != "#Organization" {
+		t.Fatalf("existing type was not reused: %q", got)
+	}
+	h.wantFileOf("pages/Organization.md", organizationTag)
+}
+
+func TestCancelNewTypeReturnsToJustLink(t *testing.T) {
+	h := linkTypeFixture(t)
+	h.typeEach("[[Orbit Labs]]")
+	h.key(0, ui.KeyUp)
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.tt.Type("Vendor Profile")
+	h.key(0, ui.KeyEscape)
+	h.tt.Frame()
+	h.shown("Choose type for Orbit Labs", "Just link")
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.wantFileOf("pages/p.md", "- Met with [[Orbit Labs]]\n")
+	for _, name := range []string{"Orbit Labs", "Vendor Profile"} {
+		if _, err := os.Stat(filepath.Join(h.a.dir, "pages", name+".md")); !os.IsNotExist(err) {
+			t.Fatalf("canceling created %q, stat error %v", name, err)
+		}
+	}
+}
+
 func (h *harness) clickLinkType(name string) {
 	h.t.Helper()
 	row, ok := h.tt.AccessByRole(ui.RoleButton, name)

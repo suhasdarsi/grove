@@ -15,13 +15,14 @@ import (
 // completion is the list under the caret while a [[link]], a #supertag or a
 // ((block reference)) is typed (DESIGN.md section 5, Autocomplete).
 type completion struct {
-	kind   tokKind // tokLink, tokTag or tokBlockRef
-	start  int     // where the typed name starts, in runes
-	query  string
-	items  []acItem
-	chosen int
-	target string       // the new page being classified
-	list   ui.ListState // the type choices can scroll
+	kind    tokKind // tokLink, tokTag or tokBlockRef
+	start   int     // where the typed name starts, in runes
+	query   string
+	items   []acItem
+	chosen  int
+	target  string       // the new page being classified
+	list    ui.ListState // the type choices can scroll
+	newType *linkTypeForm
 }
 
 type acItem struct {
@@ -305,9 +306,16 @@ func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
 func (a *app) selectCompletion(text string, caret int, it acItem) string {
 	ac := a.ac
 	if ac.kind == tokLinkType {
+		if it.create {
+			ac.newType = &linkTypeForm{}
+			ac.newType.ref.Focus()
+			return text
+		}
 		a.ac = nil
 		if it.p != nil {
-			a.createTypedLinkPage(ac.target, it.p)
+			if err := a.createTypedLinkPage(ac.target, it.p); err != nil {
+				a.notice = "Could not set the link's type: " + err.Error()
+			}
 		}
 		return text
 	}
@@ -411,7 +419,13 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 	ww, wh := c.Size()
 	h := float32(len(a.ac.items)*acRowH+2*acPadding) + float32(len(a.ac.heads()))*acHeadH
 	if a.ac.kind == tokLinkType {
-		h = float32((min(acTypeRows, len(a.ac.items)-1)+1)*acRowH + 2*acPadding + acHeadH)
+		h = float32((min(acTypeRows, a.ac.typeCount())+2)*acRowH + 2*acPadding + acHeadH)
+		if form := a.ac.newType; form != nil {
+			h = float32(2*acRowH + 2*acPadding + acHeadH)
+			if form.err != "" {
+				h += 52
+			}
+		}
 	}
 	x = max(min(x, ww-acWidth-8), 8)
 	if y+h > wh-8 { // no room below: above the line
