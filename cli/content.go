@@ -189,6 +189,9 @@ func cmdAppend(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := core.Inside(args[0], t.file); err != nil {
+		return err
+	}
 	path := filepath.Join(args[0], filepath.FromSlash(t.file))
 	var raw []byte
 	if t.exists {

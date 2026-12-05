@@ -325,3 +325,15 @@ func TestQueryFieldEditInTheNoteAndTheSidebar(t *testing.T) {
 	h.wantFileOf("pages/Why plain text outlives every app.md",
 		"- Why plain text outlives every app #[[Blog Post]]\n\t- Status: Draft\n\t- Published: [[2026-12-05]]\n- First paragraph of the post.\n")
 }
+
+// A live query matches only fields the tag defines: a "Memo:" child of a
+// tagged block is text when no tag of it defines Memo.
+func TestQueryMatchesOnlyDefinedBlockFields(t *testing.T) {
+	h := open(t, "pages/Q.md", map[string]string{
+		"pages/Blog Post.md": blogFixture()["pages/Blog Post.md"],
+		"pages/Q.md":         "- Thing #[[Blog Post]]\n\t- Memo: prose\n- #[[Blog Post]] | Memo = prose\n",
+	})
+	h.tt.SetSize(1100, 900)
+	h.tt.Advance(400 * time.Millisecond)
+	h.shown("Nothing matches")
+}

@@ -3,8 +3,10 @@ package core
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -80,6 +82,7 @@ var ErrChanged = errors.New("the file changed on disk after it was read; nothing
 // a window of one system call, is lost. The file system offers no
 // compare-and-rename, so this narrows the race; it cannot close it.
 func ReplaceFile(path string, old []byte, existed bool, data []byte) error {
+	named := path
 	path = throughLinks(path)
 	same := func() bool {
 		cur, err := os.ReadFile(path)
@@ -106,7 +109,7 @@ func ReplaceFile(path string, old []byte, existed bool, data []byte) error {
 		}
 		return err
 	}
-	if !same() {
+	if !same() || throughLinks(named) != path { // changed, or a link now points elsewhere
 		os.Remove(tmp)
 		return ErrChanged
 	}
@@ -127,6 +130,9 @@ var afterTemp func()
 // When the file changed since it was read, nothing is written and the
 // error is ErrChanged; the backup, if made, holds the bytes read.
 func WriteBacked(graph, rel string, old []byte, existed bool, data []byte, now time.Time) (string, error) {
+	if err := Inside(graph, rel); err != nil {
+		return "", err
+	}
 	path := filepath.Join(graph, filepath.FromSlash(rel))
 	backup := ""
 	if existed {
@@ -144,4 +150,46 @@ func WriteBacked(graph, rel string, old []byte, existed bool, data []byte, now t
 		return backup, err
 	}
 	return backup, nil
+}
+
+// Inside refuses a page at rel whose file, or whose backup folder, is
+// outside the graph at graph through a symbolic link: grove writes only
+// inside the folder it was given.
+func Inside(graph, rel string) error {
+	root, err := filepath.EvalSymlinks(graph)
+	if err != nil {
+		return err
+	}
+	bak := BackupDir + "/" + strings.TrimSuffix(filepath.ToSlash(rel), ".md")
+	for _, sub := range []string{rel, bak} {
+		real, err := resolved(filepath.Join(graph, filepath.FromSlash(sub)))
+		if err != nil {
+			return err
+		}
+		if real != root && !strings.HasPrefix(real, root+string(filepath.Separator)) {
+			return fmt.Errorf("%s leads outside the graph through a symbolic link; grove leaves it alone", sub)
+		}
+	}
+	return nil
+}
+
+// resolved is path with every symbolic link in it followed, for the part
+// of it that exists.
+func resolved(path string) (string, error) {
+	rest := ""
+	for {
+		if _, err := os.Lstat(path); err == nil {
+			real, err := filepath.EvalSymlinks(path)
+			if err != nil {
+				return "", err
+			}
+			return filepath.Join(real, rest), nil
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return filepath.Join(path, rest), nil
+		}
+		rest = filepath.Join(filepath.Base(path), rest)
+		path = parent
+	}
 }

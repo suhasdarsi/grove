@@ -103,16 +103,22 @@ func TestSetWritesOnlyFields(t *testing.T) {
 	})
 	groveErr(t, "set", dir, "Memo", "Memo", "Overwritten")
 	groveErr(t, "set", dir, "Id", "id", "new")
-	grove(t, "", "set", dir, "Fence", "Status", "Set")
+	groveErr(t, "set", dir, "Fence", "Status", "Set") // it would sit on the fence
 	if got := file(t, dir, "pages/Memo.md"); got != memo {
 		t.Fatalf("memo %q", got)
 	}
 	if got := file(t, dir, "pages/Id.md"); got != id {
 		t.Fatalf("id %q", got)
 	}
-	if got := file(t, dir, "pages/Fence.md"); got != "#[[Blog Post]]\nStatus: Set\n```\nStatus: example\n```\n\n- body\n" {
+	if got := file(t, dir, "pages/Fence.md"); got != fence {
 		t.Fatalf("fence %q", got)
 	}
+	// A tag that defines Memo makes the line its field, and says so.
+	os.WriteFile(filepath.Join(dir, "pages", "Note.md"), []byte("- Supertag fields\n  supertag-template:: true\n\t- Memo:\n"), 0o644)
+	if out := grove(t, "", "tag", dir, "Memo", "Note"); !strings.Contains(out, `"became_fields":["Memo: ordinary prose"]`) {
+		t.Fatalf("tag: %s", out)
+	}
+	os.WriteFile(filepath.Join(dir, "pages", "Memo.md"), []byte(memo), 0o644)
 	var tagged []json.RawMessage
 	json.Unmarshal([]byte(grove(t, "", "tagged", dir, "Blog Post", "Memo=prose")), &tagged)
 	if len(tagged) != 0 {
@@ -136,10 +142,24 @@ func TestPagesResolveOneWay(t *testing.T) {
 		t.Fatalf("read disagrees: %q", got)
 	}
 
-	target := filepath.Join(t.TempDir(), "elsewhere.md")
+	// A link to a file in the graph is written through; one leading out
+	// of it is refused, by every command that writes.
+	os.MkdirAll(filepath.Join(dir, "notes"), 0o755)
+	target := filepath.Join(dir, "notes", "elsewhere.md")
 	os.WriteFile(target, []byte("- linked\n"), 0o644)
 	if err := os.Symlink(target, filepath.Join(dir, "pages", "Linked.md")); err != nil {
 		t.Skip(err)
+	}
+	outside := filepath.Join(t.TempDir(), "outside.md")
+	os.WriteFile(outside, []byte("- outside\n"), 0o644)
+	os.Symlink(outside, filepath.Join(dir, "pages", "Out.md"))
+	for _, args := range [][]string{
+		{"tag", dir, "Out", "Blog Post"}, {"append", dir, "Out", "more"}, {"write", dir, "Out", "- new"}, {"rename", dir, "Out", "Moved"},
+	} {
+		groveErr(t, args...)
+	}
+	if data, _ := os.ReadFile(outside); string(data) != "- outside\n" {
+		t.Fatalf("wrote outside the graph: %q", data)
 	}
 	grove(t, "", "tag", dir, "Linked", "Blog Post")
 	if st, _ := os.Lstat(filepath.Join(dir, "pages", "Linked.md")); st.Mode()&os.ModeSymlink == 0 {
@@ -152,10 +172,13 @@ func TestPagesResolveOneWay(t *testing.T) {
 
 func TestFlagsAreChecked(t *testing.T) {
 	dir := graph(t, map[string]string{"pages/Blog Post.md": blogDef, "pages/Old.md": "- Old #[[Blog Post]]\n\t- Status: Draft\n- Body\n"})
+	planFile := filepath.Join(t.TempDir(), "plan.json")
+	os.WriteFile(planFile, []byte(grove(t, "", "migrate-tags", dir)), 0o644)
 	for _, args := range [][]string{
 		{"migrate-tags", dir, "--apply", "--dry-run"},
 		{"migrate-tags", dir, "--dry-run"},
 		{"migrate-tags", dir, "--apply", "--apply"},
+		{"migrate-tags", dir, "--", "--apply", planFile},
 		{"where", "--plian"},
 		{"read", dir, "Old", "--raw"},
 		{"append", dir, "Old", "--force"},

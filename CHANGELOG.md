@@ -18,7 +18,12 @@ All notable changes to Grove are recorded here. The format follows
   changes nothing. Convert writes exactly the pages previewed, skips any
   changed since, refuses while an edit could not be saved, and lists what
   it converted, skipped and could not. `grove migrate-tags` previews;
-  `--apply <plan>` converts the saved preview.
+  `--apply <plan>` converts the saved preview. Apply makes each conversion again from
+  the file and converts only what the preview showed; the plan is only
+  the list of files agreed to.
+- Adding a tag that defines a field named X makes an existing header line
+  `X: …` on that page its field, as the rule says; `grove tag` reports
+  such lines as `became_fields`.
 - `grove tags`, `grove tagged <tag> [Field=value…]`, `grove tag`/`untag
   <page> <tag>` and `grove set <page> <field> <value>`, for agents.
 - The Supertags list shows each tag's fields and how many pages and blocks

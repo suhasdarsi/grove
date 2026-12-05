@@ -71,3 +71,44 @@ func TestWriteThroughASymlink(t *testing.T) {
 		t.Fatal("WriteFileAtomic replaced the link")
 	}
 }
+
+// A link that points elsewhere by the time the new bytes are in place is
+// not written through: neither target changes.
+func TestReplaceFileRefusesARetargetedLink(t *testing.T) {
+	dir := t.TempDir()
+	a, b, link := filepath.Join(dir, "a.md"), filepath.Join(dir, "b.md"), filepath.Join(dir, "link.md")
+	os.WriteFile(a, []byte("a"), 0o644)
+	os.WriteFile(b, []byte("a"), 0o644)
+	if err := os.Symlink(a, link); err != nil {
+		t.Skip(err)
+	}
+	afterTemp = func() { os.Remove(link); os.Symlink(b, link) }
+	defer func() { afterTemp = nil }()
+	if err := ReplaceFile(link, []byte("a"), true, []byte("new")); !errors.Is(err, ErrChanged) {
+		t.Fatalf("err %v", err)
+	}
+	for _, p := range []string{a, b} {
+		if data, _ := os.ReadFile(p); string(data) != "a" {
+			t.Fatalf("%s: %q", p, data)
+		}
+	}
+}
+
+// The conversion leaves a page alone whose file is a link, or whose
+// backups would go outside the graph.
+func TestMigrationStaysInsideTheGraph(t *testing.T) {
+	post := func(title string) string { return "- " + title + " #[[Blog Post]]\n\t- Status: Draft\n" }
+	dir := writeTagGraph(t, map[string]string{"pages/Blog Post.md": blogDef, "pages/A.md": post("A")})
+	other := writeTagGraph(t, map[string]string{"Outside.md": post("Outside")})
+	if err := os.Symlink(filepath.Join(other, "Outside.md"), filepath.Join(dir, "pages", "Outside.md")); err != nil {
+		t.Skip(err)
+	}
+	os.Symlink(other, filepath.Join(dir, "logseq"))
+	plan, _ := PlanPageTags(dir)
+	if len(plan.Convert) != 0 || len(plan.Skip) != 2 {
+		t.Fatalf("plan %+v", plan)
+	}
+	if data, _ := os.ReadFile(filepath.Join(other, "Outside.md")); string(data) != post("Outside") {
+		t.Fatalf("outside %q", data)
+	}
+}

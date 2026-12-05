@@ -11,8 +11,10 @@ func TestSupertagQueryOutlineUsesLiveOriginals(t *testing.T) {
 	h := open(t, "pages/Queries.md", map[string]string{
 		"pages/Queries.md": "- #projects | Status = active\n- #[[Reading list]] | Author = [[Asha]]\n" +
 			"- #projects | Status\n- Update the #projects | then write the release notes.\n",
-		"pages/Work.md": "- Ship the release #projects\n  - Status: Active\n- Archive the brief #projects\n  - Status: Done\n",
-		"pages/Book.md": "- Read an essay #[[Reading list]]\n  - Author: [[Asha]]\n- Read a novel #[[Reading list]]\n  - Author: [[Morgan]]\n",
+		"pages/Work.md":         "- Ship the release #projects\n  - Status: Active\n- Archive the brief #projects\n  - Status: Done\n",
+		"pages/projects.md":     "- Supertag fields\n  supertag-template:: true\n\t- Status:\n",
+		"pages/Reading list.md": "- Supertag fields\n  supertag-template:: true\n\t- Author:\n",
+		"pages/Book.md":         "- Read an essay #[[Reading list]]\n  - Author: [[Asha]]\n- Read a novel #[[Reading list]]\n  - Author: [[Morgan]]\n",
 	})
 	a := h.a
 	h.tt.SetSize(1190, 960)

@@ -270,6 +270,10 @@ func (s *store) takeKept() []string {
 func (s *store) save(data []byte) {
 	s.mu.Lock()
 	same := bytes.Equal(data, s.disk)
+	if same { // the file holds these bytes: an earlier failed write no longer matters
+		s.writeErr = nil
+		s.failed.Store(false)
+	}
 	s.mu.Unlock()
 	if same {
 		select { // drop a queued write of other bytes: the file is right

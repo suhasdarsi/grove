@@ -73,6 +73,9 @@ func TestPageTagMigration(t *testing.T) {
 		"pages/Referenced.md":     "- Referenced #[[Blog Post]]\n  id:: 6566b2a0-0000-4000-8000-000000000001\n\t- Status: Draft\n",
 		"pages/Linker.md":         "- see ((6566b2a0-0000-4000-8000-000000000001))\n",
 		"pages/Raw ref.md":        "- Raw ref #[[Blog Post]]\n  id:: 6566b2a0-0000-4000-8000-000000000002\n- other\nprose naming ((6566b2a0-0000-4000-8000-000000000002)) unindented\n",
+		"pages/Padded id.md":      "- Padded id #[[Blog Post]]\n  id:: 6566b2a0-0000-4000-8000-000000000003  \n",
+		"pages/Two ids.md":        "- Two ids #[[Blog Post]]\n  id:: 6566b2a0-0000-4000-8000-000000000004\n  id:: 6566b2a0-0000-4000-8000-000000000005\n",
+		"pages/Id linker.md":      "- ((6566b2a0-0000-4000-8000-000000000003)) ((6566b2a0-0000-4000-8000-000000000004))\n",
 		"pages/Other title.md":    post("Not the title", "Draft"),
 		"pages/Prose under.md":    "- Prose under #[[Blog Post]]\n\t- Status: Draft\n\t- Remember the milk\n",
 		"pages/Unknown.md":        "- Unknown #[[Blog Post]]\n\t- Mood: happy\n",
@@ -113,6 +116,8 @@ func TestPageTagMigration(t *testing.T) {
 	for page, want := range map[string]string{
 		"Referenced":     "other text names its first block's id",
 		"Raw ref":        "other text names its first block's id",
+		"Padded id":      "its first block's id is unusual (more than one, or spaced)",
+		"Two ids":        "its first block's id is unusual (more than one, or spaced)",
 		"Other title":    "its first block's text is not the page's name",
 		"Prose under":    `"Remember the milk" under its first block is not a field`,
 		"Unknown":        `no tag of its first block defines the field "Mood"`,
@@ -131,7 +136,7 @@ func TestPageTagMigration(t *testing.T) {
 			t.Errorf("%s: reason %q, want %q", page, reasons[page], want)
 		}
 	}
-	if len(plan.Skip) != 15 { // not "`a b`", "Fenced" or "Untagged": their tags are code, or none
+	if len(plan.Skip) != 17 { // not "`a b`", "Fenced" or "Untagged": their tags are code, or none
 		t.Errorf("skips %+v", plan.Skip)
 	}
 
@@ -237,6 +242,56 @@ func TestApplyReportsWhatItDidWhenItStops(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(filepath.Join(dir, "pages", "B.md")); string(data) != post("B") {
 		t.Fatalf("B changed: %q", data)
+	}
+}
+
+// The plan only names files: apply makes each conversion again from the
+// file and converts it only if it is one, and the one the plan describes.
+// A forged plan converts nothing.
+func TestApplyRefusesAForgedPlan(t *testing.T) {
+	const plain = "- Irreplaceable untagged text\n"
+	post := "- A #[[Blog Post]]\n\t- Status: Draft\n- Body\n"
+	dir := writeTagGraph(t, map[string]string{"pages/Blog Post.md": blogDef, "pages/Plain.md": plain, "pages/A.md": post})
+	real, _ := PlanPageTags(dir)
+	good := real.Convert[0]
+	forged := []TagMove{
+		{Page: "Plain", File: "pages/Plain.md", SHA256: sum([]byte(plain)), Tags: []string{}, Fields: []Field{}},
+		{File: "pages/Plain.md", SHA256: sum([]byte(plain))},
+		{Page: "A", File: "pages/A.md", SHA256: good.SHA256, Tags: []string{"Other"}, Fields: good.Fields},
+		{Page: "A", File: "pages/A.md", SHA256: good.SHA256, Tags: good.Tags, Fields: []Field{{"Status", "Published"}}},
+		{Page: "", File: "pages/A.md", SHA256: good.SHA256, Tags: good.Tags, Fields: good.Fields},
+		{},
+	}
+	for i, m := range forged {
+		res, err := ApplyPageTags(dir, &TagPlan{Convert: []TagMove{m}}, time.Now())
+		if err != nil || len(res.Converted) != 0 || len(res.Skipped) != 1 {
+			t.Fatalf("forged %d %+v: %+v %v", i, m, res, err)
+		}
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "pages", "Plain.md")); string(data) != plain {
+		t.Fatalf("Plain changed: %q", data)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "pages", "A.md")); string(data) != post {
+		t.Fatalf("A changed: %q", data)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "logseq", "bak")); err == nil {
+		t.Fatal("a forged plan made backups")
+	}
+}
+
+// A page backed up but not replaced reports its backup.
+func TestApplyReportsTheBackupOfAFailedPage(t *testing.T) {
+	dir := writeTagGraph(t, map[string]string{"pages/Blog Post.md": blogDef, "pages/A.md": "- A #[[Blog Post]]\n\t- Status: Draft\n"})
+	plan, _ := PlanPageTags(dir)
+	pages := filepath.Join(dir, "pages")
+	os.Chmod(pages, 0o555)
+	defer os.Chmod(pages, 0o755)
+	res, _ := ApplyPageTags(dir, plan, time.Now())
+	if len(res.Failed) != 1 || res.Failed[0].Backup == "" {
+		t.Fatalf("result %+v", res)
+	}
+	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(res.Failed[0].Backup))); err != nil {
+		t.Fatal(err)
 	}
 }
 

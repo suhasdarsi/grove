@@ -571,6 +571,12 @@ func (a *app) shutdown() {
 		a.syncText(a.text)
 		a.finishOutlineSupertags()
 	}
+	for _, p := range a.g.byName {
+		if p.st != nil && p.st.writeFailed() { // a failed save is tried again, not left behind
+			p.dirty = true
+			a.unsaved[p] = true
+		}
+	}
 	for p := range a.unsaved {
 		a.save(p)
 	}
@@ -702,14 +708,18 @@ func (a *app) flatten() {
 		}
 		under := a.queryUnder[:0] // the query's own descendants: shown already, as originals
 		if len(entries) > 0 {
-			var add func([]*core.Block)
+			var add func([]*core.Block) // only what the outline shows
 			add = func(bs []*core.Block) {
 				for _, b := range bs {
 					under = append(under, b)
-					add(b.Children)
+					if !b.Collapsed {
+						add(b.Children)
+					}
 				}
 			}
-			add(block.Children)
+			if !block.Collapsed {
+				add(block.Children)
+			}
 			a.queryUnder = under
 		}
 		for _, entry := range entries {

@@ -140,12 +140,14 @@ func cmdTag(args []string, add bool) error {
 	if err != nil {
 		return err
 	}
+	var adopted []string
 	out, err := changeDoc(args[0], args[1], func(doc *core.Document, g *core.Graph) error {
 		if p := g.ByLower[strings.ToLower(tag)]; p != nil {
 			tag = p.Name // as the tag's page spells it
 		}
 		if add {
-			_, err := core.AddPageTag(doc, tag, g.TagFields)
+			var err error
+			_, adopted, err = core.AddPageTagAdopting(doc, tag, g.TagFields)
 			return err
 		}
 		had, err := core.RemovePageTag(doc, tag, g.TagFields)
@@ -157,7 +159,15 @@ func cmdTag(args []string, add bool) error {
 	if err != nil {
 		return err
 	}
-	return printJSON(out)
+	if !add || adopted == nil {
+		return printJSON(out)
+	}
+	// Header lines that were text and are fields of the new tag now, by
+	// the rule: say so, for the owner.
+	return printJSON(struct {
+		changed
+		Adopted []string `json:"became_fields"`
+	}{out, adopted})
 }
 
 // cmdSet sets one of a page's fields: one a tag of the page defines, or

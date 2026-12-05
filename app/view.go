@@ -870,7 +870,8 @@ func (a *app) propCommit() {
 		if b == p.doc.Pre() {
 			at = []int{0}
 		}
-		if at != nil {
+		unchanged := i < len(b.Properties) && strings.TrimSpace(b.Properties[i][1]) == strings.TrimSpace(a.propText)
+		if at != nil && !unchanged { // committing the value it has writes nothing
 			a.cur = p
 			line := "" // an empty value removes the property
 			if v := strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(a.propText)); v != "" {

@@ -64,13 +64,26 @@ func IsQuery(content string) bool {
 	return ok && len(toks) == 1
 }
 
-// BlockField is a block's value for a field: its "Name: value" child,
+// BlockField is a block's value for a field: its "Name: value" child
+// when a tag of the block defines Name (otherwise that child is text),
 // else a property of that name; a page's, from its header (PreField).
 func BlockField(b *Block, name string, defs Defs) (string, bool) {
 	if b.Pre {
 		return PreField(b, name, defs)
 	}
 	if HiddenProperty(name) {
+		return "", false
+	}
+	template := false // a tag's definition: its children are the defaults
+	for _, kv := range b.Properties {
+		template = template || kv[0] == TemplateMarker
+	}
+	if _, def := defined(BlockTags(b), defs, name); !def && !template {
+		for _, kv := range b.Properties {
+			if strings.EqualFold(kv[0], name) {
+				return kv[1], true
+			}
+		}
 		return "", false
 	}
 	for _, child := range b.Children {

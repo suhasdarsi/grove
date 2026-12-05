@@ -95,7 +95,8 @@ func Run(args []string, out io.Writer, in io.Reader) error {
 
 // commandFlags are the flags each command takes; any other argument that
 // starts with "--" is refused, so a mistyped flag never runs the command
-// as if it were absent. A lone "--" ends the flags: what follows is text.
+// as if it were absent. A lone "--" ends the flags: what follows is text;
+// a command that has flags refuses it.
 var commandFlags = map[string][]string{
 	"where":        {"--plain"},
 	"migrate-tags": {"--apply"},
@@ -104,6 +105,9 @@ var commandFlags = map[string][]string{
 func checkFlags(cmd string, args []string) ([]string, error) {
 	seen := map[string]bool{}
 	for i, a := range args {
+		if a == "--" && commandFlags[cmd] != nil { // its flags would read as text: refuse, never guess
+			return nil, fmt.Errorf("grove %s: takes no --; its arguments are names and flags", cmd)
+		}
 		if a == "--" {
 			return append(append([]string(nil), args[:i]...), args[i+1:]...), nil
 		}
@@ -306,12 +310,23 @@ func cmdRename(args []string) error {
 	name := args[1]
 	if p, ok := g.ByLower[strings.ToLower(name)]; ok {
 		name = p.Name
+		if p.HasFile { // the page and where it goes: inside the graph
+			if err := core.Inside(args[0], p.File); err != nil {
+				return err
+			}
+		}
+	}
+	if err := core.Inside(args[0], "pages/x.md"); err != nil {
+		return err
 	}
 	// Every file the rename rewrites is kept first, as write keeps a page;
 	// a file that changes while the rename runs stops it there.
 	backups := []string{}
 	at := now()
 	err = g.RenameKeeping(args[1], args[2], func(rel string, old []byte) error {
+		if err := core.Inside(args[0], rel); err != nil {
+			return err
+		}
 		b, err := core.Backup(args[0], rel, old, at)
 		if err != nil {
 			return fmt.Errorf("not renamed further: could not keep %s as it was: %w", rel, err)

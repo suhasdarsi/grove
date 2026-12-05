@@ -110,20 +110,22 @@ func TestHeaderEndsAtTheFirstLineThatIsNotAField(t *testing.T) {
 	if _, err := SetPageField(doc, "Memo", "Overwritten", blogDefs); err == nil {
 		t.Fatal("set prose no tag defines")
 	}
-	// Published is defined but not in the header: a new line at its end.
-	SetPageField(doc, "Published", "now", blogDefs)
-	if got := doc.text(); got != "#[[Blog Post]]\nStatus: Ready\nPublished: now\nMemo: ordinary prose\nPublished: later\n\n- body\n" {
-		t.Fatalf("got %q", got)
+	// Published is defined but not in the header, and the header runs
+	// straight into prose: a new line there would sit on it. Refused.
+	const memo = "#[[Blog Post]]\nStatus: Ready\nMemo: ordinary prose\nPublished: later\n\n- body\n"
+	if _, err := SetPageField(doc, "Published", "now", blogDefs); !errors.Is(err, ErrHeader) || doc.text() != memo {
+		t.Fatalf("wrote on prose: %v %q", err, doc.text())
 	}
 
-	// A fence right under the tag line ends the header; its lines are code.
-	doc = parseText("#[[Blog Post]]\n```\nStatus: example\n```\n\n- body\n")
+	// A fence right under the tag line ends the header; its lines are
+	// code, and no field is written onto it.
+	const fence = "#[[Blog Post]]\n```\nStatus: example\n```\n\n- body\n"
+	doc = parseText(fence)
 	if f := ReadHeader(doc, blogDefs).Fields; len(f) != 0 {
 		t.Fatalf("fields in a fence: %+v", f)
 	}
-	SetPageField(doc, "Status", "Set", blogDefs)
-	if got := doc.text(); got != "#[[Blog Post]]\nStatus: Set\n```\nStatus: example\n```\n\n- body\n" {
-		t.Fatalf("fence: %q", got)
+	if _, err := SetPageField(doc, "Status", "Set", blogDefs); !errors.Is(err, ErrHeader) || doc.text() != fence {
+		t.Fatalf("fence: %v %q", err, doc.text())
 	}
 
 	// Bookkeeping is never a field.
@@ -142,6 +144,27 @@ func TestHeaderEndsAtTheFirstLineThatIsNotAField(t *testing.T) {
 
 // An edit changes only its own line; writing the value a field has
 // changes nothing at all.
+// An edit never changes what a line it did not write means: untagging
+// can't make text bookkeeping, and it keeps the blank lines; a new tag
+// that defines a header line's name makes it a field, and says so.
+func TestHeaderEditsKeepTheMeaningOfOtherLines(t *testing.T) {
+	const idPage = "#[[Blog Post]]\nid:: 6566b2a0-0000-4000-8000-000000000001\n- body\n"
+	doc := parseText(idPage)
+	if _, err := RemovePageTag(doc, "Blog Post", blogDefs); !errors.Is(err, ErrHeader) || doc.text() != idPage || doc.Pre().ID != "" {
+		t.Fatalf("untag made text an id: %v %q", err, doc.text())
+	}
+	doc = parseText("#Tag\r\n \t\r\n\n- body\n")
+	RemovePageTag(doc, "Tag", blogDefs)
+	if got := doc.text(); got != " \t\r\n\n- body\n" {
+		t.Fatalf("untag took blank lines: %q", got)
+	}
+	doc = parseText("#Tag\nAuthor: someone\n\n- body\n")
+	_, adopted, err := AddPageTagAdopting(doc, "Book", blogDefs)
+	if err != nil || len(adopted) != 1 || adopted[0] != "Author: someone" || doc.text() != "#Tag #Book\nAuthor: someone\n\n- body\n" {
+		t.Fatalf("adopting: %v %q %q", err, adopted, doc.text())
+	}
+}
+
 func TestHeaderEditsKeepEveryOtherByte(t *testing.T) {
 	src := "\ufeff#[[Blog Post]]  \t\r\nStatus: Ready\r\n\r\n\r\nMy prose  \r\n- body \r\n\t- child\r\n"
 	doc := parseText(src)
@@ -228,3 +251,16 @@ func TestTemplateFields(t *testing.T) {
 
 func parseText(s string) *Document { return ParseBytes([]byte(s)) }
 func (d *Document) text() string   { return string(Serialize(d)) }
+
+// A block's "Name: value" child is a field only when a tag of the block
+// defines Name, as on a page.
+func TestBlockFieldsAreOnlyDefinedOnes(t *testing.T) {
+	doc := parseText("- Thing #[[Blog Post]]\n\t- Memo: prose\n\t- Status: Ready\n")
+	b := doc.Blocks[0]
+	if v, ok := BlockField(b, "Memo", blogDefs); ok {
+		t.Fatalf("Memo read as a field: %q", v)
+	}
+	if v, ok := BlockField(b, "Status", blogDefs); !ok || v != "Ready" {
+		t.Fatalf("Status %q %v", v, ok)
+	}
+}

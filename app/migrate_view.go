@@ -113,7 +113,7 @@ func (a *app) tagResultView(c *ui.Context, r *core.TagResult) {
 		})
 		group("failed", "Failed", len(r.Failed), func(row func(string, string)) {
 			for _, f := range r.Failed {
-				row(f.Page, f.Error)
+				row(f.Page, f.Error+pick(f.Backup == "", "", "; as it was: "+f.Backup))
 			}
 		})
 		group("untouched", "Not tried", len(r.Untouched), func(row func(string, string)) {

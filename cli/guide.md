@@ -84,7 +84,16 @@ A supertag is a tag with fields. Classify with supertags, never with
   or prose there, and everything after it, is the page's own text.
   `grove set` writes only fields a tag of the page defines (or an existing
   property), never `id`, `collapsed` or other bookkeeping, and refuses a
-  name or value that would not read back as the same field.
+  name or value that would not read back as the same field. It also
+  refuses to write a new field line straight onto text (add a blank line
+  under the header first), and `untag` refuses when removing the tag
+  line would turn the next line into a property such as `id::`.
+- Adding a tag that defines a field `X` makes an existing header line
+  `X: …` on that page the tag's field: that is the rule. `grove tag`
+  lists such lines as `became_fields`; tell the user.
+- grove writes only inside the graph folder: a page, or its backups,
+  reached through a symbolic link that leads out of it is refused, and
+  `migrate-tags` leaves linked page files alone.
 - A live query is a block of its own: `#[[Blog Post]] | Status = Draft`.
   Grove shows what matches under it; nothing is written.
 - Older pages may still start with `key:: value` properties. Grove shows

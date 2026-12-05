@@ -272,7 +272,13 @@ func (g *Graph) Rename(oldName, newName string) error {
 // RenameKeeping is Rename that first gives keep, when not nil, each file's
 // bytes before Rename changes them (rel is the file's path before the
 // rename); an error from keep stops the rename before that file changes.
-func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old []byte) error) error {
+func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old []byte) error) (err error) {
+	var written []string // files written so far: a failure says which
+	defer func() {
+		if err != nil && len(written) > 0 {
+			err = fmt.Errorf("%w; stopped after writing %s (the old page's file is kept)", err, strings.Join(written, ", "))
+		}
+	}()
 	p, ok := g.ByLower[strings.ToLower(oldName)]
 	if !ok {
 		return fmt.Errorf("no such page %q", oldName)
@@ -293,6 +299,7 @@ func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old
 		newAbs = filepath.Join(g.Dir, newRel)
 	}
 
+	var srcRaw []byte // the renamed page's bytes, once written under its new name
 	for _, other := range g.Pages {
 		if !other.HasFile {
 			continue
@@ -313,21 +320,26 @@ func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old
 		}
 		src := filepath.Join(g.Dir, other.File)
 		if isRenamed && !sameFileName(oldAbs, newAbs) && newAbs != oldAbs {
-			// The page under its new name: made only if no file is there,
-			// then the old file goes, only if nothing changed it meanwhile.
+			// The page under its new name: made only if no file is there.
+			// The old file goes last, once every other file is written.
 			if err := ReplaceFile(newAbs, nil, false, []byte(rewritten)); err != nil {
 				return err
 			}
-			if cur, err := os.ReadFile(src); err != nil || string(cur) != string(raw) {
-				return fmt.Errorf("%s changed during the rename; it is kept, beside %s", other.File, newRel)
-			}
-			if err := os.Remove(src); err != nil {
-				return err
-			}
+			srcRaw = raw
+			written = append(written, newRel)
 			continue
 		}
 		if err := ReplaceFile(src, raw, true, []byte(rewritten)); err != nil {
 			return fmt.Errorf("%s: %w", other.File, err)
+		}
+		written = append(written, other.File)
+	}
+	if srcRaw != nil { // only if nothing changed it meanwhile
+		if cur, err := os.ReadFile(oldAbs); err != nil || string(cur) != string(srcRaw) {
+			return fmt.Errorf("%s changed during the rename; it is kept, beside %s", p.File, newRel)
+		}
+		if err := os.Remove(oldAbs); err != nil {
+			return err
 		}
 	}
 	if p.HasFile && sameFileName(oldAbs, newAbs) {

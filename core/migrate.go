@@ -67,9 +67,10 @@ type TagPlan struct {
 
 // TagFailure is a page the conversion could not write.
 type TagFailure struct {
-	Page  string `json:"page"`
-	File  string `json:"file"`
-	Error string `json:"error"`
+	Page   string `json:"page"`
+	File   string `json:"file"`
+	Error  string `json:"error"`
+	Backup string `json:"backup,omitempty"` // made before the write failed: the file as it was
 }
 
 // TagResult is what ApplyPageTags did with a plan: every page the plan
@@ -136,13 +137,18 @@ func ApplyPageTags(dir string, plan *TagPlan, now time.Time) (*TagResult, error)
 			skip("it changed since the preview")
 			continue
 		}
-		move, out, reason, _ := snap.convert(p, raw)
-		if reason != "" {
+		// The plan only names files the owner agreed to: the conversion
+		// is made again from the file, and must be the one they saw.
+		move, out, reason, candidate := snap.convert(p, raw)
+		switch {
+		case !candidate:
+			skip("it is not a page the conversion takes")
+			continue
+		case reason != "":
 			skip(reason)
 			continue
-		}
-		if fmt.Sprint(move.Tags, move.Fields) != fmt.Sprint(m.Tags, m.Fields) {
-			skip("its tags' fields changed since the preview")
+		case move.Page != m.Page || fmt.Sprint(move.Tags, move.Fields) != fmt.Sprint(m.Tags, m.Fields):
+			skip("its tags or fields are not the ones previewed")
 			continue
 		}
 		bak, err := WriteBacked(dir, m.File, raw, true, out, now)
@@ -151,7 +157,7 @@ func ApplyPageTags(dir string, plan *TagPlan, now time.Time) (*TagResult, error)
 			skip("it changed since the preview")
 			continue
 		case err != nil:
-			res.Failed = append(res.Failed, TagFailure{Page: m.Page, File: m.File, Error: err.Error()})
+			res.Failed = append(res.Failed, TagFailure{Page: m.Page, File: m.File, Error: err.Error(), Backup: bak})
 			res.Untouched = append(res.Untouched, plan.Convert[i+1:]...)
 			return res, nil
 		}
@@ -172,6 +178,7 @@ type snapshot struct {
 	raw    map[string][]byte
 	lower  map[string][]byte // raw, lower-cased, for finding ids
 	byFile map[string]*Page
+	linked map[string]bool // page files that are symbolic links: left alone
 }
 
 func takeSnapshot(dir string) (*snapshot, error) {
@@ -179,7 +186,7 @@ func takeSnapshot(dir string) (*snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &snapshot{g: g, raw: map[string][]byte{}, lower: map[string][]byte{}, byFile: map[string]*Page{}}
+	s := &snapshot{g: g, raw: map[string][]byte{}, lower: map[string][]byte{}, byFile: map[string]*Page{}, linked: map[string]bool{}}
 	for _, p := range g.Pages {
 		if !p.HasFile {
 			continue
@@ -189,6 +196,9 @@ func takeSnapshot(dir string) (*snapshot, error) {
 			return nil, err
 		}
 		s.raw[p.File], s.lower[p.File], s.byFile[p.File] = raw, bytes.ToLower(raw), p
+		if st, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(p.File))); err == nil && st.Mode()&os.ModeSymlink != 0 {
+			s.linked[p.File] = true
+		}
 	}
 	return s, nil
 }
@@ -231,6 +241,12 @@ func (s *snapshot) convert(p *Page, raw []byte) (move TagMove, out []byte, skip 
 		return move, nil, "", false
 	}
 	move = TagMove{Page: p.Name, File: p.File, SHA256: sum(raw), Removed: first.Content, Fields: []Field{}}
+	if s.linked[p.File] {
+		return move, nil, "its file is a symbolic link", true
+	}
+	if err := Inside(s.g.Dir, p.File); err != nil {
+		return move, nil, "its backup folder is outside the graph, through a symbolic link", true
+	}
 	out, skip = s.rewrite(doc, p, first, &move)
 	return move, out, skip, true
 }
@@ -267,7 +283,10 @@ func (s *snapshot) rewrite(doc *Document, p *Page, first *Block, move *TagMove) 
 	id := ""
 	for _, kv := range first.Properties {
 		switch kv[0] {
-		case "id":
+		case "id": // one plain id, or the page stays: references to it must be found
+			if id != "" || kv[1] == "" || strings.TrimSpace(kv[1]) != kv[1] || strings.ContainsAny(kv[1], " \t") {
+				return nil, "its first block's id is unusual (more than one, or spaced)"
+			}
 			id = kv[1]
 		case "collapsed":
 		default:

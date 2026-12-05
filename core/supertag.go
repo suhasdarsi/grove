@@ -356,11 +356,137 @@ func HeaderField(doc *Document, name string, defs Defs) (string, bool) {
 // back as written.
 var ErrHeader = errors.New("that would not read back as the same page header")
 
-// editHeader runs fn on the page's header block, made if fn needs it
-// (made says so), and keeps the result only if it reads back the same:
-// the same tags and fields, every header line still the header block's,
-// and the outline below byte for byte as it was.
-func editHeader(doc *Document, defs Defs, fn func(pre *Block) (bool, error)) (bool, error) {
+// lineKinds says what each header line means: a property ("prop " and
+// the line), "blank", the "tag" line, a field ("field " and its name, in
+// lower case) or "text".
+func lineKinds(lines []string, defs Defs) []string {
+	kinds := make([]string, len(lines))
+	i := 0
+	for ; i < len(lines) && propertyLine.MatchString(lines[i]); i++ {
+		kinds[i] = "prop " + lines[i]
+	}
+	for ; i < len(lines) && isBlank(lines[i]); i++ {
+		kinds[i] = "blank"
+	}
+	if i < len(lines) {
+		if tags, ok := TagLine(lines[i]); ok {
+			kinds[i] = "tag"
+			seen := map[string]bool{}
+			for i++; i < len(lines); i++ {
+				f, ok := ReadField(lines[i])
+				name := strings.ToLower(f.Name)
+				if _, def := defined(tags, defs, f.Name); !ok || !def || seen[name] {
+					break
+				}
+				seen[name] = true
+				kinds[i] = "field " + name
+			}
+		}
+	}
+	for ; i < len(lines); i++ {
+		kinds[i] = pick(isBlank(lines[i]), "blank", "text")
+	}
+	return kinds
+}
+
+// matchLines pairs the lines of a and b with equal text, in order (a
+// longest common subsequence): the lines an edit did not touch.
+func matchLines(a, b []string) [][2]int {
+	n, m := len(a), len(b)
+	l := make([][]int, n+1)
+	for i := range l {
+		l[i] = make([]int, m+1)
+	}
+	for i := n - 1; i >= 0; i-- {
+		for j := m - 1; j >= 0; j-- {
+			if a[i] == b[j] {
+				l[i][j] = l[i+1][j+1] + 1
+			} else {
+				l[i][j] = max(l[i+1][j], l[i][j+1])
+			}
+		}
+	}
+	var out [][2]int
+	for i, j := 0, 0; i < n && j < m; {
+		switch {
+		case a[i] == b[j]:
+			out = append(out, [2]int{i, j})
+			i++
+			j++
+		case l[i+1][j] >= l[i][j+1]:
+			i++
+		default:
+			j++
+		}
+	}
+	return out
+}
+
+// headerEdit is what an edit may do to the meaning of lines it did not
+// write: adding a tag may make text lines that tag's fields (adopt),
+// removing one may make its fields text (drop).
+type headerEdit struct {
+	adopt, drop string // the tag added or removed
+	adopted     []string
+}
+
+// meansTheSame is whether the edit from before to after changed only
+// what it wrote: every untouched line means what it did (but for e's
+// allowance), every line it removed or wrote is a tag line, field,
+// property or blank line, and no new field line sits on text.
+func meansTheSame(before, after []string, defs Defs, e *headerEdit) bool {
+	kb, ka := lineKinds(before, defs), lineKinds(after, defs)
+	untouchedB, untouchedA := map[int]bool{}, map[int]bool{}
+	for _, p := range matchLines(before, after) {
+		untouchedB[p[0]], untouchedA[p[1]] = true, true
+		x, y := kb[p[0]], ka[p[1]]
+		switch {
+		case x == y:
+		case e.adopt != "" && x == "text" && strings.HasPrefix(y, "field ") && tagDefines(e.adopt, defs, y[6:]):
+			e.adopted = append(e.adopted, after[p[1]])
+		case e.drop != "" && strings.HasPrefix(x, "field ") && y == "text" && tagDefines(e.drop, defs, x[6:]):
+		default:
+			return false
+		}
+	}
+	for i, k := range kb {
+		if !untouchedB[i] && k == "text" {
+			return false
+		}
+	}
+	for j, k := range ka {
+		if untouchedA[j] {
+			continue
+		}
+		if k == "text" {
+			return false
+		}
+		if strings.HasPrefix(k, "field ") && j+1 < len(ka) && ka[j+1] == "text" {
+			return false // a new field right on prose or a fence: refused
+		}
+	}
+	return true
+}
+
+func tagDefines(tag string, defs Defs, name string) bool {
+	_, ok := defined([]string{tag}, defs, name)
+	return ok
+}
+
+func lineTexts(head []rawLine) []string {
+	out := make([]string, len(head))
+	for i, ln := range head {
+		out[i] = ln.text
+	}
+	return out
+}
+
+// editHeader runs fn on the page's header block, made if fn needs it,
+// and keeps the result only if it reads back the same (the same tags and
+// fields, every header line still the header block's, the outline below
+// byte for byte as it was) and every line fn did not write means what
+// it meant (meansTheSame).
+func editHeader(doc *Document, defs Defs, e *headerEdit, fn func(pre *Block) (bool, error)) (bool, error) {
 	blocks := append([]*Block(nil), doc.Blocks...)
 	pre := doc.Pre()
 	if pre == nil {
@@ -385,7 +511,10 @@ func editHeader(doc *Document, defs Defs, fn func(pre *Block) (bool, error)) (bo
 		return false, err
 	}
 	refreshPre(pre)
-	if allBlank(pre) && !hasText(pre.tail) { // nothing left of a header
+	if len(pre.head) == 1 && pre.head[0].text == "" && len(before) == 2 && !hasText(pre.tail) {
+		pre.head = nil // the tag line went and only the separator AddPageTag writes is left
+	}
+	if len(pre.head) == 0 && !hasText(pre.tail) { // nothing left of a header
 		doc.Blocks = removeAt(doc.Blocks, 0)
 	}
 	re := ParseBytes(Serialize(doc))
@@ -393,7 +522,8 @@ func editHeader(doc *Document, defs Defs, fn func(pre *Block) (bool, error)) (bo
 	same := bytes.Equal(body(re), bodyBefore) && bytes.Equal(body(doc), bodyBefore) &&
 		fmt.Sprint(want.Tags, want.Fields) == fmt.Sprint(got.Tags, got.Fields) &&
 		(doc.Pre() == nil) == (re.Pre() == nil) &&
-		(doc.Pre() == nil || len(re.Pre().head) == len(doc.Pre().head))
+		(doc.Pre() == nil || len(re.Pre().head) == len(doc.Pre().head)) &&
+		meansTheSame(lineTexts(before), lineTexts(pre.head), defs, e)
 	if !same {
 		undo()
 		return false, ErrHeader
@@ -472,10 +602,20 @@ func deleteLine(pre *Block, i int) {
 // (with its default) that the page has no value for yet. It reports
 // whether the page changed; a page with the tag already is left alone.
 func AddPageTag(doc *Document, tag string, defs Defs) (bool, error) {
+	changed, _, err := AddPageTagAdopting(doc, tag, defs)
+	return changed, err
+}
+
+// AddPageTagAdopting is AddPageTag, and also says which of the page's
+// header lines were text and are now fields of the tag, as the rule
+// makes them: a line "Name: value" right after the tag line is a field
+// of any tag on the page that defines Name.
+func AddPageTagAdopting(doc *Document, tag string, defs Defs) (bool, []string, error) {
 	if tag == "" || strings.ContainsAny(tag, "[]#\r\n") {
-		return false, fmt.Errorf("not a tag name: %q", tag)
+		return false, nil, fmt.Errorf("not a tag name: %q", tag)
 	}
-	return editHeader(doc, defs, func(pre *Block) (bool, error) {
+	e := &headerEdit{adopt: tag}
+	changed, err := editHeader(doc, defs, e, func(pre *Block) (bool, error) {
 		h := PreHeader(pre, defs)
 		for _, t := range h.Tags {
 			if strings.EqualFold(t, tag) {
@@ -506,6 +646,10 @@ func AddPageTag(doc *Document, tag string, defs Defs) (bool, error) {
 		}
 		return true, nil
 	})
+	if !changed {
+		e.adopted = nil
+	}
+	return changed, e.adopted, err
 }
 
 // RemovePageTag takes the tag off the page's tag line, or the line when
@@ -513,7 +657,7 @@ func AddPageTag(doc *Document, tag string, defs Defs) (bool, error) {
 // values, and read as text once no tag defines them. It reports whether
 // the page had the tag.
 func RemovePageTag(doc *Document, tag string, defs Defs) (bool, error) {
-	return editHeader(doc, defs, func(pre *Block) (bool, error) {
+	return editHeader(doc, defs, &headerEdit{drop: tag}, func(pre *Block) (bool, error) {
 		h := PreHeader(pre, defs)
 		if h.tagAt < 0 {
 			return false, nil
@@ -554,7 +698,7 @@ func SetPageField(doc *Document, name, value string, defs Defs) (bool, error) {
 	if strings.ContainsAny(value, "\r\n") {
 		return false, errors.New("a field's value is one line")
 	}
-	return editHeader(doc, defs, func(pre *Block) (bool, error) {
+	return editHeader(doc, defs, &headerEdit{}, func(pre *Block) (bool, error) {
 		h := PreHeader(pre, defs)
 		for k, f := range h.Fields {
 			if strings.EqualFold(f.Name, name) {

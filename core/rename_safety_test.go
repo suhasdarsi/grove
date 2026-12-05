@@ -1,8 +1,10 @@
 package core
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -72,4 +74,30 @@ func writeGraph(t *testing.T, files map[string]string) string {
 		}
 	}
 	return dir
+}
+
+// A rename that fails part way never removes the old page's file: the
+// pages not yet rewritten still link to it, and the error says what was
+// written.
+func TestFailedRenameKeepsTheOldPage(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "pages"), 0o755)
+	os.WriteFile(filepath.Join(dir, "pages", "A.md"), []byte("- a\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "pages", "Z.md"), []byte("- see [[A]]\n"), 0o644)
+	g, err := LoadGraph(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = g.RenameKeeping("A", "New", func(rel string, _ []byte) error {
+		if rel == "pages/Z.md" {
+			return errors.New("backup blocked")
+		}
+		return nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "pages/New.md") {
+		t.Fatalf("err %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pages", "A.md")); err != nil {
+		t.Fatal("the old page was removed before the links were rewritten")
+	}
 }
