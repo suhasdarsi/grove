@@ -351,6 +351,8 @@ func (a *app) cardPreviewBlocks(tag string, e taggedBlock) []previewBlock {
 		}
 		if lv, from, to := headingAt(first); lv > 0 {
 			text, l.head = text[:from]+text[to:], true
+		} else if from, to, ok := quoteAt(first); ok {
+			text = text[:from] + text[to:]
 		}
 		add(l, text)
 	}
@@ -360,7 +362,7 @@ func (a *app) cardPreviewBlocks(tag string, e taggedBlock) []previewBlock {
 		// follows its header (tag line, fields) and properties.
 		if pre := e.p.doc.Pre(); pre != nil {
 			if prose := core.HeaderText(pre, core.PreHeader(pre, a.tagDefs)); prose != "" {
-				add(previewBlock{}, prose)
+				add(previewBlock{}, proseText(prose))
 			}
 		}
 		blocks = e.p.doc.Blocks
@@ -864,4 +866,29 @@ func resultIndex(arr *arrangement, b *core.Block) int {
 		}
 	}
 	return -1
+}
+
+// proseText is a page's prose as a card reads it: each line without the
+// heading or quote marks a bullet's first line goes without; fenced
+// lines as written.
+func proseText(s string) string {
+	lines := strings.Split(s, "\n")
+	fence := false
+	for i, line := range lines {
+		t := strings.TrimLeft(line, " \t")
+		if strings.HasPrefix(t, "```") {
+			fence = !fence
+		}
+		if fence {
+			continue
+		}
+		for strings.HasPrefix(t, ">") {
+			t = strings.TrimLeft(t[1:], " ")
+		}
+		if lv, from, to := headingAt(t); lv > 0 {
+			t = t[:from] + t[to:]
+		}
+		lines[i] = t
+	}
+	return strings.Join(lines, "\n")
 }

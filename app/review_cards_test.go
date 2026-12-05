@@ -38,10 +38,11 @@ func TestCardTextIsWhatAReaderReads(t *testing.T) {
 			t.Errorf("%q: %q, want %q", c.in, got, c.want)
 		}
 	}
-	// The cap comes after cleaning: no half of a link, nothing over it.
+	// The cap comes after cleaning: no half of a link, nothing over it,
+	// and one ellipsis says there is more.
 	many := strings.Repeat("[label](https://example.org/x) ", 200)
 	got := h.a.readable(many, cardTextMax, "")
-	if len(got) > cardTextMax || strings.ContainsAny(got, "[]()") || !strings.HasSuffix(got, "label") {
+	if len(got) > cardTextMax || strings.ContainsAny(got, "[]()") || !strings.HasSuffix(got, "label…") {
 		t.Fatalf("cut: %d bytes, ends %q", len(got), got[max(0, len(got)-20):])
 	}
 }

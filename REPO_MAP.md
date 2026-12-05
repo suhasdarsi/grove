@@ -1,4 +1,4 @@
-<!-- commit: 137931b -->
+<!-- commit: d86281b -->
 # grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -16,7 +16,7 @@
 
 ## Layout
 - `core/` — outline engine: parse, serialize, ops, graph index, search, undo clone. No UI imports.
-  - `home.go` — the graph's `grove/` folder: `BackupDir` (grove/bak), `RecycleDir` (grove/.recycle), `grove/config.json` (`ReadConfig`/`UpdateConfig`: journal format, favorites; a name two days share is refused, `Graph.Unambiguous`), `CarryLogseq` (moves an older `logseq/` across once; app on open, CLI before writes).
+  - `home.go` — the graph's `grove/` folder: `BackupDir` (grove/bak), `RecycleDir` (grove/.recycle), `grove/config.json` (`ReadConfig`/`UpdateConfig`: journal format, favorites), `CarryLogseq` (moves `logseq/` across once). Two files for one name: writes refused (`Graph.Unambiguous`). `journal.go`: `PageName`/`FileName`, exact inverses.
   - `atomic.go` — `WriteFileAtomic` (through symlinks); `ReplaceFile` (else `ErrChanged`) and `WriteBacked` (backup, then ReplaceFile): every CLI/migration write goes through these. `tagscan.go` — `ScanTags`, the one tag reader for app and CLI.
   - `supertag.go` — the supertag model shared by app and CLI: `IsTemplate` (the one rule: nothing under a definition is a use), fields, tag lines, a page's header, `Defs`, transactional header edits, `HiddenProperty`. `fieldtype.go` — field types (text/choice/date/number/checkbox) read from the definition's `type:`/`options:` lines: `Fit`, `Refusal`, `MatchValue`, sort `Key`; `fieldtype_edit.go` — `SetFieldType`/`SetFieldOptions`, `SetBlockField`, `RenameOption` (backed up; rolls back on a partial stop). `tagdelete.go` — `DeleteTag` (plan + checks; dry = the plan), `ApplyTagDeletion(plan)` (skips files changed since). `trash.go` — recycle (a clash: grove/.recycle/N/, same name), `ListRecycled`, `Restore` (exact name or `--as`; never overwrites). `tagindex.go` — graph-wide tags/tagged, `BlockField`. `migrate.go` — `PlanPageTags`/`ApplyPageTags(plan)` (only pages whose sha256 still matches).
   - `tagicon.go`, `tagcolor.go` — `supertag-icon::`/`-color::` lines on the definition (hidden, only that line changes); `DefaultTagColor` hashes the name.
@@ -28,7 +28,7 @@
   - `view.go`, `header.go`, `window.go`, `pane.go` — note, header/menu, sidebar (Journals, Favorites, Notes: All pages/Untagged, a Tags heading (opens the Supertags directory), every tag with its count), right sidebar.
   - `page_list.go` — All pages / Untagged: a list of pages in the note's place (`place.pages`).
   - `tag_icon.go` — tag icons (# when none) in the tag's colour (`theme.tagHues`); icon+colour picker. Icon change = a quiet undo step on the tag page (`openQuiet` loads it unshown). `tag_delete.go` — Delete tag bar.
-  - `supertag_cards.go` — a tag's view as cards (default; `tableView.Cards`): virtualized grid rows (`cardLines`), equal-height cards: title, `readable.go` cleans text; toolbar, filter.
+  - `supertag_cards.go` — a tag's view as cards (default; `tableView.Cards`): virtualized grid rows (`cardLines`), equal-height cards: title, `readable.go` cleans text (linear, 4 KB budget); toolbar, filter.
   - `supertag*.go` — supertags: fields, directory, results, definition, live queries (`#tag | F = "v" | sort F desc | group F`); `a.tagged` collects a tag's blocks once per change. `supertag_view.go` — `arrangement` (sort, group; cached until an edit), sort headings, group control; views in settings `TagViews` (`tagViewKey`). `page_tags.go` — a page's tags and fields under its title. `migrate_view.go` — Settings › Library › Page tags (preview, convert).
   - `daily.go`, `daily_outline.go` — Today carries open tasks due (or captured) today from other pages under `[[Action Item]]`, as projected rows; only that parent block is written.
   - `commands.go` — the command table: every command's id, name, group, menu, default key, scope; drives keys, menu bar (`menubar.go`), palette and Settings › Shortcuts. `keymap.go` — key combos, user bindings, conflicts.
@@ -52,8 +52,7 @@
 - Tests use a temp `GROVE_GRAPH` and temp `HOME`; never a real notes folder. With a temp `HOME`, keep `GOMODCACHE`/`GOCACHE` pointed at the real ones or Go refetches the toolchain.
 - Theme/type are package state set by `useType(a.prefs)` each frame; tests reset with `useType(settings{})`. Headless `Wheel` carries no modifiers: call `zoomWheel` directly.
 - Carried tasks are off in tests unless `dailyHarness` (or `startDailyFeature`) turns them on.
-- Typing benchmarks alternate x and Backspace (`typeOrErase`).
-- `GROVE_TIMING=1` prints frame times to stderr (`TestTypingFrames2000`, e2e).
+- Typing benchmarks alternate x and Backspace (`typeOrErase`); `GROVE_TIMING=1` prints frame times.
 - Undo keeps at most `maxUndo` whole-page snapshots, fewer on huge pages (`undoBlocks`). Per-block view maps are pruned by `pruneBlockMaps`; each page memoizes its texts' supertag names (`walkTags`, read by `scanTags` in tagscan.go, held equal to `tokenize` by a randomized test).
 - A `Name: value` line is a field only where a tag on its block/page defines it. Tag chips use NBSP (`nbsp`), so texts in tests read `#two\u00a0words`.
 - `blogFixture` (app/blogpost_fixture_test.go) is the owner's Blog Post shape.
