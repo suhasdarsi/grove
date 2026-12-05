@@ -128,9 +128,10 @@ func TestDeleteAPlainTag(t *testing.T) {
 	}
 }
 
-// A file changed after it was read: it stops there, writes nothing
-// more, and says what was and was not written.
-func TestDeleteTagStopsAtAChangedFile(t *testing.T) {
+// A file changed after it was planned: it is skipped and left as it is,
+// the other notes are written, and the definition stays (not every note
+// lost the tag); it says what was and was not written.
+func TestDeleteTagSkipsAChangedFile(t *testing.T) {
 	dir := deleteGraph(t, deleteFixture())
 	plan, _ := DeleteTag(dir, "Post", false, true, when)
 	second := plan.Written[1].File
@@ -141,14 +142,14 @@ func TestDeleteTagStopsAtAChangedFile(t *testing.T) {
 	}
 	defer func() { beforeDeleteWrite = nil }()
 	res, err := DeleteTag(dir, "Post", false, false, when)
-	if err == nil || len(res.Written) != 1 || res.NotWritten[0].File != second || res.NotWritten[0].Error == "" {
+	if err == nil || len(res.Written) != len(plan.Written)-2 || res.NotWritten[0].File != second || res.NotWritten[0].Error == "" {
 		t.Fatalf("%+v %v", res, err)
 	}
-	if len(res.NotWritten) != len(plan.Written)-1 {
+	if last := res.NotWritten[len(res.NotWritten)-1]; last.File != "pages/Post.md" || !last.Definition {
 		t.Fatalf("not written %+v", res.NotWritten)
 	}
 	if fileAt(t, dir, second) != "changed\n" || fileAt(t, dir, "pages/Post.md") != postDef {
-		t.Fatal("wrote over the change, or went on")
+		t.Fatal("wrote over the change, or deleted the definition")
 	}
 }
 

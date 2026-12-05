@@ -1091,8 +1091,7 @@ func (a *app) restoreQuiet(s snapshot) {
 			a.edit(b, a.caret)
 		}
 	} else if a.editing != nil { // on another page: the same block, its input given the keys again
-		a.ref(a.editing).Focus()
-		a.wantAnchor, a.wantCaret = a.anchor, a.caret
+		a.refocusEditor()
 	}
 	a.markDirty(s.p)
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -830,7 +831,7 @@ func (a *app) renameOption(r *optionRename, notes bool) {
 // renameNotice says what a rename wrote and what it did not.
 func renameNotice(from, to string, res core.OptionRename, err error) string {
 	var sb strings.Builder
-	if err != nil {
+	if err != nil && !errors.Is(err, core.ErrNotRenamed) { // refused before writing, or failed: not a stop it reports
 		sb.WriteString("Could not rename the option: " + err.Error() + ".")
 		for _, f := range res.Written { // what was written before it failed
 			fmt.Fprintf(&sb, " Written: %s (%s).", f.File, plural(f.Values, "value"))
@@ -885,7 +886,8 @@ func (a *app) reloadFiles(rels []string) {
 			q.st = nil
 		}
 		q.stamp, _ = stampOf(path)
-		a.setDoc(q, core.ParseBytes(data))
+		a.replaceDoc(q, core.ParseBytes(data)) // as an outside change: the block being edited is found again
+
 	}
 	a.g.filesGen++
 	a.undo, a.redo = nil, nil

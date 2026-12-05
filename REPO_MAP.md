@@ -1,4 +1,4 @@
-<!-- commit: b38b529 -->
+<!-- commit: 9344a31 -->
 # grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -18,7 +18,7 @@
 - `core/` — outline engine: parse, serialize, ops, graph index, search, undo clone. No UI imports.
   - `home.go` — the graph's `grove/` folder: `BackupDir` (grove/bak), `RecycleDir` (grove/.recycle), `grove/config.json` (`ReadConfig`/`UpdateConfig`: journal format, favorites), `CarryLogseq` (moves an older `logseq/` across once; app on open, CLI before writes).
   - `atomic.go` — `WriteFileAtomic` (through symlinks); `ReplaceFile` (else `ErrChanged`) and `WriteBacked` (backup, then ReplaceFile): every CLI/migration write goes through these. `tagscan.go` — `ScanTags`, the one tag reader for app and CLI.
-  - `supertag.go` — the supertag model shared by app and CLI: fields, tag lines, a page's header, `Defs`, transactional header edits, `HiddenProperty`. `fieldtype.go` — field types (text/choice/date/number/checkbox) read from the definition's `type:`/`options:` lines: `Fit`, `Refusal`, `MatchValue`, sort `Key`; `fieldtype_edit.go` — `SetFieldType`/`SetFieldOptions`, `SetBlockField`, `RenameOption` (backed up; rolls back on a partial stop). `tagdelete.go` — `DeleteTag`. `trash.go` — recycle, `ListRecycled`, `Restore`. `tagindex.go` — graph-wide tags/tagged, `BlockField`. `migrate.go` — `PlanPageTags`/`ApplyPageTags(plan)` (only pages whose sha256 still matches).
+  - `supertag.go` — the supertag model shared by app and CLI: fields, tag lines, a page's header, `Defs`, transactional header edits, `HiddenProperty`. `fieldtype.go` — field types (text/choice/date/number/checkbox) read from the definition's `type:`/`options:` lines: `Fit`, `Refusal`, `MatchValue`, sort `Key`; `fieldtype_edit.go` — `SetFieldType`/`SetFieldOptions`, `SetBlockField`, `RenameOption` (backed up; rolls back on a partial stop). `tagdelete.go` — `DeleteTag` (plan + checks; dry = the plan), `ApplyTagDeletion(plan)` (skips files changed since). `trash.go` — recycle (a clash goes to grove/.recycle/N/ under the exact name), `ListRecycled`, `Restore` (never overwrites). `tagindex.go` — graph-wide tags/tagged, `BlockField`. `migrate.go` — `PlanPageTags`/`ApplyPageTags(plan)` (only pages whose sha256 still matches).
   - `tagicon.go` — a tag's icon: `supertag-icon::` on its definition block (`TagIcon`/`SetTagIcon`, only that line changes; hidden).
 - `reicon/` — the Reicon outline set (2,627) for tag icons: embedded zlib chunks decoded on demand; `gen.py` regenerates.
 - `core/update/` — in-app updates: release check, download, install.

@@ -176,13 +176,24 @@ func (a *app) replaceDoc(p *pageState, doc *core.Document) {
 	if inZoom {
 		a.zoom = p.doc.At(zoom)
 	}
-	if mine {
+	switch {
+	case mine:
 		if b := p.doc.At(focus); b != nil {
 			a.edit(b, caret)
 		} else {
 			a.stopEditing()
 		}
+	case a.editing != nil: // on another page: the same block, its input given the keys again
+		a.refocusEditor()
 	}
+}
+
+// refocusEditor gives the block being edited the keys again, its caret
+// and selection where they were: after setDoc let go of every block's
+// ref.
+func (a *app) refocusEditor() {
+	a.ref(a.editing).Focus()
+	a.wantAnchor, a.wantCaret = a.anchor, a.caret
 }
 
 // reload takes in a page's new bytes from disk. Unsaved edits win: the

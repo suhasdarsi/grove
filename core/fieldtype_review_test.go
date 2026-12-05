@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,11 +73,14 @@ func TestRenameOptionReadsEachFileOnce(t *testing.T) {
 	}
 	defer func() { afterBackup = nil }()
 	res, err := RenameOption(dir, "Tag", "Status", "Draft", "Open", true, time.Now())
-	if err != nil || res.Definition || len(res.NotWritten) != 1 || res.NotWritten[0].File != "pages/Tag.md" {
+	if !errors.Is(err, ErrNotRenamed) || res.Definition || len(res.NotWritten) != 1 || res.NotWritten[0].File != "pages/Tag.md" {
 		t.Fatalf("%+v %v", res, err)
 	}
 	if read("pages/Tag.md") != changed {
 		t.Fatal("the other writer's option is gone")
+	}
+	if read("pages/A.md") != "- a #Tag\n\t- Status: Draft\n" { // a stop like any other: the note goes back
+		t.Fatalf("A %q", read("pages/A.md"))
 	}
 }
 
@@ -94,8 +98,8 @@ func TestRenameOptionWritesTheDefinitionOnlyAfterEveryNote(t *testing.T) {
 	}
 	defer func() { afterBackup = nil }()
 	res, err := RenameOption(dir, "Tag", "Status", "Draft", "Open", true, time.Now())
-	if err != nil {
-		t.Fatal(err)
+	if !errors.Is(err, ErrNotRenamed) {
+		t.Fatalf("err %v", err)
 	}
 	// Stopped partway: A, written, is put back as it was.
 	if res.Definition || res.Values != 0 || len(res.Written) != 0 || len(res.RolledBack) != 1 || res.RolledBack[0].File != "pages/A.md" {
@@ -196,13 +200,37 @@ func TestRenameOptionChecksTheNotesBeforeTheDefinition(t *testing.T) {
 	}
 	defer func() { beforeDefinitionWrite = nil }()
 	res, err := RenameOption(dir, "Tag", "Status", "Draft", "Open", true, time.Now())
-	if err != nil {
-		t.Fatal(err)
+	if !errors.Is(err, ErrNotRenamed) {
+		t.Fatalf("a stop is not success: %v", err)
 	}
-	if res.Definition || len(res.Changed) != 1 || res.Changed[0].File != "pages/B.md" || len(res.RolledBack) != 1 || res.RolledBack[0].File != "pages/A.md" {
+	if res.Definition || len(res.Changed) != 1 || res.Changed[0].File != "pages/B.md" || len(res.RolledBack) != 1 || res.RolledBack[0].File != "pages/A.md" ||
+		len(res.Written) != 0 || res.Values != 0 { // B, put back by another, is not counted as renamed
 		t.Fatalf("%+v", res)
 	}
 	if read("pages/Tag.md") != renameDef || read("pages/A.md") != "- a #Tag\n\t- Status: Draft\n" {
 		t.Fatal("files")
+	}
+}
+
+// B9: the definition changed outside before its own write: the notes go
+// back, and it is an error, not success.
+func TestRenameOptionRollsBackWhenTheDefinitionCannotBeWritten(t *testing.T) {
+	dir, read := typesGraph(t, map[string]string{
+		"pages/Tag.md": renameDef,
+		"pages/A.md":   "- a #Tag\n\t- Status: Draft\n",
+	})
+	beforeDefinitionWrite = func() {
+		os.WriteFile(filepath.Join(dir, "pages/Tag.md"), []byte(renameDef+"- outside\n"), 0o644)
+	}
+	defer func() { beforeDefinitionWrite = nil }()
+	res, err := RenameOption(dir, "Tag", "Status", "Draft", "Open", true, time.Now())
+	if !errors.Is(err, ErrNotRenamed) {
+		t.Fatalf("err %v", err)
+	}
+	if res.Definition || len(res.RolledBack) != 1 || len(res.Written) != 0 || res.Values != 0 {
+		t.Fatalf("%+v", res)
+	}
+	if read("pages/A.md") != "- a #Tag\n\t- Status: Draft\n" || read("pages/Tag.md") != renameDef+"- outside\n" {
+		t.Fatalf("A %q, Tag %q", read("pages/A.md"), read("pages/Tag.md"))
 	}
 }

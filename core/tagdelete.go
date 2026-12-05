@@ -3,8 +3,11 @@ package core
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -23,6 +26,7 @@ type TagDeletion struct {
 	Pages      int          `json:"pages"`
 	Blocks     int          `json:"blocks"`
 	Fields     int          `json:"fields"`
+	FieldsKept int          `json:"fields_kept"` // field lines left, being more than a line (see untagDoc)
 	Definition bool         `json:"definition"`
 	Recycled   string       `json:"recycled,omitempty"`
 	Written    []DeleteFile `json:"written"`
@@ -36,6 +40,7 @@ type DeleteFile struct {
 	Pages      int    `json:"pages,omitempty"`
 	Blocks     int    `json:"blocks,omitempty"`
 	Fields     int    `json:"fields,omitempty"`
+	FieldsKept int    `json:"fields_kept,omitempty"`
 	Definition bool   `json:"definition,omitempty"`
 	Recycle    bool   `json:"recycle,omitempty"`
 	Error      string `json:"error,omitempty"`
@@ -43,20 +48,33 @@ type DeleteFile struct {
 }
 
 // DeleteTag deletes a tag: it takes the tag off every page header and
-// block that has it (never inside code or a fence, nor a definition's
-// defaults), then its definition. A tag page that holds only the
-// definition moves to grove/.recycle; one with more keeps it, without
-// the definition block (its fields, types, options and icon). The field
-// lines on notes stay as text, unless fields is set: then the lines of
-// fields the tag defined, and no other tag of theirs defines, go too.
+// block that has it, as the index reads a use (BlockTags: its text and
+// property values, never inside code or a fence, a query or a
+// definition's template), then its definition. A tag page that holds
+// only the definition moves to grove/.recycle; one with more keeps it,
+// without the definition block. The field lines on notes stay as text,
+// unless fields is set: then the lines of fields the tag defined, and no
+// other tag of theirs defines, go too (see untagDoc).
 //
-// Each file is read once and changed only in its lines involved; it is
-// written only if it still holds those bytes, kept in grove/bak first.
-// Notes are written first and the definition last. At the first file
-// that cannot be written it stops: NotWritten lists that file and the
-// rest. Dry, it writes nothing and reports the same.
+// Dry, it plans and checks that the plan can be carried out, writing
+// nothing: the result is the plan, which ApplyTagDeletion carries out as
+// it is. Otherwise it plans and applies at once.
 func DeleteTag(dir, tag string, fields, dry bool, now time.Time) (TagDeletion, error) {
-	res := TagDeletion{Tag: tag, DryRun: dry, Written: []DeleteFile{}, NotWritten: []DeleteFile{}}
+	plan, err := planTagDeletion(dir, tag, fields)
+	if err != nil {
+		return plan, err
+	}
+	if err := canWrite(dir, plan); err != nil {
+		return plan, err
+	}
+	if dry {
+		return plan, nil
+	}
+	return ApplyTagDeletion(dir, plan, now)
+}
+
+func planTagDeletion(dir, tag string, fields bool) (TagDeletion, error) {
+	res := TagDeletion{Tag: tag, DryRun: true, Written: []DeleteFile{}, NotWritten: []DeleteFile{}}
 	g, err := LoadGraph(dir)
 	if err != nil {
 		return res, err
@@ -86,7 +104,14 @@ func DeleteTag(dir, tag string, fields, dry bool, now time.Time) (TagDeletion, e
 		}
 		return g.TagFields(t)
 	}
-	var plan []DeleteFile
+	add := func(f DeleteFile) {
+		res.Written = append(res.Written, f)
+		res.Pages += f.Pages
+		res.Blocks += f.Blocks
+		res.Fields += f.Fields
+		res.FieldsKept += f.FieldsKept
+		res.Definition = res.Definition || f.Definition
+	}
 	for _, p := range g.Pages {
 		if !p.HasFile || p == tp {
 			continue
@@ -101,7 +126,7 @@ func DeleteTag(dir, tag string, fields, dry bool, now time.Time) (TagDeletion, e
 		}
 		if f.Pages+f.Blocks > 0 {
 			f.out = Serialize(doc)
-			plan = append(plan, f)
+			add(f)
 		}
 	}
 	if defDoc != nil { // the tag's own page last: its uses there, then the definition
@@ -110,6 +135,12 @@ func DeleteTag(dir, tag string, fields, dry bool, now time.Time) (TagDeletion, e
 			return res, fmt.Errorf("%s: %w", tp.File, err)
 		}
 		if t := TemplateBlock(defDoc); t != nil {
+			if tailText([]*Block{t}) {
+				// Lines at another indentation inside the definition are
+				// prose the parser keeps with it: deleting the block would
+				// take them too. Refused, as nothing else says where to.
+				return res, fmt.Errorf("%s: the definition of #%s has text inside it that is not its own (lines at another indentation); move that text out of the definition, then delete the tag", tp.File, tag)
+			}
 			f.Definition = true
 			if onlyDefinition(defDoc, t) {
 				f.Recycle = true
@@ -119,32 +150,98 @@ func DeleteTag(dir, tag string, fields, dry bool, now time.Time) (TagDeletion, e
 		}
 		if f.Pages+f.Blocks > 0 || f.Definition {
 			f.out = Serialize(defDoc)
-			plan = append(plan, f)
+			add(f)
 		}
 	}
-	for i, f := range plan {
-		if !dry {
-			if beforeDeleteWrite != nil {
-				beforeDeleteWrite(f.File)
+	return res, nil
+}
+
+// canWrite checks what a deletion needs, writing nothing: that grove/bak
+// (and grove/.recycle, when a page goes there) can be made inside the
+// graph: a file in their place, or a link out, refuses the plan.
+func canWrite(dir string, plan TagDeletion) error {
+	need := []string{BackupDir}
+	for _, f := range plan.Written {
+		if f.Recycle {
+			need = append(need, RecycleDir)
+		}
+	}
+	for _, sub := range need {
+		if err := within(dir, sub); err != nil {
+			return err
+		}
+		for at := sub; ; at = path.Dir(at) {
+			st, err := os.Stat(filepath.Join(dir, filepath.FromSlash(at)))
+			if err == nil {
+				if !st.IsDir() {
+					return fmt.Errorf("%s is not a folder, so %s can't be kept there", at, sub)
+				}
+				break
 			}
-			var err error
-			if f.Recycle {
-				res.Recycled, err = recycleIfSame(g, tp.Name, f.File, f.raw, now)
-			} else if _, err = WriteBacked(dir, f.File, f.raw, true, f.out, now); errors.Is(err, ErrChanged) {
-				err = errors.New("it changed since it was read")
+			if !errors.Is(err, fs.ErrNotExist) {
+				return err
 			}
-			if err != nil {
-				f.Error = err.Error()
-				res.NotWritten = append(res.NotWritten, f)
-				res.NotWritten = append(res.NotWritten, plan[i+1:]...)
-				return res, fmt.Errorf("stopped at %s: %s", f.File, f.Error)
+			if at == "." || at == "/" {
+				break
 			}
+		}
+	}
+	return nil
+}
+
+// ApplyTagDeletion carries out a plan DeleteTag made dry: each file it
+// lists is written as planned (kept in grove/bak first) only if it still
+// holds the bytes it was planned from; one that changed since is skipped,
+// listed, and the others go on. The tag's own page is last, and only when
+// every other planned file was written: else its definition stays. A
+// failure other than a change stops it: NotWritten lists that file and
+// the rest.
+func ApplyTagDeletion(dir string, plan TagDeletion, now time.Time) (TagDeletion, error) {
+	res := TagDeletion{Tag: plan.Tag, Written: []DeleteFile{}, NotWritten: []DeleteFile{}}
+	if err := canWrite(dir, plan); err != nil {
+		return res, err
+	}
+	g, err := LoadGraph(dir)
+	if err != nil {
+		return res, err
+	}
+	skipped := false
+	for i, f := range plan.Written {
+		if f.Definition && skipped {
+			f.Error = "not every note was changed, so the definition stays"
+			res.NotWritten = append(res.NotWritten, f)
+			continue
+		}
+		if beforeDeleteWrite != nil {
+			beforeDeleteWrite(f.File)
+		}
+		var err error
+		if f.Recycle {
+			res.Recycled, err = recycleIfSame(g, plan.Tag, f.File, f.raw, now)
+		} else {
+			_, err = WriteBacked(dir, f.File, f.raw, true, f.out, now)
+		}
+		if errors.Is(err, ErrChanged) {
+			f.Error = "it changed since the deletion was planned"
+			res.NotWritten = append(res.NotWritten, f)
+			skipped = true
+			continue
+		}
+		if err != nil {
+			f.Error = err.Error()
+			res.NotWritten = append(res.NotWritten, f)
+			res.NotWritten = append(res.NotWritten, plan.Written[i+1:]...)
+			return res, fmt.Errorf("stopped at %s: %s", f.File, f.Error)
 		}
 		res.Written = append(res.Written, f)
 		res.Pages += f.Pages
 		res.Blocks += f.Blocks
 		res.Fields += f.Fields
+		res.FieldsKept += f.FieldsKept
 		res.Definition = res.Definition || f.Definition
+	}
+	if skipped {
+		return res, errors.New("some files changed since the deletion was planned and were left as they are")
 	}
 	return res, nil
 }
@@ -161,17 +258,40 @@ func recycleIfSame(g *Graph, name, rel string, raw []byte, now time.Time) (strin
 		return "", err
 	}
 	if string(cur) != string(raw) {
-		return "", errors.New("it changed since it was read")
+		return "", ErrChanged
 	}
 	if _, err := Backup(g.Dir, rel, raw, now); err != nil {
 		return "", err
 	}
+	if afterBackup != nil {
+		afterBackup()
+	}
+	// As a replace does: still those bytes after the backup, or nothing.
+	if cur, err := os.ReadFile(filepath.Join(g.Dir, filepath.FromSlash(rel))); err != nil || string(cur) != string(raw) {
+		return "", ErrChanged
+	}
 	return g.Trash(name)
+}
+
+// tailText is whether any of bs, or a block under them, has text in its
+// tail: lines after its own at another indentation.
+func tailText(bs []*Block) bool {
+	for _, b := range bs {
+		if hasText(b.tail) || tailText(b.Children) {
+			return true
+		}
+	}
+	return false
 }
 
 // onlyDefinition is whether a tag page holds nothing but its definition:
 // no header text or tags, and every other block empty.
 func onlyDefinition(doc *Document, t *Block) bool {
+	// Any line of the file that is not the definition's or empty: prose
+	// in a block's tail (after its lines, at another indentation) too.
+	if tailText(doc.Blocks) {
+		return false
+	}
 	for _, b := range doc.Blocks {
 		switch {
 		case b == t:
@@ -223,26 +343,27 @@ func untagDoc(doc *Document, tag string, fields bool, defs Defs, f *DeleteFile) 
 					}
 				}
 			}
-			line := pre.head[h.tagAt].text
-			toks, _ := tagTokens(line)
-			for k, t := range toks {
-				if !strings.EqualFold(t.name, tag) {
-					continue
+			took := false
+			for { // every one of them: #Post #Post #Other leaves #Other
+				line := pre.head[h.tagAt].text
+				toks, _ := tagTokens(line)
+				k := slices.IndexFunc(toks, func(t tagTok) bool { return strings.EqualFold(t.name, tag) })
+				if k < 0 {
+					return took, nil
 				}
+				took = true
 				if len(toks) == 1 {
 					deleteLine(pre, h.tagAt)
 					return true, nil
 				}
-				from, to := t.start, t.end
+				from, to := toks[k].start, toks[k].end
 				if k > 0 {
 					from = toks[k-1].end
 				} else {
 					to = toks[1].start
 				}
 				pre.head[h.tagAt].text = line[:from] + line[to:]
-				return true, nil
 			}
-			return false, nil
 		})
 		if err != nil {
 			return err
@@ -257,9 +378,22 @@ func untagDoc(doc *Document, tag string, fields bool, defs Defs, f *DeleteFile) 
 			if b.Pre {
 				continue
 			}
-			tags := BlockTags(b)
-			if hasTag(tags, tag) && !IsQuery(b.Content) {
+			if isTemplate(b) {
+				continue // a definition's defaults, and all under it: not uses
+			}
+			tags := BlockTags(b) // the index's uses: none in a query
+			if hasTag(tags, tag) {
 				text, n := RemoveTagText(b.Content, tag)
+				var ops []Op
+				for i, kv := range b.Properties { // a value's tags are uses too
+					if SupertagMarker(kv[0]) {
+						continue
+					}
+					if v, k := RemoveTagText(kv[1], tag); k > 0 {
+						n += k
+						ops = append(ops, Op{Op: "set_property", At: doc.PathOf(b), Offset: i, Content: kv[0] + ":: " + strings.TrimSpace(v)})
+					}
+				}
 				if n > 0 {
 					if fields {
 						var others []string
@@ -269,16 +403,13 @@ func untagDoc(doc *Document, tag string, fields bool, defs Defs, f *DeleteFile) 
 							}
 						}
 						for k := len(b.Children) - 1; k >= 0; k-- {
-							c := b.Children[k]
-							if fd, ok := ReadField(firstLineOf(c.Content)); ok && len(c.Children) == 0 && onlyMine(others, fd.Name) {
-								if err := ApplyOps(doc, []Op{{Op: "delete", At: doc.PathOf(c)}}); err != nil {
-									return err
-								}
-								f.Fields++
+							if err := removeField(doc, b.Children[k], others, onlyMine, f); err != nil {
+								return err
 							}
 						}
 					}
-					if err := ApplyOps(doc, []Op{{Op: "set_content", At: doc.PathOf(b), Content: text}}); err != nil {
+					ops = append(ops, Op{Op: "set_content", At: doc.PathOf(b), Content: text})
+					if err := ApplyOps(doc, ops); err != nil {
 						return err
 					}
 					f.Blocks++
@@ -291,6 +422,42 @@ func untagDoc(doc *Document, tag string, fields bool, defs Defs, f *DeleteFile) 
 		return nil
 	}
 	return walk(doc.Blocks)
+}
+
+func isTemplate(b *Block) bool {
+	for _, kv := range b.Properties {
+		if kv[0] == TemplateMarker {
+			return true
+		}
+	}
+	return false
+}
+
+// removeField takes the field line c is off its block, when c is a field
+// of the tag's alone: a block of that line alone goes; one with more text
+// keeps the rest (its next line becomes its first). One that would be
+// left odd (only properties, or children, under the line) is kept, and
+// counted in FieldsKept.
+func removeField(doc *Document, c *Block, others []string, onlyMine func([]string, string) bool, f *DeleteFile) error {
+	fd, ok := ReadField(firstLineOf(c.Content))
+	if !ok || !onlyMine(others, fd.Name) {
+		return nil
+	}
+	_, rest, _ := strings.Cut(c.Content, "\n")
+	first, _, _ := strings.Cut(rest, "\n")
+	switch {
+	case len(c.Children) > 0:
+		f.FieldsKept++
+		return nil
+	case rest == "" && len(c.Properties) == 0:
+		f.Fields++
+		return ApplyOps(doc, []Op{{Op: "delete", At: doc.PathOf(c)}})
+	case strings.TrimSpace(first) != "":
+		f.Fields++
+		return ApplyOps(doc, []Op{{Op: "set_content", At: doc.PathOf(c), Content: rest}})
+	}
+	f.FieldsKept++
+	return nil
 }
 
 // RemoveTagText takes every #tag and #[[tag]] that names tag out of a

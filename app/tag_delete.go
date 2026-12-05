@@ -110,7 +110,7 @@ func (a *app) tagDeleteBar(c *ui.Context) {
 			ui.Box(c).Grow(1)
 			if a.button(c, "confirm tag delete", "Delete #"+ask.tag, true).Clicked() {
 				a.tagDeleting = nil
-				a.deleteTag(ask.tag, ask.remove)
+				a.deleteTag(ask.tag, pick(ask.remove, ask.fields, ask.plan)) // the plan shown, as shown
 				c.Invalidate()
 			}
 			if a.button(c, "cancel tag delete", "Cancel", false).Clicked() {
@@ -121,11 +121,12 @@ func (a *app) tagDeleteBar(c *ui.Context) {
 	})
 }
 
-// deleteTag deletes the tag on disk through core, reads back what it
-// wrote, and lets go of what was the tag's: its saved view, its
-// favourite (its page, when that went), and its view, if shown. Refused
-// while any page has edits that could not be saved.
-func (a *app) deleteTag(tag string, fields bool) {
+// deleteTag carries out the plan the bar showed (core.ApplyTagDeletion:
+// a file changed since is left as it is), reads back what it wrote, and
+// lets go of what was the tag's: its saved view, its favourite (its page,
+// when that went), and its view, if shown. Refused while any page has
+// edits that could not be saved.
+func (a *app) deleteTag(tag string, plan core.TagDeletion) {
 	if err := a.flushEditing(); err != nil {
 		a.notice = "Could not delete #" + tag + ": " + err.Error()
 		return
@@ -137,7 +138,7 @@ func (a *app) deleteTag(tag string, fields bool) {
 		}
 	}
 	tp := a.g.find(tag)
-	res, err := core.DeleteTag(a.dir, tag, fields, false, time.Now())
+	res, err := core.ApplyTagDeletion(a.dir, plan, time.Now())
 	var rels []string
 	for _, f := range res.Written {
 		rels = append(rels, f.File)
@@ -173,6 +174,9 @@ func tagDeleteNotice(tag string, res core.TagDeletion, err error) string {
 	fmt.Fprintf(&sb, " removed from %s and %s", plural(res.Pages, "page"), plural(res.Blocks, "block"))
 	if res.Fields > 0 {
 		fmt.Fprintf(&sb, ", %s removed", plural(res.Fields, "field line"))
+	}
+	if res.FieldsKept > 0 { // more than a line under it: left as it was
+		fmt.Fprintf(&sb, ", %s kept (more than a line)", plural(res.FieldsKept, "field line"))
 	}
 	switch {
 	case res.Recycled != "":

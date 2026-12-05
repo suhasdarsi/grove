@@ -1,10 +1,12 @@
 package main
 
 import (
+	"grove/core"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Delete a tag from its view's menu: asked with the numbers, then off
@@ -68,7 +70,8 @@ func TestDeleteTagRefusedWhileAPageIsUnsaved(t *testing.T) {
 	p := h.a.g.find("Launch notes")
 	before := h.fileOf("pages/Launch notes.md")
 	failSave(t, h, p, "edited")
-	h.a.deleteTag("Blog Post", false)
+	plan, _ := core.DeleteTag(h.a.dir, "Blog Post", false, true, time.Now())
+	h.a.deleteTag("Blog Post", plan)
 	if !strings.Contains(h.a.notice, "Could not delete #Blog Post") {
 		t.Fatalf("notice %q", h.a.notice)
 	}
@@ -91,5 +94,50 @@ func TestDeleteTagFromTheListAndThePalette(t *testing.T) {
 	h.openTagTable("Blog Post")
 	if cmd := commandByID("deleteTag"); cmd == nil || !cmd.enabled(h.a) {
 		t.Fatal("no palette command in the tag's view")
+	}
+}
+
+// B13: the bar's plan is what runs: a note tagged after it was shown is
+// left as it is.
+func TestDeleteTagRunsThePlanShown(t *testing.T) {
+	h := previewHarness(t, 1300)
+	h.a.askDeleteTag("Blog Post")
+	h.tt.Frame()
+	later := "- added later #[[Blog Post]]\n"
+	os.WriteFile(filepath.Join(h.a.dir, "pages", "Later.md"), []byte(later), 0o644)
+	h.click("Delete #Blog Post")
+	h.tt.Frame()
+	h.flushAll()
+	if got := h.fileOf("pages/Later.md"); got != later {
+		t.Fatalf("a note not in the plan was changed: %q", got)
+	}
+}
+
+// B14: deleting a tag while a block is being edited leaves the editor on
+// that block, in the page as read back: typing goes on.
+func TestDeleteTagKeepsTheEditor(t *testing.T) {
+	h := open(t, "pages/Notes.md", map[string]string{
+		"pages/Post.md":  "- Supertag fields\n  supertag-template:: true\n\t- Status:\n",
+		"pages/Notes.md": "- hello #Post\n- other\n",
+	})
+	h.tt.Frame()
+	h.editAt("hello #Post", len("hello"))
+	plan, err := core.DeleteTag(h.a.dir, "Post", false, true, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.a.deleteTag("Post", plan)
+	h.tt.Frame()
+	if h.a.editing == nil || h.a.cur.doc.PathOf(h.a.editing) == nil {
+		t.Fatal("the editor is on a block no longer in the page")
+	}
+	h.tt.Type("!")
+	h.tt.Frame()
+	h.flushAll()
+	if strings.Contains(h.a.notice, "failed") {
+		t.Fatal(h.a.notice)
+	}
+	if got := h.fileOf("pages/Notes.md"); !strings.HasPrefix(got, "- hello!") {
+		t.Fatalf("%q", got)
 	}
 }

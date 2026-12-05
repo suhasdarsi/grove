@@ -68,7 +68,7 @@ func TestGraphTrashKeepsAnEarlierDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	rel, err := g.Trash("Research")
-	if err != nil || rel != "grove/.recycle/pages_research.1.md" {
+	if err != nil || rel != "grove/.recycle/2/pages_research.md" {
 		t.Fatalf("trashed to %q, %v", rel, err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(recycle, "pages_research.md")); string(b) != "- older\n" {
@@ -79,5 +79,41 @@ func TestGraphTrashKeepsAnEarlierDeletion(t *testing.T) {
 	}
 	if _, err := g.Trash("no such page"); err == nil {
 		t.Fatal("trashed a page that does not exist")
+	}
+}
+
+// B15: a page whose name ends in a number restores to that name; a second
+// deletion of a file keeps its name, in a numbered folder; an older
+// count-named file goes to its exact name first.
+func TestRestoreKeepsANumberInTheName(t *testing.T) {
+	dir := writeTagGraph(t, map[string]string{"pages/Release.2.md": "- two\n", "pages/Release.md": "- plain\n"})
+	g, _ := LoadGraph(dir)
+	rel, err := g.Trash("Release.2")
+	if err != nil || rel != "grove/.recycle/pages_Release.2.md" {
+		t.Fatalf("%q %v", rel, err)
+	}
+	list, _ := ListRecycled(dir)
+	if len(list) != 1 || list[0].From != "pages/Release.2.md" {
+		t.Fatalf("%+v", list)
+	}
+	if to, err := Restore(dir, rel); err != nil || to != "pages/Release.2.md" {
+		t.Fatalf("restored to %q %v", to, err)
+	}
+	// Twice: the second keeps its name, in grove/.recycle/2.
+	for i := 0; i < 2; i++ {
+		os.WriteFile(filepath.Join(dir, "pages", "Release.md"), []byte("- plain\n"), 0o644)
+		g, _ = LoadGraph(dir)
+		rel, _ = g.Trash("Release")
+	}
+	if rel != "grove/.recycle/2/pages_Release.md" {
+		t.Fatalf("%q", rel)
+	}
+	if to, err := Restore(dir, rel); err != nil || to != "pages/Release.md" {
+		t.Fatalf("restored to %q %v", to, err)
+	}
+	// An older count-named file: its exact name when free.
+	os.WriteFile(filepath.Join(dir, "grove", ".recycle", "pages_Old.1.md"), []byte("- old\n"), 0o644)
+	if to, err := Restore(dir, "grove/.recycle/pages_Old.1.md"); err != nil || to != "pages/Old.1.md" {
+		t.Fatalf("restored to %q %v", to, err)
 	}
 }

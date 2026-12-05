@@ -347,29 +347,14 @@ func RenameOption(dir, tag, field, from, to string, notes bool, now time.Time) (
 	if notes {
 		if n, err = rewrite(tp.File, defDoc); err != nil {
 			res.NotWritten = append(res.NotWritten, OptionFile{File: tp.File, Error: err.Error()})
-			return res, nil
+			all = false
 		}
 	}
-	// Each note written must still hold what was written: else the old
-	// option may be back in it, and the definition keeps it.
-	if beforeDefinitionWrite != nil {
-		beforeDefinitionWrite()
-	}
-	changed := false
-	for _, f := range res.Written {
-		if cur, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(f.File))); err != nil || string(cur) != string(written[f.File].data) {
-			changed = true
-		}
-	}
-	if !all || changed {
-		why := "not every note was written, so the definition keeps the old option"
-		if all {
-			why = "a note changed after it was written, so the definition keeps the old option"
-		}
-		res.NotWritten = append(res.NotWritten, OptionFile{File: tp.File, Values: n, Error: why})
-		// Stopped partway: the notes written go back as they were, where
-		// they still hold what was written; the others are left, listed.
-		kept := res.Written[:0:0]
+	// Stopped partway: the definition keeps the old option, and the notes
+	// written go back as they were, where they still hold what was
+	// written; one that changed since is listed, left as it is now, and
+	// no longer counted as renamed.
+	stop := func(why string) (OptionRename, error) {
 		res.Values = 0
 		for _, f := range res.Written {
 			w := written[f.File]
@@ -380,19 +365,39 @@ func RenameOption(dir, tag, field, from, to string, notes bool, now time.Time) (
 				}
 				f.Error = err.Error()
 				res.Changed = append(res.Changed, f)
-				kept = append(kept, f)
-				res.Values += f.Values
 				continue
 			}
 			res.RolledBack = append(res.RolledBack, f)
 		}
-		res.Written = kept
-		return res, nil
+		res.Written = []OptionFile{}
+		return res, fmt.Errorf("%w: %s", ErrNotRenamed, why)
 	}
-	res.Definition = write(tp.File, defRaw, defDoc, n)
-	res.Default = dflt && res.Definition
+	if !all {
+		res.NotWritten = append(res.NotWritten, OptionFile{File: tp.File, Values: n, Error: "not every note was written, so the definition keeps the old option"})
+		return stop("not every note was written")
+	}
+	// Each note written must still hold what was written: else the old
+	// option may be back in it, and the definition keeps it.
+	if beforeDefinitionWrite != nil {
+		beforeDefinitionWrite()
+	}
+	for _, f := range res.Written {
+		if cur, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(f.File))); err != nil || string(cur) != string(written[f.File].data) {
+			res.NotWritten = append(res.NotWritten, OptionFile{File: tp.File, Values: n, Error: "a note changed after it was written, so the definition keeps the old option"})
+			return stop("a note changed after it was written")
+		}
+	}
+	if !write(tp.File, defRaw, defDoc, n) { // the definition itself could not be written: as any other stop
+		return stop("the definition could not be written")
+	}
+	res.Definition = true
+	res.Default = dflt
 	return res, nil
 }
+
+// ErrNotRenamed is RenameOption's error when it stopped partway: the
+// result says what was written, put back and left.
+var ErrNotRenamed = errors.New("not renamed")
 
 // beforeDefinitionWrite runs before RenameOption checks the notes it
 // wrote and writes the definition: tests change a note there.
