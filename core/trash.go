@@ -24,6 +24,9 @@ const RecycleDir = HomeDir + "/.recycle"
 // returns where the file went, relative to the root. A page without a
 // file is an error.
 func (g *Graph) Trash(name string) (string, error) {
+	if err := g.Unambiguous(name); err != nil {
+		return "", err
+	}
 	p, ok := g.ByLower[strings.ToLower(name)]
 	if !ok {
 		return "", fmt.Errorf("no such page %q", name)

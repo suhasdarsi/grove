@@ -75,3 +75,32 @@ func TestOnlyTheCardsShownArePreviewed(t *testing.T) {
 		t.Fatalf("%d of 300 cards previewed", n)
 	}
 }
+
+// C18: many tags visited in turn each walk once per change; at the
+// limit, one entry goes, not the rest.
+func TestManyTagsEachWalkOnce(t *testing.T) {
+	h := tagsHarness(t)
+	h.tt.Frame()
+	names := make([]string, 40)
+	for i := range names {
+		names[i] = fmt.Sprintf("tag%d", i)
+	}
+	for _, n := range names {
+		h.a.tagged(n)
+	}
+	before := taggedWalks
+	for range 3 {
+		for _, n := range names {
+			h.a.tagged(n)
+		}
+	}
+	if n := taggedWalks - before; n != 0 {
+		t.Fatalf("%d walks for tags already collected", n)
+	}
+	for i := range taggedKeep {
+		h.a.tagged(fmt.Sprintf("more%d", i))
+	}
+	if len(h.a.taggedOf) != taggedKeep {
+		t.Fatalf("%d kept", len(h.a.taggedOf))
+	}
+}

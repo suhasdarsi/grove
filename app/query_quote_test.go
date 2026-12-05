@@ -37,3 +37,17 @@ func TestAQuotedQueryValueHoldsAPipe(t *testing.T) {
 		}
 	}
 }
+
+// C17: a quote opens a quoted value only as the value's first character;
+// an "=" inside the value does not make the quote after it one.
+func TestAQuoteInsideAValueIsText(t *testing.T) {
+	for in, want := range map[string]string{
+		`#Note | Topic = x="y`:                `x="y`,
+		`#Note | Topic = a=b "c | sort Topic`: `a=b "c`,
+		`#Note | Topic =  "A | B"`:            "A | B",
+	} {
+		if q, _ := parseSupertagQuery(in); !q.valid || q.value != want {
+			t.Fatalf("%s: %+v", in, q)
+		}
+	}
+}

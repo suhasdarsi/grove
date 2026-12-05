@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -27,6 +28,24 @@ type Graph struct {
 	Pages   []*Page
 	ByLower map[string]*Page
 	Format  string // journal titles' format: the folder's (ReadConfig), as the app names them
+	// Clashes are names more than one file has (journal days under a
+	// format without the day, month and year): lower name → its files.
+	Clashes map[string][]*Page
+}
+
+// Unambiguous is nil when name names at most one file; otherwise an
+// error listing them (days by their dates), so nothing is done to the
+// wrong one.
+func (g *Graph) Unambiguous(name string) error {
+	ps := g.Clashes[strings.ToLower(strings.TrimSpace(name))]
+	if len(ps) < 2 {
+		return nil
+	}
+	var each []string
+	for _, p := range ps {
+		each = append(each, cmp.Or(p.Date, p.File))
+	}
+	return fmt.Errorf("%q names %d pages: %s; name the one you mean by its date (YYYY-MM-DD)", name, len(ps), strings.Join(each, ", "))
 }
 
 type loadedFile struct {
@@ -114,7 +133,17 @@ func LoadGraph(dir string) (*Graph, error) {
 			p.Name = pageNameFromFilename(j.name)
 		}
 		g.Pages = append(g.Pages, p)
-		g.ByLower[strings.ToLower(p.Name)] = p
+		key := strings.ToLower(p.Name)
+		if q, ok := g.ByLower[key]; ok {
+			if g.Clashes == nil {
+				g.Clashes = map[string][]*Page{}
+			}
+			if len(g.Clashes[key]) == 0 {
+				g.Clashes[key] = []*Page{q}
+			}
+			g.Clashes[key] = append(g.Clashes[key], p)
+		}
+		g.ByLower[key] = p
 	}
 
 	real := append([]*Page{}, g.Pages...)
@@ -281,6 +310,9 @@ func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old
 			err = fmt.Errorf("%w; stopped after writing %s (the old page's file is kept)", err, strings.Join(written, ", "))
 		}
 	}()
+	if err := g.Unambiguous(oldName); err != nil {
+		return err
+	}
 	p, ok := g.ByLower[strings.ToLower(oldName)]
 	if !ok {
 		return fmt.Errorf("no such page %q", oldName)

@@ -99,6 +99,9 @@ func pageTarget(dir, name string) (target, *core.Graph, error) {
 		}
 		return target{name, file, statErr == nil}, g, nil
 	}
+	if err := g.Unambiguous(name); err != nil {
+		return target{}, nil, err
+	}
 	if p, ok := g.ByLower[strings.ToLower(name)]; ok && p.HasFile {
 		return target{p.Name, p.File, true}, g, nil
 	}

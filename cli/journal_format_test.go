@@ -27,3 +27,23 @@ func TestTheCLINamesJournalsInTheFoldersFormat(t *testing.T) {
 		t.Fatalf("journal, the default folder: %s", out)
 	}
 }
+
+// C16: under a format without the day, month and year, two days can
+// share a name: naming one by it is refused with both dates, never
+// sent to one of them; a date still names the day.
+func TestAnAmbiguousJournalNameIsRefused(t *testing.T) {
+	dir := graph(t, map[string]string{
+		"grove/config.json":      `{"journalTitleFormat": "MMM"}`,
+		"journals/2026_12_01.md": "- first\n",
+		"journals/2026_12_02.md": "- second\n",
+	})
+	for _, args := range [][]string{{"read", dir, "Dec"}, {"append", dir, "Dec", "x"}, {"delete", dir, "Dec"}, {"rename", dir, "Dec", "Other"}} {
+		_, err := groveErr(t, args...)
+		if msg := err.Error(); !strings.Contains(msg, "2026-12-01") || !strings.Contains(msg, "2026-12-02") {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+	if out := grove(t, "", "read", dir, "2026-12-01"); !strings.Contains(out, "first") {
+		t.Fatalf("by date: %s", out)
+	}
+}

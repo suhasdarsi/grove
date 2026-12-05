@@ -119,6 +119,8 @@ func (a *app) dark(system bool) bool {
 	return system
 }
 
+const partialDateWarning = "This format leaves out the day, month or year, so different days can get the same title. Pick one above."
+
 // The formats offered; a graph's own, if another, is offered too.
 var dateFormats = []string{
 	core.DefaultJournalTitleFormat,
@@ -235,6 +237,10 @@ func (a *app) journalTitleSettings(c *ui.Context, today string) {
 		if r.Clicked() && !chosen {
 			a.setDateFormat(f)
 			c.Invalidate()
+		}
+		if chosen && !core.FullDateFormat(f) { // only a graph's own can be one
+			tsCaption.on(ui.Text(c.Key("format warning"), partialDateWarning)).
+				TextColor(th.text2).PaddingX(32)
 		}
 	}
 }

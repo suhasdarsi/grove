@@ -46,21 +46,31 @@ func walkTaggedWith(blocks []*core.Block, names func(string, func(string)), visi
 }
 
 // tagged is g.taggedBlocks(name), collected once per change: kept until
-// an edit or a change to the index. Callers do not change the slice.
+// an edit or a change to the index, for up to taggedKeep tags (more than
+// a window shows queries of); past that, one goes for each new one.
+// Callers do not change the slice.
 func (a *app) tagged(name string) []taggedBlock {
 	at := [2]int{a.edits, a.g.gen}
-	if a.taggedAt != at || a.taggedOf == nil || len(a.taggedOf) > 16 {
+	if a.taggedAt != at || a.taggedOf == nil {
 		a.taggedOf, a.taggedAt = map[string][]taggedBlock{}, at
 	}
 	key := strings.ToLower(name)
 	if t, ok := a.taggedOf[key]; ok {
 		return t
 	}
+	if len(a.taggedOf) >= taggedKeep {
+		for k := range a.taggedOf {
+			delete(a.taggedOf, k)
+			break
+		}
+	}
 	taggedWalks++
 	t := a.g.taggedBlocks(name)
 	a.taggedOf[key] = t
 	return t
 }
+
+const taggedKeep = 256
 
 // taggedWalks counts the tagged blocks collected: tests hold it to once
 // per change.

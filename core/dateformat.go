@@ -72,6 +72,24 @@ func dateTokens(format string) []dateTok {
 	return out
 }
 
+// FullDateFormat is whether format names a day, a month and a year:
+// without all three, two journal days can share a name.
+func FullDateFormat(format string) bool {
+	var d, m, y bool
+	for _, t := range dateTokens(format) {
+		switch {
+		case t.tok == "":
+		case t.tok[0] == 'd':
+			d = true
+		case t.tok[0] == 'M':
+			m = true
+		case t.tok[0] == 'y':
+			y = true
+		}
+	}
+	return d && m && y
+}
+
 func pick(c bool, a, b string) string {
 	if c {
 		return a
