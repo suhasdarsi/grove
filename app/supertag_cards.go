@@ -3,6 +3,7 @@ package main
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -135,6 +136,7 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 		a.cardList.ScrollTo(0, ui.Start)
 	}
 	fields := a.supertagFields(tag)
+	opening := a.sharedOpening(tag, arr)
 	cardW := (w-2*cardsPadX-cardsBarW-float32(cols-1)*cardGap)/float32(cols) - 2*cardPad - 2 // inside its padding and rim
 	a.cardList.Key = func(i int) any {
 		if l := lines[i]; l.n == 0 {
@@ -157,7 +159,7 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 					continue
 				}
 				e := arr.out[l.start+k]
-				ui.Column(c.Key(a.id(e.b))).Grow(1).Basis(0).MinWidth(0).Children(func() { a.noteCard(c, tag, e, fields, cardW) })
+				ui.Column(c.Key(a.id(e.b))).Grow(1).Basis(0).MinWidth(0).Children(func() { a.noteCard(c, tag, e, fields, cardW, opening) })
 			}
 		})
 	}).Grow(1).MinHeight(0).Gap(cardGap).KeepScrollbars(true)
@@ -176,7 +178,7 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 }
 
 // noteCard is one result as a card.
-func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supertagField, inner float32) {
+func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supertagField, inner float32, opening string) {
 	th := a.th
 	title := a.cardTitle(tag, e)
 	r := ui.Column(c.Key("card")).Grow(1).Height(cardH()).Padding(cardPad).Radius(8).Border(1, th.divider).
@@ -201,7 +203,7 @@ func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supert
 			ui.Box(c.Key("rule")).Height(1).Shrink(0).Margin(cardTitleGap, 0, 0, 0).Background(th.divider)
 		}
 		ui.Column(c.Key("preview")).Grow(1).Shrink(1).MinHeight(0).Clip().Padding(cardTitleGap, 0, 0, 0).Children(func() {
-			a.cardPreviewText(c, a.cardPreviewBlocks(tag, e), inner)
+			a.cardPreviewText(c, a.shownPreview(tag, e, opening), inner)
 		})
 		ui.Row(c.Key("foot")).Height(cardFootH()).Shrink(0).Margin(cardFootGap, 0, 0, 0).Gap(cardFieldGap).AlignItems(ui.Center).MinWidth(0).Children(func() {
 			a.cardFoot(c, tag, e, fields, inner)
@@ -229,6 +231,9 @@ type previewBlock struct {
 	num   int    // a numbered child's number; 0 a bullet (depth 1)
 	head  bool   // a heading: a little weight, the same size
 	text  string
+	// The first block's first line, cleaned, and the rest of it without
+	// that line (sharedOpening).
+	lead, rest string
 }
 
 // cardPreviewText draws the preview: each block from a new line, wrapping
@@ -331,15 +336,32 @@ func keyOf(sp ui.Span, w float32) measureKey {
 // nothing past them is read. Kept until the next edit.
 func (a *app) cardPreviewBlocks(tag string, e taggedBlock) []previewBlock {
 	m := a.cardMemo(tag, e.b)
-	if m.prevOK {
-		return m.prev
+	if !m.prevOK {
+		m.prev, m.prevOK = a.previewBlocks(tag, e, cardBlocksN), true
 	}
+	return m.prev
+}
+
+// previewBlocks reads a result's first limit preview blocks (cardPreviewBlocks).
+func (a *app) previewBlocks(tag string, e taggedBlock, limit int) []previewBlock {
 	var out []previewBlock
 	add := func(l previewBlock, lines string) {
-		l.text = a.readable(lines, cardTextMax, "") // cleaned, then cut: never half a link
-		if l.text != "" || l.mark != "" {
-			out = append(out, l)
+		if len(out) >= limit {
+			return
 		}
+		l.text = a.readable(lines, cardTextMax, "") // cleaned, then cut: never half a link
+		if l.text == "" && l.mark == "" {
+			return
+		}
+		if len(out) == 0 { // its first line apart: what sharedOpening compares
+			lines = strings.TrimLeft(lines, " \t\n")
+			first, rest, _ := strings.Cut(lines, "\n")
+			l.lead = a.readable(first, cardTextMax, "")
+			if strings.TrimSpace(rest) != "" {
+				l.rest = a.readable(rest, cardTextMax, "")
+			}
+		}
+		out = append(out, l)
 	}
 	addBlock := func(b *core.Block, depth, num int) {
 		text := strings.Replace(b.Content, orderListLine, "", 1)
@@ -389,7 +411,7 @@ func (a *app) cardPreviewBlocks(tag string, e taggedBlock) []previewBlock {
 	walk = func(bs []*core.Block, depth int) {
 		n := 0
 		for _, b := range bs {
-			if len(out) >= cardBlocksN {
+			if len(out) >= limit {
 				return
 			}
 			if b.Pre || core.IsTemplate(b) {
@@ -413,8 +435,86 @@ func (a *app) cardPreviewBlocks(tag string, e taggedBlock) []previewBlock {
 		}
 	}
 	walk(blocks, 0)
-	m.prev, m.prevOK = out, true
 	return out
+}
+
+// sharedOpening is the opening line most cards of arr share, or "": when
+// at least 3 cards, and more than half of them, open on the same line,
+// or on lines whose opening (lineOpening) is the same, as boilerplate
+// does ("Part of Personal Portfolio. File: content/blog/x.md"). Read once
+// for the result set: arr is made again for another set, edit or graph.
+func (a *app) sharedOpening(tag string, arr *arrangement) string {
+	if arr.openingOK {
+		return arr.opening
+	}
+	arr.openingOK = true
+	if len(arr.out) < 3 {
+		return ""
+	}
+	count := map[string]int{}
+	best, most := "", 0
+	for _, e := range arr.out {
+		var first []previewBlock
+		if m := a.cardMemos[cardMemoKey{e.b, tag}]; m != nil && m.prevOK && a.cardMemoAt == [2]int{a.edits, a.g.gen} {
+			first = m.prev
+		} else {
+			first = a.previewBlocks(tag, e, 1) // its first block only, not kept: 10k cards would crowd the memo
+		}
+		if len(first) == 0 || first[0].lead == "" {
+			continue
+		}
+		o := lineOpening(first[0].lead)
+		if count[o]++; count[o] > most {
+			best, most = o, count[o]
+		}
+	}
+	if most >= 3 && most*2 > len(arr.out) {
+		arr.opening = best
+	}
+	return arr.opening
+}
+
+// lineOpening is how much of a line sharedOpening compares: its first
+// sentence when more follows it, else its first four words, else the
+// line.
+func lineOpening(line string) string {
+	line = strings.TrimSpace(line)
+	for i, r := range line {
+		if strings.ContainsRune(".!?。！？", r) {
+			end := i + utf8.RuneLen(r)
+			if end < len(line) && (line[end] == ' ' || r >= 0x80) {
+				return line[:end]
+			}
+		}
+	}
+	if f := strings.Fields(line); len(f) > 4 {
+		return strings.Join(f[:4], " ")
+	}
+	return line
+}
+
+// shownPreview is the preview a card shows: without its first line when
+// that opens as most cards in the view do (sharedOpening), unless it is
+// all the card has. Kept with the card's memo.
+func (a *app) shownPreview(tag string, e taggedBlock, opening string) []previewBlock {
+	prev := a.cardPreviewBlocks(tag, e)
+	if opening == "" || len(prev) == 0 || lineOpening(prev[0].lead) != opening {
+		return prev
+	}
+	m := a.cardMemo(tag, e.b)
+	if m.shownOK && m.shownFor == opening {
+		return m.shown
+	}
+	shown := prev
+	switch {
+	case prev[0].rest != "":
+		shown = slices.Clone(prev)
+		shown[0].text, shown[0].head, shown[0].lead, shown[0].rest = prev[0].rest, false, "", ""
+	case len(prev) > 1:
+		shown = prev[1:]
+	}
+	m.shown, m.shownFor, m.shownOK = shown, opening, true
+	return shown
 }
 
 // cardMemo is what a card of b in tag's view keeps between frames: its
@@ -426,6 +526,9 @@ type cardMemo struct {
 	prev                     []previewBlock
 	parts                    []cardFieldParts
 	titleOK, prevOK, partsOK bool
+	shown                    []previewBlock // prev as shown: shownPreview
+	shownFor                 string
+	shownOK                  bool
 }
 
 type cardMemoKey struct {

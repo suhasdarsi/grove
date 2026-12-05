@@ -121,7 +121,9 @@ func TestCardPreviewShowsTheNotesMarks(t *testing.T) {
 		t.Fatalf("%d blocks: %+v", len(blocks), blocks)
 	}
 	for i, w := range want {
-		if blocks[i] != w {
+		got := blocks[i]
+		got.lead, got.rest = "", "" // sharedOpening's, not shown
+		if got != w {
 			t.Fatalf("block %d: %+v, want %+v", i, blocks[i], w)
 		}
 	}
