@@ -394,6 +394,12 @@ func (a *app) cellRuns(def core.Field, value string) []run {
 			return []run{{span: ui.Span{Text: a.g.dayName(day), Color: th.link}}}
 		}
 	}
+	// As written, brackets and all: a value its type doesn't take, and a
+	// choice whose options tell Draft from [[Draft]].
+	_, fits := def.Fit(value, a.g.dateFmt)
+	if !fits || def.TypeOf() == core.TypeChoice && slices.ContainsFunc(def.Options, func(o string) bool { return strings.Contains(o, "[[") }) {
+		return []run{{span: ui.Span{Text: value, Color: th.text}}}
+	}
 	return propRuns(value, th, a.g.resolve, a.g.supertagName)
 }
 

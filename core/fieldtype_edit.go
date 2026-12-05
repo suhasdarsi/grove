@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -48,7 +49,7 @@ func setLine(doc *Document, row *Block, key, value string) error {
 			return nil
 		}
 		return ApplyOps(doc, []Op{{Op: "set_content", At: doc.PathOf(b), Content: content}})
-	case value == "" && (len(line.Children) > 0 || strings.Contains(line.Content, "\n") || hasText(line.tail)):
+	case value == "" && (len(line.Children) > 0 || len(line.Properties) > 0 || strings.Contains(line.Content, "\n") || hasText(line.tail)):
 		return fmt.Errorf("the %q line has more written under it; remove that first, or edit the tag's page", key)
 	case value == "":
 		return ApplyOps(doc, []Op{{Op: "delete", At: doc.PathOf(line)}})
@@ -100,10 +101,13 @@ func SetFieldOptions(doc *Document, template *Block, field string, options []str
 	if row == nil {
 		return fmt.Errorf("the definition has no field %q", field)
 	}
+	_, had := readFieldType(row) // the options as they are: written already, not checked again
 	var clean []string
 	for _, o := range options {
-		if err := CheckOption(o); err != nil {
-			return err
+		if !slices.Contains(had, strings.TrimSpace(o)) {
+			if err := CheckOption(o); err != nil {
+				return err
+			}
 		}
 		o = strings.TrimSpace(o)
 		if optionIndex(clean, o) >= 0 {
@@ -240,6 +244,20 @@ func RenameOption(dir, tag, field, from, to string, notes bool, now time.Time) (
 		return g.TagFields(t)
 	}
 	matches := func(v string) bool { return v != "" && optionIndex([]string{from}, v) == 0 }
+	// The definition's own edit first, in memory: whatever would refuse
+	// it refuses before any note is written.
+	template := TemplateBlock(defDoc)
+	options := append([]string(nil), def.Options...)
+	options[at] = to
+	if err := SetFieldOptions(defDoc, template, field, options); err != nil {
+		return res, err
+	}
+	dflt := matches(strings.TrimSpace(def.Value))
+	if dflt {
+		if err := SetBlockField(defDoc, template, field, to, defs); err != nil {
+			return res, err
+		}
+	}
 	// rewrite changes the values in doc: what has the tag, outside any
 	// definition's template.
 	rewrite := func(file string, doc *Document) (int, error) {
@@ -321,18 +339,6 @@ func RenameOption(dir, tag, field, from, to string, notes bool, now time.Time) (
 		res.NotWritten = append(res.NotWritten, OptionFile{File: tp.File, Values: n,
 			Error: "not every note was written, so the definition keeps the old option"})
 		return res, nil
-	}
-	template := TemplateBlock(defDoc)
-	options := append([]string(nil), def.Options...)
-	options[at] = to
-	if err := SetFieldOptions(defDoc, template, field, options); err != nil {
-		return res, err
-	}
-	dflt := matches(strings.TrimSpace(def.Value))
-	if dflt {
-		if err := SetBlockField(defDoc, template, field, to, defs); err != nil {
-			return res, err
-		}
 	}
 	res.Definition = write(tp.File, defRaw, defDoc, n)
 	res.Default = dflt && res.Definition

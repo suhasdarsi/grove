@@ -32,6 +32,7 @@ type supertagEdit struct {
 	done         int      // Enter or blur commits, Escape cancels
 	choices      []string // a choice field's options: offered under the input
 	hi           int      // the option arrows have reached, among those shown; -1 none
+	moved        bool     // the arrows moved: Enter then takes the option reached
 	at           ui.Rect  // the input, last frame: the options hang from it
 }
 
@@ -121,6 +122,7 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 				switch k.Key {
 				case ui.KeyDown, ui.KeyUp:
 					if len(shown) > 0 {
+						edit.moved = true
 						if at := edit.lit(shown); at < 0 {
 							edit.hi = pick(k.Key == ui.KeyDown, 0, len(shown)-1)
 						} else {
@@ -130,7 +132,7 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 					return true
 				case ui.KeyEnter:
 					edit.text = k.Text()
-					if shown = edit.shown(); edit.lit(shown) >= 0 {
+					if shown = edit.shown(); edit.lit(shown) >= 0 && (edit.moved || edit.text != edit.before) { // untouched: as written
 						edit.text = shown[edit.lit(shown)]
 					}
 					edit.done = 1
@@ -376,6 +378,9 @@ func (a *app) finishSupertagEdit(save bool) {
 // written as its option is spelled); one that does not is refused with
 // a notice and nothing written.
 func (a *app) writeCell(cell supertagCell, before, value string) {
+	if value == before { // untouched: as written, spaces and all
+		return
+	}
 	value = strings.TrimSpace(value)
 	if value == before {
 		return
@@ -802,10 +807,14 @@ func (a *app) renameOption(r *optionRename, notes bool) {
 
 // renameNotice says what a rename wrote and what it did not.
 func renameNotice(from, to string, res core.OptionRename, err error) string {
-	if err != nil {
-		return "Could not rename the option: " + err.Error()
-	}
 	var sb strings.Builder
+	if err != nil {
+		sb.WriteString("Could not rename the option: " + err.Error() + ".")
+		for _, f := range res.Written { // what was written before it failed
+			fmt.Fprintf(&sb, " Written: %s (%s).", f.File, plural(f.Values, "value"))
+		}
+		return sb.String()
+	}
 	switch {
 	case res.Definition:
 		fmt.Fprintf(&sb, "Renamed %q to %q in the definition", from, to)

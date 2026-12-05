@@ -90,26 +90,32 @@ func lineEnd(b *Block, doc *Document) string {
 	return doc.Newline
 }
 
-// keepEnds gives regenerated lines the endings they were read with: a
-// line whose text is one of the old lines' (in order) keeps that line's
-// ending, so an edit changes only the bytes of the lines it changed.
-// The others take end. Old lines are compared at indentation ind.
+// keepEnds gives regenerated lines the endings they were read with, by
+// place, not by text: the lines equal from the block's start keep theirs
+// by index, those equal from its end by index from the end, and only the
+// changed middle keeps end, the block's. One pass each way: an edit
+// changes only the bytes of the lines it changed. Old lines are compared
+// at indentation ind.
 func keepEnds(lines []rawLine, old []rawLine, oldIndent, ind string) {
-	j := 0
-	for i := range lines {
-		for k := j; k < len(old); k++ {
-			text := old[k].text
-			if !isBlank(text) && strings.HasPrefix(text, oldIndent) {
-				text = ind + text[len(oldIndent):]
-			}
-			if text == lines[i].text {
-				if old[k].end != "" {
-					lines[i].end = old[k].end
-				}
-				j = k + 1
-				break
-			}
+	at := func(k int) string {
+		text := old[k].text
+		if !isBlank(text) && strings.HasPrefix(text, oldIndent) {
+			text = ind + text[len(oldIndent):]
 		}
+		return text
+	}
+	keep := func(i, k int) {
+		if old[k].end != "" {
+			lines[i].end = old[k].end
+		}
+	}
+	n := min(len(lines), len(old))
+	p := 0
+	for ; p < n && lines[p].text == at(p); p++ {
+		keep(p, p)
+	}
+	for s := 1; s <= n-p && lines[len(lines)-s].text == at(len(old)-s); s++ {
+		keep(len(lines)-s, len(old)-s)
 	}
 }
 
@@ -162,11 +168,11 @@ func emitPre(out []rawLine, b *Block, doc *Document) []rawLine {
 			out = append(out, rawLine{l, end})
 		}
 	}
-	keepEnds(out[from:], b.head, "", "")
 	n := len(b.head)
 	for n > 0 && isBlank(b.head[n-1].text) {
 		n--
 	}
+	keepEnds(out[from:], b.head[:n], "", "")
 	out = append(out, b.head[n:]...)
 	return append(out, b.tail...)
 }

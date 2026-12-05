@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"math/rand"
 	"strings"
@@ -162,23 +163,21 @@ func TestEditingOneBlockLeavesEveryOtherNode(t *testing.T) {
 			if end == "" {
 				end = doc.Newline
 			}
-			want.WriteString(b.indent + "- " + content + end)
-			next := 1
+			// The regenerated head: lines equal to the old head's from its
+			// start keep their endings by index, those equal from its end
+			// by index from the end; the rest take the first line's.
+			gen := []rawLine{{b.indent + "- " + content, end}}
 			for _, kv := range b.Properties {
-				// A property line written as it was read keeps its own
-				// ending: the next such line, in order.
-				line, pend := b.indent+"  "+kv[0]+":: "+kv[1], end
-				for k := next; k < len(b.head); k++ {
-					if b.head[k].text == line {
-						if b.head[k].end != "" {
-							pend = b.head[k].end
-						}
-						next = k + 1
-						break
-					}
-				}
-				want.WriteString(line + pend)
+				gen = append(gen, rawLine{b.indent + "  " + kv[0] + ":: " + kv[1], end})
 			}
+			n, p := min(len(gen), len(b.head)), 0
+			for ; p < n && gen[p].text == b.head[p].text; p++ {
+				gen[p].end = cmp.Or(b.head[p].end, end)
+			}
+			for k := 1; k <= n-p && gen[len(gen)-k].text == b.head[len(b.head)-k].text; k++ {
+				gen[len(gen)-k].end = cmp.Or(b.head[len(b.head)-k].end, end)
+			}
+			want.WriteString(rawOf(gen))
 			want.WriteString(rawOf(b.tail))
 		}
 		w := want.String()
