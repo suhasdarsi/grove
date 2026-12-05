@@ -25,20 +25,34 @@ const (
 	pickRows  = 7 // rows in view
 )
 
-// tagSVGs holds the icons drawn so far, nil for a name that failed.
-var tagSVGs = map[string]*ui.SVG{}
+// The icons parsed, nil for a name that failed: at most svgKeep, those
+// drawn most lately. Two generations: a lookup finds an icon in either
+// and keeps it in the newer; when the newer is full it becomes the older
+// and the older ones go. Scrolling the whole picker parses every icon
+// once, and keeps no more than this.
+const svgKeep = 512
+
+var tagSVGs, oldSVGs = map[string]*ui.SVG{}, map[string]*ui.SVG{}
 
 func reiconSVG(name string) *ui.SVG {
 	if s, ok := tagSVGs[name]; ok {
 		return s
 	}
-	var s *ui.SVG
-	if data := reicon.SVG(name); data != nil {
-		s, _ = ui.ParseSVG(data)
+	s, ok := oldSVGs[name]
+	if !ok {
+		if data := reicon.SVG(name); data != nil {
+			s, _ = ui.ParseSVG(data)
+		}
+	}
+	if len(tagSVGs) >= svgKeep/2 {
+		oldSVGs, tagSVGs = tagSVGs, map[string]*ui.SVG{}
 	}
 	tagSVGs[name] = s
 	return s
 }
+
+// svgsKept is how many parsed icons are kept.
+func svgsKept() int { return len(tagSVGs) + len(oldSVGs) }
 
 // tagIconName is the icon tag's page names, when Grove has it; else "".
 func (a *app) tagIconName(tag string) string {

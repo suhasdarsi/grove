@@ -1,4 +1,4 @@
-<!-- commit: e26b516 -->
+<!-- commit: b38b529 -->
 # grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -18,18 +18,18 @@
 - `core/` — outline engine: parse, serialize, ops, graph index, search, undo clone. No UI imports.
   - `home.go` — the graph's `grove/` folder: `BackupDir` (grove/bak), `RecycleDir` (grove/.recycle), `grove/config.json` (`ReadConfig`/`UpdateConfig`: journal format, favorites), `CarryLogseq` (moves an older `logseq/` across once; app on open, CLI before writes).
   - `atomic.go` — `WriteFileAtomic` (through symlinks); `ReplaceFile` (else `ErrChanged`) and `WriteBacked` (backup, then ReplaceFile): every CLI/migration write goes through these. `tagscan.go` — `ScanTags`, the one tag reader for app and CLI.
-  - `supertag.go` — the supertag model shared by app and CLI: fields, tag lines, a page's header, `Defs`, transactional header edits, `HiddenProperty`. `fieldtype.go` — field types (text/choice/date/number/checkbox) read from the definition's `type:`/`options:` lines: `Fit`, `Refusal`, `MatchValue`, sort `Key`; `fieldtype_edit.go` — `SetFieldType`/`SetFieldOptions`, `SetBlockField`, `RenameOption` (backed up). `tagindex.go` — graph-wide tags/tagged, `BlockField`. `migrate.go` — `PlanPageTags`/`ApplyPageTags(plan)` (only pages whose sha256 still matches).
+  - `supertag.go` — the supertag model shared by app and CLI: fields, tag lines, a page's header, `Defs`, transactional header edits, `HiddenProperty`. `fieldtype.go` — field types (text/choice/date/number/checkbox) read from the definition's `type:`/`options:` lines: `Fit`, `Refusal`, `MatchValue`, sort `Key`; `fieldtype_edit.go` — `SetFieldType`/`SetFieldOptions`, `SetBlockField`, `RenameOption` (backed up; rolls back on a partial stop). `tagdelete.go` — `DeleteTag`. `trash.go` — recycle, `ListRecycled`, `Restore`. `tagindex.go` — graph-wide tags/tagged, `BlockField`. `migrate.go` — `PlanPageTags`/`ApplyPageTags(plan)` (only pages whose sha256 still matches).
   - `tagicon.go` — a tag's icon: `supertag-icon::` on its definition block (`TagIcon`/`SetTagIcon`, only that line changes; hidden).
 - `reicon/` — the Reicon outline set (2,627) for tag icons: embedded zlib chunks decoded on demand; `gen.py` regenerates.
 - `core/update/` — in-app updates: release check, download, install.
-- `cli/` — the grove command (JSON over core; contract in SPEC.md) and `guide.md`, its `help` text and Claude Code's skill. `supertags.go`: tags (with `icon`), tagged, tag/untag, set, migrate-tags, tag-icon. `cmd/grove/` runs it; so does the app binary as `Grove cli …`.
+- `cli/` — the grove command (JSON over core; contract in SPEC.md) and `guide.md`, its `help` text and Claude Code's skill. `supertags.go`: tags, tagged, tag/untag, set, migrate-tags, tag-icon, tag-delete; `manage.go`: rename-option, recycled, restore, favorites. `cmd/grove/` runs it; so does the app binary as `Grove cli …`.
 - `app/` — MyGo UI. Views are functions of state; edits go through core ops.
   - `outline.go` — app state, places/navigation, `flatten` (rows, carried and query projections), keys.
   - `view.go`, `header.go`, `window.go`, `pane.go` — note, header/menu, sidebar (Journals, Favorites, Notes: All pages/Untagged, a Tags heading (opens the Supertags directory), every tag with its count), right sidebar.
   - `page_list.go` — All pages / Untagged: a list of pages in the note's place (`place.pages`).
-  - `tag_icon.go` — tag icons (`tagIcon`, # when none or unknown) and the icon picker overlay; opened from the sidebar's tag menu and the icon by a tag's title. Icon change = ordinary edit of the tag page (`openQuiet` loads it unshown).
-  - `supertag_cards.go` — a tag's view as cards (List/Cards switch, `tableView.Cards`): a virtualized list of grid rows and group headings (`cardLines`), read-only cards.
-  - `supertag*.go` — supertags: fields, directory, results table, definition (type menu, options editor, option rename), live queries (`#tag | Field = value | sort F [desc] | group F`). `supertag_view.go` — `arrange`/`arrangement` (sort, group, lines; cached until an edit), sort headings (Title/Page columns are `:title`/`:page`), group control; the table's view in settings `TagViews`, keyed by notes folder + tag (`tagViewKey`). `page_tags.go` — a page's tags and fields under its title. `migrate_view.go` — Settings › Library › Page tags (preview, convert).
+  - `tag_icon.go` — tag icons (# when none) and the icon picker; parsed SVGs bounded (`svgKeep`). Icon change = a quiet undo step on the tag page (`openQuiet` loads it unshown). `tag_delete.go` — Delete tag bar.
+  - `supertag_cards.go` — a tag's view as cards (default; `tableView.Cards`): virtualized grid rows (`cardLines`), equal-height cards, fields packed in two lines; toolbar controls, filter.
+  - `supertag*.go` — supertags: fields, directory, results, definition, live queries (`#tag | F = "v" | sort F desc | group F`); `a.tagged` collects a tag's blocks once per change. `supertag_view.go` — `arrangement` (sort, group; cached until an edit), sort headings, group control; views in settings `TagViews` (`tagViewKey`). `page_tags.go` — a page's tags and fields under its title. `migrate_view.go` — Settings › Library › Page tags (preview, convert).
   - `daily.go`, `daily_outline.go` — Today carries open tasks due (or captured) today from other pages under `[[Action Item]]`, as projected rows; only that parent block is written.
   - `commands.go` — the command table: every command's id, name, group, menu, default key, scope; drives keys, menu bar (`menubar.go`), palette and Settings › Shortcuts. `keymap.go` — key combos, user bindings, conflicts.
   - `settings_view.go` — Settings as a full-window page (rail + cards: General, Appearance, Shortcuts, Library, About). `settings.go` — the settings file (load reports a corrupt file, never resets it).
@@ -37,7 +37,7 @@
   - `agent.go` — Settings › Agent: installs `~/.local/bin/grove` (a script running the app binary) and the skill in `~/.claude/skills/grove`.
   - `writing.go` — find/replace bar, focus mode, typewriter, block focus, text zoom.
   - `store.go` (writer goroutine per page, backups to `grove/bak`), `watch.go` (`scanGraph` off the UI thread).
-  - Tests: `health_test.go` (leaks, heap, data loss), `speed_test.go` (alloc budgets), `bench_suite_test.go` (`BenchmarkSuite`, 1k/10k/100k blocks), `bench_table_test.go` (`BenchmarkResultsTable`: table and cards, 1k/10k/100k), `readme_shots_test.go` (README screenshots from `docs/demo`).
+  - Tests: `health_test.go` (leaks, data loss), `speed_test.go` (allocs), `BenchmarkSuite`, `BenchmarkResultsTable` (list/cards, 1k–100k), `readme_shots_test.go`.
 - `e2e/` — real-window tests. `verify/` — black-box CLI checks (reviewer-owned).
 - `docs/daily-actions.md` — carried tasks doc. `docs/demo/` — small demo graph; `docs/screenshots/` — README shots rendered from it.
 
