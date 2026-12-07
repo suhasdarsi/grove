@@ -94,6 +94,7 @@ func (a *app) view(c *ui.Context) {
 	a.flatten()
 
 	useType(a.prefs)
+	a.bindTagLook()
 	typed(ui.Row(c).Fill().AlignItems(ui.Stretch).Background(th.background).TextColor(th.text)).Children(func() {
 		if a.settingsOpen { // Settings take the window's place
 			a.settingsPage(c)
@@ -873,7 +874,8 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 		in.Placeholder("Field name: default value").PlaceholderColor(th.text2)
 	}
 	a.syncText(a.text)
-	in.TextRanges(editRanges(a.text, th)...)
+	usedAnchor, usedCaret := a.anchor, a.caret
+	in.TextRanges(editRanges(a.text, th, usedAnchor, usedCaret)...)
 	if a.wantCaret >= 0 {
 		if a.selectPrefix > 0 {
 			in.SetTextSelection(0, a.selectPrefix)
@@ -890,6 +892,9 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 		a.wantCaret = -1
 	} else {
 		a.anchor, a.caret = in.TextAnchorCaret()
+	}
+	if (a.anchor != usedAnchor || a.caret != usedCaret) && !linkBrackets && strings.Contains(a.text, "[[") {
+		c.Invalidate() // the brackets follow the caret
 	}
 	a.caretText = a.text
 	a.autoPair(c)
@@ -1037,8 +1042,8 @@ func drawTaskBox(p *ui.Painter, rc ui.Rect, lh float32, m string, th *theme) {
 	case "DONE":
 		p.Fill(r, th.done, 5)
 		drawIcon(p, r, "check", 14, th.checkInk)
-	case "CANCELED":
-		p.Fill(r, th.canceled, 5)
+	case "CANCELED": // muted grey, like its text: never the loudest thing on the page
+		p.Fill(r, th.taskRim, 5)
 		drawIcon(p, r, "x", 14, th.checkInk)
 	case "DOING", "NOW":
 		p.Stroke(r, th.doing, 5, 1.5)

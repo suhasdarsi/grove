@@ -123,7 +123,7 @@ func TestTheFamiliesSettingsChoose(t *testing.T) {
 	}
 	h.a.prefs = settings{Look: "reading"}
 	h.tt.Frame()
-	if textFace != serifFaces || uiFace != fontText {
+	if textFace != serifFaces || uiFace != fontSans { // the interface is the system sans in every theme
 		t.Fatal("Reading's text face", textFace, uiFace)
 	}
 }

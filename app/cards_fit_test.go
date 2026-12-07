@@ -57,7 +57,7 @@ func TestCardFieldsFillTheFootLine(t *testing.T) {
 		if len(shown) < 2 {
 			t.Fatalf("width %d: %d short fields shown: the line holds more", w, len(shown))
 		}
-		if len(shown)+more != 40 {
+		if len(shown) != 2 || more != 0 { // status, date and two more at most; nothing counted
 			t.Fatalf("width %d: %d shown and +%d of 40", w, len(shown), more)
 		}
 		lines := map[float32]bool{}
@@ -70,18 +70,14 @@ func TestCardFieldsFillTheFootLine(t *testing.T) {
 		if len(lines) > 1 {
 			t.Fatalf("width %d: fields on %d lines", w, len(lines))
 		}
-		r, _ := h.tt.Find(plural(more, "more field"))
-		if r.X+r.W > card.X+card.W+0.5 {
-			t.Fatalf("width %d: the count %v outside the card %v", w, r, card)
-		}
 	}
-	// A few fit: all shown, nothing counted.
+	// A few fit: the first two shown (the foot's cap), nothing counted.
 	h := fieldsGraph(t, 4, short)
 	h.tt.SetSize(1300, 900)
 	h.tt.Frame()
 	h.openTagTable("many")
 	h.tt.Frame()
-	if shown, more := h.fieldsShown(4, short); len(shown) != 4 || more != 0 {
+	if shown, more := h.fieldsShown(4, short); len(shown) != 2 || more != 0 {
 		t.Fatalf("%d shown, +%d", len(shown), more)
 	}
 }

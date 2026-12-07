@@ -73,7 +73,7 @@ func (a *app) headerRow(c *ui.Context) {
 					a.navigate(place{journal: true})
 				}
 				sep("sep")
-				crumb("page", a.shown.name, true)
+				crumb("page", a.shown.shownName(), true)
 			default:
 				crumb("page", a.shown.name, true)
 			}
@@ -221,11 +221,11 @@ func (a *app) menuView(c *ui.Context) {
 // --- Journal days ----------------------------------------------------------
 
 // dayTitle is a day's title, the same in the journal and on the day's
-// own page: its name exactly as the graph's date format writes it, in
-// the title style and text color (DESIGN.md 0.12). Grove adds nothing,
-// not even the weekday; a format that names the weekday keeps it.
+// own page: Dec 4, 2026 (shownName), whatever the graph's date format,
+// which still names the page and its file; in the title style and text
+// color.
 func (a *app) dayTitle(c *ui.Context, key string, p *pageState) ui.Element {
-	return tsTitle.on(ui.Text(c.Key(key), p.name)).TextColor(a.th.text)
+	return tsTitle.on(ui.Text(c.Key(key), p.shownName())).TextColor(a.th.text)
 }
 
 // dayTitleRow is a day page's title, which opens the calendar, with the

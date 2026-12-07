@@ -139,9 +139,21 @@ func (a *app) purgeTrash(ask *trashAsk) {
 	}
 }
 
+// trashFolder is where r came from, as a person says it: "From Pages",
+// "From Journals", or "From Pages/Work" for a page in a folder.
+func trashFolder(r core.Recycled) string {
+	dir := path.Dir(r.From)
+	if dir == "." || dir == "" {
+		dir = "pages"
+	}
+	parts := strings.Split(dir, "/")
+	parts[0] = strings.ToUpper(parts[0][:1]) + parts[0][1:]
+	return "From " + strings.Join(parts, "/")
+}
+
 // trashWhen is when r was deleted, as the screen says it.
 func (a *app) trashWhen(r core.Recycled) string {
-	return a.g.dayName(r.Moved.Format("2006-01-02")) + ", " + r.Moved.Format("15:04")
+	return shownTime(r.Moved)
 }
 
 func (a *app) trashView(c *ui.Context) {
@@ -183,13 +195,15 @@ func (a *app) trashView(c *ui.Context) {
 			row.Children(func() {
 				iconEl(c, pick(strings.HasPrefix(r.From, "journals/"), "calendar", "file-text"), th.text2)
 				tsUI.on(ui.Text(c.Key("name"), r.Page)).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
-				tsCaption.on(ui.Text(c.Key("where"), strings.TrimPrefix(r.File, core.HomeDir+"/"))).TextColor(th.text3).
-					SingleLine().Grow(1).Shrink(1).MinWidth(0).Label("Kept in " + r.File)
+				tsCaption.on(ui.Text(c.Key("where"), trashFolder(r))).TextColor(th.text3).
+					SingleLine().Grow(1).Shrink(1).MinWidth(0).Label(trashFolder(r))
 				when := a.trashWhen(r)
 				tsCaption.on(ui.Text(c.Key("when"), "Deleted "+when)).TextColor(th.text2).SingleLine().Shrink(0)
 				if chosen || row.Hovered() {
 					restore = a.button(c, "restore", "Restore", false).Label("Restore " + r.Page).Clicked()
-					purge = a.button(c, "purge", "Delete…", false).Label("Delete " + r.Page + " for good").Clicked()
+					del := a.button(c, "purge", "Delete…", false).Label("Delete " + r.Page + " for good")
+					del.TextColor(th.danger())
+					purge = del.Clicked()
 				}
 			})
 			switch {

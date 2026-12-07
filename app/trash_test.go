@@ -93,7 +93,8 @@ func TestTrashListsDeletedPagesAndTellsRepeatsApart(t *testing.T) {
 	if trashCount(h) != 2 {
 		t.Fatalf("count %d", trashCount(h))
 	}
-	h.shown("Trash", "2 pages", ".recycle/pages_x.md", ".recycle/2/pages_x.md")
+	h.shown("Trash", "2 pages", "From Pages") // the folder, not the .recycle path
+	h.notShown(".recycle/pages_x.md", ".recycle/2/pages_x.md")
 	if len(h.a.trash) != 2 || h.a.trash[0].File != core.RecycleDir+"/2/pages_x.md" {
 		t.Fatalf("newest first: %+v", h.a.trash)
 	}

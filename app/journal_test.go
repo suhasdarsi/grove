@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 var nov30 = time.Date(2026, 11, 30, 10, 0, 0, 0, time.Local)
@@ -42,7 +44,7 @@ func TestTheJournalShowsOnlyToday(t *testing.T) {
 		"journals/2026_11_27.md": "- friday\n",
 		"journals/2026_12_02.md": "- not yet\n",
 	})
-	h.shown("Nov 30th, 2026")
+	h.shown("Nov 30, 2026")
 	h.notShown("Nov 29th, 2026", "yesterday", "friday", "not yet")
 	if len(h.a.days) != 1 || h.a.days[0].name != "Nov 30th, 2026" {
 		t.Fatalf("days %v", h.a.days)
@@ -74,7 +76,7 @@ func TestTheJournalsArrowsStepThroughDays(t *testing.T) {
 	if !h.a.journal {
 		t.Fatal("Journals did not open the journal")
 	}
-	h.shown("Nov 30th, 2026")
+	h.shown("Nov 30, 2026")
 	h.notShown("yesterday")
 }
 
@@ -120,13 +122,14 @@ func TestADayShowsItsLinkedReferences(t *testing.T) {
 		"journals/2026_11_29.md": "- plan for [[Nov 30th, 2026]]\n",
 		"pages/Beta.md":          "- due [[Nov 30th, 2026]]\n",
 	})
-	h.shown("today", "2 linked references", "Beta", "due [[Nov 30th, 2026]]", "plan for [[Nov 30th, 2026]]")
+	h.shown("today", "2 linked references", "Beta", "due Nov 30th, 2026", "plan for Nov 30th, 2026")
 	day, _ := h.tt.Find("Nov 30th, 2026")
-	ref, _ := h.tt.Find("due [[Nov 30th, 2026]]")
+	ref, _ := h.tt.Find("due Nov 30th, 2026")
 	if !(day.Y < ref.Y) {
 		t.Fatalf("reference at %v, above the day at %v", ref.Y, day.Y)
 	}
-	h.click("due [[Nov 30th, 2026]]")
+	h.click("due Nov 30th, 2026") // lands in the link
+	h.key(ui.Cmd, ui.KeyRight)    // to the line's end
 	h.tt.Type("!")
 	if got := h.read("pages/Beta.md"); got != "- due [[Nov 30th, 2026]]!\n" {
 		t.Fatalf("Beta %q", got)
@@ -152,7 +155,7 @@ func TestADaysTitleHasNoWeekdayAdded(t *testing.T) {
 	h.tt.SetSize(1440, 900)
 	h.tt.Frame()
 	noWeekday(h)
-	day := findIn(h, "Nov 30th, 2026", sidebarW+1)
+	day := findIn(h, "Nov 30, 2026", sidebarW+1)
 	if day.H != tsTitle.line {
 		t.Fatalf("today's title %v, want one title line", day)
 	}
@@ -160,11 +163,12 @@ func TestADaysTitleHasNoWeekdayAdded(t *testing.T) {
 	h.tt.Frame()
 	h.showing("Nov 29th, 2026")
 	noWeekday(h)
-	if r := findIn(h, "Nov 29th, 2026", sidebarW+1); r.H != tsTitle.line {
+	if r := findIn(h, "Nov 29, 2026", sidebarW+1); r.H != tsTitle.line {
 		t.Fatalf("page title %v", r)
 	}
 
-	// A format that names the weekday: the name is the title, once.
+	// A format that names the weekday still shows the one format: the
+	// page keeps its name, the title reads Nov 29, 2026.
 	h = openJournal(t, map[string]string{
 		"logseq/config.edn":      "{:journal/page-title-format \"EEEE, MMM do, yyyy\"}\n",
 		"journals/2026_11_29.md": "- yesterday\n",
@@ -172,13 +176,8 @@ func TestADaysTitleHasNoWeekdayAdded(t *testing.T) {
 	h.tt.SetSize(1440, 900)
 	h.a.goDay("2026-11-29")
 	h.tt.Frame()
-	r := findIn(h, "Sunday, Nov 29th, 2026", sidebarW+1)
-	if r.H != tsTitle.line {
+	if r := findIn(h, "Nov 29, 2026", sidebarW+1); r.H != tsTitle.line {
 		t.Fatalf("title %v", r)
 	}
-	for _, s := range h.tt.Texts() {
-		if strings.Count(s, "Sunday") > 1 {
-			t.Fatalf("weekday twice in %q", s)
-		}
-	}
+	noWeekday(h)
 }

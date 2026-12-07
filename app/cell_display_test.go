@@ -16,13 +16,13 @@ func TestCellsShowDatesAndLinksWithoutBrackets(t *testing.T) {
 		"pages/Book.md":    "- Supertag fields\n  supertag-template:: true\n\t- Author:\n",
 		"pages/Beloved.md": "#Book\nAuthor: [[Toni Morrison]]\n\n- body\n",
 	})
-	h.a.prefs.HideBrackets = false // "Show link brackets" on: cells still leave them out
+	h.a.prefs.ShowBrackets = true // "Show link brackets" on: cells still leave them out
 	journal := h.fileOf("journals/2026_12_01.md")
 	h.openTagTable("Blog Post")
-	h.shown("Dec 5th, 2025", "Jan 1st, 2026", "Jan 5th, 2026", "Feb 1st, 2026")
-	h.notShown("[[Dec 5th, 2025", "[[2026-01-01", "2026-02-01", "2026-01-05")
+	h.shown("Dec 5, 2025", "Jan 1, 2026", "Jan 5, 2026", "Feb 1, 2026")
+	h.notShown("[[Dec 5, 2025", "Dec 5th, 2025", "[[2026-01-01", "2026-02-01", "2026-01-05")
 	// In full: the column is as wide as the date's own text.
-	for _, s := range []string{"Dec 5th, 2025", "Feb 1st, 2026"} {
+	for _, s := range []string{"Dec 5, 2025", "Feb 1, 2026"} {
 		r, _ := h.tt.Find(s)
 		l := ui.ShapeRichText([]ui.Span{{Text: s}}, fontIn(uiFace, tsUI.size, wt(tsUI.weight)), 0)
 		if w, _ := l.Size(); r.W+0.5 < w {
@@ -32,7 +32,7 @@ func TestCellsShowDatesAndLinksWithoutBrackets(t *testing.T) {
 	def := h.a.fieldDefOf("Blog Post", "Published")
 	for _, v := range []string{"2026-02-01", "[[2026-02-01]]", "[[Feb 1st, 2026]]"} {
 		runs := h.a.cellRuns(def, v)
-		if len(runs) != 1 || runs[0].span.Text != "Feb 1st, 2026" || runs[0].span.Color != h.a.th.link {
+		if len(runs) != 1 || runs[0].span.Text != "Feb 1, 2026" || runs[0].span.Color != h.a.th.text2 {
 			t.Fatalf("%q shows as %+v", v, runs)
 		}
 	}

@@ -124,6 +124,7 @@ Rules:
 **Font: Paper Mono everywhere**
 
 - One family, "Paper Mono" (SIL OFL 1.1, variable weight 100 to 800), for every piece of text Grove draws: sidebar, menus, title, blocks, code. `fontText` and `fontMono` both name it. The font file and `PaperMono-OFL.txt` ship in `app/fonts/`; Inter and JetBrains Mono are removed once nothing uses them. No system-font fallback: Grove looks the same on every machine.
+- Rule (2026-12-07, replaces the card-only exception): every piece of interface text and every page title/heading uses the system UI sans (`faceSans`, "system-ui"): sidebar, breadcrumb, page titles (26px semibold), table headers, list and card toolbars, Settings, search, Trash. Paper Mono stays for note bodies and code. The user can still pick another UI font in Settings.
 - Weights used: 400, 500, 600, 700. If MyGo cannot pick weights from the variable file, bundle static instances at those four.
 - Scale changes (the table in section 0 otherwise stands):
 
@@ -219,18 +220,18 @@ Scales. Stone: 50 `#FBF6ED`, 100 `#EFEBE2`, 200 `#DAD6CD`, 300 `#C1BDB5`, 400 `#
 
 | Token | Light (Stone) | Dark (Graphite) |
 |---|---|---|
-| note (main surface) | 200 `#DAD6CD` | 900 `#1F1E1C` |
-| window, sidebar | `#D2CEC6` (200 with 30% of 300) | `#252422` (900 with 20% of 800) |
+| note (main surface) | cream `#F9F6F0` | 900 `#1F1E1C` |
+| window, sidebar | cream `#F1ECE2` (same on every screen) | `#252422` (900 with 20% of 800) |
 | raised: menu, palette, popover, autocomplete | 50 `#FBF6ED` | `#2D2C2A` (900 with 50% of 800) |
-| popover ring, border | 300 `#C1BDB5` | 800 `#3B3A38` |
-| divider (references rule, palette input line) | 300 `#C1BDB5` | 800 `#3B3A38` |
+| popover ring, border | `#E2D8C7` | 800 `#3B3A38` |
+| divider (references rule, palette input line) | `#E2D8C7` | 800 `#3B3A38` |
 | text/primary | 900 `#27241D` | 100 `#ECEBE8` |
 | text/secondary (also captions and section labels) | 700 `#56524B` | 400 `#A3A19F` |
 | text/tertiary (non-text only: bullets, `›`, dimmed `[[ ]]` `**`, glyphs) | 600 `#6F6B63` | 500 `#878683` |
 | task box rim (TODO) | 600 `#6F6B63` | 500 `#878683` |
 | hover, editing wash | 900 @ 6% (`#CFCBC2`) | 50 @ 6% (`#2C2B29`) |
 | sidebar chosen row | 900 @ 8% on sidebar (`#C4C0B8`), label text/primary | 50 @ 7% on sidebar (`#343331`), label text/primary |
-| inline/fenced code chip | 100 `#EFEBE2`, rim 300 `#C1BDB5`, radius 3 | `#2D2C2A`, rim 800 `#3B3A38`, radius 3 |
+| inline/fenced code chip | `#EFE8DA`, rim `#E2D8C7`, radius 3 | `#2D2C2A`, rim 800 `#3B3A38`, radius 3 |
 | text/sidebar (`sideText`, sidebar row labels) | = text/primary, 900 `#27241D` | = text/primary, 100 `#ECEBE8` |
 | accent (controls only: caret, focus ring, checked box, today dot, favourite star, update icon) | `#1D63C9` (was `#3A85F7`) | `#3A85F7` (kept) |
 | accentText (new: palette match text; only on raised) | `#1C60C2` | `#69A2F9` |

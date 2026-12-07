@@ -17,8 +17,8 @@ import (
 
 // scaleSizes and scaleLines are DESIGN.md 0.12's sizes and their lines.
 var (
-	scaleSizes = map[float32]bool{24: true, 18: true, 15: true, 13: true}
-	scaleLines = map[float32]bool{32: true, 26: true, 24: true, 18: true}
+	scaleSizes = map[float32]bool{26: true, 24: true, 18: true, 15: true, 13: true}
+	scaleLines = map[float32]bool{34: true, 32: true, 26: true, 24: true, 18: true}
 )
 
 func TestTheScaleHasFourSizes(t *testing.T) {

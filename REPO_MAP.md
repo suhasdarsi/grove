@@ -1,4 +1,4 @@
-<!-- commit: f1eb4da -->
+<!-- commit: 8f09183 -->
 # grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -28,7 +28,7 @@
   - `view.go`, `header.go`, `window.go`, `pane.go` — note, header/menu, sidebar (Journals, Favorites, Notes: All pages/Untagged, a Tags heading (opens the Supertags directory), every tag with its count), right sidebar.
   - `page_list.go` — All pages / Untagged (`place.pages`); `trash.go` — Trash screen (restore, restore as, purge).
   - `tag_icon.go` — tag icons (# when none) in the tag's colour (`theme.tagHues`); icon+colour picker. Icon change = a quiet undo step (`openQuiet`). `tag_delete.go` — Delete tag bar. `field_rename.go` — rename a field (click its name).
-  - `supertag_cards.go` — a tag's view as cards (default; `tableView.Cards`): virtualized grid rows (`cardLines`), equal-height cards: title, `readable.go` cleans text; `sharedOpening` cuts a shared start; toolbar, filter.
+  - `supertag_cards.go` — a tag's view as cards (default; `tableView.Cards`): virtualized grid rows (`cardLines`), equal-height cards: title, `readable.go` cleans text; toolbar, filter.
   - `supertag*.go` — supertags: fields, directory, results, definition, live queries (`#tag | F = "v" | sort F desc | group F`); `a.tagged` collects a tag's blocks once per change. `supertag_view.go` — `arrangement` (sort, group; cached until an edit), sort headings, group control; views in settings `TagViews` (`tagViewKey`). `page_tags.go` — a page's tags and fields under its title. `migrate_view.go` — Settings › Library › Page tags (preview, convert).
   - `daily.go`, `daily_outline.go` — Today carries open tasks due (or captured) today from other pages under `[[Action Item]]`, as projected rows; only that parent block is written.
   - `commands.go` — the command table: every command's id, name, group, menu, default key, scope; drives keys, menu bar (`menubar.go`), palette and Settings › Shortcuts. `keymap.go` — key combos, user bindings, conflicts.
@@ -37,7 +37,7 @@
   - `agent.go` — Settings › Agent: installs `~/.local/bin/grove` (a script running the app binary) and the skill in `~/.claude/skills/grove`.
   - `writing.go` — find/replace bar, focus mode, typewriter, block focus, text zoom.
   - `store.go` (writer goroutine per page, backups to `grove/bak`), `watch.go` (`scanGraph` off the UI thread).
-  - Tests: `health_test.go` (leaks, data loss), `speed_test.go` (allocs), `BenchmarkSuite`, `BenchmarkResultsTable` (list/cards, 1k–100k), `readme_shots_test.go`.
+  - Tests: `health_test.go` (leaks, data loss), `speed_test.go`, `BenchmarkSuite`, `BenchmarkResultsTable`, `readme_shots_test.go`.
 - `e2e/` — real-window tests. `verify/` — black-box CLI checks.
 `docs/demo/` — small demo graph; `docs/screenshots/` — README shots rendered from it.
 
@@ -50,6 +50,7 @@
 ## Conventions & gotchas
 - SPEC.md, DESIGN.md, verify/ belong to the reviewer; commit locally, reviewer pushes.
 - Tests use a temp `GROVE_GRAPH` and temp `HOME`; never a real notes folder. With a temp `HOME`, keep `GOMODCACHE`/`GOCACHE` pointed at the real ones or Go refetches the toolchain.
+- UI in system sans (`fontSans`), notes Paper Mono.
 - Theme/type are package state set by `useType(a.prefs)` each frame; tests reset with `useType(settings{})`. Headless `Wheel` carries no modifiers: call `zoomWheel` directly.
 - Carried tasks are off in tests unless `dailyHarness` (or `startDailyFeature`) turns them on.
 - Typing benchmarks alternate x/Backspace; `GROVE_TIMING=1` prints frame times.

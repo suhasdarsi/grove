@@ -80,7 +80,7 @@ func overlaps(a, b ui.Rect) bool {
 }
 
 func TestTheCalendarNeverCoversTheDaysTitle(t *testing.T) {
-	const title = "Nov 29th, 2026"
+	const title = "Nov 29, 2026"
 	for _, w := range []int{640, 1000, 1440} {
 		for _, from := range []string{"Calendar", title} {
 			h := openDay(t, "2026-11-29", map[string]string{"journals/2026_11_29.md": "- yesterday\n"})
@@ -242,10 +242,10 @@ func TestReferenceExcerptsAreDrawnAsTheOutline(t *testing.T) {
 		"pages/cider.md":     "- DONE gardening tips with [[Bees]]\n",
 	})
 	h.tt.Frame()
-	h.click("Unlinked references")
+	h.click("1 unlinked reference")
 	h.tt.Frame()
 	h.shown("1 linked reference", "1 unlinked reference")
-	h.shown("B see [[Gardening]] #fruit", "gardening tips with [[Bees]]")
+	h.shown("B see Gardening #fruit", "gardening tips with Bees")
 	h.notShown("TODO [#B]", "[#B]", "DONE gardening")
 	label, _ := h.tt.Find("1 linked reference")
 	for _, m := range []string{"TODO", "DONE"} {
@@ -278,7 +278,7 @@ func TestReferenceExcerptsAreDrawnAsTheOutline(t *testing.T) {
 				t.Errorf("link %v", r.span.Color)
 			}
 		case "#fruit":
-			if r.span.Color != h.a.th.tag {
+			if ink, _ := tagColors("fruit", h.a.th); r.span.Color != ink {
 				t.Errorf("tag %v", r.span.Color)
 			}
 		}

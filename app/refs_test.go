@@ -34,7 +34,7 @@ func (h *harness) refRows() []string {
 func TestLinkedReferencesAreGroupedByPage(t *testing.T) {
 	h := gardening(t)
 	h.tt.Frame()
-	h.shown("3 linked references", "Unlinked references")
+	h.shown("3 linked references", "1 unlinked reference") // shut, with its count
 	got := strings.Join(h.refRows(), " | ")
 	want := "Nov 29th, 2026: [[Gardening]] daily | apples: see [[gardening]] | apples: child under it | bees: #Gardening here | bees: [[Gardening]] again, inside"
 	if got != want {
@@ -42,7 +42,7 @@ func TestLinkedReferencesAreGroupedByPage(t *testing.T) {
 	}
 	h.notShown("no link here", "all about gardening tips")
 	// The pages in order, journals first.
-	j, _ := h.tt.Find("From Nov 29th, 2026")
+	j, _ := h.tt.Find("From Nov 29, 2026")
 	ap, _ := h.tt.Find("From apples")
 	be, _ := h.tt.Find("From bees")
 	if !(j.Y < ap.Y && ap.Y < be.Y) || j.H == 0 {
@@ -134,7 +134,7 @@ func TestUnlinkedReferencesOpenWhenClicked(t *testing.T) {
 	h := gardening(t)
 	h.tt.Frame()
 	h.notShown("all about gardening tips")
-	h.click("Unlinked references")
+	h.click("1 unlinked reference")
 	h.shown("1 unlinked reference", "all about gardening tips")
 	if got := strings.Join(h.refRows(), " | "); !strings.HasSuffix(got, "cider: all about gardening tips") {
 		t.Fatalf("references %s", got)
@@ -168,12 +168,13 @@ func TestAReferencePageNameOpensIt(t *testing.T) {
 	h.showing("bees")
 }
 
-func TestAPageWithNoReferencesShowsOnlyTheUnlinkedSection(t *testing.T) {
+// A page nothing links to or mentions has no references section at all,
+// the unlinked one included: it is hidden when empty.
+func TestAPageWithNoReferencesShowsNoReferencesSection(t *testing.T) {
 	h := links(t, "- nothing links here\n", nil)
 	h.tt.Frame()
-	h.shown("Unlinked references")
 	for _, s := range h.tt.Texts() {
-		if strings.Contains(s, "linked reference") && !strings.Contains(strings.ToLower(s), "unlinked") {
+		if strings.Contains(strings.ToLower(s), "linked reference") {
 			t.Fatalf("label %q on a page nothing links to", s)
 		}
 	}
@@ -181,6 +182,7 @@ func TestAPageWithNoReferencesShowsOnlyTheUnlinkedSection(t *testing.T) {
 
 func TestTodaysReferencesStayVisibleWhenCarriedTasksAreCollapsed(t *testing.T) {
 	const linked = "Draft notes for [[Dec 1st, 2026]]"
+	const linkedShown = "Draft notes for Dec 1st, 2026" // brackets hidden at rest
 	const unlinked = "Review the Dec 1st, 2026 agenda"
 	h := dailyHarness(t, map[string]string{
 		"journals/2026_12_01.md": "- Today's notes\n- [[Action Item]]\n  collapsed:: true\n",
@@ -191,9 +193,9 @@ func TestTodaysReferencesStayVisibleWhenCarriedTasksAreCollapsed(t *testing.T) {
 	h.tt.SetSize(1360, 1050)
 	h.tt.Frame()
 
-	h.shown("1 linked reference", linked)
+	h.shown("1 linked reference", linkedShown)
 	h.notShown(unlinked)
-	h.click("Unlinked references")
+	h.click("1 unlinked reference")
 	h.shown("1 unlinked reference", unlinked)
 
 	refs := []string{"Project: TODO " + linked, "Project: TODO " + unlinked}

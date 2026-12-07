@@ -54,7 +54,7 @@ func TestChoiceFieldOffersItsOptionsKeyboardFirst(t *testing.T) {
 	beta := h.fileOf("pages/Beta.md")
 
 	// Alpha's Status: the options hang under the input, all of them.
-	h.click("Draft")
+	h.clickNth("Edit Status", 1) // rows run Gamma, Alpha, Beta: Alpha is "Draft"
 	h.tt.Frame()
 	h.shown("Draft", "In review", "Published")
 	if edit := h.a.supertagEdit; edit == nil || edit.hi != 0 {
@@ -76,11 +76,13 @@ func TestChoiceFieldOffersItsOptionsKeyboardFirst(t *testing.T) {
 	}
 
 	// Typing filters; Enter writes the option's own spelling.
-	h.click("In review")
+	h.clickNth("Edit Status", 2) // Alpha, edited above, now sits third
 	h.tt.Frame()
 	h.tt.Type("PUB")
 	h.tt.Frame()
-	h.notShown("In review", "Draft")
+	if shown := h.a.supertagEdit.shown(); len(shown) != 1 || shown[0] != "Published" { // other rows still show their pills
+		t.Fatalf("typing PUB leaves the options %q", shown)
+	}
 	h.key(0, ui.KeyEnter)
 	h.tt.Frame()
 	h.flushAll()
@@ -143,7 +145,7 @@ func TestCheckboxNumberAndDateFields(t *testing.T) {
 	}
 
 	// A date opens the calendar; a day writes a link to its journal.
-	h.click("Dec 2nd, 2026") // shown as its day, without brackets
+	h.click("Dec 2, 2026") // shown as its day, without brackets
 	h.tt.Frame()
 	if !h.a.calOpen || h.a.calPick == nil || h.a.calPick.day != "2026-12-02" {
 		t.Fatalf("the calendar did not open on the value's day: %+v", h.a.calPick)
@@ -342,7 +344,7 @@ func TestRenderFieldTypes(t *testing.T) {
 		h.tt.SetDark(dark)
 		h.tt.SetTitleBar(lightsBar)
 		h.openTagTable("Blog Post")
-		h.click("Draft")
+		h.clickNth("Edit Status", 1)
 		h.tt.Frame()
 		h.key(0, ui.KeyDown)
 		h.tt.Frame()

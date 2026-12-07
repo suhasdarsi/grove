@@ -44,17 +44,17 @@ func TestAFenceIsOnePanelAndEditsRaw(t *testing.T) {
 	if !ok {
 		t.Fatalf("the code is not one text; texts %q", h.tt.Texts())
 	}
-	// The panel: chip-coloured (#EFEBE2) in its 8 of padding, left of and
+	// The panel: chip-coloured (#EFE8DA) in its 8 of padding, left of and
 	// above the code, and between the two lines (one panel, not two chips).
 	img := h.tt.Image()
 	for _, p := range [][2]float32{{box.X - 4, box.Y + box.H/2}, {box.X + box.W/2, box.Y - 4}, {box.X + box.W - 2, box.Y + box.H/2}} {
-		if c := img.RGBAAt(int(p[0]), int(p[1])); c.R != 0xEF || c.G != 0xEB || c.B != 0xE2 {
-			t.Errorf("at %v: %v, want the chip's #EFEBE2", p, c)
+		if c := img.RGBAAt(int(p[0]), int(p[1])); c.R != 0xEF || c.G != 0xE8 || c.B != 0xDA {
+			t.Errorf("at %v: %v, want the chip's #EFE8DA", p, c)
 		}
 	}
 	// The rim is one pixel wide, 8 left of the text.
-	if c := img.RGBAAt(int(box.X-8.5), int(box.Y+box.H/2)); c.R != 0xC1 || c.G != 0xBD || c.B != 0xB5 {
-		t.Errorf("rim %v, want #C1BDB5", c)
+	if c := img.RGBAAt(int(box.X-8.5), int(box.Y+box.H/2)); c.R != 0xE2 || c.G != 0xD8 || c.B != 0xC7 {
+		t.Errorf("rim %v, want #E2D8C7", c)
 	}
 	h.click("a := 1\nb := 2")
 	if got := h.input(); got != "intro\n```go\na := 1\nb := 2\n```\nafter" {

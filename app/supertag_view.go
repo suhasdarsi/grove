@@ -357,7 +357,7 @@ func (a *app) groupControl(c *ui.Context, fields []string, v tableView, set func
 		b.Background(th.hover)
 	}
 	b.Children(func() {
-		tsCaption.on(ui.Text(c, pick(v.Group == "", "Group", "Group: "+v.Group))).TextColor(pick(v.Group == "", th.text2, th.text)).SingleLine().
+		controlSt(!compact).on(ui.Text(c, pick(v.Group == "", "Group", "Group: "+v.Group))).TextColor(pick(v.Group == "", th.text2, th.text)).SingleLine().
 			MaxWidth(controlLabelW).Shrink(1).MinWidth(0) // a long field name ends in an ellipsis
 		iconEl(c, "chevron-down", th.text3)
 	})
@@ -432,8 +432,8 @@ func (a *app) setQueryView(p *pageState, query *core.Block, v tableView) {
 	})
 }
 
-// cellRuns is a value as a cell shows it at rest: a date as its day's
-// journal title, in the link colour, however the note writes it
+// cellRuns is a value as a cell shows it at rest: a date as Dec 4, 2026,
+// in the secondary text colour, however the note writes it
 // (2026-02-01, [[2026-01-01]], [[Dec 5th, 2026]]); anything else with
 // its links' brackets left out, whatever the brackets setting. The note
 // keeps its text; the editor shows it as written.
@@ -441,7 +441,7 @@ func (a *app) cellRuns(def core.Field, value string) []run {
 	th := a.th
 	if def.TypeOf() == core.TypeDate {
 		if day, ok := core.DateOf(value, a.g.dateFmt); ok {
-			return []run{{span: ui.Span{Text: a.g.dayName(day), Color: th.link}}}
+			return []run{{span: ui.Span{Text: shownDay(day), Color: th.text2}}}
 		}
 	}
 	// As written, brackets and all: a value its type doesn't take, and a
@@ -463,7 +463,7 @@ func (a *app) dateColumnW() float32 {
 	}
 	widest := float32(0)
 	for _, day := range []string{"2026-09-30", "2026-12-31", "2026-05-27"} { // the longest month, weekday and day names
-		l := ui.ShapeRichText([]ui.Span{{Text: a.g.dayName(day)}}, fontIn(uiFace, tsUI.size, wt(tsUI.weight)), 0)
+		l := ui.ShapeRichText([]ui.Span{{Text: shownDay(day)}}, fontIn(uiFace, tsUI.size, wt(tsUI.weight)), 0)
 		w, _ := l.Size()
 		widest = max(widest, w)
 	}

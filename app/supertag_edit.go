@@ -185,13 +185,16 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 	th := a.th
 	v := ui.Row(c.Key("value")).Label(label).Role(ui.RoleButton).Tooltip(label).Focusable().
 		Cursor(ui.CursorText).Grow(1).Shrink(1).MinWidth(0).PaddingX(supertagCellPad).Radius(4)
-	over := v.Hovered() || v.Focused()
 	if v.Hovered() {
 		v.Background(th.raised)
 	}
-	v.Children(func() { // an empty value shows nothing at rest, its placeholder on hover or focus
-		if value == "" {
-			tsUI.on(ui.Text(c, pick(over, "Empty", ""))).SingleLine().Shrink(1).MinWidth(0).TextColor(th.text3)
+	v.Children(func() { // an empty value shows a faint "Empty"; a choice, as the cards show it, a pill
+		if fit, ok := def.Fit(value, a.g.dateFmt); value != "" && ok && def.TypeOf() == core.TypeChoice {
+			st := tsCaption
+			st.face = faceUI
+			a.statePill(c.Key("pill"), st, fit, strings.EqualFold(def.Name, "status"))
+		} else if value == "" {
+			tsUI.on(ui.Text(c, "Empty")).SingleLine().Shrink(1).MinWidth(0).TextColor(th.text3)
 		} else {
 			tsUI.on(ui.RichText(c.Key("shown"), spansOf(a.cellRuns(def, value))...)).SingleLine().Shrink(1).MinWidth(0)
 		}

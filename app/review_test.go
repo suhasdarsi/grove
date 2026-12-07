@@ -19,7 +19,7 @@ import (
 
 func TestTheTypeScaleIsSectionZeros(t *testing.T) {
 	want := map[string]textStyle{
-		"title": {24, 32, 700, -0.01, faceText}, "h1": {18, 26, 700, -0.01, faceText}, "h2": {15, 24, 700, 0, faceText}, "h3": {15, 24, 600, 0, faceText},
+		"title": {26, 34, 600, -0.01, faceSans}, "h1": {18, 26, 700, -0.01, faceText}, "h2": {15, 24, 700, 0, faceText}, "h3": {15, 24, 600, 0, faceText},
 		"body": {15, 24, 400, 0, faceText}, "ui": {13, 18, 400, 0, faceUI}, "caption": {13, 18, 500, 0, faceUI}, "mono": {15, 24, 400, 0, faceCode},
 	}
 	applyType(classicType, settings{}) // Classic, as Settings leaves it
@@ -82,14 +82,14 @@ func TestADaysTitleIsTheSameInTheJournalAndOnItsPage(t *testing.T) {
 	h := openJournal(t, map[string]string{"journals/2026_11_29.md": "- yesterday\n"})
 	h.tt.SetSize(1440, 900)
 	h.tt.Frame()
-	feed := findIn(h, "Nov 30th, 2026", sidebarW+1)
+	feed := findIn(h, "Nov 30, 2026", sidebarW+1)
 	if feed.H != tsTitle.line {
 		t.Fatalf("heading %v tall, want the title's %v", feed.H, tsTitle.line)
 	}
 	h.a.goDay("2026-11-30")
 	h.tt.Frame()
 	h.showing("Nov 30th, 2026")
-	page := findIn(h, "Nov 30th, 2026", sidebarW+1) // under the breadcrumb, which names it too
+	page := findIn(h, "Nov 30, 2026", sidebarW+1) // under the breadcrumb, which names it too
 	if d := page.W - feed.W; d > 0.01 || d < -0.01 || page.H != feed.H {
 		t.Fatalf("title %v on the page, %v in the journal", page, feed)
 	}
@@ -110,9 +110,9 @@ func TestTheSidebarsChosenRowIsANeutralWash(t *testing.T) {
 		t.Fatalf("no Journals row: %v", r)
 	}
 	img := h.tt.Image()
-	// Right of the label, inside the row: Stone 900 at 8% on #D2CEC6.
+	// Right of the label, inside the row: Stone 900 at 8% on the cream #F1ECE2.
 	c := img.RGBAAt(sidebarW-30, int(r.Y+r.H/2))
-	want := [3]uint8{0xC4, 0xC0, 0xB8}
+	want := [3]uint8{0xE1, 0xDC, 0xD2}
 	got := [3]uint8{c.R, c.G, c.B}
 	for k := range got {
 		if d := int(got[k]) - int(want[k]); d < -2 || d > 2 {
@@ -200,7 +200,7 @@ func TestBackAndForwardInTheHeader(t *testing.T) {
 
 func TestTheJournalShowsTodayEvenWithNoDays(t *testing.T) {
 	h := openJournal(t, map[string]string{})
-	h.shown("Nov 30th, 2026")
+	h.shown("Nov 30, 2026")
 	if len(h.a.days) != 1 || h.a.days[0].exists {
 		t.Fatalf("days %v", h.a.days)
 	}
@@ -216,7 +216,7 @@ func TestJournalsInTheSidebarOpensTheJournal(t *testing.T) {
 	if !h.a.journal {
 		t.Fatal("not the journal")
 	}
-	h.shown("Nov 30th, 2026")
+	h.shown("Nov 30, 2026")
 	h.notShown("Nov 20th, 2026", "earlier")
 }
 
@@ -302,7 +302,7 @@ func TestTheCalendarJumpsToAnyDayAndMarksDaysWithNotes(t *testing.T) {
 		"journals/2026_11_03.md": "- early\n",
 		"journals/2026_10_15.md": "- october\n",
 	})
-	clickTitle(h, "Nov 29th, 2026") // the title opens it
+	clickTitle(h, "Nov 29, 2026") // the title opens it
 	if !h.a.calOpen {
 		t.Fatal("the calendar is not open")
 	}

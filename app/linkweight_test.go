@@ -14,7 +14,7 @@ func TestLinksHaveTheTextsWeight(t *testing.T) {
 	t.Cleanup(func() { useType(settings{}) })
 	const s = "plain [[Page]] #tag #[[two words]] ((6566b2a0-0000-4000-8000-000000000001)) and **bold [[Strong]] #loud**"
 	for _, hide := range []bool{false, true} {
-		useType(settings{HideBrackets: hide})
+		useType(settings{ShowBrackets: !hide})
 		weights := map[string]int{}
 		for _, r := range restRuns(s, lightTheme, nil) {
 			weights[r.span.Text] = r.span.Weight

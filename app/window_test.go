@@ -278,10 +278,10 @@ func TestEnterOnABlockZoomsToIt(t *testing.T) {
 	h := searching(t)
 	h.tt.Type("spiky")
 	h.tt.Frame()
-	if got := strings.Join(palNames(h), "|"); got != "Pages|Create page spiky|Blocks|spiky (pineapple)" {
+	if got := strings.Join(palNames(h), "|"); got != "Blocks|spiky (pineapple)|Pages|Create page spiky" { // create under its own label
 		t.Fatalf("items %q", got)
 	}
-	h.key(0, ui.KeyDown)
+	// The first real match is the one chosen; "Create page" is last.
 	h.key(0, ui.KeyEnter)
 	h.tt.Frame()
 	h.tt.Frame()

@@ -229,7 +229,7 @@ func TestFirstRunMakesAGraphWithAGettingStartedPage(t *testing.T) {
 	defer b.closeAll()
 	bt := ui.NewTester(b.view, 1000, 700)
 	today, _ := core.JournalName(time.Now().Format("2006-01-02"))
-	if !b.journal || b.shown.name != today || !bt.HasText(today) || b.g.find(gettingStartedName) == nil {
+	if !b.journal || b.shown.name != today || !bt.HasText(shownDay(time.Now().Format("2006-01-02"))) || b.g.find(gettingStartedName) == nil {
 		t.Fatalf("later launch not on the journal: %q; texts %q", b.shown.name, bt.Texts())
 	}
 	// Deleted, it does not come back, even with no page left at all.
@@ -939,15 +939,18 @@ func TestEnterInAZoomedLeafAddsAChild(t *testing.T) {
 func TestRestRowsAreStyledTextAndOnlyTheEditedBlockIsAnInput(t *testing.T) {
 	h := openPage(t, "- see **bold** and [[My Page]] #tag\n- `code` ~~gone~~ ^^lit^^ *it*\n")
 	h.noInput()
-	h.shown("see bold and [[My Page]] #tag", "code gone lit it")
-	h.click("see bold and [[My Page]] #tag")
+	h.shown("see bold and My Page #tag", "code gone lit it") // brackets hidden at rest
+	h.click("see bold and My Page #tag")
 	if h.input() != "see **bold** and [[My Page]] #tag" {
 		t.Fatalf("input %q", h.input())
 	}
 }
 
 func TestRestSpansStyleEveryInlineKind(t *testing.T) {
+	useType(settings{ShowBrackets: true})
+	t.Cleanup(func() { useType(settings{}) })
 	th := lightTheme
+	tagLook = nil
 	got := map[string]ui.Span{}
 	var texts []string
 	for _, s := range restSpans("a **b** *i* `c` ~~s~~ ^^h^^ [[L]] #t #[[two words]] ((x))", th, func(string) string { return "ref text" }) {
@@ -984,7 +987,7 @@ func TestRestSpansStyleEveryInlineKind(t *testing.T) {
 		t.Errorf("DOING %+v", doing)
 	}
 	canceled := restSpans("CANCELED ship", darkTheme, nil)
-	if canceled[0].Color != darkTheme.canceledText || !canceled[0].Strikethrough {
+	if canceled[0].Color != darkTheme.text2 || !canceled[0].Strikethrough {
 		t.Errorf("CANCELED %+v", canceled)
 	}
 	pri := restSpans("TODO [#A] x", th, nil)
@@ -995,6 +998,7 @@ func TestRestSpansStyleEveryInlineKind(t *testing.T) {
 
 func TestEditRangesDimPunctuationCountingRunes(t *testing.T) {
 	th := lightTheme
+	tagLook = nil
 	got := editRanges("é **b** [[P]] #t", th)
 	want := []ui.TextRange{
 		{Start: 2, End: 4, Color: th.text3},
@@ -1035,7 +1039,7 @@ func TestThemeFollowsTheSystem(t *testing.T) {
 		c := img.RGBAAt(5, 5) // the sidebar, on background
 		return [3]uint8{c.R, c.G, c.B}
 	}
-	if got := px(); got != [3]uint8{0xD2, 0xCE, 0xC6} {
+	if got := px(); got != [3]uint8{0xF1, 0xEC, 0xE2} {
 		t.Fatalf("light background %x", got)
 	}
 	h.tt.SetDark(true)

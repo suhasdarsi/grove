@@ -23,7 +23,7 @@ func TestEnterKeepsAnUntouchedChoiceAsWritten(t *testing.T) {
 	h.tt.Frame()
 	h.openTagTable("Blog Post")
 	journal := h.fileOf("journals/2026_12_01.md")
-	h.click("dRaFt")
+	h.click("Draft")
 	h.tt.Frame()
 	h.key(0, ui.KeyEnter)
 	h.tt.Frame()

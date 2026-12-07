@@ -112,7 +112,7 @@ func TestCardsReadAtAGlance(t *testing.T) {
 				if card.Y+card.H > 900 {
 					continue // not wholly in view
 				}
-				if r, ok := h.tt.Find(title); !ok || r.H > 2*cardTitleSt().line+0.5 {
+				if r, ok := h.tt.Find(title); !ok || r.H > cardTitleN*cardTitleSt().line+0.5 {
 					t.Fatalf("w %d: title %q at %v", w, title, r)
 				}
 				lines, dots := float32(0), 0
@@ -123,6 +123,9 @@ func TestCardsReadAtAGlance(t *testing.T) {
 					}
 					seen[s] = true
 					r, _ := h.tt.Find(s)
+					if strings.HasPrefix(s, "Status: ") || strings.HasPrefix(s, "Topic: ") || strings.HasPrefix(s, "Stage: ") || strings.HasPrefix(s, "Published: ") {
+						continue // the foot: pills, wrapped under
+					}
 					if s == title || r.X < card.X || r.X > card.X+card.W || r.Y < card.Y || r.Y+r.H > card.Y+card.H-cardPad-cardFootH() {
 						continue
 					}
@@ -162,8 +165,8 @@ func TestCardFootIsOneLineAndNothingIsCut(t *testing.T) {
 		for _, ticked := range []bool{true, false} {
 			h := footCard(t, w, ticked)
 			card, _ := h.cardOf("Note")
-			labels := []string{"Status: Published", "Topic: A topic with a long name", "Stage: seedling",
-				"Published: " + h.a.g.dayName("2026-02-11"), "Series: A long text value of a series"}
+			labels := []string{"Status: Published", "Published: " + h.a.g.dayName("2026-02-11"),
+				"Topic: A topic with a long name", "Stage: seedling", "Series: A long text value of a series"}
 			if ticked {
 				labels = append(labels, "Done: Yes")
 			}
@@ -176,7 +179,7 @@ func TestCardFootIsOneLineAndNothingIsCut(t *testing.T) {
 				}
 				shown++
 				ys[r.Y+r.H/2] = true
-				order = append(order, r.X)
+				order = append(order, r.Y*10000+r.X) // reading order: wrapped lines
 				if r.X+r.W > card.X+card.W-cardPad+0.5 || r.Y+r.H > card.Y+card.H {
 					t.Fatalf("w %d: %q runs out of the card: %v in %v", w, l, r, card)
 				}
@@ -184,7 +187,7 @@ func TestCardFootIsOneLineAndNothingIsCut(t *testing.T) {
 			if _, ok := h.tt.Find("Done: No"); ok {
 				t.Fatal("an unticked box shown")
 			}
-			if shown == 0 || len(ys) != 1 {
+			if shown == 0 || len(ys) > cardFootMax { // the foot wraps under, a line a part at most
 				t.Fatalf("w %d: %d fields on %d lines", w, shown, len(ys))
 			}
 			for k := 1; k < len(order); k++ {
@@ -192,11 +195,8 @@ func TestCardFootIsOneLineAndNothingIsCut(t *testing.T) {
 					t.Fatalf("w %d: out of order %v", w, order)
 				}
 			}
-			if more := len(labels) - shown; more > 0 {
-				r, ok := h.tt.Find(plural(more, "more field"))
-				if !ok || r.X+r.W > card.X+card.W-cardPad+0.5 {
-					t.Fatalf("w %d: %d of %d shown, the rest not counted in the card: %v", w, shown, len(labels), r)
-				}
+			if shown > cardFootMax {
+				t.Fatalf("w %d: %d parts on the foot", w, shown)
 			}
 		}
 	}

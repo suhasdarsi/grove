@@ -107,7 +107,7 @@ func (a *app) search() {
 		}
 		return strings.ToLower(hits[i].p.name) < strings.ToLower(hits[j].p.name)
 	})
-	if len(hits) > 0 || !exact {
+	if len(hits) > 0 {
 		pl.items = append(pl.items, palItem{kind: palLabel, name: "Pages"})
 	}
 	for i, h := range hits {
@@ -116,9 +116,12 @@ func (a *app) search() {
 		}
 		pl.items = append(pl.items, palItem{kind: palPage, name: h.p.name, p: h.p, match: h.match})
 	}
+	// "Create page" is the last resort: it closes the list when anything real
+	// matched, so Enter lands on the first real match.
+	var create *palItem
 	if !exact {
 		typed := strings.Join(strings.Fields(pl.query), " ")
-		pl.items = append(pl.items, palItem{kind: palCreate, name: typed})
+		create = &palItem{kind: palCreate, name: typed}
 	}
 	// The commands that apply now and match, as the menu bar names them.
 	var cmds []palItem
@@ -155,6 +158,15 @@ func (a *app) search() {
 	if len(blocks) > 0 {
 		pl.items = append(pl.items, palItem{kind: palLabel, name: "Blocks"})
 		pl.items = append(pl.items, blocks...)
+	}
+	if create != nil { // under Pages: its own group when no page matched, not the blocks' or commands'
+		switch {
+		case len(hits) == 0:
+			pl.items = append(pl.items, palItem{kind: palLabel, name: "Pages"})
+		case len(cmds) > 0 || len(blocks) > 0: // the Pages group is above another one
+			pl.items = append(pl.items, palItem{kind: palLabel, name: "New page"})
+		}
+		pl.items = append(pl.items, *create)
 	}
 	pl.chosen = a.nextChoice(-1, 1)
 }

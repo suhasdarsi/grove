@@ -52,7 +52,7 @@ func TestDemoGraphOpens(t *testing.T) {
 	h.shown("Beds", "Order bare-root apple trees", "Spring 2027")
 	h.a.navigate(place{journal: true})
 	h.tt.Frame()
-	h.shown("Dec 4th, 2026", "Walked the allotment")
+	h.shown("Dec 4, 2026", "Walked the allotment")
 	h.tt.Advance(time.Second)
 	h.a.flushNow()
 	for rel, content := range files {
@@ -160,7 +160,7 @@ func TestReadmeShots(t *testing.T) {
 		h.tt.Type("bed")
 	})
 	shot("links-plain", false, []string{"Ask Sam about the rotavator"}, func(h *harness) {
-		h.a.prefs.HideBrackets = true
+		h.a.prefs.ShowBrackets = false
 		h.a.navigate(place{p: h.a.g.find("Garden plan")})
 	})
 	for _, th := range themeSpecs[1:] {

@@ -43,7 +43,16 @@ func TestTagViewHasNoTitleRow(t *testing.T) {
 	if !ok {
 		t.Fatal("no breadcrumb")
 	}
+	var bar ui.AccessInfo // the toolbar's own row may lead with the tag's name and count
 	for _, n := range h.tt.AccessAll() {
+		if n.Role == ui.RoleToolbar && n.Name == "#Blog Post" {
+			bar = n
+		}
+	}
+	for _, n := range h.tt.AccessAll() {
+		if n.Bounds.Y < bar.Bounds.Y+bar.Bounds.H {
+			continue
+		}
 		if (n.Name == "#Blog Post" || n.Name == "Blog Post") && n.Role != ui.RoleToolbar && n.Bounds.Y > crumb.Y+crumb.H && n.Bounds.X > 260 {
 			t.Fatalf("a title in the view: %+v", n)
 		}
@@ -168,13 +177,13 @@ func TestGroupedCardsAreTheSameSize(t *testing.T) {
 	n := 0
 	for _, a := range h.tt.AccessAll() {
 		if a.Role == ui.RoleButton && strings.HasPrefix(a.Name, "Open ") && a.Bounds.W >= cardMinW {
-			if n > 0 && (a.Bounds.W != size.W || a.Bounds.H != size.H) {
+			if n > 0 && a.Bounds.W != size.W || n > 0 && a.Bounds.Y == size.Y && a.Bounds.H != size.H { // a row's cards: one height
 				t.Fatalf("%q is %v, another %v", a.Name, a.Bounds, size)
 			}
 			size, n = a.Bounds, n+1
 		}
 	}
-	if n < 3 || size.H != cardH() {
+	if n < 3 || size.H < cardFootH() {
 		t.Fatalf("%d cards of %v", n, size)
 	}
 }

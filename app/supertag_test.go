@@ -142,7 +142,7 @@ func TestSupertagDetailShowsEachTaggedBlockAndItsOwnFieldValues(t *testing.T) {
 	h.tt.Frame()
 	h.click("#Project")
 	h.tt.Frame()
-	h.shown("Title", "Owner", "Page", "Ship the launch", "Morgan", "Confirm the date", "Prepare release notes", "Sam")
+	h.shown("Title", "Owner", "From page", "Ship the launch", "Morgan", "Confirm the date", "Prepare release notes", "Sam")
 	h.notShown("See [[Project]]", "Sample #project", "Default")
 	if len(h.a.g.taggedBlocks("Project")) != 3 {
 		t.Fatal("each tagged block should have its own row")
@@ -500,7 +500,7 @@ func renderSupertag(t *testing.T, h *harness, env string) {
 func TestSupertagFieldValueReturnsToItsColumnAfterEditing(t *testing.T) {
 	h := links(t, "- TODO Confirm the agenda #[[Action Item]]\n  - Due:\n  - Captured: 2026-12-01\n  - Ask everyone for availability\n", nil)
 	h.tt.Frame()
-	h.notShown("Empty") // nothing at rest; the empty value is where the others are
+	h.shown("Empty") // a faint placeholder, where the others are
 	at, _ := h.tt.Find("Due")
 	col, _ := h.tt.Find("2026-12-01")
 	h.tt.ClickAt(col.X+4, at.Y+at.H/2)

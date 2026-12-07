@@ -134,11 +134,16 @@ func (a *app) supertagDetailView(c *ui.Context) {
 		})
 	}
 	ui.Column(c.Key("supertag results")).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
-		Padding(16, 14, 0, 14).Gap(12).Children(func() {
+		Padding(pick[float32](view.Cards, 28, 16), 14, 0, 14).Gap(pick[float32](view.Cards, 20, 12)).Children(func() {
 		// No title: the sidebar's row and the breadcrumb name the tag. One
 		// toolbar: New at the left; the view, sort, group, filter and the
 		// tag's menu at the right, wrapping under at a narrow width.
-		ui.Row(c.Key("tag toolbar")).Wrap().AlignItems(ui.Center).Gap(8).Role(ui.RoleToolbar).Label("#" + name).Children(func() {
+		toolbar := ui.Row(c.Key("tag toolbar")).Wrap().AlignItems(ui.Center).Gap(8).Role(ui.RoleToolbar).Label("#" + name).Shrink(0)
+		if view.Cards { // on the grid's edges: its inset, and the room kept for its scroll bar
+			toolbar.Padding(0, cardsPadX+cardsBarW, 0, cardsPadX+2)
+		}
+		toolbar.Children(func() {
+			a.cardsHeading(c, name, len(arr.out), len(all)) // the tag and its count lead the row, as the cards' do
 			if !a.pickerType(name) && a.toolButton(c, "create", "plus", "New", "New", false).Clicked() {
 				a.finishSupertagEdit(true)
 				a.createTaggedBlock(tag)
@@ -162,7 +167,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				if len(fields) > 0 {
 					a.groupControl(c, names, view, setView, false)
 				}
-				a.tagFilterControl(c, name)
+				a.tagFilterControl(c, name, true)
 				a.toolButton(c, "tag options", "ellipsis", "Supertag options", "Supertag options", false).Menu(func(m *ui.Menu) {
 					definition := a.supertagDefinitionSheet(tag)
 					if m.Item(pick(definition == nil, "Edit definition", "Close definition")).Chosen() {
@@ -195,23 +200,26 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			return
 		}
 		var head ui.Element
-		ui.Row(c.Key("table header")).AlignItems(ui.Center).Shrink(0).Background(th.hover).Radius(5).Children(func() {
-			head = ui.Row(c.Key("tagged block headings")).Clip().Grow(1).MinWidth(0)
-			head.Children(func() {
-				ui.Row(c).MinWidth(minWidth).Grow(1).Gap(columnGap).Padding(7, tablePad).Children(func() {
-					heading(columnTitle, "Title", blockWidth, blockGrow, 0)
-					for i, field := range fields {
-						heading(field.name, field.name, widths[i], fieldGrow, supertagCellPad)
-					}
-					heading(columnPage, "Page", pageWidth, pageGrow, 0)
+		ui.Column(c.Key("table header box")).Shrink(0).Children(func() {
+			ui.Row(c.Key("table header")).AlignItems(ui.Center).Shrink(0).Children(func() {
+				head = ui.Row(c.Key("tagged block headings")).Clip().Grow(1).MinWidth(0)
+				head.Children(func() {
+					ui.Row(c).MinWidth(minWidth).Grow(1).Gap(columnGap).Padding(7, tablePad).Children(func() {
+						heading(columnTitle, "Title", blockWidth, blockGrow, 0)
+						for i, field := range fields {
+							heading(field.name, field.name, widths[i], fieldGrow, supertagCellPad)
+						}
+						heading(columnPage, "From page", pageWidth, pageGrow, 0)
+					})
 				})
+				toolbar := ui.Row(c.Key("fields toolbar")).Absolute().Right(0).Top(0).Bottom(0).
+					Role(ui.RoleToolbar).Label("Fields on #" + name).AlignItems(ui.Center).PaddingX(4)
+				if edit := a.supertagEdit; edit != nil && edit.supertagCell == (supertagCell{p: tag}) {
+					toolbar.Background(th.raised)
+				}
+				toolbar.Children(func() { a.supertagFieldAction(c, tag, nil) })
 			})
-			toolbar := ui.Row(c.Key("fields toolbar")).Absolute().Right(0).Top(0).Bottom(0).
-				Role(ui.RoleToolbar).Label("Fields on #" + name).AlignItems(ui.Center).PaddingX(4)
-			if edit := a.supertagEdit; edit != nil && edit.supertagCell == (supertagCell{p: tag}) {
-				toolbar.Background(th.raised)
-			}
-			toolbar.Children(func() { a.supertagFieldAction(c, tag, nil) })
+			ui.Box(c.Key("header rule")).FillWidth().Height(1).Shrink(0).Background(a.cardRim()) // a hairline, not a bar
 		})
 		count := max(1, arr.count())
 		if a.viewAnchor != nil && !a.anchorCards { // from the cards: the same first result in view
@@ -295,6 +303,8 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				pageName := entry.p.name
 				if entry.b.Pre || strings.EqualFold(strings.TrimSpace(plainRuns(queryRuns(firstLine(entry.b.Content), name, th, a.g.resolve, a.g.supertagName))), pageName) {
 					pageName = ""
+				} else {
+					pageName = entry.p.shownName() // a day as Dec 4, 2026
 				}
 				tsCaption.on(ui.Text(c.Key("page"), pageName)).SingleLine().TextColor(th.text2).Width(pageWidth).Grow(pageGrow).Shrink(0)
 			})

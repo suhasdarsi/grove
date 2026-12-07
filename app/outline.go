@@ -283,6 +283,7 @@ type app struct {
 	refsGen     int
 	mentions    []*pageState
 	mentionsKey string
+	mentionOf   map[*pageState]mention // each page's answer for the name, as of its last reindex
 
 	// The title as a name being edited: its text, whether it had the
 	// keyboard yet, and how it ended (1 rename, -1 keep, 0 not yet). A

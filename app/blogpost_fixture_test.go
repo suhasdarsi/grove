@@ -120,8 +120,8 @@ func TestQueryResultsReadOnce(t *testing.T) {
 		if gap := first.Y - (head.Y + head.H); head.H > tsCaption.lh()*tsCaption.size+0.5 || gap < -0.5 || gap > 1 {
 			t.Fatalf("width %v: the heading %v floats above the first row %v", w, head, first)
 		}
-		if count("Empty") != 0 {
-			t.Fatalf("width %v: empty values print a placeholder at rest", w)
+		if count("Empty") == 0 {
+			t.Fatalf("width %v: an empty value shows a faint Empty", w)
 		}
 		if w == 640 && title.H < 30 {
 			t.Fatalf("width %v: a long title should wrap within its column: %v", w, title)

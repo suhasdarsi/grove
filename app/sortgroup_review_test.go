@@ -47,15 +47,16 @@ func TestFieldsNamedTitleAndPageAreTheirOwnColumns(t *testing.T) {
 	h := reviewGraph(t, "\t- Title:\n\t- Page:\n",
 		"- b-one #T\n\t- Title: 2\n\t- Page: z\n- a-two #T\n\t- Title: 1\n\t- Page: y\n", nil)
 	h.openTagTable("T") // two headings of one key panicked here
-	for _, name := range []string{"Sort by Title", "Sort by Page"} {
+	// The Page field is its own column; the one for the source page is "From page".
+	for name, want := range map[string]int{"Sort by Title": 2, "Sort by Page": 1, "Sort by From page": 1} {
 		n := 0
 		for _, info := range h.tt.AccessAll() {
 			if info.Name == name {
 				n++
 			}
 		}
-		if n != 2 {
-			t.Fatalf("%s: %d headings, want the column's and the field's", name, n)
+		if n != want {
+			t.Fatalf("%s: %d headings, want %d", name, n, want)
 		}
 	}
 	if got, _ := h.arrangedT(tableView{Sort: columnTitle}); got != "a-two b-one" {

@@ -125,7 +125,7 @@ func (a *app) title(c *ui.Context) {
 		return
 	}
 	in := ui.TextInputBase(c.Key("title edit"), &a.titleText).Bind(&a.titleRef).Label("title").
-		Font(textFace).FontSize(tsTitle.size).LineHeight(tsTitle.lh()).FontWeight(wt(tsTitle.weight)).LetterSpacing(tsTitle.track * tsTitle.size).
+		Font(faceName(tsTitle.face)).FontSize(tsTitle.size).LineHeight(tsTitle.lh()).FontWeight(wt(tsTitle.weight)).LetterSpacing(tsTitle.track * tsTitle.size).
 		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
 		OnTextKey(func(k ui.TextKey) bool {
 			switch {
@@ -263,9 +263,8 @@ func (a *app) deletePage(p *pageState) {
 		return
 	}
 	cg, err := core.LoadGraph(a.dir)
-	rel := ""
 	if err == nil {
-		rel, err = cg.Trash(p.name)
+		_, err = cg.Trash(p.name) // where the file went: Trash shows its folder, not the path
 	}
 	if err != nil {
 		a.notice = "Could not delete: " + err.Error()
@@ -277,7 +276,7 @@ func (a *app) deletePage(p *pageState) {
 	p.dirty, p.changed = false, false
 	a.undo, a.redo, a.renamed = nil, nil, nil
 	a.navigate(place{journal: true})
-	a.notice = fmt.Sprintf("Deleted %q: its file is in %s.", p.name, rel)
+	a.notice = fmt.Sprintf("Moved %q to Trash. Restore it from Settings › Trash.", p.name)
 }
 
 // titleCommit ends editing the title, renaming the page when asked;

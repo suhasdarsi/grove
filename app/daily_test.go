@@ -69,7 +69,7 @@ func TestDailyProjectionPreservesTheEarlierJournalTask(t *testing.T) {
 	if parent == nil || parent.Content != dailyParentLink || h.a.rows[h.a.rowOf[parent]].projected {
 		t.Fatal("the carried tasks have no normal linked parent block")
 	}
-	parentText, ok := h.tt.Find(dailyParentLink)
+	parentText, ok := h.tt.Find(strings.NewReplacer("[[", "", "]]", "").Replace(dailyParentLink))
 	if !ok || parentText.Y >= task.Y || parentText.X >= task.X {
 		t.Fatalf("carried task is not indented beneath its parent: parent %v, task %v", parentText, task)
 	}
@@ -91,7 +91,7 @@ func TestDailyProjectionPreservesTheEarlierJournalTask(t *testing.T) {
 
 	task = rows()
 	parent = dailyParent(h.a.days[0])
-	parentText, _ = h.tt.Find(dailyParentLink)
+	parentText, _ = h.tt.Find(strings.NewReplacer("[[", "", "]]", "").Replace(dailyParentLink))
 	arrowX := parentText.X - bulletW - bulletGap - arrowW/2
 	arrowY := parentText.Y + parentText.H/2
 	h.tt.ClickAt(arrowX, arrowY)

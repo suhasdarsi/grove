@@ -80,6 +80,13 @@ func TestALongSessionHoldsSteadyHeapAndGoroutines(t *testing.T) {
 				h.a.paneCloseAll = true
 				h.tt.Frame()
 			}
+			// A person's clock runs, and the next frame after the motions
+			// started have finished lets go of what they held. The tester's
+			// clock stands still unless moved; without this, with link
+			// brackets hidden at rest, the heap grows with each round (the
+			// rows held were not pinned down) and is flat once time passes.
+			h.tt.Advance(time.Second)
+			h.tt.Frame()
 		}
 		h.a.flushNow()
 	}

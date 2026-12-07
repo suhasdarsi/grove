@@ -84,7 +84,7 @@ func TestAllPagesAndUntaggedListPages(t *testing.T) {
 		t.Fatal("All pages did not open")
 	}
 	h.shown("5 pages", "Garden", "Novel", "Plain")
-	h.shown("Changed " + h.a.g.dayName(time.Now().Format("2006-01-02"))) // the files were written now
+	h.shown("Changed " + shownDay(time.Now().Format("2006-01-02"))) // the files were written now
 	h.click("Untagged")
 	h.tt.Frame()
 	h.shown("3 pages", "Other plain")

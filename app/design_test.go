@@ -36,6 +36,7 @@ func TestHighlightIsAYellowWashAndKeepsTheTextColor(t *testing.T) {
 
 func TestALinksColorWinsOverTheStylesAroundIt(t *testing.T) {
 	th := lightTheme
+	tagLook = nil
 	for _, src := range []string{"**[[P]]**", "*[[P]]*", "~~[[P]]~~", "==[[P]]==", "**#tag**"} {
 		for _, r := range restRuns(src, th, nil) {
 			if r.kind != tokLink && r.kind != tokTag {

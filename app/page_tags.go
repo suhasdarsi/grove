@@ -115,8 +115,8 @@ func (a *app) headingFieldValue(c *ui.Context, cell supertagCell, value string) 
 	if box.Hovered() {
 		box.Background(th.hover)
 	}
-	if strings.TrimSpace(value) == "" { // nothing at rest; the placeholder under the pointer
-		runs = []run{{span: ui.Span{Text: pick(box.Hovered(), "Empty", " "), Color: th.text3}}}
+	if strings.TrimSpace(value) == "" { // a faint "Empty"
+		runs = []run{{span: ui.Span{Text: "Empty", Color: th.text3}}}
 	}
 	clicked := false
 	box.Children(func() {
@@ -137,11 +137,7 @@ func (a *app) headingFieldValue(c *ui.Context, cell supertagCell, value string) 
 func (a *app) tagChip(c *ui.Context, tag string, p *pageState) {
 	th := a.th
 	name := a.g.supertagName(tag)
-	ink := a.tagInk(name, th.text2)
-	fill := th.tagBg // a quiet tint of the tag's colour; the theme's chip fill for none
-	if a.tagColorName(name) != core.NoColor {
-		fill = ink.Alpha(pick[float32](th.dark, 0.16, 0.12))
-	}
+	_, fill := tagColors(name, th) // a quiet tint of the tag's colour; the theme's chip fill for none
 	chip := ui.Row(c.Key("tag "+strings.ToLower(tag))).AlignItems(ui.Center).Gap(2).Padding(2, 6).Radius(5).
 		Background(fill).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("#" + name)
 	over := chip.Hovered()

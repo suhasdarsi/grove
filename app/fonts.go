@@ -21,6 +21,7 @@ var fontFiles embed.FS
 
 const (
 	fontText = "Paper Mono"
+	fontSans = "system-ui" // the interface's family: the system sans (DESIGN.md 0.11)
 	fontMono = "Paper Mono"
 )
 
@@ -85,7 +86,7 @@ var (
 // names another; a family list falls back along itself, then to the
 // system's face.
 var (
-	uiFace   = fontText
+	uiFace   = fontSans
 	textFace = fontText
 	codeFace = fontMono
 )
@@ -97,6 +98,8 @@ func faceName(f face) string {
 		return textFace
 	case faceCode:
 		return codeFace
+	case faceSans:
+		return fontSans
 	}
 	return uiFace
 }
@@ -107,7 +110,7 @@ type familyChoice struct{ family, name string }
 
 var (
 	uiFamilies = []familyChoice{
-		{"", "Theme's"}, {fontText, "Paper Mono"}, {"system-ui", "System (SF Pro)"},
+		{"", "System (SF Pro)"}, {fontText, "Paper Mono"},
 		{"Avenir Next", "Avenir Next"}, {"Helvetica Neue", "Helvetica Neue"},
 	}
 	textFamilies = []familyChoice{
@@ -126,7 +129,7 @@ func useType(s settings) {
 	applyType(look.typ, s)
 	colMax = look.colMax
 	itemMaxW = colLeft + colMax + rowRight
-	uiFace = pick(s.UIFont != "", s.UIFont, fontText)
+	uiFace = pick(s.UIFont != "", s.UIFont, fontSans) // a saved "system-ui" is the default now
 	textFace = fontText
 	if look.textFace != "" {
 		textFace = look.textFace
@@ -135,7 +138,7 @@ func useType(s settings) {
 		textFace = s.TextFont
 	}
 	codeFace = pick(s.CodeFont != "", s.CodeFont, fontMono)
-	linkBrackets = !s.HideBrackets
+	linkBrackets = s.ShowBrackets
 
 	weightShift = 0
 	if s.Weight != 0 {

@@ -75,7 +75,7 @@ func TestCardsShowTitleBodyFieldsAndPage(t *testing.T) {
 	// without brackets. The foot, one line: a choice as its chip, then the
 	// date; what does not fit whole is counted, a box saved No not shown.
 	has(alpha, "First line of the body, see Garden", "Second line", "Third line",
-		"Status: Published", "Published: Jan 5th, 2026")
+		"Status: Published", "Published: Jan 5, 2026")
 	counted := func(card []string, fields ...string) {
 		t.Helper()
 		n, more := 0, 0
@@ -105,15 +105,15 @@ func TestCardsShowTitleBodyFieldsAndPage(t *testing.T) {
 	_, charlie := h.cardOf("Charlie")
 	has(charlie, "Status: bogus") // a value that fits no option: as written
 	_, essay := h.cardOf("Essay")
-	has(essay, "An essay's first block", "Status: In review")
+	has(essay, "An essay’s first block", "Status: In review")
 	for _, n := range essay {
 		if strings.Contains(n, "| Status") || n == "Dec 1st, 2026" {
 			t.Fatalf("a query or a page line on a page's card: %q", essay)
 		}
 	}
-	// The long title stops at two lines.
+	// The long title stops at three lines.
 	title, _ := h.tt.Find("Alpha and a much longer title that goes on and on so that it has to wrap over more than two lines of a card")
-	if title.H > 2*cardTitleSt().line+1 {
+	if title.H > cardTitleN*cardTitleSt().line+1 {
 		t.Fatalf("the title is %v tall", title.H)
 	}
 	// A click opens the block.

@@ -32,12 +32,12 @@ type settings struct {
 	UISize       string            `json:"uiSize,omitempty"`           // "small", "" or "large"
 	TextSize     int               `json:"textSize,omitempty"`         // the notes' body size in points; 0 the theme's
 	TitleSize    string            `json:"titleSize,omitempty"`        // "small", "" or "large"
-	UIFont       string            `json:"uiFont,omitempty"`           // a family; "" Paper Mono
+	UIFont       string            `json:"uiFont,omitempty"`           // a family; "" the system sans
 	TextFont     string            `json:"textFont,omitempty"`         // a family; "" the theme's
 	CodeFont     string            `json:"codeFont,omitempty"`         // a family; "" Paper Mono
 	NoMotion     bool              `json:"noMotion,omitempty"`         // "Animate" off
 	Start        string            `json:"start,omitempty"`            // "" today's journal, "last" the page shown last
-	HideBrackets bool              `json:"hideLinkBrackets,omitempty"` // [[Page]] at rest drawn as Page, in the link colour
+	ShowBrackets bool              `json:"showLinkBrackets,omitempty"` // [[Page]] drawn with its brackets always; off, they show only around the link being edited
 	Typewriter   bool              `json:"typewriter,omitempty"`       // the block edited stays in the middle
 	BlockFocus   bool              `json:"blockFocus,omitempty"`       // blocks but the one edited fade
 	Keys         map[string]string `json:"keys,omitempty"`             // a command's key as the user set it, "" none (keymap.go)

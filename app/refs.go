@@ -18,8 +18,8 @@ type refGroup struct {
 }
 
 // references lists page t's references as flatten builds them:
-// the linked ones by page, then the unlinked ones, which are made only
-// once opened. Blocks edited there since the page was shown stay, so
+// the linked ones by page, then the unlinked ones: counted always, listed
+// once opened, and left out when there are none. Blocks edited there since the page was shown stay, so
 // an edit that takes the link out does not take the block away under
 // the caret.
 //
@@ -50,14 +50,16 @@ func (a *app) references(t *pageState, skip map[*pageState]bool, add func(sectio
 	if skip != nil {
 		return
 	}
-	if !a.unlinkedOpen {
-		a.items = append(a.items, item{kind: itemUnlinked, p: t, row: -1})
+	groups, n = a.refGroups(t, a.withKept(a.mentioning(name)), nil, func(b *core.Block) bool {
+		return !refersTo(b.PageRefs, name) && containsLower(b.Content, name)
+	})
+	if n == 0 && len(groups) == 0 {
+		return // nothing mentions it unlinked: no empty section
+	}
+	a.items = append(a.items, item{kind: itemUnlinked, p: t, row: n})
+	if !a.unlinkedOpen { // shut: its caption and count
 		return
 	}
-	groups, n = a.refGroups(t, a.withKept(a.mentioning(name)), nil, func(b *core.Block) bool {
-		return !refersTo(b.PageRefs, name) && strings.Contains(strings.ToLower(b.Content), name)
-	})
-	a.items = append(a.items, item{kind: itemUnlinked, p: t, row: n})
 	for _, g := range groups {
 		add(1, g)
 	}
@@ -142,18 +144,33 @@ func (a *app) mentioning(name string) []*pageState {
 	}
 	a.mentionsKey = key
 	a.mentions = a.mentions[:0]
+	// A page is read again only when it was indexed since, or for another
+	// name: a save reads its own page, not the graph's every block.
+	was := a.mentionOf
+	a.mentionOf = make(map[*pageState]mention, len(a.g.byName))
 	for _, p := range a.g.byName {
-		found := false
-		walk(p.doc.Blocks, func(b *core.Block) {
-			if !found && strings.Contains(strings.ToLower(b.Content), name) {
-				found = true
-			}
-		})
-		if found {
+		m, ok := was[p]
+		if !ok || m.name != name || m.indexed != p.indexed {
+			m = mention{name: name, indexed: p.indexed}
+			walk(p.doc.Blocks, func(b *core.Block) {
+				if !m.found && containsLower(b.Content, name) {
+					m.found = true
+				}
+			})
+		}
+		a.mentionOf[p] = m
+		if m.found {
 			a.mentions = append(a.mentions, p)
 		}
 	}
 	return append([]*pageState(nil), a.mentions...)
+}
+
+// mention is whether a page's text held a name, when it was last indexed.
+type mention struct {
+	name    string
+	indexed int
+	found   bool
 }
 
 // sortPages orders pages as the sidebar does: journals newest first,
@@ -210,7 +227,9 @@ func (a *app) refsLabel(c *ui.Context, it item) {
 				a.version++
 			}
 		}
-		ui.Box(c).Height(1).Background(th.divider)
+		if it.kind != itemUnlinked || a.unlinkedOpen { // shut, the caption and count alone: no rule over nothing
+			ui.Box(c).Height(1).Background(th.divider)
+		}
 	})
 }
 
@@ -233,11 +252,62 @@ func plural(n int, s string) string {
 // refPage names a page in the references, in link color; clicking it
 // opens the page.
 func (a *app) refPage(c *ui.Context, p *pageState) {
-	t := tsUI.w(500).on(ui.Text(c, p.name)).TextColor(a.th.link).
+	t := tsUI.w(500).on(ui.Text(c, p.shownName())).TextColor(a.th.link).
 		Padding(16, a.gut, 4, a.gut).Cursor(ui.CursorPointer).
-		Label("From " + p.name)
+		Label("From " + p.shownName())
 	if t.Clicked() {
 		a.goTo = &place{p: p}
 		c.Invalidate()
 	}
+}
+
+// containsLower is strings.Contains(strings.ToLower(s), sub) for a sub
+// already in lower case, without making the lower-case copy: references
+// and mentions read every block of the graph. For an ASCII sub it jumps
+// between the places its first letter appears, in either case
+// (IndexByte), and compares the rest ignoring ASCII case; a sub past
+// ASCII takes the copying path.
+func containsLower(s, sub string) bool {
+	if sub == "" {
+		return true
+	}
+	for i := 0; i < len(sub); i++ {
+		if sub[i] >= 0x80 {
+			return strings.Contains(strings.ToLower(s), sub)
+		}
+	}
+	lo, up := sub[0], sub[0]
+	if 'a' <= lo && lo <= 'z' {
+		up = lo - ('a' - 'A')
+	}
+	for len(s) >= len(sub) {
+		i := strings.IndexByte(s, lo)
+		if up != lo {
+			if j := strings.IndexByte(s, up); j >= 0 && (i < 0 || j < i) {
+				i = j
+			}
+		}
+		if i < 0 || len(s)-i < len(sub) {
+			return false
+		}
+		if equalLowerASCII(s[i+1:i+len(sub)], sub[1:]) {
+			return true
+		}
+		s = s[i+1:]
+	}
+	return false
+}
+
+// equalLowerASCII is whether s, in ASCII lower case, is sub.
+func equalLowerASCII(s, sub string) bool {
+	for k := 0; k < len(sub); k++ {
+		c := s[k]
+		if 'A' <= c && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != sub[k] {
+			return false
+		}
+	}
+	return true
 }

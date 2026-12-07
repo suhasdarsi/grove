@@ -25,7 +25,7 @@ var settingsPages = [...]struct{ name, icon string }{
 }
 
 // settingsColW is the settings' column, as wide as a card reads well.
-const settingsColW = 560
+const settingsColW = 640
 
 func (a *app) openSettings() {
 	a.flushEditing()
@@ -341,7 +341,7 @@ func (a *app) appearancePage(c *ui.Context) {
 
 	a.card(c, "Interface", func(row func(string, string, string, func()) ui.Element) {
 		row("ui font", "Interface font", "The sidebar, menus and Settings; the notes have their own.", func() {
-			a.dropdown(c, "Interface font", uiFamilies, a.prefs.UIFont, func(v string) { a.prefs.UIFont = v })
+			a.dropdown(c, "Interface font", uiFamilies, pick(a.prefs.UIFont == fontSans, "", a.prefs.UIFont), func(v string) { a.prefs.UIFont = v })
 		})
 		row("ui size", "Interface size", "", func() {
 			a.segmented(c, "Interface size", [][2]string{{"small", "Small"}, {"", "Default"}, {"large", "Large"}}, a.prefs.UISize,
@@ -351,7 +351,7 @@ func (a *app) appearancePage(c *ui.Context) {
 
 	base := look.typ.body.size
 	a.card(c, "Notes", func(row func(string, string, string, func()) ui.Element) {
-		row("text font", "Note font", "Blocks and titles. Theme's: Paper Mono, or a serif in Reading.", func() {
+		row("text font", "Note font", "Blocks. Theme's: Paper Mono, or a serif in Reading.", func() {
 			a.dropdown(c, "Note font", textFamilies, a.prefs.TextFont, func(v string) { a.prefs.TextFont = v })
 		})
 		row("code font", "Code font", "Inline code and code blocks.", func() {
@@ -369,8 +369,8 @@ func (a *app) appearancePage(c *ui.Context) {
 			a.segmented(c, "Text size", sizes, cur, func(v string) { a.prefs.TextSize, _ = strconv.Atoi(v) })
 		})
 		if a.switchRow(c, row, "link brackets", "Show link brackets",
-			"Off: [[Page]] shows as Page, in the link colour. The block you edit still shows them.", !a.prefs.HideBrackets) {
-			a.prefs.HideBrackets = !a.prefs.HideBrackets
+			"Off: [[Page]] shows as Page, in the link colour; the brackets appear while you edit inside the link.", a.prefs.ShowBrackets) {
+			a.prefs.ShowBrackets = !a.prefs.ShowBrackets
 			a.version++
 			a.saveSettings()
 			c.Invalidate()

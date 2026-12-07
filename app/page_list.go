@@ -103,7 +103,7 @@ func (a *app) pageListView(c *ui.Context) {
 					}
 				})
 				if t := lastChanged(p); !t.IsZero() {
-					day := a.g.dayName(t.Format("2006-01-02"))
+					day := shownDay(t.Format("2006-01-02"))
 					tsCaption.on(ui.Text(c.Key("changed"), day)).TextColor(th.text3).SingleLine().Shrink(0).
 						Label("Changed " + day)
 				}

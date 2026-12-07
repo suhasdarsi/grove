@@ -42,6 +42,9 @@ type pageState struct {
 	// next one tokenizes only text it has not seen (walkTags).
 	tags    map[string]*textTags
 	tagWalk uint32
+	// indexed is the graph's gen as of the page's last reindex: a reader
+	// that memoizes per page reads it again only when this moves.
+	indexed int
 }
 
 type textTags struct {
@@ -147,6 +150,30 @@ func (g *graph) dayName(date string) string {
 	n, _ := core.FormatJournalName(date, g.dateFmt)
 	return n
 }
+
+// shownDay is a "2006-01-02" date as every view but a journal's own title
+// shows it: Dec 4, 2026, whatever the journal title format (that names
+// pages and files, and is not changed). A date that is not one is as given.
+func shownDay(date string) string {
+	t, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return date
+	}
+	return t.Format("Jan 2, 2006")
+}
+
+// shownName is a page's name as views show it: a journal day as shownDay
+// writes it (Dec 4, 2026), whatever the graph's date format; any other
+// page by its name.
+func (p *pageState) shownName() string {
+	if d := p.date(); d != "" {
+		return shownDay(d)
+	}
+	return p.name
+}
+
+// shownTime is a moment as views show it: Dec 7, 2026, 15:52.
+func shownTime(t time.Time) string { return t.Format("Jan 2, 2006, 15:04") }
 
 // setDateFormat names the journals in format.
 func (g *graph) setDateFormat(format string) bool {
@@ -370,6 +397,7 @@ func (g *graph) reindex(p *pageState) {
 		g.tagsGen++
 	}
 	g.gen++
+	p.indexed = g.gen
 }
 
 // block finds the block with id, and its page.

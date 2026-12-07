@@ -98,8 +98,49 @@ func blockSupertagNamesWith(b *core.Block, names func(string, func(string)), vis
 	}
 }
 
+// tagLook is a tag's colour as every view draws it: its ink and the quiet
+// tint behind a pill, from the tag's own colour (the sidebar's # and a
+// pill, the All pages row and the editor all agree). The app sets it each
+// frame (bindTagLook); nil, or a tag it does not know, is the theme's tag
+// colour.
+var tagLook func(name string) (ink, fill ui.Color, ok bool)
+
+// bindTagLook makes tagLook this frame's: a tag's colour name (its page's,
+// else the one its name gives) in the theme's shade. Memoized for the frame.
+func (a *app) bindTagLook() {
+	th := a.th
+	seen := map[string][3]ui.Color{}
+	tagLook = func(name string) (ui.Color, ui.Color, bool) {
+		key := strings.ToLower(name)
+		if v, ok := seen[key]; ok {
+			return v[0], v[1], v[2].A != 0
+		}
+		col := a.tagColorName(name)
+		if col == core.NoColor { // no colour: the sidebar's quiet ink, on the quiet fill
+			seen[key] = [3]ui.Color{th.text2, th.hover, {A: 255}}
+			return th.text2, th.hover, true
+		}
+		ink := a.hueOf(col, th.text2)
+		fill := ink.Alpha(pick[float32](th.dark, 0.16, 0.12))
+		seen[key] = [3]ui.Color{ink, fill, {A: 255}}
+		return ink, fill, true
+	}
+}
+
+// tagColors is the ink and fill of the pill of tag name.
+func tagColors(name string, th *theme) (ink, fill ui.Color) {
+	if tagLook != nil {
+		if i, f, ok := tagLook(name); ok {
+			return i, f
+		}
+	}
+	return th.tag, th.tagBg
+}
+
 func supertagSpan(text string, th *theme) ui.Span {
-	return ui.Span{Text: nbsp(text), Color: th.tag, Background: th.tagBg, Radius: 5, PaddingX: 5}
+	name := strings.TrimPrefix(strings.ReplaceAll(text, "\u00a0", " "), "#")
+	ink, fill := tagColors(name, th)
+	return ui.Span{Text: nbsp(text), Color: ink, Background: fill, Radius: 5, PaddingX: 5}
 }
 
 // Materialize a newly added tag's fields in the same undo step as typing it.
@@ -200,9 +241,8 @@ func (a *app) fieldText(c *ui.Context, r row, field supertagField, fs, lh float3
 	def := a.cellDef(cell)
 	typed := def.TypeOf() == core.TypeChoice || def.TypeOf() == core.TypeDate || def.TypeOf() == core.TypeCheckbox
 	fieldRow := ui.Row(c.Key("field")).Grow(1).AlignItems(ui.Start).Gap(10)
-	over := fieldRow.Hovered()
 	fieldRow.Children(func() {
-		label := ui.Text(c.Key("label"), field.name).Font(textFace).FontSize(fs).FontWeight(wt(500)).
+		label := ui.Text(c.Key("label"), field.name).Font(uiFace).FontSize(fs).FontWeight(wt(500)).
 			Width(labelWidth).Shrink(0).LineHeight(lh / fs).SingleLine().TextColor(a.th.text2).Cursor(ui.CursorText)
 		if label.Clicked() {
 			if !a.dragged {
@@ -219,7 +259,7 @@ func (a *app) fieldText(c *ui.Context, r row, field supertagField, fs, lh float3
 		}
 		runs := restRuns(value, a.th, a.g.resolve, a.g.supertagName)
 		if strings.TrimSpace(value) == "" { // nothing at rest; the placeholder under the pointer
-			runs = []run{{span: ui.Span{Text: pick(over, "Empty", ""), Color: a.th.text3}}}
+			runs = []run{{span: ui.Span{Text: "Empty", Color: a.th.text3}}}
 		}
 		text, at, clicked := a.linkText(c, "value", occurrence(b, r.projected), runs, textFace, fs, lh/fs)
 		text.Grow(1)

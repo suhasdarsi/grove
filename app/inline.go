@@ -261,9 +261,11 @@ func linkAt(s string, i int) (target string, kind tokKind, ok bool) {
 // goes in and out of editing. An
 // input's ranges take a color and a weight only, so code is not in mono
 // and highlight has no wash while editing.
-func editRanges(s string, th *theme) []ui.TextRange {
+func editRanges(s string, th *theme, sel ...int) []ui.TextRange {
 	var out []ui.TextRange
-	for _, t := range tokenize(s) {
+	toks := tokenize(s)
+	hide := hiddenBrackets(toks, sel)
+	for k, t := range toks {
 		r := ui.TextRange{Start: t.start, End: t.end}
 		if t.style&styleBold != 0 {
 			r.Weight = 600
@@ -271,12 +273,15 @@ func editRanges(s string, th *theme) []ui.TextRange {
 		switch t.kind {
 		case tokPunct:
 			r.Color, r.Weight = th.text3, 0
+			if hide[k] {
+				r.Color = bracketFaint(th)
+			}
 		case tokPriority:
 			r.Color, r.Weight = th.text2, 0
 		case tokLink: // the colour tells a link, never the weight
 			r.Color = th.link
 		case tokTag:
-			r.Color = th.tag
+			r.Color, _ = tagColors(t.target, th)
 		case tokMarker:
 			r.Color, r.Weight = th.text2, 500
 		case tokCode, tokBlockRef, tokFence, tokFenceMark:
@@ -293,10 +298,46 @@ func editRanges(s string, th *theme) []ui.TextRange {
 	return out
 }
 
+// bracketFaint is a bracket of a link the caret is not in, in the block
+// being edited: barely there. An input's range can change only a colour
+// and a weight, not take the bracket's width away, so a bracket made
+// invisible would leave a gap that reads as a stray double space; a faint
+// one says what the room is. The link the caret is in shows its brackets
+// in text/tertiary, and at rest they are gone (restRuns).
+func bracketFaint(th *theme) ui.Color { return th.text3.Alpha(0.3) }
+
+// hiddenBrackets is the indexes of toks whose [[ and ]] are hidden in the
+// block being edited: those of each link the selection (sel is its two
+// ends, in runes; none means no selection known) does not touch, as
+// Craft shows them; all of them show while linkBrackets is on or the
+// selection is unknown.
+func hiddenBrackets(toks []tok, sel []int) map[int]bool {
+	if linkBrackets || len(sel) != 2 {
+		return nil
+	}
+	lo, hi := min(sel[0], sel[1]), max(sel[0], sel[1])
+	var out map[int]bool
+	for k, t := range toks {
+		if t.kind != tokLink || k == 0 || k+1 >= len(toks) || toks[k-1].kind != tokPunct || toks[k+1].kind != tokPunct {
+			continue
+		}
+		open, shut := toks[k-1], toks[k+1]
+		if lo <= shut.end && hi >= open.start { // the selection touches the link, its brackets included
+			continue
+		}
+		if out == nil {
+			out = map[int]bool{}
+		}
+		out[k-1], out[k+1] = true, true
+	}
+	return out
+}
+
 // linkBrackets is whether a block at rest shows its links' [[ ]]
-// (Settings › Appearance, settings.HideBrackets); useType sets it each
-// frame. The block edited always shows them: its text is the file's.
-var linkBrackets = true
+// (Settings › Appearance, settings.ShowBrackets); useType sets it each
+// frame. Off by default (Craft's way): the block edited shows the
+// brackets of the link its caret is in, whose text is the file's.
+var linkBrackets = false
 
 // run is one span of a block at rest and where it comes from: the source
 // runes [src0, src1) of the block's Markdown, and the page (or block id)
@@ -341,7 +382,7 @@ func atWeight(spans []ui.Span) []ui.Span {
 // text's around them, bold only inside ** **. A block reference shows the text of the block it names
 // (resolve), as a chip. A DOING block's text is in task/doing, a DONE one
 // struck through in text/secondary, a CANCELED one struck through in
-// canceledText.
+// text/secondary too.
 func restRuns(s string, th *theme, resolve func(id string) string, tagName ...func(string) string) []run {
 	r := []rune(s)
 	base := ui.Span{Color: th.text}
@@ -349,10 +390,7 @@ func restRuns(s string, th *theme, resolve func(id string) string, tagName ...fu
 	case "DONE":
 		base = ui.Span{Color: th.text2, Strikethrough: true}
 	case "CANCELED":
-		base = ui.Span{Color: th.canceledText, Strikethrough: true}
-		if look.calmTasks {
-			base.Color = th.text2
-		}
+		base = ui.Span{Color: th.text2, Strikethrough: true} // muted, never the error red
 	case "DOING", "NOW":
 		base = ui.Span{Color: th.doing}
 		if look.calmTasks {

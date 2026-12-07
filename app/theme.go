@@ -60,9 +60,9 @@ var (
 
 var lightTheme = &theme{
 	tagHues:      hues("#2669B7", "#107878", "#187D35", "#846304", "#9E5109", "#AA413D", "#A14074", "#7652AC"),
-	background:   ui.Hex("#D2CEC6"),
-	surface:      ui.Hex("#DAD6CD"),
-	raised:       ui.Hex("#FBF6ED"),
+	background:   ui.Hex("#F1ECE2"),
+	surface:      ui.Hex("#F9F6F0"),
+	raised:       ui.Hex("#FFFDF8"),
 	text:         ui.Hex("#27241D"),
 	text2:        ui.Hex("#56524B"),
 	text3:        ui.Hex("#6F6B63"),
@@ -77,10 +77,10 @@ var lightTheme = &theme{
 	calendarDay:  stoneAccent.Alpha(0.14),
 	hover:        ui.Hex("#27241D").Alpha(0.06),
 	sideChosen:   ui.Hex("#27241D").Alpha(0.08),
-	divider:      ui.Hex("#C1BDB5"),
-	border:       ui.Hex("#C1BDB5"),
-	codeBg:       ui.Hex("#EFEBE2"),
-	codeRim:      ui.Hex("#C1BDB5"),
+	divider:      ui.Hex("#E2D8C7"),
+	border:       ui.Hex("#E2D8C7"),
+	codeBg:       ui.Hex("#EFE8DA"),
+	codeRim:      ui.Hex("#E2D8C7"),
 	taskRim:      ui.Hex("#6F6B63"),
 	doing:        ui.Hex("#7C4500"),
 	done:         stoneAccent,
@@ -89,7 +89,7 @@ var lightTheme = &theme{
 	highlight:    ui.Hex("#FFF100").Alpha(0.35),
 	shadow:       ui.RGBA(0, 0, 0, 0.10),
 	bullet:       ui.Hex("#6F6B63"),
-	guide:        ui.Hex("#C1BDB5").Alpha(0.4),
+	guide:        ui.Hex("#E2D8C7").Alpha(0.4),
 	checkInk:     ui.RGB(255, 255, 255),
 	tagBg:        ui.Hex("#D9E5D9"),
 }
@@ -131,6 +131,16 @@ var darkTheme = &theme{
 	tagBg:        ui.Hex("#26392F"),
 }
 
+// danger is the red of an action that cannot be undone ("Delete…"), the
+// same red in every theme: Classic's error red, which keeps 4.5 on every
+// theme's surfaces.
+func (th *theme) danger() ui.Color {
+	if th.dark {
+		return ui.Hex("#EF818E")
+	}
+	return ui.Hex("#A3031D")
+}
+
 // themeFor is the chosen theme's palette for dark or light.
 func themeFor(dark bool) *theme {
 	if dark {
@@ -158,6 +168,7 @@ const (
 	faceUI face = iota
 	faceText
 	faceCode
+	faceSans // the system's proportional sans: titles and cards, whatever Settings chooses
 )
 
 // typeSet is a theme's type scale.
@@ -167,7 +178,7 @@ type typeSet struct {
 
 // classicType is DESIGN.md 0.12's scale.
 var classicType = typeSet{
-	title:   textStyle{24, 32, 700, -0.01, faceText}, // a page's title and a journal day's heading, everywhere
+	title:   textStyle{26, 34, 600, -0.01, faceSans}, // a page's title and a journal day's heading, everywhere
 	h1:      textStyle{18, 26, 700, -0.01, faceText}, // # and the zoomed block's title
 	h2:      textStyle{15, 24, 700, 0, faceText},     // ##
 	h3:      textStyle{15, 24, 600, 0, faceText},     // ### and deeper, in text/secondary
@@ -181,16 +192,16 @@ var classicType = typeSet{
 // Ink a big heavy one; Reading a book's measure, 17 on 29.
 var (
 	moonType = classicType.with(func(t *typeSet) {
-		t.title = textStyle{28, 36, 600, -0.02, faceText}
+		t.title = textStyle{26, 34, 600, -0.01, faceSans}
 		t.h1 = textStyle{18, 26, 600, -0.01, faceText}
 	})
 	inkType = classicType.with(func(t *typeSet) {
-		t.title = textStyle{36, 44, 800, -0.03, faceText}
+		t.title = textStyle{36, 44, 800, -0.03, faceSans}
 		t.h1 = textStyle{20, 28, 700, -0.02, faceText}
 		t.h2 = textStyle{15, 24, 800, 0, faceText}
 	})
 	readingType = classicType.with(func(t *typeSet) {
-		t.title = textStyle{32, 40, 600, -0.01, faceText}
+		t.title = textStyle{32, 40, 600, -0.01, faceSans}
 		t.h1 = textStyle{22, 30, 600, 0, faceText}
 		t.h2 = textStyle{19, 28, 600, 0, faceText}
 		t.h3 = textStyle{17, 28, 600, 0, faceText}

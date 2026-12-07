@@ -75,15 +75,15 @@ func TestCardFieldsLeaveOutWhatDoesNotFitWhole(t *testing.T) {
 		if strings.Contains(all, "yyyy") || strings.Contains(all, "zzzz") || strings.Contains(all, "Done") {
 			t.Fatalf("%s: a cut value or an unticked box shows: %q", c.card, texts)
 		}
-		if !strings.Contains(all, plural(c.more, "more field")) {
-			t.Fatalf("%s: not counted: %q", c.card, texts)
+		if strings.Contains(all, "more field") {
+			t.Fatalf("%s: a count shows: %q", c.card, texts)
 		}
 		_ = card
 	}
 }
 
-// Every card is the same size, short or long, and the cards of a row
-// line up, at two widths.
+// The cards of a row are the same size, short or long, and line up, at
+// two widths: a row is as tall as its tallest card, no taller.
 func TestEveryCardIsTheSameSize(t *testing.T) {
 	for _, w := range []int{1300, 760} {
 		h := cardsHarness(t, w)
@@ -93,7 +93,7 @@ func TestEveryCardIsTheSameSize(t *testing.T) {
 			cards = append(cards, r)
 		}
 		for _, r := range cards[1:] {
-			if r.W != cards[0].W || r.H != cards[0].H {
+			if r.W != cards[0].W || r.Y == cards[0].Y && r.H != cards[0].H {
 				t.Fatalf("width %d: cards %v", w, cards)
 			}
 		}
@@ -101,8 +101,8 @@ func TestEveryCardIsTheSameSize(t *testing.T) {
 		for _, r := range cards {
 			rows[r.Y]++
 		}
-		if len(rows) > len(cards) || cards[0].H != cardH() {
-			t.Fatalf("width %d: cards %v, want %v tall", w, cards, cardH())
+		if len(rows) > len(cards) || cards[0].H < 2*cardPad+cardTitleSt().line+cardFootH() {
+			t.Fatalf("width %d: cards %v, shorter than a title and a foot", w, cards)
 		}
 		if w == 1300 && cards[0].Y != cards[1].Y {
 			t.Fatalf("a row does not line up: %v", cards)

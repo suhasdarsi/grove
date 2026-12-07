@@ -1,6 +1,7 @@
 package main
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -31,46 +32,67 @@ var cardRule = false
 
 const (
 	cardMinW     = 220 // a card is never narrower; the columns share what is left
-	cardGap      = 12
-	cardPad      = 16
+	cardGap      = 16
+	cardPad      = 20
+	cardRadius   = 12
 	cardTitleGap = 8  // between the title and the preview
-	cardFootGap  = 12 // at least, above the foot
+	cardFootGap  = 14 // at least, above the foot
 	cardFieldGap = 8
 	cardHeadH    = 40
-	cardsPadX    = 2  // the grid's inset: card rims stay inside the clip
-	cardsBarW    = 10 // room at the right for the scroll bar
-	cardTitleN   = 2
-	cardPreviewN = 5   // preview lines a card shows
+	cardsPadX    = 2 // the grid's inset: card rims stay inside the clip
+	cardsBarW    = 2 // the grid's inset at the right: as at the left; the scroll bar overlays and fades
+	cardTitleN   = 3
+	cardEndPad   = 48  // below the last row
+	cardFootMax  = 4   // the foot's parts: status, date, two more
+	cardPreviewN = 4   // preview lines a card shows
 	cardBlocksN  = 8   // blocks read for them: more than five lines' worth
 	cardTextMax  = 600 // bytes of a block read: more than five lines hold
 	cardIndent   = 12  // a child's one small step in
 )
 
-// The card's type: the title at the body size, 600; the preview a step
-// smaller than the body, on a comfortable line; the foot in the UI size.
-func cardTitleSt() textStyle { return tsBody.w(600) }
+// The card's type, in the system sans: the title a step above the body,
+// 600; the preview a step below it, regular, in text/secondary; the foot
+// smaller still, in text/tertiary.
+func cardTitleSt() textStyle {
+	st := tsBody
+	st.size = tsBody.size + 1
+	st.line = float32(int(st.size*1.4 + 0.5))
+	st.weight, st.face, st.track = 600, faceSans, 0
+	return st
+}
 
 func cardTextSt() textStyle {
 	st := tsBody
 	st.size = tsBody.size - 2
 	st.line = float32(int(st.size*1.5 + 0.5))
-	st.weight = 400
+	st.weight, st.face, st.track = 400, faceSans, 0
 	return st
 }
 
-func cardFootSt() textStyle { return tsUI }
+func cardFootSt() textStyle {
+	st := tsUI
+	st.size = tsBody.size - 3
+	st.line = float32(int(st.size*1.4 + 0.5))
+	st.weight, st.face, st.track = 400, faceSans, 0
+	return st
+}
 
-// cardFootH is the foot's height: a chip's line.
-func cardFootH() float32 { return cardFootSt().line + 2 }
+// cardFootH is the foot's height: a pill's line.
+func cardFootH() float32 { return cardFootSt().line + 4 }
 
-// cardH is every card's height: two title lines, five preview lines and
-// the foot, in the type scale drawn, and the rim.
-func cardH() float32 {
-	h := 2 + 2*cardPad + cardTitleN*cardTitleSt().line + cardTitleGap + cardPreviewN*cardTextSt().line + cardFootGap + cardFootH()
-	if cardRule {
-		h += 1 + cardTitleGap
+// cardFill is a card's fill: the note's surface a little lifted toward
+// the text colour (more under the pointer), in light and dark alike.
+func (a *app) cardFill(hover bool) ui.Color {
+	th := a.th
+	if !th.dark { // light: a lighter card than the note, so it reads against it
+		return th.surface.Mix(th.raised, pick[float32](hover, 0.95, 0.7))
 	}
-	return h
+	return th.surface.Mix(th.text, pick[float32](hover, 0.085, 0.045))
+}
+
+// cardRim is a card's rim: faint in dark, firmer in light.
+func (a *app) cardRim() ui.Color {
+	return a.th.divider.Alpha(pick[float32](a.th.dark, 0.35, 0.8))
 }
 
 // cardLine is one line of the grid: group k's heading (n == 0), or the
@@ -166,7 +188,7 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 				ui.Column(c.Key(a.id(e.b))).Grow(1).Basis(0).MinWidth(0).Children(func() { a.noteCard(c, tag, e, fields, cardW, opening) })
 			}
 		})
-	}).Grow(1).MinHeight(0).Gap(cardGap).KeepScrollbars(true)
+	}).Grow(1).MinHeight(0).Gap(cardGap).Padding(0, 0, cardEndPad, 0)
 	if a.cardsW = list.Bounds().W; cardCols(a.cardsW-2*cardsPadX-cardsBarW) != cols {
 		c.Invalidate() // the pane changed width: reflow
 	} else if target >= 0 {
@@ -185,31 +207,46 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supertagField, inner float32, opening sharedLine) {
 	th := a.th
 	title := a.cardTitle(tag, e)
-	r := ui.Column(c.Key("card")).Grow(1).Height(cardH()).Padding(cardPad).Radius(8).Border(1, th.divider).
-		Background(th.surface).Clip().Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Open " + title)
-	if r.Hovered() { // a slightly stronger rim, nothing else
-		r.BorderColor(th.divider.Mix(th.text3, 0.45))
+	shownTitle := curly(title)
+	if ic := a.cardIcon(e); ic != "" && title != "" {
+		shownTitle = ic + " " + shownTitle
+	}
+	r := ui.Column(c.Key("card")).Grow(1).Padding(cardPad).Radius(cardRadius).Border(1, a.cardRim()).
+		Background(a.cardFill(false)).Clip().Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Open " + title)
+	if r.Hovered() { // a stronger fill and a visible rim
+		r.Background(a.cardFill(true)).BorderColor(th.divider.Mix(th.text3, 0.45))
 	}
 	r.Children(func() {
 		tst := cardTitleSt()
+		titleW := inner
 		ui.Row(c.Key("head")).Gap(6).AlignItems(ui.Start).Shrink(0).Children(func() {
 			if !e.b.Pre {
+				if marker(e.b.Content) != "" {
+					titleW -= taskBox + 4 + 6
+				}
 				if m := marker(e.b.Content); m != "" { // drawn, not a control: cards are read-only
 					lh := tst.line
 					ui.Box(c.Key("task")).Size(taskBox+4, lh).Shrink(0).Label(m).
 						Draw(func(p *ui.Painter, rc ui.Rect) { drawTaskBox(p, rc, lh, m, th) })
 				}
 			}
-			tst.on(ui.Text(c.Key("title"), pick(title == "", "Untitled", title))).TextColor(pick(title == "", th.text3, th.text)).
+			if title != "" {
+				shownTitle = a.cutWords(c, shownTitle, tst, titleW, cardTitleN, false)
+			}
+			tst.on(ui.Text(c.Key("title"), pick(title == "", "Untitled", shownTitle))).TextColor(pick(title == "", th.text3, th.text)).
 				MaxLines(cardTitleN).Grow(1).Shrink(1).MinWidth(0)
 		})
 		if cardRule {
 			ui.Box(c.Key("rule")).Height(1).Shrink(0).Margin(cardTitleGap, 0, 0, 0).Background(th.divider)
 		}
 		ui.Column(c.Key("preview")).Grow(1).Shrink(1).MinHeight(0).Clip().Padding(cardTitleGap, 0, 0, 0).Children(func() {
-			a.cardPreviewText(c, a.shownPreview(tag, e, opening), inner)
+			if blocks := a.shownPreview(tag, e, opening); len(blocks) > 0 {
+				a.cardPreviewText(c, blocks, inner)
+			} else {
+				cardTextSt().on(ui.Text(c.Key("none"), "No description")).TextColor(pick(th.dark, ui.Hex("#6B7080"), ui.Hex("#A8A397"))).SingleLine()
+			}
 		})
-		ui.Row(c.Key("foot")).Height(cardFootH()).Shrink(0).Margin(cardFootGap, 0, 0, 0).Gap(cardFieldGap).AlignItems(ui.Center).MinWidth(0).Children(func() {
+		ui.Column(c.Key("foot")).MinHeight(cardFootH()).Shrink(0).Margin(cardFootGap, 0, 0, 0).Gap(8).MinWidth(0).Children(func() {
 			a.cardFoot(c, tag, e, fields, inner)
 		})
 	})
@@ -262,12 +299,13 @@ func (a *app) cardPreviewText(c *ui.Context, blocks []previewBlock, w float32) {
 		case b.depth > 0:
 			markW = 6 + 6
 		}
-		text := b.text
-		n := a.linesOf(c, text, st, w-lead-markW)
+		text := curly(b.text)
+		bw := w - lead - markW
+		n := a.linesOf(c, text, st, bw)
 		more := i < len(blocks)-1
 		shown := min(n, left)
-		if more && n >= left { // the last that shows, with more after it: one ellipsis, at its end
-			text = strings.TrimRight(text, ".,;:… ") + "…"
+		if n >= left && (more || n > left) { // the last that shows, cut: one ellipsis, after a whole word
+			text = a.cutWords(c, text, st, bw, shown, true)
 		}
 		left -= shown
 		ui.Row(c.Key("block "+itoa(i))).Gap(6).AlignItems(ui.Start).Padding(0, 0, 0, lead).MinWidth(0).Shrink(0).Children(func() {
@@ -350,11 +388,17 @@ func (a *app) cardPreviewBlocks(tag string, e taggedBlock) []previewBlock {
 // previewBlocks reads a result's first limit preview blocks (cardPreviewBlocks).
 func (a *app) previewBlocks(tag string, e taggedBlock, limit int) []previewBlock {
 	var out []previewBlock
+	soft := "" // the first line with only its file and publishing notes gone: all that is left of a bare page
 	add := func(l previewBlock, lines string) {
 		if len(out) >= limit {
 			return
 		}
-		l.text = a.readable(lines, cardTextMax, "") // cleaned, then cut: never half a link
+		lines = previewMarkup(lines)
+		plain := a.readable(lines, cardTextMax, "")
+		if soft == "" {
+			soft = softMeta(plain)
+		}
+		l.text = withoutMeta(plain) // cleaned, then cut: never half a link
 		if l.text == "" && l.mark == "" {
 			return
 		}
@@ -363,9 +407,9 @@ func (a *app) previewBlocks(tag string, e taggedBlock, limit int) []previewBlock
 			first, rest, _ := strings.Cut(lines, "\n")
 			level, _, _ := headingAt(first)
 			l.leadHead = l.leadHead || l.head || level > 0
-			l.lead = a.readable(first, cardTextMax, "")
+			l.lead = withoutMeta(a.readable(previewMarkup(first), cardTextMax, ""))
 			if strings.TrimSpace(rest) != "" {
-				l.rest = a.readable(rest, cardTextMax, "")
+				l.rest = withoutMeta(a.readable(previewMarkup(rest), cardTextMax, ""))
 			}
 		}
 		out = append(out, l)
@@ -387,6 +431,13 @@ func (a *app) previewBlocks(tag string, e taggedBlock, limit int) []previewBlock
 	}
 	var blocks []*core.Block
 	if e.b.Pre {
+		// A description says what the note is: it is the preview, when
+		// the page has one; else its first real paragraph (below).
+		if desc, ok := core.PreField(e.p.doc.Pre(), "description", a.tagDefs); ok && strings.TrimSpace(desc) != "" {
+			if add(previewBlock{}, desc); len(out) > 0 {
+				return out
+			}
+		}
 		// The page's own prose before its first bullet comes first: what
 		// follows its header (tag line, fields) and properties.
 		if pre := e.p.doc.Pre(); pre != nil {
@@ -443,6 +494,9 @@ func (a *app) previewBlocks(tag string, e taggedBlock, limit int) []previewBlock
 		}
 	}
 	walk(blocks, 0)
+	if len(out) == 0 && soft != "" {
+		out = append(out, previewBlock{text: soft, lead: soft})
+	}
 	return out
 }
 
@@ -718,6 +772,7 @@ func (a *app) cardPreview(tag string, e taggedBlock) string {
 type cardFieldParts struct {
 	name, value, label string
 	kind               byte // 'c' choice, 'd' date, 'x' ticked checkbox, 0 a name and value
+	status             bool // a choice that is the note's state (Status, Draft or Published): a pill with a colour of its own
 }
 
 func (a *app) cardFieldParts(tag string, e taggedBlock, name string) (cardFieldParts, bool) {
@@ -729,12 +784,12 @@ func (a *app) cardFieldParts(tag string, e taggedBlock, name string) (cardFieldP
 	fit, fits := def.Fit(value, a.g.dateFmt)
 	switch {
 	case fits && def.TypeOf() == core.TypeChoice:
-		return cardFieldParts{name: name, value: fit, label: name + ": " + fit, kind: 'c'}, true
+		return cardFieldParts{name: name, value: fit, label: name + ": " + fit, kind: 'c', status: strings.EqualFold(name, "status")}, true
 	case fits && def.TypeOf() == core.TypeCheckbox: // owner's rule: ticked shows a tick and the label; unticked shows nothing and is not counted in +N
 		return cardFieldParts{name: name, value: fit, label: name + ": " + fit, kind: 'x'}, fit == core.CheckboxYes
 	case def.TypeOf() == core.TypeDate:
 		if day, ok := core.DateOf(value, a.g.dateFmt); ok {
-			shown := a.g.dayName(day)
+			shown := shownDay(day)
 			return cardFieldParts{name: name, value: shown, label: name + ": " + shown, kind: 'd'}, true
 		}
 	}
@@ -742,44 +797,83 @@ func (a *app) cardFieldParts(tag string, e taggedBlock, name string) (cardFieldP
 	return cardFieldParts{name: name, value: shown, label: name + ": " + shown}, true
 }
 
-// footOrder is where a field goes on the foot: choices, then dates, then
-// ticked boxes, then the rest.
+// footOrder is where a field goes on the foot: the status, then dates, then
+// other choices, ticked boxes, then the rest.
 func footOrder(f cardFieldParts) int {
-	switch f.kind {
-	case 'c':
+	switch {
+	case f.kind == 'c' && f.status:
 		return 0
-	case 'd':
+	case f.kind == 'd':
 		return 1
-	case 'x':
+	case f.kind == 'c':
 		return 2
+	case f.kind == 'x':
+		return 3
 	}
-	return 3
+	return 4
 }
 
 // cardFoot is the card's one line of state: its fields in footOrder as
-// many as fit whole in w, "+N" for the rest, then the page for a block,
-// at the right, if it fits whole. Nothing is cut.
+// many as fit whole in w (the status as a pill first, then the date), the
+// count of the rest quietly at the right, then the page for a block, if
+// it fits whole. Nothing is cut.
 func (a *app) cardFoot(c *ui.Context, tag string, e taggedBlock, fields []supertagField, w float32) {
 	th := a.th
 	st := cardFootSt()
-	parts := a.cardParts(tag, e, fields)
-	shown := a.footFit(c, parts, w)
-	x := float32(0)
-	for _, k := range shown {
-		x += pick[float32](x > 0, cardFieldGap, 0) + a.fieldW(c, parts[k])
-		a.cardField(c, parts[k])
+	top, more := footParts(a.cardParts(tag, e, fields), func(f cardFieldParts) bool { return a.fieldW(c, f) <= w })
+	row := func(key string, parts []cardFieldParts, last func()) {
+		if len(parts) == 0 && last == nil {
+			return
+		}
+		ui.Row(c.Key(key)).Wrap().Gap(cardFieldGap).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			for _, f := range parts {
+				a.cardField(c, f)
+			}
+			if last != nil {
+				last()
+			}
+		})
 	}
-	if more := len(parts) - len(shown); more > 0 { // the rest, counted: open the note for them
-		x += pick[float32](x > 0, cardFieldGap, 0) + a.textW(c, "+"+itoa(more), st)
-		st.on(ui.Text(c.Key("more fields"), "+"+itoa(more))).TextColor(th.text3).SingleLine().Shrink(0).
-			Label(plural(more, "more field"))
+	var page func()
+	same := false // a journal page is named by its date, which row 1 already shows
+	for _, f := range top {
+		same = same || f.kind == 'd' && (f.label == e.p.name || f.value == e.p.name)
 	}
-	ui.Box(c.Key("foot gap")).Grow(1).MinWidth(0)
-	if !e.b.Pre { // a block: the page it is on, whole or not at all
-		if pw := a.textW(c, e.p.name, st); x+pick[float32](x > 0, 2*cardFieldGap, 0)+pw <= w {
-			st.on(ui.Text(c.Key("page"), e.p.name)).TextColor(th.text3).SingleLine().Shrink(0)
+	if !e.b.Pre && !same { // a block: the page it is on, whole or not at all
+		x := float32(0)
+		for _, f := range more {
+			x += pick[float32](x > 0, cardFieldGap, 0) + a.fieldW(c, f)
+		}
+		if pw := a.textW(c, e.p.name, st); x+pick[float32](x > 0, cardFieldGap, 0)+pw <= w {
+			page = func() { st.on(ui.Text(c.Key("page"), e.p.name)).TextColor(th.text3).SingleLine().Shrink(0) }
 		}
 	}
+	row("foot state", top, nil)
+	row("foot more", more, page)
+}
+
+// footParts are the parts a card's foot shows, the same layout for every
+// card: row 1 the status, then a date; row 2 at most two more (a field's
+// chip or value) in footOrder. Nothing is counted behind a "+N".
+func footParts(parts []cardFieldParts, fits func(cardFieldParts) bool) (top, more []cardFieldParts) {
+	status, date := false, false
+	for _, f := range parts {
+		if !fits(f) { // a value is never cut: one wider than the card is left out
+			continue
+		}
+		switch {
+		case f.kind == 'c' && f.status && !status:
+			status = true
+			top = append(top, f)
+		case f.kind == 'd' && !date:
+			date = true
+			top = append(top, f)
+		case f.kind == 'd': // one date only
+		case len(more) < 2:
+			more = append(more, f)
+		}
+	}
+	return top, more
 }
 
 // footFit picks the fields shown on the foot: in order, each that fits
@@ -817,8 +911,7 @@ func (a *app) cardField(c *ui.Context, f cardFieldParts) {
 	k := c.Key("field " + f.name)
 	switch f.kind {
 	case 'c':
-		st.w(500).on(ui.Text(k, f.value)).TextColor(th.text2).Background(th.hover).Radius(5).Padding(1, 6).SingleLine().Shrink(0).
-			Label(f.label)
+		a.statePill(k, st, f.value, f.status).Label(f.label)
 	case 'd':
 		st.on(ui.Text(k, f.value)).TextColor(th.text3).SingleLine().Shrink(0).Label(f.label)
 	case 'x':
@@ -834,12 +927,61 @@ func (a *app) cardField(c *ui.Context, f cardFieldParts) {
 	}
 }
 
+// controlSt is the type of a toolbar control: the caption, in the UI sans
+// for card collections.
+func controlSt(sans bool) textStyle {
+	st := tsCaption
+	if sans {
+		st.face, st.track = faceSans, 0
+	}
+	return st
+}
+
+// cardsHeading is the tag's name and its count at the left of the cards'
+// toolbar ("Blog Post · 13", "3 of 13" while filtered), in the cards' sans.
+func (a *app) cardsHeading(c *ui.Context, name string, shown, total int) {
+	th := a.th
+	count := itoa(total)
+	if shown != total {
+		count = itoa(shown) + " of " + count
+	}
+	ui.Row(c.Key("cards heading")).Gap(8).AlignItems(ui.Baseline).Shrink(1).MinWidth(0).Margin(0, 6, 0, 0).Label(name + ", " + count).Children(func() {
+		cardTitleSt().on(ui.Text(c, name)).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
+		cardFootSt().w(400).on(ui.Text(c, "· "+count)).TextColor(th.text3).SingleLine().Shrink(0)
+	})
+}
+
+// statePill is a choice's value as a pill, on a card's foot and in a
+// table's cell alike: amber for a Draft status, the accent's tint for
+// another status, the quiet fill for any other choice.
+func (a *app) statePill(k *ui.Context, st textStyle, value string, status bool) ui.Element {
+	th := a.th
+	fill, ink := th.hover, th.text2
+	switch {
+	case status && strings.EqualFold(value, "draft"): // not out yet: amber
+		if th.dark {
+			fill, ink = ui.Hex("#E5B95C").Alpha(0.14), ui.Hex("#E5B95C")
+		} else {
+			fill, ink = ui.Hex("#F6EBD3"), ui.Hex("#8A5A12")
+		}
+	case status: // out: the accent's tint
+		fill, ink = th.accent.Alpha(0.16), th.accentText
+	}
+	return st.w(500).on(ui.Text(k, value)).TextColor(ink).Background(fill).Radius(cardPillRadius).Padding(2, cardPillPad).SingleLine().Shrink(0)
+}
+
+// cardPillRadius and cardPillPad are a state pill's corner and side padding.
+const (
+	cardPillRadius = 9
+	cardPillPad    = 8
+)
+
 // fieldW is the width a field takes on the foot, as cardField draws it.
 func (a *app) fieldW(c *ui.Context, f cardFieldParts) float32 {
 	st := cardFootSt()
 	switch f.kind {
 	case 'c':
-		return a.textW(c, f.value, st.w(500)) + 12
+		return a.textW(c, f.value, st.w(500)) + 2*cardPillPad
 	case 'd':
 		return a.textW(c, f.value, st)
 	case 'x':
@@ -922,7 +1064,7 @@ func (a *app) toolButton(c *ui.Context, key, iconName, tip, label string, on boo
 // tagFilterControl is the filter of a tag's results: a button that opens
 // a field; what is typed keeps the results whose title or preview holds
 // it. Esc clears and closes it.
-func (a *app) tagFilterControl(c *ui.Context, tag string) {
+func (a *app) tagFilterControl(c *ui.Context, tag string, sans bool) {
 	th := a.th
 	if a.tagFilterFor != strings.ToLower(tag) {
 		a.tagFilterFor, a.tagFilter, a.tagFilterOn = strings.ToLower(tag), "", false
@@ -939,7 +1081,7 @@ func (a *app) tagFilterControl(c *ui.Context, tag string) {
 		Radius(6).Background(th.hover).Children(func() {
 		iconEl(c, "search", th.text2)
 		ui.TextInputBase(c.Key("filter"), &a.tagFilter).Bind(&a.tagFilterRef).Label("Filter #" + tag).Grow(1).MinWidth(0).
-			Font(uiFace).FontSize(tsUI.size).LineHeight(tsUI.lh()).TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).
+			Font(pick(sans, faceName(faceSans), uiFace)).FontSize(tsUI.size).LineHeight(tsUI.lh()).TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).
 			Placeholder("Filter").PlaceholderColor(th.text3).
 			OnTextKey(func(k ui.TextKey) bool {
 				a.tagFilter = k.Text()
@@ -1000,7 +1142,7 @@ func (a *app) sortControl(c *ui.Context, fields []string, v tableView, set func(
 		b.Background(th.hover)
 	}
 	b.Children(func() {
-		tsCaption.on(ui.Text(c, label)).TextColor(pick(v.Sort == "", th.text2, th.text)).SingleLine().
+		controlSt(true).on(ui.Text(c, label)).TextColor(pick(v.Sort == "", th.text2, th.text)).SingleLine().
 			MaxWidth(controlLabelW).Shrink(1).MinWidth(0) // a long field name ends in an ellipsis
 		iconEl(c, "chevron-down", th.text3)
 	})
@@ -1092,4 +1234,34 @@ func proseText(s string) string {
 		lines[i] = t
 	}
 	return strings.Join(lines, "\n")
+}
+
+var (
+	aliasLink  = regexp.MustCompile(`\[\[[^\]|]*\|([^\]]+)\]\]`) // [[page|words]]: the words
+	footnoteAt = regexp.MustCompile(`\[\^[^\]\s]+\]`)            // [^1]
+	// What a note says about itself, not about its subject: "Part of
+	// [project]." and "File: path.md" at its start.
+	metaStart = regexp.MustCompile(`^\s*(?:Part of [^.]*\.\s*)?(?:File:\s*\S+\.[A-Za-z]{1,5}\.?\s*)?`)
+)
+
+// previewMarkup is a note's text without the Markdown a card does not
+// read: a link's alias keeps its words, a footnote mark goes.
+func previewMarkup(s string) string {
+	s = aliasLink.ReplaceAllString(s, "$1")
+	return footnoteAt.ReplaceAllString(s, "")
+}
+
+// withoutMeta is a block's text (already plain) without its housekeeping:
+// the project and file it opens with, and a "Draft:" note, which runs to
+// the end of the block. What is left may be nothing.
+func withoutMeta(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.Index(s, "Draft: "); i == 0 || i > 0 && strings.HasSuffix(strings.TrimRight(s[:i], " "), ".") {
+		s = s[:i]
+	}
+	s = metaStart.ReplaceAllString(s, "")
+	if strings.HasPrefix(s, "File:") || strings.HasPrefix(s, "Draft:") {
+		return ""
+	}
+	return strings.TrimSpace(s)
 }

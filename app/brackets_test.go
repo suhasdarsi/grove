@@ -12,7 +12,7 @@ import (
 )
 
 // Settings › Appearance › Show link brackets is kept in the settings file
-// only while off; on, the file is as it was.
+// only while on; off (the default), the file is as it was.
 func TestTheLinkBracketsSettingRoundTrips(t *testing.T) {
 	h := openPage(t, "- x\n")
 	h.a.settingsFile = filepath.Join(t.TempDir(), "settings.json")
@@ -21,18 +21,18 @@ func TestTheLinkBracketsSettingRoundTrips(t *testing.T) {
 	h.scrollTo("Show link brackets")
 	h.click("Show link brackets")
 	h.tt.Frame()
-	if s := readSettings(h.a.settingsFile); !s.HideBrackets {
+	if s := readSettings(h.a.settingsFile); !s.ShowBrackets {
 		t.Fatalf("not kept: %+v", s)
 	}
 	data, _ := os.ReadFile(h.a.settingsFile)
-	if !strings.Contains(string(data), `"hideLinkBrackets": true`) {
+	if !strings.Contains(string(data), `"showLinkBrackets": true`) {
 		t.Fatalf("file: %s", data)
 	}
 	h.click("Show link brackets")
 	h.tt.Frame()
 	data, _ = os.ReadFile(h.a.settingsFile)
-	if readSettings(h.a.settingsFile).HideBrackets || strings.Contains(string(data), "hideLinkBrackets") {
-		t.Fatalf("back on, the file still says: %s", data)
+	if readSettings(h.a.settingsFile).ShowBrackets || strings.Contains(string(data), "showLinkBrackets") {
+		t.Fatalf("back off, the file still says: %s", data)
 	}
 }
 
@@ -44,8 +44,11 @@ func TestHiddenLinkBrackets(t *testing.T) {
 	const raw = "see [[Soil notes]] then more and #[[two words]]"
 	h := openPage(t, "- "+raw+"\n")
 	h.tt.Frame()
+	h.shown("see Soil notes then more and #two\u00a0words") // hidden by default
+	h.a.prefs.ShowBrackets = true
+	h.tt.Frame()
 	h.shown("see [[Soil notes]] then more and #two\u00a0words")
-	h.a.prefs.HideBrackets = true
+	h.a.prefs.ShowBrackets = false
 	h.tt.Frame()
 	const drawn = "see Soil notes then more and #two\u00a0words"
 	h.shown(drawn)
@@ -100,7 +103,6 @@ func TestHiddenLinkBrackets(t *testing.T) {
 // beside the note.
 func TestHiddenBracketLinksOpenWithModifiers(t *testing.T) {
 	h := paneGraph(t)
-	h.a.prefs.HideBrackets = true
 	h.tt.Frame()
 	src := "see [[Other]] and ((6566b2a0-0000-4000-8000-000000000001))"
 	h.clickPart(ui.Shift, src, "Other")
@@ -111,4 +113,74 @@ func TestHiddenBracketLinksOpenWithModifiers(t *testing.T) {
 	}
 	h.clickPart(ui.Cmd, src, "Other")
 	h.showing("Other")
+}
+
+// At rest a block shows a link as its name. Editing shows the [[ ]] only
+// of the link the caret or selection touches; the others keep their
+// width but are drawn faint, and the text is the file's throughout.
+func TestEditRangesHideBracketsOfLinksTheCaretIsNotIn(t *testing.T) {
+	useType(settings{})
+	tagLook = nil
+	th := lightTheme
+	const s = "a [[One]] b [[Two]] c"
+	gone := func(sel ...int) (hidden []string) {
+		r := []rune(s)
+		for _, rg := range editRanges(s, th, sel...) {
+			if rg.Color == bracketFaint(th) {
+				hidden = append(hidden, string(r[rg.Start:rg.End]))
+			}
+		}
+		return
+	}
+	if got := gone(0, 0); len(got) != 4 { // the caret outside both
+		t.Fatalf("caret outside: hidden %q", got)
+	}
+	// Caret inside One, at either bracket: only Two's brackets stay hidden.
+	for _, at := range []int{2, 4, 7, 9} {
+		if got := gone(at, at); len(got) != 2 {
+			t.Fatalf("caret at %d: hidden %q", at, got)
+		}
+	}
+	// A selection from One over Two: nothing hidden.
+	if got := gone(5, 15); len(got) != 0 {
+		t.Fatalf("selection across both links: hidden %q", got)
+	}
+	// The same with the setting on: never hidden.
+	useType(settings{ShowBrackets: true})
+	t.Cleanup(func() { useType(settings{}) })
+	if got := gone(0, 0); len(got) != 0 {
+		t.Fatalf("brackets shown: hidden %q", got)
+	}
+}
+
+// The journal, a page, search results and a link's references all draw
+// links without brackets at rest; the file keeps them.
+func TestLinksShowWithoutBracketsEverywhere(t *testing.T) {
+	h := open(t, "journals/2026_12_01.md", map[string]string{
+		"pages/Garden.md":        "- plant [[Beans]] today\n",
+		"pages/Beans.md":         "- beans page\n",
+		"journals/2026_12_01.md": "- sow [[Beans]] early\n",
+	})
+	h.tt.Frame()
+	h.shown("sow Beans early")
+	h.notShown("sow [[Beans]] early")
+	h.a.navigate(place{p: h.a.g.find("Garden")})
+	h.tt.Frame()
+	h.shown("plant Beans today")
+	h.notShown("plant [[Beans]] today")
+	h.a.navigate(place{p: h.a.g.find("Beans")})
+	h.tt.Frame()
+	h.notShown("[[Beans]]")
+	h.shown("plant Beans today") // the reference's excerpt
+	h.key(ui.Cmd, ui.KeyK)
+	h.tt.Frame()
+	h.tt.Type("plant")
+	h.tt.Frame()
+	h.shown("plant Beans today")
+	h.notShown("plant [[Beans]] today")
+	h.key(0, ui.KeyEscape)
+	h.wantFile("- beans page\n")
+	if got := h.fileOf("pages/Garden.md"); got != "- plant [[Beans]] today\n" {
+		t.Fatalf("file changed: %q", got)
+	}
 }
