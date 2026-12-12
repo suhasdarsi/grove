@@ -308,9 +308,10 @@ type app struct {
 	paneCloseAll             bool
 	paneList                 ui.ListState
 
-	anims  map[*core.Block]rowAnim // the rows opening or closing
-	toggle *toggle                 // a block to open or close next frame
-	now    time.Time               // this frame's
+	anims         map[*core.Block]rowAnim // the rows opening or closing
+	toggle        *toggle                 // a block to open or close next frame
+	instantMotion bool                    // skip custom fold animation when motion is disabled
+	now           time.Time               // this frame's
 
 	// A property being edited: which (-1 none), its key (shown, not
 	// edited), its value's text, and, as for the title, whether it had

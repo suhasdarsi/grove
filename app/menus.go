@@ -23,7 +23,7 @@ func (a *app) pickerMenu(c *ui.Context, button ui.Element, build func(*ui.Menu))
 			_, right, _, left := c.SafeArea()
 			limit := min(400, width-left-right-16)
 			minWidth := min(limit, max(192, min(320, button.Bounds().W)))
-			typed(panel).MinWidth(minWidth).MaxWidth(limit).Padding(5).Radius(11).
+			typed(panel).Transition(menuMotion).MinWidth(minWidth).MaxWidth(limit).Padding(5).Radius(11).
 				Background(th.raised).Border(0.5, th.border).NoShadow().Shadow(0, 6, 20, 0, th.shadow)
 		},
 		Item: func(item ui.Element) {

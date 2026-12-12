@@ -245,7 +245,7 @@ func (a *app) publishPage(c *ui.Context) {
 		}
 		for _, page := range matched[p.offset:end] {
 			selected := p.site.Selection[page.rel]
-			row := ui.Row(c.Key(page.rel)).Height(pick[float32](a.phone, 44, 36)).AlignItems(ui.Center).Gap(9).PaddingX(10).Radius(6).
+			row := ui.Row(c.Key(page.rel)).Transition(hoverMotion).Height(pick[float32](a.phone, 44, 36)).AlignItems(ui.Center).Gap(9).PaddingX(10).Radius(6).
 				Cursor(ui.CursorPointer).Role(ui.RoleCheckBox).Checked(selected).Focusable().Label("Include " + page.shownName())
 			if row.Hovered() || row.Focused() {
 				row.Background(th.hover)
@@ -339,7 +339,7 @@ func (a *app) publishReview(c *ui.Context) {
 		}
 	}
 	slices.Sort(removed)
-	ui.Column(c.Key("summary")).Gap(5).Padding(12).Radius(9).Background(th.raised).Children(func() {
+	ui.Column(c.Key("summary")).Transition(surfaceMotion).Gap(5).Padding(12).Radius(9).Background(th.raised).Children(func() {
 		tsCaption.on(ui.Text(c, plural(len(s.notes), "public note"))).TextColor(th.text2)
 		for _, n := range s.notes {
 			listText().on(ui.Text(c, n.Title)).TextColor(th.text)

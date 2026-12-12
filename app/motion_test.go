@@ -175,3 +175,55 @@ func TestTypingIsNotAnimated(t *testing.T) {
 		t.Fatalf("ink %d then %d: typing animated", now, later)
 	}
 }
+
+func TestMotionOffSettlesFoldingImmediately(t *testing.T) {
+	h := openPage(t, "- parent\n\t- child\n")
+	h.a.prefs.NoMotion = true
+	h.tt.Frame()
+	h.editAt("parent", 2)
+	h.key(ui.Cmd, ui.KeyUp)
+	h.tt.Frame()
+	if !h.a.rows[0].b.Collapsed || h.a.toggle != nil || len(h.a.anims) != 0 {
+		t.Fatal("fold was delayed with motion disabled")
+	}
+	h.key(ui.Cmd, ui.KeyDown)
+	h.tt.Frame()
+	if h.a.rows[0].b.Collapsed || h.a.toggle != nil || len(h.a.anims) != 0 {
+		t.Fatal("unfold was delayed with motion disabled")
+	}
+}
+
+func TestPageListTransitionKeepsHitTargetsStill(t *testing.T) {
+	h := openPage(t, "- first\n")
+	h.tt.Frame()
+	h.click("All pages")
+	h.tt.Frame()
+	r, ok := h.tt.Find("Untagged")
+	if !ok {
+		t.Fatal("missing sidebar")
+	}
+	bounds, ok := h.tt.Find("p")
+	if !ok || bounds.X < r.X+r.W {
+		t.Fatalf("missing page row %v", bounds)
+	}
+	first := h.ink(bounds)
+	h.wait(170 * time.Millisecond)
+	settled, _ := h.tt.Find("p")
+	if settled != bounds || h.ink(bounds) <= first {
+		t.Fatalf("row must fade in without moving: %v -> %v, ink %d -> %d", bounds, settled, first, h.ink(bounds))
+	}
+}
+
+func TestViewSwitchStaysPut(t *testing.T) {
+	h := blogColumns(t)
+	before, ok := h.tt.Find("Cards view")
+	if !ok {
+		t.Fatal("missing switch")
+	}
+	h.click("Cards view")
+	h.tt.Frame()
+	after, _ := h.tt.Find("Cards view")
+	if before != after {
+		t.Fatalf("switch moved from %v to %v", before, after)
+	}
+}

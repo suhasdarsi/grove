@@ -91,6 +91,7 @@ func (a *app) settingsPage(c *ui.Context) {
 					on := a.settingsTab == pg.name
 					r := ui.Row(c.Key("page " + pg.name)).Height(pick[float32](a.phone || onIOS, 46, 34)).Shrink(0).PaddingX(10).Gap(10).AlignItems(ui.Center).Radius(6).
 						Cursor(ui.CursorPointer).Role(ui.RoleTab).Label(pg.name).AccessSelected(on).Bind(&a.settingsTabRefs[i]).Transition(hoverMotion)
+					th.navigationMark(r, on)
 					if on {
 						r.Background(th.sideChosen)
 					} else if r.Hovered() {
@@ -178,11 +179,11 @@ func (a *app) settingsPage(c *ui.Context) {
 			})
 			return
 		}
-		ui.Scroll(c.Key("settings body " + a.settingsTab)).Grow(1).Shrink(1).MinHeight(0).Clip().Children(func() {
+		ui.Scroll(c.Key("settings body " + a.settingsTab)).Transition(surfaceMotion).Grow(1).Shrink(1).MinHeight(0).Clip().Children(func() {
 			ui.Column(c).Role(ui.RoleTabPanel).Label(a.settingsTab+" settings").Width(settingsColW).MaxWidthPercent(100).
 				AlignSelf(ui.Center).Padding(8, pick[float32](a.phone, 14, 24), 64, pick[float32](a.phone, 14, 24)).Gap(6).Children(func() {
 				ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Padding(0, 0, 10, 0).Children(func() {
-					sectionTitle().on(ui.Text(c, a.settingsTab)).Font(uiFace).TextColor(th.text).Grow(1)
+					sectionTitle().on(ui.Text(c, a.settingsTab)).Font(uiFace).TextColor(th.headingColor()).Grow(1)
 					if a.settingsTab == "Shortcuts" {
 						a.shortcutSearch(c)
 					}
@@ -289,9 +290,11 @@ func (a *app) segmented(c *ui.Context, key string, options [][2]string, current 
 func (a *app) switchRow(c *ui.Context, row func(string, string, string, func()) ui.Element, key, label, detail string, on bool) bool {
 	th := a.th
 	r := row(key, label, detail, func() {
-		ui.Box(c.Key("knob")).Size(34, 20).Radius(10).Shrink(0).Transition(hoverMotion).
-			Background(pick(on, th.accent, th.taskRim.Alpha(0.35))).Draw(func(p *ui.Painter, r ui.Rect) {
-			x := pick(on, r.X+r.W-18, r.X+2)
+		track := ui.Box(c.Key("knob")).Size(34, 20).Radius(10).Shrink(0).Transition(hoverMotion).
+			Background(pick(on, th.accent, th.taskRim.Alpha(0.35)))
+		progress := slideControl(track, on)
+		track.Draw(func(p *ui.Painter, r ui.Rect) {
+			x := r.X + 2 + (r.W-20)*progress
 			p.Fill(ui.Rect{X: x, Y: r.Y + 2, W: 16, H: 16}, ui.RGB(255, 255, 255), 8)
 		})
 	})

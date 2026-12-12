@@ -188,9 +188,9 @@ func settingsTrack(c *ui.Context, th *theme) ui.Element {
 
 func (a *app) settingsSegment(c *ui.Context, label string, selected bool, weight int) ui.Element {
 	th := a.th
-	item := ui.ButtonBase(c.Key(label)).Label(label).Height(pick[float32](a.phone || onIOS, 38, 28)).PaddingX(8).Radius(6).Center().Cursor(ui.CursorPointer)
+	item := ui.ButtonBase(c.Key(label)).Transition(hoverMotion).Label(label).Height(pick[float32](a.phone || onIOS, 38, 28)).PaddingX(8).Radius(6).Center().Cursor(ui.CursorPointer)
 	if selected {
-		item.Background(th.raised).Border(1, th.taskRim).Shadow(0, 1, 3, 0, th.shadow)
+		item.Background(th.raised).Border(1, th.border).Shadow(0, 1, 3, 0, th.shadow)
 	} else if item.Hovered() {
 		item.Background(th.hover)
 	}
@@ -283,6 +283,8 @@ func (a *app) button(c *ui.Context, key, label string, on bool) ui.Element {
 	b := tsUI.on(ui.Text(c.Key(key), label)).Padding(pick[float32](onIOS, 13, 4), 10).Radius(6).
 		Cursor(ui.CursorPointer).Transition(hoverMotion)
 	switch {
+	case b.Pressed():
+		b.Background(th.selection).TextColor(th.text)
 	case on:
 		b.Background(th.sideChosen).TextColor(th.text).FontWeight(wt(500))
 	case b.Hovered():

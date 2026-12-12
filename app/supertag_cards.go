@@ -159,7 +159,7 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 		}
 		return a.id(arr.out[lines[i].start].b)
 	}
-	list := ui.List(c, &a.cardList, len(lines), func(i int) {
+	list := ui.List(c.Key("card results"), &a.cardList, len(lines), func(i int) {
 		l := lines[i]
 		if l.n == 0 {
 			ui.Row(c).Height(cardHeadH).AlignItems(ui.End).Padding(0, cardsPadX+2+cardsBarW, 4, cardsPadX+2).Children(func() {
@@ -177,7 +177,7 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 				ui.Column(c.Key(a.id(e.b))).Grow(1).Basis(0).MinWidth(0).Children(func() { a.noteCard(c, tag, e, fields, cardW, opening) })
 			}
 		})
-	}).Grow(1).MinHeight(0).Gap(cardGap).Padding(0, 0, cardEndPad, 0)
+	}).Width(itemMaxW-28).MaxWidthPercent(100).AlignSelf(ui.Center).Transition(surfaceMotion).Grow(1).MinHeight(0).Gap(cardGap).Padding(0, 0, cardEndPad, 0)
 	if a.cardsW = list.Bounds().W; cardCols(a.cardsW-2*cardsPadX-cardsBarW) != cols {
 		c.Invalidate() // the pane changed width: reflow
 	} else if target >= 0 {
@@ -200,9 +200,9 @@ func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supert
 	if ic := a.cardIcon(e); ic != "" && title != "" {
 		shownTitle = ic + " " + shownTitle
 	}
-	r := ui.Column(c.Key("card")).Grow(1).Padding(cardPad).Radius(cardRadius).Border(1, a.cardRim()).
+	r := ui.Column(c.Key("card")).Transition(hoverMotion).Grow(1).Padding(cardPad).Radius(cardRadius).Border(1, a.cardRim()).
 		Background(a.cardFill(false)).Clip().Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Open " + title)
-	if r.Hovered() { // a stronger fill and a visible rim
+	if r.Hovered() || r.Focused() { // a stronger fill and a visible rim
 		r.Background(a.cardFill(true)).BorderColor(th.divider.Mix(th.text3, 0.45))
 	}
 	r.Children(func() {
@@ -935,7 +935,7 @@ func (a *app) cardsHeading(c *ui.Context, name string, shown, total int) {
 		count = itoa(shown) + " of " + count
 	}
 	ui.Row(c.Key("cards heading")).Gap(8).AlignItems(ui.Baseline).Shrink(1).MinWidth(0).Margin(0, 6, 0, 0).Label(name + ", " + count).Children(func() {
-		sectionTitle().on(ui.Text(c, name)).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
+		sectionTitle().on(ui.Text(c, name)).TextColor(th.headingColor()).SingleLine().Shrink(1).MinWidth(0)
 		tsUI.on(ui.Text(c, "· "+count)).TextColor(th.text2).SingleLine().Shrink(0)
 	})
 }
@@ -1017,8 +1017,12 @@ func cardLineOf(lines []cardLine, arr *arrangement, i int) int {
 // viewSwitch chooses Cards or List for the tag's view: two icons.
 func (a *app) viewSwitch(c *ui.Context, v tableView, set func(tableView)) {
 	th := a.th
-	ui.Row(c.Key("view switch")).Padding(2).Gap(2).Radius(7).Background(th.hover).Shrink(0).
-		Role(ui.RoleRadioGroup).Label("View").Children(func() {
+	track := ui.Row(c.Key("view switch")).Padding(2).Gap(2).Radius(7).Background(th.hover).Shrink(0).
+		Role(ui.RoleRadioGroup).Label("View")
+	x := 2 + 28*slideControl(track, !v.Cards)
+	track.Draw(func(p *ui.Painter, r ui.Rect) {
+		p.Fill(ui.Rect{X: r.X + x, Y: r.Y + 2, W: 26, H: 24}, th.surface, 5)
+	}).Children(func() {
 		for _, cards := range []bool{true, false} {
 			label := pick(cards, "Cards", "List")
 			on := v.Cards == cards
@@ -1026,12 +1030,11 @@ func (a *app) viewSwitch(c *ui.Context, v tableView, set func(tableView)) {
 				Role(ui.RoleRadio).Checked(on).Focusable().Label(label + " view").Tooltip(label)
 			col := th.text2
 			if on {
-				b.Background(th.surface)
 				col = th.text
 			} else if b.Hovered() {
 				col = th.text
 			}
-			b.Children(func() { ui.Icon(c, icon(pick(cards, "grid", "menu"))).Size(16, 16).TextColor(col) })
+			b.Children(func() { pressIcon(b, ui.Icon(c, icon(pick(cards, "grid", "menu"))).Size(16, 16).TextColor(col)) })
 			if (b.Clicked() || b.Shortcut(0, ui.KeyEnter)) && !on {
 				v.Cards = cards
 				set(v)
@@ -1052,7 +1055,7 @@ func (a *app) toolButton(c *ui.Context, key, iconName, tip, label string, on boo
 		b.Background(th.hover)
 		col = th.text
 	}
-	b.Children(func() { iconEl(c, iconName, col) })
+	b.Children(func() { pressIcon(b, iconEl(c, iconName, col)) })
 	return b
 }
 
@@ -1151,6 +1154,7 @@ func (a *app) sortControl(c *ui.Context, fields []string, v tableView, set func(
 	}
 	b := ui.Row(c.Key("sort by")).Height(24).PaddingX(8).Gap(4).AlignItems(ui.Center).Radius(5).Shrink(1).MinWidth(0).
 		Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Sort by").Tooltip("Sort by a field")
+	b.Transition(hoverMotion)
 	if b.Hovered() || b.Focused() {
 		b.Background(th.hover)
 	}

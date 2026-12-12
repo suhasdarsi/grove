@@ -232,6 +232,7 @@ func (a *app) refsLabel(c *ui.Context, it item) {
 		bar := ui.Row(c).Height(pick[float32](a.phone || onIOS, 44, 32)).AlignItems(ui.Center).Gap(10).
 			Role(ui.RoleButton).Focusable().Expanded(open).Label(label).Cursor(ui.CursorPointer)
 		ink := th.text2
+		bar.Transition(hoverMotion)
 		if bar.Hovered() || bar.Focused() {
 			ink = th.text
 		}

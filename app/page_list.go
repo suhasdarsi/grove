@@ -76,10 +76,10 @@ func (a *app) pageListView(c *ui.Context) {
 	th := a.th
 	pages := a.pageListPages(a.pageList)
 	title := pageListTitle(a.pageList)
-	ui.Column(c.Key("page list")).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
+	ui.Column(c.Key(a.pageList)).Transition(surfaceMotion).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
 		Padding(16, a.gut, 0, a.gut).Gap(12).Children(func() {
 		ui.Row(c.Key("title")).AlignItems(ui.Baseline).Gap(10).Children(func() {
-			sectionTitle().on(ui.Text(c, title)).TextColor(th.text)
+			sectionTitle().on(ui.Text(c, title)).TextColor(th.headingColor())
 			tsCaption.on(ui.Text(c.Key("count"), plural(len(pages), "page"))).TextColor(th.text2)
 		})
 		if len(pages) == 0 {
@@ -91,7 +91,8 @@ func (a *app) pageListView(c *ui.Context) {
 			p := pages[i]
 			r := ui.Row(c).Height(34).PaddingX(10).Gap(10).AlignItems(ui.Center).Radius(6).
 				Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label(p.name)
-			if r.Hovered() {
+			r.Transition(hoverMotion)
+			if r.Hovered() || r.Focused() {
 				r.Background(th.hover)
 			}
 			r.Children(func() {

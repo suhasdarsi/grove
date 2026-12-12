@@ -142,20 +142,11 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			})
 		})
 	}
-	results := ui.Column(c.Key("supertag results")).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1)
-	if view.Cards {
-		results.Width(itemMaxW)
-	} else {
-		results.WidthPercent(100).MaxWidth(1540)
-	}
-	results.Padding(pick[float32](view.Cards, 28, 16), 14, 0, 14).Gap(pick[float32](view.Cards, 20, 12)).Children(func() {
-		// No title: the sidebar's row and the breadcrumb name the tag. One
-		// toolbar: New at the left; the view, sort, group, filter and the
-		// tag's menu at the right, wrapping under at a narrow width.
-		toolbar := ui.Row(c.Key("tag toolbar")).Wrap().AlignItems(ui.Center).Gap(8).Role(ui.RoleToolbar).Label("#" + name).Shrink(0)
-		if view.Cards { // on the grid's edges: its inset, and the room kept for its scroll bar
-			toolbar.Padding(0, cardsPadX+cardsBarW, 0, cardsPadX+2)
-		}
+	results := ui.Column(c.Key("supertag results " + name)).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1)
+	// Keep the toolbar in place across layouts. Table-only controls sit
+	// before the switch so the buttons to its right stay anchored.
+	results.WidthPercent(100).MaxWidth(1540).Padding(16, 14, 0, 14).Gap(12).Children(func() {
+		toolbar := ui.Row(c.Key("tag toolbar")).Transition(surfaceMotion).Wrap().AlignItems(ui.Center).Gap(8).Role(ui.RoleToolbar).Label("#" + name).Shrink(0)
 		toolbar.Children(func() {
 			a.cardsHeading(c, name, len(arr.out), len(all)) // the tag and its count lead the row, as the cards' do
 			if !a.pickerType(name) && a.toolButton(c, "create", "plus", "New", "New", false).Clicked() {
@@ -169,6 +160,11 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				for _, f := range fields {
 					names = append(names, f.name)
 				}
+				if !view.Cards {
+					ui.Row(c.Key("fields toolbar")).Role(ui.RoleToolbar).Label("Fields on #" + name).AlignItems(ui.Center).Gap(4).Children(func() {
+						a.supertagFieldAction(c, tag, nil)
+					})
+				}
 				a.viewSwitch(c, view, func(v tableView) { // the other layout opens on the same first result
 					if v.Cards != view.Cards {
 						if i := a.firstResultShown(arr, view.Cards); i < len(arr.out) {
@@ -177,11 +173,6 @@ func (a *app) supertagDetailView(c *ui.Context) {
 					}
 					setView(v)
 				})
-				if !view.Cards {
-					ui.Row(c.Key("fields toolbar")).Role(ui.RoleToolbar).Label("Fields on #" + name).AlignItems(ui.Center).Gap(4).Children(func() {
-						a.supertagFieldAction(c, tag, nil)
-					})
-				}
 				a.sortControl(c, names, view, setView)
 				if len(fields) > 0 {
 					a.groupControl(c, names, view, setView, false)
@@ -192,7 +183,8 @@ func (a *app) supertagDetailView(c *ui.Context) {
 						a.openSource(c, results[0].p, results[0].b, false)
 					}
 				}
-				a.toolButton(c, "tag options", "ellipsis", "Supertag options", "Supertag options", false).Menu(func(m *ui.Menu) {
+				options := a.toolButton(c, "tag options", "ellipsis", "Supertag options", "Supertag options", false)
+				a.pickerMenu(c, options, func(m *ui.Menu) {
 					definition := a.supertagDefinitionSheet(tag)
 					if m.Item(pick(definition == nil, "Edit definition", "Close definition")).Chosen() {
 						a.finishSupertagEdit(true)
@@ -273,7 +265,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			}
 			return a.id(rows[arr.line(i)].b)
 		}
-		list := ui.List(c, &a.supertagNodes, count).Grow(1).MinHeight(0).RowWidth(minWidth).
+		list := ui.List(c.Key("table results"), &a.supertagNodes, count).Grow(1).MinHeight(0).RowWidth(minWidth).
 			MaxHeight(float32(count)*(rowHeight+rowGap) + 14).Gap(rowGap).
 			TrackScroll(&a.supertagScroll).KeepScrollbars(false)
 		list.Rows(func(rowUI ui.ListRow) {
@@ -289,7 +281,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				return
 			}
 			entry := rows[arr.line(i)]
-			r := ui.Row(c).Height(rowHeight).Gap(columnGap).PaddingX(tablePad).AlignItems(ui.Center).Radius(5)
+			r := ui.Row(c).Transition(hoverMotion).Height(rowHeight).Gap(columnGap).PaddingX(tablePad).AlignItems(ui.Center).Radius(5)
 			if i%2 == 1 {
 				r.Background(th.hover.Alpha(0.36))
 			}

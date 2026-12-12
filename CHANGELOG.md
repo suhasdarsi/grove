@@ -4,6 +4,16 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.23.2] - 2026-12-12
+
+### Changed
+
+- Page lists, tag views, Settings and menus ease into view. Navigation
+  highlights follow the selection, switches slide and toolbar icons
+  respond to presses.
+- Cards and tables share a stable toolbar.
+- Turning off animations now makes folding and unfolding immediate.
+
 ## [0.23.1] - 2026-12-12
 
 ### Changed

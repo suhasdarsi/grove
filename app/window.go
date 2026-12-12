@@ -158,7 +158,7 @@ func (a *app) drawerView(c *ui.Context) {
 			c.Invalidate()
 		}
 		top, _, bottom, left := c.SafeArea()
-		typed(ui.Column(c.Key("drawer"))).Absolute().Left(left).Top(top).Size(sidebarW, h-top-bottom).Background(a.th.background).Children(func() { a.sidebar(c) })
+		typed(ui.Column(c.Key("drawer"))).Transition(drawerMotion).Absolute().Left(left).Top(top).Size(sidebarW, h-top-bottom).Background(a.th.background).Children(func() { a.sidebar(c) })
 	})
 }
 
@@ -175,7 +175,7 @@ func (a *app) sidebar(c *ui.Context) {
 		return it.label
 	}
 	mark := a.markIndex(items)
-	ui.Column(c).Width(sidebarW).FillHeight().Shrink(0).Children(func() {
+	ui.Column(c.Key("navigation rail")).Transition(surfaceMotion).Width(sidebarW).FillHeight().Shrink(0).Children(func() {
 		// The top strip (DESIGN.md 0.10): empty but for the traffic lights
 		// at its left and the sidebar toggle at its right end, on the
 		// header's centre line; it drags the window and zooms it on a
@@ -218,6 +218,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	r := ui.Row(c).Height(pick[float32](a.phone || onIOS, 44, 28)).PaddingX(10).AlignItems(ui.Center).Radius(6).Gap(8).Transition(hoverMotion).
 		Cursor(ui.CursorPointer).Focusable().Role(ui.RoleListItem) // reached by Tab, opened by Enter or Space; its texts stay readable
 	t, w := th.sideText, tsUI.weight
+	th.navigationMark(r, current)
 	hovered := r.Hovered()
 	switch {
 	case current:

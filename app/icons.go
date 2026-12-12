@@ -59,6 +59,6 @@ func (a *app) iconButton(c *ui.Context, key any, name, label string, enabled boo
 			col = th.text
 		}
 	}
-	b.Children(func() { iconEl(c, name, col) })
+	b.Children(func() { pressIcon(b, iconEl(c, name, col)) })
 	return b
 }

@@ -88,7 +88,7 @@ func (a *app) themesPage(c *ui.Context) {
 	if a.phone || width < 670 {
 		cols = 1
 	}
-	ui.Column(c.Key("gallery " + mode)).Gap(10).Role(ui.RoleRadioGroup).Label("Palettes for " + mode + " mode").Children(func() {
+	ui.Column(c.Key("gallery " + mode)).Transition(surfaceMotion).Gap(10).Role(ui.RoleRadioGroup).Label("Palettes for " + mode + " mode").Children(func() {
 		for i := 0; i < len(choices); i += cols {
 			ui.Row(c.Key(i)).Gap(10).Children(func() {
 				for j := i; j < i+cols; j++ {
@@ -119,7 +119,7 @@ func (a *app) paletteTile(c *ui.Context, p colorPalette, checked bool) bool {
 	if name == "" {
 		name = look.name + " default"
 	}
-	b := ui.Column(c.Key(name)).Width(0).Grow(1).MinWidth(0).Padding(14, 16).Gap(6).
+	b := ui.Column(c.Key(name)).Transition(hoverMotion).Width(0).Grow(1).MinWidth(0).Padding(14, 16).Gap(6).
 		Background(th.surface).Radius(11).Border(1, a.th.border).
 		Label(name).Role(ui.RoleRadio).Checked(checked).AccessSelected(checked).Focusable().Cursor(ui.CursorPointer)
 	if checked {

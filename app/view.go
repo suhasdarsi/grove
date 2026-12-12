@@ -151,7 +151,7 @@ func (a *app) view(c *ui.Context) {
 			a.deleteBar(c)
 			a.tagDeleteBar(c)
 			if a.notice != "" {
-				n := ui.Row(c).Padding(8, a.gut).Background(th.hover).Children(func() {
+				n := ui.Row(c.Key("notice")).Transition(surfaceMotion).Padding(8, a.gut).Background(th.hover).Children(func() {
 					tsUI.on(ui.Text(c, a.notice)).TextColor(th.text2).Grow(1)
 				})
 				if n.Clicked() {
@@ -159,7 +159,7 @@ func (a *app) view(c *ui.Context) {
 				}
 			}
 			if a.carryNotice != "" {
-				n := ui.Row(c.Key("carry notice")).Padding(8, a.gut).Background(th.hover).Children(func() {
+				n := ui.Row(c.Key("carry notice")).Transition(surfaceMotion).Padding(8, a.gut).Background(th.hover).Children(func() {
 					tsUI.on(ui.Text(c, a.carryNotice)).TextColor(th.text2).Grow(1)
 				})
 				if n.Clicked() {

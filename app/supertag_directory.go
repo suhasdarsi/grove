@@ -59,9 +59,9 @@ func (a *app) supertagPlace(name string) place {
 
 func (a *app) supertagsView(c *ui.Context) {
 	th := a.th
-	ui.Column(c.Key("supertag directory")).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
+	ui.Column(c.Key("supertag directory")).Transition(surfaceMotion).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
 		Padding(16, a.gut, 0, a.gut).Gap(12).Children(func() {
-		sectionTitle().on(ui.Text(c, "Tags")).TextColor(th.text)
+		sectionTitle().on(ui.Text(c, "Tags")).TextColor(th.headingColor())
 		submit := a.directoryFilter(c)
 		query := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(a.supertagQuery), "#"))
 		query = strings.ToLower(query)
@@ -88,7 +88,8 @@ func (a *app) supertagsView(c *ui.Context) {
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 				open := ui.Row(c.Key("open")).Grow(1).MinWidth(0).Height(34).PaddingX(10).Gap(8).AlignItems(ui.Center).
 					Radius(6).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label(name)
-				if open.Hovered() {
+				open.Transition(hoverMotion)
+				if open.Hovered() || open.Focused() {
 					open.Background(th.hover)
 				}
 				open.Children(func() { // the tag, its fields, and how many pages and blocks have it

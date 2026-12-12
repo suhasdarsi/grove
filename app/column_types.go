@@ -47,6 +47,7 @@ func (a *app) propertyHeading(c *ui.Context, p *pageState, def core.Field, v tab
 	sorted := strings.EqualFold(v.Sort, def.Name)
 	b := ui.Row(c.Key("property " + def.Name)).Grow(1).MinWidth(0).HeightPercent(100).AlignItems(ui.Center).PaddingX(pad).Gap(5).Radius(5).
 		Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Property " + def.Name).Description(typ + sortArrow(v, def.Name)).Tooltip(def.Name + " · " + typ)
+	b.Transition(hoverMotion)
 	if b.Hovered() || b.Focused() {
 		b.Background(th.hover)
 	}

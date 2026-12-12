@@ -233,6 +233,7 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 	if choice {
 		v.Cursor(ui.CursorPointer).AlignItems(ui.Center)
 	}
+	v.Transition(hoverMotion)
 	if v.Hovered() {
 		v.Background(th.raised)
 	}
@@ -718,6 +719,7 @@ func (a *app) fieldTypeMenu(c *ui.Context, p *pageState, def core.Field) {
 	th := a.th
 	b := ui.Row(c.Key("type")).Height(22).PaddingX(6).Gap(2).AlignItems(ui.Center).Radius(5).Shrink(0).
 		Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Type of " + def.Name).Tooltip("Type of " + def.Name)
+	b.Transition(hoverMotion)
 	if b.Hovered() || b.Focused() {
 		b.Background(th.hover)
 	}

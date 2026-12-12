@@ -30,9 +30,36 @@ var (
 	// with a fade, out with an 80ms fade and no scale.
 	popMotion = ui.ElementTransition{Duration: 120 * time.Millisecond, Ease: ui.EaseOut, ExitDuration: 80 * time.Millisecond, Colors: true,
 		Enter: &ui.Motion{Scale: 0.98}, Exit: &ui.Motion{}}
+	// Keep interactive surfaces stationary. A partial fade leaves text
+	// readable even when navigating quickly between views.
+	surfaceMotion = ui.ElementTransition{Duration: 140 * time.Millisecond, Ease: ui.EaseOut, Colors: true, Enter: &ui.Motion{Opacity: .62}}
+	drawerMotion  = ui.ElementTransition{Duration: 160 * time.Millisecond, Ease: ui.EaseOut, Colors: true, Enter: &ui.Motion{X: -14, Opacity: .6}}
+	menuMotion    = ui.ElementTransition{Duration: 110 * time.Millisecond, Ease: ui.EaseOut, Colors: true, Enter: &ui.Motion{Y: -3, Opacity: .65, Flip: true}}
 	// Row and bullet hover.
 	hoverMotion = ui.ElementTransition{Duration: 80 * time.Millisecond, Ease: ui.EaseOut, Colors: true}
 )
+
+// Shrink only the glyph while held, leaving its full hit area in place.
+func pressIcon(button, glyph ui.Element) {
+	scale := button.AnimateWith("press", pick[float32](button.Pressed(), .87, 1), 85*time.Millisecond, ui.EaseOut)
+	glyph.Scale(scale, scale)
+}
+
+func slideControl(el ui.Element, on bool) float32 {
+	return el.AnimateWith("slide", pick[float32](on, 1, 0), 145*time.Millisecond, ui.EaseOut)
+}
+
+// A short accent on the selected row makes location independent of
+// the contrast between the sidebar and the selection wash.
+func (th *theme) navigationMark(row ui.Element, selected bool) {
+	progress := row.AnimateWith("navigation mark", pick[float32](selected, 1, 0), 125*time.Millisecond, ui.EaseOut)
+	if progress > 0 {
+		row.Draw(func(p *ui.Painter, r ui.Rect) {
+			h := min(16, r.H-8) * progress
+			p.Fill(ui.Rect{X: r.X, Y: r.Y + (r.H-h)/2, W: 2, H: h}, th.accent.Alpha(progress), 1.5)
+		})
+	}
+}
 
 // Collapse and expand are animated here, not with a Transition: MyGo's
 // virtual list lays its rows out at their end height and drops the copies
@@ -58,6 +85,11 @@ func (a *app) toggleLater(p *pageState, b *core.Block, now time.Time, carried bo
 		t := a.toggle
 		t.at = now
 		a.runToggle(now)
+	}
+	if a.instantMotion {
+		a.toggle = &toggle{p, b, now, carried}
+		a.runToggle(now)
+		return
 	}
 	closing := !b.Collapsed
 	if a.anims == nil {
@@ -129,6 +161,13 @@ func (a *app) runToggle(now time.Time) {
 
 // applyToggle, each frame: the due toggle, and the animations' end.
 func (a *app) applyToggle(c *ui.Context, now time.Time) {
+	a.instantMotion = c.Instant()
+	if a.instantMotion {
+		clear(a.anims)
+		if a.toggle != nil {
+			a.toggle.at = now
+		}
+	}
 	a.runToggle(now)
 	for b, an := range a.anims {
 		if now.Sub(an.start) >= collapseFor {

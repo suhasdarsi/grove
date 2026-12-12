@@ -160,10 +160,10 @@ func (a *app) trashView(c *ui.Context) {
 	th := a.th
 	list := a.trash
 	ask := a.trashAsk
-	ui.Column(c.Key("trash")).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
+	ui.Column(c.Key("trash")).Transition(surfaceMotion).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
 		Padding(16, a.gut, 0, a.gut).Gap(12).Children(func() {
 		ui.Row(c.Key("title")).AlignItems(ui.Baseline).Gap(10).Children(func() {
-			sectionTitle().on(ui.Text(c, "Trash")).TextColor(th.text)
+			sectionTitle().on(ui.Text(c, "Trash")).TextColor(th.headingColor())
 			tsCaption.on(ui.Text(c.Key("count"), plural(len(list), "page"))).TextColor(th.text2).Grow(1)
 			if len(list) > 0 && a.button(c, "empty trash", "Empty Trash…", false).Label("Empty Trash").Clicked() {
 				a.trashAsk = &trashAsk{kind: askEmpty, count: len(list), items: slices.Clone(list)}
@@ -183,7 +183,7 @@ func (a *app) trashView(c *ui.Context) {
 		ui.List(c, &a.trashListState, len(list), func(i int) {
 			r := list[i]
 			chosen := i == a.trashSel
-			row := ui.Row(c).Height(40).PaddingX(10).Gap(10).AlignItems(ui.Center).Radius(6).
+			row := ui.Row(c).Transition(hoverMotion).Height(40).PaddingX(10).Gap(10).AlignItems(ui.Center).Radius(6).
 				Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(r.Page)
 			switch {
 			case chosen:
