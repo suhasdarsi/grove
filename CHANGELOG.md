@@ -4,6 +4,36 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.20.0] - 2026-12-12
+
+### Added
+
+- Use **Settings → Library → iCloud Drive** to copy your notes to an empty
+  folder in iCloud Drive or open an existing shared library. Keep the folder
+  downloaded and let changes arrive before editing on another device.
+  Grove does not merge simultaneous edits.
+- Note fields now support multiple selections, URLs and email addresses.
+
+### Changed
+
+- Updated navigation, cards, settings and narrow layouts.
+- Upgraded MyGo to 0.11.1 and added experimental iPhone and iPad layouts
+  in the source. This release includes an Apple silicon Mac installer only.
+
+### Fixed
+
+- Grove detects replacement notes even when their size and modification
+  time stay the same.
+- Offline notes and graph settings no longer block other updates in an
+  open library. Grove protects offline favorites from being overwritten.
+- Improved recovery of unsaved edits.
+
+### Testing limits
+
+- Shared folder changes were tested with simulated file transfers. Live
+  iCloud transfers and iOS device builds remain unverified. Keep a separate
+  backup before connecting your library.
+
 ## [0.19.0] - 2026-12-06
 
 ### Added
