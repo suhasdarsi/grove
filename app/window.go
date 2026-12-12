@@ -186,9 +186,9 @@ func (a *app) sidebar(c *ui.Context) {
 		ui.List(c, &a.sideList, len(items), func(i int) {
 			it := items[i]
 			last := i == len(items)-1
-			ui.Column(c).Padding(0, 8, pick(last, float32(24), 2), 8).Children(func() {
+			ui.Column(c).Padding(0, 8, pick(last, float32(14), 0), 8).Children(func() {
 				if it.kind == sideLabel {
-					tsCaption.on(ui.Text(c, it.label)).TextColor(a.th.text2).Padding(22, 12, 7, 12)
+					tsCaption.on(ui.Text(c, it.label)).TextColor(a.th.text2).Padding(18, 12, 4, 12)
 					return
 				}
 				if it.kind == sideTags {
@@ -205,7 +205,11 @@ func (a *app) sidebar(c *ui.Context) {
 	})
 }
 
-// sideRow is one row: 34 tall, a 16px icon and the label in ui type, a
+func (a *app) navigationRow(c *ui.Context) ui.Element {
+	return ui.Row(c).Height(a.controlHeight(28)).Shrink(0).PaddingX(12).AlignItems(ui.Center).Radius(8).Gap(8).Transition(hoverMotion)
+}
+
+// sideRow has a 16px icon and the label in ui type, a
 // hover wash, the row of what the note shows on a neutral wash with its
 // label in text color at 500. A tag's row ends in how many pages and
 // blocks have it (the index's count: no walk per frame); a favorite's
@@ -215,7 +219,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	th := a.th
 	name := it.label
 	current := a.sideCurrent(it) && marked
-	r := ui.Row(c).Height(a.controlHeight(34)).PaddingX(12).AlignItems(ui.Center).Radius(8).Gap(10).Transition(hoverMotion).
+	r := a.navigationRow(c).
 		Cursor(ui.CursorPointer).Focusable().Role(ui.RoleListItem) // reached by Tab, opened by Enter or Space; its texts stay readable
 	t, w := th.sideText, tsUI.weight
 
@@ -324,7 +328,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 // before it is used).
 func (a *app) tagsHeading(c *ui.Context, current bool) {
 	th := a.th
-	h := ui.Row(c.Key("tags heading")).Margin(16, 0, 1, 0).Padding(6, 12, 6, 12).Radius(8).Transition(hoverMotion).AlignItems(ui.Center).
+	h := a.navigationRow(c.Key("tags heading")).Margin(12, 0, 0, 0).
 		Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label("Supertags").Tooltip("All tags")
 	switch {
 	case current:
