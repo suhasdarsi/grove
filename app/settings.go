@@ -188,7 +188,7 @@ func settingsTrack(c *ui.Context, th *theme) ui.Element {
 
 func (a *app) settingsSegment(c *ui.Context, label string, selected bool, weight int) ui.Element {
 	th := a.th
-	item := ui.ButtonBase(c.Key(label)).Transition(hoverMotion).Label(label).Height(pick[float32](a.phone || onIOS, 38, 28)).PaddingX(8).Radius(6).Center().Cursor(ui.CursorPointer)
+	item := ui.ButtonBase(c.Key(label)).Transition(hoverMotion).Label(label).Height(a.controlHeight(28)).PaddingX(8).Radius(6).Center().Cursor(ui.CursorPointer)
 	if selected {
 		item.Background(th.raised).Border(1, th.border).Shadow(0, 1, 3, 0, th.shadow)
 	} else if item.Hovered() {
@@ -225,7 +225,7 @@ func (a *app) journalTitleSettings(c *ui.Context, today string) {
 	for _, f := range formats {
 		name, _ := core.FormatJournalName(today, f)
 		chosen := f == a.g.dateFmt
-		r := ui.Row(c.Key("format "+f)).MinHeight(a.optionHeight()).Padding(5, 8).Gap(8).AlignItems(ui.Center).Radius(6).
+		r := ui.Row(c.Key("format "+f)).MinHeight(a.controlHeight(34)).Padding(5, 8).Gap(8).AlignItems(ui.Center).Radius(6).
 			Cursor(ui.CursorPointer).Label(name).Focusable().Role(ui.RoleRadio).AccessSelected(chosen).Transition(hoverMotion)
 		if chosen {
 			r.Background(th.sideChosen)
@@ -280,7 +280,7 @@ func (a *app) toggleFontOption(tag string) {
 // button is a small text button; on, it is the chosen one of a set.
 func (a *app) button(c *ui.Context, key, label string, on bool) ui.Element {
 	th := a.th
-	b := tsUI.on(ui.Text(c.Key(key), label)).Padding(pick[float32](onIOS, 13, 4), 10).Radius(6).
+	b := tsUI.on(ui.Text(c.Key(key), label)).Padding(pick[float32](onIOS || a.phone, 13, 4), 10).Radius(6).
 		Cursor(ui.CursorPointer).Transition(hoverMotion)
 	switch {
 	case b.Pressed():

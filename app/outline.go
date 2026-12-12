@@ -400,7 +400,7 @@ type app struct {
 	settingsExpanded string
 	settingsTab      string
 	paletteDark      bool // appearance being configured in Themes
-	settingsTabRefs  [len(settingsPages)]ui.Ref
+	settingsTabRefs  []ui.Ref
 	recording        string // the command whose keys are being pressed anew
 	keyNote          string // what the last key pressed there did
 	keySearch        string
@@ -503,26 +503,20 @@ func (a *app) navigate(to place) {
 	a.show(to)
 }
 
-func (a *app) goBack() {
-	defer a.use(&a.note)()
-	if len(a.back) == 0 {
-		return
-	}
-	a.fwd = append(a.fwd, a.here())
-	to := a.back[len(a.back)-1]
-	a.back = a.back[:len(a.back)-1]
-	a.show(to)
-}
+func (a *app) goBack()    { a.stepHistory(&a.back, &a.fwd) }
+func (a *app) goForward() { a.stepHistory(&a.fwd, &a.back) }
 
-func (a *app) goForward() {
-	defer a.use(&a.note)()
-	if len(a.fwd) == 0 {
+func (a *app) stepHistory(from, to *[]place) {
+	if len(*from) == 0 {
 		return
 	}
-	a.back = append(a.back, a.here())
-	to := a.fwd[len(a.fwd)-1]
-	a.fwd = a.fwd[:len(a.fwd)-1]
-	a.show(to)
+	defer a.use(&a.note)()
+	*to = append(*to, a.here())
+	last := len(*from) - 1
+	dest := (*from)[last]
+	(*from)[last] = place{}
+	*from = (*from)[:last]
+	a.show(dest)
 }
 
 // show puts the note at to. Leaving a page saves what is not saved yet;

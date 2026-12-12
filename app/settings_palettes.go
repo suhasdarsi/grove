@@ -13,7 +13,7 @@ func (a *app) paletteSelectors(c *ui.Context, gallery bool) {
 		row.Margin(0, 14, 12, 14)
 	}
 	if a.phone && !gallery {
-		row.Column()
+		row.Column().AlignItems(ui.Stretch)
 	}
 	row.Children(func() {
 		for _, dark := range []bool{false, true} {
@@ -22,7 +22,7 @@ func (a *app) paletteSelectors(c *ui.Context, gallery bool) {
 			name := pick(choice.name == "", look.name, choice.name)
 			colors := choice.colors
 			active := gallery && dark == a.paletteDark
-			b := ui.Row(c.Key(mode)).MinWidth(0).Padding(8, 10).MinHeight(42).AlignItems(ui.Center).Gap(8).Radius(9).
+			b := ui.Row(c.Key(mode)).MinWidth(0).Padding(8, 10).MinHeight(a.controlHeight(42)).AlignItems(ui.Center).Gap(8).Radius(9).
 				Label(mode+" palette").Description(name).Role(ui.RoleButton).Focusable().Cursor(ui.CursorPointer).
 				Background(colors.surface).Border(1, th.border)
 			if gallery || !a.phone {

@@ -13,16 +13,6 @@ const (
 	actionSupertag   = "Action Item"
 )
 
-type supertagField struct {
-	name, value string
-}
-
-func readSupertagField(text string) (supertagField, bool) {
-	name, value, ok := strings.Cut(text, ":")
-	name = strings.TrimSpace(name)
-	return supertagField{name: name, value: strings.TrimSpace(value)}, ok && name != ""
-}
-
 func templateBlock(p *pageState) *core.Block {
 	if p != nil {
 		for _, b := range p.doc.Blocks {
@@ -32,20 +22,6 @@ func templateBlock(p *pageState) *core.Block {
 		}
 	}
 	return nil
-}
-
-// supertagFields are the fields the tag defines, with their defaults
-// (core.TemplateFields).
-func (a *app) supertagFields(name string) []supertagField {
-	var doc *core.Document
-	if p := a.g.find(name); p != nil {
-		doc = p.doc
-	}
-	var fields []supertagField
-	for _, f := range core.TemplateFields(name, doc) {
-		fields = append(fields, supertagField{name: f.Name, value: f.Value})
-	}
-	return fields
 }
 
 // tagDefs gives the fields a tag defines, as core reads a page header.
@@ -159,13 +135,13 @@ func (a *app) applySupertag(name string) {
 	}
 	a.editTags[key] = true
 	changed := false
-	for _, field := range a.supertagFields(name) {
-		if child, _ := findSupertagField(b, field.name); child != nil {
+	for _, field := range a.tagDefs(name) {
+		if child, _ := findSupertagField(b, field.Name); child != nil {
 			continue
 		}
 		for _, kv := range b.Properties {
-			if kv[0] == strings.ToLower(field.name) {
-				field.value = kv[1]
+			if kv[0] == strings.ToLower(field.Name) {
+				field.Value = kv[1]
 				break
 			}
 		}
@@ -173,7 +149,7 @@ func (a *app) applySupertag(name string) {
 			a.pushUndo()
 			a.typing = true
 		}
-		if err := appendSupertagField(a.cur.doc, b, field); err != nil {
+		if err := core.AppendField(a.cur.doc, b, field); err != nil {
 			a.notice = err.Error()
 			break
 		}
@@ -192,25 +168,25 @@ func (a *app) finishOutlineSupertags() {
 	}
 }
 
-func (a *app) outlineSupertagField(r row) (supertagField, bool) {
-	field, ok := readSupertagField(firstLine(r.b.Content))
+func (a *app) outlineSupertagField(r row) (core.Field, bool) {
+	field, ok := core.ReadField(firstLine(r.b.Content))
 	if r.parent == nil || !ok {
-		return supertagField{}, false
+		return core.Field{}, false
 	}
 	if core.IsTemplate(r.parent) {
 		return field, true
 	}
 	matched := false
 	blockSupertagNames(r.parent, func(name string) {
-		for _, f := range a.supertagFields(name) {
-			matched = matched || strings.EqualFold(field.name, f.name)
+		for _, f := range a.tagDefs(name) {
+			matched = matched || strings.EqualFold(field.Name, f.Name)
 		}
 	})
 	return field, matched
 }
 
-func (f supertagField) icon() string {
-	switch strings.ToLower(f.name) {
+func fieldIcon(f core.Field) string {
+	switch strings.ToLower(f.Name) {
 	case "due", "captured":
 		return "calendar"
 	case "source":
@@ -222,7 +198,7 @@ func (f supertagField) icon() string {
 
 // fieldText keeps the property's name and value visually separate while
 // preserving the source offsets of the underlying outline block.
-func (a *app) fieldText(c *ui.Context, r row, field supertagField, fs, lh float32) {
+func (a *app) fieldText(c *ui.Context, r row, field core.Field, fs, lh float32) {
 	b := r.b
 	labelWidth := min(156, max(76, a.textWidth(r.depth)*0.30))
 	colon := strings.IndexByte(b.Content, ':')
@@ -238,7 +214,7 @@ func (a *app) fieldText(c *ui.Context, r row, field supertagField, fs, lh float3
 	}
 	// A typed field's value: its own editor (a box, the options, the
 	// calendar); the label still edits the line as text.
-	cell := supertagCell{p: r.p, b: r.parent, field: field.name, in: a.sheet}
+	cell := supertagCell{p: r.p, b: r.parent, field: field.Name, in: a.sheet}
 	if core.IsTemplate(r.parent) {
 		cell.def = true
 	}
@@ -246,7 +222,7 @@ func (a *app) fieldText(c *ui.Context, r row, field supertagField, fs, lh float3
 	typed := core.HasOptions(def.TypeOf()) || def.TypeOf() == core.TypeDate || def.TypeOf() == core.TypeCheckbox
 	fieldRow := ui.Row(c.Key("field")).Grow(1).AlignItems(ui.Start).Gap(10)
 	fieldRow.Children(func() {
-		label := ui.Text(c.Key("label"), field.name).Font(uiFace).FontSize(fs).FontWeight(wt(500)).
+		label := ui.Text(c.Key("label"), field.Name).Font(uiFace).FontSize(fs).FontWeight(wt(500)).
 			Width(labelWidth).Shrink(0).LineHeight(lh / fs).SingleLine().TextColor(a.th.text2).Cursor(ui.CursorText)
 		if label.Clicked() {
 			if !a.dragged {
@@ -254,22 +230,10 @@ func (a *app) fieldText(c *ui.Context, r row, field supertagField, fs, lh float3
 			}
 			a.dragged = false
 		}
-		if edit := a.supertagEdit; edit != nil && edit.supertagCell == cell {
-			ui.Row(c.Key("value editor")).Grow(1).MinWidth(0).Children(func() { a.supertagInput(c, edit, field.name) })
+		if a.fieldControl(c, cell, def, value, field.Name, 0) {
 			return
 		}
-		if typed && a.checkboxValue(c, cell, def, value, field.name) {
-			return
-		}
-		runs := restRuns(value, a.th, a.g.resolve, a.g.supertagName)
-		if t := def.TypeOf(); t == core.TypeURL || t == core.TypeEmail {
-			if _, fits := def.Fit(value, a.g.dateFmt); fits && strings.TrimSpace(value) != "" {
-				runs = []run{{span: ui.Span{Text: value, Color: a.th.link}}}
-			}
-		}
-		if strings.TrimSpace(value) == "" { // a faint "Empty"
-			runs = []run{{span: ui.Span{Text: "Empty", Color: a.th.text3}}}
-		}
+		runs, _ := a.noteFieldRuns(def, value, true)
 		text, at, clicked := a.linkText(c, "value", occurrence(b, r.projected), runs, textFace, fs, lh/fs)
 		text.Grow(1)
 		a.unfitMark(c, def, value)
@@ -291,4 +255,23 @@ func (a *app) fieldText(c *ui.Context, r row, field supertagField, fs, lh float3
 			activate(offset + at)
 		}
 	})
+}
+
+// Keep source text offsets in the outline, where a click can place the caret.
+func (a *app) noteFieldRuns(def core.Field, value string, outline bool) ([]run, bool) {
+	if strings.TrimSpace(value) == "" {
+		return []run{{span: ui.Span{Text: "Empty", Color: a.th.text3}}}, false
+	}
+	if t := def.TypeOf(); t == core.TypeURL || t == core.TypeEmail {
+		if _, fits := def.Fit(value, a.g.dateFmt); fits {
+			if !outline {
+				value = strings.TrimSpace(value)
+			}
+			return []run{{span: ui.Span{Text: value, Color: a.th.link}}}, true
+		}
+	}
+	if outline {
+		return restRuns(value, a.th, a.g.resolve, a.g.supertagName), false
+	}
+	return propRuns(value, a.th, a.g.resolve, a.g.supertagName), false
 }

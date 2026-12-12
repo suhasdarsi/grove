@@ -51,10 +51,8 @@ func property(b *core.Block, key string) string {
 }
 
 func taskField(b *core.Block, prefix, legacyKey string) string {
-	for _, child := range b.Children {
-		if field, ok := readSupertagField(firstLine(child.Content)); ok && strings.EqualFold(field.name, strings.TrimSuffix(prefix, ": ")) {
-			return field.value
-		}
+	if child, value := findSupertagField(b, strings.TrimSuffix(prefix, ": ")); child != nil {
+		return value
 	}
 	return property(b, legacyKey)
 }

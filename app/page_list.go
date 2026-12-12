@@ -89,7 +89,7 @@ func (a *app) pageListView(c *ui.Context) {
 		a.pageListState.Key = func(i int) any { return pages[i].rel }
 		ui.List(c, &a.pageListState, len(pages), func(i int) {
 			p := pages[i]
-			r := ui.Row(c).Height(34).PaddingX(10).Gap(10).AlignItems(ui.Center).Radius(6).
+			r := ui.Row(c).Height(a.controlHeight(34)).PaddingX(10).Gap(10).AlignItems(ui.Center).Radius(6).
 				Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label(p.name)
 			r.Transition(hoverMotion)
 			if r.Hovered() || r.Focused() {
@@ -124,4 +124,37 @@ func (a *app) emptyResult(c *ui.Context, glyph, message string) {
 		})
 		tsUI.on(ui.Text(c.Key("message"), message)).TextColor(th.text2).Shrink(1).MinWidth(0)
 	})
+}
+
+// Collection filters share keyboard handling and the same clear affordance.
+func (a *app) filterInput(c *ui.Context, query *string, label, placeholder, clearLabel string) bool {
+	th := a.th
+	submit := false
+	bar := ui.Row(c.Key(label)).Height(a.controlHeight(36)).Padding(0, 4, 0, 10).Gap(8).AlignItems(ui.Center).Background(th.panelFill()).Radius(8).Shrink(0)
+	bar.Children(func() {
+		iconEl(c, "search", th.text2)
+		input := tsUI.on(ui.TextInputBase(c.Key("filter"), query).Label(label).Placeholder(placeholder)).
+			TextColor(th.text).PlaceholderColor(th.text2).CaretColor(th.accent).SelectionColor(th.textSel).Grow(1).MinWidth(0).FocusRing(false).
+			OnTextKey(func(k ui.TextKey) bool {
+				if k.Mods != 0 || k.Key != ui.KeyEscape || *query == "" {
+					return false
+				}
+				k.SetText("")
+				*query = ""
+				c.Invalidate()
+				return true
+			})
+		submit = input.Submitted()
+		if submit {
+			c.Invalidate()
+		}
+		if input.Focused() {
+			bar.Border(1, th.accent)
+		}
+		if *query != "" && a.iconButton(c, "clear", "x", clearLabel, true).Clicked() {
+			*query = ""
+			c.Invalidate()
+		}
+	})
+	return submit
 }

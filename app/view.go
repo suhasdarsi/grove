@@ -147,22 +147,8 @@ func (a *app) view(c *ui.Context) {
 			}
 			a.deleteBar(c)
 			a.tagDeleteBar(c)
-			if a.notice != "" {
-				n := ui.Row(c.Key("notice")).Transition(surfaceMotion).Padding(8, a.gut).Background(th.hover).Children(func() {
-					tsUI.on(ui.Text(c, a.notice)).TextColor(th.text2).Grow(1)
-				})
-				if n.Clicked() {
-					a.notice = ""
-				}
-			}
-			if a.carryNotice != "" {
-				n := ui.Row(c.Key("carry notice")).Transition(surfaceMotion).Padding(8, a.gut).Background(th.hover).Children(func() {
-					tsUI.on(ui.Text(c, a.carryNotice)).TextColor(th.text2).Grow(1)
-				})
-				if n.Clicked() {
-					a.carryNotice = ""
-				}
-			}
+			a.noticeRow(c, "notice", &a.notice)
+			a.noticeRow(c, "carry notice", &a.carryNotice)
 			if a.drive.issue != "" {
 				tsCaption.on(ui.Text(c, a.drive.issue)).TextColor(th.canceledText).Padding(6, 16)
 			}
@@ -515,7 +501,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 			dot := ui.Box(c.Key("bullet")).Size(bulletW, lh).Shrink(0).Cursor(ui.CursorPointer).Label("Zoom in").
 				Draw(func(p *ui.Painter, rc ui.Rect) {
 					if isField {
-						drawIcon(p, rc, field.icon(), 12, bulletColor)
+						drawIcon(p, rc, fieldIcon(field), 12, bulletColor)
 						return
 					}
 					cx, cy := rc.X+bulletW/2, rc.Y+lh/2
@@ -1160,4 +1146,21 @@ func (a *app) editBar(c *ui.Context) {
 			return
 		}
 	})
+}
+
+func (a *app) noticeRow(c *ui.Context, key string, message *string) {
+	if *message == "" {
+		return
+	}
+	n := ui.Row(c.Key(key)).Transition(surfaceMotion).Padding(8, a.gut).Gap(8).AlignItems(ui.Center).Background(a.th.hover).Children(func() {
+		tsUI.on(ui.Text(c, *message)).TextColor(a.th.text2).Grow(1).Shrink(1).MinWidth(0)
+		if a.iconButton(c, "dismiss", "x", "Dismiss message", true).Clicked() {
+			*message = ""
+			c.Invalidate()
+		}
+	})
+	if n.Clicked() {
+		*message = ""
+		c.Invalidate()
+	}
 }

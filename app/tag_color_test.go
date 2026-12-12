@@ -36,8 +36,8 @@ func TestTagColorIsStoredAsOneLine(t *testing.T) {
 	h.a.openPage(h.a.g.find("project"))
 	h.tt.Frame()
 	h.notShown("supertag-color", "teal")
-	for _, f := range h.a.supertagFields("project") {
-		if strings.Contains(strings.ToLower(f.name), "color") {
+	for _, f := range h.a.tagDefs("project") {
+		if strings.Contains(strings.ToLower(f.Name), "color") {
 			t.Fatalf("the colour is a field: %v", f)
 		}
 	}

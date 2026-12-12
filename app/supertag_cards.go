@@ -121,7 +121,7 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 		a.cardsView = v
 		a.cardList.ScrollTo(0, ui.Start)
 	}
-	fields := a.supertagFields(tag)
+	fields := a.tagDefs(tag)
 	var opening sharedLine
 	if strings.TrimSpace(a.tagFilter) == "" || a.tagFilterFor != strings.ToLower(tag) { // filtered: first lines in full, so what matched shows
 		opening = a.sharedOpening(tag, arr)
@@ -167,7 +167,7 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 }
 
 // noteCard is one result as a card.
-func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supertagField, inner float32, opening sharedLine) {
+func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []core.Field, inner float32, opening sharedLine) {
 	th := a.th
 	title := a.cardTitle(tag, e)
 	shownTitle := curly(title)
@@ -676,12 +676,12 @@ func (a *app) cardTitle(tag string, e taggedBlock) string {
 
 // cardParts are the foot's candidates for a card: each field with a
 // value as the foot shows it, in the foot's order (footOrder).
-func (a *app) cardParts(tag string, e taggedBlock, fields []supertagField) []cardFieldParts {
+func (a *app) cardParts(tag string, e taggedBlock, fields []core.Field) []cardFieldParts {
 	m := a.cardMemo(tag, e.b)
 	if !m.partsOK {
 		var parts []cardFieldParts
 		for _, f := range fields {
-			if fp, ok := a.cardFieldParts(tag, e, f.name); ok {
+			if fp, ok := a.cardFieldParts(e, f); ok {
 				parts = append(parts, fp)
 			}
 		}
@@ -724,12 +724,12 @@ func (f cardFieldParts) status() bool {
 	return f.kind == core.TypeChoice && strings.EqualFold(f.name, "status")
 }
 
-func (a *app) cardFieldParts(tag string, e taggedBlock, name string) (cardFieldParts, bool) {
+func (a *app) cardFieldParts(e taggedBlock, def core.Field) (cardFieldParts, bool) {
+	name := def.Name
 	value := strings.TrimSpace(a.fieldValue(e.b, name))
 	if value == "" {
 		return cardFieldParts{}, false
 	}
-	def := a.fieldDefOf(tag, name)
 	kind, shown := a.displayField(def, value)
 	switch kind {
 	case core.TypeCheckbox:
@@ -761,7 +761,7 @@ func footOrder(f cardFieldParts) int {
 }
 
 // Show status, one date, up to two other fields and the source page when it fits.
-func (a *app) cardFoot(c *ui.Context, tag string, e taggedBlock, fields []supertagField, w float32) {
+func (a *app) cardFoot(c *ui.Context, tag string, e taggedBlock, fields []core.Field, w float32) {
 	th := a.th
 	st := cardFootSt()
 	top, more := footParts(a.cardParts(tag, e, fields), func(f cardFieldParts) bool { return a.fieldW(c, f) <= w })

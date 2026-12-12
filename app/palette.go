@@ -396,7 +396,7 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 			TextColor(th.text2).Padding(pick(i == 0, float32(4), 12), 12, 4, 12)
 		return
 	}
-	r := ui.Row(c).Height(pick[float32](a.phone || onIOS, 44, palRow)).MinWidth(0).ClipX().PaddingX(12).AlignItems(ui.Center).Radius(8).Gap(10).Transition(hoverMotion)
+	r := ui.Row(c).Height(a.controlHeight(palRow)).MinWidth(0).ClipX().PaddingX(12).AlignItems(ui.Center).Radius(8).Gap(10).Transition(hoverMotion)
 	r.Cursor(ui.CursorPointer)
 	if i == pl.chosen && pl.reveal {
 		r.ScrollIntoView()

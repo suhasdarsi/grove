@@ -16,7 +16,7 @@ import (
 
 func (a *app) pageTagsCard(c *ui.Context) {
 	th := a.th
-	a.card(c, "Page tags", func(row func(string, string, string, func()) ui.Element) {
+	a.card(c, "Page tags", func(row settingRow) {
 		row("tag migration", "Move tags onto their pages",
 			"Pages that start with a block repeating their title, with a tag and its fields under it, get that tag and those fields under the title instead. Each file it changes is kept in grove/bak first.",
 			func() {

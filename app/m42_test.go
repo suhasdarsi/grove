@@ -533,10 +533,11 @@ func TestTheMoreMenuHoldsOnlyWhatGroveHas(t *testing.T) {
 func TestTheMoreMenusPageActionsNeedAPage(t *testing.T) {
 	h := openPage(t, "- a\n")
 	h.a.navigate(place{journal: true})
-	h.more("Add to favorites")
-	h.click("Delete page")
-	h.click("Rename")
 	h.tt.Frame()
+	h.click("More")
+	h.tt.Advance(300 * time.Millisecond)
+	h.shown("Keyboard shortcuts", "Settings")
+	h.notShown("Add to favorites", "Delete page", "Rename", "Copy page as Markdown")
 	if len(h.a.favorites) != 0 || h.a.deleteArmed || h.a.titleEdit || !h.a.menuOpen {
 		t.Fatalf("favorites %q, delete armed %v", h.a.favorites, h.a.deleteArmed)
 	}

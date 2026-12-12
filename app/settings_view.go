@@ -20,9 +20,33 @@ import (
 
 const settingsTrash = "Trash"
 
-var settingsPages = [...]struct{ name, icon string }{
-	{"General", "settings"}, {"Appearance", "text"}, {"Themes", "palette"}, {"Shortcuts", "keyboard"},
-	{"Library", "folder"}, {"Publish", "link"}, {settingsTrash, "trash-2"}, {"Agent", "terminal"}, {"About", "info"},
+type settingRow func(key, label, detail string, control func()) ui.Element
+
+type settingsSection struct {
+	name, icon string
+	draw       func(*app, *ui.Context)
+}
+
+// Navigation, keyboard traversal and rendering use the same visible sections.
+var settingsPages = [...]settingsSection{
+	{"General", "settings", (*app).generalPage},
+	{"Appearance", "text", (*app).appearancePage},
+	{"Themes", "palette", (*app).themesPage},
+	{"Shortcuts", "keyboard", (*app).shortcutsPage},
+	{"Library", "folder", (*app).libraryPage},
+	{"Publish", "link", (*app).publishPage},
+	{settingsTrash, "trash-2", (*app).trashView},
+	{"Agent", "terminal", (*app).agentPage},
+	{"About", "info", (*app).aboutPage},
+}
+
+var availableSettings = visibleSections(onIOS)
+
+func visibleSections(ios bool) []settingsSection {
+	if !ios {
+		return settingsPages[:]
+	}
+	return slices.DeleteFunc(slices.Clone(settingsPages[:]), func(pg settingsSection) bool { return pg.name == "Agent" })
 }
 
 // settingsColW is the settings' column, as wide as a card reads well.
@@ -65,8 +89,14 @@ func (a *app) closeSettings() {
 func (a *app) settingsPage(c *ui.Context) {
 	a.pickedFolder(c)
 	th := a.th
-	if a.settingsTab == "" || !slices.ContainsFunc(settingsPages[:], func(p struct{ name, icon string }) bool { return p.name == a.settingsTab }) {
-		a.settingsTab = settingsPages[0].name
+	pages := availableSettings
+	if a.settingsTabRefs == nil {
+		a.settingsTabRefs = make([]ui.Ref, len(pages))
+	}
+	current := slices.IndexFunc(pages, func(pg settingsSection) bool { return pg.name == a.settingsTab })
+	if current < 0 {
+		current = 0
+		a.settingsTab = pages[0].name
 	}
 	w, _ := c.Size()
 	rail := min(float32(sidebarW), max(176, w-520))
@@ -84,12 +114,9 @@ func (a *app) settingsPage(c *ui.Context) {
 			})
 			tsUI.w(600).on(ui.Text(c, "Settings")).TextColor(th.text).Padding(4, 22, 8, 22)
 			ui.Scroll(c.Key("settings tabs")).Grow(1).MinHeight(0).Clip().Role(ui.RoleTabList).Label("Settings pages").Padding(0, 8).Gap(2).Children(func() {
-				for i, pg := range settingsPages {
-					if onIOS && pg.name == "Agent" {
-						continue
-					}
+				for i, pg := range pages {
 					on := a.settingsTab == pg.name
-					r := ui.Row(c.Key("page " + pg.name)).Height(pick[float32](a.phone || onIOS, 46, 34)).Shrink(0).PaddingX(12).Gap(10).AlignItems(ui.Center).Radius(8).
+					r := ui.Row(c.Key("page " + pg.name)).Height(a.controlHeight(34)).Shrink(0).PaddingX(12).Gap(10).AlignItems(ui.Center).Radius(8).
 						Cursor(ui.CursorPointer).Role(ui.RoleTab).Label(pg.name).AccessSelected(on).Bind(&a.settingsTabRefs[i]).Transition(hoverMotion)
 
 					if on {
@@ -104,25 +131,19 @@ func (a *app) settingsPage(c *ui.Context) {
 					next := -1
 					switch {
 					case r.Shortcut(0, ui.KeyUp):
-						next = (i + len(settingsPages) - 1) % len(settingsPages)
+						next = (i + len(pages) - 1) % len(pages)
 					case r.Shortcut(0, ui.KeyDown):
-						next = (i + 1) % len(settingsPages)
+						next = (i + 1) % len(pages)
 					case r.Clicked() && (!on || a.phone):
 						next = i
 					}
-					if next >= 0 && onIOS && settingsPages[next].name == "Agent" {
-						if next > i {
-							next++
-						} else {
-							next--
-						}
-					}
 					if next >= 0 {
+						current = next
 						a.settingsIndex = false
-						if a.settingsTab == settingsTrash && settingsPages[next].name != settingsTrash {
+						if a.settingsTab == settingsTrash && pages[next].name != settingsTrash {
 							a.trashAsk = nil
 						}
-						a.settingsTab, a.recording, a.keyNote = settingsPages[next].name, "", ""
+						a.settingsTab, a.recording, a.keyNote = pages[next].name, "", ""
 						if a.settingsTab == "Themes" {
 							a.paletteDark = th.dark
 						}
@@ -172,7 +193,7 @@ func (a *app) settingsPage(c *ui.Context) {
 				tsUI.on(ui.Text(c, a.notice)).TextColor(th.text2).Padding(8, a.gut, 0, a.gut)
 			}
 			ui.Column(c.Key("trash panel")).Role(ui.RoleTabPanel).Label("Trash settings").Grow(1).Children(func() {
-				a.trashView(c)
+				pages[current].draw(a, c)
 			})
 			return
 		}
@@ -182,30 +203,15 @@ func (a *app) settingsPage(c *ui.Context) {
 				ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Padding(0, 0, 10, 0).Children(func() {
 					sectionTitle().on(ui.Text(c, a.settingsTab)).Font(uiFace).TextColor(th.headingColor()).Grow(1)
 					if a.settingsTab == "Shortcuts" {
-						a.shortcutSearch(c)
+						ui.Column(c.Key("shortcut filter")).Width(200).MaxWidthPercent(100).Children(func() {
+							a.filterInput(c, &a.keySearch, "Search shortcuts", "Search shortcuts", "Clear shortcut search")
+						})
 					}
 				})
 				if a.notice != "" {
 					tsUI.on(ui.Text(c, a.notice)).TextColor(th.text2).Padding(8, 12).Radius(8).Background(th.hover)
 				}
-				switch a.settingsTab {
-				case "Appearance":
-					a.appearancePage(c)
-				case "Themes":
-					a.themesPage(c)
-				case "Shortcuts":
-					a.shortcutsPage(c)
-				case "Publish":
-					a.publishPage(c)
-				case "Library":
-					a.libraryPage(c)
-				case "Agent":
-					a.agentPage(c)
-				case "About":
-					a.aboutPage(c)
-				default:
-					a.generalPage(c)
-				}
+				pages[current].draw(a, c)
 			})
 		})
 	})
@@ -215,7 +221,7 @@ func (a *app) settingsPage(c *ui.Context) {
 // --- Cards, rows and controls ------------------------------------------
 
 // A shared background groups related settings under a small heading.
-func (a *app) card(c *ui.Context, heading string, rows func(row func(key, label, detail string, control func()) ui.Element)) {
+func (a *app) card(c *ui.Context, heading string, rows func(row settingRow)) {
 	th := a.th
 	if heading != "" {
 		tsCaption.w(600).on(ui.Text(c, heading)).TextColor(th.text2).Padding(12, 2, 3, 2)
@@ -259,6 +265,13 @@ func (a *app) card(c *ui.Context, heading string, rows func(row func(key, label,
 	})
 }
 
+// Font and layout changes invalidate cached text measurements.
+func (a *app) saveAppearance(c *ui.Context) {
+	a.version++
+	a.saveSettings()
+	c.Invalidate()
+}
+
 // segmented is a choice of a few, on a track; set gets the value chosen.
 func (a *app) segmented(c *ui.Context, key string, options [][2]string, current string, set func(string)) {
 	settingsTrack(c.Key(key), a.th).MaxWidthPercent(100).Wrap().Role(ui.RoleRadioGroup).Label(key).Children(func() {
@@ -266,9 +279,7 @@ func (a *app) segmented(c *ui.Context, key string, options [][2]string, current 
 			b := a.settingsSegment(c, o[1], current == o[0], 0).Role(ui.RoleRadio).AccessSelected(current == o[0])
 			if b.Clicked() && current != o[0] {
 				set(o[0])
-				a.version++ // what is measured lays out again
-				a.saveSettings()
-				c.Invalidate()
+				a.saveAppearance(c)
 			}
 		}
 	})
@@ -276,7 +287,7 @@ func (a *app) segmented(c *ui.Context, key string, options [][2]string, current 
 
 // switchRow makes a card's row a switch, on or off: the whole row takes
 // the click, its knob drawn at the right. It reports a click.
-func (a *app) switchRow(c *ui.Context, row func(string, string, string, func()) ui.Element, key, label, detail string, on bool) bool {
+func (a *app) switchRow(c *ui.Context, row settingRow, key, label, detail string, on bool) bool {
 	th := a.th
 	r := row(key, label, detail, func() {
 		track := ui.Box(c.Key("knob")).Size(34, 20).Radius(10).Shrink(0).Transition(hoverMotion).
@@ -300,7 +311,7 @@ func (a *app) dropdown(c *ui.Context, key string, options []familyChoice, curren
 			name = o.name
 		}
 	}
-	b := ui.Row(c.Key("dropdown "+key)).Width(192).MaxWidthPercent(100).Height(a.optionHeight()).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(7).
+	b := ui.Row(c.Key("dropdown "+key)).Width(192).MaxWidthPercent(100).Height(a.controlHeight(34)).PaddingX(10).Gap(8).AlignItems(ui.Center).Radius(7).
 		Cursor(ui.CursorPointer).Label(key).Description(name).Border(0.5, th.border).Background(th.surface).Transition(hoverMotion)
 	if a.phone {
 		b.WidthPercent(100)
@@ -322,9 +333,7 @@ func (a *app) dropdown(c *ui.Context, key string, options []familyChoice, curren
 			})
 			if item.Chosen() && o.family != current {
 				set(o.family)
-				a.version++
-				a.saveSettings()
-				c.Invalidate()
+				a.saveAppearance(c)
 			}
 		}
 	})
@@ -333,8 +342,8 @@ func (a *app) dropdown(c *ui.Context, key string, options []familyChoice, curren
 // --- The pages ------------------------------------------------------------
 
 func (a *app) generalPage(c *ui.Context) {
-	a.card(c, "Start", func(row func(string, string, string, func()) ui.Element) {
-		row("start", "On launch", "Choose which page opens first.", func() {
+	a.card(c, "", func(row settingRow) {
+		row("start", "On launch", "", func() {
 			a.segmented(c, "On launch", [][2]string{{"", "Today"}, {"last", "Last page"}}, a.prefs.Start,
 				func(v string) { a.prefs.Start = v })
 		})
@@ -342,7 +351,7 @@ func (a *app) generalPage(c *ui.Context) {
 	if onIOS {
 		return
 	}
-	a.card(c, "Updates", func(row func(string, string, string, func()) ui.Element) {
+	a.card(c, "Updates", func(row settingRow) {
 		if a.switchRow(c, row, "auto update", "Check for updates automatically",
 			"Grove checks GitHub twice a day. Your notes stay private.", !a.prefs.NoAutoUpdate) {
 			a.prefs.NoAutoUpdate = !a.prefs.NoAutoUpdate
@@ -353,18 +362,19 @@ func (a *app) generalPage(c *ui.Context) {
 }
 
 func (a *app) appearancePage(c *ui.Context) {
-	a.card(c, "", func(row func(string, string, string, func()) ui.Element) {
+	sizeOptions := [][2]string{{"small", "Small"}, {"", "Default"}, {"large", "Large"}}
+	a.card(c, "", func(row settingRow) {
 		row("mode", "Color scheme", "System follows your device.", func() {
 			a.segmented(c, "Appearance", [][2]string{{"", "System"}, {"light", "Light"}, {"dark", "Dark"}}, a.prefs.Theme,
 				func(v string) { a.prefs.Theme = v })
 		})
-		row("motion", "Animation", "Animate menus, page changes and folding.", func() {
-			a.segmented(c, "Animation", [][2]string{{"", "On"}, {"off", "Off"}}, pick(a.prefs.NoMotion, "off", ""),
-				func(v string) { a.prefs.NoMotion = v == "off" })
-		})
+		if a.switchRow(c, row, "motion", "Animation", "", !a.prefs.NoMotion) {
+			a.prefs.NoMotion = !a.prefs.NoMotion
+			a.saveAppearance(c)
+		}
 	})
 
-	a.card(c, "Theme", func(row func(string, string, string, func()) ui.Element) {
+	a.card(c, "Theme", func(row settingRow) {
 		var opts [][2]string
 		for _, t := range themeSpecs {
 			opts = append(opts, [2]string{t.id, t.name})
@@ -376,19 +386,19 @@ func (a *app) appearancePage(c *ui.Context) {
 		a.themePreview(c)
 	})
 
-	a.card(c, "Interface", func(row func(string, string, string, func()) ui.Element) {
+	a.card(c, "Interface", func(row settingRow) {
 		row("ui font", "Interface font", "Used in the sidebar, menus and settings.", func() {
 			a.dropdown(c, "Interface font", uiFamilies, pick(a.prefs.UIFont == fontSans, "", a.prefs.UIFont), func(v string) { a.prefs.UIFont = v })
 		})
 		row("ui size", "Interface size", "", func() {
-			a.segmented(c, "Interface size", [][2]string{{"small", "Small"}, {"", "Default"}, {"large", "Large"}}, a.prefs.UISize,
+			a.segmented(c, "Interface size", sizeOptions, a.prefs.UISize,
 				func(v string) { a.prefs.UISize = v })
 		})
 	})
 
 	base := look.typ.body.size
-	a.card(c, "Notes", func(row func(string, string, string, func()) ui.Element) {
-		row("text font", "Note font", "Used for the text in your notes.", func() {
+	a.card(c, "Notes", func(row settingRow) {
+		row("text font", "Note font", "", func() {
 			a.dropdown(c, "Note font", textFamilies, a.prefs.TextFont, func(v string) { a.prefs.TextFont = v })
 		})
 		row("code font", "Code font", "Inline code and code blocks.", func() {
@@ -408,31 +418,27 @@ func (a *app) appearancePage(c *ui.Context) {
 		if a.switchRow(c, row, "link brackets", "Show link brackets",
 			"Keep [[brackets]] visible when you’re reading.", a.prefs.ShowBrackets) {
 			a.prefs.ShowBrackets = !a.prefs.ShowBrackets
-			a.version++
-			a.saveSettings()
-			c.Invalidate()
+			a.saveAppearance(c)
 		}
 		row("title size", "Page title", "", func() {
-			a.segmented(c, "Page title", [][2]string{{"small", "Small"}, {"", "Default"}, {"large", "Large"}}, a.prefs.TitleSize,
+			a.segmented(c, "Page title", sizeOptions, a.prefs.TitleSize,
 				func(v string) { a.prefs.TitleSize = v })
 		})
 	})
 
-	a.card(c, "Paper Mono", func(row func(string, string, string, func()) ui.Element) {
+	a.card(c, "Paper Mono", func(row settingRow) {
 		cur := a.prefs.Weight
 		if cur == 0 {
 			cur = 400
 		}
-		row("weight", "Weight", "Choose the weight of Paper Mono text.", nil)
+		row("weight", "Weight", "", nil)
 		ui.Row(c).Padding(0, 14, 12, 14).Children(func() {
 			settingsTrack(c.Key("font weights"), a.th).Wrap().MaxWidthPercent(100).Children(func() {
 				for _, fw := range fontWeights {
 					b := a.settingsSegment(c, strconv.Itoa(fw.weight), fw.weight == cur, fw.weight).Tooltip(fw.name)
 					if b.Clicked() && fw.weight != cur {
 						a.prefs.Weight = pick(fw.weight == 400, 0, fw.weight)
-						a.version++
-						a.saveSettings()
-						c.Invalidate()
+						a.saveAppearance(c)
 					}
 				}
 			})
@@ -490,8 +496,7 @@ func (a *app) themePreview(c *ui.Context) {
 }
 
 func (a *app) libraryPage(c *ui.Context) {
-	th := a.th
-	a.card(c, "Graph", func(row func(string, string, string, func()) ui.Element) {
+	a.card(c, "Graph", func(row settingRow) {
 		if onIOS {
 			label := "On this device"
 			if a.prefs.Shared {
@@ -516,20 +521,18 @@ func (a *app) libraryPage(c *ui.Context) {
 	a.pageTagsCard(c)
 	today := a.clock().Format(dayLayout)
 	title, _ := core.FormatJournalName(today, a.g.dateFmt)
-	a.card(c, "Journals", func(row func(string, string, string, func()) ui.Element) {
+	a.card(c, "Journals", func(row settingRow) {
 		row("journal title", "Journal title", "Today’s page is “"+title+"”.", nil)
 		ui.Column(c).Padding(0, 8, 8, 8).Gap(1).Children(func() { a.journalTitleSettings(c, today) })
 	})
-	a.card(c, "Backups", func(row func(string, string, string, func()) ui.Element) {
+	a.card(c, "Backups", func(row settingRow) {
 		row("bak", "Copies before overwriting",
 			"When a page changes on disk while it has unsaved edits, the other copy is kept in grove/bak.", nil)
 	})
-	_ = th
 }
 
 func (a *app) aboutPage(c *ui.Context) {
-	th := a.th
-	a.card(c, "", func(row func(string, string, string, func()) ui.Element) {
+	a.card(c, "", func(row settingRow) {
 		row("about", "Grove", "A fast outliner for Markdown. Your notes stay plain files in your folder.", nil)
 		row("project", "Project page", projectURL, func() {
 			if a.button(c, "open project", "Open", false).Clicked() {
@@ -542,30 +545,15 @@ func (a *app) aboutPage(c *ui.Context) {
 		})
 	})
 	if a.upd != nil {
-		a.card(c, "Updates", func(row func(string, string, string, func()) ui.Element) {
+		a.card(c, "Updates", func(row settingRow) {
 			ui.Column(c).Padding(10, 14).Gap(4).Children(func() { a.updateSettings(c) })
 		})
 	}
-	_ = th
 }
 
 const projectURL = "https://github.com/suhasdarsi/grove"
 
 // --- Shortcuts -------------------------------------------------------------
-
-func (a *app) shortcutSearch(c *ui.Context) {
-	th := a.th
-	ui.Row(c.Key("key search")).Width(200).Height(a.optionHeight()).PaddingX(8).Gap(6).AlignItems(ui.Center).Radius(6).
-		Border(0.5, th.border).Background(th.surface).Children(func() {
-		iconEl(c, "search", th.text2)
-		ui.TextInputBase(c.Key("key search input"), &a.keySearch).Placeholder("Search shortcuts").Label("Search shortcuts").
-			Font(uiFace).FontSize(tsUI.size).LineHeight(tsUI.lh()).Grow(1).MinWidth(0).TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).PlaceholderColor(th.text2).FocusRing(false)
-		if a.keySearch != "" && a.iconButton(c, "clear keys", "x", "Clear shortcut search", true).Clicked() {
-			a.keySearch = ""
-			c.Invalidate()
-		}
-	})
-}
 
 // shortcutsPage lists every command by group, its keys as keycaps: a
 // command's can be pressed anew (click its keys), cleared (Delete while
@@ -595,7 +583,7 @@ func (a *app) shortcutsPage(c *ui.Context) {
 			continue
 		}
 		found = true
-		a.card(c, g, func(row func(string, string, string, func()) ui.Element) {
+		a.card(c, g, func(row settingRow) {
 			for _, cmd := range in {
 				detail := ""
 				if other, ok := clash[cmd.id]; ok {
@@ -606,7 +594,7 @@ func (a *app) shortcutsPage(c *ui.Context) {
 		})
 	}
 	if !found {
-		tsUI.on(ui.Text(c, "No matching shortcuts")).TextColor(th.text2).Padding(12, 2)
+		a.emptyResult(c, "search", "No matching shortcuts")
 	}
 	if q != "" {
 		return

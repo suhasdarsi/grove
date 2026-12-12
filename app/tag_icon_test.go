@@ -35,8 +35,8 @@ func TestTagIconIsStoredAsOneLine(t *testing.T) {
 	h.a.openPage(h.a.g.find("project"))
 	h.tt.Frame()
 	h.notShown("supertag-icon", "book-open")
-	for _, f := range h.a.supertagFields("project") {
-		if strings.Contains(strings.ToLower(f.name), "icon") {
+	for _, f := range h.a.tagDefs("project") {
+		if strings.Contains(strings.ToLower(f.Name), "icon") {
 			t.Fatalf("the icon is a field: %v", f)
 		}
 	}

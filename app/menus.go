@@ -27,13 +27,9 @@ func (a *app) pickerMenu(c *ui.Context, button ui.Element, build func(*ui.Menu))
 				Background(th.raised).NoShadow().Shadow(0, 6, 20, 0, th.shadow)
 		},
 		Item: func(item ui.Element) {
-			tsUI.on(item).MinHeight(a.optionHeight()).Padding(5, 9).Radius(6).Cursor(ui.CursorPointer)
+			tsUI.on(item).MinHeight(a.controlHeight(34)).Padding(5, 9).Radius(6).Cursor(ui.CursorPointer)
 		},
 	})
-}
-
-func (a *app) optionHeight() float32 {
-	return pick[float32](a.phone || onIOS, 44, 34)
 }
 
 // propertyIcon uses the same symbols in the header and the type picker.
@@ -64,4 +60,12 @@ func propertyAction(label, symbol string) func(ui.MenuItemContent) {
 			tsUI.on(ui.Text(c, label)).TextColor(x.Text).Shrink(1).MinWidth(0)
 		})
 	}
+}
+
+// Touch targets stay usable on phones and on wide iPad layouts.
+func (a *app) controlHeight(desktop float32) float32 {
+	if a.phone || onIOS {
+		return max(44, desktop)
+	}
+	return desktop
 }

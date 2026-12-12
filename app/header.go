@@ -111,22 +111,19 @@ func (a *app) popover(el ui.Element) ui.Element {
 }
 
 // menuRow is a menu's row: a 16px icon and a label.
-func (a *app) menuRow(c *ui.Context, key, name, label string, enabled bool) ui.Element {
+func (a *app) menuRow(c *ui.Context, key, name, label string) ui.Element {
 	th := a.th
-	r := ui.Row(c.Key(key)).Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).
-		Label(label).Role(ui.RoleButton).AccessDisabled(!enabled).Transition(hoverMotion)
+	r := ui.Row(c.Key(key)).Height(a.controlHeight(30)).Shrink(0).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).
+		Label(label).Role(ui.RoleButton).Transition(hoverMotion)
 	col, icol := th.text, th.text2
-	if enabled {
-		if key == "delete" && a.deleteArmed {
-			col, icol = th.danger(), th.danger()
-		}
-		r.Cursor(ui.CursorPointer)
-		if r.Hovered() {
-			r.Background(th.hover)
-		}
-	} else {
-		col, icol = th.text3, th.text3
+	if key == "delete" && a.deleteArmed {
+		col, icol = th.danger(), th.danger()
 	}
+	r.Cursor(ui.CursorPointer)
+	if r.Hovered() {
+		r.Background(th.hover)
+	}
+
 	r.Children(func() {
 		iconEl(c, name, icol)
 		tsUI.on(ui.Text(c, label)).TextColor(col).NoWrap().Grow(1)
@@ -139,8 +136,7 @@ func (a *app) menuRow(c *ui.Context, key, name, label string, enabled bool) ui.E
 
 // menuView is the "more" menu, under its button, when open: the page's
 // own actions, then Keyboard shortcuts and Settings (DESIGN.md 0.9).
-// The journal feed is no one page: its page actions are dimmed. Delete
-// page asks once more on the same row before it deletes.
+// Only offer actions that apply to the current destination.
 func (a *app) menuView(c *ui.Context) {
 	if !a.menuOpen {
 		a.deleteArmed = false
@@ -155,10 +151,11 @@ func (a *app) menuView(c *ui.Context) {
 		if ui.Box(c.Key("menu scrim")).Absolute().Left(0).Top(0).Size(w, h).Clicked() {
 			closeMenu()
 		}
-		const mw = 236
+		_, right, bottom, left := c.SafeArea()
+		mw := min(float32(236), w-left-right-16)
 		at := a.menuAt
-		m := a.popover(ui.Column(c.Key("menu")).Absolute().Left(max(8, at.X+at.W-mw)).Top(at.Y + at.H + 4).Width(mw).
-			Padding(6).Gap(1).Label("More"))
+		m := a.popover(ui.Column(c.Key("menu")).Absolute().Left(max(left+8, min(at.X+at.W-mw, w-right-mw-8))).Top(at.Y + at.H + 4).Width(mw).
+			Padding(6).Label("More"))
 		if m.Shortcut(0, ui.KeyEscape) {
 			closeMenu()
 			a.outline.Focus()
@@ -166,58 +163,62 @@ func (a *app) menuView(c *ui.Context) {
 		p := a.shown
 		page := !a.offNote() && !a.journal && p != nil
 		m.Children(func() {
-			if a.menuRow(c, "tag page", "plus", "Add tag to page", page).Clicked() && page {
-				closeMenu()
-				a.zoom = nil
-				a.version++
-				a.startPageTag(c, p)
-			}
-			if page && !p.journal() && a.menuRow(c, "supertag", "hashtag", "Configure supertag", true).Clicked() {
-				closeMenu()
-				a.openSupertagDefinition(p)
-			}
-			fav := page && a.isFavorite(p.name)
-			if a.menuRow(c, "favorite", "star", pick(fav, "Remove from favorites", "Add to favorites"), page).Clicked() && page {
-				closeMenu()
-				a.toggleFavorite(p.name)
-			}
-			if a.menuRow(c, "rename", "pencil", "Rename", page && !p.journal()).Clicked() && page && !p.journal() {
-				closeMenu()
-				a.startRename()
-			}
-			if page && p.exists && a.menuRow(c, "publish", "link", "Publish…", true).Clicked() {
-				closeMenu()
-				a.publishNote(p)
-			}
-			if a.menuRow(c, "copy", "copy", "Copy page as Markdown", page).Clicked() && page {
-				closeMenu()
-				a.flushEditing()
-				c.WriteClipboard(string(core.Serialize(p.doc)))
-				a.notice = fmt.Sprintf("Copied %q as Markdown.", p.name)
-			}
-			if !a.phone && a.menuRow(c, "sidebar", "panel-right", "Open in sidebar", page).Clicked() && page {
-				closeMenu()
-				a.pushPane(paneEntry{p: p})
-			}
-			del := page && p.exists
-			if a.menuRow(c, "delete", "trash-2", pick(a.deleteArmed, "Click again to delete", "Delete page"), del).Clicked() && del {
-				if !a.deleteArmed {
-					a.deleteArmed = true
-					c.Invalidate()
-				} else {
+			ui.Scroll(c.Key("actions")).MaxHeight(max(44, h-bottom-at.Y-at.H-24)).Gap(1).Children(func() {
+				action := func(key, icon, label string) bool {
+					if !a.menuRow(c, key, icon, label).Clicked() {
+						return false
+					}
 					closeMenu()
-					a.deletePage(p)
+					return true
 				}
-			}
-			ui.Box(c.Key("menu divider")).Height(8)
-			if a.menuRow(c, "shortcuts", "keyboard", "Keyboard shortcuts", true).Clicked() {
-				closeMenu()
-				a.openSettingsAt("Shortcuts")
-			}
-			if a.menuRow(c, "settings", "settings", "Settings", true).Clicked() {
-				closeMenu()
-				a.openSettings()
-			}
+				if a.phone && len(a.fwd) > 0 && action("forward", "arrow-right", "Forward") {
+					a.goForward()
+				}
+				if page {
+					if action("tag page", "plus", "Add tag to page") {
+						a.zoom = nil
+						a.version++
+						a.startPageTag(c, p)
+					}
+					if !p.journal() && action("supertag", "hashtag", "Configure supertag") {
+						a.openSupertagDefinition(p)
+					}
+					if action("favorite", "star", pick(a.isFavorite(p.name), "Remove from favorites", "Add to favorites")) {
+						a.toggleFavorite(p.name)
+					}
+					if !p.journal() && action("rename", "pencil", "Rename") {
+						a.startRename()
+					}
+					if p.exists && action("publish", "link", "Publish…") {
+						a.publishNote(p)
+					}
+					if action("copy", "copy", "Copy page as Markdown") {
+						a.flushEditing()
+						c.WriteClipboard(string(core.Serialize(p.doc)))
+						a.notice = fmt.Sprintf("Copied %q as Markdown.", p.name)
+					}
+					if !a.phone && action("sidebar", "panel-right", "Open in sidebar") {
+						a.pushPane(paneEntry{p: p})
+					}
+					if p.exists && a.menuRow(c, "delete", "trash-2", pick(a.deleteArmed, "Click again to delete", "Delete page")).Clicked() {
+						if a.deleteArmed {
+							closeMenu()
+							a.deletePage(p)
+						} else {
+							a.deleteArmed = true
+							c.Invalidate()
+						}
+					}
+					ui.Box(c.Key("menu gap")).Height(8).Shrink(0)
+				}
+				if action("shortcuts", "keyboard", "Keyboard shortcuts") {
+					a.openSettingsAt("Shortcuts")
+				}
+				if action("settings", "settings", "Settings") {
+					a.openSettings()
+				}
+			})
+
 		})
 	})
 }

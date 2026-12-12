@@ -75,7 +75,7 @@ func (a *app) pageProps(c *ui.Context) {
 		if len(fields) > 0 {
 			ui.Column(c.Key("page fields")).Gap(0).Children(func() {
 				for _, f := range fields {
-					headingFieldRow(c.Key(strings.ToLower(f.name))).Children(func() {
+					a.headingFieldRow(c.Key(strings.ToLower(f.name))).Children(func() {
 						a.headingFieldLabel(c, f.name, tsUI)
 						a.headingFieldValue(c, supertagCell{p: p, b: pre, field: f.name, in: a.sheet}, f.value)
 					})
@@ -88,40 +88,33 @@ func (a *app) pageProps(c *ui.Context) {
 	})
 }
 
-func headingFieldRow(c *ui.Context) ui.Element {
-	return ui.Row(c).MinHeight(28).AlignItems(ui.Center).Gap(10)
+func (a *app) headingFieldRow(c *ui.Context) ui.Element {
+	return ui.Row(c).MinHeight(a.controlHeight(28)).AlignItems(ui.Center).Gap(10)
 }
 
 func (a *app) headingFieldLabel(c *ui.Context, name string, style textStyle) ui.Element {
-	return style.on(ui.Text(c, name)).TextColor(a.th.text2).Width(120).Shrink(0).SingleLine()
+	return style.on(ui.Text(c, name)).TextColor(a.th.text2).Width(120).MaxWidthPercent(36).Shrink(0).SingleLine().Tooltip(name)
 }
 
 // headingFieldValue keeps links live; a click away from a link edits
 // the value on the page or block that owns it.
 func (a *app) headingFieldValue(c *ui.Context, cell supertagCell, value string) {
-	if edit := a.supertagEdit; edit != nil && edit.supertagCell == cell {
-		ui.Row(c.Key("value editor")).PaddingX(supertagCellPad).Grow(1).MinWidth(0).Children(func() {
-			a.supertagInput(c, edit, cell.field)
-		})
-		return
-	}
 	def := a.cellDef(cell)
-	if a.checkboxValue(c, cell, def, value, cell.field) {
+	if core.HasOptions(def.TypeOf()) || def.TypeOf() == core.TypeDate {
+		// Keep invalid input in the text row so its warning stays separately accessible.
+		if _, fits := def.Fit(value, a.g.dateFmt); fits {
+			a.propertyValue(c, cell, def, value, cell.field)
+			return
+		}
+	}
+	if a.fieldControl(c, cell, def, value, cell.field, supertagCellPad) {
 		return
 	}
 	th := a.th
-	runs := propRuns(value, th, a.g.resolve, a.g.supertagName)
-	box := ui.Row(c.Key("value")).Grow(1).Shrink(1).MinWidth(0).PaddingX(supertagCellPad).Radius(4).Cursor(ui.CursorText)
+	runs, address := a.noteFieldRuns(def, value, false)
+	box := ui.Row(c.Key("value")).Grow(1).Shrink(1).MinWidth(0).PaddingX(supertagCellPad).Radius(4).Cursor(ui.CursorText).Transition(hoverMotion)
 	if box.Hovered() {
 		box.Background(th.hover)
-	}
-	address := false
-	if strings.TrimSpace(value) == "" { // a faint "Empty"
-		runs = []run{{span: ui.Span{Text: "Empty", Color: th.text3}}}
-	} else if t := def.TypeOf(); t == core.TypeURL || t == core.TypeEmail {
-		if _, address = def.Fit(value, a.g.dateFmt); address { // in the link colour, opened by its button
-			runs = []run{{span: ui.Span{Text: strings.TrimSpace(value), Color: th.link}}}
-		}
 	}
 	clicked := false
 	box.Children(func() {

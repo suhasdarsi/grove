@@ -168,7 +168,7 @@ func (a *app) zoomFields(b *core.Block) map[*core.Block]string {
 func (a *app) zoomFieldRow(c *ui.Context, r row, chosen bool) {
 	cell := supertagCell{p: r.p, b: r.parent, field: r.zoomField, in: a.sheet}
 	field, _ := core.ReadField(r.b.Content) // already classified by zoomFields
-	line := headingFieldRow(c).PaddingX(a.gut)
+	line := a.headingFieldRow(c).PaddingX(a.gut)
 	a.boxes[r.b] = line.Bounds()
 	if chosen {
 		line.Background(a.th.selection)

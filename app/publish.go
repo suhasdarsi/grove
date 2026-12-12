@@ -127,19 +127,13 @@ func (a *app) publishTick(c *ui.Context) {
 
 func (a *app) publishInput(c *ui.Context, label string, value *string, password bool) {
 	th := a.th
-	ui.Row(c.Key(label)).Height(38).PaddingX(11).Gap(7).Radius(7).Border(1, th.border).Background(th.surface).AlignItems(ui.Center).Children(func() {
-		if label == "Find a note" {
-			iconEl(c, "search", th.text2)
-		}
+	ui.Row(c.Key(label)).Height(a.controlHeight(38)).PaddingX(11).Gap(7).Radius(7).Border(1, th.border).Background(th.surface).AlignItems(ui.Center).Children(func() {
 		input := ui.TextInputBase(c.Key("input"), value).Label(label).Placeholder(label).Font(uiFace).FontSize(listText().size).LineHeight(listText().lh()).
 			Grow(1).MinWidth(0).TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).PlaceholderColor(th.text2)
 		if password {
 			input.Password()
 		}
-		if label == "Find a note" && *value != "" && a.iconButton(c, "clear", "x", "Clear search", true).Clicked() {
-			*value = ""
-			c.Invalidate()
-		}
+
 	})
 }
 
@@ -198,7 +192,7 @@ func (a *app) publishPage(c *ui.Context) {
 	a.publishInput(c, "Site introduction (optional)", &p.site.Introduction, false)
 	ui.Row(c.Key("selection")).Wrap().Gap(6).Padding(12, 0, 2, 0).AlignItems(ui.Center).Children(func() {
 		listText().w(600).on(ui.Text(c, itoa(len(p.site.Selection))+" selected")).TextColor(th.text).Grow(1)
-		if a.publishButton(c, pick(p.onlySelected, "All notes", "Selected only"), false) {
+		if (p.onlySelected || len(p.site.Selection) > 0) && a.publishButton(c, pick(p.onlySelected, "All notes", "Selected only"), false) {
 			p.onlySelected = !p.onlySelected
 			p.query = ""
 			p.offset = 0
@@ -206,12 +200,13 @@ func (a *app) publishPage(c *ui.Context) {
 		}
 		if len(p.site.Selection) > 0 && a.publishButton(c, "Clear selection", false) {
 			clear(p.site.Selection)
+			p.onlySelected = false
 			p.offset = 0
 			c.Invalidate()
 		}
 	})
 	before := p.query
-	a.publishInput(c, "Find a note", &p.query, false)
+	a.filterInput(c, &p.query, "Find a note", "Find a note", "Clear search")
 	if before != p.query {
 		p.offset = 0
 	}
@@ -241,11 +236,11 @@ func (a *app) publishPage(c *ui.Context) {
 	end := min(len(matched), p.offset+batch)
 	ui.Column(c.Key("notes")).Background(th.panelFill()).Radius(12).Padding(4).Children(func() {
 		if len(matched) == 0 {
-			a.emptyResult(c, "search", "No matching notes")
+			a.emptyResult(c, "search", pick(p.onlySelected && len(p.site.Selection) == 0, "No notes selected. Choose All notes to browse.", "No matching notes"))
 		}
 		for _, page := range matched[p.offset:end] {
 			selected := p.site.Selection[page.rel]
-			row := ui.Row(c.Key(page.rel)).Transition(hoverMotion).Height(pick[float32](a.phone, 44, 36)).AlignItems(ui.Center).Gap(9).PaddingX(10).Radius(6).
+			row := ui.Row(c.Key(page.rel)).Transition(hoverMotion).Height(a.controlHeight(36)).AlignItems(ui.Center).Gap(9).PaddingX(10).Radius(6).
 				Cursor(ui.CursorPointer).Role(ui.RoleCheckBox).Checked(selected).Focusable().Label("Include " + page.shownName())
 			if row.Hovered() || row.Focused() {
 				row.Background(th.hover)
@@ -284,7 +279,7 @@ func (a *app) publishPage(c *ui.Context) {
 			}
 		}
 		ui.Box(c).Grow(1)
-		if a.publishButton(c, "Review site", true) {
+		if (len(p.site.Selection) > 0 || len(p.site.Live) > 0) && a.publishButton(c, "Review site", true) {
 			a.reviewPublish()
 			c.Invalidate()
 		}
@@ -339,7 +334,7 @@ func (a *app) publishReview(c *ui.Context) {
 		}
 	}
 	slices.Sort(removed)
-	ui.Column(c.Key("summary")).Transition(surfaceMotion).Gap(5).Padding(12).Radius(9).Background(th.raised).Children(func() {
+	ui.Column(c.Key("summary")).Transition(surfaceMotion).Gap(5).Padding(12).Radius(12).Background(th.panelFill()).Children(func() {
 		tsCaption.on(ui.Text(c, plural(len(s.notes), "public note"))).TextColor(th.text2)
 		for _, n := range s.notes {
 			listText().on(ui.Text(c, n.Title)).TextColor(th.text)

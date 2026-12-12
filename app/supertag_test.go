@@ -57,8 +57,8 @@ func TestConfigureSupertagFromPageMenu(t *testing.T) {
 	h.tt.Type("Toni Morrison")
 	h.key(0, ui.KeyEnter)
 	h.tt.Frame()
-	fields := h.a.supertagFields("Book")
-	if len(fields) != 1 || fields[0] != (supertagField{name: "Author", value: "Toni Morrison"}) {
+	fields := h.a.tagDefs("Book")
+	if len(fields) != 1 || fields[0].Name != "Author" || fields[0].Value != "Toni Morrison" {
 		t.Fatalf("template field was not recorded: %v", fields)
 	}
 }
@@ -396,8 +396,8 @@ func TestSupertagAddFieldFitsAnEmptyTableInTheSmallestWindow(t *testing.T) {
 	h.tt.Type("Status")
 	h.key(0, ui.KeyEnter)
 	h.tt.Frame()
-	fields := h.a.supertagFields("Project")
-	if len(fields) != 2 || fields[1].name != "Status" {
+	fields := h.a.tagDefs("Project")
+	if len(fields) != 2 || fields[1].Name != "Status" {
 		t.Fatalf("the narrow toolbar did not add the field: %v", fields)
 	}
 }

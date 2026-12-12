@@ -10,15 +10,14 @@ import (
 
 // Include tags used in the graph and templates that have never been used.
 func (g *graph) eachSupertag(visit func(key, name string)) {
-	builtIn := strings.ToLower(actionSupertag)
-	visit(builtIn, actionSupertag)
+	visit(actionKey, actionSupertag)
 	for key, p := range g.byName {
-		if key != builtIn && templateBlock(p) != nil && len(g.supertags[key]) == 0 {
+		if key != actionKey && templateBlock(p) != nil && len(g.supertags[key]) == 0 {
 			visit(key, p.name)
 		}
 	}
 	for key := range g.supertags {
-		if key != builtIn {
+		if key != actionKey {
 			visit(key, g.supertagName(key))
 		}
 	}
@@ -86,7 +85,7 @@ func (a *app) supertagsView(c *ui.Context) {
 		ui.List(c, &a.supertagList, len(names), func(i int) {
 			name := names[i]
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				open := ui.Row(c.Key("open")).Grow(1).MinWidth(0).Height(34).PaddingX(10).Gap(8).AlignItems(ui.Center).
+				open := ui.Row(c.Key("open")).Grow(1).MinWidth(0).Height(a.controlHeight(34)).PaddingX(10).Gap(8).AlignItems(ui.Center).
 					Radius(6).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label(name)
 				open.Transition(hoverMotion)
 				if open.Hovered() || open.Focused() {
@@ -95,8 +94,8 @@ func (a *app) supertagsView(c *ui.Context) {
 				open.Children(func() { // the tag, its fields, and how many pages and blocks have it
 					listText().on(ui.RichText(c, supertagSpan("#"+name, th))).SingleLine().Shrink(1).MinWidth(0).MaxWidthPercent(75).Tooltip(name)
 					var fields []string
-					for _, f := range a.supertagFields(name) {
-						fields = append(fields, f.name)
+					for _, f := range a.tagDefs(name) {
+						fields = append(fields, f.Name)
 					}
 					tsCaption.on(ui.Text(c.Key("fields"), strings.Join(fields, " · "))).TextColor(th.text2).
 						SingleLine().Grow(1).Shrink(1).MinWidth(0).Tooltip(strings.Join(fields, " · "))
@@ -124,41 +123,10 @@ func (a *app) supertagsView(c *ui.Context) {
 }
 
 func (a *app) directoryFilter(c *ui.Context) bool {
-	query := &a.supertagQuery
-	th := a.th
-	before := *query
-	open := false
-	label := "Filter supertags"
-	bar := ui.Row(c.Key(label)).Height(36).Padding(0, 4, 0, 10).Gap(8).AlignItems(ui.Center).
-		Background(th.raised).Radius(7).Border(1, th.taskRim).Shrink(0)
-	bar.Children(func() {
-		iconEl(c, "search", th.text2)
-		input := tsUI.on(ui.TextInputBase(c.Key("filter"), query).Label(label).Placeholder("Filter tags")).
-			TextColor(th.text).PlaceholderColor(th.text2).CaretColor(th.accent).SelectionColor(th.textSel).Grow(1).MinWidth(0).FocusRing(false).
-			OnTextKey(func(k ui.TextKey) bool {
-				if k.Mods != 0 || k.Key != ui.KeyEscape {
-					return false
-				}
-				k.SetText("")
-				*query = ""
-				return true
-			})
-		open = input.Submitted()
-		if open {
-			c.Invalidate()
-		}
-		if input.Focused() {
-			bar.Border(1, th.accent)
-		}
-		if *query != "" {
-			if a.iconButton(c, "clear", "x", "Clear supertags filter", true).Clicked() {
-				*query = ""
-				c.Invalidate()
-			}
-		}
-	})
-	if before != *query {
+	before := a.supertagQuery
+	submit := a.filterInput(c, &a.supertagQuery, "Filter supertags", "Filter tags", "Clear supertags filter")
+	if before != a.supertagQuery {
 		a.supertagList.ScrollTo(0, ui.Start)
 	}
-	return open
+	return submit
 }

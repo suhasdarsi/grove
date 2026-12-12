@@ -215,15 +215,22 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 	}
 }
 
-func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label string) {
+// Inline fields, headings and tables share the editor and checkbox lifecycle.
+// A raw outline keeps its own caret positioning and link hit testing.
+func (a *app) fieldControl(c *ui.Context, cell supertagCell, def core.Field, value, label string, pad float32) bool {
 	if edit := a.supertagEdit; edit != nil && edit.supertagCell == cell {
-		ui.Row(c.Key("value editor")).PaddingX(supertagCellPad).Grow(1).MinWidth(0).Children(func() {
-			a.supertagInput(c, edit, label)
-		})
-		return
+		ui.Row(c.Key("value editor")).PaddingX(pad).Grow(1).MinWidth(0).Children(func() { a.supertagInput(c, edit, label) })
+		return true
 	}
-	def := a.cellDef(cell)
-	if a.checkboxValue(c, cell, def, value, label) {
+	return a.checkboxValue(c, cell, def, value, label)
+}
+
+func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label string) {
+	a.propertyValue(c, cell, a.cellDef(cell), value, label)
+}
+
+func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, value, label string) {
+	if a.fieldControl(c, cell, def, value, label, supertagCellPad) {
 		return
 	}
 	th := a.th
@@ -234,13 +241,20 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 		v.Cursor(ui.CursorPointer).AlignItems(ui.Center)
 	}
 	v.Transition(hoverMotion)
-	if v.Hovered() {
+	if !cell.table && (a.phone || onIOS) {
+		v.MinHeight(a.controlHeight(28)).AlignItems(ui.Center)
+	}
+	if v.Hovered() || v.Focused() {
 		v.Background(th.raised)
 	}
 	v.Children(func() { // an empty value shows a faint "Empty"; a choice, as the cards show it, a pill
 		kind, fit := a.displayField(def, value)
 		switch {
 		case value != "" && kind == core.TypeChoice:
+			// The note keeps the author's capitalization. Tables group by the declared spelling.
+			if !cell.table && !cell.def && cell.tag == "" {
+				fit = strings.TrimSpace(value)
+			}
 			st := tsCaption
 			st.face = faceUI
 			a.statePill(c.Key("pill"), st, fit, strings.EqualFold(def.Name, "status")).Shrink(1).MinWidth(0)
@@ -360,7 +374,7 @@ func (a *app) choiceList(c *ui.Context, edit *supertagEdit, input ui.Element) {
 	th := a.th
 	shown := edit.shown()
 	lit := edit.lit(shown)
-	rowH := a.optionHeight()
+	rowH := a.controlHeight(34)
 	w, h := c.Size()
 	top, right, bottom, left := c.SafeArea()
 	left, top = left+8, top+8
@@ -542,7 +556,7 @@ func (a *app) writeCell(cell supertagCell, before, value string) {
 			if err != nil {
 				return err
 			}
-			return setSupertagField(cell.p.doc, template, cell.field, value, a.tagDefs)
+			return core.SetBlockField(cell.p.doc, template, cell.field, value, a.tagDefs)
 		})
 		return
 	}
@@ -552,18 +566,10 @@ func (a *app) writeCell(cell supertagCell, before, value string) {
 	}
 	a.cur = cell.p
 	if a.change(func() error {
-		return setSupertagField(cell.p.doc, cell.b, cell.field, value, a.tagDefs)
+		return core.SetBlockField(cell.p.doc, cell.b, cell.field, value, a.tagDefs)
 	}) {
 		a.g.reindex(cell.p)
 	}
-}
-
-func setSupertagField(doc *core.Document, b *core.Block, name, value string, defs core.Defs) error {
-	return core.SetBlockField(doc, b, name, value, defs)
-}
-
-func appendSupertagField(doc *core.Document, parent *core.Block, field supertagField) error {
-	return core.AppendField(doc, parent, core.Field{Name: field.name, Value: field.value})
 }
 
 func (a *app) addSupertagField(p *pageState, name string) {
@@ -571,8 +577,8 @@ func (a *app) addSupertagField(p *pageState, name string) {
 		a.notice = "Could not add the field: " + err.Error() + ". Nothing was changed."
 		return
 	}
-	for _, f := range a.supertagFields(p.name) {
-		if strings.EqualFold(f.name, name) {
+	for _, f := range a.tagDefs(p.name) {
+		if strings.EqualFold(f.Name, name) {
 			a.notice = "That field already exists."
 			return
 		}
@@ -583,7 +589,7 @@ func (a *app) addSupertagField(p *pageState, name string) {
 		if err != nil {
 			return err
 		}
-		return appendSupertagField(p.doc, template, supertagField{name: name})
+		return core.AppendField(p.doc, template, core.Field{Name: name})
 	})
 }
 
@@ -647,19 +653,18 @@ func (a *app) supertagDefinition(c *ui.Context, e paneEntry) {
 			ui.Box(c.Key("menu column")).Width(28).Shrink(0) // over each field's menu button
 		})
 		template := templateBlock(e.p)
-		for _, field := range a.supertagFields(name) {
-			def := a.cellDef(supertagCell{p: e.p, b: template, field: field.name, def: true})
-			ui.Column(c.Key(field.name)).Gap(2).Children(func() {
+		for _, def := range a.tagDefs(name) {
+			ui.Column(c.Key(def.Name)).Gap(2).Children(func() {
 				ui.Row(c.Key("row")).PaddingX(8).MinHeight(30).AlignItems(ui.Center).Gap(12).Children(func() {
 					ui.Row(c).Width(0).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(8).Children(func() {
-						a.fieldName(c, supertagCell{p: e.p, field: field.name, in: e.s, def: true, name: true})
+						a.fieldName(c, supertagCell{p: e.p, field: def.Name, in: e.s, def: true, name: true})
 						a.fieldTypeMenu(c, e.p, def)
 					})
 					ui.Row(c).Width(0).Grow(1).MinWidth(0).Children(func() {
-						a.supertagValue(c, supertagCell{p: e.p, b: template, field: field.name, in: e.s, def: true}, field.value, "Default for "+field.name)
+						a.propertyValue(c, supertagCell{p: e.p, b: template, field: def.Name, in: e.s, def: true}, def, def.Value, "Default for "+def.Name)
 					})
-					a.iconButton(c, "field menu", "ellipsis", "Field "+field.name, true).Focusable().Tooltip("Move or delete " + field.name).
-						Menu(func(m *ui.Menu) { a.fieldMenu(m, e.p, field.name) })
+					a.iconButton(c, "field menu", "ellipsis", "Field "+def.Name, true).Focusable().Tooltip("Move or delete " + def.Name).
+						Menu(func(m *ui.Menu) { a.fieldMenu(m, e.p, def.Name) })
 				})
 				if core.HasOptions(def.TypeOf()) {
 					a.optionsEditor(c, e, def)
@@ -692,8 +697,8 @@ func (a *app) createTaggedBlock(tag *pageState) {
 		if err != nil {
 			return err
 		}
-		for _, field := range a.supertagFields(name) {
-			if err := appendSupertagField(p.doc, b, field); err != nil {
+		for _, field := range a.tagDefs(name) {
+			if err := core.AppendField(p.doc, b, field); err != nil {
 				return err
 			}
 		}

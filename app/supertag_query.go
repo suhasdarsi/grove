@@ -65,14 +65,14 @@ const (
 func (a *app) queryColumns(q supertagQuery, depth int) []string {
 	var cols []string
 	room := a.textWidth(depth) - queryTitleMin
-	for _, f := range a.supertagFields(q.tag) {
-		if strings.EqualFold(f.name, q.field) {
+	for _, f := range a.tagDefs(q.tag) {
+		if strings.EqualFold(f.Name, q.field) {
 			continue
 		}
-		if room -= a.queryColWidth(q.tag, f.name); room < 0 {
+		if room -= a.queryColWidth(q.tag, f.Name); room < 0 {
 			break
 		}
-		cols = append(cols, f.name)
+		cols = append(cols, f.Name)
 	}
 	return cols
 }
@@ -101,8 +101,8 @@ func (a *app) queryHeadView(c *ui.Context, it item) {
 	v := q.view()
 	set := func(v tableView) { a.setQueryView(it.p, it.query, v) }
 	var fields []string
-	for _, f := range a.supertagFields(q.tag) {
-		fields = append(fields, f.name)
+	for _, f := range a.tagDefs(q.tag) {
+		fields = append(fields, f.Name)
 	}
 	ui.Row(c.Key("query head")).Padding(0, a.gut, 0, a.queryInset(it.projection.depth)).Gap(0).AlignItems(ui.Center).Children(func() {
 		if len(fields) > 0 {

@@ -130,7 +130,7 @@ func (a *app) receiveDrive(c *ui.Context) {
 // The provider transfers the files. Grove only reports what it can observe locally.
 func (a *app) driveCard(c *ui.Context) {
 	d := &a.drive
-	a.card(c, "iCloud Drive", func(row func(string, string, string, func()) ui.Element) {
+	a.card(c, "iCloud Drive", func(row settingRow) {
 		switch {
 		case d.confirm != nil:
 			row("confirm copy", "Copy notes to "+folderLabel(d.confirm.Path)+"?", "Copies pages, journals, assets and graph settings into an empty folder. Grove will switch to the copy. The original, backups and Trash stay here.", nil)

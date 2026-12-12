@@ -215,7 +215,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	th := a.th
 	name := it.label
 	current := a.sideCurrent(it) && marked
-	r := ui.Row(c).Height(pick[float32](a.phone || onIOS, 44, 34)).PaddingX(12).AlignItems(ui.Center).Radius(8).Gap(10).Transition(hoverMotion).
+	r := ui.Row(c).Height(a.controlHeight(34)).PaddingX(12).AlignItems(ui.Center).Radius(8).Gap(10).Transition(hoverMotion).
 		Cursor(ui.CursorPointer).Focusable().Role(ui.RoleListItem) // reached by Tab, opened by Enter or Space; its texts stay readable
 	t, w := th.sideText, tsUI.weight
 

@@ -229,7 +229,7 @@ func (a *app) refsLabel(c *ui.Context, it item) {
 		top = 18
 	}
 	ui.Column(c).Padding(top, a.gut, 0, a.gut).Children(func() {
-		bar := ui.Row(c).Height(pick[float32](a.phone || onIOS, 44, 32)).AlignItems(ui.Center).Gap(10).
+		bar := ui.Row(c).Height(a.controlHeight(32)).AlignItems(ui.Center).Gap(10).
 			Role(ui.RoleButton).Focusable().Expanded(open).Label(label).Cursor(ui.CursorPointer)
 		ink := th.text2
 		bar.Transition(hoverMotion)

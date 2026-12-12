@@ -239,3 +239,22 @@ func TestPublishedGraphAndFeatureUseOnlyPublicLinks(t *testing.T) {
 		t.Fatal("unpublished site still contains introduction", err)
 	}
 }
+
+func TestClearPublishSelectionReturnsToBrowsing(t *testing.T) {
+	h := publishGraph(t)
+	h.tt.SetSize(1200, 900)
+	h.a.openSettingsAt("Publish")
+	h.tt.Frame()
+	h.notShown("Review site")
+	h.click("Include Studio")
+	h.tt.Frame()
+	h.click("Selected only")
+	h.tt.Frame()
+	h.click("Clear selection")
+	h.tt.Frame()
+	h.shown("0 selected", "Include Studio", "Include Orchard")
+	h.notShown("Review site")
+	if h.a.publish.pending != nil || h.a.publish.review != nil {
+		t.Fatal("clearing created a publication")
+	}
+}

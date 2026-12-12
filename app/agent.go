@@ -108,7 +108,7 @@ func (a *app) agentPage(c *ui.Context) {
 			tsCaption.on(ui.Text(c.Key(key), label)).TextColor(th.text2)
 		}
 	}
-	a.card(c, "Command", func(row func(string, string, string, func()) ui.Element) {
+	a.card(c, "Command", func(row settingRow) {
 		want := ""
 		if exeErr == nil {
 			want = shimText(exe)
@@ -135,7 +135,7 @@ func (a *app) agentPage(c *ui.Context) {
 		a.codeBlock(c, "examples", "G=$(grove where --plain)\ngrove search \"$G\" garden\ngrove append \"$G\" today \"TODO Call [[Sam]]\"\ngrove help")
 	})
 
-	a.card(c, "Claude Code", func(row func(string, string, string, func()) ui.Element) {
+	a.card(c, "Claude Code", func(row settingRow) {
 		want := skillText()
 		state := installState(skillPath, want, "name: grove")
 		row("skill", "Grove skill", "Teaches Claude Code to manage your notes with the grove command, which it needs too. Goes in "+tilde(filepath.Dir(skillPath))+".", func() {
@@ -154,7 +154,7 @@ func (a *app) agentPage(c *ui.Context) {
 		})
 	})
 
-	a.card(c, "Other agents", func(row func(string, string, string, func()) ui.Element) {
+	a.card(c, "Other agents", func(row settingRow) {
 		row("prompt", "Any agent that runs commands", "With the command installed, paste this to it.", nil)
 		a.codeBlock(c, "prompt", "Run `grove help` and follow it to read and change my Grove notes.")
 	})

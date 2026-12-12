@@ -4,6 +4,19 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.23.6] - 2026-12-12
+
+### Changed
+
+- More offers actions for the current page or collection. Phones can go
+  forward from this menu, which scrolls on short screens.
+- Page and zoomed block properties use the same date and choice controls as
+  tables. Cards, queries and editors read the same field definitions.
+- Simplified Appearance controls and unified filters in Tags, Shortcuts and
+  Publish. Clearing a selection returns to browsing. Live removals still
+  require review.
+- Enlarged touch targets in lists, tables, menus and Settings.
+
 ## [0.23.5] - 2026-12-12
 
 ### Changed
