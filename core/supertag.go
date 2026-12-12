@@ -78,6 +78,8 @@ var builtinFields = map[string][]string{"action item": {"Due", "Captured", "Sour
 // Field is one "Name: value" line. A tag's definition of it also has
 // its type and, for a choice, its options (fieldtype.go).
 type Field struct {
+	LinkSpec
+	Inverse   bool `json:"-"`
 	automatic OptionColors
 	Name      string       `json:"name"`
 	Value     string       `json:"value"`
@@ -226,6 +228,9 @@ func TemplateFields(tag string, page *Document) []Field {
 			first, _, _ := strings.Cut(row.Content, "\n")
 			if f, ok := ReadField(first); ok { // a name that would not read back is no field
 				f.Type, f.Options = readFieldType(row)
+				if f.Type == TypeRelation || f.Type == TypeRollup {
+					f.LinkSpec = readLinkSpec(row)
+				}
 				f.Colors, _ = readOptionColors(row)
 				f.automatic = automaticColors(f.Options)
 				add(f)
@@ -704,6 +709,9 @@ func AddPageTagAdopting(doc *Document, tag string, defs Defs) (bool, []string, e
 		h = PreHeader(pre, defs)
 		at = h.end
 		for _, f := range defs(tag) {
+			if f.Type == TypeRollup {
+				continue
+			}
 			if _, ok := PreField(pre, f.Name, defs); ok {
 				continue
 			}

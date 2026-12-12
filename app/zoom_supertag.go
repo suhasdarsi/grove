@@ -32,7 +32,7 @@ func (a *app) isSupertagNote(b *core.Block) bool {
 }
 
 func (a *app) hasNoteFields(name string) bool {
-	return !strings.EqualFold(name, actionSupertag) && len(a.tagDefs(name)) > 0
+	return !strings.EqualFold(name, actionSupertag) && len(a.viewFields(name)) > 0
 }
 
 // Outline edits use the same neighbor rules as a folded branch without

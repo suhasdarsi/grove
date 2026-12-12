@@ -110,6 +110,7 @@ func (p *pageState) date() string {
 // The index is kept per page and updated when a page is saved or read,
 // so typing never waits on it.
 type graph struct {
+	templates map[*pageState]bool // source pages for reverse relations
 	dir       string
 	byName    map[string]*pageState
 	linked    map[string]map[*pageState]int    // lower name -> pages referring to it, with counts
@@ -393,7 +394,16 @@ func (g *graph) reindex(p *pageState) {
 	for _, id := range p.ids {
 		g.blocks[id] = p
 	}
-	if tpl := templateBlock(p) != nil; tpl != p.template || !maps.Equal(before, p.supertags) {
+	tpl := templateBlock(p) != nil
+	if !tpl {
+		delete(g.templates, p)
+	} else {
+		if g.templates == nil {
+			g.templates = map[*pageState]bool{}
+		}
+		g.templates[p] = true
+	}
+	if tpl != p.template || !maps.Equal(before, p.supertags) {
 		p.template = tpl
 		g.tagsGen++
 	}

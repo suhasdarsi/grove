@@ -107,7 +107,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 		c.Invalidate()
 	}
 	rows, groups := arr.out, arr.groups
-	fields := a.tagDefs(name)
+	fields := a.viewFields(name)
 	setView := func(v tableView) { a.setTagView(name, v) }
 	th := a.th
 	const (

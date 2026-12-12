@@ -33,14 +33,14 @@ func (a *app) querySupertags(q supertagQuery) []taggedBlock {
 		return nil
 	}
 	def := core.Field{Name: q.field}
-	for _, f := range a.tagDefs(q.tag) {
+	for _, f := range a.viewFields(q.tag) {
 		if strings.EqualFold(f.Name, q.field) {
 			def = f
 		}
 	}
 	var results []taggedBlock
 	for _, entry := range a.tagged(q.tag) {
-		if def.MatchValue(a.fieldValue(entry.b, q.field), q.value, a.g.dateFmt) {
+		if def.MatchValue(a.viewValue(q.tag, entry.b, def), q.value, a.g.dateFmt) {
 			results = append(results, entry)
 		}
 	}
@@ -65,7 +65,7 @@ const (
 func (a *app) queryColumns(q supertagQuery, depth int) []string {
 	var cols []string
 	room := a.textWidth(depth) - queryTitleMin
-	for _, f := range a.tagDefs(q.tag) {
+	for _, f := range a.viewFields(q.tag) {
 		if strings.EqualFold(f.Name, q.field) {
 			continue
 		}
@@ -101,7 +101,7 @@ func (a *app) queryHeadView(c *ui.Context, it item) {
 	v := q.view()
 	set := func(v tableView) { a.setQueryView(it.p, it.query, v) }
 	var fields []string
-	for _, f := range a.tagDefs(q.tag) {
+	for _, f := range a.viewFields(q.tag) {
 		fields = append(fields, f.Name)
 	}
 	ui.Row(c.Key("query head")).Padding(0, a.gut, 0, a.queryInset(it.projection.depth)).Gap(0).AlignItems(ui.Center).Children(func() {

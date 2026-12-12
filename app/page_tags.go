@@ -30,7 +30,7 @@ func (a *app) pageFields(pre *core.Block) (fields []pageField, text string) {
 	h := core.PreHeader(pre, a.tagDefs)
 	seen := map[string]bool{}
 	for _, tag := range h.Tags {
-		for _, f := range a.tagDefs(tag) {
+		for _, f := range a.viewFields(tag) {
 			key := strings.ToLower(f.Name)
 			if seen[key] {
 				continue
@@ -100,6 +100,10 @@ func (a *app) headingFieldLabel(c *ui.Context, name string, style textStyle) ui.
 // the value on the page or block that owns it.
 func (a *app) headingFieldValue(c *ui.Context, cell supertagCell, value string) {
 	def := a.cellDef(cell)
+	if def.Type == core.TypeRelation || def.Type == core.TypeRollup {
+		a.propertyValue(c, cell, def, value, cell.field)
+		return
+	}
 	if core.HasOptions(def.TypeOf()) || def.TypeOf() == core.TypeDate {
 		// Keep invalid input in the text row so its warning stays separately accessible.
 		if _, fits := def.Fit(value, a.g.dateFmt); fits || def.TypeOf() == core.TypeMulti {

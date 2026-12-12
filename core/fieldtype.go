@@ -26,6 +26,8 @@ import (
 // declaring a type rewrites nothing. A value that does not fit its type
 // is still the value: shown as written, never changed on its own.
 const (
+	TypeRelation = "relation"
+	TypeRollup   = "rollup"
 	TypeText     = "text"
 	TypeChoice   = "choice"       // single select: one of the options
 	TypeMulti    = "multi-select" // any of the options, comma separated
@@ -37,7 +39,7 @@ const (
 )
 
 // FieldTypes are the types a field can have, in the order menus list them.
-var FieldTypes = []string{TypeText, TypeNumber, TypeChoice, TypeMulti, TypeDate, TypeCheckbox, TypeURL, TypeEmail}
+var FieldTypes = []string{TypeText, TypeNumber, TypeChoice, TypeMulti, TypeDate, TypeCheckbox, TypeURL, TypeEmail, TypeRelation, TypeRollup}
 
 // typeAliases are the other words a type line may use for a type: what
 // people call them elsewhere. Grove writes the type's own word.
@@ -130,6 +132,9 @@ func (f Field) Fit(value, format string) (string, bool) {
 		return "", true
 	}
 	switch f.TypeOf() {
+	case TypeRelation:
+		links, ok := RelationLinks(v)
+		return v, ok && (!f.Single || len(links) <= 1)
 	case TypeChoice:
 		if i := optionIndex(f.Options, v); i >= 0 {
 			return f.Options[i], true
@@ -152,7 +157,7 @@ func (f Field) Fit(value, format string) (string, bool) {
 		}
 		return strings.Join(out, ", "), true
 	case TypeNumber:
-		_, ok := parseNumber(v)
+		_, ok := NumberValue(v)
 		return v, ok
 	case TypeURL:
 		return v, isURL(v)
@@ -276,7 +281,7 @@ func Checked(value string) bool {
 	return v == "yes" || v == "true"
 }
 
-func parseNumber(v string) (float64, bool) {
+func NumberValue(v string) (float64, bool) {
 	n, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
 	return n, err == nil && !math.IsNaN(n) && !math.IsInf(n, 0)
 }
@@ -298,6 +303,8 @@ func DateOf(value, format string) (string, bool) {
 // Allowed says what values the field takes, for a refusal.
 func (f Field) Allowed(format string) string {
 	switch f.TypeOf() {
+	case TypeRelation:
+		return "page links or block references"
 	case TypeChoice:
 		if len(f.Options) == 0 {
 			return "one of its options, and it has none yet"
@@ -359,8 +366,8 @@ func (f Field) MatchValue(actual, want, format string) bool {
 	}
 	switch f.TypeOf() {
 	case TypeNumber:
-		a, okA := parseNumber(actual)
-		b, okB := parseNumber(want)
+		a, okA := NumberValue(actual)
+		b, okB := NumberValue(want)
 		return okA && okB && a == b
 	case TypeCheckbox:
 		a, okA := f.Fit(actual, format)
@@ -391,6 +398,9 @@ func (f Field) Key(value, format string) SortKey {
 		return SortKey{rank: 2}
 	}
 	k := SortKey{s: strings.ToLower(v)}
+	if f.TypeOf() == TypeRollup && (f.Calculation == "Count" || f.Calculation == "Sum" || f.Calculation == "Average" || f.Calculation == "Unchecked") {
+		return Field{Type: TypeNumber}.Key(v, format)
+	}
 	switch f.TypeOf() {
 	case TypeChoice:
 		if i := optionIndex(f.Options, v); i >= 0 {
@@ -406,7 +416,7 @@ func (f Field) Key(value, format string) SortKey {
 			return k
 		}
 	case TypeNumber:
-		if n, ok := parseNumber(v); ok {
+		if n, ok := NumberValue(v); ok {
 			return SortKey{n: n}
 		}
 	case TypeCheckbox:

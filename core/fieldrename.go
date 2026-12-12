@@ -322,7 +322,7 @@ func scanFieldRename(dir, tag, from, to string, plan *FieldRenamePlan, skip map[
 		}
 	}
 	plan.From, plan.To = old, to
-	if _, err := renameChildLine(defDoc, row, to); err != nil {
+	if err := RenameDefinitionField(defDoc, template, old, to); err != nil {
 		return nil, fieldFile{}, err
 	}
 	newFields := TemplateFields(tag, defDoc)
@@ -479,7 +479,7 @@ func scanFieldRename(dir, tag, from, to string, plan *FieldRenamePlan, skip map[
 }
 
 // RenameDefinitionField renames a field in the tag's definition only:
-// its row's own line, the rest byte for byte. Notes keep their lines of
+// its row and references to it from local rollups. Notes keep their lines of
 // the old name, as text.
 func RenameDefinitionField(doc *Document, template *Block, from, to string) error {
 	row := definitionRow(template, from)
@@ -488,6 +488,14 @@ func RenameDefinitionField(doc *Document, template *Block, from, to string) erro
 	}
 	if err := CheckNewFieldName(to); err != nil {
 		return err
+	}
+	for _, other := range template.Children {
+		typ, _ := readFieldType(other)
+		if typ == TypeRollup && strings.EqualFold(readLinkSpec(other).Via, from) {
+			if err := setLine(doc, other, "rollup-via", to); err != nil {
+				return err
+			}
+		}
 	}
 	_, err := renameChildLine(doc, row, to)
 	return err

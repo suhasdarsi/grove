@@ -124,7 +124,7 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 		a.cardsView = v
 		a.cardList.ScrollTo(0, ui.Start)
 	}
-	fields := a.tagDefs(tag)
+	fields := a.viewFields(tag)
 	var opening sharedLine
 	if strings.TrimSpace(a.tagFilter) == "" || a.tagFilterFor != strings.ToLower(tag) { // filtered: first lines in full, so what matched shows
 		opening = a.sharedOpening(tag, arr)
@@ -684,7 +684,7 @@ func (a *app) cardParts(tag string, e taggedBlock, fields []core.Field) []cardFi
 	if !m.partsOK {
 		var parts []cardFieldParts
 		for _, f := range fields {
-			if fp, ok := a.cardFieldParts(e, f); ok {
+			if fp, ok := a.cardFieldParts(tag, e, f); ok {
 				parts = append(parts, fp)
 			}
 		}
@@ -729,9 +729,9 @@ func (f cardFieldParts) status() bool {
 	return f.kind == core.TypeChoice && strings.EqualFold(f.name, "status")
 }
 
-func (a *app) cardFieldParts(e taggedBlock, def core.Field) (cardFieldParts, bool) {
+func (a *app) cardFieldParts(tag string, e taggedBlock, def core.Field) (cardFieldParts, bool) {
 	name := def.Name
-	value := strings.TrimSpace(a.fieldValue(e.b, name))
+	value := strings.TrimSpace(a.viewValue(tag, e.b, def))
 	if value == "" {
 		return cardFieldParts{}, false
 	}

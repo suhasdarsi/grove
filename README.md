@@ -13,6 +13,26 @@ plugin opens folders in Files on iPhone and iPad.
 Mac builds are unsigned. The iOS target is experimental and still needs
 device testing. Keep an independent backup before connecting a library.
 
+## Relations and rollups
+
+In a tag table, click a column heading and choose **Property type → Relation**.
+Existing `[[page links]]` and `((block IDs))` stay in the notes. Open the
+heading again to choose **Related tag**, **Limit to one**, or **Show reverse
+links**. A reverse column appears on the related tag and shows the original
+notes. Edit the forward link to change it.
+
+Use **Link…** or **+** to search. Click a checked result to unlink it.
+Choose **Done** to keep multiple links or press Escape to cancel. Clicking
+a link opens the target. Shift-click opens it beside the current note.
+
+For example, on a Company table, link a People column to Person. Add a
+Total hours column, set its type to **Rollup**, and choose **Relation →
+People**, then **Hours → Sum**. Count works for any relation. A related
+tag exposes its properties for showing values, averaging numbers, finding
+the earliest or latest date, or counting unchecked boxes. Missing links
+and notes outside the chosen tag are excluded. Rollups and reverse links
+are calculated by the app and never copied into the target files.
+
 ## Publish selected notes
 
 Open **Settings → Publish**, or choose **More → Publish…** on a note.
