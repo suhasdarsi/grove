@@ -4,6 +4,18 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.24.0] - 2026-12-12
+
+### Added
+
+- Relation properties link pages and blocks using existing Markdown references.
+  Search by name, create a linked page, restrict results to a tag, or limit
+  the field to one link.
+- Optional reverse links show which notes point to a tagged page or block.
+  Edit the original relation to update this read-only view.
+- Rollup properties count linked notes, show related values, sum or average
+  numbers, find the earliest or latest date, and count unchecked boxes.
+
 ## [0.23.9] - 2026-12-12
 
 ### Changed
