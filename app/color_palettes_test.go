@@ -51,7 +51,7 @@ func TestPalettePairFollowsAppearance(t *testing.T) {
 	h := openPage(t, "- # Grove\n")
 	h.a.settingsFile = filepath.Join(t.TempDir(), "prefs.json")
 	h.a.prefs.Look = "reading"
-	h.a.openSettingsAt("Appearance")
+	h.a.openSettingsAt("Themes")
 	h.tt.Frame()
 	h.click("Light palette")
 	h.click("Orchard Bloom")

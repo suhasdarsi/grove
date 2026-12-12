@@ -211,3 +211,28 @@ func TestRelationIgnoreMissingAndWrongTags(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestCompactRelationPreview(t *testing.T) {
+	h := open(t, "pages/Organization.md", map[string]string{
+		"pages/Organization.md":   "- Supertag fields\n  supertag-template:: true\n\t- Category:\n\t- Website:\n\t- Topics:\n\t- Related:\n",
+		"pages/Example.md":        "#Organization\nCategory: Technology\nTopics: [[Cloud security]], [[Identity management]], [[Data privacy]]\n",
+		"pages/Cloud security.md": "- First\n", "pages/Identity management.md": "- Second\n", "pages/Data privacy.md": "- Third\n",
+	})
+	h.tt.SetSize(1120, 700)
+	h.tt.Frame()
+	h.openTagTable("Organization")
+	h.chooseProperty("Topics", "Relation")
+	h.tt.Advance(time.Second)
+	h.tt.Frame()
+	h.shown("Open Cloud security", "All Topics links", "Edit Topics")
+	r, _ := h.tt.Find("All Topics links")
+	h.tt.Move(r.X+5, r.Y+5)
+	h.tt.Frame()
+	h.tt.Advance(time.Second)
+	h.tt.Frame()
+	h.shown("Identity management", "Data privacy")
+	h.click("All Topics links")
+	h.chooseMenu("Data privacy")
+	h.tt.Frame()
+	h.showing("Data privacy")
+}

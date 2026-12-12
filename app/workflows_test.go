@@ -186,7 +186,7 @@ func TestCardFilterClearsAndOpensFirstMatch(t *testing.T) {
 func TestCompactSettingsAndShortcutSearch(t *testing.T) {
 	h := openPage(t, "- note\n")
 	h.tt.SetSize(640, 400)
-	h.a.openSettingsAt("Appearance")
+	h.a.openSettingsAt("Themes")
 	h.tt.Frame()
 	h.tt.Advance(time.Second)
 	for _, name := range []string{"Built-in theme", "Reading"} {

@@ -2,63 +2,37 @@ package main
 
 import "github.com/egoist/mygo/ui"
 
-// These two controls also link the Appearance preview to the full gallery.
 // Editing the other mode never forces a change to the system appearance.
-func (a *app) paletteSelectors(c *ui.Context, gallery bool) {
+func (a *app) paletteSelectors(c *ui.Context) {
 	th := a.th
 	row := ui.Row(c.Key("palette modes")).Gap(10)
-	if gallery {
-		row.Role(ui.RoleTabList).Label("Color palettes")
-	} else {
-		row.Margin(0, 14, 12, 14)
-	}
-	if a.phone && !gallery {
-		row.Column().AlignItems(ui.Stretch)
-	}
+	row.Role(ui.RoleTabList).Label("Color palettes")
 	row.Children(func() {
 		for _, dark := range []bool{false, true} {
 			mode := pick(dark, "Dark", "Light")
 			choice := a.prefs.palette(dark)
 			name := pick(choice.name == "", look.name, choice.name)
 			colors := choice.colors
-			active := gallery && dark == a.paletteDark
+			active := dark == a.paletteDark
 			b := ui.Row(c.Key(mode)).MinWidth(0).Padding(8, 10).MinHeight(a.controlHeight(42)).AlignItems(ui.Center).Gap(8).Radius(9).
 				Label(mode+" palette").Description(name).Role(ui.RoleButton).Focusable().Cursor(ui.CursorPointer).
 				Background(colors.surface).Border(1, th.border)
-			if gallery || !a.phone {
-				b.Width(0).Grow(1)
-			}
-			if gallery {
-				b.Role(ui.RoleTab).AccessSelected(active)
-			}
+			b.Width(0).Grow(1).Role(ui.RoleTab).AccessSelected(active)
 			if active || b.Focused() || b.Hovered() {
 				b.Border(pick[float32](active, 2, 1), colors.accent)
 			}
 			b.Children(func() {
 				ui.Box(c).Size(12, 12).Shrink(0).Radius(6).Background(colors.accent)
-				labels := ui.Row(c).Gap(6).Grow(1).MinWidth(0).AlignItems(ui.Center)
-				if gallery {
-					labels.Column().Gap(1).AlignItems(ui.Start)
-				}
-				labels.Children(func() {
-					tsUI.w(600).on(ui.Text(c, mode)).TextColor(colors.headingColor()).SingleLine().Shrink(0)
-					label := tsCaption.w(400).on(ui.Text(c, name)).TextColor(colors.text2).MinWidth(0)
-					if !gallery {
-						label.SingleLine().Shrink(1)
-					}
+				ui.Column(c).Gap(1).Grow(1).MinWidth(0).Children(func() {
+					tsUI.w(600).on(ui.Text(c, mode)).TextColor(colors.headingColor()).SingleLine()
+					tsCaption.w(400).on(ui.Text(c, name)).TextColor(colors.text2).SingleLine()
 				})
-				if !gallery {
-					iconEl(c, "chevron-right", colors.text2)
-				} else if active {
+				if active {
 					iconEl(c, "check", colors.accentText)
 				}
 			})
 			if b.Clicked() || b.Shortcut(0, ui.KeyEnter) || b.Shortcut(0, ui.KeySpace) {
 				a.paletteDark = dark
-				if !gallery {
-					a.settingsTab = "Themes"
-					a.settingsRef.Focus()
-				}
 				c.Invalidate()
 			}
 		}
@@ -67,7 +41,17 @@ func (a *app) paletteSelectors(c *ui.Context, gallery bool) {
 
 func (a *app) themesPage(c *ui.Context) {
 	th := a.th
-	a.paletteSelectors(c, true)
+	a.card(c, "", func(row settingRow) {
+		var opts [][2]string
+		for _, t := range themeSpecs {
+			opts = append(opts, [2]string{t.id, t.name})
+		}
+		row("theme", "Built-in theme", "Sets the default colors, type and spacing.", func() {
+			a.segmented(c, "Theme", opts, a.prefs.Look, func(v string) { a.setLook(v) })
+		})
+	})
+
+	a.paletteSelectors(c)
 	dark := a.paletteDark
 	mode := pick(dark, "dark", "light")
 	hint := "Choose a palette for " + mode + " mode."
@@ -111,6 +95,7 @@ func (a *app) themesPage(c *ui.Context) {
 			})
 		}
 	})
+	a.themePreview(c, selected.colors)
 }
 
 func (a *app) paletteTile(c *ui.Context, p colorPalette, checked bool) bool {

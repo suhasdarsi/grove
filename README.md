@@ -253,10 +253,10 @@ Supertags are how Grove classifies: a tag that carries fields.
 
 Open Settings (⌘,) to customize Grove.
 
-- **Appearance** sets the colors, type and spacing with Classic (the
-  default), Moon haze, Ink or Reading. Choose System to switch between
+- **Appearance** controls fonts, sizes and animation. Choose System to switch between
   light and dark with your device, or keep one mode active.
-- **Themes** offers three light palettes (Orchard Bloom, Laurel Walk,
+- **Themes** sets the default colors, type and spacing with Classic (the
+  default), Moon haze, Ink or Reading. Preview and choose from three light palettes (Orchard Bloom, Laurel Walk,
   Lilac Dew) and three dark palettes (Quiet Inlet, Tidal Pool, Iris Lake).
   The first card restores the built-in colors for that mode. Your fonts
   and spacing stay the same.

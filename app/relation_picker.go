@@ -193,8 +193,26 @@ func (a *app) linkProperty(c *ui.Context, cell supertagCell, f core.Field, value
 			nodes = append(nodes, a.linkedNode(link))
 		}
 	}
-	ui.Row(c.Key("linked")).Grow(1).MinWidth(0).Gap(4).AlignItems(ui.Center).Children(func() {
+	row := ui.Row(c.Key("linked")).Grow(1).MinWidth(0).Gap(4).AlignItems(ui.Center)
+	row.Children(func() {
 		if len(nodes) > 0 {
+			titles := make([]string, len(nodes))
+			var needed float32
+			for i, n := range nodes {
+				if n.p == nil {
+					titles[i] = links[i]
+				} else {
+					titles[i] = a.nodeTitle(n, f.Target)
+				}
+				if cell.table {
+					needed += a.textW(c, titles[i], tsUI) + 14
+				}
+			}
+			needed += 4 * float32(len(nodes)-1)
+			if !f.Inverse {
+				needed += 28
+			}
+			compact := cell.table && needed > row.Bounds().W
 			items := ui.Row(c.Key("links")).Gap(4).Shrink(1).MinWidth(0)
 			if cell.table {
 				items.ClipX()
@@ -203,25 +221,39 @@ func (a *app) linkProperty(c *ui.Context, cell supertagCell, f core.Field, value
 			}
 			items.Children(func() {
 				for i, n := range nodes {
+					if compact && i > 0 {
+						break
+					}
 					k := c.Key(i)
 					if n.p == nil {
-						tsCaption.on(ui.Text(k, links[i])).TextColor(a.th.text2).Tooltip("Missing link")
+						missing := tsCaption.on(ui.Text(k, titles[i])).TextColor(a.th.text2).SingleLine().Shrink(1).MinWidth(0)
+						if !compact {
+							missing.Tooltip("Missing link")
+						}
 						continue
 					}
-					title := a.nodeTitle(n, f.Target)
+					title := titles[i]
 					ink := a.th.link
 					tip := title + " · Shift-click to open beside"
 					if !matchesTarget(n, f.Target) {
 						tip = "Outside #" + f.Target + " · Excluded from rollups"
 						ink = a.th.text2
 					}
-					chip := tsUI.on(ui.Text(k, title)).SingleLine().TextColor(ink).Background(ink.Alpha(.1)).Padding(3, 7).Radius(6).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Open " + title).Tooltip(tip)
+					chip := tsUI.on(ui.Text(k, title)).SingleLine().TextColor(ink).Background(ink.Alpha(.1)).Padding(3, 7).Radius(6).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Open " + title).Description(tip)
+					if !compact {
+						chip.Tooltip(tip)
+					} else {
+						chip.Shrink(1).MinWidth(0)
+					}
 					if chip.Hovered() || chip.Focused() {
 						chip.Background(ink.Alpha(.22))
 					}
 					a.sourceLink(c, chip, n.p, n.b)
 				}
 			})
+			if compact {
+				a.relationOverflow(c, row, nodes, titles, f)
+			}
 		}
 		if f.Inverse {
 			if len(nodes) == 0 {
@@ -294,4 +326,36 @@ func (a *app) virtualLinkRows(c *ui.Context, r row, tags []string) {
 			})
 		}
 	}
+}
+
+func (a *app) relationOverflow(c *ui.Context, row ui.Element, nodes []taggedBlock, titles []string, f core.Field) {
+	if len(nodes) > 1 {
+		more := tsCaption.w(500).on(ui.Text(c.Key("more links"), "+"+itoa(len(nodes)-1))).Padding(4, 3).Radius(5).Shrink(0).TextColor(a.th.text2).Label("All " + f.Name + " links").Role(ui.RoleButton).Focusable().Cursor(ui.CursorPointer)
+		if more.Hovered() || more.Focused() {
+			more.Background(a.th.raised)
+		}
+		a.pickerMenu(c, more, func(m *ui.Menu) {
+			for i, n := range nodes {
+				if m.Item(titles[i]).Disabled(n.p == nil).Chosen() && n.p != nil {
+					a.openSource(c, n.p, n.b, false)
+				}
+			}
+		})
+	}
+	row.Description(strings.Join(titles, ", "))
+	ui.TooltipBase(c, row, func(tip ui.Element) {
+		w, h := c.Size()
+		width := min(float32(340), w-24)
+		tip.MaxWidth(width).MaxHeight(h*.5).Clip().Padding(6).Radius(9).Background(a.th.raised).Shadow(0, 3, 14, 0, a.th.shadow).Children(func() {
+			ui.Column(c).Gap(4).MaxWidth(width - 12).AlignItems(ui.Start).Children(func() {
+				for i, title := range titles {
+					ink := a.th.link
+					if nodes[i].p == nil || !matchesTarget(nodes[i], f.Target) {
+						ink = a.th.text2
+					}
+					tsUI.on(ui.Text(c.Key(i), title)).MaxWidth(width-12).TextColor(ink).Padding(3, 7).Radius(6).Background(ink.Alpha(.1))
+				}
+			})
+		})
+	})
 }

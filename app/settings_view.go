@@ -374,18 +374,6 @@ func (a *app) appearancePage(c *ui.Context) {
 		}
 	})
 
-	a.card(c, "Theme", func(row settingRow) {
-		var opts [][2]string
-		for _, t := range themeSpecs {
-			opts = append(opts, [2]string{t.id, t.name})
-		}
-		row("theme", "Built-in theme", "Sets the default colors, type and spacing.", func() {
-			a.segmented(c, "Theme", opts, a.prefs.Look, func(v string) { a.setLook(v) })
-		})
-		a.paletteSelectors(c, false)
-		a.themePreview(c)
-	})
-
 	a.card(c, "Interface", func(row settingRow) {
 		row("ui font", "Interface font", "Used in the sidebar, menus and settings.", func() {
 			a.dropdown(c, "Interface font", uiFamilies, pick(a.prefs.UIFont == fontSans, "", a.prefs.UIFont), func(v string) { a.prefs.UIFont = v })
@@ -465,8 +453,7 @@ func (a *app) setLook(id string) {
 
 // themePreview is a small note in the theme, type and families chosen,
 // drawn by the outline's own pieces as they change.
-func (a *app) themePreview(c *ui.Context) {
-	th := a.th
+func (a *app) themePreview(c *ui.Context, th *theme) {
 	lines := []struct {
 		depth int
 		text  string

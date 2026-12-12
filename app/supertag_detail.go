@@ -121,7 +121,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	for i, f := range fields {
 		widths[i] = fieldWidth
 		if f.Type == core.TypeRelation || f.Type == core.TypeRollup {
-			widths[i] = max(150, min(220, a.textW(c, f.Name, tsCaption)+44))
+			widths[i] = max(pick[float32](f.Type == core.TypeRelation, 182, 150), min(220, a.textW(c, f.Name, tsCaption)+44))
 		}
 		if f.TypeOf() == core.TypeDate {
 			widths[i] = max(fieldWidth, a.dateColumnW(listText()))
