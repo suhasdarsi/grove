@@ -174,7 +174,8 @@ func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []core.F
 	th := a.th
 	title := a.cardTitle(tag, e)
 	shownTitle := curly(title)
-	if ic := a.cardIcon(e); ic != "" && title != "" {
+	ic := a.cardIcon(e)
+	if ic != "" && title != "" {
 		shownTitle = ic + " " + shownTitle
 	}
 	r := ui.Column(c.Key("card")).Transition(hoverMotion).Grow(1).Padding(cardPad).Radius(cardRadius).
@@ -186,6 +187,10 @@ func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []core.F
 		tst := cardTitleSt()
 		titleW := inner
 		ui.Row(c.Key("head")).Gap(6).AlignItems(ui.Start).Shrink(0).Children(func() {
+			if e.b.Pre && ic == "" {
+				a.tagIcon(c, tag, 19, th.text2)
+				titleW -= 25
+			}
 			if !e.b.Pre {
 				if marker(e.b.Content) != "" {
 					titleW -= taskBox + 4 + 6

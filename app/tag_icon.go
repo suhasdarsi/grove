@@ -96,11 +96,7 @@ func (a *app) tagInk(tag string, ink ui.Color) ui.Color {
 // tagIcon is a tag's icon, size square, in the tag's colour (ink when it
 // has none): # when it has no icon.
 func (a *app) tagIcon(c *ui.Context, tag string, size float32, ink ui.Color) ui.Element {
-	s := reiconSVG(a.tagIconName(tag))
-	if s == nil {
-		s = icon("hashtag")
-	}
-	return ui.Icon(c, s).Size(size, size).Shrink(0).TextColor(a.tagInk(tag, ink))
+	return a.tagTile(tag, ink).element(c, size)
 }
 
 // setTagIcon names tag's icon on its page ("" for none). Only icon lines

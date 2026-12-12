@@ -251,7 +251,9 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		case sideSettings:
 			iconEl(c, "settings", ink)
 		case sideTag:
-			a.tagIcon(c, name, 16, ink)
+			a.tagIcon(c, name, 19, ink)
+		case sideFavorite:
+			a.pageIcon(c, a.g.find(name), ink)
 		default:
 			iconEl(c, "file-text", ink)
 		}

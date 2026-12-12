@@ -58,7 +58,7 @@ func (a *app) headerRow(c *ui.Context) {
 				sep("sep")
 				name := a.g.supertagName(a.shown.name)
 				ui.Row(c.Key("tag crumb")).Gap(5).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
-					a.tagIcon(c, name, 15, th.text2) // its icon (or #) in its colour, beside the name
+					a.tagIcon(c, name, 18, th.text2) // its icon (or #) in its colour, beside the name
 					crumb("tag", name, true).Label("#" + name)
 				})
 			case a.zoom != nil:
@@ -72,6 +72,9 @@ func (a *app) headerRow(c *ui.Context) {
 				sep("sep")
 				crumb("page", a.shown.shownName(), true)
 			default:
+				if tile := a.pageTile(a.shown); tile.svg != nil {
+					tile.element(c, 18)
+				}
 				crumb("page", a.shown.name, true)
 			}
 		})

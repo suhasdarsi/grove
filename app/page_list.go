@@ -99,11 +99,11 @@ func (a *app) pageListView(c *ui.Context) {
 				r.Background(th.hover)
 			}
 			r.Children(func() {
-				iconEl(c, "file-text", th.text2)
+				a.pageIcon(c, p, th.text2)
 				listText().on(ui.Text(c.Key("name"), p.name)).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
 				ui.Row(c.Key("tags")).Grow(1).Shrink(1).MinWidth(0).ClipX().Gap(4).Children(func() {
 					for _, tag := range a.pageTags(p) {
-						tsCaption.on(ui.RichText(c.Key(tag), supertagSpan("#"+tag, th))).SingleLine().Shrink(0)
+						tsCaption.on(a.tagLabel(c.Key(tag), tag, tsCaption.size)).SingleLine().Shrink(0)
 					}
 				})
 				if t := lastChanged(p); !t.IsZero() {

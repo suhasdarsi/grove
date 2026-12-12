@@ -197,12 +197,21 @@ func (a *app) linkProperty(c *ui.Context, cell supertagCell, f core.Field, value
 	row.Children(func() {
 		if len(nodes) > 0 {
 			titles := make([]string, len(nodes))
+			tiles := make([]objectTile, len(nodes))
 			var needed float32
 			for i, n := range nodes {
 				if n.p == nil {
 					titles[i] = links[i]
 				} else {
 					titles[i] = a.nodeTitle(n, f.Target)
+					if f.Target != "" && matchesTarget(n, f.Target) {
+						tiles[i] = a.tagTile(f.Target, a.th.text2)
+					} else if n.b == nil || n.b.Pre {
+						tiles[i] = a.pageTile(n.p)
+					}
+					if tiles[i].svg != nil {
+						needed += 22
+					}
 				}
 				if cell.table {
 					needed += a.textW(c, titles[i], tsUI) + 14
@@ -239,7 +248,7 @@ func (a *app) linkProperty(c *ui.Context, cell supertagCell, f core.Field, value
 						tip = "Outside #" + f.Target + " · Excluded from rollups"
 						ink = a.th.text2
 					}
-					chip := tsUI.on(ui.Text(k, title)).SingleLine().TextColor(ink).Background(ink.Alpha(.1)).Padding(3, 7).Radius(6).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Open " + title).Description(tip)
+					chip := ui.Row(k).AlignItems(ui.Center).Gap(5).Padding(3, 7).Radius(6).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Open " + title).Description(tip)
 					if !compact {
 						chip.Tooltip(tip)
 					} else {
@@ -248,11 +257,12 @@ func (a *app) linkProperty(c *ui.Context, cell supertagCell, f core.Field, value
 					if chip.Hovered() || chip.Focused() {
 						chip.Background(ink.Alpha(.22))
 					}
+					chip.Children(func() { relationLabel(c, tiles[i], title, ink) })
 					a.sourceLink(c, chip, n.p, n.b)
 				}
 			})
 			if compact {
-				a.relationOverflow(c, row, nodes, titles, f)
+				a.relationOverflow(c, row, nodes, titles, tiles, f)
 			}
 		}
 		if f.Inverse {
@@ -328,7 +338,7 @@ func (a *app) virtualLinkRows(c *ui.Context, r row, tags []string) {
 	}
 }
 
-func (a *app) relationOverflow(c *ui.Context, row ui.Element, nodes []taggedBlock, titles []string, f core.Field) {
+func (a *app) relationOverflow(c *ui.Context, row ui.Element, nodes []taggedBlock, titles []string, tiles []objectTile, f core.Field) {
 	if len(nodes) > 1 {
 		more := tsCaption.w(500).on(ui.Text(c.Key("more links"), "+"+itoa(len(nodes)-1))).Padding(4, 3).Radius(5).Shrink(0).TextColor(a.th.text2).Label("All " + f.Name + " links").Role(ui.RoleButton).Focusable().Cursor(ui.CursorPointer)
 		if more.Hovered() || more.Focused() {
@@ -353,9 +363,16 @@ func (a *app) relationOverflow(c *ui.Context, row ui.Element, nodes []taggedBloc
 					if nodes[i].p == nil || !matchesTarget(nodes[i], f.Target) {
 						ink = a.th.text2
 					}
-					tsUI.on(ui.Text(c.Key(i), title)).MaxWidth(width-12).TextColor(ink).Padding(3, 7).Radius(6).Background(ink.Alpha(.1))
+					ui.Row(c.Key(i)).MaxWidth(width-12).AlignItems(ui.Center).Gap(5).Padding(3, 7).Children(func() { relationLabel(c, tiles[i], title, ink) })
 				}
 			})
 		})
 	})
+}
+
+func relationLabel(c *ui.Context, tile objectTile, title string, ink ui.Color) {
+	if tile.svg != nil {
+		tile.element(c, 17)
+	}
+	tsUI.on(ui.Text(c, title)).TextColor(ink).SingleLine().Shrink(1).MinWidth(0)
 }

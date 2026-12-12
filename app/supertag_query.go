@@ -155,18 +155,13 @@ func (a *app) supertagQueryProjection(c *ui.Context, it item) {
 		}
 		col.Children(func() {
 			if page { // its name, then its other tags, as a block result shows its own
-				spans := []ui.Span{{Text: title, Color: pick(hovered, th.linkHover, th.link)}}
+				labels := []run{{span: ui.Span{Text: title, Color: pick(hovered, th.linkHover, th.link)}}}
 				for _, tag := range core.PreHeader(r.b, nil).Tags {
 					if !strings.EqualFold(tag, q.tag) {
-						spans = append(spans, ui.Span{Text: " "}, supertagSpan("#"+a.g.supertagName(tag), th))
+						labels = append(labels, run{span: ui.Span{Text: " "}}, run{kind: tokTag, target: tag, span: ui.Span{Text: "#" + nbsp(a.g.supertagName(tag))}})
 					}
 				}
-				var t ui.Element
-				if len(spans) == 1 {
-					t = ui.Text(c.Key("page"), title).TextColor(spans[0].Color)
-				} else {
-					t = ui.RichText(c.Key("page"), spans...)
-				}
+				t := a.mentionText(c.Key("page"), labels, fs)
 				t.Font(textFace).FontSize(fs).LineHeight(lh / fs).MinWidth(0).Cursor(ui.CursorPointer)
 				if t.Clicked() {
 					a.goTo = &place{p: r.p}

@@ -92,7 +92,7 @@ func (a *app) supertagsView(c *ui.Context) {
 					open.Background(th.hover)
 				}
 				open.Children(func() { // the tag, its fields, and how many pages and blocks have it
-					listText().on(ui.RichText(c, supertagSpan("#"+name, th))).SingleLine().Shrink(1).MinWidth(0).MaxWidthPercent(75).Tooltip(name)
+					listText().on(a.tagLabel(c, name, listText().size)).SingleLine().Shrink(1).MinWidth(0).MaxWidthPercent(75).Tooltip(name)
 					var fields []string
 					for _, f := range a.tagDefs(name) {
 						fields = append(fields, f.Name)

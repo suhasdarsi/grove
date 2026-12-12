@@ -318,7 +318,7 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 			if cell.table && (kind == core.TypeURL || kind == core.TypeEmail || a.textW(c, value, cell.textStyle()) > v.Bounds().W-2*supertagCellPad) {
 				a.tablePreview(c, v, value, def)
 			}
-			cell.textStyle().on(ui.RichText(c.Key("shown"), spansOf(a.displayRuns(def, value, kind, fit))...)).SingleLine().Shrink(1).MinWidth(0)
+			cell.textStyle().on(a.mentionText(c.Key("shown"), a.displayRuns(def, value, kind, fit), cell.textStyle().size)).SingleLine().Shrink(1).MinWidth(0)
 		}
 		a.unfitMark(c, def, value)
 		a.openValueButton(c, def, value)

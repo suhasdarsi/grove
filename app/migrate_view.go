@@ -44,7 +44,7 @@ func (a *app) pageTagsCard(c *ui.Context) {
 					ui.Row(c).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
 						tsUI.on(ui.Text(c, m.Page)).TextColor(th.text)
 						for _, t := range m.Tags {
-							tsUI.on(ui.RichText(c.Key(t), supertagSpan("#"+t, th))).SingleLine()
+							tsUI.on(a.tagLabel(c.Key(t), t, tsUI.size)).SingleLine()
 						}
 					})
 					var fields []string

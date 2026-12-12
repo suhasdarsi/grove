@@ -23,6 +23,8 @@ type hoverLink struct {
 // else and where: the source offset nearest the point.
 // family is the text's: the notes' (textFace) or the interface's (uiFace).
 func (a *app) linkText(c *ui.Context, key, id any, runs []run, family string, size, lh float32) (el ui.Element, src int, clicked bool) {
+	original := runs
+	runs, tiles := a.mentionRuns(runs, size)
 	drawn := -1
 	if a.hover.id == id && a.hover.in == a.sheet {
 		drawn = a.hover.run
@@ -43,6 +45,9 @@ func (a *app) linkText(c *ui.Context, key, id any, runs []run, family string, si
 		}
 	}
 	el = ui.RichText(c.Key(key), spansOf(runs)...).Font(family).FontSize(size).LineHeight(lh)
+	if len(tiles) > 0 {
+		el.DrawObjects(tiles.paint).Label(plainRuns(original))
+	}
 	a.codeRims(el, runs, family, size, lh)
 	hit := textHit{run: -1}
 	if x, y, over := el.PointerPosition(); over {

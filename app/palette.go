@@ -419,7 +419,11 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 		case it.p != nil && it.p.journal():
 			name = "calendar-days"
 		}
-		iconEl(c, name, th.text2)
+		if it.p != nil && (name == "file-text" || name == "calendar-days") {
+			a.pageIcon(c, it.p, th.text2)
+		} else {
+			iconEl(c, name, th.text2)
+		}
 		switch it.kind {
 		case palCreate:
 			ui.RichText(c, atWeight([]ui.Span{
@@ -433,7 +437,12 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 					Draw(func(p *ui.Painter, rc ui.Rect) { drawTaskBox(p, rc, lh, m, th) })
 			}
 			runs := restRuns(it.name, th, a.g.resolve, a.g.supertagName)
-			ui.RichText(c, atWeight(matchRuns(runs, it.match, th))...).FontSize(listText().size).LineHeight(listText().lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			displayed, tiles := a.mentionRuns(runs, listText().size)
+			result := ui.RichText(c, atWeight(matchRuns(displayed, it.match, th))...)
+			if len(tiles) > 0 {
+				result.DrawObjects(tiles.paint).Label(plainRuns(runs))
+			}
+			result.FontSize(listText().size).LineHeight(listText().lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 			tsCaption.on(ui.Text(c, it.p.name)).TextColor(th.text2).SingleLine().MaxWidth(pick[float32](a.phone, 80, 160)).Shrink(0)
 		default:
 			ui.RichText(c, atWeight(matchSpans(it.name, it.match, th))...).FontSize(listText().size).LineHeight(listText().lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)

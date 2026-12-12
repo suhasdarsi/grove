@@ -492,6 +492,10 @@ func (a *app) completionRows(c *ui.Context, ac *completion) {
 		row.Children(func() {
 			if ac.kind == tokSlash {
 				slashGlyph(c, th, it.name)
+			} else if !it.create && ac.kind == tokTag {
+				a.tagIcon(c, it.name, 18, th.text2)
+			} else if !it.create && ac.kind == tokLink {
+				a.pageIcon(c, a.g.find(it.name), th.text2)
 			} else {
 				glyph(c, th, ac.kind, it.create)
 			}
@@ -501,9 +505,9 @@ func (a *app) completionRows(c *ui.Context, ac *completion) {
 				prefix := pick(ac.kind == tokTag, "New tag ", "New page ")
 				label = ui.RichText(c, ui.Span{Text: prefix, Color: th.text2}, ui.Span{Text: it.name, Color: th.text})
 			case ac.kind == tokTag:
-				label = ui.RichText(c, supertagSpan("#"+it.name, th))
+				label = ui.Text(c, it.name).TextColor(th.text).Label("#" + it.name)
 			case ac.kind == tokBlockRef:
-				label = ui.RichText(c, spansOf(restRuns(it.name, th, a.g.resolve, a.g.supertagName))...)
+				label = a.mentionText(c, restRuns(it.name, th, a.g.resolve, a.g.supertagName), tsUI.size)
 			default:
 				label = ui.Text(c, it.name).TextColor(th.text)
 			}

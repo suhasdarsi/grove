@@ -295,7 +295,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			r.Children(func() {
 				ui.Row(c).Width(blockWidth).Grow(blockGrow).Shrink(0).AlignItems(ui.Center).PaddingX(6).Gap(7).Children(func() {
 					if entry.b.Pre { // a tagged page: its title, a link to it
-						iconEl(c, "file-text", th.text3).Size(15, 15)
+						a.pageIcon(c, entry.p, th.text3)
 						t := listText().w(500).on(ui.Text(c.Key("source"), entry.p.name)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
 							TextColor(th.text).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable()
 						if a.textW(c, entry.p.name, listText().w(500)) > t.Bounds().W {
@@ -308,7 +308,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 						a.checkbox(c, row{p: entry.p, b: entry.b, projected: true}, m, 22)
 					}
 					runs := queryRuns(firstLine(entry.b.Content), name, th, a.g.resolve, a.g.supertagName)
-					title := listText().on(ui.RichText(c.Key("source"), spansOf(runs)...)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
+					title := listText().on(a.mentionText(c.Key("source"), runs, listText().size)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
 						Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Tooltip("Open original block")
 					a.sourceLink(c, title, entry.p, entry.b)
 				})

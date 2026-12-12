@@ -188,7 +188,7 @@ func (a *app) linkTypeChoices(c *ui.Context, ac *completion) {
 			case it.p == nil:
 				iconEl(c, "link", a.th.text2)
 			default:
-				a.tagIcon(c, it.name, 16, a.th.text2)
+				a.tagIcon(c, it.name, 19, a.th.text2)
 			}
 			tsUI.on(ui.Text(c, it.name)).TextColor(a.th.text).SingleLine().Grow(1)
 		})

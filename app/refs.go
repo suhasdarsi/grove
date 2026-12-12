@@ -289,7 +289,7 @@ func (a *app) refPage(c *ui.Context, p *pageState) {
 			t.Background(th.sideChosen)
 		}
 		t.Children(func() {
-			iconEl(c, pick(p.journal(), "calendar-days", "file-text"), th.link)
+			a.pageIcon(c, p, th.link)
 			listText().w(500).on(ui.Text(c, p.shownName())).SingleLine().MinWidth(0).Shrink(1).TextColor(th.link)
 		})
 		a.sourceLink(c, t, p, nil)

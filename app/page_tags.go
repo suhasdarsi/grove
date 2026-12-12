@@ -146,12 +146,15 @@ func (a *app) headingFieldValue(c *ui.Context, cell supertagCell, value string) 
 func (a *app) tagChip(c *ui.Context, tag string, p *pageState) {
 	th := a.th
 	name := a.g.supertagName(tag)
-	_, fill := tagColors(name, th) // a quiet tint of the tag's colour; the theme's chip fill for none
+
 	chip := ui.Row(c.Key("tag "+strings.ToLower(tag))).AlignItems(ui.Center).Gap(2).Padding(2, 6).Radius(5).
-		Background(fill).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("#" + name)
+		Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("#" + name)
 	over := chip.Hovered()
+	if over || chip.Focused() {
+		chip.Background(th.hover)
+	}
 	chip.Children(func() {
-		a.tagIcon(c, name, 16, th.text2).Margin(0, 2, 0, 0) // its icon, or #, in its colour
+		a.tagIcon(c, name, 19, th.text2).Margin(0, 2, 0, 0) // its icon, or #, in its colour
 		style := tsUI
 		if p == nil {
 			style.face = faceText
