@@ -217,9 +217,9 @@ type app struct {
 	pageRowsKey       [3][2]int
 	taggedOf          map[string][]taggedBlock // tagged, by lower name, kept until taggedAt changes
 	taggedAt          [2]int
-	captionWs         map[measureKey]float32 // textW's widths
-	lineNs            map[measureKey]int     // linesOf's counts
-	diagrams          map[mermaidKey]*ui.SVG // successful and failed previews
+	captionWs         map[measureKey]float32  // textW's widths
+	lineNs            map[measureKey]int      // linesOf's counts
+	diagrams          map[mermaidKey]*diagram // successful and failed previews
 	supertagNodes     ui.ListState
 	supertagScroll    ui.ScrollState
 	supertagEdit      *supertagEdit

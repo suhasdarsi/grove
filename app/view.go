@@ -661,7 +661,7 @@ func (a *app) fencedText(c *ui.Context, r row, segs []segment, fs, lh float32, a
 			if sg.mermaid {
 				if svg := a.mermaidPreview(sg); svg != nil {
 					label := pick(r.projected, "Open Mermaid source", "Edit Mermaid diagram")
-					img := diagramImage(c.Key(i), svg).Role(ui.RoleButton).Label(label).
+					img := a.diagramImage(c.Key(i), svg).Role(ui.RoleButton).Label(label).
 						Cursor(ui.CursorPointer).Focusable().Tooltip(label)
 					els = append(els, img)
 					if img.Clicked() || img.Shortcut(0, ui.KeyEnter) || img.Shortcut(0, ui.KeySpace) {

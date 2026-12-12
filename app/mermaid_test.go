@@ -80,3 +80,58 @@ func TestMermaidPageTextAndFallback(t *testing.T) {
 		t.Fatalf("fallback editor shows %q", got)
 	}
 }
+
+func TestMermaidComparisonReflowsAndEditsOriginal(t *testing.T) {
+	const src = "flowchart LR\n  accTitle: Compare\n  subgraph first[\"Before\"]\n    direction TB\n    A[Start] --- B[End]\n  end\n  subgraph second[\"After\"]\n    direction TB\n    H((Hub)):::hub --- c[Start] & d[End]\n  end"
+	groups := comparisonGroups(src)
+	if len(groups) != 2 || groups[0].direction != "TB" || strings.Contains(groups[1].body, "direction") {
+		t.Fatal(groups)
+	}
+	for _, connected := range []string{src + "\n B --> H", strings.Replace(src, "--- c[Start]", "--- B", 1)} {
+		if comparisonGroups(connected) != nil {
+			t.Fatal("split connected graph")
+		}
+	}
+	md := "- " + strings.ReplaceAll("```mermaid\n"+src+"\n```", "\n", "\n  ") + "\n"
+	h := openPage(t, md)
+	for _, w := range []int{1280, 390} {
+		h.tt.SetSize(w, 850)
+		h.tt.Frame()
+		h.tt.Advance(time.Second)
+		before, ok := h.tt.Find("Before")
+		after, found := h.tt.Find("After")
+		if !ok || !found || (w > 600 && (before.Y != after.Y || before.X >= after.X)) || (w < 600 && (after.Y <= before.Y || after.X != before.X)) {
+			t.Fatalf("width %d: %v %v", w, before, after)
+		}
+	}
+	h.click("After")
+	if !strings.Contains(h.input(), src) {
+		t.Fatal(h.input())
+	}
+	h.key(0, ui.KeyEscape)
+	h.wantFile(md)
+}
+
+func TestMermaidWideFlowScrolls(t *testing.T) {
+	h := openPage(t, mermaidFixture)
+	h.tt.SetSize(390, 740)
+	h.tt.Frame()
+	h.tt.Advance(time.Second)
+	h.shown("↔  Scroll horizontally")
+	r, _ := h.tt.Find("Edit Mermaid diagram")
+	before := h.tt.Image()
+	h.tt.Scroll(r.X+60, r.Y+40, 130, 0)
+	h.tt.Advance(time.Second)
+	after := h.tt.Image()
+	diff := 0
+	for y := int(r.Y + 15); y < int(r.Y+r.H-28); y++ {
+		for x := int(r.X + 16); x < int(r.X+r.W-16); x++ {
+			if before.RGBAAt(x, y) != after.RGBAAt(x, y) {
+				diff++
+			}
+		}
+	}
+	if diff < 100 {
+		t.Fatalf("scroll changed only %d pixels", diff)
+	}
+}
