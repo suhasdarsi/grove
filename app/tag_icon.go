@@ -441,7 +441,7 @@ func (a *app) iconPickerView(c *ui.Context) {
 		}
 		top := max(h*0.12, 24)
 		panel := typed(ui.Column(c.Key("icon picker"))).Label("Icon and colour for #"+pk.tag).Absolute().Left((w-pickWidth)/2).Top(top).Width(pickWidth).
-			Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).Transition(popMotion)
+			Background(th.raised).Radius(12).Shadow(0, 6, 20, 0, th.shadow).Transition(popMotion)
 		panel.Children(func() {
 			ui.Row(c).Height(palInput).PaddingX(16).Gap(10).AlignItems(ui.Center).Shrink(0).Children(func() {
 				iconEl(c, "search", th.text2)
@@ -506,7 +506,7 @@ func (a *app) iconPickerView(c *ui.Context) {
 						return true
 					})
 			})
-			ui.Box(c).Height(1).Shrink(0).Background(th.divider)
+			ui.Box(c).Height(4).Shrink(0)
 			a.pickerSwatches(c)
 			none := ui.Row(c.Key("no icon")).Height(36).Margin(0, 6, 0, 6).PaddingX(10).Gap(10).AlignItems(ui.Center).Radius(8).
 				Role(ui.RoleButton).Label("No icon")
@@ -541,7 +541,7 @@ func (a *app) iconPickerView(c *ui.Context) {
 					})
 				}).Height(pickRows*pickCell+12).Padding(6, 12).Shrink(0)
 			}
-			ui.Box(c).Height(1).Shrink(0).Background(th.divider)
+			ui.Box(c).Height(4).Shrink(0)
 			hint := "↑↓←→ to choose, Enter to set"
 			switch {
 			case pk.swatch:

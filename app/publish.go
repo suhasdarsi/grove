@@ -239,7 +239,7 @@ func (a *app) publishPage(c *ui.Context) {
 		p.offset = 0
 	}
 	end := min(len(matched), p.offset+batch)
-	ui.Column(c.Key("notes")).Background(th.raised).Radius(9).Border(0.5, th.border).Padding(4).Children(func() {
+	ui.Column(c.Key("notes")).Background(th.panelFill()).Radius(12).Padding(4).Children(func() {
 		if len(matched) == 0 {
 			a.emptyResult(c, "search", "No matching notes")
 		}

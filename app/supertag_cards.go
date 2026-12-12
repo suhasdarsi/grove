@@ -27,19 +27,16 @@ import (
 // controlLabelW is the widest a Sort or Group control's label gets.
 const controlLabelW = 180
 
-// cardRule draws a rule under the title (tried; the calmer card has none).
-var cardRule = false
-
 const (
 	cardMinW     = 220 // a card is never narrower; the columns share what is left
 	cardGap      = 16
 	cardPad      = 20
 	cardRadius   = 12
 	cardTitleGap = 8  // between the title and the preview
-	cardFootGap  = 14 // at least, above the foot
+	cardFootGap  = 20 // at least, above the foot
 	cardFieldGap = 8
 	cardHeadH    = 40
-	cardsPadX    = 2 // the grid's inset: card rims stay inside the clip
+	cardsPadX    = 2 // the grid's inset: card corners stay inside the clip
 	cardsBarW    = 2 // the grid's inset at the right: as at the left; the scroll bar overlays and fades
 	cardTitleN   = 3
 	cardEndPad   = 48  // below the last row
@@ -73,21 +70,6 @@ func cardFootSt() textStyle {
 
 // cardFootH is the foot's height: a pill's line.
 func cardFootH() float32 { return cardFootSt().line + 4 }
-
-// cardFill is a card's fill: the note's surface a little lifted toward
-// the text colour (more under the pointer), in light and dark alike.
-func (a *app) cardFill(hover bool) ui.Color {
-	th := a.th
-	if !th.dark { // light: a lighter card than the note, so it reads against it
-		return th.surface.Mix(th.raised, pick[float32](hover, 0.95, 0.7))
-	}
-	return th.surface.Mix(th.text, pick[float32](hover, 0.085, 0.045))
-}
-
-// cardRim is a card's rim: faint in dark, firmer in light.
-func (a *app) cardRim() ui.Color {
-	return a.th.divider.Alpha(pick[float32](a.th.dark, 0.35, 0.8))
-}
 
 // cardLine is one line of the grid: group k's heading (n == 0), or the
 // cards of rows start..start+n.
@@ -152,7 +134,7 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 	if strings.TrimSpace(a.tagFilter) == "" || a.tagFilterFor != strings.ToLower(tag) { // filtered: first lines in full, so what matched shows
 		opening = a.sharedOpening(tag, arr)
 	}
-	cardW := (w-2*cardsPadX-cardsBarW-float32(cols-1)*cardGap)/float32(cols) - 2*cardPad - 2 // inside its padding and rim
+	cardW := (w-2*cardsPadX-cardsBarW-float32(cols-1)*cardGap)/float32(cols) - 2*cardPad // inside its padding
 	a.cardList.Key = func(i int) any {
 		if l := lines[i]; l.n == 0 {
 			return "group " + arr.groups[l.group].id
@@ -200,10 +182,10 @@ func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supert
 	if ic := a.cardIcon(e); ic != "" && title != "" {
 		shownTitle = ic + " " + shownTitle
 	}
-	r := ui.Column(c.Key("card")).Transition(hoverMotion).Grow(1).Padding(cardPad).Radius(cardRadius).Border(1, a.cardRim()).
-		Background(a.cardFill(false)).Clip().Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Open " + title)
-	if r.Hovered() || r.Focused() { // a stronger fill and a visible rim
-		r.Background(a.cardFill(true)).BorderColor(th.divider.Mix(th.text3, 0.45))
+	r := ui.Column(c.Key("card")).Transition(hoverMotion).Grow(1).Padding(cardPad).Radius(cardRadius).
+		Background(th.panelFill()).Clip().Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Open " + title)
+	if r.Hovered() || r.Focused() {
+		r.Background(th.panelFill().Mix(th.text, .045))
 	}
 	r.Children(func() {
 		tst := cardTitleSt()
@@ -225,9 +207,6 @@ func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supert
 			tst.on(ui.Text(c.Key("title"), pick(title == "", "Untitled", shownTitle))).TextColor(pick(title == "", th.text3, th.text)).
 				MaxLines(cardTitleN).Grow(1).Shrink(1).MinWidth(0)
 		})
-		if cardRule {
-			ui.Box(c.Key("rule")).Height(1).Shrink(0).Margin(cardTitleGap, 0, 0, 0).Background(th.divider)
-		}
 		ui.Column(c.Key("preview")).Grow(1).Shrink(1).MinHeight(0).Clip().Padding(cardTitleGap, 0, 0, 0).Children(func() {
 			if blocks := a.shownPreview(tag, e, opening); len(blocks) > 0 {
 				a.cardPreviewText(c, blocks, inner)
@@ -830,9 +809,6 @@ func (a *app) cardFoot(c *ui.Context, tag string, e taggedBlock, fields []supert
 		if pw := a.textW(c, e.p.name, st); x+pick[float32](x > 0, cardFieldGap, 0)+pw <= w {
 			page = func() { st.on(ui.Text(c.Key("page"), e.p.name)).TextColor(th.text3).SingleLine().Shrink(0) }
 		}
-	}
-	if len(top)+len(more) > 0 || page != nil {
-		ui.Box(c.Key("metadata rule")).FillWidth().Height(1).Shrink(0).Background(th.divider)
 	}
 	row("foot state", top, nil)
 	row("foot more", more, page)

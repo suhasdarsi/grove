@@ -316,3 +316,8 @@ func (s textStyle) on(el ui.Element) ui.Element {
 
 // w is the style with another weight (500 for a chosen row, 700 bold).
 func (s textStyle) w(weight int) textStyle { s.weight = weight; return s }
+
+// A gentle tint groups content even on palettes where raised and surface match.
+func (th *theme) panelFill() ui.Color {
+	return th.surface.Mix(th.text, pick[float32](th.dark, .055, .035))
+}

@@ -225,7 +225,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 		}
 		var head ui.Element
 		ui.Column(c.Key("table header box")).Shrink(0).Children(func() {
-			ui.Row(c.Key("table header")).AlignItems(ui.Center).Shrink(0).Children(func() {
+			ui.Row(c.Key("table header")).Radius(8).Background(th.panelFill()).AlignItems(ui.Center).Shrink(0).Children(func() {
 				head = ui.Row(c.Key("tagged block headings")).Clip().Grow(1).MinWidth(0)
 				head.Children(func() {
 					ui.Row(c).MinWidth(minWidth).Grow(1).Gap(columnGap).Padding(3, tablePad).Children(func() {
@@ -240,7 +240,6 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				})
 
 			})
-			ui.Box(c.Key("header rule")).FillWidth().Height(1).Shrink(0).Background(th.divider) // a hairline, not a bar
 		})
 		count := max(1, arr.count())
 		if a.viewAnchor != nil && !a.anchorCards { // from the cards: the same first result in view

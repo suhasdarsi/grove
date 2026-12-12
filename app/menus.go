@@ -12,7 +12,7 @@ func (a *app) pickerMenu(c *ui.Context, button ui.Element, build func(*ui.Menu))
 	th := a.th
 	original := c.Theme()
 	t := *original
-	t.Text, t.TextMuted, t.Border = th.text, th.text2, th.divider
+	t.Text, t.TextMuted, t.Border = th.text, th.text2, th.divider.Alpha(0)
 	t.Accent, t.AccentText, t.SurfaceHover = th.sideChosen, th.text, th.hover
 	t.Font, t.FontSize = uiFace, tsUI.size
 	c.SetTheme(&t)
@@ -24,7 +24,7 @@ func (a *app) pickerMenu(c *ui.Context, button ui.Element, build func(*ui.Menu))
 			limit := min(400, width-left-right-16)
 			minWidth := min(limit, max(192, min(320, button.Bounds().W)))
 			typed(panel).Transition(menuMotion).MinWidth(minWidth).MaxWidth(limit).Padding(5).Radius(11).
-				Background(th.raised).Border(0.5, th.border).NoShadow().Shadow(0, 6, 20, 0, th.shadow)
+				Background(th.raised).NoShadow().Shadow(0, 6, 20, 0, th.shadow)
 		},
 		Item: func(item ui.Element) {
 			tsUI.on(item).MinHeight(a.optionHeight()).Padding(5, 9).Radius(6).Cursor(ui.CursorPointer)

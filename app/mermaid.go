@@ -260,11 +260,11 @@ func (a *app) diagramImage(c *ui.Context, d *diagram) ui.Element {
 	box := ui.Row(c).Wrap().Gap(12).MinWidth(0).AlignItems(ui.Stretch).Padding(6, 0)
 	box.Children(func() {
 		for i, p := range d.panels {
-			panel := ui.Column(c.Key(i)).Basis(282).Grow(1).Shrink(1).MinWidth(0).Background(th.raised).Radius(12).Border(1, th.border).Padding(10)
+			panel := ui.Column(c.Key(i)).Basis(282).Grow(1).Shrink(1).MinWidth(0).Background(th.panelFill()).Radius(12).Padding(10)
 			panel.Children(func() {
 				if p.title != "" {
 					tsUI.w(600).on(ui.Text(c, p.title)).TextColor(th.text).Padding(4, 6, 10, 6)
-					ui.Box(c).Height(1).Background(th.divider).Margin(0, 5, 6, 5)
+					ui.Box(c).Height(7)
 				}
 				w, h := p.svg.Size()
 				scale := min(float32(1), mermaidMaxHeight/h)

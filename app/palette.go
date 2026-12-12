@@ -327,7 +327,7 @@ func (a *app) paletteView(c *ui.Context) {
 			maxH = h - bottom - top - 10
 		}
 		panel := typed(ui.Column(c.Key("palette"))).Label("Search").Absolute().Left(left+(w-left-right-width)/2).Top(top).Width(width).MaxHeight(maxH).
-			Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).Transition(popMotion)
+			Background(th.raised).Radius(12).Shadow(0, 6, 20, 0, th.shadow).Transition(popMotion)
 		panel.Children(func() {
 			ui.Row(c).Height(palInput).PaddingX(16).AlignItems(ui.Center).Shrink(0).Children(func() {
 				ui.TextInputBase(c.Key("query"), &pl.query).Bind(&pl.ref).Label("search").Grow(1).
@@ -355,7 +355,7 @@ func (a *app) paletteView(c *ui.Context) {
 						return true
 					})
 			})
-			ui.Box(c).Height(1).Shrink(0).Background(th.divider)
+			ui.Box(c).Height(4).Shrink(0)
 			if len(pl.items) == 0 {
 				a.emptyResult(c, "search", pick(pl.query == "", "No recent pages", "No pages or blocks match"))
 				return
@@ -367,7 +367,7 @@ func (a *app) paletteView(c *ui.Context) {
 					}
 				})
 			})
-			ui.Box(c).Height(1).Shrink(0).Background(th.divider)
+			ui.Box(c).Height(4).Shrink(0)
 			if a.phone {
 				if a.button(c, "cancel search", "Cancel", false).AlignSelf(ui.End).Margin(4, 8).Clicked() {
 					pl.done = -1

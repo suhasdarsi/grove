@@ -119,9 +119,6 @@ func (a *app) view(c *ui.Context) {
 		}
 		note := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Background(th.surface). // never wider than the window
 												Bind(&a.outline).Focusable().FocusRing(false)
-		if look.sideRule && !a.sideHidden && !a.compactSplit {
-			note.Draw(func(p *ui.Painter, r ui.Rect) { p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 1, H: r.H}, th.divider, 0) })
-		}
 		if a.editing == nil {
 			done := a.use(a.selIn) // the chosen blocks' sheet
 			if !a.supertagDirectory && a.pageList == 0 {
@@ -711,9 +708,9 @@ func occurrence(id any, projected bool) any {
 }
 
 // codePanel is the panel a fenced code block is drawn on: the inline
-// code chip's colours and rim, radius 3, 8 inside.
+// code chip's background with rounded corners.
 func (a *app) codePanel(c *ui.Context, body func()) {
-	ui.Column(c).Background(a.th.codeBg).Border(1, a.th.codeRim).Radius(3).Padding(8).Children(body)
+	ui.Column(c).Background(a.th.codeBg).Radius(8).Padding(9).Children(body)
 }
 
 // segID names one part of a block with a code fence, as linkText knows texts.

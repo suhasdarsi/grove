@@ -460,7 +460,7 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 	ac := a.ac
 	ui.Overlay(c, func() {
 		panel := typed(ui.Column(c.Key("completion"))).Absolute().Left(x).Top(y).Width(acWidth).MaxHeight(max(h, 2*acRowH)).Padding(acPadding).
-			Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).Label("Suggestions").Transition(popMotion)
+			Background(th.raised).Radius(12).Shadow(0, 6, 20, 0, th.shadow).Label("Suggestions").Transition(popMotion)
 		panel.Children(func() {
 			if ac.kind == tokLinkType {
 				a.linkTypeChoices(c, ac)

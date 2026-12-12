@@ -23,9 +23,6 @@ func (a *app) headerRow(c *ui.Context) {
 	// The header drags the window, and a double click on it zooms it, as
 	// on a title bar; its buttons and crumbs keep their clicks.
 	hdr := ui.Row(c.Key("header")).Height(headerH).Shrink(0).Padding(0, 12, 0, left).Gap(2).AlignItems(ui.Center).DragWindow()
-	if look.headerRule {
-		hdr.Draw(func(p *ui.Painter, r ui.Rect) { p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}, th.divider, 0) })
-	}
 	hdr.Children(func() {
 		if a.sideHidden || a.compactSplit { // shown, the sidebar holds it in its top strip
 			a.sideToggle(c)
@@ -105,11 +102,11 @@ func (a *app) sideToggle(c *ui.Context) {
 	}
 }
 
-// popover is the look of every menu and popover: raised, a hairline rim,
+// popover is the look of every menu and popover: raised,
 // radius 12 and a soft shadow.
 func (a *app) popover(el ui.Element) ui.Element {
 	th := a.th
-	return typed(el).Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).
+	return typed(el).Background(th.raised).Radius(12).Shadow(0, 6, 20, 0, th.shadow).
 		Bind(&a.popRef).Focusable().FocusRing(false).Transition(popMotion)
 }
 
@@ -149,7 +146,6 @@ func (a *app) menuView(c *ui.Context) {
 		a.deleteArmed = false
 		return
 	}
-	th := a.th
 	w, h := c.Size()
 	closeMenu := func() {
 		a.menuOpen, a.deleteArmed = false, false
@@ -213,7 +209,7 @@ func (a *app) menuView(c *ui.Context) {
 					a.deletePage(p)
 				}
 			}
-			ui.Box(c.Key("menu divider")).Height(1).Background(th.divider).Margin(4, 4, 4, 4)
+			ui.Box(c.Key("menu divider")).Height(8)
 			if a.menuRow(c, "shortcuts", "keyboard", "Keyboard shortcuts", true).Clicked() {
 				closeMenu()
 				a.openSettingsAt("Shortcuts")

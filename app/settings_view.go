@@ -138,9 +138,6 @@ func (a *app) settingsPage(c *ui.Context) {
 	}
 	body := ui.Column(c.Key("settings")).Grow(1).Shrink(1).MinWidth(0).Background(th.surface).
 		Label("Settings").Bind(&a.settingsRef).Focusable().FocusRing(false)
-	if look.sideRule {
-		body.Draw(func(p *ui.Painter, r ui.Rect) { p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 1, H: r.H}, th.divider, 0) })
-	}
 	if a.recording == "" && (a.settingsTab != settingsTrash || a.trashAsk == nil) && body.Shortcut(0, ui.KeyEscape) {
 		if a.settingsTab == "Shortcuts" && a.keySearch != "" {
 			a.keySearch = ""
@@ -217,18 +214,15 @@ func (a *app) settingsPage(c *ui.Context) {
 
 // --- Cards, rows and controls ------------------------------------------
 
-// card is a group of settings: a small heading over a raised card whose
-// rows (row) are parted by hairlines.
+// A shared background groups related settings under a small heading.
 func (a *app) card(c *ui.Context, heading string, rows func(row func(key, label, detail string, control func()) ui.Element)) {
 	th := a.th
 	if heading != "" {
 		tsCaption.w(600).on(ui.Text(c, heading)).TextColor(th.text2).Padding(12, 2, 3, 2)
 	}
-	ui.Column(c.Key("card "+heading)).Background(th.raised).Radius(10).Border(0.5, th.border).Children(func() {
-		n := 0
+	ui.Column(c.Key("card " + heading)).Background(th.panelFill()).Radius(12).Gap(2).Children(func() {
 		rows(func(key, label, detail string, control func()) ui.Element {
-			first := n == 0
-			n++
+
 			r := ui.Column(c.Key("row "+key)).Padding(10, 14).MinHeight(44)
 			w, _ := c.Size()
 			stack := false
@@ -244,11 +238,6 @@ func (a *app) card(c *ui.Context, heading string, rows func(row func(key, label,
 				r.Gap(8)
 			} else {
 				r.Row().Gap(16).AlignItems(ui.Center)
-			}
-			if !first {
-				r.Draw(func(p *ui.Painter, rc ui.Rect) {
-					p.Fill(ui.Rect{X: rc.X + 14, Y: rc.Y, W: rc.W - 28, H: 1}, th.divider, 0)
-				})
 			}
 			r.Children(func() {
 				copyCol := ui.Column(c).MinWidth(0).Gap(2)
@@ -481,7 +470,7 @@ func (a *app) themePreview(c *ui.Context) {
 		{1, "Start with `peas` and beans."},
 	}
 	ui.Column(c.Key("preview")).Margin(0, 14, 14, 14).Padding(14, 16).Gap(rowGap).Radius(8).
-		Background(th.surface).Border(0.5, th.border).Label("Theme preview").Children(func() {
+		Background(th.surface).Label("Theme preview").Children(func() {
 		tsTitle.on(ui.Text(c, "Garden plan")).TextColor(th.headingColor()).Padding(0, 0, 6, 0)
 		for i, l := range lines {
 			runs := restRuns(l.text, th, nil)
@@ -636,7 +625,7 @@ func (a *app) keycaps(c *ui.Context, caps []string) {
 	th := a.th
 	for i, k := range caps {
 		tsCaption.on(ui.Text(c.Key(i), k)).TextColor(th.text).MinWidth(20).Center().Padding(1, 6).Radius(5).
-			Background(th.hover).Border(0.5, th.border).NoWrap()
+			Background(th.hover).NoWrap()
 	}
 }
 

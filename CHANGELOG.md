@@ -4,6 +4,13 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.23.4] - 2026-12-12
+
+### Changed
+
+- Soft backgrounds and spacing group cards, table headings and settings.
+  Removed decorative lines from navigation, search, menus and references.
+
 ## [0.23.3] - 2026-12-12
 
 ### Changed

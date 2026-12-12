@@ -393,7 +393,6 @@ func (a *app) findBar(c *ui.Context) {
 			})
 	}
 	bar := ui.Column(c.Key("find bar")).Transition(surfaceMotion).Padding(8, 16).Gap(6).Background(th.raised).Label("Find bar").Shrink(0)
-	bar.Draw(func(p *ui.Painter, r ui.Rect) { p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}, th.divider, 0) })
 	bar.Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			field("find", "Find in page", &f.query, &f.ref, findNext, findPrev, findGo)

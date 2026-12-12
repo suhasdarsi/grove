@@ -238,7 +238,7 @@ func (a *app) refsLabel(c *ui.Context, it item) {
 		}
 		bar.Children(func() {
 			listText().w(600).on(ui.Text(c, label)).TextColor(ink)
-			ui.Box(c).Grow(1).Height(1).Background(th.divider)
+			ui.Box(c).Grow(1)
 			iconEl(c, pick(open, "chevron-down", "chevron-right"), ink)
 		})
 		if bar.Clicked() || bar.Shortcut(0, ui.KeyEnter) || bar.Shortcut(0, ui.KeySpace) {

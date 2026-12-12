@@ -15,10 +15,8 @@ type themeSpec struct {
 	textFace    string  // the notes' family when Settings leaves it to the theme
 	bulletD     float32 // the bullet's diameter
 	calmTasks   bool    // a task's state on its box only: DOING keeps the text color, CANCELED goes secondary
-	propTable   bool    // page properties as an aligned key/value table between hairlines
+	propTable   bool    // page properties as an aligned key/value table
 	propKeyW    float32
-	sideRule    bool // a hairline where the sidebar meets the note
-	headerRule  bool // a hairline under the header
 	capsLabels  bool // section labels in small capitals, tracked
 	narrow      bool // choosing the theme turns on Paper Mono's narrow spaces
 	colMax      float32
@@ -27,9 +25,9 @@ type themeSpec struct {
 var themeSpecs = []themeSpec{
 	{id: "", name: "Classic", light: lightTheme, dark: darkTheme, typ: classicType, bulletD: 6, colMax: 820},
 	{id: "moon", name: "Moon haze", light: moonLight, dark: moonDark, typ: moonType, bulletD: 5, calmTasks: true,
-		propTable: true, propKeyW: 88, sideRule: true, headerRule: true, capsLabels: true, narrow: true, colMax: 760},
+		propTable: true, propKeyW: 88, capsLabels: true, narrow: true, colMax: 760},
 	{id: "ink", name: "Ink", light: inkLight, dark: inkDark, typ: inkType, bulletD: 4, calmTasks: true,
-		propTable: true, propKeyW: 96, sideRule: true, headerRule: true, capsLabels: true, narrow: true, colMax: 720},
+		propTable: true, propKeyW: 96, capsLabels: true, narrow: true, colMax: 720},
 	{id: "reading", name: "Reading", light: readLight, dark: readDark, typ: readingType, bulletD: 5, calmTasks: true,
 		propTable: true, propKeyW: 88, textFace: serifFaces, colMax: 640},
 }
