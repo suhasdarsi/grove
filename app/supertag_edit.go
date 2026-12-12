@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -40,6 +41,8 @@ type supertagEdit struct {
 	seen         bool
 	done         int      // Enter or blur commits, Escape cancels
 	choices      []string // a choice field's options: offered under the input
+	multi        bool     // a multi-select: Enter and a click add or take out an option, and the list stays
+	toEnd        bool     // the text was rewritten: put the caret after it next frame
 	hi           int      // the option arrows have reached, among those shown; -1 none
 	moved        bool     // the arrows moved: Enter then takes the option reached
 	at           ui.Rect  // the input, last frame: the options hang from it
@@ -49,7 +52,10 @@ type supertagEdit struct {
 // text is changed, then those holding it (case ignored).
 func (e *supertagEdit) shown() []string {
 	q := strings.ToLower(strings.TrimSpace(e.text))
-	if e.text == e.before || q == "" {
+	if e.multi {
+		q = strings.ToLower(e.multiQuery())
+	}
+	if !e.multi && e.text == e.before || q == "" {
 		return e.choices
 	}
 	var out []string
@@ -66,6 +72,17 @@ func (e *supertagEdit) shown() []string {
 // done neither, so Enter keeps the value (one that fits no option stays
 // as written, nothing highlighted for it).
 func (e *supertagEdit) lit(shown []string) int {
+	if e.multi {
+		switch {
+		case len(shown) == 0:
+			return -1
+		case e.hi >= 0:
+			return min(e.hi, len(shown)-1)
+		case e.multiQuery() != "":
+			return 0
+		}
+		return -1
+	}
 	switch {
 	case len(shown) == 0 || strings.TrimSpace(e.text) == "":
 		return -1
@@ -110,9 +127,18 @@ func (a *app) startSupertagEdit(c *ui.Context, cell supertagCell, value string) 
 		a.stopEditing()
 	}
 	edit := &supertagEdit{supertagCell: cell, text: value, before: value}
-	if def := a.cellDef(cell); def.TypeOf() == core.TypeChoice && !cell.addTag && !cell.name && cell.field != "" {
+	if def := a.cellDef(cell); core.HasOptions(def.TypeOf()) && !cell.addTag && !cell.name && cell.field != "" {
 		edit.choices = def.Options
-		edit.hi = slices.IndexFunc(def.Options, func(o string) bool { return strings.EqualFold(o, strings.TrimSpace(value)) })
+		edit.multi = def.TypeOf() == core.TypeMulti
+		edit.hi = -1
+		if edit.multi { // type on after the options chosen
+			if v := strings.TrimRight(strings.TrimSpace(value), ", "); v != "" {
+				edit.text = v + ", "
+			}
+			edit.toEnd = true
+		} else {
+			edit.hi = slices.IndexFunc(def.Options, func(o string) bool { return strings.EqualFold(o, strings.TrimSpace(value)) })
+		}
 	}
 	a.supertagEdit = edit
 	edit.ref.Focus()
@@ -141,6 +167,14 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 					return true
 				case ui.KeyEnter:
 					edit.text = k.Text()
+					if edit.multi { // an option reached or typed goes in (or out); else Enter is done
+						if shown = edit.shown(); edit.lit(shown) >= 0 && (edit.moved || edit.multiQuery() != "") {
+							edit.toggle(shown[edit.lit(shown)])
+							return true
+						}
+						edit.done = 1
+						return true
+					}
 					if shown = edit.shown(); edit.lit(shown) >= 0 && (edit.moved || edit.text != edit.before) { // untouched: as written
 						edit.text = shown[edit.lit(shown)]
 					}
@@ -162,8 +196,14 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 		edit.at = input.Bounds()
 		a.choiceList(c, edit)
 	}
+	if edit.toEnd { // the text was rewritten (a multi-select's option toggled): type on after it
+		edit.toEnd = false
+		input.ReplaceText(0, math.MaxInt, edit.text) // the input's own copy too, caret after it
+	}
 	if input.Focused() && !edit.focused {
-		input.SetTextSelection(0, runeLen(edit.text))
+		if !edit.multi { // a multi-select types on after its options
+			input.SetTextSelection(0, runeLen(edit.text))
+		}
 		edit.focused = true
 	} else if !input.Focused() && edit.focused && edit.done == 0 {
 		edit.done = 1
@@ -189,16 +229,21 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 		v.Background(th.raised)
 	}
 	v.Children(func() { // an empty value shows a faint "Empty"; a choice, as the cards show it, a pill
-		if fit, ok := def.Fit(value, a.g.dateFmt); value != "" && ok && def.TypeOf() == core.TypeChoice {
+		fit, ok := def.Fit(value, a.g.dateFmt)
+		switch {
+		case value != "" && ok && def.TypeOf() == core.TypeChoice:
 			st := tsCaption
 			st.face = faceUI
 			a.statePill(c.Key("pill"), st, fit, strings.EqualFold(def.Name, "status"))
-		} else if value == "" {
+		case value != "" && ok && def.TypeOf() == core.TypeMulti:
+			a.multiPills(c, fit)
+		case value == "":
 			tsUI.on(ui.Text(c, "Empty")).SingleLine().Shrink(1).MinWidth(0).TextColor(th.text3)
-		} else {
+		default:
 			tsUI.on(ui.RichText(c.Key("shown"), spansOf(a.cellRuns(def, value))...)).SingleLine().Shrink(1).MinWidth(0)
 		}
 		a.unfitMark(c, def, value)
+		a.openValueButton(c, def, value)
 	})
 	if v.Clicked() || v.Shortcut(0, ui.KeyEnter) {
 		a.openCell(c, cell, def, value, v.Bounds())
@@ -305,7 +350,7 @@ func (a *app) choiceList(c *ui.Context, edit *supertagEdit) {
 		top := at.Y + at.H + 4
 		list := a.popover(ui.Column(c.Key("choices")).Absolute().Left(min(at.X, w-mw-8)).Top(min(top, h-40)).Width(mw).
 			Padding(6).Gap(1).Label("Options for " + edit.field).Role(ui.RoleListBox))
-		list.FocusRing(false)
+		list.FocusRing(false).KeepFocus() // a click on an option leaves the typing in the input
 		list.Children(func() {
 			if len(shown) == 0 {
 				tsCaption.on(ui.Text(c, pick(len(edit.choices) == 0, "No options yet: add them in the definition", "No option has that"))).
@@ -321,9 +366,25 @@ func (a *app) choiceList(c *ui.Context, edit *supertagEdit) {
 				case r.Hovered():
 					r.Background(th.hover)
 				}
-				r.Children(func() { tsUI.on(ui.Text(c, o)).TextColor(th.text).SingleLine() })
+				on := edit.multi && edit.multiChosen(o)
+				if edit.multi {
+					r.Checked(on).Gap(6)
+				}
+				r.Children(func() {
+					if edit.multi { // a tick on the options chosen, room for one on the rest
+						mark := ui.Box(c.Key("mark")).Size(14, 14).Shrink(0)
+						if on {
+							mark.Draw(func(p *ui.Painter, rc ui.Rect) { drawIcon(p, rc, "check", 13, th.accent) })
+						}
+					}
+					tsUI.on(ui.Text(c, o)).TextColor(th.text).SingleLine()
+				})
 				if r.Clicked() {
-					edit.text, edit.done = o, 1
+					if edit.multi {
+						edit.toggle(o)
+					} else {
+						edit.text, edit.done = o, 1
+					}
 					c.Invalidate()
 				}
 			}
@@ -382,7 +443,13 @@ func (a *app) finishSupertagEdit(save bool) {
 	if !save {
 		return
 	}
-	a.writeCell(edit.supertagCell, edit.before, edit.text)
+	text := edit.text
+	if edit.multi { // the separator left to type on after
+		if text = strings.TrimRight(strings.TrimSpace(text), ", "); text == strings.TrimRight(strings.TrimSpace(edit.before), ", ") {
+			return // opened and closed: as written
+		}
+	}
+	a.writeCell(edit.supertagCell, edit.before, text)
 }
 
 // writeCell writes a cell's new value: a field's value, a default, a new
@@ -560,7 +627,7 @@ func (a *app) supertagDefinition(c *ui.Context, e paneEntry) {
 					a.iconButton(c, "field menu", "ellipsis", "Field "+field.name, true).Focusable().Tooltip("Move or delete " + field.name).
 						Menu(func(m *ui.Menu) { a.fieldMenu(m, e.p, field.name) })
 				})
-				if def.TypeOf() == core.TypeChoice {
+				if core.HasOptions(def.TypeOf()) {
 					a.optionsEditor(c, e, def)
 				}
 			})
@@ -610,11 +677,6 @@ func supertagMarkdown(name string) string {
 		return "#[[" + name + "]]"
 	}
 	return "#" + name
-}
-
-// fieldTypeName is a type as the definition screen names it.
-func fieldTypeName(t string) string {
-	return strings.ToUpper(t[:1]) + t[1:]
 }
 
 // fieldTypeMenu is a field's type in its definition: a button whose menu
@@ -745,8 +807,9 @@ func (a *app) renameInDefinition(p *pageState, field string, options []string, f
 		if err := core.SetFieldOptions(p.doc, template, field, options); err != nil {
 			return err
 		}
-		if v := a.cellDefOf(p, field).Value; strings.EqualFold(strings.TrimSpace(v), from) {
-			return core.SetBlockField(p.doc, template, field, to, a.tagDefs)
+		def := a.cellDefOf(p, field)
+		if v, held := core.RenamedValue(def.TypeOf(), def.Value, from, to); held {
+			return core.SetBlockField(p.doc, template, field, v, a.tagDefs)
 		}
 		return nil
 	})
@@ -780,7 +843,7 @@ func (a *app) writeOption(cell supertagCell, before, value string) {
 	}
 	uses := 0
 	for _, entry := range a.g.taggedBlocks(cell.p.name) {
-		if v := strings.TrimSpace(a.fieldValue(entry.b, cell.field)); v != "" && strings.EqualFold(v, before) {
+		if _, held := core.RenamedValue(def.TypeOf(), a.fieldValue(entry.b, cell.field), before, value); held {
 			uses++
 		}
 	}
@@ -801,8 +864,8 @@ func (a *app) cellDefOf(p *pageState, field string) core.Field {
 func (a *app) optionRenamePrompt(c *ui.Context, r *optionRename) {
 	th := a.th
 	ui.Column(c.Key("option rename")).Padding(10).Gap(8).Background(th.hover).Radius(6).Label("Rename option").Children(func() {
-		tsUI.on(ui.Text(c, fmt.Sprintf("%s %s %q. Change them to %q too? Each file is kept in grove/bak first.",
-			plural(r.uses, "note"), pick(r.uses == 1, "has "+r.field, "have "+r.field), r.from, r.to))).TextColor(th.text)
+		tsUI.on(ui.Text(c, fmt.Sprintf("%s %s %q. Change %s to %q too? Each file is kept in grove/bak first.",
+			plural(r.uses, "note"), pick(r.uses == 1, "has "+r.field, "have "+r.field), r.from, pick(r.uses == 1, "it", "them"), r.to))).TextColor(th.text)
 		ui.Row(c).Gap(8).Wrap().Children(func() {
 			if a.tagButton(c, "rename update notes", "Update "+plural(r.uses, "note"), true) {
 				a.renameOption(r, true)

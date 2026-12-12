@@ -72,8 +72,8 @@ A supertag is a tag with fields. Classify with supertags, never with
 
 - A tag's fields are defined on the tag's page, in a block marked
   `supertag-template:: true` with one `Name: default` child per field.
-  `grove tags` lists them, each with its `type` and, for a choice, its
-  `options`.
+  `grove tags` lists them, each with its `type` and, for a choice or
+  multi-select, its `options`.
 - A field may have a type, written under its line in the definition:
 
       - Supertag fields
@@ -84,14 +84,21 @@ A supertag is a tag with fields. Classify with supertags, never with
       	- Published:
       		- type: date
 
-  Types: `text` (no type line: what every field was before), `choice`
-  (options separated by commas; an option holds no `,` or `|`), `date` (`2026-12-05`, or a journal
-  link such as `[[Dec 5th, 2026]]`), `number`, `checkbox` (`Yes` or `No`).
+  Types: `text` (no type line: what every field was before), `number`,
+  `choice` (single select: one option; options separated by commas, and
+  an option holds no `,` or `|`), `multi-select` (any of the options,
+  written `Topic: AI, Personal`), `date` (`2026-12-05`, or a journal link
+  such as `[[Dec 5th, 2026]]`), `checkbox` (`Yes` or `No`), `url`
+  (`https://example.com` or `example.com/page`) and `email`. A type line
+  may also say `string`, `select` or `single select`; Grove writes the
+  words above.
   `grove set` refuses a value that does not fit, saying what the field
-  takes, and writes a choice as its option is spelled. A value already in
-  a note that does not fit stays as it is: report it, don't fix it
-  unasked. `grove tagged` filters match a choice, box, number or day
-  however it is written (`Status=draft` finds `Status: Draft`).
+  takes, and writes a choice or multi-select as its options are spelled.
+  A value already in a note that does not fit stays as it is: report it,
+  don't fix it unasked. `grove tagged` filters match a choice, box,
+  number or day however it is written (`Status=draft` finds
+  `Status: Draft`), and a multi-select that has the option asked for
+  (`Topic=AI` finds `Topic: AI, Personal`).
 - A tag's icon is a `supertag-icon:: <name>` line on that same block
   (one of Grove's curated Reicon outline icons; `grove tags` shows it as
   `icon`). Set it with `grove tag-icon`, never by hand; it is not a field.

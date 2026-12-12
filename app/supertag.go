@@ -239,7 +239,7 @@ func (a *app) fieldText(c *ui.Context, r row, field supertagField, fs, lh float3
 		cell.def = true
 	}
 	def := a.cellDef(cell)
-	typed := def.TypeOf() == core.TypeChoice || def.TypeOf() == core.TypeDate || def.TypeOf() == core.TypeCheckbox
+	typed := core.HasOptions(def.TypeOf()) || def.TypeOf() == core.TypeDate || def.TypeOf() == core.TypeCheckbox
 	fieldRow := ui.Row(c.Key("field")).Grow(1).AlignItems(ui.Start).Gap(10)
 	fieldRow.Children(func() {
 		label := ui.Text(c.Key("label"), field.name).Font(uiFace).FontSize(fs).FontWeight(wt(500)).
@@ -258,12 +258,18 @@ func (a *app) fieldText(c *ui.Context, r row, field supertagField, fs, lh float3
 			return
 		}
 		runs := restRuns(value, a.th, a.g.resolve, a.g.supertagName)
-		if strings.TrimSpace(value) == "" { // nothing at rest; the placeholder under the pointer
+		if t := def.TypeOf(); t == core.TypeURL || t == core.TypeEmail {
+			if _, fits := def.Fit(value, a.g.dateFmt); fits && strings.TrimSpace(value) != "" {
+				runs = []run{{span: ui.Span{Text: value, Color: a.th.link}}}
+			}
+		}
+		if strings.TrimSpace(value) == "" { // a faint "Empty"
 			runs = []run{{span: ui.Span{Text: "Empty", Color: a.th.text3}}}
 		}
 		text, at, clicked := a.linkText(c, "value", occurrence(b, r.projected), runs, textFace, fs, lh/fs)
 		text.Grow(1)
 		a.unfitMark(c, def, value)
+		a.openValueButton(c, def, value)
 		if typed && clicked {
 			if _, fits := def.Fit(value, a.g.dateFmt); fits {
 				a.openCell(c, cell, def, value, text.Bounds())

@@ -1,0 +1,114 @@
+package main
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"grove/core"
+)
+
+// Field types as the app shows and edits them (core/fieldtype.go holds
+// what each takes): text, number, single select, multi-select, date,
+// checkbox, URL and email.
+
+// fieldTypeName is a type as menus name it.
+func fieldTypeName(t string) string {
+	switch t {
+	case core.TypeChoice:
+		return "Single select"
+	case core.TypeMulti:
+		return "Multi-select"
+	case core.TypeURL:
+		return "URL"
+	}
+	return strings.ToUpper(t[:1]) + t[1:]
+}
+
+// openExternal opens a URL or mailto: address in the system's handler;
+// tests replace it.
+var openExternal = func(u string) { mygo.Shell.OpenExternal(u) }
+
+// multiQuery is what a multi-select's input is filtering by: the text
+// after its last comma, when that is not an option already.
+func (e *supertagEdit) multiQuery() string {
+	parts := strings.Split(e.text, ",")
+	last := strings.TrimSpace(parts[len(parts)-1])
+	if slices.ContainsFunc(e.choices, func(o string) bool { return strings.EqualFold(o, last) }) {
+		return ""
+	}
+	return last
+}
+
+// multiChosen is whether option o is in the multi-select's text.
+func (e *supertagEdit) multiChosen(o string) bool {
+	return slices.ContainsFunc(core.MultiValues(e.text), func(p string) bool { return strings.EqualFold(p, o) })
+}
+
+// toggle adds option o to a multi-select's text, or takes it out: the
+// options chosen keep the order the field lists them in, parts that are
+// no option stay after them, and a part being typed is replaced. The
+// text ends in ", " to type the next on.
+func (e *supertagEdit) toggle(o string) {
+	on := !e.multiChosen(o)
+	parts := core.MultiValues(e.text)
+	if q := e.multiQuery(); q != "" && len(parts) > 0 && parts[len(parts)-1] == q {
+		parts = parts[:len(parts)-1]
+	}
+	var out []string
+	for _, opt := range e.choices {
+		if strings.EqualFold(opt, o) {
+			if on {
+				out = append(out, opt)
+			}
+		} else if e.multiChosen(opt) {
+			out = append(out, opt)
+		}
+	}
+	for _, p := range parts {
+		if !slices.ContainsFunc(e.choices, func(opt string) bool { return strings.EqualFold(opt, p) }) {
+			out = append(out, p)
+		}
+	}
+	e.text = strings.Join(out, ", ")
+	if e.text != "" {
+		e.text += ", "
+	}
+	e.hi, e.moved, e.toEnd = -1, false, true
+}
+
+// multiPills draws a multi-select's options as pills, one each.
+func (a *app) multiPills(c *ui.Context, value string) {
+	st := tsCaption
+	st.face = faceUI
+	ui.Row(c.Key("pills")).Gap(4).AlignItems(ui.Center).Shrink(1).MinWidth(0).ClipX().Children(func() {
+		for _, o := range core.MultiValues(value) {
+			a.statePill(c.Key("pill "+o), st, o, false).Shrink(0)
+		}
+	})
+}
+
+// openValueButton is a small link button after a URL or email value that
+// fits: it opens the address, while a click on the value itself edits it.
+func (a *app) openValueButton(c *ui.Context, def core.Field, value string) {
+	t := def.TypeOf()
+	if t != core.TypeURL && t != core.TypeEmail || strings.TrimSpace(value) == "" {
+		return
+	}
+	if _, fits := def.Fit(value, a.g.dateFmt); !fits {
+		return
+	}
+	th := a.th
+	what := pick(t == core.TypeEmail, "Email ", "Open ") + strings.TrimSpace(value)
+	b := ui.Row(c.Key("open value")).Size(20, 20).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Radius(4).
+		Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label(what).Tooltip(what)
+	if b.Hovered() {
+		b.Background(th.hover)
+	}
+	b.Children(func() { ui.Icon(c, icon("link")).Size(13, 13).TextColor(pick(b.Hovered(), th.text, th.text3)) })
+	if b.Clicked() || b.Shortcut(0, ui.KeyEnter) {
+		openExternal(core.URLOf(t, value))
+	}
+}

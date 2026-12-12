@@ -75,13 +75,11 @@ func SetFieldType(doc *Document, template *Block, field, typ string) error {
 	if row == nil {
 		return fmt.Errorf("the definition has no field %q", field)
 	}
-	known := false
-	for _, t := range FieldTypes {
-		known = known || t == typ
-	}
+	t, known := TypeNamed(typ)
 	if !known {
 		return fmt.Errorf("not a field type: %q (one of %s)", typ, strings.Join(FieldTypes, ", "))
 	}
+	typ = t
 	return setLine(doc, row, "type", pick(typ == TypeText, "", typ))
 }
 
@@ -245,7 +243,7 @@ func RenameOption(dir, tag, field, from, to string, notes bool, now time.Time) (
 			def = &f
 		}
 	}
-	if def == nil || def.TypeOf() != TypeChoice {
+	if def == nil || !HasOptions(def.TypeOf()) {
 		return res, fmt.Errorf("#%s has no choice field %q", tag, field)
 	}
 	at := optionIndex(def.Options, from)
@@ -262,7 +260,7 @@ func RenameOption(dir, tag, field, from, to string, notes bool, now time.Time) (
 		}
 		return chk.Fields(t)
 	}
-	matches := func(v string) bool { return v != "" && optionIndex([]string{from}, v) == 0 }
+	renamed := func(v string) (string, bool) { return RenamedValue(def.TypeOf(), v, from, to) }
 	// The definition's own edit first, in memory: whatever would refuse
 	// it refuses before any note is written.
 	template := TemplateBlock(defDoc)
@@ -271,9 +269,9 @@ func RenameOption(dir, tag, field, from, to string, notes bool, now time.Time) (
 	if err := SetFieldOptions(defDoc, template, field, options); err != nil {
 		return res, err
 	}
-	dflt := matches(strings.TrimSpace(def.Value))
+	newDefault, dflt := renamed(strings.TrimSpace(def.Value))
 	if dflt {
-		if err := SetBlockField(defDoc, template, field, to, defs); err != nil {
+		if err := SetBlockField(defDoc, template, field, newDefault, defs); err != nil {
 			return res, err
 		}
 	}
@@ -281,6 +279,7 @@ func RenameOption(dir, tag, field, from, to string, notes bool, now time.Time) (
 	// definition's template.
 	rewrite := func(file string, doc *Document) (int, error) {
 		var targets []*Block
+		var values []string
 		var walk func([]*Block)
 		walk = func(bs []*Block) {
 			for _, b := range bs {
@@ -288,8 +287,10 @@ func RenameOption(dir, tag, field, from, to string, notes bool, now time.Time) (
 					continue // a definition's defaults, not a note
 				}
 				if hasTag(BlockTags(b), tag) {
-					if v, _ := BlockField(b, field, defs); matches(strings.TrimSpace(v)) {
+					v, _ := BlockField(b, field, defs)
+					if nv, ok := renamed(strings.TrimSpace(v)); ok {
 						targets = append(targets, b)
+						values = append(values, nv)
 					}
 				}
 				walk(b.Children)
@@ -297,8 +298,8 @@ func RenameOption(dir, tag, field, from, to string, notes bool, now time.Time) (
 		}
 		chk.Err = nil
 		walk(doc.Blocks)
-		for _, b := range targets {
-			if err := SetBlockField(doc, b, field, to, defs); err != nil {
+		for i, b := range targets {
+			if err := SetBlockField(doc, b, field, values[i], defs); err != nil {
 				return 0, err
 			}
 		}
@@ -407,3 +408,21 @@ var ErrNotRenamed = errors.New("not renamed")
 // beforeDefinitionWrite runs before RenameOption checks the notes it
 // wrote and writes the definition: tests change a note there.
 var beforeDefinitionWrite func()
+
+// RenamedValue is a field's value with option from renamed to, and
+// whether the value held it: a single select's whole value, or one of a
+// multi-select's.
+func RenamedValue(typ, value, from, to string) (string, bool) {
+	v := strings.TrimSpace(value)
+	if typ != TypeMulti {
+		return to, v != "" && optionIndex([]string{from}, v) == 0
+	}
+	parts := MultiValues(v)
+	held := false
+	for i, part := range parts {
+		if strings.EqualFold(part, strings.TrimSpace(from)) {
+			parts[i], held = to, true
+		}
+	}
+	return strings.Join(parts, ", "), held
+}

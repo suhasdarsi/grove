@@ -771,7 +771,7 @@ func (a *app) cardPreview(tag string, e taggedBlock) string {
 // unticked box.
 type cardFieldParts struct {
 	name, value, label string
-	kind               byte // 'c' choice, 'd' date, 'x' ticked checkbox, 0 a name and value
+	kind               byte // 'c' choice, 'm' multi-select, 'd' date, 'x' ticked checkbox, 0 a name and value
 	status             bool // a choice that is the note's state (Status, Draft or Published): a pill with a colour of its own
 }
 
@@ -785,6 +785,8 @@ func (a *app) cardFieldParts(tag string, e taggedBlock, name string) (cardFieldP
 	switch {
 	case fits && def.TypeOf() == core.TypeChoice:
 		return cardFieldParts{name: name, value: fit, label: name + ": " + fit, kind: 'c', status: strings.EqualFold(name, "status")}, true
+	case fits && def.TypeOf() == core.TypeMulti:
+		return cardFieldParts{name: name, value: fit, label: name + ": " + fit, kind: 'm'}, true
 	case fits && def.TypeOf() == core.TypeCheckbox: // owner's rule: ticked shows a tick and the label; unticked shows nothing and is not counted in +N
 		return cardFieldParts{name: name, value: fit, label: name + ": " + fit, kind: 'x'}, fit == core.CheckboxYes
 	case def.TypeOf() == core.TypeDate:
@@ -805,7 +807,7 @@ func footOrder(f cardFieldParts) int {
 		return 0
 	case f.kind == 'd':
 		return 1
-	case f.kind == 'c':
+	case f.kind == 'c', f.kind == 'm':
 		return 2
 	case f.kind == 'x':
 		return 3
@@ -912,6 +914,12 @@ func (a *app) cardField(c *ui.Context, f cardFieldParts) {
 	switch f.kind {
 	case 'c':
 		a.statePill(k, st, f.value, f.status).Label(f.label)
+	case 'm': // a pill for each option
+		ui.Row(k).Gap(4).AlignItems(ui.Center).Shrink(0).Label(f.label).Children(func() {
+			for _, o := range core.MultiValues(f.value) {
+				a.statePill(c.Key(o), st, o, false)
+			}
+		})
 	case 'd':
 		st.on(ui.Text(k, f.value)).TextColor(th.text3).SingleLine().Shrink(0).Label(f.label)
 	case 'x':
@@ -982,6 +990,12 @@ func (a *app) fieldW(c *ui.Context, f cardFieldParts) float32 {
 	switch f.kind {
 	case 'c':
 		return a.textW(c, f.value, st.w(500)) + 2*cardPillPad
+	case 'm':
+		w := float32(0)
+		for i, o := range core.MultiValues(f.value) {
+			w += a.textW(c, o, st.w(500)) + 2*cardPillPad + pick[float32](i > 0, 4, 0)
+		}
+		return w
 	case 'd':
 		return a.textW(c, f.value, st)
 	case 'x':

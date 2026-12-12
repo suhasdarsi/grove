@@ -198,7 +198,7 @@ func TestConfigureSupertagSetsTypesAndOptions(t *testing.T) {
 	h.click("More")
 	h.click("Configure supertag")
 	h.tt.Advance(time.Second)
-	h.shown("Field and type", "Choice", "Date", "Number", "Checkbox", "Draft", "In review", "Published", "Add option")
+	h.shown("Field and type", "Single select", "Date", "Number", "Checkbox", "Draft", "In review", "Published", "Add option")
 
 	h.click("Type of Words")
 	h.chooseMenu("Text")
@@ -210,7 +210,7 @@ func TestConfigureSupertagSetsTypesAndOptions(t *testing.T) {
 		t.Fatalf("text: %q", got)
 	}
 	h.click("Type of Status")
-	h.chooseMenu("Choice")
+	h.chooseMenu("Single select")
 	h.click("Add option")
 	h.tt.Type("Archived")
 	h.key(0, ui.KeyEnter)

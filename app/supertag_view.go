@@ -447,6 +447,9 @@ func (a *app) cellRuns(def core.Field, value string) []run {
 	// As written, brackets and all: a value its type doesn't take, and a
 	// choice whose options tell Draft from [[Draft]].
 	_, fits := def.Fit(value, a.g.dateFmt)
+	if fits && (def.TypeOf() == core.TypeURL || def.TypeOf() == core.TypeEmail) { // an address: in the link colour, as written
+		return []run{{span: ui.Span{Text: strings.TrimSpace(value), Color: th.link}}}
+	}
 	if !fits || def.TypeOf() == core.TypeChoice && slices.ContainsFunc(def.Options, func(o string) bool { return strings.Contains(o, "[[") }) {
 		return []run{{span: ui.Span{Text: value, Color: th.text}}}
 	}

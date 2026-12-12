@@ -1,4 +1,4 @@
-<!-- commit: 8f09183 -->
+<!-- commit: 9b50610 -->
 # grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -9,7 +9,7 @@
 - Vet: `go vet ./... && go vet -tags e2e ./e2e`
 - Test (headless): `go test -count=1 ./...`; one test: `go test ./app -run TestName`
 - Black-box core checks: `python3 verify/run.py`
-- Speed: `CGO_ENABLED=0 go test ./app -run '^$' -bench Suite -benchtime=10x -count=3`
+- Speed: `go test ./app -run '^$' -bench Suite -benchtime=10x`
 - README shots: `cd app && GROVE_SHOTS=../docs/screenshots go test . -run TestReadmeShots`
 - Dev run: `cd app && go tool mygo dev`; build: `cd app && go tool mygo build`
 - Real-window e2e (`-tags e2e`): OFF for agents (AGENTS.md)
@@ -18,7 +18,7 @@
 - `core/` — outline engine: parse, serialize, ops, graph index, search, undo clone. No UI imports.
   - `home.go` — the graph's `grove/` folder: `BackupDir` (grove/bak), `RecycleDir` (grove/.recycle), `grove/config.json` (`ReadConfig`/`UpdateConfig`), `CarryLogseq` (moves `logseq/` across once). Two files for one name: writes refused (`Graph.Unambiguous`). `journal.go`: `PageName`/`FileName`, exact inverses.
   - `atomic.go` — `WriteFileAtomic` (through symlinks); `ReplaceFile` (else `ErrChanged`) and `WriteBacked` (backup, then ReplaceFile): every CLI/migration write goes through these. `tagscan.go` — `ScanTags`, the one tag reader; `fence.go` — `Fence` (``` and ~~~), the one fence reader; `query.go` — `ParseQuery`, the one live-query reader.
-  - `supertag.go` — supertag model (app and CLI): `IsTemplate` (nothing under a definition is a use), fields, tag lines, a page's header, `Defs`, transactional header edits, `HiddenProperty`. `fieldtype.go` — field types (`type:`/`options:` lines): `Fit`, `Refusal`, `MatchValue`, sort `Key`; `fieldtype_edit.go` — `SetFieldType`/`SetFieldOptions`, `SetBlockField`, `RenameOption` (backed up; rolls back on a partial stop); `fieldrename.go` — `PlanFieldRename`/`ApplyFieldRename` (notes' lines + valid queries; exact plan). `tagdelete.go` — `DeleteTag` (plan + checks; dry = the plan), `ApplyTagDeletion(plan)` (skips files changed since). `trash.go` — recycle (a clash: grove/.recycle/N/, same name), `ListRecycled`, `Restore`, `PurgeEntries`: all through one `os.Root`; deletion times in `deleted.json`. `tagindex.go` — tags/tagged, `BlockField`. `migrate.go` — `PlanPageTags`/`ApplyPageTags(plan)` (sha256-checked).
+  - `supertag.go` — supertag model (app and CLI): `IsTemplate` (nothing under a definition is a use), fields, tag lines, a page's header, `Defs`, transactional header edits, `HiddenProperty`. `fieldtype.go` — field types (text, number, choice, multi-select, date, checkbox, url, email; aliases via `TypeNamed`): `Fit`, `Refusal`, `MatchValue`, sort `Key`; `fieldtype_edit.go` — `SetFieldType`/`SetFieldOptions`, `SetBlockField`, `RenameOption`; `fieldrename.go` — `PlanFieldRename`/`ApplyFieldRename`. `tagdelete.go` — `DeleteTag` (plan + checks; dry = the plan), `ApplyTagDeletion(plan)`. `trash.go` — recycle, `ListRecycled`, `Restore`, `PurgeEntries`: all through one `os.Root`; deletion times in `deleted.json`. `tagindex.go` — tags/tagged, `BlockField`. `migrate.go` — `PlanPageTags`/`ApplyPageTags(plan)`.
   - `tagicon.go`, `tagcolor.go` — `supertag-icon::`/`-color::` lines on the definition (hidden, only that line changes); default colour: hashed name.
 - `reicon/` — curated tag icons (`icons.txt`); `gen.py` regenerates.
 - `core/update/` — in-app updates.
@@ -28,6 +28,7 @@
   - `view.go`, `header.go`, `window.go`, `pane.go` — note, header/menu, sidebar (Journals, Favorites, Notes: All pages/Untagged, a Tags heading (opens the Supertags directory), every tag with its count), right sidebar.
   - `page_list.go` — All pages / Untagged (`place.pages`); `trash.go` — Trash screen (restore, restore as, purge).
   - `tag_icon.go` — tag icons (# when none) in the tag's colour (`theme.tagHues`); icon+colour picker. Icon change = a quiet undo step (`openQuiet`). `tag_delete.go` — Delete tag bar. `field_rename.go` — rename a field (click its name).
+  - `field_types.go` — type names, multi-select toggling/pills, open button for URL/email.
   - `supertag_cards.go` — a tag's view as cards (default; `tableView.Cards`): virtualized grid rows (`cardLines`), equal-height cards: title, `readable.go` cleans text; toolbar, filter.
   - `supertag*.go` — supertags: fields, directory, results, definition, live queries (`#tag | F = "v" | sort F desc | group F`); `a.tagged` collects a tag's blocks once per change. `supertag_view.go` — `arrangement` (sort, group; cached until an edit), sort headings, group control; views in settings `TagViews` (`tagViewKey`). `page_tags.go` — a page's tags and fields under its title. `migrate_view.go` — Settings › Library › Page tags (preview, convert).
   - `daily.go`, `daily_outline.go` — Today carries open tasks due (or captured) today from other pages under `[[Action Item]]`, as projected rows; only that parent block is written.
@@ -38,8 +39,7 @@
   - `writing.go` — find/replace bar, focus mode, typewriter, block focus, text zoom.
   - `store.go` (writer goroutine per page, backups to `grove/bak`), `watch.go` (`scanGraph` off the UI thread).
   - Tests: `health_test.go` (leaks, data loss), `speed_test.go`, `BenchmarkSuite`, `BenchmarkResultsTable`, `readme_shots_test.go`.
-- `e2e/` — real-window tests. `verify/` — black-box CLI checks.
-`docs/demo/` — small demo graph; `docs/screenshots/` — README shots rendered from it.
+- `e2e/` real-window tests; `verify/` black-box CLI checks; `docs/demo/` demo graph, `docs/screenshots/` README shots.
 
 ## Entry points & data flow
 - `app/main.go` starts the UI; graph folder chosen on first launch (`GROVE_GRAPH` overrides).

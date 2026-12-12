@@ -115,17 +115,29 @@ func (a *app) headingFieldValue(c *ui.Context, cell supertagCell, value string) 
 	if box.Hovered() {
 		box.Background(th.hover)
 	}
+	address := false
 	if strings.TrimSpace(value) == "" { // a faint "Empty"
 		runs = []run{{span: ui.Span{Text: "Empty", Color: th.text3}}}
+	} else if t := def.TypeOf(); t == core.TypeURL || t == core.TypeEmail {
+		if _, address = def.Fit(value, a.g.dateFmt); address { // in the link colour, opened by its button
+			runs = []run{{span: ui.Span{Text: strings.TrimSpace(value), Color: th.link}}}
+		}
 	}
 	clicked := false
 	box.Children(func() {
 		style := cell.textStyle()
 		family := pick(style.face == faceText, textFace, uiFace)
 		t, _, onText := a.linkText(c, "text", cell, runs, family, style.size, style.lh())
-		t.Grow(1)
 		clicked = onText
 		a.unfitMark(c, def, value)
+		if address {
+			a.openValueButton(c, def, value) // beside the address; the space after it still edits
+			if rest := ui.Box(c.Key("rest")).Grow(1).Height(style.lh()).Cursor(ui.CursorText); rest.Clicked() {
+				clicked = true
+			}
+		} else {
+			t.Grow(1)
+		}
 	})
 	if clicked {
 		a.openCell(c, cell, def, value, box.Bounds())
