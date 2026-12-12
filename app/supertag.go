@@ -271,7 +271,26 @@ func (a *app) noteFieldRuns(def core.Field, value string, outline bool) ([]run, 
 		}
 	}
 	if outline {
-		return restRuns(value, a.th, a.g.resolve, a.g.supertagName), false
+		runs := restRuns(value, a.th, a.g.resolve, a.g.supertagName)
+		// Keep link and formatting hit targets intact in rich values.
+		if core.HasOptions(def.TypeOf()) && len(runs) == 1 && runs[0].target == "" && runs[0].span.Text == value && runs[0].src0 == 0 {
+			var out []run
+			pos := 0
+			for i, part := range strings.Split(value, ",") {
+				if i > 0 {
+					out = append(out, run{span: ui.Span{Text: ",", Color: a.th.text2}, src0: pos, src1: pos + 1})
+					pos++
+				}
+				end := pos + runeLen(part)
+				if end > pos {
+					ink, fill := a.optionTint(def.OptionColor(part))
+					out = append(out, run{span: ui.Span{Text: part, Color: ink, Background: fill, Radius: 4}, src0: pos, src1: end})
+				}
+				pos = end
+			}
+			return out, false
+		}
+		return runs, false
 	}
 	return propRuns(value, a.th, a.g.resolve, a.g.supertagName), false
 }

@@ -397,6 +397,10 @@ func (a *app) iconPickerCommit() {
 	done := pk.done
 	pk.done = 0
 	a.picker = nil
+	// A sidebar popover may hand focus back to the row after the picker opens.
+	if a.editing != nil {
+		a.refocusEditor()
+	}
 	if done < 0 {
 		return
 	}

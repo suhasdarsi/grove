@@ -117,6 +117,21 @@ func SetFieldOptions(doc *Document, template *Block, field string, options []str
 		}
 		clean = append(clean, o)
 	}
+	colors, err := readOptionColors(row)
+	if err != nil {
+		return err
+	}
+	n := len(colors)
+	for k := range colors {
+		if optionIndex(clean, k) < 0 {
+			delete(colors, k)
+		}
+	}
+	if n != len(colors) {
+		if err := writeOptionColors(doc, row, colors); err != nil {
+			return err
+		}
+	}
 	return setLine(doc, row, "options", strings.Join(clean, ", "))
 }
 
@@ -264,9 +279,7 @@ func RenameOption(dir, tag, field, from, to string, notes bool, now time.Time) (
 	// The definition's own edit first, in memory: whatever would refuse
 	// it refuses before any note is written.
 	template := TemplateBlock(defDoc)
-	options := append([]string(nil), def.Options...)
-	options[at] = to
-	if err := SetFieldOptions(defDoc, template, field, options); err != nil {
+	if err := RenameFieldOption(defDoc, template, field, from, to); err != nil {
 		return res, err
 	}
 	newDefault, dflt := renamed(strings.TrimSpace(def.Value))

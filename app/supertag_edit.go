@@ -45,6 +45,7 @@ type supertagEdit struct {
 	focused      bool
 	seen         bool
 	done         int      // Enter or blur commits, Escape cancels
+	colorMenu    bool     // The option menu temporarily holds keyboard focus.
 	choices      []string // a choice field's options: offered under the input
 	multi        bool     // a multi-select: Enter and a click add or take out an option, and the list stays
 	toEnd        bool     // the text was rewritten: put the caret after it next frame
@@ -128,7 +129,7 @@ func (a *app) startSupertagEdit(c *ui.Context, cell supertagCell, value string) 
 	}
 	edit := &supertagEdit{supertagCell: cell, text: value, before: value}
 	if def := a.cellDef(cell); core.HasOptions(def.TypeOf()) && !cell.addTag && !cell.name && cell.field != "" {
-		edit.choices = def.Options
+		edit.choices = append([]string{}, def.Options...)
 		edit.reveal = true
 		edit.multi = def.TypeOf() == core.TypeMulti
 		edit.hi = -1
@@ -198,6 +199,7 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 			edit.hi, edit.moved, edit.reveal = -1, false, true
 		}
 		edit.at = input.Bounds()
+		edit.colorMenu = false
 		a.choiceList(c, edit, input)
 	}
 	if edit.toEnd { // the text was rewritten (a multi-select's option toggled): type on after it
@@ -209,7 +211,7 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 			input.SetTextSelection(0, runeLen(edit.text))
 		}
 		edit.focused = true
-	} else if !input.Focused() && edit.focused && edit.done == 0 {
+	} else if !input.Focused() && edit.focused && !edit.colorMenu && edit.done == 0 {
 		edit.done = 1
 		c.Invalidate()
 	}
@@ -237,7 +239,11 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 	v := ui.Row(c.Key("value")).Label(label).Role(ui.RoleButton).Tooltip(pick(value == "", label, value)).Focusable().
 		Cursor(ui.CursorText).Grow(1).Shrink(1).MinWidth(0).PaddingX(supertagCellPad).Radius(4)
 	choice := core.HasOptions(def.TypeOf())
-	if choice {
+	date := def.TypeOf() == core.TypeDate
+	if date {
+		_, date = def.Fit(value, a.g.dateFmt)
+	}
+	if choice || date {
 		v.Cursor(ui.CursorPointer).AlignItems(ui.Center)
 	}
 	v.Transition(hoverMotion)
@@ -257,9 +263,9 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 			}
 			st := tsCaption
 			st.face = faceUI
-			a.statePill(c.Key("pill"), st, fit, strings.EqualFold(def.Name, "status")).Shrink(1).MinWidth(0)
+			a.statePill(c.Key("pill"), st, fit, def.OptionColor(fit)).Shrink(1).MinWidth(0)
 		case value != "" && kind == core.TypeMulti:
-			a.multiPills(c, fit)
+			a.multiPills(c, def, fit)
 		case value == "":
 			cell.textStyle().on(ui.Text(c, "Empty")).SingleLine().Shrink(1).MinWidth(0).TextColor(th.text3)
 		default:
@@ -267,9 +273,9 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 		}
 		a.unfitMark(c, def, value)
 		a.openValueButton(c, def, value)
-		if choice && (v.Hovered() || v.Focused()) {
+		if (choice || date) && (v.Hovered() || v.Focused()) {
 			ui.Box(c).Grow(1)
-			iconEl(c, "chevron-down", th.text2).Size(14, 14)
+			iconEl(c, pick(date, "calendar", "chevron-down"), th.text2).Size(14, 14)
 		}
 	})
 	if v.Clicked() || v.Shortcut(0, ui.KeyEnter) {
@@ -281,27 +287,30 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 // default in its definition, else the first a tag of the block (or the
 // page) gives; text when none does.
 func (a *app) cellDef(cell supertagCell) core.Field {
+	def, _ := a.cellDefinition(cell)
+	return def
+}
+
+func (a *app) cellDefinition(cell supertagCell) (core.Field, string) {
 	if cell.field == "" || cell.addTag || cell.opt != 0 {
-		return core.Field{}
+		return core.Field{}, ""
 	}
 	if cell.tag != "" {
-		return a.fieldDefOf(cell.tag, cell.field)
+		return a.fieldDefOf(cell.tag, cell.field), cell.tag
 	}
-	var tags []string
-	switch {
-	case cell.def && cell.p != nil:
-		tags = []string{cell.p.name}
-	case cell.b != nil:
-		tags = core.BlockTags(cell.b)
+	if cell.def && cell.p != nil {
+		return a.fieldDefOf(cell.p.name, cell.field), cell.p.name
 	}
-	for _, t := range tags {
-		for _, f := range a.tagDefs(t) {
-			if strings.EqualFold(f.Name, cell.field) {
-				return f
+	if cell.b != nil {
+		for _, tag := range core.BlockTags(cell.b) {
+			for _, f := range a.tagDefs(tag) {
+				if strings.EqualFold(f.Name, cell.field) {
+					return f, tag
+				}
 			}
 		}
 	}
-	return core.Field{Name: cell.field, Type: core.TypeText}
+	return core.Field{Name: cell.field, Type: core.TypeText}, ""
 }
 
 // openCell starts changing a cell's value: a date in the calendar,
@@ -330,7 +339,7 @@ func (a *app) checkboxValue(c *ui.Context, cell supertagCell, def core.Field, va
 	}
 	th := a.th
 	on := core.Checked(value)
-	box := ui.Row(c.Key("value")).Grow(1).MinWidth(0).MinHeight(24).PaddingX(supertagCellPad).AlignItems(ui.Center).
+	box := ui.Row(c.Key("value")).Grow(1).MinWidth(0).MinHeight(a.controlHeight(24)).PaddingX(supertagCellPad).AlignItems(ui.Center).
 		Role(ui.RoleCheckBox).Checked(on).Label(label).Focusable().Cursor(ui.CursorPointer)
 	box.Children(func() {
 		ui.Box(c.Key("box")).Size(16, 16).Shrink(0).Draw(func(p *ui.Painter, rc ui.Rect) {
@@ -372,6 +381,8 @@ func (a *app) choiceList(c *ui.Context, edit *supertagEdit, input ui.Element) {
 		return
 	}
 	th := a.th
+	def, tag := a.cellDefinition(edit.supertagCell)
+	owner := a.g.find(tag)
 	shown := edit.shown()
 	lit := edit.lit(shown)
 	rowH := a.controlHeight(34)
@@ -409,6 +420,13 @@ func (a *app) choiceList(c *ui.Context, edit *supertagEdit, input ui.Element) {
 					}
 					r := ui.Row(c.Key("option " + o)).Height(rowH).Shrink(0).PaddingX(9).Gap(8).AlignItems(ui.Center).Radius(6).
 						Cursor(ui.CursorPointer).Role(ui.RoleOption).Label(o).Checked(on).Tooltip(o)
+					if owner != nil {
+						r.Tooltip(o + " · Right-click to change color")
+						a.contextMenu(c, r, func(m *ui.Menu) {
+							edit.colorMenu = true
+							a.optionColorMenu(m, owner, def, o)
+						})
+					}
 					if i == lit {
 						input.ActiveDescendant(r)
 						if edit.reveal {
@@ -419,7 +437,7 @@ func (a *app) choiceList(c *ui.Context, edit *supertagEdit, input ui.Element) {
 						r.Background(th.hover)
 					}
 					r.Children(func() {
-						a.statePill(c.Key("pill"), tsCaption, o, strings.EqualFold(edit.field, "status")).Shrink(1).MinWidth(0)
+						a.statePill(c.Key("pill"), tsCaption, o, def.OptionColor(o)).Shrink(1).MinWidth(0)
 						ui.Box(c).Grow(1)
 						if on {
 							iconEl(c, "check", th.accentText)
@@ -746,11 +764,12 @@ func (a *app) optionsEditor(c *ui.Context, e paneEntry, def core.Field) {
 				ui.Row(c.Key("option editor " + o)).Width(140).Children(func() { a.supertagInput(c, edit, "Rename "+o) })
 				continue
 			}
-			chip := ui.Row(c.Key("option "+o)).AlignItems(ui.Center).Gap(4).Padding(2, 8).Radius(5).Background(th.hover).
-				Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Option " + o).Tooltip("Rename " + o)
+			ink, fill := a.optionTint(def.OptionColor(o))
+			chip := ui.Row(c.Key("option "+o)).AlignItems(ui.Center).Gap(4).Padding(2, 8).Radius(5).Background(fill).
+				Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Option " + o).Tooltip("Click to rename · Right-click for color and order")
 			removed := false
 			chip.Children(func() {
-				tsUI.on(ui.Text(c, o)).TextColor(th.text).SingleLine()
+				tsUI.on(ui.Text(c, o)).TextColor(ink).SingleLine()
 				x := tsUI.on(ui.Text(c.Key("remove"), "×")).TextColor(th.text3).Label("Remove option " + o).
 					Role(ui.RoleButton).Cursor(ui.CursorPointer)
 				if x.Clicked() {
@@ -759,7 +778,8 @@ func (a *app) optionsEditor(c *ui.Context, e paneEntry, def core.Field) {
 					c.Invalidate()
 				}
 			})
-			chip.ContextMenu(func(m *ui.Menu) { // the order is the choice's order: sorting and groups follow it
+			a.contextMenu(c, chip, func(m *ui.Menu) { // the order is the choice's order: sorting and groups follow it
+				a.optionColorMenu(m, e.p, def, o)
 				move := func(to int) {
 					opts := slices.Clone(def.Options)
 					opts[k], opts[to] = opts[to], opts[k]
@@ -807,7 +827,7 @@ func (a *app) setOptions(p *pageState, field string, options []string) bool {
 
 // renameInDefinition writes options, in which from was renamed to to, and
 // the field's default with it when the default was from: one edit.
-func (a *app) renameInDefinition(p *pageState, field string, options []string, from, to string) {
+func (a *app) renameInDefinition(p *pageState, field string, from, to string) {
 	if err := a.open(p); err != nil {
 		a.notice = err.Error()
 		return
@@ -819,7 +839,7 @@ func (a *app) renameInDefinition(p *pageState, field string, options []string, f
 		if err != nil {
 			return err
 		}
-		if err := core.SetFieldOptions(p.doc, template, field, options); err != nil {
+		if err := core.RenameFieldOption(p.doc, template, field, from, to); err != nil {
 			return err
 		}
 		def := a.cellDefOf(p, field)
@@ -863,8 +883,7 @@ func (a *app) writeOption(cell supertagCell, before, value string) {
 		}
 	}
 	if uses == 0 {
-		options[cell.opt-1] = value
-		a.renameInDefinition(cell.p, cell.field, options, before, value)
+		a.renameInDefinition(cell.p, cell.field, before, value)
 		return
 	}
 	a.optionRename = &optionRename{p: cell.p, field: cell.field, from: before, to: value, uses: uses}
@@ -910,9 +929,7 @@ func (a *app) renameOption(r *optionRename, notes bool) {
 		return
 	}
 	if !notes {
-		options := slices.Clone(def.Options)
-		options[k] = r.to
-		a.renameInDefinition(r.p, r.field, options, r.from, r.to)
+		a.renameInDefinition(r.p, r.field, r.from, r.to)
 		return
 	}
 	if err := a.leaveForFiles(); err != nil { // core works on the files: they must hold everything first

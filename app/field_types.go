@@ -80,12 +80,12 @@ func (e *supertagEdit) toggle(o string) {
 }
 
 // multiPills draws a multi-select's options as pills, one each.
-func (a *app) multiPills(c *ui.Context, value string) {
+func (a *app) multiPills(c *ui.Context, def core.Field, value string) {
 	st := tsCaption
 	st.face = faceUI
 	ui.Row(c.Key("pills")).Gap(4).AlignItems(ui.Center).Shrink(1).MinWidth(0).ClipX().Children(func() {
 		for _, o := range core.MultiValues(value) {
-			a.statePill(c.Key("pill "+o), st, o, false).Shrink(0)
+			a.statePill(c.Key("pill "+o), st, o, def.OptionColor(o)).Shrink(0)
 		}
 	})
 }
@@ -102,13 +102,48 @@ func (a *app) openValueButton(c *ui.Context, def core.Field, value string) {
 	}
 	th := a.th
 	what := pick(t == core.TypeEmail, "Email ", "Open ") + strings.TrimSpace(value)
-	b := ui.Row(c.Key("open value")).Size(20, 20).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Radius(4).
+	size := a.controlHeight(20)
+	b := ui.Row(c.Key("open value")).Size(size, size).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Radius(4).
 		Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label(what).Tooltip(what)
-	if b.Hovered() {
+	if b.Hovered() || b.Focused() {
 		b.Background(th.hover)
 	}
 	b.Children(func() { ui.Icon(c, icon("link")).Size(13, 13).TextColor(pick(b.Hovered(), th.text, th.text3)) })
-	if b.Clicked() || b.Shortcut(0, ui.KeyEnter) {
+	if b.Clicked() || b.Shortcut(0, ui.KeyEnter) || b.Shortcut(0, ui.KeySpace) {
 		openExternal(core.URLOf(t, value))
 	}
+}
+
+// Editing a color changes the tag definition, not the notes using it.
+func (a *app) optionColorMenu(m *ui.Menu, p *pageState, def core.Field, o string) {
+	m.Submenu("Color", func(menu *ui.Menu) {
+		current := def.Colors[strings.ToLower(o)]
+		for _, col := range append([]string{"", core.NoColor}, core.TagColors...) {
+			label := "Automatic"
+			hue := col
+			if col == "" {
+				hue = def.AutomaticColor(o)
+			} else if col == core.NoColor {
+				label = "Gray"
+			} else {
+				label = strings.ToUpper(col[:1]) + col[1:]
+			}
+			item := menu.Item(label).Checked(current == col).Content(func(x ui.MenuItemContent) {
+				ink, _ := a.optionTint(hue)
+				ui.Row(x.Context).Gap(9).AlignItems(ui.Center).Children(func() {
+					ui.Box(x.Context).Size(11, 11).Radius(6).Background(ink)
+					tsUI.on(ui.Text(x.Context, label)).TextColor(x.Text)
+				})
+			})
+			if item.Chosen() && col != current {
+				if err := a.open(p); err != nil {
+					a.notice = err.Error()
+					return
+				}
+				defer a.use(&a.note)()
+				a.cur = p
+				a.change(func() error { return core.SetOptionColor(p.doc, core.TemplateBlock(p.doc), def.Name, o, col) })
+			}
+		}
+	})
 }

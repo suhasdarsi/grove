@@ -449,6 +449,11 @@ func (a *app) displayField(def core.Field, value string) (kind, shown string) {
 		}
 	} else if fit, ok := def.Fit(value, a.g.dateFmt); ok {
 		return def.TypeOf(), fit
+	} else if def.TypeOf() == core.TypeMulti {
+		// Keep the recognized options visible beside undeclared values.
+		if parts := core.SplitOptions(value); len(parts) > 0 {
+			return core.TypeMulti, strings.Join(parts, ", ")
+		}
 	}
 	return "", value
 }

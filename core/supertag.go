@@ -78,10 +78,12 @@ var builtinFields = map[string][]string{"action item": {"Due", "Captured", "Sour
 // Field is one "Name: value" line. A tag's definition of it also has
 // its type and, for a choice, its options (fieldtype.go).
 type Field struct {
-	Name    string   `json:"name"`
-	Value   string   `json:"value"`
-	Type    string   `json:"type,omitempty"`
-	Options []string `json:"options,omitempty"`
+	automatic OptionColors
+	Name      string       `json:"name"`
+	Value     string       `json:"value"`
+	Type      string       `json:"type,omitempty"`
+	Options   []string     `json:"options,omitempty"`
+	Colors    OptionColors `json:"optionColors,omitempty"`
 }
 
 // ReadField reads a "Name: value" line. Whether it is a field depends on
@@ -224,6 +226,8 @@ func TemplateFields(tag string, page *Document) []Field {
 			first, _, _ := strings.Cut(row.Content, "\n")
 			if f, ok := ReadField(first); ok { // a name that would not read back is no field
 				f.Type, f.Options = readFieldType(row)
+				f.Colors, _ = readOptionColors(row)
+				f.automatic = automaticColors(f.Options)
 				add(f)
 			}
 		}

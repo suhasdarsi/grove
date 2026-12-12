@@ -286,9 +286,9 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	})
 	switch it.kind {
 	case sideFavorite:
-		r.ContextMenu(func(m *ui.Menu) { a.pageMenu(c, m, name) })
+		a.contextMenu(c, r, func(m *ui.Menu) { a.pageMenu(c, m, name) })
 	case sideTag:
-		r.ContextMenu(func(m *ui.Menu) { a.tagMenu(c, m, name) })
+		a.contextMenu(c, r, func(m *ui.Menu) { a.tagMenu(c, m, name) })
 	}
 	activated := r.Clicked() || r.Shortcut(0, ui.KeyEnter) || r.Shortcut(0, ui.KeySpace) // as the page list's rows
 	beside := it.kind == sideFavorite && openBesideRequested(r)

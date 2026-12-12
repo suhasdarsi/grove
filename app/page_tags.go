@@ -102,7 +102,7 @@ func (a *app) headingFieldValue(c *ui.Context, cell supertagCell, value string) 
 	def := a.cellDef(cell)
 	if core.HasOptions(def.TypeOf()) || def.TypeOf() == core.TypeDate {
 		// Keep invalid input in the text row so its warning stays separately accessible.
-		if _, fits := def.Fit(value, a.g.dateFmt); fits {
+		if _, fits := def.Fit(value, a.g.dateFmt); fits || def.TypeOf() == core.TypeMulti {
 			a.propertyValue(c, cell, def, value, cell.field)
 			return
 		}

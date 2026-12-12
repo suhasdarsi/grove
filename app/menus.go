@@ -9,6 +9,14 @@ import (
 // Use MyGo's menu mechanics (including keyboard navigation and submenu
 // placement) with the active Grove palette, even when it differs from macOS.
 func (a *app) pickerMenu(c *ui.Context, button ui.Element, build func(*ui.Menu)) {
+	a.themedMenu(c, button, build, false)
+}
+
+func (a *app) contextMenu(c *ui.Context, button ui.Element, build func(*ui.Menu)) {
+	a.themedMenu(c, button, build, true)
+}
+
+func (a *app) themedMenu(c *ui.Context, button ui.Element, build func(*ui.Menu), secondary bool) {
 	th := a.th
 	original := c.Theme()
 	t := *original
@@ -17,19 +25,27 @@ func (a *app) pickerMenu(c *ui.Context, button ui.Element, build func(*ui.Menu))
 	t.Font, t.FontSize = uiFace, tsUI.size
 	c.SetTheme(&t)
 	defer c.SetTheme(original)
-	button.PopoverMenuButton(build, ui.PopoverMenuButtonOptions{
+	opts := ui.PopoverMenuOptions{
 		Panel: func(panel ui.Element) {
 			width, _ := c.Size()
 			_, right, _, left := c.SafeArea()
 			limit := min(400, width-left-right-16)
 			minWidth := min(limit, max(192, min(320, button.Bounds().W)))
+			if secondary {
+				minWidth = min(210, limit)
+			}
 			typed(panel).Transition(menuMotion).MinWidth(minWidth).MaxWidth(limit).Padding(5).Radius(11).
 				Background(th.raised).NoShadow().Shadow(0, 6, 20, 0, th.shadow)
 		},
 		Item: func(item ui.Element) {
 			tsUI.on(item).MinHeight(a.controlHeight(34)).Padding(5, 9).Radius(6).Cursor(ui.CursorPointer)
 		},
-	})
+	}
+	if secondary {
+		button.PopoverMenu(build, opts)
+	} else {
+		button.PopoverMenuButton(build, ui.PopoverMenuButtonOptions{Panel: opts.Panel, Item: opts.Item})
+	}
 }
 
 // propertyIcon uses the same symbols in the header and the type picker.

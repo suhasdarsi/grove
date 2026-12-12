@@ -196,7 +196,7 @@ func TestRenameOptionRewritesNotesWithBackups(t *testing.T) {
 	if err != nil || res.Values != 2 || len(res.Written) != 3 || len(res.NotWritten) != 0 || !res.Definition {
 		t.Fatalf("%+v %v", res, err)
 	}
-	if got := read("pages/Blog Post.md"); got != "- Supertag fields\n  supertag-template:: true\n\t- Status: Writing\n\t\t- type: choice\n\t\t- options: Writing, Published\n" {
+	if got := read("pages/Blog Post.md"); got != "- Supertag fields\n  supertag-template:: true\n\t- Status: Writing\n\t\t- type: choice\n\t\t- options: Writing, Published\n\t\t- option-colors: writing=yellow\n" {
 		t.Fatalf("definition: %q", got)
 	}
 	if got := read("pages/First.md"); got != "#[[Blog Post]]\nStatus: Writing\n\n- body\n" {

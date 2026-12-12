@@ -720,8 +720,10 @@ func (a *app) cardPreview(tag string, e taggedBlock) string {
 	return strings.Join(out, "\n")
 }
 
-// Keep only the display type and text. The tag definition owns the options.
-type cardFieldParts struct{ name, value, kind string }
+type cardFieldParts struct {
+	name, value, kind string
+	def               core.Field
+}
 
 func (f cardFieldParts) status() bool {
 	return f.kind == core.TypeChoice && strings.EqualFold(f.name, "status")
@@ -744,7 +746,7 @@ func (a *app) cardFieldParts(e taggedBlock, def core.Field) (cardFieldParts, boo
 		shown = plainRuns(a.displayRuns(def, value, kind, shown))
 		kind = core.TypeText
 	}
-	return cardFieldParts{name: name, value: shown, kind: kind}, true
+	return cardFieldParts{name: name, value: shown, kind: kind, def: def}, true
 }
 
 // footOrder is where a field goes on the foot: the status, then dates, then
@@ -830,11 +832,11 @@ func (a *app) cardField(c *ui.Context, f cardFieldParts, align bool) {
 	label := f.name + ": " + f.value
 	switch f.kind {
 	case core.TypeChoice:
-		a.statePill(k, st, f.value, f.status()).Label(label)
+		a.statePill(k, st, f.value, f.def.OptionColor(f.value)).Label(label)
 	case core.TypeMulti: // a pill for each option
 		ui.Row(k).Gap(4).AlignItems(ui.Center).Shrink(0).Label(label).Children(func() {
 			for _, o := range core.MultiValues(f.value) {
-				a.statePill(c.Key(o), st, o, false)
+				a.statePill(c.Key(o), st, o, f.def.OptionColor(o))
 			}
 		})
 	case core.TypeDate:
@@ -881,22 +883,19 @@ func (a *app) cardsHeading(c *ui.Context, name string, shown, total int) {
 	})
 }
 
-// statePill is a choice's value as a pill, on a card's foot and in a
-// table's cell alike: amber for a Draft status, the accent's tint for
-// another status, the quiet fill for any other choice.
-func (a *app) statePill(k *ui.Context, st textStyle, value string, status bool) ui.Element {
-	th := a.th
-	fill, ink := th.hover, th.text2
-	switch {
-	case status && strings.EqualFold(value, "draft"): // not out yet: amber
-		if th.dark {
-			fill, ink = ui.Hex("#E5B95C").Alpha(0.14), ui.Hex("#E5B95C")
-		} else {
-			fill, ink = ui.Hex("#F6EBD3"), ui.Hex("#8A5A12")
-		}
-	case status: // out: the accent's tint
-		fill, ink = th.accent.Alpha(0.16), th.accentText
+func (a *app) optionTint(color string) (ui.Color, ui.Color) {
+	if color == core.NoColor {
+		return a.th.text2, a.th.hover
 	}
+	if color == "yellow" && !a.th.dark {
+		return ui.Hex("#8A5A12"), ui.Hex("#F6EBD3")
+	}
+	ink := a.hueOf(color, a.th.text2)
+	return ink, a.th.tagFill(ink)
+}
+
+func (a *app) statePill(k *ui.Context, st textStyle, value, color string) ui.Element {
+	ink, fill := a.optionTint(color)
 	return st.w(500).on(ui.Text(k, value)).TextColor(ink).Background(fill).Radius(cardPillRadius).Padding(2, cardPillPad).SingleLine().Shrink(0)
 }
 
