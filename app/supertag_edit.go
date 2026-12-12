@@ -282,7 +282,7 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 	}
 	if cell.table {
 		v.HeightPercent(100).AlignItems(ui.Center)
-		if v.Hovered() || v.Focused() {
+		if v.Focused() {
 			v.Background(th.hover)
 		}
 	} else {
@@ -306,17 +306,17 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 			st.face = faceUI
 			a.statePill(c.Key("pill"), st, fit, def.OptionColor(fit)).Shrink(1).MinWidth(0)
 			if cell.table && a.textW(c, fit, st.w(500))+2*cardPillPad > v.Bounds().W-2*supertagCellPad {
-				v.Tooltip(value)
+				a.tablePreview(c, v, value, def)
 			}
 		case value != "" && kind == core.TypeMulti:
 			if a.multiPills(c, def, fit, pick(cell.table, v.Bounds().W-2*supertagCellPad, 0)) {
-				v.Tooltip(value)
+				a.tablePreview(c, v, value, def)
 			}
 		case value == "":
 			cell.textStyle().on(ui.Text(c, "Empty")).SingleLine().Shrink(1).MinWidth(0).TextColor(th.text3)
 		default:
 			if cell.table && (kind == core.TypeURL || kind == core.TypeEmail || a.textW(c, value, cell.textStyle()) > v.Bounds().W-2*supertagCellPad) {
-				v.Tooltip(value)
+				a.tablePreview(c, v, value, def)
 			}
 			cell.textStyle().on(ui.RichText(c.Key("shown"), spansOf(a.displayRuns(def, value, kind, fit))...)).SingleLine().Shrink(1).MinWidth(0)
 		}

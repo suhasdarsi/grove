@@ -173,3 +173,38 @@ func (a *app) optionColorMenu(m *ui.Menu, p *pageState, def core.Field, o string
 		}
 	})
 }
+
+// tablePreview keeps the row above readable and leaves clicks on the cell.
+func (a *app) tablePreview(c *ui.Context, anchor ui.Element, value string, def core.Field) {
+	anchor.Description(value)
+	ui.TooltipBase(c, anchor, func(tip ui.Element) {
+		th := a.th
+		w, h := c.Size()
+		at := anchor.Bounds()
+		// Expand from the cell itself so the preview replaces the compact value.
+		width := min(float32(300), max(at.X+at.W, w-at.X)-12)
+		if w-at.X >= width+12 {
+			tip.AttachTo(anchor, ui.AnchorStart, ui.AnchorStart)
+		} else {
+			tip.AttachTo(anchor, ui.AnchorEnd, ui.AnchorEnd)
+		}
+		tip.MinHeight(at.H).Justify(ui.Center).MinWidth(min(at.W, width)).MaxWidth(width).MaxHeight(h*.45).Clip().Padding(7, 24, 7, supertagCellPad).Radius(8).Background(th.raised).Shadow(0, 3, 14, 0, th.shadow).Children(func() {
+			switch def.TypeOf() {
+			case core.TypeMulti, core.TypeChoice:
+				values := []string{value}
+				if def.TypeOf() == core.TypeMulti {
+					values = core.MultiValues(value)
+				}
+				st := tsCaption
+				st.face = faceUI
+				ui.Row(c).Wrap().Gap(5).MaxWidth(width - 24 - supertagCellPad).Children(func() {
+					for i, o := range values {
+						a.statePill(c.Key(i), st, o, def.OptionColor(o)).MaxWidth(width - 24 - supertagCellPad)
+					}
+				})
+			default:
+				tsUI.on(ui.Text(c, value)).TextColor(th.text).MaxWidth(width - 24 - supertagCellPad)
+			}
+		})
+	})
+}

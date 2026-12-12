@@ -297,7 +297,10 @@ func (a *app) supertagDetailView(c *ui.Context) {
 					if entry.b.Pre { // a tagged page: its title, a link to it
 						iconEl(c, "file-text", th.text3).Size(15, 15)
 						t := listText().w(500).on(ui.Text(c.Key("source"), entry.p.name)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
-							TextColor(th.text).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Tooltip(entry.p.name)
+							TextColor(th.text).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable()
+						if a.textW(c, entry.p.name, listText().w(500)) > t.Bounds().W {
+							a.tablePreview(c, t, entry.p.name, core.Field{})
+						}
 						a.sourceLink(c, t, entry.p, nil)
 						return
 					}

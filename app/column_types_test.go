@@ -179,4 +179,11 @@ func TestTableHoverBetweenRepeatedValues(t *testing.T) {
 	if pixel(y1) != base {
 		t.Fatal("previous row stayed highlighted")
 	}
+
+	h.tt.Advance(time.Second)
+	h.tt.Frame()
+	h.shown("Architecture", "Photography")
+	h.tt.Move(2, 2)
+	h.tt.Frame()
+	h.notShown("Architecture", "Photography")
 }
