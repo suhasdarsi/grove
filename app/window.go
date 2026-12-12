@@ -188,7 +188,7 @@ func (a *app) sidebar(c *ui.Context) {
 			last := i == len(items)-1
 			ui.Column(c).Padding(0, 8, pick(last, float32(14), 0), 8).Children(func() {
 				if it.kind == sideLabel {
-					tsCaption.on(ui.Text(c, it.label)).TextColor(a.th.text2).Padding(18, 12, 4, 12)
+					tsUI.w(500).on(ui.Text(c, it.label)).TextColor(a.th.text2).Padding(18, 12, 4, 12)
 					return
 				}
 				if it.kind == sideTags {
@@ -209,7 +209,7 @@ func (a *app) navigationRow(c *ui.Context) ui.Element {
 	return ui.Row(c).Height(a.controlHeight(28)).Shrink(0).PaddingX(12).AlignItems(ui.Center).Radius(8).Gap(8).Transition(hoverMotion)
 }
 
-// sideRow has a 16px icon and the label in ui type, a
+// sideRow pairs a type tile with a list label, a
 // hover wash, the row of what the note shows on a neutral wash with its
 // label in text color at 500. A tag's row ends in how many pages and
 // blocks have it (the index's count: no walk per frame); a favorite's
@@ -219,7 +219,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	th := a.th
 	name := it.label
 	current := a.sideCurrent(it) && marked
-	r := a.navigationRow(c).
+	r := a.navigationRow(c).Height(a.controlHeight(max(34, listText().line+10))).Gap(10).
 		Cursor(ui.CursorPointer).Focusable().Role(ui.RoleListItem) // reached by Tab, opened by Enter or Space; its texts stay readable
 	t, w := th.sideText, tsUI.weight
 
@@ -241,23 +241,24 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	starClicked := false
 	r.Children(func() {
 		ink := pick(current, th.text, th.text2)
+		var tile objectTile
 		switch it.kind {
 		case sideJournal:
-			iconEl(c, "calendar-days", ink)
+			tile = a.tile(icon("calendar-days"), ink)
 		case sideAllPages:
-			iconEl(c, "file-text", ink)
-		case sideUntagged:
-			iconEl(c, "file-text", ink)
+			tile = a.tile(icon("copy"), ink)
 		case sideSettings:
-			iconEl(c, "settings", ink)
+			tile = a.tile(icon("settings"), ink)
 		case sideTag:
-			a.tagIcon(c, name, 19, ink)
+			tile = a.tagTile(name, ink)
 		case sideFavorite:
-			a.pageIcon(c, a.g.find(name), ink)
-		default:
-			iconEl(c, "file-text", ink)
+			tile = a.pageTile(a.g.find(name))
 		}
-		tsUI.w(w).on(ui.Text(c, name)).TextColor(t).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		if tile.svg == nil {
+			tile = a.tile(icon("file-text"), ink)
+		}
+		tile.element(c, 21)
+		listText().w(w).on(ui.Text(c, name)).TextColor(t).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 		switch it.kind {
 		case sideTag:
 			n := a.g.tagBlocks[strings.ToLower(name)]
@@ -338,7 +339,7 @@ func (a *app) tagsHeading(c *ui.Context, current bool) {
 	case h.Hovered():
 		h.Background(th.hover)
 	}
-	h.Children(func() { tsCaption.on(ui.Text(c, "Tags")).TextColor(th.text2) })
+	h.Children(func() { tsUI.w(500).on(ui.Text(c, "Tags")).TextColor(th.text2) })
 	if (h.Clicked() || h.Shortcut(0, ui.KeyEnter) || h.Shortcut(0, ui.KeySpace)) && !current {
 		a.navigate(place{supertags: true})
 	}

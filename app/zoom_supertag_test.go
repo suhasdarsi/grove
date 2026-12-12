@@ -49,8 +49,9 @@ func TestZoomedOrganizationBlockShowsChipsAndEditsItsOwnFields(t *testing.T) {
 		t.Fatalf("fixture did not resolve the Organization icon: %q", icon)
 	}
 	category := findIn(h, "Category", sidebarW+1)
+	tile, found := h.tt.Find("Category property type")
 	title := findIn(h, "Auvik", sidebarW+1)
-	if chip.Bounds.Y < title.Y || category.Y < chip.Bounds.Y+chip.Bounds.H || category.X != title.X {
+	if chip.Bounds.Y < title.Y || category.Y < chip.Bounds.Y+chip.Bounds.H || !found || tile.X != title.X || category.X != tile.X+tile.W+8 {
 		t.Fatalf("zoomed layout: title %v, chip %v, field %v", title, chip.Bounds, category)
 	}
 	related := h.a.boxes[block.Children[3]]

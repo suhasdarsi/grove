@@ -61,7 +61,7 @@ func (a *app) pageProps(c *ui.Context) {
 	adding := a.supertagEdit != nil && a.supertagEdit.p == p && a.supertagEdit.addTag
 	head := ui.Column(c.Key("page header")).Gap(4)
 	if len(tags) > 0 || len(fields) > 0 || text != "" || adding {
-		head.Padding(10, 0, 4, 0)
+		head.Padding(12, 0, 10, 0)
 	}
 	head.Children(func() {
 		if len(tags) > 0 || adding { // a page without tags gets one from its menu or the palette
@@ -76,8 +76,10 @@ func (a *app) pageProps(c *ui.Context) {
 			ui.Column(c.Key("page fields")).Gap(0).Children(func() {
 				for _, f := range fields {
 					a.headingFieldRow(c.Key(strings.ToLower(f.name))).Children(func() {
-						a.headingFieldLabel(c, f.name, tsUI)
-						a.headingFieldValue(c, supertagCell{p: p, b: pre, field: f.name, in: a.sheet}, f.value)
+						cell := supertagCell{p: p, b: pre, field: f.name, in: a.sheet}
+						def := a.cellDef(cell)
+						a.headingFieldLabel(c, f.name, def.TypeOf(), listText())
+						a.headingFieldValue(c, cell, def, f.value)
 					})
 				}
 			})
@@ -89,17 +91,22 @@ func (a *app) pageProps(c *ui.Context) {
 }
 
 func (a *app) headingFieldRow(c *ui.Context) ui.Element {
-	return ui.Row(c).MinHeight(a.controlHeight(28)).AlignItems(ui.Center).Gap(10)
+	return ui.Row(c).MinHeight(a.controlHeight(34)).AlignItems(ui.Center).Gap(10)
 }
 
-func (a *app) headingFieldLabel(c *ui.Context, name string, style textStyle) ui.Element {
-	return style.on(ui.Text(c, name)).TextColor(a.th.text2).Width(120).MaxWidthPercent(36).Shrink(0).SingleLine().Tooltip(name)
+func (a *app) headingFieldLabel(c *ui.Context, name, kind string, style textStyle) ui.Element {
+	th := a.th
+	label := ui.Row(c.Key("property label")).Width(146).MaxWidthPercent(36).Shrink(0).AlignItems(ui.Center).Gap(8).Tooltip(name + " · " + fieldTypeName(kind))
+	label.Children(func() {
+		ui.Box(c).Label(name+" property type").Description(fieldTypeName(kind)).Size(20, 20).Shrink(0).Radius(5).Background(th.hover).Center().Children(func() { propertyIcon(c, kind, th.text2) })
+		style.on(ui.Text(c, name)).TextColor(th.text2).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+	})
+	return label
 }
 
 // headingFieldValue keeps links live; a click away from a link edits
 // the value on the page or block that owns it.
-func (a *app) headingFieldValue(c *ui.Context, cell supertagCell, value string) {
-	def := a.cellDef(cell)
+func (a *app) headingFieldValue(c *ui.Context, cell supertagCell, def core.Field, value string) {
 	if def.Type == core.TypeRelation || def.Type == core.TypeRollup {
 		a.propertyValue(c, cell, def, value, cell.field)
 		return
@@ -155,7 +162,7 @@ func (a *app) tagChip(c *ui.Context, tag string, p *pageState) {
 	}
 	chip.Children(func() {
 		a.tagIcon(c, name, 19, th.text2).Margin(0, 2, 0, 0) // its icon, or #, in its colour
-		style := tsUI
+		style := listText()
 		if p == nil {
 			style.face = faceText
 		}

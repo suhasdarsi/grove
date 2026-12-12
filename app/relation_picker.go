@@ -331,7 +331,7 @@ func (a *app) virtualLinkRows(c *ui.Context, r row, tags []string) {
 				continue
 			}
 			a.headingFieldRow(c.Key("link " + key)).Children(func() {
-				a.headingFieldLabel(c, f.Name, tsBody)
+				a.headingFieldLabel(c, f.Name, f.TypeOf(), tsBody)
 				a.propertyValue(c, supertagCell{p: r.p, b: r.b, tag: tag, field: f.Name, in: a.sheet}, f, a.fieldValue(r.b, f.Name), f.Name)
 			})
 		}

@@ -174,7 +174,8 @@ func (a *app) zoomFieldRow(c *ui.Context, r row, chosen bool) {
 		line.Background(a.th.selection)
 	}
 	line.Children(func() {
-		label := a.headingFieldLabel(c, cell.field, tsBody).Cursor(ui.CursorText)
+		def := a.cellDef(cell)
+		label := a.headingFieldLabel(c, cell.field, def.TypeOf(), tsBody).Cursor(ui.CursorText)
 		a.dragSelect(label, r.b)
 		if label.Clicked() {
 			if !a.dragged {
@@ -182,6 +183,6 @@ func (a *app) zoomFieldRow(c *ui.Context, r row, chosen bool) {
 			}
 			a.dragged = false
 		}
-		a.headingFieldValue(c, cell, field.Value)
+		a.headingFieldValue(c, cell, def, field.Value)
 	})
 }

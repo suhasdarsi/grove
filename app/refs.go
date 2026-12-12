@@ -229,7 +229,7 @@ func (a *app) refsLabel(c *ui.Context, it item) {
 		top = 18
 	}
 	ui.Column(c).Padding(top, a.gut, 0, a.gut).Children(func() {
-		bar := ui.Row(c).Height(a.controlHeight(32)).AlignItems(ui.Center).Gap(10).
+		bar := ui.Row(c).Height(a.controlHeight(38)).AlignItems(ui.Center).Gap(10).
 			Role(ui.RoleButton).Focusable().Expanded(open).Label(label).Cursor(ui.CursorPointer)
 		ink := th.text2
 		bar.Transition(hoverMotion)
@@ -237,7 +237,11 @@ func (a *app) refsLabel(c *ui.Context, it item) {
 			ink = th.text
 		}
 		bar.Children(func() {
-			listText().w(600).on(ui.Text(c, label)).TextColor(ink)
+			a.tile(icon(pick(linked, "link", "search")), ink).element(c, 21)
+			st := listText().w(600)
+			st.size++
+			st.line += 2
+			st.on(ui.Text(c, label)).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
 			ui.Box(c).Grow(1)
 			iconEl(c, pick(open, "chevron-down", "chevron-right"), ink)
 		})
