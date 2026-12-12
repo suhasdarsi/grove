@@ -231,12 +231,16 @@ Supertags are how Grove classifies: a tag that carries fields.
 
 ### Settings and looks
 
-Settings (`⌘,`) take the window's place: General, Appearance, Shortcuts,
-Library and About.
+Open Settings (⌘,) to customize Grove.
 
-- Four built-in themes, each light and dark: Classic (the default), Moon
-  haze, Ink and Reading (a serif for the notes). Light and dark follow the
-  system or are chosen.
+- **Appearance** sets the colors, type and spacing with Classic (the
+  default), Moon haze, Ink or Reading. Choose System to switch between
+  light and dark with your device, or keep one mode active.
+- **Themes** offers 38 optional color palettes inspired by Bear for Mac.
+  Select Light and choose Red Graphite, then select Dark and choose Dark
+  Graphite to pair them. Each mode remembers its choice. The first
+  card restores that mode’s built-in colors. Your fonts and spacing
+  stay the same.
 - Interface size and family, the notes' family and text size (presets or
   any size), the page title's size, the code family, and animation on or
   off. Paper Mono, the bundled typeface, keeps its weight and options:

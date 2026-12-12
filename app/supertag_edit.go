@@ -633,7 +633,7 @@ func (a *app) supertagDefinition(c *ui.Context, e paneEntry) {
 		})
 		ui.Row(c.Key("name")).AlignItems(ui.Center).Gap(4).MinWidth(0).Children(func() {
 			a.tagIconButton(c, name, 24)
-			tsTitle.on(ui.Text(c, name)).Label("#" + name).TextColor(th.text).SingleLine().Shrink(1)
+			tsTitle.on(ui.Text(c, name)).Label("#" + name).TextColor(th.headingColor()).SingleLine().Shrink(1)
 		})
 		tsCaption.on(ui.Text(c, "Defaults apply when this tag is added to a page or block. Existing ones keep their values.")).TextColor(th.text2)
 		ui.Row(c.Key("definition headings")).Padding(6, 8).Background(th.hover).Radius(5).Gap(12).Children(func() {

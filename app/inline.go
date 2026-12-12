@@ -504,8 +504,12 @@ func hidePrefix(s string, out []run, th *theme) []run {
 			if st.track != 0 && r.span.LetterSpacing == 0 {
 				r.span.LetterSpacing = st.track * st.size
 			}
-			if lv >= 3 && th != nil && (r.span.Color.A == 0 || r.span.Color == th.text) {
-				r.span.Color = th.text2
+			if th != nil && (r.span.Color.A == 0 || r.span.Color == th.text) {
+				if lv >= 3 {
+					r.span.Color = th.text2
+				} else if th.titleInk.A != 0 {
+					r.span.Color = th.titleInk
+				}
 			}
 		}
 		if r.span.Text != "" {

@@ -398,6 +398,7 @@ type app struct {
 	settingsOpen     bool
 	settingsExpanded string
 	settingsTab      string
+	paletteDark      bool // appearance being configured in Themes
 	settingsTabRefs  [len(settingsPages)]ui.Ref
 	recording        string // the command whose keys are being pressed anew
 	keyNote          string // what the last key pressed there did

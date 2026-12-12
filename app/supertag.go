@@ -105,6 +105,10 @@ func blockSupertagNamesWith(b *core.Block, names func(string, func(string)), vis
 // colour.
 var tagLook func(name string) (ink, fill ui.Color, ok bool)
 
+func (th *theme) tagFill(ink ui.Color) ui.Color {
+	return ink.Alpha(pick[float32](th.dark, 0.16, 0.12))
+}
+
 // bindTagLook makes tagLook this frame's: a tag's colour name (its page's,
 // else the one its name gives) in the theme's shade. Memoized for the frame.
 func (a *app) bindTagLook() {
@@ -121,7 +125,7 @@ func (a *app) bindTagLook() {
 			return th.text2, th.hover, true
 		}
 		ink := a.hueOf(col, th.text2)
-		fill := ink.Alpha(pick[float32](th.dark, 0.16, 0.12))
+		fill := th.tagFill(ink)
 		seen[key] = [3]ui.Color{ink, fill, {A: 255}}
 		return ink, fill, true
 	}

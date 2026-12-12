@@ -14,6 +14,8 @@ type theme struct {
 	surface      ui.Color // note
 	raised       ui.Color // menus, palette and popovers
 	text         ui.Color // primary text
+	dangerInk    ui.Color // optional override for destructive actions
+	titleInk     ui.Color // optional color for titles and headings
 	text2        ui.Color // secondary text, including captions
 	text3        ui.Color // non-text marks and disabled menu items
 	sideText     ui.Color // sidebar row labels
@@ -131,10 +133,18 @@ var darkTheme = &theme{
 	tagBg:        ui.Hex("#26392F"),
 }
 
-// danger is the red of an action that cannot be undone ("Delete…"), the
-// same red in every theme: Classic's error red, which keeps 4.5 on every
-// theme's surfaces.
+func (th *theme) headingColor() ui.Color {
+	if th.titleInk.A > 0 {
+		return th.titleInk
+	}
+	return th.text
+}
+
+// danger uses the palette's contrast-adjusted error color where available.
 func (th *theme) danger() ui.Color {
+	if th.dangerInk.A != 0 {
+		return th.dangerInk
+	}
 	if th.dark {
 		return ui.Hex("#EF818E")
 	}

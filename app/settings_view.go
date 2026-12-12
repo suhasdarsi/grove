@@ -21,7 +21,7 @@ import (
 const settingsTrash = "Trash"
 
 var settingsPages = [...]struct{ name, icon string }{
-	{"General", "settings"}, {"Appearance", "palette"}, {"Shortcuts", "keyboard"},
+	{"General", "settings"}, {"Appearance", "text"}, {"Themes", "palette"}, {"Shortcuts", "keyboard"},
 	{"Library", "folder"}, {"Publish", "link"}, {settingsTrash, "trash-2"}, {"Agent", "terminal"}, {"About", "info"},
 }
 
@@ -33,6 +33,9 @@ func (a *app) openSettings() {
 	a.pal = nil
 	a.flushEditing() // saveBanner reports failed drafts in the fixed header
 	a.settingsOpen = true
+	if a.th != nil {
+		a.paletteDark = a.th.dark
+	}
 	a.settingsIndex = a.phone
 	a.recording = ""
 	a.settingsRef.Focus()
@@ -119,6 +122,9 @@ func (a *app) settingsPage(c *ui.Context) {
 							a.trashAsk = nil
 						}
 						a.settingsTab, a.recording, a.keyNote = settingsPages[next].name, "", ""
+						if a.settingsTab == "Themes" {
+							a.paletteDark = th.dark
+						}
 						a.settingsTabRefs[next].Focus()
 						c.Invalidate()
 					}
@@ -187,6 +193,8 @@ func (a *app) settingsPage(c *ui.Context) {
 				switch a.settingsTab {
 				case "Appearance":
 					a.appearancePage(c)
+				case "Themes":
+					a.themesPage(c)
 				case "Shortcuts":
 					a.shortcutsPage(c)
 				case "Publish":
@@ -369,9 +377,10 @@ func (a *app) appearancePage(c *ui.Context) {
 		for _, t := range themeSpecs {
 			opts = append(opts, [2]string{t.id, t.name})
 		}
-		row("theme", "Built-in theme", "Preview colors, type and spacing below.", func() {
+		row("theme", "Built-in theme", "Sets the default colors, type and spacing.", func() {
 			a.segmented(c, "Theme", opts, a.prefs.Look, func(v string) { a.setLook(v) })
 		})
+		a.paletteSelectors(c, false)
 		a.themePreview(c)
 	})
 
@@ -470,7 +479,7 @@ func (a *app) themePreview(c *ui.Context) {
 	}
 	ui.Column(c.Key("preview")).Margin(0, 14, 14, 14).Padding(14, 16).Gap(rowGap).Radius(8).
 		Background(th.surface).Border(0.5, th.border).Label("Theme preview").Children(func() {
-		tsTitle.on(ui.Text(c, "Garden plan")).TextColor(th.text).Padding(0, 0, 6, 0)
+		tsTitle.on(ui.Text(c, "Garden plan")).TextColor(th.headingColor()).Padding(0, 0, 6, 0)
 		for i, l := range lines {
 			runs := restRuns(l.text, th, nil)
 			m := marker(l.text)

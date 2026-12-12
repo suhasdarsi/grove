@@ -31,7 +31,9 @@ type settings struct {
 	NoAutoUpdate  bool      `json:"noAutoUpdate,omitempty"` // "Check for updates automatically" off
 	UpdateChecked time.Time `json:"updateChecked,omitzero"` // the last check that reached GitHub
 
-	Look         string            `json:"look,omitempty"`             // the theme's id (themes.go); "" Classic
+	Look         string            `json:"look,omitempty"` // the theme's id (themes.go); "" Classic
+	LightPalette string            `json:"lightPalette,omitempty"`
+	DarkPalette  string            `json:"darkPalette,omitempty"`
 	UISize       string            `json:"uiSize,omitempty"`           // "small", "" or "large"
 	TextSize     int               `json:"textSize,omitempty"`         // the notes' body size in points; 0 the theme's
 	TitleSize    string            `json:"titleSize,omitempty"`        // "small", "" or "large"

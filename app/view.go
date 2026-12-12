@@ -53,7 +53,7 @@ func (a *app) view(c *ui.Context) {
 	if a.prefs.NoMotion {
 		c.DisableAnimations()
 	}
-	a.th = themeFor(a.dark(c.Theme().Dark))
+	a.th = a.prefs.palette(a.dark(c.Theme().Dark)).colors
 	th := a.th
 	now := c.Now()
 	a.now = now
