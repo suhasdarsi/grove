@@ -35,6 +35,9 @@ func (a *app) pageTile(p *pageState) objectTile {
 	}
 	if len(p.supertags) > 0 && p.doc.Pre() != nil {
 		if tags := core.ReadHeader(p.doc, nil).Tags; len(tags) > 0 {
+			if typ := a.pageType(tags); typ != "" {
+				return a.tagTile(typ, a.th.text2)
+			}
 			return a.tagTile(tags[0], a.th.text2)
 		}
 	}

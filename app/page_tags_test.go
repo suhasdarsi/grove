@@ -98,7 +98,7 @@ func TestFieldLinesNeedATagThatDefinesThem(t *testing.T) {
 		"- Untagged\n  - Status: Draft\n")
 }
 
-func TestAddTagToPageKeepsConfiguredTypesInTheLinkPicker(t *testing.T) {
+func TestAssignTypePreservesExistingFieldsAndTags(t *testing.T) {
 	const note = "#idea\nStatus: written by hand\n\n- Body\n"
 	h := open(t, "pages/Post.md", map[string]string{
 		"pages/Post.md":      note,
@@ -109,13 +109,36 @@ func TestAddTagToPageKeepsConfiguredTypesInTheLinkPicker(t *testing.T) {
 	h.tt.Type("Blog Post")
 	h.key(0, ui.KeyEnter)
 	h.tt.Frame()
-	if h.a.notice != "Use the [[link]] picker to assign a note type." {
-		t.Fatalf("notice %q", h.a.notice)
-	}
-	h.wantFileOf("pages/Post.md", note)
+	h.notShown("Add type")
+	h.shown("written by hand")
 	h.more("Add tag to page")
 	h.tt.Type("planning")
 	h.key(0, ui.KeyEnter)
 	h.tt.Frame()
-	h.wantFileOf("pages/Post.md", "#idea #planning\nStatus: written by hand\n\n- Body\n")
+	h.wantFileOf("pages/Post.md", "#idea #[[Blog Post]] #planning\nStatus: written by hand\nPublished:\n\n- Body\n")
+}
+
+func TestAssignTypeOnReferencedPage(t *testing.T) {
+	const source = "- Working on [[Grove]]\n"
+	h := open(t, "pages/Notes.md", map[string]string{
+		"pages/Notes.md":     source,
+		"pages/Project.md":   blogPostTag,
+		"pages/Blog Post.md": blogPostTag,
+	})
+	h.a.follow(nil, "Grove", tokLink)
+	h.tt.Frame()
+	h.shown("Add type", "1 linked reference")
+	h.click("Add type")
+	h.chooseMenu("Project")
+	h.tt.Frame()
+	h.shown("#Project", "Status", "Draft", "1 linked reference")
+	h.notShown("Add type")
+	h.flushAll()
+	h.wantFileOf("pages/Grove.md", "#Project\nStatus: Draft\nPublished:\n\n- \n")
+	h.wantFileOf("pages/Notes.md", source)
+	h.more("Add tag to page")
+	h.tt.Type("Blog Post")
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.wantFileOf("pages/Grove.md", "#Project\nStatus: Draft\nPublished:\n\n- \n")
 }

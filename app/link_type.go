@@ -141,19 +141,42 @@ func (a *app) linkPreviouslyUsed(name, text string) bool {
 	return n > 1
 }
 
-func (a *app) offerLinkType(name, text string, caret int) {
-	if !a.newLinkTarget(name) || a.linkPreviouslyUsed(name, text) {
-		return
+func (a *app) hasNoteType() bool {
+	for p := range a.g.templates {
+		if a.pickerType(p.name) {
+			return true
+		}
 	}
+	return false
+}
+
+func (a *app) noteTypes() []acItem {
 	var types []acItem
-	for _, p := range a.g.byName {
-		if p.template {
+	for p := range a.g.templates {
+		if a.pickerType(p.name) {
 			types = append(types, acItem{name: p.name, p: p})
 		}
 	}
 	sort.Slice(types, func(i, j int) bool {
 		return strings.ToLower(types[i].name) < strings.ToLower(types[j].name)
 	})
+	return types
+}
+
+func (a *app) pageType(tags []string) string {
+	for _, tag := range tags {
+		if a.pickerType(tag) {
+			return tag
+		}
+	}
+	return ""
+}
+
+func (a *app) offerLinkType(name, text string, caret int) {
+	if !a.newLinkTarget(name) || a.linkPreviouslyUsed(name, text) {
+		return
+	}
+	types := a.noteTypes()
 	a.acShut = text
 	a.ac = &completion{kind: tokLinkType, start: caret, target: name, chosen: len(types) + 1,
 		items: append(types, acItem{name: "New type…", create: true}, acItem{name: "Just link"})}

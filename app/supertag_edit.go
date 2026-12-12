@@ -129,13 +129,17 @@ func (a *app) tagButton(c *ui.Context, key, label string, primary bool) bool {
 	return b.Clicked() || b.Shortcut(0, ui.KeyEnter)
 }
 
-func (a *app) startSupertagEdit(c *ui.Context, cell supertagCell, value string) {
+func (a *app) finishPageEditors() {
 	a.finishSupertagEdit(true)
 	if a.editing != nil {
 		defer a.use(a.editIn)()
 		a.syncText(a.text)
 		a.stopEditing()
 	}
+}
+
+func (a *app) startSupertagEdit(c *ui.Context, cell supertagCell, value string) {
+	a.finishPageEditors()
 	edit := &supertagEdit{supertagCell: cell, text: value, before: value}
 	if def := a.cellDef(cell); core.HasOptions(def.TypeOf()) && !cell.addTag && !cell.name && cell.field != "" {
 		edit.choices = append([]string{}, def.Options...)

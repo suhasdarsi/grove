@@ -174,6 +174,10 @@ Supertags are how Grove classifies: a tag that carries fields.
 - On the tag's page, **More → Configure supertag** adds a `Supertag fields`
   block with one `Name: value` child per field (the value is the default;
   empty leaves the field blank).
+- Open an existing linked note and choose **+ Add type** under its title
+  to assign a configured type such as Project. Its fields appear on the
+  page and all existing links still point to it. To switch types, remove
+  the current type first. You can add multiple ordinary tags.
 - **A page** takes tags from **More → Add tag to page**, the sidebar's
   right-click menu or `⌘K`. They show as chips under the title, with the
   tags' fields beneath, each edited in place; right-click a chip (or its ×)

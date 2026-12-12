@@ -59,17 +59,23 @@ func (a *app) pageProps(c *ui.Context) {
 	tags := core.PreHeader(pre, a.tagDefs).Tags
 	fields, text := a.pageFields(pre)
 	adding := a.supertagEdit != nil && a.supertagEdit.p == p && a.supertagEdit.addTag
+	showType := !adding && !p.journal() && !p.template && a.pageType(tags) == "" && a.hasNoteType()
 	head := ui.Column(c.Key("page header")).Gap(4)
-	if len(tags) > 0 || len(fields) > 0 || text != "" || adding {
+	if len(tags) > 0 || len(fields) > 0 || text != "" || adding || showType {
 		head.Padding(12, 0, 10, 0)
 	}
 	head.Children(func() {
-		if len(tags) > 0 || adding { // a page without tags gets one from its menu or the palette
+		if len(tags) > 0 || adding || showType {
 			ui.Row(c.Key("page tags")).Wrap().Gap(6).AlignItems(ui.Center).MinHeight(24).Children(func() {
+				if showType {
+					a.pageTypePicker(c, p)
+				}
 				for _, tag := range tags {
 					a.tagChip(c, tag, p)
 				}
-				a.pageTagAdd(c, p, len(tags) == 0)
+				if len(tags) > 0 || adding {
+					a.pageTagAdd(c, p, len(tags) == 0)
+				}
 			})
 		}
 		if len(fields) > 0 {
@@ -194,6 +200,30 @@ func (a *app) tagChip(c *ui.Context, tag string, p *pageState) {
 	}
 }
 
+func (a *app) pageTypePicker(c *ui.Context, p *pageState) {
+	th := a.th
+	b := ui.Row(c.Key("assign type")).Label("Add type").Role(ui.RoleButton).Focusable().Cursor(ui.CursorPointer).MinHeight(a.controlHeight(28)).AlignItems(ui.Center).Gap(5).PaddingX(6).Radius(6)
+	if b.Hovered() || b.Focused() {
+		b.Background(th.hover)
+	}
+	b.Children(func() { iconEl(c, "plus", th.text2); tsUI.w(500).on(ui.Text(c, "Add type")).TextColor(th.text2) })
+	a.pickerMenu(c, b, func(m *ui.Menu) {
+		for _, it := range a.noteTypes() {
+			if m.Item(it.name).Content(func(x ui.MenuItemContent) {
+				ui.Row(x.Context).AlignItems(ui.Center).Gap(8).Children(func() {
+					a.tagIcon(x.Context, it.name, 19, x.Muted)
+					tsUI.on(ui.Text(x.Context, it.name)).TextColor(x.Text).SingleLine()
+				})
+			}).Chosen() {
+				a.finishPageEditors()
+				a.addPageTag(p, it.name)
+				c.Invalidate()
+				return
+			}
+		}
+	})
+}
+
 // pageTagAdd is the input for a new tag on the page, or the button that
 // opens it.
 func (a *app) pageTagAdd(c *ui.Context, p *pageState, first bool) {
@@ -240,8 +270,15 @@ func (a *app) addPageTag(p *pageState, typed string) {
 		name = known
 	}
 	if a.pickerType(name) {
-		a.notice = "Use the [[link]] picker to assign a note type."
-		return
+		if current := a.pageType(core.ReadHeader(p.doc, nil).Tags); current != "" {
+			a.notice = "This note already has a type. Remove #" + current + " before assigning another."
+			return
+		}
+		if p.journal() || p.template {
+			a.notice = "Only regular notes can be assigned a type."
+			return
+		}
+
 	}
 	a.cur = p
 	if a.change(func() error {
