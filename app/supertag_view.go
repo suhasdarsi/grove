@@ -440,25 +440,38 @@ func (a *app) setQueryView(p *pageState, query *core.Block, v tableView) {
 	})
 }
 
+// displayField resolves the tag's type once for both tables and cards.
+// Invalid values stay literal, including brackets in the source.
+func (a *app) displayField(def core.Field, value string) (kind, shown string) {
+	if def.TypeOf() == core.TypeDate {
+		if day, ok := core.DateOf(value, a.g.dateFmt); ok {
+			return core.TypeDate, shownDay(day)
+		}
+	} else if fit, ok := def.Fit(value, a.g.dateFmt); ok {
+		return def.TypeOf(), fit
+	}
+	return "", value
+}
+
 // cellRuns is a value as a cell shows it at rest: a date as Dec 4, 2026,
 // in the secondary text colour, however the note writes it
 // (2026-02-01, [[2026-01-01]], [[Dec 5th, 2026]]); anything else with
 // its links' brackets left out, whatever the brackets setting. The note
 // keeps its text; the editor shows it as written.
 func (a *app) cellRuns(def core.Field, value string) []run {
+	kind, shown := a.displayField(def, value)
+	return a.displayRuns(def, value, kind, shown)
+}
+
+func (a *app) displayRuns(def core.Field, value, kind, shown string) []run {
 	th := a.th
-	if def.TypeOf() == core.TypeDate {
-		if day, ok := core.DateOf(value, a.g.dateFmt); ok {
-			return []run{{span: ui.Span{Text: shownDay(day), Color: th.text2}}}
-		}
+	switch kind {
+	case core.TypeDate:
+		return []run{{span: ui.Span{Text: shown, Color: th.text2}}}
+	case core.TypeURL, core.TypeEmail:
+		return []run{{span: ui.Span{Text: shown, Color: th.link}}}
 	}
-	// As written, brackets and all: a value its type doesn't take, and a
-	// choice whose options tell Draft from [[Draft]].
-	_, fits := def.Fit(value, a.g.dateFmt)
-	if fits && (def.TypeOf() == core.TypeURL || def.TypeOf() == core.TypeEmail) { // an address: in the link colour, as written
-		return []run{{span: ui.Span{Text: strings.TrimSpace(value), Color: th.link}}}
-	}
-	if !fits || def.TypeOf() == core.TypeChoice && slices.ContainsFunc(def.Options, func(o string) bool { return strings.Contains(o, "[[") }) {
+	if kind == "" || kind == core.TypeChoice && slices.ContainsFunc(def.Options, func(o string) bool { return strings.Contains(o, "[[") }) {
 		return []run{{span: ui.Span{Text: value, Color: th.text}}}
 	}
 	return propRuns(value, th, a.g.resolve, a.g.supertagName)

@@ -238,18 +238,18 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 		v.Background(th.raised)
 	}
 	v.Children(func() { // an empty value shows a faint "Empty"; a choice, as the cards show it, a pill
-		fit, ok := def.Fit(value, a.g.dateFmt)
+		kind, fit := a.displayField(def, value)
 		switch {
-		case value != "" && ok && def.TypeOf() == core.TypeChoice:
+		case value != "" && kind == core.TypeChoice:
 			st := tsCaption
 			st.face = faceUI
 			a.statePill(c.Key("pill"), st, fit, strings.EqualFold(def.Name, "status")).Shrink(1).MinWidth(0)
-		case value != "" && ok && def.TypeOf() == core.TypeMulti:
+		case value != "" && kind == core.TypeMulti:
 			a.multiPills(c, fit)
 		case value == "":
 			cell.textStyle().on(ui.Text(c, "Empty")).SingleLine().Shrink(1).MinWidth(0).TextColor(th.text3)
 		default:
-			cell.textStyle().on(ui.RichText(c.Key("shown"), spansOf(a.cellRuns(def, value))...)).SingleLine().Shrink(1).MinWidth(0)
+			cell.textStyle().on(ui.RichText(c.Key("shown"), spansOf(a.displayRuns(def, value, kind, fit))...)).SingleLine().Shrink(1).MinWidth(0)
 		}
 		a.unfitMark(c, def, value)
 		a.openValueButton(c, def, value)

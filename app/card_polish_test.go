@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"grove/core"
+	"testing"
+)
 
 func TestWithoutMeta(t *testing.T) {
 	for in, want := range map[string]string{
@@ -70,8 +73,8 @@ func TestSoftMetaKeepsTheProjectOnly(t *testing.T) {
 
 func TestFootPartsSameRuleForEveryCard(t *testing.T) {
 	parts := []cardFieldParts{
-		{name: "Status", kind: 'c', status: true}, {name: "Published", kind: 'd'},
-		{name: "Topic", kind: 'c'}, {name: "Stage", kind: 'c'}, {name: "Series"},
+		{name: "Status", kind: core.TypeChoice}, {name: "Published", kind: core.TypeDate},
+		{name: "Topic", kind: core.TypeChoice}, {name: "Stage", kind: core.TypeChoice}, {name: "Series"},
 	}
 	top, more := footParts(parts, func(cardFieldParts) bool { return true })
 	if len(top) != 2 || top[0].name != "Status" || top[1].name != "Published" || len(more) != 2 || more[1].name != "Stage" {

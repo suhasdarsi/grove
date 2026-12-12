@@ -1,9 +1,12 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"grove/core"
 )
@@ -88,4 +91,55 @@ func TestFoldLinkedReferencesKeepsEdits(t *testing.T) {
 	h.tt.Frame()
 	h.shown("From apples", "From bees")
 	h.wantFileOf("pages/apples.md", "- see [[gardening]] today\n  - child under it\n- no link here\n")
+}
+
+func TestSelectConversionExplainsIncompatibleValues(t *testing.T) {
+	listByDefault(t)
+	h := open(t, "pages/Blog.md", map[string]string{"pages/Blog.md": "- Supertag fields\n  supertag-template:: true\n\t- Topic:\n", "pages/Note.md": "#Blog\nTopic: Art, Music\n\n- body\n"})
+	h.tt.Frame()
+	h.openTagTable("Blog")
+	original := h.fileOf("pages/Note.md")
+	h.chooseProperty("Topic", "Single select")
+	h.tt.Frame()
+	h.shown("Topic: A value contains a comma, vertical bar or line break. Add options manually in Fields and options. Existing values are unchanged.", "Close definition")
+	h.flushAll()
+	if h.fileOf("pages/Note.md") != original {
+		t.Fatal("conversion rewrote the note")
+	}
+}
+
+func TestPropertyAcrossTableCardsAndDisk(t *testing.T) {
+	h := blogColumns(t)
+	before := h.fileOf("pages/After the rain.md")
+	h.click("Cards view")
+	h.tt.Frame()
+	h.click("List view")
+	h.chooseProperty("Status", "Single select")
+	h.chooseProperty("Published", "Date")
+	h.click("Cards view")
+	h.tt.Frame()
+	h.shown("Status: Published", "Published: "+shownDay("2026-08-14"))
+	h.click("List view")
+	h.tt.Frame()
+	h.shown("Published", shownDay("2026-08-14"))
+	h.flushAll()
+	if h.fileOf("pages/After the rain.md") != before || !strings.Contains(h.fileOf("pages/Blogs.md"), "options: Published, Draft") {
+		t.Fatal(h.fileOf("pages/Blogs.md"))
+	}
+
+	h.clickNth("Edit Status", 0)
+	h.tt.Frame()
+	h.key(0, ui.KeyDown)
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.click("Cards view")
+	h.tt.Frame()
+	h.flushAll()
+	if got := h.fileOf("pages/After the rain.md"); got != strings.Replace(before, "Status: Published", "Status: Draft", 1) {
+		t.Fatalf("unexpected saved Markdown: %q", got)
+	}
+	_, texts := h.cardOf("After the rain")
+	if !slices.Contains(texts, "Status: Draft") {
+		t.Fatalf("stale status on the card: %q", texts)
+	}
 }

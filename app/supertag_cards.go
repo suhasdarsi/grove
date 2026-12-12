@@ -12,15 +12,7 @@ import (
 	"grove/core"
 )
 
-// A tag's results as cards: each a note's title (body size, 600, two
-// lines at most), a quiet preview of what it says (its first blocks as
-// running text, a step smaller, in text/secondary: five lines at most,
-// one ellipsis at the end), and one line at the foot of its state: the
-// choices as chips, a date, then other fields as room allows, "+N" for
-// the rest, the page for a block at the right. Every card is the same
-// size, on a grid of equal columns that reflows with the pane; group
-// headings span it. Cards are read-only: a click opens the note.
-//
+// Cards open the note. The preview and field summary are read-only.
 // The grid is a list of lines, each a group's heading or a row of up to
 // cols cards, so only the lines in view are built.
 
@@ -725,14 +717,11 @@ func (a *app) cardPreview(tag string, e taggedBlock) string {
 	return strings.Join(out, "\n")
 }
 
-// cardFieldParts is how a card's foot shows a field: a choice's option
-// alone, as a chip; a date alone; a ticked checkbox as its name with a
-// tick; else the name and the value. Not shown: an empty value, an
-// unticked box.
-type cardFieldParts struct {
-	name, value, label string
-	kind               byte // 'c' choice, 'm' multi-select, 'd' date, 'x' ticked checkbox, 0 a name and value
-	status             bool // a choice that is the note's state (Status, Draft or Published): a pill with a colour of its own
+// Keep only the display type and text. The tag definition owns the options.
+type cardFieldParts struct{ name, value, kind string }
+
+func (f cardFieldParts) status() bool {
+	return f.kind == core.TypeChoice && strings.EqualFold(f.name, "status")
 }
 
 func (a *app) cardFieldParts(tag string, e taggedBlock, name string) (cardFieldParts, bool) {
@@ -741,44 +730,37 @@ func (a *app) cardFieldParts(tag string, e taggedBlock, name string) (cardFieldP
 		return cardFieldParts{}, false
 	}
 	def := a.fieldDefOf(tag, name)
-	fit, fits := def.Fit(value, a.g.dateFmt)
-	switch {
-	case fits && def.TypeOf() == core.TypeChoice:
-		return cardFieldParts{name: name, value: fit, label: name + ": " + fit, kind: 'c', status: strings.EqualFold(name, "status")}, true
-	case fits && def.TypeOf() == core.TypeMulti:
-		return cardFieldParts{name: name, value: fit, label: name + ": " + fit, kind: 'm'}, true
-	case fits && def.TypeOf() == core.TypeCheckbox: // owner's rule: ticked shows a tick and the label; unticked shows nothing and is not counted in +N
-		return cardFieldParts{name: name, value: fit, label: name + ": " + fit, kind: 'x'}, fit == core.CheckboxYes
-	case def.TypeOf() == core.TypeDate:
-		if day, ok := core.DateOf(value, a.g.dateFmt); ok {
-			shown := shownDay(day)
-			return cardFieldParts{name: name, value: shown, label: name + ": " + shown, kind: 'd'}, true
+	kind, shown := a.displayField(def, value)
+	switch kind {
+	case core.TypeCheckbox:
+		if shown != core.CheckboxYes {
+			return cardFieldParts{}, false
 		}
+	case core.TypeDate, core.TypeChoice, core.TypeMulti:
+	default:
+		shown = plainRuns(a.displayRuns(def, value, kind, shown))
+		kind = core.TypeText
 	}
-	shown := plainRuns(a.cellRuns(def, value))
-	return cardFieldParts{name: name, value: shown, label: name + ": " + shown}, true
+	return cardFieldParts{name: name, value: shown, kind: kind}, true
 }
 
 // footOrder is where a field goes on the foot: the status, then dates, then
 // other choices, ticked boxes, then the rest.
 func footOrder(f cardFieldParts) int {
 	switch {
-	case f.kind == 'c' && f.status:
+	case f.status():
 		return 0
-	case f.kind == 'd':
+	case f.kind == core.TypeDate:
 		return 1
-	case f.kind == 'c', f.kind == 'm':
+	case f.kind == core.TypeChoice, f.kind == core.TypeMulti:
 		return 2
-	case f.kind == 'x':
+	case f.kind == core.TypeCheckbox:
 		return 3
 	}
 	return 4
 }
 
-// cardFoot is the card's one line of state: its fields in footOrder as
-// many as fit whole in w (the status as a pill first, then the date), the
-// count of the rest quietly at the right, then the page for a block, if
-// it fits whole. Nothing is cut.
+// Show status, one date, up to two other fields and the source page when it fits.
 func (a *app) cardFoot(c *ui.Context, tag string, e taggedBlock, fields []supertagField, w float32) {
 	th := a.th
 	st := cardFootSt()
@@ -789,7 +771,7 @@ func (a *app) cardFoot(c *ui.Context, tag string, e taggedBlock, fields []supert
 		}
 		ui.Row(c.Key(key)).Wrap().Gap(cardFieldGap).AlignItems(ui.Center).MinWidth(0).Children(func() {
 			for _, f := range parts {
-				a.cardField(c, f, f.kind == 0 && a.fieldW(c, f) > w/4)
+				a.cardField(c, f, f.kind == core.TypeText && a.fieldW(c, f) > w/4)
 			}
 			if last != nil {
 				last()
@@ -799,7 +781,7 @@ func (a *app) cardFoot(c *ui.Context, tag string, e taggedBlock, fields []supert
 	var page func()
 	same := false // a journal page is named by its date, which row 1 already shows
 	for _, f := range top {
-		same = same || f.kind == 'd' && (f.label == e.p.name || f.value == e.p.name)
+		same = same || f.kind == core.TypeDate && f.value == e.p.name
 	}
 	if !e.b.Pre && !same { // a block: the page it is on, whole or not at all
 		x := float32(0)
@@ -824,13 +806,13 @@ func footParts(parts []cardFieldParts, fits func(cardFieldParts) bool) (top, mor
 			continue
 		}
 		switch {
-		case f.kind == 'c' && f.status && !status:
+		case f.status() && !status:
 			status = true
 			top = append(top, f)
-		case f.kind == 'd' && !date:
+		case f.kind == core.TypeDate && !date:
 			date = true
 			top = append(top, f)
-		case f.kind == 'd': // one date only
+		case f.kind == core.TypeDate: // one date only
 		case len(more) < 2:
 			more = append(more, f)
 		}
@@ -838,57 +820,29 @@ func footParts(parts []cardFieldParts, fits func(cardFieldParts) bool) (top, mor
 	return top, more
 }
 
-// footFit picks the fields shown on the foot: in order, each that fits
-// whole in what is left of w (one that does not is skipped and counted),
-// leaving room for the count of those not shown.
-func (a *app) footFit(c *ui.Context, parts []cardFieldParts, w float32) []int {
-	fit := func(room float32) ([]int, float32) {
-		var shown []int
-		x := float32(0)
-		for k, f := range parts {
-			if fw := a.fieldW(c, f) + pick[float32](x > 0, cardFieldGap, 0); x+fw <= room {
-				shown = append(shown, k)
-				x += fw
-			}
-		}
-		return shown, x
-	}
-	shown, x := fit(w)
-	for range 3 { // room for the count: fit again in less (its digits may grow)
-		if len(shown) == len(parts) {
-			break
-		}
-		count := a.textW(c, "+"+itoa(len(parts)-len(shown)), cardFootSt()) + pick[float32](x > 0, cardFieldGap, 0)
-		if x+count <= w {
-			break
-		}
-		shown, x = fit(w - count - cardFieldGap)
-	}
-	return shown
-}
-
 func (a *app) cardField(c *ui.Context, f cardFieldParts, align bool) {
 	th := a.th
 	st := cardFootSt()
 	k := c.Key("field " + f.name)
+	label := f.name + ": " + f.value
 	switch f.kind {
-	case 'c':
-		a.statePill(k, st, f.value, f.status).Label(f.label)
-	case 'm': // a pill for each option
-		ui.Row(k).Gap(4).AlignItems(ui.Center).Shrink(0).Label(f.label).Children(func() {
+	case core.TypeChoice:
+		a.statePill(k, st, f.value, f.status()).Label(label)
+	case core.TypeMulti: // a pill for each option
+		ui.Row(k).Gap(4).AlignItems(ui.Center).Shrink(0).Label(label).Children(func() {
 			for _, o := range core.MultiValues(f.value) {
 				a.statePill(c.Key(o), st, o, false)
 			}
 		})
-	case 'd':
-		st.on(ui.Text(k, f.value)).TextColor(th.text2).SingleLine().Shrink(0).Label(f.label)
-	case 'x':
-		ui.Row(k).Gap(3).AlignItems(ui.Center).Shrink(0).Label(f.label).Children(func() {
+	case core.TypeDate:
+		st.on(ui.Text(k, f.value)).TextColor(th.text2).SingleLine().Shrink(0).Label(label)
+	case core.TypeCheckbox:
+		ui.Row(k).Gap(3).AlignItems(ui.Center).Shrink(0).Label(label).Children(func() {
 			ui.Icon(c, icon("check")).Size(12, 12).Shrink(0).TextColor(th.text2)
 			st.on(ui.Text(c, f.name)).TextColor(th.text2).SingleLine().Shrink(0)
 		})
 	default:
-		r := ui.Row(k).Gap(4).AlignItems(ui.Center).Shrink(0).Label(f.label)
+		r := ui.Row(k).Gap(4).AlignItems(ui.Center).Shrink(0).Label(label)
 		// Compact field pairs can share a line. Longer pairs get a value column.
 		if align {
 			r.FillWidth()
@@ -953,17 +907,17 @@ const (
 func (a *app) fieldW(c *ui.Context, f cardFieldParts) float32 {
 	st := cardFootSt()
 	switch f.kind {
-	case 'c':
+	case core.TypeChoice:
 		return a.textW(c, f.value, st.w(500)) + 2*cardPillPad
-	case 'm':
+	case core.TypeMulti:
 		w := float32(0)
 		for i, o := range core.MultiValues(f.value) {
 			w += a.textW(c, o, st.w(500)) + 2*cardPillPad + pick[float32](i > 0, 4, 0)
 		}
 		return w
-	case 'd':
+	case core.TypeDate:
 		return a.textW(c, f.value, st)
-	case 'x':
+	case core.TypeCheckbox:
 		return 12 + 3 + a.textW(c, f.name, st)
 	}
 	return a.textW(c, f.name, st) + 4 + a.textW(c, f.value, st)

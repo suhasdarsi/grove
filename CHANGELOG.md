@@ -4,6 +4,13 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.23.5] - 2026-12-12
+
+### Changed
+
+- Tables and cards share property formatting. When a select column needs
+  manual options, Grove explains why and leaves note values untouched.
+
 ## [0.23.4] - 2026-12-12
 
 ### Changed

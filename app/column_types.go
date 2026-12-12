@@ -10,7 +10,7 @@ import (
 
 // Consider the entire tag, including rows hidden by the current filter.
 // Never guess a type from the first visible row or rewrite existing values.
-func (a *app) columnOptions(rows []taggedBlock, f core.Field, typ string) []string {
+func (a *app) columnOptions(rows []taggedBlock, f core.Field, typ string) ([]string, string) {
 	var options []string
 	seen := map[string]bool{}
 	for i := -1; i < len(rows); i++ {
@@ -31,14 +31,19 @@ func (a *app) columnOptions(rows []taggedBlock, f core.Field, typ string) []stri
 			if seen[key] {
 				continue
 			}
-			if len(options) >= 32 || len(part) > 100 || core.CheckOption(part) != nil {
-				return nil
+			switch {
+			case len(options) >= 32:
+				return nil, "More than 32 distinct values."
+			case len(part) > 100:
+				return nil, "A value exceeds 100 bytes."
+			case core.CheckOption(part) != nil:
+				return nil, "A value contains a comma, vertical bar or line break."
 			}
 			seen[key] = true
 			options = append(options, part)
 		}
 	}
-	return options
+	return options, ""
 }
 
 func (a *app) propertyHeading(c *ui.Context, p *pageState, def core.Field, v tableView, set func(tableView), pad float32) {
@@ -100,12 +105,18 @@ func (a *app) fieldTypeItems(c *ui.Context, m *ui.Menu, p *pageState, def core.F
 		}
 		a.finishSupertagEdit(true)
 		var options []string
+		var reason string
 		addChoices := table && core.HasOptions(t) && len(def.Options) == 0
 		if addChoices {
-			options = a.columnOptions(a.tagged(p.name), def, t)
+			options, reason = a.columnOptions(a.tagged(p.name), def, t)
 		}
-		if a.setFieldType(p, def, t, options) && addChoices && len(options) == 0 && a.supertagDefinitionSheet(p) == nil {
-			a.openSupertagDefinition(p)
+		if a.setFieldType(p, def, t, options) && addChoices && len(options) == 0 {
+			if a.supertagDefinitionSheet(p) == nil {
+				a.openSupertagDefinition(p)
+			}
+			if reason != "" {
+				a.notice = def.Name + ": " + reason + " Add options manually in Fields and options. Existing values are unchanged."
+			}
 		}
 		c.Invalidate()
 	}
