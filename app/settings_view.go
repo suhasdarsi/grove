@@ -50,7 +50,7 @@ func visibleSections(ios bool) []settingsSection {
 }
 
 // settingsColW is the settings' column, as wide as a card reads well.
-const settingsColW = 640
+const settingsColW = 780
 
 func (a *app) openSettings() {
 	a.dismissNavigation()

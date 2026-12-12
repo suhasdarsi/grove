@@ -231,3 +231,22 @@ func TestPlainCardFieldsHaveSeparateRows(t *testing.T) {
 		t.Fatalf("expected stacked field rows, got status %v and topic %v", status, topic)
 	}
 }
+
+func TestLargeScreenGridFollowsToolbar(t *testing.T) {
+	h := ownerHarness(t, 2560, "moon", true, true)
+	for _, tc := range []struct{ width, cols int }{{2560, 5}, {1550, 4}, {1300, 3}, {2560, 5}} {
+		h.tt.SetSize(tc.width, 1409)
+		for range 4 {
+			h.tt.Frame()
+		}
+		var toolbar ui.Rect
+		for _, el := range h.tt.AccessAll() {
+			if el.Role == ui.RoleToolbar && el.Name == "#Blog Post" {
+				toolbar = el.Bounds
+			}
+		}
+		if toolbar.W == 0 || h.a.cardsCols != tc.cols || toolbar.W-h.a.cardsW > 2 || h.a.cardsW-toolbar.W > 2 {
+			t.Fatalf("window %d toolbar %v grid %.0f cols %d", tc.width, toolbar, h.a.cardsW, h.a.cardsCols)
+		}
+	}
+}

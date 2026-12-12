@@ -4,6 +4,14 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.23.7] - 2026-12-12
+
+### Changed
+
+- Cards share the toolbar width and expand to five columns on large displays.
+  Lists and Settings have more room while notes retain their reading width.
+- A new Grove icon combines three leaves with folded book pages.
+
 ## [0.23.6] - 2026-12-12
 
 ### Changed

@@ -8,6 +8,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// Collection rows need room for metadata alongside titles.
+const collectionWidth = 1120
+
 // The lists of pages the sidebar's Notes rows open in the note's place:
 // every page (journals have their own row), or those that carry no tag
 // at all. A row is the page's title, its tags and the day its file last
@@ -76,7 +79,7 @@ func (a *app) pageListView(c *ui.Context) {
 	th := a.th
 	pages := a.pageListPages(a.pageList)
 	title := pageListTitle(a.pageList)
-	ui.Column(c.Key(a.pageList)).Transition(surfaceMotion).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
+	ui.Column(c.Key(a.pageList)).Transition(surfaceMotion).Width(collectionWidth).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
 		Padding(16, a.gut, 0, a.gut).Gap(12).Children(func() {
 		ui.Row(c.Key("title")).AlignItems(ui.Baseline).Gap(10).Children(func() {
 			sectionTitle().on(ui.Text(c, title)).TextColor(th.headingColor())

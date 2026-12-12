@@ -58,7 +58,7 @@ func (a *app) supertagPlace(name string) place {
 
 func (a *app) supertagsView(c *ui.Context) {
 	th := a.th
-	ui.Column(c.Key("supertag directory")).Transition(surfaceMotion).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
+	ui.Column(c.Key("supertag directory")).Transition(surfaceMotion).Width(collectionWidth).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
 		Padding(16, a.gut, 0, a.gut).Gap(12).Children(func() {
 		sectionTitle().on(ui.Text(c, "Tags")).TextColor(th.headingColor())
 		submit := a.directoryFilter(c)

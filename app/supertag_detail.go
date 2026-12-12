@@ -146,7 +146,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	results := ui.Column(c.Key("supertag results " + name)).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1)
 	// Keep the toolbar in place across layouts. Table-only controls sit
 	// before the switch so the buttons to its right stay anchored.
-	results.WidthPercent(100).MaxWidth(1540).Padding(16, 14, 0, 14).Gap(12).Children(func() {
+	results.WidthPercent(100).MaxWidth(1720).Padding(16, 14, 0, 14).Gap(12).Children(func() {
 		toolbar := ui.Row(c.Key("tag toolbar")).Transition(surfaceMotion).Wrap().AlignItems(ui.Center).Gap(8).Role(ui.RoleToolbar).Label("#" + name).Shrink(0)
 		toolbar.Children(func() {
 			a.cardsHeading(c, name, len(arr.out), len(all)) // the tag and its count lead the row, as the cards' do

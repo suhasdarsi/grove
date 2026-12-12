@@ -71,7 +71,10 @@ type cardLine struct {
 
 // cardCols is how many cards fit across w.
 func cardCols(w float32) int {
-	return max(1, int((w+cardGap)/(cardMinW+cardGap)))
+	// Keep smaller panes dense, but allow longer titles room on desktop.
+	compact := min(3, int((w+cardGap)/(cardMinW+cardGap)))
+	const desktopMin = 284
+	return max(1, compact, int((w+cardGap)/(desktopMin+cardGap)))
 }
 
 // cardLines are the grid's lines for arr in cols columns: kept with the
@@ -151,8 +154,8 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 				ui.Column(c.Key(a.id(e.b))).Grow(1).Basis(0).MinWidth(0).Children(func() { a.noteCard(c, tag, e, fields, cardW, opening) })
 			}
 		})
-	}).Width(itemMaxW-28).MaxWidthPercent(100).AlignSelf(ui.Center).Transition(surfaceMotion).Grow(1).MinHeight(0).Gap(cardGap).Padding(0, 0, cardEndPad, 0)
-	if a.cardsW = list.Bounds().W; cardCols(a.cardsW-2*cardsPadX-cardsBarW) != cols {
+	}).FillWidth().Transition(surfaceMotion).Grow(1).MinHeight(0).Gap(cardGap).Padding(0, 0, cardEndPad, 0)
+	if a.cardsW = list.Bounds().W; a.cardsW > 0 && a.cardsW != w {
 		c.Invalidate() // the pane changed width: reflow
 	} else if target >= 0 {
 		// Kept until the columns are the pane's and the rows above are

@@ -160,7 +160,7 @@ func (a *app) trashView(c *ui.Context) {
 	th := a.th
 	list := a.trash
 	ask := a.trashAsk
-	ui.Column(c.Key("trash")).Transition(surfaceMotion).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
+	ui.Column(c.Key("trash")).Transition(surfaceMotion).Width(collectionWidth).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
 		Padding(16, a.gut, 0, a.gut).Gap(12).Children(func() {
 		ui.Row(c.Key("title")).AlignItems(ui.Baseline).Gap(10).Children(func() {
 			sectionTitle().on(ui.Text(c, "Trash")).TextColor(th.headingColor())
