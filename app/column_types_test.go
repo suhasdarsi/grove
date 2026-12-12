@@ -140,3 +140,43 @@ func TestPropertyAcrossTableCardsAndDisk(t *testing.T) {
 		t.Fatalf("stale status on the card: %q", texts)
 	}
 }
+
+func TestTableHoverBetweenRepeatedValues(t *testing.T) {
+	h := open(t, "pages/Posts.md", map[string]string{
+		"pages/Posts.md":  "- Supertag fields\n  supertag-template:: true\n\t- Topic:\n\t\t- type: multi-select\n\t\t- options: Travel, Architecture, Photography\n\t- Date:\n\t- Stage:\n",
+		"pages/First.md":  "#Posts\nTopic: Travel, Architecture, Photography\n",
+		"pages/Second.md": "#Posts\nTopic: Travel, Architecture, Photography\n",
+	})
+	h.tt.SetSize(960, 700)
+	h.tt.Frame()
+	h.openTagTable("Posts")
+	h.tt.Move(2, 2)
+	h.tt.Advance(time.Second)
+	h.tt.Frame()
+	a, _ := h.tt.Find("First")
+	b, _ := h.tt.Find("Second")
+	pill, ok := h.tt.Find("Travel")
+	if !ok || a.Y == b.Y {
+		t.Fatal("missing table rows")
+	}
+	h.shown("+2")
+	pixel := func(y float32) [4]uint32 {
+		r, g, b, a := h.tt.Image().At(int(a.X+a.W-9), int(y)).RGBA()
+		return [4]uint32{r, g, b, a}
+	}
+	y1, y2 := a.Y+a.H/2, b.Y+b.H/2
+	base := pixel(y1)
+	for _, y := range []float32{y1, y2} {
+		h.tt.Move(pill.X+5, y)
+		h.tt.Frame()
+		if after, _ := h.tt.Find("Travel"); after != pill {
+			t.Fatalf("pill shifted from %v to %v", pill, after)
+		}
+		if pixel(y) == base {
+			t.Fatal("hover did not follow the pointer")
+		}
+	}
+	if pixel(y1) != base {
+		t.Fatal("previous row stayed highlighted")
+	}
+}

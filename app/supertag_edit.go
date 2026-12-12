@@ -270,7 +270,7 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 		return
 	}
 	th := a.th
-	v := ui.Row(c.Key("value")).Label(label).Role(ui.RoleButton).Tooltip(pick(value == "", label, value)).Focusable().
+	v := ui.Row(c.Key("value")).Label(label).Role(ui.RoleButton).Focusable().
 		Cursor(ui.CursorText).Grow(1).Shrink(1).MinWidth(0).PaddingX(supertagCellPad).Radius(4)
 	choice := core.HasOptions(def.TypeOf())
 	date := def.TypeOf() == core.TypeDate
@@ -280,12 +280,19 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 	if choice || date {
 		v.Cursor(ui.CursorPointer).AlignItems(ui.Center)
 	}
-	v.Transition(hoverMotion)
-	if !cell.table && (a.phone || onIOS) {
-		v.MinHeight(a.controlHeight(28)).AlignItems(ui.Center)
-	}
-	if v.Hovered() || v.Focused() {
-		v.Background(th.raised)
+	if cell.table {
+		v.HeightPercent(100).AlignItems(ui.Center)
+		if v.Hovered() || v.Focused() {
+			v.Background(th.hover)
+		}
+	} else {
+		v.Transition(hoverMotion).Tooltip(pick(value == "", label, value))
+		if a.phone || onIOS {
+			v.MinHeight(a.controlHeight(28)).AlignItems(ui.Center)
+		}
+		if v.Hovered() || v.Focused() {
+			v.Background(th.raised)
+		}
 	}
 	v.Children(func() { // an empty value shows a faint "Empty"; a choice, as the cards show it, a pill
 		kind, fit := a.displayField(def, value)
@@ -298,16 +305,24 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 			st := tsCaption
 			st.face = faceUI
 			a.statePill(c.Key("pill"), st, fit, def.OptionColor(fit)).Shrink(1).MinWidth(0)
+			if cell.table && a.textW(c, fit, st.w(500))+2*cardPillPad > v.Bounds().W-2*supertagCellPad {
+				v.Tooltip(value)
+			}
 		case value != "" && kind == core.TypeMulti:
-			a.multiPills(c, def, fit)
+			if a.multiPills(c, def, fit, pick(cell.table, v.Bounds().W-2*supertagCellPad, 0)) {
+				v.Tooltip(value)
+			}
 		case value == "":
 			cell.textStyle().on(ui.Text(c, "Empty")).SingleLine().Shrink(1).MinWidth(0).TextColor(th.text3)
 		default:
+			if cell.table && (kind == core.TypeURL || kind == core.TypeEmail || a.textW(c, value, cell.textStyle()) > v.Bounds().W-2*supertagCellPad) {
+				v.Tooltip(value)
+			}
 			cell.textStyle().on(ui.RichText(c.Key("shown"), spansOf(a.displayRuns(def, value, kind, fit))...)).SingleLine().Shrink(1).MinWidth(0)
 		}
 		a.unfitMark(c, def, value)
 		a.openValueButton(c, def, value)
-		if (choice || date) && (v.Hovered() || v.Focused()) {
+		if !cell.table && (choice || date) && (v.Hovered() || v.Focused()) {
 			ui.Box(c).Grow(1)
 			iconEl(c, pick(date, "calendar", "chevron-down"), th.text2).Size(14, 14)
 		}

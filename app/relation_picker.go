@@ -216,6 +216,9 @@ func (a *app) linkProperty(c *ui.Context, cell supertagCell, f core.Field, value
 						ink = a.th.text2
 					}
 					chip := tsUI.on(ui.Text(k, title)).SingleLine().TextColor(ink).Background(ink.Alpha(.1)).Padding(3, 7).Radius(6).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Open " + title).Tooltip(tip)
+					if chip.Hovered() || chip.Focused() {
+						chip.Background(ink.Alpha(.22))
+					}
 					a.sourceLink(c, chip, n.p, n.b)
 				}
 			})

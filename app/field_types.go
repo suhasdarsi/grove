@@ -80,14 +80,40 @@ func (e *supertagEdit) toggle(o string) {
 }
 
 // multiPills draws a multi-select's options as pills, one each.
-func (a *app) multiPills(c *ui.Context, def core.Field, value string) {
+func (a *app) multiPills(c *ui.Context, def core.Field, value string, width float32) bool {
+	clipped := false
 	st := tsCaption
 	st.face = faceUI
 	ui.Row(c.Key("pills")).Gap(4).AlignItems(ui.Center).Shrink(1).MinWidth(0).ClipX().Children(func() {
-		for _, o := range core.MultiValues(value) {
+		values := core.MultiValues(value)
+		for i, o := range values {
+			if width > 0 {
+				w := a.textW(c, o, st.w(500)) + 2*cardPillPad
+				more := len(values) - i - 1
+				reserve := float32(0)
+				if more > 0 {
+					reserve = 4 + a.textW(c, "+"+itoa(more), tsCaption)
+				}
+				if w+reserve > width {
+					clipped = true
+					if len(values) == 1 {
+						a.statePill(c.Key("pill "+o), st, o, def.OptionColor(o)).Shrink(1).MinWidth(0)
+						return
+					}
+					if i == 0 {
+						a.statePill(c.Key("pill "+o), st, o, def.OptionColor(o)).Shrink(1).MinWidth(0)
+					} else {
+						more++
+					}
+					tsCaption.on(ui.Text(c, "+"+itoa(more))).TextColor(a.th.text2).Shrink(0)
+					return
+				}
+				width -= w + 4
+			}
 			a.statePill(c.Key("pill "+o), st, o, def.OptionColor(o)).Shrink(0)
 		}
 	})
+	return clipped
 }
 
 // openValueButton is a small link button after a URL or email value that

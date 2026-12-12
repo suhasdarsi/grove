@@ -286,7 +286,8 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				return
 			}
 			entry := rows[arr.line(i)]
-			r := ui.Row(c).Transition(hoverMotion).Height(rowHeight).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(rule)
+			// Track the pointer immediately, even as the list recycles rows.
+			r := ui.Row(c).Height(rowHeight).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(rule)
 
 			if r.Hovered() {
 				r.Background(th.hover)
