@@ -17,12 +17,13 @@ import (
 // A site belongs to one local library. Credentials and rendered notes are
 // deliberately outside preferences and never go into the library.
 type publishSite struct {
-	Title     string
-	Worker    string
-	Account   string
-	URL       string
-	Selection map[string]bool
-	Live      map[string]string
+	Title        string
+	Introduction string
+	Worker       string
+	Account      string
+	URL          string
+	Selection    map[string]bool
+	Live         map[string]string
 }
 
 type publishResult struct {
@@ -194,6 +195,7 @@ func (a *app) publishPage(c *ui.Context) {
 	tsUI.on(ui.Text(c, "Choose individual notes for a public website. Review the site before anything leaves this device.")).TextColor(th.text2)
 	tsCaption.on(ui.Text(c, "Site title")).TextColor(th.text).Padding(9, 0, 0, 0)
 	a.publishInput(c, "Site title", &p.site.Title, false)
+	a.publishInput(c, "Site introduction (optional)", &p.site.Introduction, false)
 	ui.Row(c.Key("selection")).Wrap().Gap(6).Padding(12, 0, 2, 0).AlignItems(ui.Center).Children(func() {
 		listText().w(600).on(ui.Text(c, itoa(len(p.site.Selection))+" selected")).TextColor(th.text).Grow(1)
 		if a.publishButton(c, pick(p.onlySelected, "All notes", "Selected only"), false) {
@@ -300,7 +302,7 @@ func (a *app) reviewPublish() {
 		p.message = "Select at least one note."
 		return
 	}
-	snapshot, err := a.buildSite(p.site.Title, p.site.Selection)
+	snapshot, err := a.buildSite(p.site.Title, p.site.Introduction, p.site.Selection)
 	if err != nil {
 		p.message = err.Error()
 		return
@@ -323,6 +325,9 @@ func (a *app) publishReview(c *ui.Context) {
 		return
 	}
 	sectionTitle().on(ui.Text(c, p.site.Title)).TextColor(th.text).Padding(8, 0, 0, 0)
+	if p.site.Introduction != "" && len(s.notes) > 0 {
+		listText().on(ui.Text(c, p.site.Introduction)).TextColor(th.text)
+	}
 	tsUI.on(ui.Text(c, "All selected text, including collapsed blocks and code, will be public. Page metadata, templates and blocks marked private:: true are excluded. Check the preview for sensitive text.")).TextColor(th.text2)
 	if s.hidden > 0 {
 		tsUI.on(ui.Text(c, plural(s.hidden, "private link")+" hidden in this version.")).TextColor(th.text2)

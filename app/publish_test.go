@@ -32,7 +32,7 @@ func publishGraph(t *testing.T) *harness {
 func TestPublishSubset(t *testing.T) {
 	h := publishGraph(t)
 	selection := map[string]bool{"pages/Orchard.md": true, "pages/Studio.md": true}
-	s, err := h.a.buildSite("Field <notes>", selection)
+	s, err := h.a.buildSite("Field <notes>", "A <public> intro", selection)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestPublishSubset(t *testing.T) {
 		t.Error("missing backlinks")
 	}
 	delete(selection, "pages/Studio.md")
-	next, err := h.a.buildSite("Field notes", selection)
+	next, err := h.a.buildSite("Field notes", "", selection)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestPublishSubset(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, rel := range []string{"pages/Private.md", "pages/Missing.md"} {
-		if _, err := h.a.buildSite("Test", map[string]bool{rel: true}); err == nil {
+		if _, err := h.a.buildSite("Test", "", map[string]bool{rel: true}); err == nil {
 			t.Errorf("allowed %s", rel)
 		}
 	}
@@ -130,7 +130,7 @@ func (f cfTransport) RoundTrip(r *http.Request) (*http.Response, error) { return
 
 func TestPublishCloudflare(t *testing.T) {
 	h := publishGraph(t)
-	site, err := h.a.buildSite("Test", map[string]bool{"pages/Studio.md": true})
+	site, err := h.a.buildSite("Test", "", map[string]bool{"pages/Studio.md": true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,5 +212,30 @@ func TestPublishCloudflare(t *testing.T) {
 				t.Fatal(address, err)
 			}
 		})
+	}
+}
+
+func TestPublishedGraphAndFeatureUseOnlyPublicLinks(t *testing.T) {
+	h := open(t, "pages/Start.md", map[string]string{
+		"pages/Start.md":   "- [[Middle]]\n",
+		"pages/Middle.md":  "- This is the paragraph that should appear in the public introduction.\n- [[End]]\n- [[Private]]\n",
+		"pages/End.md":     "- End of the path.\n",
+		"pages/Private.md": "- [[End]] [[Start]]\n",
+	})
+	s, err := h.a.buildSite("Journal", "Read <this>", map[string]bool{"pages/Start.md": true, "pages/Middle.md": true, "pages/End.md": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := string(s.files["index.html"])
+	if !strings.Contains(index, "Read &lt;this&gt;") || !strings.Contains(index, `class="featured" href="`+noteURL("pages/Middle.md")+`"`) || !strings.Contains(index, "This is the paragraph") {
+		t.Fatal("missing public introduction or incorrect featured note")
+	}
+	data := s.files["notes.js"]
+	if bytes.Contains(data, []byte(noteURL("pages/Private.md"))) || !bytes.Contains(data, []byte(`"links":["`+noteURL("pages/End.md")+`"]`)) {
+		t.Fatal("public edges", string(data))
+	}
+	empty, err := h.a.buildSite("Journal", "Previous intro", nil)
+	if err != nil || bytes.Contains(empty.files["index.html"], []byte("Previous intro")) {
+		t.Fatal("unpublished site still contains introduction", err)
 	}
 }

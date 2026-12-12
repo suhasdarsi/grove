@@ -4,25 +4,69 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
-<title>{{if .Title}}{{.Title}} · {{end}}{{.Site}}</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<title>{{if .Title}}{{.Title}}{{else}}Notes{{end}} · {{.Site}}</title>
 <link rel="stylesheet" href="site.css">
 <script defer src="notes.js"></script>
 <script defer src="site.js"></script>
 </head>
 <body>
-<header><a class="brand" href="index.html"><svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M3 6Q14 5 13 18Q2 18 3 6M25 2Q11 4 15 16Q26 14 25 2M13 17H15V26H13Z"/></svg>{{.Site}}</a><button id="theme" hidden>Dark</button></header>
-<div class="layout">
-<aside hidden><label for="find">Search notes</label><input type="search" id="find" placeholder="Search notes…" autocomplete="off"><nav aria-label="Notes"></nav></aside>
-<main>
-{{if .Title}}<a class="back" href="index.html">← All notes</a>
+<header>
+<a class="brand" href="index.html"><svg viewBox="0 0 36 36" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+<ellipse id="ring" cx="18" cy="18" rx="7" ry="16.5"/>
+<use href="#ring" transform="rotate(30 18 18)"/><use href="#ring" transform="rotate(60 18 18)"/><use href="#ring" transform="rotate(90 18 18)"/><use href="#ring" transform="rotate(120 18 18)"/><use href="#ring" transform="rotate(150 18 18)"/>
+</svg>{{.Site}}</a>
+<a class="tab" href="index.html#notes">Notes</a>
+<button id="search" aria-label="Search notes" title="Search notes (/)" hidden><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button>
+<button id="theme" aria-label="Dark mode" hidden><svg viewBox="0 0 24 24"><path d="M21 14a9 9 0 0 1-11-11 9 9 0 1 0 11 11Z"/></svg></button>
+</header>
+<dialog aria-label="Search notes"><div class="searchbar"><input id="find" type="search" aria-label="Search notes" placeholder="Search notes…" autocomplete="off"><button id="close" aria-label="Close search">×</button></div><nav aria-label="Search results"></nav></dialog>
+{{if .Title}}
+<main class="reading">
+<div>
+<div class="meta"><a href="index.html#notes">← Notes</a><span>{{.Minutes}} min read</span></div>
 <h1>{{.Title}}</h1>
 <article>{{.Body}}</article>
-{{if .Back}}<section><h2>Linked references</h2>{{range .Back}}<a class="entry" href="{{.Path}}">{{.Title}} <span>↗</span></a>{{end}}</section>{{end}}
-{{else}}<small>NOTEBOOK</small><h1>{{.Site}}</h1>
-{{if .Notes}}<div class="index">{{range .Notes}}<a class="entry" href="{{.Path}}">{{.Title}} <span>↗</span></a>{{end}}</div>
-{{else}}<p>There are no public notes.</p>{{end}}{{end}}
-<footer>Published with Grove</footer>
-</main>
+{{if .Back}}<section id="references"><h2>Linked references</h2>{{range .Back}}<a class="entry" href="{{.Path}}">{{.Title}} <span>↗</span></a>{{end}}</section>{{end}}
 </div>
+<aside hidden>
+<div id="contents" hidden><h2>On this page</h2><nav aria-label="On this page"></nav></div>
+<div id="related" hidden><h2>Graph</h2>{{template "graph"}}</div>
+</aside>
+</main>
+{{else}}
+<main class="archive">
+{{if .Notes}}
+<div class="hero">
+<div>
+<h1>{{.Site}}<span></span></h1>
+<p class="intro">{{if .Introduction}}{{.Introduction}}{{else}}{{if eq (len .Notes) 1}}One published note.{{else}}{{len .Notes}} notes. Start with a title or follow the links between them.{{end}}{{end}}</p>
+<a class="browse" href="#notes">Explore notes <span>→</span></a>
+</div>
+<svg class="orbit" viewBox="-273 -236 520 472" fill="none" aria-hidden="true" hidden>
+<g transform="translate(-17 0) rotate(-34)" stroke="currentColor">
+<ellipse rx="263" ry="110" stroke-width=".8" opacity=".42"/>
+<circle cx="-263" r="4.5" fill="currentColor"/><circle cx="238" cy="-46" r="6" fill="currentColor"/><circle cx="214" cy="64" r="4" fill="var(--bg)"/>
+</g>
+<g stroke="currentColor" stroke-width=".76" transform="rotate(-16) translate(0 16)">
+<path id="trefoil"/><use href="#trefoil" transform="rotate(120)"/><use href="#trefoil" transform="rotate(240)"/>
+</g></svg>
+</div>
+{{with .Featured}}<a class="featured" href="{{.Path}}">
+<span>Start here<small>{{.Minutes}} min read</small></span>
+<div><h3>{{.Title}}</h3>{{if .Summary}}<p>{{.Summary}}</p>{{end}}</div>
+<span>Read the note →</span></a>{{end}}
+<div class="catalog" id="notes">
+<div><h2>All notes <span>{{len .Notes}}</span></h2>
+{{range .Notes}}<a class="entry" href="{{.Path}}"><time>{{.Minutes}} min</time><i></i><span>{{.Title}}</span></a>{{end}}</div>
+{{template "graph"}}
+</div>
+{{else}}<h1 id="notes">{{.Site}}</h1><p>There are no public notes.</p>{{end}}
+</main>
+{{end}}
+<footer><a href="index.html">{{.Site}}</a><span>Published with Grove</span></footer>
 </body></html>
+{{define "graph"}}<div class="graph" hidden>
+<svg class="map" role="group" aria-label="Connected notes"></svg>
+<div class="tools"><button aria-label="Zoom out">−</button><button aria-label="Zoom in">+</button><button aria-label="Expand graph" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button></div>
+</div>{{end}}

@@ -16,11 +16,18 @@ device testing. Keep an independent backup before connecting a library.
 ## Publish selected notes
 
 Open **Settings → Publish**, or choose **More → Publish…** on a note.
-Give the notebook a title, check the pages and individual journal days
+Give the notebook a title and optional introduction. Check the pages and individual journal days
 you want to share, then choose **Review site**. Nothing uploads during
 selection, review or preview. On Mac, **Preview locally** opens the
 snapshot in your browser. **Export folder** creates a fresh site in
 Downloads that you can host anywhere. Open its `index.html` to read it.
+
+The homepage features the note with the most incoming and outgoing
+public links. The graph highlights connections as you hover over notes.
+For large notebooks it starts with the 180 most connected pages. Search
+covers every published note. Press **/** to search and **Escape** to close.
+The reading view includes a section outline, backlinks and a graph of
+the current note’s neighbors. Light and dark themes work offline.
 
 ### Connect Cloudflare
 

@@ -4,6 +4,14 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.22.1] - 2026-12-12
+
+### Changed
+
+- Grove Publish now opens with an introduction, a featured note and
+  an interactive map of public links. Note pages include a section
+  outline, estimated reading time and a local graph.
+
 ## [0.22.0] - 2026-12-12
 
 ### Added

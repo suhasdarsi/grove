@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"grove/core"
@@ -22,7 +23,16 @@ import (
 var publishHTML string
 
 //go:embed publish/site.css
-var publishCSS []byte
+var siteStyles string
+
+//go:embed publish/paper-mono-reading.woff2
+var readingFont []byte
+
+//go:embed publish/OFL.txt
+var readingLicense string
+
+// Inline the licensed font so file:// previews and offline exports work.
+var publishCSS = []byte("/* " + readingLicense + " */\n" + strings.Replace(siteStyles, "FONT_DATA", base64.StdEncoding.EncodeToString(readingFont), 1))
 
 //go:embed publish/site.js
 var publishJS []byte
@@ -30,9 +40,12 @@ var publishJS []byte
 var siteTemplate = template.Must(template.New("site").Parse(publishHTML))
 
 type siteNote struct {
-	Title string `json:"title"`
-	Path  string `json:"path"`
-	Text  string `json:"text"`
+	Minutes int      `json:"-"`
+	Summary string   `json:"-"`
+	Links   []string `json:"links,omitempty"`
+	Title   string   `json:"title"`
+	Path    string   `json:"path"`
+	Text    string   `json:"text"`
 }
 
 type siteSnapshot struct {
@@ -56,7 +69,7 @@ var regexpSlug = regexp.MustCompile("[^a-z0-9]+")
 
 // Only explicit selections enter the renderer. In particular, backlinks,
 // search and links never resolve through the graph's private index.
-func (a *app) buildSite(title string, selected map[string]bool) (*siteSnapshot, error) {
+func (a *app) buildSite(title, introduction string, selected map[string]bool) (*siteSnapshot, error) {
 	s := &siteSnapshot{files: map[string][]byte{"site.css": publishCSS, "site.js": publishJS}, published: map[string]string{}}
 	var pages []*pageState
 	links := map[string]string{}
@@ -105,14 +118,18 @@ func (a *app) buildSite(title string, selected map[string]bool) (*siteSnapshot, 
 				r.outline(b, 0)
 			}
 		}
+		n.Summary = r.summary
 		n.Text = strings.ToLower(n.Title + "\n" + r.text.String())
+		n.Minutes = max(1, (len(strings.Fields(r.text.String()))+219)/220)
 		bodies[i] = template.HTML(r.body.String()) // renderer escapes every user string
 		s.hidden += r.hidden
 		for path := range r.targets {
 			if path != n.Path {
-				back[path] = append(back[path], *n)
+				n.Links = append(n.Links, path)
+				back[path] = append(back[path], siteNote{Title: n.Title, Path: n.Path, Minutes: n.Minutes})
 			}
 		}
+		slices.Sort(n.Links)
 	}
 	index, _ := json.Marshal(s.notes)
 	if len(s.notes) == 0 {
@@ -121,17 +138,28 @@ func (a *app) buildSite(title string, selected map[string]bool) (*siteSnapshot, 
 	s.files["notes.js"] = append(append([]byte("const groveNotes = "), index...), ';')
 	for i := -1; i < len(s.notes); i++ {
 		data := struct {
-			Site, Title string
-			Notes, Back []siteNote
-			Body        template.HTML
+			Site, Title, Introduction string
+			Featured                  *siteNote
+			Minutes                   int
+			Notes, Back               []siteNote
+			Body                      template.HTML
 		}{Site: title}
 		path := "index.html"
 		if i < 0 {
 			data.Notes = s.notes
+			data.Introduction = strings.TrimSpace(introduction)
+			best := -1
+			for j, n := range s.notes {
+				if degree := len(n.Links) + len(back[n.Path]); degree > best {
+					best = degree
+					data.Featured = &s.notes[j]
+				}
+			}
 		} else {
 			n := s.notes[i]
 			path = n.Path
 			data.Title = n.Title
+			data.Minutes = n.Minutes
 			data.Body = bodies[i]
 			data.Back = back[path]
 		}
@@ -157,6 +185,7 @@ func privateBlock(b *core.Block) bool {
 
 type siteRenderer struct {
 	body, text strings.Builder
+	summary    string
 	links      map[string]string
 	targets    map[string]bool
 	hidden     int
@@ -201,7 +230,17 @@ func (r *siteRenderer) block(text string) {
 				para = para[2:]
 			}
 			r.body.WriteString("<" + tag + ">")
+			start := r.text.Len()
 			r.inline(para)
+			// Summarize only public prose, never a diagram or code fence.
+			if tag == "p" && r.summary == "" {
+				chars := []rune(strings.TrimSpace(r.text.String()[start:]))
+				if len(chars) > 140 {
+					r.summary = strings.TrimSpace(string(chars[:139])) + "…"
+				} else if len(chars) > 24 {
+					r.summary = string(chars)
+				}
+			}
 			r.body.WriteString("</" + tag + ">\n")
 			r.text.WriteByte('\n')
 		}
