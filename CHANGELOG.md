@@ -4,6 +4,14 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.25.1] - 2026-12-12
+
+### Changed
+
+- Sidebar entries now have larger labels, matching icon tiles and more space between rows.
+- Note properties show their field types beside the labels, with more room between fields.
+- Linked and unlinked references have larger headings and distinct icons.
+
 ## [0.25.0] - 2026-12-12
 
 ### Added

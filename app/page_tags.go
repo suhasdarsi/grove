@@ -96,7 +96,7 @@ func (a *app) headingFieldRow(c *ui.Context) ui.Element {
 
 func (a *app) headingFieldLabel(c *ui.Context, name, kind string, style textStyle) ui.Element {
 	th := a.th
-	label := ui.Row(c.Key("property label")).Width(146).MaxWidthPercent(36).Shrink(0).AlignItems(ui.Center).Gap(8).Tooltip(name + " · " + fieldTypeName(kind))
+	label := ui.Row(c.Key("property label")).Width(130).MaxWidthPercent(36).Shrink(0).AlignItems(ui.Center).Gap(8).Tooltip(name + " · " + fieldTypeName(kind))
 	label.Children(func() {
 		ui.Box(c).Label(name+" property type").Description(fieldTypeName(kind)).Size(20, 20).Shrink(0).Radius(5).Background(th.hover).Center().Children(func() { propertyIcon(c, kind, th.text2) })
 		style.on(ui.Text(c, name)).TextColor(th.text2).SingleLine().Grow(1).Shrink(1).MinWidth(0)
