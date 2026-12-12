@@ -176,7 +176,7 @@ func (a *app) settingsPage(c *ui.Context) {
 			ui.Column(c).Role(ui.RoleTabPanel).Label(a.settingsTab+" settings").Width(settingsColW).MaxWidthPercent(100).
 				AlignSelf(ui.Center).Padding(8, pick[float32](a.phone, 14, 24), 64, pick[float32](a.phone, 14, 24)).Gap(6).Children(func() {
 				ui.Row(c).AlignItems(ui.Center).Padding(0, 0, 12, 0).Children(func() {
-					tsH1.on(ui.Text(c, a.settingsTab)).Font(uiFace).TextColor(th.text).Grow(1)
+					sectionTitle().on(ui.Text(c, a.settingsTab)).Font(uiFace).TextColor(th.text).Grow(1)
 					if a.settingsTab == "Shortcuts" {
 						a.shortcutSearch(c)
 					}
@@ -211,7 +211,7 @@ func (a *app) settingsPage(c *ui.Context) {
 func (a *app) card(c *ui.Context, heading string, rows func(row func(key, label, detail string, control func()) ui.Element)) {
 	th := a.th
 	if heading != "" {
-		tsUI.w(600).on(ui.Text(c, heading)).TextColor(th.text).Padding(14, 2, 4, 2)
+		listText().w(600).on(ui.Text(c, heading)).TextColor(th.text).Padding(14, 2, 4, 2)
 	}
 	ui.Column(c.Key("card "+heading)).Background(th.raised).Radius(10).Border(0.5, th.border).Children(func() {
 		n := 0

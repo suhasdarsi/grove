@@ -61,7 +61,7 @@ func (a *app) supertagsView(c *ui.Context) {
 	th := a.th
 	ui.Column(c.Key("supertag directory")).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
 		Padding(16, a.gut, 0, a.gut).Gap(12).Children(func() {
-		tsTitle.on(ui.Text(c, "Tags")).TextColor(th.text)
+		sectionTitle().on(ui.Text(c, "Tags")).TextColor(th.text)
 		submit := a.directoryFilter(c)
 		query := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(a.supertagQuery), "#"))
 		query = strings.ToLower(query)
@@ -86,19 +86,19 @@ func (a *app) supertagsView(c *ui.Context) {
 		ui.List(c, &a.supertagList, len(names), func(i int) {
 			name := names[i]
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				open := ui.Row(c.Key("open")).Grow(1).MinWidth(0).Height(34).PaddingX(10).AlignItems(ui.Center).
+				open := ui.Row(c.Key("open")).Grow(1).MinWidth(0).Height(34).PaddingX(10).Gap(8).AlignItems(ui.Center).
 					Radius(6).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label(name)
 				if open.Hovered() {
 					open.Background(th.hover)
 				}
 				open.Children(func() { // the tag, its fields, and how many pages and blocks have it
-					tsUI.on(ui.RichText(c, supertagSpan("#"+name, th))).SingleLine().Shrink(0)
+					listText().on(ui.RichText(c, supertagSpan("#"+name, th))).SingleLine().Shrink(1).MinWidth(0).MaxWidthPercent(75).Tooltip(name)
 					var fields []string
 					for _, f := range a.supertagFields(name) {
 						fields = append(fields, f.name)
 					}
 					tsCaption.on(ui.Text(c.Key("fields"), strings.Join(fields, " · "))).TextColor(th.text3).
-						SingleLine().Grow(1).Shrink(1).MinWidth(0).Padding(0, 0, 0, 4)
+						SingleLine().Grow(1).Shrink(1).MinWidth(0).Tooltip(strings.Join(fields, " · "))
 					n := a.g.tagBlocks[strings.ToLower(name)] // the index's count: no walk per frame
 					tsCaption.on(ui.Text(c.Key("count"), strconv.Itoa(n))).TextColor(th.text2).Shrink(0).
 						Label(strconv.Itoa(n) + pick(n == 1, " has it", " have it"))

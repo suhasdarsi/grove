@@ -78,9 +78,9 @@ func (a *app) pageListView(c *ui.Context) {
 	title := pageListTitle(a.pageList)
 	ui.Column(c.Key("page list")).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
 		Padding(16, a.gut, 0, a.gut).Gap(12).Children(func() {
-		ui.Row(c.Key("title")).AlignItems(ui.End).Gap(10).Children(func() {
-			tsTitle.on(ui.Text(c, title)).TextColor(th.text)
-			tsCaption.on(ui.Text(c.Key("count"), plural(len(pages), "page"))).TextColor(th.text3).Padding(0, 0, 4, 0)
+		ui.Row(c.Key("title")).AlignItems(ui.Baseline).Gap(10).Children(func() {
+			sectionTitle().on(ui.Text(c, title)).TextColor(th.text)
+			tsCaption.on(ui.Text(c.Key("count"), plural(len(pages), "page"))).TextColor(th.text2)
 		})
 		if len(pages) == 0 {
 			tsUI.on(ui.Text(c, pick(a.pageList == pagesAll, "No pages yet", "Every page has a tag"))).TextColor(th.text2)
@@ -96,7 +96,7 @@ func (a *app) pageListView(c *ui.Context) {
 			}
 			r.Children(func() {
 				iconEl(c, "file-text", th.text2)
-				tsUI.on(ui.Text(c.Key("name"), p.name)).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
+				listText().on(ui.Text(c.Key("name"), p.name)).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
 				ui.Row(c.Key("tags")).Grow(1).Shrink(1).MinWidth(0).ClipX().Gap(4).Children(func() {
 					for _, tag := range a.pageTags(p) {
 						tsCaption.on(ui.RichText(c.Key(tag), supertagSpan("#"+tag, th))).SingleLine().Shrink(0)

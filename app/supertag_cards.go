@@ -50,30 +50,24 @@ const (
 	cardIndent   = 12  // a child's one small step in
 )
 
-// The card's type, in the system sans: the title a step above the body,
-// 600; the preview a step below it, regular, in text/secondary; the foot
-// smaller still, in text/tertiary.
+// Cards share the list scale, with a stronger title and quieter metadata.
 func cardTitleSt() textStyle {
-	st := tsBody
-	st.size = tsBody.size + 1
-	st.line = float32(int(st.size*1.4 + 0.5))
-	st.weight, st.face, st.track = 600, faceSans, 0
+	st := listText().w(600)
+	st.size += 2
+	st.line += 2
+	st.face = faceSans
 	return st
 }
 
 func cardTextSt() textStyle {
-	st := tsBody
-	st.size = tsBody.size - 2
-	st.line = float32(int(st.size*1.5 + 0.5))
-	st.weight, st.face, st.track = 400, faceSans, 0
+	st := listText()
+	st.face = faceSans
 	return st
 }
 
 func cardFootSt() textStyle {
 	st := tsUI
-	st.size = tsBody.size - 3
-	st.line = float32(int(st.size*1.4 + 0.5))
-	st.weight, st.face, st.track = 400, faceSans, 0
+	st.face = faceSans
 	return st
 }
 
@@ -941,10 +935,7 @@ func (a *app) cardsHeading(c *ui.Context, name string, shown, total int) {
 		count = itoa(shown) + " of " + count
 	}
 	ui.Row(c.Key("cards heading")).Gap(8).AlignItems(ui.Baseline).Shrink(1).MinWidth(0).Margin(0, 6, 0, 0).Label(name + ", " + count).Children(func() {
-		heading := tableText().w(600)
-		heading.size += 4
-		heading.line += 4
-		heading.on(ui.Text(c, name)).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
+		sectionTitle().on(ui.Text(c, name)).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
 		tsUI.on(ui.Text(c, "· "+count)).TextColor(th.text2).SingleLine().Shrink(0)
 	})
 }

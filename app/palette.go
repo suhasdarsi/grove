@@ -331,7 +331,7 @@ func (a *app) paletteView(c *ui.Context) {
 		panel.Children(func() {
 			ui.Row(c).Height(palInput).PaddingX(16).AlignItems(ui.Center).Shrink(0).Children(func() {
 				ui.TextInputBase(c.Key("query"), &pl.query).Bind(&pl.ref).Label("search").Grow(1).
-					Font(uiFace).FontSize(tsBody.size).LineHeight(tsBody.lh()).TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
+					Font(uiFace).FontSize(listText().size).LineHeight(listText().lh()).TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
 					Placeholder("Search pages and blocks").PlaceholderColor(th.text2).
 					OnTextKey(func(k ui.TextKey) bool {
 						pl.query = k.Text()
@@ -429,18 +429,18 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 			ui.RichText(c, atWeight([]ui.Span{
 				{Text: "Create page ", Color: th.text2},
 				{Text: it.name, Color: th.text, Weight: 500},
-			})...).FontSize(tsUI.size).LineHeight(tsUI.lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			})...).FontSize(listText().size).LineHeight(listText().lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 		case palBlock: // as the outline draws it: the task box, chips, colors
-			lh := tsUI.line
+			lh := listText().line
 			if m := marker(it.name); m != "" {
 				ui.Box(c.Key("task")).Size(taskBox, lh).Shrink(0).Label(m).
 					Draw(func(p *ui.Painter, rc ui.Rect) { drawTaskBox(p, rc, lh, m, th) })
 			}
 			runs := restRuns(it.name, th, a.g.resolve, a.g.supertagName)
-			ui.RichText(c, atWeight(matchRuns(runs, it.match, th))...).FontSize(tsUI.size).LineHeight(tsUI.lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			ui.RichText(c, atWeight(matchRuns(runs, it.match, th))...).FontSize(listText().size).LineHeight(listText().lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 			tsCaption.on(ui.Text(c, it.p.name)).TextColor(th.text2).SingleLine().MaxWidth(pick[float32](a.phone, 80, 160)).Shrink(0)
 		default:
-			ui.RichText(c, atWeight(matchSpans(it.name, it.match, th))...).FontSize(tsUI.size).LineHeight(tsUI.lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			ui.RichText(c, atWeight(matchSpans(it.name, it.match, th))...).FontSize(listText().size).LineHeight(listText().lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 			if it.kind == palCommand {
 				tsCaption.on(ui.Text(c, a.binding(it.cmd).label())).TextColor(th.text2).SingleLine().Shrink(0)
 			}

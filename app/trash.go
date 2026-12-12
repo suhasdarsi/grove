@@ -162,9 +162,9 @@ func (a *app) trashView(c *ui.Context) {
 	ask := a.trashAsk
 	ui.Column(c.Key("trash")).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
 		Padding(16, a.gut, 0, a.gut).Gap(12).Children(func() {
-		ui.Row(c.Key("title")).AlignItems(ui.End).Gap(10).Children(func() {
-			tsTitle.on(ui.Text(c, "Trash")).TextColor(th.text)
-			tsCaption.on(ui.Text(c.Key("count"), plural(len(list), "page"))).TextColor(th.text3).Padding(0, 0, 4, 0).Grow(1)
+		ui.Row(c.Key("title")).AlignItems(ui.Baseline).Gap(10).Children(func() {
+			sectionTitle().on(ui.Text(c, "Trash")).TextColor(th.text)
+			tsCaption.on(ui.Text(c.Key("count"), plural(len(list), "page"))).TextColor(th.text2).Grow(1)
 			if len(list) > 0 && a.button(c, "empty trash", "Empty Trash…", false).Label("Empty Trash").Clicked() {
 				a.trashAsk = &trashAsk{kind: askEmpty, count: len(list), items: slices.Clone(list)}
 				c.Invalidate()
@@ -174,7 +174,7 @@ func (a *app) trashView(c *ui.Context) {
 			a.trashAskBar(c, ask)
 		}
 		if len(list) == 0 {
-			tsUI.on(ui.Text(c.Key("empty"), "Trash is empty. A deleted page waits here until it is restored or deleted for good.")).TextColor(th.text2)
+			listText().on(ui.Text(c.Key("empty"), "Trash is empty. A deleted page waits here until it is restored or deleted for good.")).TextColor(th.text2)
 			return
 		}
 		tsCaption.on(ui.Text(c.Key("hint"), "Newest first. ↑↓ to choose, Enter to restore, Delete to delete for good.")).TextColor(th.text3)
@@ -194,7 +194,7 @@ func (a *app) trashView(c *ui.Context) {
 			restore, purge := false, false
 			row.Children(func() {
 				iconEl(c, pick(strings.HasPrefix(r.From, "journals/"), "calendar", "file-text"), th.text2)
-				tsUI.on(ui.Text(c.Key("name"), r.Page)).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
+				listText().on(ui.Text(c.Key("name"), r.Page)).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
 				tsCaption.on(ui.Text(c.Key("where"), trashFolder(r))).TextColor(th.text3).
 					SingleLine().Grow(1).Shrink(1).MinWidth(0).Label(trashFolder(r))
 				when := a.trashWhen(r)

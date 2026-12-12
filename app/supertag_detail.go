@@ -121,7 +121,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	for i, f := range fields {
 		widths[i] = fieldWidth
 		if a.fieldDefOf(name, f.name).TypeOf() == core.TypeDate {
-			widths[i] = max(fieldWidth, a.dateColumnW(tableText()))
+			widths[i] = max(fieldWidth, a.dateColumnW(listText()))
 		}
 		fieldsW += widths[i]
 	}
@@ -299,7 +299,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			r.Children(func() {
 				ui.Row(c).Width(blockWidth).Grow(blockGrow).Shrink(0).AlignItems(ui.Center).Gap(4).Children(func() {
 					if entry.b.Pre { // a tagged page: its title, a link to it
-						t := tableText().on(ui.Text(c.Key("source"), entry.p.name)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
+						t := listText().on(ui.Text(c.Key("source"), entry.p.name)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
 							TextColor(th.link).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Tooltip(entry.p.name)
 						a.sourceLink(c, t, entry.p, nil)
 						return
@@ -308,7 +308,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 						a.checkbox(c, row{p: entry.p, b: entry.b, projected: true}, m, 22)
 					}
 					runs := queryRuns(firstLine(entry.b.Content), name, th, a.g.resolve, a.g.supertagName)
-					title := tableText().on(ui.RichText(c.Key("source"), spansOf(runs)...)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
+					title := listText().on(ui.RichText(c.Key("source"), spansOf(runs)...)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
 						Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Tooltip("Open original block")
 					a.sourceLink(c, title, entry.p, entry.b)
 				})

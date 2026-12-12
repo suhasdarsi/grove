@@ -60,6 +60,8 @@ func (r row) font() (size, lh float32) {
 	case r.title: // DESIGN.md section 0: the zoomed block's title is h1
 		st = tsH1
 	case r.ref:
+		st.size = max(12, st.size-1)
+		// Keep the body baseline so bullets and checkboxes stay aligned.
 	case lv > 0:
 		st = headingStyle(lv)
 	}

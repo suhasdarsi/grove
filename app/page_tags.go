@@ -83,7 +83,7 @@ func (a *app) pageProps(c *ui.Context) {
 			})
 		}
 		if strings.TrimSpace(text) != "" && !a.mermaidPageText(c, text) {
-			tsUI.on(ui.Text(c.Key("page text"), text)).TextColor(th.text2).Padding(4, 0, 0, 0)
+			tsBody.on(ui.Text(c.Key("page text"), text)).TextColor(th.text).Padding(4, 0, 0, 0)
 		}
 	})
 }
@@ -132,7 +132,7 @@ func (a *app) headingFieldValue(c *ui.Context, cell supertagCell, value string) 
 		a.unfitMark(c, def, value)
 		if address {
 			a.openValueButton(c, def, value) // beside the address; the space after it still edits
-			if rest := ui.Box(c.Key("rest")).Grow(1).Height(style.lh()).Cursor(ui.CursorText); rest.Clicked() {
+			if rest := ui.Box(c.Key("rest")).Grow(1).Height(style.line).Cursor(ui.CursorText); rest.Clicked() {
 				clicked = true
 			}
 		} else {

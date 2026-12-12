@@ -224,6 +224,22 @@ var (
 	tsCaption = classicType.caption
 )
 
+// List values and search results sit one step above interface labels.
+// Recompute after size changes, independent of document zoom.
+func listText() textStyle {
+	st := tsUI
+	st.size++
+	st.line += 2
+	return st
+}
+
+func sectionTitle() textStyle {
+	st := listText().w(600)
+	st.size += 4
+	st.line += 4
+	return st
+}
+
 // typeScale is Classic's every style, for the test.
 var typeScale = []textStyle{tsTitle, tsH1, tsH2, tsH3, tsBody, tsMono, tsUI, tsCaption}
 
@@ -262,6 +278,7 @@ func applyType(t typeSet, s settings) {
 		t.caption.size, t.caption.line = u.size, u.line
 	}
 	tsTitle, tsH1, tsH2, tsH3, tsBody, tsMono, tsUI, tsCaption = t.title, t.h1, t.h2, t.h3, t.body, t.mono, t.ui, t.caption
+	tsCrumbHere = tsUI.w(500)
 }
 
 // Heading blocks stand apart from the rows around them (DESIGN.md 0.12):

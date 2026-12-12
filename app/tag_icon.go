@@ -446,7 +446,7 @@ func (a *app) iconPickerView(c *ui.Context) {
 			ui.Row(c).Height(palInput).PaddingX(16).Gap(10).AlignItems(ui.Center).Shrink(0).Children(func() {
 				iconEl(c, "search", th.text2)
 				ui.TextInputBase(c.Key("icon query"), &pk.query).Bind(&pk.ref).Label("Search icons").Grow(1).
-					Font(uiFace).FontSize(tsBody.size).LineHeight(tsBody.lh()).TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
+					Font(uiFace).FontSize(listText().size).LineHeight(listText().lh()).TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
 					Placeholder("Search icons").PlaceholderColor(th.text2).
 					OnTextKey(func(k ui.TextKey) bool {
 						pk.query = k.Text()

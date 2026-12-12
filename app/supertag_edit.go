@@ -28,18 +28,9 @@ type supertagCell struct {
 	name   bool   // the field's name in tag p's definition
 }
 
-// Keep table content one step above the surrounding controls, including
-// while editing. Note zoom should not resize fixed-height table rows.
-func tableText() textStyle {
-	st := tsUI
-	st.size++
-	st.line += 2
-	return st
-}
-
 func (cell supertagCell) textStyle() textStyle {
-	if cell.table {
-		return tableText()
+	if cell.table || (cell.b != nil && cell.b.Pre && !cell.def && !cell.addTag) {
+		return listText()
 	}
 	if cell.in != nil && cell.b != nil && cell.b == cell.in.zoom && !cell.def {
 		return tsBody

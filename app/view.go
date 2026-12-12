@@ -882,6 +882,8 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 	weight := tsBody.weight
 	if b == a.zoom {
 		weight = pick(len(core.BlockTags(b)) > 0, tsTitle.weight, tsH1.weight)
+	} else if lv, _, _ := headingAt(b.Content); lv > 0 {
+		weight = headingStyle(lv).weight
 	}
 	s := a.sheet // its keys act on the sheet it is in
 	in := ui.TextAreaBase(c.Key("edit"), &a.text).Bind(a.ref(b)).Label("block").
