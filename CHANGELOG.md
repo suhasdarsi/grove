@@ -4,13 +4,20 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.23.1] - 2026-12-12
+
+### Changed
+
+- The gallery now offers three light and three dark palettes with new
+  names. Grove keeps your selected colors if they’re still available.
+  Other selections return to the built-in colors for that mode.
+
 ## [0.23.0] - 2026-12-12
 
 ### Added
 
-- Settings → Themes offers 38 color palettes inspired by Bear for Mac.
-  Select light and dark palettes independently or keep the built-in
-  theme’s colors. Switching colors preserves font and layout choices.
+- Settings → Themes lets you choose colors separately for light and
+  dark mode while keeping your fonts and layout.
 
 ## [0.22.2] - 2026-12-12
 

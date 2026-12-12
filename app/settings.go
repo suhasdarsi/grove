@@ -78,6 +78,8 @@ func loadSettings(path string) (settings, error) {
 	if err != nil {
 		return settings{}, err
 	}
+	s.LightPalette = savedPaletteID(s.LightPalette)
+	s.DarkPalette = savedPaletteID(s.DarkPalette)
 	return s, nil
 }
 

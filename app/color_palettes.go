@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"hash/crc32"
 	"math"
 
 	"github.com/egoist/mygo/ui"
@@ -9,59 +11,21 @@ import (
 // Palette colors are independent of the built-in theme's typography and
 // layout. Each appearance can either follow that theme or override its colors.
 type colorPalette struct {
+	id     string
 	name   string
 	colors *theme
 }
 
-// Visual adaptations of the light and dark samples in Bear's Mac theme
-// gallery. The four inputs are paper, body, title and link. Grove derives
-// the rest of its interface colors and adjusts contrast on its own surfaces.
+// Grove derives the interface colors from paper, body, title and link,
+// with contrast adjustments for each surface. Each ID is fixed, so
+// renaming or reordering palettes does not change saved selections.
 var colorPalettes = []colorPalette{
-	lightPalette("Red Graphite", "FFFFFF", "444444", "424242", "DB444B"),
-	darkPalette("Dark Graphite", "1E1F21", "E1E1E1", "D2DEE9", "50A8EB"),
-	lightPalette("High Contrast", "FAFAFA", "202020", "171717", "246DB5"),
-	darkPalette("Charcoal", "2E3235", "B9B9BB", "C3C3C4", "96B2BE"),
-	lightPalette("Solarized Light", "FDF6E3", "303C43", "405056", "9A610C"),
-	darkPalette("Solarized Dark", "0B3540", "A3AFB2", "ABB7B9", "2AA198"),
-	darkPalette("Panic Mode", "101C2A", "F7F7F4", "FFB939", "64D1E9"),
-	darkPalette("Gotham", "10151C", "79ADBD", "36BA98", "E8805C"),
-	darkPalette("Dracula", "353846", "F8F8F2", "50FA7B", "F4B9F2"),
-	darkPalette("Toothpaste", "222D33", "DCE5E8", "85CFDB", "E8F498"),
-	darkPalette("Cobalt", "142738", "DEF1F2", "DAC747", "3EC6A1"),
-	lightPalette("Duotone Light", "FAF8F5", "4C340A", "635746", "2044A3"),
-	lightPalette("Duotone Snow", "FDFDFD", "465369", "45699C", "A34342"),
-	lightPalette("Duotone Heat", "FCFAF9", "61575F", "894DA4", "B342A1"),
-	darkPalette("Dieci", "000000", "D5D5D5", "FFCF29", "E79B21"),
-	lightPalette("Ayu", "FAFAFA", "68657E", "6C6A82", "E4610C"),
-	darkPalette("Ayu Mirage", "1F2330", "DDDAD3", "A7B1BE", "FFD173"),
-	lightPalette("Gandalf", "EFEFEF", "485461", "3C506D", "7B3748"),
-	lightPalette("Olive Dunk", "FBFAF0", "423E37", "2F6656", "297D6B"),
-	lightPalette("D.Boring", "FBFBFD", "101010", "000000", "59748D"),
-	lightPalette("Nord Light", "FFFFFF", "434C5E", "BF616A", "BD644B"),
-	darkPalette("Nord", "2E3440", "ECEFF4", "D8DEE9", "B7C9A5"),
-	lightPalette("Notes", "FFFFFF", "464646", "424242", "F7B630"),
-	darkPalette("Dark Notes", "202020", "E2E2E2", "DEDEDE", "FABD33"),
-	darkPalette("Lighthaus", "19181F", "FFFADE", "FFF38C", "CD9ECD"),
-	darkPalette("Rosé Pine", "232136", "E0DEF4", "C4A7E7", "F6C177"),
-	lightPalette("Rosé Pine Dawn", "FAF4ED", "575279", "286983", "B4637A"),
-	darkPalette("Tokyo Night", "24283B", "A9B1D6", "7AA2F7", "B19CF0"),
-	lightPalette("Tokyo Night Light", "EAEAF0", "343B58", "00627A", "995515"),
-	darkPalette("Academia", "5A4242", "D8C6BC", "DEC5C4", "DD8037"),
-	darkPalette("Atom", "282C34", "DADCDF", "E0E0E1", "79AEE5"),
-	lightPalette("Gruvbox", "F9F5D7", "3C3836", "79751F", "427B58"),
-	lightPalette("Catppuccin Latte", "EFF1F5", "4C4F69", "179299", "8839EF"),
-	darkPalette("Catppuccin Macchiato", "24273A", "CAD3F5", "8BD5CA", "C6A0F6"),
-	darkPalette("Shibuya Jazz", "000000", "D6D6D6", "55ABAA", "D9939D"),
-	darkPalette("Shibuya Lo-fi", "000000", "D6D6D6", "AB9AE2", "FFAD17"),
-	darkPalette("Everforest Dark", "1E2326", "D3C6AA", "DDBB85", "E77D7D"),
-	lightPalette("Everforest Light", "FFFBEF", "51585D", "4F585E", "8DA232"),
-}
-
-func lightPalette(name, paper, text, title, link string) colorPalette {
-	return newColorPalette(name, false, paper, text, title, link)
-}
-func darkPalette(name, paper, text, title, link string) colorPalette {
-	return newColorPalette(name, true, paper, text, title, link)
+	newColorPalette("p-7d212e8f", "Orchard Bloom", false, "FFFFFF", "444444", "424242", "DB444B"),
+	newColorPalette("p-88da32af", "Laurel Walk", false, "FBFAF0", "423E37", "2F6656", "297D6B"),
+	newColorPalette("p-8595ef42", "Lilac Dew", false, "EFF1F5", "4C4F69", "179299", "8839EF"),
+	newColorPalette("p-61c53b6e", "Quiet Inlet", true, "1E1F21", "E1E1E1", "D2DEE9", "50A8EB"),
+	newColorPalette("p-319cd34a", "Tidal Pool", true, "0B3540", "A3AFB2", "ABB7B9", "2AA198"),
+	newColorPalette("p-824e3bc1", "Iris Lake", true, "24283B", "A9B1D6", "7AA2F7", "B19CF0"),
 }
 
 func luminance(c ui.Color) float64 {
@@ -75,7 +39,7 @@ func luminance(c ui.Color) float64 {
 	return .2126*linear(c.R) + .7152*linear(c.G) + .0722*linear(c.B)
 }
 
-func newColorPalette(name string, dark bool, paper, text, title, link string) colorPalette {
+func newColorPalette(id, name string, dark bool, paper, text, title, link string) colorPalette {
 	th := *pick(dark, darkTheme, lightTheme)
 	black, white := ui.Hex("#000"), ui.Hex("#FFF")
 	ink := pick(dark, white, black)
@@ -131,17 +95,37 @@ func newColorPalette(name string, dark bool, paper, text, title, link string) co
 	for i, col := range th.tagHues {
 		th.tagHues[i] = onBackground(col, 4.5, func(c ui.Color) ui.Color { return th.tagFill(c).Over(surface) })
 	}
-	return colorPalette{name, &th}
+	return colorPalette{id: id, name: name, colors: &th}
 }
 
 func (s settings) palette(dark bool) colorPalette {
-	name := pick(dark, s.DarkPalette, s.LightPalette)
-	if name != "" {
+	id := pick(dark, s.DarkPalette, s.LightPalette)
+	if id != "" {
 		for _, p := range colorPalettes {
-			if p.name == name && p.colors.dark == dark {
+			if p.id == id && p.colors.dark == dark {
 				return p
 			}
 		}
 	}
-	return colorPalette{"", themeFor(dark)}
+	return colorPalette{colors: themeFor(dark)}
+}
+
+// The local 0.23.0 preview saved display names. Its CRC-32 values seed
+// the permanent IDs so the app need not ship a second list of names.
+func savedPaletteID(value string) string {
+	if value == "" {
+		return ""
+	}
+	for _, p := range colorPalettes {
+		if p.id == value {
+			return value
+		}
+	}
+	previous := fmt.Sprintf("p-%08x", crc32.ChecksumIEEE([]byte(value)))
+	for _, p := range colorPalettes {
+		if p.id == previous {
+			return previous
+		}
+	}
+	return "" // A removed palette follows the built-in theme.
 }

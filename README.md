@@ -179,7 +179,7 @@ Supertags are how Grove classifies: a tag that carries fields.
   The tag's other fields line up in columns you can edit. The results
   update as you edit.
 - The sidebar lists every tag, by name, with how many pages and blocks
-  have it, as Bear does. Click one for a table of them, or switch to
+  have it. Click one for a table of them, or switch to
   **Cards**; right-click for its actions.
 - A tag can have an icon: click the icon by its name, or right-click it
   in the sidebar and choose **Change icon…**. The picker searches the
@@ -236,11 +236,10 @@ Open Settings (⌘,) to customize Grove.
 - **Appearance** sets the colors, type and spacing with Classic (the
   default), Moon haze, Ink or Reading. Choose System to switch between
   light and dark with your device, or keep one mode active.
-- **Themes** offers 38 optional color palettes inspired by Bear for Mac.
-  Select Light and choose Red Graphite, then select Dark and choose Dark
-  Graphite to pair them. Each mode remembers its choice. The first
-  card restores that mode’s built-in colors. Your fonts and spacing
-  stay the same.
+- **Themes** offers three light palettes (Orchard Bloom, Laurel Walk,
+  Lilac Dew) and three dark palettes (Quiet Inlet, Tidal Pool, Iris Lake).
+  The first card restores the built-in colors for that mode. Your fonts
+  and spacing stay the same.
 - Interface size and family, the notes' family and text size (presets or
   any size), the page title's size, the code family, and animation on or
   off. Paper Mono, the bundled typeface, keeps its weight and options:

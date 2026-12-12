@@ -76,7 +76,7 @@ func (a *app) themesPage(c *ui.Context) {
 	}
 	tsUI.on(ui.Text(c, hint)).TextColor(th.text2).Padding(7, 0, 9, 0)
 
-	choices := []colorPalette{{"", themeFor(dark)}}
+	choices := []colorPalette{{colors: themeFor(dark)}}
 	for _, p := range colorPalettes {
 		if p.colors.dark == dark {
 			choices = append(choices, p)
@@ -97,11 +97,11 @@ func (a *app) themesPage(c *ui.Context) {
 						continue
 					}
 					p := choices[j]
-					if a.paletteTile(c, p, selected.name == p.name) && selected.name != p.name {
+					if a.paletteTile(c, p, selected.id == p.id) && selected.id != p.id {
 						if dark {
-							a.prefs.DarkPalette = p.name
+							a.prefs.DarkPalette = p.id
 						} else {
-							a.prefs.LightPalette = p.name
+							a.prefs.LightPalette = p.id
 						}
 						a.version++
 						a.saveSettings()

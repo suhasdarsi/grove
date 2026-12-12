@@ -8,12 +8,23 @@ import (
 )
 
 func TestGalleryColors(t *testing.T) {
+	if len(colorPalettes) != 6 {
+		t.Fatalf("expected six palettes, got %d", len(colorPalettes))
+	}
+	if savedPaletteID("retired palette") != "" {
+		t.Fatal("removed palette should use the default")
+	}
 	names := map[string]bool{}
+	ids := map[string]bool{}
 	for _, p := range colorPalettes {
 		if p.name == "" || names[p.name] {
 			t.Errorf("invalid or repeated palette %q", p.name)
 		}
 		names[p.name] = true
+		if p.id == "" || ids[p.id] || savedPaletteID(p.id) != p.id {
+			t.Errorf("invalid or repeated palette ID %q", p.id)
+		}
+		ids[p.id] = true
 		th := p.colors
 		contrast := func(fg, bg ui.Color, minRatio float64) {
 			t.Helper()
@@ -43,17 +54,17 @@ func TestPalettePairFollowsAppearance(t *testing.T) {
 	h.a.openSettingsAt("Appearance")
 	h.tt.Frame()
 	h.click("Light palette")
-	h.click("Red Graphite")
+	h.click("Orchard Bloom")
 	h.tt.Frame()
 	light := h.a.th
 	if light.surface != ui.Hex("#FFFFFF") || textFace != serifFaces {
 		t.Fatal("palette failed to preserve Reading layout")
 	}
 	h.click("Dark palette")
-	h.click("Dark Graphite")
+	h.click("Quiet Inlet")
 	h.tt.Frame()
 	s := readSettings(h.a.settingsFile)
-	if s.LightPalette != "Red Graphite" || s.DarkPalette != "Dark Graphite" || s.Theme != "" || s.Look != "reading" || h.a.th != light {
+	if s.palette(false).name != "Orchard Bloom" || s.palette(true).name != "Quiet Inlet" || s.Theme != "" || s.Look != "reading" || h.a.th != light {
 		t.Fatalf("palette pair in system mode: %+v", s)
 	}
 	h.tt.SetDark(true)
@@ -66,7 +77,7 @@ func TestPalettePairFollowsAppearance(t *testing.T) {
 	if h.a.th != readDark || h.a.prefs.LightPalette != s.LightPalette || readSettings(h.a.settingsFile).DarkPalette != "" {
 		t.Fatal("reset must be per appearance")
 	}
-	h.a.prefs.DarkPalette = "Red Graphite"
+	h.a.prefs.DarkPalette = s.LightPalette
 	h.tt.Frame()
 	if h.a.th != readDark {
 		t.Fatal("invalid palette for dark mode")
@@ -80,10 +91,10 @@ func TestPhonePaletteSelection(t *testing.T) {
 	h.a.openSettingsAt("Themes")
 	h.tt.Frame()
 	h.click("Dark palette")
-	h.scrollTo("Catppuccin Macchiato")
-	h.click("Catppuccin Macchiato")
+	h.scrollTo("Iris Lake")
+	h.click("Iris Lake")
 	h.tt.Frame()
-	if h.a.prefs.DarkPalette != "Catppuccin Macchiato" || h.a.th.dark {
+	if h.a.prefs.palette(true).name != "Iris Lake" || h.a.th.dark {
 		t.Fatal("choosing a dark palette should leave light mode active")
 	}
 }
