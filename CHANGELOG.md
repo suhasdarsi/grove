@@ -4,6 +4,14 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.23.8] - 2026-12-12
+
+### Changed
+
+- The main and Settings sidebars now use 28-point rows on desktop, with
+  tighter icon spacing and smaller gaps between sections. Touch targets
+  remain at least 44 points tall on iOS.
+
 ## [0.23.7] - 2026-12-12
 
 ### Changed
