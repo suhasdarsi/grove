@@ -50,8 +50,8 @@ func (v *tableView) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// defaultTagView is a tag's view until it is changed: cards.
-var defaultTagView = tableView{Cards: true}
+// defaultTagView is a tag's view until it is changed: table.
+var defaultTagView tableView
 
 // The table's own columns, Title and Page, sortable as text: named so no
 // field is (a field's name holds no colon), whatever fields are called.

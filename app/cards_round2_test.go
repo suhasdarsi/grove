@@ -39,7 +39,7 @@ func TestGroupedListAndCardsKeepThePlace(t *testing.T) {
 	}
 	h := topicHarness(t, map[string]string{"pages/Notes.md": sb.String()}, 1100)
 	h.a.setTagView("topic", tableView{Sort: columnTitle, Group: "Owner"})
-	h.click("List view")
+	h.click("Table view")
 	h.tt.Frame()
 	arr := func() *arrangement {
 		return h.a.arrangement("topic", h.a.g.taggedBlocks("topic"), h.a.tagView("topic"))
@@ -57,7 +57,7 @@ func TestGroupedListAndCardsKeepThePlace(t *testing.T) {
 			t.Fatalf("from list line %d: result %d not in view; %s", line, want, where)
 		}
 		shown := h.a.firstResultShown(arr(), true)
-		h.click("List view")
+		h.click("Table view")
 		h.tt.Frame()
 		h.tt.Frame()
 		if got := h.a.firstResultShown(arr(), false); got != shown {
@@ -126,7 +126,7 @@ func TestTagToolbarWithALongFieldName(t *testing.T) {
 	if !ok {
 		t.Fatal("no definition pane")
 	}
-	for _, name := range []string{"Sort by", "Group by", "List view", "Cards view", "Supertag options"} {
+	for _, name := range []string{"Sort by", "Group by", "Table view", "Cards view", "Supertag options"} {
 		n, ok := h.tt.Access(name)
 		if !ok {
 			t.Fatalf("no %q", name)

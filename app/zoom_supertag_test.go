@@ -19,7 +19,6 @@ const (
 
 func organizationFixture(t *testing.T, journal string) *harness {
 	t.Helper()
-	listByDefault(t)
 	return open(t, auvikJournal, map[string]string{
 		auvikJournal:            journal,
 		"pages/Organization.md": organizationTag,

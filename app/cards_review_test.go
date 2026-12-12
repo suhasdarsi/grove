@@ -124,7 +124,7 @@ func TestTagToolbarStaysOutOfThePane(t *testing.T) {
 	if !ok {
 		t.Fatal("no definition pane")
 	}
-	for _, name := range []string{"Sort by", "Group by", "List view", "Cards view", "Supertag options"} {
+	for _, name := range []string{"Sort by", "Group by", "Table view", "Cards view", "Supertag options"} {
 		n, ok := h.tt.Access(name)
 		if !ok {
 			t.Fatalf("no %q", name)
@@ -141,7 +141,7 @@ func TestListAndCardsKeepThePlace(t *testing.T) {
 		fmt.Fprintf(&sb, "- Item %03d #topic\n", i)
 	}
 	h := topicHarness(t, map[string]string{"pages/Notes.md": sb.String()}, 1300)
-	h.click("List view")
+	h.click("Table view")
 	h.tt.Frame()
 	h.a.setTagView("topic", tableView{Sort: columnTitle})
 	h.tt.Frame()
@@ -160,7 +160,7 @@ func TestListAndCardsKeepThePlace(t *testing.T) {
 	h.tt.Frame()
 	h.tt.Frame()
 	shown := h.a.firstResultShown(h.a.cardsOf, true)
-	h.click("List view")
+	h.click("Table view")
 	h.tt.Frame()
 	h.tt.Frame()
 	if got := h.a.firstResultShown(h.a.cardsOf, false); got != shown {

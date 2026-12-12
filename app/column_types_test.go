@@ -12,7 +12,6 @@ import (
 )
 
 func blogColumns(t *testing.T) *harness {
-	listByDefault(t)
 	h := open(t, "pages/Blogs.md", map[string]string{
 		"pages/Blogs.md":                   "- Supertag fields\n  supertag-template:: true\n\t- Status:\n\t- Published:\n\t- Topic:\n\t- Stage:\n\t- URL:\n\t- Description:\n",
 		"pages/After the rain.md":          "#Blogs\nStatus: Published\nPublished: 2026-08-14\nTopic: Travel\nStage: budding\nURL: https://rain.example/essay\nDescription: A walk by the river\n\n- body\n",
@@ -63,7 +62,6 @@ func TestTableChangePropertyType(t *testing.T) {
 }
 
 func TestTableTypeFollowsSelectedTag(t *testing.T) {
-	listByDefault(t)
 	h := links(t, "- Plan #Work #Team\n\t- Priority: Open\n", map[string]string{
 		"pages/Team.md": "- Supertag fields\n  supertag-template:: true\n\t- Priority:\n",
 		"pages/Work.md": "- Supertag fields\n  supertag-template:: true\n\t- Priority:\n\t\t- type: number\n"})
@@ -94,7 +92,6 @@ func TestFoldLinkedReferencesKeepsEdits(t *testing.T) {
 }
 
 func TestSelectConversionExplainsIncompatibleValues(t *testing.T) {
-	listByDefault(t)
 	h := open(t, "pages/Blog.md", map[string]string{"pages/Blog.md": "- Supertag fields\n  supertag-template:: true\n\t- Topic:\n", "pages/Note.md": "#Blog\nTopic: Art, Music\n\n- body\n"})
 	h.tt.Frame()
 	h.openTagTable("Blog")
@@ -113,13 +110,13 @@ func TestPropertyAcrossTableCardsAndDisk(t *testing.T) {
 	before := h.fileOf("pages/After the rain.md")
 	h.click("Cards view")
 	h.tt.Frame()
-	h.click("List view")
+	h.click("Table view")
 	h.chooseProperty("Status", "Single select")
 	h.chooseProperty("Published", "Date")
 	h.click("Cards view")
 	h.tt.Frame()
 	h.shown("Status: Published", "Published: "+shownDay("2026-08-14"))
-	h.click("List view")
+	h.click("Table view")
 	h.tt.Frame()
 	h.shown("Published", shownDay("2026-08-14"))
 	h.flushAll()

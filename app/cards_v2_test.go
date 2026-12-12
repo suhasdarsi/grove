@@ -82,6 +82,8 @@ func ownerHarness(t *testing.T, w int, look string, dark, proportional bool) *ha
 	h.tt.SetDark(dark)
 	h.tt.Frame()
 	h.openTagTable("Blog Post")
+	h.click("Cards view")
+	h.tt.Frame()
 	h.tt.Frame()
 	h.tt.Frame()
 	return h
@@ -159,6 +161,8 @@ func footCard(t *testing.T, w int, ticked bool) *harness {
 	h.tt.SetSize(w, 900)
 	h.tt.Frame()
 	h.openTagTable("Blog Post")
+	h.click("Cards view")
+	h.tt.Frame()
 	h.tt.Frame()
 	h.tt.Frame()
 	return h

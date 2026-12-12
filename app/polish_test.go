@@ -27,7 +27,6 @@ func TestDatesShowInOneFormat(t *testing.T) {
 
 // Grouping ties "Draft" and "draft" into one group.
 func TestGroupingIgnoresCase(t *testing.T) {
-	listByDefault(t)
 	h := typedGraph(t) // Alpha: Draft, Gamma: draft
 	h.openTagTable("Blog Post")
 	h.click("Group by")
@@ -39,7 +38,6 @@ func TestGroupingIgnoresCase(t *testing.T) {
 
 // A status in a table cell is the same pill as on a card: Draft amber.
 func TestTableStatusesArePills(t *testing.T) {
-	listByDefault(t)
 	h := typedGraph(t)
 	h.openTagTable("Blog Post")
 	r, ok := h.tt.Find("Draft")

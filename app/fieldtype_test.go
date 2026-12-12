@@ -48,7 +48,6 @@ func (h *harness) flushAll() {
 }
 
 func TestChoiceFieldOffersItsOptionsKeyboardFirst(t *testing.T) {
-	listByDefault(t) // a test of the list
 	h := typedGraph(t)
 	h.openTagTable("Blog Post")
 	beta := h.fileOf("pages/Beta.md")
@@ -98,7 +97,6 @@ func TestChoiceFieldOffersItsOptionsKeyboardFirst(t *testing.T) {
 }
 
 func TestCheckboxNumberAndDateFields(t *testing.T) {
-	listByDefault(t) // a test of the list
 	h := typedGraph(t)
 	h.openTagTable("Blog Post")
 

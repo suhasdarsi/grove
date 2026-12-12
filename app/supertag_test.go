@@ -64,7 +64,6 @@ func TestConfigureSupertagFromPageMenu(t *testing.T) {
 }
 
 func TestSupertagDirectoryOpensResultsAndDefinitions(t *testing.T) {
-	listByDefault(t) // a test of the list
 	h := open(t, "journals/2026_12_01.md", map[string]string{
 		"journals/2026_12_01.md": "- Ship the release #launch\n",
 		"pages/Project.md":       "- Supertag fields\n  supertag-template:: true\n  - Owner: Alex\n",
@@ -129,7 +128,6 @@ func TestSupertagDirectoryOpensResultsAndDefinitions(t *testing.T) {
 }
 
 func TestSupertagDetailShowsEachTaggedBlockAndItsOwnFieldValues(t *testing.T) {
-	listByDefault(t) // a test of the list
 	h := open(t, "journals/2026_12_01.md", map[string]string{
 		"journals/2026_12_01.md": "- TODO Ship the launch #Project\n  - Owner: Morgan\n  - Confirm the date #project\n- See [[Project]]\n",
 		"pages/Project.md":       "- Supertag fields\n  supertag-template:: true\n  - Owner: Default\n  - Sample #project\n",
@@ -212,7 +210,6 @@ func TestSupertagChipDirectoryAndPageLinkKeepTheirOwnDestinations(t *testing.T) 
 }
 
 func TestSupertagWorkflowEditsFieldsAndCreatesTodayBlock(t *testing.T) {
-	listByDefault(t) // a test of the list
 	const journal = "- TODO Alpha #Project\n  - Owner: Morgan\n  collapsed:: true\n- Control [[Project]]\n"
 	const release = "- Beta #[[project]]\n  - Owner: Sam\n"
 	h := open(t, "journals/2026_12_01.md", map[string]string{
@@ -298,7 +295,7 @@ func TestSupertagWorkflowEditsFieldsAndCreatesTodayBlock(t *testing.T) {
 
 	h.click("Close definition")
 	h.tt.Advance(time.Second)
-	h.notShown("New") // Configured types are assigned through the link picker.
+	h.shown("New")
 	h.shown("Alpha", "Beta", "Morgan", "Lee")
 }
 
@@ -313,7 +310,6 @@ func propertyStart(h *harness, name string) (float32, bool) {
 }
 
 func TestSupertagDefinitionToggleKeepsResultsAndOtherPanes(t *testing.T) {
-	listByDefault(t) // a test of the list
 	h := links(t, "- Alpha #Project\n  - Owner: Morgan\n", map[string]string{
 		"pages/Project.md": "- Supertag fields\n  supertag-template:: true\n  - Owner: Alex\n",
 		"pages/Other.md":   "- Other note\n",
@@ -375,7 +371,6 @@ func TestSupertagDefinitionToggleKeepsResultsAndOtherPanes(t *testing.T) {
 }
 
 func TestSupertagAddFieldFitsAnEmptyTableInTheSmallestWindow(t *testing.T) {
-	listByDefault(t) // a test of the list
 	h := links(t, "- Main note\n", map[string]string{
 		"pages/Project.md": "- Supertag fields\n  supertag-template:: true\n  - Owner: Alex\n",
 	})
@@ -403,7 +398,6 @@ func TestSupertagAddFieldFitsAnEmptyTableInTheSmallestWindow(t *testing.T) {
 }
 
 func TestSupertagTableScrollsColumnsTogetherWhenTheyOverflow(t *testing.T) {
-	listByDefault(t) // a test of the list
 	h := links(t, "- Alpha #Project\n  - Status: Ready\n", map[string]string{
 		"pages/Project.md": "- Supertag fields\n  supertag-template:: true\n  - Owner:\n  - Scope:\n  - Status:\n",
 	})
@@ -446,7 +440,6 @@ func TestSupertagTableScrollsColumnsTogetherWhenTheyOverflow(t *testing.T) {
 }
 
 func TestSupertagCreateInAnUnwrittenJournal(t *testing.T) {
-	listByDefault(t) // a test of the list
 	h := links(t, "- Earlier #Intro\n", nil)
 	h.a.clock = func() time.Time { return time.Date(2026, 12, 1, 10, 0, 0, 0, time.Local) }
 	h.clickPart(0, "Earlier #Intro", "#Intro")

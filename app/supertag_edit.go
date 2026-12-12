@@ -17,16 +17,17 @@ import (
 )
 
 type supertagCell struct {
-	table  bool
-	tag    string // In a table, use the column’s tag even on a note with multiple tags.
-	p      *pageState
-	b      *core.Block // nil when adding a field to the definition
-	field  string
-	in     *sheet // the sheet it is drawn in: one cell per sheet (nil for the results table's add-field)
-	def    bool   // a default in tag p's definition
-	addTag bool   // the input for a new tag on page p
-	opt    int    // an option of choice field in tag p's definition: k+1 the kth, -1 a new one
-	name   bool   // the field's name in tag p's definition
+	newNote bool
+	table   bool
+	tag     string // In a table, use the column’s tag even on a note with multiple tags.
+	p       *pageState
+	b       *core.Block // nil when adding a field to the definition
+	field   string
+	in      *sheet // the sheet it is drawn in: one cell per sheet (nil for the results table's add-field)
+	def     bool   // a default in tag p's definition
+	addTag  bool   // the input for a new tag on page p
+	opt     int    // an option of choice field in tag p's definition: k+1 the kth, -1 a new one
+	name    bool   // the field's name in tag p's definition
 }
 
 func (cell supertagCell) textStyle() textStyle {
@@ -45,7 +46,7 @@ type supertagEdit struct {
 	ref          ui.Ref
 	focused      bool
 	seen         bool
-	done         int // Enter or blur commits, Escape cancels
+	done         int // 1 commits edits, 2 confirms new notes, -1 cancels
 	relation     *relationPicker
 	colorMenu    bool     // The option menu temporarily holds keyboard focus.
 	choices      []string // a choice field's options: offered under the input
@@ -212,7 +213,7 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 			}
 			switch {
 			case k.Key == ui.KeyEnter && k.Mods == 0:
-				edit.text, edit.done = k.Text(), 1
+				edit.text, edit.done = k.Text(), pick(edit.newNote, 2, 1)
 			case k.Key == ui.KeyEscape && k.Mods == 0:
 				edit.done = -1
 			default:
@@ -240,7 +241,7 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 			input.SetTextSelection(0, runeLen(edit.text))
 		}
 		edit.focused = true
-	} else if !input.Focused() && edit.focused && !edit.colorMenu && edit.done == 0 {
+	} else if !input.Focused() && edit.focused && !edit.colorMenu && !edit.newNote && edit.done == 0 {
 		edit.done = 1
 		c.Invalidate()
 	}
@@ -567,6 +568,10 @@ func (a *app) finishSupertagEdit(save bool) {
 		a.outline.Focus()
 	}
 	if !save {
+		return
+	}
+	if edit.newNote {
+		a.commitTagNote(edit)
 		return
 	}
 	text := edit.text

@@ -869,20 +869,6 @@ func controlSt(sans bool) textStyle {
 	return st
 }
 
-// cardsHeading is the tag's name and its count at the left of the cards'
-// toolbar ("Blog Post · 13", "3 of 13" while filtered), in the cards' sans.
-func (a *app) cardsHeading(c *ui.Context, name string, shown, total int) {
-	th := a.th
-	count := itoa(total)
-	if shown != total {
-		count = itoa(shown) + " of " + count
-	}
-	ui.Row(c.Key("cards heading")).Gap(8).AlignItems(ui.Baseline).Shrink(1).MinWidth(0).Margin(0, 6, 0, 0).Label(name + ", " + count).Children(func() {
-		sectionTitle().on(ui.Text(c, name)).TextColor(th.headingColor()).SingleLine().Shrink(1).MinWidth(0)
-		tsUI.on(ui.Text(c, "· "+count)).TextColor(th.text2).SingleLine().Shrink(0)
-	})
-}
-
 func (a *app) optionTint(color string) (ui.Color, ui.Color) {
 	if color == core.NoColor {
 		return a.th.text2, a.th.hover
@@ -952,36 +938,6 @@ func cardLineOf(lines []cardLine, arr *arrangement, i int) int {
 		}
 	}
 	return 0
-}
-
-// viewSwitch chooses Cards or List for the tag's view: two icons.
-func (a *app) viewSwitch(c *ui.Context, v tableView, set func(tableView)) {
-	th := a.th
-	track := ui.Row(c.Key("view switch")).Padding(2).Gap(2).Radius(7).Background(th.hover).Shrink(0).
-		Role(ui.RoleRadioGroup).Label("View")
-	x := 2 + 28*slideControl(track, !v.Cards)
-	track.Draw(func(p *ui.Painter, r ui.Rect) {
-		p.Fill(ui.Rect{X: r.X + x, Y: r.Y + 2, W: 26, H: 24}, th.surface, 5)
-	}).Children(func() {
-		for _, cards := range []bool{true, false} {
-			label := pick(cards, "Cards", "List")
-			on := v.Cards == cards
-			b := ui.Box(c.Key(label)).Size(26, 24).Center().Radius(5).Cursor(ui.CursorPointer).
-				Role(ui.RoleRadio).Checked(on).Focusable().Label(label + " view").Tooltip(label)
-			col := th.text2
-			if on {
-				col = th.text
-			} else if b.Hovered() {
-				col = th.text
-			}
-			b.Children(func() { pressIcon(b, ui.Icon(c, icon(pick(cards, "grid", "menu"))).Size(16, 16).TextColor(col)) })
-			if (b.Clicked() || b.Shortcut(0, ui.KeyEnter)) && !on {
-				v.Cards = cards
-				set(v)
-				c.Invalidate()
-			}
-		}
-	})
 }
 
 // toolButton is a toolbar's icon button: focusable, with a tooltip, and

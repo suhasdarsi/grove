@@ -30,7 +30,6 @@ func TestPropertyMenuKeyboardAndCurrentType(t *testing.T) {
 }
 
 func TestChoiceListInShortWindow(t *testing.T) {
-	listByDefault(t)
 	h := open(t, "journals/2026_12_01.md", map[string]string{
 		"pages/Team.md":          "- Supertag fields\n  supertag-template:: true\n\t- Status:\n\t\t- type: choice\n\t\t- options: Open, Draft, Approved, Pending, Complete, Review, Edit, Fact check, On hold, Final, Published\n",
 		"journals/2026_12_01.md": "- First #Team\n- Second #Team\n- Third #Team\n",

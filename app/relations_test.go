@@ -11,7 +11,6 @@ import (
 )
 
 func relationGraph(t *testing.T) *harness {
-	listByDefault(t)
 	h := open(t, "pages/Company.md", map[string]string{
 		"pages/Company.md": "- Supertag fields\n  supertag-template:: true\n\t- People:\n\t- Total:\n",
 		"pages/Person.md":  "- Supertag fields\n  supertag-template:: true\n\t- Hours:\n\t\t- type: number\n\t- Met:\n\t\t- type: date\n",
@@ -189,7 +188,6 @@ func TestRelationBlockReverseAndDone(t *testing.T) {
 }
 
 func TestRelationIgnoreMissingAndWrongTags(t *testing.T) {
-	listByDefault(t)
 	h := open(t, "pages/Company.md", map[string]string{
 		"pages/Company.md": "- Supertag fields\n  supertag-template:: true\n\t- People:\n\t\t- type: relation\n\t\t- relation-tag: Person\n\t- Active:\n\t\t- type: rollup\n\t\t- rollup-via: People\n\t\t- rollup-property: Done\n\t\t- rollup-calculate: Unchecked\n",
 		"pages/Person.md":  "- Supertag fields\n  supertag-template:: true\n\t- Done:\n\t\t- type: checkbox\n",

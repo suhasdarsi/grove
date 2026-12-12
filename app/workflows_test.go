@@ -135,6 +135,8 @@ func TestCardAndListSourceNavigation(t *testing.T) {
 	h.tt.Type("#laun")
 	h.key(0, ui.KeyEnter)
 	h.tt.Frame()
+	h.click("Cards view")
+	h.tt.Frame()
 	h.shown("Open Three")
 	if err := h.tt.ClickWith(ui.Shift, "Open Three"); err != nil {
 		t.Fatal(err)
@@ -145,7 +147,7 @@ func TestCardAndListSourceNavigation(t *testing.T) {
 	}
 	h.click("Close sidebar")
 	h.tt.Advance(time.Second)
-	h.click("List view")
+	h.click("Table view")
 	h.tt.Frame()
 	h.click("Schedule")
 	h.tt.Frame()
@@ -158,6 +160,8 @@ func TestCardAndListSourceNavigation(t *testing.T) {
 func TestCardFilterClearsAndOpensFirstMatch(t *testing.T) {
 	h := links(t, "- Start\n", map[string]string{"pages/Orchard.md": "#launch\n\n- Autumn apples\n", "pages/Ferry.md": "#launch\n\n- Sunset\n"})
 	h.a.navigate(h.a.supertagPlace("launch"))
+	h.tt.Frame()
+	h.click("Cards view")
 	h.tt.Frame()
 	h.click("Filter")
 	h.tt.Frame()

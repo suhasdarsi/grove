@@ -50,6 +50,8 @@ func TestCardFieldsFillTheFootLine(t *testing.T) {
 		h.tt.SetSize(w, 900)
 		h.tt.Frame()
 		h.openTagTable("many")
+		h.click("Cards view")
+		h.tt.Frame()
 		h.tt.Frame()
 		h.tt.Frame()
 		card, _ := h.cardOf("Packed")
@@ -76,6 +78,8 @@ func TestCardFieldsFillTheFootLine(t *testing.T) {
 	h.tt.SetSize(1300, 900)
 	h.tt.Frame()
 	h.openTagTable("many")
+	h.click("Cards view")
+	h.tt.Frame()
 	h.tt.Frame()
 	if shown, more := h.fieldsShown(4, short); len(shown) != 2 || more != 0 {
 		t.Fatalf("%d shown, +%d", len(shown), more)

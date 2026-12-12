@@ -17,7 +17,6 @@ const moreTypesDef = "- Supertag fields\n  supertag-template:: true\n" +
 // moreTypesGraph has one page with an empty Topic (to choose in) and one
 // with values of every new type.
 func moreTypesGraph(t *testing.T) *harness {
-	listByDefault(t)
 	h := open(t, "pages/Blog Post.md", map[string]string{
 		"pages/Blog Post.md": moreTypesDef,
 		"pages/Fresh.md":     "#[[Blog Post]]\nStatus: Draft\n\n- body\n",

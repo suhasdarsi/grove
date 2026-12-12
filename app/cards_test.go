@@ -186,7 +186,7 @@ func TestCardsFollowTheSortAndGroup(t *testing.T) {
 	if v := saved.TagViews[tagViewKey(h.a.dir, "Blog Post")]; v != (tableView{Sort: "Words", Group: "Status", Cards: true}) {
 		t.Fatalf("saved %+v", v)
 	}
-	h.click("List view")
+	h.click("Table view")
 	h.tt.Frame()
 	h.shown("Sort by Title") // the list again, same sort and group
 	if v := h.a.tagView("Blog Post"); v != (tableView{Sort: "Words", Group: "Status"}) {
@@ -209,14 +209,6 @@ func TestRenderCards(t *testing.T) {
 		h.tt.Frame()
 		renderTo(t, h, "cards-grouped"+pick(dark, "-dark", "-light")+".png")
 	}
-}
-
-// listByDefault opens tags' views in the list for this test, as they
-// did before cards became the default: for tests of the list.
-func listByDefault(t *testing.T) {
-	old := defaultTagView
-	defaultTagView = tableView{}
-	t.Cleanup(func() { defaultTagView = old })
 }
 
 func TestPlainCardFieldsHaveSeparateRows(t *testing.T) {

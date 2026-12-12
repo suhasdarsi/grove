@@ -11,9 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The tag view as the owner asked for it: no title row, a toolbar, cards
-// by default, cards as previews of the notes.
-
 const launchNotes = "#[[Blog Post]]\nStatus: Draft\nWords: 300\n\n" +
 	"- # Plan\n- TODO Call [[Sam]] about the **venue**\n- DONE Book the room\n" +
 	"- Steps\n\t- Draft the invite\n\t- Send it\n" +
@@ -35,47 +32,38 @@ func previewHarness(t *testing.T, w int) *harness {
 	return h
 }
 
-// No title row and no # before the tag's name in its view: the name is
-// in the breadcrumb (and the sidebar), the toolbar holds the controls.
-func TestTagViewHasNoTitleRow(t *testing.T) {
+func TestTagViewTitleAndToolbar(t *testing.T) {
 	h := previewHarness(t, 1300)
-	crumb, ok := h.tt.Find("#Blog Post")
+	bar, ok := h.tt.Access("Table view")
 	if !ok {
-		t.Fatal("no breadcrumb")
+		t.Fatal("missing Table tab")
 	}
-	var bar ui.AccessInfo // the toolbar's own row may lead with the tag's name and count
+	title := false
 	for _, n := range h.tt.AccessAll() {
-		if n.Role == ui.RoleToolbar && n.Name == "#Blog Post" {
-			bar = n
+		if n.Name == "Blog Post" && n.Bounds.X > 260 && n.Bounds.Y < bar.Bounds.Y {
+			title = true
 		}
 	}
-	for _, n := range h.tt.AccessAll() {
-		if n.Bounds.Y < bar.Bounds.Y+bar.Bounds.H {
-			continue
-		}
-		if (n.Name == "#Blog Post" || n.Name == "Blog Post") && n.Role != ui.RoleToolbar && n.Bounds.Y > crumb.Y+crumb.H && n.Bounds.X > 260 {
-			t.Fatalf("a title in the view: %+v", n)
-		}
+	if !title {
+		t.Fatal("missing title above tabs")
 	}
-	h.notShown("New")
-	for _, name := range []string{"Cards view", "List view", "Sort by", "Group by", "Filter", "Supertag options"} {
+	h.shown("New")
+	for _, name := range []string{"Cards view", "Table view", "Sort by", "Group by", "Filter", "Supertag options"} {
 		if _, ok := h.tt.Access(name); !ok {
 			t.Fatalf("no %q in the toolbar", name)
 		}
 	}
-	if !h.a.tagView("Blog Post").Cards {
-		t.Fatal("not cards by default")
+	if h.a.tagView("Blog Post").Cards {
+		t.Fatal("expected table by default")
 	}
 }
 
-// Cards are the default; a view kept as the list (in settings from
-// before the default changed, or now) stays the list.
-func TestCardsByDefaultAndASavedListKept(t *testing.T) {
+func TestTableByDefaultAndSavedViewsKept(t *testing.T) {
 	for _, c := range []struct {
 		saved string
 		cards bool
 	}{
-		{"", true},
+		{"", false},
 		{`{"cards":true}`, true},
 		{`{"sort":"Words"}`, false}, // before: a list view with a sort
 		{`{"layout":"list"}`, false},
@@ -110,6 +98,8 @@ func TestCardsByDefaultAndASavedListKept(t *testing.T) {
 // their number.
 func TestCardPreviewShowsTheNotesMarks(t *testing.T) {
 	h := previewHarness(t, 1300)
+	h.click("Cards view")
+	h.tt.Frame()
 	var e taggedBlock
 	for _, r := range h.a.g.taggedBlocks("Blog Post") {
 		if r.p.name == "Launch notes" {
@@ -170,6 +160,8 @@ func TestCardPreviewShowsTheNotesMarks(t *testing.T) {
 // Grouped, every card is the same size too, under its group's heading.
 func TestGroupedCardsAreTheSameSize(t *testing.T) {
 	h := previewHarness(t, 1000)
+	h.click("Cards view")
+	h.tt.Frame()
 	h.a.setTagView("Blog Post", tableView{Group: "Status", Cards: true})
 	h.tt.Frame()
 	h.tt.Frame()
@@ -192,6 +184,8 @@ func TestGroupedCardsAreTheSameSize(t *testing.T) {
 // typed; Esc clears it.
 func TestTagFilterKeepsMatchingResults(t *testing.T) {
 	h := previewHarness(t, 1300)
+	h.click("Cards view")
+	h.tt.Frame()
 	h.click("Filter")
 	h.tt.Frame()
 	h.tt.Type("venue")
@@ -221,6 +215,8 @@ func TestRenderTagView(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		sfx := pick(dark, "-dark", "-light") + ".png"
 		h := previewHarness(t, 1300)
+		h.click("Cards view")
+		h.tt.Frame()
 		h.a.setTagIcon("Blog Post", "book-open")
 		h.tt.SetDark(dark)
 		h.tt.SetTitleBar(lightsBar)
@@ -239,4 +235,38 @@ func TestRenderTagView(t *testing.T) {
 		h.tt.Frame()
 		renderTo(t, h, "tagview-narrow-definition"+sfx)
 	}
+}
+
+func TestTagPageNewNote(t *testing.T) {
+	h := previewHarness(t, 1300)
+	h.click("New")
+	h.tt.Frame()
+	h.tt.Type("Sample")
+	h.tt.Frame()
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.flushAll()
+	h.showing("Sample")
+	if !strings.Contains(h.fileOf("pages/Sample.md"), "#[[Blog Post]]") {
+		t.Fatal("missing tag")
+	}
+}
+
+func TestTagPageCreateAndCancel(t *testing.T) {
+	h := previewHarness(t, 1300)
+	h.click("New")
+	h.tt.Frame()
+	h.tt.Type("Cancelled")
+	h.key(0, ui.KeyEscape)
+	h.tt.Frame()
+	if h.a.g.find("Cancelled") != nil {
+		t.Fatal("created a cancelled note")
+	}
+	h.click("New")
+	h.tt.Frame()
+	h.tt.Type("Another sample")
+	h.tt.Frame()
+	h.click("Create")
+	h.tt.Frame()
+	h.showing("Another sample")
 }
