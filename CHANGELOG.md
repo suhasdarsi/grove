@@ -4,6 +4,28 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.25.0] - 2026-12-12
+
+### Added
+
+- Create a tagged note directly from a configured tag's New button.
+- Hover over crowded relation cells to preview linked notes. Click the
+  overflow count to open any of them. Multi-select previews retain their colors.
+- Typed note links and tags share tinted icons across outlines, backlinks,
+  search results and navigation.
+
+### Changed
+
+- Tag pages open in Table by default and keep saved views. Table and Cards
+  share a toolbar with sorting, grouping and filtering.
+- Themes brings presets, light and dark palettes and the note preview together.
+- The Mac app icon uses a dedicated icon set with transparent margins.
+
+### Fixed
+
+- Moving between table rows clears the previous highlight immediately.
+  Hovering no longer shifts values, and Add field stays visible while scrolling.
+
 ## [0.24.0] - 2026-12-12
 
 ### Added
