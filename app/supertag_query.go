@@ -81,7 +81,7 @@ func (a *app) queryColumns(q supertagQuery, depth int) []string {
 // fits its longest day.
 func (a *app) queryColWidth(tag, field string) float32 {
 	if a.fieldDefOf(tag, field).TypeOf() == core.TypeDate {
-		return max(queryColW, a.dateColumnW())
+		return max(queryColW, a.dateColumnW(tsUI))
 	}
 	return queryColW
 }

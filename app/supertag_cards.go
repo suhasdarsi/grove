@@ -941,8 +941,11 @@ func (a *app) cardsHeading(c *ui.Context, name string, shown, total int) {
 		count = itoa(shown) + " of " + count
 	}
 	ui.Row(c.Key("cards heading")).Gap(8).AlignItems(ui.Baseline).Shrink(1).MinWidth(0).Margin(0, 6, 0, 0).Label(name + ", " + count).Children(func() {
-		cardTitleSt().on(ui.Text(c, name)).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
-		cardFootSt().w(400).on(ui.Text(c, "· "+count)).TextColor(th.text3).SingleLine().Shrink(0)
+		heading := tableText().w(600)
+		heading.size += 4
+		heading.line += 4
+		heading.on(ui.Text(c, name)).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
+		tsUI.on(ui.Text(c, "· "+count)).TextColor(th.text2).SingleLine().Shrink(0)
 	})
 }
 

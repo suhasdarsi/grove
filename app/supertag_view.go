@@ -466,14 +466,14 @@ func (a *app) cellRuns(def core.Field, value string) []run {
 // dateColumnW is how wide a date field's column must be for its longest
 // day in the graph's journal title format, beside its cell's padding
 // and the mark of a value that doesn't fit.
-func (a *app) dateColumnW() float32 {
-	key := a.g.dateFmt + "\x00" + uiFace + "\x00" + strconv.FormatFloat(float64(tsUI.size), 'f', 2, 64)
+func (a *app) dateColumnW(st textStyle) float32 {
+	key := a.g.dateFmt + "\x00" + uiFace + "\x00" + strconv.FormatFloat(float64(st.size), 'f', 2, 64)
 	if w, ok := a.dateWs[key]; ok {
 		return w
 	}
 	widest := float32(0)
 	for _, day := range []string{"2026-09-30", "2026-12-31", "2026-05-27"} { // the longest month, weekday and day names
-		l := ui.ShapeRichText([]ui.Span{{Text: shownDay(day)}}, fontIn(uiFace, tsUI.size, wt(tsUI.weight)), 0)
+		l := ui.ShapeRichText([]ui.Span{{Text: shownDay(day)}}, fontIn(uiFace, st.size, wt(st.weight)), 0)
 		w, _ := l.Size()
 		widest = max(widest, w)
 	}

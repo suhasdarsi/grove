@@ -16,6 +16,7 @@ import (
 )
 
 type supertagCell struct {
+	table  bool
 	tag    string // In a table, use the column’s tag even on a note with multiple tags.
 	p      *pageState
 	b      *core.Block // nil when adding a field to the definition
@@ -27,7 +28,19 @@ type supertagCell struct {
 	name   bool   // the field's name in tag p's definition
 }
 
+// Keep table content one step above the surrounding controls, including
+// while editing. Note zoom should not resize fixed-height table rows.
+func tableText() textStyle {
+	st := tsUI
+	st.size++
+	st.line += 2
+	return st
+}
+
 func (cell supertagCell) textStyle() textStyle {
+	if cell.table {
+		return tableText()
+	}
 	if cell.in != nil && cell.b != nil && cell.b == cell.in.zoom && !cell.def {
 		return tsBody
 	}
@@ -239,9 +252,9 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 		case value != "" && ok && def.TypeOf() == core.TypeMulti:
 			a.multiPills(c, fit)
 		case value == "":
-			tsUI.on(ui.Text(c, "Empty")).SingleLine().Shrink(1).MinWidth(0).TextColor(th.text3)
+			cell.textStyle().on(ui.Text(c, "Empty")).SingleLine().Shrink(1).MinWidth(0).TextColor(th.text3)
 		default:
-			tsUI.on(ui.RichText(c.Key("shown"), spansOf(a.cellRuns(def, value))...)).SingleLine().Shrink(1).MinWidth(0)
+			cell.textStyle().on(ui.RichText(c.Key("shown"), spansOf(a.cellRuns(def, value))...)).SingleLine().Shrink(1).MinWidth(0)
 		}
 		a.unfitMark(c, def, value)
 		a.openValueButton(c, def, value)

@@ -121,7 +121,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	for i, f := range fields {
 		widths[i] = fieldWidth
 		if a.fieldDefOf(name, f.name).TypeOf() == core.TypeDate {
-			widths[i] = max(fieldWidth, a.dateColumnW())
+			widths[i] = max(fieldWidth, a.dateColumnW(tableText()))
 		}
 		fieldsW += widths[i]
 	}
@@ -299,7 +299,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			r.Children(func() {
 				ui.Row(c).Width(blockWidth).Grow(blockGrow).Shrink(0).AlignItems(ui.Center).Gap(4).Children(func() {
 					if entry.b.Pre { // a tagged page: its title, a link to it
-						t := tsUI.on(ui.Text(c.Key("source"), entry.p.name)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
+						t := tableText().on(ui.Text(c.Key("source"), entry.p.name)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
 							TextColor(th.link).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Tooltip(entry.p.name)
 						a.sourceLink(c, t, entry.p, nil)
 						return
@@ -308,14 +308,14 @@ func (a *app) supertagDetailView(c *ui.Context) {
 						a.checkbox(c, row{p: entry.p, b: entry.b, projected: true}, m, 22)
 					}
 					runs := queryRuns(firstLine(entry.b.Content), name, th, a.g.resolve, a.g.supertagName)
-					title := tsUI.on(ui.RichText(c.Key("source"), spansOf(runs)...)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
+					title := tableText().on(ui.RichText(c.Key("source"), spansOf(runs)...)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
 						Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Tooltip("Open original block")
 					a.sourceLink(c, title, entry.p, entry.b)
 				})
 				for i, field := range fields {
 					value := a.fieldValue(entry.b, field.name)
 					ui.Row(c.Key(field.name)).Width(widths[i]).Grow(fieldGrow).Shrink(0).AlignItems(ui.Center).Children(func() {
-						a.supertagValue(c, supertagCell{p: entry.p, b: entry.b, tag: name, field: field.name, in: a.sheet}, value, "Edit "+field.name)
+						a.supertagValue(c, supertagCell{table: true, p: entry.p, b: entry.b, tag: name, field: field.name, in: a.sheet}, value, "Edit "+field.name)
 					})
 				}
 				if !showPage {
