@@ -85,6 +85,7 @@ func (a *app) view(c *ui.Context) {
 	a.navKeys(c)
 	a.saveDue(c, now)
 	a.updateTick(c, now)
+	a.publishTick(c)
 	if !now.Before(a.nextPoll) {
 		a.poll(now)
 		a.nextPoll = now.Add(pollEvery)

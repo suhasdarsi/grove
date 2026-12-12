@@ -601,6 +601,9 @@ func (a *app) pageMenu(c *ui.Context, m *ui.Menu, name string) {
 	if m.Item("Add tag…").Chosen() && open() {
 		a.startPageTag(c, p)
 	}
+	if p != nil && p.exists && m.Item("Publish…").Chosen() {
+		a.publishNote(p)
+	}
 	if m.Item("Copy page as Markdown").Disabled(p == nil).Chosen() && p != nil {
 		a.flushEditing()
 		c.WriteClipboard(string(core.Serialize(p.doc)))

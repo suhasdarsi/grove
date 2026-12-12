@@ -4,6 +4,16 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.22.0] - 2026-12-12
+
+### Added
+
+- Select pages and journal days in **Settings → Publish**. Preview or
+  export a static notebook on Mac, or publish it to Cloudflare Workers
+  Static Assets. Review the selection again to update or remove notes.
+- Published sites include local search, links and backlinks between
+  selected notes, Mermaid diagrams and a light or dark reading theme.
+
 ## [0.21.0] - 2026-12-12
 
 ### Added

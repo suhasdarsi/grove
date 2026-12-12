@@ -415,6 +415,7 @@ type app struct {
 	picking          chan string
 	switchTo         string
 	drive            driveState
+	publish          publishState
 	phone            bool
 	settingsIndex    bool
 }

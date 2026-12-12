@@ -55,7 +55,7 @@ func (a *app) mermaidPreview(sg segment) *diagram {
 	return svg
 }
 
-func renderDiagram(key mermaidKey) *ui.SVG {
+func diagramSVG(key mermaidKey) []byte {
 	// The layout engine measures with Helvetica metrics for sans-serif labels.
 	render := func(gap float64) ([]byte, error) {
 		return mermaid.Render(key.source,
@@ -82,6 +82,14 @@ func renderDiagram(key mermaidKey) *ui.SVG {
 	}
 	if horizontalFlow.MatchString(key.source) {
 		data = connectRoundNodes(data)
+	}
+	return data
+}
+
+func renderDiagram(key mermaidKey) *ui.SVG {
+	data := diagramSVG(key)
+	if len(data) == 0 {
+		return nil
 	}
 	svg, err := ui.ParseSVG(data)
 	if err != nil || len(svg.Unsupported()) > 0 {

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<title>{{if .Title}}{{.Title}} · {{end}}{{.Site}}</title>
+<link rel="stylesheet" href="site.css">
+<script defer src="notes.js"></script>
+<script defer src="site.js"></script>
+</head>
+<body>
+<header><a class="brand" href="index.html"><svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M3 6Q14 5 13 18Q2 18 3 6M25 2Q11 4 15 16Q26 14 25 2M13 17H15V26H13Z"/></svg>{{.Site}}</a><button id="theme" hidden>Dark</button></header>
+<div class="layout">
+<aside hidden><label for="find">Search notes</label><input type="search" id="find" placeholder="Search notes…" autocomplete="off"><nav aria-label="Notes"></nav></aside>
+<main>
+{{if .Title}}<a class="back" href="index.html">← All notes</a>
+<h1>{{.Title}}</h1>
+<article>{{.Body}}</article>
+{{if .Back}}<section><h2>Linked references</h2>{{range .Back}}<a class="entry" href="{{.Path}}">{{.Title}} <span>↗</span></a>{{end}}</section>{{end}}
+{{else}}<small>NOTEBOOK</small><h1>{{.Site}}</h1>
+{{if .Notes}}<div class="index">{{range .Notes}}<a class="entry" href="{{.Path}}">{{.Title}} <span>↗</span></a>{{end}}</div>
+{{else}}<p>There are no public notes.</p>{{end}}{{end}}
+<footer>Published with Grove</footer>
+</main>
+</div>
+</body></html>

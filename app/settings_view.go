@@ -22,7 +22,7 @@ const settingsTrash = "Trash"
 
 var settingsPages = [...]struct{ name, icon string }{
 	{"General", "settings"}, {"Appearance", "palette"}, {"Shortcuts", "keyboard"},
-	{"Library", "folder"}, {settingsTrash, "trash-2"}, {"Agent", "terminal"}, {"About", "info"},
+	{"Library", "folder"}, {"Publish", "link"}, {settingsTrash, "trash-2"}, {"Agent", "terminal"}, {"About", "info"},
 }
 
 // settingsColW is the settings' column, as wide as a card reads well.
@@ -189,6 +189,8 @@ func (a *app) settingsPage(c *ui.Context) {
 					a.appearancePage(c)
 				case "Shortcuts":
 					a.shortcutsPage(c)
+				case "Publish":
+					a.publishPage(c)
 				case "Library":
 					a.libraryPage(c)
 				case "Agent":

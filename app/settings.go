@@ -20,12 +20,13 @@ import (
 // is the graph's, in grove/config.json.
 
 type settings struct {
-	Shared   bool     `json:"sharedFolder,omitempty"`
-	Bookmark string   `json:"folderBookmark,omitempty"`
-	Graph    string   `json:"graph,omitempty"`
-	Theme    string   `json:"theme,omitempty"`    // "", "light" or "dark"; "" follows the system
-	Weight   int      `json:"weight,omitempty"`   // the text weight, 100 to 800; 0 is 400
-	Features []string `json:"features,omitempty"` // fontOptions' tags turned on
+	Sites    map[string]publishSite `json:"sites,omitempty"`
+	Shared   bool                   `json:"sharedFolder,omitempty"`
+	Bookmark string                 `json:"folderBookmark,omitempty"`
+	Graph    string                 `json:"graph,omitempty"`
+	Theme    string                 `json:"theme,omitempty"`    // "", "light" or "dark"; "" follows the system
+	Weight   int                    `json:"weight,omitempty"`   // the text weight, 100 to 800; 0 is 400
+	Features []string               `json:"features,omitempty"` // fontOptions' tags turned on
 
 	NoAutoUpdate  bool      `json:"noAutoUpdate,omitempty"` // "Check for updates automatically" off
 	UpdateChecked time.Time `json:"updateChecked,omitzero"` // the last check that reached GitHub
@@ -328,6 +329,11 @@ func (s *shell) view(c *ui.Context) {
 				releaseGrant(grant.Token)
 			}
 		}()
+	}
+	if old.publish.pending != nil {
+		old.notice = "Wait for publishing to finish before switching libraries."
+		c.Invalidate()
+		return
 	}
 	if err := old.flushNow(); err != nil {
 		old.notice = "Did not switch folders: " + err.Error()

@@ -13,6 +13,52 @@ plugin opens folders in Files on iPhone and iPad.
 Mac builds are unsigned. The iOS target is experimental and still needs
 device testing. Keep an independent backup before connecting a library.
 
+## Publish selected notes
+
+Open **Settings → Publish**, or choose **More → Publish…** on a note.
+Give the notebook a title, check the pages and individual journal days
+you want to share, then choose **Review site**. Nothing uploads during
+selection, review or preview. On Mac, **Preview locally** opens the
+snapshot in your browser. **Export folder** creates a fresh site in
+Downloads that you can host anywhere. Open its `index.html` to read it.
+
+### Connect Cloudflare
+
+1. In Cloudflare, open **Workers & Pages** and set up your
+   [workers.dev subdomain](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/).
+   Copy the [account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/)
+   for that account.
+2. [Create an API token](https://dash.cloudflare.com/profile/api-tokens)
+   scoped to that account with **Account → Workers Scripts → Edit**.
+   Keep it private. Enter it only in Grove's masked token field.
+3. Check every note in the review. Click **Publish to Cloudflare**.
+   Grove uploads static files to a dedicated, randomly named Worker.
+   Use **Open site**, **Copy site link** or **Copy note link** after deployment.
+
+Grove keeps the site name, account ID and selections in this device's
+settings for this library path. It asks for the token on each deployment.
+Publish updates from the same device and folder. There is no background
+publishing. To remove a note, uncheck it, review and republish. Clearing
+the selection and choosing **Unpublish all notes** replaces the notebook
+with an empty site. The Worker remains in your account. Cached copies,
+older deployments and previously exported folders may still exist.
+
+### Review what you share
+
+The site is public and searchable. It includes the selected titles, body
+text, nested and collapsed blocks, inline text and code. Mark a block
+with the property `private:: true` to omit it and its children. A page
+with that property in its header cannot be published. Grove omits template
+blocks and structured page metadata. It replaces links to unselected pages
+and block references with “Private note”. Plain mentions, text inside code,
+ordinary outline fields and external links can still reveal information.
+Check your preview carefully. Local attachments aren't copied.
+
+The [Cloudflare static asset API](https://developers.cloudflare.com/workers/static-assets/direct-upload/)
+receives only generated site files. [Static asset requests](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/)
+are free. Grove targets the [free plan limits](https://developers.cloudflare.com/workers/platform/limits/)
+of 20,000 files and 25 MiB per file.
+
 ## Use one library with iCloud Drive
 
 1. On the device with your notes, open **Settings → Library → iCloud Drive**.

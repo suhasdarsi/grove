@@ -189,6 +189,10 @@ func (a *app) menuView(c *ui.Context) {
 				closeMenu()
 				a.startRename()
 			}
+			if page && p.exists && a.menuRow(c, "publish", "link", "Publish…", true).Clicked() {
+				closeMenu()
+				a.publishNote(p)
+			}
 			if a.menuRow(c, "copy", "copy", "Copy page as Markdown", page).Clicked() && page {
 				closeMenu()
 				a.flushEditing()
