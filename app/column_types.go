@@ -51,40 +51,50 @@ func (a *app) propertyHeading(c *ui.Context, p *pageState, def core.Field, v tab
 		b.Background(th.hover)
 	}
 	b.Children(func() {
-		switch def.TypeOf() {
-		case core.TypeText, core.TypeEmail:
-			tsCaption.on(ui.Text(c, pick(def.TypeOf() == core.TypeText, "Aa", "@"))).SingleLine().TextColor(th.text3).Shrink(0)
-		default:
-			glyph := map[string]string{core.TypeChoice: "circle-arrow-down", core.TypeMulti: "text", core.TypeCheckbox: "square-check-big", core.TypeDate: "calendar", core.TypeURL: "link", core.TypeNumber: "hashtag"}[def.TypeOf()]
-			iconEl(c, glyph, th.text3).Size(14, 14)
+		propertyIcon(c, def.TypeOf(), th.text3)
+		label := def.Name + sortArrow(v, def.Name)
+		tsCaption.on(ui.Text(c, label)).SingleLine().TextColor(pick(sorted, th.text, th.text2)).Shrink(1).MinWidth(0)
+		// Omit the disclosure arrow when it would truncate the heading.
+		if (b.Hovered() || b.Focused()) && b.Bounds().W-2*pad >= a.textW(c, label, tsCaption)+40 {
+			ui.Box(c).Grow(1)
+			iconEl(c, "chevron-down", th.text2).Size(13, 13)
 		}
-		tsCaption.on(ui.Text(c, def.Name+sortArrow(v, def.Name))).SingleLine().TextColor(pick(sorted, th.text, th.text2)).Shrink(1).MinWidth(0)
 	})
-	b.Menu(func(m *ui.Menu) {
-		m.Submenu("Property type", func(types *ui.Menu) { a.fieldTypeItems(c, types, p, def, true) }).Trailing(typ)
-		if a.supertagDefinitionSheet(p) == nil && m.Item("Manage fields and options…").Chosen() {
+	a.pickerMenu(c, b, func(m *ui.Menu) {
+		const typeLabel = "Property type"
+		types := m.Submenu(typeLabel, func(types *ui.Menu) { a.fieldTypeItems(c, types, p, def, true) })
+		types.Trailing(typ).Content(propertyAction(typeLabel, def.TypeOf()))
+		const manage = "Fields and options…"
+		if a.supertagDefinitionSheet(p) == nil && m.Item(manage).Content(propertyAction(manage, "settings")).Chosen() {
 			a.finishSupertagEdit(true)
 			a.openSupertagDefinition(p)
 			c.Invalidate()
 		}
 		m.Separator()
 		for _, desc := range []bool{false, true} {
-			if m.Item(pick(desc, "Sort descending", "Sort ascending")).Checked(sorted && v.Desc == desc).Chosen() {
+			label := pick(desc, "Sort descending", "Sort ascending")
+			item := m.Item(label).Content(propertyAction(label, pick(desc, "desc", "asc")))
+			if sorted {
+				item.Checked(v.Desc == desc)
+			}
+			if item.Chosen() {
 				v.Sort, v.Desc = def.Name, desc
 				set(v)
 				c.Invalidate()
 			}
 		}
-		if sorted && m.Item("Clear sort").Chosen() {
+		if sorted && m.Item("Clear sort").Content(propertyAction("Clear sort", "x")).Chosen() {
 			v.Sort, v.Desc = "", false
 			set(v)
 			c.Invalidate()
 		}
 	})
 }
+
 func (a *app) fieldTypeItems(c *ui.Context, m *ui.Menu, p *pageState, def core.Field, table bool) {
 	for _, t := range core.FieldTypes {
-		if !m.Item(fieldTypeName(t)).Checked(t == def.TypeOf()).Chosen() || t == def.TypeOf() {
+		label := fieldTypeName(t)
+		if !m.Item(label).Content(propertyAction(label, t)).Checked(t == def.TypeOf()).Chosen() || t == def.TypeOf() {
 			continue
 		}
 		a.finishSupertagEdit(true)

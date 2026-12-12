@@ -114,7 +114,7 @@ var (
 		{"Avenir Next", "Avenir Next"}, {"Helvetica Neue", "Helvetica Neue"},
 	}
 	textFamilies = []familyChoice{
-		{"", "Theme's"}, {fontText, "Paper Mono"}, {"system-ui", "System (SF Pro)"},
+		{"", "Theme default"}, {fontText, "Paper Mono"}, {"system-ui", "System (SF Pro)"},
 		{"New York", "New York"}, {"Charter", "Charter"}, {"Georgia", "Georgia"}, {"Iowan Old Style", "Iowan Old Style"},
 	}
 	codeFamilies = []familyChoice{

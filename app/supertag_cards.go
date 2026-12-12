@@ -1159,7 +1159,7 @@ func (a *app) sortControl(c *ui.Context, fields []string, v tableView, set func(
 			MaxWidth(controlLabelW).Shrink(1).MinWidth(0) // a long field name ends in an ellipsis
 		iconEl(c, "chevron-down", th.text3)
 	})
-	b.Menu(func(m *ui.Menu) {
+	a.pickerMenu(c, b, func(m *ui.Menu) {
 		choose := func(col string) {
 			v.Sort = col
 			if col == "" {
@@ -1168,18 +1168,18 @@ func (a *app) sortControl(c *ui.Context, fields []string, v tableView, set func(
 			set(v)
 			c.Invalidate()
 		}
-		if m.Item("No sorting").Chosen() {
+		if m.Item("No sorting").Checked(v.Sort == "").Chosen() {
 			choose("")
 		}
-		if m.Item("Title").Chosen() {
+		if m.Item("Title").Checked(v.Sort == columnTitle).Chosen() {
 			choose(columnTitle)
 		}
 		for _, f := range fields {
-			if m.Item(f).Chosen() {
+			if m.Item(f).Checked(strings.EqualFold(v.Sort, f)).Chosen() {
 				choose(f)
 			}
 		}
-		if m.Item("Page").Chosen() {
+		if m.Item("Page").Checked(v.Sort == columnPage).Chosen() {
 			choose(columnPage)
 		}
 		m.Separator()

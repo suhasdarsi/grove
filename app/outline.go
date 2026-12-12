@@ -399,11 +399,6 @@ type app struct {
 	settingsExpanded string
 	settingsTab      string
 	settingsTabRefs  [len(settingsPages)]ui.Ref
-	settingsDrop     string // the open dropdown's key, "" none
-	dropAt           ui.Rect
-	dropOptions      []familyChoice
-	dropSet          func(string)
-	dropCur          string
 	recording        string // the command whose keys are being pressed anew
 	keyNote          string // what the last key pressed there did
 	keySearch        string

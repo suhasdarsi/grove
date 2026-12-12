@@ -368,14 +368,14 @@ func (a *app) groupControl(c *ui.Context, fields []string, v tableView, set func
 			MaxWidth(controlLabelW).Shrink(1).MinWidth(0) // a long field name ends in an ellipsis
 		iconEl(c, "chevron-down", th.text3)
 	})
-	b.Menu(func(m *ui.Menu) {
-		if m.Item("No grouping").Chosen() {
+	a.pickerMenu(c, b, func(m *ui.Menu) {
+		if m.Item("No grouping").Checked(v.Group == "").Chosen() {
 			v.Group = ""
 			set(v)
 			c.Invalidate()
 		}
 		for _, f := range fields {
-			if m.Item(f).Chosen() {
+			if m.Item(f).Checked(strings.EqualFold(v.Group, f)).Chosen() {
 				v.Group = f
 				set(v)
 				c.Invalidate()

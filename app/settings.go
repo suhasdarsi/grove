@@ -184,7 +184,7 @@ func settingsTrack(c *ui.Context, th *theme) ui.Element {
 
 func (a *app) settingsSegment(c *ui.Context, label string, selected bool, weight int) ui.Element {
 	th := a.th
-	item := ui.ButtonBase(c.Key(label)).Label(label).Height(28).PaddingX(8).Radius(6).Center().Cursor(ui.CursorPointer)
+	item := ui.ButtonBase(c.Key(label)).Label(label).Height(pick[float32](a.phone || onIOS, 38, 28)).PaddingX(8).Radius(6).Center().Cursor(ui.CursorPointer)
 	if selected {
 		item.Background(th.raised).Border(1, th.taskRim).Shadow(0, 1, 3, 0, th.shadow)
 	} else if item.Hovered() {
@@ -221,8 +221,8 @@ func (a *app) journalTitleSettings(c *ui.Context, today string) {
 	for _, f := range formats {
 		name, _ := core.FormatJournalName(today, f)
 		chosen := f == a.g.dateFmt
-		r := ui.Row(c.Key("format " + f)).Height(28).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).
-			Cursor(ui.CursorPointer).Label(name).Transition(hoverMotion)
+		r := ui.Row(c.Key("format "+f)).MinHeight(a.optionHeight()).Padding(5, 8).Gap(8).AlignItems(ui.Center).Radius(6).
+			Cursor(ui.CursorPointer).Label(name).Focusable().Role(ui.RoleRadio).AccessSelected(chosen).Transition(hoverMotion)
 		if chosen {
 			r.Background(th.sideChosen)
 		} else if r.Hovered() {
@@ -234,10 +234,19 @@ func (a *app) journalTitleSettings(c *ui.Context, today string) {
 			} else {
 				ui.Box(c).Size(16, 16).Shrink(0)
 			}
-			tsUI.w(pick(chosen, 500, tsUI.weight)).on(ui.Text(c, name)).TextColor(th.text).Grow(1)
-			tsCaption.on(ui.Text(c, f)).Font(fontMono).TextColor(pick(chosen, th.text, th.text2))
+			dates := ui.Column(c).Grow(1).MinWidth(0)
+			if !a.phone {
+				dates.Row().Gap(8).AlignItems(ui.Center)
+			}
+			dates.Children(func() {
+				example := tsUI.w(pick(chosen, 500, tsUI.weight)).on(ui.Text(c, name)).TextColor(th.text)
+				if !a.phone {
+					example.Grow(1).Shrink(1).MinWidth(0)
+				}
+				tsCaption.on(ui.Text(c, f)).Font(fontMono).TextColor(th.text2).MaxWidthPercent(100)
+			})
 		})
-		if r.Clicked() && !chosen {
+		if (r.Clicked() || r.Shortcut(0, ui.KeyEnter) || r.Shortcut(0, ui.KeySpace)) && !chosen {
 			a.setDateFormat(f)
 			c.Invalidate()
 		}

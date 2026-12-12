@@ -4,6 +4,22 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.22.2] - 2026-12-12
+
+### Changed
+
+- Column menus show the active property type and sort direction, with
+  icons and colors that follow the Grove theme. Select menus use the
+  same colored labels as the table.
+- Settings has a shorter theme preview and aligned font menus with
+  keyboard navigation. Journal formats and shortcuts have more room on
+  narrow screens.
+
+### Fixed
+
+- Arrow keys can pick a value in an empty select cell. Long lists scroll
+  to the active option and open above the cell when space is tight.
+
 ## [0.22.1] - 2026-12-12
 
 ### Changed

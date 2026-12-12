@@ -50,6 +50,7 @@ type supertagEdit struct {
 	toEnd        bool     // the text was rewritten: put the caret after it next frame
 	hi           int      // the option arrows have reached, among those shown; -1 none
 	moved        bool     // the arrows moved: Enter then takes the option reached
+	reveal       bool     // scroll to the active option on open or keyboard navigation
 	at           ui.Rect  // the input, last frame: the options hang from it
 }
 
@@ -77,23 +78,17 @@ func (e *supertagEdit) shown() []string {
 // done neither, so Enter keeps the value (one that fits no option stays
 // as written, nothing highlighted for it).
 func (e *supertagEdit) lit(shown []string) int {
-	if e.multi {
-		switch {
-		case len(shown) == 0:
-			return -1
-		case e.hi >= 0:
-			return min(e.hi, len(shown)-1)
-		case e.multiQuery() != "":
-			return 0
-		}
+	if len(shown) == 0 {
 		return -1
 	}
-	switch {
-	case len(shown) == 0 || strings.TrimSpace(e.text) == "":
-		return -1
-	case e.hi >= 0:
+	if e.hi >= 0 {
 		return min(e.hi, len(shown)-1)
-	case e.text != e.before:
+	}
+	if e.multi {
+		if e.multiQuery() != "" {
+			return 0
+		}
+	} else if e.text != e.before && strings.TrimSpace(e.text) != "" {
 		return 0
 	}
 	return -1
@@ -134,6 +129,7 @@ func (a *app) startSupertagEdit(c *ui.Context, cell supertagCell, value string) 
 	edit := &supertagEdit{supertagCell: cell, text: value, before: value}
 	if def := a.cellDef(cell); core.HasOptions(def.TypeOf()) && !cell.addTag && !cell.name && cell.field != "" {
 		edit.choices = def.Options
+		edit.reveal = true
 		edit.multi = def.TypeOf() == core.TypeMulti
 		edit.hi = -1
 		if edit.multi { // type on after the options chosen
@@ -154,7 +150,7 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 	th := a.th
 	edit.seen = true
 	input := edit.textStyle().on(ui.TextInputBase(c.Key("input"), &edit.text).Bind(&edit.ref).Label(label)).
-		Placeholder(label).TextColor(th.text).PlaceholderColor(th.text2).CaretColor(th.accent).
+		Placeholder(pick(edit.choices != nil, "Search…", label)).TextColor(th.text).PlaceholderColor(th.text2).CaretColor(th.accent).
 		SelectionColor(th.textSel).FocusRingColor(th.accent).Grow(1).MinWidth(0).
 		OnTextKey(func(k ui.TextKey) bool {
 			if edit.choices != nil && k.Mods == 0 { // a choice: arrows walk the options, Enter takes one
@@ -162,7 +158,7 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 				switch k.Key {
 				case ui.KeyDown, ui.KeyUp:
 					if len(shown) > 0 {
-						edit.moved = true
+						edit.moved, edit.reveal = true, true
 						if at := edit.lit(shown); at < 0 {
 							edit.hi = pick(k.Key == ui.KeyDown, 0, len(shown)-1)
 						} else {
@@ -198,8 +194,11 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 			return true
 		})
 	if edit.choices != nil {
+		if input.Changed() {
+			edit.hi, edit.moved, edit.reveal = -1, false, true
+		}
 		edit.at = input.Bounds()
-		a.choiceList(c, edit)
+		a.choiceList(c, edit, input)
 	}
 	if edit.toEnd { // the text was rewritten (a multi-select's option toggled): type on after it
 		edit.toEnd = false
@@ -230,6 +229,10 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 	th := a.th
 	v := ui.Row(c.Key("value")).Label(label).Role(ui.RoleButton).Tooltip(pick(value == "", label, value)).Focusable().
 		Cursor(ui.CursorText).Grow(1).Shrink(1).MinWidth(0).PaddingX(supertagCellPad).Radius(4)
+	choice := core.HasOptions(def.TypeOf())
+	if choice {
+		v.Cursor(ui.CursorPointer).AlignItems(ui.Center)
+	}
 	if v.Hovered() {
 		v.Background(th.raised)
 	}
@@ -239,7 +242,7 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 		case value != "" && ok && def.TypeOf() == core.TypeChoice:
 			st := tsCaption
 			st.face = faceUI
-			a.statePill(c.Key("pill"), st, fit, strings.EqualFold(def.Name, "status"))
+			a.statePill(c.Key("pill"), st, fit, strings.EqualFold(def.Name, "status")).Shrink(1).MinWidth(0)
 		case value != "" && ok && def.TypeOf() == core.TypeMulti:
 			a.multiPills(c, fit)
 		case value == "":
@@ -249,6 +252,10 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 		}
 		a.unfitMark(c, def, value)
 		a.openValueButton(c, def, value)
+		if choice && (v.Hovered() || v.Focused()) {
+			ui.Box(c).Grow(1)
+			iconEl(c, "chevron-down", th.text2).Size(14, 14)
+		}
 	})
 	if v.Clicked() || v.Shortcut(0, ui.KeyEnter) {
 		a.openCell(c, cell, def, value, v.Bounds())
@@ -342,61 +349,79 @@ func (a *app) unfitMark(c *ui.Context, def core.Field, value string) {
 	})
 }
 
-// choiceList hangs a choice field's options under its input: the one the
-// arrows reached on the selection wash; a click takes one.
-func (a *app) choiceList(c *ui.Context, edit *supertagEdit) {
+// Keep the editor visible. Prefer below it, flipping up when more of
+// the list would fit there. Long lists scroll independently of the table.
+func (a *app) choiceList(c *ui.Context, edit *supertagEdit, input ui.Element) {
 	at := edit.at
-	if at.W == 0 {
-		return // not laid out yet
+	if at.W <= 0 {
+		return
 	}
 	th := a.th
-	w, h := c.Size()
 	shown := edit.shown()
 	lit := edit.lit(shown)
+	rowH := a.optionHeight()
+	w, h := c.Size()
+	top, right, bottom, left := c.SafeArea()
+	left, top = left+8, top+8
+	right, bottom = w-right-8, h-bottom-8
+	width := min(max(224, at.W), 320, right-left)
+	height := 10 + rowH*float32(max(1, min(8, len(shown))))
+	y := at.Y + at.H + 4
+	if above, below := at.Y-4-top, bottom-y; below < height && above > below {
+		height = min(height, above)
+		y = at.Y - 4 - height
+	} else {
+		height = min(height, below)
+	}
+	if height <= 0 || width <= 0 {
+		return
+	}
+	x := max(left, min(at.X, right-width))
 	ui.Overlay(c, func() {
-		mw := max(at.W, 180)
-		top := at.Y + at.H + 4
-		list := a.popover(ui.Column(c.Key("choices")).Absolute().Left(min(at.X, w-mw-8)).Top(min(top, h-40)).Width(mw).
-			Padding(6).Gap(1).Label("Options for " + edit.field).Role(ui.RoleListBox))
-		list.FocusRing(false).KeepFocus() // a click on an option leaves the typing in the input
-		list.Children(func() {
+		list := a.popover(ui.Column(c.Key("choices")).Absolute().Left(x).Top(max(top, min(y, bottom-height))).Size(width, height).
+			Padding(5).Label("Options for " + edit.field).Role(ui.RoleListBox))
+		input.HasPopup(ui.PopupListBox).Expanded(true)
+		list.KeepFocus().Multiselectable(edit.multi).Children(func() {
 			if len(shown) == 0 {
-				tsCaption.on(ui.Text(c, pick(len(edit.choices) == 0, "No options yet: add them in the definition", "No option has that"))).
-					TextColor(th.text2).Padding(6, 8)
+				tsCaption.on(ui.Text(c, pick(len(edit.choices) == 0, "No options defined", "No matching options"))).TextColor(th.text2).Padding(6, 9)
 				return
 			}
-			for i, o := range shown {
-				r := ui.Row(c.Key("option " + o)).Height(28).PaddingX(8).AlignItems(ui.Center).Radius(6).
-					Cursor(ui.CursorPointer).Role(ui.RoleOption).Label(o).Checked(i == lit)
-				switch {
-				case i == lit:
-					r.Background(th.textSel)
-				case r.Hovered():
-					r.Background(th.hover)
-				}
-				on := edit.multi && edit.multiChosen(o)
-				if edit.multi {
-					r.Checked(on).Gap(6)
-				}
-				r.Children(func() {
-					if edit.multi { // a tick on the options chosen, room for one on the rest
-						mark := ui.Box(c.Key("mark")).Size(14, 14).Shrink(0)
-						if on {
-							mark.Draw(func(p *ui.Painter, rc ui.Rect) { drawIcon(p, rc, "check", 13, th.accent) })
-						}
-					}
-					tsUI.on(ui.Text(c, o)).TextColor(th.text).SingleLine()
-				})
-				if r.Clicked() {
+			ui.Scroll(c.Key("options")).Grow(1).Shrink(1).MinHeight(0).Clip().Children(func() {
+				for i, o := range shown {
+					on := strings.EqualFold(o, strings.TrimSpace(edit.before))
 					if edit.multi {
-						edit.toggle(o)
-					} else {
-						edit.text, edit.done = o, 1
+						on = edit.multiChosen(o)
 					}
-					c.Invalidate()
+					r := ui.Row(c.Key("option " + o)).Height(rowH).Shrink(0).PaddingX(9).Gap(8).AlignItems(ui.Center).Radius(6).
+						Cursor(ui.CursorPointer).Role(ui.RoleOption).Label(o).Checked(on).Tooltip(o)
+					if i == lit {
+						input.ActiveDescendant(r)
+						if edit.reveal {
+							r.ScrollIntoView()
+						}
+						r.Background(th.sideChosen)
+					} else if r.Hovered() {
+						r.Background(th.hover)
+					}
+					r.Children(func() {
+						a.statePill(c.Key("pill"), tsCaption, o, strings.EqualFold(edit.field, "status")).Shrink(1).MinWidth(0)
+						ui.Box(c).Grow(1)
+						if on {
+							iconEl(c, "check", th.accentText)
+						}
+					})
+					if r.Clicked() {
+						if edit.multi {
+							edit.toggle(o)
+						} else {
+							edit.text, edit.done = o, 1
+						}
+						c.Invalidate()
+					}
 				}
-			}
+			})
 		})
+		edit.reveal = false
 	})
 }
 
@@ -700,7 +725,7 @@ func (a *app) fieldTypeMenu(c *ui.Context, p *pageState, def core.Field) {
 		tsCaption.on(ui.Text(c, fieldTypeName(def.TypeOf()))).TextColor(th.text2).SingleLine().Shrink(1).MinWidth(0)
 		iconEl(c, "chevron-down", th.text3)
 	})
-	b.Menu(func(m *ui.Menu) { a.fieldTypeItems(c, m, p, def, false) })
+	a.pickerMenu(c, b, func(m *ui.Menu) { a.fieldTypeItems(c, m, p, def, false) })
 }
 
 // optionsEditor lists a choice field's options under it: each a chip a
