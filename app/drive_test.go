@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -167,5 +168,64 @@ func TestCloudPlaceholderPreservesOpenPage(t *testing.T) {
 	a.poll(time.Now())
 	if a.drive.issue != "" {
 		t.Fatal(a.drive.issue)
+	}
+}
+
+// Tear reduced the stale-page failures to replacing a file with its mtime
+// intact, or replacing it while another file is offline.
+func TestSharedRefreshWithOfflineSettingsAndNotes(t *testing.T) {
+	h := links(t, "- red\n", map[string]string{"pages/q.md": "- second\n"})
+	a := h.a
+	a.prefs.Shared = true
+	a.toggleFavorite("q")
+	p := a.shown.st.path
+	cfg := configPath(a.dir)
+	q := filepath.Join(a.dir, "pages", "q.md")
+	evict := func(path string) string {
+		t.Helper()
+		stub := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".icloud")
+		if err := os.Rename(path, stub); err != nil {
+			t.Fatal(err)
+		}
+		return stub
+	}
+	qStub, cfgStub := evict(q), evict(cfg)
+	a.poll(time.Now())
+	a.toggleFavorite("p")
+	if _, err := os.Stat(cfg); !os.IsNotExist(err) || !a.isFavorite("q") || a.isFavorite("p") {
+		t.Fatal("changed offline settings", err)
+	}
+	info, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := p + ".new"
+	if err = os.WriteFile(replacement, []byte("- sky\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mod := info.ModTime()
+	if runtime.GOOS != "darwin" && runtime.GOOS != "ios" && runtime.GOOS != "linux" && runtime.GOOS != "android" {
+		mod = mod.Add(time.Minute)
+	}
+	if err = os.Chtimes(replacement, mod, mod); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(replacement, p); err != nil {
+		t.Fatal(err)
+	}
+	a.poll(time.Now())
+	if a.shown.doc.Blocks[0].Content != "sky" || !a.g.find("q").exists || a.drive.issue == "" {
+		t.Fatal("missed replacement or dropped offline page")
+	}
+	if err = os.Rename(qStub, q); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(cfgStub, cfg); err != nil {
+		t.Fatal(err)
+	}
+	a.poll(time.Now())
+	a.toggleFavorite("p")
+	if !a.isFavorite("q") || !a.isFavorite("p") || a.drive.issue != "" {
+		t.Fatal("settings did not recover")
 	}
 }

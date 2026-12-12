@@ -153,11 +153,12 @@ func displayName(sub, file, format string) string {
 	return core.PageName(file)
 }
 
-// stamp is what the disk check compares: a file's modification time and
-// size, as last read or written.
+// stamp identifies the version of the file last read or written.
 type stamp struct {
-	mod  time.Time
-	size int64
+	inode   uint64
+	changed int64
+	mod     time.Time
+	size    int64
 }
 
 func stampOf(path string) (stamp, error) {
@@ -165,7 +166,7 @@ func stampOf(path string) (stamp, error) {
 	if err != nil {
 		return stamp{}, err
 	}
-	return stamp{st.ModTime(), st.Size()}, nil
+	return fileStamp(st), nil
 }
 
 // store is the open page's file. Saving never blocks typing: the outline
@@ -196,22 +197,15 @@ type store struct {
 }
 
 func openStore(path string) (*store, []byte, error) {
-	if cloudPlaceholder(path) {
+	if core.CloudPlaceholder(path) {
 		return nil, nil, errors.New("download the note from iCloud Drive before opening it")
 	}
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		data, err = nil, nil
-	}
-	if err != nil {
+	data, st, err := readStamped(path)
+	exists := err == nil
+	if !exists && !errors.Is(err, os.ErrNotExist) {
 		return nil, nil, err
 	}
-	s := &store{path: path, disk: data, exists: data != nil, queue: make(chan []byte, 1)}
-	if data == nil {
-		_, statErr := os.Stat(path)
-		s.exists = statErr == nil // an empty file
-	}
-	s.stamp, _ = stampOf(path)
+	s := &store{path: path, disk: data, stamp: st, exists: exists, queue: make(chan []byte, 1)}
 	go s.writer()
 	return s, data, nil
 }
@@ -250,7 +244,7 @@ func (s *store) writer() {
 // or read. Called with mu held.
 func (s *store) replace(data []byte) error {
 	for try := 0; try < 8; try++ {
-		if cloudPlaceholder(s.path) {
+		if core.CloudPlaceholder(s.path) {
 			return errors.New("download the note from iCloud Drive before saving")
 		}
 		err := core.ReplaceFile(s.path, s.disk, s.exists, data)

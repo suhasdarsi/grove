@@ -216,7 +216,7 @@ func readStamped(path string) ([]byte, stamp, error) {
 		n, err := f.Read(data[len(data):cap(data)])
 		data = data[:len(data)+n]
 		if err == io.EOF {
-			return data, stamp{info.ModTime(), info.Size()}, nil
+			return data, fileStamp(info), nil
 		}
 		if err != nil {
 			return nil, stamp{}, err

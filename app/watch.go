@@ -18,11 +18,12 @@ import (
 // on the next check. Tests scan in place.
 
 type scanResult struct {
-	issue  error
-	files  []pageFile
-	stamps map[string]stamp // rel -> stamp
-	config stamp
-	trash  []core.Recycled
+	issue       error
+	unavailable map[string]bool
+	files       []pageFile
+	stamps      map[string]stamp // rel -> stamp
+	config      stamp
+	trash       []core.Recycled
 }
 
 // scanGraph lists the graph in dir, naming journals in format. It takes
@@ -54,12 +55,16 @@ func (a *app) poll(now time.Time) {
 	}
 	dir, format, shared := a.dir, a.g.dateFmt, a.prefs.Shared
 	scan := func() scanResult {
+		var unavailable map[string]bool
 		if shared {
-			if err := checkShared(dir); err != nil {
+			unavailable = make(map[string]bool)
+			if err := inspectShared(dir, unavailable); err != nil {
 				return scanResult{issue: err}
 			}
 		}
-		return scanGraph(dir, format)
+		r := scanGraph(dir, format)
+		r.unavailable = unavailable
+		return r
 	}
 	if !a.scanAsync {
 		a.applyScan(scan(), now)
@@ -85,6 +90,9 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 		return
 	}
 	a.drive.issue = ""
+	if len(r.unavailable) > 0 {
+		a.drive.issue = "Some files are offline. Download them in Files or Finder to refresh them."
+	}
 	byRel := make(map[string]*pageState, len(a.g.byName))
 	for _, p := range a.g.byName {
 		byRel[p.rel] = p
@@ -92,7 +100,7 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 	seen := make(map[*pageState]bool, len(r.files))
 	for _, f := range r.files {
 		st, ok := r.stamps[f.rel]
-		if !ok {
+		if !ok || r.unavailable[f.rel] {
 			continue
 		}
 		p := byRel[f.rel]
@@ -127,9 +135,9 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 		}
 	}
 	for _, p := range a.g.byName {
-		if p.exists && !seen[p] && a.settled(p) {
+		if p.exists && !seen[p] && !r.unavailable[p.rel] && a.settled(p) {
 			path := filepath.Join(a.dir, filepath.FromSlash(p.rel))
-			if _, err := os.Stat(path); !os.IsNotExist(err) || cloudPlaceholder(path) {
+			if _, err := os.Stat(path); !os.IsNotExist(err) || core.CloudPlaceholder(path) {
 				continue // written since the scan began
 			}
 			a.removed(p)
@@ -138,7 +146,7 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 	if r.trash != nil {
 		a.setTrash(r.trash)
 	}
-	if r.config != a.configStamp {
+	if !r.unavailable[core.ConfigFile] && r.config != a.configStamp {
 		a.configStamp = r.config
 		a.loadFavorites()
 		if a.g.setDateFormat(readDateFormat(a.dir)) {

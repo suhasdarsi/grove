@@ -12,6 +12,12 @@ import (
 	"strings"
 )
 
+// CloudPlaceholder reports whether a provider has left a file offline.
+func CloudPlaceholder(path string) bool {
+	_, err := os.Lstat(filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".icloud"))
+	return err == nil || Dataless(path)
+}
+
 // Grove keeps its housekeeping in one folder of the graph, grove/:
 //
 //	grove/bak/<file without .md>/<time>.md  versions of pages it wrote over
@@ -100,6 +106,9 @@ func UpdateConfig(dir string, edit func(*Config)) error {
 		return err
 	}
 	path := filepath.Join(dir, filepath.FromSlash(ConfigFile))
+	if CloudPlaceholder(path) {
+		return errors.New("download the graph settings in Files or Finder before changing them")
+	}
 	raw := map[string]json.RawMessage{}
 	data, err := os.ReadFile(path)
 	switch {
@@ -140,7 +149,10 @@ func UpdateConfig(dir string, edit func(*Config)) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return WriteFileAtomic(path, out)
+	if CloudPlaceholder(path) {
+		return errors.New("graph settings went offline while saving")
+	}
+	return ReplaceFile(path, data, data != nil, out)
 }
 
 // CarryLogseq moves an older graph's housekeeping from logseq/ to grove/:

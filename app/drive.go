@@ -206,22 +206,23 @@ func (a *app) driveScreen(c *ui.Context, copying bool) {
 	})
 }
 
-func cloudPlaceholder(path string) bool {
-	_, err := os.Lstat(filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".icloud"))
-	return err == nil || dataless(path)
-}
-
 // A shared library must already be a graph. In particular a provider
 // temporarily showing an empty directory is never a new library.
 func checkShared(dir string) error {
+	return inspectShared(dir, nil)
+}
+
+// Opening or copying requires every note. A running library can keep the
+// cached documents for evicted files and still refresh downloaded ones.
+func inspectShared(dir string, unavailable map[string]bool) error {
 	if dir == "" {
 		return errors.New("choose the folder containing pages and journals")
 	}
-	if _, err := os.Stat(filepath.Join(dir, copyMarker)); !os.IsNotExist(err) || cloudPlaceholder(filepath.Join(dir, copyMarker)) {
+	if _, err := os.Stat(filepath.Join(dir, copyMarker)); !os.IsNotExist(err) || core.CloudPlaceholder(filepath.Join(dir, copyMarker)) {
 		return errors.New("the copy has not finished")
 	}
 	for _, sub := range []string{"pages", "journals"} {
-		if dataless(filepath.Join(dir, sub)) {
+		if core.Dataless(filepath.Join(dir, sub)) {
 			return fmt.Errorf("download the %s folder first", sub)
 		}
 		entries, err := os.ReadDir(filepath.Join(dir, sub))
@@ -229,13 +230,23 @@ func checkShared(dir string) error {
 			return fmt.Errorf("choose the downloaded Grove folder containing pages and journals (%w)", err)
 		}
 		for _, e := range entries {
-			if strings.HasSuffix(e.Name(), ".icloud") || dataless(filepath.Join(dir, sub, e.Name())) {
-				return fmt.Errorf("download %s in Files or Finder first", strings.TrimSuffix(strings.TrimPrefix(e.Name(), "."), ".icloud"))
+			if strings.HasSuffix(e.Name(), ".icloud") || core.Dataless(filepath.Join(dir, sub, e.Name())) {
+				name := e.Name()
+				if strings.HasSuffix(name, ".icloud") {
+					name = strings.TrimSuffix(strings.TrimPrefix(name, "."), ".icloud")
+				}
+				if unavailable == nil {
+					return fmt.Errorf("download %s in Files or Finder first", name)
+				}
+				unavailable[sub+"/"+name] = true
 			}
 		}
 	}
-	if cloudPlaceholder(configPath(dir)) {
-		return errors.New("download the graph settings first")
+	if core.CloudPlaceholder(configPath(dir)) {
+		if unavailable == nil {
+			return errors.New("download the graph settings first")
+		}
+		unavailable[core.ConfigFile] = true
 	}
 	return nil
 }
@@ -287,7 +298,7 @@ func copyGraph(src, dst string) error {
 			if err != nil {
 				return err
 			}
-			if strings.HasSuffix(path, ".icloud") || dataless(filepath.Join(from, path)) {
+			if strings.HasSuffix(path, ".icloud") || core.Dataless(filepath.Join(from, path)) {
 				return fmt.Errorf("download %s first", path)
 			}
 			if d.IsDir() {
