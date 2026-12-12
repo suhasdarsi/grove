@@ -4,6 +4,21 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.23.9] - 2026-12-12
+
+### Changed
+
+- Single select and Multi-select options now get automatic colors. Right-click
+  an option and choose Color to customize it. Colors follow renamed options.
+- Sidebar context menus now follow the active Grove theme.
+- Date fields show a calendar on hover or focus. Checkboxes and links have
+  larger touch targets on mobile.
+
+### Fixed
+
+- Outdated Multi-select options no longer hide colors on valid selections.
+- Changing a tag icon returns focus to the note you were editing.
+
 ## [0.23.8] - 2026-12-12
 
 ### Changed
