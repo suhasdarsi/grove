@@ -239,11 +239,11 @@ func (a *app) itemKey(it item) any {
 	case itemZoomEmpty:
 		return "zoom note"
 	case itemRefs:
-		return "refs"
+		return "refs " + it.p.rel
 	case itemUnlinked:
 		return "unlinked"
 	case itemRefPage:
-		return "refpage " + strconv.Itoa(it.row) + " " + it.p.rel
+		return "refpage " + strconv.Itoa(it.row) + " " + it.p.rel + " " + it.group
 	}
 	return "header"
 }

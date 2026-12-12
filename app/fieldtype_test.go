@@ -76,7 +76,10 @@ func TestChoiceFieldOffersItsOptionsKeyboardFirst(t *testing.T) {
 	}
 
 	// Typing filters; Enter writes the option's own spelling.
-	h.clickNth("Edit Status", 2) // Alpha, edited above, now sits third
+	h.clickNth("Edit Status", 1) // The unsorted list keeps pages alphabetical after edits.
+	if edit := h.a.supertagEdit; edit == nil || edit.p != h.a.g.find("Alpha") {
+		t.Fatal("expected to reopen Alpha's status")
+	}
 	h.tt.Frame()
 	h.tt.Type("PUB")
 	h.tt.Frame()

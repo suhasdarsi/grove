@@ -16,6 +16,7 @@ import (
 )
 
 type supertagCell struct {
+	tag    string // In a table, use the column’s tag even on a note with multiple tags.
 	p      *pageState
 	b      *core.Block // nil when adding a field to the definition
 	field  string
@@ -223,7 +224,7 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 		return
 	}
 	th := a.th
-	v := ui.Row(c.Key("value")).Label(label).Role(ui.RoleButton).Tooltip(label).Focusable().
+	v := ui.Row(c.Key("value")).Label(label).Role(ui.RoleButton).Tooltip(pick(value == "", label, value)).Focusable().
 		Cursor(ui.CursorText).Grow(1).Shrink(1).MinWidth(0).PaddingX(supertagCellPad).Radius(4)
 	if v.Hovered() {
 		v.Background(th.raised)
@@ -256,6 +257,9 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 func (a *app) cellDef(cell supertagCell) core.Field {
 	if cell.field == "" || cell.addTag || cell.opt != 0 {
 		return core.Field{}
+	}
+	if cell.tag != "" {
+		return a.fieldDefOf(cell.tag, cell.field)
 	}
 	var tags []string
 	switch {
@@ -689,35 +693,10 @@ func (a *app) fieldTypeMenu(c *ui.Context, p *pageState, def core.Field) {
 		b.Background(th.hover)
 	}
 	b.Children(func() {
-		tsCaption.on(ui.Text(c, fieldTypeName(def.TypeOf()))).TextColor(th.text2).SingleLine()
+		tsCaption.on(ui.Text(c, fieldTypeName(def.TypeOf()))).TextColor(th.text2).SingleLine().Shrink(1).MinWidth(0)
 		iconEl(c, "chevron-down", th.text3)
 	})
-	b.Menu(func(m *ui.Menu) {
-		for _, t := range core.FieldTypes {
-			if m.Item(fieldTypeName(t)).Chosen() && t != def.TypeOf() {
-				a.finishSupertagEdit(true)
-				a.setFieldType(p, def.Name, t)
-				c.Invalidate()
-			}
-		}
-	})
-}
-
-// setFieldType writes a field's type in the tag's definition.
-func (a *app) setFieldType(p *pageState, field, typ string) {
-	if err := a.open(p); err != nil {
-		a.notice = err.Error()
-		return
-	}
-	defer a.use(&a.note)()
-	a.cur = p
-	a.change(func() error {
-		template, err := ensureSupertagTemplate(p)
-		if err != nil {
-			return err
-		}
-		return core.SetFieldType(p.doc, template, field, typ)
-	})
+	b.Menu(func(m *ui.Menu) { a.fieldTypeItems(c, m, p, def, false) })
 }
 
 // optionsEditor lists a choice field's options under it: each a chip a

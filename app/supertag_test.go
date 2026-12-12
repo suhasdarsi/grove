@@ -302,6 +302,16 @@ func TestSupertagWorkflowEditsFieldsAndCreatesTodayBlock(t *testing.T) {
 	h.shown("Alpha", "Beta", "Morgan", "Lee")
 }
 
+// The type icon at the start of the property heading aligns with the values.
+func propertyStart(h *harness, name string) (float32, bool) {
+	for _, info := range h.tt.AccessAll() {
+		if info.Name == "Property "+name {
+			return info.Bounds.X + supertagCellPad, true
+		}
+	}
+	return 0, false
+}
+
 func TestSupertagDefinitionToggleKeepsResultsAndOtherPanes(t *testing.T) {
 	listByDefault(t) // a test of the list
 	h := links(t, "- Alpha #Project\n  - Owner: Morgan\n", map[string]string{
@@ -330,6 +340,9 @@ func TestSupertagDefinitionToggleKeepsResultsAndOtherPanes(t *testing.T) {
 	for _, pair := range [][2]string{{"Owner", "Morgan"}, {"Default value", "Alex"}} {
 		heading, headOK := h.tt.Find(pair[0])
 		value, valueOK := h.tt.Find(pair[1])
+		if pair[0] == "Owner" {
+			heading.X, headOK = propertyStart(h, pair[0])
+		}
 		if !headOK || !valueOK || heading.X != value.X {
 			t.Fatalf("%q starts at %v, %q starts at %v", pair[0], heading.X, pair[1], value.X)
 		}
@@ -407,19 +420,19 @@ func TestSupertagTableScrollsColumnsTogetherWhenTheyOverflow(t *testing.T) {
 		t.Fatal("table has no horizontal overflow at a narrow width")
 	}
 	renderSupertag(t, h, "GROVE_SUPERTAG_SCROLL_START_PREVIEW")
-	head, headOK := h.tt.Find("Status")
+	head, headOK := propertyStart(h, "Status")
 	cell, cellOK := h.tt.Find("Ready")
 	alpha, alphaOK := h.tt.Find("Alpha")
 	toolbar, toolbarOK := h.tt.Find("Add field")
-	if !headOK || !cellOK || !alphaOK || !toolbarOK || head.X != cell.X {
+	if !headOK || !cellOK || !alphaOK || !toolbarOK || head != cell.X {
 		t.Fatalf("field heading and value do not start together: %v, %v", head, cell)
 	}
 	h.tt.Scroll(alpha.X+30, alpha.Y+alpha.H/2, h.a.supertagScroll.MaxX, 0)
 	h.tt.Frame()
-	afterHead, headOK := h.tt.Find("Status")
+	afterHead, headOK := propertyStart(h, "Status")
 	afterCell, cellOK := h.tt.Find("Ready")
 	afterToolbar, toolbarOK := h.tt.Find("Add field")
-	if !headOK || !cellOK || !toolbarOK || afterHead.X >= head.X || afterHead.X != afterCell.X || afterToolbar.X != toolbar.X {
+	if !headOK || !cellOK || !toolbarOK || afterHead >= head || afterHead != afterCell.X || afterToolbar.X != toolbar.X {
 		t.Fatalf("heading and cell should scroll together while Add field stays put: %v, %v, %v", afterHead, afterCell, afterToolbar)
 	}
 	renderSupertag(t, h, "GROVE_SUPERTAG_SCROLLED_PREVIEW")

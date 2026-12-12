@@ -111,7 +111,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	setView := func(v tableView) { a.setTagView(name, v) }
 	th := a.th
 	const (
-		blockWidth, fieldWidth, pageWidth = 220, 112, 148
+		blockWidth, fieldWidth, pageWidth = 220, 110, 148
 		blockGrow, fieldGrow, pageGrow    = 2.5, 1.3, 1.4
 		columnGap, tablePad               = 8, 10
 		rowHeight, rowGap                 = 34, 2
@@ -125,16 +125,30 @@ func (a *app) supertagDetailView(c *ui.Context) {
 		}
 		fieldsW += widths[i]
 	}
-	minWidth := float32(blockWidth) + fieldsW + float32(pageWidth+columnGap*(len(fields)+1)+2*tablePad)
+	// A page result already links to its source in the title.
+	showPage := arr.hasBlocks || view.Sort == columnPage
+	minWidth := float32(blockWidth) + fieldsW + float32(columnGap*len(fields)+2*tablePad)
+	if showPage {
+		minWidth += pageWidth + columnGap
+	}
 	heading := func(col, label string, width, weight, pad float32) {
-		ui.Row(c.Key("heading " + col)).Width(width).Grow(weight).Shrink(0).Children(func() {
-			ui.Row(c).Grow(1).MinWidth(0).PaddingX(pad).Children(func() {
-				a.sortHeading(c, col, label, view, setView)
+		ui.Column(c.Key("heading " + col)).Width(width).Grow(weight).Shrink(0).Children(func() {
+			ui.Row(c).Height(pick[float32](a.phone || onIOS, 36, 28)).AlignItems(ui.Center).Children(func() {
+				if col == columnTitle || col == columnPage {
+					a.sortHeading(c, col, label, view, setView)
+				} else {
+					a.propertyHeading(c, tag, a.fieldDefOf(name, col), view, setView, pad)
+				}
 			})
 		})
 	}
-	ui.Column(c.Key("supertag results")).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
-		Padding(pick[float32](view.Cards, 28, 16), 14, 0, 14).Gap(pick[float32](view.Cards, 20, 12)).Children(func() {
+	results := ui.Column(c.Key("supertag results")).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1)
+	if view.Cards {
+		results.Width(itemMaxW)
+	} else {
+		results.WidthPercent(100).MaxWidth(1540)
+	}
+	results.Padding(pick[float32](view.Cards, 28, 16), 14, 0, 14).Gap(pick[float32](view.Cards, 20, 12)).Children(func() {
 		// No title: the sidebar's row and the breadcrumb name the tag. One
 		// toolbar: New at the left; the view, sort, group, filter and the
 		// tag's menu at the right, wrapping under at a narrow width.
@@ -163,6 +177,11 @@ func (a *app) supertagDetailView(c *ui.Context) {
 					}
 					setView(v)
 				})
+				if !view.Cards {
+					ui.Row(c.Key("fields toolbar")).Role(ui.RoleToolbar).Label("Fields on #" + name).AlignItems(ui.Center).Gap(4).Children(func() {
+						a.supertagFieldAction(c, tag, nil)
+					})
+				}
 				a.sortControl(c, names, view, setView)
 				if len(fields) > 0 {
 					a.groupControl(c, names, view, setView, false)
@@ -217,20 +236,17 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			ui.Row(c.Key("table header")).AlignItems(ui.Center).Shrink(0).Children(func() {
 				head = ui.Row(c.Key("tagged block headings")).Clip().Grow(1).MinWidth(0)
 				head.Children(func() {
-					ui.Row(c).MinWidth(minWidth).Grow(1).Gap(columnGap).Padding(7, tablePad).Children(func() {
+					ui.Row(c).MinWidth(minWidth).Grow(1).Gap(columnGap).Padding(3, tablePad).Children(func() {
 						heading(columnTitle, "Title", blockWidth, blockGrow, 0)
 						for i, field := range fields {
 							heading(field.name, field.name, widths[i], fieldGrow, supertagCellPad)
 						}
-						heading(columnPage, "From page", pageWidth, pageGrow, 0)
+						if showPage {
+							heading(columnPage, "From page", pageWidth, pageGrow, 0)
+						}
 					})
 				})
-				toolbar := ui.Row(c.Key("fields toolbar")).Absolute().Right(0).Top(0).Bottom(0).
-					Role(ui.RoleToolbar).Label("Fields on #" + name).AlignItems(ui.Center).PaddingX(4)
-				if edit := a.supertagEdit; edit != nil && edit.supertagCell == (supertagCell{p: tag}) {
-					toolbar.Background(th.raised)
-				}
-				toolbar.Children(func() { a.supertagFieldAction(c, tag, nil) })
+
 			})
 			ui.Box(c.Key("header rule")).FillWidth().Height(1).Shrink(0).Background(a.cardRim()) // a hairline, not a bar
 		})
@@ -259,7 +275,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 		}
 		list := ui.List(c, &a.supertagNodes, count).Grow(1).MinHeight(0).RowWidth(minWidth).
 			MaxHeight(float32(count)*(rowHeight+rowGap) + 14).Gap(rowGap).
-			TrackScroll(&a.supertagScroll).KeepScrollbars(true)
+			TrackScroll(&a.supertagScroll).KeepScrollbars(false)
 		list.Rows(func(rowUI ui.ListRow) {
 			c, i := rowUI.Context, rowUI.Index
 			if len(rows) == 0 {
@@ -274,6 +290,9 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			}
 			entry := rows[arr.line(i)]
 			r := ui.Row(c).Height(rowHeight).Gap(columnGap).PaddingX(tablePad).AlignItems(ui.Center).Radius(5)
+			if i%2 == 1 {
+				r.Background(th.hover.Alpha(0.36))
+			}
 			if r.Hovered() {
 				r.Background(th.hover)
 			}
@@ -281,7 +300,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				ui.Row(c).Width(blockWidth).Grow(blockGrow).Shrink(0).AlignItems(ui.Center).Gap(4).Children(func() {
 					if entry.b.Pre { // a tagged page: its title, a link to it
 						t := tsUI.on(ui.Text(c.Key("source"), entry.p.name)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
-							TextColor(th.link).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Tooltip("Open page")
+							TextColor(th.link).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Tooltip(entry.p.name)
 						a.sourceLink(c, t, entry.p, nil)
 						return
 					}
@@ -296,8 +315,11 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				for i, field := range fields {
 					value := a.fieldValue(entry.b, field.name)
 					ui.Row(c.Key(field.name)).Width(widths[i]).Grow(fieldGrow).Shrink(0).AlignItems(ui.Center).Children(func() {
-						a.supertagValue(c, supertagCell{p: entry.p, b: entry.b, field: field.name, in: a.sheet}, value, "Edit "+field.name)
+						a.supertagValue(c, supertagCell{p: entry.p, b: entry.b, tag: name, field: field.name, in: a.sheet}, value, "Edit "+field.name)
 					})
+				}
+				if !showPage {
+					return
 				}
 				// The page, where it says more than the title does.
 				pageName := entry.p.name

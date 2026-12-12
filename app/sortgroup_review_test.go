@@ -48,7 +48,7 @@ func TestFieldsNamedTitleAndPageAreTheirOwnColumns(t *testing.T) {
 		"- b-one #T\n\t- Title: 2\n\t- Page: z\n- a-two #T\n\t- Title: 1\n\t- Page: y\n", nil)
 	h.openTagTable("T") // two headings of one key panicked here
 	// The Page field is its own column; the one for the source page is "From page".
-	for name, want := range map[string]int{"Sort by Title": 2, "Sort by Page": 1, "Sort by From page": 1} {
+	for name, want := range map[string]int{"Sort by Title": 1, "Property Title": 1, "Property Page": 1, "Sort by From page": 1} {
 		n := 0
 		for _, info := range h.tt.AccessAll() {
 			if info.Name == name {

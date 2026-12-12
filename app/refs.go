@@ -10,6 +10,12 @@ import (
 	"grove/core"
 )
 
+// Pin edits only in the section where they began until the page is reopened.
+type keptReference struct {
+	p        *pageState
+	unlinked bool
+}
+
 // refGroup is one page's blocks in the shown page's references: each
 // shows with what is under it.
 type refGroup struct {
@@ -37,20 +43,22 @@ func (a *app) references(t *pageState, skip map[*pageState]bool, add func(sectio
 		}
 	}
 	pages = a.withKept(pages)
-	groups, n := a.refGroups(t, pages, a.g.linked[name], func(b *core.Block) bool {
+	groups, n := a.refGroups(t, false, pages, a.g.linked[name], func(b *core.Block) bool {
 		return refersTo(b.PageRefs, name)
 	})
 	if n > 0 || len(groups) > 0 {
 		a.items = append(a.items, item{kind: itemRefs, p: t, row: n})
-		for _, g := range groups {
-			add(0, g)
+		if !a.linkedClosed[t] {
+			for _, g := range groups {
+				add(0, g)
+			}
 		}
 	}
 
 	if skip != nil {
 		return
 	}
-	groups, n = a.refGroups(t, a.withKept(a.mentioning(name)), nil, func(b *core.Block) bool {
+	groups, n = a.refGroups(t, true, a.withKept(a.mentioning(name)), nil, func(b *core.Block) bool {
 		return !refersTo(b.PageRefs, name) && containsLower(b.Content, name)
 	})
 	if n == 0 && len(groups) == 0 {
@@ -73,11 +81,11 @@ func (a *app) references(t *pageState, skip map[*pageState]bool, add func(sectio
 // for each page: every matching block holds one at least, so on a page
 // saved since (its index is current) and with no kept blocks, the walk
 // stops once it has found that many.
-func (a *app) refGroups(t *pageState, pages []*pageState, want map[*pageState]int, match func(*core.Block) bool) (groups []refGroup, n int) {
+func (a *app) refGroups(t *pageState, unlinked bool, pages []*pageState, want map[*pageState]int, match func(*core.Block) bool) (groups []refGroup, n int) {
 	sortPages(pages)
 	keptOn := map[*pageState]bool{}
-	for _, p := range a.kept {
-		keptOn[p] = true
+	for _, k := range a.kept {
+		keptOn[k.p] = true
 	}
 	for _, p := range pages {
 		if p == t {
@@ -98,7 +106,11 @@ func (a *app) refGroups(t *pageState, pages []*pageState, want map[*pageState]in
 					continue
 				}
 				m := match(b)
-				if m || a.kept[b] == p {
+				k := a.kept[b]
+				if k.p == p && k.unlinked != unlinked {
+					continue
+				}
+				if m || k.p == p {
 					if m {
 						n++
 						if left > 0 {
@@ -125,7 +137,8 @@ func (a *app) withKept(pages []*pageState) []*pageState {
 	for _, p := range pages {
 		have[p] = true
 	}
-	for _, p := range a.kept {
+	for _, k := range a.kept {
+		p := k.p
 		if !have[p] {
 			have[p] = true
 			pages = append(pages, p)
@@ -197,38 +210,53 @@ func refersTo(refs []string, lower string) bool {
 	return false
 }
 
-// refsLabel is a references section's caption over a full-width divider. The
-// unlinked one opens and closes its section.
+// A journal has a separate disclosure for each day. Folding references
+// changes the view only, never the source blocks' collapsed state.
 func (a *app) refsLabel(c *ui.Context, it item) {
 	th := a.th
-	var label string
-	switch {
-	case it.kind == itemRefs:
-		label = plural(it.row, "linked reference")
-	case it.row < 0:
-		label = "Unlinked references"
-	default:
+	linked := it.kind == itemRefs
+	label := plural(it.row, "linked reference")
+	open := !a.linkedClosed[it.p]
+	if !linked {
 		label = plural(it.row, "unlinked reference")
-	}
-	top := float32(48)
-	if it.kind == itemUnlinked || a.journal { // under a day, they stay with it
-		top = 32
-	}
-	col := ui.Column(c).Padding(top, a.gut, 8, a.gut).Gap(8)
-	col.Children(func() {
-		t := labelText(c, label).TextColor(th.text2)
-		if it.kind == itemUnlinked {
-			t.Cursor(ui.CursorPointer)
-			if t.Hovered() {
-				t.TextColor(th.text)
-			}
-			if t.Clicked() {
-				a.unlinkedOpen = !a.unlinkedOpen
-				a.version++
-			}
+		if it.row < 0 {
+			label = "Unlinked references"
 		}
-		if it.kind != itemUnlinked || a.unlinkedOpen { // shut, the caption and count alone: no rule over nothing
-			ui.Box(c).Height(1).Background(th.divider)
+		open = a.unlinkedOpen
+	}
+	top := float32(30)
+	if !linked || a.journal {
+		top = 18
+	}
+	ui.Column(c).Padding(top, a.gut, 0, a.gut).Children(func() {
+		bar := ui.Row(c).Height(pick[float32](a.phone || onIOS, 44, 32)).AlignItems(ui.Center).Gap(10).
+			Role(ui.RoleButton).Focusable().Expanded(open).Label(label).Cursor(ui.CursorPointer)
+		ink := th.text2
+		if bar.Hovered() || bar.Focused() {
+			ink = th.text
+		}
+		bar.Children(func() {
+			tsUI.w(600).on(ui.Text(c, label)).TextColor(ink)
+			ui.Box(c).Grow(1).Height(1).Background(th.divider)
+			iconEl(c, pick(open, "chevron-down", "chevron-right"), ink)
+		})
+		if bar.Clicked() || bar.Shortcut(0, ui.KeyEnter) || bar.Shortcut(0, ui.KeySpace) {
+			if open && a.editIn == a.sheet && a.editing != nil {
+				if i, ok := a.rowOf[a.editing]; ok && a.rows[i].ref && a.rows[i].unlinked != linked {
+					a.syncText(a.text)
+					a.stopEditing()
+				}
+			}
+			if linked {
+				if a.linkedClosed == nil {
+					a.linkedClosed = make(map[*pageState]bool)
+				}
+				a.linkedClosed[it.p] = open
+			} else {
+				a.unlinkedOpen = !open
+			}
+			a.version++
+			c.Invalidate()
 		}
 	})
 }
@@ -249,13 +277,22 @@ func plural(n int, s string) string {
 	return strconv.Itoa(n) + " " + s + "s"
 }
 
-// refPage names a page in the references, in link color; clicking it
-// opens the page.
+// The source remains a link. Shift-click opens it alongside the note.
 func (a *app) refPage(c *ui.Context, p *pageState) {
-	t := tsUI.w(500).on(ui.Text(c, p.shownName())).TextColor(a.th.link).
-		Padding(16, a.gut, 4, a.gut).Cursor(ui.CursorPointer).
-		Label("From " + p.shownName())
-	a.sourceLink(c, t.Role(ui.RoleButton).Focusable(), p, nil)
+	th := a.th
+	ui.Column(c).Padding(9, a.gut, 3, a.gut).Children(func() {
+		t := ui.Row(c).AlignItems(ui.Center).AlignSelf(ui.Start).MaxWidthPercent(100).Gap(6).
+			Padding(5, 8).Radius(6).Cursor(ui.CursorPointer).Background(th.hover.Alpha(0.55)).
+			Label("From " + p.shownName()).Role(ui.RoleButton).Focusable().Tooltip(p.shownName() + " · Shift-click to open beside")
+		if t.Hovered() || t.Focused() {
+			t.Background(th.sideChosen)
+		}
+		t.Children(func() {
+			iconEl(c, pick(p.journal(), "calendar-days", "file-text"), th.link)
+			tsUI.w(500).on(ui.Text(c, p.shownName())).SingleLine().MinWidth(0).Shrink(1).TextColor(th.link)
+		})
+		a.sourceLink(c, t, p, nil)
+	})
 }
 
 // containsLower is strings.Contains(strings.ToLower(s), sub) for a sub

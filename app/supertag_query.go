@@ -189,7 +189,7 @@ func (a *app) supertagQueryProjection(c *ui.Context, it item) {
 		})
 		for _, name := range cols {
 			ui.Row(c.Key("col " + name)).Width(a.queryColWidth(q.tag, name)).Shrink(0).MinHeight(lh).AlignItems(ui.Center).Children(func() {
-				a.supertagValue(c, supertagCell{p: r.p, b: r.b, field: name, in: a.sheet}, a.fieldValue(r.b, name), name+" of "+title)
+				a.supertagValue(c, supertagCell{p: r.p, b: r.b, tag: q.tag, field: name, in: a.sheet}, a.fieldValue(r.b, name), name+" of "+title)
 			})
 		}
 	})

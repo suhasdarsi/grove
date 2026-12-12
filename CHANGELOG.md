@@ -4,6 +4,23 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.21.0] - 2026-12-12
+
+### Added
+
+- Click a tag table column heading and choose **Property type** to change
+  how its values display and edit. Select fields can pick up existing
+  values as options. The same menu includes sorting controls.
+- Collapse linked and unlinked references separately. Open a source
+  directly from its page or journal heading.
+
+### Fixed
+
+- Tag tables use the available width and keep the add-field button clear
+  of the last column. Multi-tag rows use the selected tag’s property types.
+- Mermaid diagrams wrap long labels, improve connector placement and
+  allow horizontal scrolling for wide diagrams.
+
 ## [0.20.0] - 2026-12-12
 
 ### Added

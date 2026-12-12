@@ -37,16 +37,17 @@ type row struct {
 	guides      []uint8
 	open        bool
 	p           *pageState // the page the block is on
-	ref         bool       // under the page's references: drawn small
-	title       bool       // the zoomed-in block, drawn as the title
-	noteLink    bool       // a structured note whose body opens on its own
-	taggedTitle bool       // a zoomed supertag uses page title typography
-	zoomField   string     // a simple field child shown as a header field when zoomed
-	afterFields bool       // the first note row following a run of zoom fields
-	carryParent bool       // a normal block with carried tasks among its visible children
-	projected   bool       // a carried occurrence, outside the editable row index
-	queryBranch bool       // this row owns live Supertag results
-	queryResult bool       // a projected result opens its original block
+	unlinked    bool
+	ref         bool   // under the page's references: drawn small
+	title       bool   // the zoomed-in block, drawn as the title
+	noteLink    bool   // a structured note whose body opens on its own
+	taggedTitle bool   // a zoomed supertag uses page title typography
+	zoomField   string // a simple field child shown as a header field when zoomed
+	afterFields bool   // the first note row following a run of zoom fields
+	carryParent bool   // a normal block with carried tasks among its visible children
+	projected   bool   // a carried occurrence, outside the editable row index
+	queryBranch bool   // this row owns live Supertag results
+	queryResult bool   // a projected result opens its original block
 }
 
 // font is the size and line height a row's text is drawn at: 15 in the
@@ -151,13 +152,14 @@ type sheet struct {
 	// Blocks edited in the references since the page was shown stay
 	// listed (with their page) until another page is shown; whether the
 	// unlinked ones are open.
-	kept         map[*core.Block]*pageState
+	kept         map[*core.Block]keptReference
 	unlinkedOpen bool
+	linkedClosed map[*pageState]bool
 }
 
 func newSheet(gut float32) sheet {
 	return sheet{gut: gut, rowsVersion: -1, boxes: map[*core.Block]ui.Rect{}, texts: map[*core.Block]ui.Rect{},
-		kept: map[*core.Block]*pageState{}, rowOf: map[*core.Block]int{}}
+		kept: map[*core.Block]keptReference{}, rowOf: map[*core.Block]int{}}
 }
 
 // bulletAt is the x of the bullet's center at depth d, from the row's left.
@@ -565,8 +567,9 @@ func (a *app) show(to place) {
 		}
 	}
 	if a.shown != p || a.journal != to.journal {
-		a.kept = map[*core.Block]*pageState{}
+		a.kept = map[*core.Block]keptReference{}
 		a.unlinkedOpen = false
+		a.linkedClosed = nil
 		a.titleEdit, a.titleDone = false, 0
 		a.propEdit, a.propDone = -1, 0
 	}
@@ -756,7 +759,7 @@ func (a *app) flatten() {
 	a.items = a.items[:0]
 	a.rowOf = make(map[*core.Block]int, len(a.rowOf))
 	var pg *pageState
-	inRefs := false
+	inRefs, unlinked := false, false
 	var parentBlock *core.Block
 	var carried []row
 	if a.sheet == &a.note {
@@ -862,7 +865,7 @@ func (a *app) flatten() {
 			open := (len(b.Children) > 0 || carryParent || branch) && !b.Collapsed && !noteLink
 			a.rowOf[b] = len(a.rows)
 			a.items = append(a.items, item{kind: itemRow, p: pg, row: len(a.rows)})
-			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs, zoomField: zoomFields[b], noteLink: noteLink,
+			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs, unlinked: unlinked, zoomField: zoomFields[b], noteLink: noteLink,
 				afterFields: i > 0 && zoomFields[bs[i-1]] != "" && zoomFields[b] == "",
 				carryParent: carryParent, queryBranch: branch})
 			if open {
@@ -912,7 +915,7 @@ func (a *app) flatten() {
 			page(d, d.doc.Blocks)
 			inRefs = true
 			a.references(d, loaded, func(_ int, g refGroup) {
-				a.items = append(a.items, item{kind: itemRefPage, p: g.p})
+				a.items = append(a.items, item{kind: itemRefPage, p: g.p, group: d.rel})
 				pg = g.p
 				walk(g.blocks, nil, 0, nil)
 			})
@@ -923,6 +926,7 @@ func (a *app) flatten() {
 		page(a.shown, a.shown.doc.Blocks)
 		inRefs = true
 		a.references(a.shown, nil, func(section int, g refGroup) {
+			unlinked = section == 1
 			a.items = append(a.items, item{kind: itemRefPage, p: g.p, row: section})
 			pg = g.p
 			walk(g.blocks, nil, 0, nil)
@@ -1213,8 +1217,12 @@ func (a *app) edit(b *core.Block, caret int) {
 	if p := a.pageOf(b); p != nil {
 		a.cur = p
 	}
-	if a.cur != a.shown && !a.journal && a.kept[b] == nil { // stays in the references while edited
-		a.kept[b] = a.cur
+	if a.cur != a.shown && !a.journal && a.kept[b].p == nil { // stays in the references while edited
+		i, ok := a.rowOf[b]
+		if !ok {
+			i, ok = a.rowOf[a.editing]
+		}
+		a.kept[b] = keptReference{p: a.cur, unlinked: ok && a.rows[i].unlinked}
 		a.version++
 	}
 	if a.editing != b { // a caret put inside a link opens no list: typing does

@@ -148,6 +148,12 @@ func (a *app) arrangement(tag string, rows []taggedBlock, v tableView) *arrangem
 		a.arranged = map[arrangeKey]*arrangement{}
 	}
 	c := &arrangement{in: slices.Clone(rows), out: out, groups: groups}
+	for _, e := range out {
+		if !e.b.Pre {
+			c.hasBlocks = true
+			break
+		}
+	}
 	if len(groups) > 0 { // each group's heading before its results, in one pass
 		c.lines = make([]int, 0, len(out)+len(groups))
 		k := 0
@@ -172,9 +178,10 @@ type arrangeKey struct {
 }
 
 type arrangement struct {
-	in, out []taggedBlock
-	groups  []resultGroup
-	lines   []int // the list's: a result's index, or -1-k for group k's heading; nil, the results alone
+	hasBlocks bool
+	in, out   []taggedBlock
+	groups    []resultGroup
+	lines     []int // the list's: a result's index, or -1-k for group k's heading; nil, the results alone
 	// opening is what most of these cards' previews open with
 	// (sharedOpening), none when its prefix is ""; read once for this
 	// result set.

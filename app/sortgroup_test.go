@@ -83,7 +83,8 @@ func TestTheTableSortsAndGroupsAndRemembers(t *testing.T) {
 	h.a.settingsFile = filepath.Join(t.TempDir(), "settings.json")
 	journal := h.fileOf("journals/2026_12_01.md")
 	h.openTagTable("Blog Post")
-	h.click("Sort by Words")
+	h.click("Property Words")
+	h.chooseMenu("Sort ascending")
 	h.tt.Frame()
 	if v := h.a.prefs.TagViews[tagViewKey(h.a.dir, "Blog Post")]; v != (tableView{Sort: "Words"}) {
 		t.Fatalf("view %+v", v)
@@ -94,7 +95,8 @@ func TestTheTableSortsAndGroupsAndRemembers(t *testing.T) {
 	if echo.Y > fox.Y {
 		t.Fatal("the table is not sorted by Words")
 	}
-	h.click("Sort by Words")
+	h.click("Property Words")
+	h.chooseMenu("Sort descending")
 	h.tt.Frame()
 	h.shown("Words ↓")
 	h.click("Group by")
@@ -112,7 +114,8 @@ func TestTheTableSortsAndGroupsAndRemembers(t *testing.T) {
 	if err != nil || saved.TagViews[tagViewKey(h.a.dir, "Blog Post")] != h.a.prefs.TagViews[tagViewKey(h.a.dir, "Blog Post")] {
 		t.Fatalf("not in the settings file: %+v %v", saved.TagViews, err)
 	}
-	h.click("Sort by Words")
+	h.click("Property Words")
+	h.chooseMenu("Clear sort")
 	h.tt.Frame()
 	h.notShown("Words ↑", "Words ↓")
 	h.flushAll()
