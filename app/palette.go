@@ -357,8 +357,7 @@ func (a *app) paletteView(c *ui.Context) {
 			})
 			ui.Box(c).Height(1).Shrink(0).Background(th.divider)
 			if len(pl.items) == 0 {
-				tsUI.on(ui.Text(c.Key("none"), pick(pl.query == "", "No recent pages", "No pages or blocks match"))).
-					TextColor(th.text2).Padding(14, 16)
+				a.emptyResult(c, "search", pick(pl.query == "", "No recent pages", "No pages or blocks match"))
 				return
 			}
 			ui.Scroll(c.Key("results")).Shrink(1).Children(func() {
@@ -376,7 +375,7 @@ func (a *app) paletteView(c *ui.Context) {
 				}
 				return
 			}
-			ui.Row(c).Padding(8, 16).Shrink(0).Children(func() {
+			ui.Row(c).Padding(8, 16).Gap(10).AlignItems(ui.Center).Background(th.hover.Alpha(.35)).Shrink(0).Children(func() {
 				tsCaption.on(ui.Text(c.Key("hint"), palHint)).TextColor(th.text2).Grow(1)
 				if pl.chosen >= 0 && pl.items[pl.chosen].kind != palCommand {
 					tsCaption.on(ui.Text(c, "⇧Enter in sidebar")).TextColor(th.text2)
@@ -404,10 +403,7 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 		pl.reveal = false
 	}
 	if i == pl.chosen {
-		r.Background(th.hover)
-		r.DrawOver(func(p *ui.Painter, rc ui.Rect) {
-			p.Fill(ui.Rect{X: rc.X + 3, Y: rc.Y + 6, W: 2, H: rc.H - 12}, th.accent, 1)
-		})
+		r.Background(th.text.Alpha(.10))
 	} else if r.Hovered() {
 		r.Background(th.hover)
 	}

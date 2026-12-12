@@ -241,7 +241,7 @@ func (a *app) publishPage(c *ui.Context) {
 	end := min(len(matched), p.offset+batch)
 	ui.Column(c.Key("notes")).Background(th.raised).Radius(9).Border(0.5, th.border).Padding(4).Children(func() {
 		if len(matched) == 0 {
-			tsUI.on(ui.Text(c, "No matching notes")).TextColor(th.text2).Padding(10)
+			a.emptyResult(c, "search", "No matching notes")
 		}
 		for _, page := range matched[p.offset:end] {
 			selected := p.site.Selection[page.rel]

@@ -4,6 +4,15 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.23.3] - 2026-12-12
+
+### Changed
+
+- Sidebar and Settings selections use a neutral background with roomier rows.
+- Cards separate the preview from field values and align text fields in rows.
+- Page dates and tag details are easier to read. Search distinguishes keyboard
+  selection from hover, and empty collections share a consistent layout.
+
 ## [0.23.2] - 2026-12-12
 
 ### Changed

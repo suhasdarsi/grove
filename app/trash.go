@@ -174,7 +174,7 @@ func (a *app) trashView(c *ui.Context) {
 			a.trashAskBar(c, ask)
 		}
 		if len(list) == 0 {
-			listText().on(ui.Text(c.Key("empty"), "Trash is empty. A deleted page waits here until it is restored or deleted for good.")).TextColor(th.text2)
+			a.emptyResult(c, "trash-2", "Trash is empty. A deleted page waits here until it is restored or deleted for good.")
 			return
 		}
 		tsCaption.on(ui.Text(c.Key("hint"), "Newest first. ↑↓ to choose, Enter to restore, Delete to delete for good.")).TextColor(th.text3)

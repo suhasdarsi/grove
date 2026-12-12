@@ -83,15 +83,15 @@ func (a *app) settingsPage(c *ui.Context) {
 				}
 			})
 			tsUI.w(600).on(ui.Text(c, "Settings")).TextColor(th.text).Padding(4, 22, 8, 22)
-			ui.Scroll(c.Key("settings tabs")).Grow(1).MinHeight(0).Clip().Role(ui.RoleTabList).Label("Settings pages").Padding(0, 12).Gap(1).Children(func() {
+			ui.Scroll(c.Key("settings tabs")).Grow(1).MinHeight(0).Clip().Role(ui.RoleTabList).Label("Settings pages").Padding(0, 8).Gap(2).Children(func() {
 				for i, pg := range settingsPages {
 					if onIOS && pg.name == "Agent" {
 						continue
 					}
 					on := a.settingsTab == pg.name
-					r := ui.Row(c.Key("page " + pg.name)).Height(pick[float32](a.phone || onIOS, 46, 34)).Shrink(0).PaddingX(10).Gap(10).AlignItems(ui.Center).Radius(6).
+					r := ui.Row(c.Key("page " + pg.name)).Height(pick[float32](a.phone || onIOS, 46, 34)).Shrink(0).PaddingX(12).Gap(10).AlignItems(ui.Center).Radius(8).
 						Cursor(ui.CursorPointer).Role(ui.RoleTab).Label(pg.name).AccessSelected(on).Bind(&a.settingsTabRefs[i]).Transition(hoverMotion)
-					th.navigationMark(r, on)
+
 					if on {
 						r.Background(th.sideChosen)
 					} else if r.Hovered() {

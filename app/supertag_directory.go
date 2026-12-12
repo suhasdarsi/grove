@@ -75,7 +75,7 @@ func (a *app) supertagsView(c *ui.Context) {
 			return strings.Compare(strings.ToLower(x), strings.ToLower(y))
 		})
 		if len(names) == 0 {
-			tsUI.on(ui.Text(c, "No matching tags")).TextColor(th.text2)
+			a.emptyResult(c, "search", "No matching tags")
 			return
 		}
 		if submit {
@@ -98,10 +98,10 @@ func (a *app) supertagsView(c *ui.Context) {
 					for _, f := range a.supertagFields(name) {
 						fields = append(fields, f.name)
 					}
-					tsCaption.on(ui.Text(c.Key("fields"), strings.Join(fields, " · "))).TextColor(th.text3).
+					tsCaption.on(ui.Text(c.Key("fields"), strings.Join(fields, " · "))).TextColor(th.text2).
 						SingleLine().Grow(1).Shrink(1).MinWidth(0).Tooltip(strings.Join(fields, " · "))
 					n := a.g.tagBlocks[strings.ToLower(name)] // the index's count: no walk per frame
-					tsCaption.on(ui.Text(c.Key("count"), strconv.Itoa(n))).TextColor(th.text2).Shrink(0).
+					tsCaption.on(ui.Text(c.Key("count"), strconv.Itoa(n))).TextColor(th.text2).Padding(2, 7).Radius(6).Background(th.hover).Shrink(0).
 						Label(strconv.Itoa(n) + pick(n == 1, " has it", " have it"))
 				})
 				if open.Clicked() || open.Shortcut(0, ui.KeyEnter) {

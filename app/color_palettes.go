@@ -73,7 +73,7 @@ func newColorPalette(id, name string, dark bool, paper, text, title, link string
 	th.linkHover = th.link.Mix(ink, .22)
 	th.checkInk = pick(luminance(th.accent) > .179, black, white)
 	th.hover = ink.Alpha(.055)
-	th.sideChosen = th.accent.Alpha(.14)
+	th.sideChosen = th.text.Alpha(.09)
 	th.selection = th.accent.Alpha(.13)
 	th.calendarDay = th.accent.Alpha(.18)
 	th.textSel = th.accent.Alpha(.26)

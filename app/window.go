@@ -186,9 +186,9 @@ func (a *app) sidebar(c *ui.Context) {
 		ui.List(c, &a.sideList, len(items), func(i int) {
 			it := items[i]
 			last := i == len(items)-1
-			ui.Column(c).Padding(0, 12, pick(last, float32(24), 0), 12).Children(func() {
+			ui.Column(c).Padding(0, 8, pick(last, float32(24), 2), 8).Children(func() {
 				if it.kind == sideLabel {
-					labelText(c, it.label).TextColor(a.th.text2).Padding(18, 10, 6, 10)
+					tsCaption.on(ui.Text(c, it.label)).TextColor(a.th.text2).Padding(22, 12, 7, 12)
 					return
 				}
 				if it.kind == sideTags {
@@ -199,13 +199,13 @@ func (a *app) sidebar(c *ui.Context) {
 			})
 		}).Grow(1)
 		a.updateRow(c)
-		ui.Column(c.Key("settings footer")).Shrink(0).Padding(4, 12, 8, 12).Children(func() {
+		ui.Column(c.Key("settings footer")).Shrink(0).Padding(4, 8, 8, 8).Children(func() {
 			a.sideRow(c, sideItem{kind: sideSettings, label: "Settings"}, false)
 		})
 	})
 }
 
-// sideRow is one row: 28 tall, a 16px icon and the label in ui type, a
+// sideRow is one row: 34 tall, a 16px icon and the label in ui type, a
 // hover wash, the row of what the note shows on a neutral wash with its
 // label in text color at 500. A tag's row ends in how many pages and
 // blocks have it (the index's count: no walk per frame); a favorite's
@@ -215,10 +215,10 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	th := a.th
 	name := it.label
 	current := a.sideCurrent(it) && marked
-	r := ui.Row(c).Height(pick[float32](a.phone || onIOS, 44, 28)).PaddingX(10).AlignItems(ui.Center).Radius(6).Gap(8).Transition(hoverMotion).
+	r := ui.Row(c).Height(pick[float32](a.phone || onIOS, 44, 34)).PaddingX(12).AlignItems(ui.Center).Radius(8).Gap(10).Transition(hoverMotion).
 		Cursor(ui.CursorPointer).Focusable().Role(ui.RoleListItem) // reached by Tab, opened by Enter or Space; its texts stay readable
 	t, w := th.sideText, tsUI.weight
-	th.navigationMark(r, current)
+
 	hovered := r.Hovered()
 	switch {
 	case current:
@@ -324,7 +324,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 // before it is used).
 func (a *app) tagsHeading(c *ui.Context, current bool) {
 	th := a.th
-	h := ui.Row(c.Key("tags heading")).Margin(12, 0, 2, 0).Padding(6, 10, 6, 10).Radius(6).AlignItems(ui.Center).
+	h := ui.Row(c.Key("tags heading")).Margin(16, 0, 1, 0).Padding(6, 12, 6, 12).Radius(8).Transition(hoverMotion).AlignItems(ui.Center).
 		Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label("Supertags").Tooltip("All tags")
 	switch {
 	case current:
@@ -332,7 +332,7 @@ func (a *app) tagsHeading(c *ui.Context, current bool) {
 	case h.Hovered():
 		h.Background(th.hover)
 	}
-	h.Children(func() { labelText(c, "Tags").TextColor(th.text2) })
+	h.Children(func() { tsCaption.on(ui.Text(c, "Tags")).TextColor(th.text2) })
 	if (h.Clicked() || h.Shortcut(0, ui.KeyEnter) || h.Shortcut(0, ui.KeySpace)) && !current {
 		a.navigate(place{supertags: true})
 	}

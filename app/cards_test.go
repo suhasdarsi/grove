@@ -218,3 +218,16 @@ func listByDefault(t *testing.T) {
 	defaultTagView = tableView{}
 	t.Cleanup(func() { defaultTagView = old })
 }
+
+func TestPlainCardFieldsHaveSeparateRows(t *testing.T) {
+	h := blogColumns(t)
+	h.tt.SetSize(1100, 680)
+	h.tt.Frame()
+	h.click("Cards view")
+	h.tt.Advance(time.Second)
+	status, ok := h.tt.Find("Status: Draft")
+	topic, found := h.tt.Find("Topic: Travel")
+	if !ok || !found || topic.Y < status.Y+status.H || topic.X != status.X {
+		t.Fatalf("expected stacked field rows, got status %v and topic %v", status, topic)
+	}
+}

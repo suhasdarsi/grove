@@ -83,7 +83,7 @@ func (a *app) pageListView(c *ui.Context) {
 			tsCaption.on(ui.Text(c.Key("count"), plural(len(pages), "page"))).TextColor(th.text2)
 		})
 		if len(pages) == 0 {
-			tsUI.on(ui.Text(c, pick(a.pageList == pagesAll, "No pages yet", "Every page has a tag"))).TextColor(th.text2)
+			a.emptyResult(c, "file-text", pick(a.pageList == pagesAll, "No pages yet", "Every page has a tag"))
 			return
 		}
 		a.pageListState.Key = func(i int) any { return pages[i].rel }
@@ -105,12 +105,23 @@ func (a *app) pageListView(c *ui.Context) {
 				})
 				if t := lastChanged(p); !t.IsZero() {
 					day := shownDay(t.Format("2006-01-02"))
-					tsCaption.on(ui.Text(c.Key("changed"), day)).TextColor(th.text3).SingleLine().Shrink(0).
+					tsCaption.on(ui.Text(c.Key("changed"), day)).TextColor(th.text2).SingleLine().Shrink(0).
 						Label("Changed " + day)
 				}
 			})
 			r.ContextMenu(func(m *ui.Menu) { a.pageMenu(c, m, p.name) }) // as the sidebar's pages had
 			a.sourceLink(c, r, p, nil)
 		}).Grow(1)
+	})
+}
+
+// Keep empty collections aligned with the first result, including in split panes.
+func (a *app) emptyResult(c *ui.Context, glyph, message string) {
+	th := a.th
+	ui.Row(c.Key("empty result")).Transition(surfaceMotion).AlignItems(ui.Center).Gap(12).Padding(14, 12).Children(func() {
+		ui.Row(c.Key("symbol")).Padding(8).Radius(9).Background(th.accent.Alpha(.09)).Shrink(0).Children(func() {
+			iconEl(c, glyph, th.accent)
+		})
+		tsUI.on(ui.Text(c.Key("message"), message)).TextColor(th.text2).Shrink(1).MinWidth(0)
 	})
 }

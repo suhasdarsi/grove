@@ -232,7 +232,7 @@ func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supert
 			if blocks := a.shownPreview(tag, e, opening); len(blocks) > 0 {
 				a.cardPreviewText(c, blocks, inner)
 			} else {
-				cardTextSt().on(ui.Text(c.Key("none"), "No description")).TextColor(pick(th.dark, ui.Hex("#6B7080"), ui.Hex("#A8A397"))).SingleLine()
+				cardTextSt().on(ui.Text(c.Key("none"), "No description")).TextColor(th.text2).SingleLine()
 			}
 		})
 		ui.Column(c.Key("foot")).MinHeight(cardFootH()).Shrink(0).Margin(cardFootGap, 0, 0, 0).Gap(8).MinWidth(0).Children(func() {
@@ -810,7 +810,7 @@ func (a *app) cardFoot(c *ui.Context, tag string, e taggedBlock, fields []supert
 		}
 		ui.Row(c.Key(key)).Wrap().Gap(cardFieldGap).AlignItems(ui.Center).MinWidth(0).Children(func() {
 			for _, f := range parts {
-				a.cardField(c, f)
+				a.cardField(c, f, f.kind == 0 && a.fieldW(c, f) > w/4)
 			}
 			if last != nil {
 				last()
@@ -830,6 +830,9 @@ func (a *app) cardFoot(c *ui.Context, tag string, e taggedBlock, fields []supert
 		if pw := a.textW(c, e.p.name, st); x+pick[float32](x > 0, cardFieldGap, 0)+pw <= w {
 			page = func() { st.on(ui.Text(c.Key("page"), e.p.name)).TextColor(th.text3).SingleLine().Shrink(0) }
 		}
+	}
+	if len(top)+len(more) > 0 || page != nil {
+		ui.Box(c.Key("metadata rule")).FillWidth().Height(1).Shrink(0).Background(th.divider)
 	}
 	row("foot state", top, nil)
 	row("foot more", more, page)
@@ -888,7 +891,7 @@ func (a *app) footFit(c *ui.Context, parts []cardFieldParts, w float32) []int {
 	return shown
 }
 
-func (a *app) cardField(c *ui.Context, f cardFieldParts) {
+func (a *app) cardField(c *ui.Context, f cardFieldParts, align bool) {
 	th := a.th
 	st := cardFootSt()
 	k := c.Key("field " + f.name)
@@ -902,16 +905,21 @@ func (a *app) cardField(c *ui.Context, f cardFieldParts) {
 			}
 		})
 	case 'd':
-		st.on(ui.Text(k, f.value)).TextColor(th.text3).SingleLine().Shrink(0).Label(f.label)
+		st.on(ui.Text(k, f.value)).TextColor(th.text2).SingleLine().Shrink(0).Label(f.label)
 	case 'x':
 		ui.Row(k).Gap(3).AlignItems(ui.Center).Shrink(0).Label(f.label).Children(func() {
 			ui.Icon(c, icon("check")).Size(12, 12).Shrink(0).TextColor(th.text2)
 			st.on(ui.Text(c, f.name)).TextColor(th.text2).SingleLine().Shrink(0)
 		})
 	default:
-		ui.Row(k).Gap(4).AlignItems(ui.Center).Shrink(0).Label(f.label).Children(func() {
-			st.on(ui.Text(c, f.name)).TextColor(th.text3).SingleLine().Shrink(0)
-			st.on(ui.Text(c, f.value)).TextColor(th.text2).SingleLine().Shrink(0)
+		r := ui.Row(k).Gap(4).AlignItems(ui.Center).Shrink(0).Label(f.label)
+		// Compact field pairs can share a line. Longer pairs get a value column.
+		if align {
+			r.FillWidth()
+		}
+		r.Children(func() {
+			st.on(ui.Text(c, f.name)).TextColor(th.text2).SingleLine().Grow(pick[float32](align, 1, 0)).MinWidth(0)
+			st.on(ui.Text(c, f.value)).TextColor(th.text).SingleLine().Shrink(0)
 		})
 	}
 }

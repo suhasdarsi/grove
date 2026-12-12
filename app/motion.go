@@ -49,18 +49,6 @@ func slideControl(el ui.Element, on bool) float32 {
 	return el.AnimateWith("slide", pick[float32](on, 1, 0), 145*time.Millisecond, ui.EaseOut)
 }
 
-// A short accent on the selected row makes location independent of
-// the contrast between the sidebar and the selection wash.
-func (th *theme) navigationMark(row ui.Element, selected bool) {
-	progress := row.AnimateWith("navigation mark", pick[float32](selected, 1, 0), 125*time.Millisecond, ui.EaseOut)
-	if progress > 0 {
-		row.Draw(func(p *ui.Painter, r ui.Rect) {
-			h := min(16, r.H-8) * progress
-			p.Fill(ui.Rect{X: r.X, Y: r.Y + (r.H-h)/2, W: 2, H: h}, th.accent.Alpha(progress), 1.5)
-		})
-	}
-}
-
 // Collapse and expand are animated here, not with a Transition: MyGo's
 // virtual list lays its rows out at their end height and drops the copies
 // of rows that leave. A closing block keeps its rows for 150ms, each

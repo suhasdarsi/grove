@@ -212,12 +212,12 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			})
 		})
 		if len(rows) == 0 && len(all) > 0 {
-			tsUI.on(ui.Text(c, "No matches. Clear the filter to see all notes.")).TextColor(th.text2).PaddingX(10)
+			a.emptyResult(c, "search", "No matches. Clear the filter to see all notes.")
 			return
 		}
 		if view.Cards {
 			if len(rows) == 0 {
-				tsUI.on(ui.Text(c, "Nothing has this tag yet")).TextColor(th.text2).PaddingX(10)
+				a.emptyResult(c, "file-text", "Nothing has this tag yet")
 				return
 			}
 			a.cardGrid(c, name, arr)
@@ -240,7 +240,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				})
 
 			})
-			ui.Box(c.Key("header rule")).FillWidth().Height(1).Shrink(0).Background(a.cardRim()) // a hairline, not a bar
+			ui.Box(c.Key("header rule")).FillWidth().Height(1).Shrink(0).Background(th.divider) // a hairline, not a bar
 		})
 		count := max(1, arr.count())
 		if a.viewAnchor != nil && !a.anchorCards { // from the cards: the same first result in view
