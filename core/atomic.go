@@ -101,9 +101,11 @@ func ReplaceFile(path string, old []byte, existed bool, data []byte) error {
 	if afterTemp != nil {
 		afterTemp()
 	}
-	if !existed { // a new file: a link fails if one appeared meanwhile
-		err = os.Link(tmp, path)
-		os.Remove(tmp)
+	if !existed {
+		err = publishNew(tmp, path)
+		if err != nil {
+			os.Remove(tmp)
+		}
 		if os.IsExist(err) {
 			return ErrChanged
 		}

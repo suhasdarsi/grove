@@ -33,7 +33,7 @@ func (a *app) headerRow(c *ui.Context) {
 		if a.iconButton(c, "back", "arrow-left", "Back", len(a.back) > 0).Clicked() {
 			a.goBack()
 		}
-		if a.iconButton(c, "forward", "arrow-right", "Forward", len(a.fwd) > 0).Clicked() {
+		if !a.phone && a.iconButton(c, "forward", "arrow-right", "Forward", len(a.fwd) > 0).Clicked() {
 			a.goForward()
 		}
 		ui.Row(c.Key("crumbs")).Grow(1).Shrink(1).MinWidth(0).ClipX().PaddingX(8).Gap(6).AlignItems(ui.Center).Children(func() {
@@ -133,7 +133,7 @@ func (a *app) menuRow(c *ui.Context, key, name, label string, enabled bool) ui.E
 	r.Children(func() {
 		iconEl(c, name, icol)
 		tsUI.on(ui.Text(c, label)).TextColor(col).NoWrap().Grow(1)
-		if key == "settings" {
+		if key == "settings" && !a.phone && !onIOS {
 			tsCaption.on(ui.Text(c, "⌘,")).TextColor(th.text2)
 		}
 	})
@@ -195,7 +195,7 @@ func (a *app) menuView(c *ui.Context) {
 				c.WriteClipboard(string(core.Serialize(p.doc)))
 				a.notice = fmt.Sprintf("Copied %q as Markdown.", p.name)
 			}
-			if a.menuRow(c, "sidebar", "panel-right", "Open in sidebar", page).Clicked() && page {
+			if !a.phone && a.menuRow(c, "sidebar", "panel-right", "Open in sidebar", page).Clicked() && page {
 				closeMenu()
 				a.pushPane(paneEntry{p: p})
 			}
@@ -374,8 +374,10 @@ func (a *app) calendarView(c *ui.Context) {
 			top = tt.Y + tt.H + 6 // under the title, never over it
 		}
 		// Reserve space for the month, weekdays and actions even in six-week months.
+		safe, _, bottom, _ := c.SafeArea()
+		h -= bottom
 		cellH := min(float32(calCell), max(24, (h-top-8-118)/6))
-		top = min(top, h-8-118-6*cellH)
+		top = max(safe+4, min(top, h-8-118-6*cellH))
 		panel := a.popover(ui.Column(c.Key("calendar")).Absolute().Left(left).Top(top).Width(pw).
 			Padding(10).Gap(2).Label("Calendar"))
 		if panel.Shortcut(0, ui.KeyEscape) {

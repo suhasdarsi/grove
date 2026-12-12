@@ -410,6 +410,9 @@ type app struct {
 	pickFolder       func(from string) string
 	picking          chan string
 	switchTo         string
+	drive            driveState
+	phone            bool
+	settingsIndex    bool
 }
 
 func newApp(dir string) (*app, error) {
@@ -1388,15 +1391,7 @@ func (a *app) onKey(k ui.TextKey) bool {
 		return a.enter(r, caret)
 	case k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift):
 		sync()
-		if k.Mods == 0 {
-			p := a.path(b)
-			if b != a.zoom && a.canIndent(p) {
-				a.do(core.Op{Op: "indent", At: p})
-			}
-		} else if r.parent != nil && r.parent != a.zoom {
-			a.do(core.Op{Op: "outdent", At: a.path(b)})
-		}
-		a.edit(b, caret)
+		a.moveLevel(r, caret, k.Mods == ui.Shift)
 		return true
 	case k.Key == ui.KeyBackspace && k.Mods == 0 && plain && caret == 0:
 		if i == 0 || b == a.zoom || a.rows[i-1].p != a.rows[i].p || r.ref && r.parent == nil {
@@ -2162,4 +2157,18 @@ func (a *app) saveDue(c *ui.Context, now time.Time) {
 			c.After(p.saveAt.Sub(now))
 		}
 	}
+}
+
+// The hardware Tab key and the touch toolbar use the same outline operations.
+func (a *app) moveLevel(r row, caret int, out bool) {
+	b := a.editing
+	if !out {
+		p := a.path(b)
+		if b != a.zoom && a.canIndent(p) {
+			a.do(core.Op{Op: "indent", At: p})
+		}
+	} else if r.parent != nil && r.parent != a.zoom {
+		a.do(core.Op{Op: "outdent", At: a.path(b)})
+	}
+	a.edit(b, caret)
 }

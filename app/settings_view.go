@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"grove/core"
@@ -32,6 +33,7 @@ func (a *app) openSettings() {
 	a.pal = nil
 	a.flushEditing() // saveBanner reports failed drafts in the fixed header
 	a.settingsOpen = true
+	a.settingsIndex = a.phone
 	a.settingsDrop, a.recording = "", ""
 	a.settingsRef.Focus()
 }
@@ -39,12 +41,17 @@ func (a *app) openSettings() {
 // openSettingsAt opens Settings on page name.
 func (a *app) openSettingsAt(name string) {
 	a.openSettings()
+	a.settingsIndex = false
 	a.settingsTab = name
 }
 
 func (a *app) closeSettings() {
 	if a.settingsTab == settingsTrash {
 		a.trashAsk = nil
+	}
+	if a.drive.confirm != nil {
+		releaseGrant(a.drive.confirm.Token)
+		a.drive.confirm = nil
 	}
 	a.settingsOpen = false
 	a.settingsDrop, a.recording, a.keyNote = "", "", ""
@@ -60,48 +67,68 @@ func (a *app) settingsPage(c *ui.Context) {
 	}
 	w, _ := c.Size()
 	rail := min(float32(sidebarW), max(176, w-520))
-	ui.Column(c.Key("settings rail")).Width(rail).Shrink(0).Children(func() {
-		ui.Row(c.Key("strip")).Height(stripH).Shrink(0).PaddingX(12).AlignItems(ui.Center).Justify(ui.End).DragWindow().Children(func() {
-			if a.iconButton(c, "back to notes", "arrow-left", "Back to notes", true).Clicked() {
-				a.closeSettings()
-				c.Invalidate()
-			}
-		})
-		tsUI.w(600).on(ui.Text(c, "Settings")).TextColor(th.text).Padding(4, 22, 8, 22)
-		ui.Column(c).Role(ui.RoleTabList).Label("Settings pages").Padding(0, 12).Gap(1).Children(func() {
-			for i, pg := range settingsPages {
-				on := a.settingsTab == pg.name
-				r := ui.Row(c.Key("page " + pg.name)).Height(30).PaddingX(10).Gap(10).AlignItems(ui.Center).Radius(6).
-					Cursor(ui.CursorPointer).Role(ui.RoleTab).Label(pg.name).AccessSelected(on).Bind(&a.settingsTabRefs[i]).Transition(hoverMotion)
-				if on {
-					r.Background(th.sideChosen)
-				} else if r.Hovered() {
-					r.Background(th.hover)
-				}
-				r.Children(func() {
-					iconEl(c, pg.icon, pick(on, th.text, th.text2))
-					tsUI.w(pick(on, 500, tsUI.weight)).on(ui.Text(c, pg.name)).TextColor(th.sideText).SingleLine()
-				})
-				next := -1
-				switch {
-				case r.Shortcut(0, ui.KeyUp):
-					next = (i + len(settingsPages) - 1) % len(settingsPages)
-				case r.Shortcut(0, ui.KeyDown):
-					next = (i + 1) % len(settingsPages)
-				case r.Clicked() && !on:
-					next = i
-				}
-				if next >= 0 {
-					if a.settingsTab == settingsTrash && settingsPages[next].name != settingsTrash {
-						a.trashAsk = nil
-					}
-					a.settingsTab, a.settingsDrop, a.recording, a.keyNote = settingsPages[next].name, "", "", ""
-					a.settingsTabRefs[next].Focus()
+	if a.phone {
+		_, right, _, left := c.SafeArea()
+		rail = w - left - right
+	}
+	if !a.phone || a.settingsIndex {
+		ui.Column(c.Key("settings rail")).Width(rail).Shrink(0).Children(func() {
+			ui.Row(c.Key("strip")).Height(stripH).Shrink(0).PaddingX(12).AlignItems(ui.Center).Justify(ui.End).DragWindow().Children(func() {
+				if a.iconButton(c, "back to notes", "arrow-left", "Back to notes", true).Clicked() {
+					a.closeSettings()
 					c.Invalidate()
 				}
-			}
+			})
+			tsUI.w(600).on(ui.Text(c, "Settings")).TextColor(th.text).Padding(4, 22, 8, 22)
+			ui.Column(c).Role(ui.RoleTabList).Label("Settings pages").Padding(0, 12).Gap(1).Children(func() {
+				for i, pg := range settingsPages {
+					if onIOS && pg.name == "Agent" {
+						continue
+					}
+					on := a.settingsTab == pg.name
+					r := ui.Row(c.Key("page " + pg.name)).Height(pick[float32](a.phone || onIOS, 46, 30)).PaddingX(10).Gap(10).AlignItems(ui.Center).Radius(6).
+						Cursor(ui.CursorPointer).Role(ui.RoleTab).Label(pg.name).AccessSelected(on).Bind(&a.settingsTabRefs[i]).Transition(hoverMotion)
+					if on {
+						r.Background(th.sideChosen)
+					} else if r.Hovered() {
+						r.Background(th.hover)
+					}
+					r.Children(func() {
+						iconEl(c, pg.icon, pick(on, th.text, th.text2))
+						tsUI.w(pick(on, 500, tsUI.weight)).on(ui.Text(c, pg.name)).TextColor(th.sideText).SingleLine()
+					})
+					next := -1
+					switch {
+					case r.Shortcut(0, ui.KeyUp):
+						next = (i + len(settingsPages) - 1) % len(settingsPages)
+					case r.Shortcut(0, ui.KeyDown):
+						next = (i + 1) % len(settingsPages)
+					case r.Clicked() && (!on || a.phone):
+						next = i
+					}
+					if next >= 0 && onIOS && settingsPages[next].name == "Agent" {
+						if next > i {
+							next++
+						} else {
+							next--
+						}
+					}
+					if next >= 0 {
+						a.settingsIndex = false
+						if a.settingsTab == settingsTrash && settingsPages[next].name != settingsTrash {
+							a.trashAsk = nil
+						}
+						a.settingsTab, a.settingsDrop, a.recording, a.keyNote = settingsPages[next].name, "", "", ""
+						a.settingsTabRefs[next].Focus()
+						c.Invalidate()
+					}
+				}
+			})
 		})
-	})
+		if a.phone {
+			return
+		}
+	}
 	body := ui.Column(c.Key("settings")).Grow(1).Shrink(1).MinWidth(0).Background(th.surface).
 		Label("Settings").Bind(&a.settingsRef).Focusable().FocusRing(false)
 	if look.sideRule {
@@ -116,9 +143,26 @@ func (a *app) settingsPage(c *ui.Context) {
 		c.Invalidate()
 	}
 	body.Children(func() {
-		// Keep the controls under the pointer stationary if a write fails
-		// while the user is acting on a migration preview.
-		ui.Column(c.Key("strip")).Height(stripH).Shrink(0).Justify(ui.Center).DragWindow().Children(func() { a.saveBanner(c) })
+		if a.phone {
+			ui.Row(c.Key("phone back")).Height(48).AlignItems(ui.Center).PaddingX(8).Children(func() {
+				if a.button(c, "settings index", "‹ Settings", false).Clicked() {
+					a.settingsIndex = true
+					a.settingsDrop = ""
+					a.trashAsk = nil
+					c.Invalidate()
+				}
+				ui.Box(c).Grow(1)
+				if a.button(c, "notes", "Done", true).Clicked() {
+					a.closeSettings()
+					c.Invalidate()
+				}
+			})
+			a.saveBanner(c)
+		} else {
+			// Keep the controls under the pointer stationary if a write fails
+			// while the user is acting on a migration preview.
+			ui.Column(c.Key("strip")).Height(stripH).Shrink(0).Justify(ui.Center).DragWindow().Children(func() { a.saveBanner(c) })
+		}
 		if a.settingsTab == settingsTrash {
 			if a.notice != "" {
 				tsUI.on(ui.Text(c, a.notice)).TextColor(th.text2).Padding(8, a.gut, 0, a.gut)
@@ -128,9 +172,9 @@ func (a *app) settingsPage(c *ui.Context) {
 			})
 			return
 		}
-		ui.Scroll(c.Key("settings body " + a.settingsTab)).Grow(1).Shrink(1).Children(func() {
+		ui.Scroll(c.Key("settings body " + a.settingsTab)).Grow(1).Shrink(1).MinHeight(0).Clip().Children(func() {
 			ui.Column(c).Role(ui.RoleTabPanel).Label(a.settingsTab+" settings").Width(settingsColW).MaxWidthPercent(100).
-				AlignSelf(ui.Center).Padding(8, 24, 64, 24).Gap(6).Children(func() {
+				AlignSelf(ui.Center).Padding(8, pick[float32](a.phone, 14, 24), 64, pick[float32](a.phone, 14, 24)).Gap(6).Children(func() {
 				ui.Row(c).AlignItems(ui.Center).Padding(0, 0, 12, 0).Children(func() {
 					tsH1.on(ui.Text(c, a.settingsTab)).Font(uiFace).TextColor(th.text).Grow(1)
 					if a.settingsTab == "Shortcuts" {
@@ -176,7 +220,7 @@ func (a *app) card(c *ui.Context, heading string, rows func(row func(key, label,
 			n++
 			r := ui.Column(c.Key("row "+key)).Padding(10, 14).MinHeight(44)
 			w, _ := c.Size()
-			stack := w < 800 && (key == "folder" || key == "theme" || key == "text size" || key == "ui size" || key == "title size")
+			stack := a.phone && control != nil && (key == "mode" || key == "start" || key == "ui font" || key == "text font" || key == "code font") || w < 800 && (key == "folder" || key == "theme" || key == "text size" || key == "ui size" || key == "title size")
 			if stack {
 				r.Gap(8)
 			} else {
@@ -209,7 +253,7 @@ func (a *app) card(c *ui.Context, heading string, rows func(row func(key, label,
 
 // segmented is a choice of a few, on a track; set gets the value chosen.
 func (a *app) segmented(c *ui.Context, key string, options [][2]string, current string, set func(string)) {
-	settingsTrack(c.Key(key), a.th).Role(ui.RoleRadioGroup).Label(key).Children(func() {
+	settingsTrack(c.Key(key), a.th).MaxWidthPercent(100).Wrap().Role(ui.RoleRadioGroup).Label(key).Children(func() {
 		for _, o := range options {
 			b := a.settingsSegment(c, o[1], current == o[0], 0).Role(ui.RoleRadio).AccessSelected(current == o[0])
 			if b.Clicked() && current != o[0] {
@@ -338,6 +382,9 @@ func (a *app) generalPage(c *ui.Context) {
 				func(v string) { a.prefs.Start = v })
 		})
 	})
+	if onIOS {
+		return
+	}
 	a.card(c, "Updates", func(row func(string, string, string, func()) ui.Element) {
 		if a.switchRow(c, row, "auto update", "Check for updates automatically",
 			"Twice a day Grove asks GitHub for its latest release. Nothing about you or your notes is sent.", !a.prefs.NoAutoUpdate) {
@@ -490,6 +537,14 @@ func (a *app) themePreview(c *ui.Context) {
 func (a *app) libraryPage(c *ui.Context) {
 	th := a.th
 	a.card(c, "Graph", func(row func(string, string, string, func()) ui.Element) {
+		if onIOS {
+			label := "On this device"
+			if a.prefs.Shared {
+				label = "Files"
+			}
+			row("folder", "Graph folder", label+" · "+folderLabel(a.dir), nil)
+			return
+		}
 		row("folder", "Graph folder", settingsPathSummary(a.dir), func() {
 			if a.button(c, "show folder", "Show in Finder", false).Clicked() && a.reveal != nil {
 				a.reveal(a.dir)
@@ -500,6 +555,9 @@ func (a *app) libraryPage(c *ui.Context) {
 			}
 		})
 	})
+	if a.drive.pick != nil {
+		a.driveCard(c)
+	}
 	a.pageTagsCard(c)
 	today := a.clock().Format(dayLayout)
 	title, _ := core.FormatJournalName(today, a.g.dateFmt)
@@ -519,8 +577,12 @@ func (a *app) aboutPage(c *ui.Context) {
 	a.card(c, "", func(row func(string, string, string, func()) ui.Element) {
 		row("about", "Grove", "A fast outliner for Markdown. Your notes stay plain files in your folder.", nil)
 		row("project", "Project page", projectURL, func() {
-			if a.button(c, "open project", "Open", false).Clicked() && a.upd != nil {
-				a.upd.openURL(projectURL)
+			if a.button(c, "open project", "Open", false).Clicked() {
+				if onIOS {
+					mygo.Shell.OpenExternal(projectURL)
+				} else if a.upd != nil {
+					a.upd.openURL(projectURL)
+				}
 			}
 		})
 	})

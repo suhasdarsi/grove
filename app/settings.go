@@ -20,6 +20,8 @@ import (
 // is the graph's, in grove/config.json.
 
 type settings struct {
+	Shared   bool     `json:"sharedFolder,omitempty"`
+	Bookmark string   `json:"folderBookmark,omitempty"`
 	Graph    string   `json:"graph,omitempty"`
 	Theme    string   `json:"theme,omitempty"`    // "", "light" or "dark"; "" follows the system
 	Weight   int      `json:"weight,omitempty"`   // the text weight, 100 to 800; 0 is 400
@@ -264,7 +266,7 @@ func (a *app) toggleFontOption(tag string) {
 // button is a small text button; on, it is the chosen one of a set.
 func (a *app) button(c *ui.Context, key, label string, on bool) ui.Element {
 	th := a.th
-	b := tsUI.on(ui.Text(c.Key(key), label)).Padding(4, 10).Radius(6).
+	b := tsUI.on(ui.Text(c.Key(key), label)).Padding(pick[float32](onIOS, 13, 4), 10).Radius(6).
 		Cursor(ui.CursorPointer).Transition(hoverMotion)
 	switch {
 	case on:
@@ -279,25 +281,76 @@ func (a *app) button(c *ui.Context, key, label string, on bool) ui.Element {
 
 // shell holds the app, so that choosing another graph folder replaces it.
 type shell struct {
-	a *app
+	a        *app
+	ready    func()
+	copyDone chan error
 }
 
 func (s *shell) view(c *ui.Context) {
-	s.a.view(c)
-	dir := s.a.switchTo
+	old := s.a
+	d := &old.drive
+	if s.copyDone != nil {
+		old.driveScreen(c, true)
+		select {
+		case err := <-s.copyDone:
+			s.copyDone = nil
+			d.copying = false
+			if err != nil {
+				releaseGrant(d.opening.Token)
+				d.opening = nil
+				old.notice = "Copy stopped. Your original folder is still active. " + err.Error()
+				c.Invalidate()
+				return
+			}
+			old.switchTo = d.opening.Path
+		default:
+			c.After(100 * time.Millisecond)
+			return
+		}
+	} else {
+		old.receiveDrive(c)
+		if old.dir == "" {
+			old.driveScreen(c, false)
+		} else {
+			old.view(c)
+		}
+	}
+	dir := old.switchTo
 	if dir == "" {
 		return
 	}
-	old := s.a
 	old.switchTo = ""
-	// A failed save must not create folders or seed notes in another graph.
+	grant := d.opening
+	d.opening = nil
+	if grant != nil {
+		defer func() {
+			if s.a == old && s.copyDone == nil {
+				releaseGrant(grant.Token)
+			}
+		}()
+	}
 	if err := old.flushNow(); err != nil {
 		old.notice = "Did not switch folders: " + err.Error()
 		c.Invalidate()
 		return
 	}
-	made, err := ensureGraph(dir)
+	var made bool
+	var err error
+	if grant != nil {
+		if d.copying {
+			d.opening = grant
+			ch := make(chan error, 1)
+			s.copyDone = ch
+			go func() { ch <- copyGraph(old.dir, dir) }()
+			c.Invalidate()
+			return
+		}
+		err = checkShared(dir)
+	} else {
+		made, err = ensureGraph(dir)
+	}
 	if err != nil {
+		c.Invalidate()
 		old.notice = "Could not open " + dir + ": " + err.Error()
 		return
 	}
@@ -317,12 +370,28 @@ func (s *shell) view(c *ui.Context) {
 	a.scanAsync, a.settingsFile, a.pickFolder, a.prefs, a.post, a.upd = old.scanAsync, old.settingsFile, old.pickFolder, old.prefs, old.post, old.upd
 	a.reveal, a.menuChanged, a.menuSync = old.reveal, old.menuChanged, old.menuSync
 	a.startDailyFeature()
+	releaseGrant(old.drive.token)
+	if d.confirm != nil {
+		releaseGrant(d.confirm.Token)
+	}
+	a.drive.pick = old.drive.pick
 	a.prefs.Graph = dir
+	a.prefs.Shared = grant != nil
+	a.prefs.Bookmark = ""
+	if grant != nil {
+		a.drive.token = grant.Token
+		a.prefs.Bookmark = grant.Bookmark
+	}
+
 	a.saveSettings()
 	a.setRecentFile()
 	if !made {
 		a.openStart()
 	}
 	s.a = a
+	if s.ready != nil {
+		s.ready()
+		s.ready = nil
+	}
 	c.Invalidate()
 }

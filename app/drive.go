@@ -1,0 +1,367 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"grove/core"
+)
+
+const onIOS = runtime.GOOS == "ios"
+const copyMarker = "Grove copy in progress"
+
+// The Files picker grants access to the folder itself. The bookmark lives in
+// device settings only. Never try a stale sandbox path on the next launch.
+type folderGrant struct {
+	Path     string
+	Bookmark string
+	Token    string
+}
+
+type folderResult struct {
+	folderGrant
+	err error
+}
+
+type driveState struct {
+	pick    func(bookmark string) (folderGrant, error)
+	pending chan folderResult
+	copying bool
+	confirm *folderGrant
+	opening *folderGrant
+	token   string
+	issue   string
+}
+
+func drivePicker(bookmark string) (folderGrant, error) {
+	if onIOS {
+		var grant folderGrant
+		method := "pick"
+		if bookmark != "" {
+			method = "restore"
+		}
+		err := mygo.Native("groveFolders").Call(context.Background(), method, map[string]string{"bookmark": bookmark}, &grant)
+		return grant, err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return folderGrant{}, err
+	}
+	start := filepath.Join(home, "Library", "Mobile Documents", "com~apple~CloudDocs")
+	if _, err := os.Stat(start); err != nil {
+		start = home
+	}
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Choose a folder in iCloud Drive", Directory: true, DefaultPath: start, CreateDirectories: true})
+	if err != nil || len(paths) == 0 {
+		return folderGrant{}, err
+	}
+	return folderGrant{Path: paths[0]}, nil
+}
+
+func releaseGrant(token string) {
+	if token != "" && onIOS {
+		go mygo.Native("groveFolders").Call(context.Background(), "release", map[string]string{"token": token}, nil)
+	}
+}
+
+func (a *app) requestDrive(copyNotes, restore bool) {
+	d := &a.drive
+	if d.pending != nil || d.pick == nil {
+		return
+	}
+	a.notice = ""
+	d.copying = copyNotes
+	ch := make(chan folderResult, 1)
+	d.pending = ch
+	pick, saved := d.pick, a.prefs
+	go func() {
+		var r folderResult
+		switch {
+		case restore && !onIOS:
+			r.Path = saved.Graph
+		case restore && saved.Bookmark == "":
+			r.err = errors.New("select your folder again in Files")
+		case restore:
+			r.folderGrant, r.err = pick(saved.Bookmark)
+		default:
+			r.folderGrant, r.err = pick("")
+		}
+		ch <- r
+	}()
+}
+
+func (a *app) receiveDrive(c *ui.Context) {
+	d := &a.drive
+	if d.pending == nil {
+		return
+	}
+	select {
+	case r := <-d.pending:
+		d.pending = nil
+		switch {
+		case r.err != nil:
+			a.notice = "Could not access the folder. " + r.err.Error()
+			releaseGrant(r.Token)
+		case r.Path == "":
+			releaseGrant(r.Token)
+		case d.copying:
+			d.confirm = &r.folderGrant
+		default:
+			d.opening = &r.folderGrant
+			a.switchTo = r.Path
+		}
+		c.Invalidate()
+	default:
+		c.After(50 * time.Millisecond)
+	}
+}
+
+// The provider transfers the files. Grove only reports what it can observe locally.
+func (a *app) driveCard(c *ui.Context) {
+	d := &a.drive
+	a.card(c, "iCloud Drive", func(row func(string, string, string, func()) ui.Element) {
+		switch {
+		case d.confirm != nil:
+			row("confirm copy", "Copy notes to "+folderLabel(d.confirm.Path)+"?", "Copies pages, journals, assets and graph settings into an empty folder. Grove will switch to the copy. The original, backups and Trash stay here.", nil)
+			ui.Row(c).Gap(8).Padding(0, 14, 12, 14).Children(func() {
+				if a.button(c, "cancel copy", "Cancel", false).Clicked() {
+					releaseGrant(d.confirm.Token)
+					d.confirm = nil
+					c.Invalidate()
+					return
+				}
+				if a.button(c, "confirm drive", "Copy and switch", true).Clicked() {
+					d.opening = d.confirm
+					d.confirm = nil
+					a.switchTo = d.opening.Path
+					c.Invalidate()
+				}
+			})
+		case d.pending != nil:
+			row("waiting", "Waiting for folder…", "", nil)
+		default:
+			label, detail := "Use one folder on your devices", "Choose an existing Grove folder in iCloud Drive, or copy these notes to an empty folder there. Keep it downloaded on each device."
+			if a.prefs.Shared {
+				label = "Shared folder · " + filepath.Base(a.dir)
+				detail = "Open this same folder on your other devices. Check transfer progress in Files or Finder. Let changes arrive before editing on another device."
+				if d.issue != "" {
+					detail = d.issue
+				}
+			}
+			row("drive", label, detail, nil)
+			ui.Row(c).Wrap().Gap(8).Padding(0, 14, 12, 14).Children(func() {
+				if a.button(c, "open drive", "Open shared folder…", true).Clicked() {
+					a.requestDrive(false, false)
+					c.Invalidate()
+				}
+				if !a.prefs.Shared && a.button(c, "copy drive", "Copy to iCloud…", false).Clicked() {
+					a.requestDrive(true, false)
+					c.Invalidate()
+				}
+			})
+		}
+	})
+}
+
+func (a *app) driveScreen(c *ui.Context, copying bool) {
+	useType(a.prefs)
+	a.th = themeFor(a.dark(c.Theme().Dark))
+	th := a.th
+	typed(ui.Column(c).Fill().Center().Background(th.surface).Padding(20)).Children(func() {
+		ui.Column(c).Width(420).MaxWidthPercent(100).Gap(14).Children(func() {
+			title := "Opening your folder…"
+			if copying {
+				title = "Copying your notes…"
+			} else if a.drive.pending == nil {
+				title = "Reconnect your folder"
+			}
+			tsH1.on(ui.Text(c, title)).TextColor(th.text)
+			if a.notice != "" {
+				tsUI.on(ui.Text(c, a.notice)).TextColor(th.text2)
+			}
+			if !copying && a.drive.pending == nil {
+				ui.Row(c).Gap(8).Wrap().Children(func() {
+					if a.button(c, "reconnect", "Choose folder…", true).Clicked() {
+						a.requestDrive(false, false)
+						c.Invalidate()
+					}
+					if a.button(c, "retry", "Try again", false).Clicked() {
+						a.requestDrive(false, true)
+						c.Invalidate()
+					}
+				})
+			}
+		})
+	})
+}
+
+func cloudPlaceholder(path string) bool {
+	_, err := os.Lstat(filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".icloud"))
+	return err == nil || dataless(path)
+}
+
+// A shared library must already be a graph. In particular a provider
+// temporarily showing an empty directory is never a new library.
+func checkShared(dir string) error {
+	if dir == "" {
+		return errors.New("choose the folder containing pages and journals")
+	}
+	if _, err := os.Stat(filepath.Join(dir, copyMarker)); !os.IsNotExist(err) || cloudPlaceholder(filepath.Join(dir, copyMarker)) {
+		return errors.New("the copy has not finished")
+	}
+	for _, sub := range []string{"pages", "journals"} {
+		if dataless(filepath.Join(dir, sub)) {
+			return fmt.Errorf("download the %s folder first", sub)
+		}
+		entries, err := os.ReadDir(filepath.Join(dir, sub))
+		if err != nil {
+			return fmt.Errorf("choose the downloaded Grove folder containing pages and journals (%w)", err)
+		}
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name(), ".icloud") || dataless(filepath.Join(dir, sub, e.Name())) {
+				return fmt.Errorf("download %s in Files or Finder first", strings.TrimSuffix(strings.TrimPrefix(e.Name(), "."), ".icloud"))
+			}
+		}
+	}
+	if cloudPlaceholder(configPath(dir)) {
+		return errors.New("download the graph settings first")
+	}
+	return nil
+}
+
+// Only copy Grove content, never unrelated files next to a user's notes.
+// An interrupted copy stays marked and cannot be opened as a complete library.
+func copyGraph(src, dst string) error {
+	if err := checkShared(src); err != nil {
+		return err
+	}
+	from, err := filepath.EvalSymlinks(src)
+	if err != nil {
+		return err
+	}
+	to, err := filepath.EvalSymlinks(dst)
+	if err != nil {
+		return err
+	}
+	if rel, err := filepath.Rel(from, to); err == nil && filepath.IsLocal(rel) {
+		return errors.New("choose a folder outside your current library")
+	}
+	entries, err := os.ReadDir(to)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if e.Name() != ".DS_Store" {
+			return errors.New("choose an empty destination folder to keep existing files safe")
+		}
+	}
+	root, err := os.OpenRoot(from)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	dest, err := os.OpenRoot(to)
+	if err != nil {
+		return err
+	}
+	defer dest.Close()
+	var files []string
+	for _, name := range []string{"pages", "journals", "assets", core.ConfigFile} {
+		if _, err := root.Lstat(name); os.IsNotExist(err) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		err = fs.WalkDir(root.FS(), name, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if strings.HasSuffix(path, ".icloud") || dataless(filepath.Join(from, path)) {
+				return fmt.Errorf("download %s first", path)
+			}
+			if d.IsDir() {
+				return nil
+			}
+			if !d.Type().IsRegular() {
+				return fmt.Errorf("cannot copy a link or special file: %s", path)
+			}
+			if d.Name() != ".DS_Store" {
+				files = append(files, path)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	marker, err := dest.OpenFile(copyMarker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	if err := marker.Close(); err != nil {
+		return err
+	}
+	for _, sub := range []string{"pages", "journals"} {
+		if err := dest.Mkdir(sub, 0755); err != nil {
+			return err
+		}
+	}
+	for _, path := range files {
+		if err := copyGraphFile(root, dest, path); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	return dest.Remove(copyMarker)
+}
+
+func copyGraphFile(src, dst *os.Root, path string) error {
+	in, err := src.Open(path)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	before, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	if err := dst.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return err
+	}
+	out, err := dst.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	n, err := io.Copy(out, in)
+	if e := out.Close(); err == nil {
+		err = e
+	}
+	if err != nil {
+		return err
+	}
+	after, err := src.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(before, after) || n != before.Size() || n != after.Size() || !before.ModTime().Equal(after.ModTime()) {
+		return errors.New("file changed while copying")
+	}
+	return nil
+}
+
+func folderLabel(path string) string {
+	if onIOS {
+		return filepath.Base(path)
+	}
+	return settingsPathSummary(path)
+}

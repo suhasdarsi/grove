@@ -199,13 +199,18 @@ func (a *app) closePane() {
 func (a *app) fitSheets(winW float32) {
 	const readable = 340
 	hasPane := !a.focusMode && len(a.pane) > 0
-	a.compactSplit = hasPane && winW < sidebarW+2*readable
+	a.compactSplit = !a.focusMode && (a.phone || hasPane && winW < sidebarW+2*readable)
 	if !a.compactSplit {
 		a.sideDrawer = false
 	}
 	available := winW
 	if !a.sideHidden && !a.compactSplit {
 		available -= sidebarW
+	}
+	if a.phone {
+		a.paneW = winW
+		a.note.gut = paneGut
+		return
 	}
 	if hasPane {
 		limit := available - min(360, available/2)
@@ -241,7 +246,7 @@ func (a *app) paneView(c *ui.Context) {
 	}
 	tr := ui.ElementTransition{Width: true, Duration: 200 * time.Millisecond, Ease: ui.EaseInOut,
 		Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true}}
-	if a.paneDrag { // resizing is never animated
+	if a.paneDrag || a.phone { // resizing is never animated
 		tr = ui.ElementTransition{Duration: -1}
 	}
 	box := ui.Row(c.Key("pane")).Width(a.paneW).Shrink(0).AlignItems(ui.Stretch).Background(th.surface).
@@ -252,15 +257,17 @@ func (a *app) paneView(c *ui.Context) {
 		})
 	}
 	box.Children(func() {
-		grip := ui.Box(c.Key("grip")).Width(paneGrip).Shrink(0).Cursor(ui.CursorResizeEW).Label("Resize sidebar")
-		if dx, _, ok := grip.Dragged(); ok {
-			a.paneDrag = true
-			if dx != 0 {
-				a.panePreferred = max(paneMinW, a.paneW-dx)
-				c.Invalidate()
+		if !a.phone {
+			grip := ui.Box(c.Key("grip")).Width(paneGrip).Shrink(0).Cursor(ui.CursorResizeEW).Label("Resize sidebar")
+			if dx, _, ok := grip.Dragged(); ok {
+				a.paneDrag = true
+				if dx != 0 {
+					a.panePreferred = max(paneMinW, a.paneW-dx)
+					c.Invalidate()
+				}
+			} else if a.paneDrag && !grip.Pressed() {
+				a.paneDrag = false
 			}
-		} else if a.paneDrag && !grip.Pressed() {
-			a.paneDrag = false
 		}
 		ui.Column(c.Key("pane content")).Grow(1).MinWidth(0).Children(func() {
 			ui.Row(c.Key("pane toolbar")).Height(headerH).Shrink(0).PaddingX(paneGut).
@@ -305,6 +312,10 @@ func (a *app) paneView(c *ui.Context) {
 			}).Grow(1).Padding(0, 0, 48, 0)
 			for _, e := range a.pane {
 				e.s.noteW = l.Bounds().W
+			}
+			if (a.phone || onIOS) && a.editing != nil && a.editIn != nil && a.editIn != &a.note && a.pal == nil {
+				defer a.use(a.editIn)()
+				a.editBar(c)
 			}
 		})
 	})

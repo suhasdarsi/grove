@@ -1,18 +1,41 @@
 # Grove
 
-A fast, quiet outliner for the desktop. Every page is an outline of blocks,
+A fast, quiet outliner for Mac, iPhone and iPad. Every page is an outline of blocks,
 pages link to each other with `[[double brackets]]`, and each day has its own
-journal page. Your notes are plain Markdown files in a folder; Grove keeps
+journal page. Your notes are plain Markdown files in a folder. Grove keeps
 its own housekeeping in that folder's `grove/`.
 
-Grove is written entirely in Go with [MyGo](https://mygo.run), a native UI
-toolkit drawn on the GPU. There is no webview, no JavaScript and no cgo.
+The editor and interface use Go and [MyGo](https://mygo.run). A small Swift
+plugin opens folders in Files on iPhone and iPad.
 
 ![A page in Grove: properties, headings, nested blocks and tasks](docs/screenshots/page.png)
 
-> **Status: 0.5.x, early.** Developed and tested on macOS (Apple silicon).
-> The app is not signed or notarized. Keep a backup of any notes you point it
-> at. See [CHANGELOG.md](CHANGELOG.md) for what is in and what is not.
+Mac builds are unsigned. The iOS target is experimental and still needs
+device testing. Keep an independent backup before connecting a library.
+
+## Use one library with iCloud Drive
+
+1. On the device with your notes, open **Settings → Library → iCloud Drive**.
+   If the library is already in iCloud Drive, choose **Open shared folder…**.
+   Otherwise choose **Copy to iCloud…**, select an empty folder inside iCloud
+   Drive and confirm **Copy and switch**. The picker also allows local folders.
+   Only a folder in a sync service will transfer between devices.
+2. Wait for Finder or Files to finish transferring the folder. Use **Keep
+   Downloaded** on each device where available.
+3. On each other device, choose **Open shared folder…** and select the same
+   folder containing both `pages/` and `journals/`. On iPhone, open the
+   sidebar to reach Settings. Verify a test note appears before switching devices.
+
+The initial copy includes pages, journals, assets and `grove/config.json`.
+The original folder, existing backups and Trash stay in place. Future backups
+and Trash live in the active folder and may sync too. Device preferences and
+Files permissions stay on each device. Grove uses one active library. If the
+saved folder is unavailable on launch, download it and retry or reselect it.
+
+iCloud Drive transfers the files. Grove watches for changes and does not merge
+simultaneous edits. Wait for a change to reach the other device before editing
+the same page there. Check Finder or Files for transfer status. Keep a separate
+backup since deletions can also sync.
 
 ## Features
 
@@ -254,7 +277,7 @@ xattr -dr com.apple.quarantine /Applications/Grove.app
 
 ## Build and run
 
-You need Go 1.27 or newer. MyGo is fetched as a Go tool dependency.
+You need Go 1.27.4 or newer. MyGo is fetched as a Go tool dependency.
 
 ```sh
 git clone https://github.com/suhasdarsi/grove
@@ -263,10 +286,24 @@ go tool mygo dev      # run with live reload
 go tool mygo build    # build/darwin-arm64/Grove.app and a .dmg
 ```
 
-A locally built app opens directly. On first launch Grove asks for a
-folder: choose an empty one or an existing folder of notes. `GROVE_GRAPH=<folder>`
-opens that folder instead, and `GROVE_TIMING=1` prints launch and frame
-times to the terminal.
+Grove starts in `~/Documents/Grove` on Mac. `GROVE_GRAPH=<folder>` overrides
+the saved location. `GROVE_TIMING=1` prints launch and frame times.
+
+### iPhone and iPad
+
+One target covers both devices on iOS or iPadOS 17 and later. Install full
+Xcode with the iOS SDK. From `app/`, build without launching a window.
+
+```sh
+go tool mygo build -platform ios/simulator
+go tool mygo build -platform ios
+```
+
+For a signed device build, configure an Apple developer team and a provisioning
+profile for `run.superalign.grove` as described in the
+[MyGo mobile guide](https://github.com/egoist/mygo/blob/v0.11.1/docs/mobile/README.md).
+Test folder access, reopening after relaunch, background saves, and transfer
+in both directions with a disposable library before using personal notes.
 
 ## Keyboard
 

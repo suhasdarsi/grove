@@ -38,11 +38,18 @@ func drawIcon(p *ui.Painter, r ui.Rect, name string, size float32, col ui.Color)
 	p.Icon(icon(name), ui.Rect{X: r.X + (r.W-size)/2, Y: r.Y + (r.H-size)/2, W: size, H: size}, col)
 }
 
-// iconButton is a 28px square button showing an icon, named for
+// iconButton centers an icon in a square hit target, named for
 // assistive technology (and tests) by label.
 func (a *app) iconButton(c *ui.Context, key any, name, label string, enabled bool) ui.Element {
 	th := a.th
-	b := ui.Box(c.Key(key)).Size(28, 28).Shrink(0).Radius(6).Center().Label(label).Role(ui.RoleButton).Transition(hoverMotion)
+	hit := float32(28)
+	if a.phone || onIOS {
+		switch key {
+		case "sidebar", "back", "forward", "search", "more", "calendar", "prev day", "next day", "back to notes":
+			hit = 40
+		}
+	}
+	b := ui.Box(c.Key(key)).Size(hit, hit).Shrink(0).Radius(6).Center().Label(label).Role(ui.RoleButton).Transition(hoverMotion)
 	col := th.text3
 	if enabled {
 		b.Cursor(ui.CursorPointer)

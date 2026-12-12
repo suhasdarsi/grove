@@ -83,6 +83,9 @@ const gettingStartedName = "Getting started"
 func ensureGraph(dir string) (made bool, err error) {
 	_, err = os.Stat(filepath.Join(dir, "pages"))
 	fresh := os.IsNotExist(err)
+	if _, e := os.Stat(filepath.Join(dir, copyMarker)); e == nil {
+		return false, errors.New("this folder contains an unfinished copy")
+	}
 	for _, sub := range []string{"pages", "journals"} {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
 			return false, err
@@ -193,6 +196,9 @@ type store struct {
 }
 
 func openStore(path string) (*store, []byte, error) {
+	if cloudPlaceholder(path) {
+		return nil, nil, errors.New("download the note from iCloud Drive before opening it")
+	}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		data, err = nil, nil
@@ -244,6 +250,9 @@ func (s *store) writer() {
 // or read. Called with mu held.
 func (s *store) replace(data []byte) error {
 	for try := 0; try < 8; try++ {
+		if cloudPlaceholder(s.path) {
+			return errors.New("download the note from iCloud Drive before saving")
+		}
 		err := core.ReplaceFile(s.path, s.disk, s.exists, data)
 		if err == nil {
 			s.disk, s.exists = data, true

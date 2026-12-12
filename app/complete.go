@@ -423,6 +423,9 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 	cr := l.Caret(at)
 	x, y := box.X+cr.X-acPadding-8, box.Y+cr.Y+cr.H+4
 	ww, wh := c.Size()
+	top, right, bottom, left := c.SafeArea()
+	ww -= right
+	wh -= bottom
 	h := float32(len(a.ac.items)*acRowH+2*acPadding) + float32(len(a.ac.heads()))*acHeadH
 	if a.ac.kind == tokLinkType {
 		h = float32((min(acTypeRows, a.ac.typeCount())+2)*acRowH + 2*acPadding + acHeadH)
@@ -433,12 +436,12 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 			}
 		}
 	}
-	above, below := box.Y+cr.Y-12, wh-8-y
+	above, below := box.Y+cr.Y-12-top, wh-8-y
 	switch {
 	case h <= below: // directly under the caret
 	case h <= above:
 		y = box.Y + cr.Y - h - 4
-	case h <= wh-16:
+	case h <= wh-top-16:
 		// The complete menu fits beside the caret. Keep the typing position clear.
 		y = min(y, wh-8-h)
 		caretX := box.X + cr.X
@@ -448,12 +451,12 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 			x = caretX - acWidth - 8
 		}
 	case above > below:
-		h, y = above, 8
+		h, y = above, top+8
 	default:
 		h = below
 	}
-	x = max(8, min(x, ww-acWidth-8))
-	y = max(8, min(y, wh-8-h))
+	x = max(left+8, min(x, ww-acWidth-8))
+	y = max(top+8, min(y, wh-8-h))
 	ac := a.ac
 	ui.Overlay(c, func() {
 		panel := typed(ui.Column(c.Key("completion"))).Absolute().Left(x).Top(y).Width(acWidth).MaxHeight(max(h, 2*acRowH)).Padding(acPadding).

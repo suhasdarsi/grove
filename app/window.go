@@ -157,7 +157,8 @@ func (a *app) drawerView(c *ui.Context) {
 			a.sideDrawer = false
 			c.Invalidate()
 		}
-		typed(ui.Column(c.Key("drawer"))).Absolute().Left(0).Top(0).Size(sidebarW, h).Background(a.th.background).Children(func() { a.sidebar(c) })
+		top, _, bottom, left := c.SafeArea()
+		typed(ui.Column(c.Key("drawer"))).Absolute().Left(left).Top(top).Size(sidebarW, h-top-bottom).Background(a.th.background).Children(func() { a.sidebar(c) })
 	})
 }
 
@@ -214,7 +215,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	th := a.th
 	name := it.label
 	current := a.sideCurrent(it) && marked
-	r := ui.Row(c).Height(28).PaddingX(10).AlignItems(ui.Center).Radius(6).Gap(8).Transition(hoverMotion).
+	r := ui.Row(c).Height(pick[float32](a.phone || onIOS, 44, 28)).PaddingX(10).AlignItems(ui.Center).Radius(6).Gap(8).Transition(hoverMotion).
 		Cursor(ui.CursorPointer).Focusable().Role(ui.RoleListItem) // reached by Tab, opened by Enter or Space; its texts stay readable
 	t, w := th.sideText, tsUI.weight
 	hovered := r.Hovered()

@@ -18,6 +18,7 @@ import (
 // on the next check. Tests scan in place.
 
 type scanResult struct {
+	issue  error
 	files  []pageFile
 	stamps map[string]stamp // rel -> stamp
 	config stamp
@@ -51,15 +52,23 @@ func (a *app) poll(now time.Time) {
 			}
 		}
 	}
+	dir, format, shared := a.dir, a.g.dateFmt, a.prefs.Shared
+	scan := func() scanResult {
+		if shared {
+			if err := checkShared(dir); err != nil {
+				return scanResult{issue: err}
+			}
+		}
+		return scanGraph(dir, format)
+	}
 	if !a.scanAsync {
-		a.applyScan(scanGraph(a.dir, a.g.dateFmt), now)
+		a.applyScan(scan(), now)
 		return
 	}
 	if a.scanning == nil {
 		ch := make(chan scanResult, 1)
 		a.scanning = ch
-		dir, format := a.dir, a.g.dateFmt
-		go func() { ch <- scanGraph(dir, format) }()
+		go func() { ch <- scan() }()
 		return
 	}
 	select {
@@ -71,6 +80,11 @@ func (a *app) poll(now time.Time) {
 }
 
 func (a *app) applyScan(r scanResult, now time.Time) {
+	if r.issue != nil {
+		a.drive.issue = "Shared folder unavailable. " + r.issue.Error()
+		return
+	}
+	a.drive.issue = ""
 	byRel := make(map[string]*pageState, len(a.g.byName))
 	for _, p := range a.g.byName {
 		byRel[p.rel] = p
@@ -114,7 +128,8 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 	}
 	for _, p := range a.g.byName {
 		if p.exists && !seen[p] && a.settled(p) {
-			if _, err := os.Stat(filepath.Join(a.dir, filepath.FromSlash(p.rel))); err == nil {
+			path := filepath.Join(a.dir, filepath.FromSlash(p.rel))
+			if _, err := os.Stat(path); !os.IsNotExist(err) || cloudPlaceholder(path) {
 				continue // written since the scan began
 			}
 			a.removed(p)

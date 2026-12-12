@@ -1,4 +1,4 @@
-// Command Grove is the desktop outliner: Go and MyGo only.
+// Command Grove is the native MyGo outliner for desktop and iOS.
 package main
 
 import (
@@ -22,26 +22,32 @@ var launched = time.Now()
 func main() {
 	// "Grove cli …" is the grove command (cli/), which Settings › Agent
 	// installs as a script calling this binary: no window, no app.
-	if len(os.Args) > 1 && os.Args[1] == "cli" {
+	if !onIOS && len(os.Args) > 1 && os.Args[1] == "cli" {
 		os.Exit(cli.Main(os.Args[2:]))
 	}
 	sf := settingsPath()
 	prefs, prefsErr := loadSettings(sf)
-	dir, err := graphDir(prefs.Graph)
-	if err != nil {
-		log.Fatal(err)
+	restore := prefs.Shared && os.Getenv("GROVE_GRAPH") == ""
+	a := &app{g: &graph{}, note: newSheet(colLeft), propEdit: -1}
+	a.sheet = &a.note
+	if !restore {
+		dir, err := graphDir(prefs.Graph)
+		if err != nil {
+			log.Fatal(err)
+		}
+		made, err := ensureGraph(dir)
+		if err != nil {
+			log.Fatalf("graph folder %s: %v", dir, err)
+		}
+		a, err = newApp(dir)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if made {
+			a.showGettingStarted()
+		}
 	}
-	made, err := ensureGraph(dir)
-	if err != nil {
-		log.Fatalf("graph folder %s: %v", dir, err)
-	}
-	a, err := newApp(dir)
-	if err != nil {
-		log.Fatal(err)
-	}
-	if made {
-		a.showGettingStarted()
-	}
+	a.drive.pick = drivePicker
 	a.scanAsync = true
 	a.post = func(fn func()) { mygo.RunOnMain(fn) } // saves without frames
 	a.settingsFile, a.prefs = sf, prefs
@@ -50,31 +56,40 @@ func main() {
 		a.notice = settingsUnreadable(sf, prefsErr)
 	}
 	a.forceTheme = themeOverride(os.Getenv("GROVE_THEME"))
-	a.pickFolder = func(from string) string {
-		dirs, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Choose a graph folder", DefaultPath: from, Directory: true, CreateDirectories: true})
-		if err != nil || len(dirs) == 0 {
-			return ""
+	if !onIOS {
+		a.pickFolder = func(from string) string {
+			dirs, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Choose a graph folder", DefaultPath: from, Directory: true, CreateDirectories: true})
+			if err != nil || len(dirs) == 0 {
+				return ""
+			}
+			return dirs[0]
 		}
-		return dirs[0]
+		a.reveal = func(path string) { mygo.Shell.ShowItemInFolder(path) }
 	}
-	a.reveal = func(path string) { mygo.Shell.ShowItemInFolder(path) }
-	a.startDailyFeature()
-	a.setRecentFile()
-	if !made {
-		a.openStart()
+	if !restore {
+		a.startDailyFeature()
+		a.setRecentFile()
+		if a.journal {
+			a.openStart()
+		}
 	}
-	// The running version is mygo.json's, which mygo build writes into the
-	// bundle's Info.plist; a development build has none and never updates.
-	version := ""
-	if !mygo.IsDev() {
-		version = mygo.App.Version()
-	}
-	a.upd = newUpdates(version)
-	if bundle, err := update.Bundle(); err == nil {
-		update.Cleanup(bundle) // the old app an update left, or an interrupted copy
+	if !onIOS {
+		// The running version is mygo.json's, which mygo build writes into the
+		// bundle's Info.plist; a development build has none and never updates.
+		version := ""
+		if !mygo.IsDev() {
+			version = mygo.App.Version()
+		}
+		a.upd = newUpdates(version)
+		if bundle, err := update.Bundle(); err == nil {
+			update.Cleanup(bundle) // the old app an update left, or an interrupted copy
+		}
 	}
 	s := &shell{a: a}
 	mygo.App.WhenReady(func() {
+		if restore {
+			a.requestDrive(false, true)
+		}
 		width, height := windowSize()
 		w := mygo.NewWindow(mygo.WindowOptions{
 			Title: "Grove", // the Dock's and the Window menu's: the hidden title bar never draws it
@@ -84,8 +99,8 @@ func main() {
 			TrafficLightPosition: &mygo.Point{X: lightsX, Y: lightsY},
 			Width:                width,
 			Height:               height,
-			MinWidth:             640,
-			MinHeight:            400,
+			MinWidth:             pick(onIOS, 0, 640),
+			MinHeight:            pick(onIOS, 0, 400),
 			StateKey:             "main",
 			Content:              ui.View(timed(s.view)),
 		})
@@ -106,7 +121,14 @@ func main() {
 				log.Print("grove: ", err)
 			}
 		})
-		installMenu(s, w)
+		if !onIOS {
+			if restore {
+				s.ready = func() { installMenu(s, w) }
+			} else {
+				installMenu(s, w)
+			}
+		}
+		mygo.App.OnDidBecomeActive(func() { s.a.nextPoll = time.Time{}; w.Invalidate() })
 		// A Mac that slept through a background update check makes it on
 		// waking (updates.go): a frame sees the wall clock.
 		mygo.Power.OnResume(w.Invalidate)

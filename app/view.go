@@ -41,6 +41,11 @@ const (
 )
 
 func (a *app) view(c *ui.Context) {
+	ww, _ := c.Size()
+	_, right, _, left := c.SafeArea()
+	ww -= left + right
+	// Touch navigation needs more room in a narrow iPad split view.
+	a.phone = ww < 540 || (onIOS && ww < 640)
 	a.updateClicks()
 	a.building = true
 	defer func() { a.building = false }()
@@ -100,10 +105,16 @@ func (a *app) view(c *ui.Context) {
 			a.settingsPage(c)
 			return
 		}
-		ww, _ := c.Size()
 		a.fitSheets(ww)
 		if !a.sideHidden && !a.compactSplit {
 			a.sidebar(c)
+		}
+		if a.phone && len(a.pane) > 0 && !a.focusMode {
+			a.paneView(c)
+			a.paletteView(c)
+			a.iconPickerView(c)
+			a.calendarView(c)
+			return
 		}
 		note := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Background(th.surface). // never wider than the window
 												Bind(&a.outline).Focusable().FocusRing(false)
@@ -154,6 +165,9 @@ func (a *app) view(c *ui.Context) {
 					a.carryNotice = ""
 				}
 			}
+			if a.drive.issue != "" {
+				tsCaption.on(ui.Text(c, a.drive.issue)).TextColor(th.canceledText).Padding(6, 16)
+			}
 			a.saveBanner(c)
 			if a.supertagDirectory {
 				a.supertagsView(c)
@@ -185,6 +199,9 @@ func (a *app) view(c *ui.Context) {
 			a.noteW = min(l.Bounds().W, itemMaxW)
 			a.listH = l.Bounds().H
 			a.typewriterScroll()
+			if (a.phone || onIOS) && a.editing != nil && a.editIn == &a.note && a.pal == nil {
+				a.editBar(c)
+			}
 		})
 		if !a.focusMode {
 			a.paneView(c)
@@ -1102,4 +1119,45 @@ func (a *app) saveBanner(c *ui.Context) {
 			}
 		})
 	}
+}
+
+// The software keyboard has no Tab or Command key.
+func (a *app) editBar(c *ui.Context) {
+	b := a.editing
+	ui.Row(c.Key("editing tools")).Height(48).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).PaddingX(4).Gap(2).Background(a.th.background).Role(ui.RoleToolbar).Label("Outline tools").Children(func() {
+		for _, label := range []string{"Outdent", "Indent", "Task", "Link", "Done"} {
+			item := ui.Box(c.Key(label)).Height(44).Grow(1).MaxWidth(94).Center().Radius(8).Role(ui.RoleButton).Label(label)
+			if item.Pressed() {
+				item.Background(a.th.hover)
+			}
+			item.Children(func() { tsUI.w(500).on(ui.Text(c, label)).TextColor(pick(label == "Done", a.th.accentText, a.th.text)) })
+			if !item.Clicked() {
+				continue
+			}
+			a.syncText(a.text)
+			switch label {
+			case "Done":
+				a.ac = nil
+				a.stopEditing()
+			case "Task":
+				a.cycleTask()
+			case "Indent", "Outdent":
+				if i, ok := a.rowOf[b]; ok {
+					a.moveLevel(a.rows[i], a.caret, label == "Outdent")
+				}
+			case "Link":
+				text := []rune(a.text)
+				lo, hi := min(a.anchor, a.caret), max(a.anchor, a.caret)
+				if lo >= 0 && hi <= len(text) {
+					a.putText(string(text[:lo])+"[["+string(text[lo:hi])+"]]"+string(text[hi:]), hi+2)
+					a.acShut = ""
+				}
+			}
+			if a.editing != nil {
+				a.ref(a.editing).Focus()
+			}
+			c.Invalidate()
+			return
+		}
+	})
 }

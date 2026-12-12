@@ -108,10 +108,17 @@ func TestCardsReadAtAGlance(t *testing.T) {
 			}
 			st := cardTextSt()
 			for _, title := range ownerTitles {
-				card, _ := h.cardOf(title)
-				if card.Y+card.H > 900 {
-					continue // not wholly in view
+				// MyGo clips accessibility bounds to the viewport. Bring each
+				// card into view before measuring its title and preview.
+				for i, e := range arr.out {
+					if h.a.cardTitle("Blog Post", e) == title {
+						h.a.cardList.ScrollTo(cardLineOf(h.a.cardsLines, arr, i), ui.Start)
+						h.tt.Frame()
+						h.tt.Frame()
+						break
+					}
 				}
+				card, _ := h.cardOf(title)
 				if r, ok := h.tt.Find(title); !ok || r.H > cardTitleN*cardTitleSt().line+0.5 {
 					t.Fatalf("w %d: title %q at %v", w, title, r)
 				}
@@ -126,7 +133,7 @@ func TestCardsReadAtAGlance(t *testing.T) {
 					if strings.HasPrefix(s, "Status: ") || strings.HasPrefix(s, "Topic: ") || strings.HasPrefix(s, "Stage: ") || strings.HasPrefix(s, "Published: ") {
 						continue // the foot: pills, wrapped under
 					}
-					if s == title || r.X < card.X || r.X > card.X+card.W || r.Y < card.Y || r.Y+r.H > card.Y+card.H-cardPad-cardFootH() {
+					if r.H == 0 || s == title || r.X < card.X || r.X > card.X+card.W || r.Y < card.Y || r.Y+r.H > card.Y+card.H-cardPad-cardFootH() {
 						continue
 					}
 					lines += r.H / st.line

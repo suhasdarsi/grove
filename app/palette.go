@@ -320,7 +320,13 @@ func (a *app) paletteView(c *ui.Context) {
 		}
 		maxH := h * 0.6
 		top := max((h-maxH)/2-h*0.08, 24)
-		panel := typed(ui.Column(c.Key("palette"))).Label("Search").Absolute().Left((w-palWidth)/2).Top(top).Width(palWidth).MaxHeight(maxH).
+		safe, right, bottom, left := c.SafeArea()
+		width := min(float32(palWidth), w-left-right-20)
+		if a.phone || onIOS {
+			top = safe + 10
+			maxH = h - bottom - top - 10
+		}
+		panel := typed(ui.Column(c.Key("palette"))).Label("Search").Absolute().Left(left+(w-left-right-width)/2).Top(top).Width(width).MaxHeight(maxH).
 			Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).Transition(popMotion)
 		panel.Children(func() {
 			ui.Row(c).Height(palInput).PaddingX(16).AlignItems(ui.Center).Shrink(0).Children(func() {
@@ -363,6 +369,13 @@ func (a *app) paletteView(c *ui.Context) {
 				})
 			})
 			ui.Box(c).Height(1).Shrink(0).Background(th.divider)
+			if a.phone {
+				if a.button(c, "cancel search", "Cancel", false).AlignSelf(ui.End).Margin(4, 8).Clicked() {
+					pl.done = -1
+					c.Invalidate()
+				}
+				return
+			}
 			ui.Row(c).Padding(8, 16).Shrink(0).Children(func() {
 				tsCaption.on(ui.Text(c.Key("hint"), palHint)).TextColor(th.text2).Grow(1)
 				if pl.chosen >= 0 && pl.items[pl.chosen].kind != palCommand {
@@ -384,7 +397,7 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 			TextColor(th.text2).Padding(pick(i == 0, float32(4), 12), 12, 4, 12)
 		return
 	}
-	r := ui.Row(c).Height(palRow).MinWidth(0).ClipX().PaddingX(12).AlignItems(ui.Center).Radius(8).Gap(10).Transition(hoverMotion)
+	r := ui.Row(c).Height(pick[float32](a.phone || onIOS, 44, palRow)).MinWidth(0).ClipX().PaddingX(12).AlignItems(ui.Center).Radius(8).Gap(10).Transition(hoverMotion)
 	r.Cursor(ui.CursorPointer)
 	if i == pl.chosen && pl.reveal {
 		r.ScrollIntoView()
@@ -425,7 +438,7 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 			}
 			runs := restRuns(it.name, th, a.g.resolve, a.g.supertagName)
 			ui.RichText(c, atWeight(matchRuns(runs, it.match, th))...).FontSize(tsUI.size).LineHeight(tsUI.lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-			tsCaption.on(ui.Text(c, it.p.name)).TextColor(th.text2).SingleLine().MaxWidth(160).Shrink(0)
+			tsCaption.on(ui.Text(c, it.p.name)).TextColor(th.text2).SingleLine().MaxWidth(pick[float32](a.phone, 80, 160)).Shrink(0)
 		default:
 			ui.RichText(c, atWeight(matchSpans(it.name, it.match, th))...).FontSize(tsUI.size).LineHeight(tsUI.lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 			if it.kind == palCommand {

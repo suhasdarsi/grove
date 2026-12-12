@@ -1,0 +1,10 @@
+{
+  "mobile": {
+    "id": "groveFolders",
+    "ios": {
+      "class": "GroveFolders",
+      "sources": ["ios/GroveFolders.swift"],
+      "frameworks": ["UniformTypeIdentifiers"]
+    }
+  }
+}
