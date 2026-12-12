@@ -42,8 +42,13 @@ func scanGraph(dir, format string) scanResult {
 // any write that failed.
 func (a *app) poll(now time.Time) {
 	for _, p := range a.g.byName {
-		if p.st != nil && !p.dirty && p.st.writeFailed() {
-			a.markDirty(p)
+		if p.openErr != nil || p.st != nil && p.st.writeFailed() {
+			if a.failedPage == nil {
+				a.failedPage = p
+			}
+			if !a.unsaved[p] {
+				a.markDirty(p)
+			}
 		}
 	}
 	if !a.scanAsync {

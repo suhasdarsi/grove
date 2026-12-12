@@ -97,6 +97,10 @@ func (a *app) openBeside(target string, kind tokKind) {
 }
 
 func (a *app) pushPane(e paneEntry) {
+	// Opening a second sheet explicitly leaves single-note focus mode.
+	if a.focusMode {
+		a.toggleFocusMode()
+	}
 	for i, o := range a.pane { // already there: it moves to the top
 		if o.p == e.p && o.definition == e.definition && equalPath(o.path, e.path) {
 			e.s = o.s
@@ -189,20 +193,37 @@ func (a *app) closePane() {
 	}
 }
 
+// Fit both sheets before laying out either one. At the minimum window
+// width this leaves 320 points per sheet. Resizing the window does not
+// discard the width chosen with the drag handle.
+func (a *app) fitSheets(winW float32) {
+	const readable = 340
+	hasPane := !a.focusMode && len(a.pane) > 0
+	a.compactSplit = hasPane && winW < sidebarW+2*readable
+	if !a.compactSplit {
+		a.sideDrawer = false
+	}
+	available := winW
+	if !a.sideHidden && !a.compactSplit {
+		available -= sidebarW
+	}
+	if hasPane {
+		limit := available - min(360, available/2)
+		if a.panePreferred == 0 {
+			a.panePreferred = max(paneMinW, a.paneW)
+		}
+		a.paneW = min(a.panePreferred, limit)
+		available -= a.paneW
+	}
+	a.note.gut = min(colLeft, max(paneGut, (available-280)/4))
+}
+
 // paneView draws the stack, when it holds anything.
-func (a *app) paneView(c *ui.Context, winW float32) {
+func (a *app) paneView(c *ui.Context) {
 	th := a.th
 	if len(a.pane) == 0 {
 		return
 	}
-	available := winW
-	if !a.sideHidden {
-		available -= sidebarW
-	}
-	// Keep 360 for the note when possible. At the smallest window sizes,
-	// let the pane get narrower so its controls stay inside the window.
-	maxPaneW := min(max(paneMinW, available-360), available-160)
-	a.paneW = min(max(paneMinW, a.paneW), maxPaneW)
 	var items []paneItem
 	for k := range a.pane {
 		e := &a.pane[k]
@@ -235,7 +256,7 @@ func (a *app) paneView(c *ui.Context, winW float32) {
 		if dx, _, ok := grip.Dragged(); ok {
 			a.paneDrag = true
 			if dx != 0 {
-				a.paneW -= dx
+				a.panePreferred = max(paneMinW, a.paneW-dx)
 				c.Invalidate()
 			}
 		} else if a.paneDrag && !grip.Pressed() {

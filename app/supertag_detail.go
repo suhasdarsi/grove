@@ -167,7 +167,12 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				if len(fields) > 0 {
 					a.groupControl(c, names, view, setView, false)
 				}
-				a.tagFilterControl(c, name, true)
+				if a.tagFilterControl(c, name, true) {
+					results := a.arrangement(name, a.filterResults(name, all), view).out
+					if len(results) > 0 {
+						a.openSource(c, results[0].p, results[0].b, false)
+					}
+				}
 				a.toolButton(c, "tag options", "ellipsis", "Supertag options", "Supertag options", false).Menu(func(m *ui.Menu) {
 					definition := a.supertagDefinitionSheet(tag)
 					if m.Item(pick(definition == nil, "Edit definition", "Close definition")).Chosen() {
@@ -195,7 +200,15 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				})
 			})
 		})
+		if len(rows) == 0 && len(all) > 0 {
+			tsUI.on(ui.Text(c, "No matches. Clear the filter to see all notes.")).TextColor(th.text2).PaddingX(10)
+			return
+		}
 		if view.Cards {
+			if len(rows) == 0 {
+				tsUI.on(ui.Text(c, "Nothing has this tag yet")).TextColor(th.text2).PaddingX(10)
+				return
+			}
 			a.cardGrid(c, name, arr)
 			return
 		}
@@ -266,21 +279,10 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			}
 			r.Children(func() {
 				ui.Row(c).Width(blockWidth).Grow(blockGrow).Shrink(0).AlignItems(ui.Center).Gap(4).Children(func() {
-					open := func() {
-						a.finishSupertagEdit(true)
-						if entry.b.Pre {
-							a.goTo = &place{p: entry.p}
-						} else {
-							a.goTo = &place{p: entry.p, zoom: entry.p.doc.PathOf(entry.b)}
-						}
-						c.Invalidate()
-					}
 					if entry.b.Pre { // a tagged page: its title, a link to it
 						t := tsUI.on(ui.Text(c.Key("source"), entry.p.name)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
 							TextColor(th.link).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Tooltip("Open page")
-						if t.Clicked() || t.Shortcut(0, ui.KeyEnter) {
-							open()
-						}
+						a.sourceLink(c, t, entry.p, nil)
 						return
 					}
 					if m := marker(entry.b.Content); m != "" {
@@ -289,9 +291,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 					runs := queryRuns(firstLine(entry.b.Content), name, th, a.g.resolve, a.g.supertagName)
 					title := tsUI.on(ui.RichText(c.Key("source"), spansOf(runs)...)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
 						Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Tooltip("Open original block")
-					if title.Clicked() || title.Shortcut(0, ui.KeyEnter) {
-						open()
-					}
+					a.sourceLink(c, title, entry.p, entry.b)
 				})
 				for i, field := range fields {
 					value := a.fieldValue(entry.b, field.name)
@@ -306,7 +306,10 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				} else {
 					pageName = entry.p.shownName() // a day as Dec 4, 2026
 				}
-				tsCaption.on(ui.Text(c.Key("page"), pageName)).SingleLine().TextColor(th.text2).Width(pageWidth).Grow(pageGrow).Shrink(0)
+				page := tsCaption.on(ui.Text(c.Key("page"), pageName)).SingleLine().TextColor(th.link).Width(pageWidth).Grow(pageGrow).Shrink(0)
+				if pageName != "" {
+					a.sourceLink(c, page.Role(ui.RoleButton).Focusable().Cursor(ui.CursorPointer).Tooltip("Open page · Shift-click to open beside"), entry.p, nil)
+				}
 			})
 		})
 		head.ScrollWith(list)

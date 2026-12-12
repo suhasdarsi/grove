@@ -290,6 +290,12 @@ func (s *shell) view(c *ui.Context) {
 	}
 	old := s.a
 	old.switchTo = ""
+	// A failed save must not create folders or seed notes in another graph.
+	if err := old.flushNow(); err != nil {
+		old.notice = "Did not switch folders: " + err.Error()
+		c.Invalidate()
+		return
+	}
 	made, err := ensureGraph(dir)
 	if err != nil {
 		old.notice = "Could not open " + dir + ": " + err.Error()
@@ -304,6 +310,7 @@ func (s *shell) view(c *ui.Context) {
 		a.showGettingStarted()
 	}
 	if err := old.closeAll(); err != nil { // the old graph's edits come first
+		_ = a.closeAll()
 		old.notice = "Did not open " + dir + ": " + err.Error()
 		return
 	}

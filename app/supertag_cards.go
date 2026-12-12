@@ -131,11 +131,6 @@ func (a *app) cardLines(arr *arrangement, cols int) []cardLine {
 
 // cardGrid draws the tag's results as cards.
 func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
-	th := a.th
-	if len(arr.out) == 0 {
-		tsUI.on(ui.Text(c, "Nothing has this tag yet")).TextColor(th.text2).PaddingX(10)
-		return
-	}
 	w := a.cardsW
 	if w == 0 {
 		w = itemMaxW - 28
@@ -250,15 +245,7 @@ func (a *app) noteCard(c *ui.Context, tag string, e taggedBlock, fields []supert
 			a.cardFoot(c, tag, e, fields, inner)
 		})
 	})
-	if r.Clicked() || r.Shortcut(0, ui.KeyEnter) {
-		a.finishSupertagEdit(true)
-		if e.b.Pre {
-			a.goTo = &place{p: e.p}
-		} else {
-			a.goTo = &place{p: e.p, zoom: e.p.doc.PathOf(e.b)}
-		}
-		c.Invalidate()
-	}
+	a.sourceLink(c, r, e.p, e.b)
 }
 
 // previewBlock is one block of a card's preview, as plain running text:
@@ -1078,7 +1065,7 @@ func (a *app) toolButton(c *ui.Context, key, iconName, tip, label string, on boo
 // tagFilterControl is the filter of a tag's results: a button that opens
 // a field; what is typed keeps the results whose title or preview holds
 // it. Esc clears and closes it.
-func (a *app) tagFilterControl(c *ui.Context, tag string, sans bool) {
+func (a *app) tagFilterControl(c *ui.Context, tag string, sans bool) bool {
 	th := a.th
 	if a.tagFilterFor != strings.ToLower(tag) {
 		a.tagFilterFor, a.tagFilter, a.tagFilterOn = strings.ToLower(tag), "", false
@@ -1089,23 +1076,41 @@ func (a *app) tagFilterControl(c *ui.Context, tag string, sans bool) {
 			a.tagFilterRef.Focus()
 			c.Invalidate()
 		}
-		return
+		return false
 	}
+	before := a.tagFilter
+	submit := false
 	ui.Row(c.Key("filter field")).Height(28).Width(200).Shrink(1).MinWidth(120).PaddingX(8).Gap(6).AlignItems(ui.Center).
 		Radius(6).Background(th.hover).Children(func() {
 		iconEl(c, "search", th.text2)
-		ui.TextInputBase(c.Key("filter"), &a.tagFilter).Bind(&a.tagFilterRef).Label("Filter #" + tag).Grow(1).MinWidth(0).
+		in := ui.TextInputBase(c.Key("filter"), &a.tagFilter).Bind(&a.tagFilterRef).Label("Filter #" + tag).Grow(1).MinWidth(0).
 			Font(pick(sans, faceName(faceSans), uiFace)).FontSize(tsUI.size).LineHeight(tsUI.lh()).TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).
 			Placeholder("Filter").PlaceholderColor(th.text3).
 			OnTextKey(func(k ui.TextKey) bool {
 				a.tagFilter = k.Text()
 				if k.Key == ui.KeyEscape && k.Mods == 0 {
+					k.SetText("")
 					a.tagFilter, a.tagFilterOn = "", false
 				}
 				c.Invalidate()
 				return k.Key == ui.KeyEscape
 			})
+		submit = in.Submitted()
+		if a.tagFilter != "" {
+			if a.iconButton(c, "clear filter", "x", "Clear filter", true).Clicked() {
+				a.tagFilter = ""
+				a.tagFilterRef.Focus()
+				c.Invalidate()
+			}
+		}
 	})
+	if before != a.tagFilter {
+		a.supertagNodes.ScrollTo(0, ui.Start)
+		a.cardList.ScrollTo(0, ui.Start)
+		a.viewAnchor = nil
+		c.Invalidate()
+	}
+	return submit
 }
 
 // filterResults keeps the results whose title or preview holds the

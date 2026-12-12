@@ -17,7 +17,7 @@ import (
 func (a *app) headerRow(c *ui.Context) {
 	th := a.th
 	left := float32(12)
-	if bar := c.TitleBar(); a.sideHidden && bar.Height > 0 { // the traffic lights are over the header
+	if bar := c.TitleBar(); (a.sideHidden || a.compactSplit) && bar.Height > 0 { // the traffic lights are over the header
 		left = max(lightsEnd, bar.Left+8)
 	}
 	// The header drags the window, and a double click on it zooms it, as
@@ -27,7 +27,7 @@ func (a *app) headerRow(c *ui.Context) {
 		hdr.Draw(func(p *ui.Painter, r ui.Rect) { p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: r.W, H: 1}, th.divider, 0) })
 	}
 	hdr.Children(func() {
-		if a.sideHidden { // shown, the sidebar holds it in its top strip
+		if a.sideHidden || a.compactSplit { // shown, the sidebar holds it in its top strip
 			a.sideToggle(c)
 		}
 		if a.iconButton(c, "back", "arrow-left", "Back", len(a.back) > 0).Clicked() {
@@ -51,11 +51,11 @@ func (a *app) headerRow(c *ui.Context) {
 			sep := func(key string) { tsUI.on(ui.Text(c.Key(key), "›")).TextColor(th.text3) }
 			switch {
 			case a.supertagDirectory:
-				crumb("supertags", "Supertags", true)
+				crumb("supertags", "Tags", true)
 			case a.pageList != 0:
 				crumb("pages", pageListTitle(a.pageList), true)
 			case a.supertagDetail:
-				if crumb("supertags", "Supertags", false).Clicked() {
+				if crumb("supertags", "Tags", false).Clicked() {
 					a.navigate(place{supertags: true})
 				}
 				sep("sep")
@@ -99,8 +99,9 @@ func (a *app) headerRow(c *ui.Context) {
 // sideToggle is the button that hides and shows the sidebar: at the right
 // end of the sidebar's top strip, or first in the header without it.
 func (a *app) sideToggle(c *ui.Context) {
-	if a.iconButton(c, "sidebar", "panel-left", pick(a.sideHidden, "Show sidebar", "Hide sidebar"), true).Clicked() {
-		a.sideHidden = !a.sideHidden
+	if a.iconButton(c, "sidebar", "panel-left", pick((a.sideHidden || a.compactSplit) && !a.sideDrawer, "Show sidebar", "Hide sidebar"), true).Clicked() {
+		a.toggleSidebar()
+		c.Invalidate()
 	}
 }
 
@@ -116,9 +117,12 @@ func (a *app) popover(el ui.Element) ui.Element {
 func (a *app) menuRow(c *ui.Context, key, name, label string, enabled bool) ui.Element {
 	th := a.th
 	r := ui.Row(c.Key(key)).Height(30).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).
-		Label(label).Role(ui.RoleButton).Transition(hoverMotion)
+		Label(label).Role(ui.RoleButton).AccessDisabled(!enabled).Transition(hoverMotion)
 	col, icol := th.text, th.text2
 	if enabled {
+		if key == "delete" && a.deleteArmed {
+			col, icol = th.danger(), th.danger()
+		}
 		r.Cursor(ui.CursorPointer)
 		if r.Hovered() {
 			r.Background(th.hover)
@@ -231,24 +235,29 @@ func (a *app) dayTitle(c *ui.Context, key string, p *pageState) ui.Element {
 // dayTitleRow is a day page's title, which opens the calendar, with the
 // previous and next day beside it and Today.
 func (a *app) dayTitleRow(c *ui.Context, p *pageState) {
-	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+	layout := ui.Column(c).Gap(4)
+	if a.gut >= colLeft {
+		layout.Row().AlignItems(ui.Center)
+	}
+	layout.Children(func() {
 		t := a.dayTitle(c, "title", p).Cursor(ui.CursorPointer).Shrink(1)
 		a.titleAt = t.Bounds()
 		if t.Clicked() {
 			b := t.Bounds()
 			a.openCalendar(ui.Rect{X: b.X, Y: b.Y, W: 0, H: b.H})
 		}
-		ui.Box(c).Width(8)
-		if a.iconButton(c, "prev day", "chevron-left", "Previous day", true).Clicked() {
-			a.stepDay(-1)
-		}
-		if a.iconButton(c, "next day", "chevron-right", "Next day", true).Clicked() {
-			a.stepDay(1)
-		}
-		today := a.clock().Format("2006-01-02")
-		if a.button(c, "today", "Today", false).Clicked() {
-			a.goDay(today)
-		}
+		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+			if a.iconButton(c, "prev day", "chevron-left", "Previous day", true).Clicked() {
+				a.stepDay(-1)
+			}
+			if a.iconButton(c, "next day", "chevron-right", "Next day", true).Clicked() {
+				a.stepDay(1)
+			}
+			today := a.clock().Format("2006-01-02")
+			if a.button(c, "today", "Today", false).Clicked() {
+				a.goDay(today)
+			}
+		})
 	})
 }
 
@@ -364,6 +373,9 @@ func (a *app) calendarView(c *ui.Context) {
 			left < tt.X+tt.W && left+pw > tt.X && top < tt.Y+tt.H {
 			top = tt.Y + tt.H + 6 // under the title, never over it
 		}
+		// Reserve space for the month, weekdays and actions even in six-week months.
+		cellH := min(float32(calCell), max(24, (h-top-8-118)/6))
+		top = min(top, h-8-118-6*cellH)
 		panel := a.popover(ui.Column(c.Key("calendar")).Absolute().Left(left).Top(top).Width(pw).
 			Padding(10).Gap(2).Label("Calendar"))
 		if panel.Shortcut(0, ui.KeyEscape) {
@@ -396,10 +408,10 @@ func (a *app) calendarView(c *ui.Context) {
 					for k := 0; k < 7; k++ {
 						d := start.AddDate(0, 0, 7*wk+k)
 						if d.Month() != first.Month() {
-							ui.Box(c.Key(k)).Size(calCell, calCell)
+							ui.Box(c.Key(k)).Size(calCell, cellH)
 							continue
 						}
-						a.calDay(c, d.Format("2006-01-02"), d.Day(), today, shown, notes)
+						a.calDay(c, d.Format("2006-01-02"), d.Day(), today, shown, notes, cellH)
 					}
 				})
 			}
@@ -416,9 +428,9 @@ func (a *app) calendarView(c *ui.Context) {
 }
 
 // calDay is one day of the calendar.
-func (a *app) calDay(c *ui.Context, date string, n int, today, shown string, notes map[string]bool) {
+func (a *app) calDay(c *ui.Context, date string, n int, today, shown string, notes map[string]bool, cellH float32) {
 	th := a.th
-	b := ui.Column(c.Key(date)).Size(calCell, calCell).Radius(8).AlignItems(ui.Center).Justify(ui.Center).
+	b := ui.Column(c.Key(date)).Size(calCell, cellH).Radius(8).AlignItems(ui.Center).Justify(ui.Center).
 		Cursor(ui.CursorPointer).Label("Day " + date).Role(ui.RoleButton).Transition(hoverMotion)
 	if notes[date] {
 		b.Description("Has notes")

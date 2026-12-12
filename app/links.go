@@ -4,6 +4,8 @@ import (
 	"unicode/utf16"
 
 	"github.com/egoist/mygo/ui"
+
+	"grove/core"
 )
 
 // hoverLink is the link under the pointer as last drawn: the text it is
@@ -148,14 +150,54 @@ func (a *app) fileList() []*pageState {
 	return a.files
 }
 
-// writeError is the last failed write of the page shown or edited.
-func (a *app) writeError() error {
-	for _, p := range []*pageState{a.shown, a.cur} {
-		if p != nil && p.st != nil {
+// Keep a failed background write reachable after navigating away.
+func (a *app) failedWrite() (*pageState, error) {
+	for _, p := range []*pageState{a.shown, a.cur, a.failedPage} {
+		if p != nil && p.openErr != nil {
+			return p, p.openErr
+		}
+		if p != nil && p.st != nil && p.st.writeFailed() {
 			if err := p.st.lastWriteError(); err != nil {
-				return err
+				a.failedPage = p
+				return p, err
 			}
 		}
 	}
-	return nil
+	a.failedPage = nil
+	return nil, nil
+}
+
+func (a *app) writeError() error {
+	_, err := a.failedWrite()
+	return err
+}
+
+func openBesideRequested(link ui.Element) bool {
+	return link.Clicked() && link.ClickModifiers()&ui.Shift != 0 || link.Shortcut(ui.Shift, ui.KeyEnter)
+}
+
+// sourceLink opens a page or one of its blocks from a result or reference.
+func (a *app) sourceLink(c *ui.Context, link ui.Element, p *pageState, b *core.Block) {
+	beside := openBesideRequested(link)
+	if !beside && !link.Clicked() && !link.Shortcut(0, ui.KeyEnter) {
+		return
+	}
+	a.openSource(c, p, b, beside)
+}
+
+func (a *app) openSource(c *ui.Context, p *pageState, b *core.Block, beside bool) {
+	a.finishSupertagEdit(true)
+	var path []int
+	if b != nil && !b.Pre {
+		path = p.doc.PathOf(b)
+		if path == nil {
+			return
+		}
+	}
+	if beside {
+		a.pushPane(paneEntry{p: p, path: path})
+	} else {
+		a.goTo = &place{p: p, zoom: path}
+	}
+	c.Invalidate()
 }

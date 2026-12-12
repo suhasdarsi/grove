@@ -28,7 +28,9 @@ var settingsPages = [...]struct{ name, icon string }{
 const settingsColW = 640
 
 func (a *app) openSettings() {
-	a.flushEditing()
+	a.dismissNavigation()
+	a.pal = nil
+	a.flushEditing() // saveBanner reports failed drafts in the fixed header
 	a.settingsOpen = true
 	a.settingsDrop, a.recording = "", ""
 	a.settingsRef.Focus()
@@ -56,7 +58,9 @@ func (a *app) settingsPage(c *ui.Context) {
 	if a.settingsTab == "" || !slices.ContainsFunc(settingsPages[:], func(p struct{ name, icon string }) bool { return p.name == a.settingsTab }) {
 		a.settingsTab = settingsPages[0].name
 	}
-	ui.Column(c.Key("settings rail")).Width(sidebarW).Shrink(0).Children(func() {
+	w, _ := c.Size()
+	rail := min(float32(sidebarW), max(176, w-520))
+	ui.Column(c.Key("settings rail")).Width(rail).Shrink(0).Children(func() {
 		ui.Row(c.Key("strip")).Height(stripH).Shrink(0).PaddingX(12).AlignItems(ui.Center).Justify(ui.End).DragWindow().Children(func() {
 			if a.iconButton(c, "back to notes", "arrow-left", "Back to notes", true).Clicked() {
 				a.closeSettings()
@@ -104,11 +108,17 @@ func (a *app) settingsPage(c *ui.Context) {
 		body.Draw(func(p *ui.Painter, r ui.Rect) { p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 1, H: r.H}, th.divider, 0) })
 	}
 	if a.recording == "" && a.settingsDrop == "" && (a.settingsTab != settingsTrash || a.trashAsk == nil) && body.Shortcut(0, ui.KeyEscape) {
-		a.closeSettings()
+		if a.settingsTab == "Shortcuts" && a.keySearch != "" {
+			a.keySearch = ""
+		} else {
+			a.closeSettings()
+		}
 		c.Invalidate()
 	}
 	body.Children(func() {
-		ui.Box(c.Key("strip")).Height(stripH).Shrink(0).DragWindow()
+		// Keep the controls under the pointer stationary if a write fails
+		// while the user is acting on a migration preview.
+		ui.Column(c.Key("strip")).Height(stripH).Shrink(0).Justify(ui.Center).DragWindow().Children(func() { a.saveBanner(c) })
 		if a.settingsTab == settingsTrash {
 			if a.notice != "" {
 				tsUI.on(ui.Text(c, a.notice)).TextColor(th.text2).Padding(8, a.gut, 0, a.gut)
@@ -164,14 +174,25 @@ func (a *app) card(c *ui.Context, heading string, rows func(row func(key, label,
 		rows(func(key, label, detail string, control func()) ui.Element {
 			first := n == 0
 			n++
-			r := ui.Row(c.Key("row "+key)).Padding(10, 14).Gap(16).AlignItems(ui.Center).MinHeight(44)
+			r := ui.Column(c.Key("row "+key)).Padding(10, 14).MinHeight(44)
+			w, _ := c.Size()
+			stack := w < 800 && (key == "folder" || key == "theme" || key == "text size" || key == "ui size" || key == "title size")
+			if stack {
+				r.Gap(8)
+			} else {
+				r.Row().Gap(16).AlignItems(ui.Center)
+			}
 			if !first {
 				r.Draw(func(p *ui.Painter, rc ui.Rect) {
 					p.Fill(ui.Rect{X: rc.X + 14, Y: rc.Y, W: rc.W - 28, H: 1}, th.divider, 0)
 				})
 			}
 			r.Children(func() {
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+				copyCol := ui.Column(c).MinWidth(0).Gap(2)
+				if !stack {
+					copyCol.Grow(1).Shrink(1)
+				}
+				copyCol.Children(func() {
 					tsUI.on(ui.Text(c, label)).TextColor(th.text)
 					if detail != "" {
 						tsCaption.w(400).on(ui.Text(c, detail)).TextColor(th.text2)
@@ -235,7 +256,8 @@ func (a *app) dropdown(c *ui.Context, key string, options []familyChoice, curren
 		tsUI.on(ui.Text(c, name)).TextColor(th.text).SingleLine()
 		iconEl(c, "chevron-down", th.text2)
 	})
-	if b.Clicked() {
+	b.Focusable()
+	if b.Clicked() || b.Shortcut(0, ui.KeyEnter) || b.Shortcut(0, ui.KeySpace) {
 		a.settingsDrop = pick(a.settingsDrop == key, "", key)
 		a.dropAt = b.Bounds()
 		a.dropOptions, a.dropSet, a.dropCur = options, set, current
@@ -260,39 +282,49 @@ func (a *app) dropdownView(c *ui.Context) {
 		}
 		const mw = 220
 		at := a.dropAt
-		m := a.popover(ui.Column(c.Key("drop")).Absolute().Left(min(at.X+at.W-mw, w-mw-8)).Top(at.Y + at.H + 4).Width(mw).
+		height := min(h-16, 12+29*float32(len(a.dropOptions)))
+		top := at.Y + at.H + 4
+		if top+height > h-8 {
+			top = max(8, at.Y-height-4)
+		}
+		m := a.popover(ui.Column(c.Key("drop")).Absolute().Left(max(8, min(at.X+at.W-mw, w-mw-8))).Top(top).Width(mw).MaxHeight(height).
 			Padding(6).Gap(1).Label(a.settingsDrop))
 		if m.Shortcut(0, ui.KeyEscape) {
 			a.settingsDrop = ""
 			c.Invalidate()
 		}
 		m.Children(func() {
-			for _, o := range a.dropOptions {
-				chosen := o.family == a.dropCur
-				r := ui.Row(c.Key("option " + o.name)).Height(28).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).
-					Cursor(ui.CursorPointer).Role(ui.RoleMenuItem).Label(o.name).Transition(hoverMotion)
-				if r.Hovered() {
-					r.Background(th.hover)
-				}
-				r.Children(func() {
-					if chosen {
-						iconEl(c, "check", th.text)
-					} else {
-						ui.Box(c).Size(16, 16).Shrink(0)
-					}
-					t := tsUI.on(ui.Text(c, o.name)).TextColor(th.text).SingleLine()
-					if o.family != "" {
-						t.Font(o.family) // each in its own face
+			ui.Scroll(c.Key("font choices")).Shrink(1).Children(func() {
+				ui.Column(c).Gap(1).Children(func() {
+					for _, o := range a.dropOptions {
+						chosen := o.family == a.dropCur
+						r := ui.Row(c.Key("option " + o.name)).Height(28).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).
+							Cursor(ui.CursorPointer).Role(ui.RoleMenuItem).Label(o.name).Transition(hoverMotion)
+						if r.Hovered() {
+							r.Background(th.hover)
+						}
+						r.Children(func() {
+							if chosen {
+								iconEl(c, "check", th.text)
+							} else {
+								ui.Box(c).Size(16, 16).Shrink(0)
+							}
+							t := tsUI.on(ui.Text(c, o.name)).TextColor(th.text).SingleLine()
+							if o.family != "" {
+								t.Font(o.family) // each in its own face
+							}
+						})
+						r.Focusable()
+						if r.Clicked() || r.Shortcut(0, ui.KeyEnter) || r.Shortcut(0, ui.KeySpace) {
+							a.dropSet(o.family)
+							a.settingsDrop = ""
+							a.version++
+							a.saveSettings()
+							c.Invalidate()
+						}
 					}
 				})
-				if r.Clicked() {
-					a.dropSet(o.family)
-					a.settingsDrop = ""
-					a.version++
-					a.saveSettings()
-					c.Invalidate()
-				}
-			}
+			})
 		})
 	})
 }
@@ -388,7 +420,7 @@ func (a *app) appearancePage(c *ui.Context) {
 		}
 		row("weight", "Weight", "All of Grove's text, at one of Paper Mono's eight weights.", nil)
 		ui.Row(c).Padding(0, 14, 12, 14).Children(func() {
-			settingsTrack(c.Key("font weights"), a.th).Children(func() {
+			settingsTrack(c.Key("font weights"), a.th).Wrap().MaxWidthPercent(100).Children(func() {
 				for _, fw := range fontWeights {
 					b := a.settingsSegment(c, strconv.Itoa(fw.weight), fw.weight == cur, fw.weight).Tooltip(fw.name)
 					if b.Clicked() && fw.weight != cur {
@@ -509,8 +541,12 @@ func (a *app) shortcutSearch(c *ui.Context) {
 	ui.Row(c.Key("key search")).Width(200).Height(28).PaddingX(8).Gap(6).AlignItems(ui.Center).Radius(6).
 		Border(0.5, th.border).Background(th.surface).Children(func() {
 		iconEl(c, "search", th.text2)
-		ui.TextInput(c.Key("key search input"), &a.keySearch).Placeholder("Search shortcuts").Label("Search shortcuts").
-			FontSize(tsUI.size).Grow(1).TextColor(th.text).Background(ui.Color{}).FocusRing(false)
+		ui.TextInputBase(c.Key("key search input"), &a.keySearch).Placeholder("Search shortcuts").Label("Search shortcuts").
+			Font(uiFace).FontSize(tsUI.size).LineHeight(tsUI.lh()).Grow(1).MinWidth(0).TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).PlaceholderColor(th.text2).FocusRing(false)
+		if a.keySearch != "" && a.iconButton(c, "clear keys", "x", "Clear shortcut search", true).Clicked() {
+			a.keySearch = ""
+			c.Invalidate()
+		}
 	})
 }
 
@@ -524,6 +560,7 @@ func (a *app) shortcutsPage(c *ui.Context) {
 	if a.keyNote != "" {
 		tsUI.on(ui.Text(c, a.keyNote)).TextColor(th.text2).Padding(6, 2)
 	}
+	found := false
 	for _, g := range commandGroups {
 		var in []*command
 		for i := range commands {
@@ -540,6 +577,7 @@ func (a *app) shortcutsPage(c *ui.Context) {
 		if len(in) == 0 {
 			continue
 		}
+		found = true
 		a.card(c, g, func(row func(string, string, string, func()) ui.Element) {
 			for _, cmd := range in {
 				detail := ""
@@ -549,6 +587,12 @@ func (a *app) shortcutsPage(c *ui.Context) {
 				row("cmd "+cmd.id, cmd.name, detail, func() { a.keyCell(c, cmd) })
 			}
 		})
+	}
+	if !found {
+		tsUI.on(ui.Text(c, "No matching shortcuts")).TextColor(th.text2).Padding(12, 2)
+	}
+	if q != "" {
+		return
 	}
 	ui.Row(c).Padding(16, 0).Children(func() {
 		if a.button(c, "reset keys", "Restore default shortcuts", false).Clicked() {

@@ -85,8 +85,8 @@ func init() {
 					a.toggleFocusMode()
 					return
 				}
-				a.sideHidden = !a.sideHidden
-			}, checked: func(a *app) bool { return !a.sideHidden }},
+				a.toggleSidebar()
+			}, checked: func(a *app) bool { return pick(a.compactSplit, a.sideDrawer, !a.sideHidden) }},
 		{id: "darkMode", name: "Toggle dark mode", group: "App & window", menu: "View", key: "Ctrl+Cmd+D",
 			run: func(a *app, c *ui.Context) { a.toggleDark(c) }, checked: func(a *app) bool { return a.th.dark }},
 		{id: "fixedQuit", name: "Quit, hide, minimise, close", group: "App & window", fixed: true,

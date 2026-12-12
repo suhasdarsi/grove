@@ -295,12 +295,14 @@ type app struct {
 	titleDone int
 	renamed   *[2]string
 
-	pane         []paneEntry // the right sidebar's stack, newest first
-	paneW        float32
-	paneDrag     bool
-	paneShut     *sheet // the entry to close next frame
-	paneCloseAll bool
-	paneList     ui.ListState
+	pane                     []paneEntry // the right sidebar's stack, newest first
+	paneW                    float32
+	panePreferred            float32
+	compactSplit, sideDrawer bool
+	paneDrag                 bool
+	paneShut                 *sheet // the entry to close next frame
+	paneCloseAll             bool
+	paneList                 ui.ListState
 
 	anims  map[*core.Block]rowAnim // the rows opening or closing
 	toggle *toggle                 // a block to open or close next frame
@@ -324,6 +326,7 @@ type app struct {
 	side        []sideItem
 	sideKey     [3]int
 	sideList    ui.ListState
+	failedPage  *pageState // the outstanding failed write offered for recovery
 	sideHidden  bool
 	favorites   []string
 	favGen      int
@@ -520,6 +523,7 @@ func (a *app) goForward() {
 // show puts the note at to. Leaving a page saves what is not saved yet;
 // opening one writes nothing.
 func (a *app) show(to place) {
+	a.dismissNavigation()
 	defer a.use(&a.note)()
 	a.finishSupertagEdit(true)
 	a.supertagDirectory = to.supertags
@@ -659,7 +663,7 @@ func (a *app) shutdown() error {
 		a.finishOutlineSupertags()
 	}
 	for _, p := range a.g.byName {
-		if p.st != nil && p.st.writeFailed() { // a failed save is tried again, not left behind
+		if p.openErr != nil || p.st != nil && p.st.writeFailed() { // a failed save is tried again, not left behind
 			p.dirty = true
 			a.unsaved[p] = true
 		}
@@ -2066,8 +2070,9 @@ func (a *app) save(p *pageState) {
 	if !p.dirty {
 		return
 	}
-	if err := a.open(p); err != nil {
-		a.notice = err.Error()
+	p.openErr = a.open(p)
+	if p.openErr != nil {
+		a.failedPage = p
 		return
 	}
 	p.st.save(core.Serialize(p.doc))

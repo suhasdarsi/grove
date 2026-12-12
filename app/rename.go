@@ -92,6 +92,7 @@ func (a *app) renamePage(p *pageState, name string) bool {
 		where = "its links on " + plural(pages, "page") + " follow"
 	}
 	a.notice = fmt.Sprintf("Renamed %q to %q: %s. %s renames it back.", old, name, where, "⌘Z")
+	a.updateShortcuts(old, name)
 	return true
 }
 
@@ -234,11 +235,15 @@ func (a *app) flushEditing() error {
 	var failed []string
 	var first error
 	for _, q := range a.g.byName {
-		if q.st == nil {
-			continue
+		err := q.openErr
+		if q.st != nil {
+			q.st.flush()
+			if err == nil {
+				err = q.st.lastWriteError()
+			}
 		}
-		q.st.flush()
-		if err := q.st.lastWriteError(); err != nil {
+		if err != nil {
+			a.failedPage = q
 			a.markDirty(q)
 			failed = append(failed, fmt.Sprintf("%q", q.name))
 			if first == nil {
@@ -277,6 +282,7 @@ func (a *app) deletePage(p *pageState) {
 	a.undo, a.redo, a.renamed = nil, nil, nil
 	a.navigate(place{journal: true})
 	a.notice = fmt.Sprintf("Moved %q to Trash. Restore it from Settings › Trash.", p.name)
+	a.updateShortcuts(p.name, "")
 }
 
 // titleCommit ends editing the title, renaming the page when asked;

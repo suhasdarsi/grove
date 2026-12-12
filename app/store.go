@@ -219,7 +219,9 @@ func (s *store) writer() {
 			writerHook(s)
 		}
 		s.mu.Lock()
-		if !bytes.Equal(data, s.disk) || !s.exists {
+		// Undo may have restored the on-disk version after this write
+		// left the queue, before we acquired the lock.
+		if bytes.Equal(data, s.want) && (!bytes.Equal(data, s.disk) || !s.exists) {
 			err := s.replace(data)
 			s.writeErr = err
 			s.failed.Store(err != nil)

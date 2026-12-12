@@ -134,10 +134,34 @@ func (a *app) offNote() bool {
 	return a.supertagDirectory || a.supertagDetail || a.pageList != 0
 }
 
-func (a *app) sidebar(c *ui.Context) {
-	if a.sideHidden {
+func (a *app) dismissNavigation() {
+	a.menuOpen, a.deleteArmed, a.sideDrawer = false, false, false
+	a.calOpen, a.calPick = false, nil
+}
+
+func (a *app) toggleSidebar() {
+	if a.compactSplit {
+		a.sideDrawer = !a.sideDrawer
+	} else {
+		a.sideHidden = !a.sideHidden
+	}
+}
+
+func (a *app) drawerView(c *ui.Context) {
+	if !a.sideDrawer {
 		return
 	}
+	w, h := c.Size()
+	ui.Overlay(c, func() {
+		if ui.Box(c.Key("drawer scrim")).Absolute().Left(0).Top(0).Size(w, h).Background(ui.Hex("#000000").Alpha(0.20)).Clicked() {
+			a.sideDrawer = false
+			c.Invalidate()
+		}
+		typed(ui.Column(c.Key("drawer"))).Absolute().Left(0).Top(0).Size(sidebarW, h).Background(a.th.background).Children(func() { a.sidebar(c) })
+	})
+}
+
+func (a *app) sidebar(c *ui.Context) {
 	items := a.sideItems()
 	a.sideList.Key = func(i int) any {
 		it := items[i]
@@ -150,7 +174,7 @@ func (a *app) sidebar(c *ui.Context) {
 		return it.label
 	}
 	mark := a.markIndex(items)
-	ui.Column(c).Width(sidebarW).Shrink(0).Children(func() {
+	ui.Column(c).Width(sidebarW).FillHeight().Shrink(0).Children(func() {
 		// The top strip (DESIGN.md 0.10): empty but for the traffic lights
 		// at its left and the sidebar toggle at its right end, on the
 		// header's centre line; it drags the window and zooms it on a
@@ -191,7 +215,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	name := it.label
 	current := a.sideCurrent(it) && marked
 	r := ui.Row(c).Height(28).PaddingX(10).AlignItems(ui.Center).Radius(6).Gap(8).Transition(hoverMotion).
-		Focusable().Role(ui.RoleListItem) // reached by Tab, opened by Enter or Space; its texts stay readable
+		Cursor(ui.CursorPointer).Focusable().Role(ui.RoleListItem) // reached by Tab, opened by Enter or Space; its texts stay readable
 	t, w := th.sideText, tsUI.weight
 	hovered := r.Hovered()
 	switch {
@@ -202,7 +226,9 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		r.Background(th.hover)
 	}
 	if it.kind == sideTag {
-		r.Label("Tag " + name)
+		r.Label("Tag " + name).Tooltip(name)
+	} else if it.kind == sideFavorite {
+		r.Tooltip(name + " · Shift-click to open beside")
 	} else if it.kind == sideSettings {
 		r.Role(ui.RoleButton).Label(name).Cursor(ui.CursorPointer)
 	}
@@ -259,7 +285,17 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		r.ContextMenu(func(m *ui.Menu) { a.tagMenu(c, m, name) })
 	}
 	activated := r.Clicked() || r.Shortcut(0, ui.KeyEnter) || r.Shortcut(0, ui.KeySpace) // as the page list's rows
-	if !activated || starClicked || current {
+	beside := it.kind == sideFavorite && openBesideRequested(r)
+	if starClicked || (!activated && !beside) {
+		return
+	}
+	a.sideDrawer = false
+	c.Invalidate()
+	if beside {
+		a.pushPane(paneEntry{p: a.g.page(name)})
+		return
+	}
+	if current && !(it.kind == sideFavorite && a.zoom != nil) {
 		return
 	}
 	switch it.kind {
@@ -287,7 +323,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 func (a *app) tagsHeading(c *ui.Context, current bool) {
 	th := a.th
 	h := ui.Row(c.Key("tags heading")).Margin(12, 0, 2, 0).Padding(6, 10, 6, 10).Radius(6).AlignItems(ui.Center).
-		Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label("Supertags").Tooltip("All supertags")
+		Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label("Supertags").Tooltip("All tags")
 	switch {
 	case current:
 		h.Background(th.sideChosen)
@@ -370,6 +406,47 @@ func (a *app) toggleFavorite(name string) {
 	a.configStamp, _ = stampOf(a.configPath())
 }
 
+// Keep name-based shortcuts in sync with successful renames and deletions.
+func (a *app) updateShortcuts(old, name string) {
+	replace := func(names []string) ([]string, bool) {
+		var next []string
+		found, added := false, false
+		for _, n := range names {
+			if strings.EqualFold(n, old) {
+				found = true
+				n = name
+			}
+			if n == "" {
+				continue
+			}
+			if strings.EqualFold(n, name) {
+				if added {
+					continue
+				}
+				added = true
+			}
+			next = append(next, n)
+		}
+		return next, found
+	}
+	if next, found := replace(a.recent); found {
+		a.saveRecent(next)
+	}
+	if !a.isFavorite(old) {
+		return
+	}
+	if err := core.UpdateConfig(a.dir, func(c *core.Config) {
+		if next, found := replace(c.Favorites); found {
+			c.Favorites = next
+		}
+	}); err != nil {
+		a.notice += " Could not update favorites: " + err.Error()
+		return
+	}
+	a.loadFavorites()
+	a.configStamp, _ = stampOf(a.configPath())
+}
+
 // --- Recent: the pages last shown, newest first --------------------------
 
 // visit puts p first among the recent pages. They are kept in recentFile
@@ -384,6 +461,10 @@ func (a *app) visit(p *pageState) {
 	if strings.Join(next, "\n") == strings.Join(a.recent, "\n") {
 		return
 	}
+	a.saveRecent(next)
+}
+
+func (a *app) saveRecent(next []string) {
 	a.recent = next
 	if a.recentFile != "" {
 		_ = os.MkdirAll(filepath.Dir(a.recentFile), 0o755)
@@ -430,6 +511,11 @@ func (a *app) navKeys(c *ui.Context) {
 		a.runCommand(c, id)
 	}
 	a.menuRan = a.menuRan[:0]
+	if a.sideDrawer && c.Shortcut(0, ui.KeyEscape) {
+		a.sideDrawer = false
+		c.Invalidate()
+		return
+	}
 	a.windowKeys(c)
 }
 
@@ -446,7 +532,7 @@ func (a *app) chordKeys(c *ui.Context, el ui.Element) {
 		a.chordG, a.chordT = now, time.Time{}
 	case el.Shortcut(0, ui.KeyL):
 		if soon(a.chordT) {
-			a.sideHidden = !a.sideHidden
+			a.toggleSidebar()
 		}
 		a.chordT, a.chordG = time.Time{}, time.Time{}
 	default:

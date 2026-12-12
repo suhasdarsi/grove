@@ -26,12 +26,14 @@ const (
 
 type palette struct {
 	query  string
+	gen    int
+	reveal bool
 	madeQ  string // the query the items were made for
 	made   bool
 	items  []palItem
 	chosen int
 	ref    ui.Ref
-	done   int // from a key: 1 opens the chosen item, -1 closes
+	done   int // 1 opens in the note, 2 beside it, -1 closes
 }
 
 const (
@@ -52,6 +54,7 @@ type palItem struct {
 }
 
 func (a *app) openPalette() {
+	a.dismissNavigation()
 	if a.pal == nil {
 		a.pal = &palette{}
 	}
@@ -61,9 +64,23 @@ func (a *app) openPalette() {
 // search makes the palette's items for its query.
 func (a *app) search() {
 	pl := a.pal
-	if pl.made && pl.madeQ == pl.query {
+	if pl.made && pl.madeQ == pl.query && pl.gen == a.g.gen {
 		return
 	}
+	if pl.made && pl.madeQ == pl.query && pl.chosen >= 0 && pl.chosen < len(pl.items) {
+		old := pl.items[pl.chosen]
+		defer func() {
+			for i, it := range pl.items {
+				if it.kind == old.kind && it.p == old.p && it.b == old.b && it.name == old.name && it.cmd == old.cmd {
+					pl.chosen = i
+					return
+				}
+			}
+			// A live update removed the selected result. Never open a different one.
+			pl.done = 0
+		}()
+	}
+	pl.gen, pl.reveal = a.g.gen, true
 	pl.made, pl.madeQ = true, pl.query
 	q := strings.ToLower(strings.TrimSpace(pl.query))
 	pl.items = pl.items[:0]
@@ -143,13 +160,9 @@ func (a *app) search() {
 			if len(blocks) >= palBlocks || b.Pre {
 				return
 			}
-			first, _, _ := strings.Cut(b.Content, "\n")
-			lower := strings.ToLower(first)
-			i := strings.Index(lower, q)
-			if i < 0 {
-				return
+			if line, match := matchingLine(b.Content, q); match != nil {
+				blocks = append(blocks, palItem{kind: palBlock, name: line, p: p, b: b, match: match})
 			}
-			blocks = append(blocks, palItem{kind: palBlock, name: first, p: p, b: b, match: runeRange(lower, i, len(q))})
 		})
 		if len(blocks) >= palBlocks {
 			break
@@ -169,6 +182,19 @@ func (a *app) search() {
 		pl.items = append(pl.items, *create)
 	}
 	pl.chosen = a.nextChoice(-1, 1)
+}
+
+// Return the matching line, keeping the result anchored to its whole
+// block. Compute offsets on the folded text so Unicode case changes
+// that affect byte lengths still highlight the original runes.
+func matchingLine(content, query string) (string, []int) {
+	for line := range strings.SplitSeq(content, "\n") {
+		lower := strings.ToLower(line)
+		if i := strings.Index(lower, query); i >= 0 {
+			return line, runeRange(lower, i, len(query))
+		}
+	}
+	return "", nil
 }
 
 // matchName ranks how name (lower case) matches q: 0 the same, 1 a
@@ -230,31 +256,48 @@ func (a *app) paletteCommit() {
 		return
 	}
 	done := a.pal.done
-	a.pal.done = 0
 	if done < 0 {
 		a.pal = nil
 		return
 	}
 	a.search()
+	if a.pal.done == 0 {
+		return
+	}
+	a.pal.done = 0
 	if i := a.pal.chosen; i >= 0 && i < len(a.pal.items) {
-		a.openItem(a.pal.items[i])
+		it := a.pal.items[i]
+		if done == 2 && it.kind == palCommand {
+			return
+		}
+		a.openChoice(it, done == 2)
 	}
 }
 
 // openItem opens what an item names and closes the palette: a page, a
 // new page (written on its first edit), or a block's page zoomed on it.
-func (a *app) openItem(it palItem) {
+func (a *app) openItem(it palItem) { a.openChoice(it, false) }
+
+func (a *app) openChoice(it palItem, beside bool) {
 	a.pal = nil
+	open := func(p *pageState, path []int) {
+		if beside {
+			a.pushPane(paneEntry{p: p, path: path})
+			a.outline.Focus()
+		} else {
+			a.navigate(place{p: p, zoom: path})
+		}
+	}
 	switch it.kind {
 	case palPage, palCreate:
 		p := it.p
 		if p == nil {
 			p = a.g.page(it.name)
 		}
-		a.navigate(place{p: p})
+		open(p, nil)
 	case palBlock:
 		if path := it.p.doc.PathOf(it.b); path != nil {
-			a.navigate(place{p: it.p, zoom: path})
+			open(it.p, path)
 		}
 	case palCommand: // next frame, as a menu's would
 		a.menuRan = append(a.menuRan, it.cmd)
@@ -281,7 +324,7 @@ func (a *app) paletteView(c *ui.Context) {
 			Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).Transition(popMotion)
 		panel.Children(func() {
 			ui.Row(c).Height(palInput).PaddingX(16).AlignItems(ui.Center).Shrink(0).Children(func() {
-				in := ui.TextInputBase(c.Key("query"), &pl.query).Bind(&pl.ref).Label("search").Grow(1).
+				ui.TextInputBase(c.Key("query"), &pl.query).Bind(&pl.ref).Label("search").Grow(1).
 					Font(uiFace).FontSize(tsBody.size).LineHeight(tsBody.lh()).TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
 					Placeholder("Search pages and blocks").PlaceholderColor(th.text2).
 					OnTextKey(func(k ui.TextKey) bool {
@@ -290,8 +333,12 @@ func (a *app) paletteView(c *ui.Context) {
 						switch {
 						case k.Key == ui.KeyDown && k.Mods == 0:
 							pl.chosen = a.nextChoice(pl.chosen, 1)
+							pl.reveal = true
 						case k.Key == ui.KeyUp && k.Mods == 0:
 							pl.chosen = a.nextChoice(pl.chosen, -1)
+							pl.reveal = true
+						case k.Key == ui.KeyEnter && k.Mods == ui.Shift:
+							pl.done = 2
 						case k.Key == ui.KeyEnter && k.Mods == 0:
 							pl.done = 1
 						case k.Key == ui.KeyEscape && k.Mods == 0:
@@ -301,7 +348,6 @@ func (a *app) paletteView(c *ui.Context) {
 						}
 						return true
 					})
-				_ = in
 			})
 			ui.Box(c).Height(1).Shrink(0).Background(th.divider)
 			if len(pl.items) == 0 {
@@ -310,14 +356,19 @@ func (a *app) paletteView(c *ui.Context) {
 				return
 			}
 			ui.Scroll(c.Key("results")).Shrink(1).Children(func() {
-				ui.Column(c).Padding(6).Children(func() {
+				ui.Column(c).Padding(6, 12, 6, 6).Children(func() {
 					for i, it := range pl.items {
 						a.paletteRow(c.Key(i), i, it)
 					}
 				})
 			})
 			ui.Box(c).Height(1).Shrink(0).Background(th.divider)
-			tsCaption.on(ui.Text(c.Key("hint"), palHint)).TextColor(th.text2).Padding(8, 16).Shrink(0)
+			ui.Row(c).Padding(8, 16).Shrink(0).Children(func() {
+				tsCaption.on(ui.Text(c.Key("hint"), palHint)).TextColor(th.text2).Grow(1)
+				if pl.chosen >= 0 && pl.items[pl.chosen].kind != palCommand {
+					tsCaption.on(ui.Text(c, "⇧Enter in sidebar")).TextColor(th.text2)
+				}
+			})
 		})
 		if pl.done != 0 {
 			c.Invalidate()
@@ -334,7 +385,17 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 		return
 	}
 	r := ui.Row(c).Height(palRow).MinWidth(0).ClipX().PaddingX(12).AlignItems(ui.Center).Radius(8).Gap(10).Transition(hoverMotion)
-	if i == pl.chosen || r.Hovered() {
+	r.Cursor(ui.CursorPointer)
+	if i == pl.chosen && pl.reveal {
+		r.ScrollIntoView()
+		pl.reveal = false
+	}
+	if i == pl.chosen {
+		r.Background(th.hover)
+		r.DrawOver(func(p *ui.Painter, rc ui.Rect) {
+			p.Fill(ui.Rect{X: rc.X + 3, Y: rc.Y + 6, W: 2, H: rc.H - 12}, th.accent, 1)
+		})
+	} else if r.Hovered() {
 		r.Background(th.hover)
 	}
 	r.Children(func() {
@@ -374,7 +435,7 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 	})
 	if r.Clicked() {
 		pl.chosen = i
-		pl.done = 1
+		pl.done = pick(r.ClickModifiers()&ui.Shift != 0, 2, 1)
 		c.Invalidate()
 	}
 }

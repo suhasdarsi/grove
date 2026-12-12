@@ -100,10 +100,14 @@ func (a *app) view(c *ui.Context) {
 			a.settingsPage(c)
 			return
 		}
-		a.sidebar(c)
+		ww, _ := c.Size()
+		a.fitSheets(ww)
+		if !a.sideHidden && !a.compactSplit {
+			a.sidebar(c)
+		}
 		note := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Background(th.surface). // never wider than the window
 												Bind(&a.outline).Focusable().FocusRing(false)
-		if look.sideRule && !a.sideHidden {
+		if look.sideRule && !a.sideHidden && !a.compactSplit {
 			note.Draw(func(p *ui.Painter, r ui.Rect) { p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 1, H: r.H}, th.divider, 0) })
 		}
 		if a.editing == nil {
@@ -135,7 +139,7 @@ func (a *app) view(c *ui.Context) {
 			a.deleteBar(c)
 			a.tagDeleteBar(c)
 			if a.notice != "" {
-				n := ui.Row(c).Padding(8, 64).Background(th.hover).Children(func() {
+				n := ui.Row(c).Padding(8, a.gut).Background(th.hover).Children(func() {
 					tsUI.on(ui.Text(c, a.notice)).TextColor(th.text2).Grow(1)
 				})
 				if n.Clicked() {
@@ -143,18 +147,14 @@ func (a *app) view(c *ui.Context) {
 				}
 			}
 			if a.carryNotice != "" {
-				n := ui.Row(c.Key("carry notice")).Padding(8, 64).Background(th.hover).Children(func() {
+				n := ui.Row(c.Key("carry notice")).Padding(8, a.gut).Background(th.hover).Children(func() {
 					tsUI.on(ui.Text(c, a.carryNotice)).TextColor(th.text2).Grow(1)
 				})
 				if n.Clicked() {
 					a.carryNotice = ""
 				}
 			}
-			if err := a.writeError(); err != nil {
-				ui.Row(c).Padding(8, 64).Background(th.canceled.Alpha(0.12)).Children(func() {
-					tsUI.on(ui.Text(c, "Could not save: "+err.Error())).TextColor(th.canceledText)
-				})
-			}
+			a.saveBanner(c)
 			if a.supertagDirectory {
 				a.supertagsView(c)
 				return
@@ -186,9 +186,9 @@ func (a *app) view(c *ui.Context) {
 			a.listH = l.Bounds().H
 			a.typewriterScroll()
 		})
-		ww, _ := c.Size()
 		if !a.focusMode {
-			a.paneView(c, ww)
+			a.paneView(c)
+			a.drawerView(c)
 		}
 		a.paletteView(c)
 		a.iconPickerView(c)
@@ -824,6 +824,9 @@ func (a *app) titleRow(c *ui.Context, r row, editing, chosen bool) {
 				a.input(c, b)
 				return
 			}
+			if m := marker(b.Content); m != "" {
+				a.checkbox(c, r, m, lh)
+			}
 			for k := range runs {
 				runs[k].span.Weight = max(runs[k].span.Weight, weight)
 			}
@@ -1080,5 +1083,23 @@ func (a *app) dragSelect(text ui.Element, b *core.Block) {
 			}
 		}
 		break
+	}
+}
+
+func (a *app) saveBanner(c *ui.Context) {
+	th := a.th
+	if p, err := a.failedWrite(); err != nil {
+		ui.Row(c).Padding(8, 16).Gap(8).AlignItems(ui.Center).Background(th.canceled.Alpha(0.12)).Children(func() {
+			tsUI.on(ui.Text(c, "Could not save "+p.name)).TextColor(th.canceledText).SingleLine().Grow(1).Shrink(1).MinWidth(0).Tooltip(err.Error())
+			if a.button(c, "copy draft", "Copy", false).Tooltip("Copy unsaved Markdown").Clicked() {
+				c.WriteClipboard(string(core.Serialize(p.doc)))
+				a.notice = "Copied unsaved Markdown for " + p.name + "."
+			}
+			if a.button(c, "retry save", "Retry save", false).Clicked() {
+				p.dirty = true
+				a.save(p)
+				c.Invalidate()
+			}
+		})
 	}
 }

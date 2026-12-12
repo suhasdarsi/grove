@@ -20,6 +20,7 @@ type completion struct {
 	query   string
 	items   []acItem
 	chosen  int
+	reveal  bool
 	target  string       // the new page being classified
 	list    ui.ListState // the type choices can scroll
 	newType *linkTypeForm
@@ -119,7 +120,7 @@ func (a *app) updateCompletion() {
 	if a.ac != nil && a.ac.kind == kind && a.ac.start == start && a.ac.query == query {
 		return
 	}
-	a.ac = &completion{kind: kind, start: start, query: query}
+	a.ac = &completion{reveal: true, kind: kind, start: start, query: query}
 	switch kind {
 	case tokSlash:
 		a.ac.items = findCommands(query)
@@ -213,9 +214,8 @@ func (a *app) findBlocks(query string) []acItem {
 			if len(out) >= acBlocks || b == a.editing || b.Pre {
 				return
 			}
-			if strings.Contains(strings.ToLower(b.Content), q) {
-				first, _, _ := strings.Cut(b.Content, "\n")
-				out = append(out, acItem{name: first, p: p, b: b})
+			if line, match := matchingLine(b.Content, q); match != nil {
+				out = append(out, acItem{name: line, p: p, b: b})
 			}
 		})
 		if len(out) >= acBlocks {
@@ -289,9 +289,11 @@ func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
 	switch {
 	case k.Key == ui.KeyDown && k.Mods == 0 && n > 0:
 		ac.chosen = (ac.chosen + 1) % n
+		ac.reveal = true
 		ac.revealType()
 	case k.Key == ui.KeyUp && k.Mods == 0 && n > 0:
 		ac.chosen = (ac.chosen + n - 1) % n
+		ac.reveal = true
 		ac.revealType()
 	case (k.Key == ui.KeyEnter || k.Key == ui.KeyTab) && k.Mods == 0 && n > 0:
 		s := a.selectCompletion(text, caret, ac.items[ac.chosen])
@@ -431,71 +433,94 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 			}
 		}
 	}
-	x = max(min(x, ww-acWidth-8), 8)
-	if y+h > wh-8 { // no room below: above the line
+	above, below := box.Y+cr.Y-12, wh-8-y
+	switch {
+	case h <= below: // directly under the caret
+	case h <= above:
 		y = box.Y + cr.Y - h - 4
+	case h <= wh-16:
+		// The complete menu fits beside the caret. Keep the typing position clear.
+		y = min(y, wh-8-h)
+		caretX := box.X + cr.X
+		if caretX+acWidth+16 <= ww {
+			x = caretX + 8
+		} else {
+			x = caretX - acWidth - 8
+		}
+	case above > below:
+		h, y = above, 8
+	default:
+		h = below
 	}
-	y = max(min(y, wh-8-h), 8) // room on neither side: kept in the window
+	x = max(8, min(x, ww-acWidth-8))
+	y = max(8, min(y, wh-8-h))
 	ac := a.ac
 	ui.Overlay(c, func() {
-		panel := typed(ui.Column(c.Key("completion"))).Absolute().Left(x).Top(y).Width(acWidth).Padding(acPadding).
+		panel := typed(ui.Column(c.Key("completion"))).Absolute().Left(x).Top(y).Width(acWidth).MaxHeight(max(h, 2*acRowH)).Padding(acPadding).
 			Background(th.raised).Radius(12).Border(0.5, th.border).Shadow(0, 6, 20, 0, th.shadow).Label("Suggestions").Transition(popMotion)
 		panel.Children(func() {
 			if ac.kind == tokLinkType {
 				a.linkTypeChoices(c, ac)
 				return
 			}
-			heads := ac.heads()
-			for i, it := range ac.items {
-				if g, ok := heads[i]; ok {
-					head := ui.Text(c.Key("group-"+g), g).TextColor(th.text2).Height(acHeadH).Padding(10, 8, 0, 8).Shrink(0)
-					tsCaption.w(500).on(head)
-				}
-				row := ui.Row(c.Key(i)).Height(acRowH).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(8).Transition(hoverMotion)
-				if i == ac.chosen {
-					row.Background(th.hover)
-				}
-				row.Children(func() {
-					if ac.kind == tokSlash {
-						slashGlyph(c, th, it.name)
-					} else {
-						glyph(c, th, ac.kind, it.create)
-					}
-					var label ui.Element
-					switch {
-					case it.create:
-						prefix := pick(ac.kind == tokTag, "New tag ", "New page ")
-						label = ui.RichText(c, ui.Span{Text: prefix, Color: th.text2}, ui.Span{Text: it.name, Color: th.text})
-					case ac.kind == tokTag:
-						label = ui.RichText(c, supertagSpan("#"+it.name, th))
-					case ac.kind == tokBlockRef:
-						label = ui.RichText(c, spansOf(restRuns(it.name, th, a.g.resolve, a.g.supertagName))...)
-					default:
-						label = ui.Text(c, it.name).TextColor(th.text)
-					}
-					tsUI.on(label).SingleLine().Grow(1)
-				})
-				if row.Hovered() && ac.chosen != i {
-					ac.chosen = i
-					c.Invalidate()
-				}
-				if row.Clicked() {
-					a.selectCompletion(a.text, a.caret, it)
-					if a.editing != nil {
-						a.ref(a.editing).Focus()
-					}
-					c.Invalidate()
-				}
-			}
+			ui.Scroll(c.Key("choices")).Shrink(1).Children(func() {
+				ui.Column(c).Padding(0, 8, 0, 0).Children(func() { a.completionRows(c, ac) })
+			})
 		})
 	})
+}
+func (a *app) completionRows(c *ui.Context, ac *completion) {
+	th := a.th
+	heads := ac.heads()
+	for i, it := range ac.items {
+		if g, ok := heads[i]; ok {
+			head := ui.Text(c.Key("group-"+g), g).TextColor(th.text2).Height(acHeadH).Padding(10, 8, 0, 8).Shrink(0)
+			tsCaption.w(500).on(head)
+		}
+		row := ui.Row(c.Key(i)).Height(acRowH).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(8).Transition(hoverMotion)
+		row.Cursor(ui.CursorPointer)
+		if i == ac.chosen && ac.reveal {
+			row.ScrollIntoView()
+			ac.reveal = false
+		}
+		if i == ac.chosen || row.Hovered() {
+			row.Background(th.hover)
+		}
+		row.Children(func() {
+			if ac.kind == tokSlash {
+				slashGlyph(c, th, it.name)
+			} else {
+				glyph(c, th, ac.kind, it.create)
+			}
+			var label ui.Element
+			switch {
+			case it.create:
+				prefix := pick(ac.kind == tokTag, "New tag ", "New page ")
+				label = ui.RichText(c, ui.Span{Text: prefix, Color: th.text2}, ui.Span{Text: it.name, Color: th.text})
+			case ac.kind == tokTag:
+				label = ui.RichText(c, supertagSpan("#"+it.name, th))
+			case ac.kind == tokBlockRef:
+				label = ui.RichText(c, spansOf(restRuns(it.name, th, a.g.resolve, a.g.supertagName))...)
+			default:
+				label = ui.Text(c, it.name).TextColor(th.text)
+			}
+			tsUI.on(label).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		})
+		if row.Clicked() {
+			a.selectCompletion(a.text, a.caret, it)
+			if a.editing != nil {
+				a.ref(a.editing).Focus()
+			}
+			c.Invalidate()
+		}
+	}
 }
 
 // heads are the / menu's group labels: the item index each goes above.
 // Other lists have none.
 func (ac *completion) heads() map[int]string {
 	if ac != nil && ac.kind == tokTag {
-		return map[int]string{0: "Supertags"}
+		return map[int]string{0: "Tags"}
 	}
 	if ac == nil || ac.kind != tokSlash {
 		return nil

@@ -255,10 +255,7 @@ func (a *app) refPage(c *ui.Context, p *pageState) {
 	t := tsUI.w(500).on(ui.Text(c, p.shownName())).TextColor(a.th.link).
 		Padding(16, a.gut, 4, a.gut).Cursor(ui.CursorPointer).
 		Label("From " + p.shownName())
-	if t.Clicked() {
-		a.goTo = &place{p: p}
-		c.Invalidate()
-	}
+	a.sourceLink(c, t.Role(ui.RoleButton).Focusable(), p, nil)
 }
 
 // containsLower is strings.Contains(strings.ToLower(s), sub) for a sub

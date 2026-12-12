@@ -109,11 +109,7 @@ func (a *app) pageListView(c *ui.Context) {
 				}
 			})
 			r.ContextMenu(func(m *ui.Menu) { a.pageMenu(c, m, p.name) }) // as the sidebar's pages had
-			if r.Clicked() || r.Shortcut(0, ui.KeyEnter) {
-				if err := a.openPage(p); err != nil {
-					a.notice = err.Error()
-				}
-			}
+			a.sourceLink(c, r, p, nil)
 		}).Grow(1)
 	})
 }

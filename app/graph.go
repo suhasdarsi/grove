@@ -26,8 +26,9 @@ type pageState struct {
 	exists bool   // its file is on disk
 	stamp  stamp  // the file's stamp as read at launch, before st
 
-	dirty   bool // changed since the last save
-	changed bool // changed since the last frame: restarts the save delay
+	openErr error // a save failed before a writer could be opened
+	dirty   bool  // changed since the last save
+	changed bool  // changed since the last frame: restarts the save delay
 	saveAt  time.Time
 	saveBy  time.Time // the save timer's deadline, on the wall clock
 

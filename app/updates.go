@@ -102,7 +102,11 @@ func (a *app) updateClicks() {
 	if u == nil || !u.install && !u.start {
 		return
 	}
-	a.flushNow()
+	if err := a.flushNow(); err != nil {
+		a.notice = "Update paused: " + err.Error()
+		u.install, u.start = false, false
+		return
+	}
 	if u.install {
 		u.install = false
 		a.beginInstall()
