@@ -184,3 +184,21 @@ func TestADaysTitleHasNoWeekdayAdded(t *testing.T) {
 	}
 	noWeekday(h)
 }
+
+func TestTodayBulletSpacing(t *testing.T) {
+	h := openJournal(t, map[string]string{"journals/2026_11_30.md": "- First thought\n- Second thought\n  - Nested thought\n  - Another detail\n- Next thought\n"})
+	h.tt.SetSize(1360, 850)
+	h.tt.Frame()
+	h.tt.Frame()
+	var next float32
+	for i, label := range []string{"First thought", "Second thought", "Nested thought", "Another detail", "Next thought", "Keep writing…"} {
+		r, ok := h.tt.Find(label)
+		if !ok {
+			t.Fatalf("missing %q", label)
+		}
+		if d := r.Y - next; i > 0 && (d < -0.01 || d > 0.01) {
+			t.Fatalf("extra spacing before %q: %.2f", label, d)
+		}
+		next = r.Y + r.H + rowGap
+	}
+}
