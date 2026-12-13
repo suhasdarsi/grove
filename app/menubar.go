@@ -206,13 +206,15 @@ type undoOwner struct{ own, undo, redo bool }
 // undoState decides it, the one test both for the menu, each frame, and
 // for Grove's Undo and Redo when they run. Text typed and not yet synced
 // is a step to undo, and wipes out the redo; with no step left, undo
-// renames a page back (undoRename).
-func (a *app) undoState(c *ui.Context) undoOwner {
+// renames a page back (undoRename). carried is that a Grove Undo or Redo
+// already ran since the last frame (menuUndo): it is Grove's again, as the
+// block it left edited binds its focus only when drawn.
+func (a *app) undoState(c *ui.Context, carried bool) undoOwner {
 	b := a.editing
-	if b == nil || a.settingsOpen || a.recording != "" || !c.Focused(*a.ref(b)) {
+	if a.settingsOpen || a.recording != "" || !carried && (b == nil || !c.Focused(*a.ref(b))) {
 		return undoOwner{}
 	}
-	unsynced := a.text != b.Content
+	unsynced := b != nil && a.text != b.Content
 	return undoOwner{own: true, undo: len(a.undo) > 0 || unsynced || a.renamed != nil, redo: len(a.redo) > 0 && !unsynced}
 }
 
@@ -222,7 +224,7 @@ func (a *app) ownsUndo() bool { return a.undoMenu.own }
 // syncMenu brings the menu bar up to date with the frame: every frame,
 // Settings' too.
 func (a *app) syncMenu(c *ui.Context) {
-	a.undoMenu = a.undoState(c)
+	a.undoMenu = a.undoState(c, false)
 	if a.menuSync != nil {
 		a.menuSync(a)
 	}

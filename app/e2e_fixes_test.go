@@ -190,3 +190,42 @@ func TestSettingsTrashKeysWorkAfterEditingABlock(t *testing.T) {
 		t.Fatalf("undo after Settings: %q", got)
 	}
 }
+
+// Two Undos chosen before a frame both run: the first gives the block
+// edited a new input, whose focus is bound only when it is drawn, and the
+// second must not be dropped for it.
+func TestTwoQueuedMenuUndosBothRun(t *testing.T) {
+	h := openPage(t, "- a\n- b\n")
+	h.editAt("b", 1)
+	h.tt.Type("x")
+	h.tt.Frame()
+	h.key(0, ui.KeyTab)
+	h.wantFile("- a\n\t- bx\n")
+	if !h.a.ownsUndo() {
+		t.Fatal("the block edited should own Undo")
+	}
+	h.a.menuRan = append(h.a.menuRan, undoBlockID, undoBlockID)
+	h.tt.Frame()
+	h.tt.Frame()
+	h.wantFile("- a\n- b\n")
+}
+
+// Grove's Undo chosen late, with the keyboard in Search by then, does
+// nothing, however many are queued: the carry-over is only after one ran.
+func TestStaleQueuedMenuUndosLeaveTheNote(t *testing.T) {
+	h := openPage(t, "- a\n")
+	h.editAt("a", 1)
+	h.tt.Type("x")
+	h.wantFile("- ax\n")
+	h.key(ui.Cmd, ui.KeyK)
+	h.tt.Frame()
+	h.tt.Type("q")
+	h.tt.Frame()
+	h.a.menuRan = append(h.a.menuRan, undoBlockID, undoBlockID)
+	h.tt.Frame()
+	h.tt.Frame()
+	if h.a.pal == nil || h.a.pal.query != "q" {
+		t.Fatalf("query: %+v", h.a.pal)
+	}
+	h.wantFile("- ax\n")
+}
