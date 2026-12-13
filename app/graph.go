@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -118,7 +119,6 @@ type graph struct {
 	supertags map[string]map[*pageState]string // lower name -> authored spelling per page
 	tagBlocks map[string]int                   // lower name -> blocks (and pages) that have it: the directory's counts
 	tagsGen   int                              // bumped when a page's tags (or its having a definition) change: the sidebar's tags
-	lastTag   map[string]*core.Block           // reindex's scratch: the last block counted for each name
 	spelling  map[string]string                // lower name -> the least of its spellings: supertagName's, kept until reindex changes it
 	gen       int                              // bumped whenever the index changes
 	filesGen  int                              // bumped whenever a page gets or loses its file
@@ -247,7 +247,7 @@ func loadGraph(dir string) *graph {
 					st = stamp{} // none if unread: opening it later reads it again
 				}
 				p := &pageState{name: f.name, rel: f.rel, doc: core.ParseBytes(data), exists: true, stamp: st}
-				p.walkTags(func(*core.Block, string) {}) // the costly part of indexing, here in parallel
+				p.readIndex() // the costly part of indexing, here in parallel
 				pages[i] = p
 			}
 		}()
@@ -257,11 +257,11 @@ func loadGraph(dir string) *graph {
 	}
 	close(next)
 	wg.Wait()
-	g := &graph{dir: dir, dateFmt: format, byName: map[string]*pageState{}, linked: map[string]map[*pageState]int{}, blocks: map[string]*pageState{}, supertags: map[string]map[*pageState]string{}, tagBlocks: map[string]int{}, lastTag: map[string]*core.Block{}}
+	g := &graph{dir: dir, dateFmt: format, byName: map[string]*pageState{}, linked: map[string]map[*pageState]int{}, blocks: map[string]*pageState{}, supertags: map[string]map[*pageState]string{}, tagBlocks: map[string]int{}}
 	for _, p := range pages {
 		g.byName[strings.ToLower(p.name)] = p
 		g.addLegacy(p)
-		g.reindex(p)
+		g.addIndex(p, nil)
 	}
 	return g
 }
@@ -321,6 +321,14 @@ func (g *graph) files() []*pageState {
 // reindex brings the index up to date with p's document: the cost is the
 // page's size, whatever the graph's.
 func (g *graph) reindex(p *pageState) {
+	before := g.unindex(p)
+	p.readIndex()
+	g.addIndex(p, before)
+}
+
+// unindex takes what the index holds for p out of the graph's maps, and
+// returns p's supertags as they were.
+func (g *graph) unindex(p *pageState) map[string]string {
 	for _, name := range p.refs {
 		if m := g.linked[name]; m != nil {
 			if m[p]--; m[p] <= 0 {
@@ -347,8 +355,17 @@ func (g *graph) reindex(p *pageState) {
 			delete(g.supertags, name)
 		}
 	}
+	return before
+}
+
+// readIndex reads what the index holds for p from its document alone:
+// the names it refers to, its block ids, its supertags and how many
+// blocks have each. It touches nothing but p, so pages are read in
+// parallel (loadGraph).
+func (p *pageState) readIndex() {
 	p.refs, p.ids = p.refs[:0], p.ids[:0]
 	clear(p.supertags)
+	clear(p.tagBlocks)
 	walk(p.doc.Blocks, func(b *core.Block) {
 		for _, r := range b.PageRefs {
 			p.refs = append(p.refs, strings.ToLower(r))
@@ -357,22 +374,31 @@ func (g *graph) reindex(p *pageState) {
 			p.ids = append(p.ids, b.ID)
 		}
 	})
-	clear(g.lastTag)
+	// A block's names come together: count each block once a name.
+	var cur *core.Block
+	var counted []string // the names counted for cur
 	p.walkTags(func(b *core.Block, name string) {
 		key := strings.ToLower(name)
 		if p.supertags == nil {
 			p.supertags = make(map[string]string)
 			p.tagBlocks = make(map[string]int)
 		}
-		if g.lastTag[key] != b { // a block's names come together: count each block once
-			g.lastTag[key] = b
+		if b != cur {
+			cur, counted = b, counted[:0]
+		}
+		if !slices.Contains(counted, key) {
+			counted = append(counted, key)
 			p.tagBlocks[key]++
 		}
 		if prev := p.supertags[key]; prev == "" || name < prev {
 			p.supertags[key] = name
 		}
 	})
-	clear(g.lastTag)
+}
+
+// addIndex puts what the index holds for p, as readIndex read it, into
+// the graph's maps; before is p's supertags before (unindex).
+func (g *graph) addIndex(p *pageState, before map[string]string) {
 	for key, n := range p.tagBlocks {
 		g.tagBlocks[key] += n
 	}
