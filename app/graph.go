@@ -428,6 +428,11 @@ func (p *pageState) readIndex() {
 	p.refs, p.ids = p.refs[:0], p.ids[:0]
 	clear(p.supertags)
 	clear(p.tagBlocks)
+	n := 0 // the page's references: p.refs is made that size, not grown by doubling, as a graph keeps every page's
+	walk(p.doc.Blocks, func(b *core.Block) { n += len(b.PageRefs) })
+	if cap(p.refs) < n {
+		p.refs = make([]string, 0, n)
+	}
 	walk(p.doc.Blocks, func(b *core.Block) {
 		for _, r := range b.PageRefs {
 			p.refs = append(p.refs, strings.ToLower(r))

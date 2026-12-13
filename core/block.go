@@ -20,24 +20,25 @@ type Block struct {
 	tail   []rawLine
 	indent string
 	depth  int
-	// edited marks a block whose Content or Properties changed since it
-	// was parsed (or that was created by an operation): Serialize
-	// regenerates its head from them instead of reusing what was read.
-	edited bool
-	// openFence is the run of the code fence a block's lines as read
-	// leave open (0: none): a deeper bullet after them reads as its text,
-	// not a child. Only a backtick fence is left open (Fence).
-	openFence int32
 
 	Properties [][2]string
 	Marker     *string
 	Priority   string
 	Collapsed  bool
-	ID         string
-	Pre        bool
-	PageRefs   []string
-	BlockRefs  []string
-	Children   []*Block
+	// edited marks a block whose Content or Properties changed since it
+	// was parsed (or that was created by an operation): Serialize
+	// regenerates its head from them instead of reusing what was read.
+	// (Here, beside Collapsed, so the struct packs into fewer bytes.)
+	edited bool
+	// openFence is the run of the code fence a block's lines as read
+	// leave open (0: none): a deeper bullet after them reads as its text,
+	// not a child. Only a backtick fence is left open (Fence).
+	openFence int32
+	ID        string
+	Pre       bool
+	PageRefs  []string
+	BlockRefs []string
+	Children  []*Block
 }
 
 func newBlock() *Block {
