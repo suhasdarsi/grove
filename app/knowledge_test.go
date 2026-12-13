@@ -52,14 +52,12 @@ func TestKnowledgeWorkflow(t *testing.T) {
 	h.click("Organize now")
 	waitKnowledge(h)
 	h.shown("Connections", "Needs review", "Send demo")
-	h.shown("Organized", "4 linked references")
-	if !a.linkedClosed[a.shown] {
-		t.Fatal("duplicate connections expanded on Today")
-	}
-	h.click("4 linked references")
-	h.tt.Frame()
-	if a.linkedClosed[a.shown] {
-		t.Fatal("could not expand references on Today")
+	h.shown("Organized", "Keep writing…")
+	h.notShown("4 linked references")
+	for _, it := range a.items {
+		if it.kind == itemRefs || it.kind == itemRefPage || it.kind == itemUnlinked {
+			t.Fatal("reference section in scratchpad")
+		}
 	}
 	if k.reviewCount() != 1 || a.g.find("Rahul") != nil {
 		t.Fatalf("review count %v", k.reviewCount())
@@ -148,6 +146,12 @@ func TestKnowledgeAutomatic(t *testing.T) {
 	if len(k.Sources) != 1 {
 		t.Fatal("automatic extraction failed")
 	}
+	h.notShown("Connections", "Organized", "4 linked references")
+	h.click("From this note")
+	h.tt.Frame()
+	h.shown("Organized", "Connections")
+	h.click("Close panel")
+	h.tt.Frame()
 	a.organize(a.shown)
 	if k.result != nil || len(k.History) != 1 {
 		t.Fatal("unchanged source reprocessed")

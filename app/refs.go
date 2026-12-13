@@ -28,31 +28,19 @@ type refGroup struct {
 // once opened, and left out when there are none. Blocks edited there since the page was shown stay, so
 // an edit that takes the link out does not take the block away under
 // the caret.
-//
-// On a day of the journal, skip holds the days loaded: a block is one row,
-// so one from a day shown stays in its day; and there are no unlinked
-// references.
-func (a *app) references(t *pageState, skip map[*pageState]bool, add func(section int, g refGroup)) {
+func (a *app) references(t *pageState, add func(section int, g refGroup)) {
 	name := strings.ToLower(t.name)
 	a.refsGen = a.g.gen
 
 	var pages []*pageState
 	for p := range a.g.linked[name] {
-		if !skip[p] {
-			pages = append(pages, p)
-		}
+		pages = append(pages, p)
 	}
 	pages = a.withKept(pages)
 	groups, n := a.refGroups(t, false, pages, a.g.linked[name], func(b *core.Block) bool {
 		return refersTo(b.PageRefs, name)
 	})
 	if n > 0 || len(groups) > 0 {
-		if _, set := a.linkedClosed[t]; !set && a.journal && a.knowledge.wide && len(a.knowledge.Sources[t.rel].Facts) > 0 {
-			if a.linkedClosed == nil {
-				a.linkedClosed = make(map[*pageState]bool)
-			}
-			a.linkedClosed[t] = true
-		}
 		a.items = append(a.items, item{kind: itemRefs, p: t, row: n})
 		if !a.linkedClosed[t] {
 			for _, g := range groups {
@@ -61,9 +49,6 @@ func (a *app) references(t *pageState, skip map[*pageState]bool, add func(sectio
 		}
 	}
 
-	if skip != nil {
-		return
-	}
 	groups, n = a.refGroups(t, true, a.withKept(a.mentioning(name)), nil, func(b *core.Block) bool {
 		return !refersTo(b.PageRefs, name) && containsLower(b.Content, name)
 	})
@@ -216,8 +201,6 @@ func refersTo(refs []string, lower string) bool {
 	return false
 }
 
-// A journal has a separate disclosure for each day. Folding references
-// changes the view only, never the source blocks' collapsed state.
 func (a *app) refsLabel(c *ui.Context, it item) {
 	th := a.th
 	linked := it.kind == itemRefs
@@ -231,7 +214,7 @@ func (a *app) refsLabel(c *ui.Context, it item) {
 		open = a.unlinkedOpen
 	}
 	top := float32(30)
-	if !linked || a.journal {
+	if !linked {
 		top = 18
 	}
 	ui.Column(c).Padding(top, a.gut, 0, a.gut).Children(func() {

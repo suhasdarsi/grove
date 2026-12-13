@@ -115,7 +115,8 @@ func (a *app) headerRow(c *ui.Context) {
 		}
 		if !onIOS && !a.chat.open && (!a.offNote() || a.pageList == knowledgePage) && a.iconButton(c, "knowledge", "panel-right", "From this note", true).Tooltip("Knowledge panel").Clicked() {
 			k := &a.knowledge
-			visible := !k.hidden && (k.expanded || k.wide && (a.journal || a.pageList == knowledgePage || k.Automatic))
+			width, _ := c.Size()
+			visible := a.showKnowledgePanel(width)
 			k.hidden = visible
 			k.expanded = !visible
 			c.Invalidate()

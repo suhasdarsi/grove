@@ -473,3 +473,21 @@ func (a *app) knowledgeTags(c *ui.Context, r factRef) {
 		}
 	})
 }
+
+// Automatic mode leaves Today clear for writing until the panel is requested.
+func (a *app) showKnowledgePanel(width float32) bool {
+	k := &a.knowledge
+	if onIOS || a.chat.open || a.focusMode || len(a.pane) > 0 || k.hidden || (width < 1080 && !k.expanded) {
+		return false
+	}
+	if a.pageList == knowledgePage {
+		return true
+	}
+	if a.offNote() {
+		return false
+	}
+	if a.journal {
+		return k.expanded || !k.Automatic
+	}
+	return k.expanded || k.Automatic
+}

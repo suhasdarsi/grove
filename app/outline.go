@@ -912,26 +912,15 @@ func (a *app) flatten() {
 			appendQuery(a.zoom, query, a.querySupertags(query), 0)
 		}
 	case a.journal:
-		loaded := make(map[*pageState]bool, len(a.days))
-		for _, d := range a.days {
-			loaded[d] = true
-		}
 		for _, d := range a.days {
 			a.items = append(a.items, item{kind: itemDay, p: d})
 			page(d, d.doc.Blocks)
-			inRefs = true
-			a.references(d, loaded, func(_ int, g refGroup) {
-				a.items = append(a.items, item{kind: itemRefPage, p: g.p, group: d.rel})
-				pg = g.p
-				walk(g.blocks, nil, 0, nil)
-			})
-			inRefs = false
 		}
 	default:
 		a.items = append(a.items, item{kind: itemHeader, p: a.shown})
 		page(a.shown, a.shown.doc.Blocks)
 		inRefs = true
-		a.references(a.shown, nil, func(section int, g refGroup) {
+		a.references(a.shown, func(section int, g refGroup) {
 			unlinked = section == 1
 			a.items = append(a.items, item{kind: itemRefPage, p: g.p, row: section})
 			pg = g.p

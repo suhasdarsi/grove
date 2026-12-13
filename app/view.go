@@ -126,7 +126,7 @@ func (a *app) view(c *ui.Context) {
 			return
 		}
 		chatOpen := a.chat.open
-		panel := !chatOpen && !a.focusMode && len(a.pane) == 0 && !k.hidden && !onIOS && (ww >= 1080 || k.expanded) && (a.pageList == knowledgePage || !a.offNote() && (a.journal || k.expanded || k.Automatic))
+		panel := a.showKnowledgePanel(ww)
 		panelW := min(float32(340), max(float32(300), ww*.245))
 		if panel && ww < 760 {
 			a.knowledgePanel(c, ww)
@@ -315,7 +315,7 @@ func (a *app) itemView(c *ui.Context, i int, it item) {
 		a.refPage(c, it.p)
 	default:
 		a.rowView(c, a.rows[it.row], a.selected(it.row))
-		if a.journal && a.knowledge.wide && a.sheet == &a.note && !a.rows[it.row].ref && (i+1 == len(a.items) || a.items[i+1].kind == itemRefs) {
+		if a.journal && a.knowledge.wide && a.sheet == &a.note && i+1 == len(a.items) {
 			a.journalPrompt(c)
 		}
 	}

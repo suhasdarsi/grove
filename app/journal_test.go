@@ -114,14 +114,17 @@ func TestALinkToADayWithoutAFileOpensItEmpty(t *testing.T) {
 	h.noFile("journals/2026_11_01.md")
 }
 
-// The journal's day shows its linked references under it, editable in
-// place, other days' among them.
-func TestADayShowsItsLinkedReferences(t *testing.T) {
+// Today is a scratchpad. The standalone day retains editable backlinks.
+func TestReferencesOnlyOnStandaloneDay(t *testing.T) {
 	h := openJournal(t, map[string]string{
 		"journals/2026_11_30.md": "- today\n",
 		"journals/2026_11_29.md": "- plan for [[Nov 30th, 2026]]\n",
 		"pages/Beta.md":          "- due [[Nov 30th, 2026]]\n",
 	})
+	h.shown("today")
+	h.notShown("2 linked references", "due Nov 30th, 2026", "plan for Nov 30th, 2026")
+	h.a.goDay("2026-11-30")
+	h.tt.Frame()
 	h.shown("today", "2 linked references", "Beta", "due Nov 30th, 2026", "plan for Nov 30th, 2026")
 	day, _ := h.tt.Find("Nov 30th, 2026")
 	ref, _ := h.tt.Find("due Nov 30th, 2026")
