@@ -115,3 +115,42 @@ func TestReindexClearsReusedSlices(t *testing.T) {
 		}
 	}
 }
+
+// A map write to an existing string key stores the written key: the tag
+// counts must keep a key of their own through every write (a page
+// dropping a tag another still has; a page adding to it), never a slice
+// of a page's text.
+func TestTagCountKeysAreTheirOwn(t *testing.T) {
+	g, a := retentionGraph(t)
+	z := g.find("z")
+	within := func(s, of string) bool {
+		p := uintptr(unsafe.Pointer(unsafe.StringData(s)))
+		lo := uintptr(unsafe.Pointer(unsafe.StringData(of)))
+		return p+uintptr(len(s)) > lo-4 && p < lo+uintptr(len(of))+4 // its block's line, bullet and ending too
+	}
+	key := func() string {
+		for k := range g.tagBlocks {
+			if k == "shared" {
+				return k
+			}
+		}
+		t.Fatal("no shared tag")
+		return ""
+	}
+	oldA, oldZ := a.doc.Blocks[0].Content, z.doc.Blocks[0].Content
+	if k := key(); within(k, oldA) || within(k, oldZ) {
+		t.Error("after loading, the key is a slice of a page's text")
+	}
+	a.doc = core.ParseBytes([]byte("- changed\n")) // a drops #shared; z still has it
+	g.reindex(a)
+	if k := key(); within(k, oldA) {
+		t.Error("after a page dropped the tag, the key is a slice of its old text")
+	}
+	g.reindex(z) // z's count written again
+	if k := key(); within(k, oldZ) || within(k, z.doc.Blocks[0].Content) {
+		t.Error("after a page's count was written again, the key is a slice of its text")
+	}
+	if g.tagBlocks["shared"] != 1 {
+		t.Errorf("count %d, want 1", g.tagBlocks["shared"])
+	}
+}

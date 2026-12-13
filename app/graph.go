@@ -293,10 +293,7 @@ func (g *graph) addNamesAll(pages []*pageState) {
 			for _, p := range pages {
 				for key, c := range p.tagBlocks {
 					if mine(key) {
-						if _, ok := pt.tagBlocks[key]; !ok {
-							key = strings.Clone(key)
-						}
-						pt.tagBlocks[key] += c
+						pt.tagBlocks[key] += c // keys copied as the graph takes them
 					}
 				}
 				for key, name := range p.supertags {
@@ -327,7 +324,9 @@ func (g *graph) addNamesAll(pages []*pageState) {
 	for _, pt := range parts {
 		maps.Copy(g.linked, pt.linked)
 		maps.Copy(g.supertags, pt.supertags)
-		maps.Copy(g.tagBlocks, pt.tagBlocks)
+		for key, n := range pt.tagBlocks { // a part's keys were written again: copies
+			g.tagBlocks[strings.Clone(key)] = n
+		}
 	}
 }
 
@@ -407,7 +406,9 @@ func (g *graph) unindex(p *pageState) map[string]string {
 		}
 	}
 	for name, n := range p.tagBlocks {
-		if g.tagBlocks[name] -= n; g.tagBlocks[name] <= 0 {
+		if left := g.tagBlocks[name] - n; left > 0 {
+			g.tagBlocks[strings.Clone(name)] = left // a write stores its key: its own copy (keyCopy)
+		} else {
 			delete(g.tagBlocks, name)
 		}
 	}
@@ -478,16 +479,14 @@ func (g *graph) addIndex(p *pageState, before map[string]string) {
 // addNames puts p's entries in the graph's maps keyed by a name: its tag
 // counts, its tags' spellings and the names it refers to.
 //
-// keyCopy: a name read from a page may be a slice of the page's whole
-// file (core keeps one string a file), and a key outlives the page's
-// text (linked keeps its names), so a map that gets a new key gets its
-// own copy of it, not a hold on an old version of the file.
+// keyCopy: a name read from a page is a slice of the page's text, and a
+// key outlives it (linked keeps its names), so every key the graph's maps
+// store is its own copy. A write to an existing string key stores the
+// key written, so a map written again (tagBlocks) copies on every write;
+// linked and supertags are written only when a key is new.
 func (g *graph) addNames(p *pageState) {
 	for key, n := range p.tagBlocks {
-		if _, ok := g.tagBlocks[key]; !ok {
-			key = strings.Clone(key) // its own copy: see keyCopy
-		}
-		g.tagBlocks[key] += n
+		g.tagBlocks[strings.Clone(key)] += n // a write stores its key, new or not: its own copy
 	}
 	for key, name := range p.supertags {
 		if g.supertags[key] == nil {
