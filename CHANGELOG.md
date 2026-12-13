@@ -4,6 +4,19 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.27.0] - 2026-12-13
+
+### Added
+
+- Capture thoughts in Today. The writing area stays clear of backlinks, which remain available on the individual day page.
+- Organize a note with Claude Code and see where each thought went. Open a destination, resolve uncertain names in Review, or undo recent changes in Activity.
+- Browse People, Companies, Projects, Topics, References, Tasks and Ideas through existing tag tables. Generated Markdown notes link back to the source.
+- Automatic organization is off by default. Enable **Organize edited notes** in Settings → Agent to send edited pages and known names to Claude Code after a pause. Usage may be billed.
+
+### Changed
+
+- Updated the Mac icon, sidebar, and Today layout. Colored outline icons identify objects and the organization panel follows the surrounding theme.
+
 ## [0.26.0] - 2026-12-13
 
 ### Added
