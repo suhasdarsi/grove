@@ -95,8 +95,13 @@ func insertAt(s []*Block, i int, b *Block) []*Block {
 	return s
 }
 
+// removeAt returns s without s[i], in a new array: s itself is left as it
+// was, and nothing keeps the removed block (append(s[:i:i], s[i+1:]...)
+// would give back s's own array, the removed block still in it, when i
+// is its last).
 func removeAt(s []*Block, i int) []*Block {
-	return append(s[:i:i], s[i+1:]...)
+	out := make([]*Block, 0, len(s)-1)
+	return append(append(out, s[:i]...), s[i+1:]...)
 }
 
 // SetCollapsed persists the fold state, including for blocks with projected children.
