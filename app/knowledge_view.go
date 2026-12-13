@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"grove/core"
@@ -113,16 +114,7 @@ func (a *app) knowledgeRow(c *ui.Context, key any, f observation, label, detail 
 	}
 	b.Children(func() {
 		if tag := a.groupTag(f); tag != "" {
-			tile := a.tagTile(tag, th.text2)
-			if glyph := a.tagIconName(tag); glyph != "" && glyph == collectionIcons[f.Kind] {
-				switch f.Kind {
-				case "People":
-					tile.svg = reiconSVG("user")
-				case "References":
-					tile.svg = reiconSVG("globe")
-				}
-			}
-			tile.element(c, 26)
+			a.observationIcon(tag, f.Kind).element(c, 26)
 		} else {
 			col := th.tagHues[max(0, slices.Index(collections, f.Kind))%len(th.tagHues)]
 			glyph := collectionIcons[f.Kind]
@@ -202,13 +194,18 @@ func (k *organizer) currentSource(p *pageState, src extraction) bool {
 func (a *app) knowledgePanel(c *ui.Context, width float32) {
 	k, th := &a.knowledge, a.th
 	heading := "From this note"
+	bg := th.background.Mix(th.surface, .58)
+	if a.journal {
+		heading = "From today"
+		bg = th.background.Mix(a.hueOf("blue", th.tag), pick[float32](th.dark, .12, .21))
+	}
 	if a.pageList == knowledgePage {
 		heading = "Connections"
 		if k.section == "Review" {
 			heading = "Possible matches"
 		}
 	}
-	ui.Column(c.Key("knowledge panel")).Width(width).Shrink(0).Padding(15, 19, 18, 19).Gap(9).Background(th.background.Mix(th.surface, .58)).Children(func() {
+	ui.Column(c.Key("knowledge panel")).Width(width).Shrink(0).Padding(15, 19, 18, 19).Gap(9).Background(bg).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
 			tsBody.on(ui.Text(c, heading)).Font(uiFace).FontWeight(wt(600)).Grow(1)
 			if a.iconButton(c, "close knowledge", "x", "Close panel", true).Clicked() {
@@ -264,6 +261,10 @@ func (a *app) knowledgePanel(c *ui.Context, width float32) {
 			if exists && len(src.Facts) == 0 {
 				tsUI.on(ui.Text(c, "No new connections found.")).TextColor(th.text2)
 			}
+			if a.journal {
+				a.todayUpdates(c, src)
+				return
+			}
 			if len(p.supertags) > 0 {
 				a.knowledgeHeading(c, "Tags")
 				var names []string
@@ -294,7 +295,7 @@ func (a *app) knowledgePanel(c *ui.Context, width float32) {
 					}
 					if needsReview {
 						if a.knowledgeRow(c, i, observation{Kind: "Review"}, "Which "+f.Name+"?", f.Quote) {
-							a.browse("Review", f.key())
+							a.browse("Review", f.reviewKey(p.rel))
 							c.Invalidate()
 						}
 					} else {
@@ -378,7 +379,7 @@ func (a *app) knowledgeView(c *ui.Context) {
 				var match *factRef
 				for _, i := range idx.review {
 					r := all[i]
-					if len(r.Candidates) > 0 && (k.object == "" || k.object == r.key()) {
+					if len(r.Candidates) > 0 && (k.object == "" || k.object == r.reviewKey(r.rel)) {
 						match = &all[i]
 						break
 					}
@@ -474,7 +475,7 @@ func (a *app) knowledgeTags(c *ui.Context, r factRef) {
 	})
 }
 
-// Automatic mode leaves Today clear for writing until the panel is requested.
+// Show organization updates beside Today when there is room.
 func (a *app) showKnowledgePanel(width float32) bool {
 	k := &a.knowledge
 	if onIOS || a.chat.open || a.focusMode || len(a.pane) > 0 || k.hidden || (width < 1080 && !k.expanded) {
@@ -487,7 +488,108 @@ func (a *app) showKnowledgePanel(width float32) bool {
 		return false
 	}
 	if a.journal {
-		return k.expanded || !k.Automatic
+		return true
 	}
 	return k.expanded || k.Automatic
+}
+
+func (a *app) observationIcon(tag, kind string) objectTile {
+	tile := a.tagTile(tag, a.th.text2)
+	if glyph := a.tagIconName(tag); glyph != "" && glyph == collectionIcons[kind] {
+		switch kind {
+		case "People":
+			tile.svg = reiconSVG("user")
+		case "References":
+			tile.svg = reiconSVG("globe")
+		}
+	}
+	return tile
+}
+
+// Group destinations by the thought that produced them. Two bullets
+// filed under the same company retain separate evidence.
+func (a *app) todayUpdates(c *ui.Context, src extraction) {
+	th := a.th
+	if len(src.Facts) == 0 {
+		return
+	}
+	if !a.knowledge.currentSource(a.shown, src) {
+		a.knowledgeHeading(c, "Last organized version")
+	}
+	for _, review := range []bool{false, true} {
+		groups := map[string][]observation{}
+		var quotes []string
+		for _, f := range src.Facts {
+			if f.Skipped || (len(f.Candidates) > 0) != review {
+				continue
+			}
+			if groups[f.Quote] == nil {
+				quotes = append(quotes, f.Quote)
+			}
+			if !slices.ContainsFunc(groups[f.Quote], func(o observation) bool { return o.key() == f.key() }) {
+				groups[f.Quote] = append(groups[f.Quote], f)
+			}
+		}
+		if review && len(quotes) > 0 {
+			a.knowledgeHeading(c, "Needs review")
+		}
+		for _, quote := range quotes {
+			fill := th.surface.Mix(a.hueOf("blue", th.tag), .065)
+			ui.Column(c.Key(pick(review, "review/", "added/")+quote)).Padding(13, 14).Gap(6).Radius(17).Background(fill).Children(func() {
+				title := a.readable(quote, 140, "")
+				if title == "" {
+					title = quote
+				}
+				listText().w(500).on(ui.Text(c, title)).TextColor(th.text)
+				ui.Row(c).Wrap().Gap(4).AlignItems(ui.Center).Children(func() {
+					if !review {
+						tsCaption.w(400).on(ui.Text(c, "Added to")).TextColor(th.text2)
+					}
+					for _, f := range groups[quote] {
+						destination := "#" + f.Name
+						if f.Kind == "Tasks" {
+							destination = "#Tasks"
+							if due, err := time.Parse("2006-01-02", f.Due); err == nil {
+								format := "Jan 2"
+								if due.Year() != a.clock().Year() {
+									format = "Jan 2, 2006"
+								}
+								destination += " · " + due.Format(format)
+							}
+						}
+						label := "Added to " + destination
+						if review {
+							label = "Which " + f.Name + "?"
+						}
+						link := ui.Row(c.Key(f.key())).AlignItems(ui.Center).Gap(3).Padding(3, 4).Radius(6).Shrink(1).MinWidth(0).Transition(hoverMotion).Role(ui.RoleButton).Focusable().Cursor(ui.CursorPointer).Label(label)
+						if link.Hovered() || link.Focused() {
+							link.Background(th.hover)
+						}
+						link.Children(func() {
+							if review {
+								ui.Icon(c, reiconSVG("inbox")).Size(16, 16).TextColor(th.text2)
+							} else {
+								a.observationIcon(a.groupTag(f), f.Kind).element(c, 17)
+							}
+							tsUI.on(ui.Text(c, pick(review, label, destination))).TextColor(th.text).Shrink(1).MinWidth(0)
+						})
+						if link.Clicked() || link.Shortcut(0, ui.KeyEnter) || link.Shortcut(0, ui.KeySpace) {
+							if review {
+								a.browse("Review", f.reviewKey(a.shown.rel))
+							} else if f.Kind == "Tasks" {
+								a.openGroup("Tasks")
+							} else {
+								a.browse(f.Kind, f.key())
+							}
+							c.Invalidate()
+						}
+					}
+				})
+			})
+		}
+	}
+}
+
+func (f observation) reviewKey(rel string) string {
+	return sourceHash([]byte(rel + "\x00" + f.key() + "\x00" + f.Quote))
 }

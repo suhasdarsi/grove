@@ -185,13 +185,14 @@ func parseObservations(raw string, source []byte) (extraction, error) {
 	if err := json.Unmarshal([]byte(raw), &out); err != nil || out.Facts == nil || len(out.Facts) > 128 {
 		return extraction{}, errors.New("Claude returned an unreadable outline. Try organizing again.")
 	}
+	text := string(source)
 	seen := map[string]bool{}
 	for i := range out.Facts {
 		f := &out.Facts[i]
 		f.Name = strings.TrimSpace(f.Name)
 		f.Quote = strings.TrimSpace(f.Quote)
 		f.Skipped = false
-		if f.Name == "" || len(f.Name) > 250 || !slices.Contains(collections, f.Kind) || f.Quote == "" || !strings.Contains(string(source), f.Quote) || seen[f.key()+"\n"+f.Quote] {
+		if f.Name == "" || len(f.Name) > 250 || !slices.Contains(collections, f.Kind) || f.Quote == "" || !strings.Contains(text, f.Quote) || seen[f.key()+"\n"+f.Quote] {
 			return extraction{}, errors.New("Could not verify a suggestion against this note. Previous knowledge was kept.")
 		}
 		seen[f.key()+"\n"+f.Quote] = true
@@ -202,6 +203,7 @@ func parseObservations(raw string, source []byte) (extraction, error) {
 			return extraction{}, errors.New("Unexpected person match. Try organizing again.")
 		}
 	}
+	out.Facts = sourceOrder(text, out.Facts)
 	return extraction{sourceHash(source), out.Facts}, nil
 }
 
@@ -331,4 +333,37 @@ func (a *app) organizerTick(c *ui.Context, now time.Time) {
 			return
 		}
 	}
+}
+
+// Recover the complete thought from a short citation only when it occurs
+// once. An ambiguous excerpt must never pick up a different bullet's context.
+func sourceOrder(text string, facts []observation) []observation {
+	offsets := map[string]int{}
+	seen := map[string]bool{}
+	result := facts[:0]
+	for _, f := range facts {
+		start := strings.Index(text, f.Quote)
+		if start < 0 {
+			continue
+		}
+		end := start + len(f.Quote)
+		if !strings.Contains(f.Quote, "\n") && strings.LastIndex(text, f.Quote) == start {
+			before := strings.LastIndexByte(text[:start], '\n') + 1
+			after, _, _ := strings.Cut(text[end:], "\n")
+			line := strings.TrimSpace(text[before : end+len(after)])
+			if body, ok := strings.CutPrefix(line, "- "); ok && len(body) <= 480 && strings.Contains(body, f.Quote) {
+				f.Quote = body
+				start = before
+			}
+		}
+		key := f.key() + "\n" + f.Quote
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		offsets[f.Quote] = start
+		result = append(result, f)
+	}
+	slices.SortStableFunc(result, func(x, y observation) int { return offsets[x.Quote] - offsets[y.Quote] })
+	return result
 }

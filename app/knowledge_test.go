@@ -51,7 +51,7 @@ func TestKnowledgeWorkflow(t *testing.T) {
 	k := &a.knowledge
 	h.click("Organize now")
 	waitKnowledge(h)
-	h.shown("Connections", "Needs review", "Send demo")
+	h.shown("#Razorpay", "Needs review", "#Tasks · Dec 3")
 	h.shown("Organized", "Keep writing…")
 	h.notShown("4 linked references")
 	for _, it := range a.items {
@@ -146,10 +146,13 @@ func TestKnowledgeAutomatic(t *testing.T) {
 	if len(k.Sources) != 1 {
 		t.Fatal("automatic extraction failed")
 	}
-	h.notShown("Connections", "Organized", "4 linked references")
-	h.click("From this note")
-	h.tt.Frame()
-	h.shown("Organized", "Connections")
+	h.shown("Organized", "#Razorpay", "#Rahul Mehta", "Which Rahul?")
+	h.notShown("4 linked references", "Create a new panel")
+	for _, label := range h.tt.Texts() {
+		if label == "Added to #Rahul" {
+			t.Fatal("ambiguous name shown as resolved")
+		}
+	}
 	h.click("Close panel")
 	h.tt.Frame()
 	a.organize(a.shown)
@@ -248,5 +251,60 @@ func TestPreserveCustomCompany(t *testing.T) {
 	}
 	if a.g.find("Company") != nil {
 		t.Fatal("created duplicate singular type")
+	}
+}
+
+func TestTodayDestinationCard(t *testing.T) {
+	h := knowledgeHarness(t)
+	h.click("Organize now")
+	waitKnowledge(h)
+	h.click("Added to #Razorpay")
+	h.tt.Frame()
+	h.tt.Frame()
+	h.shown("Razorpay", "Open note")
+	h.click("Open note")
+	h.tt.Frame()
+	h.showing("Razorpay")
+}
+
+func TestTodayThoughtRouting(t *testing.T) {
+	input := "- Discussed rollout with Rahul at Razorpay.\n  - Send demo\n- Razorpay asked for pricing.\n"
+	facts := sourceOrder(input, []observation{
+		{Kind: "Tasks", Name: "Send demo", Quote: "Send demo"},
+		{Kind: "People", Name: "Rahul", Quote: "Rahul"},
+		{Kind: "Companies", Name: "Razorpay", Quote: "Razorpay asked"},
+		{Kind: "Companies", Name: "Razorpay", Quote: "at Razorpay"},
+	})
+	if len(facts) != 4 || facts[0].Quote != "Discussed rollout with Rahul at Razorpay." || facts[1].Quote != facts[0].Quote || facts[2].Quote != "Send demo" || facts[3].Quote != "Razorpay asked for pricing." {
+		t.Fatalf("lost thought or context: %+v", facts)
+	}
+	h := knowledgeHarness(t)
+	h.click("Organize now")
+	waitKnowledge(h)
+	h.click("Added to #Tasks · Dec 3")
+	h.tt.Frame()
+	h.tt.Frame()
+	if !h.a.supertagDetail || h.a.shown.name != "Task" {
+		t.Fatal("task card did not open Tasks")
+	}
+	h.shown("Send demo")
+}
+func TestReviewExactThought(t *testing.T) {
+	h := knowledgeHarness(t)
+	a := h.a
+	p := a.shown
+	first := observation{Kind: "People", Name: "Rahul", Quote: "Rahul at Razorpay", Candidates: []string{"Rahul Mehta", "Rahul Rao"}}
+	second := first
+	second.Quote = "Ask Rahul for slides."
+	a.knowledge.replace(p.rel, "Organized", extraction{sourceHash(core.Serialize(p.doc)), []observation{first, second}}, a.clock())
+	a.browse("Review", second.reviewKey(p.rel))
+	h.tt.Frame()
+	h.tt.Frame()
+	h.shown("“Ask Rahul for slides.”")
+	h.click("Rahul Mehta")
+	h.tt.Frame()
+	got := a.knowledge.Sources[p.rel].Facts
+	if got[0].Name != "Rahul" || got[1].Name != "Rahul Mehta" {
+		t.Fatal("resolved the wrong mention")
 	}
 }

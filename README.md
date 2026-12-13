@@ -17,6 +17,10 @@ People, Companies, Projects, Topics, References, Tasks and Ideas open regular
 tag tables. Existing singular or plural tags keep their fields. Click the
 Grove logo to browse all pages or filter to untagged pages.
 
+On Today, the right panel shows where the organizer filed your thoughts.
+Select **Added to #Razorpay** to see the observations and their sources.
+The name links to the object. Its type stays a normal tag such as #Company.
+
 **Organize now** sends the current outline and known names to your installed
 Claude Code CLI. Usage may be billed. Automatic organization is off by
 default. Enable **Organize edited notes** in Settings to process saved

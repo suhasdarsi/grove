@@ -143,10 +143,16 @@ func (a *app) applyExtraction(p *pageState, x extraction) {
 	var created []generatedFile
 	var failures []string
 	// Companies must exist before a Person's relation is populated.
-	slices.SortStableFunc(x.Facts, func(l, r observation) int {
-		return pick(l.Kind == "Companies", 0, 1) - pick(r.Kind == "Companies", 0, 1)
-	})
-	for i, f := range x.Facts {
+	order := make([]int, 0, len(x.Facts))
+	for _, companies := range []bool{true, false} {
+		for i, f := range x.Facts {
+			if (f.Kind == "Companies") == companies {
+				order = append(order, i)
+			}
+		}
+	}
+	for _, i := range order {
+		f := x.Facts[i]
 		x.Facts[i].Tag = a.predefined(f.Kind)
 		file, err := a.createObject(p, f)
 		if err != nil {
