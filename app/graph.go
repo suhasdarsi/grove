@@ -1,6 +1,7 @@
 package main
 
 import (
+	"hash/maphash"
 	"io"
 	"maps"
 	"os"
@@ -258,12 +259,73 @@ func loadGraph(dir string) *graph {
 	close(next)
 	wg.Wait()
 	g := &graph{dir: dir, dateFmt: format, byName: map[string]*pageState{}, linked: map[string]map[*pageState]int{}, blocks: map[string]*pageState{}, supertags: map[string]map[*pageState]string{}, tagBlocks: map[string]int{}}
+	g.addNamesAll(pages)
 	for _, p := range pages {
 		g.byName[strings.ToLower(p.name)] = p
 		g.addLegacy(p)
-		g.addIndex(p, nil)
+		g.addOwn(p, nil)
 	}
 	return g
+}
+
+// addNamesAll is addNames for every page of a graph being loaded, in
+// parallel: the maps keyed by a name are split among workers by the
+// name's hash, each building the entries of its names from every page;
+// the graph's maps then take the finished entries, one a name. Counts
+// add up in any order, so the maps are as addNames, page by page, makes
+// them.
+func (g *graph) addNamesAll(pages []*pageState) {
+	type part struct {
+		linked    map[string]map[*pageState]int
+		supertags map[string]map[*pageState]string
+		tagBlocks map[string]int
+	}
+	n := runtime.NumCPU()
+	seed := maphash.MakeSeed()
+	parts := make([]part, n)
+	var wg sync.WaitGroup
+	for k := range parts {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			mine := func(name string) bool { return maphash.String(seed, name)%uint64(n) == uint64(k) }
+			pt := part{map[string]map[*pageState]int{}, map[string]map[*pageState]string{}, map[string]int{}}
+			for _, p := range pages {
+				for key, c := range p.tagBlocks {
+					if mine(key) {
+						pt.tagBlocks[key] += c
+					}
+				}
+				for key, name := range p.supertags {
+					if mine(key) {
+						m := pt.supertags[key]
+						if m == nil {
+							m = make(map[*pageState]string)
+							pt.supertags[key] = m
+						}
+						m[p] = name
+					}
+				}
+				for _, name := range p.refs {
+					if mine(name) {
+						m := pt.linked[name]
+						if m == nil {
+							m = map[*pageState]int{}
+							pt.linked[name] = m
+						}
+						m[p]++
+					}
+				}
+			}
+			parts[k] = pt
+		}()
+	}
+	wg.Wait()
+	for _, pt := range parts {
+		maps.Copy(g.linked, pt.linked)
+		maps.Copy(g.supertags, pt.supertags)
+		maps.Copy(g.tagBlocks, pt.tagBlocks)
+	}
 }
 
 // find returns the page named name, without regard to case, or nil.
@@ -399,6 +461,13 @@ func (p *pageState) readIndex() {
 // addIndex puts what the index holds for p, as readIndex read it, into
 // the graph's maps; before is p's supertags before (unindex).
 func (g *graph) addIndex(p *pageState, before map[string]string) {
+	g.addNames(p)
+	g.addOwn(p, before)
+}
+
+// addNames puts p's entries in the graph's maps keyed by a name: its tag
+// counts, its tags' spellings and the names it refers to.
+func (g *graph) addNames(p *pageState) {
 	for key, n := range p.tagBlocks {
 		g.tagBlocks[key] += n
 	}
@@ -417,6 +486,11 @@ func (g *graph) addIndex(p *pageState, before map[string]string) {
 		}
 		m[p]++
 	}
+}
+
+// addOwn puts the rest of what the index holds for p in the graph: its
+// block ids and whether it defines a tag; and moves the index's gen.
+func (g *graph) addOwn(p *pageState, before map[string]string) {
 	for _, id := range p.ids {
 		g.blocks[id] = p
 	}
