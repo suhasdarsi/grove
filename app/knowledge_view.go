@@ -197,7 +197,7 @@ func (a *app) knowledgePanel(c *ui.Context, width float32) {
 	bg := th.background.Mix(th.surface, .58)
 	if a.journal {
 		heading = "From today"
-		bg = th.background.Mix(a.hueOf("blue", th.tag), pick[float32](th.dark, .12, .21))
+		bg = th.background
 	}
 	if a.pageList == knowledgePage {
 		heading = "Connections"
@@ -534,7 +534,7 @@ func (a *app) todayUpdates(c *ui.Context, src extraction) {
 			a.knowledgeHeading(c, "Needs review")
 		}
 		for _, quote := range quotes {
-			fill := th.surface.Mix(a.hueOf("blue", th.tag), .065)
+			fill := pick(th.dark, th.background.Mix(th.text, .075), th.surface)
 			ui.Column(c.Key(pick(review, "review/", "added/")+quote)).Padding(13, 14).Gap(6).Radius(17).Background(fill).Children(func() {
 				title := a.readable(quote, 140, "")
 				if title == "" {
