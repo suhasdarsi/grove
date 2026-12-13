@@ -46,6 +46,18 @@ func TestMovedTextLetsTheBlockGo(t *testing.T) {
 			probe: func(b *Block) string { return b.Content },
 			want:  "- a\nkeep\n",
 		},
+		{ // its tail goes to the block before it
+			name: "merge tail", src: "- a\n- " + big + "\nkeep\n", op: "merge_prev", at: 1,
+			probe: func(b *Block) string { return b.Content },
+		},
+		{ // its properties go to the block before it
+			name: "merge properties", src: "- a\n- b\n  k:: v\n  " + big + "\n", op: "merge_prev", at: 1,
+			probe: func(b *Block) string { return b.Properties[0][1] },
+		},
+		{ // its content goes to an empty block before it
+			name: "merge into empty", src: "-\n- " + big + "\nkeep\n", op: "merge_prev", at: 1,
+			probe: func(b *Block) string { return b.Content },
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

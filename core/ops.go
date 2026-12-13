@@ -286,8 +286,16 @@ func opMergePrev(doc *Document, at []int) error {
 	} else {
 		return nil // the first block of the page: nothing above it
 	}
-	target.Content += block.Content
-	target.Properties = append(target.Properties, block.Properties...)
+	// What moves to target is copied: block's content and properties are
+	// slices of its own lines, which would otherwise outlive it with them.
+	if target.Content == "" {
+		target.Content = strings.Clone(block.Content) // += would keep block's string
+	} else {
+		target.Content += block.Content
+	}
+	for _, kv := range block.Properties {
+		target.Properties = append(target.Properties, [2]string{strings.Clone(kv[0]), strings.Clone(kv[1])})
+	}
 	if hasText(block.tail) {
 		target.addTail(block.tail)
 	}
