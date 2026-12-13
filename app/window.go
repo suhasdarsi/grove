@@ -575,7 +575,12 @@ const chordWindow = time.Second
 // navKeys are the keys that work anywhere: back and forward, the
 // sidebar (Cmd+\) and search (Cmd+K).
 func (a *app) navKeys(c *ui.Context) {
+	carried := false               // a Grove Undo or Redo ran in this drain (menuUndo)
 	for _, id := range a.menuRan { // the menu bar's, since the last frame
+		if id == undoBlockID || id == redoBlockID {
+			carried = a.menuUndo(c, id, carried) || carried
+			continue
+		}
 		a.runCommand(c, id)
 	}
 	a.menuRan = a.menuRan[:0]

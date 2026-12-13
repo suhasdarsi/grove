@@ -56,6 +56,12 @@ func (a *app) openSettings() {
 	a.dismissNavigation()
 	a.pal = nil
 	a.flushEditing() // saveBanner reports failed drafts in the fixed header
+	if a.editing != nil {
+		// Saved and done (flushEditing synced it): Settings' keys and
+		// fields have the keyboard, which settingsRef takes below, and back
+		// in the note Undo takes the typing back as from any block.
+		a.editing, a.typing = nil, false
+	}
 	a.settingsOpen = true
 	if a.th != nil {
 		a.paletteDark = a.th.dark

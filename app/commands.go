@@ -234,6 +234,9 @@ func init() {
 // runCommand runs command id where it applies: a block command on the
 // block edited (its text as typed so far) or the blocks chosen.
 func (a *app) runCommand(c *ui.Context, id string) bool {
+	if id == undoBlockID || id == redoBlockID { // the Edit menu's, while the block edited has the keyboard
+		return a.menuUndo(c, id, false)
+	}
 	cmd := commandByID(id)
 	if cmd == nil || cmd.fixed || cmd.run == nil || cmd.enabled != nil && !cmd.enabled(a) {
 		return false
@@ -242,6 +245,25 @@ func (a *app) runCommand(c *ui.Context, id string) bool {
 		a.syncText(a.text)
 	}
 	cmd.run(a, c)
+	a.version++
+	c.Invalidate()
+	return true
+}
+
+// menuUndo runs Grove's Edit › Undo or Redo (id) when Grove has them, and
+// reports whether it did. carried: one already ran since the last frame,
+// so these are Grove's though the block it left edited has its focus
+// bound only when it is drawn.
+func (a *app) menuUndo(c *ui.Context, id string, carried bool) bool {
+	if st := a.undoState(c, carried); !st.own || id == undoBlockID && !st.undo || id == redoBlockID && !st.redo {
+		return false
+	}
+	a.syncText(a.text)
+	if id == undoBlockID {
+		a.undoStep()
+	} else {
+		a.redoStep()
+	}
 	a.version++
 	c.Invalidate()
 	return true
