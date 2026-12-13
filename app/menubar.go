@@ -206,9 +206,10 @@ type undoOwner struct{ own, undo, redo bool }
 // undoState decides it, the one test both for the menu, each frame, and
 // for Grove's Undo and Redo when they run. Text typed and not yet synced
 // is a step to undo, and wipes out the redo; with no step left, undo
-// renames a page back (undoRename). carried is that a Grove Undo or Redo
-// already ran since the last frame (menuUndo): it is Grove's again, as the
-// block it left edited binds its focus only when drawn.
+// renames a page back (undoRename). carried is that it follows, with no
+// other command between, a Grove Undo or Redo that ran since the last
+// frame (menuUndo): it is Grove's again, as the block left edited binds its
+// focus only when drawn.
 func (a *app) undoState(c *ui.Context, carried bool) undoOwner {
 	b := a.editing
 	if a.settingsOpen || a.recording != "" || !carried && (b == nil || !c.Focused(*a.ref(b))) {

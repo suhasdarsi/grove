@@ -229,3 +229,56 @@ func TestStaleQueuedMenuUndosLeaveTheNote(t *testing.T) {
 	}
 	h.wantFile("- ax\n")
 }
+
+// indentedBx is "- a\n- b\n" with b edited to bx, then indented: two steps
+// of undo, the block edited owning Edit › Undo.
+func indentedBx(t *testing.T) *harness {
+	h := openPage(t, "- a\n- b\n")
+	h.editAt("b", 1)
+	h.tt.Type("x")
+	h.tt.Frame()
+	h.key(0, ui.KeyTab)
+	h.wantFile("- a\n\t- bx\n")
+	if !h.a.ownsUndo() {
+		t.Fatal("the block edited should own Undo")
+	}
+	return h
+}
+
+// Another command between queued Undos ends the carry-over: the next is
+// decided by where the keyboard is, and the field it opened keeps its text.
+func TestUndoSearchUndoQueuedStopsAfterTheFirst(t *testing.T) {
+	h := indentedBx(t)
+	h.a.menuRan = append(h.a.menuRan, undoBlockID, "search", undoBlockID)
+	h.tt.Frame()
+	h.tt.Frame()
+	h.wantFile("- a\n- bx\n")
+	if h.a.pal == nil || h.a.pal.query != "" {
+		t.Fatalf("search: %+v", h.a.pal)
+	}
+}
+
+func TestUndoRenameUndoQueuedStopsAfterTheFirst(t *testing.T) {
+	h := indentedBx(t)
+	h.a.menuRan = append(h.a.menuRan, undoBlockID, "renamePage", undoBlockID)
+	h.tt.Frame()
+	h.tt.Frame()
+	h.wantFile("- a\n- bx\n")
+	if !h.a.titleEdit || h.a.titleText != "p" || h.a.editing != nil {
+		t.Fatalf("rename: editing title %v %q, block edited %v", h.a.titleEdit, h.a.titleText, h.a.editing != nil)
+	}
+}
+
+func TestRedoFindUndoQueuedStopsAfterTheFirst(t *testing.T) {
+	h := indentedBx(t)
+	h.menuUndo("undo")
+	h.tt.Frame()
+	h.wantFile("- a\n- bx\n")
+	h.a.menuRan = append(h.a.menuRan, redoBlockID, "replace", undoBlockID)
+	h.tt.Frame()
+	h.tt.Frame()
+	h.wantFile("- a\n\t- bx\n")
+	if h.a.find == nil || h.a.find.query != "" {
+		t.Fatalf("find: %+v", h.a.find)
+	}
+}
