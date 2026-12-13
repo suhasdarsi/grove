@@ -251,9 +251,10 @@ func (a *app) runCommand(c *ui.Context, id string) bool {
 }
 
 // menuUndo runs Grove's Edit › Undo or Redo (id) when Grove has them, and
-// reports whether it did. carried: one already ran since the last frame,
-// so these are Grove's though the block it left edited has its focus
-// bound only when it is drawn.
+// reports whether it did. carried: it follows Grove Undos and Redos queued
+// since the last frame, with no other command between, of which one ran:
+// it is Grove's though the block left edited has its focus bound only
+// when it is drawn.
 func (a *app) menuUndo(c *ui.Context, id string, carried bool) bool {
 	if st := a.undoState(c, carried); !st.own || id == undoBlockID && !st.undo || id == redoBlockID && !st.redo {
 		return false
