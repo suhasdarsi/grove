@@ -120,9 +120,6 @@ func (a *app) knowledgeRow(c *ui.Context, key any, f observation, label, detail 
 					tile.svg = reiconSVG("globe")
 				}
 			}
-			if !th.dark {
-				tile.fill = tile.ink.Alpha(.085)
-			}
 			tile.element(c, 26)
 		} else {
 			col := th.tagHues[max(0, slices.Index(collections, f.Kind))%len(th.tagHues)]

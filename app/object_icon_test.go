@@ -27,6 +27,9 @@ func TestObjectMentionIcons(t *testing.T) {
 		t.Fatalf("expected a page icon and a tag icon, got %d", len(tiles))
 	}
 	for _, tile := range tiles {
+		if tile.ink != a.tagInk("Organization", a.th.text2) {
+			t.Fatal("object strokes should use the tag color directly")
+		}
 		if tile.svg != reiconSVG("shop") {
 			t.Fatal("inconsistent icon")
 		}

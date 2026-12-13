@@ -10,12 +10,12 @@ import (
 
 // The same tile is drawn in the navigation, on a page and inside a line of text.
 type objectTile struct {
-	svg       *ui.SVG
-	ink, fill ui.Color
+	svg *ui.SVG
+	ink ui.Color
 }
 
 func (a *app) tile(svg *ui.SVG, ink ui.Color) objectTile {
-	return objectTile{svg, ink.Mix(a.th.text, .20), ink.Alpha(pick[float32](a.th.dark, .21, .12))}
+	return objectTile{svg, ink}
 }
 
 func (a *app) tagTile(tag string, ink ui.Color) objectTile {
@@ -49,9 +49,7 @@ func (a *app) pageTile(p *pageState) objectTile {
 
 func (t objectTile) draw(p *ui.Painter, r ui.Rect) {
 	size := r.H
-	r.W = size
-	p.Fill(r, t.fill, size*.26)
-	pad := size * .16
+	pad := size * .10
 	p.Icon(t.svg, ui.Rect{X: r.X + pad, Y: r.Y + pad, W: size - 2*pad, H: size - 2*pad}, t.ink)
 }
 
