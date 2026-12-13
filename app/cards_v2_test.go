@@ -218,7 +218,7 @@ func TestCardFootShowsStateNotLabels(t *testing.T) {
 	h := ownerHarness(t, 1300, "", false, false)
 	for _, s := range h.tt.Texts() {
 		if strings.HasPrefix(s, "Status") || strings.HasPrefix(s, "Topic") || strings.HasPrefix(s, "Stage") {
-			if r, _ := h.tt.Find(s); r.W > 0 && !strings.Contains(s, ": ") {
+			if r, _ := h.tt.Find(s); r.X >= sidebarW && r.W > 0 && !strings.Contains(s, ": ") {
 				t.Fatalf("a label drawn: %q", s)
 			}
 		}

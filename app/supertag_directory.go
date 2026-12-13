@@ -12,7 +12,7 @@ import (
 func (g *graph) eachSupertag(visit func(key, name string)) {
 	visit(actionKey, actionSupertag)
 	for key, p := range g.byName {
-		if key != actionKey && templateBlock(p) != nil && len(g.supertags[key]) == 0 {
+		if key != actionKey && (p.exists || p.dirty) && templateBlock(p) != nil && len(g.supertags[key]) == 0 {
 			visit(key, p.name)
 		}
 	}

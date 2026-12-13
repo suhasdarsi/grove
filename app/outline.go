@@ -178,11 +178,12 @@ func (a *app) use(s *sheet) func() {
 }
 
 type app struct {
-	chat  claudeChat
-	daily *dailyState
-	dir   string
-	g     *graph
-	cur   *pageState // the page whose blocks are edited or chosen
+	knowledge organizer
+	chat      claudeChat
+	daily     *dailyState
+	dir       string
+	g         *graph
+	cur       *pageState // the page whose blocks are edited or chosen
 
 	// The note's sheet, and the one acted on now: the note's, but while a
 	// sidebar entry is drawn or its input takes a key, that entry's.
@@ -426,6 +427,7 @@ func newApp(dir string) (*app, error) {
 	// can't move stays where it was, and the notice says so once.
 	_, carryErr := core.CarryLogseq(dir)
 	a.g = loadGraph(dir)
+	a.loadOrganizer()
 	a.forget()
 	a.loadFavorites()
 	a.loadTrash()
@@ -460,22 +462,26 @@ func (a *app) journalDays() {
 // edited and the caret, and the first row in view. Back and forward go
 // between places.
 type place struct {
-	back         int // -1 or 1: not a place but a step back or forward (a.goTo)
-	journal      bool
-	supertags    bool
-	pages        uint8 // pagesAll, pagesUntagged: a list of pages
-	tagDetail    bool
-	p            *pageState
-	fp           *pageState // the page of focus: in the journal, any day
-	zoom         []int
-	focus        []int
-	caret        int
-	selectPrefix int // select the starter title of a new tagged block
-	top          int
+	section, object string
+	back            int // -1 or 1: not a place but a step back or forward (a.goTo)
+	journal         bool
+	supertags       bool
+	pages           uint8 // pagesAll, pagesUntagged: a list of pages
+	tagDetail       bool
+	p               *pageState
+	fp              *pageState // the page of focus: in the journal, any day
+	zoom            []int
+	focus           []int
+	caret           int
+	selectPrefix    int // select the starter title of a new tagged block
+	top             int
 }
 
 func (a *app) here() place {
 	defer a.use(&a.note)()
+	if a.pageList == knowledgePage {
+		return place{pages: knowledgePage, section: a.knowledge.section, object: a.knowledge.object}
+	}
 	if a.supertagDirectory {
 		return place{supertags: true}
 	}
@@ -495,9 +501,9 @@ func (a *app) openPage(p *pageState) error {
 // navigate shows to, remembering where the note was for back.
 func (a *app) navigate(to place) {
 	defer a.use(&a.note)()
-	if to.supertags && a.supertagDirectory || to.pages != 0 && to.pages == a.pageList ||
+	if to.pages != knowledgePage && (to.supertags && a.supertagDirectory || to.pages != 0 && to.pages == a.pageList ||
 		!to.supertags && !a.supertagDirectory && to.pages == a.pageList && to.tagDetail == a.supertagDetail && to.journal == a.journal &&
-			(to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil {
+			(to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil) {
 		return
 	}
 	a.back = append(a.back, a.here())
@@ -529,6 +535,7 @@ func (a *app) show(to place) {
 	a.finishSupertagEdit(true)
 	a.supertagDirectory = to.supertags
 	a.pageList = to.pages
+	a.knowledge.section, a.knowledge.object = to.section, to.object
 	a.supertagDetail = to.tagDetail
 	if to.tagDetail {
 		a.supertagNodes.ScrollTo(0, ui.Start)
@@ -659,6 +666,7 @@ func (a *app) forget() {
 
 // shutdown writes what is not saved yet and waits for it.
 func (a *app) shutdown() error {
+	a.knowledge.stop()
 	a.chat.stop()
 	a.finishSupertagEdit(true)
 	if a.editing != nil {
@@ -716,6 +724,7 @@ func (a *app) pruneBlockMaps() {
 	}
 	gone := func(b *core.Block) bool { return !live[b] }
 	maps.DeleteFunc(a.ids, func(b *core.Block, _ int) bool { return gone(b) })
+	maps.DeleteFunc(a.knowledge.stamps, func(b *core.Block, _ string) bool { return gone(b) })
 	maps.DeleteFunc(a.refs, func(b *core.Block, _ *ui.Ref) bool { return gone(b) })
 	for _, s := range a.sheets() {
 		maps.DeleteFunc(s.boxes, func(b *core.Block, _ ui.Rect) bool { return gone(b) })
@@ -2076,6 +2085,9 @@ func (a *app) save(p *pageState) {
 		return
 	}
 	p.st.save(core.Serialize(p.doc))
+	if a.knowledge.Automatic && !onIOS {
+		a.knowledge.pending[p] = a.now.Add(15 * time.Second)
+	}
 	p.dirty, p.changed = false, false
 	if !p.exists {
 		p.exists = true

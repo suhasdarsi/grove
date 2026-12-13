@@ -1,0 +1,236 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"grove/core"
+)
+
+const knowledgeFixture = `{"facts":[
+ {"kind":"Companies","name":"Razorpay","quote":"Rahul at Razorpay","summary":"The team needs visibility into AI usage."},
+ {"kind":"People","name":"Rahul Mehta","quote":"Rahul at Razorpay","related":["Razorpay"]},
+ {"kind":"People","name":"Rahul Rao","quote":"Rahul Rao has the deck."},
+ {"kind":"People","name":"Rahul","quote":"Ask Rahul for slides."},
+ {"kind":"Tasks","name":"Send demo","quote":"Send demo","due":"2026-12-03"}
+]}`
+const captureFixture = "- Rahul at Razorpay\n  - Send demo\n- Rahul Rao has the deck.\n- Ask Rahul for slides.\n"
+
+func knowledgeHarness(t *testing.T) *harness {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	installClaudeFixture(t, filepath.Join(home, ".local", "bin"))
+	t.Setenv("GROVE_TEST_FACTS", knowledgeFixture)
+	h := openJournal(t, map[string]string{"journals/2026_11_30.md": captureFixture})
+	h.tt.SetSize(1320, 850)
+	h.tt.Frame()
+	h.tt.Frame()
+	return h
+}
+func waitKnowledge(h *harness) {
+	h.t.Helper()
+	until := time.Now().Add(8 * time.Second)
+	for h.a.knowledge.result != nil && time.Now().Before(until) {
+		time.Sleep(10 * time.Millisecond)
+		h.tt.Frame()
+	}
+	if k := &h.a.knowledge; k.result != nil || k.problem != "" {
+		h.t.Fatalf("organizer running %v problem %s", k.result != nil, k.problem)
+	}
+	h.tt.Frame()
+}
+func TestKnowledgeWorkflow(t *testing.T) {
+	h := knowledgeHarness(t)
+	a := h.a
+	k := &a.knowledge
+	h.click("Organize now")
+	waitKnowledge(h)
+	h.shown("Connections", "Needs review", "Send demo")
+	if k.reviewCount() != 1 || a.g.find("Rahul") != nil {
+		t.Fatalf("review count %v", k.reviewCount())
+	}
+	if n := len(a.tagged("Person")); n != 2 {
+		t.Fatalf("person count %d", n)
+	}
+	p := a.g.find("Send demo")
+	if p == nil {
+		t.Fatal("missing task")
+	}
+	if due, ok := core.HeaderField(p.doc, "Due", a.tagDefs); !ok || due == "" {
+		t.Fatal(string(core.Serialize(p.doc)))
+	}
+	h.click("Companies")
+	h.tt.Frame()
+	h.tt.Frame()
+	if !a.supertagDetail || a.shown.name != "Company" || len(a.tagged("Company")) != 1 {
+		t.Fatal("Companies must open the native table")
+	}
+	h.click("Review")
+	h.tt.Frame()
+	h.tt.Frame()
+	h.click("Rahul Mehta")
+	h.tt.Frame()
+	if k.reviewCount() != 0 {
+		t.Fatal("link not resolved")
+	}
+	h.click("Undo")
+	h.tt.Frame()
+	if k.reviewCount() != 1 {
+		t.Fatal("undo did not restore review")
+	}
+	h.click("Today")
+	h.tt.Frame()
+	h.tt.Frame()
+	if string(core.Serialize(a.shown.doc)) != captureFixture {
+		t.Fatal("source changed")
+	}
+	a.loadOrganizer()
+	if a.knowledge.reviewCount() != 1 {
+		t.Fatal("review did not persist")
+	}
+	h.click("Undo")
+	h.tt.Frame()
+	if a.g.find("Razorpay").exists || len(k.Sources) > 0 {
+		t.Fatal("undo did not remove generated notes")
+	}
+	if got, err := os.ReadFile(filepath.Join(a.dir, "journals/2026_11_30.md")); err != nil || string(got) != captureFixture {
+		t.Fatal("source changed on disk")
+	}
+}
+func TestKnowledgeGuardrails(t *testing.T) {
+	h := knowledgeHarness(t)
+	a := h.a
+	k := &a.knowledge
+	if _, err := parseObservations(knowledgeFixture, []byte("unrelated")); err == nil {
+		t.Fatal("accepted invented citation")
+	}
+	if k.Automatic || k.result != nil {
+		t.Fatal("sent before opt-in")
+	}
+	h.click("Organize now")
+	if err := core.ApplyOps(a.shown.doc, []core.Op{{Op: "set_content", At: []int{0}, Content: "different"}}); err != nil {
+		t.Fatal(err)
+	}
+	until := time.Now().Add(6 * time.Second)
+	for k.result != nil && time.Now().Before(until) {
+		time.Sleep(10 * time.Millisecond)
+		h.tt.Frame()
+	}
+	if !strings.Contains(k.problem, "changed") || len(k.Sources) > 0 {
+		t.Fatalf("expected stale rejection: %q", k.problem)
+	}
+}
+func TestKnowledgeAutomatic(t *testing.T) {
+	h := knowledgeHarness(t)
+	a := h.a
+	k := &a.knowledge
+	k.automatic(true)
+	a.markDirty(a.shown)
+	a.save(a.shown)
+	h.tt.Advance(16 * time.Second)
+	h.tt.Frame()
+	waitKnowledge(h)
+	if len(k.Sources) != 1 {
+		t.Fatal("automatic extraction failed")
+	}
+	a.organize(a.shown)
+	if k.result != nil || len(k.History) != 1 {
+		t.Fatal("unchanged source reprocessed")
+	}
+	p := a.g.find("Razorpay")
+	path := filepath.Join(a.dir, p.rel)
+	if err := os.WriteFile(path, []byte("- user change\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a.undoOrganization()
+	if data, err := os.ReadFile(path); err != nil || string(data) != "- user change\n" {
+		t.Fatal("undo removed a modified file")
+	}
+}
+func TestKnowledgeTemplates(t *testing.T) {
+	h := openPage(t, "- test\n")
+	for _, name := range collections {
+		p, err := h.a.prepareTag(name)
+		if err != nil || templateBlock(p) == nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := h.a.tagDefs(p.name); len(got) < 2 {
+			t.Fatalf("missing fields for %s", p.name)
+		}
+		if p.exists {
+			t.Fatal("opening a group created a file")
+		}
+	}
+}
+func TestKnowledgeLargeIndex(t *testing.T) {
+	k := organizer{library: library{Sources: map[string]extraction{}}}
+	for i := range 2000 {
+		x := extraction{}
+		for j := range 100 {
+			x.Facts = append(x.Facts, observation{Kind: "Topics", Name: fmt.Sprintf("Topic %d", j)})
+		}
+		k.Sources[fmt.Sprint(i)] = x
+	}
+	start := time.Now()
+	idx := k.lookup()
+	t.Log("200k indexing", time.Since(start))
+	if len(idx.all) != 200000 || len(idx.objects["Topics/topic 1"]) != 2000 || idx != k.lookup() {
+		t.Fatal("index")
+	}
+	if n := testing.AllocsPerRun(100, func() { _ = k.reviewCount() }); n != 0 {
+		t.Fatal(n)
+	}
+}
+
+func TestPredefinedTagEditing(t *testing.T) {
+	h := knowledgeHarness(t)
+	h.notShown("All pages", "Untagged", "Tags", "Notes")
+	h.click("People")
+	h.tt.Frame()
+	h.tt.Frame()
+	if !h.a.supertagDetail || h.a.shown.name != "Person" {
+		t.Fatal("did not open #Person")
+	}
+	h.click("Today")
+	h.tt.Frame()
+	h.tt.Frame()
+	h.click("Keep writing")
+	h.tt.Frame()
+	if h.a.editing == nil {
+		t.Fatal("no new bullet")
+	}
+	h.tt.Type("Meet Alex")
+	h.key(0, ui.KeyEnter)
+	h.key(0, ui.KeyTab)
+	h.tt.Type("Discuss demo")
+	h.tt.Frame()
+	bs := h.a.shown.doc.Blocks
+	last := bs[len(bs)-1]
+	if last.Content != "Meet Alex" || len(last.Children) != 1 || last.Children[0].Content != "Discuss demo" {
+		t.Fatal(string(core.Serialize(h.a.shown.doc)))
+	}
+}
+func TestPreserveCustomCompany(t *testing.T) {
+	h := open(t, "pages/p.md", map[string]string{"pages/p.md": "- source\n", "pages/Companies.md": "- Supertag fields\n  supertag-template:: true\n  - Owner: \n", "pages/Acme.md": "#Companies\nOwner: Sam\n- Existing details\n"})
+	a := h.a
+	h.tt.SetSize(1320, 850)
+	h.tt.Frame()
+	if a.predefined("Companies") != "Companies" {
+		t.Fatal(a.predefined("Companies"))
+	}
+	p := a.g.find("Acme")
+	before := string(core.Serialize(p.doc))
+	a.applyExtraction(a.shown, extraction{"source", []observation{{Kind: "Companies", Name: "Acme", Quote: "source"}, {Kind: "Companies", Name: "Bright", Quote: "source"}}})
+	if string(core.Serialize(p.doc)) != before || len(a.tagged("Companies")) != 2 {
+		t.Fatalf("custom table lost a row: %v", a.knowledge.problem)
+	}
+	if a.g.find("Company") != nil {
+		t.Fatal("created duplicate singular type")
+	}
+}

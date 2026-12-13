@@ -26,3 +26,7 @@ tests/tear/run.sh --replay tpbt1_VFBCVAEBHOY9Un7PMMUCAAIFAAAAAAABBAAAAACipPqZ
 This covers sequential provider events between polls. Live iCloud transfers,
 OS permissions and writes racing inside a single system call are outside
 the model.
+
+The Go host also organizes the replaced page into a Topic and exercises
+undo on favorite actions. It checks the tag table and observation index
+after each step, using a fixed observation without contacting Claude.

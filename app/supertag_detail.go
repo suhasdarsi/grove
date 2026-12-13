@@ -102,7 +102,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	view := a.tagView(name)
 	all := a.tagged(name)
 	arr := a.arrangement(name, a.filterResults(name, all), view)
-	if len(all) == 0 && (!tag.exists || templateBlock(tag) == nil) && !tag.unsaved() && strings.ToLower(name) != actionKey {
+	if len(all) == 0 && templateBlock(tag) == nil && !tag.unsaved() && strings.ToLower(name) != actionKey {
 		a.goTo = &place{pages: pagesAll} // the tag is gone: no use, no definition
 		c.Invalidate()
 	}

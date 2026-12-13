@@ -10,7 +10,7 @@ import (
 
 func (a *app) claudeView(c *ui.Context, width float32) {
 	s, th := &a.chat, a.th
-	if a.offNote() || a.journal || a.shown != s.attached {
+	if a.offNote() || a.shown != s.attached {
 		s.attached = nil
 	}
 	inset := max(float32(14), (width-720)/2)
@@ -114,7 +114,7 @@ func (a *app) claudeComposer(c *ui.Context) {
 			return true
 		})
 		ui.Row(c).Gap(3).AlignItems(ui.Center).Children(func() {
-			if !a.offNote() && !a.journal && a.shown != nil && s.attached == nil {
+			if !a.offNote() && a.shown != nil && s.attached == nil {
 				if a.iconButton(c, "attach", "plus", "Attach page", true).Tooltip("Attach current page").Clicked() {
 					s.attached = a.shown
 					s.ref.Focus()

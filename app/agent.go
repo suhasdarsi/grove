@@ -110,6 +110,12 @@ func (a *app) agentPage(c *ui.Context) {
 	}
 	if !onIOS {
 		a.card(c, "Claude", func(row settingRow) {
+			row("organize", "Organize edited notes", "After a pause, send the full edited page and known names to Claude Code to create tagged notes. Usage may be billed. Derived knowledge stays on this Mac.", func() {
+				k := &a.knowledge
+				if a.button(c, "automatic", pick(k.Automatic, "Turn off", "Turn on"), k.Automatic).Clicked() {
+					k.automatic(!k.Automatic)
+				}
+			})
 			row("chat", "Claude Code", "Chat through your installed Claude Code CLI. Sign in using claude auth login in Terminal.", func() {
 				if a.button(c, "askClaude", "Ask Claude", false).Clicked() {
 					a.closeSettings()

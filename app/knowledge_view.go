@@ -1,0 +1,443 @@
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"grove/core"
+)
+
+var collectionIcons = map[string]string{"People": "users", "Companies": "building", "Projects": "briefcase", "Topics": "layers", "References": "bookmarks", "Ideas": "bulb", "Tasks": "checklist", "Review": "inbox", "Activity": "history", "Ask Grove": "chat"}
+var singularKind = map[string]string{"People": "Person", "Companies": "Company", "Projects": "Project", "Topics": "Topic", "References": "Reference", "Tasks": "Task", "Ideas": "Idea"}
+
+func (a *app) groupTag(f observation) string {
+	for _, name := range []string{f.Tag, f.Kind, singularKind[f.Kind]} {
+		if name == "" {
+			continue
+		}
+		key := strings.ToLower(name)
+		if len(a.g.supertags[key]) > 0 || templateBlock(a.g.byName[key]) != nil {
+			return a.g.supertagName(name)
+		}
+	}
+	return ""
+}
+
+func (a *app) browse(section, key string) {
+	a.sideDrawer = false
+	a.goTo = &place{pages: knowledgePage, section: section, object: key}
+}
+
+type factRef struct {
+	observation
+	rel   string
+	index int
+}
+
+func (a *app) knowledgeNav(c *ui.Context, name string) {
+	th, k := a.th, &a.knowledge
+	b := a.navigationRow(c).Height(a.controlHeight(37)).Gap(11).Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label(name)
+	tag := a.predefined(name)
+	if tag != "" {
+		b.Role(ui.RoleListItem).Label("Tag " + tag)
+	}
+	selected := a.pageList == knowledgePage && k.section == name
+	if singularKind[name] != "" && a.supertagDetail && a.shown != nil {
+		selected = strings.EqualFold(a.shown.name, a.predefined(name))
+	}
+	if selected {
+		b.Background(th.sideChosen)
+	} else if b.Hovered() {
+		b.Background(th.hover)
+	}
+	b.Children(func() {
+		if name == "Search" {
+			iconEl(c, "search", th.text2)
+		} else if tag != "" && (a.tagIconName(tag) != "" || a.g.tagBlocks[strings.ToLower(tag)] > 0) {
+			a.tagTile(tag, th.text2).element(c, 21)
+		} else {
+			ui.Icon(c, reiconSVG(collectionIcons[name])).Size(17, 17).TextColor(th.text2)
+		}
+		listText().on(ui.Text(c, name)).TextColor(th.sideText).Grow(1)
+		if n := a.g.tagBlocks[strings.ToLower(tag)]; tag != "" && n > 0 {
+			count := fmt.Sprint(n)
+			tsCaption.on(ui.Text(c.Key("count"), count)).TextColor(th.text3).Shrink(0).Label(count + pick(n == 1, " has it", " have it"))
+		}
+		if name == "Review" && k.reviewCount() > 0 {
+			tsCaption.on(ui.Text(c, fmt.Sprint(k.reviewCount()))).TextColor(th.text2)
+		}
+		if name == "Search" {
+			tsCaption.on(ui.Text(c, "⌘ K")).TextColor(th.text2)
+		}
+	})
+	if b.Clicked() || b.Shortcut(0, ui.KeyEnter) || b.Shortcut(0, ui.KeySpace) {
+		a.sideDrawer = false
+		switch name {
+		case "Search":
+			a.openPalette()
+		case "Ask Grove":
+			if !a.chat.open {
+				a.openClaude()
+			}
+		default:
+			if singularKind[name] != "" {
+				a.openGroup(name)
+			} else {
+				a.browse(name, "")
+			}
+		}
+		c.Invalidate()
+	}
+	if singularKind[name] != "" {
+		a.contextMenu(c, b, func(m *ui.Menu) { a.tagMenu(c, m, a.predefined(name)) })
+	}
+}
+func placePtr(p place) *place { return &p }
+func (a *app) knowledgeHeading(c *ui.Context, title string) {
+	tsCaption.on(ui.Text(c, title)).TextColor(a.th.text2).Padding(17, 0, 4, 0)
+}
+func (a *app) knowledgeRow(c *ui.Context, key any, f observation, label, detail string) bool {
+	th := a.th
+	b := ui.Row(c.Key(key)).Padding(6, 5).Gap(10).AlignItems(ui.Center).Radius(9).Transition(hoverMotion).Role(ui.RoleButton).Label(label).Focusable().Cursor(ui.CursorPointer)
+	if b.Hovered() || b.Focused() {
+		b.Background(th.hover)
+	}
+	b.Children(func() {
+		if tag := a.groupTag(f); tag != "" {
+			a.tagTile(tag, th.text2).element(c, 26)
+		} else {
+			col := th.tagHues[max(0, slices.Index(collections, f.Kind))%len(th.tagHues)]
+			glyph := collectionIcons[f.Kind]
+			if glyph == "" {
+				glyph = "calendar"
+			}
+			a.tile(reiconSVG(glyph), col).element(c, 26)
+		}
+		ui.Column(c).Grow(1).MinWidth(0).Shrink(1).Children(func() {
+			listText().w(500).on(ui.Text(c, label)).SingleLine()
+			if detail != "" {
+				tsCaption.on(ui.Text(c, detail)).TextColor(th.text2).SingleLine()
+			}
+		})
+		iconEl(c, "chevron-right", th.text3).Size(14, 14)
+	})
+	return b.Clicked() || b.Shortcut(0, ui.KeyEnter) || b.Shortcut(0, ui.KeySpace)
+}
+func (a *app) factLink(c *ui.Context, r factRef) {
+	detail := singularKind[r.Kind]
+	if tag := a.groupTag(r.observation); tag != "" {
+		detail = "#" + tag
+	}
+	if r.Due != "" {
+		detail += " · " + r.Due
+	}
+	if a.knowledgeRow(c, fmt.Sprint(r.rel, "/", r.index), r.observation, r.Name, detail) {
+		a.browse(r.Kind, r.key())
+		c.Invalidate()
+	}
+}
+
+func (a *app) knowledgeSource(c *ui.Context, rel, quote string) {
+	for _, p := range a.g.byName {
+		if p.rel != rel || !p.exists && !p.dirty {
+			continue
+		}
+		if a.knowledgeRow(c, rel+quote, observation{}, p.shownName(), "Open source") {
+			to := place{p: p}
+			if quote != "" {
+				var find func([]*core.Block)
+				find = func(bs []*core.Block) {
+					for _, b := range bs {
+						if strings.Contains(b.Content, quote) {
+							to.focus = a.pathIn(p, b)
+							return
+						}
+						find(b.Children)
+						if to.focus != nil {
+							return
+						}
+					}
+				}
+				find(p.doc.Blocks)
+			}
+			a.goTo = &to
+			a.knowledge.expanded = false
+			c.Invalidate()
+		}
+		return
+	}
+	tsCaption.on(ui.Text(c, "Source unavailable · "+rel)).TextColor(a.th.text2)
+}
+
+func (a *app) knowledgePanel(c *ui.Context, width float32) {
+	k, th := &a.knowledge, a.th
+	heading := "From this note"
+	if a.pageList == knowledgePage {
+		heading = "Connections"
+		if k.section == "Review" {
+			heading = "Possible matches"
+		}
+	}
+	ui.Column(c.Key("knowledge panel")).Width(width).Shrink(0).Padding(15, 19, 18, 19).Gap(9).Background(th.background.Mix(th.surface, .58)).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Children(func() {
+			tsBody.on(ui.Text(c, heading)).Font(uiFace).FontWeight(wt(600)).Grow(1)
+			if a.iconButton(c, "close knowledge", "x", "Close panel", true).Clicked() {
+				k.hidden = true
+				k.expanded = false
+				c.Invalidate()
+			}
+		})
+		ui.Scroll(c.Key(heading)).Grow(1).Clip().Gap(5).Children(func() {
+			if k.problem != "" {
+				tsUI.on(ui.Text(c, k.problem)).TextColor(th.canceledText).Selectable()
+			}
+			if a.pageList == knowledgePage {
+				a.connections(c)
+				return
+			}
+			p := a.shown
+			if p == nil {
+				return
+			}
+			src, exists := k.Sources[p.rel]
+			if k.running != nil {
+				tsUI.on(ui.Text(c, "Organizing "+k.running.shownName()+"…")).TextColor(th.text2)
+				if a.button(c, "cancel organization", "Stop", false).Clicked() {
+					k.stop()
+				}
+			} else {
+				if !k.Automatic {
+					tsUI.on(ui.Text(c, "Claude Code receives this note and known names. Creates tagged notes. Usage may be billed.")).TextColor(th.text2)
+				}
+				ui.Row(c).Gap(6).Children(func() {
+					if a.button(c, "organize", "Organize now", true).Clicked() {
+						a.finishPageEditors()
+						a.organize(p)
+						c.Invalidate()
+					}
+					if a.button(c, "auto", pick(k.Automatic, "Pause", "Automate…"), false).Clicked() {
+						if k.Automatic {
+							k.automatic(false)
+						} else {
+							a.openSettingsAt("Agent")
+						}
+					}
+				})
+			}
+			if _, ok := k.pending[p]; ok {
+				tsCaption.on(ui.Text(c, "Waiting for a pause in editing")).TextColor(th.text2)
+			}
+			if exists && len(src.Facts) == 0 {
+				tsUI.on(ui.Text(c, "No new connections found.")).TextColor(th.text2)
+			}
+			if len(p.supertags) > 0 {
+				a.knowledgeHeading(c, "Tags")
+				var names []string
+				for _, name := range p.supertags {
+					names = append(names, name)
+				}
+				slices.Sort(names)
+				for _, tag := range names {
+					if a.knowledgeRow(c, "tag/"+tag, observation{Tag: tag}, "#"+tag, "Open table") {
+						a.goTo = placePtr(a.supertagPlace(tag))
+						c.Invalidate()
+					}
+				}
+			}
+			for group, label := range []string{"Connections", "Needs review"} {
+				started := false
+				for i, f := range src.Facts {
+					if f.Skipped {
+						continue
+					}
+					needsReview := len(f.Candidates) > 0
+					if needsReview != (group == 1) {
+						continue
+					}
+					if !started {
+						a.knowledgeHeading(c, label)
+						started = true
+					}
+					if needsReview {
+						if a.knowledgeRow(c, i, observation{Kind: "Review"}, "Which "+f.Name+"?", f.Quote) {
+							a.browse("Review", f.key())
+							c.Invalidate()
+						}
+					} else {
+						a.factLink(c, factRef{f, p.rel, i})
+					}
+				}
+			}
+		})
+		ui.Row(c).AlignItems(ui.Center).Children(func() {
+			if a.button(c, "activity", "View activity", false).Clicked() {
+				a.browse("Activity", "")
+				c.Invalidate()
+			}
+			ui.Box(c).Grow(1)
+			if n := len(k.History); n > 0 && a.button(c, "undo knowledge", "Undo", false).Tooltip(k.History[n-1].Action+" · "+k.History[n-1].Page).Clicked() {
+				a.undoOrganization()
+				c.Invalidate()
+			}
+		})
+	})
+}
+
+func (a *app) connections(c *ui.Context) {
+	k := &a.knowledge
+	idx := k.lookup()
+	seen := map[string]bool{}
+	for _, id := range idx.objects[k.object] {
+		r := idx.all[id]
+		links := slices.Clone(idx.byPage[r.rel])
+		for _, name := range append(slices.Clone(r.Related), r.Candidates...) {
+			links = append(links, idx.names[name]...)
+		}
+		links = append(links, idx.reverse[r.Name]...)
+		for _, j := range links {
+			q := idx.all[j]
+			if q.key() == r.key() || seen[q.key()] || len(q.Candidates) > 0 {
+				continue
+			}
+			if slices.Contains(r.Related, q.Name) || slices.Contains(q.Related, r.Name) || slices.Contains(r.Candidates, q.Name) || r.rel == q.rel {
+				seen[q.key()] = true
+				a.factLink(c, q)
+			}
+		}
+	}
+	if len(seen) == 0 {
+		tsUI.on(ui.Text(c, "Linked objects appear here as you organize notes.")).TextColor(a.th.text2)
+	}
+}
+
+func (a *app) knowledgeView(c *ui.Context) {
+	k, th := &a.knowledge, a.th
+	idx := k.lookup()
+	all := idx.all
+	ui.Scroll(c.Key("knowledge " + k.section + k.object)).Grow(1).MinHeight(0).Clip().Children(func() {
+		ui.Column(c).FillWidth().MaxWidth(800).AlignSelf(ui.Center).Padding(32, pick[float32](a.phone, 16, 42), 64, pick[float32](a.phone, 16, 42)).Gap(12).Children(func() {
+			title := func(v string) {
+				tsTitle.on(ui.Text(c, v)).Font(serifFaces).FontSize(tsTitle.size * 1.45).FontWeight(wt(500))
+			}
+			if k.problem != "" {
+				tsUI.on(ui.Text(c, k.problem)).TextColor(th.canceledText)
+			}
+			switch k.section {
+			case "Activity":
+				title("Activity")
+				if len(k.History) == 0 {
+					tsUI.on(ui.Text(c, "Organization and review changes will appear here.")).TextColor(th.text2)
+				}
+				for i := len(k.History) - 1; i >= 0; i-- {
+					r := k.History[i]
+					ui.Row(c.Key(i)).Gap(10).AlignItems(ui.Center).Children(func() {
+						tsUI.on(ui.Text(c, r.At.Format("Jan 2 · 3:04 PM"))).TextColor(th.text2)
+						listText().on(ui.Text(c, r.Action+" · "+r.Page)).Grow(1).Shrink(1)
+						if i == len(k.History)-1 && a.button(c, "undo revision", "Undo last change", false).Clicked() {
+							a.undoOrganization()
+							c.Invalidate()
+						}
+					})
+				}
+				return
+			case "Review":
+				var match *factRef
+				for _, i := range idx.review {
+					r := all[i]
+					if len(r.Candidates) > 0 && (k.object == "" || k.object == r.key()) {
+						match = &all[i]
+						break
+					}
+				}
+				if match == nil {
+					title("Review")
+					if k.reviewCount() > 0 {
+						if a.button(c, "next review", "Review next", true).Clicked() {
+							a.browse("Review", "")
+							c.Invalidate()
+						}
+					} else {
+						tsUI.on(ui.Text(c, "No open questions.")).TextColor(th.text2)
+					}
+					return
+				}
+				r := *match
+				title("Which " + r.Name + "?")
+				tsBody.on(ui.Text(c, "Choose who should be linked to this mention.")).Font(uiFace)
+				a.knowledgeSource(c, r.rel, r.Quote)
+				tsBody.on(ui.Text(c, "“"+r.Quote+"”")).Font(uiFace).Padding(16).Radius(12).Background(th.hover)
+				a.knowledgeHeading(c, "Possible matches")
+				for _, name := range r.Candidates {
+					detail := "Link this mention"
+					for _, j := range idx.names[name] {
+						f := all[j]
+						if f.Kind == "People" && f.Name == name && len(f.Candidates) == 0 {
+							detail = f.Summary
+							break
+						}
+					}
+					if a.knowledgeRow(c, name, observation{Kind: "People"}, name, detail) {
+						o := r.observation
+						o.Name = name
+						o.Candidates = nil
+						k.editFact(r.rel, r.index, o, "Linked "+name, a.clock())
+						k.object = ""
+						c.Invalidate()
+					}
+				}
+				if a.button(c, "skip", "Skip this mention", false).AlignSelf(ui.Start).Clicked() {
+					o := r.observation
+					o.Skipped = true
+					k.editFact(r.rel, r.index, o, "Skipped "+o.Name, a.clock())
+					k.object = ""
+					c.Invalidate()
+				}
+				tsCaption.on(ui.Text(c, "Your original note stays as written.")).TextColor(th.text2)
+				return
+			}
+			shown := false
+			for _, j := range idx.objects[k.object] {
+				r := all[j]
+				if r.key() != k.object || len(r.Candidates) > 0 {
+					continue
+				}
+				if !shown {
+					shown = true
+					title(r.Name)
+					a.knowledgeTags(c, r)
+					if r.Summary != "" {
+						tsBody.on(ui.Text(c, r.Summary)).Font(uiFace).Selectable()
+					}
+					a.knowledgeHeading(c, "Source notes")
+				}
+				ui.Column(c.Key(fmt.Sprint(r.rel, r.index))).Background(th.hover).Radius(14).Padding(12).Gap(6).Children(func() {
+					a.knowledgeSource(c, r.rel, r.Quote)
+					tsBody.on(ui.Text(c, "“"+r.Quote+"”")).Font(uiFace).Padding(0, 6, 6, 6).Selectable()
+				})
+			}
+			if !shown {
+				title("No longer linked")
+				if a.button(c, "back to list", "View collection", false).Clicked() {
+					a.openGroup(k.section)
+					c.Invalidate()
+				}
+			}
+		})
+	})
+}
+
+// Grouping uses the same table and note headers as manually authored tags.
+func (a *app) knowledgeTags(c *ui.Context, r factRef) {
+	ui.Row(c).Wrap().Gap(8).Children(func() {
+		if p := a.g.find(r.Name); p != nil && p.exists && a.button(c, "open object", "Open note", false).Clicked() {
+			a.goTo = &place{p: p}
+			c.Invalidate()
+		}
+		if a.button(c, "open tag", "#"+a.predefined(r.Kind), false).Clicked() {
+			a.openGroup(r.Kind)
+			c.Invalidate()
+		}
+	})
+}

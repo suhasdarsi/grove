@@ -31,7 +31,7 @@ const (
 	colLeft   = rowLeft + arrowW // the gutter left of the content column (title, bullets, properties)
 	rowRight  = colLeft          // and right of it: the column sits in the middle
 	rowGap    = 6                // between rows, drawn as each row's bottom padding so the selection band is continuous
-	sidebarW  = 280
+	sidebarW  = 226
 	headerH   = 52                // the header row over the note, on the traffic lights' centre line
 	stripH    = 52                // the sidebar's top strip: the traffic lights, then the sidebar toggle (DESIGN.md 0.10)
 	lightsX   = 18                // the close button's top-left corner from the window's (TrafficLightPosition),
@@ -54,6 +54,20 @@ func (a *app) view(c *ui.Context) {
 		c.DisableAnimations()
 	}
 	a.th = a.prefs.palette(a.dark(c.Theme().Dark)).colors
+	k := &a.knowledge
+	k.wide = !onIOS && (ww >= 1080 || k.Automatic || k.prepared || len(k.Sources) > 0)
+	if k.wide && a.th == lightTheme {
+		a.th = workspaceLight
+	}
+	if k.wide && !k.prepared && a.dir != "" && a.g.byName != nil {
+		k.prepared = true
+		for _, kind := range collections {
+			if _, err := a.prepareTag(kind); err != nil {
+				k.problem = err.Error()
+				break
+			}
+		}
+	}
 	th := a.th
 	now := c.Now()
 	a.now = now
@@ -87,6 +101,7 @@ func (a *app) view(c *ui.Context) {
 	a.updateTick(c, now)
 	a.publishTick(c)
 	a.chat.tick(c)
+	a.organizerTick(c, now)
 	if !now.Before(a.nextPoll) {
 		a.poll(now)
 		a.nextPoll = now.Add(pollEvery)
@@ -101,6 +116,9 @@ func (a *app) view(c *ui.Context) {
 	a.flatten()
 
 	useType(a.prefs)
+	if k.wide && a.journal && a.prefs.TextFont == "" && a.prefs.Look == "" {
+		textFace = uiFace
+	}
 	a.bindTagLook()
 	typed(ui.Row(c).Fill().AlignItems(ui.Stretch).Background(th.background).TextColor(th.text)).Children(func() {
 		if a.settingsOpen { // Settings take the window's place
@@ -108,7 +126,16 @@ func (a *app) view(c *ui.Context) {
 			return
 		}
 		chatOpen := a.chat.open
-		chatWidth := min(float32(560),max(float32(360),ww*0.37))
+		panel := !chatOpen && !a.focusMode && len(a.pane) == 0 && !k.hidden && !onIOS && (ww >= 1080 || k.expanded) && (a.pageList == knowledgePage || !a.offNote() && (a.journal || k.expanded || k.Automatic))
+		panelW := min(float32(340), max(float32(300), ww*.245))
+		if panel && ww < 760 {
+			a.knowledgePanel(c, ww)
+			return
+		}
+		if panel {
+			ww -= panelW
+		}
+		chatWidth := min(float32(560), max(float32(360), ww*0.37))
 		if chatOpen {
 			if ww < 740 || len(a.pane) > 0 && !a.focusMode {
 				a.claudeView(c, ww)
@@ -117,7 +144,7 @@ func (a *app) view(c *ui.Context) {
 			ww -= chatWidth
 		}
 		a.fitSheets(ww)
-		if chatOpen && ww < sidebarW+340 {
+		if (panel || chatOpen) && ww < sidebarW+340 {
 			a.compactSplit = true
 		}
 		if !a.sideHidden && !a.compactSplit {
@@ -166,6 +193,10 @@ func (a *app) view(c *ui.Context) {
 				tsCaption.on(ui.Text(c, a.drive.issue)).TextColor(th.canceledText).Padding(6, 16)
 			}
 			a.saveBanner(c)
+			if a.pageList == knowledgePage {
+				a.knowledgeView(c)
+				return
+			}
 			if a.supertagDirectory {
 				a.supertagsView(c)
 				return
@@ -202,6 +233,9 @@ func (a *app) view(c *ui.Context) {
 		})
 		if chatOpen {
 			a.claudeView(c, chatWidth)
+		}
+		if panel {
+			a.knowledgePanel(c, panelW)
 		}
 		if !a.focusMode {
 			a.paneView(c)
@@ -281,6 +315,37 @@ func (a *app) itemView(c *ui.Context, i int, it item) {
 		a.refPage(c, it.p)
 	default:
 		a.rowView(c, a.rows[it.row], a.selected(it.row))
+		if a.journal && a.knowledge.wide && a.sheet == &a.note && !a.rows[it.row].ref && (i+1 == len(a.items) || a.items[i+1].kind == itemRefs) {
+			a.journalPrompt(c)
+		}
+	}
+}
+
+func (a *app) journalPrompt(c *ui.Context) {
+	p := a.shown
+	if p == nil || len(p.doc.Blocks) == 0 {
+		return
+	}
+	last := p.doc.Blocks[len(p.doc.Blocks)-1]
+	if last == a.editing && last.Content == "" {
+		return
+	}
+	blank := last.Content == "" && len(last.Children) == 0
+	b := ui.Row(c).AlignItems(ui.Center).Gap(10).Padding(14, a.gut, 4, a.gut).Label("Keep writing").Role(ui.RoleButton).Cursor(ui.CursorPointer)
+	b.Children(func() {
+		ui.Box(c).Size(6, 6).Radius(3).Background(a.th.tag)
+		tsBody.on(ui.Text(c, "Keep writing…")).TextColor(a.th.text2)
+	})
+	tsCaption.on(ui.Text(c, "Enter   New bullet       Tab   Indent       Shift Tab   Outdent")).SingleLine().TextColor(a.th.text2).Padding(4, a.gut, 12, a.gut+16)
+	if b.Clicked() {
+		a.finishPageEditors()
+		a.cur = p
+		if blank {
+			a.edit(last, 0)
+		} else {
+			a.pasteAfter(last, "- ", false)
+		}
+		c.Invalidate()
 	}
 }
 
@@ -446,6 +511,9 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 	}
 	field, isField := a.outlineSupertagField(r)
 	top, bottom := float32(0), float32(rowGap)
+	if a.journal && a.knowledge.wide && r.depth == 0 {
+		top = 10
+	}
 	if r.heading() { // the row above ends in its gap
 		top, bottom = headAbove-rowGap, headBelow
 	}
@@ -479,7 +547,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 		// The collapse arrow: shown on a collapsed block, and on an open
 		// block with children while its row is hovered; never on a leaf.
 		hasKids := (len(b.Children) > 0 || r.carryParent || r.queryBranch) && b != a.zoom && !r.queryResult && !r.noteLink
-		showArrow := hasKids && (b.Collapsed || hovered)
+		showArrow := hasKids && (b.Collapsed || hovered || a.journal)
 		arrow := ui.Box(c.Key("arrow")).Size(arrowW, lh).Shrink(0)
 		if hasKids {
 			collapsed := b.Collapsed
@@ -577,6 +645,10 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 		})
 		if trailing != nil {
 			ui.Row(c.Key("row metadata")).Gap(8).MinHeight(lh).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(trailing)
+		} else if a.journal && r.depth == 0 && a.knowledge.wide && !r.ref && !r.projected {
+			if stamp := a.knowledge.stamps[b]; stamp != "" {
+				tsCaption.on(ui.Text(c, stamp)).TextColor(th.text2).Padding(3, 0, 0, 8)
+			}
 		}
 	})
 }
@@ -632,7 +704,7 @@ func (a *app) restText(c *ui.Context, r row, fs, lh float32) {
 	}
 	blank := onlyBlankBlock(r)
 	if blank {
-		runs = []run{{span: ui.Span{Text: "Click to start writing", Color: a.th.text2}}}
+		runs = []run{{span: ui.Span{Text: pick(a.knowledge.wide && a.journal, "Keep writing…", "Click to start writing"), Color: a.th.text2}}}
 	}
 	segs := codeSegments(runs)
 	if segs == nil {
@@ -897,6 +969,14 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 		in.Placeholder("Field name: default value").PlaceholderColor(th.text2)
 	}
 	a.syncText(a.text)
+	if a.journal && a.sheet == &a.note && a.knowledge.wide {
+		if a.text == "" {
+			in.Placeholder("Keep writing…").PlaceholderColor(th.text2)
+		}
+		if a.text != "" && a.knowledge.stamps[b] == "" {
+			a.knowledge.stamps[b] = a.clock().Format("3:04 PM")
+		}
+	}
 	usedAnchor, usedCaret := a.anchor, a.caret
 	in.TextRanges(editRanges(a.text, th, usedAnchor, usedCaret)...)
 	if a.wantCaret >= 0 {

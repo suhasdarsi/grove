@@ -283,7 +283,7 @@ func (a *app) sendClaude() {
 	a.finishPageEditors()
 	prompt := q
 	if p := s.attached; p != nil {
-		if p != a.shown || a.offNote() || a.journal {
+		if p != a.shown || a.offNote() {
 			s.attached = nil
 			s.problem = "Page changed. Attach it again."
 			return

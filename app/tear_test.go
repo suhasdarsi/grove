@@ -26,6 +26,7 @@ func TestTearShared(t *testing.T) {
 	var a *app
 	var path, other, stub, cfg, cfgStub string
 	var tick int64
+	var previous *pageState
 	for in.Scan() {
 		op := in.Text()
 		switch op {
@@ -72,6 +73,33 @@ func TestTearShared(t *testing.T) {
 			t.Fatal(op)
 		}
 		a.poll(time.Unix(tick, 0))
+		// Exercise tag creation, source replacement, eviction and undo
+		// interleaved with Tear's real filesystem actions.
+		switch op {
+		case "reset":
+			previous = nil
+		case "replace", "preserveTime":
+			p := a.g.find("p")
+			capture := core.Serialize(p.doc)
+			object := observation{Kind: "Topics", Name: "Color", Quote: p.doc.Blocks[0].Content}
+			a.applyExtraction(p, extraction{Hash: sourceHash(capture), Facts: []observation{object}})
+			previous = p
+		case "favorite":
+			if len(a.knowledge.History) > 0 {
+				a.undoOrganization()
+			}
+		}
+		if problem := a.knowledge.problem; problem != "" {
+			t.Fatal(problem)
+		}
+		n := len(a.tagged("Topic"))
+		if len(a.knowledge.Sources) == 0 {
+			if n != 0 {
+				t.Fatal("undo left an orphaned object")
+			}
+		} else if n != 1 || previous == nil || len(a.knowledge.lookup().objects["Topics/color"]) != 1 {
+			t.Fatalf("expected one indexed topic after %s, got %d", op, n)
+		}
 		disk, err := os.ReadFile(path)
 		must(err)
 		exists := func(name string) bool {

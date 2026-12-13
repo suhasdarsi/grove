@@ -29,6 +29,7 @@ const (
 	sideTag
 	sideTags // the Tags heading: it opens the Supertags directory
 	sideSettings
+	sideKnowledge
 )
 
 type sideItem struct {
@@ -82,7 +83,7 @@ func (g *graph) tagNames() []string {
 // sideCurrent is whether the row shows what the note shows.
 func (a *app) sideCurrent(it sideItem) bool {
 	switch it.kind {
-	case sideLabel, sideSettings:
+	case sideLabel, sideSettings, sideKnowledge:
 		return false
 	case sideTags:
 		return a.supertagDirectory
@@ -164,6 +165,42 @@ func (a *app) drawerView(c *ui.Context) {
 
 func (a *app) sidebar(c *ui.Context) {
 	items := a.sideItems()
+	mark := a.markIndex(items)
+	if a.knowledge.wide && !onIOS {
+		k := &a.knowledge
+		if k.rail == nil || k.railKey != a.sideKey {
+			top := []sideItem{{kind: sideKnowledge, label: "Search"}, {kind: sideJournal, label: "Today"}, {kind: sideKnowledge, label: "Ask Grove"}, {kind: sideKnowledge, label: "Review"}, {kind: sideLabel, label: "Knowledge"}}
+			for _, name := range collections {
+				if name == "Tasks" {
+					top = append(top, sideItem{kind: sideLabel, label: "Work"})
+				}
+				top = append(top, sideItem{kind: sideKnowledge, label: name})
+			}
+			top = append(top, sideItem{kind: sideKnowledge, label: "Activity"})
+			for _, it := range items {
+				switch it.kind {
+				case sideFavorite:
+					top = append(top, it)
+				case sideLabel:
+					if it.label == "Favorites" {
+						top = append(top, it)
+					}
+				case sideTag:
+					if !slices.ContainsFunc(collections, func(kind string) bool { return strings.EqualFold(it.label, a.predefined(kind)) }) {
+						top = append(top, it)
+					}
+				}
+			}
+			k.rail = top
+			k.railKey = a.sideKey
+		}
+		items = k.rail
+		if mark == 0 {
+			mark = 1
+		} else if mark > 0 {
+			mark = a.findMark(items)
+		}
+	}
 	a.sideList.Key = func(i int) any {
 		it := items[i]
 		switch it.kind {
@@ -174,13 +211,31 @@ func (a *app) sidebar(c *ui.Context) {
 		}
 		return it.label
 	}
-	mark := a.markIndex(items)
 	ui.Column(c.Key("navigation rail")).Transition(surfaceMotion).Width(sidebarW).FillHeight().Shrink(0).Children(func() {
 		// The top strip (DESIGN.md 0.10): empty but for the traffic lights
 		// at its left and the sidebar toggle at its right end, on the
 		// header's centre line; it drags the window and zooms it on a
 		// double click.
 		ui.Row(c.Key("strip")).Height(stripH).Shrink(0).PaddingX(12).AlignItems(ui.Center).Justify(ui.End).DragWindow().Children(func() {
+			if !onIOS {
+				if bar := c.TitleBar(); bar.Height > 0 {
+					ui.Box(c).Width(max(lightsEnd, bar.Left+8) - 12)
+				} else {
+					ui.Box(c).Width(9)
+				}
+				if a.knowledge.wide {
+					brand := ui.Row(c.Key("brand")).AlignItems(ui.Center).Label("All pages").Role(ui.RoleButton).Focusable().Cursor(ui.CursorPointer).Tooltip("All pages")
+					brand.Children(func() {
+						ui.Icon(c, reiconSVG("leaf")).Size(22, 22).TextColor(a.th.tag)
+						tsH1.on(ui.Text(c, "Grove")).Font(serifFaces).FontWeight(wt(500)).Padding(0, 7)
+					})
+					if brand.Clicked() || brand.Shortcut(0, ui.KeyEnter) || brand.Shortcut(0, ui.KeySpace) {
+						a.navigate(place{pages: pagesAll})
+						c.Invalidate()
+					}
+				}
+				ui.Box(c).Grow(1)
+			}
 			a.sideToggle(c)
 		})
 		ui.List(c, &a.sideList, len(items), func(i int) {
@@ -193,6 +248,10 @@ func (a *app) sidebar(c *ui.Context) {
 				}
 				if it.kind == sideTags {
 					a.tagsHeading(c, i == mark)
+					return
+				}
+				if it.kind == sideKnowledge {
+					a.knowledgeNav(c, it.label)
 					return
 				}
 				a.sideRow(c, it, i == mark)
@@ -257,7 +316,11 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		if tile.svg == nil {
 			tile = a.tile(icon("file-text"), ink)
 		}
-		tile.element(c, 21)
+		if it.kind == sideJournal || it.kind == sideSettings || it.kind == sideAllPages || it.kind == sideUntagged {
+			ui.Icon(c, tile.svg).Size(17, 17).TextColor(ink)
+		} else {
+			tile.element(c, 21)
+		}
 		listText().w(w).on(ui.Text(c, name)).TextColor(t).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 		switch it.kind {
 		case sideTag:

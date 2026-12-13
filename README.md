@@ -10,6 +10,25 @@ plugin opens folders in Files on iPhone and iPad.
 
 ![A page in Grove: properties, headings, nested blocks and tasks](docs/screenshots/page.png)
 
+## Capture on Mac
+
+Write in Today and use Tab or Shift-Tab to nest thoughts. On a wide window,
+People, Companies, Projects, Topics, References, Tasks and Ideas open regular
+tag tables. Existing singular or plural tags keep their fields. Click the
+Grove logo to browse all pages or filter to untagged pages.
+
+**Organize now** sends the current outline and known names to your installed
+Claude Code CLI. Usage may be billed. Automatic organization is off by
+default. Enable **Organize edited notes** in Settings to process saved
+edits after a 15-second pause. Each request is limited to 96,000 bytes
+of note content.
+
+New entries are Markdown pages with tags and a link to the source.
+Grove leaves existing pages intact. Use Review for ambiguous names and
+Activity to undo recent changes. Undo preserves generated notes you have
+edited. Extracted observations, review choices and the last 25 changes
+are stored locally on this Mac, separately from the Markdown files.
+
 Mac builds are unsigned. The iOS target is experimental and still needs
 device testing. Keep an independent backup before connecting a library.
 
