@@ -89,11 +89,14 @@ func splitLines(raw []byte) (s string, lines []rawLine, starts []int) {
 	return s, lines, starts
 }
 
-// ownLines gives lines[from:to] (one block's lines, which are together
-// in the file) a string of their own: one allocation a block, and
+// ownLines gives lines[from:to] (a block's head or tail, which are
+// together in the file) a string of their own: one allocation each, and
 // nothing a document keeps, nor anything read from it (content,
 // properties, references), holds more of the file than its own block.
 func ownLines(s string, lines []rawLine, starts []int, from, to int) []rawLine {
+	if from == to {
+		return nil
+	}
 	end := len(s)
 	if to < len(starts) {
 		end = starts[to]
@@ -259,7 +262,8 @@ func parse(raw []byte, code *[]bool) *Document {
 
 	finish := func(end int) { // cur's lines end before lines[end]
 		if cur != nil {
-			cur.setOwned(ownLines(src, lines, starts, curAt, end))
+			h := curAt + headLen(lines[curAt:end])
+			cur.setOwned(ownLines(src, lines, starts, curAt, h), ownLines(src, lines, starts, h, end))
 			cur.openFence = fence.openRun()
 		}
 		fence = Fence{}
@@ -324,29 +328,36 @@ func parse(raw []byte, code *[]bool) *Document {
 	return doc
 }
 
-// setOwned splits a block's lines, own (its bullet line, then the lines
-// after it), into its head (the bullet line and the continuation and
-// property lines under it, up to the last such line that is not blank)
-// and its tail (the rest, kept but not part of the block), and reads the
-// head's content and properties.
-func (b *Block) setOwned(own []rawLine) {
-	first, owned := own[0], own[1:]
-	b.indent, b.Content, _ = bullet(first.text) // slices of the block's own lines
+// headLen is how many of a block's lines, own (its bullet line, then
+// the lines after it up to the next bullet), are its head: the bullet line
+// and the continuation and property lines under it, up to the last such
+// line that is not blank. The rest is its tail, kept but not part of the
+// block.
+func headLen(own []rawLine) int {
+	indent, _, _ := bullet(own[0].text)
 	k := -1
-	for i, ln := range owned {
-		if !continues(ln.text, b.indent) {
+	for i, ln := range own[1:] {
+		if !continues(ln.text, indent) {
 			break
 		}
 		if !isBlank(ln.text) {
 			k = i
 		}
 	}
-	h := 1 + k + 1
-	b.head = own[:h:h] // an append to the head does not run into the tail
-	if h < len(own) {
-		b.tail = own[h:]
+	return 1 + k + 1
+}
+
+// setOwned gives the block its head and tail (see headLen), each in an
+// allocation of its own, so a tail that outlives the block (moved to
+// another block when it is deleted or merged) does not keep its head,
+// and reads the head's content and properties.
+func (b *Block) setOwned(head, tail []rawLine) {
+	b.indent, b.Content, _ = bullet(head[0].text) // slices of the block's own lines
+	b.head = head[:len(head):len(head)]
+	if len(tail) > 0 {
+		b.tail = tail
 	}
-	head := owned[:k+1]
+	head = head[1:]
 	if len(head) == 0 {
 		return // the bullet's line alone: Content is its text as it stands
 	}

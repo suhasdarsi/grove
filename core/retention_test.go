@@ -36,6 +36,16 @@ func TestMovedTextLetsTheBlockGo(t *testing.T) {
 			probe: func(b *Block) string { return b.Content },
 			want:  "- a\n",
 		},
+		{ // the reviewer's case: its tail goes to a new preamble
+			name: "delete first", src: "- " + big + "\nkeep\n", op: "delete",
+			probe: func(b *Block) string { return b.Content },
+			want:  "keep\n",
+		},
+		{ // its tail goes to the block before it
+			name: "delete later", src: "- a\n- " + big + "\nkeep\n", op: "delete", at: 1,
+			probe: func(b *Block) string { return b.Content },
+			want:  "- a\nkeep\n",
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
