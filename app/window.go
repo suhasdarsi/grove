@@ -316,7 +316,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		if tile.svg == nil {
 			tile = a.tile(icon("file-text"), ink)
 		}
-		ui.Icon(c, tile.svg).Size(17, 17).Shrink(0).TextColor(ink)
+		ui.Icon(c, tile.svg).Size(17, 17).Shrink(0).TextColor(tile.ink)
 		listText().w(w).on(ui.Text(c, name)).TextColor(t).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 		switch it.kind {
 		case sideTag:

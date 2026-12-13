@@ -55,7 +55,9 @@ func (a *app) knowledgeNav(c *ui.Context, name string) {
 	}
 	b.Children(func() {
 		glyph := collectionIcons[name]
+		ink := pick(selected, th.text, th.text2)
 		if tag != "" {
+			ink = a.tagInk(tag, ink)
 			if custom := a.tagIconName(tag); custom != "" {
 				glyph = custom
 			}
@@ -64,7 +66,7 @@ func (a *app) knowledgeNav(c *ui.Context, name string) {
 		if name == "Search" {
 			svg = icon("search")
 		}
-		ui.Icon(c, svg).Size(17, 17).Shrink(0).TextColor(pick(selected, th.text, th.text2))
+		ui.Icon(c, svg).Size(17, 17).Shrink(0).TextColor(ink)
 		listText().on(ui.Text(c, name)).TextColor(th.sideText).Grow(1)
 		if n := a.g.tagBlocks[strings.ToLower(tag)]; tag != "" && n > 0 {
 			count := fmt.Sprint(n)
