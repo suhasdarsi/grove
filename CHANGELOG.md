@@ -4,6 +4,17 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.27.1] - 2026-12-13
+
+### Fixed
+
+- Search finds new journal entries before autosave. Press Enter to open the matching bullet.
+- Filter tables and cards by property values, including dates and linked notes.
+- Correct blank or duplicate titles without losing your draft.
+- Today has tighter bullet spacing. Review and Activity have simpler layouts, inline undo and readable journal dates.
+- Empty cells stay quiet until you interact with them. Switching between tables and cards keeps the toolbar in place.
+- Improved spacing in Settings, Trash and chat.
+
 ## [0.27.0] - 2026-12-13
 
 ### Added
