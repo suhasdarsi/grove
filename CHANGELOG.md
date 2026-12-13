@@ -4,6 +4,25 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.28.0] - 2026-12-13
+
+### Changed
+
+- Large notes folders open faster and use less memory: opening 100,000
+  blocks takes about 64 ms instead of 116 ms, and the loaded folder uses
+  about 79 MiB instead of 97 MiB. Backlinks and Today's task scan are
+  faster too.
+
+### Fixed
+
+- Cmd+Z while editing a block undoes the last change (a move, split or
+  indent), not only the typing. In Search, Find in Page, Settings and
+  other text fields, Undo and Redo act on that field and leave the note
+  alone. Undo and Redo are greyed out when there is nothing to take back.
+- In Settings › Trash, the arrow keys, Enter and Delete work even if a
+  block was being edited when Settings opened.
+- A deleted or changed note no longer keeps its old text in memory.
+
 ## [0.27.1] - 2026-12-13
 
 ### Fixed
