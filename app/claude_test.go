@@ -2,8 +2,8 @@ package main
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,44 +11,40 @@ import (
 )
 
 func TestClaudeChat(t *testing.T) {
-	if _, err := exec.LookPath("node"); err != nil {
-		t.Skip("requires Node")
-	}
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	dir, err := claudeDir()
-	if err != nil {
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	bin := filepath.Join(os.Getenv("HOME"), ".local", "bin")
+	if err := os.MkdirAll(bin, 0700); err != nil {
 		t.Fatal(err)
 	}
-	write := func(p, data string) {
-		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(data), 0700); err != nil {
-			t.Fatal(err)
-		}
+	script := `#!/bin/sh
+if [ "$*" = "auth status --json" ]; then
+ echo '{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"team","email":"test@example.org"}'
+ exit
+fi
+case "$*" in
+ "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --tools= --setting-sources= --strict-mcp-config --disable-slash-commands --permission-mode dontAsk"*) ;;
+ *) exit 3;;
+esac
+IFS= read -r line
+case "$line" in
+ *first*fixture*) ;;
+ *next*) case "$*" in *"--resume one --model sonnet --effort low"*) ;; *) exit 4;; esac ;;
+ *fail*) echo '{"type":"result","is_error":true,"result":"offline"}';exit 1;;
+ *wait*) exec sleep 20;;
+ *) exit 5;;
+esac
+echo '{"type":"stream_event","event":{"delta":{"type":"text_delta","text":"hello"}}}'
+echo '{"type":"result","subtype":"success","session_id":"one","result":"hello"}'
+`
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
 	}
-	write(filepath.Join(os.Getenv("HOME"), ".local/bin/claude"), "#!/bin/sh\nexit 1\n")
-	write(filepath.Join(dir, "ready"), "")
-	sdk := filepath.Join(dir, "node_modules/@anthropic-ai/claude-agent-sdk")
-	write(filepath.Join(sdk, "package.json"), `{"type":"module","main":"index.js"}`)
-	write(filepath.Join(sdk, "index.js"), `
- export async function* query({prompt,options:o}){
- if(o.tools.length || !o.strictMcpConfig || o.settingSources.length) throw Error("unsafe")
- if(prompt==="wait"){await new Promise(r=>setTimeout(r,20000));return}
- if(prompt==="fail") throw Error("offline")
- if(o.resume ? o.resume!=="one" || prompt!=="next" : !prompt.startsWith("first") || !prompt.includes("fixture")) throw Error("context")
- yield {type:"stream_event",event:{delta:{type:"text_delta",text:"hello"}}}
- yield {type:"result",subtype:"success",session_id:"one",result:"hello"}
- }`)
 	h := openPage(t, "- fixture\n")
 	s := &h.a.chat
 	h.click("Ask Claude")
 	h.tt.Frame()
-	h.click("Attach page")
-	h.click("Message Claude")
-	h.tt.Type("first")
-	h.key(0, ui.KeyEnter)
 	wait := func() {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
@@ -62,11 +58,21 @@ func TestClaudeChat(t *testing.T) {
 		}
 	}
 	wait()
+	if !s.ready || !strings.Contains(s.account, "team") {
+		t.Fatalf("status %q %q", s.account, s.problem)
+	}
+	h.click("Attach page")
+	h.click("Message Claude")
+	h.tt.Type("first")
+	h.key(0, ui.KeyEnter)
+	wait()
 	if len(s.turns) != 1 || s.turns[0].answer != "hello" || s.session != "one" || s.attached != nil || s.draft != "" {
 		t.Fatalf("first: %+v %q %q", s.turns, s.problem, s.draft)
 	}
 	h.click("Message Claude")
 	h.tt.Type("next")
+	h.click("Model · Default")
+	h.click("Effort · Default")
 	h.click("Send")
 	wait()
 	if len(s.turns) != 2 || s.turns[1].answer != "hello" {
@@ -92,5 +98,46 @@ func TestClaudeChat(t *testing.T) {
 	h.click("Close")
 	if s.open {
 		t.Fatal("still open")
+	}
+}
+
+func TestClaudeResult(t *testing.T) {
+	var text string
+	emit := func(e claudeEvent) { text += e.Text }
+	session, err := readClaude(strings.NewReader(`{"type":"system"}{"type":"result","subtype":"success","session_id":"two","result":"fallback"}`), emit)
+	if err != nil || session != "two" || text != "fallback" {
+		t.Fatal(session, text, err)
+	}
+	if _, err := readClaude(strings.NewReader(`{"type":"assistant"}`), emit); err == nil {
+		t.Fatal("accepted truncated output")
+	}
+}
+
+func TestClaudeAccount(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Setenv("ANTHROPIC_API_KEY", "fixture")
+	bin := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+if [ -n "$ANTHROPIC_API_KEY" ]; then
+ echo '{"loggedIn":true,"authMethod":"claude.ai"}'
+else
+ echo '{"loggedIn":false}'
+ exit 1
+fi
+`
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if label, err := claudeStatus(t.Context()); err != nil || !strings.Contains(label, "Metered") {
+		t.Fatal(label, err)
+	}
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	if _, err := claudeStatus(t.Context()); err == nil || !strings.Contains(err.Error(), "auth login") {
+		t.Fatal(err)
 	}
 }

@@ -110,7 +110,7 @@ func (a *app) agentPage(c *ui.Context) {
 	}
 	if !onIOS {
 		a.card(c, "Claude", func(row settingRow) {
-			row("chat", "Claude Code", "Chat using the official Agent SDK. Requires Node.js, npm and Claude Code. Usage may be billed separately.", func() {
+			row("chat", "Claude Code", "Chat through your installed Claude Code CLI. Sign in using claude auth login in Terminal.", func() {
 				if a.button(c, "askClaude", "Ask Claude", false).Clicked() {
 					a.closeSettings()
 					a.openClaude()
