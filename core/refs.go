@@ -1,8 +1,10 @@
 package core
 
 import (
+	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // scanText walks text (which may hold several "\n"-joined lines) outside of
@@ -11,6 +13,17 @@ import (
 // ((uuid)). Page references keep their first-seen original casing; callers
 // that need case-insensitive sets build that themselves.
 func scanText(text string, onPageRef func(string), onBlockRef func(string)) {
+	if !strings.ContainsAny(text, "`~") { // no fence can open: every line is scanned
+		for {
+			i := strings.IndexByte(text, '\n')
+			if i < 0 {
+				scanLine(text, onPageRef, onBlockRef)
+				return
+			}
+			scanLine(text[:i], onPageRef, onBlockRef)
+			text = text[i+1:]
+		}
+	}
 	var fence Fence
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
@@ -22,7 +35,16 @@ func scanText(text string, onPageRef func(string), onBlockRef func(string)) {
 }
 
 func scanLine(line string, onPageRef func(string), onBlockRef func(string)) {
-	r := []rune(line)
+	if !strings.ContainsAny(line, "\\`#[(") { // what every reference starts with
+		return
+	}
+	var buf [256]rune // most lines: no allocation for their runes
+	r := buf[:0]
+	ascii := true
+	for _, c := range line {
+		r = append(r, c)
+		ascii = ascii && c < utf8.RuneSelf
+	}
 	n := len(r)
 	i := 0
 	for i < n {
@@ -47,7 +69,7 @@ func scanLine(line string, onPageRef func(string), onBlockRef func(string)) {
 			}
 		case r[i] == '#' && i+1 < n && r[i+1] == '[' && i+2 < n && r[i+2] == '[':
 			if close := indexOf(r, i+3, "]]"); close >= 0 {
-				onPageRef(string(r[i+3 : close]))
+				onPageRef(runeString(line, r, ascii, i+3, close))
 				i = close + 2
 			} else {
 				i++
@@ -60,18 +82,18 @@ func scanLine(line string, onPageRef func(string), onBlockRef func(string)) {
 			for j < n && isTagChar(r[j]) {
 				j++
 			}
-			onPageRef(string(r[i+1 : j]))
+			onPageRef(runeString(line, r, ascii, i+1, j))
 			i = j
 		case i+1 < n && r[i] == '[' && r[i+1] == '[':
 			if close := indexOf(r, i+2, "]]"); close >= 0 {
-				onPageRef(string(r[i+2 : close]))
+				onPageRef(runeString(line, r, ascii, i+2, close))
 				i = close + 2
 			} else {
 				i++
 			}
 		case i+1 < n && r[i] == '(' && r[i+1] == '(':
 			if close := indexOf(r, i+2, "))"); close >= 0 {
-				onBlockRef(string(r[i+2 : close]))
+				onBlockRef(runeString(line, r, ascii, i+2, close))
 				i = close + 2
 			} else {
 				i++
@@ -80,6 +102,15 @@ func scanLine(line string, onPageRef func(string), onBlockRef func(string)) {
 			i++
 		}
 	}
+}
+
+// runeString is string(r[from:to]), r being s's runes: for an ASCII s,
+// where runes are bytes, the same text sliced from s without a copy.
+func runeString(s string, r []rune, ascii bool, from, to int) string {
+	if ascii {
+		return s[from:to]
+	}
+	return string(r[from:to])
 }
 
 func isPriorityLetter(r rune) bool {
@@ -112,18 +143,14 @@ func indexOf(r []rune, from int, sep string) int {
 // and property values, deduplicating page refs without regard to case
 // (keeping the first-seen casing) and block refs exactly.
 func collectRefs(content string, properties [][2]string) (pageRefs, blockRefs []string) {
-	seenPage := map[string]bool{}
-	seenBlock := map[string]bool{}
+	var pageSeen, blockSeen seenSet
 	addPage := func(name string) {
-		key := strings.ToLower(name)
-		if !seenPage[key] {
-			seenPage[key] = true
+		if pageSeen.add(strings.ToLower(name)) {
 			pageRefs = append(pageRefs, name)
 		}
 	}
 	addBlock := func(id string) {
-		if !seenBlock[id] {
-			seenBlock[id] = true
+		if blockSeen.add(id) {
 			blockRefs = append(blockRefs, id)
 		}
 	}
@@ -140,4 +167,37 @@ func collectRefs(content string, properties [][2]string) (pageRefs, blockRefs []
 		blockRefs = []string{}
 	}
 	return
+}
+
+// seenSet is a set of strings: the first few searched in order, in the
+// set itself (no allocation for most blocks), a map past those.
+type seenSet struct {
+	small [16]string
+	n     int
+	m     map[string]bool
+}
+
+// add reports whether key is new, and adds it.
+func (s *seenSet) add(key string) bool {
+	if s.m != nil {
+		if s.m[key] {
+			return false
+		}
+		s.m[key] = true
+		return true
+	}
+	if slices.Contains(s.small[:s.n], key) {
+		return false
+	}
+	if s.n < len(s.small) {
+		s.small[s.n] = key
+		s.n++
+		return true
+	}
+	s.m = make(map[string]bool, 2*len(s.small))
+	for _, k := range s.small {
+		s.m[k] = true
+	}
+	s.m[key] = true
+	return true
 }

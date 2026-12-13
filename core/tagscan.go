@@ -3,6 +3,7 @@ package core
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // ScanTags visits the tags in a block's text, in order: #tag and
@@ -23,7 +24,17 @@ func ScanTags(s string, visit func(string)) {
 // ScanTagsAt is ScanTags with where each tag is in s: the runes
 // [start, end) of its #tag or #[[name]].
 func ScanTagsAt(s string, visit func(name string, start, end int)) {
-	r := []rune(s)
+	if !strings.ContainsRune(s, '#') { // every tag starts with one
+		return
+	}
+	var buf [256]rune // most texts: no allocation for their runes
+	r := buf[:0]
+	ascii := true
+	for _, c := range s {
+		r = append(r, c)
+		ascii = ascii && c < utf8.RuneSelf
+	}
+	t := tagText{s, ascii}
 	i := 0
 	for _, m := range taskMarkers {
 		if strings.HasPrefix(s, m) && (len(s) == len(m) || s[len(m)] == ' ' || s[len(m)] == '\n') {
@@ -40,7 +51,7 @@ func ScanTagsAt(s string, visit func(name string, start, end int)) {
 		switch {
 		case fence.LineRunes(r[i:end], RuneLines(r, end+1)) || fence.In():
 		default:
-			scanTagRange(r, i, end, visit)
+			scanTagRange(t, r, i, end, visit)
 		}
 		i = end + 1
 	}
@@ -88,8 +99,18 @@ func EscapedTagEnd(r []rune, start, end int) int {
 	return last
 }
 
+// tagText is the text a tag scan reads, and whether it is ASCII: then its
+// runes are its bytes, and a name is sliced from it rather than copied.
+type tagText struct {
+	s     string
+	ascii bool
+}
+
+// name is string(r[from:to]), r being t's runes.
+func (t tagText) name(r []rune, from, to int) string { return runeString(t.s, r, t.ascii, from, to) }
+
 // scanTagRange is tokRange for tags only: r[from:to], one line.
-func scanTagRange(r []rune, from, to int, visit func(string, int, int)) {
+func scanTagRange(t tagText, r []rune, from, to int, visit func(string, int, int)) {
 	i := from
 	for i < to {
 		if r[i] == '\\' {
@@ -109,25 +130,25 @@ func scanTagRange(r []rune, from, to int, visit func(string, int, int)) {
 			}
 		case runesAt(r, i, to, "**"):
 			if j := runesFind(r, i+2, to, "**"); j > i+2 {
-				scanTagRange(r, i+2, j, visit)
+				scanTagRange(t, r, i+2, j, visit)
 				i = j + 2
 				continue
 			}
 		case runesAt(r, i, to, "~~"):
 			if j := runesFind(r, i+2, to, "~~"); j > i+2 {
-				scanTagRange(r, i+2, j, visit)
+				scanTagRange(t, r, i+2, j, visit)
 				i = j + 2
 				continue
 			}
 		case runesAt(r, i, to, "^^"):
 			if j := runesFind(r, i+2, to, "^^"); j > i+2 {
-				scanTagRange(r, i+2, j, visit)
+				scanTagRange(t, r, i+2, j, visit)
 				i = j + 2
 				continue
 			}
 		case runesAt(r, i, to, "=="):
 			if j := runesFind(r, i+2, to, "=="); j > i+2 {
-				scanTagRange(r, i+2, j, visit)
+				scanTagRange(t, r, i+2, j, visit)
 				i = j + 2
 				continue
 			}
@@ -138,7 +159,7 @@ func scanTagRange(r []rune, from, to int, visit func(string, int, int)) {
 			}
 		case runesAt(r, i, to, "#[["):
 			if j := runesFind(r, i+3, to, "]]"); j > i+3 {
-				if target := strings.TrimSpace(string(r[i+3 : j])); target != "" {
+				if target := strings.TrimSpace(t.name(r, i+3, j)); target != "" {
 					visit(target, i, j+2)
 				}
 				i = j + 2
@@ -155,14 +176,14 @@ func scanTagRange(r []rune, from, to int, visit func(string, int, int)) {
 				j++
 			}
 			if j > i+1 {
-				visit(string(r[i+1:j]), i, j)
+				visit(t.name(r, i+1, j), i, j)
 				i = j
 				continue
 			}
 		case (r[i] == '*' || r[i] == '_') && (i == 0 || !isWordRune(r[i-1])) && i+1 < to && !unicode.IsSpace(r[i+1]):
 			d := string(r[i])
 			if j := runesFind(r, i+1, to, d); j > i+1 && !unicode.IsSpace(r[j-1]) && (j+1 >= to || !isWordRune(r[j+1])) {
-				scanTagRange(r, i+1, j, visit)
+				scanTagRange(t, r, i+1, j, visit)
 				i = j + 1
 				continue
 			}

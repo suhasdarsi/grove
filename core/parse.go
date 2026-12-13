@@ -48,25 +48,39 @@ func (d *Document) Pre() *Block {
 
 var propertyLine = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9_-]*):: (.*)$`)
 
+// propertyMatch is propertyLine.FindStringSubmatch(s), without running the
+// expression on a line that cannot match: one without ":: ".
+func propertyMatch(s string) []string {
+	if !strings.Contains(s, ":: ") {
+		return nil
+	}
+	return propertyLine.FindStringSubmatch(s)
+}
+
 var markerLine = regexp.MustCompile(`^(TODO|DOING|DONE|LATER|NOW|WAITING|CANCELED)(?:\s+\[#([ABC])\])?(?:\s|$)`)
 
 var bom = []byte{0xEF, 0xBB, 0xBF}
 
-// splitLines splits raw into lines, keeping each line's ending.
+// splitLines splits raw into lines, keeping each line's ending. The lines
+// share one copy of raw: one allocation a file, not one a line.
 func splitLines(raw []byte) []rawLine {
-	var lines []rawLine
-	for len(raw) > 0 {
-		i := bytes.IndexByte(raw, '\n')
+	if len(raw) == 0 {
+		return nil
+	}
+	s := string(raw)
+	lines := make([]rawLine, 0, bytes.Count(raw, []byte{'\n'})+1)
+	for len(s) > 0 {
+		i := strings.IndexByte(s, '\n')
 		if i < 0 {
-			lines = append(lines, rawLine{text: string(raw)})
+			lines = append(lines, rawLine{text: s})
 			break
 		}
-		text, end := raw[:i], "\n"
+		text, end := s[:i], "\n"
 		if len(text) > 0 && text[len(text)-1] == '\r' {
 			text, end = text[:len(text)-1], "\r\n"
 		}
-		lines = append(lines, rawLine{text: string(text), end: end})
-		raw = raw[i+1:]
+		lines = append(lines, rawLine{text: text, end: end})
+		s = s[i+1:]
 	}
 	return lines
 }
@@ -201,6 +215,7 @@ func parse(raw []byte, code *[]bool) *Document {
 	}
 	var stack []open
 	var cur *Block      // the block whose lines are being read
+	var curLine rawLine // cur's bullet line
 	var owned []rawLine // lines after cur's bullet line
 	var fence Fence     // cur's lines leave one open
 	var preLines []rawLine
@@ -221,10 +236,10 @@ func parse(raw []byte, code *[]bool) *Document {
 
 	finish := func() {
 		if cur != nil {
-			cur.setOwned(owned)
+			cur.setOwned(curLine, owned)
 			cur.openFence = fence.openRun()
 		}
-		owned = nil
+		owned = owned[:0] // setOwned copies what it keeps
 		fence = Fence{}
 	}
 	for i, ln := range lines {
@@ -254,7 +269,7 @@ func parse(raw []byte, code *[]bool) *Document {
 		finish()
 		b := newBlock()
 		b.indent = indent
-		b.head = []rawLine{ln}
+		curLine = ln // its head, once its lines are read (finish)
 		b.Content = content
 		w := width(indent)
 		for len(stack) > 0 && stack[len(stack)-1].w >= w {
@@ -288,11 +303,11 @@ func parse(raw []byte, code *[]bool) *Document {
 	return doc
 }
 
-// setOwned splits the lines after a block's bullet into its head (the
-// continuation and property lines under it, up to the last such line that
-// is not blank) and its tail (the rest, kept but not part of the block),
-// and reads the head's content and properties.
-func (b *Block) setOwned(owned []rawLine) {
+// setOwned splits the lines after a block's bullet line, first, into its
+// head (first, then the continuation and property lines under it, up to
+// the last such line that is not blank) and its tail (the rest, kept but
+// not part of the block), and reads the head's content and properties.
+func (b *Block) setOwned(first rawLine, owned []rawLine) {
 	k := -1
 	for i, ln := range owned {
 		if !continues(ln.text, b.indent) {
@@ -302,9 +317,14 @@ func (b *Block) setOwned(owned []rawLine) {
 			k = i
 		}
 	}
-	b.head = append(b.head, owned[:k+1]...)
+	b.head = make([]rawLine, 1+k+1)
+	b.head[0] = first
+	copy(b.head[1:], owned[:k+1])
 	b.tail = append([]rawLine(nil), owned[k+1:]...)
 	head := owned[:k+1]
+	if len(head) == 0 {
+		return // the bullet's line alone: Content is its text as it stands
+	}
 	var fence Fence
 	fence.first(b.Content, width(b.indent)+2, rawTexts(head, 0))
 	var content strings.Builder // one string, not one per line: linear in a long block
@@ -316,7 +336,7 @@ func (b *Block) setOwned(owned []rawLine) {
 			content.WriteString(rest)
 			continue
 		}
-		if m := propertyLine.FindStringSubmatch(rest); m != nil {
+		if m := propertyMatch(rest); m != nil {
 			b.Properties = append(b.Properties, [2]string{m[1], m[2]})
 			continue
 		}
@@ -332,7 +352,7 @@ func (b *Block) setOwned(owned []rawLine) {
 func (b *Block) readPre() {
 	i := 0
 	for i < len(b.head) {
-		m := propertyLine.FindStringSubmatch(b.head[i].text)
+		m := propertyMatch(b.head[i].text)
 		if m == nil {
 			break
 		}
@@ -415,6 +435,9 @@ func applyMarker(b *Block) {
 	first := b.Content
 	if idx := strings.IndexByte(first, '\n'); idx >= 0 {
 		first = first[:idx]
+	}
+	if first == "" || !strings.ContainsRune("TDLNWC", rune(first[0])) { // no marker starts otherwise
+		return
 	}
 	m := markerLine.FindStringSubmatch(first)
 	if m == nil {
