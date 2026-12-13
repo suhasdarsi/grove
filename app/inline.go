@@ -47,6 +47,14 @@ type tok struct {
 
 var markers = []string{"TODO", "DOING", "DONE", "LATER", "NOW", "WAITING", "CANCELED"}
 
+// markerFirst is whether a marker starts with a byte.
+var markerFirst = func() (first [256]bool) {
+	for _, m := range markers {
+		first[m[0]] = true
+	}
+	return first
+}()
+
 // tokenize splits a block's Markdown into the runs DESIGN.md section 3
 // styles. Lines of a ``` or ~~~ fence are code; elsewhere each line is read on
 // its own, inline code first, so a link in code is no link (as core reads
@@ -223,6 +231,9 @@ func isTagChar(r rune) bool {
 
 // marker returns the block's task marker, "" for none.
 func marker(s string) string {
+	if s == "" || !markerFirst[s[0]] { // most blocks: no marker starts so
+		return ""
+	}
 	for _, m := range markers {
 		if strings.HasPrefix(s, m) && (len(s) == len(m) || s[len(m)] == ' ' || s[len(m)] == '\n') {
 			return m
