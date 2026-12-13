@@ -61,28 +61,52 @@ var markerLine = regexp.MustCompile(`^(TODO|DOING|DONE|LATER|NOW|WAITING|CANCELE
 
 var bom = []byte{0xEF, 0xBB, 0xBF}
 
-// splitLines splits raw into lines, keeping each line's ending. The lines
-// share one copy of raw: one allocation a file, not one a line.
-func splitLines(raw []byte) []rawLine {
+// splitLines splits raw into lines, keeping each line's ending: slices of
+// one copy of raw, which parse reads but never keeps (ownLines), and
+// where each line starts in it.
+func splitLines(raw []byte) (s string, lines []rawLine, starts []int) {
 	if len(raw) == 0 {
-		return nil
+		return "", nil, nil
 	}
-	s := string(raw)
-	lines := make([]rawLine, 0, bytes.Count(raw, []byte{'\n'})+1)
-	for len(s) > 0 {
-		i := strings.IndexByte(s, '\n')
+	s = string(raw)
+	n := bytes.Count(raw, []byte{'\n'}) + 1
+	lines, starts = make([]rawLine, 0, n), make([]int, 0, n)
+	for off := 0; off < len(s); {
+		rest := s[off:]
+		starts = append(starts, off)
+		i := strings.IndexByte(rest, '\n')
 		if i < 0 {
-			lines = append(lines, rawLine{text: s})
+			lines = append(lines, rawLine{text: rest})
 			break
 		}
-		text, end := s[:i], "\n"
+		text, end := rest[:i], "\n"
 		if len(text) > 0 && text[len(text)-1] == '\r' {
 			text, end = text[:len(text)-1], "\r\n"
 		}
 		lines = append(lines, rawLine{text: text, end: end})
-		s = s[i+1:]
+		off += i + 1
 	}
-	return lines
+	return s, lines, starts
+}
+
+// ownLines gives lines[from:to] (one block's lines, which are together
+// in the file) a string of their own: one allocation a block, and
+// nothing a document keeps, nor anything read from it (content,
+// properties, references), holds more of the file than its own block.
+func ownLines(s string, lines []rawLine, starts []int, from, to int) []rawLine {
+	end := len(s)
+	if to < len(starts) {
+		end = starts[to]
+	}
+	base := starts[from]
+	buf := strings.Clone(s[base:end])
+	out := make([]rawLine, to-from)
+	for i := range out {
+		ln := lines[from+i]
+		at := starts[from+i] - base
+		out[i] = rawLine{text: buf[at : at+len(ln.text)], end: ln.end}
+	}
+	return out
 }
 
 // bullet reports whether a line starts a block: optional indentation, then
@@ -203,7 +227,7 @@ func parse(raw []byte, code *[]bool) *Document {
 		doc.BOM = true
 		raw = raw[len(bom):]
 	}
-	lines := splitLines(raw)
+	src, lines, starts := splitLines(raw)
 	if n := len(lines); n > 0 {
 		doc.finalNewline = lines[n-1].end != ""
 	}
@@ -214,11 +238,10 @@ func parse(raw []byte, code *[]bool) *Document {
 		w int
 	}
 	var stack []open
-	var cur *Block      // the block whose lines are being read
-	var curLine rawLine // cur's bullet line
-	var owned []rawLine // lines after cur's bullet line
-	var fence Fence     // cur's lines leave one open
-	var preLines []rawLine
+	var cur *Block  // the block whose lines are being read
+	var curAt int   // the index of cur's bullet line
+	var fence Fence // cur's lines leave one open
+	preN := 0       // the lines before the first block
 	// A fence in the text before the first bullet: its lines, bullets too,
 	// are that text. It opens and closes unindented, where no block's
 	// line is (a block's own lines are indented under its bullet), and
@@ -234,12 +257,11 @@ func parse(raw []byte, code *[]bool) *Document {
 		}
 	}
 
-	finish := func() {
+	finish := func(end int) { // cur's lines end before lines[end]
 		if cur != nil {
-			cur.setOwned(curLine, owned)
+			cur.setOwned(ownLines(src, lines, starts, curAt, end))
 			cur.openFence = fence.openRun()
 		}
-		owned = owned[:0] // setOwned copies what it keeps
 		fence = Fence{}
 	}
 	for i, ln := range lines {
@@ -251,7 +273,7 @@ func parse(raw []byte, code *[]bool) *Document {
 			} else if w, _, _ := opens(ln.text); w == 0 {
 				mark(i, preFence.first(ln.text, 0, rawTexts(lines, i+1)))
 			}
-			preLines = append(preLines, ln)
+			preN++
 			continue
 		}
 		if isBullet && cur != nil && fence.In() && width(indent) > width(cur.indent) {
@@ -263,13 +285,12 @@ func parse(raw []byte, code *[]bool) *Document {
 				mark(i, fence.Line(ln.text, continuing(lines, i+1, cur.indent)))
 			}
 			mark(i, in)
-			owned = append(owned, ln)
 			continue
 		}
-		finish()
+		finish(i)
 		b := newBlock()
-		b.indent = indent
-		curLine = ln // its head, once its lines are read (finish)
+		b.indent = indent // as read here; setOwned reads it again from the block's own lines
+		curAt = i
 		b.Content = content
 		w := width(indent)
 		for len(stack) > 0 && stack[len(stack)-1].w >= w {
@@ -287,12 +308,12 @@ func parse(raw []byte, code *[]bool) *Document {
 		// A fence opening on the bullet's line, closed in the block's text.
 		mark(i, fence.first(content, width(indent)+2, continuing(lines, i+1, indent)))
 	}
-	finish()
+	finish(len(lines))
 
-	if len(preLines) > 0 {
+	if preN > 0 {
 		pre := newBlock()
 		pre.Pre = true
-		pre.head = preLines
+		pre.head = ownLines(src, lines, starts, 0, preN)
 		pre.readPre()
 		doc.Blocks = append([]*Block{pre}, doc.Blocks...)
 	}
@@ -303,11 +324,14 @@ func parse(raw []byte, code *[]bool) *Document {
 	return doc
 }
 
-// setOwned splits the lines after a block's bullet line, first, into its
-// head (first, then the continuation and property lines under it, up to
-// the last such line that is not blank) and its tail (the rest, kept but
-// not part of the block), and reads the head's content and properties.
-func (b *Block) setOwned(first rawLine, owned []rawLine) {
+// setOwned splits a block's lines, own (its bullet line, then the lines
+// after it), into its head (the bullet line and the continuation and
+// property lines under it, up to the last such line that is not blank)
+// and its tail (the rest, kept but not part of the block), and reads the
+// head's content and properties.
+func (b *Block) setOwned(own []rawLine) {
+	first, owned := own[0], own[1:]
+	b.indent, b.Content, _ = bullet(first.text) // slices of the block's own lines
 	k := -1
 	for i, ln := range owned {
 		if !continues(ln.text, b.indent) {
@@ -317,10 +341,11 @@ func (b *Block) setOwned(first rawLine, owned []rawLine) {
 			k = i
 		}
 	}
-	b.head = make([]rawLine, 1+k+1)
-	b.head[0] = first
-	copy(b.head[1:], owned[:k+1])
-	b.tail = append([]rawLine(nil), owned[k+1:]...)
+	h := 1 + k + 1
+	b.head = own[:h:h] // an append to the head does not run into the tail
+	if h < len(own) {
+		b.tail = own[h:]
+	}
 	head := owned[:k+1]
 	if len(head) == 0 {
 		return // the bullet's line alone: Content is its text as it stands
