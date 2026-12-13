@@ -276,13 +276,14 @@ func (a *app) dayTitle(c *ui.Context, key string, p *pageState) ui.Element {
 // previous and next day beside it and Today.
 func (a *app) dayTitleRow(c *ui.Context, p *pageState) {
 	if a.journal && a.knowledge.wide && a.sheet == &a.note {
-		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			t := tsTitle.on(ui.Text(c, "Today")).Font(serifFaces).FontSize(tsTitle.size * 1.5).FontWeight(wt(500)).Cursor(ui.CursorPointer)
+		ui.Row(c).Grow(1).Gap(10).AlignItems(ui.Center).Children(func() {
+			t := todayHeading().on(ui.Text(c, "Today")).Font(serifFaces).Cursor(ui.CursorPointer)
 			a.titleAt = t.Bounds()
 			if t.Clicked() {
 				a.openCalendar(t.Bounds())
 			}
-			a.dayTitle(c, "journal date", p).SingleLine().Shrink(1).TextColor(a.th.text2)
+			tsBody.w(400).on(ui.Text(c.Key("journal date"), p.shownName())).Font(uiFace).SingleLine().Shrink(1).TextColor(a.th.text2).Padding(max(0, tsTitle.line-tsBody.line), 0, 0, 2)
+			ui.Box(c).Grow(1)
 			if a.iconButton(c, "prev day", "chevron-left", "Previous day", true).Clicked() {
 				a.stepDay(-1)
 			}

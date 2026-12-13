@@ -331,12 +331,12 @@ func (a *app) journalPrompt(c *ui.Context) {
 		return
 	}
 	blank := last.Content == "" && len(last.Children) == 0
-	b := ui.Row(c).AlignItems(ui.Center).Gap(10).Padding(14, a.gut, 4, a.gut).Label("Keep writing").Role(ui.RoleButton).Cursor(ui.CursorPointer)
+	b := ui.Row(c).AlignItems(ui.Center).Gap(11).Padding(16, a.gut, 4, a.gut+3).Label("Keep writing").Role(ui.RoleButton).Cursor(ui.CursorPointer)
 	b.Children(func() {
 		ui.Box(c).Size(6, 6).Radius(3).Background(a.th.tag)
 		tsBody.on(ui.Text(c, "Keep writing…")).TextColor(a.th.text2)
 	})
-	tsCaption.on(ui.Text(c, "Enter   New bullet       Tab   Indent       Shift Tab   Outdent")).SingleLine().TextColor(a.th.text2).Padding(4, a.gut, 12, a.gut+16)
+	b.Tooltip("Enter for a new bullet · Tab to indent · Shift Tab to outdent")
 	if b.Clicked() {
 		a.finishPageEditors()
 		a.cur = p
@@ -461,15 +461,23 @@ func plainRuns(runs []run) string {
 // dayHeading is the journal's day: today's title with the previous and
 // next day, Today and the calendar beside it, as on a day's own page.
 func (a *app) dayHeading(c *ui.Context, p *pageState) {
-	ui.Row(c).Padding(24, a.gut, 8, a.gut).Children(func() {
+	ui.Row(c).Padding(24, a.gut, pick(a.knowledge.wide, float32(14), 8), a.gut).Children(func() {
 		a.dayTitleRow(c, p)
 	})
 }
 
 // emptyRow invites writing on a page with no blocks; clicking it adds one.
 func (a *app) emptyRow(c *ui.Context, p *pageState) {
-	t := tsBody.on(ui.Text(c, "Click to start writing")).TextColor(a.th.text2).
-		Padding(0, a.gut, 0, a.gut+bulletW+bulletGap)
+	var t ui.Element
+	if a.journal && a.knowledge.wide && a.sheet == &a.note {
+		t = ui.Row(c).AlignItems(ui.Center).Gap(11).Padding(14, a.gut, 8, a.gut+3).Role(ui.RoleButton).Label("Click to start writing").Cursor(ui.CursorText)
+		t.Children(func() {
+			ui.Box(c).Size(6, 6).Radius(3).Background(a.th.tag)
+			tsBody.on(ui.Text(c, "Click to start writing")).TextColor(a.th.text2)
+		})
+	} else {
+		t = tsBody.on(ui.Text(c, "Click to start writing")).TextColor(a.th.text2).Padding(0, a.gut, 0, a.gut+bulletW+bulletGap)
+	}
 	if t.Clicked() {
 		a.cur = p
 		a.change(func() error {
@@ -512,7 +520,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 	field, isField := a.outlineSupertagField(r)
 	top, bottom := float32(0), float32(rowGap)
 	if a.journal && a.knowledge.wide && r.depth == 0 {
-		top = 10
+		top = 14
 	}
 	if r.heading() { // the row above ends in its gap
 		top, bottom = headAbove-rowGap, headBelow
@@ -647,7 +655,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 			ui.Row(c.Key("row metadata")).Gap(8).MinHeight(lh).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(trailing)
 		} else if a.journal && r.depth == 0 && a.knowledge.wide && !r.ref && !r.projected {
 			if stamp := a.knowledge.stamps[b]; stamp != "" {
-				tsCaption.on(ui.Text(c, stamp)).TextColor(th.text2).Padding(3, 0, 0, 8)
+				tsCaption.w(400).on(ui.Text(c, stamp)).TextColor(th.text2).Padding(3, 0, 0, 8)
 			}
 		}
 	})

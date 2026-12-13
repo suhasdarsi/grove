@@ -346,3 +346,11 @@ var workspaceLight = func() *theme {
 	t.guide = ui.Hex("#DFE4DD").Alpha(0.4)
 	return &t
 }()
+
+// The journal masthead sits above the outline and scales with the chosen theme.
+func todayHeading() textStyle {
+	s := tsTitle.w(500)
+	s.size *= 1.65
+	s.line = s.size * 1.18
+	return s
+}

@@ -47,6 +47,12 @@ func (a *app) references(t *pageState, skip map[*pageState]bool, add func(sectio
 		return refersTo(b.PageRefs, name)
 	})
 	if n > 0 || len(groups) > 0 {
+		if _, set := a.linkedClosed[t]; !set && a.journal && a.knowledge.wide && len(a.knowledge.Sources[t.rel].Facts) > 0 {
+			if a.linkedClosed == nil {
+				a.linkedClosed = make(map[*pageState]bool)
+			}
+			a.linkedClosed[t] = true
+		}
 		a.items = append(a.items, item{kind: itemRefs, p: t, row: n})
 		if !a.linkedClosed[t] {
 			for _, g := range groups {

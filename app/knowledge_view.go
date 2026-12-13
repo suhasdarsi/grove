@@ -187,6 +187,18 @@ func (a *app) knowledgeSource(c *ui.Context, rel, quote string) {
 	tsCaption.on(ui.Text(c, "Source unavailable · "+rel)).TextColor(a.th.text2)
 }
 
+// Hash the saved outline once per reindex, never on each animation frame.
+func (k *organizer) currentSource(p *pageState, src extraction) bool {
+	if src.Hash == "" || p.dirty || p.changed {
+		return false
+	}
+	if k.checkedPage != p || k.checkedIndex != p.indexed {
+		k.checkedPage, k.checkedIndex = p, p.indexed
+		k.checkedHash = sourceHash(core.Serialize(p.doc))
+	}
+	return k.checkedHash == src.Hash
+}
+
 func (a *app) knowledgePanel(c *ui.Context, width float32) {
 	k, th := &a.knowledge, a.th
 	heading := "From this note"
@@ -205,7 +217,7 @@ func (a *app) knowledgePanel(c *ui.Context, width float32) {
 				c.Invalidate()
 			}
 		})
-		ui.Scroll(c.Key(heading)).Grow(1).Clip().Gap(5).Children(func() {
+		ui.Scroll(c.Key(heading)).Grow(1).Clip().Gap(9).Children(func() {
 			if k.problem != "" {
 				tsUI.on(ui.Text(c, k.problem)).TextColor(th.canceledText).Selectable()
 			}
@@ -224,11 +236,15 @@ func (a *app) knowledgePanel(c *ui.Context, width float32) {
 					k.stop()
 				}
 			} else {
-				if !k.Automatic {
-					tsUI.on(ui.Text(c, "Claude Code receives this note and known names. Creates tagged notes. Usage may be billed.")).TextColor(th.text2)
+				organized := a.journal && k.currentSource(p, src)
+				if !organized && !k.Automatic {
+					tsCaption.w(400).on(ui.Text(c, "Claude Code receives this note and known names to create tagged notes. Usage may be billed.")).TextColor(th.text2)
 				}
-				ui.Row(c).Gap(6).Children(func() {
-					if a.button(c, "organize", "Organize now", true).Clicked() {
+				ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(8, 0).Children(func() {
+					if organized {
+						iconEl(c, "check", th.tag)
+						tsUI.on(ui.Text(c, "Organized")).TextColor(th.tag).Grow(1)
+					} else if a.button(c, "organize", "Organize now", true).Clicked() {
 						a.finishPageEditors()
 						a.organize(p)
 						c.Invalidate()

@@ -51,10 +51,13 @@ type analysisResult struct {
 	err  error
 }
 type organizer struct {
-	prepared bool
-	rail     []sideItem
-	railKey  [3]int
-	index    *knowledgeIndex
+	checkedPage  *pageState
+	checkedIndex int
+	checkedHash  string
+	prepared     bool
+	rail         []sideItem
+	railKey      [3]int
+	index        *knowledgeIndex
 	library
 	path, problem, section, object   string
 	hidden, expanded, readOnly, wide bool

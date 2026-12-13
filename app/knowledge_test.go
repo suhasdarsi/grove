@@ -52,6 +52,15 @@ func TestKnowledgeWorkflow(t *testing.T) {
 	h.click("Organize now")
 	waitKnowledge(h)
 	h.shown("Connections", "Needs review", "Send demo")
+	h.shown("Organized", "4 linked references")
+	if !a.linkedClosed[a.shown] {
+		t.Fatal("duplicate connections expanded on Today")
+	}
+	h.click("4 linked references")
+	h.tt.Frame()
+	if a.linkedClosed[a.shown] {
+		t.Fatal("could not expand references on Today")
+	}
 	if k.reviewCount() != 1 || a.g.find("Rahul") != nil {
 		t.Fatalf("review count %v", k.reviewCount())
 	}
