@@ -160,6 +160,9 @@ func TestKnowledgeTemplates(t *testing.T) {
 		if err != nil || templateBlock(p) == nil {
 			t.Fatalf("%s: %v", name, err)
 		}
+		if h.a.tagColorName(p.name) != collectionColors[name] || h.a.tagIconName(p.name) != collectionIcons[name] {
+			t.Fatalf("missing default icon or color for %s", name)
+		}
 		if got := h.a.tagDefs(p.name); len(got) < 2 {
 			t.Fatalf("missing fields for %s", p.name)
 		}

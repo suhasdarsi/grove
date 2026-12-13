@@ -59,6 +59,9 @@ func (a *app) prepareTag(kind string) (*pageState, error) {
 	if _, err = core.SetTagIcon(tmp.doc, collectionIcons[kind]); err != nil {
 		return nil, err
 	}
+	if _, err = core.SetTagColor(tmp.doc, collectionColors[kind]); err != nil {
+		return nil, err
+	}
 	// As with a new page, only the first edit or actual use creates a file.
 	p.doc = tmp.doc
 	a.g.reindex(p)

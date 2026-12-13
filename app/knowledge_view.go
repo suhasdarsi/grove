@@ -10,6 +10,7 @@ import (
 )
 
 var collectionIcons = map[string]string{"People": "users", "Companies": "building", "Projects": "briefcase", "Topics": "layers", "References": "bookmarks", "Ideas": "bulb", "Tasks": "checklist", "Review": "inbox", "Activity": "history", "Ask Grove": "chat"}
+var collectionColors = map[string]string{"People": "blue", "Companies": "red", "Projects": "orange", "Topics": "purple", "References": "teal", "Tasks": "green", "Ideas": "yellow"}
 var singularKind = map[string]string{"People": "Person", "Companies": "Company", "Projects": "Project", "Topics": "Topic", "References": "Reference", "Tasks": "Task", "Ideas": "Idea"}
 
 func (a *app) groupTag(f observation) string {
@@ -53,13 +54,17 @@ func (a *app) knowledgeNav(c *ui.Context, name string) {
 		b.Background(th.hover)
 	}
 	b.Children(func() {
-		if name == "Search" {
-			iconEl(c, "search", th.text2)
-		} else if tag != "" && (a.tagIconName(tag) != "" || a.g.tagBlocks[strings.ToLower(tag)] > 0) {
-			a.tagTile(tag, th.text2).element(c, 21)
-		} else {
-			ui.Icon(c, reiconSVG(collectionIcons[name])).Size(17, 17).TextColor(th.text2)
+		glyph := collectionIcons[name]
+		if tag != "" {
+			if custom := a.tagIconName(tag); custom != "" {
+				glyph = custom
+			}
 		}
+		svg := reiconSVG(glyph)
+		if name == "Search" {
+			svg = icon("search")
+		}
+		ui.Icon(c, svg).Size(17, 17).Shrink(0).TextColor(pick(selected, th.text, th.text2))
 		listText().on(ui.Text(c, name)).TextColor(th.sideText).Grow(1)
 		if n := a.g.tagBlocks[strings.ToLower(tag)]; tag != "" && n > 0 {
 			count := fmt.Sprint(n)
@@ -106,7 +111,19 @@ func (a *app) knowledgeRow(c *ui.Context, key any, f observation, label, detail 
 	}
 	b.Children(func() {
 		if tag := a.groupTag(f); tag != "" {
-			a.tagTile(tag, th.text2).element(c, 26)
+			tile := a.tagTile(tag, th.text2)
+			if glyph := a.tagIconName(tag); glyph != "" && glyph == collectionIcons[f.Kind] {
+				switch f.Kind {
+				case "People":
+					tile.svg = reiconSVG("user")
+				case "References":
+					tile.svg = reiconSVG("globe")
+				}
+			}
+			if !th.dark {
+				tile.fill = tile.ink.Alpha(.085)
+			}
+			tile.element(c, 26)
 		} else {
 			col := th.tagHues[max(0, slices.Index(collections, f.Kind))%len(th.tagHues)]
 			glyph := collectionIcons[f.Kind]

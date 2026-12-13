@@ -278,7 +278,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 	th := a.th
 	name := it.label
 	current := a.sideCurrent(it) && marked
-	r := a.navigationRow(c).Height(a.controlHeight(max(34, listText().line+10))).Gap(10).
+	r := a.navigationRow(c).Height(a.controlHeight(max(34, listText().line+10))).Gap(11).
 		Cursor(ui.CursorPointer).Focusable().Role(ui.RoleListItem) // reached by Tab, opened by Enter or Space; its texts stay readable
 	t, w := th.sideText, tsUI.weight
 
@@ -316,11 +316,7 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		if tile.svg == nil {
 			tile = a.tile(icon("file-text"), ink)
 		}
-		if it.kind == sideJournal || it.kind == sideSettings || it.kind == sideAllPages || it.kind == sideUntagged {
-			ui.Icon(c, tile.svg).Size(17, 17).TextColor(ink)
-		} else {
-			tile.element(c, 21)
-		}
+		ui.Icon(c, tile.svg).Size(17, 17).Shrink(0).TextColor(ink)
 		listText().w(w).on(ui.Text(c, name)).TextColor(t).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 		switch it.kind {
 		case sideTag:
