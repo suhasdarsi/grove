@@ -4,6 +4,14 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.26.0] - 2026-12-13
+
+### Added
+
+- Ask Claude from the page header or Settings → Agent. Grove talks directly to the installed Claude Code CLI. Sign in with `claude auth login` in Terminal.
+- Attach a page, stream replies, choose a model and effort, and continue a conversation beside your notes. The chat has no file or shell tools. Check the displayed account before sending. An API key can incur metered charges.
+- Assign a configured object type to an existing linked note from its page header.
+
 ## [0.25.1] - 2026-12-12
 
 ### Changed
