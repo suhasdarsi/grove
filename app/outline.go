@@ -178,6 +178,7 @@ func (a *app) use(s *sheet) func() {
 }
 
 type app struct {
+	chat  claudeChat
 	daily *dailyState
 	dir   string
 	g     *graph
@@ -658,6 +659,7 @@ func (a *app) forget() {
 
 // shutdown writes what is not saved yet and waits for it.
 func (a *app) shutdown() error {
+	a.chat.stop()
 	a.finishSupertagEdit(true)
 	if a.editing != nil {
 		a.syncText(a.text)

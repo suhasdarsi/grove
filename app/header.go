@@ -84,6 +84,9 @@ func (a *app) headerRow(c *ui.Context) {
 				a.openCalendar(cal.Bounds())
 			}
 		}
+		if !onIOS && !a.phone && !a.chat.open && a.button(c, "askClaude", "Ask Claude", false).Clicked() {
+			a.openClaude()
+		}
 		if a.iconButton(c, "search", "search", "Search", true).Clicked() {
 			a.openPalette()
 		}

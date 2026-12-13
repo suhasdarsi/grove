@@ -108,6 +108,16 @@ func (a *app) agentPage(c *ui.Context) {
 			tsCaption.on(ui.Text(c.Key(key), label)).TextColor(th.text2)
 		}
 	}
+	if !onIOS {
+		a.card(c, "Claude", func(row settingRow) {
+			row("chat", "Claude Code", "Chat using the official Agent SDK. Requires Node.js, npm and Claude Code. Usage may be billed separately.", func() {
+				if a.button(c, "askClaude", "Ask Claude", false).Clicked() {
+					a.closeSettings()
+					a.openClaude()
+				}
+			})
+		})
+	}
 	a.card(c, "Command", func(row settingRow) {
 		want := ""
 		if exeErr == nil {

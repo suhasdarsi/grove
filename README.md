@@ -420,6 +420,24 @@ in both directions with a disposable library before using personal notes.
 
 Every key can be changed in **Settings › Shortcuts** (`⌘/`).
 
+## Chat in the desktop app
+
+Choose **Ask Claude** in the page header or **Settings → Agent**. Install
+Node.js with npm and the official Claude Code CLI first. **Install SDK**
+downloads the pinned Anthropic Agent SDK and its dependencies into Grove's
+application support folder. Grove runs the installed Claude Code executable
+and leaves authentication to it. For API billing, make `ANTHROPIC_API_KEY`
+available to the Grove process. A Finder launch may not inherit your shell
+environment. Check [Anthropic's SDK guidance](https://code.claude.com/docs/en/agent-sdk/overview)
+before use. Subscription coverage is not guaranteed.
+
+Enter sends a question and Shift-Enter adds a line. **Attach page** includes
+the entire current page with the next message. That content stays in the
+conversation for follow-ups. The chat has no file or shell tools. Use **Copy**
+to bring a reply into your notes. **Close** stops an active response and
+keeps the chat in memory. **New chat** starts a separate conversation.
+Claude Code may retain local session records after you clear the panel.
+
 ## Command line and agents
 
 `grove` is a small tool over the same engine, printing JSON. **Settings ›

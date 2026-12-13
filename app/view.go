@@ -86,6 +86,7 @@ func (a *app) view(c *ui.Context) {
 	a.saveDue(c, now)
 	a.updateTick(c, now)
 	a.publishTick(c)
+	a.chat.tick(c)
 	if !now.Before(a.nextPoll) {
 		a.poll(now)
 		a.nextPoll = now.Add(pollEvery)
@@ -106,7 +107,18 @@ func (a *app) view(c *ui.Context) {
 			a.settingsPage(c)
 			return
 		}
+		chatOpen := a.chat.open
+		if chatOpen {
+			if ww < 740 || len(a.pane) > 0 && !a.focusMode {
+				a.claudeView(c, ww)
+				return
+			}
+			ww -= 360
+		}
 		a.fitSheets(ww)
+		if chatOpen && ww < sidebarW+340 {
+			a.compactSplit = true
+		}
 		if !a.sideHidden && !a.compactSplit {
 			a.sidebar(c)
 		}
@@ -187,6 +199,9 @@ func (a *app) view(c *ui.Context) {
 				a.editBar(c)
 			}
 		})
+		if chatOpen {
+			a.claudeView(c, 360)
+		}
 		if !a.focusMode {
 			a.paneView(c)
 			a.drawerView(c)
