@@ -1011,7 +1011,7 @@ func (a *app) tagFilterControl(c *ui.Context, tag string, sans bool) bool {
 	return submit
 }
 
-// filterResults keeps the results whose title or preview holds the
+// filterResults keeps the results whose title, preview or property holds the
 // filter's words, in their order; all of them while it is empty. Kept
 // until the next edit or another filter.
 func (a *app) filterResults(tag string, rows []taggedBlock) []taggedBlock {
@@ -1023,9 +1023,28 @@ func (a *app) filterResults(tag string, rows []taggedBlock) []taggedBlock {
 	if a.filteredAt == key {
 		return a.filtered
 	}
+	fields := a.viewFields(tag)
+	matches := func(s string) bool { return strings.Contains(strings.ToLower(s), q) }
 	var out []taggedBlock
 	for _, e := range rows {
-		if strings.Contains(strings.ToLower(a.cardTitle(tag, e)), q) || strings.Contains(strings.ToLower(a.cardPreview(tag, e)), q) {
+		if matches(a.cardTitle(tag, e)) || matches(a.cardPreview(tag, e)) || slices.ContainsFunc(fields, func(f core.Field) bool {
+			value := a.viewValue(tag, e.b, f)
+			if matches(value) {
+				return true
+			}
+			if f.TypeOf() == core.TypeDate {
+				_, shown := a.displayField(f, value)
+				return matches(shown)
+			}
+			if f.Type == core.TypeRelation && !f.Inverse {
+				for _, n := range a.related(e.b, f) {
+					if n.p != nil && matches(a.nodeTitle(n, f.Target)) {
+						return true
+					}
+				}
+			}
+			return false
+		}) {
 			out = append(out, e)
 		}
 	}

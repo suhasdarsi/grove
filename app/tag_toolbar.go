@@ -61,7 +61,11 @@ func (a *app) tagNewButton(c *ui.Context, p *pageState) {
 	})
 	if b.Clicked() || b.Shortcut(0, ui.KeyEnter) || b.Shortcut(0, ui.KeySpace) {
 		if a.pickerType(p.name) {
-			a.startSupertagEdit(c, supertagCell{p: p, newNote: true}, "")
+			if e := a.supertagEdit; e != nil && e.newNote && e.p == p {
+				e.ref.Focus()
+			} else {
+				a.startSupertagEdit(c, supertagCell{p: p, newNote: true}, "")
+			}
 		} else {
 			a.finishSupertagEdit(true)
 			a.createTaggedBlock(p)
@@ -87,16 +91,26 @@ func (a *app) tagNewInput(c *ui.Context, p *pageState) {
 			c.Invalidate()
 		}
 	})
+	if e.titleError != "" {
+		tsCaption.on(ui.Text(c, e.titleError)).TextColor(a.th.canceledText).Padding(4, 8)
+	}
 }
 
 func (a *app) commitTagNote(e *supertagEdit) {
 	name := strings.TrimSpace(e.text)
-	if name == "" || e.done != 2 {
+	if e.done != 2 {
 		return
 	}
-	if err := a.createTypedLinkPage(name, e.p); err != nil {
-		a.notice = err.Error()
+	if name == "" {
+		e.titleError = "Enter a title"
+	} else if err := a.createTypedLinkPage(name, e.p); err != nil {
+		e.titleError = err.Error()
+	} else {
+		a.navigate(place{p: a.g.find(name)})
 		return
 	}
-	a.navigate(place{p: a.g.find(name)})
+	e.done = 0
+	e.seen = true
+	a.supertagEdit = e
+	e.ref.Focus()
 }

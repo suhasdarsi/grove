@@ -202,3 +202,31 @@ func TestTodayBulletSpacing(t *testing.T) {
 		next = r.Y + r.H + rowGap
 	}
 }
+
+func TestCaptureAndFindBeforeLeavingToday(t *testing.T) {
+	h := openJournal(t, map[string]string{})
+	h.tt.SetSize(1400, 860)
+	h.tt.Frame()
+	h.tt.Frame()
+	h.click("Keep writing…")
+	h.tt.Type("Call the printer")
+	h.key(0, ui.KeyEnter)
+	h.key(0, ui.KeyTab)
+	h.tt.Type("Use recycled paper")
+	h.key(ui.Cmd, ui.KeyK)
+	h.tt.Frame()
+	h.tt.Type("recycled")
+	h.tt.Frame()
+	h.tt.Frame()
+	pl := h.a.pal
+	if pl == nil || pl.chosen < 0 || pl.items[pl.chosen].kind != palBlock {
+		t.Fatal("search missed unsaved thought")
+	}
+	target := pl.items[pl.chosen].b
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.tt.Frame()
+	if h.a.zoom != target || target.Content != "Use recycled paper" || h.a.g.find("recycled") != nil {
+		t.Fatal("did not open the exact bullet")
+	}
+}

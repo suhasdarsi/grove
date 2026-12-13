@@ -41,6 +41,7 @@ func (cell supertagCell) textStyle() textStyle {
 }
 
 type supertagEdit struct {
+	titleError string
 	supertagCell
 	text, before string
 	ref          ui.Ref
@@ -225,6 +226,9 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 			}
 			return true
 		})
+	if edit.newNote && input.Changed() {
+		edit.titleError = ""
+	}
 	if edit.choices != nil {
 		if input.Changed() {
 			edit.hi, edit.moved, edit.reveal = -1, false, true

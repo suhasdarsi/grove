@@ -270,3 +270,49 @@ func TestTagPageCreateAndCancel(t *testing.T) {
 	h.tt.Frame()
 	h.showing("Another sample")
 }
+
+func TestCorrectNewTitle(t *testing.T) {
+	h := previewHarness(t, 1300)
+	h.click("New")
+	h.tt.Frame()
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.shown("Enter a title")
+	h.tt.Type("Launch notes")
+	h.tt.Frame()
+	h.click("Create")
+	h.tt.Frame()
+	h.shown("Create", "Cancel")
+	if e := h.a.supertagEdit; e == nil || e.text != "Launch notes" {
+		t.Fatal("lost duplicate title")
+	}
+	h.tt.Type(" revised")
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.flushAll()
+	h.showing("Launch notes revised")
+	if h.fileOf("pages/Launch notes.md") != launchNotes {
+		t.Fatal("existing note changed")
+	}
+}
+func TestFindNoteByProperty(t *testing.T) {
+	h := previewHarness(t, 1300)
+	h.click("Filter")
+	h.tt.Frame()
+	h.tt.Type("300")
+	h.tt.Frame()
+	h.tt.Frame()
+	h.shown("Launch notes")
+	h.click("Cards view")
+	h.tt.Frame()
+	h.tt.Frame()
+	if _, ok := h.tt.Access("Open Launch notes"); !ok {
+		t.Fatal("lost filtered note switching to cards")
+	}
+	h.click("Clear filter")
+	h.tt.Frame()
+	h.tt.Frame()
+	if _, ok := h.tt.Access("Open Bravo"); !ok {
+		t.Fatal("clear did not restore results")
+	}
+}

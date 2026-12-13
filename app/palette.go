@@ -103,7 +103,7 @@ func (a *app) search() {
 	var hits []hit
 	exact := false
 	for lower, p := range a.g.byName {
-		if !p.exists && len(a.g.linked[lower]) == 0 {
+		if !p.exists && !p.dirty && len(a.g.linked[lower]) == 0 {
 			continue
 		}
 		rank, match := matchName(lower, q)
@@ -155,7 +155,19 @@ func (a *app) search() {
 		pl.items = append(pl.items, cmds...)
 	}
 	var blocks []palItem
-	for _, p := range a.fileList() {
+	// A new journal can contain searchable text before its first autosave.
+	files := a.fileList()
+	var drafts []*pageState
+	for p := range a.unsaved {
+		if !p.exists && p.dirty && a.g.find(p.name) == p {
+			drafts = append(drafts, p)
+		}
+	}
+	if len(drafts) > 0 {
+		sort.Slice(drafts, func(i, j int) bool { return drafts[i].rel < drafts[j].rel })
+		files = append(drafts, files...)
+	}
+	for _, p := range files {
 		walk(p.doc.Blocks, func(b *core.Block) {
 			if len(blocks) >= palBlocks || b.Pre {
 				return

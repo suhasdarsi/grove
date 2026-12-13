@@ -156,7 +156,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	}
 	results := ui.Column(c.Key("supertag results " + name)).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1)
 	inset := pick[float32](a.phone || results.Bounds().W < 600, 12, 26)
-	results.WidthPercent(100).MaxWidth(max(1720, minWidth+2*inset)).Padding(pick[float32](view.Cards, 20, 28), inset, 0, inset).Children(func() {
+	results.WidthPercent(100).MaxWidth(max(1720, minWidth+2*inset)).Padding(20, inset, 0, inset).Children(func() {
 		a.tagPageTitle(c, name, len(arr.out), len(all))
 		toolbar := ui.Row(c.Key("tag toolbar")).Transition(surfaceMotion).Wrap().AlignItems(ui.Center).Gap(6).Role(ui.RoleToolbar).Label("#"+name).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(rule)
 		toolbar.Children(func() {
