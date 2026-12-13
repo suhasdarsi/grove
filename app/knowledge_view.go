@@ -152,7 +152,7 @@ func (a *app) knowledgeSource(c *ui.Context, rel, quote string) {
 		if p.rel != rel || !p.exists && !p.dirty {
 			continue
 		}
-		if a.knowledgeRow(c, rel+quote, observation{}, p.shownName(), "Open source") {
+		if a.knowledgeRow(c, rel+quote, observation{}, p.shownName(), "") {
 			to := place{p: p}
 			if quote != "" {
 				var find func([]*core.Block)
@@ -201,9 +201,6 @@ func (a *app) knowledgePanel(c *ui.Context, width float32) {
 	}
 	if a.pageList == knowledgePage {
 		heading = "Connections"
-		if k.section == "Review" {
-			heading = "Possible matches"
-		}
 	}
 	ui.Column(c.Key("knowledge panel")).Width(width).Shrink(0).Padding(15, 19, 18, 19).Gap(9).Background(bg).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
@@ -229,13 +226,13 @@ func (a *app) knowledgePanel(c *ui.Context, width float32) {
 			src, exists := k.Sources[p.rel]
 			if k.running != nil {
 				tsUI.on(ui.Text(c, "Organizing "+k.running.shownName()+"…")).TextColor(th.text2)
-				if a.button(c, "cancel organization", "Stop", false).Clicked() {
+				if a.button(c, "cancel organization", "Stop", false).AlignSelf(ui.Start).Clicked() {
 					k.stop()
 				}
 			} else {
 				organized := a.journal && k.currentSource(p, src)
 				if !organized && !k.Automatic {
-					tsCaption.w(400).on(ui.Text(c, "Claude Code receives this note and known names to create tagged notes. Usage may be billed.")).TextColor(th.text2)
+					tsCaption.w(400).on(ui.Text(c, "Sends this note and known names to Claude Code. Usage may be billed.")).TextColor(th.text2)
 				}
 				ui.Row(c).AlignItems(ui.Center).Gap(8).Padding(8, 0).Children(func() {
 					if organized {
@@ -256,7 +253,7 @@ func (a *app) knowledgePanel(c *ui.Context, width float32) {
 				})
 			}
 			if _, ok := k.pending[p]; ok {
-				tsCaption.on(ui.Text(c, "Waiting for a pause in editing")).TextColor(th.text2)
+				tsCaption.on(ui.Text(c, "Waiting for edits to finish…")).TextColor(th.text2)
 			}
 			if exists && len(src.Facts) == 0 {
 				tsUI.on(ui.Text(c, "No new connections found.")).TextColor(th.text2)
@@ -273,7 +270,7 @@ func (a *app) knowledgePanel(c *ui.Context, width float32) {
 				}
 				slices.Sort(names)
 				for _, tag := range names {
-					if a.knowledgeRow(c, "tag/"+tag, observation{Tag: tag}, "#"+tag, "Open table") {
+					if a.knowledgeRow(c, "tag/"+tag, observation{Tag: tag}, "#"+tag, "") {
 						a.goTo = placePtr(a.supertagPlace(tag))
 						c.Invalidate()
 					}
@@ -310,7 +307,7 @@ func (a *app) knowledgePanel(c *ui.Context, width float32) {
 				c.Invalidate()
 			}
 			ui.Box(c).Grow(1)
-			if n := len(k.History); n > 0 && a.button(c, "undo knowledge", "Undo", false).Tooltip(k.History[n-1].Action+" · "+k.History[n-1].Page).Clicked() {
+			if n := len(k.History); n > 0 && a.button(c, "undo knowledge", "Undo", false).Tooltip(revisionLabel(k.History[n-1])).Clicked() {
 				a.undoOrganization()
 				c.Invalidate()
 			}
@@ -365,9 +362,9 @@ func (a *app) knowledgeView(c *ui.Context) {
 				}
 				for i := len(k.History) - 1; i >= 0; i-- {
 					r := k.History[i]
-					ui.Row(c.Key(i)).Gap(10).AlignItems(ui.Center).Children(func() {
+					ui.Row(c.Key(i)).Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
 						tsUI.on(ui.Text(c, r.At.Format("Jan 2 · 3:04 PM"))).TextColor(th.text2)
-						listText().on(ui.Text(c, r.Action+" · "+r.Page)).Grow(1).Shrink(1)
+						listText().on(ui.Text(c, revisionLabel(r))).Grow(1).Shrink(1)
 						if i == len(k.History)-1 && a.button(c, "undo revision", "Undo last change", false).Clicked() {
 							a.undoOrganization()
 							c.Invalidate()
@@ -376,6 +373,18 @@ func (a *app) knowledgeView(c *ui.Context) {
 				}
 				return
 			case "Review":
+				if n := len(k.History); n > 0 {
+					last := k.History[n-1]
+					if strings.HasPrefix(last.Action, "Linked ") || strings.HasPrefix(last.Action, "Skipped ") {
+						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+							tsUI.on(ui.Text(c, last.Action)).TextColor(th.text2).Shrink(1)
+							if a.button(c, "undo review", "Undo", false).Tooltip(revisionLabel(last)).Clicked() {
+								a.undoOrganization()
+								c.Invalidate()
+							}
+						})
+					}
+				}
 				var match *factRef
 				for _, i := range idx.review {
 					r := all[i]
@@ -398,12 +407,12 @@ func (a *app) knowledgeView(c *ui.Context) {
 				}
 				r := *match
 				title("Which " + r.Name + "?")
-				tsBody.on(ui.Text(c, "Choose who should be linked to this mention.")).Font(uiFace)
+
 				a.knowledgeSource(c, r.rel, r.Quote)
 				tsBody.on(ui.Text(c, "“"+r.Quote+"”")).Font(uiFace).Padding(16).Radius(12).Background(th.hover)
-				a.knowledgeHeading(c, "Possible matches")
+				a.knowledgeHeading(c, "Link to")
 				for _, name := range r.Candidates {
-					detail := "Link this mention"
+					detail := ""
 					for _, j := range idx.names[name] {
 						f := all[j]
 						if f.Kind == "People" && f.Name == name && len(f.Candidates) == 0 {
@@ -427,7 +436,7 @@ func (a *app) knowledgeView(c *ui.Context) {
 					k.object = ""
 					c.Invalidate()
 				}
-				tsCaption.on(ui.Text(c, "Your original note stays as written.")).TextColor(th.text2)
+
 				return
 			}
 			shown := false
@@ -475,17 +484,29 @@ func (a *app) knowledgeTags(c *ui.Context, r factRef) {
 	})
 }
 
+func revisionLabel(r revision) string {
+	page := pageState{rel: r.Page, name: core.PageName(strings.TrimPrefix(r.Page, "pages/"))}
+	return r.Action + " · " + page.shownName()
+}
+
+func (a *app) hasKnowledgePanel() bool {
+	if a.pageList == knowledgePage {
+		return a.knowledge.object != "" && singularKind[a.knowledge.section] != ""
+	}
+	return !a.offNote()
+}
+
 // Show organization updates beside Today when there is room.
 func (a *app) showKnowledgePanel(width float32) bool {
 	k := &a.knowledge
 	if onIOS || a.chat.open || a.focusMode || len(a.pane) > 0 || k.hidden || (width < 1080 && !k.expanded) {
 		return false
 	}
+	if !a.hasKnowledgePanel() {
+		return false
+	}
 	if a.pageList == knowledgePage {
 		return true
-	}
-	if a.offNote() {
-		return false
 	}
 	if a.journal {
 		return true

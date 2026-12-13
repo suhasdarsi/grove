@@ -48,6 +48,9 @@ func (a *app) headerRow(c *ui.Context) {
 			sep := func(key string) { tsUI.on(ui.Text(c.Key(key), "›")).TextColor(th.text3) }
 			switch {
 			case a.pageList == knowledgePage:
+				if a.knowledge.object == "" {
+					break
+				}
 				if crumb("collection", a.knowledge.section, a.knowledge.object == "").Clicked() && a.knowledge.object != "" {
 					if singularKind[a.knowledge.section] != "" {
 						a.openGroup(a.knowledge.section)
@@ -113,7 +116,7 @@ func (a *app) headerRow(c *ui.Context) {
 				}
 			})
 		}
-		if !onIOS && !a.chat.open && (!a.offNote() || a.pageList == knowledgePage) && a.iconButton(c, "knowledge", "panel-right", "From this note", true).Tooltip("Knowledge panel").Clicked() {
+		if !onIOS && !a.chat.open && a.hasKnowledgePanel() && a.iconButton(c, "knowledge", "panel-right", "From this note", true).Tooltip("Knowledge panel").Clicked() {
 			k := &a.knowledge
 			width, _ := c.Size()
 			visible := a.showKnowledgePanel(width)

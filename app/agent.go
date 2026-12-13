@@ -110,13 +110,13 @@ func (a *app) agentPage(c *ui.Context) {
 	}
 	if !onIOS {
 		a.card(c, "Claude", func(row settingRow) {
-			row("organize", "Organize edited notes", "After a pause, send the full edited page and known names to Claude Code to create tagged notes. Usage may be billed. Derived knowledge stays on this Mac.", func() {
+			row("organize", "Organize edited notes", "Sends each edited page and known names to Claude Code after a pause. Tagged notes stay on this Mac. Usage may be billed.", func() {
 				k := &a.knowledge
 				if a.button(c, "automatic", pick(k.Automatic, "Turn off", "Turn on"), k.Automatic).Clicked() {
 					k.automatic(!k.Automatic)
 				}
 			})
-			row("chat", "Claude Code", "Chat through your installed Claude Code CLI. Sign in using claude auth login in Terminal.", func() {
+			row("chat", "Claude Code", "Sign in with claude auth login in Terminal.", func() {
 				if a.button(c, "askClaude", "Ask Claude", false).Clicked() {
 					a.closeSettings()
 					a.openClaude()
@@ -154,7 +154,7 @@ func (a *app) agentPage(c *ui.Context) {
 	a.card(c, "Claude Code", func(row settingRow) {
 		want := skillText()
 		state := installState(skillPath, want, "name: grove")
-		row("skill", "Grove skill", "Teaches Claude Code to manage your notes with the grove command, which it needs too. Goes in "+tilde(filepath.Dir(skillPath))+".", func() {
+		row("skill", "Grove skill", "Requires the grove command. Installs in "+tilde(filepath.Dir(skillPath))+".", func() {
 			status("skill state", state)
 			if state == "installed" || state == "other" {
 				return
@@ -171,7 +171,7 @@ func (a *app) agentPage(c *ui.Context) {
 	})
 
 	a.card(c, "Other agents", func(row settingRow) {
-		row("prompt", "Any agent that runs commands", "With the command installed, paste this to it.", nil)
+		row("prompt", "Any agent that runs commands", "Copy this prompt after installing the command.", nil)
 		a.codeBlock(c, "prompt", "Run `grove help` and follow it to read and change my Grove notes.")
 	})
 }

@@ -156,7 +156,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	}
 	results := ui.Column(c.Key("supertag results " + name)).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1)
 	inset := pick[float32](a.phone || results.Bounds().W < 600, 12, 26)
-	results.WidthPercent(100).MaxWidth(1720).Padding(20, inset, 0, inset).Children(func() {
+	results.WidthPercent(100).MaxWidth(max(1720, minWidth+2*inset)).Padding(pick[float32](view.Cards, 20, 28), inset, 0, inset).Children(func() {
 		a.tagPageTitle(c, name, len(arr.out), len(all))
 		toolbar := ui.Row(c.Key("tag toolbar")).Transition(surfaceMotion).Wrap().AlignItems(ui.Center).Gap(6).Role(ui.RoleToolbar).Label("#"+name).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(rule)
 		toolbar.Children(func() {
@@ -217,9 +217,14 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			a.emptyResult(c, "search", "No matches. Clear the filter to see all notes.")
 			return
 		}
+		empty := func() {
+			if e := a.supertagEdit; e == nil || !e.newNote {
+				a.emptyResult(c, "file-text", "Nothing has this tag yet")
+			}
+		}
 		if view.Cards {
 			if len(rows) == 0 {
-				a.emptyResult(c, "file-text", "Nothing has this tag yet")
+				empty()
 				return
 			}
 			ui.Box(c).Height(12).Shrink(0)
@@ -247,7 +252,11 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				})
 			})
 		})
-		count := max(1, arr.count())
+		if len(rows) == 0 {
+			empty()
+			return
+		}
+		count := arr.count()
 		if a.viewAnchor != nil && !a.anchorCards { // from the cards: the same first result in view
 			at := resultIndex(arr, a.viewAnchor)
 			for i := 0; i < arr.count(); i++ {
@@ -262,9 +271,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			a.viewAnchor = nil
 		}
 		a.supertagNodes.Key = func(i int) any {
-			if len(rows) == 0 {
-				return "empty"
-			}
+
 			if l := arr.line(i); l < 0 {
 				return "group " + groups[-1-l].id
 			}
@@ -275,10 +282,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			TrackScroll(&a.supertagScroll).KeepScrollbars(false)
 		list.Rows(func(rowUI ui.ListRow) {
 			c, i := rowUI.Context, rowUI.Index
-			if len(rows) == 0 {
-				tsUI.on(ui.Text(c, "Nothing has this tag yet")).TextColor(th.text2).Height(rowHeight)
-				return
-			}
+
 			if l := arr.line(i); l < 0 {
 				ui.Row(c).Height(rowHeight).AlignItems(ui.End).Padding(0, 6, 4, 6).Children(func() {
 					a.groupHeading(c, groups[-1-l])

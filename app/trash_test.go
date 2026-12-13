@@ -149,7 +149,7 @@ func TestTrashRestoresAndAsksForAnotherNameWhenTaken(t *testing.T) {
 	if h.a.g.find("x old") == nil || trashCount(h) != 0 {
 		t.Fatalf("not taken in: count %d", trashCount(h))
 	}
-	h.shown("Trash is empty. A deleted page waits here until it is restored or deleted for good.")
+	h.shown("Trash is empty.")
 }
 
 func TestTrashDeletesOneForGoodThenEmpties(t *testing.T) {

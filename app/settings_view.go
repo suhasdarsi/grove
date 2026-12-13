@@ -236,7 +236,7 @@ func (a *app) card(c *ui.Context, heading string, rows func(row settingRow)) {
 			case "start", "mode", "ui font", "text font", "code font":
 				stack = a.phone || w < 620
 			case "folder", "theme", "text size", "ui size", "title size":
-				stack = w < 800 || key == "text size"
+				stack = w < 800 || a.phone
 			default:
 				stack = w < 800 && strings.HasPrefix(key, "cmd fixed")
 			}
@@ -353,7 +353,7 @@ func (a *app) generalPage(c *ui.Context) {
 	}
 	a.card(c, "Updates", func(row settingRow) {
 		if a.switchRow(c, row, "auto update", "Check for updates automatically",
-			"Grove checks GitHub twice a day. Your notes stay private.", !a.prefs.NoAutoUpdate) {
+			"Checks GitHub twice daily. No notes are sent.", !a.prefs.NoAutoUpdate) {
 			a.prefs.NoAutoUpdate = !a.prefs.NoAutoUpdate
 			a.saveSettings()
 			c.Invalidate()

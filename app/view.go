@@ -127,7 +127,7 @@ func (a *app) view(c *ui.Context) {
 		}
 		chatOpen := a.chat.open
 		panel := a.showKnowledgePanel(ww)
-		panelW := min(float32(340), max(float32(300), ww*.245))
+		panelW := min(float32(390), max(float32(300), ww*.245))
 		if panel && ww < 760 {
 			a.knowledgePanel(c, ww)
 			return
@@ -327,7 +327,7 @@ func (a *app) journalPrompt(c *ui.Context) {
 		return
 	}
 	last := p.doc.Blocks[len(p.doc.Blocks)-1]
-	if last == a.editing && last.Content == "" {
+	if last.Content == "" && (last == a.editing || onlyBlankBlock(row{p: p, b: last})) {
 		return
 	}
 	blank := last.Content == "" && len(last.Children) == 0

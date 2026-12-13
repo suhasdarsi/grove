@@ -160,11 +160,17 @@ func (a *app) trashView(c *ui.Context) {
 	th := a.th
 	list := a.trash
 	ask := a.trashAsk
-	ui.Column(c.Key("trash")).Transition(surfaceMotion).Width(collectionWidth).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
-		Padding(16, a.gut, 0, a.gut).Gap(12).Children(func() {
+	width, inset, top := float32(collectionWidth), a.gut, float32(16)
+	if a.settingsOpen {
+		width, inset, top = settingsColW, pick[float32](a.phone, 14, 24), 8
+	}
+	ui.Column(c.Key("trash")).Transition(surfaceMotion).Width(width).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
+		Padding(top, inset, 0, inset).Gap(12).Children(func() {
 		ui.Row(c.Key("title")).AlignItems(ui.Baseline).Gap(10).Children(func() {
 			sectionTitle().on(ui.Text(c, "Trash")).TextColor(th.headingColor())
-			tsCaption.on(ui.Text(c.Key("count"), plural(len(list), "page"))).TextColor(th.text2).Grow(1)
+			if len(list) > 0 {
+				tsCaption.on(ui.Text(c.Key("count"), plural(len(list), "page"))).TextColor(th.text2).Grow(1)
+			}
 			if len(list) > 0 && a.button(c, "empty trash", "Empty Trash…", false).Label("Empty Trash").Clicked() {
 				a.trashAsk = &trashAsk{kind: askEmpty, count: len(list), items: slices.Clone(list)}
 				c.Invalidate()
@@ -174,7 +180,7 @@ func (a *app) trashView(c *ui.Context) {
 			a.trashAskBar(c, ask)
 		}
 		if len(list) == 0 {
-			a.emptyResult(c, "trash-2", "Trash is empty. A deleted page waits here until it is restored or deleted for good.")
+			a.emptyResult(c, "trash-2", "Trash is empty.")
 			return
 		}
 		tsCaption.on(ui.Text(c.Key("hint"), "Newest first. ↑↓ to choose, Enter to restore, Delete to delete for good.")).TextColor(th.text3)

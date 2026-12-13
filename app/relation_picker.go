@@ -278,6 +278,8 @@ func (a *app) linkProperty(c *ui.Context, cell supertagCell, f core.Field, value
 		edit := tsUI.on(ui.Text(c.Key("edit relation"), title)).SingleLine().MinWidth(24).Grow(1).MinHeight(a.controlHeight(24)).Padding(3, 5).Radius(5).TextColor(a.th.text2).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label(label).Tooltip("Edit " + f.Name)
 		if edit.Hovered() || edit.Focused() {
 			edit.Background(a.th.hover)
+		} else if cell.table && (value == "" || len(nodes) > 0) && !a.phone && !onIOS {
+			edit.TextColor(a.th.text2.Alpha(0))
 		}
 		if edit.Clicked() || edit.Shortcut(0, ui.KeyEnter) {
 			a.startSupertagEdit(c, cell, value)

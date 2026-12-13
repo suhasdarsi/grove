@@ -286,7 +286,7 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 	}
 	if cell.table {
 		v.HeightPercent(100).AlignItems(ui.Center)
-		if v.Focused() {
+		if v.Focused() || v.Hovered() {
 			v.Background(th.hover)
 		}
 	} else {
@@ -298,7 +298,7 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 			v.Background(th.raised)
 		}
 	}
-	v.Children(func() { // an empty value shows a faint "Empty"; a choice, as the cards show it, a pill
+	v.Children(func() {
 		kind, fit := a.displayField(def, value)
 		switch {
 		case value != "" && kind == core.TypeChoice:
@@ -317,6 +317,9 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 				a.tablePreview(c, v, value, def)
 			}
 		case value == "":
+			if cell.table && !v.Hovered() && !v.Focused() {
+				break
+			}
 			cell.textStyle().on(ui.Text(c, "Empty")).SingleLine().Shrink(1).MinWidth(0).TextColor(th.text3)
 		default:
 			if cell.table && (kind == core.TypeURL || kind == core.TypeEmail || a.textW(c, value, cell.textStyle()) > v.Bounds().W-2*supertagCellPad) {

@@ -86,7 +86,7 @@ func (a *app) claudeView(c *ui.Context, width float32) {
 		}
 		if s.ready {
 			a.claudeComposer(c)
-		} else if s.events != nil && a.button(c, "stop", "Stop", false).Clicked() {
+		} else if s.events != nil && a.button(c, "stop", "Stop", false).AlignSelf(ui.End).Clicked() {
 			s.stop()
 		}
 	})
