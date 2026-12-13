@@ -234,8 +234,8 @@ func init() {
 // runCommand runs command id where it applies: a block command on the
 // block edited (its text as typed so far) or the blocks chosen.
 func (a *app) runCommand(c *ui.Context, id string) bool {
-	if id == undoBlockID || id == redoBlockID { // the Edit menu's, while a block is edited
-		if a.editing == nil {
+	if id == undoBlockID || id == redoBlockID { // the Edit menu's, while the block edited has the keyboard
+		if st := a.undoState(c); !st.own || id == undoBlockID && !st.undo || id == redoBlockID && !st.redo {
 			return false
 		}
 		a.syncText(a.text)

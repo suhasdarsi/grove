@@ -363,6 +363,7 @@ type app struct {
 	menuRan      []string   // commands the menu bar chose, run next frame
 	menuChanged  func()     // the menu bar is built again (a key changed); nil in tests
 	menuSync     func(*app) // brings the menu bar's items up to date; nil in tests
+	undoMenu     undoOwner  // who has Edit › Undo and Redo this frame (undoState)
 	calOpen      bool
 	calAt        ui.Rect
 	calPick      *datePick                    // the calendar chooses a date field's value, not a day to open

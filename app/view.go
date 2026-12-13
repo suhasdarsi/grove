@@ -121,6 +121,7 @@ func (a *app) view(c *ui.Context) {
 	}
 	a.bindTagLook()
 	typed(ui.Row(c).Fill().AlignItems(ui.Stretch).Background(th.background).TextColor(th.text)).Children(func() {
+		defer a.syncMenu(c) // Settings' frames too
 		if a.settingsOpen { // Settings take the window's place
 			a.settingsPage(c)
 			return
@@ -245,9 +246,6 @@ func (a *app) view(c *ui.Context) {
 		a.iconPickerView(c)
 		a.menuView(c)
 		a.calendarView(c)
-		if a.menuSync != nil {
-			a.menuSync(a)
-		}
 	})
 }
 

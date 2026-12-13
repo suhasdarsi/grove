@@ -3,6 +3,8 @@ package main
 import (
 	"testing"
 
+	"grove/core"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -42,4 +44,120 @@ func (h *harness) menuUndo(name string) {
 		return
 	}
 	h.tt.Command(name)
+}
+
+// With the keyboard in another field while a block is still edited,
+// Edit › Undo is the system's and undoes that field's typing; the note
+// keeps its text.
+func TestUndoInSearchUndoesTheQueryNotTheNote(t *testing.T) {
+	h := openPage(t, "- a\n")
+	h.editAt("a", 1)
+	h.tt.Type("x")
+	h.wantFile("- ax\n")
+	h.key(ui.Cmd, ui.KeyK)
+	h.tt.Frame()
+	h.tt.Type("q")
+	h.tt.Frame()
+	h.menuUndo("undo")
+	if h.a.pal == nil || h.a.pal.query != "" {
+		t.Fatalf("the query was not undone: %+v", h.a.pal)
+	}
+	h.wantFile("- ax\n")
+}
+
+func TestUndoInFindUndoesTheQueryNotTheNote(t *testing.T) {
+	h := openPage(t, "- a\n")
+	h.editAt("a", 1)
+	h.tt.Type("x")
+	h.wantFile("- ax\n")
+	h.key(ui.Cmd, ui.KeyF)
+	h.tt.Frame()
+	h.tt.Type("q")
+	h.tt.Frame()
+	if h.a.find == nil || h.a.find.query != "q" {
+		t.Fatalf("find: %+v", h.a.find)
+	}
+	h.menuUndo("undo")
+	if h.a.find == nil || h.a.find.query != "" {
+		t.Fatalf("the find query was not undone: %+v", h.a.find)
+	}
+	h.wantFile("- ax\n")
+}
+
+func TestUndoInSettingsRestoreAsUndoesTheNameNotTheNote(t *testing.T) {
+	h := trashHarness(t)
+	keep := h.a.g.find("Keep")
+	h.a.navigate(place{p: keep})
+	h.tt.Frame()
+	h.editAt("keep", 4)
+	h.tt.Type("x")
+	h.tt.Frame()
+	h.a.openSettingsAt(settingsTrash)
+	h.tt.Frame()
+	list, err := core.ListRecycled(h.a.dir)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("trash %v %v", list, err)
+	}
+	for _, r := range list { // as its Restore buttons do: the second x's name is taken
+		h.a.restoreTrash(r, "")
+		h.tt.Frame()
+	}
+	if ask := h.a.trashAsk; ask == nil || ask.kind != askRestoreAs || !h.tt.Focused("Restore as") {
+		t.Fatalf("no Restore as field with the keyboard: %+v", ask)
+	}
+	before := h.a.trashAsk.name
+	h.tt.Type("q")
+	h.tt.Frame()
+	h.menuUndo("undo")
+	if got := h.a.trashAsk.name; got != before {
+		t.Fatalf("Restore as %q, want %q", got, before)
+	}
+	if got := h.fileOf("pages/Keep.md"); got != "- keepx\n" {
+		t.Fatalf("the note changed: %q", got)
+	}
+}
+
+// Grove's Undo and Redo are off when they would do nothing.
+func TestBlockUndoAndRedoAreOffWithNothingToTakeBack(t *testing.T) {
+	h := openPage(t, "- a\n")
+	h.editAt("a", 1)
+	h.tt.Frame()
+	state := func() (own, undo, redo bool) {
+		u, _ := h.a.menuState(undoBlockID)
+		r, _ := h.a.menuState(redoBlockID)
+		return h.a.ownsUndo(), u, r
+	}
+	if own, u, r := state(); !own || u || r {
+		t.Fatalf("fresh: own %v undo %v redo %v", own, u, r)
+	}
+	h.tt.Type("x")
+	h.tt.Frame()
+	if own, u, r := state(); !own || !u || r {
+		t.Fatalf("typed: own %v undo %v redo %v", own, u, r)
+	}
+	h.menuUndo("undo")
+	h.tt.Frame()
+	if own, u, r := state(); !own || u || !r {
+		t.Fatalf("undone: own %v undo %v redo %v", own, u, r)
+	}
+}
+
+// Settings' frames bring the menu bar up to date too: with a block still
+// edited behind them, Undo and Redo go back to the system's.
+func TestSettingsFramesSyncTheMenuBar(t *testing.T) {
+	h := openPage(t, "- a\n")
+	h.editAt("a", 1)
+	h.tt.Type("x")
+	synced := 0
+	h.a.menuSync = func(*app) { synced++ }
+	h.tt.Frame()
+	if !h.a.ownsUndo() {
+		t.Fatal("Grove's Undo while the block has the keyboard")
+	}
+	h.a.openSettings()
+	synced = 0
+	h.tt.Frame()
+	if synced == 0 || h.a.ownsUndo() {
+		t.Fatalf("Settings: %d syncs, Grove's Undo %v", synced, h.a.ownsUndo())
+	}
 }

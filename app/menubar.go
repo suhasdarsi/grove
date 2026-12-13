@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 // The menu bar is the command table's (commands.go): every command is in
@@ -97,8 +98,10 @@ func menuSpec() []menuEntry {
 // reach it rather than the menus.
 func (a *app) menuState(id string) (enabled, checked bool) {
 	switch id {
-	case undoBlockID, redoBlockID:
-		return a.recording == "" && a.editing != nil, false
+	case undoBlockID:
+		return a.undoMenu.undo, false
+	case redoBlockID:
+		return a.undoMenu.redo, false
 	}
 	c := commandByID(id)
 	if c == nil || a.recording != "" {
@@ -194,6 +197,33 @@ func (a *app) menuBar(chosen func(id string)) (*mygo.Menu, map[string]*mygo.Menu
 	return mygo.NewMenu(build(menuSpec())), items
 }
 
-// ownsUndo is whether the Edit menu's Undo and Redo are Grove's now: while
-// a block is edited (see undoBlockID).
-func (a *app) ownsUndo() bool { return a.editing != nil }
+// An undoOwner is who has Edit › Undo and Redo, and whether Grove's would
+// do something: own while the keyboard is in the block being edited. With
+// the keyboard in any other field (search, find, rename, Settings) they
+// are the system's, and undo that field's typing.
+type undoOwner struct{ own, undo, redo bool }
+
+// undoState decides it, the one test both for the menu, each frame, and
+// for Grove's Undo and Redo when they run. Text typed and not yet synced
+// is a step to undo, and wipes out the redo; with no step left, undo
+// renames a page back (undoRename).
+func (a *app) undoState(c *ui.Context) undoOwner {
+	b := a.editing
+	if b == nil || a.settingsOpen || a.recording != "" || !c.Focused(*a.ref(b)) {
+		return undoOwner{}
+	}
+	unsynced := a.text != b.Content
+	return undoOwner{own: true, undo: len(a.undo) > 0 || unsynced || a.renamed != nil, redo: len(a.redo) > 0 && !unsynced}
+}
+
+// ownsUndo is whether the Edit menu's Undo and Redo are Grove's this frame.
+func (a *app) ownsUndo() bool { return a.undoMenu.own }
+
+// syncMenu brings the menu bar up to date with the frame: every frame,
+// Settings' too.
+func (a *app) syncMenu(c *ui.Context) {
+	a.undoMenu = a.undoState(c)
+	if a.menuSync != nil {
+		a.menuSync(a)
+	}
+}
