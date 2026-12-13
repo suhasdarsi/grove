@@ -161,3 +161,32 @@ func TestSettingsFramesSyncTheMenuBar(t *testing.T) {
 		t.Fatalf("Settings: %d syncs, Grove's Undo %v", synced, h.a.ownsUndo())
 	}
 }
+
+// Opening Settings saves the block edited and stops editing it: Settings ›
+// Trash's keys work, and back in the note Undo still takes the typing back.
+func TestSettingsTrashKeysWorkAfterEditingABlock(t *testing.T) {
+	h := trashHarness(t)
+	keep := h.a.g.find("Keep")
+	h.a.navigate(place{p: keep})
+	h.tt.Frame()
+	h.editAt("keep", 4)
+	h.tt.Type("x")
+	h.tt.Frame()
+	h.a.openSettingsAt(settingsTrash)
+	h.tt.Frame()
+	if got := h.fileOf("pages/Keep.md"); got != "- keepx\n" {
+		t.Fatalf("not saved on opening Settings: %q", got)
+	}
+	h.key(0, ui.KeyEnter) // restores the newest x
+	h.tt.Frame()
+	if got := h.fileOf("pages/x.md"); got != "- second\n" {
+		t.Fatalf("Enter in Settings › Trash restored nothing: %q", got)
+	}
+	h.a.closeSettings()
+	h.tt.Frame()
+	h.key(ui.Cmd, ui.KeyZ)
+	h.flushAll()
+	if got := h.fileOf("pages/Keep.md"); got != "- keep\n" {
+		t.Fatalf("undo after Settings: %q", got)
+	}
+}
