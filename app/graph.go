@@ -447,9 +447,13 @@ func (p *pageState) readIndex() {
 			p.ids = append(p.ids, b.ID)
 		}
 	})
-	// A block's names come together: count each block once a name.
+	// A block's names come together: count each block once a name. The
+	// names counted for the block: the first few searched in a list, a
+	// map past those (a block with many tags stays linear).
+	const listed = 16
 	var cur *core.Block
-	var counted []string // the names counted for cur
+	var counted []string
+	var countedSet map[string]bool
 	p.walkTags(func(b *core.Block, name string) {
 		key := strings.ToLower(name)
 		if p.supertags == nil {
@@ -458,9 +462,28 @@ func (p *pageState) readIndex() {
 		}
 		if b != cur {
 			cur, counted = b, counted[:0]
+			if len(countedSet) > 0 {
+				countedSet = nil // a fresh one if another block needs it
+			}
 		}
-		if !slices.Contains(counted, key) {
-			counted = append(counted, key)
+		fresh := false
+		switch {
+		case len(counted) < listed:
+			if fresh = !slices.Contains(counted, key); fresh {
+				counted = append(counted, key)
+			}
+		default:
+			if len(countedSet) == 0 {
+				countedSet = make(map[string]bool, 2*listed)
+				for _, k := range counted {
+					countedSet[k] = true
+				}
+			}
+			if fresh = !countedSet[key]; fresh {
+				countedSet[key] = true
+			}
+		}
+		if fresh {
 			p.tagBlocks[key]++
 		}
 		if prev := p.supertags[key]; prev == "" || name < prev {
