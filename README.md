@@ -427,10 +427,10 @@ Choose **Ask Claude** in the page header or **Settings → Agent**. Grove
 checks `claude auth status --json` and runs the CLI directly. The panel
 shows the reported account. An inherited `ANTHROPIC_API_KEY` can cause
 metered API charges even when you have a subscription. Confirm billing
-with your provider. Click Model or Effort to cycle through overrides.
+with your provider. Choose the model and effort from the menus beside Send.
 Default leaves the choice to Claude Code.
 
-Enter sends a question and Shift-Enter adds a line. **Attach page** includes
+Enter sends a question and Shift-Enter adds a line. **+** attaches
 the entire current page with the next message. That content stays in the
 conversation for follow-ups. The chat has no file or shell tools. Use **Copy**
 to bring a reply into your notes. **Close** stops an active response and

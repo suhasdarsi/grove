@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,32 +16,7 @@ func TestClaudeChat(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	bin := filepath.Join(os.Getenv("HOME"), ".local", "bin")
-	if err := os.MkdirAll(bin, 0700); err != nil {
-		t.Fatal(err)
-	}
-	script := `#!/bin/sh
-if [ "$*" = "auth status --json" ]; then
- echo '{"loggedIn":true,"authMethod":"claude.ai","subscriptionType":"team","email":"test@example.org"}'
- exit
-fi
-case "$*" in
- "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --tools= --setting-sources= --strict-mcp-config --disable-slash-commands --permission-mode dontAsk"*) ;;
- *) exit 3;;
-esac
-IFS= read -r line
-case "$line" in
- *first*fixture*) ;;
- *next*) case "$*" in *"--resume one --model sonnet --effort low"*) ;; *) exit 4;; esac ;;
- *fail*) echo '{"type":"result","is_error":true,"result":"offline"}';exit 1;;
- *wait*) exec sleep 20;;
- *) exit 5;;
-esac
-echo '{"type":"stream_event","event":{"delta":{"type":"text_delta","text":"hello"}}}'
-echo '{"type":"result","subtype":"success","session_id":"one","result":"hello"}'
-`
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	installClaudeFixture(t, bin)
 	h := openPage(t, "- fixture\n")
 	s := &h.a.chat
 	h.click("Ask Claude")
@@ -71,8 +47,10 @@ echo '{"type":"result","subtype":"success","session_id":"one","result":"hello"}'
 	}
 	h.click("Message Claude")
 	h.tt.Type("next")
-	h.click("Model · Default")
-	h.click("Effort · Default")
+	h.click("Model")
+	h.chooseMenu("Sonnet")
+	h.click("Effort")
+	h.chooseMenu("Low")
 	h.click("Send")
 	wait()
 	if len(s.turns) != 2 || s.turns[1].answer != "hello" {
@@ -119,25 +97,70 @@ func TestClaudeAccount(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", home)
 	t.Setenv("ANTHROPIC_API_KEY", "fixture")
 	bin := filepath.Join(home, ".local", "bin")
-	if err := os.MkdirAll(bin, 0700); err != nil {
-		t.Fatal(err)
-	}
-	script := `#!/bin/sh
-if [ -n "$ANTHROPIC_API_KEY" ]; then
- echo '{"loggedIn":true,"authMethod":"claude.ai"}'
-else
- echo '{"loggedIn":false}'
- exit 1
-fi
-`
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	installClaudeFixture(t, bin)
 	if label, err := claudeStatus(t.Context()); err != nil || !strings.Contains(label, "Metered") {
 		t.Fatal(label, err)
 	}
 	t.Setenv("ANTHROPIC_API_KEY", "")
+	t.Setenv("GROVE_TEST_SIGNED_OUT", "1")
 	if _, err := claudeStatus(t.Context()); err == nil || !strings.Contains(err.Error(), "auth login") {
 		t.Fatal(err)
 	}
+}
+
+func installClaudeFixture(t *testing.T, bin string) {
+	t.Helper()
+	if err := os.MkdirAll(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Symlink(exe, filepath.Join(bin, "claude")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GROVE_TEST_CLAUDE", "1")
+}
+
+func TestMain(m *testing.M) {
+	if os.Getenv("GROVE_TEST_CLAUDE") == "1" && filepath.Base(os.Args[0]) == "claude" {
+		os.Exit(fakeClaude(os.Args[1:]))
+	}
+	os.Exit(m.Run())
+}
+
+func fakeClaude(args []string) int {
+	flags := strings.Join(args, " ")
+	out := json.NewEncoder(os.Stdout)
+	if flags == "auth status --json" {
+		if os.Getenv("GROVE_TEST_SIGNED_OUT") == "1" {
+			out.Encode(map[string]bool{"loggedIn": false})
+			return 1
+		}
+		out.Encode(map[string]any{"loggedIn": true, "authMethod": "claude.ai", "subscriptionType": "team", "email": "test@example.org"})
+		return 0
+	}
+	if !strings.HasPrefix(flags, "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --tools= --setting-sources= --strict-mcp-config --disable-slash-commands --permission-mode dontAsk") {
+		return 3
+	}
+	var input struct{ Message struct{ Content string } }
+	if json.NewDecoder(os.Stdin).Decode(&input) != nil {
+		return 4
+	}
+	switch q := input.Message.Content; {
+	case strings.HasPrefix(q, "first") && strings.Contains(q, "fixture"):
+	case q == "next" && strings.Contains(flags, "--resume one --model sonnet --effort low"):
+	case q == "fail":
+		out.Encode(map[string]any{"type": "result", "is_error": true, "result": "offline"})
+		return 1
+	case q == "wait":
+		time.Sleep(20 * time.Second)
+		return 0
+	default:
+		return 5
+	}
+	out.Encode(map[string]any{"type": "stream_event", "event": map[string]any{"delta": map[string]string{"type": "text_delta", "text": "hello"}}})
+	out.Encode(map[string]string{"type": "result", "subtype": "success", "session_id": "one", "result": "hello"})
+	return 0
 }

@@ -20,6 +20,8 @@ import (
 type claudeEvent struct{ Text, Session, Error, Account string }
 type claudeTurn struct{ question, answer string }
 type claudeChat struct {
+	copied                                          int
+	copyUntil                                       time.Time
 	open, ready, follow                             bool
 	ref                                             ui.Ref
 	draft, session, problem, account, model, effort string
@@ -294,110 +296,4 @@ func (a *app) sendClaude() {
 	s.draft = ""
 	s.follow = true
 	s.start(prompt)
-}
-
-func (a *app) claudeView(c *ui.Context, width float32) {
-	s, th := &a.chat, a.th
-	if a.offNote() || a.journal || a.shown != s.attached {
-		s.attached = nil
-	}
-	ui.Column(c.Key("claude")).Width(width).Shrink(0).Padding(16).Gap(12).Background(th.background).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-			tsUI.on(ui.Text(c, "Claude")).FontWeight(wt(600)).Grow(1)
-			if a.button(c, "new", "New chat", false).Clicked() {
-				s.stop()
-				s.session = ""
-				s.turns = nil
-				s.problem = ""
-				s.attached = nil
-				s.draft = ""
-				s.ref.Focus()
-			}
-			if a.button(c, "close", "Close", false).Clicked() {
-				s.stop()
-				s.open = false
-				a.outline.Focus()
-			}
-		})
-		if s.ready {
-			tsCaption.on(ui.Text(c, s.account)).TextColor(th.text2)
-			ui.Row(c).Gap(6).Children(func() {
-				choice := func(key, label string, value *string, options []string) {
-					current := *value
-					if current == "" {
-						current = "Default"
-					}
-					if a.button(c, key, label+" · "+current, false).Clicked() && s.events == nil {
-						for i, v := range options {
-							if v == *value {
-								*value = options[(i+1)%len(options)]
-								break
-							}
-						}
-					}
-				}
-				choice("model", "Model", &s.model, []string{"", "sonnet", "opus", "haiku"})
-				choice("effort", "Effort", &s.effort, []string{"", "low", "medium", "high"})
-			})
-		}
-		ui.Scroll(c.Key("history")).Grow(1).MinHeight(0).Clip().Gap(12).Children(func() {
-			if len(s.turns) == 0 {
-				tsUI.on(ui.Text(c, "Ask a question or attach a page for feedback. Claude Code keeps conversation history locally. Usage may incur charges.")).TextColor(th.text2)
-			}
-			if !s.ready && s.events == nil && a.button(c, "checkCLI", "Check again", true).Clicked() {
-				s.start("")
-				c.Invalidate()
-			}
-			for i, t := range s.turns {
-				tsUI.on(ui.Text(c, t.question)).Padding(10).Radius(10).Background(th.hover).Selectable()
-				if t.answer != "" {
-					tsUI.on(ui.Text(c, t.answer)).Selectable()
-					if a.button(c, fmt.Sprint("copy", i), "Copy", false).AlignSelf(ui.Start).Clicked() {
-						c.WriteClipboard(t.answer)
-					}
-				}
-			}
-			if s.events != nil {
-				tsCaption.on(ui.Text(c, pick(s.ready, "Responding…", "Checking Claude Code…"))).TextColor(th.text2)
-			}
-			if s.problem != "" {
-				tsUI.on(ui.Text(c, s.problem)).Selectable()
-			}
-			if s.follow {
-				ui.Text(c, "").Height(1).ScrollIntoView()
-				s.follow = false
-			}
-		})
-		if s.ready {
-			ui.TextAreaBase(c.Key("draft"), &s.draft).Bind(&s.ref).Label("Message Claude").Placeholder("Message Claude").Lines(2, 6).Padding(10).Radius(10).Background(th.surface).TextColor(th.text).Font(uiFace).FontSize(tsUI.size).OnTextKey(func(k ui.TextKey) bool {
-				if k.Key == ui.KeyEnter && k.Mods == 0 {
-					s.draft = k.Text()
-					a.sendClaude()
-					c.Invalidate()
-					return true
-				}
-				return false
-			})
-		}
-		ui.Row(c).Gap(6).Children(func() {
-			if s.ready && !a.offNote() && !a.journal && a.shown != nil {
-				if a.button(c, "attach", pick(s.attached != nil, "Remove page", "Attach page"), s.attached != nil).Clicked() {
-					if s.attached != nil {
-						s.attached = nil
-					} else {
-						s.attached = a.shown
-					}
-				}
-			}
-			ui.Text(c, "").Grow(1)
-			if s.events != nil {
-				if a.button(c, "stop", "Stop", false).Clicked() {
-					s.stop()
-				}
-			} else if s.ready && a.button(c, "send", "Send", true).Clicked() {
-				a.sendClaude()
-				c.Invalidate()
-			}
-		})
-	})
 }

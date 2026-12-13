@@ -108,12 +108,13 @@ func (a *app) view(c *ui.Context) {
 			return
 		}
 		chatOpen := a.chat.open
+		chatWidth := min(float32(560),max(float32(360),ww*0.37))
 		if chatOpen {
 			if ww < 740 || len(a.pane) > 0 && !a.focusMode {
 				a.claudeView(c, ww)
 				return
 			}
-			ww -= 360
+			ww -= chatWidth
 		}
 		a.fitSheets(ww)
 		if chatOpen && ww < sidebarW+340 {
@@ -200,7 +201,7 @@ func (a *app) view(c *ui.Context) {
 			}
 		})
 		if chatOpen {
-			a.claudeView(c, 360)
+			a.claudeView(c, chatWidth)
 		}
 		if !a.focusMode {
 			a.paneView(c)
