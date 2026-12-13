@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -50,7 +51,7 @@ func (a *app) references(t *pageState, add func(section int, g refGroup)) {
 	}
 
 	groups, n = a.refGroups(t, true, a.withKept(a.mentioning(name)), nil, func(b *core.Block) bool {
-		return !refersTo(b.PageRefs, name) && containsLower(b.Content, name)
+		return containsLower(b.Content, name) && !refersTo(b.PageRefs, name) // the cheap test first
 	})
 	if n == 0 && len(groups) == 0 {
 		return // nothing mentions it unlinked: no empty section
@@ -178,27 +179,56 @@ type mention struct {
 }
 
 // sortPages orders pages as the sidebar does: journals newest first,
-// then pages by name.
+// then pages by name. Each page's key is read once, not at each
+// comparison; the comparisons answer as they would on the pages, so ties
+// keep their order too.
 func sortPages(ps []*pageState) {
-	sort.Slice(ps, func(i, j int) bool {
-		a, b := ps[i], ps[j]
-		if a.journal() != b.journal() {
-			return a.journal()
+	type keyed struct {
+		p       *pageState
+		journal bool
+		key     string // a journal's rel, else the name in lower case
+	}
+	ks := make([]keyed, len(ps))
+	for i, p := range ps {
+		k := keyed{p: p, journal: p.journal(), key: p.rel}
+		if !k.journal {
+			k.key = strings.ToLower(p.name)
 		}
-		if a.journal() {
-			return a.rel > b.rel
+		ks[i] = k
+	}
+	sort.Slice(ks, func(i, j int) bool {
+		a, b := ks[i], ks[j]
+		if a.journal != b.journal {
+			return a.journal
 		}
-		return strings.ToLower(a.name) < strings.ToLower(b.name)
+		if a.journal {
+			return a.key > b.key
+		}
+		return a.key < b.key
 	})
+	for i, k := range ks {
+		ps[i] = k.p
+	}
 }
 
 func refersTo(refs []string, lower string) bool {
 	for _, r := range refs {
-		if strings.ToLower(r) == lower {
+		if lowerIs(r, lower) {
 			return true
 		}
 	}
 	return false
+}
+
+// lowerIs is strings.ToLower(s) == lower, comparing an ASCII s in place
+// rather than lowering a copy.
+func lowerIs(s, lower string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return strings.ToLower(s) == lower
+		}
+	}
+	return len(s) == len(lower) && equalLowerASCII(s, lower)
 }
 
 func (a *app) refsLabel(c *ui.Context, it item) {
