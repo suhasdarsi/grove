@@ -149,8 +149,8 @@ func fakeClaude(args []string) int {
 		return 4
 	}
 	switch q := input.Message.Content; {
-	case strings.Contains(q,"Organize this outline"):
-		out.Encode(map[string]string{"type":"result","subtype":"success","session_id":"organizer","result":os.Getenv("GROVE_TEST_FACTS")})
+	case strings.Contains(q, "Organize this outline"):
+		out.Encode(map[string]string{"type": "result", "subtype": "success", "session_id": "organizer", "result": os.Getenv("GROVE_TEST_FACTS")})
 		return 0
 	case strings.HasPrefix(q, "first") && strings.Contains(q, "fixture"):
 	case q == "next" && strings.Contains(flags, "--resume one --model sonnet --effort low"):
