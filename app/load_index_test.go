@@ -2,11 +2,14 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"unsafe"
 )
 
 // loadGraph builds the name-keyed maps in parallel (addNamesAll): the
@@ -84,5 +87,45 @@ func TestLoadGraphIndexAsPageByPage(t *testing.T) {
 	}
 	if len(g.linked["page 3"]) == 0 || len(g.supertags["tag1"]) == 0 || g.tagBlocks["two words"] == 0 {
 		t.Fatal("the fixture has no references or tags")
+	}
+}
+
+// A name the graph's maps keep as a key is its own string, not a slice of
+// the page's file (core keeps one string a file): linked keeps its names
+// after the page drops them, and must not keep old versions of the file.
+func TestIndexKeysHoldNoFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "pages"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	text := "- see [[unique-name]] #sometag\n" + strings.Repeat("- filler text\n", 100)
+	if err := os.WriteFile(filepath.Join(dir, "pages", "a.md"), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g := loadGraph(dir)
+	content := g.find("a").doc.Blocks[0].Content
+	if !strings.Contains(content, "[[unique-name]]") {
+		t.Fatalf("fixture: %q", content)
+	}
+	inFile := func(s string) bool {
+		start := uintptr(unsafe.Pointer(unsafe.StringData(content))) - 2 // the content follows "- "
+		p := uintptr(unsafe.Pointer(unsafe.StringData(s)))
+		return p >= start && p < start+uintptr(len(text))
+	}
+	check := func(what string, keys []string) {
+		for _, k := range keys {
+			if inFile(k) {
+				t.Errorf("%s key %q is a slice of the file", what, k)
+			}
+		}
+	}
+	check("linked", slices.Collect(maps.Keys(g.linked)))
+	check("supertags", slices.Collect(maps.Keys(g.supertags)))
+	check("tagBlocks", slices.Collect(maps.Keys(g.tagBlocks)))
+	p := g.find("a")
+	g.reindex(p) // a save's path, page by page
+	check("linked after reindex", slices.Collect(maps.Keys(g.linked)))
+	if _, ok := g.linked["unique-name"]; !ok {
+		t.Fatal("no reference indexed")
 	}
 }
