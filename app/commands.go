@@ -234,6 +234,20 @@ func init() {
 // runCommand runs command id where it applies: a block command on the
 // block edited (its text as typed so far) or the blocks chosen.
 func (a *app) runCommand(c *ui.Context, id string) bool {
+	if id == undoBlockID || id == redoBlockID { // the Edit menu's, while a block is edited
+		if a.editing == nil {
+			return false
+		}
+		a.syncText(a.text)
+		if id == undoBlockID {
+			a.undoStep()
+		} else {
+			a.redoStep()
+		}
+		a.version++
+		c.Invalidate()
+		return true
+	}
 	cmd := commandByID(id)
 	if cmd == nil || cmd.fixed || cmd.run == nil || cmd.enabled != nil && !cmd.enabled(a) {
 		return false
