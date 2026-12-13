@@ -96,3 +96,22 @@ func TestRetentionProbesSeeHeldText(t *testing.T) {
 	}
 	runtime.KeepAlive(old)
 }
+
+// reindex reuses a page's reference and id slices: what it no longer
+// holds must not stay in them past their length, where nothing reads it
+// but it keeps the old text alive.
+func TestReindexClearsReusedSlices(t *testing.T) {
+	g, p := retentionGraph(t)
+	if len(p.refs) == 0 || len(p.ids) == 0 {
+		t.Fatalf("fixture: refs %v ids %v", p.refs, p.ids)
+	}
+	p.doc = core.ParseBytes([]byte("- changed\n"))
+	g.reindex(p)
+	for _, s := range [][]string{p.refs[:cap(p.refs)], p.ids[:cap(p.ids)]} {
+		for i, v := range s {
+			if v != "" {
+				t.Errorf("entry %d past the length still holds %q", i, v)
+			}
+		}
+	}
+}

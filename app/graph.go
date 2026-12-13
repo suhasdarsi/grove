@@ -428,6 +428,8 @@ func (g *graph) unindex(p *pageState) map[string]string {
 // blocks have each. It touches nothing but p, so pages are read in
 // parallel (loadGraph).
 func (p *pageState) readIndex() {
+	clear(p.refs) // reused: what they held must not stay past their new length
+	clear(p.ids)
 	p.refs, p.ids = p.refs[:0], p.ids[:0]
 	clear(p.supertags)
 	clear(p.tagBlocks)
