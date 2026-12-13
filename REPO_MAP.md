@@ -1,4 +1,4 @@
-<!-- commit: 9b50610 -->
+<!-- commit: b7947e7 -->
 # grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -9,7 +9,7 @@
 - Vet: `go vet ./... && go vet -tags e2e ./e2e`
 - Test (headless): `go test -count=1 ./...`; one test: `go test ./app -run TestName`
 - Black-box core checks: `python3 verify/run.py`
-- Speed: `go test ./app -run '^$' -bench Suite -benchtime=10x`
+- Speed: `go test ./app -run '^$' -bench Suite -benchtime=10x`; parser: `go test ./core -run '^$' -bench Parse`
 - README shots: `cd app && GROVE_SHOTS=../docs/screenshots go test . -run TestReadmeShots`
 - Dev run: `cd app && go tool mygo dev`; build: `cd app && go tool mygo build`
 - Real-window e2e (`-tags e2e`): OFF for agents (AGENTS.md)
@@ -44,11 +44,11 @@
 ## Entry points & data flow
 - `app/main.go` starts the UI; graph folder chosen on first launch (`GROVE_GRAPH` overrides).
 - Pages load into `graph` (index: refs, block ids, supertags); edits → core ops → debounced save of changed lines.
+- `loadGraph`: workers parse + `readIndex` pages; `addNamesAll` fills name-keyed maps in parallel; `addOwn` serial.
 - Keys: `navKeys` → menu-bar picks + `windowKeys` (scopeWindow); block editing `onKey` and chosen blocks `selectionKeys` look up scopeEdit/scopeBlock commands.
 - Settings (theme, fonts, keys, graph, updates) live in the user config dir `Grove/settings.json`; everything else is the Markdown.
 
 ## Conventions & gotchas
-- SPEC.md, DESIGN.md, verify/ belong to the reviewer; commit locally, reviewer pushes.
 - Tests use a temp `GROVE_GRAPH` and temp `HOME`; never a real notes folder. With a temp `HOME`, keep `GOMODCACHE`/`GOCACHE` pointed at the real ones or Go refetches the toolchain.
 - UI in system sans (`fontSans`), notes Paper Mono.
 - Theme/type are package state set by `useType(a.prefs)` each frame; tests reset with `useType(settings{})`. Headless `Wheel` carries no modifiers: call `zoomWheel` directly.
