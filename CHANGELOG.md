@@ -4,6 +4,47 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.29.1] - 2026-12-15
+
+### Changed
+
+- Opening a notes folder no longer freezes the window; a slow one says
+  "Still opening …" and can be left for another.
+- Two copies of Grove running at once keep each other's settings
+  instead of overwriting them.
+- Renaming a field updates rollups on other tags that read it; renaming
+  or deleting a tag updates the relations that point at it.
+- Opening a shared folder names every file still to download at once.
+
+### Fixed
+
+- The caret keeps its place moving up and down across blocks of mixed
+  sizes and scripts.
+- Every backup an action keeps is named in its notice.
+- Trash asks for a new name when a file can't be restored under its own.
+- A notes folder that is gone at launch is never silently made anew.
+- Enter on a zoomed-in page's title, and inside a code block, does what
+  it should; Find unfolds to show a match; a private block is never
+  sent to be organized.
+- A page whose name is too long for a file, an unreadable file, or two
+  files for one page name no longer block renames or saves; quitting
+  keeps such a page's text in a recovery folder.
+- A missing pages folder (renamed, unmounted) no longer blanks every
+  page.
+- Pages with very long names can be deleted and restored.
+- A failed copy to iCloud removes what it wrote, so the folder can be
+  used again.
+- Tags in scripts with combining marks (Devanagari, accents) are read
+  whole; `[[ Foo ]]` links to Foo.
+- Removing the option that is a field's default clears the default;
+  blank checkboxes count as unchecked; the Action Item tag can't be
+  deleted; undoing a field delete brings back the table's sort and
+  group.
+- A settings save that fails stays shown in Settings until one works.
+- Update checks resume after the clock is set back, a release still
+  being published no longer reads as "up to date", and downloads cut
+  short by quitting are cleaned up.
+
 ## [0.29.0] - 2026-12-15
 
 ### Added
