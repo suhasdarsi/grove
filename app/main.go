@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -54,6 +55,9 @@ func main() {
 	if prefsErr != nil {
 		a.prefsBad = true
 		a.notice = settingsUnreadable(sf, prefsErr)
+	}
+	if n := recoveredNotice(); n != "" {
+		a.notice = strings.TrimSpace(a.notice + " " + n)
 	}
 	a.forceTheme = themeOverride(os.Getenv("GROVE_THEME"))
 	if !onIOS {
@@ -135,7 +139,11 @@ func main() {
 	})
 	mygo.App.OnDidResignActive(func() { s.a.flushNow() })
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
-		if s.a.unsavedOnClose() && !e.SessionEnding {
+		if e.SessionEnding {
+			s.a.keepUnsavedAtSessionEnd() // logout or restart: Grove cannot stay
+			return
+		}
+		if s.a.unsavedOnClose() {
 			e.PreventDefault()
 		}
 	})

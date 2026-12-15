@@ -52,6 +52,11 @@ type updates struct {
 	reached bool   // a check reached GitHub: its time is kept in the settings
 	bundle  string // the app being replaced, once installed
 	page    string // a release page to open, from off the UI thread
+	manual  bool   // Check for updates clicked while a background check runs
+	stopDL  func() // cancels the download under way
+	// checking: a check runs while an update is on offer, which stays
+	// offered (and installable) until the check answers.
+	checking bool
 
 	due            time.Time // the next background check
 	install, start bool      // asked for by a click, done before the next frame
@@ -86,12 +91,14 @@ type updView struct {
 	rel   *update.Release
 	pct   float64
 	line  string
+	// checking is a check under way while an update is on offer.
+	checking bool
 }
 
 func (u *updates) view() updView {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	return updView{u.phase, u.rel, u.pct, u.line}
+	return updView{u.phase, u.rel, u.pct, u.line, u.checking}
 }
 
 // updateClicks does, before a frame is built (so that a save is a save,
@@ -132,7 +139,10 @@ func (a *app) updateTick(c *ui.Context, now time.Time) {
 	}
 
 	u.mu.Lock()
-	phase := u.phase
+	phase, checking := u.phase, u.checking
+	if a.notice == installingNotice && u.phase != updInstalling {
+		a.notice = "" // the install it waited on is over
+	}
 	if u.notice != "" {
 		a.notice, u.notice = u.notice, ""
 	}
@@ -146,10 +156,14 @@ func (a *app) updateTick(c *ui.Context, now time.Time) {
 	}
 	u.mu.Unlock()
 
+	if checking {
+		c.After(updatePoll)
+		return
+	}
 	switch phase {
 	case updChecking, updDownloading, updInstalling:
 		c.After(updatePoll)
-	case updIdle:
+	case updIdle, updAvailable: // a newer release than the one offered is found too
 		if a.prefs.NoAutoUpdate || u.version == "" {
 			return
 		}
@@ -178,11 +192,19 @@ func (a *app) updateTick(c *ui.Context, now time.Time) {
 func (a *app) checkUpdate(manual bool) {
 	u := a.upd
 	u.mu.Lock()
-	if u.phase != updIdle && u.phase != updAvailable {
+	if (u.phase == updChecking || u.checking) && manual {
+		u.manual = true // the check under way answers it
+	}
+	if u.checking || u.phase != updIdle && u.phase != updAvailable {
 		u.mu.Unlock()
 		return
 	}
-	u.phase, u.line = updChecking, ""
+	before := u.phase
+	if before == updAvailable {
+		u.checking, u.line = true, "" // the offer stays while it checks
+	} else {
+		u.phase, u.line = updChecking, ""
+	}
 	u.mu.Unlock()
 	u.run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -190,9 +212,18 @@ func (a *app) checkUpdate(manual bool) {
 		r, err := u.u.Check(ctx)
 		u.mu.Lock()
 		defer u.mu.Unlock()
+		manual := manual || u.manual
+		u.manual = false
+		if before == updAvailable {
+			u.checking = false
+			if u.phase != updAvailable { // a download began meanwhile: it goes on
+				return
+			}
+		}
 		u.phase = updIdle
 		switch {
 		case err != nil:
+			u.phase = before // an update found earlier is still there to install
 			if manual {
 				u.line = "Couldn't check for updates"
 			}
@@ -224,6 +255,9 @@ func (a *app) askRestart(c *ui.Context) {
 // readOnlyNotice is the one line shown when Grove cannot replace itself.
 const readOnlyNotice = "Grove can't update itself where it is: drag Grove to Applications from the release page, then open it from there."
 
+// installingNotice is a quit refused while an update installs.
+const installingNotice = "Grove is installing an update. Quit when it finishes, or quit again to stop it."
+
 // beginInstall downloads and installs the release, or, where Grove cannot
 // replace itself, opens the release page and says to drag Grove to
 // Applications. It never asks for a password.
@@ -245,10 +279,12 @@ func (a *app) beginInstall() {
 		a.notice = readOnlyNotice
 		return
 	}
+	ctx, stop := context.WithCancel(context.Background())
 	u.mu.Lock()
-	u.phase, u.pct = updDownloading, 0
+	u.phase, u.pct, u.stopDL = updDownloading, 0, stop
 	u.mu.Unlock()
 	u.run(func() {
+		defer stop()
 		fail := func(what string, err error) {
 			u.mu.Lock()
 			u.phase, u.notice = updAvailable, what+": "+err.Error()
@@ -260,17 +296,26 @@ func (a *app) beginInstall() {
 			return
 		}
 		defer os.RemoveAll(dir) // the download goes once installed or refused
-		dmg, err := u.u.Download(context.Background(), r, dir, func(p float64) {
+		dmg, err := u.u.Download(ctx, r, dir, func(p float64) {
 			u.mu.Lock()
 			u.pct = p
 			u.mu.Unlock()
 		})
+		u.mu.Lock()
+		canceled := ctx.Err() != nil // asked for under the lock: a late cancel installs nothing
+		if canceled {
+			u.phase, u.notice, u.stopDL = updAvailable, "Download canceled.", nil
+		}
+		u.mu.Unlock()
+		if canceled {
+			return
+		}
 		if err != nil {
 			fail("Couldn't download the update", err)
 			return
 		}
 		u.mu.Lock()
-		u.phase = updInstalling
+		u.phase, u.stopDL = updInstalling, nil
 		u.mu.Unlock()
 		if _, err := u.installT(dmg, bundle); err != nil {
 			if errors.Is(err, update.ErrReadOnly) {
@@ -353,9 +398,24 @@ func (a *app) updateSettings(c *ui.Context) {
 			name = "Grove (a development build, never updated)"
 		}
 		tsUI.on(ui.Text(c, name)).TextColor(th.text2).SingleLine().Grow(1)
-		if a.button(c, "check updates", pick(v.phase == updChecking, "Checking…", "Check for updates"), false).Clicked() {
-			a.checkUpdate(true)
-			c.Invalidate()
+		switch v.phase {
+		case updDownloading:
+			// A stalled download can be stopped rather than waited out.
+			if a.button(c, "cancel update download", "Cancel download", false).Clicked() {
+				u.mu.Lock()
+				if u.stopDL != nil {
+					u.stopDL()
+				}
+				u.mu.Unlock()
+				c.Invalidate()
+			}
+		case updInstalling, updReady:
+			// An update is under way or ready: nothing to check.
+		default:
+			if a.button(c, "check updates", pick(v.phase == updChecking || v.checking, "Checking…", "Check for updates"), false).Clicked() {
+				a.checkUpdate(true)
+				c.Invalidate()
+			}
 		}
 	})
 	if v.rel != nil && v.phase >= updAvailable {

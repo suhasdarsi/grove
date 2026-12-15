@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -331,28 +333,34 @@ type app struct {
 	// The window: the sidebar's rows and list, whether it is hidden, the
 	// favorites (as the config holds them) and the recent pages, where
 	// those are kept, the first key of a chord, and the search palette.
-	side        []sideItem
-	sideKey     [3]int
-	sideList    ui.ListState
-	failedPage  *pageState // the outstanding failed write offered for recovery
-	sideHidden  bool
-	favorites   []string
-	favGen      int
-	configStamp stamp
-	recent      []string
-	recentFile  string
-	chordT      time.Time
-	chordG      time.Time
-	pal         *palette
-	viewAnchor  *core.Block // a tag view switching List and Cards: the result to keep in view
-	anchorTries int         // frames spent reaching it in the cards
-	pageRowsOK  [3]bool     // pageRows[i] is for pageRowsKey[i] (an empty list too)
-	markKey     markKey
-	markOK      bool
-	mark        int
-	anchorCards bool        // the anchor is for the cards (else the list)
-	renameBack  *place      // a tag's view a rename from its row returns to
-	picker      *iconPicker // the tag icon picker, when open
+	side       []sideItem
+	sideKey    [3]int
+	sideList   ui.ListState
+	failedPage *pageState // the outstanding failed write offered for recovery
+	// quitAsked is a close refused for a failed save: asked again within
+	// ten seconds, Grove keeps the unsaved pages in a recovery folder and
+	// closes (recovered names it); installQuitAt does so for an update
+	// still installing.
+	quitAsked, installQuitAt time.Time
+	recovered                string
+	sideHidden               bool
+	favorites                []string
+	favGen                   int
+	configStamp              stamp
+	recent                   []string
+	recentFile               string
+	chordT                   time.Time
+	chordG                   time.Time
+	pal                      *palette
+	viewAnchor               *core.Block // a tag view switching List and Cards: the result to keep in view
+	anchorTries              int         // frames spent reaching it in the cards
+	pageRowsOK               [3]bool     // pageRows[i] is for pageRowsKey[i] (an empty list too)
+	markKey                  markKey
+	markOK                   bool
+	mark                     int
+	anchorCards              bool        // the anchor is for the cards (else the list)
+	renameBack               *place      // a tag's view a rename from its row returns to
+	picker                   *iconPicker // the tag icon picker, when open
 
 	// The header's menu and the journal's calendar: whether open, where
 	// they hang from (their button's or the title's last bounds), and
@@ -2142,12 +2150,98 @@ func (a *app) flushNow() error {
 
 // unsavedOnClose is flushNow before the window closes or Grove quits: a
 // page that can't be saved stops it, and the notice says which.
+//
+// A save that keeps failing (a read-only file, a full or unplugged disk)
+// must not keep Grove open for good: asked again within ten seconds,
+// Grove writes the unsaved pages into a folder of its own and closes.
 func (a *app) unsavedOnClose() bool {
-	if err := a.flushNow(); err != nil {
-		a.notice = "Not closed: " + err.Error()
+	if a.recovered != "" { // kept already: OnBeforeQuit then OnClose both ask
+		return false
+	}
+	now := time.Now()
+	if a.upd != nil && a.upd.view().phase == updInstalling {
+		// Quitting now would leave the update's disk image mounted; a
+		// second quit within 10 s goes anyway, should the install hang.
+		if a.installQuitAt.IsZero() || now.Sub(a.installQuitAt) > 10*time.Second {
+			a.installQuitAt = now
+			a.notice = installingNotice
+			return true
+		}
+	}
+	err := a.flushNow()
+	if err == nil {
+		return false
+	}
+	if a.quitAsked.IsZero() || now.Sub(a.quitAsked) > 10*time.Second {
+		a.quitAsked = now
+		a.notice = "Not closed: " + err.Error() + ". Close again to keep the unsaved changes in a recovery folder."
 		return true
 	}
+	dir, rerr := a.recoverUnsaved(now)
+	if rerr != nil {
+		a.notice = "Not closed: could not keep the unsaved changes (" + rerr.Error() + ")."
+		return true
+	}
+	a.recovered = dir
 	return false
+}
+
+// keepUnsavedAtSessionEnd writes pages that cannot be saved into a
+// recovery folder when the Mac logs out or restarts: Grove cannot refuse.
+func (a *app) keepUnsavedAtSessionEnd() {
+	if a.recovered != "" || a.flushNow() == nil {
+		return
+	}
+	if dir, err := a.recoverUnsaved(time.Now()); err == nil {
+		a.recovered = dir
+	}
+}
+
+// recoverUnsaved writes every page whose save failed into a folder of its
+// own under Grove's settings folder, as the Markdown Grove would have saved.
+func (a *app) recoverUnsaved(now time.Time) (string, error) {
+	cfg, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(cfg, "Grove", "Recovered", now.Format("2006-01-02 150405"))
+	kept := 0
+	for _, p := range a.g.byName {
+		failed := p.openErr != nil || p.st != nil && p.st.lastWriteError() != nil
+		if p.doc == nil || !failed {
+			continue
+		}
+		path := filepath.Join(dir, filepath.FromSlash(p.rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(path, core.Serialize(p.doc), 0o644); err != nil {
+			return "", err
+		}
+		kept++
+	}
+	if kept == 0 {
+		return "", errors.New("no page to keep")
+	}
+	// Named at the next launch: Grove is gone before a notice could show.
+	_ = os.WriteFile(filepath.Join(cfg, "Grove", "Recovered", "unseen"), []byte(dir), 0o644)
+	return dir, nil
+}
+
+// recoveredNotice names the folder unsaved pages were kept in when Grove
+// last quit, once.
+func recoveredNotice() string {
+	cfg, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	mark := filepath.Join(cfg, "Grove", "Recovered", "unseen")
+	dir, err := os.ReadFile(mark)
+	if err != nil {
+		return ""
+	}
+	os.Remove(mark)
+	return "Grove quit with changes it could not save; they are in " + string(dir) + "."
 }
 
 // saveDue saves the pages whose save delay has passed, and asks for a

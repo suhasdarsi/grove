@@ -114,11 +114,11 @@ func TestAnUpdateIsOfferedAFewSecondsAfterLaunch(t *testing.T) {
 	if h.a.prefs.UpdateChecked.IsZero() || !readSettings(h.a.settingsFile).UpdateChecked.Equal(h.a.prefs.UpdateChecked) {
 		t.Fatal("the check's time is not kept")
 	}
-	// at most once a day
+	// at most twice a day, an update on offer or not
 	n := f.hits.Load()
-	h.tt.Advance(23 * time.Hour)
+	h.tt.Advance(11 * time.Hour)
 	if f.hits.Load() != n {
-		t.Fatal("checked again within a day")
+		t.Fatal("checked again within 12 hours")
 	}
 }
 
