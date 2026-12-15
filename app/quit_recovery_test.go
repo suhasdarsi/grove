@@ -398,11 +398,15 @@ func TestAPageOpeningOntoAFileShowsIt(t *testing.T) {
 		t.Fatal("exists already")
 	}
 	os.WriteFile(filepath.Join(h.a.dir, filepath.FromSlash(p.rel)), []byte("- written elsewhere\n"), 0o644)
+	gen := h.a.g.filesGen
 	if err := h.a.open(p); err != nil {
 		t.Fatal(err)
 	}
 	if got := string(core.Serialize(p.doc)); !strings.Contains(got, "written elsewhere") {
 		t.Fatalf("shows %q", got)
+	}
+	if h.a.g.filesGen == gen { // the page list gains it now, not at the next save
+		t.Fatal("the page list was not told")
 	}
 }
 
@@ -464,6 +468,7 @@ func TestAnUnreadableFileDoesNotBlockRenames(t *testing.T) {
 // A page whose name is too long for a file never blocks work on the
 // others, and renaming it shorter saves it.
 func TestAPageNameTooLongForAFileBlocksNothing(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	h := open(t, "pages/p.md", map[string]string{"pages/p.md": "- one\n", "pages/o.md": "- other\n"})
 	long := strings.Repeat("é", 300)
 	lp := h.a.g.page(long)
@@ -478,6 +483,23 @@ func TestAPageNameTooLongForAFileBlocksNothing(t *testing.T) {
 	if !h.a.renamePage(h.a.g.find("o"), "o2") {
 		t.Fatalf("another page's rename refused: %q", h.a.notice)
 	}
+	// Quitting is not let through: the text would be lost. Asked again,
+	// it is kept in a recovery folder, under a name a file can have.
+	if !h.a.unsavedOnClose() {
+		t.Fatal("quit with a page no file can hold")
+	}
+	if h.a.unsavedOnClose() {
+		t.Fatalf("not kept: %q", h.a.notice)
+	}
+	names, err := os.ReadFile(filepath.Join(h.a.recovered, "names.txt"))
+	if err != nil || !strings.Contains(string(names), "is the page "+long) {
+		t.Fatalf("names.txt %q, %v", names, err)
+	}
+	short, _, _ := strings.Cut(string(names), " is the page ")
+	if got, _ := os.ReadFile(filepath.Join(h.a.recovered, filepath.FromSlash(short))); !strings.Contains(string(got), "kept text") {
+		t.Fatalf("recovered %q", got)
+	}
+	h.a.recovered = ""
 	if !h.a.renamePage(lp, "short") {
 		t.Fatalf("renaming it shorter refused: %q", h.a.notice)
 	}
@@ -492,6 +514,50 @@ func TestAPageNameTooLongForAFileBlocksNothing(t *testing.T) {
 func TestTwoFilesForOnePageNameAreNamed(t *testing.T) {
 	h := open(t, "pages/x.md", map[string]string{"pages/x.md": "- x\n", "pages/A B.md": "- one\n", "pages/A%20B.md": "- two\n"})
 	if !strings.Contains(h.a.carryNotice, "A B.md") || !strings.Contains(h.a.carryNotice, "A%20B.md") {
+		t.Fatalf("notice %q", h.a.carryNotice)
+	}
+}
+
+// The whole pages folder gone (renamed, a disk unmounted) is not every
+// page deleted: they stay as they were, and the notice says why. A page
+// whose file alone goes is let go of, as before.
+func TestAGonePagesFolderKeepsItsPages(t *testing.T) {
+	h := open(t, "pages/a.md", map[string]string{"pages/a.md": "- kept\n", "pages/b.md": "- b\n"})
+	os.Rename(filepath.Join(h.a.dir, "pages"), filepath.Join(h.a.dir, "pages moved"))
+	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+	if p := h.a.g.find("a"); !p.exists || !strings.Contains(string(core.Serialize(p.doc)), "kept") {
+		t.Fatalf("page a blanked: %q", core.Serialize(p.doc))
+	}
+	if !strings.Contains(h.a.notice, "pages folder can't be read") {
+		t.Fatalf("notice %q", h.a.notice)
+	}
+	os.Rename(filepath.Join(h.a.dir, "pages moved"), filepath.Join(h.a.dir, "pages"))
+	os.Remove(filepath.Join(h.a.dir, "pages", "b.md"))
+	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+	if h.a.g.find("b").exists {
+		t.Fatal("a removed file kept")
+	}
+}
+
+// Two days a partial title format names alike: the newest is the page
+// shown, and the notice names the other.
+func TestTheNewestDayOfOneTitleIsShown(t *testing.T) {
+	h := open(t, "pages/x.md", map[string]string{
+		"pages/x.md":             "- x\n",
+		"grove/config.json":      `{"journalTitleFormat":"MMMM yyyy"}`,
+		"journals/2026_12_01.md": "- first\n",
+		"journals/2026_12_14.md": "- latest\n",
+	})
+	var shown *pageState
+	for _, p := range h.a.g.byName {
+		if p.journal() {
+			shown = p
+		}
+	}
+	if shown == nil || shown.rel != "journals/2026_12_14.md" {
+		t.Fatalf("shown %+v", shown)
+	}
+	if !strings.Contains(h.a.carryNotice, "2026_12_01.md") {
 		t.Fatalf("notice %q", h.a.carryNotice)
 	}
 }

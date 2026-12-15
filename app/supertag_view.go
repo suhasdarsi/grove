@@ -284,7 +284,15 @@ func tagViewKey(dir, tag string) string {
 // tagView is the tag's own table's view, from the settings: a sort or
 // group on a field the tag no longer defines is dropped, there and here.
 func (a *app) tagView(tag string) tableView {
-	v, ok := a.prefs.TagViews[tagViewKey(a.dir, tag)]
+	key := tagViewKey(a.dir, tag)
+	v, ok := a.prefs.TagViews[key]
+	if before, kept := a.viewsBefore[key]; kept && (!ok || before != v) {
+		if _, unknown := a.checkView(tag, before, true); unknown == "" { // an undo brought the field back
+			delete(a.viewsBefore, key)
+			a.setTagView(tag, before)
+			return before
+		}
+	}
 	if !ok {
 		return defaultTagView
 	}

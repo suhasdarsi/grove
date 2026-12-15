@@ -39,8 +39,10 @@ func setLine(doc *Document, row *Block, key, value string) error {
 	for _, child := range row.Children {
 		k, _, ok := strings.Cut(firstLineOf(child.Content), ":")
 		if ok && strings.EqualFold(strings.TrimSpace(k), key) {
+			if line != nil { // the reader takes the last, an edit the first: neither is sure
+				return fmt.Errorf("the field has two %q lines; keep one on the tag's page, then try again", key)
+			}
 			line = child
-			break
 		}
 	}
 	content := key + ": " + value

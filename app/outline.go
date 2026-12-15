@@ -382,6 +382,7 @@ type app struct {
 	optionRename  *optionRename                // a renamed option notes use: its definition asks whether they follow
 	fieldRename   *fieldRename                 // a renamed field notes have: its definition asks whether they follow
 	fieldRenames  map[string]map[string]string // by tag view key: field names renamed this session, each to the other, so saved views follow an undo
+	viewsBefore   map[string]tableView         // by tag view key: the saved view before a field it named was deleted, back when an undo brings the field back
 	defsSeen      map[string][]core.Field      // tagDefs this frame, by tag as asked
 	edits         int                          // counts every edit: arranged results are kept until the next
 	arranged      map[arrangeKey]*arrangement
@@ -396,15 +397,18 @@ type app struct {
 	// chosen, which the shell opens after this frame.
 	prefs            settings
 	settingsFile     string
-	forceTheme       string  // "light" or "dark" from GROVE_THEME; never saved
-	prefsBad         bool    // the settings file could not be read: kept aside before the first save
-	prefsSeen        []byte  // the settings file as this process last read or wrote it; nil unknown (see mergeSettings)
-	wantAnchor       int     // with wantCaret, the other end of the selection to put; -1 none
-	zoomAcc          float32 // ⌘-scroll not yet a step of text size
-	focusMode        bool    // only the note shows (writing.go)
-	focusSide        bool    // the sidebar's hiding before focus mode
-	twKey            [2]int  // typewriter: the block and line last scrolled to
-	listH            float32 // the note's list's height, last frame
+	forceTheme       string      // "light" or "dark" from GROVE_THEME; never saved
+	prefsBad         bool        // the settings file could not be read: kept aside before the first save
+	prefsSeen        []byte      // the settings file as this process last read or wrote it; nil unknown (see mergedSettings)
+	folderSeen       folderPrefs // the launch folder as this process last read or wrote it
+	pagesGone        bool        // the last scan could not read the pages folder (its pages are kept)
+	prefsSaveErr     string      // why the last settings save failed; "" saved
+	wantAnchor       int         // with wantCaret, the other end of the selection to put; -1 none
+	zoomAcc          float32     // ⌘-scroll not yet a step of text size
+	focusMode        bool        // only the note shows (writing.go)
+	focusSide        bool        // the sidebar's hiding before focus mode
+	twKey            [2]int      // typewriter: the block and line last scrolled to
+	listH            float32     // the note's list's height, last frame
 	find             *findState
 	agentExe         func() (string, error) // the binary the grove command runs (agent.go)
 	deleteAsk        *pageState             // a page the sidebar's menu would delete, asked about first
@@ -661,6 +665,7 @@ func (a *app) openStoreOf(p *pageState, forgetView bool) error {
 	}
 	if data != nil && !p.exists {
 		p.exists = true
+		a.g.filesGen++ // the page list and its counts gain it
 	}
 	return nil
 }
@@ -710,7 +715,7 @@ func (a *app) shutdown() error {
 	}
 	// A save that failed while it waited is tried once more; one that
 	// fails again leaves its page unsaved, and the error names it.
-	return a.flushEditing()
+	return a.flushPages(true)
 }
 
 // closeAll stops every file's writer, after shutdown; it refuses, and
@@ -2336,7 +2341,7 @@ func (a *app) flushNow() error {
 		a.runToggle(a.toggle.at)
 	}
 	a.finishSupertagEdit(true)
-	return a.flushEditing()
+	return a.flushPages(true)
 }
 
 // unsavedOnClose is flushNow before the window closes or Grove quits: a
@@ -2430,6 +2435,29 @@ func (a *app) recoverUnsaved(now time.Time) (string, error) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return "", err
 		}
+		if base := filepath.Base(path); len(base) > maxRecoveredName {
+			// A name no file can have: a short one, and the page's own
+			// name in names.txt beside it.
+			short := shortName(strings.TrimSuffix(base, ".md"), maxRecoveredName-16)
+			for i := 1; ; i++ {
+				path = filepath.Join(filepath.Dir(path), fmt.Sprintf("%s (%d).md", short, i))
+				if _, err := os.Lstat(path); os.IsNotExist(err) {
+					break
+				}
+			}
+			f, err := os.OpenFile(filepath.Join(dir, "names.txt"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+			if err != nil {
+				return "", err
+			}
+			rel, _ := filepath.Rel(dir, path)
+			_, err = fmt.Fprintf(f, "%s is the page %s\n", filepath.ToSlash(rel), p.name)
+			if cerr := f.Close(); err == nil {
+				err = cerr
+			}
+			if err != nil {
+				return "", err
+			}
+		}
 		if err := os.WriteFile(path, core.Serialize(p.doc), 0o644); err != nil {
 			return "", err
 		}
@@ -2446,6 +2474,21 @@ func (a *app) recoverUnsaved(now time.Time) (string, error) {
 		f.Close()
 	}
 	return dir, nil
+}
+
+// maxRecoveredName is the longest file name a recovery writes, in bytes:
+// under every disk's 255.
+const maxRecoveredName = 200
+
+// shortName is name cut to at most n bytes, at a character's end.
+func shortName(name string, n int) string {
+	if len(name) <= n {
+		return name
+	}
+	for n > 0 && !utf8.RuneStart(name[n]) {
+		n--
+	}
+	return name[:n]
 }
 
 // recoveredNotice names the folder unsaved pages were kept in when Grove

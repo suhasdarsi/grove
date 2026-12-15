@@ -418,7 +418,7 @@ func (a *app) tagMenu(c *ui.Context, m *ui.Menu, name string) {
 	if m.Item("Change icon and colour…").Chosen() {
 		a.openIconPicker(name)
 	}
-	if m.Item("Delete tag…").Chosen() {
+	if m.Item("Delete tag…").Disabled(strings.EqualFold(name, actionSupertag)).Chosen() {
 		a.askDeleteTag(name)
 	}
 	m.Separator()

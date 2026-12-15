@@ -205,7 +205,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 					c.Invalidate()
 				}
 				m.Separator()
-				if m.Item("Delete tag…").Chosen() {
+				if m.Item("Delete tag…").Disabled(strings.EqualFold(name, actionSupertag)).Chosen() {
 					a.askDeleteTag(name)
 					c.Invalidate()
 				}

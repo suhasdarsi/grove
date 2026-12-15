@@ -140,7 +140,7 @@ func TagMarkdown(name string) string {
 }
 
 func isTagRune(r rune) bool {
-	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' || r == '/'
+	return unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsDigit(r) || r == '_' || r == '-' || r == '/' // a mark: Devanagari's vowel signs, an accent written apart
 }
 
 // tagTok is one tag of a tag line: its name and its bytes in the line.

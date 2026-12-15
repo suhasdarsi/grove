@@ -235,6 +235,15 @@ func TestConfigureSupertagSetsTypesAndOptions(t *testing.T) {
 	if got := h.fileOf("pages/Blog Post.md"); !strings.Contains(got, "options: Draft, Published, Archived\n") {
 		t.Fatalf("remove option: %q", got)
 	}
+	// Removing the default's option takes the default too.
+	if err := h.tt.Click("Remove option Draft"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	h.flushAll()
+	if got := h.fileOf("pages/Blog Post.md"); !strings.Contains(got, "\t- Status:\n") || !strings.Contains(got, "options: Published, Archived\n") {
+		t.Fatalf("remove the default's option: %q", got)
+	}
 	// Beta's "in REVIEW" no longer fits; it is kept as written.
 	if !strings.Contains(h.fileOf("pages/Beta.md"), "Status:  in REVIEW \n") {
 		t.Fatal("removing an option changed a note")

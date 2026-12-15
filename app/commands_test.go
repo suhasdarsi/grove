@@ -178,6 +178,7 @@ func TestTurnInto(t *testing.T) {
 	for _, c := range [][3]string{
 		{"TODO buy", "h1", "# buy"}, {"## head", "task", "TODO head"}, {"> said", "text", "said"},
 		{"DONE [#A] x", "quote", "> [#A] x"}, {"line", "code", "```\nline\n```"}, {"```\ncode\n```", "text", "code"},
+		{"TODO [#A] x", "h2", "[#A] ## x"}, {"[#B] ## x", "h1", "[#B] # x"}, {"[#C] # x", "text", "[#C] x"},
 	} {
 		if got := turnInto(c[0], c[1]); got != c[2] {
 			t.Errorf("%q as %s: %q, want %q", c[0], c[1], got, c[2])

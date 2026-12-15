@@ -25,12 +25,18 @@ type scanResult struct {
 	stamps      map[string]stamp // rel -> stamp
 	config      stamp
 	trash       []core.Recycled
+	gone        map[string]bool // "pages" or "journals" when that whole folder could not be read
 }
 
 // scanGraph lists the graph in dir, naming journals in format. It takes
 // copies, not the app: the window runs it off the UI thread.
 func scanGraph(dir, format string) scanResult {
-	r := scanResult{files: listPages(dir, format), stamps: map[string]stamp{}}
+	r := scanResult{files: listPages(dir, format), stamps: map[string]stamp{}, gone: map[string]bool{}}
+	for _, sub := range []string{"pages", "journals"} {
+		if _, err := os.ReadDir(filepath.Join(dir, sub)); err != nil {
+			r.gone[sub] = true
+		}
+	}
 	for _, f := range r.files {
 		if st, err := stampOf(filepath.Join(dir, filepath.FromSlash(f.rel))); err == nil {
 			r.stamps[f.rel] = st
@@ -91,6 +97,10 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 		return
 	}
 	a.drive.issue = ""
+	if r.gone["pages"] && !a.pagesGone && a.hasFiles("pages/") { // said once, when it goes
+		a.notice = "The pages folder can't be read, so its pages are kept as they were. Put it back, or choose the folder again in Settings."
+	}
+	a.pagesGone = r.gone["pages"]
 	if len(r.unavailable) > 0 {
 		a.drive.issue = "Some files are offline. Download them in Files or Finder to refresh them."
 	}
@@ -135,7 +145,10 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 	}
 	for _, p := range a.g.byName {
 		a.syncTyped(p) // text typed this frame counts as an edit: the page is kept, to be written again
-		if p.exists && !seen[p] && !r.unavailable[p.rel] && a.settled(p) {
+		// A whole folder gone (renamed, unmounted, not synced yet) is not
+		// every page in it deleted: they stay as they are.
+		folder, _, _ := strings.Cut(p.rel, "/")
+		if p.exists && !seen[p] && !r.unavailable[p.rel] && !r.gone[folder] && a.settled(p) {
 			path := filepath.Join(a.dir, filepath.FromSlash(p.rel))
 			if _, err := os.Stat(path); !os.IsNotExist(err) || core.CloudPlaceholder(path) {
 				continue // written since the scan began
@@ -153,6 +166,16 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 			a.version++
 		}
 	}
+}
+
+// hasFiles is whether a page Grove holds has a file under prefix.
+func (a *app) hasFiles(prefix string) bool {
+	for _, p := range a.g.byName {
+		if p.exists && strings.HasPrefix(p.rel, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // syncTyped syncs text typed into p's edited block and not yet synced,

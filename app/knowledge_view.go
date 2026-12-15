@@ -186,7 +186,7 @@ func (k *organizer) currentSource(p *pageState, src extraction) bool {
 	}
 	if k.checkedPage != p || k.checkedIndex != p.indexed {
 		k.checkedPage, k.checkedIndex = p, p.indexed
-		k.checkedHash = sourceHash(core.Serialize(p.doc))
+		k.checkedHash = sourceHash(withoutPrivate(p.doc))
 	}
 	return k.checkedHash == src.Hash
 }

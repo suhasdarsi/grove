@@ -236,3 +236,20 @@ func TestCompactRelationPreview(t *testing.T) {
 	h.tt.Frame()
 	h.showing("Data privacy")
 }
+
+// A related note whose checkbox is left blank counts as unchecked.
+func TestUncheckedCountsABlankCheckbox(t *testing.T) {
+	h := open(t, "pages/Company.md", map[string]string{
+		"pages/Company.md": "- Supertag fields\n  supertag-template:: true\n\t- People:\n\t\t- type: relation\n\t\t- relation-tag: Person\n\t- Active:\n\t\t- type: rollup\n\t\t- rollup-via: People\n\t\t- rollup-property: Done\n\t\t- rollup-calculate: Unchecked\n",
+		"pages/Person.md":  "- Supertag fields\n  supertag-template:: true\n\t- Done:\n\t\t- type: checkbox\n",
+		"pages/Orchard.md": "#Company\nPeople: [[Ada]], [[June]], [[Kim]]\n",
+		"pages/Ada.md":     "#Person\nDone: No\n",
+		"pages/June.md":    "#Person\nDone: Yes\n",
+		"pages/Kim.md":     "#Person\n",
+	})
+	h.tt.Frame()
+	b := h.a.g.find("Orchard").doc.Pre()
+	if got := h.a.viewValue("Company", b, h.a.fieldDefOf("Company", "Active")); got != "2" {
+		t.Fatalf("unchecked %s, want 2", got)
+	}
+}

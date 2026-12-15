@@ -61,3 +61,20 @@ func replaceOnce(s, old, new string) string {
 	}
 	return strings.Replace(s, old, new, 1)
 }
+
+// A rename of the case alone, with a rollup already spelling the new
+// name: nothing to change there, and the rename is not refused.
+func TestACaseRenameWithARollupSpelledSoAlready(t *testing.T) {
+	person := "- Supertag fields\n  supertag-template:: true\n\t- Done:\n\t\t- type: checkbox\n"
+	company := "- Supertag fields\n  supertag-template:: true\n\t- People:\n\t\t- type: relation\n\t\t- relation-tag: Person\n" +
+		"\t- Active:\n\t\t- type: rollup\n\t\t- rollup-via: People\n\t\t- rollup-property: done\n\t\t- rollup-calculate: Checked\n"
+	dir := writeGraph(t, map[string]string{"pages/Person.md": person, "pages/Company.md": company})
+	plan, err := PlanFieldRename(dir, "Person", "Done", "done")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApplyFieldRename(plan, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	sameFiles(t, dir, map[string]string{"pages/Company.md": company, "pages/Person.md": strings.Replace(person, "- Done:", "- done:", 1)})
+}

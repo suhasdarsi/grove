@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -89,5 +90,29 @@ func TestResetTagView(t *testing.T) {
 	h.tt.Frame()
 	if _, ok := h.a.prefs.TagViews[tagViewKey(h.a.dir, "Blog Post")]; ok || h.a.tagView("Blog Post") != defaultTagView {
 		t.Fatal("not reset")
+	}
+}
+
+// Deleting the field the tag's table is sorted and grouped by drops them;
+// undoing the delete brings them back.
+func TestUndoingAFieldDeleteKeepsTheTablesView(t *testing.T) {
+	h := previewHarness(t, 1300)
+	h.a.settingsFile = filepath.Join(t.TempDir(), "settings.json")
+	h.a.setTagView("Blog Post", tableView{Sort: "Words", Desc: true, Group: "Words"})
+	h.click("Supertag options")
+	h.chooseMenu("Edit definition")
+	h.tt.Frame()
+	h.tt.Advance(time.Second)
+	h.tt.Frame()
+	h.clickNamed("Field Words")
+	h.chooseMenu("Delete field")
+	h.tt.Frame()
+	if v := h.a.tagView("Blog Post"); v.Sort != "" || v.Group != "" {
+		t.Fatalf("view on a deleted field: %+v", v)
+	}
+	h.a.undoStep()
+	h.tt.Frame()
+	if v := h.a.tagView("Blog Post"); v != (tableView{Sort: "Words", Desc: true, Group: "Words"}) {
+		t.Fatalf("after the undo: %+v", v)
 	}
 }

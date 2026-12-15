@@ -892,7 +892,7 @@ func (a *app) optionsEditor(c *ui.Context, e paneEntry, def core.Field) {
 					Role(ui.RoleButton).Cursor(ui.CursorPointer)
 				if x.Clicked() {
 					removed = true
-					a.setOptions(e.p, def.Name, slices.Delete(slices.Clone(def.Options), k, k+1))
+					a.removeOption(e.p, def.Name, o)
 					c.Invalidate()
 				}
 			})
@@ -910,7 +910,7 @@ func (a *app) optionsEditor(c *ui.Context, e paneEntry, def core.Field) {
 					move(k + 1)
 				}
 				if m.Item("Remove option").Chosen() {
-					a.setOptions(e.p, def.Name, slices.Delete(slices.Clone(def.Options), k, k+1))
+					a.removeOption(e.p, def.Name, o)
 				}
 			})
 			if !removed && (chip.Clicked() || chip.Shortcut(0, ui.KeyEnter)) {
@@ -940,6 +940,39 @@ func (a *app) setOptions(p *pageState, field string, options []string) bool {
 			return err
 		}
 		return core.SetFieldOptions(p.doc, template, field, options)
+	})
+}
+
+// removeOption takes option o off a choice field, and off its default
+// when the default is o (or, for a multi-choice, holds it): one edit. A
+// default naming no option would read as invalid.
+func (a *app) removeOption(p *pageState, field, o string) {
+	if err := a.open(p); err != nil {
+		a.notice = err.Error()
+		return
+	}
+	defer a.use(&a.note)()
+	a.cur = p
+	a.change(func() error {
+		template, err := ensureSupertagTemplate(p)
+		if err != nil {
+			return err
+		}
+		def := a.cellDefOf(p, field)
+		opts := slices.DeleteFunc(slices.Clone(def.Options), func(x string) bool { return strings.EqualFold(x, o) })
+		if err := core.SetFieldOptions(p.doc, template, field, opts); err != nil {
+			return err
+		}
+		if v, held := core.RenamedValue(def.TypeOf(), def.Value, o, ""); held {
+			var keep []string
+			for _, part := range core.MultiValues(v) {
+				if strings.TrimSpace(part) != "" {
+					keep = append(keep, part)
+				}
+			}
+			return core.SetBlockField(p.doc, template, field, strings.Join(keep, ", "), a.tagDefs)
+		}
+		return nil
 	})
 }
 
@@ -1136,14 +1169,14 @@ func (a *app) fieldMenu(m *ui.Menu, p *pageState, field string) {
 		}
 		n = len(template.Children)
 	}
-	edit := func(op string) {
+	edit := func(op string) bool {
 		if err := a.open(p); err != nil {
 			a.notice = err.Error()
-			return
+			return false
 		}
 		defer a.use(&a.note)()
 		a.cur = p
-		a.change(func() error {
+		ok := a.change(func() error {
 			row := core.FieldRow(templateBlock(p), field)
 			if row == nil {
 				return fmt.Errorf("#%s has no field %q", p.name, field)
@@ -1152,6 +1185,7 @@ func (a *app) fieldMenu(m *ui.Menu, p *pageState, field string) {
 		})
 		a.g.reindex(p)
 		a.forgetDefs()
+		return ok
 	}
 	if m.Item("Move up").Disabled(template == nil || i == 0).Chosen() && i > 0 {
 		edit("move_up")
@@ -1161,7 +1195,15 @@ func (a *app) fieldMenu(m *ui.Menu, p *pageState, field string) {
 	}
 	m.Separator()
 	if m.Item("Delete field").Disabled(template == nil).Chosen() && template != nil {
-		edit("delete")
-		a.notice = fmt.Sprintf("Deleted the field %s from #%s. Notes keep their %s lines as text.", field, p.name, field)
+		key := tagViewKey(a.dir, p.name)
+		if v, ok := a.prefs.TagViews[key]; ok && (strings.EqualFold(v.Sort, field) || strings.EqualFold(v.Group, field)) {
+			if a.viewsBefore == nil {
+				a.viewsBefore = map[string]tableView{}
+			}
+			a.viewsBefore[key] = v
+		}
+		if edit("delete") {
+			a.notice = fmt.Sprintf("Deleted the field %s from #%s. Notes keep their %s lines as text.", field, p.name, field)
+		}
 	}
 }

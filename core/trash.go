@@ -66,6 +66,15 @@ func (g *Graph) TrashPage(p *Page) (string, error) {
 		return "", err
 	}
 	base := strings.ReplaceAll(p.File, "/", "_")
+	if len(base) > 255 { // "pages_" would make the name longer than a file's can be: in a folder of its kind instead
+		base = p.File
+		if err := within(g.Dir, RecycleDir+"/"+path.Dir(base)); err != nil {
+			return "", err
+		}
+		if err := os.MkdirAll(filepath.Join(g.Dir, filepath.FromSlash(RecycleDir), filepath.FromSlash(path.Dir(base))), 0o755); err != nil {
+			return "", err
+		}
+	}
 	rel := RecycleDir + "/" + base
 	for i := 2; ; i++ {
 		if _, err := os.Lstat(filepath.Join(g.Dir, filepath.FromSlash(rel))); os.IsNotExist(err) {
@@ -166,6 +175,20 @@ func listRoot(root *os.Root, dir string) ([]Recycled, error) {
 		out = append(out, Recycled{File: RecycleDir + "/" + rel, From: from, Page: recycledPage(from, cfg.Format()), Moved: moved,
 			Link: info.Mode()&os.ModeSymlink != 0, info: info})
 	}
+	kinds := func(prefix string) { // pages/ and journals/: names too long for "pages_"
+		for _, kind := range []string{"pages", "journals"} {
+			files, err := readDir(root, prefix+kind)
+			if err != nil {
+				continue
+			}
+			for _, f := range files {
+				if !f.IsDir() {
+					add(prefix + kind + "/" + f.Name())
+				}
+			}
+		}
+	}
+	kinds("")
 	for _, e := range entries {
 		if !e.IsDir() {
 			add(e.Name())
@@ -183,6 +206,7 @@ func listRoot(root *os.Root, dir string) ([]Recycled, error) {
 				add(e.Name() + "/" + f.Name())
 			}
 		}
+		kinds(e.Name() + "/")
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if !out[i].Moved.Equal(out[j].Moved) {
@@ -442,10 +466,19 @@ func recycleRoot(dir string) (string, error) {
 func recycledFrom(rel string) (string, bool) {
 	name := rel
 	if d, n, sub := strings.Cut(rel, "/"); sub {
-		if _, err := strconv.Atoi(d); err != nil || strings.Contains(n, "/") {
-			return "", false
+		if _, err := strconv.Atoi(d); err == nil {
+			name = n
 		}
-		name = n
+	}
+	// A name too long for "pages_" before it is kept in a folder of its
+	// kind: pages/<file>.
+	for _, sub := range []string{"pages", "journals"} {
+		if rest, ok := strings.CutPrefix(name, sub+"/"); ok && strings.HasSuffix(rest, ".md") && rest != ".md" && !strings.Contains(rest, "/") {
+			return sub + "/" + rest, true
+		}
+	}
+	if strings.Contains(name, "/") {
+		return "", false
 	}
 	for _, sub := range []string{"pages", "journals"} {
 		if rest, ok := strings.CutPrefix(name, sub+"_"); ok && strings.HasSuffix(rest, ".md") && rest != ".md" {

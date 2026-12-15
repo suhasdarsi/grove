@@ -241,7 +241,12 @@ func (a *app) commitEditors() error {
 // disk, for work on the files themselves. A page whose write failed
 // stays unsaved (dirty, its save due again), and the error names it:
 // work on the files must not go ahead, as the disk lacks its edits.
-func (a *app) flushEditing() error {
+func (a *app) flushEditing() error { return a.flushPages(false) }
+
+// flushPages is flushEditing; for leaving (quit, a folder switch), a page
+// whose name no file can have blocks too, so its text goes to a recovery
+// folder rather than nowhere.
+func (a *app) flushPages(leaving bool) error {
 	if a.editing != nil {
 		a.syncText(a.text)
 		a.finishOutlineSupertags()
@@ -262,10 +267,10 @@ func (a *app) flushEditing() error {
 		if err != nil {
 			a.failedPage = q
 			a.markDirty(q)
-			if errors.Is(err, syscall.ENAMETOOLONG) {
+			if !leaving && errors.Is(err, syscall.ENAMETOOLONG) {
 				// No file can have that name, ever: it never blocks work on
-				// the other files (renaming it shorter included), and quitting
-				// keeps its text in a recovery folder.
+				// the other files (renaming it shorter included); leaving
+				// does, and keeps its text in a recovery folder.
 				continue
 			}
 			failed = append(failed, fmt.Sprintf("%q", q.name))

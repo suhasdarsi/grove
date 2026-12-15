@@ -304,7 +304,7 @@ func (a *app) organizerTick(c *ui.Context, now time.Time) {
 				k.problem = r.err.Error()
 				return
 			}
-			if a.g.find(p.name) != p || sourceHash(core.Serialize(p.doc)) != r.data.Hash {
+			if a.g.find(p.name) != p || sourceHash(withoutPrivate(p.doc)) != r.data.Hash {
 				k.problem = "This page changed during organization. Try again."
 				return
 			}

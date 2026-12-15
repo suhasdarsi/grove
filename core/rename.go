@@ -8,12 +8,16 @@ import "strings"
 func rewriteText(text, oldName, newName string) string {
 	code := codeLines([]byte(text)) // as the parser reads the file: blocks' fences, a bullet's, the text's before the first bullet
 	lines := strings.Split(text, "\n")
+	var relations map[int]bool
+	if strings.Contains(strings.ToLower(text), "relation-tag") {
+		relations = relationTagLines(text)
+	}
 	for i, line := range lines {
 		if i < len(code) && code[i] {
 			continue
 		}
-		if l, ok := rewriteRelationTag(line, oldName, newName); ok {
-			lines[i] = l
+		if relations[i] {
+			lines[i] = rewriteRelationTag(line, oldName, newName)
 			continue
 		}
 		lines[i] = rewriteLine(line, oldName, newName)
@@ -21,22 +25,66 @@ func rewriteText(text, oldName, newName string) string {
 	return strings.Join(lines, "\n")
 }
 
-// rewriteRelationTag renames a relation's tag, a definition's
-// "relation-tag: Name" line: the name there is plain, not a link.
-func rewriteRelationTag(line, oldName, newName string) (string, bool) {
-	body := strings.TrimLeft(line, " \t")
-	body = strings.TrimPrefix(body, "- ")
-	k, v, ok := strings.Cut(body, ":")
-	if !ok || !strings.EqualFold(strings.TrimSpace(k), "relation-tag") {
-		return line, false
+// relationTagLines are the lines of text that are a definition's
+// relation-tag lines, by index: as the parser reads the file, never a
+// line of prose that looks like one. None when the lines cannot be told.
+func relationTagLines(text string) map[int]bool {
+	doc := ParseBytes([]byte(text))
+	template := TemplateBlock(doc)
+	if template == nil {
+		return nil
 	}
-	v = strings.TrimPrefix(v, ":")
+	want := map[*Block]bool{}
+	for _, row := range template.Children {
+		if typ, _ := readFieldType(row); typ != TypeRelation {
+			continue
+		}
+		for _, c := range row.Children {
+			if k, _, ok := strings.Cut(firstLineOf(c.Content), ":"); ok && strings.EqualFold(strings.TrimSpace(k), "relation-tag") && len(c.head) == 1 {
+				want[c] = true
+			}
+		}
+	}
+	out := map[int]bool{}
+	n := 0
+	var walk func([]*Block)
+	walk = func(bs []*Block) {
+		for _, b := range bs {
+			if want[b] {
+				out[n] = true
+			}
+			n += len(b.head) + len(b.tail)
+			walk(b.Children)
+		}
+	}
+	walk(doc.Blocks)
+	lines := strings.Count(text, "\n")
+	if !strings.HasSuffix(text, "\n") {
+		lines++
+	}
+	if n != lines {
+		return nil
+	}
+	return out
+}
+
+// rewriteRelationTag renames a relation's tag on its "relation-tag: Name"
+// line: the name there is plain, not a link. Every other byte stays.
+func rewriteRelationTag(line, oldName, newName string) string {
+	k, v, ok := strings.Cut(line, ":")
+	if !ok {
+		return line
+	}
+	at := len(k) + 1
+	if strings.HasPrefix(v, ":") {
+		v, at = v[1:], at+1
+	}
 	name := strings.TrimSpace(strings.TrimSuffix(v, "\r"))
 	if !strings.EqualFold(name, oldName) {
-		return line, false
+		return line
 	}
-	at := strings.LastIndex(line, name)
-	return line[:at] + newName + line[at+len(name):], true
+	at += strings.Index(v, name)
+	return line[:at] + newName + line[at+len(name):]
 }
 
 func rewriteLine(line, oldName, newName string) string {
@@ -70,7 +118,7 @@ func rewriteLine(line, oldName, newName string) string {
 			}
 		case r[i] == '#' && i+2 < n && r[i+1] == '[' && r[i+2] == '[':
 			if close := indexOf(r, i+3, "]]"); close >= 0 {
-				name := string(r[i+3 : close])
+				name := strings.TrimSpace(string(r[i+3 : close])) // "#[[ Foo ]]" is Foo's
 				if strings.ToLower(name) == oldLower {
 					out.WriteString("#[[" + newName + "]]")
 				} else {
@@ -102,7 +150,7 @@ func rewriteLine(line, oldName, newName string) string {
 			i = j
 		case i+1 < n && r[i] == '[' && r[i+1] == '[':
 			if close := indexOf(r, i+2, "]]"); close >= 0 {
-				name := string(r[i+2 : close])
+				name := strings.TrimSpace(string(r[i+2 : close])) // "[[ Foo ]]" is Foo's
 				if strings.ToLower(name) == oldLower {
 					out.WriteString("[[" + newName + "]]")
 				} else {

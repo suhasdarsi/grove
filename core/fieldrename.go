@@ -507,7 +507,7 @@ func renameDefinitionField(doc *Document, template *Block, from, to string) (int
 	n := 0
 	for _, other := range template.Children {
 		typ, _ := readFieldType(other)
-		if typ == TypeRollup && strings.EqualFold(readLinkSpec(other).Via, from) {
+		if via := readLinkSpec(other).Via; typ == TypeRollup && strings.EqualFold(via, from) && via != to { // already spelled so: no line changes
 			if err := setLine(doc, other, "rollup-via", to); err != nil {
 				return n, err
 			}
@@ -542,7 +542,7 @@ func renameRollups(doc *Document, template *Block, owner, tag, from, to string, 
 	n := 0
 	for _, row := range template.Children {
 		typ, _ := readFieldType(row)
-		if s := readLinkSpec(row); typ == TypeRollup && strings.EqualFold(s.Property, from) && reaches(s.Via) {
+		if s := readLinkSpec(row); typ == TypeRollup && strings.EqualFold(s.Property, from) && s.Property != to && reaches(s.Via) {
 			if err := setLine(doc, row, "rollup-property", to); err != nil {
 				return n, err
 			}

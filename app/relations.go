@@ -137,6 +137,9 @@ func (a *app) viewValue(tag string, b *core.Block, f core.Field) string {
 		}
 		v := strings.TrimSpace(a.fieldValue(n.b, f.Property))
 		if v == "" {
+			if f.Calculation == "Unchecked" { // a checkbox left blank is not checked
+				count++
+			}
 			continue
 		}
 		switch f.Calculation {

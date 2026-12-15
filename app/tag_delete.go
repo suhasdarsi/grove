@@ -31,6 +31,10 @@ type tagDeleteAsk struct {
 // plan is read from the files.
 func (a *app) askDeleteTag(tag string) {
 	tag = a.g.supertagName(tag)
+	if strings.EqualFold(tag, actionSupertag) { // Today's actions are found by it
+		a.notice = "#" + actionSupertag + " is Grove's own tag for the day's actions, so it can't be deleted."
+		return
+	}
 	ask := &tagDeleteAsk{tag: tag}
 	if err := a.leaveForFiles(); err != nil { // every draft in, so the plan is read from what is shown
 		a.notice = "Could not delete #" + tag + ": " + err.Error()
@@ -65,10 +69,17 @@ func tagDeleteText(tag string, r core.TagDeletion, remove bool) string {
 		}
 		s += " and delete its definition"
 	}
-	if len(parts) == 0 && !r.Definition {
+	if len(parts) == 0 && !r.Definition && r.Relations == 0 {
 		return "Nothing has #" + tag + " and it has no definition."
 	}
-	return s + "? Each file is kept in grove/bak first."
+	if len(parts) == 0 && !r.Definition {
+		s = "Delete #" + tag
+	}
+	s += "?"
+	if r.Relations > 0 {
+		s += fmt.Sprintf(" %s to it will take any page instead.", plural(r.Relations, "relation"))
+	}
+	return s + " Each file is kept in grove/bak first."
 }
 
 // tagDeleteBar asks before a tag is deleted.

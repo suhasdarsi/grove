@@ -257,3 +257,46 @@ func TestAFailedCopyLeavesTheFolderEmpty(t *testing.T) {
 		t.Fatalf("the same folder again: %v", err)
 	}
 }
+
+// Taking a failed copy back removes only the files it wrote: one put in
+// a copied file's place since stays, and so does the marker.
+func TestUndoingACopyLeavesAFileItDidNotWrite(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	os.WriteFile(filepath.Join(dir, copyMarker), nil, 0o600)
+	os.MkdirAll(filepath.Join(dir, "pages"), 0o755)
+	os.WriteFile(filepath.Join(dir, "pages", "a.md"), []byte("copied"), 0o644)
+	os.WriteFile(filepath.Join(dir, "pages", "b.md"), []byte("copied"), 0o644)
+	a, _ := root.Lstat("pages/a.md")
+	b, _ := root.Lstat("pages/b.md")
+	os.Remove(filepath.Join(dir, "pages", "b.md")) // iCloud puts its own b.md there
+	os.WriteFile(filepath.Join(dir, "pages", "b.md"), []byte("someone else's"), 0o644)
+	undoCopy(root, []madeFile{{"pages/a.md", a}, {"pages/b.md", b}})
+	if _, err := os.Stat(filepath.Join(dir, "pages", "a.md")); !os.IsNotExist(err) {
+		t.Error("the copied file stayed")
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "pages", "b.md")); string(got) != "someone else's" {
+		t.Errorf("b.md %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, copyMarker)); err != nil {
+		t.Error("the marker went with a copy not taken back whole")
+	}
+}
+
+// Opening a shared folder names every file still in the cloud at once.
+func TestCheckSharedNamesEveryEvictedFile(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "pages"), 0o755)
+	os.MkdirAll(filepath.Join(dir, "journals"), 0o755)
+	for _, n := range []string{".a.md.icloud", ".b.md.icloud", ".c.md.icloud", ".d.md.icloud"} {
+		os.WriteFile(filepath.Join(dir, "pages", n), nil, 0o644)
+	}
+	err := checkShared(dir)
+	if err == nil || !strings.Contains(err.Error(), "download 4 files") || !strings.Contains(err.Error(), "a.md, b.md, c.md and 1 more") {
+		t.Fatalf("err %v", err)
+	}
+}

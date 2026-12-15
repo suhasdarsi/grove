@@ -152,8 +152,10 @@ func init() {
 			},
 			enabled: pageShown},
 		{id: "deleteTag", name: "Delete tag…", group: "Page", menu: "File",
-			run:     func(a *app, c *ui.Context) { a.askDeleteTag(a.shown.name) },
-			enabled: func(a *app) bool { return a.supertagDetail && a.shown != nil }},
+			run: func(a *app, c *ui.Context) { a.askDeleteTag(a.shown.name) },
+			enabled: func(a *app) bool {
+				return a.supertagDetail && a.shown != nil && !strings.EqualFold(a.g.supertagName(a.shown.name), actionSupertag)
+			}},
 		{id: "favorite", name: "Favorite", group: "Page", menu: "File",
 			run:     func(a *app, c *ui.Context) { a.toggleFavorite(a.shown.name) },
 			enabled: pageShown, checked: func(a *app) bool { return pageShown(a) && a.isFavorite(a.shown.name) }},
@@ -407,6 +409,12 @@ func turnInto(s, kind string) string {
 	if m := marker(s); m != "" {
 		s = strings.TrimPrefix(s[len(m):], " ")
 	}
+	// A priority stays first, before a heading as the slash command writes
+	// it ("[#A] ## x"); a heading or quote after it goes as one before it.
+	pri := ""
+	if loc := priorityRe.FindStringIndex(s); loc != nil {
+		pri, s = s[:loc[1]], s[loc[1]:]
+	}
 	for {
 		if loc := headingRe.FindStringIndex(s); loc != nil {
 			s = s[loc[1]:]
@@ -418,15 +426,15 @@ func turnInto(s, kind string) string {
 	}
 	switch kind {
 	case "h1", "h2", "h3":
-		return strings.Repeat("#", int(kind[1]-'0')) + " " + s
+		return pri + strings.Repeat("#", int(kind[1]-'0')) + " " + s
 	case "task":
-		return "TODO " + s
+		return "TODO " + pri + s
 	case "quote":
-		return "> " + s
+		return "> " + pri + s
 	case "code":
-		return "```\n" + s + "\n```"
+		return "```\n" + pri + s + "\n```"
 	}
-	return s
+	return pri + s
 }
 
 // newPage makes a page "Untitled" (numbered if that is taken) and starts

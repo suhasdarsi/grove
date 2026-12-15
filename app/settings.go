@@ -67,17 +67,14 @@ func settingsPath() string {
 // that cannot be read or parsed is the defaults too, with the error: the
 // app says so, and keeps the file aside before it first writes over it.
 func loadSettings(path string) (settings, error) {
+	s, _, err := readSettingsFile(path)
+	return s, err
+}
+
+// parseSettings reads settings from data.
+func parseSettings(data []byte) (settings, error) {
 	var s settings
-	if path == "" {
-		return s, nil
-	}
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return s, nil
-	}
-	if err == nil {
-		err = json.Unmarshal(data, &s)
-	}
+	err := json.Unmarshal(data, &s)
 	var typeErr *json.UnmarshalTypeError
 	if err != nil && !errors.As(err, &typeErr) {
 		return settings{}, err
@@ -100,80 +97,136 @@ func (a *app) saveSettings() {
 	if a.settingsFile == "" {
 		return
 	}
+	if err := os.MkdirAll(filepath.Dir(a.settingsFile), 0o755); err != nil {
+		a.notice = "Could not save the settings: " + err.Error()
+		a.prefsSaveErr = err.Error()
+		return
+	}
+	// One Grove at a time reads, merges and writes: another process's
+	// save between this one's read and write would be lost.
+	unlock := lockFile(a.settingsFile + ".lock")
+	defer unlock()
 	if a.prefsBad { // keep what could not be read before writing over it
-		a.prefsBad = false
-		kept := a.settingsFile + ".unreadable"
-		for i := 2; i < 100; i++ { // an earlier one kept stays
-			if _, err := os.Lstat(kept); os.IsNotExist(err) {
+		kept := ""
+		for i := 1; i <= 1000; i++ { // an earlier one kept stays
+			name := a.settingsFile + ".unreadable"
+			if i > 1 {
+				name = fmt.Sprintf("%s.unreadable %d", a.settingsFile, i)
+			}
+			if _, err := os.Lstat(name); os.IsNotExist(err) {
+				kept = name
 				break
 			}
-			kept = fmt.Sprintf("%s.unreadable %d", a.settingsFile, i)
+		}
+		if kept == "" {
+			a.notice = "Could not keep the unreadable settings aside: too many kept already"
+			return
 		}
 		if err := os.Rename(a.settingsFile, kept); err != nil && !os.IsNotExist(err) {
 			a.notice = "Could not keep the unreadable settings aside: " + err.Error()
 			return
 		}
+		a.prefsBad = false
+		a.prefsSeen = []byte("{}") // what was there is kept aside: this process's settings are all its own
 	}
-	a.mergeSettings()
-	data, _ := json.MarshalIndent(a.prefs, "", "  ")
-	data = append(data, '\n')
-	err := os.MkdirAll(filepath.Dir(a.settingsFile), 0o755)
-	if err == nil {
-		err = core.WriteFileAtomic(a.settingsFile, data)
-	}
-	if err != nil {
+	data := a.mergedSettings()
+	if err := core.WriteFileAtomic(a.settingsFile, data); err != nil {
 		a.notice = "Could not save the settings: " + err.Error()
+		a.prefsSaveErr = err.Error()
 		return
 	}
+	a.prefsSaveErr = ""
 	a.prefsSeen = data
+	a.folderSeen = a.folder()
 }
 
-// seenSettings is the settings file's bytes, "{}" when there is none
-// (nothing seen is no setting), nil when it cannot be read.
-func seenSettings(path string) []byte {
+// folderPrefs is the folder Grove opens at launch: its path, whether it
+// is shared, and the shared folder's grant. The three go together.
+type folderPrefs struct {
+	Graph, Bookmark string
+	Shared          bool
+}
+
+func (a *app) folder() folderPrefs {
+	return folderPrefs{a.prefs.Graph, a.prefs.Bookmark, a.prefs.Shared}
+}
+
+// readSettingsFile is loadSettings, with the file's bytes as read: "{}" when
+// there is none (nothing seen is no setting).
+func readSettingsFile(path string) (settings, []byte, error) {
+	if path == "" {
+		return settings{}, nil, nil
+	}
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return []byte("{}")
+		return settings{}, []byte("{}"), nil
 	}
 	if err != nil {
-		return nil
+		return settings{}, nil, err
 	}
-	return data
+	s, err := parseSettings(data)
+	return s, data, err
 }
 
-// mergeSettings keeps what another Grove (a second window's process,
-// another copy) saved since this one last read or wrote the file: each
-// setting this process did not change since takes the file's value, one
-// it changed keeps its own. Sites, keys and tag views merge entry by
-// entry. Without a known earlier version, or a file it cannot read, this
+// mergedSettings is what to write: this process's settings, with what
+// another Grove (a second process, another copy) saved since this one
+// last read or wrote the file. Each setting this process did not change
+// since takes the file's value; one it changed keeps its own. Sites, keys
+// and tag views merge entry by entry; the launch folder's path, shared
+// flag and grant as one. This process's settings take the merge, but for
+// the folder: the one it has open stays its own (a.prefs' folder is the
+// open one's, for the watcher and the shared folder's rows).
+//
+// Without a known earlier version, or a file it cannot read, this
 // process's settings are written as they are.
-func (a *app) mergeSettings() {
+func (a *app) mergedSettings() []byte {
+	own := func() []byte {
+		data, _ := json.MarshalIndent(a.prefs, "", "  ")
+		return append(data, '\n')
+	}
 	if a.prefsSeen == nil {
-		return
+		return own()
 	}
 	disk, err := os.ReadFile(a.settingsFile)
 	if os.IsNotExist(err) {
 		disk = []byte("{}")
 	} else if err != nil || string(disk) == string(a.prefsSeen) {
-		return
+		return own()
 	}
 	var base, theirs, mine map[string]any
 	data, _ := json.Marshal(a.prefs)
 	if json.Unmarshal(a.prefsSeen, &base) != nil || json.Unmarshal(disk, &theirs) != nil || json.Unmarshal(data, &mine) != nil {
-		return
+		return own()
 	}
-	merged := merge3(base, mine, theirs, true)
-	out, err := json.Marshal(merged)
+	from := mine
+	if a.folder() == a.folderSeen { // not switched since: the folder is not this process's change
+		from = base
+	}
+	for _, k := range folderKeys {
+		if v, ok := from[k]; ok {
+			mine[k] = v
+		} else {
+			delete(mine, k)
+		}
+	}
+	out, err := json.Marshal(merge3(base, mine, theirs, true))
 	if err != nil {
-		return
+		return own()
 	}
 	var s settings
 	if json.Unmarshal(out, &s) != nil {
-		return
+		return own()
 	}
 	s.LightPalette, s.DarkPalette = savedPaletteID(s.LightPalette), savedPaletteID(s.DarkPalette)
+	written, _ := json.MarshalIndent(s, "", "  ")
+	open := a.folder()
 	a.prefs = s
+	a.prefs.Graph, a.prefs.Bookmark, a.prefs.Shared = open.Graph, open.Bookmark, open.Shared
+	return append(written, '\n')
 }
+
+// folderKeys are folderPrefs' settings keys: merged as one.
+var folderKeys = []string{"graph", "folderBookmark", "sharedFolder"}
 
 // merge3 merges mine and theirs, both changed from base: a key mine left
 // as base had it takes theirs (gone if theirs has none), else mine's.
@@ -185,6 +238,24 @@ func merge3(base, mine, theirs map[string]any, nested bool) map[string]any {
 	for _, m := range []map[string]any{base, mine, theirs} {
 		for k := range m {
 			keys[k] = true
+		}
+	}
+	if nested { // the folder's keys as one: all mine, or all theirs
+		changed := false
+		for _, k := range folderKeys {
+			b, bok := base[k]
+			m, mok := mine[k]
+			changed = changed || mok != bok || !reflect.DeepEqual(m, b)
+		}
+		from := theirs
+		if changed {
+			from = mine
+		}
+		for _, k := range folderKeys {
+			delete(keys, k)
+			if v, ok := from[k]; ok {
+				out[k] = v
+			}
 		}
 	}
 	for k := range keys {
@@ -605,7 +676,7 @@ func (s *shell) loaded(c *ui.Context) {
 	}
 	a.scanAsync, a.settingsFile, a.pickFolder, a.prefs, a.post, a.upd = old.scanAsync, old.settingsFile, old.pickFolder, old.prefs, old.post, old.upd
 	a.reveal, a.menuChanged, a.menuSync = old.reveal, old.menuChanged, old.menuSync
-	a.prefsBad, a.prefsSeen, a.forceTheme = old.prefsBad, old.prefsSeen, old.forceTheme // an unreadable settings file is kept aside at the next save, as before the switch
+	a.prefsBad, a.prefsSeen, a.folderSeen, a.prefsSaveErr, a.forceTheme = old.prefsBad, old.prefsSeen, old.folderSeen, old.prefsSaveErr, old.forceTheme // an unreadable settings file is kept aside at the next save, as before the switch
 	a.startDailyFeature()
 	releaseGrant(old.drive.token)
 	if d.confirm != nil {

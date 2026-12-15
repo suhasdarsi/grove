@@ -186,7 +186,12 @@ func applySlash(text string, start, caret int, cmd string, now time.Time, dayNam
 		if at > 0 && s[at-1] != '\n' {
 			pre = "\n"
 		}
-		insert(pre+"```\n\n```", 4)
+		post := ""
+		if at < len(s) && s[at] != '\n' { // text after: below the closing fence, never on its line
+			post = "\n"
+			s = s[:at] + strings.TrimLeft(s[at:], " ")
+		}
+		insert(pre+"```\n\n```"+post, 4+len(post))
 	}
 	return s, runeLen(s[:at]), reopen
 }

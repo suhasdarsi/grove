@@ -11,9 +11,11 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // fake is a release served locally, as GitHub's API and downloads would:
@@ -25,6 +27,7 @@ type fake struct {
 	draft      bool
 	dmg        []byte
 	sums       string // checksums.txt; "" is the right one
+	noAssets   bool   // the release's files not up yet
 	hits       atomic.Int32
 	agent      atomic.Value
 }
@@ -37,13 +40,16 @@ func newFake(t *testing.T, version string) *fake {
 		name := DMGName(f.version)
 		switch r.URL.Path {
 		case "/releases/latest":
+			assets := []map[string]any{
+				{"name": name, "browser_download_url": f.srv.URL + "/dl/" + name, "size": len(f.dmg)},
+				{"name": "checksums.txt", "browser_download_url": f.srv.URL + "/dl/checksums.txt", "size": 100},
+			}
+			if f.noAssets {
+				assets = nil
+			}
 			json.NewEncoder(w).Encode(map[string]any{
 				"tag_name": "v" + f.version, "html_url": f.srv.URL + "/page", "body": "What's new",
-				"draft": f.draft, "prerelease": f.prerelease,
-				"assets": []map[string]any{
-					{"name": name, "browser_download_url": f.srv.URL + "/dl/" + name, "size": len(f.dmg)},
-					{"name": "checksums.txt", "browser_download_url": f.srv.URL + "/dl/checksums.txt", "size": 100},
-				},
+				"draft": f.draft, "prerelease": f.prerelease, "assets": assets,
 			})
 		case "/dl/" + name:
 			w.Write(f.dmg)
@@ -233,5 +239,40 @@ func TestADownloadOverTheCapIsRefused(t *testing.T) {
 	err := u.get(context.Background(), f.srv.URL+"/dl/"+DMGName("0.3.0"), 4, &strings.Builder{}, nil)
 	if err == nil || !strings.Contains(err.Error(), "more than 4") {
 		t.Fatalf("err %v", err)
+	}
+}
+
+// A download Grove quit during is removed at the next launch; one being
+// written now stays.
+func TestCleanupDownloadsRemovesOnlyStaleOnes(t *testing.T) {
+	tmp := t.TempDir()
+	stale := filepath.Join(tmp, DownloadPrefix+"old")
+	live := filepath.Join(tmp, DownloadPrefix+"live")
+	os.MkdirAll(stale, 0o755)
+	os.MkdirAll(live, 0o755)
+	os.WriteFile(filepath.Join(stale, "grove.dmg"), []byte("part"), 0o644)
+	os.WriteFile(filepath.Join(live, "grove.dmg"), []byte("part"), 0o644)
+	old := time.Now().Add(-time.Hour)
+	os.Chtimes(filepath.Join(stale, "grove.dmg"), old, old)
+	os.Chtimes(stale, old, old)
+	CleanupDownloads(tmp)
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Error("kept a stale download")
+	}
+	if _, err := os.Stat(live); err != nil {
+		t.Error("removed a download under way")
+	}
+}
+
+// A newer release whose files are not up yet is ErrUnfinished, never "up
+// to date"; the running version's own, so, is nothing to wait for.
+func TestAReleaseWithoutItsFilesIsUnfinished(t *testing.T) {
+	f := newFake(t, "0.3.0")
+	f.noAssets = true
+	if r, err := New("0.2.0").Check(context.Background()); r != nil || !errors.Is(err, ErrUnfinished) {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if r, err := New("0.3.0").Check(context.Background()); r != nil || err != nil {
+		t.Fatalf("own release: %+v %v", r, err)
 	}
 }

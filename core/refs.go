@@ -69,7 +69,7 @@ func scanLine(line string, onPageRef func(string), onBlockRef func(string)) {
 			}
 		case r[i] == '#' && i+1 < n && r[i+1] == '[' && i+2 < n && r[i+2] == '[':
 			if close := indexOf(r, i+3, "]]"); close >= 0 {
-				onPageRef(runeString(line, r, ascii, i+3, close))
+				pageRef(onPageRef, runeString(line, r, ascii, i+3, close))
 				i = close + 2
 			} else {
 				i++
@@ -86,7 +86,7 @@ func scanLine(line string, onPageRef func(string), onBlockRef func(string)) {
 			i = j
 		case i+1 < n && r[i] == '[' && r[i+1] == '[':
 			if close := indexOf(r, i+2, "]]"); close >= 0 {
-				onPageRef(runeString(line, r, ascii, i+2, close))
+				pageRef(onPageRef, runeString(line, r, ascii, i+2, close))
 				i = close + 2
 			} else {
 				i++
@@ -104,6 +104,14 @@ func scanLine(line string, onPageRef func(string), onBlockRef func(string)) {
 	}
 }
 
+// pageRef reports a bracketed name as the page it names: "[[ Foo ]]" is
+// Foo's, and "[[ ]]" names none.
+func pageRef(on func(string), name string) {
+	if name = strings.TrimSpace(name); name != "" {
+		on(name)
+	}
+}
+
 // runeString is string(r[from:to]), r being s's runes: for an ASCII s,
 // where runes are bytes, the same text sliced from s without a copy.
 func runeString(s string, r []rune, ascii bool, from, to int) string {
@@ -118,7 +126,7 @@ func isPriorityLetter(r rune) bool {
 }
 
 func isTagChar(r rune) bool {
-	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' || r == '/'
+	return unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsDigit(r) || r == '_' || r == '-' || r == '/' // a mark: Devanagari's vowel signs, an accent written apart
 }
 
 // indexOf finds sep in r starting at or after from, returning its rune index.

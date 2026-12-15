@@ -217,6 +217,18 @@ func (a *app) settingsPage(c *ui.Context) {
 				if a.notice != "" {
 					tsUI.on(ui.Text(c, a.notice)).TextColor(th.text2).Padding(8, 12).Radius(8).Background(th.hover)
 				}
+				if a.prefsSaveErr != "" { // stays until a save works: a notice alone fades
+					ui.Column(c.Key("settings not saved")).Children(func() {
+						a.card(c, "", func(row settingRow) {
+							row("settings not saved", "Settings are not saved", a.prefsSaveErr+". Changes last until Grove quits.", func() {
+								if a.button(c, "retry settings save", "Try again", false).Clicked() {
+									a.saveSettings()
+									c.Invalidate()
+								}
+							})
+						})
+					})
+				}
 				pages[current].draw(a, c)
 			})
 		})

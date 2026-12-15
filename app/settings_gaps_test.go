@@ -130,11 +130,12 @@ func TestASaveKeepsAnotherGrovesSettings(t *testing.T) {
 	h := openPage(t, "- x\n")
 	path := filepath.Join(t.TempDir(), "settings.json")
 	os.WriteFile(path, []byte(`{"theme":"dark","uiSize":"small","sites":{"a":{"Worker":"w1"}},"keys":{"x":"⌘1"}}`), 0o644)
-	prefs, err := loadSettings(path)
+	prefs, raw, err := readSettingsFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.a.settingsFile, h.a.prefs, h.a.prefsSeen = path, prefs, seenSettings(path)
+	h.a.settingsFile, h.a.prefs, h.a.prefsSeen = path, prefs, raw
+	h.a.folderSeen = h.a.folder()
 	// The other process: a new site, a key changed, the theme changed.
 	os.WriteFile(path, []byte(`{"theme":"light","uiSize":"small","sites":{"a":{"Worker":"w1"},"b":{"Worker":"w2"}},"keys":{"x":"⌘2"}}`), 0o644)
 	// This one: the size and the theme changed, site a's worker changed.
@@ -150,5 +151,74 @@ func TestASaveKeepsAnotherGrovesSettings(t *testing.T) {
 	}
 	if h.a.prefs.Sites["b"].Worker != "w2" {
 		t.Error("this process does not see the other's site")
+	}
+}
+
+// The launch folder's path, shared flag and grant merge as one: a switch
+// to a local folder never takes another process's grant. The folder a
+// process has open stays its own while it saves another's choice.
+func TestTheLaunchFolderMergesAsOne(t *testing.T) {
+	h := openPage(t, "- x\n")
+	path := filepath.Join(t.TempDir(), "settings.json")
+	os.WriteFile(path, []byte(`{"graph":"/A"}`), 0o644)
+	prefs, raw, _ := readSettingsFile(path)
+	h.a.settingsFile, h.a.prefs, h.a.prefsSeen = path, prefs, raw
+	h.a.folderSeen = h.a.folder()
+	os.WriteFile(path, []byte(`{"graph":"/B","sharedFolder":true,"folderBookmark":"grant"}`), 0o644)
+	h.a.prefs.Graph = "/C" // this one switched to a local folder
+	h.a.saveSettings()
+	got, _ := loadSettings(path)
+	if got.Graph != "/C" || got.Shared || got.Bookmark != "" {
+		t.Fatalf("saved %+v", got)
+	}
+	// The other switches again; this one, not switching, saves a theme:
+	// the file names the other's folder, and this one keeps its own open.
+	os.WriteFile(path, []byte(`{"graph":"/B","sharedFolder":true,"folderBookmark":"grant"}`), 0o644)
+	h.a.prefs.Theme = "dark"
+	h.a.saveSettings()
+	got, _ = loadSettings(path)
+	if got.Graph != "/B" || !got.Shared || got.Bookmark != "grant" || got.Theme != "dark" {
+		t.Fatalf("saved %+v", got)
+	}
+	if h.a.prefs.Graph != "/C" || h.a.prefs.Shared {
+		t.Fatalf("the open folder changed: %+v", h.a.folder())
+	}
+}
+
+// Action Item is Grove's own tag: it is never deleted.
+func TestActionItemIsNotDeleted(t *testing.T) {
+	h := openPage(t, "- x\n")
+	h.a.askDeleteTag("action item")
+	if h.a.tagDeleting != nil || !strings.Contains(h.a.notice, "can't be deleted") {
+		t.Fatalf("asked %v, notice %q", h.a.tagDeleting != nil, h.a.notice)
+	}
+}
+
+// A settings save that fails says so in Settings until one works.
+func TestAFailedSettingsSaveStaysShown(t *testing.T) {
+	h := openPage(t, "- x\n")
+	dir := t.TempDir()
+	h.a.settingsFile = filepath.Join(dir, "settings.json")
+	os.Mkdir(h.a.settingsFile, 0o755) // a folder where the file goes: the write fails
+	h.a.saveSettings()
+	h.a.notice = ""
+	h.a.openSettings()
+	h.tt.Frame()
+	h.shown("Settings are not saved")
+	os.Remove(h.a.settingsFile)
+	h.click("Try again")
+	h.tt.Frame()
+	h.notShown("Settings are not saved")
+}
+
+// The grove command is never pointed at an app that goes away.
+func TestTheCommandNeverRunsATemporaryCopy(t *testing.T) {
+	for _, b := range []string{"/Volumes/Grove/Grove.app", "/private/var/folders/x/AppTranslocation/ABC/d/Grove.app"} {
+		if lastingBundle(b) == nil {
+			t.Errorf("%s taken", b)
+		}
+	}
+	if err := lastingBundle("/Applications/Grove.app"); err != nil {
+		t.Error(err)
 	}
 }

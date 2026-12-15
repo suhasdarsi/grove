@@ -523,3 +523,28 @@ func TestRestorePreservesPermissionsUnderARestrictiveUmask(t *testing.T) {
 		t.Fatalf("restored permissions = %o, want 0664", info.Mode().Perm())
 	}
 }
+
+// A page whose name fills a file name is deleted all the same (the
+// recycle bin's "pages_" would make its name too long), listed, and
+// restored as it was.
+func TestALongNamedPageIsDeletedAndRestored(t *testing.T) {
+	file := strings.Repeat("a", 252) + ".md"
+	dir := writeGraph(t, map[string]string{"pages/" + file: "- long\n"})
+	g, err := LoadGraph(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Trash(strings.Repeat("a", 252)); err != nil {
+		t.Fatal(err)
+	}
+	list, err := ListRecycled(dir)
+	if err != nil || len(list) != 1 || list[0].From != "pages/"+file {
+		t.Fatalf("listed %+v, %v", list, err)
+	}
+	if _, err := Restore(dir, list[0].File, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "pages", file)); string(got) != "- long\n" {
+		t.Fatalf("restored %q", got)
+	}
+}

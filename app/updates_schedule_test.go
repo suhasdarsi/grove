@@ -102,3 +102,17 @@ func TestOneCheckAtATime(t *testing.T) {
 		t.Fatal("no check once the first ended")
 	}
 }
+
+// A last check in the future (the clock set back, a hand edit) never puts
+// checks off: the launch checks.
+func TestALastCheckInTheFutureDoesNotStopChecks(t *testing.T) {
+	f := serveRelease(t, "0.2.0")
+	h := openPage(t, "- x\n")
+	withUpdates(t, h, "0.2.0")
+	h.tt.Frame()
+	h.a.prefs.UpdateChecked = h.a.now.AddDate(1, 0, 0)
+	h.tt.Advance(10 * time.Second)
+	if f.hits.Load() != 1 {
+		t.Fatalf("%d checks, want 1", f.hits.Load())
+	}
+}

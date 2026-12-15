@@ -280,6 +280,13 @@ func loadGraph(dir string) *graph {
 	g.addNamesAll(pages)
 	for _, p := range pages {
 		if q := g.byName[strings.ToLower(p.name)]; q != nil {
+			if q.journal() && p.journal() {
+				// Days a partial title format names alike (listed newest
+				// first): the newest is the one shown, as today's is.
+				g.clashes = append(g.clashes, [2]string{p.rel, q.rel})
+				g.addOwn(p, nil)
+				continue
+			}
 			g.clashes = append(g.clashes, [2]string{q.rel, p.rel})
 		}
 		g.byName[strings.ToLower(p.name)] = p

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // ErrReadOnly is a Grove that cannot replace itself where it is: in the
@@ -112,8 +113,10 @@ func Swap(src, bundle string) (old string, err error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", ErrReadOnly, err)
 	}
+	release := holdStage(stage)
 	staged := filepath.Join(stage, filepath.Base(bundle))
 	defer func() {
+		release()
 		if err != nil {
 			os.RemoveAll(stage)
 		}
@@ -137,13 +140,25 @@ func Swap(src, bundle string) (old string, err error) {
 }
 
 // Cleanup removes what an update left beside bundle: the old app, or a
-// copy an interrupted update made.
+// copy an interrupted update made. A stage another Grove is working in
+// now (its lock held, or made in the last minute, before its lock) stays.
 func Cleanup(bundle string) {
 	ms, _ := filepath.Glob(filepath.Join(filepath.Dir(bundle), stagePrefix+"*"))
 	for _, m := range ms {
+		if info, err := os.Lstat(m); err == nil && info.IsDir() {
+			if stageHeld(m) {
+				continue
+			}
+			if _, err := os.Lstat(stageLock(m)); os.IsNotExist(err) && time.Since(info.ModTime()) < time.Minute {
+				continue
+			}
+		}
 		os.RemoveAll(m)
 	}
 }
+
+// stageLock is the file a stage folder's lock is held on.
+func stageLock(stage string) string { return filepath.Join(stage, ".lock") }
 
 // whole reports an app bundle missing its Info.plist or its executable.
 func whole(app string) error {

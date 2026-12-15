@@ -27,7 +27,7 @@ func main() {
 		os.Exit(cli.Main(os.Args[2:]))
 	}
 	sf := settingsPath()
-	prefs, prefsErr := loadSettings(sf)
+	prefs, prefsRaw, prefsErr := readSettingsFile(sf)
 	restore := prefs.Shared && os.Getenv("GROVE_GRAPH") == ""
 	a := &app{g: &graph{}, note: newSheet(colLeft), propEdit: -1}
 	a.sheet = &a.note
@@ -53,7 +53,7 @@ func main() {
 	a.post = func(fn func()) { mygo.RunOnMain(fn) } // saves without frames
 	a.settingsFile, a.prefs = sf, prefs
 	if prefsErr == nil {
-		a.prefsSeen = seenSettings(sf)
+		a.prefsSeen, a.folderSeen = prefsRaw, a.folder()
 	} else {
 		a.prefsBad = true
 		a.notice = strings.TrimSpace(a.notice + " " + settingsUnreadable(sf, prefsErr))
@@ -90,6 +90,7 @@ func main() {
 		if bundle, err := update.Bundle(); err == nil {
 			update.Cleanup(bundle) // the old app an update left, or an interrupted copy
 		}
+		update.CleanupDownloads(os.TempDir()) // a download Grove quit during
 	}
 	s := &shell{a: a}
 	mygo.App.WhenReady(func() {

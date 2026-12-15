@@ -198,3 +198,18 @@ func TestDeleteTagFreesRelationsToIt(t *testing.T) {
 		t.Fatalf("%d relations", res.Relations)
 	}
 }
+
+// A relation with two tag lines is not guessed at: the delete refuses
+// and writes nothing.
+func TestDeleteTagRefusesARelationWithTwoTagLines(t *testing.T) {
+	files := deleteFixture()
+	company := "- Supertag fields\n  supertag-template:: true\n\t- Posts:\n\t\t- type: relation\n\t\t- relation-tag: Other\n\t\t- relation-tag: Post\n"
+	files["pages/Company.md"] = company
+	dir := deleteGraph(t, files)
+	if _, err := DeleteTag(dir, "Post", false, false, when); err == nil || !strings.Contains(err.Error(), "two") {
+		t.Fatalf("err %v", err)
+	}
+	if got := fileAt(t, dir, "pages/Company.md"); got != company {
+		t.Fatalf("company %q", got)
+	}
+}

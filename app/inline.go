@@ -226,7 +226,7 @@ func isWord(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 // isTagChar is what a #tag is made of, as core reads tags (so the tag a
 // click opens is the one the index knows).
 func isTagChar(r rune) bool {
-	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' || r == '/'
+	return unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsDigit(r) || r == '_' || r == '-' || r == '/' // a mark: Devanagari's vowel signs, an accent written apart
 }
 
 // marker returns the block's task marker, "" for none.

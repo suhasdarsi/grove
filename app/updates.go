@@ -171,7 +171,11 @@ func (a *app) updateTick(c *ui.Context, now time.Time) {
 		if a.prefs.NoAutoUpdate || u.version == "" {
 			return
 		}
-		next := a.prefs.UpdateChecked.Add(updateEvery)
+		checked := a.prefs.UpdateChecked
+		if checked.After(now) { // the clock was set back, or a hand edit: never a check put off for good
+			checked = time.Time{}
+		}
+		next := checked.Add(updateEvery)
 		if next.Before(u.due) {
 			next = u.due
 		}
@@ -230,6 +234,9 @@ func (a *app) checkUpdate(manual bool) {
 			u.phase = before // an update found earlier is still there to install
 			if manual {
 				u.line = "Couldn't check for updates"
+				if errors.Is(err, update.ErrUnfinished) {
+					u.line = "A new version is still being published. Try again in a few minutes."
+				}
 			}
 		case r != nil:
 			u.phase, u.rel = updAvailable, r
@@ -294,7 +301,7 @@ func (a *app) beginInstall() {
 			u.phase, u.notice = updAvailable, what+": "+err.Error()
 			u.mu.Unlock()
 		}
-		dir, err := os.MkdirTemp("", "grove-update-")
+		dir, err := os.MkdirTemp("", update.DownloadPrefix)
 		if err != nil {
 			fail("Couldn't download the update", err)
 			return

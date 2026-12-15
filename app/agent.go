@@ -92,7 +92,22 @@ func groveExe() (string, error) {
 	if !strings.HasPrefix(exe, bundle+string(filepath.Separator)) {
 		return "", errors.New("not in the app")
 	}
+	if err := lastingBundle(bundle); err != nil {
+		return "", err
+	}
 	return exe, nil
+}
+
+var errTemporaryCopy = errors.New("Grove is running from a temporary copy. Move it to Applications and open it from there to install the command")
+
+// lastingBundle refuses an app that goes away: run from its disk image,
+// or from the copy macOS translocates a downloaded app to. A command
+// written to run it would stop working.
+func lastingBundle(bundle string) error {
+	if strings.HasPrefix(bundle, "/Volumes/") || strings.Contains(bundle, "/AppTranslocation/") {
+		return errTemporaryCopy
+	}
+	return nil
 }
 
 func (a *app) agentPage(c *ui.Context) {
@@ -133,6 +148,9 @@ func (a *app) agentPage(c *ui.Context) {
 		detail := "Lets Terminal and agents list, read, search and change your pages. Goes in " + tilde(cmdPath) + "; no password."
 		if exeErr != nil {
 			detail = "Available in the installed app, not a development build."
+			if errors.Is(exeErr, errTemporaryCopy) {
+				detail = exeErr.Error() + "."
+			}
 		}
 		row("command", "The grove command", detail, func() {
 			status("command state", state)

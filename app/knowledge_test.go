@@ -379,3 +379,23 @@ func TestTheOrganizerNeverSendsPrivateNotes(t *testing.T) {
 		t.Fatal("a private page was sent")
 	}
 }
+
+// A page with a private block is organized from the rest: the result is
+// not refused as "changed", and the page reads as organized after.
+func TestAPageWithAPrivateBlockIsOrganized(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	installClaudeFixture(t, filepath.Join(home, ".local", "bin"))
+	t.Setenv("GROVE_TEST_FACTS", knowledgeFixture)
+	h := openJournal(t, map[string]string{"journals/2026_11_30.md": captureFixture + "- secret\n  private:: true\n"})
+	h.tt.SetSize(1320, 850)
+	h.tt.Frame()
+	h.tt.Frame()
+	h.click("Organize now")
+	waitKnowledge(h)
+	p := h.a.shown
+	if !h.a.knowledge.currentSource(p, h.a.knowledge.Sources[p.rel]) {
+		t.Fatal("organized, yet not current")
+	}
+}

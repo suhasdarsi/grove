@@ -29,6 +29,7 @@ func TestSlashCommandsChangeTheText(t *testing.T) {
 		{"/yes|", "Yesterday", "[[Nov 29]]|"},
 		{"/code|", "Code block", "```\n|\n```"},
 		{"run /code|", "Code block", "run \n```\n|\n```"},
+		{"run /code| more", "Code block", "run \n```\n|\n```\nmore"},
 	} {
 		in := strings.Replace(tc.text, "|", "", 1)
 		caret := runeLen(tc.text[:strings.Index(tc.text, "|")])

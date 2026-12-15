@@ -386,6 +386,11 @@ func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old
 	if q, ok := g.ByLower[strings.ToLower(newName)]; ok && q != p && q.HasFile {
 		return fmt.Errorf("a page named %q exists already", q.Name)
 	}
+	if p.HasFile { // its own file unreadable stops the rename before any other file is written
+		if _, err := os.ReadFile(filepath.Join(g.Dir, p.File)); err != nil {
+			return err
+		}
+	}
 
 	var oldAbs, newAbs, newRel string
 	if p.HasFile {

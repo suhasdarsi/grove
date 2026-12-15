@@ -211,7 +211,32 @@ func (a *app) driveScreen(c *ui.Context, copying bool) {
 // A shared library must already be a graph. In particular a provider
 // temporarily showing an empty directory is never a new library.
 func checkShared(dir string) error {
-	return inspectShared(dir, nil)
+	missing := map[string]bool{}
+	if err := inspectShared(dir, missing); err != nil {
+		return err
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	// Every file still in the cloud, named at once (the first few): not
+	// one a time, a download and another try each.
+	var names []string
+	for rel := range missing {
+		if rel == core.ConfigFile {
+			names = append(names, "the graph settings")
+		} else {
+			names = append(names, filepath.Base(rel))
+		}
+	}
+	slices.Sort(names)
+	if len(names) == 1 {
+		return fmt.Errorf("download %s in Files or Finder first", names[0])
+	}
+	shown := names
+	if len(shown) > 3 {
+		shown = append(shown[:3:3], fmt.Sprintf("%d more", len(names)-3))
+	}
+	return fmt.Errorf("download %d files in Files or Finder first: %s", len(names), andList(shown))
 }
 
 // Opening or copying requires every note. A running library can keep the
@@ -325,35 +350,55 @@ func copyGraph(src, dst string) error {
 	if err := marker.Close(); err != nil {
 		return err
 	}
+	var made []madeFile
 	for _, sub := range []string{"pages", "journals"} {
 		if err := dest.Mkdir(sub, 0755); err != nil {
-			undoCopy(dest, nil)
+			undoCopy(dest, made)
 			return err
 		}
 	}
-	for i, path := range files {
-		if err := copyGraphFile(root, dest, path); err != nil {
-			undoCopy(dest, files[:i+1])
+	for _, path := range files {
+		info, err := copyGraphFile(root, dest, path)
+		if info != nil {
+			made = append(made, madeFile{path, info})
+		}
+		if err != nil {
+			undoCopy(dest, made)
 			return fmt.Errorf("%s: %w", path, err)
 		}
 	}
 	return dest.Remove(copyMarker)
 }
 
+// madeFile is a file a copy created: its path, and the file as it was
+// once written.
+type madeFile struct {
+	path string
+	info fs.FileInfo
+}
+
 // undoCopy takes a failed copy back out of its destination, which was
-// empty: the files it wrote (the last perhaps in part), then the folders
-// they made, emptied. The marker goes last, and only once every file is
-// gone: a copy it could not take back stays marked, never read as a
-// whole library. A file put there meanwhile by someone else stays, and
-// so do its folders.
-func undoCopy(dest *os.Root, files []string) {
+// empty: the files it created (the last perhaps in part), then the
+// folders, emptied. A file that is not the one it wrote (put in its place
+// since, by iCloud or anyone) stays, and so does the marker then: a copy
+// it could not take back whole stays marked, never read as a library.
+func undoCopy(dest *os.Root, made []madeFile) {
 	dirs := map[string]bool{"pages": true, "journals": true}
-	for _, path := range files {
-		if err := dest.Remove(path); err != nil && !os.IsNotExist(err) {
-			return
-		}
-		for d := filepath.Dir(path); d != "."; d = filepath.Dir(d) {
+	whole := true
+	for _, f := range made {
+		for d := filepath.Dir(f.path); d != "."; d = filepath.Dir(d) {
 			dirs[d] = true
+		}
+		now, err := dest.Lstat(f.path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil || !os.SameFile(now, f.info) || now.Size() != f.info.Size() || !now.ModTime().Equal(f.info.ModTime()) {
+			whole = false
+			continue
+		}
+		if err := dest.Remove(f.path); err != nil && !os.IsNotExist(err) {
+			whole = false
 		}
 	}
 	sorted := slices.Collect(maps.Keys(dirs))
@@ -363,41 +408,49 @@ func undoCopy(dest *os.Root, files []string) {
 	for _, d := range sorted { // deepest first; a folder with something else in it stays
 		_ = dest.Remove(d)
 	}
-	_ = dest.Remove(copyMarker)
+	if whole {
+		_ = dest.Remove(copyMarker)
+	}
 }
 
-func copyGraphFile(src, dst *os.Root, path string) error {
+// copyGraphFile copies one file into dst, created there new. It returns
+// the created file as written, when it created one, even with an error.
+func copyGraphFile(src, dst *os.Root, path string) (fs.FileInfo, error) {
 	in, err := src.Open(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer in.Close()
 	before, err := in.Stat()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := dst.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return err
+		return nil, err
 	}
 	out, err := dst.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, before.Mode().Perm()|0o600) // the note's own permissions
 	if err != nil {
-		return err
+		return nil, err
 	}
 	n, err := io.Copy(out, in)
 	if e := out.Close(); err == nil {
 		err = e
 	}
+	made, serr := dst.Lstat(path)
+	if serr != nil {
+		made = nil
+	}
 	if err != nil {
-		return err
+		return made, err
 	}
 	after, err := src.Stat(path)
 	if err != nil {
-		return err
+		return made, err
 	}
 	if !os.SameFile(before, after) || n != before.Size() || n != after.Size() || !before.ModTime().Equal(after.ModTime()) {
-		return errors.New("file changed while copying")
+		return made, errors.New("file changed while copying")
 	}
-	return nil
+	return made, nil
 }
 
 func folderLabel(path string) string {

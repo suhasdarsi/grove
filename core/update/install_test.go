@@ -229,3 +229,28 @@ func TestInstallFromARealDiskImage(t *testing.T) {
 		t.Fatalf("the image is still mounted:\n%s", out)
 	}
 }
+
+// Cleanup leaves a stage another Grove is installing into (its lock
+// held) and removes one left behind.
+func TestCleanupLeavesAnotherGrovesStage(t *testing.T) {
+	inst := t.TempDir()
+	bundle := filepath.Join(inst, "Grove.app")
+	busy := filepath.Join(inst, stagePrefix+"busy")
+	left := filepath.Join(inst, stagePrefix+"left")
+	os.Mkdir(busy, 0o755)
+	os.Mkdir(left, 0o755)
+	os.WriteFile(stageLock(left), nil, 0o600)
+	release := holdStage(busy)
+	Cleanup(bundle)
+	if _, err := os.Stat(busy); err != nil {
+		t.Fatal("removed a stage in use")
+	}
+	if _, err := os.Stat(left); !os.IsNotExist(err) {
+		t.Fatal("kept a stage left behind")
+	}
+	release()
+	Cleanup(bundle)
+	if _, err := os.Stat(busy); !os.IsNotExist(err) {
+		t.Fatal("kept a stage once released")
+	}
+}

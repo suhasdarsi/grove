@@ -51,6 +51,9 @@ var githubHosts = map[string]bool{
 var (
 	ErrOffline = errors.New("couldn't reach GitHub")
 	ErrRefused = errors.New("refused to download from")
+	// ErrUnfinished is a newer release whose disk image or checksums are
+	// not up yet (still being published): not "up to date".
+	ErrUnfinished = errors.New("a newer version is still being published")
 )
 
 // Release is the latest release, as Grove needs it.
@@ -167,8 +170,9 @@ func (u *Updater) get(ctx context.Context, addr string, limit int64, w io.Writer
 	}
 }
 
-// Latest is the latest release, nil if it is a draft or a pre-release or
-// lacks its dmg or checksums.txt.
+// Latest is the latest release, nil if it is a draft or a pre-release.
+// One that lacks its dmg or checksums.txt is ErrUnfinished, with its
+// version (unfinished).
 func (u *Updater) Latest(ctx context.Context) (*Release, error) {
 	var buf bytes.Buffer
 	if err := u.get(ctx, u.Base+"/releases/latest", maxAPI, &buf, nil); err != nil {
@@ -206,10 +210,16 @@ func (u *Updater) Latest(ctx context.Context) (*Release, error) {
 		}
 	}
 	if rel.DMG.URL == "" || rel.Sums.URL == "" {
-		return nil, nil
+		return nil, unfinished{v}
 	}
 	return rel, nil
 }
+
+// unfinished is ErrUnfinished for one version.
+type unfinished struct{ version string }
+
+func (e unfinished) Error() string { return ErrUnfinished.Error() + " (" + e.version + ")" }
+func (e unfinished) Unwrap() error { return ErrUnfinished }
 
 // Check is the latest release if it is newer than the running version,
 // else nil: never for a development build.
@@ -218,6 +228,10 @@ func (u *Updater) Check(ctx context.Context) (*Release, error) {
 		return nil, nil
 	}
 	r, err := u.Latest(ctx)
+	var unf unfinished
+	if errors.As(err, &unf) && !Newer(unf.version, u.Current) {
+		return nil, nil // this version's own release, or an older one: nothing to wait for
+	}
 	if err != nil || r == nil || !Newer(r.Version, u.Current) {
 		return nil, err
 	}
@@ -264,6 +278,33 @@ func (u *Updater) Download(ctx context.Context, r *Release, dir string, progress
 		return "", err
 	}
 	return path, nil
+}
+
+// DownloadPrefix starts the name of the temporary folder a download
+// goes into.
+const DownloadPrefix = "grove-update-"
+
+// CleanupDownloads removes what downloads left in tmp when Grove quit
+// during one: each download folder nothing has been written in for ten
+// minutes (another Grove's download under way writes all the time).
+func CleanupDownloads(tmp string) {
+	ms, _ := filepath.Glob(filepath.Join(tmp, DownloadPrefix+"*"))
+	for _, m := range ms {
+		info, err := os.Lstat(m)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		last := info.ModTime()
+		entries, _ := os.ReadDir(m)
+		for _, e := range entries {
+			if fi, err := e.Info(); err == nil && fi.ModTime().After(last) {
+				last = fi.ModTime()
+			}
+		}
+		if time.Since(last) > 10*time.Minute {
+			os.RemoveAll(m)
+		}
+	}
 }
 
 // ParseChecksums finds name's SHA-256 in a checksums.txt as shasum -a 256
