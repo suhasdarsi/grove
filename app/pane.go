@@ -32,8 +32,8 @@ type paneEntry struct {
 	path       []int // nil for the whole page
 	s          *sheet
 	definition bool
-	id, text   string // the zoomed block's id:: and text, and the blocks before it, last seen (record)
-	ahead      int
+	mark       blockMark // the zoomed block as last seen (record), to tell it again (find)
+	marked     bool
 }
 
 func (e paneEntry) block() *core.Block {
@@ -62,17 +62,22 @@ func (e *paneEntry) sync() {
 	}
 }
 
-// find is the entry's block in a replaced document, by the editor's own
-// rule (sameBlock): its id, else its text with as many blocks before it.
+// find is the entry's block in a replaced document (blockMark.in): its
+// id, else its text and properties at its place, with no lookalike.
 // nil when none is surely it: the entry then shows the whole page,
 // never another block.
 func (e *paneEntry) find() *core.Block {
-	return sameBlock(e.p.doc, e.path, e.text, e.id, e.ahead)
+	if !e.marked {
+		return nil
+	}
+	m := e.mark
+	m.path = e.path
+	return m.in(e.p.doc)
 }
 
 // record notes b's identity, to find it again.
 func (e *paneEntry) record(b *core.Block) {
-	e.id, e.text, e.ahead = property(b, "id"), b.Content, blocksBefore(e.p.doc, b)
+	e.mark, e.marked = markOf(e.p.doc, b), true
 }
 
 // sheets is every sheet on screen: the note's, then the stack's.
@@ -127,7 +132,7 @@ func (a *app) pushPane(e paneEntry) {
 		}
 	}
 	if !e.definition {
-		if b := e.block(); b != nil && e.text == "" && e.id == "" { // what was clicked, before the file is read again
+		if b := e.block(); b != nil && !e.marked { // what was clicked, before the file is read again
 			e.record(b)
 		}
 		if err := a.open(e.p); err != nil { // read again if changed, and watched, as in the note

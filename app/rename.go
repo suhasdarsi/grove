@@ -310,7 +310,7 @@ func (a *app) deletePage(p *pageState) {
 	delete(a.unsaved, p)
 	p.dirty, p.changed = false, false
 	a.undo, a.redo, a.renamed = nil, nil, nil
-	if a.note.shown == p { // the note leaves only a page that is gone
+	if a.note.shown == p && !a.offNote() { // the note leaves only a page that is gone, never another screen
 		a.navigate(place{journal: true})
 	}
 	a.notice = fmt.Sprintf("Moved %q to Trash. Restore it from Settings › Trash.", p.name)

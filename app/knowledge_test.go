@@ -513,3 +513,27 @@ func TestLaunchDropsFactsOfDeletedFilesOnly(t *testing.T) {
 		t.Fatalf("sources %v", k.Sources)
 	}
 }
+
+// Launch reads each organized path from disk (a day whose title another
+// file took included), prunes undo history's paths too, and keeps facts
+// whose folder is empty (one Grove has just made, the real one away).
+func TestLaunchPruneReadsDiskAndHistory(t *testing.T) {
+	h := knowledgeHarness(t)
+	k := &h.a.knowledge
+	os.WriteFile(filepath.Join(h.a.dir, "journals", "2026_11_01.md"), []byte("private:: true\n\n- old day\n"), 0o644)
+	os.MkdirAll(filepath.Join(h.a.dir, "emptied"), 0o755)
+	k.persist(library{
+		Sources: map[string]extraction{"journals/2026_11_01.md": {"h", nil}, "emptied/x.md": {"h", nil}},
+		History: []revision{{Page: "pages/history-only.md", Action: "Cleared"}},
+	})
+	h.a.pruneSources()
+	if _, kept := k.Sources["journals/2026_11_01.md"]; kept {
+		t.Fatal("a private day's facts were kept")
+	}
+	if _, kept := k.Sources["emptied/x.md"]; !kept {
+		t.Fatal("an empty folder's facts were dropped")
+	}
+	if len(k.History) != 0 {
+		t.Fatalf("history kept %v", k.History)
+	}
+}

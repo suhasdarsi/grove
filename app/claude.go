@@ -206,12 +206,16 @@ func (s *claudeChat) unsent() {
 	}
 	s.asking = false
 	t := s.turns[n-1]
-	if t.answer == "" {
+	giveBack := strings.TrimSpace(s.draft) == ""
+	switch {
+	case t.answer == "" && giveBack:
 		s.turns = s.turns[:n-1]
-	} else {
+	case t.answer == "": // another question is being typed: this one stays, to copy and send again
+		s.turns[n-1].answer = "(Not sent: Claude didn't get this question.)"
+	default:
 		s.turns[n-1].answer += "\n\n(Not finished: Claude won't remember this reply.)"
 	}
-	if strings.TrimSpace(s.draft) == "" {
+	if giveBack {
 		s.draft = t.typed
 	}
 }

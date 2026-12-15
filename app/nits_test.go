@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // Small gaps from the screen audits, one test each.
@@ -114,5 +116,21 @@ func TestAFailedChatTurnGivesBackTheQuestion(t *testing.T) {
 	s.unsent() // nothing asked: the last answer is left alone
 	if s.turns[0].answer != "kept" {
 		t.Fatal(s.turns[0].answer)
+	}
+}
+
+// Chosen blocks' keys don't run while Find has the keyboard: Tab there
+// never indents the blocks behind it.
+func TestChosenBlocksIgnoreKeysMeantForFind(t *testing.T) {
+	h := openPage(t, "- one\n- two\n")
+	h.a.choose(h.a.cur.doc.Blocks[1], h.a.cur.doc.Blocks[1])
+	h.tt.Frame()
+	h.a.openFind(false)
+	h.tt.Frame()
+	h.tt.Frame()
+	h.key(0, ui.KeyTab)
+	h.tt.Frame()
+	if len(h.a.cur.doc.Blocks) != 2 {
+		t.Fatal("Tab in Find indented the chosen block")
 	}
 }

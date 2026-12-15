@@ -83,11 +83,12 @@ func (a *app) search() {
 	pl.gen, pl.reveal = a.g.gen, true
 	pl.made, pl.madeQ = true, pl.query
 	q := strings.ToLower(strings.Join(strings.Fields(pl.query), " ")) // spaced as names are, so "foo  bar" finds foo bar
+	literal := strings.ToLower(strings.TrimSpace(pl.query))           // blocks are searched as typed
 	pl.items = pl.items[:0]
 	pl.chosen = 0
 	if q == "" {
 		for _, n := range a.recent {
-			if p := a.g.find(n); p != nil && p.gone && !p.exists {
+			if p := a.g.find(n); p == nil || p.gone && !p.exists { // deleted, now or before a restart
 				continue // deleted since: not a page to go back to
 			}
 			if len(pl.items) == 0 {
@@ -174,7 +175,7 @@ func (a *app) search() {
 			if len(blocks) >= palBlocks || b.Pre {
 				return
 			}
-			if line, match := matchingLine(b.Content, q); match != nil {
+			if line, match := matchingLine(b.Content, literal); match != nil {
 				blocks = append(blocks, palItem{kind: palBlock, name: line, p: p, b: b, match: match})
 			}
 		})

@@ -316,6 +316,7 @@ type app struct {
 	paneDrag                 bool
 	paneShut                 *sheet // the entry to close next frame
 	paneCloseAll             bool
+	switchedFile             *pageState          // added: the page is now another file, for replaceDoc
 	paneGone                 map[*pageState]bool // pages removed: their entries close next frame
 	paneBuilding             bool                // the stack's list is being drawn: pushPane waits (panePushes)
 	panePushes               []paneEntry
@@ -333,6 +334,7 @@ type app struct {
 	propPage  *pageState
 	propBlock *core.Block
 	propKey   string
+	propLost  string // why the property's edit was dropped, said when it ends (after the reload's own notice)
 	propText  string
 	propRef   ui.Ref
 	propHad   bool
@@ -510,34 +512,47 @@ func (a *app) purgeIfPrivate(p *pageState) {
 	}
 }
 
-// pruneSources drops, at launch, what the organizer kept from
-// pages marked private, or files deleted, while Grove was closed.
+// pruneSources drops, at launch, what the organizer kept from files
+// marked private, or deleted, while Grove was closed: every path it
+// names, in its sources and in its undo history, read from disk (a day
+// whose title another file took is still read). A file counts as
+// deleted only when its folder lists other files (a folder Grove has
+// just made empty, unmounted or unsynced, keeps everything) and no
+// iCloud placeholder stands for it.
 func (a *app) pruneSources() {
-	for _, p := range a.g.byName {
-		if p.exists && p.doc != nil && privateBlock(p.doc.Pre()) {
-			a.knowledge.moveSource(p.rel, "")
-		}
+	k := &a.knowledge
+	rels := map[string]bool{}
+	for rel := range k.Sources {
+		rels[rel] = true
 	}
-	// And from files deleted while Grove was closed: only when their folder
-	// reads (an unmounted or unsynced folder keeps everything) and no
-	// iCloud placeholder stands for them.
-	var gone []string
-	for rel := range a.knowledge.Sources {
+	for _, r := range k.History {
+		rels[r.Page] = true
+	}
+	var drop []string
+	for rel := range rels {
 		path := filepath.Join(a.dir, filepath.FromSlash(rel))
-		dir := filepath.Dir(path)
-		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		data, err := os.ReadFile(path)
+		if err == nil {
+			if privateBlock(core.ParseBytes(data).Pre()) {
+				drop = append(drop, rel)
+			}
 			continue
 		}
-		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		if !os.IsNotExist(err) {
+			continue
+		}
+		dir := filepath.Dir(path)
+		entries, err := os.ReadDir(dir)
+		if err != nil || len(entries) == 0 {
 			continue
 		}
 		if _, err := os.Lstat(filepath.Join(dir, "."+filepath.Base(path)+".icloud")); err == nil {
 			continue
 		}
-		gone = append(gone, rel)
+		drop = append(drop, rel)
 	}
-	for _, rel := range gone {
-		a.knowledge.moveSource(rel, "")
+	for _, rel := range drop {
+		k.moveSource(rel, "")
 	}
 }
 

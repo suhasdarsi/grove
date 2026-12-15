@@ -179,8 +179,8 @@ func (a *app) view(c *ui.Context) {
 		note := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Background(th.surface). // never wider than the window
 												Bind(&a.outline).Focusable().FocusRing(false)
 		if a.editing == nil {
-			done := a.use(a.selIn) // the chosen blocks' sheet
-			if !a.supertagDirectory && a.pageList == 0 {
+			done := a.use(a.selIn)                                                                     // the chosen blocks' sheet
+			if !a.supertagDirectory && a.pageList == 0 && (a.selHead == nil || c.Focused(a.outline)) { // not keys meant for Find or another field inside the outline
 				a.selectionKeys(c, note)
 			} else if note.Shortcut(ui.Cmd, ui.KeyZ) { // no outline shown: undo and redo still work
 				a.undoStep()
@@ -1095,6 +1095,9 @@ func (a *app) propCommit() {
 	done, i := a.propDone, a.propEdit
 	if done == 0 {
 		return
+	}
+	if a.propLost != "" {
+		a.notice, a.propLost = a.propLost, ""
 	}
 	p, b := a.propPage, a.propBlock
 	a.propDone, a.propEdit, a.propPage, a.propBlock = 0, -1, nil, nil

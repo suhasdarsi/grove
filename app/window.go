@@ -520,6 +520,9 @@ func (a *app) updateShortcuts(old, name string) {
 // visit puts p first among the recent pages. They are kept in recentFile
 // when Grove has one (never in tests), one name a line.
 func (a *app) visit(p *pageState) {
+	if p.gone && !p.exists { // a deleted page opened again is not a recent page
+		return
+	}
 	next := []string{p.name}
 	for _, n := range a.recent {
 		if !strings.EqualFold(n, p.name) && len(next) < maxRecent {

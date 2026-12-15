@@ -423,3 +423,21 @@ func TestASidebarEntryNeverTakesALookalike(t *testing.T) {
 		t.Fatalf("entry took a lookalike: %q", core.Serialize(&core.Document{Blocks: []*core.Block{b}}))
 	}
 }
+
+// Lookalike siblings told apart only by their properties: the entry is
+// never the other one.
+func TestASidebarEntryNeverTakesALookalikeByProperties(t *testing.T) {
+	h := paneGraph(t)
+	third := filepath.Join(h.a.dir, "pages", "Third.md")
+	os.WriteFile(third, []byte("- TODO Review\n  owner:: A\n- TODO Review\n  owner:: B\n"), 0o644)
+	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+	h.a.pushPane(paneEntry{p: h.a.g.find("Third"), path: []int{1}})
+	h.tt.Frame()
+	os.WriteFile(third, []byte("- new\n- TODO Review\n  owner:: A\n- TODO Review\n  owner:: B\n"), 0o644)
+	h.tt.Advance(time.Second)
+	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+	h.tt.Frame()
+	if b := h.a.pane[0].block(); b != nil && property(b, "owner") != "B" {
+		t.Fatalf("entry took owner %s", property(b, "owner"))
+	}
+}

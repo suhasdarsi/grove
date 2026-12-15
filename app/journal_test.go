@@ -309,3 +309,44 @@ func TestAPropertyEditorSurvivesAReload(t *testing.T) {
 		t.Fatalf("editor %d, notice %q", h.a.propEdit, h.a.notice)
 	}
 }
+
+// A property inserted above the one being edited, or the value changed
+// on disk, ends the edit and says so: never written over another
+// property. A journal title becoming another day's file ends it too.
+func TestAPropertyEditNeverLandsOnAnotherProperty(t *testing.T) {
+	h := openJournal(t, map[string]string{"journals/2026_11_30.md": "- task\n  status:: open\n"})
+	p := h.a.shown
+	file := filepath.Join(h.a.dir, "journals", "2026_11_30.md")
+	h.a.editProp(p, p.doc.Blocks[0], 0, p.doc.Blocks[0].Properties[0])
+	h.tt.Frame()
+	h.tt.Type(" now")
+	os.WriteFile(file, []byte("- task\n  owner:: Alice\n  status:: open\n"), 0o644)
+	h.tt.Advance(time.Second)
+	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+	h.tt.Frame()
+	h.tt.Frame()
+	if got := h.read("journals/2026_11_30.md"); got != "- task\n  owner:: Alice\n  status:: open\n" || h.a.propEdit >= 0 || !strings.Contains(h.a.notice, "not saved") {
+		t.Fatalf("file %q, editor %d, notice %q", got, h.a.propEdit, h.a.notice)
+	}
+}
+
+func TestAPropertyEditEndsWhenTheDayIsAnotherFile(t *testing.T) {
+	h := openJournal(t, map[string]string{
+		"grove/config.json":      `{"journalTitleFormat":"MMMM yyyy"}`,
+		"journals/2026_12_01.md": "- task\n  status:: open\n",
+	})
+	p := h.a.g.find("December 2026")
+	h.a.show(place{p: p})
+	h.a.editProp(p, p.doc.Blocks[0], 0, p.doc.Blocks[0].Properties[0])
+	h.tt.Frame()
+	h.tt.Type(" now")
+	os.WriteFile(filepath.Join(h.a.dir, "journals", "2026_12_14.md"), []byte("- task\n  status:: open\n"), 0o644)
+	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+	h.tt.Frame()
+	h.tt.Frame()
+	h.a.closeAll()
+	data, _ := os.ReadFile(filepath.Join(h.a.dir, "journals", "2026_12_14.md"))
+	if string(data) != "- task\n  status:: open\n" || h.a.propEdit >= 0 {
+		t.Fatalf("Dec 14 %q, editor %d (rel %s)", data, h.a.propEdit, p.rel)
+	}
+}

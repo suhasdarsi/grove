@@ -231,6 +231,7 @@ func (a *app) added(f pageFile, st stamp) {
 		a.undo = slices.DeleteFunc(a.undo, func(s snapshot) bool { return s.p == p })
 		a.redo = slices.DeleteFunc(a.redo, func(s snapshot) bool { return s.p == p })
 		delete(a.knowledge.pending, p) // an organize queued, or a page attached to the chat, was the other file
+		a.switchedFile = p             // and no editor carries across (replaceDoc)
 		if a.chat.attached == p {
 			a.chat.attached = nil
 			a.chat.problem = "Page changed. Attach it again."
@@ -283,28 +284,40 @@ func (a *app) replaceDoc(p *pageState, doc *core.Document) {
 		a.selAnchor, a.selHead, a.editing = nil, nil, nil
 	}
 	prop := a.propEdit >= 0 && a.propPage == p && a.propBlock != nil && p.doc != nil // a property being edited on this page
-	var propAt []int
+	var propMark blockMark
 	var propPre bool
-	var propWas, propID string
-	propAhead := -1
 	if prop {
-		b := a.propBlock
-		propPre, propAt = b == p.doc.Pre(), p.doc.PathOf(b)
-		propWas, propID, propAhead = b.Content, property(b, "id"), blocksBefore(p.doc, b)
-	}
-	a.setDoc(p, doc)
-	if prop { // its editor follows the same block, or is committed (which says when the block went)
-		var nb *core.Block
+		propPre = a.propBlock == p.doc.Pre()
+		propMark = markOf(p.doc, a.propBlock)
 		if propPre {
-			nb = p.doc.Pre()
-		} else {
-			nb = sameBlock(p.doc, propAt, propWas, propID, propAhead)
+			propMark.prop = propsKey(a.propBlock)
 		}
-		if nb != nil && a.propEdit < len(nb.Properties) {
+	}
+	switched := a.switchedFile == p // the page became another file (a day of one title): no editor carries over
+	a.switchedFile = nil
+	a.setDoc(p, doc)
+	if prop && a.propDone == 0 { // its editor follows the same block and property, unchanged on disk; else ends, saying so
+		var nb *core.Block
+		switch {
+		case switched:
+		case propPre:
+			if pre := p.doc.Pre(); pre != nil && propsKey(pre) == propMark.prop {
+				nb = pre
+			}
+		default:
+			nb = propMark.in(p.doc)
+		}
+		if nb != nil && a.propEdit < len(nb.Properties) && nb.Properties[a.propEdit][0] == a.propKey {
 			a.propBlock = nb
-		} else if a.propDone == 0 {
-			a.propDone = 1
+		} else {
+			a.propDone = -1
+			a.propLost = fmt.Sprintf("%s changed on disk while %s:: was edited, so %q was not saved.", p.name, a.propKey, strings.TrimSpace(a.propText))
 		}
+	}
+	if switched && mine {
+		mine = false
+		a.stopEditing()
+		a.notice = p.name + " is now another day's file, so the block being edited was closed."
 	}
 	if inZoom {
 		a.zoom = p.doc.At(zoom)
@@ -319,6 +332,49 @@ func (a *app) replaceDoc(p *pageState, doc *core.Document) {
 	case a.editing != nil: // on another page: the same block, its input given the keys again
 		a.refocusEditor()
 	}
+}
+
+// blockMark is what tells a block again in a document read anew, for an
+// editor that must never land on another: its id, else its text and
+// properties at its place with as many blocks before it, and no other
+// block reading the same.
+type blockMark struct {
+	path              []int
+	content, id, prop string
+	ahead             int
+}
+
+func propsKey(b *core.Block) string {
+	var sb strings.Builder
+	for _, kv := range b.Properties {
+		sb.WriteString(kv[0] + "\x00" + kv[1] + "\x00")
+	}
+	return sb.String()
+}
+
+func markOf(doc *core.Document, b *core.Block) blockMark {
+	return blockMark{doc.PathOf(b), b.Content, property(b, "id"), propsKey(b), blocksBefore(doc, b)}
+}
+
+// in is the marked block in doc, or nil when none is surely it.
+func (m blockMark) in(doc *core.Document) *core.Block {
+	if m.id != "" {
+		return sameBlock(doc, m.path, m.content, m.id, m.ahead)
+	}
+	b := sameBlock(doc, m.path, m.content, "", m.ahead)
+	if b == nil || propsKey(b) != m.prop {
+		return nil
+	}
+	alike := 0
+	walkDoc(doc.Blocks, func(o *core.Block) {
+		if o.Content == m.content && propsKey(o) == m.prop {
+			alike++
+		}
+	})
+	if alike > 1 { // two read the same: which one moved can't be told
+		return nil
+	}
+	return b
 }
 
 // sameBlock is the block of the new doc that is the one edited: by its
