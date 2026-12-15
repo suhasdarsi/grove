@@ -219,9 +219,12 @@ func TestDeleteTagRefusesActionItem(t *testing.T) {
 	files := deleteFixture()
 	files["pages/Calls.md"] = "- call #[[Action Item]]\n"
 	dir := deleteGraph(t, files)
-	for _, dry := range []bool{true, false} {
-		if _, err := DeleteTag(dir, "action item", false, dry, when); err == nil {
-			t.Fatalf("dry %v: deleted", dry)
+	os.WriteFile(filepath.Join(dir, "pages", "Action%20Item.md"), []byte("- Supertag fields\n  supertag-template:: true\n"), 0o644)
+	for _, name := range []string{"action item", "Action%20Item"} {
+		for _, dry := range []bool{true, false} {
+			if _, err := DeleteTag(dir, name, false, dry, when); err == nil {
+				t.Fatalf("%s dry %v: deleted", name, dry)
+			}
 		}
 	}
 	if got := fileAt(t, dir, "pages/Calls.md"); got != "- call #[[Action Item]]\n" {

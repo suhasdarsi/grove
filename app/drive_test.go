@@ -276,7 +276,7 @@ func TestUndoingACopyLeavesAFileItDidNotWrite(t *testing.T) {
 	os.Remove(filepath.Join(dir, "pages", "b.md")) // iCloud puts its own b.md there
 	os.WriteFile(filepath.Join(dir, "pages", "b.md"), []byte("someone else's"), 0o644)
 	os.WriteFile(filepath.Join(dir, "journals"), []byte("a file, not the folder"), 0o644)
-	undoCopy(root, []madeFile{{"pages/a.md", a}, {"pages/b.md", b}})
+	undoCopy(root, dir, []madeFile{{"pages/a.md", a}, {"pages/b.md", b}})
 	if _, err := os.Stat(filepath.Join(dir, "journals")); err != nil {
 		t.Error("removed a file by a folder's name")
 	}

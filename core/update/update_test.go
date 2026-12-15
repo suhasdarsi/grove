@@ -253,8 +253,15 @@ func TestCleanupDownloadsRemovesOnlyStaleOnes(t *testing.T) {
 		os.MkdirAll(d, 0o755)
 		os.WriteFile(filepath.Join(d, "grove.dmg"), []byte("part"), 0o644)
 	}
-	HoldDownload(stale)() // held once, by a Grove that quit
-	release := HoldDownload(live)
+	r, err := HoldDownload(stale) // held once, by a Grove that quit
+	if err != nil {
+		t.Fatal(err)
+	}
+	r()
+	release, err := HoldDownload(live)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer release()
 	CleanupDownloads(tmp)
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {

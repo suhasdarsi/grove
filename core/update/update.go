@@ -289,13 +289,15 @@ const DownloadPrefix = "grove-update-"
 const downloadLock = ".grove-download.lock"
 
 // HoldDownload marks dir as a download under way, until the returned
-// release; CleanupDownloads leaves it alone till then.
-func HoldDownload(dir string) func() {
+// release; CleanupDownloads leaves it alone till then. An error is a
+// folder it could not hold (another Grove's cleanup took it): nothing is
+// to be downloaded into it.
+func HoldDownload(dir string) (func(), error) {
 	release, ok := tryLock(filepath.Join(dir, downloadLock), true)
 	if !ok {
-		return func() {}
+		return nil, errors.New("the download folder was taken by another Grove's cleanup; try again")
 	}
-	return release
+	return release, nil
 }
 
 // CleanupDownloads removes what downloads left in tmp when Grove quit

@@ -268,3 +268,29 @@ func TestARepairByAnotherGroveIsKept(t *testing.T) {
 		t.Fatal("kept a readable file aside")
 	}
 }
+
+// A repair whose write fails keeps what it started from: another Grove's
+// repair before the retry is merged with, not written over.
+func TestAFailedRepairMergesALaterRepair(t *testing.T) {
+	h := openPage(t, "- x\n")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	os.WriteFile(path, []byte("{bad"), 0o644)
+	prefs, _, _ := readSettingsFile(path)
+	seen, _ := json.Marshal(prefs)
+	h.a.settingsFile, h.a.prefs, h.a.prefsSeen, h.a.prefsBad = path, prefs, seen, true
+	h.a.folderSeen = h.a.folder()
+	h.a.prefs.Theme = "dark"
+	os.Chmod(dir, 0o500) // nothing can be moved aside or written here
+	h.a.saveSettings()
+	os.Chmod(dir, 0o755)
+	if h.a.prefsSaveErr == "" {
+		t.Skip("the folder took the write")
+	}
+	os.WriteFile(path, []byte(`{"graph":"/Repaired","keys":{"x":"⌘1"}}`), 0o644) // another Grove's repair
+	h.a.saveSettings()
+	got, _ := loadSettings(path)
+	if got.Graph != "/Repaired" || got.Keys["x"] != "⌘1" || got.Theme != "dark" {
+		t.Fatalf("saved %+v", got)
+	}
+}

@@ -90,6 +90,9 @@ func planTagDeletion(dir, tag string, fields bool) (TagDeletion, error) {
 		tag = tp.Name
 		res.Tag = tag
 	}
+	if strings.EqualFold(tag, ActionItem) { // reached by another spelling (a legacy file name)
+		return res, fmt.Errorf("#%s is Grove's own tag for the day's actions; it can't be deleted", ActionItem)
+	}
 	read := func(p *Page) ([]byte, *Document, error) {
 		raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p.File)))
 		if err != nil {

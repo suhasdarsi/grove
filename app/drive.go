@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -353,7 +354,7 @@ func copyGraph(src, dst string) error {
 	var made []madeFile
 	for _, sub := range []string{"pages", "journals"} {
 		if err := dest.Mkdir(sub, 0755); err != nil {
-			undoCopy(dest, made)
+			undoCopy(dest, to, made)
 			return err
 		}
 	}
@@ -363,7 +364,7 @@ func copyGraph(src, dst string) error {
 			made = append(made, madeFile{path, info})
 		}
 		if err != nil {
-			undoCopy(dest, made)
+			undoCopy(dest, to, made)
 			return fmt.Errorf("%s: %w", path, err)
 		}
 	}
@@ -377,38 +378,47 @@ type madeFile struct {
 	info fs.FileInfo
 }
 
-// undoCopy takes a failed copy back out of its destination, which was
-// empty: the files it created (the last perhaps in part), then the
-// folders, emptied. A file that is not the one it wrote (put in its place
-// since, by iCloud or anyone) stays, and so does the marker then: a copy
-// it could not take back whole stays marked, never read as a library.
-func undoCopy(dest *os.Root, made []madeFile) {
+// undoCopy takes a failed copy back out of its destination dir (dest,
+// opened on it), which was empty: the files it created (the last perhaps
+// in part), then the folders, emptied. Each file is first moved aside to
+// a name of its own, in one rename, and removed only if that is the file
+// the copy wrote: one put in its place meanwhile (by iCloud or anyone) is
+// put back, or left under the name it was moved to. Folders are removed
+// only empty, and only as folders. The marker goes last, and only when
+// every file was taken back: otherwise the copy stays marked, never read
+// as a library.
+func undoCopy(dest *os.Root, dir string, made []madeFile) {
 	dirs := map[string]bool{"pages": true, "journals": true}
 	whole := true
-	for _, f := range made {
+	for i, f := range made {
 		for d := filepath.Dir(f.path); d != "."; d = filepath.Dir(d) {
 			dirs[d] = true
 		}
-		now, err := dest.Lstat(f.path)
-		if os.IsNotExist(err) {
+		aside := fmt.Sprintf("%s.grove-undo-%d", f.path, i)
+		if err := dest.Rename(f.path, aside); err != nil {
+			if !os.IsNotExist(err) {
+				whole = false
+			}
 			continue
 		}
-		if err != nil || !os.SameFile(now, f.info) || now.Size() != f.info.Size() || !now.ModTime().Equal(f.info.ModTime()) {
-			whole = false
+		now, err := dest.Lstat(aside)
+		if err == nil && os.SameFile(now, f.info) && now.Size() == f.info.Size() && now.ModTime().Equal(f.info.ModTime()) {
+			if dest.Remove(aside) != nil {
+				whole = false
+			}
 			continue
 		}
-		if err := dest.Remove(f.path); err != nil && !os.IsNotExist(err) {
-			whole = false
+		whole = false // not the copy's file: back where it was, if that is free
+		if _, err := dest.Lstat(f.path); os.IsNotExist(err) {
+			_ = dest.Rename(aside, f.path)
 		}
 	}
 	sorted := slices.Collect(maps.Keys(dirs))
 	slices.SortFunc(sorted, func(a, b string) int {
 		return strings.Count(b, string(filepath.Separator)) - strings.Count(a, string(filepath.Separator))
 	})
-	for _, d := range sorted { // deepest first; a folder with something else in it stays, and so does a file by its name
-		if info, err := dest.Lstat(d); err == nil && info.IsDir() {
-			_ = dest.Remove(d)
-		}
+	for _, d := range sorted { // deepest first; rmdir takes only an empty folder, never a file
+		_ = syscall.Rmdir(filepath.Join(dir, d))
 	}
 	if whole {
 		_ = dest.Remove(copyMarker)

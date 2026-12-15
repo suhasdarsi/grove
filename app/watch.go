@@ -123,6 +123,12 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 			if p != nil && (p.exists || p.dirty) && !newerDay { // another file for that name: the first one stays, but for a newer day of a partial title format
 				continue
 			}
+			if newerDay {
+				// The page is another file from now on: undo steps made on
+				// the older day's would be written into the newer one's.
+				a.undo = slices.DeleteFunc(a.undo, func(s snapshot) bool { return s.p == p })
+				a.redo = slices.DeleteFunc(a.redo, func(s snapshot) bool { return s.p == p })
+			}
 			a.added(f, st)
 			continue
 		}

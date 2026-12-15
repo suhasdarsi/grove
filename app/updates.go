@@ -306,8 +306,13 @@ func (a *app) beginInstall() {
 			fail("Couldn't download the update", err)
 			return
 		}
-		defer os.RemoveAll(dir)          // the download goes once installed or refused
-		defer update.HoldDownload(dir)() // released first: another Grove's cleanup leaves it till then
+		defer os.RemoveAll(dir) // the download goes once installed or refused
+		release, err := update.HoldDownload(dir)
+		if err != nil {
+			fail("Couldn't download the update", err)
+			return
+		}
+		defer release() // released first: another Grove's cleanup leaves it till then
 		dmg, err := u.u.Download(ctx, r, dir, func(p float64) {
 			u.mu.Lock()
 			u.pct = p

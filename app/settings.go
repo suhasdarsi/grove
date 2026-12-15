@@ -140,11 +140,11 @@ func (a *app) saveSettings() {
 				fail(fmt.Errorf("the unreadable settings could not be kept aside: %w", err))
 				return
 			}
+			// Kept aside: prefsSeen stays what this process started from,
+			// so a repair another Grove writes before a retry is merged.
 			a.prefsBad = false
-			a.prefsSeen = nil // what was there is kept aside: this process's settings are all its own
 		} else {
 			a.prefsBad = false
-			a.prefsSeen = nil
 		}
 	}
 	data := a.mergedSettings()
@@ -205,9 +205,7 @@ func (a *app) mergedSettings() []byte {
 		return own()
 	}
 	disk, err := os.ReadFile(a.settingsFile)
-	if os.IsNotExist(err) {
-		disk = []byte("{}")
-	} else if err != nil {
+	if err != nil { // none there (kept aside, or never saved): nothing of another Grove's to merge
 		return own()
 	} // the file as last seen merges too: the folder rule holds every time
 	var base, theirs, mine map[string]any

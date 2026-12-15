@@ -612,8 +612,20 @@ func TestANewerDayOfOneTitleThatAppearsIsShown(t *testing.T) {
 		"grove/config.json":      `{"journalTitleFormat":"MMMM yyyy"}`,
 		"journals/2026_12_01.md": "- first\n",
 	})
+	old := h.a.g.find("December 2026")
+	h.a.cur = old
+	h.a.do(core.Op{Op: "set_content", At: []int{0}, Content: "first, edited"})
+	h.a.save(old)
+	old.st.flush()
 	os.WriteFile(filepath.Join(h.a.dir, "journals", "2026_12_14.md"), []byte("- latest\n"), 0o644)
 	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+	h.a.undoStep() // the older day's edit: never undone into the newer day
+	if err := h.a.flushEditing(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(h.a.dir, "journals", "2026_12_14.md")); string(got) != "- latest\n" {
+		t.Fatalf("the newer day was written: %q", got)
+	}
 	p := h.a.g.find("December 2026")
 	if p == nil || p.rel != "journals/2026_12_14.md" || !strings.Contains(string(core.Serialize(p.doc)), "latest") {
 		t.Fatalf("shown %v", p)
