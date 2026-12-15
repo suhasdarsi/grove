@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -421,7 +422,11 @@ func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old
 	}
 	if srcRaw != nil { // only if nothing changed it meanwhile
 		keep := filepath.Join(g.Dir, filepath.FromSlash(RenamedDir))
-		pruneKept(keep, time.Now())
+		if within(g.Dir, RecycleDir) == nil {
+			pruneKept(keep, time.Now())
+		} else {
+			keep = "" // grove/.recycle leads out of the graph: nothing is kept there
+		}
 		if err := removeIfHolds(oldAbs, srcRaw, keep); errors.Is(err, ErrChanged) {
 			where := ""
 			if err != ErrChanged {
@@ -525,7 +530,19 @@ func removeIfHolds(path string, want []byte, keep string) error {
 		}
 		return os.Remove(path)
 	}
-	kept, err := keepAside(path, path, keep, true)
+	kept := ""
+	var err error
+	if keep != "" {
+		kept, err = keepAside(path, path, keep, true)
+	}
+	if keep == "" || errors.Is(err, syscall.EXDEV) {
+		// Nowhere on this disk to keep it (a folder on another volume):
+		// check, then remove, as before.
+		if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want) {
+			return ErrChanged
+		}
+		return os.Remove(path)
+	}
 	if err != nil {
 		return err
 	}

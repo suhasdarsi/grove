@@ -175,3 +175,33 @@ func TestPruneKeptDropsOnlyOldCopies(t *testing.T) {
 		}
 	}
 }
+
+// Another program that saves twice while Grove swaps back keeps its
+// newest save in place; no temporary file is left.
+func TestReplaceFileKeepsTheNewestOfTwoOutsideSaves(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "p.md")
+	os.WriteFile(path, []byte("- read\n"), 0o644)
+	calls := 0
+	swapFiles = func(a, b string) error {
+		calls++
+		if calls == 1 { // theirs, first save, lands just before the swap
+			os.WriteFile(b, []byte("- theirs 1\n"), 0o644)
+		}
+		err := swapFilesOS(a, b)
+		if calls == 1 { // and their second save lands over ours at once
+			os.WriteFile(b, []byte("- theirs 2\n"), 0o644)
+		}
+		return err
+	}
+	t.Cleanup(func() { swapFiles = swapFilesOS })
+	if err := ReplaceFile(path, []byte("- read\n"), true, []byte("- ours\n")); !errors.Is(err, ErrChanged) {
+		t.Fatalf("err %v", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "- theirs 2\n" {
+		t.Fatalf("the newest save is not in place: %q", got)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Fatalf("left %d files", len(entries))
+	}
+}

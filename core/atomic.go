@@ -125,14 +125,24 @@ func ReplaceFile(path string, old []byte, existed bool, data []byte) error {
 			os.Remove(tmp)
 			return nil
 		}
-		// Another program's save: put back at once. Should yet another
-		// save have landed on ours meanwhile, the file displaced is kept
-		// and named.
+		// Another program's save: put back at once.
 		if err := swapFiles(tmp, path); err != nil {
 			return fmt.Errorf("%w; their version is in %s", ErrChanged, tmp)
 		}
-		if back, _ := os.ReadFile(tmp); !bytes.Equal(back, data) {
-			return fmt.Errorf("%w; a later version is in %s", ErrChanged, tmp)
+		back, rerr := os.ReadFile(tmp)
+		if rerr != nil {
+			return fmt.Errorf("%w; a version is in %s", ErrChanged, tmp) // unread: nothing is dropped
+		}
+		if !bytes.Equal(back, data) {
+			// It saved again meanwhile, over ours: that save is the newest,
+			// so it goes back in place, and the one it replaced is dropped
+			// once it is seen to be that one.
+			if err := swapFiles(tmp, path); err != nil {
+				return fmt.Errorf("%w; a later version is in %s", ErrChanged, tmp)
+			}
+			if dropped, err := os.ReadFile(tmp); err != nil || !bytes.Equal(dropped, got) {
+				return fmt.Errorf("%w; another version is in %s", ErrChanged, tmp)
+			}
 		}
 		os.Remove(tmp)
 		return ErrChanged
