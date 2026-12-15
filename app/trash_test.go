@@ -326,3 +326,21 @@ func TestTrashRestoreUsesTheListedFile(t *testing.T) {
 		})
 	}
 }
+
+// A journal file whose name is no day Grove reads is not restored under
+// it: the name field asks for a page name, never a command-line flag.
+func TestTrashAsksANameForAFileGroveWouldNotRead(t *testing.T) {
+	h := open(t, "pages/Keep.md", map[string]string{"pages/Keep.md": "- keep\n"})
+	h.tt.SetSize(1200, 800)
+	rec := filepath.Join(h.a.dir, filepath.FromSlash(core.RecycleDir))
+	os.MkdirAll(rec, 0o755)
+	os.WriteFile(filepath.Join(rec, "journals_notes.md"), []byte("- kept\n"), 0o644)
+	h.a.loadTrash()
+	h.a.navigate(place{pages: pagesTrash})
+	h.tt.Frame()
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	if ask := h.a.trashAsk; ask == nil || ask.kind != askRestoreAs || strings.Contains(h.a.notice, "--as") {
+		t.Fatalf("ask %+v, notice %q", ask, h.a.notice)
+	}
+}

@@ -92,6 +92,15 @@ func (a *app) restoreTrash(r core.Recycled, as string) {
 		if errors.Is(err, core.ErrRecycledChanged) {
 			a.trashAsk = nil
 			a.loadTrash()
+			a.notice = "Not restored: " + err.Error()
+			return
+		}
+		// Core's message ends with what to type at the command line (--as);
+		// here the answer is the name field.
+		msg, hint, _ := strings.Cut(err.Error(), "; nothing restored")
+		if strings.Contains(hint, "--as") {
+			askAs("Not restored: " + msg + ". Restore it under another name.")
+			return
 		}
 		a.notice = "Not restored: " + err.Error()
 		return
