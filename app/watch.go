@@ -305,7 +305,9 @@ func (a *app) replaceDoc(p *pageState, doc *core.Document) {
 				nb = pre
 			}
 		default:
-			nb = propMark.in(p.doc)
+			if b := propMark.in(p.doc); b != nil && b.Content == propMark.content && propsKey(b) == propMark.prop {
+				nb = b // by id too, only unchanged: a value changed on disk is never written over
+			}
 		}
 		if nb != nil && a.propEdit < len(nb.Properties) && nb.Properties[a.propEdit][0] == a.propKey {
 			a.propBlock = nb
@@ -342,6 +344,7 @@ type blockMark struct {
 	path              []int
 	content, id, prop string
 	ahead             int
+	alike             bool // another block read the same when marked: never told again by place
 }
 
 func propsKey(b *core.Block) string {
@@ -353,25 +356,33 @@ func propsKey(b *core.Block) string {
 }
 
 func markOf(doc *core.Document, b *core.Block) blockMark {
-	return blockMark{doc.PathOf(b), b.Content, property(b, "id"), propsKey(b), blocksBefore(doc, b)}
+	m := blockMark{doc.PathOf(b), b.Content, property(b, "id"), propsKey(b), blocksBefore(doc, b), false}
+	m.alike = m.count(doc) > 1
+	return m
+}
+
+// count is how many blocks of doc read as the mark does (id, else text
+// and properties).
+func (m blockMark) count(doc *core.Document) int {
+	n := 0
+	walkDoc(doc.Blocks, func(o *core.Block) {
+		if m.id != "" && property(o, "id") == m.id || m.id == "" && o.Content == m.content && propsKey(o) == m.prop {
+			n++
+		}
+	})
+	return n
 }
 
 // in is the marked block in doc, or nil when none is surely it.
 func (m blockMark) in(doc *core.Document) *core.Block {
+	if m.count(doc) > 1 || m.alike && m.id == "" { // two read the same (now or when marked): which one it is can't be told
+		return nil
+	}
 	if m.id != "" {
 		return sameBlock(doc, m.path, m.content, m.id, m.ahead)
 	}
 	b := sameBlock(doc, m.path, m.content, "", m.ahead)
 	if b == nil || propsKey(b) != m.prop {
-		return nil
-	}
-	alike := 0
-	walkDoc(doc.Blocks, func(o *core.Block) {
-		if o.Content == m.content && propsKey(o) == m.prop {
-			alike++
-		}
-	})
-	if alike > 1 { // two read the same: which one moved can't be told
 		return nil
 	}
 	return b

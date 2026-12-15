@@ -159,32 +159,53 @@ func (k *organizer) replace(page, action string, next extraction, at time.Time, 
 // facts and history to the new path; a delete (to == "") drops them, so
 // nothing is kept twice or left quoting a page that has gone.
 func (k *organizer) moveSource(from, to string) {
-	if _, ok := k.Sources[from]; !ok && !slices.ContainsFunc(k.History, func(r revision) bool { return r.Page == from }) {
+	k.moveSources([]string{from}, to)
+}
+
+// moveSources is moveSource for several paths, written once. What it
+// drops goes from memory even when the index can't be written (private
+// or deleted notes never stay shown); the failure is the problem shown.
+func (k *organizer) moveSources(froms []string, to string) {
+	if len(froms) == 0 {
 		return
 	}
-	db := k.library
+	db, changed := k.library, false
 	db.Sources = make(map[string]extraction, len(k.Sources))
 	for key, v := range k.Sources {
 		db.Sources[key] = v
 	}
-	if v, ok := db.Sources[from]; ok {
-		delete(db.Sources, from)
-		if to != "" {
-			db.Sources[to] = v
-		}
-	}
-	db.History = nil
-	for _, r := range k.History {
-		if r.Page == from {
-			if to == "" {
-				continue
+	db.History = slices.Clone(k.History)
+	for _, from := range froms {
+		if v, ok := db.Sources[from]; ok {
+			delete(db.Sources, from)
+			if to != "" {
+				db.Sources[to] = v
 			}
-			r.Page = to
+			changed = true
 		}
-		db.History = append(db.History, r)
+		var hist []revision
+		for _, r := range db.History {
+			if r.Page == from {
+				changed = true
+				if to == "" {
+					continue
+				}
+				r.Page = to
+			}
+			hist = append(hist, r)
+		}
+		db.History = hist
 	}
-	k.persist(db)
+	if !changed {
+		return
+	}
+	if !k.persist(db) {
+		problem := k.problem
+		k.library, k.index = db, nil
+		k.problem = pick(problem == "", "", "Could not save the organizer's index: "+problem)
+	}
 }
+
 func (k *organizer) undo() {
 	if n := len(k.History); n > 0 {
 		r := k.History[n-1]

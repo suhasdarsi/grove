@@ -537,3 +537,27 @@ func TestLaunchPruneReadsDiskAndHistory(t *testing.T) {
 		t.Fatalf("history kept %v", k.History)
 	}
 }
+
+// Launch keeps facts for a folder holding only Grove's Getting started
+// page (it has just made it) and for a link to a disk that is away; and
+// drops private facts from memory even when the index can't be written.
+func TestLaunchPruneKeepsWhatIsOnlyAway(t *testing.T) {
+	h := knowledgeHarness(t)
+	k := &h.a.knowledge
+	fresh := filepath.Join(h.a.dir, "fresh")
+	os.MkdirAll(fresh, 0o755)
+	os.WriteFile(filepath.Join(fresh, gettingStartedName+".md"), []byte("- hi\n"), 0o644)
+	os.Symlink(filepath.Join(t.TempDir(), "unplugged", "Project.md"), filepath.Join(h.a.dir, "pages", "Project.md"))
+	k.persist(library{Sources: map[string]extraction{"fresh/old.md": {"h", nil}, "pages/Project.md": {"h", nil}}})
+	h.a.pruneSources()
+	if len(k.Sources) != 2 {
+		t.Fatalf("dropped %v", k.Sources)
+	}
+	os.WriteFile(filepath.Join(h.a.dir, "pages", "secret.md"), []byte("private:: true\n\n- s\n"), 0o644)
+	k.persist(library{Sources: map[string]extraction{"pages/secret.md": {"h", nil}}})
+	k.readOnly = true
+	h.a.pruneSources()
+	if _, kept := k.Sources["pages/secret.md"]; kept {
+		t.Fatal("private facts stayed in memory when the index couldn't be written")
+	}
+}

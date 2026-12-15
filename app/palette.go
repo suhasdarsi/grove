@@ -88,7 +88,7 @@ func (a *app) search() {
 	pl.chosen = 0
 	if q == "" {
 		for _, n := range a.recent {
-			if p := a.g.find(n); p == nil || p.gone && !p.exists { // deleted, now or before a restart
+			if p := a.g.find(n); p == nil || !p.exists && !p.dirty { // deleted, now or before a restart: only a file or a draft
 				continue // deleted since: not a page to go back to
 			}
 			if len(pl.items) == 0 {

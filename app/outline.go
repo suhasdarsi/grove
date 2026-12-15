@@ -516,8 +516,9 @@ func (a *app) purgeIfPrivate(p *pageState) {
 // marked private, or deleted, while Grove was closed: every path it
 // names, in its sources and in its undo history, read from disk (a day
 // whose title another file took is still read). A file counts as
-// deleted only when its folder lists other files (a folder Grove has
-// just made empty, unmounted or unsynced, keeps everything) and no
+// deleted only when nothing is at its name (not even a link to a disk
+// away), its folder lists other notes (a folder Grove has just made,
+// holding at most its Getting started page, keeps everything) and no
 // iCloud placeholder stands for it.
 func (a *app) pruneSources() {
 	k := &a.knowledge
@@ -541,19 +542,22 @@ func (a *app) pruneSources() {
 		if !os.IsNotExist(err) {
 			continue
 		}
+		if _, err := os.Lstat(path); err == nil { // a link to somewhere away (an unplugged disk): not deleted
+			continue
+		}
 		dir := filepath.Dir(path)
 		entries, err := os.ReadDir(dir)
-		if err != nil || len(entries) == 0 {
-			continue
+		if err != nil || !slices.ContainsFunc(entries, func(e os.DirEntry) bool {
+			return e.Name() != gettingStartedName+".md" && !strings.HasPrefix(e.Name(), ".")
+		}) {
+			continue // empty, or only what Grove writes into a folder it has just made
 		}
 		if _, err := os.Lstat(filepath.Join(dir, "."+filepath.Base(path)+".icloud")); err == nil {
 			continue
 		}
 		drop = append(drop, rel)
 	}
-	for _, rel := range drop {
-		k.moveSource(rel, "")
-	}
+	k.moveSources(drop, "")
 }
 
 // place is where the note is: a page, zoomed or not, the block being

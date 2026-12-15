@@ -42,8 +42,11 @@ func mermaidFence(line string) bool {
 func mermaidHasBody(source string) bool {
 	n := 0
 	for _, line := range strings.Split(source, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "%%") {
+			continue // a comment, semicolons and all
+		}
 		for _, st := range strings.Split(line, ";") { // "graph TD; A --> B" on one line has a body too
-			if l := strings.TrimSpace(st); l != "" && !strings.HasPrefix(l, "%%") {
+			if strings.TrimSpace(st) != "" {
 				n++
 			}
 		}

@@ -135,10 +135,11 @@ func (a *app) pushPane(e paneEntry) {
 		if b := e.block(); b != nil && !e.marked { // what was clicked, before the file is read again
 			e.record(b)
 		}
+		before := e.p.doc
 		if err := a.open(e.p); err != nil { // read again if changed, and watched, as in the note
 			a.notice = err.Error()
 		}
-		if e.path != nil { // the file may have changed under the path: the block itself, or the page
+		if e.path != nil && e.p.doc != before { // read anew: the block itself, or the page (unchanged, the click stands)
 			e.path = e.p.doc.PathOf(e.find())
 		}
 	}

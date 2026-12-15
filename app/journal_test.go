@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -348,5 +349,31 @@ func TestAPropertyEditEndsWhenTheDayIsAnotherFile(t *testing.T) {
 	data, _ := os.ReadFile(filepath.Join(h.a.dir, "journals", "2026_12_14.md"))
 	if string(data) != "- task\n  status:: open\n" || h.a.propEdit >= 0 {
 		t.Fatalf("Dec 14 %q, editor %d (rel %s)", data, h.a.propEdit, p.rel)
+	}
+}
+
+// A property edit never writes over a value changed on disk, even on a
+// block with an id; nor lands on an identical sibling when its own
+// block is deleted.
+func TestAPropertyEditNeverOverwritesOrMovesToATwin(t *testing.T) {
+	for _, tc := range []struct{ before, after string }{
+		{"- task\n  id:: 6566b2a0-0000-4000-8000-0000000000aa\n  status:: open\n", "- task\n  id:: 6566b2a0-0000-4000-8000-0000000000aa\n  status:: closed\n"},
+		{"- TODO Review\n  status:: open\n\t- a\n- TODO Review\n  status:: open\n\t- b\n", "- TODO Review\n  status:: open\n\t- b\n"},
+	} {
+		h := openJournal(t, map[string]string{"journals/2026_11_30.md": tc.before})
+		p := h.a.shown
+		b := p.doc.Blocks[0]
+		i := slices.IndexFunc(b.Properties, func(kv [2]string) bool { return kv[0] == "status" })
+		h.a.editProp(p, b, i, b.Properties[i])
+		h.tt.Frame()
+		h.tt.Type(" now")
+		os.WriteFile(filepath.Join(h.a.dir, "journals", "2026_11_30.md"), []byte(tc.after), 0o644)
+		h.tt.Advance(time.Second)
+		h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+		h.tt.Frame()
+		h.tt.Frame()
+		if got := h.read("journals/2026_11_30.md"); got != tc.after || h.a.propEdit >= 0 {
+			t.Fatalf("file %q, editor %d", got, h.a.propEdit)
+		}
 	}
 }
