@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -41,7 +42,7 @@ func throughLinks(path string) string {
 // writeTemp writes data, synced, to a new file beside path with path's
 // permissions (0644 for a new file), and returns its name.
 func writeTemp(path string, data []byte) (string, error) {
-	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	f, err := os.CreateTemp(filepath.Dir(path), ".grove-*.tmp") // short: a long page name still fits
 	if err != nil {
 		return "", err
 	}
@@ -78,9 +79,12 @@ var ErrChanged = errors.New("the file changed on disk after it was read; nothing
 // rename that puts it in place; either check failing writes nothing and
 // returns ErrChanged, and what is on disk stays.
 //
-// What remains: a write landing between that last check and the rename,
-// a window of one system call, is lost. The file system offers no
-// compare-and-rename, so this narrows the race; it cannot close it.
+// Where the disk can swap two files in one step (APFS, HFS+, Linux's
+// renameat2), the new file is swapped in and what it displaced compared
+// with old; anything else is swapped straight back, so no save another
+// program makes is lost. Elsewhere (exFAT, some network shares) a write
+// landing between the last check and the rename, a window of one system
+// call, is lost.
 func ReplaceFile(path string, old []byte, existed bool, data []byte) error {
 	named := path
 	path = throughLinks(path)
@@ -111,7 +115,35 @@ func ReplaceFile(path string, old []byte, existed bool, data []byte) error {
 		}
 		return err
 	}
-	if !same() || throughLinks(named) != path { // changed, or a link now points elsewhere
+	if throughLinks(named) != path { // a link now points elsewhere
+		os.Remove(tmp)
+		return ErrChanged
+	}
+	if serr := swapFiles(tmp, path); serr == nil {
+		got, rerr := os.ReadFile(tmp) // what was there
+		if rerr == nil && bytes.Equal(got, old) {
+			os.Remove(tmp)
+			return nil
+		}
+		// Another program's save: put back at once. Should yet another
+		// save have landed on ours meanwhile, the file displaced is kept
+		// and named.
+		if err := swapFiles(tmp, path); err != nil {
+			return fmt.Errorf("%w; their version is in %s", ErrChanged, tmp)
+		}
+		if back, _ := os.ReadFile(tmp); !bytes.Equal(back, data) {
+			return fmt.Errorf("%w; a later version is in %s", ErrChanged, tmp)
+		}
+		os.Remove(tmp)
+		return ErrChanged
+	} else if !swapUnsupported(serr) {
+		os.Remove(tmp)
+		if errors.Is(serr, os.ErrNotExist) {
+			return ErrChanged // deleted meanwhile
+		}
+		return serr
+	}
+	if !same() { // no swap on this disk: check, then rename
 		os.Remove(tmp)
 		return ErrChanged
 	}
@@ -120,6 +152,23 @@ func ReplaceFile(path string, old []byte, existed bool, data []byte) error {
 		return err
 	}
 	return nil
+}
+
+// swapFiles exchanges two paths in one step where the system can
+// (swap_*.go); tests replace it to take the fallback path.
+var swapFiles = swapFilesOS
+
+// swapUnsupported reports a swap the disk cannot do (exFAT, network
+// shares, overlay file systems, other systems), as against a failure.
+// EXDEV and EPERM count too: the fallback still checks what is there,
+// and its own rename fails on a real permission problem.
+func swapUnsupported(err error) bool {
+	for _, e := range []error{errors.ErrUnsupported, syscall.ENOTSUP, syscall.EINVAL, syscall.ENOSYS, syscall.EXDEV, syscall.EPERM} {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	return false
 }
 
 // afterTemp, in tests, runs once ReplaceFile's new bytes are on disk

@@ -1,14 +1,19 @@
 package core
 
 import (
+	"bytes"
 	"cmp"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
+	"time"
+	"unicode/utf8"
 )
 
 // Page is one page of a graph: either backed by a real file (journal or
@@ -415,11 +420,16 @@ func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old
 		written = append(written, other.File)
 	}
 	if srcRaw != nil { // only if nothing changed it meanwhile
-		if cur, err := os.ReadFile(oldAbs); err != nil || string(cur) != string(srcRaw) {
-			return fmt.Errorf("%s changed during the rename; it is kept, beside %s", p.File, newRel)
-		}
-		if err := os.Remove(oldAbs); err != nil {
-			return err
+		keep := filepath.Join(g.Dir, filepath.FromSlash(RenamedDir))
+		pruneKept(keep, time.Now())
+		if err := removeIfHolds(oldAbs, srcRaw, keep); errors.Is(err, ErrChanged) {
+			where := ""
+			if err != ErrChanged {
+				where = " (" + err.Error() + ")" // a version that could not be put back
+			}
+			return fmt.Errorf("%s changed during the rename; it is kept, beside %s%s", p.File, newRel, where)
+		} else if err != nil {
+			return fmt.Errorf("%s: %w", p.File, err)
 		}
 	}
 	if p.HasFile && sameFileName(oldAbs, newAbs) {
@@ -435,4 +445,98 @@ func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old
 // sameFileName reports whether two paths differ only in case.
 func sameFileName(a, b string) bool {
 	return a != b && strings.EqualFold(a, b)
+}
+
+// RenamedDir holds a renamed page's old file, relative to the graph root.
+// It is not a numbered folder, so Trash does not list what is in it.
+const RenamedDir = RecycleDir + "/renamed"
+
+// keepFor is how long a rename's kept copies stay; keptStamp dates them
+// in their names, since a moved file keeps its old modification time.
+const (
+	keepFor   = 7 * 24 * time.Hour
+	keptStamp = "20060102T150405"
+)
+
+var keptPattern = regexp.MustCompile(`\.(\d{8}T\d{6})\.\d+\.md$`)
+
+// pruneKept removes kept copies older than keepFor. Files not named by
+// keepAside as routine copies are left alone.
+func pruneKept(keep string, now time.Time) {
+	entries, err := os.ReadDir(keep)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		m := keptPattern.FindStringSubmatch(e.Name())
+		if m == nil || e.IsDir() {
+			continue
+		}
+		if t, err := time.Parse(keptStamp, m[1]); err == nil && now.Sub(t) > keepFor {
+			os.Remove(filepath.Join(keep, e.Name()))
+		}
+	}
+}
+
+// keepAside moves src into keep under a reserved name after page's, cut
+// short so a long page name still fits the file-name limit. A routine
+// copy is dated, for pruneKept; another program's version is not.
+func keepAside(src, page, keep string, routine bool) (string, error) {
+	if err := os.MkdirAll(keep, 0o755); err != nil {
+		return "", err
+	}
+	base := strings.TrimSuffix(filepath.Base(page), ".md")
+	if len(base) > 100 {
+		cut := 100
+		for cut > 0 && !utf8.RuneStart(base[cut]) {
+			cut--
+		}
+		base = base[:cut]
+	}
+	pattern := base + ".rescued.*.md"
+	if routine {
+		pattern = base + "." + time.Now().UTC().Format(keptStamp) + ".*.md"
+	}
+	f, err := os.CreateTemp(keep, pattern)
+	if err != nil {
+		return "", err
+	}
+	kept := f.Name()
+	f.Close()
+	if err := os.Rename(src, kept); err != nil {
+		os.Remove(kept)
+		return "", err
+	}
+	return kept, nil
+}
+
+// removeIfHolds takes path away only if it still holds want, moving it
+// in one step into keep rather than deleting it: an editor writing
+// through a file it already has open cannot be seen by any check, and
+// its write then lands in the kept file, not nowhere. A file that
+// changed is put back, never over one made there since. A symbolic link
+// is checked through and removed itself: the file it points to stays.
+func removeIfHolds(path string, want []byte, keep string) error {
+	if st, err := os.Lstat(path); err != nil {
+		return err
+	} else if st.Mode()&os.ModeSymlink != 0 {
+		if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want) {
+			return ErrChanged
+		}
+		return os.Remove(path)
+	}
+	kept, err := keepAside(path, path, keep, true)
+	if err != nil {
+		return err
+	}
+	if got, err := os.ReadFile(kept); err == nil && bytes.Equal(got, want) {
+		return nil
+	}
+	if err := publishNew(kept, path); err != nil { // exclusive: never over a file made there since
+		if again, kerr := keepAside(kept, path, keep, false); kerr == nil {
+			kept = again
+		}
+		return fmt.Errorf("%w; their version is in %s", ErrChanged, kept)
+	}
+	return ErrChanged
 }
