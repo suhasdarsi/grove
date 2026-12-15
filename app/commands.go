@@ -64,7 +64,7 @@ var commandGroups = []string{"App & window", "Navigate", "Page", "Writing", "Edi
 func pageShown(a *app) bool {
 	return !a.offNote() && !a.journal && a.shown != nil
 }
-func editingBlock(a *app) bool { return a.editing != nil }
+func editingBlock(a *app) bool { return a.editing != nil && a.blockFocused }
 func blocksChosen(a *app) bool { _, _, ok := a.selection(); return ok }
 func onBlocks(a *app) bool     { return editingBlock(a) || blocksChosen(a) }
 

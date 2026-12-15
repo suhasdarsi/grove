@@ -434,9 +434,30 @@ func TestOrganizedFactsFollowTheirPage(t *testing.T) {
 		t.Fatalf("after delete %v %v", k.Sources, k.History)
 	}
 	j := h.a.shown
+	k.persist(library{Sources: map[string]extraction{j.rel: facts}, History: []revision{{Page: j.rel, Action: "Organized"}}})
 	j.doc = core.ParseBytes(append([]byte("private:: true\n\n"), core.Serialize(j.doc)...))
 	h.a.organize(j)
-	if _, kept := k.Sources[j.rel]; kept || k.result != nil {
-		t.Fatalf("private page kept %v", k.Sources)
+	if _, kept := k.Sources[j.rel]; kept || k.result != nil || len(k.History) != 0 {
+		t.Fatalf("private page kept %v %v", k.Sources, k.History) // nor anything Undo could bring back
+	}
+}
+
+// A page made private while it is being organized gives nothing; a page
+// removed on disk takes its facts with it.
+func TestAPageMadePrivateDuringOrganizingGivesNothing(t *testing.T) {
+	h := knowledgeHarness(t)
+	k := &h.a.knowledge
+	j := h.a.shown
+	h.click("Organize now")
+	j.doc = core.ParseBytes(append([]byte("private:: true\n\n"), core.Serialize(j.doc)...))
+	waitKnowledge(h)
+	if len(k.Sources) != 0 {
+		t.Fatalf("kept %v", k.Sources)
+	}
+	k.persist(library{Sources: map[string]extraction{"pages/p.md": {"h", nil}}})
+	os.Remove(filepath.Join(h.a.dir, "pages", "p.md"))
+	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+	if _, kept := k.Sources["pages/p.md"]; kept {
+		t.Fatal("a page removed on disk kept its facts")
 	}
 }

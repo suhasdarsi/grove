@@ -305,8 +305,7 @@ func (a *app) deletePage(p *pageState) {
 		a.notice = "Could not delete: " + err.Error()
 		return
 	}
-	a.knowledge.moveSource(p.rel, "")
-	a.removed(p)
+	a.removed(p) // its organized facts go with it
 	a.loadTrash()
 	delete(a.unsaved, p)
 	p.dirty, p.changed = false, false

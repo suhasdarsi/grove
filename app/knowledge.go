@@ -49,6 +49,7 @@ type analysisResult struct {
 	page *pageState
 	data extraction
 	err  error
+	rel  string // the file it read: a newer journal file of one title is another source
 }
 type organizer struct {
 	checkedPage  *pageState
@@ -244,10 +245,8 @@ func (a *app) organize(p *pageState) {
 		return
 	}
 	delete(k.pending, p)
-	if privateBlock(p.doc.Pre()) { // marked private: never sent, as never published, and what it gave is cleared
-		if _, ok := k.Sources[p.rel]; ok {
-			k.replace(p.rel, "Cleared", extraction{}, a.clock())
-		}
+	if privateBlock(p.doc.Pre()) { // marked private: never sent, as never published; what it gave goes, undo included
+		k.moveSource(p.rel, "")
 		return
 	}
 	data := withoutPrivate(p.doc)
@@ -274,6 +273,7 @@ func (a *app) organize(p *pageState) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	ch := make(chan analysisResult, 1)
 	k.cancel, k.running, k.result, k.problem = cancel, p, ch, ""
+	rel := p.rel
 	go func() {
 		defer cancel()
 		var text strings.Builder
@@ -282,7 +282,7 @@ func (a *app) organize(p *pageState) {
 		if err == nil {
 			x, err = parseObservations(text.String(), data)
 		}
-		ch <- analysisResult{p, x, err}
+		ch <- analysisResult{p, x, err, rel}
 	}()
 }
 
@@ -338,7 +338,11 @@ func (a *app) organizerTick(c *ui.Context, now time.Time) {
 				k.problem = r.err.Error()
 				return
 			}
-			if a.g.find(p.name) != p || sourceHash(withoutPrivate(p.doc)) != r.data.Hash {
+			if privateBlock(p.doc.Pre()) { // made private meanwhile: nothing it gave is kept
+				k.moveSource(p.rel, "")
+				return
+			}
+			if a.g.find(p.name) != p || p.rel != r.rel || sourceHash(withoutPrivate(p.doc)) != r.data.Hash {
 				k.problem = "This page changed during organization. Try again."
 				return
 			}

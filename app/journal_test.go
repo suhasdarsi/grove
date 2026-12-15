@@ -247,8 +247,8 @@ func TestMidnightMidEditKeepsTheOpenDay(t *testing.T) {
 	h.key(0, ui.KeyEscape)
 	h.tt.Frame()
 	h.tt.Frame()
-	if len(h.a.days) != 1 || h.a.days[0].name == "Nov 30th, 2026" {
-		t.Fatalf("still on %s after the edit ended", h.a.days[0].name)
+	if len(h.a.days) != 1 || h.a.days[0].name == "Nov 30th, 2026" || h.a.shown != h.a.days[0] {
+		t.Fatalf("still on %s (shown %s) after the edit ended", h.a.days[0].name, h.a.shown.name)
 	}
 	if got := h.read("journals/2026_11_30.md"); got != "- firstABC note\n" {
 		t.Fatalf("Nov 30 = %q", got)

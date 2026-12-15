@@ -32,6 +32,7 @@ type paneEntry struct {
 	path       []int // nil for the whole page
 	s          *sheet
 	definition bool
+	id, text   string // the zoomed block's id:: and text, last seen: found again by them, not by path alone
 }
 
 func (e paneEntry) block() *core.Block {
@@ -52,13 +53,42 @@ func (e *paneEntry) sync() {
 		e.path = nil
 	case e.p.doc.PathOf(s.zoom) != nil:
 		e.path = e.p.doc.PathOf(s.zoom)
+		e.id, e.text = property(s.zoom, "id"), s.zoom.Content
 	default:
-		s.zoom = e.p.doc.At(e.path)
-		if s.zoom == nil {
-			e.path = nil
-		}
+		s.zoom = e.find()
+		e.path = e.p.doc.PathOf(s.zoom)
 		s.rowsVersion = -1
 	}
+}
+
+// find is the entry's block in a replaced document: the block with its
+// id, else the one at its path if its text is the same, else one with
+// that text, else whatever is at its path now (edited on disk).
+func (e *paneEntry) find() *core.Block {
+	var byID, byText *core.Block
+	var walk func(bs []*core.Block)
+	walk = func(bs []*core.Block) {
+		for _, b := range bs {
+			if e.id != "" && byID == nil && property(b, "id") == e.id {
+				byID = b
+			}
+			if byText == nil && e.text != "" && b.Content == e.text {
+				byText = b
+			}
+			walk(b.Children)
+		}
+	}
+	walk(e.p.doc.Blocks)
+	at := e.p.doc.At(e.path)
+	switch {
+	case byID != nil:
+		return byID
+	case at != nil && (e.text == "" || at.Content == e.text):
+		return at
+	case byText != nil:
+		return byText
+	}
+	return at
 }
 
 // sheets is every sheet on screen: the note's, then the stack's.
@@ -97,6 +127,10 @@ func (a *app) openBeside(target string, kind tokKind) {
 }
 
 func (a *app) pushPane(e paneEntry) {
+	if a.paneBuilding { // mid-build of the stack's list: its indexes stay as they are until the next frame
+		a.panePushes = append(a.panePushes, e)
+		return
+	}
 	// Opening a second sheet explicitly leaves single-note focus mode.
 	if a.focusMode {
 		a.toggleFocusMode()
@@ -142,13 +176,24 @@ type paneItem struct{ e, i int } // i == -1 draws a supertag definition
 // closePane applies the previous frame's dismissal while the sheets are
 // still live, so their editors can finish as they do on blur.
 func (a *app) closePane() {
-	entry, all := a.paneShut, a.paneCloseAll
-	if entry == nil && !all {
+	defer func() { // then the entries pushed while the stack was drawn
+		pushes := a.panePushes
+		a.panePushes = nil
+		for _, e := range pushes {
+			a.pushPane(e)
+		}
+	}()
+	entry, all, gone := a.paneShut, a.paneCloseAll, a.paneGone
+	if entry == nil && !all && len(gone) == 0 {
 		return
 	}
-	a.paneShut, a.paneCloseAll = nil, false
+	a.paneShut, a.paneCloseAll, a.paneGone = nil, false, nil
+	shut := func(e paneEntry) bool { return all || e.s == entry || gone[e.p] }
 	closing := func(s *sheet) bool {
-		return s != nil && s != &a.note && (all || s == entry)
+		if s == nil || s == &a.note {
+			return false
+		}
+		return slices.ContainsFunc(a.pane, func(e paneEntry) bool { return e.s == s && shut(e) })
 	}
 	if a.editing != nil && closing(a.editIn) {
 		done := a.use(a.editIn)
@@ -177,16 +222,7 @@ func (a *app) closePane() {
 	if a.supertagEdit != nil && a.supertagEdit.in != nil && closing(a.supertagEdit.in) {
 		a.finishSupertagEdit(true)
 	}
-	if all {
-		a.pane = nil
-	} else {
-		for i, e := range a.pane {
-			if e.s == entry {
-				a.pane = slices.Delete(a.pane, i, i+1)
-				break
-			}
-		}
-	}
+	a.pane = slices.DeleteFunc(a.pane, shut)
 	if len(a.pane) == 0 {
 		a.paneDrag = false
 		a.paneList = ui.ListState{}
@@ -229,6 +265,8 @@ func (a *app) paneView(c *ui.Context) {
 	if len(a.pane) == 0 {
 		return
 	}
+	a.paneBuilding = true
+	defer func() { a.paneBuilding = false }()
 	var items []paneItem
 	for k := range a.pane {
 		e := &a.pane[k]

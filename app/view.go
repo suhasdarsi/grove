@@ -98,6 +98,7 @@ func (a *app) view(c *ui.Context) {
 	a.supertagEditTick()
 	a.pruneBlockMaps()
 	a.closePane()
+	a.blockFocused = a.editing != nil && c.Focused(*a.ref(a.editing)) // a block's commands act only while it has the keys
 	a.titleCommit()
 	a.propCommit()
 	a.paletteCommit()
@@ -116,6 +117,9 @@ func (a *app) view(c *ui.Context) {
 	a.dailyTick()
 	if a.journal {
 		a.journalDays()
+		if len(a.days) > 0 && a.sheet == &a.note && a.shown != a.days[0] && a.editing == nil && a.pal == nil && !a.menuOpen {
+			a.show(place{journal: true}) // past midnight: the note is today's, so Keep writing, Organize and Attach act on it
+		}
 	} else if a.zoom == nil && a.refsGen != a.g.gen { // a page changed: its references may have
 		a.version++
 	}
@@ -137,6 +141,7 @@ func (a *app) view(c *ui.Context) {
 		panelW := min(float32(390), max(float32(300), ww*.245))
 		if panel && ww < 760 {
 			a.knowledgePanel(c, ww)
+			a.paletteView(c) // Cmd+K still opens it over a full-window panel
 			return
 		}
 		if panel {
@@ -146,6 +151,7 @@ func (a *app) view(c *ui.Context) {
 		if chatOpen {
 			if ww < 740 || len(a.pane) > 0 && !a.focusMode {
 				a.claudeView(c, ww)
+				a.paletteView(c) // Cmd+K still opens it over a full-window panel
 				return
 			}
 			ww -= chatWidth
@@ -611,6 +617,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 			openFromKeyboard := (r.queryResult || r.noteLink) && (dot.Shortcut(0, ui.KeyEnter) || dot.Shortcut(0, ui.KeySpace))
 			if dot.Clicked() && dot.ClickModifiers()&ui.Shift != 0 {
 				a.pushPane(paneEntry{p: r.p, path: a.pathIn(r.p, b)})
+				c.Invalidate() // from the sidebar's own list it opens next frame
 			} else if dot.Clicked() || openFromKeyboard {
 				if r.p == a.shown && !a.journal && !r.queryResult {
 					s := a.sheet

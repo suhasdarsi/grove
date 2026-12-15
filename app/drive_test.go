@@ -276,7 +276,7 @@ func TestUndoingACopyLeavesAFileItDidNotWrite(t *testing.T) {
 	os.Remove(filepath.Join(dir, "pages", "b.md")) // iCloud puts its own b.md there
 	os.WriteFile(filepath.Join(dir, "pages", "b.md"), []byte("someone else's"), 0o644)
 	os.WriteFile(filepath.Join(dir, "journals"), []byte("a file, not the folder"), 0o644)
-	undoCopy(root, []madeFile{{"pages/a.md", a}, {"pages/b.md", b}})
+	undoCopy(root, []madeFile{{"pages/a.md", a}, {"pages/b.md", b}}, false)
 	if _, err := os.Stat(filepath.Join(dir, "journals")); err != nil {
 		t.Error("removed a file by a folder's name")
 	}
@@ -321,12 +321,43 @@ func TestUndoingACopyStaysInItsFolder(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "pages", "a.md.grove-undo-0"), []byte("someone's"), 0o644)
 	os.Mkdir(filepath.Join(outside, "deep"), 0o755)
 	os.Symlink(outside, filepath.Join(dir, "assets"))
-	undoCopy(root, []madeFile{{"pages/a.md", a}, {"assets/deep/x.png", a}})
+	undoCopy(root, []madeFile{{"pages/a.md", a}, {"assets/deep/x.png", a}}, false)
 	if got, _ := os.ReadFile(filepath.Join(dir, "pages", "a.md.grove-undo-0")); string(got) != "someone's" {
 		t.Errorf("a file by an aside name was written over: %q", got)
 	}
 	if _, err := os.Stat(filepath.Join(outside, "deep")); err != nil {
 		t.Error("removed a folder outside the destination")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pages", "a.md")); !os.IsNotExist(err) {
+		t.Error("the copied file stayed")
+	}
+}
+
+// A link inside the destination to another of its folders is not
+// followed either; and a copied file that can't be found (a sync app
+// renamed it) leaves the copy marked unfinished.
+func TestUndoingACopyNeverFollowsAnInnerLink(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	os.WriteFile(filepath.Join(dir, copyMarker), nil, 0o600)
+	os.MkdirAll(filepath.Join(dir, "pages"), 0o755)
+	os.MkdirAll(filepath.Join(dir, "other", "deep"), 0o755)
+	os.Symlink("other", filepath.Join(dir, "assets"))
+	os.WriteFile(filepath.Join(dir, "pages", "a.md"), []byte("copied"), 0o644)
+	a, _ := root.Lstat("pages/a.md")
+	os.WriteFile(filepath.Join(dir, "pages", "gone.md"), []byte("copied"), 0o644)
+	gone, _ := root.Lstat("pages/gone.md")
+	os.Rename(filepath.Join(dir, "pages", "gone.md"), filepath.Join(dir, "pages", "gone 2.md"))
+	undoCopy(root, []madeFile{{"pages/a.md", a}, {"pages/gone.md", gone}, {"assets/deep/x.png", a}}, false)
+	if _, err := os.Stat(filepath.Join(dir, "other", "deep")); err != nil {
+		t.Error("removed a folder through a link inside the destination")
+	}
+	if _, err := os.Stat(filepath.Join(dir, copyMarker)); err != nil {
+		t.Error("the marker went while a copied file was left")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "pages", "a.md")); !os.IsNotExist(err) {
 		t.Error("the copied file stayed")

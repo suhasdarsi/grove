@@ -181,7 +181,7 @@ func (a *app) knowledgeSource(c *ui.Context, rel, quote string) {
 
 // Hash the saved outline once per reindex, never on each animation frame.
 func (k *organizer) currentSource(p *pageState, src extraction) bool {
-	if src.Hash == "" || p.dirty || p.changed {
+	if src.Hash == "" || p.dirty || p.changed || privateBlock(p.doc.Pre()) {
 		return false
 	}
 	if k.checkedPage != p || k.checkedIndex != p.indexed {

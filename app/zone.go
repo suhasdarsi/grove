@@ -26,7 +26,7 @@ var zone struct {
 
 func localNow() time.Time {
 	now := time.Now()
-	if os.Getenv("TZ") != "" {
+	if _, set := os.LookupEnv("TZ"); set { // TZ="" is UTC, as Go reads it
 		return now
 	}
 	zone.mu.Lock()

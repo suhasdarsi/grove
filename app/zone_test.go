@@ -1,13 +1,17 @@
 package main
 
 import (
+	"os"
 	"testing"
 	"time"
 )
 
 // Today follows a change of the system's time zone without a restart.
 func TestTheClockFollowsATimeZoneChange(t *testing.T) {
-	t.Setenv("TZ", "")
+	if tz, set := os.LookupEnv("TZ"); set { // the system's zone is read only with TZ unset
+		os.Unsetenv("TZ")
+		t.Cleanup(func() { os.Setenv("TZ", tz) })
+	}
 	link := "/var/db/timezone/zoneinfo/Asia/Tokyo"
 	old := zoneLink
 	zoneLink = func() (string, error) { return link, nil }

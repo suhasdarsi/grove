@@ -230,6 +230,11 @@ func (a *app) added(f pageFile, st stamp) {
 		// written into this one.
 		a.undo = slices.DeleteFunc(a.undo, func(s snapshot) bool { return s.p == p })
 		a.redo = slices.DeleteFunc(a.redo, func(s snapshot) bool { return s.p == p })
+		delete(a.knowledge.pending, p) // an organize queued, or a page attached to the chat, was the other file
+		if a.chat.attached == p {
+			a.chat.attached = nil
+			a.chat.problem = "Page changed. Attach it again."
+		}
 	}
 	defer a.g.addLegacy(p)
 	p.name, p.rel, p.exists, p.stamp = f.name, f.rel, true, st
@@ -246,6 +251,16 @@ func (a *app) removed(p *pageState) {
 	doc := core.ParseBytes(nil)
 	_ = core.ApplyOps(doc, []core.Op{{Op: "paste", Content: "- "}})
 	shown := a.visible(p)
+	a.knowledge.moveSource(p.rel, "") // gone from disk (or renamed outside): its facts go too, never kept twice
+	delete(a.knowledge.pending, p)
+	for _, e := range a.pane { // a sidebar entry of it closes, rather than offering to write it again
+		if e.p == p {
+			if a.paneGone == nil {
+				a.paneGone = map[*pageState]bool{}
+			}
+			a.paneGone[p], shown = true, true
+		}
+	}
 	a.replaceDoc(p, doc)
 	a.g.filesGen++
 	if shown {

@@ -249,6 +249,7 @@ type app struct {
 	refs    map[*core.Block]*ui.Ref
 
 	editing      *core.Block
+	blockFocused bool            // editing's text field has the keyboard this frame (not the palette, Find, a title…)
 	editTags     map[string]bool // tags already present or applied during this editing session
 	selectPrefix int
 	text         string // the input's bound value
@@ -314,6 +315,9 @@ type app struct {
 	paneDrag                 bool
 	paneShut                 *sheet // the entry to close next frame
 	paneCloseAll             bool
+	paneGone                 map[*pageState]bool // pages removed: their entries close next frame
+	paneBuilding             bool                // the stack's list is being drawn: pushPane waits (panePushes)
+	panePushes               []paneEntry
 	paneList                 ui.ListState
 
 	anims         map[*core.Block]rowAnim // the rows opening or closing

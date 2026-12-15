@@ -353,7 +353,7 @@ func copyGraph(src, dst string) error {
 	var made []madeFile
 	for _, sub := range []string{"pages", "journals"} {
 		if err := dest.Mkdir(sub, 0755); err != nil {
-			undoCopy(dest, made)
+			undoCopy(dest, made, false)
 			return err
 		}
 	}
@@ -363,7 +363,7 @@ func copyGraph(src, dst string) error {
 			made = append(made, madeFile{path, info})
 		}
 		if err != nil {
-			undoCopy(dest, made)
+			undoCopy(dest, made, errors.Is(err, errUntracked))
 			return fmt.Errorf("%s: %w", path, err)
 		}
 	}
@@ -387,9 +387,11 @@ type madeFile struct {
 // only as folders, and only inside dest. The marker goes last, and only
 // when every file was taken back: otherwise the copy stays marked, never
 // read as a library.
-func undoCopy(dest *os.Root, made []madeFile) {
+// untracked: a file was created that can't be told apart from another,
+// so it is left, and so is the marker.
+func undoCopy(dest *os.Root, made []madeFile, untracked bool) {
 	dirs := map[string]bool{"pages": true, "journals": true}
-	whole := true
+	whole := !untracked
 	aside := ""
 	for i := 0; i < 100 && aside == ""; i++ {
 		name := fmt.Sprintf(".grove-undo-%d-%d", os.Getpid(), i)
@@ -405,10 +407,8 @@ func undoCopy(dest *os.Root, made []madeFile) {
 			dirs[d] = true
 		}
 		moved := fmt.Sprintf("%s/%d", aside, i)
-		if err := dest.Rename(f.path, moved); err != nil {
-			if !os.IsNotExist(err) {
-				whole = false
-			}
+		if !plainDirs(dest, filepath.Dir(f.path)) || dest.Rename(f.path, moved) != nil {
+			whole = false // gone (a sync app may have renamed it) or behind a link: what's left can't be proved empty
 			continue
 		}
 		now, err := dest.Lstat(moved)
@@ -430,12 +430,29 @@ func undoCopy(dest *os.Root, made []madeFile) {
 	slices.SortFunc(sorted, func(a, b string) int {
 		return strings.Count(b, string(filepath.Separator)) - strings.Count(a, string(filepath.Separator))
 	})
-	for _, d := range sorted { // deepest first; only an empty folder, never a file
-		_ = rmdirIn(dest, d)
+	for _, d := range sorted { // deepest first; only an empty folder, never a file, never through a link
+		if plainDirs(dest, d) {
+			_ = rmdirIn(dest, d)
+		}
 	}
 	if whole {
 		_ = dest.Remove(copyMarker)
 	}
+}
+
+// errUntracked: a file was created whose identity couldn't be read.
+var errUntracked = errors.New("could not check the copied file")
+
+// plainDirs reports whether every folder of rel under root is a real
+// folder, not a link: os.Root follows links that stay inside it.
+func plainDirs(root *os.Root, rel string) bool {
+	for d := rel; d != "." && d != "/" && d != ""; d = filepath.Dir(d) {
+		info, err := root.Lstat(d)
+		if err != nil || !info.IsDir() {
+			return false
+		}
+	}
+	return true
 }
 
 // copyGraphFile copies one file into dst, created there new. It returns
@@ -460,7 +477,8 @@ func copyGraphFile(src, dst *os.Root, path string) (fs.FileInfo, error) {
 	n, err := io.Copy(out, in)
 	made, serr := out.Stat() // the file written, whatever its name holds now
 	if serr != nil {
-		made = nil
+		out.Close()
+		return nil, fmt.Errorf("%w: %v", errUntracked, serr)
 	}
 	if e := out.Close(); err == nil {
 		err = e

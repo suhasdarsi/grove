@@ -1,6 +1,9 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -319,5 +322,71 @@ func TestClickingASidebarBlockEditsItInPlace(t *testing.T) {
 	in, _ := h.tt.AccessByRole(ui.RoleTextField, "block")
 	if in.Bounds.X < 1400-h.a.paneW {
 		t.Fatalf("the input is in the note at %v", in.Bounds)
+	}
+}
+
+// Shift+click on a link inside the sidebar opens it there, next frame,
+// rather than shifting the list being drawn under it (a crash).
+func TestShiftClickInsideTheSidebarOpensBesideIt(t *testing.T) {
+	h := links(t, "- note\n", map[string]string{
+		"pages/O1.md":    "- see [[Third]] now\n- two\n- three\n- four\n",
+		"pages/Third.md": "- third body\n",
+	})
+	h.tt.SetSize(1400, 800)
+	h.a.openBeside("O1", tokLink)
+	h.tt.Frame()
+	h.tt.Advance(300 * time.Millisecond)
+	h.clickPart(ui.Shift, "see [[Third]] now", "Third")
+	h.tt.Frame()
+	h.tt.Advance(300 * time.Millisecond)
+	if len(h.a.pane) != 2 || h.a.pane[0].p.name != "Third" || !h.inPane("third body") {
+		t.Fatalf("pane %d; texts %q", len(h.a.pane), h.tt.Texts())
+	}
+}
+
+// A block entry follows its block (by id, then text) when the file is
+// changed on disk, not whatever block comes to sit at its old path; a
+// page removed on disk closes its entry instead of offering to write it.
+func TestASidebarEntryFollowsItsBlockAndClosesWhenRemoved(t *testing.T) {
+	h := paneGraph(t)
+	h.a.openBeside("6566b2a0-0000-4000-8000-000000000001", tokBlockRef)
+	h.a.openBeside("Other", tokLink)
+	h.tt.Frame()
+	h.tt.Advance(300 * time.Millisecond)
+	third := filepath.Join(h.a.dir, "pages", "Third.md")
+	os.WriteFile(third, []byte("- new first\n- quoted\n  id:: 6566b2a0-0000-4000-8000-000000000001\n\t- under it\n- not this\n"), 0o644)
+	os.Remove(filepath.Join(h.a.dir, "pages", "Other.md"))
+	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+	h.tt.Frame()
+	h.tt.Frame()
+	h.tt.Advance(300 * time.Millisecond)
+	if len(h.a.pane) != 1 || h.a.pane[0].p.name != "Third" {
+		t.Fatalf("entries %d", len(h.a.pane))
+	}
+	if b := h.a.pane[0].block(); b == nil || b.Content != "quoted" {
+		t.Fatalf("entry shows %v", b)
+	}
+	if !strings.Contains(h.a.notice, "Other was removed on disk") {
+		t.Fatalf("notice %q", h.a.notice)
+	}
+}
+
+// Cmd+K opens the palette over the full-window chat; a block's commands
+// do nothing while the palette has the keys.
+func TestThePaletteOpensOverTheChatAndHoldsTheKeys(t *testing.T) {
+	h := openPage(t, "- a one\n")
+	h.tt.SetSize(700, 700)
+	h.editAt("a one", 5)
+	h.a.chat.open = true
+	h.tt.Frame()
+	h.key(ui.Cmd, ui.KeyK)
+	h.tt.Frame()
+	if h.a.pal == nil || !slices.Contains(h.tt.Texts(), "↑↓ to select, Enter to open") {
+		t.Fatalf("palette not drawn; texts %q", h.tt.Texts())
+	}
+	h.a.menuRan = append(h.a.menuRan, "bold")
+	h.tt.Frame()
+	if got := h.a.shown.doc.Blocks[0].Content; got != "a one" {
+		t.Fatalf("bold ran behind the palette: %q", got)
 	}
 }
