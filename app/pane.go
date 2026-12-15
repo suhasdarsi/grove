@@ -32,7 +32,8 @@ type paneEntry struct {
 	path       []int // nil for the whole page
 	s          *sheet
 	definition bool
-	id, text   string // the zoomed block's id:: and text, last seen: found again by them, not by path alone
+	id, text   string // the zoomed block's id:: and text, and the blocks before it, last seen (record)
+	ahead      int
 }
 
 func (e paneEntry) block() *core.Block {
@@ -53,7 +54,7 @@ func (e *paneEntry) sync() {
 		e.path = nil
 	case e.p.doc.PathOf(s.zoom) != nil:
 		e.path = e.p.doc.PathOf(s.zoom)
-		e.id, e.text = property(s.zoom, "id"), s.zoom.Content
+		e.record(s.zoom)
 	default:
 		s.zoom = e.find()
 		e.path = e.p.doc.PathOf(s.zoom)
@@ -61,34 +62,17 @@ func (e *paneEntry) sync() {
 	}
 }
 
-// find is the entry's block in a replaced document: the block with its
-// id, else the one at its path if its text is the same, else one with
-// that text, else whatever is at its path now (edited on disk).
+// find is the entry's block in a replaced document, by the editor's own
+// rule (sameBlock): its id, else its text with as many blocks before it.
+// nil when none is surely it: the entry then shows the whole page,
+// never another block.
 func (e *paneEntry) find() *core.Block {
-	var byID, byText *core.Block
-	var walk func(bs []*core.Block)
-	walk = func(bs []*core.Block) {
-		for _, b := range bs {
-			if e.id != "" && byID == nil && property(b, "id") == e.id {
-				byID = b
-			}
-			if byText == nil && e.text != "" && b.Content == e.text {
-				byText = b
-			}
-			walk(b.Children)
-		}
-	}
-	walk(e.p.doc.Blocks)
-	at := e.p.doc.At(e.path)
-	switch {
-	case byID != nil:
-		return byID
-	case at != nil && (e.text == "" || at.Content == e.text):
-		return at
-	case byText != nil:
-		return byText
-	}
-	return at
+	return sameBlock(e.p.doc, e.path, e.text, e.id, e.ahead)
+}
+
+// record notes b's identity, to find it again.
+func (e *paneEntry) record(b *core.Block) {
+	e.id, e.text, e.ahead = property(b, "id"), b.Content, blocksBefore(e.p.doc, b)
 }
 
 // sheets is every sheet on screen: the note's, then the stack's.
@@ -119,7 +103,7 @@ func (a *app) openBeside(target string, kind tokKind) {
 			a.notice = "No block has the id " + target + "."
 			return
 		}
-		e = paneEntry{p: p, path: p.doc.PathOf(b), id: target, text: b.Content}
+		e = paneEntry{p: p, path: p.doc.PathOf(b)}
 	} else {
 		e = paneEntry{p: a.g.page(target)}
 	}
@@ -143,13 +127,14 @@ func (a *app) pushPane(e paneEntry) {
 		}
 	}
 	if !e.definition {
+		if b := e.block(); b != nil && e.text == "" && e.id == "" { // what was clicked, before the file is read again
+			e.record(b)
+		}
 		if err := a.open(e.p); err != nil { // read again if changed, and watched, as in the note
 			a.notice = err.Error()
 		}
-		if e.path != nil { // the file may have changed under the path: the block, by its id and text
-			if b := e.find(); b != nil {
-				e.path = e.p.doc.PathOf(b)
-			}
+		if e.path != nil { // the file may have changed under the path: the block itself, or the page
+			e.path = e.p.doc.PathOf(e.find())
 		}
 	}
 	if e.s == nil {

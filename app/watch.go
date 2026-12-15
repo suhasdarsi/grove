@@ -282,7 +282,30 @@ func (a *app) replaceDoc(p *pageState, doc *core.Document) {
 	if mine {
 		a.selAnchor, a.selHead, a.editing = nil, nil, nil
 	}
+	prop := a.propEdit >= 0 && a.propPage == p && a.propBlock != nil && p.doc != nil // a property being edited on this page
+	var propAt []int
+	var propPre bool
+	var propWas, propID string
+	propAhead := -1
+	if prop {
+		b := a.propBlock
+		propPre, propAt = b == p.doc.Pre(), p.doc.PathOf(b)
+		propWas, propID, propAhead = b.Content, property(b, "id"), blocksBefore(p.doc, b)
+	}
 	a.setDoc(p, doc)
+	if prop { // its editor follows the same block, or is committed (which says when the block went)
+		var nb *core.Block
+		if propPre {
+			nb = p.doc.Pre()
+		} else {
+			nb = sameBlock(p.doc, propAt, propWas, propID, propAhead)
+		}
+		if nb != nil && a.propEdit < len(nb.Properties) {
+			a.propBlock = nb
+		} else if a.propDone == 0 {
+			a.propDone = 1
+		}
+	}
 	if inZoom {
 		a.zoom = p.doc.At(zoom)
 	}

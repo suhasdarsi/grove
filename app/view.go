@@ -618,7 +618,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 			}
 			openFromKeyboard := (r.queryResult || r.noteLink) && (dot.Shortcut(0, ui.KeyEnter) || dot.Shortcut(0, ui.KeySpace))
 			if dot.Clicked() && dot.ClickModifiers()&ui.Shift != 0 {
-				a.pushPane(paneEntry{p: r.p, path: a.pathIn(r.p, b), id: property(b, "id"), text: b.Content})
+				a.pushPane(paneEntry{p: r.p, path: a.pathIn(r.p, b)})
 				c.Invalidate() // from the sidebar's own list it opens next frame
 			} else if dot.Clicked() || openFromKeyboard {
 				if r.p == a.shown && !a.journal && !r.queryResult {

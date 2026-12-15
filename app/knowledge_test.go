@@ -476,3 +476,24 @@ func TestAPageMarkedPrivateOnDiskLosesItsFacts(t *testing.T) {
 		t.Fatalf("kept %v %v", k.Sources, k.History)
 	}
 }
+
+// A page marked private while Grove was closed, or before it is next
+// scanned, loses its facts: on opening it, and at launch.
+func TestPrivateOnOpenAndAtLaunchLosesFacts(t *testing.T) {
+	h := knowledgeHarness(t)
+	k := &h.a.knowledge
+	k.persist(library{Sources: map[string]extraction{"pages/p.md": {"h", nil}}})
+	file := filepath.Join(h.a.dir, "pages", "p.md")
+	os.WriteFile(file, []byte("private:: true\n\n- a page\n"), 0o644)
+	later := time.Now().Add(time.Hour)
+	os.Chtimes(file, later, later)
+	h.a.open(h.a.g.find("p"))
+	if _, kept := k.Sources["pages/p.md"]; kept {
+		t.Fatal("opening the private file kept its facts")
+	}
+	k.persist(library{Sources: map[string]extraction{"pages/p.md": {"h", nil}}})
+	h.a.purgePrivateSources()
+	if _, kept := k.Sources["pages/p.md"]; kept {
+		t.Fatal("launch kept a private page's facts")
+	}
+}

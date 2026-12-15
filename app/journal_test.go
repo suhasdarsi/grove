@@ -273,3 +273,39 @@ func TestMidnightWaitsForOtherEditorsAndScreens(t *testing.T) {
 		t.Fatal("midnight left All pages")
 	}
 }
+
+// A property being edited when its file changes on disk follows its
+// block: what was typed is kept in it. When the block went, the editor
+// ends and says the value wasn't saved. Never a stuck editor that would
+// hold the journal on yesterday.
+func TestAPropertyEditorSurvivesAReload(t *testing.T) {
+	h := openJournal(t, map[string]string{"journals/2026_11_30.md": "- task\n  status:: open\n"})
+	p := h.a.shown
+	file := filepath.Join(h.a.dir, "journals", "2026_11_30.md")
+	edit := func() {
+		h.a.editProp(p, p.doc.Blocks[0], 0, p.doc.Blocks[0].Properties[0])
+		h.tt.Frame()
+		h.tt.Type(" now")
+	}
+	edit()
+	os.WriteFile(file, []byte("- task\n  status:: open\n- added\n"), 0o644)
+	h.tt.Advance(time.Second)
+	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+	if h.a.propBlock != p.doc.Blocks[0] {
+		t.Fatal("the editor lost its block")
+	}
+	h.tt.Frame()
+	h.tt.Frame()
+	if got := h.read("journals/2026_11_30.md"); got != "- task\n  status:: open now\n- added\n" || h.a.propEdit >= 0 {
+		t.Fatalf("file %q, editor %d", got, h.a.propEdit)
+	}
+	edit()
+	os.WriteFile(file, []byte("- other\n"), 0o644)
+	h.tt.Advance(time.Second)
+	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+	h.tt.Frame()
+	h.tt.Frame()
+	if h.a.propEdit >= 0 || !strings.Contains(h.a.notice, "not saved") {
+		t.Fatalf("editor %d, notice %q", h.a.propEdit, h.a.notice)
+	}
+}

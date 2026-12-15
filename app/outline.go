@@ -451,6 +451,7 @@ func newApp(dir string) (*app, error) {
 	_, carryErr := core.CarryLogseq(dir)
 	a.g = loadGraph(dir)
 	a.loadOrganizer()
+	a.purgePrivateSources()
 	a.forget()
 	a.loadFavorites()
 	a.loadTrash()
@@ -491,7 +492,7 @@ func (a *app) journalDays() {
 // what Keep writing writes to) while anything is being edited anywhere,
 // the palette or a menu is open, or another screen is shown.
 func (a *app) rolloverWaits() bool {
-	return a.editing != nil || a.titleEdit || a.propEdit >= 0 || a.supertagEdit != nil || a.pal != nil || a.menuOpen || a.offNote()
+	return a.editing != nil || a.titleEdit || a.propEdit >= 0 || a.supertagEdit != nil || a.calPick != nil || a.pal != nil || a.menuOpen || a.offNote()
 }
 
 // dayChanged: the journal shows another day than today.
@@ -505,6 +506,16 @@ func (a *app) purgeIfPrivate(p *pageState) {
 	if p != nil && p.doc != nil && privateBlock(p.doc.Pre()) {
 		a.knowledge.moveSource(p.rel, "")
 		delete(a.knowledge.pending, p)
+	}
+}
+
+// purgePrivateSources drops, at launch, what the organizer kept from
+// pages marked private while Grove was closed.
+func (a *app) purgePrivateSources() {
+	for _, p := range a.g.byName {
+		if p.exists && p.doc != nil && privateBlock(p.doc.Pre()) {
+			a.knowledge.moveSource(p.rel, "")
+		}
 	}
 }
 
@@ -681,6 +692,7 @@ func (a *app) openStoreOf(p *pageState, forgetView bool) error {
 	// save over it.
 	if (p.exists && data != nil && st.stamp != p.stamp || !p.exists && len(data) > 0) && !p.dirty { // a file gone since is no empty page
 		p.doc = core.ParseBytes(data)
+		a.purgeIfPrivate(p)
 		if forgetView {
 			a.forget()
 		}

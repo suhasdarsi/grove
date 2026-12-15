@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"grove/core"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -400,5 +402,24 @@ func TestABlockOpenedBesideFindsItsBlockInAChangedFile(t *testing.T) {
 	h.tt.Frame()
 	if b := h.a.pane[0].block(); b == nil || b.Content != "quoted" {
 		t.Fatalf("entry shows %v", b)
+	}
+}
+
+// Two blocks reading alike: after a block is inserted above them on
+// disk, the entry is never the other one (it shows the page instead).
+func TestASidebarEntryNeverTakesALookalike(t *testing.T) {
+	h := paneGraph(t)
+	third := filepath.Join(h.a.dir, "pages", "Third.md")
+	os.WriteFile(third, []byte("- TODO Review\n\t- a\n- TODO Review\n\t- b\n"), 0o644)
+	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+	p := h.a.g.find("Third")
+	h.a.pushPane(paneEntry{p: p, path: []int{1}})
+	h.tt.Frame()
+	os.WriteFile(third, []byte("- new\n- TODO Review\n\t- a\n- TODO Review\n\t- b\n"), 0o644)
+	h.tt.Advance(time.Second)
+	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+	h.tt.Frame()
+	if b := h.a.pane[0].block(); b != nil && (len(b.Children) == 0 || b.Children[0].Content != "b") {
+		t.Fatalf("entry took a lookalike: %q", core.Serialize(&core.Document{Blocks: []*core.Block{b}}))
 	}
 }
