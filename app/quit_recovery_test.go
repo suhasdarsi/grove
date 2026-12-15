@@ -2,8 +2,10 @@ package main
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -531,6 +533,16 @@ func TestAGonePagesFolderKeepsItsPages(t *testing.T) {
 	if !strings.Contains(h.a.notice, "pages folder can't be read") {
 		t.Fatalf("notice %q", h.a.notice)
 	}
+	if b := h.a.g.find("b"); b.st != nil {
+		t.Fatal("b was opened already")
+	} else { // never opened yet: opening it keeps it, writes nothing
+		if err := h.a.open(b); err == nil {
+			t.Fatal("opened a page whose folder is gone")
+		}
+		if !strings.Contains(string(core.Serialize(b.doc)), "- b") {
+			t.Fatalf("page b blanked: %q", core.Serialize(b.doc))
+		}
+	}
 	os.Rename(filepath.Join(h.a.dir, "pages moved"), filepath.Join(h.a.dir, "pages"))
 	os.Remove(filepath.Join(h.a.dir, "pages", "b.md"))
 	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
@@ -559,5 +571,51 @@ func TestTheNewestDayOfOneTitleIsShown(t *testing.T) {
 	}
 	if !strings.Contains(h.a.carryNotice, "2026_12_01.md") {
 		t.Fatalf("notice %q", h.a.carryNotice)
+	}
+}
+
+// A shortened recovery name that is another page's own file name, or two
+// names that differ in case alone, never write over one another.
+func TestRecoveryNeverWritesOverAPage(t *testing.T) {
+	dir := t.TempDir()
+	long := strings.Repeat("a", 300)
+	short := shortName(long, maxRecoveredName-16) + " (1)"
+	for _, p := range []struct{ rel, name, text string }{
+		{"pages/" + long + ".md", long, "the long one"},
+		{"pages/" + short + ".md", short, "the short one"},
+		{"pages/Case.md", "Case", "upper"},
+		{"pages/case.md", "case", "lower"},
+	} {
+		if err := keepRecovered(dir, p.rel, p.name, []byte(p.text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var texts []string
+	filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if !d.IsDir() && d.Name() != "names.txt" {
+			b, _ := os.ReadFile(path)
+			texts = append(texts, string(b))
+		}
+		return nil
+	})
+	slices.Sort(texts)
+	if strings.Join(texts, "|") != "lower|the long one|the short one|upper" {
+		t.Fatalf("kept %q", texts)
+	}
+}
+
+// A newer day that appears under a title an older day has (a partial
+// title format) is the one shown from then on.
+func TestANewerDayOfOneTitleThatAppearsIsShown(t *testing.T) {
+	h := open(t, "pages/x.md", map[string]string{
+		"pages/x.md":             "- x\n",
+		"grove/config.json":      `{"journalTitleFormat":"MMMM yyyy"}`,
+		"journals/2026_12_01.md": "- first\n",
+	})
+	os.WriteFile(filepath.Join(h.a.dir, "journals", "2026_12_14.md"), []byte("- latest\n"), 0o644)
+	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+	p := h.a.g.find("December 2026")
+	if p == nil || p.rel != "journals/2026_12_14.md" || !strings.Contains(string(core.Serialize(p.doc)), "latest") {
+		t.Fatalf("shown %v", p)
 	}
 }

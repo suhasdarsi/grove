@@ -287,8 +287,7 @@ func (a *app) tagView(tag string) tableView {
 	key := tagViewKey(a.dir, tag)
 	v, ok := a.prefs.TagViews[key]
 	if before, kept := a.viewsBefore[key]; kept && (!ok || before != v) {
-		if _, unknown := a.checkView(tag, before, true); unknown == "" { // an undo brought the field back
-			delete(a.viewsBefore, key)
+		if _, unknown := a.checkView(tag, before, true); unknown == "" { // an undo brought the field back (kept: a redo and undo again do the same)
 			a.setTagView(tag, before)
 			return before
 		}

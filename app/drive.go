@@ -225,7 +225,7 @@ func checkShared(dir string) error {
 		if rel == core.ConfigFile {
 			names = append(names, "the graph settings")
 		} else {
-			names = append(names, filepath.Base(rel))
+			names = append(names, rel) // pages/x.md and journals/x.md told apart
 		}
 	}
 	slices.Sort(names)
@@ -233,8 +233,8 @@ func checkShared(dir string) error {
 		return fmt.Errorf("download %s in Files or Finder first", names[0])
 	}
 	shown := names
-	if len(shown) > 3 {
-		shown = append(shown[:3:3], fmt.Sprintf("%d more", len(names)-3))
+	if len(shown) > 10 {
+		shown = append(shown[:10:10], fmt.Sprintf("%d more", len(names)-10))
 	}
 	return fmt.Errorf("download %d files in Files or Finder first: %s", len(names), andList(shown))
 }
@@ -405,8 +405,10 @@ func undoCopy(dest *os.Root, made []madeFile) {
 	slices.SortFunc(sorted, func(a, b string) int {
 		return strings.Count(b, string(filepath.Separator)) - strings.Count(a, string(filepath.Separator))
 	})
-	for _, d := range sorted { // deepest first; a folder with something else in it stays
-		_ = dest.Remove(d)
+	for _, d := range sorted { // deepest first; a folder with something else in it stays, and so does a file by its name
+		if info, err := dest.Lstat(d); err == nil && info.IsDir() {
+			_ = dest.Remove(d)
+		}
 	}
 	if whole {
 		_ = dest.Remove(copyMarker)
@@ -433,12 +435,12 @@ func copyGraphFile(src, dst *os.Root, path string) (fs.FileInfo, error) {
 		return nil, err
 	}
 	n, err := io.Copy(out, in)
-	if e := out.Close(); err == nil {
-		err = e
-	}
-	made, serr := dst.Lstat(path)
+	made, serr := out.Stat() // the file written, whatever its name holds now
 	if serr != nil {
 		made = nil
+	}
+	if e := out.Close(); err == nil {
+		err = e
 	}
 	if err != nil {
 		return made, err

@@ -119,7 +119,8 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 			p = a.g.byName[strings.ToLower(f.name)] // by its own name: never another file's legacy one
 		}
 		if p == nil || p.rel != f.rel {
-			if p != nil && (p.exists || p.dirty) { // another file for that name: the first one stays
+			newerDay := p != nil && p.journal() && strings.HasPrefix(f.rel, "journals/") && f.rel > p.rel && byRel[f.rel] == nil && !p.unsaved()
+			if p != nil && (p.exists || p.dirty) && !newerDay { // another file for that name: the first one stays, but for a newer day of a partial title format
 				continue
 			}
 			a.added(f, st)

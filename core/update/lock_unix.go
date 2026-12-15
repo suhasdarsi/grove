@@ -3,34 +3,40 @@
 package update
 
 import (
+	"errors"
 	"os"
 	"syscall"
 )
 
-// holdStage locks a stage folder while an update works in it: another
-// Grove's Cleanup leaves a held one alone. It returns the release.
-func holdStage(stage string) func() {
-	f, err := os.OpenFile(stageLock(stage), os.O_RDWR|os.O_CREATE, 0o600)
-	if err != nil {
-		return func() {}
+// tryLock takes an exclusive lock on the file at path without waiting,
+// making the file when create is set. It returns the release, or false
+// when another process holds the lock or there is no file.
+func tryLock(path string, create bool) (func(), bool) {
+	flags := os.O_RDWR
+	if create {
+		flags |= os.O_CREATE
 	}
-	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+	f, err := os.OpenFile(path, flags, 0o600)
+	if err != nil {
+		return nil, false
+	}
+	for {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if !errors.Is(err, syscall.EINTR) {
+			break
+		}
+	}
+	if err != nil {
 		f.Close()
-		return func() {}
+		return nil, false
 	}
-	return func() { f.Close() } // closing releases the lock
-}
-
-// stageHeld is whether another process holds stage's lock now.
-func stageHeld(stage string) bool {
-	f, err := os.OpenFile(stageLock(stage), os.O_RDWR, 0)
-	if err != nil {
-		return false // no lock file: an old stage, or one being made this instant (Cleanup's age check covers that)
+	// Locked, but perhaps a file removed meanwhile (a cleanup took its
+	// folder): the lock is only good on the file still at path.
+	at, err1 := os.Stat(path)
+	held, err2 := f.Stat()
+	if err1 != nil || err2 != nil || !os.SameFile(at, held) {
+		f.Close()
+		return nil, false
 	}
-	defer f.Close()
-	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
-		return true
-	}
-	syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-	return false
+	return func() { f.Close() }, true // closing releases the lock
 }

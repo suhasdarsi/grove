@@ -2,4 +2,4 @@
 
 package main
 
-func lockFile(string) func() { return func() {} }
+func lockFile(string) (func(), error) { return func() {}, nil }

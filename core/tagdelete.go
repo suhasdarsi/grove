@@ -75,6 +75,9 @@ func DeleteTag(dir, tag string, fields, dry bool, now time.Time) (TagDeletion, e
 
 func planTagDeletion(dir, tag string, fields bool) (TagDeletion, error) {
 	res := TagDeletion{Tag: tag, DryRun: true, Written: []DeleteFile{}, NotWritten: []DeleteFile{}}
+	if strings.EqualFold(strings.TrimSpace(tag), ActionItem) { // the day's actions are found by it
+		return res, fmt.Errorf("#%s is Grove's own tag for the day's actions; it can't be deleted", ActionItem)
+	}
 	g, err := LoadGraph(dir)
 	if err != nil {
 		return res, err

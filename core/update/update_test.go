@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 // fake is a release served locally, as GitHub's API and downloads would:
@@ -242,25 +241,30 @@ func TestADownloadOverTheCapIsRefused(t *testing.T) {
 	}
 }
 
-// A download Grove quit during is removed at the next launch; one being
-// written now stays.
+// A download Grove quit during is removed at the next launch; one under
+// way (its lock held) stays, and so does a folder not known to be
+// Grove's.
 func TestCleanupDownloadsRemovesOnlyStaleOnes(t *testing.T) {
 	tmp := t.TempDir()
 	stale := filepath.Join(tmp, DownloadPrefix+"old")
 	live := filepath.Join(tmp, DownloadPrefix+"live")
-	os.MkdirAll(stale, 0o755)
-	os.MkdirAll(live, 0o755)
-	os.WriteFile(filepath.Join(stale, "grove.dmg"), []byte("part"), 0o644)
-	os.WriteFile(filepath.Join(live, "grove.dmg"), []byte("part"), 0o644)
-	old := time.Now().Add(-time.Hour)
-	os.Chtimes(filepath.Join(stale, "grove.dmg"), old, old)
-	os.Chtimes(stale, old, old)
+	other := filepath.Join(tmp, DownloadPrefix+"someone else's")
+	for _, d := range []string{stale, live, other} {
+		os.MkdirAll(d, 0o755)
+		os.WriteFile(filepath.Join(d, "grove.dmg"), []byte("part"), 0o644)
+	}
+	HoldDownload(stale)() // held once, by a Grove that quit
+	release := HoldDownload(live)
+	defer release()
 	CleanupDownloads(tmp)
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Error("kept a stale download")
 	}
 	if _, err := os.Stat(live); err != nil {
 		t.Error("removed a download under way")
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Error("removed a folder not Grove's")
 	}
 }
 

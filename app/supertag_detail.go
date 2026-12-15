@@ -108,7 +108,10 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	}
 	rows, groups := arr.out, arr.groups
 	fields := a.viewFields(name)
-	setView := func(v tableView) { a.setTagView(name, v) }
+	setView := func(v tableView) {
+		delete(a.viewsBefore, tagViewKey(a.dir, name)) // the person's own choice: an undone field delete no longer brings the old one back
+		a.setTagView(name, v)
+	}
 	th := a.th
 	const (
 		blockWidth, fieldWidth, pageWidth = 220, 110, 148

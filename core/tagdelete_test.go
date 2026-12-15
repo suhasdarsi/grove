@@ -213,3 +213,18 @@ func TestDeleteTagRefusesARelationWithTwoTagLines(t *testing.T) {
 		t.Fatalf("company %q", got)
 	}
 }
+
+// Action Item is never deleted, by any way in: nothing is written.
+func TestDeleteTagRefusesActionItem(t *testing.T) {
+	files := deleteFixture()
+	files["pages/Calls.md"] = "- call #[[Action Item]]\n"
+	dir := deleteGraph(t, files)
+	for _, dry := range []bool{true, false} {
+		if _, err := DeleteTag(dir, "action item", false, dry, when); err == nil {
+			t.Fatalf("dry %v: deleted", dry)
+		}
+	}
+	if got := fileAt(t, dir, "pages/Calls.md"); got != "- call #[[Action Item]]\n" {
+		t.Fatalf("calls %q", got)
+	}
+}

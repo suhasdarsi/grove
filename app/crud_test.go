@@ -115,4 +115,11 @@ func TestUndoingAFieldDeleteKeepsTheTablesView(t *testing.T) {
 	if v := h.a.tagView("Blog Post"); v != (tableView{Sort: "Words", Desc: true, Group: "Words"}) {
 		t.Fatalf("after the undo: %+v", v)
 	}
+	h.a.redoStep()
+	h.tt.Frame()
+	h.a.undoStep()
+	h.tt.Frame()
+	if v := h.a.tagView("Blog Post"); v != (tableView{Sort: "Words", Desc: true, Group: "Words"}) {
+		t.Fatalf("after redo and undo again: %+v", v)
+	}
 }

@@ -36,12 +36,15 @@ func relationTagLines(text string) map[int]bool {
 	}
 	want := map[*Block]bool{}
 	for _, row := range template.Children {
+		if _, ok := ReadField(firstLineOf(row.Content)); !ok { // a field's row, as the definition reads it
+			continue
+		}
 		if typ, _ := readFieldType(row); typ != TypeRelation {
 			continue
 		}
 		for _, c := range row.Children {
-			if k, _, ok := strings.Cut(firstLineOf(c.Content), ":"); ok && strings.EqualFold(strings.TrimSpace(k), "relation-tag") && len(c.head) == 1 {
-				want[c] = true
+			if k, _, ok := strings.Cut(firstLineOf(c.Content), ":"); ok && strings.EqualFold(strings.TrimSpace(k), "relation-tag") && len(c.head) > 0 {
+				want[c] = true // its first line, the bullet's: continuations stay
 			}
 		}
 	}

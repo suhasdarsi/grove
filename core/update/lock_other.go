@@ -2,5 +2,4 @@
 
 package update
 
-func holdStage(string) func() { return func() {} }
-func stageHeld(string) bool   { return false }
+func tryLock(string, bool) (func(), bool) { return func() {}, true }

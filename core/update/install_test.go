@@ -240,7 +240,10 @@ func TestCleanupLeavesAnotherGrovesStage(t *testing.T) {
 	os.Mkdir(busy, 0o755)
 	os.Mkdir(left, 0o755)
 	os.WriteFile(stageLock(left), nil, 0o600)
-	release := holdStage(busy)
+	release, ok := tryLock(stageLock(busy), true)
+	if !ok {
+		t.Fatal("no lock")
+	}
 	Cleanup(bundle)
 	if _, err := os.Stat(busy); err != nil {
 		t.Fatal("removed a stage in use")

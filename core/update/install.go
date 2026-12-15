@@ -50,7 +50,7 @@ func Writable(bundle string) error {
 	if strings.Contains(bundle, "/AppTranslocation/") {
 		return fmt.Errorf("%w: it runs from a translocated copy", ErrReadOnly)
 	}
-	if strings.HasPrefix(bundle, "/Volumes/") {
+	if DiskImage(bundle) {
 		return fmt.Errorf("%w: it runs from a disk image", ErrReadOnly)
 	}
 	dir := filepath.Dir(bundle)
@@ -65,6 +65,13 @@ func Writable(bundle string) error {
 		return fmt.Errorf("%w: %s is not writable", ErrReadOnly, bundle)
 	}
 	return nil
+}
+
+// DiskImage is whether bundle runs from a mounted disk image (or another
+// read-only volume): under /Volumes, where its folder can't be written.
+// An app installed on an external disk that can be written is not one.
+func DiskImage(bundle string) bool {
+	return strings.HasPrefix(bundle, "/Volumes/") && syscall.Access(filepath.Dir(bundle), 2 /* W_OK */) != nil
 }
 
 // Install puts the Grove.app in the disk image dmg at bundle: mounted
@@ -113,13 +120,17 @@ func Swap(src, bundle string) (old string, err error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", ErrReadOnly, err)
 	}
-	release := holdStage(stage)
+	release, ok := tryLock(stageLock(stage), true)
+	if !ok { // another Grove's cleanup took it this instant
+		os.RemoveAll(stage)
+		return "", errors.New("another Grove was cleaning up beside the app; try again")
+	}
 	staged := filepath.Join(stage, filepath.Base(bundle))
 	defer func() {
-		release()
 		if err != nil {
 			os.RemoveAll(stage)
 		}
+		release()
 	}()
 	if err = copyTree(src, staged); err != nil {
 		return "", fmt.Errorf("copying the new Grove.app: %v", err)
@@ -141,19 +152,31 @@ func Swap(src, bundle string) (old string, err error) {
 
 // Cleanup removes what an update left beside bundle: the old app, or a
 // copy an interrupted update made. A stage another Grove is working in
-// now (its lock held, or made in the last minute, before its lock) stays.
+// (its lock held, or made in the last minute, before its lock) stays;
+// one it removes it holds the lock of while it does.
 func Cleanup(bundle string) {
 	ms, _ := filepath.Glob(filepath.Join(filepath.Dir(bundle), stagePrefix+"*"))
 	for _, m := range ms {
-		if info, err := os.Lstat(m); err == nil && info.IsDir() {
-			if stageHeld(m) {
-				continue
+		info, err := os.Lstat(m)
+		if err != nil {
+			continue
+		}
+		if !info.IsDir() { // a probe file Writable left
+			os.Remove(m)
+			continue
+		}
+		if _, err := os.Lstat(stageLock(m)); os.IsNotExist(err) {
+			if time.Since(info.ModTime()) > time.Minute { // an older Grove's, or one interrupted before its lock
+				os.RemoveAll(m)
 			}
-			if _, err := os.Lstat(stageLock(m)); os.IsNotExist(err) && time.Since(info.ModTime()) < time.Minute {
-				continue
-			}
+			continue
+		}
+		release, ok := tryLock(stageLock(m), false)
+		if !ok {
+			continue
 		}
 		os.RemoveAll(m)
+		release()
 	}
 }
 

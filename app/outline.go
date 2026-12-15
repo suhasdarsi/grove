@@ -632,6 +632,13 @@ func (a *app) openStoreOf(p *pageState, forgetView bool) error {
 		return nil
 	}
 	path := filepath.Join(a.dir, filepath.FromSlash(p.rel))
+	if p.exists {
+		if _, err := os.Stat(filepath.Dir(path)); err != nil {
+			// Its folder gone (renamed, unmounted): the page as Grove has
+			// it stays, and nothing is written until the folder is back.
+			return fmt.Errorf("%s can't be opened: its folder can't be read (%w)", p.name, err)
+		}
+	}
 	st, data, err := openStore(path)
 	if err != nil {
 		return err
@@ -643,7 +650,7 @@ func (a *app) openStoreOf(p *pageState, forgetView bool) error {
 	// name is spelled another way, as macOS's é in two forms): the page
 	// shows the file, never an empty outline that the first edit would
 	// save over it.
-	if (p.exists && st.stamp != p.stamp || !p.exists && len(data) > 0) && !p.dirty {
+	if (p.exists && data != nil && st.stamp != p.stamp || !p.exists && len(data) > 0) && !p.dirty { // a file gone since is no empty page
 		p.doc = core.ParseBytes(data)
 		if forgetView {
 			a.forget()
@@ -2431,34 +2438,7 @@ func (a *app) recoverUnsaved(now time.Time) (string, error) {
 		if p.doc == nil || !failed {
 			continue
 		}
-		path := filepath.Join(dir, filepath.FromSlash(p.rel))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return "", err
-		}
-		if base := filepath.Base(path); len(base) > maxRecoveredName {
-			// A name no file can have: a short one, and the page's own
-			// name in names.txt beside it.
-			short := shortName(strings.TrimSuffix(base, ".md"), maxRecoveredName-16)
-			for i := 1; ; i++ {
-				path = filepath.Join(filepath.Dir(path), fmt.Sprintf("%s (%d).md", short, i))
-				if _, err := os.Lstat(path); os.IsNotExist(err) {
-					break
-				}
-			}
-			f, err := os.OpenFile(filepath.Join(dir, "names.txt"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-			if err != nil {
-				return "", err
-			}
-			rel, _ := filepath.Rel(dir, path)
-			_, err = fmt.Fprintf(f, "%s is the page %s\n", filepath.ToSlash(rel), p.name)
-			if cerr := f.Close(); err == nil {
-				err = cerr
-			}
-			if err != nil {
-				return "", err
-			}
-		}
-		if err := os.WriteFile(path, core.Serialize(p.doc), 0o644); err != nil {
+		if err := keepRecovered(dir, p.rel, p.name, core.Serialize(p.doc)); err != nil {
 			return "", err
 		}
 		kept++
@@ -2474,6 +2454,51 @@ func (a *app) recoverUnsaved(now time.Time) (string, error) {
 		f.Close()
 	}
 	return dir, nil
+}
+
+// keepRecovered writes one page's text into the recovery folder dir, at
+// rel, or, when no file can have that name or one is there already
+// (another page's, a name that differs in case alone), at a numbered
+// short one, named in names.txt with the page it is. Every file is made
+// new: one page never writes over another's.
+func keepRecovered(dir, rel, name string, data []byte) error {
+	path := filepath.Join(dir, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	base := strings.TrimSuffix(filepath.Base(path), ".md")
+	short := shortName(base, maxRecoveredName-16)
+	for i := 0; i <= 1000; i++ {
+		try := path
+		if i > 0 || len(filepath.Base(path)) > maxRecoveredName {
+			try = filepath.Join(filepath.Dir(path), fmt.Sprintf("%s (%d).md", short, max(i, 1)))
+		}
+		f, err := os.OpenFile(try, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		_, err = f.Write(data)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil || try == path {
+			return err
+		}
+		names, err := os.OpenFile(filepath.Join(dir, "names.txt"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			return err
+		}
+		r, _ := filepath.Rel(dir, try)
+		_, err = fmt.Fprintf(names, "%s is the page %s\n", filepath.ToSlash(r), name)
+		if cerr := names.Close(); err == nil {
+			err = cerr
+		}
+		return err
+	}
+	return fmt.Errorf("no free name for %s in %s", name, dir)
 }
 
 // maxRecoveredName is the longest file name a recovery writes, in bytes:

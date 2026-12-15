@@ -104,7 +104,7 @@ var errTemporaryCopy = errors.New("Grove is running from a temporary copy. Move 
 // or from the copy macOS translocates a downloaded app to. A command
 // written to run it would stop working.
 func lastingBundle(bundle string) error {
-	if strings.HasPrefix(bundle, "/Volumes/") || strings.Contains(bundle, "/AppTranslocation/") {
+	if update.DiskImage(bundle) || strings.Contains(bundle, "/AppTranslocation/") {
 		return errTemporaryCopy
 	}
 	return nil

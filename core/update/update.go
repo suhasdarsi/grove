@@ -284,26 +284,33 @@ func (u *Updater) Download(ctx context.Context, r *Release, dir string, progress
 // goes into.
 const DownloadPrefix = "grove-update-"
 
+// downloadLock marks a download folder as Grove's, and is locked while
+// its download runs.
+const downloadLock = ".grove-download.lock"
+
+// HoldDownload marks dir as a download under way, until the returned
+// release; CleanupDownloads leaves it alone till then.
+func HoldDownload(dir string) func() {
+	release, ok := tryLock(filepath.Join(dir, downloadLock), true)
+	if !ok {
+		return func() {}
+	}
+	return release
+}
+
 // CleanupDownloads removes what downloads left in tmp when Grove quit
-// during one: each download folder nothing has been written in for ten
-// minutes (another Grove's download under way writes all the time).
+// during one: each download folder of Grove's (its lock file in it) whose
+// lock no Grove holds. A folder without the lock file is not known to be
+// Grove's and stays.
 func CleanupDownloads(tmp string) {
 	ms, _ := filepath.Glob(filepath.Join(tmp, DownloadPrefix+"*"))
 	for _, m := range ms {
-		info, err := os.Lstat(m)
-		if err != nil || !info.IsDir() {
+		release, ok := tryLock(filepath.Join(m, downloadLock), false)
+		if !ok {
 			continue
 		}
-		last := info.ModTime()
-		entries, _ := os.ReadDir(m)
-		for _, e := range entries {
-			if fi, err := e.Info(); err == nil && fi.ModTime().After(last) {
-				last = fi.ModTime()
-			}
-		}
-		if time.Since(last) > 10*time.Minute {
-			os.RemoveAll(m)
-		}
+		os.RemoveAll(m)
+		release()
 	}
 }
 

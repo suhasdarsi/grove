@@ -3,6 +3,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -52,9 +53,13 @@ func main() {
 	a.scanAsync = true
 	a.post = func(fn func()) { mygo.RunOnMain(fn) } // saves without frames
 	a.settingsFile, a.prefs = sf, prefs
+	a.folderSeen = a.folder()
 	if prefsErr == nil {
-		a.prefsSeen, a.folderSeen = prefsRaw, a.folder()
+		a.prefsSeen = prefsRaw
 	} else {
+		// What this process starts from: another Grove's repair of the
+		// file, before this one saves, is merged with as a change.
+		a.prefsSeen, _ = json.Marshal(prefs)
 		a.prefsBad = true
 		a.notice = strings.TrimSpace(a.notice + " " + settingsUnreadable(sf, prefsErr))
 	}

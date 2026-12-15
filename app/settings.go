@@ -97,42 +97,59 @@ func (a *app) saveSettings() {
 	if a.settingsFile == "" {
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(a.settingsFile), 0o755); err != nil {
+	fail := func(err error) {
 		a.notice = "Could not save the settings: " + err.Error()
 		a.prefsSaveErr = err.Error()
+	}
+	if err := os.MkdirAll(filepath.Dir(a.settingsFile), 0o755); err != nil {
+		fail(err)
 		return
 	}
 	// One Grove at a time reads, merges and writes: another process's
-	// save between this one's read and write would be lost.
-	unlock := lockFile(a.settingsFile + ".lock")
+	// save between this one's read and write would be lost. Without the
+	// lock nothing is written.
+	unlock, err := lockFile(a.settingsFile + ".lock")
+	if err != nil {
+		fail(fmt.Errorf("another Grove may be saving them (%w)", err))
+		return
+	}
 	defer unlock()
 	if a.prefsBad { // keep what could not be read before writing over it
-		kept := ""
-		for i := 1; i <= 1000; i++ { // an earlier one kept stays
-			name := a.settingsFile + ".unreadable"
-			if i > 1 {
-				name = fmt.Sprintf("%s.unreadable %d", a.settingsFile, i)
+		cur, rerr := os.ReadFile(a.settingsFile)
+		if _, perr := parseSettings(cur); rerr == nil && perr == nil {
+			// Another Grove saved readable settings since: merged with,
+			// never kept aside (prefsSeen is what this one started from).
+			a.prefsBad = false
+		} else if !os.IsNotExist(rerr) {
+			kept := ""
+			for i := 1; i <= 1000; i++ { // an earlier one kept stays
+				name := a.settingsFile + ".unreadable"
+				if i > 1 {
+					name = fmt.Sprintf("%s.unreadable %d", a.settingsFile, i)
+				}
+				if _, err := os.Lstat(name); os.IsNotExist(err) {
+					kept = name
+					break
+				}
 			}
-			if _, err := os.Lstat(name); os.IsNotExist(err) {
-				kept = name
-				break
+			if kept == "" {
+				fail(errors.New("the unreadable settings could not be kept aside: too many kept already"))
+				return
 			}
+			if err := os.Rename(a.settingsFile, kept); err != nil && !os.IsNotExist(err) {
+				fail(fmt.Errorf("the unreadable settings could not be kept aside: %w", err))
+				return
+			}
+			a.prefsBad = false
+			a.prefsSeen = nil // what was there is kept aside: this process's settings are all its own
+		} else {
+			a.prefsBad = false
+			a.prefsSeen = nil
 		}
-		if kept == "" {
-			a.notice = "Could not keep the unreadable settings aside: too many kept already"
-			return
-		}
-		if err := os.Rename(a.settingsFile, kept); err != nil && !os.IsNotExist(err) {
-			a.notice = "Could not keep the unreadable settings aside: " + err.Error()
-			return
-		}
-		a.prefsBad = false
-		a.prefsSeen = []byte("{}") // what was there is kept aside: this process's settings are all its own
 	}
 	data := a.mergedSettings()
 	if err := core.WriteFileAtomic(a.settingsFile, data); err != nil {
-		a.notice = "Could not save the settings: " + err.Error()
-		a.prefsSaveErr = err.Error()
+		fail(err)
 		return
 	}
 	a.prefsSaveErr = ""
@@ -190,9 +207,9 @@ func (a *app) mergedSettings() []byte {
 	disk, err := os.ReadFile(a.settingsFile)
 	if os.IsNotExist(err) {
 		disk = []byte("{}")
-	} else if err != nil || string(disk) == string(a.prefsSeen) {
+	} else if err != nil {
 		return own()
-	}
+	} // the file as last seen merges too: the folder rule holds every time
 	var base, theirs, mine map[string]any
 	data, _ := json.Marshal(a.prefs)
 	if json.Unmarshal(a.prefsSeen, &base) != nil || json.Unmarshal(disk, &theirs) != nil || json.Unmarshal(data, &mine) != nil {

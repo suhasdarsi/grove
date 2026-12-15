@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -213,12 +214,57 @@ func TestAFailedSettingsSaveStaysShown(t *testing.T) {
 
 // The grove command is never pointed at an app that goes away.
 func TestTheCommandNeverRunsATemporaryCopy(t *testing.T) {
-	for _, b := range []string{"/Volumes/Grove/Grove.app", "/private/var/folders/x/AppTranslocation/ABC/d/Grove.app"} {
+	for _, b := range []string{"/Volumes/No Such Disk Image/Grove.app", "/private/var/folders/x/AppTranslocation/ABC/d/Grove.app"} {
 		if lastingBundle(b) == nil {
 			t.Errorf("%s taken", b)
 		}
 	}
 	if err := lastingBundle("/Applications/Grove.app"); err != nil {
 		t.Error(err)
+	}
+}
+
+// A second save, with nothing new on disk, keeps the other Grove's folder
+// switch it merged in the first time.
+func TestASecondSaveKeepsAnotherGrovesFolder(t *testing.T) {
+	h := openPage(t, "- x\n")
+	path := filepath.Join(t.TempDir(), "settings.json")
+	os.WriteFile(path, []byte(`{"graph":"/A"}`), 0o644)
+	prefs, raw, _ := readSettingsFile(path)
+	h.a.settingsFile, h.a.prefs, h.a.prefsSeen = path, prefs, raw
+	h.a.folderSeen = h.a.folder()
+	os.WriteFile(path, []byte(`{"graph":"/B","sharedFolder":true,"folderBookmark":"grant"}`), 0o644)
+	h.a.prefs.Theme = "dark"
+	h.a.saveSettings()
+	h.a.prefs.Weight = 500
+	h.a.saveSettings()
+	got, _ := loadSettings(path)
+	if got.Graph != "/B" || !got.Shared || got.Bookmark != "grant" || got.Weight != 500 {
+		t.Fatalf("saved %+v", got)
+	}
+}
+
+// Two Groves start on unreadable settings; the first repairs them. The
+// second's save merges with the repair, never keeps it aside as unreadable.
+func TestARepairByAnotherGroveIsKept(t *testing.T) {
+	h := openPage(t, "- x\n")
+	path := filepath.Join(t.TempDir(), "settings.json")
+	os.WriteFile(path, []byte("{bad"), 0o644)
+	prefs, _, err := readSettingsFile(path)
+	if err == nil {
+		t.Fatal("read bad settings")
+	}
+	seen, _ := json.Marshal(prefs)
+	h.a.settingsFile, h.a.prefs, h.a.prefsSeen, h.a.prefsBad = path, prefs, seen, true
+	h.a.folderSeen = h.a.folder()
+	os.WriteFile(path, []byte(`{"graph":"/Repaired"}`), 0o644) // the other Grove's save
+	h.a.prefs.Theme = "dark"
+	h.a.saveSettings()
+	got, _ := loadSettings(path)
+	if got.Graph != "/Repaired" || got.Theme != "dark" {
+		t.Fatalf("saved %+v", got)
+	}
+	if _, err := os.Stat(path + ".unreadable"); !os.IsNotExist(err) {
+		t.Fatal("kept a readable file aside")
 	}
 }

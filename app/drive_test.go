@@ -275,7 +275,11 @@ func TestUndoingACopyLeavesAFileItDidNotWrite(t *testing.T) {
 	b, _ := root.Lstat("pages/b.md")
 	os.Remove(filepath.Join(dir, "pages", "b.md")) // iCloud puts its own b.md there
 	os.WriteFile(filepath.Join(dir, "pages", "b.md"), []byte("someone else's"), 0o644)
+	os.WriteFile(filepath.Join(dir, "journals"), []byte("a file, not the folder"), 0o644)
 	undoCopy(root, []madeFile{{"pages/a.md", a}, {"pages/b.md", b}})
+	if _, err := os.Stat(filepath.Join(dir, "journals")); err != nil {
+		t.Error("removed a file by a folder's name")
+	}
 	if _, err := os.Stat(filepath.Join(dir, "pages", "a.md")); !os.IsNotExist(err) {
 		t.Error("the copied file stayed")
 	}
@@ -296,7 +300,7 @@ func TestCheckSharedNamesEveryEvictedFile(t *testing.T) {
 		os.WriteFile(filepath.Join(dir, "pages", n), nil, 0o644)
 	}
 	err := checkShared(dir)
-	if err == nil || !strings.Contains(err.Error(), "download 4 files") || !strings.Contains(err.Error(), "a.md, b.md, c.md and 1 more") {
+	if err == nil || !strings.Contains(err.Error(), "download 4 files") || !strings.Contains(err.Error(), "pages/a.md, pages/b.md, pages/c.md and pages/d.md") {
 		t.Fatalf("err %v", err)
 	}
 }

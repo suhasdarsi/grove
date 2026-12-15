@@ -1196,13 +1196,15 @@ func (a *app) fieldMenu(m *ui.Menu, p *pageState, field string) {
 	m.Separator()
 	if m.Item("Delete field").Disabled(template == nil).Chosen() && template != nil {
 		key := tagViewKey(a.dir, p.name)
-		if v, ok := a.prefs.TagViews[key]; ok && (strings.EqualFold(v.Sort, field) || strings.EqualFold(v.Group, field)) {
-			if a.viewsBefore == nil {
-				a.viewsBefore = map[string]tableView{}
-			}
-			a.viewsBefore[key] = v
-		}
+		v, named := a.prefs.TagViews[key]
+		named = named && (strings.EqualFold(v.Sort, field) || strings.EqualFold(v.Group, field))
 		if edit("delete") {
+			if named { // only for a delete that happened
+				if a.viewsBefore == nil {
+					a.viewsBefore = map[string]tableView{}
+				}
+				a.viewsBefore[key] = v
+			}
 			a.notice = fmt.Sprintf("Deleted the field %s from #%s. Notes keep their %s lines as text.", field, p.name, field)
 		}
 	}
