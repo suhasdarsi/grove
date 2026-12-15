@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -16,6 +17,14 @@ import (
 
 func (a *app) pageTagsCard(c *ui.Context) {
 	th := a.th
+	switch a.tagConverting { // Convert runs on the UI thread, so nothing else writes meanwhile; the frame before says why the window waits
+	case 1:
+		a.tagConverting = 2
+		c.After(30 * time.Millisecond)
+	case 2:
+		a.tagConverting = 0
+		a.applyPageTags()
+	}
 	a.card(c, "Page tags", func(row settingRow) {
 		row("tag migration", "Move tags onto their pages",
 			"Pages that start with a block repeating their title, with a tag and its fields under it, get that tag and those fields under the title instead. Each file it changes is kept in grove/bak first.",
@@ -68,9 +77,14 @@ func (a *app) pageTagsCard(c *ui.Context) {
 					})
 				}
 			}
+			if a.tagConverting > 0 {
+				tsUI.w(600).on(ui.Text(c.Key("tag converting"), fmt.Sprintf("Converting %d %s… Grove waits until it is done.", len(plan.Convert), pick(len(plan.Convert) == 1, "page", "pages")))).
+					TextColor(th.text).Padding(8, 0, 0, 0)
+				return
+			}
 			ui.Row(c.Key("tag plan actions")).Gap(8).Padding(8, 0, 0, 0).Children(func() {
 				if len(plan.Convert) > 0 && a.button(c, "convert tags", fmt.Sprintf("Convert %d", len(plan.Convert)), true).Clicked() {
-					a.applyPageTags()
+					a.tagConverting = 1
 					c.Invalidate()
 				}
 				if a.button(c, "close tag plan", pick(len(plan.Convert) > 0, "Cancel", "Done"), false).Clicked() {

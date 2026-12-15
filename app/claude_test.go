@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"grove/core"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -152,6 +154,8 @@ func fakeClaude(args []string) int {
 	case strings.Contains(q, "Organize this outline"):
 		out.Encode(map[string]string{"type": "result", "subtype": "success", "session_id": "organizer", "result": os.Getenv("GROVE_TEST_FACTS")})
 		return 0
+	case strings.Contains(q, "never-sent"): // a private block reached Claude
+		return 6
 	case strings.HasPrefix(q, "first") && strings.Contains(q, "fixture"):
 	case q == "next" && strings.Contains(flags, "--resume one --model sonnet --effort low"):
 	case q == "fail":
@@ -166,4 +170,40 @@ func fakeClaude(args []string) int {
 	out.Encode(map[string]any{"type": "stream_event", "event": map[string]any{"delta": map[string]string{"type": "text_delta", "text": "hello"}}})
 	out.Encode(map[string]string{"type": "result", "subtype": "success", "session_id": "one", "result": "hello"})
 	return 0
+}
+
+// Attaching a page sends it less its private blocks; a page marked
+// private is not sent at all, and the question stays in the box.
+func TestClaudeAttachNeverSendsPrivateNotes(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	installClaudeFixture(t, filepath.Join(os.Getenv("HOME"), ".local", "bin"))
+	h := openPage(t, "- fixture\n- never-sent\n  private:: true\n  - never-sent child\n")
+	s := &h.a.chat
+	wait := func() {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); s.events != nil && time.Now().Before(deadline); {
+			time.Sleep(10 * time.Millisecond)
+			h.tt.Frame()
+		}
+		h.tt.Frame()
+	}
+	h.click("Ask Claude")
+	h.tt.Frame()
+	wait()
+	h.click("Attach page")
+	s.draft = "first"
+	h.click("Send")
+	wait()
+	if len(s.turns) != 1 || s.turns[0].answer != "hello" {
+		t.Fatalf("private block sent or failed: %+v %q", s.turns, s.problem)
+	}
+	h.a.shown.doc = core.ParseBytes(append([]byte("private:: true\n\n"), core.Serialize(h.a.shown.doc)...))
+	h.click("Attach page")
+	s.draft = "first"
+	h.click("Send")
+	if len(s.turns) != 1 || s.events != nil || s.draft != "first" || !strings.Contains(s.problem, "private") {
+		t.Fatalf("private page sent: %+v %q", s.turns, s.problem)
+	}
 }

@@ -153,6 +153,37 @@ func (k *organizer) replace(page, action string, next extraction, at time.Time, 
 	}
 	k.persist(db)
 }
+
+// moveSource follows a page's file in the app: a rename re-keys its
+// facts and history to the new path; a delete (to == "") drops them, so
+// nothing is kept twice or left quoting a page that has gone.
+func (k *organizer) moveSource(from, to string) {
+	if _, ok := k.Sources[from]; !ok && !slices.ContainsFunc(k.History, func(r revision) bool { return r.Page == from }) {
+		return
+	}
+	db := k.library
+	db.Sources = make(map[string]extraction, len(k.Sources))
+	for key, v := range k.Sources {
+		db.Sources[key] = v
+	}
+	if v, ok := db.Sources[from]; ok {
+		delete(db.Sources, from)
+		if to != "" {
+			db.Sources[to] = v
+		}
+	}
+	db.History = nil
+	for _, r := range k.History {
+		if r.Page == from {
+			if to == "" {
+				continue
+			}
+			r.Page = to
+		}
+		db.History = append(db.History, r)
+	}
+	k.persist(db)
+}
 func (k *organizer) undo() {
 	if n := len(k.History); n > 0 {
 		r := k.History[n-1]
@@ -213,7 +244,10 @@ func (a *app) organize(p *pageState) {
 		return
 	}
 	delete(k.pending, p)
-	if privateBlock(p.doc.Pre()) { // marked private: never sent, as never published
+	if privateBlock(p.doc.Pre()) { // marked private: never sent, as never published, and what it gave is cleared
+		if _, ok := k.Sources[p.rel]; ok {
+			k.replace(p.rel, "Cleared", extraction{}, a.clock())
+		}
 		return
 	}
 	data := withoutPrivate(p.doc)

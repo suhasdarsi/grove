@@ -188,7 +188,14 @@ func TestConvertPageTagsFromSettings(t *testing.T) {
 		t.Fatalf("the preview wrote: %q", got)
 	}
 	renderTo(t, h, "migration-preview.png")
-	h.click("Convert 4")
+	h.a.tagConverting = 1 // as "Convert 4" sets it (the tester's click draws on through both frames)
+	h.tt.Frame()
+	h.shown("Converting 4 pages… Grove waits until it is done.") // drawn before the window waits
+	h.notShown("Convert 4")
+	if got := h.fileOf("pages/Why plain text outlives every app.md"); got != blogFixture()["pages/Why plain text outlives every app.md"] {
+		t.Fatalf("converted before it said so: %q", got)
+	}
+	h.tt.Advance(50 * time.Millisecond)
 	h.tt.Frame()
 	if got := h.fileOf("pages/Why plain text outlives every app.md"); got != "#[[Blog Post]]\nStatus: Draft\n\n- First paragraph of the post.\n" {
 		t.Fatalf("converted: %q", got)

@@ -415,6 +415,7 @@ type app struct {
 	tagDeleting      *tagDeleteAsk          // a tag about to be deleted, asked about first
 	tagPlan          *core.TagPlan          // Settings › Library: the page-tag conversion previewed, before it runs
 	tagResult        *core.TagResult        // and what Convert did with it
+	tagConverting    int                    // 1: Convert clicked, its "Converting" frame not yet drawn; 2: drawn, runs next frame
 	queryUnder       []*core.Block          // flatten's scratch: a query block's descendants
 	carryNotice      string                 // what of logseq/ could not move to grove/ on open
 	settingsOpen     bool
@@ -439,7 +440,7 @@ type app struct {
 }
 
 func newApp(dir string) (*app, error) {
-	a := &app{dir: dir, agentExe: groveExe, wantCaret: -1, wantAnchor: -1, propEdit: -1, th: lightTheme, unsaved: map[*pageState]bool{}, clock: time.Now, note: newSheet(colLeft)}
+	a := &app{dir: dir, agentExe: groveExe, wantCaret: -1, wantAnchor: -1, propEdit: -1, th: lightTheme, unsaved: map[*pageState]bool{}, clock: localNow, note: newSheet(colLeft)}
 	a.sheet = &a.note
 	// An older graph's logseq/ housekeeping moves to grove/ first; what
 	// can't move stays where it was, and the notice says so once.
@@ -473,6 +474,9 @@ func (a *app) journalDays() {
 	key := today + "|" + strconv.Itoa(a.g.filesGen)
 	if key == a.daysKey && a.days != nil {
 		return
+	}
+	if a.editing != nil && a.cur != nil && slices.Contains(a.days, a.cur) && !strings.EqualFold(a.cur.name, today) {
+		return // past midnight mid-edit: the open day stays until the edit ends, so no keystroke goes to a block no longer shown
 	}
 	a.daysKey = key
 	a.days = []*pageState{a.g.page(today)}

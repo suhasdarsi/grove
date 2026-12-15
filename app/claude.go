@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"grove/core"
 )
 
 type claudeEvent struct{ Text, Session, Error, Account string }
@@ -288,7 +287,12 @@ func (a *app) sendClaude() {
 			s.problem = "Page changed. Attach it again."
 			return
 		}
-		prompt += "\n\nAttached page: " + p.name + "\n" + string(core.Serialize(p.doc))
+		if privateBlock(p.doc.Pre()) { // never sent, as never published or organized
+			s.attached = nil
+			s.problem = "This page is marked private and is not sent to Claude."
+			return
+		}
+		prompt += "\n\nAttached page: " + p.name + "\n" + string(withoutPrivate(p.doc))
 		q += "  ·  " + p.name
 	}
 	s.turns = append(s.turns, claudeTurn{question: q})

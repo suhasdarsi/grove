@@ -230,3 +230,27 @@ func TestCaptureAndFindBeforeLeavingToday(t *testing.T) {
 		t.Fatal("did not open the exact bullet")
 	}
 }
+
+// Midnight with a block open in the journal: the open day stays until
+// the edit ends, so what is typed after midnight is kept; then today shows.
+func TestMidnightMidEditKeepsTheOpenDay(t *testing.T) {
+	h := openJournal(t, map[string]string{"journals/2026_11_30.md": "- first note\n"})
+	h.a.flatten()
+	h.a.edit(h.a.days[0].doc.Blocks[0], 5)
+	h.tt.Frame()
+	h.tt.Type("A")
+	h.a.clock = func() time.Time { return nov30.Add(24 * time.Hour) }
+	h.a.dailyTick()
+	h.tt.Frame()
+	h.tt.Frame()
+	h.tt.Type("BC")
+	h.key(0, ui.KeyEscape)
+	h.tt.Frame()
+	h.tt.Frame()
+	if len(h.a.days) != 1 || h.a.days[0].name == "Nov 30th, 2026" {
+		t.Fatalf("still on %s after the edit ended", h.a.days[0].name)
+	}
+	if got := h.read("journals/2026_11_30.md"); got != "- firstABC note\n" {
+		t.Fatalf("Nov 30 = %q", got)
+	}
+}

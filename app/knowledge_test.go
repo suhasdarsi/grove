@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -397,5 +398,45 @@ func TestAPageWithAPrivateBlockIsOrganized(t *testing.T) {
 	p := h.a.shown
 	if !h.a.knowledge.currentSource(p, h.a.knowledge.Sources[p.rel]) {
 		t.Fatal("organized, yet not current")
+	}
+}
+
+// Private pages' names stay out of the catalog sent with each note.
+func TestTheOrganizerCatalogLeavesOutPrivatePages(t *testing.T) {
+	h := openJournal(t, map[string]string{
+		"pages/Person.md":   "- template\n",
+		"pages/Ana Ruiz.md": "#Person\n\n- met\n",
+		"pages/Dr Chen.md":  "private:: true\n#Person\n\n- notes\n",
+	})
+	got := h.a.knownObjects()["People"]
+	if !slices.Contains(got, "Ana Ruiz") || slices.Contains(got, "Dr Chen") {
+		t.Fatalf("catalog %v", got)
+	}
+}
+
+// A page's organized facts follow it: renamed, they move to the new
+// path (never kept twice); deleted, they go; made private, they clear.
+func TestOrganizedFactsFollowTheirPage(t *testing.T) {
+	h := knowledgeHarness(t)
+	k := &h.a.knowledge
+	facts := extraction{"h", []observation{{Kind: "Topics", Name: "Gardens", Quote: "a page"}}}
+	k.persist(library{Sources: map[string]extraction{"pages/p.md": facts, "journals/2026_11_30.md": facts},
+		History: []revision{{Page: "pages/p.md", Action: "Organized"}}})
+	p := h.a.g.find("p")
+	if !h.a.renamePage(p, "Renamed") {
+		t.Fatal(h.a.notice)
+	}
+	if _, old := k.Sources["pages/p.md"]; old || k.Sources["pages/Renamed.md"].Hash != "h" || k.History[0].Page != "pages/Renamed.md" {
+		t.Fatalf("after rename %v %v", k.Sources, k.History)
+	}
+	h.a.deletePage(p)
+	if _, kept := k.Sources["pages/Renamed.md"]; kept || len(k.History) != 0 || len(k.Sources) != 1 {
+		t.Fatalf("after delete %v %v", k.Sources, k.History)
+	}
+	j := h.a.shown
+	j.doc = core.ParseBytes(append([]byte("private:: true\n\n"), core.Serialize(j.doc)...))
+	h.a.organize(j)
+	if _, kept := k.Sources[j.rel]; kept || k.result != nil {
+		t.Fatalf("private page kept %v", k.Sources)
 	}
 }

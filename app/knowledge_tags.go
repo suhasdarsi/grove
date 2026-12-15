@@ -252,7 +252,7 @@ func (a *app) taggedNames(kind string) []string {
 	tag := a.predefined(kind)
 	var names []string
 	for p := range a.g.supertags[strings.ToLower(tag)] {
-		if p.exists && slices.ContainsFunc(core.ReadHeader(p.doc, nil).Tags, func(n string) bool { return strings.EqualFold(tag, n) }) {
+		if p.exists && !privateBlock(p.doc.Pre()) && slices.ContainsFunc(core.ReadHeader(p.doc, nil).Tags, func(n string) bool { return strings.EqualFold(tag, n) }) {
 			names = append(names, p.name)
 		}
 	}
