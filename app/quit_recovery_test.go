@@ -147,3 +147,67 @@ func TestAFailedRestartSaysSo(t *testing.T) {
 		t.Fatalf("notice %q", h.a.notice)
 	}
 }
+
+// Two recoveries before the next launch are both named.
+func TestEveryRecoveryFolderIsNamed(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	cfg, _ := os.UserConfigDir()
+	mark := filepath.Join(cfg, "Grove", "Recovered", "unseen")
+	os.MkdirAll(filepath.Dir(mark), 0o755)
+	os.WriteFile(mark, []byte("/r/2026-12-15 100000\n/r/2026-12-15 100500\n"), 0o644)
+	n := recoveredNotice()
+	if !strings.Contains(n, "/r/2026-12-15 100000") || !strings.Contains(n, "/r/2026-12-15 100500") {
+		t.Fatalf("notice %q", n)
+	}
+}
+
+// The palette offers no Create page for a name with [[ or ]], which
+// rename refuses too.
+func TestThePaletteOffersNoPageWithBrackets(t *testing.T) {
+	h := searching(t)
+	h.tt.Type("a]]b")
+	h.tt.Frame()
+	for _, n := range palNames(h) {
+		if strings.HasPrefix(n, "Create page") {
+			t.Fatalf("offered %q", n)
+		}
+	}
+}
+
+// A page whose name starts with "." is saved under a name that is not
+// hidden, so it loads at the next launch.
+func TestAPageStartingWithADotLoadsAgain(t *testing.T) {
+	h := openPage(t, "- x\n")
+	p := h.a.g.page(".NET")
+	if strings.HasPrefix(filepath.Base(p.rel), ".") {
+		t.Fatalf("file %q is hidden", p.rel)
+	}
+}
+
+// An exported site can be read by a web server it is copied to.
+func TestAnExportedSiteIsReadableByOthers(t *testing.T) {
+	s := &siteSnapshot{files: map[string][]byte{"index.html": []byte("<p>x</p>")}}
+	index, err := s.write(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := os.Stat(index); st.Mode().Perm() != 0o644 {
+		t.Fatalf("file mode %v", st.Mode().Perm())
+	}
+	if st, _ := os.Stat(filepath.Dir(index)); st.Mode().Perm() != 0o755 {
+		t.Fatalf("folder mode %v", st.Mode().Perm())
+	}
+}
+
+// A date format whose day names would take a page's name is refused.
+func TestADateFormatClashingWithAPageIsRefused(t *testing.T) {
+	h := links(t, "- x\n", map[string]string{
+		"journals/2026_01_05.md": "- day\n",
+		"pages/2026-01-05.md":    "- a page\n",
+	})
+	before := h.a.g.dateFmt
+	h.a.setDateFormat("yyyy-MM-dd")
+	if h.a.g.dateFmt != before || !strings.Contains(h.a.notice, "Rename it first") {
+		t.Fatalf("format %q, notice %q", h.a.g.dateFmt, h.a.notice)
+	}
+}

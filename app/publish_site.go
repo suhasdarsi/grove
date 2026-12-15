@@ -349,8 +349,18 @@ func (s *siteSnapshot) write(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// An exported site is for others to read: a web server it is copied
+	// to serves it. A preview (dir "", the temporary folder) stays private.
+	mode := os.FileMode(0o600)
+	if dir != "" {
+		mode = 0o644
+		if err := os.Chmod(root, 0o755); err != nil {
+			os.RemoveAll(root)
+			return "", err
+		}
+	}
 	for name, data := range s.files {
-		if err := os.WriteFile(filepath.Join(root, name), data, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(root, name), data, mode); err != nil {
 			os.RemoveAll(root)
 			return "", err
 		}

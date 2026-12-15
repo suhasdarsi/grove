@@ -2,6 +2,7 @@ package core
 
 import (
 	"math/rand/v2"
+	"strings"
 	"testing"
 )
 
@@ -32,5 +33,18 @@ func TestFileNameRoundTrips(t *testing.T) {
 		if got := PageName(FileName(n)); got != n {
 			t.Fatalf("%q: file %q reads %q", n, FileName(n), got)
 		}
+	}
+}
+
+// A name starting with "." gets a file that is not hidden, and reads back.
+func TestALeadingDotIsEscaped(t *testing.T) {
+	for _, name := range []string{".NET", ".plan", ".", "..x"} {
+		f := FileName(name)
+		if strings.HasPrefix(f, ".") || PageName(f) != name {
+			t.Errorf("%q -> %q -> %q", name, f, PageName(f))
+		}
+	}
+	if FileName("a.b") != "a.b.md" {
+		t.Error("a dot inside a name was escaped")
 	}
 }

@@ -136,9 +136,8 @@ func (a *app) search() {
 	// "Create page" is the last resort: it closes the list when anything real
 	// matched, so Enter lands on the first real match.
 	var create *palItem
-	if !exact {
-		typed := strings.Join(strings.Fields(pl.query), " ")
-		create = &palItem{kind: palCreate, name: typed}
+	if typed := strings.Join(strings.Fields(pl.query), " "); !exact && !strings.Contains(typed, "[[") && !strings.Contains(typed, "]]") {
+		create = &palItem{kind: palCreate, name: typed} // a name with [[ or ]] would break every link to it, as rename refuses
 	}
 	// The commands that apply now and match, as the menu bar names them.
 	var cmds []palItem

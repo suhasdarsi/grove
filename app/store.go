@@ -294,7 +294,9 @@ func (s *store) took(data []byte) {
 
 // takeKept returns the backups made since it was last called.
 func (s *store) takeKept() []string {
-	s.mu.Lock()
+	if !s.mu.TryLock() { // a write under way: the next disk check takes them
+		return nil
+	}
 	defer s.mu.Unlock()
 	k := s.kept
 	s.kept = nil

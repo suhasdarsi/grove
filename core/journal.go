@@ -101,13 +101,15 @@ func pageFilenameFromName(name string) string { return FileName(name) }
 // inverse, so PageName(FileName(n)) == n for every name. "/" is written
 // "___"; whatever PageName would read differently is escaped: a "%"
 // before two hex digits as %25, and an "_" in a run of three or more, or
-// next to a "/", as %5F. Any other name is written as it is ("100%",
+// next to a "/", as %5F, and a leading "." as %2E. Any other name is written as it is ("100%",
 // "a__b"), as Logseq writes it.
 func FileName(name string) string {
 	var sb strings.Builder
 	runStart := -1
 	for i := 0; i < len(name); i++ {
 		switch c := name[i]; {
+		case c == '.' && i == 0:
+			sb.WriteString("%2E") // a file named ".x" is hidden, and never loaded
 		case c == '/':
 			sb.WriteString("___")
 		case c == '%' && i+2 < len(name) && isHex(name[i+1]) && isHex(name[i+2]):

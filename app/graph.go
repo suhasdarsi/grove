@@ -21,12 +21,13 @@ import (
 // the disk. A page named by a link but never written has no file: its
 // rel is where its file will go, written only when something is.
 type pageState struct {
-	name   string
-	rel    string // relative to the graph: pages/x.md, journals/y.md
-	doc    *core.Document
-	st     *store // the file, once the page is shown or edited
-	exists bool   // its file is on disk
-	stamp  stamp  // the file's stamp as read at launch, before st
+	listedMod time.Time // the file's time All pages last read from its store (kept while a write holds it)
+	name      string
+	rel       string // relative to the graph: pages/x.md, journals/y.md
+	doc       *core.Document
+	st        *store // the file, once the page is shown or edited
+	exists    bool   // its file is on disk
+	stamp     stamp  // the file's stamp as read at launch, before st
 
 	openErr error // a save failed before a writer could be opened
 	dirty   bool  // changed since the last save
@@ -177,6 +178,22 @@ func (p *pageState) shownName() string {
 
 // shownTime is a moment as views show it: Dec 7, 2026, 15:52.
 func shownTime(t time.Time) string { return t.Format("Jan 2, 2006, 15:04") }
+
+// dayClash is a page with a file, not a journal, whose name a journal day
+// would take in format: "" when there is none.
+func (g *graph) dayClash(format string) string {
+	was := g.dateFmt
+	g.dateFmt = format
+	defer func() { g.dateFmt = was }()
+	for _, p := range g.byName {
+		if d := p.date(); d != "" {
+			if q := g.byName[strings.ToLower(g.dayName(d))]; q != nil && q != p && q.exists && q.date() == "" {
+				return q.name
+			}
+		}
+	}
+	return ""
+}
 
 // setDateFormat names the journals in format.
 func (g *graph) setDateFormat(format string) bool {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -144,6 +145,12 @@ var dateFormats = []string{
 // setDateFormat writes the graph's journal title format to its config,
 // changing only that entry, and renames the journals.
 func (a *app) setDateFormat(format string) {
+	if clash := a.g.dayClash(format); clash != "" {
+		// The day would hide the page of that name (and, after a restart,
+		// the page the day): rename the page first.
+		a.notice = fmt.Sprintf("The page %q has a journal day's name in that format. Rename it first.", clash)
+		return
+	}
 	if err := core.UpdateConfig(a.dir, func(c *core.Config) { c.JournalTitleFormat = format }); err != nil {
 		a.notice = "Could not save the date format: " + err.Error()
 		return

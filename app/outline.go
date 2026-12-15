@@ -2225,7 +2225,11 @@ func (a *app) recoverUnsaved(now time.Time) (string, error) {
 		return "", errors.New("no page to keep")
 	}
 	// Named at the next launch: Grove is gone before a notice could show.
-	_ = os.WriteFile(filepath.Join(cfg, "Grove", "Recovered", "unseen"), []byte(dir), 0o644)
+	// Each recovery adds a line, so none goes unmentioned.
+	if f, err := os.OpenFile(filepath.Join(cfg, "Grove", "Recovered", "unseen"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+		fmt.Fprintln(f, dir)
+		f.Close()
+	}
 	return dir, nil
 }
 
@@ -2242,7 +2246,20 @@ func recoveredNotice() string {
 		return ""
 	}
 	os.Remove(mark)
-	return "Grove quit with changes it could not save; they are in " + string(dir) + "."
+	var dirs []string
+	for _, d := range strings.Split(string(dir), "\n") {
+		if d = strings.TrimSpace(d); d != "" {
+			dirs = append(dirs, d)
+		}
+	}
+	if len(dirs) == 0 {
+		return ""
+	}
+	where := dirs[len(dirs)-1]
+	if len(dirs) > 1 {
+		where = strings.Join(dirs[:len(dirs)-1], ", ") + " and " + where
+	}
+	return "Grove quit with changes it could not save; they are in " + where + "."
 }
 
 // saveDue saves the pages whose save delay has passed, and asks for a

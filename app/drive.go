@@ -349,7 +349,7 @@ func copyGraphFile(src, dst *os.Root, path string) error {
 	if err := dst.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
-	out, err := dst.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	out, err := dst.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, before.Mode().Perm()|0o600) // the note's own permissions
 	if err != nil {
 		return err
 	}

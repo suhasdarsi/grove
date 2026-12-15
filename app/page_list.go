@@ -67,12 +67,18 @@ func (a *app) pageTags(p *pageState) []string {
 // lastChanged is when the page's file last changed, as Grove last read
 // or wrote it; zero for a page without a file.
 func lastChanged(p *pageState) time.Time {
-	if p.st != nil {
-		p.st.mu.Lock()
-		defer p.st.mu.Unlock()
-		return p.st.stamp.mod
+	// A write holds the lock (a slow iCloud or network save, with its
+	// retries): the window never waits for it, and shows the time last read.
+	if p.st == nil {
+		return p.stamp.mod
 	}
-	return p.stamp.mod
+	if p.st.mu.TryLock() {
+		p.listedMod = p.st.stamp.mod
+		p.st.mu.Unlock()
+	} else if p.listedMod.IsZero() {
+		return p.stamp.mod // not read from the store yet: the time it was loaded with
+	}
+	return p.listedMod
 }
 
 func (a *app) pageListView(c *ui.Context) {
