@@ -358,7 +358,7 @@ func (a *app) showDisk(p *pageState, data []byte) {
 // noteKept says where the latest disk version a save replaced was kept.
 func (a *app) noteKept(p *pageState, k []string) {
 	if len(k) > 0 {
-		a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; the disk version is in %s.", p.name, k[len(k)-1])
+		a.notice = keptMessage([]keptBackup{{p.name, k}})
 	}
 }
 
@@ -372,18 +372,43 @@ func (a *app) dropStore(p *pageState) {
 	p.st = nil
 	st.close()
 	if k := st.takeKept(); len(k) > 0 {
-		a.noteKept(p, k)
-		a.keptNote = a.notice // what follows in this action says it too (alsoKept)
+		a.keptLater = append(a.keptLater, keptBackup{p.name, k})
+		a.notice = keptMessage(a.keptLater) // what follows in this action says it too (alsoKept)
 	}
+}
+
+// keptBackup is where a save kept the disk versions of a page it wrote over.
+type keptBackup struct {
+	page  string
+	paths []string
+}
+
+// keptMessage names every backup: a version kept is never left unsaid.
+func keptMessage(ks []keptBackup) string {
+	var pages, paths []string
+	for _, k := range ks {
+		pages = append(pages, k.page)
+		paths = append(paths, k.paths...)
+	}
+	return fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; the disk %s in %s.",
+		andList(pages), pick(len(paths) == 1, "version is", "versions are"), andList(paths))
+}
+
+// andList is "A", "A and B" or "A, B and C".
+func andList(xs []string) string {
+	if len(xs) < 2 {
+		return strings.Join(xs, "")
+	}
+	return strings.Join(xs[:len(xs)-1], ", ") + " and " + xs[len(xs)-1]
 }
 
 // alsoKept is msg, and where a page let go in the same action kept the
 // disk version: a later notice never hides that.
 func (a *app) alsoKept(msg string) string {
-	if a.keptNote == "" {
+	if len(a.keptLater) == 0 {
 		return msg
 	}
-	msg += " " + a.keptNote
-	a.keptNote = ""
+	msg += " " + keptMessage(a.keptLater)
+	a.keptLater = nil
 	return msg
 }

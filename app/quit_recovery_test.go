@@ -329,3 +329,31 @@ func TestAFolderSlowToOpenSaysHowToStop(t *testing.T) {
 	}
 	stuck.done <- loadedGraph{}
 }
+
+// Every backup pages let go in one action made is named, of one page or
+// of several: none is left unsaid by the next.
+func TestEveryBackupOfOneActionIsNamed(t *testing.T) {
+	h := open(t, "pages/p.md", map[string]string{"pages/p.md": "- one\n", "pages/o.md": "- [[p]]\n"})
+	for name, kept := range map[string][]string{"p": {"bak/1.md", "bak/2.md"}, "o": {"bak/3.md"}} {
+		p := h.a.g.find(name)
+		if p.st == nil {
+			st, _, err := openStore(filepath.Join(h.a.dir, filepath.FromSlash(p.rel)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.st = st
+		}
+		p.st.kept = kept
+	}
+	h.a.dropStore(h.a.g.find("p"))
+	h.a.dropStore(h.a.g.find("o"))
+	msg := h.a.alsoKept("Renamed.")
+	for _, want := range []string{"Renamed.", "p and o", "bak/1.md, bak/2.md and bak/3.md", "versions are"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("%q lacks %q", msg, want)
+		}
+	}
+	if h.a.alsoKept("Next.") != "Next." {
+		t.Fatal("named twice")
+	}
+}

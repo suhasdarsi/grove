@@ -276,7 +276,7 @@ type app struct {
 	scanAsync bool            // scan the folders off the UI thread (the window; tests scan in place)
 	scanning  chan scanResult // the scan under way
 	notice    string
-	keptNote  string // a backup a page let go in this action made: alsoKept adds it to the notice
+	keptLater []keptBackup // backups pages let go in this action made: alsoKept adds them to the notice
 
 	drag           *core.Block // the row a press started on
 	dragged        bool        // that press chose blocks
@@ -1713,6 +1713,9 @@ func (a *app) stampW(r row) float32 {
 		return 0
 	}
 	stamp := a.knowledge.stamps[r.b]
+	if stamp == "" && r.b.Content != "" && a.sheet == &a.note {
+		stamp = a.clock().Format("3:04 PM") // the one input gives it once edited
+	}
 	if stamp == "" {
 		return 0
 	}

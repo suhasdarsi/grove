@@ -145,3 +145,37 @@ func TestDownToWhereTextChangesDirectionKeepsTheX(t *testing.T) {
 		t.Fatalf("caret %.1f -> %.1f, at %d", before.X, after.X, h.a.caret)
 	}
 }
+
+// Up into a journal block not yet edited lays it out with the time stamp
+// the input gives it once edited, so the caret lands on the row drawn.
+func TestUpIntoAnUnstampedJournalBlockFindsItsLastRow(t *testing.T) {
+	h := openJournal(t, map[string]string{"journals/2026_11_30.md": "- first\n- next\n"})
+	h.a.knowledge.Automatic = true
+	h.tt.Frame()
+	h.editAt("next", 0)
+	r := h.a.rows[h.a.rowOf[h.a.editing]]
+	size, weight := h.a.editStyle(r)
+	full := h.a.textWidth(0)
+	// Words that just fit the full width, but not beside a stamp.
+	text := "w"
+	for len(shapeBlock(text+" w", size, weight, full).Lines()) == 1 {
+		text += " w"
+	}
+	h.a.cur = h.a.shown
+	h.a.do(core.Op{Op: "set_content", At: []int{0}, Content: text})
+	delete(h.a.knowledge.stamps, h.a.shown.doc.Blocks[0])
+	h.tt.Frame()
+	h.editAt("next", 0)
+	h.key(0, ui.KeyUp)
+	h.tt.Frame()
+	if h.input() != text {
+		t.Fatalf("Up edits %q", h.input())
+	}
+	rows := h.a.rowStarts(0)
+	if len(rows) < 2 {
+		t.Fatalf("the stamp did not wrap it: rows %v", rows)
+	}
+	if h.a.caret < rows[len(rows)-1] {
+		t.Fatalf("caret %d on an earlier row than the last, %v", h.a.caret, rows)
+	}
+}
