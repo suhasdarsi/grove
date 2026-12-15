@@ -359,6 +359,8 @@ func TestAPropertyEditNeverOverwritesOrMovesToATwin(t *testing.T) {
 	for _, tc := range []struct{ before, after string }{
 		{"- task\n  id:: 6566b2a0-0000-4000-8000-0000000000aa\n  status:: open\n", "- task\n  id:: 6566b2a0-0000-4000-8000-0000000000aa\n  status:: closed\n"},
 		{"- TODO Review\n  status:: open\n\t- a\n- TODO Review\n  status:: open\n\t- b\n", "- TODO Review\n  status:: open\n\t- b\n"},
+		{"- twin\n  id:: 6566b2a0-0000-4000-8000-0000000000bb\n  status:: open\n- twin\n  id:: 6566b2a0-0000-4000-8000-0000000000bb\n  status:: open\n", "- twin\n  id:: 6566b2a0-0000-4000-8000-0000000000bb\n  status:: open\n"},
+		{"- task\n  status:: open\n", "status:: open\ntask\n"},
 	} {
 		h := openJournal(t, map[string]string{"journals/2026_11_30.md": tc.before})
 		p := h.a.shown

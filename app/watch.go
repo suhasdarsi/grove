@@ -154,6 +154,9 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 			if _, err := os.Stat(path); !os.IsNotExist(err) || core.CloudPlaceholder(path) {
 				continue // written since the scan began
 			}
+			if _, err := os.Lstat(path); err == nil {
+				continue // a link to a disk that is away: the page is not deleted
+			}
 			a.removed(p)
 		}
 	}
@@ -345,6 +348,7 @@ type blockMark struct {
 	content, id, prop string
 	ahead             int
 	alike             bool // another block read the same when marked: never told again by place
+	pre               bool // the page's header block: never an ordinary block, nor one the header
 }
 
 func propsKey(b *core.Block) string {
@@ -356,7 +360,7 @@ func propsKey(b *core.Block) string {
 }
 
 func markOf(doc *core.Document, b *core.Block) blockMark {
-	m := blockMark{doc.PathOf(b), b.Content, property(b, "id"), propsKey(b), blocksBefore(doc, b), false}
+	m := blockMark{doc.PathOf(b), b.Content, property(b, "id"), propsKey(b), blocksBefore(doc, b), false, b.Pre}
 	m.alike = m.count(doc) > 1
 	return m
 }
@@ -375,14 +379,11 @@ func (m blockMark) count(doc *core.Document) int {
 
 // in is the marked block in doc, or nil when none is surely it.
 func (m blockMark) in(doc *core.Document) *core.Block {
-	if m.count(doc) > 1 || m.alike && m.id == "" { // two read the same (now or when marked): which one it is can't be told
+	if m.count(doc) > 1 || m.alike { // two read the same (now or when marked, id or not): which one it is can't be told
 		return nil
 	}
-	if m.id != "" {
-		return sameBlock(doc, m.path, m.content, m.id, m.ahead)
-	}
-	b := sameBlock(doc, m.path, m.content, "", m.ahead)
-	if b == nil || propsKey(b) != m.prop {
+	b := sameBlock(doc, m.path, m.content, m.id, m.ahead)
+	if b == nil || b.Pre != m.pre || m.id == "" && propsKey(b) != m.prop {
 		return nil
 	}
 	return b

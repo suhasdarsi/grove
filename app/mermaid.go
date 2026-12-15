@@ -46,7 +46,11 @@ func mermaidHasBody(source string) bool {
 			continue // a comment, semicolons and all
 		}
 		for _, st := range strings.Split(line, ";") { // "graph TD; A --> B" on one line has a body too
-			if strings.TrimSpace(st) != "" {
+			st = strings.TrimSpace(st)
+			if strings.HasPrefix(st, "%%") {
+				break // the rest of the line is a comment
+			}
+			if st != "" {
 				n++
 			}
 		}

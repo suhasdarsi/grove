@@ -62,6 +62,7 @@ type organizer struct {
 	library
 	path, problem, section, object   string
 	hidden, expanded, readOnly, wide bool
+	saveErr                          string // the index couldn't be written: said until a write succeeds
 	pending                          map[*pageState]time.Time
 	result                           chan analysisResult
 	running                          *pageState
@@ -114,7 +115,7 @@ func (k *organizer) persist(db library) bool {
 	}
 	k.library = db
 	k.index = nil
-	k.problem = ""
+	k.problem, k.saveErr = "", ""
 	return true
 }
 func (k *organizer) stop() {
@@ -202,7 +203,8 @@ func (k *organizer) moveSources(froms []string, to string) {
 	if !k.persist(db) {
 		problem := k.problem
 		k.library, k.index = db, nil
-		k.problem = pick(problem == "", "", "Could not save the organizer's index: "+problem)
+		k.saveErr = pick(problem == "", "", "Could not save the organizer's index: "+problem)
+		k.problem = k.saveErr
 	}
 }
 
@@ -284,7 +286,7 @@ func (a *app) organize(p *pageState) {
 		return
 	}
 	if sourceHash(data) == k.Sources[p.rel].Hash {
-		k.problem = ""
+		k.problem = k.saveErr // a failed save stays said until one succeeds
 		return
 	}
 	date := p.date()

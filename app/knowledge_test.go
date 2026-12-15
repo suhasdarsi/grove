@@ -561,3 +561,22 @@ func TestLaunchPruneKeepsWhatIsOnlyAway(t *testing.T) {
 		t.Fatal("private facts stayed in memory when the index couldn't be written")
 	}
 }
+
+// A page that is a link to a disk now away keeps its facts through the
+// watcher's scans too, not only at launch.
+func TestALinkedPageAwayKeepsItsFactsThroughAScan(t *testing.T) {
+	h := knowledgeHarness(t)
+	k := &h.a.knowledge
+	away := filepath.Join(t.TempDir(), "Project.md")
+	os.WriteFile(away, []byte("- on the disk\n"), 0o644)
+	os.Symlink(away, filepath.Join(h.a.dir, "pages", "Project.md"))
+	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+	k.persist(library{Sources: map[string]extraction{"pages/Project.md": {"h", nil}}})
+	os.Remove(away)
+	h.tt.Advance(time.Minute)
+	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+	if _, kept := k.Sources["pages/Project.md"]; !kept {
+		t.Fatal("a scan dropped the facts of a page whose disk is away")
+	}
+}

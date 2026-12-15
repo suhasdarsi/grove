@@ -548,7 +548,8 @@ func (a *app) pruneSources() {
 		dir := filepath.Dir(path)
 		entries, err := os.ReadDir(dir)
 		if err != nil || !slices.ContainsFunc(entries, func(e os.DirEntry) bool {
-			return e.Name() != gettingStartedName+".md" && !strings.HasPrefix(e.Name(), ".")
+			n := e.Name()
+			return !e.IsDir() && strings.HasSuffix(strings.ToLower(n), ".md") && n != gettingStartedName+".md" && !strings.HasPrefix(n, ".")
 		}) {
 			continue // empty, or only what Grove writes into a folder it has just made
 		}
