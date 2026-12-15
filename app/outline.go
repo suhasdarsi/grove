@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -532,7 +533,7 @@ func (a *app) pruneSources() {
 	var drop []string
 	for rel := range rels {
 		path := filepath.Join(a.dir, filepath.FromSlash(rel))
-		data, err := os.ReadFile(path)
+		data, err := readHead(path, 64<<10) // a page's properties open it: its head is enough
 		if err == nil {
 			if privateBlock(core.ParseBytes(data).Pre()) {
 				drop = append(drop, rel)
@@ -559,6 +560,28 @@ func (a *app) pruneSources() {
 		drop = append(drop, rel)
 	}
 	k.moveSources(drop, "")
+}
+
+// readHead is at most n bytes from the start of the file at path, cut
+// at the last whole line.
+func readHead(path string, n int) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	buf := make([]byte, n)
+	m, err := io.ReadFull(f, buf)
+	if err == io.ErrUnexpectedEOF || err == io.EOF {
+		return buf[:m], nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if i := bytes.LastIndexByte(buf, '\n'); i >= 0 {
+		return buf[:i+1], nil
+	}
+	return buf, nil
 }
 
 // place is where the note is: a page, zoomed or not, the block being

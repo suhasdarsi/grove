@@ -264,3 +264,26 @@ func TestRenamingFromTheSidebarsTitle(t *testing.T) {
 	}
 	h.wantFileOf("pages/p.md", "- see [[Renamed]]\n")
 }
+
+// Blocks chosen in the sidebar: the menu bar's block commands are on, and
+// run on those blocks.
+func TestMenuCommandsActOnBlocksChosenInTheSidebar(t *testing.T) {
+	h := sideBySide(t)
+	_, p := h.both("a child")
+	h.tt.ClickAt(p.X+p.W-1, p.Y+p.H/2)
+	h.tt.Frame()
+	h.tt.Key(0, ui.KeyEscape)
+	h.tt.Frame()
+	if h.a.selIn == &h.a.note {
+		t.Fatal("not chosen in the sidebar")
+	}
+	if on, _ := h.a.menuState("toH1"); !on {
+		t.Fatal("Heading 1 is off for blocks chosen in the sidebar")
+	}
+	chosen := h.a.selAnchor
+	h.a.menuRan = append(h.a.menuRan, "toH1")
+	h.tt.Frame()
+	if !strings.HasPrefix(chosen.Content, "# ") {
+		t.Fatalf("not turned into a heading: %q", chosen.Content)
+	}
+}

@@ -65,8 +65,17 @@ func pageShown(a *app) bool {
 	return !a.offNote() && !a.journal && a.shown != nil
 }
 func editingBlock(a *app) bool { return a.editing != nil && a.blockFocused }
-func blocksChosen(a *app) bool { _, _, ok := a.selection(); return ok && a.outlineFocused }
-func onBlocks(a *app) bool     { return editingBlock(a) || blocksChosen(a) }
+func blocksChosen(a *app) bool {
+	if !a.outlineFocused {
+		return false
+	}
+	if s := a.selIn; s != nil && s != a.sheet && a.live(s) { // chosen in the sidebar: read there
+		defer a.use(s)()
+	}
+	_, _, ok := a.selection()
+	return ok
+}
+func onBlocks(a *app) bool { return editingBlock(a) || blocksChosen(a) }
 
 var commands []command
 
@@ -250,6 +259,9 @@ func (a *app) runCommand(c *ui.Context, id string) bool {
 		// A command for the note (New page, Search, Back…) closes Settings
 		// first: run behind it, it would act on a page nobody sees.
 		a.closeSettings()
+	}
+	if s := a.selIn; a.editing == nil && s != nil && s != a.sheet && a.live(s) && cmd.enabled != nil && blocksChosen(a) {
+		defer a.use(s)() // a command for chosen blocks runs where they were chosen
 	}
 	cmd.run(a, c)
 	a.version++
