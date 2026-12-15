@@ -217,7 +217,7 @@ func (a *app) removed(p *pageState) {
 	a.replaceDoc(p, doc)
 	a.g.filesGen++
 	if shown {
-		a.notice = a.alsoKept(p.name + " was removed on disk.")
+		a.notice = p.name + " was removed on disk."
 	}
 }
 
@@ -357,9 +357,13 @@ func (a *app) showDisk(p *pageState, data []byte) {
 
 // noteKept says where the latest disk version a save replaced was kept.
 func (a *app) noteKept(p *pageState, k []string) {
-	if len(k) > 0 {
-		a.notice = keptMessage([]keptBackup{{p.name, k}})
+	if len(k) == 0 {
+		return
 	}
+	// Collected for this action or disk check, so a second page's never
+	// hides the first's; flushKept makes sure a later notice keeps them.
+	a.keptLater = append(a.keptLater, keptBackup{p.name, k})
+	a.notice = keptMessage(a.keptLater)
 }
 
 // dropStore saves and lets go of p's file. A backup its last saves made is
@@ -371,10 +375,7 @@ func (a *app) dropStore(p *pageState) {
 	st := p.st
 	p.st = nil
 	st.close()
-	if k := st.takeKept(); len(k) > 0 {
-		a.keptLater = append(a.keptLater, keptBackup{p.name, k})
-		a.notice = keptMessage(a.keptLater) // what follows in this action says it too (alsoKept)
-	}
+	a.noteKept(p, st.takeKept())
 }
 
 // keptBackup is where a save kept the disk versions of a page it wrote over.
@@ -402,13 +403,15 @@ func andList(xs []string) string {
 	return strings.Join(xs[:len(xs)-1], ", ") + " and " + xs[len(xs)-1]
 }
 
-// alsoKept is msg, and where a page let go in the same action kept the
-// disk version: a later notice never hides that.
-func (a *app) alsoKept(msg string) string {
+// flushKept ends an action: the backups its pages kept stay named in
+// whatever notice it set last (a rename's, a field rename's, a tag
+// deletion's), for every caller, without each having to say them.
+func (a *app) flushKept() {
 	if len(a.keptLater) == 0 {
-		return msg
+		return
 	}
-	msg += " " + keptMessage(a.keptLater)
+	if m := keptMessage(a.keptLater); !strings.Contains(a.notice, m) {
+		a.notice = strings.TrimSpace(a.notice + " " + m)
+	}
 	a.keptLater = nil
-	return msg
 }

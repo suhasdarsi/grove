@@ -85,7 +85,7 @@ func (a *app) renamePage(p *pageState, name string) bool {
 	if pages > 0 {
 		where = "its links on " + plural(pages, "page") + " follow"
 	}
-	a.notice = a.alsoKept(fmt.Sprintf("Renamed %q to %q: %s. %s renames it back.", old, name, where, "⌘Z"))
+	a.notice = fmt.Sprintf("Renamed %q to %q: %s. %s renames it back.", old, name, where, "⌘Z")
 	a.updateShortcuts(old, name)
 	return true
 }

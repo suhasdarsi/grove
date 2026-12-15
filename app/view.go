@@ -71,7 +71,12 @@ func (a *app) view(c *ui.Context) {
 	th := a.th
 	now := c.Now()
 	a.now = now
-	a.keptLater = nil // said by the action that let the page go, or by nothing later
+	a.flushKept()  // the last action's notice names the backups its pages kept
+	defer func() { // said in this frame (a disk check's): dismissing it is final
+		if len(a.keptLater) > 0 && strings.Contains(a.notice, keptMessage(a.keptLater)) {
+			a.keptLater = nil
+		}
+	}()
 	a.applyToggle(c, now)
 	if a.goTo != nil {
 		to := *a.goTo

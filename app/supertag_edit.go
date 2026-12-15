@@ -1056,7 +1056,7 @@ func (a *app) renameOption(r *optionRename, notes bool) {
 	}
 	res, err := core.RenameOption(a.dir, r.p.name, r.field, r.from, r.to, true, time.Now())
 	a.reloadFiles(res.Files())
-	a.notice = a.alsoKept(renameNotice(r.from, r.to, res, err))
+	a.notice = renameNotice(r.from, r.to, res, err)
 }
 
 // renameNotice says what a rename wrote and what it did not.

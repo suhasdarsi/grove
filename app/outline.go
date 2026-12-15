@@ -276,7 +276,7 @@ type app struct {
 	scanAsync bool            // scan the folders off the UI thread (the window; tests scan in place)
 	scanning  chan scanResult // the scan under way
 	notice    string
-	keptLater []keptBackup // backups pages let go in this action made: alsoKept adds them to the notice
+	keptLater []keptBackup // backups pages let go in this action made: flushKept keeps them in the notice
 
 	drag           *core.Block // the row a press started on
 	dragged        bool        // that press chose blocks

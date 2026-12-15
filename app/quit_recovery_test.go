@@ -273,6 +273,7 @@ func TestABackupMadeAsAPageIsLetGoIsNamed(t *testing.T) {
 	if !h.a.renamePage(h.a.shown, "q") { // lets the store go, before any check
 		t.Fatalf("not renamed: %q", h.a.notice)
 	}
+	h.tt.Frame()
 	if n := h.a.notice; !strings.Contains(n, "Renamed") || !strings.Contains(n, "Kept your edits; the disk version is in grove/bak/pages/p/") {
 		t.Fatalf("notice %q", n)
 	}
@@ -347,13 +348,42 @@ func TestEveryBackupOfOneActionIsNamed(t *testing.T) {
 	}
 	h.a.dropStore(h.a.g.find("p"))
 	h.a.dropStore(h.a.g.find("o"))
-	msg := h.a.alsoKept("Renamed.")
+	h.a.notice = "Renamed." // the action's own notice, set after its pages were let go
+	h.a.flushKept()
+	msg := h.a.notice
 	for _, want := range []string{"Renamed.", "p and o", "bak/1.md, bak/2.md and bak/3.md", "versions are"} {
 		if !strings.Contains(msg, want) {
 			t.Fatalf("%q lacks %q", msg, want)
 		}
 	}
-	if h.a.alsoKept("Next.") != "Next." {
+	h.a.notice = "Next."
+	h.a.flushKept()
+	if h.a.notice != "Next." {
 		t.Fatal("named twice")
+	}
+}
+
+// One disk check finding backups on two pages names both: the second
+// page's never hides the first's.
+func TestADiskCheckNamesTheBackupsOfEveryPage(t *testing.T) {
+	h := open(t, "pages/p.md", map[string]string{"pages/p.md": "- one\n", "pages/o.md": "- two\n"})
+	for name, kept := range map[string][]string{"p": {"bak/1.md"}, "o": {"bak/2.md"}} {
+		p := h.a.g.find(name)
+		if p.st == nil {
+			st, _, err := openStore(filepath.Join(h.a.dir, filepath.FromSlash(p.rel)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.st = st
+		}
+		p.st.kept = kept
+	}
+	h.a.nextPoll = time.Time{}
+	h.tt.Frame()
+	h.tt.Frame()
+	for _, want := range []string{"bak/1.md", "bak/2.md"} {
+		if !strings.Contains(h.a.notice, want) {
+			t.Fatalf("%q lacks %q", h.a.notice, want)
+		}
 	}
 }
