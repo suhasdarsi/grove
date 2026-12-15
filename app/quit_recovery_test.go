@@ -387,3 +387,47 @@ func TestADiskCheckNamesTheBackupsOfEveryPage(t *testing.T) {
 		}
 	}
 }
+
+// A page Grove had no file for that opens onto one (it appeared just now,
+// or macOS found it under é's other spelling) shows the file, and an edit
+// never saves an empty outline over it.
+func TestAPageOpeningOntoAFileShowsIt(t *testing.T) {
+	h := openPage(t, "- x\n")
+	p := h.a.g.page("Fresh")
+	if p.exists {
+		t.Fatal("exists already")
+	}
+	os.WriteFile(filepath.Join(h.a.dir, filepath.FromSlash(p.rel)), []byte("- written elsewhere\n"), 0o644)
+	if err := h.a.open(p); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(core.Serialize(p.doc)); !strings.Contains(got, "written elsewhere") {
+		t.Fatalf("shows %q", got)
+	}
+}
+
+// A page read again from disk while not shown loses the undo steps made
+// on the version before: Undo never puts that back over the new one.
+func TestUndoNeverOverwritesAPageReadAgainUnseen(t *testing.T) {
+	h := open(t, "pages/p.md", map[string]string{"pages/p.md": "- one\n", "pages/o.md": "- other\n"})
+	h.click("one")
+	h.tt.Type(" mine")
+	h.a.stopEditing()
+	h.tt.Advance(2 * saveDelay)
+	h.a.g.find("p").st.flush() // the save written: a check during it reports nothing
+	h.a.navigate(place{p: h.a.g.find("o")})
+	h.tt.Frame()
+	path := filepath.Join(h.a.dir, "pages", "p.md")
+	os.WriteFile(path, []byte("- from another device\n"), 0o644)
+	h.a.nextPoll = time.Time{}
+	h.tt.Frame()
+	h.key(ui.Cmd, ui.KeyZ)
+	h.tt.Frame()
+	h.tt.Advance(2 * saveDelay)
+	if st := h.a.g.find("p").st; st != nil {
+		st.flush()
+	}
+	if got, _ := os.ReadFile(path); string(got) != "- from another device\n" {
+		t.Fatalf("file %q", got)
+	}
+}

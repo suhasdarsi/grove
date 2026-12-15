@@ -213,7 +213,10 @@ func (a *app) organize(p *pageState) {
 		return
 	}
 	delete(k.pending, p)
-	data := core.Serialize(p.doc)
+	if privateBlock(p.doc.Pre()) { // marked private: never sent, as never published
+		return
+	}
+	data := withoutPrivate(p.doc)
 	if len(data) > 96000 {
 		k.problem = "This page is too long to organize in one request."
 		return
@@ -366,4 +369,32 @@ func sourceOrder(text string, facts []observation) []observation {
 	}
 	slices.SortStableFunc(result, func(x, y observation) int { return offsets[x.Quote] - offsets[y.Quote] })
 	return result
+}
+
+// withoutPrivate is doc's Markdown less its private:: true blocks and
+// what is under them, as publishing leaves them out: never sent to Claude.
+func withoutPrivate(doc *core.Document) []byte {
+	data := core.Serialize(doc)
+	cp := core.ParseBytes(data)
+	var drop func(bs []*core.Block) ([]*core.Block, bool)
+	drop = func(bs []*core.Block) ([]*core.Block, bool) {
+		out, cut := bs[:0], false
+		for _, b := range bs {
+			if privateBlock(b) {
+				cut = true
+				continue
+			}
+			var c bool
+			b.Children, c = drop(b.Children)
+			cut = cut || c
+			out = append(out, b)
+		}
+		return out, cut
+	}
+	var cut bool
+	cp.Blocks, cut = drop(cp.Blocks)
+	if !cut {
+		return data
+	}
+	return core.Serialize(cp)
 }

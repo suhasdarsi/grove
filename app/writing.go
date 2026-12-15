@@ -194,6 +194,7 @@ func (a *app) closeFind(goThere bool) {
 		return
 	}
 	m := f.matches[f.cur]
+	a.unfoldTo(m.p, m.b)
 	a.cur = m.p
 	a.edit(m.b, m.end)
 	a.wantAnchor = m.start
@@ -285,7 +286,10 @@ func (a *app) showMatch() {
 	if f.cur >= len(f.matches) {
 		return
 	}
-	b := f.matches[f.cur].b
+	m := f.matches[f.cur]
+	b := m.b
+	a.unfoldTo(m.p, b) // a match in a folded block is shown, not just counted
+	a.flatten()
 	for i, it := range a.items {
 		if it.kind == itemRow && a.rows[it.row].b == b {
 			a.list.ScrollTo(i, ui.Center)
@@ -298,6 +302,16 @@ func (a *app) showMatch() {
 // changed is one step of undo, and only the blocks changed are written.
 func (a *app) replaceMatches(all bool) {
 	f := a.find
+	// The text being edited first, then the matches found again: typing
+	// does not move a.version, and offsets from before it would cut the
+	// wrong span (or past the end). Editing ends, so the input's text is
+	// not written back over the replacement next frame.
+	if a.editing != nil {
+		a.syncText(a.text)
+		a.stopEditing()
+	}
+	f.key = ""
+	a.findMatches()
 	re, err := f.findPattern()
 	if err != nil || re == nil || len(f.matches) == 0 {
 		return
@@ -323,6 +337,9 @@ func (a *app) replaceMatches(all bool) {
 			out := ""
 			last := 0
 			for _, m := range ms {
+				if m.start < last || m.end > len(r) {
+					continue // never past the text
+				}
 				hit := string(r[m.start:m.end])
 				with := f.repl
 				if f.regex { // $1 and the like
@@ -455,4 +472,30 @@ func (a *app) rowMarks(content ui.Element, b *core.Block, editing bool) {
 	if a.prefs.BlockFocus && a.editing != nil && !editing {
 		content.Opacity(0.3)
 	}
+}
+
+// unfoldTo expands the folded blocks above b in p, below the zoomed
+// block when p is zoomed (which shows its children folded or not), so
+// b has a row.
+func (a *app) unfoldTo(p *pageState, b *core.Block) {
+	path := p.doc.PathOf(b)
+	from := 1
+	if p == a.shown && a.zoom != nil {
+		if zp := p.doc.PathOf(a.zoom); zp != nil {
+			from = len(zp) + 1
+		}
+	}
+	var ops []core.Op
+	for k := from; k < len(path); k++ {
+		if anc := p.doc.At(path[:k]); anc != nil && anc.Collapsed {
+			ops = append(ops, core.Op{Op: "toggle_collapse", At: slices.Clone(path[:k])})
+		}
+	}
+	if len(ops) == 0 {
+		return
+	}
+	cur := a.cur
+	a.cur = p
+	a.do(ops...)
+	a.cur = cur
 }

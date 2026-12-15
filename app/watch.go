@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -347,6 +348,12 @@ func (a *app) showDisk(p *pageState, data []byte) {
 	if shown {
 		a.cur = p
 		a.pushUndo()
+	} else {
+		// Undo steps made on the version before: undone now, they would
+		// put it back over what was just read, with no backup and nothing
+		// on screen to say so.
+		a.undo = slices.DeleteFunc(a.undo, func(s snapshot) bool { return s.p == p })
+		a.redo = slices.DeleteFunc(a.redo, func(s snapshot) bool { return s.p == p })
 	}
 	p.exists = true
 	a.replaceDoc(p, core.ParseBytes(data))

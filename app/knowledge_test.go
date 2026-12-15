@@ -365,3 +365,17 @@ func TestEmptyIdeasToNote(t *testing.T) {
 	h.shown("Offline sketches")
 	h.notShown("Empty", "Nothing has this tag yet")
 }
+
+// Private pages and blocks are never sent to Claude, as never published.
+func TestTheOrganizerNeverSendsPrivateNotes(t *testing.T) {
+	doc := core.ParseBytes([]byte("- open note\n- secret\n  private:: true\n  - under it\n- after\n"))
+	got := string(withoutPrivate(doc))
+	if strings.Contains(got, "secret") || strings.Contains(got, "under it") || !strings.Contains(got, "open note") || !strings.Contains(got, "after") {
+		t.Fatalf("sent %q", got)
+	}
+	h := openPage(t, "private:: true\n\n- my diary\n")
+	h.a.organize(h.a.shown)
+	if h.a.knowledge.result != nil {
+		t.Fatal("a private page was sent")
+	}
+}

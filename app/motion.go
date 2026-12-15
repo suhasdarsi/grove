@@ -131,7 +131,9 @@ func (a *app) runToggle(now time.Time) {
 	}
 	a.toggle = nil
 	if path := t.p.doc.PathOf(t.b); path != nil {
-		if a.cur != t.p && a.editing != nil {
+		// Editing another page's block, or one about to be folded away
+		// under t.b: the edit is saved and ends, never left with no row.
+		if a.editing != nil && (a.cur != t.p || !t.b.Collapsed && a.editing != t.b && under(t.b, a.editing)) {
 			a.syncText(a.text)
 			a.stopEditing()
 		}
@@ -200,4 +202,14 @@ type pageKey struct {
 	p       *pageState
 	journal bool
 	zoom    *core.Block
+}
+
+// under reports whether b is somewhere among anc's descendants.
+func under(anc, b *core.Block) bool {
+	for _, c := range anc.Children {
+		if c == b || under(c, b) {
+			return true
+		}
+	}
+	return false
 }

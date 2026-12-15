@@ -631,7 +631,11 @@ func (a *app) openStoreOf(p *pageState, forgetView bool) error {
 	p.st = st
 	rel := p.rel
 	st.keep = func(data []byte) (string, error) { return backup(a.dir, rel, data, time.Now()) }
-	if p.exists && st.stamp != p.stamp && !p.dirty {
+	// A file read where the page had none (it appeared just now, or its
+	// name is spelled another way, as macOS's é in two forms): the page
+	// shows the file, never an empty outline that the first edit would
+	// save over it.
+	if (p.exists && st.stamp != p.stamp || !p.exists && len(data) > 0) && !p.dirty {
 		p.doc = core.ParseBytes(data)
 		if forgetView {
 			a.forget()
@@ -1391,6 +1395,8 @@ func (a *app) onKey(k ui.TextKey) bool {
 	}
 
 	switch {
+	case k.Key == ui.KeyEnter && k.Mods == 0 && inFence(text, caret):
+		return false // a new line of the code, as the input types it: never a split through the fence
 	case k.Key == ui.KeyEnter && k.Mods == 0:
 		sync()
 		if plain && caret == n {
@@ -1502,6 +1508,9 @@ func (a *app) mergePrevious(b, target *core.Block) bool {
 //     sibling.
 func (a *app) enter(r row, caret int) bool {
 	b := r.b
+	if b == a.zoom {
+		return a.enterTitle(b, caret)
+	}
 	switch {
 	case b.Content == "" && r.parent != nil && r.parent != a.zoom && len(b.Children) == 0 &&
 		r.parent.Children[len(r.parent.Children)-1] == b:
@@ -1531,6 +1540,45 @@ func (a *app) enter(r row, caret int) bool {
 			next = a.cur.doc.At(append(append([]int(nil), p[:len(p)-1]...), p[len(p)-1]+1))
 		}
 		a.edit(next, 0)
+	}
+	return true
+}
+
+// enterTitle is Enter in the zoomed block's title: the text after the
+// caret becomes its first child (an empty one at the title's start), and
+// an empty title goes to its first child. Nothing lands beside the zoomed
+// block, out of view, folded or not.
+func (a *app) enterTitle(b *core.Block, caret int) bool {
+	p := a.path(b)
+	q := append(append([]int(nil), p[:len(p)-1]...), p[len(p)-1]+1)
+	rs := []rune(b.Content)
+	if len(rs) == 0 {
+		if len(b.Children) == 0 {
+			a.do(core.Op{Op: "paste", At: p, Content: "- "}, core.Op{Op: "indent", At: q})
+		}
+		if len(b.Children) > 0 {
+			a.edit(b.Children[0], 0)
+		}
+		return true
+	}
+	off := caret
+	if off <= 0 {
+		off = len(rs)
+	}
+	if !a.change(func() error {
+		ops := []core.Op{{Op: "split", At: p, Offset: off}}
+		if len(b.Children) == 0 {
+			ops = append(ops, core.Op{Op: "indent", At: q})
+		}
+		folded := b.Collapsed // shown open while zoomed: split puts the text under it
+		b.Collapsed = false
+		defer func() { b.Collapsed = folded }()
+		return core.ApplyOps(a.cur.doc, ops)
+	}) {
+		return true
+	}
+	if len(b.Children) > 0 {
+		a.edit(b.Children[0], 0)
 	}
 	return true
 }
@@ -1932,6 +1980,9 @@ func (a *app) onPaste(text string) bool {
 }
 
 func (a *app) pasteAfter(b *core.Block, text string, replace bool) bool {
+	if b == a.zoom {
+		return a.pasteUnder(b, text)
+	}
 	p := a.path(b)
 	count := 0
 	if !a.change(func() error {
@@ -1954,6 +2005,38 @@ func (a *app) pasteAfter(b *core.Block, text string, replace bool) bool {
 	}
 	q := append(append([]int(nil), p[:len(p)-1]...), last)
 	if lb := a.cur.doc.At(q); lb != nil {
+		for len(lb.Children) > 0 && !lb.Collapsed && !a.isSupertagNote(lb) {
+			lb = lb.Children[len(lb.Children)-1]
+		}
+		a.edit(lb, runeLen(lb.Content))
+	}
+	return true
+}
+
+// pasteUnder pastes an outline into the zoomed block's title: as its
+// last children, shown, never beside it out of view; the title stays.
+func (a *app) pasteUnder(b *core.Block, text string) bool {
+	p := a.path(b)
+	q := append(append([]int(nil), p[:len(p)-1]...), p[len(p)-1]+1)
+	if !a.change(func() error {
+		before := len(a.siblings(p))
+		if err := core.ApplyOps(a.cur.doc, []core.Op{{Op: "paste", At: p, Content: text}}); err != nil {
+			return err
+		}
+		folded := b.Collapsed
+		b.Collapsed = false
+		defer func() { b.Collapsed = folded }()
+		for range len(a.siblings(p)) - before {
+			if err := core.ApplyOps(a.cur.doc, []core.Op{{Op: "indent", At: q}}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}) {
+		return true
+	}
+	if n := len(b.Children); n > 0 {
+		lb := b.Children[n-1]
 		for len(lb.Children) > 0 && !lb.Collapsed && !a.isSupertagNote(lb) {
 			lb = lb.Children[len(lb.Children)-1]
 		}
@@ -2418,4 +2501,29 @@ func (a *app) moveLevel(r row, caret int, out bool) {
 		a.do(core.Op{Op: "outdent", At: a.path(b)})
 	}
 	a.edit(b, caret)
+}
+
+// inFence reports whether the caret (a rune offset) is inside a fenced
+// code block of text: after its opening line, before its closing one.
+func inFence(text string, caret int) bool {
+	rs := []rune(text)
+	before := string(rs[:min(max(caret, 0), len(rs))])
+	lines := strings.Split(text, "\n")
+	upto := strings.Count(before, "\n") // the caret's line
+	var f core.Fence
+	for i := 0; i <= upto && i < len(lines); i++ {
+		line := lines[i]
+		if i == upto {
+			line = before[strings.LastIndex(before, "\n")+1:]
+		}
+		rest := lines[i+1:]
+		f.Line(line, func(yield func(string) bool) {
+			for _, l := range rest {
+				if !yield(l) {
+					return
+				}
+			}
+		})
+	}
+	return f.In()
 }
