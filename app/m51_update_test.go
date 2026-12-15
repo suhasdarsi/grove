@@ -85,7 +85,7 @@ func withUpdates(t *testing.T, h *harness, version string) *updater {
 	r.run = func(fn func()) { fn() }
 	r.findApp = func() (string, error) { return r.bundle, nil }
 	r.openURL = func(u string) { r.opened = append(r.opened, u) }
-	r.relaunch = func(b string) { r.relaunched = append(r.relaunched, b) }
+	r.relaunch = func(b string) error { r.relaunched = append(r.relaunched, b); return nil }
 	r.installT = func(dmg, bundle string) (string, error) {
 		r.installs++
 		if _, err := os.Stat(dmg); err != nil {

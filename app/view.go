@@ -1085,6 +1085,9 @@ func (a *app) propCommit() {
 			at = []int{0}
 		}
 		unchanged := i < len(b.Properties) && strings.TrimSpace(b.Properties[i][1]) == strings.TrimSpace(a.propText)
+		if at == nil && !unchanged { // deleted, here or on disk, while the value was edited
+			a.notice = "The block was deleted, so the value was not saved."
+		}
 		if at != nil && !unchanged { // committing the value it has writes nothing
 			a.cur = p
 			line := "" // an empty value removes the property

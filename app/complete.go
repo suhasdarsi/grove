@@ -263,7 +263,12 @@ func (a *app) blockID(it acItem) string {
 	if it.b.ID != "" {
 		return it.b.ID
 	}
-	id, err := core.EnsureID(it.p.doc, it.p.doc.PathOf(it.b), newUUID)
+	at := it.p.doc.PathOf(it.b)
+	if at == nil { // deleted since the list was made
+		a.notice = "That block was deleted; choose another."
+		return ""
+	}
+	id, err := core.EnsureID(it.p.doc, at, newUUID)
 	if err != nil {
 		a.notice = "Could not give the block an id: " + err.Error()
 		return ""

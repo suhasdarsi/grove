@@ -57,7 +57,7 @@ func TestFailedSaveStaysReachableAfterNavigationAndBlocksRelaunch(t *testing.T) 
 	restore := failSave(t, h, p, "keep this draft")
 	h.tt.Frame()
 	h.a.navigate(place{journal: true})
-	h.a.upd = &updates{start: true, relaunch: func(string) { t.Fatal("relaunch lost draft") }}
+	h.a.upd = &updates{start: true, relaunch: func(string) error { t.Fatal("relaunch lost draft"); return nil }}
 	h.a.updateClicks()
 	h.a.upd = nil
 	h.tt.Frame()

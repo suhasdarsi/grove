@@ -508,6 +508,7 @@ func TestTheMoreMenuHoldsOnlyWhatGroveHas(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(h.a.dir, "pages", "Renamed.md")); err != nil {
 			t.Fatalf("the file went on the first click: %v", err)
 		}
+		h.tt.Advance(500 * time.Millisecond) // a second click, not a double click
 		h.click("Click again to delete")
 		h.tt.Advance(300 * time.Millisecond)
 		if _, err := os.Stat(filepath.Join(h.a.dir, "pages", "Renamed.md")); !os.IsNotExist(err) {

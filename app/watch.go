@@ -135,6 +135,7 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 		}
 	}
 	for _, p := range a.g.byName {
+		a.syncTyped(p) // text typed this frame counts as an edit: the page is kept, to be written again
 		if p.exists && !seen[p] && !r.unavailable[p.rel] && a.settled(p) {
 			path := filepath.Join(a.dir, filepath.FromSlash(p.rel))
 			if _, err := os.Stat(path); !os.IsNotExist(err) || core.CloudPlaceholder(path) {
@@ -152,6 +153,14 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 		if a.g.setDateFormat(readDateFormat(a.dir)) {
 			a.version++
 		}
+	}
+}
+
+// syncTyped syncs text typed into p's edited block and not yet synced,
+// so that it counts as an edit before the disk's version is taken in.
+func (a *app) syncTyped(p *pageState) {
+	if a.editing != nil && a.cur == p && p.doc != nil && a.text != a.editing.Content && p.doc.PathOf(a.editing) != nil {
+		a.syncText(a.text)
 	}
 }
 
@@ -182,6 +191,9 @@ func (a *app) added(f pageFile, st stamp) {
 		return
 	}
 	p := a.g.byName[strings.ToLower(f.name)]
+	if p != nil {
+		a.syncTyped(p) // typed this frame: an edit, kept like one
+	}
 	if p != nil && p.unsaved() { // written here too: the next save keeps ours, the disk's is backed up
 		return
 	}

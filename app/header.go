@@ -244,12 +244,15 @@ func (a *app) menuView(c *ui.Context) {
 						a.pushPane(paneEntry{p: p})
 					}
 					if p.exists && a.menuRow(c, "delete", "trash-2", pick(a.deleteArmed, "Click again to delete", "Delete page")).Clicked() {
-						if a.deleteArmed {
+						switch {
+						case !a.deleteArmed:
+							a.deleteArmed, a.deleteArmedAt = true, a.now
+							c.Invalidate()
+						case a.now.Sub(a.deleteArmedAt) < 400*time.Millisecond:
+							// A double click is one click: the confirmation is read first.
+						default:
 							closeMenu()
 							a.deletePage(p)
-						} else {
-							a.deleteArmed = true
-							c.Invalidate()
 						}
 					}
 					ui.Box(c.Key("menu gap")).Height(8).Shrink(0)

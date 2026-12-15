@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,5 +108,42 @@ func TestCancelingTheUpdateDownload(t *testing.T) {
 	h.tt.Frame()
 	if r.phase != updAvailable || r.installs != 0 {
 		t.Fatalf("phase %v, installs %d", r.phase, r.installs)
+	}
+}
+
+// Text typed in the frame a page's file appears on disk is kept.
+func TestTextTypedAsThePageFileAppearsIsKept(t *testing.T) {
+	h := openPage(t, "- one\n")
+	h.click("one")
+	p := h.a.shown
+	h.a.text = h.a.editing.Content + " typed" // not yet synced
+	h.a.added(pageFile{name: p.name, rel: p.rel}, stamp{})
+	if !strings.Contains(string(core.Serialize(p.doc)), "one typed") {
+		t.Fatalf("typed text lost: %q", core.Serialize(p.doc))
+	}
+}
+
+// A double click on Delete page is one click: the page stays until a
+// second, separate click.
+func TestADoubleClickOnDeletePageDoesNotDelete(t *testing.T) {
+	h := links(t, "- body\n", nil)
+	p := h.a.shown
+	h.more("Delete page")
+	h.click("Click again to delete") // the same double click
+	h.tt.Advance(300 * time.Millisecond)
+	if !p.exists {
+		t.Fatal("a double click deleted the page")
+	}
+}
+
+// A restart that cannot start the new Grove says so.
+func TestAFailedRestartSaysSo(t *testing.T) {
+	h := openPage(t, "- x\n")
+	r := withUpdates(t, h, "0.2.0")
+	r.relaunch = func(string) error { return errors.New("open failed") }
+	r.start = true
+	h.a.updateClicks()
+	if !strings.Contains(h.a.notice, "Couldn't restart Grove") {
+		t.Fatalf("notice %q", h.a.notice)
 	}
 }

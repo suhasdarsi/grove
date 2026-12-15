@@ -66,7 +66,7 @@ type updates struct {
 	findApp  func() (string, error) // the running Grove.app
 	installT func(dmg, bundle string) (string, error)
 	openURL  func(string)
-	relaunch func(bundle string)
+	relaunch func(bundle string) error // starts the new Grove and quits this one
 }
 
 func newUpdates(version string) *updates {
@@ -77,10 +77,12 @@ func newUpdates(version string) *updates {
 		findApp:  update.Bundle,
 		installT: update.Install,
 		openURL:  func(u string) { mygo.Shell.OpenExternal(u) },
-		relaunch: func(bundle string) {
-			if exec.Command("open", "-n", bundle).Start() == nil {
-				mygo.App.Quit()
+		relaunch: func(bundle string) error {
+			if err := exec.Command("open", "-n", bundle).Start(); err != nil {
+				return err
 			}
+			mygo.App.Quit()
+			return nil
 		},
 	}
 }
@@ -120,7 +122,9 @@ func (a *app) updateClicks() {
 	}
 	if u.start {
 		u.start = false
-		u.relaunch(u.bundle)
+		if err := u.relaunch(u.bundle); err != nil {
+			a.notice = "Couldn't restart Grove: " + err.Error() + ". Quit and open it again to finish the update."
+		}
 	}
 }
 
