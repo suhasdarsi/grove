@@ -142,7 +142,7 @@ func (r *reader) write(s string) {
 // with one ellipsis when anything was cut or left unread.
 func (r *reader) text() string {
 	s := r.out.String()
-	if r.max > 0 && len(s) > r.max {
+	if r.max > 0 && (len(s) > r.max || r.more && len(s)+len("…") > r.max) { // room for the … too
 		s, r.more = cutText(s, r.max-len("…")), true
 	}
 	if r.more && s != "" {

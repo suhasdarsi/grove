@@ -17,11 +17,12 @@ import (
 )
 
 type claudeEvent struct{ Text, Session, Error, Account string }
-type claudeTurn struct{ question, answer string }
+type claudeTurn struct{ question, answer, typed string } // typed: what was in the box, given back if the turn fails
 type claudeChat struct {
 	copied                                          int
 	copyUntil                                       time.Time
 	open, ready, follow                             bool
+	asking                                          bool // a question is out: its turn is last, not yet answered in full
 	ref                                             ui.Ref
 	draft, session, problem, account, model, effort string
 	attached                                        *pageState
@@ -130,6 +131,9 @@ func runClaude(ctx context.Context, prompt, resume, model, effort string, emit f
 	_, _ = io.Copy(io.Discard, out)
 	out.Close()
 	err = cmd.Wait()
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) { // the stream ending is the deadline's doing
+		return errors.New("Claude took too long and was stopped. Try again.")
+	}
 	if readErr != nil {
 		return readErr
 	}
@@ -188,6 +192,27 @@ func (s *claudeChat) stop() {
 		s.cancel = nil
 		s.events = nil
 		s.problem = "Stopped."
+		s.unsent()
+	}
+}
+
+// unsent ends a turn that was stopped or failed: Claude's session never
+// took it in, so a turn with no answer goes from the list, and what was
+// typed goes back in the box (when the box is empty) to send again.
+func (s *claudeChat) unsent() {
+	n := len(s.turns)
+	if !s.asking || n == 0 {
+		return
+	}
+	s.asking = false
+	t := s.turns[n-1]
+	if t.answer == "" {
+		s.turns = s.turns[:n-1]
+	} else {
+		s.turns[n-1].answer += "\n\n(Not finished: Claude won't remember this reply.)"
+	}
+	if strings.TrimSpace(s.draft) == "" {
+		s.draft = t.typed
 	}
 }
 
@@ -250,10 +275,11 @@ func (s *claudeChat) tick(c *ui.Context) {
 				s.follow = true
 			}
 			if e.Session != "" {
-				s.session = e.Session
+				s.session, s.asking = e.Session, false
 			}
 			if e.Error != "" {
 				s.problem = e.Error
+				s.unsent()
 			}
 		default:
 			c.After(40 * time.Millisecond)
@@ -295,7 +321,8 @@ func (a *app) sendClaude() {
 		prompt += "\n\nAttached page: " + p.name + "\n" + string(withoutPrivate(p.doc))
 		q += "  ·  " + p.name
 	}
-	s.turns = append(s.turns, claudeTurn{question: q})
+	s.turns = append(s.turns, claudeTurn{question: q, typed: strings.TrimSpace(s.draft)})
+	s.asking = true
 	s.attached = nil
 	s.draft = ""
 	s.follow = true

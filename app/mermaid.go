@@ -36,9 +36,22 @@ func mermaidFence(line string) bool {
 	return len(info) > 0 && strings.EqualFold(info[0], "mermaid")
 }
 
+// mermaidHasBody: something follows the diagram's first line (comments
+// aside). "flowchart LR" alone stays as its source, to edit, never an
+// empty box.
+func mermaidHasBody(source string) bool {
+	n := 0
+	for _, line := range strings.Split(source, "\n") {
+		if l := strings.TrimSpace(line); l != "" && !strings.HasPrefix(l, "%%") {
+			n++
+		}
+	}
+	return n > 1
+}
+
 func (a *app) mermaidPreview(sg segment) *diagram {
 	source := plainRuns(sg.runs)
-	if source == "" || len(source) > mermaidSourceLimit {
+	if source == "" || len(source) > mermaidSourceLimit || !mermaidHasBody(source) {
 		return nil
 	}
 	key := mermaidKey{source: source, size: tsBody.size, dark: a.th.dark}

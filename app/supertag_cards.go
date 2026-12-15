@@ -677,7 +677,7 @@ func (a *app) cardTitle(tag string, e taggedBlock) string {
 		if mk := marker(line); mk != "" {
 			line = line[len(mk):]
 		}
-		m.title, m.titleOK = a.readable(line, cardTextMax, tag), true
+		m.title, m.titleOK = a.readable(previewMarkup(line), cardTextMax, tag), true // [[a|b]] reads b, as in the preview
 	}
 	return m.title
 }

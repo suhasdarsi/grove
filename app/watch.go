@@ -237,7 +237,7 @@ func (a *app) added(f pageFile, st stamp) {
 		}
 	}
 	defer a.g.addLegacy(p)
-	p.name, p.rel, p.exists, p.stamp = f.name, f.rel, true, st
+	p.name, p.rel, p.exists, p.gone, p.stamp = f.name, f.rel, true, false, st
 	a.dropStore(p)
 	a.replaceDoc(p, core.ParseBytes(data))
 	a.g.filesGen++
@@ -247,7 +247,7 @@ func (a *app) added(f pageFile, st stamp) {
 // page linked to without a file does.
 func (a *app) removed(p *pageState) {
 	a.dropStore(p)
-	p.exists = false
+	p.exists, p.gone = false, true
 	doc := core.ParseBytes(nil)
 	_ = core.ApplyOps(doc, []core.Op{{Op: "paste", Content: "- "}})
 	shown := a.visible(p)
@@ -424,7 +424,7 @@ func (a *app) showDisk(p *pageState, data []byte) {
 		a.undo = slices.DeleteFunc(a.undo, func(s snapshot) bool { return s.p == p })
 		a.redo = slices.DeleteFunc(a.redo, func(s snapshot) bool { return s.p == p })
 	}
-	p.exists = true
+	p.exists, p.gone = true, false
 	a.replaceDoc(p, core.ParseBytes(data))
 	a.purgeIfPrivate(p)
 	if shown {

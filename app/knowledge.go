@@ -188,7 +188,9 @@ func (k *organizer) moveSource(from, to string) {
 func (k *organizer) undo() {
 	if n := len(k.History); n > 0 {
 		r := k.History[n-1]
-		k.stop()
+		if k.running != nil && k.running.rel == r.Page { // a run of another page goes on
+			k.stop()
+		}
 		for p := range k.pending {
 			if p.rel == r.Page {
 				delete(k.pending, p)

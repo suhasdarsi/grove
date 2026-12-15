@@ -23,7 +23,7 @@ func curly(s string) string {
 		if i == 0 {
 			return true
 		}
-		return unicode.IsSpace(r[i-1]) || strings.ContainsRune("([{—–-/", r[i-1])
+		return unicode.IsSpace(r[i-1]) || strings.ContainsRune("([{—–-/“‘", r[i-1]) // after an opening quote too: "'Tis
 	}
 	for i, ch := range r {
 		switch ch {

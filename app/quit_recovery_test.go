@@ -650,7 +650,7 @@ func TestUndoNeverCrossesToAnOlderDayOfOneTitle(t *testing.T) {
 	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
 	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
 	if p.rel != "journals/2026_12_01.md" {
-		t.Skipf("no fallback to the older day: %s", p.rel)
+		t.Fatalf("no fallback to the older day: %s", p.rel)
 	}
 	h.a.undoStep()
 	if err := h.a.flushEditing(); err != nil {

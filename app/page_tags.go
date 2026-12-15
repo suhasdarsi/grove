@@ -159,6 +159,7 @@ func (a *app) headingFieldValue(c *ui.Context, cell supertagCell, def core.Field
 func (a *app) tagChip(c *ui.Context, tag string, p *pageState) {
 	th := a.th
 	name := a.g.supertagName(tag)
+	in := a.sheet // the sheet the chip is on: its undo step belongs there
 
 	chip := ui.Row(c.Key("tag "+strings.ToLower(tag))).AlignItems(ui.Center).Gap(2).Padding(2, 6).Radius(5).
 		Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("#" + name)
@@ -177,7 +178,7 @@ func (a *app) tagChip(c *ui.Context, tag string, p *pageState) {
 			x := tsUI.on(ui.Text(c.Key("remove"), "×")).TextColor(th.text2).Label("Remove #"+name+" from this page").
 				Role(ui.RoleButton).Cursor(ui.CursorPointer).Padding(0, 0, 0, 2)
 			if x.Clicked() {
-				a.removePageTag(p, tag)
+				a.removePageTag(in, p, tag)
 				c.Invalidate()
 				return
 			}
@@ -188,7 +189,7 @@ func (a *app) tagChip(c *ui.Context, tag string, p *pageState) {
 			a.follow(c, name, tokTag)
 		}
 		if p != nil && m.Item("Remove from page").Chosen() {
-			a.removePageTag(p, tag)
+			a.removePageTag(in, p, tag)
 			c.Invalidate()
 		}
 	})
@@ -296,12 +297,15 @@ func (a *app) addPageTag(p *pageState, typed string) {
 }
 
 // removePageTag takes the tag off the page; its field lines stay.
-func (a *app) removePageTag(p *pageState, tag string) {
+func (a *app) removePageTag(in *sheet, p *pageState, tag string) {
 	if err := a.open(p); err != nil {
 		a.notice = err.Error()
 		return
 	}
-	defer a.use(&a.note)()
+	if !a.live(in) {
+		in = &a.note
+	}
+	defer a.use(in)()
 	a.cur = p
 	if a.change(func() error {
 		_, err := core.RemovePageTag(p.doc, tag, a.tagDefs)

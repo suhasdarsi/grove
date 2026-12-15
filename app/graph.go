@@ -27,6 +27,7 @@ type pageState struct {
 	doc       *core.Document
 	st        *store // the file, once the page is shown or edited
 	exists    bool   // its file is on disk
+	gone      bool   // its file was deleted (in Grove or on disk) while Grove was open
 	stamp     stamp  // the file's stamp as read at launch, before st
 
 	openErr error // a save failed before a writer could be opened

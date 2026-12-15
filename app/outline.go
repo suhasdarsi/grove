@@ -248,17 +248,18 @@ type app struct {
 	nextID  int
 	refs    map[*core.Block]*ui.Ref
 
-	editing      *core.Block
-	blockFocused bool            // editing's text field has the keyboard this frame (not the palette, Find, a title…)
-	editTags     map[string]bool // tags already present or applied during this editing session
-	selectPrefix int
-	text         string // the input's bound value
-	lines        ui.TextLines
-	anchor       int    // the input's selection, in runes, as last read
-	caret        int    //
-	caretText    string // the text when anchor and caret were read
-	wantCaret    int    // where to put the caret as the input appears, -1 none
-	typing       bool   // an undo step is open for the typing under way
+	editing        *core.Block
+	blockFocused   bool            // editing's text field has the keyboard this frame (not the palette, Find, a title…)
+	outlineFocused bool            // the outline (which takes the keys for chosen blocks) has the keyboard this frame
+	editTags       map[string]bool // tags already present or applied during this editing session
+	selectPrefix   int
+	text           string // the input's bound value
+	lines          ui.TextLines
+	anchor         int    // the input's selection, in runes, as last read
+	caret          int    //
+	caretText      string // the text when anchor and caret were read
+	wantCaret      int    // where to put the caret as the input appears, -1 none
+	typing         bool   // an undo step is open for the typing under way
 
 	undo, redo []snapshot
 
@@ -644,6 +645,9 @@ func (a *app) show(to place) {
 	a.zoom, a.editing, a.selAnchor, a.selHead = nil, nil, nil, nil
 	a.typing = false
 	a.notice = ""
+	if p.gone && !p.exists && !p.journal() { // from Recent, Back or a favorite: never a blank page that looks like the old one
+		a.notice = fmt.Sprintf("%q was deleted. Writing here makes it again; Settings › Trash can restore it.", p.name)
+	}
 	a.zoom = p.doc.At(to.zoom)
 	a.version++
 	a.list.ScrollTo(to.top, ui.Start)
@@ -712,7 +716,7 @@ func (a *app) openStoreOf(p *pageState, forgetView bool) error {
 		a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; the disk version is in %s.", p.name, bak)
 	}
 	if data != nil && !p.exists {
-		p.exists = true
+		p.exists, p.gone = true, false
 		a.g.filesGen++ // the page list and its counts gain it
 	}
 	return nil
@@ -2333,7 +2337,7 @@ func (a *app) save(p *pageState) {
 	}
 	p.dirty, p.changed = false, false
 	if !p.exists {
-		p.exists = true
+		p.exists, p.gone = true, false
 		a.g.filesGen++
 	}
 	a.g.reindex(p)

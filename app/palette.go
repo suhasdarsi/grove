@@ -82,11 +82,14 @@ func (a *app) search() {
 	}
 	pl.gen, pl.reveal = a.g.gen, true
 	pl.made, pl.madeQ = true, pl.query
-	q := strings.ToLower(strings.TrimSpace(pl.query))
+	q := strings.ToLower(strings.Join(strings.Fields(pl.query), " ")) // spaced as names are, so "foo  bar" finds foo bar
 	pl.items = pl.items[:0]
 	pl.chosen = 0
 	if q == "" {
 		for _, n := range a.recent {
+			if p := a.g.find(n); p != nil && p.gone && !p.exists {
+				continue // deleted since: not a page to go back to
+			}
 			if len(pl.items) == 0 {
 				pl.items = append(pl.items, palItem{kind: palLabel, name: "Recent"})
 			}

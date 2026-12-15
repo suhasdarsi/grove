@@ -98,7 +98,11 @@ func (a *app) view(c *ui.Context) {
 	a.supertagEditTick()
 	a.pruneBlockMaps()
 	a.closePane()
+	if a.tagConverting > 0 && !(a.settingsOpen && a.settingsTab == "Library") {
+		a.tagConverting = 0 // left before it ran: it never runs later, unasked
+	}
 	a.blockFocused = a.editing != nil && c.Focused(*a.ref(a.editing)) // a block's commands act only while it has the keys
+	a.outlineFocused = c.Focused(a.outline)                           // and chosen blocks' only while the outline has them
 	a.titleCommit()
 	a.propCommit()
 	a.paletteCommit()
