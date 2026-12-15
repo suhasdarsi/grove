@@ -312,6 +312,9 @@ func (a *app) switchRow(c *ui.Context, row settingRow, key, label, detail string
 func (a *app) dropdown(c *ui.Context, key string, options []familyChoice, current string, set func(string)) {
 	th := a.th
 	name := options[0].name
+	if current != "" { // a saved family not offered (hand-edited, or since removed) is named as drawn
+		name = current
+	}
 	for _, o := range options {
 		if o.family == current {
 			name = o.name

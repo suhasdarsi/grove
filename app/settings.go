@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -76,17 +77,21 @@ func loadSettings(path string) (settings, error) {
 	if err == nil {
 		err = json.Unmarshal(data, &s)
 	}
-	if err != nil {
+	var typeErr *json.UnmarshalTypeError
+	if err != nil && !errors.As(err, &typeErr) {
 		return settings{}, err
 	}
+	// A value of the wrong type (a hand edit) loses that one setting, not
+	// the folder, keys and views: json reads the rest. err still says so,
+	// and the file is kept aside before it is written over.
 	s.LightPalette = savedPaletteID(s.LightPalette)
 	s.DarkPalette = savedPaletteID(s.DarkPalette)
-	return s, nil
+	return s, err
 }
 
 // settingsUnreadable says what loadSettings' error means to the user.
 func settingsUnreadable(path string, err error) string {
-	return "Grove could not read its settings (" + err.Error() + "), so it uses the defaults. " +
+	return "Grove could not read its settings (" + err.Error() + "), so it uses the defaults for what it could not read. " +
 		"The file stays as it is until a setting changes; then it is kept as " + filepath.Base(path) + ".unreadable."
 }
 
@@ -96,7 +101,14 @@ func (a *app) saveSettings() {
 	}
 	if a.prefsBad { // keep what could not be read before writing over it
 		a.prefsBad = false
-		if err := os.Rename(a.settingsFile, a.settingsFile+".unreadable"); err != nil && !os.IsNotExist(err) {
+		kept := a.settingsFile + ".unreadable"
+		for i := 2; i < 100; i++ { // an earlier one kept stays
+			if _, err := os.Lstat(kept); os.IsNotExist(err) {
+				break
+			}
+			kept = fmt.Sprintf("%s.unreadable %d", a.settingsFile, i)
+		}
+		if err := os.Rename(a.settingsFile, kept); err != nil && !os.IsNotExist(err) {
 			a.notice = "Could not keep the unreadable settings aside: " + err.Error()
 			return
 		}
@@ -341,6 +353,7 @@ func (s *shell) view(c *ui.Context) {
 		case err := <-s.copyDone:
 			s.copyDone = nil
 			d.copying = false
+			old.menuRan = old.menuRan[:0] // chosen during "Copying…", which takes no commands: never run later
 			if err != nil {
 				releaseGrant(d.opening.Token)
 				d.opening = nil
@@ -504,6 +517,7 @@ func (s *shell) loaded(c *ui.Context) {
 	}
 	a.scanAsync, a.settingsFile, a.pickFolder, a.prefs, a.post, a.upd = old.scanAsync, old.settingsFile, old.pickFolder, old.prefs, old.post, old.upd
 	a.reveal, a.menuChanged, a.menuSync = old.reveal, old.menuChanged, old.menuSync
+	a.prefsBad, a.forceTheme = old.prefsBad, old.forceTheme // an unreadable settings file is kept aside at the next save, as before the switch
 	a.startDailyFeature()
 	releaseGrant(old.drive.token)
 	if d.confirm != nil {

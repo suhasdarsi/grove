@@ -32,13 +32,12 @@ func main() {
 	a := &app{g: &graph{}, note: newSheet(colLeft), propEdit: -1}
 	a.sheet = &a.note
 	if !restore {
-		dir, err := graphDir(prefs.Graph)
+		dir, made, notice, err := launchGraph(prefs.Graph)
 		if err != nil {
-			log.Fatal(err)
-		}
-		made, err := ensureGraph(dir)
-		if err != nil {
-			log.Fatalf("graph folder %s: %v", dir, err)
+			dir, made, notice, err = rescueGraph(dir, err)
+			if err != nil {
+				log.Fatalf("graph folder %s: %v", dir, err)
+			}
 		}
 		a, err = newApp(dir)
 		if err != nil {
@@ -47,6 +46,7 @@ func main() {
 		if made {
 			a.showGettingStarted()
 		}
+		a.notice = notice
 	}
 	a.drive.pick = drivePicker
 	a.scanAsync = true
@@ -54,7 +54,7 @@ func main() {
 	a.settingsFile, a.prefs = sf, prefs
 	if prefsErr != nil {
 		a.prefsBad = true
-		a.notice = settingsUnreadable(sf, prefsErr)
+		a.notice = strings.TrimSpace(a.notice + " " + settingsUnreadable(sf, prefsErr))
 	}
 	if n := recoveredNotice(); n != "" {
 		a.notice = strings.TrimSpace(a.notice + " " + n)

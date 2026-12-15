@@ -244,6 +244,11 @@ func (a *app) runCommand(c *ui.Context, id string) bool {
 	if a.editing != nil {
 		a.syncText(a.text)
 	}
+	if a.settingsOpen && cmd.group != "App & window" && !strings.HasPrefix(cmd.id, "text") {
+		// A command for the note (New page, Search, Back…) closes Settings
+		// first: run behind it, it would act on a page nobody sees.
+		a.closeSettings()
+	}
 	cmd.run(a, c)
 	a.version++
 	c.Invalidate()

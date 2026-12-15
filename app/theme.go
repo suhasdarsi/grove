@@ -270,6 +270,7 @@ var (
 // interface size the interface's two.
 func applyType(t typeSet, s settings) {
 	if n := float32(s.TextSize); n > 0 && n != t.body.size {
+		n = min(max(n, textSizes[0]), textSizes[len(textSizes)-1]) // a hand-edited 1 or 5000 is not drawn
 		f := n / t.body.size
 		for _, st := range []*textStyle{&t.title, &t.h1, &t.h2, &t.h3, &t.body, &t.mono} {
 			st.size = float32(math.Round(float64(st.size * f)))

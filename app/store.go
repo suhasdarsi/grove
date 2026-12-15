@@ -72,6 +72,60 @@ func gettingStarted(dir string) string {
 }
 
 // gettingStartedName is the starter page's name.
+// launchGraph is the notes folder to open at launch, made one if it is
+// not one yet. A folder chosen in Settings that is gone or cannot be used
+// (moved, on a disk not plugged in, refused by the system) is never made
+// anew, which would look like the notes were gone: Grove opens the
+// default folder instead and says why, keeping the setting, so the folder
+// opens again once it is back.
+func launchGraph(saved string) (dir string, made bool, notice string, err error) {
+	dir, err = graphDir(saved)
+	if err != nil {
+		return dir, false, "", err
+	}
+	if saved == "" || os.Getenv("GROVE_GRAPH") != "" {
+		made, err = ensureGraph(dir)
+		return dir, made, "", err
+	}
+	st, err := os.Stat(dir)
+	if err == nil && !st.IsDir() {
+		err = errors.New("not a folder")
+	}
+	if err == nil {
+		if made, err = ensureGraph(dir); err == nil {
+			return dir, made, "", nil
+		}
+	}
+	fallback, ferr := graphDir("")
+	if ferr != nil {
+		return dir, false, "", err
+	}
+	if fallback == dir { // the default folder, chosen: made anew as with no setting
+		made, err = ensureGraph(dir)
+		return dir, made, "", err
+	}
+	notice = fmt.Sprintf("Could not open the notes folder %s (%v). Opened %s instead; choose a folder in Settings.", dir, err, fallback)
+	made, ferr = ensureGraph(fallback)
+	return fallback, made, notice, ferr
+}
+
+// rescueGraph is the folder Grove opens when no notes folder can be made
+// (Documents refused by the system, a read-only disk): one in its own
+// settings folder, which the system lets it write. Grove still opens, and
+// says so, rather than quitting before any window.
+func rescueGraph(dir string, cause error) (string, bool, string, error) {
+	cfg, err := os.UserConfigDir()
+	if err != nil {
+		return dir, false, "", cause
+	}
+	rescue := filepath.Join(cfg, "Grove", "Notes")
+	made, err := ensureGraph(rescue)
+	if err != nil {
+		return dir, false, "", cause
+	}
+	return rescue, made, fmt.Sprintf("Could not use the notes folder %s (%v). Your notes are in %s for now; choose a folder in Settings.", dir, cause, rescue), nil
+}
+
 const gettingStartedName = "Getting started"
 
 // ensureGraph makes dir a graph folder if it is not one yet: it creates
