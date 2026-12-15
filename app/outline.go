@@ -452,7 +452,7 @@ func newApp(dir string) (*app, error) {
 	_, carryErr := core.CarryLogseq(dir)
 	a.g = loadGraph(dir)
 	a.loadOrganizer()
-	a.purgePrivateSources()
+	a.pruneSources()
 	a.forget()
 	a.loadFavorites()
 	a.loadTrash()
@@ -510,13 +510,34 @@ func (a *app) purgeIfPrivate(p *pageState) {
 	}
 }
 
-// purgePrivateSources drops, at launch, what the organizer kept from
-// pages marked private while Grove was closed.
-func (a *app) purgePrivateSources() {
+// pruneSources drops, at launch, what the organizer kept from
+// pages marked private, or files deleted, while Grove was closed.
+func (a *app) pruneSources() {
 	for _, p := range a.g.byName {
 		if p.exists && p.doc != nil && privateBlock(p.doc.Pre()) {
 			a.knowledge.moveSource(p.rel, "")
 		}
+	}
+	// And from files deleted while Grove was closed: only when their folder
+	// reads (an unmounted or unsynced folder keeps everything) and no
+	// iCloud placeholder stands for them.
+	var gone []string
+	for rel := range a.knowledge.Sources {
+		path := filepath.Join(a.dir, filepath.FromSlash(rel))
+		dir := filepath.Dir(path)
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			continue
+		}
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(dir, "."+filepath.Base(path)+".icloud")); err == nil {
+			continue
+		}
+		gone = append(gone, rel)
+	}
+	for _, rel := range gone {
+		a.knowledge.moveSource(rel, "")
 	}
 }
 

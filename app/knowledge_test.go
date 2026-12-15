@@ -492,8 +492,24 @@ func TestPrivateOnOpenAndAtLaunchLosesFacts(t *testing.T) {
 		t.Fatal("opening the private file kept its facts")
 	}
 	k.persist(library{Sources: map[string]extraction{"pages/p.md": {"h", nil}}})
-	h.a.purgePrivateSources()
+	h.a.pruneSources()
 	if _, kept := k.Sources["pages/p.md"]; kept {
 		t.Fatal("launch kept a private page's facts")
+	}
+}
+
+// At launch, facts from a file deleted while Grove was closed go; a file
+// in a folder that can't be read, or evicted to iCloud, keeps them.
+func TestLaunchDropsFactsOfDeletedFilesOnly(t *testing.T) {
+	h := knowledgeHarness(t)
+	k := &h.a.knowledge
+	os.WriteFile(filepath.Join(h.a.dir, "pages", ".evicted.md.icloud"), nil, 0o644)
+	k.persist(library{Sources: map[string]extraction{
+		"pages/deleted.md": {"h", nil}, "pages/evicted.md": {"h", nil}, "pages/p.md": {"h", nil}, "unmounted/x.md": {"h", nil},
+	}})
+	h.a.pruneSources()
+	_, deleted := k.Sources["pages/deleted.md"]
+	if deleted || len(k.Sources) != 3 {
+		t.Fatalf("sources %v", k.Sources)
 	}
 }
