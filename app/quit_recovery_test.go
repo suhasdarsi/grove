@@ -260,3 +260,72 @@ func TestANewerChoiceStopsAFolderStillLoading(t *testing.T) {
 		t.Fatal("the earlier folder opened after a newer choice")
 	}
 }
+
+// A store let go while its save kept the disk version still names the
+// backup: the disk check that would have said so no longer sees it.
+func TestABackupMadeAsAPageIsLetGoIsNamed(t *testing.T) {
+	h := openPage(t, "- one\n")
+	h.click("one")
+	h.tt.Type(" mine")
+	os.WriteFile(h.a.shown.st.path, []byte("- theirs\n"), 0o644)
+	h.a.nextPoll = time.Now().Add(time.Hour) // the save comes, the check does not
+	h.tt.Advance(2 * saveDelay)
+	if !h.a.renamePage(h.a.shown, "q") { // lets the store go, before any check
+		t.Fatalf("not renamed: %q", h.a.notice)
+	}
+	if n := h.a.notice; !strings.Contains(n, "Renamed") || !strings.Contains(n, "Kept your edits; the disk version is in grove/bak/pages/p/") {
+		t.Fatalf("notice %q", n)
+	}
+}
+
+// Two recoveries in the same second each get a folder: the second never
+// writes into the first.
+func TestTwoRecoveriesInOneSecondKeepBoth(t *testing.T) {
+	parent := t.TempDir()
+	a, err := freshDir(parent, "2026-12-15 100000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := freshDir(parent, "2026-12-15 100000")
+	if err != nil || a == b || filepath.Base(b) != "2026-12-15 100000 2" {
+		t.Fatalf("%q %q %v", a, b, err)
+	}
+}
+
+// A ".NET.md" an older version wrote loads, as the command line reads it;
+// macOS's "._p.md" metadata copies do not.
+func TestAnOlderDotNamedPageLoads(t *testing.T) {
+	h := open(t, "pages/p.md", map[string]string{
+		"pages/p.md":    "- x\n",
+		"pages/.NET.md": "- dotnet notes\n",
+		"pages/._p.md":  "\x00\x05\x16\x07",
+	})
+	if p := h.a.g.byName[".net"]; p == nil || !p.exists {
+		t.Fatalf("pages %v", h.a.g.byName)
+	}
+	if p := h.a.g.byName["._p"]; p != nil && p.exists {
+		t.Fatal("metadata copy loaded as a page")
+	}
+}
+
+// A folder that does not open (iCloud downloading, a disk not answering)
+// says so after a while, and how to stop; a newer choice takes it down.
+func TestAFolderSlowToOpenSaysHowToStop(t *testing.T) {
+	h := openPage(t, "- first\n")
+	h.a.settingsFile = filepath.Join(t.TempDir(), "settings.json")
+	s := &shell{a: h.a}
+	tt := ui.NewTester(s.view, 1000, 700)
+	t.Cleanup(func() { s.a.closeAll() })
+	tt.Frame()
+	stuck := &graphLoad{dir: "/stuck", done: make(chan loadedGraph, 1), since: h.a.now, shown: "Opening /stuck…"}
+	s.loading, h.a.notice = stuck, stuck.shown
+	tt.Advance(slowLoad + time.Second)
+	if !strings.HasPrefix(h.a.notice, "Still opening /stuck") {
+		t.Fatalf("notice %q", h.a.notice)
+	}
+	s.dropLoad()
+	if h.a.notice != "" {
+		t.Fatalf("notice stayed: %q", h.a.notice)
+	}
+	stuck.done <- loadedGraph{}
+}

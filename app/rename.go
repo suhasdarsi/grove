@@ -55,10 +55,7 @@ func (a *app) renamePage(p *pageState, name string) bool {
 		return false
 	}
 
-	if p.st != nil {
-		p.st.close()
-		p.st = nil
-	}
+	a.dropStore(p)
 	delete(a.g.byName, strings.ToLower(old))
 	p.name, p.rel = name, core.PageFileFor(name, a.g.dateFmt)
 	a.g.byName[strings.ToLower(name)] = p
@@ -72,10 +69,7 @@ func (a *app) renamePage(p *pageState, name string) bool {
 		if err != nil || q != p && bytes.Equal(data, core.Serialize(q.doc)) {
 			continue
 		}
-		if q.st != nil {
-			q.st.close()
-			q.st = nil
-		}
+		a.dropStore(q)
 		q.stamp, _ = stampOf(path)
 		a.setDoc(q, core.ParseBytes(data))
 		if q != p {
@@ -91,7 +85,7 @@ func (a *app) renamePage(p *pageState, name string) bool {
 	if pages > 0 {
 		where = "its links on " + plural(pages, "page") + " follow"
 	}
-	a.notice = fmt.Sprintf("Renamed %q to %q: %s. %s renames it back.", old, name, where, "⌘Z")
+	a.notice = a.alsoKept(fmt.Sprintf("Renamed %q to %q: %s. %s renames it back.", old, name, where, "⌘Z"))
 	a.updateShortcuts(old, name)
 	return true
 }

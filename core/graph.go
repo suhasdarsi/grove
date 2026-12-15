@@ -49,7 +49,7 @@ var Warn = func(msg string) { fmt.Fprintln(os.Stderr, "grove:", msg) }
 func LoadsAs(rel, format string) error {
 	sub, base, _ := strings.Cut(rel, "/")
 	switch {
-	case !strings.HasSuffix(base, ".md") || strings.Contains(base, "/") || strings.HasPrefix(base, "."):
+	case !IsPageFile(base) || strings.Contains(base, "/"):
 		return fmt.Errorf("%s is not a page file Grove reads", rel)
 	case sub == "journals":
 		if _, _, err := journalFromFilename(base, format); err != nil {
@@ -89,6 +89,13 @@ type loadedFile struct {
 	err     error
 }
 
+// IsPageFile is whether a file named name (no folder) can hold a page: a
+// .md file, but not the "._x.md" copies of metadata macOS leaves on other
+// disks. A name starting with "." loads: older versions wrote ".NET" so.
+func IsPageFile(name string) bool {
+	return strings.HasSuffix(name, ".md") && name != ".md" && !strings.HasPrefix(name, "._")
+}
+
 // LoadGraph reads every page under dir/journals and dir/pages.
 func LoadGraph(dir string) (*Graph, error) {
 	var jobs []loadedFile
@@ -101,7 +108,7 @@ func LoadGraph(dir string) (*Graph, error) {
 			return nil, err
 		}
 		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
+			if e.IsDir() || !IsPageFile(e.Name()) {
 				continue
 			}
 			jobs = append(jobs, loadedFile{sub: sub, name: e.Name(), journal: sub == "journals"})

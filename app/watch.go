@@ -117,9 +117,7 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 		seen[p] = true
 		switch {
 		case p.st != nil:
-			if k := p.st.takeKept(); len(k) > 0 {
-				a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; the disk version is in %s.", p.name, k[len(k)-1])
-			}
+			a.noteKept(p, p.st.takeKept())
 			if r, changed := p.st.changedOnDisk(); changed {
 				a.reloadRead(p, r, now)
 			}
@@ -203,10 +201,7 @@ func (a *app) added(f pageFile, st stamp) {
 	}
 	defer a.g.addLegacy(p)
 	p.name, p.rel, p.exists, p.stamp = f.name, f.rel, true, st
-	if p.st != nil {
-		p.st.close()
-		p.st = nil
-	}
+	a.dropStore(p)
 	a.replaceDoc(p, core.ParseBytes(data))
 	a.g.filesGen++
 }
@@ -214,10 +209,7 @@ func (a *app) added(f pageFile, st stamp) {
 // removed lets go of a page whose file went away. Its name stays, as any
 // page linked to without a file does.
 func (a *app) removed(p *pageState) {
-	if p.st != nil {
-		p.st.close()
-		p.st = nil
-	}
+	a.dropStore(p)
 	p.exists = false
 	doc := core.ParseBytes(nil)
 	_ = core.ApplyOps(doc, []core.Op{{Op: "paste", Content: "- "}})
@@ -225,7 +217,7 @@ func (a *app) removed(p *pageState) {
 	a.replaceDoc(p, doc)
 	a.g.filesGen++
 	if shown {
-		a.notice = p.name + " was removed on disk."
+		a.notice = a.alsoKept(p.name + " was removed on disk.")
 	}
 }
 
@@ -361,4 +353,37 @@ func (a *app) showDisk(p *pageState, data []byte) {
 	if shown {
 		a.notice = p.name + " changed on disk and was reloaded."
 	}
+}
+
+// noteKept says where the latest disk version a save replaced was kept.
+func (a *app) noteKept(p *pageState, k []string) {
+	if len(k) > 0 {
+		a.notice = fmt.Sprintf("%s changed on disk while you had unsaved edits. Kept your edits; the disk version is in %s.", p.name, k[len(k)-1])
+	}
+}
+
+// dropStore saves and lets go of p's file. A backup its last saves made is
+// still named: the watcher, which would have, no longer sees this store.
+func (a *app) dropStore(p *pageState) {
+	if p.st == nil {
+		return
+	}
+	st := p.st
+	p.st = nil
+	st.close()
+	if k := st.takeKept(); len(k) > 0 {
+		a.noteKept(p, k)
+		a.keptNote = a.notice // what follows in this action says it too (alsoKept)
+	}
+}
+
+// alsoKept is msg, and where a page let go in the same action kept the
+// disk version: a later notice never hides that.
+func (a *app) alsoKept(msg string) string {
+	if a.keptNote == "" {
+		return msg
+	}
+	msg += " " + a.keptNote
+	a.keptNote = ""
+	return msg
 }

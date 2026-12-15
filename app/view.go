@@ -71,6 +71,7 @@ func (a *app) view(c *ui.Context) {
 	th := a.th
 	now := c.Now()
 	a.now = now
+	a.keptNote = "" // said by the action that let the page go, or by nothing later
 	a.applyToggle(c, now)
 	if a.goTo != nil {
 		to := *a.goTo

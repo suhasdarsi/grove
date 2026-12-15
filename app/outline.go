@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
@@ -274,6 +276,7 @@ type app struct {
 	scanAsync bool            // scan the folders off the UI thread (the window; tests scan in place)
 	scanning  chan scanResult // the scan under way
 	notice    string
+	keptNote  string // a backup a page let go in this action made: alsoKept adds it to the notice
 
 	drag           *core.Block // the row a press started on
 	dragged        bool        // that press chose blocks
@@ -1631,64 +1634,161 @@ func (a *app) onLastRow(text string, caret int) bool {
 }
 
 // crossTo moves the caret from the edited block into the row above (up)
-// or below, keeping its horizontal position: the caret's x in its visual
-// row is measured by shaping the text in Paper Mono 15 at each run's weight
-// (as the input draws it, bold at 600, links and tags at 500), and the
-// caret lands at the nearest x in the target's last visual row (up) or
-// first (down). The target is not laid out as an input yet, so its rows
-// are found by greedy word wrap at the input's width.
+// or below, keeping its place on screen. Both blocks are laid out as the
+// input draws them (MyGo's shaping: font fallback, bidi, ligatures and
+// wrapping), and the caret lands at the grapheme nearest its x in the
+// target's last row (up) or first (down), so right-to-left and mixed text
+// keep it as left-to-right text does.
 func (a *app) crossTo(t row, text string, caret int, up bool) {
+	srcSize, srcWeight := tsBody.size, tsBody.weight
+	srcW, srcLeft := a.textWidth(0), float32(0)
+	if i, ok := a.rowOf[a.editing]; ok && i < len(a.rows) && a.rows[i].b == a.editing {
+		r := a.rows[i]
+		srcSize, srcWeight = a.editStyle(r)
+		srcW, srcLeft = a.rowText(r)
+	}
+	src := shapeBlock(text, srcSize, srcWeight, srcW)
 	rs := []rune(text)
-	line, start, col := lineOf(rs, caret)
-	starts := a.rowStarts(line)
-	vr := visualRow(starts, col)
-	lineRunes := rs[start:]
-	if j := indexRune(lineRunes, '\n'); j >= 0 {
-		lineRunes = lineRunes[:j]
-	}
-	size, _ := a.editFont()
-	tsize, _ := t.font()
-	xs := advances(lineRunes, weightsOf(text)[start:start+len(lineRunes)], size)
-	x := xs[col] - xs[starts[vr]]
-
+	at := src.CaretAt(ui.TextCaretPosition{Index: utf16Len(rs[:min(max(caret, 0), len(rs))])})
+	tw, tLeft := a.rowText(t)
+	tSize, tWeight := a.editStyle(t)
+	dst := shapeBlock(t.b.Content, tSize, tWeight, tw)
 	target := []rune(t.b.Content)
-	tw := weightsOf(t.b.Content)
-	lineStart := 0
+	edge := ui.TextCaretPosition{} // the first row, going down
 	if up {
-		for i, ch := range target {
-			if ch == '\n' {
-				lineStart = i + 1
-			}
+		edge.Index = utf16Len(target) // the last, going up
+	}
+	row := dst.CaretAt(edge)
+	x := at.X + srcLeft - tLeft
+	got := dst.PositionAt(ui.Point{X: x, Y: row.Y + row.H/2})
+	// The input puts the caret on the downstream side of an offset, always
+	// (SetTextSelection takes no affinity): where text changes direction,
+	// or a wrapped row ends, that side can be elsewhere on screen. So of
+	// the hit and the grapheme edges either side of it, the one drawn
+	// nearest x in the target's row is taken.
+	best, bestD := -1, float32(0)
+	for _, i := range []int{got.Index, dst.PreviousBoundary(got.Index), dst.NextBoundary(got.Index)} {
+		c := dst.CaretAt(ui.TextCaretPosition{Index: i})
+		if abs(c.Y-row.Y) > 0.5 {
+			continue // another row: the end of a wrapped one is the next's start
+		}
+		if d := abs(c.X - x); best < 0 || d < bestD {
+			best, bestD = i, d
 		}
 	}
-	lineEnd := len(target)
-	if j := indexRune(target[lineStart:], '\n'); j >= 0 {
-		lineEnd = lineStart + j
+	if best < 0 {
+		best = got.Index
 	}
-	txs := advances(target[lineStart:lineEnd], tw[lineStart:lineEnd], tsize)
-	tw2 := a.textWidth(t.depth)
-	if t.title {
-		tw2 += arrowW + bulletW + bulletGap
+	k := runeAt(target, best)
+	a.edit(t.b, k)
+}
+
+// editStyle is the size and weight a row's text is edited at (input).
+func (a *app) editStyle(r row) (size float32, weight int) {
+	size, _ = r.font()
+	weight = tsBody.weight
+	if r.b == a.zoom {
+		weight = pick(len(core.BlockTags(r.b)) > 0, tsTitle.weight, tsH1.weight)
+	} else if lv, _, _ := headingAt(r.b.Content); lv > 0 {
+		weight = headingStyle(lv).weight
 	}
-	trows := wrapRows(target[lineStart:lineEnd], txs, tw2)
-	from, to := trows[0], lineEnd-lineStart
-	if len(trows) > 1 {
-		if up {
-			from = trows[len(trows)-1]
-		} else {
-			to = trows[1]
+	return size, weight
+}
+
+// rowText is the width a row's text wraps at while edited, and how far
+// its text starts right of a top-level row's (rowView, titleRow).
+func (a *app) rowText(r row) (width, left float32) {
+	width, left = a.textWidth(r.depth), float32(24*r.depth)
+	if r.title { // no arrow or bullet: the text starts at the gutter
+		width += bulletW + bulletGap + float32(24*r.depth)
+		left = -(bulletW + bulletGap)
+	}
+	return max(1, width-a.stampW(r)), left
+}
+
+// stampW is the room a wide journal's time stamp takes right of a
+// top-level block (outlineRowView): its text wraps that much sooner.
+func (a *app) stampW(r row) float32 {
+	if !a.journal || r.depth != 0 || !a.knowledge.wide || r.ref || r.projected || r.title {
+		return 0
+	}
+	stamp := a.knowledge.stamps[r.b]
+	if stamp == "" {
+		return 0
+	}
+	st := tsCaption.w(400)
+	var w float32
+	for _, g := range ui.Shape(stamp, fontIn(uiFace, st.size, wt(st.weight))) {
+		w = max(w, g.X+g.Advance)
+	}
+	return 8 + w + st.track*st.size*float32(runeLen(stamp)) // its left padding
+}
+
+// shapeBlock lays a block's Markdown out as the input draws it: at its
+// weight, bold at 600 and markers at 500 (editRanges).
+func shapeBlock(text string, size float32, base int, width float32) *ui.TextLayout {
+	rs, ws := []rune(text), weightsAt(text, base)
+	var spans []ui.Span
+	for s := 0; s < len(rs); {
+		e := s + 1
+		for e < len(rs) && ws[e] == ws[s] {
+			e++
+		}
+		spans = append(spans, ui.Span{Text: string(rs[s:e]), Weight: ws[s], Size: size, Font: textFace})
+		s = e
+	}
+	if len(spans) == 0 {
+		spans = []ui.Span{{Size: size, Font: textFace}}
+	}
+	return ui.ShapeRichText(spans, textFont(size, wt(base)), width)
+}
+
+// weightsAt is the weight (moved by wt) each rune of s is edited at, its
+// plain text at base, as editRanges gives the input.
+func weightsAt(s string, base int) []int {
+	w := make([]int, runeLen(s))
+	for i := range w {
+		w[i] = base
+	}
+	for _, t := range tokenize(s) {
+		weight := base
+		if t.style&styleBold != 0 {
+			weight = 600
+		}
+		switch t.kind {
+		case tokPunct, tokPriority:
+			weight = base
+		case tokMarker:
+			weight = 500
+		}
+		for i := t.start; i < t.end && i < len(w); i++ {
+			w[i] = weight
 		}
 	}
-	best := from
-	for k := from; k <= to; k++ {
-		if abs(txs[k]-txs[from]-x) < abs(txs[best]-txs[from]-x) {
-			best = k
+	for i := range w {
+		w[i] = wt(w[i])
+	}
+	return w
+}
+
+func utf16Len(rs []rune) int {
+	n := 0
+	for _, r := range rs {
+		n += utf16.RuneLen(r)
+	}
+	return n
+}
+
+// runeAt is the rune offset of the UTF-16 offset u in rs.
+func runeAt(rs []rune, u int) int {
+	n := 0
+	for i, r := range rs {
+		if n >= u {
+			return i
 		}
+		n += utf16.RuneLen(r)
 	}
-	if !up && len(trows) > 1 && best == to && to > from {
-		best = to - 1 // the end of a wrapped row is the next row's start
-	}
-	a.edit(t.b, lineStart+best)
+	return len(rs)
 }
 
 func indexRune(rs []rune, r rune) int {
@@ -2198,6 +2298,27 @@ func (a *app) keepUnsavedAtSessionEnd() {
 	}
 }
 
+// freshDir makes a new folder named name in parent, or "name 2", "name 3"…
+// when one is there already: a recovery never writes into an earlier one.
+func freshDir(parent, name string) (string, error) {
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return "", err
+	}
+	for i := 1; ; i++ {
+		dir := filepath.Join(parent, name)
+		if i > 1 {
+			dir = filepath.Join(parent, fmt.Sprintf("%s %d", name, i))
+		}
+		err := os.Mkdir(dir, 0o755)
+		if err == nil {
+			return dir, nil
+		}
+		if !errors.Is(err, fs.ErrExist) || i > 999 {
+			return "", err
+		}
+	}
+}
+
 // recoverUnsaved writes every page whose save failed into a folder of its
 // own under Grove's settings folder, as the Markdown Grove would have saved.
 func (a *app) recoverUnsaved(now time.Time) (string, error) {
@@ -2205,7 +2326,10 @@ func (a *app) recoverUnsaved(now time.Time) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(cfg, "Grove", "Recovered", now.Format("2006-01-02 150405"))
+	dir, err := freshDir(filepath.Join(cfg, "Grove", "Recovered"), now.Format("2006-01-02 150405"))
+	if err != nil {
+		return "", err
+	}
 	kept := 0
 	for _, p := range a.g.byName {
 		failed := p.openErr != nil || p.st != nil && p.st.lastWriteError() != nil
@@ -2222,6 +2346,7 @@ func (a *app) recoverUnsaved(now time.Time) (string, error) {
 		kept++
 	}
 	if kept == 0 {
+		os.Remove(dir)
 		return "", errors.New("no page to keep")
 	}
 	// Named at the next launch: Grove is gone before a notice could show.

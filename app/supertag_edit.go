@@ -1056,7 +1056,7 @@ func (a *app) renameOption(r *optionRename, notes bool) {
 	}
 	res, err := core.RenameOption(a.dir, r.p.name, r.field, r.from, r.to, true, time.Now())
 	a.reloadFiles(res.Files())
-	a.notice = renameNotice(r.from, r.to, res, err)
+	a.notice = a.alsoKept(renameNotice(r.from, r.to, res, err))
 }
 
 // renameNotice says what a rename wrote and what it did not.
@@ -1112,10 +1112,7 @@ func (a *app) reloadFiles(rels []string) {
 		if err != nil {
 			continue
 		}
-		if q.st != nil {
-			q.st.close()
-			q.st = nil
-		}
+		a.dropStore(q)
 		q.stamp, _ = stampOf(path)
 		a.replaceDoc(q, core.ParseBytes(data)) // nothing is being edited: callers left edit mode first
 

@@ -314,11 +314,17 @@ type shell struct {
 
 // graphLoad is a folder being loaded for a switch, with what the switch
 // needs once it is: its access grant stays held until then.
+// slowLoad is how long a folder may take to open before Grove says it is
+// still opening.
+const slowLoad = 10 * time.Second
+
 type graphLoad struct {
 	dir   string
 	made  bool
 	grant *folderGrant
 	done  chan loadedGraph
+	since time.Time // when it began, by the window's clock
+	shown string    // the notice it put up, taken down when it ends
 }
 
 type loadedGraph struct {
@@ -379,6 +385,8 @@ func (s *shell) view(c *ui.Context) {
 		c.Invalidate()
 		return
 	}
+	// Saved now so a failing save refuses at once, not after a long load;
+	// loaded saves again for what was typed while the folder loaded.
 	if err := old.flushNow(); err != nil {
 		old.notice = "Did not switch folders: " + err.Error()
 		c.Invalidate()
@@ -404,9 +412,9 @@ func (s *shell) view(c *ui.Context) {
 		old.notice = "Could not open " + dir + ": " + err.Error()
 		return
 	}
-	ld := &graphLoad{dir: dir, made: made, grant: grant, done: make(chan loadedGraph, 1)}
+	ld := &graphLoad{dir: dir, made: made, grant: grant, done: make(chan loadedGraph, 1), since: c.Now(), shown: "Opening " + dir + "…"}
 	s.loading = ld
-	old.notice = "Opening " + dir + "…"
+	old.notice = ld.shown
 	go func() {
 		a, err := newApp(dir)
 		ld.done <- loadedGraph{a, err}
@@ -422,7 +430,7 @@ func (s *shell) dropLoad() {
 		return
 	}
 	s.loading = nil
-	if s.a.notice == "Opening "+ld.dir+"…" {
+	if s.a.notice == ld.shown {
 		s.a.notice = ""
 	}
 	if ld.grant != nil {
@@ -444,13 +452,20 @@ func (s *shell) loaded(c *ui.Context) {
 	select {
 	case got = <-ld.done:
 	default:
+		if c.Now().Sub(ld.since) > slowLoad && s.a.notice == ld.shown && !strings.HasPrefix(ld.shown, "Still") {
+			// iCloud may be downloading it, or a disk not answering: say
+			// so, and how to stop, rather than "Opening…" for ever.
+			ld.shown = "Still opening " + ld.dir + ". Choose another folder to stop."
+			s.a.notice = ld.shown
+			c.Invalidate()
+		}
 		c.After(50 * time.Millisecond)
 		return
 	}
 	s.loading = nil
 	old, dir, made, grant := s.a, ld.dir, ld.made, ld.grant
 	d := &old.drive
-	if old.notice == "Opening "+dir+"…" {
+	if old.notice == ld.shown {
 		old.notice = ""
 	}
 	fail := func(msg string) {
