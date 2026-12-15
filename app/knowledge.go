@@ -334,12 +334,12 @@ func (a *app) organizerTick(c *ui.Context, now time.Time) {
 		case r := <-k.result:
 			k.stop()
 			p := r.page
-			if r.err != nil {
-				k.problem = r.err.Error()
-				return
-			}
 			if privateBlock(p.doc.Pre()) { // made private meanwhile: nothing it gave is kept
 				k.moveSource(p.rel, "")
+				return
+			}
+			if r.err != nil {
+				k.problem = r.err.Error()
 				return
 			}
 			if a.g.find(p.name) != p || p.rel != r.rel || sourceHash(withoutPrivate(p.doc)) != r.data.Hash {

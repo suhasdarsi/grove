@@ -403,6 +403,7 @@ func (a *app) showDisk(p *pageState, data []byte) {
 	}
 	p.exists = true
 	a.replaceDoc(p, core.ParseBytes(data))
+	a.purgeIfPrivate(p)
 	if shown {
 		a.notice = p.name + " changed on disk and was reloaded."
 	}

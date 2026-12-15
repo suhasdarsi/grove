@@ -254,3 +254,22 @@ func TestMidnightMidEditKeepsTheOpenDay(t *testing.T) {
 		t.Fatalf("Nov 30 = %q", got)
 	}
 }
+
+// Past midnight the journal waits, both what it draws and what Keep
+// writing writes to, while a title is edited or another screen is shown.
+func TestMidnightWaitsForOtherEditorsAndScreens(t *testing.T) {
+	h := openJournal(t, map[string]string{"journals/2026_11_30.md": "- note\n"})
+	yesterday := h.a.shown
+	h.a.titleEdit = true
+	h.a.clock = func() time.Time { return nov30.Add(24 * time.Hour) }
+	h.tt.Frame()
+	if h.a.shown != yesterday || h.a.days[0] != yesterday {
+		t.Fatalf("moved on mid-edit: shown %s, days %s", h.a.shown.name, h.a.days[0].name)
+	}
+	h.a.titleEdit = false
+	h.a.show(place{pages: pagesAll})
+	h.tt.Frame()
+	if h.a.pageList != pagesAll {
+		t.Fatal("midnight left All pages")
+	}
+}

@@ -487,6 +487,27 @@ func (a *app) journalDays() {
 	a.version++
 }
 
+// rolloverWaits: the journal stays on its day (both what is drawn and
+// what Keep writing writes to) while anything is being edited anywhere,
+// the palette or a menu is open, or another screen is shown.
+func (a *app) rolloverWaits() bool {
+	return a.editing != nil || a.titleEdit || a.propEdit >= 0 || a.supertagEdit != nil || a.pal != nil || a.menuOpen || a.offNote()
+}
+
+// dayChanged: the journal shows another day than today.
+func (a *app) dayChanged() bool {
+	return len(a.days) > 0 && !strings.EqualFold(a.days[0].name, a.g.dayName(a.clock().Format("2006-01-02")))
+}
+
+// purgeIfPrivate drops what the organizer took from p once p is marked
+// private, however that happened (an edit, a reload).
+func (a *app) purgeIfPrivate(p *pageState) {
+	if p != nil && p.doc != nil && privateBlock(p.doc.Pre()) {
+		a.knowledge.moveSource(p.rel, "")
+		delete(a.knowledge.pending, p)
+	}
+}
+
 // place is where the note is: a page, zoomed or not, the block being
 // edited and the caret, and the first row in view. Back and forward go
 // between places.
@@ -2294,7 +2315,8 @@ func (a *app) save(p *pageState) {
 		return
 	}
 	p.st.save(core.Serialize(p.doc))
-	if a.knowledge.Automatic && !onIOS {
+	a.purgeIfPrivate(p)
+	if a.knowledge.Automatic && !onIOS && !privateBlock(p.doc.Pre()) {
 		a.knowledge.pending[p] = a.now.Add(15 * time.Second)
 	}
 	p.dirty, p.changed = false, false

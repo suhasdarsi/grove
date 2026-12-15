@@ -119,7 +119,7 @@ func (a *app) openBeside(target string, kind tokKind) {
 			a.notice = "No block has the id " + target + "."
 			return
 		}
-		e = paneEntry{p: p, path: p.doc.PathOf(b)}
+		e = paneEntry{p: p, path: p.doc.PathOf(b), id: target, text: b.Content}
 	} else {
 		e = paneEntry{p: a.g.page(target)}
 	}
@@ -145,6 +145,11 @@ func (a *app) pushPane(e paneEntry) {
 	if !e.definition {
 		if err := a.open(e.p); err != nil { // read again if changed, and watched, as in the note
 			a.notice = err.Error()
+		}
+		if e.path != nil { // the file may have changed under the path: the block, by its id and text
+			if b := e.find(); b != nil {
+				e.path = e.p.doc.PathOf(b)
+			}
 		}
 	}
 	if e.s == nil {

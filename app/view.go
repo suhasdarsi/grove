@@ -116,9 +116,11 @@ func (a *app) view(c *ui.Context) {
 	c.After(a.nextPoll.Sub(now))
 	a.dailyTick()
 	if a.journal {
-		a.journalDays()
-		if len(a.days) > 0 && a.sheet == &a.note && a.shown != a.days[0] && a.editing == nil && a.pal == nil && !a.menuOpen {
-			a.show(place{journal: true}) // past midnight: the note is today's, so Keep writing, Organize and Attach act on it
+		if !a.rolloverWaits() || !a.dayChanged() {
+			a.journalDays()
+			if len(a.days) > 0 && a.sheet == &a.note && a.shown != a.days[0] {
+				a.show(place{journal: true}) // past midnight: the note is today's, so Keep writing, Organize and Attach act on it
+			}
 		}
 	} else if a.zoom == nil && a.refsGen != a.g.gen { // a page changed: its references may have
 		a.version++
@@ -616,7 +618,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 			}
 			openFromKeyboard := (r.queryResult || r.noteLink) && (dot.Shortcut(0, ui.KeyEnter) || dot.Shortcut(0, ui.KeySpace))
 			if dot.Clicked() && dot.ClickModifiers()&ui.Shift != 0 {
-				a.pushPane(paneEntry{p: r.p, path: a.pathIn(r.p, b)})
+				a.pushPane(paneEntry{p: r.p, path: a.pathIn(r.p, b), id: property(b, "id"), text: b.Content})
 				c.Invalidate() // from the sidebar's own list it opens next frame
 			} else if dot.Clicked() || openFromKeyboard {
 				if r.p == a.shown && !a.journal && !r.queryResult {

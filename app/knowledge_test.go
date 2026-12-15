@@ -461,3 +461,18 @@ func TestAPageMadePrivateDuringOrganizingGivesNothing(t *testing.T) {
 		t.Fatal("a page removed on disk kept its facts")
 	}
 }
+
+// A page marked private on disk loses its organized facts when read
+// again, with no organize run needed.
+func TestAPageMarkedPrivateOnDiskLosesItsFacts(t *testing.T) {
+	h := knowledgeHarness(t)
+	k := &h.a.knowledge
+	k.persist(library{Sources: map[string]extraction{"pages/p.md": {"h", nil}}, History: []revision{{Page: "pages/p.md", Action: "Organized"}}})
+	h.a.open(h.a.g.find("p"))
+	h.tt.Advance(time.Second)
+	os.WriteFile(filepath.Join(h.a.dir, "pages", "p.md"), []byte("private:: true\n\n- a page\n"), 0o644)
+	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+	if _, kept := k.Sources["pages/p.md"]; kept || len(k.History) != 0 {
+		t.Fatalf("kept %v %v", k.Sources, k.History)
+	}
+}

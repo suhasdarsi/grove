@@ -390,3 +390,15 @@ func TestThePaletteOpensOverTheChatAndHoldsTheKeys(t *testing.T) {
 		t.Fatalf("bold ran behind the palette: %q", got)
 	}
 }
+
+// A block opened beside the note after its file changed on disk (not yet
+// read again) is that block, not the one now at its old place.
+func TestABlockOpenedBesideFindsItsBlockInAChangedFile(t *testing.T) {
+	h := paneGraph(t)
+	os.WriteFile(filepath.Join(h.a.dir, "pages", "Third.md"), []byte("- new first\n- quoted\n  id:: 6566b2a0-0000-4000-8000-000000000001\n\t- under it\n"), 0o644)
+	h.a.openBeside("6566b2a0-0000-4000-8000-000000000001", tokBlockRef)
+	h.tt.Frame()
+	if b := h.a.pane[0].block(); b == nil || b.Content != "quoted" {
+		t.Fatalf("entry shows %v", b)
+	}
+}
