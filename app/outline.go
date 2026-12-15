@@ -398,6 +398,7 @@ type app struct {
 	settingsFile     string
 	forceTheme       string  // "light" or "dark" from GROVE_THEME; never saved
 	prefsBad         bool    // the settings file could not be read: kept aside before the first save
+	prefsSeen        []byte  // the settings file as this process last read or wrote it; nil unknown (see mergeSettings)
 	wantAnchor       int     // with wantCaret, the other end of the selection to put; -1 none
 	zoomAcc          float32 // ⌘-scroll not yet a step of text size
 	focusMode        bool    // only the note shows (writing.go)
@@ -452,6 +453,9 @@ func newApp(dir string) (*app, error) {
 	}
 	if _, err := core.ReadConfig(dir); err != nil { // the user's own, maybe: left as it is
 		say = append(say, err.Error()+". Grove leaves it as it is and uses logseq/config.edn's settings, or the defaults, until it is fixed.")
+	}
+	for _, c := range a.g.clashes { // never one hidden in silence
+		say = append(say, fmt.Sprintf("%s and %s are one page's name, so only %s is shown. Rename one of the files to see both.", c[0], c[1], c[1]))
 	}
 	a.carryNotice = strings.Join(say, " ")
 	return a, nil

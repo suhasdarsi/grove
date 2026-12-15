@@ -52,7 +52,9 @@ func main() {
 	a.scanAsync = true
 	a.post = func(fn func()) { mygo.RunOnMain(fn) } // saves without frames
 	a.settingsFile, a.prefs = sf, prefs
-	if prefsErr != nil {
+	if prefsErr == nil {
+		a.prefsSeen = seenSettings(sf)
+	} else {
 		a.prefsBad = true
 		a.notice = strings.TrimSpace(a.notice + " " + settingsUnreadable(sf, prefsErr))
 	}

@@ -122,3 +122,33 @@ func TestATextSizeOutOfRangeIsClamped(t *testing.T) {
 		}
 	}
 }
+
+// Two Grove processes share one settings file: a save keeps what the
+// other saved since (a setting, a site, a key) unless this one changed it
+// too, and this one's changes win where both did.
+func TestASaveKeepsAnotherGrovesSettings(t *testing.T) {
+	h := openPage(t, "- x\n")
+	path := filepath.Join(t.TempDir(), "settings.json")
+	os.WriteFile(path, []byte(`{"theme":"dark","uiSize":"small","sites":{"a":{"Worker":"w1"}},"keys":{"x":"⌘1"}}`), 0o644)
+	prefs, err := loadSettings(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.a.settingsFile, h.a.prefs, h.a.prefsSeen = path, prefs, seenSettings(path)
+	// The other process: a new site, a key changed, the theme changed.
+	os.WriteFile(path, []byte(`{"theme":"light","uiSize":"small","sites":{"a":{"Worker":"w1"},"b":{"Worker":"w2"}},"keys":{"x":"⌘2"}}`), 0o644)
+	// This one: the size and the theme changed, site a's worker changed.
+	h.a.prefs.UISize, h.a.prefs.Theme = "large", ""
+	h.a.prefs.Sites["a"] = publishSite{Worker: "w3"}
+	h.a.saveSettings()
+	got, err := loadSettings(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.UISize != "large" || got.Theme != "" || got.Sites["a"].Worker != "w3" || got.Sites["b"].Worker != "w2" || got.Keys["x"] != "⌘2" {
+		t.Fatalf("saved %+v", got)
+	}
+	if h.a.prefs.Sites["b"].Worker != "w2" {
+		t.Error("this process does not see the other's site")
+	}
+}

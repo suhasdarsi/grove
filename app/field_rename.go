@@ -59,6 +59,10 @@ func (a *app) askFieldRename(p *pageState, from, to string) {
 		return
 	}
 	if plan.Notes() == 0 && plan.Queries == 0 && len(plan.QueriesNotUpdated) == 0 {
+		if plan.Rollups > 0 { // other tags' definitions: they follow, unasked
+			a.renameFieldInNotes(&fieldRename{p: p, plan: plan})
+			return
+		}
 		a.renameFieldHere(p, plan)
 		return
 	}
@@ -208,6 +212,9 @@ func (a *app) renameFieldHere(p *pageState, plan core.FieldRenamePlan) {
 	if plan.Queries > 0 {
 		a.notice += fmt.Sprintf(" %s still %s %s.", queries(plan.Queries), pick(plan.Queries == 1, "names", "name"), plan.From)
 	}
+	if plan.Rollups > 0 {
+		a.notice += fmt.Sprintf(" %s still %s %s; renaming it in the notes too updates them.", plural(plan.Rollups, "rollup"), pick(plan.Rollups == 1, "reads", "read"), plan.From)
+	}
 	if views {
 		a.notice += " Its saved sort and group follow."
 	}
@@ -255,6 +262,9 @@ func fieldRenameNotice(plan core.FieldRenamePlan, res core.FieldRename, err erro
 		fmt.Fprintf(&sb, "Renamed the field %s to %s in #%s's definition, %s", plan.From, plan.To, plan.Tag, plural(res.Values, "note"))
 		if res.Queries > 0 {
 			fmt.Fprintf(&sb, " and %s", queries(res.Queries))
+		}
+		if plan.Rollups > 0 {
+			fmt.Fprintf(&sb, ", and %s reading it", plural(plan.Rollups, "rollup"))
 		}
 		sb.WriteString(".")
 		if views {

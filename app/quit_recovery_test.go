@@ -431,3 +431,67 @@ func TestUndoNeverOverwritesAPageReadAgainUnseen(t *testing.T) {
 		t.Fatalf("file %q", got)
 	}
 }
+
+// Renaming a page onto a name that has only an empty linked page leaves
+// no stale page behind: Back goes to the renamed page, with its text.
+func TestRenamingOntoAnEmptyLinkedPageLeavesNoStalePage(t *testing.T) {
+	h := open(t, "pages/Bar.md", map[string]string{"pages/Bar.md": "- bar text\n", "pages/x.md": "- [[Foo]]\n"})
+	foo := h.a.g.page("Foo")
+	h.a.navigate(place{p: foo})
+	h.tt.Frame()
+	h.a.navigate(place{p: h.a.g.find("Bar")})
+	h.tt.Frame()
+	if !h.a.renamePage(h.a.shown, "Foo") {
+		t.Fatalf("refused: %q", h.a.notice)
+	}
+	for _, pl := range h.a.back {
+		if pl.p != nil && pl.p != h.a.g.find("Foo") && strings.EqualFold(pl.p.name, "Foo") {
+			t.Fatal("Back holds the stale empty page")
+		}
+	}
+}
+
+// One page file that cannot be read (a broken link, a cloud file not
+// downloaded) never blocks renaming another page.
+func TestAnUnreadableFileDoesNotBlockRenames(t *testing.T) {
+	h := open(t, "pages/p.md", map[string]string{"pages/p.md": "- one\n"})
+	os.Symlink(filepath.Join(h.a.dir, "missing.md"), filepath.Join(h.a.dir, "pages", "dead.md"))
+	if !h.a.renamePage(h.a.shown, "q") {
+		t.Fatalf("refused: %q", h.a.notice)
+	}
+}
+
+// A page whose name is too long for a file never blocks work on the
+// others, and renaming it shorter saves it.
+func TestAPageNameTooLongForAFileBlocksNothing(t *testing.T) {
+	h := open(t, "pages/p.md", map[string]string{"pages/p.md": "- one\n", "pages/o.md": "- other\n"})
+	long := strings.Repeat("é", 300)
+	lp := h.a.g.page(long)
+	h.a.navigate(place{p: lp})
+	h.tt.Frame()
+	h.a.cur = lp
+	h.a.do(core.Op{Op: "set_content", At: []int{0}, Content: "kept text"})
+	h.a.save(lp)
+	if lp.openErr == nil {
+		t.Skip("this disk takes names that long")
+	}
+	if !h.a.renamePage(h.a.g.find("o"), "o2") {
+		t.Fatalf("another page's rename refused: %q", h.a.notice)
+	}
+	if !h.a.renamePage(lp, "short") {
+		t.Fatalf("renaming it shorter refused: %q", h.a.notice)
+	}
+	h.a.save(h.a.g.find("short"))
+	h.a.g.find("short").st.flush()
+	if got, _ := os.ReadFile(filepath.Join(h.a.dir, "pages", "short.md")); !strings.Contains(string(got), "kept text") {
+		t.Fatalf("saved %q", got)
+	}
+}
+
+// Two files read as one page's name say so; neither is hidden in silence.
+func TestTwoFilesForOnePageNameAreNamed(t *testing.T) {
+	h := open(t, "pages/x.md", map[string]string{"pages/x.md": "- x\n", "pages/A B.md": "- one\n", "pages/A%20B.md": "- two\n"})
+	if !strings.Contains(h.a.carryNotice, "A B.md") || !strings.Contains(h.a.carryNotice, "A%20B.md") {
+		t.Fatalf("notice %q", h.a.carryNotice)
+	}
+}

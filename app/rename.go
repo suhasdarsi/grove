@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/egoist/mygo/ui"
 
@@ -26,7 +27,8 @@ func (a *app) renamePage(p *pageState, name string) bool {
 	if name == old || name == "" {
 		return false
 	}
-	if q := a.g.find(name); q != nil && q != p && q.exists {
+	stale := a.g.find(name) // a page by that name with no file: linked to, or opened from a link
+	if q := stale; q != nil && q != p && (q.exists || q.dirty || len(q.doc.Blocks) > 1 || len(q.doc.Blocks) == 1 && q.doc.Blocks[0].Content != "") {
 		a.notice = fmt.Sprintf("A page named %q exists already: %q keeps its name.", q.name, old)
 		return false
 	}
@@ -59,6 +61,27 @@ func (a *app) renamePage(p *pageState, name string) bool {
 	delete(a.g.byName, strings.ToLower(old))
 	p.name, p.rel = name, core.PageFileFor(name, a.g.dateFmt)
 	a.g.byName[strings.ToLower(name)] = p
+	if stale != nil && stale != p { // Back, Forward and the sidebar go to the renamed page, never the empty one it replaced
+		a.dropStore(stale)
+		for _, ps := range []*[]place{&a.back, &a.fwd} {
+			for i := range *ps {
+				if (*ps)[i].p == stale {
+					(*ps)[i].p = p
+				}
+				if (*ps)[i].fp == stale {
+					(*ps)[i].fp = p
+				}
+			}
+		}
+		for i := range a.pane {
+			if a.pane[i].p == stale {
+				a.pane[i].p, a.pane[i].path = p, nil
+			}
+			if sh := a.pane[i].s; sh != nil && sh.shown == stale {
+				sh.shown, sh.zoom = p, nil
+			}
+		}
+	}
 	pages := 0
 	for _, q := range a.g.byName {
 		if !q.exists {
@@ -239,6 +262,12 @@ func (a *app) flushEditing() error {
 		if err != nil {
 			a.failedPage = q
 			a.markDirty(q)
+			if errors.Is(err, syscall.ENAMETOOLONG) {
+				// No file can have that name, ever: it never blocks work on
+				// the other files (renaming it shorter included), and quitting
+				// keeps its text in a recovery folder.
+				continue
+			}
 			failed = append(failed, fmt.Sprintf("%q", q.name))
 			if first == nil {
 				first = err

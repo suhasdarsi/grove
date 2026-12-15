@@ -155,10 +155,16 @@ func LoadGraph(dir string) (*Graph, error) {
 	cfg, _ := ReadConfig(dir) // one Grove can't read: config.edn's, as the app reads it
 	g := &Graph{Dir: dir, ByLower: map[string]*Page{}, Format: cfg.Format()}
 	for _, j := range jobs {
+		var top []*Block
 		if j.err != nil {
-			return nil, fmt.Errorf("%s/%s: %w", j.sub, j.name, j.err)
+			// One file that cannot be read (a broken link, no permission, a
+			// cloud file not downloaded) is not the graph's failure: its page
+			// is there, with a file and nothing read, so no other file takes
+			// its name, and said.
+			Warn(fmt.Sprintf("%s/%s could not be read: %v", j.sub, j.name, j.err))
+		} else {
+			top = j.doc.Blocks
 		}
-		top := j.doc.Blocks
 
 		p := &Page{File: j.sub + "/" + j.name, HasFile: true, Top: top}
 		if j.journal {
@@ -399,7 +405,11 @@ func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old
 		}
 		raw, err := os.ReadFile(filepath.Join(g.Dir, other.File))
 		if err != nil {
-			return err
+			if other == p {
+				return err
+			}
+			Warn(fmt.Sprintf("%s could not be read, so its links to %q were left as they are: %v", other.File, oldName, err))
+			continue
 		}
 		rewritten := rewriteText(string(raw), oldName, newName)
 		isRenamed := other == p

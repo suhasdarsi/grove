@@ -12,14 +12,44 @@ func rewriteText(text, oldName, newName string) string {
 		if i < len(code) && code[i] {
 			continue
 		}
+		if l, ok := rewriteRelationTag(line, oldName, newName); ok {
+			lines[i] = l
+			continue
+		}
 		lines[i] = rewriteLine(line, oldName, newName)
 	}
 	return strings.Join(lines, "\n")
 }
 
+// rewriteRelationTag renames a relation's tag, a definition's
+// "relation-tag: Name" line: the name there is plain, not a link.
+func rewriteRelationTag(line, oldName, newName string) (string, bool) {
+	body := strings.TrimLeft(line, " \t")
+	body = strings.TrimPrefix(body, "- ")
+	k, v, ok := strings.Cut(body, ":")
+	if !ok || !strings.EqualFold(strings.TrimSpace(k), "relation-tag") {
+		return line, false
+	}
+	v = strings.TrimPrefix(v, ":")
+	name := strings.TrimSpace(strings.TrimSuffix(v, "\r"))
+	if !strings.EqualFold(name, oldName) {
+		return line, false
+	}
+	at := strings.LastIndex(line, name)
+	return line[:at] + newName + line[at+len(name):], true
+}
+
 func rewriteLine(line, oldName, newName string) string {
 	oldLower := strings.ToLower(oldName)
-	newHasSpace := strings.Contains(newName, " ")
+	// A name a bare #tag cannot hold whole (a space, a dot, a comma, an
+	// apostrophe…) is written #[[…]]: "#Node.js" would read as #Node.
+	bare := newName != ""
+	for _, c := range newName {
+		if !isTagChar(c) {
+			bare = false
+			break
+		}
+	}
 	r := []rune(line)
 	n := len(r)
 	var out strings.Builder
@@ -61,10 +91,10 @@ func rewriteLine(line, oldName, newName string) string {
 			}
 			name := string(r[i+1 : j])
 			if strings.ToLower(name) == oldLower {
-				if newHasSpace {
-					out.WriteString("#[[" + newName + "]]")
-				} else {
+				if bare {
 					out.WriteString("#" + newName)
+				} else {
+					out.WriteString("#[[" + newName + "]]")
 				}
 			} else {
 				out.WriteString(string(r[i:j]))

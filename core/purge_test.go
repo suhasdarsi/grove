@@ -473,6 +473,8 @@ func TestRestoreKeepsTrashWhenTheRestoredFileIsEdited(t *testing.T) {
 	}
 }
 
+// A file that cannot be read still holds its name: nothing is restored
+// under it, and no duplicate appears beside it.
 func TestRestoreAsRefusesWhenTheGraphCannotBeRead(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("file permissions do not hold for root")
@@ -485,8 +487,12 @@ func TestRestoreAsRefusesWhenTheGraphCannotBeRead(t *testing.T) {
 	if err := os.Chmod(filepath.Join(dir, "pages", "Unreadable.md"), 0); err != nil {
 		t.Fatal(err)
 	}
-	to, err := Restore(dir, "pages_X.md", "A B")
-	if to != "" || err == nil || !strings.Contains(err.Error(), "pages/Unreadable.md") || errors.Is(err, ErrRestoreNameTaken) {
+	to, err := Restore(dir, "pages_X.md", "unreadable")
+	if to != "" || !errors.Is(err, ErrRestoreNameTaken) {
+		t.Fatalf("restore returned %q, %v", to, err)
+	}
+	to, err = Restore(dir, "pages_X.md", "A B")
+	if to != "" || !errors.Is(err, ErrRestoreNameTaken) {
 		t.Fatalf("restore returned %q, %v", to, err)
 	}
 	if _, err := os.Lstat(filepath.Join(dir, "pages", "A B.md")); !errors.Is(err, os.ErrNotExist) {

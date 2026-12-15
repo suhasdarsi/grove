@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -325,15 +327,43 @@ func copyGraph(src, dst string) error {
 	}
 	for _, sub := range []string{"pages", "journals"} {
 		if err := dest.Mkdir(sub, 0755); err != nil {
+			undoCopy(dest, nil)
 			return err
 		}
 	}
-	for _, path := range files {
+	for i, path := range files {
 		if err := copyGraphFile(root, dest, path); err != nil {
+			undoCopy(dest, files[:i+1])
 			return fmt.Errorf("%s: %w", path, err)
 		}
 	}
 	return dest.Remove(copyMarker)
+}
+
+// undoCopy takes a failed copy back out of its destination, which was
+// empty: the files it wrote (the last perhaps in part), then the folders
+// they made, emptied. The marker goes last, and only once every file is
+// gone: a copy it could not take back stays marked, never read as a
+// whole library. A file put there meanwhile by someone else stays, and
+// so do its folders.
+func undoCopy(dest *os.Root, files []string) {
+	dirs := map[string]bool{"pages": true, "journals": true}
+	for _, path := range files {
+		if err := dest.Remove(path); err != nil && !os.IsNotExist(err) {
+			return
+		}
+		for d := filepath.Dir(path); d != "."; d = filepath.Dir(d) {
+			dirs[d] = true
+		}
+	}
+	sorted := slices.Collect(maps.Keys(dirs))
+	slices.SortFunc(sorted, func(a, b string) int {
+		return strings.Count(b, string(filepath.Separator)) - strings.Count(a, string(filepath.Separator))
+	})
+	for _, d := range sorted { // deepest first; a folder with something else in it stays
+		_ = dest.Remove(d)
+	}
+	_ = dest.Remove(copyMarker)
 }
 
 func copyGraphFile(src, dst *os.Root, path string) error {

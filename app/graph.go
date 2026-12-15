@@ -114,6 +114,7 @@ func (p *pageState) date() string {
 // so typing never waits on it.
 type graph struct {
 	templates map[*pageState]bool // source pages for reverse relations
+	clashes   [][2]string         // two files read as one page's name at load: the first is hidden
 	dir       string
 	byName    map[string]*pageState
 	linked    map[string]map[*pageState]int    // lower name -> pages referring to it, with counts
@@ -278,6 +279,9 @@ func loadGraph(dir string) *graph {
 	g := &graph{dir: dir, dateFmt: format, byName: map[string]*pageState{}, linked: map[string]map[*pageState]int{}, blocks: map[string]*pageState{}, supertags: map[string]map[*pageState]string{}, tagBlocks: map[string]int{}}
 	g.addNamesAll(pages)
 	for _, p := range pages {
+		if q := g.byName[strings.ToLower(p.name)]; q != nil {
+			g.clashes = append(g.clashes, [2]string{q.rel, p.rel})
+		}
 		g.byName[strings.ToLower(p.name)] = p
 		g.addLegacy(p)
 		g.addOwn(p, nil)

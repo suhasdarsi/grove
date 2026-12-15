@@ -229,3 +229,31 @@ func TestSharedRefreshWithOfflineSettingsAndNotes(t *testing.T) {
 		t.Fatal("settings did not recover")
 	}
 }
+
+// A copy that fails part way takes itself back out: the destination is
+// empty again, so the same folder can be chosen once the cause is fixed.
+func TestAFailedCopyLeavesTheFolderEmpty(t *testing.T) {
+	h := openPage(t, "- keep\n")
+	os.MkdirAll(filepath.Join(h.a.dir, "assets", "deep"), 0o755)
+	os.WriteFile(filepath.Join(h.a.dir, "assets", "deep", "a.png"), []byte("png"), 0o644)
+	locked := filepath.Join(h.a.dir, "pages", "zz Locked.md")
+	if err := os.WriteFile(locked, []byte("- secret\n"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(locked, 0o644) })
+	dst := t.TempDir()
+	if err := copyGraph(h.a.dir, dst); err == nil {
+		t.Fatal("copied an unreadable file")
+	}
+	if entries, _ := os.ReadDir(dst); len(entries) != 0 {
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("left %v", names)
+	}
+	os.Chmod(locked, 0o644)
+	if err := copyGraph(h.a.dir, dst); err != nil {
+		t.Fatalf("the same folder again: %v", err)
+	}
+}

@@ -24,7 +24,8 @@ type TagDeletion struct {
 	Pages      int          `json:"pages"`
 	Blocks     int          `json:"blocks"`
 	Fields     int          `json:"fields"`
-	FieldsKept int          `json:"fields_kept"` // field lines left, being more than a line (see untagDoc)
+	FieldsKept int          `json:"fields_kept"`         // field lines left, being more than a line (see untagDoc)
+	Relations  int          `json:"relations,omitempty"` // other tags' relations to it, now to any page
 	Definition bool         `json:"definition"`
 	Recycled   string       `json:"recycled,omitempty"`
 	Written    []DeleteFile `json:"written"`
@@ -39,6 +40,7 @@ type DeleteFile struct {
 	Blocks     int    `json:"blocks,omitempty"`
 	Fields     int    `json:"fields,omitempty"`
 	FieldsKept int    `json:"fields_kept,omitempty"`
+	Relations  int    `json:"relations,omitempty"`
 	Definition bool   `json:"definition,omitempty"`
 	Recycle    bool   `json:"recycle,omitempty"`
 	Error      string `json:"error,omitempty"`
@@ -112,6 +114,7 @@ func planTagDeletion(dir, tag string, fields bool) (TagDeletion, error) {
 		res.Blocks += f.Blocks
 		res.Fields += f.Fields
 		res.FieldsKept += f.FieldsKept
+		res.Relations += f.Relations
 		res.Definition = res.Definition || f.Definition
 	}
 	for _, p := range g.Pages {
@@ -129,7 +132,10 @@ func planTagDeletion(dir, tag string, fields bool) (TagDeletion, error) {
 		if chk.Err != nil {
 			return res, fmt.Errorf("%s: %w", p.File, chk.Err)
 		}
-		if f.Pages+f.Blocks > 0 {
+		if err := unrelate(doc, TemplateBlock(doc), tag, &f); err != nil {
+			return res, fmt.Errorf("%s: %w", p.File, err)
+		}
+		if f.Pages+f.Blocks+f.Relations > 0 {
 			f.out = Serialize(doc)
 			add(f)
 		}
@@ -162,6 +168,28 @@ func planTagDeletion(dir, tag string, fields bool) (TagDeletion, error) {
 		}
 	}
 	return res, nil
+}
+
+// unrelate turns the relations of a definition (template) to the tag
+// being deleted into relations to any page: a relation to a tag that is
+// gone would take no link at all.
+func unrelate(doc *Document, template *Block, tag string, f *DeleteFile) error {
+	if template == nil {
+		return nil
+	}
+	for _, row := range template.Children {
+		typ, _ := readFieldType(row)
+		if typ != TypeRelation || !strings.EqualFold(readLinkSpec(row).Target, tag) {
+			continue
+		}
+		for _, key := range []string{"relation-tag", "relation-reverse"} {
+			if err := setLine(doc, row, key, ""); err != nil {
+				return err
+			}
+		}
+		f.Relations++
+	}
+	return nil
 }
 
 // canWrite checks what a deletion needs, writing nothing: that each
@@ -228,6 +256,7 @@ func ApplyTagDeletion(dir string, plan TagDeletion, now time.Time) (TagDeletion,
 		res.Blocks += f.Blocks
 		res.Fields += f.Fields
 		res.FieldsKept += f.FieldsKept
+		res.Relations += f.Relations
 		res.Definition = res.Definition || f.Definition
 	}
 	if skipped {

@@ -247,3 +247,25 @@ func TestFieldRenameSaysWhatItLeavesAndRefusesQueryBreakingNames(t *testing.T) {
 		t.Fatalf("notice %q", h.a.notice)
 	}
 }
+
+// A field no note has a line of, read by another tag's rollup: the
+// rename is not asked about, and the rollup reads the new name.
+func TestRenamingAFieldARollupReadsCarriesTheRollup(t *testing.T) {
+	company := "- Supertag fields\n  supertag-template:: true\n\t- People:\n\t\t- type: relation\n\t\t- relation-tag: Person\n" +
+		"\t- Active:\n\t\t- type: rollup\n\t\t- rollup-via: People\n\t\t- rollup-property: Done\n\t\t- rollup-calculate: Checked\n"
+	h := open(t, "pages/Person.md", map[string]string{
+		"pages/Person.md":  "- Supertag fields\n  supertag-template:: true\n\t- Done:\n\t\t- type: checkbox\n",
+		"pages/Company.md": company,
+	})
+	h.a.askFieldRename(h.a.g.find("Person"), "Done", "Finished")
+	if h.a.fieldRename != nil {
+		t.Fatal("asked, with no note to rename")
+	}
+	data, _ := os.ReadFile(filepath.Join(h.a.dir, "pages", "Company.md"))
+	if want := strings.Replace(company, "rollup-property: Done", "rollup-property: Finished", 1); string(data) != want {
+		t.Errorf("Company.md:\n%q\nwant\n%q", data, want)
+	}
+	if !strings.Contains(h.a.notice, "1 rollup reading it") {
+		t.Errorf("notice: %q", h.a.notice)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -113,14 +114,101 @@ func (a *app) saveSettings() {
 			return
 		}
 	}
+	a.mergeSettings()
 	data, _ := json.MarshalIndent(a.prefs, "", "  ")
+	data = append(data, '\n')
 	err := os.MkdirAll(filepath.Dir(a.settingsFile), 0o755)
 	if err == nil {
-		err = core.WriteFileAtomic(a.settingsFile, append(data, '\n'))
+		err = core.WriteFileAtomic(a.settingsFile, data)
 	}
 	if err != nil {
 		a.notice = "Could not save the settings: " + err.Error()
+		return
 	}
+	a.prefsSeen = data
+}
+
+// seenSettings is the settings file's bytes, "{}" when there is none
+// (nothing seen is no setting), nil when it cannot be read.
+func seenSettings(path string) []byte {
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return []byte("{}")
+	}
+	if err != nil {
+		return nil
+	}
+	return data
+}
+
+// mergeSettings keeps what another Grove (a second window's process,
+// another copy) saved since this one last read or wrote the file: each
+// setting this process did not change since takes the file's value, one
+// it changed keeps its own. Sites, keys and tag views merge entry by
+// entry. Without a known earlier version, or a file it cannot read, this
+// process's settings are written as they are.
+func (a *app) mergeSettings() {
+	if a.prefsSeen == nil {
+		return
+	}
+	disk, err := os.ReadFile(a.settingsFile)
+	if os.IsNotExist(err) {
+		disk = []byte("{}")
+	} else if err != nil || string(disk) == string(a.prefsSeen) {
+		return
+	}
+	var base, theirs, mine map[string]any
+	data, _ := json.Marshal(a.prefs)
+	if json.Unmarshal(a.prefsSeen, &base) != nil || json.Unmarshal(disk, &theirs) != nil || json.Unmarshal(data, &mine) != nil {
+		return
+	}
+	merged := merge3(base, mine, theirs, true)
+	out, err := json.Marshal(merged)
+	if err != nil {
+		return
+	}
+	var s settings
+	if json.Unmarshal(out, &s) != nil {
+		return
+	}
+	s.LightPalette, s.DarkPalette = savedPaletteID(s.LightPalette), savedPaletteID(s.DarkPalette)
+	a.prefs = s
+}
+
+// merge3 merges mine and theirs, both changed from base: a key mine left
+// as base had it takes theirs (gone if theirs has none), else mine's.
+// With nested, objects under "sites", "keys" and "tagViews" merge a level
+// deeper, entry by entry.
+func merge3(base, mine, theirs map[string]any, nested bool) map[string]any {
+	out := map[string]any{}
+	keys := map[string]bool{}
+	for _, m := range []map[string]any{base, mine, theirs} {
+		for k := range m {
+			keys[k] = true
+		}
+	}
+	for k := range keys {
+		b, bok := base[k]
+		m, mok := mine[k]
+		t, tok := theirs[k]
+		if nested && (k == "sites" || k == "keys" || k == "tagViews") {
+			bm, _ := b.(map[string]any)
+			mm, _ := m.(map[string]any)
+			tm, _ := t.(map[string]any)
+			if v := merge3(bm, mm, tm, false); len(v) > 0 {
+				out[k] = v
+			}
+			continue
+		}
+		v, ok := m, mok
+		if mok == bok && reflect.DeepEqual(m, b) {
+			v, ok = t, tok
+		}
+		if ok {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // dark reports whether to draw dark: GROVE_THEME's override, else the
@@ -517,7 +605,7 @@ func (s *shell) loaded(c *ui.Context) {
 	}
 	a.scanAsync, a.settingsFile, a.pickFolder, a.prefs, a.post, a.upd = old.scanAsync, old.settingsFile, old.pickFolder, old.prefs, old.post, old.upd
 	a.reveal, a.menuChanged, a.menuSync = old.reveal, old.menuChanged, old.menuSync
-	a.prefsBad, a.forceTheme = old.prefsBad, old.forceTheme // an unreadable settings file is kept aside at the next save, as before the switch
+	a.prefsBad, a.prefsSeen, a.forceTheme = old.prefsBad, old.prefsSeen, old.forceTheme // an unreadable settings file is kept aside at the next save, as before the switch
 	a.startDailyFeature()
 	releaseGrant(old.drive.token)
 	if d.confirm != nil {
