@@ -4,6 +4,44 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.29.0] - 2026-12-15
+
+### Added
+
+- **Cancel download** in Settings › Updates stops an update download
+  that stalls; the update stays on offer.
+
+### Changed
+
+- Saving no longer loses a change another program writes to the same
+  note at the same moment: on Mac (and Linux) disks Grove swaps its
+  new version in and puts theirs back if it changed, instead of only
+  checking just before writing.
+- Renaming a page moves its old file into `grove/.recycle/renamed`
+  instead of deleting it, so an editor still writing to it loses
+  nothing. Copies there are removed after 7 days; Trash does not list
+  them.
+- While an update is on offer, Grove keeps checking twice a day, so a
+  newer release replaces it; the offer stays on show during a check and
+  after a check that fails.
+
+### Fixed
+
+- A save that keeps failing (a read-only file, a full or unplugged
+  disk) no longer keeps Grove open for good: closing again within
+  10 seconds keeps the unsaved pages in a recovery folder, named at the
+  next launch. Logging out or restarting the Mac does the same.
+- Quitting while an update installs asks you to wait; quitting again
+  goes anyway.
+- Text typed in the moment a page's file is changed or removed on disk
+  is kept.
+- A double click on **Delete page** no longer deletes the page; the
+  second, separate click does.
+- A page with a very long name can be saved and renamed.
+- Editing a value on a block that was deleted meanwhile, or picking a
+  block that was deleted since the list opened, now says so.
+- If Grove cannot restart into an installed update, it says so.
+
 ## [0.28.0] - 2026-12-13
 
 ### Changed
