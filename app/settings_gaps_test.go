@@ -269,8 +269,9 @@ func TestARepairByAnotherGroveIsKept(t *testing.T) {
 	}
 }
 
-// A repair whose write fails keeps what it started from: another Grove's
-// repair before the retry is merged with, not written over.
+// A repair that fails (here: the unreadable file can't be kept aside)
+// keeps what it started from: another Grove's repair before the retry is
+// merged with, not written over.
 func TestAFailedRepairMergesALaterRepair(t *testing.T) {
 	h := openPage(t, "- x\n")
 	dir := t.TempDir()
@@ -281,7 +282,8 @@ func TestAFailedRepairMergesALaterRepair(t *testing.T) {
 	h.a.settingsFile, h.a.prefs, h.a.prefsSeen, h.a.prefsBad = path, prefs, seen, true
 	h.a.folderSeen = h.a.folder()
 	h.a.prefs.Theme = "dark"
-	os.Chmod(dir, 0o500) // nothing can be moved aside or written here
+	os.WriteFile(path+".lock", nil, 0o600) // the lock can be had; the save fails at keeping the bad file aside
+	os.Chmod(dir, 0o500)
 	h.a.saveSettings()
 	os.Chmod(dir, 0o755)
 	if h.a.prefsSaveErr == "" {

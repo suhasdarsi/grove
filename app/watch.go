@@ -123,12 +123,6 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 			if p != nil && (p.exists || p.dirty) && !newerDay { // another file for that name: the first one stays, but for a newer day of a partial title format
 				continue
 			}
-			if newerDay {
-				// The page is another file from now on: undo steps made on
-				// the older day's would be written into the newer one's.
-				a.undo = slices.DeleteFunc(a.undo, func(s snapshot) bool { return s.p == p })
-				a.redo = slices.DeleteFunc(a.redo, func(s snapshot) bool { return s.p == p })
-			}
 			a.added(f, st)
 			continue
 		}
@@ -229,6 +223,13 @@ func (a *app) added(f pageFile, st stamp) {
 	if p == nil {
 		p = &pageState{name: f.name, rel: f.rel}
 		a.g.byName[strings.ToLower(f.name)] = p
+	}
+	if p.rel != f.rel {
+		// The page is another file from now on (a day of one title, newer
+		// or older): undo steps made on the other file's text would be
+		// written into this one.
+		a.undo = slices.DeleteFunc(a.undo, func(s snapshot) bool { return s.p == p })
+		a.redo = slices.DeleteFunc(a.redo, func(s snapshot) bool { return s.p == p })
 	}
 	defer a.g.addLegacy(p)
 	p.name, p.rel, p.exists, p.stamp = f.name, f.rel, true, st

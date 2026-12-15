@@ -631,3 +631,32 @@ func TestANewerDayOfOneTitleThatAppearsIsShown(t *testing.T) {
 		t.Fatalf("shown %v", p)
 	}
 }
+
+// The newest day of one title goes away and the page falls back to an
+// older day's file: Undo never writes the newer day's text into it.
+func TestUndoNeverCrossesToAnOlderDayOfOneTitle(t *testing.T) {
+	h := open(t, "pages/x.md", map[string]string{
+		"pages/x.md":             "- x\n",
+		"grove/config.json":      `{"journalTitleFormat":"MMMM yyyy"}`,
+		"journals/2026_12_01.md": "- first\n",
+		"journals/2026_12_14.md": "- latest\n",
+	})
+	p := h.a.g.find("December 2026")
+	h.a.cur = p
+	h.a.do(core.Op{Op: "set_content", At: []int{0}, Content: "latest, edited"})
+	h.a.save(p)
+	p.st.flush()
+	os.Remove(filepath.Join(h.a.dir, "journals", "2026_12_14.md"))
+	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
+	if p.rel != "journals/2026_12_01.md" {
+		t.Skipf("no fallback to the older day: %s", p.rel)
+	}
+	h.a.undoStep()
+	if err := h.a.flushEditing(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(h.a.dir, "journals", "2026_12_01.md")); string(got) != "- first\n" {
+		t.Fatalf("the older day was written: %q", got)
+	}
+}

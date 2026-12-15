@@ -276,7 +276,7 @@ func TestUndoingACopyLeavesAFileItDidNotWrite(t *testing.T) {
 	os.Remove(filepath.Join(dir, "pages", "b.md")) // iCloud puts its own b.md there
 	os.WriteFile(filepath.Join(dir, "pages", "b.md"), []byte("someone else's"), 0o644)
 	os.WriteFile(filepath.Join(dir, "journals"), []byte("a file, not the folder"), 0o644)
-	undoCopy(root, dir, []madeFile{{"pages/a.md", a}, {"pages/b.md", b}})
+	undoCopy(root, []madeFile{{"pages/a.md", a}, {"pages/b.md", b}})
 	if _, err := os.Stat(filepath.Join(dir, "journals")); err != nil {
 		t.Error("removed a file by a folder's name")
 	}
@@ -302,5 +302,33 @@ func TestCheckSharedNamesEveryEvictedFile(t *testing.T) {
 	err := checkShared(dir)
 	if err == nil || !strings.Contains(err.Error(), "download 4 files") || !strings.Contains(err.Error(), "pages/a.md, pages/b.md, pages/c.md and pages/d.md") {
 		t.Fatalf("err %v", err)
+	}
+}
+
+// Taking a copy back never writes over a file by the name it moves to,
+// and never removes a folder outside the destination through a link.
+func TestUndoingACopyStaysInItsFolder(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	os.WriteFile(filepath.Join(dir, copyMarker), nil, 0o600)
+	os.MkdirAll(filepath.Join(dir, "pages"), 0o755)
+	os.WriteFile(filepath.Join(dir, "pages", "a.md"), []byte("copied"), 0o644)
+	a, _ := root.Lstat("pages/a.md")
+	os.WriteFile(filepath.Join(dir, "pages", "a.md.grove-undo-0"), []byte("someone's"), 0o644)
+	os.Mkdir(filepath.Join(outside, "deep"), 0o755)
+	os.Symlink(outside, filepath.Join(dir, "assets"))
+	undoCopy(root, []madeFile{{"pages/a.md", a}, {"assets/deep/x.png", a}})
+	if got, _ := os.ReadFile(filepath.Join(dir, "pages", "a.md.grove-undo-0")); string(got) != "someone's" {
+		t.Errorf("a file by an aside name was written over: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "deep")); err != nil {
+		t.Error("removed a folder outside the destination")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pages", "a.md")); !os.IsNotExist(err) {
+		t.Error("the copied file stayed")
 	}
 }
