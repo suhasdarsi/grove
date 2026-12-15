@@ -307,6 +307,23 @@ type shell struct {
 	a        *app
 	ready    func()
 	copyDone chan error
+	// loading is a chosen folder read off the UI thread (a large or
+	// iCloud folder takes a while): the window keeps drawing meanwhile.
+	loading *graphLoad
+}
+
+// graphLoad is a folder being loaded for a switch, with what the switch
+// needs once it is: its access grant stays held until then.
+type graphLoad struct {
+	dir   string
+	made  bool
+	grant *folderGrant
+	done  chan loadedGraph
+}
+
+type loadedGraph struct {
+	a   *app
+	err error
 }
 
 func (s *shell) view(c *ui.Context) {
@@ -338,16 +355,21 @@ func (s *shell) view(c *ui.Context) {
 			old.view(c)
 		}
 	}
+	if s.loading != nil && old.switchTo == "" {
+		s.loaded(c)
+		return
+	}
 	dir := old.switchTo
 	if dir == "" {
 		return
 	}
 	old.switchTo = ""
+	s.dropLoad() // a newer choice, opened or refused: an earlier one never opens later
 	grant := d.opening
 	d.opening = nil
 	if grant != nil {
 		defer func() {
-			if s.a == old && s.copyDone == nil {
+			if s.a == old && s.copyDone == nil && (s.loading == nil || s.loading.grant != grant) {
 				releaseGrant(grant.Token)
 			}
 		}()
@@ -382,9 +404,76 @@ func (s *shell) view(c *ui.Context) {
 		old.notice = "Could not open " + dir + ": " + err.Error()
 		return
 	}
-	a, err := newApp(dir)
-	if err != nil {
-		old.notice = "Could not open " + dir + ": " + err.Error()
+	ld := &graphLoad{dir: dir, made: made, grant: grant, done: make(chan loadedGraph, 1)}
+	s.loading = ld
+	old.notice = "Opening " + dir + "…"
+	go func() {
+		a, err := newApp(dir)
+		ld.done <- loadedGraph{a, err}
+	}()
+	c.After(50 * time.Millisecond)
+}
+
+// dropLoad lets go of a folder still loading: its app is closed once
+// loaded, and its access grant released.
+func (s *shell) dropLoad() {
+	ld := s.loading
+	if ld == nil {
+		return
+	}
+	s.loading = nil
+	if s.a.notice == "Opening "+ld.dir+"…" {
+		s.a.notice = ""
+	}
+	if ld.grant != nil {
+		releaseGrant(ld.grant.Token) // at once: a load that hangs (iCloud) holds no access
+	}
+	go func() {
+		if got := <-ld.done; got.a != nil {
+			_ = got.a.closeAll()
+		}
+	}()
+}
+
+// loaded finishes a switch once its folder is read: the old folder's
+// edits are saved first, as before the load; a save failing meanwhile
+// drops the switch and says so.
+func (s *shell) loaded(c *ui.Context) {
+	ld := s.loading
+	var got loadedGraph
+	select {
+	case got = <-ld.done:
+	default:
+		c.After(50 * time.Millisecond)
+		return
+	}
+	s.loading = nil
+	old, dir, made, grant := s.a, ld.dir, ld.made, ld.grant
+	d := &old.drive
+	if old.notice == "Opening "+dir+"…" {
+		old.notice = ""
+	}
+	fail := func(msg string) {
+		if got.a != nil {
+			_ = got.a.closeAll()
+		}
+		if grant != nil {
+			releaseGrant(grant.Token)
+		}
+		old.notice = msg
+		c.Invalidate()
+	}
+	if got.err != nil {
+		fail("Could not open " + dir + ": " + got.err.Error())
+		return
+	}
+	a := got.a
+	if old.publish.pending != nil {
+		fail("Wait for publishing to finish before switching libraries.")
+		return
+	}
+	if err := old.flushNow(); err != nil {
+		fail("Did not switch folders: " + err.Error())
 		return
 	}
 	if made {
@@ -392,6 +481,9 @@ func (s *shell) view(c *ui.Context) {
 	}
 	if err := old.closeAll(); err != nil { // the old graph's edits come first
 		_ = a.closeAll()
+		if grant != nil {
+			releaseGrant(grant.Token)
+		}
 		old.notice = "Did not open " + dir + ": " + err.Error()
 		return
 	}

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"grove/core"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // A save that keeps failing does not keep Grove open for good: closing
@@ -209,5 +211,52 @@ func TestADateFormatClashingWithAPageIsRefused(t *testing.T) {
 	h.a.setDateFormat("yyyy-MM-dd")
 	if h.a.g.dateFmt != before || !strings.Contains(h.a.notice, "Rename it first") {
 		t.Fatalf("format %q, notice %q", h.a.g.dateFmt, h.a.notice)
+	}
+}
+
+// Switching folders loads the new one off the UI thread: the window
+// keeps drawing and says it is opening.
+func TestSwitchingFoldersLoadsWithoutBlocking(t *testing.T) {
+	h := openPage(t, "- first\n")
+	other := t.TempDir()
+	os.MkdirAll(filepath.Join(other, "pages"), 0o755)
+	os.WriteFile(filepath.Join(other, "pages", "elsewhere.md"), []byte("- second\n"), 0o644)
+	h.a.settingsFile = filepath.Join(t.TempDir(), "settings.json")
+	s := &shell{a: h.a}
+	tt := ui.NewTester(s.view, 1000, 700)
+	t.Cleanup(func() { s.a.closeAll() })
+	tt.Frame()
+	h.a.switchTo = other
+	tt.Frame()
+	if s.a != h.a || !strings.HasPrefix(h.a.notice, "Opening ") {
+		t.Fatalf("switched in the frame: notice %q", h.a.notice)
+	}
+	for i := 0; i < 40 && s.a == h.a; i++ {
+		tt.Advance(60 * time.Millisecond)
+	}
+	if s.a == h.a || s.a.dir != other {
+		t.Fatal("never switched")
+	}
+}
+
+// A newer choice stops a folder still loading: only the folder last
+// asked for may open.
+func TestANewerChoiceStopsAFolderStillLoading(t *testing.T) {
+	h := openPage(t, "- first\n")
+	h.a.settingsFile = filepath.Join(t.TempDir(), "settings.json")
+	s := &shell{a: h.a}
+	tt := ui.NewTester(s.view, 1000, 700)
+	t.Cleanup(func() { s.a.closeAll() })
+	tt.Frame()
+	slow := &graphLoad{dir: "A", done: make(chan loadedGraph, 1)}
+	s.loading = slow
+	h.a.publish.pending = make(chan publishResult) // the newer choice is refused: publishing
+	h.a.switchTo = t.TempDir()
+	tt.Frame()
+	h.a.publish.pending = nil
+	slow.done <- loadedGraph{a: &app{g: &graph{byName: map[string]*pageState{}}}}
+	tt.Advance(time.Second)
+	if s.a != h.a || s.loading != nil {
+		t.Fatal("the earlier folder opened after a newer choice")
 	}
 }
