@@ -240,9 +240,10 @@ type app struct {
 	version int
 
 	// The journal: today's page alone; daysKey says what it was made from.
-	days    []*pageState
-	daysKey string
-	clock   func() time.Time
+	days     []*pageState
+	daysKey  string
+	daysDate string // the "2006-01-02" day the journal was made for: titles may not tell days apart
+	clock    func() time.Time
 
 	ids     map[*core.Block]int // a stable key per block for the list
 	pruneAt int                 // the size of ids at which pruneBlockMaps next looks
@@ -479,17 +480,45 @@ func newApp(dir string) (*app, error) {
 // not. Other days open as their own pages, by the arrows beside the title,
 // the calendar, or g p and g n.
 func (a *app) journalDays() {
-	today := a.g.dayName(a.clock().Format("2006-01-02"))
-	key := today + "|" + strconv.Itoa(a.g.filesGen)
+	date := a.clock().Format("2006-01-02")
+	today := a.g.dayName(date)
+	key := date + "|" + strconv.Itoa(a.g.filesGen)
 	if key == a.daysKey && a.days != nil {
 		return
 	}
-	if a.editing != nil && a.cur != nil && slices.Contains(a.days, a.cur) && !strings.EqualFold(a.cur.name, today) {
+	if a.editing != nil && a.cur != nil && slices.Contains(a.days, a.cur) && a.daysDate != "" && a.daysDate != date {
 		return // past midnight mid-edit: the open day stays until the edit ends, so no keystroke goes to a block no longer shown
 	}
-	a.daysKey = key
-	a.days = []*pageState{a.g.page(today)}
+	a.daysKey, a.daysDate = key, date
+	p := a.g.page(today)
+	a.toTodaysFile(p, date)
+	a.days = []*pageState{p}
 	a.version++
+}
+
+// toTodaysFile points today's journal at today's own file. A title
+// format without the day ("MMMM yyyy") names every day of a month alike,
+// and the title then holds the newest earlier day's file: today is
+// written to its own file instead, the earlier day left as it is on
+// disk. Never while that page has edits unsaved or open.
+func (a *app) toTodaysFile(p *pageState, date string) {
+	want, err := core.JournalFile(date)
+	if err != nil || !p.journal() || p.rel >= want || p.unsaved() || p.dirty ||
+		a.editing != nil && p.doc != nil && p.doc.PathOf(a.editing) != nil {
+		return
+	}
+	a.undo = slices.DeleteFunc(a.undo, func(s snapshot) bool { return s.p == p })
+	a.redo = slices.DeleteFunc(a.redo, func(s snapshot) bool { return s.p == p })
+	delete(a.knowledge.pending, p)
+	if a.chat.attached == p {
+		a.chat.attached = nil
+	}
+	a.dropStore(p)
+	doc := core.ParseBytes(nil)
+	_ = core.ApplyOps(doc, []core.Op{{Op: "paste", Content: "- "}})
+	p.rel, p.exists, p.gone, p.stamp = want, false, false, stamp{}
+	a.setDoc(p, doc)
+	a.g.filesGen++
 }
 
 // rolloverWaits: the journal stays on its day (both what is drawn and
@@ -501,7 +530,7 @@ func (a *app) rolloverWaits() bool {
 
 // dayChanged: the journal shows another day than today.
 func (a *app) dayChanged() bool {
-	return len(a.days) > 0 && !strings.EqualFold(a.days[0].name, a.g.dayName(a.clock().Format("2006-01-02")))
+	return len(a.days) > 0 && a.daysDate != a.clock().Format("2006-01-02")
 }
 
 // purgeIfPrivate drops what the organizer took from p once p is marked
