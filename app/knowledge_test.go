@@ -580,3 +580,35 @@ func TestALinkedPageAwayKeepsItsFactsThroughAScan(t *testing.T) {
 		t.Fatal("a scan dropped the facts of a page whose disk is away")
 	}
 }
+
+// Automatic organizing waits while the page is being written in, and an
+// edit saved during a run stops it at once (it would be thrown away).
+func TestOrganizingWaitsForAPause(t *testing.T) {
+	h := knowledgeHarness(t)
+	a, k := h.a, &h.a.knowledge
+	k.automatic(true)
+	p := a.shown
+	a.markDirty(p)
+	a.save(p)
+	a.flatten()
+	a.edit(p.doc.Blocks[0], 0)
+	h.tt.Frame()
+	h.tt.Advance(16 * time.Second)
+	h.tt.Frame()
+	if k.result != nil || k.running != nil {
+		t.Fatal("organized while the page was being written in")
+	}
+	if _, queued := k.pending[p]; !queued {
+		t.Fatal("dropped from the queue")
+	}
+	a.stopEditing()
+	a.organize(p)
+	if k.running != p {
+		t.Fatal("did not start")
+	}
+	a.markDirty(p)
+	a.save(p)
+	if k.running != nil || k.result != nil {
+		t.Fatal("a run on text since changed went on")
+	}
+}

@@ -352,6 +352,12 @@ func (k *organizer) reconcile(next extraction, old extraction, people []string) 
 		}
 	}
 }
+
+// organizePause is how long a page rests, unedited, before it is
+// organized on its own: a run on text still being written would be
+// thrown away (and paid for).
+const organizePause = 15 * time.Second
+
 func (a *app) organizerTick(c *ui.Context, now time.Time) {
 	k := &a.knowledge
 	if k.result != nil {
@@ -391,6 +397,11 @@ func (a *app) organizerTick(c *ui.Context, now time.Time) {
 			continue
 		}
 		if p.dirty || p.openErr != nil {
+			continue
+		}
+		if a.editing != nil && p.doc.PathOf(a.editing) != nil { // still being written in: wait for a pause
+			k.pending[p] = now.Add(organizePause)
+			c.After(organizePause)
 			continue
 		}
 		a.organize(p)

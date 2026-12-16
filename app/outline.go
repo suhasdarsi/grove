@@ -2396,8 +2396,14 @@ func (a *app) save(p *pageState) {
 	}
 	p.st.save(core.Serialize(p.doc))
 	a.purgeIfPrivate(p)
+	if k := &a.knowledge; k.running == p { // written in while being organized: that run would be thrown away, so it stops now
+		k.stop()
+		if !k.Automatic { // automatic organizing tries again after a pause
+			k.problem = "This page changed during organization. Try again."
+		}
+	}
 	if a.knowledge.Automatic && !onIOS && !privateBlock(p.doc.Pre()) {
-		a.knowledge.pending[p] = a.now.Add(15 * time.Second)
+		a.knowledge.pending[p] = a.now.Add(organizePause)
 	}
 	p.dirty, p.changed = false, false
 	if !p.exists {
