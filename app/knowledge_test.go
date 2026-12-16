@@ -592,7 +592,11 @@ func TestOrganizingWaitsForAPause(t *testing.T) {
 	a.flatten()
 	a.edit(p.doc.Blocks[0], 0)
 	h.tt.Frame()
-	p.editedAt = a.now // just written in
+	h.tt.Type("x") // written in: the page notes when
+	h.tt.Frame()
+	if !p.editedAt.Equal(a.now) {
+		t.Fatalf("edited at %v, now %v", p.editedAt, a.now)
+	}
 	k.pending[p] = a.now
 	h.tt.Frame()
 	if k.running != nil {
@@ -600,10 +604,19 @@ func TestOrganizingWaitsForAPause(t *testing.T) {
 	}
 	h.tt.Advance(16 * time.Second) // the caret stays; the writing has paused
 	h.tt.Frame()
-	if k.running != p && len(k.Sources) == 0 {
+	if k.running != p {
 		t.Fatal("an idle caret kept it from ever organizing")
 	}
 	waitKnowledge(h)
+	// Typed but not yet taken into the page: that is writing too.
+	p.editedAt = a.now.Add(-time.Minute)
+	a.text += "y"
+	k.pending[p] = a.now
+	asked := a.now
+	h.tt.Frame()
+	if due, ok := k.pending[p]; k.running != nil || !ok || !due.After(asked) {
+		t.Fatalf("over text not yet taken in: running %v, due %v", k.running != nil, due)
+	}
 	a.stopEditing()
 
 	k.Sources = map[string]extraction{}

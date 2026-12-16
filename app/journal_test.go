@@ -20,8 +20,10 @@ func openJournal(t *testing.T, files map[string]string) *harness {
 	if files["pages/p.md"] == "" {
 		files["pages/p.md"] = "- a page\n"
 	}
+	was := startClock
+	startClock = func() time.Time { return nov30 } // launch on that day too
+	t.Cleanup(func() { startClock = was })
 	h := open(t, "", files)
-	h.a.clock = func() time.Time { return nov30 }
 	h.a.show(place{journal: true})
 	h.tt.Frame()
 	return h

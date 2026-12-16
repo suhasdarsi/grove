@@ -447,8 +447,12 @@ type app struct {
 	settingsIndex    bool
 }
 
+// startClock is the clock a new app starts on; tests set a fixed day so
+// launch never depends on the real calendar.
+var startClock = localNow
+
 func newApp(dir string) (*app, error) {
-	a := &app{dir: dir, agentExe: groveExe, wantCaret: -1, wantAnchor: -1, propEdit: -1, th: lightTheme, unsaved: map[*pageState]bool{}, clock: localNow, note: newSheet(colLeft)}
+	a := &app{dir: dir, agentExe: groveExe, wantCaret: -1, wantAnchor: -1, propEdit: -1, th: lightTheme, unsaved: map[*pageState]bool{}, clock: startClock, note: newSheet(colLeft)}
 	a.sheet = &a.note
 	// An older graph's logseq/ housekeeping moves to grove/ first; what
 	// can't move stays where it was, and the notice says so once.
