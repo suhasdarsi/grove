@@ -581,34 +581,42 @@ func TestALinkedPageAwayKeepsItsFactsThroughAScan(t *testing.T) {
 	}
 }
 
-// Automatic organizing waits while the page is being written in, and an
-// edit saved during a run stops it at once (it would be thrown away).
+// Automatic organizing waits for a pause in writing (not for the caret
+// to leave), then runs; a save that changes what a run reads stops it,
+// one that doesn't lets it go on; a stopped run that was asked for says so.
 func TestOrganizingWaitsForAPause(t *testing.T) {
 	h := knowledgeHarness(t)
 	a, k := h.a, &h.a.knowledge
 	k.automatic(true)
 	p := a.shown
-	a.markDirty(p)
-	a.save(p)
 	a.flatten()
 	a.edit(p.doc.Blocks[0], 0)
 	h.tt.Frame()
-	h.tt.Advance(16 * time.Second)
+	p.editedAt = a.now // just written in
+	k.pending[p] = a.now
 	h.tt.Frame()
-	if k.result != nil || k.running != nil {
-		t.Fatal("organized while the page was being written in")
+	if k.running != nil {
+		t.Fatal("organized mid-writing")
 	}
-	if _, queued := k.pending[p]; !queued {
-		t.Fatal("dropped from the queue")
+	h.tt.Advance(16 * time.Second) // the caret stays; the writing has paused
+	h.tt.Frame()
+	if k.running != p && len(k.Sources) == 0 {
+		t.Fatal("an idle caret kept it from ever organizing")
 	}
+	waitKnowledge(h)
 	a.stopEditing()
+
+	k.Sources = map[string]extraction{}
 	a.organize(p)
+	k.runManual = true
+	a.save(p) // nothing it reads changed
 	if k.running != p {
-		t.Fatal("did not start")
+		t.Fatal("a save of the same text stopped the run")
 	}
-	a.markDirty(p)
+	a.cur = p
+	a.do(core.Op{Op: "set_content", At: []int{0}, Content: "changed"})
 	a.save(p)
-	if k.running != nil || k.result != nil {
-		t.Fatal("a run on text since changed went on")
+	if k.running != nil || !strings.Contains(k.problem, "changed during organization") {
+		t.Fatalf("running %v, problem %q", k.running != nil, k.problem)
 	}
 }

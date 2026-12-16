@@ -1197,6 +1197,7 @@ func (a *app) touch() {
 func (a *app) markDirty(p *pageState) {
 	a.forgetDefs()
 	p.dirty, p.changed = true, true
+	p.editedAt = a.now
 	a.unsaved[p] = true
 	if a.post != nil {
 		p.saveBy = time.Now().Add(saveDelay)
@@ -2396,9 +2397,10 @@ func (a *app) save(p *pageState) {
 	}
 	p.st.save(core.Serialize(p.doc))
 	a.purgeIfPrivate(p)
-	if k := &a.knowledge; k.running == p { // written in while being organized: that run would be thrown away, so it stops now
+	if k := &a.knowledge; k.running == p && sourceHash(withoutPrivate(p.doc)) != k.runHash { // what it reads changed: that run would be thrown away, so it stops now
+		manual := k.runManual
 		k.stop()
-		if !k.Automatic { // automatic organizing tries again after a pause
+		if manual { // an automatic run tries again after a pause
 			k.problem = "This page changed during organization. Try again."
 		}
 	}

@@ -25,10 +25,11 @@ type pageState struct {
 	name      string
 	rel       string // relative to the graph: pages/x.md, journals/y.md
 	doc       *core.Document
-	st        *store // the file, once the page is shown or edited
-	exists    bool   // its file is on disk
-	gone      bool   // its file was deleted (in Grove or on disk) while Grove was open
-	stamp     stamp  // the file's stamp as read at launch, before st
+	st        *store    // the file, once the page is shown or edited
+	exists    bool      // its file is on disk
+	gone      bool      // its file was deleted (in Grove or on disk) while Grove was open
+	editedAt  time.Time // the last edit made in Grove (markDirty): organizing waits for a pause after it
+	stamp     stamp     // the file's stamp as read at launch, before st
 
 	openErr error // a save failed before a writer could be opened
 	dirty   bool  // changed since the last save

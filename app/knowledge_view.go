@@ -241,6 +241,9 @@ func (a *app) knowledgePanel(c *ui.Context, width float32) {
 					} else if a.button(c, "organize", "Organize now", true).Clicked() {
 						a.finishPageEditors()
 						a.organize(p)
+						if k.running == p {
+							k.runManual = true // asked for: a stop says why
+						}
 						c.Invalidate()
 					}
 					if a.button(c, "auto", pick(k.Automatic, "Pause", "Automate…"), false).Clicked() {

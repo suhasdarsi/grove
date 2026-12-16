@@ -67,6 +67,8 @@ type organizer struct {
 	result                           chan analysisResult
 	running                          *pageState
 	cancel                           context.CancelFunc
+	runHash                          string // the source the running request read
+	runManual                        bool   // it was asked for (Organize now), not automatic
 	stamps                           map[*core.Block]string
 }
 
@@ -298,6 +300,7 @@ func (a *app) organize(p *pageState) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	ch := make(chan analysisResult, 1)
 	k.cancel, k.running, k.result, k.problem = cancel, p, ch, ""
+	k.runHash, k.runManual = sourceHash(data), false
 	rel := p.rel
 	go func() {
 		defer cancel()
@@ -399,10 +402,16 @@ func (a *app) organizerTick(c *ui.Context, now time.Time) {
 		if p.dirty || p.openErr != nil {
 			continue
 		}
-		if a.editing != nil && p.doc.PathOf(a.editing) != nil { // still being written in: wait for a pause
-			k.pending[p] = now.Add(organizePause)
-			c.After(organizePause)
-			continue
+		if a.editing != nil && p.doc.PathOf(a.editing) != nil { // the caret is in it: wait for a pause in the writing, not for the caret to leave
+			last := p.editedAt
+			if a.text != a.editing.Content {
+				last = now // typed, not yet taken in
+			}
+			if due := last.Add(organizePause); now.Before(due) {
+				k.pending[p] = due
+				c.After(due.Sub(now))
+				continue
+			}
 		}
 		a.organize(p)
 		if k.result != nil {
