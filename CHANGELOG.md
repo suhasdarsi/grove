@@ -4,6 +4,39 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.29.2] - 2026-12-16
+
+### Changed
+
+- Grove follows a change of time zone without a restart.
+- Converting page tags says why the window waits before it starts.
+- Menu commands work on blocks chosen in the sidebar.
+
+### Fixed
+
+- Shift+clicking a link inside the sidebar no longer crashes Grove.
+- Cmd+K opens the palette over a full-window chat or organizer.
+- Text typed across midnight is kept; the journal moves to today once
+  nothing is being edited, and never leaves another screen to do so.
+- Attaching a page to Claude never sends its private blocks, and a page
+  marked private is not sent; private pages stay out of the organizer's
+  list of names, and lose their organized facts however they became
+  private, including while Grove was closed.
+- Organized facts follow a renamed page and go with a deleted one; a
+  page linked to a disk that is away keeps them.
+- A sidebar entry, or a property being edited, never moves to another
+  block when its file changes on disk; an edit that can't be kept says
+  so instead of overwriting.
+- A page removed on disk closes its sidebar entries; a deleted page
+  opened again says it was deleted and leaves Recent.
+- Block commands never act on a block hidden behind the palette or
+  Find.
+- Undoing a failed copy of a notes folder stays inside it.
+- A stopped or failed chat turn gives back the question; a timeout says
+  so.
+- Smaller fixes to card quotes and titles, Mermaid previews, palette
+  spacing and organizer undo.
+
 ## [0.29.1] - 2026-12-15
 
 ### Changed
