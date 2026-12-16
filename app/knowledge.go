@@ -366,6 +366,7 @@ func (a *app) organizerTick(c *ui.Context, now time.Time) {
 	if k.result != nil {
 		select {
 		case r := <-k.result:
+			manual := k.runManual
 			k.stop()
 			p := r.page
 			if privateBlock(p.doc.Pre()) { // made private meanwhile: nothing it gave is kept
@@ -377,7 +378,11 @@ func (a *app) organizerTick(c *ui.Context, now time.Time) {
 				return
 			}
 			if a.g.find(p.name) != p || p.rel != r.rel || sourceHash(withoutPrivate(p.doc)) != r.data.Hash {
-				k.problem = "This page changed during organization. Try again."
+				if manual { // asked for: say so; a run of its own just goes again
+					k.problem = "This page changed during organization. Try again."
+				} else if k.Automatic && a.g.find(p.name) == p {
+					k.pending[p] = now.Add(organizePause)
+				}
 				return
 			}
 			k.reconcile(r.data, k.Sources[p.rel], a.knownPeople())

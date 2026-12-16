@@ -620,3 +620,33 @@ func TestOrganizingWaitsForAPause(t *testing.T) {
 		t.Fatalf("running %v, problem %q", k.running != nil, k.problem)
 	}
 }
+
+// A result that comes back for text since changed is dropped; only a run
+// that was asked for says so, a run of its own is queued to go again.
+func TestChangedResultSpeaksOnlyForAskedRuns(t *testing.T) {
+	for _, manual := range []bool{false, true} {
+		h := knowledgeHarness(t)
+		a, k := h.a, &h.a.knowledge
+		k.automatic(true)
+		p := a.shown
+		k.Sources = map[string]extraction{}
+		clear(k.pending)
+		a.organize(p)
+		k.runManual = manual
+		a.cur = p
+		a.do(core.Op{Op: "set_content", At: []int{0}, Content: "changed"}) // not saved yet
+		until := time.Now().Add(8 * time.Second)
+		for k.result != nil && time.Now().Before(until) {
+			time.Sleep(10 * time.Millisecond)
+			h.tt.Frame()
+		}
+		if k.result != nil {
+			t.Fatal("the run never finished")
+		}
+		said := strings.Contains(k.problem, "changed during organization")
+		_, queued := k.pending[p]
+		if said != manual || queued == manual {
+			t.Fatalf("manual %v: problem %q, queued %v", manual, k.problem, queued)
+		}
+	}
+}
