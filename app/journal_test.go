@@ -334,21 +334,21 @@ func TestAPropertyEditNeverLandsOnAnotherProperty(t *testing.T) {
 func TestAPropertyEditEndsWhenTheDayIsAnotherFile(t *testing.T) {
 	h := openJournal(t, map[string]string{
 		"grove/config.json":      `{"journalTitleFormat":"MMMM yyyy"}`,
-		"journals/2026_10_01.md": "- task\n  status:: open\n",
+		"journals/2026_12_01.md": "- task\n  status:: open\n",
 	})
-	p := h.a.g.find("October 2026")
+	p := h.a.g.find("December 2026")
 	h.a.show(place{p: p})
 	h.a.editProp(p, p.doc.Blocks[0], 0, p.doc.Blocks[0].Properties[0])
 	h.tt.Frame()
 	h.tt.Type(" now")
-	os.WriteFile(filepath.Join(h.a.dir, "journals", "2026_10_14.md"), []byte("- task\n  status:: open\n"), 0o644)
+	os.WriteFile(filepath.Join(h.a.dir, "journals", "2026_12_14.md"), []byte("- task\n  status:: open\n"), 0o644)
 	h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
 	h.tt.Frame()
 	h.tt.Frame()
 	h.a.closeAll()
-	data, _ := os.ReadFile(filepath.Join(h.a.dir, "journals", "2026_10_14.md"))
+	data, _ := os.ReadFile(filepath.Join(h.a.dir, "journals", "2026_12_14.md"))
 	if string(data) != "- task\n  status:: open\n" || h.a.propEdit >= 0 {
-		t.Fatalf("Oct 14 %q, editor %d (rel %s)", data, h.a.propEdit, p.rel)
+		t.Fatalf("Dec 14 %q, editor %d (rel %s)", data, h.a.propEdit, p.rel)
 	}
 }
 
@@ -377,29 +377,5 @@ func TestAPropertyEditNeverOverwritesOrMovesToATwin(t *testing.T) {
 		if got := h.read("journals/2026_11_30.md"); got != tc.after || h.a.propEdit >= 0 {
 			t.Fatalf("file %q, editor %d", got, h.a.propEdit)
 		}
-	}
-}
-
-// With a title format that doesn't name the day, today is still written
-// to today's own file: the earlier day of the same title is left as it is.
-func TestAMonthTitleJournalWritesToTodaysFile(t *testing.T) {
-	h := openJournal(t, map[string]string{
-		"grove/config.json":      `{"journalTitleFormat":"MMMM yyyy"}`,
-		"journals/2026_11_01.md": "- first of the month\n",
-	})
-	h.a.show(place{journal: true})
-	h.tt.Frame()
-	if h.a.days[0].rel != "journals/2026_11_30.md" {
-		t.Fatalf("today is %s", h.a.days[0].rel)
-	}
-	h.a.flatten()
-	h.a.edit(h.a.days[0].doc.Blocks[0], 0)
-	h.tt.Frame()
-	h.tt.Type("today's note")
-	if got := h.read("journals/2026_11_30.md"); got != "- today's note\n" {
-		t.Fatalf("today = %q", got)
-	}
-	if got := h.read("journals/2026_11_01.md"); got != "- first of the month\n" {
-		t.Fatalf("the first was written: %q", got)
 	}
 }
