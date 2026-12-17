@@ -4,6 +4,21 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.29.3] - 2026-12-17
+
+### Changed
+
+- Automatic organizing waits for a 15-second pause in your writing, not
+  for the caret to leave the page.
+
+### Fixed
+
+- A save during an organizer run stops it only when the text the run
+  reads has changed.
+- "This page changed during organization" appears only for a run you
+  started with Organize now; an automatic run whose page changed tries
+  again after the pause.
+
 ## [0.29.2] - 2026-12-16
 
 ### Changed
