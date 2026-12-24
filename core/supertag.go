@@ -82,7 +82,8 @@ type Field struct {
 	Type      string       `json:"type,omitempty"`
 	Options   []string     `json:"options,omitempty"`
 	Colors    OptionColors `json:"optionColors,omitempty"`
-	Legacy    bool         `json:"-"` // of legacyFields, not of a definition: read, never added
+	From      string       `json:"from,omitempty"` // a reference's type
+	Legacy    bool         `json:"-"`              // of legacyFields, not of a definition: read, never added
 }
 
 // ReadField reads a "Name: value" line. Whether it is a field depends on
@@ -224,7 +225,7 @@ func TemplateFields(tag string, page *Document) []Field {
 		for _, row := range t.Children {
 			first, _, _ := strings.Cut(row.Content, "\n")
 			if f, ok := ReadField(first); ok { // a name that would not read back is no field
-				f.Type, f.Options = readFieldType(row)
+				f.Type, f.Options, f.From = readFieldType(row)
 				f.Colors, _ = readOptionColors(row)
 				f.automatic = automaticColors(f.Options)
 				add(f)

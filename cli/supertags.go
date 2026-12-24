@@ -66,6 +66,7 @@ func cmdTagged(args []string) error {
 	}
 	cfg, _ := core.ReadConfig(args[0])
 	defs := g.TagFields(tag)
+	blocks := g.BlockByID()
 	out := []core.Tagged{}
 	for _, t := range g.Tagged(tag) {
 		keep := true
@@ -80,7 +81,11 @@ func cmdTagged(args []string) error {
 			if d, ok := fieldDef(defs, f.field); ok {
 				def = d
 			}
-			keep = keep && def.MatchValue(value, f.value, cfg.Format())
+			if def.TypeOf() == core.TypeRef {
+				keep = keep && def.MatchRef(value, f.value, cfg.Format(), blocks)
+			} else {
+				keep = keep && def.MatchValue(value, f.value, cfg.Format())
+			}
 		}
 		if keep {
 			out = append(out, t)
@@ -373,6 +378,13 @@ func cmdSet(args []string) error {
 				return chk.Err
 			}
 			if ok {
+				// A reference given as the name of a page of its type is
+				// written as a link to it; anything else, as given.
+				if def.TypeOf() == core.TypeRef {
+					if name, typed := g.TypedPage(value, def.From); typed {
+						value = "[[" + name + "]]"
+					}
+				}
 				v, fits := def.Fit(value, cfg.Format())
 				if !fits {
 					return def.Refusal(value, cfg.Format())

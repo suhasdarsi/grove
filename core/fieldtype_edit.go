@@ -85,6 +85,18 @@ func SetFieldType(doc *Document, template *Block, field, typ string) error {
 	return setLine(doc, row, "type", pick(typ == TypeText, "", typ))
 }
 
+// SetFieldFrom writes the type a reference field takes: "from: Person".
+func SetFieldFrom(doc *Document, template *Block, field, from string) error {
+	row := definitionRow(template, field)
+	if row == nil {
+		return fmt.Errorf("the definition has no field %q", field)
+	}
+	if from = typeWord(from); strings.ContainsAny(from, "[]#\r\n") {
+		return fmt.Errorf("not a type's name: %q", from)
+	}
+	return setLine(doc, row, "from", from)
+}
+
 // CheckOption is whether s can be one of a choice's options: one line,
 // no comma (they separate options), no | (it separates a live query's
 // parts), not empty.
@@ -105,7 +117,7 @@ func SetFieldOptions(doc *Document, template *Block, field string, options []str
 	if row == nil {
 		return fmt.Errorf("the definition has no field %q", field)
 	}
-	_, had := readFieldType(row) // the options as they are: written already, not checked again
+	_, had, _ := readFieldType(row) // the options as they are: written already, not checked again
 	var clean []string
 	for _, o := range options {
 		if !slices.Contains(had, strings.TrimSpace(o)) {

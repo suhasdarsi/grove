@@ -97,6 +97,21 @@ A supertag is a tag with fields. Classify with supertags, never with
   (`https://example.com` or `example.com/page`) and `email`. A type line
   may also say `string`, `select` or `single select`; Grove writes the
   words above.
+- `reference` takes what has one type, named on a second line:
+
+      	- Author:
+      		- type: reference
+      		- from: Person
+
+  Its values are links: `[[Page name]]` or `((block-id))` of something
+  tagged `#Person`. `grove set` given the plain name of a page with that
+  tag writes `[[Page name]]`; any other value is written as given. The
+  limit only guides: nothing is refused or changed, and a value of another
+  type or plain text stays. `grove tagged` filters match the linked page's
+  name, or the linked block's text without its tags. To make a new one, `write`
+  the page or add the block, `tag` it, then `set` the field. Renaming the
+  type updates `from:`; with no `#Person` definition the field is text.
+  (An older `type: relation` with `relation-tag: Person` reads the same.)
   `grove set` refuses a value that does not fit, saying what the field
   takes, and writes a choice or multi-select as its options are spelled.
   A value already in a note that does not fit stays as it is: report it,
