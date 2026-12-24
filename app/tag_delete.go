@@ -165,7 +165,7 @@ func (a *app) deleteTag(tag string, plan core.TagDeletion) {
 		}
 	}
 	if a.supertagDetail && a.shown != nil && strings.EqualFold(a.g.supertagName(a.shown.name), tag) {
-		a.navigate(place{supertags: true})
+		a.navigate(place{pages: pagesAll})
 	}
 	a.notice = tagDeleteNotice(tag, res, err)
 	a.version++

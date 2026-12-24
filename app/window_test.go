@@ -50,7 +50,7 @@ func TestTheSidebarHasJournalsFavoritesNotesAndTags(t *testing.T) {
 func TestEmptySectionsAreLeftOut(t *testing.T) {
 	h := open(t, "", map[string]string{"pages/a.md": "- in a\n"})
 	h.tt.Frame()
-	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Notes|All pages|Untagged|Tags" { // Tags: the directory, tags or none
+	if got := strings.Join(sideLabels(h), "|"); got != "Journals|Notes|All pages|Untagged|Tags" { // Tags: the heading, tags or none
 		t.Fatalf("sidebar %q", got)
 	}
 }

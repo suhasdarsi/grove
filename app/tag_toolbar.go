@@ -75,7 +75,7 @@ func (a *app) commitTagNote(e *supertagEdit) {
 	}
 	if name == "" {
 		e.titleError = "Enter a title"
-	} else if err := a.createTypedLinkPage(name, e.p); err != nil {
+	} else if err := a.createTypedPage(name, e.p); err != nil {
 		e.titleError = err.Error()
 	} else {
 		a.navigate(place{p: a.g.find(name)})

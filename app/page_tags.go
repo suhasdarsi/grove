@@ -218,6 +218,10 @@ func (a *app) pageTypePicker(c *ui.Context, p *pageState) {
 				return
 			}
 		}
+		m.Separator()
+		if m.Item("New type…").Chosen() {
+			a.startSupertagEdit(c, supertagCell{p: p, addTag: true, newType: true, in: a.sheet}, "")
+		}
 	})
 }
 
@@ -226,9 +230,13 @@ func (a *app) pageTypePicker(c *ui.Context, p *pageState) {
 func (a *app) pageTagAdd(c *ui.Context, p *pageState, first bool) {
 	th := a.th
 	cell := supertagCell{p: p, addTag: true, in: a.sheet}
-	if edit := a.supertagEdit; edit != nil && edit.supertagCell == cell {
-		ui.Row(c.Key("tag name")).Width(180).Children(func() { a.supertagInput(c, edit, "Tag name") })
-		return
+	if edit := a.supertagEdit; edit != nil {
+		cell.newType = edit.newType // the input takes a tag's name or a new type's
+		if edit.supertagCell == cell {
+			ui.Row(c.Key("tag name")).Width(180).Children(func() { a.supertagInput(c, edit, pick(edit.newType, "Type name", "Tag name")) })
+			return
+		}
+		cell.newType = false
 	}
 	add := ui.Row(c.Key("add page tag")).AlignItems(ui.Center).Padding(2, 6).Radius(5).Cursor(ui.CursorPointer).
 		Role(ui.RoleButton).Focusable().Label("Add tag to page")

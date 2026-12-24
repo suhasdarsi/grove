@@ -25,6 +25,7 @@ type supertagCell struct {
 	in      *sheet // the sheet it is drawn in: one cell per sheet (nil for the results table's add-field)
 	def     bool   // a default in tag p's definition
 	addTag  bool   // the input for a new tag on page p
+	newType bool   // with addTag: the name is a type's, made if there is none
 	opt     int    // an option of choice field in tag p's definition: k+1 the kth, -1 a new one
 	name    bool   // the field's name in tag p's definition
 }
@@ -585,6 +586,10 @@ func (a *app) writeCell(cell supertagCell, before, value string) {
 		return
 	}
 	defer a.use(&a.note)()
+	if cell.newType {
+		a.addNewType(cell.p, value)
+		return
+	}
 	if cell.addTag {
 		a.addPageTag(cell.p, value)
 		return

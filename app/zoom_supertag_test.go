@@ -198,7 +198,7 @@ func TestZoomedOrganizationStartsWritingBelowItsFields(t *testing.T) {
 	}
 }
 
-func TestConfiguredHashtagsStayLiteralInTheOutline(t *testing.T) {
+func TestConfiguredHashtagsTagTheBlockInTheOutline(t *testing.T) {
 	for _, typed := range []string{"#Organization", "#[[Organization]]"} {
 		t.Run(typed, func(t *testing.T) {
 			const journal = "- Auvik\n"
@@ -207,12 +207,16 @@ func TestConfiguredHashtagsStayLiteralInTheOutline(t *testing.T) {
 			h.editAt("Auvik", runeLen("Auvik"))
 			h.tt.Type(" " + typed + " #planning")
 			h.tt.Frame()
+			h.key(0, ui.KeyEscape) // the suggestions
 			h.key(0, ui.KeyEscape)
-			h.wantFileOf(auvikJournal, "- Auvik \\"+typed+" #planning\n")
-			if len(h.a.g.taggedBlocks("Organization")) != 1 || len(h.a.g.taggedBlocks("planning")) != 1 {
-				t.Fatal("a configured hashtag assigned a type, or ordinary tags stopped working")
+			h.tt.Frame()
+			h.flushAll()
+			if got := h.fileOf(auvikJournal); !strings.HasPrefix(got, "- Auvik "+typed+" #planning\n") || !strings.Contains(got, "- Category:") {
+				t.Fatalf("the tag was not added with its fields: %q", got)
 			}
-			h.notShown("Category", "Website")
+			if len(h.a.g.taggedBlocks("Organization")) != 2 || len(h.a.g.taggedBlocks("planning")) != 1 { // Feedzai and this block
+				t.Fatal("the typed tags are not on the block")
+			}
 		})
 	}
 }

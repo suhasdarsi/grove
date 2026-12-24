@@ -137,8 +137,8 @@ func (a *app) view(c *ui.Context) {
 		note := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Background(th.surface). // never wider than the window
 												Bind(&a.outline).Focusable().FocusRing(false)
 		if a.editing == nil {
-			done := a.use(a.selIn)                                                                     // the chosen blocks' sheet
-			if !a.supertagDirectory && a.pageList == 0 && (a.selHead == nil || c.Focused(a.outline)) { // not keys meant for Find or another field inside the outline
+			done := a.use(a.selIn)                                             // the chosen blocks' sheet
+			if a.pageList == 0 && (a.selHead == nil || c.Focused(a.outline)) { // not keys meant for Find or another field inside the outline
 				a.selectionKeys(c, note)
 			} else if note.Shortcut(ui.Cmd, ui.KeyZ) { // no outline shown: undo and redo still work
 				a.undoStep()
@@ -170,10 +170,6 @@ func (a *app) view(c *ui.Context) {
 				tsCaption.on(ui.Text(c, a.drive.issue)).TextColor(th.canceledText).Padding(6, 16)
 			}
 			a.saveBanner(c)
-			if a.supertagDirectory {
-				a.supertagsView(c)
-				return
-			}
 			if a.pageList == pagesTrash {
 				a.trashView(c)
 				return
@@ -1006,13 +1002,6 @@ func (a *app) propCommit() {
 			a.cur = p
 			line := "" // an empty value removes the property
 			if v := strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(a.propText)); v != "" {
-				existing := map[string]bool{}
-				if i < len(b.Properties) {
-					supertagNames(b.Properties[i][1], func(name string) {
-						existing[strings.ToLower(name)] = true
-					})
-				}
-				v, _ = a.escapeTypeHashtags(v, existing)
 				line = a.propKey + ":: " + v
 			}
 			a.do(core.Op{Op: "set_property", At: at, Offset: i, Content: line})

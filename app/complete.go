@@ -15,15 +15,12 @@ import (
 // completion is the list under the caret while a [[link]], a #supertag or a
 // ((block reference)) is typed (DESIGN.md section 5, Autocomplete).
 type completion struct {
-	kind    tokKind // tokLink, tokTag or tokBlockRef
-	start   int     // where the typed name starts, in runes
-	query   string
-	items   []acItem
-	chosen  int
-	reveal  bool
-	target  string       // the new page being classified
-	list    ui.ListState // the type choices can scroll
-	newType *linkTypeForm
+	kind   tokKind // tokLink, tokTag or tokBlockRef
+	start  int     // where the typed name starts, in runes
+	query  string
+	items  []acItem
+	chosen int
+	reveal bool
 }
 
 type acItem struct {
@@ -34,16 +31,13 @@ type acItem struct {
 }
 
 const (
-	acWidth    = 280
-	acRowH     = 32
-	acPages    = 8  // pages listed at most
-	acBlocks   = 10 // blocks listed at most
-	acPadding  = 4
-	acHeadH    = 28 // a group's label in the / menu
-	acTypeRows = 6
+	acWidth   = 280
+	acRowH    = 32
+	acPages   = 8  // pages listed at most
+	acBlocks  = 10 // blocks listed at most
+	acPadding = 4
+	acHeadH   = 28 // a group's label in the / menu
 )
-
-const tokLinkType tokKind = 101
 
 // inCode reports whether caret is in code: in a ``` fence or after an odd
 // number of ` on its line. ls is where that line starts.
@@ -103,10 +97,6 @@ func completionAt(text string, caret int) (kind tokKind, start int, ok bool) {
 // updateCompletion opens, updates or closes the list for the text and
 // caret as they are now.
 func (a *app) updateCompletion() {
-	if ac := a.ac; ac != nil && ac.kind == tokLinkType && a.editing != nil &&
-		a.text == a.acShut && a.anchor == a.caret && a.caret == ac.start {
-		return
-	}
 	if a.editing == nil || a.anchor != a.caret || a.text == a.acShut {
 		a.ac = nil
 		return
@@ -167,11 +157,7 @@ func (a *app) referenceChoices(query string, supertags bool) []acItem {
 		hits = append(hits, hit{name, rank})
 	}
 	if supertags {
-		a.g.eachSupertag(func(lower, name string) {
-			if !a.pickerType(name) {
-				add(lower, name)
-			}
-		})
+		a.g.eachSupertag(add)
 	} else {
 		for lower, p := range a.g.byName {
 			if p.exists || len(a.g.linked[lower]) != 0 {
@@ -195,7 +181,7 @@ func (a *app) referenceChoices(query string, supertags bool) []acItem {
 		}
 		out = append(out, acItem{name: h.name})
 	}
-	if q != "" && !exact && (!supertags || !a.pickerType(query)) {
+	if q != "" && !exact {
 		out = append(out, acItem{name: strings.TrimSpace(query), create: true})
 	}
 	return out
@@ -295,11 +281,9 @@ func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
 	case k.Key == ui.KeyDown && k.Mods == 0 && n > 0:
 		ac.chosen = (ac.chosen + 1) % n
 		ac.reveal = true
-		ac.revealType()
 	case k.Key == ui.KeyUp && k.Mods == 0 && n > 0:
 		ac.chosen = (ac.chosen + n - 1) % n
 		ac.reveal = true
-		ac.revealType()
 	case (k.Key == ui.KeyEnter || k.Key == ui.KeyTab) && k.Mods == 0 && n > 0:
 		s := a.selectCompletion(text, caret, ac.items[ac.chosen])
 		if s != text {
@@ -316,27 +300,10 @@ func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
 // selectCompletion runs the same choice from the keyboard and mouse.
 func (a *app) selectCompletion(text string, caret int, it acItem) string {
 	ac := a.ac
-	if ac.kind == tokLinkType {
-		if it.create {
-			ac.newType = &linkTypeForm{}
-			ac.newType.ref.Focus()
-			return text
-		}
-		a.ac = nil
-		if it.p != nil {
-			if err := a.createTypedLinkPage(ac.target, it.p); err != nil {
-				a.notice = "Could not set the link's type: " + err.Error()
-			}
-		}
-		return text
-	}
 	s, at, reopen := a.completed(text, caret, it)
 	a.putText(s, at)
-	switch ac.kind {
-	case tokTag:
+	if ac.kind == tokTag {
 		a.applySupertag(it.name)
-	case tokLink:
-		a.offerLinkType(it.name, s, at)
 	}
 	if reopen {
 		a.acShut = ""
@@ -393,7 +360,7 @@ func (a *app) autoPair(c *ui.Context) {
 	if caret > len(r) || string(r[:caret-1])+string(r[caret:]) != prev {
 		return // not one character typed at the caret
 	}
-	if r[caret-1] == ']' && a.closeTypedLink(c, prev, text, caret) {
+	if r[caret-1] == ']' && a.closeTypedLink(c, prev, caret) {
 		return
 	}
 	pair := map[string]string{"[[": "]]", "((": "))"}[string(r[caret-2:caret])]
@@ -432,15 +399,6 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 	ww -= right
 	wh -= bottom
 	h := float32(len(a.ac.items)*acRowH+2*acPadding) + float32(len(a.ac.heads()))*acHeadH
-	if a.ac.kind == tokLinkType {
-		h = float32((min(acTypeRows, a.ac.typeCount())+2)*acRowH + 2*acPadding + acHeadH)
-		if form := a.ac.newType; form != nil {
-			h = float32(2*acRowH + 2*acPadding + acHeadH)
-			if form.err != "" {
-				h += 52
-			}
-		}
-	}
 	above, below := box.Y+cr.Y-12-top, wh-8-y
 	switch {
 	case h <= below: // directly under the caret
@@ -467,10 +425,6 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 		panel := typed(ui.Column(c.Key("completion"))).Absolute().Left(x).Top(y).Width(acWidth).MaxHeight(max(h, 2*acRowH)).Padding(acPadding).
 			Background(th.raised).Radius(12).Shadow(0, 6, 20, 0, th.shadow).Label("Suggestions").Transition(popMotion)
 		panel.Children(func() {
-			if ac.kind == tokLinkType {
-				a.linkTypeChoices(c, ac)
-				return
-			}
 			ui.Scroll(c.Key("choices")).Shrink(1).Children(func() {
 				ui.Column(c).Padding(0, 8, 0, 0).Children(func() { a.completionRows(c, ac) })
 			})

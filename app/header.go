@@ -47,14 +47,10 @@ func (a *app) headerRow(c *ui.Context) {
 			}
 			sep := func(key string) { tsUI.on(ui.Text(c.Key(key), "›")).TextColor(th.text3) }
 			switch {
-			case a.supertagDirectory:
-				crumb("supertags", "Tags", true)
 			case a.pageList != 0:
 				crumb("pages", pageListTitle(a.pageList), true)
 			case a.supertagDetail:
-				if crumb("supertags", "Tags", false).Clicked() {
-					a.navigate(place{supertags: true})
-				}
+				tsUI.on(ui.Text(c.Key("supertags"), "Tags")).SingleLine().Shrink(1).TextColor(th.text2)
 				sep("sep")
 				name := a.g.supertagName(a.shown.name)
 				ui.Row(c.Key("tag crumb")).Gap(5).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {

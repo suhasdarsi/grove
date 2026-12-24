@@ -195,34 +195,31 @@ type app struct {
 	editIn, selIn, titleIn, propIn *sheet // where the edited block, the chosen ones, the title and the property being edited are
 
 	// Where Cmd+[ and Cmd+] go, and a page to open next frame.
-	back, fwd         []place
-	goTo              *place
-	zoomNext          func() // a bullet click changes the sheet before the next list build
-	supertagDirectory bool
-	pageList          uint8           // pagesAll, pagesUntagged or pagesTrash: a list in the note's place; 0 none
-	trash             []core.Recycled // grove/.recycle, newest first (loadTrash)
-	trashSel          int             // the Trash screen's chosen row
-	trashAsk          *trashAsk       // a question the Trash screen is asking
-	trashListState    ui.ListState
-	supertagDetail    bool
-	supertagQuery     string
-	supertagList      ui.ListState
-	pageListState     ui.ListState
-	tagFilter         string // the tag view's filter, for tagFilterFor
-	tagFilterFor      string
-	tagFilterOn       bool
-	tagFilterRef      ui.Ref
-	filtered          []taggedBlock
-	filteredAt        filterKey
-	pageRows          [3][]*pageState // pageListPages, by list, kept until pageRowsKey changes
-	pageRowsKey       [3][2]int
-	taggedOf          map[string][]taggedBlock // tagged, by lower name, kept until taggedAt changes
-	taggedAt          [2]int
-	captionWs         map[measureKey]float32  // textW's widths
-	diagrams          map[mermaidKey]*diagram // successful and failed previews
-	supertagNodes     ui.ListState
-	supertagScroll    ui.ScrollState
-	supertagEdit      *supertagEdit
+	back, fwd      []place
+	goTo           *place
+	zoomNext       func()          // a bullet click changes the sheet before the next list build
+	pageList       uint8           // pagesAll, pagesUntagged or pagesTrash: a list in the note's place; 0 none
+	trash          []core.Recycled // grove/.recycle, newest first (loadTrash)
+	trashSel       int             // the Trash screen's chosen row
+	trashAsk       *trashAsk       // a question the Trash screen is asking
+	trashListState ui.ListState
+	supertagDetail bool
+	pageListState  ui.ListState
+	tagFilter      string // the tag view's filter, for tagFilterFor
+	tagFilterFor   string
+	tagFilterOn    bool
+	tagFilterRef   ui.Ref
+	filtered       []taggedBlock
+	filteredAt     filterKey
+	pageRows       [3][]*pageState // pageListPages, by list, kept until pageRowsKey changes
+	pageRowsKey    [3][2]int
+	taggedOf       map[string][]taggedBlock // tagged, by lower name, kept until taggedAt changes
+	taggedAt       [2]int
+	captionWs      map[measureKey]float32  // textW's widths
+	diagrams       map[mermaidKey]*diagram // successful and failed previews
+	supertagNodes  ui.ListState
+	supertagScroll ui.ScrollState
+	supertagEdit   *supertagEdit
 
 	// Bumped when what the sheets show changes: each rebuilds its rows.
 	version int
@@ -518,7 +515,6 @@ type place struct {
 	section, object string
 	back            int // -1 or 1: not a place but a step back or forward (a.goTo)
 	journal         bool
-	supertags       bool
 	pages           uint8 // pagesAll, pagesUntagged: a list of pages
 	tagDetail       bool
 	p               *pageState
@@ -532,9 +528,6 @@ type place struct {
 
 func (a *app) here() place {
 	defer a.use(&a.note)()
-	if a.supertagDirectory {
-		return place{supertags: true}
-	}
 	if a.pageList != 0 {
 		return place{pages: a.pageList}
 	}
@@ -551,8 +544,8 @@ func (a *app) openPage(p *pageState) error {
 // navigate shows to, remembering where the note was for back.
 func (a *app) navigate(to place) {
 	defer a.use(&a.note)()
-	if to.supertags && a.supertagDirectory || to.pages != 0 && to.pages == a.pageList ||
-		!to.supertags && !a.supertagDirectory && to.pages == a.pageList && to.tagDetail == a.supertagDetail && to.journal == a.journal &&
+	if to.pages != 0 && to.pages == a.pageList ||
+		to.pages == a.pageList && to.tagDetail == a.supertagDetail && to.journal == a.journal &&
 			(to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil {
 		return
 	}
@@ -583,14 +576,13 @@ func (a *app) show(to place) {
 	a.dismissNavigation()
 	defer a.use(&a.note)()
 	a.finishSupertagEdit(true)
-	a.supertagDirectory = to.supertags
 	a.pageList = to.pages
 	a.supertagDetail = to.tagDetail
 	if to.tagDetail {
 		a.supertagNodes.ScrollTo(0, ui.Start)
 		a.supertagScroll.X = 0
 	}
-	if to.supertags || to.pages != 0 {
+	if to.pages != 0 {
 		a.flushEditing()
 		a.stopEditing()
 		a.selAnchor, a.selHead = nil, nil
@@ -1195,7 +1187,7 @@ func (a *app) restoreQuiet(s snapshot) {
 // visible reports whether p's blocks are in the note: the page shown or,
 // in the journal, one of its days.
 func (a *app) visible(p *pageState) bool {
-	if a.sheet == &a.note && (a.pageList != 0 || a.supertagDirectory) {
+	if a.sheet == &a.note && a.pageList != 0 {
 		return false // a list of pages or tags: no outline shown
 	}
 	if p == a.shown {
@@ -2273,9 +2265,6 @@ func (a *app) selectionKeys(c *ui.Context, el ui.Element) {
 // save serializes p and queues it to be written, if it changed, and
 // brings the index up to date with it. A page with no file gets one.
 func (a *app) save(p *pageState) {
-	if a.cur == p && a.editing != nil {
-		a.finishTypeHashtags()
-	}
 	delete(a.unsaved, p)
 	if !p.dirty {
 		return

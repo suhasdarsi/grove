@@ -27,7 +27,6 @@ const (
 	sideAllPages
 	sideUntagged
 	sideTag
-	sideTags // the Tags heading: it opens the Supertags directory
 	sideSettings
 )
 
@@ -56,7 +55,7 @@ func (a *app) sideItems() []sideItem {
 	}
 	items = append(items, sideItem{kind: sideLabel, label: "Notes"},
 		sideItem{kind: sideAllPages, label: "All pages"}, sideItem{kind: sideUntagged, label: "Untagged"})
-	items = append(items, sideItem{kind: sideTags, label: "Tags"}) // always: the directory, even with no tags
+	items = append(items, sideItem{kind: sideLabel, label: "Tags"})
 	for _, name := range a.g.tagNames() {
 		items = append(items, sideItem{kind: sideTag, label: name})
 	}
@@ -84,8 +83,6 @@ func (a *app) sideCurrent(it sideItem) bool {
 	switch it.kind {
 	case sideLabel, sideSettings:
 		return false
-	case sideTags:
-		return a.supertagDirectory
 	case sideJournal:
 		return a.journal && !a.offNote()
 	case sideAllPages:
@@ -102,7 +99,7 @@ func (a *app) sideCurrent(it sideItem) bool {
 // markIndex is the first sidebar row showing what the note shows, or -1:
 // a page both a favorite and a tag is marked only once.
 func (a *app) markIndex(items []sideItem) int {
-	key := markKey{a.sideKey, a.shown, a.journal, a.supertagDirectory, a.supertagDetail, a.pageList}
+	key := markKey{a.sideKey, a.shown, a.journal, a.supertagDetail, a.pageList}
 	if a.markOK && key == a.markKey && len(items) > 0 && &items[0] == &a.side[0] {
 		return a.mark
 	}
@@ -112,10 +109,10 @@ func (a *app) markIndex(items []sideItem) int {
 
 // markKey is what the sidebar's mark depends on: its rows and the place.
 type markKey struct {
-	side              [3]int
-	shown             *pageState
-	journal, dir, tag bool
-	pages             uint8
+	side         [3]int
+	shown        *pageState
+	journal, tag bool
+	pages        uint8
 }
 
 func (a *app) findMark(items []sideItem) int {
@@ -128,10 +125,10 @@ func (a *app) findMark(items []sideItem) int {
 	return -1
 }
 
-// offNote is whether the main pane shows a list (the tags' directory, a
-// tag's table, a list of pages) rather than a note.
+// offNote is whether the main pane shows a list (a tag's table, a list
+// of pages) rather than a note.
 func (a *app) offNote() bool {
-	return a.supertagDirectory || a.supertagDetail || a.pageList != 0
+	return a.supertagDetail || a.pageList != 0
 }
 
 func (a *app) dismissNavigation() {
@@ -197,10 +194,6 @@ func (a *app) sidebar(c *ui.Context) {
 			ui.Column(c).Padding(0, 8, pick(last, float32(14), 0), 8).Children(func() {
 				if it.kind == sideLabel {
 					tsUI.w(500).on(ui.Text(c, it.label)).TextColor(a.th.text2).Padding(18, 12, 4, 12)
-					return
-				}
-				if it.kind == sideTags {
-					a.tagsHeading(c, i == mark)
 					return
 				}
 				a.sideRow(c, it, i == mark)
@@ -331,25 +324,6 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		if err := a.openPage(a.g.page(name)); err != nil {
 			a.notice = err.Error()
 		}
-	}
-}
-
-// tagsHeading is the Tags heading, a quiet button: it opens the
-// Supertags directory (every tag, its fields and counts, and Action Item
-// before it is used).
-func (a *app) tagsHeading(c *ui.Context, current bool) {
-	th := a.th
-	h := a.navigationRow(c.Key("tags heading")).Margin(12, 0, 0, 0).
-		Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label("Supertags").Tooltip("All tags")
-	switch {
-	case current:
-		h.Background(th.sideChosen)
-	case h.Hovered():
-		h.Background(th.hover)
-	}
-	h.Children(func() { tsUI.w(500).on(ui.Text(c, "Tags")).TextColor(th.text2) })
-	if (h.Clicked() || h.Shortcut(0, ui.KeyEnter) || h.Shortcut(0, ui.KeySpace)) && !current {
-		a.navigate(place{supertags: true})
 	}
 }
 
