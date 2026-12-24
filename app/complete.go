@@ -122,6 +122,15 @@ func (a *app) updateCompletion() {
 		return
 	}
 	kind, start, ok := completionAt(a.text, a.caret)
+	var types []string
+	if a.editing != nil && a.fieldAt == a.editing {
+		if _, live := fieldQuery(a.text, a.caret); !live {
+			a.fieldAt = nil // a quote now, or ordinary text
+		} else if !ok {
+			types = a.blockTypes(a.editing)
+			kind, start, ok = tokField, 1, len(types) > 0
+		}
+	}
 	if !ok || field && (kind == tokTag || kind == tokSlash) { // a field takes links and references
 		a.ac = nil
 		return
@@ -136,6 +145,8 @@ func (a *app) updateCompletion() {
 	}
 	a.ac = &completion{reveal: true, kind: kind, start: start, query: query}
 	switch kind {
+	case tokField:
+		a.ac.items = a.findFields(query, types)
 	case tokAt:
 		if tagged == nil {
 			tagged = a.taggedChoices()
@@ -399,7 +410,7 @@ func newUUID() string {
 func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
 	ac := a.ac
 	n := len(ac.items)
-	if n == 0 && ac.kind == tokAt {
+	if n == 0 && (ac.kind == tokAt || ac.kind == tokField) {
 		return false // no list shown: the keys are the text's
 	}
 	switch {
@@ -415,6 +426,9 @@ func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
 			k.SetText(s)
 		}
 	case k.Key == ui.KeyEscape && k.Mods == 0:
+		if ac.kind == tokField {
+			a.fieldAt = nil // the > stays, as text
+		}
 		a.acShut, a.ac = text, nil
 	default:
 		return false
@@ -425,6 +439,9 @@ func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
 // selectCompletion runs the same choice from the keyboard and mouse.
 func (a *app) selectCompletion(text string, caret int, it acItem) string {
 	ac := a.ac
+	if ac.kind == tokField {
+		return a.chooseField(text, it)
+	}
 	s, at, reopen := a.completed(text, caret, it)
 	a.putText(s, at)
 	if ac.kind == tokTag {
@@ -585,6 +602,12 @@ func (a *app) completionRows(c *ui.Context, ac *completion) {
 		row.Children(func() {
 			if ac.kind == tokSlash {
 				slashGlyph(c, th, it.name)
+			} else if ac.kind == tokField {
+				icon := "plus"
+				if !it.create {
+					icon = fieldIcon(a.fieldDefOf(it.tag, it.name))
+				}
+				iconEl(c.Key("glyph"), icon, th.text3)
 			} else if !it.create && ac.kind == tokTag {
 				a.tagIcon(c, it.name, 18, th.text2)
 			} else if ac.kind == tokAt && it.b != nil {
@@ -596,6 +619,8 @@ func (a *app) completionRows(c *ui.Context, ac *completion) {
 			}
 			var label ui.Element
 			switch {
+			case it.create && ac.kind == tokField:
+				label = ui.RichText(c, ui.Span{Text: "New field ", Color: th.text2}, ui.Span{Text: it.name, Color: th.text}, ui.Span{Text: " on #" + it.tag, Color: th.text2})
 			case it.create:
 				prefix := pick(ac.kind == tokTag, "New tag ", "New page ")
 				label = ui.RichText(c, ui.Span{Text: prefix, Color: th.text2}, ui.Span{Text: it.name, Color: th.text})

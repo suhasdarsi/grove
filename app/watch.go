@@ -231,8 +231,7 @@ func (a *app) added(f pageFile, st stamp) {
 		// The page is another file from now on (a day of one title, newer
 		// or older): undo steps made on the other file's text would be
 		// written into this one.
-		a.undo = slices.DeleteFunc(a.undo, func(s snapshot) bool { return s.p == p })
-		a.redo = slices.DeleteFunc(a.redo, func(s snapshot) bool { return s.p == p })
+		a.dropUndo(p)
 		a.switchedFile = p // and no editor carries across (replaceDoc)
 	}
 	defer a.g.addLegacy(p)
@@ -482,13 +481,27 @@ func (a *app) showDisk(p *pageState, data []byte) {
 		// Undo steps made on the version before: undone now, they would
 		// put it back over what was just read, with no backup and nothing
 		// on screen to say so.
-		a.undo = slices.DeleteFunc(a.undo, func(s snapshot) bool { return s.p == p })
-		a.redo = slices.DeleteFunc(a.redo, func(s snapshot) bool { return s.p == p })
+		a.dropUndo(p)
 	}
 	p.exists, p.gone = true, false
 	a.replaceDoc(p, core.ParseBytes(data))
 	if shown {
 		a.notice = p.name + " changed on disk and was reloaded."
+	}
+}
+
+// dropUndo lets go of the undo and redo steps that would write p, and
+// of p's part in a step of another page.
+func (a *app) dropUndo(p *pageState) {
+	of := func(s snapshot) bool { return s.p == p }
+	a.undo = slices.DeleteFunc(a.undo, of)
+	a.redo = slices.DeleteFunc(a.redo, of)
+	for _, steps := range [][]snapshot{a.undo, a.redo} {
+		for i := range steps {
+			if w := steps[i].also; w != nil && w.p == p {
+				steps[i].also = nil
+			}
+		}
 	}
 }
 

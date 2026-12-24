@@ -116,6 +116,7 @@ type snapshot struct {
 	// a menu): undone, it puts the document back and moves nothing of
 	// the view: no navigation, zoom or editor change.
 	quiet bool
+	also  *snapshot // another page the step wrote (a field added to a type): put back with it
 }
 
 // Undo keeps a whole copy of the page per step. The oldest steps are let
@@ -238,6 +239,7 @@ type app struct {
 	outlineFocused bool            // the outline (which takes the keys for chosen blocks) has the keyboard this frame
 	editTags       map[string]bool // tags already present or applied during this editing session
 	grew           *core.Block     // a leaf given its fields while being edited: Enter still goes to a new next block
+	fieldAt        *core.Block     // an empty block > was typed in: it lists its parent's fields
 	selectPrefix   int
 	text           string // the input's bound value
 	lines          ui.TextLines
@@ -1157,6 +1159,10 @@ func (a *app) restore(s snapshot) {
 		a.restoreQuiet(s)
 		return
 	}
+	if s.also != nil {
+		a.restoreQuiet(*s.also)
+		a.markDirty(s.also.p)
+	}
 	if !a.live(s.s) {
 		s.s, s.zoom = &a.note, nil
 	}
@@ -1257,10 +1263,14 @@ func (a *app) oppositeSnapshot(target snapshot) snapshot {
 	if target.quiet {
 		return snapshot{s: target.s, p: target.p, doc: target.p.doc, quiet: true}
 	}
+	s := snapshot{s: target.s, p: target.p, doc: target.p.doc, zoom: target.zoom}
 	if a.cur == target.p {
-		return a.current()
+		s = a.current()
 	}
-	return snapshot{s: target.s, p: target.p, doc: target.p.doc, zoom: target.zoom}
+	if w := target.also; w != nil {
+		s.also = &snapshot{s: w.s, p: w.p, doc: w.p.doc, quiet: true}
+	}
+	return s
 }
 
 func (a *app) undoStep() {
@@ -1291,7 +1301,7 @@ func (a *app) edit(b *core.Block, caret int) {
 	}
 	if a.editing != b {
 		a.finishOutlineSupertags()
-		a.grew = nil
+		a.grew, a.fieldAt = nil, nil
 		a.editTags = make(map[string]bool)
 		supertagNames(b.Content, func(name string) { a.editTags[strings.ToLower(name)] = true })
 		a.typing = false
@@ -1342,6 +1352,9 @@ func (a *app) syncText(text string) {
 	if !a.typing {
 		a.pushUndo()
 		a.typing = true
+	}
+	if b.Content == "" && text == ">" {
+		a.fieldAt = b
 	}
 	parent := a.parentOf(b)
 	was := a.emptyNames(b) + "/" + a.emptyNames(parent)
