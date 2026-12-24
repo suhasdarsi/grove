@@ -42,9 +42,15 @@ func TestNotesFromRemovedFeaturesOpenAndStayAsWritten(t *testing.T) {
 	h := open(t, "pages/Ada.md", files)
 	h.tt.SetSize(1360, 900)
 	h.tt.Frame()
-	for _, f := range h.a.tagDefs("People") {
-		if f.TypeOf() != core.TypeText {
-			t.Fatalf("%s is read as %s, not text", f.Name, f.TypeOf())
+	// A relation that names its type is a reference field; one that names
+	// none, and a rollup, are text.
+	for _, f := range append(h.a.tagDefs("People"), h.a.tagDefs("Organization")...) {
+		want := core.TypeText
+		if f.Name == "Company" {
+			want = core.TypeRef
+		}
+		if f.TypeOf() != want {
+			t.Fatalf("%s is read as %s, not %s", f.Name, f.TypeOf(), want)
 		}
 	}
 	h.shown("Company", "Summary", "Engineer")
@@ -74,8 +80,8 @@ func TestNotesFromRemovedFeaturesOpenAndStayAsWritten(t *testing.T) {
 	unchanged(t, h, files)
 }
 
-// Editing beside them leaves the old definition lines; so do renaming and
-// deleting the tag a relation pointed at.
+// Editing beside them leaves the old definition lines. Renaming the tag a
+// relation pointed at renames it there too, and deleting it leaves them.
 func TestOldRelationLinesSurviveEditsRenameAndDelete(t *testing.T) {
 	files := removedFeatureNotes()
 	h := open(t, "pages/Ada.md", files)
@@ -93,11 +99,12 @@ func TestOldRelationLinesSurviveEditsRenameAndDelete(t *testing.T) {
 		t.Fatal(h.a.notice)
 	}
 	h.flushAll()
-	h.wantFileOf("pages/People.md", files["pages/People.md"]) // relation-tag: Organization is only text
+	renamed := strings.Replace(files["pages/People.md"], "relation-tag: Organization", "relation-tag: Company", 1)
+	h.wantFileOf("pages/People.md", renamed)
 	if _, err := core.DeleteTag(h.a.dir, "Company", false, false, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	h.wantFileOf("pages/People.md", files["pages/People.md"])
+	h.wantFileOf("pages/People.md", renamed)
 }
 
 // A settings file from before loads without error and falls back: removed

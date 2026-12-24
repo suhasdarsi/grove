@@ -23,8 +23,19 @@ func fieldTypeName(t string) string {
 		return "Multi-select"
 	case core.TypeURL:
 		return "URL"
+	case core.TypeRef:
+		return "From type"
 	}
 	return strings.ToUpper(t[:1]) + t[1:]
+}
+
+// fieldLabel is a field's type as its definition says it: a reference
+// with the type it takes.
+func fieldLabel(f core.Field) string {
+	if f.TypeOf() == core.TypeRef {
+		return "From #" + f.From
+	}
+	return fieldTypeName(f.TypeOf())
 }
 
 // openExternal opens a URL or mailto: address in the system's handler;

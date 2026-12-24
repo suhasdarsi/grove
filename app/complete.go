@@ -22,7 +22,8 @@ type completion struct {
 	items  []acItem
 	chosen int
 	reveal bool
-	blocks []acItem // @: the graph's tagged blocks, collected once for this @
+	blocks []acItem // @ and a reference field: what is offered, collected once for the list
+	to     string   // a reference field: the type it takes
 }
 
 // tokAt is a completion of @: pages and tagged blocks.
@@ -117,7 +118,20 @@ func completionAt(text string, caret int) (kind tokKind, start int, ok bool) {
 // caret as they are now.
 func (a *app) updateCompletion() {
 	field := a.fieldCompletes()
-	if a.editing == nil && !field || a.anchor != a.caret || a.text == a.acShut {
+	if a.editing == nil && !field {
+		a.ac = nil
+		return
+	}
+	// A reference field's value has one list, its type's, whatever is typed.
+	if to, query, ok := a.refTyping(); to != "" && (field || a.fieldAt != a.editing) {
+		if !ok || a.text == a.acShut {
+			a.ac = nil
+			return
+		}
+		a.updateRefList(to, query)
+		return
+	}
+	if a.anchor != a.caret || a.text == a.acShut {
 		a.ac = nil
 		return
 	}
@@ -214,6 +228,24 @@ func (a *app) taggedChoices() []acItem {
 func (a *app) findObjects(query string, tagged []acItem) []acItem {
 	// A space typed last is part of what is looked for: once no name goes
 	// on from it, the list is gone and the keys are the text's again.
+	var all []acItem
+	for lower, p := range a.g.byName {
+		if p.exists || len(a.g.linked[lower]) != 0 {
+			all = append(all, acItem{name: p.name})
+		}
+	}
+	for _, it := range tagged {
+		if it.b != a.editing {
+			all = append(all, it)
+		}
+	}
+	return rankChoices(query, all, acPages+2)
+}
+
+// rankChoices are the first n of all whose names hold query, without
+// regard to case: the name itself first, then names starting with it,
+// then the rest, shorter first.
+func rankChoices(query string, all []acItem, n int) []acItem {
 	q := strings.ToLower(query)
 	type hit struct {
 		acItem
@@ -221,23 +253,14 @@ func (a *app) findObjects(query string, tagged []acItem) []acItem {
 		lower string
 	}
 	var hits []hit
-	add := func(lower string, it acItem) {
+	for _, it := range all {
+		lower := strings.ToLower(it.name)
 		switch i := strings.Index(lower, q); {
 		case i < 0:
 		case lower == q:
 			hits = append(hits, hit{it, 0, lower})
 		default:
 			hits = append(hits, hit{it, pick(i == 0, 1, 2), lower})
-		}
-	}
-	for lower, p := range a.g.byName {
-		if p.exists || len(a.g.linked[lower]) != 0 {
-			add(lower, acItem{name: p.name})
-		}
-	}
-	for _, it := range tagged {
-		if it.b != a.editing {
-			add(strings.ToLower(it.name), it)
 		}
 	}
 	sort.SliceStable(hits, func(i, j int) bool {
@@ -250,7 +273,7 @@ func (a *app) findObjects(query string, tagged []acItem) []acItem {
 		return hits[i].lower < hits[j].lower
 	})
 	var out []acItem
-	for _, h := range hits[:min(len(hits), acPages+2)] {
+	for _, h := range hits[:min(len(hits), n)] {
 		out = append(out, h.acItem)
 	}
 	return out
@@ -412,7 +435,7 @@ func newUUID() string {
 func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
 	ac := a.ac
 	n := len(ac.items)
-	if n == 0 && (ac.kind == tokAt || ac.kind == tokField) {
+	if n == 0 && (ac.kind == tokAt || ac.kind == tokField || ac.kind == tokRefField) {
 		return false // no list shown: the keys are the text's
 	}
 	switch {
@@ -420,9 +443,9 @@ func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
 		ac.chosen = (ac.chosen + 1) % n
 		ac.reveal = true
 	case k.Key == ui.KeyUp && k.Mods == 0 && n > 0:
-		ac.chosen = (ac.chosen + n - 1) % n
+		ac.chosen = (max(ac.chosen, 0) + n - 1) % n
 		ac.reveal = true
-	case (k.Key == ui.KeyEnter || k.Key == ui.KeyTab) && k.Mods == 0 && n > 0:
+	case (k.Key == ui.KeyEnter || k.Key == ui.KeyTab) && k.Mods == 0 && n > 0 && ac.chosen >= 0:
 		s := a.selectCompletion(text, caret, ac.items[ac.chosen])
 		if s != text {
 			k.SetText(s)
@@ -441,8 +464,11 @@ func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
 // selectCompletion runs the same choice from the keyboard and mouse.
 func (a *app) selectCompletion(text string, caret int, it acItem) string {
 	ac := a.ac
-	if ac.kind == tokField {
+	switch ac.kind {
+	case tokField:
 		return a.chooseField(text, it)
+	case tokRefField:
+		return a.chooseRef(text, it)
 	}
 	s, at, reopen := a.completed(text, caret, it)
 	a.putText(s, at)
@@ -606,6 +632,8 @@ func (a *app) completionRows(c *ui.Context, ac *completion) {
 		row.Children(func() {
 			if ac.kind == tokSlash {
 				slashGlyph(c, th, it.name)
+			} else if ac.kind == tokRefField && !it.create {
+				a.tagIcon(c, ac.to, 18, th.text2)
 			} else if ac.kind == tokField {
 				icon := "plus"
 				if !it.create {
@@ -623,6 +651,8 @@ func (a *app) completionRows(c *ui.Context, ac *completion) {
 			}
 			var label ui.Element
 			switch {
+			case it.create && ac.kind == tokRefField:
+				label = ui.RichText(c, ui.Span{Text: "New " + it.tag + " ", Color: th.text2}, ui.Span{Text: it.name, Color: th.text})
 			case it.create && ac.kind == tokField:
 				label = ui.RichText(c, ui.Span{Text: "New field ", Color: th.text2}, ui.Span{Text: it.name, Color: th.text}, ui.Span{Text: " on #" + it.tag, Color: th.text2})
 			case it.create:

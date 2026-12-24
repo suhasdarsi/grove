@@ -153,6 +153,9 @@ func (a *app) startSupertagEdit(c *ui.Context, cell supertagCell, value string) 
 	a.supertagEdit = edit
 	a.ac, a.acShut, a.prevText = nil, edit.text, edit.text // [[ or @ opens a list once typed
 	a.prevLo, a.prevHi = 0, 0
+	if a.fieldCompletes() && a.refType(a.cellDef(cell)) != "" {
+		a.acShut = "\x00" // a reference field lists its type's things as it opens
+	}
 	edit.ref.Focus()
 	c.Invalidate()
 }
@@ -339,8 +342,12 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 			}
 			cell.textStyle().on(ui.Text(c, "Empty")).SingleLine().Shrink(1).MinWidth(0).TextColor(th.text3)
 		default:
-			if cell.table && (kind == core.TypeURL || kind == core.TypeEmail || a.textW(c, value, cell.textStyle()) > v.Bounds().W-2*supertagCellPad) {
-				a.tablePreview(c, v, value, def)
+			said := value // a ((reference)) is read as its block's title
+			if kind == core.TypeRef {
+				said = a.refName(value)
+			}
+			if cell.table && (kind == core.TypeURL || kind == core.TypeEmail || a.textW(c, said, cell.textStyle()) > v.Bounds().W-2*supertagCellPad) {
+				a.tablePreview(c, v, said, def)
 			}
 			runs, st := a.displayRuns(def, value, kind, fit), cell.textStyle()
 			if !slices.ContainsFunc(runs, func(r run) bool { return r.target != "" }) {
@@ -853,7 +860,7 @@ func (a *app) fieldTypeMenu(c *ui.Context, p *pageState, def core.Field) {
 		b.Background(th.hover)
 	}
 	b.Children(func() {
-		tsCaption.on(ui.Text(c, fieldTypeName(def.TypeOf()))).TextColor(th.text2).SingleLine().Shrink(1).MinWidth(0)
+		tsCaption.on(ui.Text(c, fieldLabel(def))).TextColor(th.text2).SingleLine().Shrink(1).MinWidth(0)
 		iconEl(c, "chevron-down", th.text3)
 	})
 	a.pickerMenu(c, b, func(m *ui.Menu) { a.fieldTypeItems(c, m, p, def, false) })

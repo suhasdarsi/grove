@@ -186,6 +186,9 @@ func (a *app) arrangeNow(tag string, rows []taggedBlock, v tableView) ([]taggedB
 				value, def = e.p.name, core.Field{Type: core.TypeText}
 			default:
 				value = a.fieldValue(e.b, def.Name)
+				if def.TypeOf() == core.TypeRef {
+					value = a.refName(value)
+				}
 			}
 			keys[e.b] = def.Key(value, format)
 		}
@@ -207,6 +210,9 @@ func (a *app) arrangeNow(tag string, rows []taggedBlock, v tableView) ([]taggedB
 	byID := map[string]*group{}
 	for _, e := range out {
 		value := strings.TrimSpace(a.fieldValue(e.b, def.Name))
+		if def.TypeOf() == core.TypeRef {
+			value = a.refName(value)
+		}
 		key := def.Key(value, format)
 		id, label := key.ID(), value // one group a value as its type reads it
 		if fit, ok := def.Fit(value, format); ok && value != "" {

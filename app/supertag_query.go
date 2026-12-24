@@ -40,7 +40,9 @@ func (a *app) querySupertags(q supertagQuery) []taggedBlock {
 	}
 	var results []taggedBlock
 	for _, entry := range a.tagged(q.tag) {
-		if def.MatchValue(a.fieldValue(entry.b, def.Name), q.value, a.g.dateFmt) {
+		value := a.fieldValue(entry.b, def.Name)
+		if def.TypeOf() == core.TypeRef && def.MatchRef(value, q.value, a.g.dateFmt, a.blockByID) ||
+			def.TypeOf() != core.TypeRef && def.MatchValue(value, q.value, a.g.dateFmt) {
 			results = append(results, entry)
 		}
 	}

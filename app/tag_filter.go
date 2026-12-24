@@ -81,6 +81,9 @@ func (a *app) filterResults(tag string, rows []taggedBlock) []taggedBlock {
 			if matches(value) {
 				return true
 			}
+			if f.TypeOf() == core.TypeRef {
+				return matches(a.refName(value))
+			}
 			if f.TypeOf() == core.TypeDate {
 				_, shown := a.displayField(f, value)
 				return matches(shown)

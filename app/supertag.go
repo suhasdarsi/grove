@@ -296,7 +296,7 @@ func (a *app) fieldText(c *ui.Context, r row, field core.Field, fs, lh float32) 
 		cell.def = true
 	}
 	def := a.cellDef(cell)
-	typed := core.HasOptions(def.TypeOf()) || def.TypeOf() == core.TypeDate || def.TypeOf() == core.TypeCheckbox
+	typed := core.HasOptions(def.TypeOf()) || def.TypeOf() == core.TypeDate || def.TypeOf() == core.TypeCheckbox || a.refType(def) != ""
 	fieldRow := ui.Row(c.Key("field")).Grow(1).AlignItems(ui.Start).Gap(10)
 	fieldRow.Children(func() {
 		label := ui.Text(c.Key("label"), field.Name).Font(uiFace).FontSize(fs).FontWeight(500).
