@@ -1,20 +1,26 @@
-# Daily actions
+# Carried tasks
 
-Open Journals or today's journal page. An open task appears when its due date has passed or is today, or when it was captured
-today. A task written in today's journal already counts as captured today.
-Tasks written in Today stay in place. Tasks carried from other pages appear
-under a regular `[[Action Item]]` outline block, with their nested notes.
-Their checkbox changes the original task and supports Undo. Click a carried
-row or its bullet to edit the task in the focused outline. Today uses the computer's local date.
+Open Journals or today's journal page. An open task from another page appears
+under an **Action Item** heading when its due date is today or has passed, or
+when it was captured today. A task in a journal counts as captured on that
+day. Tasks written in Today stay in place.
 
-Use ordinary child bullets for dates, with the ISO form
-YYYY-MM-DD. For example:
+The heading and the carried tasks are a view. Grove writes nothing to today's
+file to show them. Their checkbox changes the original task and supports
+Undo. Click a carried row or its bullet to edit the task in the focused
+outline. Fold the list with the heading's arrow. **Settings › General › Show
+due tasks on Today** turns it off. Today uses the computer's local date.
 
-    - TODO Draft the meeting agenda #[[Action Item]]
+Add dates as child bullets, in the ISO form YYYY-MM-DD. For example:
+
+    - TODO Draft the meeting agenda
       - Due: 2026-12-03
-      - Captured: 2026-12-01
 
-TODO, DOING, NOW, LATER, and WAITING are open. DONE and CANCELED stop
-carryover. Capture alone shows a task on its capture date. Add a due date
-to carry overdue work forward. To insert the available fields, type `#act`
-and choose **Action Item**. Any checkbox still works on its own.
+TODO, DOING, NOW, LATER and WAITING are open. DONE and CANCELED stop
+carryover. A task with only a capture date shows on that day; add a due date
+to carry it forward while it is overdue. A `Captured: YYYY-MM-DD` child sets
+the capture date by hand.
+
+Older versions had a built-in **Action Item** tag. Tasks that carry it keep
+working: their `Due`, `Captured` and `Source` lines still read as fields, and
+an `[[Action Item]]` block already written in a journal stays as it is.

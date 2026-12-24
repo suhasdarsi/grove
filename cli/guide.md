@@ -60,6 +60,9 @@ standard error with a non-zero exit status.
 - A block reference is `((uuid))`: the text of the block with that `id::`.
 - Tasks start with `TODO`, `DOING`, `DONE` or `CANCELED`; a priority follows
   as `[#A]`: `- TODO [#A] Order the seeds`.
+- An open task with a `Due: 2026-12-05` child (ISO date, no brackets) shows
+  on Today from that day, tagged or not. Don't write an Action Item block or
+  tag for it: Grove gathers these itself.
 - Headings are `- ## Heading`. Bold `**x**`, italic `*x*`, code `` `x` ``,
   strikethrough `~~x~~`, highlight `==x==`.
 - Journal days live in `journals/YYYY_MM_DD.md`; other pages in
@@ -120,8 +123,8 @@ A supertag is a tag with fields. Classify with supertags, never with
   Don't repeat the page's title as a block to hang a tag on.
 - A block carries a tag in its text, its fields as children:
 
-      - Call the printer #[[Action Item]]
-      	- Due: [[2026-12-05]]
+      - Draft the launch note #[[Blog Post]]
+      	- Status: Draft
 
 - A `Name: value` line is a field only if a tag on its page or block
   defines that name; otherwise it is ordinary text. A page's header ends

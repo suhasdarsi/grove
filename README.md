@@ -10,104 +10,14 @@ plugin opens folders in Files on iPhone and iPad.
 
 ![A page in Grove: properties, headings, nested blocks and tasks](docs/screenshots/page.png)
 
-## Capture on Mac
+## Capture
 
-Write in Today and use Tab or Shift-Tab to nest thoughts. On a wide window,
-People, Companies, Projects, Topics, References, Tasks and Ideas open regular
-tag tables. Existing singular or plural tags keep their fields. Click the
-Grove logo to browse all pages or filter to untagged pages.
-
-On Today, the right panel shows where the organizer filed your thoughts.
-Select **Added to #Razorpay** to see the observations and their sources.
-The name links to the object. Its type stays a normal tag such as #Company.
-
-**Organize now** sends the current outline and known names to your installed
-Claude Code CLI. Usage may be billed. Automatic organization is off by
-default. Enable **Organize edited notes** in Settings to process saved
-edits after a 15-second pause. Each request is limited to 96,000 bytes
-of note content.
-
-New entries are Markdown pages with tags and a link to the source.
-Grove leaves existing pages intact. Use Review for ambiguous names and
-Activity to undo recent changes. Undo preserves generated notes you have
-edited. Extracted observations, review choices and the last 25 changes
-are stored locally on this Mac, separately from the Markdown files.
+Write in Today and use Tab or Shift-Tab to nest thoughts. Link pages and tag
+blocks as you go; nothing is filed for you, and a typed `#tag` is an ordinary
+tag.
 
 Mac builds are unsigned. The iOS target is experimental and still needs
 device testing. Keep an independent backup before connecting a library.
-
-## Relations and rollups
-
-In a tag table, click a column heading and choose **Property type → Relation**.
-Existing `[[page links]]` and `((block IDs))` stay in the notes. Open the
-heading again to choose **Related tag**, **Limit to one**, or **Show reverse
-links**. A reverse column appears on the related tag and shows the original
-notes. Edit the forward link to change it.
-
-Use **Link…** or **+** to search. Click a checked result to unlink it.
-Choose **Done** to keep multiple links or press Escape to cancel. Clicking
-a link opens the target. Shift-click opens it beside the current note.
-
-For example, on a Company table, link a People column to Person. Add a
-Total hours column, set its type to **Rollup**, and choose **Relation →
-People**, then **Hours → Sum**. Count works for any relation. A related
-tag exposes its properties for showing values, averaging numbers, finding
-the earliest or latest date, or counting unchecked boxes. Missing links
-and notes outside the chosen tag are excluded. Rollups and reverse links
-are calculated by the app and never copied into the target files.
-
-## Publish selected notes
-
-Open **Settings → Publish**, or choose **More → Publish…** on a note.
-Give the notebook a title and optional introduction. Check the pages and individual journal days
-you want to share, then choose **Review site**. Nothing uploads during
-selection, review or preview. On Mac, **Preview locally** opens the
-snapshot in your browser. **Export folder** creates a fresh site in
-Downloads that you can host anywhere. Open its `index.html` to read it.
-
-The homepage features the note with the most incoming and outgoing
-public links. The graph highlights connections as you hover over notes.
-For large notebooks it starts with the 180 most connected pages. Search
-covers every published note. Press **/** to search and **Escape** to close.
-The reading view includes a section outline, backlinks and a graph of
-the current note’s neighbors. Light and dark themes work offline.
-
-### Connect Cloudflare
-
-1. In Cloudflare, open **Workers & Pages** and set up your
-   [workers.dev subdomain](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/).
-   Copy the [account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/)
-   for that account.
-2. [Create an API token](https://dash.cloudflare.com/profile/api-tokens)
-   scoped to that account with **Account → Workers Scripts → Edit**.
-   Keep it private. Enter it only in Grove's masked token field.
-3. Check every note in the review. Click **Publish to Cloudflare**.
-   Grove uploads static files to a dedicated, randomly named Worker.
-   Use **Open site**, **Copy site link** or **Copy note link** after deployment.
-
-Grove keeps the site name, account ID and selections in this device's
-settings for this library path. It asks for the token on each deployment.
-Publish updates from the same device and folder. There is no background
-publishing. To remove a note, uncheck it, review and republish. Clearing
-the selection and choosing **Unpublish all notes** replaces the notebook
-with an empty site. The Worker remains in your account. Cached copies,
-older deployments and previously exported folders may still exist.
-
-### Review what you share
-
-The site is public and searchable. It includes the selected titles, body
-text, nested and collapsed blocks, inline text and code. Mark a block
-with the property `private:: true` to omit it and its children. A page
-with that property in its header cannot be published. Grove omits template
-blocks and structured page metadata. It replaces links to unselected pages
-and block references with “Private note”. Plain mentions, text inside code,
-ordinary outline fields and external links can still reveal information.
-Check your preview carefully. Local attachments aren't copied.
-
-The [Cloudflare static asset API](https://developers.cloudflare.com/workers/static-assets/direct-upload/)
-receives only generated site files. [Static asset requests](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/)
-are free. Grove targets the [free plan limits](https://developers.cloudflare.com/workers/platform/limits/)
-of 20,000 files and 25 MiB per file.
 
 ## Use one library with iCloud Drive
 
@@ -176,8 +86,10 @@ backup since deletions can also sync.
 - A calendar in the header marks the days that have notes.
 - **Today carries your due tasks.** An open task from any page shows on
   Today when its due date has come or it was captured today, under an
-  `[[Action Item]]` block. The task stays on its own page and ticking it
-  there or here is the same task. See [Daily actions](docs/daily-actions.md).
+  Action Item heading. The task stays on its own page and ticking it there
+  or here is the same task. Showing the list writes nothing to today's file,
+  and **Settings › General** turns it off. See
+  [Daily actions](docs/daily-actions.md).
 - The journal title format (`Dec 4th, 2026`, `2026-12-04` and others) is set
   in Settings and written to the graph's `grove/config.json`.
 
@@ -196,11 +108,11 @@ Supertags are how Grove classifies: a tag that carries fields.
 
 - On the tag's page, **More → Configure supertag** adds a `Supertag fields`
   block with one `Name: value` child per field (the value is the default;
-  empty leaves the field blank).
-- Open an existing linked note and choose **+ Add type** under its title
-  to assign a configured type such as Project. Its fields appear on the
-  page and all existing links still point to it. To switch types, remove
-  the current type first. You can add multiple ordinary tags.
+  empty leaves the field blank). A tag with that block is a type.
+- **+ Add type** under a page's title gives the page a type, such as Project:
+  its fields appear on the page and all existing links still point to it.
+  **New type…** in the same menu makes a new one. A page has one type this
+  way; remove it to choose another. You can add any number of ordinary tags.
 - **A page** takes tags from **More → Add tag to page**, the sidebar's
   right-click menu or `⌘K`. They show as chips under the title, with the
   tags' fields beneath, each edited in place; right-click a chip (or its ×)
@@ -226,12 +138,13 @@ Supertags are how Grove classifies: a tag that carries fields.
   The tag's other fields line up in columns you can edit. The results
   update as you edit.
 - The sidebar lists every tag, by name, with how many pages and blocks
-  have it. Click one for a table of them, or switch to
-  **Cards**; right-click for its actions.
-- A tag can have an icon: click the icon by its name, or right-click it
-  in the sidebar and choose **Change icon…**. The picker searches the
-  whole Reicon outline set. The icon is a `supertag-icon::` line on the
-  tag's page, kept out of sight.
+  have it. Click one for a table of them, with a filter, column sorting and
+  grouping; right-click it to configure it, choose its colour, delete it, or
+  open, rename or favorite its page.
+- Each tag has a colour, taken from its name until you choose one from the
+  **Colour** menu (in the sidebar, or the tag page's options). A tag can
+  also have an icon from the Reicon outline set: a `supertag-icon::` line on
+  the tag's page, kept out of sight and set with `grove tag-icon`.
 - Pages written before pages could carry tags often start with a block that
   repeats the title with the tag. **Settings › Library › Page tags**
   previews moving those tags and fields onto their pages, then converts
@@ -247,8 +160,8 @@ Supertags are how Grove classifies: a tag that carries fields.
   that does not exist yet can be made from it.
 - The menu bar holds every command with its key: File, Edit, Format (with
   Turn into), Block, View, Go, Window and Help.
-- The left sidebar lists Journals, your Favorites, All pages and Untagged
-  (each a list of pages), then your tags. `⌘\` (or `t l`) hides it.
+- The left sidebar lists Journals, your Favorites, All pages (which can be
+  filtered to untagged pages), then your tags. `⌘\` (or `t l`) hides it.
 - **⇧-click** a link or a bullet to open it in the right sidebar, beside the
   page. It is drawn and edited exactly like the page.
 - Each page's **More** menu: Add tag to page, Configure supertag, Add to favorites, Rename
@@ -280,19 +193,11 @@ Supertags are how Grove classifies: a tag that carries fields.
 
 Open Settings (⌘,) to customize Grove.
 
-- **Appearance** controls fonts, sizes and animation. Choose System to switch between
-  light and dark with your device, or keep one mode active.
-- **Themes** sets the default colors, type and spacing with Classic (the
-  default), Moon haze, Ink or Reading. Preview and choose from three light palettes (Orchard Bloom, Laurel Walk,
-  Lilac Dew) and three dark palettes (Quiet Inlet, Tidal Pool, Iris Lake).
-  The first card restores the built-in colors for that mode. Your fonts
-  and spacing stay the same.
-- Interface size and family, the notes' family and text size (presets or
-  any size), the page title's size, the code family, and animation on or
-  off. Paper Mono, the bundled typeface, keeps its weight and options:
-  coding ligatures, duospace, narrow spaces, small arrows, single-story a
-  and slashed zero.
+- **Appearance**: System switches between light and dark with your device,
+  or keep one mode. Choose the notes' font and text size, and turn animation
+  on or off.
 - On launch: today's journal or the page you had open.
+- **Show due tasks on Today** (General): the carried-task list.
 - **Show link brackets**: turn it off and `[[Page]]` shows as just Page, in
   the link colour, still a link; the block you are editing shows the
   brackets as typed. The files keep them either way.
@@ -315,11 +220,6 @@ Open Settings (⌘,) to customize Grove.
 ![Settings › Shortcuts](docs/screenshots/settings-shortcuts.png)
 
 ![Dark theme](docs/screenshots/page-dark.png)
-
-| Moon haze | Ink | Reading |
-| --- | --- | --- |
-| ![Moon haze](docs/screenshots/theme-moon.png) | ![Ink](docs/screenshots/theme-ink.png) | ![Reading](docs/screenshots/theme-reading.png) |
-| ![Moon haze, dark](docs/screenshots/theme-moon-dark.png) | ![Ink, dark](docs/screenshots/theme-ink-dark.png) | ![Reading, dark](docs/screenshots/theme-reading-dark.png) |
 
 ## Your files
 
@@ -442,23 +342,6 @@ in both directions with a disposable library before using personal notes.
 | Delete | Delete chosen blocks |
 
 Every key can be changed in **Settings › Shortcuts** (`⌘/`).
-
-## Chat in the desktop app
-
-Install the official Claude Code CLI and run `claude auth login` in Terminal.
-Choose **Ask Claude** in the page header or **Settings → Agent**. Grove
-checks `claude auth status --json` and runs the CLI directly. The panel
-shows the reported account. An inherited `ANTHROPIC_API_KEY` can cause
-metered API charges even when you have a subscription. Confirm billing
-with your provider. Choose the model and effort from the menus beside Send.
-Default leaves the choice to Claude Code.
-
-Enter sends a question and Shift-Enter adds a line. **+** attaches
-the entire current page with the next message. That content stays in the
-conversation for follow-ups. The chat has no file or shell tools. Use **Copy**
-to bring a reply into your notes. **Close** stops an active response and
-keeps the chat in memory. **New chat** starts a separate conversation.
-Claude Code may retain local session records after you clear the panel.
 
 ## Command line and agents
 
