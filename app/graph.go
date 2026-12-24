@@ -25,11 +25,10 @@ type pageState struct {
 	name      string
 	rel       string // relative to the graph: pages/x.md, journals/y.md
 	doc       *core.Document
-	st        *store    // the file, once the page is shown or edited
-	exists    bool      // its file is on disk
-	gone      bool      // its file was deleted (in Grove or on disk) while Grove was open
-	editedAt  time.Time // the last edit made in Grove (markDirty): organizing waits for a pause after it
-	stamp     stamp     // the file's stamp as read at launch, before st
+	st        *store // the file, once the page is shown or edited
+	exists    bool   // its file is on disk
+	gone      bool   // its file was deleted (in Grove or on disk) while Grove was open
+	stamp     stamp  // the file's stamp as read at launch, before st
 
 	openErr error // a save failed before a writer could be opened
 	dirty   bool  // changed since the last save
@@ -122,7 +121,7 @@ type graph struct {
 	linked    map[string]map[*pageState]int    // lower name -> pages referring to it, with counts
 	blocks    map[string]*pageState            // block id -> page
 	supertags map[string]map[*pageState]string // lower name -> authored spelling per page
-	tagBlocks map[string]int                   // lower name -> blocks (and pages) that have it: the directory's counts
+	tagBlocks map[string]int                   // lower name -> blocks (and pages) that have it: the sidebar's counts
 	tagsGen   int                              // bumped when a page's tags (or its having a definition) change: the sidebar's tags
 	spelling  map[string]string                // lower name -> the least of its spellings: supertagName's, kept until reindex changes it
 	gen       int                              // bumped whenever the index changes

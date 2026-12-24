@@ -182,16 +182,6 @@ func faceOf(g ui.Glyph) uintptr {
 	return reflect.ValueOf(g).FieldByName("font").Pointer()
 }
 
-// glyphIDs are the glyphs shaping chose, which an OpenType feature
-// changes.
-func glyphIDs(gs []ui.Glyph) []uint64 {
-	var ids []uint64
-	for _, g := range gs {
-		ids = append(ids, reflect.ValueOf(g).FieldByName("id").Uint())
-	}
-	return ids
-}
-
 // Each weight Grove draws is its own bundled face of Paper Mono: none
 // falls back to another weight's.
 func TestEveryWeightIsItsOwnFace(t *testing.T) {

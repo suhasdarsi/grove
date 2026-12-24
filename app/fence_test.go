@@ -5,8 +5,7 @@ import (
 )
 
 // A ~~~ fence is code as a ``` fence is: drawn as code, no tag or link in
-// it, a ``` line inside it is code too, and a card reads its lines as
-// written.
+// it, and a ``` line inside it is code too.
 func TestTildeFencesAreCode(t *testing.T) {
 	s := "before #a\n~~~\n#b [[c]]\n```\n~~~\nafter #d"
 	var kinds []tokKind

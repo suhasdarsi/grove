@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -485,44 +484,21 @@ func (a *app) dayChanged() bool {
 	return len(a.days) > 0 && !strings.EqualFold(a.days[0].name, a.g.dayName(a.clock().Format("2006-01-02")))
 }
 
-// readHead is at most n bytes from the start of the file at path, cut
-// at the last whole line.
-func readHead(path string, n int) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	buf := make([]byte, n)
-	m, err := io.ReadFull(f, buf)
-	if err == io.ErrUnexpectedEOF || err == io.EOF {
-		return buf[:m], nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if i := bytes.LastIndexByte(buf, '\n'); i >= 0 {
-		return buf[:i+1], nil
-	}
-	return buf, nil
-}
-
 // place is where the note is: a page, zoomed or not, the block being
 // edited and the caret, and the first row in view. Back and forward go
 // between places.
 type place struct {
-	section, object string
-	back            int // -1 or 1: not a place but a step back or forward (a.goTo)
-	journal         bool
-	pages           uint8 // pagesAll, pagesUntagged: a list of pages
-	tagDetail       bool
-	p               *pageState
-	fp              *pageState // the page of focus: in the journal, any day
-	zoom            []int
-	focus           []int
-	caret           int
-	selectPrefix    int // select the starter title of a new tagged block
-	top             int
+	back         int // -1 or 1: not a place but a step back or forward (a.goTo)
+	journal      bool
+	pages        uint8 // pagesAll, pagesUntagged: a list of pages
+	tagDetail    bool
+	p            *pageState
+	fp           *pageState // the page of focus: in the journal, any day
+	zoom         []int
+	focus        []int
+	caret        int
+	selectPrefix int // select the starter title of a new tagged block
+	top          int
 }
 
 func (a *app) here() place {
@@ -1123,7 +1099,6 @@ func (a *app) touch() {
 func (a *app) markDirty(p *pageState) {
 	a.forgetDefs()
 	p.dirty, p.changed = true, true
-	p.editedAt = a.now
 	a.unsaved[p] = true
 	if a.post != nil {
 		p.saveBy = time.Now().Add(saveDelay)

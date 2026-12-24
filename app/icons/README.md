@@ -31,7 +31,6 @@ for base icon elements. Upstream credits both sets for the collection.
 | `ellipsis.svg` | `ui/more-h` | Outline |
 | `file-text.svg` | `files/file-text` | Outline |
 | `flag.svg` | `ui/flag` | Outline |
-| `grid.svg` | `ui/grid` (at d18d154) | Outline |
 | `hashtag.svg` | `it/hashtag` | Outline |
 | `heading.svg` | `text-formatting/bold` | Outline |
 | `hourglass.svg` | `time/hourglass` | Outline |

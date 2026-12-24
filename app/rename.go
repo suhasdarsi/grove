@@ -303,7 +303,7 @@ func (a *app) deletePage(p *pageState) {
 		a.notice = "Could not delete: " + err.Error()
 		return
 	}
-	a.removed(p) // its organized facts go with it
+	a.removed(p)
 	a.loadTrash()
 	delete(a.unsaved, p)
 	p.dirty, p.changed = false, false
