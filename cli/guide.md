@@ -97,7 +97,14 @@ A supertag is a tag with fields. Classify with supertags, never with
   (`https://example.com` or `example.com/page`) and `email`. A type line
   may also say `string`, `select` or `single select`; Grove writes the
   words above.
-- `reference` takes what has one type, named on a second line:
+  `grove set` refuses a value that does not fit, saying what the field
+  takes, and writes a choice or multi-select as its options are spelled.
+  A value already in a note that does not fit stays as it is: report it,
+  don't fix it unasked. `grove tagged` filters match a choice, box,
+  number or day however it is written (`Status=draft` finds
+  `Status: Draft`), and a multi-select that has the option asked for
+  (`Topic=AI` finds `Topic: AI, Personal`).
+- A `reference` field takes what has one type, named on a second line:
 
       	- Author:
       		- type: reference
@@ -112,13 +119,6 @@ A supertag is a tag with fields. Classify with supertags, never with
   the page or add the block, `tag` it, then `set` the field. Renaming the
   type updates `from:`; with no `#Person` definition the field is text.
   (An older `type: relation` with `relation-tag: Person` reads the same.)
-  `grove set` refuses a value that does not fit, saying what the field
-  takes, and writes a choice or multi-select as its options are spelled.
-  A value already in a note that does not fit stays as it is: report it,
-  don't fix it unasked. `grove tagged` filters match a choice, box,
-  number or day however it is written (`Status=draft` finds
-  `Status: Draft`), and a multi-select that has the option asked for
-  (`Topic=AI` finds `Topic: AI, Personal`).
 - A tag's icon is a `supertag-icon:: <name>` line on that same block
   (one of Grove's curated Reicon outline icons; `grove tags` shows it as
   `icon`). Set it with `grove tag-icon`, never by hand; it is not a field.
