@@ -59,9 +59,7 @@ func (a *app) renamePage(p *pageState, name string) bool {
 
 	a.dropStore(p)
 	delete(a.g.byName, strings.ToLower(old))
-	oldRel := p.rel
 	p.name, p.rel = name, core.PageFileFor(name, a.g.dateFmt)
-	a.knowledge.moveSource(oldRel, p.rel)
 	a.g.byName[strings.ToLower(name)] = p
 	if stale != nil && stale != p { // Back, Forward and the sidebar go to the renamed page, never the empty one it replaced
 		a.dropStore(stale)

@@ -322,36 +322,3 @@ func (s textStyle) w(weight int) textStyle { s.weight = weight; return s }
 func (th *theme) panelFill() ui.Color {
 	return th.surface.Mix(th.text, pick[float32](th.dark, .055, .035))
 }
-
-var workspaceLight = func() *theme {
-	t := *lightTheme
-	t.accent = ui.Hex("#28684F")
-	t.background = ui.Hex("#F3F4F1")
-	t.surface = ui.Hex("#FFFFFF")
-	t.raised = ui.Hex("#FFFFFF")
-	t.text = ui.Hex("#242925")
-	t.text2 = ui.Hex("#565F58")
-	t.text3 = ui.Hex("#606D65")
-	t.sideText = ui.Hex("#242925")
-	t.accentText = ui.Hex("#28684F")
-	t.link = ui.Hex("#28684F")
-	t.linkHover = ui.Hex("#174432")
-	t.tag = ui.Hex("#28684F")
-	t.hover = ui.Hex("#242925").Alpha(0.06)
-	t.sideChosen = ui.Hex("#242925").Alpha(0.08)
-	t.divider = ui.Hex("#DFE4DD")
-	t.border = ui.Hex("#DFE4DD")
-	t.codeRim = ui.Hex("#DFE4DD")
-	t.taskRim = ui.Hex("#606D65")
-	t.bullet = ui.Hex("#606D65")
-	t.guide = ui.Hex("#DFE4DD").Alpha(0.4)
-	return &t
-}()
-
-// The journal masthead sits above the outline and scales with the chosen theme.
-func todayHeading() textStyle {
-	s := tsTitle.w(500)
-	s.size *= 1.65
-	s.line = s.size * 1.18
-	return s
-}

@@ -34,7 +34,6 @@ var settingsPages = [...]settingsSection{
 	{"Themes", "palette", (*app).themesPage},
 	{"Shortcuts", "keyboard", (*app).shortcutsPage},
 	{"Library", "folder", (*app).libraryPage},
-	{"Publish", "link", (*app).publishPage},
 	{settingsTrash, "trash-2", (*app).trashView},
 	{"Agent", "terminal", (*app).agentPage},
 	{"About", "info", (*app).aboutPage},

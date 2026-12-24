@@ -194,7 +194,7 @@ func TestTodayBulletSpacing(t *testing.T) {
 	h.tt.Frame()
 	h.tt.Frame()
 	var next float32
-	for i, label := range []string{"First thought", "Second thought", "Nested thought", "Another detail", "Next thought", "Keep writing…"} {
+	for i, label := range []string{"First thought", "Second thought", "Nested thought", "Another detail", "Next thought"} {
 		r, ok := h.tt.Find(label)
 		if !ok {
 			t.Fatalf("missing %q", label)
@@ -211,7 +211,7 @@ func TestCaptureAndFindBeforeLeavingToday(t *testing.T) {
 	h.tt.SetSize(1400, 860)
 	h.tt.Frame()
 	h.tt.Frame()
-	h.click("Keep writing…")
+	h.click("Click to start writing")
 	h.tt.Type("Call the printer")
 	h.key(0, ui.KeyEnter)
 	h.key(0, ui.KeyTab)

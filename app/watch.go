@@ -233,12 +233,7 @@ func (a *app) added(f pageFile, st stamp) {
 		// written into this one.
 		a.undo = slices.DeleteFunc(a.undo, func(s snapshot) bool { return s.p == p })
 		a.redo = slices.DeleteFunc(a.redo, func(s snapshot) bool { return s.p == p })
-		delete(a.knowledge.pending, p) // an organize queued, or a page attached to the chat, was the other file
-		a.switchedFile = p             // and no editor carries across (replaceDoc)
-		if a.chat.attached == p {
-			a.chat.attached = nil
-			a.chat.problem = "Page changed. Attach it again."
-		}
+		a.switchedFile = p // and no editor carries across (replaceDoc)
 	}
 	defer a.g.addLegacy(p)
 	p.name, p.rel, p.exists, p.gone, p.stamp = f.name, f.rel, true, false, st
@@ -255,8 +250,6 @@ func (a *app) removed(p *pageState) {
 	doc := core.ParseBytes(nil)
 	_ = core.ApplyOps(doc, []core.Op{{Op: "paste", Content: "- "}})
 	shown := a.visible(p)
-	a.knowledge.moveSource(p.rel, "") // gone from disk (or renamed outside): its facts go too, never kept twice
-	delete(a.knowledge.pending, p)
 	for _, e := range a.pane { // a sidebar entry of it closes, rather than offering to write it again
 		if e.p == p {
 			if a.paneGone == nil {
@@ -494,7 +487,6 @@ func (a *app) showDisk(p *pageState, data []byte) {
 	}
 	p.exists, p.gone = true, false
 	a.replaceDoc(p, core.ParseBytes(data))
-	a.purgeIfPrivate(p)
 	if shown {
 		a.notice = p.name + " changed on disk and was reloaded."
 	}

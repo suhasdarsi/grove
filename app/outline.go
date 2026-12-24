@@ -183,12 +183,10 @@ func (a *app) use(s *sheet) func() {
 }
 
 type app struct {
-	knowledge organizer
-	chat      claudeChat
-	daily     *dailyState
-	dir       string
-	g         *graph
-	cur       *pageState // the page whose blocks are edited or chosen
+	daily *dailyState
+	dir   string
+	g     *graph
+	cur   *pageState // the page whose blocks are edited or chosen
 
 	// The note's sheet, and the one acted on now: the note's, but while a
 	// sidebar entry is drawn or its input takes a key, that entry's.
@@ -442,7 +440,6 @@ type app struct {
 	picking          chan string
 	switchTo         string
 	drive            driveState
-	publish          publishState
 	phone            bool
 	settingsIndex    bool
 }
@@ -458,8 +455,6 @@ func newApp(dir string) (*app, error) {
 	// can't move stays where it was, and the notice says so once.
 	_, carryErr := core.CarryLogseq(dir)
 	a.g = loadGraph(dir)
-	a.loadOrganizer()
-	a.pruneSources()
 	a.forget()
 	a.loadFavorites()
 	a.loadTrash()
@@ -508,64 +503,6 @@ func (a *app) dayChanged() bool {
 	return len(a.days) > 0 && !strings.EqualFold(a.days[0].name, a.g.dayName(a.clock().Format("2006-01-02")))
 }
 
-// purgeIfPrivate drops what the organizer took from p once p is marked
-// private, however that happened (an edit, a reload).
-func (a *app) purgeIfPrivate(p *pageState) {
-	if p != nil && p.doc != nil && privateBlock(p.doc.Pre()) {
-		a.knowledge.moveSource(p.rel, "")
-		delete(a.knowledge.pending, p)
-	}
-}
-
-// pruneSources drops, at launch, what the organizer kept from files
-// marked private, or deleted, while Grove was closed: every path it
-// names, in its sources and in its undo history, read from disk (a day
-// whose title another file took is still read). A file counts as
-// deleted only when nothing is at its name (not even a link to a disk
-// away), its folder lists other notes (a folder Grove has just made,
-// holding at most its Getting started page, keeps everything) and no
-// iCloud placeholder stands for it.
-func (a *app) pruneSources() {
-	k := &a.knowledge
-	rels := map[string]bool{}
-	for rel := range k.Sources {
-		rels[rel] = true
-	}
-	for _, r := range k.History {
-		rels[r.Page] = true
-	}
-	var drop []string
-	for rel := range rels {
-		path := filepath.Join(a.dir, filepath.FromSlash(rel))
-		data, err := readHead(path, 64<<10) // a page's properties open it: its head is enough
-		if err == nil {
-			if privateBlock(core.ParseBytes(data).Pre()) {
-				drop = append(drop, rel)
-			}
-			continue
-		}
-		if !os.IsNotExist(err) {
-			continue
-		}
-		if _, err := os.Lstat(path); err == nil { // a link to somewhere away (an unplugged disk): not deleted
-			continue
-		}
-		dir := filepath.Dir(path)
-		entries, err := os.ReadDir(dir)
-		if err != nil || !slices.ContainsFunc(entries, func(e os.DirEntry) bool {
-			n := e.Name()
-			return !e.IsDir() && strings.HasSuffix(strings.ToLower(n), ".md") && n != gettingStartedName+".md" && !strings.HasPrefix(n, ".")
-		}) {
-			continue // empty, or only what Grove writes into a folder it has just made
-		}
-		if _, err := os.Lstat(filepath.Join(dir, "."+filepath.Base(path)+".icloud")); err == nil {
-			continue
-		}
-		drop = append(drop, rel)
-	}
-	k.moveSources(drop, "")
-}
-
 // readHead is at most n bytes from the start of the file at path, cut
 // at the last whole line.
 func readHead(path string, n int) ([]byte, error) {
@@ -609,9 +546,6 @@ type place struct {
 
 func (a *app) here() place {
 	defer a.use(&a.note)()
-	if a.pageList == knowledgePage {
-		return place{pages: knowledgePage, section: a.knowledge.section, object: a.knowledge.object}
-	}
 	if a.supertagDirectory {
 		return place{supertags: true}
 	}
@@ -631,9 +565,9 @@ func (a *app) openPage(p *pageState) error {
 // navigate shows to, remembering where the note was for back.
 func (a *app) navigate(to place) {
 	defer a.use(&a.note)()
-	if to.pages != knowledgePage && (to.supertags && a.supertagDirectory || to.pages != 0 && to.pages == a.pageList ||
+	if to.supertags && a.supertagDirectory || to.pages != 0 && to.pages == a.pageList ||
 		!to.supertags && !a.supertagDirectory && to.pages == a.pageList && to.tagDetail == a.supertagDetail && to.journal == a.journal &&
-			(to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil) {
+			(to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil {
 		return
 	}
 	a.back = append(a.back, a.here())
@@ -665,7 +599,6 @@ func (a *app) show(to place) {
 	a.finishSupertagEdit(true)
 	a.supertagDirectory = to.supertags
 	a.pageList = to.pages
-	a.knowledge.section, a.knowledge.object = to.section, to.object
 	a.supertagDetail = to.tagDetail
 	if to.tagDetail {
 		a.supertagNodes.ScrollTo(0, ui.Start)
@@ -764,7 +697,6 @@ func (a *app) openStoreOf(p *pageState, forgetView bool) error {
 	// save over it.
 	if (p.exists && data != nil && st.stamp != p.stamp || !p.exists && len(data) > 0) && !p.dirty { // a file gone since is no empty page
 		p.doc = core.ParseBytes(data)
-		a.purgeIfPrivate(p)
 		if forgetView {
 			a.forget()
 		}
@@ -812,8 +744,6 @@ func (a *app) forget() {
 
 // shutdown writes what is not saved yet and waits for it.
 func (a *app) shutdown() error {
-	a.knowledge.stop()
-	a.chat.stop()
 	a.finishSupertagEdit(true)
 	if a.editing != nil {
 		a.syncText(a.text)
@@ -870,7 +800,6 @@ func (a *app) pruneBlockMaps() {
 	}
 	gone := func(b *core.Block) bool { return !live[b] }
 	maps.DeleteFunc(a.ids, func(b *core.Block, _ int) bool { return gone(b) })
-	maps.DeleteFunc(a.knowledge.stamps, func(b *core.Block, _ string) bool { return gone(b) })
 	maps.DeleteFunc(a.refs, func(b *core.Block, _ *ui.Ref) bool { return gone(b) })
 	for _, s := range a.sheets() {
 		maps.DeleteFunc(s.boxes, func(b *core.Block, _ ui.Rect) bool { return gone(b) })
@@ -1881,28 +1810,7 @@ func (a *app) rowText(r row) (width, left float32) {
 		width += bulletW + bulletGap + float32(24*r.depth)
 		left = -(bulletW + bulletGap)
 	}
-	return max(1, width-a.stampW(r)), left
-}
-
-// stampW is the room a wide journal's time stamp takes right of a
-// top-level block (outlineRowView): its text wraps that much sooner.
-func (a *app) stampW(r row) float32 {
-	if !a.journal || r.depth != 0 || !a.knowledge.wide || r.ref || r.projected || r.title {
-		return 0
-	}
-	stamp := a.knowledge.stamps[r.b]
-	if stamp == "" && r.b.Content != "" && a.sheet == &a.note {
-		stamp = a.clock().Format("3:04 PM") // the one input gives it once edited
-	}
-	if stamp == "" {
-		return 0
-	}
-	st := tsCaption.w(400)
-	var w float32
-	for _, g := range ui.Shape(stamp, fontIn(uiFace, st.size, wt(st.weight))) {
-		w = max(w, g.X+g.Advance)
-	}
-	return 8 + w + st.track*st.size*float32(runeLen(stamp)) // its left padding
+	return max(1, width), left
 }
 
 // shapeBlock lays a block's Markdown out as the input draws it: at its
@@ -2400,17 +2308,6 @@ func (a *app) save(p *pageState) {
 		return
 	}
 	p.st.save(core.Serialize(p.doc))
-	a.purgeIfPrivate(p)
-	if k := &a.knowledge; k.running == p && sourceHash(withoutPrivate(p.doc)) != k.runHash { // what it reads changed: that run would be thrown away, so it stops now
-		manual := k.runManual
-		k.stop()
-		if manual { // an automatic run tries again after a pause
-			k.problem = "This page changed during organization. Try again."
-		}
-	}
-	if a.knowledge.Automatic && !onIOS && !privateBlock(p.doc.Pre()) {
-		a.knowledge.pending[p] = a.now.Add(organizePause)
-	}
 	p.dirty, p.changed = false, false
 	if !p.exists {
 		p.exists, p.gone = true, false

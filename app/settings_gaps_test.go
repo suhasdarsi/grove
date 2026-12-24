@@ -125,33 +125,33 @@ func TestATextSizeOutOfRangeIsClamped(t *testing.T) {
 }
 
 // Two Grove processes share one settings file: a save keeps what the
-// other saved since (a setting, a site, a key) unless this one changed it
+// other saved since (a setting, a tag view, a key) unless this one changed it
 // too, and this one's changes win where both did.
 func TestASaveKeepsAnotherGrovesSettings(t *testing.T) {
 	h := openPage(t, "- x\n")
 	path := filepath.Join(t.TempDir(), "settings.json")
-	os.WriteFile(path, []byte(`{"theme":"dark","uiSize":"small","sites":{"a":{"Worker":"w1"}},"keys":{"x":"⌘1"}}`), 0o644)
+	os.WriteFile(path, []byte(`{"theme":"dark","noAutoUpdate":true,"tagViews":{"a":{"sort":"w1"}},"keys":{"x":"⌘1"}}`), 0o644)
 	prefs, raw, err := readSettingsFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	h.a.settingsFile, h.a.prefs, h.a.prefsSeen = path, prefs, raw
 	h.a.folderSeen = h.a.folder()
-	// The other process: a new site, a key changed, the theme changed.
-	os.WriteFile(path, []byte(`{"theme":"light","uiSize":"small","sites":{"a":{"Worker":"w1"},"b":{"Worker":"w2"}},"keys":{"x":"⌘2"}}`), 0o644)
-	// This one: the size and the theme changed, site a's worker changed.
-	h.a.prefs.UISize, h.a.prefs.Theme = "large", ""
-	h.a.prefs.Sites["a"] = publishSite{Worker: "w3"}
+	// The other process: a new tag view, a key changed, the theme changed.
+	os.WriteFile(path, []byte(`{"theme":"light","noAutoUpdate":true,"tagViews":{"a":{"sort":"w1"},"b":{"sort":"w2"}},"keys":{"x":"⌘2"}}`), 0o644)
+	// This one: the size and the theme changed, tag view a changed.
+	h.a.prefs.TextSize, h.a.prefs.Theme = 17, ""
+	h.a.prefs.TagViews["a"] = tableView{Sort: "w3"}
 	h.a.saveSettings()
 	got, err := loadSettings(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.UISize != "large" || got.Theme != "" || got.Sites["a"].Worker != "w3" || got.Sites["b"].Worker != "w2" || got.Keys["x"] != "⌘2" {
+	if got.TextSize != 17 || got.Theme != "" || got.TagViews["a"].Sort != "w3" || got.TagViews["b"].Sort != "w2" || got.Keys["x"] != "⌘2" {
 		t.Fatalf("saved %+v", got)
 	}
-	if h.a.prefs.Sites["b"].Worker != "w2" {
-		t.Error("this process does not see the other's site")
+	if h.a.prefs.TagViews["b"].Sort != "w2" {
+		t.Error("this process does not see the other's tag view")
 	}
 }
 

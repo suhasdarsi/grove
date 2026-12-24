@@ -160,7 +160,7 @@ func TestSettingsDestinationsFollowPlatform(t *testing.T) {
 			}
 			seen[page.name] = true
 		}
-		if seen["Agent"] == ios || !seen["About"] || !seen["Publish"] {
+		if seen["Agent"] == ios || !seen["About"] {
 			t.Fatalf("wrong sections for ios=%t: %v", ios, seen)
 		}
 	}

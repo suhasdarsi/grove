@@ -54,20 +54,6 @@ func (a *app) view(c *ui.Context) {
 		c.DisableAnimations()
 	}
 	a.th = a.prefs.palette(a.dark(c.Theme().Dark)).colors
-	k := &a.knowledge
-	k.wide = !onIOS && (ww >= 1080 || k.Automatic || k.prepared || len(k.Sources) > 0)
-	if k.wide && a.th == lightTheme {
-		a.th = workspaceLight
-	}
-	if k.wide && !k.prepared && a.dir != "" && a.g.byName != nil {
-		k.prepared = true
-		for _, kind := range collections {
-			if _, err := a.prepareTag(kind); err != nil {
-				k.problem = err.Error()
-				break
-			}
-		}
-	}
 	th := a.th
 	now := c.Now()
 	a.now = now
@@ -110,9 +96,6 @@ func (a *app) view(c *ui.Context) {
 	a.navKeys(c)
 	a.saveDue(c, now)
 	a.updateTick(c, now)
-	a.publishTick(c)
-	a.chat.tick(c)
-	a.organizerTick(c, now)
 	if !now.Before(a.nextPoll) {
 		a.poll(now)
 		a.nextPoll = now.Add(pollEvery)
@@ -123,7 +106,7 @@ func (a *app) view(c *ui.Context) {
 		if !a.rolloverWaits() || !a.dayChanged() {
 			a.journalDays()
 			if len(a.days) > 0 && a.sheet == &a.note && a.shown != a.days[0] {
-				a.show(place{journal: true}) // past midnight: the note is today's, so Keep writing, Organize and Attach act on it
+				a.show(place{journal: true}) // past midnight: the note is today's, so writing goes to it
 			}
 		}
 	} else if a.zoom == nil && a.refsGen != a.g.gen { // a page changed: its references may have
@@ -132,9 +115,6 @@ func (a *app) view(c *ui.Context) {
 	a.flatten()
 
 	useType(a.prefs)
-	if k.wide && a.journal && a.prefs.TextFont == "" && a.prefs.Look == "" {
-		textFace = uiFace
-	}
 	a.bindTagLook()
 	typed(ui.Row(c).Fill().AlignItems(ui.Stretch).Background(th.background).TextColor(th.text)).Children(func() {
 		defer a.syncMenu(c) // Settings' frames too
@@ -142,30 +122,7 @@ func (a *app) view(c *ui.Context) {
 			a.settingsPage(c)
 			return
 		}
-		chatOpen := a.chat.open
-		panel := a.showKnowledgePanel(ww)
-		panelW := min(float32(390), max(float32(300), ww*.245))
-		if panel && ww < 760 {
-			a.knowledgePanel(c, ww)
-			a.paletteView(c) // Cmd+K still opens it over a full-window panel
-			return
-		}
-		if panel {
-			ww -= panelW
-		}
-		chatWidth := min(float32(560), max(float32(360), ww*0.37))
-		if chatOpen {
-			if ww < 740 || len(a.pane) > 0 && !a.focusMode {
-				a.claudeView(c, ww)
-				a.paletteView(c) // Cmd+K still opens it over a full-window panel
-				return
-			}
-			ww -= chatWidth
-		}
 		a.fitSheets(ww)
-		if (panel || chatOpen) && ww < sidebarW+340 {
-			a.compactSplit = true
-		}
 		if !a.sideHidden && !a.compactSplit {
 			a.sidebar(c)
 		}
@@ -212,10 +169,6 @@ func (a *app) view(c *ui.Context) {
 				tsCaption.on(ui.Text(c, a.drive.issue)).TextColor(th.canceledText).Padding(6, 16)
 			}
 			a.saveBanner(c)
-			if a.pageList == knowledgePage {
-				a.knowledgeView(c)
-				return
-			}
 			if a.supertagDirectory {
 				a.supertagsView(c)
 				return
@@ -250,12 +203,6 @@ func (a *app) view(c *ui.Context) {
 				a.editBar(c)
 			}
 		})
-		if chatOpen {
-			a.claudeView(c, chatWidth)
-		}
-		if panel {
-			a.knowledgePanel(c, panelW)
-		}
 		if !a.focusMode {
 			a.paneView(c)
 			a.drawerView(c)
@@ -331,37 +278,6 @@ func (a *app) itemView(c *ui.Context, i int, it item) {
 		a.refPage(c, it.p)
 	default:
 		a.rowView(c, a.rows[it.row], a.selected(it.row))
-		if a.journal && a.knowledge.wide && a.sheet == &a.note && i+1 == len(a.items) {
-			a.journalPrompt(c)
-		}
-	}
-}
-
-func (a *app) journalPrompt(c *ui.Context) {
-	p := a.shown
-	if p == nil || len(p.doc.Blocks) == 0 {
-		return
-	}
-	last := p.doc.Blocks[len(p.doc.Blocks)-1]
-	if last.Content == "" && (last == a.editing || onlyBlankBlock(row{p: p, b: last})) {
-		return
-	}
-	blank := last.Content == "" && len(last.Children) == 0
-	b := ui.Row(c).AlignItems(ui.Center).Gap(11).Padding(0, a.gut, 4, a.gut+3).Label("Keep writing").Role(ui.RoleButton).Cursor(ui.CursorPointer)
-	b.Children(func() {
-		ui.Box(c).Size(6, 6).Radius(3).Background(a.th.tag)
-		tsBody.on(ui.Text(c, "Keep writing…")).TextColor(a.th.text2)
-	})
-	b.Tooltip("Enter for a new bullet · Tab to indent · Shift Tab to outdent")
-	if b.Clicked() {
-		a.finishPageEditors()
-		a.cur = p
-		if blank {
-			a.edit(last, 0)
-		} else {
-			a.pasteAfter(last, "- ", false)
-		}
-		c.Invalidate()
 	}
 }
 
@@ -477,23 +393,14 @@ func plainRuns(runs []run) string {
 // dayHeading is the journal's day: today's title with the previous and
 // next day, Today and the calendar beside it, as on a day's own page.
 func (a *app) dayHeading(c *ui.Context, p *pageState) {
-	ui.Row(c).Padding(24, a.gut, pick(a.knowledge.wide, float32(24), 8), a.gut).Children(func() {
+	ui.Row(c).Padding(24, a.gut, 8, a.gut).Children(func() {
 		a.dayTitleRow(c, p)
 	})
 }
 
 // emptyRow invites writing on a page with no blocks; clicking it adds one.
 func (a *app) emptyRow(c *ui.Context, p *pageState) {
-	var t ui.Element
-	if a.journal && a.knowledge.wide && a.sheet == &a.note {
-		t = ui.Row(c).AlignItems(ui.Center).Gap(11).Padding(0, a.gut, 8, a.gut+3).Role(ui.RoleButton).Label("Click to start writing").Cursor(ui.CursorText)
-		t.Children(func() {
-			ui.Box(c).Size(6, 6).Radius(3).Background(a.th.tag)
-			tsBody.on(ui.Text(c, "Click to start writing")).TextColor(a.th.text2)
-		})
-	} else {
-		t = tsBody.on(ui.Text(c, "Click to start writing")).TextColor(a.th.text2).Padding(0, a.gut, 0, a.gut+bulletW+bulletGap)
-	}
+	t := tsBody.on(ui.Text(c, "Click to start writing")).TextColor(a.th.text2).Padding(0, a.gut, 0, a.gut+bulletW+bulletGap)
 	if t.Clicked() {
 		a.cur = p
 		a.change(func() error {
@@ -667,10 +574,6 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 		})
 		if trailing != nil {
 			ui.Row(c.Key("row metadata")).Gap(8).MinHeight(lh).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(trailing)
-		} else if a.journal && r.depth == 0 && a.knowledge.wide && !r.ref && !r.projected {
-			if stamp := a.knowledge.stamps[b]; stamp != "" {
-				tsCaption.w(400).on(ui.Text(c, stamp)).TextColor(th.text2).Padding(3, 0, 0, 8)
-			}
 		}
 	})
 }
@@ -726,7 +629,7 @@ func (a *app) restText(c *ui.Context, r row, fs, lh float32) {
 	}
 	blank := onlyBlankBlock(r)
 	if blank {
-		runs = []run{{span: ui.Span{Text: pick(a.knowledge.wide && a.journal, "Keep writing…", "Click to start writing"), Color: a.th.text2}}}
+		runs = []run{{span: ui.Span{Text: "Click to start writing", Color: a.th.text2}}}
 	}
 	segs := codeSegments(runs)
 	if segs == nil {
@@ -991,14 +894,6 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 		in.Placeholder("Field name: default value").PlaceholderColor(th.text2)
 	}
 	a.syncText(a.text)
-	if a.journal && a.sheet == &a.note && a.knowledge.wide {
-		if a.text == "" {
-			in.Placeholder("Keep writing…").PlaceholderColor(th.text2)
-		}
-		if a.text != "" && a.knowledge.stamps[b] == "" {
-			a.knowledge.stamps[b] = a.clock().Format("3:04 PM")
-		}
-	}
 	usedAnchor, usedCaret := a.anchor, a.caret
 	in.TextRanges(editRanges(a.text, th, usedAnchor, usedCaret)...)
 	if a.wantCaret >= 0 {

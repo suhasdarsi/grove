@@ -123,22 +123,6 @@ func (a *app) agentPage(c *ui.Context) {
 			tsCaption.on(ui.Text(c.Key(key), label)).TextColor(th.text2)
 		}
 	}
-	if !onIOS {
-		a.card(c, "Claude", func(row settingRow) {
-			row("organize", "Organize edited notes", "Sends each edited page and known names to Claude Code after a pause. Tagged notes stay on this Mac. Usage may be billed.", func() {
-				k := &a.knowledge
-				if a.button(c, "automatic", pick(k.Automatic, "Turn off", "Turn on"), k.Automatic).Clicked() {
-					k.automatic(!k.Automatic)
-				}
-			})
-			row("chat", "Claude Code", "Sign in with claude auth login in Terminal.", func() {
-				if a.button(c, "askClaude", "Ask Claude", false).Clicked() {
-					a.closeSettings()
-					a.openClaude()
-				}
-			})
-		})
-	}
 	a.card(c, "Command", func(row settingRow) {
 		want := ""
 		if exeErr == nil {

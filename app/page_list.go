@@ -89,10 +89,6 @@ func (a *app) pageListView(c *ui.Context) {
 		Padding(16, a.gut, 0, a.gut).Gap(12).Children(func() {
 		ui.Row(c.Key("title")).AlignItems(ui.Baseline).Gap(10).Children(func() {
 			sectionTitle().on(ui.Text(c, title)).TextColor(th.headingColor())
-			if a.knowledge.wide && a.pageList == pagesAll && a.button(c, "untagged", "Untagged", false).Clicked() {
-				a.navigate(place{pages: pagesUntagged})
-				c.Invalidate()
-			}
 			tsCaption.on(ui.Text(c.Key("count"), plural(len(pages), "page"))).TextColor(th.text2)
 		})
 		if len(pages) == 0 {

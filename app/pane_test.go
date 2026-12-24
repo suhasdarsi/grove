@@ -3,7 +3,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -370,26 +369,6 @@ func TestASidebarEntryFollowsItsBlockAndClosesWhenRemoved(t *testing.T) {
 	}
 	if !strings.Contains(h.a.notice, "Other was removed on disk") {
 		t.Fatalf("notice %q", h.a.notice)
-	}
-}
-
-// Cmd+K opens the palette over the full-window chat; a block's commands
-// do nothing while the palette has the keys.
-func TestThePaletteOpensOverTheChatAndHoldsTheKeys(t *testing.T) {
-	h := openPage(t, "- a one\n")
-	h.tt.SetSize(700, 700)
-	h.editAt("a one", 5)
-	h.a.chat.open = true
-	h.tt.Frame()
-	h.key(ui.Cmd, ui.KeyK)
-	h.tt.Frame()
-	if h.a.pal == nil || !slices.Contains(h.tt.Texts(), "↑↓ to select, Enter to open") {
-		t.Fatalf("palette not drawn; texts %q", h.tt.Texts())
-	}
-	h.a.menuRan = append(h.a.menuRan, "bold")
-	h.tt.Frame()
-	if got := h.a.shown.doc.Blocks[0].Content; got != "a one" {
-		t.Fatalf("bold ran behind the palette: %q", got)
 	}
 }
 

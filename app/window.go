@@ -29,7 +29,6 @@ const (
 	sideTag
 	sideTags // the Tags heading: it opens the Supertags directory
 	sideSettings
-	sideKnowledge
 )
 
 type sideItem struct {
@@ -83,7 +82,7 @@ func (g *graph) tagNames() []string {
 // sideCurrent is whether the row shows what the note shows.
 func (a *app) sideCurrent(it sideItem) bool {
 	switch it.kind {
-	case sideLabel, sideSettings, sideKnowledge:
+	case sideLabel, sideSettings:
 		return false
 	case sideTags:
 		return a.supertagDirectory
@@ -166,41 +165,6 @@ func (a *app) drawerView(c *ui.Context) {
 func (a *app) sidebar(c *ui.Context) {
 	items := a.sideItems()
 	mark := a.markIndex(items)
-	if a.knowledge.wide && !onIOS {
-		k := &a.knowledge
-		if k.rail == nil || k.railKey != a.sideKey {
-			top := []sideItem{{kind: sideKnowledge, label: "Search"}, {kind: sideJournal, label: "Today"}, {kind: sideKnowledge, label: "Ask Grove"}, {kind: sideKnowledge, label: "Review"}, {kind: sideLabel, label: "Knowledge"}}
-			for _, name := range collections {
-				if name == "Tasks" {
-					top = append(top, sideItem{kind: sideLabel, label: "Work"})
-				}
-				top = append(top, sideItem{kind: sideKnowledge, label: name})
-			}
-			top = append(top, sideItem{kind: sideKnowledge, label: "Activity"})
-			for _, it := range items {
-				switch it.kind {
-				case sideFavorite:
-					top = append(top, it)
-				case sideLabel:
-					if it.label == "Favorites" {
-						top = append(top, it)
-					}
-				case sideTag:
-					if !slices.ContainsFunc(collections, func(kind string) bool { return strings.EqualFold(it.label, a.predefined(kind)) }) {
-						top = append(top, it)
-					}
-				}
-			}
-			k.rail = top
-			k.railKey = a.sideKey
-		}
-		items = k.rail
-		if mark == 0 {
-			mark = 1
-		} else if mark > 0 {
-			mark = a.findMark(items)
-		}
-	}
 	a.sideList.Key = func(i int) any {
 		it := items[i]
 		switch it.kind {
@@ -223,17 +187,6 @@ func (a *app) sidebar(c *ui.Context) {
 				} else {
 					ui.Box(c).Width(9)
 				}
-				if a.knowledge.wide {
-					brand := ui.Row(c.Key("brand")).AlignItems(ui.Center).Label("All pages").Role(ui.RoleButton).Focusable().Cursor(ui.CursorPointer).Tooltip("All pages")
-					brand.Children(func() {
-						ui.Icon(c, reiconSVG("leaf")).Size(22, 22).TextColor(a.th.tag)
-						tsH1.on(ui.Text(c, "Grove")).Font(serifFaces).FontWeight(wt(500)).Padding(0, 7)
-					})
-					if brand.Clicked() || brand.Shortcut(0, ui.KeyEnter) || brand.Shortcut(0, ui.KeySpace) {
-						a.navigate(place{pages: pagesAll})
-						c.Invalidate()
-					}
-				}
 				ui.Box(c).Grow(1)
 			}
 			a.sideToggle(c)
@@ -248,10 +201,6 @@ func (a *app) sidebar(c *ui.Context) {
 				}
 				if it.kind == sideTags {
 					a.tagsHeading(c, i == mark)
-					return
-				}
-				if it.kind == sideKnowledge {
-					a.knowledgeNav(c, it.label)
 					return
 				}
 				a.sideRow(c, it, i == mark)
@@ -679,9 +628,6 @@ func (a *app) pageMenu(c *ui.Context, m *ui.Menu, name string) {
 	}
 	if m.Item("Add tag…").Chosen() && open() {
 		a.startPageTag(c, p)
-	}
-	if p != nil && p.exists && m.Item("Publish…").Chosen() {
-		a.publishNote(p)
 	}
 	if m.Item("Copy page as Markdown").Disabled(p == nil).Chosen() && p != nil {
 		a.flushEditing()

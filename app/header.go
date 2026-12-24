@@ -47,17 +47,6 @@ func (a *app) headerRow(c *ui.Context) {
 			}
 			sep := func(key string) { tsUI.on(ui.Text(c.Key(key), "›")).TextColor(th.text3) }
 			switch {
-			case a.pageList == knowledgePage:
-				if a.knowledge.object == "" {
-					break
-				}
-				if crumb("collection", a.knowledge.section, a.knowledge.object == "").Clicked() && a.knowledge.object != "" {
-					if singularKind[a.knowledge.section] != "" {
-						a.openGroup(a.knowledge.section)
-					} else {
-						a.browse(a.knowledge.section, "")
-					}
-				}
 			case a.supertagDirectory:
 				crumb("supertags", "Tags", true)
 			case a.pageList != 0:
@@ -75,11 +64,7 @@ func (a *app) headerRow(c *ui.Context) {
 			case a.zoom != nil:
 				a.breadcrumb(c)
 			case a.journal:
-				if a.knowledge.wide {
-					crumb("journals", "Journal   /   "+a.clock().Format("January 2006"), true)
-				} else {
-					crumb("journals", "Journals", true)
-				}
+				crumb("journals", "Journals", true)
 			case a.shown.journal():
 				if crumb("journals", "Journals", false).Clicked() {
 					a.navigate(place{journal: true})
@@ -98,31 +83,6 @@ func (a *app) headerRow(c *ui.Context) {
 			if cal.Clicked() {
 				a.openCalendar(cal.Bounds())
 			}
-		}
-		if !onIOS && !a.phone && !a.chat.open && !a.knowledge.wide && a.button(c, "askClaude", "Ask Claude", false).Clicked() {
-			a.openClaude()
-		}
-		if !onIOS && !a.knowledge.wide {
-			m := a.iconButton(c, "collections", "grid", "Knowledge", true)
-			a.pickerMenu(c, m, func(menu *ui.Menu) {
-				for _, name := range append([]string{"Review", "Activity"}, collections...) {
-					if menu.Item(name).Chosen() {
-						if singularKind[name] != "" {
-							a.openGroup(name)
-						} else {
-							a.browse(name, "")
-						}
-					}
-				}
-			})
-		}
-		if !onIOS && !a.chat.open && a.hasKnowledgePanel() && a.iconButton(c, "knowledge", "panel-right", "From this note", true).Tooltip("Knowledge panel").Clicked() {
-			k := &a.knowledge
-			width, _ := c.Size()
-			visible := a.showKnowledgePanel(width)
-			k.hidden = visible
-			k.expanded = !visible
-			c.Invalidate()
 		}
 		if a.iconButton(c, "search", "search", "Search", true).Clicked() {
 			a.openPalette()
@@ -232,9 +192,6 @@ func (a *app) menuView(c *ui.Context) {
 					if !p.journal() && action("rename", "pencil", "Rename") {
 						a.startRename()
 					}
-					if p.exists && action("publish", "link", "Publish…") {
-						a.publishNote(p)
-					}
 					if action("copy", "copy", "Copy page as Markdown") {
 						a.flushEditing()
 						c.WriteClipboard(string(core.Serialize(p.doc)))
@@ -282,24 +239,6 @@ func (a *app) dayTitle(c *ui.Context, key string, p *pageState) ui.Element {
 // dayTitleRow is a day page's title, which opens the calendar, with the
 // previous and next day beside it and Today.
 func (a *app) dayTitleRow(c *ui.Context, p *pageState) {
-	if a.journal && a.knowledge.wide && a.sheet == &a.note {
-		ui.Row(c).Grow(1).Gap(10).AlignItems(ui.Center).Children(func() {
-			t := todayHeading().on(ui.Text(c, "Today")).Font(serifFaces).Cursor(ui.CursorPointer)
-			a.titleAt = t.Bounds()
-			if t.Clicked() {
-				a.openCalendar(t.Bounds())
-			}
-			tsBody.w(400).on(ui.Text(c.Key("journal date"), p.shownName())).Font(uiFace).SingleLine().Shrink(1).TextColor(a.th.text2).Padding(max(0, tsTitle.line-tsBody.line), 0, 0, 2)
-			ui.Box(c).Grow(1)
-			if a.iconButton(c, "prev day", "chevron-left", "Previous day", true).Clicked() {
-				a.stepDay(-1)
-			}
-			if a.iconButton(c, "next day", "chevron-right", "Next day", true).Clicked() {
-				a.stepDay(1)
-			}
-		})
-		return
-	}
 	layout := ui.Column(c).Gap(4)
 	if a.gut >= colLeft {
 		layout.Row().AlignItems(ui.Center)

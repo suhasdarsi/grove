@@ -23,13 +23,12 @@ import (
 // is the graph's, in grove/config.json.
 
 type settings struct {
-	Sites    map[string]publishSite `json:"sites,omitempty"`
-	Shared   bool                   `json:"sharedFolder,omitempty"`
-	Bookmark string                 `json:"folderBookmark,omitempty"`
-	Graph    string                 `json:"graph,omitempty"`
-	Theme    string                 `json:"theme,omitempty"`    // "", "light" or "dark"; "" follows the system
-	Weight   int                    `json:"weight,omitempty"`   // the text weight, 100 to 800; 0 is 400
-	Features []string               `json:"features,omitempty"` // fontOptions' tags turned on
+	Shared   bool     `json:"sharedFolder,omitempty"`
+	Bookmark string   `json:"folderBookmark,omitempty"`
+	Graph    string   `json:"graph,omitempty"`
+	Theme    string   `json:"theme,omitempty"`    // "", "light" or "dark"; "" follows the system
+	Weight   int      `json:"weight,omitempty"`   // the text weight, 100 to 800; 0 is 400
+	Features []string `json:"features,omitempty"` // fontOptions' tags turned on
 
 	NoAutoUpdate  bool      `json:"noAutoUpdate,omitempty"` // "Check for updates automatically" off
 	UpdateChecked time.Time `json:"updateChecked,omitzero"` // the last check that reached GitHub
@@ -188,7 +187,7 @@ func readSettingsFile(path string) (settings, []byte, error) {
 // mergedSettings is what to write: this process's settings, with what
 // another Grove (a second process, another copy) saved since this one
 // last read or wrote the file. Each setting this process did not change
-// since takes the file's value; one it changed keeps its own. Sites, keys
+// since takes the file's value; one it changed keeps its own. Keys
 // and tag views merge entry by entry; the launch folder's path, shared
 // flag and grant as one. This process's settings take the merge, but for
 // the folder: the one it has open stays its own (a.prefs' folder is the
@@ -245,7 +244,7 @@ var folderKeys = []string{"graph", "folderBookmark", "sharedFolder"}
 
 // merge3 merges mine and theirs, both changed from base: a key mine left
 // as base had it takes theirs (gone if theirs has none), else mine's.
-// With nested, objects under "sites", "keys" and "tagViews" merge a level
+// With nested, objects under "keys" and "tagViews" merge a level
 // deeper, entry by entry.
 func merge3(base, mine, theirs map[string]any, nested bool) map[string]any {
 	out := map[string]any{}
@@ -277,7 +276,7 @@ func merge3(base, mine, theirs map[string]any, nested bool) map[string]any {
 		b, bok := base[k]
 		m, mok := mine[k]
 		t, tok := theirs[k]
-		if nested && (k == "sites" || k == "keys" || k == "tagViews") {
+		if nested && (k == "keys" || k == "tagViews") {
 			bm, _ := b.(map[string]any)
 			mm, _ := m.(map[string]any)
 			tm, _ := t.(map[string]any)
@@ -567,11 +566,6 @@ func (s *shell) view(c *ui.Context) {
 			}
 		}()
 	}
-	if old.publish.pending != nil {
-		old.notice = "Wait for publishing to finish before switching libraries."
-		c.Invalidate()
-		return
-	}
 	// Saved now so a failing save refuses at once, not after a long load;
 	// loaded saves again for what was typed while the folder loaded.
 	if err := old.flushNow(); err != nil {
@@ -670,10 +664,6 @@ func (s *shell) loaded(c *ui.Context) {
 		return
 	}
 	a := got.a
-	if old.publish.pending != nil {
-		fail("Wait for publishing to finish before switching libraries.")
-		return
-	}
 	if err := old.flushNow(); err != nil {
 		fail("Did not switch folders: " + err.Error())
 		return

@@ -188,21 +188,6 @@ func TestAPageStartingWithADotLoadsAgain(t *testing.T) {
 	}
 }
 
-// An exported site can be read by a web server it is copied to.
-func TestAnExportedSiteIsReadableByOthers(t *testing.T) {
-	s := &siteSnapshot{files: map[string][]byte{"index.html": []byte("<p>x</p>")}}
-	index, err := s.write(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if st, _ := os.Stat(index); st.Mode().Perm() != 0o644 {
-		t.Fatalf("file mode %v", st.Mode().Perm())
-	}
-	if st, _ := os.Stat(filepath.Dir(index)); st.Mode().Perm() != 0o755 {
-		t.Fatalf("folder mode %v", st.Mode().Perm())
-	}
-}
-
 // A date format whose day names would take a page's name is refused.
 func TestADateFormatClashingWithAPageIsRefused(t *testing.T) {
 	h := links(t, "- x\n", map[string]string{
@@ -252,10 +237,8 @@ func TestANewerChoiceStopsAFolderStillLoading(t *testing.T) {
 	tt.Frame()
 	slow := &graphLoad{dir: "A", done: make(chan loadedGraph, 1)}
 	s.loading = slow
-	h.a.publish.pending = make(chan publishResult) // the newer choice is refused: publishing
-	h.a.switchTo = t.TempDir()
+	h.a.switchTo = filepath.Join(t.TempDir(), "missing") // the newer choice is refused: no folder
 	tt.Frame()
-	h.a.publish.pending = nil
 	slow.done <- loadedGraph{a: &app{g: &graph{byName: map[string]*pageState{}}}}
 	tt.Advance(time.Second)
 	if s.a != h.a || s.loading != nil {
