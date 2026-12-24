@@ -4,27 +4,18 @@ import "strings"
 
 // Include tags used in the graph and templates that have never been used.
 func (g *graph) eachSupertag(visit func(key, name string)) {
-	visit(actionKey, actionSupertag)
 	for key, p := range g.byName {
-		if key != actionKey && (p.exists || p.dirty) && templateBlock(p) != nil && len(g.supertags[key]) == 0 {
+		if (p.exists || p.dirty) && templateBlock(p) != nil && len(g.supertags[key]) == 0 {
 			visit(key, p.name)
 		}
 	}
 	for key := range g.supertags {
-		if key != actionKey {
-			visit(key, g.supertagName(key))
-		}
+		visit(key, g.supertagName(key))
 	}
 }
 
-// actionKey is the built-in supertag's key.
-var actionKey = strings.ToLower(actionSupertag)
-
 func (g *graph) supertagName(name string) string {
 	key := strings.ToLower(name)
-	if key == actionKey {
-		return actionSupertag
-	}
 	if p := g.byName[key]; p != nil && (p.exists || templateBlock(p) != nil) {
 		return p.name
 	}

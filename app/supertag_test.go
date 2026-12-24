@@ -29,7 +29,7 @@ func TestSupertagFieldsUseOrdinaryOutlineBlocks(t *testing.T) {
 	for _, child := range b.Children {
 		got = append(got, child.Content)
 	}
-	if want := "Due: 2026-12-03|Ask everyone for availability|Owner: Alex|Captured:|Source:"; strings.Join(got, "|") != want {
+	if want := "Due: 2026-12-03|Ask everyone for availability|Owner: Alex"; strings.Join(got, "|") != want {
 		t.Fatalf("unexpected fields: %v", got)
 	}
 	if taskField(b, taskDue, "due") != "2026-12-03" || len(b.Properties) != 0 {

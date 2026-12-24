@@ -752,6 +752,9 @@ func (a *app) createTaggedBlock(tag *pageState) {
 			return err
 		}
 		for _, field := range a.tagDefs(name) {
+			if field.Legacy {
+				continue
+			}
 			if err := core.AppendField(p.doc, b, field); err != nil {
 				return err
 			}

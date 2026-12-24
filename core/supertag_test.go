@@ -283,8 +283,16 @@ func TestTemplateFields(t *testing.T) {
 	if !reflect.DeepEqual(got, []Field{{Name: "Status", Value: "Draft", Type: TypeText}}) {
 		t.Fatalf("%v", got)
 	}
-	if got := TemplateFields("action item", nil); len(got) != 3 || got[0].Name != "Due" {
+	if got := TemplateFields("action item", nil); len(got) != 3 || got[0].Name != "Due" || !got[0].Legacy {
 		t.Fatalf("%v", got)
+	}
+	// Read, never added: tagging a page writes none of them.
+	doc = parseText("- body\n")
+	if _, err := AddPageTag(doc, "Action Item", func(tag string) []Field { return TemplateFields(tag, nil) }); err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.text(); got != "#[[Action Item]]\n\n- body\n" {
+		t.Fatalf("%q", got)
 	}
 }
 

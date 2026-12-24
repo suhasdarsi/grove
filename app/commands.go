@@ -161,10 +161,8 @@ func init() {
 			},
 			enabled: pageShown},
 		{id: "deleteTag", name: "Delete tag…", group: "Page", menu: "File",
-			run: func(a *app, c *ui.Context) { a.askDeleteTag(a.shown.name) },
-			enabled: func(a *app) bool {
-				return a.supertagDetail && a.shown != nil && !strings.EqualFold(a.g.supertagName(a.shown.name), actionSupertag)
-			}},
+			run:     func(a *app, c *ui.Context) { a.askDeleteTag(a.shown.name) },
+			enabled: func(a *app) bool { return a.supertagDetail && a.shown != nil }},
 		{id: "favorite", name: "Favorite", group: "Page", menu: "File",
 			run:     func(a *app, c *ui.Context) { a.toggleFavorite(a.shown.name) },
 			enabled: pageShown, checked: func(a *app) bool { return pageShown(a) && a.isFavorite(a.shown.name) }},

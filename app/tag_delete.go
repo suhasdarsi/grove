@@ -31,10 +31,6 @@ type tagDeleteAsk struct {
 // plan is read from the files.
 func (a *app) askDeleteTag(tag string) {
 	tag = a.g.supertagName(tag)
-	if strings.EqualFold(tag, actionSupertag) { // Today's actions are found by it
-		a.notice = "#" + actionSupertag + " is Grove's own tag for the day's actions, so it can't be deleted."
-		return
-	}
 	ask := &tagDeleteAsk{tag: tag}
 	if err := a.leaveForFiles(); err != nil { // every draft in, so the plan is read from what is shown
 		a.notice = "Could not delete #" + tag + ": " + err.Error()

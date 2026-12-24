@@ -136,7 +136,7 @@ func (a *app) applySupertag(name string) {
 	a.editTags[key] = true
 	changed := false
 	for _, field := range a.tagDefs(name) {
-		if child, _ := findSupertagField(b, field.Name); child != nil {
+		if child, _ := findSupertagField(b, field.Name); child != nil || field.Legacy {
 			continue
 		}
 		for _, kv := range b.Properties {

@@ -68,12 +68,10 @@ func walkUses(blocks []*Block, prefix []int, visit func(path []int, b *Block)) {
 	}
 }
 
-// ActionItem is the built-in tag Today uses for carried tasks.
-const ActionItem = "Action Item"
-
-// builtinFields are the fields a built-in tag has even without a
-// definition block.
-var builtinFields = map[string][]string{"action item": {"Due", "Captured", "Source"}}
+// legacyFields are the fields the "Action Item" tag had built in. They are
+// still read without a definition, so tasks tagged with it keep their
+// fields, but Grove writes none of them into a new use (Field.Legacy).
+var legacyFields = map[string][]string{"action item": {"Due", "Captured", "Source"}}
 
 // Field is one "Name: value" line. A tag's definition of it also has
 // its type and, for a choice, its options (fieldtype.go).
@@ -84,6 +82,7 @@ type Field struct {
 	Type      string       `json:"type,omitempty"`
 	Options   []string     `json:"options,omitempty"`
 	Colors    OptionColors `json:"optionColors,omitempty"`
+	Legacy    bool         `json:"-"` // of legacyFields, not of a definition: read, never added
 }
 
 // ReadField reads a "Name: value" line. Whether it is a field depends on
@@ -209,8 +208,8 @@ func TagLine(line string) ([]string, bool) {
 }
 
 // TemplateFields are the fields a tag page's definition block defines,
-// with their defaults, types and options, plus a built-in tag's own
-// (text). page may be nil.
+// with their defaults, types and options, plus legacyFields (text). page
+// may be nil.
 func TemplateFields(tag string, page *Document) []Field {
 	var fields []Field
 	add := func(f Field) {
@@ -232,8 +231,8 @@ func TemplateFields(tag string, page *Document) []Field {
 			}
 		}
 	}
-	for _, name := range builtinFields[strings.ToLower(tag)] {
-		add(Field{Name: name, Type: TypeText})
+	for _, name := range legacyFields[strings.ToLower(tag)] {
+		add(Field{Name: name, Type: TypeText, Legacy: true})
 	}
 	return fields
 }
@@ -704,7 +703,7 @@ func AddPageTagAdopting(doc *Document, tag string, defs Defs) (bool, []string, e
 		h = PreHeader(pre, defs)
 		at = h.end
 		for _, f := range defs(tag) {
-			if _, ok := PreField(pre, f.Name, defs); ok {
+			if _, ok := PreField(pre, f.Name, defs); ok || f.Legacy {
 				continue
 			}
 			insertLine(doc, pre, at, FieldLine(f))

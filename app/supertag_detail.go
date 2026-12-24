@@ -102,7 +102,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	view := a.tagView(name)
 	all := a.tagged(name)
 	arr := a.arrangement(name, a.filterResults(name, all), view)
-	if len(all) == 0 && templateBlock(tag) == nil && !tag.unsaved() && strings.ToLower(name) != actionKey {
+	if len(all) == 0 && templateBlock(tag) == nil && !tag.unsaved() {
 		a.goTo = &place{pages: pagesAll} // the tag is gone: no use, no definition
 		c.Invalidate()
 	}
@@ -193,7 +193,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 					c.Invalidate()
 				}
 				m.Separator()
-				if m.Item("Delete tag…").Disabled(strings.EqualFold(name, actionSupertag)).Chosen() {
+				if m.Item("Delete tag…").Chosen() {
 					a.askDeleteTag(name)
 					c.Invalidate()
 				}

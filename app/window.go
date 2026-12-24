@@ -67,11 +67,7 @@ func (a *app) sideItems() []sideItem {
 // with a definition, by name (case ignored): the sidebar's.
 func (g *graph) tagNames() []string {
 	var names []string
-	g.eachSupertag(func(key, name string) {
-		if key != actionKey || g.tagBlocks[key] > 0 || g.byName[key] != nil && templateBlock(g.byName[key]) != nil {
-			names = append(names, name)
-		}
-	})
+	g.eachSupertag(func(_, name string) { names = append(names, name) })
 	slices.SortFunc(names, func(x, y string) int {
 		return cmp.Or(strings.Compare(strings.ToLower(x), strings.ToLower(y)), strings.Compare(x, y))
 	})
@@ -339,7 +335,7 @@ func (a *app) tagMenu(c *ui.Context, m *ui.Menu, name string) {
 		a.openSupertagDefinition(to.p)
 	}
 	m.Submenu("Colour", func(colors *ui.Menu) { a.tagColorItems(colors, name) })
-	if m.Item("Delete tag…").Disabled(strings.EqualFold(name, actionSupertag)).Chosen() {
+	if m.Item("Delete tag…").Chosen() {
 		a.askDeleteTag(name)
 	}
 	m.Separator()

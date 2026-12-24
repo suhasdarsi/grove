@@ -176,20 +176,16 @@ func TestDeleteTagDryRunIsTheRun(t *testing.T) {
 	}
 }
 
-// Action Item is never deleted, by any way in: nothing is written.
-func TestDeleteTagRefusesActionItem(t *testing.T) {
+// Action Item is a tag like any other to delete; the Due: and Captured:
+// lines that carry a task to Today stay, field removal or not.
+func TestDeleteActionItemKeepsTheLinesThatCarryATask(t *testing.T) {
 	files := deleteFixture()
-	files["pages/Calls.md"] = "- call #[[Action Item]]\n"
+	files["pages/Calls.md"] = "- TODO call #[[Action Item]]\n\t- Due: 2026-12-01\n\t- Captured: 2026-11-30\n"
 	dir := deleteGraph(t, files)
-	os.WriteFile(filepath.Join(dir, "pages", "Action%20Item.md"), []byte("- Supertag fields\n  supertag-template:: true\n"), 0o644)
-	for _, name := range []string{"action item", "Action%20Item"} {
-		for _, dry := range []bool{true, false} {
-			if _, err := DeleteTag(dir, name, false, dry, when); err == nil {
-				t.Fatalf("%s dry %v: deleted", name, dry)
-			}
-		}
+	if _, err := DeleteTag(dir, "action item", true, false, when); err != nil {
+		t.Fatal(err)
 	}
-	if got := fileAt(t, dir, "pages/Calls.md"); got != "- call #[[Action Item]]\n" {
+	if got := fileAt(t, dir, "pages/Calls.md"); got != "- TODO call\n\t- Due: 2026-12-01\n\t- Captured: 2026-11-30\n" {
 		t.Fatalf("calls %q", got)
 	}
 }

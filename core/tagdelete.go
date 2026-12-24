@@ -73,9 +73,6 @@ func DeleteTag(dir, tag string, fields, dry bool, now time.Time) (TagDeletion, e
 
 func planTagDeletion(dir, tag string, fields bool) (TagDeletion, error) {
 	res := TagDeletion{Tag: tag, DryRun: true, Written: []DeleteFile{}, NotWritten: []DeleteFile{}}
-	if strings.EqualFold(strings.TrimSpace(tag), ActionItem) { // the day's actions are found by it
-		return res, fmt.Errorf("#%s is Grove's own tag for the day's actions; it can't be deleted", ActionItem)
-	}
 	g, err := LoadGraph(dir)
 	if err != nil {
 		return res, err
@@ -87,9 +84,6 @@ func planTagDeletion(dir, tag string, fields bool) (TagDeletion, error) {
 	if tp != nil {
 		tag = tp.Name
 		res.Tag = tag
-	}
-	if strings.EqualFold(tag, ActionItem) { // reached by another spelling (a legacy file name)
-		return res, fmt.Errorf("#%s is Grove's own tag for the day's actions; it can't be deleted", ActionItem)
 	}
 	read := func(p *Page) ([]byte, *Document, error) {
 		raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p.File)))
@@ -307,7 +301,9 @@ func onlyDefinition(doc *Document, t *Block) bool {
 func untagDoc(doc *Document, tag string, fields bool, defs Defs, f *DeleteFile) error {
 	own := map[string]bool{} // the tag's fields, by lower name
 	for _, fd := range defs(tag) {
-		own[strings.ToLower(fd.Name)] = true
+		if !fd.Legacy { // a task's Due: line stays: it is what carries the task
+			own[strings.ToLower(fd.Name)] = true
+		}
 	}
 	onlyMine := func(others []string, name string) bool {
 		if !own[strings.ToLower(name)] {

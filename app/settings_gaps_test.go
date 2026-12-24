@@ -186,15 +186,6 @@ func TestTheLaunchFolderMergesAsOne(t *testing.T) {
 	}
 }
 
-// Action Item is Grove's own tag: it is never deleted.
-func TestActionItemIsNotDeleted(t *testing.T) {
-	h := openPage(t, "- x\n")
-	h.a.askDeleteTag("action item")
-	if h.a.tagDeleting != nil || !strings.Contains(h.a.notice, "can't be deleted") {
-		t.Fatalf("asked %v, notice %q", h.a.tagDeleting != nil, h.a.notice)
-	}
-}
-
 // A settings save that fails says so in Settings until one works.
 func TestAFailedSettingsSaveStaysShown(t *testing.T) {
 	h := openPage(t, "- x\n")

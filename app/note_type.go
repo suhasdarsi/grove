@@ -13,8 +13,8 @@ import (
 )
 
 // A tag with a definition is a type: a page takes at most one, from
-// "+ Add type" under its title. Action Item is part of the task workflow,
-// not a type of note.
+// "+ Add type" under its title. Action Item, the old task tag, is not a
+// type of note.
 func (a *app) pickerType(name string) bool {
 	return !strings.EqualFold(name, actionSupertag) && templateBlock(a.g.find(name)) != nil
 }
