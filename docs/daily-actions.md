@@ -11,7 +11,8 @@ Undo. Click a carried row or its bullet to edit the task in the focused
 outline. Fold the list with the heading's arrow. **Settings › General › Show
 due tasks on Today** turns it off. Today uses the computer's local date.
 
-Add dates as child bullets, in the ISO form YYYY-MM-DD. For example:
+Add dates as child bullets: `Due:` takes the ISO form YYYY-MM-DD or a journal
+link such as `[[Dec 5th, 2026]]`, which is what a date field saves. For example:
 
     - TODO Draft the meeting agenda
       - Due: 2026-12-03

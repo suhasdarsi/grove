@@ -55,14 +55,18 @@ func (a *app) carryHead(c *ui.Context) {
 	line := ui.Row(c.Key("carried head")).AlignItems(ui.Start).Padding(0, a.gut, rowGap, a.gut-arrowW).MinHeight(a.controlHeight(lh))
 	hovered := line.Hovered()
 	line.Children(func() {
-		arrow := ui.Box(c.Key("arrow")).Size(arrowW, lh).Shrink(0).Cursor(ui.CursorPointer).Label(pick(folded, "Expand", "Collapse"))
-		col := pick(arrow.Hovered(), th.text2, th.text3)
+		// The heading is no row the fold keys act on: the arrow is a
+		// button, reached by Tab and pressed by Enter or Space.
+		arrow := ui.Box(c.Key("arrow")).Size(arrowW, lh).Shrink(0).Cursor(ui.CursorPointer).Radius(4).
+			Role(ui.RoleButton).Focusable().Label(pick(folded, "Expand", "Collapse") + " carried tasks")
+		focused := arrow.Focused()
+		col := pick(arrow.Hovered() || focused, th.text2, th.text3)
 		arrow.Draw(func(p *ui.Painter, rc ui.Rect) {
-			if folded || hovered || a.journal {
+			if folded || hovered || focused || a.journal {
 				drawIcon(p, rc, pick(folded, "chevron-right", "chevron-down"), 14, col)
 			}
 		})
-		if arrow.Clicked() {
+		if arrow.Clicked() || arrow.Shortcut(0, ui.KeyEnter) || arrow.Shortcut(0, ui.KeySpace) {
 			a.prefs.CarryFolded = !folded
 			a.saveSettings()
 			a.version++

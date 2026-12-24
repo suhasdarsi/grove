@@ -60,8 +60,8 @@ standard error with a non-zero exit status.
 - A block reference is `((uuid))`: the text of the block with that `id::`.
 - Tasks start with `TODO`, `DOING`, `DONE` or `CANCELED`; a priority follows
   as `[#A]`: `- TODO [#A] Order the seeds`.
-- An open task with a `Due: 2026-12-05` child (ISO date, no brackets) shows
-  on Today from that day, tagged or not. Don't write an Action Item block or
+- An open task with a `Due: 2026-12-05` child (or a journal link such as
+  `Due: [[Dec 5th, 2026]]`) shows on Today from that day, tagged or not. Don't write an Action Item block or
   tag for it: Grove gathers these itself.
 - Headings are `- ## Heading`. Bold `**x**`, italic `*x*`, code `` `x` ``,
   strikethrough `~~x~~`, highlight `==x==`.

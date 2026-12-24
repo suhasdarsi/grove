@@ -126,3 +126,43 @@ func TestTypingATypesHashtagMakesANormalTag(t *testing.T) {
 		t.Fatalf("notice %q", h.a.notice)
 	}
 }
+
+// With no type anywhere, "+ Add type" is there all the same, and its
+// "New type…" makes the first.
+func TestAddTypeMakesTheFirstType(t *testing.T) {
+	h := open(t, "pages/Acme.md", map[string]string{"pages/Acme.md": "- A note\n"})
+	h.tt.Frame()
+	h.click("Add type")
+	h.chooseMenu("New type…")
+	h.tt.Frame()
+	h.enter("Vendor")
+	if templateBlock(h.a.g.find("Vendor")) == nil {
+		t.Fatal("no first type")
+	}
+	h.wantFileOf("pages/Acme.md", "#Vendor\n\n- A note\n")
+}
+
+// Closing brackets typed over the ones Grove paired leave no extras, for
+// a tag as for a link.
+func TestTypingABracketedTagLeavesNoExtraBrackets(t *testing.T) {
+	for _, typed := range []string{"#[[Some Tag]]", "#[[Organization]]", "[[Some Page]]"} {
+		h := open(t, "pages/p.md", map[string]string{
+			"pages/p.md":            "- New\n",
+			"pages/Organization.md": organizationTag,
+		})
+		h.editAt("New", runeLen("New"))
+		h.tt.Type(" ")
+		h.typeEach(typed)
+		if got := h.a.text; got != "New "+typed {
+			t.Fatalf("typing %s gave %q", typed, got)
+		}
+		h.typeEach(" after")
+		h.key(0, ui.KeyEscape)
+		h.key(0, ui.KeyEscape)
+		h.tt.Frame()
+		h.flushAll()
+		if got := h.fileOf("pages/p.md"); !strings.HasPrefix(got, "- New "+typed+" after\n") {
+			t.Fatalf("typing %s wrote %q", typed, got)
+		}
+	}
+}

@@ -59,7 +59,7 @@ func (a *app) pageProps(c *ui.Context) {
 	tags := core.PreHeader(pre, a.tagDefs).Tags
 	fields, text := a.pageFields(pre)
 	adding := a.supertagEdit != nil && a.supertagEdit.p == p && a.supertagEdit.addTag
-	showType := !adding && !p.journal() && !p.template && a.pageType(tags) == "" && a.hasNoteType()
+	showType := !adding && !p.journal() && !p.template && a.pageType(tags) == ""
 	head := ui.Column(c.Key("page header")).Gap(4)
 	if len(tags) > 0 || len(fields) > 0 || text != "" || adding || showType {
 		head.Padding(12, 0, 10, 0)
@@ -205,7 +205,8 @@ func (a *app) pageTypePicker(c *ui.Context, p *pageState) {
 	}
 	b.Children(func() { iconEl(c, "plus", th.text2); tsUI.w(500).on(ui.Text(c, "Add type")).TextColor(th.text2) })
 	a.pickerMenu(c, b, func(m *ui.Menu) {
-		for _, it := range a.noteTypes() {
+		types := a.noteTypes()
+		for _, it := range types {
 			if m.Item(it.name).Content(func(x ui.MenuItemContent) {
 				ui.Row(x.Context).AlignItems(ui.Center).Gap(8).Children(func() {
 					a.tagIcon(x.Context, it.name, 19, x.Muted)
@@ -218,7 +219,9 @@ func (a *app) pageTypePicker(c *ui.Context, p *pageState) {
 				return
 			}
 		}
-		m.Separator()
+		if len(types) > 0 {
+			m.Separator()
+		}
 		if m.Item("New type…").Chosen() {
 			a.startSupertagEdit(c, supertagCell{p: p, addTag: true, newType: true, in: a.sheet}, "")
 		}

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"grove/core"
 )
@@ -58,11 +57,6 @@ func taskField(b *core.Block, prefix, legacyKey string) string {
 	return property(b, legacyKey)
 }
 
-func validDate(day string) bool {
-	_, err := time.Parse(dayLayout, day)
-	return err == nil
-}
-
 func taskOpen(b *core.Block) bool {
 	switch marker(b.Content) {
 	case "TODO", "DOING", "NOW", "LATER", "WAITING":
@@ -71,15 +65,26 @@ func taskOpen(b *core.Block) bool {
 	return false
 }
 
-func taskEligible(p *pageState, b *core.Block, day string) bool {
+// dueDay is the day a task's Due names, as a date field reads one:
+// 2026-12-05 or a journal link such as [[Dec 5th, 2026]]; "" for none.
+func dueDay(b *core.Block, format string) string {
+	day, ok := core.DateOf(taskField(b, taskDue, "due"), format)
+	if !ok {
+		return ""
+	}
+	return day
+}
+
+func taskEligible(p *pageState, b *core.Block, day, format string) bool {
 	if !taskOpen(b) {
 		return false
 	}
-	due, capture := taskField(b, taskDue, "due"), taskField(b, taskCaptured, "captured")
+	capture := taskField(b, taskCaptured, "captured")
 	if capture == "" {
 		capture = p.date()
 	}
-	return capture == day || validDate(due) && due <= day
+	due := dueDay(b, format)
+	return capture == day || due != "" && due <= day
 }
 
 // importedID is the stable id of a block Grove once wrote, such as Today's
@@ -112,11 +117,11 @@ func (a *app) refreshDaily(day string) {
 			continue // Tasks written in Today stay in place.
 		}
 		walk(p.doc.Blocks, func(b *core.Block) {
-			if seen[b] || !taskEligible(p, b, day) {
+			if seen[b] || !taskEligible(p, b, day, a.g.dateFmt) {
 				return
 			}
 			seen[b] = true
-			tasks = append(tasks, ranked{carriedTask{p, b}, taskField(b, taskDue, "due"), b.Priority})
+			tasks = append(tasks, ranked{carriedTask{p, b}, dueDay(b, a.g.dateFmt), b.Priority})
 		})
 	}
 	slices.SortStableFunc(tasks, func(x, y ranked) int {
@@ -127,7 +132,7 @@ func (a *app) refreshDaily(day string) {
 			return key
 		}
 		due := func(day string) string {
-			if !validDate(day) {
+			if day == "" {
 				return "9999-99-99"
 			}
 			return day

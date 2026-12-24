@@ -19,9 +19,13 @@ func (a *app) pickerType(name string) bool {
 	return !strings.EqualFold(name, actionSupertag) && templateBlock(a.g.find(name)) != nil
 }
 
+// linkEndingAt is the target of the [[link]] or #[[tag]] whose closing
+// brackets end at caret.
 func linkEndingAt(text string, caret int) string {
+	r := []rune(text)
 	for _, t := range tokenize(text) {
-		if t.kind == tokLink && t.end+2 == caret {
+		bracketed := t.kind == tokTag && t.start >= 3 && string(r[t.start-3:t.start]) == "#[["
+		if (t.kind == tokLink || bracketed) && t.end+2 == caret {
 			return strings.TrimSpace(t.target)
 		}
 	}
@@ -60,15 +64,6 @@ func (a *app) noteTypes() []acItem {
 		return strings.ToLower(types[i].name) < strings.ToLower(types[j].name)
 	})
 	return types
-}
-
-func (a *app) hasNoteType() bool {
-	for p := range a.g.templates {
-		if a.pickerType(p.name) {
-			return true
-		}
-	}
-	return false
 }
 
 func (a *app) pageType(tags []string) string {
