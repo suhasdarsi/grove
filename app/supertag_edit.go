@@ -56,6 +56,7 @@ type supertagEdit struct {
 	moved        bool     // the arrows moved: Enter then takes the option reached
 	reveal       bool     // scroll to the active option on open or keyboard navigation
 	at           ui.Rect  // the input, last frame: the options hang from it
+	caretTo      int      // a completion put text in: the caret goes to caretTo-1 next frame; 0 none
 }
 
 // shown are the options the typed text leaves: all of them until the
@@ -150,8 +151,17 @@ func (a *app) startSupertagEdit(c *ui.Context, cell supertagCell, value string) 
 		}
 	}
 	a.supertagEdit = edit
+	a.ac, a.acShut, a.prevText = nil, edit.text, edit.text // [[ or @ opens a list once typed
+	a.prevLo, a.prevHi = 0, 0
 	edit.ref.Focus()
 	c.Invalidate()
+}
+
+// fieldCompletes is whether a field's value is being typed, where [[, ((
+// and @ offer what to refer to.
+func (a *app) fieldCompletes() bool {
+	e := a.supertagEdit
+	return a.editing == nil && e != nil && e.choices == nil && !e.addTag && !e.name && !e.newNote && e.opt == 0 && e.field != ""
 }
 
 func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
@@ -161,6 +171,14 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 		Placeholder(pick(edit.choices != nil, "Search…", label)).TextColor(th.text).PlaceholderColor(th.text2).CaretColor(th.accent).
 		SelectionColor(th.textSel).FocusRingColor(th.accent).Grow(1).MinWidth(0).
 		OnTextKey(func(k ui.TextKey) bool {
+			if a.ac != nil && a.fieldCompletes() {
+				text := k.Text()
+				_, caret := a.caretFor(text)
+				a.text, a.caret = text, caret
+				if a.completionKey(k, text, caret) {
+					return true
+				}
+			}
 			if edit.choices != nil && k.Mods == 0 { // a choice: arrows walk the options, Enter takes one
 				shown := edit.shown()
 				switch k.Key {
@@ -216,6 +234,9 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 		edit.toEnd = false
 		input.ReplaceText(0, math.MaxInt, edit.text) // the input's own copy too, caret after it
 	}
+	if a.fieldCompletes() {
+		a.fieldCompletion(c, edit, input)
+	}
 	if input.Focused() && !edit.focused {
 		if !edit.multi { // a multi-select types on after its options
 			input.SetTextSelection(0, runeLen(edit.text))
@@ -225,6 +246,29 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 		edit.done = 1
 		c.Invalidate()
 	}
+}
+
+// fieldCompletion runs the list of references under a field's input.
+func (a *app) fieldCompletion(c *ui.Context, edit *supertagEdit, input ui.Element) {
+	if edit.caretTo > 0 {
+		at := edit.caretTo - 1
+		edit.caretTo = 0
+		input.ReplaceText(0, math.MaxInt, edit.text)
+		input.SetTextSelection(at, at)
+		a.anchor, a.caret = at, at
+	} else {
+		a.anchor, a.caret = input.TextAnchorCaret()
+	}
+	a.text, a.caretText = edit.text, edit.text
+	a.wantCaret = -1
+	a.autoPair(c)
+	if a.text != edit.text { // [[ or (( was closed
+		edit.text, edit.caretTo = a.text, max(a.wantCaret, 0)+1
+		a.wantCaret = -1
+		c.Invalidate()
+	}
+	a.updateCompletion()
+	a.completionView(c, input)
 }
 
 // Inline fields, headings and tables share the editor and checkbox lifecycle.
@@ -528,6 +572,9 @@ func (a *app) finishSupertagEdit(save bool) {
 		return
 	}
 	a.supertagEdit = nil
+	if a.editing == nil {
+		a.ac = nil
+	}
 	if edit.done != 0 {
 		save = edit.done > 0
 	}

@@ -12,9 +12,9 @@ func TestFieldLinksAreLinkedReferences(t *testing.T) {
 	const notes = "- Lunch #Book\n  - Press: [[Ace]]\n  - with notes\n- unrelated\n"
 	const header = "#Book\nPress: [[Ace]]\nStatus:\n\n- body\n"
 	h := open(t, "pages/Ace.md", map[string]string{
-		"pages/Ace.md":    "- the publisher\n",
-		"pages/Book.md":   bookType,
-		"pages/Notes.md":  notes,
+		"pages/Ace.md":   "- the publisher\n",
+		"pages/Book.md":  bookType,
+		"pages/Notes.md": notes,
 		"pages/Novel.md": header,
 	})
 	h.tt.Frame()

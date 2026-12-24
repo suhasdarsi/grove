@@ -12,8 +12,9 @@ import (
 	"grove/core"
 )
 
-// completion is the list under the caret while a [[link]], a #supertag or a
-// ((block reference)) is typed (DESIGN.md section 5, Autocomplete).
+// completion is the list under the caret while a [[link]], a #supertag, a
+// ((block reference)) or an @ reference is typed (DESIGN.md section 5,
+// Autocomplete), in a block or a field's editor.
 type completion struct {
 	kind   tokKind // tokLink, tokTag or tokBlockRef
 	start  int     // where the typed name starts, in runes
@@ -21,13 +22,21 @@ type completion struct {
 	items  []acItem
 	chosen int
 	reveal bool
+	blocks []acItem // @: the graph's tagged blocks, collected once for this @
 }
+
+// tokAt is a completion of @: pages and tagged blocks.
+const tokAt tokKind = 101
+
+// atLen is the most typed after @ that is still a name being looked for.
+const atLen = 60
 
 type acItem struct {
 	name   string      // the page's name; a block's first line
 	create bool        // "New page": no page has the name
 	p      *pageState  // a block's page
-	b      *core.Block // a block, for ((
+	b      *core.Block // a block, for (( and @
+	tag    string      // @: the tagged block's type
 }
 
 const (
@@ -91,18 +100,29 @@ func completionAt(text string, caret int) (kind tokKind, start int, ok bool) {
 	if k > ls && r[k-1] == '#' && (k-1 == ls || strings.ContainsRune(" \t(", r[k-2])) {
 		return tokTag, k, true
 	}
+	// @ at the start of a line or after a space: never in an email.
+	for j := caret - 1; j >= ls && j >= caret-atLen-1; j-- {
+		if r[j] != '@' {
+			continue
+		}
+		if j > ls && r[j-1] != ' ' && r[j-1] != '\t' || j+1 < caret && r[j+1] == ' ' {
+			break
+		}
+		return tokAt, j + 1, true
+	}
 	return 0, 0, false
 }
 
 // updateCompletion opens, updates or closes the list for the text and
 // caret as they are now.
 func (a *app) updateCompletion() {
-	if a.editing == nil || a.anchor != a.caret || a.text == a.acShut {
+	field := a.fieldCompletes()
+	if a.editing == nil && !field || a.anchor != a.caret || a.text == a.acShut {
 		a.ac = nil
 		return
 	}
 	kind, start, ok := completionAt(a.text, a.caret)
-	if !ok {
+	if !ok || field && (kind == tokTag || kind == tokSlash) { // a field takes links and references
 		a.ac = nil
 		return
 	}
@@ -110,8 +130,18 @@ func (a *app) updateCompletion() {
 	if a.ac != nil && a.ac.kind == kind && a.ac.start == start && a.ac.query == query {
 		return
 	}
+	var tagged []acItem
+	if a.ac != nil && a.ac.kind == tokAt && a.ac.start == start {
+		tagged = a.ac.blocks
+	}
 	a.ac = &completion{reveal: true, kind: kind, start: start, query: query}
 	switch kind {
+	case tokAt:
+		if tagged == nil {
+			tagged = a.taggedChoices()
+		}
+		a.ac.blocks = tagged
+		a.ac.items = a.findObjects(query, tagged)
 	case tokSlash:
 		a.ac.items = findCommands(query)
 	case tokBlockRef:
@@ -132,6 +162,85 @@ func (a *app) findPages(query string) []acItem {
 
 func (a *app) findSupertags(query string) []acItem {
 	return a.referenceChoices(query, true)
+}
+
+// taggedChoices are the graph's tagged blocks, each by its text without
+// its tags. Only pages that use a tag are read.
+func (a *app) taggedChoices() []acItem {
+	pages := map[*pageState]bool{}
+	for _, on := range a.g.supertags {
+		for p := range on {
+			pages[p] = true
+		}
+	}
+	sorted := make([]*pageState, 0, len(pages))
+	for p := range pages {
+		sorted = append(sorted, p)
+	}
+	sortPages(sorted)
+	out := []acItem{}
+	for _, p := range sorted {
+		var last *core.Block
+		walkTagged(p.doc.Blocks, func(b *core.Block, tag string) {
+			if b == last || b.Pre {
+				return
+			}
+			last = b
+			title := firstLine(b.Content)
+			for _, t := range core.BlockTags(b) {
+				title, _ = core.RemoveTagText(title, t)
+			}
+			if title = strings.TrimSpace(title); title != "" {
+				out = append(out, acItem{name: title, p: p, b: b, tag: tag})
+			}
+		})
+	}
+	return out
+}
+
+// findObjects lists the pages and tagged blocks whose names hold query:
+// the name itself first, then names starting with it, then the rest.
+func (a *app) findObjects(query string, tagged []acItem) []acItem {
+	q := strings.ToLower(strings.TrimSpace(query))
+	type hit struct {
+		acItem
+		rank  int
+		lower string
+	}
+	var hits []hit
+	add := func(lower string, it acItem) {
+		switch i := strings.Index(lower, q); {
+		case i < 0:
+		case lower == q:
+			hits = append(hits, hit{it, 0, lower})
+		default:
+			hits = append(hits, hit{it, pick(i == 0, 1, 2), lower})
+		}
+	}
+	for lower, p := range a.g.byName {
+		if p.exists || len(a.g.linked[lower]) != 0 {
+			add(lower, acItem{name: p.name})
+		}
+	}
+	for _, it := range tagged {
+		if it.b != a.editing {
+			add(strings.ToLower(it.name), it)
+		}
+	}
+	sort.SliceStable(hits, func(i, j int) bool {
+		if hits[i].rank != hits[j].rank {
+			return hits[i].rank < hits[j].rank
+		}
+		if len(hits[i].lower) != len(hits[j].lower) {
+			return len(hits[i].lower) < len(hits[j].lower)
+		}
+		return hits[i].lower < hits[j].lower
+	})
+	var out []acItem
+	for _, h := range hits[:min(len(hits), acPages+2)] {
+		out = append(out, h.acItem)
+	}
+	return out
 }
 
 func (a *app) referenceChoices(query string, supertags bool) []acItem {
@@ -224,6 +333,15 @@ func (a *app) completed(text string, caret int, it acItem) (s string, at int, re
 	head, tail := string(r[:start]), string(r[caret:])
 	var ins, closer string
 	switch ac.kind {
+	case tokAt: // the @ goes, a link or a block reference comes
+		head = string(r[:max(start-1, 0)])
+		if it.b == nil {
+			ins = "[[" + it.name + "]]"
+		} else if id := a.blockID(it); id != "" {
+			ins = "((" + id + "))"
+		} else {
+			return text, caret, false
+		}
 	case tokLink:
 		ins, closer = it.name, "]]"
 	case tokBlockRef:
@@ -243,11 +361,15 @@ func (a *app) completed(text string, caret int, it acItem) (s string, at int, re
 	return head + ins + tail, n, false
 }
 
-// blockID is the id of a block chosen after ((, given one (an id::
+// blockID is the id of a block chosen after (( or @, given one (an id::
 // property, written to its page's file) if it has none.
 func (a *app) blockID(it acItem) string {
 	if it.b.ID != "" {
 		return it.b.ID
+	}
+	if err := a.openQuiet(it.p); err != nil { // the file as it is now: the id is written into it
+		a.notice = err.Error()
+		return ""
 	}
 	at := it.p.doc.PathOf(it.b)
 	if at == nil { // deleted since the list was made
@@ -277,6 +399,9 @@ func newUUID() string {
 func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
 	ac := a.ac
 	n := len(ac.items)
+	if n == 0 && ac.kind == tokAt {
+		return false // no list shown: the keys are the text's
+	}
 	switch {
 	case k.Key == ui.KeyDown && k.Mods == 0 && n > 0:
 		ac.chosen = (ac.chosen + 1) % n
@@ -311,9 +436,12 @@ func (a *app) selectCompletion(text string, caret int, it acItem) string {
 	return s
 }
 
-// putText makes s the edited block's text with the caret at caret, the
-// list closed.
+// putText makes s the edited text with the caret at caret, the list
+// closed.
 func (a *app) putText(s string, caret int) {
+	if a.editing == nil && a.supertagEdit != nil { // a field's editor
+		a.supertagEdit.text, a.supertagEdit.caretTo = s, caret+1
+	}
 	a.syncText(s)
 	a.text, a.caretText, a.prevText = s, s, s
 	a.anchor, a.caret, a.wantCaret = caret, caret, caret
@@ -390,8 +518,14 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 	at := len(utf16.Encode(r[:min(a.caret, len(r))]))
 	fs, _ := a.editFont()
 	f := textFont(fs, 400)
+	wrap := box.W
+	if e := a.supertagEdit; e != nil && a.editing == nil { // a field's one line, in its own type
+		st := e.textStyle()
+		f = fontIn(faceName(st.face), st.size, 400)
+		wrap = 1e6
+	}
 	f.LineHeight = 1.5
-	l := ui.ShapeRichText([]ui.Span{{Text: a.text}}, f, box.W)
+	l := ui.ShapeRichText([]ui.Span{{Text: a.text}}, f, wrap)
 	cr := l.Caret(at)
 	x, y := box.X+cr.X-acPadding-8, box.Y+cr.Y+cr.H+4
 	ww, wh := c.Size()
@@ -423,7 +557,7 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 	ac := a.ac
 	ui.Overlay(c, func() {
 		panel := typed(ui.Column(c.Key("completion"))).Absolute().Left(x).Top(y).Width(acWidth).MaxHeight(max(h, 2*acRowH)).Padding(acPadding).
-			Background(th.raised).Radius(12).Shadow(0, 6, 20, 0, th.shadow).Label("Suggestions").Transition(popMotion)
+			Background(th.raised).Radius(12).Shadow(0, 6, 20, 0, th.shadow).Label("Suggestions").Transition(popMotion).KeepFocus()
 		panel.Children(func() {
 			ui.Scroll(c.Key("choices")).Shrink(1).Children(func() {
 				ui.Column(c).Padding(0, 8, 0, 0).Children(func() { a.completionRows(c, ac) })
@@ -453,7 +587,9 @@ func (a *app) completionRows(c *ui.Context, ac *completion) {
 				slashGlyph(c, th, it.name)
 			} else if !it.create && ac.kind == tokTag {
 				a.tagIcon(c, it.name, 18, th.text2)
-			} else if !it.create && ac.kind == tokLink {
+			} else if ac.kind == tokAt && it.b != nil {
+				a.tagIcon(c, it.tag, 18, th.text2)
+			} else if !it.create && (ac.kind == tokLink || ac.kind == tokAt) {
 				a.pageIcon(c, a.g.find(it.name), th.text2)
 			} else {
 				glyph(c, th, ac.kind, it.create)
@@ -465,7 +601,7 @@ func (a *app) completionRows(c *ui.Context, ac *completion) {
 				label = ui.RichText(c, ui.Span{Text: prefix, Color: th.text2}, ui.Span{Text: it.name, Color: th.text})
 			case ac.kind == tokTag:
 				label = ui.Text(c, it.name).TextColor(th.text).Label("#" + it.name)
-			case ac.kind == tokBlockRef:
+			case ac.kind == tokBlockRef || ac.kind == tokAt && it.b != nil:
 				label = a.mentionText(c, restRuns(it.name, th, a.g.resolve, a.g.supertagName), tsUI.size)
 			default:
 				label = ui.Text(c, it.name).TextColor(th.text)
@@ -476,6 +612,8 @@ func (a *app) completionRows(c *ui.Context, ac *completion) {
 			a.selectCompletion(a.text, a.caret, it)
 			if a.editing != nil {
 				a.ref(a.editing).Focus()
+			} else if a.supertagEdit != nil {
+				a.supertagEdit.ref.Focus()
 			}
 			c.Invalidate()
 		}
