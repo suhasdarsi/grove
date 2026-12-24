@@ -867,7 +867,6 @@ func (a *app) titleRow(c *ui.Context, r row, editing, chosen bool) {
 					a.tagChip(c, tag, nil)
 				}
 			})
-			a.virtualLinkRows(c, r, tags)
 		}
 	})
 }

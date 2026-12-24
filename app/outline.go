@@ -231,7 +231,6 @@ type app struct {
 	diagrams          map[mermaidKey]*diagram // successful and failed previews
 	supertagNodes     ui.ListState
 	supertagScroll    ui.ScrollState
-	relations         relationIndex
 	supertagEdit      *supertagEdit
 
 	// Bumped when what the sheets show changes: each rebuilds its rows.

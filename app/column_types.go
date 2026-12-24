@@ -67,12 +67,9 @@ func (a *app) propertyHeading(c *ui.Context, p *pageState, def core.Field, v tab
 		}
 	})
 	a.pickerMenu(c, b, func(m *ui.Menu) {
-		if !def.Inverse {
-			const typeLabel = "Property type"
-			types := m.Submenu(typeLabel, func(types *ui.Menu) { a.fieldTypeItems(c, types, p, def, true) })
-			types.Trailing(typ).Content(propertyAction(typeLabel, def.TypeOf()))
-			a.linkSettings(m, p, def)
-		}
+		const typeLabel = "Property type"
+		types := m.Submenu(typeLabel, func(types *ui.Menu) { a.fieldTypeItems(c, types, p, def, true) })
+		types.Trailing(typ).Content(propertyAction(typeLabel, def.TypeOf()))
 		const manage = "Fields and options…"
 		if a.supertagDefinitionSheet(p) == nil && m.Item(manage).Content(propertyAction(manage, "settings")).Chosen() {
 			a.finishSupertagEdit(true)

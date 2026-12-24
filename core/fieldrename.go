@@ -30,10 +30,9 @@ type FieldRenamePlan struct {
 	Tag        string       `json:"tag"`
 	From       string       `json:"from"` // as the definition spells it
 	To         string       `json:"to"`
-	Pages      int          `json:"pages"`             // pages whose header has a line of it
-	Blocks     int          `json:"blocks"`            // blocks with a line of it
-	Queries    int          `json:"queries"`           // live queries of the tag naming it
-	Rollups    int          `json:"rollups,omitempty"` // rollups, on any tag, reading the field
+	Pages      int          `json:"pages"`   // pages whose header has a line of it
+	Blocks     int          `json:"blocks"`  // blocks with a line of it
+	Queries    int          `json:"queries"` // live queries of the tag naming it
 	Definition string       `json:"definition"`
 	Files      []OptionFile `json:"files"` // the notes' files, then the definition's
 	// QueriesNotUpdated are queries of the tag that mention the old name
@@ -424,10 +423,7 @@ func scanFieldRename(dir, tag, from, to string, plan *FieldRenamePlan, skip map[
 		if err := walk(doc.Blocks); err != nil {
 			return lines, err
 		}
-		n, err := renameRollups(doc, TemplateBlock(doc), p.Name, tag, old, to, oldFields)
-		lines += n
-		plan.Rollups += n
-		return lines, err
+		return lines, nil
 	}
 	// finish keeps a file's new bytes when they differ from its old ones
 	// in exactly the lines renamed, and read back with the same values
@@ -487,8 +483,7 @@ func scanFieldRename(dir, tag, from, to string, plan *FieldRenamePlan, skip map[
 }
 
 // RenameDefinitionField renames a field in the tag's definition only:
-// its row and references to it from local rollups. Notes keep their lines of
-// the old name, as text.
+// its row. Notes keep their lines of the old name, as text.
 func RenameDefinitionField(doc *Document, template *Block, from, to string) error {
 	_, err := renameDefinitionField(doc, template, from, to)
 	return err
@@ -504,52 +499,8 @@ func renameDefinitionField(doc *Document, template *Block, from, to string) (int
 	if err := CheckNewFieldName(to); err != nil {
 		return 0, err
 	}
-	n := 0
-	for _, other := range template.Children {
-		typ, _ := readFieldType(other)
-		if via := readLinkSpec(other).Via; typ == TypeRollup && strings.EqualFold(via, from) && via != to { // already spelled so: no line changes
-			if err := setLine(doc, other, "rollup-via", to); err != nil {
-				return n, err
-			}
-			n++
-		}
-	}
 	_, err := renameChildLine(doc, row, to)
-	return n + 1, err
-}
-
-// renameRollups points the rollups of owner's definition (template) that
-// read tag's field from at its new name to. A rollup reads tag's fields
-// through a relation of owner's to tag, or through the reverse of one of
-// tag's relations to owner (tagFields are tag's fields before the
-// rename). It returns how many lines it changed.
-func renameRollups(doc *Document, template *Block, owner, tag, from, to string, tagFields []Field) (int, error) {
-	if template == nil {
-		return 0, nil
-	}
-	reaches := func(via string) bool {
-		if row := definitionRow(template, via); row != nil {
-			typ, _ := readFieldType(row)
-			return typ == TypeRelation && strings.EqualFold(readLinkSpec(row).Target, tag)
-		}
-		for _, f := range tagFields {
-			if f.Type == TypeRelation && strings.EqualFold(f.Target, owner) && strings.EqualFold(f.Reverse, via) {
-				return true
-			}
-		}
-		return false
-	}
-	n := 0
-	for _, row := range template.Children {
-		typ, _ := readFieldType(row)
-		if s := readLinkSpec(row); typ == TypeRollup && strings.EqualFold(s.Property, from) && s.Property != to && reaches(s.Via) {
-			if err := setLine(doc, row, "rollup-property", to); err != nil {
-				return n, err
-			}
-			n++
-		}
-	}
-	return n, nil
+	return 1, err
 }
 
 // renameLabel is line, a "Name: value" or "name:: value" line, under the

@@ -136,9 +136,6 @@ func (a *app) applySupertag(name string) {
 	a.editTags[key] = true
 	changed := false
 	for _, field := range a.tagDefs(name) {
-		if field.Type == core.TypeRollup {
-			continue
-		}
 		if child, _ := findSupertagField(b, field.Name); child != nil {
 			continue
 		}
@@ -232,10 +229,6 @@ func (a *app) fieldText(c *ui.Context, r row, field core.Field, fs, lh float32) 
 				activate(offset)
 			}
 			a.dragged = false
-		}
-		if def.Type == core.TypeRelation || def.Type == core.TypeRollup {
-			a.propertyValue(c, cell, def, value, field.Name)
-			return
 		}
 		if a.fieldControl(c, cell, def, value, field.Name, 0) {
 			return

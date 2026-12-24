@@ -124,7 +124,7 @@ func (a *app) cardGrid(c *ui.Context, tag string, arr *arrangement) {
 		a.cardsView = v
 		a.cardList.ScrollTo(0, ui.Start)
 	}
-	fields := a.viewFields(tag)
+	fields := a.tagDefs(tag)
 	var opening sharedLine
 	if strings.TrimSpace(a.tagFilter) == "" || a.tagFilterFor != strings.ToLower(tag) { // filtered: first lines in full, so what matched shows
 		opening = a.sharedOpening(tag, arr)
@@ -736,7 +736,7 @@ func (f cardFieldParts) status() bool {
 
 func (a *app) cardFieldParts(tag string, e taggedBlock, def core.Field) (cardFieldParts, bool) {
 	name := def.Name
-	value := strings.TrimSpace(a.viewValue(tag, e.b, def))
+	value := strings.TrimSpace(a.fieldValue(e.b, def.Name))
 	if value == "" {
 		return cardFieldParts{}, false
 	}
@@ -1023,25 +1023,18 @@ func (a *app) filterResults(tag string, rows []taggedBlock) []taggedBlock {
 	if a.filteredAt == key {
 		return a.filtered
 	}
-	fields := a.viewFields(tag)
+	fields := a.tagDefs(tag)
 	matches := func(s string) bool { return strings.Contains(strings.ToLower(s), q) }
 	var out []taggedBlock
 	for _, e := range rows {
 		if matches(a.cardTitle(tag, e)) || matches(a.cardPreview(tag, e)) || slices.ContainsFunc(fields, func(f core.Field) bool {
-			value := a.viewValue(tag, e.b, f)
+			value := a.fieldValue(e.b, f.Name)
 			if matches(value) {
 				return true
 			}
 			if f.TypeOf() == core.TypeDate {
 				_, shown := a.displayField(f, value)
 				return matches(shown)
-			}
-			if f.Type == core.TypeRelation && !f.Inverse {
-				for _, n := range a.related(e.b, f) {
-					if n.p != nil && matches(a.nodeTitle(n, f.Target)) {
-						return true
-					}
-				}
 			}
 			return false
 		}) {

@@ -17,19 +17,6 @@ func TestRenameToANameATagCannotHoldBracketsIt(t *testing.T) {
 	}
 }
 
-// A relation names its tag plainly: renaming the tag's page renames it
-// there too (a tab after the bullet, CRLF). Another tag's relation, and a
-// line or property outside the definition that looks like one, stay.
-func TestRenameCarriesARelationsTag(t *testing.T) {
-	in := "- Supertag fields\n  supertag-template:: true\n\t- People:\n\t\t- type: relation\n\t\t-\trelation-tag:  person\r\n\t- Firms:\n\t\t- type: relation\n\t\t- relation-tag:: Company\n" +
-		"- relation-tag: Person\n- an example\n  relation-tag:: Person\n"
-	want := "- Supertag fields\n  supertag-template:: true\n\t- People:\n\t\t- type: relation\n\t\t-\trelation-tag:  Human Being\r\n\t- Firms:\n\t\t- type: relation\n\t\t- relation-tag:: Company\n" +
-		"- relation-tag: Person\n- an example\n  relation-tag:: Person\n"
-	if got := rewriteText(in, "Person", "Human Being"); got != want {
-		t.Errorf("got\n%q\nwant\n%q", got, want)
-	}
-}
-
 // Renaming a page whose own file cannot be read writes nothing: the
 // links to it in other files stay as they were.
 func TestRenamingAnUnreadablePageWritesNothing(t *testing.T) {
@@ -67,18 +54,5 @@ func TestBracketedNamesAreTrimmed(t *testing.T) {
 	}
 	if r := rewriteText("- [[ foo ]]\n", "Foo", "Baz"); r != "- [[Baz]]\n" {
 		t.Fatalf("renamed %q", r)
-	}
-}
-
-// Only a field's row is a relation: a template child that is no field
-// keeps its lines. A real relation-tag line with a property under it is
-// renamed, its property kept.
-func TestRenameReadsRelationRowsAsTheDefinitionDoes(t *testing.T) {
-	in := "- Supertag fields\n  supertag-template:: true\n\t- Not a field\n\t\t- type: relation\n\t\t- relation-tag: Person\n" +
-		"\t- People:\n\t\t- type: relation\n\t\t- relation-tag: Person\n\t\t  id:: 6750a1b2-0000-4000-8000-000000000001\n"
-	want := "- Supertag fields\n  supertag-template:: true\n\t- Not a field\n\t\t- type: relation\n\t\t- relation-tag: Person\n" +
-		"\t- People:\n\t\t- type: relation\n\t\t- relation-tag: Human\n\t\t  id:: 6750a1b2-0000-4000-8000-000000000001\n"
-	if got := rewriteText(in, "Person", "Human"); got != want {
-		t.Errorf("got\n%q\nwant\n%q", got, want)
 	}
 }

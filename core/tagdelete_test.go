@@ -176,44 +176,6 @@ func TestDeleteTagDryRunIsTheRun(t *testing.T) {
 	}
 }
 
-// Another tag's relation to the deleted tag takes any page from then on:
-// its tag and reverse lines go, its other lines and other relations stay.
-func TestDeleteTagFreesRelationsToIt(t *testing.T) {
-	files := deleteFixture()
-	files["pages/Company.md"] = "- Supertag fields\n  supertag-template:: true\n" +
-		"\t- Posts:\n\t\t- type: relation\n\t\t- relation-tag: post\n\t\t- relation-limit: one\n\t\t- relation-reverse: Firm\n" +
-		"\t- Staff:\n\t\t- type: relation\n\t\t- relation-tag: Person\n"
-	dir := deleteGraph(t, files)
-	res, err := DeleteTag(dir, "Post", false, false, when)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "- Supertag fields\n  supertag-template:: true\n" +
-		"\t- Posts:\n\t\t- type: relation\n\t\t- relation-limit: one\n" +
-		"\t- Staff:\n\t\t- type: relation\n\t\t- relation-tag: Person\n"
-	if got := fileAt(t, dir, "pages/Company.md"); got != want {
-		t.Fatalf("company %q", got)
-	}
-	if res.Relations != 1 {
-		t.Fatalf("%d relations", res.Relations)
-	}
-}
-
-// A relation with two tag lines is not guessed at: the delete refuses
-// and writes nothing.
-func TestDeleteTagRefusesARelationWithTwoTagLines(t *testing.T) {
-	files := deleteFixture()
-	company := "- Supertag fields\n  supertag-template:: true\n\t- Posts:\n\t\t- type: relation\n\t\t- relation-tag: Other\n\t\t- relation-tag: Post\n"
-	files["pages/Company.md"] = company
-	dir := deleteGraph(t, files)
-	if _, err := DeleteTag(dir, "Post", false, false, when); err == nil || !strings.Contains(err.Error(), "two") {
-		t.Fatalf("err %v", err)
-	}
-	if got := fileAt(t, dir, "pages/Company.md"); got != company {
-		t.Fatalf("company %q", got)
-	}
-}
-
 // Action Item is never deleted, by any way in: nothing is written.
 func TestDeleteTagRefusesActionItem(t *testing.T) {
 	files := deleteFixture()

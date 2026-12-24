@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -47,8 +46,7 @@ type supertagEdit struct {
 	ref          ui.Ref
 	focused      bool
 	seen         bool
-	done         int // 1 commits edits, 2 confirms new notes, -1 cancels
-	relation     *relationPicker
+	done         int      // 1 commits edits, 2 confirms new notes, -1 cancels
 	colorMenu    bool     // The option menu temporarily holds keyboard focus.
 	choices      []string // a choice field's options: offered under the input
 	multi        bool     // a multi-select: Enter and a click add or take out an option, and the list stays
@@ -62,9 +60,6 @@ type supertagEdit struct {
 // shown are the options the typed text leaves: all of them until the
 // text is changed, then those holding it (case ignored).
 func (e *supertagEdit) shown() []string {
-	if e.relation != nil {
-		return e.choices
-	}
 	q := strings.ToLower(strings.TrimSpace(e.text))
 	if e.multi {
 		q = strings.ToLower(e.multiQuery())
@@ -88,9 +83,6 @@ func (e *supertagEdit) shown() []string {
 func (e *supertagEdit) lit(shown []string) int {
 	if len(shown) == 0 {
 		return -1
-	}
-	if e.relation != nil && e.hi < 0 && strings.TrimSpace(e.text) != "" {
-		return 0
 	}
 	if e.hi >= 0 {
 		return min(e.hi, len(shown)-1)
@@ -156,15 +148,6 @@ func (a *app) startSupertagEdit(c *ui.Context, cell supertagCell, value string) 
 			edit.hi = slices.IndexFunc(def.Options, func(o string) bool { return strings.EqualFold(o, strings.TrimSpace(value)) })
 		}
 	}
-	if def := a.cellDef(cell); def.Type == core.TypeRelation && !cell.name && !def.Inverse {
-		if links, ok := core.RelationLinks(value); ok {
-			edit.relation = &relationPicker{def: def, links: links}
-			edit.text = ""
-			edit.hi = -1
-			edit.multi = !def.Single
-			a.relationChoices(edit)
-		}
-	}
 	a.supertagEdit = edit
 	edit.ref.Focus()
 	c.Invalidate()
@@ -192,15 +175,6 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 					return true
 				case ui.KeyEnter:
 					edit.text = k.Text()
-					if edit.relation != nil {
-						a.relationChoices(edit)
-						if at := edit.lit(edit.choices); at >= 0 {
-							a.chooseRelation(edit, edit.choices[at])
-						} else {
-							edit.done = 1
-						}
-						return true
-					}
 					if edit.multi { // an option reached or typed goes in (or out); else Enter is done
 						if shown = edit.shown(); edit.lit(shown) >= 0 && (edit.moved || edit.multiQuery() != "") {
 							edit.toggle(shown[edit.lit(shown)])
@@ -232,9 +206,6 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 	if edit.choices != nil {
 		if input.Changed() {
 			edit.hi, edit.moved, edit.reveal = -1, false, true
-		}
-		if edit.relation != nil {
-			a.relationChoices(edit)
 		}
 		edit.at = input.Bounds()
 		edit.colorMenu = false
@@ -271,10 +242,6 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 
 func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, value, label string) {
 	if a.fieldControl(c, cell, def, value, label, supertagCellPad) {
-		return
-	}
-	if def.Type == core.TypeRelation || def.Type == core.TypeRollup {
-		a.linkProperty(c, cell, def, value, label)
 		return
 	}
 	th := a.th
@@ -363,7 +330,7 @@ func (a *app) cellDefinition(cell supertagCell) (core.Field, string) {
 	}
 	if cell.b != nil {
 		for _, tag := range core.BlockTags(cell.b) {
-			for _, f := range a.viewFields(tag) {
+			for _, f := range a.tagDefs(tag) {
 				if strings.EqualFold(f.Name, cell.field) {
 					return f, tag
 				}
@@ -452,10 +419,6 @@ func (a *app) choiceList(c *ui.Context, edit *supertagEdit, input ui.Element) {
 	right, bottom = w-right-8, h-bottom-8
 	width := min(max(224, at.W), 320, right-left)
 	height := 10 + rowH*float32(max(1, min(8, len(shown))))
-	footer := edit.relation != nil && edit.multi
-	if footer {
-		height += rowH
-	}
 	y := at.Y + at.H + 4
 	if above, below := at.Y-4-top, bottom-y; below < height && above > below {
 		height = min(height, above)
@@ -472,36 +435,19 @@ func (a *app) choiceList(c *ui.Context, edit *supertagEdit, input ui.Element) {
 			Padding(5).Label("Options for " + edit.field).Role(ui.RoleListBox))
 		input.HasPopup(ui.PopupListBox).Expanded(true)
 		list.KeepFocus().Multiselectable(edit.multi).Children(func() {
-			if footer && height >= rowH*2 {
-				defer func() {
-					ui.Row(c.Key("relation footer")).Height(rowH).Shrink(0).AlignItems(ui.Center).PaddingX(9).Children(func() {
-						tsCaption.on(ui.Text(c, strconv.Itoa(len(edit.relation.links))+" linked")).TextColor(th.text2).Grow(1)
-						done := tsUI.w(500).on(ui.Text(c, "Done")).TextColor(th.accentText).Padding(5, 8).Radius(6).Role(ui.RoleButton).Label("Done linking").Cursor(ui.CursorPointer)
-						if done.Hovered() {
-							done.Background(th.hover)
-						}
-						if done.Clicked() {
-							edit.done = 1
-							c.Invalidate()
-						}
-					})
-				}()
-			}
 			if len(shown) == 0 {
-				tsCaption.on(ui.Text(c, pick(edit.relation != nil, "No matching notes", pick(len(edit.choices) == 0, "No options defined", "No matching options")))).TextColor(th.text2).Padding(6, 9)
+				tsCaption.on(ui.Text(c, pick(len(edit.choices) == 0, "No options defined", "No matching options"))).TextColor(th.text2).Padding(6, 9)
 				return
 			}
 			ui.Scroll(c.Key("options")).Grow(1).Shrink(1).MinHeight(0).Clip().Children(func() {
 				for i, o := range shown {
 					on := strings.EqualFold(o, strings.TrimSpace(edit.before))
-					if edit.relation != nil {
-						on = edit.relation.rows[o].link != ""
-					} else if edit.multi {
+					if edit.multi {
 						on = edit.multiChosen(o)
 					}
 					r := ui.Row(c.Key("option " + o)).Height(rowH).Shrink(0).PaddingX(9).Gap(8).AlignItems(ui.Center).Radius(6).
 						Cursor(ui.CursorPointer).Role(ui.RoleOption).Label(o).Checked(on).Tooltip(o)
-					if owner != nil && edit.relation == nil {
+					if owner != nil {
 						r.Tooltip(o + " · Right-click to change color")
 						a.contextMenu(c, r, func(m *ui.Menu) {
 							edit.colorMenu = true
@@ -518,20 +464,14 @@ func (a *app) choiceList(c *ui.Context, edit *supertagEdit, input ui.Element) {
 						r.Background(th.hover)
 					}
 					r.Children(func() {
-						if edit.relation != nil {
-							tsUI.on(ui.Text(c, o)).SingleLine().TextColor(th.text).Shrink(1).MinWidth(0)
-						} else {
-							a.statePill(c.Key("pill"), tsCaption, o, def.OptionColor(o)).Shrink(1).MinWidth(0)
-						}
+						a.statePill(c.Key("pill"), tsCaption, o, def.OptionColor(o)).Shrink(1).MinWidth(0)
 						ui.Box(c).Grow(1)
 						if on {
 							iconEl(c, "check", th.accentText)
 						}
 					})
 					if r.Clicked() {
-						if edit.relation != nil {
-							a.chooseRelation(edit, o)
-						} else if edit.multi {
+						if edit.multi {
 							edit.toggle(o)
 						} else {
 							edit.text, edit.done = o, 1
@@ -601,15 +541,7 @@ func (a *app) finishSupertagEdit(save bool) {
 		return
 	}
 	text := edit.text
-	if r := edit.relation; r != nil {
-		if !r.changed {
-			return
-		}
-		if !a.prepareLinks(edit) {
-			return
-		}
-		text = strings.Join(r.links, ", ")
-	} else if edit.multi { // the separator left to type on after
+	if edit.multi { // the separator left to type on after
 		if text = strings.TrimRight(strings.TrimSpace(text), ", "); text == strings.TrimRight(strings.TrimSpace(edit.before), ", ") {
 			return // opened and closed: as written
 		}
@@ -639,19 +571,6 @@ func (a *app) writeCell(cell supertagCell, before, value string) {
 	}
 	if cell.field != "" && !cell.addTag {
 		def := a.cellDef(cell)
-		if def.Type == core.TypeRelation && def.Target != "" {
-			old, _ := core.RelationLinks(before)
-			links, _ := core.RelationLinks(value)
-			for _, link := range links {
-				if !slices.Contains(old, link) && !matchesTarget(a.linkedNode(link), def.Target) {
-					a.notice = "Choose a note or block tagged #" + def.Target + ". Nothing was changed."
-					return
-				}
-			}
-		}
-		if def.Inverse || def.Type == core.TypeRollup {
-			return
-		}
 		v, fits := def.Fit(value, a.g.dateFmt)
 		if !fits {
 			a.notice = def.Refusal(value, a.g.dateFmt).Error() + ". Nothing was changed."
@@ -707,7 +626,7 @@ func (a *app) addSupertagField(p *pageState, name string) {
 		a.notice = "Could not add the field: " + err.Error() + ". Nothing was changed."
 		return
 	}
-	for _, f := range a.viewFields(p.name) {
+	for _, f := range a.tagDefs(p.name) {
 		if strings.EqualFold(f.Name, name) {
 			a.notice = "That field already exists."
 			return
@@ -796,9 +715,6 @@ func (a *app) supertagDefinition(c *ui.Context, e paneEntry) {
 					a.iconButton(c, "field menu", "ellipsis", "Field "+def.Name, true).Focusable().Tooltip("Move or delete " + def.Name).
 						Menu(func(m *ui.Menu) { a.fieldMenu(m, e.p, def.Name) })
 				})
-				if def.Type == core.TypeRelation || def.Type == core.TypeRollup {
-					a.linkConfigButton(c, e.p, def)
-				}
 				if core.HasOptions(def.TypeOf()) {
 					a.optionsEditor(c, e, def)
 				}
@@ -831,9 +747,6 @@ func (a *app) createTaggedBlock(tag *pageState) {
 			return err
 		}
 		for _, field := range a.tagDefs(name) {
-			if field.Type == core.TypeRollup {
-				continue
-			}
 			if err := core.AppendField(p.doc, b, field); err != nil {
 				return err
 			}

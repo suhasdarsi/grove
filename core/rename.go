@@ -8,86 +8,13 @@ import "strings"
 func rewriteText(text, oldName, newName string) string {
 	code := codeLines([]byte(text)) // as the parser reads the file: blocks' fences, a bullet's, the text's before the first bullet
 	lines := strings.Split(text, "\n")
-	var relations map[int]bool
-	if strings.Contains(strings.ToLower(text), "relation-tag") {
-		relations = relationTagLines(text)
-	}
 	for i, line := range lines {
 		if i < len(code) && code[i] {
-			continue
-		}
-		if relations[i] {
-			lines[i] = rewriteRelationTag(line, oldName, newName)
 			continue
 		}
 		lines[i] = rewriteLine(line, oldName, newName)
 	}
 	return strings.Join(lines, "\n")
-}
-
-// relationTagLines are the lines of text that are a definition's
-// relation-tag lines, by index: as the parser reads the file, never a
-// line of prose that looks like one. None when the lines cannot be told.
-func relationTagLines(text string) map[int]bool {
-	doc := ParseBytes([]byte(text))
-	template := TemplateBlock(doc)
-	if template == nil {
-		return nil
-	}
-	want := map[*Block]bool{}
-	for _, row := range template.Children {
-		if _, ok := ReadField(firstLineOf(row.Content)); !ok { // a field's row, as the definition reads it
-			continue
-		}
-		if typ, _ := readFieldType(row); typ != TypeRelation {
-			continue
-		}
-		for _, c := range row.Children {
-			if k, _, ok := strings.Cut(firstLineOf(c.Content), ":"); ok && strings.EqualFold(strings.TrimSpace(k), "relation-tag") && len(c.head) > 0 {
-				want[c] = true // its first line, the bullet's: continuations stay
-			}
-		}
-	}
-	out := map[int]bool{}
-	n := 0
-	var walk func([]*Block)
-	walk = func(bs []*Block) {
-		for _, b := range bs {
-			if want[b] {
-				out[n] = true
-			}
-			n += len(b.head) + len(b.tail)
-			walk(b.Children)
-		}
-	}
-	walk(doc.Blocks)
-	lines := strings.Count(text, "\n")
-	if !strings.HasSuffix(text, "\n") {
-		lines++
-	}
-	if n != lines {
-		return nil
-	}
-	return out
-}
-
-// rewriteRelationTag renames a relation's tag on its "relation-tag: Name"
-// line: the name there is plain, not a link. Every other byte stays.
-func rewriteRelationTag(line, oldName, newName string) string {
-	k, v, ok := strings.Cut(line, ":")
-	if !ok {
-		return line
-	}
-	at := len(k) + 1
-	if strings.HasPrefix(v, ":") {
-		v, at = v[1:], at+1
-	}
-	name := strings.TrimSpace(strings.TrimSuffix(v, "\r"))
-	if !strings.EqualFold(name, oldName) {
-		return line
-	}
-	at += strings.Index(v, name)
-	return line[:at] + newName + line[at+len(name):]
 }
 
 func rewriteLine(line, oldName, newName string) string {

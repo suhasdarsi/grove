@@ -237,8 +237,18 @@ func TestANewerChoiceStopsAFolderStillLoading(t *testing.T) {
 	tt.Frame()
 	slow := &graphLoad{dir: "A", done: make(chan loadedGraph, 1)}
 	s.loading = slow
-	h.a.switchTo = filepath.Join(t.TempDir(), "missing") // the newer choice is refused: no folder
+	// The newer choice is refused: the open folder cannot be saved.
+	p, pages := h.a.shown, filepath.Join(h.a.dir, "pages")
+	h.a.cur = p
+	h.a.do(core.Op{Op: "set_content", At: []int{0}, Content: "changed"})
+	os.Chmod(pages, 0o555)
+	t.Cleanup(func() { os.Chmod(pages, 0o755) })
+	h.a.switchTo = t.TempDir()
 	tt.Frame()
+	os.Chmod(pages, 0o755)
+	if !strings.Contains(h.a.notice, "Did not switch folders") {
+		t.Fatalf("notice %q", h.a.notice)
+	}
 	slow.done <- loadedGraph{a: &app{g: &graph{byName: map[string]*pageState{}}}}
 	tt.Advance(time.Second)
 	if s.a != h.a || s.loading != nil {

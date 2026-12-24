@@ -115,7 +115,7 @@ func (p *pageState) date() string {
 // The index is kept per page and updated when a page is saved or read,
 // so typing never waits on it.
 type graph struct {
-	templates map[*pageState]bool // source pages for reverse relations
+	templates map[*pageState]bool // pages with a tag definition
 	clashes   [][2]string         // two files read as one page's name at load: the first is hidden
 	dir       string
 	byName    map[string]*pageState

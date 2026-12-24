@@ -107,7 +107,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 		c.Invalidate()
 	}
 	rows, groups := arr.out, arr.groups
-	fields := a.viewFields(name)
+	fields := a.tagDefs(name)
 	setView := func(v tableView) {
 		delete(a.viewsBefore, tagViewKey(a.dir, name)) // the person's own choice: an undone field delete no longer brings the old one back
 		a.setTagView(name, v)
@@ -123,9 +123,6 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	fieldsW := float32(0)
 	for i, f := range fields {
 		widths[i] = fieldWidth
-		if f.Type == core.TypeRelation || f.Type == core.TypeRollup {
-			widths[i] = max(pick[float32](f.Type == core.TypeRelation, 182, 150), min(220, a.textW(c, f.Name, tsCaption)+44))
-		}
 		if f.TypeOf() == core.TypeDate {
 			widths[i] = max(fieldWidth, a.dateColumnW(listText()))
 		}
@@ -149,7 +146,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 		h.Children(func() {
 			ui.Row(c).Height(a.controlHeight(32)).Gap(6).AlignItems(ui.Center).Children(func() {
 				if col == columnTitle || col == columnPage {
-					propertyIcon(c, pick(col == columnTitle, core.TypeText, core.TypeRelation), th.text3)
+					propertyIcon(c, pick(col == columnTitle, core.TypeText, core.TypeURL), th.text3)
 					a.sortHeading(c, col, label, view, setView)
 				} else {
 					a.propertyHeading(c, tag, a.fieldDefOf(name, col), view, setView, pad)

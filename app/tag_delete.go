@@ -69,16 +69,13 @@ func tagDeleteText(tag string, r core.TagDeletion, remove bool) string {
 		}
 		s += " and delete its definition"
 	}
-	if len(parts) == 0 && !r.Definition && r.Relations == 0 {
+	if len(parts) == 0 && !r.Definition {
 		return "Nothing has #" + tag + " and it has no definition."
 	}
 	if len(parts) == 0 && !r.Definition {
 		s = "Delete #" + tag
 	}
 	s += "?"
-	if r.Relations > 0 {
-		s += fmt.Sprintf(" %s to it will take any page instead.", plural(r.Relations, "relation"))
-	}
 	return s + " Each file is kept in grove/bak first."
 }
 
@@ -188,9 +185,6 @@ func tagDeleteNotice(tag string, res core.TagDeletion, err error) string {
 	}
 	if res.FieldsKept > 0 { // more than a line under it: left as it was
 		fmt.Fprintf(&sb, ", %s kept (more than a line)", plural(res.FieldsKept, "field line"))
-	}
-	if res.Relations > 0 {
-		fmt.Fprintf(&sb, "; %s to it now %s any page", plural(res.Relations, "relation"), pick(res.Relations == 1, "takes", "take"))
 	}
 	switch {
 	case res.Recycled != "":

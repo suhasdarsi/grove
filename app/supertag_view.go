@@ -98,7 +98,7 @@ type resultGroup struct {
 
 // fieldDefOf is tag's definition of field; text when it has none.
 func (a *app) fieldDefOf(tag, field string) core.Field {
-	for _, f := range a.viewFields(tag) {
+	for _, f := range a.tagDefs(tag) {
 		if strings.EqualFold(f.Name, field) {
 			return f
 		}
@@ -217,7 +217,7 @@ func (a *app) arrangeNow(tag string, rows []taggedBlock, v tableView) ([]taggedB
 			case columnPage:
 				value, def = e.p.name, core.Field{Type: core.TypeText}
 			default:
-				value = a.viewValue(tag, e.b, def)
+				value = a.fieldValue(e.b, def.Name)
 			}
 			keys[e.b] = def.Key(value, format)
 		}
@@ -238,7 +238,7 @@ func (a *app) arrangeNow(tag string, rows []taggedBlock, v tableView) ([]taggedB
 	var groups []*group
 	byID := map[string]*group{}
 	for _, e := range out {
-		value := strings.TrimSpace(a.viewValue(tag, e.b, def))
+		value := strings.TrimSpace(a.fieldValue(e.b, def.Name))
 		key := def.Key(value, format)
 		id, label := key.ID(), value // one group a value as its type reads it
 		if fit, ok := def.Fit(value, format); ok && value != "" {
@@ -267,7 +267,7 @@ func (a *app) arrangeNow(tag string, rows []taggedBlock, v tableView) ([]taggedB
 }
 
 func (a *app) tagDefines(tag, field string) bool {
-	for _, f := range a.viewFields(tag) {
+	for _, f := range a.tagDefs(tag) {
 		if strings.EqualFold(f.Name, field) {
 			return true
 		}
