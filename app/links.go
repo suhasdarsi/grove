@@ -139,11 +139,21 @@ func (a *app) follow(c *ui.Context, target string, kind tokKind) {
 		to := a.supertagPlace(target)
 		a.goTo = &to
 	} else {
-		a.goTo = &place{p: a.g.page(target)}
+		to := a.pagePlace(a.g.page(target))
+		a.goTo = &to
 	}
 	if c != nil {
 		c.Invalidate()
 	}
+}
+
+// pagePlace is where a link or a search result for a page goes: a page
+// holding only a type's definition opens as the type's table.
+func (a *app) pagePlace(p *pageState) place {
+	if core.DefinitionOnly(p.doc) {
+		return a.supertagPlace(p.name)
+	}
+	return place{p: p}
 }
 
 // fileList is the pages with files, as the sidebar lists them, sorted

@@ -309,7 +309,11 @@ func (a *app) openChoice(it palItem, beside bool) {
 		if p == nil {
 			p = a.g.page(it.name)
 		}
-		open(p, nil)
+		if beside {
+			open(p, nil)
+		} else {
+			a.navigate(a.pagePlace(p))
+		}
 	case palBlock:
 		if path := it.p.doc.PathOf(it.b); path != nil {
 			open(it.p, path)

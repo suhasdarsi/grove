@@ -187,6 +187,16 @@ func (a *app) supertagDetailView(c *ui.Context) {
 					}
 					c.Invalidate()
 				}
+				if m.Item("Rename…").Chosen() {
+					back := &place{p: tag, tagDetail: true}
+					if err := a.openPage(tag); err != nil {
+						a.notice = err.Error()
+					} else { // the title, and back to the table once it is named
+						a.startRename()
+						a.renameBack = back
+					}
+					c.Invalidate()
+				}
 				m.Submenu("Colour", func(colors *ui.Menu) { a.tagColorItems(colors, name) })
 				if m.Item("Reset view").Disabled(view == defaultTagView).Chosen() {
 					setView(defaultTagView)

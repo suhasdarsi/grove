@@ -12,9 +12,9 @@ const pickShelf = "- Dune saga #Book\n  - Press:\n  - Status:\n- plain\n"
 func pickGraph(t *testing.T) *harness {
 	t.Helper()
 	return open(t, "pages/Notes.md", map[string]string{
-		"pages/Notes.md": "- start\n",
-		"pages/Shelf.md": pickShelf,
-		"pages/Book.md":  bookType,
+		"pages/Notes.md":    "- start\n",
+		"pages/Shelf.md":    pickShelf,
+		"pages/Book.md":     bookType,
 		"pages/Duneside.md": "- a page\n",
 	})
 }

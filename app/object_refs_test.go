@@ -55,3 +55,52 @@ func TestAZoomedBlockShowsItsReferences(t *testing.T) {
 		h.notShown("linked reference")
 	})
 }
+
+// A link or a search result for a page holding only a type's definition
+// opens the type's table; a page with its own text opens as a page.
+func TestADefinitionPageOpensAsItsTable(t *testing.T) {
+	h := open(t, "pages/Notes.md", map[string]string{
+		"pages/Notes.md": "- see [[Book]] and [[Film]]\n",
+		"pages/Book.md":  bookType,
+		"pages/Film.md":  "- what I watch\n" + filmType,
+	})
+	for _, tc := range []struct {
+		page  string
+		table bool
+	}{{"Book", true}, {"Film", false}} {
+		check := func(how string) {
+			t.Helper()
+			h.tt.Frame()
+			h.tt.Frame()
+			if h.a.shown.name != tc.page || h.a.supertagDetail != tc.table {
+				t.Fatalf("%s: showing %q, table %v; want %q, table %v", how, h.a.shown.name, h.a.supertagDetail, tc.page, tc.table)
+			}
+		}
+		h.a.navigate(place{p: h.a.g.page("Notes")})
+		h.a.follow(nil, tc.page, tokLink)
+		h.tt.Frame()
+		check("a link")
+		h.a.navigate(place{p: h.a.g.page("Notes")})
+		h.a.openChoice(palItem{kind: palPage, name: tc.page}, false)
+		check("a search result")
+	}
+}
+
+// The tag view's menu renames the tag and comes back to its table.
+func TestRenameFromTheTagView(t *testing.T) {
+	h := open(t, "pages/Notes.md", map[string]string{"pages/Notes.md": "- Dune #Book\n", "pages/Book.md": bookType})
+	h.a.navigate(h.a.supertagPlace("Book"))
+	h.tt.Frame()
+	h.click("Supertag options")
+	h.chooseMenu("Rename…")
+	h.tt.Frame()
+	h.key(ui.Cmd, ui.KeyA)
+	h.tt.Type("Novel")
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.flushAll()
+	if h.a.shown.name != "Novel" || !h.a.supertagDetail {
+		t.Fatalf("showing %q, table %v", h.a.shown.name, h.a.supertagDetail)
+	}
+	h.wantFileOf("pages/Notes.md", "- Dune #Novel\n")
+}
