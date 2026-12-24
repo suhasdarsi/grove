@@ -440,10 +440,6 @@ func (a *app) libraryPage(c *ui.Context) {
 		row("journal title", "Journal title", "Today’s page is “"+title+"”.", nil)
 		ui.Column(c).Padding(0, 8, 8, 8).Gap(1).Children(func() { a.journalTitleSettings(c, today) })
 	})
-	a.card(c, "Backups", func(row settingRow) {
-		row("bak", "Copies before overwriting",
-			"When a page changes on disk while it has unsaved edits, the other copy is kept in grove/bak.", nil)
-	})
 }
 
 func (a *app) aboutPage(c *ui.Context) {
