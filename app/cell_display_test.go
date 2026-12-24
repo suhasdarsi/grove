@@ -43,7 +43,8 @@ func TestCellsShowDatesAndLinksWithoutBrackets(t *testing.T) {
 	h.openTagTable("Book")
 	h.shown("Toni Morrison")
 	h.notShown("[[Toni")
-	h.click("Toni Morrison")
+	cell, _ := h.tt.Access("Edit Author") // beside the link, which a click follows
+	h.tt.ClickAt(cell.Bounds.X+cell.Bounds.W-8, cell.Bounds.Y+cell.Bounds.H/2)
 	h.tt.Frame()
 	if e := h.a.supertagEdit; e == nil || e.text != "[[Toni Morrison]]" {
 		t.Fatalf("the editor shows %+v", e)
