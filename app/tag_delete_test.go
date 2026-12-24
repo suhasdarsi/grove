@@ -14,7 +14,7 @@ import (
 // favourite gone, the view left for the Supertags list.
 func TestDeleteTagFromItsView(t *testing.T) {
 	h := previewHarness(t, 1300)
-	h.a.setTagView("Blog Post", tableView{Group: "Status", Cards: true})
+	h.a.setTagView("Blog Post", tableView{Group: "Status"})
 	h.a.toggleFavorite("Blog Post")
 	h.tt.Frame()
 	h.click("Supertag options")

@@ -23,7 +23,7 @@ func fieldRenameGraph(t *testing.T) *harness {
 		"journals/2026_12_01.md": "- Gamma #[[Blog Post]]\n\t- Status: draft\n",
 	})
 	h.tt.SetSize(1300, 760)
-	h.a.setTagView("Blog Post", tableView{Sort: "Status", Group: "Status", Cards: true})
+	h.a.setTagView("Blog Post", tableView{Sort: "Status", Group: "Status"})
 	h.a.navigate(place{p: h.a.g.find("Blog Post")})
 	h.tt.Frame()
 	h.click("More")

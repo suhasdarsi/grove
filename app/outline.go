@@ -208,14 +208,6 @@ type app struct {
 	supertagQuery     string
 	supertagList      ui.ListState
 	pageListState     ui.ListState
-	cardList          ui.ListState
-	cardsW            float32      // the card grid's width, last frame
-	cardsOf           *arrangement // cardLines', kept for this arrangement and cardsCols
-	cardsCols         int
-	cardsView         tableView // the view the cards showed last frame
-	cardsLines        []cardLine
-	cardMemos         map[cardMemoKey]*cardMemo // cards' titles, previews and foot fields, kept until an edit
-	cardMemoAt        [2]int
 	tagFilter         string // the tag view's filter, for tagFilterFor
 	tagFilterFor      string
 	tagFilterOn       bool
@@ -227,7 +219,6 @@ type app struct {
 	taggedOf          map[string][]taggedBlock // tagged, by lower name, kept until taggedAt changes
 	taggedAt          [2]int
 	captionWs         map[measureKey]float32  // textW's widths
-	lineNs            map[measureKey]int      // linesOf's counts
 	diagrams          map[mermaidKey]*diagram // successful and failed previews
 	supertagNodes     ui.ListState
 	supertagScroll    ui.ScrollState
@@ -360,13 +351,10 @@ type app struct {
 	chordT                   time.Time
 	chordG                   time.Time
 	pal                      *palette
-	viewAnchor               *core.Block // a tag view switching List and Cards: the result to keep in view
-	anchorTries              int         // frames spent reaching it in the cards
-	pageRowsOK               [3]bool     // pageRows[i] is for pageRowsKey[i] (an empty list too)
+	pageRowsOK               [3]bool // pageRows[i] is for pageRowsKey[i] (an empty list too)
 	markKey                  markKey
 	markOK                   bool
 	mark                     int
-	anchorCards              bool        // the anchor is for the cards (else the list)
 	renameBack               *place      // a tag's view a rename from its row returns to
 	picker                   *iconPicker // the tag icon picker, when open
 
@@ -601,7 +589,6 @@ func (a *app) show(to place) {
 	a.supertagDetail = to.tagDetail
 	if to.tagDetail {
 		a.supertagNodes.ScrollTo(0, ui.Start)
-		a.cardList.ScrollTo(0, ui.Start)
 		a.supertagScroll.X = 0
 	}
 	if to.supertags || to.pages != 0 {

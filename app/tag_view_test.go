@@ -17,10 +17,18 @@ const launchNotes = "#[[Blog Post]]\nStatus: Draft\nWords: 300\n\n" +
 	"- Order\n\t- First\n\t  logseq.order-list-type:: number\n\t- Second\n\t  logseq.order-list-type:: number\n" +
 	"- One more line\n- And another\n- And the last\n"
 
+// blogNotes is three notes of the Blog Post tag, the first with more
+// text than a filter reads.
+const blogNotes = "- Alpha #[[Blog Post]] and a much longer title that goes on and on so that it has to wrap over more than two lines of a card\n" +
+	"\t- Status: Published\n\t- Words: 10\n\t- Published: 2026-01-05\n\t- Featured: Yes\n" +
+	"\t- First line of the body, see [[Garden]]\n\t- Second line\n\t\t- Third line\n\t- Fourth line\n" +
+	"- Bravo #[[Blog Post]]\n\t- Status: draft\n\t- Words: 9\n\t- Featured: No\n" +
+	"- Charlie #[[Blog Post]]\n\t- Status: bogus\n"
+
 func previewHarness(t *testing.T, w int) *harness {
 	h := open(t, "journals/2026_12_01.md", map[string]string{
 		"pages/Blog Post.md":     typedBlogDef,
-		"journals/2026_12_01.md": cardsJournal,
+		"journals/2026_12_01.md": blogNotes,
 		"pages/Launch notes.md":  launchNotes,
 	})
 	h.a.clock = func() time.Time { return time.Date(2026, 12, 1, 10, 0, 0, 0, time.Local) }
@@ -34,9 +42,9 @@ func previewHarness(t *testing.T, w int) *harness {
 
 func TestTagViewTitleAndToolbar(t *testing.T) {
 	h := previewHarness(t, 1300)
-	bar, ok := h.tt.Access("Table view")
+	bar, ok := h.tt.Access("Supertag options")
 	if !ok {
-		t.Fatal("missing Table tab")
+		t.Fatal("missing toolbar")
 	}
 	title := false
 	for _, n := range h.tt.AccessAll() {
@@ -45,169 +53,58 @@ func TestTagViewTitleAndToolbar(t *testing.T) {
 		}
 	}
 	if !title {
-		t.Fatal("missing title above tabs")
+		t.Fatal("missing title above the toolbar")
 	}
 	h.shown("New")
-	for _, name := range []string{"Cards view", "Table view", "Sort by", "Group by", "Filter", "Supertag options"} {
+	for _, name := range []string{"Sort by", "Group by", "Filter", "Supertag options"} {
 		if _, ok := h.tt.Access(name); !ok {
 			t.Fatalf("no %q in the toolbar", name)
 		}
 	}
-	if h.a.tagView("Blog Post").Cards {
-		t.Fatal("expected table by default")
-	}
 }
 
-func TestTableByDefaultAndSavedViewsKept(t *testing.T) {
+// A view saved while there was a cards layout loads as the table, with
+// its sort and group.
+func TestViewsSavedWithACardsLayoutLoad(t *testing.T) {
 	for _, c := range []struct {
 		saved string
-		cards bool
+		want  tableView
 	}{
-		{"", false},
-		{`{"cards":true}`, true},
-		{`{"sort":"Words"}`, false}, // before: a list view with a sort
-		{`{"layout":"list"}`, false},
-		{`{"layout":"cards","group":"Status"}`, true},
+		{`{"cards":true}`, tableView{}},
+		{`{"sort":"Words"}`, tableView{Sort: "Words"}},
+		{`{"layout":"list"}`, tableView{}},
+		{`{"layout":"cards","group":"Status","desc":true,"sort":"Words"}`, tableView{Sort: "Words", Desc: true, Group: "Status"}},
 	} {
-		h := previewHarness(t, 1300)
-		key := tagViewKey(h.a.dir, "Blog Post")
-		h.a.prefs.TagViews = nil
-		if c.saved != "" {
-			var v tableView
-			if err := json.Unmarshal([]byte(c.saved), &v); err != nil {
-				t.Fatal(err)
-			}
-			h.a.prefs.TagViews = map[string]tableView{key: v}
-		}
-		if got := h.a.tagView("Blog Post").Cards; got != c.cards {
-			t.Fatalf("%s: cards %v", c.saved, got)
-		}
-		// Written back, it reads the same.
-		data, _ := json.Marshal(h.a.tagView("Blog Post"))
-		var back tableView
-		json.Unmarshal(data, &back)
-		if back != h.a.tagView("Blog Post") {
-			t.Fatalf("%s: wrote %s", c.saved, data)
+		var v tableView
+		if err := json.Unmarshal([]byte(c.saved), &v); err != nil || v != c.want {
+			t.Fatalf("%s: %+v, %v", c.saved, v, err)
 		}
 	}
 }
 
-// A card's preview reads as plain running text: a heading as a line of
-// text, tasks with their boxes (drawn, not controls), links without
-// brackets, bold as plain, children one small step in with a bullet or
-// their number.
-func TestCardPreviewShowsTheNotesMarks(t *testing.T) {
-	h := previewHarness(t, 1300)
-	h.click("Cards view")
-	h.tt.Frame()
-	var e taggedBlock
-	for _, r := range h.a.g.taggedBlocks("Blog Post") {
-		if r.p.name == "Launch notes" {
-			e = r
-		}
-	}
-	blocks := h.a.cardPreviewBlocks("Blog Post", e)
-	want := []previewBlock{
-		{head: true, text: "Plan"},
-		{mark: "TODO", text: "Call Sam about the venue"},
-		{mark: "DONE", text: "Book the room"},
-		{text: "Steps"},
-		{depth: 1, text: "Draft the invite"},
-		{depth: 1, text: "Send it"},
-		{text: "Order"},
-		{depth: 1, num: 1, text: "First"},
-	}
-	if len(blocks) != cardBlocksN {
-		t.Fatalf("%d blocks: %+v", len(blocks), blocks)
-	}
-	for i, w := range want {
-		got := blocks[i]
-		got.lead, got.rest, got.leadHead = "", "", false // sharedOpening's, not shown
-		if got != w {
-			t.Fatalf("block %d: %+v, want %+v", i, blocks[i], w)
-		}
-	}
-	_, texts := h.cardOf("Launch notes")
-	all := strings.Join(texts, "|")
-	for _, s := range []string{"Call Sam about the venue", "Book the room", "Plan"} {
-		if !strings.Contains(all, s) {
-			t.Fatalf("no %q on the card: %q", s, texts)
-		}
-	}
-	if strings.Contains(all, "[[") || strings.Contains(all, "**") {
-		t.Fatalf("Markdown shows: %q", texts)
-	}
-	// The box is drawn, labelled, not a checkbox: clicking it opens the
-	// note and writes nothing.
-	for _, n := range h.tt.AccessAll() {
-		if n.Role == ui.RoleCheckBox {
-			t.Fatalf("a control on a card: %+v", n)
-		}
-	}
-	before := h.fileOf("pages/Launch notes.md")
-	line, ok := h.tt.Find("Call Sam about the venue")
-	if !ok {
-		t.Fatal("no task line")
-	}
-	h.tt.ClickAt(line.X-taskBox/2-6, line.Y+line.H/2) // on the box
-	h.tt.Frame()
-	h.flushAll()
-	if h.fileOf("pages/Launch notes.md") != before || h.a.cur == nil || h.a.cur.name != "Launch notes" {
-		t.Fatalf("the click did not just open the note: %v", h.a.cur)
-	}
-}
-
-// Grouped, every card is the same size too, under its group's heading.
-func TestGroupedCardsAreTheSameSize(t *testing.T) {
-	h := previewHarness(t, 1000)
-	h.click("Cards view")
-	h.tt.Frame()
-	h.a.setTagView("Blog Post", tableView{Group: "Status", Cards: true})
-	h.tt.Frame()
-	h.tt.Frame()
-	var size ui.Rect
-	n := 0
-	for _, a := range h.tt.AccessAll() {
-		if a.Role == ui.RoleButton && strings.HasPrefix(a.Name, "Open ") && a.Bounds.W >= cardMinW {
-			if n > 0 && a.Bounds.W != size.W || n > 0 && a.Bounds.Y == size.Y && a.Bounds.H != size.H { // a row's cards: one height
-				t.Fatalf("%q is %v, another %v", a.Name, a.Bounds, size)
-			}
-			size, n = a.Bounds, n+1
-		}
-	}
-	if n < 3 || size.H < cardFootH() {
-		t.Fatalf("%d cards of %v", n, size)
-	}
-}
-
-// The filter keeps the results whose title or preview holds what is
-// typed; Esc clears it.
+// The filter keeps the results whose title or text holds what is typed;
+// Esc clears it.
 func TestTagFilterKeepsMatchingResults(t *testing.T) {
 	h := previewHarness(t, 1300)
-	h.click("Cards view")
-	h.tt.Frame()
 	h.click("Filter")
 	h.tt.Frame()
-	h.tt.Type("venue")
+	h.tt.Type("venue") // in Launch notes' text, not its title
 	h.tt.Frame()
 	h.tt.Frame()
-	if _, ok := h.tt.Access("Open Launch notes"); !ok {
-		t.Fatal("the match is gone")
-	}
-	if _, ok := h.tt.Access("Open Bravo"); ok {
-		t.Fatal("Bravo does not match")
-	}
+	h.shown("Launch notes")
+	h.notShown("Bravo")
 	h.key(0, ui.KeyEscape)
 	h.tt.Frame()
 	h.tt.Frame()
-	if _, ok := h.tt.Access("Open Bravo"); !ok || h.a.tagFilter != "" {
+	h.shown("Bravo")
+	if h.a.tagFilter != "" {
 		t.Fatal("Esc did not clear the filter")
 	}
 }
 
 // TestRenderTagView writes the tag view, light and dark, to
-// $GROVE_RENDER_DIR: cards, cards grouped, the list, and narrow with the
-// definition open.
+// $GROVE_RENDER_DIR: the table, grouped, and narrow with the definition
+// open.
 func TestRenderTagView(t *testing.T) {
 	if os.Getenv("GROVE_RENDER_DIR") == "" {
 		t.Skip("GROVE_RENDER_DIR not set")
@@ -215,19 +112,14 @@ func TestRenderTagView(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		sfx := pick(dark, "-dark", "-light") + ".png"
 		h := previewHarness(t, 1300)
-		h.click("Cards view")
-		h.tt.Frame()
 		h.a.setTagIcon("Blog Post", "book-open")
 		h.tt.SetDark(dark)
 		h.tt.SetTitleBar(lightsBar)
 		h.tt.Frame()
-		renderTo(t, h, "tagview-cards"+sfx)
-		h.a.setTagView("Blog Post", tableView{Group: "Status", Cards: true})
+		renderTo(t, h, "tagview-list"+sfx)
+		h.a.setTagView("Blog Post", tableView{Group: "Status"})
 		h.tt.Frame()
 		renderTo(t, h, "tagview-grouped"+sfx)
-		h.a.setTagView("Blog Post", tableView{})
-		h.tt.Frame()
-		renderTo(t, h, "tagview-list"+sfx)
 		h.a.setTagView("Blog Post", defaultTagView)
 		h.tt.SetSize(820, 900)
 		h.click("Supertag options")
@@ -303,16 +195,9 @@ func TestFindNoteByProperty(t *testing.T) {
 	h.tt.Frame()
 	h.tt.Frame()
 	h.shown("Launch notes")
-	h.click("Cards view")
-	h.tt.Frame()
-	h.tt.Frame()
-	if _, ok := h.tt.Access("Open Launch notes"); !ok {
-		t.Fatal("lost filtered note switching to cards")
-	}
+	h.notShown("Bravo")
 	h.click("Clear filter")
 	h.tt.Frame()
 	h.tt.Frame()
-	if _, ok := h.tt.Access("Open Bravo"); !ok {
-		t.Fatal("clear did not restore results")
-	}
+	h.shown("Bravo")
 }

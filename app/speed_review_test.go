@@ -8,21 +8,6 @@ import (
 
 // Review findings on speed and keys.
 
-// Cards neither sorted nor grouped keep one arrangement across frames,
-// so their grid lines are not made again each frame.
-func TestUnsortedCardsKeepTheirArrangement(t *testing.T) {
-	h := cardsHarness(t, 1300)
-	first := h.a.cardsOf
-	lines := h.a.cardsLines
-	h.tt.Move(400, 300)
-	h.tt.Frame()
-	h.tt.Move(420, 320)
-	h.tt.Frame()
-	if h.a.cardsOf != first || &h.a.cardsLines[0] != &lines[0] {
-		t.Fatal("the cards were arranged again with nothing changed")
-	}
-}
-
 // An edit that adds or drops no tag keeps the sidebar's rows; one that
 // does makes them again.
 func TestTheSidebarIsKeptAcrossEditsThatKeepTheTags(t *testing.T) {

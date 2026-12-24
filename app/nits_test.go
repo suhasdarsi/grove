@@ -9,26 +9,6 @@ import (
 
 // Small gaps from the screen audits, one test each.
 
-func TestCardQuotesOpenAfterAnOpeningQuote(t *testing.T) {
-	if got := curly(`"'Tis the season"`); got != "“‘Tis the season”" {
-		t.Fatalf("%q", got)
-	}
-	if got := curly(`'"nested" single'`); got != "‘“nested” single’" {
-		t.Fatalf("%q", got)
-	}
-}
-
-func TestReadTextNeverExceedsItsLimit(t *testing.T) {
-	id := func(s string) string { return s }
-	for _, s := range []string{"abcdefghijklmnop qrst", "one two three four five six seven", strings.Repeat("é", 30)} {
-		for max := 4; max < 40; max++ {
-			if got := readText(s, max, "", id, id); len(got) > max {
-				t.Fatalf("readText(%q, %d) = %q (%d bytes)", s, max, got, len(got))
-			}
-		}
-	}
-}
-
 func TestAMermaidHeaderAloneStaysSource(t *testing.T) {
 	if mermaidHasBody("flowchart LR") || mermaidHasBody("flowchart LR\n%% a note\n") || !mermaidHasBody("flowchart LR\nA --> B") {
 		t.Fatal("wrong")

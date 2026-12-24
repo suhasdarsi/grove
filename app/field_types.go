@@ -88,7 +88,7 @@ func (a *app) multiPills(c *ui.Context, def core.Field, value string, width floa
 		values := core.MultiValues(value)
 		for i, o := range values {
 			if width > 0 {
-				w := a.textW(c, o, st.w(500)) + 2*cardPillPad
+				w := a.textW(c, o, st.w(500)) + 2*pillPad
 				more := len(values) - i - 1
 				reserve := float32(0)
 				if more > 0 {
@@ -207,4 +207,62 @@ func (a *app) tablePreview(c *ui.Context, anchor ui.Element, value string, def c
 			}
 		})
 	})
+}
+
+func (a *app) optionTint(color string) (ui.Color, ui.Color) {
+	if color == core.NoColor {
+		return a.th.text2, a.th.hover
+	}
+	if color == "yellow" && !a.th.dark {
+		return ui.Hex("#8A5A12"), ui.Hex("#F6EBD3")
+	}
+	ink := a.hueOf(color, a.th.text2)
+	return ink, a.th.tagFill(ink)
+}
+
+func (a *app) statePill(k *ui.Context, st textStyle, value, color string) ui.Element {
+	ink, fill := a.optionTint(color)
+	return st.w(500).on(ui.Text(k, value)).TextColor(ink).Background(fill).Radius(pillRadius).Padding(2, pillPad).SingleLine().Shrink(0)
+}
+
+// pillRadius and pillPad are a state pill's corner and side padding.
+const (
+	pillRadius = 9
+	pillPad    = 8
+)
+
+// spanIn is text as a span of style st, as st.on draws it.
+func spanIn(text string, st textStyle) ui.Span {
+	return ui.Span{Text: text, Size: st.size, Weight: wt(st.weight), Font: faceName(st.face), Features: typeFeatures,
+		LetterSpacing: st.track * st.size}
+}
+
+// measureKey is what a measurement depends on: the span as drawn (its
+// text, family, effective weight, features, size and spacing, which the
+// fonts and weight in Settings change) and the width it wraps at (0 for
+// none).
+type measureKey struct {
+	text, font, features string
+	size, spacing, w     float32
+	weight               int
+}
+
+func keyOf(sp ui.Span, w float32) measureKey {
+	return measureKey{text: sp.Text, font: sp.Font, features: sp.Features, size: sp.Size, spacing: sp.LetterSpacing, w: w, weight: int(sp.Weight)}
+}
+
+// textW is text's width in style st, kept per what is measured
+// (measureKey).
+func (a *app) textW(c *ui.Context, text string, st textStyle) float32 {
+	sp := spanIn(text, st)
+	key := keyOf(sp, 0)
+	if w, ok := a.captionWs[key]; ok {
+		return w
+	}
+	if a.captionWs == nil || len(a.captionWs) > 4096 {
+		a.captionWs = map[measureKey]float32{}
+	}
+	w, _ := c.MeasureText(0, sp)
+	a.captionWs[key] = w
+	return w
 }

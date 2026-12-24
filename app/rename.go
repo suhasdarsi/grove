@@ -204,7 +204,7 @@ func (a *app) leaveForFiles() error {
 }
 
 // commitEditors commits every editor that holds a draft the outline
-// does not have yet: a property's value, a field's (in a table, a card,
+// does not have yet: a property's value, a field's (in a table,
 // a page's header or a definition: supertagEdit). One its commit refuses
 // (a number field holding text) stays open with its draft, and the error
 // says why: the work on the files must not go ahead. The title is not

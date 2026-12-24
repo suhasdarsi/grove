@@ -182,7 +182,7 @@ func TestInterfaceContentIndependentOfNoteZoom(t *testing.T) {
 		for _, zoom := range []int{12, 28} {
 			h.a.prefs.UISize, h.a.prefs.TextSize = size, zoom
 			h.tt.Frame()
-			if tsCrumbHere.size != uiSizes[size].size || cardFootSt().size != tsUI.size || cardTextSt().size != tsUI.size+1 || cardTitleSt().size <= cardTextSt().size || sectionTitle().size <= cardTitleSt().size {
+			if tsCrumbHere.size != uiSizes[size].size || sectionTitle().size <= tsUI.size {
 				t.Fatalf("interface %q at zoom %d has inconsistent text sizes", size, zoom)
 			}
 			if tsBody.size != float32(zoom) {

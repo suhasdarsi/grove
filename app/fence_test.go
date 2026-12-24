@@ -34,8 +34,4 @@ func TestTildeFencesAreCode(t *testing.T) {
 	if len(names) != 2 {
 		t.Fatalf("scanTags %q", names)
 	}
-	tilde := readText("~~~\n**not bold** [[x]]\n~~~", cardTextMax, "", nil, nil)
-	if backtick := readText("```\n**not bold** [[x]]\n```", cardTextMax, "", nil, nil); tilde != backtick || tilde == "" {
-		t.Fatalf("card %q, as ``` %q", tilde, backtick)
-	}
 }

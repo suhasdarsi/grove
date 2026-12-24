@@ -213,17 +213,3 @@ func TestPageListTransitionKeepsHitTargetsStill(t *testing.T) {
 		t.Fatalf("row must fade in without moving: %v -> %v, ink %d -> %d", bounds, settled, first, h.ink(bounds))
 	}
 }
-
-func TestViewSwitchStaysPut(t *testing.T) {
-	h := blogColumns(t)
-	before, ok := h.tt.Find("Cards view")
-	if !ok {
-		t.Fatal("missing switch")
-	}
-	h.click("Cards view")
-	h.tt.Frame()
-	after, _ := h.tt.Find("Cards view")
-	if before != after {
-		t.Fatalf("switch moved from %v to %v", before, after)
-	}
-}

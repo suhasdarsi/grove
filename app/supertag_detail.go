@@ -160,15 +160,6 @@ func (a *app) supertagDetailView(c *ui.Context) {
 		a.tagPageTitle(c, name, len(arr.out), len(all))
 		toolbar := ui.Row(c.Key("tag toolbar")).Transition(surfaceMotion).Wrap().AlignItems(ui.Center).Gap(6).Role(ui.RoleToolbar).Label("#"+name).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(rule)
 		toolbar.Children(func() {
-			a.viewSwitch(c, view, func(v tableView) { // the other layout opens on the same first result
-				if v.Cards != view.Cards {
-					if i := a.firstResultShown(arr, view.Cards); i < len(arr.out) {
-						a.viewAnchor, a.anchorCards, a.anchorTries = arr.out[i].b, v.Cards, 0
-					}
-				}
-				setView(v)
-			})
-
 			ui.Box(c.Key("toolbar gap")).Grow(1).Shrink(1).MinWidth(0)
 			var names []string
 			for _, f := range fields {
@@ -222,15 +213,6 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				a.emptyResult(c, "file-text", "Nothing has this tag yet")
 			}
 		}
-		if view.Cards {
-			if len(rows) == 0 {
-				empty()
-				return
-			}
-			ui.Box(c).Height(12).Shrink(0)
-			a.cardGrid(c, name, arr)
-			return
-		}
 		var head ui.Element
 		ui.Column(c.Key("table header box")).Shrink(0).Children(func() {
 			ui.Row(c.Key("table header")).BorderWidth(0, 0, 1, 0).BorderColor(rule).AlignItems(ui.Center).Shrink(0).Children(func() {
@@ -257,19 +239,6 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			return
 		}
 		count := arr.count()
-		if a.viewAnchor != nil && !a.anchorCards { // from the cards: the same first result in view
-			at := resultIndex(arr, a.viewAnchor)
-			for i := 0; i < arr.count(); i++ {
-				if at >= 0 && arr.line(i) == at {
-					if i > 0 && arr.line(i-1) < 0 {
-						i-- // the first of its group: from the heading
-					}
-					a.supertagNodes.ScrollTo(i, ui.Start)
-					break
-				}
-			}
-			a.viewAnchor = nil
-		}
 		a.supertagNodes.Key = func(i int) any {
 
 			if l := arr.line(i); l < 0 {

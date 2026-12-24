@@ -178,7 +178,7 @@ const (
 	faceUI face = iota
 	faceText
 	faceCode
-	faceSans // the system's proportional sans: titles and cards, whatever Settings chooses
+	faceSans // the system's proportional sans: titles and controls, whatever Settings chooses
 )
 
 // typeSet is a theme's type scale.

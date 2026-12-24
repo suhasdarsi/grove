@@ -280,7 +280,7 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 			st := tsCaption
 			st.face = faceUI
 			a.statePill(c.Key("pill"), st, fit, def.OptionColor(fit)).Shrink(1).MinWidth(0)
-			if cell.table && a.textW(c, fit, st.w(500))+2*cardPillPad > v.Bounds().W-2*supertagCellPad {
+			if cell.table && a.textW(c, fit, st.w(500))+2*pillPad > v.Bounds().W-2*supertagCellPad {
 				a.tablePreview(c, v, value, def)
 			}
 		case value != "" && kind == core.TypeMulti:
