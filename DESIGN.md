@@ -476,6 +476,13 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
   toggles on click or Space; a number refuses anything else with a notice.
   A text field takes `[[`, `((` and `@` with the outline's lists. It opens
   with its value selected, and typing replaces it.
+- **From type** (a field that takes one type): the field type menu has a
+  "From type" submenu of the types, the current one ticked, "No types yet"
+  when there are none. The definition and the column heading read "From
+  #Type". Its list is the autocomplete popover under the value: each thing
+  by the type's icon, then "New <Type> <name>". Nothing is washed until
+  Enter would take it: none as the editor opens, none while plain text is
+  being edited, and never "New" alone.
 - **Sidebar**: Journals, Favorites, a **Notes** heading with All pages, then
   a **Tags** heading over a flat list of every tag: icon (or `#`), name,
   count. Rows open on click, Enter or Space. A tag's right-click gives Open,
