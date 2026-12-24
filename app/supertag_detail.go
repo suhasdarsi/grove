@@ -278,9 +278,16 @@ func (a *app) supertagDetailView(c *ui.Context) {
 						a.checkbox(c, row{p: entry.p, b: entry.b, projected: true}, m, 22)
 					}
 					runs := queryRuns(firstLine(entry.b.Content), name, th, a.g.resolve, a.g.supertagName)
-					title := listText().on(a.mentionText(c.Key("source"), runs, listText().size)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
+					// Its links open; anywhere else opens the block.
+					st := listText()
+					title, _, onText := a.linkText(c, "source", entry.b, runs, uiFace, st.size, st.lh())
+					title.SingleLine().Grow(1).Shrink(1).MinWidth(0).
 						Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Tooltip("Open original block")
-					a.sourceLink(c, title, entry.p, entry.b)
+					if onText {
+						a.openSource(c, entry.p, entry.b, openBesideRequested(title))
+					} else if title.Shortcut(0, ui.KeyEnter) || title.Shortcut(ui.Shift, ui.KeyEnter) {
+						a.openSource(c, entry.p, entry.b, title.Shortcut(ui.Shift, ui.KeyEnter))
+					}
 				})
 				for i, field := range fields {
 					value := a.fieldValue(entry.b, field.Name)

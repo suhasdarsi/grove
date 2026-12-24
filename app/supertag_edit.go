@@ -314,6 +314,7 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 			v.Background(th.raised)
 		}
 	}
+	elsewhere := false // a click on the text of a value with links, off them
 	v.Children(func() {
 		kind, fit := a.displayField(def, value)
 		switch {
@@ -341,7 +342,15 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 			if cell.table && (kind == core.TypeURL || kind == core.TypeEmail || a.textW(c, value, cell.textStyle()) > v.Bounds().W-2*supertagCellPad) {
 				a.tablePreview(c, v, value, def)
 			}
-			cell.textStyle().on(a.mentionText(c.Key("shown"), a.displayRuns(def, value, kind, fit), cell.textStyle().size)).SingleLine().Shrink(1).MinWidth(0)
+			runs, st := a.displayRuns(def, value, kind, fit), cell.textStyle()
+			if !slices.ContainsFunc(runs, func(r run) bool { return r.target != "" }) {
+				st.on(a.mentionText(c.Key("shown"), runs, st.size)).SingleLine().Shrink(1).MinWidth(0)
+				break
+			}
+			// Its links open; anywhere else edits.
+			t, _, onText := a.linkText(c, "shown", cell, runs, pick(st.face == faceText, textFace, uiFace), st.size, st.lh())
+			t.SingleLine().Shrink(1).MinWidth(0)
+			elsewhere = onText
 		}
 		a.unfitMark(c, def, value)
 		a.openValueButton(c, def, value)
@@ -350,7 +359,7 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 			iconEl(c, pick(date, "calendar", "chevron-down"), th.text2).Size(14, 14)
 		}
 	})
-	if v.Clicked() || v.Shortcut(0, ui.KeyEnter) {
+	if v.Clicked() || elsewhere || v.Shortcut(0, ui.KeyEnter) {
 		a.openCell(c, cell, def, value, v.Bounds())
 	}
 }
