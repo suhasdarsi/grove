@@ -3,10 +3,13 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"grove/core"
 )
 
 const (
@@ -169,6 +172,49 @@ func TestAPageOfTwoTypes(t *testing.T) {
 	h.a.addPageTag(p, "Book")
 	h.tt.Frame()
 	h.wantFile("#Film #Book\nStudio: Legendary\nStatus: Seen\nPress: Ace\n\n- body\n- Agenda\n\t- open questions\n")
+	// Each change was one step.
+	h.a.undoStep()
+	h.tt.Frame()
+	h.wantFile("#Film\nStudio: Legendary\nStatus: Seen\nPress: Ace\n\n- body\n")
+	h.a.undoStep()
+	h.tt.Frame()
+	h.wantFile(two)
+}
+
+// A type taken off, its values changed outside, and put back: the values
+// read are the ones kept, and the starter content is the definition's as
+// it is now.
+func TestAPageTypeAfterOutsideChanges(t *testing.T) {
+	h := booksGraph(t, "#Book #Film\nPress: Ace\nStudio: Legendary\n\n- body\n")
+	h.tt.Frame()
+	p := h.a.shown
+	h.a.removePageTag(&h.a.note, p, "Book")
+	h.tt.Frame()
+	h.outside("pages/Shelf.md", "#Film\nStudio: Legendary\nPress: Tor\n\n- body\n")
+	h.outside("pages/Book.md", strings.Replace(bookType, "Agenda", "Outline", 1))
+	h.a.addPageTag(p, "Book")
+	h.tt.Frame()
+	h.wantFile("#Film #Book\nStudio: Legendary\nPress: Tor\nStatus: To read\n\n- body\n- Outline\n\t- open questions\n")
+	h.a.undoStep()
+	h.tt.Frame()
+	h.wantFile("#Film\nStudio: Legendary\nPress: Tor\n\n- body\n")
+}
+
+// The definition's pane opens the definition, where starter content is
+// written; a tag typed afterwards copies it.
+func TestEditStarterContent(t *testing.T) {
+	h := booksGraph(t, shelf)
+	h.tt.SetSize(1200, 1200)
+	h.a.openSupertagDefinition(h.a.g.page("Book"))
+	h.tt.Frame()
+	h.tt.Frame()
+	h.tt.Advance(time.Second) // the sidebar slides in
+	h.click("Edit starter content")
+	h.tt.Frame()
+	h.tt.Frame()
+	if h.a.shown.name != "Book" || h.a.zoom == nil || !core.IsTemplate(h.a.zoom) {
+		t.Fatalf("showing %q, zoomed on %v", h.a.shown.name, h.a.zoom)
+	}
 }
 
 // New on a type's table makes a page with the type's fields, their
@@ -186,4 +232,19 @@ func TestNewMakesAnObjectOfTheType(t *testing.T) {
 	h.showing("Persuasion")
 	h.wantFileOf("pages/Persuasion.md", "#Book\nPress:\nStatus: To read\n\n- Agenda\n\t- open questions\n")
 	h.wantFileOf("pages/Shelf.md", shelf)
+}
+
+// A field added to the type outside appears as an empty row, with nothing
+// written; the block changed outside keeps what was written there.
+func TestEmptyRowsFollowOutsideChanges(t *testing.T) {
+	h := booksGraph(t, shelf)
+	h.tt.Frame()
+	h.notShown("Set Year")
+	h.outside("pages/Book.md", strings.Replace(bookType, "\t- Press:\n", "\t- Press:\n\t- Year:\n", 1))
+	h.shown("Set Year")
+	h.wantFile(shelf)
+	filled := strings.Replace(shelf, "  - my note\n", "  - my note\n  - Year: 1965\n", 1)
+	h.outside("pages/Shelf.md", filled)
+	h.shown("1965")
+	h.wantFile(filled)
 }

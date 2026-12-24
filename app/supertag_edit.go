@@ -788,6 +788,16 @@ func (a *app) supertagDefinition(c *ui.Context, e paneEntry) {
 			a.fieldRenamePrompt(c, r)
 		}
 		a.supertagFieldAction(c, e.p, e.s)
+		if template != nil { // what else the definition holds is copied in with the tag
+			starter := tsCaption.on(ui.Text(c.Key("starter content"), "Edit starter content")).Padding(4, 8).Radius(6).
+				Role(ui.RoleButton).Focusable().Cursor(ui.CursorPointer).TextColor(th.text2).Transition(hoverMotion)
+			if starter.Hovered() || starter.Focused() {
+				starter.Background(th.hover).TextColor(th.text)
+			}
+			if starter.Clicked() || starter.Shortcut(0, ui.KeyEnter) {
+				a.openSource(c, e.p, template, false)
+			}
+		}
 	})
 }
 
