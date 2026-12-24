@@ -352,8 +352,7 @@ type app struct {
 	markKey                  markKey
 	markOK                   bool
 	mark                     int
-	renameBack               *place      // a tag's view a rename from its row returns to
-	picker                   *iconPicker // the tag icon picker, when open
+	renameBack               *place // a tag's view a rename from its row returns to
 
 	// The header's menu and the journal's calendar: whether open, where
 	// they hang from (their button's or the title's last bounds), and

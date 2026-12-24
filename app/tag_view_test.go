@@ -112,7 +112,7 @@ func TestRenderTagView(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		sfx := pick(dark, "-dark", "-light") + ".png"
 		h := previewHarness(t, 1300)
-		h.a.setTagIcon("Blog Post", "book-open")
+		h.a.setTagColor("Blog Post", "teal")
 		h.tt.SetDark(dark)
 		h.tt.SetTitleBar(lightsBar)
 		h.tt.Frame()

@@ -217,7 +217,7 @@ func cmdTagIcon(args []string) error {
 			}
 		}
 		if len(like) == 0 {
-			return fmt.Errorf("no icon %q in Grove's set; choose one in the app's icon picker", args[2])
+			return fmt.Errorf("no icon %q in Grove's set; try a simpler word such as book or star", args[2])
 		}
 		return fmt.Errorf("no icon %q; did you mean %s", args[2], strings.Join(like, ", "))
 	}

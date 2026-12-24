@@ -93,7 +93,6 @@ func (a *app) view(c *ui.Context) {
 	a.titleCommit()
 	a.propCommit()
 	a.paletteCommit()
-	a.iconPickerCommit()
 	a.navKeys(c)
 	a.saveDue(c, now)
 	a.updateTick(c, now)
@@ -130,7 +129,6 @@ func (a *app) view(c *ui.Context) {
 		if a.phone && len(a.pane) > 0 && !a.focusMode {
 			a.paneView(c)
 			a.paletteView(c)
-			a.iconPickerView(c)
 			a.calendarView(c)
 			return
 		}
@@ -146,7 +144,7 @@ func (a *app) view(c *ui.Context) {
 				a.redoStep()
 			}
 			a.chordKeys(c, note)
-			if a.focusMode && a.selHead == nil && a.find == nil && a.pal == nil && a.picker == nil && !a.menuOpen && c.Shortcut(0, ui.KeyEscape) {
+			if a.focusMode && a.selHead == nil && a.find == nil && a.pal == nil && !a.menuOpen && c.Shortcut(0, ui.KeyEscape) {
 				a.toggleFocusMode()
 			}
 			done()
@@ -205,7 +203,6 @@ func (a *app) view(c *ui.Context) {
 			a.drawerView(c)
 		}
 		a.paletteView(c)
-		a.iconPickerView(c)
 		a.menuView(c)
 		a.calendarView(c)
 	})

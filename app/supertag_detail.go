@@ -187,10 +187,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 					}
 					c.Invalidate()
 				}
-				if m.Item("Change icon and colour…").Chosen() {
-					a.openIconPicker(name)
-					c.Invalidate()
-				}
+				m.Submenu("Colour", func(colors *ui.Menu) { a.tagColorItems(colors, name) })
 				if m.Item("Reset view").Disabled(view == defaultTagView).Chosen() {
 					setView(defaultTagView)
 					c.Invalidate()

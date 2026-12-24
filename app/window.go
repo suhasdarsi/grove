@@ -338,9 +338,7 @@ func (a *app) tagMenu(c *ui.Context, m *ui.Menu, name string) {
 		a.navigate(to)
 		a.openSupertagDefinition(to.p)
 	}
-	if m.Item("Change icon and colour…").Chosen() {
-		a.openIconPicker(name)
-	}
+	m.Submenu("Colour", func(colors *ui.Menu) { a.tagColorItems(colors, name) })
 	if m.Item("Delete tag…").Disabled(strings.EqualFold(name, actionSupertag)).Chosen() {
 		a.askDeleteTag(name)
 	}

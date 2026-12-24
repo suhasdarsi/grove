@@ -7,14 +7,16 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"grove/core"
 )
 
-// Review round 2: the icon and the app's own document, undo and editor.
-// Each test fails on f1c0c3e.
+// Review round 2: the tag's colour and the app's own document, undo and
+// editor.
 
-// The first icon of a tag with no page, while a block is being edited
+// The first colour of a tag with no page, while a block is being edited
 // elsewhere: no crash, the editing goes on, the page is made.
-func TestFirstIconWhileEditingElsewhere(t *testing.T) {
+func TestFirstColourWhileEditingElsewhere(t *testing.T) {
 	h := open(t, "pages/Notes.md", map[string]string{"pages/Notes.md": "- A result #topic\n"})
 	h.tt.SetSize(1200, 800)
 	h.tt.Frame()
@@ -22,9 +24,10 @@ func TestFirstIconWhileEditingElsewhere(t *testing.T) {
 	h.tt.Type(" here")
 	h.tt.Frame()
 	h.rightClickSide("Tag topic")
-	h.choose("Change icon and colour…")
-	h.tt.Type("rocket")
-	h.key(0, ui.KeyEnter)
+	want := pick(core.DefaultTagColor("topic") == "teal", "pink", "teal")
+	if err := h.tt.ChooseMenuItem("Colour", colorTitle(want)); err != nil {
+		t.Fatal(err)
+	}
 	h.tt.Frame()
 	h.tt.Type("!")
 	h.tt.Frame()
@@ -32,14 +35,14 @@ func TestFirstIconWhileEditingElsewhere(t *testing.T) {
 	if got := h.fileOf("pages/Notes.md"); got != "- A result here! #topic\n" {
 		t.Fatalf("note %q", got)
 	}
-	if got := h.fileOf("pages/topic.md"); got != "- Supertag fields\n  supertag-template:: true\n  supertag-icon:: rocket\n" {
+	if got := h.fileOf("pages/topic.md"); got != "- Supertag fields\n  supertag-template:: true\n  supertag-color:: "+want+"\n" {
 		t.Fatalf("tag page %q", got)
 	}
 }
 
-// A new tag page with unsaved text: the icon joins it, and its first
+// A new tag page with unsaved text: the colour joins it, and its first
 // save keeps both.
-func TestIconOnANewTagPageBeforeItsFirstSave(t *testing.T) {
+func TestColourOnANewTagPageBeforeItsFirstSave(t *testing.T) {
 	h := open(t, "pages/Notes.md", map[string]string{"pages/Notes.md": "- x #topic\n"})
 	h.tt.SetSize(1200, 800)
 	h.tt.Frame()
@@ -48,19 +51,19 @@ func TestIconOnANewTagPageBeforeItsFirstSave(t *testing.T) {
 	h.editAt("", 0)
 	h.tt.Type("First paragraph")
 	h.tt.Frame()
-	h.a.setTagIcon("topic", "star")
+	h.a.setTagColor("topic", "teal")
 	h.tt.Frame()
 	h.flushAll()
 	got := h.fileOf("pages/topic.md")
-	if !strings.Contains(got, "- First paragraph\n") || !strings.Contains(got, "supertag-icon:: star\n") {
+	if !strings.Contains(got, "- First paragraph\n") || !strings.Contains(got, "supertag-color:: teal\n") {
 		t.Fatalf("file %q (%s)", got, h.a.notice)
 	}
 }
 
-// The icon is its own undo step: undoing a later edit keeps it, undoing
+// The colour is its own undo step: undoing a later edit keeps it, undoing
 // once more takes it out; an edit made on disk meanwhile is kept in a
 // backup, with a notice, never lost silently.
-func TestIconIsAnUndoStep(t *testing.T) {
+func TestColourIsAnUndoStep(t *testing.T) {
 	h := tagsHarness(t)
 	h.a.openPage(h.a.g.find("project"))
 	h.tt.Frame()
@@ -71,7 +74,7 @@ func TestIconIsAnUndoStep(t *testing.T) {
 	path := filepath.Join(h.a.dir, "pages", "project.md")
 	disk, _ := os.ReadFile(path)
 	os.WriteFile(path, append(disk, "- Outside\n"...), 0o644)
-	h.a.setTagIcon("project", "star")
+	h.a.setTagColor("project", "teal")
 	h.tt.Frame()
 	h.editAt("Owner: Sam", len("Owner: Sam"))
 	h.tt.Type("!")
@@ -80,13 +83,13 @@ func TestIconIsAnUndoStep(t *testing.T) {
 	h.key(ui.Cmd, ui.KeyZ) // the second edit
 	h.tt.Frame()
 	h.flushAll()
-	if got := h.fileOf("pages/project.md"); !strings.Contains(got, "supertag-icon:: star") || strings.Contains(got, "Sam!") {
+	if got := h.fileOf("pages/project.md"); !strings.Contains(got, "supertag-color:: teal") || strings.Contains(got, "Sam!") {
 		t.Fatalf("after one undo %q", got)
 	}
-	h.key(ui.Cmd, ui.KeyZ) // the icon
+	h.key(ui.Cmd, ui.KeyZ) // the colour
 	h.tt.Frame()
 	h.flushAll()
-	if got := h.fileOf("pages/project.md"); strings.Contains(got, "supertag-icon") || !strings.Contains(got, "Owner: Sam\n") {
+	if got := h.fileOf("pages/project.md"); strings.Contains(got, "supertag-color") || !strings.Contains(got, "Owner: Sam\n") {
 		t.Fatalf("after two undos %q", got)
 	}
 	found := false
@@ -101,16 +104,16 @@ func TestIconIsAnUndoStep(t *testing.T) {
 	}
 }
 
-// A block inserted on disk above the one being edited: the icon leaves
+// A block inserted on disk above the one being edited: the colour leaves
 // the caret in its block.
-func TestIconKeepsTheCaretInItsBlock(t *testing.T) {
+func TestColourKeepsTheCaretInItsBlock(t *testing.T) {
 	h := tagsHarness(t)
 	h.a.openPage(h.a.g.find("project"))
 	h.tt.Frame()
 	h.editAt("Owner:", len("Owner:"))
 	path := filepath.Join(h.a.dir, "pages", "project.md")
 	os.WriteFile(path, []byte("- Inserted on disk\n"+projectDef), 0o644)
-	h.a.setTagIcon("project", "star")
+	h.a.setTagColor("project", "teal")
 	h.tt.Frame()
 	h.tt.Type(" Kim")
 	h.tt.Frame()

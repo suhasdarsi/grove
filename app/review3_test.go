@@ -6,10 +6,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
-
-	"grove/core"
 )
 
 // Review round 3 on the tag colours and cards (1a1c8dd..c93ec39).
@@ -80,54 +76,6 @@ func TestThePendingSavesOwnBytesAreNoConflict(t *testing.T) {
 	}
 	if r.h.fileOf("pages/P.md") != mine {
 		t.Fatalf("file %q", r.h.fileOf("pages/P.md"))
-	}
-}
-
-// An arrow that leaves the swatch where it is (clamped at either end), or
-// arrows away and back, chooses no colour: a colour changed on disk
-// meanwhile stays. The reviewer's case: no icon, colour none, Up to the
-// swatches, Right at None, orange written outside, Enter.
-func TestASwatchArrowThatChangesNothingIsNoChoice(t *testing.T) {
-	for _, c := range []struct {
-		name, start string
-		keys        []ui.Key
-	}{
-		{"right at None", core.NoColor, []ui.Key{ui.KeyRight}},
-		{"left at the first", core.TagColors[0], []ui.Key{ui.KeyLeft}},
-		{"away and back", core.NoColor, []ui.Key{ui.KeyLeft, ui.KeyRight}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			def := "- Supertag fields\n  supertag-template:: true\n  supertag-color:: " + c.start + "\n\t- Owner:\n"
-			h := open(t, "journals/2026_12_01.md", map[string]string{
-				"journals/2026_12_01.md": "- Ship it #project\n",
-				"pages/project.md":       def,
-			})
-			h.tt.SetSize(1200, 800)
-			h.tt.Frame()
-			h.a.openIconPicker("project")
-			h.tt.Frame()
-			h.key(0, ui.KeyUp) // No icon → the swatches
-			for _, k := range c.keys {
-				h.key(0, k)
-			}
-			h.tt.Frame()
-			if pk := h.a.picker; pk == nil || !pk.swatch || pk.color != c.start || pk.colorSet {
-				t.Fatalf("picker %+v", pk)
-			}
-			orange := strings.Replace(def, "supertag-color:: "+c.start, "supertag-color:: orange", 1)
-			os.WriteFile(filepath.Join(h.a.dir, "pages", "project.md"), []byte(orange), 0o644)
-			h.a.applyScan(scanGraph(h.a.dir, h.a.g.dateFmt), time.Now())
-			h.tt.Frame()
-			if h.a.tagColorName("project") != "orange" {
-				t.Fatalf("the scan did not load orange: %q", h.a.tagColorName("project"))
-			}
-			h.key(0, ui.KeyEnter)
-			h.tt.Frame()
-			h.flushAll()
-			if got := h.fileOf("pages/project.md"); got != orange {
-				t.Fatalf("file %q", got)
-			}
-		})
 	}
 }
 
