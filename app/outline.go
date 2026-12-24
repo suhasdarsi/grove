@@ -284,6 +284,11 @@ type app struct {
 	mentions    []*pageState
 	mentionsKey string
 	mentionOf   map[*pageState]mention // each page's answer for the name, as of its last reindex
+	// The same, for the ((id)) a zoomed block is referred to by.
+	refIDFor   string
+	refIDGen   int
+	refIDOf    map[*pageState]mention
+	refIDPages []*pageState
 
 	// The title as a name being edited: its text, whether it had the
 	// keyboard yet, and how it ended (1 rename, -1 keep, 0 not yet). A
@@ -585,7 +590,7 @@ func (a *app) show(to place) {
 			a.notice = err.Error()
 		}
 	}
-	if a.shown != p || a.journal != to.journal {
+	if a.shown != p || a.journal != to.journal || a.zoom != p.doc.At(to.zoom) {
 		a.kept = map[*core.Block]keptReference{}
 		a.unlinkedOpen = false
 		a.linkedClosed = nil
@@ -964,6 +969,14 @@ func (a *app) flatten() {
 			project(r, 1, nil, i == len(carried)-1)
 		}
 	}
+	group := func(section int, g refGroup) { // one referring page's lines
+		a.items = append(a.items, item{kind: itemRefPage, p: g.p, row: section})
+		for _, f := range g.fields {
+			a.items = append(a.items, item{kind: itemRefField, p: g.p, label: f.name, group: f.value})
+		}
+		pg = g.p
+		walk(g.blocks, nil, 0, nil)
+	}
 	switch {
 	case a.zoom != nil: // the block as a title, its children as the outline
 		a.items = append(a.items, item{kind: itemHeader, p: a.shown})
@@ -980,6 +993,8 @@ func (a *app) flatten() {
 		if query, branch := parseSupertagQuery(a.zoom.Content); branch {
 			appendQuery(a.zoom, query, a.querySupertags(query), 0)
 		}
+		inRefs = true
+		a.blockReferences(a.zoom, func(g refGroup) { group(0, g) })
 	case a.journal:
 		for _, d := range a.days {
 			a.items = append(a.items, item{kind: itemDay, p: d})
@@ -993,9 +1008,7 @@ func (a *app) flatten() {
 		inRefs = true
 		a.references(a.shown, func(section int, g refGroup) {
 			unlinked = section == 1
-			a.items = append(a.items, item{kind: itemRefPage, p: g.p, row: section})
-			pg = g.p
-			walk(g.blocks, nil, 0, nil)
+			group(section, g)
 		})
 	}
 	a.rowsGraph = a.g.gen
@@ -1031,6 +1044,7 @@ const (
 	itemUnlinked // "Unlinked references", opening them; row is the count
 	itemCarryHead
 	itemEmptyField // a field of projection.b's type with no line: label is its name
+	itemRefField   // a referring page's header line: label the field's name, "" for text; group its value
 )
 
 func pick[T any](c bool, a, b T) T {
@@ -1286,13 +1300,15 @@ func (a *app) edit(b *core.Block, caret int) {
 	if p := a.pageOf(b); p != nil {
 		a.cur = p
 	}
-	if a.cur != a.shown && !a.journal && a.kept[b].p == nil { // stays in the references while edited
+	if a.kept[b].p == nil { // stays in the references while edited
 		i, ok := a.rowOf[b]
 		if !ok {
 			i, ok = a.rowOf[a.editing]
 		}
-		a.kept[b] = keptReference{p: a.cur, unlinked: ok && a.rows[i].unlinked}
-		a.version++
+		if a.cur != a.shown && !a.journal || a.zoom != nil && ok && a.rows[i].ref {
+			a.kept[b] = keptReference{p: a.cur, unlinked: ok && a.rows[i].unlinked}
+			a.version++
+		}
 	}
 	if a.editing != b { // a caret put inside a link opens no list: typing does
 		a.ac, a.acShut = nil, b.Content
@@ -1675,6 +1691,7 @@ func (a *app) parentOf(b *core.Block) *core.Block {
 
 func (a *app) zoomTo(b *core.Block) {
 	a.zoom = b
+	a.kept = map[*core.Block]keptReference{}
 	a.version++
 	a.list.ScrollTo(0, ui.Start)
 }
@@ -1688,6 +1705,7 @@ func (a *app) zoomOut() {
 
 func (a *app) zoomBack(to *core.Block) {
 	a.zoom = to
+	a.kept = map[*core.Block]keptReference{}
 	a.version++
 	if a.editing != nil && a.editIn == a.sheet {
 		a.flatten()

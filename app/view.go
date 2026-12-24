@@ -237,6 +237,8 @@ func (a *app) itemKey(it item) any {
 		return "carried head"
 	case itemEmptyField:
 		return "field " + strconv.Itoa(a.id(it.projection.b)) + " " + it.label
+	case itemRefField:
+		return "ref field " + it.p.rel + " " + it.label + " " + it.group
 	case itemRefPage:
 		return "refpage " + strconv.Itoa(it.row) + " " + it.p.rel + " " + it.group
 	}
@@ -278,6 +280,8 @@ func (a *app) itemView(c *ui.Context, i int, it item) {
 		a.carryHead(c)
 	case itemEmptyField:
 		a.emptyFieldRow(c, it)
+	case itemRefField:
+		a.referenceField(c, it)
 	default:
 		a.rowView(c, a.rows[it.row], a.selected(it.row))
 	}
