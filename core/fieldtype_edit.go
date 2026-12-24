@@ -164,7 +164,39 @@ func SetBlockField(doc *Document, b *Block, name, value string, defs Defs) error
 			return ApplyOps(doc, []Op{{Op: "set_property", At: doc.PathOf(b), Offset: i, Content: kv[0] + ":: " + value}})
 		}
 	}
-	return AppendField(doc, b, Field{Name: name, Value: value})
+	if IsTemplate(b) {
+		return AppendField(doc, b, Field{Name: name, Value: value})
+	}
+	return InsertField(doc, b, Field{Name: name, Value: value}, defs)
+}
+
+// FieldSlot is where a new field line goes among b's children: after the
+// last one that is a field of its tags, else first.
+func FieldSlot(b *Block, defs Defs) int {
+	tags := BlockTags(b)
+	at := 0
+	for i, child := range b.Children {
+		if f, ok := ReadField(firstLineOf(child.Content)); ok {
+			if _, def := defined(tags, defs, f.Name); def {
+				at = i + 1
+			}
+		}
+	}
+	return at
+}
+
+// InsertField adds a "Name: value" child to a tagged block, with its
+// other field lines (FieldSlot).
+func InsertField(doc *Document, b *Block, f Field, defs Defs) error {
+	at := FieldSlot(b, defs)
+	if err := AppendField(doc, b, f); err != nil {
+		return err
+	}
+	n := len(b.Children) - 1
+	line := b.Children[n]
+	copy(b.Children[at+1:], b.Children[at:n])
+	b.Children[at] = line
+	return nil
 }
 
 // AppendField adds a "Name: value" child under parent.

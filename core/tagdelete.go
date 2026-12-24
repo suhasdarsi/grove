@@ -319,13 +319,12 @@ func untagDoc(doc *Document, tag string, fields bool, defs Defs, f *DeleteFile) 
 		return true
 	}
 	if pre := doc.Pre(); pre != nil && hasTag(PreHeader(pre, defs).Tags, tag) {
-		ok, err := editHeader(doc, defs, &headerEdit{drop: tag}, func(pre *Block) (bool, error) {
+		e := &headerEdit{drop: tag}
+		ok, err := editHeader(doc, defs, e, func(pre *Block) (bool, error) {
 			h := PreHeader(pre, defs)
-			var others []string
-			for _, t := range h.Tags {
-				if !strings.EqualFold(t, tag) {
-					others = append(others, t)
-				}
+			others := without(h.Tags, tag)
+			if !fields { // the other tags' fields stay fields, above the ones that become text
+				e.keepFields(pre, h, others, defs)
 			}
 			if fields {
 				for k := len(h.Fields) - 1; k >= 0; k-- {

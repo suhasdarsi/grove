@@ -457,24 +457,137 @@ func matchLines(a, b []string) [][2]int {
 }
 
 // headerEdit is what an edit may do to the meaning of lines it did not
-// write: adding a tag may make text lines that tag's fields (adopt),
-// removing one may make its fields text (drop).
+// write: adding a tag may make text lines fields (adopt), removing one may
+// make its fields text (drop). Either may move field lines, so that the
+// fields a page's tags define stay together under the tag line.
 type headerEdit struct {
 	adopt, drop string // the tag added or removed
 	adopted     []string
+	order       []int // the header lines' new order (moveLines); nil: as they were
+}
+
+// moveLines puts the header's lines in order, each place keeping its line
+// ending, and tells e, so that the check follows the lines.
+func (e *headerEdit) moveLines(pre *Block, order []int) {
+	for i, k := range order {
+		if i != k {
+			texts := lineTexts(pre.head)
+			for i, k := range order {
+				pre.head[i].text = texts[k]
+			}
+			e.order = order
+			return
+		}
+	}
+}
+
+// gatherFields moves the lines that name a field tag defines, among the
+// "Name: value" lines from to on, up to to: a type put back picks up the
+// lines it left, also those below another's.
+func (e *headerEdit) gatherFields(pre *Block, from, to int, tag string, defs Defs) {
+	seen := map[string]bool{}
+	for i := from; i < to; i++ {
+		if f, ok := ReadField(pre.head[i].text); ok {
+			seen[strings.ToLower(f.Name)] = true
+		}
+	}
+	var moved, rest []int
+	i := to
+	for ; i < len(pre.head); i++ {
+		f, ok := ReadField(pre.head[i].text)
+		if !ok {
+			break
+		}
+		if name := strings.ToLower(f.Name); !seen[name] && tagDefines(tag, defs, name) {
+			seen[name] = true
+			moved = append(moved, i)
+		} else {
+			rest = append(rest, i)
+		}
+	}
+	if len(moved) == 0 {
+		return
+	}
+	order := make([]int, 0, len(pre.head))
+	for k := 0; k < to; k++ {
+		order = append(order, k)
+	}
+	order = append(append(order, moved...), rest...)
+	for ; i < len(pre.head); i++ {
+		order = append(order, i)
+	}
+	e.moveLines(pre, order)
+}
+
+// keepFields moves the header's fields that one of tags defines above the
+// others, so that taking a tag off leaves them fields.
+func (e *headerEdit) keepFields(pre *Block, h Header, tags []string, defs Defs) {
+	var kept, dropped []int
+	for k, i := range h.lines {
+		if _, ok := defined(tags, defs, h.Fields[k].Name); ok {
+			kept = append(kept, i)
+		} else {
+			dropped = append(dropped, i)
+		}
+	}
+	if len(kept) == 0 || len(dropped) == 0 {
+		return
+	}
+	order := make([]int, 0, len(pre.head))
+	for k := 0; k < h.lines[0]; k++ {
+		order = append(order, k)
+	}
+	order = append(append(order, kept...), dropped...)
+	for k := h.end; k < len(pre.head); k++ {
+		order = append(order, k)
+	}
+	e.moveLines(pre, order)
+}
+
+// leftFields is whether the "Name: value" lines from i on name a field of
+// tag: what a type taken off a page left there.
+func leftFields(pre *Block, i int, tag string, defs Defs) bool {
+	for ; i < len(pre.head); i++ {
+		f, ok := ReadField(pre.head[i].text)
+		if !ok {
+			return false
+		}
+		if tagDefines(tag, defs, f.Name) {
+			return true
+		}
+	}
+	return false
+}
+
+// without are the tags but every one named tag.
+func without(tags []string, tag string) []string {
+	var out []string
+	for _, t := range tags {
+		if !strings.EqualFold(t, tag) {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // meansTheSame is whether the edit from before to after changed only
 // what it wrote: every untouched line means what it did (but for e's
 // allowance), every line it removed or wrote is a tag line, field,
-// property or blank line, and no new field line sits on text.
+// property or blank line, and no new field line sits on prose.
 func meansTheSame(before, after []string, defs Defs, e *headerEdit) bool {
 	kb, ka := lineKinds(before, defs), lineKinds(after, defs)
+	if e.order != nil { // the lines where the edit moved them, meaning what they did
+		moved, kinds := make([]string, len(before)), make([]string, len(before))
+		for i, k := range e.order {
+			moved[i], kinds[i] = before[k], kb[k]
+		}
+		before, kb = moved, kinds
+	}
 	same := func(i, j int) bool { // before[i] and after[j], the same text: the same meaning?
 		x, y := kb[i], ka[j]
 		switch {
 		case x == y:
-		case e.adopt != "" && x == "text" && strings.HasPrefix(y, "field ") && tagDefines(e.adopt, defs, y[6:]):
+		case e.adopt != "" && x == "text" && strings.HasPrefix(y, "field "):
 			e.adopted = append(e.adopted, after[j])
 		case e.drop != "" && strings.HasPrefix(x, "field ") && y == "text" && tagDefines(e.drop, defs, x[6:]):
 		default:
@@ -528,9 +641,12 @@ func meansTheSame(before, after []string, defs Defs, e *headerEdit) bool {
 			return false
 		}
 		// A new field line right on prose or a fence: refused. A field
-		// line changed in place is not new.
+		// line changed in place is not new, and one above a "Name: value"
+		// line no tag defines (a type's left there) reads as written.
 		if len(after) > len(before) && strings.HasPrefix(ka[j], "field ") && j+1 < len(ka) && ka[j+1] == "text" {
-			return false
+			if _, field := ReadField(after[j+1]); !field {
+				return false
+			}
 		}
 	}
 	return true
@@ -672,9 +788,10 @@ func AddPageTag(doc *Document, tag string, defs Defs) (bool, error) {
 }
 
 // AddPageTagAdopting is AddPageTag, and also says which of the page's
-// header lines were text and are now fields of the tag, as the rule
-// makes them: a line "Name: value" right after the tag line is a field
-// of any tag on the page that defines Name.
+// header lines were text and are now fields, as the rule makes them: a
+// line "Name: value" right after the tag line is a field of any tag on
+// the page that defines Name. Lines a type taken off left behind are
+// picked up again, with their values.
 func AddPageTagAdopting(doc *Document, tag string, defs Defs) (bool, []string, error) {
 	if tag == "" || strings.ContainsAny(tag, "[]#\r\n") {
 		return false, nil, fmt.Errorf("not a tag name: %q", tag)
@@ -687,12 +804,20 @@ func AddPageTagAdopting(doc *Document, tag string, defs Defs) (bool, []string, e
 				return false, nil
 			}
 		}
-		at := h.end
-		if h.tagAt >= 0 {
+		first := h.start // the first line with text
+		for first < len(pre.head) && isBlank(pre.head[first].text) {
+			first++
+		}
+		switch {
+		case h.tagAt >= 0:
+			e.gatherFields(pre, h.tagAt+1, h.end, tag, defs)
 			line := &pre.head[h.tagAt]
 			line.text = strings.TrimRight(line.text, " \t") + " " + TagMarkdown(tag)
-		} else {
-			at = h.start
+		case leftFields(pre, first, tag, defs): // a type put back: the tag goes right above its lines
+			e.gatherFields(pre, first, first, tag, defs)
+			insertLine(doc, pre, first, TagMarkdown(tag))
+		default:
+			at := h.start
 			insertLine(doc, pre, at, TagMarkdown(tag))
 			at++
 			if at == len(pre.head) || !isBlank(pre.head[at].text) { // keep what follows apart from the header
@@ -701,13 +826,18 @@ func AddPageTagAdopting(doc *Document, tag string, defs Defs) (bool, []string, e
 		}
 		refreshPre(pre)
 		h = PreHeader(pre, defs)
-		at = h.end
+		at := h.end
 		for _, f := range defs(tag) {
 			if _, ok := PreField(pre, f.Name, defs); ok || f.Legacy {
 				continue
 			}
 			insertLine(doc, pre, at, FieldLine(f))
 			at++
+		}
+		if at > h.end && at < len(pre.head) && !isBlank(pre.head[at].text) {
+			if _, field := ReadField(pre.head[at].text); !field { // prose stays apart from the new fields
+				insertLine(doc, pre, at, "")
+			}
 		}
 		return true, nil
 	})
@@ -719,10 +849,12 @@ func AddPageTagAdopting(doc *Document, tag string, defs Defs) (bool, []string, e
 
 // RemovePageTag takes the tag off the page's tag line, or the line when
 // it was the only tag. The field lines stay: they are the person's
-// values, and read as text once no tag defines them. It reports whether
-// the page had the tag.
+// values, and read as text once no tag defines them; the fields another
+// tag defines move above them, to stay fields. It reports whether the
+// page had the tag.
 func RemovePageTag(doc *Document, tag string, defs Defs) (bool, error) {
-	return editHeader(doc, defs, &headerEdit{drop: tag}, func(pre *Block) (bool, error) {
+	e := &headerEdit{drop: tag}
+	return editHeader(doc, defs, e, func(pre *Block) (bool, error) {
 		h := PreHeader(pre, defs)
 		if h.tagAt < 0 {
 			return false, nil
@@ -737,6 +869,8 @@ func RemovePageTag(doc *Document, tag string, defs Defs) (bool, error) {
 				deleteLine(pre, h.tagAt)
 				return true, nil
 			}
+			others := slices.Delete(slices.Clone(h.Tags), k, k+1)
+			e.keepFields(pre, h, others, defs)
 			from, to := t.start, t.end
 			if k > 0 { // the space before it goes with it
 				from = toks[k-1].end
