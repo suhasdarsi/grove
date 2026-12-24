@@ -1,6 +1,9 @@
 package core
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // A definition's children that are no field are the type's starter
 // content: copied under a block (or onto a page) as the type is put on
@@ -26,9 +29,9 @@ func Starter(page *Document) []*Block {
 }
 
 // AddStarter copies starter under parent (nil: at the page's top level),
-// without the originals' ids. A block whose first line is there already
-// is left out, so putting a type back adds nothing twice. It reports
-// whether it added anything.
+// without the originals' ids. A block that is there already, its
+// children with it, is left out, so putting a type back adds nothing
+// twice. It reports whether it added anything.
 func AddStarter(doc *Document, parent *Block, starter []*Block) bool {
 	var siblings []*Block
 	if parent == nil {
@@ -36,15 +39,9 @@ func AddStarter(doc *Document, parent *Block, starter []*Block) bool {
 	} else {
 		siblings = parent.Children
 	}
-	have := map[string]bool{}
-	for _, b := range siblings {
-		if !b.Pre {
-			have[strings.TrimSpace(firstLineOf(b.Content))] = true
-		}
-	}
 	var missing []*Block
 	for _, b := range starter {
-		if !have[strings.TrimSpace(firstLineOf(b.Content))] {
+		if !holds(siblings, b) {
 			missing = append(missing, b)
 		}
 	}
@@ -78,6 +75,28 @@ func AddStarter(doc *Document, parent *Block, starter []*Block) bool {
 	}
 	doc.Blocks = append(doc.Blocks, copies...)
 	return true
+}
+
+// holds reports whether one of blocks has all of want: its whole text,
+// its properties and, the same way, its children. What was written beside
+// those since does not matter, nor does an id or a fold.
+func holds(blocks []*Block, want *Block) bool {
+	return slices.ContainsFunc(blocks, func(b *Block) bool {
+		if b.Pre || strings.TrimSpace(b.Content) != strings.TrimSpace(want.Content) {
+			return false
+		}
+		for _, kv := range want.Properties {
+			if kv[0] != "id" && kv[0] != "collapsed" && !slices.Contains(b.Properties, kv) {
+				return false
+			}
+		}
+		for _, child := range want.Children {
+			if !holds(b.Children, child) {
+				return false
+			}
+		}
+		return true
+	})
 }
 
 // DefinitionOnly is whether a page holds a tag's definition and nothing

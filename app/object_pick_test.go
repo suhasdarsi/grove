@@ -88,3 +88,29 @@ func TestAtWorksInFieldEditors(t *testing.T) {
 	h.tt.Frame()
 	h.wantFileOf("pages/Shelf.md", "- Dune saga #Book\n  - Press: [[Duneside]]\n  - Status:\n- plain\n")
 }
+
+// A space typed after the name keeps the @ list only while a name goes on
+// from it: else Enter is a new line. Names with spaces are found.
+func TestASpaceAfterAnAtNameClosesItsList(t *testing.T) {
+	h := pickGraph(t)
+	h.tt.Frame()
+	h.editAt("start", len("start"))
+	h.typeEach(" @dune ")
+	h.shown("Dune saga")
+	h.typeEach("sa")
+	h.shown("Dune saga")
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.typeEach(" @book ")
+	h.notShown("Dune saga")
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.typeEach("next")
+	h.key(0, ui.KeyEscape)
+	h.tt.Frame()
+	h.flushAll()
+	got := h.fileOf("pages/Notes.md")
+	if !regexp.MustCompile(`^- start \(\([0-9a-f-]{36}\)\) @book ?\n- next\n$`).MatchString(got) {
+		t.Fatalf("%q", got)
+	}
+}

@@ -150,3 +150,33 @@ func TestStarterContentAndMissingFields(t *testing.T) {
 		}
 	}
 }
+
+// Starter content is there already only when all of it is: a code block is
+// not another code block, and a parent is not its children.
+func TestStarterComparesWholeBlocks(t *testing.T) {
+	def := ParseBytes([]byte("- Supertag fields\n  supertag-template:: true\n\t- ```sh\n\t  make test\n\t  ```\n\t- Agenda\n\t\t- open questions\n"))
+	starter := Starter(def)
+	for _, tc := range []struct {
+		name, page string
+		adds       []string
+	}{
+		{"another code block", "- ```go\n  x := 1\n  ```\n", []string{"make test", "open questions"}},
+		{"a parent without the child", "- Agenda\n\t- mine\n", []string{"make test", "open questions"}},
+		{"both there, written on since", "- ```sh\n  make test\n  ```\n- Agenda\n  collapsed:: true\n\t- open questions\n\t\t- one\n\t- mine\n", nil},
+	} {
+		doc := ParseBytes([]byte(tc.page))
+		added := AddStarter(doc, nil, starter)
+		got := string(Serialize(doc))
+		if added != (tc.adds != nil) || !strings.HasPrefix(got, tc.page) {
+			t.Fatalf("%s: added %v:\n%s", tc.name, added, got)
+		}
+		for _, want := range tc.adds {
+			if !strings.Contains(got[len(tc.page):], want) {
+				t.Fatalf("%s: no %q added:\n%s", tc.name, want, got)
+			}
+		}
+		if again := AddStarter(doc, nil, starter); again {
+			t.Fatalf("%s: added twice:\n%s", tc.name, Serialize(doc))
+		}
+	}
+}

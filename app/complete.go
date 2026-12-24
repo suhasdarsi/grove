@@ -212,7 +212,9 @@ func (a *app) taggedChoices() []acItem {
 // findObjects lists the pages and tagged blocks whose names hold query:
 // the name itself first, then names starting with it, then the rest.
 func (a *app) findObjects(query string, tagged []acItem) []acItem {
-	q := strings.ToLower(strings.TrimSpace(query))
+	// A space typed last is part of what is looked for: once no name goes
+	// on from it, the list is gone and the keys are the text's again.
+	q := strings.ToLower(query)
 	type hit struct {
 		acItem
 		rank  int
@@ -465,7 +467,7 @@ func (a *app) putText(s string, caret int) {
 	a.acShut, a.ac = s, nil
 }
 
-// wrapSelection puts back a selection that [ or ( was typed over, inside
+// wrapSelection, in a block, puts back a selection that [ or ( was typed over, inside
 // the bracket and its closer, still selected: so [ twice over a word makes
 // it a [[page link]], as in Logseq. lo and hi are last frame's selection.
 func (a *app) wrapSelection(c *ui.Context, lo, hi int) bool {
@@ -492,7 +494,9 @@ func (a *app) wrapSelection(c *ui.Context, lo, hi int) bool {
 func (a *app) autoPair(c *ui.Context) {
 	lo, hi := a.prevLo, a.prevHi
 	a.prevLo, a.prevHi = min(a.anchor, a.caret), max(a.anchor, a.caret)
-	if a.wrapSelection(c, lo, hi) {
+	// A field's editor opens with its value selected: what is typed there
+	// replaces it.
+	if a.editing != nil && a.wrapSelection(c, lo, hi) {
 		a.prevLo, a.prevHi = lo+1, hi+1
 		return
 	}
