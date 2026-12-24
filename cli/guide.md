@@ -76,7 +76,9 @@ A supertag is a tag with fields. Classify with supertags, never with
 - A tag's fields are defined on the tag's page, in a block marked
   `supertag-template:: true` with one `Name: default` child per field.
   `grove tags` lists them, each with its `type` and, for a choice or
-  multi-select, its `options`.
+  multi-select, its `options`. Its other children are starter content:
+  `grove tag` copies them into the page (leaving out any already there) and
+  `untag` leaves them.
 - A field may have a type, written under its line in the definition:
 
       - Supertag fields
@@ -121,7 +123,13 @@ A supertag is a tag with fields. Classify with supertags, never with
 
   Use `grove tag` and `grove set` rather than writing these lines by hand.
   Don't repeat the page's title as a block to hang a tag on.
-- A block carries a tag in its text, its fields as children:
+- A page or a block can have several tags with fields. `untag` keeps every
+  field line: those no other tag defines stay as text, below those one
+  does, and `tag` makes them fields again, values and all. A new field
+  line may go above a `Name: value` line that no tag defines.
+- A block carries a tag in its text, its fields as children. A field its
+  tags define that it has no line for is just empty; Grove shows it, and
+  writes the line when it is filled:
 
       - Draft the launch note #[[Blog Post]]
       	- Status: Draft

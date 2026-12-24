@@ -68,10 +68,13 @@ backup since deletions can also sync.
 - `[[Page]]` links a page, and a linked page is made when you need it.
   `#tag` and `#[[two words]]` link too. `((block id))` embeds another
   block's text. Completion opens as you type `[[`, `#` or `((`.
+- `@`, at the start of a line or after a space, picks a page or a tagged
+  block, by its type's icon; a block is given an `id::` line so it can be
+  referred to. `[[` and `@` work in field editors too.
 - Click a link to follow it, or `⌘O` with the caret on it. `⌘[` and `⌘]` go
   back and forward.
-- Every page lists its **linked references** underneath, grouped by page and
-  editable in place. **Unlinked references**, the blocks that mention the
+- Every page, and every zoomed block, lists its **linked references**
+  underneath, grouped by page and editable in place; links in fields count. **Unlinked references**, the blocks that mention the
   page's name without linking it, are one click away.
 
 ![Linked references under a page](docs/screenshots/references.png)
@@ -108,11 +111,17 @@ Supertags are how Grove classifies: a tag that carries fields.
 
 - On the tag's page, **More → Configure supertag** adds a `Supertag fields`
   block with one `Name: value` child per field (the value is the default;
-  empty leaves the field blank). A tag with that block is a type.
+  empty leaves the field blank). A tag with that block is a type. Anything
+  else under the block is **starter content**, copied in when the tag is
+  applied and left there when it is removed (**Edit starter content** in the
+  definition opens it).
 - **+ Add type** under a page's title gives the page a type, such as Project:
   its fields appear on the page and all existing links still point to it.
-  **New type…** in the same menu makes a new one. A page has one type this
-  way; remove it to choose another. You can add any number of ordinary tags.
+  **New type…** in the same menu makes a new one. A page or a block can have
+  several types. Removing one keeps its field lines as text, and adding it
+  back makes them fields again, values and all.
+- A link or a search result for a page that holds only a type's definition
+  opens the type's table.
 - **A page** takes tags from **More → Add tag to page**, the sidebar's
   right-click menu or `⌘K`. They show as chips under the title, with the
   tags' fields beneath, each edited in place; right-click a chip (or its ×)
@@ -128,19 +137,26 @@ Supertags are how Grove classifies: a tag that carries fields.
   ```
 
 - **A block** takes a tag by typing it; its fields are added as children
-  (`- Status: Draft`).
+  (`- Status: Draft`), and it folds and zooms like any other block. A field
+  added to the type later shows as an empty row on everything that has the
+  type, and its line is written only when you fill it.
+- Type `>` on an empty child of a typed block to pick one of the type's
+  fields, or to name a new one, which the definition gets too. A space
+  after the `>`, or Escape, leaves a quote.
 - A `Name: value` line is a field only when a tag on its page or block
   defines that name; any other such line stays your text. Older page
   properties (`status:: draft`) show and edit as fields of the same name.
 - A live query lists what has a tag whose field has a value:
   `#[[Blog Post]] | Status = Draft`. Each result reads once: a page as its
   title, a block as its text with its page beside it when that says more.
-  The tag's other fields line up in columns you can edit. The results
-  update as you edit.
+  The tag's other fields line up in columns you can edit: a click on a link
+  in a cell follows it, and anywhere else edits. The results update as you
+  edit.
 - The sidebar lists every tag, by name, with how many pages and blocks
   have it. Click one for a table of them, with a filter, column sorting and
   grouping; right-click it to configure it, choose its colour, delete it, or
-  open, rename or favorite its page.
+  open, rename or favorite its page. The table's options menu has
+  **Rename…** too.
 - Each tag has a colour, taken from its name until you choose one from the
   **Colour** menu (in the sidebar, or the tag page's options). A tag can
   also have an icon from the Reicon outline set: a `supertag-icon::` line on

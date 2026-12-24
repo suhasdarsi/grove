@@ -1,4 +1,4 @@
-<!-- commit: ee7efa5 -->
+<!-- commit: ccc25c5 -->
 # grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -17,19 +17,20 @@
 - `core/` — outline engine: parse, serialize, ops, graph index, search, undo clone. No UI imports.
   - `ReplaceFile` swaps atomically where it can (`swap_*.go`); a renamed page's old file goes to `grove/.recycle/renamed` (7 days). `home.go` — the graph's `grove/` folder: `BackupDir` (grove/bak), `RecycleDir` (grove/.recycle), `grove/config.json` (`ReadConfig`/`UpdateConfig`), `CarryLogseq` (moves `logseq/` across once). Two files for one name: writes refused (`Graph.Unambiguous`). `journal.go`: `PageName`/`FileName`, exact inverses.
   - `atomic.go` — `WriteFileAtomic` (through symlinks); `ReplaceFile` (else `ErrChanged`) and `WriteBacked` (backup, then ReplaceFile): every CLI/migration write goes through these. `tagscan.go` — `ScanTags`, the one tag reader; `fence.go` — `Fence` (``` and ~~~), the one fence reader; `query.go` — `ParseQuery`, the one live-query reader.
-  - `supertag.go` — supertag model (app and CLI): `IsTemplate` (nothing under a definition is a use), fields, tag lines, page header, `Defs`, header edits, `HiddenProperty`. `fieldtype*.go` — field types (aliases `TypeNamed`): `Fit`, `Refusal`, `MatchValue`, `SetFieldType`, `SetBlockField`, `RenameOption`; `fieldrename.go`. `tagdelete.go` — `DeleteTag` (plan; dry), `ApplyTagDeletion`. `trash.go` — recycle, restore, purge, all through one `os.Root`. `tagindex.go` — tags/tagged, `BlockField`. `migrate.go` — page-tags conversion.
+  - `supertag.go` — supertag model (app and CLI): `IsTemplate` (nothing under a definition is a use), fields, tag lines, page header, `Defs`, header edits (several types keep their fields), `HiddenProperty`; `starter.go` (a definition's other children, `DefinitionOnly`). `fieldtype*.go` — field types (aliases `TypeNamed`): `Fit`, `Refusal`, `MatchValue`, `SetFieldType`, `SetBlockField`, `RenameOption`; `fieldrename.go`. `tagdelete.go` — `DeleteTag`, `ApplyTagDeletion`. `trash.go` — recycle, restore, purge, all through one `os.Root`. `tagindex.go` — tags/tagged, `BlockField`. `migrate.go` — page-tags conversion.
   - `tagicon.go`, `tagcolor.go` — `supertag-icon::`/`-color::` lines on the definition (hidden, only that line changes); default colour: hashed name.
 - `reicon/` — tag icons (`icons.txt`); `gen.py` regenerates.
 - `core/update/` — in-app updates.
 - `cli/` — the grove command (JSON over core; contract in SPEC.md); `guide.md` is its help and Claude Code's skill. `cmd/grove/` runs it; so does `Grove cli …`.
 - `app/` — MyGo UI. Views are functions of state; edits go through core ops.
   - `outline.go` — app state, places/navigation, `flatten` (rows, carried and query projections), keys.
-  - `view.go`, `header.go`, `window.go`, `pane.go` — note, header/menu, sidebar at every width (Journals, Favorites, Notes: All pages, a plain Tags heading, every tag with its count; a tag's menu), right sidebar.
+  - `view.go`, `header.go`, `window.go`, `pane.go` — note, header/menu, sidebar (every width; tags with counts and menus), right sidebar.
   - `page_list.go` — All pages with its All/Untagged filter (`place.pages`); `trash.go` — Trash screen (restore, restore as, purge).
-  - `tag_icon.go` — tag icons (# when none; set only by CLI or hand) in the tag's colour (`theme.tagHues`); the Colour submenu (`tagColorItems`). A colour change is a quiet undo step (`openQuiet`). `tag_delete.go` — Delete tag bar. `field_rename.go` — rename a field (click its name).
+  - `tag_icon.go` — tag icons (# when none; set only by CLI or hand) in the tag's colour (`theme.tagHues`); the Colour submenu (`tagColorItems`). A colour change is a quiet undo step. `tag_delete.go` — Delete tag bar. `field_rename.go` — rename a field (click its name).
   - `field_types.go` — type names, multi-select toggling/pills, open button for URL/email.
-  - `supertag*.go` — supertags: fields, a tag's page as its table (`supertag_detail.go`), definition, live queries (`#tag | F = "v" | sort F desc | group F`); `a.tagged` collects a tag's blocks once per change. `supertag_view.go` — `arrangement` (sort, group; cached until an edit), sort headings, group control; views in settings `TagViews`. `tag_toolbar.go`, `tag_filter.go` — the table's title, filter, New. `tag_names.go` — every tag and its spelling. `page_tags.go` — a page's tags and fields under its title, "+ Add type"; `note_type.go` — types (tags with a definition), "New type…". `migrate_view.go` — Settings › Library › Page tags.
+  - `supertag*.go` — supertags: fields, a tag's page as its table (`supertag_detail.go`), definition, live queries (`#tag | F = "v" | sort F desc | group F`); `a.tagged` collects a tag's blocks once per change. `supertag_view.go` — `arrangement` (sort, group; cached until an edit), sort headings, group control; views in settings `TagViews`. `tag_toolbar.go`, `tag_filter.go` — the table's title, filter, New. `tag_names.go` — every tag and its spelling. `page_tags.go` — a page's tags and fields under its title, "+ Add type"; `note_type.go` — types (tags with a definition), "New type…". A tagged block's unwritten fields are virtual rows (`itemEmptyField`); nothing is written till filled. `migrate_view.go` — Settings › Library › Page tags.
   - `daily.go`, `daily_outline.go` — Today carries open tasks due (or captured) today from other pages under a virtual "Action Item" heading; showing them writes nothing. Off with `settings.NoCarry`; fold in `CarryFolded`. An `[[Action Item]]` block already written is used as the heading.
+  - `complete.go` — `[[`, `#`, `((`, `@` lists (block and field editors); `complete_field.go` — `>` under a typed block. `refs.go` — linked references, also of a zoomed block.
   - `commands.go` — the command table: every command's id, name, group, menu, default key, scope; drives keys, menu bar (`menubar.go`), palette and Settings › Shortcuts. `keymap.go` — key combos, user bindings, conflicts.
   - `settings_view.go` — Settings as a full-window page (rail + cards: General, Appearance, Shortcuts, Library, Trash, Agent, About). `settings.go` — the settings file (unknown keys ignored; load reports a corrupt file, never resets it).
   - `theme.go` — the one look (Classic) light and dark, type scale (`applyType`); `fonts.go` note fonts; `useType` sets font and size per frame.
@@ -42,7 +43,7 @@
 ## Entry points & data flow
 - `app/main.go` starts the UI; graph folder chosen on first launch (`GROVE_GRAPH` overrides).
 - Pages load into `graph` (index: refs, block ids, supertags); edits → core ops → debounced save of changed lines.
-- `loadGraph`: workers parse + `readIndex` pages; `addNamesAll` fills name-keyed maps in parallel; `addOwn` serial.
+- `loadGraph`: workers parse + `readIndex` pages in parallel.
 - Keys: `navKeys` → menu picks + `windowKeys`; block editing `onKey` and `selectionKeys` look up scopeEdit/scopeBlock commands.
 - Settings (light/dark, note font and size, keys, graph, updates) live in the user config dir `Grove/settings.json`; everything else is the Markdown.
 
@@ -58,5 +59,5 @@
 - Bulk rewrites from the app call `leaveForFiles` (commit editors, save, stop editing) first.
 - A failed save leaves the page unsaved (`p.unsaved()`): rename, delete and tag conversion refuse then.
 - Sidebar tag counts are the index's (`g.tagBlocks`, kept by reindex), not a walk per frame.
-- Unedited files are never rewritten; block edits change only their lines. Blocks and properties from older Grove versions are plain Markdown (`legacy_notes_test.go`); what the trim removed still opens and round-trips (`trim_compat_test.go`).
-- Removed for good (don't re-add unasked): organizer, chat, publish, relations, cards, themes, tags directory, type popup, icon picker. `core.legacyFields`: old Action Item fields, read, never written.
+- Unedited files are never rewritten; block edits change only their lines. Older and trimmed features' text still round-trips (`legacy_notes_test.go`, `trim_compat_test.go`).
+- Removed, don't re-add unasked: organizer, chat, publish, relations, cards, themes, tags directory, type popup, icon picker. `core.legacyFields`: read, never written.
