@@ -33,6 +33,8 @@ func TestTheSidebarIsKeptAcrossEditsThatKeepTheTags(t *testing.T) {
 func TestTheMarkAndAnEmptyListAreKept(t *testing.T) {
 	h := open(t, "pages/a.md", map[string]string{"pages/a.md": "- in a #t\n"})
 	h.tt.Frame()
+	h.click("All pages")
+	h.tt.Frame()
 	h.click("Untagged")
 	h.tt.Frame()
 	h.shown("Every page has a tag")

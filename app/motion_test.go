@@ -144,7 +144,7 @@ func TestThePaletteScalesInAndFadesOut(t *testing.T) {
 func TestHoverWashesInOver80ms(t *testing.T) {
 	h := open(t, "pages/home.md", map[string]string{"pages/home.md": "- start\n", "pages/other.md": "- x\n"})
 	h.tt.Frame()
-	r, _ := h.tt.Find("Untagged")
+	r, _ := h.tt.Find("All pages")
 	px := func() color.RGBA { return h.tt.Image().RGBAAt(int(r.X+r.W-30), int(r.Y+r.H/2)) }
 	before := px()
 	h.tt.Move(r.X+10, r.Y+r.H/2)
@@ -198,7 +198,7 @@ func TestPageListTransitionKeepsHitTargetsStill(t *testing.T) {
 	h.tt.Frame()
 	h.click("All pages")
 	h.tt.Frame()
-	r, ok := h.tt.Find("Untagged")
+	r, ok := h.tt.Find("All pages")
 	if !ok {
 		t.Fatal("missing sidebar")
 	}

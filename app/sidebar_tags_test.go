@@ -8,8 +8,8 @@ import (
 )
 
 // The sidebar moves around Grove by tag, as Bear does: every tag a page
-// or block carries, by name, with how many have it; All pages and
-// Untagged open lists of pages.
+// or block carries, by name, with how many have it; All pages opens the
+// list of pages, which its Untagged filter narrows.
 
 // tagsHarness is a small notes folder of tagged and untagged pages.
 func tagsHarness(t *testing.T) *harness {
@@ -83,6 +83,11 @@ func TestAllPagesAndUntaggedListPages(t *testing.T) {
 	if h.a.pageList != pagesAll {
 		t.Fatal("All pages did not open")
 	}
+	for _, it := range h.a.sideItems() {
+		if it.label == "Untagged" {
+			t.Fatal("Untagged is still in the sidebar")
+		}
+	}
 	h.shown("5 pages", "Garden", "Novel", "Plain")
 	h.shown("Changed " + shownDay(time.Now().Format("2006-01-02"))) // the files were written now
 	h.click("Untagged")
@@ -100,6 +105,15 @@ func TestAllPagesAndUntaggedListPages(t *testing.T) {
 	if h.a.pageList != pagesUntagged {
 		t.Fatal("Back did not return to Untagged")
 	}
+	if items := h.a.sideItems(); items[h.a.markIndex(items)].kind != sideAllPages {
+		t.Fatal("All pages is not marked while filtered")
+	}
+	h.click("All") // back to every page
+	h.tt.Frame()
+	if h.a.pageList != pagesAll {
+		t.Fatal("the filter did not clear")
+	}
+	h.shown("5 pages", "Garden")
 }
 
 // TestRenderSidebarTags writes the sidebar with tags beside a tag's

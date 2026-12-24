@@ -16,16 +16,15 @@ import (
 )
 
 // The sidebar starts with Journals, then Favorites, then the notes by
-// tag as in Bear: All pages and Untagged, which open a list of pages in
-// the note's place, and every tag a page or block carries, by name, each
-// opening its table. It is a virtualized list: a graph of thousands of
+// tag as in Bear: All pages, which opens a list of pages in the note's
+// place, and every tag a page or block carries, by name, each opening its
+// table. It is a virtualized list: a graph of thousands of
 // tags builds only the rows in view.
 const (
 	sideLabel = iota
 	sideJournal
 	sideFavorite
 	sideAllPages
-	sideUntagged
 	sideTag
 	sideSettings
 )
@@ -54,7 +53,7 @@ func (a *app) sideItems() []sideItem {
 		}
 	}
 	items = append(items, sideItem{kind: sideLabel, label: "Notes"},
-		sideItem{kind: sideAllPages, label: "All pages"}, sideItem{kind: sideUntagged, label: "Untagged"})
+		sideItem{kind: sideAllPages, label: "All pages"})
 	items = append(items, sideItem{kind: sideLabel, label: "Tags"})
 	for _, name := range a.g.tagNames() {
 		items = append(items, sideItem{kind: sideTag, label: name})
@@ -82,9 +81,7 @@ func (a *app) sideCurrent(it sideItem) bool {
 	case sideJournal:
 		return a.journal && !a.offNote()
 	case sideAllPages:
-		return a.pageList == pagesAll
-	case sideUntagged:
-		return a.pageList == pagesUntagged
+		return a.pageList == pagesAll || a.pageList == pagesUntagged
 	case sideTag:
 		return a.supertagDetail && a.shown != nil && strings.EqualFold(a.shown.name, it.label)
 	}
@@ -309,8 +306,6 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		a.navigate(place{journal: true})
 	case sideAllPages:
 		a.navigate(place{pages: pagesAll})
-	case sideUntagged:
-		a.navigate(place{pages: pagesUntagged})
 	case sideSettings:
 		a.openSettings()
 		c.Invalidate()
