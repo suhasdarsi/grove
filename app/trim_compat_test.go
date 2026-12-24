@@ -52,8 +52,8 @@ func TestNotesFromRemovedFeaturesOpenAndStayAsWritten(t *testing.T) {
 	if h.a.tagIconName("People") != "user" || h.a.tagColorName("People") != "teal" {
 		t.Fatal("the tag's look is lost")
 	}
-	// A link in what was a relation is a link; in a block's field it counts
-	// as a backlink, as any field's does.
+	// A link in what was a relation is a link; in a page's or a block's
+	// field it counts as a backlink, as any field's does.
 	link, ok := h.tt.Find("Acme")
 	if !ok {
 		t.Fatalf("texts %q", h.tt.Texts())
@@ -64,7 +64,7 @@ func TestNotesFromRemovedFeaturesOpenAndStayAsWritten(t *testing.T) {
 	if h.a.shown.name != "Acme" || h.a.supertagDetail {
 		t.Fatalf("the link did not open: %q", h.a.shown.name)
 	}
-	h.shown("1 linked reference")
+	h.shown("2 linked references")
 	h.click("Tag People")
 	h.tt.Frame()
 	h.shown("Ada", "Company", "Grace", "Acme")
