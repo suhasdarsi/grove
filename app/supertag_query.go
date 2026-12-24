@@ -138,7 +138,7 @@ func (a *app) supertagQueryProjection(c *ui.Context, it item) {
 	hovered := line.Hovered()
 	line.Children(func() {
 		ui.Box(c.Key("bullet")).Size(bulletW, lh).Shrink(0).Draw(func(p *ui.Painter, rc ui.Rect) {
-			d := look.bulletD
+			d := bulletD
 			cx, cy := rc.X+bulletW/2, rc.Y+lh/2
 			p.Fill(ui.Rect{X: cx - d/2, Y: cy - d/2, W: d, H: d}, pick(hovered, th.text2, th.bullet), d/2)
 		})

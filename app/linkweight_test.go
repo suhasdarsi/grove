@@ -46,7 +46,7 @@ func TestLinksHaveTheTextsWeight(t *testing.T) {
 				t.Errorf("editing: %q at %v", text, rg.Weight)
 			}
 		case "Strong", "#loud":
-			if rg.Weight != wt(600) {
+			if rg.Weight != 600 {
 				t.Errorf("editing: %q in bold at %v", text, rg.Weight)
 			}
 		}
@@ -54,15 +54,13 @@ func TestLinksHaveTheTextsWeight(t *testing.T) {
 }
 
 // Without the weight, the link colour must stand apart from the text's
-// in every theme, light and dark: a CIELAB distance of at least 25.
+// light and dark: a CIELAB distance of at least 25.
 func TestTheLinkColourStandsApartFromTheText(t *testing.T) {
-	for _, spec := range themeSpecs {
-		for _, th := range []*theme{spec.light, spec.dark} {
-			d := deltaE(th.link, th.text)
-			t.Logf("%-8s dark=%v link %v text %v ΔE %.0f", spec.name, th.dark, th.link, th.text, d)
-			if d < 25 {
-				t.Errorf("%s (dark %v): link and text ΔE %.0f", spec.name, th.dark, d)
-			}
+	for _, th := range []*theme{lightTheme, darkTheme} {
+		d := deltaE(th.link, th.text)
+		t.Logf("dark=%v link %v text %v ΔE %.0f", th.dark, th.link, th.text, d)
+		if d < 25 {
+			t.Errorf("dark %v: link and text ΔE %.0f", th.dark, d)
 		}
 	}
 }

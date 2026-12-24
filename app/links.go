@@ -98,7 +98,7 @@ func (a *app) codeRims(el ui.Element, runs []run, family string, size, lh float3
 	rim := a.th.codeRim
 	spans := spansOf(runs)
 	el.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		f := fontIn(family, size, wt(400))
+		f := fontIn(family, size, 400)
 		f.LineHeight = lh
 		l := ui.ShapeRichText(spans, f, r.W)
 		lines := l.Lines()

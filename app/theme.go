@@ -14,8 +14,6 @@ type theme struct {
 	surface      ui.Color // note
 	raised       ui.Color // menus, palette and popovers
 	text         ui.Color // primary text
-	dangerInk    ui.Color // optional override for destructive actions
-	titleInk     ui.Color // optional color for titles and headings
 	text2        ui.Color // secondary text, including captions
 	text3        ui.Color // non-text marks and disabled menu items
 	sideText     ui.Color // sidebar row labels
@@ -133,34 +131,24 @@ var darkTheme = &theme{
 	tagBg:        ui.Hex("#26392F"),
 }
 
-func (th *theme) headingColor() ui.Color {
-	if th.titleInk.A > 0 {
-		return th.titleInk
-	}
-	return th.text
-}
-
-// danger uses the palette's contrast-adjusted error color where available.
+// danger is the colour of destructive actions.
 func (th *theme) danger() ui.Color {
-	if th.dangerInk.A != 0 {
-		return th.dangerInk
-	}
 	if th.dark {
 		return ui.Hex("#EF818E")
 	}
 	return ui.Hex("#A3031D")
 }
 
-// themeFor is the chosen theme's palette for dark or light.
+// themeFor is the palette for dark or light.
 func themeFor(dark bool) *theme {
 	if dark {
-		return look.dark
+		return darkTheme
 	}
-	return look.light
+	return lightTheme
 }
 
-// textStyle is one step of a theme's type scale; Classic's is DESIGN.md
-// 0.12's, four sizes, 24, 18, 15 and 13. Only the scale (here) and the
+// textStyle is one step of the type scale, DESIGN.md
+// 0.12's: four sizes, 24, 18, 15 and 13. Only the scale (here) and the
 // sizes Settings derives from it (applyType) are drawn; TestOneTypeScale
 // holds the rest of app/ to them.
 type textStyle struct {
@@ -170,18 +158,18 @@ type textStyle struct {
 	face       face    // whose family it takes: the interface's (inherited), the text's or code's
 }
 
-// A face is one of the three families Settings chooses: the interface's,
-// the notes' text and code.
+// A face is one of the families text takes: the interface's, the notes'
+// and code's.
 type face uint8
 
 const (
 	faceUI face = iota
 	faceText
 	faceCode
-	faceSans // the system's proportional sans: titles and controls, whatever Settings chooses
+	faceSans // the system's proportional sans: titles and controls
 )
 
-// typeSet is a theme's type scale.
+// typeSet is the type scale.
 type typeSet struct {
 	title, h1, h2, h3, body, mono, ui, caption textStyle
 }
@@ -198,31 +186,7 @@ var classicType = typeSet{
 	caption: textStyle{13, 18, 500, 0, faceUI},       // section labels, counts: UI size, 500, text/secondary
 }
 
-// The other themes' scales (themes.go): Moon haze a lighter, larger title;
-// Ink a big heavy one; Reading a book's measure, 17 on 29.
-var (
-	moonType = classicType.with(func(t *typeSet) {
-		t.title = textStyle{26, 34, 600, -0.01, faceSans}
-		t.h1 = textStyle{18, 26, 600, -0.01, faceText}
-	})
-	inkType = classicType.with(func(t *typeSet) {
-		t.title = textStyle{36, 44, 800, -0.03, faceSans}
-		t.h1 = textStyle{20, 28, 700, -0.02, faceText}
-		t.h2 = textStyle{15, 24, 800, 0, faceText}
-	})
-	readingType = classicType.with(func(t *typeSet) {
-		t.title = textStyle{32, 40, 600, -0.01, faceSans}
-		t.h1 = textStyle{22, 30, 600, 0, faceText}
-		t.h2 = textStyle{19, 28, 600, 0, faceText}
-		t.h3 = textStyle{17, 28, 600, 0, faceText}
-		t.body = textStyle{17, 29, 400, 0, faceText}
-		t.mono = textStyle{15, 29, 400, 0, faceCode}
-	})
-)
-
-func (t typeSet) with(fn func(*typeSet)) typeSet { fn(&t); return t }
-
-// The styles drawn this frame: the theme's scale as Settings sizes it.
+// The styles drawn this frame: the scale as Settings sizes it.
 var (
 	tsTitle   = classicType.title
 	tsH1      = classicType.h1
@@ -250,24 +214,14 @@ func sectionTitle() textStyle {
 	return st
 }
 
-// typeScale is Classic's every style, for the test.
+// typeScale is every style, for the test.
 var typeScale = []textStyle{tsTitle, tsH1, tsH2, tsH3, tsBody, tsMono, tsUI, tsCaption}
 
-// textSizes are the text sizes Settings and the zoom keys step through;
-// uiSizes the interface's: small, standard, large.
-var (
-	textSizes = []float32{12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 28}
-	uiSizes   = map[string]textStyle{
-		"small": {12, 16, 400, 0, faceUI},
-		"":      {13, 18, 400, 0, faceUI},
-		"large": {14, 20, 400, 0, faceUI},
-	}
-)
+// textSizes are the text sizes Settings and the zoom keys step through.
+var textSizes = []float32{12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 28}
 
-// applyType sets the styles drawn from the theme's scale and the
-// settings: the text size moves the notes' styles in proportion, lines
-// to whole points; the title size picks a smaller or larger title; the
-// interface size the interface's two.
+// applyType sets the styles drawn from the scale and the settings: the
+// text size moves the notes' styles in proportion, lines to whole points.
 func applyType(t typeSet, s settings) {
 	if n := float32(s.TextSize); n > 0 && n != t.body.size {
 		n = min(max(n, textSizes[0]), textSizes[len(textSizes)-1]) // a hand-edited 1 or 5000 is not drawn
@@ -276,17 +230,6 @@ func applyType(t typeSet, s settings) {
 			st.size = float32(math.Round(float64(st.size * f)))
 			st.line = float32(math.Round(float64(st.line * f)))
 		}
-	}
-	switch s.TitleSize {
-	case "small":
-		t.title.size, t.title.line = t.h1.size, t.h1.line
-	case "large":
-		t.title.size = float32(math.Round(float64(t.title.size * 1.25)))
-		t.title.line = float32(math.Round(float64(t.title.line * 1.25)))
-	}
-	if u, ok := uiSizes[s.UISize]; ok {
-		t.ui.size, t.ui.line = u.size, u.line
-		t.caption.size, t.caption.line = u.size, u.line
 	}
 	tsTitle, tsH1, tsH2, tsH3, tsBody, tsMono, tsUI, tsCaption = t.title, t.h1, t.h2, t.h3, t.body, t.mono, t.ui, t.caption
 	tsCrumbHere = tsUI.w(500)
@@ -302,10 +245,9 @@ const (
 // lh is the line height as a multiple of the size, as MyGo takes it.
 func (s textStyle) lh() float32 { return s.line / s.size }
 
-// on gives el the style's size, line height, weight (at the chosen text
-// weight) and tracking.
+// on gives el the style's size, line height, weight and tracking.
 func (s textStyle) on(el ui.Element) ui.Element {
-	el = el.FontSize(s.size).LineHeight(s.lh()).FontWeight(wt(s.weight))
+	el = el.FontSize(s.size).LineHeight(s.lh()).FontWeight(s.weight)
 	if s.face != faceUI {
 		el = el.Font(faceName(s.face))
 	}
@@ -318,7 +260,7 @@ func (s textStyle) on(el ui.Element) ui.Element {
 // w is the style with another weight (500 for a chosen row, 700 bold).
 func (s textStyle) w(weight int) textStyle { s.weight = weight; return s }
 
-// A gentle tint groups content even on palettes where raised and surface match.
+// A gentle tint groups content.
 func (th *theme) panelFill() ui.Color {
 	return th.surface.Mix(th.text, pick[float32](th.dark, .055, .035))
 }

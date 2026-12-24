@@ -23,25 +23,16 @@ import (
 // is the graph's, in grove/config.json.
 
 type settings struct {
-	Shared   bool     `json:"sharedFolder,omitempty"`
-	Bookmark string   `json:"folderBookmark,omitempty"`
-	Graph    string   `json:"graph,omitempty"`
-	Theme    string   `json:"theme,omitempty"`    // "", "light" or "dark"; "" follows the system
-	Weight   int      `json:"weight,omitempty"`   // the text weight, 100 to 800; 0 is 400
-	Features []string `json:"features,omitempty"` // fontOptions' tags turned on
+	Shared   bool   `json:"sharedFolder,omitempty"`
+	Bookmark string `json:"folderBookmark,omitempty"`
+	Graph    string `json:"graph,omitempty"`
+	Theme    string `json:"theme,omitempty"` // "", "light" or "dark"; "" follows the system
 
 	NoAutoUpdate  bool      `json:"noAutoUpdate,omitempty"` // "Check for updates automatically" off
 	UpdateChecked time.Time `json:"updateChecked,omitzero"` // the last check that reached GitHub
 
-	Look         string            `json:"look,omitempty"` // the theme's id (themes.go); "" Classic
-	LightPalette string            `json:"lightPalette,omitempty"`
-	DarkPalette  string            `json:"darkPalette,omitempty"`
-	UISize       string            `json:"uiSize,omitempty"`           // "small", "" or "large"
-	TextSize     int               `json:"textSize,omitempty"`         // the notes' body size in points; 0 the theme's
-	TitleSize    string            `json:"titleSize,omitempty"`        // "small", "" or "large"
-	UIFont       string            `json:"uiFont,omitempty"`           // a family; "" the system sans
-	TextFont     string            `json:"textFont,omitempty"`         // a family; "" the theme's
-	CodeFont     string            `json:"codeFont,omitempty"`         // a family; "" Paper Mono
+	TextSize     int               `json:"textSize,omitempty"`         // the notes' body size in points; 0 is 15
+	TextFont     string            `json:"textFont,omitempty"`         // the notes' family; "" Paper Mono
 	NoMotion     bool              `json:"noMotion,omitempty"`         // "Animate" off
 	Start        string            `json:"start,omitempty"`            // "" today's journal, "last" the page shown last
 	ShowBrackets bool              `json:"showLinkBrackets,omitempty"` // [[Page]] drawn with its brackets always; off, they show only around the link being edited
@@ -81,8 +72,6 @@ func parseSettings(data []byte) (settings, error) {
 	// A value of the wrong type (a hand edit) loses that one setting, not
 	// the folder, keys and views: json reads the rest. err still says so,
 	// and the file is kept aside before it is written over.
-	s.LightPalette = savedPaletteID(s.LightPalette)
-	s.DarkPalette = savedPaletteID(s.DarkPalette)
 	return s, err
 }
 
@@ -231,7 +220,6 @@ func (a *app) mergedSettings() []byte {
 	if json.Unmarshal(out, &s) != nil {
 		return own()
 	}
-	s.LightPalette, s.DarkPalette = savedPaletteID(s.LightPalette), savedPaletteID(s.DarkPalette)
 	written, _ := json.MarshalIndent(s, "", "  ")
 	open := a.folder()
 	a.prefs = s
@@ -378,7 +366,7 @@ func settingsTrack(c *ui.Context, th *theme) ui.Element {
 	return ui.Row(c).Gap(2).Padding(3).Radius(8).Background(th.hover).AlignSelf(ui.Start)
 }
 
-func (a *app) settingsSegment(c *ui.Context, label string, selected bool, weight int) ui.Element {
+func (a *app) settingsSegment(c *ui.Context, label string, selected bool) ui.Element {
 	th := a.th
 	item := ui.ButtonBase(c.Key(label)).Transition(hoverMotion).Label(label).Height(a.controlHeight(28)).PaddingX(8).Radius(6).Center().Cursor(ui.CursorPointer)
 	if selected {
@@ -387,10 +375,7 @@ func (a *app) settingsSegment(c *ui.Context, label string, selected bool, weight
 		item.Background(th.hover)
 	}
 	item.Children(func() {
-		label := tsUI.on(ui.Text(c, label)).SingleLine().TextColor(th.text)
-		if weight != 0 {
-			label.FontWeight(faceWeight(weight))
-		}
+		tsUI.on(ui.Text(c, label)).SingleLine().TextColor(th.text)
 	})
 	return item
 }
@@ -453,22 +438,6 @@ func (a *app) journalTitleSettings(c *ui.Context, today string) {
 	}
 }
 
-// toggleFontOption turns one of fontOptions on or off and keeps it.
-func (a *app) toggleFontOption(tag string) {
-	var kept []string
-	for _, f := range a.prefs.Features {
-		if f != tag {
-			kept = append(kept, f)
-		}
-	}
-	if !slices.Contains(a.prefs.Features, tag) {
-		kept = append(kept, tag)
-	}
-	a.prefs.Features = kept
-	a.version++ // rows measured with the old options lay out again
-	a.saveSettings()
-}
-
 // button is a small text button; on, it is the chosen one of a set.
 func (a *app) button(c *ui.Context, key, label string, on bool) ui.Element {
 	th := a.th
@@ -478,7 +447,7 @@ func (a *app) button(c *ui.Context, key, label string, on bool) ui.Element {
 	case b.Pressed():
 		b.Background(th.selection).TextColor(th.text)
 	case on:
-		b.Background(th.sideChosen).TextColor(th.text).FontWeight(wt(500))
+		b.Background(th.sideChosen).TextColor(th.text).FontWeight(500)
 	case b.Hovered():
 		b.Background(th.hover).TextColor(th.text)
 	default:

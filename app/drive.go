@@ -178,7 +178,7 @@ func (a *app) driveCard(c *ui.Context) {
 
 func (a *app) driveScreen(c *ui.Context, copying bool) {
 	useType(a.prefs)
-	a.th = a.prefs.palette(a.dark(c.Theme().Dark)).colors
+	a.th = themeFor(a.dark(c.Theme().Dark))
 	th := a.th
 	typed(ui.Column(c).Fill().Center().Background(th.surface).Padding(20)).Children(func() {
 		ui.Column(c).Width(420).MaxWidthPercent(100).Gap(14).Children(func() {

@@ -441,10 +441,10 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 		}
 		switch it.kind {
 		case palCreate:
-			ui.RichText(c, atWeight([]ui.Span{
+			ui.RichText(c, []ui.Span{
 				{Text: "Create page ", Color: th.text2},
 				{Text: it.name, Color: th.text, Weight: 500},
-			})...).FontSize(listText().size).LineHeight(listText().lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			}...).FontSize(listText().size).LineHeight(listText().lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 		case palBlock: // as the outline draws it: the task box, chips, colors
 			lh := listText().line
 			if m := marker(it.name); m != "" {
@@ -453,14 +453,14 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 			}
 			runs := restRuns(it.name, th, a.g.resolve, a.g.supertagName)
 			displayed, tiles := a.mentionRuns(runs, listText().size)
-			result := ui.RichText(c, atWeight(matchRuns(displayed, it.match, th))...)
+			result := ui.RichText(c, matchRuns(displayed, it.match, th)...)
 			if len(tiles) > 0 {
 				result.DrawObjects(tiles.paint).Label(plainRuns(runs))
 			}
 			result.FontSize(listText().size).LineHeight(listText().lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 			tsCaption.on(ui.Text(c, it.p.name)).TextColor(th.text2).SingleLine().MaxWidth(pick[float32](a.phone, 80, 160)).Shrink(0)
 		default:
-			ui.RichText(c, atWeight(matchSpans(it.name, it.match, th))...).FontSize(listText().size).LineHeight(listText().lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			ui.RichText(c, matchSpans(it.name, it.match, th)...).FontSize(listText().size).LineHeight(listText().lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 			if it.kind == palCommand {
 				tsCaption.on(ui.Text(c, a.binding(it.cmd).label())).TextColor(th.text2).SingleLine().Shrink(0)
 			}

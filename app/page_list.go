@@ -88,7 +88,7 @@ func (a *app) pageListView(c *ui.Context) {
 	ui.Column(c.Key(a.pageList)).Transition(surfaceMotion).Width(collectionWidth).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
 		Padding(16, a.gut, 0, a.gut).Gap(12).Children(func() {
 		ui.Row(c.Key("title")).AlignItems(ui.Baseline).Gap(10).Children(func() {
-			sectionTitle().on(ui.Text(c, title)).TextColor(th.headingColor())
+			sectionTitle().on(ui.Text(c, title)).TextColor(th.text)
 			tsCaption.on(ui.Text(c.Key("count"), plural(len(pages), "page"))).TextColor(th.text2)
 		})
 		if len(pages) == 0 {

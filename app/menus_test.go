@@ -68,7 +68,7 @@ func TestSettingsFontMenuKeyboard(t *testing.T) {
 	h.tt.SetSize(940, 725)
 	h.a.openSettingsAt("Appearance")
 	h.tt.Frame()
-	h.clickNth("Interface font", 1)
+	h.clickNth("Note font", 1)
 	h.key(0, ui.KeyEscape)
 	h.tt.Frame()
 	if !h.a.settingsOpen || len(h.tt.Menu()) != 0 {
@@ -78,7 +78,7 @@ func TestSettingsFontMenuKeyboard(t *testing.T) {
 	h.key(0, ui.KeyDown)
 	h.key(0, ui.KeyEnter)
 	h.tt.Frame()
-	if s := readSettings(h.a.settingsFile); s.UIFont != fontText {
-		t.Fatalf("font setting %q", s.UIFont)
+	if s := readSettings(h.a.settingsFile); s.TextFont != fontText {
+		t.Fatalf("font setting %q", s.TextFont)
 	}
 }

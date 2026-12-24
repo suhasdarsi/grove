@@ -60,7 +60,7 @@ func (a *app) supertagsView(c *ui.Context) {
 	th := a.th
 	ui.Column(c.Key("supertag directory")).Transition(surfaceMotion).Width(collectionWidth).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
 		Padding(16, a.gut, 0, a.gut).Gap(12).Children(func() {
-		sectionTitle().on(ui.Text(c, "Tags")).TextColor(th.headingColor())
+		sectionTitle().on(ui.Text(c, "Tags")).TextColor(th.text)
 		submit := a.directoryFilter(c)
 		query := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(a.supertagQuery), "#"))
 		query = strings.ToLower(query)

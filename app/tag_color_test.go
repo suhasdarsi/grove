@@ -189,20 +189,18 @@ func TestTagHuesContrast(t *testing.T) {
 		x, y := lum(a), lum(b)
 		return (max(x, y) + 0.05) / (min(x, y) + 0.05)
 	}
-	for _, sp := range themeSpecs {
-		for _, th := range []*theme{sp.light, sp.dark} {
-			for i, hue := range th.tagHues {
-				for _, bg := range []ui.Color{th.background, th.surface, th.raised} {
-					if r := ratio(hue, bg); r < 3 {
-						t.Errorf("%s dark=%v %s: %.2f on %v", sp.name, th.dark, core.TagColors[i], r, bg)
-					}
+	for _, th := range []*theme{lightTheme, darkTheme} {
+		for i, hue := range th.tagHues {
+			for _, bg := range []ui.Color{th.background, th.surface, th.raised} {
+				if r := ratio(hue, bg); r < 3 {
+					t.Errorf("dark=%v %s: %.2f on %v", th.dark, core.TagColors[i], r, bg)
 				}
 			}
 		}
 	}
 }
 
-// TestRenderTagColors writes, light and dark, in Classic and Moon haze:
+// TestRenderTagColors writes, light and dark:
 // the sidebar with tags in colour, the picker, a tag view, and a page
 // with its tags' chips, to $GROVE_RENDER_DIR.
 func TestRenderTagColors(t *testing.T) {
@@ -223,35 +221,32 @@ func TestRenderTagColors(t *testing.T) {
 		journal.WriteString("- One #[[" + tg.name + "]]\n")
 	}
 	files["journals/2026_12_01.md"] = journal.String()
-	for _, look := range []string{"", "moon"} {
-		for _, dark := range []bool{false, true} {
-			sfx := pick(look == "", "classic", look) + pick(dark, "-dark", "-light") + ".png"
-			h := open(t, "journals/2026_12_01.md", files)
-			h.a.prefs.Look = look
-			h.tt.SetSize(1200, 800)
-			h.tt.SetDark(dark)
-			h.tt.SetTitleBar(lightsBar)
-			h.tt.Frame()
-			for _, tg := range tags {
-				if tg.icon != "" {
-					h.a.setTagIcon(tg.name, tg.icon)
-				}
-				if tg.color != "" {
-					h.a.setTagColor(tg.name, tg.color)
-				}
+	for _, dark := range []bool{false, true} {
+		sfx := pick(dark, "-dark", "-light") + ".png"
+		h := open(t, "journals/2026_12_01.md", files)
+		h.tt.SetSize(1200, 800)
+		h.tt.SetDark(dark)
+		h.tt.SetTitleBar(lightsBar)
+		h.tt.Frame()
+		for _, tg := range tags {
+			if tg.icon != "" {
+				h.a.setTagIcon(tg.name, tg.icon)
 			}
-			h.tt.Frame()
-			h.flushAll()
-			h.a.navigate(place{p: h.a.g.find("Garden")})
-			h.tt.Frame()
-			renderTo(t, h, "tagcolors-page-"+sfx)
-			h.click("Tag Project")
-			h.tt.Frame()
-			renderTo(t, h, "tagcolors-view-"+sfx)
-			h.a.openIconPicker("Project")
-			h.tt.Frame()
-			renderTo(t, h, "tagcolors-picker-"+sfx)
+			if tg.color != "" {
+				h.a.setTagColor(tg.name, tg.color)
+			}
 		}
+		h.tt.Frame()
+		h.flushAll()
+		h.a.navigate(place{p: h.a.g.find("Garden")})
+		h.tt.Frame()
+		renderTo(t, h, "tagcolors-page-"+sfx)
+		h.click("Tag Project")
+		h.tt.Frame()
+		renderTo(t, h, "tagcolors-view-"+sfx)
+		h.a.openIconPicker("Project")
+		h.tt.Frame()
+		renderTo(t, h, "tagcolors-picker-"+sfx)
 	}
 }
 

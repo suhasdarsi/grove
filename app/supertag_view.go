@@ -467,7 +467,7 @@ func (a *app) dateColumnW(st textStyle) float32 {
 	}
 	widest := float32(0)
 	for _, day := range []string{"2026-09-30", "2026-12-31", "2026-05-27"} { // the longest month, weekday and day names
-		l := ui.ShapeRichText([]ui.Span{{Text: shownDay(day)}}, fontIn(uiFace, st.size, wt(st.weight)), 0)
+		l := ui.ShapeRichText([]ui.Span{{Text: shownDay(day)}}, fontIn(uiFace, st.size, st.weight), 0)
 		w, _ := l.Size()
 		widest = max(widest, w)
 	}

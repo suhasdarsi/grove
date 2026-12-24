@@ -233,7 +233,7 @@ const (
 
 // spanIn is text as a span of style st, as st.on draws it.
 func spanIn(text string, st textStyle) ui.Span {
-	return ui.Span{Text: text, Size: st.size, Weight: wt(st.weight), Font: faceName(st.face), Features: typeFeatures,
+	return ui.Span{Text: text, Size: st.size, Weight: st.weight, Font: faceName(st.face),
 		LetterSpacing: st.track * st.size}
 }
 
@@ -242,13 +242,13 @@ func spanIn(text string, st textStyle) ui.Span {
 // fonts and weight in Settings change) and the width it wraps at (0 for
 // none).
 type measureKey struct {
-	text, font, features string
-	size, spacing, w     float32
-	weight               int
+	text, font       string
+	size, spacing, w float32
+	weight           int
 }
 
 func keyOf(sp ui.Span, w float32) measureKey {
-	return measureKey{text: sp.Text, font: sp.Font, features: sp.Features, size: sp.Size, spacing: sp.LetterSpacing, w: w, weight: int(sp.Weight)}
+	return measureKey{text: sp.Text, font: sp.Font, size: sp.Size, spacing: sp.LetterSpacing, w: w, weight: int(sp.Weight)}
 }
 
 // textW is text's width in style st, kept per what is measured

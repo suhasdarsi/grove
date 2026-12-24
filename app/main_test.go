@@ -1066,8 +1066,7 @@ func TestFontsAreBundled(t *testing.T) {
 	}
 	// Mono: every character the same advance, at every weight Grove draws.
 	var adv float32
-	for _, fw := range fontWeights {
-		w := fw.weight
+	for _, w := range []int{400, 500, 600, 700} {
 		for _, s := range []string{"W", "i", "↑"} { // ⌘ and ⇧ are drawn wider
 			g := ui.Shape(s, ui.Font{Family: fontText, Size: 15, Weight: w})
 			if len(g) != 1 || g[0].Advance <= 0 {

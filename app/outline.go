@@ -414,7 +414,6 @@ type app struct {
 	settingsOpen     bool
 	settingsExpanded string
 	settingsTab      string
-	paletteDark      bool // appearance being configured in Themes
 	settingsTabRefs  []ui.Ref
 	recording        string // the command whose keys are being pressed anew
 	keyNote          string // what the last key pressed there did
@@ -1815,7 +1814,7 @@ func shapeBlock(text string, size float32, base int, width float32) *ui.TextLayo
 	if len(spans) == 0 {
 		spans = []ui.Span{{Size: size, Font: textFace}}
 	}
-	return ui.ShapeRichText(spans, textFont(size, wt(base)), width)
+	return ui.ShapeRichText(spans, textFont(size, base), width)
 }
 
 // weightsAt is the weight (moved by wt) each rune of s is edited at, its
@@ -1839,9 +1838,6 @@ func weightsAt(s string, base int) []int {
 		for i := t.start; i < t.end && i < len(w); i++ {
 			w[i] = weight
 		}
-	}
-	for i := range w {
-		w[i] = wt(w[i])
 	}
 	return w
 }
@@ -1916,15 +1912,11 @@ func weightsOf(s string) []int {
 			w[i] = weight
 		}
 	}
-	for i := range w {
-		w[i] = wt(w[i])
-	}
 	return w
 }
 
 // advances returns the x of every caret position in rs (len(rs)+1 of
-// them), shaping each run of one weight in Paper Mono at size, with the
-// chosen options.
+// them), shaping each run of one weight in Paper Mono at size.
 func advances(rs []rune, weights []int, size float32) []float32 {
 	xs := make([]float32, len(rs)+1)
 	var base float32

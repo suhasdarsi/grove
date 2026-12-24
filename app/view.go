@@ -16,11 +16,12 @@ import (
 // is centered in the note: a depth-0 bullet's slot starts at the column's
 // left edge, its collapse arrow one step (24) into the gutter. Each level
 // indents 24.
-// colMax is the content column's widest (Quiet's page width), the
-// theme's (useType sets it each frame).
-var (
+// colMax is the content column's widest (Quiet's page width); bulletD is
+// a bullet's diameter.
+const (
 	colMax   float32 = 820
 	itemMaxW         = colLeft + colMax + rowRight
+	bulletD  float32 = 6
 )
 
 const (
@@ -49,11 +50,11 @@ func (a *app) view(c *ui.Context) {
 	a.updateClicks()
 	a.building = true
 	defer func() { a.building = false }()
-	useType(a.prefs) // the theme, its type and the families, before anything is drawn
+	useType(a.prefs) // the type and the note font, before anything is drawn
 	if a.prefs.NoMotion {
 		c.DisableAnimations()
 	}
-	a.th = a.prefs.palette(a.dark(c.Theme().Dark)).colors
+	a.th = themeFor(a.dark(c.Theme().Dark))
 	th := a.th
 	now := c.Now()
 	a.now = now
@@ -800,10 +801,7 @@ func shownProps(b *core.Block) []int {
 func (a *app) propRow(c *ui.Context, p *pageState, b *core.Block, i int, kv [2]string, projected bool) {
 	editing := !projected && a.propEdit == i && a.propBlock == b && a.propIn == a.sheet
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		key := tsUI.on(ui.Text(c, kv[0])).TextColor(a.th.text2)
-		if look.propTable {
-			key.Width(look.propKeyW).Shrink(0)
-		}
+		tsUI.on(ui.Text(c, kv[0])).TextColor(a.th.text2)
 		if editing {
 			a.propInput(c)
 			return
@@ -884,7 +882,7 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 	}
 	s := a.sheet // its keys act on the sheet it is in
 	in := ui.TextAreaBase(c.Key("edit"), &a.text).Bind(a.ref(b)).Label("block").
-		Lines(1, 1000).Grow(1).Font(textFace).FontSize(fs).LineHeight(lh / fs).FontWeight(wt(weight)).
+		Lines(1, 1000).Grow(1).Font(textFace).FontSize(fs).LineHeight(lh / fs).FontWeight(weight).
 		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
 		TrackLines(&a.lines).
 		OnTextKey(func(k ui.TextKey) bool { defer a.use(s)(); return a.onKey(k) }).

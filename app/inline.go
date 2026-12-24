@@ -301,9 +301,6 @@ func editRanges(s string, th *theme, sel ...int) []ui.TextRange {
 		if r.Color == (ui.Color{}) && r.Weight == 0 {
 			continue
 		}
-		if r.Weight != 0 {
-			r.Weight = wt(r.Weight)
-		}
 		out = append(out, r)
 	}
 	return out
@@ -370,18 +367,7 @@ func spansOf(runs []run) []ui.Span {
 	for i, r := range runs {
 		out[i] = r.span
 	}
-	return atWeight(out)
-}
-
-// atWeight moves the weights spans set to the chosen text weight (wt),
-// in place; a span without one takes its element's, moved already.
-func atWeight(spans []ui.Span) []ui.Span {
-	for i := range spans {
-		if spans[i].Weight != 0 {
-			spans[i].Weight = wt(spans[i].Weight)
-		}
-	}
-	return spans
+	return out
 }
 
 // restRuns is restSpans with where each span comes from. The marker
@@ -404,9 +390,6 @@ func restRuns(s string, th *theme, resolve func(id string) string, tagName ...fu
 		base = ui.Span{Color: th.text2, Strikethrough: true} // muted, never the error red
 	case "DOING", "NOW":
 		base = ui.Span{Color: th.doing}
-		if look.calmTasks {
-			base.Color = th.text
-		}
 	}
 	var out []run
 	toks := tokenize(s)
@@ -518,8 +501,6 @@ func hidePrefix(s string, out []run, th *theme) []run {
 			if th != nil && (r.span.Color.A == 0 || r.span.Color == th.text) {
 				if lv >= 3 {
 					r.span.Color = th.text2
-				} else if th.titleInk.A != 0 {
-					r.span.Color = th.titleInk
 				}
 			}
 		}
@@ -541,10 +522,10 @@ type textHit struct {
 }
 
 // hitRuns finds what is at (x, y), relative to the text's top left, in
-// runs laid out as a row's text is (Paper Mono at size, line height lh, width
-// w, at the chosen weight and options): by shaping them as MyGo draws them.
+// runs laid out as a row's text is (in family at size, line height lh,
+// width w): by shaping them as MyGo draws them.
 func hitRuns(runs []run, family string, size, lh, w, x, y float32) textHit {
-	f := fontIn(family, size, wt(400))
+	f := fontIn(family, size, 400)
 	f.LineHeight = lh
 	l := ui.ShapeRichText(spansOf(runs), f, w)
 	// display rune offset of each run, and UTF-16 offset of each rune

@@ -18,16 +18,16 @@ func readSettings(path string) settings {
 	return s
 }
 
-// A settings file from before themes loads as it was, and is written back
-// byte for byte: no new field appears unless it is set.
+// A settings file loads as it was, and is written back byte for byte: no
+// field appears unless it is set.
 func TestAnOldSettingsFileLoadsUnchanged(t *testing.T) {
-	old := "{\n  \"graph\": \"/tmp/notes\",\n  \"theme\": \"dark\",\n  \"weight\": 500,\n  \"features\": [\n    \"zero\"\n  ],\n  \"noAutoUpdate\": true\n}"
+	old := "{\n  \"graph\": \"/tmp/notes\",\n  \"theme\": \"dark\",\n  \"noAutoUpdate\": true\n}"
 	path := filepath.Join(t.TempDir(), "settings.json")
 	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	s, err := loadSettings(path)
-	if err != nil || s.Graph != "/tmp/notes" || s.Theme != "dark" || s.Weight != 500 || !s.NoAutoUpdate || s.Look != "" || s.Keys != nil {
+	if err != nil || s.Graph != "/tmp/notes" || s.Theme != "dark" || !s.NoAutoUpdate || s.Keys != nil {
 		t.Fatalf("%+v %v", s, err)
 	}
 	data, _ := json.MarshalIndent(s, "", "  ")
@@ -55,32 +55,29 @@ func TestAnUnreadableSettingsFileIsReportedAndKept(t *testing.T) {
 	}
 	h := openPage(t, "- x\n")
 	h.a.settingsFile, h.a.prefsBad = path, true
-	h.a.prefs.Look = "ink"
+	h.a.prefs.Theme = "light"
 	h.a.saveSettings()
 	kept, _ := os.ReadFile(path + ".unreadable")
 	if string(kept) != `{"theme": "dark",` {
 		t.Fatalf("kept %q", kept)
 	}
-	if readSettings(path).Look != "ink" {
+	if readSettings(path).Theme != "light" {
 		t.Fatal("not saved")
 	}
 }
 
-// Each theme draws its own palette, light and dark, and its layout.
-func TestEachThemeDrawsItsPalettes(t *testing.T) {
+// Classic draws its light and its dark palette.
+func TestClassicDrawsItsPalettes(t *testing.T) {
 	h := openPage(t, "- a\n")
-	for _, spec := range themeSpecs {
-		for _, dark := range []bool{false, true} {
-			h.a.prefs.Look = spec.id
-			h.tt.SetDark(dark)
-			h.tt.Frame()
-			want := pick(dark, spec.dark, spec.light)
-			if h.a.th != want || look.id != spec.id || colMax != spec.colMax {
-				t.Errorf("%s dark=%v: theme not drawn", spec.name, dark)
-			}
-			if got := h.tt.Image().RGBAAt(500, 400); got != rgba8(want.surface) {
-				t.Errorf("%s dark=%v: note %v, want %v", spec.name, dark, got, want.surface)
-			}
+	for _, dark := range []bool{false, true} {
+		h.tt.SetDark(dark)
+		h.tt.Frame()
+		want := themeFor(dark)
+		if h.a.th != want {
+			t.Errorf("dark=%v: theme not drawn", dark)
+		}
+		if got := h.tt.Image().RGBAAt(500, 400); got != rgba8(want.surface) {
+			t.Errorf("dark=%v: note %v, want %v", dark, got, want.surface)
 		}
 	}
 }
@@ -96,49 +93,36 @@ func TestTheTextSizeMovesTheNotesType(t *testing.T) {
 	if r := findIn(h, "body", sidebarW+1); r.H != tsBody.line {
 		t.Fatalf("row %v tall, line %v", r.H, tsBody.line)
 	}
-	h.a.prefs.TextSize, h.a.prefs.UISize, h.a.prefs.TitleSize = 0, "large", "small"
+	h.a.prefs.TextSize = 0
 	h.tt.Frame()
-	if tsBody != classicType.body || tsUI.size != 14 || tsTitle.size != tsH1.size {
+	if tsBody != classicType.body || tsUI != classicType.ui || tsTitle != classicType.title {
 		t.Fatalf("body %v ui %v title %v", tsBody, tsUI, tsTitle)
 	}
 }
 
-// Settings' families: the notes, the interface and code each take theirs.
-func TestTheFamiliesSettingsChoose(t *testing.T) {
+// The note font is the notes' alone: the interface and code keep theirs.
+func TestTheNoteFontIsTheNotesAlone(t *testing.T) {
+	t.Cleanup(func() { useType(settings{}) })
 	h := openPage(t, "- some `code` here\n")
-	h.a.prefs.TextFont, h.a.prefs.UIFont, h.a.prefs.CodeFont = "Georgia", "system-ui", "Menlo"
+	h.a.prefs.TextFont = "Georgia"
 	h.tt.Frame()
-	if textFace != "Georgia" || uiFace != "system-ui" || codeFace != "Menlo" {
-		t.Fatal(textFace, uiFace, codeFace)
-	}
-	runs := restRuns("some `code` here", h.a.th, nil)
-	found := false
-	for _, r := range runs {
-		if r.kind == tokCode {
-			found = r.span.Font == "Menlo"
-		}
-	}
-	if !found {
-		t.Fatalf("code span %+v", runs)
-	}
-	h.a.prefs = settings{Look: "reading"}
-	h.tt.Frame()
-	if textFace != serifFaces || uiFace != fontSans { // the interface is the system sans in every theme
-		t.Fatal("Reading's text face", textFace, uiFace)
+	if textFace != "Georgia" || faceName(faceUI) != fontSans || faceName(faceCode) != fontMono {
+		t.Fatal(textFace, faceName(faceUI), faceName(faceCode))
 	}
 }
 
-// In Reading's serif, a click puts the caret where the click was: the
+// In a serif note font, a click puts the caret where the click was: the
 // text is hit as it is drawn, not as Paper Mono would lay it out.
-func TestTheCaretLandsWhereClickedInTheSerif(t *testing.T) {
+func TestTheCaretLandsWhereClickedInASerif(t *testing.T) {
+	t.Cleanup(func() { useType(settings{}) })
 	const text = "iiiiiiii WWWW mmm"
 	h := openPage(t, "- "+text+"\n")
-	h.a.prefs.Look = "reading"
+	h.a.prefs.TextFont = "Georgia"
 	h.tt.SetSize(1280, 800)
 	h.tt.Frame()
 	r := findIn(h, text, sidebarW+1)
 	at := func(family string, k int) float32 {
-		f := fontIn(family, tsBody.size, wt(400))
+		f := fontIn(family, tsBody.size, 400)
 		f.LineHeight = tsBody.lh()
 		l := ui.ShapeRichText([]ui.Span{{Text: text}}, f, 1000)
 		return l.Caret(len(utf16.Encode([]rune(text[:k])))).X
@@ -175,19 +159,3 @@ func TestTheLastPageOpensAtStart(t *testing.T) {
 
 // rgba8 is c as the tester's image holds it, for an opaque color.
 func rgba8(c ui.Color) color.RGBA { return color.RGBA{c.R, c.G, c.B, 255} }
-
-func TestInterfaceContentIndependentOfNoteZoom(t *testing.T) {
-	h := openPage(t, "- body\n")
-	for _, size := range []string{"small", "", "large"} {
-		for _, zoom := range []int{12, 28} {
-			h.a.prefs.UISize, h.a.prefs.TextSize = size, zoom
-			h.tt.Frame()
-			if tsCrumbHere.size != uiSizes[size].size || sectionTitle().size <= tsUI.size {
-				t.Fatalf("interface %q at zoom %d has inconsistent text sizes", size, zoom)
-			}
-			if tsBody.size != float32(zoom) {
-				t.Fatal("document zoom ignored")
-			}
-		}
-	}
-}

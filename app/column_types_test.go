@@ -17,7 +17,6 @@ func blogColumns(t *testing.T) *harness {
 		"pages/Fieldwork in the valley.md": "#Blogs\nStatus: Draft\nTopic: Travel\nStage: seedling\nDescription: An autumn visit\n\n- body\n",
 		"pages/The print room.md":          "#Blogs\nStatus: Published\nPublished: 2026-11-20\nTopic: Design\nStage: budding\nURL: https://press.example\nDescription: Behind the scenes\n\n- body\n",
 	})
-	h.a.prefs.Look = "moon"
 	h.tt.SetSize(1280, 705)
 	h.tt.SetDark(true)
 	h.tt.Frame()

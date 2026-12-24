@@ -176,7 +176,7 @@ func (a *app) trashView(c *ui.Context) {
 	ui.Column(c.Key("trash")).Transition(surfaceMotion).Width(width).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
 		Padding(top, inset, 0, inset).Gap(12).Children(func() {
 		ui.Row(c.Key("title")).AlignItems(ui.Baseline).Gap(10).Children(func() {
-			sectionTitle().on(ui.Text(c, "Trash")).TextColor(th.headingColor())
+			sectionTitle().on(ui.Text(c, "Trash")).TextColor(th.text)
 			if len(list) > 0 {
 				tsCaption.on(ui.Text(c.Key("count"), plural(len(list), "page"))).TextColor(th.text2).Grow(1)
 			}

@@ -22,7 +22,7 @@ func TestPhoneNavigationAndSearchAboveKeyboard(t *testing.T) {
 	h.tt.Frame()
 	h.click("Appearance")
 	h.tt.Frame()
-	h.shown("Interface font", "‹ Settings")
+	h.shown("Note font", "‹ Settings")
 	h.click("‹ Settings")
 	h.tt.Frame()
 	h.click("Library")

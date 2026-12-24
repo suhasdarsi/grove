@@ -422,7 +422,7 @@ func (a *app) completionView(c *ui.Context, in ui.Element) {
 	r := []rune(a.text)
 	at := len(utf16.Encode(r[:min(a.caret, len(r))]))
 	fs, _ := a.editFont()
-	f := textFont(fs, wt(400))
+	f := textFont(fs, 400)
 	f.LineHeight = 1.5
 	l := ui.ShapeRichText([]ui.Span{{Text: a.text}}, f, box.W)
 	cr := l.Caret(at)

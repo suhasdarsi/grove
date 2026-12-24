@@ -168,10 +168,10 @@ func TestTagFilterClearsAndOpensFirstMatch(t *testing.T) {
 func TestCompactSettingsAndShortcutSearch(t *testing.T) {
 	h := openPage(t, "- note\n")
 	h.tt.SetSize(640, 400)
-	h.a.openSettingsAt("Themes")
+	h.a.openSettingsAt("Appearance")
 	h.tt.Frame()
 	h.tt.Advance(time.Second)
-	for _, name := range []string{"Built-in theme", "Reading"} {
+	for _, name := range []string{"Color scheme", "Dark"} {
 		r, ok := h.tt.Find(name)
 		if !ok || r.X+r.W > 640 || r.Y+r.H > 400 || r.H > 35 {
 			t.Fatalf("control %s %v", name, r)

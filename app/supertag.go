@@ -222,7 +222,7 @@ func (a *app) fieldText(c *ui.Context, r row, field core.Field, fs, lh float32) 
 	typed := core.HasOptions(def.TypeOf()) || def.TypeOf() == core.TypeDate || def.TypeOf() == core.TypeCheckbox
 	fieldRow := ui.Row(c.Key("field")).Grow(1).AlignItems(ui.Start).Gap(10)
 	fieldRow.Children(func() {
-		label := ui.Text(c.Key("label"), field.Name).Font(uiFace).FontSize(fs).FontWeight(wt(500)).
+		label := ui.Text(c.Key("label"), field.Name).Font(uiFace).FontSize(fs).FontWeight(500).
 			Width(labelWidth).Shrink(0).LineHeight(lh / fs).SingleLine().TextColor(a.th.text2).Cursor(ui.CursorText)
 		if label.Clicked() {
 			if !a.dragged {

@@ -33,27 +33,23 @@ func blogFixture() map[string]string {
 	}
 }
 
-// TestRenderBlogPostQueries writes the Blog page's queries in every theme,
-// light and dark, to $GROVE_RENDER_DIR (nothing without it).
+// TestRenderBlogPostQueries writes the Blog page's queries, light and
+// dark, to $GROVE_RENDER_DIR (nothing without it).
 func TestRenderBlogPostQueries(t *testing.T) {
 	dir := os.Getenv("GROVE_RENDER_DIR")
 	if dir == "" {
 		t.Skip("GROVE_RENDER_DIR not set")
 	}
-	for _, spec := range themeSpecs {
-		for _, dark := range []bool{false, true} {
-			h := open(t, "pages/Blog.md", blogFixture())
-			h.a.prefs.Look = spec.id
-			h.tt.SetSize(1100, 640)
-			h.tt.SetScale(1)
-			h.tt.SetTitleBar(lightsBar)
-			h.tt.SetDark(dark)
-			h.tt.Frame()
-			h.tt.Advance(400 * time.Millisecond)
-			h.tt.Frame()
-			name := "query-" + pick(spec.id == "", "classic", spec.id) + pick(dark, "-dark", "") + ".png"
-			writePNG(t, h, filepath.Join(dir, name))
-		}
+	for _, dark := range []bool{false, true} {
+		h := open(t, "pages/Blog.md", blogFixture())
+		h.tt.SetSize(1100, 640)
+		h.tt.SetScale(1)
+		h.tt.SetTitleBar(lightsBar)
+		h.tt.SetDark(dark)
+		h.tt.Frame()
+		h.tt.Advance(400 * time.Millisecond)
+		h.tt.Frame()
+		writePNG(t, h, filepath.Join(dir, "query"+pick(dark, "-dark", "")+".png"))
 	}
 }
 
@@ -212,15 +208,13 @@ func TestConvertPageTagsFromSettings(t *testing.T) {
 		t.Fatalf("a page left alone changed: %q", got)
 	}
 	if os.Getenv("GROVE_RENDER_DIR") != "" {
-		h.a.prefs.Look = "moon"
 		h.tt.SetDark(true)
 		h.tt.SetSize(1100, 640)
-		renderTo(t, h, "query-converted-moon-dark.png")
+		renderTo(t, h, "query-converted-dark.png")
 		h.a.navigate(place{p: h.a.g.find("Why plain text outlives every app")})
-		renderTo(t, h, "page-tags-moon-dark.png")
+		renderTo(t, h, "page-tags-dark.png")
 		h.tt.SetDark(false)
-		h.a.prefs.Look = ""
-		renderTo(t, h, "page-tags-classic.png")
+		renderTo(t, h, "page-tags-light.png")
 		h.tt.SetSize(1100, 900)
 	}
 	// Preview again: nothing left to convert.

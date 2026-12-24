@@ -236,10 +236,10 @@ func TestASecondSaveKeepsAnotherGrovesFolder(t *testing.T) {
 	os.WriteFile(path, []byte(`{"graph":"/B","sharedFolder":true,"folderBookmark":"grant"}`), 0o644)
 	h.a.prefs.Theme = "dark"
 	h.a.saveSettings()
-	h.a.prefs.Weight = 500
+	h.a.prefs.TextSize = 17
 	h.a.saveSettings()
 	got, _ := loadSettings(path)
-	if got.Graph != "/B" || !got.Shared || got.Bookmark != "grant" || got.Weight != 500 {
+	if got.Graph != "/B" || !got.Shared || got.Bookmark != "grant" || got.TextSize != 17 {
 		t.Fatalf("saved %+v", got)
 	}
 }

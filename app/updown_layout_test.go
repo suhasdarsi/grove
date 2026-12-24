@@ -65,7 +65,7 @@ func TestDownOntoAWrappedBlockStaysOnItsFirstRow(t *testing.T) {
 	long := strings.Repeat("word ", 60)
 	h := openPage(t, "- x\n- "+long+"\n")
 	h.tt.Frame() // the outline's width is known once drawn
-	n := int(h.a.textWidth(0)/advances([]rune("a"), []int{wt(400)}, 15)[1]) - 1
+	n := int(h.a.textWidth(0)/advances([]rune("a"), []int{400}, 15)[1]) - 1
 	src := strings.Repeat("a", n)
 	h.a.cur = h.a.shown
 	h.a.do(core.Op{Op: "set_content", At: []int{0}, Content: src})
@@ -86,7 +86,7 @@ func TestDownOntoAWrappedRowNeverSplitsALetter(t *testing.T) {
 	long := strings.Repeat("é", 400) // no spaces: the row breaks between letters
 	h := openPage(t, "- x\n- "+long+"\n")
 	h.tt.Frame() // the outline's width is known once drawn
-	n := int(h.a.textWidth(0)/advances([]rune("a"), []int{wt(400)}, 15)[1]) - 1
+	n := int(h.a.textWidth(0)/advances([]rune("a"), []int{400}, 15)[1]) - 1
 	src := strings.Repeat("a", n)
 	h.a.cur = h.a.shown
 	h.a.do(core.Op{Op: "set_content", At: []int{0}, Content: src})
@@ -115,7 +115,7 @@ func TestDownToWhereTextChangesDirectionKeepsTheX(t *testing.T) {
 	}
 	// Offset 4's downstream side is drawn past the Hebrew word: the
 	// nearest the input can draw is a letter away, before the space.
-	if letter := advances([]rune("a"), []int{wt(400)}, 15)[1]; abs(after.X-before.X) > letter+0.5 {
+	if letter := advances([]rune("a"), []int{400}, 15)[1]; abs(after.X-before.X) > letter+0.5 {
 		t.Fatalf("caret %.1f -> %.1f, at %d", before.X, after.X, h.a.caret)
 	}
 }

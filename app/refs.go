@@ -285,12 +285,8 @@ func (a *app) refsLabel(c *ui.Context, it item) {
 	})
 }
 
-// labelText is a section label: caption type, or in a theme with
-// capsLabels small capitals, tracked.
+// labelText is a section label, in caption type.
 func labelText(c *ui.Context, s string) ui.Element {
-	if look.capsLabels {
-		return tsCaption.on(ui.Text(c, strings.ToUpper(s))).LetterSpacing(0.08 * tsCaption.size)
-	}
 	return tsCaption.on(ui.Text(c, s))
 }
 

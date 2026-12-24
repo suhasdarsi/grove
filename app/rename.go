@@ -135,7 +135,7 @@ func (a *app) undoRename() bool {
 func (a *app) title(c *ui.Context) {
 	th := a.th
 	if !a.titleEdit || a.titleIn != a.sheet {
-		t := tsTitle.on(ui.Text(c.Key("title"), a.shown.name)).TextColor(th.headingColor())
+		t := tsTitle.on(ui.Text(c.Key("title"), a.shown.name)).TextColor(th.text)
 		t.Cursor(ui.CursorText)
 		if t.Clicked() {
 			a.startRename()
@@ -143,8 +143,8 @@ func (a *app) title(c *ui.Context) {
 		return
 	}
 	in := ui.TextInputBase(c.Key("title edit"), &a.titleText).Bind(&a.titleRef).Label("title").
-		Font(faceName(tsTitle.face)).FontSize(tsTitle.size).LineHeight(tsTitle.lh()).FontWeight(wt(tsTitle.weight)).LetterSpacing(tsTitle.track * tsTitle.size).
-		TextColor(th.headingColor()).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
+		Font(faceName(tsTitle.face)).FontSize(tsTitle.size).LineHeight(tsTitle.lh()).FontWeight(tsTitle.weight).LetterSpacing(tsTitle.track * tsTitle.size).
+		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
 		OnTextKey(func(k ui.TextKey) bool {
 			switch {
 			case k.Key == ui.KeyEnter && k.Mods == 0:

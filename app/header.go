@@ -233,7 +233,7 @@ func (a *app) menuView(c *ui.Context) {
 // which still names the page and its file; in the title style and text
 // color.
 func (a *app) dayTitle(c *ui.Context, key string, p *pageState) ui.Element {
-	return tsTitle.on(ui.Text(c.Key(key), p.shownName())).TextColor(a.th.headingColor())
+	return tsTitle.on(ui.Text(c.Key(key), p.shownName())).TextColor(a.th.text)
 }
 
 // dayTitleRow is a day page's title, which opens the calendar, with the

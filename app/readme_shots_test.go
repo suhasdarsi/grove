@@ -163,13 +163,4 @@ func TestReadmeShots(t *testing.T) {
 		h.a.prefs.ShowBrackets = false
 		h.a.navigate(place{p: h.a.g.find("Garden plan")})
 	})
-	for _, th := range themeSpecs[1:] {
-		for _, dark := range []bool{false, true} {
-			name := "theme-" + th.id + pick(dark, "-dark", "")
-			shot(name, dark, []string{"Beds"}, func(h *harness) {
-				h.a.prefs.Look = th.id
-				h.a.navigate(place{p: h.a.g.find("Garden plan")})
-			})
-		}
-	}
 }

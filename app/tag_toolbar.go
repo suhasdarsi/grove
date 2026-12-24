@@ -14,7 +14,7 @@ func (a *app) tagPageTitle(c *ui.Context, name string, shown, total int) {
 	}
 	ui.Row(c.Key("tag page title")).AlignItems(ui.Center).Gap(8).Margin(0, 0, 14, 0).Shrink(0).Label(name + ", " + count).Children(func() {
 		ui.Box(c.Key("tag icon")).Size(34, 34).Shrink(0).Center().Children(func() { a.tagIcon(c, name, 26, th.text) })
-		tsTitle.w(700).on(ui.Text(c, name)).SingleLine().TextColor(th.headingColor()).Shrink(1).MinWidth(0).Tooltip(name)
+		tsTitle.w(700).on(ui.Text(c, name)).SingleLine().TextColor(th.text).Shrink(1).MinWidth(0).Tooltip(name)
 		if total > 0 {
 			tsUI.on(ui.Text(c, count)).TextColor(th.text2).Shrink(0)
 		}

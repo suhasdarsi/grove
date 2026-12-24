@@ -64,7 +64,7 @@ func (a *app) emptyZoomNote(c *ui.Context, p *pageState) {
 }
 
 func drawOutlineDot(p *ui.Painter, x, y float32, color ui.Color) {
-	d := look.bulletD
+	d := bulletD
 	p.Fill(ui.Rect{X: x - d/2, Y: y - d/2, W: d, H: d}, color, d/2)
 }
 

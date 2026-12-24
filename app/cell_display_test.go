@@ -23,7 +23,7 @@ func TestCellsShowDatesAndLinksWithoutBrackets(t *testing.T) {
 	// In full: the column is as wide as the date's own text.
 	for _, s := range []string{"Dec 5, 2025", "Feb 1, 2026"} {
 		r, _ := h.tt.Find(s)
-		l := ui.ShapeRichText([]ui.Span{{Text: s}}, fontIn(uiFace, tsUI.size, wt(tsUI.weight)), 0)
+		l := ui.ShapeRichText([]ui.Span{{Text: s}}, fontIn(uiFace, tsUI.size, tsUI.weight), 0)
 		if w, _ := l.Size(); r.W+0.5 < w {
 			t.Fatalf("%q is cut off: %v < %v", s, r.W, w)
 		}
