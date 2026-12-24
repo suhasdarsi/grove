@@ -360,6 +360,13 @@ func (a *app) generalPage(c *ui.Context) {
 			a.segmented(c, "On launch", [][2]string{{"", "Today"}, {"last", "Last page"}}, a.prefs.Start,
 				func(v string) { a.prefs.Start = v })
 		})
+		if a.switchRow(c, row, "carried tasks", "Show due tasks on Today",
+			"Open tasks due by today, or captured today, from your other pages.", !a.prefs.NoCarry) {
+			a.prefs.NoCarry = !a.prefs.NoCarry
+			a.saveSettings()
+			a.version++
+			c.Invalidate()
+		}
 	})
 	if onIOS {
 		return

@@ -946,6 +946,20 @@ func (a *app) flatten() {
 			a.items = append(a.items, item{kind: itemEmpty, p: p})
 		}
 	}
+	// A day with no [[Action Item]] block lists the carried tasks after its
+	// own rows, under a heading that is not written.
+	carriedAfter := func(p *pageState) {
+		if len(carried) == 0 || parentBlock != nil || p.date() != a.daily.today {
+			return
+		}
+		a.items = append(a.items, item{kind: itemCarryHead, p: p})
+		if a.prefs.CarryFolded {
+			return
+		}
+		for i, r := range carried {
+			project(r, 1, nil, i == len(carried)-1)
+		}
+	}
 	switch {
 	case a.zoom != nil: // the block as a title, its children as the outline
 		a.items = append(a.items, item{kind: itemHeader, p: a.shown})
@@ -966,10 +980,12 @@ func (a *app) flatten() {
 		for _, d := range a.days {
 			a.items = append(a.items, item{kind: itemDay, p: d})
 			page(d, d.doc.Blocks)
+			carriedAfter(d)
 		}
 	default:
 		a.items = append(a.items, item{kind: itemHeader, p: a.shown})
 		page(a.shown, a.shown.doc.Blocks)
+		carriedAfter(a.shown)
 		inRefs = true
 		a.references(a.shown, func(section int, g refGroup) {
 			unlinked = section == 1
@@ -1009,6 +1025,7 @@ const (
 	itemRefs     // "3 linked references"; row is the count
 	itemRefPage  // a page in the references; row is 0 linked, 1 unlinked
 	itemUnlinked // "Unlinked references", opening them; row is the count
+	itemCarryHead
 )
 
 func pick[T any](c bool, a, b T) T {

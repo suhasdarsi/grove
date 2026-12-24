@@ -37,6 +37,8 @@ type settings struct {
 	Start        string            `json:"start,omitempty"`            // "" today's journal, "last" the page shown last
 	ShowBrackets bool              `json:"showLinkBrackets,omitempty"` // [[Page]] drawn with its brackets always; off, they show only around the link being edited
 	Typewriter   bool              `json:"typewriter,omitempty"`       // the block edited stays in the middle
+	NoCarry      bool              `json:"noCarriedTasks,omitempty"`   // "Show due tasks on Today" off
+	CarryFolded  bool              `json:"carriedFolded,omitempty"`    // the carried tasks' heading folded
 	BlockFocus   bool              `json:"blockFocus,omitempty"`       // blocks but the one edited fade
 	Keys         map[string]string `json:"keys,omitempty"`             // a command's key as the user set it, "" none (keymap.go)
 	// TagViews is each tag's results table's sort and group, by the tag's

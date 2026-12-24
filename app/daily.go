@@ -19,7 +19,8 @@ const (
 )
 
 // dailyState is what Today carries: the open tasks from other pages that
-// are due, or were captured, on the current day.
+// are due, or were captured, on the current day. Showing them writes
+// nothing: they stay on their own pages.
 type dailyState struct {
 	today string
 	gen   int
@@ -36,7 +37,7 @@ func (a *app) startDailyFeature() {
 }
 
 func (a *app) dailyTick() {
-	if a.daily != nil {
+	if a.daily != nil && !a.prefs.NoCarry {
 		a.refreshDaily(a.clock().Format(dayLayout))
 	}
 }
@@ -81,19 +82,13 @@ func taskEligible(p *pageState, b *core.Block, day string) bool {
 	return capture == day || validDate(due) && due <= day
 }
 
-// importedID is the stable id of a block Grove writes, such as Today's
-// [[Action Item]] parent, so an edited one is still found.
+// importedID is the stable id of a block Grove once wrote, such as Today's
+// [[Action Item]] parent, so one edited since is still found.
 func importedID(id string) string {
 	b := sha256.Sum256([]byte("grove-feed-v1\x00" + id))
 	b[6] = b[6]&15 | 0x80
 	b[8] = b[8]&63 | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:16])
-}
-
-func (a *app) dailyEdit(p *pageState) {
-	a.version++
-	a.g.reindex(p)
-	a.markDirty(p)
 }
 
 // refreshDaily finds the tasks Today carries, without copying them: they
@@ -105,7 +100,7 @@ func (a *app) refreshDaily(day string) {
 	}
 	s.today = day
 	s.items = s.items[:0]
-	today := a.g.page(a.g.dayName(day))
+	today := a.g.find(a.g.dayName(day))
 	type ranked struct {
 		carriedTask
 		due, urgency string
@@ -144,14 +139,6 @@ func (a *app) refreshDaily(day string) {
 	})
 	for _, t := range tasks {
 		s.items = append(s.items, t.carriedTask)
-	}
-	if len(s.items) != 0 && dailyParent(today) == nil {
-		if err := a.open(today); err != nil {
-			a.notice = "Could not open Today for carried tasks."
-		} else if dailyParent(today) == nil {
-			core.AppendBlock(today.doc, nil, dailyParentLink, [2]string{"id", importedID("action-item-parent:" + day)})
-			a.dailyEdit(today)
-		}
 	}
 	s.gen = a.g.gen
 	a.version++

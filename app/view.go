@@ -233,6 +233,8 @@ func (a *app) itemKey(it item) any {
 		return "refs " + it.p.rel
 	case itemUnlinked:
 		return "unlinked"
+	case itemCarryHead:
+		return "carried head"
 	case itemRefPage:
 		return "refpage " + strconv.Itoa(it.row) + " " + it.p.rel + " " + it.group
 	}
@@ -270,6 +272,8 @@ func (a *app) itemView(c *ui.Context, i int, it item) {
 		a.refsLabel(c, it)
 	case itemRefPage:
 		a.refPage(c, it.p)
+	case itemCarryHead:
+		a.carryHead(c)
 	default:
 		a.rowView(c, a.rows[it.row], a.selected(it.row))
 	}
