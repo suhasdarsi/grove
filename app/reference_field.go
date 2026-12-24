@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/egoist/mygo/ui"
 
@@ -26,42 +27,127 @@ func (a *app) refType(def core.Field) string {
 	return a.g.supertagName(def.From)
 }
 
-// refTyping is the reference field being typed in: the type it takes, ""
-// for none, and the name looked for. ok is false where no list belongs:
-// an outline line not typed in, or a value that is a whole link.
-func (a *app) refTyping() (to, query string, ok bool) {
+// refTyped is what is being typed in a reference field.
+type refTyped struct {
+	to      string // the type it takes; "" when no reference field is edited
+	query   string // the name looked for
+	start   int    // a pick replaces the text from start
+	tail    int    // to this many runes before its end
+	list    bool   // the type's list belongs here
+	linking bool   // [[, (( or @ is open at the caret
+}
+
+// refTyping reads the reference field being typed in, in its editor or on
+// its line in the outline.
+func (a *app) refTyping() (t refTyped) {
+	from, untouched := 0, false // where the value starts; an editor as opened
 	if e := a.supertagEdit; a.editing == nil {
 		if !a.fieldCompletes() {
-			return "", "", false
+			return t
 		}
-		to = a.refType(a.cellDef(e.supertagCell))
-		if e.text == e.before { // as opened: everything of the type
-			return to, "", true
+		t.to = a.refType(a.cellDef(e.supertagCell))
+		untouched = e.text == e.before
+	} else {
+		parent := a.parentOf(a.editing)
+		f, isField := core.ReadField(a.text)
+		if parent == nil || parent.Pre || !isField || strings.ContainsRune(a.text, '\n') {
+			return t
 		}
-		value := strings.TrimSpace(e.text)
-		if wholeLink(value) && a.caret == runeLen(e.text) {
-			return to, "", false
+		for _, tag := range core.BlockTags(parent) {
+			if t.to = a.refType(a.fieldDefOf(tag, f.Name)); t.to != "" {
+				break
+			}
 		}
-		return to, refQuery(value), true
+		from = runeLen(a.text[:strings.IndexByte(a.text, ':')]) + 1
 	}
-	b := a.editing
-	parent := a.parentOf(b)
-	f, isField := core.ReadField(a.text)
-	if parent == nil || parent.Pre || !isField || strings.ContainsRune(a.text, '\n') {
-		return "", "", false
+	if t.to == "" {
+		return t
 	}
-	for _, tag := range core.BlockTags(parent) {
-		if to = a.refType(a.fieldDefOf(tag, f.Name)); to != "" {
-			break
-		}
+	if !untouched {
+		kind, _, ok := completionAt(a.text, a.caret)
+		t.linking = ok && (kind == tokLink || kind == tokBlockRef || kind == tokAt)
 	}
-	colon := runeLen(a.text[:strings.IndexByte(a.text, ':')])
-	value := strings.TrimSpace(f.Value)
-	query = refQuery(value)
+	r := []rune(a.text)
+	start, end, ok := refSlot(r[from:], a.anchor-from, a.caret-from)
+	if !ok {
+		return t
+	}
+	start, end = start+from, end+from
+	slot := string(r[start:end])
+	t.start, t.tail = start, len(r)-end
+	if !untouched { // as opened: everything of the type
+		t.query = refQuery(slot)
+	}
+	done := wholeLink(slot) && a.caret == end
+	if a.editing == nil {
+		t.list = untouched || !done
+		return t
+	}
 	// Only once something is typed: the arrows of a line passed through
 	// stay the outline's.
-	ok = a.anchor == a.caret && a.caret > colon && query != "" && !(wholeLink(value) && a.caret == runeLen(a.text))
-	return to, query, ok
+	t.list = a.anchor == a.caret && a.caret >= from && (t.query != "" || t.linking) && !done
+	return t
+}
+
+// refSlot is what a pick replaces in a reference field's value, with the
+// selection from anchor to caret: the whole value when it holds one thing;
+// among several, the link the caret is in, or the text between two commas
+// that has no link. ok is false anywhere else: no one link is being edited.
+func refSlot(v []rune, anchor, caret int) (start, end int, ok bool) {
+	var links [][2]int
+	commas := []int{-1} // those outside links, and the value's start
+	for i := 0; i < len(v); i++ {
+		if v[i] == ',' {
+			commas = append(commas, i)
+		}
+		if i+1 >= len(v) {
+			break
+		}
+		closer := map[string]string{"[[": "]]", "((": "))"}[string(v[i:i+2])]
+		if closer == "" {
+			continue
+		}
+		if inside, _, closed := strings.Cut(string(v[i+2:]), closer); closed {
+			links = append(links, [2]int{i, i + 2 + runeLen(inside) + 2})
+			i = links[len(links)-1][1] - 1
+		}
+	}
+	trim := func(s, e int) (int, int) {
+		for s < e && unicode.IsSpace(v[s]) {
+			s++
+		}
+		for e > s && unicode.IsSpace(v[e-1]) {
+			e--
+		}
+		return s, e
+	}
+	s, e := trim(0, len(v))
+	if len(links) == 0 || len(links) == 1 && links[0] == [2]int{s, e} {
+		return s, e, true // a name may hold commas
+	}
+	lo, hi := min(anchor, caret), max(anchor, caret)
+	for _, l := range links {
+		if lo > l[0] && hi < l[1] {
+			return l[0], l[1], true
+		}
+	}
+	commas = append(commas, len(v))
+	for i := 1; i < len(commas); i++ {
+		s, e := commas[i-1]+1, commas[i]
+		if lo < s || hi > e {
+			continue
+		}
+		for _, l := range links {
+			if l[0] >= s && l[0] < e {
+				return 0, 0, false
+			}
+		}
+		if ts, te := trim(s, e); ts < te {
+			return ts, te, true
+		}
+		return hi, hi, true // nothing there yet
+	}
+	return 0, 0, false
 }
 
 // wholeLink is whether value ends a [[link]] or ((reference)) it began.
@@ -82,30 +168,49 @@ func refQuery(value string) string {
 	return strings.TrimSpace(strings.TrimSuffix(strings.TrimSuffix(value, "]]"), "))"))
 }
 
-// updateRefList opens or updates the list of things of type to that hold
-// query, with a new one when nothing has the name. Nothing is chosen
-// while nothing is typed: Enter then leaves the value as it is.
-func (a *app) updateRefList(to, query string) {
+// updateRefList opens or updates the list of things of t's type that hold
+// what is typed, with a new one when nothing has the name. It reports false,
+// opening nothing, when [[, (( or @ is open and nothing of the type matches:
+// the usual list is wanted then.
+//
+// A new one is never chosen for the person. Nor is any when nothing is
+// typed, or when plain text is being edited in the field's editor: Enter
+// then saves what is written.
+func (a *app) updateRefList(t refTyped) bool {
 	var all []acItem
-	if ac := a.ac; ac != nil && ac.kind == tokRefField && ac.to == to {
-		if ac.query == query {
-			return
+	if ac := a.ac; ac != nil && ac.kind == tokRefField && ac.to == t.to {
+		if ac.query == t.query && ac.linking == t.linking {
+			ac.start, ac.tail = t.start, t.tail
+			return true
 		}
 		all = ac.blocks
 	}
 	if all == nil {
-		all = a.refChoices(to)
+		all = a.refChoices(t.to)
 	}
-	items := rankChoices(query, all, acPages+2)
-	exact := len(items) > 0 && strings.EqualFold(items[0].name, query)
-	if query != "" && !exact && a.pickerType(to) && a.newPageName(query) {
-		items = append(items, acItem{name: query, tag: to, create: true})
+	items := rankChoices(t.query, all, acPages+2)
+	if len(items) == 0 && t.linking {
+		return false
+	}
+	exact := len(items) > 0 && strings.EqualFold(items[0].name, t.query)
+	if t.query != "" && !exact && a.pickerType(t.to) && a.newPageName(t.query) {
+		items = append(items, acItem{name: t.query, tag: t.to, create: true})
 	}
 	chosen := 0
-	if query == "" || a.editing != nil && len(items) > 0 && items[0].create {
-		chosen = -1 // a line of the outline takes Enter for a new block
+	if len(items) > 0 && items[0].create || !t.linking && (t.query == "" || a.editsPlainText()) {
+		chosen = -1
 	}
-	a.ac = &completion{kind: tokRefField, to: to, query: query, items: items, blocks: all, chosen: chosen, reveal: true}
+	a.ac = &completion{kind: tokRefField, to: t.to, query: t.query, start: t.start, tail: t.tail, linking: t.linking, items: items, blocks: all, chosen: chosen, reveal: true}
+	return true
+}
+
+// editsPlainText is whether the field's editor opened on text with no link.
+func (a *app) editsPlainText() bool {
+	if a.editing != nil || a.supertagEdit == nil {
+		return false
+	}
+	before := a.supertagEdit.before
+	return strings.TrimSpace(before) != "" && !strings.Contains(before, "[[") && !strings.Contains(before, "((")
 }
 
 // refChoices are the pages and blocks of a type, each by its name, but
@@ -132,10 +237,12 @@ func (a *app) refChoices(to string) []acItem {
 	return out
 }
 
-// chooseRef puts the chosen thing in the field, made first when it is a
-// new one: a page as [[its name]], a block as ((its id)). In the field's
-// editor that ends the edit; on an outline line, editing goes on.
+// chooseRef puts the chosen thing in place of what was typed, made first
+// when it is a new one: a page as [[its name]], a block as ((its id)). In
+// the field's editor that ends the edit; on an outline line, editing goes
+// on.
 func (a *app) chooseRef(text string, it acItem) string {
+	ac := a.ac
 	a.ac = nil
 	var link string
 	switch {
@@ -154,20 +261,26 @@ func (a *app) chooseRef(text string, it acItem) string {
 		}
 		link = "((" + id + "))"
 	}
+	// Only what was being typed changes: other links stay.
+	r := []rune(text)
+	start := min(ac.start, len(r))
+	end := max(start, len(r)-ac.tail)
+	if start > 0 && (r[start-1] == ':' || r[start-1] == ',') {
+		link = " " + link
+	}
+	out, at := string(r[:start])+link+string(r[end:]), start+runeLen(link)
 	if e := a.supertagEdit; a.editing == nil {
 		if e == nil {
 			return text
 		}
-		a.putText(link, runeLen(link))
+		a.putText(out, at)
 		e.done = 1
-		return link
+		return out
 	}
-	label, _, _ := strings.Cut(a.editing.Content, ":")
-	s := label + ": " + link
 	a.typing = false // the pick is its own step
-	a.putText(s, runeLen(s))
+	a.putText(out, at)
 	a.typing = false
-	return s
+	return out
 }
 
 // refName is what a reference value is known by, as shown: the linked

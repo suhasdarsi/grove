@@ -18,12 +18,15 @@ import (
 type completion struct {
 	kind   tokKind // tokLink, tokTag or tokBlockRef
 	start  int     // where the typed name starts, in runes
+	tail   int     // a reference field: the runes after what a pick replaces
 	query  string
 	items  []acItem
 	chosen int
 	reveal bool
 	blocks []acItem // @ and a reference field: what is offered, collected once for the list
 	to     string   // a reference field: the type it takes
+	// a reference field: [[, (( or @ was open at the caret
+	linking bool
 }
 
 // tokAt is a completion of @: pages and tagged blocks.
@@ -122,14 +125,22 @@ func (a *app) updateCompletion() {
 		a.ac = nil
 		return
 	}
-	// A reference field's value has one list, its type's, whatever is typed.
-	if to, query, ok := a.refTyping(); to != "" && (field || a.fieldAt != a.editing) {
-		if !ok || a.text == a.acShut {
+	// A reference field's value lists its type's things. With [[, (( or @
+	// open and none matching, and for / and # on its line, the usual lists
+	// open as anywhere.
+	if t := a.refTyping(); t.to != "" && (field || a.fieldAt != a.editing) {
+		kind, _, ok := completionAt(a.text, a.caret)
+		switch {
+		case !field && ok && (kind == tokSlash || kind == tokTag):
+		case a.text == a.acShut:
+			a.ac = nil
+			return
+		case t.list && a.updateRefList(t):
+			return
+		case !t.linking:
 			a.ac = nil
 			return
 		}
-		a.updateRefList(to, query)
-		return
 	}
 	if a.anchor != a.caret || a.text == a.acShut {
 		a.ac = nil

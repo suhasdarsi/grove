@@ -142,11 +142,12 @@ Supertags are how Grove classifies: a tag that carries fields.
   type, and its line is written only when you fill it.
 - A field can take only things of one type: choose **From type** in its type
   menu, then the type (say `Author`, from `Person`). Its editor lists the
-  pages and blocks of that type as `@` does, and makes a new one from the
-  name you type. A page is written as `[[Page]]`, a block as `((id))`. The
-  list only suggests: other text and links already in a file stay as they
-  are. It holds one thing; renaming the type updates the definition, and
-  deleting it leaves a text field.
+  pages and blocks of that type as `@` does, and offers a new one from the
+  name you type, made only when you choose it. A page is written as
+  `[[Page]]`, a block as `((id))`. The list only suggests: other text and
+  links stay as they are. When nothing of the type matches, `[[`, `((` and
+  `@` open their usual lists. A pick sets one thing; renaming the type updates
+  the definition, and deleting it leaves a text field.
 - Type `>` on an empty child of a typed block to pick one of the type's
   fields, or to name a new one, which the definition gets too. A space
   after the `>`, or Escape, leaves a quote.

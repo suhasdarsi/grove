@@ -175,6 +175,7 @@ func TestAReferenceFieldMakesANewOne(t *testing.T) {
 			h.editPress(place.show, place.click)
 			h.typeEach("Tor")
 			h.offers("+Tor")
+			h.key(0, ui.KeyDown) // a new one is made only when chosen
 			h.key(0, ui.KeyEnter)
 			h.commit()
 			if got := h.fileOf("pages/Notes.md"); !strings.Contains(got, "Press: [[Tor]]\n") {
@@ -426,4 +427,153 @@ func TestAQueryMatchesAReferenceByName(t *testing.T) {
 	h := makerGraph(t, notes)
 	h.shown("Status of Dune")
 	h.notShown("Status of Ubik")
+}
+
+// With [[, (( or @ open and nothing of the type matching, the usual list
+// is there: Enter and Tab link as on any line, and never split it.
+func TestAReferenceFieldsLineLinksAsAnyLine(t *testing.T) {
+	const id = "22222222-2222-2222-2222-222222222222"
+	const line = kettle + "- Plain block\n  id:: " + id + "\n- Dune #Book\n  - Press: \n  - Status: read\n"
+	cases := []struct{ typed, want string }{
+		{"[[Loose", "[[Loose]]"}, {"[[Newname", "[[Newname]]"}, {"[[Plain", "[[Plain]]"},
+		{"((Plain", "((" + id + "))"},
+		{"@Loose", "[[Loose]]"}, {"@Newname", "@Newname"}, {"@Plain", "@Plain"},
+		{"see [[Loose", "see [[Loose]]"},
+		// (( finds blocks: with none of the name, it is as on any line,
+		// where Enter is the line's.
+		{"((Loose", "((Loose))"}, {"((Newname", "((Newname))"},
+		// Of the type: the type's list, the first chosen.
+		{"[[", "[[Ace]]"}, {"[[Ac", "[[Ace]]"}, {"@Ac", "[[Ace]]"},
+	}
+	for _, key := range []ui.Key{ui.KeyEnter, ui.KeyTab} {
+		for _, tc := range cases {
+			h := makerGraph(t, line)
+			h.editAt("Press: ", 7)
+			h.typeEach(tc.typed)
+			h.key(0, key)
+			h.commit()
+			want := strings.Replace(line, "Press: ", "Press: "+tc.want, 1)
+			if key == ui.KeyEnter && (tc.typed == "((Loose" || tc.typed == "((Newname") {
+				want = strings.Replace(line, "Press: ", "Press: "+tc.typed+"\n  - ))", 1)
+			}
+			got := h.fileOf("pages/Notes.md")
+			if tc.typed == tc.want { // @ lists nothing for it: Enter is the line's, after the text
+				got = strings.Replace(got, tc.want+"\n  - \n", tc.want+"\n", 1)
+			}
+			if got != want {
+				t.Fatalf("%v after %q: %q, want %q", key, tc.typed, got, want)
+			}
+		}
+	}
+	// In the field's editor too: (( finds any block, and makes no page.
+	h := makerGraph(t, line)
+	h.editPress(nil, "Empty")
+	h.typeEach("((Plain")
+	h.key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.key(0, ui.KeyEnter)
+	h.commit()
+	h.wantFileOf("pages/Notes.md", strings.Replace(line, "Press: ", "Press: (("+id+"))", 1))
+	if h.a.g.find("Plain") != nil {
+		t.Fatal("made a page")
+	}
+}
+
+// / and # on the line open their own lists.
+func TestAReferenceFieldsLineHasTheSlashAndTagLists(t *testing.T) {
+	for typed, kind := range map[string]tokKind{"/": tokSlash, "#": tokTag, "x /to": tokSlash, "x #Ma": tokTag} {
+		h := makerGraph(t, kettle+"- Dune #Book\n  - Press: \n  - Status: read\n")
+		h.editAt("Press: ", 7)
+		h.typeEach(typed)
+		if h.a.ac == nil || h.a.ac.kind != kind {
+			t.Fatalf("%q: %+v", typed, h.a.ac)
+		}
+	}
+}
+
+// A pick replaces the link being edited, and no other.
+func TestAPickReplacesOneLinkOfSeveral(t *testing.T) {
+	const two = "- Dune #Book\n  - Press: [[Ace]], [[Loose]]\n  - Status: read\n"
+	notes := kettle + two
+	line := "Press: [[Ace]], [[Loose]]"
+	for _, tc := range []struct {
+		caret, erased int // where on the line, and what is deleted there
+		typed, want   string
+	}{
+		{len("Press: [[Ace"), 3, "Blue", `((ID)), [[Loose]]`},          // in the first
+		{len("Press: [[Ace]], [[Loose"), 5, "Blue", `[[Ace]], ((ID))`}, // in the second
+		{len(line), 0, ", Ac", `[[Ace]], [[Loose]], [[Ace]]`},          // a third
+		{len(line), 0, ", [[", `[[Ace]], [[Loose]], [[Ace]]`},
+	} {
+		h := makerGraph(t, notes)
+		h.editAt(line, tc.caret)
+		for range tc.erased {
+			h.key(0, ui.KeyBackspace)
+		}
+		h.typeEach(tc.typed)
+		h.key(0, ui.KeyEnter)
+		h.commit()
+		got := h.fileOf("pages/Notes.md")
+		if id := regexp.MustCompile(blockLink).FindStringSubmatch(got); id != nil {
+			got = strings.Replace(strings.Replace(got, "  id:: "+id[1]+"\n", "", 1), id[1], "ID", 1)
+		}
+		if want := strings.Replace(notes, "[[Ace]], [[Loose]]", tc.want, 1); got != want {
+			t.Fatalf("%q at %d: %q, want %q", tc.typed, tc.caret, got, want)
+		}
+	}
+
+	// The editor, opened on both with everything selected, offers nothing
+	// to replace them with; with the caret in one, that one is replaced.
+	h := makerGraph(t, notes)
+	h.a.navigate(h.a.supertagPlace("Book"))
+	h.tt.Frame()
+	h.tt.Frame()
+	box, ok := h.tt.Find("Edit Press")
+	if !ok {
+		t.Fatalf("no cell: %q", h.tt.Texts())
+	}
+	h.tt.ClickAt(box.X+box.W-6, box.Y+box.H/2)
+	h.tt.Frame()
+	h.tt.Frame()
+	if h.a.supertagEdit == nil || h.a.ac != nil {
+		t.Fatalf("edit %+v list %q", h.a.supertagEdit, h.offered())
+	}
+	h.key(0, ui.KeyLeft) // the caret to the start, then into the first link
+	h.key(0, ui.KeyRight)
+	h.key(0, ui.KeyRight)
+	h.tt.Frame()
+	h.offers("Ace", "Blue Kettle")
+	h.clickPick("Blue Kettle")
+	h.commit()
+	if got := h.fileOf("pages/Notes.md"); !regexp.MustCompile(`Press: ` + blockLink + `, \[\[Loose\]\]`).MatchString(got) {
+		t.Fatalf("%q", got)
+	}
+}
+
+// Plain text edited in the field's editor is saved by Enter and Tab, even
+// where a thing of the type holds it: one is taken only when chosen.
+func TestEditingPlainTextKeepsIt(t *testing.T) {
+	notes := kettle + "- Dune #Book\n  - Press: Kettle Ltd\n  - Status: read\n"
+	for _, key := range []ui.Key{ui.KeyEnter, ui.KeyTab} {
+		for _, typed := range []string{"Kettl", "Tor", "((Red"} {
+			h := makerGraph(t, notes)
+			h.a.navigate(h.a.supertagPlace("Book"))
+			h.tt.Frame()
+			h.tt.Frame()
+			h.click("Edit Press")
+			h.tt.Frame()
+			h.tt.Frame()
+			h.typeEach(typed) // over the selected value
+			h.key(0, key)
+			h.commit()
+			want := typed
+			if typed == "((Red" {
+				want = "((Red))"
+			}
+			h.wantFileOf("pages/Notes.md", strings.Replace(notes, "Kettle Ltd", want, 1))
+			if h.a.g.find("Tor") != nil || h.a.g.find("Red") != nil {
+				t.Fatal("made a page")
+			}
+		}
+	}
 }

@@ -94,4 +94,10 @@ func TestReferenceFields(t *testing.T) {
 	if out := grove(t, "", "tagged", dir, "Book", "Press=Blue Kettle"); !strings.Contains(out, "Ubik") || strings.Contains(out, "Dune") {
 		t.Fatal(out)
 	}
+	// With the type's definition gone the field is text: set as given.
+	write("Maker", "- no definition now\n")
+	grove(t, "", "set", dir, "Dune", "Press", "Ace")
+	if got, want := read(), "#Book\nPress: Ace\n\n- body\n"; got != want {
+		t.Fatalf("set with no definition: %q, want %q", got, want)
+	}
 }

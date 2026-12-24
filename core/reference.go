@@ -104,8 +104,12 @@ func (f Field) MatchRef(actual, want, format string, block func(id string) *Bloc
 }
 
 // TypedPage is how the page called name is spelled, when it has the type
-// typ itself.
+// typ itself. A type with no definition is none: the field is text then.
 func (g *Graph) TypedPage(name, typ string) (string, bool) {
+	def := g.ByLower[strings.ToLower(typ)]
+	if def == nil || !def.HasFile || TemplateBlock(&Document{Blocks: def.Top}) == nil {
+		return "", false
+	}
 	p := g.ByLower[strings.ToLower(strings.TrimSpace(name))]
 	if p == nil || !p.HasFile || len(p.Top) == 0 || !p.Top[0].Pre || !hasTag(BlockTags(p.Top[0]), typ) {
 		return "", false
