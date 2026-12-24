@@ -277,20 +277,16 @@ func (a *app) addPageTag(p *pageState, typed string) {
 	if known := a.g.supertagName(name); strings.EqualFold(known, name) {
 		name = known
 	}
-	if a.pickerType(name) {
-		if current := a.pageType(core.ReadHeader(p.doc, nil).Tags); current != "" {
-			a.notice = "This note already has a type. Remove #" + current + " before assigning another."
-			return
-		}
-		if p.journal() || p.template {
-			a.notice = "Only regular notes can be assigned a type."
-			return
-		}
-
+	if a.pickerType(name) && (p.journal() || p.template) {
+		a.notice = "Only regular notes can be assigned a type."
+		return
 	}
 	a.cur = p
 	if a.change(func() error {
 		added, adopted, err := core.AddPageTagAdopting(p.doc, name, a.tagDefs)
+		if err == nil && added {
+			core.AddStarter(p.doc, nil, a.starter(name))
+		}
 		if err == nil && !added {
 			a.notice = "This page has that tag already."
 		}

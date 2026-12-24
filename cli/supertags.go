@@ -161,8 +161,11 @@ func cmdTag(args []string, add bool) error {
 		}
 		chk := g.CheckFields() // and so would any other tag's the page reads
 		if add {
-			var err error
-			_, adopted, err = core.AddPageTagAdopting(doc, tag, chk.Fields)
+			added, took, err := core.AddPageTagAdopting(doc, tag, chk.Fields)
+			adopted = took
+			if p := g.ByLower[strings.ToLower(tag)]; err == nil && added && p != nil && p.HasFile {
+				core.AddStarter(doc, nil, core.Starter(&core.Document{Blocks: p.Top}))
+			}
 			return cmp.Or(chk.Err, err)
 		}
 		had, err := core.RemovePageTag(doc, tag, chk.Fields)

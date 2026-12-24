@@ -341,11 +341,8 @@ func (a *app) foldEdited(fold bool) {
 		return
 	}
 	r := a.rows[i]
-	if r.noteLink {
-		return
-	}
-	if fold && (len(b.Children) > 0 || r.carryParent) && !b.Collapsed || !fold && b.Collapsed {
-		a.toggleLater(a.cur, b, a.now, r.carryParent)
+	if fold && (len(b.Children) > 0 || r.carryParent || r.virtualKids) && !b.Collapsed || !fold && b.Collapsed {
+		a.toggleLater(a.cur, b, a.now, r.carryParent || r.virtualKids)
 	}
 }
 

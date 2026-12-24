@@ -89,10 +89,7 @@ func TestFieldLinesNeedATagThatDefinesThem(t *testing.T) {
 	if is(untagged, untagged.Children[0]) {
 		t.Fatal("a colon line under an untagged block was read as a field")
 	}
-	h.notShown("Agenda: plan the week")
-	h.a.zoomTo(meeting)
-	h.tt.Frame()
-	h.shown("Agenda: plan the week")
+	h.shown("Agenda: plan the week", "Set Published") // ordinary rows, with the field the block has no line for
 	h.wantFileOf("pages/Post.md", "#[[Blog Post]]\nStatus: Done\nNote: bring snacks\n\n"+
 		"- Meeting #[[Blog Post]]\n  - Status: Draft\n  - Agenda: plan the week\n"+
 		"- Untagged\n  - Status: Draft\n")
@@ -140,5 +137,7 @@ func TestAssignTypeOnReferencedPage(t *testing.T) {
 	h.tt.Type("Blog Post")
 	h.key(0, ui.KeyEnter)
 	h.tt.Frame()
-	h.wantFileOf("pages/Grove.md", "#Project\nStatus: Draft\nPublished:\n\n- \n")
+	h.shown("#Project", "#Blog\u00a0Post") // a page can have several types
+	h.flushAll()
+	h.wantFileOf("pages/Grove.md", "#Project #[[Blog Post]]\nStatus: Draft\nPublished:\n\n- \n")
 }

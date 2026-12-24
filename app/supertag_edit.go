@@ -759,6 +759,7 @@ func (a *app) createTaggedBlock(tag *pageState) {
 				return err
 			}
 		}
+		core.AddStarter(p.doc, b, core.Starter(tag.doc))
 		return nil
 	}) {
 		return

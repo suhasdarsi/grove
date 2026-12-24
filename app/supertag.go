@@ -134,7 +134,14 @@ func (a *app) applySupertag(name string) {
 		return
 	}
 	a.editTags[key] = true
-	changed := false
+	changed, leaf := false, len(b.Children) == 0
+	starting := func() {
+		if !changed && !a.typing {
+			a.pushUndo()
+			a.typing = true
+		}
+		changed = true
+	}
 	for _, field := range a.tagDefs(name) {
 		if child, _ := findSupertagField(b, field.Name); child != nil || field.Legacy {
 			continue
@@ -145,19 +152,90 @@ func (a *app) applySupertag(name string) {
 				break
 			}
 		}
-		if !changed && !a.typing {
-			a.pushUndo()
-			a.typing = true
-		}
-		if err := core.AppendField(a.cur.doc, b, field); err != nil {
+		starting()
+		if err := core.InsertField(a.cur.doc, b, field, a.tagDefs); err != nil {
 			a.notice = err.Error()
 			break
 		}
-		changed = true
+	}
+	if starter := a.starter(name); starter != nil {
+		if !a.typing && !changed { // the step is pushed before anything is copied
+			a.pushUndo()
+			a.typing = true
+		}
+		if core.AddStarter(a.cur.doc, b, starter) {
+			changed = true
+		}
 	}
 	if changed {
+		if leaf && len(b.Children) > 0 {
+			a.grew = b
+		}
 		a.touch()
 	}
+}
+
+// starter is the starter content of a tag's definition.
+func (a *app) starter(tag string) []*core.Block {
+	if p := a.g.find(tag); p != nil {
+		return core.Starter(p.doc)
+	}
+	return nil
+}
+
+// emptyFields are the fields b's types define that b has no line for.
+func (a *app) emptyFields(b *core.Block) []core.Field {
+	// PageRefs includes tags: most blocks name nothing with fields, and
+	// their text is not read again.
+	for _, ref := range b.PageRefs {
+		if len(a.tagDefs(ref)) > 0 {
+			return core.MissingFields(b, a.tagDefs)
+		}
+	}
+	return nil
+}
+
+// emptyNames is emptyFields' names, to see a change in them.
+func (a *app) emptyNames(b *core.Block) string {
+	if b == nil {
+		return ""
+	}
+	var names strings.Builder
+	for _, f := range a.emptyFields(b) {
+		names.WriteString(f.Name + ",")
+	}
+	return names.String()
+}
+
+// emptyFieldRow is a field of a tagged block's type that the block has no
+// line for. Filling it writes the line; until then nothing is written.
+func (a *app) emptyFieldRow(c *ui.Context, it item) {
+	r := it.projection
+	cell := supertagCell{p: r.p, b: r.b, field: it.label, in: a.sheet}
+	def := a.cellDef(cell)
+	label := "Set " + it.label
+	if r.b == a.zoom { // as the zoomed block's written fields are
+		a.headingFieldRow(c).PaddingX(a.gut).Children(func() {
+			a.headingFieldLabel(c, it.label, def.TypeOf(), tsBody)
+			a.propertyValue(c, cell, def, "", label)
+		})
+		return
+	}
+	fs, lh := tsBody.size, tsBody.line
+	line := ui.Row(c).AlignItems(ui.Start).Padding(0, a.gut, rowGap, a.gut-arrowW+float32(24*r.depth))
+	line.Draw(func(p *ui.Painter, rc ui.Rect) { a.drawGuides(p, rc, r, lh/2) })
+	line.Children(func() {
+		ui.Box(c.Key("arrow")).Size(arrowW, lh).Shrink(0)
+		ui.Box(c.Key("bullet")).Size(bulletW, lh).Shrink(0).Draw(func(p *ui.Painter, rc ui.Rect) {
+			drawIcon(p, rc, fieldIcon(def), 12, a.th.bullet)
+		})
+		ui.Box(c).Width(bulletGap).Shrink(0)
+		ui.Row(c.Key("field")).Grow(1).MinWidth(0).MinHeight(lh).AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Text(c.Key("label"), it.label).Font(uiFace).FontSize(fs).FontWeight(500).
+				Width(min(156, max(76, a.textWidth(r.depth)*0.30))).Shrink(0).LineHeight(lh / fs).SingleLine().TextColor(a.th.text2)
+			a.propertyValue(c, cell, def, "", label)
+		})
+	})
 }
 
 func (a *app) finishOutlineSupertags() {

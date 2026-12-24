@@ -12,9 +12,8 @@ import (
 	"grove/core"
 )
 
-// A tag with a definition is a type: a page takes at most one, from
-// "+ Add type" under its title. Action Item, the old task tag, is not a
-// type of note.
+// A tag with a definition is a type. A page or block can have several.
+// Action Item, the old task tag, is not a type of note.
 func (a *app) pickerType(name string) bool {
 	return !strings.EqualFold(name, actionSupertag) && templateBlock(a.g.find(name)) != nil
 }
@@ -75,8 +74,8 @@ func (a *app) pageType(tags []string) string {
 	return ""
 }
 
-// createTypedPage writes a new page carrying the type. The page view
-// shows its fields on demand, even before their lines are written.
+// createTypedPage writes a new page carrying the type, its fields with
+// their defaults and its starter content.
 func (a *app) createTypedPage(name string, definition *pageState) error {
 	if templateBlock(definition) == nil {
 		return fmt.Errorf("%s has no template", definition.name)
@@ -89,9 +88,10 @@ func (a *app) createTypedPage(name string, definition *pageState) error {
 		return err
 	}
 	doc := core.ParseBytes(nil)
-	if _, err := core.AddPageTag(doc, definition.name, func(string) []core.Field { return nil }); err != nil {
+	if _, err := core.AddPageTag(doc, definition.name, a.tagDefs); err != nil {
 		return err
 	}
+	core.AddStarter(doc, nil, core.Starter(definition.doc))
 	if err := a.writeNewPage(name, rel, doc); err != nil {
 		return err
 	}

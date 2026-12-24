@@ -44,7 +44,7 @@ type row struct {
 	unlinked    bool
 	ref         bool   // under the page's references: drawn small
 	title       bool   // the zoomed-in block, drawn as the title
-	noteLink    bool   // a structured note whose body opens on its own
+	virtualKids bool   // it has empty field rows under it (its types' fields with no line)
 	taggedTitle bool   // a zoomed supertag uses page title typography
 	zoomField   string // a simple field child shown as a header field when zoomed
 	afterFields bool   // the first note row following a run of zoom fields
@@ -237,6 +237,7 @@ type app struct {
 	blockFocused   bool            // editing's text field has the keyboard this frame (not the palette, Find, a title…)
 	outlineFocused bool            // the outline (which takes the keys for chosen blocks) has the keyboard this frame
 	editTags       map[string]bool // tags already present or applied during this editing session
+	grew           *core.Block     // a leaf given its fields while being edited: Enter still goes to a new next block
 	selectPrefix   int
 	text           string // the input's bound value
 	lines          ui.TextLines
@@ -826,8 +827,7 @@ func (a *app) flatten() {
 		}
 		own, desc := guides(prefix, depth, last)
 		r.depth, r.guides = depth, own
-		r.noteLink = a.isSupertagNote(r.b)
-		r.open = len(children) != 0 && !r.b.Collapsed && !r.noteLink
+		r.open = len(children) != 0 && !r.b.Collapsed
 		a.items = append(a.items, item{kind: itemProjection, projection: r})
 		if r.open {
 			for i, b := range children {
@@ -858,7 +858,7 @@ func (a *app) flatten() {
 			add = func(bs []*core.Block) {
 				for _, b := range bs {
 					under = append(under, b)
-					if !b.Collapsed && !a.isSupertagNote(b) {
+					if !b.Collapsed {
 						add(b.Children)
 					}
 				}
@@ -885,28 +885,56 @@ func (a *app) flatten() {
 			a.items = append(a.items, a.queryResultItem(block, entry, depth))
 		}
 	}
+	defining := 0 // inside a tag's definition: nothing there is a use of a tag
 	walk = func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8) {
 		hasCarry := parent != nil && parent == parentBlock
+		var empty []core.Field // the parent's fields with no line: rows that write nothing until filled
+		slot := -1
+		if parent != nil && defining == 0 {
+			if empty = a.emptyFields(parent); empty != nil {
+				slot = min(core.FieldSlot(parent, a.tagDefs), len(bs))
+			}
+		}
+		virtual := func(last bool) {
+			for k, f := range empty {
+				own, _ := guides(prefix, depth, last && k == len(empty)-1)
+				a.items = append(a.items, item{kind: itemEmptyField, p: pg, label: f.Name,
+					projection: row{b: parent, p: pg, depth: depth, guides: own, ref: inRefs}})
+			}
+		}
 		for i, b := range bs {
+			if i == slot {
+				virtual(false)
+			}
 			if _, dup := a.rowOf[b]; b.Pre || dup {
 				continue
 			}
-			own, desc := guides(prefix, depth, i == len(bs)-1 && !hasCarry)
+			own, desc := guides(prefix, depth, i == len(bs)-1 && !hasCarry && slot != len(bs))
 			carryParent := b == parentBlock
 			query, branch := parseSupertagQuery(b.Content)
-			noteLink := !carryParent && a.isSupertagNote(b)
-			open := (len(b.Children) > 0 || carryParent || branch) && !b.Collapsed && !noteLink
+			virtualKids := defining == 0 && a.emptyFields(b) != nil
+			open := (len(b.Children) > 0 || carryParent || branch || virtualKids) && !b.Collapsed
 			a.rowOf[b] = len(a.rows)
 			a.items = append(a.items, item{kind: itemRow, p: pg, row: len(a.rows)})
-			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs, unlinked: unlinked, zoomField: zoomFields[b], noteLink: noteLink,
+			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs, unlinked: unlinked, zoomField: zoomFields[b], virtualKids: virtualKids,
 				afterFields: i > 0 && zoomFields[bs[i-1]] != "" && zoomFields[b] == "",
 				carryParent: carryParent, queryBranch: branch})
 			if open {
+				template := core.IsTemplate(b)
+				if template {
+					defining++
+				}
 				walk(b.Children, b, depth+1, desc)
+				if template {
+					defining--
+				}
 				if branch {
 					appendQuery(b, query, a.querySupertags(query), depth+1)
 				}
 			}
+		}
+		if slot == len(bs) {
+			virtual(true)
 		}
 		if hasCarry {
 			for i, r := range carried {
@@ -1002,6 +1030,7 @@ const (
 	itemRefPage  // a page in the references; row is 0 linked, 1 unlinked
 	itemUnlinked // "Unlinked references", opening them; row is the count
 	itemCarryHead
+	itemEmptyField // a field of projection.b's type with no line: label is its name
 )
 
 func pick[T any](c bool, a, b T) T {
@@ -1248,6 +1277,7 @@ func (a *app) edit(b *core.Block, caret int) {
 	}
 	if a.editing != b {
 		a.finishOutlineSupertags()
+		a.grew = nil
 		a.editTags = make(map[string]bool)
 		supertagNames(b.Content, func(name string) { a.editTags[strings.ToLower(name)] = true })
 		a.typing = false
@@ -1297,15 +1327,18 @@ func (a *app) syncText(text string) {
 		a.pushUndo()
 		a.typing = true
 	}
-	wasNote := a.isSupertagNote(b)
+	parent := a.parentOf(b)
+	was := a.emptyNames(b) + "/" + a.emptyNames(parent)
 	if err := core.ApplyOps(a.cur.doc, []core.Op{{Op: "set_content", At: a.path(b), Content: text}}); err != nil {
 		a.notice = "That edit failed: " + err.Error()
 		return
 	}
-	if wasNote != a.isSupertagNote(b) {
+	a.markDirty(a.cur)
+	// The empty field rows follow the text typed: a tag typed or taken
+	// out, a field line renamed, a type's definition edited.
+	if a.cur.template || was != a.emptyNames(b)+"/"+a.emptyNames(parent) {
 		a.version++
 	}
-	a.markDirty(a.cur)
 }
 
 // selection returns the chosen rows, lo to hi, when blocks are chosen.
@@ -1520,9 +1553,7 @@ func (a *app) onKey(k ui.TextKey) bool {
 
 func (a *app) mergePrevious(b, target *core.Block) bool {
 	return a.change(func() error {
-		return a.withNoteFolded(target, func() error {
-			return core.ApplyOps(a.cur.doc, []core.Op{{Op: "merge_prev", At: a.path(b)}})
-		})
+		return core.ApplyOps(a.cur.doc, []core.Op{{Op: "merge_prev", At: a.path(b)}})
 	})
 }
 
@@ -1549,19 +1580,25 @@ func (a *app) enter(r row, caret int) bool {
 	default:
 		p := a.path(b)
 		zoomed := b == a.zoom && len(b.Children) == 0
-		inlineNote := b != a.zoom && a.isSupertagNote(b)
+		// Fields that tagging this block just gave it: Enter goes on to the
+		// next block, not in among them.
+		grown := b != a.zoom && a.grew == b && caret == runeLen(b.Content)
 		if !a.change(func() error {
 			ops := []core.Op{{Op: "split", At: p, Offset: caret}}
 			if zoomed { // the zoomed block's new block is its child
 				q := append(append([]int(nil), p[:len(p)-1]...), p[len(p)-1]+1)
 				ops = append(ops, core.Op{Op: "indent", At: q})
 			}
-			return a.withNoteFolded(b, func() error { return core.ApplyOps(a.cur.doc, ops) })
+			if grown && !b.Collapsed {
+				b.Collapsed = true // for the split alone: nothing is written folded
+				defer func() { b.Collapsed = false }()
+			}
+			return core.ApplyOps(a.cur.doc, ops)
 		}) {
 			return true
 		}
 		var next *core.Block
-		if len(b.Children) > 0 && (b == a.zoom || !b.Collapsed && !inlineNote) {
+		if len(b.Children) > 0 && (b == a.zoom || !b.Collapsed && !grown) {
 			next = b.Children[0]
 		} else {
 			next = a.cur.doc.At(append(append([]int(nil), p[:len(p)-1]...), p[len(p)-1]+1))
@@ -1625,10 +1662,7 @@ func (a *app) move(b *core.Block, up bool) {
 			}
 		}
 	}
-	p := a.path(b)
-	if a.canMoveAcrossParent(p, up) {
-		a.do(core.Op{Op: pick(up, "move_up", "move_down"), At: p})
-	}
+	a.do(core.Op{Op: pick(up, "move_up", "move_down"), At: a.path(b)})
 }
 
 func (a *app) parentOf(b *core.Block) *core.Block {
@@ -2004,7 +2038,7 @@ func (a *app) pasteAfter(b *core.Block, text string, replace bool) bool {
 	}
 	q := append(append([]int(nil), p[:len(p)-1]...), last)
 	if lb := a.cur.doc.At(q); lb != nil {
-		for len(lb.Children) > 0 && !lb.Collapsed && !a.isSupertagNote(lb) {
+		for len(lb.Children) > 0 && !lb.Collapsed {
 			lb = lb.Children[len(lb.Children)-1]
 		}
 		a.edit(lb, runeLen(lb.Content))
@@ -2036,7 +2070,7 @@ func (a *app) pasteUnder(b *core.Block, text string) bool {
 	}
 	if n := len(b.Children); n > 0 {
 		lb := b.Children[n-1]
-		for len(lb.Children) > 0 && !lb.Collapsed && !a.isSupertagNote(lb) {
+		for len(lb.Children) > 0 && !lb.Collapsed {
 			lb = lb.Children[len(lb.Children)-1]
 		}
 		a.edit(lb, runeLen(lb.Content))
@@ -2103,29 +2137,7 @@ func (a *app) canIndent(p []int) bool {
 		return false
 	}
 	prev := a.siblings(p)[p[len(p)-1]-1]
-	return !prev.Pre && a.canMoveInto(prev)
-}
-
-func (a *app) canMoveAcrossParent(p []int, up bool) bool {
-	if len(p) < 2 {
-		return true
-	}
-	at := p[len(p)-1]
-	if at != pick(up, 0, len(a.siblings(p))-1) {
-		return true
-	}
-	parent := p[:len(p)-1]
-	neighbors := a.siblings(parent)
-	next := parent[len(parent)-1] + pick(up, -1, 1)
-	return next < 0 || next >= len(neighbors) || a.canMoveInto(neighbors[next])
-}
-
-func (a *app) canMoveInto(parent *core.Block) bool {
-	if parent != a.zoom && a.isSupertagNote(parent) {
-		a.notice = "Open the note to move blocks inside it."
-		return false
-	}
-	return true
+	return !prev.Pre
 }
 
 // outdentChosen outdents them, last first, so they land after their old
@@ -2162,9 +2174,6 @@ func (a *app) moveChosen(up bool) {
 	}
 	sib := a.siblings(a.path(tops[0]))
 	if parent == a.zoom && a.zoom != nil && (up && sib[0] == tops[0] || !up && sib[len(sib)-1] == tops[len(tops)-1]) {
-		return
-	}
-	if !a.canMoveAcrossParent(a.path(pick(up, tops[0], tops[len(tops)-1])), up) {
 		return
 	}
 	a.change(func() error {

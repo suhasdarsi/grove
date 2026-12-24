@@ -235,6 +235,8 @@ func (a *app) itemKey(it item) any {
 		return "unlinked"
 	case itemCarryHead:
 		return "carried head"
+	case itemEmptyField:
+		return "field " + strconv.Itoa(a.id(it.projection.b)) + " " + it.label
 	case itemRefPage:
 		return "refpage " + strconv.Itoa(it.row) + " " + it.p.rel + " " + it.group
 	}
@@ -274,6 +276,8 @@ func (a *app) itemView(c *ui.Context, i int, it item) {
 		a.refPage(c, it.p)
 	case itemCarryHead:
 		a.carryHead(c)
+	case itemEmptyField:
+		a.emptyFieldRow(c, it)
 	default:
 		a.rowView(c, a.rows[it.row], a.selected(it.row))
 	}
@@ -423,6 +427,26 @@ func (a *app) rowView(c *ui.Context, r row, chosen bool) {
 	a.outlineRowView(c, r, chosen, nil)
 }
 
+// drawGuides draws the indent lines beside row r, whose bullet's centre
+// is mid below the row's top.
+func (a *app) drawGuides(p *ui.Painter, rc ui.Rect, r row, mid float32) {
+	guide := a.th.guide
+	y := rc.Y + mid
+	for k, g := range r.guides {
+		x := rc.X + a.bulletAt(k)
+		switch g {
+		case guideFull:
+			p.Fill(ui.Rect{X: x - 0.5, Y: rc.Y, W: 1, H: rc.H}, guide, 0)
+		case guideEnd:
+			p.Fill(ui.Rect{X: x - 0.5, Y: rc.Y, W: 1, H: y - rc.Y - 5}, guide, 0)
+		}
+	}
+	if r.open {
+		x := rc.X + a.bulletAt(r.depth)
+		p.Fill(ui.Rect{X: x - 0.5, Y: y + 6, W: 1, H: rc.Y + rc.H - y - 6}, guide, 0)
+	}
+}
+
 // outlineRowView is rowView with trailing drawn after the block's text,
 // as a live query's result shows its page.
 func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func()) {
@@ -450,21 +474,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 		if chosen { // one continuous band across the content width
 			p.Fill(ui.Rect{X: rc.X + a.gut - 8, Y: rc.Y, W: rc.W - 2*a.gut + 16, H: rc.H}, th.selection, 0)
 		}
-		guide := th.guide
-		mid := rc.Y + top + lh/2
-		for k, g := range r.guides {
-			x := rc.X + a.bulletAt(k)
-			switch g {
-			case guideFull:
-				p.Fill(ui.Rect{X: x - 0.5, Y: rc.Y, W: 1, H: rc.H}, guide, 0)
-			case guideEnd:
-				p.Fill(ui.Rect{X: x - 0.5, Y: rc.Y, W: 1, H: mid - rc.Y - 5}, guide, 0)
-			}
-		}
-		if r.open {
-			x := rc.X + a.bulletAt(r.depth)
-			p.Fill(ui.Rect{X: x - 0.5, Y: mid + 6, W: 1, H: rc.Y + rc.H - mid - 6}, guide, 0)
-		}
+		a.drawGuides(p, rc, r, top+lh/2)
 	})
 	if !r.projected {
 		a.boxes[b] = line.Bounds()
@@ -472,7 +482,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 	line.Children(func() {
 		// The collapse arrow: shown on a collapsed block, and on an open
 		// block with children while its row is hovered; never on a leaf.
-		hasKids := (len(b.Children) > 0 || r.carryParent || r.queryBranch) && b != a.zoom && !r.queryResult && !r.noteLink
+		hasKids := (len(b.Children) > 0 || r.carryParent || r.queryBranch || r.virtualKids) && b != a.zoom && !r.queryResult
 		showArrow := hasKids && (b.Collapsed || hovered || a.journal)
 		arrow := ui.Box(c.Key("arrow")).Size(arrowW, lh).Shrink(0)
 		if hasKids {
@@ -485,7 +495,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 				drawIcon(p, rc, pick(collapsed, "chevron-right", "chevron-down"), 14, col)
 			})
 			if arrow.Clicked() {
-				a.toggleLater(r.p, b, a.now, r.carryParent || r.queryBranch)
+				a.toggleLater(r.p, b, a.now, r.carryParent || r.queryBranch || r.virtualKids)
 				c.Invalidate()
 			}
 		}
@@ -522,10 +532,8 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 				})
 			if r.queryResult {
 				dot.Label("Open original block").Role(ui.RoleButton).Focusable().Tooltip("Open original block")
-			} else if r.noteLink {
-				dot.Label("Open note").Role(ui.RoleButton).Focusable().Tooltip("Open note")
 			}
-			openFromKeyboard := (r.queryResult || r.noteLink) && (dot.Shortcut(0, ui.KeyEnter) || dot.Shortcut(0, ui.KeySpace))
+			openFromKeyboard := r.queryResult && (dot.Shortcut(0, ui.KeyEnter) || dot.Shortcut(0, ui.KeySpace))
 			if dot.Clicked() && dot.ClickModifiers()&ui.Shift != 0 {
 				a.pushPane(paneEntry{p: r.p, path: a.pathIn(r.p, b)})
 				c.Invalidate() // from the sidebar's own list it opens next frame
@@ -618,13 +626,6 @@ func (a *app) restText(c *ui.Context, r row, fs, lh float32) {
 		}
 	}
 	runs := restRuns(b.Content, a.th, a.g.resolve, a.g.supertagName)
-	if r.noteLink {
-		for i := range runs {
-			if runs[i].kind == tokTag && a.pickerType(runs[i].target) {
-				runs[i].span.Text = strings.TrimPrefix(runs[i].span.Text, "#")
-			}
-		}
-	}
 	blank := onlyBlankBlock(r)
 	if blank {
 		runs = []run{{span: ui.Span{Text: "Click to start writing", Color: a.th.text2}}}

@@ -29,7 +29,7 @@ func TestSupertagFieldsUseOrdinaryOutlineBlocks(t *testing.T) {
 	for _, child := range b.Children {
 		got = append(got, child.Content)
 	}
-	if want := "Due: 2026-12-03|Ask everyone for availability|Owner: Alex"; strings.Join(got, "|") != want {
+	if want := "Due: 2026-12-03|Owner: Alex|Ask everyone for availability"; strings.Join(got, "|") != want {
 		t.Fatalf("unexpected fields: %v", got)
 	}
 	if taskField(b, taskDue, "due") != "2026-12-03" || len(b.Properties) != 0 {
@@ -284,7 +284,7 @@ func TestSupertagDefinitionToggleKeepsResultsAndOtherPanes(t *testing.T) {
 		"pages/Project.md": "- Supertag fields\n  supertag-template:: true\n  - Owner: Alex\n",
 		"pages/Other.md":   "- Other note\n",
 	})
-	h.clickPart(0, "Alpha Project", "Project")
+	h.clickPart(0, "Alpha #Project", "Project")
 	h.tt.SetSize(1040, 650)
 	h.tt.Frame()
 	checkOpen := func(open bool) {
@@ -371,7 +371,7 @@ func TestSupertagTableScrollsColumnsTogetherWhenTheyOverflow(t *testing.T) {
 	h := links(t, "- Alpha #Project\n  - Status: Ready\n", map[string]string{
 		"pages/Project.md": "- Supertag fields\n  supertag-template:: true\n  - Owner:\n  - Scope:\n  - Status:\n",
 	})
-	h.clickPart(0, "Alpha Project", "Project")
+	h.clickPart(0, "Alpha #Project", "Project")
 	h.tt.SetSize(1440, 760)
 	h.tt.Advance(time.Second)
 	if h.a.supertagScroll.MaxX != 0 {

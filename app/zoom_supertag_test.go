@@ -32,8 +32,7 @@ func TestZoomedOrganizationBlockShowsChipsAndEditsItsOwnFields(t *testing.T) {
 	h.tt.Frame()
 	page := h.a.shown
 	block := page.doc.Blocks[0]
-	h.shown("Auvik Organization") // the stored type reads as a label
-	h.notShown("Verify the asset inventory.", "Cybersecurity")
+	h.shown("Auvik #Organization", "Verify the asset inventory.", "Cybersecurity") // an ordinary block, open in place
 	h.tt.ClickAt(h.a.boxes[block].X+h.a.gut+bulletW/2, h.a.boxes[block].Y+tsBody.line/2)
 	h.tt.Advance(time.Second)
 	if h.a.shown != page || h.a.zoom != block {
@@ -115,55 +114,28 @@ func TestZoomedOrganizationBlockShowsChipsAndEditsItsOwnFields(t *testing.T) {
 	h.wantFile(strings.Replace(edited, "Auvik", "About Auvik", 1) + auvikBody)
 }
 
-func TestSupertagNoteBodyStaysInsideTheNote(t *testing.T) {
-	const other = "- Ordinary outline #topic\n  - Ordinary child\n"
-	journal := other + auvikBlock
-	h := organizationFixture(t, journal)
-	h.tt.Frame()
-	h.shown("Ordinary child", "Auvik Organization")
-	h.notShown("Cybersecurity")
-	h.click("Open note")
-	h.tt.Frame()
-	h.click("Start writing")
-	h.tt.Type("Inside Auvik")
-	h.tt.Frame()
-	h.a.zoomOut()
-	h.tt.Frame()
-	if h.a.editing != nil {
-		t.Fatal("leaving the note kept an editor in the hidden body")
-	}
-	h.wantFile(journal + "  - Inside Auvik\n")
-	h.shown("Ordinary child", "Auvik Organization")
-	h.notShown("Inside Auvik")
-	h.click("Open note")
-	h.tt.Frame()
-	h.shown("Inside Auvik", "Cybersecurity")
-	h.wantFile(journal + "  - Inside Auvik\n")
-}
-
-func TestTypingBesideASupertagNoteDoesNotEditItsBody(t *testing.T) {
+// A tagged block is an ordinary block: its fields and notes show under it,
+// it folds and unfolds in place, and Enter works as anywhere.
+func TestATaggedBlockIsAnOrdinaryBlock(t *testing.T) {
 	const title = "#Organization Auvik"
 	journal := strings.Replace(auvikBlock, "Auvik #Organization", title, 1) + "  - Inside Auvik\n"
 	h := organizationFixture(t, journal)
 	h.tt.Frame()
+	h.shown("Category", "Cybersecurity", "Inside Auvik")
+	h.click("Collapse")
+	h.tt.Advance(time.Second)
+	h.notShown("Category", "Inside Auvik")
+	h.click("Expand")
+	h.tt.Advance(time.Second)
+	h.shown("Category", "Inside Auvik")
+	h.wantFile(journal) // folding and unfolding leaves the file as it was
+
 	h.editAt(title, runeLen(title))
-	h.key(0, ui.KeyEnter)
+	h.key(0, ui.KeyEnter) // its first child, as for any open block
 	h.tt.Type("Journal entry")
 	h.key(0, ui.KeyEscape)
-	h.wantFile(journal + "- Journal entry\n")
-	h.shown("Journal entry")
-	h.notShown("Inside Auvik")
-	h.editAt("Journal entry", 0)
-	h.key(0, ui.KeyTab)
 	h.tt.Frame()
-	if h.input() != "Journal entry" {
-		t.Fatal("Tab moved the editor into the hidden note body")
-	}
-	h.wantFile(journal + "- Journal entry\n")
-	h.key(0, ui.KeyBackspace)
-	h.key(0, ui.KeyEscape)
-	h.wantFile(strings.Replace(journal, title, title+"Journal entry", 1))
-	h.notShown("Inside Auvik")
+	h.wantFile(strings.Replace(journal, title+"\n", title+"\n  - Journal entry\n", 1))
 }
 
 func TestZoomedOrganizationStartsWritingBelowItsFields(t *testing.T) {
