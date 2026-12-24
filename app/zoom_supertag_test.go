@@ -119,23 +119,25 @@ func TestZoomedOrganizationBlockShowsChipsAndEditsItsOwnFields(t *testing.T) {
 func TestATaggedBlockIsAnOrdinaryBlock(t *testing.T) {
 	const title = "#Organization Auvik"
 	journal := strings.Replace(auvikBlock, "Auvik #Organization", title, 1) + "  - Inside Auvik\n"
-	h := organizationFixture(t, journal)
-	h.tt.Frame()
-	h.shown("Category", "Cybersecurity", "Inside Auvik")
-	h.click("Collapse")
-	h.tt.Advance(time.Second)
-	h.notShown("Category", "Inside Auvik")
-	h.click("Expand")
-	h.tt.Advance(time.Second)
-	h.shown("Category", "Inside Auvik")
-	h.wantFile(journal) // folding and unfolding leaves the file as it was
+	phones(t, func(t *testing.T, size func(*harness)) {
+		h := organizationFixture(t, journal)
+		size(h)
+		h.shown("Category", "Cybersecurity", "Inside Auvik")
+		h.click("Collapse")
+		h.tt.Advance(time.Second)
+		h.notShown("Category", "Inside Auvik")
+		h.click("Expand")
+		h.tt.Advance(time.Second)
+		h.shown("Category", "Inside Auvik")
+		h.wantFile(journal) // folding and unfolding leaves the file as it was
 
-	h.editAt(title, runeLen(title))
-	h.key(0, ui.KeyEnter) // its first child, as for any open block
-	h.tt.Type("Journal entry")
-	h.key(0, ui.KeyEscape)
-	h.tt.Frame()
-	h.wantFile(strings.Replace(journal, title+"\n", title+"\n  - Journal entry\n", 1))
+		h.editAt(title, runeLen(title))
+		h.key(0, ui.KeyEnter) // its first child, as for any open block
+		h.tt.Type("Journal entry")
+		h.key(0, ui.KeyEscape)
+		h.tt.Frame()
+		h.wantFile(strings.Replace(journal, title+"\n", title+"\n  - Journal entry\n", 1))
+	})
 }
 
 func TestZoomedOrganizationStartsWritingBelowItsFields(t *testing.T) {
