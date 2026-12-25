@@ -88,12 +88,16 @@ pub struct Held {
     /// The sheet the keys were in.
     active: u64 = 0
     menu: Option<Menu> = .None
+    /// The empty fields and columns asked for, and the fields that have shown.
+    fields_open: Vec<str> = []
+    fields_shown: Vec<str> = []
+    columns_open: Vec<str> = []
     /// The block the open list had chosen.
     listed: Option<(str, BlockMark)> = .None
 }
 
 fn App.hold(a: App) -> Held {
-    let h = Held { active: a.active, menu: a.menu.clone() }
+    let h = Held { active: a.active, menu: a.menu.clone(), fields_open: a.fields_open.clone(), fields_shown: a.fields_shown.clone(), columns_open: a.columns_open.clone() }
     if a.edit is .Some(e) { h.edit = .Some((a.name(e.page), block_mark(a.doc(e.page), e.block), e.input.clone())) }
     if a.chosen is .Some(c) { h.chosen = .Some((a.name(c.page), block_mark(a.doc(c.page), c.anchor), block_mark(a.doc(c.page), c.head))) }
     if a.typing is .Some(t) {
@@ -116,6 +120,10 @@ fn App.hold(a: App) -> Held {
 
 /// The block being written, chosen, and typed over, found again; what cannot be is let go.
 fn App.find_held(mut a: App, h: Held) {
+    // A page read again is the same place.
+    a.fields_open = h.fields_open.clone()
+    a.fields_shown = h.fields_shown.clone()
+    a.columns_open = h.columns_open.clone()
     a.chosen = .None
     if h.chosen is .Some(c) {
         let (name, anchor, head) = c

@@ -94,7 +94,7 @@ fn App.paint_note(mut a: App) {
         let r = a.rows[i].clone()
         if chosen is .Some(range) {
             let (lo, hi) = range
-            if i >= lo && i <= hi && (r.kind == .Block || r.kind == .Prop) { a.frame.rect(cx + a.gutter() - 8.0, top, cw - 2.0 * a.gutter() + 16.0, r.h, a.look.pal.selection) }
+            if i >= lo && i <= hi && (r.kind == .Block || r.kind == .Prop) { a.frame.rect(cx + a.lead() - 8.0, top, cw - 2.0 * a.gutter() + a.hang() + 16.0, r.h, a.look.pal.selection) }
         }
         if r.kind == .Block {
             a.paint_block(r, i, cx, cw, top, a.is_edited(r) && !caret_drawn)
@@ -112,17 +112,16 @@ fn App.paint_block(mut a: App, r: Row, i: u64, cx: f32, cw: f32, top: f32, edite
     let y = top + r.ty
     let title = r.label == "title"
     let dim = a.set.block_focus && a.edit is .Some(_) && !edited
-    let gut = a.gutter() - GUTTER
     // At rest a block that opens with code starts on the line that fences it, which is not shown.
     let skip: f32 = if !edited && l.runs.len() > 0 && l.runs[0].kind == .FenceMark { l.line_h } else { 0.0 }
     let middle = y + skip + l.line_h / 2.0
     let block = a.block(r.page, r.block).to_owned()
     let over = a.over(cx, top, cw, r.h)
     // The part of the row that is not anything else takes the click to its text.
-    a.frame.hit(cx + (if title { 0.0 } else { text_left(r.depth) + gut - 2.0 }), top, cw, r.h, Act.Row { row: i }, "", true)
+    a.frame.hit(cx + (if title { 0.0 } else { a.text_left(r.depth) - 2.0 }), top, cw, r.h, Act.Row { row: i }, "", true)
     if !title {
         a.paint_guides(r, cx, top, middle)
-        let bx = cx + gut + GUTTER + INDENT * r.depth.to_f32()
+        let bx = cx + a.lead() + INDENT * r.depth.to_f32()
         let mid = bx + BULLET / 2.0
         if r.open { a.frame.rect(mid - 0.5, middle + 6.0, 1.0, top + r.h - middle - 6.0, p.guide) }
         let ink = faded(if edited { p.accent } else if over { p.text2 } else { p.bullet }, dim)
@@ -133,7 +132,7 @@ fn App.paint_block(mut a: App, r: Row, i: u64, cx: f32, cw: f32, top: f32, edite
             a.frame.rect(mid - DOT / 2.0, middle - DOT / 2.0, DOT, DOT, ink, DOT / 2.0)
         }
         a.frame.hit(bx - 2.0, y, BULLET + 4.0, l.line_h, Act.Zoom { page: r.page, block: r.block }, "Zoom in")
-        if r.kids && !r.carried && !r.query && (over || !r.open || a.screen == .Journal) {
+        if r.kids && !r.carried && !r.query && (over || !r.open) {
             a.frame.icon(bx - INDENT + 3.0, middle - 7.0, 14.0, if r.open { "chevron-down" } else { "chevron-right" }, if a.over(bx - INDENT, y, INDENT - 2.0, l.line_h) { p.text2 } else { p.text3 })
             a.frame.hit(bx - INDENT, y, INDENT - 2.0, l.line_h, Act.Fold { page: r.page, block: r.block }, if r.open { "Collapse" } else { "Expand" })
         }
@@ -141,7 +140,7 @@ fn App.paint_block(mut a: App, r: Row, i: u64, cx: f32, cw: f32, top: f32, edite
     if !edited && block.marker.len() > 0 { a.paint_check(r, block.marker, x - CHECK, middle, dim) }
     if !edited && prefix_of(block.content).quote { a.frame.rect(x - 12.0, y + 2.0, 2.0, l.height() - 4.0, p.divider) }
     if r.field.len() > 0 && !edited {
-        let room = field_label_w(cw - (text_left(r.depth) + gut) - a.gutter()) + 10.0
+        let room = field_label_w(cw - (a.text_left(r.depth)) - a.gutter()) + 10.0
         let label = TypeStyle { size: a.look.ts.body.size, line: l.line_h, weight: 500, family: .Ui }
         let _ = a.say_at(x - room, y, room - 10.0, r.field, label, p.text2)
         if a.typing is .Some(t) { if t.what == (What.BlockField { page: r.page, block: r.parent, name: r.field.clone() }) { a.paint_input(x, y, cw - r.tx - a.gutter(), l.line_h); return } }
@@ -152,7 +151,7 @@ fn App.paint_block(mut a: App, r: Row, i: u64, cx: f32, cw: f32, top: f32, edite
         let marked = false
         for m in f.found { if m.block == r.block && m.page == r.page { marked = true } }
         let here = f.at < f.found.len() && f.found[f.at].block == r.block && f.found[f.at].page == r.page
-        if marked { let from = cx + text_left(r.depth) + gut; a.frame.rect(from, top, cx + cw - a.gutter() - from, r.h, if here { p.highlight } else { p.hover }) }
+        if marked { let from = cx + a.text_left(r.depth); a.frame.rect(from, top, cx + cw - a.gutter() - from, r.h, if here { p.highlight } else { p.hover }) }
     }
     if !edited { a.paint_code_panels(l, x, y, cw - r.tx - a.gutter(), dim) }
     if !edited && l.pics.len() > 0 { a.paint_diagrams(l, x, y, std.f32.max(60.0, cw - r.tx - a.gutter())) }
@@ -170,7 +169,7 @@ fn App.paint_block(mut a: App, r: Row, i: u64, cx: f32, cw: f32, top: f32, edite
 fn App.paint_guides(mut a: App, r: Row, cx: f32, top: f32, middle: f32) {
     for g in 0..r.guides.len() {
         if r.guides[g] == 0u8 { continue }
-        let x = cx + a.gutter() + INDENT * g.to_f32() + BULLET / 2.0
+        let x = cx + a.lead() + INDENT * g.to_f32() + BULLET / 2.0
         a.frame.rect(x - 0.5, top, 1.0, if r.guides[g] == 1u8 { r.h } else { middle - top - 5.0 }, a.look.pal.guide)
     }
 }
@@ -180,14 +179,14 @@ fn App.paint_carry_head(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
     let p = a.look.pal
     let line = a.look.ts.body.line
     let middle = top + line / 2.0
-    let bx = cx + a.gutter()
+    let bx = cx + a.lead()
     let mid = bx + BULLET / 2.0
     let over = a.over(cx, top, cw, r.h)
     if !r.open { a.frame.rect(mid - 4.5, middle - 4.5, 9.0, 9.0, p.divider, 4.5) }
     a.frame.rect(mid - DOT / 2.0, middle - DOT / 2.0, DOT, DOT, p.bullet, DOT / 2.0)
-    if !r.open || over || a.screen == .Journal { a.frame.icon(bx - INDENT + 3.0, middle - 7.0, 14.0, if r.open { "chevron-down" } else { "chevron-right" }, p.text3) }
+    if !r.open || over { a.frame.icon(bx - INDENT + 3.0, middle - 7.0, 14.0, if r.open { "chevron-down" } else { "chevron-right" }, p.text3) }
     a.frame.hit(bx - INDENT, top, INDENT - 2.0, line, Act.Toggle { what: "carried" }, if r.open { "Collapse carried tasks" } else { "Expand carried tasks" })
-    let _ = a.say_at(cx + text_left(0), top, cw, "Action Item", a.look.ts.body, p.text2)
+    let _ = a.say_at(cx + a.text_left(0), top, cw, "Action Item", a.look.ts.body, p.text2)
 }
 
 /// A field with no line yet: its name, and "Empty" where the value goes.
@@ -196,11 +195,10 @@ fn App.paint_empty_field(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
     let line = a.look.ts.body.line
     let middle = top + line / 2.0
     let x = cx + r.tx
-    let gut = a.gutter() - GUTTER
     a.paint_guides(r, cx, top, middle)
-    let bx = cx + gut + GUTTER + INDENT * r.depth.to_f32()
+    let bx = cx + a.lead() + INDENT * r.depth.to_f32()
     a.frame.icon(bx, middle - 6.0, 12.0, field_icon(r.label), p.bullet)
-    let room = field_label_w(cw - (text_left(r.depth) + gut) - a.gutter()) + 10.0
+    let room = field_label_w(cw - (a.text_left(r.depth)) - a.gutter()) + 10.0
     let label = TypeStyle { size: a.look.ts.body.size, line, weight: 500, family: .Ui }
     let _ = a.say_at(x - room, top, room - 10.0, r.label, label, p.text2)
     if a.typing is .Some(t) { if t.what == (What.BlockField { page: r.page, block: r.parent, name: r.label.clone() }) { a.paint_input(x, top, cw - r.tx - a.gutter(), line); return } }
@@ -259,7 +257,7 @@ fn App.paint_lines(mut a: App, l: Laid, x: f32, y: f32, dim: bool) {
                 a.paint_tile(x + piece.x + r.pad, ly + (l.line_h - side) / 2.0, side, Tile { icon: r.icon.clone(), ink: faded(r.icon_ink, dim) })
             }
             a.frame.word(wx, ly, ww, l.line_h, piece.text, r.face, r.size, faded(r.ink, dim))
-            if r.underline { a.frame.rect(wx, std.f32.round(ly + l.line_h / 2.0 + r.size * 0.5), ww, 1.0, faded(r.ink, dim)) }
+            if r.underline && a.over(wx, ly, ww, l.line_h) { a.frame.rect(wx, std.f32.round(ly + l.line_h / 2.0 + r.size * 0.5), ww, 1.0, faded(r.ink, dim)) }
             if r.strike { a.strike(wx, ly + l.line_h / 2.0 + 0.5, ww, faded(r.ink, dim)) }
         }
     }
@@ -380,12 +378,20 @@ fn App.paint_row(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
                 x += w + 8.0
             }
         }
+        .Folded => {
+            let list = a.look.list()
+            let w = 28.0 + a.wide(r.label, list)
+            let ink = if a.over(left, top, w, r.h) { p.text } else { p.text2 }
+            a.frame.icon(left + 3.0, top + (r.h - 14.0) / 2.0, 14.0, if r.open { "chevron-down" } else { "chevron-right" }, ink)
+            let _ = a.say_at(left + 28.0, top + (r.h - list.line) / 2.0, right - left - 28.0, r.label, list, ink)
+            a.frame.hit(left, top, w, r.h, Act.EmptyFields { page: r.page }, r.label)
+        }
         .Field => {
             let list = a.look.list()
             let y = top + (r.h - list.line) / 2.0
             let x = cx + r.tx
             let f = a.field_def(r.page, r.block, r.label)
-            if a.over(left, top, right - left, r.h) { a.frame.rect(x - 8.0, top + 3.0, right - x + 8.0, r.h - 6.0, p.hover, 6.0) }
+            if a.over(left, top, right - left, r.h) { a.frame.rect(x - 8.0, top + 1.0, right - x + 8.0, r.h - 2.0, p.hover, 6.0) }
             a.frame.rect(left, top + (r.h - 20.0) / 2.0, 20.0, 20.0, p.hover, 5.0)
             let icon = prop_icon(f.type_of())
             if icon.len() > 2 { a.frame.icon(left + 2.5, top + (r.h - 15.0) / 2.0, 15.0, icon, p.text2) } else {
@@ -418,7 +424,7 @@ fn App.paint_row(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
         }
         .Empty => {
             let middle = top + ts.body.line / 2.0
-            a.frame.rect(left + BULLET / 2.0 - 3.0, middle - 3.0, 6.0, 6.0, p.tag, 3.0)
+            a.frame.rect(cx + a.lead() + BULLET / 2.0 - 3.0, middle - 3.0, 6.0, 6.0, p.tag, 3.0)
             let _ = a.say_at(cx + r.tx, top, 400.0, "Click to start writing", ts.body, p.text2)
             a.frame.hit(cx, top, cw, std.f32.max(r.h, 120.0), r.act.clone(), "Start writing", true)
         }
@@ -454,7 +460,8 @@ fn App.paint_row(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
             if r.icon == "find" { a.paint_search(Row { label: "Search shortcuts", ..r.clone() }, right - 200.0, right, top + r.ty, 28.0) }
         }
         .Search => a.paint_search(r, left, right, top, 36.0)
-        .Listed => a.paint_listed(r, left, right, top)
+        // Its own padding reaches into the gutter, so that its icon stands on the column's edge.
+        .Listed => a.paint_listed(r, left - 10.0, right + 10.0, top)
         .Deleted => a.paint_deleted(r, left, right, top)
         .Blank => a.paint_blank(r, left, right, top)
         .TagTitle => a.paint_tag_title(r, left, right, top)
@@ -650,10 +657,10 @@ fn App.paint_strip(mut a: App) {
         // Where this is: the journal and its month, or the page, then each block over the one opened.
         let page = a.page
         let tile = a.page_tile(page)
-        if a.screen == .Journal { let _ = a.say_at(x, ty, room, "Journals", st, p.text); return }
+        if a.screen == .Journal { let _ = a.say_at(x, ty, room, "Journals", st, p.text2); return }
         if tile.icon.len() > 0 && !day { a.paint_tile(x, 17.0, 18.0, tile); x += 24.0 }
         let zoomed = a.zoom != NONE
-        let w = a.say_at(x, ty, std.f32.min(room - 20.0, 260.0), a.shown_name(page), if zoomed { ui } else { st }, if zoomed { p.text2 } else { p.text })
+        let w = a.say_at(x, ty, std.f32.min(room - 20.0, 260.0), a.shown_name(page), if zoomed { ui } else { st }, p.text2)
         if !zoomed { return }
         a.frame.hit(x - 4.0, 12.0, w + 8.0, 28.0, Act.Zoom { page, block: NONE }, a.shown_name(page))
         x += w
@@ -672,7 +679,7 @@ fn App.paint_strip(mut a: App) {
         // Last, the block that is open.
         if x + 70.0 < end {
             a.frame.icon(x + 5.0, 19.0, 14.0, "chevron-right", p.text3)
-            let _ = a.say_at(x + 24.0, ty, std.f32.min(240.0, end - x - 32.0), a.crumb_of(page, a.zoom), st, p.text)
+            let _ = a.say_at(x + 24.0, ty, std.f32.min(240.0, end - x - 32.0), a.crumb_of(page, a.zoom), st, p.text2)
         }
         return
     }
@@ -683,10 +690,10 @@ fn App.paint_strip(mut a: App) {
         a.frame.icon(x + w + 5.0, 19.0, 14.0, "chevron-right", p.text3)
         x += w + 24.0
         if !day { a.paint_tile(x, 17.0, 18.0, a.tag_tile(a.name(a.page))); x += 24.0 }
-        let _ = a.say_at(x, ty, std.f32.max(40.0, end - x - 8.0), if day { a.shown_name(a.page) } else { a.name(a.page) }, st, p.text)
+        let _ = a.say_at(x, ty, std.f32.max(40.0, end - x - 8.0), if day { a.shown_name(a.page) } else { a.name(a.page) }, st, p.text2)
         return
     }
-    let _ = a.say_at(x, ty, room, match a.screen { .Pages => "All pages", .Trash => "Trash", _ => "" }, st, p.text)
+    let _ = a.say_at(x, ty, room, match a.screen { .Pages => "All pages", .Trash => "Trash", _ => "" }, st, p.text2)
 }
 
 /// The sidebar over the note, the rest of the window dimmed: a press there shuts it.

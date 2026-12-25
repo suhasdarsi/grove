@@ -218,6 +218,14 @@ pub struct App {
     rename_back: str = ""
     /// The last rename as its new and old name, for undo to rename back; and whether it is
     /// doing so.
+    /// The pages whose empty fields are asked for, and the fields that have shown a value:
+    /// forgotten when the note goes elsewhere.
+    fields_open: Vec<str> = []
+    fields_shown: Vec<str> = []
+    /// The same of a tag's table: the tags whose empty columns are asked for; and, for as
+    /// long as Grove runs, the columns that have shown.
+    columns_open: Vec<str> = []
+    columns_shown: Vec<str> = []
     undoable_rename: Option<(str, str)> = .None
     renaming_back: bool = false
 
@@ -453,6 +461,9 @@ fn App.show(mut a: App, move to: Place) {
     a.filter = ""
     a.find = .None
     a.stale = true
+    a.fields_open = []
+    a.fields_shown = []
+    a.columns_open = []
     match to.screen {
         .Journal => { let t = a.today.clone(); a.page = a.day(t) }
         .Page => {

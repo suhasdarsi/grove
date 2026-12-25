@@ -106,11 +106,13 @@ fn App.trash_key(mut a: App, k: Key) -> bool {
 
 fn App.paint_list_title(mut a: App, r: Row, left: f32, top: f32, right: f32) {
     let p = a.look.pal
-    let st = a.look.section()
+    // All pages is titled as a note is.
+    let st = if a.screen == .Pages { a.look.ts.title } else { a.look.section() }
+    let h = std.f32.max(28.0, st.line)
     let y = top + r.ty
-    let x = left + a.say_at(left, y + (28.0 - st.line) / 2.0, right - left - 200.0, r.label, st, p.heading()) + 12.0
-    for b in r.buttons { x = a.small_button(x, y + 1.0, b) + 8.0 }
-    if r.detail.len() > 0 { let _ = a.say_at(x + 4.0, y + (28.0 - a.look.ts.ui.line) / 2.0, 200.0, r.detail, a.look.ts.ui, p.text2) }
+    let x = left + a.say_at(left, y + (h - st.line) / 2.0, right - left - 200.0, r.label, st, p.heading()) + 12.0
+    for b in r.buttons { x = a.small_button(x, y + (h - 26.0) / 2.0, b) + 8.0 }
+    if r.detail.len() > 0 { let _ = a.say_at(x + 4.0, y + (h - a.look.ts.ui.line) / 2.0 + (if h > 28.0 { 3.0 } else { 0.0 }), 200.0, r.detail, a.look.ts.ui, p.text2) }
 }
 
 /// A quiet button 26 high. Gives where it ends.
@@ -151,11 +153,10 @@ fn App.paint_listed(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let dw = if r.detail.len() > 0 { a.wide(r.detail, small) + 10.0 } else { 0.0 }
     x += a.say_at(x, y, right - x - dw - 20.0, r.label, list, p.text) + 12.0
     for t in r.cells {
-        let w = a.wide(t, small) + 18.0
+        let w = a.wide(a.tag_name(t), small)
         if x + w > right - dw - 20.0 { break }
-        a.paint_tile(x, top + (r.h - 14.0) / 2.0, 14.0, a.tag_tile(t))
-        let _ = a.say_at(x + 18.0, sy, w, a.tag_name(t), small, p.text)
-        x += w + 6.0
+        let _ = a.say_at(x, sy, w + 2.0, a.tag_name(t), small, p.text2)
+        x += w + 10.0
     }
     if dw > 0.0 { let _ = a.say_at(right - dw, sy, dw, r.detail, small, p.text2) }
 }

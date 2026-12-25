@@ -16,6 +16,8 @@ pub enum RowKind {
     CarryHead
     /// A line of a referring page's header text.
     RefLine
+    /// The one row a page's empty fields fold into.
+    Folded
     /// Settings.
     CardHead, Set, Note, Choice, Pad, Buttons
 }
@@ -73,6 +75,11 @@ const INDENT: f32 = 24.0
 const BULLET: f32 = 12.0
 const BULLET_GAP: f32 = 8.0
 const ROW_GAP: f32 = 6.0
+/// A row of the fields under a page's title.
+const FIELD_ROW: f32 = 28.0
+/// What a heading has above it, less the gap the row above ends in, and below it.
+const HEAD_ABOVE: f32 = 22.0
+const HEAD_BELOW: f32 = 8.0
 const STRIP: f32 = 52.0
 const SIDE: f32 = 226.0
 const CHECK: f32 = 24.0
@@ -97,12 +104,18 @@ pub fn App.column(a: App) -> (f32, f32) {
     let (x, w) = a.sheet_area()
     let room = std.f32.max(200.0, w)
     if a.at > 0 { return (x, room) }
-    let most = if a.screen == .Tag { room } else if a.screen == .Settings { 780.0 } else if a.on_list() { 1120.0 } else { COLUMN_MOST + 2.0 * a.gutter() }
+    let most = if a.screen == .Tag { room } else if a.screen == .Settings { 780.0 } else if a.screen == .Trash { 1120.0 } else { COLUMN_MOST + 2.0 * a.gutter() }
     let w = std.f32.min(room, most)
     (x + (room - w) / 2.0, w)
 }
 
-fn text_left(depth: u64) -> f32 { GUTTER + INDENT * depth.to_f32() + BULLET + BULLET_GAP }
+/// Where a depth-0 bullet starts, from the column's left edge: hung in the gutter, so that its
+/// text starts with the title's. With no room for that it stands inside.
+fn App.lead(a: App) -> f32 { a.gutter() - a.hang() }
+
+fn App.hang(a: App) -> f32 { std.f32.max(0.0, std.f32.min(BULLET + BULLET_GAP, a.gutter() - INDENT)) }
+
+fn App.text_left(a: App, depth: u64) -> f32 { a.lead() + INDENT * depth.to_f32() + BULLET + BULLET_GAP }
 
 fn App.gutter(a: App) -> f32 {
     if a.at > 0 { return PANE_GUT }
@@ -508,25 +521,56 @@ fn App.header_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
     rows.push(move r)
     if a.typing is .Some(t) { if t.what == (What.NewType { page: p }) { rows.push(Row { kind: .NewNote, page: p }) } }
     let seen: Vec<str> = []
+    let empty: u64 = 0
     for t in h.tags {
         for f in a.defs.of(t).to_vec() {
             if grove.core.has_tag(seen, f.name) { continue }
             seen.push(f.name.clone())
             let value = ""
             for g in h.fields { if grove.core.same_name(g.name, f.name) { value = g.value.clone() } }
-            rows.push(Row { kind: .Field, page: p, label: f.name.clone(), detail: value, act: Act.PageField { page: p, name: f.name.clone() } })
+            a.head_field(p, f.name, value, mut empty, mut rows)
         }
     }
     if a.doc(p).pre() is .Some(pre) {
         for x in a.block(p, pre).props.clone() {
             if grove.core.is_hidden_property(x.key) || grove.core.has_tag(seen, x.key) { continue }
             seen.push(x.key.clone())
-            rows.push(Row { kind: .Field, page: p, label: x.key.clone(), detail: x.value.clone(), act: Act.PageField { page: p, name: x.key.clone() } })
+            a.head_field(p, x.key, x.value, mut empty, mut rows)
         }
+    }
+    if empty > 0 {
+        let open = a.fields_open.contains(grove.core.lower(a.name(p)))
+        rows.push(Row { kind: .Folded, page: p, open, label: if open { "Hide empty fields" } else { plural(empty, "empty field") } })
+    }
+    if a.doc(p).pre() is .Some(pre) {
         let text = a.doc(p).header_text(h)
         if grove.core.trim(text).len() > 0 { rows.push(Row { kind: .PageText, page: p, block: pre, label: text }) }
     }
     rows.push(Row { kind: .Gap, h: 21.0 })
+}
+
+/// A field of the header, unless it is empty and folded away. One that has had a value stays,
+/// so that clearing it does not take the row from under the person.
+fn App.head_field(mut a: App, p: u32, name: str, value: str, mut empty: u64, mut rows: Vec<Row>) {
+    let page = grove.core.lower(a.name(p))
+    let key = "$page\n${grove.core.lower(name)}"
+    let filled = grove.core.trim(value).len() > 0 || a.field_def(p, NONE, name).type_of() == .Checkbox
+    if filled && !a.fields_shown.contains(key) { a.fields_shown.push(key.clone()) }
+    if !a.fields_shown.contains(key) {
+        empty += 1
+        if !a.fields_open.contains(page) { return }
+    }
+    rows.push(Row { kind: .Field, page: p, label: name.clone(), detail: value.clone(), act: Act.PageField { page: p, name: name.clone() } })
+}
+
+/// Opens or folds a page's empty fields. Folding also forgets the fields kept for having had a
+/// value: those now empty fold with the rest.
+pub fn App.show_empty_fields(mut a: App, p: u32, open: bool) {
+    let page = grove.core.lower(a.name(p))
+    a.fields_open = [n.clone() for n in a.fields_open if n != page]
+    if open { a.fields_open.push(page.clone()) }
+    else { let start = "$page\n"; a.fields_shown = [k.clone() for k in a.fields_shown if !k.starts_with(start)] }
+    a.stale = true
 }
 
 /// A tag spelled as its own page is.
@@ -605,7 +649,7 @@ fn App.query_rows(mut a: App, p: u32, b: u32, q: grove.core.Query, depth: u64, m
     }
     let groups = a.arrange(q.tag, move list, TagView { sort: q.sort.clone(), desc: q.desc, group: q.group.clone() })
     let (_, w) = a.column()
-    let spare = w - text_left(depth) - a.gutter() + GUTTER - a.gutter() - QUERY_TITLE
+    let spare = w - a.text_left(depth) - a.gutter() - QUERY_TITLE
     let names: Vec<str> = []
     for f in defs {
         if grove.core.same_name(f.name, q.field) { continue }
@@ -737,7 +781,6 @@ pub fn App.layout(mut a: App) {
     if a.sheets.len() == 0 && a.laid.len() > 4000 && a.laid.len() > a.rows.len() * 3 { a.laid.clear(); a.laid_at.clear() }
     a.flatten()
     let (_, w) = a.column()
-    let gut = a.gutter() - GUTTER
     let y = a.top_h()
     let ts = a.look.ts
     let shown_edit = false
@@ -751,15 +794,15 @@ pub fn App.layout(mut a: App) {
                 // The same block can be on the screen twice; the caret is in the first.
                 let edited = a.is_edited(r) && !shown_edit
                 if edited { shown_edit = true }
-                r.tx = if title { a.gutter() } else { text_left(r.depth) + gut }
-                r.ty = if title { 16.0 } else if head && i > 0 { 10.0 } else { 0.0 }
+                r.tx = if title { a.gutter() } else { a.text_left(r.depth) }
+                r.ty = if title { 16.0 } else if head && i > 0 { HEAD_ABOVE } else { 0.0 }
                 let content = a.block(r.page, r.block).content.clone()
                 if !edited && marker(content).len() > 0 { r.tx += CHECK }
                 if prefix_of(content).quote && !edited { r.tx += 12.0 }
                 let room = w - r.tx - a.gutter()
                 if r.field.len() > 0 && !edited { r.tx += field_label_w(room) + 10.0; room = w - r.tx - a.gutter() }
                 r.laid = a.lay_block(r, edited, std.f32.max(room, 60.0))
-                r.h = r.ty + a.laid[r.laid.to_u64()].height() + (if title { 12.0 } else if head { 4.0 } else { ROW_GAP })
+                r.h = r.ty + a.laid[r.laid.to_u64()].height() + (if title { 12.0 } else if head { HEAD_BELOW } else { ROW_GAP })
             }
             .PageText => {
                 let st = ts.body
@@ -770,7 +813,7 @@ pub fn App.layout(mut a: App) {
                 a.laid.push(move made)
                 r.laid = (a.laid.len() - 1).to_u32()
             }
-            .Prop => { r.tx = text_left(r.depth) + gut; r.h = ts.ui.line + 4.0 }
+            .Prop => { r.tx = a.text_left(r.depth); r.h = ts.ui.line + 4.0 }
             .Title => {
                 r.tx = a.gutter()
                 r.ty = 16.0
@@ -784,33 +827,33 @@ pub fn App.layout(mut a: App) {
                 r.h = r.ty + ts.title.line + 14.0
             }
             .Tags => { r.tx = a.gutter(); r.ty = 12.0; r.h = 40.0 }
-            .Field => { r.tx = a.gutter() + 144.0; r.h = 34.0 }
+            .Field => { r.tx = a.gutter() + 144.0; r.h = FIELD_ROW }
+            .Folded => r.h = FIELD_ROW
             .CarryHead => r.h = ts.body.line + ROW_GAP
-            .RefLine => { r.tx = a.gutter() + BULLET + BULLET_GAP; r.h = ts.body.line + ROW_GAP }
+            .RefLine => { r.tx = a.text_left(0); r.h = ts.body.line + ROW_GAP }
             .EmptyField => {
-                let gut = a.gutter() - GUTTER
-                r.tx = text_left(r.depth) + gut
+                r.tx = a.text_left(r.depth)
                 r.tx += field_label_w(w - r.tx - a.gutter()) + 10.0
                 r.h = ts.body.line + ROW_GAP
             }
             .Gap => {}
-            .Empty => { r.tx = text_left(0) + gut; r.h = ts.body.line + ROW_GAP }
+            .Empty => { r.tx = a.text_left(0); r.h = ts.body.line + ROW_GAP }
             .Refs => { r.ty = 30.0; r.h = 68.0 }
             .Unlinked => { r.ty = 18.0; r.h = 56.0 }
             .RefPage => { r.ty = 9.0; r.h = 9.0 + 32.0 + 3.0 }
-            .QueryHead | .QueryNote => { r.tx = text_left(r.depth) + gut; r.h = if r.kind == .QueryHead { ts.caption.line } else if r.block == NONE { ts.ui.line + 10.0 } else { ts.caption.line + 6.0 } }
+            .QueryHead | .QueryNote => { r.tx = a.text_left(r.depth); r.h = if r.kind == .QueryHead { ts.caption.line } else if r.block == NONE { ts.ui.line + 10.0 } else { ts.caption.line + 6.0 } }
             .Result => {
-                r.tx = text_left(r.depth) + gut
+                r.tx = a.text_left(r.depth)
                 let runs = a.result_runs(r)
                 a.laid.push(lay(mut a.m, move runs, w - r.tx - a.gutter() - QUERY_COL * r.names.len().to_f32(), ts.body.line))
                 r.laid = (a.laid.len() - 1).to_u32()
                 r.h = a.laid[r.laid.to_u64()].height() + (if r.detail.len() > 0 { ts.caption.line + 1.0 } else { 0.0 }) + ROW_GAP
             }
-            .Group => { r.tx = text_left(r.depth) + gut; r.ty = 12.0; r.h = ts.ui.line + 20.0 }
-            .ListTitle => { r.ty = if a.screen == .Settings { if a.tab == "Shortcuts" { 12.0 } else { 7.0 } } else { 16.0 }; r.h = r.ty + 28.0 + (if a.screen == .Settings { 15.0 } else { 12.0 }) }
+            .Group => { r.tx = a.text_left(r.depth); r.ty = 12.0; r.h = ts.ui.line + 20.0 }
+            .ListTitle => { r.ty = if a.screen == .Settings { if a.tab == "Shortcuts" { 12.0 } else { 7.0 } } else { 16.0 }; r.h = r.ty + (if a.screen == .Pages { ts.title.line } else { 28.0 }) + (if a.screen == .Settings { 15.0 } else { 12.0 }) }
             .Search => { r.h = 36.0 + 12.0 }
             .Show => r.h = 32.0 + 12.0
-            .Listed => { r.tx = text_left(r.depth) + gut; r.h = 34.0 }
+            .Listed => { r.tx = a.text_left(r.depth); r.h = 34.0 }
             .Deleted => r.h = if w - 2.0 * a.gutter() < DELETED_WIDE { 72.0 } else { 40.0 }
             .Blank => r.h = 56.0
             .TagTitle => { r.ty = 20.0; r.h = 20.0 + 34.0 + 14.0 }

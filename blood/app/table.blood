@@ -176,8 +176,13 @@ fn App.tag_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
     let v = a.set.view_of(name)
     if a.table_of != name { a.table_of = name.clone(); a.table_x = 0.0 }
     rows.push(Row { kind: .TagTitle, page: p, label: name.clone(), detail: if low.len() > 0 { "${list.len()} of ${all.len()}" } else { "${all.len()}" } })
+    let (cols, hidden) = a.table_fields(name, a.found("#$name"), defs, v)
     let tools = Row { kind: .Tools, page: p, label: name.clone() }
     let sort = if v.sort.len() == 0 { "Sort" } else { "Sort: ${sort_label(v.sort)} ${if v.desc { "↓" } else { "↑" }}" }
+    if hidden > 0 {
+        let label = if a.columns_open.contains(grove.core.lower(name)) { "Hide empty fields" } else { plural(hidden, "empty field") }
+        tools.buttons.push(Button { label, act: Act.EmptyColumns { tag: name.clone() } })
+    }
     tools.buttons.push(Button { label: sort, icon: "chevron-down", on: v.sort.len() > 0, act: Act.ViewMenu { page: p, what: "sort" } })
     if defs.len() > 0 { tools.buttons.push(Button { label: if v.group.len() > 0 { "Group: ${v.group}" } else { "Group" }, icon: "chevron-down", on: v.group.len() > 0, act: Act.ViewMenu { page: p, what: "group" } }) }
     rows.push(move tools)
@@ -185,14 +190,14 @@ fn App.tag_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
     if list.len() == 0 {
         if all.len() > 0 { rows.push(Row { kind: .Blank, icon: "search", label: "No matches. Clear the filter to see all notes." }) }
         else {
-            rows.push(Row { kind: .TableHead, page: p, cells: a.table_names(defs, false) })
+            rows.push(Row { kind: .TableHead, page: p, cells: a.table_names(cols, false) })
             rows.push(Row { kind: .Blank, icon: "file-text", label: "Nothing has this tag yet" })
         }
         return
     }
     let on_pages = false
     for f in list { let (fp, fb) = f; if !a.block(fp, fb).pre { on_pages = true } }
-    rows.push(Row { kind: .TableHead, page: p, cells: a.table_names(defs, on_pages), open: on_pages })
+    rows.push(Row { kind: .TableHead, page: p, cells: a.table_names(cols, on_pages), open: on_pages })
     for g in a.arrange(name, move list, v) {
         if g.label.len() > 0 { rows.push(Row { kind: .Group, page: p, label: g.label.clone(), detail: "${g.list.len()}" }) }
         for f in g.list {
@@ -201,9 +206,35 @@ fn App.tag_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
             let pre = a.block(rp, rb).pre
             let title = if pre { a.name(rp) } else { a.readable(grove.core.first_line(a.block(rp, rb).content).to_owned(), name) }
             let from = if pre || title == a.name(rp) { "" } else { a.shown_name(rp) }
-            rows.push(Row { kind: .TableRow, page: rp, block: rb, label: title, detail: from, cells: [a.view_value(rp, rb, d.name) for d in defs], open: on_pages, field: name.clone() })
+            rows.push(Row { kind: .TableRow, page: rp, block: rb, label: title, detail: from, cells: [a.view_value(rp, rb, d.name) for d in cols], names: [d.name.clone() for d in cols], open: on_pages, field: name.clone() })
         }
     }
+}
+
+/// A tag's column, as it is named among those shown.
+fn column_key(tag: str, field: str) -> str { "${grove.core.lower(tag)}\n${grove.core.lower(field)}" }
+
+/// The fields a tag's table has a column for: those some row has a value in, checkboxes, the one
+/// sorted or grouped by, and any shown or added before, so that clearing a column's last value
+/// does not take it away. With no rows, or with the empty ones asked for, every field. The
+/// second is how many are empty, shown or not.
+fn App.table_fields(mut a: App, tag: str, all: Vec<(u32, u32)>, defs: Vec<grove.core.Field>, v: TagView) -> (Vec<grove.core.Field>, u64) {
+    if all.len() == 0 { return (defs.clone(), 0) }
+    let open = a.columns_open.contains(grove.core.lower(tag))
+    let cols: Vec<grove.core.Field> = []
+    let hidden: u64 = 0
+    for d in defs {
+        let key = column_key(tag, d.name)
+        if !a.columns_shown.contains(key) {
+            let keep = d.type_of() == .Checkbox || grove.core.same_name(v.sort, d.name) || grove.core.same_name(v.group, d.name)
+            if !keep { for f in all { let (p, b) = f; if grove.core.trim(a.field_value(p, b, d.name)).len() > 0 { keep = true; break } } }
+            if keep { a.columns_shown.push(key.clone()) }
+        }
+        let kept = a.columns_shown.contains(key)
+        if !kept { hidden += 1 }
+        if kept || open { cols.push(d.clone()) }
+    }
+    (cols, hidden)
 }
 
 fn sort_label(s: str) -> str { if s == SORT_TITLE { "Title" } else if s == SORT_PAGE { "Page" } else { s.clone() } }
@@ -215,20 +246,34 @@ fn App.table_names(a: App, defs: Vec<grove.core.Field>, pages: bool) -> Vec<str>
     out
 }
 
-/// Where a table's columns are: the title, each field, and the page a block is on.
-fn App.columns(mut a: App, tag: str, room: f32, pages: bool) -> Vec<(f32, f32)> {
-    let widths: Vec<(f32, f32)> = [(220.0, 2.5)]
-    for d in a.defs.of(tag).to_vec() { widths.push((110.0, 1.3)) }
+/// Where a table's columns are: the title, each field, and the page a block is on. The title has
+/// TITLE_WIDTH where the others leave it that much, and gives way down to TITLE_LEAST rather than
+/// scroll them out of sight.
+fn table_columns(fields: u64, room: f32, pages: bool) -> Vec<(f32, f32)> {
+    let widths: Vec<(f32, f32)> = [(TITLE_LEAST, 2.5)]
+    for _ in 0..fields { widths.push((110.0, 1.3)) }
     if pages { widths.push((148.0, 1.4)) }
     let least: f32 = 38.0
     let grow: f32 = 0.0
     for c in widths { let (w, g) = c; least += w; grow += g }
     let spare = std.f32.max(0.0, room - least)
+    let left = room - (least - TITLE_LEAST)
+    let wanted = std.f32.min(TITLE_WIDTH, left)
+    let fixed = TITLE_LEAST + (left - TITLE_LEAST) * 2.5 / grow < wanted
+    if fixed {
+        let more = wanted - TITLE_LEAST
+        spare = std.f32.max(0.0, spare - more)
+        grow -= 2.5
+        widths[0] = (wanted, 0.0)
+    }
     let out: Vec<(f32, f32)> = []
     let x: f32 = 0.0
-    for c in widths { let (w, g) = c; let full = w + spare * g / grow; out.push((x, full)); x += full }
+    for c in widths { let (w, g) = c; let full = w + if grow > 0.0 { spare * g / grow } else { 0.0 }; out.push((x, full)); x += full }
     out
 }
+
+const TITLE_LEAST: f32 = 220.0
+const TITLE_WIDTH: f32 = 360.0
 
 /// How far the table is moved sideways: no further than its last column and the room kept for
 /// the button that adds a field.
@@ -270,7 +315,7 @@ fn App.paint_tools(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let caption = a.look.ts.caption
     // What the sort and group take, in full and by their first word alone.
     let need: f32 = 4.0
-    for b in r.buttons { need += std.f32.min(a.wide(b.label, caption), 180.0) + 36.0 }
+    for b in r.buttons { need += std.f32.min(a.wide(b.label, caption), 180.0) + (if b.icon.len() > 0 { 36.0 } else { 18.0 }) }
     let short = false
     if a.is_typing(What.Filter) || a.filter.len() > 0 {
         // In a narrow window the box gives way, and then the buttons' words.
@@ -288,12 +333,12 @@ fn App.paint_tools(mut a: App, r: Row, left: f32, right: f32, top: f32) {
         let b = r.buttons[r.buttons.len() - 1 - k].clone()
         let full = b.label.clone()
         if short { if std.text.split(b.label, ":").len() > 1 { b.label = std.text.split(b.label, ":")[0].clone() } }
-        let bw = std.f32.min(a.wide(b.label, caption), 180.0) + 16.0 + 4.0 + 14.0
+        let bw = std.f32.min(a.wide(b.label, caption), 180.0) + 16.0 + (if b.icon.len() > 0 { 4.0 + 14.0 } else { 0.0 })
         at -= bw
         if at < x { break }
         if a.over(at, top + 7.0, bw, 24.0) { a.frame.rect(at, top + 7.0, bw, 24.0, p.hover, 5.0) }
         let _ = a.say_at(at + 8.0, top + 7.0 + (24.0 - caption.line) / 2.0, 180.0, b.label, caption, if b.on { p.text } else { p.text2 })
-        a.frame.icon(at + bw - 21.0, top + 12.5, 13.0, "chevron-down", p.text3)
+        if b.icon.len() > 0 { a.frame.icon(at + bw - 21.0, top + 12.5, 13.0, "chevron-down", p.text3) }
         a.frame.hit(at, top + 7.0, bw, 24.0, b.act.clone(), full)
         at -= 2.0
     }
@@ -303,7 +348,7 @@ fn App.paint_table_head(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let p = a.look.pal
     let tag = a.name(r.page)
     let v = a.set.view_of(tag)
-    let at = a.columns(tag, right - left, r.open)
+    let at = table_columns(r.cells.len() - 1 - (if r.open { 1 } else { 0 }), right - left, r.open)
     let st = a.look.ts.caption
     a.frame.rect(left, top + 31.0, right - left, 1.0, p.divider.with_alpha(0.62))
     let off = a.table_shift(at, right - left)
@@ -342,7 +387,7 @@ fn App.paint_table_head(mut a: App, r: Row, left: f32, right: f32, top: f32) {
 fn App.paint_table_row(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let p = a.look.pal
     let tag = r.field.clone()
-    let at = a.columns(tag, right - left, r.open)
+    let at = table_columns(r.cells.len(), right - left, r.open)
     let rule = p.divider.with_alpha(0.62)
     let over = a.over(left, top, right - left, r.h)
     if over { a.frame.rect(left, top, right - left, r.h, p.hover) }
@@ -366,15 +411,14 @@ fn App.paint_table_row(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     else { let _ = a.say_at(x, top + (r.h - list.line) / 2.0, left + tw - 6.0 - x, r.label, if b.pre { list.weighted(500) } else { list }, p.text) }
     let defs = a.defs.of(tag).to_vec()
     let block = if b.pre { NONE } else { r.block }
-    for i in 0..defs.len() {
+    for i in 0..r.names.len() {
         let (cx, w) = at[i + 1]
-        let name = defs[i].name.clone()
-        a.frame.rect(left + cx, top, 1.0, r.h, rule)
+        let name = r.names[i].clone()
         a.frame.hit(left + cx, top, w, r.h, if b.pre { Act.PageField { page: r.page, name: name.clone() } } else { Act.BlockField { page: r.page, block: r.block, name: name.clone() } }, "Edit $name")
         let what = if b.pre { What.PageField { page: r.page, name: name.clone() } } else { What.BlockField { page: r.page, block: r.block, name: name.clone() } }
         if a.is_typing(what) { a.paint_input(left + cx + 6.0, top, w - 12.0, r.h); continue }
         // An empty cell says so only under the pointer; an empty box is still a box to tick.
-        let kind = defs[i].type_of()
+        let kind = a.field_def(r.page, block, name).type_of()
         if r.cells[i].len() > 0 || kind == .Checkbox || a.over(left + cx, top, w, r.h) { a.paint_value(r.page, block, name, r.cells[i], left + cx + 6.0, top, r.h, w - 12.0) }
     }
     if r.open && r.detail.len() > 0 {

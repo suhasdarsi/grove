@@ -496,6 +496,8 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
                 let res = grove.core.apply_field_rename(plan, grove.core.backup_stamp())?
                 res.failure.clone()
             } catch { e => e.message.clone() }
+            // A column shown stays shown under its new name.
+            if a.columns_shown.contains(column_key(tag, from)) { a.columns_shown.push(column_key(tag, to)) }
             a.reload(false)
             a.say(if failed.len() > 0 { failed } else { "$from is now $to in every note." })
         }

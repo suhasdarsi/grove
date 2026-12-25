@@ -202,11 +202,11 @@ priv fn style(size: f32, line: f32, weight: u32, family: Family) -> TypeStyle { 
 priv fn classic_type() -> TypeSet {
     TypeSet {
         title: style(26.0, 34.0, 600, .Ui)
-        h1: style(18.0, 26.0, 700, .Text)
-        h2: style(15.0, 24.0, 700, .Text)
-        h3: style(15.0, 24.0, 600, .Text)
-        body: style(15.0, 24.0, 400, .Text)
-        mono: style(15.0, 24.0, 400, .Code)
+        h1: style(22.0, 30.0, 700, .Text)
+        h2: style(18.0, 26.0, 700, .Text)
+        h3: style(15.0, 26.0, 600, .Text)
+        body: style(15.0, 26.0, 400, .Text)
+        mono: style(15.0, 26.0, 400, .Code)
         ui: style(13.0, 18.0, 400, .Ui)
         caption: style(13.0, 18.0, 500, .Ui)
     }

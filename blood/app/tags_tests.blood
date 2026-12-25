@@ -9,6 +9,14 @@ test "a wide table goes sideways, and a date can be taken away" {
         let h = begin(dir, [("pages/Wide.md", wide), ("pages/Ada.md", "#Wide\nMet: 2026-01-02\n\n- A note\n")])?
         h.a.act(Act.OpenTag { name: "Wide" })
         h.go()
+        // Only the column with a value shows until the rest are asked for.
+        assert h.press("Sort by Met") && !h.press("Sort by One")
+        h.key("Cmd+z")
+        assert h.press("8 empty fields") && h.press("Sort by One")
+        h.a.set.set_view("Wide", TagView {})
+        h.a.stale = true
+        h.a.table_x = 0.0
+        h.go()
         assert !h.press("Sort by Met")
         h.a.wheel(700.0, 0.0, -5000.0)
         assert h.press("Sort by Met")
@@ -64,6 +72,33 @@ test "a menu longer than its panel turns under the wheel" {
         h.a.wheel(600.0, 5000.0)
         h.go()
         assert h.sees("o0x")
+        clear_folder(dir)
+    } }
+}
+
+test "a page's empty fields fold into one row, and one that had a value stays" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let dir = made_home()?
+        let book = "- Supertag fields\n  supertag-template:: true\n\t- Author:\n\t- Read:\n\t\t- type: checkbox\n\t- Year:\n\t- Pages:\n"
+        let h = begin(dir, [("pages/Book.md", book), ("pages/Dune.md", "#Book\nAuthor: Herbert\n\n- body\n")])?
+        h.page("Dune")
+        // A filled field and an unset box show; the empty ones are one row.
+        assert h.sees("Herbert") && h.sees("Read") && h.sees("2 empty fields") && !h.sees("Year")
+        assert h.press("2 empty fields")
+        assert h.sees("Year") && h.sees("Hide empty fields")
+        assert h.press("Hide empty fields")
+        // Cleared, a field stays where it was, through a reload too.
+        h.a.act(Act.SetField { page: h.page_id("Dune"), block: NONE, name: "Author", value: "", join: false })
+        h.go()
+        assert h.sees("Author") && h.sees("2 empty fields")
+        assert h.file("pages/Dune.md").ends_with("\n\n- body\n")
+        h.outside("pages/Dune.md", "#Book\nAuthor:\n\n- body, synced\n")?
+        assert h.sees("Author") && h.sees("2 empty fields")
+        // Until the note goes elsewhere.
+        h.page("Book")
+        h.page("Dune")
+        assert !h.sees("Author") && h.sees("3 empty fields")
+        assert h.file("pages/Dune.md") == "#Book\nAuthor:\n\n- body, synced\n"
         clear_folder(dir)
     } }
 }

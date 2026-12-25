@@ -486,7 +486,7 @@ test "a text field's editor offers pages after @ and [[, and closes only [[ and 
         files.push(("pages/Dune.md", "#Book\nAuthor:\n\n- body\n"))
         let h = begin(home, files)?
         h.page("Dune")
-        assert h.press("Change Author")
+        assert h.press("2 empty fields") && h.press("Change Author")
         h.type("see @jun")
         // The pick goes into the line, which is still being typed.
         h.key("Enter")

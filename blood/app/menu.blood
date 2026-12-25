@@ -104,7 +104,8 @@ pub fn App.open_palette(mut a: App) {
 /// A page as a line of a list, with the icon it goes by.
 fn App.page_item(a: App, name: str, head: str) -> MenuItem {
     let t = a.link_tile(name)
-    let label = if a.g.find(name) is .Some(p) { a.name(p) } else { name.clone() }
+    // A journal day reads as its title does, whatever the graph's date format.
+    let label = if a.g.find(name) is .Some(p) { a.shown_name(p) } else { name.clone() }
     MenuItem { label, icon: if t.icon.len() > 0 { t.icon.clone() } else { "file-text" }, icon_ink: t.ink, head: head.clone(), act: Act.OpenPage { name: name.clone() } }
 }
 
@@ -131,7 +132,7 @@ fn App.palette_items(mut a: App, query: str) -> Vec<MenuItem> {
             let b = d.at(id)
             if n < 20 && !b.pre && grove.core.lower(b.content).contains(q) {
                 n += 1
-                out.push(MenuItem { label: a.readable(line_with(b.content, q), ""), icon: "text", head: "Blocks", bold: q.clone(), detail: a.name(p), act: Act.OpenBlock { page: p, block: id } })
+                out.push(MenuItem { label: a.readable(line_with(b.content, q), ""), icon: "text", head: "Blocks", bold: q.clone(), detail: a.shown_name(p), act: Act.OpenBlock { page: p, block: id } })
             }
         }
     }
@@ -570,6 +571,8 @@ pub fn App.put_tag(mut a: App, p: u32, typed: str) {
         ""
     } catch { e => e.message.clone() } })
     if had { a.say("This page has that tag already.") }
+    // Just given: what it asks for is in view.
+    a.show_empty_fields(p, true)
     // The rule made existing lines its fields: say which.
     if adopted.len() > 0 { a.say("#$name made these lines its fields: ${std.text.join(adopted, "; ")}") }
 }
@@ -885,6 +888,7 @@ fn App.add_def_field(mut a: App, p: u32, name: str) {
             ""
     })
     a.defs = a.g.defs()
+    a.columns_shown.push(column_key(a.name(p), name))
     // The new column is at the table's far end: it is brought into view.
     if a.screen == .Tag { a.table_x = 1.0e6 }
 }

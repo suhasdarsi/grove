@@ -233,7 +233,7 @@ pub struct Look {
 
 /// A block's dot, and the widest a note's column is.
 const DOT: f32 = 6.0
-const COLUMN_MOST: f32 = 820.0
+const COLUMN_MOST: f32 = 680.0
 
 // The font slots. The first four are the system's; the rest are registered from the settings.
 const SLOT_TEXT: u8 = 16
@@ -366,8 +366,8 @@ pub fn rest_runs(s: str, l: Look, base: Base, resolve: (str) -> str, named: (str
                     r.icon = t.icon.clone()
                     r.icon_ink = t.ink
                     r.icon_w = icon_room(r.size)
+                    // Underlined only under the pointer.
                     r.underline = true
-                    if !strike { r.ink = p.text }
                 }
             }
             .Tag => {

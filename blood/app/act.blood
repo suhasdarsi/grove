@@ -55,6 +55,8 @@ pub enum Act {
     PutTag { page: u32, name: str }
     DropTag { page: u32, name: str }
     Toggle { what: str }
+    /// Shows a page's empty fields, or folds them.
+    EmptyFields { page: u32 }
     Cmd { id: str }
     Pick { i: u64 }
     Dismiss
@@ -73,6 +75,8 @@ pub enum Act {
     Tab { name: str }
     Record { id: str }
     View { tag: str, view: TagView }
+    /// Shows a table's empty columns, or leaves them out.
+    EmptyColumns { tag: str }
     ViewMenu { page: u32, what: str }
     DefMenu { page: u32, name: str }
     DefType { page: u32, name: str, kind: grove.core.FieldType }
@@ -352,6 +356,7 @@ pub fn App.act(mut a: App, act: Act) {
             let defs = a.g.defs()
             let _ = a.change({ mut d => try { let _ = d.remove_page_tag(name, mut defs)?; "" } catch { e => e.message.clone() } })
         }
+        .EmptyFields { page } => a.show_empty_fields(page, !a.fields_open.contains(grove.core.lower(a.name(page))))
         .Toggle { what } => match what {
             "linked" => { a.linked_closed = !a.linked_closed; a.stale = true }
             "unlinked" => { a.unlinked_open = !a.unlinked_open; a.stale = true }
@@ -385,6 +390,11 @@ pub fn App.act(mut a: App, act: Act) {
             a.recording = if was { "" } else { id.clone() }
             a.key_note = ""
             if !was { for c in COMMANDS { if c.id == id { a.key_note = "Press the new keys for ${c.name}; Delete clears them, Escape keeps them." } } }
+            a.stale = true
+        }
+        .EmptyColumns { tag } => {
+            let key = grove.core.lower(tag)
+            if a.columns_open.contains(key) { a.columns_open = [t.clone() for t in a.columns_open if t != key] } else { a.columns_open.push(move key) }
             a.stale = true
         }
         .View { tag, view } => { a.menu = .None; a.set.tag_views.insert(grove.core.lower(tag), view.clone()); a.todo.push(.KeepView { tag: tag.clone(), view: view.clone() }); a.stale = true }

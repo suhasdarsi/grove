@@ -187,7 +187,7 @@ fn Settings.make_look(s: Settings, dark: bool) -> Look {
 /// The font each registered slot takes: a file of Paper Mono at a weight, or a family's name.
 fn Settings.fonts(s: Settings, folder: str) -> Vec<(u8, str, u8)> {
     let out: Vec<(u8, str, u8)> = []
-    let family = serif_face(if s.text_font.len() > 0 { s.text_font } else { "Paper Mono" })
+    let family = serif_face(if s.text_font.len() > 0 { s.text_font } else { "system-ui" })
     for step in 0..4u8 {
         let w = 400 + step.to_i64() * 100
         out.push((SLOT_TEXT + step, if family == "Paper Mono" { "$folder/PaperMono-$w.ttf" } else { family.clone() }, step))
