@@ -1,4 +1,4 @@
-<!-- commit: da4cc16 -->
+<!-- commit: 05ebc10 -->
 # grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -17,7 +17,7 @@
 - `core/` — outline engine: parse, serialize, ops, graph index, search, undo clone. No UI imports.
   - `ReplaceFile` swaps atomically where it can (`swap_*.go`); a renamed page's old file goes to `grove/.recycle/renamed` (7 days). `home.go` — the graph's `grove/` folder: `BackupDir` (grove/bak), `RecycleDir` (grove/.recycle), `grove/config.json` (`ReadConfig`/`UpdateConfig`), `CarryLogseq` (moves `logseq/` across once). Two files for one name: writes refused (`Graph.Unambiguous`). `journal.go`: `PageName`/`FileName`, exact inverses.
   - `atomic.go` — `WriteFileAtomic` (through symlinks); `ReplaceFile` (else `ErrChanged`) and `WriteBacked` (backup, then ReplaceFile): every CLI/migration write goes through these. `tagscan.go` — `ScanTags`, the one tag reader; `fence.go` — `Fence` (``` and ~~~), the one fence reader; `query.go` — `ParseQuery`, the one live-query reader.
-  - `supertag.go` — supertag model (app and CLI): `IsTemplate` (nothing under a definition is a use), fields, tag lines, page header, `Defs`, header edits (several types keep their fields), `HiddenProperty`; `starter.go` (a definition's other children, `DefinitionOnly`). `fieldtype*.go` — field types (aliases `TypeNamed`): `Fit`, `Refusal`, `MatchValue`, `SetFieldType`, `SetBlockField`, `RenameOption`; `fieldrename.go`; `rename_undo.go` (a rename that fails partway undone); `reference.go` (the field that takes one type). `tagdelete.go` — `DeleteTag`, `ApplyTagDeletion`. `trash.go` — recycle, restore, purge, all through one `os.Root`. `tagindex.go` — tags/tagged, `BlockField`. `migrate.go` — page-tags conversion.
+  - `supertag.go` — supertag model (app and CLI): `IsTemplate` (nothing under a definition is a use), fields, tag lines, page header, `Defs`, header edits (several types keep their fields), `HiddenProperty`; `starter.go` (a definition's other children, `DefinitionOnly`). `fieldtype*.go` — field types (aliases `TypeNamed`): `Fit`, `Refusal`, `MatchValue`, `SetFieldType`, `SetBlockField`, `RenameOption`; `fieldrename.go`; `rename_undo.go` (failed rename undone); `reference.go` (the field that takes one type). `tagdelete.go` — `DeleteTag`, `ApplyTagDeletion`. `trash.go` — recycle, restore, purge, all through one `os.Root`. `tagindex.go` — tags/tagged, `BlockField`. `migrate.go` — page-tags conversion.
   - `tagicon.go`, `tagcolor.go` — `supertag-icon::`/`-color::` lines on the definition (hidden, only that line changes); default colour: hashed name.
 - `reicon/` — tag icons (`icons.txt`); `gen.py` regenerates.
 - `core/update/` — in-app updates.
@@ -37,8 +37,8 @@
   - `agent.go` — Settings › Agent: installs `~/.local/bin/grove` (a script running the app binary) and the skill in `~/.claude/skills/grove`.
   - `writing.go` — find/replace bar, focus mode, typewriter, block focus, text zoom.
   - `store.go` (writer per page, backups to `grove/bak`), `watch.go` (`scanGraph` off the UI thread). `zone.go` — `localNow`, the app clock. `drive.go` — copying a graph folder; a failed copy is undone inside it.
-  - Tests: `health_test.go` (leaks, data loss), `speed_test.go`, `readme_shots_test.go` (README shots).
-- `e2e/` real-window tests; `verify/` black-box CLI checks; `docs/demo/` demo graph, `docs/screenshots/` README shots.
+  - Tests: `health_test.go` (leaks, data loss), `speed_test.go`, `readme_shots_test.go`.
+- `e2e/` real-window tests; `verify/` black-box CLI checks; `docs/demo/` demo graph; `docs/screenshots/`.
 
 ## Entry points & data flow
 - `app/main.go` starts the UI; graph folder chosen on first launch (`GROVE_GRAPH` overrides).
@@ -53,7 +53,7 @@
 - Theme/type: package state set by `useType(a.prefs)`; tests reset with `useType(settings{})`.
 - Carried tasks are off in tests unless `dailyHarness`/`startDailyFeature`.
 - Typing benchmarks alternate x/Backspace; `GROVE_TIMING=1` times.
-- Undo keeps `maxUndo` page snapshots (`undoBlocks`). Per-block view maps are pruned by `pruneBlockMaps`; pages memoize supertag names (`walkTags`; equal to `tokenize`, randomized test).
+- Undo keeps `maxUndo` page snapshots (`undoBlocks`). Per-block view maps are pruned by `pruneBlockMaps`; pages memoize supertag names (`walkTags`).
 - A `Name: value` line is a field only where a tag on its block/page defines it. Tag chips use NBSP (`nbsp`), so texts in tests read `#two\u00a0words`.
 - `blogFixture` is the owner's Blog Post shape.
 - Bulk rewrites from the app call `leaveForFiles` (commit editors, save, stop editing) first.
