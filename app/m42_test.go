@@ -328,8 +328,8 @@ func TestTheSlashMenuIsInTwoLabelledGroups(t *testing.T) {
 }
 
 // A breadcrumb shows at most three segments: the page, "…" for the blocks
-// between (it goes back one level), and the shown block in text color at
-// 500; the header's page crumb is the same.
+// between (it goes back one level), and the shown block in the secondary
+// text color at 500; the header's page crumb is the same.
 func TestTheBreadcrumbShowsAtMostThreeSegments(t *testing.T) {
 	h := openPage(t, "- top\n\t- mid\n\t\t- low\n\t\t\t- leaf\n")
 	h.editAt("low", 0)
@@ -374,9 +374,9 @@ func crumbInk(t *testing.T, h *harness, s string) {
 				}
 			}
 		}
-		want := h.a.th.text
+		want := h.a.th.text2
 		if d := int(dark[0]) - int(want.R); d < -6 || d > 6 {
-			t.Fatalf("%q darkest ink %x, want the text color %v", s, dark, want)
+			t.Fatalf("%q darkest ink %x, want the secondary text color %v", s, dark, want)
 		}
 		return
 	}

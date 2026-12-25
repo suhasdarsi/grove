@@ -35,8 +35,8 @@ func (a *app) headerRow(c *ui.Context) {
 		}
 		ui.Row(c.Key("crumbs")).Grow(1).Shrink(1).MinWidth(0).ClipX().PaddingX(8).Gap(6).AlignItems(ui.Center).Children(func() {
 			crumb := func(key, label string, here bool) ui.Element {
-				if here { // the current segment: text color, 500
-					return tsCrumbHere.on(ui.Text(c.Key(key), label)).SingleLine().Shrink(1).TextColor(th.text)
+				if here { // the current segment: the title under it names it, so quiet, at 500
+					return tsCrumbHere.on(ui.Text(c.Key(key), label)).SingleLine().Shrink(1).TextColor(th.text2)
 				}
 				t := tsUI.on(ui.Text(c.Key(key), label)).SingleLine().Shrink(1)
 				t.TextColor(th.text2).Cursor(ui.CursorPointer)

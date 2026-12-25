@@ -4,6 +4,49 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.31.1] - 2026-12-26
+
+### Fixed
+
+- A page rename that fails partway now undoes itself, so you can try again.
+  Before, both pages stayed, links were split between them and the next try
+  said the page exists already. Each file is put back only if it still holds
+  what the rename wrote. If one can't be (another program changed it, or the
+  disk refuses), both pages are kept and the message names the files left and
+  how they stand. If only another program's save of the old page can't be put
+  back, the rename stands and the message names the file holding that save. A
+  crash or power cut during a rename is still not undone.
+- `grove rename` now renames the page's favorite too, as the app does.
+- A page changing on disk no longer sends your typing into a note. With a
+  block left open under Search, Find or a menu, a reload gave the block the
+  keys back. It now leaves them where they are, closing Search returns them to
+  the block as usual, and a block that had them keeps its selection.
+- A note zoomed into a block now stays on that block when Grove reads the page
+  again after Undo in the sidebar or a rename, instead of keeping the blocks
+  from before.
+
+## [0.31.0] - 2026-12-25
+
+### Changed
+
+- Notes are now in the system font; code stays in Paper Mono. If you never
+  chose a note font, you get the new one. To go back, open Settings ›
+  Appearance and set **Note font** to **Paper Mono**. A font you had chosen
+  is kept.
+- A calmer page: a narrower column, more space between lines, larger `#`
+  and `##` headings with more room above them, and bullets that hang to the
+  left so text lines up with the title. All pages uses the same column and
+  title size, and names tags in grey.
+- A page's empty fields fold into one **N empty fields** row, and field rows
+  are shorter.
+- A tag's table has no vertical lines and leaves out columns that are empty
+  in every row; a button above it shows them. The title column is wider
+  where there is room.
+- Links to typed pages are underlined only on hover, and the current
+  breadcrumb is grey.
+- In Journals, fold arrows show on hover; on iPhone and iPad they stay.
+- Search shows journal days by the date their titles show.
+
 ## [0.30.1] - 2026-12-25
 
 ### Fixed

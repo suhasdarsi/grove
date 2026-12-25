@@ -16,7 +16,7 @@ Grove stays an outliner: take Quiet's look, not its features.
   (Quiet's page width). Title, properties, outline, references and every
   journal day share that one column and its left edge. Never left-aligned
   with empty space on the right.
-- Sidebar 280 wide (min 240), on the window color.
+- Sidebar 226 wide, on the window color.
 - A slim header row over the note, no fill and no line: back and forward,
   then the breadcrumb (13px, caption color, the current page in text color)
   on the left; search and a "more" menu as icons on the right.
@@ -135,7 +135,7 @@ Rules:
 | caption used as an uppercase section label (JOURNAL, PAGES) | as typed | uppercase, +0.06em tracking, if MyGo can set it |
 
 - ui stays 13 / 18, caption 12 / 16, mono 13 / 20. (Code and prose now differ only by the code fill, not by face.)
-- Mono runs 10 to 12% wider than Inter. The 820 column holds about 75 to 80 characters at 15px, which is right. Sidebar labels at 280 truncate sooner: they end in an ellipsis, never wrap, never clip mid-glyph.
+- Mono runs 10 to 12% wider than Inter. The 820 column holds about 75 to 80 characters at 15px, which is right. Long sidebar labels truncate: they end in an ellipsis, never wrap, never clip mid-glyph.
 - Italic: Paper Mono has no italic file. `*emphasis*` is drawn with MyGo's synthetic slant if it has one; raise it if it does not.
 
 **Getting started page (replaces Welcome.md). This is the whole of onboarding.**
@@ -308,6 +308,29 @@ Contrast (WCAG 2.x, AA: 4.5 text, 3.0 large text and non-text). Text is measured
 - Light: accent `#3A85F7` (2.46 on note), tag `#008658` (3.18), doing `#D97C00` (2.12), canceled `#CB0424` (4.04).
 - Dark: canceled `#E24C5E` (4.31).
 - This round, on real backgrounds: light link `#105592` (4.45 on selected block), light doing `#814800` (4.26), light canceled `#B0031F` (4.23); dark link `#5B9BD9` (3.98 on chosen palette row), dark canceled as text (3.73), dark accent as match text (3.28), dark highlight `#4A3F00` (secondary text 4.07 on it).
+
+### 0.14 Revision 2.6 (2026-12-25): a calmer page, at the owner's request. Wins over everything else in this file where they differ.
+
+**Type**
+- Notes default to the system sans. Code is Paper Mono. Settings › Appearance offers Paper Mono and other families for notes; a font chosen there is kept.
+- The scale: title 26/34 600; h1 22/30 700; h2 18/26 700; h3 15/26 600 in `text/secondary`; body and code 15/26; UI and caption 13/18. List rows stay 14. The text size setting moves the title and the notes' styles in proportion.
+- A heading block has 28 above and 8 below.
+
+**The column**
+- At most 680 wide. A depth-0 block's text starts on the title's left edge; its bullet and fold arrow hang left of it. A pane with no room for that (the right sidebar, a phone) keeps them inside.
+- All pages uses the same column and title size. Its tag labels are grey words without icons.
+
+**Fields and tables**
+- Field rows are 28 (44 on iPhone and iPad).
+- A page's empty fields fold into one "N empty fields" row under the others, pressed by click, tap, Enter or Space. Opened, every field shows in its own place and the row reads "Hide empty fields". A checkbox never folds. A field that has had a value stays when cleared, until the fields are folded again or the note goes elsewhere. Adding a type opens them. A tagged block's empty fields in an outline are unchanged.
+- A tag's table has no vertical rules. It leaves out a column empty in every row, with the same button in its toolbar. Checkboxes, the sorted or grouped field, a field just added and one that has had a value stay.
+- The table's title column is 360 wide where the other columns leave room, and never under 220.
+
+**Quieter marks**
+- A link to a typed page is in the link colour with its icon, underlined only on hover.
+- Fold arrows show on hover and when folded (the carried heading's also on focus). In Journals on iPhone and iPad they always show.
+- The breadcrumb's current segment is `text/secondary`, weight 500.
+- Search names a journal day as its title does.
 
 ## 1. Feeling
 
@@ -533,10 +556,10 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
 
 ## 5. The window
 
-- **Left sidebar.** The 280pt column sits on `background` and meets the note
+- **Left sidebar.** The 226pt column sits on `background` and meets the note
   without a line. It shows Journals, Favorites when populated, All pages
   (including favorited pages) and the tags. Section labels use the caption style in
-  `text/secondary`. Rows are 28pt tall at 13pt. The active row uses
+  `text/secondary`. Rows are 34pt tall with 14pt labels. The active row uses
   `text/primary` on the `sideChosen` wash.
 - **No top bar.** The note starts at the top of the window. The only standing
   controls are a ghost "Search ⌘K" at the top right over the note and the

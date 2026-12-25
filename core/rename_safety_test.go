@@ -76,9 +76,8 @@ func writeGraph(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-// A rename that fails part way never removes the old page's file: the
-// pages not yet rewritten still link to it, and the error says what was
-// written.
+// A rename that fails part way undoes itself: the new page is gone, the
+// old one is there, and the rename can be tried again.
 func TestFailedRenameKeepsTheOldPage(t *testing.T) {
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "pages"), 0o755)
@@ -94,11 +93,20 @@ func TestFailedRenameKeepsTheOldPage(t *testing.T) {
 		}
 		return nil
 	})
-	if err == nil || !strings.Contains(err.Error(), "pages/New.md") {
+	if err == nil || !strings.Contains(err.Error(), "nothing was renamed") {
 		t.Fatalf("err %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "pages", "A.md")); err != nil {
 		t.Fatal("the old page was removed before the links were rewritten")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pages", "New.md")); err == nil {
+		t.Fatal("the new page was left behind")
+	}
+	if g, err = LoadGraph(dir); err == nil {
+		err = g.Rename("A", "New")
+	}
+	if err != nil {
+		t.Fatalf("trying again: %v", err)
 	}
 }
 

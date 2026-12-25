@@ -80,13 +80,17 @@ func (a *app) pageProps(c *ui.Context) {
 		}
 		if len(fields) > 0 {
 			ui.Column(c.Key("page fields")).Gap(0).Children(func() {
-				for _, f := range fields {
+				drawn, empty := a.foldFields(p, pre, fields)
+				for _, f := range drawn {
 					a.headingFieldRow(c.Key(strings.ToLower(f.name))).Children(func() {
 						cell := supertagCell{p: p, b: pre, field: f.name, in: a.sheet}
 						def := a.cellDef(cell)
 						a.headingFieldLabel(c, f.name, def.TypeOf(), listText())
 						a.headingFieldValue(c, cell, def, f.value)
 					})
+				}
+				if empty > 0 {
+					a.emptyFieldsRow(c, p, empty)
 				}
 			})
 		}
@@ -97,7 +101,7 @@ func (a *app) pageProps(c *ui.Context) {
 }
 
 func (a *app) headingFieldRow(c *ui.Context) ui.Element {
-	return ui.Row(c).MinHeight(a.controlHeight(34)).AlignItems(ui.Center).Gap(10)
+	return ui.Row(c).MinHeight(a.controlHeight(28)).AlignItems(ui.Center).Gap(10)
 }
 
 func (a *app) headingFieldLabel(c *ui.Context, name, kind string, style textStyle) ui.Element {
@@ -296,6 +300,7 @@ func (a *app) addPageTag(p *pageState, typed string) {
 		return err
 	}) {
 		a.g.reindex(p)
+		a.showEmptyFields(p, true) // just given: what it asks for is in view
 	}
 }
 

@@ -717,13 +717,15 @@ func (a *app) addSupertagField(p *pageState, name string) {
 		}
 	}
 	a.cur = p
-	a.change(func() error {
+	if a.change(func() error {
 		template, err := ensureSupertagTemplate(p)
 		if err != nil {
 			return err
 		}
 		return core.AppendField(p.doc, template, core.Field{Name: name})
-	})
+	}) {
+		a.keepColumn(p.name, name) // empty, and asked for
+	}
 }
 
 func ensureSupertagTemplate(p *pageState) (*core.Block, error) {

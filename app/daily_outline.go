@@ -52,7 +52,7 @@ func (a *app) carryHead(c *ui.Context) {
 	th := a.th
 	folded := a.prefs.CarryFolded
 	_, lh := row{b: &core.Block{}}.font()
-	line := ui.Row(c.Key("carried head")).AlignItems(ui.Start).Padding(0, a.gut, rowGap, a.gut-arrowW).MinHeight(a.controlHeight(lh))
+	line := ui.Row(c.Key("carried head")).AlignItems(ui.Start).Padding(0, a.gut, rowGap, a.gut-a.hang()-arrowW).MinHeight(a.controlHeight(lh))
 	hovered := line.Hovered()
 	line.Children(func() {
 		// The heading is no row the fold keys act on: the arrow is a
@@ -62,7 +62,7 @@ func (a *app) carryHead(c *ui.Context) {
 		focused := arrow.Focused()
 		col := pick(arrow.Hovered() || focused, th.text2, th.text3)
 		arrow.Draw(func(p *ui.Painter, rc ui.Rect) {
-			if folded || hovered || focused || a.journal {
+			if folded || hovered || focused || a.arrowsStay() {
 				drawIcon(p, rc, pick(folded, "chevron-right", "chevron-down"), 14, col)
 			}
 		})

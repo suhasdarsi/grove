@@ -232,3 +232,37 @@ func TestCommandsWithAConfigGroveCantRead(t *testing.T) {
 		t.Fatal("not the journal's file, or the config changed")
 	}
 }
+
+// A rename that fails undoes itself, saying so as the app does; one that
+// works takes the favorite with it.
+func TestRenameUndoesItselfAndTakesTheFavorite(t *testing.T) {
+	g := graph(t, map[string]string{
+		"pages/Sam.md":       "- about [[Sam]]\n",
+		"pages/zz.md":        "- ask [[sam]]\n",
+		"grove/config.json":  `{"favorites":["sam"]}`,
+		"grove/bak/pages/zz": "in the way of zz's backups\n",
+	})
+	_, err := groveErr(t, "rename", g, "Sam", "Sam Rivers")
+	if !strings.Contains(err.Error(), "could not keep pages/zz.md") || !strings.Contains(err.Error(), "nothing was renamed") {
+		t.Fatal(err)
+	}
+	if got := file(t, g, "pages/Sam.md"); got != "- about [[Sam]]\n" {
+		t.Fatalf("Sam: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(g, "pages", "Sam Rivers.md")); err == nil {
+		t.Fatal("the new page was left behind")
+	}
+	if got := grove(t, "", "favorites", g); got != "{\"favorites\":[\"sam\"]}\n" {
+		t.Fatalf("favorites %q", got)
+	}
+	if err := os.Remove(filepath.Join(g, "grove", "bak", "pages", "zz")); err != nil {
+		t.Fatal(err)
+	}
+	grove(t, "", "rename", g, "Sam", "Sam Rivers")
+	if got := file(t, g, "pages/zz.md"); got != "- ask [[Sam Rivers]]\n" {
+		t.Fatalf("zz: %q", got)
+	}
+	if got := grove(t, "", "favorites", g); got != "{\"favorites\":[\"Sam Rivers\"]}\n" {
+		t.Fatalf("favorites %q", got)
+	}
+}

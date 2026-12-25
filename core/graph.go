@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -368,13 +369,10 @@ func (g *Graph) Rename(oldName, newName string) error {
 // RenameKeeping is Rename that first gives keep, when not nil, each file's
 // bytes before Rename changes them (rel is the file's path before the
 // rename); an error from keep stops the rename before that file changes.
-func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old []byte) error) (err error) {
-	var written []string // files written so far: a failure says which
-	defer func() {
-		if err != nil && len(written) > 0 {
-			err = fmt.Errorf("%w; stopped after writing %s (the old page's file is kept)", err, strings.Join(written, ", "))
-		}
-	}()
+//
+// A rename that fails part way undoes itself (renameUndo): the error says
+// whether every file is back, and which are not.
+func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old []byte) error) error {
 	if err := g.Unambiguous(oldName); err != nil {
 		return err
 	}
@@ -403,6 +401,7 @@ func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old
 		newAbs = filepath.Join(g.Dir, newRel)
 	}
 
+	u := &renameUndo{g: g, oldName: oldName, newName: newName, oldRel: p.File, newRel: newRel}
 	var srcRaw []byte // the renamed page's bytes, once written under its new name
 	for _, other := range g.Pages {
 		if !other.HasFile {
@@ -411,66 +410,82 @@ func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old
 		raw, err := os.ReadFile(filepath.Join(g.Dir, other.File))
 		if err != nil {
 			if other == p {
-				return err
+				return u.stop(err)
 			}
 			Warn(fmt.Sprintf("%s could not be read, so its links to %q were left as they are: %v", other.File, oldName, err))
 			continue
 		}
-		rewritten := rewriteText(string(raw), oldName, newName)
+		rewritten := []byte(rewriteText(string(raw), oldName, newName))
+		changed := !bytes.Equal(rewritten, raw)
 		isRenamed := other == p
-		if rewritten == string(raw) && !isRenamed {
+		if !changed && !isRenamed {
 			continue
 		}
-		if keep != nil && rewritten != string(raw) {
+		if keep != nil && changed {
 			if err := keep(other.File, raw); err != nil {
-				return err
+				return u.stop(err)
 			}
 		}
 		src := filepath.Join(g.Dir, other.File)
 		if isRenamed && !sameFileName(oldAbs, newAbs) && newAbs != oldAbs {
 			// The page under its new name: made only if no file is there.
 			// The old file goes last, once every other file is written.
-			if err := ReplaceFile(newAbs, nil, false, []byte(rewritten)); err != nil {
-				return err
+			if err := ReplaceFile(newAbs, nil, false, rewritten); err != nil {
+				if err == ErrChanged {
+					return u.stop(fmt.Errorf("%w: a file is there already", changedDuring(newRel)))
+				}
+				return u.stop(fmt.Errorf("%s: %w", newRel, err))
 			}
-			srcRaw = raw
-			written = append(written, newRel)
+			srcRaw, u.made = raw, rewritten
 			continue
 		}
-		if err := ReplaceFile(src, raw, true, []byte(rewritten)); err != nil {
-			return fmt.Errorf("%s: %w", other.File, err)
+		err = ReplaceFile(src, raw, true, rewritten)
+		if err == nil && changed || errors.Is(err, errLeftInPlace) {
+			u.files = append(u.files, renamedFile{other.File, src, raw, rewritten})
 		}
-		written = append(written, other.File)
+		if err != nil {
+			return u.stop(fileError(other.File, err))
+		}
+	}
+	if !p.Journal { // a day keeps its name, and so its favorite
+		if err := u.renameFavorite(); err != nil {
+			return u.stop(err)
+		}
 	}
 	if srcRaw != nil { // only if nothing changed it meanwhile
 		if _, err := os.Stat(newAbs); err != nil { // the new file gone: the old one is the page's only file
-			return fmt.Errorf("%s was removed during the rename: %w", newRel, err)
+			u.made = nil
+			return u.stop(fmt.Errorf("%s was removed during the rename: %w", newRel, err))
 		}
-		keep := filepath.Join(g.Dir, filepath.FromSlash(RenamedDir))
-		if within(g.Dir, RecycleDir) == nil {
-			pruneKept(keep, time.Now())
-		} else {
-			keep = "" // grove/.recycle leads out of the graph: nothing is kept there
+		kept := g.renamedDir()
+		if kept != "" {
+			pruneKept(kept, time.Now())
 		}
-		if err := removeIfHolds(oldAbs, srcRaw, keep); errors.Is(err, ErrChanged) {
-			where := ""
-			if err != ErrChanged {
-				where = " (" + err.Error() + ")" // a version that could not be put back
+		if err := removeIfHolds(oldAbs, srcRaw, kept); err != nil {
+			if _, gone := os.Lstat(oldAbs); errors.Is(gone, fs.ErrNotExist) {
+				if err == ErrChanged || errors.Is(err, fs.ErrNotExist) {
+					return nil // another program took it: the rename is complete
+				}
+				// Its save was moved aside and could not be put back. With no
+				// old page to go back to, the rename stands.
+				return fmt.Errorf("%s %w. The page is renamed to %q all the same", p.File, err, newName)
 			}
-			return fmt.Errorf("%s changed during the rename; it is kept, beside %s%s", p.File, newRel, where)
-		} else if err != nil {
-			return fmt.Errorf("%s: %w", p.File, err)
+			return u.stop(fileError(p.File, err))
 		}
 	}
 	if p.HasFile && sameFileName(oldAbs, newAbs) {
 		// Only the case changes: on a disk that ignores case both names are
 		// one file, so it is renamed, never written anew and the old removed.
-		if err := os.Rename(oldAbs, newAbs); err != nil {
-			return err
+		if err := renameCase(oldAbs, newAbs); err != nil {
+			return u.stop(err)
 		}
 	}
 	return nil
 }
+
+// renameCase renames a file whose name changes only in case; tests have it
+// fail.
+var renameCase = os.Rename
 
 // sameFileName reports whether two paths differ only in case.
 func sameFileName(a, b string) bool {
@@ -540,6 +555,18 @@ func keepAside(src, page, keep string, routine bool) (string, error) {
 	return kept, nil
 }
 
+// setAside is ErrChanged for a changed file that was moved away and could
+// not be put back: it names where the other program's version is.
+type setAside string
+
+func (kept setAside) Error() string {
+	return "changed on disk and could not be put back; their version is in " + string(kept)
+}
+func (setAside) Is(target error) bool { return target == ErrChanged }
+
+// publishBack puts a changed file back; tests have the disk refuse it.
+var publishBack = publishNew
+
 // removeIfHolds takes path away only if it still holds want, moving it
 // in one step into keep rather than deleting it: an editor writing
 // through a file it already has open cannot be seen by any check, and
@@ -574,11 +601,11 @@ func removeIfHolds(path string, want []byte, keep string) error {
 	if got, err := os.ReadFile(kept); err == nil && bytes.Equal(got, want) {
 		return nil
 	}
-	if err := publishNew(kept, path); err != nil { // exclusive: never over a file made there since
+	if err := publishBack(kept, path); err != nil { // exclusive: never over a file made there since
 		if again, kerr := keepAside(kept, path, keep, false); kerr == nil {
 			kept = again
 		}
-		return fmt.Errorf("%w; their version is in %s", ErrChanged, kept)
+		return setAside(kept)
 	}
 	return ErrChanged
 }

@@ -94,7 +94,7 @@ func (a *app) search() {
 			if len(pl.items) == 0 {
 				pl.items = append(pl.items, palItem{kind: palLabel, name: "Recent"})
 			}
-			pl.items = append(pl.items, palItem{kind: palPage, name: n, p: a.g.find(n)})
+			pl.items = append(pl.items, pageItem(n, a.g.find(n), nil, q))
 		}
 		pl.chosen = a.nextChoice(-1, 1)
 		return
@@ -135,7 +135,7 @@ func (a *app) search() {
 		if i == palPages {
 			break
 		}
-		pl.items = append(pl.items, palItem{kind: palPage, name: h.p.name, p: h.p, match: h.match})
+		pl.items = append(pl.items, pageItem(h.p.name, h.p, h.match, q))
 	}
 	// "Create page" is the last resort: it closes the list when anything real
 	// matched, so Enter lands on the first real match.
@@ -210,6 +210,20 @@ func matchingLine(content, query string) (string, []int) {
 		}
 	}
 	return "", nil
+}
+
+// pageItem is a page's row. A journal day reads as its title does (Dec 4,
+// 2026), whatever the graph's date format, which still names the page; what
+// matched is marked in the words shown.
+func pageItem(name string, p *pageState, match []int, q string) palItem {
+	if p != nil && p.journal() {
+		name = p.shownName()
+		match = nil
+		if rank, shown := matchName(strings.ToLower(name), q); q != "" && rank >= 0 {
+			match = shown
+		}
+	}
+	return palItem{kind: palPage, name: name, p: p, match: match}
 }
 
 // matchName ranks how name (lower case) matches q: 0 the same, 1 a
@@ -462,7 +476,7 @@ func (a *app) paletteRow(c *ui.Context, i int, it palItem) {
 				result.DrawObjects(tiles.paint).Label(plainRuns(runs))
 			}
 			result.FontSize(listText().size).LineHeight(listText().lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-			tsCaption.on(ui.Text(c, it.p.name)).TextColor(th.text2).SingleLine().MaxWidth(pick[float32](a.phone, 80, 160)).Shrink(0)
+			tsCaption.on(ui.Text(c, it.p.shownName())).TextColor(th.text2).SingleLine().MaxWidth(pick[float32](a.phone, 80, 160)).Shrink(0)
 		default:
 			ui.RichText(c, matchSpans(it.name, it.match, th)...).FontSize(listText().size).LineHeight(listText().lh()).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 			if it.kind == palCommand {

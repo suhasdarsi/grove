@@ -12,33 +12,33 @@ import (
 )
 
 // Row geometry (DESIGN.md sections 0, 3 and 4). Each item of the note is
-// the content column, at most 820 wide, with a 64 gutter either side, and
-// is centered in the note: a depth-0 bullet's slot starts at the column's
-// left edge, its collapse arrow one step (24) into the gutter. Each level
-// indents 24.
-// colMax is the content column's widest (Quiet's page width); bulletD is
-// a bullet's diameter.
+// the content column, at most 680 wide, with a 64 gutter either side, and
+// is centered in the note: a depth-0 block's text starts on the column's
+// left edge, as the title does, its bullet and collapse arrow hung in the
+// gutter (sheet.hang). Each level indents 24.
+// colMax is the content column's widest; bulletD is a bullet's diameter.
 const (
-	colMax   float32 = 820
+	colMax   float32 = 680
 	itemMaxW         = colLeft + colMax + rowRight
 	bulletD  float32 = 6
 )
 
 const (
-	rowLeft   = 40 // where a depth-0 row's arrow slot starts
-	arrowW    = 24
-	bulletW   = 12               // the bullet's slot; the 6px dot is centered in it
-	bulletGap = 8                // bullet to text
-	colLeft   = rowLeft + arrowW // the gutter left of the content column (title, bullets, properties)
-	rowRight  = colLeft          // and right of it: the column sits in the middle
-	rowGap    = 6                // between rows, drawn as each row's bottom padding so the selection band is continuous
-	sidebarW  = 226
-	headerH   = 52                // the header row over the note, on the traffic lights' centre line
-	stripH    = 52                // the sidebar's top strip: the traffic lights, then the sidebar toggle (DESIGN.md 0.10)
-	lightsX   = 18                // the close button's top-left corner from the window's (TrafficLightPosition),
-	lightsY   = (stripH - 16) / 2 // centring the 16-tall buttons on the strip
-	lightsEnd = 80                // with the sidebar hidden, the header's controls start here, after the buttons
-	pollEvery = time.Second       // how often the page's file is checked for outside changes
+	rowLeft    = 20 // where a depth-0 row's arrow slot starts
+	arrowW     = 24
+	bulletW    = 12                            // the bullet's slot; the 6px dot is centered in it
+	bulletGap  = 8                             // bullet to text
+	bulletSlot = bulletW + bulletGap           // how far a depth-0 bullet hangs left of the column
+	colLeft    = rowLeft + bulletSlot + arrowW // the gutter left of the content column
+	rowRight   = colLeft                       // and right of it: the column sits in the middle
+	rowGap     = 6                             // between rows, drawn as each row's bottom padding so the selection band is continuous
+	sidebarW   = 226
+	headerH    = 52                // the header row over the note, on the traffic lights' centre line
+	stripH     = 52                // the sidebar's top strip: the traffic lights, then the sidebar toggle (DESIGN.md 0.10)
+	lightsX    = 18                // the close button's top-left corner from the window's (TrafficLightPosition),
+	lightsY    = (stripH - 16) / 2 // centring the 16-tall buttons on the strip
+	lightsEnd  = 80                // with the sidebar hidden, the header's controls start here, after the buttons
+	pollEvery  = time.Second       // how often the page's file is checked for outside changes
 )
 
 func (a *app) view(c *ui.Context) {
@@ -64,6 +64,8 @@ func (a *app) view(c *ui.Context) {
 			a.keptLater = nil
 		}
 	}()
+	// Before anything opens an editor (edit): the input as last drawn.
+	a.blockKeys = a.editing != nil && a.ref(a.editing).FocusWithin(c)
 	a.applyToggle(c, now)
 	if a.goTo != nil {
 		to := *a.goTo
@@ -304,8 +306,12 @@ func (a *app) header(c *ui.Context) {
 	})
 }
 
+// arrowsStay is whether Journals draw their fold arrows without a hover:
+// on a phone or tablet, which has none.
+func (a *app) arrowsStay() bool { return a.journal && (a.phone || onIOS) }
+
 // breadcrumb names the page and the blocks above the zoomed one, then the
-// zoomed block in text color, in the header row; each goes back to it
+// zoomed block, in the header row; each goes back to it
 // (Cmd+, goes back one), and a link in a crumb opens its page.
 func (a *app) breadcrumb(c *ui.Context) {
 	th := a.th
@@ -373,7 +379,7 @@ func (a *app) breadcrumb(c *ui.Context) {
 		runs, _ := zoomTagRuns(a.zoom, blockCrumb(a.zoom))
 		label := plainRuns(runs)
 		tsCrumbHere.on(ui.Text(c.Key("here"), pick(strings.TrimSpace(label) == "", "Untitled", label))).
-			TextColor(th.text).SingleLine().MaxWidth(240).Shrink(1)
+			TextColor(th.text2).SingleLine().MaxWidth(240).Shrink(1)
 	})
 }
 
@@ -381,7 +387,7 @@ func (a *app) breadcrumb(c *ui.Context) {
 // the blocks between, and the one shown.
 const maxCrumbs = 3
 
-// tsCrumbHere is a breadcrumb's current segment, in text color.
+// tsCrumbHere is a breadcrumb's current segment, at 500.
 var tsCrumbHere = tsUI.w(500)
 
 // crumbID names a crumb's text, as linkText knows texts.
@@ -406,7 +412,7 @@ func (a *app) dayHeading(c *ui.Context, p *pageState) {
 
 // emptyRow invites writing on a page with no blocks; clicking it adds one.
 func (a *app) emptyRow(c *ui.Context, p *pageState) {
-	t := tsBody.on(ui.Text(c, "Click to start writing")).TextColor(a.th.text2).Padding(0, a.gut, 0, a.gut+bulletW+bulletGap)
+	t := tsBody.on(ui.Text(c, "Click to start writing")).TextColor(a.th.text2).Padding(0, a.gut, 0, a.gut-a.hang()+bulletSlot)
 	if t.Clicked() {
 		a.cur = p
 		a.change(func() error {
@@ -472,11 +478,11 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 		top, bottom = headAbove-rowGap, headBelow
 	}
 	line := ui.Row(c).AlignItems(ui.Start).
-		Padding(top, a.gut, bottom, a.gut-arrowW+float32(24*r.depth))
+		Padding(top, a.gut, bottom, a.gut-a.hang()-arrowW+float32(24*r.depth))
 	hovered := line.Hovered()
 	line.Draw(func(p *ui.Painter, rc ui.Rect) {
 		if chosen { // one continuous band across the content width
-			p.Fill(ui.Rect{X: rc.X + a.gut - 8, Y: rc.Y, W: rc.W - 2*a.gut + 16, H: rc.H}, th.selection, 0)
+			p.Fill(ui.Rect{X: rc.X + a.gut - a.hang() - 8, Y: rc.Y, W: rc.W - 2*a.gut + a.hang() + 16, H: rc.H}, th.selection, 0)
 		}
 		a.drawGuides(p, rc, r, top+lh/2)
 	})
@@ -487,7 +493,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 		// The collapse arrow: shown on a collapsed block, and on an open
 		// block with children while its row is hovered; never on a leaf.
 		hasKids := (len(b.Children) > 0 || r.carryParent || r.queryBranch || r.virtualKids) && b != a.zoom && !r.queryResult
-		showArrow := hasKids && (b.Collapsed || hovered || a.journal)
+		showArrow := hasKids && (b.Collapsed || hovered || a.arrowsStay())
 		arrow := ui.Box(c.Key("arrow")).Size(arrowW, lh).Shrink(0)
 		if hasKids {
 			collapsed := b.Collapsed
@@ -889,6 +895,9 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 		TrackLines(&a.lines).
 		OnTextKey(func(k ui.TextKey) bool { defer a.use(s)(); return a.onKey(k) }).
 		OnPaste(func(t string) bool { defer a.use(s)(); return a.onPaste(t) })
+	if a.blockAsked == b {
+		a.blockAsked = nil // its request is applied as this frame ends
+	}
 	if parent := a.parentOf(b); parent != nil && core.IsTemplate(parent) {
 		in.Placeholder("Field name: default value").PlaceholderColor(th.text2)
 	}

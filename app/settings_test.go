@@ -187,7 +187,7 @@ func faceOf(g ui.Glyph) uintptr {
 func TestEveryWeightIsItsOwnFace(t *testing.T) {
 	seen := map[uintptr]int{}
 	for _, weight := range []int{400, 500, 600, 700} {
-		g := ui.Shape("W", ui.Font{Family: fontText, Size: 15, Weight: weight})
+		g := ui.Shape("W", ui.Font{Family: fontMono, Size: 15, Weight: weight})
 		if len(g) != 1 {
 			t.Fatalf("%d: %+v", weight, g)
 		}
@@ -201,14 +201,14 @@ func TestEveryWeightIsItsOwnFace(t *testing.T) {
 // Box drawing, blocks, numbers and symbols come from Paper Mono itself,
 // at its one advance, never from a fallback font.
 func TestBoxDrawingAndSymbolsArePaperMono(t *testing.T) {
-	ref := ui.Shape("W", ui.Font{Family: fontText, Size: 15})[0]
+	ref := ui.Shape("W", ui.Font{Family: fontMono, Size: 15})[0]
 	var chars []rune
 	for r := rune(0x2500); r <= 0x259F; r++ { // 128 box drawing, 32 blocks
 		chars = append(chars, r)
 	}
 	chars = append(chars, []rune("1234567890$,.×%@&#½²")...)
 	for _, r := range chars {
-		g := ui.Shape(string(r), ui.Font{Family: fontText, Size: 15})
+		g := ui.Shape(string(r), ui.Font{Family: fontMono, Size: 15})
 		if len(g) != 1 || faceOf(g[0]) != faceOf(ref) || g[0].Advance != ref.Advance {
 			t.Errorf("%q U+%04X not drawn in Paper Mono at its advance: %+v", r, r, g)
 		}

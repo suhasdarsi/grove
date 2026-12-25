@@ -13,15 +13,15 @@ import (
 
 // M5.0, the owner's review of 0.2.0 (DESIGN.md 0.12).
 
-// --- Four sizes ----------------------------------------------------------------
+// --- Five sizes ----------------------------------------------------------------
 
-// scaleSizes and scaleLines are DESIGN.md 0.12's sizes and their lines.
+// scaleSizes and scaleLines are the scale's sizes and their lines.
 var (
-	scaleSizes = map[float32]bool{26: true, 24: true, 18: true, 15: true, 13: true}
-	scaleLines = map[float32]bool{34: true, 32: true, 26: true, 24: true, 18: true}
+	scaleSizes = map[float32]bool{26: true, 22: true, 18: true, 15: true, 13: true}
+	scaleLines = map[float32]bool{34: true, 30: true, 26: true, 18: true}
 )
 
-func TestTheScaleHasFourSizes(t *testing.T) {
+func TestTheScaleHasFiveSizes(t *testing.T) {
 	sizes := map[float32]bool{}
 	for _, s := range typeScale {
 		if !scaleSizes[s.size] || !scaleLines[s.line] {
@@ -29,8 +29,8 @@ func TestTheScaleHasFourSizes(t *testing.T) {
 		}
 		sizes[s.size] = true
 	}
-	if len(sizes) != 4 {
-		t.Errorf("%d sizes drawn, want 4: %v", len(sizes), sizes)
+	if len(sizes) != 5 {
+		t.Errorf("%d sizes drawn, want 5: %v", len(sizes), sizes)
 	}
 	if tsCaption.size != tsUI.size || tsCaption.weight != 500 {
 		t.Errorf("caption %+v: the UI size at 500", tsCaption)
@@ -70,7 +70,7 @@ func offScale(src string) []string {
 // No file of app/ sets a size or line height from a number off the
 // scale: not 34, 21, 19, 14 or 12, and not a local `const fs, lh = 14, 21`.
 func TestNoSizeOffTheScale(t *testing.T) {
-	if bad := offScale("\tconst fs, lh = 14, 21\n\tsize := 12\n\tlineH = 24\n\tx := 14\n"); len(bad) != 2 {
+	if bad := offScale("\tconst fs, lh = 14, 21\n\tsize := 12\n\tlineH = 26\n\tx := 14\n"); len(bad) != 2 {
 		t.Fatalf("the check itself: %q", bad)
 	}
 	files, _ := filepath.Glob("*.go")
@@ -98,8 +98,8 @@ func TestNoSizeOffTheScale(t *testing.T) {
 
 // --- Headings -----------------------------------------------------------------
 
-// A heading block has 16 above its text and 4 below (DESIGN.md 0.12).
-func TestAHeadingHas16AboveAnd4Below(t *testing.T) {
+// A heading block has headAbove over its text and headBelow under it.
+func TestAHeadingHasItsSpaceAboveAndBelow(t *testing.T) {
 	for _, hd := range []string{"# one", "## two", "### three", "#### four"} {
 		h := open(t, "pages/p.md", map[string]string{"pages/p.md": "- before\n- " + hd + "\n- after\n"})
 		h.tt.SetSize(1440, 900)

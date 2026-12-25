@@ -102,28 +102,35 @@ func ednConfig(dir string) Config {
 // does not know, and writes it atomically. A file it can't read as a
 // JSON object is left as it is, with the error.
 func UpdateConfig(dir string, edit func(*Config)) error {
+	_, _, err := updateConfig(dir, edit)
+	return err
+}
+
+// updateConfig is UpdateConfig giving the bytes the file held and those
+// written: after is nil when nothing was to be written.
+func updateConfig(dir string, edit func(*Config)) (before, after []byte, err error) {
 	if err := within(dir, HomeDir); err != nil {
-		return err
+		return nil, nil, err
 	}
 	path := filepath.Join(dir, filepath.FromSlash(ConfigFile))
 	if CloudPlaceholder(path) {
-		return errors.New("download the graph settings in Files or Finder before changing them")
+		return nil, nil, errors.New("download the graph settings in Files or Finder before changing them")
 	}
 	raw := map[string]json.RawMessage{}
 	data, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
-		return err
+		return nil, nil, err
 	default:
 		if err := json.Unmarshal(data, &raw); err != nil || raw == nil {
-			return fmt.Errorf("%s is not a config Grove can read; nothing changed", ConfigFile)
+			return nil, nil, fmt.Errorf("%s is not a config Grove can read; nothing changed", ConfigFile)
 		}
 	}
 	var c Config
 	if data != nil {
 		if err := json.Unmarshal(data, &c); err != nil { // a setting of another kind: the user's
-			return fmt.Errorf("%s holds a setting Grove can't read (%v); nothing changed", ConfigFile, err)
+			return nil, nil, fmt.Errorf("%s holds a setting Grove can't read (%v); nothing changed", ConfigFile, err)
 		}
 	}
 	edit(&c)
@@ -140,19 +147,19 @@ func UpdateConfig(dir string, edit func(*Config)) error {
 	set("carriedFromLogseq", c.Carried, !c.Carried)
 	out, err := json.MarshalIndent(raw, "", "  ")
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	out = append(out, '\n')
 	if bytes.Equal(out, data) {
-		return nil
+		return data, nil, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
+		return nil, nil, err
 	}
 	if CloudPlaceholder(path) {
-		return errors.New("graph settings went offline while saving")
+		return nil, nil, errors.New("graph settings went offline while saving")
 	}
-	return ReplaceFile(path, data, data != nil, out)
+	return data, out, ReplaceFile(path, data, data != nil, out)
 }
 
 // CarryLogseq moves an older graph's housekeeping from logseq/ to grove/:

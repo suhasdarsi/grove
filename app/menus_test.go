@@ -38,6 +38,7 @@ func TestChoiceListInShortWindow(t *testing.T) {
 	h.tt.SetInsets(0, 0, 60, 0)
 	h.tt.Frame()
 	h.openTagTable("Team")
+	h.unfold()
 	h.clickNth("Edit Status", 2)
 	h.tt.Frame()
 	edit := h.a.supertagEdit
@@ -78,7 +79,7 @@ func TestSettingsFontMenuKeyboard(t *testing.T) {
 	h.key(0, ui.KeyDown)
 	h.key(0, ui.KeyEnter)
 	h.tt.Frame()
-	if s := readSettings(h.a.settingsFile); s.TextFont != fontText {
+	if s := readSettings(h.a.settingsFile); s.TextFont != fontMono {
 		t.Fatalf("font setting %q", s.TextFont)
 	}
 }

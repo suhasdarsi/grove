@@ -218,6 +218,9 @@ func (a *app) renameFieldHere(p *pageState, plan core.FieldRenamePlan) {
 // field to its new name (else they would be dropped as a field the tag
 // no longer has). It says whether it moved one.
 func (a *app) carryFieldView(tag, from, to string) bool {
+	if a.columns[a.columnKey(tag, from)] { // a column shown stays shown under its new name
+		a.keepColumn(tag, to)
+	}
 	v, ok := a.prefs.TagViews[tagViewKey(a.dir, tag)]
 	if !ok {
 		return false

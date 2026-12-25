@@ -28,6 +28,7 @@ func TestLinksCompleteInFieldEditors(t *testing.T) {
 			"pages/Duneside.md": "- a page\n",
 		})
 		size(h)
+		h.unfold()
 		h.click("Empty")
 		h.tt.Frame()
 		h.typeEach("by [[Dunes")
@@ -78,6 +79,7 @@ func TestAtWorksInFieldEditors(t *testing.T) {
 	h := pickGraph(t)
 	h.tt.Frame()
 	h.openTagTable("Book")
+	h.unfold()
 	h.click("Edit Press")
 	h.tt.Frame()
 	h.typeEach("@dunes")

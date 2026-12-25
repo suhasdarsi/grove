@@ -19,8 +19,9 @@ func TestPageTagsAndFieldsUnderTheTitle(t *testing.T) {
 	})
 	h.tt.Frame()
 	h.wantFileOf("pages/Post.md", "#[[Blog Post]]\nStatus: Draft\nPublished:\n\n- Body\n")
-	h.shown("#Blog Post", "Status", "Draft", "Published", "Body")
-	h.shown("Empty") // an empty value shows a faint placeholder
+	h.shown("#Blog Post", "Status", "Draft", "1 empty field", "Body")
+	h.unfold()
+	h.shown("Published", "Empty") // an empty value shows a faint placeholder
 	if h.tt.HasText("Status: Draft") || h.tt.HasText("#[[Blog Post]]") {
 		t.Fatalf("raw header shown: %q", h.tt.Texts())
 	}

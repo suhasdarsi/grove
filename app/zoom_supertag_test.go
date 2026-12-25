@@ -33,7 +33,7 @@ func TestZoomedOrganizationBlockShowsChipsAndEditsItsOwnFields(t *testing.T) {
 	page := h.a.shown
 	block := page.doc.Blocks[0]
 	h.shown("Auvik #Organization", "Verify the asset inventory.", "Cybersecurity") // an ordinary block, open in place
-	h.tt.ClickAt(h.a.boxes[block].X+h.a.gut+bulletW/2, h.a.boxes[block].Y+tsBody.line/2)
+	h.tt.ClickAt(h.a.boxes[block].X+h.a.bulletAt(0), h.a.boxes[block].Y+tsBody.line/2)
 	h.tt.Advance(time.Second)
 	if h.a.shown != page || h.a.zoom != block {
 		t.Fatal("the journal bullet did not zoom to Auvik")

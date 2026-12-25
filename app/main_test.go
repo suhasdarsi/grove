@@ -102,6 +102,20 @@ func (h *harness) click(s string) {
 	}
 }
 
+// unfold shows the empty fields a page or a tag's table keeps out of the way,
+// where there are any.
+func (h *harness) unfold() {
+	h.t.Helper()
+	for _, s := range h.tt.Texts() {
+		if (strings.HasSuffix(s, " empty field") || strings.HasSuffix(s, " empty fields")) && s[0] >= '1' && s[0] <= '9' {
+			h.click(s)
+			h.tt.Frame()
+			h.tt.Frame()
+			return
+		}
+	}
+}
+
 // editAt edits the block whose content is s with the caret at caret.
 func (h *harness) editAt(s string, caret int) {
 	h.t.Helper()
@@ -1061,14 +1075,14 @@ func TestFontsAreBundled(t *testing.T) {
 	if data, err := os.ReadFile("fonts/PaperMono-OFL.txt"); err != nil || !strings.Contains(string(data), "SIL OPEN FONT LICENSE") || !strings.Contains(string(data), "Paper Mono") {
 		t.Errorf("fonts/PaperMono-OFL.txt: %v", err)
 	}
-	if fontText != "Paper Mono" || fontMono != "Paper Mono" {
-		t.Fatalf("fonts %q, %q; want Paper Mono for both", fontText, fontMono)
+	if fontText != fontSans || fontMono != "Paper Mono" {
+		t.Fatalf("fonts %q, %q; want the system sans for notes and Paper Mono for code", fontText, fontMono)
 	}
 	// Mono: every character the same advance, at every weight Grove draws.
 	var adv float32
 	for _, w := range []int{400, 500, 600, 700} {
 		for _, s := range []string{"W", "i", "↑"} { // ⌘ and ⇧ are drawn wider
-			g := ui.Shape(s, ui.Font{Family: fontText, Size: 15, Weight: w})
+			g := ui.Shape(s, ui.Font{Family: fontMono, Size: 15, Weight: w})
 			if len(g) != 1 || g[0].Advance <= 0 {
 				t.Fatalf("Paper Mono %d does not shape %q: %+v", w, s, g)
 			}

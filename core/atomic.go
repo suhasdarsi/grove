@@ -127,7 +127,7 @@ func ReplaceFile(path string, old []byte, existed bool, data []byte) error {
 		}
 		// Another program's save: put back at once.
 		if err := swapFiles(tmp, path); err != nil {
-			return fmt.Errorf("%w; their version is in %s", ErrChanged, tmp)
+			return fmt.Errorf("%w; %w, and their version is in %s", ErrChanged, errLeftInPlace, tmp)
 		}
 		back, rerr := os.ReadFile(tmp)
 		if rerr != nil {
@@ -180,6 +180,10 @@ func swapUnsupported(err error) bool {
 	}
 	return false
 }
+
+// errLeftInPlace marks ReplaceFile's error when another program's save
+// could not be swapped back: the new bytes are the ones at the path.
+var errLeftInPlace = errors.New("the new text is in place")
 
 // afterTemp, in tests, runs once ReplaceFile's new bytes are on disk
 // beside the file: where another writer could race it.
