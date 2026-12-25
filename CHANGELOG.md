@@ -12,7 +12,10 @@ All notable changes to Grove are recorded here. The format follows
   you were writing in changed on disk (linked references, a task carried
   to Today).
 - A block being edited in the right sidebar stays there when its page
-  changes on disk.
+  changes on disk, and you are told when a sidebar page is reloaded.
+- Undo after a page was removed outside Grove brings back what its file
+  held. It no longer writes an older version back over a removed or
+  recreated file.
 
 ## [0.30.0] - 2026-12-24
 

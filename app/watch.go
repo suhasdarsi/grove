@@ -157,6 +157,14 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 			if _, err := os.Lstat(path); err == nil {
 				continue // a link to a disk that is away: the page is not deleted
 			}
+			// Gone from the screen: a step of undo, which writes back what
+			// the file held. Gone unseen: older steps must not write it back.
+			if a.visible(p) {
+				a.cur = p
+				a.pushUndo()
+			} else {
+				a.dropUndo(p)
+			}
 			a.removed(p)
 		}
 	}
@@ -227,11 +235,12 @@ func (a *app) added(f pageFile, st stamp) {
 		p = &pageState{name: f.name, rel: f.rel}
 		a.g.byName[strings.ToLower(f.name)] = p
 	}
+	// Undo steps made before this file was read would write their text
+	// over it, with no backup.
+	a.dropUndo(p)
 	if p.rel != f.rel {
 		// The page is another file from now on (a day of one title, newer
-		// or older): undo steps made on the other file's text would be
-		// written into this one.
-		a.dropUndo(p)
+		// or older).
 		a.switchedFile = p // and no editor carries across (replaceDoc)
 	}
 	defer a.g.addLegacy(p)
@@ -489,7 +498,7 @@ func (a *app) showDisk(p *pageState, data []byte) {
 	}
 	p.exists, p.gone = true, false
 	a.replaceDoc(p, core.ParseBytes(data))
-	if shown {
+	if shown || slices.ContainsFunc(a.pane, func(e paneEntry) bool { return e.p == p }) {
 		a.notice = p.name + " changed on disk and was reloaded."
 	}
 }
