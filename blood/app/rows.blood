@@ -590,7 +590,8 @@ fn App.query_rows(mut a: App, p: u32, b: u32, q: grove.core.Query, depth: u64, m
         if q.field.len() > 0 {
             let at = grove.core.find_field(defs, q.field) ?? 0
             let value = a.view_value(fp, fb, defs[at].name)
-            if !defs[at].matches(value, q.value, a.g.format) { continue }
+            let fits = if defs[at].type_of() == .Reference { defs[at].match_ref(value, q.value, a.g.format) { id => a.title_of(id) } } else { defs[at].matches(value, q.value, a.g.format) }
+            if !fits { continue }
         }
         list.push((fp, fb))
     }
@@ -671,7 +672,7 @@ fn App.arrange(mut a: App, tag: str, move list: Vec<(u32, u32)>, v: TagView) -> 
         list = [list[k] for k in order]
     } else if grove.core.find_field(defs, v.sort) is .Some(i) {
         let keys: Vec<grove.core.SortKey> = []
-        for f in list { let (p, b) = f; let value = a.view_value(p, b, defs[i].name); keys.push(defs[i].key(value, format)) }
+        for f in list { let (p, b) = f; keys.push(defs[i].key(a.sort_value(defs[i], p, b), format)) }
         let order = [k for k in 0..list.len()]
         order.sort_by { x, y =>
             let c = grove.core.compare_keys(keys[x], keys[y], v.desc)
@@ -685,7 +686,7 @@ fn App.arrange(mut a: App, tag: str, move list: Vec<(u32, u32)>, v: TagView) -> 
     let groups: Vec<Group> = []
     for f in list {
         let (p, b) = f
-        let value = a.view_value(p, b, defs[i].name)
+        let value = a.sort_value(defs[i], p, b)
         let key = defs[i].key(value, format)
         let id = key.id()
         let at = ids.len()
@@ -701,6 +702,12 @@ fn App.arrange(mut a: App, tag: str, move list: Vec<(u32, u32)>, v: TagView) -> 
     let order = [k for k in 0..groups.len()]
     order.sort_by { x, y => grove.core.compare_keys(keys[x], keys[y], false) }
     [groups[k].clone() for k in order]
+}
+
+/// A field's value as a table sorts and groups it: a reference by the name of what it links to.
+fn App.sort_value(mut a: App, f: grove.core.Field, p: u32, b: u32) -> str {
+    let value = a.view_value(p, b, f.name)
+    if f.type_of() == .Reference { a.ref_shown(value) } else { value }
 }
 
 /// A value without its link's brackets.
@@ -901,6 +908,11 @@ fn App.lay_block(mut a: App, r: Row, edited: bool, width: f32) -> u32 {
     let at = (a.laid.len() - 1).to_u32()
     a.laid_at.insert(key, LaidKey { at, text, width, size: base.style.size, weight: base.style.weight, turn })
     at
+}
+
+/// A block's name by its id: its first line without its tags.
+fn App.title_of(a: App, id: str) -> Option<str> {
+    match a.block_with(id) { .Some(at) => { let (p, b) = at; .Some(grove.core.block_title(a.block(p, b))) }, .None => .None }
 }
 
 fn reference_text(g: grove.core.Graph, id: str) -> str {

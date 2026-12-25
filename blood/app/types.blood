@@ -105,10 +105,10 @@ fn App.picked_tag(mut a: App, tag: str) {
 // ---- making pages and types
 
 /// Whether a page of this name can be made: a name a file can hold, taken by no page that has one.
-fn App.new_page_name(a: App, name: str, cur: u32) -> bool {
+fn App.new_page_name(a: App, name: str) -> bool {
     if name.len() == 0 || grove.core.has_any(name, b"[]\r\n") || grove.core.file_for(name, a.g.format).starts_with("journals/") { return false }
     match a.g.find(name) {
-        .Some(p) => p == cur || (!a.g.pages[p.to_u64()].has_file() && !a.files[p.to_u64()].dirty)
+        .Some(p) => p != a.cur && !a.g.pages[p.to_u64()].has_file() && !a.files[p.to_u64()].dirty
         .None => true
     }
 }
@@ -169,7 +169,7 @@ fn App.create_note(mut a: App) {
     let why = ""
     if name.len() == 0 { why = "Enter a title" }
     else if a.doc(tag).template() is .None { why = "$typ has no template" }
-    else if !a.new_page_name(name, NONE) { why = "\"$name\" already exists" }
+    else if !a.new_page_name(name) { why = "\"$name\" already exists" }
     if why.len() > 0 {
         if a.typing.take() is .Some(t) { t.problem = why.clone(); a.typing = .Some(move t) }
         a.stale = true
@@ -191,7 +191,7 @@ fn App.add_new_type(mut a: App, p: u32, typed: str) {
     else {
         let made = if a.g.find(name) is .Some(t) { a.doc(t).template() is .Some(_) } else { false }
         if !made {
-            if !a.new_page_name(name, p) { why = "\"$name\" is already a page. Configure its supertag there or choose another name." }
+            if !a.new_page_name(name) { why = "\"$name\" is already a page. Configure its supertag there or choose another name." }
             else {
                 let t = a.page_named(name)
                 let i = t.to_u64()

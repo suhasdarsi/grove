@@ -39,6 +39,7 @@ fn App.sync(mut a: App) {
         a.push_undo()
         if a.edit.take() is .Some(now) { now.typing = true; a.edit = .Some(move now) }
     }
+    if was.len() == 0 && e.input.text == ">" { a.field_at = .Some((e.page, e.block)) }
     a.g.pages[e.page.to_u64()].doc.set_content(e.block, e.input.text)
     if e.page != a.page && a.screen == .Page && !a.kept.contains((e.page, e.block)) { a.kept.push((e.page, e.block)) }
     a.touch(e.page)
@@ -67,7 +68,6 @@ fn floor_char(s: str, i: u64) -> u64 {
 /// Text typed, or put in by an input method.
 pub fn App.type_text(mut a: App, text: str) {
     if a.edit is .None { return }
-    let pair = ""
     if a.edit.take() is .Some(e) {
         let i = e.input.clone()
         i.composing = ""
@@ -80,17 +80,8 @@ pub fn App.type_text(mut a: App, text: str) {
             i.insert("$text$words$closer")
             i.anchor = lo + text.len()
             i.caret = i.anchor + words.len()
-        } else if (text == "]" || text == ")") && next == text && i.plain() && paired(i.text, i.caret, text) {
-            i.put(i.caret + 1)
         } else {
-            i.insert(text)
-            if text == "[" && i.text[..i.caret].ends_with("[[") { pair = "]]" }
-            if text == "(" && i.text[..i.caret].ends_with("((") { pair = "))" }
-            if pair.len() > 0 && !i.text[i.caret..].starts_with(pair) {
-                let at = i.caret
-                i.insert(pair)
-                i.put(at)
-            }
+            insert_paired(mut i, text)
         }
         e.input = move i
         e.goal = -1.0
@@ -98,6 +89,22 @@ pub fn App.type_text(mut a: App, text: str) {
     }
     a.sync()
     a.complete()
+}
+
+/// Puts typed text in: a closer typed over the one already there passes it, and `[[` or `((`
+/// gets its closer.
+fn insert_paired(mut i: Input, text: str) {
+    let next = if i.caret < i.text.len() { i.text[i.caret..cluster_end(i.text, i.caret)].clone() } else { "" }
+    if (text == "]" || text == ")") && next == text && i.plain() && paired(i.text, i.caret, text) { i.put(i.caret + 1); return }
+    i.insert(text)
+    let pair = ""
+    if text == "[" && i.text[..i.caret].ends_with("[[") { pair = "]]" }
+    if text == "(" && i.text[..i.caret].ends_with("((") { pair = "))" }
+    if pair.len() > 0 && !i.text[i.caret..].starts_with(pair) {
+        let at = i.caret
+        i.insert(pair)
+        i.put(at)
+    }
 }
 
 /// Whether the closer after the caret belongs to a `[[` or `((` before it on the line.

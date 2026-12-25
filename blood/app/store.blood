@@ -282,8 +282,8 @@ fn App.take_page(mut a: App, i: u64, move data: Vec<u8>) needs { World } {
     a.files[i].base = move data
     a.files[i].had = true
     a.files[i].failed = ""
-    a.undo = [s.clone() for s in a.undo if s.page != p]
-    a.redo = [s.clone() for s in a.redo if s.page != p]
+    a.undo = [without(s, p) for s in a.undo if s.page != p]
+    a.redo = [without(s, p) for s in a.redo if s.page != p]
     if a.chosen is .Some(c) { if c.page == p { a.chosen = .None } }
     a.forget_layout()
     if a.page == p { a.zoom = if zoom.len() > 0 { match a.doc(p).locate(zoom) { .Some(x) => x.id, .None => NONE } } else { NONE } }
@@ -529,4 +529,11 @@ fn own_program() -> str needs { World } {
     let said = grove.core.text_of(raw.view_of())
     if !said.contains("/") { return "" }
     std.sys.Fs.resolve(said) ?? said
+}
+
+/// A step without its change to a second page, when that page has been read anew.
+fn without(s: Step, p: u32) -> Step {
+    let out = s.clone()
+    if out.also is .Some(other) { let (q, _) = other; if q == p { out.also = .None } }
+    out
 }

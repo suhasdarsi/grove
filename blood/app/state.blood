@@ -40,7 +40,7 @@ pub struct Chosen { page: u32, anchor: u32, head: u32 }
 
 /// A page as it was. A `quiet` step changed only what a page's blocks do not show: going back
 /// over it leaves the view where it is.
-pub struct Step { page: u32, doc: grove.core.Doc, focus: u32, caret: u64, zoom: u32, quiet: bool = false }
+pub struct Step { page: u32, doc: grove.core.Doc, focus: u32, caret: u64, zoom: u32, quiet: bool = false, also: Option<(u32, grove.core.Doc)> = .None }
 
 /// What a line being typed outside the outline is for.
 @derive(Eq)
@@ -206,6 +206,8 @@ pub struct App {
     tagged_was: Vec<str> = []
     /// The block tagging last gave its first children: Enter at its end goes on beside it.
     grew: Option<(u32, u32)> = .None
+    /// An empty block `>` was typed in: it lists the fields of the type over it.
+    field_at: Option<(u32, u32)> = .None
 
     pub w: f32 = 1100.0
     pub h: f32 = 760.0
@@ -581,11 +583,14 @@ fn App.opposite(mut a: App, s: Step) -> Step {
     a.cur = s.page
     let now = a.step_now()
     a.cur = was
+    if s.also is .Some(other) { let (p, _) = other; now.also = .Some((p, a.g.pages[p.to_u64()].doc.clone())) }
     now
 }
 
 fn App.put_back(mut a: App, move s: Step) {
-    let Step { page, doc, focus, caret, zoom, quiet } = move s
+    let Step { page, doc, focus, caret, zoom, quiet, also } = move s
+    // Another page changed in the same step: a definition given a field.
+    if also is .Some(other) { let (p, was) = other; a.g.pages[p.to_u64()].doc = was.clone(); a.touch(p); a.defs = a.g.defs() }
     if quiet {
         // What is edited or zoomed is found again by its place.
         let editing: Option<Vec<u64>> = .None

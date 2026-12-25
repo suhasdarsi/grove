@@ -69,6 +69,7 @@ pub enum Act {
     ViewMenu { page: u32, what: str }
     DefMenu { page: u32, name: str }
     DefType { page: u32, name: str, kind: grove.core.FieldType }
+    DefFrom { page: u32, name: str, from: str }
     /// What the right button opens over a tag, and over a tag on its page.
     TagMenu { name: str }
     ChipMenu { page: u32, name: str }
@@ -377,6 +378,7 @@ pub fn App.act(mut a: App, act: Act) {
         .ViewMenu { page, what } => a.view_menu(page, what)
         .DefMenu { page, name } => a.def_menu(page, name)
         .DefType { page, name, kind } => { a.menu = .None; a.cur = page; let _ = a.change({ mut d => try { d.set_field_type(name, kind)?; "" } catch { e => e.message.clone() } }) }
+        .DefFrom { page, name, from } => { a.menu = .None; a.cur = page; let _ = a.change({ mut d => try { d.set_field_type(name, grove.core.FieldType.Reference)?; d.set_field_from(name, from)?; "" } catch { e => e.message.clone() } }) }
         .TagMenu { name } => a.tag_menu(name)
         .ChipMenu { page, name } => a.chip_menu(page, name)
         .ColorMenu { name } => a.color_menu(name)
@@ -545,7 +547,8 @@ fn App.insert_line(mut a: App, text: str) {
         a.menu = .Some(move m)
         if filter { a.refill(); return }
     }
-    if a.typing.take() is .Some(t) { t.input.insert(text); a.typing = .Some(move t) }
+    let value = a.field_line_typed() is .Some(_)
+    if a.typing.take() is .Some(t) { if value { insert_paired(mut t.input, text) } else { t.input.insert(text) }; a.typing = .Some(move t) }
     a.typed()
 }
 

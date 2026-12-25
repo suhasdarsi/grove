@@ -282,3 +282,124 @@ test "references count header lines and field lines, and a zoomed block lists wh
         clear_folder(home)
     } }
 }
+
+const STORY: str = "- Supertag fields\n  supertag-template:: true\n\t- Author:\n\t\t- type: reference\n\t\t- from: Person\n\t- Cast:\n\t\t- type: reference\n\t\t- from: Person\n"
+
+fn writers() -> Vec<(str, str)> {
+    [("pages/Person.md", PERSON.clone()), ("pages/Story.md", STORY.clone()), ("pages/Ada.md", "#Person\n\n- A note\n"), ("pages/June.md", "#Person\n\n- More\n"), ("pages/Team.md", "- Adam #Person\n")]
+}
+
+fn labels(h: Sit) -> str { if h.a.menu is .Some(m) { std.text.join([i.label.clone() for i in m.items], ",") } else { "(no list)" } }
+
+test "a reference field's editor lists its type's pages and blocks, makes a new one, and keeps what is written" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let files = writers()
+        files.push(("pages/Dune.md", "#Story\nAuthor: someone\n\n- body\n"))
+        let h = begin(home, files)?
+        h.page("Dune")
+        assert h.press("Change Author")
+        // Everything of the type, nothing chosen: Enter keeps what is written.
+        assert labels(h) == "Ada,Adam,June"
+        h.key("Enter")
+        assert h.file("pages/Dune.md") == "#Story\nAuthor: someone\n\n- body\n"
+        assert h.press("Change Author")
+        h.type("Ju")
+        assert labels(h) == "June,Ju"
+        // Over plain text nothing is chosen until a key walks the list.
+        h.key("Down")
+        h.key("Enter")
+        assert h.file("pages/Dune.md") == "#Story\nAuthor: [[June]]\n\n- body\n"
+        // A new one of the type is made only when picked.
+        assert h.press("Change Author")
+        h.type("Frank")
+        assert labels(h) == "Frank"
+        assert h.item("Frank")
+        assert h.file("pages/Dune.md") == "#Story\nAuthor: [[Frank]]\n\n- body\n"
+        assert h.file("pages/Frank.md").starts_with("#Person\n")
+        clear_folder(home)
+    } }
+}
+
+test "a pick in a reference field replaces only the link being typed, and a block is linked by id" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let files = writers()
+        files.push(("pages/p.md", "- Dune #Story\n\t- Cast: [[June]], x\n"))
+        let h = begin(home, files)?
+        h.page("p")
+        assert h.at("Cast:")
+        assert h.a.menu is .None
+        h.key("Backspace")
+        h.type("Adam")
+        assert labels(h) == "Adam"
+        h.key("Enter")
+        let saved = h.file("pages/p.md")
+        let team = h.file("pages/Team.md")
+        assert team.starts_with("- Adam #Person\n  id:: ")
+        let id = team["- Adam #Person\n  id:: ".len()..team.len() - 1].clone()
+        assert saved == "- Dune #Story\n\t- Cast: [[June]], (($id))\n"
+        h.key("Cmd+z")
+        assert h.file("pages/p.md") == "- Dune #Story\n\t- Cast: [[June]], Adam\n"
+        clear_folder(home)
+    } }
+}
+
+test "@ links a page or a tagged block, and a field's editor offers it too" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let files = writers()
+        files.push(("pages/p.md", "- with\n"))
+        let h = begin(home, files)?
+        h.page("p")
+        assert h.at("with")
+        h.type(" x@ju")
+        assert h.a.menu is .None
+        h.key("Backspace"); h.key("Backspace"); h.key("Backspace"); h.key("Backspace")
+        h.type("@jun")
+        assert labels(h) == "June"
+        h.key("Enter")
+        assert h.file("pages/p.md") == "- with [[June]]\n"
+        h.type(" @adam")
+        h.key("Enter")
+        assert h.file("pages/p.md").starts_with("- with [[June]] ((")
+        clear_folder(home)
+    } }
+}
+
+test "> under a typed block lists its fields, adds a new one to the definition in one undo step, and can stay a quote" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Book.md", BOOK.clone()), ("pages/p.md", "- Dune #Book\n\t-\n")])?
+        h.page("p")
+        h.a.paint()
+        let at = h.a.doc(h.a.page).children(h.a.doc(h.a.page).top[0])[0]
+        h.a.edit_at(h.a.page, at, 0)
+        h.go()
+        h.type(">")
+        assert labels(h) == "Author,Status"
+        h.type("Pages")
+        assert labels(h) == "Pages"
+        h.key("Enter")
+        assert h.file("pages/p.md") == "- Dune #Book\n\t- Pages: \n"
+        assert h.file("pages/Book.md").contains("\t- Pages:\n")
+        h.key("Cmd+z")
+        assert h.file("pages/p.md") == "- Dune #Book\n\t- >Pages\n"
+        assert h.file("pages/Book.md") == BOOK
+        clear_folder(home)
+    } }
+}
+
+test "a definition's field takes a type from its menu" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Person.md", PERSON.clone()), ("pages/Book.md", BOOK.clone())])?
+        h.a.open_named("Book")
+        h.go()
+        let p = h.a.page
+        h.a.def_menu(p, "Author")
+        assert h.item("Person")
+        assert h.file("pages/Book.md").contains("\t- Author:\n\t\t- type: reference\n\t\t- from: Person\n")
+        clear_folder(home)
+    } }
+}

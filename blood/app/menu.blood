@@ -3,7 +3,10 @@
 namespace grove.app
 
 @derive(Copy, Eq, Show)
-pub enum MenuKind { Palette, Pages, Tags, Blocks, Slash, List, Calendar }
+pub enum MenuKind { Palette, Pages, Tags, Blocks, Slash, At, Refs, Fields, List, Calendar }
+
+/// A list under what is being written: the keys stay the text's, but for those that walk it.
+pub fn MenuKind.passive(k: MenuKind) -> bool { k == .Pages || k == .Tags || k == .Blocks || k == .Slash || k == .At || k == .Refs || k == .Fields }
 
 /// A line of a menu. `fresh` is what is said before the name of something it would make.
 pub struct MenuItem { label: str, act: Act = Act.Nothing, detail: str = "", icon: str = "", head: str = "", on: bool = false, danger: bool = false, hue: Ink = Ink {}, icon_ink: Ink = Ink {}, bold: str = "", fresh: str = "" }
@@ -28,6 +31,9 @@ pub struct Menu {
     input: Input = Input {}
     /// Where in the block what is being completed starts.
     from: u64 = 0
+    /// Where what a reference field's pick replaces ends, and the type it takes.
+    end: u64 = 0
+    to: str = ""
     /// What typing something not listed does.
     page: u32 = NONE
     block: u32 = NONE
@@ -195,8 +201,19 @@ fn completing(s: str, caret: u64) -> Option<(MenuKind, u64)> {
     k = caret
     while k > from && grove.core.is_tag_char(char_at(s, cluster_start(s, k))) { k = cluster_start(s, k) }
     if k > from && byte_at(s, k - 1) == '#' && (k - 1 == from || byte_at(s, k - 2) == ' ' || byte_at(s, k - 2) == '\t' || byte_at(s, k - 2) == '(') { return .Some((MenuKind.Tags, k)) }
+    // `@` at the start of a line or after a space: never in an email.
+    j = caret
+    while j > from && caret - j <= AT_MOST {
+        j -= 1
+        if byte_at(s, j) != '@' { continue }
+        if j > from && byte_at(s, j - 1) != ' ' && byte_at(s, j - 1) != '\t' || j + 1 < caret && byte_at(s, j + 1) == ' ' { break }
+        return .Some((MenuKind.At, j + 1))
+    }
     .None
 }
+
+/// The most typed after `@` that is still a name being looked for.
+const AT_MOST: u64 = 60
 
 const SLASH: [(str, str, str); 16] = [
     ("TODO", "task", "Basic"), ("DOING", "task", "Basic"), ("DONE", "task", "Basic")
@@ -210,13 +227,40 @@ const SLASH: [(str, str, str); 16] = [
 /// Opens, narrows or closes the list for what is being written at the caret.
 pub fn App.complete(mut a: App) {
     a.menu = .None
+    if a.typing is .Some(_) { a.complete_value(); return }
     let .Some(e) = a.edit.clone() else { return }
     let i = e.input
-    if !i.plain() || i.composing.len() > 0 { return }
-    let .Some(found) = completing(i.text, i.caret) else { return }
+    if i.composing.len() > 0 { return }
+    // A reference field's line lists its type's things. With `[[`, `((` or `@` open and none
+    // matching, and for `/` and `#` on its line, the usual lists open as anywhere.
+    if a.ref_typing() is .Some(t) {
+        let other = if completing(i.text, i.caret) is .Some(found) { let (kind, _) = found; kind == .Slash || kind == .Tags } else { false }
+        if !other {
+            if t.list && a.ref_list(t) { return }
+            if !t.linking { return }
+        }
+    }
+    if !i.plain() { return }
+    let types: Vec<str> = []
+    let field: Option<str> = .None
+    if a.field_at == .Some((e.page, e.block)) {
+        field = field_query(i.text, i.caret)
+        if field is .None { a.field_at = .None } else { types = a.types_over(e.page, e.block) }
+    }
+    let .Some(found) = completing(i.text, i.caret) else {
+        if field is .Some(q) { if types.len() > 0 { a.field_list(q, types) } }
+        return
+    }
     let (kind, from) = found
-    let query = i.text[from..i.caret].clone()
+    a.offer(kind, from, i.text, i.caret)
+}
+
+/// Opens the list of one kind for what is typed from `from` to the caret.
+fn App.offer(mut a: App, kind: MenuKind, from: u64, text: str, caret: u64) {
+    let query = text[from..caret].clone()
     let items: Vec<MenuItem> = []
+    let own_page = if a.edit is .Some(e) { e.page } else { NONE }
+    let own_block = if a.edit is .Some(e) { e.block } else { NONE }
     match kind {
         .Slash => {
             let q = grove.core.lower(query)
@@ -230,8 +274,9 @@ pub fn App.complete(mut a: App) {
         }
         .Blocks => {
             if grove.core.trim(query).len() == 0 { return }
-            for m in a.palette_items(query) { if m.head == "Blocks" && items.len() < 10 { let own = match m.act { .OpenBlock { page, block } => page == e.page && block == e.block, _ => false }; if !own { items.push(MenuItem { head: "", ..m.clone() }) } } }
+            for m in a.palette_items(query) { if m.head == "Blocks" && items.len() < 10 { let own = match m.act { .OpenBlock { page, block } => page == own_page && block == own_block, _ => false }; if !own { items.push(MenuItem { head: "", ..m.clone() }) } } }
         }
+        .At => items = a.object_items(query)
         _ => {
             let (listed, exact) = a.names_like(query, kind == .Tags, if kind == .Tags { 200 } else { 8 })
             // A type is given by a link or on its note's page, not by a hashtag.
@@ -248,10 +293,11 @@ pub fn App.complete(mut a: App) {
 
 /// Puts the chosen line of the list in the block.
 fn App.take_completion(mut a: App, m: Menu, i: u64) {
-    let .Some(e) = a.edit.clone() else { return }
+    let .Some(input) = a.written() else { return }
     let item = m.items[i].clone()
-    let s = e.input.text
-    let caret = e.input.caret
+    let s = input.text
+    let caret = input.caret
+    if m.from > caret || m.from > s.len() { a.menu = .None; return }
     let head = s[..m.from].clone()
     let tail = s[caret..].clone()
     a.menu = .None
@@ -268,10 +314,15 @@ fn App.take_completion(mut a: App, m: Menu, i: u64) {
         }
         .Blocks => {
             closer = "))"
-            if item.act is .OpenBlock { page, block } {
-                let id = a.g.pages[page.to_u64()].doc.ensure_id(block, new_id(a.seed, a.now, block))
-                a.touch(page)
-                ins = id
+            if item.act is .OpenBlock { page, block } { ins = a.block_link(page, block); if ins.len() == 0 { return } }
+        }
+        .At => {
+            // The `@` goes; a link or a block reference comes.
+            if head.ends_with("@") { head = head[..head.len() - 1].clone() }
+            match item.act {
+                .OpenBlock { page, block } => { let id = a.block_link(page, block); if id.len() == 0 { return }; ins = "(($id))" }
+                .OpenPage { name } => ins = "[[$name]]"
+                _ => return
             }
         }
         .Tags => {
@@ -284,6 +335,7 @@ fn App.take_completion(mut a: App, m: Menu, i: u64) {
     }
     if closer.len() > 0 && tail.starts_with(closer) { tail = tail[closer.len()..].clone() }
     let at = head.len() + ins.len() + closer.len()
+    if a.typing.take() is .Some(t) { t.input = Input { text: "$head$ins$closer$tail", caret: at, anchor: at }; a.typing = .Some(move t); a.stale = true; return }
     if a.edit.take() is .Some(e) { e.input = Input { text: "$head$ins$closer$tail", caret: at, anchor: at }; a.edit = .Some(move e) }
     a.sync()
     a.stale = true
@@ -362,10 +414,13 @@ pub fn App.menu_key(mut a: App, k: Key) -> bool {
             return true
         }
         "Enter" | "Tab" => {
-            if k.cmd || k.opt { return false }
+            if k.cmd || k.opt || k.shift && m.kind.passive() { return false }
+            // Nothing is chosen in a reference field's list until a key walks it: the key is
+            // the text's.
+            if m.at >= n && m.kind == .Refs { a.menu = .None; return false }
             if m.at < n { a.pick(m.at) } else { a.menu = .None }
         }
-        "Escape" => a.menu = .None
+        "Escape" => { a.menu = .None; if m.kind == .Fields { a.field_at = .None } }
         _ => {
             if !m.filter { return false }
             let done = false
@@ -380,7 +435,9 @@ pub fn App.pick(mut a: App, i: u64) {
     let .Some(m) = a.menu.clone() else { return }
     if i >= m.items.len() { return }
     match m.kind {
-        .Pages | .Tags | .Blocks | .Slash => a.take_completion(m, i)
+        .Pages | .Tags | .Blocks | .Slash | .At => a.take_completion(m, i)
+        .Refs => a.choose_ref(m, i)
+        .Fields => a.choose_field(m, i)
         _ => {
             let act = m.items[i].act.clone()
             a.menu = .None
@@ -598,14 +655,23 @@ pub fn App.def_menu(mut a: App, p: u32, name: str) {
     let items: Vec<MenuItem> = [MenuItem { label: "Rename…", icon: "pencil", act: Act.Type { what: What.DefRename { page: p, name: name.clone() } } }]
     if f.type_of().has_options() { items.push(MenuItem { label: "Options…", icon: "text", act: Act.Type { what: What.DefOptions { page: p, name: name.clone() } } }) }
     for t in grove.core.FIELD_TYPES {
-        items.push(MenuItem { label: type_name(t), head: "Type", on: f.type_of() == t, act: Act.DefType { page: p, name: name.clone(), kind: t } })
+        // A reference is given by the type it takes, below.
+        if t != .Reference { items.push(MenuItem { label: type_name(t), head: "Type", on: f.type_of() == t, act: Act.DefType { page: p, name: name.clone(), kind: t } }) }
     }
+    let types = a.types()
+    for t in types { items.push(MenuItem { label: t.clone(), head: "From type", on: f.type_of() == .Reference && grove.core.same_name(f.from, t), act: Act.DefFrom { page: p, name: name.clone(), from: t.clone() } }) }
+    if types.len() == 0 { items.push(MenuItem { label: "No types yet", head: "From type" }) }
     a.open_list(name, move items, false)
+}
+
+/// A field's type as its definition and its column say it: a reference with the type it takes.
+pub fn field_label(f: grove.core.Field) -> str {
+    if f.type_of() == .Reference { "From #${f.from}" } else { type_name(f.type_of()) }
 }
 
 /// A field's type as menus name it.
 fn type_name(t: grove.core.FieldType) -> str {
-    match t { .Choice => "Single select", .Url => "URL", _ => capital(t.word()) }
+    match t { .Choice => "Single select", .Url => "URL", .Reference => "From type", _ => capital(t.word()) }
 }
 
 // ---- the calendar
@@ -650,6 +716,8 @@ pub fn App.start_typing(mut a: App, move what: What, text: str) {
     a.typing = .Some(Typing { what: move what, input: Input { text: text.clone(), caret: text.len(), anchor: 0 } })
     a.stale = true
     a.blink_from = a.now
+    // A reference field lists its type's things as it opens.
+    if a.ref_typing() is .Some(t) { let _ = a.ref_list(t) }
 }
 
 pub fn App.first_text(mut a: App, what: What) -> str {
@@ -678,6 +746,7 @@ pub fn App.typed(mut a: App) {
     if a.typing.take() is .Some(t) { t.problem = ""; a.typing = .Some(move t) }
     a.stale = true
     a.blink_from = a.now
+    if a.field_line_typed() is .Some(_) { a.complete() }
 }
 
 pub fn App.typing_key(mut a: App, k: Key) -> bool {
@@ -703,8 +772,10 @@ pub fn App.typing_key(mut a: App, k: Key) -> bool {
         _ => {}
     }
     let done = false
+    let before = t.input.text.clone()
     if a.typing.take() is .Some(t) { done = t.input.key(k); a.typing = .Some(move t) }
-    if done { a.typed() }
+    // The caret moving through a value leaves its list shut.
+    if done { if a.typing is .Some(now) { if now.input.text != before { a.typed() } else { a.menu = .None; a.stale = true; a.blink_from = a.now } } }
     done
 }
 

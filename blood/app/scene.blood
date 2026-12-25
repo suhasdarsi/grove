@@ -539,6 +539,21 @@ fn App.paint_result(mut a: App, r: Row, cx: f32, right: f32, top: f32) {
 }
 
 /// A field's value: options as chips in their colours, a box, a link, or words.
+/// A value with links, each shown by the name of what it links to and opened by a press.
+fn App.paint_links(mut a: App, value: str, x0: f32, y: f32, room: f32, st: TypeStyle) {
+    let p = a.look.pal
+    let x = x0
+    for part in a.value_parts(value) {
+        let (text, act) = part.clone()
+        let left = x0 + room - x
+        if left < 8.0 { break }
+        let link = !(act is .Nothing)
+        let w = std.f32.min(a.say_at(x, y, left, text, st, if link { p.link } else { p.text }), left)
+        if link { a.frame.hit(x, y - 2.0, w, st.line + 4.0, act.clone(), "Open ${text}") }
+        x += w
+    }
+}
+
 fn App.paint_value(mut a: App, page: u32, block: u32, name: str, value: str, x0: f32, top: f32, h: f32, room: f32) {
     let p = a.look.pal
     let st = a.look.list()
@@ -579,7 +594,7 @@ fn App.paint_value(mut a: App, page: u32, block: u32, name: str, value: str, x0:
             let url = grove.core.url_of(f.type_of(), value)
             if url.len() > 0 { a.frame.icon(x0 + w + 8.0, middle - 7.0, 14.0, "link", p.text2); a.frame.hit(x0 + w + 2.0, middle - 13.0, 26.0, 26.0, Act.Do { effect: Effect.OpenUrl { url } }, "Open") }
         }
-        _ => { let _ = a.say_at(x0, y, room, bare(value), st, if value.contains("[[") { p.link } else { p.text }) }
+        _ => if value.contains("[[") || value.contains("((") { a.paint_links(value, x0, y, room, st) } else { let _ = a.say_at(x0, y, room, value, st, p.text) }
     }
 }
 
@@ -773,7 +788,7 @@ fn App.paint_menu(mut a: App) {
     let st = a.look.ts.ui
     a.frame.menu_at = a.frame.layers.len()
     a.frame.layer(Area { x: 0.0, y: 0.0, w: a.w, h: a.h })
-    let passive = m.kind == .Pages || m.kind == .Tags || m.kind == .Blocks || m.kind == .Slash
+    let passive = m.kind.passive()
     if !passive { a.frame.hit(0.0, 0.0, a.w, a.h, Act.Dismiss, "Close") }
     if m.kind == .Calendar { a.paint_calendar(m); return }
     let row_h: f32 = if m.kind == .Palette { 28.0 } else { 28.0 }
@@ -1035,7 +1050,7 @@ pub fn App.press(mut a: App, x: f32, y: f32, clicks: u32, shift: bool, cmd: bool
     let act = match hit { .Some(i) => a.frame.hits[i].act.clone(), .None => Act.Nothing }
     // A click anywhere else gives up on keys being recorded.
     if a.recording.len() > 0 && !(act is .Record { .. }) { a.recording = ""; a.key_note = ""; a.stale = true }
-    let keeps = match act { .Type { .. } | .NextMatch { .. } | .ReplaceAll | .ReplaceOne | .FindMode { .. } | .CloseFind | .Nothing => true, _ => false }
+    let keeps = match act { .Pick { .. } | .Type { .. } | .NextMatch { .. } | .ReplaceAll | .ReplaceOne | .FindMode { .. } | .CloseFind | .Nothing => true, _ => false }
     if a.typing is .Some(t) { let finding = t.what == What.Find || t.what == What.Replace; if !keeps && !finding { a.end_typing(true) } }
     if hit is .Some(i) { let on = a.frame.hits[i].sheet; if on != a.active && !(act is .Nothing) { a.activate(on); a.layout() } }
     if a.drawer && a.compact() && (x >= SIDE || !(act is .Nothing)) {
@@ -1046,7 +1061,9 @@ pub fn App.press(mut a: App, x: f32, y: f32, clicks: u32, shift: bool, cmd: bool
     if act is .Type { what } { if a.is_typing(what) { a.press_line(clicks, shift); return } }
     if hit is .None { if a.edit is .Some(_) { a.stop_editing() }; a.chosen = .None; return }
     if act is .Row { row } { a.press_text(row, x, y, clicks, shift, cmd); return }
-    if a.menu is .Some(m) { if m.kind == .Pages || m.kind == .Tags || m.kind == .Blocks || m.kind == .Slash { if !(act is .Pick { .. }) { a.menu = .None } } }
+    // A field's line: a link in its value opens, anywhere else edits it.
+    if act is .BlockField { .. } { if a.field_link(x, y) is .Some(t) { if shift { a.link_beside(t) } else { a.follow_link(t) }; return } }
+    if a.menu is .Some(m) { if m.kind.passive() { if !(act is .Pick { .. }) { a.menu = .None } } }
     if act is .Zoom { block, page } { if shift && a.chosen is .Some(c) { if c.page == page { a.choose(page, c.anchor, block); return } } }
     a.act(if shift { beside_of(act) } else { act })
 }
@@ -1128,6 +1145,17 @@ fn App.press_text(mut a: App, row: u64, x: f32, y: f32, clicks: u32, shift: bool
     a.dragging = true
     a.blink_from = a.now
     a.stale = true
+}
+
+/// The link under the pointer in the value a field's line shows.
+fn App.field_link(a: App, x: f32, y: f32) -> Option<Target> {
+    let (cx, _) = a.column()
+    let at = y + a.scroll
+    for r in a.rows {
+        if r.kind != .Block || r.field.len() == 0 || at < r.y || at >= r.y + r.h { continue }
+        return a.laid[r.laid.to_u64()].link(x - cx - r.tx, at - r.y - r.ty)
+    }
+    .None
 }
 
 /// The pointer moved, with the button down when `held`.

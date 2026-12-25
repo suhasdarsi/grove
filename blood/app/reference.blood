@@ -1,0 +1,493 @@
+/// The lists that offer the notes' things under what is being written: a reference field's, in
+/// its editor and on its line; `@`, pages and tagged blocks; and `>` under a typed block, the
+/// fields of its type. A list only guides: any text can stay.
+namespace grove.app
+
+/// A page, or a tagged block, a list can put a link to; `block` is NONE for a page.
+pub struct Thing { name: str, page: u32, block: u32 }
+
+/// What is being typed in a reference field.
+pub struct RefTyped {
+    /// The type the field takes.
+    to: str
+    /// The name looked for.
+    query: str = ""
+    /// What a pick replaces.
+    start: u64 = 0
+    end: u64 = 0
+    /// The type's list belongs here.
+    list: bool = false
+    /// `[[`, `((` or `@` is open at the caret.
+    linking: bool = false
+    /// The page or block whose field this is, which the list leaves out.
+    own_page: u32 = NONE
+    own_block: u32 = NONE
+}
+
+/// The line being typed in a field's editor, when that is what is being written.
+pub fn App.field_line_typed(a: App) -> Option<(u32, u32, str, Input)> {
+    let .Some(t) = a.typing.clone() else { return .None }
+    match t.what {
+        .PageField { page, name } => .Some((page, NONE, name.clone(), t.input.clone()))
+        .BlockField { page, block, name } => .Some((page, block, name.clone(), t.input.clone()))
+        _ => .None
+    }
+}
+
+/// The type a field's values are offered from, as its page spells it: empty when the field is no
+/// reference, or its type has no definition and it is text.
+pub fn App.ref_type(a: App, f: grove.core.Field) -> str {
+    if f.type_of() != .Reference { return "" }
+    match a.g.find(f.from) { .Some(p) => if a.doc(p).template() is .Some(_) { a.name(p) } else { "" }, .None => "" }
+}
+
+/// The block over a block; none for a line at the top.
+pub fn App.parent_of(a: App, p: u32, b: u32) -> Option<u32> {
+    let at = a.doc(p).path_of(b) ?? []
+    if at.len() < 2 { return .None }
+    match a.doc(p).locate(at[..at.len() - 1]) { .Some(x) => .Some(x.id), .None => .None }
+}
+
+/// A value's text without the brackets or `@` another list is opened with.
+fn ref_query(value: str) -> str {
+    let s = value.clone()
+    for open in ["[[", "((", "@"] {
+        if s.starts_with(open) { s = s[open.len()..].clone(); break }
+    }
+    for close in ["]]", "))"] { if s.ends_with(close) { s = s[..s.len() - close.len()].clone() } }
+    grove.core.trim(s).to_owned()
+}
+
+/// Whether a value ends a `[[link]]` or `((reference))` it began.
+fn whole_link(s: str) -> bool { s.starts_with("[[") && s.ends_with("]]") || s.starts_with("((") && s.ends_with("))") }
+
+/// The bytes from `s` to `e` without the spaces at their ends.
+fn inner(b: [u8], s: u64, e: u64) -> (u64, u64) {
+    let from = s
+    let to = e
+    while from < to && (b[from] == ' ' || b[from] == '\t') { from += 1 }
+    while to > from && (b[to - 1] == ' ' || b[to - 1] == '\t') { to -= 1 }
+    (from, to)
+}
+
+/// What a pick replaces in a reference field's value, with the selection from `anchor` to
+/// `caret`: the whole value when it holds one thing; among several, the link the caret is in, or
+/// the text between two commas that has no link. None anywhere else: no one link is being edited.
+pub fn ref_slot(value: str, anchor: u64, caret: u64) -> Option<(u64, u64)> {
+    let b: [u8] = value
+    let n = b.len()
+    let links: Vec<(u64, u64)> = []
+    // Where the parts between commas outside links start and end.
+    let starts: Vec<u64> = [0]
+    let ends: Vec<u64> = []
+    let i: u64 = 0
+    while i < n {
+        if b[i] == ',' { ends.push(i); starts.push(i + 1) }
+        if i + 1 < n && (b[i] == '[' && b[i + 1] == '[' || b[i] == '(' && b[i + 1] == '(') {
+            let close: u8 = if b[i] == '[' { ']' } else { ')' }
+            let j = i + 2
+            while j + 1 < n && !(b[j] == close && b[j + 1] == close) { j += 1 }
+            if j + 1 < n {
+                links.push((i, j + 2))
+                i = j + 2
+                continue
+            }
+        }
+        i += 1
+    }
+    ends.push(n)
+    let whole = inner(b, 0, n)
+    // A name may hold commas.
+    if links.len() == 0 { return .Some(whole) }
+    if links.len() == 1 { let (ls, le) = links[0]; let (s, e) = whole; if ls == s && le == e { return .Some(whole) } }
+    let lo = std.num.min(anchor, caret)
+    let hi = if anchor > caret { anchor } else { caret }
+    for l in links { let (ls, le) = l; if lo > ls && hi < le { return .Some((ls, le)) } }
+    for k in 0..ends.len() {
+        let s = starts[k]
+        let e = ends[k]
+        if lo < s || hi > e { continue }
+        for l in links { let (ls, _) = l; if ls >= s && ls < e { return .None } }
+        let (ts, te) = inner(b, s, e)
+        // Nothing there yet.
+        return if ts < te { .Some((ts, te)) } else { .Some((hi, hi)) }
+    }
+    .None
+}
+
+/// Reads the reference field being typed in, in its editor or on its line in the outline.
+fn App.ref_typing(mut a: App) -> Option<RefTyped> {
+    let to = ""
+    let own_page = NONE
+    let own_block = NONE
+    let text = ""
+    let anchor: u64 = 0
+    let caret: u64 = 0
+    let from: u64 = 0
+    let untouched = false
+    if a.field_line_typed() is .Some(at) {
+        let (p, b, name, input) = at
+        to = a.ref_type(a.field_def(p, b, name))
+        own_page = p
+        own_block = b
+        text = input.text.clone()
+        anchor = input.anchor
+        caret = input.caret
+        untouched = text == a.field_value(p, b, name)
+    } else {
+        let .Some(e) = a.edit.clone() else { return .None }
+        text = e.input.text.clone()
+        if text.contains("\n") { return .None }
+        let .Some(f) = grove.core.read_field(text) else { return .None }
+        let .Some(parent) = a.parent_of(e.page, e.block) else { return .None }
+        if a.block(e.page, parent).pre { return .None }
+        for tag in grove.core.block_tags(a.block(e.page, parent)) {
+            to = a.ref_type(a.field_of(tag, f.name))
+            if to.len() > 0 { break }
+        }
+        own_page = e.page
+        own_block = parent
+        anchor = e.input.anchor
+        caret = e.input.caret
+        from = (std.text.find(text, ":") ?? 0) + 1
+    }
+    if to.len() == 0 { return .None }
+    let t = RefTyped { to: to.clone(), own_page, own_block }
+    if !untouched {
+        if completing(text, caret) is .Some(found) { let (kind, _) = found; t.linking = kind == .Pages || kind == .Blocks || kind == .At }
+    }
+    if anchor < from || caret < from { return .Some(move t) }
+    let .Some(slot) = ref_slot(text[from..], anchor - from, caret - from) else { return .Some(move t) }
+    let (s, end) = slot
+    t.start = s + from
+    t.end = end + from
+    let words = text[t.start..t.end].clone()
+    // As opened: everything of the type.
+    if !untouched { t.query = ref_query(words) }
+    let done = whole_link(words) && caret == t.end
+    t.list = if a.typing is .Some(_) { untouched || !done } else { anchor == caret && (t.query.len() > 0 || t.linking) && !done }
+    .Some(move t)
+}
+
+/// The pages and blocks of a type, each by its name, but for the one whose field is typed.
+fn App.things_of(a: App, tag: str, own_page: u32, own_block: u32) -> Vec<Thing> {
+    let out: Vec<Thing> = []
+    let key = grove.core.lower(tag)
+    for p in a.ordered() {
+        let d = a.doc(p)
+        d.walk_uses { id, _path =>
+            let b = d.at(id)
+            if grove.core.has_tag(grove.core.block_tags(b), key) {
+                if b.pre {
+                    if !(p == own_page && own_block == NONE) { out.push(Thing { name: a.name(p), page: p, block: NONE }) }
+                } else if !(p == own_page && id == own_block) {
+                    let title = a.readable(grove.core.first_line(b.content).to_owned(), tag)
+                    if title.len() > 0 { out.push(Thing { name: title, page: p, block: id }) }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The first `most` things whose names hold a query: the name itself first, then names starting
+/// with it, then the rest, shorter first.
+fn ranked(query: str, all: Vec<Thing>, most: u64) -> Vec<Thing> {
+    let q = grove.core.lower(query)
+    let hits: Vec<(u8, str, u64)> = []
+    for i in 0..all.len() {
+        let low = grove.core.lower(all[i].name)
+        if rank_of(low, q) is .Some(r) { hits.push((r, low, i)) }
+    }
+    hits.sort_by { x, y =>
+        let (xr, xl, xi) = x
+        let (yr, yl, yi) = y
+        if xr != yr { if xr < yr { .Less } else { .Greater } }
+        else if xl.len() != yl.len() { if xl.len() < yl.len() { .Less } else { .Greater } }
+        else if xl != yl { std.text.cmp(xl, yl) }
+        else if xi < yi { .Less } else { .Greater }
+    }
+    let out: Vec<Thing> = []
+    for h in hits { if out.len() < most { let (_, _, i) = h; out.push(all[i].clone()) } }
+    out
+}
+
+/// A thing as a line of a list: a page goes by its own icon, a block by `icon`.
+fn App.thing_item(a: App, t: Thing, query: str, icon: str, ink: Ink, place: bool) -> MenuItem {
+    let bold = grove.core.lower(query)
+    if t.block == NONE {
+        let tile = a.link_tile(t.name)
+        return MenuItem { label: t.name.clone(), bold, icon: if tile.icon.len() > 0 { tile.icon.clone() } else { "file-text" }, icon_ink: tile.ink, act: Act.OpenPage { name: t.name.clone() } }
+    }
+    MenuItem { label: t.name.clone(), bold, icon: icon.clone(), icon_ink: ink, detail: if place { a.shown_name(t.page) } else { "" }, act: Act.OpenBlock { page: t.page, block: t.block } }
+}
+
+/// Opens the list of things of a reference field's type that hold what is typed, with a new one
+/// when nothing has the name. False, opening nothing, when `[[`, `((` or `@` is open and nothing
+/// of the type matches: the usual list is wanted then.
+///
+/// A new one is never chosen for the person. Nor is any when nothing is typed, or when plain text
+/// is being edited in the field's editor: Enter then saves what is written.
+fn App.ref_list(mut a: App, t: RefTyped) -> bool {
+    let all = a.things_of(t.to, t.own_page, t.own_block)
+    let hits = ranked(t.query, all, 10)
+    if hits.len() == 0 && t.linking { return false }
+    let exact = hits.len() > 0 && grove.core.lower(hits[0].name) == grove.core.lower(t.query)
+    let tile = a.tag_tile(t.to)
+    let icon = if tile.icon.len() > 0 { tile.icon.clone() } else { "hash" }
+    let items: Vec<MenuItem> = []
+    for h in hits { items.push(a.thing_item(h, t.query, icon, tile.ink, false)) }
+    if t.query.len() > 0 && !exact && a.is_type(t.to) && a.new_page_name(t.query) {
+        items.push(MenuItem { label: t.query.clone(), fresh: "New ${t.to} ", icon: "plus" })
+    }
+    if items.len() == 0 { return true }
+    let plain = if a.field_line_typed() is .Some(at) {
+        let (p, b, name, _) = at
+        let before = a.field_value(p, b, name)
+        grove.core.trim(before).len() > 0 && !before.contains("[[") && !before.contains("((")
+    } else { false }
+    let chosen = if items[0].fresh.len() > 0 || !t.linking && (t.query.len() == 0 || plain) { items.len() } else { 0 }
+    a.menu = .Some(Menu { kind: .Refs, w: 300.0, items, at: chosen, from: t.start, end: t.end, to: t.to.clone() })
+    true
+}
+
+/// Puts the chosen thing in place of what was typed in a reference field, made first when it is a
+/// new one: a page as `[[its name]]`, a block as `((its id))`. In the field's editor that ends
+/// the edit; on an outline line, editing goes on.
+fn App.choose_ref(mut a: App, m: Menu, i: u64) {
+    let item = m.items[i].clone()
+    a.menu = .None
+    let link = match item.act {
+        .OpenPage { name } => "[[$name]]"
+        .OpenBlock { page, block } => {
+            let id = a.block_link(page, block)
+            if id.len() == 0 { return }
+            "(($id))"
+        }
+        _ => {
+            if !a.new_page_name(item.label) || !a.typed_page(item.label, m.to) { a.say("Could not create \"${item.label}\"."); return }
+            a.say("Created \"${item.label}\" as ${m.to}.")
+            "[[${item.label}]]"
+        }
+    }
+    let .Some(input) = a.written() else { return }
+    let text = input.text
+    // Only what was being typed changes: other links stay.
+    let start = std.num.min(m.from, text.len())
+    let end = if m.end < start { start } else { std.num.min(m.end, text.len()) }
+    if start > 0 && (byte_at(text, start - 1) == ':' || byte_at(text, start - 1) == ',') { link = " $link" }
+    let out = "${text[..start]}$link${text[end..]}"
+    a.put_written(out, start + link.len())
+}
+
+/// The id to link a block by, given one (an `id::` property) if it has none; empty when the
+/// block is gone.
+fn App.block_link(mut a: App, p: u32, b: u32) -> str {
+    if p.to_u64() >= a.g.pages.len() || a.doc(p).path_of(b) is .None { a.say("That block was deleted; choose another."); return "" }
+    if a.block(p, b).id.len() > 0 { return a.block(p, b).id.clone() }
+    let id = a.g.pages[p.to_u64()].doc.ensure_id(b, new_id(a.seed, a.now, b))
+    a.touch(p)
+    id
+}
+
+/// The line being written: a field's editor's, else the block's.
+fn App.written(a: App) -> Option<Input> {
+    if a.field_line_typed() is .Some(at) { let (_, _, _, input) = at; return .Some(input.clone()) }
+    match a.edit { .Some(e) => .Some(e.input.clone()), .None => .None }
+}
+
+/// Puts a picked link into what is being written. A field's editor is done with it; on an
+/// outline line it is its own step of undo.
+fn App.put_written(mut a: App, text: str, caret: u64) {
+    if a.field_line_typed() is .Some(_) {
+        if a.typing.take() is .Some(t) { t.input = Input { text: text.clone(), caret, anchor: caret }; a.typing = .Some(move t) }
+        a.end_typing(true)
+        return
+    }
+    if a.edit.take() is .Some(e) { e.input = Input { text: text.clone(), caret, anchor: caret }; e.typing = false; a.edit = .Some(move e) }
+    a.sync()
+    if a.edit.take() is .Some(e) { e.typing = false; a.edit = .Some(move e) }
+    a.stale = true
+}
+
+/// The pages and tagged blocks `@` offers for a query.
+fn App.object_items(mut a: App, query: str) -> Vec<MenuItem> {
+    let all: Vec<Thing> = []
+    let own_page = if a.edit is .Some(e) { e.page } else { NONE }
+    let own_block = if a.edit is .Some(e) { e.block } else { NONE }
+    for p in a.ordered() {
+        all.push(Thing { name: a.name(p), page: p, block: NONE })
+        let d = a.doc(p)
+        d.walk_uses { id, _path =>
+            let b = d.at(id)
+            if !b.pre && !(p == own_page && id == own_block) && grove.core.block_tags(b).len() > 0 {
+                let title = a.readable(grove.core.block_title(b), "")
+                if title.len() > 0 { all.push(Thing { name: title, page: p, block: id }) }
+            }
+        }
+    }
+    let items: Vec<MenuItem> = []
+    for t in ranked(query, all, 10) {
+        let tag = if t.block == NONE { "" } else { grove.core.block_tags(a.block(t.page, t.block))[0].clone() }
+        let tile = if tag.len() > 0 { a.tag_tile(tag) } else { Tile {} }
+        items.push(a.thing_item(t, query, if tile.icon.len() > 0 { tile.icon.clone() } else { "text" }, tile.ink, true))
+    }
+    items
+}
+
+// ---- `>` under a typed block
+
+/// The field name being typed after a `>`; none once the block is a quote, or no longer the `>`
+/// it was.
+fn field_query(text: str, caret: u64) -> Option<str> {
+    if !text.starts_with(">") || text.contains("\n") || caret < 1 || caret > text.len() { return .None }
+    let rest = text[1..]
+    if rest.starts_with(" ") || rest.starts_with(">") { return .None }
+    .Some(text[1..caret].clone())
+}
+
+/// The types of a block's parent, when the block is empty of all but what is typed: its tags that
+/// have a definition.
+fn App.types_over(a: App, p: u32, b: u32) -> Vec<str> {
+    let block = a.block(p, b)
+    if block.children.len() > 0 || block.props.len() > 0 { return [] }
+    let .Some(parent) = a.parent_of(p, b) else { return [] }
+    if a.block(p, parent).pre { return [] }
+    let out: Vec<str> = []
+    for tag in grove.core.block_tags(a.block(p, parent)) {
+        if a.g.find(tag) is .Some(t) { if a.doc(t).template() is .Some(_) { out.push(a.name(t)) } }
+    }
+    out
+}
+
+/// The list a `>` opens: the fields of the block's types that hold the query, and a new one.
+fn App.field_list(mut a: App, query: str, types: Vec<str>) {
+    let q = grove.core.lower(grove.core.trim(query).to_owned())
+    let seen: Vec<str> = []
+    let items: Vec<MenuItem> = []
+    let exact = false
+    for t in types {
+        for f in a.defs.of(t).to_vec() {
+            let key = grove.core.lower(f.name)
+            if grove.core.has_tag(seen, key) || !key.contains(q) { continue }
+            seen.push(key.clone())
+            if key == q { exact = true }
+            items.push(MenuItem { label: f.name.clone(), bold: q.clone(), icon: field_icon(f.name), act: Act.OpenPage { name: t.clone() } })
+        }
+    }
+    let name = grove.core.trim(query).to_owned()
+    if q.len() > 0 && !exact && types.len() > 0 && grove.core.is_field_name(name) && !grove.core.has_any(name, b"=|\"") {
+        items.push(MenuItem { label: name, fresh: "New field ", detail: "on #${types[0]}", icon: "plus", act: Act.OpenPage { name: types[0].clone() } })
+    }
+    if items.len() == 0 { return }
+    a.menu = .Some(Menu { kind: .Fields, w: 260.0, items })
+}
+
+/// Turns the `>` being typed into the chosen field's line, one step of undo. A field the block
+/// has a line for takes the caret there instead. A new one is added to the type's definition in
+/// the same step.
+fn App.choose_field(mut a: App, m: Menu, i: u64) {
+    let item = m.items[i].clone()
+    a.menu = .None
+    a.field_at = .None
+    let .Some(e) = a.edit.clone() else { return }
+    let p = e.page
+    let .Some(parent) = a.parent_of(p, e.block) else { return }
+    for c in a.doc(p).children(parent).to_vec() {
+        if c == e.block { continue }
+        if grove.core.read_field(grove.core.first_line(a.block(p, c).content).to_owned()) is .Some(f) {
+            if grove.core.same_name(f.name, item.label) {
+                let at = a.doc(p).path_of(e.block) ?? []
+                if at.len() == 0 { return }
+                a.cur = p
+                a.edit = .None
+                let gone = e.block
+                let _ = a.change({ mut d => let path = d.path_of(gone) ?? []; if path.len() > 1 { if d.locate(path[..path.len() - 1]) is .Some(x) { d.remove_child(x.id, path[path.len() - 1]) } }; "" })
+                a.edit_at(p, c, a.text_of(p, c).len())
+                return
+            }
+        }
+    }
+    let typ = match item.act { .OpenPage { name } => name.clone(), _ => "" }
+    let fresh = item.fresh.len() > 0
+    let def: Option<u32> = .None
+    if fresh {
+        def = a.g.find(typ)
+        let defined = match def { .Some(d) => a.doc(d).template() is .Some(_), .None => false }
+        if !defined { a.say("The type #$typ has no definition any more."); return }
+    }
+    let line = "${item.label}: "
+    if a.edit.take() is .Some(e) { e.typing = false; e.input = Input { text: line.clone(), caret: line.len(), anchor: line.len() }; a.edit = .Some(move e) }
+    a.sync()
+    if fresh { if def is .Some(d) { a.add_to_type(d, item.label) } }
+    if a.edit.take() is .Some(e) { e.typing = false; a.edit = .Some(move e) }
+    a.stale = true
+}
+
+/// Adds a field to a type's definition as part of the step of undo just made.
+fn App.add_to_type(mut a: App, p: u32, name: str) {
+    for f in a.defs.of(a.name(p)).to_vec() { if grove.core.same_name(f.name, name) { return } }
+    let i = p.to_u64()
+    let was = a.g.pages[i].doc.clone()
+    let .Some(at) = a.g.pages[i].doc.template() else { return }
+    a.g.pages[i].doc.append_field(at, name, "")
+    if a.undo.try_pop() is .Some(s) {
+        // The same page: the step already holds it as it was.
+        if s.page != p { s.also = .Some((p, move was)) }
+        a.undo.push(move s)
+    }
+    a.touch(p)
+    a.defs = a.g.defs()
+}
+
+// ---- the lists, opened and picked
+
+/// The list for what is being typed in a field's editor: the type's own for a reference, else
+/// what `[[`, `((` and `@` offer.
+fn App.complete_value(mut a: App) {
+    let .Some(at) = a.field_line_typed() else { return }
+    let (_, _, _, input) = at
+    if !input.plain() && a.ref_typing() is .None { return }
+    if a.ref_typing() is .Some(t) {
+        if t.list && a.ref_list(t) { return }
+        if !t.linking { return }
+    }
+    if !input.plain() { return }
+    let .Some(found) = completing(input.text, input.caret) else { return }
+    let (kind, from) = found
+    if kind == .Tags || kind == .Slash { return }
+    a.offer(kind, from, input.text, input.caret)
+}
+
+/// What a value or a line says, with its links: each to be shown in turn, and what a press on it
+/// opens.
+pub fn App.value_parts(a: App, value: str) -> Vec<(str, Act)> {
+    let out: Vec<(str, Act)> = []
+    for t in tokenize(value) {
+        if t.kind == .Punct { continue }
+        if t.kind == .Link {
+            let web = t.target.starts_with("http://") || t.target.starts_with("https://") || t.target.starts_with("mailto:")
+            out.push((t.target.clone(), if web { Act.Do { effect: Effect.OpenUrl { url: t.target.clone() } } } else { a.link_act(t.target) }))
+        } else if t.kind == .BlockRef {
+            match a.block_with(t.target) {
+                .Some(at) => { let (p, b) = at; out.push((a.readable(grove.core.block_title(a.block(p, b)), ""), open_act(a, p, b))) }
+                .None => out.push((value[t.start - 2..t.end + 2].clone(), Act.Nothing))
+            }
+        } else if t.kind == .Tag {
+            out.push((value[t.start..t.end].clone(), a.link_act(t.target)))
+        } else {
+            out.push((value[t.start..t.end].clone(), Act.Nothing))
+        }
+    }
+    out
+}
+
+/// What a reference value is known by: the linked page's name, the linked block's title, else the
+/// text. It is what a table shows, sorts and groups by.
+pub fn App.ref_shown(a: App, value: str) -> str {
+    if grove.core.trim(value).len() == 0 { return "" }
+    let names = grove.core.ref_names(value) { id =>
+        match a.block_with(id) { .Some(at) => { let (p, b) = at; .Some(a.readable(grove.core.block_title(a.block(p, b)), "")) }, .None => .None }
+    }
+    std.text.join(names, ", ")
+}
