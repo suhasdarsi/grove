@@ -30,7 +30,7 @@ func (a *app) pageFields(pre *core.Block) (fields []pageField, text string) {
 	h := core.PreHeader(pre, a.tagDefs)
 	seen := map[string]bool{}
 	for _, tag := range h.Tags {
-		for _, f := range a.viewFields(tag) {
+		for _, f := range a.tagDefs(tag) {
 			key := strings.ToLower(f.Name)
 			if seen[key] {
 				continue
@@ -59,7 +59,7 @@ func (a *app) pageProps(c *ui.Context) {
 	tags := core.PreHeader(pre, a.tagDefs).Tags
 	fields, text := a.pageFields(pre)
 	adding := a.supertagEdit != nil && a.supertagEdit.p == p && a.supertagEdit.addTag
-	showType := !adding && !p.journal() && !p.template && a.pageType(tags) == "" && a.hasNoteType()
+	showType := !adding && !p.journal() && !p.template && a.pageType(tags) == ""
 	head := ui.Column(c.Key("page header")).Gap(4)
 	if len(tags) > 0 || len(fields) > 0 || text != "" || adding || showType {
 		head.Padding(12, 0, 10, 0)
@@ -113,10 +113,6 @@ func (a *app) headingFieldLabel(c *ui.Context, name, kind string, style textStyl
 // headingFieldValue keeps links live; a click away from a link edits
 // the value on the page or block that owns it.
 func (a *app) headingFieldValue(c *ui.Context, cell supertagCell, def core.Field, value string) {
-	if def.Type == core.TypeRelation || def.Type == core.TypeRollup {
-		a.propertyValue(c, cell, def, value, cell.field)
-		return
-	}
 	if core.HasOptions(def.TypeOf()) || def.TypeOf() == core.TypeDate {
 		// Keep invalid input in the text row so its warning stays separately accessible.
 		if _, fits := def.Fit(value, a.g.dateFmt); fits || def.TypeOf() == core.TypeMulti {
@@ -209,7 +205,8 @@ func (a *app) pageTypePicker(c *ui.Context, p *pageState) {
 	}
 	b.Children(func() { iconEl(c, "plus", th.text2); tsUI.w(500).on(ui.Text(c, "Add type")).TextColor(th.text2) })
 	a.pickerMenu(c, b, func(m *ui.Menu) {
-		for _, it := range a.noteTypes() {
+		types := a.noteTypes()
+		for _, it := range types {
 			if m.Item(it.name).Content(func(x ui.MenuItemContent) {
 				ui.Row(x.Context).AlignItems(ui.Center).Gap(8).Children(func() {
 					a.tagIcon(x.Context, it.name, 19, x.Muted)
@@ -222,6 +219,12 @@ func (a *app) pageTypePicker(c *ui.Context, p *pageState) {
 				return
 			}
 		}
+		if len(types) > 0 {
+			m.Separator()
+		}
+		if m.Item("New type…").Chosen() {
+			a.startSupertagEdit(c, supertagCell{p: p, addTag: true, newType: true, in: a.sheet}, "")
+		}
 	})
 }
 
@@ -230,9 +233,13 @@ func (a *app) pageTypePicker(c *ui.Context, p *pageState) {
 func (a *app) pageTagAdd(c *ui.Context, p *pageState, first bool) {
 	th := a.th
 	cell := supertagCell{p: p, addTag: true, in: a.sheet}
-	if edit := a.supertagEdit; edit != nil && edit.supertagCell == cell {
-		ui.Row(c.Key("tag name")).Width(180).Children(func() { a.supertagInput(c, edit, "Tag name") })
-		return
+	if edit := a.supertagEdit; edit != nil {
+		cell.newType = edit.newType // the input takes a tag's name or a new type's
+		if edit.supertagCell == cell {
+			ui.Row(c.Key("tag name")).Width(180).Children(func() { a.supertagInput(c, edit, pick(edit.newType, "Type name", "Tag name")) })
+			return
+		}
+		cell.newType = false
 	}
 	add := ui.Row(c.Key("add page tag")).AlignItems(ui.Center).Padding(2, 6).Radius(5).Cursor(ui.CursorPointer).
 		Role(ui.RoleButton).Focusable().Label("Add tag to page")
@@ -270,20 +277,16 @@ func (a *app) addPageTag(p *pageState, typed string) {
 	if known := a.g.supertagName(name); strings.EqualFold(known, name) {
 		name = known
 	}
-	if a.pickerType(name) {
-		if current := a.pageType(core.ReadHeader(p.doc, nil).Tags); current != "" {
-			a.notice = "This note already has a type. Remove #" + current + " before assigning another."
-			return
-		}
-		if p.journal() || p.template {
-			a.notice = "Only regular notes can be assigned a type."
-			return
-		}
-
+	if a.pickerType(name) && (p.journal() || p.template) {
+		a.notice = "Only regular notes can be assigned a type."
+		return
 	}
 	a.cur = p
 	if a.change(func() error {
 		added, adopted, err := core.AddPageTagAdopting(p.doc, name, a.tagDefs)
+		if err == nil && added {
+			core.AddStarter(p.doc, nil, a.starter(name))
+		}
 		if err == nil && !added {
 			a.notice = "This page has that tag already."
 		}

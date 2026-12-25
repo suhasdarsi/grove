@@ -48,7 +48,7 @@ func (a *app) columnOptions(rows []taggedBlock, f core.Field, typ string) ([]str
 
 func (a *app) propertyHeading(c *ui.Context, p *pageState, def core.Field, v tableView, set func(tableView), pad float32) {
 	th := a.th
-	typ := fieldTypeName(def.TypeOf())
+	typ := fieldLabel(def)
 	sorted := strings.EqualFold(v.Sort, def.Name)
 	b := ui.Row(c.Key("property " + def.Name)).Grow(1).MinWidth(0).HeightPercent(100).AlignItems(ui.Center).PaddingX(pad).Gap(5).Radius(5).
 		Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label("Property " + def.Name).Description(typ + sortArrow(v, def.Name)).Tooltip(def.Name + " · " + typ)
@@ -67,12 +67,9 @@ func (a *app) propertyHeading(c *ui.Context, p *pageState, def core.Field, v tab
 		}
 	})
 	a.pickerMenu(c, b, func(m *ui.Menu) {
-		if !def.Inverse {
-			const typeLabel = "Property type"
-			types := m.Submenu(typeLabel, func(types *ui.Menu) { a.fieldTypeItems(c, types, p, def, true) })
-			types.Trailing(typ).Content(propertyAction(typeLabel, def.TypeOf()))
-			a.linkSettings(m, p, def)
-		}
+		const typeLabel = "Property type"
+		types := m.Submenu(typeLabel, func(types *ui.Menu) { a.fieldTypeItems(c, types, p, def, true) })
+		types.Trailing(typ).Content(propertyAction(typeLabel, def.TypeOf()))
 		const manage = "Fields and options…"
 		if a.supertagDefinitionSheet(p) == nil && m.Item(manage).Content(propertyAction(manage, "settings")).Chosen() {
 			a.finishSupertagEdit(true)
@@ -102,6 +99,10 @@ func (a *app) propertyHeading(c *ui.Context, p *pageState, def core.Field, v tab
 
 func (a *app) fieldTypeItems(c *ui.Context, m *ui.Menu, p *pageState, def core.Field, table bool) {
 	for _, t := range core.FieldTypes {
+		if t == core.TypeRef { // which type: a submenu
+			a.refTypeItems(c, m, p, def)
+			continue
+		}
 		label := fieldTypeName(t)
 		if !m.Item(label).Content(propertyAction(label, t)).Checked(t == def.TypeOf()).Chosen() || t == def.TypeOf() {
 			continue
@@ -113,7 +114,7 @@ func (a *app) fieldTypeItems(c *ui.Context, m *ui.Menu, p *pageState, def core.F
 		if addChoices {
 			options, reason = a.columnOptions(a.tagged(p.name), def, t)
 		}
-		if a.setFieldType(p, def, t, options) && addChoices && len(options) == 0 {
+		if a.setFieldType(p, def, t, options, "") && addChoices && len(options) == 0 {
 			if a.supertagDefinitionSheet(p) == nil {
 				a.openSupertagDefinition(p)
 			}
@@ -125,8 +126,9 @@ func (a *app) fieldTypeItems(c *ui.Context, m *ui.Menu, p *pageState, def core.F
 	}
 }
 
-// Type and any initial options share one undo step in the definition.
-func (a *app) setFieldType(p *pageState, def core.Field, typ string, options []string) bool {
+// Type and any initial options, or the type a reference takes, share one
+// undo step in the definition.
+func (a *app) setFieldType(p *pageState, def core.Field, typ string, options []string, from string) bool {
 	if err := a.open(p); err != nil {
 		a.notice = err.Error()
 		return false
@@ -145,6 +147,9 @@ func (a *app) setFieldType(p *pageState, def core.Field, typ string, options []s
 		}
 		if err := core.SetFieldType(p.doc, template, def.Name, typ); err != nil {
 			return err
+		}
+		if from != "" {
+			return core.SetFieldFrom(p.doc, template, def.Name, from)
 		}
 		if len(options) > 0 {
 			return core.SetFieldOptions(p.doc, template, def.Name, options)

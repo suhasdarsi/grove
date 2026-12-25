@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 
 	"grove/core"
@@ -55,27 +54,6 @@ func TestThePageListsKeepTheirOwnLists(t *testing.T) {
 		t.Fatalf("made the lists %d times going between them", n)
 	}
 	h.shown("Plain")
-}
-
-// Only the cards drawn get a preview: the others' blocks are not walked.
-func TestOnlyTheCardsShownArePreviewed(t *testing.T) {
-	files := map[string]string{"pages/topic.md": "- Supertag fields\n  supertag-template:: true\n\t- Owner:\n"}
-	var sb strings.Builder
-	for i := 0; i < 300; i++ {
-		fmt.Fprintf(&sb, "- note %d #topic\n\t- line under %d\n", i, i)
-	}
-	files["pages/Notes.md"] = sb.String()
-	h := open(t, "pages/Notes.md", files)
-	h.tt.SetSize(1300, 760)
-	h.tt.Frame()
-	h.a.navigate(place{p: h.a.g.find("topic"), tagDetail: true})
-	h.tt.Frame()
-	h.click("Cards view")
-	h.tt.Frame()
-	h.tt.Frame()
-	if n := len(h.a.cardMemos); n == 0 || n > 120 { // those in view, and the list's overscan
-		t.Fatalf("%d of 300 cards previewed", n)
-	}
 }
 
 // C18: many tags visited in turn each walk once per change; at the

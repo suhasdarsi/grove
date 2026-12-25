@@ -157,8 +157,6 @@ func TestTheTableViewIsTheFoldersAndFollowsARename(t *testing.T) {
 // take is kept and marked.
 func TestRawOutlineEditKeepsAndMarksAValueThatDoesntFit(t *testing.T) {
 	h := reviewGraph(t, "\t- Words:\n\t\t- type: number\n", "- p #T\n\t- Words: 10\n", nil)
-	h.click("Open note")
-	h.tt.Frame()
 	h.click("Words")
 	h.tt.Frame()
 	if h.a.editing == nil {

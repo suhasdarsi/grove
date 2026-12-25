@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,9 +19,11 @@ type keptReference struct {
 }
 
 // refGroup is one page's blocks in the shown page's references: each
-// shows with what is under it.
+// shows with what is under it. fields are the lines of that page's
+// header that refer: its fields, and text before its first bullet.
 type refGroup struct {
 	p      *pageState
+	fields []pageField
 	blocks []*core.Block
 }
 
@@ -38,8 +41,15 @@ func (a *app) references(t *pageState, add func(section int, g refGroup)) {
 		pages = append(pages, p)
 	}
 	pages = a.withKept(pages)
-	groups, n := a.refGroups(t, false, pages, a.g.linked[name], func(b *core.Block) bool {
+	groups, n := a.refGroups(t, false, pages, a.g.linked[name], nil, func(b *core.Block) bool {
 		return refersTo(b.PageRefs, name)
+	}, func(value string) bool {
+		for _, tok := range tokenize(value) {
+			if (tok.kind == tokLink || tok.kind == tokTag) && lowerIs(tok.target, name) {
+				return true
+			}
+		}
+		return false
 	})
 	if n > 0 || len(groups) > 0 {
 		a.items = append(a.items, item{kind: itemRefs, p: t, row: n})
@@ -50,9 +60,9 @@ func (a *app) references(t *pageState, add func(section int, g refGroup)) {
 		}
 	}
 
-	groups, n = a.refGroups(t, true, a.withKept(a.mentioning(name)), nil, func(b *core.Block) bool {
+	groups, n = a.refGroups(t, true, a.withKept(a.mentioning(name)), nil, nil, func(b *core.Block) bool {
 		return containsLower(b.Content, name) && !refersTo(b.PageRefs, name) // the cheap test first
-	})
+	}, nil)
 	if n == 0 && len(groups) == 0 {
 		return // nothing mentions it unlinked: no empty section
 	}
@@ -65,15 +75,68 @@ func (a *app) references(t *pageState, add func(section int, g refGroup)) {
 	}
 }
 
-// refGroups finds, on each page but the shown one, the blocks that match
-// (and the kept ones), not looking under a block found: it shows with
-// its children. n counts the matches.
+// blockReferences lists what refers to the zoomed block ((id)), as a
+// page's linked references are listed; its own page's blocks count too.
+func (a *app) blockReferences(zoom *core.Block, add func(g refGroup)) {
+	id := zoom.ID
+	if id == "" {
+		return
+	}
+	refers := func(refs []string) bool { return slices.Contains(refs, id) }
+	a.refsGen = a.g.gen
+	groups, n := a.refGroups(nil, false, a.withKept(a.referringTo(id)), nil, zoom, func(b *core.Block) bool {
+		return refers(b.BlockRefs)
+	}, func(value string) bool { return strings.Contains(value, "(("+id+"))") })
+	if n == 0 && len(groups) == 0 {
+		return
+	}
+	a.items = append(a.items, item{kind: itemRefs, p: a.shown, row: n})
+	if !a.linkedClosed[a.shown] {
+		for _, g := range groups {
+			add(g)
+		}
+	}
+}
+
+// referringTo lists the pages with a ((id)) reference: as mentioning, a
+// page is read again only when it was indexed since.
+func (a *app) referringTo(id string) []*pageState {
+	if id != a.refIDFor || a.g.gen != a.refIDGen {
+		was := a.refIDOf
+		if id != a.refIDFor {
+			was = nil
+		}
+		a.refIDFor, a.refIDGen = id, a.g.gen
+		a.refIDOf = make(map[*pageState]mention, len(a.g.byName))
+		a.refIDPages = a.refIDPages[:0]
+		for _, p := range a.g.byName {
+			m, ok := was[p]
+			if !ok || m.indexed != p.indexed {
+				m = mention{indexed: p.indexed}
+				walk(p.doc.Blocks, func(b *core.Block) {
+					m.found = m.found || slices.Contains(b.BlockRefs, id)
+				})
+			}
+			a.refIDOf[p] = m
+			if m.found {
+				a.refIDPages = append(a.refIDPages, p)
+			}
+		}
+	}
+	return append([]*pageState(nil), a.refIDPages...)
+}
+
+// refGroups finds, on each page but t, the blocks that match (and the
+// kept ones), not looking under a block found: it shows with its
+// children. A match in a block's field is that block's. value, when
+// given, finds the header lines that refer; without is left out with all
+// under it. n counts the matches.
 //
 // want, when given, is how many references to the page the index holds
 // for each page: every matching block holds one at least, so on a page
 // saved since (its index is current) and with no kept blocks, the walk
 // stops once it has found that many.
-func (a *app) refGroups(t *pageState, unlinked bool, pages []*pageState, want map[*pageState]int, match func(*core.Block) bool) (groups []refGroup, n int) {
+func (a *app) refGroups(t *pageState, unlinked bool, pages []*pageState, want map[*pageState]int, without *core.Block, match func(*core.Block) bool, value func(string) bool) (groups []refGroup, n int) {
 	sortPages(pages)
 	keptOn := map[*pageState]bool{}
 	for _, k := range a.kept {
@@ -88,13 +151,25 @@ func (a *app) refGroups(t *pageState, unlinked bool, pages []*pageState, want ma
 		if w := want[p]; w > 0 && !p.unsaved() && !keptOn[p] {
 			left = w
 		}
+		var fields []pageField
 		var find func([]*core.Block)
 		find = func(blocks []*core.Block) {
 			for _, b := range blocks {
 				if left == 0 {
 					return
 				}
+				if b == without {
+					continue
+				}
 				if b.Pre {
+					if value != nil {
+						if fields = a.headerReferences(b, value); len(fields) > 0 {
+							n++
+							if left > 0 {
+								left--
+							}
+						}
+					}
 					continue
 				}
 				m := match(b)
@@ -102,11 +177,25 @@ func (a *app) refGroups(t *pageState, unlinked bool, pages []*pageState, want ma
 				if k.p == p && k.unlinked != unlinked {
 					continue
 				}
-				if m || k.p == p {
-					if m {
+				found, owns := 0, false
+				if m {
+					found = 1
+				} else if value != nil {
+					for _, child := range b.Children { // a field's reference is the block's
+						if !a.fieldLine(b, child) {
+							continue
+						}
+						if match(child) {
+							found++
+						}
+						owns = owns || a.kept[child].p == p
+					}
+				}
+				if found > 0 || owns || k.p == p {
+					if found > 0 {
 						n++
 						if left > 0 {
-							left--
+							left = max(left-found, 0)
 						}
 					}
 					bs = append(bs, b)
@@ -116,11 +205,63 @@ func (a *app) refGroups(t *pageState, unlinked bool, pages []*pageState, want ma
 			}
 		}
 		find(p.doc.Blocks)
-		if len(bs) > 0 {
-			groups = append(groups, refGroup{p, bs})
+		if len(bs) > 0 || len(fields) > 0 {
+			groups = append(groups, refGroup{p, fields, bs})
 		}
 	}
 	return groups, n
+}
+
+// fieldLine is whether child is a field line of the tagged block b.
+func (a *app) fieldLine(b, child *core.Block) bool {
+	if core.IsTemplate(b) {
+		return false
+	}
+	_, ok := a.outlineSupertagField(row{b: child, parent: b})
+	return ok
+}
+
+// headerReferences are the lines of a page's header that refer: a field
+// by its name, other text with none.
+func (a *app) headerReferences(pre *core.Block, refers func(string) bool) []pageField {
+	if len(pre.PageRefs) == 0 && len(pre.BlockRefs) == 0 {
+		return nil
+	}
+	fields, text := a.pageFields(pre)
+	var out []pageField
+	for _, f := range fields {
+		if refers(f.value) {
+			out = append(out, f)
+		}
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if refers(line) {
+			out = append(out, pageField{value: line})
+		}
+	}
+	return out
+}
+
+// referenceField is a header line of a referring page: a field, edited in
+// place, or a line of its text.
+func (a *app) referenceField(c *ui.Context, it item) {
+	p, name, value := it.p, it.label, it.group
+	row := a.headingFieldRow(c).Padding(0, a.gut, 0, a.gut+float32(bulletW+bulletGap))
+	row.Children(func() {
+		if name == "" {
+			t, _, clicked := a.linkText(c, "text", "reference line "+p.rel+value, restRuns(value, a.th, a.g.resolve, a.g.supertagName), textFace, listText().size, listText().lh())
+			t.Grow(1)
+			if clicked {
+				a.goTo = &place{p: p}
+				c.Invalidate()
+			}
+			return
+		}
+		cell := supertagCell{p: p, b: p.doc.Pre(), field: name, in: a.sheet}
+		def := a.cellDef(cell)
+		a.headingFieldLabel(c, name, def.TypeOf(), listText())
+		a.headingFieldValue(c, cell, def, value)
+	})
 }
 
 // withKept adds the pages of kept blocks to pages.
@@ -285,12 +426,8 @@ func (a *app) refsLabel(c *ui.Context, it item) {
 	})
 }
 
-// labelText is a section label: caption type, or in a theme with
-// capsLabels small capitals, tracked.
+// labelText is a section label, in caption type.
 func labelText(c *ui.Context, s string) ui.Element {
-	if look.capsLabels {
-		return tsCaption.on(ui.Text(c, strings.ToUpper(s))).LetterSpacing(0.08 * tsCaption.size)
-	}
 	return tsCaption.on(ui.Text(c, s))
 }
 

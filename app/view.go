@@ -16,11 +16,12 @@ import (
 // is centered in the note: a depth-0 bullet's slot starts at the column's
 // left edge, its collapse arrow one step (24) into the gutter. Each level
 // indents 24.
-// colMax is the content column's widest (Quiet's page width), the
-// theme's (useType sets it each frame).
-var (
+// colMax is the content column's widest (Quiet's page width); bulletD is
+// a bullet's diameter.
+const (
 	colMax   float32 = 820
 	itemMaxW         = colLeft + colMax + rowRight
+	bulletD  float32 = 6
 )
 
 const (
@@ -49,25 +50,11 @@ func (a *app) view(c *ui.Context) {
 	a.updateClicks()
 	a.building = true
 	defer func() { a.building = false }()
-	useType(a.prefs) // the theme, its type and the families, before anything is drawn
+	useType(a.prefs) // the type and the note font, before anything is drawn
 	if a.prefs.NoMotion {
 		c.DisableAnimations()
 	}
-	a.th = a.prefs.palette(a.dark(c.Theme().Dark)).colors
-	k := &a.knowledge
-	k.wide = !onIOS && (ww >= 1080 || k.Automatic || k.prepared || len(k.Sources) > 0)
-	if k.wide && a.th == lightTheme {
-		a.th = workspaceLight
-	}
-	if k.wide && !k.prepared && a.dir != "" && a.g.byName != nil {
-		k.prepared = true
-		for _, kind := range collections {
-			if _, err := a.prepareTag(kind); err != nil {
-				k.problem = err.Error()
-				break
-			}
-		}
-	}
+	a.th = themeFor(a.dark(c.Theme().Dark))
 	th := a.th
 	now := c.Now()
 	a.now = now
@@ -106,13 +93,9 @@ func (a *app) view(c *ui.Context) {
 	a.titleCommit()
 	a.propCommit()
 	a.paletteCommit()
-	a.iconPickerCommit()
 	a.navKeys(c)
 	a.saveDue(c, now)
 	a.updateTick(c, now)
-	a.publishTick(c)
-	a.chat.tick(c)
-	a.organizerTick(c, now)
 	if !now.Before(a.nextPoll) {
 		a.poll(now)
 		a.nextPoll = now.Add(pollEvery)
@@ -123,7 +106,7 @@ func (a *app) view(c *ui.Context) {
 		if !a.rolloverWaits() || !a.dayChanged() {
 			a.journalDays()
 			if len(a.days) > 0 && a.sheet == &a.note && a.shown != a.days[0] {
-				a.show(place{journal: true}) // past midnight: the note is today's, so Keep writing, Organize and Attach act on it
+				a.show(place{journal: true}) // past midnight: the note is today's, so writing goes to it
 			}
 		}
 	} else if a.zoom == nil && a.refsGen != a.g.gen { // a page changed: its references may have
@@ -132,9 +115,6 @@ func (a *app) view(c *ui.Context) {
 	a.flatten()
 
 	useType(a.prefs)
-	if k.wide && a.journal && a.prefs.TextFont == "" && a.prefs.Look == "" {
-		textFace = uiFace
-	}
 	a.bindTagLook()
 	typed(ui.Row(c).Fill().AlignItems(ui.Stretch).Background(th.background).TextColor(th.text)).Children(func() {
 		defer a.syncMenu(c) // Settings' frames too
@@ -142,45 +122,21 @@ func (a *app) view(c *ui.Context) {
 			a.settingsPage(c)
 			return
 		}
-		chatOpen := a.chat.open
-		panel := a.showKnowledgePanel(ww)
-		panelW := min(float32(390), max(float32(300), ww*.245))
-		if panel && ww < 760 {
-			a.knowledgePanel(c, ww)
-			a.paletteView(c) // Cmd+K still opens it over a full-window panel
-			return
-		}
-		if panel {
-			ww -= panelW
-		}
-		chatWidth := min(float32(560), max(float32(360), ww*0.37))
-		if chatOpen {
-			if ww < 740 || len(a.pane) > 0 && !a.focusMode {
-				a.claudeView(c, ww)
-				a.paletteView(c) // Cmd+K still opens it over a full-window panel
-				return
-			}
-			ww -= chatWidth
-		}
 		a.fitSheets(ww)
-		if (panel || chatOpen) && ww < sidebarW+340 {
-			a.compactSplit = true
-		}
 		if !a.sideHidden && !a.compactSplit {
 			a.sidebar(c)
 		}
 		if a.phone && len(a.pane) > 0 && !a.focusMode {
 			a.paneView(c)
 			a.paletteView(c)
-			a.iconPickerView(c)
 			a.calendarView(c)
 			return
 		}
 		note := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Background(th.surface). // never wider than the window
 												Bind(&a.outline).Focusable().FocusRing(false)
 		if a.editing == nil {
-			done := a.use(a.selIn)                                                                     // the chosen blocks' sheet
-			if !a.supertagDirectory && a.pageList == 0 && (a.selHead == nil || c.Focused(a.outline)) { // not keys meant for Find or another field inside the outline
+			done := a.use(a.selIn)                                             // the chosen blocks' sheet
+			if a.pageList == 0 && (a.selHead == nil || c.Focused(a.outline)) { // not keys meant for Find or another field inside the outline
 				a.selectionKeys(c, note)
 			} else if note.Shortcut(ui.Cmd, ui.KeyZ) { // no outline shown: undo and redo still work
 				a.undoStep()
@@ -188,7 +144,7 @@ func (a *app) view(c *ui.Context) {
 				a.redoStep()
 			}
 			a.chordKeys(c, note)
-			if a.focusMode && a.selHead == nil && a.find == nil && a.pal == nil && a.picker == nil && !a.menuOpen && c.Shortcut(0, ui.KeyEscape) {
+			if a.focusMode && a.selHead == nil && a.find == nil && a.pal == nil && !a.menuOpen && c.Shortcut(0, ui.KeyEscape) {
 				a.toggleFocusMode()
 			}
 			done()
@@ -212,14 +168,6 @@ func (a *app) view(c *ui.Context) {
 				tsCaption.on(ui.Text(c, a.drive.issue)).TextColor(th.canceledText).Padding(6, 16)
 			}
 			a.saveBanner(c)
-			if a.pageList == knowledgePage {
-				a.knowledgeView(c)
-				return
-			}
-			if a.supertagDirectory {
-				a.supertagsView(c)
-				return
-			}
 			if a.pageList == pagesTrash {
 				a.trashView(c)
 				return
@@ -250,18 +198,11 @@ func (a *app) view(c *ui.Context) {
 				a.editBar(c)
 			}
 		})
-		if chatOpen {
-			a.claudeView(c, chatWidth)
-		}
-		if panel {
-			a.knowledgePanel(c, panelW)
-		}
 		if !a.focusMode {
 			a.paneView(c)
 			a.drawerView(c)
 		}
 		a.paletteView(c)
-		a.iconPickerView(c)
 		a.menuView(c)
 		a.calendarView(c)
 	})
@@ -292,6 +233,12 @@ func (a *app) itemKey(it item) any {
 		return "refs " + it.p.rel
 	case itemUnlinked:
 		return "unlinked"
+	case itemCarryHead:
+		return "carried head"
+	case itemEmptyField:
+		return "field " + strconv.Itoa(a.id(it.projection.b)) + " " + it.label
+	case itemRefField:
+		return "ref field " + it.p.rel + " " + it.label + " " + it.group
 	case itemRefPage:
 		return "refpage " + strconv.Itoa(it.row) + " " + it.p.rel + " " + it.group
 	}
@@ -329,39 +276,14 @@ func (a *app) itemView(c *ui.Context, i int, it item) {
 		a.refsLabel(c, it)
 	case itemRefPage:
 		a.refPage(c, it.p)
+	case itemCarryHead:
+		a.carryHead(c)
+	case itemEmptyField:
+		a.emptyFieldRow(c, it)
+	case itemRefField:
+		a.referenceField(c, it)
 	default:
 		a.rowView(c, a.rows[it.row], a.selected(it.row))
-		if a.journal && a.knowledge.wide && a.sheet == &a.note && i+1 == len(a.items) {
-			a.journalPrompt(c)
-		}
-	}
-}
-
-func (a *app) journalPrompt(c *ui.Context) {
-	p := a.shown
-	if p == nil || len(p.doc.Blocks) == 0 {
-		return
-	}
-	last := p.doc.Blocks[len(p.doc.Blocks)-1]
-	if last.Content == "" && (last == a.editing || onlyBlankBlock(row{p: p, b: last})) {
-		return
-	}
-	blank := last.Content == "" && len(last.Children) == 0
-	b := ui.Row(c).AlignItems(ui.Center).Gap(11).Padding(0, a.gut, 4, a.gut+3).Label("Keep writing").Role(ui.RoleButton).Cursor(ui.CursorPointer)
-	b.Children(func() {
-		ui.Box(c).Size(6, 6).Radius(3).Background(a.th.tag)
-		tsBody.on(ui.Text(c, "Keep writing…")).TextColor(a.th.text2)
-	})
-	b.Tooltip("Enter for a new bullet · Tab to indent · Shift Tab to outdent")
-	if b.Clicked() {
-		a.finishPageEditors()
-		a.cur = p
-		if blank {
-			a.edit(last, 0)
-		} else {
-			a.pasteAfter(last, "- ", false)
-		}
-		c.Invalidate()
 	}
 }
 
@@ -477,23 +399,14 @@ func plainRuns(runs []run) string {
 // dayHeading is the journal's day: today's title with the previous and
 // next day, Today and the calendar beside it, as on a day's own page.
 func (a *app) dayHeading(c *ui.Context, p *pageState) {
-	ui.Row(c).Padding(24, a.gut, pick(a.knowledge.wide, float32(24), 8), a.gut).Children(func() {
+	ui.Row(c).Padding(24, a.gut, 8, a.gut).Children(func() {
 		a.dayTitleRow(c, p)
 	})
 }
 
 // emptyRow invites writing on a page with no blocks; clicking it adds one.
 func (a *app) emptyRow(c *ui.Context, p *pageState) {
-	var t ui.Element
-	if a.journal && a.knowledge.wide && a.sheet == &a.note {
-		t = ui.Row(c).AlignItems(ui.Center).Gap(11).Padding(0, a.gut, 8, a.gut+3).Role(ui.RoleButton).Label("Click to start writing").Cursor(ui.CursorText)
-		t.Children(func() {
-			ui.Box(c).Size(6, 6).Radius(3).Background(a.th.tag)
-			tsBody.on(ui.Text(c, "Click to start writing")).TextColor(a.th.text2)
-		})
-	} else {
-		t = tsBody.on(ui.Text(c, "Click to start writing")).TextColor(a.th.text2).Padding(0, a.gut, 0, a.gut+bulletW+bulletGap)
-	}
+	t := tsBody.on(ui.Text(c, "Click to start writing")).TextColor(a.th.text2).Padding(0, a.gut, 0, a.gut+bulletW+bulletGap)
 	if t.Clicked() {
 		a.cur = p
 		a.change(func() error {
@@ -516,6 +429,26 @@ func (a *app) rowView(c *ui.Context, r row, chosen bool) {
 		return
 	}
 	a.outlineRowView(c, r, chosen, nil)
+}
+
+// drawGuides draws the indent lines beside row r, whose bullet's centre
+// is mid below the row's top.
+func (a *app) drawGuides(p *ui.Painter, rc ui.Rect, r row, mid float32) {
+	guide := a.th.guide
+	y := rc.Y + mid
+	for k, g := range r.guides {
+		x := rc.X + a.bulletAt(k)
+		switch g {
+		case guideFull:
+			p.Fill(ui.Rect{X: x - 0.5, Y: rc.Y, W: 1, H: rc.H}, guide, 0)
+		case guideEnd:
+			p.Fill(ui.Rect{X: x - 0.5, Y: rc.Y, W: 1, H: y - rc.Y - 5}, guide, 0)
+		}
+	}
+	if r.open {
+		x := rc.X + a.bulletAt(r.depth)
+		p.Fill(ui.Rect{X: x - 0.5, Y: y + 6, W: 1, H: rc.Y + rc.H - y - 6}, guide, 0)
+	}
 }
 
 // outlineRowView is rowView with trailing drawn after the block's text,
@@ -545,21 +478,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 		if chosen { // one continuous band across the content width
 			p.Fill(ui.Rect{X: rc.X + a.gut - 8, Y: rc.Y, W: rc.W - 2*a.gut + 16, H: rc.H}, th.selection, 0)
 		}
-		guide := th.guide
-		mid := rc.Y + top + lh/2
-		for k, g := range r.guides {
-			x := rc.X + a.bulletAt(k)
-			switch g {
-			case guideFull:
-				p.Fill(ui.Rect{X: x - 0.5, Y: rc.Y, W: 1, H: rc.H}, guide, 0)
-			case guideEnd:
-				p.Fill(ui.Rect{X: x - 0.5, Y: rc.Y, W: 1, H: mid - rc.Y - 5}, guide, 0)
-			}
-		}
-		if r.open {
-			x := rc.X + a.bulletAt(r.depth)
-			p.Fill(ui.Rect{X: x - 0.5, Y: mid + 6, W: 1, H: rc.Y + rc.H - mid - 6}, guide, 0)
-		}
+		a.drawGuides(p, rc, r, top+lh/2)
 	})
 	if !r.projected {
 		a.boxes[b] = line.Bounds()
@@ -567,7 +486,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 	line.Children(func() {
 		// The collapse arrow: shown on a collapsed block, and on an open
 		// block with children while its row is hovered; never on a leaf.
-		hasKids := (len(b.Children) > 0 || r.carryParent || r.queryBranch) && b != a.zoom && !r.queryResult && !r.noteLink
+		hasKids := (len(b.Children) > 0 || r.carryParent || r.queryBranch || r.virtualKids) && b != a.zoom && !r.queryResult
 		showArrow := hasKids && (b.Collapsed || hovered || a.journal)
 		arrow := ui.Box(c.Key("arrow")).Size(arrowW, lh).Shrink(0)
 		if hasKids {
@@ -580,7 +499,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 				drawIcon(p, rc, pick(collapsed, "chevron-right", "chevron-down"), 14, col)
 			})
 			if arrow.Clicked() {
-				a.toggleLater(r.p, b, a.now, r.carryParent || r.queryBranch)
+				a.toggleLater(r.p, b, a.now, r.carryParent || r.queryBranch || r.virtualKids)
 				c.Invalidate()
 			}
 		}
@@ -617,10 +536,8 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 				})
 			if r.queryResult {
 				dot.Label("Open original block").Role(ui.RoleButton).Focusable().Tooltip("Open original block")
-			} else if r.noteLink {
-				dot.Label("Open note").Role(ui.RoleButton).Focusable().Tooltip("Open note")
 			}
-			openFromKeyboard := (r.queryResult || r.noteLink) && (dot.Shortcut(0, ui.KeyEnter) || dot.Shortcut(0, ui.KeySpace))
+			openFromKeyboard := r.queryResult && (dot.Shortcut(0, ui.KeyEnter) || dot.Shortcut(0, ui.KeySpace))
 			if dot.Clicked() && dot.ClickModifiers()&ui.Shift != 0 {
 				a.pushPane(paneEntry{p: r.p, path: a.pathIn(r.p, b)})
 				c.Invalidate() // from the sidebar's own list it opens next frame
@@ -667,10 +584,6 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 		})
 		if trailing != nil {
 			ui.Row(c.Key("row metadata")).Gap(8).MinHeight(lh).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(trailing)
-		} else if a.journal && r.depth == 0 && a.knowledge.wide && !r.ref && !r.projected {
-			if stamp := a.knowledge.stamps[b]; stamp != "" {
-				tsCaption.w(400).on(ui.Text(c, stamp)).TextColor(th.text2).Padding(3, 0, 0, 8)
-			}
 		}
 	})
 }
@@ -717,16 +630,9 @@ func (a *app) restText(c *ui.Context, r row, fs, lh float32) {
 		}
 	}
 	runs := restRuns(b.Content, a.th, a.g.resolve, a.g.supertagName)
-	if r.noteLink {
-		for i := range runs {
-			if runs[i].kind == tokTag && a.pickerType(runs[i].target) {
-				runs[i].span.Text = strings.TrimPrefix(runs[i].span.Text, "#")
-			}
-		}
-	}
 	blank := onlyBlankBlock(r)
 	if blank {
-		runs = []run{{span: ui.Span{Text: pick(a.knowledge.wide && a.journal, "Keep writing…", "Click to start writing"), Color: a.th.text2}}}
+		runs = []run{{span: ui.Span{Text: "Click to start writing", Color: a.th.text2}}}
 	}
 	segs := codeSegments(runs)
 	if segs == nil {
@@ -897,10 +803,7 @@ func shownProps(b *core.Block) []int {
 func (a *app) propRow(c *ui.Context, p *pageState, b *core.Block, i int, kv [2]string, projected bool) {
 	editing := !projected && a.propEdit == i && a.propBlock == b && a.propIn == a.sheet
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		key := tsUI.on(ui.Text(c, kv[0])).TextColor(a.th.text2)
-		if look.propTable {
-			key.Width(look.propKeyW).Shrink(0)
-		}
+		tsUI.on(ui.Text(c, kv[0])).TextColor(a.th.text2)
 		if editing {
 			a.propInput(c)
 			return
@@ -964,7 +867,6 @@ func (a *app) titleRow(c *ui.Context, r row, editing, chosen bool) {
 					a.tagChip(c, tag, nil)
 				}
 			})
-			a.virtualLinkRows(c, r, tags)
 		}
 	})
 }
@@ -982,7 +884,7 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 	}
 	s := a.sheet // its keys act on the sheet it is in
 	in := ui.TextAreaBase(c.Key("edit"), &a.text).Bind(a.ref(b)).Label("block").
-		Lines(1, 1000).Grow(1).Font(textFace).FontSize(fs).LineHeight(lh / fs).FontWeight(wt(weight)).
+		Lines(1, 1000).Grow(1).Font(textFace).FontSize(fs).LineHeight(lh / fs).FontWeight(weight).
 		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
 		TrackLines(&a.lines).
 		OnTextKey(func(k ui.TextKey) bool { defer a.use(s)(); return a.onKey(k) }).
@@ -991,14 +893,6 @@ func (a *app) input(c *ui.Context, b *core.Block) {
 		in.Placeholder("Field name: default value").PlaceholderColor(th.text2)
 	}
 	a.syncText(a.text)
-	if a.journal && a.sheet == &a.note && a.knowledge.wide {
-		if a.text == "" {
-			in.Placeholder("Keep writing…").PlaceholderColor(th.text2)
-		}
-		if a.text != "" && a.knowledge.stamps[b] == "" {
-			a.knowledge.stamps[b] = a.clock().Format("3:04 PM")
-		}
-	}
 	usedAnchor, usedCaret := a.anchor, a.caret
 	in.TextRanges(editRanges(a.text, th, usedAnchor, usedCaret)...)
 	if a.wantCaret >= 0 {
@@ -1055,6 +949,7 @@ func (a *app) editProp(p *pageState, b *core.Block, i int, kv [2]string) {
 	a.selAnchor, a.selHead = nil, nil
 	a.propPage, a.propBlock, a.propIn = p, b, a.sheet
 	a.propEdit, a.propKey, a.propText, a.propHad, a.propDone = i, kv[0], kv[1], false, 0
+	a.propWait = false
 	a.propRef.Focus()
 }
 
@@ -1081,7 +976,10 @@ func (a *app) propInput(c *ui.Context) {
 	switch {
 	case a.propDone != 0:
 	case in.Focused():
-		a.propHad = true
+		a.propHad, a.propWait = true, false
+		a.propSel[0], a.propSel[1] = in.TextAnchorCaret()
+	case a.propWait: // a new input: what was selected in the old one
+		in.SetTextSelection(a.propSel[0], a.propSel[1])
 	case a.propHad:
 		a.propDone = 1
 	}
@@ -1114,13 +1012,6 @@ func (a *app) propCommit() {
 			a.cur = p
 			line := "" // an empty value removes the property
 			if v := strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(a.propText)); v != "" {
-				existing := map[string]bool{}
-				if i < len(b.Properties) {
-					supertagNames(b.Properties[i][1], func(name string) {
-						existing[strings.ToLower(name)] = true
-					})
-				}
-				v, _ = a.escapeTypeHashtags(v, existing)
 				line = a.propKey + ":: " + v
 			}
 			a.do(core.Op{Op: "set_property", At: at, Offset: i, Content: line})

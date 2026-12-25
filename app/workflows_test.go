@@ -120,35 +120,19 @@ func TestShortWindowFitsSixWeekCalendar(t *testing.T) {
 	h.key(0, ui.KeyEscape)
 	h.tt.Frame()
 }
-func TestCardAndListSourceNavigation(t *testing.T) {
+func TestTagTableSourceNavigation(t *testing.T) {
 	h := links(t, "- One #launch\n", map[string]string{"pages/Schedule.md": "- Three #launch\n"})
+	h.a.navigate(h.a.supertagPlace("launch"))
 	h.tt.Frame()
-	h.click("Supertags")
-	h.tt.Frame()
-	h.click("Filter supertags")
-	h.tt.Type("oops")
-	h.tt.Frame()
-	h.shown("No matching tags")
-	h.click("Clear supertags filter")
-	h.tt.Frame()
-	h.click("Filter supertags")
-	h.tt.Type("#laun")
-	h.key(0, ui.KeyEnter)
-	h.tt.Frame()
-	h.click("Cards view")
-	h.tt.Frame()
-	h.shown("Open Three")
-	if err := h.tt.ClickWith(ui.Shift, "Open Three"); err != nil {
+	if err := h.tt.ClickWith(ui.Shift, "Three"); err != nil {
 		t.Fatal(err)
 	}
 	h.tt.Advance(time.Second)
 	if len(h.a.pane) != 1 || h.a.pane[0].block() != h.a.g.find("Schedule").doc.Blocks[0] || !h.a.supertagDetail {
-		t.Fatal("expected the original block beside the cards")
+		t.Fatal("expected the original block beside the table")
 	}
 	h.click("Close sidebar")
 	h.tt.Advance(time.Second)
-	h.click("Table view")
-	h.tt.Frame()
 	h.click("Schedule")
 	h.tt.Frame()
 	h.showing("Schedule")
@@ -157,11 +141,9 @@ func TestCardAndListSourceNavigation(t *testing.T) {
 	}
 }
 
-func TestCardFilterClearsAndOpensFirstMatch(t *testing.T) {
+func TestTagFilterClearsAndOpensFirstMatch(t *testing.T) {
 	h := links(t, "- Start\n", map[string]string{"pages/Orchard.md": "#launch\n\n- Autumn apples\n", "pages/Ferry.md": "#launch\n\n- Sunset\n"})
 	h.a.navigate(h.a.supertagPlace("launch"))
-	h.tt.Frame()
-	h.click("Cards view")
 	h.tt.Frame()
 	h.click("Filter")
 	h.tt.Frame()
@@ -169,10 +151,10 @@ func TestCardFilterClearsAndOpensFirstMatch(t *testing.T) {
 	h.tt.Frame()
 	h.tt.Frame()
 	h.shown("Clear filter")
-	h.notShown("Nothing has this tag yet", "Open Ferry")
+	h.notShown("Nothing has this tag yet", "Ferry")
 	h.click("Clear filter")
 	h.tt.Frame()
-	h.shown("Open Ferry")
+	h.shown("Ferry")
 	h.click("Filter #launch")
 	h.tt.Type("apples")
 	h.key(0, ui.KeyEnter)
@@ -186,10 +168,10 @@ func TestCardFilterClearsAndOpensFirstMatch(t *testing.T) {
 func TestCompactSettingsAndShortcutSearch(t *testing.T) {
 	h := openPage(t, "- note\n")
 	h.tt.SetSize(640, 400)
-	h.a.openSettingsAt("Themes")
+	h.a.openSettingsAt("Appearance")
 	h.tt.Frame()
 	h.tt.Advance(time.Second)
-	for _, name := range []string{"Built-in theme", "Reading"} {
+	for _, name := range []string{"Color scheme", "Dark"} {
 		r, ok := h.tt.Find(name)
 		if !ok || r.X+r.W > 640 || r.Y+r.H > 400 || r.H > 35 {
 			t.Fatalf("control %s %v", name, r)

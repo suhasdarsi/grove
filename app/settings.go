@@ -23,30 +23,22 @@ import (
 // is the graph's, in grove/config.json.
 
 type settings struct {
-	Sites    map[string]publishSite `json:"sites,omitempty"`
-	Shared   bool                   `json:"sharedFolder,omitempty"`
-	Bookmark string                 `json:"folderBookmark,omitempty"`
-	Graph    string                 `json:"graph,omitempty"`
-	Theme    string                 `json:"theme,omitempty"`    // "", "light" or "dark"; "" follows the system
-	Weight   int                    `json:"weight,omitempty"`   // the text weight, 100 to 800; 0 is 400
-	Features []string               `json:"features,omitempty"` // fontOptions' tags turned on
+	Shared   bool   `json:"sharedFolder,omitempty"`
+	Bookmark string `json:"folderBookmark,omitempty"`
+	Graph    string `json:"graph,omitempty"`
+	Theme    string `json:"theme,omitempty"` // "", "light" or "dark"; "" follows the system
 
 	NoAutoUpdate  bool      `json:"noAutoUpdate,omitempty"` // "Check for updates automatically" off
 	UpdateChecked time.Time `json:"updateChecked,omitzero"` // the last check that reached GitHub
 
-	Look         string            `json:"look,omitempty"` // the theme's id (themes.go); "" Classic
-	LightPalette string            `json:"lightPalette,omitempty"`
-	DarkPalette  string            `json:"darkPalette,omitempty"`
-	UISize       string            `json:"uiSize,omitempty"`           // "small", "" or "large"
-	TextSize     int               `json:"textSize,omitempty"`         // the notes' body size in points; 0 the theme's
-	TitleSize    string            `json:"titleSize,omitempty"`        // "small", "" or "large"
-	UIFont       string            `json:"uiFont,omitempty"`           // a family; "" the system sans
-	TextFont     string            `json:"textFont,omitempty"`         // a family; "" the theme's
-	CodeFont     string            `json:"codeFont,omitempty"`         // a family; "" Paper Mono
+	TextSize     int               `json:"textSize,omitempty"`         // the notes' body size in points; 0 is 15
+	TextFont     string            `json:"textFont,omitempty"`         // the notes' family; "" Paper Mono
 	NoMotion     bool              `json:"noMotion,omitempty"`         // "Animate" off
 	Start        string            `json:"start,omitempty"`            // "" today's journal, "last" the page shown last
 	ShowBrackets bool              `json:"showLinkBrackets,omitempty"` // [[Page]] drawn with its brackets always; off, they show only around the link being edited
 	Typewriter   bool              `json:"typewriter,omitempty"`       // the block edited stays in the middle
+	NoCarry      bool              `json:"noCarriedTasks,omitempty"`   // "Show due tasks on Today" off
+	CarryFolded  bool              `json:"carriedFolded,omitempty"`    // the carried tasks' heading folded
 	BlockFocus   bool              `json:"blockFocus,omitempty"`       // blocks but the one edited fade
 	Keys         map[string]string `json:"keys,omitempty"`             // a command's key as the user set it, "" none (keymap.go)
 	// TagViews is each tag's results table's sort and group, by the tag's
@@ -82,8 +74,6 @@ func parseSettings(data []byte) (settings, error) {
 	// A value of the wrong type (a hand edit) loses that one setting, not
 	// the folder, keys and views: json reads the rest. err still says so,
 	// and the file is kept aside before it is written over.
-	s.LightPalette = savedPaletteID(s.LightPalette)
-	s.DarkPalette = savedPaletteID(s.DarkPalette)
 	return s, err
 }
 
@@ -188,7 +178,7 @@ func readSettingsFile(path string) (settings, []byte, error) {
 // mergedSettings is what to write: this process's settings, with what
 // another Grove (a second process, another copy) saved since this one
 // last read or wrote the file. Each setting this process did not change
-// since takes the file's value; one it changed keeps its own. Sites, keys
+// since takes the file's value; one it changed keeps its own. Keys
 // and tag views merge entry by entry; the launch folder's path, shared
 // flag and grant as one. This process's settings take the merge, but for
 // the folder: the one it has open stays its own (a.prefs' folder is the
@@ -232,7 +222,6 @@ func (a *app) mergedSettings() []byte {
 	if json.Unmarshal(out, &s) != nil {
 		return own()
 	}
-	s.LightPalette, s.DarkPalette = savedPaletteID(s.LightPalette), savedPaletteID(s.DarkPalette)
 	written, _ := json.MarshalIndent(s, "", "  ")
 	open := a.folder()
 	a.prefs = s
@@ -245,7 +234,7 @@ var folderKeys = []string{"graph", "folderBookmark", "sharedFolder"}
 
 // merge3 merges mine and theirs, both changed from base: a key mine left
 // as base had it takes theirs (gone if theirs has none), else mine's.
-// With nested, objects under "sites", "keys" and "tagViews" merge a level
+// With nested, objects under "keys" and "tagViews" merge a level
 // deeper, entry by entry.
 func merge3(base, mine, theirs map[string]any, nested bool) map[string]any {
 	out := map[string]any{}
@@ -277,7 +266,7 @@ func merge3(base, mine, theirs map[string]any, nested bool) map[string]any {
 		b, bok := base[k]
 		m, mok := mine[k]
 		t, tok := theirs[k]
-		if nested && (k == "sites" || k == "keys" || k == "tagViews") {
+		if nested && (k == "keys" || k == "tagViews") {
 			bm, _ := b.(map[string]any)
 			mm, _ := m.(map[string]any)
 			tm, _ := t.(map[string]any)
@@ -342,9 +331,52 @@ func (a *app) setDateFormat(format string) {
 		return
 	}
 	a.configStamp, _ = stampOf(a.configPath())
-	if a.g.setDateFormat(format) {
-		a.version++
-		a.daysKey = ""
+	a.journalsRenamed(a.g.setDateFormat(format))
+}
+
+// journalsRenamed brings the view, Recent and Favorites up to date with
+// the journals' new names (graph.setDateFormat). Links are text and are
+// not rewritten, so it says how many pages still use the old names.
+func (a *app) journalsRenamed(renamed map[string]string, displaced map[*pageState]*pageState) {
+	if renamed == nil {
+		return
+	}
+	a.version++
+	a.daysKey = ""
+	for q, day := range displaced {
+		a.replacePage(q, day)
+	}
+	// All at once: names can swap (dd/MM to MM/dd).
+	lower := map[string]string{}
+	linking := map[*pageState]bool{}
+	for old, name := range renamed {
+		lower[strings.ToLower(old)] = name
+		for p := range a.g.linked[strings.ToLower(old)] {
+			linking[p] = true
+		}
+	}
+	update := func(names []string) []string {
+		out := slices.Clone(names)
+		for i, n := range out {
+			if name, ok := lower[strings.ToLower(n)]; ok {
+				out[i] = name
+			}
+		}
+		return out
+	}
+	if next := update(a.recent); !slices.Equal(next, a.recent) {
+		a.saveRecent(next)
+	}
+	if !slices.Equal(update(a.favorites), a.favorites) {
+		if err := core.UpdateConfig(a.dir, func(c *core.Config) { c.Favorites = update(c.Favorites) }); err != nil {
+			a.notice = "Could not update favorites: " + err.Error()
+			return
+		}
+		a.loadFavorites()
+		a.configStamp, _ = stampOf(a.configPath())
+	}
+	if n := len(linking); n > 0 {
+		a.notice = fmt.Sprintf("Journals are renamed. Links to days by their old names are not rewritten: %d %s one.", n, pick(n == 1, "page has", "pages have"))
 	}
 }
 
@@ -367,7 +399,7 @@ func (a *app) pickedFolder(c *ui.Context) {
 	select {
 	case dir := <-a.picking:
 		a.picking = nil
-		if dir != "" && dir != a.dir {
+		if dir != "" { // the folder open too: it stops one still loading
 			a.switchTo = dir
 		}
 	default:
@@ -379,7 +411,7 @@ func settingsTrack(c *ui.Context, th *theme) ui.Element {
 	return ui.Row(c).Gap(2).Padding(3).Radius(8).Background(th.hover).AlignSelf(ui.Start)
 }
 
-func (a *app) settingsSegment(c *ui.Context, label string, selected bool, weight int) ui.Element {
+func (a *app) settingsSegment(c *ui.Context, label string, selected bool) ui.Element {
 	th := a.th
 	item := ui.ButtonBase(c.Key(label)).Transition(hoverMotion).Label(label).Height(a.controlHeight(28)).PaddingX(8).Radius(6).Center().Cursor(ui.CursorPointer)
 	if selected {
@@ -388,10 +420,7 @@ func (a *app) settingsSegment(c *ui.Context, label string, selected bool, weight
 		item.Background(th.hover)
 	}
 	item.Children(func() {
-		label := tsUI.on(ui.Text(c, label)).SingleLine().TextColor(th.text)
-		if weight != 0 {
-			label.FontWeight(faceWeight(weight))
-		}
+		tsUI.on(ui.Text(c, label)).SingleLine().TextColor(th.text)
 	})
 	return item
 }
@@ -454,22 +483,6 @@ func (a *app) journalTitleSettings(c *ui.Context, today string) {
 	}
 }
 
-// toggleFontOption turns one of fontOptions on or off and keeps it.
-func (a *app) toggleFontOption(tag string) {
-	var kept []string
-	for _, f := range a.prefs.Features {
-		if f != tag {
-			kept = append(kept, f)
-		}
-	}
-	if !slices.Contains(a.prefs.Features, tag) {
-		kept = append(kept, tag)
-	}
-	a.prefs.Features = kept
-	a.version++ // rows measured with the old options lay out again
-	a.saveSettings()
-}
-
 // button is a small text button; on, it is the chosen one of a set.
 func (a *app) button(c *ui.Context, key, label string, on bool) ui.Element {
 	th := a.th
@@ -479,7 +492,7 @@ func (a *app) button(c *ui.Context, key, label string, on bool) ui.Element {
 	case b.Pressed():
 		b.Background(th.selection).TextColor(th.text)
 	case on:
-		b.Background(th.sideChosen).TextColor(th.text).FontWeight(wt(500))
+		b.Background(th.sideChosen).TextColor(th.text).FontWeight(500)
 	case b.Hovered():
 		b.Background(th.hover).TextColor(th.text)
 	default:
@@ -560,17 +573,16 @@ func (s *shell) view(c *ui.Context) {
 	s.dropLoad() // a newer choice, opened or refused: an earlier one never opens later
 	grant := d.opening
 	d.opening = nil
+	if dir == old.dir && grant == nil { // chosen to stay
+		c.Invalidate()
+		return
+	}
 	if grant != nil {
 		defer func() {
 			if s.a == old && s.copyDone == nil && (s.loading == nil || s.loading.grant != grant) {
 				releaseGrant(grant.Token)
 			}
 		}()
-	}
-	if old.publish.pending != nil {
-		old.notice = "Wait for publishing to finish before switching libraries."
-		c.Invalidate()
-		return
 	}
 	// Saved now so a failing save refuses at once, not after a long load;
 	// loaded saves again for what was typed while the folder loaded.
@@ -670,10 +682,6 @@ func (s *shell) loaded(c *ui.Context) {
 		return
 	}
 	a := got.a
-	if old.publish.pending != nil {
-		fail("Wait for publishing to finish before switching libraries.")
-		return
-	}
 	if err := old.flushNow(); err != nil {
 		fail("Did not switch folders: " + err.Error())
 		return

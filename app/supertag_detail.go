@@ -102,12 +102,12 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	view := a.tagView(name)
 	all := a.tagged(name)
 	arr := a.arrangement(name, a.filterResults(name, all), view)
-	if len(all) == 0 && templateBlock(tag) == nil && !tag.unsaved() && strings.ToLower(name) != actionKey {
+	if len(all) == 0 && templateBlock(tag) == nil && !tag.unsaved() {
 		a.goTo = &place{pages: pagesAll} // the tag is gone: no use, no definition
 		c.Invalidate()
 	}
 	rows, groups := arr.out, arr.groups
-	fields := a.viewFields(name)
+	fields := a.tagDefs(name)
 	setView := func(v tableView) {
 		delete(a.viewsBefore, tagViewKey(a.dir, name)) // the person's own choice: an undone field delete no longer brings the old one back
 		a.setTagView(name, v)
@@ -123,9 +123,6 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	fieldsW := float32(0)
 	for i, f := range fields {
 		widths[i] = fieldWidth
-		if f.Type == core.TypeRelation || f.Type == core.TypeRollup {
-			widths[i] = max(pick[float32](f.Type == core.TypeRelation, 182, 150), min(220, a.textW(c, f.Name, tsCaption)+44))
-		}
 		if f.TypeOf() == core.TypeDate {
 			widths[i] = max(fieldWidth, a.dateColumnW(listText()))
 		}
@@ -149,7 +146,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 		h.Children(func() {
 			ui.Row(c).Height(a.controlHeight(32)).Gap(6).AlignItems(ui.Center).Children(func() {
 				if col == columnTitle || col == columnPage {
-					propertyIcon(c, pick(col == columnTitle, core.TypeText, core.TypeRelation), th.text3)
+					propertyIcon(c, pick(col == columnTitle, core.TypeText, core.TypeURL), th.text3)
 					a.sortHeading(c, col, label, view, setView)
 				} else {
 					a.propertyHeading(c, tag, a.fieldDefOf(name, col), view, setView, pad)
@@ -163,15 +160,6 @@ func (a *app) supertagDetailView(c *ui.Context) {
 		a.tagPageTitle(c, name, len(arr.out), len(all))
 		toolbar := ui.Row(c.Key("tag toolbar")).Transition(surfaceMotion).Wrap().AlignItems(ui.Center).Gap(6).Role(ui.RoleToolbar).Label("#"+name).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(rule)
 		toolbar.Children(func() {
-			a.viewSwitch(c, view, func(v tableView) { // the other layout opens on the same first result
-				if v.Cards != view.Cards {
-					if i := a.firstResultShown(arr, view.Cards); i < len(arr.out) {
-						a.viewAnchor, a.anchorCards, a.anchorTries = arr.out[i].b, v.Cards, 0
-					}
-				}
-				setView(v)
-			})
-
 			ui.Box(c.Key("toolbar gap")).Grow(1).Shrink(1).MinWidth(0)
 			var names []string
 			for _, f := range fields {
@@ -199,16 +187,23 @@ func (a *app) supertagDetailView(c *ui.Context) {
 					}
 					c.Invalidate()
 				}
-				if m.Item("Change icon and colour…").Chosen() {
-					a.openIconPicker(name)
+				if m.Item("Rename…").Chosen() {
+					back := &place{p: tag, tagDetail: true}
+					if err := a.openPage(tag); err != nil {
+						a.notice = err.Error()
+					} else { // the title, and back to the table once it is named
+						a.startRename()
+						a.renameBack = back
+					}
 					c.Invalidate()
 				}
+				m.Submenu("Colour", func(colors *ui.Menu) { a.tagColorItems(colors, name) })
 				if m.Item("Reset view").Disabled(view == defaultTagView).Chosen() {
 					setView(defaultTagView)
 					c.Invalidate()
 				}
 				m.Separator()
-				if m.Item("Delete tag…").Disabled(strings.EqualFold(name, actionSupertag)).Chosen() {
+				if m.Item("Delete tag…").Chosen() {
 					a.askDeleteTag(name)
 					c.Invalidate()
 				}
@@ -224,15 +219,6 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			if e := a.supertagEdit; e == nil || !e.newNote {
 				a.emptyResult(c, "file-text", "Nothing has this tag yet")
 			}
-		}
-		if view.Cards {
-			if len(rows) == 0 {
-				empty()
-				return
-			}
-			ui.Box(c).Height(12).Shrink(0)
-			a.cardGrid(c, name, arr)
-			return
 		}
 		var head ui.Element
 		ui.Column(c.Key("table header box")).Shrink(0).Children(func() {
@@ -260,19 +246,6 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			return
 		}
 		count := arr.count()
-		if a.viewAnchor != nil && !a.anchorCards { // from the cards: the same first result in view
-			at := resultIndex(arr, a.viewAnchor)
-			for i := 0; i < arr.count(); i++ {
-				if at >= 0 && arr.line(i) == at {
-					if i > 0 && arr.line(i-1) < 0 {
-						i-- // the first of its group: from the heading
-					}
-					a.supertagNodes.ScrollTo(i, ui.Start)
-					break
-				}
-			}
-			a.viewAnchor = nil
-		}
 		a.supertagNodes.Key = func(i int) any {
 
 			if l := arr.line(i); l < 0 {
@@ -315,9 +288,16 @@ func (a *app) supertagDetailView(c *ui.Context) {
 						a.checkbox(c, row{p: entry.p, b: entry.b, projected: true}, m, 22)
 					}
 					runs := queryRuns(firstLine(entry.b.Content), name, th, a.g.resolve, a.g.supertagName)
-					title := listText().on(a.mentionText(c.Key("source"), runs, listText().size)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
+					// Its links open; anywhere else opens the block.
+					st := listText()
+					title, _, onText := a.linkText(c, "source", entry.b, runs, uiFace, st.size, st.lh())
+					title.SingleLine().Grow(1).Shrink(1).MinWidth(0).
 						Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Tooltip("Open original block")
-					a.sourceLink(c, title, entry.p, entry.b)
+					if onText {
+						a.openSource(c, entry.p, entry.b, openBesideRequested(title))
+					} else if title.Shortcut(0, ui.KeyEnter) || title.Shortcut(ui.Shift, ui.KeyEnter) {
+						a.openSource(c, entry.p, entry.b, title.Shortcut(ui.Shift, ui.KeyEnter))
+					}
 				})
 				for i, field := range fields {
 					value := a.fieldValue(entry.b, field.Name)

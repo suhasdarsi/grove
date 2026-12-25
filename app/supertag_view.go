@@ -2,7 +2,6 @@ package main
 
 import (
 	"cmp"
-	"encoding/json"
 	"math"
 	"path/filepath"
 	"slices"
@@ -23,31 +22,6 @@ type tableView struct {
 	Sort  string `json:"sort,omitempty"`  // a column: a field's name, or columnTitle or columnPage in the table; "" none
 	Desc  bool   `json:"desc,omitempty"`  // descending; empty values stay last
 	Group string `json:"group,omitempty"` // a field's name; "" none
-	Cards bool   `json:"-"`               // shown as cards, not as the list (a tag's own view only)
-}
-
-// tableViewJSON is a tag's view as the settings keep it. Layout says
-// "cards" or "list"; settings from before it have cards: true for the
-// cards, and nothing for a view kept as the list.
-type tableViewJSON struct {
-	Sort   string `json:"sort,omitempty"`
-	Desc   bool   `json:"desc,omitempty"`
-	Group  string `json:"group,omitempty"`
-	Cards  bool   `json:"cards,omitempty"`
-	Layout string `json:"layout,omitempty"`
-}
-
-func (v tableView) MarshalJSON() ([]byte, error) {
-	return json.Marshal(tableViewJSON{Sort: v.Sort, Desc: v.Desc, Group: v.Group, Layout: pick(v.Cards, "cards", "list")})
-}
-
-func (v *tableView) UnmarshalJSON(data []byte) error {
-	var j tableViewJSON
-	if err := json.Unmarshal(data, &j); err != nil {
-		return err
-	}
-	*v = tableView{Sort: j.Sort, Desc: j.Desc, Group: j.Group, Cards: j.Layout == "cards" || j.Layout == "" && j.Cards}
-	return nil
 }
 
 // defaultTagView is a tag's view until it is changed: table.
@@ -98,7 +72,7 @@ type resultGroup struct {
 
 // fieldDefOf is tag's definition of field; text when it has none.
 func (a *app) fieldDefOf(tag, field string) core.Field {
-	for _, f := range a.viewFields(tag) {
+	for _, f := range a.tagDefs(tag) {
 		if strings.EqualFold(f.Name, field) {
 			return f
 		}
@@ -129,13 +103,12 @@ func (a *app) arrange(tag string, rows []taggedBlock, v tableView) ([]taggedBloc
 // last frame while nothing was edited and the same results came in, so a
 // frame then sorts and groups nothing.
 func (a *app) arrangement(tag string, rows []taggedBlock, v tableView) *arrangement {
-	v.Cards = false // how they show is not how they are arranged
 	if len(rows) == 0 {
 		return &arrangement{}
 	}
 	key := arrangeKey{tag: strings.ToLower(tag), v: v, edits: a.edits, gen: a.g.gen, format: a.g.dateFmt}
 	if c := a.arranged[key]; c != nil && slices.Equal(c.in, rows) {
-		return c // the same one as last frame: what is kept by it (the cards' lines) is kept too
+		return c // the same one as last frame
 	}
 	var out []taggedBlock
 	var groups []resultGroup
@@ -182,11 +155,6 @@ type arrangement struct {
 	in, out   []taggedBlock
 	groups    []resultGroup
 	lines     []int // the list's: a result's index, or -1-k for group k's heading; nil, the results alone
-	// opening is what most of these cards' previews open with
-	// (sharedOpening), none when its prefix is ""; read once for this
-	// result set.
-	opening   sharedLine
-	openingOK bool
 }
 
 // line is the list's line i: a result's index, or -1-k for group k's
@@ -217,7 +185,10 @@ func (a *app) arrangeNow(tag string, rows []taggedBlock, v tableView) ([]taggedB
 			case columnPage:
 				value, def = e.p.name, core.Field{Type: core.TypeText}
 			default:
-				value = a.viewValue(tag, e.b, def)
+				value = a.fieldValue(e.b, def.Name)
+				if def.TypeOf() == core.TypeRef {
+					value = a.refName(value)
+				}
 			}
 			keys[e.b] = def.Key(value, format)
 		}
@@ -238,7 +209,10 @@ func (a *app) arrangeNow(tag string, rows []taggedBlock, v tableView) ([]taggedB
 	var groups []*group
 	byID := map[string]*group{}
 	for _, e := range out {
-		value := strings.TrimSpace(a.viewValue(tag, e.b, def))
+		value := strings.TrimSpace(a.fieldValue(e.b, def.Name))
+		if def.TypeOf() == core.TypeRef {
+			value = a.refName(value)
+		}
 		key := def.Key(value, format)
 		id, label := key.ID(), value // one group a value as its type reads it
 		if fit, ok := def.Fit(value, format); ok && value != "" {
@@ -267,7 +241,7 @@ func (a *app) arrangeNow(tag string, rows []taggedBlock, v tableView) ([]taggedB
 }
 
 func (a *app) tagDefines(tag, field string) bool {
-	for _, f := range a.viewFields(tag) {
+	for _, f := range a.tagDefs(tag) {
 		if strings.EqualFold(f.Name, field) {
 			return true
 		}
@@ -447,7 +421,7 @@ func (a *app) setQueryView(p *pageState, query *core.Block, v tableView) {
 	})
 }
 
-// displayField resolves the tag's type once for both tables and cards.
+// displayField reads a value as its field's type shows it.
 // Invalid values stay literal, including brackets in the source.
 func (a *app) displayField(def core.Field, value string) (kind, shown string) {
 	if def.TypeOf() == core.TypeDate {
@@ -499,7 +473,7 @@ func (a *app) dateColumnW(st textStyle) float32 {
 	}
 	widest := float32(0)
 	for _, day := range []string{"2026-09-30", "2026-12-31", "2026-05-27"} { // the longest month, weekday and day names
-		l := ui.ShapeRichText([]ui.Span{{Text: shownDay(day)}}, fontIn(uiFace, st.size, wt(st.weight)), 0)
+		l := ui.ShapeRichText([]ui.Span{{Text: shownDay(day)}}, fontIn(uiFace, st.size, st.weight), 0)
 		w, _ := l.Size()
 		widest = max(widest, w)
 	}

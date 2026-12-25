@@ -3,7 +3,6 @@ package main
 import (
 	"math"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 
@@ -82,75 +81,37 @@ func TestAnUnknownColorFallsBack(t *testing.T) {
 	}
 }
 
-// The picker sets icon and colour together: ↑ from No icon reaches the
-// swatches, ←→ choose, ↓ goes back to the icons, Enter sets both in one
-// undo step.
-func TestIconPickerKeysAcrossSwatchesAndGrid(t *testing.T) {
-	h := pickerOpen(t)
-	pk := h.a.picker
-	start := slices.Index(pickColors, pk.color)
-	if start < 0 || pk.color != core.DefaultTagColor("project") {
-		t.Fatalf("opened on %q", pk.color)
-	}
-	for _, name := range append(slices.Clone(core.TagColors), core.NoColor) {
-		if _, ok := h.tt.Access(colorTitle(name)); !ok {
-			t.Fatalf("no swatch %q", colorTitle(name))
+// The sidebar's Colour menu lists every colour, ticks the tag's own, and
+// writes the line; choosing its default colour again takes the line off.
+func TestChoosingATagColourFromTheMenu(t *testing.T) {
+	h := tagsHarness(t)
+	def := core.DefaultTagColor("project")
+	other := pick(def == "teal", "pink", "teal")
+	choose := func(name string) {
+		t.Helper()
+		h.rightClickSide("Tag project")
+		if err := h.tt.ChooseMenuItem("Colour", colorTitle(name)); err != nil {
+			t.Fatalf("%v; menu %q", err, h.tt.Menu())
 		}
+		h.tt.Frame()
+		h.flushAll()
 	}
-	h.key(0, ui.KeyUp) // No icon → the swatches
-	h.tt.Frame()
-	if !pk.swatch {
-		t.Fatal("up from No icon did not reach the swatches")
-	}
-	right := 2
-	if start+right >= len(pickColors) {
-		right = -2
-	}
-	for i := 0; i < max(right, -right); i++ {
-		h.key(0, pick(right > 0, ui.KeyRight, ui.KeyLeft))
-	}
-	h.tt.Frame()
-	want := pickColors[start+right]
-	if pk.color != want || pk.chosen != -1 {
-		t.Fatalf("colour %q, icon %d", pk.color, pk.chosen)
-	}
-	h.shown(colorTitle(want) + " · ←→ for the colour, ↓ for the icon, Enter to set")
-	h.key(0, ui.KeyDown) // back to No icon
-	h.key(0, ui.KeyDown) // the first icon
-	h.key(0, ui.KeyRight)
-	h.tt.Frame()
-	if pk.swatch || pk.chosen != 1 || pk.color != want {
-		t.Fatalf("swatch %v chosen %d colour %q", pk.swatch, pk.chosen, pk.color)
-	}
-	icon := pk.items[1].Name
 	steps := len(h.a.undo)
-	h.key(0, ui.KeyEnter)
-	h.tt.Frame()
-	h.flushAll()
-	got := h.fileOf("pages/project.md")
-	if h.a.picker != nil || !strings.Contains(got, "supertag-icon:: "+icon+"\n") || !strings.Contains(got, "supertag-color:: "+want+"\n") {
-		t.Fatalf("file %q", got)
+	choose(def) // the one it has: nothing to write
+	if got := h.fileOf("pages/project.md"); got != projectDef || len(h.a.undo) != steps {
+		t.Fatalf("its own colour wrote %q", got)
 	}
-	if len(h.a.undo) != steps+1 {
-		t.Fatalf("%d undo steps", len(h.a.undo)-steps)
+	choose(other)
+	if got := h.fileOf("pages/project.md"); !strings.Contains(got, "supertag-color:: "+other+"\n") || len(h.a.undo) != steps+1 {
+		t.Fatalf("file %q (notice %q)", got, h.a.notice)
 	}
-	// Choosing its default colour again takes the line off.
-	h.a.openIconPicker("project")
-	h.a.picker.color, h.a.picker.colorSet = core.DefaultTagColor("project"), true
-	h.a.picker.done = 1
-	h.a.iconPickerCommit()
-	h.tt.Frame()
-	h.flushAll()
-	if got := h.fileOf("pages/project.md"); strings.Contains(got, "supertag-color") || !strings.Contains(got, "supertag-icon:: "+icon) {
-		t.Fatalf("default: %q (notice %q)", got, h.a.notice)
+	choose(core.NoColor)
+	if h.a.tagInk("project", h.a.th.text) != h.a.th.text {
+		t.Fatal("no colour is not the text colour")
 	}
-	// A click on a swatch chooses it; the picker stays open.
-	h.a.openIconPicker("project")
-	h.tt.Frame()
-	h.click(colorTitle("purple"))
-	h.tt.Frame()
-	if h.a.picker == nil || h.a.picker.color != "purple" {
-		t.Fatal("the swatch click")
+	choose(def)
+	if got := h.fileOf("pages/project.md"); got != projectDef {
+		t.Fatalf("default: %q", got)
 	}
 }
 
@@ -189,21 +150,19 @@ func TestTagHuesContrast(t *testing.T) {
 		x, y := lum(a), lum(b)
 		return (max(x, y) + 0.05) / (min(x, y) + 0.05)
 	}
-	for _, sp := range themeSpecs {
-		for _, th := range []*theme{sp.light, sp.dark} {
-			for i, hue := range th.tagHues {
-				for _, bg := range []ui.Color{th.background, th.surface, th.raised} {
-					if r := ratio(hue, bg); r < 3 {
-						t.Errorf("%s dark=%v %s: %.2f on %v", sp.name, th.dark, core.TagColors[i], r, bg)
-					}
+	for _, th := range []*theme{lightTheme, darkTheme} {
+		for i, hue := range th.tagHues {
+			for _, bg := range []ui.Color{th.background, th.surface, th.raised} {
+				if r := ratio(hue, bg); r < 3 {
+					t.Errorf("dark=%v %s: %.2f on %v", th.dark, core.TagColors[i], r, bg)
 				}
 			}
 		}
 	}
 }
 
-// TestRenderTagColors writes, light and dark, in Classic and Moon haze:
-// the sidebar with tags in colour, the picker, a tag view, and a page
+// TestRenderTagColors writes, light and dark:
+// the sidebar with tags in colour, a tag view, and a page
 // with its tags' chips, to $GROVE_RENDER_DIR.
 func TestRenderTagColors(t *testing.T) {
 	if os.Getenv("GROVE_RENDER_DIR") == "" {
@@ -223,41 +182,37 @@ func TestRenderTagColors(t *testing.T) {
 		journal.WriteString("- One #[[" + tg.name + "]]\n")
 	}
 	files["journals/2026_12_01.md"] = journal.String()
-	for _, look := range []string{"", "moon"} {
-		for _, dark := range []bool{false, true} {
-			sfx := pick(look == "", "classic", look) + pick(dark, "-dark", "-light") + ".png"
-			h := open(t, "journals/2026_12_01.md", files)
-			h.a.prefs.Look = look
-			h.tt.SetSize(1200, 800)
-			h.tt.SetDark(dark)
-			h.tt.SetTitleBar(lightsBar)
-			h.tt.Frame()
-			for _, tg := range tags {
-				if tg.icon != "" {
-					h.a.setTagIcon(tg.name, tg.icon)
-				}
-				if tg.color != "" {
-					h.a.setTagColor(tg.name, tg.color)
-				}
-			}
-			h.tt.Frame()
-			h.flushAll()
-			h.a.navigate(place{p: h.a.g.find("Garden")})
-			h.tt.Frame()
-			renderTo(t, h, "tagcolors-page-"+sfx)
-			h.click("Tag Project")
-			h.tt.Frame()
-			renderTo(t, h, "tagcolors-view-"+sfx)
-			h.a.openIconPicker("Project")
-			h.tt.Frame()
-			renderTo(t, h, "tagcolors-picker-"+sfx)
+	for _, tg := range tags {
+		if tg.icon != "" {
+			files["pages/"+tg.name+".md"] = "- Supertag fields\n  supertag-template:: true\n  supertag-icon:: " + tg.icon + "\n"
 		}
+	}
+	for _, dark := range []bool{false, true} {
+		sfx := pick(dark, "-dark", "-light") + ".png"
+		h := open(t, "journals/2026_12_01.md", files)
+		h.tt.SetSize(1200, 800)
+		h.tt.SetDark(dark)
+		h.tt.SetTitleBar(lightsBar)
+		h.tt.Frame()
+		for _, tg := range tags {
+			if tg.color != "" {
+				h.a.setTagColor(tg.name, tg.color)
+			}
+		}
+		h.tt.Frame()
+		h.flushAll()
+		h.a.navigate(place{p: h.a.g.find("Garden")})
+		h.tt.Frame()
+		renderTo(t, h, "tagcolors-page-"+sfx)
+		h.click("Tag Project")
+		h.tt.Frame()
+		renderTo(t, h, "tagcolors-view-"+sfx)
 	}
 }
 
 // A new page's first save: the disk scan that runs before its writer has
 // put the file down must not take the page for one removed on disk (it
-// did: the icons and colours set on new tag pages went, at random).
+// did: the colours set on new tag pages went, at random).
 func TestNewTagPagesKeepTheirFirstSave(t *testing.T) {
 	names := []string{"Project", "Person", "Book", "Meeting", "Idea", "Recipe", "Trip", "Blog Post"}
 	var j strings.Builder
@@ -268,7 +223,6 @@ func TestNewTagPagesKeepTheirFirstSave(t *testing.T) {
 	h.tt.SetSize(1200, 800)
 	h.tt.Frame()
 	for i, n := range names {
-		h.a.setTagIcon(n, reicon.All()[i].Name)
 		h.a.setTagColor(n, core.TagColors[i])
 	}
 	h.tt.Frame()
@@ -278,8 +232,8 @@ func TestNewTagPagesKeepTheirFirstSave(t *testing.T) {
 	}
 	h.flushAll()
 	for i, n := range names {
-		if h.a.tagIconName(n) != reicon.All()[i].Name || h.a.tagColorName(n) != core.TagColors[i] {
-			t.Fatalf("%s: icon %q colour %q", n, h.a.tagIconName(n), h.a.tagColorName(n))
+		if h.a.tagColorName(n) != core.TagColors[i] {
+			t.Fatalf("%s: colour %q", n, h.a.tagColorName(n))
 		}
 		if got := h.fileOf("pages/" + n + ".md"); !strings.Contains(got, "supertag-color:: "+core.TagColors[i]) {
 			t.Fatalf("%s: %q", n, got)

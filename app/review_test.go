@@ -76,20 +76,21 @@ func TestOneTypeScale(t *testing.T) {
 	}
 }
 
-// Today uses the same date as the day page, with a quieter secondary style.
-func TestTodayDateIsSecondaryToTheTitle(t *testing.T) {
+// A day's heading in the journal and its title on its own page are the
+// same: the same text in the same style draws the same box.
+func TestADaysTitleIsTheSameInTheJournalAndOnItsPage(t *testing.T) {
 	h := openJournal(t, map[string]string{"journals/2026_11_29.md": "- yesterday\n"})
 	h.tt.SetSize(1440, 900)
 	h.tt.Frame()
 	feed := findIn(h, "Nov 30, 2026", sidebarW+1)
 	if feed.H != tsTitle.line {
-		t.Fatalf("date %v should align to one title line of height %v", feed.H, tsTitle.line)
+		t.Fatalf("heading %v tall, want the title's %v", feed.H, tsTitle.line)
 	}
 	h.a.goDay("2026-11-30")
 	h.tt.Frame()
 	h.showing("Nov 30th, 2026")
 	page := findIn(h, "Nov 30, 2026", sidebarW+1) // under the breadcrumb, which names it too
-	if page.H != tsTitle.line || page.W <= feed.W {
+	if d := page.W - feed.W; d > 0.01 || d < -0.01 || page.H != feed.H {
 		t.Fatalf("title %v on the page, %v in the journal", page, feed)
 	}
 	// And a page's own title is in the same style.

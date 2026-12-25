@@ -36,7 +36,7 @@ func TestGroupingIgnoresCase(t *testing.T) {
 	}
 }
 
-// A status in a table cell is the same pill as on a card: Draft amber.
+// A status in a table cell is a pill: Draft amber.
 func TestTableStatusesArePills(t *testing.T) {
 	h := typedGraph(t)
 	h.openTagTable("Blog Post")

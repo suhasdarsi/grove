@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"image/png"
 	"os"
 	"strings"
@@ -28,7 +29,7 @@ func TestSupertagFieldsUseOrdinaryOutlineBlocks(t *testing.T) {
 	for _, child := range b.Children {
 		got = append(got, child.Content)
 	}
-	if want := "Due: 2026-12-03|Ask everyone for availability|Owner: Alex|Captured:|Source:"; strings.Join(got, "|") != want {
+	if want := "Due: 2026-12-03|Owner: Alex|Ask everyone for availability"; strings.Join(got, "|") != want {
 		t.Fatalf("unexpected fields: %v", got)
 	}
 	if taskField(b, taskDue, "due") != "2026-12-03" || len(b.Properties) != 0 {
@@ -63,67 +64,40 @@ func TestConfigureSupertagFromPageMenu(t *testing.T) {
 	}
 }
 
-func TestSupertagDirectoryOpensResultsAndDefinitions(t *testing.T) {
+// The Tags heading is only a heading: the sidebar's rows and the tag's own
+// page hold every tag action.
+func TestTheSidebarReachesEveryTagAction(t *testing.T) {
 	h := open(t, "journals/2026_12_01.md", map[string]string{
 		"journals/2026_12_01.md": "- Ship the release #launch\n",
 		"pages/Project.md":       "- Supertag fields\n  supertag-template:: true\n  - Owner: Alex\n",
-		"pages/Plain page.md":    "- Just a note\n",
 	})
-	h.a.navigate(place{supertags: true})
 	h.tt.Frame()
-	h.shown("Action Item", "launch", "Project")
-	h.notShown("Ship the release", "Edit definition for Plain page")
-	items := h.a.sideItems()
-	if selected := h.a.markIndex(items); !h.a.supertagDirectory || selected < 0 || items[selected].kind != sideTags {
-		t.Fatal("the Tags heading is not marked for the directory")
-	}
-
-	if path := os.Getenv("GROVE_SUPERTAG_DIRECTORY_PREVIEW"); path != "" {
-		h.tt.SetSize(1040, 650)
-		h.tt.SetScale(2)
-		h.tt.SetDark(false)
-		h.tt.SetTitleBar(lightsBar)
-		h.tt.Advance(time.Second)
-		f, err := os.Create(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer f.Close()
-		if err := png.Encode(f, h.tt.Image()); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	filter, ok := h.tt.AccessByRole(ui.RoleTextField, "Filter supertags")
-	if !ok {
-		t.Fatal("missing supertag filter")
-	}
-	h.tt.ClickAt(filter.Bounds.X+20, filter.Bounds.Y+filter.Bounds.H/2)
-	h.tt.Type("#LAUN")
+	journal, shown := h.a.journal, h.a.shown
+	h.click("Tags")
 	h.tt.Frame()
-	h.shown("#launch")
-	h.notShown("#Action Item", "Edit definition for Project")
-	h.click("launch")
+	if h.a.journal != journal || h.a.shown != shown || h.a.supertagDetail || h.a.pageList != 0 {
+		t.Fatal("the Tags heading went somewhere")
+	}
+	h.click("Tag launch")
 	h.tt.Frame()
 	h.shown("Title", "Ship the release")
-	h.notShown("Unlinked references")
-	h.click("Back")
+	h.click("Tags") // the breadcrumb's, too, is not a link
 	h.tt.Frame()
-	if !h.a.supertagDirectory {
-		t.Fatal("Back did not return to Supertags")
+	if !h.a.supertagDetail || h.a.shown != h.a.g.find("launch") {
+		t.Fatal("the breadcrumb went somewhere")
 	}
-	h.a.supertagQuery = ""
-	h.tt.Frame()
-	h.click("Edit definition for Project")
+	h.click("Journals")
+	h.rightClickSide("Tag Project") // never used: still listed
+	for _, want := range []string{"Open #Project", "Configure supertag", "Delete tag…"} {
+		if !strings.Contains(fmt.Sprint(h.tt.Menu()), want) {
+			t.Fatalf("no %q in %v", want, h.tt.Menu())
+		}
+	}
+	h.choose("Configure supertag")
 	h.tt.Advance(time.Second)
 	h.shown("Definition", "Field", "Default value", "Alex", "Nothing has this tag yet")
 	if !h.a.supertagDetail || h.a.shown != h.a.g.find("Project") {
-		t.Fatal("the directory gear did not open the definition beside results")
-	}
-	h.click("Journals")
-	h.tt.Frame()
-	if !h.a.journal || h.a.supertagDirectory {
-		t.Fatal("Journals did not return to the journal")
+		t.Fatal("the definition did not open beside the results")
 	}
 }
 
@@ -136,9 +110,7 @@ func TestSupertagDetailShowsEachTaggedBlockAndItsOwnFieldValues(t *testing.T) {
 	h.tt.SetSize(1040, 650)
 	h.a.clock = func() time.Time { return time.Date(2026, 12, 1, 10, 0, 0, 0, time.Local) }
 	h.tt.Frame()
-	h.a.navigate(place{supertags: true})
-	h.tt.Frame()
-	h.click("#Project")
+	h.click("Tag Project")
 	h.tt.Frame()
 	h.shown("Title", "Owner", "From page", "Ship the launch", "Morgan", "Confirm the date", "Prepare release notes", "Sam")
 	h.notShown("See [[Project]]", "Sample #project", "Default")
@@ -163,7 +135,7 @@ func TestSupertagDetailShowsEachTaggedBlockAndItsOwnFieldValues(t *testing.T) {
 	}
 }
 
-func TestSupertagChipDirectoryAndPageLinkKeepTheirOwnDestinations(t *testing.T) {
+func TestSupertagChipSidebarAndPageLinkKeepTheirOwnDestinations(t *testing.T) {
 	const src = "- First #Project\n- Second #[[pRoJeCt]]\n- Other #Unconfigured\n- Visit [[project]]\n"
 	h := links(t, src, map[string]string{"pages/Project.md": "- Existing page content\n"})
 	h.clickPart(0, "First #Project", "#Project")
@@ -180,12 +152,12 @@ func TestSupertagChipDirectoryAndPageLinkKeepTheirOwnDestinations(t *testing.T) 
 	if !h.a.supertagDetail || h.a.shown != tag {
 		t.Fatal("bracketed tag did not open the same results")
 	}
-	h.a.navigate(place{supertags: true})
+	h.click("Back")
 	h.tt.Frame()
-	h.click("#Project")
+	h.click("Tag Project")
 	h.tt.Frame()
 	if !h.a.supertagDetail || h.a.shown != tag {
-		t.Fatal("directory did not open the same results")
+		t.Fatal("the sidebar did not open the same results")
 	}
 	h.a.openPage(h.a.g.find("p"))
 	h.tt.Frame()
@@ -220,9 +192,7 @@ func TestSupertagWorkflowEditsFieldsAndCreatesTodayBlock(t *testing.T) {
 	h.a.clock = func() time.Time { return time.Date(2026, 12, 1, 10, 0, 0, 0, time.Local) }
 	h.tt.SetSize(1440, 760)
 	h.tt.Frame()
-	h.a.navigate(place{supertags: true})
-	h.tt.Frame()
-	h.click("#Project")
+	h.click("Tag Project")
 	h.tt.Frame()
 	h.click("Add field")
 	h.tt.Type("Status")
@@ -314,7 +284,7 @@ func TestSupertagDefinitionToggleKeepsResultsAndOtherPanes(t *testing.T) {
 		"pages/Project.md": "- Supertag fields\n  supertag-template:: true\n  - Owner: Alex\n",
 		"pages/Other.md":   "- Other note\n",
 	})
-	h.clickPart(0, "Alpha Project", "Project")
+	h.clickPart(0, "Alpha #Project", "Project")
 	h.tt.SetSize(1040, 650)
 	h.tt.Frame()
 	checkOpen := func(open bool) {
@@ -401,7 +371,7 @@ func TestSupertagTableScrollsColumnsTogetherWhenTheyOverflow(t *testing.T) {
 	h := links(t, "- Alpha #Project\n  - Status: Ready\n", map[string]string{
 		"pages/Project.md": "- Supertag fields\n  supertag-template:: true\n  - Owner:\n  - Scope:\n  - Status:\n",
 	})
-	h.clickPart(0, "Alpha Project", "Project")
+	h.clickPart(0, "Alpha #Project", "Project")
 	h.tt.SetSize(1440, 760)
 	h.tt.Advance(time.Second)
 	if h.a.supertagScroll.MaxX != 0 {
@@ -457,7 +427,7 @@ func TestSupertagCreateInAnUnwrittenJournal(t *testing.T) {
 	h.shown("Earlier")
 }
 
-func TestRawConfiguredHashtagDoesNotApplyDefaults(t *testing.T) {
+func TestTypedHashtagAppliesDefaultsOnlyWhenNew(t *testing.T) {
 	h := links(t, "- Existing #Project\n- New\n", map[string]string{
 		"pages/Project.md": "- Supertag fields\n  supertag-template:: true\n  - Owner: Taylor\n",
 	})
@@ -471,14 +441,8 @@ func TestRawConfiguredHashtagDoesNotApplyDefaults(t *testing.T) {
 	h.key(0, ui.KeyEscape)
 	h.tt.Frame()
 	blocks := h.a.shown.doc.Blocks
-	if len(blocks[0].Children) != 0 || len(blocks[1].Children) != 0 || blocks[1].Content != "New \\#project" {
-		t.Fatalf("a direct hashtag assigned a configured type: %s", h.file())
-	}
-	h.key(ui.Cmd, ui.KeyZ)
-	h.tt.Frame()
-	blocks = h.a.shown.doc.Blocks
-	if blocks[1].Content != "New" || len(blocks[1].Children) != 0 {
-		t.Fatalf("undo did not remove the typed text: %s", h.file())
+	if len(blocks[0].Children) != 0 || len(blocks[1].Children) != 1 || blocks[1].Content != "New #project" {
+		t.Fatalf("a typed tag did not apply its fields to the new use only: %s", h.file())
 	}
 }
 

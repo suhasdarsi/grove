@@ -111,10 +111,18 @@ func TestHeaderEndsAtTheFirstLineThatIsNotAField(t *testing.T) {
 	if _, err := SetPageField(doc, "Memo", "Overwritten", blogDefs); err == nil {
 		t.Fatal("set prose no tag defines")
 	}
-	// Published is defined but not in the header, and the header runs
-	// straight into prose: a new line there would sit on it. Refused.
-	const memo = "#[[Blog Post]]\nStatus: Ready\nMemo: ordinary prose\nPublished: later\n\n- body\n"
-	if _, err := SetPageField(doc, "Published", "now", blogDefs); !errors.Is(err, ErrHeader) || doc.text() != memo {
+	// Published is defined but not in the header. It may go above a
+	// "Name: value" line no tag defines (which stays text, as a type taken
+	// off leaves its lines), but never right onto prose.
+	if _, err := SetPageField(doc, "Published", "now", blogDefs); err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.text(); got != "#[[Blog Post]]\nStatus: Ready\nPublished: now\nMemo: ordinary prose\nPublished: later\n\n- body\n" {
+		t.Fatalf("got %q", got)
+	}
+	const prose = "#[[Blog Post]]\nStatus: Ready\nordinary prose\n\n- body\n"
+	doc = parseText(prose)
+	if _, err := SetPageField(doc, "Published", "now", blogDefs); !errors.Is(err, ErrHeader) || doc.text() != prose {
 		t.Fatalf("wrote on prose: %v %q", err, doc.text())
 	}
 
@@ -283,8 +291,16 @@ func TestTemplateFields(t *testing.T) {
 	if !reflect.DeepEqual(got, []Field{{Name: "Status", Value: "Draft", Type: TypeText}}) {
 		t.Fatalf("%v", got)
 	}
-	if got := TemplateFields("action item", nil); len(got) != 3 || got[0].Name != "Due" {
+	if got := TemplateFields("action item", nil); len(got) != 3 || got[0].Name != "Due" || !got[0].Legacy {
 		t.Fatalf("%v", got)
+	}
+	// Read, never added: tagging a page writes none of them.
+	doc = parseText("- body\n")
+	if _, err := AddPageTag(doc, "Action Item", func(tag string) []Field { return TemplateFields(tag, nil) }); err != nil {
+		t.Fatal(err)
+	}
+	if got := doc.text(); got != "#[[Action Item]]\n\n- body\n" {
+		t.Fatalf("%q", got)
 	}
 }
 

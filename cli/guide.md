@@ -60,6 +60,9 @@ standard error with a non-zero exit status.
 - A block reference is `((uuid))`: the text of the block with that `id::`.
 - Tasks start with `TODO`, `DOING`, `DONE` or `CANCELED`; a priority follows
   as `[#A]`: `- TODO [#A] Order the seeds`.
+- An open task with a `Due: 2026-12-05` child (or a journal link such as
+  `Due: [[Dec 5th, 2026]]`) shows on Today from that day, tagged or not. Don't write an Action Item block or
+  tag for it: Grove gathers these itself.
 - Headings are `- ## Heading`. Bold `**x**`, italic `*x*`, code `` `x` ``,
   strikethrough `~~x~~`, highlight `==x==`.
 - Journal days live in `journals/YYYY_MM_DD.md`; other pages in
@@ -73,7 +76,9 @@ A supertag is a tag with fields. Classify with supertags, never with
 - A tag's fields are defined on the tag's page, in a block marked
   `supertag-template:: true` with one `Name: default` child per field.
   `grove tags` lists them, each with its `type` and, for a choice or
-  multi-select, its `options`.
+  multi-select, its `options`. Its other children are starter content:
+  `grove tag` copies them into the page (leaving out any already there) and
+  `untag` leaves them.
 - A field may have a type, written under its line in the definition:
 
       - Supertag fields
@@ -99,6 +104,21 @@ A supertag is a tag with fields. Classify with supertags, never with
   number or day however it is written (`Status=draft` finds
   `Status: Draft`), and a multi-select that has the option asked for
   (`Topic=AI` finds `Topic: AI, Personal`).
+- A `reference` field takes what has one type, named on a second line:
+
+      	- Author:
+      		- type: reference
+      		- from: Person
+
+  Its values are links: `[[Page name]]` or `((block-id))` of something
+  tagged `#Person`. `grove set` given the plain name of a page with that
+  tag writes `[[Page name]]`; any other value is written as given. The
+  limit only guides: nothing is refused or changed, and a value of another
+  type or plain text stays. `grove tagged` filters match the linked page's
+  name, or the linked block's text without its tags. To make a new one, `write`
+  the page or add the block, `tag` it, then `set` the field. Renaming the
+  type updates `from:`; with no `#Person` definition the field is text.
+  (An older `type: relation` with `relation-tag: Person` reads the same.)
 - A tag's icon is a `supertag-icon:: <name>` line on that same block
   (one of Grove's curated Reicon outline icons; `grove tags` shows it as
   `icon`). Set it with `grove tag-icon`, never by hand; it is not a field.
@@ -118,10 +138,16 @@ A supertag is a tag with fields. Classify with supertags, never with
 
   Use `grove tag` and `grove set` rather than writing these lines by hand.
   Don't repeat the page's title as a block to hang a tag on.
-- A block carries a tag in its text, its fields as children:
+- A page or a block can have several tags with fields. `untag` keeps every
+  field line: those no other tag defines stay as text, below those one
+  does, and `tag` makes them fields again, values and all. A new field
+  line may go above a `Name: value` line that no tag defines.
+- A block carries a tag in its text, its fields as children. A field its
+  tags define that it has no line for is just empty; Grove shows it, and
+  writes the line when it is filled:
 
-      - Call the printer #[[Action Item]]
-      	- Due: [[2026-12-05]]
+      - Draft the launch note #[[Blog Post]]
+      	- Status: Draft
 
 - A `Name: value` line is a field only if a tag on its page or block
   defines that name; otherwise it is ordinary text. A page's header ends

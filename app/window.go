@@ -16,20 +16,17 @@ import (
 )
 
 // The sidebar starts with Journals, then Favorites, then the notes by
-// tag as in Bear: All pages and Untagged, which open a list of pages in
-// the note's place, and every tag a page or block carries, by name, each
-// opening its table. It is a virtualized list: a graph of thousands of
+// tag as in Bear: All pages, which opens a list of pages in the note's
+// place, and every tag a page or block carries, by name, each opening its
+// table. It is a virtualized list: a graph of thousands of
 // tags builds only the rows in view.
 const (
 	sideLabel = iota
 	sideJournal
 	sideFavorite
 	sideAllPages
-	sideUntagged
 	sideTag
-	sideTags // the Tags heading: it opens the Supertags directory
 	sideSettings
-	sideKnowledge
 )
 
 type sideItem struct {
@@ -56,8 +53,8 @@ func (a *app) sideItems() []sideItem {
 		}
 	}
 	items = append(items, sideItem{kind: sideLabel, label: "Notes"},
-		sideItem{kind: sideAllPages, label: "All pages"}, sideItem{kind: sideUntagged, label: "Untagged"})
-	items = append(items, sideItem{kind: sideTags, label: "Tags"}) // always: the directory, even with no tags
+		sideItem{kind: sideAllPages, label: "All pages"})
+	items = append(items, sideItem{kind: sideLabel, label: "Tags"})
 	for _, name := range a.g.tagNames() {
 		items = append(items, sideItem{kind: sideTag, label: name})
 	}
@@ -69,11 +66,7 @@ func (a *app) sideItems() []sideItem {
 // with a definition, by name (case ignored): the sidebar's.
 func (g *graph) tagNames() []string {
 	var names []string
-	g.eachSupertag(func(key, name string) {
-		if key != actionKey || g.tagBlocks[key] > 0 || g.byName[key] != nil && templateBlock(g.byName[key]) != nil {
-			names = append(names, name)
-		}
-	})
+	g.eachSupertag(func(_, name string) { names = append(names, name) })
 	slices.SortFunc(names, func(x, y string) int {
 		return cmp.Or(strings.Compare(strings.ToLower(x), strings.ToLower(y)), strings.Compare(x, y))
 	})
@@ -83,16 +76,12 @@ func (g *graph) tagNames() []string {
 // sideCurrent is whether the row shows what the note shows.
 func (a *app) sideCurrent(it sideItem) bool {
 	switch it.kind {
-	case sideLabel, sideSettings, sideKnowledge:
+	case sideLabel, sideSettings:
 		return false
-	case sideTags:
-		return a.supertagDirectory
 	case sideJournal:
 		return a.journal && !a.offNote()
 	case sideAllPages:
-		return a.pageList == pagesAll
-	case sideUntagged:
-		return a.pageList == pagesUntagged
+		return a.pageList == pagesAll || a.pageList == pagesUntagged
 	case sideTag:
 		return a.supertagDetail && a.shown != nil && strings.EqualFold(a.shown.name, it.label)
 	}
@@ -103,7 +92,7 @@ func (a *app) sideCurrent(it sideItem) bool {
 // markIndex is the first sidebar row showing what the note shows, or -1:
 // a page both a favorite and a tag is marked only once.
 func (a *app) markIndex(items []sideItem) int {
-	key := markKey{a.sideKey, a.shown, a.journal, a.supertagDirectory, a.supertagDetail, a.pageList}
+	key := markKey{a.sideKey, a.shown, a.journal, a.supertagDetail, a.pageList}
 	if a.markOK && key == a.markKey && len(items) > 0 && &items[0] == &a.side[0] {
 		return a.mark
 	}
@@ -113,10 +102,10 @@ func (a *app) markIndex(items []sideItem) int {
 
 // markKey is what the sidebar's mark depends on: its rows and the place.
 type markKey struct {
-	side              [3]int
-	shown             *pageState
-	journal, dir, tag bool
-	pages             uint8
+	side         [3]int
+	shown        *pageState
+	journal, tag bool
+	pages        uint8
 }
 
 func (a *app) findMark(items []sideItem) int {
@@ -129,10 +118,10 @@ func (a *app) findMark(items []sideItem) int {
 	return -1
 }
 
-// offNote is whether the main pane shows a list (the tags' directory, a
-// tag's table, a list of pages) rather than a note.
+// offNote is whether the main pane shows a list (a tag's table, a list
+// of pages) rather than a note.
 func (a *app) offNote() bool {
-	return a.supertagDirectory || a.supertagDetail || a.pageList != 0
+	return a.supertagDetail || a.pageList != 0
 }
 
 func (a *app) dismissNavigation() {
@@ -166,41 +155,6 @@ func (a *app) drawerView(c *ui.Context) {
 func (a *app) sidebar(c *ui.Context) {
 	items := a.sideItems()
 	mark := a.markIndex(items)
-	if a.knowledge.wide && !onIOS {
-		k := &a.knowledge
-		if k.rail == nil || k.railKey != a.sideKey {
-			top := []sideItem{{kind: sideKnowledge, label: "Search"}, {kind: sideJournal, label: "Today"}, {kind: sideKnowledge, label: "Ask Grove"}, {kind: sideKnowledge, label: "Review"}, {kind: sideLabel, label: "Knowledge"}}
-			for _, name := range collections {
-				if name == "Tasks" {
-					top = append(top, sideItem{kind: sideLabel, label: "Work"})
-				}
-				top = append(top, sideItem{kind: sideKnowledge, label: name})
-			}
-			top = append(top, sideItem{kind: sideKnowledge, label: "Activity"})
-			for _, it := range items {
-				switch it.kind {
-				case sideFavorite:
-					top = append(top, it)
-				case sideLabel:
-					if it.label == "Favorites" {
-						top = append(top, it)
-					}
-				case sideTag:
-					if !slices.ContainsFunc(collections, func(kind string) bool { return strings.EqualFold(it.label, a.predefined(kind)) }) {
-						top = append(top, it)
-					}
-				}
-			}
-			k.rail = top
-			k.railKey = a.sideKey
-		}
-		items = k.rail
-		if mark == 0 {
-			mark = 1
-		} else if mark > 0 {
-			mark = a.findMark(items)
-		}
-	}
 	a.sideList.Key = func(i int) any {
 		it := items[i]
 		switch it.kind {
@@ -223,17 +177,6 @@ func (a *app) sidebar(c *ui.Context) {
 				} else {
 					ui.Box(c).Width(9)
 				}
-				if a.knowledge.wide {
-					brand := ui.Row(c.Key("brand")).AlignItems(ui.Center).Label("All pages").Role(ui.RoleButton).Focusable().Cursor(ui.CursorPointer).Tooltip("All pages")
-					brand.Children(func() {
-						ui.Icon(c, reiconSVG("leaf")).Size(22, 22).TextColor(a.th.tag)
-						tsH1.on(ui.Text(c, "Grove")).Font(serifFaces).FontWeight(wt(500)).Padding(0, 7)
-					})
-					if brand.Clicked() || brand.Shortcut(0, ui.KeyEnter) || brand.Shortcut(0, ui.KeySpace) {
-						a.navigate(place{pages: pagesAll})
-						c.Invalidate()
-					}
-				}
 				ui.Box(c).Grow(1)
 			}
 			a.sideToggle(c)
@@ -244,14 +187,6 @@ func (a *app) sidebar(c *ui.Context) {
 			ui.Column(c).Padding(0, 8, pick(last, float32(14), 0), 8).Children(func() {
 				if it.kind == sideLabel {
 					tsUI.w(500).on(ui.Text(c, it.label)).TextColor(a.th.text2).Padding(18, 12, 4, 12)
-					return
-				}
-				if it.kind == sideTags {
-					a.tagsHeading(c, i == mark)
-					return
-				}
-				if it.kind == sideKnowledge {
-					a.knowledgeNav(c, it.label)
 					return
 				}
 				a.sideRow(c, it, i == mark)
@@ -371,8 +306,6 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		a.navigate(place{journal: true})
 	case sideAllPages:
 		a.navigate(place{pages: pagesAll})
-	case sideUntagged:
-		a.navigate(place{pages: pagesUntagged})
 	case sideSettings:
 		a.openSettings()
 		c.Invalidate()
@@ -382,25 +315,6 @@ func (a *app) sideRow(c *ui.Context, it sideItem, marked bool) {
 		if err := a.openPage(a.g.page(name)); err != nil {
 			a.notice = err.Error()
 		}
-	}
-}
-
-// tagsHeading is the Tags heading, a quiet button: it opens the
-// Supertags directory (every tag, its fields and counts, and Action Item
-// before it is used).
-func (a *app) tagsHeading(c *ui.Context, current bool) {
-	th := a.th
-	h := a.navigationRow(c.Key("tags heading")).Margin(12, 0, 0, 0).
-		Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label("Supertags").Tooltip("All tags")
-	switch {
-	case current:
-		h.Background(th.sideChosen)
-	case h.Hovered():
-		h.Background(th.hover)
-	}
-	h.Children(func() { tsUI.w(500).on(ui.Text(c, "Tags")).TextColor(th.text2) })
-	if (h.Clicked() || h.Shortcut(0, ui.KeyEnter) || h.Shortcut(0, ui.KeySpace)) && !current {
-		a.navigate(place{supertags: true})
 	}
 }
 
@@ -415,10 +329,8 @@ func (a *app) tagMenu(c *ui.Context, m *ui.Menu, name string) {
 		a.navigate(to)
 		a.openSupertagDefinition(to.p)
 	}
-	if m.Item("Change icon and colour…").Chosen() {
-		a.openIconPicker(name)
-	}
-	if m.Item("Delete tag…").Disabled(strings.EqualFold(name, actionSupertag)).Chosen() {
+	m.Submenu("Colour", func(colors *ui.Menu) { a.tagColorItems(colors, name) })
+	if m.Item("Delete tag…").Chosen() {
 		a.askDeleteTag(name)
 	}
 	m.Separator()
@@ -434,8 +346,22 @@ func configPath(dir string) string { return filepath.Join(dir, filepath.FromSlas
 // loadFavorites reads the favorites from the graph's config.
 func (a *app) loadFavorites() {
 	c, _ := core.ReadConfig(a.dir)
-	a.favorites = c.Favorites
+	a.favorites = uniqueFold(c.Favorites)
 	a.favGen++
+}
+
+// uniqueFold is names without the later ones that differ only in case: a
+// page is listed once.
+func uniqueFold(names []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, n := range names {
+		if k := strings.ToLower(n); !seen[k] {
+			seen[k] = true
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 func (a *app) isFavorite(name string) bool {
@@ -469,7 +395,7 @@ func (a *app) toggleFavorite(name string) {
 		a.notice = "Could not save the favorites: " + err.Error()
 		return
 	}
-	a.favorites = next
+	a.favorites = uniqueFold(next)
 	a.favGen++
 	a.configStamp, _ = stampOf(a.configPath())
 }
@@ -679,9 +605,6 @@ func (a *app) pageMenu(c *ui.Context, m *ui.Menu, name string) {
 	}
 	if m.Item("Add tag…").Chosen() && open() {
 		a.startPageTag(c, p)
-	}
-	if p != nil && p.exists && m.Item("Publish…").Chosen() {
-		a.publishNote(p)
 	}
 	if m.Item("Copy page as Markdown").Disabled(p == nil).Chosen() && p != nil {
 		a.flushEditing()

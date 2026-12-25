@@ -208,9 +208,9 @@ func takeSnapshot(dir string) (*snapshot, error) {
 }
 
 // definition is whether tag has a definition: a tag page with a fields
-// block, or a built-in tag.
+// block, or one with legacyFields.
 func (s *snapshot) definition(tag string) bool {
-	if builtinFields[strings.ToLower(tag)] != nil {
+	if legacyFields[strings.ToLower(tag)] != nil {
 		return true
 	}
 	p := s.g.ByLower[strings.ToLower(tag)]

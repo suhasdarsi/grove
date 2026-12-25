@@ -144,7 +144,7 @@ func TestThePaletteScalesInAndFadesOut(t *testing.T) {
 func TestHoverWashesInOver80ms(t *testing.T) {
 	h := open(t, "pages/home.md", map[string]string{"pages/home.md": "- start\n", "pages/other.md": "- x\n"})
 	h.tt.Frame()
-	r, _ := h.tt.Find("Untagged")
+	r, _ := h.tt.Find("All pages")
 	px := func() color.RGBA { return h.tt.Image().RGBAAt(int(r.X+r.W-30), int(r.Y+r.H/2)) }
 	before := px()
 	h.tt.Move(r.X+10, r.Y+r.H/2)
@@ -198,7 +198,7 @@ func TestPageListTransitionKeepsHitTargetsStill(t *testing.T) {
 	h.tt.Frame()
 	h.click("All pages")
 	h.tt.Frame()
-	r, ok := h.tt.Find("Untagged")
+	r, ok := h.tt.Find("All pages")
 	if !ok {
 		t.Fatal("missing sidebar")
 	}
@@ -211,19 +211,5 @@ func TestPageListTransitionKeepsHitTargetsStill(t *testing.T) {
 	settled, _ := h.tt.Find("p")
 	if settled != bounds || h.ink(bounds) <= first {
 		t.Fatalf("row must fade in without moving: %v -> %v, ink %d -> %d", bounds, settled, first, h.ink(bounds))
-	}
-}
-
-func TestViewSwitchStaysPut(t *testing.T) {
-	h := blogColumns(t)
-	before, ok := h.tt.Find("Cards view")
-	if !ok {
-		t.Fatal("missing switch")
-	}
-	h.click("Cards view")
-	h.tt.Frame()
-	after, _ := h.tt.Find("Cards view")
-	if before != after {
-		t.Fatalf("switch moved from %v to %v", before, after)
 	}
 }

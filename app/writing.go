@@ -17,10 +17,10 @@ import (
 // --- Text zoom -------------------------------------------------------------
 
 // zoomText steps the notes' text size (Settings › Appearance › Text size)
-// up or down through textSizes; 0 puts the theme's back. The interface
+// up or down through textSizes; 0 puts the default back. The interface
 // keeps its size, as the zoom is for reading.
 func (a *app) zoomText(step int) {
-	base := look.typ.body.size
+	base := classicType.body.size
 	cur := base
 	if a.prefs.TextSize > 0 { // not tsBody's: two steps may come in one frame
 		cur = float32(a.prefs.TextSize)

@@ -66,6 +66,7 @@ func cmdTagged(args []string) error {
 	}
 	cfg, _ := core.ReadConfig(args[0])
 	defs := g.TagFields(tag)
+	blocks := g.BlockByID()
 	out := []core.Tagged{}
 	for _, t := range g.Tagged(tag) {
 		keep := true
@@ -80,7 +81,11 @@ func cmdTagged(args []string) error {
 			if d, ok := fieldDef(defs, f.field); ok {
 				def = d
 			}
-			keep = keep && def.MatchValue(value, f.value, cfg.Format())
+			if def.TypeOf() == core.TypeRef {
+				keep = keep && def.MatchRef(value, f.value, cfg.Format(), blocks)
+			} else {
+				keep = keep && def.MatchValue(value, f.value, cfg.Format())
+			}
 		}
 		if keep {
 			out = append(out, t)
@@ -161,8 +166,11 @@ func cmdTag(args []string, add bool) error {
 		}
 		chk := g.CheckFields() // and so would any other tag's the page reads
 		if add {
-			var err error
-			_, adopted, err = core.AddPageTagAdopting(doc, tag, chk.Fields)
+			added, took, err := core.AddPageTagAdopting(doc, tag, chk.Fields)
+			adopted = took
+			if p := g.ByLower[strings.ToLower(tag)]; err == nil && added && p != nil && p.HasFile {
+				core.AddStarter(doc, nil, core.Starter(&core.Document{Blocks: p.Top}))
+			}
 			return cmp.Or(chk.Err, err)
 		}
 		had, err := core.RemovePageTag(doc, tag, chk.Fields)
@@ -217,7 +225,7 @@ func cmdTagIcon(args []string) error {
 			}
 		}
 		if len(like) == 0 {
-			return fmt.Errorf("no icon %q in Grove's set; choose one in the app's icon picker", args[2])
+			return fmt.Errorf("no icon %q in Grove's set; try a simpler word such as book or star", args[2])
 		}
 		return fmt.Errorf("no icon %q; did you mean %s", args[2], strings.Join(like, ", "))
 	}
@@ -370,6 +378,13 @@ func cmdSet(args []string) error {
 				return chk.Err
 			}
 			if ok {
+				// A reference given as the name of a page of its type is
+				// written as a link to it; anything else, as given.
+				if def.TypeOf() == core.TypeRef {
+					if name, typed := g.TypedPage(value, def.From); typed {
+						value = "[[" + name + "]]"
+					}
+				}
 				v, fits := def.Fit(value, cfg.Format())
 				if !fits {
 					return def.Refusal(value, cfg.Format())

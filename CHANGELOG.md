@@ -4,6 +4,121 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.30.1] - 2026-12-25
+
+### Fixed
+
+- What you typed could be lost when a page shown below or beside the one
+  you were writing in changed on disk (linked references, a task carried
+  to Today).
+- A block being edited in the right sidebar stays there when its page
+  changes on disk, and you are told when a sidebar page is reloaded.
+- Undo after a page was removed outside Grove brings back what its file
+  held. It no longer writes an older version back over a removed or
+  recreated file.
+- A rename stops, keeping the old file, if another program removes the new
+  one while it runs.
+- Grove no longer quits on two favorites that differ only in case, or on a
+  `/` list whose `/` has just gone.
+- After a change of date format, Recent, Favorites and the sidebar follow
+  the journals' new names, and you are told how many pages still link to
+  days by their old ones.
+- Back to a zoom on a deleted block shows its page, and Back no longer
+  leaves you editing a block that is not on screen.
+- Choosing the folder already open stops another one still loading.
+- The **More** menu can be used from the keyboard.
+- `((` no longer links to a block deleted since the list opened.
+- With a block chosen, Backspace and Cmd+V work on it after a page listed
+  under its references changes or is removed on disk, or after you tick a
+  task in the right sidebar. They could write that other page back as an
+  empty outline or make Grove quit.
+- Cmd+Z no longer empties a file that has only just arrived, or was made
+  again, and redo after undoing a removal no longer writes an empty file.
+  After Undo brings a removed page back, Cmd+Z goes on to earlier steps.
+- A field or property being typed stays open, with its selection, when
+  another page changes on disk. An open `@` or `((` list shows that page's
+  blocks as they are now, and chooses none if yours cannot be told apart.
+
+## [0.30.0] - 2026-12-24
+
+Grove is smaller: it is an outliner with tags, and several features are
+gone (see Removed). Updating rewrites none of your notes.
+
+### Added
+
+- **Several types** on one page or block. **+ Add type** under a page's
+  title also offers **New type…**.
+- **From type** fields take things of one type (say `Author`, from
+  `Person`): the editor lists those pages and blocks, and can make a new
+  one. Anything else you write stays.
+- A field that is defined but not yet written shows as an empty row, and
+  its line is written only when you fill it.
+- **Starter content**: what else a type's definition holds is copied in
+  when the type is added. **Edit starter content** in the definition
+  opens it.
+- Type `>` on an empty child of a typed block to pick or add a field.
+- `@` picks a page or a tagged block. `[[`, `((` and `@` now work in
+  field editors too.
+- A zoomed block lists its linked references, and links in fields count
+  as references.
+- **Colour** menu for a tag, in the sidebar and on its page.
+- **Show due tasks on Today** switch in Settings › General.
+
+### Changed
+
+- Today's carried tasks show under an Action Item heading without being
+  written into today's file. Ticking one still changes the task on its
+  own page.
+- A tagged block opens, folds and zooms like any other block, with its
+  fields as rows.
+- A click on a link in a field or table cell follows it; a click beside
+  it edits.
+- Typing a type's `#tag` tags the block like any other tag.
+- A link or search result for a page that holds only a type's definition
+  opens the type's table.
+- The sidebar is the same at every width, and Untagged is now a filter on
+  All pages.
+- `grove tag` copies a type's starter content into the page.
+
+### Removed
+
+- **The organizer**: Organize now, automatic organization, Review,
+  Activity and the "Added to #…" panel. Pages it made are ordinary notes
+  and stay. Its own data outside the notes folder is left on disk, unread.
+- **The wide-window sidebar**: Search, Ask Grove, Review and the People,
+  Companies, Projects, Topics, References, Tasks and Ideas shortcuts.
+  Those tags are still in the sidebar's tag list.
+- **Ask Claude**, the chat panel. Settings › Agent still installs the
+  `grove` command and its skill.
+- **Publish to web**, with local preview and folder export. A site you
+  already published stays online: delete its Worker in Cloudflare to take
+  it down.
+- **Relations and rollups**, including reverse columns. A relation that
+  names its related tag is now a From type field with the same links; a
+  relation that names none, and every rollup, reads as text.
+- **Cards view**. A tag's page is a table; a saved sort and grouping are
+  kept.
+- **Themes and palettes**: Moon haze, Ink, Reading and the six palettes.
+  Classic stays, with System, Light and Dark.
+- **Type options** other than the note font and text size: interface font
+  and size, page title size, code font, text weight and the Paper Mono
+  options such as ligatures and slashed zero.
+- **The tags directory** and the popup that asked for a type when you
+  made a new link.
+- **The tag icon picker**. Icons already set still show, and
+  `grove tag-icon` still sets them.
+- **The Backups card** in Settings. Backups are still kept in `grove/bak`.
+- **Action Item as a built-in tag**. It is an ordinary tag now; `Due:`
+  and `Captured:` lines still bring tasks to Today.
+
+Your notes are kept as they are, including the lines these features wrote.
+An old settings file still loads. Settings for removed features are
+ignored, and are dropped the next time Grove saves its settings.
+
+### Fixed
+
+- A due date picked from the calendar now carries its task to Today.
+
 ## [0.29.3] - 2026-12-17
 
 ### Changed

@@ -107,7 +107,7 @@ Rules:
 - Reference excerpts follow the outline's rendering rules (dimmed `[[ ]]`, or none when Show link brackets is off, tag and link colours, task boxes).
 - Slash menu: two labelled groups (Basic, Common), 32px rows with icon and label.
 - Breadcrumb: at most three segments shown, middle ones collapse to "…"; current segment in text colour, weight 500.
-- A regular page's **More** menu lists Configure supertag, Add to favorites, Rename, Copy page as Markdown, Open in sidebar, Delete page, Keyboard shortcuts and Settings.
+- A regular page's **More** menu lists Add tag to page, Configure supertag, Add to favorites, Rename, Copy page as Markdown, Open in sidebar, Delete page, Keyboard shortcuts and Settings.
 - Sections 2 and 4 below still say 28/600 title, 18/600 day heading, 760 not centered, 240 sidebar, "no top bar": all void.
 
 ### 0.10 Revision 2.2 (2026-11-30): owner review of the sidebar, measured on the owner's own Quiet screenshot. Wins over everything above where they differ.
@@ -117,14 +117,14 @@ Rules:
 - **No line between sidebar and note**, in either theme: the two fills meeting is the whole seam. Remove the divider.
 - Sidebar chosen row, dark: white @ 7% on the new fill. Section label and icons unchanged.
 - Light theme values unchanged (`#EFF0F1` sidebar, `#FFFFFF` note), also with no divider line.
-- The left sidebar shows Journals, Favorites when populated, and All pages. Favorites is manually curated, and favorited pages also appear in All pages. Cmd+K shows Recent suggestions when its query is empty. The top strip has no app or folder name.
+- The left sidebar shows Journals, Favorites when populated, All pages and the tags (section 4, Sidebar). Favorites is manually curated, and favorited pages also appear in All pages. Cmd+K shows Recent suggestions when its query is empty. The top strip has no app or folder name.
 
 ### 0.11 Revision 2.3 (2026-11-30): Paper Mono and the Getting started page, designed by Lens at the owner's request; onboarding cut back to a plain page by the owner the same day. Wins over everything above where they differ.
 
 **Font: Paper Mono everywhere**
 
 - One family, "Paper Mono" (SIL OFL 1.1, variable weight 100 to 800), for every piece of text Grove draws: sidebar, menus, title, blocks, code. `fontText` and `fontMono` both name it. The font file and `PaperMono-OFL.txt` ship in `app/fonts/`; Inter and JetBrains Mono are removed once nothing uses them. No system-font fallback: Grove looks the same on every machine.
-- Rule (2026-12-07, replaces the card-only exception): every piece of interface text and every page title/heading uses the system UI sans (`faceSans`, "system-ui"): sidebar, breadcrumb, page titles (26px semibold), table headers, list and card toolbars, Settings, search, Trash. Paper Mono stays for note bodies and code. The user can still pick another UI font in Settings.
+- Rule (2026-12-07, replaces the card-only exception): every piece of interface text and every page title/heading uses the system UI sans (`faceSans`, "system-ui"): sidebar, breadcrumb, page titles (26px semibold), table headers, list and card toolbars, Settings, search, Trash. Paper Mono stays for note bodies and code. Settings › Appearance picks the note font and text size; the interface font has no setting.
 - Weights used: 400, 500, 600, 700. If MyGo cannot pick weights from the variable file, bundle static instances at those four.
 - Scale changes (the table in section 0 otherwise stands):
 
@@ -408,9 +408,18 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
   a block not being edited shows the name alone. A link is told by its
   colour, never its weight.
 - **`#supertags`**: `tag` at the text's weight, with the `#` and a quiet rounded fill.
-  Clicking opens the supertag's page with its references. Its template fields
-  live in the outline. At rest a field icon sits in the bullet position,
-  with its name in text/secondary and its value aligned in a separate column.
+  Clicking opens the tag's table. Its fields live in the outline. At rest a
+  field icon sits in the bullet position, with its name in text/secondary and
+  its value aligned in a separate column.
+- **Tagged blocks** are blocks like any other: the same arrow, fold, zoom and
+  bullet, with the fields as rows under them. There is no forced fold and no
+  "Open note" control.
+- **Empty fields**: a defined field with no line is a row drawn like a
+  written one (field icon, name, value column), its value reading "Empty".
+  It sits after the written field rows, or first. Click or Tab reaches it;
+  the arrow keys pass over it.
+- **Links in values and cells**: a click on a link follows it; a click beside
+  it edits.
 - **Block references `((…))`**: an inline chip: the block's text in
   `text/secondary` italic on `hover`, a 0.5pt `divider` ring, radius 4,
   padding 2 by 6.
@@ -445,6 +454,10 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
   page-property rows above (name in `text/tertiary`, value in
   `text/primary`), each edited in place by the one field editor. A chip
   keeps its words on one line. No raw `#[[ ]]` or `Name:` syntax at rest.
+  A hovered chip shows a `×` that removes that tag; a page can carry
+  several types. A regular page with no type shows a quiet **+ Add type**
+  button, whose menu lists the types with their icons and ends in "New
+  type…".
 - **Live query results** (`#tag | Field = value`): each result is read
   once. A page is named by its title; a block by its text without the
   queried tag, with its page beside it only when that adds something. The
@@ -461,82 +474,45 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
 - **Typed field editors**: a choice lists its options under the input
   (arrows, type to filter, Enter); a date opens the calendar; a checkbox
   toggles on click or Space; a number refuses anything else with a notice.
-- **Sidebar** (2026-12-05, replaces the page list): Journals, Favorites, a
-  **Notes** heading with All pages and Untagged (each opens a page list in
-  the main pane: title, tags, last changed; journals left out), then a
-  **Tags** heading, itself the way into the Supertags list, over a flat
-  list of every tag: icon (or `#`), name, count. Rows open on click, Enter
-  or Space; right-click gives Open, Configure supertag, Change icon… and
-  the page actions.
-- **Cards**: a tag's view has a List / Cards switch beside Group, and in
-  Cards a Sort menu. Minimum card width 220, gap 12, padding 12, radius 8,
-  a 1px `divider` border; every card in a row is as tall as the row's
-  tallest. Icon and title (2 lines at most), up to 3 lines of body in
-  `text/secondary` with links unbracketed, then up to 6 fields that have
-  values (a choice as a chip, a date in the journal format, a checkbox as
-  a box) and a quiet "+N", then the page name for a block. Read-only: a
-  click opens the note. No hover animation. Switching List and Cards keeps
-  the same first result in view. Controls wrap under the title when the
-  pane is narrow; a long field name in Sort or Group is cut at 180.
-- **Icon picker**: a search box, a "No icon" row, 8 columns of 44px cells
-  with 22px icons, the chosen one on `selection`; arrows, Enter, Esc.
-  Enter with no match does nothing. Icons are 16px in rows, chips and
-  cards, 24px by titles, in the text colour. No icons on inline `#tags`.
-- **Tag view** (2026-12-05, replaces the title row; wins over the Cards
-  entry above where they differ): no `#` and no page title. One toolbar
-  row: New (+) on the left; on the right the view switch as two icon
-  buttons (grid, list), Sort, Group, a filter button that opens a text
-  field (Esc clears), and the tag's "…" menu (Configure supertag, Change
-  icon, Reset view, Delete tag). The tag's icon sits by its name in the
-  breadcrumb. Cards are the default; a saved List stays. Every card is
-  the same height (about 240): title, a thin `divider`, the note's first
-  blocks as they read in the outline (inert checkboxes, bullets, bold,
-  links in `link`, headings) fading out at the bottom, then the fields
-  that fit two lines and "+N", and the page for a block, pinned at the
-  foot. No icon or `#` before a card's title.
-- **Card, second version** (2026-12-05, owner: "ugly as hell"; wins over
-  the two Cards entries above where they differ): padding 16, radius 8,
-  1px `divider` border that darkens on hover, no divider inside, no fade.
-  Title at body size, weight 600, 2 lines at most. Preview at 13/20 in
-  `text/secondary`, at most 5 lines across the note's first blocks, one
-  ellipsis at the end, plain text only. Foot: one line, pinned to the
-  bottom: choice chips, then a date, then `Label value` pairs, as many as
-  fit whole, then "+N"; a block's page name last. A ticked checkbox shows
-  a tick and its label; an unticked one shows nothing and is not counted.
-  Equal heights stay.
-- **Card text** is what a reader would read: a link is its label, a bare
-  URL its host, an image its alt text, `[[a]]` its name, a block
-  reference the block's text or nothing, macros and HTML tags nothing,
-  code without its fence, no heading or quote marks. A tagged page's
-  preview starts with its prose before the first bullet. Text is cut after
-  cleaning, on a word and never inside a letter with its marks, and a cut
-  ends in the one ellipsis. Reference-style links stay as written.
-  Text that is not a construct is shown exactly as written (`a ]] b`,
-  `10://`). `<…>` is a tag only with a known element name and
-  attribute-shaped contents. The reader walks at most 4 KB of a block and
-  16 KB in all; a construct it cannot see the end of is left out whole,
-  and any early stop ends in the ellipsis.
+  A text field takes `[[`, `((` and `@` with the outline's lists. It opens
+  with its value selected, and typing replaces it.
+- **From type** (a field that takes one type): the field type menu has a
+  "From type" submenu of the types, the current one ticked, "No types yet"
+  when there are none. The definition and the column heading read "From
+  #Type". Its list is the autocomplete popover under the value: each thing
+  by the type's icon, then "New <Type> <name>". Nothing is washed until
+  Enter would take it: none as the editor opens, none while plain text is
+  being edited, and never "New" alone.
+- **Sidebar**: Journals, Favorites, a **Notes** heading with All pages, then
+  a **Tags** heading over a flat list of every tag: icon (or `#`), name,
+  count. Rows open on click, Enter or Space. A tag's right-click gives Open,
+  Configure supertag, Colour, Delete tag…, then its page's actions. All
+  pages (title, tags, last changed; journals left out) has one segmented
+  control, **All / Untagged**.
+- **Tag view** (a tag's table): the tag's icon, name in title style and count
+  ("3 of 10" while filtered). One toolbar row under it, at the right: Sort,
+  Group (when the tag has fields), a filter button that opens a text field
+  (Esc clears), the "…" menu (Edit definition, Rename…, Colour, Reset view,
+  Delete tag…) and New in accent. Then the table: Title, a column per field,
+  "From page" when a result is a block, and "+" to add a field. A page's
+  title links to it; in a block's title a link follows itself and anywhere
+  else opens the block. The breadcrumb reads Tags › icon and name. There is
+  no other layout and no view switch.
+- **Definition pane**: in the right sidebar: the tag's icon (a button for its
+  colours) and name, one row per field, the add-field action, and a quiet
+  **Edit starter content** that opens the definition in the note.
 - **Tag colours** (2026-12-05, owner reference: a coloured outline icon
   per type). Token `tagHues`, eight in this order: blue, teal, green,
   yellow, orange, red, pink, purple; each at least 3:1 on its theme's
-  background.
-  Classic light `#2669B7 #107878 #187D35 #846304 #9E5109 #AA413D #A14074 #7652AC`;
-  Moon light `#437EC8 #038F8F #3D914E #9D7603 #B66522 #BE5A54 #B55988 #8969BE`;
-  Ink light `#3D84DB #179696 #329B4B #A57C00 #C56604 #CE5954 #C35890 #926BCF`;
-  Reading light `#4A81C5 #0B9191 #469254 #A07809 #B56930 #BC605A #B35F89 #8A6DBC`;
-  every dark theme `#6AA7F4 #16BBBC #67BB75 #CA9D33 #E28D4F #EB827B #E181B0 #B191EA`.
-  The hue colours the tag's icon (or `#`) in the sidebar, breadcrumb,
-  picker and page-header chips; a chip's fill is the hue at 12% (light)
-  or 16% (dark). Names stay in the text colour. `none` uses the text
+  background. Light `#2669B7 #107878 #187D35 #846304 #9E5109 #AA413D #A14074
+  #7652AC`; dark `#6AA7F4 #16BBBC #67BB75 #CA9D33 #E28D4F #EB827B #E181B0
+  #B191EA`. The hue colours the tag's icon (or `#`) in the sidebar,
+  breadcrumb, menus and page-header chips; a chip's fill is the hue at 12%
+  (light) or 16% (dark). Names stay in the text colour. `none` uses the text
   colour. Inline `#tags` in the outline keep the theme's chip colours.
-- **Icon and colour picker** (replaces the Icon picker entry): a row of
-  nine swatches (None and the eight), then search, "No icon", and the
-  curated icons in named groups. The menu item is "Change icon and
-  colour…". Only a click, Enter on a highlighted result of a non-empty
-  search or in the grid, or "No icon" chooses an icon; editing the search
-  never does. An arrow chooses only if the value now differs from what
-  the picker opened with; a click or Enter on a result always chooses.
-  Enter with nothing chosen writes nothing.
+- **Colour menu** (there is no icon picker): a "Colour" submenu of None and
+  the eight, each with its dot, the current one ticked. A tag's icon is set
+  from the command line or by hand; `#` when it has none.
 - **Delete tag**: a confirmation bar stating the numbers ("Remove #Blog
   Post from 12 pages and 30 blocks, and delete its definition"), with a
   choice to keep the fields as text (default) or remove them. It runs the
@@ -545,13 +521,21 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
   label ("3 linked references") and a full-width `divider @ 40%` line. Each
   shows the source page's name in `link`, then the referring block in small
   (the same bullet and indent, 14px). Unlinked references are a section of
-  their own below, closed until opened.
+  their own below, closed until opened. A page header's field that links
+  here shows as that field, name and value; a link in a block's field shows
+  the block that has it. A zoomed block that is referred to lists those
+  references the same way under its children.
+- **Carried tasks** (today only): an "Action Item" heading in
+  `text/secondary` with a bullet and a fold arrow (a button, reached by Tab),
+  the tasks under it as ordinary rows. A day's own `[[Action Item]]` block
+  serves as the heading. Settings › General has the switch "Show due tasks on
+  Today".
 
 ## 5. The window
 
 - **Left sidebar.** The 280pt column sits on `background` and meets the note
-  without a line. It shows Journals, Favorites when populated, and All pages,
-  including favorited pages. Section labels use the caption style in
+  without a line. It shows Journals, Favorites when populated, All pages
+  (including favorited pages) and the tags. Section labels use the caption style in
   `text/secondary`. Rows are 28pt tall at 13pt. The active row uses
   `text/primary` on the `sideChosen` wash.
 - **No top bar.** The note starts at the top of the window. The only standing
@@ -565,9 +549,11 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
   wide when space allows. A fixed **Close sidebar** button above the
   scrolling stack closes the pane. An always-visible **×** by each entry's
   title closes that entry. Closing the last entry also closes the pane.
-- **Autocomplete (`[[`, `#`, `/`)**: under the caret, 280 wide, the elevated
-  treatment, rows 32 tall with a 16px glyph, the chosen row washed in
-  `hover`.
+- **Autocomplete (`[[`, `#`, `((`, `@`, `/`, and `>` under a typed block)**:
+  under the caret, in the outline and in field editors, 280 wide, the
+  elevated treatment, rows 32 tall with a 16px glyph, the chosen row washed
+  in `hover`. `@` shows a page's icon or a tagged block's type icon; `>`
+  shows each field's type icon and a last row "New field … on #Type".
 
 ## 6. Motion
 

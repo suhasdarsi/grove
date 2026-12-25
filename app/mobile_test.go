@@ -22,7 +22,7 @@ func TestPhoneNavigationAndSearchAboveKeyboard(t *testing.T) {
 	h.tt.Frame()
 	h.click("Appearance")
 	h.tt.Frame()
-	h.shown("Interface font", "‹ Settings")
+	h.shown("Note font", "‹ Settings")
 	h.click("‹ Settings")
 	h.tt.Frame()
 	h.click("Library")
@@ -160,7 +160,7 @@ func TestSettingsDestinationsFollowPlatform(t *testing.T) {
 			}
 			seen[page.name] = true
 		}
-		if seen["Agent"] == ios || !seen["About"] || !seen["Publish"] {
+		if seen["Agent"] == ios || !seen["About"] {
 			t.Fatalf("wrong sections for ios=%t: %v", ios, seen)
 		}
 	}

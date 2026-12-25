@@ -24,8 +24,7 @@ type TagDeletion struct {
 	Pages      int          `json:"pages"`
 	Blocks     int          `json:"blocks"`
 	Fields     int          `json:"fields"`
-	FieldsKept int          `json:"fields_kept"`         // field lines left, being more than a line (see untagDoc)
-	Relations  int          `json:"relations,omitempty"` // other tags' relations to it, now to any page
+	FieldsKept int          `json:"fields_kept"` // field lines left, being more than a line (see untagDoc)
 	Definition bool         `json:"definition"`
 	Recycled   string       `json:"recycled,omitempty"`
 	Written    []DeleteFile `json:"written"`
@@ -40,7 +39,6 @@ type DeleteFile struct {
 	Blocks     int    `json:"blocks,omitempty"`
 	Fields     int    `json:"fields,omitempty"`
 	FieldsKept int    `json:"fields_kept,omitempty"`
-	Relations  int    `json:"relations,omitempty"`
 	Definition bool   `json:"definition,omitempty"`
 	Recycle    bool   `json:"recycle,omitempty"`
 	Error      string `json:"error,omitempty"`
@@ -75,9 +73,6 @@ func DeleteTag(dir, tag string, fields, dry bool, now time.Time) (TagDeletion, e
 
 func planTagDeletion(dir, tag string, fields bool) (TagDeletion, error) {
 	res := TagDeletion{Tag: tag, DryRun: true, Written: []DeleteFile{}, NotWritten: []DeleteFile{}}
-	if strings.EqualFold(strings.TrimSpace(tag), ActionItem) { // the day's actions are found by it
-		return res, fmt.Errorf("#%s is Grove's own tag for the day's actions; it can't be deleted", ActionItem)
-	}
 	g, err := LoadGraph(dir)
 	if err != nil {
 		return res, err
@@ -89,9 +84,6 @@ func planTagDeletion(dir, tag string, fields bool) (TagDeletion, error) {
 	if tp != nil {
 		tag = tp.Name
 		res.Tag = tag
-	}
-	if strings.EqualFold(tag, ActionItem) { // reached by another spelling (a legacy file name)
-		return res, fmt.Errorf("#%s is Grove's own tag for the day's actions; it can't be deleted", ActionItem)
 	}
 	read := func(p *Page) ([]byte, *Document, error) {
 		raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p.File)))
@@ -120,7 +112,6 @@ func planTagDeletion(dir, tag string, fields bool) (TagDeletion, error) {
 		res.Blocks += f.Blocks
 		res.Fields += f.Fields
 		res.FieldsKept += f.FieldsKept
-		res.Relations += f.Relations
 		res.Definition = res.Definition || f.Definition
 	}
 	for _, p := range g.Pages {
@@ -138,10 +129,7 @@ func planTagDeletion(dir, tag string, fields bool) (TagDeletion, error) {
 		if chk.Err != nil {
 			return res, fmt.Errorf("%s: %w", p.File, chk.Err)
 		}
-		if err := unrelate(doc, TemplateBlock(doc), tag, &f); err != nil {
-			return res, fmt.Errorf("%s: %w", p.File, err)
-		}
-		if f.Pages+f.Blocks+f.Relations > 0 {
+		if f.Pages+f.Blocks > 0 {
 			f.out = Serialize(doc)
 			add(f)
 		}
@@ -174,28 +162,6 @@ func planTagDeletion(dir, tag string, fields bool) (TagDeletion, error) {
 		}
 	}
 	return res, nil
-}
-
-// unrelate turns the relations of a definition (template) to the tag
-// being deleted into relations to any page: a relation to a tag that is
-// gone would take no link at all.
-func unrelate(doc *Document, template *Block, tag string, f *DeleteFile) error {
-	if template == nil {
-		return nil
-	}
-	for _, row := range template.Children {
-		typ, _ := readFieldType(row)
-		if typ != TypeRelation || !strings.EqualFold(readLinkSpec(row).Target, tag) {
-			continue
-		}
-		for _, key := range []string{"relation-tag", "relation-reverse"} {
-			if err := setLine(doc, row, key, ""); err != nil {
-				return err
-			}
-		}
-		f.Relations++
-	}
-	return nil
 }
 
 // canWrite checks what a deletion needs, writing nothing: that each
@@ -262,7 +228,6 @@ func ApplyTagDeletion(dir string, plan TagDeletion, now time.Time) (TagDeletion,
 		res.Blocks += f.Blocks
 		res.Fields += f.Fields
 		res.FieldsKept += f.FieldsKept
-		res.Relations += f.Relations
 		res.Definition = res.Definition || f.Definition
 	}
 	if skipped {
@@ -336,7 +301,9 @@ func onlyDefinition(doc *Document, t *Block) bool {
 func untagDoc(doc *Document, tag string, fields bool, defs Defs, f *DeleteFile) error {
 	own := map[string]bool{} // the tag's fields, by lower name
 	for _, fd := range defs(tag) {
-		own[strings.ToLower(fd.Name)] = true
+		if !fd.Legacy { // a task's Due: line stays: it is what carries the task
+			own[strings.ToLower(fd.Name)] = true
+		}
 	}
 	onlyMine := func(others []string, name string) bool {
 		if !own[strings.ToLower(name)] {
@@ -352,13 +319,12 @@ func untagDoc(doc *Document, tag string, fields bool, defs Defs, f *DeleteFile) 
 		return true
 	}
 	if pre := doc.Pre(); pre != nil && hasTag(PreHeader(pre, defs).Tags, tag) {
-		ok, err := editHeader(doc, defs, &headerEdit{drop: tag}, func(pre *Block) (bool, error) {
+		e := &headerEdit{drop: tag}
+		ok, err := editHeader(doc, defs, e, func(pre *Block) (bool, error) {
 			h := PreHeader(pre, defs)
-			var others []string
-			for _, t := range h.Tags {
-				if !strings.EqualFold(t, tag) {
-					others = append(others, t)
-				}
+			others := without(h.Tags, tag)
+			if !fields { // the other tags' fields stay fields, above the ones that become text
+				e.keepFields(pre, h, others, defs)
 			}
 			if fields {
 				for k := len(h.Fields) - 1; k >= 0; k-- {

@@ -161,10 +161,8 @@ func init() {
 			},
 			enabled: pageShown},
 		{id: "deleteTag", name: "Delete tag…", group: "Page", menu: "File",
-			run: func(a *app, c *ui.Context) { a.askDeleteTag(a.shown.name) },
-			enabled: func(a *app) bool {
-				return a.supertagDetail && a.shown != nil && !strings.EqualFold(a.g.supertagName(a.shown.name), actionSupertag)
-			}},
+			run:     func(a *app, c *ui.Context) { a.askDeleteTag(a.shown.name) },
+			enabled: func(a *app) bool { return a.supertagDetail && a.shown != nil }},
 		{id: "favorite", name: "Favorite", group: "Page", menu: "File",
 			run:     func(a *app, c *ui.Context) { a.toggleFavorite(a.shown.name) },
 			enabled: pageShown, checked: func(a *app) bool { return pageShown(a) && a.isFavorite(a.shown.name) }},
@@ -343,11 +341,8 @@ func (a *app) foldEdited(fold bool) {
 		return
 	}
 	r := a.rows[i]
-	if r.noteLink {
-		return
-	}
-	if fold && (len(b.Children) > 0 || r.carryParent) && !b.Collapsed || !fold && b.Collapsed {
-		a.toggleLater(a.cur, b, a.now, r.carryParent)
+	if fold && (len(b.Children) > 0 || r.carryParent || r.virtualKids) && !b.Collapsed || !fold && b.Collapsed {
+		a.toggleLater(a.cur, b, a.now, r.carryParent || r.virtualKids)
 	}
 }
 

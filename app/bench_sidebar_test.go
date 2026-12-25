@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // BenchmarkSidebar is one frame of the window with the sidebar in view,
@@ -42,38 +40,6 @@ func BenchmarkSidebar(b *testing.B) {
 				}
 			})
 		}
-	}
-}
-
-// BenchmarkIconPicker is one frame of the icon picker open over a 10k
-// graph: the pointer moving over the grid (grid), and a letter typed
-// into or erased from its search (search).
-func BenchmarkIconPicker(b *testing.B) {
-	dir := tagsGraph(b, 10_000)
-	for _, typing := range []bool{false, true} {
-		b.Run(pick(typing, "search", "grid"), func(b *testing.B) {
-			a, tt := suiteApp(b, dir)
-			a.navigate(place{p: a.g.find("page 00001")})
-			a.openIconPicker("topic-0001")
-			tt.Frame()
-			tt.Advance(time.Second)
-			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
-				if typing {
-					if i%2 == 0 {
-						tt.Type("o")
-					} else {
-						tt.Key(0, ui.KeyBackspace)
-					}
-				} else {
-					tt.Move(500, float32(250+i%4*44))
-				}
-				tt.Frame()
-			}
-			if a.picker == nil {
-				b.Fatal("the picker closed")
-			}
-		})
 	}
 }
 

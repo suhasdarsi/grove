@@ -157,6 +157,14 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 			if _, err := os.Lstat(path); err == nil {
 				continue // a link to a disk that is away: the page is not deleted
 			}
+			// Gone from the screen: a step of undo, which writes back what
+			// the file held. Gone unseen: older steps must not write it back.
+			if a.visible(p) {
+				a.stepBeforeDisk(p)
+				a.undo[len(a.undo)-1].removal = true
+			} else {
+				a.dropUndo(p)
+			}
 			a.removed(p)
 		}
 	}
@@ -166,9 +174,7 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 	if !r.unavailable[core.ConfigFile] && r.config != a.configStamp {
 		a.configStamp = r.config
 		a.loadFavorites()
-		if a.g.setDateFormat(readDateFormat(a.dir)) {
-			a.version++
-		}
+		a.journalsRenamed(a.g.setDateFormat(readDateFormat(a.dir)))
 	}
 }
 
@@ -185,7 +191,7 @@ func (a *app) hasFiles(prefix string) bool {
 // syncTyped syncs text typed into p's edited block and not yet synced,
 // so that it counts as an edit before the disk's version is taken in.
 func (a *app) syncTyped(p *pageState) {
-	if a.editing != nil && a.cur == p && p.doc != nil && a.text != a.editing.Content && p.doc.PathOf(a.editing) != nil {
+	if a.editing != nil && p.doc != nil && a.text != a.editing.Content && p.doc.PathOf(a.editing) != nil {
 		a.syncText(a.text)
 	}
 }
@@ -227,18 +233,13 @@ func (a *app) added(f pageFile, st stamp) {
 		p = &pageState{name: f.name, rel: f.rel}
 		a.g.byName[strings.ToLower(f.name)] = p
 	}
+	// Undo steps made before this file was read would write their text
+	// over it, with no backup.
+	a.dropUndo(p)
 	if p.rel != f.rel {
 		// The page is another file from now on (a day of one title, newer
-		// or older): undo steps made on the other file's text would be
-		// written into this one.
-		a.undo = slices.DeleteFunc(a.undo, func(s snapshot) bool { return s.p == p })
-		a.redo = slices.DeleteFunc(a.redo, func(s snapshot) bool { return s.p == p })
-		delete(a.knowledge.pending, p) // an organize queued, or a page attached to the chat, was the other file
-		a.switchedFile = p             // and no editor carries across (replaceDoc)
-		if a.chat.attached == p {
-			a.chat.attached = nil
-			a.chat.problem = "Page changed. Attach it again."
-		}
+		// or older).
+		a.switchedFile = p // and no editor carries across (replaceDoc)
 	}
 	defer a.g.addLegacy(p)
 	p.name, p.rel, p.exists, p.gone, p.stamp = f.name, f.rel, true, false, st
@@ -255,8 +256,6 @@ func (a *app) removed(p *pageState) {
 	doc := core.ParseBytes(nil)
 	_ = core.ApplyOps(doc, []core.Op{{Op: "paste", Content: "- "}})
 	shown := a.visible(p)
-	a.knowledge.moveSource(p.rel, "") // gone from disk (or renamed outside): its facts go too, never kept twice
-	delete(a.knowledge.pending, p)
 	for _, e := range a.pane { // a sidebar entry of it closes, rather than offering to write it again
 		if e.p == p {
 			if a.paneGone == nil {
@@ -330,12 +329,28 @@ func (a *app) replaceDoc(p *pageState, doc *core.Document) {
 	switch {
 	case mine: // the same block, or none: never another in its place
 		if b := sameBlock(p.doc, focus, was, id, ahead); b != nil {
+			if a.live(a.editIn) { // in the sheet it was edited in: the sidebar's stays there
+				defer a.use(a.editIn)()
+			}
+			a.cur = p
 			a.edit(b, caret)
 		} else {
 			a.stopEditing()
 		}
 	case a.editing != nil: // on another page: the same block, its input given the keys again
 		a.refocusEditor()
+	}
+	// A field's or property's editor of another page too: forget keyed every
+	// row anew, and an input that loses the keys keeps what it has so far.
+	// Only one that had them: a title left open while keys act elsewhere
+	// is not given them.
+	if e := a.supertagEdit; e != nil && e.p != p && e.keys && e.done == 0 {
+		e.waiting = true
+		e.ref.Focus()
+	}
+	if a.propEdit >= 0 && a.propPage != p && a.propHad && a.propDone == 0 {
+		a.propWait = true
+		a.propRef.Focus()
 	}
 }
 
@@ -482,22 +497,46 @@ func (a *app) reload(p *pageState, data []byte, now time.Time) {
 // showDisk replaces p's document with data, read from its file.
 func (a *app) showDisk(p *pageState, data []byte) {
 	shown := a.visible(p)
-	if shown {
-		a.cur = p
-		a.pushUndo()
+	if shown && p.exists {
+		a.stepBeforeDisk(p)
 	} else {
-		// Undo steps made on the version before: undone now, they would
-		// put it back over what was just read, with no backup and nothing
-		// on screen to say so.
-		a.undo = slices.DeleteFunc(a.undo, func(s snapshot) bool { return s.p == p })
-		a.redo = slices.DeleteFunc(a.redo, func(s snapshot) bool { return s.p == p })
+		// Undo steps made on the version before, or before there was a file:
+		// undone now, they would put it back over what was just read, with
+		// no backup and nothing on screen to say so.
+		a.dropUndo(p)
 	}
 	p.exists, p.gone = true, false
 	a.replaceDoc(p, core.ParseBytes(data))
-	a.purgeIfPrivate(p)
-	if shown {
+	if shown || slices.ContainsFunc(a.pane, func(e paneEntry) bool { return e.p == p }) {
 		a.notice = p.name + " changed on disk and was reloaded."
 	}
+}
+
+// stepBeforeDisk makes p's document, which the disk is about to replace, a
+// step of undo. The current page stays: the blocks edited or chosen are on
+// it, and p may only be listed under the references.
+func (a *app) stepBeforeDisk(p *pageState) {
+	cur := a.cur
+	a.cur = p
+	a.pushUndo()
+	a.cur, a.typing = cur, false
+}
+
+// dropUndo lets go of the undo and redo steps that would write p, and
+// of p's part in a step of another page.
+func (a *app) dropUndo(p *pageState) {
+	a.undo, a.redo = dropSteps(a.undo, p), dropSteps(a.redo, p)
+}
+
+// dropSteps is steps without those of p, nor p's part in the rest.
+func dropSteps(steps []snapshot, p *pageState) []snapshot {
+	steps = slices.DeleteFunc(steps, func(s snapshot) bool { return s.p == p })
+	for i := range steps {
+		if w := steps[i].also; w != nil && w.p == p {
+			steps[i].also = nil
+		}
+	}
+	return steps
 }
 
 // noteKept says where the latest disk version a save replaced was kept.

@@ -98,7 +98,7 @@ func (a *app) codeRims(el ui.Element, runs []run, family string, size, lh float3
 	rim := a.th.codeRim
 	spans := spansOf(runs)
 	el.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		f := fontIn(family, size, wt(400))
+		f := fontIn(family, size, 400)
 		f.LineHeight = lh
 		l := ui.ShapeRichText(spans, f, r.W)
 		lines := l.Lines()
@@ -139,11 +139,21 @@ func (a *app) follow(c *ui.Context, target string, kind tokKind) {
 		to := a.supertagPlace(target)
 		a.goTo = &to
 	} else {
-		a.goTo = &place{p: a.g.page(target)}
+		to := a.pagePlace(a.g.page(target))
+		a.goTo = &to
 	}
 	if c != nil {
 		c.Invalidate()
 	}
+}
+
+// pagePlace is where a link or a search result for a page goes: a page
+// holding only a type's definition opens as the type's table.
+func (a *app) pagePlace(p *pageState) place {
+	if core.DefinitionOnly(p.doc) {
+		return a.supertagPlace(p.name)
+	}
+	return place{p: p}
 }
 
 // fileList is the pages with files, as the sidebar lists them, sorted

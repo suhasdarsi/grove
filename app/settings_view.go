@@ -31,10 +31,8 @@ type settingsSection struct {
 var settingsPages = [...]settingsSection{
 	{"General", "settings", (*app).generalPage},
 	{"Appearance", "text", (*app).appearancePage},
-	{"Themes", "palette", (*app).themesPage},
 	{"Shortcuts", "keyboard", (*app).shortcutsPage},
 	{"Library", "folder", (*app).libraryPage},
-	{"Publish", "link", (*app).publishPage},
 	{settingsTrash, "trash-2", (*app).trashView},
 	{"Agent", "terminal", (*app).agentPage},
 	{"About", "info", (*app).aboutPage},
@@ -63,9 +61,6 @@ func (a *app) openSettings() {
 		a.editing, a.typing = nil, false
 	}
 	a.settingsOpen = true
-	if a.th != nil {
-		a.paletteDark = a.th.dark
-	}
 	a.settingsIndex = a.phone
 	a.recording = ""
 	a.settingsRef.Focus()
@@ -150,9 +145,6 @@ func (a *app) settingsPage(c *ui.Context) {
 							a.trashAsk = nil
 						}
 						a.settingsTab, a.recording, a.keyNote = pages[next].name, "", ""
-						if a.settingsTab == "Themes" {
-							a.paletteDark = th.dark
-						}
 						a.settingsTabRefs[next].Focus()
 						c.Invalidate()
 					}
@@ -207,7 +199,7 @@ func (a *app) settingsPage(c *ui.Context) {
 			ui.Column(c).Role(ui.RoleTabPanel).Label(a.settingsTab+" settings").Width(settingsColW).MaxWidthPercent(100).
 				AlignSelf(ui.Center).Padding(8, pick[float32](a.phone, 14, 24), 64, pick[float32](a.phone, 14, 24)).Gap(6).Children(func() {
 				ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Padding(0, 0, 10, 0).Children(func() {
-					sectionTitle().on(ui.Text(c, a.settingsTab)).Font(uiFace).TextColor(th.headingColor()).Grow(1)
+					sectionTitle().on(ui.Text(c, a.settingsTab)).Font(uiFace).TextColor(th.text).Grow(1)
 					if a.settingsTab == "Shortcuts" {
 						ui.Column(c.Key("shortcut filter")).Width(200).MaxWidthPercent(100).Children(func() {
 							a.filterInput(c, &a.keySearch, "Search shortcuts", "Search shortcuts", "Clear shortcut search")
@@ -251,9 +243,9 @@ func (a *app) card(c *ui.Context, heading string, rows func(row settingRow)) {
 			w, _ := c.Size()
 			stack := false
 			switch key {
-			case "start", "mode", "ui font", "text font", "code font":
+			case "start", "mode", "text font":
 				stack = a.phone || w < 620
-			case "folder", "theme", "text size", "ui size", "title size":
+			case "folder", "text size":
 				stack = w < 800 || a.phone
 			default:
 				stack = w < 800 && strings.HasPrefix(key, "cmd fixed")
@@ -294,7 +286,7 @@ func (a *app) saveAppearance(c *ui.Context) {
 func (a *app) segmented(c *ui.Context, key string, options [][2]string, current string, set func(string)) {
 	settingsTrack(c.Key(key), a.th).MaxWidthPercent(100).Wrap().Role(ui.RoleRadioGroup).Label(key).Children(func() {
 		for _, o := range options {
-			b := a.settingsSegment(c, o[1], current == o[0], 0).Role(ui.RoleRadio).AccessSelected(current == o[0])
+			b := a.settingsSegment(c, o[1], current == o[0]).Role(ui.RoleRadio).AccessSelected(current == o[0])
 			if b.Clicked() && current != o[0] {
 				set(o[0])
 				a.saveAppearance(c)
@@ -368,6 +360,13 @@ func (a *app) generalPage(c *ui.Context) {
 			a.segmented(c, "On launch", [][2]string{{"", "Today"}, {"last", "Last page"}}, a.prefs.Start,
 				func(v string) { a.prefs.Start = v })
 		})
+		if a.switchRow(c, row, "carried tasks", "Show due tasks on Today",
+			"Open tasks due by today, or captured today, from your other pages.", !a.prefs.NoCarry) {
+			a.prefs.NoCarry = !a.prefs.NoCarry
+			a.saveSettings()
+			a.version++
+			c.Invalidate()
+		}
 	})
 	if onIOS {
 		return
@@ -383,7 +382,6 @@ func (a *app) generalPage(c *ui.Context) {
 }
 
 func (a *app) appearancePage(c *ui.Context) {
-	sizeOptions := [][2]string{{"small", "Small"}, {"", "Default"}, {"large", "Large"}}
 	a.card(c, "", func(row settingRow) {
 		row("mode", "Color scheme", "System follows your device.", func() {
 			a.segmented(c, "Appearance", [][2]string{{"", "System"}, {"light", "Light"}, {"dark", "Dark"}}, a.prefs.Theme,
@@ -395,23 +393,10 @@ func (a *app) appearancePage(c *ui.Context) {
 		}
 	})
 
-	a.card(c, "Interface", func(row settingRow) {
-		row("ui font", "Interface font", "Used in the sidebar, menus and settings.", func() {
-			a.dropdown(c, "Interface font", uiFamilies, pick(a.prefs.UIFont == fontSans, "", a.prefs.UIFont), func(v string) { a.prefs.UIFont = v })
-		})
-		row("ui size", "Interface size", "", func() {
-			a.segmented(c, "Interface size", sizeOptions, a.prefs.UISize,
-				func(v string) { a.prefs.UISize = v })
-		})
-	})
-
-	base := look.typ.body.size
+	base := classicType.body.size
 	a.card(c, "Notes", func(row settingRow) {
 		row("text font", "Note font", "", func() {
 			a.dropdown(c, "Note font", textFamilies, a.prefs.TextFont, func(v string) { a.prefs.TextFont = v })
-		})
-		row("code font", "Code font", "Inline code and code blocks.", func() {
-			a.dropdown(c, "Code font", codeFamilies, a.prefs.CodeFont, func(v string) { a.prefs.CodeFont = v })
 		})
 		sizes := [][2]string{{strconv.Itoa(int(base) - 2), "Small"}, {"", "Default"}, {strconv.Itoa(int(base) + 2), "Large"}, {strconv.Itoa(int(base) + 4), "Extra large"}}
 		cur := ""
@@ -428,77 +413,6 @@ func (a *app) appearancePage(c *ui.Context) {
 			"Keep [[brackets]] visible when you’re reading.", a.prefs.ShowBrackets) {
 			a.prefs.ShowBrackets = !a.prefs.ShowBrackets
 			a.saveAppearance(c)
-		}
-		row("title size", "Page title", "", func() {
-			a.segmented(c, "Page title", sizeOptions, a.prefs.TitleSize,
-				func(v string) { a.prefs.TitleSize = v })
-		})
-	})
-
-	a.card(c, "Paper Mono", func(row settingRow) {
-		cur := a.prefs.Weight
-		if cur == 0 {
-			cur = 400
-		}
-		row("weight", "Weight", "", nil)
-		ui.Row(c).Padding(0, 14, 12, 14).Children(func() {
-			settingsTrack(c.Key("font weights"), a.th).Wrap().MaxWidthPercent(100).Children(func() {
-				for _, fw := range fontWeights {
-					b := a.settingsSegment(c, strconv.Itoa(fw.weight), fw.weight == cur, fw.weight).Tooltip(fw.name)
-					if b.Clicked() && fw.weight != cur {
-						a.prefs.Weight = pick(fw.weight == 400, 0, fw.weight)
-						a.saveAppearance(c)
-					}
-				}
-			})
-		})
-		for _, o := range fontOptions {
-			on := slices.Contains(a.prefs.Features, o.tag)
-			if a.switchRow(c, row, "option "+o.tag, o.name, o.sample, on) {
-				a.toggleFontOption(o.tag)
-				c.Invalidate()
-			}
-		}
-	})
-}
-
-// setLook chooses a theme. Moon haze and Ink are drawn with Paper Mono's
-// narrow spaces: choosing one turns them on, and they stay a setting of
-// their own.
-func (a *app) setLook(id string) {
-	a.prefs.Look = id
-	if t := themeByID(id); t.narrow && !slices.Contains(a.prefs.Features, "ss03") {
-		a.prefs.Features = append(a.prefs.Features, "ss03")
-	}
-}
-
-// themePreview is a small note in the theme, type and families chosen,
-// drawn by the outline's own pieces as they change.
-func (a *app) themePreview(c *ui.Context, th *theme) {
-	lines := []struct {
-		depth int
-		text  string
-	}{
-		{0, "Read [[Soil notes]] before **spring**."},
-		{0, "TODO Plant seeds #garden"},
-		{1, "Start with `peas` and beans."},
-	}
-	ui.Column(c.Key("preview")).Margin(0, 14, 14, 14).Padding(14, 16).Gap(rowGap).Radius(8).
-		Background(th.surface).Label("Theme preview").Children(func() {
-		tsTitle.on(ui.Text(c, "Garden plan")).TextColor(th.headingColor()).Padding(0, 0, 6, 0)
-		for i, l := range lines {
-			runs := restRuns(l.text, th, nil)
-			m := marker(l.text)
-			ui.Row(c.Key(i)).Padding(0, 0, 0, float32(l.depth)*arrowW).Gap(bulletGap).AlignItems(ui.Start).Children(func() {
-				ui.Box(c).Size(bulletW, tsBody.line).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
-					d := look.bulletD
-					p.Fill(ui.Rect{X: r.X + r.W/2 - d/2, Y: r.Y + r.H/2 - d/2, W: d, H: d}, th.bullet, d/2)
-				})
-				if m != "" {
-					ui.Box(c).Size(taskBox, tsBody.line).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) { drawTaskBox(p, r, tsBody.line, m, th) })
-				}
-				ui.RichText(c, spansOf(runs)...).Font(textFace).FontSize(tsBody.size).LineHeight(tsBody.lh()).Grow(1)
-			})
 		}
 	})
 }
@@ -532,10 +446,6 @@ func (a *app) libraryPage(c *ui.Context) {
 	a.card(c, "Journals", func(row settingRow) {
 		row("journal title", "Journal title", "Today’s page is “"+title+"”.", nil)
 		ui.Column(c).Padding(0, 8, 8, 8).Gap(1).Children(func() { a.journalTitleSettings(c, today) })
-	})
-	a.card(c, "Backups", func(row settingRow) {
-		row("bak", "Copies before overwriting",
-			"When a page changes on disk while it has unsaved edits, the other copy is kept in grove/bak.", nil)
 	})
 }
 

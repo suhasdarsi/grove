@@ -206,28 +206,6 @@ func IsFenceLine(line string) bool {
 	return ch != 0
 }
 
-// Lines yields s's lines ("\n"-separated).
-func Lines(s string) iter.Seq[string] {
-	return func(yield func(string) bool) {
-		for {
-			line, rest, more := cutLine(s)
-			if !yield(line) || !more {
-				return
-			}
-			s = rest
-		}
-	}
-}
-
-func cutLine(s string) (string, string, bool) {
-	for i := 0; i < len(s); i++ {
-		if s[i] == '\n' {
-			return s[:i], s[i+1:], true
-		}
-	}
-	return s, "", false
-}
-
 // RuneLines yields the lines of r ("\n"-separated) from index from on.
 func RuneLines(r []rune, from int) iter.Seq[string] {
 	return func(yield func(string) bool) {

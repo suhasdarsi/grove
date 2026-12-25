@@ -11,10 +11,10 @@ import (
 
 // Delete a tag from its view's menu: asked with the numbers, then off
 // every note, the definition-only page recycled, the saved view and the
-// favourite gone, the view left for the Supertags list.
+// favourite gone, the view left for All pages.
 func TestDeleteTagFromItsView(t *testing.T) {
 	h := previewHarness(t, 1300)
-	h.a.setTagView("Blog Post", tableView{Group: "Status", Cards: true})
+	h.a.setTagView("Blog Post", tableView{Group: "Status"})
 	h.a.toggleFavorite("Blog Post")
 	h.tt.Frame()
 	h.click("Supertag options")
@@ -39,7 +39,7 @@ func TestDeleteTagFromItsView(t *testing.T) {
 	if _, ok := h.a.prefs.TagViews[tagViewKey(h.a.dir, "Blog Post")]; ok || h.a.isFavorite("Blog Post") {
 		t.Fatal("the saved view or the favourite stays")
 	}
-	if h.a.supertagDetail || !h.a.supertagDirectory {
+	if h.a.supertagDetail || h.a.pageList != pagesAll {
 		t.Fatal("still on the deleted tag's view")
 	}
 	if !strings.HasPrefix(h.a.notice, "Deleted #Blog Post: removed from 1 page and 3 blocks") {
@@ -80,17 +80,9 @@ func TestDeleteTagRefusedWhileAPageIsUnsaved(t *testing.T) {
 	}
 }
 
-// From the Supertags list and the palette too.
-func TestDeleteTagFromTheListAndThePalette(t *testing.T) {
+// The command too, on a tag's page.
+func TestDeleteTagCommandOnTheTagsPage(t *testing.T) {
 	h := previewHarness(t, 1300)
-	h.a.navigate(place{supertags: true})
-	h.tt.Frame()
-	h.click("Delete #Blog Post")
-	h.tt.Frame()
-	if h.a.tagDeleting == nil || h.a.tagDeleting.tag != "Blog Post" {
-		t.Fatal("the list did not ask")
-	}
-	h.a.tagDeleting = nil
 	h.openTagTable("Blog Post")
 	if cmd := commandByID("deleteTag"); cmd == nil || !cmd.enabled(h.a) {
 		t.Fatal("no palette command in the tag's view")
@@ -121,8 +113,6 @@ func TestDeleteTagLeavesEditMode(t *testing.T) {
 		"pages/Post.md":  "- Supertag fields\n  supertag-template:: true\n\t- Status:\n",
 		"pages/Notes.md": "- note #Post\n\t- Status: Draft\n\t- target\n\t- neighbor\n",
 	})
-	h.tt.Frame()
-	h.click("Open note")
 	h.tt.Frame()
 	h.editAt("target", len("target"))
 	h.tt.Type("ed")

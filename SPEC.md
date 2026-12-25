@@ -45,9 +45,11 @@ A graph is a folder a person can also open in Logseq, and the reverse:
   A supertag is a tag whose page holds a block marked
   `supertag-template:: true`, with one `Name: default` child per field.
   A field has a type, declared by child lines under its line:
-  `- type: text|choice|date|number|checkbox` (none, or an unknown one, is
-  text) and for a choice `- options: A, B, C` (comma separated, so an
-  option holds no comma). Declaring a type rewrites no note. A choice is
+  `- type: text|number|choice|multi-select|date|checkbox|url|email|reference`
+  (none, or an unknown one, is text), for a choice or multi-select
+  `- options: A, B, C` (comma separated, so an option holds no comma), and
+  for a reference `- from: <Type>` (see Tags as objects). Declaring a type
+  rewrites no note. A choice is
   read without regard to case and written as its option is spelled; a
   checkbox is `Yes` or `No` (`true`/`false` read too); a date is a day
   however written (`2026-12-05` or a link to that day's journal). A value
@@ -62,7 +64,8 @@ A graph is a folder a person can also open in Logseq, and the reverse:
   such a field. `id`, `collapsed` and the template marker are bookkeeping:
   never shown as fields, never settable. Older `key:: value` page
   properties still read, as fields of the same name. Adding a tag that
-  defines a field X makes an existing header line `X: …` that field.
+  defines a field X makes an existing header line `X: …` that field. A page
+  or block can carry several types (see Tags as objects).
 - A page reference is `[[Name]]`, `#name` or `#[[two words]]`, also in a
   property's value; never inside `` `code` `` or a fenced block. Page names
   compare without regard to case; the name shown is the file's, or for a page
@@ -110,7 +113,7 @@ the operation runs. Offsets count Unicode code points.
 | `grove apply <file> <ops.json>` | the file after the operations, in order; the file is not changed |
 | `grove journal <YYYY-MM-DD>` | `{"name":"Nov 29th, 2026","file":"journals/2026_11_29.md"}` |
 | `grove pages <graph>` | `[{"name","journal","date"?,"file"}]`, `file` null for a page with no file |
-| `grove backlinks <graph> <page>` | `[{"page","path","content"}]` |
+| `grove backlinks <graph> <page>` | `[{"page","path","content"}]`; a link in a block's field is reported as the field's own line |
 | `grove unlinked <graph> <page>` | the same, for blocks that name the page in plain text |
 | `grove resolve <graph> <uuid>` | `{"page","path","content"}` |
 | `grove search <graph> <query>` | `{"pages":[name],"blocks":[{"page","path","content"}]}` |
@@ -120,14 +123,14 @@ the operation runs. Offsets count Unicode code points.
 | `grove write <graph> <page> [<file>\|-]` | `{"page","file","created"?,"backup"?}`; replaces the page with the file's bytes or standard input's, creating it if new. `backup` is the `grove/bak/…` copy of the version replaced, present only when the content changed; identical content writes nothing; if the backup fails nothing is written |
 | `grove append <graph> <page> <text…>` | `{"page","file","created"?}`; adds one top-level block at the end, creating the page if new. No other byte of the file changes, except that it ends with a newline |
 | `grove delete <graph> <page>` | `{"page","moved_to"}`; the file moves to `grove/.recycle/` |
-| `grove tags <graph>` | `[{"name","fields":[{"name","value","type","options"?}],"pages","blocks","icon"?,"color","clash"?}]`: every tag, its fields with their defaults, types and options, how many pages and blocks have it, the colour it shows in (stored or the default for its name) and, when two files read as its page, those files |
-| `grove tagged <graph> <tag> [Field=value…]` | `[{"page","file","kind":"page"\|"block","text"?,"path"?,"fields":{name:value}}]`: what has the tag, narrowed by the filters; a filter matches only a field the tag defines, by value for its type (a choice whatever its case) |
-| `grove tag <graph> <page> <tag>` | `{"page","file","created"?,"backup"?,"became_fields"?}`; adds the tag to the page's header with the tag's fields. `became_fields` lists header lines that were text and are now the tag's fields |
-| `grove untag <graph> <page> <tag>` | `{"page","file","backup"?}`; an error if the page does not have the tag |
-| `grove set <graph> <page> <field> <value>` | `{"page","file","backup"?}`; sets a field a tag of the page defines, or an older property the page has; refuses any other name, bookkeeping, and a value that does not fit the field's type, saying what it takes |
+| `grove tags <graph>` | `[{"name","fields":[{"name","value","type","options"?,"from"?}],"pages","blocks","icon"?,"color","clash"?}]`: every tag, its fields with their defaults, types, options and (for a reference) the type it takes, how many pages and blocks have it, the colour it shows in (stored or the default for its name) and, when two files read as its page, those files |
+| `grove tagged <graph> <tag> [Field=value…]` | `[{"page","file","kind":"page"\|"block","text"?,"path"?,"fields":{name:value}}]`: what has the tag, narrowed by the filters; a filter matches only a field the tag defines, by value for its type (a choice whatever its case, a reference by the linked page's name or block's title). `fields` holds every field the tag defines, an unwritten one as `""` |
+| `grove tag <graph> <page> <tag>` | `{"page","file","created"?,"backup"?,"became_fields"?}`; adds the tag to the page's header with the tag's fields and starter content. `became_fields` lists header lines that were text and are now fields |
+| `grove untag <graph> <page> <tag>` | `{"page","file","backup"?}`; an error if the page does not have the tag. Field lines and starter content stay |
+| `grove set <graph> <page> <field> <value>` | `{"page","file","backup"?}`; sets a field a tag of the page defines, or an older property the page has; refuses any other name, bookkeeping, and a value that does not fit the field's type, saying what it takes. For a reference field, the name of a page that has its type is written as `[[Page]]`; any other value is written as given |
 | `grove tag-icon <graph> <tag> <icon\|none>` | `{"page","file","backup"?,"icon"}`; sets or clears the tag's icon, changing only its line. Refuses a name not in the bundled set, and a file another page owns; `none` on a tag with no page writes nothing. A tag named `today` or a date is the tag's page, not a journal |
 | `grove tag-color <graph> <tag> <color\|none\|default>` | `{"page","file","backup"?,"color"}`; sets the tag's colour (`blue`, `teal`, `green`, `yellow`, `orange`, `red`, `pink`, `purple`), `none` for no colour, or `default` to remove the line and return to the colour chosen from its name. Changes only that line. A blank value is refused, here and in `tag-icon` |
-| `grove tag-delete <graph> <tag> [--dry-run] [--remove-fields]` | `{"tag","dry_run","pages","blocks","fields","fields_kept","definition","recycled"?,"written":[…],"not_written":[…]}`; removes the tag from every page header and block the index counts as a use, and its definition (the tag's page goes to `grove/.recycle` only if it holds nothing else). Field lines stay as text unless `--remove-fields`, which removes only a field's own line. A dry run makes the same checks and writes nothing. Prose inside the definition refuses the deletion |
+| `grove tag-delete <graph> <tag> [--dry-run] [--remove-fields]` | `{"tag","dry_run","pages","blocks","fields","fields_kept","definition","recycled"?,"written":[…],"not_written":[…]}`; removes the tag from every page header and block the index counts as a use, and its definition (the tag's page goes to `grove/.recycle` only if it holds nothing else). Field lines stay as text unless `--remove-fields`, which removes only the line of a field no other tag there defines; Action Item's built-in `Due`, `Captured` and `Source` stay either way. A dry run makes the same checks and writes nothing. Prose inside the definition refuses the deletion |
 | `grove rename-option <graph> <tag> <field> <old> <new>` | `{"written","not_written","rolled_back","changed_since","values","definition","default"}`; renames a choice's option in the notes, then the definition. If it stops part-way every note it wrote is put back and it fails (`not renamed`) |
 | `grove recycled <graph>` | the deleted pages in `grove/.recycle` |
 | `grove restore <graph> <recycled> [--as <page>]` | `{"page","restored"}`; restores to exactly the name the file carries, never over an existing page and never to a name the loader would not read; `--as` chooses another name |
@@ -165,8 +168,8 @@ Reicon outline set (`reicon/`, MIT). It and `supertag-template::` are never
 shown as fields or text and their values are never read as tags or links;
 every other property's value is. Setting or clearing it changes only that
 line (all duplicates on clear, one left on set), and makes a minimal tag
-page when there is none. In the app it is an ordinary edit of that page:
-one undo step, saved by the page's writer. An unknown name shows `#`.
+page when there is none. The app draws the icon and never changes it: it
+is set by `grove tag-icon` or by hand. An unknown name shows `#`.
 
 A tag's colour (added 2026-12-05, owner request) is a second hidden line
 beside the icon, `supertag-color:: <name>`: one of `blue`, `teal`, `green`,
@@ -174,11 +177,108 @@ beside the icon, `supertag-color:: <name>`: one of `blue`, `teal`, `green`,
 tag takes one of the eight from its name (FNV-1a of the lowercased, trimmed
 name, in that order), so it is the same on every machine and in the CLI.
 An unknown value is kept as written and shows the default. The line follows
-every rule of the icon line: never a field, text, tag or link; one line
-changed; one undo step with the icon when both change. The picker writes
-only what was chosen in it: a colour-only save leaves the icon line as it
-is, even a name no longer in the set, and the reverse. The bundled icon
-set is a curated 159 names (`reicon/icons.txt`).
+the icon line's rules: never a field, text, tag or link, and only its own
+line changes, so setting a colour leaves the icon line as it is (even a
+name no longer in the set), and the reverse. The app sets it from a tag's
+Colour menu (the sidebar's tag menu, the tag table's menu, the icon in the
+definition pane), as one undo step that moves nothing on screen; choosing
+the name's own colour takes the line off. The bundled icon set is a curated
+159 names (`reicon/icons.txt`).
+
+## Tags as objects (added 2026-12-24, owner request)
+
+The way Tana's outliner does it, in the same Markdown: no new syntax. A
+*type* is a tag with a definition. Viewing or opening a page never writes,
+and an edit writes only the lines it concerns.
+
+- **Several types.** A page or block can have several, and any can be
+  removed. A field two of them define is one field, one line. Removing a
+  page's type keeps every field line: those another tag defines stay fields
+  (moved above the others if need be), the rest stay as text, and adding the
+  type again picks them up, values and all. On a block, removing a type is
+  taking its tag out of the text: no line moves.
+- **Tagging writes the fields.** Typing or picking a tag on a block writes a
+  line for each of its fields, with the default, among the block's field
+  lines, in one undo step with the tag. "+ Add type", "Add tag" and
+  `grove tag` write them in the page's header. New on a type's table makes a
+  page with the tag, its fields and its starter content; New on a tag with
+  no definition adds a block to today. The app gives no type to a journal or
+  to a page that holds a definition.
+- **Empty fields.** A defined field with no line (added to the type later,
+  or deleted) shows as an empty row. It is not in the file or in copied
+  text. Filling it writes that one line, after the block's other field
+  lines, or first among its children when it has none. A live query has
+  none.
+- **Starter content.** A definition's children that are not `Name: value`
+  lines are copied under the block, or onto the page, when the app or
+  `grove tag` adds the type; `write` and `append` add nothing. Copies carry
+  no `id::`. A starter block is not copied where an existing sibling already
+  holds all of it (its text, properties other than `id` and `collapsed`, and
+  children), whatever else has been written under it. Removing the type
+  leaves the copies.
+- **A tagged block is an ordinary block:** it opens, folds and zooms, with
+  its fields as rows. Folding one that has only empty rows writes
+  `collapsed:: true`. Enter at the end of a childless block that tagging has
+  just filled makes the next block, not a child.
+- **A field that takes one type** (added 2026-12-24, owner request):
+  `type: reference` (or `ref`) with `from: <Type>`, the type written plain,
+  as `#Type` or as `[[Type]]`. Its values are ordinary `[[Page]]` and
+  `((uuid))` links. The limit only guides: nothing is refused, rewritten or
+  hidden. Without `from`, or while that type has no definition, the field
+  is text.
+  - Its editor lists the type's pages and tagged blocks as it opens; on a
+    block's own line the list opens once something is typed. A new one can
+    be made from the typed name, as New makes it, and is never chosen for
+    you. Nothing is chosen either when the editor opens, or while plain
+    text is edited in it, so Enter keeps what is written.
+  - A pick writes `[[Page]]`, or `((uuid))` giving the block its `id::`. It
+    replaces only what was being typed; other links in the value stay.
+    Undo restores the field; a new page or an `id::` stays.
+  - With `[[`, `((` or `@` open and nothing of the type matching, the usual
+    list opens; `/` and `#` on a block's line always do.
+  - Sort, group, filter and live queries read a link as the page's name or
+    the block's title; a value holding several links matches any of them.
+  - Renaming the type rewrites `from:` in definitions. Deleting it changes
+    no definition.
+  - A removed relation field that names its type (`type: relation` with
+    `relation-tag: <Type>`) reads as this field, its lines unchanged until
+    the type is renamed. A relation naming no type, and a rollup, are text.
+- **`>`** typed first in an empty child of a block with a type lists the
+  types' fields. Picking one makes the child that field's line, or goes to
+  the line already there. A new name is also added to the first type's
+  definition, in the same undo step. A space after the `>`, or Escape,
+  leaves a quote.
+- **`[[`, `((` and `@`** complete in blocks and in field editors. `@` opens
+  only at the start of a line or after a space or tab, lists pages and
+  tagged blocks, and writes `[[Page]]` or `((uuid))`, giving the block an
+  `id::` if it has none. In a field editor what is typed replaces the
+  selection; only `[[` and `((` are closed.
+- **Links in a field value or a table or query cell** open on a click; a
+  click anywhere else in it edits.
+- **Linked references** count a page's header fields and the text before its
+  first bullet, and a block's fields (shown as the block that has the
+  field). A zoomed block with an `id::` lists what refers to `((uuid))`,
+  from its own page too.
+- **A page that holds a type's definition and nothing else** opens, from a
+  link or ⌘K, as the type's table. Shift-click, the sidebar and All pages
+  open the page. The table's menu renames the tag; the definition pane opens
+  the starter content.
+
+## Carried tasks (2026-12-24; replaces the built-in Action Item tag)
+
+- Today shows the open tasks (`TODO`, `DOING`, `NOW`, `LATER`, `WAITING`)
+  of other pages whose `Due:` is that day or earlier, or that were captured
+  that day (`Captured:`, else the journal day they are written on). `Due`
+  takes `2026-12-05` or a link to a day's journal; older `due::` and
+  `captured::` properties count too.
+- They show under an "Action Item" heading, or under the day's own
+  `[[Action Item]]` block, by priority and then due day. It is a view:
+  nothing is written to today's file. A checkbox or an edit changes the task
+  on its own page, with undo.
+- Settings › General › Show due tasks on Today turns it off.
+- `#Action Item` is no longer a built-in tag. Its `Due`, `Captured` and
+  `Source` lines still read as fields; Grove writes none of them into a new
+  use.
 
 File names and page names (2026-12-05): `core.PageName` reads a page's
 name from its file name and `core.FileName` writes it, each the other's
@@ -243,7 +343,11 @@ Rules for the commands that write (`write`, `append`, `rename`, `tag`,
   somewhere outside the graph is refused.
 - `tag`, `untag` and `set` refuse an edit after which another header line
   would read differently (text becoming a property, a field becoming text),
-  apart from the adoption `became_fields` reports.
+  apart from the adoption `became_fields` reports and the removed tag's own
+  fields becoming text. `tag` and `untag` may move `Name: value` lines,
+  unchanged, to keep the fields together under the tag line. A new field
+  line never goes directly on prose or a fence; it may go above a
+  `Name: value` line no tag defines.
 - `migrate-tags --apply` converts only pages the plan lists, only while the
   file's sha256 is the plan's, and only if the conversion made again from
   the file equals the plan's; anything else is `skipped`. It converts a
@@ -307,8 +411,9 @@ and `g n`, or the calendar. `[[` and `#` autocomplete pages;
 clicking a link opens the page, creating it on first write. Linked references
 and unlinked references under each page, grouped by page, editable in place.
 `((` finds a block and embeds its reference. Rename a page and its links
-follow. Sidebar: journals, favorites, recent, all pages. Cmd+K finds pages and
-blocks and makes a page from what was typed. Back and forward.
+follow. Sidebar: journals, favorites, all pages (with an All/Untagged filter)
+and the tags. Cmd+K finds pages and blocks, lists recent pages when empty, and
+makes a page from what was typed. Back and forward.
 
 **M4. Polish.** Light and dark; the `/` menu; block and page properties shown
 well; right sidebar (Shift+click opens a page beside this one); a 100,000

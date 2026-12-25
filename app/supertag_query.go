@@ -33,14 +33,16 @@ func (a *app) querySupertags(q supertagQuery) []taggedBlock {
 		return nil
 	}
 	def := core.Field{Name: q.field}
-	for _, f := range a.viewFields(q.tag) {
+	for _, f := range a.tagDefs(q.tag) {
 		if strings.EqualFold(f.Name, q.field) {
 			def = f
 		}
 	}
 	var results []taggedBlock
 	for _, entry := range a.tagged(q.tag) {
-		if def.MatchValue(a.viewValue(q.tag, entry.b, def), q.value, a.g.dateFmt) {
+		value := a.fieldValue(entry.b, def.Name)
+		if def.TypeOf() == core.TypeRef && def.MatchRef(value, q.value, a.g.dateFmt, a.blockByID) ||
+			def.TypeOf() != core.TypeRef && def.MatchValue(value, q.value, a.g.dateFmt) {
 			results = append(results, entry)
 		}
 	}
@@ -65,7 +67,7 @@ const (
 func (a *app) queryColumns(q supertagQuery, depth int) []string {
 	var cols []string
 	room := a.textWidth(depth) - queryTitleMin
-	for _, f := range a.viewFields(q.tag) {
+	for _, f := range a.tagDefs(q.tag) {
 		if strings.EqualFold(f.Name, q.field) {
 			continue
 		}
@@ -101,7 +103,7 @@ func (a *app) queryHeadView(c *ui.Context, it item) {
 	v := q.view()
 	set := func(v tableView) { a.setQueryView(it.p, it.query, v) }
 	var fields []string
-	for _, f := range a.viewFields(q.tag) {
+	for _, f := range a.tagDefs(q.tag) {
 		fields = append(fields, f.Name)
 	}
 	ui.Row(c.Key("query head")).Padding(0, a.gut, 0, a.queryInset(it.projection.depth)).Gap(0).AlignItems(ui.Center).Children(func() {
@@ -138,7 +140,7 @@ func (a *app) supertagQueryProjection(c *ui.Context, it item) {
 	hovered := line.Hovered()
 	line.Children(func() {
 		ui.Box(c.Key("bullet")).Size(bulletW, lh).Shrink(0).Draw(func(p *ui.Painter, rc ui.Rect) {
-			d := look.bulletD
+			d := bulletD
 			cx, cy := rc.X+bulletW/2, rc.Y+lh/2
 			p.Fill(ui.Rect{X: cx - d/2, Y: cy - d/2, W: d, H: d}, pick(hovered, th.text2, th.bullet), d/2)
 		})

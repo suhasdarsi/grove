@@ -103,6 +103,37 @@ func BlockField(b *Block, name string, defs Defs) (string, bool) {
 	return "", false
 }
 
+// MissingFields are the fields b's tags define that b has neither a line
+// nor a property for: a view shows them as empty rows, writing nothing
+// until one is filled. A page's header has its own (PreField).
+func MissingFields(b *Block, defs Defs) []Field {
+	if b.Pre {
+		return nil
+	}
+	var have map[string]bool
+	var out []Field
+	for _, tag := range BlockTags(b) {
+		for _, f := range defs(tag) {
+			if have == nil {
+				have = map[string]bool{}
+				for _, child := range b.Children {
+					if line, ok := ReadField(firstLineOf(child.Content)); ok {
+						have[strings.ToLower(line.Name)] = true
+					}
+				}
+				for _, kv := range b.Properties {
+					have[strings.ToLower(kv[0])] = true
+				}
+			}
+			if key := strings.ToLower(f.Name); !have[key] && !f.Legacy {
+				have[key] = true
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}
+
 // FieldsCheck reads tags' fields for a write: Fields is TagFields, and
 // Err the first tag it was asked about whose page is two files
 // (Unambiguous), whose fields would be one file's of the two. A write

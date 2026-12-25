@@ -21,14 +21,13 @@ const (
 	pagesTrash    = 3 // the deleted pages: trash.go
 )
 
+// pageListTitle names a list: Untagged is a filter of All pages, not a
+// list of its own.
 func pageListTitle(which uint8) string {
-	switch which {
-	case pagesAll:
-		return "All pages"
-	case pagesTrash:
+	if which == pagesTrash {
 		return "Trash"
 	}
-	return "Untagged"
+	return "All pages"
 }
 
 // pageListPages are the pages a list shows, by name, made again when the
@@ -88,13 +87,10 @@ func (a *app) pageListView(c *ui.Context) {
 	ui.Column(c.Key(a.pageList)).Transition(surfaceMotion).Width(collectionWidth).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
 		Padding(16, a.gut, 0, a.gut).Gap(12).Children(func() {
 		ui.Row(c.Key("title")).AlignItems(ui.Baseline).Gap(10).Children(func() {
-			sectionTitle().on(ui.Text(c, title)).TextColor(th.headingColor())
-			if a.knowledge.wide && a.pageList == pagesAll && a.button(c, "untagged", "Untagged", false).Clicked() {
-				a.navigate(place{pages: pagesUntagged})
-				c.Invalidate()
-			}
+			sectionTitle().on(ui.Text(c, title)).TextColor(th.text)
 			tsCaption.on(ui.Text(c.Key("count"), plural(len(pages), "page"))).TextColor(th.text2)
 		})
+		a.pageListFilter(c)
 		if len(pages) == 0 {
 			a.emptyResult(c, "file-text", pick(a.pageList == pagesAll, "No pages yet", "Every page has a tag"))
 			return
@@ -125,6 +121,24 @@ func (a *app) pageListView(c *ui.Context) {
 			r.ContextMenu(func(m *ui.Menu) { a.pageMenu(c, m, p.name) }) // as the sidebar's pages had
 			a.sourceLink(c, r, p, nil)
 		}).Grow(1)
+	})
+}
+
+// pageListFilter narrows All pages to the ones with no tag.
+func (a *app) pageListFilter(c *ui.Context) {
+	ui.Row(c.Key("page filter")).Shrink(0).Children(func() {
+		settingsTrack(c.Key("track"), a.th).Role(ui.RoleRadioGroup).Label("Show").Children(func() {
+			for _, o := range []struct {
+				which uint8
+				label string
+			}{{pagesAll, "All"}, {pagesUntagged, "Untagged"}} {
+				b := a.settingsSegment(c, o.label, a.pageList == o.which).Role(ui.RoleRadio).AccessSelected(a.pageList == o.which)
+				if b.Clicked() && a.pageList != o.which {
+					a.goTo = &place{pages: o.which}
+					c.Invalidate()
+				}
+			}
+		})
 	})
 }
 

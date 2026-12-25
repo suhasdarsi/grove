@@ -135,22 +135,22 @@ func TestReadStampedReadsWholeFiles(t *testing.T) {
 	}
 }
 
-// The supertag directory's counts come from the index: a frame of it over
-// a dense 10,000-block page with 12 tags walks no blocks, and the counts
-// stay equal to the tagged blocks as pages change.
-func TestSupertagDirectoryCountsFromTheIndex(t *testing.T) {
+// The sidebar's tag counts come from the index: a frame beside a dense
+// 10,000-block page with 12 tags walks no blocks, and the counts stay
+// equal to the tagged blocks as pages change.
+func TestSidebarTagCountsComeFromTheIndex(t *testing.T) {
 	var sb strings.Builder
 	for i := 0; i < 10_000; i++ {
 		fmt.Fprintf(&sb, "- block %d #t%d #t%d\n", i, i%12, (i+1)%12)
 	}
 	h := open(t, "pages/dense.md", map[string]string{"pages/dense.md": sb.String(), "pages/other.md": "#t1\n\n- one #t1\n\t- child #t1 #t1\n"})
 	h.tt.SetSize(1100, 900)
-	h.a.navigate(place{supertags: true})
+	h.a.navigate(place{p: h.a.g.find("other")})
 	h.tt.Frame()
-	h.shown("#t1", "1671 have it") // 1,668 blocks of dense; the other page, its block and child
+	h.shown("t1", "1671 have it") // 1,668 blocks of dense; the other page, its block and child
 	allocs := testing.AllocsPerRun(5, func() { h.a.version++; h.tt.Frame() })
 	if allocs > 10_000 { // 3,167 now; 4.8 million when each frame walked every tagged block
-		t.Fatalf("a directory frame made %.0f allocations", allocs)
+		t.Fatalf("a frame made %.0f allocations", allocs)
 	}
 	count := func() {
 		t.Helper()

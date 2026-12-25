@@ -54,7 +54,7 @@ func propertyIcon(c *ui.Context, kind string, ink ui.Color) {
 	case core.TypeText, core.TypeEmail:
 		tsCaption.on(ui.Text(c, pick(kind == core.TypeText, "Aa", "@"))).SingleLine().TextColor(ink).Shrink(0)
 	default:
-		glyph := map[string]string{core.TypeRelation: "link", core.TypeRollup: "hashtag", core.TypeChoice: "circle-arrow-down", core.TypeMulti: "text", core.TypeCheckbox: "square-check-big", core.TypeDate: "calendar", core.TypeURL: "link", core.TypeNumber: "hashtag"}[kind]
+		glyph := map[string]string{core.TypeChoice: "circle-arrow-down", core.TypeMulti: "text", core.TypeCheckbox: "square-check-big", core.TypeDate: "calendar", core.TypeURL: "link", core.TypeNumber: "hashtag", core.TypeRef: "link"}[kind]
 		iconEl(c, glyph, ink).Size(15, 15)
 	}
 }

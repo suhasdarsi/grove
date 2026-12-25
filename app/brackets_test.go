@@ -70,7 +70,7 @@ func TestHiddenLinkBrackets(t *testing.T) {
 
 	r := findIn(h, drawn, sidebarW+1)
 	at := func(k int) float32 { // x of drawn rune k, as the row lays it out
-		f := fontIn(textFace, tsBody.size, wt(400))
+		f := fontIn(textFace, tsBody.size, 400)
 		f.LineHeight = tsBody.lh()
 		l := ui.ShapeRichText(spansOf(runs), f, 2000)
 		return l.Caret(len(utf16.Encode([]rune(drawn[:k])))).X

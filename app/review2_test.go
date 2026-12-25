@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"grove/core"
 )
 
@@ -122,61 +120,4 @@ func TestOutsideBytesAreKeptWhateverTheOrder(t *testing.T) {
 			t.Fatal("a page removed on disk stayed")
 		}
 	})
-}
-
-// A search is not a choice: typing a space, or typing and clearing, then
-// Enter, writes nothing. Enter on a search's match, and an arrow down to
-// an icon and back up to No icon, are choices.
-func TestASearchIsNotAnIconChoice(t *testing.T) {
-	src := "- Supertag fields\n  supertag-template:: true\n  supertag-icon:: book\n\t- Owner:\n"
-	start := func(t *testing.T) *harness {
-		h := open(t, "journals/2026_12_01.md", map[string]string{
-			"journals/2026_12_01.md": "- Ship it #project\n",
-			"pages/project.md":       src,
-		})
-		h.tt.SetSize(1200, 800)
-		h.tt.Frame()
-		h.a.openIconPicker("project")
-		h.tt.Frame()
-		return h
-	}
-	enter := func(h *harness) string {
-		h.key(0, ui.KeyEnter)
-		h.tt.Frame()
-		h.flushAll()
-		return h.fileOf("pages/project.md")
-	}
-	h := start(t)
-	steps := len(h.a.undo)
-	h.tt.Type(" ")
-	h.tt.Frame()
-	if got := enter(h); got != src || len(h.a.undo) != steps {
-		t.Fatalf("a space then Enter: %q", got)
-	}
-	h = start(t)
-	h.tt.Type("star")
-	h.tt.Frame()
-	for range 4 {
-		h.key(0, ui.KeyBackspace)
-	}
-	h.tt.Frame()
-	if got := enter(h); got != src {
-		t.Fatalf("typed and cleared: %q", got)
-	}
-	h = start(t)
-	h.tt.Type("heart")
-	h.tt.Frame()
-	match := h.a.picker.items[h.a.picker.chosen].Name
-	if got := enter(h); !strings.Contains(got, "supertag-icon:: "+match+"\n") {
-		t.Fatalf("Enter on the match: %q", got)
-	}
-	h = start(t)
-	h.key(0, ui.KeyUp) // from book to its row above, or No icon
-	for h.a.picker.chosen != -1 {
-		h.key(0, ui.KeyUp)
-	}
-	h.tt.Frame()
-	if got := enter(h); strings.Contains(got, "supertag-icon") {
-		t.Fatalf("an explicit No icon: %q", got)
-	}
 }

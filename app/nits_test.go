@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -9,26 +8,6 @@ import (
 )
 
 // Small gaps from the screen audits, one test each.
-
-func TestCardQuotesOpenAfterAnOpeningQuote(t *testing.T) {
-	if got := curly(`"'Tis the season"`); got != "“‘Tis the season”" {
-		t.Fatalf("%q", got)
-	}
-	if got := curly(`'"nested" single'`); got != "‘“nested” single’" {
-		t.Fatalf("%q", got)
-	}
-}
-
-func TestReadTextNeverExceedsItsLimit(t *testing.T) {
-	id := func(s string) string { return s }
-	for _, s := range []string{"abcdefghijklmnop qrst", "one two three four five six seven", strings.Repeat("é", 30)} {
-		for max := 4; max < 40; max++ {
-			if got := readText(s, max, "", id, id); len(got) > max {
-				t.Fatalf("readText(%q, %d) = %q (%d bytes)", s, max, got, len(got))
-			}
-		}
-	}
-}
 
 func TestAMermaidHeaderAloneStaysSource(t *testing.T) {
 	if mermaidHasBody("flowchart LR") || mermaidHasBody("flowchart LR\n%% a note\n") || !mermaidHasBody("flowchart LR\nA --> B") {
@@ -78,20 +57,6 @@ func TestADeletedPageIsNeverABlankLookalike(t *testing.T) {
 	}
 }
 
-// Undo in the organizer stops only a run of the page it undoes.
-func TestOrganizerUndoLeavesAnotherPagesRun(t *testing.T) {
-	h := knowledgeHarness(t)
-	k := &h.a.knowledge
-	k.persist(library{Sources: map[string]extraction{}, History: []revision{{Page: "pages/a.md", Action: "Organized"}}})
-	stopped := false
-	k.running, k.cancel = h.a.g.find("p"), context.CancelFunc(func() { stopped = true })
-	k.undo()
-	if stopped || k.running == nil {
-		t.Fatal("undo stopped another page's run")
-	}
-	k.running, k.cancel = nil, nil
-}
-
 // A Convert announced in Settings › Library and left before it ran never
 // runs later.
 func TestALeftConvertNeverRunsLater(t *testing.T) {
@@ -100,22 +65,6 @@ func TestALeftConvertNeverRunsLater(t *testing.T) {
 	h.tt.Frame()
 	if h.a.tagConverting != 0 {
 		t.Fatal("still pending")
-	}
-}
-
-// A chat turn that fails gives back what was typed, and leaves no turn
-// Claude never took in.
-func TestAFailedChatTurnGivesBackTheQuestion(t *testing.T) {
-	s := &claudeChat{}
-	s.turns = []claudeTurn{{question: "old", answer: "kept"}, {question: "fail  ·  p", typed: "fail"}}
-	s.asking = true
-	s.unsent()
-	if len(s.turns) != 1 || s.draft != "fail" || s.turns[0].answer != "kept" {
-		t.Fatalf("%+v %q", s.turns, s.draft)
-	}
-	s.unsent() // nothing asked: the last answer is left alone
-	if s.turns[0].answer != "kept" {
-		t.Fatal(s.turns[0].answer)
 	}
 }
 

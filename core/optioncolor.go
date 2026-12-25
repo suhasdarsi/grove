@@ -127,7 +127,7 @@ func SetOptionColor(doc *Document, template *Block, field, option, color string)
 	if row == nil {
 		return fmt.Errorf("missing field %q", field)
 	}
-	typ, opts := readFieldType(row)
+	typ, opts, _ := readFieldType(row)
 	i := optionIndex(opts, option)
 	if !HasOptions(typ) || i < 0 {
 		return fmt.Errorf("missing option %q", option)
@@ -157,7 +157,7 @@ func RenameFieldOption(doc *Document, template *Block, field, from, to string) e
 	if row == nil {
 		return fmt.Errorf("missing field %q", field)
 	}
-	_, opts := readFieldType(row)
+	_, opts, _ := readFieldType(row)
 	i := optionIndex(opts, from)
 	if i < 0 {
 		return fmt.Errorf("missing option %q", from)

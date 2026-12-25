@@ -1,7 +1,6 @@
 package main
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -66,7 +65,7 @@ func TestDownOntoAWrappedBlockStaysOnItsFirstRow(t *testing.T) {
 	long := strings.Repeat("word ", 60)
 	h := openPage(t, "- x\n- "+long+"\n")
 	h.tt.Frame() // the outline's width is known once drawn
-	n := int(h.a.textWidth(0)/advances([]rune("a"), []int{wt(400)}, 15)[1]) - 1
+	n := int(h.a.textWidth(0)/advances([]rune("a"), []int{400}, 15)[1]) - 1
 	src := strings.Repeat("a", n)
 	h.a.cur = h.a.shown
 	h.a.do(core.Op{Op: "set_content", At: []int{0}, Content: src})
@@ -87,7 +86,7 @@ func TestDownOntoAWrappedRowNeverSplitsALetter(t *testing.T) {
 	long := strings.Repeat("é", 400) // no spaces: the row breaks between letters
 	h := openPage(t, "- x\n- "+long+"\n")
 	h.tt.Frame() // the outline's width is known once drawn
-	n := int(h.a.textWidth(0)/advances([]rune("a"), []int{wt(400)}, 15)[1]) - 1
+	n := int(h.a.textWidth(0)/advances([]rune("a"), []int{400}, 15)[1]) - 1
 	src := strings.Repeat("a", n)
 	h.a.cur = h.a.shown
 	h.a.do(core.Op{Op: "set_content", At: []int{0}, Content: src})
@@ -98,31 +97,6 @@ func TestDownOntoAWrappedRowNeverSplitsALetter(t *testing.T) {
 	rs := []rune(h.input())
 	if c := h.a.caret; c < len(rs) && rs[c] == '́' {
 		t.Fatalf("caret %d is inside a letter", c)
-	}
-}
-
-// In a wide journal a top-level block's time stamp takes room on its
-// right: the text is laid out as narrower, as the input wraps it, so Up
-// and Down find the rows the input draws.
-func TestTheJournalsTimeStampNarrowsTheLaidOutText(t *testing.T) {
-	long := strings.Repeat("word ", 40) + "end"
-	h := openJournal(t, map[string]string{"journals/2026_11_30.md": "- " + long + "\n- next\n"})
-	h.a.knowledge.Automatic = true // wide: the stamps show
-	h.tt.Frame()
-	h.editAt(long, 0)
-	h.tt.Frame()
-	if h.a.knowledge.stamps[h.a.editing] == "" {
-		t.Fatal("no time stamp")
-	}
-	r := h.a.rows[h.a.rowOf[h.a.editing]]
-	size, weight := h.a.editStyle(r)
-	w, _ := h.a.rowText(r)
-	var starts []int
-	for _, l := range shapeBlock(long, size, weight, w).Lines() {
-		starts = append(starts, l.Start)
-	}
-	if got := h.a.rowStarts(0); !slices.Equal(got, starts) {
-		t.Fatalf("input rows %v, laid out %v", got, starts)
 	}
 }
 
@@ -141,41 +115,7 @@ func TestDownToWhereTextChangesDirectionKeepsTheX(t *testing.T) {
 	}
 	// Offset 4's downstream side is drawn past the Hebrew word: the
 	// nearest the input can draw is a letter away, before the space.
-	if letter := advances([]rune("a"), []int{wt(400)}, 15)[1]; abs(after.X-before.X) > letter+0.5 {
+	if letter := advances([]rune("a"), []int{400}, 15)[1]; abs(after.X-before.X) > letter+0.5 {
 		t.Fatalf("caret %.1f -> %.1f, at %d", before.X, after.X, h.a.caret)
-	}
-}
-
-// Up into a journal block not yet edited lays it out with the time stamp
-// the input gives it once edited, so the caret lands on the row drawn.
-func TestUpIntoAnUnstampedJournalBlockFindsItsLastRow(t *testing.T) {
-	h := openJournal(t, map[string]string{"journals/2026_11_30.md": "- first\n- next\n"})
-	h.a.knowledge.Automatic = true
-	h.tt.Frame()
-	h.editAt("next", 0)
-	r := h.a.rows[h.a.rowOf[h.a.editing]]
-	size, weight := h.a.editStyle(r)
-	full := h.a.textWidth(0)
-	// Words that just fit the full width, but not beside a stamp.
-	text := "w"
-	for len(shapeBlock(text+" w", size, weight, full).Lines()) == 1 {
-		text += " w"
-	}
-	h.a.cur = h.a.shown
-	h.a.do(core.Op{Op: "set_content", At: []int{0}, Content: text})
-	delete(h.a.knowledge.stamps, h.a.shown.doc.Blocks[0])
-	h.tt.Frame()
-	h.editAt("next", 0)
-	h.key(0, ui.KeyUp)
-	h.tt.Frame()
-	if h.input() != text {
-		t.Fatalf("Up edits %q", h.input())
-	}
-	rows := h.a.rowStarts(0)
-	if len(rows) < 2 {
-		t.Fatalf("the stamp did not wrap it: rows %v", rows)
-	}
-	if h.a.caret < rows[len(rows)-1] {
-		t.Fatalf("caret %d on an earlier row than the last, %v", h.a.caret, rows)
 	}
 }

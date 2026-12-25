@@ -26,8 +26,6 @@ import (
 // declaring a type rewrites nothing. A value that does not fit its type
 // is still the value: shown as written, never changed on its own.
 const (
-	TypeRelation = "relation"
-	TypeRollup   = "rollup"
 	TypeText     = "text"
 	TypeChoice   = "choice"       // single select: one of the options
 	TypeMulti    = "multi-select" // any of the options, comma separated
@@ -36,16 +34,17 @@ const (
 	TypeCheckbox = "checkbox"
 	TypeURL      = "url"
 	TypeEmail    = "email"
+	TypeRef      = "reference" // what has one type (reference.go)
 )
 
 // FieldTypes are the types a field can have, in the order menus list them.
-var FieldTypes = []string{TypeText, TypeNumber, TypeChoice, TypeMulti, TypeDate, TypeCheckbox, TypeURL, TypeEmail, TypeRelation, TypeRollup}
+var FieldTypes = []string{TypeText, TypeNumber, TypeChoice, TypeMulti, TypeDate, TypeCheckbox, TypeURL, TypeEmail, TypeRef}
 
 // typeAliases are the other words a type line may use for a type: what
 // people call them elsewhere. Grove writes the type's own word.
 var typeAliases = map[string]string{
 	"string": TypeText, "select": TypeChoice, "single select": TypeChoice, "single-select": TypeChoice,
-	"multiselect": TypeMulti, "multi select": TypeMulti, "multi": TypeMulti, "e-mail": TypeEmail,
+	"multiselect": TypeMulti, "multi select": TypeMulti, "multi": TypeMulti, "e-mail": TypeEmail, "ref": TypeRef,
 }
 
 // TypeNamed is the type a type line's word names, and whether it names
@@ -70,9 +69,13 @@ const (
 	CheckboxNo  = "No"
 )
 
-// readFieldType reads a definition row's "type:" and "options:" lines.
-func readFieldType(row *Block) (typ string, options []string) {
+// readFieldType reads a definition row's "type:", "options:" and "from:"
+// lines. A relation as older versions wrote one ("type: relation" with a
+// "relation-tag:") is a reference to that type; a relation to any page and
+// a rollup are text, as is a reference that names no type.
+func readFieldType(row *Block) (typ string, options []string, from string) {
 	typ = TypeText
+	relation, relationTag := false, ""
 	for _, child := range row.Children {
 		key, value, ok := strings.Cut(firstLineOf(child.Content), ":")
 		if !ok {
@@ -81,13 +84,28 @@ func readFieldType(row *Block) (typ string, options []string) {
 		switch strings.ToLower(strings.TrimSpace(key)) {
 		case "type":
 			if t, ok := TypeNamed(value); ok {
-				typ = t
+				typ, relation = t, false
+			} else if strings.EqualFold(strings.TrimSpace(value), "relation") {
+				relation = true
 			}
 		case "options":
 			options = SplitOptions(value)
+		case "from":
+			from = typeWord(value)
+		case "relation-tag":
+			relationTag = typeWord(value)
 		}
 	}
-	return typ, options
+	if relation && relationTag != "" {
+		typ, from = TypeRef, relationTag
+	}
+	switch {
+	case typ != TypeRef:
+		from = ""
+	case from == "":
+		typ = TypeText
+	}
+	return typ, options, from
 }
 
 // SplitOptions reads an options line's list: comma-separated, spaces at
@@ -132,9 +150,6 @@ func (f Field) Fit(value, format string) (string, bool) {
 		return "", true
 	}
 	switch f.TypeOf() {
-	case TypeRelation:
-		links, ok := RelationLinks(v)
-		return v, ok && (!f.Single || len(links) <= 1)
 	case TypeChoice:
 		if i := optionIndex(f.Options, v); i >= 0 {
 			return f.Options[i], true
@@ -303,8 +318,6 @@ func DateOf(value, format string) (string, bool) {
 // Allowed says what values the field takes, for a refusal.
 func (f Field) Allowed(format string) string {
 	switch f.TypeOf() {
-	case TypeRelation:
-		return "page links or block references"
 	case TypeChoice:
 		if len(f.Options) == 0 {
 			return "one of its options, and it has none yet"
@@ -398,9 +411,6 @@ func (f Field) Key(value, format string) SortKey {
 		return SortKey{rank: 2}
 	}
 	k := SortKey{s: strings.ToLower(v)}
-	if f.TypeOf() == TypeRollup && (f.Calculation == "Count" || f.Calculation == "Sum" || f.Calculation == "Average" || f.Calculation == "Unchecked") {
-		return Field{Type: TypeNumber}.Key(v, format)
-	}
 	switch f.TypeOf() {
 	case TypeChoice:
 		if i := optionIndex(f.Options, v); i >= 0 {

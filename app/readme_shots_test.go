@@ -112,7 +112,7 @@ func TestReadmeShots(t *testing.T) {
 	}
 	shot("page", false, []string{"Beds", "Draw the irrigation line"}, page("Garden plan"))
 	shot("page-dark", true, []string{"Beds", "Draw the irrigation line"}, page("Garden plan"))
-	shot("today", false, []string{"Dec 4th, 2026", "Walked the allotment"}, func(h *harness) {
+	shot("today", false, []string{"Dec 4, 2026", "Walked the allotment"}, func(h *harness) {
 		h.a.navigate(place{journal: true})
 	})
 	shot("references", false, []string{"How to Take Smart Notes", "Finished chapter four"}, page("How to Take Smart Notes"))
@@ -140,7 +140,7 @@ func TestReadmeShots(t *testing.T) {
 		h.tt.Frame()
 		h.tt.Type(" Ask [[Sa")
 	})
-	shot("settings", false, []string{"Theme", "Interface font"}, func(h *harness) {
+	shot("settings", false, []string{"Color scheme", "Note font"}, func(h *harness) {
 		h.a.openSettingsAt("Appearance")
 	})
 	shot("settings-shortcuts", false, []string{"Search pages and blocks", "Keys for Back"}, func(h *harness) {
@@ -163,13 +163,4 @@ func TestReadmeShots(t *testing.T) {
 		h.a.prefs.ShowBrackets = false
 		h.a.navigate(place{p: h.a.g.find("Garden plan")})
 	})
-	for _, th := range themeSpecs[1:] {
-		for _, dark := range []bool{false, true} {
-			name := "theme-" + th.id + pick(dark, "-dark", "")
-			shot(name, dark, []string{"Beds"}, func(h *harness) {
-				h.a.prefs.Look = th.id
-				h.a.navigate(place{p: h.a.g.find("Garden plan")})
-			})
-		}
-	}
 }

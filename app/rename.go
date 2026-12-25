@@ -59,30 +59,10 @@ func (a *app) renamePage(p *pageState, name string) bool {
 
 	a.dropStore(p)
 	delete(a.g.byName, strings.ToLower(old))
-	oldRel := p.rel
 	p.name, p.rel = name, core.PageFileFor(name, a.g.dateFmt)
-	a.knowledge.moveSource(oldRel, p.rel)
 	a.g.byName[strings.ToLower(name)] = p
 	if stale != nil && stale != p { // Back, Forward and the sidebar go to the renamed page, never the empty one it replaced
-		a.dropStore(stale)
-		for _, ps := range []*[]place{&a.back, &a.fwd} {
-			for i := range *ps {
-				if (*ps)[i].p == stale {
-					(*ps)[i].p = p
-				}
-				if (*ps)[i].fp == stale {
-					(*ps)[i].fp = p
-				}
-			}
-		}
-		for i := range a.pane {
-			if a.pane[i].p == stale {
-				a.pane[i].p, a.pane[i].path = p, nil
-			}
-			if sh := a.pane[i].s; sh != nil && sh.shown == stale {
-				sh.shown, sh.zoom = p, nil
-			}
-		}
+		a.replacePage(stale, p)
 	}
 	pages := 0
 	for _, q := range a.g.byName {
@@ -137,7 +117,7 @@ func (a *app) undoRename() bool {
 func (a *app) title(c *ui.Context) {
 	th := a.th
 	if !a.titleEdit || a.titleIn != a.sheet {
-		t := tsTitle.on(ui.Text(c.Key("title"), a.shown.name)).TextColor(th.headingColor())
+		t := tsTitle.on(ui.Text(c.Key("title"), a.shown.name)).TextColor(th.text)
 		t.Cursor(ui.CursorText)
 		if t.Clicked() {
 			a.startRename()
@@ -145,8 +125,8 @@ func (a *app) title(c *ui.Context) {
 		return
 	}
 	in := ui.TextInputBase(c.Key("title edit"), &a.titleText).Bind(&a.titleRef).Label("title").
-		Font(faceName(tsTitle.face)).FontSize(tsTitle.size).LineHeight(tsTitle.lh()).FontWeight(wt(tsTitle.weight)).LetterSpacing(tsTitle.track * tsTitle.size).
-		TextColor(th.headingColor()).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
+		Font(faceName(tsTitle.face)).FontSize(tsTitle.size).LineHeight(tsTitle.lh()).FontWeight(tsTitle.weight).LetterSpacing(tsTitle.track * tsTitle.size).
+		TextColor(th.text).CaretColor(th.accent).SelectionColor(th.textSel).FocusRingColor(th.accent).
 		OnTextKey(func(k ui.TextKey) bool {
 			switch {
 			case k.Key == ui.KeyEnter && k.Mods == 0:
@@ -206,7 +186,7 @@ func (a *app) leaveForFiles() error {
 }
 
 // commitEditors commits every editor that holds a draft the outline
-// does not have yet: a property's value, a field's (in a table, a card,
+// does not have yet: a property's value, a field's (in a table,
 // a page's header or a definition: supertagEdit). One its commit refuses
 // (a number field holding text) stays open with its draft, and the error
 // says why: the work on the files must not go ahead. The title is not
@@ -305,7 +285,7 @@ func (a *app) deletePage(p *pageState) {
 		a.notice = "Could not delete: " + err.Error()
 		return
 	}
-	a.removed(p) // its organized facts go with it
+	a.removed(p)
 	a.loadTrash()
 	delete(a.unsaved, p)
 	p.dirty, p.changed = false, false
@@ -315,6 +295,39 @@ func (a *app) deletePage(p *pageState) {
 	}
 	a.notice = fmt.Sprintf("Moved %q to Trash. Restore it from Settings › Trash.", p.name)
 	a.updateShortcuts(p.name, "")
+}
+
+// replacePage has Back, Forward and every sheet that showed q, a page with
+// nothing of its own, show p, which took its name.
+func (a *app) replacePage(q, p *pageState) {
+	a.dropStore(q)
+	a.dropUndo(q)
+	for _, ps := range []*[]place{&a.back, &a.fwd} {
+		for i := range *ps {
+			if (*ps)[i].p == q {
+				(*ps)[i].p = p
+			}
+			if (*ps)[i].fp == q {
+				(*ps)[i].fp = p
+			}
+		}
+	}
+	for i := range a.pane {
+		if a.pane[i].p == q {
+			a.pane[i].p, a.pane[i].path = p, nil
+		}
+	}
+	for _, sh := range a.sheets() {
+		if sh.shown == q {
+			sh.shown, sh.zoom = p, nil
+		}
+	}
+	if a.editing != nil && q.doc.PathOf(a.editing) != nil {
+		a.stopEditing()
+	}
+	if a.cur == q {
+		a.cur = p
+	}
 }
 
 // titleCommit ends editing the title, renaming the page when asked;

@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -37,15 +36,11 @@ func TestCommandCommaOpensTabbedSettingsWhileEditing(t *testing.T) {
 	h.tt.Key(ui.Cmd, ui.KeyComma)
 	h.tt.Frame()
 	h.shown("General", "Appearance", "Shortcuts", "Library", "About", "On launch")
-	h.notShown("Interface font")
+	h.notShown("Note font")
 	h.click("Appearance")
 	h.tt.Frame()
-	h.shown("Interface font")
-	h.notShown("Built-in theme", "Light palette", "Dark palette")
-	h.click("Themes")
-	h.tt.Frame()
-	h.shown("Built-in theme", "Light palette", "Dark palette")
-	h.notShown("On launch")
+	h.shown("Note font")
+	h.notShown("On launch", "Themes")
 	h.click("Library")
 	h.tt.Frame()
 	h.shown("Journal title", "Graph folder")
@@ -187,52 +182,19 @@ func faceOf(g ui.Glyph) uintptr {
 	return reflect.ValueOf(g).FieldByName("font").Pointer()
 }
 
-// glyphIDs are the glyphs shaping chose, which an OpenType feature
-// changes.
-func glyphIDs(gs []ui.Glyph) []uint64 {
-	var ids []uint64
-	for _, g := range gs {
-		ids = append(ids, reflect.ValueOf(g).FieldByName("id").Uint())
-	}
-	return ids
-}
-
-// Each of Paper Mono's eight weights is its own bundled face: none falls
-// back to another weight's.
+// Each weight Grove draws is its own bundled face of Paper Mono: none
+// falls back to another weight's.
 func TestEveryWeightIsItsOwnFace(t *testing.T) {
 	seen := map[uintptr]int{}
-	for _, fw := range fontWeights {
-		g := ui.Shape("W", ui.Font{Family: fontText, Size: 15, Weight: wt(fw.weight)})
+	for _, weight := range []int{400, 500, 600, 700} {
+		g := ui.Shape("W", ui.Font{Family: fontText, Size: 15, Weight: weight})
 		if len(g) != 1 {
-			t.Fatalf("%d: %+v", fw.weight, g)
+			t.Fatalf("%d: %+v", weight, g)
 		}
 		if w, ok := seen[faceOf(g[0])]; ok {
-			t.Errorf("weight %d draws in the face of %d", fw.weight, w)
+			t.Errorf("weight %d draws in the face of %d", weight, w)
 		}
-		seen[faceOf(g[0])] = fw.weight
-	}
-}
-
-// Every option Settings offers changes how its sample is shaped: the
-// font has the feature and MyGo applies it.
-func TestEveryFontOptionChangesItsSample(t *testing.T) {
-	for _, o := range fontOptions {
-		off := ui.Shape(o.sample, ui.Font{Family: fontText, Size: 15})
-		on := ui.Shape(o.sample, ui.Font{Family: fontText, Size: 15, Features: o.tag})
-		if reflect.DeepEqual(glyphIDs(off), glyphIDs(on)) {
-			t.Errorf("%s (%s) changes nothing in %q", o.name, o.tag, o.sample)
-		}
-	}
-	// Narrow spaces narrow the space; duospace widens some letters.
-	sp := func(s, f string) float32 {
-		g := ui.Shape(s, ui.Font{Family: fontText, Size: 15, Features: f})
-		return g[len(g)-1].X + g[len(g)-1].Advance
-	}
-	if sp(" ", "ss03") >= sp(" ", "") {
-		t.Error("ss03 does not narrow the space")
-	}
-	if sp("mw", "ss02") == sp("mw", "") {
-		t.Error("ss02 does not change m and w")
+		seen[faceOf(g[0])] = weight
 	}
 }
 
@@ -249,82 +211,6 @@ func TestBoxDrawingAndSymbolsArePaperMono(t *testing.T) {
 		g := ui.Shape(string(r), ui.Font{Family: fontText, Size: 15})
 		if len(g) != 1 || faceOf(g[0]) != faceOf(ref) || g[0].Advance != ref.Advance {
 			t.Errorf("%q U+%04X not drawn in Paper Mono at its advance: %+v", r, r, g)
-		}
-	}
-}
-
-// The Font section keeps the weight and options in Grove's settings, and
-// every piece of text takes them.
-func TestFontSettingsAreKeptAndUsed(t *testing.T) {
-	t.Cleanup(func() { useType(settings{}) })
-	h := openPage(t, "- x\n")
-	h.a.settingsFile = filepath.Join(t.TempDir(), "settings.json")
-	h.openSettings()
-	h.click("Appearance")
-	h.tt.Frame()
-	h.tt.Advance(150 * time.Millisecond)
-	if !h.tt.HasText("Weight") {
-		t.Fatalf("no Font section; texts %q", h.tt.Texts())
-	}
-	for _, fw := range fontWeights {
-		if !h.tt.HasText(strconv.Itoa(fw.weight)) {
-			t.Fatalf("no %d button; texts %q", fw.weight, h.tt.Texts())
-		}
-	}
-	for _, label := range []string{"300", "Coding ligatures", "Slashed zero"} {
-		h.scrollTo(label)
-		if err := h.tt.Click(label); err != nil {
-			t.Fatal(err)
-		}
-		h.tt.Frame()
-	}
-	if weightShift != -100 || typeFeatures != "ss01,zero" {
-		t.Fatalf("shift %d, features %q", weightShift, typeFeatures)
-	}
-	if wt(400) != faceWeight(300) || wt(700) != 600 || wt(100) != 100 {
-		t.Fatalf("wt: %d %d %d", wt(400), wt(700), wt(100))
-	}
-	got := readSettings(h.a.settingsFile)
-	if got.Weight != 300 || !reflect.DeepEqual(got.Features, []string{"ss01", "zero"}) {
-		t.Fatalf("kept %+v", got)
-	}
-	h.tt.Click("Coding ligatures") // off again
-	h.tt.Click("400")
-	h.tt.Frame()
-	if weightShift != 0 || typeFeatures != "zero" {
-		t.Fatalf("shift %d, features %q", weightShift, typeFeatures)
-	}
-	if got := readSettings(h.a.settingsFile); got.Weight != 0 || !reflect.DeepEqual(got.Features, []string{"zero"}) {
-		t.Fatalf("kept %+v", got)
-	}
-}
-
-// With options that change advances (duospace, narrow spaces) and another
-// weight, Grove's own measuring still matches the caret the input draws,
-// so Up and Down and clicks land where they look.
-func TestMeasuringFollowsTheFontOptions(t *testing.T) {
-	t.Cleanup(func() { useType(settings{}) })
-	const text = "warm mint wave now"
-	h := openPage(t, "- "+text+"\n")
-	h.a.prefs = settings{Weight: 300, Features: []string{"ss02", "ss03"}}
-	h.tt.Frame()
-	h.editAt(text, 0)
-	x0, _ := h.tt.TextCaret()
-	xs := advances([]rune(text), weightsOf(text), tsBody.size)
-	useType(settings{})
-	plain := advances([]rune(text), weightsOf(text), tsBody.size)
-	useType(h.a.prefs)
-	if xs[len(text)] == plain[len(text)] {
-		t.Fatal("the options do not change the measured width: the test tells nothing")
-	}
-	for _, k := range []int{4, 5, 9, 14, len(text)} {
-		h.editAt(text, k)
-		x, ok := h.tt.TextCaret()
-		if !ok {
-			t.Fatal("no caret")
-		}
-		if d := abs((x.X - x0.X) - xs[k]); d > 0.5 {
-			t.Errorf("caret %d drawn at %.2f, measured %.2f", k, x.X-x0.X, xs[k])
 		}
 	}
 }

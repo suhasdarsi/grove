@@ -25,11 +25,10 @@ type pageState struct {
 	name      string
 	rel       string // relative to the graph: pages/x.md, journals/y.md
 	doc       *core.Document
-	st        *store    // the file, once the page is shown or edited
-	exists    bool      // its file is on disk
-	gone      bool      // its file was deleted (in Grove or on disk) while Grove was open
-	editedAt  time.Time // the last edit made in Grove (markDirty): organizing waits for a pause after it
-	stamp     stamp     // the file's stamp as read at launch, before st
+	st        *store // the file, once the page is shown or edited
+	exists    bool   // its file is on disk
+	gone      bool   // its file was deleted (in Grove or on disk) while Grove was open
+	stamp     stamp  // the file's stamp as read at launch, before st
 
 	openErr error // a save failed before a writer could be opened
 	dirty   bool  // changed since the last save
@@ -115,14 +114,14 @@ func (p *pageState) date() string {
 // The index is kept per page and updated when a page is saved or read,
 // so typing never waits on it.
 type graph struct {
-	templates map[*pageState]bool // source pages for reverse relations
+	templates map[*pageState]bool // pages with a tag definition
 	clashes   [][2]string         // two files read as one page's name at load: the first is hidden
 	dir       string
 	byName    map[string]*pageState
 	linked    map[string]map[*pageState]int    // lower name -> pages referring to it, with counts
 	blocks    map[string]*pageState            // block id -> page
 	supertags map[string]map[*pageState]string // lower name -> authored spelling per page
-	tagBlocks map[string]int                   // lower name -> blocks (and pages) that have it: the directory's counts
+	tagBlocks map[string]int                   // lower name -> blocks (and pages) that have it: the sidebar's counts
 	tagsGen   int                              // bumped when a page's tags (or its having a definition) change: the sidebar's tags
 	spelling  map[string]string                // lower name -> the least of its spellings: supertagName's, kept until reindex changes it
 	gen       int                              // bumped whenever the index changes
@@ -198,17 +197,30 @@ func (g *graph) dayClash(format string) string {
 	return ""
 }
 
-// setDateFormat names the journals in format.
-func (g *graph) setDateFormat(format string) bool {
+// setDateFormat names the journals in format. It returns each renamed
+// day's old name and new (nil when the format is the one in use), and the
+// pages never written whose name a day took, each with that day. A day
+// whose new name is a written page's keeps its old one.
+func (g *graph) setDateFormat(format string) (renamed map[string]string, displaced map[*pageState]*pageState) {
 	if format == g.dateFmt {
-		return false
+		return nil, nil
 	}
 	g.dateFmt = format
+	renamed, displaced = map[string]string{}, map[*pageState]*pageState{}
 	var days []*pageState
 	for k, p := range g.byName {
 		if d := p.date(); d != "" {
+			name := g.dayName(d)
+			if q := g.byName[strings.ToLower(name)]; q != nil && q != p && q.date() == "" {
+				if q.exists || q.unsaved() {
+					continue
+				}
+				displaced[q] = p
+			}
 			delete(g.byName, k)
-			p.name = g.dayName(d)
+			if name != p.name {
+				renamed[p.name], p.name = name, name
+			}
 			days = append(days, p)
 		}
 	}
@@ -217,7 +229,7 @@ func (g *graph) setDateFormat(format string) bool {
 	}
 	g.gen++
 	g.filesGen++
-	return true
+	return renamed, displaced
 }
 
 // readStamped reads the file at path and its stamp, from the one open

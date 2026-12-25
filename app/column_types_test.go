@@ -1,7 +1,6 @@
 package main
 
 import (
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +17,6 @@ func blogColumns(t *testing.T) *harness {
 		"pages/Fieldwork in the valley.md": "#Blogs\nStatus: Draft\nTopic: Travel\nStage: seedling\nDescription: An autumn visit\n\n- body\n",
 		"pages/The print room.md":          "#Blogs\nStatus: Published\nPublished: 2026-11-20\nTopic: Design\nStage: budding\nURL: https://press.example\nDescription: Behind the scenes\n\n- body\n",
 	})
-	h.a.prefs.Look = "moon"
 	h.tt.SetSize(1280, 705)
 	h.tt.SetDark(true)
 	h.tt.Frame()
@@ -105,19 +103,11 @@ func TestSelectConversionExplainsIncompatibleValues(t *testing.T) {
 	}
 }
 
-func TestPropertyAcrossTableCardsAndDisk(t *testing.T) {
+func TestPropertyAcrossTableAndDisk(t *testing.T) {
 	h := blogColumns(t)
 	before := h.fileOf("pages/After the rain.md")
-	h.click("Cards view")
-	h.tt.Frame()
-	h.click("Table view")
 	h.chooseProperty("Status", "Single select")
 	h.chooseProperty("Published", "Date")
-	h.click("Cards view")
-	h.tt.Frame()
-	h.shown("Status: Published", "Published: "+shownDay("2026-08-14"))
-	h.click("Table view")
-	h.tt.Frame()
 	h.shown("Published", shownDay("2026-08-14"))
 	h.flushAll()
 	if h.fileOf("pages/After the rain.md") != before || !strings.Contains(h.fileOf("pages/Blogs.md"), "options: Published, Draft") {
@@ -129,15 +119,9 @@ func TestPropertyAcrossTableCardsAndDisk(t *testing.T) {
 	h.key(0, ui.KeyDown)
 	h.key(0, ui.KeyEnter)
 	h.tt.Frame()
-	h.click("Cards view")
-	h.tt.Frame()
 	h.flushAll()
 	if got := h.fileOf("pages/After the rain.md"); got != strings.Replace(before, "Status: Published", "Status: Draft", 1) {
 		t.Fatalf("unexpected saved Markdown: %q", got)
-	}
-	_, texts := h.cardOf("After the rain")
-	if !slices.Contains(texts, "Status: Draft") {
-		t.Fatalf("stale status on the card: %q", texts)
 	}
 }
 

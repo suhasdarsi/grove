@@ -2,14 +2,17 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // The sidebar moves around Grove by tag, as Bear does: every tag a page
-// or block carries, by name, with how many have it; All pages and
-// Untagged open lists of pages.
+// or block carries, by name, with how many have it; All pages opens the
+// list of pages, which its Untagged filter narrows.
 
 // tagsHarness is a small notes folder of tagged and untagged pages.
 func tagsHarness(t *testing.T) *harness {
@@ -83,6 +86,11 @@ func TestAllPagesAndUntaggedListPages(t *testing.T) {
 	if h.a.pageList != pagesAll {
 		t.Fatal("All pages did not open")
 	}
+	for _, it := range h.a.sideItems() {
+		if it.label == "Untagged" {
+			t.Fatal("Untagged is still in the sidebar")
+		}
+	}
 	h.shown("5 pages", "Garden", "Novel", "Plain")
 	h.shown("Changed " + shownDay(time.Now().Format("2006-01-02"))) // the files were written now
 	h.click("Untagged")
@@ -100,6 +108,15 @@ func TestAllPagesAndUntaggedListPages(t *testing.T) {
 	if h.a.pageList != pagesUntagged {
 		t.Fatal("Back did not return to Untagged")
 	}
+	if items := h.a.sideItems(); items[h.a.markIndex(items)].kind != sideAllPages {
+		t.Fatal("All pages is not marked while filtered")
+	}
+	h.click("All") // back to every page
+	h.tt.Frame()
+	if h.a.pageList != pagesAll {
+		t.Fatal("the filter did not clear")
+	}
+	h.shown("5 pages", "Garden")
 }
 
 // TestRenderSidebarTags writes the sidebar with tags beside a tag's
@@ -116,5 +133,67 @@ func TestRenderSidebarTags(t *testing.T) {
 		renderTo(t, h, "sidebar-tags"+pick(dark, "-dark", "-light")+".png")
 		h.click("All pages")
 		renderTo(t, h, "all-pages"+pick(dark, "-dark", "-light")+".png")
+	}
+}
+
+// Renaming a tag from its sidebar row, while its table is shown, keeps the
+// table on the renamed tag.
+func TestRenamingATagFromItsRowKeepsItsView(t *testing.T) {
+	h := tagsHarness(t)
+	h.click("Tag project")
+	h.tt.Frame()
+	h.rightClickSide("Tag project")
+	h.choose("Rename…")
+	for range "project" {
+		h.tt.Key(0, ui.KeyBackspace)
+	}
+	h.tt.Type("venture")
+	h.tt.Key(0, ui.KeyEnter)
+	h.tt.Frame()
+	h.tt.Frame()
+	if !h.a.supertagDetail || h.a.shown == nil || h.a.shown.name != "venture" {
+		t.Fatalf("not on the renamed tag's view (detail %v)", h.a.supertagDetail)
+	}
+	items := h.a.sideItems()
+	if m := h.a.markIndex(items); m < 0 || items[m].label != "venture" {
+		t.Fatal("its row is not chosen")
+	}
+}
+
+// A tag's table closes when the last use and the definition go, from
+// outside Grove.
+func TestARemovedTagsViewCloses(t *testing.T) {
+	h := open(t, "pages/Notes.md", map[string]string{
+		"pages/Notes.md": "- Ship #gone\n",
+		"pages/gone.md":  "- Supertag fields\n  supertag-template:: true\n",
+		"pages/Keep.md":  "- stays\n",
+	})
+	h.tt.SetSize(1200, 800)
+	h.tt.Frame()
+	h.openTagTable("gone")
+	os.WriteFile(filepath.Join(h.a.dir, "pages", "Notes.md"), []byte("- Ship\n"), 0o644)
+	os.Remove(filepath.Join(h.a.dir, "pages", "gone.md"))
+	h.tt.Advance(2 * pollEvery)
+	h.tt.Frame()
+	h.tt.Frame()
+	if h.a.supertagDetail || h.a.pageList != pagesAll {
+		t.Fatal("still showing the removed tag")
+	}
+}
+
+func TestPageListRowsHaveThePageMenu(t *testing.T) {
+	h := tagsHarness(t)
+	h.click("All pages")
+	h.tt.Frame()
+	n, ok := h.tt.Access("Garden")
+	if !ok {
+		t.Fatal("no Garden row")
+	}
+	h.tt.RightClickAt(n.Bounds.X+n.Bounds.W/2, n.Bounds.Y+n.Bounds.H/2)
+	h.tt.Frame()
+	h.choose("Open in sidebar")
+	h.tt.Advance(300 * time.Millisecond)
+	if len(h.a.pane) != 1 || h.a.pane[0].p != h.a.g.find("Garden") {
+		t.Fatal("not opened in the right sidebar")
 	}
 }

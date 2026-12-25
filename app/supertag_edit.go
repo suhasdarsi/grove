@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +25,7 @@ type supertagCell struct {
 	in      *sheet // the sheet it is drawn in: one cell per sheet (nil for the results table's add-field)
 	def     bool   // a default in tag p's definition
 	addTag  bool   // the input for a new tag on page p
+	newType bool   // with addTag: the name is a type's, made if there is none
 	opt     int    // an option of choice field in tag p's definition: k+1 the kth, -1 a new one
 	name    bool   // the field's name in tag p's definition
 }
@@ -46,9 +46,12 @@ type supertagEdit struct {
 	text, before string
 	ref          ui.Ref
 	focused      bool
+	waiting      bool // its row was keyed anew: the focus is on its way back
+	keys         bool // the input had the keyboard last frame
+	anchor       int  // what was selected in it then, to the caret
+	caret        int
 	seen         bool
-	done         int // 1 commits edits, 2 confirms new notes, -1 cancels
-	relation     *relationPicker
+	done         int      // 1 commits edits, 2 confirms new notes, -1 cancels
 	colorMenu    bool     // The option menu temporarily holds keyboard focus.
 	choices      []string // a choice field's options: offered under the input
 	multi        bool     // a multi-select: Enter and a click add or take out an option, and the list stays
@@ -57,14 +60,12 @@ type supertagEdit struct {
 	moved        bool     // the arrows moved: Enter then takes the option reached
 	reveal       bool     // scroll to the active option on open or keyboard navigation
 	at           ui.Rect  // the input, last frame: the options hang from it
+	caretTo      int      // a completion put text in: the caret goes to caretTo-1 next frame; 0 none
 }
 
 // shown are the options the typed text leaves: all of them until the
 // text is changed, then those holding it (case ignored).
 func (e *supertagEdit) shown() []string {
-	if e.relation != nil {
-		return e.choices
-	}
 	q := strings.ToLower(strings.TrimSpace(e.text))
 	if e.multi {
 		q = strings.ToLower(e.multiQuery())
@@ -88,9 +89,6 @@ func (e *supertagEdit) shown() []string {
 func (e *supertagEdit) lit(shown []string) int {
 	if len(shown) == 0 {
 		return -1
-	}
-	if e.relation != nil && e.hi < 0 && strings.TrimSpace(e.text) != "" {
-		return 0
 	}
 	if e.hi >= 0 {
 		return min(e.hi, len(shown)-1)
@@ -156,18 +154,21 @@ func (a *app) startSupertagEdit(c *ui.Context, cell supertagCell, value string) 
 			edit.hi = slices.IndexFunc(def.Options, func(o string) bool { return strings.EqualFold(o, strings.TrimSpace(value)) })
 		}
 	}
-	if def := a.cellDef(cell); def.Type == core.TypeRelation && !cell.name && !def.Inverse {
-		if links, ok := core.RelationLinks(value); ok {
-			edit.relation = &relationPicker{def: def, links: links}
-			edit.text = ""
-			edit.hi = -1
-			edit.multi = !def.Single
-			a.relationChoices(edit)
-		}
-	}
 	a.supertagEdit = edit
+	a.ac, a.acShut, a.prevText = nil, edit.text, edit.text // [[ or @ opens a list once typed
+	a.prevLo, a.prevHi = 0, 0
+	if a.fieldCompletes() && a.refType(a.cellDef(cell)) != "" {
+		a.acShut = "\x00" // a reference field lists its type's things as it opens
+	}
 	edit.ref.Focus()
 	c.Invalidate()
+}
+
+// fieldCompletes is whether a field's value is being typed, where [[, ((
+// and @ offer what to refer to.
+func (a *app) fieldCompletes() bool {
+	e := a.supertagEdit
+	return a.editing == nil && e != nil && e.choices == nil && !e.addTag && !e.name && !e.newNote && e.opt == 0 && e.field != ""
 }
 
 func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
@@ -177,6 +178,14 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 		Placeholder(pick(edit.choices != nil, "Search…", label)).TextColor(th.text).PlaceholderColor(th.text2).CaretColor(th.accent).
 		SelectionColor(th.textSel).FocusRingColor(th.accent).Grow(1).MinWidth(0).
 		OnTextKey(func(k ui.TextKey) bool {
+			if a.ac != nil && a.fieldCompletes() {
+				text := k.Text()
+				_, caret := a.caretFor(text)
+				a.text, a.caret = text, caret
+				if a.completionKey(k, text, caret) {
+					return true
+				}
+			}
 			if edit.choices != nil && k.Mods == 0 { // a choice: arrows walk the options, Enter takes one
 				shown := edit.shown()
 				switch k.Key {
@@ -192,15 +201,6 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 					return true
 				case ui.KeyEnter:
 					edit.text = k.Text()
-					if edit.relation != nil {
-						a.relationChoices(edit)
-						if at := edit.lit(edit.choices); at >= 0 {
-							a.chooseRelation(edit, edit.choices[at])
-						} else {
-							edit.done = 1
-						}
-						return true
-					}
 					if edit.multi { // an option reached or typed goes in (or out); else Enter is done
 						if shown = edit.shown(); edit.lit(shown) >= 0 && (edit.moved || edit.multiQuery() != "") {
 							edit.toggle(shown[edit.lit(shown)])
@@ -233,9 +233,6 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 		if input.Changed() {
 			edit.hi, edit.moved, edit.reveal = -1, false, true
 		}
-		if edit.relation != nil {
-			a.relationChoices(edit)
-		}
 		edit.at = input.Bounds()
 		edit.colorMenu = false
 		a.choiceList(c, edit, input)
@@ -244,15 +241,53 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 		edit.toEnd = false
 		input.ReplaceText(0, math.MaxInt, edit.text) // the input's own copy too, caret after it
 	}
+	if edit.waiting && !input.Focused() { // a new input: what was selected in the old one
+		input.SetTextSelection(edit.anchor, edit.caret)
+	}
+	if a.fieldCompletes() {
+		a.fieldCompletion(c, edit, input)
+	}
+	if input.Focused() {
+		edit.waiting = false
+	}
 	if input.Focused() && !edit.focused {
 		if !edit.multi { // a multi-select types on after its options
 			input.SetTextSelection(0, runeLen(edit.text))
 		}
 		edit.focused = true
-	} else if !input.Focused() && edit.focused && !edit.colorMenu && !edit.newNote && edit.done == 0 {
+	} else if !input.Focused() && edit.focused && !edit.waiting && !edit.colorMenu && !edit.newNote && edit.done == 0 {
 		edit.done = 1
 		c.Invalidate()
 	}
+	if input.Focused() {
+		edit.anchor, edit.caret = input.TextAnchorCaret()
+	}
+	if !edit.waiting {
+		edit.keys = input.FocusWithin()
+	}
+}
+
+// fieldCompletion runs the list of references under a field's input.
+func (a *app) fieldCompletion(c *ui.Context, edit *supertagEdit, input ui.Element) {
+	if edit.caretTo > 0 {
+		at := edit.caretTo - 1
+		edit.caretTo = 0
+		input.ReplaceText(0, math.MaxInt, edit.text)
+		input.SetTextSelection(at, at)
+		a.anchor, a.caret = at, at
+	} else {
+		a.anchor, a.caret = input.TextAnchorCaret()
+	}
+	a.text, a.caretText = edit.text, edit.text
+	a.wantCaret = -1
+	a.autoPair(c)
+	if a.text != edit.text { // [[ or (( was closed
+		edit.text, edit.caretTo = a.text, max(a.wantCaret, 0)+1
+		a.wantCaret = -1
+		c.Invalidate()
+	}
+	a.updateCompletion()
+	a.completionView(c, input)
 }
 
 // Inline fields, headings and tables share the editor and checkbox lifecycle.
@@ -271,10 +306,6 @@ func (a *app) supertagValue(c *ui.Context, cell supertagCell, value, label strin
 
 func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, value, label string) {
 	if a.fieldControl(c, cell, def, value, label, supertagCellPad) {
-		return
-	}
-	if def.Type == core.TypeRelation || def.Type == core.TypeRollup {
-		a.linkProperty(c, cell, def, value, label)
 		return
 	}
 	th := a.th
@@ -302,6 +333,7 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 			v.Background(th.raised)
 		}
 	}
+	elsewhere := false // a click on the text of a value with links, off them
 	v.Children(func() {
 		kind, fit := a.displayField(def, value)
 		switch {
@@ -313,7 +345,7 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 			st := tsCaption
 			st.face = faceUI
 			a.statePill(c.Key("pill"), st, fit, def.OptionColor(fit)).Shrink(1).MinWidth(0)
-			if cell.table && a.textW(c, fit, st.w(500))+2*cardPillPad > v.Bounds().W-2*supertagCellPad {
+			if cell.table && a.textW(c, fit, st.w(500))+2*pillPad > v.Bounds().W-2*supertagCellPad {
 				a.tablePreview(c, v, value, def)
 			}
 		case value != "" && kind == core.TypeMulti:
@@ -326,10 +358,22 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 			}
 			cell.textStyle().on(ui.Text(c, "Empty")).SingleLine().Shrink(1).MinWidth(0).TextColor(th.text3)
 		default:
-			if cell.table && (kind == core.TypeURL || kind == core.TypeEmail || a.textW(c, value, cell.textStyle()) > v.Bounds().W-2*supertagCellPad) {
-				a.tablePreview(c, v, value, def)
+			said := value // a ((reference)) is read as its block's title
+			if kind == core.TypeRef {
+				said = a.refName(value)
 			}
-			cell.textStyle().on(a.mentionText(c.Key("shown"), a.displayRuns(def, value, kind, fit), cell.textStyle().size)).SingleLine().Shrink(1).MinWidth(0)
+			if cell.table && (kind == core.TypeURL || kind == core.TypeEmail || a.textW(c, said, cell.textStyle()) > v.Bounds().W-2*supertagCellPad) {
+				a.tablePreview(c, v, said, def)
+			}
+			runs, st := a.displayRuns(def, value, kind, fit), cell.textStyle()
+			if !slices.ContainsFunc(runs, func(r run) bool { return r.target != "" }) {
+				st.on(a.mentionText(c.Key("shown"), runs, st.size)).SingleLine().Shrink(1).MinWidth(0)
+				break
+			}
+			// Its links open; anywhere else edits.
+			t, _, onText := a.linkText(c, "shown", cell, runs, pick(st.face == faceText, textFace, uiFace), st.size, st.lh())
+			t.SingleLine().Shrink(1).MinWidth(0)
+			elsewhere = onText
 		}
 		a.unfitMark(c, def, value)
 		a.openValueButton(c, def, value)
@@ -338,7 +382,7 @@ func (a *app) propertyValue(c *ui.Context, cell supertagCell, def core.Field, va
 			iconEl(c, pick(date, "calendar", "chevron-down"), th.text2).Size(14, 14)
 		}
 	})
-	if v.Clicked() || v.Shortcut(0, ui.KeyEnter) {
+	if v.Clicked() || elsewhere || v.Shortcut(0, ui.KeyEnter) {
 		a.openCell(c, cell, def, value, v.Bounds())
 	}
 }
@@ -363,7 +407,7 @@ func (a *app) cellDefinition(cell supertagCell) (core.Field, string) {
 	}
 	if cell.b != nil {
 		for _, tag := range core.BlockTags(cell.b) {
-			for _, f := range a.viewFields(tag) {
+			for _, f := range a.tagDefs(tag) {
 				if strings.EqualFold(f.Name, cell.field) {
 					return f, tag
 				}
@@ -452,10 +496,6 @@ func (a *app) choiceList(c *ui.Context, edit *supertagEdit, input ui.Element) {
 	right, bottom = w-right-8, h-bottom-8
 	width := min(max(224, at.W), 320, right-left)
 	height := 10 + rowH*float32(max(1, min(8, len(shown))))
-	footer := edit.relation != nil && edit.multi
-	if footer {
-		height += rowH
-	}
 	y := at.Y + at.H + 4
 	if above, below := at.Y-4-top, bottom-y; below < height && above > below {
 		height = min(height, above)
@@ -472,36 +512,19 @@ func (a *app) choiceList(c *ui.Context, edit *supertagEdit, input ui.Element) {
 			Padding(5).Label("Options for " + edit.field).Role(ui.RoleListBox))
 		input.HasPopup(ui.PopupListBox).Expanded(true)
 		list.KeepFocus().Multiselectable(edit.multi).Children(func() {
-			if footer && height >= rowH*2 {
-				defer func() {
-					ui.Row(c.Key("relation footer")).Height(rowH).Shrink(0).AlignItems(ui.Center).PaddingX(9).Children(func() {
-						tsCaption.on(ui.Text(c, strconv.Itoa(len(edit.relation.links))+" linked")).TextColor(th.text2).Grow(1)
-						done := tsUI.w(500).on(ui.Text(c, "Done")).TextColor(th.accentText).Padding(5, 8).Radius(6).Role(ui.RoleButton).Label("Done linking").Cursor(ui.CursorPointer)
-						if done.Hovered() {
-							done.Background(th.hover)
-						}
-						if done.Clicked() {
-							edit.done = 1
-							c.Invalidate()
-						}
-					})
-				}()
-			}
 			if len(shown) == 0 {
-				tsCaption.on(ui.Text(c, pick(edit.relation != nil, "No matching notes", pick(len(edit.choices) == 0, "No options defined", "No matching options")))).TextColor(th.text2).Padding(6, 9)
+				tsCaption.on(ui.Text(c, pick(len(edit.choices) == 0, "No options defined", "No matching options"))).TextColor(th.text2).Padding(6, 9)
 				return
 			}
 			ui.Scroll(c.Key("options")).Grow(1).Shrink(1).MinHeight(0).Clip().Children(func() {
 				for i, o := range shown {
 					on := strings.EqualFold(o, strings.TrimSpace(edit.before))
-					if edit.relation != nil {
-						on = edit.relation.rows[o].link != ""
-					} else if edit.multi {
+					if edit.multi {
 						on = edit.multiChosen(o)
 					}
 					r := ui.Row(c.Key("option " + o)).Height(rowH).Shrink(0).PaddingX(9).Gap(8).AlignItems(ui.Center).Radius(6).
 						Cursor(ui.CursorPointer).Role(ui.RoleOption).Label(o).Checked(on).Tooltip(o)
-					if owner != nil && edit.relation == nil {
+					if owner != nil {
 						r.Tooltip(o + " · Right-click to change color")
 						a.contextMenu(c, r, func(m *ui.Menu) {
 							edit.colorMenu = true
@@ -518,20 +541,14 @@ func (a *app) choiceList(c *ui.Context, edit *supertagEdit, input ui.Element) {
 						r.Background(th.hover)
 					}
 					r.Children(func() {
-						if edit.relation != nil {
-							tsUI.on(ui.Text(c, o)).SingleLine().TextColor(th.text).Shrink(1).MinWidth(0)
-						} else {
-							a.statePill(c.Key("pill"), tsCaption, o, def.OptionColor(o)).Shrink(1).MinWidth(0)
-						}
+						a.statePill(c.Key("pill"), tsCaption, o, def.OptionColor(o)).Shrink(1).MinWidth(0)
 						ui.Box(c).Grow(1)
 						if on {
 							iconEl(c, "check", th.accentText)
 						}
 					})
 					if r.Clicked() {
-						if edit.relation != nil {
-							a.chooseRelation(edit, o)
-						} else if edit.multi {
+						if edit.multi {
 							edit.toggle(o)
 						} else {
 							edit.text, edit.done = o, 1
@@ -587,6 +604,9 @@ func (a *app) finishSupertagEdit(save bool) {
 		return
 	}
 	a.supertagEdit = nil
+	if a.editing == nil {
+		a.ac = nil
+	}
 	if edit.done != 0 {
 		save = edit.done > 0
 	}
@@ -601,15 +621,7 @@ func (a *app) finishSupertagEdit(save bool) {
 		return
 	}
 	text := edit.text
-	if r := edit.relation; r != nil {
-		if !r.changed {
-			return
-		}
-		if !a.prepareLinks(edit) {
-			return
-		}
-		text = strings.Join(r.links, ", ")
-	} else if edit.multi { // the separator left to type on after
+	if edit.multi { // the separator left to type on after
 		if text = strings.TrimRight(strings.TrimSpace(text), ", "); text == strings.TrimRight(strings.TrimSpace(edit.before), ", ") {
 			return // opened and closed: as written
 		}
@@ -639,19 +651,6 @@ func (a *app) writeCell(cell supertagCell, before, value string) {
 	}
 	if cell.field != "" && !cell.addTag {
 		def := a.cellDef(cell)
-		if def.Type == core.TypeRelation && def.Target != "" {
-			old, _ := core.RelationLinks(before)
-			links, _ := core.RelationLinks(value)
-			for _, link := range links {
-				if !slices.Contains(old, link) && !matchesTarget(a.linkedNode(link), def.Target) {
-					a.notice = "Choose a note or block tagged #" + def.Target + ". Nothing was changed."
-					return
-				}
-			}
-		}
-		if def.Inverse || def.Type == core.TypeRollup {
-			return
-		}
 		v, fits := def.Fit(value, a.g.dateFmt)
 		if !fits {
 			a.notice = def.Refusal(value, a.g.dateFmt).Error() + ". Nothing was changed."
@@ -666,6 +665,10 @@ func (a *app) writeCell(cell supertagCell, before, value string) {
 		return
 	}
 	defer a.use(&a.note)()
+	if cell.newType {
+		a.addNewType(cell.p, value)
+		return
+	}
 	if cell.addTag {
 		a.addPageTag(cell.p, value)
 		return
@@ -707,7 +710,7 @@ func (a *app) addSupertagField(p *pageState, name string) {
 		a.notice = "Could not add the field: " + err.Error() + ". Nothing was changed."
 		return
 	}
-	for _, f := range a.viewFields(p.name) {
+	for _, f := range a.tagDefs(p.name) {
 		if strings.EqualFold(f.Name, name) {
 			a.notice = "That field already exists."
 			return
@@ -770,7 +773,7 @@ func (a *app) supertagDefinition(c *ui.Context, e paneEntry) {
 		})
 		ui.Row(c.Key("name")).AlignItems(ui.Center).Gap(4).MinWidth(0).Children(func() {
 			a.tagIconButton(c, name, 24)
-			tsTitle.on(ui.Text(c, name)).Label("#" + name).TextColor(th.headingColor()).SingleLine().Shrink(1)
+			tsTitle.on(ui.Text(c, name)).Label("#" + name).TextColor(th.text).SingleLine().Shrink(1)
 		})
 		tsCaption.on(ui.Text(c, "Defaults apply when this tag is added to a page or block. Existing ones keep their values.")).TextColor(th.text2)
 		ui.Row(c.Key("definition headings")).Padding(6, 8).Background(th.hover).Radius(5).Gap(12).Children(func() {
@@ -796,9 +799,6 @@ func (a *app) supertagDefinition(c *ui.Context, e paneEntry) {
 					a.iconButton(c, "field menu", "ellipsis", "Field "+def.Name, true).Focusable().Tooltip("Move or delete " + def.Name).
 						Menu(func(m *ui.Menu) { a.fieldMenu(m, e.p, def.Name) })
 				})
-				if def.Type == core.TypeRelation || def.Type == core.TypeRollup {
-					a.linkConfigButton(c, e.p, def)
-				}
 				if core.HasOptions(def.TypeOf()) {
 					a.optionsEditor(c, e, def)
 				}
@@ -811,6 +811,16 @@ func (a *app) supertagDefinition(c *ui.Context, e paneEntry) {
 			a.fieldRenamePrompt(c, r)
 		}
 		a.supertagFieldAction(c, e.p, e.s)
+		if template != nil { // what else the definition holds is copied in with the tag
+			starter := tsCaption.on(ui.Text(c.Key("starter content"), "Edit starter content")).Padding(4, 8).Radius(6).
+				Role(ui.RoleButton).Focusable().Cursor(ui.CursorPointer).TextColor(th.text2).Transition(hoverMotion)
+			if starter.Hovered() || starter.Focused() {
+				starter.Background(th.hover).TextColor(th.text)
+			}
+			if starter.Clicked() || starter.Shortcut(0, ui.KeyEnter) {
+				a.openSource(c, e.p, template, false)
+			}
+		}
 	})
 }
 
@@ -831,13 +841,14 @@ func (a *app) createTaggedBlock(tag *pageState) {
 			return err
 		}
 		for _, field := range a.tagDefs(name) {
-			if field.Type == core.TypeRollup {
+			if field.Legacy {
 				continue
 			}
 			if err := core.AppendField(p.doc, b, field); err != nil {
 				return err
 			}
 		}
+		core.AddStarter(p.doc, b, core.Starter(tag.doc))
 		return nil
 	}) {
 		return
@@ -865,7 +876,7 @@ func (a *app) fieldTypeMenu(c *ui.Context, p *pageState, def core.Field) {
 		b.Background(th.hover)
 	}
 	b.Children(func() {
-		tsCaption.on(ui.Text(c, fieldTypeName(def.TypeOf()))).TextColor(th.text2).SingleLine().Shrink(1).MinWidth(0)
+		tsCaption.on(ui.Text(c, fieldLabel(def))).TextColor(th.text2).SingleLine().Shrink(1).MinWidth(0)
 		iconEl(c, "chevron-down", th.text3)
 	})
 	a.pickerMenu(c, b, func(m *ui.Menu) { a.fieldTypeItems(c, m, p, def, false) })

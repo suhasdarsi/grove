@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -45,7 +44,7 @@ type row struct {
 	unlinked    bool
 	ref         bool   // under the page's references: drawn small
 	title       bool   // the zoomed-in block, drawn as the title
-	noteLink    bool   // a structured note whose body opens on its own
+	virtualKids bool   // it has empty field rows under it (its types' fields with no line)
 	taggedTitle bool   // a zoomed supertag uses page title typography
 	zoomField   string // a simple field child shown as a header field when zoomed
 	afterFields bool   // the first note row following a run of zoom fields
@@ -117,6 +116,10 @@ type snapshot struct {
 	// a menu): undone, it puts the document back and moves nothing of
 	// the view: no navigation, zoom or editor change.
 	quiet bool
+	also  *snapshot // another page the step wrote (a field added to a type): put back with it
+	// removal: the step a page's file removed outside makes; undone, it
+	// writes the file again, with no redo.
+	removal bool
 }
 
 // Undo keeps a whole copy of the page per step. The oldest steps are let
@@ -183,12 +186,10 @@ func (a *app) use(s *sheet) func() {
 }
 
 type app struct {
-	knowledge organizer
-	chat      claudeChat
-	daily     *dailyState
-	dir       string
-	g         *graph
-	cur       *pageState // the page whose blocks are edited or chosen
+	daily *dailyState
+	dir   string
+	g     *graph
+	cur   *pageState // the page whose blocks are edited or chosen
 
 	// The note's sheet, and the one acted on now: the note's, but while a
 	// sidebar entry is drawn or its input takes a key, that entry's.
@@ -197,44 +198,31 @@ type app struct {
 	editIn, selIn, titleIn, propIn *sheet // where the edited block, the chosen ones, the title and the property being edited are
 
 	// Where Cmd+[ and Cmd+] go, and a page to open next frame.
-	back, fwd         []place
-	goTo              *place
-	zoomNext          func() // a bullet click changes the sheet before the next list build
-	supertagDirectory bool
-	pageList          uint8           // pagesAll, pagesUntagged or pagesTrash: a list in the note's place; 0 none
-	trash             []core.Recycled // grove/.recycle, newest first (loadTrash)
-	trashSel          int             // the Trash screen's chosen row
-	trashAsk          *trashAsk       // a question the Trash screen is asking
-	trashListState    ui.ListState
-	supertagDetail    bool
-	supertagQuery     string
-	supertagList      ui.ListState
-	pageListState     ui.ListState
-	cardList          ui.ListState
-	cardsW            float32      // the card grid's width, last frame
-	cardsOf           *arrangement // cardLines', kept for this arrangement and cardsCols
-	cardsCols         int
-	cardsView         tableView // the view the cards showed last frame
-	cardsLines        []cardLine
-	cardMemos         map[cardMemoKey]*cardMemo // cards' titles, previews and foot fields, kept until an edit
-	cardMemoAt        [2]int
-	tagFilter         string // the tag view's filter, for tagFilterFor
-	tagFilterFor      string
-	tagFilterOn       bool
-	tagFilterRef      ui.Ref
-	filtered          []taggedBlock
-	filteredAt        filterKey
-	pageRows          [3][]*pageState // pageListPages, by list, kept until pageRowsKey changes
-	pageRowsKey       [3][2]int
-	taggedOf          map[string][]taggedBlock // tagged, by lower name, kept until taggedAt changes
-	taggedAt          [2]int
-	captionWs         map[measureKey]float32  // textW's widths
-	lineNs            map[measureKey]int      // linesOf's counts
-	diagrams          map[mermaidKey]*diagram // successful and failed previews
-	supertagNodes     ui.ListState
-	supertagScroll    ui.ScrollState
-	relations         relationIndex
-	supertagEdit      *supertagEdit
+	back, fwd      []place
+	goTo           *place
+	zoomNext       func()          // a bullet click changes the sheet before the next list build
+	pageList       uint8           // pagesAll, pagesUntagged or pagesTrash: a list in the note's place; 0 none
+	trash          []core.Recycled // grove/.recycle, newest first (loadTrash)
+	trashSel       int             // the Trash screen's chosen row
+	trashAsk       *trashAsk       // a question the Trash screen is asking
+	trashListState ui.ListState
+	supertagDetail bool
+	pageListState  ui.ListState
+	tagFilter      string // the tag view's filter, for tagFilterFor
+	tagFilterFor   string
+	tagFilterOn    bool
+	tagFilterRef   ui.Ref
+	filtered       []taggedBlock
+	filteredAt     filterKey
+	pageRows       [3][]*pageState // pageListPages, by list, kept until pageRowsKey changes
+	pageRowsKey    [3][2]int
+	taggedOf       map[string][]taggedBlock // tagged, by lower name, kept until taggedAt changes
+	taggedAt       [2]int
+	captionWs      map[measureKey]float32  // textW's widths
+	diagrams       map[mermaidKey]*diagram // successful and failed previews
+	supertagNodes  ui.ListState
+	supertagScroll ui.ScrollState
+	supertagEdit   *supertagEdit
 
 	// Bumped when what the sheets show changes: each rebuilds its rows.
 	version int
@@ -253,6 +241,9 @@ type app struct {
 	blockFocused   bool            // editing's text field has the keyboard this frame (not the palette, Find, a title…)
 	outlineFocused bool            // the outline (which takes the keys for chosen blocks) has the keyboard this frame
 	editTags       map[string]bool // tags already present or applied during this editing session
+	editPage       *pageState      // the page the edited block is on (editHere)
+	grew           *core.Block     // a leaf given its fields while being edited: Enter still goes to a new next block
+	fieldAt        *core.Block     // an empty block > was typed in: it lists its parent's fields
 	selectPrefix   int
 	text           string // the input's bound value
 	lines          ui.TextLines
@@ -299,6 +290,11 @@ type app struct {
 	mentions    []*pageState
 	mentionsKey string
 	mentionOf   map[*pageState]mention // each page's answer for the name, as of its last reindex
+	// The same, for the ((id)) a zoomed block is referred to by.
+	refIDFor   string
+	refIDGen   int
+	refIDOf    map[*pageState]mention
+	refIDPages []*pageState
 
 	// The title as a name being edited: its text, whether it had the
 	// keyboard yet, and how it ended (1 rename, -1 keep, 0 not yet). A
@@ -339,6 +335,8 @@ type app struct {
 	propText  string
 	propRef   ui.Ref
 	propHad   bool
+	propWait  bool   // its row was keyed anew: the focus is on its way back
+	propSel   [2]int // what was selected in it last frame, anchor and caret
 	propDone  int
 
 	// The window: the sidebar's rows and list, whether it is hidden, the
@@ -363,15 +361,11 @@ type app struct {
 	chordT                   time.Time
 	chordG                   time.Time
 	pal                      *palette
-	viewAnchor               *core.Block // a tag view switching List and Cards: the result to keep in view
-	anchorTries              int         // frames spent reaching it in the cards
-	pageRowsOK               [3]bool     // pageRows[i] is for pageRowsKey[i] (an empty list too)
+	pageRowsOK               [3]bool // pageRows[i] is for pageRowsKey[i] (an empty list too)
 	markKey                  markKey
 	markOK                   bool
 	mark                     int
-	anchorCards              bool        // the anchor is for the cards (else the list)
-	renameBack               *place      // a tag's view a rename from its row returns to
-	picker                   *iconPicker // the tag icon picker, when open
+	renameBack               *place // a tag's view a rename from its row returns to
 
 	// The header's menu and the journal's calendar: whether open, where
 	// they hang from (their button's or the title's last bounds), and
@@ -429,7 +423,6 @@ type app struct {
 	settingsOpen     bool
 	settingsExpanded string
 	settingsTab      string
-	paletteDark      bool // appearance being configured in Themes
 	settingsTabRefs  []ui.Ref
 	recording        string // the command whose keys are being pressed anew
 	keyNote          string // what the last key pressed there did
@@ -442,7 +435,6 @@ type app struct {
 	picking          chan string
 	switchTo         string
 	drive            driveState
-	publish          publishState
 	phone            bool
 	settingsIndex    bool
 }
@@ -458,8 +450,6 @@ func newApp(dir string) (*app, error) {
 	// can't move stays where it was, and the notice says so once.
 	_, carryErr := core.CarryLogseq(dir)
 	a.g = loadGraph(dir)
-	a.loadOrganizer()
-	a.pruneSources()
 	a.forget()
 	a.loadFavorites()
 	a.loadTrash()
@@ -508,118 +498,36 @@ func (a *app) dayChanged() bool {
 	return len(a.days) > 0 && !strings.EqualFold(a.days[0].name, a.g.dayName(a.clock().Format("2006-01-02")))
 }
 
-// purgeIfPrivate drops what the organizer took from p once p is marked
-// private, however that happened (an edit, a reload).
-func (a *app) purgeIfPrivate(p *pageState) {
-	if p != nil && p.doc != nil && privateBlock(p.doc.Pre()) {
-		a.knowledge.moveSource(p.rel, "")
-		delete(a.knowledge.pending, p)
-	}
-}
-
-// pruneSources drops, at launch, what the organizer kept from files
-// marked private, or deleted, while Grove was closed: every path it
-// names, in its sources and in its undo history, read from disk (a day
-// whose title another file took is still read). A file counts as
-// deleted only when nothing is at its name (not even a link to a disk
-// away), its folder lists other notes (a folder Grove has just made,
-// holding at most its Getting started page, keeps everything) and no
-// iCloud placeholder stands for it.
-func (a *app) pruneSources() {
-	k := &a.knowledge
-	rels := map[string]bool{}
-	for rel := range k.Sources {
-		rels[rel] = true
-	}
-	for _, r := range k.History {
-		rels[r.Page] = true
-	}
-	var drop []string
-	for rel := range rels {
-		path := filepath.Join(a.dir, filepath.FromSlash(rel))
-		data, err := readHead(path, 64<<10) // a page's properties open it: its head is enough
-		if err == nil {
-			if privateBlock(core.ParseBytes(data).Pre()) {
-				drop = append(drop, rel)
-			}
-			continue
-		}
-		if !os.IsNotExist(err) {
-			continue
-		}
-		if _, err := os.Lstat(path); err == nil { // a link to somewhere away (an unplugged disk): not deleted
-			continue
-		}
-		dir := filepath.Dir(path)
-		entries, err := os.ReadDir(dir)
-		if err != nil || !slices.ContainsFunc(entries, func(e os.DirEntry) bool {
-			n := e.Name()
-			return !e.IsDir() && strings.HasSuffix(strings.ToLower(n), ".md") && n != gettingStartedName+".md" && !strings.HasPrefix(n, ".")
-		}) {
-			continue // empty, or only what Grove writes into a folder it has just made
-		}
-		if _, err := os.Lstat(filepath.Join(dir, "."+filepath.Base(path)+".icloud")); err == nil {
-			continue
-		}
-		drop = append(drop, rel)
-	}
-	k.moveSources(drop, "")
-}
-
-// readHead is at most n bytes from the start of the file at path, cut
-// at the last whole line.
-func readHead(path string, n int) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	buf := make([]byte, n)
-	m, err := io.ReadFull(f, buf)
-	if err == io.ErrUnexpectedEOF || err == io.EOF {
-		return buf[:m], nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if i := bytes.LastIndexByte(buf, '\n'); i >= 0 {
-		return buf[:i+1], nil
-	}
-	return buf, nil
-}
-
 // place is where the note is: a page, zoomed or not, the block being
 // edited and the caret, and the first row in view. Back and forward go
 // between places.
 type place struct {
-	section, object string
-	back            int // -1 or 1: not a place but a step back or forward (a.goTo)
-	journal         bool
-	supertags       bool
-	pages           uint8 // pagesAll, pagesUntagged: a list of pages
-	tagDetail       bool
-	p               *pageState
-	fp              *pageState // the page of focus: in the journal, any day
-	zoom            []int
-	focus           []int
-	caret           int
-	selectPrefix    int // select the starter title of a new tagged block
-	top             int
+	back         int // -1 or 1: not a place but a step back or forward (a.goTo)
+	journal      bool
+	pages        uint8 // pagesAll, pagesUntagged: a list of pages
+	tagDetail    bool
+	p            *pageState
+	fp           *pageState // the page of focus: in the journal, any day
+	zoom         []int
+	zoomed       *core.Block    // the block zoomed, to follow it while zoomedIn
+	zoomedIn     *core.Document // is still its page's document
+	focus        []int
+	caret        int
+	selectPrefix int // select the starter title of a new tagged block
+	top          int
 }
 
 func (a *app) here() place {
 	defer a.use(&a.note)()
-	if a.pageList == knowledgePage {
-		return place{pages: knowledgePage, section: a.knowledge.section, object: a.knowledge.object}
-	}
-	if a.supertagDirectory {
-		return place{supertags: true}
-	}
 	if a.pageList != 0 {
 		return place{pages: a.pageList}
 	}
 	first, _ := a.list.Visible()
-	return place{journal: a.journal, p: a.shown, tagDetail: a.supertagDetail, fp: a.cur, zoom: a.pathIn(a.shown, a.zoom), focus: a.pathIn(a.cur, a.editing), caret: a.caret, top: first}
+	h := place{journal: a.journal, p: a.shown, tagDetail: a.supertagDetail, fp: a.cur, zoom: a.pathIn(a.shown, a.zoom), focus: a.pathIn(a.cur, a.editing), caret: a.caret, top: first}
+	if a.zoom != nil {
+		h.zoomed, h.zoomedIn = a.zoom, a.shown.doc
+	}
+	return h
 }
 
 // openPage opens p as following a link does: back comes here.
@@ -631,9 +539,9 @@ func (a *app) openPage(p *pageState) error {
 // navigate shows to, remembering where the note was for back.
 func (a *app) navigate(to place) {
 	defer a.use(&a.note)()
-	if to.pages != knowledgePage && (to.supertags && a.supertagDirectory || to.pages != 0 && to.pages == a.pageList ||
-		!to.supertags && !a.supertagDirectory && to.pages == a.pageList && to.tagDetail == a.supertagDetail && to.journal == a.journal &&
-			(to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil) {
+	if to.pages != 0 && to.pages == a.pageList ||
+		to.pages == a.pageList && to.tagDetail == a.supertagDetail && to.journal == a.journal &&
+			(to.journal || to.p == a.shown) && to.zoom == nil && a.zoom == nil {
 		return
 	}
 	a.back = append(a.back, a.here())
@@ -663,16 +571,13 @@ func (a *app) show(to place) {
 	a.dismissNavigation()
 	defer a.use(&a.note)()
 	a.finishSupertagEdit(true)
-	a.supertagDirectory = to.supertags
 	a.pageList = to.pages
-	a.knowledge.section, a.knowledge.object = to.section, to.object
 	a.supertagDetail = to.tagDetail
 	if to.tagDetail {
 		a.supertagNodes.ScrollTo(0, ui.Start)
-		a.cardList.ScrollTo(0, ui.Start)
 		a.supertagScroll.X = 0
 	}
-	if to.supertags || to.pages != 0 {
+	if to.pages != 0 {
 		a.flushEditing()
 		a.stopEditing()
 		a.selAnchor, a.selHead = nil, nil
@@ -699,7 +604,7 @@ func (a *app) show(to place) {
 			a.notice = err.Error()
 		}
 	}
-	if a.shown != p || a.journal != to.journal {
+	if a.shown != p || a.journal != to.journal || a.zoom != p.doc.At(to.zoom) {
 		a.kept = map[*core.Block]keptReference{}
 		a.unlinkedOpen = false
 		a.linkedClosed = nil
@@ -717,13 +622,21 @@ func (a *app) show(to place) {
 		a.notice = fmt.Sprintf("%q was deleted. Writing here makes it again; Settings › Trash can restore it.", p.name)
 	}
 	a.zoom = p.doc.At(to.zoom)
+	if to.zoomed != nil && to.zoomedIn == p.doc { // that block, moved or gone, never its neighbour
+		a.zoom = nil
+		if p.doc.PathOf(to.zoomed) != nil {
+			a.zoom = to.zoomed
+		}
+	}
 	a.version++
 	a.list.ScrollTo(to.top, ui.Start)
 	fp := to.fp
 	if fp == nil {
 		fp = p
 	}
-	if b := fp.doc.At(to.focus); b != nil && to.focus != nil {
+	// A block of another page is edited again only while the note lists it:
+	// edited unseen, the keyboard would go nowhere.
+	if b := fp.doc.At(to.focus); b != nil && to.focus != nil && (fp == p || a.pageOf(b) != nil) {
 		a.edit(b, to.caret)
 		a.selectPrefix = to.selectPrefix
 	} else {
@@ -763,8 +676,10 @@ func (a *app) openStoreOf(p *pageState, forgetView bool) error {
 	// shows the file, never an empty outline that the first edit would
 	// save over it.
 	if (p.exists && data != nil && st.stamp != p.stamp || !p.exists && len(data) > 0) && !p.dirty { // a file gone since is no empty page
+		if !p.exists || !bytes.Equal(data, core.Serialize(p.doc)) {
+			a.dropUndo(p) // steps made before this was read would write over it
+		}
 		p.doc = core.ParseBytes(data)
-		a.purgeIfPrivate(p)
 		if forgetView {
 			a.forget()
 		}
@@ -794,6 +709,9 @@ func (a *app) openStoreOf(p *pageState, forgetView bool) error {
 // pointer, so the per-block maps start over.
 func (a *app) setDoc(p *pageState, doc *core.Document) {
 	a.forgetDefs()
+	if a.ac != nil { // its blocks may be of the document replaced
+		a.ac.stale = true
+	}
 	p.doc = doc
 	a.forget()
 	a.g.reindex(p)
@@ -812,8 +730,6 @@ func (a *app) forget() {
 
 // shutdown writes what is not saved yet and waits for it.
 func (a *app) shutdown() error {
-	a.knowledge.stop()
-	a.chat.stop()
 	a.finishSupertagEdit(true)
 	if a.editing != nil {
 		a.syncText(a.text)
@@ -870,7 +786,6 @@ func (a *app) pruneBlockMaps() {
 	}
 	gone := func(b *core.Block) bool { return !live[b] }
 	maps.DeleteFunc(a.ids, func(b *core.Block, _ int) bool { return gone(b) })
-	maps.DeleteFunc(a.knowledge.stamps, func(b *core.Block, _ string) bool { return gone(b) })
 	maps.DeleteFunc(a.refs, func(b *core.Block, _ *ui.Ref) bool { return gone(b) })
 	for _, s := range a.sheets() {
 		maps.DeleteFunc(s.boxes, func(b *core.Block, _ ui.Rect) bool { return gone(b) })
@@ -945,8 +860,7 @@ func (a *app) flatten() {
 		}
 		own, desc := guides(prefix, depth, last)
 		r.depth, r.guides = depth, own
-		r.noteLink = a.isSupertagNote(r.b)
-		r.open = len(children) != 0 && !r.b.Collapsed && !r.noteLink
+		r.open = len(children) != 0 && !r.b.Collapsed
 		a.items = append(a.items, item{kind: itemProjection, projection: r})
 		if r.open {
 			for i, b := range children {
@@ -977,7 +891,7 @@ func (a *app) flatten() {
 			add = func(bs []*core.Block) {
 				for _, b := range bs {
 					under = append(under, b)
-					if !b.Collapsed && !a.isSupertagNote(b) {
+					if !b.Collapsed {
 						add(b.Children)
 					}
 				}
@@ -1004,28 +918,56 @@ func (a *app) flatten() {
 			a.items = append(a.items, a.queryResultItem(block, entry, depth))
 		}
 	}
+	defining := 0 // inside a tag's definition: nothing there is a use of a tag
 	walk = func(bs []*core.Block, parent *core.Block, depth int, prefix []uint8) {
 		hasCarry := parent != nil && parent == parentBlock
+		var empty []core.Field // the parent's fields with no line: rows that write nothing until filled
+		slot := -1
+		if parent != nil && defining == 0 {
+			if empty = a.emptyFields(parent); empty != nil {
+				slot = min(core.FieldSlot(parent, a.tagDefs), len(bs))
+			}
+		}
+		virtual := func(last bool) {
+			for k, f := range empty {
+				own, _ := guides(prefix, depth, last && k == len(empty)-1)
+				a.items = append(a.items, item{kind: itemEmptyField, p: pg, label: f.Name,
+					projection: row{b: parent, p: pg, depth: depth, guides: own, ref: inRefs}})
+			}
+		}
 		for i, b := range bs {
+			if i == slot {
+				virtual(false)
+			}
 			if _, dup := a.rowOf[b]; b.Pre || dup {
 				continue
 			}
-			own, desc := guides(prefix, depth, i == len(bs)-1 && !hasCarry)
+			own, desc := guides(prefix, depth, i == len(bs)-1 && !hasCarry && slot != len(bs))
 			carryParent := b == parentBlock
 			query, branch := parseSupertagQuery(b.Content)
-			noteLink := !carryParent && a.isSupertagNote(b)
-			open := (len(b.Children) > 0 || carryParent || branch) && !b.Collapsed && !noteLink
+			virtualKids := defining == 0 && a.emptyFields(b) != nil
+			open := (len(b.Children) > 0 || carryParent || branch || virtualKids) && !b.Collapsed
 			a.rowOf[b] = len(a.rows)
 			a.items = append(a.items, item{kind: itemRow, p: pg, row: len(a.rows)})
-			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs, unlinked: unlinked, zoomField: zoomFields[b], noteLink: noteLink,
+			a.rows = append(a.rows, row{b: b, depth: depth, parent: parent, guides: own, open: open, p: pg, ref: inRefs, unlinked: unlinked, zoomField: zoomFields[b], virtualKids: virtualKids,
 				afterFields: i > 0 && zoomFields[bs[i-1]] != "" && zoomFields[b] == "",
 				carryParent: carryParent, queryBranch: branch})
 			if open {
+				template := core.IsTemplate(b)
+				if template {
+					defining++
+				}
 				walk(b.Children, b, depth+1, desc)
+				if template {
+					defining--
+				}
 				if branch {
 					appendQuery(b, query, a.querySupertags(query), depth+1)
 				}
 			}
+		}
+		if slot == len(bs) {
+			virtual(true)
 		}
 		if hasCarry {
 			for i, r := range carried {
@@ -1040,6 +982,28 @@ func (a *app) flatten() {
 		if len(a.rows) == n {
 			a.items = append(a.items, item{kind: itemEmpty, p: p})
 		}
+	}
+	// A day with no [[Action Item]] block lists the carried tasks after its
+	// own rows, under a heading that is not written.
+	carriedAfter := func(p *pageState) {
+		if len(carried) == 0 || parentBlock != nil || p.date() != a.daily.today {
+			return
+		}
+		a.items = append(a.items, item{kind: itemCarryHead, p: p})
+		if a.prefs.CarryFolded {
+			return
+		}
+		for i, r := range carried {
+			project(r, 1, nil, i == len(carried)-1)
+		}
+	}
+	group := func(section int, g refGroup) { // one referring page's lines
+		a.items = append(a.items, item{kind: itemRefPage, p: g.p, row: section})
+		for _, f := range g.fields {
+			a.items = append(a.items, item{kind: itemRefField, p: g.p, label: f.name, group: f.value})
+		}
+		pg = g.p
+		walk(g.blocks, nil, 0, nil)
 	}
 	switch {
 	case a.zoom != nil: // the block as a title, its children as the outline
@@ -1057,20 +1021,22 @@ func (a *app) flatten() {
 		if query, branch := parseSupertagQuery(a.zoom.Content); branch {
 			appendQuery(a.zoom, query, a.querySupertags(query), 0)
 		}
+		inRefs = true
+		a.blockReferences(a.zoom, func(g refGroup) { group(0, g) })
 	case a.journal:
 		for _, d := range a.days {
 			a.items = append(a.items, item{kind: itemDay, p: d})
 			page(d, d.doc.Blocks)
+			carriedAfter(d)
 		}
 	default:
 		a.items = append(a.items, item{kind: itemHeader, p: a.shown})
 		page(a.shown, a.shown.doc.Blocks)
+		carriedAfter(a.shown)
 		inRefs = true
 		a.references(a.shown, func(section int, g refGroup) {
 			unlinked = section == 1
-			a.items = append(a.items, item{kind: itemRefPage, p: g.p, row: section})
-			pg = g.p
-			walk(g.blocks, nil, 0, nil)
+			group(section, g)
 		})
 	}
 	a.rowsGraph = a.g.gen
@@ -1104,6 +1070,9 @@ const (
 	itemRefs     // "3 linked references"; row is the count
 	itemRefPage  // a page in the references; row is 0 linked, 1 unlinked
 	itemUnlinked // "Unlinked references", opening them; row is the count
+	itemCarryHead
+	itemEmptyField // a field of projection.b's type with no line: label is its name
+	itemRefField   // a referring page's header line: label the field's name, "" for text; group its value
 )
 
 func pick[T any](c bool, a, b T) T {
@@ -1201,7 +1170,6 @@ func (a *app) touch() {
 func (a *app) markDirty(p *pageState) {
 	a.forgetDefs()
 	p.dirty, p.changed = true, true
-	p.editedAt = a.now
 	a.unsaved[p] = true
 	if a.post != nil {
 		p.saveBy = time.Now().Add(saveDelay)
@@ -1216,6 +1184,10 @@ func (a *app) restore(s snapshot) {
 	if s.quiet {
 		a.restoreQuiet(s)
 		return
+	}
+	if s.also != nil {
+		a.restoreQuiet(*s.also)
+		a.markDirty(s.also.p)
 	}
 	if !a.live(s.s) {
 		s.s, s.zoom = &a.note, nil
@@ -1236,6 +1208,8 @@ func (a *app) restore(s snapshot) {
 	a.editing = nil
 	if b := a.cur.doc.At(s.focus); b != nil {
 		a.edit(b, s.caret)
+	} else {
+		a.outline.Focus() // the editor that had the keys may be gone
 	}
 	a.typing = false
 	a.markDirty(s.p)
@@ -1256,7 +1230,7 @@ func (a *app) restoreQuiet(s snapshot) {
 		}
 	}
 	var focus []int
-	editing := a.editing != nil && a.cur == s.p
+	editing := a.editing != nil && s.p.doc.PathOf(a.editing) != nil
 	if editing {
 		focus = s.p.doc.PathOf(a.editing)
 	}
@@ -1281,7 +1255,7 @@ func (a *app) restoreQuiet(s snapshot) {
 // visible reports whether p's blocks are in the note: the page shown or,
 // in the journal, one of its days.
 func (a *app) visible(p *pageState) bool {
-	if a.sheet == &a.note && (a.pageList != 0 || a.supertagDirectory) {
+	if a.sheet == &a.note && a.pageList != 0 {
 		return false // a list of pages or tags: no outline shown
 	}
 	if p == a.shown {
@@ -1317,10 +1291,14 @@ func (a *app) oppositeSnapshot(target snapshot) snapshot {
 	if target.quiet {
 		return snapshot{s: target.s, p: target.p, doc: target.p.doc, quiet: true}
 	}
+	s := snapshot{s: target.s, p: target.p, doc: target.p.doc, zoom: target.zoom}
 	if a.cur == target.p {
-		return a.current()
+		s = a.current()
 	}
-	return snapshot{s: target.s, p: target.p, doc: target.p.doc, zoom: target.zoom}
+	if w := target.also; w != nil {
+		s.also = &snapshot{s: w.s, p: w.p, doc: w.p.doc, quiet: true}
+	}
+	return s
 }
 
 func (a *app) undoStep() {
@@ -1330,7 +1308,13 @@ func (a *app) undoStep() {
 	}
 	s := a.undo[len(a.undo)-1]
 	a.undo = a.undo[:len(a.undo)-1]
-	a.redo = append(a.redo, a.oppositeSnapshot(s))
+	if s.removal {
+		// Done again it would write an empty file, not remove one; nor may a
+		// later step of this page be done over what comes back.
+		a.redo = dropSteps(a.redo, s.p)
+	} else {
+		a.redo = append(a.redo, a.oppositeSnapshot(s))
+	}
 	a.restore(s)
 }
 
@@ -1351,6 +1335,7 @@ func (a *app) edit(b *core.Block, caret int) {
 	}
 	if a.editing != b {
 		a.finishOutlineSupertags()
+		a.grew, a.fieldAt = nil, nil
 		a.editTags = make(map[string]bool)
 		supertagNames(b.Content, func(name string) { a.editTags[strings.ToLower(name)] = true })
 		a.typing = false
@@ -1359,13 +1344,16 @@ func (a *app) edit(b *core.Block, caret int) {
 	if p := a.pageOf(b); p != nil {
 		a.cur = p
 	}
-	if a.cur != a.shown && !a.journal && a.kept[b].p == nil { // stays in the references while edited
+	a.editPage = a.cur
+	if a.kept[b].p == nil { // stays in the references while edited
 		i, ok := a.rowOf[b]
 		if !ok {
 			i, ok = a.rowOf[a.editing]
 		}
-		a.kept[b] = keptReference{p: a.cur, unlinked: ok && a.rows[i].unlinked}
-		a.version++
+		if a.cur != a.shown && !a.journal || a.zoom != nil && ok && a.rows[i].ref {
+			a.kept[b] = keptReference{p: a.cur, unlinked: ok && a.rows[i].unlinked}
+			a.version++
+		}
 	}
 	if a.editing != b { // a caret put inside a link opens no list: typing does
 		a.ac, a.acShut = nil, b.Content
@@ -1389,9 +1377,19 @@ func (a *app) stopEditing() {
 	a.outline.Focus()
 }
 
+// editHere makes the edited block's page the one edits go to: what was
+// done on another page (a task box ticked, a property set, a reload) may
+// have moved a.cur while the block stayed open.
+func (a *app) editHere() {
+	if b, p := a.editing, a.editPage; b != nil && p != nil && a.cur != p && p.doc.PathOf(b) != nil {
+		a.cur, a.typing = p, false
+	}
+}
+
 // syncText makes the edited block's content the input's text: typing is a
 // set_content op, one step of undo per run of typing in one block.
 func (a *app) syncText(text string) {
+	a.editHere()
 	b := a.editing
 	if b == nil || text == b.Content {
 		return
@@ -1400,15 +1398,21 @@ func (a *app) syncText(text string) {
 		a.pushUndo()
 		a.typing = true
 	}
-	wasNote := a.isSupertagNote(b)
+	if b.Content == "" && text == ">" {
+		a.fieldAt = b
+	}
+	parent := a.parentOf(b)
+	was := a.emptyNames(b) + "/" + a.emptyNames(parent)
 	if err := core.ApplyOps(a.cur.doc, []core.Op{{Op: "set_content", At: a.path(b), Content: text}}); err != nil {
 		a.notice = "That edit failed: " + err.Error()
 		return
 	}
-	if wasNote != a.isSupertagNote(b) {
+	a.markDirty(a.cur)
+	// The empty field rows follow the text typed: a tag typed or taken
+	// out, a field line renamed, a type's definition edited.
+	if a.cur.template || was != a.emptyNames(b)+"/"+a.emptyNames(parent) {
 		a.version++
 	}
-	a.markDirty(a.cur)
 }
 
 // selection returns the chosen rows, lo to hi, when blocks are chosen.
@@ -1439,11 +1443,14 @@ func (a *app) selected(i int) bool {
 
 // tops are the chosen blocks whose parent is not chosen too, in order:
 // what a structural op on the selection moves (their children go along).
+// Their page is made the current one, which a task box ticked or a block
+// folded elsewhere may have moved.
 func (a *app) tops() []*core.Block {
 	lo, hi, ok := a.selection()
 	if !ok {
 		return nil
 	}
+	a.cur = a.rows[lo].p
 	var out []*core.Block
 	for i := lo; i <= hi; i++ {
 		r := a.rows[i]
@@ -1490,6 +1497,7 @@ func (a *app) caretFor(text string) (anchor, caret int) {
 }
 
 func (a *app) onKey(k ui.TextKey) bool {
+	a.editHere()
 	b := a.editing
 	if b == nil {
 		return false
@@ -1623,9 +1631,7 @@ func (a *app) onKey(k ui.TextKey) bool {
 
 func (a *app) mergePrevious(b, target *core.Block) bool {
 	return a.change(func() error {
-		return a.withNoteFolded(target, func() error {
-			return core.ApplyOps(a.cur.doc, []core.Op{{Op: "merge_prev", At: a.path(b)}})
-		})
+		return core.ApplyOps(a.cur.doc, []core.Op{{Op: "merge_prev", At: a.path(b)}})
 	})
 }
 
@@ -1652,19 +1658,25 @@ func (a *app) enter(r row, caret int) bool {
 	default:
 		p := a.path(b)
 		zoomed := b == a.zoom && len(b.Children) == 0
-		inlineNote := b != a.zoom && a.isSupertagNote(b)
+		// Fields that tagging this block just gave it: Enter goes on to the
+		// next block, not in among them.
+		grown := b != a.zoom && a.grew == b && caret == runeLen(b.Content)
 		if !a.change(func() error {
 			ops := []core.Op{{Op: "split", At: p, Offset: caret}}
 			if zoomed { // the zoomed block's new block is its child
 				q := append(append([]int(nil), p[:len(p)-1]...), p[len(p)-1]+1)
 				ops = append(ops, core.Op{Op: "indent", At: q})
 			}
-			return a.withNoteFolded(b, func() error { return core.ApplyOps(a.cur.doc, ops) })
+			if grown && !b.Collapsed {
+				b.Collapsed = true // for the split alone: nothing is written folded
+				defer func() { b.Collapsed = false }()
+			}
+			return core.ApplyOps(a.cur.doc, ops)
 		}) {
 			return true
 		}
 		var next *core.Block
-		if len(b.Children) > 0 && (b == a.zoom || !b.Collapsed && !inlineNote) {
+		if len(b.Children) > 0 && (b == a.zoom || !b.Collapsed && !grown) {
 			next = b.Children[0]
 		} else {
 			next = a.cur.doc.At(append(append([]int(nil), p[:len(p)-1]...), p[len(p)-1]+1))
@@ -1728,10 +1740,7 @@ func (a *app) move(b *core.Block, up bool) {
 			}
 		}
 	}
-	p := a.path(b)
-	if a.canMoveAcrossParent(p, up) {
-		a.do(core.Op{Op: pick(up, "move_up", "move_down"), At: p})
-	}
+	a.do(core.Op{Op: pick(up, "move_up", "move_down"), At: a.path(b)})
 }
 
 func (a *app) parentOf(b *core.Block) *core.Block {
@@ -1744,6 +1753,7 @@ func (a *app) parentOf(b *core.Block) *core.Block {
 
 func (a *app) zoomTo(b *core.Block) {
 	a.zoom = b
+	a.kept = map[*core.Block]keptReference{}
 	a.version++
 	a.list.ScrollTo(0, ui.Start)
 }
@@ -1757,6 +1767,7 @@ func (a *app) zoomOut() {
 
 func (a *app) zoomBack(to *core.Block) {
 	a.zoom = to
+	a.kept = map[*core.Block]keptReference{}
 	a.version++
 	if a.editing != nil && a.editIn == a.sheet {
 		a.flatten()
@@ -1881,28 +1892,7 @@ func (a *app) rowText(r row) (width, left float32) {
 		width += bulletW + bulletGap + float32(24*r.depth)
 		left = -(bulletW + bulletGap)
 	}
-	return max(1, width-a.stampW(r)), left
-}
-
-// stampW is the room a wide journal's time stamp takes right of a
-// top-level block (outlineRowView): its text wraps that much sooner.
-func (a *app) stampW(r row) float32 {
-	if !a.journal || r.depth != 0 || !a.knowledge.wide || r.ref || r.projected || r.title {
-		return 0
-	}
-	stamp := a.knowledge.stamps[r.b]
-	if stamp == "" && r.b.Content != "" && a.sheet == &a.note {
-		stamp = a.clock().Format("3:04 PM") // the one input gives it once edited
-	}
-	if stamp == "" {
-		return 0
-	}
-	st := tsCaption.w(400)
-	var w float32
-	for _, g := range ui.Shape(stamp, fontIn(uiFace, st.size, wt(st.weight))) {
-		w = max(w, g.X+g.Advance)
-	}
-	return 8 + w + st.track*st.size*float32(runeLen(stamp)) // its left padding
+	return max(1, width), left
 }
 
 // shapeBlock lays a block's Markdown out as the input draws it: at its
@@ -1921,7 +1911,7 @@ func shapeBlock(text string, size float32, base int, width float32) *ui.TextLayo
 	if len(spans) == 0 {
 		spans = []ui.Span{{Size: size, Font: textFace}}
 	}
-	return ui.ShapeRichText(spans, textFont(size, wt(base)), width)
+	return ui.ShapeRichText(spans, textFont(size, base), width)
 }
 
 // weightsAt is the weight (moved by wt) each rune of s is edited at, its
@@ -1945,9 +1935,6 @@ func weightsAt(s string, base int) []int {
 		for i := t.start; i < t.end && i < len(w); i++ {
 			w[i] = weight
 		}
-	}
-	for i := range w {
-		w[i] = wt(w[i])
 	}
 	return w
 }
@@ -2022,15 +2009,11 @@ func weightsOf(s string) []int {
 			w[i] = weight
 		}
 	}
-	for i := range w {
-		w[i] = wt(w[i])
-	}
 	return w
 }
 
 // advances returns the x of every caret position in rs (len(rs)+1 of
-// them), shaping each run of one weight in Paper Mono at size, with the
-// chosen options.
+// them), shaping each run of one weight in Paper Mono at size.
 func advances(rs []rune, weights []int, size float32) []float32 {
 	xs := make([]float32, len(rs)+1)
 	var base float32
@@ -2102,6 +2085,7 @@ func isOutline(s string) bool {
 // place of it when it is empty), and edits the end of the last block
 // pasted.
 func (a *app) onPaste(text string) bool {
+	a.editHere()
 	b := a.editing
 	if b == nil || !isOutline(text) {
 		return false
@@ -2110,6 +2094,9 @@ func (a *app) onPaste(text string) bool {
 }
 
 func (a *app) pasteAfter(b *core.Block, text string, replace bool) bool {
+	if a.path(b) == nil { // not on the current page: nowhere to paste
+		return false
+	}
 	if b == a.zoom {
 		return a.pasteUnder(b, text)
 	}
@@ -2135,7 +2122,7 @@ func (a *app) pasteAfter(b *core.Block, text string, replace bool) bool {
 	}
 	q := append(append([]int(nil), p[:len(p)-1]...), last)
 	if lb := a.cur.doc.At(q); lb != nil {
-		for len(lb.Children) > 0 && !lb.Collapsed && !a.isSupertagNote(lb) {
+		for len(lb.Children) > 0 && !lb.Collapsed {
 			lb = lb.Children[len(lb.Children)-1]
 		}
 		a.edit(lb, runeLen(lb.Content))
@@ -2167,7 +2154,7 @@ func (a *app) pasteUnder(b *core.Block, text string) bool {
 	}
 	if n := len(b.Children); n > 0 {
 		lb := b.Children[n-1]
-		for len(lb.Children) > 0 && !lb.Collapsed && !a.isSupertagNote(lb) {
+		for len(lb.Children) > 0 && !lb.Collapsed {
 			lb = lb.Children[len(lb.Children)-1]
 		}
 		a.edit(lb, runeLen(lb.Content))
@@ -2234,29 +2221,7 @@ func (a *app) canIndent(p []int) bool {
 		return false
 	}
 	prev := a.siblings(p)[p[len(p)-1]-1]
-	return !prev.Pre && a.canMoveInto(prev)
-}
-
-func (a *app) canMoveAcrossParent(p []int, up bool) bool {
-	if len(p) < 2 {
-		return true
-	}
-	at := p[len(p)-1]
-	if at != pick(up, 0, len(a.siblings(p))-1) {
-		return true
-	}
-	parent := p[:len(p)-1]
-	neighbors := a.siblings(parent)
-	next := parent[len(parent)-1] + pick(up, -1, 1)
-	return next < 0 || next >= len(neighbors) || a.canMoveInto(neighbors[next])
-}
-
-func (a *app) canMoveInto(parent *core.Block) bool {
-	if parent != a.zoom && a.isSupertagNote(parent) {
-		a.notice = "Open the note to move blocks inside it."
-		return false
-	}
-	return true
+	return !prev.Pre
 }
 
 // outdentChosen outdents them, last first, so they land after their old
@@ -2293,9 +2258,6 @@ func (a *app) moveChosen(up bool) {
 	}
 	sib := a.siblings(a.path(tops[0]))
 	if parent == a.zoom && a.zoom != nil && (up && sib[0] == tops[0] || !up && sib[len(sib)-1] == tops[len(tops)-1]) {
-		return
-	}
-	if !a.canMoveAcrossParent(a.path(pick(up, tops[0], tops[len(tops)-1])), up) {
 		return
 	}
 	a.change(func() error {
@@ -2387,9 +2349,6 @@ func (a *app) selectionKeys(c *ui.Context, el ui.Element) {
 // save serializes p and queues it to be written, if it changed, and
 // brings the index up to date with it. A page with no file gets one.
 func (a *app) save(p *pageState) {
-	if a.cur == p && a.editing != nil {
-		a.finishTypeHashtags()
-	}
 	delete(a.unsaved, p)
 	if !p.dirty {
 		return
@@ -2400,17 +2359,6 @@ func (a *app) save(p *pageState) {
 		return
 	}
 	p.st.save(core.Serialize(p.doc))
-	a.purgeIfPrivate(p)
-	if k := &a.knowledge; k.running == p && sourceHash(withoutPrivate(p.doc)) != k.runHash { // what it reads changed: that run would be thrown away, so it stops now
-		manual := k.runManual
-		k.stop()
-		if manual { // an automatic run tries again after a pause
-			k.problem = "This page changed during organization. Try again."
-		}
-	}
-	if a.knowledge.Automatic && !onIOS && !privateBlock(p.doc.Pre()) {
-		a.knowledge.pending[p] = a.now.Add(organizePause)
-	}
 	p.dirty, p.changed = false, false
 	if !p.exists {
 		p.exists, p.gone = true, false
