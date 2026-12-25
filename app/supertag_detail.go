@@ -114,14 +114,16 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	}
 	th := a.th
 	const (
-		blockWidth, fieldWidth, pageWidth = 220, 110, 148
-		blockGrow, fieldGrow, pageGrow    = 2.5, 1.3, 1.4
+		titleLeast, titleWidth         = 220, 360
+		fieldWidth, pageWidth          = 110, 148
+		blockGrow, fieldGrow, pageGrow = 2.5, 1.3, 1.4
 	)
 	rule := th.divider.Alpha(0.62)
 	rowHeight := a.controlHeight(37)
-	widths := make([]float32, len(fields)) // a date's column fits its longest day
+	cols, hidden := a.tableColumns(name, all, fields, view)
+	widths := make([]float32, len(cols)) // a date's column fits its longest day
 	fieldsW := float32(0)
-	for i, f := range fields {
+	for i, f := range cols {
 		widths[i] = fieldWidth
 		if f.TypeOf() == core.TypeDate {
 			widths[i] = max(fieldWidth, a.dateColumnW(listText()))
@@ -134,16 +136,13 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	if edit := a.supertagEdit; edit != nil && edit.supertagCell == (supertagCell{p: tag}) {
 		addWidth = 118
 	}
-	minWidth := blockWidth + addWidth + fieldsW
+	others := addWidth + fieldsW
 	if showPage {
-		minWidth += pageWidth
+		others += pageWidth
 	}
+	var blockWidth, blockWeight, minWidth float32 // known with the view's width, below
 	heading := func(col, label string, width, weight, pad float32) {
-		h := ui.Column(c.Key("heading " + col)).Width(width).Grow(weight).Shrink(0).PaddingX(5)
-		if col != columnTitle {
-			h.BorderWidth(0, 0, 0, 1).BorderColor(rule)
-		}
-		h.Children(func() {
+		ui.Column(c.Key("heading " + col)).Width(width).Grow(weight).Shrink(0).PaddingX(5).Children(func() {
 			ui.Row(c).Height(a.controlHeight(32)).Gap(6).AlignItems(ui.Center).Children(func() {
 				if col == columnTitle || col == columnPage {
 					propertyIcon(c, pick(col == columnTitle, core.TypeText, core.TypeURL), th.text3)
@@ -156,6 +155,18 @@ func (a *app) supertagDetailView(c *ui.Context) {
 	}
 	results := ui.Column(c.Key("supertag results " + name)).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1)
 	inset := pick[float32](a.phone || results.Bounds().W < 600, 12, 26)
+	// The title has titleWidth where the columns leave it that much, and
+	// gives way down to titleLeast rather than scroll them out of sight.
+	room := results.Bounds().W - 2*inset - others
+	grows := float32(blockGrow + fieldGrow*float32(len(cols)))
+	if showPage {
+		grows += pageGrow
+	}
+	blockWidth, blockWeight = titleLeast, blockGrow
+	if least := min(titleWidth, room); titleLeast+(room-titleLeast)*blockGrow/grows < least {
+		blockWidth, blockWeight = least, 0 // the columns share what is left
+	}
+	minWidth = blockWidth + others
 	results.WidthPercent(100).MaxWidth(max(1720, minWidth+2*inset)).Padding(20, inset, 0, inset).Children(func() {
 		a.tagPageTitle(c, name, len(arr.out), len(all))
 		toolbar := ui.Row(c.Key("tag toolbar")).Transition(surfaceMotion).Wrap().AlignItems(ui.Center).Gap(6).Role(ui.RoleToolbar).Label("#"+name).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(rule)
@@ -164,6 +175,9 @@ func (a *app) supertagDetailView(c *ui.Context) {
 			var names []string
 			for _, f := range fields {
 				names = append(names, f.Name)
+			}
+			if hidden > 0 {
+				a.emptyColumnsButton(c, name, hidden)
 			}
 			a.sortControl(c, names, view, setView)
 			if len(fields) > 0 {
@@ -226,8 +240,8 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				head = ui.Row(c.Key("tagged block headings")).Clip().Grow(1).MinWidth(0)
 				head.Children(func() {
 					ui.Row(c).MinWidth(minWidth - addWidth).Grow(1).Children(func() {
-						heading(columnTitle, "Title", blockWidth, blockGrow, 0)
-						for i, field := range fields {
+						heading(columnTitle, "Title", blockWidth, blockWeight, 0)
+						for i, field := range cols {
 							heading(field.Name, field.Name, widths[i], fieldGrow, supertagCellPad)
 						}
 						if showPage {
@@ -273,7 +287,7 @@ func (a *app) supertagDetailView(c *ui.Context) {
 				r.Background(th.hover)
 			}
 			r.Children(func() {
-				ui.Row(c).Width(blockWidth).Grow(blockGrow).Shrink(0).AlignItems(ui.Center).PaddingX(6).Gap(7).Children(func() {
+				ui.Row(c).Width(blockWidth).Grow(blockWeight).Shrink(0).AlignItems(ui.Center).PaddingX(6).Gap(7).Children(func() {
 					if entry.b.Pre { // a tagged page: its title, a link to it
 						a.pageIcon(c, entry.p, th.text3)
 						t := listText().w(500).on(ui.Text(c.Key("source"), entry.p.name)).SingleLine().Grow(1).Shrink(1).MinWidth(0).
@@ -299,9 +313,9 @@ func (a *app) supertagDetailView(c *ui.Context) {
 						a.openSource(c, entry.p, entry.b, title.Shortcut(ui.Shift, ui.KeyEnter))
 					}
 				})
-				for i, field := range fields {
+				for i, field := range cols {
 					value := a.fieldValue(entry.b, field.Name)
-					ui.Row(c.Key(field.Name)).Width(widths[i]).Grow(fieldGrow).Shrink(0).HeightPercent(100).BorderWidth(0, 0, 0, 1).BorderColor(rule).PaddingX(5).AlignItems(ui.Center).Children(func() {
+					ui.Row(c.Key(field.Name)).Width(widths[i]).Grow(fieldGrow).Shrink(0).HeightPercent(100).PaddingX(5).AlignItems(ui.Center).Children(func() {
 						a.propertyValue(c, supertagCell{table: true, p: entry.p, b: entry.b, tag: name, field: field.Name, in: a.sheet}, field, value, "Edit "+field.Name)
 					})
 				}

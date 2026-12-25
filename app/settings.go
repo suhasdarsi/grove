@@ -32,7 +32,7 @@ type settings struct {
 	UpdateChecked time.Time `json:"updateChecked,omitzero"` // the last check that reached GitHub
 
 	TextSize     int               `json:"textSize,omitempty"`         // the notes' body size in points; 0 is 15
-	TextFont     string            `json:"textFont,omitempty"`         // the notes' family; "" Paper Mono
+	TextFont     string            `json:"textFont,omitempty"`         // the notes' family; "" the system sans
 	NoMotion     bool              `json:"noMotion,omitempty"`         // "Animate" off
 	Start        string            `json:"start,omitempty"`            // "" today's journal, "last" the page shown last
 	ShowBrackets bool              `json:"showLinkBrackets,omitempty"` // [[Page]] drawn with its brackets always; off, they show only around the link being edited

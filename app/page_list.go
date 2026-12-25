@@ -8,8 +8,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Collection rows need room for metadata alongside titles.
-const collectionWidth = 1120
+// collectionWidth is the Trash screen's widest, its rows needing room for
+// their metadata; listInset is an All pages row's side padding.
+const (
+	collectionWidth = 1120
+	listInset       = 10
+)
 
 // The lists of pages the sidebar's Notes rows open in the note's place:
 // every page (journals have their own row), or those that carry no tag
@@ -84,10 +88,12 @@ func (a *app) pageListView(c *ui.Context) {
 	th := a.th
 	pages := a.pageListPages(a.pageList)
 	title := pageListTitle(a.pageList)
-	ui.Column(c.Key(a.pageList)).Transition(surfaceMotion).Width(collectionWidth).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
-		Padding(16, a.gut, 0, a.gut).Gap(12).Children(func() {
-		ui.Row(c.Key("title")).AlignItems(ui.Baseline).Gap(10).Children(func() {
-			sectionTitle().on(ui.Text(c, title)).TextColor(th.text)
+	// The note's column, so the title stays put from a page to the list; a
+	// row's own 10 of padding reaches into the gutter, its icon on the edge.
+	ui.Column(c.Key(a.pageList)).Transition(surfaceMotion).Width(itemMaxW).MaxWidthPercent(100).AlignSelf(ui.Center).Grow(1).
+		Padding(16, a.gut-listInset, 0, a.gut-listInset).Gap(12).Children(func() {
+		ui.Row(c.Key("title")).AlignItems(ui.Baseline).Gap(10).PaddingX(listInset).Children(func() {
+			tsTitle.on(ui.Text(c, title)).TextColor(th.text)
 			tsCaption.on(ui.Text(c.Key("count"), plural(len(pages), "page"))).TextColor(th.text2)
 		})
 		a.pageListFilter(c)
@@ -98,7 +104,7 @@ func (a *app) pageListView(c *ui.Context) {
 		a.pageListState.Key = func(i int) any { return pages[i].rel }
 		ui.List(c, &a.pageListState, len(pages), func(i int) {
 			p := pages[i]
-			r := ui.Row(c).Height(a.controlHeight(34)).PaddingX(10).Gap(10).AlignItems(ui.Center).Radius(6).
+			r := ui.Row(c).Height(a.controlHeight(34)).PaddingX(listInset).Gap(10).AlignItems(ui.Center).Radius(6).
 				Cursor(ui.CursorPointer).Focusable().Role(ui.RoleButton).Label(p.name)
 			r.Transition(hoverMotion)
 			if r.Hovered() || r.Focused() {
@@ -107,9 +113,9 @@ func (a *app) pageListView(c *ui.Context) {
 			r.Children(func() {
 				a.pageIcon(c, p, th.text2)
 				listText().on(ui.Text(c.Key("name"), p.name)).TextColor(th.text).SingleLine().Shrink(1).MinWidth(0)
-				ui.Row(c.Key("tags")).Grow(1).Shrink(1).MinWidth(0).ClipX().Gap(4).Children(func() {
+				ui.Row(c.Key("tags")).Grow(1).Shrink(1).MinWidth(0).ClipX().Gap(10).Children(func() {
 					for _, tag := range a.pageTags(p) {
-						tsCaption.on(a.tagLabel(c.Key(tag), tag, tsCaption.size)).SingleLine().Shrink(0)
+						tsCaption.on(ui.Text(c.Key(tag), tag)).TextColor(th.text2).SingleLine().Shrink(0)
 					}
 				})
 				if t := lastChanged(p); !t.IsZero() {
@@ -126,7 +132,7 @@ func (a *app) pageListView(c *ui.Context) {
 
 // pageListFilter narrows All pages to the ones with no tag.
 func (a *app) pageListFilter(c *ui.Context) {
-	ui.Row(c.Key("page filter")).Shrink(0).Children(func() {
+	ui.Row(c.Key("page filter")).Shrink(0).PaddingX(listInset).Children(func() {
 		settingsTrack(c.Key("track"), a.th).Role(ui.RoleRadioGroup).Label("Show").Children(func() {
 			for _, o := range []struct {
 				which uint8

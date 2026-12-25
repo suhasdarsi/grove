@@ -100,16 +100,14 @@ func (a *app) mentionRuns(runs []run, size float32) ([]run, inlineTiles) {
 			side := size * 1.18
 			obj := run{kind: r.kind, target: r.target, src0: r.src0, src1: r.src0, span: ui.Span{Text: "\ufffc", ObjectWidth: side + size*.3, ObjectHeight: side * .81, ObjectDescent: side * .19}}
 			if r.kind == tokTag {
+				r.span.Color = a.th.text
 				obj.span.Text = "#"
 				obj.src1++
 				r.src0++
 				r.span.Text = r.span.Text[1:]
 				r.span.Background = ui.Color{}
 				r.span.Radius, r.span.PaddingX, r.span.PaddingY = 0, 0, 0
-			} else {
-				r.span.Underline = true
 			}
-			r.span.Color = a.th.text
 			out = append(out, obj)
 			pos++
 		}

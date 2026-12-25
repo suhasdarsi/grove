@@ -79,6 +79,28 @@ func TestCanceledBoxShowsACross(t *testing.T) {
 
 // The content column is centered in the note, at most 820 wide, at a
 // small, a laptop and a large window; the title, the rows and the
+// Bullets hang left of the column: a row's text starts where the title does.
+// A pane too narrow to hang them keeps them inside.
+func TestBulletsHangLeftOfTheTitle(t *testing.T) {
+	h := openPage(t, "- alpha\n")
+	h.tt.SetSize(1440, 900)
+	h.tt.Frame()
+	title, text := findIn(h, "p", sidebarW+1), findIn(h, "alpha", sidebarW+1)
+	if d := text.X - title.X; d < -1 || d > 1 {
+		t.Fatalf("text at %v, title at %v", text.X, title.X)
+	}
+	row := h.a.boxes[h.a.shown.doc.Blocks[0]]
+	if x := row.X + h.a.bulletAt(0); x >= title.X {
+		t.Fatalf("bullet at %v, not left of %v", x, title.X)
+	}
+	for _, gut := range []float32{0, arrowW, 24, rowLeft + arrowW, 200} {
+		s := &sheet{gut: gut}
+		if s.hang() < 0 || s.hang() > bulletSlot || s.gut > arrowW && s.gut-s.hang() < arrowW {
+			t.Fatalf("gutter %v: hang %v", gut, s.hang())
+		}
+	}
+}
+
 // references share its left edge.
 func TestTheContentColumnIsCentered(t *testing.T) {
 	long := "word "

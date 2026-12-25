@@ -46,6 +46,7 @@ func TestTypingInAFieldReplacesItsValue(t *testing.T) {
 						h.tt.Frame()
 						h.tt.Frame()
 					}
+					h.unfold()
 					h.click(label)
 					h.tt.Frame()
 					h.tt.Frame()

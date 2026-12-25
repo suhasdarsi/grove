@@ -1,4 +1,4 @@
-<!-- commit: df1f07e -->
+<!-- commit: 8b44a2a -->
 # grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -28,7 +28,7 @@
   - `page_list.go` — All pages, All/Untagged (`place.pages`); `trash.go` — Trash screen (restore, restore as, purge).
   - `tag_icon.go` — tag icons (# when none; set only by CLI or hand) in the tag's colour (`theme.tagHues`); the Colour submenu (`tagColorItems`). A colour change is a quiet undo step. `tag_delete.go` — Delete tag bar. `field_rename.go` — rename a field (click its name).
   - `field_types.go` — type names, multi-select toggling/pills, open button for URL/email.
-  - `supertag*.go` — supertags: fields, a tag's page as its table (`supertag_detail.go`), definition, live queries (`#tag | F = "v" | sort F desc | group F`); `a.tagged` gets a tag's blocks once per change. `supertag_view.go` — `arrangement` (sort, group; cached until an edit), sort headings, group control; views in settings `TagViews`. `tag_toolbar.go`, `tag_filter.go` — the table's title, filter, New. `tag_names.go` — every tag and its spelling. `page_tags.go` — a page's tags and fields under its title, "+ Add type"; `note_type.go` — types (tags with a definition), "New type…". A tagged block's unwritten fields are virtual rows (`itemEmptyField`); nothing is written till filled. `migrate_view.go` — Settings › Library › Page tags.
+  - `supertag*.go` — supertags: fields, a tag's page as its table (`supertag_detail.go`), definition, live queries (`#tag | F = "v" | sort F desc | group F`); `a.tagged` gets a tag's blocks once per change. `supertag_view.go` — `arrangement` (sort, group; cached until an edit), sort headings, group control; views in settings `TagViews`. `tag_toolbar.go`, `tag_filter.go` — the table's title, filter, New. `tag_names.go` — every tag and its spelling. `page_tags.go` — a page's tags and fields under its title, "+ Add type"; `note_type.go` — types (tags with a definition), "New type…". A tagged block's unwritten fields are virtual rows (`itemEmptyField`); nothing is written till filled. `empty_fields.go` — folds a page's empty fields, hides a table's empty columns. `migrate_view.go` — Settings › Library › Page tags.
   - `daily.go`, `daily_outline.go` — Today carries open tasks due (or captured) today from other pages under a virtual "Action Item" heading; showing them writes nothing. Off with `settings.NoCarry`; fold in `CarryFolded`. An `[[Action Item]]` block already written is used as the heading.
   - `complete.go` — `[[`, `#`, `((`, `@` lists (block and field editors); `reference_field.go` (a reference field's list); `complete_field.go` — `>` under a typed block. `refs.go` — linked references, also of a zoomed block.
   - `commands.go` — the command table: every command's id, name, group, menu, default key, scope; drives keys, menu bar (`menubar.go`), palette and Settings › Shortcuts. `keymap.go` — key combos, user bindings, conflicts.
@@ -49,15 +49,15 @@
 
 ## Conventions & gotchas
 - Tests use a temp `GROVE_GRAPH` and temp `HOME`; never a real notes folder. With a temp `HOME`, keep `GOMODCACHE`/`GOCACHE` pointed at the real ones or Go refetches the toolchain.
-- UI in `fontSans`, notes Paper Mono.
-- Theme/type: package state set by `useType(a.prefs)` per frame; tests reset with `useType(settings{})`.
-- Carried tasks are off in tests unless `dailyHarness` (or `startDailyFeature`) turns them on.
-- Typing benchmarks alternate x/Backspace; `GROVE_TIMING=1` prints times.
-- Undo keeps at most `maxUndo` page snapshots (`undoBlocks`). Per-block view maps are pruned by `pruneBlockMaps`; pages memoize supertag names (`walkTags`; equal to `tokenize`, randomized test).
+- UI and notes in the system sans; code in Paper Mono.
+- Theme/type: package state set by `useType(a.prefs)`; tests reset with `useType(settings{})`.
+- Carried tasks are off in tests unless `dailyHarness`/`startDailyFeature`.
+- Typing benchmarks alternate x/Backspace; `GROVE_TIMING=1` times.
+- Undo keeps `maxUndo` page snapshots (`undoBlocks`). Per-block view maps are pruned by `pruneBlockMaps`; pages memoize supertag names (`walkTags`; equal to `tokenize`, randomized test).
 - A `Name: value` line is a field only where a tag on its block/page defines it. Tag chips use NBSP (`nbsp`), so texts in tests read `#two\u00a0words`.
 - `blogFixture` is the owner's Blog Post shape.
 - Bulk rewrites from the app call `leaveForFiles` (commit editors, save, stop editing) first.
-- A failed save leaves the page unsaved (`p.unsaved()`): rename, delete and tag conversion refuse then.
-- Sidebar tag counts come from the index (`g.tagBlocks`), not a walk per frame.
-- Unedited files are never rewritten; block edits change only their lines. Older and trimmed features' text still round-trips (`legacy_notes_test.go`, `trim_compat_test.go`).
+- A failed save leaves the page unsaved (`p.unsaved()`): rename, delete, tag conversion refuse.
+- Sidebar tag counts come from the index (`g.tagBlocks`).
+- Unedited files are never rewritten; block edits change only their lines. Old features' text round-trips (`legacy_notes_test.go`, `trim_compat_test.go`).
 - Removed, don't re-add unasked: organizer, chat, publish, relations, cards, themes, tags directory, type popup, icon picker. `core.legacyFields`: read, never written.

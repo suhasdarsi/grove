@@ -246,7 +246,7 @@ func (a *app) headerReferences(pre *core.Block, refers func(string) bool) []page
 // place, or a line of its text.
 func (a *app) referenceField(c *ui.Context, it item) {
 	p, name, value := it.p, it.label, it.group
-	row := a.headingFieldRow(c).Padding(0, a.gut, 0, a.gut+float32(bulletW+bulletGap))
+	row := a.headingFieldRow(c).Padding(0, a.gut, 0, a.gut-a.hang()+bulletSlot)
 	row.Children(func() {
 		if name == "" {
 			t, _, clicked := a.linkText(c, "text", "reference line "+p.rel+value, restRuns(value, a.th, a.g.resolve, a.g.supertagName), textFace, listText().size, listText().lh())

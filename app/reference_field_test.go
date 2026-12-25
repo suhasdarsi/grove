@@ -59,6 +59,7 @@ func (h *harness) editPress(show func(*harness), click string) {
 		h.tt.Frame()
 		h.tt.Frame()
 	}
+	h.unfold()
 	h.click(click)
 	h.tt.Frame()
 	h.tt.Frame()
@@ -220,6 +221,7 @@ func TestAReferenceFieldKeepsWhatIsWritten(t *testing.T) {
 	for _, value := range []string{"[[Loose]]", "somewhere else", "[[Nowhere]]", "((00000000-0000-0000-0000-000000000000))", "[[Ace]], [[Loose]]"} {
 		notes := "- Dune #Book\n  - Press: " + value + "\n  - Status: read\n"
 		h := makerGraph(t, notes)
+		h.tt.SetSize(1280, 800) // room in the cell beside two links
 		h.a.navigate(h.a.supertagPlace("Book"))
 		h.tt.Frame()
 		h.tt.Frame()
@@ -308,6 +310,7 @@ func TestChoosingAReferenceFieldsType(t *testing.T) {
 	h.a.navigate(h.a.supertagPlace("Book"))
 	h.tt.Frame()
 	h.tt.Frame()
+	h.unfold()
 	h.click("Property Press")
 	if err := h.tt.ChooseMenuItem("Property type", "From type", "Maker"); err != nil {
 		t.Fatalf("%v: %v", err, h.tt.Menu())
@@ -525,6 +528,7 @@ func TestAPickReplacesOneLinkOfSeveral(t *testing.T) {
 	// The editor, opened on both with everything selected, offers nothing
 	// to replace them with; with the caret in one, that one is replaced.
 	h := makerGraph(t, notes)
+	h.tt.SetSize(1280, 800) // room in the cell beside two links
 	h.a.navigate(h.a.supertagPlace("Book"))
 	h.tt.Frame()
 	h.tt.Frame()

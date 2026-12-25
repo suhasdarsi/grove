@@ -54,7 +54,7 @@ func TestMermaidOutlinePreviewEditsRaw(t *testing.T) {
 	if narrow.W >= box.W || narrow.X+narrow.W > row.X+row.W-h.a.gut+1 {
 		t.Fatalf("narrow preview did not fit inside its row: preview %v, row %v", narrow, row)
 	}
-	h.tt.ClickAt(row.X+h.a.gut+bulletW/2, row.Y+tsBody.line/2)
+	h.tt.ClickAt(row.X+h.a.bulletAt(0), row.Y+tsBody.line/2)
 	h.tt.Advance(time.Second)
 	if h.a.zoom != block {
 		t.Fatal("clicking the bullet did not zoom to the diagram")

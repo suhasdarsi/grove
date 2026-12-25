@@ -147,10 +147,9 @@ func themeFor(dark bool) *theme {
 	return lightTheme
 }
 
-// textStyle is one step of the type scale, DESIGN.md
-// 0.12's: four sizes, 24, 18, 15 and 13. Only the scale (here) and the
-// sizes Settings derives from it (applyType) are drawn; TestOneTypeScale
-// holds the rest of app/ to them.
+// textStyle is one step of the type scale: five sizes, 26, 22, 18, 15 and
+// 13. Only the scale (here) and the sizes Settings derives from it
+// (applyType) are drawn; TestOneTypeScale holds the rest of app/ to them.
 type textStyle struct {
 	size, line float32
 	weight     int
@@ -177,11 +176,11 @@ type typeSet struct {
 // classicType is DESIGN.md 0.12's scale.
 var classicType = typeSet{
 	title:   textStyle{26, 34, 600, -0.01, faceSans}, // a page's title and a journal day's heading, everywhere
-	h1:      textStyle{18, 26, 700, -0.01, faceText}, // # and the zoomed block's title
-	h2:      textStyle{15, 24, 700, 0, faceText},     // ##
-	h3:      textStyle{15, 24, 600, 0, faceText},     // ### and deeper, in text/secondary
-	body:    textStyle{15, 24, 400, 0, faceText},     // block text, the search field
-	mono:    textStyle{15, 24, 400, 0, faceCode},     // code: body size, told apart by its chip
+	h1:      textStyle{22, 30, 700, -0.01, faceText}, // # and the zoomed block's title
+	h2:      textStyle{18, 26, 700, -0.01, faceText}, // ##
+	h3:      textStyle{15, 26, 600, 0, faceText},     // ### and deeper, in text/secondary
+	body:    textStyle{15, 26, 400, 0, faceText},     // block text, the search field
+	mono:    textStyle{15, 26, 400, 0, faceCode},     // code: body size, told apart by its chip
 	ui:      textStyle{13, 18, 400, 0, faceUI},       // sidebar, menus, breadcrumb, properties, palette
 	caption: textStyle{13, 18, 500, 0, faceUI},       // section labels, counts: UI size, 500, text/secondary
 }
@@ -236,10 +235,10 @@ func applyType(t typeSet, s settings) {
 }
 
 // Heading blocks stand apart from the rows around them (DESIGN.md 0.12):
-// 16 above and 4 below, so that a 15pt ## reads as a heading.
+// 28 above and 8 below, so that each begins a section.
 const (
-	headAbove = 16
-	headBelow = 4
+	headAbove = 28
+	headBelow = 8
 )
 
 // lh is the line height as a multiple of the size, as MyGo takes it.

@@ -169,8 +169,13 @@ func newSheet(gut float32) sheet {
 		kept: map[*core.Block]keptReference{}, rowOf: map[*core.Block]int{}}
 }
 
+// hang is how far a depth-0 bullet reaches left of the column, so that its
+// text starts on the column's left edge; less, or nothing, where the gutter
+// has no room for it beside the collapse arrow (the right sidebar).
+func (s *sheet) hang() float32 { return max(0, min(bulletSlot, s.gut-arrowW)) }
+
 // bulletAt is the x of the bullet's center at depth d, from the row's left.
-func (s *sheet) bulletAt(d int) float32 { return s.gut + float32(24*d+bulletW/2) }
+func (s *sheet) bulletAt(d int) float32 { return s.gut - s.hang() + float32(24*d+bulletW/2) }
 
 // use makes s the sheet acted on, until the returned func runs; nil
 // keeps the one there is.
@@ -382,6 +387,9 @@ type app struct {
 	defsSeen      map[string][]core.Field      // tagDefs this frame, by tag as asked
 	edits         int                          // counts every edit: arranged results are kept until the next
 	arranged      map[arrangeKey]*arrangement
+	fold          emptyFields        // a page's empty fields, folded (empty_fields.go)
+	filled        filledColumns      // which of a tag's columns hold anything
+	columns       map[string]bool    // by tag and field: table columns that have shown this run
 	dateWs        map[string]float32 // dateColumnW by journal format and type
 	titleAt       ui.Rect            // a day page's title, last frame: the calendar keeps off it
 	calMonth      time.Time
@@ -559,6 +567,7 @@ func (a *app) show(to place) {
 	a.dismissNavigation()
 	defer a.use(&a.note)()
 	a.finishSupertagEdit(true)
+	a.fold = emptyFields{} // the next place folds its empty fields again
 	a.pageList = to.pages
 	a.supertagDetail = to.tagDetail
 	if to.tagDetail {
@@ -1840,8 +1849,8 @@ func (a *app) editStyle(r row) (size float32, weight int) {
 func (a *app) rowText(r row) (width, left float32) {
 	width, left = a.textWidth(r.depth), float32(24*r.depth)
 	if r.title { // no arrow or bullet: the text starts at the gutter
-		width += bulletW + bulletGap + float32(24*r.depth)
-		left = -(bulletW + bulletGap)
+		width += bulletSlot - a.hang() + float32(24*r.depth)
+		left = a.hang() - bulletSlot
 	}
 	return max(1, width), left
 }
@@ -1935,7 +1944,7 @@ func (a *app) textWidth(depth int) float32 {
 	if a.noteW <= 0 {
 		return 1e9
 	}
-	return max(1, a.noteW-2*a.gut-float32(bulletW+bulletGap+24*depth))
+	return max(1, a.noteW-2*a.gut+a.hang()-float32(bulletSlot+24*depth))
 }
 
 // weightsOf gives the weight each rune of a block's Markdown is drawn at

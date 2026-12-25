@@ -134,6 +134,7 @@ func TestTableHoverBetweenRepeatedValues(t *testing.T) {
 	h.tt.SetSize(960, 700)
 	h.tt.Frame()
 	h.openTagTable("Posts")
+	h.unfold() // Date and Stage are empty: with them, Topic is narrow
 	h.tt.Move(2, 2)
 	h.tt.Advance(time.Second)
 	h.tt.Frame()

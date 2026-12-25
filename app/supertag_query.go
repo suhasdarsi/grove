@@ -90,7 +90,7 @@ func (a *app) queryColWidth(tag, field string) float32 {
 
 // queryInset is where a result's text starts: under the query's text.
 func (a *app) queryInset(depth int) float32 {
-	return a.gut + float32(24*depth) + bulletW + bulletGap
+	return a.gut - a.hang() + float32(24*depth) + bulletSlot
 }
 
 // queryHeadView names a query's field column names, once, on a compact
@@ -136,7 +136,7 @@ func (a *app) supertagQueryProjection(c *ui.Context, it item) {
 		runs = queryRuns(firstLine(r.b.Content), q.tag, th, a.g.resolve, a.g.supertagName)
 		title = strings.TrimSpace(plainRuns(runs))
 	}
-	line := ui.Row(c.Key("result")).AlignItems(ui.Start).Padding(0, a.gut, rowGap, a.gut+float32(24*r.depth))
+	line := ui.Row(c.Key("result")).AlignItems(ui.Start).Padding(0, a.gut, rowGap, a.gut-a.hang()+float32(24*r.depth))
 	hovered := line.Hovered()
 	line.Children(func() {
 		ui.Box(c.Key("bullet")).Size(bulletW, lh).Shrink(0).Draw(func(p *ui.Painter, rc ui.Rect) {

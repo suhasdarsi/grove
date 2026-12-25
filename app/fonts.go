@@ -7,8 +7,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// DESIGN.md section 0, Type: Paper Mono for the notes and code, bundled
-// (SIL Open Font License 1.1; the license text is beside the fonts in
+// DESIGN.md section 0, Type: the system sans for the notes, Paper Mono for
+// code and for notes when Settings names it, bundled (SIL Open Font License 1.1; the license text is beside the fonts in
 // fonts/). The variable font is instanced at the four weights Grove draws,
 // 400 to 700: MyGo picks the registered face nearest the weight asked for.
 //
@@ -16,8 +16,8 @@ import (
 var fontFiles embed.FS
 
 const (
-	fontText = "Paper Mono"
 	fontSans = "system-ui" // the interface's family: the system sans (DESIGN.md 0.11)
+	fontText = fontSans    // the notes' family, unless Settings names another
 	fontMono = "Paper Mono"
 )
 
@@ -37,7 +37,7 @@ func init() {
 }
 
 // The families text takes: the interface's and code's are fixed, the
-// notes' is Paper Mono unless Settings names another (useType). A family
+// notes' is the system sans unless Settings names another (useType). A family
 // list falls back along itself, then to the system's face. Package
 // state, as the registered fonts are, because the text measured outside
 // elements (advances, hitRuns) must be shaped as the elements draw it.
@@ -62,11 +62,11 @@ func faceName(f face) string {
 }
 
 // A familyChoice is a family Settings offers for the notes: bundled Paper
-// Mono, or one macOS has; nothing is downloaded or bundled for them.
+// Mono, or one macOS has (the first is the default); nothing is downloaded or bundled for them.
 type familyChoice struct{ family, name string }
 
 var textFamilies = []familyChoice{
-	{"", "Default"}, {fontText, "Paper Mono"}, {"system-ui", "System (SF Pro)"},
+	{"", "Default"}, {fontMono, "Paper Mono"}, {fontSans, "System (SF Pro)"},
 	{"New York", "New York"}, {"Charter", "Charter"}, {"Georgia", "Georgia"}, {"Iowan Old Style", "Iowan Old Style"},
 }
 

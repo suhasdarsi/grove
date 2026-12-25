@@ -129,13 +129,17 @@ func TestACanceledTaskIsMuted(t *testing.T) {
 	}
 }
 
-// An empty field on a page shows a faint "Empty" beside its name.
+// A page's empty field folds into a row; opened, it shows a faint "Empty"
+// beside its name.
 func TestAnEmptyFieldSaysEmpty(t *testing.T) {
 	h := open(t, "pages/Post.md", map[string]string{
 		"pages/Blog Post.md": "- Supertag fields\n  supertag-template:: true\n\t- Status: Draft\n\t- Published:\n",
 		"pages/Post.md":      "#[[Blog Post]]\nStatus: Draft\nPublished:\n\n- body\n",
 	})
-	h.shown("Published", "Empty")
+	h.shown("1 empty field")
+	h.notShown("Published", "Empty")
+	h.unfold()
+	h.shown("Published", "Empty", "Hide empty fields")
 }
 
 // A date in a table cell is in the secondary text colour, as Dec 4,

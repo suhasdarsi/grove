@@ -222,7 +222,7 @@ func (a *app) emptyFieldRow(c *ui.Context, it item) {
 		return
 	}
 	fs, lh := tsBody.size, tsBody.line
-	line := ui.Row(c).AlignItems(ui.Start).Padding(0, a.gut, rowGap, a.gut-arrowW+float32(24*r.depth))
+	line := ui.Row(c).AlignItems(ui.Start).Padding(0, a.gut, rowGap, a.gut-a.hang()-arrowW+float32(24*r.depth))
 	line.Draw(func(p *ui.Painter, rc ui.Rect) { a.drawGuides(p, rc, r, lh/2) })
 	line.Children(func() {
 		ui.Box(c.Key("arrow")).Size(arrowW, lh).Shrink(0)
