@@ -20,6 +20,9 @@ All notable changes to Grove are recorded here. The format follows
   one while it runs.
 - Grove no longer quits on two favorites that differ only in case, or on a
   `/` list whose `/` has just gone.
+- After a change of date format, Recent, Favorites and the sidebar follow
+  the journals' new names, and you are told how many pages still link to
+  days by their old ones.
 - `((` no longer links to a block deleted since the list opened.
 
 ## [0.30.0] - 2026-12-24

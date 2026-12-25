@@ -174,9 +174,7 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 	if !r.unavailable[core.ConfigFile] && r.config != a.configStamp {
 		a.configStamp = r.config
 		a.loadFavorites()
-		if a.g.setDateFormat(readDateFormat(a.dir)) {
-			a.version++
-		}
+		a.journalsRenamed(a.g.setDateFormat(readDateFormat(a.dir)))
 	}
 }
 
