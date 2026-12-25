@@ -403,3 +403,30 @@ test "a definition's field takes a type from its menu" {
         clear_folder(home)
     } }
 }
+
+test "a tag's table renames the tag and comes back, and a link in a cell or title follows itself" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let files = writers()
+        files.push(("pages/p.md", "- Ask [[June]] #Story\n\t- Author: [[Ada]]\n"))
+        let h = begin(home, files)?
+        h.a.act(Act.OpenTag { name: "Story" })
+        h.go()
+        assert h.press("Open Ada")
+        assert h.a.name(h.a.page) == "Ada"
+        h.a.act(Act.OpenTag { name: "Story" })
+        h.go()
+        assert h.press("Open June")
+        assert h.a.name(h.a.page) == "June"
+        h.a.act(Act.OpenTag { name: "Story" })
+        h.go()
+        assert h.press("Supertag options")
+        assert h.item("Rename…")
+        h.a.act(Act.Dismiss)
+        h.type("Tale")
+        h.key("Enter")
+        assert h.a.screen == .Tag && h.a.name(h.a.page) == "Tale"
+        assert h.file("pages/p.md") == "- Ask [[June]] #Tale\n\t- Author: [[Ada]]\n"
+        clear_folder(home)
+    } }
+}

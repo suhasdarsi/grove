@@ -344,8 +344,11 @@ fn App.paint_table_row(mut a: App, r: Row, left: f32, right: f32, top: f32) {
         let tile = a.page_tile(r.page)
         if tile.icon.len() > 0 { a.paint_tile(x, top + (r.h - 19.0) / 2.0, 19.0, tile); x += 26.0 } else { a.frame.icon(x, top + (r.h - 16.0) / 2.0, 16.0, "file-text", p.text3); x += 23.0 }
     } else if b.marker.len() > 0 { a.paint_check(r, b.marker, x, top + r.h / 2.0); x += CHECK }
-    let _ = a.say_at(x, top + (r.h - list.line) / 2.0, left + tw - 6.0 - x, r.label, if b.pre { list.weighted(500) } else { list }, p.text)
     a.frame.hit(x, top, left + tw - x, r.h, open_act(a, r.page, r.block), "Open")
+    // A link in a block's title follows itself; the rest of the cell opens the block.
+    let first = grove.core.first_line(b.content).to_owned()
+    if !b.pre && first.contains("[[") { a.paint_links(first, x, top + (r.h - list.line) / 2.0, left + tw - 6.0 - x, list, tag) }
+    else { let _ = a.say_at(x, top + (r.h - list.line) / 2.0, left + tw - 6.0 - x, r.label, if b.pre { list.weighted(500) } else { list }, p.text) }
     let defs = a.defs.of(tag).to_vec()
     let block = if b.pre { NONE } else { r.block }
     for i in 0..defs.len() {

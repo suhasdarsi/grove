@@ -540,11 +540,12 @@ fn App.paint_result(mut a: App, r: Row, cx: f32, right: f32, top: f32) {
 
 /// A field's value: options as chips in their colours, a box, a link, or words.
 /// A value with links, each shown by the name of what it links to and opened by a press.
-fn App.paint_links(mut a: App, value: str, x0: f32, y: f32, room: f32, st: TypeStyle) {
+fn App.paint_links(mut a: App, value: str, x0: f32, y: f32, room: f32, st: TypeStyle, drop: str = "") {
     let p = a.look.pal
     let x = x0
     for part in a.value_parts(value) {
         let (text, act) = part.clone()
+        if drop.len() > 0 && text.starts_with("#") && grove.core.same_name(text[1..], drop) { continue }
         let left = x0 + room - x
         if left < 8.0 { break }
         let link = !(act is .Nothing)

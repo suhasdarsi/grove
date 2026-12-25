@@ -208,6 +208,8 @@ pub struct App {
     grew: Option<(u32, u32)> = .None
     /// An empty block `>` was typed in: it lists the fields of the type over it.
     field_at: Option<(u32, u32)> = .None
+    /// The tag whose table is shown again once its page is named.
+    rename_back: str = ""
 
     pub w: f32 = 1100.0
     pub h: f32 = 760.0

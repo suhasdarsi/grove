@@ -371,10 +371,11 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
                     a.renamed = [from.clone(), to.clone()]
                     a.screen = .Journal
                     a.reload()
-                    a.show(Place { screen: .Page, name: to.clone() })
+                    a.show(Place { screen: if grove.core.same_name(a.rename_back, from) { Screen.Tag } else { Screen.Page }, name: to.clone() })
+                    a.rename_back = ""
                     if done.warnings.len() > 0 { a.say(done.warnings[0].clone()) }
                 }
-                .Err(e) => { a.say("Not renamed: ${e.message}"); a.reload() }
+                .Err(e) => { a.say("Not renamed: ${e.message}"); a.rename_back = ""; a.reload() }
             }
         }
         .TrashPage { name } => {

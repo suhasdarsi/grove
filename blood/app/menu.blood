@@ -75,7 +75,6 @@ fn App.names_like(mut a: App, query: str, tags: bool, most: u64) -> (Vec<str>, b
 }
 
 fn App.listed_tag(a: App, name: str) -> bool {
-    if grove.core.same_name(name, grove.core.ACTION_ITEM) { return true }
     if a.g.find(name) is .Some(p) { a.is_real(p) } else { true }
 }
 
@@ -478,10 +477,11 @@ pub fn App.tag_options(mut a: App, p: u32) {
     let name = a.name(p)
     let items: Vec<MenuItem> = [
         MenuItem { label: "Edit definition", icon: "pencil", act: Act.EditDefinition { name: name.clone() } }
+        MenuItem { label: "Rename…", icon: "pencil", act: Act.RenameTag { name: name.clone() } }
         MenuItem { label: "Colour", icon: "palette", act: Act.ColorMenu { name: name.clone() } }
         MenuItem { label: "Reset view", icon: "rotate-cw", act: Act.View { tag: name.clone(), view: TagView {} } }
+        MenuItem { label: "Delete tag…", icon: "trash-2", danger: true, act: Act.AskDeleteTag { tag: name.clone() } }
     ]
-    if !grove.core.same_name(name, grove.core.ACTION_ITEM) { items.push(MenuItem { label: "Delete tag…", icon: "trash-2", danger: true, act: Act.AskDeleteTag { tag: name } }) }
     a.open_list("", move items, false)
     if a.menu.take() is .Some(m) { m.x -= m.w - 20.0; a.menu = .Some(move m) }
 }
@@ -493,7 +493,7 @@ pub fn App.tag_menu(mut a: App, name: str) {
         MenuItem { label: "Configure supertag", icon: "settings", act: Act.EditDefinition { name: name.clone() } }
         MenuItem { label: "Colour", icon: "palette", act: Act.ColorMenu { name: name.clone() } }
     ]
-    if !grove.core.same_name(name, grove.core.ACTION_ITEM) { items.push(MenuItem { label: "Delete tag…", icon: "trash-2", danger: true, act: Act.AskDeleteTag { tag: name.clone() } }) }
+    items.push(MenuItem { label: "Delete tag…", icon: "trash-2", danger: true, act: Act.AskDeleteTag { tag: name.clone() } })
     for i in a.page_items(name) { if i.label != "Configure supertag" { items.push(MenuItem { head: "Its page", ..i.clone() }) } }
     a.open_list("", move items, false)
 }
@@ -789,8 +789,12 @@ pub fn App.end_typing(mut a: App, keep: bool) {
     match t.what {
         .Title { page } => {
             let was = a.name(page)
+            // Named from its table, a tag goes back to it.
+            let back = a.rename_back.clone()
+            a.rename_back = ""
             if text.len() == 0 || text == was { return }
             if a.g.find(text) is .Some(other) { if other != page { a.say("There is already a page called “$text”."); return } }
+            if grove.core.same_name(back, was) { a.rename_back = back }
             a.todo.push(.Save { all: true })
             a.todo.push(.Rename { from: was, to: text })
         }

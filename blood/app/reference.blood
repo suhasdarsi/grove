@@ -464,7 +464,7 @@ fn App.complete_value(mut a: App) {
 pub fn App.value_parts(a: App, value: str) -> Vec<(str, Act)> {
     let out: Vec<(str, Act)> = []
     for t in tokenize(value) {
-        if t.kind == .Punct { continue }
+        if t.kind == .Punct || t.kind == .Marker || t.kind == .Priority { continue }
         if t.kind == .Link {
             let web = t.target.starts_with("http://") || t.target.starts_with("https://") || t.target.starts_with("mailto:")
             out.push((t.target.clone(), if web { Act.Do { effect: Effect.OpenUrl { url: t.target.clone() } } } else { a.link_act(t.target) }))

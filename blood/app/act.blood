@@ -18,6 +18,8 @@ pub enum Act {
     /// A tag's page, where its fields are.
     EditDefinition { name: str }
     TagOptions { page: u32 }
+    /// Renames a tag from its table: its page's title, and back once it is named.
+    RenameTag { name: str }
     NewTagged { page: u32 }
     QueryGroup { page: u32, block: u32 }
     SetText { page: u32, block: u32, text: str }
@@ -159,7 +161,7 @@ pub fn App.enabled(mut a: App, id: str) -> bool {
         "back" => a.back.len() > 0, "forward" => a.fwd.len() > 0
         "renamePage" | "deletePage" => a.on_page() && !a.g.pages[a.page.to_u64()].journal
         "copyPage" | "revealPage" | "find" | "replace" => a.on_note()
-        "deleteTag" => (a.on_page() || a.screen == .Tag) && a.is_tag(a.page) && !grove.core.same_name(a.name(a.page), grove.core.ACTION_ITEM)
+        "deleteTag" => (a.on_page() || a.screen == .Tag) && a.is_tag(a.page)
         "zoomOut" => a.zoom != NONE
         _ => {
             for c in COMMANDS {
@@ -303,6 +305,7 @@ pub fn App.act(mut a: App, act: Act) {
         .PaneGrip => a.pane_drag = true
         .EditDefinition { name } => { a.menu = .None; a.edit_definition(name) }
         .TagOptions { page } => a.tag_options(page)
+        .RenameTag { name } => { a.menu = .None; a.open_named(name); a.start_typing(What.Title { page: a.page }, name); a.rename_back = name.clone() }
         .NewTagged { page } => a.new_tagged(page)
         .QueryGroup { page, block } => a.query_menu(page, block)
         .SetText { page, block, text } => { a.menu = .None; a.cur = page; let _ = a.do_op("set_content", block, 0, text) }
