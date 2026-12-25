@@ -20,6 +20,8 @@ pub enum Act {
     TagOptions { page: u32 }
     /// A tag's definition beside its table, opened or closed.
     Definition { name: str }
+    /// A page's definition beside the page itself.
+    DefinitionBeside { name: str }
     EditStarter { page: u32 }
     /// Renames a tag from its table: its page's title, and back once it is named.
     RenameTag { name: str }
@@ -311,6 +313,7 @@ pub fn App.act(mut a: App, act: Act) {
         .EditDefinition { name } => { a.menu = .None; a.edit_definition(name) }
         .TagOptions { page } => a.tag_options(page)
         .Definition { name } => { a.menu = .None; a.toggle_definition(name) }
+        .DefinitionBeside { name } => { a.menu = .None; let p = a.page_named(name); a.open_definition(p) }
         .EditStarter { page } => a.edit_starter(page)
         .RenameTag { name } => { a.menu = .None; a.open_named(name); a.start_typing(What.Title { page: a.page }, name); a.rename_back = name.clone() }
         .NewTagged { page } => a.new_tagged(page)

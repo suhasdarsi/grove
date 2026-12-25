@@ -460,3 +460,20 @@ test "a definition opens beside its table: defaults, a new field, a field moved 
         clear_folder(home)
     } }
 }
+
+test "Configure supertag on a page opens the definition beside the page" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Recipe.md", "- body\n")])?
+        h.page("Recipe")
+        assert h.press("More")
+        assert h.item("Configure supertag")
+        assert h.a.screen == .Page && h.sees("Field and type") && h.sees("body")
+        assert h.file("pages/Recipe.md") == "- body\n"
+        assert h.press("Add field")
+        h.type("Time")
+        h.key("Enter")
+        assert h.file("pages/Recipe.md").contains("supertag-template:: true\n\t- Time:\n")
+        clear_folder(home)
+    } }
+}

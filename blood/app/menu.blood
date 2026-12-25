@@ -462,7 +462,7 @@ fn App.page_items(mut a: App, name: str) -> Vec<MenuItem> {
     let day = a.g.pages[p.to_u64()].journal
     let real = a.is_real(p)
     items.push(MenuItem { label: "Add tag to page", icon: "plus", act: Act.For { name: name.clone(), id: "tagPage" } })
-    if !day { items.push(MenuItem { label: "Configure supertag", icon: "hashtag", act: Act.EditDefinition { name: name.clone() } }) }
+    if !day { items.push(MenuItem { label: "Configure supertag", icon: "hashtag", act: Act.DefinitionBeside { name: name.clone() } }) }
     items.push(MenuItem { label: if a.is_favorite(name) { "Remove from favorites" } else { "Add to favorites" }, icon: "star", act: Act.For { name: name.clone(), id: "favorite" } })
     if !day { items.push(MenuItem { label: "Rename", icon: "pencil", act: Act.For { name: name.clone(), id: "renamePage" } }) }
     items.push(MenuItem { label: "Copy page as Markdown", icon: "copy", act: Act.For { name: name.clone(), id: "copyPage" } })
