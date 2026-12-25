@@ -698,7 +698,7 @@ fn App.paint_strip(mut a: App) {
 /// The sidebar over the note, the rest of the window dimmed: a press there shuts it.
 fn App.paint_drawer(mut a: App) {
     a.frame.layer(Area { x: 0.0, y: 0.0, w: a.w, h: a.h })
-    a.frame.rect(0.0, 0.0, a.w, a.h, a.look.pal.shadow.with_alpha(0.35))
+    a.frame.rect(0.0, 0.0, a.w, a.h, Ink { r: 0, g: 0, b: 0, a: 51 })
     a.frame.hit(0.0, 0.0, a.w, a.h, Act.Nothing)
     a.paint_side()
 }
@@ -924,7 +924,7 @@ fn App.paint_calendar(mut a: App, m: Menu) {
         a.frame.hit(bx, y + 10.0, 28.0, 28.0, Act.Month { by }, if by < 0 { "The month before" } else { "The month after" })
     }
     let noted: Vec<str> = [g.date.clone() for g in a.g.pages if g.journal && g.has_file()]
-    let shown = if m.name.len() > 0 { a.field_value(m.page, m.block, m.name) } else if a.on_note() && a.g.pages[a.page.to_u64()].journal { a.g.pages[a.page.to_u64()].date.clone() } else { "" }
+    let shown = a.calendar_shown(m)
     for k in 0..7u64 { let one = WEEKDAYS[k][..1].clone(); let w = a.wide(one, small); let _ = a.say_at(x + 10.0 + k.to_f32() * 32.0 + (32.0 - w) / 2.0, y + 50.0, 20.0, one, small, p.text2) }
     for k in 0..42u64 {
         let day = days[k].clone()
@@ -933,6 +933,7 @@ fn App.paint_calendar(mut a: App, m: Menu) {
         let dx = x + 10.0 + (k % 7).to_f32() * 32.0
         let dy = y + 76.0 + (k / 7).to_f32() * 32.0
         if day == shown { a.frame.rect(dx, dy, 32.0, 32.0, p.calendar_day, 6.0) } else if a.frame_over(dx, dy, 32.0, 32.0) { a.frame.rect(dx, dy, 32.0, 32.0, p.hover, 6.0) }
+        if m.at == dd { a.frame.rim(dx + 1.0, dy + 1.0, 30.0, 30.0, p.surface.with_alpha(0.0), 6.0, p.accent) }
         let text = if day == a.today { st.weighted(700) } else { st }
         let w = a.wide("$dd", text)
         let _ = a.say_at(dx + (32.0 - w) / 2.0, dy + (32.0 - st.line) / 2.0 - 1.0, 30.0, "$dd", text, p.text)

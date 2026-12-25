@@ -53,3 +53,15 @@ test "a removed feature's settings are left out of the next save, and keys not k
         clear_folder(home)
     } }
 }
+
+test "a key another command has is taken off it, and said so" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n")])?
+        h.a.act(Act.Record { id: "sidebar" })
+        h.key("Cmd+Enter")
+        assert h.a.key_note.contains("now does") && h.a.key_note.contains("Cycle TODO, DOING, DONE has no keys.")
+        assert h.a.set.keys.len() == 2
+        clear_folder(home)
+    } }
+}

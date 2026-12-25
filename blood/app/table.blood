@@ -267,9 +267,15 @@ fn App.paint_tools(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     a.frame.hit(at, top + 5.0, nw, 28.0, Act.NewTagged { page: r.page }, "New note with this tag")
     at -= 32.0
     a.tool(at, top + 5.0, "ellipsis", Act.TagOptions { page: r.page }, "Supertag options", true)
+    let caption = a.look.ts.caption
+    // What the sort and group take, in full and by their first word alone.
+    let need: f32 = 4.0
+    for b in r.buttons { need += std.f32.min(a.wide(b.label, caption), 180.0) + 36.0 }
+    let short = false
     if a.is_typing(What.Filter) || a.filter.len() > 0 {
-        // In a narrow window the box gives way.
-        let fw = std.f32.max(120.0, std.f32.min(200.0, at - x - 10.0))
+        // In a narrow window the box gives way, and then the buttons' words.
+        short = at - x - need - 6.0 < 96.0
+        let fw = std.f32.max(96.0, std.f32.min(200.0, if short { at - x - 10.0 - 130.0 } else { at - x - need - 6.0 }))
         at -= fw + 6.0
         a.frame.rect(at, top + 5.0, fw, 28.0, p.hover, 6.0)
         a.frame.icon(at + 8.0, top + 12.0, 14.0, "search", p.text2)
@@ -278,16 +284,17 @@ fn App.paint_tools(mut a: App, r: Row, left: f32, right: f32, top: f32) {
         if a.filter.len() > 0 { a.tool(at + fw - 28.0, top + 5.0, "x", Act.ClearFilter, "Clear filter", true) }
     } else { at -= 32.0; a.tool(at, top + 5.0, "search", Act.Type { what: What.Filter }, "Filter", true) }
     at -= 4.0
-    let caption = a.look.ts.caption
     for k in 0..r.buttons.len() {
         let b = r.buttons[r.buttons.len() - 1 - k].clone()
+        let full = b.label.clone()
+        if short { if std.text.split(b.label, ":").len() > 1 { b.label = std.text.split(b.label, ":")[0].clone() } }
         let bw = std.f32.min(a.wide(b.label, caption), 180.0) + 16.0 + 4.0 + 14.0
         at -= bw
         if at < x { break }
         if a.over(at, top + 7.0, bw, 24.0) { a.frame.rect(at, top + 7.0, bw, 24.0, p.hover, 5.0) }
         let _ = a.say_at(at + 8.0, top + 7.0 + (24.0 - caption.line) / 2.0, 180.0, b.label, caption, if b.on { p.text } else { p.text2 })
         a.frame.icon(at + bw - 21.0, top + 12.5, 13.0, "chevron-down", p.text3)
-        a.frame.hit(at, top + 7.0, bw, 24.0, b.act.clone(), b.label)
+        a.frame.hit(at, top + 7.0, bw, 24.0, b.act.clone(), full)
         at -= 2.0
     }
 }
@@ -316,6 +323,14 @@ fn App.paint_table_head(mut a: App, r: Row, left: f32, right: f32, top: f32) {
         if field && over { a.tool(left - off + x + w - 28.0, top + 2.0, "ellipsis", Act.DefMenu { page: r.page, name: name.clone() }, "Change $name", true) }
     }
     a.frame.layer(clip)
+    // Where a table wider than its room stands, along the rule under its headings.
+    let (lx, lw) = at[at.len() - 1]
+    let room = right - left
+    let wide = lx + lw + 38.0
+    if wide > room + 0.5 {
+        let thumb = std.f32.max(32.0, room * room / wide)
+        a.frame.rect(left + (room - thumb) * off / (wide - room), top + 29.0, thumb, 3.0, p.text3.with_alpha(0.55), 1.5)
+    }
     if a.typing.clone() is .Some(t) { if t.what is .DefField { .. } {
         a.frame.rim(right - 200.0, top + 2.0, 200.0, 28.0, p.surface, 6.0, p.border)
         a.paint_input(right - 190.0, top + 2.0, 180.0, 28.0)

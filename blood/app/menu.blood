@@ -404,13 +404,22 @@ pub fn App.menu_key(mut a: App, k: Key) -> bool {
     let .Some(m) = a.menu.clone() else { return false }
     if m.kind == .Calendar {
         if k.name == "Escape" { a.menu = .None; return true }
-        if k.name == "Left" || k.name == "Right" { a.turn_month(if k.name == "Left" { -1 } else { 1 }); return true }
+        if k.bare() {
+            match k.name {
+                "Left" => { a.walk_days(-1); return true }
+                "Right" => { a.walk_days(1); return true }
+                "Up" => { a.walk_days(-7); return true }
+                "Down" => { a.walk_days(7); return true }
+                "Enter" if m.at > 0 => { a.pick_day(day_iso(day_number(m.month) + m.at.to_i64() - 1)); return true }
+                _ => {}
+            }
+        }
         return !k.cmd
     }
     let n = m.items.len()
     match k.name {
-        "Down" => { if !k.bare() { return false }; if n > 0 { if a.menu.take() is .Some(m) { m.wheeled = false; m.at = if m.at >= n { 0 } else { (m.at + 1) % n }; a.menu = .Some(move m) } } }
-        "Up" => { if !k.bare() { return false }; if n > 0 { if a.menu.take() is .Some(m) { m.wheeled = false; m.at = if m.at >= n { n - 1 } else { (m.at + n - 1) % n }; a.menu = .Some(move m) } } }
+        "Down" => { if !k.bare() { return false }; if n > 0 { if a.menu.take() is .Some(m) { m.wheeled = false; m.at = if m.at >= n { 0 } else if m.kind != .Palette { (m.at + 1) % n } else { std.num.min(m.at + 1, n - 1) }; a.menu = .Some(move m) } } }
+        "Up" => { if !k.bare() { return false }; if n > 0 { if a.menu.take() is .Some(m) { m.wheeled = false; m.at = if m.at >= n { n - 1 } else if m.kind != .Palette { (m.at + n - 1) % n } else if m.at > 0 { m.at - 1 } else { 0 }; a.menu = .Some(move m) } } }
         "Enter" if k.shift && m.kind == .Palette => {
             if m.at < m.items.len() { let act = beside_of(m.items[m.at].act); a.menu = .None; a.act(act) }
             return true
@@ -707,6 +716,28 @@ fn App.turn_month(mut a: App, by: i64) {
         m.month = "${to[..8]}01"
         a.menu = .Some(move m)
     }
+}
+
+/// Moves the day the keys are on, into other months. The first press puts it on the day shown,
+/// or on today, or on the month's first.
+fn App.walk_days(mut a: App, by: i64) {
+    let .Some(m) = a.menu.take() else { return }
+    let first = day_number(m.month)
+    let to = if m.at > 0 { first + m.at.to_i64() - 1 + by }
+        else {
+            let shown = a.calendar_shown(m)
+            let at = if shown.len() == 10 && shown[..8] == m.month[..8] { shown } else if a.today[..8] == m.month[..8] { a.today.clone() } else { m.month.clone() }
+            day_number(at)
+        }
+    let day = day_iso(to)
+    m.month = "${day[..8]}01"
+    m.at = (to - day_number(m.month) + 1).to_u64()
+    a.menu = .Some(move m)
+}
+
+/// The day the calendar marks: a field's date, or the journal's on screen.
+fn App.calendar_shown(mut a: App, m: Menu) -> str {
+    if m.name.len() > 0 { a.field_value(m.page, m.block, m.name) } else if a.on_note() && a.g.pages[a.page.to_u64()].journal { a.g.pages[a.page.to_u64()].date.clone() } else { "" }
 }
 
 /// The days a month's page shows, from its first week's Sunday: six weeks.
