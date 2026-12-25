@@ -1,0 +1,309 @@
+/// Another program writing or removing notes while they are open: what is being typed stays with
+/// its own block, keys act on the page they are in, and undo never writes over what came after.
+namespace grove.app
+
+fn Sit.outside(mut h: Sit, rel: str, text: str) needs { World } fails { grove.core.Error } {
+    grove.core.write_atomic("${h.dir}/$rel", text)?
+    h.a.watch_at = 0
+    h.a.watch()
+    h.go()
+}
+
+fn Sit.gone(mut h: Sit, rel: str) needs { World } {
+    assert (try std.sys.Fs.remove("${h.dir}/$rel")) is .Ok(_)
+    h.a.watch_at = 0
+    h.a.watch()
+    h.go()
+}
+
+fn Sit.page_id(h: Sit, name: str) -> u32 { h.a.g.find(name) ?? NONE }
+
+fn Sit.undo(mut h: Sit, n: u64) needs { World } { for _ in 0..n { h.key("Escape"); h.key("Cmd+z"); let _ = h.a.save(true) } }
+
+/// Chooses the block starting with these words, as Escape out of it does.
+fn Sit.choose(mut h: Sit, words: str) -> bool needs { World } {
+    if !h.at(words) { return false }
+    h.key("Escape")
+    h.a.chosen is .Some(_)
+}
+
+test "a task ticked in the sidebar leaves no key acting on another page's blocks" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n- two\n"), ("pages/q.md", "- TODO side\n")])?
+        h.page("p")
+        h.a.open_beside(h.page_id("q"), NONE)
+        h.go()
+        assert h.choose("one")
+        assert h.press("Done")
+        // Pressing in the sidebar ends the choice of blocks, so these find nothing to act on.
+        assert h.a.chosen is .None
+        h.key("Backspace")
+        h.a.paste("- pasted\n")
+        h.go()
+        assert h.file("pages/p.md") == "- one\n- two\n"
+        assert h.file("pages/q.md") == "- DONE side\n"
+        clear_folder(home)
+    } }
+}
+
+test "a page listed under the references, changed or removed outside, takes no keys" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for change in ["removed", "reloaded"] {
+            let home = made_home()?
+            let h = begin(home, [("pages/p.md", "- one\n- two\n"), ("pages/q.md", "- see [[p]]\n")])?
+            h.page("p")
+            assert h.choose("one")
+            if change == "removed" { h.gone("pages/q.md") } else { h.outside("pages/q.md", "- see [[p]], synced\n")? }
+            h.key("Backspace")
+            assert h.file("pages/p.md") == "- two\n"
+            assert h.file("pages/q.md") == (if change == "removed" { "(none)" } else { "- see [[p]], synced\n" })
+            // And typing goes on in the block it was in.
+            assert h.at("two")
+            if change == "removed" { grove.core.write_atomic("${h.dir}/pages/r.md", "- see [[p]]\n")?; h.a.watch_at = 0; h.a.watch(); h.go() }
+            else { h.outside("pages/q.md", "- see [[p]], again\n")? }
+            h.type(" typed")
+            assert h.file("pages/p.md") == "- two typed\n"
+            clear_folder(home)
+        }
+    } }
+}
+
+test "a sidebar page read again keeps its editor, and says the page changed" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- main\n"), ("pages/q.md", "- side\n")])?
+        h.page("p")
+        h.a.open_beside(h.page_id("q"), NONE)
+        h.go()
+        h.a.activate(1)
+        h.go()
+        assert h.at("side")
+        assert h.a.at == 1
+        h.outside("pages/q.md", "- side\n- two\n")?
+        assert h.a.at == 1 && h.a.edit is .Some(_)
+        assert h.sees("q changed on disk and was reloaded.")
+        h.type(" typed")
+        h.key("Enter")
+        assert h.file("pages/p.md") == "- main\n"
+        assert h.file("pages/q.md") == "- side typed\n- \n- two\n"
+        // The same when pages came or went, which reads the folder again.
+        h.outside("pages/new.md", "- new\n")?
+        assert h.a.at == 1 && h.a.edit is .Some(_)
+        h.type("more")
+        assert h.file("pages/q.md") == "- side typed\n- more\n- two\n"
+        clear_folder(home)
+    } }
+}
+
+test "undo after a removal outside puts back what the file held, and no redo empties it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- old\n")])?
+        h.page("p")
+        assert h.at("old")
+        h.type(" edited")
+        h.key("Escape")
+        assert h.file("pages/p.md") == "- old edited\n"
+        h.gone("pages/p.md")
+        h.undo(1)
+        assert h.file("pages/p.md") == "- old edited\n"
+        h.key("Shift+Cmd+z")
+        assert h.file("pages/p.md") == "- old edited\n"
+        // And undo goes on: the typing comes undone.
+        h.undo(2)
+        assert h.file("pages/p.md") == "- old\n"
+        clear_folder(home)
+    } }
+}
+
+test "undo never brings back a page removed unseen" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/a.md", "- old\n"), ("pages/b.md", "- b\n")])?
+        h.page("a")
+        assert h.at("old")
+        h.type(" edited")
+        h.key("Escape")
+        assert h.file("pages/a.md") == "- old edited\n"
+        h.page("b")
+        h.gone("pages/a.md")
+        h.undo(2)
+        assert h.file("pages/a.md") == "(none)"
+        clear_folder(home)
+    } }
+}
+
+test "undo never writes over a file made again, or one just arrived" {
+    provide { World } { provide { std.sys.Env.Test } {
+        // Made again before the undo, and seen.
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- old\n")])?
+        h.page("p")
+        assert h.at("old")
+        h.type(" edited")
+        h.key("Escape")
+        assert h.file("pages/p.md") == "- old edited\n"
+        h.gone("pages/p.md")
+        h.outside("pages/p.md", "- recreated\n")?
+        h.undo(3)
+        assert h.file("pages/p.md") == "- recreated\n"
+        clear_folder(home)
+        // Made again with no look at the disk in between.
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- old\n")])?
+        h.page("p")
+        h.gone("pages/p.md")
+        grove.core.write_atomic("${h.dir}/pages/p.md", "- recreated\n")?
+        h.undo(1)
+        assert h.file("pages/p.md") == "- recreated\n"
+        assert h.sees("was made again on disk")
+        assert h.sees("recreated")
+        clear_folder(home)
+        // A file that arrives for a page on screen which had none.
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- see [[new]]\n")])?
+        h.page("new")
+        h.outside("pages/new.md", "- arrived\n")?
+        h.undo(2)
+        assert h.file("pages/new.md") == "- arrived\n"
+        clear_folder(home)
+    } }
+}
+
+test "undoing a removal keeps the redo of other pages" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n"), ("pages/q.md", "- see [[p]]\n")])?
+        h.page("p")
+        h.gone("pages/q.md")
+        assert h.at("one")
+        h.type(" more")
+        h.key("Escape")
+        assert h.file("pages/p.md") == "- one more\n"
+        h.undo(1)
+        assert h.file("pages/p.md") == "- one\n"
+        h.undo(1)
+        assert h.file("pages/q.md") == "- see [[p]]\n"
+        h.key("Shift+Cmd+z")
+        assert h.file("pages/p.md") == "- one more\n"
+        assert h.file("pages/q.md") == "- see [[p]]\n"
+        clear_folder(home)
+    } }
+}
+
+test "an open @ list keeps to the block chosen, or to nothing" {
+    provide { World } { provide { std.sys.Env.Test } {
+        const_pot(true)?
+        const_pot(false)?
+    } }
+}
+
+/// Two blocks of one first line, the second chosen: after the page is read again it is linked when
+/// it can still be told for certain, and nothing is when it cannot.
+fn const_pot(kept: bool) needs { World, std.sys.Env.TestControl } fails { grove.core.Error } {
+    let home = made_home()?
+    let h = begin(home, [("pages/p.md", "- Dune\n"), ("pages/q.md", "- Red Pot #Maker\n- Red Pot #Maker\n")])?
+    h.page("p")
+    assert h.at("Dune")
+    h.type(" @Red")
+    assert h.a.menu is .Some(_)
+    h.key("Down")
+    let now = if kept { "- Red Pot #Maker\n- Red Pot #Maker\n- more\n" } else { "- Red Pot #Maker\n" }
+    h.outside("pages/q.md", now)?
+    h.key("Enter")
+    let notes = h.file("pages/p.md")
+    let theirs = h.file("pages/q.md")
+    if kept {
+        assert notes.starts_with("- Dune ((")
+        assert theirs.starts_with("- Red Pot #Maker\n- Red Pot #Maker\n  id:: ")
+    } else {
+        assert notes == "- Dune @Red\n"
+        assert theirs == "- Red Pot #Maker\n"
+    }
+    clear_folder(home)
+}
+
+test "a field value typed on a block changed outside is not written over it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- Dune\n  colour:: red\n"), ("pages/q.md", "- q\n")])?
+        h.page("p")
+        assert h.press("Change colour")
+        assert h.a.typing is .Some(_)
+        h.type("dish")
+        // Another page read again leaves it open, with its caret.
+        h.outside("pages/q.md", "- q, synced\n")?
+        assert h.a.typing is .Some(_)
+        h.outside("pages/p.md", "- Dune\n  colour:: blue\n")?
+        assert h.a.typing is .None
+            assert h.sees("was not saved.")
+        assert h.file("pages/p.md") == "- Dune\n  colour:: blue\n"
+        clear_folder(home)
+    } }
+}
+
+test "back to a zoom on a block deleted since shows the page" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n- two\n- three\n"), ("pages/q.md", "- q\n")])?
+        h.page("p")
+        let p = h.page_id("p")
+        let two = NONE
+        h.a.paint()
+        for r in h.a.rows.clone() { if r.kind == .Block && h.a.text_of(r.page, r.block) == "two" { two = r.block } }
+        assert two != NONE
+        h.a.act(Act.Zoom { page: p, block: two })
+        h.go()
+        assert h.a.zoom == two
+        h.page("q")
+        h.a.open_beside(p, NONE)
+        h.go()
+        h.a.activate(1)
+        h.go()
+        assert h.choose("two")
+        h.key("Backspace")
+        h.a.go_back()
+        h.go()
+        assert h.a.page == p && h.a.zoom == NONE
+        clear_folder(home)
+    } }
+}
+
+test "a new date format renames journals in Recent and Favorites, and says who links by the old names" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/a.md", "- see [[Dec 1st, 2026]]\n"), ("journals/2026_12_01.md", "- a day\n")])?
+        h.page("Dec 1st, 2026")
+        h.a.favorites = ["Dec 1st, 2026"]
+        h.a.set_format("yyyy-MM-dd")
+        h.go()
+        assert h.a.recent.contains("2026-12-01") && !h.a.recent.contains("Dec 1st, 2026")
+        assert h.a.favorites.len() == 1 && h.a.favorites[0] == "2026-12-01"
+        assert h.a.name(h.a.page) == "2026-12-01"
+        assert h.sees("1 page has one.")
+        assert h.file("pages/a.md") == "- see [[Dec 1st, 2026]]\n"
+        // A page that has a day's name in the new format stops the change.
+        h.outside("pages/Tue, 01.12.2026.md", "- mine\n")?
+        h.a.set_format("EEE, dd.MM.yyyy")
+        h.go()
+        assert h.sees("has a journal day's name")
+        assert h.a.g.find("2026-12-01") is .Some(_)
+        clear_folder(home)
+    } }
+}
+
+test "favorites differing in case are one, and a / list whose / has gone inserts nothing" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Home.md", "- x\n"), ("grove/config.json", "{\"favorites\":[\"Home\",\"home\"]}")])?
+        assert h.a.favorites.len() == 1
+        h.page("Home")
+        assert h.at("x")
+        h.a.menu = .Some(Menu { kind: .Slash, x: 0.0, y: 0.0, items: [MenuItem { label: "TODO" }], from: 0 })
+        h.a.act(Act.Pick { i: 0 })
+        h.go()
+        assert h.file("pages/Home.md") == "- x\n"
+        clear_folder(home)
+    } }
+}

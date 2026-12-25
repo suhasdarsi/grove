@@ -31,6 +31,8 @@ pub struct Menu {
     input: Input = Input {}
     /// Where in the block what is being completed starts.
     from: u64 = 0
+    /// What was chosen is gone from the list read anew: nothing is chosen for the person.
+    lost: bool = false
     /// Where what a reference field's pick replaces ends, and the type it takes.
     end: u64 = 0
     to: str = ""
@@ -304,6 +306,7 @@ fn App.take_completion(mut a: App, m: Menu, i: u64) {
     let closer = ""
     match m.kind {
         .Slash => {
+            if !head.ends_with("/") { return }
             let (text, at, more) = a.slash("${s[..m.from - 1]}$tail", m.from - 1, item.label)
             if a.edit.take() is .Some(e) { e.input = Input { text, caret: at, anchor: at }; a.edit = .Some(move e) }
             a.sync()
@@ -416,7 +419,9 @@ pub fn App.menu_key(mut a: App, k: Key) -> bool {
             if k.cmd || k.opt || k.shift && m.kind.passive() { return false }
             // Nothing is chosen in a reference field's list until a key walks it: the key is
             // the text's.
-            if m.at >= n && m.kind == .Refs { a.menu = .None; return false }
+            if m.at >= n && m.kind == .Refs && !m.lost { a.menu = .None; return false }
+            // The key neither links nor splits the line when what was chosen is gone.
+            if m.at >= n && m.lost { if n == 0 { a.menu = .None }; return true }
             if m.at < n { a.pick(m.at) } else { a.menu = .None }
         }
         "Escape" => { a.menu = .None; if m.kind == .Fields { a.field_at = .None } }

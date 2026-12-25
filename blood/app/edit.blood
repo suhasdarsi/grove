@@ -445,6 +445,8 @@ pub fn App.chosen_rows(mut a: App) -> Option<(u64, u64)> {
 /// The chosen blocks whose parent is not chosen too: what an op moves, children going along.
 pub fn App.tops(mut a: App) -> Vec<u32> {
     let .Some(range) = a.chosen_rows() else { return [] }
+    // Keys on chosen blocks act on their page, whatever else was last written to.
+    if a.chosen is .Some(c) { a.cur = c.page }
     let (lo, hi) = range
     let page = a.rows[lo].page
     let all: Vec<u32> = []
@@ -570,6 +572,7 @@ pub fn App.paste(mut a: App, raw: str) {
     if a.edit is .Some(e) {
         let (p, b) = (e.page, e.block)
         if !is_outline(text) { a.put_text(text); return }
+        a.cur = p
         let empty = e.input.text.len() == 0 && a.block(p, b).children.len() == 0
         a.paste_after(b, text, empty)
         return

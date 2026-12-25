@@ -128,27 +128,3 @@ fn App.paint_panes(mut a: App, from: Vec<f32>) {
     a.frame.rect(x, 0.0, 1.0, a.h, p.divider)
     a.frame.hit(x - 3.0, 0.0, 6.0, a.h, Act.PaneGrip, "Resize sidebar")
 }
-
-/// What the stack holds by name, to find it again in notes read anew.
-fn App.pane_places(mut a: App) -> Vec<Place> {
-    a.activate(0)
-    let out: Vec<Place> = []
-    for i in 1..a.sheets.len() {
-        let s = a.sheets[i]
-        out.push(Place { screen: s.screen, name: a.name(s.page), zoom: if s.zoom == NONE { [] } else { a.doc(s.page).path_of(s.zoom) ?? [] } })
-    }
-    out
-}
-
-fn App.put_panes(mut a: App, places: Vec<Place>) {
-    a.sheets.clear()
-    for t in places {
-        let name = t.name.clone()
-        if a.renamed.len() == 2 { if grove.core.same_name(a.renamed[0], name) { name = a.renamed[1].clone() } }
-        let .Some(p) = a.g.find(name) else { continue }
-        if a.sheets.len() == 0 { a.sheets.push(Sheet {}) }
-        let zoom = if t.zoom.len() == 0 { NONE } else if a.doc(p).locate(t.zoom) is .Some(x) { x.id } else { NONE }
-        a.sheets.push(Sheet { screen: t.screen, page: p, zoom })
-    }
-    a.renamed.clear()
-}

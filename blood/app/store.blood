@@ -81,7 +81,8 @@ pub fn open_app(move set: Settings, dir: str, made: bool, notice: str) -> App ne
     a.seed = match try std.Uuid.v4() { .Ok(id) => "$id", .Err(_) => "${std.sys.Clock.wall().ns}" }
     a.tick_clock()
     let read = grove.core.read_config(dir)
-    a.favorites = read.config.favorites.clone()
+    a.favorites = []
+    for f in read.config.favorites { if !a.is_favorite(f) { a.favorites.push(f.clone()) } }
     a.kept_favorites = a.favorites.clone()
     a.restyle()
     a.load_recent()
@@ -193,6 +194,14 @@ fn App.save_page(mut a: App, i: u64) -> bool needs { World } {
             ""
         } catch { grove.core.Error { message, kind } => if kind == .Changed { "changed" } else { message.clone() } }
         if r != "changed" { failed = r; break }
+        // What a removed page held is not written over one made again since.
+        if a.files[i].restoring {
+            a.files[i].restoring = false
+            a.files[i].dirty = false
+            if (try grove.core.read_file(path)) is .Ok(theirs) { a.take_page(i, theirs.clone()) }
+            a.say("$rel was made again on disk, so what it held before was not written over it.")
+            return true
+        }
         if tries > 3 { failed = "$rel keeps changing on the disk"; break }
         match try grove.core.read_file(path) {
             .Ok(theirs) => {
@@ -217,6 +226,7 @@ fn App.save_page(mut a: App, i: u64) -> bool needs { World } {
     a.files[i].base = move data
     a.files[i].had = true
     a.files[i].dirty = false
+    a.files[i].restoring = false
     a.files[i].stamp = stamp_of(path)
     true
 }
@@ -264,47 +274,70 @@ pub fn App.watch(mut a: App) needs { World } {
     // How days are named is not known while the folder's settings are away: pages keep theirs.
     if again && grove.core.cloud_placeholder("${a.g.dir}/${grove.core.CONFIG_FILE}") { again = false; changed = true }
     if again {
-        a.reload()
+        a.reload(true)
         if shown.len() > 0 { a.say("$shown was removed on disk.") }
     } else if changed { a.defs = a.g.defs(); a.turns += 1; a.stale = true }
 }
 
-/// Puts a page read again in place of the one held. The block being written stays the one at
-/// its place when its text is the same.
+/// Puts a page read again in place of the one held, carrying over what names its blocks. On
+/// the screen, what it replaces is a step of undo; unseen, its steps are let go of, for undone
+/// later they would put an older version over the new one.
 fn App.take_page(mut a: App, i: u64, move data: Vec<u8>) needs { World } {
     let p = i.to_u32()
-    let place: Vec<u64> = []
-    let caret: u64 = 0
-    let was = ""
-    if a.edit is .Some(e) { if e.page == p { place = a.doc(p).path_of(e.block) ?? []; caret = e.input.caret; was = e.input.text.clone() } }
-    let zoom: Vec<u64> = if a.page == p && a.zoom != NONE { a.doc(p).path_of(a.zoom) ?? [] } else { [] }
+    let held = a.hold()
+    let seen = a.on_screen(p)
+    let name = a.name(p)
+    if seen && a.files[i].had { a.keep_disk_step(p, a.g.pages[i].doc.clone()) }
+    else {
+        a.undo = [without(s, p) for s in a.undo if s.page != p]
+        a.redo = [without(s, p) for s in a.redo if s.page != p]
+    }
     a.g.pages[i].doc = grove.core.parse(data)
+    a.reads += 1
+    a.files[i].read = a.reads
     a.files[i].base = move data
     a.files[i].had = true
     a.files[i].failed = ""
-    a.undo = [without(s, p) for s in a.undo if s.page != p]
-    a.redo = [without(s, p) for s in a.redo if s.page != p]
-    if a.chosen is .Some(c) { if c.page == p { a.chosen = .None } }
+    a.files[i].restoring = false
+    a.defs = a.g.defs()
     a.forget_layout()
-    if a.page == p { a.zoom = if zoom.len() > 0 { match a.doc(p).locate(zoom) { .Some(x) => x.id, .None => NONE } } else { NONE } }
-    if place.len() > 0 {
-        a.edit = .None
-        a.menu = .None
-        if a.doc(p).locate(place) is .Some(x) { if a.text_of(p, x.id) == was { a.edit_at(p, x.id, caret); a.follow = false } }
+    for k in 0..held.sheets.len() {
+        let s = held.sheets[k].clone()
+        if s.name != name { continue }
+        let zoom = if s.zoom is .Some(m) { m.same(a.doc(p)) ?? NONE } else { NONE }
+        if k == a.at { a.zoom = zoom } else if k < a.sheets.len() { a.sheets[k].zoom = zoom }
     }
+    // Said first: that something typed was not saved matters more.
+    if seen { a.say("$name changed on disk and was reloaded.") }
+    a.find_held(held)
+}
+
+/// What the disk replaced, or removed, as a step of undo.
+fn App.keep_disk_step(mut a: App, p: u32, move was: grove.core.Doc, removal: bool = false) {
+    let focus = NONE
+    let caret: u64 = 0
+    if a.edit is .Some(e) { if e.page == p { focus = e.block; caret = e.input.caret } }
+    let zoom = if a.page == p { a.zoom } else { NONE }
+    a.keep_step(Step { page: p, doc: move was, focus, caret, zoom, removal, read: a.files[p.to_u64()].read })
 }
 
 /// Reads the whole folder again: pages came or went. Everything typed is saved first; when a
-/// page cannot be, nothing is read.
-pub fn App.reload(mut a: App) needs { World } {
+/// page cannot be, nothing is read. Another program's changes (`outside`) leave the history of
+/// undo standing, but for what could write over them.
+pub fn App.reload(mut a: App, outside: bool) needs { World } {
     if !a.save(true) { return }
-    let panes = a.pane_places()
+    let renamed = a.renamed.clone()
+    a.renamed.clear()
+    let held = a.hold()
+    held.rename(renamed)
+    let old_names = [p.name.clone() for p in a.g.pages]
+    let had: Vec<bool> = [f.had for f in a.files]
+    let bases: Vec<Vec<u8>> = [f.base.clone() for f in a.files]
+    let restoring: Vec<bool> = [f.restoring for f in a.files]
+    let seen: Vec<bool> = [a.on_screen(i.to_u32()) for i in 0..a.g.pages.len()]
+    let docs: Vec<grove.core.Doc> = []
+    for i in 0..a.g.pages.len() { docs.push(if outside && seen[i] { a.g.pages[i].doc.clone() } else { grove.core.Doc.new() }) }
     let dir = a.g.dir.clone()
-    let here = a.here()
-    let place: Vec<u64> = []
-    let caret: u64 = 0
-    let on = ""
-    if a.edit is .Some(e) { place = a.doc(e.page).path_of(e.block) ?? []; caret = e.input.caret; on = a.name(e.page) }
     let g = match try grove.core.load_graph(dir) { .Ok(g) => g.clone(), .Err(e) => { a.say(e.message.clone()); return } }
     keep_away(mut g, a.g)
     a.g = move g
@@ -314,16 +347,71 @@ pub fn App.reload(mut a: App) needs { World } {
     a.chosen = .None
     a.menu = .None
     a.kept = []
-    a.undo.clear()
-    a.redo.clear()
     a.finds.clear()
     a.turns += 1
-    a.put_panes(panes)
     a.forget_layout()
-    let scroll = here.scroll
-    a.show(move here)
-    a.scroll = scroll
-    if on.len() > 0 { if a.g.find(on) is .Some(p) { if a.doc(p).locate(place) is .Some(x) { a.edit_at(p, x.id, caret); a.follow = false } } }
+    a.sheets.clear()
+    a.at = 0
+    a.active = 0
+    if held.sheets.len() > 0 {
+        let s = held.sheets[0].clone()
+        a.show(Place { screen: s.screen, name: s.name.clone(), untagged: a.untagged, scroll: s.scroll })
+        if s.zoom is .Some(m) { a.zoom = m.same(a.doc(a.page)) ?? NONE }
+    }
+    let active: u64 = 0
+    for k in 1..held.sheets.len() {
+        let s = held.sheets[k].clone()
+        let .Some(p) = a.g.find(s.name) else { continue }
+        if a.sheets.len() == 0 { a.sheets.push(Sheet {}) }
+        let zoom = if s.zoom is .Some(m) { m.same(a.doc(p)) ?? NONE } else { NONE }
+        a.sheets.push(Sheet { screen: s.screen, page: p, zoom, scroll: s.scroll })
+        if k == held.active { active = a.sheets.len() - 1 }
+    }
+    if active > 0 { a.take_sheet(active); a.active = active }
+    if outside { a.carry_history(old_names, had, bases, restoring, seen, docs) } else { a.undo.clear(); a.redo.clear() }
+    a.find_held(held)
+}
+
+/// The steps of undo after pages came or went: each follows its page by name. A page changed or
+/// removed on the screen gets a step that writes back what it held; one changed, removed or
+/// made unseen loses its steps.
+fn App.carry_history(mut a: App, names: Vec<str>, had: Vec<bool>, bases: Vec<Vec<u8>>, restoring: Vec<bool>, seen: Vec<bool>, docs: Vec<grove.core.Doc>) {
+    let to: Vec<u32> = []
+    let disk: Vec<(u32, u64, bool)> = []
+    for i in 0..names.len() {
+        let now = a.g.find(names[i])
+        let there = if now is .Some(p) { a.g.pages[p.to_u64()].has_file() } else { false }
+        let dest = NONE
+        if had[i] && there {
+            let p = now ?? NONE
+            if a.files[p.to_u64()].base.view_of() == bases[i].view_of() { dest = p }
+            else if seen[i] { dest = p; disk.push((p, i, false)) }
+        } else if had[i] && !there && seen[i] {
+            // Removed while on the screen: made again, empty, for the step to fill.
+            dest = a.page_named(names[i])
+            disk.push((dest, i, true))
+        } else if !had[i] && !there {
+            dest = now ?? NONE
+        }
+        to.push(dest)
+    }
+    a.undo = [moved_step(s, to) for s in a.undo if s.page.to_u64() < to.len() && to[s.page.to_u64()] != NONE]
+    a.redo = [moved_step(s, to) for s in a.redo if s.page.to_u64() < to.len() && to[s.page.to_u64()] != NONE]
+    for d in disk {
+        let (p, i, removal) = d
+        a.keep_disk_step(p, docs[i].clone(), removal)
+    }
+}
+
+/// A step under its page's new number.
+fn moved_step(s: Step, to: Vec<u32>) -> Step {
+    let out = s.clone()
+    out.page = to[s.page.to_u64()]
+    if out.also is .Some(other) {
+        let (q, doc) = other
+        out.also = if q.to_u64() < to.len() && to[q.to_u64()] != NONE { .Some((to[q.to_u64()], doc.clone())) } else { .None }
+    }
+    out
 }
 
 // ---- what was asked for
@@ -370,12 +458,12 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
                     a.edit = .None
                     a.renamed = [from.clone(), to.clone()]
                     a.screen = .Journal
-                    a.reload()
+                    a.reload(false)
                     a.show(Place { screen: if grove.core.same_name(a.rename_back, from) { Screen.Tag } else { Screen.Page }, name: to.clone() })
                     a.rename_back = ""
                     if done.warnings.len() > 0 { a.say(done.warnings[0].clone()) }
                 }
-                .Err(e) => { a.say("Not renamed: ${e.message}"); a.rename_back = ""; a.reload() }
+                .Err(e) => { a.say("Not renamed: ${e.message}"); a.rename_back = ""; a.reload(false) }
             }
         }
         .TrashPage { name } => {
@@ -385,7 +473,7 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
                 .Ok(_) => {
                     if a.is_favorite(name) { a.favorites = [f.clone() for f in a.favorites if !grove.core.same_name(f, name)]; a.keep_favorites() }
                     a.screen = .Journal
-                    a.reload()
+                    a.reload(false)
                     a.say("“$name” is in Trash.")
                 }
                 .Err(e) => a.say("Not moved to Trash: ${e.message}")
@@ -399,7 +487,7 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
                 let res = grove.core.apply_field_rename(plan, grove.core.backup_stamp())?
                 res.failure.clone()
             } catch { e => e.message.clone() }
-            a.reload()
+            a.reload(false)
             a.say(if failed.len() > 0 { failed } else { "$from is now $to in every note." })
         }
         .LoadTrash => { match try grove.core.list_recycled(dir) { .Ok(l) => a.trash = l.clone(), .Err(e) => a.say(e.message.clone()) }; a.stale = true }
@@ -408,7 +496,7 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
             for t in a.trash {
                 if t.file != file { continue }
                 match try grove.core.restore_entry(dir, t, name) {
-                    .Ok(rel) => { a.reload(); a.todo.push(.LoadTrash); a.say("Restored as $rel.") }
+                    .Ok(rel) => { a.reload(false); a.todo.push(.LoadTrash); a.say("Restored as $rel.") }
                     .Err(e) => a.say(e.message.clone())
                 }
                 return
@@ -431,7 +519,7 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
                 .Ok(r) => { let why = r.failure(); a.say(if why.len() > 0 { why } else { "Converted ${plural(r.converted.len(), "page")}. The files as they were are in grove/bak." }) }
                 .Err(e) => a.say(e.message.clone())
             }
-            a.reload()
+            a.reload(false)
             a.todo.push(.PlanTags)
         }
         .OpenGraph { dir: typed } => a.open_folder(typed, false)
@@ -472,8 +560,8 @@ fn App.delete_tag(mut a: App, tag: str, fields: bool, sure: bool) needs { World 
         return
     }
     match try grove.core.apply_tag_deletion(dir, plan, grove.core.backup_stamp()) {
-        .Ok(r) => { a.screen = .Journal; a.reload(); a.go(.Pages); a.say(if r.failure.len() > 0 { r.failure.clone() } else { "Deleted #$tag." }) }
-        .Err(e) => { a.reload(); a.say(e.message.clone()) }
+        .Ok(r) => { a.screen = .Journal; a.reload(false); a.go(.Pages); a.say(if r.failure.len() > 0 { r.failure.clone() } else { "Deleted #$tag." }) }
+        .Err(e) => { a.reload(false); a.say(e.message.clone()) }
     }
 }
 
@@ -520,8 +608,37 @@ pub fn App.tick(mut a: App) needs { World } {
 /// Names the days another way from now on: the setting is the folder's own.
 fn App.set_format(mut a: App, format: str) needs { World } {
     if !a.all_saved() { return }
+    // The journals' old names and new, in pairs, and the pages that link by an old one.
+    let renamed: Vec<str> = []
+    let linking: Vec<str> = []
+    for i in 0..a.g.pages.len() {
+        if !a.g.pages[i].journal { continue }
+        let old = a.g.pages[i].name.clone()
+        let name = try { grove.core.journal_name(a.g.pages[i].date, format)? } catch { _ => old.clone() }
+        if name == old { continue }
+        // The day would hide the page of that name, and after a restart the page the day.
+        if a.g.find(name) is .Some(q) {
+            let other = q.to_u64()
+            if !a.g.pages[other].journal && a.g.pages[other].has_file() { a.say("The page \"${a.g.pages[other].name}\" has a journal day's name in that format. Rename it first."); return }
+        }
+        for r in a.g.backlinks(old) { if !linking.contains(r.page) { linking.push(r.page.clone()) } }
+        renamed.push(old)
+        renamed.push(move name)
+    }
     if (try grove.core.update_config(a.g.dir, { mut c => c.title_format = format.clone() })) is .Err(e) { a.say("Not changed: ${e.message}"); return }
-    a.reload()
+    // All at once: names can swap (dd/MM to MM/dd).
+    a.recent = [now_named(renamed, n) for n in a.recent]
+    a.recent_kept = false
+    for i in 0..a.back.len() { a.back[i].name = now_named(renamed, a.back[i].name) }
+    for i in 0..a.fwd.len() { a.fwd[i].name = now_named(renamed, a.fwd[i].name) }
+    let favorites = [now_named(renamed, n) for n in a.favorites]
+    let moved = false
+    for i in 0..favorites.len() { if favorites[i] != a.favorites[i] { moved = true } }
+    if moved { a.favorites = move favorites; a.keep_favorites() }
+    a.renamed = move renamed
+    a.reload(false)
+    let n = linking.len()
+    if n > 0 { a.say("Journals are renamed. Links to days by their old names are not rewritten: $n ${if n == 1 { "page has" } else { "pages have" }} one.") }
 }
 
 /// This program's own file, by its whole path.
