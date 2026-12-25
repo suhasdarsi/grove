@@ -14,9 +14,10 @@ TAGS = ["Post", "idea", "Blog Post", "Person", "Action Item", "x/y", "é"]
 FIELDS = ["Status", "Due", "Owner", "Score", "Kind", "Link", "Done", "Total"]
 OPTIONS = ["Draft", "Done", "In Review", "Ünï"]
 VALUES = OPTIONS + ["", "3", "1,200.5", "2026-01-02", "[[Jan 2nd, 2026]]", "[[Ann]]", "[[Ann]] [[Bob]]", "yes", "Draft, Done",
-                    "https://a.b/c", "x@y.zz", "draft", "some text"]
+                    "https://a.b/c", "x@y.zz", "draft", "some text",
+                    "Ann", "bob", "((u1))", "[[Ann]], ((u2))", "[[Q]] ((u9))"]
 NAMES = TAGS + ["Ann", "Bob", "Notes", "A/B", "Q", "today is", "Jan 2nd, 2026", "What?", "2026-01-02"]
-KINDS = ["text", "number", "choice", "multi-select", "date", "checkbox", "url", "email", "relation", "rollup", "bogus"]
+KINDS = ["text", "number", "choice", "multi-select", "date", "checkbox", "url", "email", "relation", "rollup", "reference", "ref", "bogus"]
 DONE = {}  # commands that succeeded, so a run shows what it covered
 STAMP = re.compile(rb"\d{8}T\d{6}\.\d+|\d{4}-\d\d-\d\dT[\d_:]+(\.\d+)*(Z|[+-]\d\d:\d\d)?")
 
@@ -39,10 +40,18 @@ def definition(r):
             out.append("\t\t- type: " + kind)
             if kind in ("choice", "multi-select"):
                 out.append("\t\t- options: " + ", ".join(r.sample(OPTIONS, r.randint(1, 4))))
-            if kind == "relation":
+            if kind == "relation" and r.random() < 0.8:
                 out.append("\t\t- relation-tag: " + r.choice(TAGS))
+            if kind in ("reference", "ref") and r.random() < 0.85:
+                t = r.choice(TAGS + ["", "Nobody"])
+                out.append("\t\t- from: " + r.choice([t, t, "#" + t, "[[%s]]" % t]))
             if kind == "rollup":
                 out += ["\t\t- rollup-via: " + r.choice(FIELDS), "\t\t- rollup-property: " + r.choice(FIELDS), "\t\t- rollup-calculate: count"]
+    # Starter content: a definition's other children.
+    if r.random() < 0.4:
+        for row in r.sample(["\t- Notes", "\t- TODO read %s" % tag_text(r), "\t-", "\t- **Agenda**\n\t\t- first\n\t\t- second",
+                             "\t- kept\n\t  id:: s1", "\t- folded\n\t  collapsed:: true\n\t\t- in", "\t- ```\n\t  code\n\t  ```", "\t- two\n\t  lines"], r.randint(1, 3)):
+            out.insert(r.randint(2, len(out)) if r.random() < 0.3 else len(out), row)
     return out
 
 
@@ -93,6 +102,13 @@ def page(r, name):
             out.append("")
     elif k < 0.7:
         out += ["%s:: %s" % (r.choice(FIELDS), r.choice(VALUES)), ""]
+    elif k < 0.74:
+        # What a type taken off leaves behind.
+        for f in r.sample(FIELDS, r.randint(1, 3)):
+            out.append("%s: %s" % (f, r.choice(VALUES)))
+        out.append("")
+    elif k < 0.76:
+        out += ["-"]
     if name in TAGS and r.random() < 0.8:
         out += definition(r)
     out += body(r)
