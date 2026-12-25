@@ -477,3 +477,31 @@ test "Configure supertag on a page opens the definition beside the page" {
         clear_folder(home)
     } }
 }
+
+test "a text field's editor offers pages after @ and [[, and closes only [[ and ((" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let files = writers()
+        files.push(("pages/Book.md", BOOK.clone()))
+        files.push(("pages/Dune.md", "#Book\nAuthor:\n\n- body\n"))
+        let h = begin(home, files)?
+        h.page("Dune")
+        assert h.press("Change Author")
+        h.type("see @jun")
+        // The pick goes into the line, which is still being typed.
+        h.key("Enter")
+        h.key("Enter")
+        assert h.file("pages/Dune.md") == "#Book\nAuthor: see [[June]]\n\n- body\n"
+        assert h.press("Change Author")
+        h.type("[[Ad")
+        assert labels(h).starts_with("Ada")
+        h.key("Enter")
+        h.key("Enter")
+        assert h.file("pages/Dune.md") == "#Book\nAuthor: [[Ada]]\n\n- body\n"
+        assert h.press("Change Author")
+        h.type("a (b")
+        h.key("Enter")
+        assert h.file("pages/Dune.md") == "#Book\nAuthor: a (b\n\n- body\n"
+        clear_folder(home)
+    } }
+}
