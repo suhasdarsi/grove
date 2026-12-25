@@ -197,17 +197,30 @@ func (g *graph) dayClash(format string) string {
 	return ""
 }
 
-// setDateFormat names the journals in format.
-func (g *graph) setDateFormat(format string) bool {
+// setDateFormat names the journals in format. It returns each renamed
+// day's old name and new (nil when the format is the one in use), and the
+// pages never written whose name a day took, each with that day. A day
+// whose new name is a written page's keeps its old one.
+func (g *graph) setDateFormat(format string) (renamed map[string]string, displaced map[*pageState]*pageState) {
 	if format == g.dateFmt {
-		return false
+		return nil, nil
 	}
 	g.dateFmt = format
+	renamed, displaced = map[string]string{}, map[*pageState]*pageState{}
 	var days []*pageState
 	for k, p := range g.byName {
 		if d := p.date(); d != "" {
+			name := g.dayName(d)
+			if q := g.byName[strings.ToLower(name)]; q != nil && q != p && q.date() == "" {
+				if q.exists || q.unsaved() {
+					continue
+				}
+				displaced[q] = p
+			}
 			delete(g.byName, k)
-			p.name = g.dayName(d)
+			if name != p.name {
+				renamed[p.name], p.name = name, name
+			}
 			days = append(days, p)
 		}
 	}
@@ -216,7 +229,7 @@ func (g *graph) setDateFormat(format string) bool {
 	}
 	g.gen++
 	g.filesGen++
-	return true
+	return renamed, displaced
 }
 
 // readStamped reads the file at path and its stamp, from the one open

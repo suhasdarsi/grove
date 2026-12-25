@@ -62,25 +62,7 @@ func (a *app) renamePage(p *pageState, name string) bool {
 	p.name, p.rel = name, core.PageFileFor(name, a.g.dateFmt)
 	a.g.byName[strings.ToLower(name)] = p
 	if stale != nil && stale != p { // Back, Forward and the sidebar go to the renamed page, never the empty one it replaced
-		a.dropStore(stale)
-		for _, ps := range []*[]place{&a.back, &a.fwd} {
-			for i := range *ps {
-				if (*ps)[i].p == stale {
-					(*ps)[i].p = p
-				}
-				if (*ps)[i].fp == stale {
-					(*ps)[i].fp = p
-				}
-			}
-		}
-		for i := range a.pane {
-			if a.pane[i].p == stale {
-				a.pane[i].p, a.pane[i].path = p, nil
-			}
-			if sh := a.pane[i].s; sh != nil && sh.shown == stale {
-				sh.shown, sh.zoom = p, nil
-			}
-		}
+		a.replacePage(stale, p)
 	}
 	pages := 0
 	for _, q := range a.g.byName {
@@ -313,6 +295,39 @@ func (a *app) deletePage(p *pageState) {
 	}
 	a.notice = fmt.Sprintf("Moved %q to Trash. Restore it from Settings › Trash.", p.name)
 	a.updateShortcuts(p.name, "")
+}
+
+// replacePage has Back, Forward and every sheet that showed q, a page with
+// nothing of its own, show p, which took its name.
+func (a *app) replacePage(q, p *pageState) {
+	a.dropStore(q)
+	a.dropUndo(q)
+	for _, ps := range []*[]place{&a.back, &a.fwd} {
+		for i := range *ps {
+			if (*ps)[i].p == q {
+				(*ps)[i].p = p
+			}
+			if (*ps)[i].fp == q {
+				(*ps)[i].fp = p
+			}
+		}
+	}
+	for i := range a.pane {
+		if a.pane[i].p == q {
+			a.pane[i].p, a.pane[i].path = p, nil
+		}
+	}
+	for _, sh := range a.sheets() {
+		if sh.shown == q {
+			sh.shown, sh.zoom = p, nil
+		}
+	}
+	if a.editing != nil && q.doc.PathOf(a.editing) != nil {
+		a.stopEditing()
+	}
+	if a.cur == q {
+		a.cur = p
+	}
 }
 
 // titleCommit ends editing the title, renaming the page when asked;

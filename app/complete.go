@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/rand"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf16"
@@ -27,6 +28,8 @@ type completion struct {
 	to     string   // a reference field: the type it takes
 	// a reference field: [[, (( or @ was open at the caret
 	linking bool
+	stale   bool // a page was read again: listed anew
+	lost    bool // what was chosen could not be told again in the new list
 }
 
 // tokAt is a completion of @: pages and tagged blocks.
@@ -41,6 +44,44 @@ type acItem struct {
 	p      *pageState  // a block's page
 	b      *core.Block // a block, for (( and @
 	tag    string      // @: the tagged block's type
+	nth    int         // a block: how many of its name come before it on its page
+	of     int         // and how many there are
+}
+
+// placeTwins numbers the blocks of one name on one page, listed in the
+// order they have there: what tells them again once the page is read anew.
+func placeTwins(items []acItem) {
+	type twin struct {
+		p    *pageState
+		name string
+	}
+	n := map[twin]int{}
+	for i, it := range items {
+		if it.b != nil {
+			items[i].nth = n[twin{it.p, it.name}]
+			n[twin{it.p, it.name}]++
+		}
+	}
+	for i, it := range items {
+		items[i].of = n[twin{it.p, it.name}]
+	}
+}
+
+// is reports whether it, in a list made anew, is certainly what was chosen
+// as was: a block by itself, else on its page by id, else by its place
+// among as many of its name.
+func (it acItem) is(was acItem) bool {
+	switch {
+	case was.b == nil:
+		return it.b == nil && it.name == was.name && it.tag == was.tag && it.create == was.create
+	case it.b == was.b:
+		return true
+	case it.b == nil || it.p != was.p:
+		return false
+	case was.b.ID != "":
+		return it.b.ID == was.b.ID
+	}
+	return it.name == was.name && it.tag == was.tag && it.nth == was.nth && it.of == was.of
 }
 
 const (
@@ -120,6 +161,10 @@ func completionAt(text string, caret int) (kind tokKind, start int, ok bool) {
 // updateCompletion opens, updates or closes the list for the text and
 // caret as they are now.
 func (a *app) updateCompletion() {
+	if old := a.ac; old != nil && old.stale {
+		a.ac = nil
+		defer a.chooseAgain(old)
+	}
 	field := a.fieldCompletes()
 	if a.editing == nil && !field {
 		a.ac = nil
@@ -189,6 +234,22 @@ func (a *app) updateCompletion() {
 	}
 }
 
+// chooseAgain moves the choice in the list made anew to what was chosen
+// in old. When that cannot be told for certain, nothing is chosen.
+func (a *app) chooseAgain(old *completion) {
+	if a.ac == nil {
+		return
+	}
+	if old.chosen < 0 || old.chosen >= len(old.items) { // nothing was
+		if old.lost || len(old.items) > 0 {
+			a.ac.chosen, a.ac.lost = -1, old.lost
+		}
+		return
+	}
+	a.ac.chosen = slices.IndexFunc(a.ac.items, func(it acItem) bool { return it.is(old.items[old.chosen]) })
+	a.ac.lost = a.ac.chosen < 0
+}
+
 // findPages lists the pages whose names hold query, without regard to
 // case: the name itself first, then names starting with it, then the
 // rest, shorter first; "New page" last when no page has the name.
@@ -231,6 +292,7 @@ func (a *app) taggedChoices() []acItem {
 			}
 		})
 	}
+	placeTwins(out)
 	return out
 }
 
@@ -353,7 +415,7 @@ func (a *app) findBlocks(query string) []acItem {
 	var out []acItem
 	for _, p := range a.g.files() {
 		walk(p.doc.Blocks, func(b *core.Block) {
-			if len(out) >= acBlocks || b == a.editing || b.Pre {
+			if b == a.editing || b.Pre {
 				return
 			}
 			if line, match := matchingLine(b.Content, q); match != nil {
@@ -364,7 +426,8 @@ func (a *app) findBlocks(query string) []acItem {
 			break
 		}
 	}
-	return out
+	placeTwins(out) // whole pages were read: each name's count is right
+	return out[:min(len(out), acBlocks)]
 }
 
 // completed is the text with item put in for what was typed, and where
@@ -374,7 +437,10 @@ func (a *app) completed(text string, caret int, it acItem) (s string, at int, re
 	r := []rune(text)
 	ac := a.ac
 	if ac.kind == tokSlash {
-		return applySlash(text, min(ac.start, caret), caret, it.name, a.clock(), a.dayName)
+		if start := min(ac.start, caret); start >= 1 && caret <= len(r) {
+			return applySlash(text, start, caret, it.name, a.clock(), a.dayName)
+		}
+		return text, caret, false // the / went before the list was drawn again
 	}
 	start := min(ac.start, caret)
 	head, tail := string(r[:start]), string(r[caret:])
@@ -412,6 +478,10 @@ func (a *app) completed(text string, caret int, it acItem) (s string, at int, re
 // property, written to its page's file) if it has none.
 func (a *app) blockID(it acItem) string {
 	if it.b.ID != "" {
+		if _, b := a.g.block(it.b.ID); b == nil { // deleted since the list was made
+			a.notice = "That block was deleted; choose another."
+			return ""
+		}
 		return it.b.ID
 	}
 	if err := a.openQuiet(it.p); err != nil { // the file as it is now: the id is written into it
@@ -446,7 +516,7 @@ func newUUID() string {
 func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
 	ac := a.ac
 	n := len(ac.items)
-	if n == 0 && (ac.kind == tokAt || ac.kind == tokField || ac.kind == tokRefField) {
+	if n == 0 && !ac.lost && (ac.kind == tokAt || ac.kind == tokField || ac.kind == tokRefField) {
 		return false // no list shown: the keys are the text's
 	}
 	switch {
@@ -456,6 +526,12 @@ func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
 	case k.Key == ui.KeyUp && k.Mods == 0 && n > 0:
 		ac.chosen = (max(ac.chosen, 0) + n - 1) % n
 		ac.reveal = true
+	case (k.Key == ui.KeyEnter || k.Key == ui.KeyTab) && k.Mods == 0 && ac.lost && ac.chosen < 0:
+		// What was chosen is gone: the key neither links nor splits the
+		// line. With no list on screen it closes the list.
+		if n == 0 {
+			a.acShut, a.ac = text, nil
+		}
 	case (k.Key == ui.KeyEnter || k.Key == ui.KeyTab) && k.Mods == 0 && n > 0 && ac.chosen >= 0:
 		s := a.selectCompletion(text, caret, ac.items[ac.chosen])
 		if s != text {
@@ -474,6 +550,7 @@ func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
 
 // selectCompletion runs the same choice from the keyboard and mouse.
 func (a *app) selectCompletion(text string, caret int, it acItem) string {
+	a.editHere()
 	ac := a.ac
 	switch ac.kind {
 	case tokField:

@@ -46,6 +46,10 @@ type supertagEdit struct {
 	text, before string
 	ref          ui.Ref
 	focused      bool
+	waiting      bool // its row was keyed anew: the focus is on its way back
+	keys         bool // the input had the keyboard last frame
+	anchor       int  // what was selected in it then, to the caret
+	caret        int
 	seen         bool
 	done         int      // 1 commits edits, 2 confirms new notes, -1 cancels
 	colorMenu    bool     // The option menu temporarily holds keyboard focus.
@@ -237,17 +241,29 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 		edit.toEnd = false
 		input.ReplaceText(0, math.MaxInt, edit.text) // the input's own copy too, caret after it
 	}
+	if edit.waiting && !input.Focused() { // a new input: what was selected in the old one
+		input.SetTextSelection(edit.anchor, edit.caret)
+	}
 	if a.fieldCompletes() {
 		a.fieldCompletion(c, edit, input)
+	}
+	if input.Focused() {
+		edit.waiting = false
 	}
 	if input.Focused() && !edit.focused {
 		if !edit.multi { // a multi-select types on after its options
 			input.SetTextSelection(0, runeLen(edit.text))
 		}
 		edit.focused = true
-	} else if !input.Focused() && edit.focused && !edit.colorMenu && !edit.newNote && edit.done == 0 {
+	} else if !input.Focused() && edit.focused && !edit.waiting && !edit.colorMenu && !edit.newNote && edit.done == 0 {
 		edit.done = 1
 		c.Invalidate()
+	}
+	if input.Focused() {
+		edit.anchor, edit.caret = input.TextAnchorCaret()
+	}
+	if !edit.waiting {
+		edit.keys = input.FocusWithin()
 	}
 }
 

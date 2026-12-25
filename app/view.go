@@ -949,6 +949,7 @@ func (a *app) editProp(p *pageState, b *core.Block, i int, kv [2]string) {
 	a.selAnchor, a.selHead = nil, nil
 	a.propPage, a.propBlock, a.propIn = p, b, a.sheet
 	a.propEdit, a.propKey, a.propText, a.propHad, a.propDone = i, kv[0], kv[1], false, 0
+	a.propWait = false
 	a.propRef.Focus()
 }
 
@@ -975,7 +976,10 @@ func (a *app) propInput(c *ui.Context) {
 	switch {
 	case a.propDone != 0:
 	case in.Focused():
-		a.propHad = true
+		a.propHad, a.propWait = true, false
+		a.propSel[0], a.propSel[1] = in.TextAnchorCaret()
+	case a.propWait: // a new input: what was selected in the old one
+		in.SetTextSelection(a.propSel[0], a.propSel[1])
 	case a.propHad:
 		a.propDone = 1
 	}

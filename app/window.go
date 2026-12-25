@@ -346,8 +346,22 @@ func configPath(dir string) string { return filepath.Join(dir, filepath.FromSlas
 // loadFavorites reads the favorites from the graph's config.
 func (a *app) loadFavorites() {
 	c, _ := core.ReadConfig(a.dir)
-	a.favorites = c.Favorites
+	a.favorites = uniqueFold(c.Favorites)
 	a.favGen++
+}
+
+// uniqueFold is names without the later ones that differ only in case: a
+// page is listed once.
+func uniqueFold(names []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, n := range names {
+		if k := strings.ToLower(n); !seen[k] {
+			seen[k] = true
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 func (a *app) isFavorite(name string) bool {
@@ -381,7 +395,7 @@ func (a *app) toggleFavorite(name string) {
 		a.notice = "Could not save the favorites: " + err.Error()
 		return
 	}
-	a.favorites = next
+	a.favorites = uniqueFold(next)
 	a.favGen++
 	a.configStamp, _ = stampOf(a.configPath())
 }

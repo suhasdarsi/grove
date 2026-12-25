@@ -117,6 +117,9 @@ type snapshot struct {
 	// the view: no navigation, zoom or editor change.
 	quiet bool
 	also  *snapshot // another page the step wrote (a field added to a type): put back with it
+	// removal: the step a page's file removed outside makes; undone, it
+	// writes the file again, with no redo.
+	removal bool
 }
 
 // Undo keeps a whole copy of the page per step. The oldest steps are let
@@ -243,6 +246,7 @@ type app struct {
 	blockFocused   bool            // editing's text field has the keyboard this frame (not the palette, Find, a title…)
 	outlineFocused bool            // the outline (which takes the keys for chosen blocks) has the keyboard this frame
 	editTags       map[string]bool // tags already present or applied during this editing session
+	editPage       *pageState      // the page the edited block is on (editHere)
 	grew           *core.Block     // a leaf given its fields while being edited: Enter still goes to a new next block
 	fieldAt        *core.Block     // an empty block > was typed in: it lists its parent's fields
 	selectPrefix   int
@@ -336,6 +340,8 @@ type app struct {
 	propText  string
 	propRef   ui.Ref
 	propHad   bool
+	propWait  bool   // its row was keyed anew: the focus is on its way back
+	propSel   [2]int // what was selected in it last frame, anchor and caret
 	propDone  int
 
 	// The window: the sidebar's rows and list, whether it is hidden, the
@@ -511,6 +517,8 @@ type place struct {
 	p            *pageState
 	fp           *pageState // the page of focus: in the journal, any day
 	zoom         []int
+	zoomed       *core.Block    // the block zoomed, to follow it while zoomedIn
+	zoomedIn     *core.Document // is still its page's document
 	focus        []int
 	caret        int
 	selectPrefix int // select the starter title of a new tagged block
@@ -523,7 +531,11 @@ func (a *app) here() place {
 		return place{pages: a.pageList}
 	}
 	first, _ := a.list.Visible()
-	return place{journal: a.journal, p: a.shown, tagDetail: a.supertagDetail, fp: a.cur, zoom: a.pathIn(a.shown, a.zoom), focus: a.pathIn(a.cur, a.editing), caret: a.caret, top: first}
+	h := place{journal: a.journal, p: a.shown, tagDetail: a.supertagDetail, fp: a.cur, zoom: a.pathIn(a.shown, a.zoom), focus: a.pathIn(a.cur, a.editing), caret: a.caret, top: first}
+	if a.zoom != nil {
+		h.zoomed, h.zoomedIn = a.zoom, a.shown.doc
+	}
+	return h
 }
 
 // openPage opens p as following a link does: back comes here.
@@ -619,13 +631,21 @@ func (a *app) show(to place) {
 		a.notice = fmt.Sprintf("%q was deleted. Writing here makes it again; Settings › Trash can restore it.", p.name)
 	}
 	a.zoom = p.doc.At(to.zoom)
+	if to.zoomed != nil && to.zoomedIn == p.doc { // that block, moved or gone, never its neighbour
+		a.zoom = nil
+		if p.doc.PathOf(to.zoomed) != nil {
+			a.zoom = to.zoomed
+		}
+	}
 	a.version++
 	a.list.ScrollTo(to.top, ui.Start)
 	fp := to.fp
 	if fp == nil {
 		fp = p
 	}
-	if b := fp.doc.At(to.focus); b != nil && to.focus != nil {
+	// A block of another page is edited again only while the note lists it:
+	// edited unseen, the keyboard would go nowhere.
+	if b := fp.doc.At(to.focus); b != nil && to.focus != nil && (fp == p || a.pageOf(b) != nil) {
 		a.edit(b, to.caret)
 		a.selectPrefix = to.selectPrefix
 	} else {
@@ -665,6 +685,9 @@ func (a *app) openStoreOf(p *pageState, forgetView bool) error {
 	// shows the file, never an empty outline that the first edit would
 	// save over it.
 	if (p.exists && data != nil && st.stamp != p.stamp || !p.exists && len(data) > 0) && !p.dirty { // a file gone since is no empty page
+		if !p.exists || !bytes.Equal(data, core.Serialize(p.doc)) {
+			a.dropUndo(p) // steps made before this was read would write over it
+		}
 		p.doc = core.ParseBytes(data)
 		if forgetView {
 			a.forget()
@@ -695,6 +718,9 @@ func (a *app) openStoreOf(p *pageState, forgetView bool) error {
 // pointer, so the per-block maps start over.
 func (a *app) setDoc(p *pageState, doc *core.Document) {
 	a.forgetDefs()
+	if a.ac != nil { // its blocks may be of the document replaced
+		a.ac.stale = true
+	}
 	p.doc = doc
 	a.forget()
 	a.g.reindex(p)
@@ -1191,6 +1217,8 @@ func (a *app) restore(s snapshot) {
 	a.editing = nil
 	if b := a.cur.doc.At(s.focus); b != nil {
 		a.edit(b, s.caret)
+	} else {
+		a.outline.Focus() // the editor that had the keys may be gone
 	}
 	a.typing = false
 	a.markDirty(s.p)
@@ -1211,7 +1239,7 @@ func (a *app) restoreQuiet(s snapshot) {
 		}
 	}
 	var focus []int
-	editing := a.editing != nil && a.cur == s.p
+	editing := a.editing != nil && s.p.doc.PathOf(a.editing) != nil
 	if editing {
 		focus = s.p.doc.PathOf(a.editing)
 	}
@@ -1289,7 +1317,13 @@ func (a *app) undoStep() {
 	}
 	s := a.undo[len(a.undo)-1]
 	a.undo = a.undo[:len(a.undo)-1]
-	a.redo = append(a.redo, a.oppositeSnapshot(s))
+	if s.removal {
+		// Done again it would write an empty file, not remove one; nor may a
+		// later step of this page be done over what comes back.
+		a.redo = dropSteps(a.redo, s.p)
+	} else {
+		a.redo = append(a.redo, a.oppositeSnapshot(s))
+	}
 	a.restore(s)
 }
 
@@ -1319,6 +1353,7 @@ func (a *app) edit(b *core.Block, caret int) {
 	if p := a.pageOf(b); p != nil {
 		a.cur = p
 	}
+	a.editPage = a.cur
 	if a.kept[b].p == nil { // stays in the references while edited
 		i, ok := a.rowOf[b]
 		if !ok {
@@ -1351,9 +1386,19 @@ func (a *app) stopEditing() {
 	a.outline.Focus()
 }
 
+// editHere makes the edited block's page the one edits go to: what was
+// done on another page (a task box ticked, a property set, a reload) may
+// have moved a.cur while the block stayed open.
+func (a *app) editHere() {
+	if b, p := a.editing, a.editPage; b != nil && p != nil && a.cur != p && p.doc.PathOf(b) != nil {
+		a.cur, a.typing = p, false
+	}
+}
+
 // syncText makes the edited block's content the input's text: typing is a
 // set_content op, one step of undo per run of typing in one block.
 func (a *app) syncText(text string) {
+	a.editHere()
 	b := a.editing
 	if b == nil || text == b.Content {
 		return
@@ -1407,11 +1452,14 @@ func (a *app) selected(i int) bool {
 
 // tops are the chosen blocks whose parent is not chosen too, in order:
 // what a structural op on the selection moves (their children go along).
+// Their page is made the current one, which a task box ticked or a block
+// folded elsewhere may have moved.
 func (a *app) tops() []*core.Block {
 	lo, hi, ok := a.selection()
 	if !ok {
 		return nil
 	}
+	a.cur = a.rows[lo].p
 	var out []*core.Block
 	for i := lo; i <= hi; i++ {
 		r := a.rows[i]
@@ -1458,6 +1506,7 @@ func (a *app) caretFor(text string) (anchor, caret int) {
 }
 
 func (a *app) onKey(k ui.TextKey) bool {
+	a.editHere()
 	b := a.editing
 	if b == nil {
 		return false
@@ -2045,6 +2094,7 @@ func isOutline(s string) bool {
 // place of it when it is empty), and edits the end of the last block
 // pasted.
 func (a *app) onPaste(text string) bool {
+	a.editHere()
 	b := a.editing
 	if b == nil || !isOutline(text) {
 		return false
@@ -2053,6 +2103,9 @@ func (a *app) onPaste(text string) bool {
 }
 
 func (a *app) pasteAfter(b *core.Block, text string, replace bool) bool {
+	if a.path(b) == nil { // not on the current page: nowhere to paste
+		return false
+	}
 	if b == a.zoom {
 		return a.pasteUnder(b, text)
 	}

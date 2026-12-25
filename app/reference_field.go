@@ -234,6 +234,7 @@ func (a *app) refChoices(to string) []acItem {
 			}
 		}
 	}
+	placeTwins(out)
 	return out
 }
 

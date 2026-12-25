@@ -331,9 +331,52 @@ func (a *app) setDateFormat(format string) {
 		return
 	}
 	a.configStamp, _ = stampOf(a.configPath())
-	if a.g.setDateFormat(format) {
-		a.version++
-		a.daysKey = ""
+	a.journalsRenamed(a.g.setDateFormat(format))
+}
+
+// journalsRenamed brings the view, Recent and Favorites up to date with
+// the journals' new names (graph.setDateFormat). Links are text and are
+// not rewritten, so it says how many pages still use the old names.
+func (a *app) journalsRenamed(renamed map[string]string, displaced map[*pageState]*pageState) {
+	if renamed == nil {
+		return
+	}
+	a.version++
+	a.daysKey = ""
+	for q, day := range displaced {
+		a.replacePage(q, day)
+	}
+	// All at once: names can swap (dd/MM to MM/dd).
+	lower := map[string]string{}
+	linking := map[*pageState]bool{}
+	for old, name := range renamed {
+		lower[strings.ToLower(old)] = name
+		for p := range a.g.linked[strings.ToLower(old)] {
+			linking[p] = true
+		}
+	}
+	update := func(names []string) []string {
+		out := slices.Clone(names)
+		for i, n := range out {
+			if name, ok := lower[strings.ToLower(n)]; ok {
+				out[i] = name
+			}
+		}
+		return out
+	}
+	if next := update(a.recent); !slices.Equal(next, a.recent) {
+		a.saveRecent(next)
+	}
+	if !slices.Equal(update(a.favorites), a.favorites) {
+		if err := core.UpdateConfig(a.dir, func(c *core.Config) { c.Favorites = update(c.Favorites) }); err != nil {
+			a.notice = "Could not update favorites: " + err.Error()
+			return
+		}
+		a.loadFavorites()
+		a.configStamp, _ = stampOf(a.configPath())
+	}
+	if n := len(linking); n > 0 {
+		a.notice = fmt.Sprintf("Journals are renamed. Links to days by their old names are not rewritten: %d %s one.", n, pick(n == 1, "page has", "pages have"))
 	}
 }
 
@@ -356,7 +399,7 @@ func (a *app) pickedFolder(c *ui.Context) {
 	select {
 	case dir := <-a.picking:
 		a.picking = nil
-		if dir != "" && dir != a.dir {
+		if dir != "" { // the folder open too: it stops one still loading
 			a.switchTo = dir
 		}
 	default:
@@ -530,6 +573,10 @@ func (s *shell) view(c *ui.Context) {
 	s.dropLoad() // a newer choice, opened or refused: an earlier one never opens later
 	grant := d.opening
 	d.opening = nil
+	if dir == old.dir && grant == nil { // chosen to stay
+		c.Invalidate()
+		return
+	}
 	if grant != nil {
 		defer func() {
 			if s.a == old && s.copyDone == nil && (s.loading == nil || s.loading.grant != grant) {
