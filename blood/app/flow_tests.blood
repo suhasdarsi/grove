@@ -221,3 +221,41 @@ test "New on a type's table asks a title, and on a plain tag writes into today" 
         clear_folder(home)
     } }
 }
+
+test "a tagged block shows the fields it has no line for, and filling one writes its line" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Book.md", BOOK.clone()), ("pages/p.md", "- Dune #Book\n\t- a note\n- #Book | Status = Read\n")])?
+        h.page("p")
+        assert h.sees("Empty")
+        assert h.file("pages/p.md") == "- Dune #Book\n\t- a note\n- #Book | Status = Read\n"
+        assert h.press("Set Status")
+        h.type("Read")
+        h.key("Enter")
+        assert h.file("pages/p.md") == "- Dune #Book\n\t- Status: Read\n\t- a note\n- #Book | Status = Read\n"
+        assert h.press("Set Author")
+        h.key("Escape")
+        assert h.file("pages/p.md") == "- Dune #Book\n\t- Status: Read\n\t- a note\n- #Book | Status = Read\n"
+        assert h.press("Set Author")
+        h.type("Herbert")
+        h.key("Enter")
+        assert h.file("pages/p.md") == "- Dune #Book\n\t- Status: Read\n\t- Author: Herbert\n\t- a note\n- #Book | Status = Read\n"
+        assert !h.press("Set Author")
+        clear_folder(home)
+    } }
+}
+
+test "a block with only empty field rows folds" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Book.md", BOOK.clone()), ("pages/p.md", "- Dune #Book\n")])?
+        h.page("p")
+        assert h.sees("Status")
+        assert h.at("Dune")
+        h.key("Cmd+Up")
+        h.key("Escape")
+        assert !h.sees("Status")
+        assert h.file("pages/p.md") == "- Dune #Book\n  collapsed:: true\n"
+        clear_folder(home)
+    } }
+}

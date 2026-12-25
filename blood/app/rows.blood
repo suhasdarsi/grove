@@ -8,6 +8,8 @@ pub enum RowKind {
     ListTitle, Show, Search, Listed, Deleted, Blank
     /// A tag's results.
     TagTitle, Tools, TableHead, TableRow, NewNote
+    /// A field of a block's types that the block has no line for.
+    EmptyField
     /// Settings.
     CardHead, Set, Note, Choice, Pad, Buttons
 }
@@ -311,14 +313,19 @@ fn App.walk_rows(mut a: App, p: u32, parent: u32, depth: u64, prefix: Vec<u8>, l
         if parent == a.carry_parent(p) { carried = a.found("d${a.today}") }
     }
     let names = if parent == NONE { [] } else { a.field_rows(p, parent) }
+    // The parent's fields with no line: rows that write nothing until filled.
+    let empty = if parent == NONE || like.query || like.carried { [] } else { a.empty_fields(p, parent) }
+    let slot = if empty.len() == 0 { 0 } else { std.num.min(a.g.pages[p.to_u64()].doc.field_slot(parent, mut a.defs), kids.len()) }
     for i in 0..kids.len() {
+        if i == slot { a.empty_rows(p, parent, empty, depth, prefix, false, like, mut rows) }
         let b = kids[i]
         if a.block(p, b).pre { continue }
         let r = Row { parent, ..like.clone() }
         r.block = b
         for f in names { let (id, name) = f; if id == b { r.field = name.clone(); r.def = grove.core.is_template(a.block(p, parent)) } }
-        a.block_rows(p, b, depth, prefix, i + 1 == kids.len() && carried.len() == 0, move r, mut rows)
+        a.block_rows(p, b, depth, prefix, i + 1 == kids.len() && carried.len() == 0 && !(slot == kids.len() && empty.len() > 0), move r, mut rows)
     }
+    if slot == kids.len() { a.empty_rows(p, parent, empty, depth, prefix, carried.len() == 0, like, mut rows) }
     for i in 0..carried.len() {
         let (tp, tb) = carried[i]
         a.block_rows(tp, tb, depth, prefix, i + 1 == carried.len(), Row { kind: .Block, page: tp, block: tb, ref: true, carried: true }, mut rows)
@@ -331,7 +338,7 @@ fn App.block_rows(mut a: App, p: u32, b: u32, depth: u64, prefix: Vec<u8>, last:
     r.guides = move own
     let query = grove.core.read_query(a.block(p, b).content)
     let tasks_here = !r.ref && a.screen == .Journal && p == a.page && a.found_tasks(p, b)
-    r.kids = a.doc(p).children(b).len() > 0 || query is .Some(_) || tasks_here
+    r.kids = a.doc(p).children(b).len() > 0 || query is .Some(_) || tasks_here || (!r.query && !r.carried && a.empty_fields(p, b).len() > 0)
     r.open = r.kids && !a.block(p, b).collapsed
     let open = r.open
     let like = Row { kind: .Block, page: p, ref: r.ref, unlinked: r.unlinked, carried: r.carried, query: r.query }
@@ -340,6 +347,20 @@ fn App.block_rows(mut a: App, p: u32, b: u32, depth: u64, prefix: Vec<u8>, last:
     if !open || depth > 60 { return }
     a.walk_rows(p, b, depth + 1, under, like, mut rows)
     if !like.query { if query is .Some(q) { a.query_rows(p, b, q, depth + 1, mut rows) } }
+}
+
+/// The fields a block's types define that it has no line for. A definition's blocks have none.
+fn App.empty_fields(mut a: App, p: u32, b: u32) -> Vec<str> {
+    let block = a.block(p, b)
+    if block.pre || !has_hash(block) || grove.core.is_template(block) { return [] }
+    [f.name.clone() for f in a.g.pages[p.to_u64()].doc.missing_fields(b, mut a.defs)]
+}
+
+fn App.empty_rows(a: App, p: u32, parent: u32, names: [str], depth: u64, prefix: [u8], last: bool, like: Row, mut rows: Vec<Row>) {
+    for k in 0..names.len() {
+        let (own, _) = guides_of(prefix, depth, last && k + 1 == names.len())
+        rows.push(Row { kind: .EmptyField, page: p, parent, depth, guides: own, label: names[k].clone(), ref: like.ref })
+    }
 }
 
 /// The properties a block shows, one line each under its text.
@@ -671,6 +692,12 @@ pub fn App.layout(mut a: App) {
             }
             .Tags => { r.tx = a.gutter(); r.ty = 12.0; r.h = 40.0 }
             .Field => { r.tx = a.gutter() + 144.0; r.h = 34.0 }
+            .EmptyField => {
+                let gut = a.gutter() - GUTTER
+                r.tx = text_left(r.depth) + gut
+                r.tx += field_label_w(w - r.tx - a.gutter()) + 10.0
+                r.h = ts.body.line + ROW_GAP
+            }
             .Gap => {}
             .Empty => { r.tx = text_left(0) + gut; r.h = ts.body.line + ROW_GAP }
             .Refs => { r.ty = 30.0; r.h = 68.0 }

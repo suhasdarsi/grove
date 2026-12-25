@@ -174,6 +174,25 @@ fn App.paint_guides(mut a: App, r: Row, cx: f32, top: f32, middle: f32) {
     }
 }
 
+/// A field with no line yet: its name, and "Empty" where the value goes.
+fn App.paint_empty_field(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
+    let p = a.look.pal
+    let line = a.look.ts.body.line
+    let middle = top + line / 2.0
+    let x = cx + r.tx
+    let gut = a.gutter() - GUTTER
+    a.paint_guides(r, cx, top, middle)
+    let bx = cx + gut + GUTTER + INDENT * r.depth.to_f32()
+    a.frame.icon(bx, middle - 6.0, 12.0, field_icon(r.label), p.bullet)
+    let room = field_label_w(cw - (text_left(r.depth) + gut) - a.gutter()) + 10.0
+    let label = TypeStyle { size: a.look.ts.body.size, line, weight: 500, family: .Ui }
+    let _ = a.say_at(x - room, top, room - 10.0, r.label, label, p.text2)
+    if a.typing is .Some(t) { if t.what == (What.BlockField { page: r.page, block: r.parent, name: r.label.clone() }) { a.paint_input(x, top, cw - r.tx - a.gutter(), line); return } }
+    let over = a.over(x - room, top, cw - r.tx - a.gutter() + room, line)
+    let _ = a.say_at(x, top, 100.0, "Empty", a.look.ts.body, if over { p.text2 } else { p.text3 })
+    a.frame.hit(x - room, top, cw - r.tx - a.gutter() + room, line, Act.BlockField { page: r.page, block: r.parent, name: r.label.clone() }, "Set ${r.label}")
+}
+
 fn field_icon(name: str) -> str { match grove.core.lower(name) { "due" | "captured" => "calendar", "source" => "link", _ => "text" } }
 
 /// The ground behind a block's fenced code: from halfway through the line that opens it to
@@ -364,6 +383,7 @@ fn App.paint_row(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
             a.paint_value(r.page, r.block, r.label, r.detail, x, top, r.h, right - x)
         }
         .PageText => { let l = a.laid[r.laid.to_u64()].clone(); a.paint_code_panels(l, left, top + 4.0, right - left, false); a.paint_diagrams(l, left, top + 4.0, right - left); a.paint_lines(l, left, top + 4.0, false) }
+        .EmptyField => a.paint_empty_field(r, cx, cw, top)
         .Prop => {
             a.paint_guides(r, cx, top, top + r.h / 2.0)
             let x = cx + r.tx

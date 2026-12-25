@@ -220,7 +220,8 @@ pub fn App.run(mut a: App, id: str) {
         "zoomOut" => a.zoom_out()
         "collapse" | "expand" => if a.edit.clone() is .Some(e) {
             let block = a.block(e.page, e.block)
-            if block.children.len() > 0 && block.collapsed == (id == "expand") { a.fold(e.page, e.block) }
+            let folded = block.collapsed
+            if (block.children.len() > 0 || a.empty_fields(e.page, e.block).len() > 0) && folded == (id == "expand") { a.fold(e.page, e.block) }
         }
         "openLink" => if a.edit.clone() is .Some(e) { if link_at(e.input.text, e.input.caret) is .Some(t) { a.follow_link(t) } }
         "moveUp" => a.move_blocks(true)
