@@ -16,6 +16,8 @@ All notable changes to Grove are recorded here. The format follows
 - Undo after a page was removed outside Grove brings back what its file
   held. It no longer writes an older version back over a removed or
   recreated file.
+- A rename stops, keeping the old file, if another program removes the new
+  one while it runs.
 
 ## [0.30.0] - 2026-12-24
 

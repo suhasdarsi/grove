@@ -443,6 +443,9 @@ func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old
 		written = append(written, other.File)
 	}
 	if srcRaw != nil { // only if nothing changed it meanwhile
+		if _, err := os.Stat(newAbs); err != nil { // the new file gone: the old one is the page's only file
+			return fmt.Errorf("%s was removed during the rename: %w", newRel, err)
+		}
 		keep := filepath.Join(g.Dir, filepath.FromSlash(RenamedDir))
 		if within(g.Dir, RecycleDir) == nil {
 			pruneKept(keep, time.Now())

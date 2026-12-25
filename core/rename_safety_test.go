@@ -101,3 +101,25 @@ func TestFailedRenameKeepsTheOldPage(t *testing.T) {
 		t.Fatal("the old page was removed before the links were rewritten")
 	}
 }
+
+// The new file removed by another program before the old one goes: the
+// old one stays, and the rename says so.
+func TestRenameKeepsTheOldFileWhenTheNewOneGoes(t *testing.T) {
+	dir := writeGraph(t, map[string]string{
+		"pages/Old.md": "- body\n",
+		"pages/Zed.md": "- see [[Old]]\n",
+	})
+	g, err := LoadGraph(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Runs as each file is written: it finds the new one once it is made.
+	afterTemp = func() { os.Remove(filepath.Join(dir, "pages", "New.md")) }
+	t.Cleanup(func() { afterTemp = nil })
+	if err := g.Rename("Old", "New"); err == nil {
+		t.Fatal("reported success with the new file gone")
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "pages", "Old.md")); string(data) != "- body\n" {
+		t.Fatalf("the old page is %q", data)
+	}
+}
