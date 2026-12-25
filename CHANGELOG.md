@@ -4,6 +4,18 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- A page rename that fails partway now undoes itself, so you can try again.
+  Before, both pages stayed, links were split between them and the next try
+  said the page exists already. Each file is put back only if it still holds
+  what the rename wrote. If one can't be (another program changed it, or the
+  disk refuses), both pages are kept and the message names the files left and
+  how they stand. A crash or power cut during a rename is still not undone.
+- `grove rename` now renames the page's favorite too, as the app does.
+
 ## [0.31.0] - 2026-12-25
 
 ### Changed

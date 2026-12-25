@@ -20,7 +20,7 @@ below.
     grove backlinks $G "Page name"   # blocks that link to the page
     grove append $G today "TODO Call [[Sam]]"   # adds one block at the end
     grove write $G "Page name" file.md          # replaces the page (or - for stdin)
-    grove rename $G "Old" "New"      # renames and rewrites every link to it
+    grove rename $G "Old" "New"      # renames and rewrites every link to it; a failure undoes itself
     grove delete $G "Page name"      # moves the file to grove/.recycle
     grove recycled $G                # deleted pages in grove/.recycle, newest first
     grove restore $G <file> [--as <page>] # puts one back under the name it had, or --as one (never over a file)

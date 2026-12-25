@@ -50,9 +50,10 @@ func (a *app) renamePage(p *pageState, name string) bool {
 	}
 	cg, err := core.LoadGraph(a.dir)
 	if err == nil && cg.ByLower[strings.ToLower(old)] != nil {
-		err = cg.Rename(old, name)
+		err = coreRename(cg, old, name)
 	}
 	if err != nil {
+		a.readAfterFailedRename(name)
 		a.notice = "Could not rename: " + err.Error()
 		return false
 	}
@@ -95,6 +96,44 @@ func (a *app) renamePage(p *pageState, name string) bool {
 	return true
 }
 
+// coreRename is core's page rename; tests leave it part way.
+var coreRename = (*core.Graph).Rename
+
+// readAfterFailedRename brings the open pages and the index to what a
+// rename that failed left on disk. With everything undone it changes
+// nothing; with a file left otherwise, undo's steps go, as they would
+// write over it.
+func (a *app) readAfterFailedRename(name string) {
+	changed := false
+	for _, q := range a.g.byName {
+		if !q.exists {
+			continue
+		}
+		path := filepath.Join(a.dir, filepath.FromSlash(q.rel))
+		data, err := os.ReadFile(path)
+		switch {
+		case err != nil:
+			changed = true // gone or unreadable: the scan below decides
+		case bytes.Equal(data, core.Serialize(q.doc)):
+			q.stamp, _ = stampOf(path) // rewritten and put back: not news
+		default:
+			a.dropStore(q)
+			q.stamp, _ = stampOf(path)
+			a.setDoc(q, core.ParseBytes(data))
+			changed = true
+		}
+	}
+	if q := a.g.find(name); q == nil || !q.exists { // the new page's file, kept
+		_, err := os.Stat(filepath.Join(a.dir, filepath.FromSlash(core.PageFileFor(name, a.g.dateFmt))))
+		changed = changed || err == nil
+	}
+	if changed {
+		a.undo, a.redo, a.renamed = nil, nil, nil
+		a.g.filesGen++
+	}
+	a.applyScan(scanGraph(a.dir, a.g.dateFmt), a.clock()) // files made or removed, and favorites
+}
+
 // undoRename is undo's step past the edits since a rename: the page is
 // renamed back.
 func (a *app) undoRename() bool {
@@ -102,9 +141,12 @@ func (a *app) undoRename() bool {
 	if r == nil {
 		return false
 	}
-	a.renamed = nil
 	p := a.g.find(r[0])
-	if p == nil || !a.renamePage(p, r[1]) {
+	if p == nil {
+		a.renamed = nil
+		return false
+	}
+	if !a.renamePage(p, r[1]) { // with nothing changed, it can be tried again
 		return false
 	}
 	a.renamed = nil

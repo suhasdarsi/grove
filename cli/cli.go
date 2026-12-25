@@ -392,7 +392,7 @@ func cmdRename(args []string) error {
 		}
 		b, err := core.Backup(args[0], rel, old, at)
 		if err != nil {
-			return fmt.Errorf("not renamed further: could not keep %s as it was: %w", rel, err)
+			return fmt.Errorf("could not keep %s as it was: %w", rel, err)
 		}
 		backups = append(backups, b)
 		return nil
