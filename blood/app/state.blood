@@ -196,6 +196,12 @@ pub struct App {
     pub unlinked_open: bool = false
     /// References being edited that no longer match stay until the page is left.
     pub kept: Vec<(u32, u32)> = []
+    /// The block last seen being edited, and the tags it had then: a tag it gains gives it that
+    /// tag's fields and starter content.
+    tagged_at: Option<(u32, u32)> = .None
+    tagged_was: Vec<str> = []
+    /// The block tagging last gave its first children: Enter at its end goes on beside it.
+    grew: Option<(u32, u32)> = .None
 
     pub w: f32 = 1100.0
     pub h: f32 = 760.0

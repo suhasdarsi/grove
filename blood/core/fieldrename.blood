@@ -25,8 +25,6 @@ pub struct FieldRenamePlan {
     pub blocks: u64 = 0
     /// Live queries of the tag naming it.
     pub queries: u64 = 0
-    /// Rollups, on any tag, reading it.
-    pub rollups: u64 = 0
     pub definition: str = ""
     /// The notes' files, then the definition's.
     pub files: Vec<RenameFile> = []
@@ -190,7 +188,7 @@ priv fn scan_field_rename(dir: str, tag: str, from: str, to: str, skip: [str]) -
         let was = read_file(std.path.join(dir, other))?
         let d = parse(was)
         let f = Rewrite { info: RenameFile { file: other }, raw: move was, data: [] }
-        let n = r.rename_in(g.pages[k].name, mut d, mut f, fields)?
+        let n = r.rename_in(g.pages[k].name, mut d, mut f)?
         if n > 0 {
             r.finish(mut f, d, n)?
             files.push(move f)
@@ -198,7 +196,7 @@ priv fn scan_field_rename(dir: str, tag: str, from: str, to: str, skip: [str]) -
     }
     // The definition's page: its row, and notes and queries on it.
     let f = Rewrite { info: RenameFile { file }, raw: move raw, data: [] }
-    lines += r.rename_in(g.pages[own].name, mut doc, mut f, fields)?
+    lines += r.rename_in(g.pages[own].name, mut doc, mut f)?
     if r.clashes.len() > 0 {
         let n = r.clashes.len()
         let shown = r.clashes.view_of()[..std.num.min(n, 5)].to_vec()
@@ -281,8 +279,8 @@ priv fn FieldRename.is_shared(mut r: FieldRename, tags: [str], note: str, has: b
     false
 }
 
-/// Renames the field in a page's notes, queries and rollups, and answers how many lines changed.
-priv fn FieldRename.rename_in(mut r: FieldRename, page: str, mut d: Doc, mut f: Rewrite, tag_fields: [Field]) -> u64 fails { Error } {
+/// Renames the field in a page's notes and queries, and answers how many lines changed.
+priv fn FieldRename.rename_in(mut r: FieldRename, page: str, mut d: Doc, mut f: Rewrite) -> u64 fails { Error } {
     r.defs.problem = ""
     let lines: u64 = 0
     if d.pre() is .Some(pre) {
@@ -327,58 +325,23 @@ priv fn FieldRename.rename_in(mut r: FieldRename, page: str, mut d: Doc, mut f: 
             f.info.values += 1
         }
     }
-    let n = d.rename_rollups(page, r.tag, r.old, r.to, tag_fields)?
-    r.plan.rollups += n
     try { r.defs.settled()? } catch { Error { message, .. } => fail refused(message) }
-    lines + n
+    lines
 }
 
 /// Whether a block has a line of the field: a child or a property.
 priv fn Doc.has_line_of(d: Doc, id: u32, name: str) -> bool {
-    for c in d.children(id) { if read_field(first_line(d.at(c).content)) is .Some(f) { if same_name(f.name, name) { return true } } }
+    if d.has_field_line(id, name) { return true }
     for p in d.at(id).props { if same_name(p.key, name) { return true } }
     false
 }
 
-/// Renames a field in the tag's definition only: its row, and the rollups there that read
-/// through it. Answers how many lines changed.
+/// Renames a field in the tag's definition only: its row. Answers how many lines changed.
 pub fn Doc.rename_definition_field(mut d: Doc, from: str, to: str) -> u64 fails { Error } {
     let row = d.need_row(from)?
     check_new_field_name(to)?
-    let n: u64 = 0
-    let rows = match d.template() { .Some(t) => d.children(t).to_vec(), .None => [] }
-    for other in rows {
-        let spec = d.field_type(other)
-        if spec.type_of() != .Rollup || !same_name(spec.via, from) || spec.via == to { continue }
-        d.set_line(other, "rollup-via", to)?
-        n += 1
-    }
     let _ = d.rename_line(row, to)
-    n + 1
-}
-
-/// Points the rollups of a definition that read the tag's field at its new name. A rollup reads
-/// the tag's fields through a relation of its owner's to the tag, or through the reverse of one
-/// of the tag's relations to the owner.
-priv fn Doc.rename_rollups(mut d: Doc, owner: str, tag: str, from: str, to: str, tag_fields: [Field]) -> u64 fails { Error } {
-    let .Some(t) = d.template() else { return 0 }
-    let n: u64 = 0
-    let rows = d.children(t).to_vec()
-    for row in rows {
-        let spec = d.field_type(row)
-        if spec.type_of() != .Rollup || !same_name(spec.property, from) || spec.property == to { continue }
-        let reaches = false
-        if d.field_row(spec.via) is .Some(via) {
-            let rel = d.field_type(via)
-            reaches = rel.type_of() == .Relation && same_name(rel.target, tag)
-        } else {
-            for f in tag_fields { if f.type_of() == .Relation && same_name(f.target, owner) && same_name(f.reverse, spec.via) { reaches = true } }
-        }
-        if !reaches { continue }
-        d.set_line(row, "rollup-property", to)?
-        n += 1
-    }
-    n
+    1
 }
 
 /// A `Name: value` or `name:: value` line under a new name, the rest of it as it was.

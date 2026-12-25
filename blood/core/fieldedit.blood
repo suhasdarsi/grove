@@ -126,24 +126,29 @@ pub fn Doc.rename_field_option(mut d: Doc, field: str, from: str, to: str) fails
     if color.len() > 0 { d.set_option_color(field, to, color)? }
 }
 
-/// Writes what a relation or a rollup is made of under its field's line.
-pub fn Doc.set_link_spec(mut d: Doc, field: str, spec: Field) fails { Error } {
-    let .Some(row) = d.field_row(field) else { fail Error.new("missing field \"$field\"") }
-    let kind = d.field_type(row).type_of()
-    if kind != .Relation && kind != .Rollup { fail Error.new("$field is not a relation or rollup") }
-    let lines: Vec<(str, str)> = if kind == .Rollup {
-        [("rollup-via", spec.via.clone()), ("rollup-property", spec.property.clone()), ("rollup-calculate", spec.calculation.clone())]
-    } else {
-        [("relation-tag", spec.target.clone()), ("relation-limit", if spec.single { "one" } else { "" }), ("relation-reverse", spec.reverse.clone())]
-    }
-    for (key, value) in lines {
-        if has_any(value, b"\r\n") { fail Error.new("invalid $key") }
-        d.set_line(row, key, value)?
-    }
+/// Writes the type a reference field takes: `from: Person`.
+pub fn Doc.set_field_from(mut d: Doc, field: str, from: str) fails { Error } {
+    let row = d.need_row(field)?
+    let name = type_word(from)
+    if has_any(name, b"[]#\r\n") { fail Error.new("not a type's name: \"$name\"") }
+    d.set_line(row, "from", name)?
+}
+
+/// Adds a `Name: value` child to a tagged block, with its other field lines
+/// ([[Doc.field_slot]]).
+pub fn Doc.insert_field(mut d: Doc, id: u32, name: str, value: str, mut defs: Defs) {
+    let at = d.field_slot(id, mut defs)
+    d.append_field(id, name, value)
+    let n = d.children(id).len() - 1
+    if at == n { return }
+    let line = d.children(id)[n]
+    d.remove_child(id, n)
+    d.insert_child(id, at, line)
 }
 
 /// Sets a block's field: its `Name: value` child (the rest of that child kept), else a property
-/// of that name, else a new child; a page's, in its header.
+/// of that name, else a new child among its field lines (at the end of a definition's); a page's,
+/// in its header.
 pub fn Doc.set_block_field(mut d: Doc, id: u32, name: str, value: str, mut defs: Defs) fails { Error } {
     if is_hidden_property(name) || has_any(value, b"\r\n") { fail header_error() }
     if d.at(id).pre {
@@ -166,7 +171,8 @@ pub fn Doc.set_block_field(mut d: Doc, id: u32, name: str, value: str, mut defs:
         d.set_property(place_of(d, id), i.to_i64(), "$key:: $value")?
         return
     }
-    d.append_field(id, name, value)
+    if is_template(d.at(id)) { d.append_field(id, name, value) }
+    else { d.insert_field(id, name, value, mut defs) }
 }
 
 /// A value with one option renamed, or none when it does not hold it: a choice's whole value, or

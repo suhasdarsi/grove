@@ -85,13 +85,6 @@ fn people() -> Vec<(str, str)> {
     ]
 }
 
-fn Sit.kind(mut h: Sit, name: str, kind: grove.core.FieldType) needs { World } {
-    let p = h.a.page_named("Company")
-    h.a.act(Act.DefType { page: p, name: name.clone(), kind })
-    h.go()
-}
-
-/// Goes through a field's menu line by line.
 /// A folder of its own under the system's temporary one, which is also the home folder there. Its
 /// name is one that [[clear_folder]] takes.
 fn made_home() -> str needs { World, std.sys.Env.TestControl } fails { grove.core.Error } {
@@ -139,6 +132,43 @@ test "the right button opens a menu of what is under it" {
         h.key("Escape")
         assert h.a.menu_for(Act.OpenTag { name: "Company" })
         assert h.sees("Configure supertag")
+        clear_folder(home)
+    } }
+}
+
+const BOOK: str = "- Supertag fields\n  supertag-template:: true\n\t- Author:\n\t- Status: To read\n\t- Notes on it\n\t\t- Why\n"
+
+test "a type typed on a block gives it its fields and starter content, and Enter goes past them" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Book.md", BOOK.clone()), ("pages/p.md", "- Dune\n")])?
+        h.page("p")
+        assert h.at("Dune")
+        h.type(" #Book")
+        h.key("Escape")
+        h.key("Escape")
+        assert h.file("pages/p.md") == "- Dune #Book\n\t- Author:\n\t- Status: To read\n\t- Notes on it\n\t\t- Why\n"
+        h.key("Cmd+Z")
+        assert h.file("pages/p.md") == "- Dune\n"
+        h.key("Cmd+Shift+Z")
+        assert h.file("pages/p.md").contains("- Status: To read")
+        clear_folder(home)
+    } }
+}
+
+test "Enter after a tag that just gave a block fields starts the next block" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Book.md", BOOK.clone()), ("pages/p.md", "- Dune\n")])?
+        h.page("p")
+        assert h.at("Dune")
+        h.type(" #Book")
+        h.key("Escape")
+        h.key("Escape")
+        assert h.at("Dune")
+        h.key("Enter")
+        h.type("Next")
+        assert h.file("pages/p.md").ends_with("\t\t- Why\n- Next\n")
         clear_folder(home)
     } }
 }

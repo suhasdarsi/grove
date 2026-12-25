@@ -16,12 +16,6 @@ priv fn put_fields(mut w: std.json.Writer, fields: [grove.core.Field]) {
     w.begin_array()
     for f in fields {
         w.begin_object()
-        text_if(mut w, "target", f.target)
-        flag_if(mut w, "single", f.single)
-        text_if(mut w, "reverse", f.reverse)
-        text_if(mut w, "via", f.via)
-        text_if(mut w, "property", f.property)
-        text_if(mut w, "calculation", f.calculation)
         w.field_str("name", f.name)
         w.field_str("value", f.value)
         if f.kind is .Some(kind) { w.field_str("type", kind.word()) }
@@ -32,6 +26,7 @@ priv fn put_fields(mut w: std.json.Writer, fields: [grove.core.Field]) {
             for c in f.colors { w.field_str(c.option, c.color) }
             w.end_object()
         }
+        text_if(mut w, "from", f.from)
         w.end_object()
     }
     w.end_array()
@@ -72,6 +67,7 @@ priv fn cmd_tagged(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tas
     let format = grove.core.read_config(args[0]).config.format()
     let defs = g.defs()
     let fields = defs.of(tag)
+    let titles = g.block_titles()
     let out: Vec<grove.core.Tagged> = []
     for t in g.tagged(tag) {
         let keep = true
@@ -82,7 +78,10 @@ priv fn cmd_tagged(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tas
                 .Some(i) => fields[i].clone(),
                 .None => grove.core.Field.written(name, ""),
             }
-            if !def.matches(value, want, format) { keep = false }
+            let fits = if def.type_of() == grove.core.FieldType.Reference {
+                def.match_ref(value, want, format) { id => titles.get_cloned(id) }
+            } else { def.matches(value, want, format) }
+            if !fits { keep = false }
         }
         if keep { out.push(t.clone()) }
     }
@@ -96,8 +95,11 @@ priv fn cmd_tagged(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tas
             text_if(mut w, "text", t.text)
             if t.path.len() > 0 { put_path(mut w, t.path) }
             w.key("fields")
+            // By name, as the Go command's map is written.
+            let names = [f.name.clone() for f in t.fields]
+            names.sort()
             w.begin_object()
-            for f in t.fields { w.field_str(f.name, f.value) }
+            for n in names { for f in t.fields { if f.name == n { w.field_str(f.name, f.value) } } }
             w.end_object()
             w.end_object()
         }
@@ -128,7 +130,15 @@ priv fn cmd_tag(args: [str])
         // A definition read from one file of two says so first.
         defs.settled()?
         match added {
-            .Ok(a) => adopted = a.adopted.clone(),
+            .Ok(a) => {
+                adopted = a.adopted.clone()
+                if a.changed {
+                    if g.find(tag) is .Some(i) {
+                        let p = i.to_u64()
+                        if g.pages[p].has_file() { let _ = d.add_starter(grove.core.ROOT, g.pages[p].doc, g.pages[p].doc.starter()) }
+                    }
+                }
+            }
             .Err(e) => fail e.clone(),
         }
         Option<Vec<u8>>.Some(d.to_bytes())
@@ -201,7 +211,7 @@ priv fn cmd_tag_icon(args: [str])
     if name.len() > 0 && !grove.core.has_icon(name) {
         let like: Vec<str> = []
         for i in grove.core.search_icons(name) { if like.len() < 8 { like.push(i.name.clone()) } }
-        if like.len() == 0 { fail bad("no icon \"${args[2]}\" in Grove's set; choose one in the app's icon picker") }
+        if like.len() == 0 { fail bad("no icon \"${args[2]}\" in Grove's set; try a simpler word such as book or star") }
         fail bad("no icon \"${args[2]}\"; did you mean ${std.text.join(like, ", ")}")
     }
     let t = tag_target(open_graph(args[0])?, tag)?
@@ -253,6 +263,11 @@ priv fn cmd_set(args: [str])
             defs.settled()?
             let fields = defs.of(tag)
             let .Some(i) = grove.core.find_field(fields, field) else { continue }
+            // A reference given as the name of a page of its type is written as a link to it;
+            // anything else, as given.
+            if fields[i].type_of() == grove.core.FieldType.Reference {
+                if g.typed_page(value, fields[i].from) is .Some(name) { value = "[[$name]]" }
+            }
             let fit = fields[i].fit(value, format)
             if !fit.ok { fail fields[i].refusal(value, format) }
             value = fit.value.clone()

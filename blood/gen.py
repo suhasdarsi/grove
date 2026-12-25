@@ -6,7 +6,7 @@
 
 cli/guide_text.blood holds cli/guide.md, core/icon_names.blood the names and groups of
 reicon/outline.idx, app/icon_shapes.blood the icons, the interface's own too, drawn small, and app/start_text.blood the
-page a new folder of notes begins with (app/store.go), app/site_files.blood what every published site has.
+page a new folder of notes begins with (app/store.go).
 """
 import base64, math, os, re, sys, zlib
 
@@ -237,19 +237,10 @@ def start_text():
             "/// app/store.go.\nnamespace grove.app\n\nconst GETTING_STARTED: str = %s\n" % raw(text))
 
 
-def site_files():
-    """What every published site has: the style, its licensed font inside it, and the script."""
-    with open(os.path.join(ROOT, "app", "publish", "paper-mono-reading.woff2"), "rb") as f:
-        font = base64.b64encode(f.read()).decode()
-    css = "/* " + read("app", "publish", "OFL.txt") + " */\n" + read("app", "publish", "site.css").replace("FONT_DATA", font, 1)
-    return ("/// The style and the script of a published site. Written by gen.py from app/publish.\nnamespace grove.app\n\n"
-            "const SITE_CSS: str = %s\n\nconst SITE_JS: str = %s\n" % (raw(css), raw(read("app", "publish", "site.js"))))
-
-
 def main():
     stale = []
     for path, text in (("cli/guide_text.blood", guide()), ("core/icon_names.blood", icons()),
-                       ("app/icon_shapes.blood", icon_shapes()), ("app/start_text.blood", start_text()), ("app/site_files.blood", site_files())):
+                       ("app/icon_shapes.blood", icon_shapes()), ("app/start_text.blood", start_text())):
         full = os.path.join(HERE, path)
         have = open(full, encoding="utf-8").read() if os.path.exists(full) else None
         if have == text:

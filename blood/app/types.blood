@@ -37,3 +37,67 @@ fn typed_tag(s: str) -> str {
     if t.len() >= 4 && t.starts_with("[[") && t.ends_with("]]") { t = grove.core.trim(t[2..t.len() - 2]).to_owned() }
     t
 }
+
+// ---- what a tag brings
+
+/// Gives a block what a tag newly on it defines: a line for each field it has none for, among its
+/// field lines, and the starter content. It joins the step of undo of the typing.
+fn App.apply_tag(mut a: App, p: u32, b: u32, tag: str) {
+    let i = p.to_u64()
+    if i >= a.g.pages.len() || a.doc(p).path_of(b) is .None { return }
+    let block = a.block(p, b).to_owned()
+    if block.pre || grove.core.is_query(block.content) { return }
+    let fields = a.defs.of(tag).to_vec()
+    let page: Option<grove.core.Doc> = .None
+    if a.g.find(tag) is .Some(t) { page = .Some(a.g.pages[t.to_u64()].doc.clone()) }
+    if fields.len() == 0 && page is .None { return }
+    let was = a.g.pages[i].doc.clone()
+    let zoom = a.zoom
+    for f in fields {
+        if f.legacy || a.doc(p).has_field_line(b, f.name) { continue }
+        let value = f.value.clone()
+        for q in block.props { if grove.core.same_name(q.key, f.name) { value = q.value.clone() } }
+        a.g.pages[i].doc.insert_field(b, f.name, value, mut a.defs)
+    }
+    if page is .Some(d) { let _ = a.g.pages[i].doc.add_starter(b, d, d.starter()) }
+    if a.g.pages[i].doc.to_bytes().view_of() == was.to_bytes().view_of() { return }
+    let typing = if a.edit is .Some(e) { e.typing && e.page == p && e.block == b } else { false }
+    let here = if a.edit is .Some(e) { e.page == p && e.block == b } else { false }
+    if here && !typing {
+        a.keep_step(Step { page: p, doc: move was, focus: b, caret: 0, zoom })
+        if a.edit.take() is .Some(e) { e.typing = true; a.edit = .Some(move e) }
+    }
+    if block.children.len() == 0 && a.block(p, b).children.len() > 0 { a.grew = .Some((p, b)) }
+    a.touch(p)
+}
+
+/// The tags the block last seen being edited has gained since.
+fn App.finish_tags(mut a: App) {
+    let .Some((p, b)) = a.tagged_at else { return }
+    if p.to_u64() >= a.g.pages.len() || a.doc(p).path_of(b) is .None { return }
+    let now = grove.core.scan_tags(a.text_of(p, b))
+    for t in now {
+        if grove.core.has_tag(a.tagged_was, t) { continue }
+        a.tagged_was.push(t.clone())
+        a.apply_tag(p, b, t)
+    }
+}
+
+/// Run between actions: a block that is no longer edited is given what its new tags define.
+pub fn App.watch_tags(mut a: App) {
+    let now: Option<(u32, u32)> = .None
+    if a.edit is .Some(e) { now = .Some((e.page, e.block)) }
+    if now == a.tagged_at { return }
+    a.finish_tags()
+    a.tagged_at = now
+    a.tagged_was = []
+    if now is .Some((p, b)) { a.tagged_was = grove.core.scan_tags(a.text_of(p, b)) }
+}
+
+/// A tag picked from the `#` list is given at once.
+fn App.picked_tag(mut a: App, tag: str) {
+    let .Some(e) = a.edit.clone() else { return }
+    if grove.core.has_tag(a.tagged_was, tag) { return }
+    a.tagged_was.push(tag.clone())
+    a.apply_tag(e.page, e.block, tag)
+}

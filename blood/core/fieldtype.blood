@@ -17,11 +17,11 @@ pub enum FieldType {
     Checkbox
     Url
     Email
-    Relation
-    Rollup
+    /// What has one type (see reference.blood).
+    Reference
 }
 
-pub const FIELD_TYPES: [FieldType; 10] = [.Text, .Number, .Choice, .Multi, .Date, .Checkbox, .Url, .Email, .Relation, .Rollup]
+pub const FIELD_TYPES: [FieldType; 9] = [.Text, .Number, .Choice, .Multi, .Date, .Checkbox, .Url, .Email, .Reference]
 
 /// The word Grove writes for a type.
 pub fn FieldType.word(t: FieldType) -> str {
@@ -34,8 +34,7 @@ pub fn FieldType.word(t: FieldType) -> str {
         .Checkbox => "checkbox"
         .Url => "url"
         .Email => "email"
-        .Relation => "relation"
-        .Rollup => "rollup"
+        .Reference => "reference"
     }
 }
 
@@ -48,6 +47,7 @@ pub fn type_named(word: str) -> Option<FieldType> {
         "select" | "single select" | "single-select" => .Some(.Choice)
         "multiselect" | "multi select" | "multi" => .Some(.Multi)
         "e-mail" => .Some(.Email)
+        "ref" => .Some(.Reference)
         _ => .None
     }
 }
@@ -77,17 +77,10 @@ pub struct Field {
     pub colors: Vec<OptionColor> = []
     /// Those Grove gives the options otherwise.
     priv automatic: Vec<OptionColor> = []
-    /// A relation's: the tag it leads to, whether it holds one link, and its name on the other
-    /// side.
-    pub target: str = ""
-    pub single: bool = false
-    pub reverse: str = ""
-    /// A rollup's: the relation it reads through, the property it reads, and what it works out.
-    pub via: str = ""
-    pub property: str = ""
-    pub calculation: str = ""
-    /// Shown on the target's side of a relation, never written there.
-    pub inverse: bool = false
+    /// A reference's type.
+    pub from: str = ""
+    /// Of the built-in fields, not of a definition: read, never added.
+    pub legacy: bool = false
 }
 
 /// A field no definition describes.
@@ -106,25 +99,38 @@ priv fn line_value(content: str) -> str {
     match find_text(line, 0, b":") { .Some(k) => trim(line[k + 1..]).to_owned(), .None => "" }
 }
 
-/// Reads what a definition's row declares under the field's own line.
+/// Reads what a definition's row declares under the field's own line. A relation as older
+/// versions wrote one (`type: relation` with a `relation-tag:`) is a reference to that type; a
+/// relation to any page and a rollup are text, as is a reference that names no type.
 pub fn Doc.field_type(d: Doc, row: u32) -> Field {
     let f = Field {}
     let kind: FieldType = .Text
+    let relation = false
+    let relation_tag = ""
     for c in d.children(row) {
         let content = d.at(c).content
         let value = line_value(content)
         match line_key(content) {
-            "type" => { if type_named(value) is .Some(t) { kind = t } }
+            "type" => {
+                if type_named(value) is .Some(t) {
+                    kind = t
+                    relation = false
+                } else if lower(trim(value)) == "relation" {
+                    relation = true
+                }
+            }
             "options" => f.options = split_options(value)
-            "relation-tag" => f.target = move value
-            "relation-limit" => f.single = value == "one"
-            "relation-reverse" => f.reverse = move value
-            "rollup-via" => f.via = move value
-            "rollup-property" => f.property = move value
-            "rollup-calculate" => f.calculation = move value
+            "from" => f.from = type_word(value)
+            "relation-tag" => relation_tag = type_word(value)
             _ => {}
         }
     }
+    if relation && relation_tag.len() > 0 {
+        kind = .Reference
+        f.from = move relation_tag
+    }
+    if kind != .Reference { f.from = "" }
+    else if f.from.len() == 0 { kind = .Text }
     f.kind = .Some(kind)
     f
 }
@@ -161,7 +167,6 @@ pub fn Field.fit(f: Field, value: str, format: str) -> Fit {
     let v = trim(value).to_owned()
     if v.len() == 0 { return Fit { value: "", ok: true } }
     let ok = match f.type_of() {
-        .Relation => match relation_links(v) { .Some(links) => !f.single || links.len() <= 1, .None => false }
         .Choice => match option_index(f.options, v) {
             .Some(i) => { return Fit { value: f.options[i].clone(), ok: true } }
             .None => false
@@ -186,7 +191,7 @@ pub fn Field.fit(f: Field, value: str, format: str) -> Fit {
             _ => false
         }
         .Date => date_of(v, format) is .Some(_)
-        .Text | .Rollup => true
+        .Text | .Reference => true
     }
     Fit { value: move v, ok }
 }
@@ -242,28 +247,6 @@ pub fn date_of(value: str, format: str) -> Option<str> {
     if v.starts_with("[[") && v.ends_with("]]") && v.len() >= 4 { v = trim(v[2..v.len() - 2]).to_owned() }
     if (try read_date(v)) is .Ok(_) { return .Some(v) }
     read_journal_name(v, format)
-}
-
-/// Splits a relation's value into its links, whole references only (a page's name may hold a
-/// comma); none when it holds anything else.
-pub fn relation_links(value: str) -> Option<Vec<str>> {
-    let out: Vec<str> = []
-    let text = trim(value).to_owned()
-    let s: [u8] = text
-    let i: u64 = 0
-    while i < s.len() {
-        let close: [u8] = if at_text(s, i, b"[[") { b"]]" } else if at_text(s, i, b"((") { b"))" } else { return .None }
-        let .Some(end) = find_text(s, i + 2, close) else { return .None }
-        let name = text[i + 2..end]
-        if trim(name).len() == 0 || has_any(name, b"\r\n[]") { return .None }
-        out.push(text[i..end + 2].clone())
-        i = text.len() - trim(text[end + 2..]).len()
-        if i < s.len() && s[i] == ',' {
-            i = text.len() - trim(text[i + 1..]).len()
-            if i == s.len() { return .None }
-        }
-    }
-    .Some(out)
 }
 
 /// One `@`, something before it, a host with a dot inside it, no spaces.
@@ -372,7 +355,6 @@ pub fn url_of(t: FieldType, value: str) -> str {
 pub fn Field.allowed(f: Field, format: str) -> str {
     let options = std.text.join(f.options, ", ")
     match f.type_of() {
-        .Relation => "page links or block references"
         .Choice => if f.options.len() == 0 { "one of its options, and it has none yet" } else { "one of: $options" }
         .Multi => if f.options.len() == 0 { "any of its options, and it has none yet" } else { "any of: $options (separated by commas)" }
         .Number => "a number, such as 3 or 4.5"
@@ -380,7 +362,7 @@ pub fn Field.allowed(f: Field, format: str) -> str {
         .Email => "an email address, such as [EMAIL]"
         .Checkbox => "$CHECKBOX_YES or $CHECKBOX_NO"
         .Date => "a date, such as 2026-12-05 or [[${journal_name("2026-12-05", format) ?? ""}]]"
-        .Text | .Rollup => "any text"
+        .Text | .Reference => "any text"
     }
 }
 
@@ -441,8 +423,6 @@ pub fn Field.key(f: Field, value: str, format: str) -> SortKey {
     let v = trim(value).to_owned()
     if v.len() == 0 { return SortKey { rank: 2 } }
     let t = f.type_of()
-    let counted = f.calculation == "Count" || f.calculation == "Sum" || f.calculation == "Average" || f.calculation == "Unchecked"
-    if t == .Rollup && counted { t = .Number }
     let text = lower(v)
     match t {
         .Choice => { if option_index(f.options, v) is .Some(i) { return SortKey { n: i.to_f64() } } }
@@ -462,7 +442,7 @@ pub fn Field.key(f: Field, value: str, format: str) -> SortKey {
             if fit.ok { return SortKey { n: if fit.value == CHECKBOX_YES { 1.0 } else { 0.0 } } }
         }
         .Date => { if date_of(v, format) is .Some(d) { return SortKey { s: move d } } }
-        .Text | .Relation | .Rollup => { return SortKey { s: move text } }
+        .Text | .Reference => { return SortKey { s: move text } }
     }
     SortKey { rank: 1, s: move text }
 }

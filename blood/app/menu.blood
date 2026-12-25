@@ -287,23 +287,7 @@ fn App.take_completion(mut a: App, m: Menu, i: u64) {
     if a.edit.take() is .Some(e) { e.input = Input { text: "$head$ins$closer$tail", caret: at, anchor: at }; a.edit = .Some(move e) }
     a.sync()
     a.stale = true
-    if m.kind == .Tags { a.offer_fields(item.label) }
-}
-
-/// A tag with fields, put on a block, gives it a line for each.
-fn App.offer_fields(mut a: App, tag: str) {
-    let .Some(e) = a.edit.clone() else { return }
-    if grove.core.same_name(tag, grove.core.ACTION_ITEM) && marker(e.input.text).len() > 0 { return }
-    if e.page == a.page && grove.core.same_name(a.name(e.page), tag) { return }
-    let fields = a.defs.of(tag).to_vec()
-    if fields.len() == 0 { return }
-    let b = e.block
-    let d = a.doc(e.page)
-    let have: Vec<str> = []
-    for c in d.children(b) { if grove.core.read_field(grove.core.first_line(d.at(c).content).to_owned()) is .Some(f) { have.push(f.name.clone()) } }
-    let lines = [grove.core.field_line(f.name, f.value) for f in fields if !grove.core.has_tag(have, f.name) && !f.inverse && f.type_of() != grove.core.FieldType.Rollup]
-    for line in lines { let _ = a.g.pages[e.page.to_u64()].doc.append(b, line, []) }
-    a.touch(e.page)
+    if m.kind == .Tags { a.picked_tag(item.label) }
 }
 
 /// A block id no other block has: the run's own random seed, the clock and the block, hashed.

@@ -1,0 +1,112 @@
+/// A reference field takes what has one type: the tagged pages and blocks of it. Its definition
+/// names the type, in a line a person can type:
+///
+///     - Author:
+///     	- type: reference
+///     	- from: Person
+///
+/// A value is an ordinary `[[page]]` or `((block id))` link, and the limit only guides what is
+/// offered: any other value stays as written. A type with no definition leaves the field to be
+/// used as text.
+namespace grove.core
+
+/// A type's name as a definition's line has it: plain, or written as a tag or a link.
+pub fn type_word(s: str) -> str {
+    let w = trim(s).to_owned()
+    if w.starts_with("#") { w = w[1..].clone() }
+    w = trim(w).to_owned()
+    if w.starts_with("[[") && w.ends_with("]]") && w.len() >= 4 { w = trim(w[2..w.len() - 2]).to_owned() }
+    w
+}
+
+/// Splits a value that is nothing but `[[page]]` and `((block))` links, separated by commas or
+/// spaces; none for any other. A page's name may hold commas, so only whole links are told apart.
+pub fn ref_links(value: str) -> Option<Vec<str>> {
+    let out: Vec<str> = []
+    let text = trim(value).to_owned()
+    let s: [u8] = text
+    let i: u64 = 0
+    while i < s.len() {
+        let close: [u8] = if at_text(s, i, b"[[") { b"]]" } else if at_text(s, i, b"((") { b"))" } else { return .None }
+        let .Some(end) = find_text(s, i + 2, close) else { return .None }
+        let name = text[i + 2..end]
+        if trim(name).len() == 0 || has_any(name, b"\r\n[]") { return .None }
+        out.push(text[i..end + 2].clone())
+        i = text.len() - trim(text[end + 2..]).len()
+        if i < s.len() && s[i] == ',' {
+            i = text.len() - trim(text[i + 1..]).len()
+            if i == s.len() { return .None }
+        }
+    }
+    if out.len() == 0 { .None } else { .Some(out) }
+}
+
+/// A tagged block's name: its first line without its tags.
+pub fn block_title(b: Block) -> str {
+    let title = first_line(b.content).to_owned()
+    for tag in block_tags(b) {
+        let (rest, _) = remove_tag_text(title, tag)
+        title = rest.clone()
+    }
+    trim(title).to_owned()
+}
+
+/// The names a reference value is known by: each `[[page]]`'s, and the title of each `((block))`
+/// that `title` finds. A value that is not all links, or a block that is not found, is its own
+/// name.
+pub fn ref_names(value: str, title: (str) -> Option<str>) -> Vec<str> {
+    let .Some(links) = ref_links(value) else { return [trim(value).to_owned()] }
+    let out: Vec<str> = []
+    for link in links {
+        let name = trim(link[2..link.len() - 2]).to_owned()
+        if link.starts_with("[[") { out.push(name) }
+        else {
+            match title(name) {
+                .Some(t) => out.push(t.clone())
+                .None => out.push(link.clone())
+            }
+        }
+    }
+    out
+}
+
+/// [[ref_names]] as one: what a reference value sorts and groups by.
+pub fn ref_name(value: str, title: (str) -> Option<str>) -> str { std.text.join(ref_names(value, title), ", ") }
+
+/// [[Field.matches]] for a reference: a filter finds a value by the name of what it links to, or
+/// by any one of several.
+pub fn Field.match_ref(f: Field, actual: str, want: str, format: str, title: (str) -> Option<str>) -> bool {
+    if f.matches(actual, want, format) { return true }
+    if trim(actual).len() == 0 { return false }
+    let name = ref_name(want, title)
+    let names = ref_names(actual, title)
+    names.push(ref_name(actual, title))
+    for n in names { if same_field_value(n, name) { return true } }
+    false
+}
+
+/// How the page called `name` is spelled, when it has the type `typ` itself. A type with no
+/// definition is none: the field is text then.
+pub fn Graph.typed_page(g: Graph, name: str, typ: str) -> Option<str> {
+    let .Some(d) = g.find(typ) else { return .None }
+    let def = d.to_u64()
+    if !g.pages[def].has_file() || g.pages[def].doc.template() is .None { return .None }
+    let .Some(i) = g.find(trim(name)) else { return .None }
+    let p = i.to_u64()
+    if !g.pages[p].has_file() { return .None }
+    let .Some(pre) = g.pages[p].doc.pre() else { return .None }
+    if !has_tag(block_tags(g.pages[p].doc.at(pre)), typ) { return .None }
+    .Some(g.pages[p].name.clone())
+}
+
+/// The title of every block of the graph that has an id, by that id.
+pub fn Graph.block_titles(g: Graph) -> Map<str, str> {
+    let out = Map.new<str, str>()
+    for p in g.pages {
+        p.doc.walk { id, _path =>
+            let b = p.doc.at(id)
+            if b.id.len() > 0 && !out.contains(b.id) { out.insert(b.id.clone(), block_title(b)) }
+        }
+    }
+    out
+}

@@ -162,6 +162,7 @@ fn App.stamp_files(mut a: App) needs { World } {
 pub fn App.save(mut a: App, all: bool) -> bool needs { World } {
     if a.shared.locked { return true }
     let ok = true
+    if all { a.finish_tags() }
     for i in 0..a.files.len() {
         let f = a.files[i]
         if !f.dirty || !all && f.due > a.now { continue }
@@ -332,6 +333,7 @@ pub fn App.reload(mut a: App) needs { World } {
 /// given back.
 pub fn App.settle(mut a: App) -> Vec<Effect> needs { World } {
     let rest: Vec<Effect> = []
+    a.watch_tags()
     while a.todo.len() > 0 {
         let list = move a.todo
         a.todo = []

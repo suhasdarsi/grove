@@ -1,0 +1,82 @@
+/// A definition's children that are no field are the type's starter content: copied under a block
+/// (or onto a page) as the type is put on it, and left there when it is taken off.
+namespace grove.core
+
+/// The starter content a tag's page defines.
+pub fn Doc.starter(d: Doc) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let .Some(t) = d.template() else { return out }
+    for row in d.children(t) {
+        let b = d.at(row)
+        if read_field(first_line(b.content)) is .Some(_) { continue }
+        if trim(b.content).len() == 0 && b.children.len() == 0 { continue }
+        out.push(row)
+    }
+    out
+}
+
+/// Copies `starter`, blocks of `from`, under `parent` ([[ROOT]] for the page's top level),
+/// without the originals' ids. A block that is there already, its children with it, is left out,
+/// so putting a type back adds nothing twice. Answers whether it added anything.
+pub fn Doc.add_starter(mut d: Doc, parent: u32, from: Doc, starter: [u32]) -> bool {
+    let missing = [b for b in starter if !d.holds(d.children(parent), from, b)]
+    if missing.len() == 0 { return false }
+    let copies = parse(from.markdown(missing))
+    // A page's one empty block gives way.
+    let n = d.top.len()
+    if parent == ROOT && n > 0 {
+        let last = d.at(d.top[n - 1])
+        if !last.pre && last.content.len() == 0 && last.props.len() == 0 && last.children.len() == 0
+            && (n == 1 || (n == 2 && d.at(d.top[0]).pre)) {
+            d.remove_child(ROOT, n - 1)
+        }
+    }
+    for id in copies.top {
+        if copies.at(id).pre { continue }
+        let new = d.graft(copies, id)
+        d.strip_ids(new)
+        d.append_child(parent, new)
+    }
+    true
+}
+
+/// An id names one block: a copy takes none.
+priv fn Doc.strip_ids(mut d: Doc, id: u32) {
+    let i = id.to_u64()
+    d.blocks[i].props.retain { p => p.key != "id" }
+    d.blocks[i].id = ""
+    let kids = d.blocks[i].children.clone()
+    for k in kids { d.strip_ids(k) }
+}
+
+/// Whether one of `blocks` has all of `want`: its whole text, its properties and, the same way,
+/// its children. What was written beside those since does not matter, nor does an id or a fold.
+priv fn Doc.holds(d: Doc, blocks: [u32], from: Doc, want: u32) -> bool {
+    let w = from.at(want)
+    for id in blocks {
+        let b = d.at(id)
+        if b.pre || trim(b.content) != trim(w.content) { continue }
+        let all = true
+        for p in w.props { if p.key != "id" && p.key != "collapsed" && !b.props.contains(p) { all = false } }
+        for child in w.children { if all && !d.holds(b.children, from, child) { all = false } }
+        if all { return true }
+    }
+    false
+}
+
+/// Whether a page holds a tag's definition and nothing else of its own: no header text, tags or
+/// properties but bookkeeping, and no other block with anything in it.
+pub fn Doc.definition_only(d: Doc) -> bool {
+    let .Some(t) = d.template() else { return false }
+    for id in d.top {
+        if id == t { continue }
+        let b = d.at(id)
+        if trim(b.content).len() > 0 { return false }
+        if b.pre {
+            for p in b.props { if !is_hidden_property(p.key) { return false } }
+        } else if b.children.len() > 0 || b.props.len() > 0 {
+            return false
+        }
+    }
+    true
+}

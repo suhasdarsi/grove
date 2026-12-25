@@ -287,6 +287,12 @@ fn App.enter(mut a: App, r: Row) {
     let at = a.doc(p).path_of(b) ?? []
     if at.len() == 0 { return }
     if r.label == "title" { a.enter_title(p, b, at); return }
+    // At the end of the text, a tag just typed is given its fields first.
+    if i.caret == i.text.len() { a.finish_tags() }
+    // Fields that tagging this block just gave it: Enter goes on to the next block, not in among
+    // them.
+    let grown = a.grew == .Some((p, b)) && i.caret == i.text.len()
+    a.grew = .None
     let block = a.block(p, b).to_owned()
     let own = r.parent != NONE && r.parent != a.zoom && !(r.ref && r.depth == 0)
     if i.text.len() == 0 && own && block.children.len() == 0 {
@@ -303,8 +309,15 @@ fn App.enter(mut a: App, r: Row) {
         return
     }
     let off = a.char_at_caret()
-    if !a.change({ mut d => try { d.split_block(at, off)?; "" } catch { e => e.message.clone() } }) { return }
-    let inside = block.children.len() > 0 && !block.collapsed
+    let fold = grown && !block.collapsed
+    if !a.change({ mut d =>
+        // Folded for the split alone: nothing is written so.
+        if fold { d.blocks[b.to_u64()].collapsed = true }
+        let failed = try { d.split_block(at, off)?; "" } catch { e => e.message.clone() }
+        if fold { d.blocks[b.to_u64()].collapsed = false }
+        failed
+    }) { return }
+    let inside = block.children.len() > 0 && !block.collapsed && !grown
     let next = if inside { a.block(p, b).children[0] } else { match a.doc(p).locate(next_of(at)) { .Some(x) => x.id, .None => b } }
     a.edit_at(p, next, 0)
 }

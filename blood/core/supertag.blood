@@ -26,8 +26,11 @@ pub const COLOR_PROPERTY: str = "supertag-color"
 /// The definition block's text when Grove adds it.
 pub const TEMPLATE_CONTENT: str = "Supertag fields"
 
-/// The built-in tag Today uses for carried tasks.
+/// The heading Today lists carried tasks under. A tag of the name had fields built in, which are
+/// still read without a definition, so tasks tagged with it keep them, but never written into a
+/// new use ([[Field.legacy]]).
 pub const ACTION_ITEM: str = "Action Item"
+priv const LEGACY_FIELDS: [str; 3] = ["Due", "Captured", "Source"]
 
 /// Whether a block is a definition: its first marker is `true`. Its children are the fields'
 /// defaults, never uses of a tag.
@@ -105,8 +108,7 @@ pub fn read_field(line: str) -> Option<Field> {
 
 pub fn field_line(name: str, value: str) -> str { if value.len() == 0 { "$name:" } else { "$name: $value" } }
 
-/// The fields a tag's page defines, with their defaults, types and options, and a built-in tag's
-/// own.
+/// The fields a tag's page defines, with their defaults, types and options, and the legacy ones.
 pub fn Doc.defined_fields(d: Doc, tag: str) -> Vec<Field> {
     let out: Vec<Field> = []
     if d.template() is .Some(t) {
@@ -117,24 +119,14 @@ pub fn Doc.defined_fields(d: Doc, tag: str) -> Vec<Field> {
             let f = d.field_type(row)
             f.name = line.name.clone()
             f.value = line.value.clone()
-            if f.type_of() != FieldType.Relation {
-                f.target = ""
-                f.single = false
-                f.reverse = ""
-            }
-            if f.type_of() != FieldType.Rollup {
-                f.via = ""
-                f.property = ""
-                f.calculation = ""
-            }
             f.colors = d.option_colors(row) ?? []
             f.automatic = automatic_colors(f.options)
             out.push(move f)
         }
     }
     if same_name(tag, ACTION_ITEM) {
-        for name in ["Due", "Captured", "Source"] {
-            if find_field(out, name) is .None { out.push(Field { name: name.clone(), kind: .Some(.Text) }) }
+        for name in LEGACY_FIELDS {
+            if find_field(out, name) is .None { out.push(Field { name: name.clone(), kind: .Some(.Text), legacy: true }) }
         }
     }
     out
@@ -234,6 +226,45 @@ pub fn Doc.block_field(d: Doc, id: u32, name: str, mut defs: Defs) -> Option<str
     }
     for p in b.props { if same_name(p.key, name) { return .Some(p.value.clone()) } }
     .None
+}
+
+/// The fields a block's tags define that it has neither a line nor a property for: a view shows
+/// them as empty rows, writing nothing until one is filled. A page's header has none here.
+pub fn Doc.missing_fields(d: Doc, id: u32, mut defs: Defs) -> Vec<Field> {
+    let out: Vec<Field> = []
+    let b = d.at(id)
+    if b.pre { return out }
+    let have: Vec<str> = []
+    for c in d.children(id) { if read_field(first_line(d.at(c).content)) is .Some(f) { have.push(lower(f.name)) } }
+    for p in b.props { have.push(lower(p.key)) }
+    for tag in block_tags(b) {
+        defs.ask(tag)
+        for f in defs.of(tag) {
+            let key = lower(f.name)
+            if have.contains(key) || f.legacy { continue }
+            have.push(key)
+            out.push(f.clone())
+        }
+    }
+    out
+}
+
+/// Whether a block has a `Name: value` child of the name.
+pub fn Doc.has_field_line(d: Doc, id: u32, name: str) -> bool {
+    for c in d.children(id) { if read_field(first_line(d.at(c).content)) is .Some(f) { if same_name(f.name, name) { return true } } }
+    false
+}
+
+/// Where a new field line goes among a block's children: after the last one that is a field of
+/// its tags, else first.
+pub fn Doc.field_slot(d: Doc, id: u32, mut defs: Defs) -> u64 {
+    let tags = block_tags(d.at(id))
+    let kids = d.children(id)
+    let at: u64 = 0
+    for i in 0..kids.len() {
+        if read_field(first_line(d.at(kids[i]).content)) is .Some(f) { if defs.spelled(tags, f.name) is .Some(_) { at = i + 1 } }
+    }
+    at
 }
 
 // ---- a page's header
@@ -389,15 +420,15 @@ struct Allowed {
     drop: str = ""
     /// The lines that did become fields.
     adopted: Vec<str> = []
+    /// The header lines' new order, when the edit moved some; empty when they are as they were.
+    order: Vec<u64> = []
 }
 
 fn Allowed.takes(mut e: Allowed, was: Meaning, now: Meaning, line: str, mut defs: Defs) -> bool {
     if was == now { return true }
-    if e.adopt.len() > 0 && was is .Text && now is .Field(name) {
-        if defs.spelled([e.adopt.clone()], name) is .Some(_) {
-            e.adopted.push(line.clone())
-            return true
-        }
+    if e.adopt.len() > 0 && was is .Text && now is .Field(_) {
+        e.adopted.push(line.clone())
+        return true
     }
     if e.drop.len() > 0 && was is .Field(name) && now is .Text { return defs.spelled([e.drop.clone()], name) is .Some(_) }
     false
@@ -405,9 +436,17 @@ fn Allowed.takes(mut e: Allowed, was: Meaning, now: Meaning, line: str, mut defs
 
 /// Whether an edit changed only what it wrote: every untouched line means what it did (but for
 /// what `e` allows), every line it removed or wrote is a tag line, field, property or blank, and
-/// no new field line sits on text.
-priv fn means_the_same(before: [str], after: [str], mut defs: Defs, mut e: Allowed) -> bool {
+/// no new field line sits on prose.
+priv fn means_the_same(before_read: [str], after: [str], mut defs: Defs, mut e: Allowed) -> bool {
+    let before = before_read.to_vec()
     let was = meanings(before, mut defs)
+    // The lines where the edit moved them, meaning what they did.
+    if e.order.len() > 0 {
+        let moved = [before_read[k].clone() for k in e.order]
+        let kinds = meanings(before_read, mut defs)
+        was = [kinds[k].clone() for k in e.order]
+        before = move moved
+    }
     let now = meanings(after, mut defs)
     let n = before.len()
     let m = after.len()
@@ -433,8 +472,9 @@ priv fn means_the_same(before: [str], after: [str], mut defs: Defs, mut e: Allow
         if kept_a[i] { continue }
         let j = pre + i
         if now[j] is .Text { return false }
-        // A field line changed in place is not new.
-        if m > n && now[j] is .Field(_) && j + 1 < m { if now[j + 1] is .Text { return false } }
+        // A field line changed in place is not new, and one above a `Name: value` line no tag
+        // defines (a type's left there) reads as written.
+        if m > n && now[j] is .Field(_) && j + 1 < m { if now[j + 1] is .Text && read_field(after[j + 1]) is .None { return false } }
     }
     true
 }
@@ -530,6 +570,75 @@ priv fn same_fields(a: Header, b: Header) -> bool {
     true
 }
 
+/// Puts the header's lines in `order`, each place keeping its line ending, and tells `e`, so that
+/// the check follows the lines.
+fn Allowed.move_lines(mut e: Allowed, mut h: HeaderEdit, move order: Vec<u64>) {
+    let moved = false
+    for i in 0..order.len() { if order[i] != i { moved = true } }
+    if !moved { return }
+    let texts = [ln.text.clone() for ln in h.lines]
+    for i in 0..order.len() { h.lines[i].text = texts[order[i]].clone() }
+    e.order = order
+}
+
+/// Moves the lines that name a field `tag` defines, among the `Name: value` lines from `to` on,
+/// up to `to`: a type put back picks up the lines it left, also those below another's.
+fn Allowed.gather_fields(mut e: Allowed, mut h: HeaderEdit, start: u64, to: u64, tag: str, mut defs: Defs) {
+    let seen: Vec<str> = []
+    for i in start..to { if read_field(text_of(h.lines[i].text)) is .Some(f) { seen.push(lower(f.name)) } }
+    let moved: Vec<u64> = []
+    let rest: Vec<u64> = []
+    let i = to
+    while i < h.lines.len() {
+        let .Some(f) = read_field(text_of(h.lines[i].text)) else { break }
+        let name = lower(f.name)
+        if !seen.contains(name) && defs.spelled([tag.clone()], name) is .Some(_) {
+            seen.push(name)
+            moved.push(i)
+        } else {
+            rest.push(i)
+        }
+        i += 1
+    }
+    if moved.len() == 0 { return }
+    let order: Vec<u64> = []
+    for k in 0..to { order.push(k) }
+    for k in moved { order.push(k) }
+    for k in rest { order.push(k) }
+    for k in i..h.lines.len() { order.push(k) }
+    e.move_lines(mut h, move order)
+}
+
+/// Moves the header's fields that one of `tags` defines above the others, so that taking a tag off
+/// leaves them fields.
+fn Allowed.keep_fields(mut e: Allowed, mut h: HeaderEdit, head: Header, tags: [str], mut defs: Defs) {
+    let kept: Vec<u64> = []
+    let dropped: Vec<u64> = []
+    for k in 0..head.lines.len() {
+        if defs.spelled(tags, head.fields[k].name) is .Some(_) { kept.push(head.lines[k]) }
+        else { dropped.push(head.lines[k]) }
+    }
+    if kept.len() == 0 || dropped.len() == 0 { return }
+    let order: Vec<u64> = []
+    for k in 0..head.lines[0] { order.push(k) }
+    for k in kept { order.push(k) }
+    for k in dropped { order.push(k) }
+    for k in head.end..h.lines.len() { order.push(k) }
+    e.move_lines(mut h, move order)
+}
+
+/// Whether the `Name: value` lines from `i` on name a field of `tag`: what a type taken off a page
+/// left there.
+fn HeaderEdit.left_fields(h: HeaderEdit, i: u64, tag: str, mut defs: Defs) -> bool {
+    let k = i
+    while k < h.lines.len() {
+        let .Some(f) = read_field(text_of(h.lines[k].text)) else { return false }
+        if defs.spelled([tag.clone()], f.name) is .Some(_) { return true }
+        k += 1
+    }
+    false
+}
+
 /// Puts a line at `i`, ending like the lines around it.
 fn HeaderEdit.insert(mut e: HeaderEdit, i: u64, text: str, newline: str) {
     let end = std.bytes.of_str(newline)
@@ -563,29 +672,42 @@ pub struct TagAdded {
     pub adopted: Vec<str> = []
 }
 
+/// Lines a type taken off left behind are picked up again, with their values.
 pub fn Doc.add_page_tag(mut d: Doc, tag: str, mut defs: Defs) -> TagAdded fails { Error } {
     if tag.len() == 0 || has_any(tag, b"[]#\r\n") { fail Error.new("not a tag name: \"$tag\"") }
     let h = d.header(mut defs)
     if has_tag(h.tags, tag) { return TagAdded { changed: false } }
     let newline = d.newline.clone()
     let e = d.open_header()
+    let allowed = Allowed { adopt: tag.clone() }
+    defs.ask(tag)
+    let first = h.start
+    while first < e.lines.len() && is_blank(e.lines[first].text) { first += 1 }
     if h.tag_at is .Some(at) {
+        allowed.gather_fields(mut e, at + 1, h.end, tag, mut defs)
         e.write(at, "${without_end_space(e.before[at])} ${tag_markdown(tag)}")
+    } else if e.left_fields(first, tag, mut defs) {
+        // A type put back: the tag goes right above its lines.
+        allowed.gather_fields(mut e, first, first, tag, mut defs)
+        e.insert(first, tag_markdown(tag), newline)
     } else {
         let at = h.start
         e.insert(at, tag_markdown(tag), newline)
         // Keep what follows apart from the header.
         if at + 1 == e.lines.len() || !is_blank(e.lines[at + 1].text) { e.insert(at + 1, "", newline) }
     }
-    let at = read_header(e.texts(), mut defs).end
-    defs.ask(tag)
-    let fields = [(f.name.clone(), f.value.clone()) for f in defs.of(tag) if f.type_of() != FieldType.Rollup]
+    let end = read_header(e.texts(), mut defs).end
+    let at = end
+    let fields = [(f.name.clone(), f.value.clone()) for f in defs.of(tag) if !f.legacy]
     for (name, value) in fields {
         if texts_field(e.texts(), name, mut defs) is .Some(_) { continue }
         e.insert(at, field_line(name, value), newline)
         at += 1
     }
-    let allowed = Allowed { adopt: tag.clone() }
+    // Prose stays apart from the new fields.
+    if at > end && at < e.lines.len() && !is_blank(e.lines[at].text) && read_field(text_of(e.lines[at].text)) is .None {
+        e.insert(at, "", newline)
+    }
     d.close_header(move e, mut defs, mut allowed)?
     TagAdded { changed: true, adopted: allowed.adopted.clone() }
 }
@@ -598,7 +720,8 @@ priv fn cut_tag(line: str, toks: [TagAt], k: u64) -> str {
 }
 
 /// Takes a tag off the page's tag line, or the line when it was the only one. The field lines
-/// stay: they are the person's values, text once no tag defines them. Answers whether the page
+/// stay: they are the person's values, text once no tag defines them; those another tag defines
+/// move above them, to stay fields. Answers whether the page
 /// had the tag.
 pub fn Doc.remove_page_tag(mut d: Doc, tag: str, mut defs: Defs) -> bool fails { Error } {
     let h = d.header(mut defs)
@@ -607,16 +730,18 @@ pub fn Doc.remove_page_tag(mut d: Doc, tag: str, mut defs: Defs) -> bool fails {
     let e = d.open_header()
     let line = e.before[at].clone()
     let toks = tag_line(line)
+    let allowed = Allowed { drop: tag.clone() }
     if toks.len() == 1 {
         e.cut(at)
     } else {
         for k in 0..toks.len() {
             if !same_name(toks[k].name, tag) { continue }
+            let others = [h.tags[j].clone() for j in 0..h.tags.len() if j != k]
+            allowed.keep_fields(mut e, h, others, mut defs)
             e.write(at, cut_tag(line, toks, k))
             break
         }
     }
-    let allowed = Allowed { drop: tag.clone() }
     d.close_header(move e, mut defs, mut allowed)?
     true
 }

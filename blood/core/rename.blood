@@ -11,7 +11,7 @@ priv const KEEP_NS: i64 = 604_800_000_000_000
 /// the name, stay as they are.
 pub fn rewrite_text(raw: [u8], old: str, new: str) -> Vec<u8> {
     let code = code_lines(raw)
-    let relations = relation_tag_lines(raw)
+    let types = type_lines(raw)
     let bom = raw.len() >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF
     let old_key = lower(old)
     let bare = new.len() > 0 && tag_end(new, 0) == new.len()
@@ -26,7 +26,9 @@ pub fn rewrite_text(raw: [u8], old: str, new: str) -> Vec<u8> {
             out.push_bytes(line)
         } else {
             let was = text_of(line)
-            let now = if relations.contains(i) { rename_relation_tag(was, old, new) } else { rewrite_line(was, old_key, new, bare) }
+            let typed: Option<str> = .None
+            if types.contains(i) { typed = rename_type_line(was, old, new) }
+            let now = match typed { .Some(t) => t.clone(), .None => rewrite_line(was, old_key, new, bare) }
             if now == was { out.push_bytes(line) } else { out.push_str(now) }
         }
         out.push_bytes(raw[at + ln.end..at + ln.next])
@@ -35,18 +37,22 @@ pub fn rewrite_text(raw: [u8], old: str, new: str) -> Vec<u8> {
     out
 }
 
-/// The lines, by number, that say which tag a definition's relation leads to: as the parser
-/// reads the file, never prose that looks like one.
-priv fn relation_tag_lines(raw: [u8]) -> Vec<u64> {
+/// The lines, by number, that name a reference field's type in a definition (`from:`, or an old
+/// relation's `relation-tag:`): as the parser reads the file, never prose that looks like one.
+priv fn type_lines(raw: [u8]) -> Vec<u64> {
     let none: Vec<u64> = []
-    if !lower(text_of(raw)).contains("relation-tag") { return none }
+    let low = lower(text_of(raw))
+    if !low.contains("from") && !low.contains("relation-tag") { return none }
     let d = parse(raw)
     let .Some(template) = d.template() else { return none }
     let want: Vec<u32> = []
     for row in d.children(template) {
         if read_field(first_line(d.at(row).content)) is .None { continue }
-        if d.field_type(row).type_of() != FieldType.Relation { continue }
-        for c in d.children(row) { if line_key(d.at(c).content) == "relation-tag" { want.push(c) } }
+        if d.field_type(row).type_of() != FieldType.Reference { continue }
+        for c in d.children(row) {
+            let key = line_key(d.at(c).content)
+            if key == "from" || key == "relation-tag" { want.push(c) }
+        }
     }
     let out: Vec<u64> = []
     let n: u64 = 0
@@ -57,15 +63,16 @@ priv fn relation_tag_lines(raw: [u8]) -> Vec<u64> {
     out
 }
 
-/// Renames the plain name on a `relation-tag: Name` line.
-priv fn rename_relation_tag(line: str, old: str, new: str) -> str {
+/// Renames the type a `from: Name` line has, the name there being plain. None when the line names
+/// another type, or writes it as a tag or link (renamed as any other line).
+priv fn rename_type_line(line: str, old: str, new: str) -> Option<str> {
     let s: [u8] = line
-    let .Some(colon) = find_text(s, 0, b":") else { return line.clone() }
+    let .Some(colon) = find_text(s, 0, b":") else { return .None }
     let from = if at_text(s, colon + 1, b":") { colon + 2 } else { colon + 1 }
     let name = trim(line[from..]).to_owned()
-    if !same_name(name, old) { return line.clone() }
+    if !same_name(name, old) { return .None }
     let at = std.bytes.find(s, from, s.len(), name)
-    "${line[..at]}$new${line[at + name.len()..]}"
+    .Some("${line[..at]}$new${line[at + name.len()..]}")
 }
 
 priv fn rewrite_line(line: str, old_key: str, new: str, bare: bool) -> str {
@@ -196,6 +203,8 @@ priv fn Graph.rename_files(g: Graph, old: str, new: str, stamp: str, mut written
         written.push(other.clone())
     }
     if moved is .Some(raw) {
+        // The new file gone: the old one is the page's only file.
+        if (try std.sys.Fs.stat(to_abs)) is .Err(e) { fail Error.new("$to was removed during the rename: ${io_error(e).message}") }
         let keep = ""
         if (try within(g.dir, RECYCLE_DIR)) is .Ok(_) {
             keep = std.path.join(g.dir, RENAMED_DIR)

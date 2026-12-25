@@ -120,3 +120,25 @@ test "a diagram is made only of a chart with something in it" {
     assert has_body("flowchart TD\nA-->B")
     assert comparison("flowchart LR\nA-->B").len() == 0
 }
+
+/// Another program removes the new page while a rename is rewriting a note that linked the old.
+layer NewPageGoes: grove.core.Moves needs { std.sys.Fs } {
+    fn publish(tmp: str, path: str) fails { std.sys.IoError } { std.sys.Fs.rename(tmp, path)? }
+    fn swap(a: str, b: str) fails { std.sys.IoError } {
+        std.sys.Fs.exchange(a, b)?
+        let _ = try std.sys.Fs.remove("${grove.core.parent_dir(b)}/New.md")
+    }
+}
+
+test "a rename keeps the old file when the new one goes meanwhile" {
+    provide { World } { provide { std.sys.Env.Test } { provide { NewPageGoes } {
+        let home = made_home()?
+        for sub in ["pages", "journals"] { grove.core.make_dirs("$home/$sub")? }
+        grove.core.write_atomic("$home/pages/Old.md", "- body\n")?
+        grove.core.write_atomic("$home/pages/Zed.md", "- see [[Old]]\n")?
+        let g = grove.core.load_graph(home)?
+        assert (try g.rename("Old", "New", "20261204T000000")) is .Err(_)
+        assert grove.core.text_of(grove.core.read_file("$home/pages/Old.md")?) == "- body\n"
+        clear_folder(home)
+    } } }
+}

@@ -9,8 +9,6 @@ pub struct DeleteFile {
     pub fields: u64 = 0
     /// Field lines left, being more than a line.
     pub fields_kept: u64 = 0
-    /// Other tags' relations to it, now to any page.
-    pub relations: u64 = 0
     pub definition: bool = false
     /// The page held nothing else, so it goes to Trash.
     pub recycle: bool = false
@@ -27,7 +25,6 @@ pub struct TagDeletion {
     pub blocks: u64 = 0
     pub fields: u64 = 0
     pub fields_kept: u64 = 0
-    pub relations: u64 = 0
     pub definition: bool = false
     /// Where the tag's page went.
     pub recycled: str = ""
@@ -42,7 +39,6 @@ priv fn TagDeletion.add(mut t: TagDeletion, move f: DeleteFile) {
     t.blocks += f.blocks
     t.fields += f.fields
     t.fields_kept += f.fields_kept
-    t.relations += f.relations
     t.definition = t.definition || f.definition
     t.written.push(move f)
 }
@@ -51,14 +47,10 @@ priv fn TagDeletion.add(mut t: TagDeletion, move f: DeleteFile) {
 /// defined go from the notes too; else they stay as text. Refused when it could not be carried
 /// out.
 pub fn plan_tag_deletion(dir: str, tag_as_typed: str, fields: bool) -> TagDeletion needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
-    let own_tag = Error.new("#$ACTION_ITEM is Grove's own tag for the day's actions; it can't be deleted")
-    if same_name(trim(tag_as_typed), ACTION_ITEM) { fail own_tag }
     let g = load_graph(dir)?
     g.unambiguous(tag_as_typed)?
     let tp = g.find(tag_as_typed)
     let tag = match tp { .Some(p) => g.pages[p.to_u64()].name.clone(), .None => tag_as_typed.clone() }
-    // Reached by another spelling, a legacy file name.
-    if same_name(tag, ACTION_ITEM) { fail own_tag }
     let plan = TagDeletion { tag: tag.clone(), dry_run: true }
     let defs = g.defs()
     let own = match tp { .Some(p) => p.to_u64(), .None => g.pages.len() }
@@ -66,7 +58,7 @@ pub fn plan_tag_deletion(dir: str, tag_as_typed: str, fields: bool) -> TagDeleti
         let file = g.pages[i].file.clone()
         if file.len() == 0 || i == own { continue }
         let f = try { untag_file(dir, file, tag, fields, mut defs)? } catch { Error { message, .. } => fail Error.new("$file: $message") }
-        if f.pages + f.blocks + f.relations > 0 { plan.add(move f) }
+        if f.pages + f.blocks > 0 { plan.add(move f) }
     }
     // The tag's own page last: its uses there, then the definition.
     if own < g.pages.len() && g.pages[own].has_file() {
@@ -95,7 +87,6 @@ priv fn untag_file(dir: str, file: str, tag: str, fields: bool, mut defs: Defs) 
     let f = DeleteFile { file: file.clone(), raw: move raw }
     d.untag(tag, fields, mut defs, mut f)?
     defs.settled()?
-    d.unrelate(tag, mut f)?
     f.out = d.to_bytes()
     f
 }
@@ -117,19 +108,6 @@ priv fn untag_definition(dir: str, file: str, tag: str, fields: bool, mut defs: 
     }
     f.out = d.to_bytes()
     f
-}
-
-/// Turns a definition's relations to a tag that goes into relations to any page.
-priv fn Doc.unrelate(mut d: Doc, tag: str, mut f: DeleteFile) fails { Error } {
-    let .Some(t) = d.template() else { return }
-    let rows = d.children(t).to_vec()
-    for row in rows {
-        let spec = d.field_type(row)
-        if spec.type_of() != .Relation || !same_name(spec.target, tag) { continue }
-        d.set_line(row, "relation-tag", "")?
-        d.set_line(row, "relation-reverse", "")?
-        f.relations += 1
-    }
 }
 
 /// Whether a block, or one under it, has text after its own lines at another indentation.
@@ -163,12 +141,16 @@ priv fn only_mine(own: [str], others: [str], name: str, mut defs: Defs) -> bool 
 /// Takes a tag off a page's header and blocks, counting into `f`; with `fields`, the lines of the
 /// fields only it defined go too.
 priv fn Doc.untag(mut d: Doc, tag: str, fields: bool, mut defs: Defs, mut f: DeleteFile) fails { Error } {
-    let own = [x.name.clone() for x in defs.of(tag)]
+    // A task's `Due:` line stays: it is what carries the task.
+    let own = [x.name.clone() for x in defs.of(tag) if !x.legacy]
     let h = d.header(mut defs)
     if h.tag_at is .Some(at) {
         if has_tag(h.tags, tag) {
             let others = [t.clone() for t in h.tags if !same_name(t, tag)]
             let e = d.open_header()
+            let allowed = Allowed { drop: tag.clone() }
+            // The other tags' fields stay fields, above the ones that become text.
+            if !fields { allowed.keep_fields(mut e, h, others, mut defs) }
             if fields {
                 let k = h.fields.len()
                 while k > 0 {
@@ -191,7 +173,6 @@ priv fn Doc.untag(mut d: Doc, tag: str, fields: bool, mut defs: Defs, mut f: Del
                 }
                 e.write(at, cut_tag(line, toks, k))
             }
-            let allowed = Allowed { drop: tag.clone() }
             d.close_header(move e, mut defs, mut allowed)?
             f.pages += 1
         }
