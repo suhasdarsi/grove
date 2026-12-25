@@ -282,7 +282,7 @@ func (a *app) replaceDoc(p *pageState, doc *core.Document) {
 		was, id, ahead = a.editing.Content, property(a.editing, "id"), blocksBefore(p.doc, a.editing)
 	}
 	inZoom := a.zoom != nil && zoom != nil
-	edited, keys, anchor := a.editing != nil, a.blockKeys, a.anchor
+	edited, keys, anchor := a.editing != nil, a.heldKeys(), a.anchor
 	// The edited block's key in the list is kept, so its input is the same
 	// one: an overlay opened from it still gives it the keys back.
 	editID := a.ids[a.editing]
@@ -359,7 +359,7 @@ func (a *app) replaceDoc(p *pageState, doc *core.Document) {
 		} else {
 			a.outline.CancelFocus()
 		}
-		a.blockKeys = false
+		a.blockKeys, a.blockAsked = false, nil
 	}
 	// A field's or property's editor of another page too: forget keyed every
 	// row anew, and an input that loses the keys keeps what it has so far.
@@ -470,6 +470,7 @@ func walkDoc(bs []*core.Block, visit func(*core.Block)) {
 // ref.
 func (a *app) refocusEditor() {
 	a.ref(a.editing).Focus()
+	a.blockAsked = a.editing
 	a.wantAnchor, a.wantCaret = a.anchor, a.caret
 }
 

@@ -13,12 +13,17 @@ All notable changes to Grove are recorded here. The format follows
   said the page exists already. Each file is put back only if it still holds
   what the rename wrote. If one can't be (another program changed it, or the
   disk refuses), both pages are kept and the message names the files left and
-  how they stand. A crash or power cut during a rename is still not undone.
+  how they stand. If only another program's save of the old page can't be put
+  back, the rename stands and the message names the file holding that save. A
+  crash or power cut during a rename is still not undone.
 - `grove rename` now renames the page's favorite too, as the app does.
 - A page changing on disk no longer sends your typing into a note. With a
   block left open under Search, Find or a menu, a reload gave the block the
   keys back. It now leaves them where they are, closing Search returns them to
   the block as usual, and a block that had them keeps its selection.
+- A note zoomed into a block now stays on that block when Grove reads the page
+  again after Undo in the sidebar or a rename, instead of keeping the blocks
+  from before.
 
 ## [0.31.0] - 2026-12-25
 

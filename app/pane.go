@@ -193,7 +193,7 @@ func (a *app) closePane() {
 	}
 	if a.editing != nil && closing(a.editIn) {
 		// A page removed on disk, not a sheet the person shut.
-		removed := !all && entry != a.editIn && !a.blockKeys
+		removed := !all && entry != a.editIn && !a.heldKeys()
 		done := a.use(a.editIn)
 		a.syncText(a.text)
 		done()

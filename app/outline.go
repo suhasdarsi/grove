@@ -244,7 +244,8 @@ type app struct {
 
 	editing        *core.Block
 	blockFocused   bool            // editing's text field has the keyboard this frame (not the palette, Find, a title…)
-	blockKeys      bool            // and had it in the last one, or was just given it: what a reload gives back
+	blockKeys      bool            // and had it as last drawn: what a reload gives back
+	blockAsked     *core.Block     // given the keys, its input not drawn since
 	outlineFocused bool            // the outline (which takes the keys for chosen blocks) has the keyboard this frame
 	editTags       map[string]bool // tags already present or applied during this editing session
 	editPage       *pageState      // the page the edited block is on (editHere)
@@ -721,6 +722,19 @@ func (a *app) setDoc(p *pageState, doc *core.Document) {
 	a.forgetDefs()
 	if a.ac != nil { // its blocks may be of the document replaced
 		a.ac.stale = true
+	}
+	// The old document's blocks go with it: chosen ones are let go, and a
+	// note zoomed on one is zoomed on the block at its place. Sidebar
+	// entries find theirs again (paneEntry.sync).
+	if old := p.doc; old != nil && old != doc {
+		if a.selAnchor != nil && old.PathOf(a.selAnchor) != nil {
+			a.selAnchor, a.selHead = nil, nil
+		}
+		if z := a.note.zoom; z != nil {
+			if at := old.PathOf(z); at != nil {
+				a.note.zoom = doc.At(at)
+			}
+		}
 	}
 	p.doc = doc
 	a.forget()
@@ -1377,7 +1391,13 @@ func (a *app) edit(b *core.Block, caret int) {
 	a.selectPrefix = 0
 	a.selAnchor, a.selHead = nil, nil
 	a.ref(b).Focus()
-	a.blockKeys = true
+	a.blockAsked = b
+}
+
+// heldKeys is whether the edited block has the keys: as last drawn, or
+// given them since.
+func (a *app) heldKeys() bool {
+	return a.editing != nil && (a.blockKeys || a.blockAsked == a.editing)
 }
 
 // stopEditing ends editing; the keyboard goes to the outline.

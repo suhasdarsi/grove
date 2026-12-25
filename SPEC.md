@@ -117,7 +117,7 @@ the operation runs. Offsets count Unicode code points.
 | `grove unlinked <graph> <page>` | the same, for blocks that name the page in plain text |
 | `grove resolve <graph> <uuid>` | `{"page","path","content"}` |
 | `grove search <graph> <query>` | `{"pages":[name],"blocks":[{"page","path","content"}]}` |
-| `grove rename <graph> <old> <new>` | `{"page","renamed_to","backups":[path]}`; renames the file and rewrites every reference, in place, keeping a `grove/bak/…` copy of every file it rewrote |
+| `grove rename <graph> <old> <new>` | `{"page","renamed_to","backups":[path]}`; renames the file and rewrites every reference, in place, keeping a `grove/bak/…` copy of every file it rewrote; the page's favorite is renamed too. A rename that fails partway is undone (below) |
 | `grove where [--plain]` | `{"graph":"/path/to/graph"}`; with `--plain`, the path alone. The graph is `GROVE_GRAPH`, else `"graph"` in the user's `Grove/settings.json`, else `~/Documents/Grove` |
 | `grove read <graph> <page>` | the page file's bytes as they are (not JSON); an error if the page has no file |
 | `grove write <graph> <page> [<file>\|-]` | `{"page","file","created"?,"backup"?}`; replaces the page with the file's bytes or standard input's, creating it if new. `backup` is the `grove/bak/…` copy of the version replaced, present only when the content changed; identical content writes nothing; if the backup fails nothing is written |
@@ -317,6 +317,19 @@ Added 2026-12-05 (owner request: fix the known limits; delete a tag):
 - The app's saver replaces a file only if it still holds what Grove last
   read or wrote; another version is kept in `grove/bak` first, and if it
   cannot be kept nothing is written.
+- A page rename that fails partway undoes itself, in the app and the
+  command, so it can be tried again. A rewritten file is put back only if
+  it still holds what the rename wrote, and the new file is removed only
+  if it is unchanged and every other file is back. What cannot be is named
+  with how it stands, and both pages are kept. One exception: if the old
+  page is already gone and another program's save of it cannot be put
+  back, the rename stands, and the error says so and names the file
+  holding that save. A crash or power cut during a rename is not undone.
+- A reload gives the edited block the keys back only if it had them: a
+  block left open under Search, Find or a menu stays open without them,
+  so typing does not reach the note. A note zoomed into a block stays on
+  the block at that place when its page's blocks are replaced (a reload,
+  Undo in the sidebar).
 - Before a bulk rewrite from the app (delete tag, option rename, tag
   conversion, page rename) every open editor is committed and edit mode
   ends; if a draft cannot be committed, or a title is being edited, the
