@@ -2,7 +2,6 @@ package main
 
 import (
 	"cmp"
-	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -978,8 +977,9 @@ func (a *app) propInput(c *ui.Context) {
 	case a.propDone != 0:
 	case in.Focused():
 		a.propHad, a.propWait = true, false
-	case a.propWait:
-		in.ReplaceText(0, math.MaxInt, a.propText) // a new input: the caret after its text
+		a.propSel[0], a.propSel[1] = in.TextAnchorCaret()
+	case a.propWait: // a new input: what was selected in the old one
+		in.SetTextSelection(a.propSel[0], a.propSel[1])
 	case a.propHad:
 		a.propDone = 1
 	}

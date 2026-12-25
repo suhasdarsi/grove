@@ -342,11 +342,13 @@ func (a *app) replaceDoc(p *pageState, doc *core.Document) {
 	}
 	// A field's or property's editor of another page too: forget keyed every
 	// row anew, and an input that loses the keys keeps what it has so far.
-	if e := a.supertagEdit; e != nil && e.p != p && e.focused {
-		e.waiting, e.toEnd = true, true
+	// Only one that had them: a title left open while keys act elsewhere
+	// is not given them.
+	if e := a.supertagEdit; e != nil && e.p != p && e.keys && e.done == 0 {
+		e.waiting = true
 		e.ref.Focus()
 	}
-	if a.propEdit >= 0 && a.propPage != p && a.propHad {
+	if a.propEdit >= 0 && a.propPage != p && a.propHad && a.propDone == 0 {
 		a.propWait = true
 		a.propRef.Focus()
 	}
@@ -523,16 +525,18 @@ func (a *app) stepBeforeDisk(p *pageState) {
 // dropUndo lets go of the undo and redo steps that would write p, and
 // of p's part in a step of another page.
 func (a *app) dropUndo(p *pageState) {
-	of := func(s snapshot) bool { return s.p == p }
-	a.undo = slices.DeleteFunc(a.undo, of)
-	a.redo = slices.DeleteFunc(a.redo, of)
-	for _, steps := range [][]snapshot{a.undo, a.redo} {
-		for i := range steps {
-			if w := steps[i].also; w != nil && w.p == p {
-				steps[i].also = nil
-			}
+	a.undo, a.redo = dropSteps(a.undo, p), dropSteps(a.redo, p)
+}
+
+// dropSteps is steps without those of p, nor p's part in the rest.
+func dropSteps(steps []snapshot, p *pageState) []snapshot {
+	steps = slices.DeleteFunc(steps, func(s snapshot) bool { return s.p == p })
+	for i := range steps {
+		if w := steps[i].also; w != nil && w.p == p {
+			steps[i].also = nil
 		}
 	}
+	return steps
 }
 
 // noteKept says where the latest disk version a save replaced was kept.

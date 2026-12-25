@@ -35,8 +35,9 @@ All notable changes to Grove are recorded here. The format follows
 - Cmd+Z no longer empties a file that has only just arrived, or was made
   again, and redo after undoing a removal no longer writes an empty file.
   After Undo brings a removed page back, Cmd+Z goes on to earlier steps.
-- A field or property being typed stays open when another page changes on
-  disk, and an open `@` list offers that page's blocks as they are now.
+- A field or property being typed stays open, with its selection, when
+  another page changes on disk. An open `@` or `((` list shows that page's
+  blocks as they are now, and chooses none if yours cannot be told apart.
 
 ## [0.30.0] - 2026-12-24
 

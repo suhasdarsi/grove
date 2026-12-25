@@ -195,3 +195,46 @@ func TestUndoGoesOnAfterRestoringARemovedPage(t *testing.T) {
 		})
 	}
 }
+
+// Undoing an outside removal leaves redo for the edits made since on other
+// pages; what was redoable on the removed page is let go of, so it cannot
+// write over what was brought back.
+func TestRedoOfAnotherPageSurvivesUndoingARemoval(t *testing.T) {
+	h := open(t, "pages/p.md", map[string]string{"pages/p.md": "- one\n", "pages/q.md": "- see [[p]]\n"})
+	h.tt.Frame()
+	h.removedOutside("pages/q.md")
+	h.editAt("one", 3)
+	h.tt.Type(" more")
+	h.tt.Frame()
+	h.key(0, ui.KeyEscape)
+	h.tt.Frame()
+	press := func(mods ui.Modifiers) {
+		h.key(mods, ui.KeyZ)
+		h.tt.Frame()
+		h.a.flushNow()
+	}
+	press(ui.Cmd) // the typing
+	h.wantFileOf("pages/p.md", "- one\n")
+	press(ui.Cmd) // the removal
+	h.wantFileOf("pages/q.md", "- see [[p]]\n")
+	press(ui.Cmd | ui.Shift)
+	h.wantFileOf("pages/p.md", "- one more\n")
+	h.wantFileOf("pages/q.md", "- see [[p]]\n")
+}
+
+func TestRedoLetsGoOfTheRemovedPageOnly(t *testing.T) {
+	h := openPage(t, "- old\n")
+	h.removedOutside("pages/p.md")
+	h.a.edit(h.a.cur.doc.Blocks[0], 0) // typed in the page shown empty
+	h.tt.Frame()
+	h.tt.Type("new")
+	h.tt.Frame()
+	h.key(0, ui.KeyEscape)
+	h.tt.Frame()
+	for _, mods := range []ui.Modifiers{ui.Cmd, ui.Cmd, ui.Cmd | ui.Shift, ui.Cmd | ui.Shift} {
+		h.key(mods, ui.KeyZ)
+		h.tt.Frame()
+		h.a.flushNow()
+	}
+	h.wantFileOf("pages/p.md", "- old\n")
+}

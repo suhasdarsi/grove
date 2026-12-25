@@ -335,7 +335,8 @@ type app struct {
 	propText  string
 	propRef   ui.Ref
 	propHad   bool
-	propWait  bool // its row was keyed anew: the focus is on its way back
+	propWait  bool   // its row was keyed anew: the focus is on its way back
+	propSel   [2]int // what was selected in it last frame, anchor and caret
 	propDone  int
 
 	// The window: the sidebar's rows and list, whether it is hidden, the
@@ -1307,8 +1308,10 @@ func (a *app) undoStep() {
 	}
 	s := a.undo[len(a.undo)-1]
 	a.undo = a.undo[:len(a.undo)-1]
-	if s.removal { // done again it would write an empty file, not remove one
-		a.redo = nil
+	if s.removal {
+		// Done again it would write an empty file, not remove one; nor may a
+		// later step of this page be done over what comes back.
+		a.redo = dropSteps(a.redo, s.p)
 	} else {
 		a.redo = append(a.redo, a.oppositeSnapshot(s))
 	}
