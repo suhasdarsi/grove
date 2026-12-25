@@ -172,7 +172,8 @@ fn App.relist(mut a: App, h: Held) {
     a.menu = .None
     let .Some(was) = h.menu.clone() else { return }
     if was.kind == .Palette { a.menu = .Some(was); a.refill(); return }
-    if !was.kind.passive() { return }
+    // A menu that held the keys goes, and they are not passed on to the block.
+    if !was.kind.passive() { a.edit = .None; return }
     a.complete()
     if a.menu.take() is .Some(m) {
         let at = m.items.len()

@@ -307,3 +307,96 @@ test "favorites differing in case are one, and a / list whose / has gone inserts
         clear_folder(home)
     } }
 }
+
+test "a page read again under search, find or a menu gives the block no keys" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for over in ["palette", "find", "menu"] {
+            for changed in ["another", "this", "both"] {
+                for side in [false, true] {
+                    let home = made_home()?
+                    let h = begin(home, [("pages/p.md", "- alpha\n- beta\n"), ("pages/Ref.md", "- see [[p]]\n"), ("pages/Other.md", "- other\n")])?
+                    if side {
+                        h.page("Other")
+                        h.a.open_beside(h.page_id("p"), NONE)
+                        h.go()
+                        h.a.activate(1)
+                        h.go()
+                    } else { h.page("p") }
+                    assert h.at("alpha")
+                    match over {
+                        "palette" => h.key("Cmd+k")
+                        "find" => h.key("Cmd+f")
+                        _ => assert h.press("More")
+                    }
+                    let want = "- alpha\n- beta\n"
+                    if changed != "another" { want = "- alpha\n- beta\n- gamma\n"; h.outside("pages/p.md", want.clone())? }
+                    if changed != "this" { h.outside("pages/Ref.md", "- see [[p]] again\n")? }
+                    h.type("zz")
+                    if over == "palette" { assert h.a.menu is .Some(_) && h.sees("zz") }
+                    if over == "find" { assert h.a.find is .Some(_) && h.sees("zz") }
+                    assert h.file("pages/p.md") == want
+                    // Closing it does what it does with no change on disk.
+                    h.key("Escape")
+                    h.type("q")
+                    let typed = h.file("pages/p.md") != want
+                    assert typed == (over == "palette")
+                    clear_folder(home)
+                }
+            }
+        }
+    } }
+}
+
+test "a block keeps its keys and selection through a reload, and loses them without passing them on" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for rel in ["pages/p.md", "pages/Ref.md"] {
+            let home = made_home()?
+            let h = begin(home, [("pages/p.md", "- alpha\n- beta\n"), ("pages/Ref.md", "- see [[p]]\n")])?
+            h.page("p")
+            assert h.at("alpha")
+            h.key("Shift+Left")
+            h.key("Shift+Left")
+            h.outside(rel, if rel == "pages/p.md" { "- alpha\n- beta\n- gamma\n" } else { "- see [[p]] again\n" })?
+            h.type("Z")
+            assert h.text() == "alpZ"
+            // Its block removed from the page while search is open, with nothing unsaved.
+            assert h.file("pages/p.md").starts_with("- alpZ\n")
+            h.key("Cmd+k")
+            h.outside("pages/p.md", "- beta\n")?
+            h.type("zz")
+            assert h.a.edit is .None && h.sees("zz")
+            assert h.file("pages/p.md") == "- beta\n"
+            clear_folder(home)
+        }
+    } }
+}
+
+test "a step undone in the sidebar leaves the note zoomed on a block it has" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- alpha\n\t- beta\n")])?
+        h.page("p")
+        let p = h.page_id("p")
+        h.a.open_beside(p, NONE)
+        h.go()
+        let top = NONE
+        h.a.paint()
+        for r in h.a.rows.clone() { if r.kind == .Block && h.a.text_of(r.page, r.block) == "alpha" { top = r.block } }
+        h.a.act(Act.Zoom { page: p, block: top })
+        h.go()
+        h.a.activate(1)
+        h.go()
+        assert h.at("beta")
+        h.type("!")
+        h.key("Escape")
+        h.key("Cmd+z")
+        assert h.file("pages/p.md") == "- alpha\n\t- beta\n"
+        h.a.activate(0)
+        h.go()
+        assert h.a.zoom != NONE && h.a.doc(p).path_of(h.a.zoom) is .Some(_)
+        assert h.at("beta")
+        h.type("?")
+        assert h.file("pages/p.md") == "- alpha\n\t- beta?\n"
+        clear_folder(home)
+    } }
+}

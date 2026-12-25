@@ -54,9 +54,10 @@ pub fn App.paint(mut a: App) {
     a.paint_strip()
     if a.screen == .Settings { a.paint_rail() } else if a.side_w() > 0.0 { a.drawer = false; a.paint_side() }
     if places.len() > 0 { a.paint_panes(places) }
+    // Over the note, so painted while the note's is the sheet at hand.
+    if a.find is .Some(_) { a.paint_find() }
     a.take_sheet(act)
     a.frame.sheet = act
-    if a.find is .Some(_) && act == 0 { a.paint_find() }
     if a.notice.len() > 0 && a.now < a.notice_until { a.paint_notice() }
     if a.drawer && a.compact() { a.paint_drawer() }
     a.paint_menu()

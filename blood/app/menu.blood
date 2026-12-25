@@ -896,6 +896,8 @@ pub fn App.open_find(mut a: App, replacing: bool) {
     if a.edit is .Some(e) { if !e.input.plain() { query = e.input.chosen() } }
     a.edit = .None
     a.chosen = .None
+    // It finds in the note, wherever the keys were.
+    if a.active > 0 { a.activate(0) }
     if a.find is .Some(f) { if query.len() == 0 { query = f.query.clone() } }
     let (with, regex, was) = if a.find is .Some(f) { (f.with.clone(), f.regex, f.replacing) } else { ("", false, false) }
     a.find = .Some(Finding { query: query.clone(), replacing: replacing || was, with, regex })
@@ -922,6 +924,8 @@ fn pattern_of(f: Finding) -> regex.Matcher fails { regex.Refused } {
 /// Finds the query in the blocks of the page, or of the block zoomed into, folded or not.
 fn App.seek(mut a: App, keep: bool) {
     let .Some(f) = a.find.clone() else { return }
+    // With the keys in the sidebar, what was found in the note stands.
+    if a.at > 0 { return }
     let found: Vec<Match> = []
     let bad = ""
     if f.query.len() > 0 && a.on_note() {
