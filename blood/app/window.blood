@@ -1,0 +1,197 @@
+/// The window: replays a frame's lists, turns what the person does into messages, and lends the
+/// app what only a window has.
+namespace grove.app
+
+@derive(Copy, Eq)
+pub enum Win { Main }
+
+pub enum Msg {
+    Down { x: f32, y: f32, clicks: u32, shift: bool, cmd: bool }
+    /// The right button.
+    Other { x: f32, y: f32 }
+    Up
+    Moved { x: f32, y: f32 }
+    Left
+    Wheel { x: f32, dy: f32, dx: f32 }
+    Press { key: Key }
+    Typed { text: str }
+    Composing { text: str }
+    Tick
+    Close
+}
+
+@derive(Copy)
+pub struct Strip { id: ui.ImageId, w: f32, h: f32 }
+
+fn pic_key(p: Pic) -> str { "${p.panel} ${p.w} ${p.h} ${p.key}" }
+
+/// A page shown and a menu opened come in over a moment.
+@derive(Copy)
+pub struct Fades { note: f32 = 1.0, menu: f32 = 1.0, note_from: i64 = 0, menu_from: i64 = 0, page: u32 = NONE, zoom: u32 = NONE, screen: Screen = .Journal, open: bool = false }
+
+const NOTE_FADE: f32 = 120.0
+const MENU_FADE: f32 = 110.0
+
+fn Fades.moving(f: Fades) -> bool { f.note < 1.0 || f.menu < 1.0 }
+
+/// Sets how far each has come by now.
+fn Fades.step(mut f: Fades, a: App) {
+    if f.page != a.page || f.zoom != a.zoom || f.screen != a.screen { f.page = a.page; f.zoom = a.zoom; f.screen = a.screen; f.note_from = a.now }
+    let open = a.frame.menu_at != NO_LAYER
+    if open && !f.open { f.menu_from = a.now }
+    f.open = open
+    f.note = if a.set.no_motion { 1.0 } else { std.num.clamp((a.now - f.note_from).to_f32() / NOTE_FADE, 0.0, 1.0) }
+    // A menu can be read from the first moment.
+    f.menu = if a.set.no_motion { 1.0 } else { 0.65 + 0.35 * std.num.clamp((a.now - f.menu_from).to_f32() / MENU_FADE, 0.0, 1.0) }
+}
+
+/// The app with what the window keeps for it.
+pub struct Shown {
+    app: App
+    /// The icons made into images, by name, size and colour.
+    art: Map<str, ui.ImageId> = Map.new<str, ui.ImageId>()
+    shapes: Vec<u8> = []
+    /// Diagrams made into images, a strip at a time, by which and how large.
+    strips: Map<str, Vec<Strip>> = Map.new<str, Vec<Strip>>()
+    held: bool = false
+    /// What was drawn last, and whether anything the window drew with came since.
+    last: Vec<Layer> = []
+    fresh: bool = true
+    /// How far the note and an open menu have come in, and what they came in for; `still` never
+    /// moves anything (pictures for checks).
+    fades: Fades = Fades {}
+    still: bool = false
+    /// The font options the window has been given.
+    features: str = ""
+    working: bool = false
+    closing: bool = false
+    /// That a page could not be saved has been said once.
+    warned: bool = false
+}
+
+fn key_name(k: ui.KeyIn) -> str {
+    match k {
+        .Tab => "Tab", .Enter => "Enter", .Escape => "Escape", .Backspace => "Backspace", .Space => "Space", .Delete => "Delete"
+        .Home => "Home", .End => "End", .PageUp => "PageUp", .PageDown => "PageDown", .Left => "Left", .Right => "Right", .Up => "Up", .Down => "Down"
+        .F { n } => "F$n"
+        .Char { ch } => { let s = ""; std.text.push_scalar(mut s, ch); grove.core.lower(s) }
+        .Hotkey { .. } => ""
+    }
+}
+
+pub fn draw(s: Shown, mut v: ui.View<Msg>) {
+    let a = s.app
+    v.stack("window", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(a.look.pal.surface.color()) }) }) { mut v =>
+        for n in 0..a.frame.layers.len() { 
+            // The first layer is the window's own ground.
+            let t = if n >= a.frame.menu_at { s.fades.menu } else if n > 0 && n < a.frame.note_end { s.fades.note } else { 1.0 }
+            draw_layer(s, a.frame.layers[n], n, t, mut v)
+        }
+    }
+    v.on_input { move e =>
+        let x = e.x
+        let y = e.y
+        let mods = e.mods
+        let ui.InputEvent { kind, .. } = move e
+        match move kind {
+            .Down { button, clicks } => if button == ui.Button.Right { .Send(Msg.Other { x, y }) } else { .Send(Msg.Down { x, y, clicks, shift: mods.shift, cmd: mods.cmd }) }
+            .Up { .. } | .Cancel => .Send(Msg.Up)
+            .Move => .Send(Msg.Moved { x, y })
+            .Leave => .Send(Msg.Left)
+            .Wheel { dx, dy } => .Send(Msg.Wheel { x, dy, dx })
+            .Text { text } => .Send(Msg.Typed { text })
+            .Composing { text, .. } => .Send(Msg.Composing { text })
+            .Key { key, repeat } => {
+                let name = key_name(key)
+                let plain = !mods.cmd && !mods.ctrl
+                if name == "Space" && plain { .Send(Msg.Typed { text: " " }) }
+                else if plain && key is .Char { .. } { .Pass }
+                else { .Send(Msg.Press { key: Key { name, cmd: mods.cmd, shift: mods.shift, opt: mods.opt, ctrl: mods.ctrl, repeat } }) }
+            }
+            _ => .Pass
+        }
+    }
+}
+
+fn draw_layer(s: Shown, l: Layer, n: u64, t: f32, mut v: ui.View<Msg>) {
+    let c = l.clip
+    let base = s.app.look.pal.surface
+    if c.w <= 0.0 || c.h <= 0.0 { return }
+    v.col_at("layer", n, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: c.x, top: c.y } }) { mut v =>
+        v.stack("sheet", ui.Box { w: .Fixed { pt: c.w }, h: .Fixed { pt: c.h }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            for m in l.marks {
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(m.at.x - c.x, m.at.y - c.y, m.at.w, m.at.h), fill: m.fill.with_alpha(t).color_on(base), radius: m.radius, border_w: m.border_w, border_color: m.border.with_alpha(t).color_on(base) })
+            }
+            for w in l.words {
+                let _ = v.paint_text(w.text, ui.PaintText { at: ui.Rect.new(w.x - c.x, w.y - c.y, w.w, w.h), color: w.ink.with_alpha(t).color_on(base), font: ui.Font.sized(w.size, w.face) })
+            }
+            for k in 0..l.pics.len() {
+                let p = l.pics[k]
+                let y = p.y
+                let n: u64 = 0
+                for t in s.strips.get_cloned(pic_key(p)) ?? [] {
+                    if p.x >= c.x && y >= c.y && y < c.y + c.h { v.col_at("pic", k * 1000 + n, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: p.x - c.x, top: y - c.y } }) { mut v => v.image("strip", ui.Size { w: t.w, h: t.h }, t.id) } }
+                    y += t.h
+                    n += 1
+                }
+            }
+            for k in 0..l.glyphs.len() {
+                let g = l.glyphs[k]
+                // A box cannot be placed above its sheet: what scrolls is on a sheet that starts at
+                // the window's top, under the strip, so an icon there is hidden anyway.
+                if g.x < c.x || g.y < c.y { continue }
+                v.col_at("glyph", k, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: g.x - c.x, top: g.y - c.y } }) { mut v =>
+                    if s.art.get_cloned(art_key(g)) is .Some(id) { v.image("icon", ui.Size { w: g.size, h: g.size }, id) }
+                }
+            }
+        }
+    }
+}
+
+fn art_key(g: Glyph) -> str { "${g.name} ${g.ink.r} ${g.ink.g} ${g.ink.b} ${g.ink.a}" }
+
+/// One icon as an image in one colour, from the shades it was generated as. A tag's icon is
+/// `tag:` and its name; any other name is one of the interface's own.
+fn Shown.picture(mut s: Shown, name: str, ink: Ink) -> Option<Vec<u8>> {
+    if s.shapes.len() == 0 {
+        let raw: Vec<u8> = Vec.filled(ICON_SHAPES.len(), 0u8)
+        let n = std.enc.base64_decode_into(ICON_SHAPES, std.enc.Base64.Standard, mut raw) ?? 0
+        s.shapes = std.compress.deflate.inflate_raw(raw.view_of()[..n], 4_000_000) ?? []
+    }
+    let names: Vec<str> = []
+    if name.starts_with("tag:") { for i in grove.core.all_icons() { names.push("tag:${i.name}") } } else { names = std.text.split(OWN_ICONS, " ") }
+    let size = ICON_SIDE * ICON_SIDE / 2
+    // The interface's own icons come after the picker's.
+    let first = if name.starts_with("tag:") { 0 } else { s.shapes.len() / size - names.len() }
+    for k in 0..names.len() {
+        let i = first + k
+        if names[k] != name || (i + 1) * size > s.shapes.len() { continue }
+        let out: Vec<u8> = []
+        for j in 0..ICON_SIDE * ICON_SIDE {
+            let b = s.shapes[i * size + j / 2]
+            let shade = if j % 2 == 0 { b >> 4 } else { b & 15u8 }
+            out.push(ink.r)
+            out.push(ink.g)
+            out.push(ink.b)
+            out.push((shade.to_u32() * ink.a.to_u32() / 15).to_u8())
+        }
+        return .Some(out)
+    }
+    .None
+}
+
+pub fn on(mut s: Shown, move m: Msg, mut _c: ui.Cmds<Msg>) {
+    match move m {
+        .Down { x, y, clicks, shift, cmd } => { s.held = true; s.app.press(x, y, clicks, shift, cmd) }
+        .Other { x, y } => s.app.press_other(x, y)
+        .Up => { s.held = false; s.app.dragging = false }
+        .Moved { x, y } => s.app.moved(x, y, s.held)
+        .Left => { s.app.mouse_x = -1.0; s.app.mouse_y = -1.0 }
+        .Wheel { x, dy, dx } => s.app.wheel(x, dy, dx)
+        .Press { key } => s.app.key(key)
+        .Typed { text } => s.app.text(text)
+        .Composing { text } => s.app.compose(text)
+        .Tick => {}
+        .Close => s.closing = true
+    }
+}

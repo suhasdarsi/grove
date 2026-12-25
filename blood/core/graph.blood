@@ -1,0 +1,266 @@
+/// A folder of notes, read whole: its pages, what refers to what, and search.
+namespace grove.core
+
+pub struct Page {
+    pub name: str
+    pub journal: bool = false
+    /// `YYYY-MM-DD`, for a journal.
+    pub date: str = ""
+    /// Relative to the graph; empty for a page only named by a reference.
+    pub file: str = ""
+    pub doc: Doc = Doc {}
+}
+
+pub fn Page.has_file(p: Page) -> bool { p.file.len() > 0 }
+
+pub struct Graph {
+    pub dir: str
+    pub pages: Vec<Page> = []
+    /// Each page by its lowercased name.
+    pub by_name: Map<str, u32> = Map.new<str, u32>()
+    pub format: str = ""
+    /// Names more than one file has, lowercased, with their pages.
+    pub clashes: Map<str, Vec<u32>> = Map.new<str, Vec<u32>>()
+    /// What the person should know that did not stop the reading.
+    pub warnings: Vec<str> = []
+}
+
+/// Whether a file can hold a page: a `.md`, but not the `._x.md` copies macOS leaves on other
+/// disks.
+pub fn is_page_file(name: str) -> bool { name.ends_with(".md") && name != ".md" && !name.starts_with("._") }
+
+/// Refuses a path the loader would not read as a page.
+pub fn loads_as(rel: str) fails { Error } {
+    let cut = std.text.find_byte_in(rel, 0, rel.len(), '/')
+    let sub = rel[..cut].clone()
+    let base = if cut < rel.len() { rel[cut + 1..].clone() } else { "" }
+    if !is_page_file(base) || base.contains("/") { fail Error.new("$rel is not a page file Grove reads") }
+    if sub == "journals" {
+        if (try journal_date(base)) is .Err(_) {
+            fail Error.new("$rel is not a journal file Grove reads (a day's file is named YYYY_MM_DD.md)")
+        }
+    } else if sub != "pages" {
+        fail Error.new("$rel is not in pages/ or journals/")
+    }
+}
+
+priv struct Loaded {
+    doc: Doc = Doc {}
+    problem: str = ""
+}
+
+/// Reads every page of a graph. One file that cannot be read is not the graph's failure: its
+/// page is there with nothing in it, so no other file takes its name, and a warning says so.
+pub fn load_graph(dir: str) -> Graph needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+    let files: Vec<str> = []
+    for sub in ["journals", "pages"] {
+        let entries = match try std.sys.Fs.list(std.path.join(dir, sub)) {
+            .Ok(list) => list.clone(),
+            .Err(e) => {
+                if e.kind == std.sys.IoKind.NotFound { continue }
+                fail io_error(e)
+            }
+        }
+        let names = [e.name.clone() for e in entries if e.kind != std.sys.FileKind.Dir && is_page_file(e.name)]
+        names.sort()
+        for n in names { files.push("$sub/$n") }
+    }
+    let docs = std.tasks.par_map_dynamic(files.view_of(), 16) { file =>
+        match try read_file(std.path.join(dir, file)) {
+            .Ok(raw) => Loaded { doc: parse(raw) },
+            .Err(e) => Loaded { problem: e.message.clone() },
+        }
+    }
+    let g = Graph { dir: dir.clone(), format: read_config(dir).config.format() }
+    docs.reverse()
+    for file in files {
+        let Loaded { doc, problem } = docs.pop() ?? Loaded {}
+        if problem.len() > 0 { g.warnings.push("$file could not be read: $problem") }
+        let journal = file.starts_with("journals/")
+        let base = file[(if journal { 9 } else { 6 })..].clone()
+        let page = Page { name: "", journal, file: file.clone(), doc: move doc }
+        if journal {
+            let date = try { journal_date(base)? } catch {
+                Error { message, .. } => {
+                    g.warnings.push("$file is left out: $message (a journal's file is named YYYY_MM_DD.md)")
+                    continue
+                }
+            }
+            page.name = journal_name(date, g.format) ?? date.clone()
+            page.date = move date
+        } else {
+            page.name = page_name(base)
+        }
+        g.add_page(move page)
+    }
+    g.find_clashes()
+    g.find_named()
+    g
+}
+
+priv fn Graph.add_page(mut g: Graph, move p: Page) {
+    let key = lower(p.name)
+    let i = g.pages.len().to_u32()
+    let before = g.by_name.get_cloned(key)
+    if before is .Some(q) {
+        let list = g.clashes.get_cloned(key) ?? [q]
+        list.push(i)
+        g.clashes.insert(key.clone(), move list)
+    }
+    g.by_name.insert(move key, i)
+    g.pages.push(move p)
+}
+
+priv fn Graph.find_clashes(mut g: Graph) {
+    let say: Vec<str> = []
+    g.clashes.for_each { _key, list =>
+        let first = g.pages[list[0].to_u64()]
+        if !first.journal { if (try g.unambiguous(first.name)) is .Err(e) { say.push(e.message.clone()) } }
+    }
+    for s in move say { g.warnings.push(s) }
+}
+
+/// Finds pages by the name an older version gave their file, and makes a page without a file for
+/// each name only a reference gives.
+priv fn Graph.find_named(mut g: Graph) {
+    let real = g.pages.len()
+    for i in 0..real {
+        if g.pages[i].journal { continue }
+        let key = lower(legacy_name(g.pages[i].file[6..]))
+        if !g.by_name.contains(key) { g.by_name.insert(move key, i.to_u32()) }
+    }
+    for i in 0..real {
+        // In reading order, so a name shows as it was first written.
+        let names: Vec<str> = []
+        g.pages[i].doc.walk { id, _path =>
+            for r in g.pages[i].doc.at(id).page_refs { if !g.by_name.contains(lower(r)) { names.push(r.clone()) } }
+        }
+        for name in move names {
+            let key = lower(name)
+            if g.by_name.contains(key) { continue }
+            g.by_name.insert(move key, g.pages.len().to_u32())
+            g.pages.push(Page { name })
+        }
+    }
+}
+
+/// The page a name finds, whatever its case.
+pub fn Graph.find(g: Graph, name: str) -> Option<u32> { g.by_name.get_cloned(lower(name)) }
+
+/// Fails when a name is more than one file, so nothing is done to the wrong one.
+pub fn Graph.unambiguous(g: Graph, name: str) fails { Error } {
+    let key = lower(trim(name))
+    let .Some(list) = g.clashes.get_view(key) else { return }
+    if list.len() < 2 { return }
+    let days = true
+    let each: Vec<str> = []
+    for i in list.view_of() {
+        let p = g.pages[i.to_u64()]
+        each.push(if p.date.len() > 0 { p.date.clone() } else { p.file.clone() })
+        if !p.journal { days = false }
+    }
+    let all = std.text.join(each, ", ")
+    if days { fail Error.new("\"$name\" names ${list.len()} pages: $all; name the one you mean by its date (YYYY-MM-DD)") }
+    fail Error.new("\"$name\" is ${list.len()} files: $all; merge them into one, or rename one, first; nothing changed")
+}
+
+/// A block found by a search or by what it refers to.
+pub struct Ref {
+    pub page: str
+    pub path: Vec<u64>
+    pub content: str
+}
+
+pub fn Block.refers_to(b: Block, name: str) -> bool {
+    for r in b.page_refs { if same_name(r, name) { return true } }
+    false
+}
+
+priv fn Graph.blocks_where(g: Graph, want: (Block) -> bool) -> Vec<Ref> {
+    let out: Vec<Ref> = []
+    for p in g.pages {
+        p.doc.walk { id, path =>
+            let b = p.doc.at(id)
+            if want(b) { out.push(Ref { page: p.name.clone(), path: path.to_vec(), content: b.content.clone() }) }
+        }
+    }
+    out
+}
+
+pub fn Graph.backlinks(g: Graph, page: str) -> Vec<Ref> { g.blocks_where { b => b.refers_to(page) } }
+
+/// Blocks that name a page in plain text without linking to it.
+pub fn Graph.unlinked(g: Graph, page: str) -> Vec<Ref> {
+    let want = lower(page)
+    g.blocks_where { b => !b.refers_to(page) && lower(b.content).contains(want) }
+}
+
+pub fn Graph.search_blocks(g: Graph, query: str) -> Vec<Ref> {
+    let want = lower(query)
+    g.blocks_where { b => lower(b.content).contains(want) }
+}
+
+pub fn Graph.search_pages(g: Graph, query: str) -> Vec<str> {
+    let want = lower(query)
+    [p.name.clone() for p in g.pages if lower(p.name).contains(want)]
+}
+
+/// The block with an `id::`.
+pub fn Graph.resolve(g: Graph, id: str) -> Ref fails { Error } {
+    let found = g.blocks_where { b => b.id == id }
+    if found.len() == 0 { fail Error.new("no block with id \"$id\"") }
+    found[0].clone()
+}
+
+@derive(Copy, Eq)
+pub struct Stats {
+    pub pages: u64 = 0
+    pub blocks: u64 = 0
+    pub links: u64 = 0
+}
+
+pub fn Graph.stats(g: Graph) -> Stats {
+    let s = Stats { pages: g.pages.len() }
+    for p in g.pages {
+        p.doc.walk { id, _path =>
+            let b = p.doc.at(id)
+            s.blocks += 1
+            s.links += b.page_refs.len() + b.block_refs.len()
+        }
+    }
+    s
+}
+
+/// The page a name finds, made without a file when there is none. A name that is a day's title
+/// is that day's journal.
+pub fn Graph.ensure_page(mut g: Graph, name: str) -> u32 {
+    let want = trim(name).to_owned()
+    if g.find(want) is .Some(i) { return i }
+    let i = g.pages.len().to_u32()
+    let p = Page { name: want.clone() }
+    if read_journal_name(want, g.format) is .Some(date) {
+        p.name = journal_name(date, g.format) ?? want.clone()
+        p.journal = true
+        p.date = date.clone()
+        if g.find(p.name) is .Some(at) { return at }
+    }
+    g.by_name.insert(lower(p.name), i)
+    g.pages.push(move p)
+    i
+}
+
+/// A day's journal page, made without a file when it is not written yet.
+pub fn Graph.day_page(mut g: Graph, date: str) -> u32 {
+    for i in 0..g.pages.len() { if g.pages[i].journal && g.pages[i].date == date { return i.to_u32() } }
+    let i = g.pages.len().to_u32()
+    let name = journal_name(date, g.format) ?? date.clone()
+    g.by_name.insert(lower(name), i)
+    g.pages.push(Page { name, journal: true, date: date.clone() })
+    i
+}
+
+/// Where a page's file is, or would go.
+pub fn Graph.file_of(g: Graph, p: u32) -> str {
+    let page = g.pages[p.to_u64()]
+    if page.file.len() > 0 { page.file.clone() } else if page.journal { journal_file(page.date) ?? "" } else { "pages/${file_name(page.name)}" }
+}

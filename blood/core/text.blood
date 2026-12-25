@@ -1,0 +1,145 @@
+/// Text helpers with the exact rules Grove's file format was read by: which characters a tag
+/// may hold, what counts as blank, and lines as spans over the bytes they came from.
+namespace grove.core
+
+/// Why an operation on the notes could not be done, in words for the person.
+@derive(Eq)
+pub struct Error {
+    pub message: str
+    pub kind: ErrorKind = .Other
+}
+
+@derive(Copy, Eq)
+pub enum ErrorKind {
+    Other
+    /// The file is no longer what was read, so nothing was written over it.
+    Changed
+    NotFound
+    /// Another page has the name asked for.
+    Taken
+}
+
+impl std.Show for Error {
+    fn show(e: Self, mut s: str) { s.push(e.message) }
+}
+
+pub fn Error.new(message: str) -> Error { Error { message: message.clone() } }
+
+/// One line of a text: its bytes are `at..end`, its ending `end..next`.
+@derive(Copy, Eq)
+pub struct Span {
+    pub at: u64
+    pub end: u64
+    pub next: u64
+}
+
+/// The physical lines of a file. A `\r` before the `\n` belongs to the ending; a last line
+/// without an ending is a line, and an empty rest after the last ending is not.
+pub fn file_lines(raw: [u8]) -> Vec<Span> {
+    let out: Vec<Span> = []
+    let at: u64 = 0
+    while at < raw.len() {
+        let nl = std.bytes.find_byte(raw, at, raw.len(), '\n')
+        if nl == raw.len() {
+            out.push(Span { at, end: nl, next: nl })
+            break
+        }
+        let end = if nl > at && raw[nl - 1] == '\r' { nl - 1 } else { nl }
+        out.push(Span { at, end, next: nl + 1 })
+        at = nl + 1
+    }
+    out
+}
+
+/// The lines of a block's text, split at every `\n` and nowhere else, an empty last one included.
+pub fn text_lines(s: [u8]) -> Vec<Span> {
+    let out: Vec<Span> = []
+    let at: u64 = 0
+    loop {
+        let nl = std.bytes.find_byte(s, at, s.len(), '\n')
+        if nl == s.len() {
+            out.push(Span { at, end: nl, next: nl })
+            break
+        }
+        out.push(Span { at, end: nl, next: nl + 1 })
+        at = nl + 1
+    }
+    out
+}
+
+priv fn in_runs(runs: [u32], c: u32) -> bool {
+    let lo: u64 = 0
+    let hi: u64 = runs.len() / 2
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if c > runs[2 * mid + 1] { lo = mid + 1 } else { hi = mid }
+    }
+    2 * lo < runs.len() && c >= runs[2 * lo]
+}
+
+@inline
+priv fn is_ascii_word(c: u32) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+}
+
+/// A letter or a decimal digit.
+pub fn is_word_char(c: u32) -> bool {
+    if c < 128 { is_ascii_word(c) } else { in_runs(WORD_RUNS, c) }
+}
+
+/// What a bare `#tag` may hold. Marks count: Devanagari's vowel signs, an accent written apart.
+pub fn is_tag_char(c: u32) -> bool {
+    if c < 128 { return is_ascii_word(c) || c == '_' || c == '-' || c == '/' }
+    in_runs(WORD_RUNS, c) || in_runs(MARK_RUNS, c)
+}
+
+pub fn is_mark_char(c: u32) -> bool { c >= 128 && in_runs(MARK_RUNS, c) }
+
+pub fn is_space(c: u32) -> bool {
+    match c {
+        9 | 10 | 11 | 12 | 13 | 32 | 0x85 | 0xA0 | 0x1680 | 0x2028 | 0x2029 | 0x202F | 0x205F | 0x3000 => true,
+        _ => c >= 0x2000 && c <= 0x200A,
+    }
+}
+
+/// `s` without the white space around it.
+pub fn trim(s: str) -> view str {
+    let from: u64 = 0
+    while from < s.len() {
+        let d = std.text.decode_char(s, from)
+        if !is_space(d.c) { break }
+        from += d.len
+    }
+    let to = s.len()
+    while to > from {
+        let start = std.text.char_start_before(s, to)
+        if !is_space(std.text.scalar_at(s, start)) { break }
+        to = start
+    }
+    s[from..to]
+}
+
+pub fn lower(s: str) -> str { std.text.lower(s) }
+
+/// Same name without regard to case, as page and field names compare.
+pub fn same_name(a: str, b: str) -> bool { a == b || std.text.eq_fold(a, b) }
+
+pub fn first_line(s: str) -> view str { s[0..std.text.find_byte_in(s, 0, s.len(), '\n')] }
+
+/// Only spaces and tabs.
+pub fn is_blank(line: [u8]) -> bool {
+    for b in line { if b != ' ' && b != '\t' { return false } }
+    true
+}
+
+/// How deep an indentation is, a tab counting as two spaces, so tab and two-space files nest
+/// alike.
+pub fn width(indent: [u8]) -> i64 {
+    let w: i64 = 0
+    for b in indent { w += if b == '\t' { 2 } else { 1 } }
+    w
+}
+
+/// Bytes as text: what is not UTF-8 shows as U+FFFD. The bytes themselves stay in the block's
+/// raw lines, which is what an unedited line is written from.
+pub fn text_of(bytes: [u8]) -> str { std.text.from_utf8_lossy(bytes) }

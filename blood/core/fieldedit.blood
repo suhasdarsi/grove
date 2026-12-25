@@ -1,0 +1,372 @@
+/// Writing a field's type and options into a tag's definition block, a field's value into a
+/// block, and renaming an option across the notes.
+namespace grove.core
+
+/// The definition's row for a field (its `Name: default` block).
+pub fn Doc.field_row(d: Doc, field: str) -> Option<u32> {
+    let .Some(t) = d.template() else { return .None }
+    for row in d.children(t) {
+        if read_field(first_line(d.at(row).content)) is .Some(f) { if same_name(f.name, field) { return .Some(row) } }
+    }
+    .None
+}
+
+fn Doc.need_row(d: Doc, field: str) -> u32 fails { Error } {
+    let .Some(row) = d.field_row(field) else { fail Error.new("the definition has no field \"$field\"") }
+    row
+}
+
+priv fn place_of(d: Doc, id: u32) -> Vec<u64> { d.path_of(id) ?? [] }
+
+/// Sets a row's `key: value` line: changed in place, added when missing, removed when the value
+/// is empty. What is written under the line stays, and one with anything under it is not
+/// removed.
+fn Doc.set_line(mut d: Doc, row: u32, key: str, value: str) fails { Error } {
+    let line: Option<u32> = .None
+    for c in d.children(row) {
+        if line_key(d.at(c).content) != key { continue }
+        // The reader takes the last, an edit the first: neither is sure.
+        if line is .Some(_) { fail Error.new("the field has two \"$key\" lines; keep one on the tag's page, then try again") }
+        line = .Some(c)
+    }
+    let content = "$key: $value"
+    let .Some(id) = line else {
+        if value.len() > 0 { d.append_exact(row, content) }
+        return
+    }
+    let b = d.at(id)
+    let first = first_line(b.content).len()
+    if value.len() == 0 {
+        if b.children.len() > 0 || b.props.len() > 0 || first < b.content.len() || has_text(b.tail) {
+            fail Error.new("the \"$key\" line has more written under it; remove that first, or edit the tag's page")
+        }
+        d.delete_block(place_of(d, id))?
+        return
+    }
+    content.push(b.content[first..])
+    if b.content != content { d.set_content(id, content) }
+}
+
+/// Adds a child whose text is `content`, its spaces kept.
+fn Doc.append_exact(mut d: Doc, parent: u32, content: str) {
+    let id = d.append(parent, content, [])
+    if d.at(id).content != content { d.set_content(id, content) }
+}
+
+pub fn Doc.append_field(mut d: Doc, parent: u32, name: str, value: str) { d.append_exact(parent, field_line(name, value)) }
+
+/// Writes a field's type under its line; text, the default, as no line at all. A choice's
+/// options stay when the type changes, so changing back keeps them.
+pub fn Doc.set_field_type(mut d: Doc, field: str, kind: FieldType) fails { Error } {
+    let row = d.need_row(field)?
+    d.set_line(row, "type", if kind == .Text { "" } else { kind.word() })?
+}
+
+/// Whether a text can be one of a field's options.
+pub fn check_option(s: str) fails { Error } {
+    if trim(s).len() == 0 { fail Error.new("an option needs a name") }
+    if has_any(s, b",|\r\n") { fail Error.new("an option can't hold a comma, a | or a line break") }
+}
+
+/// Writes a field's options line; none, as no line. An option that goes takes its colour along.
+pub fn Doc.set_field_options(mut d: Doc, field: str, options: [str]) fails { Error } {
+    let row = d.need_row(field)?
+    let had = d.field_type(row).options.clone()
+    let clean: Vec<str> = []
+    for o in options {
+        let name = trim(o).to_owned()
+        // Those it has already are written already, not checked again.
+        if !had.contains(name) { check_option(o)? }
+        if option_index(clean, name) is .Some(_) { fail Error.new("\"$name\" is an option already") }
+        clean.push(move name)
+    }
+    let colors = d.option_colors(row)?
+    let left = [c.clone() for c in colors if option_index(clean, c.option) is .Some(_)]
+    if left.len() != colors.len() { d.set_line(row, "option-colors", encode_colors(left))? }
+    d.set_line(row, "options", std.text.join(clean, ", "))?
+}
+
+/// The colours a definition's row sets on its field's options.
+fn Doc.option_colors(d: Doc, row: u32) -> Vec<OptionColor> fails { Error } {
+    for c in d.children(row) {
+        if line_key(d.at(c).content) != "option-colors" { continue }
+        let .Some(colors) = decode_colors(line_value(d.at(c).content)) else {
+            fail Error.new("invalid option-colors on \"${first_line(d.at(row).content)}\"")
+        }
+        return colors
+    }
+    []
+}
+
+/// Sets an option's colour; an empty one goes back to the colour Grove gives it.
+pub fn Doc.set_option_color(mut d: Doc, field: str, option: str, color: str) fails { Error } {
+    let .Some(row) = d.field_row(field) else { fail Error.new("missing field \"$field\"") }
+    let f = d.field_type(row)
+    let at = if f.type_of().has_options() { option_index(f.options, option) } else { Option<u64>.None }
+    let .Some(i) = at else { fail Error.new("missing option \"$option\"") }
+    if color.len() > 0 && !is_tag_color(color) { fail Error.new("unknown color \"$color\"") }
+    let key = lower(f.options[i])
+    let colors = d.option_colors(row)?
+    colors.retain { c => c.option != key }
+    if color.len() > 0 { colors.push(OptionColor { option: move key, color: color.clone() }) }
+    d.set_line(row, "option-colors", encode_colors(colors))?
+}
+
+/// Renames an option in the definition, keeping the colour it had, set or given.
+pub fn Doc.rename_field_option(mut d: Doc, field: str, from: str, to: str) fails { Error } {
+    let .Some(row) = d.field_row(field) else { fail Error.new("missing field \"$field\"") }
+    let options = d.field_type(row).options.clone()
+    let .Some(i) = option_index(options, from) else { fail Error.new("missing option \"$from\"") }
+    let was = lower(options[i])
+    let color = color_in(d.option_colors(row)?, was)
+    let given = color_in(automatic_colors(options), was)
+    options[i] = trim(to).to_owned()
+    if color.len() == 0 && given != color_in(automatic_colors(options), lower(options[i])) { color = move given }
+    d.set_field_options(field, options)?
+    if color.len() > 0 { d.set_option_color(field, to, color)? }
+}
+
+/// Writes what a relation or a rollup is made of under its field's line.
+pub fn Doc.set_link_spec(mut d: Doc, field: str, spec: Field) fails { Error } {
+    let .Some(row) = d.field_row(field) else { fail Error.new("missing field \"$field\"") }
+    let kind = d.field_type(row).type_of()
+    if kind != .Relation && kind != .Rollup { fail Error.new("$field is not a relation or rollup") }
+    let lines: Vec<(str, str)> = if kind == .Rollup {
+        [("rollup-via", spec.via.clone()), ("rollup-property", spec.property.clone()), ("rollup-calculate", spec.calculation.clone())]
+    } else {
+        [("relation-tag", spec.target.clone()), ("relation-limit", if spec.single { "one" } else { "" }), ("relation-reverse", spec.reverse.clone())]
+    }
+    for (key, value) in lines {
+        if has_any(value, b"\r\n") { fail Error.new("invalid $key") }
+        d.set_line(row, key, value)?
+    }
+}
+
+/// Sets a block's field: its `Name: value` child (the rest of that child kept), else a property
+/// of that name, else a new child; a page's, in its header.
+pub fn Doc.set_block_field(mut d: Doc, id: u32, name: str, value: str, mut defs: Defs) fails { Error } {
+    if is_hidden_property(name) || has_any(value, b"\r\n") { fail header_error() }
+    if d.at(id).pre {
+        let _ = d.set_page_field(name, value, mut defs)?
+        return
+    }
+    let kids = d.children(id).to_vec()
+    for c in kids {
+        let content = d.at(c).content.clone()
+        let line = first_line(content).to_owned()
+        let .Some(f) = read_field(line) else { continue }
+        if !same_name(f.name, name) { continue }
+        let label = line[..std.text.find_byte_in(line, 0, line.len(), ':')].clone()
+        d.set_content(c, "${field_line(label, value)}${content[line.len()..]}")
+        return
+    }
+    for i in 0..d.at(id).props.len() {
+        let key = d.at(id).props[i].key.clone()
+        if !same_name(key, name) { continue }
+        d.set_property(place_of(d, id), i.to_i64(), "$key:: $value")?
+        return
+    }
+    d.append_field(id, name, value)
+}
+
+/// A value with one option renamed, or none when it does not hold it: a choice's whole value, or
+/// one of a multi-select's.
+pub fn renamed_value(kind: FieldType, value: str, from: str, to: str) -> Option<str> {
+    let v = trim(value).to_owned()
+    if kind != .Multi { return if v.len() > 0 && same_name(v, from) { .Some(to.clone()) } else { .None } }
+    let held = false
+    let parts: Vec<str> = []
+    for p in multi_values(v) {
+        let hit = same_name(p, trim(from))
+        if hit { held = true }
+        parts.push(if hit { to.clone() } else { p.clone() })
+    }
+    if held { .Some(std.text.join(parts, ", ")) } else { .None }
+}
+
+/// One file of a rename: what changes in it, and why it was not written when it wasn't.
+pub struct RenameFile {
+    pub file: str
+    pub values: u64 = 0
+    /// Live queries renamed in it.
+    pub queries: u64 = 0
+    pub error: str = ""
+}
+
+/// What a rename across the notes did: every file it wrote, and every file it meant to write but
+/// did not.
+pub struct RenameResult {
+    /// Each kept in grove/bak first.
+    pub written: Vec<RenameFile> = []
+    /// Left as they were.
+    pub not_written: Vec<RenameFile> = []
+    /// Written, then put back: the rename stopped before the definition.
+    pub rolled_back: Vec<RenameFile> = []
+    /// Written, but changed again since, so left as they are now.
+    pub changed: Vec<RenameFile> = []
+    pub values: u64 = 0
+    pub queries: u64 = 0
+    /// The definition now has the new name.
+    pub definition: bool = false
+    /// Its default, which was the old option, is the new one.
+    pub default: bool = false
+    /// Why it stopped; empty when it is done.
+    pub failure: str = ""
+}
+
+/// One file's bytes as read, and as they will be.
+priv struct Rewrite {
+    info: RenameFile
+    raw: Vec<u8>
+    data: Vec<u8>
+}
+
+/// Writes a file of a rename, or notes why not.
+fn RenameResult.write(mut res: RenameResult, dir: str, move f: Rewrite, stamp: str, mut done: Vec<Rewrite>) -> bool
+    needs { std.sys.Fs, Moves } {
+    match try write_backed(dir, f.info.file, .Some(f.raw.view_of()), f.data, stamp) {
+        .Ok(_) => {
+            res.written.push(f.info.clone())
+            res.values += f.info.values
+            res.queries += f.info.queries
+            done.push(move f)
+            true
+        }
+        .Err(e) => {
+            f.info.error = if e.kind == .Changed { "it changed since it was read" } else { e.message.clone() }
+            res.not_written.push(f.info.clone())
+            false
+        }
+    }
+}
+
+/// Puts back every note written, where it still holds what was written.
+fn RenameResult.stop(mut res: RenameResult, dir: str, done: [Rewrite], why: str) needs { std.sys.Fs, Moves } {
+    res.values = 0
+    res.queries = 0
+    res.written = []
+    for f in done {
+        let info = f.info.clone()
+        match try replace_file(std.path.join(dir, info.file), .Some(f.data.view_of()), f.raw) {
+            .Ok(_) => res.rolled_back.push(move info)
+            .Err(e) => {
+                info.error = if e.kind == .Changed { "it changed after it was written" } else { e.message.clone() }
+                res.changed.push(move info)
+            }
+        }
+    }
+    res.failure = "not renamed: $why"
+}
+
+/// Whether every note written still holds what was written; else the old name may be back in it.
+priv fn still_written(dir: str, done: [Rewrite]) -> bool needs { std.sys.Fs } {
+    for f in done { if !holds(std.path.join(dir, f.info.file), f.data) { return false } }
+    true
+}
+
+/// Renames one of a choice field's options on the tag's page and, when `notes` is set, in every
+/// value of that field on what has the tag. The notes are written first and the definition last,
+/// only when every note was: until then the old option stays valid. Stopped partway, the notes
+/// written go back as they were and the result's `failure` says why.
+pub fn rename_option(dir: str, tag: str, field: str, from: str, to_as_typed: str, notes: bool, stamp: str) -> RenameResult
+    needs { std.sys.Fs, std.tasks.Tasks, Moves } fails { Error } {
+    let res = RenameResult {}
+    check_option(to_as_typed)?
+    let to = trim(to_as_typed).to_owned()
+    let g = load_graph(dir)?
+    g.unambiguous(tag)?
+    let tp = g.find(tag) ?? ROOT
+    if tp == ROOT || !g.pages[tp.to_u64()].has_file() { fail Error.new("#$tag has no page") }
+    // The definition, read once: its options from these bytes, and these bytes are what it must
+    // still hold when it is written.
+    let file = g.pages[tp.to_u64()].file.clone()
+    let raw = read_file(std.path.join(dir, file))?
+    let doc = parse(raw)
+    let fields = doc.defined_fields(tag)
+    let at = find_field(fields, field)
+    let kind = match at { .Some(i) => fields[i].type_of(), .None => FieldType.Text }
+    let .Some(i) = at else { fail Error.new("#$tag has no choice field \"$field\"") }
+    if !kind.has_options() { fail Error.new("#$tag has no choice field \"$field\"") }
+    let .Some(k) = option_index(fields[i].options, from) else { fail Error.new("\"$from\" is not an option of $field") }
+    if option_index(fields[i].options, to) is .Some(j) { if j != k { fail Error.new("\"$to\" is an option already") } }
+    let default = renamed_value(kind, fields[i].value, from, to)
+    let defs = g.defs()
+    defs.set(tag, move fields)
+
+    // The definition's own edit first, in memory: whatever would refuse it refuses before any
+    // note is written.
+    doc.rename_field_option(field, from, to)?
+    if default is .Some(value) {
+        if doc.template() is .Some(t) { doc.set_block_field(t, field, value, mut defs)? }
+    }
+    defs.set(tag, doc.defined_fields(tag))
+
+    let done: Vec<Rewrite> = []
+    let all = true
+    if notes {
+        for p in 0..g.pages.len() {
+            let other = g.pages[p].file.clone()
+            if other.len() == 0 || p == tp.to_u64() { continue }
+            let info = RenameFile { file: other.clone() }
+            let made = try {
+                let was = read_file(std.path.join(dir, other))?
+                let d = parse(was)
+                info.values = d.rename_values(tag, field, kind, from, to, mut defs)?
+                if info.values == 0 { Option<Rewrite>.None } else { Option<Rewrite>.Some(Rewrite { info: info.clone(), data: d.to_bytes(), raw: move was }) }
+            } catch {
+                Error { message, .. } => {
+                    info.error = message.clone()
+                    res.not_written.push(info.clone())
+                    all = false
+                    .None
+                }
+            }
+            if made is .Some(f) { if !std.bytes.eq(f.data, f.raw) { if !res.write(dir, f.clone(), stamp, mut done) { all = false } } }
+        }
+    }
+    // The definition last: its options, its own default, and notes on it.
+    let own = RenameFile { file: file.clone() }
+    if notes {
+        own.values = try { doc.rename_values(tag, field, kind, from, to, mut defs)? } catch {
+            Error { message, .. } => {
+                res.not_written.push(RenameFile { file: file.clone(), error: message.clone() })
+                all = false
+                0
+            }
+        }
+    }
+    let stop = if !all { "not every note was written" } else if !still_written(dir, done) { "a note changed after it was written" } else { "" }
+    if stop.len() > 0 {
+        own.error = "$stop, so the definition keeps the old option"
+        res.not_written.push(move own)
+        res.stop(dir, done, stop)
+        return res
+    }
+    let notes_done = done.len()
+    let last = Rewrite { info: move own, data: doc.to_bytes(), raw: move raw }
+    if !std.bytes.eq(last.data, last.raw) {
+        if !res.write(dir, move last, stamp, mut done) {
+            res.stop(dir, done.view_of()[..notes_done], "the definition could not be written")
+            return res
+        }
+    }
+    res.definition = true
+    res.default = default is .Some(_)
+    res
+}
+
+/// Renames an option in the values of what has the tag, and answers how many.
+fn Doc.rename_values(mut d: Doc, tag: str, field: str, kind: FieldType, from: str, to: str, mut defs: Defs) -> u64 fails { Error } {
+    defs.problem = ""
+    let ids: Vec<u32> = []
+    d.walk_uses { id, _path => ids.push(id) }
+    let found: Vec<(u32, str)> = []
+    for id in ids {
+        if !has_tag(block_tags(d.at(id)), tag) { continue }
+        let v = d.block_field(id, field, mut defs) ?? ""
+        if renamed_value(kind, v, from, to) is .Some(next) { found.push((id, next.clone())) }
+    }
+    for (id, value) in found { d.set_block_field(id, field, value, mut defs)? }
+    defs.settled()?
+    found.len()
+}

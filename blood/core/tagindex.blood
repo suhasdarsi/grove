@@ -1,0 +1,111 @@
+/// A graph's supertags: which pages and blocks have a tag, with their fields.
+namespace grove.core
+
+pub struct FieldValue {
+    pub name: str
+    pub value: str
+}
+
+/// A page or block that has a tag.
+pub struct Tagged {
+    pub page: str
+    pub file: str
+    pub is_page: bool
+    /// A block's first line, and its path as `apply` takes it.
+    pub text: str = ""
+    pub path: Vec<u64> = []
+    /// The tag's fields, in its order.
+    pub fields: Vec<FieldValue> = []
+}
+
+/// What has a tag, pages in file order.
+pub fn Graph.tagged(g: Graph, tag: str) -> Vec<Tagged> {
+    let out: Vec<Tagged> = []
+    let defs = g.defs()
+    let names = [f.name.clone() for f in defs.of(tag)]
+    let key = lower(tag)
+    for p in g.pages {
+        if !p.has_file() { continue }
+        p.doc.walk_uses { id, path =>
+            let b = p.doc.at(id)
+            if may_have_tag(b) && has_tag(block_tags(b), key) {
+                let t = Tagged { page: p.name.clone(), file: p.file.clone(), is_page: b.pre }
+                if !b.pre {
+                    t.text = first_line(b.content).to_owned()
+                    t.path = path.to_vec()
+                }
+                for n in names { t.fields.push(FieldValue { name: n.clone(), value: p.doc.block_field(id, n, mut defs) ?? "" }) }
+                out.push(move t)
+            }
+        }
+    }
+    out
+}
+
+/// Every tag starts with a `#`: most blocks have none, and are passed over at once.
+priv fn may_have_tag(b: Block) -> bool {
+    if b.pre || has_any(b.content, b"#") { return true }
+    for p in b.props { if has_any(p.value, b"#") { return true } }
+    false
+}
+
+/// One tag of the graph.
+pub struct TagInfo {
+    pub name: str
+    pub fields: Vec<Field> = []
+    /// The pages, and the blocks, that have it themselves.
+    pub pages: u64 = 0
+    pub blocks: u64 = 0
+    pub icon: str = ""
+    pub color: str = ""
+    /// The files that are all the tag's page, when more than one is: its fields, icon and colour
+    /// are then one file's of them, and writes to it are refused.
+    pub clash: Vec<str> = []
+}
+
+/// Every tag used or defined in the graph, by name.
+pub fn Graph.tags(g: Graph) -> Vec<TagInfo> {
+    let by_key = Map.new<str, u64>()
+    let out: Vec<TagInfo> = []
+    for p in g.pages {
+        if !p.has_file() { continue }
+        if p.doc.template() is .Some(_) { let _ = tag_index(mut out, mut by_key, p.name) }
+        p.doc.walk_uses { id, _path =>
+            let b = p.doc.at(id)
+            if may_have_tag(b) {
+                let seen: Vec<u64> = []
+                for t in block_tags(b) {
+                    let i = tag_index(mut out, mut by_key, t)
+                    if seen.contains(i) { continue }
+                    seen.push(i)
+                    if b.pre { out[i].pages += 1 } else { out[i].blocks += 1 }
+                }
+            }
+        }
+    }
+    let defs = g.defs()
+    for i in 0..out.len() {
+        if g.find(out[i].name) is .Some(p) {
+            let page = g.pages[p.to_u64()]
+            out[i].name = page.name.clone()
+            if page.has_file() { out[i].icon = page.doc.tag_icon() }
+            out[i].color = page.doc.tag_color(page.name)
+        } else {
+            out[i].color = default_tag_color(out[i].name)
+        }
+        out[i].fields = defs.of(out[i].name).to_vec()
+        if g.clashes.get_view(lower(out[i].name)) is .Some(list) {
+            for k in list.view_of() { if !g.pages[k.to_u64()].journal { out[i].clash.push(g.pages[k.to_u64()].file.clone()) } }
+        }
+    }
+    out.sort_by { a, b => std.text.cmp(lower(a.name), lower(b.name)) }
+    out
+}
+
+priv fn tag_index(mut out: Vec<TagInfo>, mut by_key: Map<str, u64>, name: view str) -> u64 {
+    let key = lower(name)
+    if by_key.get_cloned(key) is .Some(i) { return i }
+    out.push(TagInfo { name: name.to_owned() })
+    by_key.insert(move key, out.len() - 1)
+    out.len() - 1
+}

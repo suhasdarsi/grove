@@ -1,0 +1,227 @@
+/// The pages that are lists rather than notes: every page, the tags and Trash.
+namespace grove.app
+
+/// Whether a page is a tag's: it defines fields, or something has the tag.
+pub fn App.is_tag(mut a: App, p: u32) -> bool {
+    if a.doc(p).template() is .Some(_) { return true }
+    let name = a.name(p)
+    for t in a.tag_list() { if grove.core.same_name(t.name, name) { return true } }
+    false
+}
+
+/// A block's text as one readable line: no marks, no tags of its own.
+pub fn plain_line(s: str) -> str {
+    let line = grove.core.first_line(s).to_owned()
+    let m = marker(line).len()
+    let from = lead(line)
+    if from < m { from = m }
+    let pre = prefix_of(line)
+    if pre.to > from { from = pre.to }
+    let out = ""
+    for t in tokenize(line) {
+        if t.end <= from || t.kind == .Punct || t.kind == .Marker || t.kind == .Priority || t.kind == .Tag { continue }
+        out.push(line[(if t.start < from { from } else { t.start })..t.end])
+    }
+    std.text.join(std.text.split_whitespace(out), " ")
+}
+
+fn App.list_pages(mut a: App, mut rows: Vec<Row>) {
+    let untagged = a.screen == .Untagged
+    let list: Vec<Row> = []
+    for p in a.ordered() {
+        let page = a.g.pages[p.to_u64()]
+        if page.journal { continue }
+        let name = page.name.clone()
+        let tags = a.g.pages[p.to_u64()].doc.header(mut a.defs).tags.clone()
+        if untagged && (tags.len() > 0 || a.is_tag(p)) { continue }
+        let when = a.changed_on(p)
+        list.push(Row { kind: .Listed, page: p, label: name.clone(), detail: when, cells: tags, act: Act.OpenPage { name } })
+    }
+    let n = plural(list.len(), "page")
+    rows.push(Row {
+        kind: .ListTitle, label: if untagged { "Untagged" } else { "All pages" }, detail: n
+        buttons: [if untagged { Button { label: "All pages", act: Act.Go { screen: .Pages } } } else { Button { label: "Untagged", act: Act.Go { screen: .Untagged } } }]
+    })
+    if list.len() == 0 { rows.push(Row { kind: .Blank, icon: "file-text", label: if untagged { "Every page has a tag." } else { "No pages yet." } }) }
+    for r in list { rows.push(r.clone()) }
+}
+
+/// The day a page's file was last changed, for reading.
+fn App.changed_on(a: App, p: u32) -> str {
+    let i = p.to_u64()
+    if i >= a.files.len() { return "" }
+    if a.files[i].dirty { return short_day(a.today) }
+    let secs = std.num.parse_i64(std.text.split(a.files[i].stamp, " ")[0]) ?? 0
+    if secs == 0 { return "" }
+    day_of(secs / 1_000_000_000, a.offset)
+}
+
+fn day_of(secs: i64, offset: i64) -> str { short_day(day_iso((secs + offset) / 86400)) }
+
+fn App.list_tags(mut a: App, mut rows: Vec<Row>) {
+    rows.push(Row { kind: .ListTitle, label: "Tags" })
+    rows.push(Row { kind: .Search, label: "Filter tags" })
+    let low = grove.core.lower(grove.core.trim(a.filter).to_owned())
+    let tags = [t.clone() for t in a.tag_list() if low.len() == 0 || grove.core.lower(t.name).contains(low)]
+    for t in tags {
+        let fields = std.text.join([f.name.clone() for f in t.fields], " · ")
+        rows.push(Row { kind: .Listed, label: t.name.clone(), detail: fields, icon: "tag", at: t.pages + t.blocks, act: Act.OpenTag { name: t.name.clone() } })
+    }
+    if tags.len() == 0 { rows.push(Row { kind: .Blank, icon: "hashtag", label: if low.len() > 0 { "No tags match" } else { "No tags yet. Write #name in a block to make one." } }) }
+}
+
+fn App.list_trash(mut a: App, mut rows: Vec<Row>) {
+    let title = Row { kind: .ListTitle, label: "Trash" }
+    if a.trash.len() > 0 { title.detail = plural(a.trash.len(), "page"); title.buttons = [Button { label: "Empty Trash…", act: Act.AskEmpty }] }
+    rows.push(move title)
+    if a.trash.len() == 0 { rows.push(Row { kind: .Blank, icon: "trash-2", label: "Trash is empty." }); return }
+    rows.push(Row { kind: .Note, label: "Newest first. ↑↓ to choose, Enter to restore, Delete to delete for good." })
+    for i in 0..a.trash.len() {
+        let t = a.trash[i]
+        rows.push(Row {
+            kind: .Deleted, at: i, label: t.page.clone(), detail: "Deleted ${short_day(grove.core.iso_date(std.time.at_offset(t.moved, a.offset).date))}"
+            icon: if t.file.starts_with("journals") { "calendar-days" } else { "file-text" }
+            buttons: [
+                Button { label: "Restore", act: Act.Do { effect: Effect.Restore { file: t.file.clone(), name: "" } } }
+                Button { label: "Restore as…", act: Act.Type { what: What.RestoreAs { file: t.file.clone() } } }
+                Button { label: "Delete…", danger: true, act: Act.AskPurge { file: t.file.clone(), page: t.page.clone() } }
+            ]
+        })
+    }
+}
+
+/// The keys of the Trash list: up and down choose, Enter restores, Delete deletes for good.
+fn App.trash_key(mut a: App, k: Key) -> bool {
+    if !(a.screen == .Trash || (a.screen == .Settings && a.tab == "Trash")) || a.trash.len() == 0 || !k.bare() { return false }
+    let i = std.num.min(a.trash_at, a.trash.len() - 1)
+    let t = a.trash[i].clone()
+    match k.name {
+        "Down" => a.trash_at = std.num.min(i + 1, a.trash.len() - 1)
+        "Up" => a.trash_at = if i > 0 { i - 1 } else { 0 }
+        "Enter" => a.todo.push(.Restore { file: t.file.clone(), name: "" })
+        "Backspace" | "Delete" => a.act(Act.AskPurge { file: t.file.clone(), page: t.page.clone() })
+        _ => return false
+    }
+    true
+}
+
+// ---- painting
+
+fn App.paint_list_title(mut a: App, r: Row, left: f32, top: f32, right: f32) {
+    let p = a.look.pal
+    let st = a.look.section()
+    let y = top + r.ty
+    let x = left + a.say_at(left, y + (28.0 - st.line) / 2.0, right - left - 200.0, r.label, st, p.heading()) + 12.0
+    for b in r.buttons { x = a.small_button(x, y + 1.0, b) + 8.0 }
+    if r.detail.len() > 0 { let _ = a.say_at(x + 4.0, y + (28.0 - a.look.ts.ui.line) / 2.0, 200.0, r.detail, a.look.ts.ui, p.text2) }
+}
+
+/// A quiet button 26 high. Gives where it ends.
+fn App.small_button(mut a: App, x: f32, y: f32, b: Button) -> f32 {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    let w = a.wide(b.label, if b.on { st.weighted(500) } else { st }) + 20.0
+    let h = st.line + 8.0
+    if b.act is .Nothing { let _ = a.say_at(x + 10.0, y + 4.0, w, b.label, st.weighted(500), p.text2); return x + w }
+    let over = a.over(x, y, w, h)
+    a.frame.rect(x, y, w, h, if b.on { p.side_chosen } else if over { p.hover } else { p.hover.with_alpha(0.5) }, 6.0)
+    let _ = a.say_at(x + 10.0, y + 4.0, w, b.label, if b.on { st.weighted(500) } else { st }, if b.danger { p.danger() } else if over || b.on { p.text } else { p.text2 })
+    a.frame.hit(x, y, w, h, b.act.clone(), b.label)
+    x + w
+}
+
+fn App.paint_search(mut a: App, r: Row, left: f32, right: f32, top: f32, h: f32) {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    a.frame.rect(left, top, right - left, h, p.panel(), 8.0)
+    a.frame.icon(left + 11.0, top + (h - 16.0) / 2.0, 16.0, "search", p.text2)
+    a.frame.hit(left, top, right - left, h, Act.Type { what: What.Filter }, r.label, true)
+    if a.typing.clone() is .Some(t) { if t.what == What.Filter { a.paint_text_line(t.input, left + 35.0, top, right - left - 70.0, h, st, r.label); return } }
+    let _ = a.say_at(left + 35.0, top + (h - st.line) / 2.0, right - left - 70.0, if a.filter.len() > 0 { a.filter } else { r.label }, st, if a.filter.len() > 0 { p.text } else { p.text2 })
+}
+
+fn App.paint_listed(mut a: App, r: Row, left0: f32, right0: f32, top: f32) {
+    let p = a.look.pal
+    let list = a.look.list()
+    let small = a.look.ts.caption
+    let left = left0 + r.depth.to_f32() * INDENT + (if r.depth > 0 { BULLET } else { 0.0 })
+    let tags = r.icon == "tag"
+    // A tag's row leaves room for its two buttons.
+    let right = if tags { right0 - 76.0 } else { right0 }
+    if a.over(left, top, right - left, r.h) { a.frame.rect(left, top, right - left, r.h, p.hover, 8.0) }
+    a.frame.hit(left, top, right - left, r.h, r.act.clone(), r.label)
+    let y = top + (r.h - list.line) / 2.0
+    let sy = top + (r.h - small.line) / 2.0
+    if tags {
+        a.paint_tile(left + 8.0, top + (r.h - 18.0) / 2.0, 18.0, a.tag_tile(r.label))
+        let w = a.say_at(left + 30.0, y, (right - left) * 0.5, r.label, list, p.text)
+        let n = "${r.at}"
+        let nw = a.wide(n, small) + 12.0
+        let _ = a.say_at(left + 30.0 + w + 9.0, sy, right - left - w - 60.0 - nw, r.detail, small, p.text2)
+        a.frame.rect(right - nw - 8.0, top + 7.0, nw, 20.0, p.hover, 5.0)
+        let _ = a.say_at(right - nw - 2.0, top + 7.0 + (20.0 - small.line) / 2.0, nw, n, small, p.text2)
+        a.tool(right0 - 66.0, top + 3.0, "settings", Act.EditDefinition { name: r.label.clone() }, "Configure supertag", true)
+        a.tool(right0 - 30.0, top + 3.0, "trash-2", Act.AskDeleteTag { tag: r.label.clone() }, "Delete tag…", !grove.core.same_name(r.label, grove.core.ACTION_ITEM))
+        return
+    }
+    let tile = a.page_tile(r.page)
+    let x = left + 10.0
+    if tile.icon.len() > 0 { a.paint_tile(x, top + (r.h - 19.0) / 2.0, 19.0, tile); x += 29.0 } else { a.frame.icon(x, top + (r.h - 16.0) / 2.0, 16.0, "file-text", p.text2); x += 26.0 }
+    let dw = if r.detail.len() > 0 { a.wide(r.detail, small) + 10.0 } else { 0.0 }
+    x += a.say_at(x, y, right - x - dw - 20.0, r.label, list, p.text) + 12.0
+    for t in r.cells {
+        let w = a.wide(t, small) + 18.0
+        if x + w > right - dw - 20.0 { break }
+        a.paint_tile(x, top + (r.h - 14.0) / 2.0, 14.0, a.tag_tile(t))
+        let _ = a.say_at(x + 18.0, sy, w, a.tag_name(t), small, p.text)
+        x += w + 6.0
+    }
+    if dw > 0.0 { let _ = a.say_at(right - dw, sy, dw, r.detail, small, p.text2) }
+}
+
+const DELETED_WIDE: f32 = 520.0
+
+fn App.paint_deleted(mut a: App, r: Row, left: f32, right: f32, top: f32) {
+    let p = a.look.pal
+    let list = a.look.list()
+    let small = a.look.ts.caption
+    let chosen = a.trash_at == r.at
+    let over = a.over(left, top, right - left, r.h)
+    if chosen || over { a.frame.rect(left, top, right - left, r.h, if chosen { p.side_chosen } else { p.hover }, 8.0) }
+    a.frame.hit(left, top, right - left, r.h, Act.ChooseTrash { i: r.at }, r.label)
+    // In a narrow column the buttons have a line of their own, under the name.
+    let narrow = right - left < DELETED_WIDE
+    let line = if narrow { 40.0 } else { r.h }
+    a.frame.icon(left + 10.0, top + 12.0, 16.0, r.icon, p.text2)
+    let file = a.trash[r.at].file.clone()
+    if r.buttons.len() > 1 && a.is_typing(What.RestoreAs { file }) {
+        a.frame.rim(left + 36.0, top + 6.0, 280.0, 28.0, p.surface, 6.0, p.border)
+        a.paint_input(left + 46.0, top + 6.0, 260.0, 28.0)
+        return
+    }
+    let end = right - 10.0
+    if narrow && (chosen || over) {
+        let x = left + 36.0
+        for b in r.buttons { x = a.small_button(x, top + 38.0, b) + 6.0 }
+    } else if chosen || over {
+        for k in 0..r.buttons.len() {
+            let b = r.buttons[r.buttons.len() - 1 - k].clone()
+            end -= a.wide(b.label, a.look.ts.ui) + 20.0
+            let _ = a.small_button(end, top + (r.h - a.look.ts.ui.line - 8.0) / 2.0, b)
+            end -= 6.0
+        }
+    }
+    let dw = a.wide(r.detail, small)
+    // Short of room, the date goes before the name does: nobody deletes what they cannot read.
+    if end - dw - left - 60.0 < std.f32.min(a.wide(r.label, list), 160.0) { dw = 0.0 }
+    if dw > 0.0 { let _ = a.say_at(end - dw - 6.0, top + (line - small.line) / 2.0, dw + 2.0, r.detail, small, p.text2) }
+    let _ = a.say_at(left + 36.0, top + (line - list.line) / 2.0, end - dw - left - (if dw > 0.0 { 60.0 } else { 42.0 }), r.label, list, p.text)
+}
+
+/// Nothing to list: an icon on its wash, and why.
+fn App.paint_blank(mut a: App, r: Row, left: f32, right: f32, top: f32) {
+    let p = a.look.pal
+    a.frame.rect(left + 12.0, top + 12.0, 32.0, 32.0, p.accent.with_alpha(0.09), 8.0)
+    a.frame.icon(left + 20.0, top + 20.0, 16.0, r.icon, p.accent)
+    let _ = a.say_at(left + 55.0, top + 12.0 + (32.0 - a.look.ts.ui.line) / 2.0, right - left - 70.0, r.label, a.look.ts.ui, p.text2)
+}

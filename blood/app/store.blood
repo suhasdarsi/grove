@@ -1,0 +1,566 @@
+/// The app's work on the disk: opening a folder of notes, saving, seeing other programs'
+/// changes, and what the menus ask for.
+namespace grove.app
+
+/// What the app needs of the machine.
+pub bundle World = { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, std.sys.FsSys, grove.core.DiskMoves }
+
+const START_PAGE: str = "Getting started"
+const WATCH_MS: i64 = 2500
+
+/// The folder of notes: `GROVE_GRAPH`, the one chosen in Settings, or Documents/Grove.
+pub fn graph_dir(saved: str) -> str needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("GROVE_GRAPH") is .Some(d) { return d.clone() }
+    if saved.len() > 0 { return saved.clone() }
+    "${std.sys.Env.var_non_empty("HOME") ?? "."}/Documents/Grove"
+}
+
+/// Makes a folder one of notes if it is not yet. True when it made its first page: only when
+/// `pages/` was not there and the folder holds no page at all.
+pub fn ensure_graph(dir: str) -> bool needs { World } fails { grove.core.Error } {
+    // Only a folder that is not there is a new one: one that cannot be read may hold pages.
+    let fresh = match try std.sys.Fs.stat("$dir/pages") { .Ok(_) => false, .Err(e) => e.kind == std.sys.IoKind.NotFound }
+    if (try std.sys.Fs.stat("$dir/$COPY_MARKER")) is .Ok(_) { fail grove.core.Error.new("this folder contains an unfinished copy") }
+    grove.core.make_dirs("$dir/pages")?
+    grove.core.make_dirs("$dir/journals")?
+    if !fresh { return false }
+    for e in std.sys.Fs.list("$dir/journals") ?? [] { if grove.core.is_page_file(e.name) { return false } }
+    let home = std.sys.Env.var_non_empty("HOME") ?? ""
+    let shown = if home.len() > 0 && dir.starts_with("$home/") { "~${dir[home.len()..]}" } else { dir.clone() }
+    let text: [u8] = GETTING_STARTED.replace("%s", shown)
+    grove.core.write_atomic("$dir/pages/$START_PAGE.md", text)?
+    true
+}
+
+/// The folder Grove opens with, whether its first page was just made, and what to say: the one
+/// chosen, else the usual one, else one of Grove's own when the system lets it make neither.
+fn launch_folder(saved: str) -> (str, bool, str) needs { World } fails { grove.core.Error } {
+    let dir = graph_dir(saved)
+    let usual = graph_dir("")
+    let notice = ""
+    if saved.len() > 0 && dir == saved && usual != dir {
+        let why = match try std.sys.Fs.stat(dir) {
+            .Err(e) => e.kind.message()
+            .Ok(st) => if st.kind != std.sys.FileKind.Dir { "not a folder" } else {
+                match try ensure_graph(dir) { .Ok(made) => return (dir, made, ""), .Err(e) => e.message.clone() }
+            }
+        }
+        notice = "Could not open the notes folder $dir ($why). Opened $usual instead; choose a folder in Settings."
+        dir = usual.clone()
+    }
+    match try ensure_graph(dir) {
+        .Ok(made) => (dir, made, notice)
+        .Err(e) => {
+            let set = settings_path()
+            if set.len() == 0 { fail e.clone() }
+            let own = "${grove.core.parent_dir(set)}/Notes"
+            let .Ok(made) = try ensure_graph(own) else { fail e.clone() }
+            (own.clone(), made, "Could not use the notes folder $dir (${e.message}). Your notes are in $own for now; choose a folder in Settings.")
+        }
+    }
+}
+
+/// Reads the settings and the notes they say, falling back on the usual folder, and says why,
+/// when the chosen one cannot be opened: a folder that is gone is never made anew.
+pub fn launch() -> App needs { World } fails { grove.core.Error } {
+    let set = load_settings(settings_path())
+    if std.sys.Env.var_non_empty("GROVE_GRAPH") is .Some(_) { set.shared = false }
+    if set.shared {
+        let shared = set.graph.clone()
+        // A folder that is only away must not be made anew, nor another one opened in its place.
+        return try { check_shared(shared)?; open_app(set.clone(), shared, false, "")? } catch { grove.core.Error { message, .. } => locked_app(set.clone(), message) }
+    }
+    let (dir, made, notice) = launch_folder(set.graph)?
+    open_app(move set, dir, made, notice)?
+}
+
+pub fn open_app(move set: Settings, dir: str, made: bool, notice: str) -> App needs { World } fails { grove.core.Error } {
+    let carried = grove.core.carry_logseq(dir)
+    let g = grove.core.load_graph(dir)?
+    let a = App.new(move g, move set, "")
+    a.seed = match try std.Uuid.v4() { .Ok(id) => "$id", .Err(_) => "${std.sys.Clock.wall().ns}" }
+    a.tick_clock()
+    let read = grove.core.read_config(dir)
+    a.favorites = read.config.favorites.clone()
+    a.kept_favorites = a.favorites.clone()
+    a.restyle()
+    a.load_recent()
+    a.show(Place { screen: .Journal })
+    if made { a.show(Place { screen: .Page, name: START_PAGE }) }
+    else if a.set.start == "last" { let last = if a.recent.len() > 0 { a.recent[0].clone() } else { "" }; if last.len() > 0 { if a.g.find(last) is .Some(_) { a.show(Place { screen: .Page, name: last }) } } }
+    a.home = std.sys.Env.var_non_empty("HOME") ?? ""
+    a.exe = own_program()
+    a.load_library()
+    a.clean_updates()
+    // Another server's releases, for tests: then the version is said as well.
+    if std.sys.Env.var_non_empty("GROVE_UPDATE_URL") is .Some(u) { a.updates.base = u.clone(); if std.sys.Env.var_non_empty("GROVE_VERSION") is .Some(v) { a.updates.version = v.clone() } }
+    a.stamp_files()
+    a.carry()
+    if notice.len() > 0 { a.say(notice) } else if carried.len() > 0 { a.say(carried) } else if read.problem.len() > 0 { a.say(read.problem) } else if a.g.warnings.len() > 0 { a.say(a.g.warnings[0].clone()) }
+    a
+}
+
+/// Where the pages shown last are kept, one name a line: beside the settings, by folder.
+fn App.recent_file(a: App) -> str {
+    if a.set.path.len() == 0 { return "" }
+    let key: [u8] = a.g.dir
+    let h = std.crypto.sha256(key)
+    let name = ""
+    for i in 0..8u64 { name.push(hex2(h[i])) }
+    "${grove.core.parent_dir(a.set.path)}/recent-$name.txt"
+}
+
+/// Reads the pages shown last, the newest first.
+fn App.load_recent(mut a: App) needs { World } {
+    let path = a.recent_file()
+    a.recent = []
+    if path.len() == 0 { return }
+    for l in std.text.split(grove.core.text_of(grove.core.read_file(path) ?? []), "\n") { let n = grove.core.trim(l).to_owned(); if n.len() > 0 && a.recent.len() < 20 { a.recent.push(n) } }
+    a.recent_kept = a.recent.len() > 0
+}
+
+/// Writes them, when another was shown since.
+fn App.keep_recent(mut a: App) needs { World } {
+    if a.recent_kept { return }
+    a.recent_kept = true
+    let path = a.recent_file()
+    if path.len() == 0 || a.recent.len() == 0 { return }
+    let text = "${std.text.join(a.recent, "\n")}\n"
+    let bytes: [u8] = text
+    let _ = try grove.core.make_dirs(grove.core.parent_dir(path))
+    let _ = try grove.core.write_atomic(path, bytes)
+}
+
+/// Reads the clock. A new day moves the journal on to it.
+pub fn App.tick_clock(mut a: App) needs { World } {
+    let wall = std.sys.Clock.wall()
+    a.now = wall.ns / 1_000_000
+    a.offset = std.sys.Clock.zone_offset(wall) ?? 0
+    let day = grove.core.iso_date(std.time.at_offset(wall, a.offset).date)
+    if a.fixed_day.len() > 0 { day = a.fixed_day.clone() }
+    if day != a.today {
+        let first = a.today.len() == 0
+        a.today = move day
+        if !first && a.edit is .None && a.screen == .Journal { a.show(Place { screen: .Journal }) }
+        if !first { a.turns += 1; a.carry() }
+        a.stale = true
+    }
+}
+
+/// What a file looked like when it was last read or written.
+fn stamp_of(path: str) -> str needs { std.sys.Fs } {
+    match try std.sys.Fs.stat(path) { .Ok(s) => "${s.modified.ns} ${s.len} ${s.inode}", .Err(_) => "" }
+}
+
+fn App.stamp_files(mut a: App) needs { World } {
+    for i in 0..a.files.len() { if a.g.pages[i].has_file() { a.files[i].stamp = stamp_of("${a.g.dir}/${a.g.pages[i].file}") } }
+    a.watch_at = a.now + WATCH_MS
+}
+
+// ---- saving
+
+/// Writes the pages whose moment has come, or every changed one. False when one could not be.
+pub fn App.save(mut a: App, all: bool) -> bool needs { World } {
+    if a.shared.locked { return true }
+    let ok = true
+    a.watch_hashtags(true)
+    for i in 0..a.files.len() {
+        let f = a.files[i]
+        if !f.dirty || !all && f.due > a.now { continue }
+        if !a.save_page(i) { ok = false }
+    }
+    ok
+}
+
+/// Writes one page over the bytes it was read from. When another program changed the file
+/// meanwhile, its version is kept in grove/bak and ours goes in its place.
+fn App.save_page(mut a: App, i: u64) -> bool needs { World } {
+    let data = a.g.pages[i].doc.to_bytes()
+    let rel = a.g.file_of(i.to_u32())
+    let had = a.files[i].had
+    if had && data.view_of() == a.files[i].base.view_of() { a.files[i].dirty = false; a.files[i].failed = ""; return true }
+    // A page opened and left empty has no file.
+    if !had && a.g.pages[i].doc.count() == 0 { a.files[i].dirty = false; return true }
+    let path = "${a.g.dir}/$rel"
+    let failed = ""
+    let tries: u64 = 0
+    loop {
+        tries += 1
+        let r = try {
+            grove.core.inside(a.g.dir, rel)?
+            if grove.core.cloud_placeholder(path) { fail grove.core.Error.new("download the note from iCloud Drive before saving") }
+            if !had { grove.core.make_dirs(grove.core.parent_dir(path))? }
+            let base = a.files[i].base.clone()
+            grove.core.replace_file(path, if a.files[i].had { .Some(base.view_of()) } else { .None }, data)?
+            ""
+        } catch { grove.core.Error { message, kind } => if kind == .Changed { "changed" } else { message.clone() } }
+        if r != "changed" { failed = r; break }
+        if tries > 3 { failed = "$rel keeps changing on the disk"; break }
+        match try grove.core.read_file(path) {
+            .Ok(theirs) => {
+                if (try grove.core.backup(a.g.dir, rel, theirs, grove.core.backup_stamp())) is .Err(e) { failed = e.message.clone(); break }
+                a.files[i].base = theirs.clone()
+                a.files[i].had = true
+                a.say("$rel was changed by another program; its version is kept in grove/bak.")
+            }
+            .Err(e) => {
+                if e.kind != .NotFound { failed = e.message.clone(); break }
+                a.files[i].had = false
+            }
+        }
+    }
+    a.files[i].failed = failed.clone()
+    if failed.len() > 0 {
+        a.files[i].due = a.now + 5000
+        a.say("Could not save ${a.g.pages[i].name}: $failed")
+        return false
+    }
+    if a.g.pages[i].file.len() == 0 { a.g.pages[i].file = move rel }
+    a.files[i].base = move data
+    a.files[i].had = true
+    a.files[i].dirty = false
+    a.files[i].stamp = stamp_of(path)
+    a.saved_page(i.to_u32())
+    true
+}
+
+// ---- other programs' changes
+
+/// Looks for files another program changed, added or removed, and takes them in. A page with
+/// edits not saved yet keeps them: its save sets the other version aside.
+pub fn App.watch(mut a: App) needs { World } {
+    if a.now < a.watch_at { return }
+    a.watch_at = a.now + WATCH_MS
+    if a.set.shared {
+        a.shared.issue = match try missing_in(a.g.dir) {
+            .Ok(l) => if l.len() > 0 { "Some files are offline. Download them in Files or Finder to refresh them." } else { "" }
+            .Err(e) => { a.shared.issue = "Shared folder unavailable. ${e.message}"; return }
+        }
+    }
+    let known = Map.new<str, u64>()
+    for i in 0..a.g.pages.len() { if a.g.pages[i].has_file() { known.insert(a.g.pages[i].file.clone(), i) } }
+    let seen = Map.new<str, bool>()
+    let changed = false
+    let again = false
+    for sub in ["journals", "pages"] {
+        let entries = match try std.sys.Fs.list("${a.g.dir}/$sub") { .Ok(l) => l.clone(), .Err(_) => { return } }
+        for e in entries {
+            if e.kind == std.sys.FileKind.Dir || !grove.core.is_page_file(e.name) { continue }
+            let rel = "$sub/${e.name}"
+            seen.insert(rel.clone(), true)
+            let path = "${a.g.dir}/$rel"
+            let .Some(i) = known.get_cloned(rel) else { again = true; continue }
+            let stamp = stamp_of(path)
+            if stamp == a.files[i].stamp || a.files[i].dirty { continue }
+            let .Ok(data) = try grove.core.read_file(path) else { continue }
+            a.files[i].stamp = move stamp
+            if data.view_of() == a.files[i].base.view_of() { continue }
+            a.take_page(i, data.clone())
+            changed = true
+        }
+    }
+    let gone: Vec<str> = []
+    known.for_each { rel, i => if !seen.contains(rel) && !a.files[i].dirty { gone.push(rel.clone()) } }
+    let removed: Vec<str> = [r.clone() for r in gone if !file_away("${a.g.dir}/$r")]
+    if removed.len() > 0 { again = true }
+    let shown = if a.page != NONE && a.screen == .Page && removed.contains(a.g.pages[a.page.to_u64()].file) { a.name(a.page) } else { "" }
+    // How days are named is not known while the folder's settings are away: pages keep theirs.
+    if again && grove.core.cloud_placeholder("${a.g.dir}/${grove.core.CONFIG_FILE}") { again = false; changed = true }
+    if again {
+        a.reload()
+        // What was known from a page goes with it.
+        let here = [p.file.clone() for p in a.g.pages]
+        for rel in removed { if !here.contains(rel) { a.move_known(rel, "") } }
+        if shown.len() > 0 { a.say("$shown was removed on disk.") }
+    } else if changed { a.defs = a.g.defs(); a.turns += 1; a.stale = true }
+}
+
+/// Puts a page read again in place of the one held. The block being written stays the one at
+/// its place when its text is the same.
+fn App.take_page(mut a: App, i: u64, move data: Vec<u8>) needs { World } {
+    let p = i.to_u32()
+    let place: Vec<u64> = []
+    let caret: u64 = 0
+    let was = ""
+    if a.edit is .Some(e) { if e.page == p { place = a.doc(p).path_of(e.block) ?? []; caret = e.input.caret; was = e.input.text.clone() } }
+    let zoom: Vec<u64> = if a.page == p && a.zoom != NONE { a.doc(p).path_of(a.zoom) ?? [] } else { [] }
+    a.g.pages[i].doc = grove.core.parse(data)
+    a.files[i].base = move data
+    a.files[i].had = true
+    a.files[i].failed = ""
+    a.undo = [s.clone() for s in a.undo if s.page != p]
+    a.redo = [s.clone() for s in a.redo if s.page != p]
+    if a.chosen is .Some(c) { if c.page == p { a.chosen = .None } }
+    a.forget_layout()
+    if a.page == p { a.zoom = if zoom.len() > 0 { match a.doc(p).locate(zoom) { .Some(x) => x.id, .None => NONE } } else { NONE } }
+    if place.len() > 0 {
+        a.edit = .None
+        a.menu = .None
+        if a.doc(p).locate(place) is .Some(x) { if a.text_of(p, x.id) == was { a.edit_at(p, x.id, caret); a.follow = false } }
+    }
+}
+
+fn renumbered(now: [u32], p: u32) -> u32 { if p == NONE { NONE } else { now[p.to_u64()] } }
+
+/// What is kept by a page's number takes its new one, found by the name it had.
+fn App.renumber(mut a: App, was: Vec<str>) {
+    let now: Vec<u32> = [a.g.find(n) ?? NONE for n in was]
+    a.chat.attached = renumbered(now, a.chat.attached)
+    a.organizer.page = renumbered(now, a.organizer.page)
+    let waiting: Vec<(u32, i64)> = []
+    for w in a.organizer.waiting { let (p, at) = w; let q = renumbered(now, p); if q != NONE { waiting.push((q, at)) } }
+    a.organizer.waiting = move waiting
+    // Blocks are other blocks after a read, as far as their times go.
+    a.stamps.clear()
+}
+
+/// Reads the whole folder again: pages came or went. Everything typed is saved first; when a
+/// page cannot be, nothing is read.
+pub fn App.reload(mut a: App) needs { World } {
+    if !a.save(true) { return }
+    let panes = a.pane_places()
+    let dir = a.g.dir.clone()
+    let here = a.here()
+    let place: Vec<u64> = []
+    let caret: u64 = 0
+    let on = ""
+    if a.edit is .Some(e) { place = a.doc(e.page).path_of(e.block) ?? []; caret = e.input.caret; on = a.name(e.page) }
+    let g = match try grove.core.load_graph(dir) { .Ok(g) => g.clone(), .Err(e) => { a.say(e.message.clone()); return } }
+    keep_away(mut g, a.g)
+    let was = [p.name.clone() for p in a.g.pages]
+    a.g = move g
+    a.renumber(was)
+    a.take_files()
+    a.stamp_files()
+    a.edit = .None
+    a.chosen = .None
+    a.menu = .None
+    a.kept = []
+    a.undo.clear()
+    a.redo.clear()
+    a.finds.clear()
+    a.turns += 1
+    a.put_panes(panes)
+    a.forget_layout()
+    let scroll = here.scroll
+    a.show(move here)
+    a.scroll = scroll
+    if on.len() > 0 { if a.g.find(on) is .Some(p) { if a.doc(p).locate(place) is .Some(x) { a.edit_at(p, x.id, caret); a.follow = false } } }
+}
+
+// ---- what was asked for
+
+/// Does the work waiting that is the disk's. The window's own (the clipboard, quitting) is
+/// given back.
+pub fn App.settle(mut a: App) -> Vec<Effect> needs { World } {
+    let rest: Vec<Effect> = []
+    a.watch_hashtags(false)
+    while a.todo.len() > 0 {
+        let list = move a.todo
+        a.todo = []
+        for e in list { a.perform(e, mut rest) }
+    }
+    rest
+}
+
+/// Saves everything before a change across files, and says when that failed.
+fn App.all_saved(mut a: App) -> bool needs { World } {
+    if a.save(true) { return true }
+    a.say("Nothing was changed: a page could not be saved first.")
+    false
+}
+
+fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
+    let dir = a.g.dir.clone()
+    match e {
+        .Copy { .. } | .Paste | .Quit | .Fonts | .Ask { .. } | .StopAsking { .. } | .Tool { .. } => rest.push(e.clone())
+        .OpenUrl { url } => {
+            let ok = url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:")
+            if !ok || !run_open([url.clone()]) { a.say("Could not open $url") }
+        }
+        .MakePage { name, tag, define } => a.make_page(name, tag, define)
+        .Reveal { path } => if !run_open(["-R", path.clone()]) { a.say("That file is not there yet.") }
+        .Save { all } => { let _ = a.save(all) }
+        .Rename { from, to } => {
+            if !a.all_saved() { return }
+            let was_file = if a.g.find(from) is .Some(p) { a.g.pages[p.to_u64()].file.clone() } else { "" }
+            match try a.g.rename(from, to, grove.core.backup_stamp()) {
+                .Ok(done) => {
+                    let next = a.page_named(to)
+                    a.move_known(was_file, a.g.file_of(next))
+                    let favorite = a.is_favorite(from)
+                    if favorite { a.favorites = [if grove.core.same_name(f, from) { to.clone() } else { f.clone() } for f in a.favorites]; a.keep_favorites() }
+                    for i in 0..a.back.len() { if grove.core.same_name(a.back[i].name, from) { a.back[i].name = to.clone() } }
+                    a.edit = .None
+                    a.renamed = [from.clone(), to.clone()]
+                    a.screen = .Journal
+                    a.reload()
+                    a.show(Place { screen: .Page, name: to.clone() })
+                    if done.warnings.len() > 0 { a.say(done.warnings[0].clone()) }
+                }
+                .Err(e) => { a.say("Not renamed: ${e.message}"); a.reload() }
+            }
+        }
+        .TrashPage { name } => {
+            if !a.all_saved() { return }
+            let file = if a.g.find(name) is .Some(p) { a.g.pages[p.to_u64()].file.clone() } else { "" }
+            match try a.g.trash(name) {
+                .Ok(_) => {
+                    a.move_known(file, "")
+                    if a.is_favorite(name) { a.favorites = [f.clone() for f in a.favorites if !grove.core.same_name(f, name)]; a.keep_favorites() }
+                    a.screen = .Journal
+                    a.reload()
+                    a.say("“$name” is in Trash.")
+                }
+                .Err(e) => a.say("Not moved to Trash: ${e.message}")
+            }
+        }
+        .TagDelete { tag, fields, sure } => a.delete_tag(tag, fields, sure)
+        .FieldRename { tag, from, to } => {
+            if !a.all_saved() { return }
+            let failed = try {
+                let plan = grove.core.plan_field_rename(dir, tag, from, to)?
+                let res = grove.core.apply_field_rename(plan, grove.core.backup_stamp())?
+                res.failure.clone()
+            } catch { e => e.message.clone() }
+            a.reload()
+            a.say(if failed.len() > 0 { failed } else { "$from is now $to in every note." })
+        }
+        .LoadTrash => { match try grove.core.list_recycled(dir) { .Ok(l) => a.trash = l.clone(), .Err(e) => a.say(e.message.clone()) }; a.stale = true }
+        .Restore { file, name } => {
+            if !a.all_saved() { return }
+            for t in a.trash {
+                if t.file != file { continue }
+                match try grove.core.restore_entry(dir, t, name) {
+                    .Ok(rel) => { a.reload(); a.todo.push(.LoadTrash); a.say("Restored as $rel.") }
+                    .Err(e) => a.say(e.message.clone())
+                }
+                return
+            }
+        }
+        .Purge { file } => a.purge([t.clone() for t in a.trash if t.file == file])
+        .EmptyTrash => a.purge(a.trash.clone())
+        .Favorites => a.keep_favorites()
+        .Keep { key, value } => a.set.put_text(key, value)
+        .KeepFlag { key, on } => a.set.put_flag(key, on)
+        .KeepNumber { key, n } => a.set.put_number(key, n)
+        .KeepKey { id, key } => a.set.put("keys", id, std.json.encode(key))
+        .DropKey { id } => a.set.put("keys", id, "")
+        .KeepView { tag, view } => a.set.set_view(tag, view)
+        .PlanTags => { let _ = a.save(true); a.plan = match try grove.core.plan_page_tags(dir) { .Ok(p) => .Some(p.clone()), .Err(e) => { a.say(e.message.clone()); .None } }; a.stale = true }
+        .ApplyTags => {
+            if !a.all_saved() { return }
+            let .Some(plan) = a.plan.clone() else { return }
+            match try grove.core.apply_page_tags(dir, plan, grove.core.backup_stamp()) {
+                .Ok(r) => { let why = r.failure(); a.say(if why.len() > 0 { why } else { "Converted ${plural(r.converted.len(), "page")}. The files as they were are in grove/bak." }) }
+                .Err(e) => a.say(e.message.clone())
+            }
+            a.reload()
+            a.todo.push(.PlanTags)
+        }
+        .OpenGraph { dir: typed } => a.open_folder(typed, false)
+        .InstallAgent { skill } => a.install_agent(skill)
+        .LookAtAgent => a.look_at_agent()
+        .ChooseFolder => { let to = choose_folder("Choose a folder of notes", ""); if to.len() > 0 { a.open_folder(to, false) } }
+        .Drive { what, dir: to } => a.drive(what, to)
+        .DateFormat { format } => a.set_format(format)
+        .KeepFeatures => a.set.put("", "features", if a.set.features.len() == 0 { "" } else { "[${std.text.join([std.json.encode(f) for f in a.set.features], ",")}]" })
+        .Organize { page } => { if a.save(true) { a.organize(page, true) } }
+        .Automatic { on } => a.set_automatic(on)
+        .UndoLibrary => a.undo_library()
+        .Answer { rel, i, name } => a.answer_review(rel, i, name)
+        .ForgetKeys => a.set.put("", "keys", "")
+        .CheckUpdate { asked } => a.check_update(asked)
+        .InstallUpdate => a.install_update()
+        .RestartUpdate => a.restart_update()
+        .Clear { dir } => clear_folder(dir)
+        .Site { what } => a.site_work(what)
+    }
+}
+
+fn App.purge(mut a: App, list: Vec<grove.core.Recycled>) needs { World } {
+    match try grove.core.purge_entries(a.g.dir, list, false) {
+        .Ok(p) => a.say(if p.failure.len() > 0 { p.failure.clone() } else if p.left.len() > 0 { "${plural(p.left.len(), "page")} changed since and stayed." } else { "Deleted ${plural(p.gone.len(), "page")} for good." })
+        .Err(e) => a.say(e.message.clone())
+    }
+    a.todo.push(.LoadTrash)
+}
+
+fn App.keep_favorites(mut a: App) needs { World } {
+    let list = a.favorites.clone()
+    if (try grove.core.update_config(a.g.dir, { mut c => c.favorites = list.clone() })) is .Err(e) { a.favorites = a.kept_favorites.clone(); a.say("Favorites were not changed: ${e.message}"); return }
+    a.kept_favorites = move list
+}
+
+/// Counts what deleting a tag would change and asks; once sure, does it.
+fn App.delete_tag(mut a: App, tag: str, fields: bool, sure: bool) needs { World } {
+    if !a.all_saved() { return }
+    let dir = a.g.dir.clone()
+    let plan = match try grove.core.plan_tag_deletion(dir, tag, fields) { .Ok(p) => p.clone(), .Err(e) => { a.say(e.message.clone()); return } }
+    if !sure {
+        a.ask("Delete the tag #$tag?", "It comes off ${plural(plan.pages, "page")} and ${plural(plan.blocks, "block")}, and its fields are no longer defined. Their values stay as text. Every file is kept in grove/bak first.", "Delete tag", Act.Do { effect: Effect.TagDelete { tag: tag.clone(), fields, sure: true } })
+        return
+    }
+    match try grove.core.apply_tag_deletion(dir, plan, grove.core.backup_stamp()) {
+        .Ok(r) => { a.screen = .Journal; a.reload(); a.go(.Tags); a.say(if r.failure.len() > 0 { r.failure.clone() } else { "Deleted #$tag." }) }
+        .Err(e) => { a.reload(); a.say(e.message.clone()) }
+    }
+}
+
+fn App.open_folder(mut a: App, typed: str, shared: bool) needs { World } {
+    let home = std.sys.Env.var_non_empty("HOME") ?? ""
+    let dir = if typed.starts_with("~/") { "$home${typed[1..]}" } else { typed.clone() }
+    if !dir.starts_with("/") { a.say("Write the folder’s whole path, from /."); return }
+    if (try std.sys.Fs.stat(dir)) is .Err(_) { a.say("There is no folder $dir."); return }
+    if !a.all_saved() { return }
+    let next = match try { let made = if shared { check_shared(dir)?; false } else { ensure_graph(dir)? }; open_app(a.set.clone(), dir, made, "")? } { .Ok(x) => x.clone(), .Err(e) => { a.say("Could not open $dir: ${e.message}"); return } }
+    next.w = a.w
+    next.h = a.h
+    next.system_dark = a.system_dark
+    next.force_theme = a.force_theme.clone()
+    next.m = a.m.clone()
+    a = move next
+    a.restyle()
+    a.set.graph = dir.clone()
+    a.set.put_text("graph", dir)
+    a.set.shared = shared
+    a.set.put_flag("sharedFolder", shared)
+}
+
+/// The system's `open`, given its arguments one by one: never a shell's line.
+fn run_open(args: [str]) -> bool needs { World } {
+    // Checks set this: nothing of theirs may open on the person's screen.
+    if std.sys.Env.var_non_empty("GROVE_NO_OPEN") is .Some(_) { return true }
+    let c = std.sys.command("/usr/bin/open")
+    for x in args { std.sys.arg(mut c, x) }
+    let done: Option<std.sys.Output> = try std.sys.Process.run(c)
+    done is .Some(_)
+}
+
+/// Everything that is due by the clock: saving, other programs' changes, a notice's end.
+pub fn App.tick(mut a: App) needs { World } {
+    a.tick_clock()
+    if a.shared.locked { return }
+    let _ = a.save(false)
+    a.watch()
+    let typing = if a.edit is .Some(e) { e.typing } else { false }
+    if !typing { a.carry() }
+    a.keep_recent()
+    a.update_tick()
+    a.publish_tick()
+}
+
+/// Names the days another way from now on: the setting is the folder's own.
+fn App.set_format(mut a: App, format: str) needs { World } {
+    if !a.all_saved() { return }
+    if (try grove.core.update_config(a.g.dir, { mut c => c.title_format = format.clone() })) is .Err(e) { a.say("Not changed: ${e.message}"); return }
+    a.reload()
+}
+
+/// This program's own file, by its whole path.
+fn own_program() -> str needs { World } {
+    let .Some(raw) = std.os.argv0_bytes() else { return "" }
+    let said = grove.core.text_of(raw.view_of())
+    if !said.contains("/") { return "" }
+    std.sys.Fs.resolve(said) ?? said
+}

@@ -1,0 +1,377 @@
+/// The supertag commands: listing tags and what has them, tagging pages, setting fields, and
+/// moving tags from first blocks to their pages.
+namespace grove.cli
+
+/// Reads a tag as typed: `Blog Post`, `#idea` or `#[[Blog Post]]`.
+priv fn tag_arg(typed: str) -> str fails { grove.core.Error } {
+    let s = grove.core.trim(typed).to_owned()
+    if s.starts_with("#") { s = grove.core.trim(s[1..]).to_owned() }
+    if s.len() >= 4 && s.starts_with("[[") && s.ends_with("]]") { s = grove.core.trim(s[2..s.len() - 2]).to_owned() }
+    if s.len() == 0 || grove.core.has_any(s, b"[]#\r\n") { fail bad("not a tag name: \"$s\"") }
+    s
+}
+
+priv fn put_fields(mut w: std.json.Writer, fields: [grove.core.Field]) {
+    w.key("fields")
+    w.begin_array()
+    for f in fields {
+        w.begin_object()
+        text_if(mut w, "target", f.target)
+        flag_if(mut w, "single", f.single)
+        text_if(mut w, "reverse", f.reverse)
+        text_if(mut w, "via", f.via)
+        text_if(mut w, "property", f.property)
+        text_if(mut w, "calculation", f.calculation)
+        w.field_str("name", f.name)
+        w.field_str("value", f.value)
+        if f.kind is .Some(kind) { w.field_str("type", kind.word()) }
+        if f.options.len() > 0 { put_strings(mut w, "options", f.options) }
+        if f.colors.len() > 0 {
+            w.key("optionColors")
+            w.begin_object()
+            for c in f.colors { w.field_str(c.option, c.color) }
+            w.end_object()
+        }
+        w.end_object()
+    }
+    w.end_array()
+}
+
+priv fn cmd_tags(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 1, "tags <graph>")?
+    let tags = open_graph(args[0])?.tags()
+    print_json { mut w =>
+        w.begin_array()
+        for t in tags {
+            w.begin_object()
+            w.field_str("name", t.name)
+            put_fields(mut w, t.fields)
+            w.field_u64("pages", t.pages)
+            w.field_u64("blocks", t.blocks)
+            text_if(mut w, "icon", t.icon)
+            w.field_str("color", t.color)
+            if t.clash.len() > 0 { put_strings(mut w, "clash", t.clash) }
+            w.end_object()
+        }
+        w.end_array()
+    }?
+}
+
+/// Lists what has a tag, with its fields; `Field=value` arguments keep only what matches them
+/// all, as a live query does.
+priv fn cmd_tagged(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 2, "tagged <graph> <tag> [Field=value...]")?
+    let tag = tag_arg(args[1])?
+    let g = open_graph(args[0])?
+    let filters: Vec<(str, str)> = []
+    for a in args[2..] {
+        let k = std.text.find_byte_in(a, 0, a.len(), '=')
+        if k == a.len() || grove.core.trim(a[..k]).len() == 0 { fail bad("filter \"$a\": use Field=value") }
+        filters.push((grove.core.trim(a[..k]).to_owned(), grove.core.trim(a[k + 1..]).to_owned()))
+    }
+    let format = grove.core.read_config(args[0]).config.format()
+    let defs = g.defs()
+    let fields = defs.of(tag)
+    let out: Vec<grove.core.Tagged> = []
+    for t in g.tagged(tag) {
+        let keep = true
+        for (name, want) in filters.view_of() {
+            let value = ""
+            for f in t.fields { if grove.core.same_name(f.name, name) { value = f.value.clone() } }
+            let def = match grove.core.find_field(fields, name) {
+                .Some(i) => fields[i].clone(),
+                .None => grove.core.Field.written(name, ""),
+            }
+            if !def.matches(value, want, format) { keep = false }
+        }
+        if keep { out.push(t.clone()) }
+    }
+    print_json { mut w =>
+        w.begin_array()
+        for t in out {
+            w.begin_object()
+            w.field_str("page", t.page)
+            w.field_str("file", t.file)
+            w.field_str("kind", if t.is_page { "page" } else { "block" })
+            text_if(mut w, "text", t.text)
+            if t.path.len() > 0 { put_path(mut w, t.path) }
+            w.key("fields")
+            w.begin_object()
+            for f in t.fields { w.field_str(f.name, f.value) }
+            w.end_object()
+            w.end_object()
+        }
+        w.end_array()
+    }?
+}
+
+/// The tag to put on a page, as its own page spells it.
+priv fn spelled_tag(g: grove.core.Graph, tag: str) -> str fails { grove.core.Error } {
+    // Its fields would be one file's of two.
+    g.unambiguous(tag)?
+    match g.find(tag) { .Some(i) => g.pages[i.to_u64()].name.clone(), .None => tag.clone() }
+}
+
+priv fn cmd_tag(args: [str])
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 3, "tag <graph> <page> <tag>")?
+    if args.len() > 3 { fail usage("tag <graph> <page> <tag> (quote a tag or page with spaces)") }
+    let typed = tag_arg(args[2])?
+    let g = open_graph(args[0])?
+    let t = page_target(g, args[1])?
+    let adopted: Vec<str> = []
+    let done = change_page(args[0], t) { old =>
+        let d = grove.core.parse(old)
+        let tag = spelled_tag(g, typed)?
+        let defs = g.defs()
+        let added = try d.add_page_tag(tag, mut defs)
+        // A definition read from one file of two says so first.
+        defs.settled()?
+        match added {
+            .Ok(a) => adopted = a.adopted.clone(),
+            .Err(e) => fail e.clone(),
+        }
+        Option<Vec<u8>>.Some(d.to_bytes())
+    }?
+    print_json { mut w =>
+        w.begin_object()
+        put_changed(mut w, done)
+        // Header lines that were text and are fields of the new tag now: the person should know.
+        if adopted.len() > 0 { put_strings(mut w, "became_fields", adopted) }
+        w.end_object()
+    }?
+}
+
+priv fn cmd_untag(args: [str])
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 3, "untag <graph> <page> <tag>")?
+    if args.len() > 3 { fail usage("untag <graph> <page> <tag> (quote a tag or page with spaces)") }
+    let typed = tag_arg(args[2])?
+    let g = open_graph(args[0])?
+    let t = page_target(g, args[1])?
+    let done = change_page(args[0], t) { old =>
+        let d = grove.core.parse(old)
+        let tag = spelled_tag(g, typed)?
+        let defs = g.defs()
+        let had = try d.remove_page_tag(tag, mut defs)
+        defs.settled()?
+        match had {
+            .Ok(yes) => { if !yes { fail bad("the page does not have the tag \"$tag\"") } }
+            .Err(e) => fail e.clone(),
+        }
+        Option<Vec<u8>>.Some(d.to_bytes())
+    }?
+    print_changed(done)?
+}
+
+/// A tag's own page: the page of that name, never a journal for `today` or a date, and never
+/// another page whose file name the tag's would be.
+priv fn tag_target(g: grove.core.Graph, tag: str) -> Target needs { std.sys.Fs } fails { grove.core.Error } {
+    g.unambiguous(tag)?
+    if g.find(tag) is .Some(i) { if g.pages[i.to_u64()].has_file() { return target_of(g.pages[i.to_u64()]) } }
+    let file = grove.core.file_for(tag, grove.core.read_config(g.dir).config.format())
+    for p in g.pages {
+        if p.has_file() && grove.core.same_name(p.file, file) {
+            fail bad("${p.file} is the page \"${p.name}\", not the tag's page \"$tag\"; nothing changed")
+        }
+    }
+    if is_there(g.dir, file) { fail bad("$file is there but is not a page Grove reads; nothing changed") }
+    Target { name: tag.clone(), file, exists: false }
+}
+
+priv fn print_look(done: Changed, key: str, value: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    print_json { mut w =>
+        w.begin_object()
+        put_changed(mut w, done)
+        w.field_str(key, value)
+        w.end_object()
+    }?
+}
+
+/// Sets the icon a tag's page names (`none` takes it off), making the tag's page when there is
+/// none. Only the icon's line changes.
+priv fn cmd_tag_icon(args: [str])
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 3, "tag-icon <graph> <tag> <icon|none>")?
+    if args.len() > 3 { fail usage("tag-icon <graph> <tag> <icon|none> (quote a tag with spaces)") }
+    let tag = tag_arg(args[1])?
+    let name = grove.core.lower(grove.core.trim(args[2]))
+    if name.len() == 0 { fail bad("no icon given: name one of Grove's icons, or none") }
+    if name == "none" { name = "" }
+    if name.len() > 0 && !grove.core.has_icon(name) {
+        let like: Vec<str> = []
+        for i in grove.core.search_icons(name) { if like.len() < 8 { like.push(i.name.clone()) } }
+        if like.len() == 0 { fail bad("no icon \"${args[2]}\" in Grove's set; choose one in the app's icon picker") }
+        fail bad("no icon \"${args[2]}\"; did you mean ${std.text.join(like, ", ")}")
+    }
+    let t = tag_target(open_graph(args[0])?, tag)?
+    // The edit is made from, and checked against, one read of the file.
+    let done = change_page(args[0], t) { old =>
+        let d = grove.core.parse(old)
+        if d.set_tag_icon(name)? { Option<Vec<u8>>.Some(d.to_bytes()) } else { .None }
+    }?
+    print_look(done, "icon", name)?
+}
+
+/// Sets the colour a tag's page names: one of Grove's, `none` (drawn in the text colour), or
+/// `default` (the line taken off: the tag's own colour again).
+priv fn cmd_tag_color(args: [str])
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 3, "tag-color <graph> <tag> <color|none|default>")?
+    if args.len() > 3 { fail usage("tag-color <graph> <tag> <color|none|default> (quote a tag with spaces)") }
+    let tag = tag_arg(args[1])?
+    let name = grove.core.lower(grove.core.trim(args[2]))
+    let known = std.text.join(grove.core.TAG_COLORS.to_vec(), ", ")
+    if name.len() == 0 { fail bad("no colour given: one of $known, none or default") }
+    if name == "default" { name = "" }
+    if name.len() > 0 && !grove.core.is_tag_color(name) { fail bad("no colour \"${args[2]}\"; one of $known, none or default") }
+    let t = tag_target(open_graph(args[0])?, tag)?
+    let shown = if name.len() > 0 { name.clone() } else { grove.core.default_tag_color(t.name) }
+    let done = change_page(args[0], t) { old =>
+        let d = grove.core.parse(old)
+        if d.set_tag_color(name)? { Option<Vec<u8>>.Some(d.to_bytes()) } else { .None }
+    }?
+    print_look(done, "color", shown)?
+}
+
+/// Sets one of a page's fields: one a tag of the page defines, or an older property the page has.
+/// A value that does not fit the field's type is refused, saying what it takes.
+priv fn cmd_set(args: [str])
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 4, "set <graph> <page> <field> <value>")?
+    let field = grove.core.trim(args[2]).to_owned()
+    let typed = std.text.join(args[3..].to_vec(), " ")
+    let format = grove.core.read_config(args[0]).config.format()
+    let g = open_graph(args[0])?
+    let t = page_target(g, args[1])?
+    let done = change_page(args[0], t) { old =>
+        let d = grove.core.parse(old)
+        let defs = g.defs()
+        let value = typed.clone()
+        for tag in d.header(mut defs).tags {
+            defs.ask(tag)
+            defs.settled()?
+            let fields = defs.of(tag)
+            let .Some(i) = grove.core.find_field(fields, field) else { continue }
+            let fit = fields[i].fit(value, format)
+            if !fit.ok { fail fields[i].refusal(value, format) }
+            value = fit.value.clone()
+            break
+        }
+        defs.settled()?
+        let set = try d.set_page_field(field, value, mut defs)
+        defs.settled()?
+        if set is .Err(e) {
+            if e.message.contains("defines") { fail bad("${e.message}; grove tags lists each tag's fields") }
+            fail e.clone()
+        }
+        Option<Vec<u8>>.Some(d.to_bytes())
+    }?
+    print_changed(done)?
+}
+
+priv fn put_moves(mut w: std.json.Writer, name: str, list: [grove.core.TagMove]) {
+    w.key(name)
+    w.begin_array()
+    for m in list {
+        w.begin_object()
+        w.field_str("page", m.page)
+        w.field_str("file", m.file)
+        w.field_str("sha256", m.sha256)
+        w.field_str("removed_block", m.removed)
+        put_strings(mut w, "tags", m.tags)
+        put_fields(mut w, m.fields)
+        text_if(mut w, "backup", m.backup)
+        w.end_object()
+    }
+    w.end_array()
+}
+
+priv fn put_skips(mut w: std.json.Writer, name: str, list: [grove.core.TagSkip]) {
+    w.key(name)
+    w.begin_array()
+    for s in list {
+        w.begin_object()
+        w.field_str("page", s.page)
+        w.field_str("file", s.file)
+        text_if(mut w, "block", s.block)
+        w.field_str("reason", s.reason)
+        w.end_object()
+    }
+    w.end_array()
+}
+
+/// Reads the plan `grove migrate-tags <graph>` printed.
+priv fn read_plan(raw: [u8]) -> grove.core.TagPlan fails { grove.core.Error } {
+    let v = try { std.json.Value.parse_bytes(raw)? } catch { e => fail bad("not a plan grove migrate-tags printed: $e") }
+    let plan = grove.core.TagPlan {}
+    let listed = false
+    if v.get_view("convert") is .Some(list) {
+        listed = list.is_array()
+        for i in 0..list.len() {
+            let .Some(o) = list.at_view(i) else { continue }
+            let m = grove.core.TagMove {
+                page: text_field(o, "page"),
+                file: text_field(o, "file"),
+                sha256: text_field(o, "sha256"),
+                removed: text_field(o, "removed_block"),
+            }
+            if m.file.len() == 0 || m.sha256.len() != 64 { fail bad("not a plan grove migrate-tags printed: a page has no file or sha256") }
+            if o.get_view("tags") is .Some(tags) {
+                for k in 0..tags.len() { if tags.at_view(k) is .Some(x) { m.tags.push(x.as_str() ?? "") } }
+            }
+            if o.get_view("fields") is .Some(fields) {
+                for k in 0..fields.len() {
+                    if fields.at_view(k) is .Some(x) { m.fields.push(grove.core.Field.written(text_field(x, "name"), text_field(x, "value"))) }
+                }
+            }
+            plan.convert.push(move m)
+        }
+    }
+    if !listed { fail bad("not a plan grove migrate-tags printed: it lists nothing to convert") }
+    plan
+}
+
+/// Previews moving tags from first blocks that repeat the page's title onto their pages, or with
+/// `--apply` converts exactly the pages a saved preview lists.
+priv fn cmd_migrate_tags(args: [str])
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    if args.len() == 1 {
+        let plan = grove.core.plan_page_tags(args[0])?
+        print_json { mut w =>
+            w.begin_object()
+            put_moves(mut w, "convert", plan.convert)
+            put_skips(mut w, "leave_alone", plan.skip)
+            w.end_object()
+        }?
+        return
+    }
+    if args.len() != 3 || args[1] != "--apply" {
+        fail usage("migrate-tags <graph> [--apply <plan.json>|-]; the plan is what grove migrate-tags <graph> printed")
+    }
+    let plan = read_plan(read_input(args[2])?)?
+    let res = grove.core.apply_page_tags(args[0], plan, grove.core.backup_stamp())?
+    print_json { mut w =>
+        w.begin_object()
+        w.field_bool("applied", true)
+        put_moves(mut w, "converted", res.converted)
+        put_skips(mut w, "skipped", res.skipped)
+        w.key("failed")
+        w.begin_array()
+        for f in res.failed {
+            w.begin_object()
+            w.field_str("page", f.page)
+            w.field_str("file", f.file)
+            w.field_str("error", f.error)
+            text_if(mut w, "backup", f.backup)
+            w.end_object()
+        }
+        w.end_array()
+        put_moves(mut w, "untouched", res.untouched)
+        w.end_object()
+    }?
+    fail_if(res.failure())?
+}
+
+/// A command that stopped partway prints what it did, then fails with why.
+priv fn fail_if(why: str) fails { grove.core.Error } { if why.len() > 0 { fail bad(why) } }

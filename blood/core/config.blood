@@ -1,0 +1,372 @@
+/// The graph's own settings in `grove/config.json`, what an older graph kept in
+/// `logseq/config.edn`, and moving that one's housekeeping across once.
+namespace grove.core
+
+pub struct Config {
+    pub title_format: str = ""
+    pub favorites: Vec<str> = []
+    /// Set once `logseq/config.edn` was copied, so a favorite removed later stays removed.
+    pub carried: bool = false
+}
+
+pub fn Config.format(c: Config) -> str {
+    if c.title_format.len() == 0 { DEFAULT_TITLE_FORMAT.clone() } else { c.title_format.clone() }
+}
+
+/// The settings, and what was wrong with the file when it could not be read.
+pub struct ConfigRead {
+    pub config: Config
+    pub problem: str = ""
+}
+
+/// Reads the graph's settings. Missing, they are what an older graph's `config.edn` says. A file
+/// Grove can't read (it may be the person's own) gives that too, with the problem.
+pub fn read_config(dir: str) -> ConfigRead needs { std.sys.Fs } {
+    let data = match try read_file(std.path.join(dir, CONFIG_FILE)) {
+        .Ok(d) => d.clone(),
+        .Err(e) => {
+            let problem = if e.kind == .NotFound { "" } else { unreadable(e.message) }
+            return ConfigRead { config: read_edn(dir), problem }
+        }
+    }
+    let c = try { decode_config(data)? } catch {
+        Error { message, .. } => return ConfigRead { config: read_edn(dir), problem: unreadable(message) }
+    }
+    if !c.carried {
+        let old = read_edn(dir)
+        if c.title_format.len() == 0 { c.title_format = old.title_format.clone() }
+        if c.favorites.len() == 0 { c.favorites = old.favorites.clone() }
+    }
+    ConfigRead { config: move c }
+}
+
+priv fn unreadable(why: str) -> str { "$CONFIG_FILE is not a config Grove can read: $why" }
+
+priv fn decode_config(data: [u8]) -> Config fails { Error } {
+    let v = try { std.json.Value.parse_bytes(data)? } catch { e => fail Error.new("$e") }
+    if v.is_null() { fail Error.new("it is null") }
+    if !v.is_object() { fail Error.new("it is not an object") }
+    let c = Config {}
+    if v.get_view("journalTitleFormat") is .Some(x) { if !x.is_null() {
+        let .Some(s) = x.as_str() else { fail Error.new("journalTitleFormat is not text") }
+        c.title_format = s
+    } }
+    if v.get_view("favorites") is .Some(x) { if !x.is_null() {
+        if !x.is_array() { fail Error.new("favorites is not a list") }
+        for i in 0..x.len() {
+            let .Some(item) = x.at_view(i) else { continue }
+            let .Some(s) = item.as_str() else { fail Error.new("favorites holds something that is not text") }
+            c.favorites.push(move s)
+        }
+    } }
+    if v.get_view("carriedFromLogseq") is .Some(x) { if !x.is_null() {
+        let .Some(b) = x.as_bool() else { fail Error.new("carriedFromLogseq is not true or false") }
+        c.carried = b
+    } }
+    c
+}
+
+priv fn read_edn(dir: str) -> Config needs { std.sys.Fs } {
+    let c = Config {}
+    let .Ok(raw) = try read_file(std.path.join(dir, "logseq/config.edn")) else { return c }
+    let edn = text_of(raw)
+    c.favorites = edn_favorites(edn)
+    c.title_format = edn_title_format(edn)
+    c
+}
+
+/// Changes the settings, keeping every key Grove does not know, and writes them safely. A file
+/// that is not a JSON object is left as it is, with the error.
+pub fn update_config(dir: str, edit: |mut Config| -> ()) needs { std.sys.Fs, Moves } fails { Error } {
+    within(dir, HOME_DIR)?
+    let path = std.path.join(dir, CONFIG_FILE)
+    if cloud_placeholder(path) { fail Error.new("download the graph settings in Files or Finder before changing them") }
+    let old: Option<Vec<u8>> = match try read_file(path) {
+        .Ok(d) => .Some(d.clone()),
+        .Err(e) => {
+            if e.kind != .NotFound { fail e.clone() }
+            .None
+        }
+    }
+    let c = Config {}
+    let keys: Vec<str> = []
+    let texts: Vec<str> = []
+    if old is .Some(data) {
+        c = try { decode_config(data)? } catch {
+            Error { message, .. } => fail Error.new("$CONFIG_FILE is not a config Grove can read ($message); nothing changed")
+        }
+        let v = try { std.json.Value.parse_bytes(data)? } catch { e => fail Error.new("$e") }
+        if v is .Object { keys: names, values } {
+            for i in 0..names.len() {
+                if names[i] == "journalTitleFormat" || names[i] == "favorites" || names[i] == "carriedFromLogseq" { continue }
+                keys.push(names[i].clone())
+                texts.push(values[i].encode())
+            }
+        }
+    }
+    edit(mut c)
+    if c.title_format.len() > 0 {
+        keys.push("journalTitleFormat")
+        texts.push(std.json.encode(c.title_format))
+    }
+    if c.favorites.len() > 0 {
+        keys.push("favorites")
+        texts.push(std.json.encode(c.favorites))
+    }
+    if c.carried {
+        keys.push("carriedFromLogseq")
+        texts.push("true")
+    }
+    let order: Vec<u64> = Vec.from_fn(keys.len()) { i => i }
+    order.sort_by { a, b => std.text.cmp(keys[a], keys[b]) }
+    let flat = "{"
+    for i in order {
+        if flat.len() > 1 { flat.push(",") }
+        flat.push(std.json.encode(keys[i]))
+        flat.push(":")
+        flat.push(texts[i])
+    }
+    flat.push("}")
+    let out = std.json.format_pretty(flat) ?? flat.clone()
+    out.push("\n")
+    let bytes: [u8] = out
+    if old is .Some(data) {
+        if std.bytes.eq(data, bytes) { return }
+        replace_file(path, .Some(data.view_of()), bytes)?
+    } else {
+        make_dirs(parent_dir(path))?
+        replace_file(path, .None, bytes)?
+    }
+}
+
+// ---- config.edn, read well enough for its two settings that Grove uses
+
+/// Skips a comment, a string or one byte at `i`; answers the next place to look.
+priv fn edn_next(s: [u8], i: u64) -> u64 {
+    if s[i] == ';' { return std.bytes.find_byte(s, i, s.len(), '\n') }
+    if s[i] == '"' { return std.num.min(edn_string_end(s, i) + 1, s.len()) }
+    i + 1
+}
+
+/// Where the `"` closing the string opened at `i` is; the text's end when it is never closed.
+priv fn edn_string_end(s: [u8], i: u64) -> u64 {
+    let k = i + 1
+    while k < s.len() {
+        if s[k] == '\\' { k += 2; continue }
+        if s[k] == '"' { return k }
+        k += 1
+    }
+    s.len()
+}
+
+priv fn edn_space(c: u8) -> bool { c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == ',' }
+
+priv fn edn_key_end(s: [u8], i: u64) -> u64 {
+    let j = i + 1
+    while j < s.len() && !edn_space(s[j]) && !has_any(s[j..j + 1], b"{}[]()\";") { j += 1 }
+    j
+}
+
+/// Where the value of `key` in the top map starts.
+priv fn edn_value(s: [u8], key: str) -> Option<u64> {
+    let depth: i64 = 0
+    let after = false
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s[i]
+        if edn_space(c) || c == ';' {
+            i = edn_next(s, i)
+            continue
+        }
+        if after && depth == 1 { return .Some(i) }
+        after = false
+        if c == '{' || c == '[' || c == '(' { depth += 1 }
+        if c == '}' || c == ']' || c == ')' { depth -= 1 }
+        if c == ':' && depth == 1 {
+            let end = edn_key_end(s, i)
+            after = std.bytes.eq(s[i..end], key)
+            i = end
+            continue
+        }
+        i = edn_next(s, i)
+    }
+    .None
+}
+
+/// A string literal's text, from its opening quote.
+priv fn edn_text(s: [u8], at: u64) -> str {
+    let end = edn_string_end(s, at)
+    let out: Vec<u8> = []
+    let i = at + 1
+    while i < end {
+        if s[i] == '\\' && i + 1 < end {
+            i += 1
+            out.push(match s[i] { 'n' => '\n', 't' => '\t', c => c })
+        } else {
+            out.push(s[i])
+        }
+        i += 1
+    }
+    text_of(out)
+}
+
+/// The `:favorites` of a `config.edn`: page names, in order.
+pub fn edn_favorites(edn: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let s: [u8] = edn
+    let .Some(at) = edn_value(s, ":favorites") else { return out }
+    if s[at] != '[' { return out }
+    let i = at + 1
+    let depth: u64 = 1
+    let names: Vec<str> = []
+    while i < s.len() {
+        match s[i] {
+            '"' => names.push(edn_text(s, i))
+            '[' | '{' | '(' => depth += 1
+            ']' | '}' | ')' => {
+                depth -= 1
+                if depth == 0 { return names }
+            }
+            _ => {}
+        }
+        i = edn_next(s, i)
+    }
+    out
+}
+
+/// The `:journal/page-title-format` of a `config.edn`, or nothing.
+pub fn edn_title_format(edn: str) -> str {
+    let s: [u8] = edn
+    let .Some(at) = edn_value(s, ":journal/page-title-format") else { return "" }
+    if s[at] != '"' || edn_string_end(s, at) == s.len() { return "" }
+    let f = edn_text(s, at)
+    if f.len() == 0 { DEFAULT_TITLE_FORMAT.clone() } else { f }
+}
+
+// ---- moving logseq/ housekeeping to grove/
+
+/// Moves an older graph's `logseq/bak` and `logseq/.recycle` to `grove/`, and copies its title
+/// format and favorites once. Nothing is overwritten: a file already at its new place stays, and
+/// a different one goes beside it as `name.1.md`. Every other file in `logseq/` stays. Answers
+/// what could not be done, or nothing.
+pub fn carry_logseq(dir: str) -> str needs { std.sys.Fs, Moves } {
+    let old = std.path.join(dir, "logseq")
+    let .Ok(st) = try std.sys.Fs.lstat(old) else { return "" }
+    if st.kind != std.sys.FileKind.Dir && st.kind != std.sys.FileKind.Symlink { return "" }
+    if (try within(dir, "logseq")) is .Err(e) { return e.message.clone() }
+    if (try within(dir, HOME_DIR)) is .Err(e) { return e.message.clone() }
+    let c = Carry { dir: dir.clone(), problems: [] }
+    for sub in ["bak", ".recycle"] {
+        if (try within(dir, "$HOME_DIR/$sub")) is .Err(e) {
+            if !is_missing(std.path.join(old, sub)) { c.problems.push(e.message.clone()) }
+            continue
+        }
+        c.tree("logseq/$sub", "$HOME_DIR/$sub")
+    }
+    if !is_missing(std.path.join(old, "config.edn")) {
+        let was = read_edn(dir)
+        let done = try update_config(dir) { mut next =>
+            if !next.carried {
+                next.carried = true
+                if next.title_format.len() == 0 { next.title_format = was.title_format.clone() }
+                if next.favorites.len() == 0 { next.favorites = was.favorites.clone() }
+            }
+        }
+        if done is .Err(e) { if read_config(dir).problem.len() == 0 { c.problems.push(e.message.clone()) } }
+    }
+    // Only if it is left empty, and never a link.
+    if st.kind == std.sys.FileKind.Dir { remove_empty_dir(old) }
+    let say = ""
+    if c.problems.len() > 0 {
+        say.push("Some of logseq/ could not move to grove/ and stays where it was: ${std.text.join(c.problems, "; ")}.")
+    }
+    if c.left > 0 {
+        let files = if c.left == 1 { "1 file was" } else { "${c.left} files were" }
+        if say.len() > 0 { say.push(" ") }
+        say.push("logseq/ can't be changed, so $files linked into grove/ and also left behind in logseq/.")
+    }
+    say
+}
+
+pub fn remove_empty_dir(path: str) needs { std.sys.Fs } {
+    if (try std.sys.Fs.list(path)) is .Ok(entries) { if entries.len() == 0 { drop_file(path) } }
+}
+
+priv struct Carry {
+    dir: str
+    problems: Vec<str>
+    /// Files linked across that could not be taken from where they were.
+    left: u64 = 0
+}
+
+priv fn Carry.tree(mut c: Carry, from: str, to: str) needs { std.sys.Fs } {
+    let src = std.path.join(c.dir, from)
+    let dst = std.path.join(c.dir, to)
+    if is_missing(src) { return }
+    if is_missing(dst) {
+        if (try make_dirs(parent_dir(dst))) is .Err(e) {
+            c.problems.push(e.message.clone())
+            return
+        }
+        if (try std.sys.Fs.rename(src, dst)) is .Ok(_) { return }
+    }
+    c.folder(src, dst, from, to)
+}
+
+priv fn Carry.folder(mut c: Carry, src: str, dst: str, from: str, to: str) needs { std.sys.Fs } {
+    let entries = match try std.sys.Fs.list(src) {
+        .Ok(list) => list.clone(),
+        .Err(e) => {
+            // Gone from here and there now: another run carried it.
+            if !(is_missing(src) && !is_missing(dst)) { c.problems.push("$from: ${e.kind.message()}") }
+            return
+        }
+    }
+    for e in entries {
+        let s = std.path.join(src, e.name)
+        let d = std.path.join(dst, e.name)
+        if e.kind == std.sys.FileKind.Dir {
+            c.folder(s, d, "$from/${e.name}", "$to/${e.name}")
+            continue
+        }
+        // A link below grove/bak is not followed.
+        let ready = try { within(c.dir, to)?; make_dirs(dst)?; "" } catch { Error { message, .. } => message.clone() }
+        if ready.len() > 0 {
+            c.problems.push("$from/${e.name}: $ready")
+            continue
+        }
+        c.file(s, d, "$from/${e.name}")
+    }
+    remove_empty_dir(src)
+}
+
+priv fn Carry.file(mut c: Carry, src: str, dst: str, name: str) needs { std.sys.Fs } {
+    let stem = without_md(dst).to_owned()
+    let ext = if dst.ends_with(".md") { ".md" } else { "" }
+    let i: u64 = 0
+    loop {
+        let at = if i == 0 { dst.clone() } else { "$stem.$i$ext" }
+        i += 1
+        // A link fails if something is there: nothing is ever replaced.
+        let linked = try std.sys.Fs.link_os(std.path.OsPath.from_str(src), std.path.OsPath.from_str(at))
+        if linked is .Ok(_) {
+            drop_file(src)
+            if !is_missing(src) { c.left += 1 }
+            return
+        }
+        if linked is .Err(e) {
+            if e.kind != std.sys.IoKind.Exists {
+                if !(is_missing(src) && !is_missing(dst)) { c.problems.push("$name: ${e.kind.message()}") }
+                return
+            }
+        }
+        let .Ok(was) = try read_file(src) else {
+            if !is_missing(src) { c.problems.push("$name could not be read") }
+            return
+        }
+        if holds(at, was) {
+            drop_file(src)
+            return
+        }
+    }
+}

@@ -1,0 +1,155 @@
+/// The right sidebar: pages and blocks opened beside the note, the newest on top, each drawn and
+/// edited by the same code as the note. The app's `screen`, `page`, `zoom`, `rows` and `scroll`
+/// are those of the sheet it is `at`; the others wait in `sheets`, the note's at 0.
+namespace grove.app
+
+pub struct Sheet {
+    screen: Screen = Screen.Page
+    page: u32 = NONE
+    zoom: u32 = NONE
+    scroll: f32 = 0.0
+    rows: Vec<Row> = []
+    total: f32 = 0.0
+    linked_closed: bool = false
+    unlinked_open: bool = false
+}
+
+const PANE_LEAST: f32 = 420.0
+const PANE_GUT: f32 = 24.0
+
+fn App.pane_count(a: App) -> u64 { if a.sheets.len() > 1 { a.sheets.len() - 1 } else { 0 } }
+
+/// The sheet now shown is put by, and sheet `i` taken up.
+fn App.take_sheet(mut a: App, i: u64) {
+    if i == a.at || i >= a.sheets.len() { return }
+    let rows = std.mem.take(mut a.rows)
+    a.sheets[a.at] = Sheet { screen: a.screen, page: a.page, zoom: a.zoom, scroll: a.scroll, rows: move rows, total: a.total, linked_closed: a.linked_closed, unlinked_open: a.unlinked_open }
+    let s = a.sheets[i].clone()
+    a.screen = s.screen
+    a.page = s.page
+    a.zoom = s.zoom
+    a.scroll = s.scroll
+    a.total = s.total
+    a.linked_closed = s.linked_closed
+    a.unlinked_open = s.unlinked_open
+    a.rows = s.rows.clone()
+    a.at = i
+    a.stale = true
+}
+
+/// Makes sheet `i` the one keys and commands go to.
+fn App.activate(mut a: App, i: u64) {
+    if i == a.active || i >= a.sheets.len() { return }
+    a.end_typing(true)
+    if a.edit is .Some(_) { a.stop_editing() }
+    a.chosen = .None
+    a.take_sheet(i)
+    a.active = i
+}
+
+/// Puts a page, or a block of it, on top of the stack; one already there moves to the top.
+pub fn App.open_beside(mut a: App, p: u32, b: u32) {
+    a.activate(0)
+    a.end_typing(true)
+    a.menu = .None
+    if a.screen == .Settings { a.go_back() }
+    a.focus_mode = false
+    a.chat.open = false
+    if a.sheets.len() == 0 { a.sheets.push(Sheet {}) }
+    let s = Sheet { page: p, zoom: b }
+    for i in 1..a.sheets.len() { if a.sheets[i].page == p && a.sheets[i].zoom == b { let _ = a.sheets.try_remove(i); break } }
+    let _ = a.sheets.insert(1, move s) ?? ()
+    a.pane_scroll = 0.0
+    a.stale = true
+}
+
+/// Closes entry `i` of the stack, or with 0 all of them.
+pub fn App.close_beside(mut a: App, i: u64) {
+    a.activate(0)
+    if i == 0 || a.sheets.len() <= 2 { a.sheets.clear() } else if i < a.sheets.len() { let _ = a.sheets.try_remove(i) }
+    a.stale = true
+}
+
+/// The width of the sidebar, as wide as was chosen while the note keeps its room.
+fn App.fit_pane(mut a: App) {
+    a.pane_w = 0.0
+    if a.pane_count() == 0 || a.focus_mode || a.screen == .Settings { return }
+    let room = a.w - a.side_w()
+    a.pane_w = std.f32.min(std.f32.max(a.pane_want, PANE_LEAST), room - std.f32.min(360.0, room / 2.0))
+}
+
+/// Where the sheet now shown is: from which x, and how wide.
+fn App.sheet_area(a: App) -> (f32, f32) {
+    if a.at > 0 { return (a.w - a.pane_w, a.pane_w) }
+    let x = a.side_w()
+    (x, a.w - x - a.right_w())
+}
+
+/// Lays every sheet out and gives where each entry of the stack starts under the first.
+fn App.place_sheets(mut a: App) -> Vec<f32> {
+    let act = a.active
+    let from: Vec<f32> = [0.0]
+    let y: f32 = 0.0
+    for i in 1..a.sheets.len() {
+        a.take_sheet(i)
+        a.layout()
+        from.push(y)
+        y += a.total - STRIP - 96.0 + 24.0
+    }
+    a.take_sheet(act)
+    if act > 0 { a.pane_scroll = a.scroll + from[act] }
+    a.pane_scroll = std.f32.min(std.f32.max(a.pane_scroll, 0.0), std.f32.max(0.0, y + STRIP + 48.0 - a.h))
+    if act > 0 { a.scroll = a.pane_scroll - from[act] }
+    from
+}
+
+fn App.paint_panes(mut a: App, from: Vec<f32>) {
+    if a.pane_w <= 0.0 { return }
+    let p = a.look.pal
+    let act = a.active
+    let x = a.w - a.pane_w
+    a.frame.layer(Area { x, y: 0.0, w: a.pane_w, h: a.h })
+    a.frame.rect(x, 0.0, a.pane_w, a.h, p.surface)
+    a.frame.hit(x, 0.0, a.pane_w, a.h, Act.Nothing)
+    for i in 1..a.sheets.len() {
+        a.take_sheet(i)
+        a.layout()
+        a.scroll = a.pane_scroll - from[i]
+        a.frame.sheet = i
+        a.paint_note()
+        a.tool(a.w - PANE_GUT - 28.0, STRIP - a.scroll + 18.0, "x", Act.ShutBeside { i }, "Close ${a.name(a.page)}", true)
+    }
+    a.take_sheet(act)
+    a.frame.sheet = 0
+    a.frame.layer(Area { x, y: 0.0, w: a.pane_w, h: a.h })
+    a.frame.rect(x, 0.0, a.pane_w, STRIP, p.surface)
+    let st = a.look.ts.ui
+    let w = a.wide("Close sidebar", st) + 20.0
+    let _ = a.small_button(a.w - PANE_GUT - w, (STRIP - st.line - 8.0) / 2.0, Button { label: "Close sidebar", act: Act.ShutBeside { i: 0 } })
+    a.frame.rect(x, 0.0, 1.0, a.h, p.divider)
+    a.frame.hit(x - 3.0, 0.0, 6.0, a.h, Act.PaneGrip, "Resize sidebar")
+}
+
+/// What the stack holds by name, to find it again in notes read anew.
+fn App.pane_places(mut a: App) -> Vec<Place> {
+    a.activate(0)
+    let out: Vec<Place> = []
+    for i in 1..a.sheets.len() {
+        let s = a.sheets[i]
+        out.push(Place { screen: .Page, name: a.name(s.page), zoom: if s.zoom == NONE { [] } else { a.doc(s.page).path_of(s.zoom) ?? [] } })
+    }
+    out
+}
+
+fn App.put_panes(mut a: App, places: Vec<Place>) {
+    a.sheets.clear()
+    for t in places {
+        let name = t.name.clone()
+        if a.renamed.len() == 2 { if grove.core.same_name(a.renamed[0], name) { name = a.renamed[1].clone() } }
+        let .Some(p) = a.g.find(name) else { continue }
+        if a.sheets.len() == 0 { a.sheets.push(Sheet {}) }
+        let zoom = if t.zoom.len() == 0 { NONE } else if a.doc(p).locate(t.zoom) is .Some(x) { x.id } else { NONE }
+        a.sheets.push(Sheet { page: p, zoom })
+    }
+    a.renamed.clear()
+}

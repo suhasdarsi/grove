@@ -1,0 +1,628 @@
+/// The colours and type sizes of Grove's themes. DESIGN.md 0.13 sets Classic's; the others are
+/// the owner's.
+namespace grove.app
+
+/// A colour in sRGB bytes, as the design gives it. The mixing rules are Grove's, so a palette
+/// comes out the same whatever draws it.
+@derive(Copy, Eq, Show)
+pub struct Ink { r: u8 = 0u8, g: u8 = 0u8, b: u8 = 0u8, a: u8 = 0u8 }
+
+fn hex(rgb: u32, alpha: f32) -> Ink {
+    Ink { r: ((rgb >> 16) & 255).to_u8(), g: ((rgb >> 8) & 255).to_u8(), b: (rgb & 255).to_u8(), a: (alpha * 255.0 + 0.5).to_u8() }
+}
+
+fn solid(rgb: u32) -> Ink { hex(rgb, 1.0) }
+
+pub fn Ink.shown(c: Ink) -> bool { c.a > 0u8 }
+
+pub fn Ink.color(c: Ink) -> ui.Color { ui.Color.srgb(c.r, c.g, c.b, c.a.to_f32() / 255.0) }
+
+fn light_of(c: u8) -> f32 { std.f32.pow(c.to_f32() / 255.0, 2.2) }
+
+/// The colour as the window has to be given it: the window mixes what is see-through as light,
+/// which makes it fainter than the themes mean. `base` is what it is most likely drawn over.
+pub fn Ink.color_on(c: Ink, base: Ink) -> ui.Color {
+    if c.a == 0u8 || c.a == 255u8 { return c.color() }
+    let a = c.a.to_f32() / 255.0
+    let most: f32 = 0.0
+    let part = a
+    for pair in [(c.r, base.r), (c.g, base.g), (c.b, base.b)] {
+        let (own, under) = pair
+        let far = std.f32.abs(light_of(own) - light_of(under))
+        if far <= most || far < 0.01 { continue }
+        most = far
+        part = std.f32.abs(light_of(mixed(under, own, a)) - light_of(under)) / far
+    }
+    ui.Color.srgb(c.r, c.g, c.b, std.f32.min(std.f32.max(part, 0.0), 1.0))
+}
+
+pub fn Ink.with_alpha(c: Ink, a: f32) -> Ink { Ink { a: (c.a.to_f32() * a + 0.5).to_u8(), ..c } }
+
+priv fn mixed(a: u8, b: u8, t: f32) -> u8 { (a.to_f32() * (1.0 - t) + b.to_f32() * t + 0.5).to_u8() }
+
+/// The colour `t` of the way from `c` to `o`.
+pub fn Ink.mix(c: Ink, o: Ink, t: f32) -> Ink {
+    let k: f32 = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
+    Ink { r: mixed(c.r, o.r, k), g: mixed(c.g, o.g, k), b: mixed(c.b, o.b, k), a: mixed(c.a, o.a, k) }
+}
+
+pub fn Ink.over(c: Ink, base: Ink) -> Ink { Ink { a: base.a, ..c.mix(base, 1.0 - c.a.to_f32() / 255.0) } }
+
+/// Everything a theme colours. `text3` is for marks and disabled items, never for words to read.
+@derive(Copy)
+pub struct Palette {
+    dark: bool
+    /// The tag colours, in the core's order.
+    hues: [Ink; 8]
+    background: Ink
+    surface: Ink
+    raised: Ink
+    text: Ink
+    text2: Ink
+    text3: Ink
+    side_text: Ink
+    accent: Ink
+    accent_text: Ink
+    link: Ink
+    link_hover: Ink
+    tag: Ink
+    tag_bg: Ink
+    text_sel: Ink
+    selection: Ink
+    calendar_day: Ink
+    hover: Ink
+    side_chosen: Ink
+    divider: Ink
+    border: Ink
+    code_bg: Ink
+    code_rim: Ink
+    task_rim: Ink
+    doing: Ink
+    done: Ink
+    canceled: Ink
+    canceled_text: Ink
+    highlight: Ink
+    shadow: Ink
+    bullet: Ink
+    guide: Ink
+    check_ink: Ink
+    /// Set by the palettes that colour titles or destructive actions apart.
+    title_ink: Ink = Ink {}
+    danger_ink: Ink = Ink {}
+}
+
+pub fn Palette.heading(p: Palette) -> Ink { if p.title_ink.shown() { p.title_ink } else { p.text } }
+
+pub fn Palette.danger(p: Palette) -> Ink {
+    if p.danger_ink.shown() { p.danger_ink } else if p.dark { solid(0xEF818E) } else { solid(0xA3031D) }
+}
+
+/// A chip's fill in a tag's colour.
+pub fn Palette.tag_fill(p: Palette, hue: Ink) -> Ink { hue.with_alpha(if p.dark { 0.16 } else { 0.12 }) }
+
+priv fn light_theme() -> Palette {
+    Palette {
+        dark: false
+        hues: [solid(0x2669B7), solid(0x107878), solid(0x187D35), solid(0x846304), solid(0x9E5109), solid(0xAA413D), solid(0xA14074), solid(0x7652AC)]
+        background: solid(0xF1ECE2)
+        surface: solid(0xF9F6F0)
+        raised: solid(0xFFFDF8)
+        text: solid(0x27241D)
+        text2: solid(0x56524B)
+        text3: solid(0x6F6B63)
+        side_text: solid(0x27241D)
+        accent: solid(0x1D63C9)
+        accent_text: solid(0x1C60C2)
+        link: solid(0x105490)
+        link_hover: solid(0x144571)
+        tag: solid(0x005F3D)
+        tag_bg: solid(0xD9E5D9)
+        text_sel: hex(0x1D63C9, 0.24)
+        selection: hex(0x1D63C9, 0.13)
+        calendar_day: hex(0x1D63C9, 0.14)
+        hover: hex(0x27241D, 0.06)
+        side_chosen: hex(0x27241D, 0.08)
+        divider: solid(0xE2D8C7)
+        border: solid(0xE2D8C7)
+        code_bg: solid(0xEFE8DA)
+        code_rim: solid(0xE2D8C7)
+        task_rim: solid(0x6F6B63)
+        doing: solid(0x7C4500)
+        done: solid(0x1D63C9)
+        canceled: solid(0xA3031D)
+        canceled_text: solid(0xA3031D)
+        highlight: hex(0xFFF100, 0.35)
+        shadow: hex(0x000000, 0.10)
+        bullet: solid(0x6F6B63)
+        guide: hex(0xE2D8C7, 0.4)
+        check_ink: solid(0xFFFFFF)
+    }
+}
+
+/// Classic's light palette in a window wide enough for the knowledge rail: white notes beside a
+/// grey-green sidebar.
+pub fn workspace_light() -> Palette {
+    Palette {
+        background: solid(0xF3F4F1), surface: solid(0xFFFFFF), raised: solid(0xFFFFFF)
+        text: solid(0x242925), text2: solid(0x565F58), text3: solid(0x606D65), side_text: solid(0x242925)
+        accent: solid(0x28684F), accent_text: solid(0x28684F), link: solid(0x28684F), link_hover: solid(0x174432), tag: solid(0x28684F)
+        hover: hex(0x242925, 0.06), side_chosen: hex(0x242925, 0.08), divider: solid(0xDFE4DD), border: solid(0xDFE4DD), code_rim: solid(0xDFE4DD)
+        task_rim: solid(0x606D65), bullet: solid(0x606D65), guide: hex(0xDFE4DD, 0.4)
+        ..light_theme()
+    }
+}
+
+/// A gentle tint that groups content even where raised and surface are one colour.
+pub fn Palette.panel(p: Palette) -> Ink { p.surface.mix(p.text, if p.dark { 0.055 } else { 0.035 }) }
+
+priv fn dark_theme() -> Palette {
+    Palette {
+        dark: true
+        hues: [solid(0x6AA7F4), solid(0x16BBBC), solid(0x67BB75), solid(0xCA9D33), solid(0xE28D4F), solid(0xEB827B), solid(0xE181B0), solid(0xB191EA)]
+        background: solid(0x252422)
+        surface: solid(0x1F1E1C)
+        raised: solid(0x2D2C2A)
+        text: solid(0xECEBE8)
+        text2: solid(0xA3A19F)
+        text3: solid(0x878683)
+        side_text: solid(0xECEBE8)
+        accent: solid(0x3A85F7)
+        accent_text: solid(0x69A2F9)
+        link: solid(0x6EA6DD)
+        link_hover: solid(0x7FB3E8)
+        tag: solid(0x34C796)
+        tag_bg: solid(0x26392F)
+        text_sel: hex(0x3A85F7, 0.28)
+        selection: hex(0x3A85F7, 0.18)
+        calendar_day: hex(0x3A85F7, 0.18)
+        hover: hex(0xF8F7F4, 0.06)
+        side_chosen: hex(0xF8F7F4, 0.07)
+        divider: solid(0x3B3A38)
+        border: solid(0x3B3A38)
+        code_bg: solid(0x2D2C2A)
+        code_rim: solid(0x3B3A38)
+        task_rim: solid(0x878683)
+        doing: solid(0xE0983A)
+        done: solid(0x3A85F7)
+        canceled: solid(0xEB6676)
+        canceled_text: solid(0xEF818E)
+        highlight: solid(0x423800)
+        shadow: hex(0x000000, 0.45)
+        bullet: solid(0x878683)
+        guide: hex(0x3B3A38, 0.4)
+        check_ink: solid(0xFFFFFF)
+    }
+}
+
+priv fn moon_light() -> Palette {
+    Palette {
+        dark: false
+        hues: [solid(0x437EC8), solid(0x038F8F), solid(0x3D914E), solid(0x9D7603), solid(0xB66522), solid(0xBE5A54), solid(0xB55988), solid(0x8969BE)]
+        background: solid(0xF1ECE2)
+        surface: solid(0xF9F6F0)
+        raised: solid(0xFFFDF8)
+        text: solid(0x232836)
+        text2: solid(0x545A69)
+        text3: solid(0x8A8577)
+        side_text: solid(0x232836)
+        accent: solid(0x2F3E9E)
+        accent_text: solid(0x2F3E9E)
+        link: solid(0x2F3E9E)
+        link_hover: solid(0x1F2B7A)
+        tag: solid(0x6E520F)
+        tag_bg: solid(0xEDE3CD)
+        text_sel: hex(0x2F3E9E, 0.20)
+        selection: hex(0x2F3E9E, 0.09)
+        calendar_day: hex(0x2F3E9E, 0.12)
+        hover: hex(0x232836, 0.05)
+        side_chosen: hex(0x232836, 0.07)
+        divider: solid(0xE2D8C7)
+        border: solid(0xE2D8C7)
+        code_bg: solid(0xEFE8DA)
+        code_rim: solid(0xE2D8C7)
+        task_rim: solid(0x9A9384)
+        doing: solid(0xB26B00)
+        done: solid(0x2F3E9E)
+        canceled: solid(0xB5AA98)
+        canceled_text: solid(0x545A69)
+        highlight: hex(0xF3D98B, 0.6)
+        shadow: hex(0x232836, 0.10)
+        bullet: solid(0xC3B8A4)
+        guide: solid(0xE2D8C7)
+        check_ink: solid(0xFFFFFF)
+    }
+}
+
+priv fn moon_dark() -> Palette {
+    Palette {
+        dark: true
+        hues: [solid(0x6AA7F4), solid(0x16BBBC), solid(0x67BB75), solid(0xCA9D33), solid(0xE28D4F), solid(0xEB827B), solid(0xE181B0), solid(0xB191EA)]
+        background: solid(0x1B1F2A)
+        surface: solid(0x232836)
+        raised: solid(0x2B3142)
+        text: solid(0xECE5D8)
+        text2: solid(0xB8B1A4)
+        text3: solid(0x7F7A70)
+        side_text: solid(0xECE5D8)
+        accent: solid(0x93A1FF)
+        accent_text: solid(0xA9B4FF)
+        link: solid(0x93A1FF)
+        link_hover: solid(0xB3BDFF)
+        tag: solid(0xE0B765)
+        tag_bg: solid(0x3A3426)
+        text_sel: hex(0x93A1FF, 0.30)
+        selection: hex(0x93A1FF, 0.13)
+        calendar_day: hex(0x93A1FF, 0.18)
+        hover: hex(0xECE5D8, 0.06)
+        side_chosen: hex(0xECE5D8, 0.07)
+        divider: solid(0x343A4B)
+        border: solid(0x3A4153)
+        code_bg: solid(0x2B3142)
+        code_rim: solid(0x3A4153)
+        task_rim: solid(0x8A8578)
+        doing: solid(0xE0A24A)
+        done: solid(0x93A1FF)
+        canceled: solid(0x5E6475)
+        canceled_text: solid(0xB8B1A4)
+        highlight: solid(0x5A4A1E)
+        shadow: hex(0x000000, 0.45)
+        bullet: solid(0x525A6D)
+        guide: solid(0x343A4B)
+        check_ink: solid(0x1B1F2A)
+    }
+}
+
+priv fn ink_light() -> Palette {
+    Palette {
+        dark: false
+        hues: [solid(0x3D84DB), solid(0x179696), solid(0x329B4B), solid(0xA57C00), solid(0xC56604), solid(0xCE5954), solid(0xC35890), solid(0x926BCF)]
+        background: solid(0xF7F7F5)
+        surface: solid(0xFFFFFF)
+        raised: solid(0xFFFFFF)
+        text: solid(0x0D0D0D)
+        text2: solid(0x575757)
+        text3: solid(0x8F8F8F)
+        side_text: solid(0x0D0D0D)
+        accent: solid(0xC22D0F)
+        accent_text: solid(0xC22D0F)
+        link: solid(0xC22D0F)
+        link_hover: solid(0x9E230A)
+        tag: solid(0x0D0D0D)
+        tag_bg: solid(0xEFEFEF)
+        text_sel: hex(0xC22D0F, 0.16)
+        selection: hex(0x0D0D0D, 0.055)
+        calendar_day: hex(0xC22D0F, 0.12)
+        hover: hex(0x000000, 0.04)
+        side_chosen: hex(0x000000, 0.06)
+        divider: solid(0xE6E6E6)
+        border: solid(0xE0E0E0)
+        code_bg: solid(0xF4F4F4)
+        code_rim: solid(0xE0E0E0)
+        task_rim: solid(0x6E6E6E)
+        doing: solid(0xC22D0F)
+        done: solid(0x0D0D0D)
+        canceled: solid(0xA8A8A8)
+        canceled_text: solid(0x575757)
+        highlight: hex(0xFFE600, 0.45)
+        shadow: hex(0x000000, 0.08)
+        bullet: solid(0x9E9E9E)
+        guide: solid(0xEDEDED)
+        check_ink: solid(0xFFFFFF)
+    }
+}
+
+priv fn ink_dark() -> Palette {
+    Palette {
+        dark: true
+        hues: [solid(0x6AA7F4), solid(0x16BBBC), solid(0x67BB75), solid(0xCA9D33), solid(0xE28D4F), solid(0xEB827B), solid(0xE181B0), solid(0xB191EA)]
+        background: solid(0x0A0A0A)
+        surface: solid(0x000000)
+        raised: solid(0x141414)
+        text: solid(0xF5F5F5)
+        text2: solid(0xA3A3A3)
+        text3: solid(0x6B6B6B)
+        side_text: solid(0xF5F5F5)
+        accent: solid(0xFF6B4A)
+        accent_text: solid(0xFF6B4A)
+        link: solid(0xFF6B4A)
+        link_hover: solid(0xFF8F75)
+        tag: solid(0xF5F5F5)
+        tag_bg: solid(0x1C1C1C)
+        text_sel: hex(0xFF6B4A, 0.30)
+        selection: hex(0xFFFFFF, 0.08)
+        calendar_day: hex(0xFF6B4A, 0.18)
+        hover: hex(0xFFFFFF, 0.06)
+        side_chosen: hex(0xFFFFFF, 0.08)
+        divider: solid(0x222222)
+        border: solid(0x2A2A2A)
+        code_bg: solid(0x141414)
+        code_rim: solid(0x2A2A2A)
+        task_rim: solid(0xA3A3A3)
+        doing: solid(0xFF6B4A)
+        done: solid(0xF5F5F5)
+        canceled: solid(0x4A4A4A)
+        canceled_text: solid(0xA3A3A3)
+        highlight: solid(0x4D4400)
+        shadow: hex(0x000000, 0.6)
+        bullet: solid(0x5C5C5C)
+        guide: solid(0x1F1F1F)
+        check_ink: solid(0x000000)
+    }
+}
+
+priv fn read_light() -> Palette {
+    Palette {
+        dark: false
+        hues: [solid(0x4A81C5), solid(0x0B9191), solid(0x469254), solid(0xA07809), solid(0xB56930), solid(0xBC605A), solid(0xB35F89), solid(0x8A6DBC)]
+        background: solid(0xF2EFE9)
+        surface: solid(0xFBFAF7)
+        raised: solid(0xFFFFFF)
+        text: solid(0x2A2825)
+        text2: solid(0x66625B)
+        text3: solid(0x86817A)
+        side_text: solid(0x2A2825)
+        accent: solid(0x2F6F62)
+        accent_text: solid(0x2F6F62)
+        link: solid(0x2F6F62)
+        link_hover: solid(0x1F5248)
+        tag: solid(0x8A4B2B)
+        tag_bg: solid(0xF1E6DD)
+        text_sel: hex(0x2F6F62, 0.20)
+        selection: hex(0x2F6F62, 0.09)
+        calendar_day: hex(0x2F6F62, 0.12)
+        hover: hex(0x2A2825, 0.045)
+        side_chosen: hex(0x2A2825, 0.07)
+        divider: solid(0xE7E2D8)
+        border: solid(0xE2DDD2)
+        code_bg: solid(0xF2EFE9)
+        code_rim: solid(0xE2DDD2)
+        task_rim: solid(0x9A958C)
+        doing: solid(0xA8641A)
+        done: solid(0x2F6F62)
+        canceled: solid(0xB9B2A6)
+        canceled_text: solid(0x66625B)
+        highlight: solid(0xF6E3A1)
+        shadow: hex(0x000000, 0.08)
+        bullet: solid(0xDAD4C8)
+        guide: solid(0xEEE9E0)
+        check_ink: solid(0xFFFFFF)
+    }
+}
+
+priv fn read_dark() -> Palette {
+    Palette {
+        dark: true
+        hues: [solid(0x6AA7F4), solid(0x16BBBC), solid(0x67BB75), solid(0xCA9D33), solid(0xE28D4F), solid(0xEB827B), solid(0xE181B0), solid(0xB191EA)]
+        background: solid(0x151513)
+        surface: solid(0x1C1B19)
+        raised: solid(0x262522)
+        text: solid(0xE9E5DD)
+        text2: solid(0xA9A39A)
+        text3: solid(0x77726A)
+        side_text: solid(0xE9E5DD)
+        accent: solid(0x7FC4B3)
+        accent_text: solid(0x8FD0C0)
+        link: solid(0x7FC4B3)
+        link_hover: solid(0xA3D8CB)
+        tag: solid(0xE3A27F)
+        tag_bg: solid(0x3A2A22)
+        text_sel: hex(0x7FC4B3, 0.28)
+        selection: hex(0x7FC4B3, 0.12)
+        calendar_day: hex(0x7FC4B3, 0.18)
+        hover: hex(0xFFFFFF, 0.05)
+        side_chosen: hex(0xFFFFFF, 0.07)
+        divider: solid(0x2C2B28)
+        border: solid(0x34322F)
+        code_bg: solid(0x262522)
+        code_rim: solid(0x34322F)
+        task_rim: solid(0x8F8A81)
+        doing: solid(0xE0A04F)
+        done: solid(0x7FC4B3)
+        canceled: solid(0x57534D)
+        canceled_text: solid(0xA9A39A)
+        highlight: solid(0x4A3F1A)
+        shadow: hex(0x000000, 0.5)
+        bullet: solid(0x3F3D39)
+        guide: solid(0x2A2927)
+        check_ink: solid(0x1C1B19)
+    }
+}
+
+
+/// Which of the three families Settings chooses a style takes. `Sans` is always the system's.
+@derive(Copy, Eq)
+pub enum Family { Ui, Text, Code, Sans, Serif }
+
+@derive(Copy)
+pub struct TypeStyle { size: f32, line: f32, weight: u32 = 400, family: Family = Family.Ui }
+
+pub fn TypeStyle.weighted(t: TypeStyle, weight: u32) -> TypeStyle { TypeStyle { weight, ..t } }
+
+/// A theme's type scale.
+@derive(Copy)
+pub struct TypeSet {
+    title: TypeStyle
+    h1: TypeStyle
+    h2: TypeStyle
+    h3: TypeStyle
+    body: TypeStyle
+    mono: TypeStyle
+    ui: TypeStyle
+    caption: TypeStyle
+}
+
+priv fn style(size: f32, line: f32, weight: u32, family: Family) -> TypeStyle { TypeStyle { size, line, weight, family } }
+
+priv fn classic_type() -> TypeSet {
+    TypeSet {
+        title: style(26.0, 34.0, 600, .Sans)
+        h1: style(18.0, 26.0, 700, .Text)
+        h2: style(15.0, 24.0, 700, .Text)
+        h3: style(15.0, 24.0, 600, .Text)
+        body: style(15.0, 24.0, 400, .Text)
+        mono: style(15.0, 24.0, 400, .Code)
+        ui: style(13.0, 18.0, 400, .Ui)
+        caption: style(13.0, 18.0, 500, .Ui)
+    }
+}
+
+/// A theme: its two palettes, its type and the few layout choices the views read.
+@derive(Copy)
+pub struct ThemeSpec {
+    light: Palette
+    dark: Palette
+    type_set: TypeSet
+    bullet: f32
+    /// A task's state shows on its box only.
+    calm_tasks: bool
+    serif: bool
+    col_max: f32
+}
+
+pub const THEMES: [(str, str); 4] = [("", "Classic"), ("moon", "Moon haze"), ("ink", "Ink"), ("reading", "Reading")]
+
+/// The theme with an id; Classic for one Grove does not know.
+pub fn theme_spec(id: str) -> ThemeSpec {
+    let t = classic_type()
+    match id {
+        "moon" => ThemeSpec {
+            light: moon_light(), dark: moon_dark(), bullet: 5.0, calm_tasks: true, serif: false, col_max: 760.0
+            type_set: TypeSet { title: style(26.0, 34.0, 600, .Sans), h1: style(18.0, 26.0, 600, .Text), ..t }
+        }
+        "ink" => ThemeSpec {
+            light: ink_light(), dark: ink_dark(), bullet: 4.0, calm_tasks: true, serif: false, col_max: 720.0
+            type_set: TypeSet {
+                title: style(36.0, 44.0, 800, .Sans), h1: style(20.0, 28.0, 700, .Text), h2: style(15.0, 24.0, 800, .Text), ..t
+            }
+        }
+        "reading" => ThemeSpec {
+            light: read_light(), dark: read_dark(), bullet: 5.0, calm_tasks: true, serif: true, col_max: 640.0
+            type_set: TypeSet {
+                title: style(32.0, 40.0, 600, .Sans)
+                h1: style(22.0, 30.0, 600, .Text)
+                h2: style(19.0, 28.0, 600, .Text)
+                h3: style(17.0, 28.0, 600, .Text)
+                body: style(17.0, 29.0, 400, .Text)
+                mono: style(15.0, 29.0, 400, .Code)
+                ..t
+            }
+        }
+        _ => ThemeSpec {
+            light: light_theme(), dark: dark_theme(), bullet: 6.0, calm_tasks: false, serif: false, col_max: 820.0, type_set: t
+        }
+    }
+}
+
+/// The sizes the notes' text steps through.
+pub const TEXT_SIZES: [f32; 11] = [12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 20.0, 22.0, 24.0, 28.0]
+
+/// A theme's scale at the sizes Settings asks for: the text size moves the notes' styles in
+/// proportion, lines to whole points.
+pub fn sized(t: TypeSet, text_size: i64, title_size: str, ui_size: str) -> TypeSet {
+    let out = t
+    if text_size > 0 {
+        let want = std.f32.clamp(text_size.to_f32(), TEXT_SIZES[0], TEXT_SIZES[10])
+        let f = want / t.body.size
+        out.title = scaled(t.title, f)
+        out.h1 = scaled(t.h1, f)
+        out.h2 = scaled(t.h2, f)
+        out.h3 = scaled(t.h3, f)
+        out.body = scaled(t.body, f)
+        out.mono = scaled(t.mono, f)
+    }
+    if title_size == "small" { out.title = TypeStyle { size: out.h1.size, line: out.h1.line, ..out.title } }
+    if title_size == "large" { out.title = scaled(out.title, 1.25) }
+    let (size, line): (f32, f32) = match ui_size { "small" => (12.0, 16.0), "large" => (14.0, 20.0), _ => (13.0, 18.0) }
+    out.ui = TypeStyle { size, line, ..out.ui }
+    out.caption = TypeStyle { size, line, ..out.caption }
+    out
+}
+
+priv fn scaled(s: TypeStyle, f: f32) -> TypeStyle {
+    TypeStyle { size: std.f32.round(s.size * f), line: std.f32.round(s.line * f), ..s }
+}
+
+/// The colour palettes that can replace a theme's own, by an id that never changes: the paper,
+/// body, title and link colours each is made from.
+pub struct PaletteChoice { id: str, name: str, dark: bool, paper: u32, body: u32, title: u32, link: u32 }
+
+pub const PALETTES: [PaletteChoice; 6] = [
+    PaletteChoice { id: "p-7d212e8f", name: "Orchard Bloom", dark: false, paper: 0xFFFFFF, body: 0x444444, title: 0x424242, link: 0xDB444B }
+    PaletteChoice { id: "p-88da32af", name: "Laurel Walk", dark: false, paper: 0xFBFAF0, body: 0x423E37, title: 0x2F6656, link: 0x297D6B }
+    PaletteChoice { id: "p-8595ef42", name: "Lilac Dew", dark: false, paper: 0xEFF1F5, body: 0x4C4F69, title: 0x179299, link: 0x8839EF }
+    PaletteChoice { id: "p-61c53b6e", name: "Quiet Inlet", dark: true, paper: 0x1E1F21, body: 0xE1E1E1, title: 0xD2DEE9, link: 0x50A8EB }
+    PaletteChoice { id: "p-319cd34a", name: "Tidal Pool", dark: true, paper: 0x0B3540, body: 0xA3AFB2, title: 0xABB7B9, link: 0x2AA198 }
+    PaletteChoice { id: "p-824e3bc1", name: "Iris Lake", dark: true, paper: 0x24283B, body: 0xA9B1D6, title: 0x7AA2F7, link: 0xB19CF0 }
+]
+
+priv fn linear(v: u8) -> f64 {
+    let x = v.to_f64() / 255.0
+    if x <= 0.04045 { x / 12.92 } else { std.f64.pow((x + 0.055) / 1.055, 2.4) }
+}
+
+pub fn luminance(c: Ink) -> f64 { 0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b) }
+
+/// How far apart two colours are, as WCAG counts it.
+pub fn contrast(a: Ink, b: Ink) -> f64 {
+    let x = luminance(a) + 0.05
+    let y = luminance(b) + 0.05
+    if x > y { x / y } else { y / x }
+}
+
+/// `col` moved towards `ink` until it stands apart enough from the background `on` gives for it.
+priv fn readable_on(col: Ink, ink: Ink, ratio: f64, on: (Ink) -> Ink) -> Ink {
+    for step in 0..101u64 {
+        let c = col.mix(ink, step.to_f32() / 100.0)
+        if contrast(c, on(c)) >= ratio { return c }
+    }
+    ink
+}
+
+/// The palette made from a choice, with contrast put right for each surface.
+pub fn made_palette(p: PaletteChoice) -> Palette {
+    let th = if p.dark { dark_theme() } else { light_theme() }
+    let black = solid(0x000000)
+    let white = solid(0xFFFFFF)
+    let ink = if p.dark { white } else { black }
+    let bg = solid(p.paper)
+    let accent = solid(p.link)
+    th.surface = bg
+    th.background = bg.mix(black, if p.dark { 0.18 } else { 0.045 })
+    th.raised = bg.mix(white, if p.dark { 0.055 } else { 0.66 })
+    // The least favourable surface, the slightly darker sidebar included.
+    let surface = if p.dark { th.raised } else { th.background }
+    th.text = readable_on(solid(p.body), ink, 5.5) { _c => surface }
+    th.title_ink = readable_on(solid(p.title), ink, 4.5) { _c => surface }
+    th.side_text = th.text
+    th.text2 = readable_on(th.text.mix(bg, 0.28), ink, 4.5) { _c => surface }
+    th.text3 = readable_on(th.text.mix(bg, 0.46), ink, 3.0) { _c => surface }
+    th.accent = readable_on(accent, ink, 3.0) { _c => surface }
+    th.accent_text = readable_on(accent, ink, 4.5) { _c => surface }
+    th.link = th.accent_text
+    th.link_hover = th.link.mix(ink, 0.22)
+    th.check_ink = if luminance(th.accent) > 0.179 { black } else { white }
+    th.hover = ink.with_alpha(0.055)
+    th.side_chosen = th.text.with_alpha(0.09)
+    th.selection = th.accent.with_alpha(0.13)
+    th.calendar_day = th.accent.with_alpha(0.18)
+    th.text_sel = th.accent.with_alpha(0.26)
+    th.divider = bg.mix(ink, 0.105)
+    th.border = bg.mix(ink, 0.17)
+    th.code_bg = bg.mix(ink, 0.055)
+    th.code_rim = th.divider
+    th.guide = th.divider
+    th.bullet = th.text3
+    th.task_rim = th.text3
+    th.done = th.accent
+    th.doing = readable_on(th.doing, ink, 4.5) { _c => surface }
+    th.canceled_text = readable_on(th.canceled_text, ink, 4.5) { _c => surface }
+    th.canceled = th.canceled_text
+    th.danger_ink = th.canceled_text
+    th.tag_bg = bg.mix(th.accent, 0.10)
+    let tag_bg = th.tag_bg
+    th.tag = readable_on(th.accent, ink, 4.5) { _c => tag_bg }
+    th.highlight = bg.mix(solid(0xF7C94A), if p.dark { 0.12 } else { 0.28 })
+    let fill: f32 = if p.dark { 0.16 } else { 0.12 }
+    for i in 0..8u64 { th.hues[i] = readable_on(th.hues[i], ink, 4.5) { c => c.with_alpha(fill).over(surface) } }
+    th
+}

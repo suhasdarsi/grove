@@ -1,0 +1,522 @@
+/// Writes a page back to the bytes of its file. A block neither edited nor moved is written as
+/// the lines it was read from, so an untouched page comes back byte for byte. An edited block
+/// changes only the lines whose content changed; a moved one keeps its text at a new
+/// indentation. A block's tail always follows it as it was.
+namespace grove.core
+
+pub fn Doc.to_bytes(d: Doc) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let last = d.last_block()
+    let none: [u8] = []
+    d.write_under(ROOT, 0, -1, none, last, mut out)
+    if out.len() > 0 { end_file(mut out, d) }
+    if !d.bom { return out }
+    let all: Vec<u8> = [0xEF, 0xBB, 0xBF]
+    all.push_bytes(out)
+    all
+}
+
+/// Appends whole lines, first giving a last line that had no ending the file's: it is no longer
+/// the last.
+priv fn put_lines(mut out: Vec<u8>, lines: [u8], newline: str) {
+    if lines.len() == 0 { return }
+    if out.len() > 0 && out[out.len() - 1] != '\n' { out.push_str(newline) }
+    out.push_bytes(lines)
+}
+
+/// Ends the file as it was read: without a final newline when it had none (an empty last line
+/// keeps its own, which is all there is of it), else with one.
+priv fn end_file(mut out: Vec<u8>, d: Doc) {
+    let n = out.len()
+    let ended = out[n - 1] == '\n'
+    if d.final_newline {
+        if !ended { out.push_str(d.newline) }
+        return
+    }
+    if !ended { return }
+    let end = if n >= 2 && out[n - 2] == '\r' { n - 2 } else { n - 1 }
+    if end > 0 && out[end - 1] != '\n' { out.truncate(end) }
+}
+
+/// The block whose lines end the file.
+priv fn Doc.last_block(d: Doc) -> u32 {
+    let at = ROOT
+    loop {
+        let kids = d.children(at)
+        if kids.len() == 0 { break at }
+        at = kids[kids.len() - 1]
+    }
+}
+
+fn Doc.write_under(d: Doc, parent: u32, depth: i64, parent_width: i64, parent_indent: [u8], last: u32, mut out: Vec<u8>) {
+    let prev: Option<Vec<u8>> = .None
+    for id in d.children(parent) {
+        let b = d.at(id)
+        if b.pre && parent == ROOT {
+            d.write_pre(b, mut out)
+            continue
+        }
+        let indent = d.indent_for(b, depth, parent_width, parent_indent, prev)
+        let head = d.head_at(b, indent.view_of(), id == last)
+        put_lines(mut out, head, d.newline)
+        put_lines(mut out, b.tail, d.newline)
+        d.write_under(id, depth + 1, width(indent), indent.view_of(), last, mut out)
+        prev = .Some(move indent)
+    }
+}
+
+/// A block keeps the indentation it was read with while that still puts it under the same parent
+/// after the same sibling: deeper than its parent and no deeper than that sibling. Otherwise it
+/// takes the sibling's, or its parent's and one step more.
+priv fn Doc.indent_for(d: Doc, b: Block, depth: i64, parent_width: i64, parent_indent: [u8], prev: Option<Vec<u8>>) -> Vec<u8> {
+    let w = width(b.indent)
+    if b.depth == depth && b.head.len() > 0 && w > parent_width {
+        let fits = match prev { .Some(p) => w <= width(p), .None => true }
+        if fits { return b.indent.clone() }
+    }
+    if prev is .Some(p) { return p.clone() }
+    let out: Vec<u8> = []
+    if parent_width < 0 { return out }
+    out.push_bytes(parent_indent)
+    out.push_str(d.indent_unit)
+    out
+}
+
+/// A line to be written.
+struct OutLine {
+    text: Vec<u8>
+    end: Vec<u8>
+}
+
+priv fn join_lines(lines: [OutLine]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for ln in lines {
+        out.push_bytes(ln.text)
+        out.push_bytes(ln.end)
+    }
+    out
+}
+
+/// The line `raw[ln]` moved from one indentation to another; a blank line stays as it is.
+priv fn moved_line(raw: [u8], ln: Span, from: [u8], to: [u8]) -> Vec<u8> {
+    let text = raw[ln.at..ln.end]
+    let out: Vec<u8> = []
+    if is_blank(text) || std.bytes.eq(from, to) {
+        out.push_bytes(text)
+        return out
+    }
+    out.push_bytes(to)
+    out.push_bytes(text[from.len()..])
+    out
+}
+
+/// The ending a block's new lines take: its bullet line's, or the file's.
+priv fn Doc.line_end(d: Doc, b: Block) -> Vec<u8> {
+    let head = b.head.view_of()
+    let lines = file_lines(head)
+    if lines.len() > 0 && lines[0].next > lines[0].end { return head[lines[0].end..lines[0].next].to_vec() }
+    std.bytes.of_str(d.newline)
+}
+
+priv fn content_line(indent: [u8], i: u64, text: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    if i > 0 && text.len() == 0 { return out }
+    out.push_bytes(indent)
+    out.push_str(if i == 0 { "- " } else { "  " })
+    out.push_bytes(text)
+    out
+}
+
+priv fn prop_line(indent: [u8], p: Prop) -> Vec<u8> {
+    let out: Vec<u8> = indent.to_vec()
+    out.push_str(p.key)
+    out.push_str(":: ")
+    out.push_str(p.value)
+    out
+}
+
+priv fn Doc.head_at(d: Doc, b: Block, indent: [u8], ends_file: bool) -> Vec<u8> {
+    let head = b.head.view_of()
+    let same_place = std.bytes.eq(indent, b.indent)
+    if head.len() > 0 && !b.edited {
+        if same_place { return head.to_vec() }
+        let out: Vec<u8> = []
+        for ln in file_lines(head) {
+            out.push_bytes(moved_line(head, ln, b.indent.view_of(), indent))
+            out.push_bytes(head[ln.end..ln.next])
+        }
+        return out
+    }
+    let end = d.line_end(b)
+    let inner: Vec<u8> = indent.to_vec()
+    inner.push_str("  ")
+    if head.len() > 0 {
+        let merged = merge_head(head, head_lines(head, b.indent.len()), b, MergeInto {
+            indent, inner: inner.view_of(), from: b.indent.view_of(), pre: false, end: end.view_of(),
+        })
+        let bytes = join_lines(merged.view_of())
+        // The file must read back as the block held. When the kept lines do not, the head is
+        // written anew: its text, then its properties.
+        if d.reads_back(bytes, b, indent, ends_file) { return bytes }
+    }
+    let lines: Vec<OutLine> = []
+    let content: [u8] = b.content
+    let i: u64 = 0
+    for ln in text_lines(content) {
+        lines.push(OutLine { text: content_line(indent, i, content[ln.at..ln.end]), end: end.clone() })
+        i += 1
+    }
+    for p in b.props { lines.push(OutLine { text: prop_line(inner.view_of(), p), end: end.clone() }) }
+    keep_ends(mut lines, head, file_lines(head).view_of(), b.indent.view_of(), indent)
+    join_lines(lines.view_of())
+}
+
+/// Whether these lines, before the block's tail and a child, read as the block: its text, its
+/// properties in order, its tail, and the child still a child.
+priv fn Doc.reads_back(d: Doc, head: [u8], b: Block, indent: [u8], ends_file: bool) -> bool {
+    let text: Vec<u8> = []
+    put_lines(mut text, head, d.newline)
+    put_lines(mut text, b.tail, d.newline)
+    let kids: u64 = if b.children.len() > 0 { 1 } else { 0 }
+    if ends_file { end_file(mut text, d) } else if text.len() > 0 && text[text.len() - 1] != '\n' { text.push_str(d.newline) }
+    if kids > 0 {
+        text.push_bytes(indent)
+        text.push_str("  - \u{0}probe\n")
+    }
+    let r = parse(text)
+    if r.top.len() != 1 || r.at(r.top[0]).pre { return false }
+    let got = r.at(r.top[0])
+    if !same_block(got, b) || got.children.len() != kids { return false }
+    kids == 0 || r.at(got.children[0]).content == "\u{0}probe"
+}
+
+priv fn same_block(got: Block, want: Block) -> bool {
+    got.content == want.content && got.props == want.props && same_tail(got.tail, want.tail)
+}
+
+/// The same lines whatever their endings.
+priv fn same_tail(a: [u8], b: [u8]) -> bool {
+    let xs = file_lines(a)
+    let ys = file_lines(b)
+    if xs.len() != ys.len() { return false }
+    for i in 0..xs.len() {
+        if !std.bytes.eq(without_cr(a[xs[i].at..xs[i].end]), without_cr(b[ys[i].at..ys[i].end])) { return false }
+    }
+    true
+}
+
+priv fn without_cr(line: [u8]) -> [u8] from { line } {
+    if line.len() > 0 && line[line.len() - 1] == '\r' { line[..line.len() - 1] } else { line }
+}
+
+/// Gives lines written anew the endings of the lines they were read as: those equal from the
+/// block's start by place, and those equal from its end by place from the end.
+priv fn keep_ends(mut lines: Vec<OutLine>, old: [u8], old_lines: [Span], from: [u8], to: [u8]) {
+    let n = std.num.min(lines.len(), old_lines.len())
+    let p: u64 = 0
+    while p < n && is_line(lines[p].text, old, old_lines[p], from, to) {
+        keep_end(mut lines[p], old, old_lines[p])
+        p += 1
+    }
+    let s: u64 = 1
+    while s <= n - p {
+        let i = lines.len() - s
+        let ln = old_lines[old_lines.len() - s]
+        if !is_line(lines[i].text, old, ln, from, to) { break }
+        keep_end(mut lines[i], old, ln)
+        s += 1
+    }
+}
+
+priv fn keep_end(mut line: OutLine, old: [u8], ln: Span) {
+    if ln.next > ln.end { line.end = old[ln.end..ln.next].to_vec() }
+}
+
+priv fn is_line(text: [u8], old: [u8], ln: Span, from: [u8], to: [u8]) -> bool {
+    let was = old[ln.at..ln.end]
+    if is_blank(was) || !std.bytes.starts_with(was, from) { return std.bytes.eq(text, was) }
+    text.len() == to.len() + was.len() - from.len() && std.bytes.starts_with(text, to)
+        && std.bytes.eq(text[to.len()..], was[from.len()..])
+}
+
+@derive(Copy)
+priv struct MergeInto {
+    /// Where the bullet goes, and where the lines under it do.
+    indent: [u8]
+    inner: [u8]
+    /// The indentation the old lines have.
+    from: [u8]
+    pre: bool
+    end: [u8]
+}
+
+/// Writes an edited head over the one it was read as, changing only the lines whose content
+/// changed; every other keeps its bytes and its place. Content lines, and properties, are each
+/// paired with the new ones in order ([[align]]). A changed pair is rewritten where the old line
+/// was; an old line with no pair goes; a new one with no pair goes after the line of the new one
+/// before it, else before that of the one after it. New properties with no old ones go at the
+/// head's end (at the start before the first bullet); new text with none, after the properties.
+priv fn merge_head(old: [u8], items: Vec<HeadLine>, b: Block, to: MergeInto) -> Vec<OutLine> {
+    let content: [u8] = b.content
+    let new_lines: Vec<Span> = if to.pre && content.len() == 0 { [] } else { text_lines(content) }
+    let texts: Vec<u64> = []
+    let props: Vec<u64> = []
+    for i in 0..items.len() {
+        match items[i].kind {
+            .Content => texts.push(i)
+            .Property => props.push(i)
+            .Other => {}
+        }
+    }
+    let text_pairs = align(texts.len(), new_lines.len(), !to.pre) { (i: u64, j: u64) -> bool =>
+        let was = items[texts[i]].text
+        let ln = new_lines[j]
+        same_text(old[was.at..was.end], content[ln.at..ln.end])
+    }
+    let prop_pairs = align(props.len(), b.props.len(), false) { (i: u64, j: u64) -> bool =>
+        let was = items[props[i]].text
+        match read_property(old[was.at..was.end]) { .Some(p) => p == b.props[j], .None => false }
+    }
+
+    let places = Places { before: [], after: [], start: [], last: [] }
+    for _ in 0..items.len() {
+        places.before.push([])
+        places.after.push([])
+    }
+    let last_prop: Option<u64> = if props.len() > 0 { .Some(props[props.len() - 1]) } else { .None }
+    for (j, spot) in new_places(props, prop_pairs, b.props.len()) {
+        let line = OutLine { text: prop_line(to.inner, b.props[j]), end: to.end.to_vec() }
+        places.put(if spot is .Unplaced { if to.pre { .Start } else { .Last } } else { spot }, move line)
+    }
+    for (j, spot) in new_places(texts, text_pairs, new_lines.len()) {
+        let ln = new_lines[j]
+        let line = OutLine { text: to.content_line(j, content[ln.at..ln.end]), end: to.end.to_vec() }
+        let at: Spot = match spot {
+            .Unplaced => if !to.pre { .Last } else { match last_prop { .Some(i) => .After(i), .None => .Start } },
+            s => s,
+        }
+        places.put(at, move line)
+    }
+
+    let pair_of: Vec<i64> = Vec.filled(items.len(), -1i64)
+    for k in 0..texts.len() { let _ = try pair_of.set(texts[k], text_pairs[k]) }
+    for k in 0..props.len() { let _ = try pair_of.set(props[k], prop_pairs[k]) }
+
+    let Places { before, after, start, last } = move places
+    let out: Vec<OutLine> = move start
+    for i in 0..items.len() {
+        for ln in before[i] { out.push(ln.clone()) }
+        let it = items[i]
+        let was = old[it.text.at..it.text.end]
+        let own_end = if it.line.next > it.line.end { old[it.line.end..it.line.next].to_vec() } else { to.end.to_vec() }
+        let j = pair_of[i]
+        if it.kind == .Other {
+            out.push(OutLine { text: moved_line(old, it.line, to.from, to.indent), end: old[it.line.end..it.line.next].to_vec() })
+        } else if j >= 0 {
+            let k = j.to_u64()
+            let kept = if it.kind == .Content {
+                let ln = new_lines[k]
+                same_text(was, content[ln.at..ln.end])
+            } else {
+                match read_property(was) { .Some(p) => p == b.props[k], .None => false }
+            }
+            if kept {
+                out.push(OutLine { text: moved_line(old, it.line, to.from, to.indent), end: old[it.line.end..it.line.next].to_vec() })
+            } else if it.kind == .Content {
+                let ln = new_lines[k]
+                out.push(OutLine { text: to.content_line(k, content[ln.at..ln.end]), end: move own_end })
+            } else {
+                out.push(OutLine { text: prop_line(to.inner, b.props[k]), end: move own_end })
+            }
+        }
+        for ln in after[i] { out.push(ln.clone()) }
+    }
+    for ln in last { out.push(ln.clone()) }
+    // Only the file's last line may lack an ending.
+    for i in 0..out.len() { if i + 1 < out.len() && out[i].end.len() == 0 { out[i].end = to.end.to_vec() } }
+    out
+}
+
+priv fn MergeInto.content_line(to: MergeInto, i: u64, text: [u8]) -> Vec<u8> {
+    if to.pre { text.to_vec() } else { content_line(to.indent, i, text) }
+}
+
+/// A line's bytes against text held in memory, where bytes that are not UTF-8 show as U+FFFD: a
+/// line holding some is unchanged while it shows the same.
+priv fn same_text(line: [u8], text: [u8]) -> bool {
+    if std.bytes.eq(line, text) { return true }
+    if std.bytes.is_valid_utf8_range(line, 0, line.len()) { return false }
+    let shown: str = text_of(line)
+    std.bytes.eq(shown, text)
+}
+
+/// Where a new line with no old one goes, by the old lines around it.
+@derive(Copy, Eq)
+priv enum Spot {
+    Before { item: u64 }
+    After { item: u64 }
+    Start
+    Last
+    Unplaced
+}
+
+priv struct Places {
+    before: Vec<Vec<OutLine>>
+    after: Vec<Vec<OutLine>>
+    start: Vec<OutLine>
+    last: Vec<OutLine>
+}
+
+priv fn Places.put(mut p: Places, spot: Spot, move line: OutLine) {
+    match spot {
+        .Before(i) => p.before[i].push(move line)
+        .After(i) => p.after[i].push(move line)
+        .Start | .Unplaced => p.start.push(move line)
+        .Last => p.last.push(move line)
+    }
+}
+
+/// The new lines paired with no old one, each with its spot.
+priv fn new_places(olds: Vec<u64>, pairs: Vec<i64>, n: u64) -> Vec<(u64, Spot)> {
+    let old_of: Vec<i64> = Vec.filled(n, -1i64)
+    for i in 0..pairs.len() { if pairs[i] >= 0 { let _ = try old_of.set(pairs[i].to_u64(), olds[i].to_i64()) } }
+    // The old line of the first paired new one from each place on.
+    let next: Vec<i64> = Vec.filled(n + 1, -1i64)
+    let j = n
+    while j > 0 {
+        j -= 1
+        let _ = try next.set(j, if old_of[j] >= 0 { old_of[j] } else { next[j + 1] })
+    }
+    let out: Vec<(u64, Spot)> = []
+    let prev: i64 = -1
+    for k in 0..n {
+        if old_of[k] >= 0 {
+            prev = old_of[k]
+        } else if prev >= 0 {
+            out.push((k, Spot.After(prev.to_u64())))
+        } else if next[k + 1] >= 0 {
+            out.push((k, Spot.Before(next[k + 1].to_u64())))
+        } else {
+            out.push((k, Spot.Unplaced))
+        }
+    }
+    out
+}
+
+/// Beyond this many comparisons the changed middle is paired in order.
+priv const ALIGN_MAX: u64 = 65_536
+
+/// Pairs old elements with new ones, in order: the equal start and end, then in the middle the
+/// longest run of equal ones, and between those the rest one with one. `fix_first` pairs the
+/// first two whatever they hold. Answers each old element's new one, or -1.
+priv fn align(n: u64, m: u64, fix_first: bool, eq: (u64, u64) -> bool) -> Vec<i64> {
+    let pair: Vec<i64> = Vec.filled(n, -1i64)
+    let lo: u64 = 0
+    if fix_first && n > 0 && m > 0 {
+        let _ = try pair.set(0, 0)
+        lo = 1
+    }
+    while lo < n && lo < m && eq(lo, lo) {
+        let _ = try pair.set(lo, lo.to_i64())
+        lo += 1
+    }
+    let hi_a = n
+    let hi_b = m
+    while hi_a > lo && hi_b > lo && eq(hi_a - 1, hi_b - 1) {
+        hi_a -= 1
+        hi_b -= 1
+        let _ = try pair.set(hi_a, hi_b.to_i64())
+    }
+    let a = std.num.max(hi_a, lo) - lo
+    let b = std.num.max(hi_b, lo) - lo
+    let anchors: Vec<(u64, u64)> = []
+    if a > 0 && b > 0 && a * b <= ALIGN_MAX {
+        let w = b + 1
+        // run[i * w + j]: the longest run in the old from i and the new from j.
+        let run: Vec<u32> = Vec.filled((a + 1) * w, 0u32)
+        let i = a
+        while i > 0 {
+            i -= 1
+            let j = b
+            while j > 0 {
+                j -= 1
+                let best = if eq(lo + i, lo + j) { run[(i + 1) * w + j + 1] + 1 } else { std.num.max(run[(i + 1) * w + j], run[i * w + j + 1]) }
+                let _ = try run.set(i * w + j, best)
+            }
+        }
+        let x: u64 = 0
+        let y: u64 = 0
+        while x < a && y < b {
+            if eq(lo + x, lo + y) {
+                anchors.push((lo + x, lo + y))
+                x += 1
+                y += 1
+            } else if run[(x + 1) * w + y] >= run[x * w + y + 1] {
+                x += 1
+            } else {
+                y += 1
+            }
+        }
+    }
+    anchors.push((hi_a, hi_b))
+    let from_a = lo
+    let from_b = lo
+    for (to_a, to_b) in anchors {
+        let k: u64 = 0
+        while from_a + k < to_a && from_b + k < to_b {
+            let _ = try pair.set(from_a + k, (from_b + k).to_i64())
+            k += 1
+        }
+        if to_a < hi_a { let _ = try pair.set(to_a, to_b.to_i64()) }
+        from_a = to_a + 1
+        from_b = to_b + 1
+    }
+    pair
+}
+
+/// The text before the first bullet: as read, or once edited merged over its lines, properties
+/// first and then its text.
+fn Doc.write_pre(d: Doc, b: Block, mut out: Vec<u8>) {
+    let head = b.head.view_of()
+    if !b.edited {
+        put_lines(mut out, head, d.newline)
+        put_lines(mut out, b.tail, d.newline)
+        return
+    }
+    let end = d.line_end(b)
+    let none: [u8] = head[0..0]
+    let merged = join_lines(merge_head(head, pre_lines(head), b, MergeInto { indent: none, inner: none, from: none, pre: true, end: end.view_of() }).view_of())
+    if d.pre_reads_back(merged, b) {
+        put_lines(mut out, merged, d.newline)
+        put_lines(mut out, b.tail, d.newline)
+        return
+    }
+    let lines: Vec<OutLine> = []
+    for p in b.props { lines.push(OutLine { text: prop_line(none, p), end: end.clone() }) }
+    let content: [u8] = b.content
+    if content.len() > 0 {
+        for ln in text_lines(content) { lines.push(OutLine { text: content[ln.at..ln.end].to_vec(), end: end.clone() }) }
+    }
+    let old = file_lines(head)
+    let n = old.len()
+    while n > 0 && is_blank(head[old[n - 1].at..old[n - 1].end]) { n -= 1 }
+    keep_ends(mut lines, head, old.view_of()[..n], none, none)
+    put_lines(mut out, join_lines(lines.view_of()), d.newline)
+    if n < old.len() { put_lines(mut out, head[old[n].at..], d.newline) }
+    put_lines(mut out, b.tail, d.newline)
+}
+
+priv fn Doc.pre_reads_back(d: Doc, head: [u8], b: Block) -> bool {
+    let text: Vec<u8> = []
+    put_lines(mut text, head, d.newline)
+    put_lines(mut text, b.tail, d.newline)
+    let alone = d.top.len() == 1
+    if alone {
+        if text.len() > 0 { end_file(mut text, d) }
+    } else {
+        put_lines(mut text, b"- \x00probe\n", d.newline)
+    }
+    let r = parse(text)
+    if r.top.len() != (if alone { 1 } else { 2 }) || !r.at(r.top[0]).pre { return false }
+    same_block(r.at(r.top[0]), b) && (alone || r.at(r.top[1]).content == "\u{0}probe")
+}

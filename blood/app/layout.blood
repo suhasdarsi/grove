@@ -1,0 +1,162 @@
+/// Text set in lines: where each run goes, and where the caret can stand.
+namespace grove.app
+
+/// A part of one run on one line. `lead` is the room its icon and padding take before
+/// its words.
+pub struct Piece { run: u64, text: str, x: f32, w: f32, lead: f32 = 0.0 }
+
+/// A place the caret can stand on a line: its x, and the byte of the source it is before.
+@derive(Copy, Eq, Show)
+pub struct Stop { x: f32, src: u64 }
+
+pub struct Line { pieces: Vec<Piece>, stops: Vec<Stop>, w: f32 }
+
+pub struct Laid { runs: Vec<Run>, lines: Vec<Line>, line_h: f32, pics: Vec<Placed> = [] }
+
+pub fn Laid.height(l: Laid) -> f32 { l.lines.len().to_f32() * l.line_h }
+
+priv struct Cluster { run: u64, at: u64, end: u64, w: f32, space: bool, newline: bool }
+
+/// Sets runs in lines of `width`, breaking after spaces, and inside a word only when the word is
+/// longer than a line.
+pub fn lay(mut m: Metrics, move runs: Vec<Run>, width: f32, line_h: f32) -> Laid {
+    let cl: Vec<Cluster> = []
+    for r in 0..runs.len() {
+        let run = runs[r]
+        let table = m.table(run.face, run.size)
+        let i: u64 = 0
+        let n = run.text.len()
+        while i < n {
+            let end = cluster_end(run.text, i)
+            let c = byte_at(run.text, i)
+            let newline = c == '\n'
+            let w: f32 = if newline { 0.0 } else if end == i + 1 { m.ascii(table, c) } else { m.cluster(table, run.text[i..end].clone()) }
+            if run.pad > 0.0 || run.icon_w > 0.0 {
+                if i == 0 { w += run.pad + run.icon_w }
+                if end == n { w += run.pad }
+            }
+            cl.push(Cluster { run: r, at: i, end, w, space: c == ' ' || c == '\t', newline })
+            i = end
+        }
+    }
+    let lines: Vec<Line> = []
+    let from: u64 = 0
+    loop {
+        // The line's clusters: up to a newline, or the last space before the width runs out.
+        let inset: f32 = if from < cl.len() { runs[cl[from].run].inset } else { 0.0 }
+        let x: f32 = 0.0
+        let i = from
+        let after_space = from
+        let to = cl.len()
+        let next = cl.len()
+        while i < cl.len() {
+            if cl[i].newline { to = i; next = i + 1; break }
+            if !cl[i].space && x + cl[i].w > width - 2.0 * inset && i > from {
+                to = if after_space > from { after_space } else { i }
+                next = to
+                break
+            }
+            x += cl[i].w
+            i += 1
+            if cl[i - 1].space { after_space = i }
+        }
+        lines.push(set_line(runs, cl, from, to, next, inset))
+        let ended = next >= cl.len()
+        // A newline at the very end leaves an empty line after it.
+        if ended && !(next > from && cl.len() > 0 && next > 0 && cl[next - 1].newline && to < next) { break }
+        from = next
+    }
+    Laid { runs: move runs, lines: move lines, line_h }
+}
+
+priv fn set_line(runs: [Run], cl: [Cluster], from: u64, to: u64, next: u64, inset: f32) -> Line {
+    let out = Line { pieces: [], stops: [], w: 0.0 }
+    let x = inset
+    let i = from
+    while i < to {
+        let r = cl[i].run
+        let start = i
+        let start_x = x
+        let run = runs[r]
+        while i < to && cl[i].run == r {
+            // The first glyph of a chip sits past its padding; the caret stands before it.
+            out.stops.push(Stop { x: if cl[i].at == 0 { x + run.pad + run.icon_w } else { x }, src: source_at(run, cl[i].at) })
+            x += cl[i].w
+            i += 1
+        }
+        out.pieces.push(Piece { run: r, text: run.text[cl[start].at..cl[i - 1].end].clone(), x: start_x, w: x - start_x, lead: if cl[start].at == 0 { run.pad + run.icon_w } else { 0.0 } })
+    }
+    // The end of the line: before the newline, or before what wrapped to the next.
+    let last = if to < cl.len() { source_at(runs[cl[to].run], cl[to].at) }
+        else if runs.len() > 0 { runs[runs.len() - 1].src1 } else { 0 }
+    let _ = next
+    out.stops.push(Stop { x, src: last })
+    out.w = x
+    out
+}
+
+/// The source byte a display offset of a run stands for: exact where the run shows its source,
+/// otherwise its nearer end.
+priv fn source_at(r: Run, at: u64) -> u64 {
+    if r.text.len() == r.src1 - r.src0 { return r.src0 + at }
+    if at * 2 < r.text.len() { r.src0 } else { r.src1 }
+}
+
+/// The line and x of the caret before source byte `src`. At a wrap it stands at the start of
+/// the lower line.
+pub fn Laid.caret(l: Laid, src: u64) -> (u64, f32) {
+    let best: (u64, f32) = (0, 0.0)
+    for i in 0..l.lines.len() {
+        let stops = l.lines[i].stops.view_of()
+        for k in 0..stops.len() {
+            if stops[k].src > src { return best }
+            // The end of a wrapped line is the start of the next.
+            if k + 1 == stops.len() && i + 1 < l.lines.len() && l.lines[i + 1].stops[0].src == stops[k].src { continue }
+            if stops[k].src <= src { best = (i, stops[k].x) }
+        }
+    }
+    best
+}
+
+/// The source byte the caret takes for a point on line `line`.
+pub fn Laid.nearest(l: Laid, line: u64, x: f32) -> u64 {
+    if l.lines.len() == 0 { return 0 }
+    let i = if line < l.lines.len() { line } else { l.lines.len() - 1 }
+    let stops = l.lines[i].stops.view_of()
+    let wraps = i + 1 < l.lines.len() && l.lines[i + 1].stops[0].src == stops[stops.len() - 1].src
+    // On a wrapped line the end belongs to the next one, so the caret stops before its last space.
+    let n = if wraps && stops.len() > 1 { stops.len() - 1 } else { stops.len() }
+    let best: u64 = 0
+    for k in 1..n { if std.f32.abs(stops[k].x - x) <= std.f32.abs(stops[best].x - x) { best = k } }
+    stops[best].src
+}
+
+pub fn Laid.line_at(l: Laid, y: f32) -> u64 {
+    if y <= 0.0 || l.line_h <= 0.0 { return 0 }
+    let i = (y / l.line_h).to_u64()
+    if i < l.lines.len() { i } else { l.lines.len() - 1 }
+}
+
+/// The run whose words are under a point, when they name something.
+pub fn Laid.link(l: Laid, x: f32, y: f32) -> Option<Target> {
+    if y < 0.0 || y >= l.height() { return .None }
+    for p in l.lines[l.line_at(y)].pieces {
+        let r = l.runs[p.run]
+        if x >= p.x && x < p.x + p.w && r.target.len() > 0 && r.kind != Tok.Punct { return .Some(Target { name: r.target.clone(), kind: r.kind }) }
+    }
+    .None
+}
+
+/// The rectangles a selection covers: a line, and its x from and to.
+pub fn Laid.covered(l: Laid, lo: u64, hi: u64) -> Vec<(u64, f32, f32)> {
+    let out: Vec<(u64, f32, f32)> = []
+    if lo >= hi { return out }
+    let (a, ax) = l.caret(lo)
+    let (b, bx) = l.caret(hi)
+    for i in a..b + 1 {
+        let from = if i == a { ax } else { 0.0 }
+        let to = if i == b { bx } else { l.lines[i].w + 4.0 }
+        if to > from { out.push((i, from, to)) }
+    }
+    out
+}

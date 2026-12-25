@@ -1,0 +1,52 @@
+/// Settings: what recording a shortcut takes and leaves, and what is written for it.
+namespace grove.app
+
+test "a shortcut being recorded leaves undo alone, and ends when Settings is left" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n")])?
+        h.a.run("settings")
+        h.a.act(Act.Tab { name: "Shortcuts" })
+        h.a.act(Act.Record { id: "back" })
+        h.key("Cmd+z")
+        assert h.a.recording == "back"
+        assert h.a.set.keys.len() == 0
+        assert h.a.key_note == "⌘Z is Undo, which keeps its keys."
+        h.a.go_back()
+        h.go()
+        assert h.a.recording.len() == 0
+        clear_folder(home)
+    } }
+}
+
+test "restoring a shortcut takes its keys back and keeps nothing of its own" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n")])?
+        h.a.set.path = "$home/config/settings.json"
+        h.a.act(Act.Record { id: "journals" })
+        h.key("Cmd+[")
+        h.a.act(Act.RestoreKey { id: "back" })
+        h.go()
+        let kept = load_settings(h.a.set.path).keys
+        assert kept.len() == 1
+        assert kept[0].id == "journals" && kept[0].key == ""
+        h.a.act(Act.Record { id: "journals" })
+        h.key("Cmd+j")
+        h.a.act(Act.Record { id: "journals" })
+        h.key("Delete")
+        assert load_settings(h.a.set.path).keys[0].key == ""
+        clear_folder(home)
+    } }
+}
+
+test "a question half written is added to, not typed over" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n")])?
+        h.a.start_typing(What.Draft, "What should")
+        h.type(" I plant?")
+        assert h.a.typing is .Some(t) && t.input.text == "What should I plant?"
+        clear_folder(home)
+    } }
+}

@@ -1,0 +1,184 @@
+/// The outline as held in memory. A document owns its blocks in one list and names them by
+/// their place in it, so a block keeps its id wherever it moves.
+namespace grove.core
+
+/// Stands for the page itself where a block's parent is asked for.
+pub const ROOT: u32 = 4_294_967_295
+
+@derive(Eq)
+pub struct Prop {
+    pub key: str
+    pub value: str
+}
+
+/// One outline node: a bullet and everything under it.
+pub struct Block {
+    /// What the person edits: the marker and text, further lines joined with "\n", without the
+    /// property lines.
+    pub content: str = ""
+    pub props: Vec<Prop> = []
+    /// `TODO`, `DOING` and so on; empty for a block that is no task.
+    pub marker: str = ""
+    pub priority: str = ""
+    pub id: str = ""
+    pub collapsed: bool = false
+    /// The text before the page's first bullet.
+    pub pre: bool = false
+    pub page_refs: Vec<str> = []
+    pub block_refs: Vec<str> = []
+    pub children: Vec<u32> = []
+    /// Content or properties changed since they were read: the lines are written from them.
+    pub edited: bool = false
+    // The lines this block owns, as read: `head` its bullet line and what is indented under it,
+    // `tail` the lines after those, up to the next bullet, that are not part of it. They are
+    // written back as they are while the block is neither edited nor moved.
+    head: Vec<u8> = []
+    tail: Vec<u8> = []
+    /// The bullet line's indentation, and the depth it was read at (-1 for a new block).
+    indent: Vec<u8> = []
+    depth: i64 = 0
+    /// The run of the code fence its lines leave open (0 for none): a deeper bullet after them
+    /// reads as its text, not a child.
+    open_fence: u64 = 0
+}
+
+/// A parsed page. Every byte of the file belongs to exactly one block's `head` or `tail`, so
+/// writing an unedited page returns the file byte for byte, valid UTF-8 or not.
+pub struct Doc {
+    pub blocks: Vec<Block> = []
+    /// The top-level blocks. Text before the first bullet is the first of them, with `pre` set.
+    pub top: Vec<u32> = []
+    bom: bool = false
+    /// The file's usual indent step and line ending.
+    indent_unit: str = "\t"
+    newline: str = "\n"
+    /// Whether the last line had an ending; an edit that moves it keeps the file's way.
+    final_newline: bool = true
+}
+
+pub fn Doc.new() -> Doc { Doc {} }
+
+pub fn Doc.add(mut d: Doc, move b: Block) -> u32 {
+    d.blocks.push(move b)
+    (d.blocks.len() - 1).to_u32()
+}
+
+pub fn Doc.at(d: Doc, id: u32) -> view Block { d.blocks[id.to_u64()] }
+
+/// The blocks directly under `parent`, or the page's own for [[ROOT]].
+pub fn Doc.children(d: Doc, parent: u32) -> [u32] {
+    if parent == ROOT { d.top.view_of() } else { d.blocks[parent.to_u64()].children.view_of() }
+}
+
+pub fn Doc.insert_child(mut d: Doc, parent: u32, i: u64, id: u32) {
+    if parent == ROOT {
+        let _ = try d.top.insert(i, id)
+    } else {
+        let _ = try d.blocks[parent.to_u64()].children.insert(i, id)
+    }
+}
+
+pub fn Doc.append_child(mut d: Doc, parent: u32, id: u32) {
+    let n = d.children(parent).len()
+    d.insert_child(parent, n, id)
+}
+
+pub fn Doc.remove_child(mut d: Doc, parent: u32, i: u64) {
+    if parent == ROOT {
+        let _ = d.top.try_remove(i)
+    } else {
+        let _ = d.blocks[parent.to_u64()].children.try_remove(i)
+    }
+}
+
+/// Where a block is: itself, its parent ([[ROOT]] at the top) and its place under it.
+@derive(Copy, Eq)
+pub struct Place {
+    pub id: u32
+    pub parent: u32
+    pub index: u64
+}
+
+/// The block at a path of indexes from the top.
+pub fn Doc.locate(d: Doc, path: [u64]) -> Option<Place> {
+    if path.len() == 0 { return .None }
+    let found = Place { id: ROOT, parent: ROOT, index: 0 }
+    for i in path {
+        let kids = d.children(found.id)
+        if i >= kids.len() { return .None }
+        found = Place { id: kids[i], parent: found.id, index: i }
+    }
+    .Some(found)
+}
+
+/// The path of a block, or none when it is no longer on the page.
+pub fn Doc.path_of(d: Doc, id: u32) -> Option<Vec<u64>> {
+    let path: Vec<u64> = []
+    if d.find_under(ROOT, id, mut path) { .Some(path) } else { .None }
+}
+
+priv fn Doc.find_under(d: Doc, parent: u32, id: u32, mut path: Vec<u64>) -> bool {
+    let i: u64 = 0
+    for kid in d.children(parent) {
+        path.push(i)
+        if kid == id || d.find_under(kid, id, mut path) { return true }
+        let _ = path.try_pop()
+        i += 1
+    }
+    false
+}
+
+/// Every block in reading order, each with its path.
+pub fn Doc.walk(d: Doc, visit: (u32, [u64]) -> ()) {
+    let path: Vec<u64> = []
+    d.walk_under(ROOT, mut path, visit)
+}
+
+priv fn Doc.walk_under(d: Doc, parent: u32, mut path: Vec<u64>, visit: (u32, [u64]) -> ()) {
+    let i: u64 = 0
+    for kid in d.children(parent) {
+        path.push(i)
+        visit(kid, path.view_of())
+        d.walk_under(kid, mut path, visit)
+        let _ = path.try_pop()
+        i += 1
+    }
+}
+
+/// How many blocks the page shows, those no longer on it left out.
+pub fn Doc.count(d: Doc) -> u64 { d.count_under(ROOT) }
+
+priv fn Doc.count_under(d: Doc, parent: u32) -> u64 {
+    let n: u64 = 0
+    for kid in d.children(parent) { n += 1 + d.count_under(kid) }
+    n
+}
+
+/// Marks a block edited after its content or properties changed, and reads its marker and
+/// references again.
+pub fn Doc.touch(mut d: Doc, id: u32) {
+    let i = id.to_u64()
+    d.blocks[i].edited = true
+    d.blocks[i].derive()
+}
+
+pub fn Doc.set_content(mut d: Doc, id: u32, content: str) {
+    d.blocks[id.to_u64()].content = content.clone()
+    d.touch(id)
+}
+
+/// Keeps the fold state in the file, for a block with no children of its own too.
+pub fn Doc.set_collapsed(mut d: Doc, id: u32, collapsed: bool) {
+    let i = id.to_u64()
+    d.blocks[i].collapsed = collapsed
+    d.blocks[i].props.retain { p => p.key != "collapsed" }
+    if collapsed { d.blocks[i].props.push(Prop { key: "collapsed", value: "true" }) }
+    d.blocks[i].edited = true
+}
+
+/// A block made here rather than read.
+pub fn Block.made(move content: str) -> Block {
+    let b = Block { content, edited: true, depth: -1 }
+    b.derive()
+    b
+}

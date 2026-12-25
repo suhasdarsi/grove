@@ -1,0 +1,410 @@
+/// Deleted pages. A deleted page's file moves to grove/.recycle, named after its path with `/`
+/// as `_` (`pages/x.md` is `pages_x.md`), or, when that is taken, into a numbered folder there
+/// under the same name, so a name always says the file it was. Any `.md` file so named is a
+/// deleted page, whoever put it there.
+///
+/// Nothing here follows a link out: grove/.recycle itself must not be one, entries are read and
+/// removed as what they were listed as, and a link among them is moved or removed itself.
+namespace grove.core
+
+/// Says when each entry was deleted, by its name there. A file's own times are never touched
+/// (they are its last edit); an entry without a record goes by its file's time.
+priv const RECYCLE_INDEX: str = "deleted.json"
+
+/// A deleted page's file.
+pub struct Recycled {
+    /// Where it is, relative to the graph, and the file it was.
+    pub file: str
+    pub from: str
+    pub page: str
+    pub moved: std.time.Timestamp
+    /// A symbolic link, deleted as itself.
+    pub link: bool = false
+    priv info: std.sys.Stat
+}
+
+/// Whether two listings are of one entry: the same file, with the same record, size and time.
+pub fn Recycled.same(a: Recycled, b: Recycled) -> bool {
+    a.file == b.file && a.moved.ns == b.moved.ns && a.link == b.link && same_info(a.info, b.info)
+}
+
+priv fn same_info(a: std.sys.Stat, b: std.sys.Stat) -> bool {
+    a.inode == b.inode && a.inode_hi == b.inode_hi && a.dev == b.dev && a.len == b.len && a.modified.ns == b.modified.ns && a.mode == b.mode
+}
+
+/// Moves a page's file to Trash and answers where it went. References to the page stay: it lives
+/// on as a page without a file.
+pub fn Graph.trash(mut g: Graph, name: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { Error } {
+    g.unambiguous(name)?
+    let .Some(p) = g.find(name) else { fail Error.new("no such page \"$name\"") }
+    g.trash_page(p)?
+}
+
+pub fn Graph.trash_page(mut g: Graph, p: u32) -> str needs { std.sys.Fs, std.sys.Clock } fails { Error } {
+    let i = p.to_u64()
+    let file = g.pages[i].file.clone()
+    if file.len() == 0 { fail Error.new("page \"${g.pages[i].name}\" has no file") }
+    let base = file.replace("/", "_")
+    // "pages_" would make a long name longer than a file's can be: in a folder of its kind.
+    if base.len() > 255 { base = file.clone() }
+    let sub = base.clone()
+    let n: u64 = 2
+    loop {
+        let at = "$RECYCLE_DIR/$sub"
+        within(g.dir, parent_dir(at))?
+        make_dirs(std.path.join(g.dir, parent_dir(at)))?
+        match try std.sys.Fs.lstat(std.path.join(g.dir, at)) {
+            .Ok(_) => {}
+            .Err(e) => {
+                if e.kind == std.sys.IoKind.NotFound { break }
+                fail io_error(e)
+            }
+        }
+        sub = "$n/$base"
+        n += 1
+    }
+    let to = "$RECYCLE_DIR/$sub"
+    try { std.sys.Fs.rename(std.path.join(g.dir, file), std.path.join(g.dir, to))? } catch { e => fail io_error(e) }
+    g.pages[i].file = ""
+    g.pages[i].doc = Doc {}
+    if (try recycle_root(g.dir)) is .Ok(root) {
+        let now = std.sys.Clock.wall()
+        update_index(root, .Some((sub.clone(), now)), [])
+    }
+    to
+}
+
+/// grove/.recycle's real path; refused when it, or grove/, is a symbolic link.
+priv fn recycle_root(dir: str) -> str needs { std.sys.Fs } fails { Error } {
+    let root = try { std.path.join(std.sys.Fs.resolve(dir)?, RECYCLE_DIR) } catch { e => fail io_error(e) }
+    // Resolving a path does not say that nothing is there.
+    if is_missing(root) { fail Error { message: "$root: no such folder", kind: .NotFound } }
+    let real = try { std.sys.Fs.resolve(root)? } catch { e => fail io_error(e) }
+    if real != root { fail Error.new("$RECYCLE_DIR leads elsewhere through a symbolic link; nothing purged") }
+    root
+}
+
+/// The deletion records; one that can't be read is none.
+priv fn read_index(root: str) -> Vec<(str, std.time.Timestamp)> needs { std.sys.Fs } {
+    let none: Vec<(str, std.time.Timestamp)> = []
+    let .Ok(data) = try std.sys.Fs.read_regular_bounded_nofollow(std.path.join(root, RECYCLE_INDEX), 16_777_216) else { return none }
+    let .Ok(v) = try std.json.Value.parse_bytes(data.view_of()) else { return none }
+    let out: Vec<(str, std.time.Timestamp)> = []
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let .Ok(t) = try std.time.parse_rfc3339(values[i].as_str() ?? "") else { return none }
+            out.push((keys[i].clone(), t))
+        }
+    }
+    out
+}
+
+/// Changes the records, dropping those of entries no longer there. Written to a new file, then
+/// renamed over the old: never through a link.
+priv fn update_index(root: str, add: Option<(str, std.time.Timestamp)>, gone: [str]) needs { std.sys.Fs } {
+    let list = read_index(root)
+    if add is .Some(r) { list.push(r.clone()) }
+    list.sort_by { a, b => std.text.cmp(a.0, b.0) }
+    let flat = "{"
+    for i in 0..list.len() {
+        // The last record of a name is the newest.
+        if is_missing(std.path.join(root, list[i].0)) || holds_text(gone, list[i].0) || (i + 1 < list.len() && list[i + 1].0 == list[i].0) { continue }
+        if flat.len() > 1 { flat.push(",") }
+        flat.push(std.json.encode(list[i].0))
+        flat.push(":")
+        flat.push(std.json.encode(std.time.format_rfc3339(list[i].1)))
+    }
+    flat.push("}")
+    let out = std.json.format_pretty(flat) ?? flat.clone()
+    out.push("\n")
+    let path = std.path.join(root, RECYCLE_INDEX)
+    if (try write_temp(path, out)) is .Ok(tmp) { if (try std.sys.Fs.rename(tmp, path)) is .Err(_) { drop_file(tmp) } }
+}
+
+priv fn holds_text(list: [str], s: str) -> bool {
+    for x in list { if x == s { return true } }
+    false
+}
+
+priv fn is_folder_number(name: str) -> bool { name.len() > 0 && name.len() < 19 && all_digits(name) }
+
+/// The file a recycled one was, from its name exactly.
+priv fn recycled_from(rel: str) -> Option<str> {
+    let name = rel.clone()
+    let cut = std.text.find_byte_in(rel, 0, rel.len(), '/')
+    if cut < rel.len() && is_folder_number(rel[..cut]) { name = rel[cut + 1..].clone() }
+    let nested = name.contains("/")
+    for sub in ["pages", "journals"] {
+        let head = if nested { "$sub/" } else { "${sub}_" }
+        if !name.starts_with(head) { continue }
+        let rest = name[head.len()..].clone()
+        if rest.ends_with(".md") && rest != ".md" && !rest.contains("/") { return .Some("$sub/$rest") }
+    }
+    .None
+}
+
+/// The page the file held: a day's journal by its title, a page by its file's name.
+priv fn recycled_page(from: str, format: str) -> str {
+    if from.starts_with("journals/") {
+        let base = from[9..].clone()
+        if (try journal_date(base)) is .Ok(date) { return journal_name(date, format) ?? date.clone() }
+        return without_md(base).to_owned()
+    }
+    page_name(from[std.text.find_byte_in(from, 0, from.len() - 1, '/') + 1..])
+}
+
+/// The deleted pages, newest first.
+pub fn list_recycled(dir: str) -> Vec<Recycled> needs { std.sys.Fs } fails { Error } {
+    let root = try { recycle_root(dir)? } catch {
+        Error { message, kind } => {
+            if kind == .NotFound { return [] }
+            fail Error { message: message.clone(), kind }
+        }
+    }
+    list_root(root, dir)?
+}
+
+priv fn list_root(root: str, dir: str) -> Vec<Recycled> needs { std.sys.Fs } fails { Error } {
+    let index = read_index(root)
+    let format = read_config(dir).config.format()
+    let out: Vec<Recycled> = []
+    let folders: Vec<str> = [""]
+    let entries = try { std.sys.Fs.list(root)? } catch { e => fail io_error(e) }
+    for e in entries { if e.kind == std.sys.FileKind.Dir && is_folder_number(e.name) { folders.push("${e.name}/") } }
+    for f in folders {
+        // pages/ and journals/ hold names too long for "pages_".
+        for sub in ["", "pages/", "journals/"] {
+            let at = "$f$sub"
+            if at.len() > 0 {
+                let here = std.path.join(root, at[..at.len() - 1].clone())
+                let real = match try std.sys.Fs.lstat(here) { .Ok(st) => st.kind == std.sys.FileKind.Dir, .Err(_) => false }
+                if !real { continue }
+            }
+            let .Ok(files) = try std.sys.Fs.list(std.path.join(root, at)) else { continue }
+            for e in files {
+                if e.kind == std.sys.FileKind.Dir { continue }
+                let rel = "$at${e.name}"
+                let .Some(from) = recycled_from(rel) else { continue }
+                let .Ok(info) = try std.sys.Fs.lstat(std.path.join(root, rel)) else { continue }
+                let link = info.kind == std.sys.FileKind.Symlink
+                if !link && info.kind != std.sys.FileKind.File { continue }
+                let moved = info.modified
+                for (name, when) in index { if name == rel { moved = when } }
+                out.push(Recycled { file: "$RECYCLE_DIR/$rel", page: recycled_page(from, format), from, moved, link, info })
+            }
+        }
+    }
+    out.sort_by { a, b =>
+        if a.moved.ns != b.moved.ns {
+            if a.moved.ns > b.moved.ns { Ordering.Less } else { Ordering.Greater }
+        } else {
+            std.text.cmp(a.file, b.file)
+        }
+    }
+    out
+}
+
+pub struct Purged {
+    pub gone: Vec<str> = []
+    /// Entries no longer there or no longer the same, left as they are.
+    pub left: Vec<Recycled> = []
+    /// Why it stopped; empty when it did not.
+    pub failure: str = ""
+}
+
+priv fn in_recycle(file: str) -> str {
+    let f = trim(file).to_owned()
+    if f.starts_with("$RECYCLE_DIR/") { f } else { "$RECYCLE_DIR/$f" }
+}
+
+/// Deletes recycled files for good, each as [[list_recycled]] names it, or every one. A name
+/// that is not an entry is refused, and nothing is removed when any is. Dry, it removes nothing
+/// and says what would go.
+pub fn purge(dir: str, files: [str], all: bool, dry: bool) -> Purged needs { std.sys.Fs } fails { Error } {
+    let list = list_recycled(dir)?
+    let entries: Vec<Recycled> = []
+    if all { entries = list.clone() }
+    for f in files {
+        let file = in_recycle(f)
+        let known = false
+        for r in list {
+            if r.file != file { continue }
+            known = true
+            let have = false
+            for e in entries { if e.file == file { have = true } }
+            if !have { entries.push(r.clone()) }
+        }
+        if !known { fail Error.new("$file is not a deleted page in $RECYCLE_DIR (grove recycled lists them); nothing purged") }
+    }
+    let done = purge_entries(dir, entries, dry)?
+    if done.failure.len() == 0 && done.left.len() > 0 {
+        done.failure = "${done.left[0].file} changed or went while it was being purged; left as it is"
+    }
+    done
+}
+
+/// Deletes exactly the entries given, as a listing gave them. One no longer there, or no longer
+/// the same, is left. A link is removed itself; an emptied numbered folder goes too.
+pub fn purge_entries(dir: str, entries: [Recycled], dry: bool) -> Purged needs { std.sys.Fs } fails { Error } {
+    let out = Purged {}
+    let root = recycle_root(dir)?
+    let now = list_root(root, dir)?
+    let gone: Vec<str> = []
+    for e in entries {
+        let still = false
+        for r in now { if r.same(e) { still = true } }
+        let rel = e.file[RECYCLE_DIR.len() + 1..].clone()
+        if !still || !is_still(root, rel, e.info) {
+            out.left.push(e.clone())
+            continue
+        }
+        if dry {
+            out.gone.push(e.file.clone())
+            continue
+        }
+        let done = try { std.sys.Fs.remove(std.path.join(root, rel))?; "" } catch { x => io_error(x).message.clone() }
+        if done.len() > 0 {
+            out.failure = move done
+            break
+        }
+        out.gone.push(e.file.clone())
+        if rel.contains("/") { remove_empty_dir(std.path.join(root, parent_dir(rel))) }
+        gone.push(move rel)
+    }
+    if gone.len() > 0 { update_index(root, .None, gone) }
+    out
+}
+
+/// Whether an entry is still the file listed, in folders that are still folders: checked again
+/// just before it is touched.
+priv fn is_still(root: str, rel: str, info: std.sys.Stat) -> bool needs { std.sys.Fs } {
+    if (try std.sys.Fs.resolve(parent_dir(std.path.join(root, rel)))) is .Ok(real) {
+        let want = if rel.contains("/") { std.path.join(root, parent_dir(rel)) } else { root.clone() }
+        if real != want { return false }
+    } else {
+        return false
+    }
+    match try std.sys.Fs.lstat(std.path.join(root, rel)) { .Ok(st) => same_info(st, info), .Err(_) => false }
+}
+
+priv fn gone_error(file: str) -> Error { Error { message: "$file: no longer the one shown in Trash (it changed or went)", kind: .Changed } }
+
+priv const RESTORE_HINT: str = "; nothing restored. Restore it under another page name with --as <page name>"
+
+/// Puts a recycled file back as the file it was, or as the file of the page named `as`, and
+/// answers that file. Never over a file, nor beside another that reads as the same page. The
+/// file keeps its modification time and permissions; a link goes back as the link. When the
+/// Trash copy changes or cannot be removed, the restored one is taken back.
+pub fn restore(dir: str, file: str, as_page: str) -> str needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+    restore_from(dir, in_recycle(file), as_page, .None)?
+}
+
+/// [[restore]] of the exact entry a listing gave.
+pub fn restore_entry(dir: str, entry: Recycled, as_page: str) -> str needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+    restore_from(dir, entry.file, as_page, .Some(entry.clone()))?
+}
+
+priv fn restore_from(dir: str, file: str, as_page: str, want: Option<Recycled>) -> str needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+    let rel = file[RECYCLE_DIR.len() + 1..].clone()
+    let .Some(old) = recycled_from(rel) else { fail Error.new("$file is not a recycled page") }
+    let from = old.clone()
+    let root = try { recycle_root(dir)? } catch {
+        Error { message, kind } => {
+            if want is .Some(_) && kind == .NotFound { fail gone_error(file) }
+            fail Error { message: message.clone(), kind }
+        }
+    }
+    let src = std.path.join(root, rel)
+    let info = try { std.sys.Fs.lstat(src)? } catch {
+        e => {
+            if want is .Some(_) && e.kind == std.sys.IoKind.NotFound { fail gone_error(file) }
+            fail io_error(e)
+        }
+    }
+    if want is .Some(w) {
+        let moved = info.modified
+        for (name, when) in read_index(root) { if name == rel { moved = when } }
+        if !same_info(info, w.info) || moved.ns != w.moved.ns { fail gone_error(file) }
+    }
+    let format = read_config(dir).config.format()
+    let name = recycled_page(from, format)
+    if trim(as_page).len() > 0 {
+        name = trim(as_page).to_owned()
+        if has_any(name, b"[]") { fail Error.new("a page name cannot hold [[ or ]]") }
+        from = file_for(name, format)
+    }
+    // As the loader reads it, or it would be lost to Grove.
+    try { loads_as(from)? } catch {
+        Error { message, .. } => fail Error.new("$message; nothing restored. Restore it under a page name with --as <page name>")
+    }
+    within(dir, from)?
+    let dst = std.path.join(dir, from)
+    let taken = Error { message: "$from exists$RESTORE_HINT", kind: .Taken }
+    match try std.sys.Fs.lstat(dst) {
+        .Ok(_) => fail taken
+        .Err(e) => { if e.kind != std.sys.IoKind.NotFound { fail io_error(e) } }
+    }
+    let g = try { load_graph(dir)? } catch {
+        Error { message, .. } => fail Error.new("cannot check whether page \"$name\" exists: $message; nothing restored")
+    }
+    if g.find(name) is .Some(p) {
+        let other = g.pages[p.to_u64()].file.clone()
+        if other.len() > 0 { fail Error { message: "a page \"$name\" exists ($other)$RESTORE_HINT", kind: .Taken } }
+    }
+    make_dirs(parent_dir(dst))?
+    let made = try { put_back(src, info, dst)? } catch {
+        e => {
+            if e.kind == std.sys.IoKind.Exists { fail taken }
+            fail io_error(e)
+        }
+    }
+    let why = ""
+    if !is_still(root, rel, info) {
+        why = "no longer the one shown in Trash (it changed or went)"
+    } else {
+        // The Trash copy stays if another editor has taken over the live one.
+        match try std.sys.Fs.lstat(dst) {
+            .Ok(st) => { if !same_info(st, made) { fail Error.new("could not verify the restored copy at $from (the restored copy changed); $file was left in Trash") } }
+            .Err(_) => fail Error.new("$from went away during restore; $file was left in Trash")
+        }
+        why = try { std.sys.Fs.remove(src)?; "" } catch { e => io_error(e).message.clone() }
+    }
+    if why.len() > 0 {
+        // Taken back only while it is still the file made here.
+        if (try std.sys.Fs.lstat(dst)) is .Ok(st) {
+            if !same_info(st, made) { fail Error.new("$file could not be removed from Trash ($why); $from changed after it was restored and was left in place") }
+            if (try std.sys.Fs.remove(dst)) is .Err(e) {
+                fail Error.new("restored to $from, but $file could not be removed from Trash ($why), nor the restored page taken back (${e.kind.message()}): both files exist now")
+            }
+        }
+        fail Error { message: "$file could not be removed from Trash: $why; nothing restored", kind: .Changed }
+    }
+    if rel.contains("/") { remove_empty_dir(std.path.join(root, parent_dir(rel))) }
+    update_index(root, .None, [rel.clone()])
+    from
+}
+
+/// Writes a recycled file as a new one, never over another, with its permissions and
+/// modification time, or makes the same link; and answers what it made.
+priv fn put_back(src: str, info: std.sys.Stat, dst: str) -> std.sys.Stat needs { std.sys.Fs } fails { std.sys.IoError } {
+    if info.kind == std.sys.FileKind.Symlink {
+        std.sys.Fs.symlink(std.sys.Fs.read_link(src)?, dst)?
+        return std.sys.Fs.lstat(dst)?
+    }
+    let data = std.sys.Fs.read_regular_bounded_nofollow(src, info.len + 1)?
+    if !same_info(std.sys.Fs.lstat(src)?, info) || data.len() != info.len { fail std.sys.io_of(std.os.EBUSY, src) }
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(dst), std.sys.OpenHow.CreateNew, 0o600)?
+    defer std.sys.Fs.close_quiet(move fd)
+    try {
+        std.sys.Fs.write_all(fd, data.view_of())?
+        std.sys.set_file_mode(fd, info.mode.to_u32() & 0o777)?
+        std.sys.Fs.set_times_fd(fd, std.sys.FileTime.At { value: info.modified }, std.sys.FileTime.At { value: info.modified })?
+        std.sys.Fs.sync(fd, std.os.SyncMode.Stable)?
+        std.sys.Fs.stat_fd(fd)?
+    } catch {
+        e => {
+            drop_file(dst)
+            fail e
+        }
+    }
+}

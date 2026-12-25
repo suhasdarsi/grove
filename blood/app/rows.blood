@@ -1,0 +1,940 @@
+/// The note as rows: which there are, how high each is, and what is at a point.
+namespace grove.app
+
+@derive(Copy, Eq, Show)
+pub enum RowKind {
+    Title, Tags, Field, PageText, Day, Block, Prop, Empty, Refs, Unlinked, RefPage, QueryHead, QueryNote, Result, Group, Gap
+    /// The lists: a title, a line to filter by, a page or tag, one that was deleted, and nothing found.
+    ListTitle, Search, Listed, Deleted, Blank
+    /// A tag's results.
+    TagTitle, Tools, TableHead, TableRow, Cards
+    /// Settings.
+    CardHead, Set, Note, Choice, Palettes, Known, Site
+}
+
+/// A small control at the end of a row, or in a bar.
+pub struct Button { label: str, act: Act, on: bool = false, icon: str = "", danger: bool = false }
+
+/// A result as a card: its title and the start of its text laid in lines, and what its foot says.
+pub struct Card { page: u32, block: u32, title: str, body: str, values: Vec<(str, str)>, from: str = "", title_at: u32 = NONE, body_at: u32 = NONE }
+
+pub struct Row {
+    kind: RowKind
+    page: u32 = NONE
+    block: u32 = NONE
+    parent: u32 = NONE
+    depth: u64 = 0
+    /// For each level a line runs down beside the row: 1 through it, 2 to its bullet, 0 none.
+    guides: Vec<u8> = []
+    open: bool = false
+    kids: bool = false
+    ref: bool = false
+    unlinked: bool = false
+    /// Its children open by themselves, as a note.
+    note: bool = false
+    /// Shown here from another place: only its text and task are changed here.
+    carried: bool = false
+    query: bool = false
+    /// The tag's field this block writes.
+    field: str = ""
+    label: str = ""
+    detail: str = ""
+    icon: str = ""
+    act: Act = Act.Nothing
+    buttons: Vec<Button> = []
+    cards: Vec<Card> = []
+    /// A table's line: what each column says.
+    cells: Vec<str> = []
+    /// The fields of a query's columns.
+    names: Vec<str> = []
+    /// Its place in a card of settings: 1 the first, 2 the last, 3 both.
+    edge: u8 = 0
+    /// Under a tag's definition: it is a field the tag gives.
+    def: bool = false
+    /// The number of a block's property.
+    at: u64 = 0
+    y: f32 = 0.0
+    h: f32 = 0.0
+    laid: u32 = NONE
+    tx: f32 = 0.0
+    ty: f32 = 0.0
+}
+
+/// Which text a set of lines was laid from.
+pub struct LaidKey { at: u32, text: str, width: f32, size: f32, weight: u32, turn: u64 = 0, note: bool = false }
+
+/// A search of every page, kept until a page changes.
+pub struct Found { key: str, turn: u64, list: Vec<(u32, u32)> }
+
+const GUTTER: f32 = 64.0
+const INDENT: f32 = 24.0
+const BULLET: f32 = 12.0
+const BULLET_GAP: f32 = 8.0
+const ROW_GAP: f32 = 6.0
+const STRIP: f32 = 52.0
+const SIDE: f32 = 226.0
+const CHECK: f32 = 24.0
+
+pub fn App.side_w(a: App) -> f32 {
+    if a.screen == .Settings { return std.f32.min(SIDE, std.f32.max(176.0, a.w - 520.0)) }
+    if a.side_hidden || a.focus_mode || a.compact() { 0.0 } else { SIDE }
+}
+
+/// Too narrow for the sidebar beside the note, or beside it and the sheet at the right: it
+/// opens over them instead.
+fn App.compact(a: App) -> bool { !a.focus_mode && a.screen != .Settings && (a.w < 540.0 || a.pane_count() > 0 && a.w < SIDE + 680.0) }
+
+/// The room the chat, or the panel beside a note, takes at the right.
+fn App.right_w(a: App) -> f32 { if a.pane_w > 0.0 { return a.pane_w }; let c = a.chat_w(); if c > 0.0 { c } else { a.panel_w() } }
+
+/// The lists take more room than a note.
+fn App.on_library(a: App) -> bool { a.screen == .Review || a.screen == .Activity || a.screen == .Object }
+
+fn App.on_list(a: App) -> bool { a.screen == .Pages || a.screen == .Untagged || a.screen == .Tags || a.screen == .Trash }
+
+/// The writing column: where it starts and how wide it is.
+pub fn App.column(a: App) -> (f32, f32) {
+    let (x, w) = a.sheet_area()
+    let room = std.f32.max(200.0, w)
+    if a.at > 0 { return (x, room) }
+    let most = if a.screen == .Tag { room } else if a.screen == .Settings { 780.0 } else if a.on_library() { 800.0 } else if a.on_list() { 1120.0 } else { a.look.col_max + 2.0 * a.gutter() }
+    let w = std.f32.min(room, most)
+    (x + (room - w) / 2.0, w)
+}
+
+fn text_left(depth: u64) -> f32 { GUTTER + INDENT * depth.to_f32() + BULLET + BULLET_GAP }
+
+fn App.gutter(a: App) -> f32 {
+    if a.at > 0 { return PANE_GUT }
+    if a.screen == .Settings { return 24.0 }
+    if a.screen == .Tag { return 26.0 }
+    if a.on_library() { return 42.0 }
+    std.f32.min(GUTTER, std.f32.max(24.0, (a.w - a.side_w() - a.right_w() - 280.0) / 4.0))
+}
+
+/// Whether a page is anything yet: a file, or something written that will be one.
+fn App.is_real(a: App, p: u32) -> bool { a.g.pages[p.to_u64()].has_file() || (p.to_u64() < a.files.len() && a.files[p.to_u64()].dirty) }
+
+// ---- searches of every page
+
+/// Pages as references list them: days newest first, then the rest by name.
+fn App.ordered(a: App) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 0..a.g.pages.len() { if a.is_real(i.to_u32()) { out.push(i.to_u32()) } }
+    let keys = [grove.core.lower(p.name) for p in a.g.pages]
+    out.sort_by { x, y =>
+        let p = a.g.pages[x.to_u64()]
+        let q = a.g.pages[y.to_u64()]
+        if p.journal != q.journal { if p.journal { .Less } else { .Greater } }
+        else if p.journal { std.text.cmp(q.date, p.date) }
+        else { std.text.cmp(keys[x.to_u64()], keys[y.to_u64()]) }
+    }
+    out
+}
+
+fn App.found(mut a: App, key: str) -> Vec<(u32, u32)> {
+    let typing = if a.edit is .Some(e) { e.typing } else { false }
+    for f in a.finds { if f.key == key && (f.turn == a.turns || typing) { return f.list.clone() } }
+    let list = a.search_for(key)
+    let kept: Vec<Found> = []
+    for f in a.finds { if f.key != key && f.turn == a.turns { kept.push(f.clone()) } }
+    kept.push(Found { key: key.clone(), turn: a.turns, list: list.clone() })
+    a.finds = move kept
+    list
+}
+
+fn App.search_for(a: App, key: str) -> Vec<(u32, u32)> {
+    let kind = key[..1].clone()
+    let name = key[1..].clone()
+    let low = grove.core.lower(name)
+    let out: Vec<(u32, u32)> = []
+    let order = a.ordered()
+    for p in order {
+        let page = a.g.pages[p.to_u64()]
+        match kind {
+            "#" => page.doc.walk_uses { id, _path =>
+                let b = page.doc.at(id)
+                if has_hash(b) && grove.core.has_tag(grove.core.block_tags(b), name) { out.push((p, id)) }
+            }
+            "d" => if !page.journal || page.date != name { page.doc.walk { id, _path => if task_due(page, id, name) { out.push((p, id)) } } }
+            _ => if !grove.core.same_name(page.name, name) { find_refs(page.doc, NONE, p, name, low, kind == "l", mut out) }
+        }
+    }
+    if kind == "d" {
+        out.sort_by { x, y =>
+            let (xp, xb) = x
+            let (yp, yb) = y
+            let c = std.text.cmp(urgency(a.block(xp, xb)), urgency(a.block(yp, yb)))
+            if c != Ordering.Equal { c } else { std.text.cmp(due_key(a.doc(xp), xb), due_key(a.doc(yp), yb)) }
+        }
+    }
+    out
+}
+
+fn has_hash(b: grove.core.Block) -> bool {
+    if b.pre || b.content.contains("#") { return true }
+    for p in b.props { if p.value.contains("#") { return true } }
+    false
+}
+
+/// The blocks that name a page, linked or not; what is under one is shown with it.
+fn find_refs(d: grove.core.Doc, under: u32, p: u32, name: str, low: str, linked: bool, mut out: Vec<(u32, u32)>) {
+    for id in d.children(under) {
+        let b = d.at(id)
+        if !b.pre {
+            let refers = b.page_refs.len() > 0 && b.refers_to(name)
+            if if linked { refers } else { !refers && grove.core.lower(b.content).contains(low) } { out.push((p, id)); continue }
+        }
+        find_refs(d, id, p, name, low, linked, mut out)
+    }
+}
+
+// ---- tasks due today
+
+const CARRY_LINK: str = "[[Action Item]]"
+
+fn child_value(d: grove.core.Doc, id: u32, name: str, key: str) -> str {
+    for c in d.children(id) {
+        if grove.core.read_field(grove.core.first_line(d.at(c).content).to_owned()) is .Some(f) { if grove.core.same_name(f.name, name) { return f.value.clone() } }
+    }
+    for p in d.at(id).props { if grove.core.same_name(p.key, key) { return p.value.clone() } }
+    ""
+}
+
+fn is_open(marker: str) -> bool { marker == "TODO" || marker == "DOING" || marker == "NOW" || marker == "LATER" || marker == "WAITING" }
+
+fn is_day(s: str) -> bool { (try grove.core.read_date(s)) is .Ok(_) }
+
+fn task_due(p: grove.core.Page, id: u32, day: str) -> bool {
+    if !is_open(p.doc.at(id).marker) { return false }
+    let due = child_value(p.doc, id, "Due", "due")
+    let captured = child_value(p.doc, id, "Captured", "captured")
+    if captured.len() == 0 { captured = p.date.clone() }
+    captured == day || (is_day(due) && std.text.cmp(due, day) != Ordering.Greater)
+}
+
+fn urgency(b: grove.core.Block) -> str { if b.priority.len() == 0 { "Z" } else { b.priority.clone() } }
+
+fn due_key(d: grove.core.Doc, id: u32) -> str {
+    let due = child_value(d, id, "Due", "due")
+    if is_day(due) { due } else { "9999-99-99" }
+}
+
+/// The id Grove gives the block Today's tasks go under, so a second Grove finds the same one.
+fn carry_id(day: str) -> str {
+    let text: [u8] = "grove-feed-v1\0action-item-parent:$day"
+    let h = std.crypto.sha256(text)
+    let out = ""
+    for i in 0..16u64 {
+        let b = h[i]
+        if i == 6 { b = (b & 15u8) | 0x80u8 }
+        if i == 8 { b = (b & 63u8) | 0x80u8 }
+        if i == 4 || i == 6 || i == 8 || i == 10 { out.push("-") }
+        out.push(hex2(b))
+    }
+    out
+}
+
+fn hex2(b: u8) -> str {
+    let d = "0123456789abcdef"
+    let hi = (b >> 4).to_u64()
+    let lo = (b & 15u8).to_u64()
+    "${d[hi..hi + 1]}${d[lo..lo + 1]}"
+}
+
+/// The block on a day's page its tasks are shown under.
+fn App.carry_parent(a: App, p: u32) -> u32 {
+    let id = carry_id(a.g.pages[p.to_u64()].date)
+    let linked = NONE
+    let made = NONE
+    a.doc(p).walk { b, _path =>
+        let block = a.block(p, b)
+        if linked == NONE && !block.pre && block.content == CARRY_LINK { linked = b }
+        if block.id == id { made = b }
+    }
+    if linked != NONE { linked } else { made }
+}
+
+/// Gives Today the block its tasks go under when it has tasks and no such block. Only this
+/// block is written: the tasks stay on their own pages.
+pub fn App.carry(mut a: App) {
+    if a.today.len() == 0 { return }
+    let tasks = a.found("d${a.today}")
+    if tasks.len() == 0 { return }
+    let t = a.today.clone()
+    let p = a.day(t)
+    if a.carry_parent(p) != NONE { return }
+    let props: Vec<grove.core.Prop> = [grove.core.Prop { key: "id", value: carry_id(a.today) }]
+    let _ = a.g.pages[p.to_u64()].doc.append(grove.core.ROOT, CARRY_LINK, move props)
+    a.touch(p)
+}
+
+// ---- rows
+
+fn App.flatten(mut a: App) {
+    let rows: Vec<Row> = []
+    match a.screen {
+        .Journal => {
+            let p = a.page
+            rows.push(Row { kind: .Day, page: p })
+            a.page_rows(p, mut rows)
+            let today = a.g.pages[p.to_u64()].date == a.today
+            if a.desk && today { if a.more_after(p) is .Some(act) { rows.push(Row { kind: .Empty, page: p, icon: "more", act }) } }
+        }
+        .Page => {
+            let p = a.page
+            if a.zoom != NONE { a.zoom_rows(p, mut rows) } else {
+                rows.push(Row { kind: .Title, page: p })
+                a.header_rows(p, mut rows)
+                a.page_rows(p, mut rows)
+                a.ref_rows(p, mut rows)
+            }
+        }
+        .Tag => a.tag_rows(a.page, mut rows)
+        .Pages | .Untagged => a.list_pages(mut rows)
+        .Tags => a.list_tags(mut rows)
+        .Trash => a.list_trash(mut rows)
+        .Settings => a.list_settings(mut rows)
+        .Review | .Activity | .Object => a.list_library(mut rows)
+    }
+    a.rows = move rows
+}
+
+/// What clicking under the journal's last block does: writes in it when it is empty, else in a
+/// new one after it. None while an invitation to write is already there.
+fn App.more_after(a: App, p: u32) -> Option<Act> {
+    let top = a.doc(p).top.view_of()
+    if top.len() == 0 { return .None }
+    let last = top[top.len() - 1]
+    let b = a.block(p, last)
+    if b.pre { return .None }
+    if b.content.len() > 0 { return .Some(Act.StartWriting { page: p }) }
+    let editing = if a.edit is .Some(e) { e.page == p && e.block == last } else { false }
+    if editing || a.only_blank(Row { kind: .Block, page: p, block: last }) { return .None }
+    .Some(if b.children.len() == 0 { Act.EditHere { page: p, block: last } } else { Act.StartWriting { page: p } })
+}
+
+fn App.page_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
+    let n = rows.len()
+    a.walk_rows(p, NONE, 0, [], Row { kind: .Block, page: p }, mut rows)
+    if rows.len() == n { rows.push(Row { kind: .Empty, page: p, act: Act.StartWriting { page: p } }) }
+}
+
+fn guides_of(prefix: [u8], depth: u64, last: bool) -> (Vec<u8>, Vec<u8>) {
+    let own = prefix.to_vec()
+    let under = prefix.to_vec()
+    if depth > 0 {
+        own.push(if last { 2u8 } else { 1u8 })
+        under.push(if last { 0u8 } else { 1u8 })
+    }
+    (own, under)
+}
+
+/// The rows of what is under `parent`; `like` says what they all share.
+fn App.walk_rows(mut a: App, p: u32, parent: u32, depth: u64, prefix: Vec<u8>, like: Row, mut rows: Vec<Row>) {
+    let kids = a.doc(p).children(parent).to_vec()
+    let carried: Vec<(u32, u32)> = []
+    if parent != NONE && !like.ref && !like.query && a.screen == .Journal && p == a.page && a.g.pages[p.to_u64()].date == a.today {
+        if parent == a.carry_parent(p) { carried = a.found("d${a.today}") }
+    }
+    let names = if parent == NONE { [] } else { a.field_rows(p, parent) }
+    for i in 0..kids.len() {
+        let b = kids[i]
+        if a.block(p, b).pre { continue }
+        let r = Row { parent, ..like.clone() }
+        r.block = b
+        for f in names { let (id, name) = f; if id == b { r.field = name.clone(); r.def = grove.core.is_template(a.block(p, parent)) } }
+        a.block_rows(p, b, depth, prefix, i + 1 == kids.len() && carried.len() == 0, move r, mut rows)
+    }
+    for i in 0..carried.len() {
+        let (tp, tb) = carried[i]
+        a.block_rows(tp, tb, depth, prefix, i + 1 == carried.len(), Row { kind: .Block, page: tp, block: tb, ref: true, carried: true }, mut rows)
+    }
+}
+
+fn App.block_rows(mut a: App, p: u32, b: u32, depth: u64, prefix: Vec<u8>, last: bool, move r: Row, mut rows: Vec<Row>) {
+    let (own, under) = guides_of(prefix, depth, last)
+    r.depth = depth
+    r.guides = move own
+    r.note = a.is_note(p, b)
+    let query = grove.core.read_query(a.block(p, b).content)
+    let tasks_here = !r.ref && a.screen == .Journal && p == a.page && a.found_tasks(p, b)
+    r.kids = a.doc(p).children(b).len() > 0 || query is .Some(_) || tasks_here
+    r.open = r.kids && !a.block(p, b).collapsed && !r.note
+    let open = r.open
+    let like = Row { kind: .Block, page: p, ref: r.ref, unlinked: r.unlinked, carried: r.carried, query: r.query }
+    rows.push(move r)
+    a.prop_rows(p, b, depth, under, open, mut rows)
+    if !open || depth > 60 { return }
+    a.walk_rows(p, b, depth + 1, under, like, mut rows)
+    if !like.query { if query is .Some(q) { a.query_rows(p, b, q, depth + 1, mut rows) } }
+}
+
+/// The properties a block shows, one line each under its text.
+fn App.prop_rows(mut a: App, p: u32, b: u32, depth: u64, under: Vec<u8>, open: bool, mut rows: Vec<Row>) {
+    let block = a.block(p, b)
+    let shown: Vec<Row> = []
+    for i in 0..block.props.len() {
+        let x = block.props[i]
+        if grove.core.is_hidden_property(x.key) || grove.core.same_name(x.key, "id") || grove.core.same_name(x.key, "collapsed") { continue }
+        let guides = under.clone()
+        if open { guides.push(1u8) }
+        shown.push(Row { kind: .Prop, page: p, block: b, depth, guides, label: x.key.clone(), detail: x.value.clone(), at: i })
+    }
+    for r in shown { rows.push(r.clone()) }
+}
+
+fn App.found_tasks(mut a: App, p: u32, b: u32) -> bool {
+    if a.g.pages[p.to_u64()].date != a.today || a.block(p, b).content != CARRY_LINK { return false }
+    a.carry_parent(p) == b && a.found("d${a.today}").len() > 0
+}
+
+/// Which children of a tagged block write its tags' fields, one line each.
+fn App.field_rows(a: App, p: u32, b: u32) -> Vec<(u32, str)> {
+    let out: Vec<(u32, str)> = []
+    let block = a.block(p, b)
+    if grove.core.is_template(block) {
+        for c in a.doc(p).children(b) { if grove.core.read_field(grove.core.first_line(a.block(p, c).content).to_owned()) is .Some(f) { out.push((c, f.name.clone())) } }
+        return out
+    }
+    if block.pre || !has_hash(block) { return out }
+    let names: Vec<str> = []
+    for t in grove.core.block_tags(block) { for f in a.defs.of(t) { names.push(f.name.clone()) } }
+    if names.len() == 0 { return out }
+    let seen: Vec<str> = []
+    for c in a.doc(p).children(b) {
+        let kid = a.block(p, c)
+        let .Some(f) = grove.core.read_field(grove.core.first_line(kid.content).to_owned()) else { continue }
+        for n in names {
+            if !grove.core.same_name(n, f.name) || grove.core.has_tag(seen, n) { continue }
+            seen.push(n.clone())
+            if kid.children.len() == 0 && kid.props.len() == 0 && !kid.content.contains("\n") { out.push((c, n.clone())) }
+        }
+    }
+    out
+}
+
+fn App.zoom_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
+    let z = a.zoom
+    rows.push(Row { kind: .Block, page: p, block: z, kids: false, open: true, label: "title" })
+    a.prop_rows(p, z, 0, [], false, mut rows)
+    if !a.block(p, z).pre && has_hash(a.block(p, z)) { a.virtual_rows(p, z, mut rows) }
+    let n = rows.len()
+    a.walk_rows(p, z, 0, [], Row { kind: .Block, page: p }, mut rows)
+    let query = grove.core.read_query(a.block(p, z).content)
+    if query is .Some(q) { a.query_rows(p, z, q, 0, mut rows) }
+    if rows.len() == n { rows.push(Row { kind: .Empty, page: p, act: Act.StartUnder { page: p, block: z } }) }
+}
+
+/// The page's tags, and the fields they define, under its title.
+fn App.header_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
+    if a.g.pages[p.to_u64()].journal { return }
+    let defines = a.doc(p).template() is .Some(_)
+    let h = a.g.pages[p.to_u64()].doc.header(mut a.defs)
+    if defines && h.tags.len() == 0 { rows.push(Row { kind: .Gap, h: 12.0 }); return }
+    let r = Row { kind: .Tags, page: p }
+    for t in h.tags { r.buttons.push(Button { label: a.tag_name(t), act: Act.OpenTag { name: t.clone() } }) }
+    r.buttons.push(Button { label: if h.tags.len() == 0 { "Add type" } else { "" }, icon: "plus", act: Act.AddTag { page: p } })
+    rows.push(move r)
+    let seen: Vec<str> = []
+    for t in h.tags {
+        for f in a.view_fields(t) {
+            if grove.core.has_tag(seen, f.name) { continue }
+            seen.push(f.name.clone())
+            let value = ""
+            for g in h.fields { if grove.core.same_name(g.name, f.name) { value = g.value.clone() } }
+            if f.inverse || f.type_of() == .Rollup { value = a.view_value(t, p, NONE, f) }
+            rows.push(Row { kind: .Field, page: p, label: f.name.clone(), detail: value, act: Act.PageField { page: p, name: f.name.clone() } })
+        }
+    }
+    if a.doc(p).pre() is .Some(pre) {
+        for x in a.block(p, pre).props.clone() {
+            if grove.core.is_hidden_property(x.key) || grove.core.has_tag(seen, x.key) { continue }
+            seen.push(x.key.clone())
+            rows.push(Row { kind: .Field, page: p, label: x.key.clone(), detail: x.value.clone(), act: Act.PageField { page: p, name: x.key.clone() } })
+        }
+        let text = a.doc(p).header_text(h)
+        if grove.core.trim(text).len() > 0 { rows.push(Row { kind: .PageText, page: p, block: pre, label: text }) }
+    }
+    rows.push(Row { kind: .Gap, h: 21.0 })
+}
+
+/// A tag spelled as its own page is.
+fn App.tag_name(a: App, tag: str) -> str { if a.g.find(tag) is .Some(p) { a.name(p) } else { tag.clone() } }
+
+fn App.ref_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
+    let name = a.name(p)
+    let linked = a.found("l$name")
+    if linked.len() > 0 {
+        rows.push(Row { kind: .Refs, page: p, open: !a.linked_closed, label: plural(linked.len(), "linked reference"), act: Act.Toggle { what: "linked" } })
+        if !a.linked_closed { a.found_rows(linked, false, mut rows) }
+    }
+    let plain = a.found("u$name")
+    if plain.len() > 0 {
+        rows.push(Row { kind: .Unlinked, page: p, open: a.unlinked_open, label: plural(plain.len(), "unlinked reference"), act: Act.Toggle { what: "unlinked" } })
+        if a.unlinked_open { a.found_rows(plain, true, mut rows) }
+    }
+}
+
+fn App.found_rows(mut a: App, list: Vec<(u32, u32)>, unlinked: bool, mut rows: Vec<Row>) {
+    let last = NONE
+    for i in 0..list.len() {
+        let (p, b) = list[i]
+        if a.doc(p).path_of(b) is .None { continue }
+        if p != last { rows.push(Row { kind: .RefPage, page: p, label: a.shown_name(p), act: Act.OpenPage { name: a.name(p) } }) }
+        last = p
+        a.block_rows(p, b, 0, [], true, Row { kind: .Block, page: p, block: b, ref: true, unlinked }, mut rows)
+    }
+}
+
+pub fn plural(n: u64, s: str) -> str { if n == 1 { "1 $s" } else { "$n ${s}s" } }
+
+/// A live query's results, sorted and grouped as it says.
+fn App.query_rows(mut a: App, p: u32, b: u32, q: grove.core.Query, depth: u64, mut rows: Vec<Row>) {
+    let note = Row { kind: .QueryNote, page: p, block: b, depth }
+    if !q.valid {
+        note.label = "This query cannot be read. Write #tag | Field = \"value\" | sort Field | group Field."
+        rows.push(move note)
+        return
+    }
+    let defs = a.view_fields(q.tag)
+    for want in [q.field.clone(), q.sort.clone(), q.group.clone()] {
+        if want.len() > 0 && grove.core.find_field(defs, want) is .None {
+            note.label = "No field $want on #${a.tag_name(q.tag)}"
+            rows.push(move note)
+            return
+        }
+    }
+    let list: Vec<(u32, u32)> = []
+    for f in a.found("#${q.tag}") {
+        let (fp, fb) = f
+        if fp == p && fb == b || a.doc(fp).path_of(fb) is .None { continue }
+        if q.field.len() > 0 {
+            let at = grove.core.find_field(defs, q.field) ?? 0
+            let value = a.view_value(q.tag, fp, fb, defs[at])
+            if !defs[at].matches(value, q.value, a.g.format) { continue }
+        }
+        list.push((fp, fb))
+    }
+    if list.len() == 0 {
+        note.label = "No results"
+        rows.push(move note)
+        return
+    }
+    let groups = a.arrange(q.tag, move list, TagView { sort: q.sort.clone(), desc: q.desc, group: q.group.clone() })
+    let (_, w) = a.column()
+    let spare = w - text_left(depth) - a.gutter() + GUTTER - a.gutter() - QUERY_TITLE
+    let names: Vec<str> = []
+    for f in defs {
+        if grove.core.same_name(f.name, q.field) { continue }
+        spare -= QUERY_COL
+        if spare < 0.0 { break }
+        names.push(f.name.clone())
+    }
+    rows.push(Row { kind: .QueryHead, page: p, block: b, depth, label: if q.group.len() > 0 { "Group: ${q.group}" } else if defs.len() > 0 { "Group" } else { "" }, names: names.clone() })
+    for g in groups {
+        if g.label.len() > 0 { rows.push(Row { kind: .Group, page: p, depth, label: g.label.clone(), detail: "${g.list.len()}" }) }
+        for f in g.list {
+            let (rp, rb) = f
+            let page = a.block(rp, rb).pre
+            let title = if page { a.name(rp) } else { a.readable(grove.core.first_line(a.block(rp, rb).content).to_owned(), q.tag) }
+            let from = if !page && (a.g.pages[rp.to_u64()].journal || !grove.core.same_name(title, a.name(rp))) { a.shown_name(rp) } else { "" }
+            let cells: Vec<str> = []
+            for n in names { let f = a.field_of(q.tag, n); cells.push(a.view_value(q.tag, rp, rb, f)) }
+            rows.push(Row { kind: .Result, page: rp, block: rb, depth, label: title, detail: from, field: q.tag.clone(), names: names.clone(), cells, query: true, act: open_act(a, rp, rb) })
+        }
+    }
+}
+
+const QUERY_COL: f32 = 128.0
+const QUERY_TITLE: f32 = 220.0
+
+/// A query with its results sorted and grouped as `v` says, in its own words.
+fn with_view(text: str, v: TagView) -> str {
+    let kept: Vec<str> = []
+    for x in std.text.split(grove.core.first_line(text).to_owned(), "|") {
+        let part = grove.core.trim(x).to_owned()
+        let low = grove.core.lower(part)
+        if low.starts_with("group ") || low.starts_with("sort ") { continue }
+        kept.push(part)
+    }
+    if v.sort.len() > 0 { kept.push("sort ${v.sort}${if v.desc { " desc" } else { "" }}") }
+    if v.group.len() > 0 { kept.push("group ${v.group}") }
+    std.text.join(kept, " | ")
+}
+
+/// A result's words: a page's name as a link, or the block's without the tag every result has.
+fn App.result_runs(mut a: App, r: Row) -> Vec<Run> {
+    let base = Base { style: a.look.ts.body, ink: a.look.pal.text }
+    let b = a.block(r.page, r.block).to_owned()
+    if b.pre { return [Run { text: r.label.clone(), src0: 0, src1: r.label.len(), face: a.look.face(base.style.family, base.style.weight), size: base.style.size, ink: a.look.pal.link }] }
+    let text = grove.core.first_line(b.content).to_owned()
+    let all = rest_runs(text, a.look, base, { id => reference_text(a.g, id) }, { name => a.named(name, false) }, { name => a.link_tile(name) })
+    let out: Vec<Run> = []
+    for x in all { if !(x.kind == Tok.Tag && grove.core.same_name(x.target, r.field)) { out.push(x.clone()) } }
+    out
+}
+
+pub fn App.value_of(mut a: App, p: u32, b: u32, field: str) -> str { a.g.pages[p.to_u64()].doc.block_field(b, field, mut a.defs) ?? "" }
+
+pub struct Group { label: str, list: Vec<(u32, u32)> }
+
+/// Sorts a tag's results by a field, and groups them by one. Ties stay in page order.
+fn App.arrange(mut a: App, tag: str, move list: Vec<(u32, u32)>, v: TagView) -> Vec<Group> {
+    let defs = a.view_fields(tag)
+    let format = a.g.format.clone()
+    if v.sort == SORT_TITLE || v.sort == SORT_PAGE {
+        let keys = [grove.core.lower({ let (p, b) = f; if v.sort == SORT_PAGE || a.block(p, b).pre { a.name(p) } else { a.readable(grove.core.first_line(a.block(p, b).content).to_owned(), tag) } }) for f in list]
+        let order = [k for k in 0..list.len()]
+        order.sort_by { x, y =>
+            let c = if v.desc { std.text.cmp(keys[y], keys[x]) } else { std.text.cmp(keys[x], keys[y]) }
+            if c != Ordering.Equal { c } else if x < y { .Less } else { .Greater }
+        }
+        list = [list[k] for k in order]
+    } else if grove.core.find_field(defs, v.sort) is .Some(i) {
+        let keys: Vec<grove.core.SortKey> = []
+        for f in list { let (p, b) = f; let value = a.view_value(tag, p, b, defs[i]); keys.push(defs[i].key(value, format)) }
+        let order = [k for k in 0..list.len()]
+        order.sort_by { x, y =>
+            let c = grove.core.compare_keys(keys[x], keys[y], v.desc)
+            if c != Ordering.Equal { c } else if x < y { .Less } else { .Greater }
+        }
+        list = [list[k] for k in order]
+    }
+    let .Some(i) = grove.core.find_field(defs, v.group) else { return [Group { label: "", list }] }
+    let ids: Vec<str> = []
+    let keys: Vec<grove.core.SortKey> = []
+    let groups: Vec<Group> = []
+    for f in list {
+        let (p, b) = f
+        let value = a.view_value(tag, p, b, defs[i])
+        let key = defs[i].key(value, format)
+        let id = key.id()
+        let at = ids.len()
+        for k in 0..ids.len() { if ids[k] == id { at = k } }
+        if at == ids.len() {
+            ids.push(id)
+            keys.push(move key)
+            let fit = defs[i].fit(value, format)
+            groups.push(Group { label: if grove.core.trim(value).len() == 0 { "No ${defs[i].name}" } else if defs[i].type_of() == .Relation && !defs[i].inverse { a.links_text(value, defs[i].target) } else { bare(fit.value) }, list: [] })
+        }
+        groups[at].list.push(f)
+    }
+    let order = [k for k in 0..groups.len()]
+    order.sort_by { x, y => grove.core.compare_keys(keys[x], keys[y], false) }
+    [groups[k].clone() for k in order]
+}
+
+/// A value without its link's brackets.
+pub fn bare(s: str) -> str { s.replace("[[", "").replace("]]", "") }
+
+// ---- laying rows out
+
+fn App.style_of(a: App, r: Row) -> Base {
+    let p = a.look.pal
+    let text = if r.block == NONE { "" } else { a.block(r.page, r.block).content.clone() }
+    if r.label == "title" { return Base { style: a.look.ts.title, ink: p.heading() } }
+    let pre = prefix_of(text)
+    if pre.level > 0 { return Base { style: a.look.heading_style(pre.level), ink: p.text } }
+    if pre.quote { return Base { style: a.look.ts.body, ink: p.text2 } }
+    Base { style: a.look.ts.body, ink: p.text }
+}
+
+fn App.is_edited(a: App, r: Row) -> bool { if a.at != a.active { return false }; if a.edit is .Some(e) { e.page == r.page && e.block == r.block } else { false } }
+
+pub fn App.layout(mut a: App) {
+    let desk = a.desk || a.w >= 1080.0 || a.library.automatic || a.library.sources.len() > 0
+    let plain = if a.at > 0 { a.look.plain_text } else { desk && a.screen == .Journal && a.set.text_font.len() == 0 && a.set.look.len() == 0 }
+    if desk != a.desk || plain != a.look.plain_text { a.desk = desk; a.restyle() }
+    if desk && !a.prepared { a.prepare_tags() }
+    if !a.stale { return }
+    a.stale = false
+    // With several sheets this is done before any of them is laid: they share the lines.
+    if a.sheets.len() == 0 && a.laid.len() > 4000 && a.laid.len() > a.rows.len() * 3 { a.laid.clear(); a.laid_at.clear() }
+    a.flatten()
+    if a.on_note() && a.panel_w() > 0.0 { let rel = a.g.file_of(a.page); a.organized_now = if a.library.source(rel) is .Some(s) { a.current(a.page, s) } else { false } }
+    let (_, w) = a.column()
+    let gut = a.gutter() - GUTTER
+    let y = a.top_h()
+    let ts = a.look.ts
+    let shown_edit = false
+    for i in 0..a.rows.len() {
+        let r = a.rows[i].clone()
+        r.y = y
+        match r.kind {
+            .Block => {
+                let head = prefix_of(a.block(r.page, r.block).content).level > 0
+                let title = r.label == "title"
+                // The same block can be on the screen twice; the caret is in the first.
+                let edited = a.is_edited(r) && !shown_edit
+                if edited { shown_edit = true }
+                r.tx = if title { a.gutter() } else { text_left(r.depth) + gut }
+                r.ty = if title { 16.0 } else if head && i > 0 { 10.0 } else { 0.0 }
+                let content = a.block(r.page, r.block).content.clone()
+                if !edited && marker(content).len() > 0 { r.tx += CHECK }
+                if prefix_of(content).quote && !edited { r.tx += 12.0 }
+                let room = w - r.tx - a.gutter() - a.stamp_w(r)
+                if r.field.len() > 0 && !edited { r.tx += field_label_w(room) + 10.0; room = w - r.tx - a.gutter() }
+                r.laid = a.lay_block(r, edited, std.f32.max(room, 60.0))
+                r.h = r.ty + a.laid[r.laid.to_u64()].height() + (if title { 12.0 } else if head { 4.0 } else { ROW_GAP })
+            }
+            .PageText => {
+                let st = ts.body
+                let width = w - 2.0 * a.gutter()
+                let runs: Vec<Run> = [Run { text: r.label.clone(), src0: 0, src1: r.label.len(), face: a.look.face(st.family, st.weight), size: st.size, ink: a.look.pal.text }]
+                let made = a.lay_pictured(r.label, move runs, width, st.line)
+                r.h = made.height() + 10.0
+                a.laid.push(move made)
+                r.laid = (a.laid.len() - 1).to_u32()
+            }
+            .Prop => { r.tx = text_left(r.depth) + gut; r.h = ts.ui.line + 4.0 }
+            .Title => {
+                r.tx = a.gutter()
+                r.ty = 16.0
+                let title = if a.g.pages[r.page.to_u64()].journal { a.shown_name(r.page) } else { a.name(r.page) }
+                r.laid = a.lay_words(title, ts.title, a.look.pal.heading(), w - 2.0 * a.gutter())
+                r.h = 16.0 + a.laid[r.laid.to_u64()].height()
+            }
+            .Day => {
+                let st = if a.g.pages[r.page.to_u64()].date == a.today && a.desk { a.look.today() } else { ts.title }
+                r.tx = a.gutter()
+                r.ty = if a.desk { 30.0 } else { 16.0 }
+                r.h = r.ty + st.line + (if a.desk { 23.0 } else { 14.0 })
+            }
+            .Tags => { r.tx = a.gutter(); r.ty = 12.0; r.h = 40.0 }
+            .Field => { r.tx = a.gutter() + 144.0; r.h = 34.0 }
+            .Gap => {}
+            .Empty => { r.tx = text_left(0) + gut; r.h = ts.body.line + ROW_GAP }
+            .Refs => { r.ty = 30.0; r.h = 68.0 }
+            .Unlinked => { r.ty = 18.0; r.h = 56.0 }
+            .RefPage => { r.ty = 9.0; r.h = 9.0 + 32.0 + 3.0 }
+            .QueryHead | .QueryNote => { r.tx = text_left(r.depth) + gut; r.h = if r.kind == .QueryHead { ts.caption.line } else if r.block == NONE { ts.ui.line + 10.0 } else { ts.caption.line + 6.0 } }
+            .Result => {
+                r.tx = text_left(r.depth) + gut
+                let runs = a.result_runs(r)
+                a.laid.push(lay(mut a.m, move runs, w - r.tx - a.gutter() - QUERY_COL * r.names.len().to_f32(), ts.body.line))
+                r.laid = (a.laid.len() - 1).to_u32()
+                r.h = a.laid[r.laid.to_u64()].height() + (if r.detail.len() > 0 { ts.caption.line + 1.0 } else { 0.0 }) + ROW_GAP
+            }
+            .Group => { r.tx = text_left(r.depth) + gut; r.ty = 12.0; r.h = ts.ui.line + 20.0 }
+            .ListTitle => { r.ty = if a.screen == .Settings { if a.tab == "Shortcuts" { 12.0 } else { 7.0 } } else { 16.0 }; r.h = r.ty + 28.0 + (if a.screen == .Settings { 15.0 } else { 12.0 }) }
+            .Search => { r.h = 36.0 + 12.0 }
+            .Listed => { r.tx = text_left(r.depth) + gut; r.h = 34.0 }
+            .Deleted => r.h = if w - 2.0 * a.gutter() < DELETED_WIDE { 72.0 } else { 40.0 }
+            .Blank => r.h = 56.0
+            .TagTitle => { r.ty = 20.0; r.h = 20.0 + 34.0 + 14.0 }
+            .Tools => r.h = 39.0
+            .TableHead => r.h = 32.0
+            .TableRow => r.h = 37.0
+            .Cards => a.lay_cards(mut r)
+            .CardHead => { r.ty = 12.0; r.h = 12.0 + ts.caption.line + 9.0 }
+            .Set => {
+                let full = w - 2.0 * a.gutter() - 28.0
+                let room = full - a.control_w(r) - 16.0
+                if r.icon == "code" {
+                    r.laid = a.lay_words(r.label, ts.mono, a.look.pal.text, w - 2.0 * a.gutter() - 28.0 - 24.0 - 36.0)
+                    r.h = std.f32.max(28.0, a.laid[r.laid.to_u64()].height()) + 32.0 + r.room()
+                    y += r.h
+                    a.rows[i] = move r
+                    continue
+                }
+                // A control that would crowd the words goes under them, `ty` from the row's top.
+                let need = std.f32.max(a.wide(r.label, ts.ui.weighted(500)), if r.detail.len() > 0 { 180.0f32 } else { 0.0f32 })
+                let under = r.icon != "switch" && r.buttons.len() > 0 && room < need
+                let words = ts.ui.line
+                if r.detail.len() > 0 {
+                    r.laid = a.lay_words(r.detail, a.look.ts.caption.weighted(400), a.look.pal.text2, std.f32.max(if under { full } else { room }, 120.0))
+                    words += 2.0 + a.laid[r.laid.to_u64()].height()
+                }
+                r.ty = if under { 10.0 + words + 8.0 } else { 0.0 }
+                r.h = (if under { r.ty + a.control_h(r) + 10.0 } else { std.f32.max(44.0, 20.0 + std.f32.max(words, a.control_h(r))) }) + r.room()
+            }
+            .Note => { r.laid = a.lay_words(r.label, a.look.ts.caption.weighted(400), a.look.pal.text2, w - 2.0 * a.gutter() - 4.0); r.h = a.laid[r.laid.to_u64()].height() + 12.0 }
+            .Choice => r.h = 35.0
+            .Site => a.lay_site(mut r, w - 2.0 * a.gutter())
+            .Known => { if r.icon == "title" { r.ty = 24.0 }; let (l, h) = a.known_lines(r, w - 2.0 * a.gutter()); a.laid.push(move l); r.laid = (a.laid.len() - 1).to_u32(); r.h = r.ty + h }
+            .Palettes => match r.label {
+                "tabs" => r.h = 64.0
+                "tiles" => r.h = 30.0 + a.look.section().line + a.look.list().line * 2.0 + 18.0 + 10.0
+                "preview" => r.h = 60.0 + ts.title.line + 3.0 * (ts.body.line + ROW_GAP) + 10.0
+                _ => {}
+            }
+        }
+        y += r.h
+        a.rows[i] = move r
+    }
+    a.total = y + 96.0
+    if a.follow { a.follow = false; a.show_caret() }
+    a.clamp_scroll()
+}
+
+/// Words of the interface set in lines.
+fn App.lay_words(mut a: App, text: str, st: TypeStyle, ink: Ink, width: f32) -> u32 {
+    let runs: Vec<Run> = [Run { text: text.clone(), src0: 0, src1: text.len(), face: a.look.face(st.family, st.weight), size: st.size, ink }]
+    a.laid.push(lay(mut a.m, move runs, width, st.line))
+    (a.laid.len() - 1).to_u32()
+}
+
+const CARD_PAD: f32 = 20.0
+const CARD_GAP: f32 = 16.0
+
+/// How many cards go across: close together in a narrow window, roomier in a wide one.
+fn cards_across(w: f32) -> u64 {
+    let compact = std.num.min(((w + CARD_GAP) / (220.0 + CARD_GAP)).to_u64(), 3)
+    std.num.max(std.num.max(compact, ((w + CARD_GAP) / (284.0 + CARD_GAP)).to_u64()), 1)
+}
+
+fn App.lay_cards(mut a: App, mut r: Row) {
+    let (_, cw) = a.column()
+    let room = cw - 2.0 * a.gutter()
+    let across = cards_across(room).to_f32()
+    let w = (room - CARD_GAP * (across - 1.0)) / across - 2.0 * CARD_PAD
+    let st = a.look.list().weighted(600)
+    let title = TypeStyle { size: st.size + 2.0, line: st.line + 2.0, family: .Sans, ..st }
+    let body = TypeStyle { family: .Sans, ..a.look.list() }
+    let most: f32 = 0.0
+    for i in 0..r.cards.len() {
+        let c = r.cards[i].clone()
+        let key = c.page.to_u64() * 4_294_967_296 + c.block.to_u64()
+        c.title_at = a.lay_kept(key + 0x4000_0000_0000_0000, c.title, title, a.look.pal.text, w)
+        let none = c.body.len() == 0
+        c.body_at = a.lay_kept(key + 0x8000_0000_0000_0000, if none { "No description" } else { c.body.clone() }, body, if none { a.look.pal.text3 } else { a.look.pal.text2 }, w)
+        let n = std.num.min(a.laid[c.title_at.to_u64()].lines.len(), 3).to_f32() * title.line + 8.0 + std.num.min(a.laid[c.body_at.to_u64()].lines.len(), 4).to_f32() * body.line
+        most = std.f32.max(most, n)
+        r.cards[i] = move c
+    }
+    r.h = 2.0 * CARD_PAD + most + 20.0 + a.look.ts.ui.line + 4.0 + CARD_GAP
+}
+
+fn App.lay_kept(mut a: App, key: u64, text: str, st: TypeStyle, ink: Ink, width: f32) -> u32 {
+    if a.laid_at.get_view(key) is .Some(k) { if k.text == text && k.width == width && k.size == st.size { return k.at } }
+    let at = a.lay_words(text, st, ink, width)
+    a.laid_at.insert(key, LaidKey { at, text: text.clone(), width, size: st.size, weight: st.weight })
+    at
+}
+
+pub fn field_label_w(room: f32) -> f32 { std.f32.min(156.0, std.f32.max(76.0, room * 0.3)) }
+
+fn App.clamp_scroll(mut a: App) {
+    // The stack scrolls as one: place_sheets keeps it within its length.
+    if a.at > 0 { return }
+    let most = std.f32.max(0.0, a.total - a.h)
+    a.scroll = std.f32.min(std.f32.max(a.scroll, 0.0), most)
+}
+
+/// The lines of a block's text, laid again only when it, its width or its look changed.
+fn App.lay_block(mut a: App, r: Row, edited: bool, width: f32) -> u32 {
+    let base = a.style_of(r)
+    let text = a.block(r.page, r.block).content.clone()
+    let line_h = base.style.line
+    if edited {
+        let runs: Vec<Run> = []
+        if a.edit is .Some(e) {
+            if e.input.composing.len() > 0 {
+                let c = e.input.caret
+                runs = edit_runs("${text[..c]}${e.input.composing}${text[c..]}", a.look, base, c, c + e.input.composing.len())
+            } else { runs = edit_runs(text, a.look, base, e.input.lo(), e.input.hi()) }
+        }
+        a.laid.push(lay(mut a.m, move runs, width, line_h))
+        return (a.laid.len() - 1).to_u32()
+    }
+    let key = r.page.to_u64() * 4_294_967_296 + r.block.to_u64()
+    let off: u64 = 0
+    if r.field.len() > 0 {
+        let colon = std.text.find_byte_in(text, 0, text.len(), ':')
+        off = if colon < text.len() { colon + 1 } else { 0 }
+        while off < text.len() && byte_at(text, off) == ' ' { off += 1 }
+    }
+    // What a link or a tag looks like depends on other pages.
+    let turn = if text.contains("((") || text.contains("#") || text.contains("[[") { a.turns } else { 0 }
+    if a.laid_at.get_view(key) is .Some(k) {
+        if k.text == text && k.width == width && k.size == base.style.size && k.weight == base.style.weight && k.turn == turn && k.note == r.note { return k.at }
+    }
+    let note = r.note
+    let blank = grove.core.trim(text).len() == 0 && a.only_blank(r)
+    let runs = rest_runs(text[off..].clone(), a.look, base, { id => reference_text(a.g, id) }, { name => a.named(name, note) }, { name => a.link_tile(name) })
+    if blank { runs = [Run { text: if a.desk && a.screen == .Journal { "Keep writing…" } else { "Click to start writing" }, src0: 0, src1: 0, face: a.look.face(base.style.family, base.style.weight), size: base.style.size, ink: a.look.pal.text2 }] }
+    if off > 0 { for i in 0..runs.len() { runs[i].src0 += off; runs[i].src1 += off } }
+    a.laid.push(if off == 0 { a.lay_pictured(text, move runs, width, line_h) } else { lay(mut a.m, move runs, width, line_h) })
+    let at = (a.laid.len() - 1).to_u32()
+    a.laid_at.insert(key, LaidKey { at, text, width, size: base.style.size, weight: base.style.weight, turn, note })
+    at
+}
+
+fn reference_text(g: grove.core.Graph, id: str) -> str {
+    for p in g.pages { for b in p.doc.blocks { if b.id == id { return grove.core.first_line(b.content).to_owned() } } }
+    ""
+}
+
+/// The one block of its page, and nothing in it: it invites writing as an empty page does.
+fn App.only_blank(a: App, r: Row) -> bool {
+    if r.ref || r.query || r.label.len() > 0 { return false }
+    let b = a.block(r.page, r.block)
+    if b.content.len() > 0 || b.children.len() > 0 || b.props.len() > 0 { return false }
+    let n: u64 = 0
+    for id in a.doc(r.page).top { if !a.block(r.page, id).pre { n += 1 } }
+    n == 1
+}
+
+/// A tag's icon in its colour: a # when it has none.
+pub fn App.tag_tile(a: App, name: str) -> Tile {
+    let icon = ""
+    let color = grove.core.default_tag_color(name)
+    if a.g.find(name) is .Some(p) { icon = a.doc(p).tag_icon(); color = a.doc(p).tag_color(name) }
+    Tile { icon: if icon.len() > 0 { "tag:$icon" } else { "hashtag" }, ink: a.hue(color) }
+}
+
+/// The icon a page goes by: a day's, its first tag's, or its own when it is a tag. None for others.
+pub fn App.page_tile(a: App, p: u32) -> Tile {
+    let page = a.g.pages[p.to_u64()]
+    if page.journal { return Tile { icon: "calendar-days", ink: a.look.pal.text2 } }
+    if page.doc.pre() is .Some(pre) {
+        if has_hash(page.doc.at(pre)) {
+            let tags = grove.core.block_tags(page.doc.at(pre))
+            for t in tags { if a.defs.of(t).len() > 0 { return a.tag_tile(t) } }
+            if tags.len() > 0 { return a.tag_tile(tags[0]) }
+        }
+    }
+    if page.doc.template() is .Some(_) { return a.tag_tile(page.name) }
+    Tile {}
+}
+
+fn App.link_tile(a: App, name: str) -> Tile { if a.g.find(name) is .Some(p) { a.page_tile(p) } else { Tile {} } }
+
+/// How a tag is drawn. The type of a note that opens on its own is a chip.
+fn App.named(a: App, name: str, note: bool) -> Named {
+    Named { name: if a.g.find(name) is .Some(p) { a.name(p) } else { name.clone() }, tile: a.tag_tile(name), chip: note && a.defs.of(name).len() > 0 }
+}
+
+/// The row a block is on; the first when it is on several.
+pub fn App.row_of(a: App, p: u32, b: u32) -> Option<u64> {
+    for i in 0..a.rows.len() { if a.rows[i].kind == .Block && a.rows[i].block == b && a.rows[i].page == p { return .Some(i) } }
+    .None
+}
+
+pub fn App.row_at(a: App, y: f32) -> Option<u64> {
+    let at = y + a.scroll
+    for i in 0..a.rows.len() { if at >= a.rows[i].y && at < a.rows[i].y + a.rows[i].h { return .Some(i) } }
+    .None
+}
+
+/// Moves the note so that the caret is in view, or in typewriter mode at the middle.
+fn App.show_caret(mut a: App) {
+    let .Some(e) = a.edit.clone() else {
+        if a.chosen is .Some(c) { if a.row_of(c.page, c.head) is .Some(i) { a.bring(a.rows[i].y, a.rows[i].h) } }
+        return
+    }
+    let .Some(i) = a.row_of(e.page, e.block) else { return }
+    let r = a.rows[i].clone()
+    if r.laid == NONE { return }
+    let l = a.laid[r.laid.to_u64()].clone()
+    let (line, _) = l.caret(e.input.caret)
+    let y = r.y + r.ty + line.to_f32() * l.line_h
+    if a.set.typewriter { a.scroll = y - a.h / 2.0 } else { a.bring(y, l.line_h) }
+}
+
+fn App.bring(mut a: App, y: f32, h: f32) {
+    let top = a.top_h()
+    if y < a.scroll + top + 8.0 { a.scroll = y - top - 24.0 }
+    if y + h > a.scroll + a.h - 40.0 { a.scroll = y + h + 64.0 - a.h }
+}

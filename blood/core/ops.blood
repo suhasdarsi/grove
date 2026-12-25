@@ -1,0 +1,354 @@
+/// The structural edits, with Logseq's meanings (SPEC.md, "Operations").
+namespace grove.core
+
+/// One edit, in the shape `grove apply` reads.
+pub struct Op {
+    pub op: str
+    pub at: Vec<u64> = []
+    pub offset: i64 = 0
+    pub content: str = ""
+}
+
+pub fn Doc.apply_all(mut d: Doc, ops: [Op]) fails { Error } {
+    for op in ops { d.apply(op)? }
+}
+
+pub fn Doc.apply(mut d: Doc, op: Op) fails { Error } {
+    if d.locate(op.at) is .Some(p) {
+        // The text before the first bullet is not part of the outline: only its text changes.
+        let own = op.op == "set_content" || op.op == "set_property" || op.op == "delete" || op.op == "paste"
+        if d.at(p.id).pre && !own { return }
+    }
+    match op.op {
+        "indent" => d.indent_block(op.at)?
+        "outdent" => d.outdent_block(op.at)?
+        "move_up" => d.move_block(op.at, true)?
+        "move_down" => d.move_block(op.at, false)?
+        "split" => d.split_block(op.at, op.offset)?
+        "merge_prev" => d.merge_prev(op.at)?
+        "delete" => d.delete_block(op.at)?
+        "toggle_collapse" => d.toggle_collapse(op.at)?
+        "cycle_todo" => d.cycle_todo(op.at)?
+        "set_content" => {
+            let p = d.need(op.at)?
+            d.set_content(p.id, op.content)
+        }
+        "paste" => d.paste(op.at, op.content)?
+        "set_property" => d.set_property(op.at, op.offset, op.content)?
+        _ => fail Error.new("unknown op \"${op.op}\"")
+    }
+}
+
+priv fn Doc.need(d: Doc, at: [u64]) -> Place fails { Error } {
+    let .Some(p) = d.locate(at) else {
+        let path = ""
+        for i in at {
+            if path.len() > 0 { path.push(" ") }
+            path.push("$i")
+        }
+        fail Error.new("no block at [$path]")
+    }
+    p
+}
+
+/// The place of the parent of the block at `at`.
+priv fn Doc.need_parent(d: Doc, at: [u64]) -> Place fails { Error } { d.need(at[..at.len() - 1])? }
+
+/// Tab: becomes the last child of the block above, which opens if it was folded.
+pub fn Doc.indent_block(mut d: Doc, at: [u64]) fails { Error } {
+    let p = d.need(at)?
+    if p.index == 0 { return }
+    let above = d.children(p.parent)[p.index - 1]
+    if d.at(above).pre { return }
+    d.remove_child(p.parent, p.index)
+    if d.at(above).collapsed { d.set_collapsed(above, false) }
+    d.append_child(above, p.id)
+}
+
+/// Shift+Tab: moves to just after its parent, and the blocks that followed it become its
+/// children, after its own.
+pub fn Doc.outdent_block(mut d: Doc, at: [u64]) fails { Error } {
+    if at.len() < 2 { return }
+    let p = d.need(at)?
+    let up = d.need_parent(at)?
+    let following = d.children(p.parent)[p.index + 1..].to_vec()
+    d.blocks[p.parent.to_u64()].children.truncate(p.index)
+    for id in following { d.append_child(p.id, id) }
+    d.insert_child(up.parent, up.index + 1, p.id)
+}
+
+/// Past a sibling; at its parent's edge, into the parent's neighbour.
+pub fn Doc.move_block(mut d: Doc, at: [u64], up: bool) fails { Error } {
+    let p = d.need(at)?
+    let n = d.children(p.parent).len()
+    if up && p.index > 0 {
+        if d.at(d.children(p.parent)[p.index - 1]).pre { return }
+        d.remove_child(p.parent, p.index)
+        d.insert_child(p.parent, p.index - 1, p.id)
+        return
+    }
+    if !up && p.index + 1 < n {
+        d.remove_child(p.parent, p.index)
+        d.insert_child(p.parent, p.index + 1, p.id)
+        return
+    }
+    if at.len() == 1 { return }
+    let over = d.need_parent(at)?
+    let uncles = d.children(over.parent)
+    if up {
+        if over.index == 0 { return }
+        let uncle = uncles[over.index - 1]
+        if d.at(uncle).pre { return }
+        d.remove_child(p.parent, p.index)
+        d.append_child(uncle, p.id)
+    } else {
+        if over.index + 1 == uncles.len() { return }
+        let uncle = uncles[over.index + 1]
+        d.remove_child(p.parent, p.index)
+        d.insert_child(uncle, 0, p.id)
+    }
+}
+
+/// The byte where the `n`th character starts, or the text's end.
+pub fn char_offset(s: str, n: u64) -> u64 {
+    let at: u64 = 0
+    let left = n
+    while left > 0 && at < s.len() {
+        at += std.text.decode_char(s, at).len
+        left -= 1
+    }
+    at
+}
+
+/// Enter: at the start of a block an empty one appears above; otherwise the text after the
+/// caret goes to a new block, the first child when children show, else the next sibling.
+pub fn Doc.split_block(mut d: Doc, at: [u64], offset: i64) fails { Error } {
+    let p = d.need(at)?
+    if offset <= 0 {
+        let empty = d.add(Block.made(""))
+        d.insert_child(p.parent, p.index, empty)
+        return
+    }
+    let b = d.at(p.id)
+    let cut = char_offset(b.content, offset.to_u64())
+    if cut == 0 {
+        let empty = d.add(Block.made(""))
+        d.insert_child(p.parent, p.index, empty)
+        return
+    }
+    let before = b.content[..cut].clone()
+    let after = b.content[cut..].clone()
+    let inside = b.children.len() > 0 && !b.collapsed
+    d.set_content(p.id, before)
+    let next = d.add(Block.made(move after))
+    if inside { d.insert_child(p.id, 0, next) } else { d.insert_child(p.parent, p.index + 1, next) }
+}
+
+/// Backspace at the start: the text joins the end of the block shown just above, and the
+/// children stay in place under it.
+pub fn Doc.merge_prev(mut d: Doc, at: [u64]) fails { Error } {
+    let p = d.need(at)?
+    let target = p.parent
+    if p.index > 0 {
+        target = d.children(p.parent)[p.index - 1]
+        if d.at(target).pre { return }
+        loop {
+            let t = d.at(target)
+            if t.collapsed || t.children.len() == 0 { break }
+            target = t.children[t.children.len() - 1]
+        }
+    } else if p.parent == ROOT {
+        return
+    }
+    let content = d.at(p.id).content.clone()
+    let props = d.at(p.id).props.clone()
+    let tail = d.at(p.id).tail.clone()
+    let kids = d.at(p.id).children.clone()
+    let t = target.to_u64()
+    d.blocks[t].content.push(content)
+    for q in move props { d.blocks[t].props.push(q) }
+    if has_text(tail) { d.add_tail(target, tail) }
+    d.touch(target)
+    d.remove_child(p.parent, p.index)
+    if target == p.parent {
+        // Merged into its parent: its children take its place, before its later siblings.
+        for i in 0..kids.len() { d.insert_child(target, p.index + i, kids[i]) }
+    } else {
+        for id in kids { d.append_child(target, id) }
+    }
+}
+
+/// Removes the block and its children. Lines the block owned that were not part of it are not
+/// thrown away with it: they move to the block just before it in the file.
+pub fn Doc.delete_block(mut d: Doc, at: [u64]) fails { Error } {
+    let p = d.need(at)?
+    d.remove_child(p.parent, p.index)
+    let tail = d.at(p.id).tail.clone()
+    if !has_text(tail) { return }
+    let before = p.parent
+    if p.index > 0 {
+        before = d.children(p.parent)[p.index - 1]
+        while !d.at(before).pre && d.at(before).children.len() > 0 {
+            let kids = d.at(before).children.view_of()
+            before = kids[kids.len() - 1]
+        }
+    } else if p.parent == ROOT {
+        before = d.add(Block { pre: true })
+        d.insert_child(ROOT, 0, before)
+    }
+    d.add_tail(before, tail)
+}
+
+/// Puts lines after a block's tail, and follows whether its lines leave a code fence open.
+priv fn Doc.add_tail(mut d: Doc, id: u32, lines: [u8]) {
+    let i = id.to_u64()
+    let newline = d.newline.clone()
+    let n = d.blocks[i].tail.len()
+    if n > 0 && d.blocks[i].tail[n - 1] != '\n' { d.blocks[i].tail.push_str(newline) }
+    d.blocks[i].tail.push_bytes(lines)
+    if d.blocks[i].pre { return }
+    for ln in file_lines(lines) {
+        let text = lines[ln.at..ln.end]
+        if !continues(text, d.blocks[i].indent) { continue }
+        let f = Fence.of_open_run(d.blocks[i].open_fence)
+        let _ = f.line(text, .None)
+        d.blocks[i].open_fence = f.open_run()
+    }
+}
+
+priv fn has_text(lines: [u8]) -> bool {
+    for ln in file_lines(lines) { if !is_blank(lines[ln.at..ln.end]) { return true } }
+    false
+}
+
+pub fn Doc.toggle_collapse(mut d: Doc, at: [u64]) fails { Error } {
+    let p = d.need(at)?
+    let b = d.at(p.id)
+    if b.children.len() == 0 { return }
+    let folded = b.collapsed
+    d.set_collapsed(p.id, !folded)
+}
+
+/// Cmd+Enter: nothing, TODO, DOING, DONE, nothing. The other markers go straight to nothing.
+pub fn Doc.cycle_todo(mut d: Doc, at: [u64]) fails { Error } {
+    let p = d.need(at)?
+    let content = d.at(p.id).content.clone()
+    let line = first_line(content).to_owned()
+    let rest = content[line.len()..].clone()
+    let marker = match read_marker(line) { .Some(m) => m.marker.clone(), .None => "" }
+    let next = match marker { "" => "TODO", "TODO" => "DOING", "DOING" => "DONE", _ => "" }
+    let out = next.clone()
+    if marker.len() > 0 {
+        let after = line[marker.len()..]
+        if next.len() > 0 { out.push(after) } else { out.push(if after.starts_with(" ") { after[1..] } else { after }) }
+    } else if line.len() > 0 {
+        out.push(" ")
+        out.push(line)
+    }
+    out.push(rest)
+    d.set_content(p.id, out)
+}
+
+/// Replaces the property at `i` with a `key:: value` line; `i` one past the last adds one, and
+/// an empty line removes it.
+pub fn Doc.set_property(mut d: Doc, at: [u64], i: i64, line: str) fails { Error } {
+    let p = d.need(at)?
+    let b = p.id.to_u64()
+    let n = d.blocks[b].props.len()
+    if i < 0 || i.to_u64() > n || (line.len() == 0 && i.to_u64() == n) { fail Error.new("no property $i on that block") }
+    let k = i.to_u64()
+    if line.len() == 0 {
+        let _ = d.blocks[b].props.try_remove(k)
+    } else {
+        let .Some(prop) = read_property(line) else { fail Error.new("not a property line: \"$line\"") }
+        if k == n { d.blocks[b].props.push(prop.clone()) } else { let _ = try d.blocks[b].props.set(k, prop.clone()) }
+    }
+    d.touch(p.id)
+}
+
+/// Inserts an outline after the block at `at`, as its siblings; with no `at`, at the page's end.
+pub fn Doc.paste(mut d: Doc, at: [u64], text: str) fails { Error } {
+    let from = parse(text)
+    let parent = ROOT
+    let i = d.top.len()
+    if at.len() > 0 {
+        let p = d.need(at)?
+        parent = p.parent
+        i = p.index + 1
+    }
+    for id in from.top {
+        let b = from.at(id)
+        if b.pre && b.content.len() == 0 && b.props.len() == 0 { continue }
+        let new = d.graft(from, id)
+        d.insert_child(parent, i, new)
+        i += 1
+    }
+}
+
+/// Copies a block of another page, with everything under it, as new blocks of this one.
+pub fn Doc.graft(mut d: Doc, from: Doc, id: u32) -> u32 {
+    let b = from.at(id)
+    let content = b.content.clone()
+    for ln in file_lines(b.tail) {
+        let line = b.tail.view_of()[ln.at..ln.end]
+        if is_blank(line) { continue }
+        content.push("\n")
+        content.push(text_of(line).trim_start())
+    }
+    let copy = Block { content, props: b.props.clone(), collapsed: b.collapsed, id: b.id.clone(), edited: true, depth: -1 }
+    copy.derive()
+    let new = d.add(move copy)
+    for kid in b.children {
+        let k = d.graft(from, kid)
+        d.append_child(new, k)
+    }
+    new
+}
+
+/// Adds a block of one line at the end of the page, or of `parent`'s children. A single line
+/// cannot bring blocks or properties of its own when the file is read back.
+pub fn Doc.append(mut d: Doc, parent: u32, content: str, move props: Vec<Prop>) -> u32 {
+    let b = Block { content: std.text.join(std.text.split_whitespace(content), " "), edited: true, depth: -1 }
+    for p in props { if p.key == "id" { b.id = p.value.clone() } }
+    b.props = move props
+    b.derive()
+    let id = d.add(move b)
+    d.append_child(parent, id)
+    id
+}
+
+/// The block's id, given one first when it has none: a `((reference))` needs it in the file.
+pub fn Doc.ensure_id(mut d: Doc, id: u32, new_id: str) -> str {
+    let i = id.to_u64()
+    if d.blocks[i].id.len() > 0 { return d.blocks[i].id.clone() }
+    d.blocks[i].props.push(Prop { key: "id", value: new_id.clone() })
+    d.blocks[i].id = new_id.clone()
+    d.touch(id)
+    new_id.clone()
+}
+
+/// Blocks and what is under them as a Markdown outline, one tab a level, as Logseq copies them.
+pub fn Doc.markdown(d: Doc, ids: [u32]) -> str {
+    let out = ""
+    for id in ids { d.markdown_under(id, 0, mut out) }
+    out
+}
+
+priv fn Doc.markdown_under(d: Doc, id: u32, depth: u64, mut out: str) {
+    let b = d.at(id)
+    let tabs = std.text.repeat("\t", depth)
+    let content: [u8] = b.content
+    let first = true
+    for ln in text_lines(content) {
+        if first {
+            out.push("$tabs- ")
+        } else if ln.end > ln.at {
+            out.push("$tabs  ")
+        }
+        out.push(b.content[ln.at..ln.end])
+        out.push("\n")
+        first = false
+    }
+    for p in b.props { out.push("$tabs  ${p.key}:: ${p.value}\n") }
+    for kid in b.children { d.markdown_under(kid, depth + 1, mut out) }
+}

@@ -1,0 +1,257 @@
+/// A site going up to Cloudflare as a Worker of files alone, one request after another:
+/// https://developers.cloudflare.com/workers/static-assets/direct-upload/
+/// Each request is curl's, told what to do through its input, so that no key is ever on a
+/// command line or in a file. What is sent is the whole of the review: a note no longer in it is
+/// no longer public.
+namespace grove.app
+
+const CLOUDFLARE: str = "https://api.cloudflare.com/client/v4"
+const PUBLISH_SECS: i64 = 180
+const MOST_FILES: u64 = 20_000
+const MOST_BYTES: u64 = 26_214_400
+
+@derive(Copy, Eq, Show)
+pub enum CfStep { Domain, Session, Upload, Put, Route }
+
+pub struct CfFile { hash: str, name: str }
+
+pub struct Deploy {
+    step: CfStep = CfStep.Domain
+    token: str = ""
+    account: str = ""
+    worker: str = ""
+    base: str = CLOUDFLARE
+    /// Where its files are while it goes up.
+    dir: str = ""
+    manifest: str = ""
+    files: Vec<CfFile> = []
+    /// What is still to be sent, each a request's files.
+    left: Vec<Vec<str>> = []
+    single: bool = false
+    session: str = ""
+    complete: str = ""
+    domain: str = ""
+    /// The request going on, for saying what was refused.
+    endpoint: str = ""
+    until: i64 = 0
+}
+
+fn is_hex(s: str, low: bool) -> bool {
+    let b: [u8] = s
+    for c in b { if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || !low && c >= 'A' && c <= 'F') { return false } }
+    true
+}
+
+pub fn is_account(s: str) -> bool { s.len() == 32 && is_hex(s, false) }
+
+pub fn is_worker(s: str) -> bool { s.len() == 22 && s.starts_with("grove-") && is_hex(s[6..], true) }
+
+/// A key as it can be sent: letters and marks, no space.
+pub fn is_token(s: str) -> bool {
+    let b: [u8] = s
+    for c in b { if c <= ' ' || c >= 0x7f { return false } }
+    b.len() > 0
+}
+
+pub fn is_subdomain(s: str) -> bool {
+    let b: [u8] = s
+    if b.len() == 0 || b.len() > 63 || b[0] == '-' { return false }
+    for c in b { if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') { return false } }
+    true
+}
+
+/// One line of curl's settings.
+fn curl_line(name: str, value: str) -> str { "$name = \"${value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")}\"\n" }
+
+fn ending_of(name: str) -> str { if name.ends_with(".css") { ".css" } else if name.ends_with(".js") { ".js" } else { ".html" } }
+
+fn kind_of(name: str) -> str { match ending_of(name) { ".css" => "text/css; charset=utf-8", ".js" => "text/javascript; charset=utf-8", _ => "text/html; charset=utf-8" } }
+
+/// The name Cloudflare knows a file's content by.
+fn asset_hash(name: str, data: str) -> str {
+    let all: Vec<u8> = []
+    let end: [u8] = ending_of(name)
+    let body: [u8] = data
+    for c in end { all.push(c) }
+    all.push(0u8)
+    for c in body { all.push(c) }
+    hash_of(all)[..32].clone()
+}
+
+fn App.start_publish(mut a: App) needs { World } {
+    let id = grove.core.trim(a.publish.site.account).to_owned()
+    let token = grove.core.trim(a.publish.token).to_owned()
+    if !is_account(id) || !is_token(token) { a.publish.message = "Enter your 32-character Cloudflare account ID and API token."; return }
+    if a.publish.deploy is .Some(_) { return }
+    let .Some(r) = a.publish.review.clone() else { return }
+    let d = Deploy { token, account: id.clone(), worker: a.publish.site.worker.clone(), until: a.now + PUBLISH_SECS * 1000 }
+    // A server on this machine, for tests.
+    if std.sys.Env.var_non_empty("GROVE_PUBLISH_URL") is .Some(u) { if u.starts_with("http://127.0.0.1:") { d.base = u.clone() } }
+    a.publish.token = ""
+    a.publish.site.account = id
+    a.keep_site()
+    if !is_worker(d.worker) { a.publish.message = "Check the Cloudflare account ID, site and token."; return }
+    if r.files.len() > MOST_FILES { a.publish.message = "This site exceeds the free plan's 20,000 file limit."; return }
+    let sent: Vec<SiteFile> = []
+    let manifest: Vec<str> = []
+    for f in r.files {
+        if f.data.len() > MOST_BYTES { a.publish.message = "${f.name} exceeds Cloudflare's 25 MiB file limit"; return }
+        let hash = asset_hash(f.name, f.data)
+        let data: [u8] = f.data
+        manifest.push("${quoted("/${f.name}")}:{\"hash\":\"$hash\",\"size\":${f.data.len()}}")
+        sent.push(SiteFile { name: "$hash.b64", data: base64(data) })
+        sent.push(SiteFile { name: hash.clone(), data: f.data.clone() })
+        d.files.push(CfFile { hash, name: f.name.clone() })
+    }
+    sent.push(SiteFile { name: "manifest.json", data: "{\"manifest\":{${std.text.join(manifest, ",")}}}" })
+    let tmp = std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp"
+    match try write_site(sent, if tmp.ends_with("/") { tmp[..tmp.len() - 1].clone() } else { tmp }, "Grove-site-${new_id(a.seed, a.now, 13)}", true) {
+        .Ok(dir) => d.dir = dir.clone()
+        .Err(e) => { a.publish.message = e.message.clone(); return }
+    }
+    a.publish.message = ""
+    a.publish.deploy = .Some(move d)
+    a.cf_ask("GET", "subdomain", false, "")
+}
+
+/// Sends one request. `more` is its body, as curl's settings.
+fn App.cf_ask(mut a: App, method: str, endpoint: str, session: bool, more: str) {
+    let .Some(d) = a.publish.deploy.clone() else { return }
+    let left = (d.until - a.now) / 1000
+    if left <= 0 { a.publish_failed(NO_CLOUDFLARE); return }
+    let ask = curl_line("url", "${d.base}/accounts/${d.account}/workers/$endpoint")
+    ask.push(curl_line("request", method))
+    ask.push(curl_line("header", "Authorization: Bearer ${if session { d.session } else { d.token }}"))
+    ask.push(curl_line("proto", if d.base == CLOUDFLARE { "=https" } else { "=http" }))
+    ask.push(curl_line("max-time", "$left"))
+    ask.push(curl_line("max-filesize", "4194304"))
+    ask.push(curl_line("write-out", "\n%{http_code}"))
+    ask.push(more)
+    if a.publish.deploy.take() is .Some(d) { d.endpoint = endpoint.clone(); a.publish.deploy = .Some(move d) }
+    a.todo.push(.Tool { who: .Publish, args: ["/usr/bin/curl", "-q", "-sS", "-g", "-K", "-"], secs: left + 2, input: ask })
+}
+
+const NO_CLOUDFLARE: str = "Cloudflare did not respond. Check your connection and the Workers dashboard before retrying."
+
+fn App.publish_failed(mut a: App, why: str) {
+    a.stop_deploy()
+    a.publish.message = why.clone()
+    a.stale = true
+}
+
+fn App.stop_deploy(mut a: App) {
+    if a.publish.deploy.take() is .Some(d) { if d.dir.len() > 0 { a.todo.push(.Clear { dir: d.dir.clone() }) } }
+}
+
+/// What a request's answer means: its result, or what to say of the refusal.
+pub fn cf_answer(ok: bool, out: str, endpoint: str) -> (std.json.Value, str) {
+    let at = std.text.rfind(out, "\n") ?? 0
+    let status = std.num.parse_i64(grove.core.trim(out[at..].clone())) ?? 0
+    if !ok || status == 0 { return (std.json.Value.Null, NO_CLOUDFLARE) }
+    let body: [u8] = out[..at]
+    let read: Option<std.json.Value> = try std.json.Value.parse_bytes(body)
+    let code: i64 = 0
+    if read is .Some(v) {
+        if status / 100 == 2 && flag_at(v, "success") { return (json_key(v, "result"), "") }
+        let errors = json_list(json_key(v, "errors"))
+        if errors.len() > 0 { code = number_at(errors[0], "code") }
+    }
+    if status == 401 || status == 403 { return (std.json.Value.Null, "Check the account ID and Workers Scripts edit permission on your Cloudflare token.") }
+    if endpoint == "subdomain" && status == 404 { return (std.json.Value.Null, "Set up a workers.dev subdomain in the Cloudflare dashboard first.") }
+    (std.json.Value.Null, "Cloudflare rejected $endpoint (HTTP $status, code $code). Check Workers & Pages.")
+}
+
+/// Whether a session's key asks for its files one at a time.
+fn sends_single(jwt: str) -> bool {
+    let parts = std.text.split(jwt, ".")
+    if parts.len() != 3 { return false }
+    let said: [u8] = parts[1]
+    let data: Option<Vec<u8>> = try std.enc.base64_decode_vec(said, .UrlNoPad)
+    let .Some(d) = data else { return false }
+    let v: Option<std.json.Value> = try std.json.Value.parse_bytes(d)
+    if v is .Some(x) { flag_at(x, "wrangler_single_asset_uploads") } else { false }
+}
+
+fn App.publish_said(mut a: App, ok: bool, out: str) needs { World } {
+    let .Some(d) = a.publish.deploy.clone() else { return }
+    a.stale = true
+    let (v, why) = cf_answer(ok, out, d.endpoint)
+    if why.len() > 0 { a.publish_failed(if d.step == .Route { "Files uploaded. Check workers.dev access. $why" } else { why }); return }
+    let script = "scripts/${d.worker}"
+    let json = curl_line("header", "Content-Type: application/json")
+    match d.step {
+        .Domain => {
+            d.domain = text_at(v, "subdomain")
+            if !is_subdomain(d.domain) { a.publish_failed("Set up your workers.dev subdomain first."); return }
+            d.step = .Session
+            let file = "${d.dir}/manifest.json"
+            a.publish.deploy = .Some(move d)
+            a.cf_ask("POST", "$script/assets-upload-session", false, "$json${curl_line("data-binary", "@$file")}")
+        }
+        .Session => {
+            d.session = text_at(v, "jwt")
+            if d.session.len() == 0 { a.publish_failed("Missing Cloudflare upload token"); return }
+            d.single = sends_single(d.session)
+            for bucket in json_list(json_key(v, "buckets")) {
+                let hashes = json_texts(bucket)
+                for h in hashes {
+                    let known = false
+                    for f in d.files { if f.hash == h { known = true } }
+                    if !known { a.publish_failed("Unexpected file in Cloudflare upload request"); return }
+                    if d.single { d.left.push([h.clone()]) }
+                }
+                if !d.single && hashes.len() > 0 { d.left.push(hashes) }
+            }
+            if d.left.len() == 0 { d.complete = d.session.clone() }
+            d.step = .Upload
+            a.publish.deploy = .Some(move d)
+            a.cf_next()
+        }
+        .Upload => {
+            let jwt = text_at(v, "jwt")
+            if jwt.len() > 0 { d.complete = jwt }
+            a.publish.deploy = .Some(move d)
+            a.cf_next()
+        }
+        .Put => {
+            d.step = .Route
+            a.publish.deploy = .Some(move d)
+            a.cf_ask("POST", "$script/subdomain", false, "$json${curl_line("data-raw", "{\"enabled\":true,\"previews_enabled\":false}")}")
+        }
+        .Route => {
+            if !flag_at(v, "enabled") { a.publish_failed("Files uploaded but workers.dev is disabled. Check your dashboard."); return }
+            a.stop_deploy()
+            if a.publish.review.take() is .Some(r) { a.publish.site.live = [(n.rel.clone(), n.title.clone()) for n in r.notes] }
+            a.publish.site.url = "https://${d.worker}.${d.domain}.workers.dev"
+            a.publish.message = "Published ${plural(a.publish.site.live.len(), "note")} to Cloudflare."
+            a.drop_preview()
+            a.filter = if a.screen == .Settings && a.tab == "Publish" { "" } else { a.filter.clone() }
+            a.publish.offset = 0
+            a.keep_site()
+        }
+    }
+}
+
+/// Sends the next files, or with none left puts the site in place.
+fn App.cf_next(mut a: App) {
+    let .Some(d) = a.publish.deploy.clone() else { return }
+    if d.left.try_remove(0) is .Some(hashes) {
+        a.publish.deploy = .Some(d.clone())
+        if d.single {
+            let kind = ""
+            for f in d.files { if f.hash == hashes[0] { kind = kind_of(f.name) } }
+            a.cf_ask("POST", "assets/upload/${hashes[0]}", true, "${curl_line("header", "Content-Type: $kind")}${curl_line("data-binary", "@${d.dir}/${hashes[0]}")}")
+            return
+        }
+        let forms = ""
+        for h in hashes { for f in d.files { if f.hash == h { forms.push(curl_line("form", "$h=@${d.dir}/$h.b64;type=${kind_of(f.name)};filename=$h")); break } } }
+        a.cf_ask("POST", "assets/upload?base64=true", true, forms)
+        return
+    }
+    if d.complete.len() == 0 { a.publish_failed("Cloudflare did not confirm all files. Review and retry."); return }
+    let script = "scripts/${d.worker}"
+    let meta = "{\"assets\":{\"config\":{\"html_handling\":\"auto-trailing-slash\"},\"jwt\":${quoted(d.complete)}}}"
+    d.step = .Put
+    a.publish.deploy = .Some(move d)
+    a.cf_ask("PUT", script, false, curl_line("form-string", "metadata=$meta"))
+}

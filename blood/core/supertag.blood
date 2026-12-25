@@ -1,0 +1,761 @@
+/// Supertags: a tag that defines fields. A tag's page defines them in a block marked
+/// `supertag-template:: true`, one child `Name: default` each.
+///
+/// A block carries a tag in its text and its fields as child blocks. A page carries tags in its
+/// header, the text before its first bullet: a first line made only of tags, not indented, then
+/// right after it the lines that are fields one of those tags defines:
+///
+///     #[[Blog Post]] #idea
+///     Status: Draft
+///
+///     - The first block of the page
+///
+/// The header ends at the first line that is neither. A field-shaped line no tag defines is the
+/// page's own text, and nothing ever writes to it. An older `key:: value` property shows as a
+/// field of its name, unless it is bookkeeping ([[is_hidden_property]]).
+///
+/// Header edits change only their own lines, and are refused when the result would not read back
+/// as the same header with the same outline below it.
+namespace grove.core
+
+/// The property marking a tag page's field definitions, and those holding its icon and colour.
+pub const TEMPLATE_MARKER: str = "supertag-template"
+pub const ICON_PROPERTY: str = "supertag-icon"
+pub const COLOR_PROPERTY: str = "supertag-color"
+
+/// The definition block's text when Grove adds it.
+pub const TEMPLATE_CONTENT: str = "Supertag fields"
+
+/// The built-in tag Today uses for carried tasks.
+pub const ACTION_ITEM: str = "Action Item"
+
+/// Whether a block is a definition: its first marker is `true`. Its children are the fields'
+/// defaults, never uses of a tag.
+pub fn is_template(b: Block) -> bool {
+    for p in b.props { if p.key == TEMPLATE_MARKER { return p.value == "true" } }
+    false
+}
+
+/// A page's definition block.
+pub fn Doc.template(d: Doc) -> Option<u32> {
+    for id in d.top { if is_template(d.at(id)) { return .Some(id) } }
+    .None
+}
+
+/// The text before the first bullet, as a block.
+pub fn Doc.pre(d: Doc) -> Option<u32> { if d.top.len() > 0 && d.at(d.top[0]).pre { .Some(d.top[0]) } else { .None } }
+
+/// The blocks that can use a tag, in reading order: all but the definition blocks and what is
+/// under them. A page's own tag line is its use, marker or not.
+pub fn Doc.walk_uses(d: Doc, visit: (u32, [u64]) -> ()) {
+    let path: Vec<u64> = []
+    d.uses_under(ROOT, mut path, visit)
+}
+
+fn Doc.uses_under(d: Doc, parent: u32, mut path: Vec<u64>, visit: (u32, [u64]) -> ()) {
+    let i: u64 = 0
+    for kid in d.children(parent) {
+        if !is_template(d.at(kid)) || d.at(kid).pre {
+            path.push(i)
+            visit(kid, path.view_of())
+            d.uses_under(kid, mut path, visit)
+            let _ = path.try_pop()
+        }
+        i += 1
+    }
+}
+
+/// The blocks of [[Doc.walk_uses]] but the page's header.
+fn Doc.note_blocks(d: Doc) -> Vec<u32> {
+    let out: Vec<u32> = []
+    d.walk_uses { id, _path => if !d.at(id).pre { out.push(id) } }
+    out
+}
+
+/// Bookkeeping Grove and Logseq keep for themselves: never shown, and never set, as a field.
+pub fn is_hidden_property(key: str) -> bool {
+    match lower(trim(key)) {
+        "id" | "collapsed" | "heading" | "background-color" | "created-at" | "updated-at" | "custom-id"
+            | "supertag-template" | "supertag-icon" | "supertag-color" => true
+        k => k.starts_with("logseq.") || k.starts_with("hl-")
+    }
+}
+
+/// Whether a name can be a field's: it starts with a letter or digit, has no colon, brackets, #
+/// or backticks, and is not bookkeeping. Anything else would not read back as a field.
+pub fn is_field_name(name: str) -> bool {
+    if name.len() == 0 || has_any(name, b":[]#`|\r\n\t") || is_hidden_property(name) { return false }
+    is_word_char(std.text.scalar_at(name, 0)) && !name.ends_with(" ")
+}
+
+priv fn without_end_space(s: str) -> view str {
+    let n = s.len()
+    while n > 0 && (s.byte(n - 1) == ' ' || s.byte(n - 1) == '\t') { n -= 1 }
+    s[..n]
+}
+
+/// Reads the shape of a `Name: value` line. Whether it is a field depends on the tags around it.
+pub fn read_field(line: str) -> Option<Field> {
+    let .Some(k) = find_text(line, 0, b":") else { return .None }
+    if at_text(line, k + 1, b":") { return .None }
+    let name = without_end_space(line[..k]).to_owned()
+    if !is_field_name(name) { return .None }
+    .Some(Field { name, value: trim(line[k + 1..]).to_owned() })
+}
+
+pub fn field_line(name: str, value: str) -> str { if value.len() == 0 { "$name:" } else { "$name: $value" } }
+
+/// The fields a tag's page defines, with their defaults, types and options, and a built-in tag's
+/// own.
+pub fn Doc.defined_fields(d: Doc, tag: str) -> Vec<Field> {
+    let out: Vec<Field> = []
+    if d.template() is .Some(t) {
+        for row in d.children(t) {
+            // A name that would not read back is no field.
+            let .Some(line) = read_field(first_line(d.at(row).content)) else { continue }
+            if find_field(out, line.name) is .Some(_) { continue }
+            let f = d.field_type(row)
+            f.name = line.name.clone()
+            f.value = line.value.clone()
+            if f.type_of() != FieldType.Relation {
+                f.target = ""
+                f.single = false
+                f.reverse = ""
+            }
+            if f.type_of() != FieldType.Rollup {
+                f.via = ""
+                f.property = ""
+                f.calculation = ""
+            }
+            f.colors = d.option_colors(row) ?? []
+            f.automatic = automatic_colors(f.options)
+            out.push(move f)
+        }
+    }
+    if same_name(tag, ACTION_ITEM) {
+        for name in ["Due", "Captured", "Source"] {
+            if find_field(out, name) is .None { out.push(Field { name: name.clone(), kind: .Some(.Text) }) }
+        }
+    }
+    out
+}
+
+pub fn find_field(fields: [Field], name: str) -> Option<u64> {
+    for i in 0..fields.len() { if same_name(fields[i].name, name) { return .Some(i) } }
+    .None
+}
+
+/// The fields each of a graph's tags defines.
+pub struct Defs {
+    priv fields: Map<str, Vec<Field>> = Map.new<str, Vec<Field>>()
+    priv none: Vec<Field> = []
+    /// Tags whose page is more than one file, and why that refuses a write.
+    priv clashes: Map<str, str> = Map.new<str, str>()
+    /// The first such tag asked about: its fields are one file's of several, so a write that
+    /// read them refuses with this.
+    pub problem: str = ""
+}
+
+pub fn Defs.new() -> Defs { Defs {} }
+
+pub fn Graph.defs(g: Graph) -> Defs {
+    let d = Defs {}
+    let none = Doc {}
+    d.fields.insert(lower(ACTION_ITEM), none.defined_fields(ACTION_ITEM))
+    for name in g.by_name.keys_view() {
+        let page = g.pages[(g.by_name.get_cloned(name) ?? 0).to_u64()]
+        if page.doc.template() is .None { continue }
+        d.fields.insert(name.clone(), page.doc.defined_fields(name))
+    }
+    for name in g.clashes.keys_view() {
+        if (try g.unambiguous(name)) is .Err(e) { d.clashes.insert(name.clone(), e.message.clone()) }
+    }
+    d
+}
+
+/// The fields a tag defines.
+pub fn Defs.of(d: Defs, tag: str) -> [Field] {
+    match d.fields.get_view(lower(tag)) { .Some(list) => list.view_of(), .None => d.none.view_of() }
+}
+
+/// Notes that a write goes by a tag's fields (see [[Defs]]).
+pub fn Defs.ask(mut d: Defs, tag: str) {
+    if d.problem.len() > 0 { return }
+    if d.clashes.get_view(lower(tag)) is .Some(why) { d.problem = why.to_owned() }
+}
+
+/// Reads one tag's fields from elsewhere: its page as it is about to be.
+pub fn Defs.set(mut d: Defs, tag: str, move fields: Vec<Field>) {
+    d.clashes.remove(lower(tag))
+    d.fields.insert(lower(tag), move fields)
+}
+
+/// Fails when a tag asked about is more than one file.
+pub fn Defs.settled(d: Defs) fails { Error } { if d.problem.len() > 0 { fail Error.new(d.problem) } }
+
+/// How the first of `tags` that defines a field spells it.
+fn Defs.spelled(mut d: Defs, tags: [str], name: str) -> Option<str> {
+    for t in tags {
+        d.ask(t)
+        let fields = d.of(t)
+        if find_field(fields, name) is .Some(i) { return .Some(fields[i].name.clone()) }
+    }
+    .None
+}
+
+pub fn has_tag(tags: [str], tag: str) -> bool {
+    for t in tags { if same_name(t, tag) { return true } }
+    false
+}
+
+/// A block's tags, in order, from its text and its properties' values; a page's header's from
+/// its tag line. A live query and a definition block have none.
+pub fn block_tags(b: Block) -> Vec<str> {
+    if b.pre {
+        let none = Defs {}
+        return read_header(pre_texts(b), mut none).tags.clone()
+    }
+    if is_template(b) || is_query(b.content) { return [] }
+    let out = scan_tags(b.content)
+    for p in b.props { if !is_supertag_marker(p.key) { for t in scan_tags(p.value) { out.push(t.clone()) } } }
+    out
+}
+
+/// A block's value for a field: its `Name: value` child when a tag of the block defines it, else
+/// a property of that name; a page's, from its header.
+pub fn Doc.block_field(d: Doc, id: u32, name: str, mut defs: Defs) -> Option<str> {
+    let b = d.at(id)
+    if b.pre { return texts_field(pre_texts(b), name, mut defs) }
+    if is_hidden_property(name) { return .None }
+    if is_template(b) || defs.spelled(block_tags(b), name) is .Some(_) {
+        for c in d.children(id) {
+            if read_field(first_line(d.at(c).content)) is .Some(f) { if same_name(f.name, name) { return .Some(f.value.clone()) } }
+        }
+    }
+    for p in b.props { if same_name(p.key, name) { return .Some(p.value.clone()) } }
+    .None
+}
+
+// ---- a page's header
+
+/// A page's tags and the fields its header writes.
+pub struct Header {
+    pub tags: Vec<str> = []
+    /// Those defined, in order.
+    pub fields: Vec<Field> = []
+    /// The tag line, and each field's.
+    tag_at: Option<u64> = .None
+    lines: Vec<u64> = []
+    /// The first line after the properties, and after the header.
+    start: u64 = 0
+    end: u64 = 0
+}
+
+/// The header block's lines as they will be written.
+priv fn pre_texts(b: Block) -> Vec<str> {
+    let head = b.head.view_of()
+    let lines = file_lines(head)
+    if !b.edited { return [text_of(head[ln.at..ln.end]) for ln in lines] }
+    let out = ["${p.key}:: ${p.value}" for p in b.props]
+    if b.content.len() > 0 { for l in std.text.split(b.content, "\n") { out.push(l.clone()) } }
+    let n = lines.len()
+    while n > 0 && is_blank(head[lines[n - 1].at..lines[n - 1].end]) { n -= 1 }
+    for ln in lines.view_of()[n..] { out.push(text_of(head[ln.at..ln.end])) }
+    out
+}
+
+pub fn Doc.header(d: Doc, mut defs: Defs) -> Header {
+    match d.pre() { .Some(id) => read_header(pre_texts(d.at(id)), mut defs), .None => Header {} }
+}
+
+fn read_header(texts: [str], mut defs: Defs) -> Header {
+    let h = Header {}
+    let i: u64 = 0
+    while i < texts.len() && read_property(texts[i]) is .Some(_) { i += 1 }
+    h.start = i
+    h.end = i
+    while i < texts.len() && is_blank(texts[i]) { i += 1 }
+    if i == texts.len() { return h }
+    let tags = tag_line(texts[i])
+    if tags.len() == 0 { return h }
+    h.tags = [t.name.clone() for t in tags]
+    h.tag_at = .Some(i)
+    i += 1
+    while i < texts.len() {
+        let .Some(f) = read_field(texts[i]) else { break }
+        if defs.spelled(h.tags, f.name) is .None || find_field(h.fields, f.name) is .Some(_) { break }
+        h.fields.push(move f)
+        h.lines.push(i)
+        i += 1
+    }
+    h.end = i
+    h
+}
+
+/// The page's own text before its first bullet: what is after its header, or after its
+/// properties when it has no tag line.
+pub fn Doc.header_text(d: Doc, h: Header) -> str {
+    let .Some(id) = d.pre() else { return "" }
+    let texts = pre_texts(d.at(id))
+    let from = if h.tag_at is .None { h.start } else { h.end }
+    let all = std.text.join(texts.view_of()[std.num.min(from, texts.len())..].to_vec(), "\n")
+    let s: [u8] = all
+    let lo: u64 = 0
+    let hi = s.len()
+    while lo < hi && has_any(s[lo..lo + 1], b"\n \t") { lo += 1 }
+    while hi > lo && has_any(s[hi - 1..hi], b"\n \t") { hi -= 1 }
+    all[lo..hi].clone()
+}
+
+/// A header's value for a field: its line, else a property that is not bookkeeping.
+priv fn texts_field(texts: [str], name: str, mut defs: Defs) -> Option<str> {
+    if is_hidden_property(name) { return .None }
+    let h = read_header(texts, mut defs)
+    if find_field(h.fields, name) is .Some(i) { return .Some(h.fields[i].value.clone()) }
+    for t in texts[..h.start] { if read_property(t) is .Some(p) { if same_name(p.key, name) { return .Some(p.value.clone()) } } }
+    .None
+}
+
+pub fn Doc.header_field(d: Doc, name: str, mut defs: Defs) -> Option<str> {
+    match d.pre() { .Some(id) => texts_field(pre_texts(d.at(id)), name, mut defs), .None => .None }
+}
+
+pub fn header_error() -> Error { Error.new("that would not read back as the same page header") }
+
+/// What a header line means.
+@derive(Eq)
+priv enum Meaning {
+    Property { line: str }
+    Blank
+    Tags
+    Field { name: str }
+    Text
+}
+
+priv fn meanings(texts: [str], mut defs: Defs) -> Vec<Meaning> {
+    let h = read_header(texts, mut defs)
+    let out: Vec<Meaning> = []
+    for i in 0..texts.len() {
+        out.push(if i < h.start {
+            Meaning.Property { line: texts[i].clone() }
+        } else if h.tag_at == .Some(i) {
+            Meaning.Tags
+        } else if (try h.lines.index_of(i)) is .Ok(k) {
+            Meaning.Field { name: lower(h.fields[k].name) }
+        } else if is_blank(texts[i]) {
+            Meaning.Blank
+        } else {
+            Meaning.Text
+        })
+    }
+    out
+}
+
+/// Pairs equal lines in order, as many as can be: those an edit did not touch.
+priv fn match_lines(a: [str], b: [str]) -> Vec<(u64, u64)> {
+    let w = b.len() + 1
+    let run: Vec<u64> = Vec.filled((a.len() + 1) * w, 0u64)
+    let i = a.len()
+    while i > 0 {
+        i -= 1
+        let j = b.len()
+        while j > 0 {
+            j -= 1
+            run[i * w + j] = if a[i] == b[j] { run[(i + 1) * w + j + 1] + 1 } else { std.num.max(run[(i + 1) * w + j], run[i * w + j + 1]) }
+        }
+    }
+    let out: Vec<(u64, u64)> = []
+    let x: u64 = 0
+    let y: u64 = 0
+    while x < a.len() && y < b.len() {
+        if a[x] == b[y] {
+            out.push((x, y))
+            x += 1
+            y += 1
+        } else if run[(x + 1) * w + y] >= run[x * w + y + 1] {
+            x += 1
+        } else {
+            y += 1
+        }
+    }
+    out
+}
+
+/// What an edit may do to the meaning of lines it did not write.
+struct Allowed {
+    /// The tag added: text lines may become its fields.
+    adopt: str = ""
+    /// The tag removed: its fields may become text.
+    drop: str = ""
+    /// The lines that did become fields.
+    adopted: Vec<str> = []
+}
+
+fn Allowed.takes(mut e: Allowed, was: Meaning, now: Meaning, line: str, mut defs: Defs) -> bool {
+    if was == now { return true }
+    if e.adopt.len() > 0 && was is .Text && now is .Field(name) {
+        if defs.spelled([e.adopt.clone()], name) is .Some(_) {
+            e.adopted.push(line.clone())
+            return true
+        }
+    }
+    if e.drop.len() > 0 && was is .Field(name) && now is .Text { return defs.spelled([e.drop.clone()], name) is .Some(_) }
+    false
+}
+
+/// Whether an edit changed only what it wrote: every untouched line means what it did (but for
+/// what `e` allows), every line it removed or wrote is a tag line, field, property or blank, and
+/// no new field line sits on text.
+priv fn means_the_same(before: [str], after: [str], mut defs: Defs, mut e: Allowed) -> bool {
+    let was = meanings(before, mut defs)
+    let now = meanings(after, mut defs)
+    let n = before.len()
+    let m = after.len()
+    let pre: u64 = 0
+    while pre < n && pre < m && before[pre] == after[pre] { pre += 1 }
+    let suf: u64 = 0
+    while suf < n - pre && suf < m - pre && before[n - 1 - suf] == after[m - 1 - suf] { suf += 1 }
+    let mid_b = before[pre..n - suf]
+    let mid_a = after[pre..m - suf]
+    // An edit writes a few lines; more is something else.
+    if mid_b.len() + mid_a.len() > 400 { return false }
+    for i in 0..pre { if !e.takes(was[i], now[i], after[i], mut defs) { return false } }
+    let kept_b: Vec<bool> = Vec.filled(mid_b.len(), false)
+    let kept_a: Vec<bool> = Vec.filled(mid_a.len(), false)
+    for (i, j) in match_lines(mid_b, mid_a) {
+        kept_b[i] = true
+        kept_a[j] = true
+        if !e.takes(was[pre + i], now[pre + j], mid_a[j], mut defs) { return false }
+    }
+    for k in 1..=suf { if !e.takes(was[n - k], now[m - k], after[m - k], mut defs) { return false } }
+    for i in 0..mid_b.len() { if !kept_b[i] && was[pre + i] is .Text { return false } }
+    for i in 0..mid_a.len() {
+        if kept_a[i] { continue }
+        let j = pre + i
+        if now[j] is .Text { return false }
+        // A field line changed in place is not new.
+        if m > n && now[j] is .Field(_) && j + 1 < m { if now[j + 1] is .Text { return false } }
+    }
+    true
+}
+
+/// A header being edited: its lines, and what to go back to when the result is refused.
+struct HeaderEdit {
+    id: u32
+    lines: Vec<OutLine>
+    before: Vec<str>
+    was: Block
+    top: Vec<u32>
+    body: Vec<u8>
+}
+
+fn HeaderEdit.texts(e: HeaderEdit) -> Vec<str> { [text_of(ln.text) for ln in e.lines] }
+
+/// The page's bytes after its header block.
+fn Doc.body_bytes(d: Doc) -> Vec<u8> {
+    let whole: Vec<u8> = []
+    let none: [u8] = []
+    d.write_under(ROOT, 0, -1, none, ROOT, mut whole)
+    let head: Vec<u8> = []
+    if d.pre() is .Some(id) { d.write_pre(d.at(id), mut head) }
+    let from = head.len()
+    if from > 0 && head[from - 1] != '\n' && whole.len() > from { from = std.bytes.find_byte(whole, from, whole.len() - 1, '\n') + 1 }
+    whole.view_of()[from..].to_vec()
+}
+
+fn Doc.open_header(mut d: Doc) -> HeaderEdit {
+    let top = d.top.clone()
+    let body = d.body_bytes()
+    let id = match d.pre() {
+        .Some(id) => id,
+        .None => {
+            let id = d.add(Block { pre: true })
+            d.insert_child(ROOT, 0, id)
+            id
+        }
+    }
+    let i = id.to_u64()
+    if d.at(id).edited {
+        // Its lines as they will be written, to edit those.
+        let written: Vec<u8> = []
+        d.write_pre(d.at(id), mut written)
+        written.truncate(written.len() - d.at(id).tail.len())
+        d.blocks[i].head = move written
+        d.blocks[i].edited = false
+    }
+    let head = d.at(id).head.view_of()
+    let lines = [OutLine { text: head[ln.at..ln.end].to_vec(), end: head[ln.end..ln.next].to_vec() } for ln in file_lines(head)]
+    let before = pre_texts(d.at(id))
+    HeaderEdit { id, lines, before, was: d.at(id).to_owned(), top, body }
+}
+
+fn Doc.undo_header(mut d: Doc, move e: HeaderEdit) {
+    let HeaderEdit { id, was, top, .. } = move e
+    d.blocks[id.to_u64()] = move was
+    d.top = move top
+}
+
+/// Reads a header block again from its lines.
+fn Doc.reread_pre(mut d: Doc, id: u32) {
+    let i = id.to_u64()
+    d.blocks[i].read_pre()
+    d.blocks[i].finalize()
+}
+
+/// Keeps an edited header only if the page reads back with the same tags and fields, every
+/// header line still the header's and the outline below byte for byte as it was, and every line
+/// the edit did not write means what it meant.
+fn Doc.close_header(mut d: Doc, move e: HeaderEdit, mut defs: Defs, mut allowed: Allowed) fails { Error } {
+    let i = e.id.to_u64()
+    let after = e.texts()
+    d.blocks[i].head = join_lines(e.lines.view_of())
+    d.reread_pre(e.id)
+    if e.lines.len() == 0 && !has_text(d.blocks[i].tail) { d.remove_child(ROOT, 0) }
+    let re = parse(d.to_bytes())
+    let want = d.header(mut defs)
+    let got = re.header(mut defs)
+    let count = match re.pre() { .Some(id) => Option<u64>.Some(file_lines(re.at(id).head).len()), .None => Option<u64>.None }
+    let own: Option<u64> = if d.pre() is .Some(_) { .Some(e.lines.len()) } else { .None }
+    let same = std.bytes.eq(re.body_bytes(), e.body) && std.bytes.eq(d.body_bytes(), e.body) && same_fields(want, got) && count == own
+        && means_the_same(e.before, after, mut defs, mut allowed)
+    if !same {
+        d.undo_header(move e)
+        fail header_error()
+    }
+}
+
+priv fn same_fields(a: Header, b: Header) -> bool {
+    if a.tags != b.tags || a.fields.len() != b.fields.len() { return false }
+    for i in 0..a.fields.len() { if a.fields[i].name != b.fields[i].name || a.fields[i].value != b.fields[i].value { return false } }
+    true
+}
+
+/// Puts a line at `i`, ending like the lines around it.
+fn HeaderEdit.insert(mut e: HeaderEdit, i: u64, text: str, newline: str) {
+    let end = std.bytes.of_str(newline)
+    if i > 0 {
+        if e.lines[i - 1].end.len() == 0 {
+            // Was the file's last line.
+            e.lines[i - 1].end = move end
+            end = []
+        } else {
+            end = e.lines[i - 1].end.clone()
+        }
+    } else if e.lines.len() > 0 && e.lines[0].end.len() > 0 {
+        end = e.lines[0].end.clone()
+    }
+    let _ = try e.lines.insert(i, OutLine { text: std.bytes.of_str(text), end })
+}
+
+fn HeaderEdit.cut(mut e: HeaderEdit, i: u64) {
+    let last = i + 1 == e.lines.len() && e.lines[i].end.len() == 0
+    let _ = e.lines.try_remove(i)
+    if last && i > 0 { e.lines[i - 1].end = [] }
+}
+
+fn HeaderEdit.write(mut e: HeaderEdit, i: u64, text: str) { e.lines[i].text = std.bytes.of_str(text) }
+
+/// Tags a page, writing a line for each of the tag's fields (with its default) that the page has
+/// no value for yet.
+pub struct TagAdded {
+    pub changed: bool
+    /// The page's header lines that were text and are fields of the tag now.
+    pub adopted: Vec<str> = []
+}
+
+pub fn Doc.add_page_tag(mut d: Doc, tag: str, mut defs: Defs) -> TagAdded fails { Error } {
+    if tag.len() == 0 || has_any(tag, b"[]#\r\n") { fail Error.new("not a tag name: \"$tag\"") }
+    let h = d.header(mut defs)
+    if has_tag(h.tags, tag) { return TagAdded { changed: false } }
+    let newline = d.newline.clone()
+    let e = d.open_header()
+    if h.tag_at is .Some(at) {
+        e.write(at, "${without_end_space(e.before[at])} ${tag_markdown(tag)}")
+    } else {
+        let at = h.start
+        e.insert(at, tag_markdown(tag), newline)
+        // Keep what follows apart from the header.
+        if at + 1 == e.lines.len() || !is_blank(e.lines[at + 1].text) { e.insert(at + 1, "", newline) }
+    }
+    let at = read_header(e.texts(), mut defs).end
+    defs.ask(tag)
+    let fields = [(f.name.clone(), f.value.clone()) for f in defs.of(tag) if f.type_of() != FieldType.Rollup]
+    for (name, value) in fields {
+        if texts_field(e.texts(), name, mut defs) is .Some(_) { continue }
+        e.insert(at, field_line(name, value), newline)
+        at += 1
+    }
+    let allowed = Allowed { adopt: tag.clone() }
+    d.close_header(move e, mut defs, mut allowed)?
+    TagAdded { changed: true, adopted: allowed.adopted.clone() }
+}
+
+/// Takes one tag out of a tag line, with the space before it.
+priv fn cut_tag(line: str, toks: [TagAt], k: u64) -> str {
+    let from = if k > 0 { toks[k - 1].end } else { toks[k].start }
+    let to = if k > 0 { toks[k].end } else { toks[1].start }
+    "${line[..from]}${line[to..]}"
+}
+
+/// Takes a tag off the page's tag line, or the line when it was the only one. The field lines
+/// stay: they are the person's values, text once no tag defines them. Answers whether the page
+/// had the tag.
+pub fn Doc.remove_page_tag(mut d: Doc, tag: str, mut defs: Defs) -> bool fails { Error } {
+    let h = d.header(mut defs)
+    let .Some(at) = h.tag_at else { return false }
+    if !has_tag(h.tags, tag) { return false }
+    let e = d.open_header()
+    let line = e.before[at].clone()
+    let toks = tag_line(line)
+    if toks.len() == 1 {
+        e.cut(at)
+    } else {
+        for k in 0..toks.len() {
+            if !same_name(toks[k].name, tag) { continue }
+            e.write(at, cut_tag(line, toks, k))
+            break
+        }
+    }
+    let allowed = Allowed { drop: tag.clone() }
+    d.close_header(move e, mut defs, mut allowed)?
+    true
+}
+
+/// Sets one of the page's fields: its header line, else a property of that name, else, when a
+/// tag of the page defines it, a new line at the header's end. Answers whether the page changed.
+pub fn Doc.set_page_field(mut d: Doc, name: str, raw_value: str, mut defs: Defs) -> bool fails { Error } {
+    let value = trim(raw_value).to_owned()
+    if is_hidden_property(name) { fail Error.new("\"$name\" is kept by Grove for itself and is not a field") }
+    if has_any(value, b"\r\n") { fail Error.new("a field's value is one line") }
+    let h = d.header(mut defs)
+    let texts: Vec<str> = match d.pre() { .Some(id) => pre_texts(d.at(id)), .None => [] }
+    let newline = d.newline.clone()
+    let at = h.end
+    let text = ""
+    let is_new = false
+    if find_field(h.fields, name) is .Some(k) {
+        if h.fields[k].value == value { return false }
+        at = h.lines[k]
+        text = field_line(texts[at][..std.text.find_byte_in(texts[at], 0, texts[at].len(), ':')], value)
+    } else {
+        let found = false
+        for i in 0..h.start {
+            let .Some(p) = read_property(texts[i]) else { continue }
+            if !same_name(p.key, name) { continue }
+            if trim(p.value) == value { return false }
+            at = i
+            text = "${p.key}:: $value"
+            found = true
+            break
+        }
+        if !found {
+            let .Some(spelled) = defs.spelled(h.tags, name) else { fail Error.new("no tag of the page defines the field \"$name\"") }
+            text = field_line(spelled, value)
+            is_new = true
+        }
+    }
+    let e = d.open_header()
+    if is_new { e.insert(at, text, newline) } else { e.write(at, text) }
+    let allowed = Allowed {}
+    d.close_header(move e, mut defs, mut allowed)?
+    true
+}
+
+// ---- a tag's icon and colour
+
+fn Doc.template_prop(d: Doc, key: str) -> str {
+    let .Some(id) = d.template() else { return "" }
+    for p in d.at(id).props { if same_name(p.key, key) { return trim(p.value).to_owned() } }
+    ""
+}
+
+/// The icon a tag's page names, or nothing.
+pub fn Doc.tag_icon(d: Doc) -> str { d.template_prop(ICON_PROPERTY) }
+
+/// The colour a tag is drawn in: its page's when that is one Grove knows, else its default.
+pub fn Doc.tag_color(d: Doc, tag: str) -> str {
+    let c = lower(d.template_prop(COLOR_PROPERTY))
+    if c.len() > 0 && is_tag_color(c) { c } else { default_tag_color(tag) }
+}
+
+/// Whether a name could be an icon's: lower-case letters, digits and single dashes.
+pub fn is_icon_name(name: str) -> bool {
+    if name.len() == 0 || name.starts_with("-") || name.ends_with("-") || name.contains("--") { return false }
+    for b in std.bytes.of_str(name) { if !std.text.is_ascii_digit(b) && b != '-' && !(b >= 'a' && b <= 'z') { return false } }
+    true
+}
+
+/// Sets the icon a tag's page names; none removes it. Answers whether the page changed.
+pub fn Doc.set_tag_icon(mut d: Doc, name: str) -> bool fails { Error } {
+    if name.len() > 0 && !is_icon_name(name) { fail Error.new("not an icon name: \"$name\"") }
+    d.set_template_prop(ICON_PROPERTY, name)
+}
+
+pub fn Doc.set_tag_color(mut d: Doc, name: str) -> bool fails { Error } {
+    if name.len() > 0 && !is_tag_color(name) {
+        fail Error.new("not a colour: \"$name\" (one of ${std.text.join(TAG_COLORS.to_vec(), ", ")}, or $NO_COLOR)")
+    }
+    d.set_template_prop(COLOR_PROPERTY, name)
+}
+
+/// Sets `key`'s line on the definition block. Only lines of that key change: the first is
+/// rewritten in place and any others go; a new one goes under the marker's line, indented and
+/// ended as that is. A page without a definition block gets one at its end.
+fn Doc.set_template_prop(mut d: Doc, key: str, value: str) -> bool {
+    let .Some(id) = d.template() else {
+        if value.len() == 0 { return false }
+        let _ = d.append(ROOT, TEMPLATE_CONTENT, [Prop { key: TEMPLATE_MARKER, value: "true" }, Prop { key: key.clone(), value: value.clone() }])
+        return true
+    }
+    let b = d.at(id)
+    let had = false
+    for p in b.props { if same_name(p.key, key) { had = true } }
+    let props: Vec<Prop> = []
+    let placed = value.len() == 0
+    for p in b.props {
+        let own = same_name(p.key, key)
+        if own && placed { continue }
+        if own {
+            props.push(Prop { key: key.clone(), value: value.clone() })
+            placed = true
+            continue
+        }
+        props.push(p.clone())
+        if !had && !placed && p.key == TEMPLATE_MARKER {
+            props.push(Prop { key: key.clone(), value: value.clone() })
+            placed = true
+        }
+    }
+    if props == b.props { return false }
+    let i = id.to_u64()
+    if b.edited || b.head.len() == 0 {
+        d.blocks[i].props = move props
+        d.blocks[i].edited = true
+        return true
+    }
+    let head = b.head.view_of()
+    let out: Vec<u8> = []
+    let done = value.len() == 0
+    let items = if b.pre { pre_lines(head) } else { head_lines(head, b.indent.len()) }
+    for h in items {
+        let whole = head[h.line.at..h.line.next]
+        let prop: Option<Prop> = if h.kind == LineKind.Property { read_property(head[h.text.at..h.text.end]) } else { .None }
+        let .Some(p) = prop else {
+            out.push_bytes(whole)
+            continue
+        }
+        let own = same_name(p.key, key)
+        if !own { out.push_bytes(whole) }
+        if !done && (own || (!had && p.key == TEMPLATE_MARKER)) {
+            let lead = h.line.at
+            while lead < h.line.end && (head[lead] == ' ' || head[lead] == '\t') { lead += 1 }
+            out.push_bytes(head[h.line.at..lead])
+            out.push_str("$key:: $value")
+            out.push_bytes(head[h.line.end..h.line.next])
+            done = true
+        }
+    }
+    d.blocks[i].head = move out
+    d.blocks[i].props = move props
+    true
+}

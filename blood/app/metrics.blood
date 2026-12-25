@@ -1,0 +1,158 @@
+/// How wide text is. Widths are read from the host once and kept, so a page is laid out between
+/// frames, the same in a window and in a test.
+namespace grove.app
+
+/// The width of each character in one face at one size.
+priv struct Advances { face: u8, size: f32, ascii: Vec<f32>, known: bool }
+
+pub struct Metrics {
+    priv tables: Vec<Advances> = []
+    /// Characters outside ASCII, by table and text.
+    priv other: Map<str, f32> = Map.new<str, f32>()
+    /// Text seen whose width is not known yet; a guess is used until it is.
+    pub wanted: Vec<Wanted> = []
+    /// Raised whenever a width is learned, so what was laid out with a guess is laid out again.
+    pub rev: u64 = 0
+    /// Every character this much of the size wide, for tests.
+    pub fixed: f32 = 0.0
+}
+
+pub struct Wanted { table: u64, text: str, face: u8, size: f32 }
+
+const GUESS: f32 = 0.6
+
+fn Metrics.new() -> Metrics { Metrics {} }
+
+/// Widths that need no host: each character six tenths of the size.
+fn Metrics.for_tests() -> Metrics { Metrics { fixed: GUESS } }
+
+/// The table for a face at a size, made if it is new.
+fn Metrics.table(mut m: Metrics, face: u8, size: f32) -> u64 {
+    for i in 0..m.tables.len() { if m.tables[i].face == face && m.tables[i].size == size { return i } }
+    let known = m.fixed > 0.0
+    let each = if known { m.fixed } else { GUESS } * size
+    m.tables.push(Advances { face, size, ascii: Vec.filled(128, each), known })
+    m.tables.len() - 1
+}
+
+/// Forgets every width: the fonts changed.
+fn Metrics.reset(mut m: Metrics) {
+    m.tables.clear()
+    m.other = Map.new<str, f32>()
+    m.wanted.clear()
+    m.rev += 1
+}
+
+@inline
+fn Metrics.ascii(m: Metrics, table: u64, c: u8) -> f32 { m.tables[table].ascii[c.to_u64()] }
+
+/// The width of one cluster: a character and the marks on it.
+fn Metrics.cluster(mut m: Metrics, table: u64, text: str) -> f32 {
+    let size = m.tables[table].size
+    if m.fixed > 0.0 { return m.fixed * size }
+    let b: [u8] = text
+    if b.len() == 1 && b[0] < 128u8 { return m.ascii(table, b[0]) }
+    let key = "$table $text"
+    if m.other.get_cloned(key) is .Some(w) { return w }
+    let guess = GUESS * size
+    m.other.insert(key, guess)
+    m.wanted.push(Wanted { table, text: text.clone(), face: m.tables[table].face, size })
+    guess
+}
+
+/// Reads the widths wanted since the last call. True when any was.
+@inline
+fn Metrics.learn(mut m: Metrics, measure: |str, u8, f32| -> f32) -> bool {
+    let ask = m.unknown()
+    let got: Vec<f32> = [measure(w.text, w.face, w.size) for w in ask]
+    m.take(ask, got)
+}
+
+/// Everything not measured yet: the ASCII of each new table, and the clusters met.
+fn Metrics.unknown(mut m: Metrics) -> Vec<Wanted> {
+    let out: Vec<Wanted> = []
+    for i in 0..m.tables.len() {
+        if m.tables[i].known { continue }
+        for c in 32..127u8 {
+            let s = ""
+            std.text.push_scalar(mut s, c.to_u32())
+            out.push(Wanted { table: i, text: move s, face: m.tables[i].face, size: m.tables[i].size })
+        }
+    }
+    for w in std.mem.take(mut m.wanted) { out.push(w.clone()) }
+    out
+}
+
+fn Metrics.take(mut m: Metrics, ask: [Wanted], got: [f32]) -> bool {
+    if ask.len() == 0 { return false }
+    for i in 0..ask.len() {
+        let w = ask[i]
+        let b: [u8] = w.text
+        if b.len() == 1 && b[0] < 128u8 {
+            m.tables[w.table].ascii[b[0].to_u64()] = got[i]
+            if b[0] == 32u8 { m.tables[w.table].ascii[9] = got[i] * 4.0 }
+            // The whole table is asked for at once, so its last character completes it.
+            if b[0] == 126u8 { m.tables[w.table].known = true }
+        } else { m.other.insert("${w.table} ${w.text}", got[i]) }
+    }
+    m.rev += 1
+    true
+}
+
+/// Where the cluster starting at `i` ends: a character with its marks, joiners and modifiers.
+fn cluster_end(s: str, i: u64) -> u64 {
+    let b: [u8] = s
+    if i >= b.len() { return b.len() }
+    let end = next_char(s, i)
+    if b[i] < 128u8 && (end >= b.len() || b[end] < 128u8) { return end }
+    let flag = is_flag(char_at(s, i))
+    let joined = false
+    while end < b.len() {
+        let c = char_at(s, end)
+        if joined || is_mark(c) || flag && is_flag(c) {
+            if is_flag(c) { flag = false }
+            joined = c == 0x200D
+            end = next_char(s, end)
+        } else { break }
+    }
+    end
+}
+
+/// Where the cluster before `i` starts.
+fn cluster_start(s: str, i: u64) -> u64 {
+    if i == 0 { return 0 }
+    // From the line's start: whether a flag or a joiner pairs up depends on what is before it.
+    let b: [u8] = s
+    let at = i - 1
+    while at > 0 && b[at - 1] != '\n' && i - at < 256 { at -= 1 }
+    while at > 0 && !is_boundary(b, at) { at -= 1 }
+    loop {
+        let end = cluster_end(s, at)
+        if end >= i { return at }
+        at = end
+    }
+}
+
+fn is_boundary(b: [u8], i: u64) -> bool { i >= b.len() || (b[i] & 0xC0u8) != 0x80u8 }
+
+fn next_char(s: str, i: u64) -> u64 {
+    let b: [u8] = s
+    let j = i + 1
+    while !is_boundary(b, j) { j += 1 }
+    if j > b.len() { b.len() } else { j }
+}
+
+fn char_at(s: str, i: u64) -> u32 {
+    for c in s[i..next_char(s, i)].chars() { return c }
+    0
+}
+
+priv fn is_flag(c: u32) -> bool { c >= 0x1F1E6 && c <= 0x1F1FF }
+
+/// What joins the character before it: combining marks, variation selectors, the joiner, skin
+/// tones and tag characters.
+priv fn is_mark(c: u32) -> bool {
+    if c < 0x300 { return false }
+    c <= 0x36F || c == 0x200D || c >= 0xFE00 && c <= 0xFE0F || c >= 0x1F3FB && c <= 0x1F3FF || c >= 0xE0020 && c <= 0xE007F
+        || c >= 0x20D0 && c <= 0x20FF || grove.core.is_mark_char(c)
+}

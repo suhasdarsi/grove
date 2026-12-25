@@ -1,0 +1,1230 @@
+/// The window as it is drawn: the note, the sidebar, and whatever is open over them.
+namespace grove.app
+
+/// Words of the interface at a place, cut to `room` with an ellipsis. Gives their width.
+fn App.say_at(mut a: App, x: f32, y: f32, room: f32, text: str, style: TypeStyle, ink: Ink) -> f32 {
+    let face = a.look.face(style.family, style.weight)
+    let t = a.m.table(face, style.size)
+    let (shown, w) = a.fitted(t, text, room)
+    a.frame.word(x, y, w, style.line, shown, face, style.size, ink)
+    w
+}
+
+fn App.wide(mut a: App, text: str, style: TypeStyle) -> f32 {
+    let t = a.m.table(a.look.face(style.family, style.weight), style.size)
+    let (_, w) = a.fitted(t, text, 1.0e6)
+    w
+}
+
+fn App.fitted(mut a: App, table: u64, text: str, room: f32) -> (str, f32) {
+    let dots = a.m.cluster(table, "…")
+    let w: f32 = 0.0
+    let i: u64 = 0
+    let cut: u64 = 0
+    let cut_w: f32 = 0.0
+    while i < text.len() {
+        let end = cluster_end(text, i)
+        if byte_at(text, i) == '\n' { break }
+        let step = a.m.cluster(table, text[i..end].clone())
+        if w + step + dots <= room { cut = end; cut_w = w + step }
+        w += step
+        if w > room { return ("${text[..cut]}…", cut_w + dots) }
+        i = end
+    }
+    (text[..i].clone(), w)
+}
+
+/// Builds the frame. Everything drawn and everything that can be clicked is in it.
+pub fn App.paint(mut a: App) {
+    if a.shared.locked { a.paint_locked(); return }
+    let act = a.active
+    a.take_sheet(0)
+    if a.sheets.len() > 0 && a.laid.len() > 8000 { a.forget_layout() }
+    a.fit_pane()
+    a.layout()
+    let places = if a.pane_w > 0.0 { a.take_sheet(act); a.layout(); a.place_sheets() } else { [] }
+    a.take_sheet(0)
+    a.layout()
+    let p = a.look.pal
+    a.frame = Frame {}
+    a.frame.layer(Area { x: 0.0, y: 0.0, w: a.w, h: a.h })
+    a.frame.rect(0.0, 0.0, a.w, a.h, p.surface)
+    a.paint_note()
+    a.frame.note_end = a.frame.layers.len()
+    a.paint_strip()
+    if a.screen == .Settings { a.paint_rail() } else if a.side_w() > 0.0 { a.drawer = false; a.paint_side() }
+    a.paint_chat()
+    if a.chat_w() == 0.0 { a.paint_panel() }
+    if places.len() > 0 { a.paint_panes(places) }
+    a.take_sheet(act)
+    a.frame.sheet = act
+    if a.find is .Some(_) && act == 0 { a.paint_find() }
+    if a.notice.len() > 0 && a.now < a.notice_until { a.paint_notice() }
+    if a.drawer && a.compact() { a.paint_drawer() }
+    a.paint_menu()
+    if a.asking is .Some(_) { a.paint_asking() }
+}
+
+fn App.over(a: App, x: f32, y: f32, w: f32, h: f32) -> bool {
+    if a.menu is .Some(_) || a.asking is .Some(_) { return false }
+    Area { x, y, w, h }.holds(a.mouse_x, a.mouse_y)
+}
+
+/// An icon in a tile's colour, a tenth of its square left round it.
+fn App.paint_tile(mut a: App, x: f32, y: f32, size: f32, t: Tile) { a.frame.icon(x + size * 0.1, y + size * 0.1, size * 0.8, t.icon, t.ink) }
+
+/// A button that is an icon in a square of 28.
+fn App.tool(mut a: App, x: f32, y: f32, icon: str, move act: Act, tip: str, on: bool) {
+    let p = a.look.pal
+    let over = on && a.over(x, y, 28.0, 28.0)
+    if over { a.frame.rect(x, y, 28.0, 28.0, p.hover, 6.0) }
+    a.frame.icon(x + 6.0, y + 6.0, 16.0, icon, if !on { p.text3.with_alpha(0.5) } else if over { p.text } else { p.text2 })
+    if on { a.frame.hit(x, y, 28.0, 28.0, move act, tip) }
+}
+
+fn App.paint_note(mut a: App) {
+    let (cx, cw) = a.column()
+    let (left, wide) = a.sheet_area()
+    a.frame.layer(Area { x: left, y: 0.0, w: wide, h: a.h })
+    let chosen: Option<(u64, u64)> = if a.at == a.active { a.chosen_rows() } else { .None }
+    let caret_drawn = false
+    for i in 0..a.rows.len() {
+        let top = a.rows[i].y - a.scroll
+        if top > a.h { break }
+        if top + a.rows[i].h < 0.0 { continue }
+        let r = a.rows[i].clone()
+        if chosen is .Some(range) {
+            let (lo, hi) = range
+            if i >= lo && i <= hi && (r.kind == .Block || r.kind == .Prop) { a.frame.rect(cx + a.gutter() - 8.0, top, cw - 2.0 * a.gutter() + 16.0, r.h, a.look.pal.selection) }
+        }
+        if r.kind == .Block {
+            a.paint_block(r, i, cx, cw, top, a.is_edited(r) && !caret_drawn)
+            if a.is_edited(r) { caret_drawn = true }
+        } else { a.paint_row(r, cx, cw, top) }
+    }
+}
+
+fn faded(ink: Ink, dim: bool) -> Ink { if dim { ink.with_alpha(0.35) } else { ink } }
+
+fn App.paint_block(mut a: App, r: Row, i: u64, cx: f32, cw: f32, top: f32, edited: bool) {
+    let p = a.look.pal
+    let l = a.laid[r.laid.to_u64()].clone()
+    let x = cx + r.tx
+    let y = top + r.ty
+    let title = r.label == "title"
+    let dim = a.set.block_focus && a.edit is .Some(_) && !edited
+    let gut = a.gutter() - GUTTER
+    // At rest a block that opens with code starts on the line that fences it, which is not shown.
+    let skip: f32 = if !edited && l.runs.len() > 0 && l.runs[0].kind == .FenceMark { l.line_h } else { 0.0 }
+    let middle = y + skip + l.line_h / 2.0
+    let block = a.block(r.page, r.block).to_owned()
+    let over = a.over(cx, top, cw, r.h)
+    // The part of the row that is not anything else takes the click to its text.
+    a.frame.hit(cx + (if title { 0.0 } else { text_left(r.depth) + gut - 2.0 }), top, cw, r.h, Act.Row { row: i }, "", true)
+    if !title {
+        a.paint_guides(r, cx, top, middle)
+        let bx = cx + gut + GUTTER + INDENT * r.depth.to_f32()
+        let mid = bx + BULLET / 2.0
+        if r.open { a.frame.rect(mid - 0.5, middle + 6.0, 1.0, top + r.h - middle - 6.0, p.guide) }
+        let ink = faded(if edited { p.accent } else if over { p.text2 } else { p.bullet }, dim)
+        if edited { a.frame.rect(bx, y, cw - (bx - cx) - a.gutter(), l.height(), p.hover) }
+        if r.field.len() > 0 && !edited { a.frame.icon(bx, middle - 6.0, 12.0, field_icon(r.field), ink) }
+        else {
+            if r.kids && !r.open && !r.note { a.frame.rect(mid - 4.5, middle - 4.5, 9.0, 9.0, p.divider, 4.5) }
+            let size = a.look.bullet
+            a.frame.rect(mid - size / 2.0, middle - size / 2.0, size, size, ink, size / 2.0)
+        }
+        a.frame.hit(bx - 2.0, y, BULLET + 4.0, l.line_h, Act.Zoom { page: r.page, block: r.block }, if r.note { "Open note" } else { "Zoom in" })
+        if r.kids && !r.carried && !r.query && !r.note && (over || !r.open || a.screen == .Journal) {
+            a.frame.icon(bx - INDENT + 3.0, middle - 7.0, 14.0, if r.open { "chevron-down" } else { "chevron-right" }, if a.over(bx - INDENT, y, INDENT - 2.0, l.line_h) { p.text2 } else { p.text3 })
+            a.frame.hit(bx - INDENT, y, INDENT - 2.0, l.line_h, Act.Fold { page: r.page, block: r.block }, if r.open { "Collapse" } else { "Expand" })
+        }
+    }
+    let stamp = a.stamp_of_row(r)
+    if stamp.len() > 0 { let st = a.look.ts.caption.weighted(400); let sw = a.wide(stamp, st); let _ = a.say_at(cx + cw - a.gutter() - sw, y + 3.0, sw + 2.0, stamp, st, p.text2) }
+    if !edited && block.marker.len() > 0 { a.paint_check(r, block.marker, x - CHECK, middle, dim) }
+    if !edited && prefix_of(block.content).quote { a.frame.rect(x - 12.0, y + 2.0, 2.0, l.height() - 4.0, p.divider) }
+    if r.field.len() > 0 && !edited {
+        let room = field_label_w(cw - (text_left(r.depth) + gut) - a.gutter()) + 10.0
+        let label = TypeStyle { size: a.look.ts.body.size, line: l.line_h, weight: 500, family: .Ui }
+        let _ = a.say_at(x - room, y, room - 10.0, r.field, label, p.text2)
+        if a.typing is .Some(t) { if t.what == (What.BlockField { page: r.page, block: r.parent, name: r.field.clone() }) { a.paint_input(x, y, cw - r.tx - a.gutter(), l.line_h); return } }
+        a.frame.hit(x - room, y, cw - r.tx - a.gutter() + room, l.height(), if r.def { Act.DefMenu { page: r.page, name: r.field.clone() } } else { Act.BlockField { page: r.page, block: r.parent, name: r.field.clone() } }, "Change ${r.field}")
+        if l.runs.len() == 0 { let _ = a.say_at(x, y, 100.0, "Empty", a.look.ts.body, p.text2) }
+    }
+    if a.find is .Some(f) {
+        let marked = false
+        for m in f.found { if m.block == r.block && m.page == r.page { marked = true } }
+        let here = f.at < f.found.len() && f.found[f.at].block == r.block && f.found[f.at].page == r.page
+        if marked { let from = cx + text_left(r.depth) + gut; a.frame.rect(from, top, cx + cw - a.gutter() - from, r.h, if here { p.highlight } else { p.hover }) }
+    }
+    if !edited { a.paint_code_panels(l, x, y, cw - r.tx - a.gutter(), dim) }
+    if !edited && l.pics.len() > 0 { a.paint_diagrams(l, x, y, std.f32.max(60.0, cw - r.tx - a.gutter() - a.stamp_w(r))) }
+    // A diagram is a picture and words of its own, so block focus veils it.
+    if dim && !edited && l.pics.len() > 0 {
+        a.frame.layer(a.frame.layers[a.frame.top()].clip)
+        a.frame.rect(x, y, cw - r.tx - a.gutter(), l.height(), p.surface.with_alpha(0.65))
+    }
+    if edited { a.paint_edit_back(l, x, y) }
+    a.paint_lines(l, x, y, dim)
+    if title && l.runs.len() == 0 { let _ = a.say_at(x, y, 300.0, "Untitled block", a.look.ts.title, p.text3) }
+}
+
+/// The lines beside a row that join its parents to what is under them.
+fn App.paint_guides(mut a: App, r: Row, cx: f32, top: f32, middle: f32) {
+    for g in 0..r.guides.len() {
+        if r.guides[g] == 0u8 { continue }
+        let x = cx + a.gutter() + INDENT * g.to_f32() + BULLET / 2.0
+        a.frame.rect(x - 0.5, top, 1.0, if r.guides[g] == 1u8 { r.h } else { middle - top - 5.0 }, a.look.pal.guide)
+    }
+}
+
+fn field_icon(name: str) -> str { match grove.core.lower(name) { "due" | "captured" => "calendar", "source" => "link", _ => "text" } }
+
+/// The ground behind a block's fenced code: from halfway through the line that opens it to
+/// halfway through the one that closes it.
+fn App.paint_code_panels(mut a: App, l: Laid, x: f32, y: f32, w: f32, dim: bool) {
+    let from: f32 = -1.0
+    let to: f32 = 0.0
+    for n in 0..l.lines.len() {
+        let mark = false
+        let code = false
+        for q in l.lines[n].pieces { if l.runs[q.run].kind == .FenceMark { mark = true }; if l.runs[q.run].kind == .Fence { code = true } }
+        let at = y + n.to_f32() * l.line_h
+        if mark && from < 0.0 { from = at + l.line_h * 0.5; to = at + l.line_h; continue }
+        if from >= 0.0 { to = if mark { at + l.line_h * 0.5 } else { at + l.line_h } }
+        if from >= 0.0 && (mark || n + 1 == l.lines.len()) { a.frame.rect(x, from, w, to - from, faded(a.look.pal.code_bg, dim), 8.0); from = -1.0 }
+        let _ = code
+    }
+}
+
+fn App.paint_check(mut a: App, r: Row, m: str, x: f32, middle: f32, dim: bool = false) {
+    let p = a.look.pal
+    let y = middle - 8.5
+    match m {
+        "DONE" => { a.frame.rect(x, y, 17.0, 17.0, faded(p.done, dim), 5.0); a.frame.icon(x + 1.5, y + 1.5, 14.0, "check", faded(p.check_ink, dim)) }
+        "CANCELED" => { a.frame.rect(x, y, 17.0, 17.0, faded(p.task_rim, dim), 5.0); a.frame.icon(x + 1.5, y + 1.5, 14.0, "x", faded(p.check_ink, dim)) }
+        "DOING" | "NOW" => a.frame.rim(x, y, 17.0, 17.0, Ink {}, 5.0, faded(p.doing, dim), 1.5)
+        _ => a.frame.rim(x, y, 17.0, 17.0, Ink {}, 5.0, faded(p.task_rim, dim), 1.25)
+    }
+    a.frame.hit(x - 3.0, y - 3.0, 23.0, 23.0, Act.Check { page: r.page, block: r.block }, if m == "DONE" { "Not done" } else { "Done" })
+}
+
+/// A block's laid text: what is behind the words, the words, and lines through them.
+fn App.paint_lines(mut a: App, l: Laid, x: f32, y: f32, dim: bool) {
+    for n in 0..l.lines.len() {
+        let ly = y + n.to_f32() * l.line_h
+        if ly > a.h || ly + l.line_h < 0.0 { continue }
+        for piece in l.lines[n].pieces {
+            let r = l.runs[piece.run]
+            if r.bg.shown() {
+                let h = std.f32.min(r.size + 7.0, l.line_h)
+                a.frame.rect(x + piece.x, ly + (l.line_h - h) / 2.0, piece.w, h, faded(r.bg, dim), r.radius)
+            }
+            if r.kind == .FenceMark { continue }
+            let wx = x + piece.x + piece.lead
+            let ww = piece.w - piece.lead - r.pad
+            if r.icon.len() > 0 && piece.lead > 0.0 {
+                let side = r.size * 1.18
+                a.paint_tile(x + piece.x + r.pad, ly + (l.line_h - side) / 2.0, side, Tile { icon: r.icon.clone(), ink: faded(r.icon_ink, dim) })
+            }
+            a.frame.word(wx, ly, ww, l.line_h, piece.text, r.face, r.size, faded(r.ink, dim))
+            if r.underline { a.frame.rect(wx, std.f32.round(ly + l.line_h / 2.0 + r.size * 0.5), ww, 1.0, faded(r.ink, dim)) }
+            if r.strike { a.strike(wx, ly + l.line_h / 2.0 + 0.5, ww, faded(r.ink, dim)) }
+        }
+    }
+}
+
+fn App.strike(mut a: App, x: f32, y: f32, w: f32, ink: Ink) { a.frame.rect(x, y, w, 1.0, ink) }
+
+fn App.blinks_on(a: App) -> bool { a.set.no_motion || (a.now - a.blink_from) % 1060 < 530 }
+
+/// What is chosen in the block edited, what is being composed, and the caret.
+fn App.paint_edit_back(mut a: App, l: Laid, x: f32, y: f32) {
+    let .Some(e) = a.edit.clone() else { return }
+    let p = a.look.pal
+    for part in l.covered(e.input.lo(), e.input.hi()) {
+        let (n, from, to) = part
+        a.frame.rect(x + from, y + n.to_f32() * l.line_h, to - from, l.line_h, p.text_sel)
+    }
+    let c = e.input.composing.len()
+    for part in l.covered(e.input.caret, e.input.caret + c) {
+        let (n, from, to) = part
+        a.frame.rect(x + from, y + (n + 1).to_f32() * l.line_h - 3.0, to - from, 1.0, p.text2)
+    }
+    let (line, cx) = l.caret(e.input.caret + c)
+    a.caret_x = x + cx
+    a.caret_y = y + line.to_f32() * l.line_h
+    a.caret_h = l.line_h
+    if a.blinks_on() { a.frame.rect(x + cx - 0.75, a.caret_y + 2.0, 1.5, l.line_h - 4.0, p.accent) }
+}
+
+/// The line being typed, with its caret.
+fn App.paint_input(mut a: App, x: f32, y: f32, w: f32, h: f32) {
+    let .Some(t) = a.typing.clone() else { return }
+    a.paint_text_line(t.input, x, y, w, h, a.look.ts.ui, "")
+}
+
+fn App.paint_text_line(mut a: App, i: Input, x: f32, y: f32, w: f32, h: f32, style: TypeStyle, hint: str) {
+    let p = a.look.pal
+    let before = a.wide(i.text[..i.lo()].clone(), style)
+    let within = a.wide(i.text[i.lo()..i.hi()].clone(), style)
+    // A line longer than its box shows the end the caret is at.
+    let at = if i.caret == i.lo() { before } else { before + within }
+    let shift = std.f32.max(0.0, at - w + 4.0)
+    a.frame.layer(Area { x: x - 1.0, y, w: w + 2.0, h })
+    let ty = y + (h - style.line) / 2.0
+    if within > 0.0 { a.frame.rect(x + before - shift, ty, within, style.line, p.text_sel) }
+    if i.text.len() == 0 { let _ = a.say_at(x, ty, w, hint, style, p.text3) } else { let _ = a.say_at(x - shift, ty, 1.0e6, i.text, style, p.text) }
+    if a.blinks_on() { a.frame.rect(x + at - shift, ty + 1.0, 1.5, style.line - 2.0, p.accent) }
+    a.line_x = x - shift
+    a.line_style = .Some(style)
+    a.caret_x = x + at - shift
+    a.caret_y = ty
+    a.caret_h = style.line
+    let top = a.frame.layers[a.frame.layers.len() - 2].clip
+    a.frame.layer(top)
+}
+
+fn App.is_typing(a: App, what: What) -> bool { if a.typing is .Some(t) { t.what == what } else { false } }
+
+/// Buttons one after another from `x`, or ending at it when `back`. Gives where they end.
+fn App.paint_buttons(mut a: App, buttons: Vec<Button>, x0: f32, y: f32, end: f32, back: bool) -> f32 {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    let x = x0
+    if back { for b in buttons { x -= a.wide(b.label, st) + 20.0 + (if b.icon.len() > 0 { 16.0 } else { 0.0 }) + 4.0 } }
+    for b in buttons {
+        let w = std.f32.min(a.wide(b.label, st) + 20.0 + (if b.icon.len() > 0 { if b.label.len() > 0 { 16.0 } else { 10.0 } } else { 0.0 }), 260.0)
+        if x + w > end + 0.5 && !back { break }
+        let over = a.over(x, y, w, 26.0)
+        a.frame.rect(x, y, w, 26.0, if b.on { p.side_chosen } else if over { p.hover } else { Ink {} }, 6.0)
+        let ink = if b.danger { p.danger() } else if b.on || over { p.text } else { p.text2 }
+        let tx = x + 10.0
+        if b.icon.len() > 0 { a.frame.icon(tx - 1.0, y + 7.0, 12.0, b.icon, ink); tx += 16.0 }
+        let _ = a.say_at(tx, y + (26.0 - st.line) / 2.0, w - (tx - x) - 8.0, b.label, st, ink)
+        a.frame.hit(x, y, w, 26.0, b.act.clone(), b.label)
+        x += w + 4.0
+    }
+    x
+}
+
+fn App.paint_row(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
+    let p = a.look.pal
+    let ts = a.look.ts
+    let left = cx + a.gutter()
+    let right = cx + cw - a.gutter()
+    match r.kind {
+        .Title => {
+            if a.is_typing(What.Title { page: r.page }) {
+                if a.typing.clone() is .Some(t) { a.paint_text_line(t.input, left, top + r.ty, right - left, ts.title.line, ts.title, "Name") }
+                return
+            }
+            let l = a.laid[r.laid.to_u64()].clone()
+            a.paint_lines(l, left, top + r.ty, false)
+            a.frame.hit(left, top + r.ty, right - left, l.height(), Act.Retitle { page: r.page }, "Rename")
+        }
+        .Day => a.paint_day(r, left, right, top)
+        .Tags => {
+            let x = left
+            let y = top + r.ty
+            let list = a.look.list()
+            for b in r.buttons {
+                if b.icon.len() > 0 {
+                    let on = b.label.len() > 0
+                    let w = if on { 6.0 + 16.0 + 5.0 + a.wide(b.label, ts.ui.weighted(500)) + 6.0 } else { 28.0 }
+                    if a.over(x, y, w, 26.0) { a.frame.rect(x, y, w, 26.0, p.hover, 6.0) }
+                    a.frame.icon(x + 6.0, y + 5.0, if on { 16.0 } else { 14.0 }, "plus", p.text2)
+                    let _ = a.say_at(x + 27.0, y + (26.0 - ts.ui.line) / 2.0, w, b.label, ts.ui.weighted(500), p.text2)
+                    a.frame.hit(x, y, w, 26.0, b.act.clone(), "Add type")
+                    x += w
+                    continue
+                }
+                let w = 6.0 + 19.0 + 4.0 + a.wide(b.label, list) + 6.0
+                let over = a.over(x, y, w + 18.0, 26.0)
+                if over { a.frame.rect(x, y, w + 18.0, 26.0, p.hover, 5.0) }
+                a.paint_tile(x + 6.0, y + 3.5, 19.0, a.tag_tile(b.label))
+                let _ = a.say_at(x + 29.0, y + (26.0 - list.line) / 2.0, w, b.label, list, p.text)
+                a.frame.hit(x, y, w, 26.0, b.act.clone(), "Open #${b.label}")
+                if over { a.frame.icon(x + w, y + 7.0, 12.0, "x", p.text2); a.frame.hit(x + w - 2.0, y, 20.0, 26.0, Act.DropTag { page: r.page, name: b.label.clone() }, "Take off this page") }
+                x += w + 8.0
+            }
+        }
+        .Field => {
+            let list = a.look.list()
+            let y = top + (r.h - list.line) / 2.0
+            let x = cx + r.tx
+            let f = a.field_def(r.page, r.block, r.label)
+            if a.over(left, top, right - left, r.h) { a.frame.rect(x - 8.0, top + 3.0, right - x + 8.0, r.h - 6.0, p.hover, 6.0) }
+            a.frame.rect(left, top + (r.h - 20.0) / 2.0, 20.0, 20.0, p.hover, 5.0)
+            let icon = prop_icon(f.type_of())
+            if icon.len() > 2 { a.frame.icon(left + 2.5, top + (r.h - 15.0) / 2.0, 15.0, icon, p.text2) } else {
+                let st = ts.caption.weighted(500)
+                let w = a.wide(icon, st)
+                let _ = a.say_at(left + (20.0 - w) / 2.0, top + (r.h - st.line) / 2.0, 22.0, icon, st, p.text2)
+            }
+            let _ = a.say_at(left + 28.0, y, 106.0, r.label, list, p.text2)
+            a.frame.hit(left, top, right - left, r.h, r.act.clone(), "Change ${r.label}")
+            if a.is_typing(What.PageField { page: r.page, name: r.label.clone() }) { a.paint_input(x, top, right - x, r.h); return }
+            a.paint_value(r.page, r.block, r.label, r.detail, x, top, r.h, right - x)
+        }
+        .PageText => { let l = a.laid[r.laid.to_u64()].clone(); a.paint_code_panels(l, left, top + 4.0, right - left, false); a.paint_diagrams(l, left, top + 4.0, right - left); a.paint_lines(l, left, top + 4.0, false) }
+        .Prop => {
+            a.paint_guides(r, cx, top, top + r.h / 2.0)
+            let x = cx + r.tx
+            let what = What.BlockProp { page: r.page, block: r.block, at: r.at }
+            if a.is_typing(what) { a.paint_input(x, top, right - x, r.h); return }
+            if a.over(x, top, right - x, r.h) { a.frame.rect(x - 4.0, top, right - x + 4.0, r.h, p.hover, 4.0) }
+            let w = a.say_at(x, top + 1.0, 200.0, r.label, ts.ui, p.text2)
+            let _ = a.say_at(x + w + 8.0, top + 1.0, right - x - w - 8.0, bare(r.detail), ts.ui, p.text)
+            a.frame.hit(x, top, right - x, r.h, Act.Type { what }, "Change ${r.label}")
+        }
+        .Empty => {
+            let day = a.desk && a.screen == .Journal
+            let middle = top + ts.body.line / 2.0
+            a.frame.rect(left + BULLET / 2.0 - 3.0, middle - 3.0, 6.0, 6.0, p.tag, 3.0)
+            let _ = a.say_at(cx + r.tx, top, 400.0, if day { "Keep writing…" } else { "Click to start writing" }, ts.body, p.text2)
+            a.frame.hit(cx, top, cw, std.f32.max(r.h, 120.0), r.act.clone(), "Start writing", true)
+        }
+        .Refs | .Unlinked => {
+            let y = top + r.ty
+            let st = a.look.list().weighted(600)
+            let over = a.over(left, y, right - left, 38.0)
+            a.frame.icon(left + 4.0, y + 10.5, 17.0, if r.kind == .Refs { "link" } else { "search" }, p.text2)
+            let _ = a.say_at(left + 32.0, y + (38.0 - st.line) / 2.0, 400.0, r.label, st, p.text)
+            a.frame.icon(right - 16.0, y + 11.0, 16.0, if r.open { "chevron-down" } else { "chevron-right" }, if over { p.text } else { p.text2 })
+            a.frame.hit(left, y, right - left, 38.0, r.act.clone(), r.label)
+        }
+        .RefPage => {
+            let st = a.look.list().weighted(500)
+            let y = top + r.ty
+            let tile = a.page_tile(r.page)
+            let w = std.f32.min(a.wide(r.label, st) + 41.0, right - left)
+            a.frame.rect(left, y, w, 32.0, if a.over(left, y, w, 32.0) { p.hover } else { p.hover.with_alpha(0.55) }, 6.0)
+            if tile.icon.len() > 0 { a.paint_tile(left + 8.0, y + 6.5, 19.0, tile) } else { a.frame.icon(left + 8.0, y + 8.0, 16.0, "file-text", p.link) }
+            let _ = a.say_at(left + 33.0, y + (32.0 - st.line) / 2.0, w - 38.0, r.label, st, p.link)
+            a.frame.hit(left, y, w, 32.0, r.act.clone(), "From ${r.label}")
+        }
+        .QueryHead => a.paint_query_head(r, cx + r.tx, right, top)
+        .Result => a.paint_result(r, cx, right, top)
+        .QueryNote => { let _ = a.say_at(if r.block == NONE { left } else { cx + r.tx }, top + 3.0, right - left, r.label, ts.caption, p.text2) }
+        .Group => {
+            let x = if r.depth == 0 { left } else { cx + r.tx }
+            let w = a.say_at(x, top + r.ty, 400.0, r.label, ts.ui.weighted(600), p.text)
+            let _ = a.say_at(x + w + 8.0, top + r.ty + 1.0, 60.0, r.detail, ts.caption, p.text3)
+        }
+        .ListTitle => {
+            a.paint_list_title(r, left, top, right)
+            if r.icon == "find" { a.paint_search(Row { label: "Search shortcuts", ..r.clone() }, right - 200.0, right, top + r.ty, 28.0) }
+        }
+        .Search => a.paint_search(r, left, right, top, 36.0)
+        .Listed => a.paint_listed(r, left, right, top)
+        .Deleted => a.paint_deleted(r, left, right, top)
+        .Blank => a.paint_blank(r, left, right, top)
+        .TagTitle => a.paint_tag_title(r, left, right, top)
+        .Tools => a.paint_tools(r, left, right, top)
+        .TableHead => a.paint_table_head(r, left, right, top)
+        .TableRow => a.paint_table_row(r, left, right, top)
+        .Cards => a.paint_cards(r, left, right, top)
+        .CardHead => { let _ = a.say_at(left + 2.0, top + r.ty, right - left, r.label, ts.caption.weighted(600), p.text2) }
+        .Set => a.paint_set(r, left, right, top)
+        .Note => { let l = a.laid[r.laid.to_u64()].clone(); a.paint_lines(l, left + 2.0, top + 3.0, false) }
+        .Choice => a.paint_choice(r, left, right, top)
+        .Site => a.paint_site(r, left, right, top)
+        .Palettes => a.paint_palettes(r, left, right, top)
+        .Known => { let l = a.laid[r.laid.to_u64()].clone(); a.paint_known(r, l, left, right, top + r.ty, r.h - r.ty) }
+        .Block | .Gap => {}
+    }
+}
+
+/// What a field's type is shown by: two letters, or an icon's name.
+fn prop_icon(t: grove.core.FieldType) -> str {
+    match t { .Email => "@", .Relation => "link", .Rollup | .Number => "hashtag", .Choice => "circle-arrow-down", .Multi => "text", .Checkbox => "square-check-big", .Date => "calendar", .Url => "link", _ => "Aa" }
+}
+
+/// The journal's title: "Today" and its date, or the day's own name, with the days beside it.
+fn App.paint_day(mut a: App, r: Row, left: f32, right: f32, top: f32) {
+    let p = a.look.pal
+    let ts = a.look.ts
+    let today = a.g.pages[r.page.to_u64()].date == a.today
+    let y = top + r.ty
+    let line = ts.title.line
+    if today && a.desk {
+        let st = a.look.today()
+        line = st.line
+        let w = a.say_at(left, y, right - left - 80.0, "Today", st, p.heading())
+        let body = TypeStyle { family: .Ui, ..ts.body }
+        let _ = a.say_at(left + w + 12.0, y + st.line * 0.72 - body.line / 2.0 + 3.0, 200.0, a.shown_name(r.page), body, p.text2)
+    } else { let _ = a.say_at(left, y, right - left - 150.0, a.shown_name(r.page), ts.title, p.heading()) }
+    let by = y + (line - 28.0) / 2.0
+    a.tool(right - 28.0, by, "chevron-right", Act.Cmd { id: "dayAfter" }, "The day after", true)
+    a.tool(right - 66.0, by, "chevron-left", Act.Cmd { id: "dayBefore" }, "The day before", true)
+    if !today { let w = a.wide("Today", ts.ui) + 20.0; let _ = a.small_button(right - 76.0 - w, by + 1.0, Button { label: "Today", act: Act.Go { screen: .Journal } }) }
+}
+
+/// A query's fields, named over their columns.
+fn App.paint_query_head(mut a: App, r: Row, x: f32, right: f32, top: f32) {
+    let p = a.look.pal
+    let st = a.look.ts.caption
+    let text = a.text_of(r.page, r.block)
+    let .Some(q) = grove.core.read_query(text) else { return }
+    let v = TagView { sort: q.sort.clone(), desc: q.desc, group: q.group.clone() }
+    for i in 0..r.names.len() {
+        let name = r.names[i].clone()
+        let on = grove.core.same_name(v.sort, name)
+        let cx = right - QUERY_COL * (r.names.len() - i).to_f32()
+        let _ = a.say_at(cx + 6.0, top, QUERY_COL - 12.0, if on { "$name ${if v.desc { "↓" } else { "↑" }}" } else { name.clone() }, st, if on { p.text } else { p.text2 })
+        let next = if !on { TagView { sort: name.clone(), desc: false, ..v.clone() } } else if !v.desc { TagView { desc: true, ..v.clone() } } else { TagView { sort: "", desc: false, ..v.clone() } }
+        a.frame.hit(cx, top, QUERY_COL, r.h, Act.SetText { page: r.page, block: r.block, text: with_view(text, next) }, "Sort by $name")
+    }
+    if r.label.len() == 0 { return }
+    let w = std.f32.min(a.wide(r.label, st), 180.0)
+    if a.over(x, top, w + 26.0, r.h) { a.frame.rect(x, top, w + 26.0, r.h, p.hover, 5.0) }
+    let _ = a.say_at(x + 4.0, top, 180.0, r.label, st, if q.group.len() > 0 { p.text } else { p.text2 })
+    a.frame.icon(x + 8.0 + w, top + (r.h - 14.0) / 2.0, 14.0, "chevron-down", p.text3)
+    a.frame.hit(x, top, w + 26.0, r.h, Act.QueryGroup { page: r.page, block: r.block }, "Group by a field")
+}
+
+/// One result of a query: its words, the page it is on, and its other fields in columns.
+fn App.paint_result(mut a: App, r: Row, cx: f32, right: f32, top: f32) {
+    let p = a.look.pal
+    let line = a.look.ts.body.line
+    let x = cx + r.tx
+    let end = right - QUERY_COL * r.names.len().to_f32()
+    let over = a.over(cx, top, right - cx, r.h)
+    let size = a.look.bullet
+    a.frame.rect(x - BULLET_GAP - BULLET / 2.0 - size / 2.0, top + (line - size) / 2.0, size, size, if over { p.text2 } else { p.bullet }, size / 2.0)
+    a.frame.hit(cx + r.tx - 20.0, top, end - x + 20.0, r.h, r.act.clone(), "Open original in ${a.name(r.page)}")
+    let l = a.laid[r.laid.to_u64()].clone()
+    a.paint_lines(l, x, top, false)
+    if r.detail.len() > 0 { let _ = a.say_at(x, top + l.height() + 1.0, end - x - 8.0, r.detail, a.look.ts.caption, p.text3) }
+    let page = a.block(r.page, r.block).pre
+    for i in 0..r.names.len() {
+        let name = r.names[i].clone()
+        let vx = end + QUERY_COL * i.to_f32()
+        let (act, what) = if page { (Act.PageField { page: r.page, name: name.clone() }, What.PageField { page: r.page, name: name.clone() }) } else { (Act.BlockField { page: r.page, block: r.block, name: name.clone() }, What.BlockField { page: r.page, block: r.block, name: name.clone() }) }
+        if a.over(vx, top, QUERY_COL, line) { a.frame.rect(vx, top, QUERY_COL, line, p.hover, 5.0) }
+        a.frame.hit(vx, top, QUERY_COL, line, move act, "$name of ${r.label}")
+        if a.is_typing(what) { a.paint_input(vx + 6.0, top, QUERY_COL - 12.0, line) }
+        else { a.paint_value(r.page, if page { NONE } else { r.block }, name, r.cells[i], vx + 6.0, top, line, QUERY_COL - 12.0) }
+    }
+}
+
+/// A field's value: options as chips in their colours, a box, a link, or words.
+fn App.paint_value(mut a: App, page: u32, block: u32, name: str, value: str, x0: f32, top: f32, h: f32, room: f32) {
+    let p = a.look.pal
+    let st = a.look.list()
+    let y = top + (h - st.line) / 2.0
+    let middle = top + h / 2.0
+    let f = a.field_def(page, block, name)
+    if f.inverse || f.type_of() == .Relation && value.len() > 0 { a.paint_links(page, block, f, value, x0, top, h, room); return }
+    if value.len() == 0 && f.type_of() != .Rollup && f.type_of() != .Checkbox { let _ = a.say_at(x0, y, room, "Empty", st, p.text3); return }
+    match f.type_of() {
+        .Choice | .Multi => {
+            let x = x0
+            let pill = a.look.ts.ui.weighted(500)
+            let values: Vec<str> = if f.type_of() == .Multi { grove.core.multi_values(value) } else { [value.clone()] }
+            let count = values.len()
+            for k in 0..count {
+                let v = values[k].clone()
+                let hue = a.hue(f.option_color(v))
+                let more = count - k - 1
+                let small = a.look.ts.caption
+                let keep = if more > 0 { a.wide("+$more", small) + 6.0 } else { 0.0 }
+                let w = std.f32.min(a.wide(v, pill) + 16.0, room - (if k == 0 { keep } else { 0.0 }))
+                // What does not fit is counted, so no choice looks like the only one.
+                if k > 0 && x + w + keep > x0 + room + 0.5 {
+                    let _ = a.say_at(x, middle - small.line / 2.0, room, "+${more + 1}", small, p.text2)
+                    break
+                }
+                a.frame.rect(x, middle - pill.line / 2.0 - 2.0, w, pill.line + 4.0, p.tag_fill(hue), 9.0)
+                let _ = a.say_at(x + 8.0, middle - pill.line / 2.0, w - 12.0, v, pill, hue)
+                x += w + 6.0
+            }
+        }
+        .Checkbox => {
+            let on = grove.core.is_checked(value)
+            if on { a.frame.rect(x0, middle - 8.0, 16.0, 16.0, p.done, 5.0); a.frame.icon(x0 + 1.5, middle - 6.5, 13.0, "check", p.check_ink) } else { a.frame.rim(x0, middle - 8.0, 16.0, 16.0, Ink {}, 5.0, p.task_rim, 1.25) }
+        }
+        .Date => { let day = grove.core.date_of(value, a.g.format) ?? ""; let _ = a.say_at(x0, y, room, if day.len() > 0 { short_day(day) } else { bare(value) }, st, p.text) }
+        .Url | .Email => {
+            let w = a.say_at(x0, y, room - 30.0, value, st, p.link)
+            let url = grove.core.url_of(f.type_of(), value)
+            if url.len() > 0 { a.frame.icon(x0 + w + 8.0, middle - 7.0, 14.0, "link", p.text2); a.frame.hit(x0 + w + 2.0, middle - 13.0, 26.0, 26.0, Act.Do { effect: Effect.OpenUrl { url } }, "Open") }
+        }
+        .Rollup => {
+            let tag = a.field_owner(page, block, name)
+            let set = a.field_of(tag, f.via).type_of() == .Relation
+            let _ = a.say_at(x0, y, room, if !set { "Choose a relation" } else if value.len() > 0 { value.clone() } else { "—" }, st, if set { p.text2 } else { p.link })
+        }
+        _ => { let _ = a.say_at(x0, y, room, bare(value), st, if value.contains("[[") { p.link } else { p.text }) }
+    }
+}
+
+// ---- the window's edges
+
+/// A block as the breadcrumb names it.
+fn App.crumb_of(a: App, p: u32, b: u32) -> str {
+    let text = a.block(p, b).content.clone()
+    if text.starts_with("```mermaid") { return "Mermaid diagram" }
+    let name = plain_line(text)
+    if name.len() == 0 { "Untitled" } else { name }
+}
+
+fn App.paint_strip(mut a: App) {
+    let p = a.look.pal
+    let left = a.side_w()
+    let edge = a.w - a.right_w()
+    if edge - left < 60.0 { return }
+    a.frame.layer(Area { x: left, y: 0.0, w: edge - left, h: a.h })
+    a.frame.rect(left, 0.0, edge - left, STRIP, p.surface)
+    if a.focus_mode || a.screen == .Settings { return }
+    let ui = a.look.ts.ui
+    let st = ui.weighted(500)
+    let ty = (STRIP - ui.line) / 2.0
+    let x = if left > 0.0 { left + 12.0 } else { 80.0 }
+    if left == 0.0 { a.tool(x, 12.0, "panel-left", Act.Cmd { id: "sidebar" }, "Show the sidebar", true); x += 30.0 }
+    a.tool(x, 12.0, "arrow-left", Act.Cmd { id: "back" }, "Back", a.back.len() > 0)
+    a.tool(x + 30.0, 12.0, "arrow-right", Act.Cmd { id: "forward" }, "Forward", a.fwd.len() > 0)
+    x += 66.0
+    // From the right.
+    let end = edge - 40.0
+    a.tool(end, 12.0, "ellipsis", Act.PageMenu { name: if a.on_note() || a.screen == .Tag { a.name(a.page) } else { "" } }, "More", true)
+    end -= 30.0
+    a.tool(end, 12.0, "search", Act.Cmd { id: "search" }, "Search", true)
+    if a.has_panel() && !a.chat.open { end -= 30.0; a.tool(end, 12.0, "panel-right", Act.TogglePanel, "Knowledge panel", true) }
+    let day = a.on_note() && a.g.pages[a.page.to_u64()].journal
+    a.day_x = if day { end - 30.0 } else { 0.0 }
+    if day { end -= 30.0; a.tool(end, 12.0, "calendar", Act.Cmd { id: "goDay" }, "Go to a day", true) }
+    if !a.desk {
+        end -= 30.0
+        a.tool(end, 12.0, "grid", Act.KnowledgeMenu, "Knowledge", true)
+        if !a.chat.open && end - x > 260.0 {
+            let w = a.wide("Ask Claude", ui) + 20.0
+            end -= w + 4.0
+            let _ = a.paint_buttons([Button { label: "Ask Claude", act: Act.Cmd { id: "ask" } }], end, 13.0, end + w + 1.0, false)
+        }
+    }
+    let unsaved = ""
+    for f in a.files { if f.failed.len() > 0 { unsaved = f.failed.clone() } }
+    if unsaved.len() > 0 {
+        let text = "Not saved: $unsaved"
+        let w = std.f32.min(a.wide(text, ui), 280.0)
+        end -= w + 12.0
+        let _ = a.say_at(end, ty, 280.0, text, ui, p.danger())
+    }
+    let room = end - x - 12.0
+    x += 8.0
+    if room < 40.0 { return }
+    if a.on_note() && (a.zoom != NONE || a.screen == .Journal || !day) {
+        // Where this is: the journal and its month, or the page, then each block over the one opened.
+        let page = a.page
+        let tile = a.page_tile(page)
+        if a.screen == .Journal {
+            let (y, m, _) = day_parts(a.today)
+            let w = a.say_at(x, ty, room, "Journal", st, p.text)
+            if room < w + 56.0 { return }
+            let s = a.say_at(x + w + 8.0, ty, room, "/", st, p.text)
+            let _ = a.say_at(x + w + s + 16.0, ty, room - w - s - 16.0, "${MONTHS[m - 1]} $y", st, p.text)
+            return
+        }
+        if tile.icon.len() > 0 && !day { a.paint_tile(x, 17.0, 18.0, tile); x += 24.0 }
+        let zoomed = a.zoom != NONE
+        let w = a.say_at(x, ty, std.f32.min(room - 20.0, 260.0), a.shown_name(page), if zoomed { ui } else { st }, if zoomed { p.text2 } else { p.text })
+        if !zoomed { return }
+        a.frame.hit(x - 4.0, 12.0, w + 8.0, 28.0, Act.Zoom { page, block: NONE }, a.shown_name(page))
+        x += w
+        let at = a.doc(page).path_of(a.zoom) ?? []
+        // More than one block over it collapse to "…", which goes back one level.
+        let from: u64 = if at.len() > 2 { at.len() - 1 } else { 1 }
+        for n in from..at.len() {
+            let .Some(b) = a.doc(page).locate(at[..n]) else { continue }
+            if x + 120.0 > end { break }
+            a.frame.icon(x + 5.0, 19.0, 14.0, "chevron-right", p.text3)
+            let label = if at.len() > 2 { "…" } else { a.crumb_of(page, b.id) }
+            let lw = a.say_at(x + 24.0, ty, 180.0, label, ui, p.text2)
+            a.frame.hit(x + 20.0, 12.0, lw + 8.0, 28.0, Act.Zoom { page, block: b.id }, if at.len() > 2 { "Zoom out one level" } else { label })
+            x += lw + 24.0
+        }
+        // Last, the block that is open.
+        if x + 70.0 < end {
+            a.frame.icon(x + 5.0, 19.0, 14.0, "chevron-right", p.text3)
+            let _ = a.say_at(x + 24.0, ty, std.f32.min(240.0, end - x - 32.0), a.crumb_of(page, a.zoom), st, p.text)
+        }
+        return
+    }
+    if a.screen == .Object {
+        let at = std.text.find(a.object, "/") ?? 0
+        let kind = a.object[..at].clone()
+        let w = a.say_at(x, ty, room, kind, ui, p.text2)
+        a.frame.hit(x - 4.0, 12.0, w + 8.0, 28.0, Act.OpenGroup { name: kind.clone() }, kind)
+        return
+    }
+    if day || a.screen == .Tag {
+        let first = if day { "Journals" } else { "Tags" }
+        let w = a.say_at(x, ty, room, first, ui, p.text2)
+        a.frame.hit(x - 4.0, 12.0, w + 8.0, 28.0, Act.Go { screen: if day { Screen.Journal } else { Screen.Tags } }, first)
+        a.frame.icon(x + w + 5.0, 19.0, 14.0, "chevron-right", p.text3)
+        x += w + 24.0
+        if !day { a.paint_tile(x, 17.0, 18.0, a.tag_tile(a.name(a.page))); x += 24.0 }
+        let _ = a.say_at(x, ty, std.f32.max(40.0, end - x - 8.0), if day { a.shown_name(a.page) } else { a.name(a.page) }, st, p.text)
+        return
+    }
+    let _ = a.say_at(x, ty, room, match a.screen { .Pages => "All pages", .Untagged => "Untagged", .Tags => "Tags", .Trash => "Trash", _ => "" }, st, p.text)
+}
+
+/// The sidebar over the note, the rest of the window dimmed: a press there shuts it.
+fn App.paint_drawer(mut a: App) {
+    a.frame.layer(Area { x: 0.0, y: 0.0, w: a.w, h: a.h })
+    a.frame.rect(0.0, 0.0, a.w, a.h, a.look.pal.shadow.with_alpha(0.35))
+    a.frame.hit(0.0, 0.0, a.w, a.h, Act.Nothing)
+    a.paint_side()
+}
+
+/// A row of the sidebar: its icon, its name, and what is at its end.
+fn App.side_row(mut a: App, y: f32, h: f32, tile: Tile, label: str, detail: str, on: bool, move act: Act) {
+    let p = a.look.pal
+    let st = a.look.list()
+    let small = a.look.ts.caption
+    let over = a.over(8.0, y, SIDE - 16.0, h) && y + h > STRIP
+    if on || over { a.frame.rect(8.0, y, SIDE - 16.0, h, if on { p.side_chosen } else { p.hover }, 8.0) }
+    a.frame.icon(20.0, y + (h - 17.0) / 2.0, 17.0, tile.icon, tile.ink)
+    let dw = if detail.len() > 0 { a.wide(detail, small) } else { 0.0 }
+    let _ = a.say_at(48.0, y + (h - st.line) / 2.0, SIDE - 76.0 - dw, label, if on { st.weighted(500) } else { st }, if on { p.text } else { p.side_text })
+    if detail.len() > 0 { let _ = a.say_at(SIDE - 20.0 - dw, y + (h - small.line) / 2.0, dw + 4.0, detail, small, if detail.starts_with("⌘") { p.text2 } else { p.text3 }) }
+    a.frame.hit(8.0, y, SIDE - 16.0, h, move act, label)
+}
+
+/// A heading over the rows after it. Gives where they start.
+fn App.side_head(mut a: App, y: f32, label: str) -> f32 {
+    let st = a.look.ts.ui.weighted(500)
+    let _ = a.say_at(20.0, y + 18.0, SIDE - 40.0, label, st, a.look.pal.text2)
+    y + 18.0 + st.line + 4.0
+}
+
+fn count_of(n: u64) -> str { if n == 0 { "" } else { "$n" } }
+
+fn App.paint_side(mut a: App) {
+    let p = a.look.pal
+    a.frame.layer(Area { x: 0.0, y: 0.0, w: SIDE, h: a.h })
+    a.frame.rect(0.0, 0.0, SIDE, a.h, p.background)
+    let quiet = p.text2
+    let y = STRIP - a.side_scroll
+    let here = if a.screen == .Page || a.screen == .Tag { a.name(a.page) } else { "" }
+    // A page that is both a favorite and a tag is marked once.
+    let marked = a.screen == .Page
+    if a.desk {
+        a.side_row(y, 37.0, Tile { icon: "search", ink: quiet }, "Search", "⌘ K", false, Act.Cmd { id: "search" })
+        y += 37.0
+        a.side_row(y, 34.0, Tile { icon: "calendar-days", ink: if a.screen == .Journal { p.text } else { quiet } }, "Today", "", a.screen == .Journal, Act.Go { screen: .Journal })
+        y += 34.0
+        a.side_row(y, 37.0, Tile { icon: "tag:chat", ink: quiet }, "Ask Grove", "", false, Act.Cmd { id: "ask" })
+        y += 37.0
+        a.side_row(y, 37.0, Tile { icon: "tag:inbox", ink: quiet }, "Review", count_of(a.review_count()), a.screen == .Review, Act.OpenReview { key: "" })
+        y += 37.0
+        for i in 0..COLLECTIONS.len() {
+            if i == 0 { y = a.side_head(y, "Knowledge") }
+            if i == 5 { y = a.side_head(y, "Work") }
+            let c = COLLECTIONS[i].clone()
+            let tag = a.predefined(c.name)
+            let tile = a.tag_tile(tag)
+            if tile.icon == "hashtag" { tile.icon = "tag:${c.icon}" }
+            let n = a.uses_of(tag)
+            a.side_row(y, 37.0, tile, c.name, count_of(n), a.screen == .Tag && grove.core.same_name(here, tag), Act.OpenGroup { name: c.name.clone() })
+            y += 37.0
+        }
+        a.side_row(y, 37.0, Tile { icon: "tag:history", ink: quiet }, "Activity", "", a.screen == .Activity, Act.Go { screen: .Activity })
+        y += 37.0
+    } else {
+        a.side_row(y, 34.0, Tile { icon: "calendar-days", ink: if a.screen == .Journal { p.text } else { quiet } }, "Journals", "", a.screen == .Journal, Act.Go { screen: .Journal })
+        y += 34.0
+    }
+    if a.favorites.len() > 0 {
+        y = a.side_head(y, "Favorites")
+        for f in a.favorites.clone() {
+            let label = f.clone()
+            let tile = Tile {}
+            if a.g.find(f) is .Some(fp) { label = a.shown_name(fp); tile = a.page_tile(fp) }
+            if tile.icon.len() == 0 { tile = Tile { icon: "file-text", ink: quiet } }
+            let on = marked && grove.core.same_name(here, f)
+            a.side_row(y, 34.0, tile, label, "", on, Act.OpenPage { name: f.clone() })
+            if on || a.over(8.0, y, SIDE - 16.0, 34.0) { a.frame.icon(SIDE - 36.0, y + 9.0, 16.0, "star-filled", p.accent); a.frame.hit(SIDE - 40.0, y + 5.0, 24.0, 24.0, Act.For { name: f.clone(), id: "favorite" }, "Remove from favorites") }
+            y += 34.0
+        }
+    }
+    if !a.desk {
+        y = a.side_head(y, "Notes")
+        a.side_row(y, 34.0, Tile { icon: "copy", ink: quiet }, "All pages", "", a.screen == .Pages, Act.Go { screen: .Pages })
+        a.side_row(y + 34.0, 34.0, Tile { icon: "file-text", ink: quiet }, "Untagged", "", a.screen == .Untagged, Act.Go { screen: .Untagged })
+        y += 68.0
+    }
+    let own: Vec<str> = []
+    if a.desk { for c in COLLECTIONS { own.push(a.predefined(c.name)) }; own.push(grove.core.ACTION_ITEM.clone()) }
+    let tags = [t.clone() for t in a.tag_list() if !grove.core.has_tag(own, t.name)]
+    if tags.len() > 0 || !a.desk {
+        // The wide rail lists them straight after the favorites, as the original does.
+        if !a.desk {
+            let top = y
+            y = a.side_head(y, "Tags")
+            a.frame.hit(8.0, top + 12.0, SIDE - 16.0, 28.0, Act.Go { screen: .Tags }, "All tags")
+        }
+        for t in tags {
+            if y <= a.h && y + 34.0 >= 0.0 { a.side_row(y, 34.0, a.tag_tile(t.name), t.name, count_of(t.pages + t.blocks), a.screen == .Tag && grove.core.same_name(here, t.name), Act.OpenTag { name: t.name.clone() }) }
+            y += 34.0
+        }
+    }
+    a.side_total = y + a.side_scroll + 14.0
+    // The strip and the foot stay over what scrolls.
+    a.frame.layer(Area { x: 0.0, y: 0.0, w: SIDE, h: STRIP })
+    a.frame.rect(0.0, 0.0, SIDE, STRIP, p.background)
+    if a.desk {
+        a.frame.icon(80.0, 15.0, 22.0, "tag:leaf", p.tag)
+        let st = TypeStyle { size: 18.0, line: 24.0, weight: 500, family: .Serif }
+        let _ = a.say_at(109.0, 14.0, 80.0, "Grove", st, p.text)
+        a.frame.hit(76.0, 10.0, 90.0, 32.0, Act.Go { screen: .Pages }, "All pages")
+    }
+    a.tool(SIDE - 40.0, 12.0, "panel-left", Act.Cmd { id: "sidebar" }, "Hide the sidebar", true)
+    a.frame.layer(Area { x: 0.0, y: a.h - 46.0, w: SIDE, h: 46.0 })
+    a.frame.rect(0.0, a.h - 46.0, SIDE, 46.0, p.background)
+    let news = a.update_label()
+    if news.len() > 0 { a.side_row(a.h - 76.0, 34.0, Tile { icon: if a.updates.phase == .Ready { "rotate-cw" } else { "circle-arrow-down" }, ink: p.accent }, news, "", false, a.update_act()) }
+    a.side_row(a.h - 42.0, 34.0, Tile { icon: "settings", ink: quiet }, "Settings", "", false, Act.Cmd { id: "settings" })
+}
+
+// ---- over the note
+
+/// A raised panel: its shadow, then itself.
+fn App.panel(mut a: App, x: f32, y: f32, w: f32, h: f32, radius: f32) {
+    let p = a.look.pal
+    a.frame.layer(Area { x: 0.0, y: 0.0, w: a.w, h: a.h })
+    let rings: Vec<(f32, f32)> = [(10.0, 0.25), (5.0, 0.35), (2.0, 0.5)]
+    for s in rings {
+        let (grow, dark) = s
+        a.frame.rect(x - grow, y - grow + 4.0, w + grow * 2.0, h + grow * 2.0, p.shadow.with_alpha(dark), radius + grow)
+    }
+    a.frame.rim(x, y, w, h, p.raised, radius, p.border)
+}
+
+fn App.paint_menu(mut a: App) {
+    let .Some(m) = a.menu.clone() else { return }
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    a.frame.menu_at = a.frame.layers.len()
+    a.frame.layer(Area { x: 0.0, y: 0.0, w: a.w, h: a.h })
+    let passive = m.kind == .Pages || m.kind == .Tags || m.kind == .Blocks || m.kind == .Slash || m.kind == .LinkType
+    if !passive { a.frame.hit(0.0, 0.0, a.w, a.h, Act.Dismiss, "Close") }
+    if m.kind == .Calendar { a.paint_calendar(m); return }
+    let row_h: f32 = if m.kind == .Palette { 28.0 } else { 28.0 }
+    let head_h: f32 = 26.0
+    let top_h: f32 = if m.filter { if m.kind == .Palette { 48.0 } else { 40.0 } } else { 0.0 }
+    // Where each line is, headings counted.
+    let ys: Vec<f32> = []
+    let y: f32 = 0.0
+    let head = ""
+    for it in m.items {
+        if it.head != head { head = it.head.clone(); if head.len() > 0 { y += head_h } }
+        ys.push(y)
+        y += row_h
+    }
+    // A list of lines takes the window's height for them: a field's types are a dozen.
+    let tallest: f32 = if m.kind == .Palette { std.f32.max(120.0, a.h * 0.55) } else if m.kind == .List { std.f32.max(320.0, std.f32.min(460.0, a.h - 120.0)) } else { 320.0 }
+    let body = if m.items.len() == 0 && m.filter { 28.0 } else { std.f32.min(y, tallest) }
+    let foot: f32 = if m.kind == .Palette { 16.0 + a.look.ts.caption.line } else { 0.0 }
+    let h = body + top_h + 12.0 + foot
+    let x = if passive { a.caret_x - 12.0 } else { m.x }
+    let my = if passive { a.caret_y + a.caret_h + 6.0 } else { m.y }
+    if passive {
+        // The list never lies over the words being typed: under the caret, else over it, else
+        // to its right, else cut to the larger side. (Go also tries the left, over the line's start.)
+        let below = a.h - 8.0 - my
+        let above = a.caret_y - 14.0
+        if h > below && h <= above { my = a.caret_y - h - 6.0 }
+        else if h > below && h <= a.h - 16.0 && a.caret_x + 8.0 + m.w <= a.w - 8.0 {
+            my = a.h - 8.0 - h
+            x = a.caret_x + 8.0
+        } else if h > below {
+            h = std.f32.max(2.0 * row_h + 12.0, std.f32.max(above, below))
+            body = h - 12.0
+            if above > below { my = std.f32.max(8.0, a.caret_y - h - 6.0) }
+        }
+    } else if my + h > a.h - 8.0 { my = std.f32.max(8.0, a.h - h - 8.0) }
+    x = std.f32.max(8.0, std.f32.min(x, a.w - m.w - 8.0))
+    a.panel(x, my, m.w, h, if m.kind == .Palette { 12.0 } else { 10.0 })
+    a.frame.hit(x, my, m.w, h, Act.Nothing)
+    if foot > 0.0 {
+        let small = a.look.ts.caption
+        a.frame.rect(x + 1.0, my + h - foot, m.w - 2.0, foot - 1.0, p.hover.with_alpha(0.35), 11.0)
+        let _ = a.say_at(x + 16.0, my + h - foot + 8.0, 300.0, "↑↓ to select, Enter to open", small, p.text2)
+        // A command runs; it opens nothing beside.
+        let also = if m.at < m.items.len() && !(m.items[m.at].act is .Cmd { .. }) { "⇧Enter in sidebar" } else { "" }
+        let tw = a.wide(also, small)
+        let _ = a.say_at(x + m.w - 16.0 - tw, my + h - foot + 8.0, tw + 2.0, also, small, p.text2)
+    }
+    if m.filter {
+        let pad: f32 = if m.kind == .Palette { 16.0 } else { 14.0 }
+        a.paint_text_line(m.input, x + pad, my + 2.0, m.w - pad - 14.0, top_h - 2.0, if m.kind == .Palette { a.look.list() } else { st }, if m.kind == .Palette { "Search pages and blocks" } else if m.title.len() > 0 { m.title } else { "Search" })
+        if m.kind != .Palette { a.frame.rect(x + 1.0, my + top_h, m.w - 2.0, 1.0, p.divider) }
+    }
+    let from = my + top_h + 6.0
+    // The chosen line stays in view.
+    let most = std.f32.max(0.0, y - body)
+    let scroll = std.f32.min(m.scroll, most)
+    if !m.wheeled {
+        scroll = 0.0
+        if m.at < ys.len() { scroll = std.f32.max(0.0, std.f32.min(ys[m.at] + row_h - body + (if ys[m.at] + row_h > body { 4.0 } else { 0.0 }), most)) }
+    }
+    if a.menu.take() is .Some(shown) { shown.scroll = scroll; shown.most = most; a.menu = .Some(move shown) }
+    a.frame.layer(Area { x, y: from, w: m.w, h: body })
+    head = ""
+    for i in 0..m.items.len() {
+        let it = m.items[i].clone()
+        let ry = from + ys[i] - scroll
+        if it.head != head { head = it.head.clone(); if head.len() > 0 && ry > from - 40.0 && ry < from + body + 40.0 { let _ = a.say_at(x + 14.0, ry - head_h + 5.0, m.w - 28.0, head, a.look.ts.caption, p.text3) } }
+        if ry + row_h < from || ry > from + body { continue }
+        let over = Area { x, y: ry, w: m.w, h: row_h }.holds(a.mouse_x, a.mouse_y)
+        if i == m.at || over { a.frame.rect(x + 6.0, ry, m.w - 12.0, row_h, if i == m.at { p.side_chosen } else { p.hover }, 6.0) }
+        let ink = if it.danger { p.danger() } else { p.text }
+        let tx = x + 16.0
+        let ty = ry + (row_h - st.line) / 2.0
+        if it.icon.len() > 0 { a.frame.icon(tx, ry + (row_h - 16.0) / 2.0, 16.0, it.icon, if it.danger { ink } else if it.icon_ink.shown() { it.icon_ink } else { p.text2 }); tx += 26.0 }
+        if it.hue.shown() { a.frame.rect(tx, ry + row_h / 2.0 - 5.0, 10.0, 10.0, it.hue, 5.0); tx += 20.0 }
+        let detail = if it.on { "✓ ${it.detail}" } else { it.detail.clone() }
+        let dw = if detail.len() > 0 { std.f32.min(a.wide(detail, st), m.w * 0.4) } else { 0.0 }
+        let row = if m.kind == .Palette { a.look.list() } else { st }
+        if it.fresh.len() > 0 {
+            tx += a.say_at(tx, ry + (row_h - row.line) / 2.0, 200.0, it.fresh, row, ink)
+            let _ = a.say_at(tx, ry + (row_h - row.line) / 2.0, x + m.w - 20.0 - tx, it.label, row.weighted(600), p.text)
+        } else { a.say_found(tx, ry + (row_h - row.line) / 2.0, x + m.w - 20.0 - dw - tx - (if dw > 0.0 { 10.0 } else { 0.0 }), it.label, if m.kind == .Palette || passive { it.bold } else { "" }, row, ink) }
+        if dw > 0.0 { let _ = a.say_at(x + m.w - 16.0 - dw, ty, dw + 1.0, detail, st, if it.on { p.accent } else { p.text3 }) }
+        a.frame.hit(x + 6.0, ry, m.w - 12.0, row_h, Act.Pick { i }, it.label)
+    }
+    if m.items.len() == 0 && m.filter {
+        let none = if m.kind != .Palette { "Nothing found" } else if grove.core.trim(m.input.text).len() == 0 { "No recent pages" } else { "No pages or blocks match" }
+        let _ = a.say_at(x + 16.0, from + (28.0 - st.line) / 2.0, m.w - 32.0, none, st, p.text2)
+    }
+}
+
+/// Words of the interface broken into lines no wider than `width`.
+fn App.words(mut a: App, text: str, st: TypeStyle, ink: Ink, width: f32) -> Laid {
+    let runs: Vec<Run> = [Run { text: text.clone(), src0: 0, src1: text.len(), face: a.look.face(st.family, st.weight), size: st.size, ink }]
+    lay(mut a.m, move runs, width, st.line + 2.0)
+}
+
+/// Words with the first place `what` is in them bold, in the accent.
+fn App.say_found(mut a: App, x: f32, y: f32, room: f32, text: str, what: str, st: TypeStyle, ink: Ink) {
+    let at = if what.len() > 0 { std.text.find(grove.core.lower(text), what) ?? text.len() } else { text.len() }
+    // Lower case can be longer than what was written; then the words are drawn plain.
+    if at >= text.len() || at + what.len() > text.len() || grove.core.lower(text).len() != text.len() { let _ = a.say_at(x, y, room, text, st, ink); return }
+    let w = a.say_at(x, y, room, text[..at].clone(), st, ink)
+    if w >= room - 1.0 { return }
+    let b = a.say_at(x + w, y, room - w, text[at..at + what.len()].clone(), st.weighted(600), a.look.pal.accent)
+    if w + b < room - 1.0 { let _ = a.say_at(x + w + b, y, room - w - b, text[at + what.len()..].clone(), st, ink) }
+}
+
+fn App.paint_calendar(mut a: App, m: Menu) {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    let small = a.look.ts.caption
+    let days = month_days(m.month)
+    let (year, month, _) = day_parts(m.month)
+    // Only the weeks this month has days in.
+    let weeks: u64 = 0
+    for k in 0..42u64 { let (_, dm, _) = day_parts(days[k]); if dm == month { weeks = k / 7 + 1 } }
+    let h = 84.0 + weeks.to_f32() * 32.0 + 40.0
+    let x = std.f32.max(8.0, std.f32.min(m.x, a.w - m.w - 8.0))
+    let y = std.f32.max(8.0, std.f32.min(m.y, a.h - h - 8.0))
+    a.panel(x, y, m.w, h, 10.0)
+    a.frame.hit(x, y, m.w, h, Act.Nothing)
+    let _ = a.say_at(x + 18.0, y + 14.0, 160.0, "${MONTHS[month - 1]} $year", st.weighted(600), p.text)
+    let turns: Vec<(str, i64, f32)> = [("chevron-left", -1, 68.0), ("chevron-right", 1, 38.0)]
+    for t in turns {
+        let (icon, by, from) = t
+        let bx = x + m.w - from
+        if a.frame_over(bx, y + 10.0, 28.0, 28.0) { a.frame.rect(bx, y + 10.0, 28.0, 28.0, p.hover, 6.0) }
+        a.frame.icon(bx + 6.0, y + 16.0, 16.0, icon, p.text2)
+        a.frame.hit(bx, y + 10.0, 28.0, 28.0, Act.Month { by }, if by < 0 { "The month before" } else { "The month after" })
+    }
+    let noted: Vec<str> = [g.date.clone() for g in a.g.pages if g.journal && g.has_file()]
+    let shown = if m.name.len() > 0 { a.field_value(m.page, m.block, m.name) } else if a.on_note() && a.g.pages[a.page.to_u64()].journal { a.g.pages[a.page.to_u64()].date.clone() } else { "" }
+    for k in 0..7u64 { let one = WEEKDAYS[k][..1].clone(); let w = a.wide(one, small); let _ = a.say_at(x + 10.0 + k.to_f32() * 32.0 + (32.0 - w) / 2.0, y + 50.0, 20.0, one, small, p.text2) }
+    for k in 0..42u64 {
+        let day = days[k].clone()
+        let (_, dm, dd) = day_parts(day)
+        if dm != month { continue }
+        let dx = x + 10.0 + (k % 7).to_f32() * 32.0
+        let dy = y + 76.0 + (k / 7).to_f32() * 32.0
+        if day == shown { a.frame.rect(dx, dy, 32.0, 32.0, p.calendar_day, 6.0) } else if a.frame_over(dx, dy, 32.0, 32.0) { a.frame.rect(dx, dy, 32.0, 32.0, p.hover, 6.0) }
+        let text = if day == a.today { st.weighted(700) } else { st }
+        let w = a.wide("$dd", text)
+        let _ = a.say_at(dx + (32.0 - w) / 2.0, dy + (32.0 - st.line) / 2.0 - 1.0, 30.0, "$dd", text, p.text)
+        if noted.contains(day) { a.frame.rect(dx + 14.0, dy + 25.0, 4.0, 4.0, if day == a.today { p.accent } else { p.text3 }, 2.0) }
+        a.frame.hit(dx, dy, 32.0, 32.0, Act.PickDay { day: day.clone() }, short_day(day))
+    }
+    let w = a.wide("Today", st) + 20.0
+    let bx = x + m.w - 10.0 - w
+    let by = y + h - 10.0 - st.line - 8.0
+    a.frame.rect(bx, by, w, st.line + 8.0, if a.frame_over(bx, by, w, st.line + 8.0) { p.hover } else { p.hover.with_alpha(0.5) }, 6.0)
+    let _ = a.say_at(bx + 10.0, by + 4.0, w, "Today", st, p.text2)
+    a.frame.hit(bx, by, w, st.line + 8.0, Act.PickDay { day: a.today.clone() }, "Today")
+    // A field's date can be taken away again.
+    if m.name.len() == 0 || shown.len() == 0 { return }
+    let cw = a.wide("Clear", st) + 20.0
+    let cx = bx - cw - 6.0
+    a.frame.rect(cx, by, cw, st.line + 8.0, if a.frame_over(cx, by, cw, st.line + 8.0) { p.hover } else { p.hover.with_alpha(0.5) }, 6.0)
+    let _ = a.say_at(cx + 10.0, by + 4.0, cw, "Clear", st, p.text2)
+    a.frame.hit(cx, by, cw, st.line + 8.0, Act.PickDay { day: "" }, "Clear")
+}
+
+fn App.frame_over(a: App, x: f32, y: f32, w: f32, h: f32) -> bool { Area { x, y, w, h }.holds(a.mouse_x, a.mouse_y) }
+
+/// How much of the window's top is not the note: the strip, and the find bar while it is open.
+fn App.top_h(a: App) -> f32 { STRIP + a.find_h() }
+
+fn App.find_h(a: App) -> f32 { if a.at > 0 { return 0.0 }; if a.find is .Some(f) { if f.replacing { 78.0 } else { 44.0 } } else { 0.0 } }
+
+fn App.paint_find(mut a: App) {
+    let .Some(f) = a.find.clone() else { return }
+    let p = a.look.pal
+    let small = a.look.ts.caption.weighted(400)
+    let st = a.look.ts.ui
+    let left = a.side_w()
+    let right = a.w - a.right_w()
+    let h = a.find_h()
+    a.frame.layer(Area { x: left, y: STRIP, w: right - left, h })
+    a.frame.rect(left, STRIP, right - left, h, p.raised)
+    a.frame.hit(left, STRIP, right - left, h, Act.Nothing)
+    let x = left + 16.0
+    let y = STRIP + 8.0
+    let by = y + (28.0 - st.line - 8.0) / 2.0
+    let n = f.found.len()
+    let count = if f.bad.len() > 0 { f.bad.clone() } else if f.query.len() == 0 { "" } else if n > 0 { "${f.at + 1} of $n" } else { "No matches" }
+    let end = right - 16.0 - 28.0
+    a.tool(end, y, "x", Act.CloseFind, "Close find", true)
+    let bw = a.wide("Replace", if f.replacing { st.weighted(500) } else { st }) + 20.0
+    // In a narrow window the fields give up room, so the count and the arrows keep theirs.
+    let fw = std.f32.max(80.0, std.f32.min(240.0, end - bw - x - 134.0 - a.wide(count, small)))
+    a.paint_find_field(What.Find, f.query, "Find in page", x, y, fw)
+    if f.replacing { a.paint_find_field(What.Replace, f.with, "Replace with", x, y + 34.0, fw) }
+    let after = a.small_button(x + fw + 8.0, by, Button { label: ".*", on: f.regex, act: Act.FindMode { regex: true } })
+    let _ = a.small_button(end - 8.0 - bw, by, Button { label: "Replace", on: f.replacing, act: Act.FindMode { regex: false } })
+    a.tool(end - 8.0 - bw - 36.0, y, "chevron-right", Act.NextMatch { on: true }, "Next match", n > 0)
+    a.tool(end - 8.0 - bw - 72.0, y, "chevron-left", Act.NextMatch { on: false }, "Previous match", n > 0)
+    let _ = a.say_at(after + 8.0, y + (28.0 - small.line) / 2.0, end - bw - 88.0 - after, count, small, if f.bad.len() > 0 { p.canceled } else { p.text2 })
+    if f.replacing {
+        let one = a.small_button(x + fw + 8.0, by + 34.0, Button { label: "Replace", act: Act.ReplaceOne })
+        let _ = a.small_button(one + 8.0, by + 34.0, Button { label: "Replace all", act: Act.ReplaceAll })
+    }
+}
+
+fn App.paint_find_field(mut a: App, what: What, text: str, hint: str, x: f32, y: f32, w: f32) {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    let on = a.is_typing(what)
+    a.frame.rim(x, y, w, 28.0, p.surface, 6.0, if on { p.accent } else { p.border }, if on { 2.0 } else { 1.0 })
+    a.frame.hit(x, y, w, 28.0, Act.Type { what: what.clone() }, hint, true)
+    if on { if a.typing.clone() is .Some(t) { a.paint_text_line(t.input, x + 9.0, y, w - 18.0, 28.0, st, hint); return } }
+    let _ = a.say_at(x + 9.0, y + (28.0 - st.line) / 2.0, w - 18.0, if text.len() > 0 { text } else { hint }, st, if text.len() > 0 { p.text } else { p.text2 })
+}
+
+fn App.paint_notice(mut a: App) {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    let left = a.side_w()
+    let room = a.w - left - a.right_w()
+    let w = std.f32.min(a.wide(a.notice, st) + 32.0, std.f32.max(room - 40.0, std.f32.min(280.0, a.w - 40.0)))
+    let l = a.words(a.notice, st, p.text, w - 30.0)
+    let h = l.height() + 38.0 - st.line
+    let x = std.f32.max(8.0, left + (room - w) / 2.0)
+    let y = a.h - 24.0 - h
+    a.panel(x, y, w, h, 10.0)
+    a.paint_lines(l, x + 16.0, y + 10.0, false)
+}
+
+fn App.paint_asking(mut a: App) {
+    let .Some(q) = a.asking.clone() else { return }
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    a.frame.layer(Area { x: 0.0, y: 0.0, w: a.w, h: a.h })
+    a.frame.rect(0.0, 0.0, a.w, a.h, p.shadow.with_alpha(0.35))
+    a.frame.hit(0.0, 0.0, a.w, a.h, Act.Dismiss, "Cancel")
+    let w = std.f32.min(420.0, a.w - 32.0)
+    let runs: Vec<Run> = [Run { text: q.detail.clone(), src0: 0, src1: q.detail.len(), face: a.look.face(st.family, st.weight), size: st.size, ink: p.text2 }]
+    let l = lay(mut a.m, move runs, w - 40.0, st.line + 2.0)
+    let asked = a.words(q.question, st.weighted(600), p.text, w - 40.0)
+    let h = 104.0 - st.line + asked.height() + l.height()
+    let x = (a.w - w) / 2.0
+    let y = std.f32.max(8.0, std.f32.min(a.h * 0.28, a.h - h - 8.0))
+    a.panel(x, y, w, h, 12.0)
+    a.frame.hit(x, y, w, h, Act.Nothing)
+    a.paint_lines(asked, x + 20.0, y + 18.0, false)
+    a.paint_lines(l, x + 20.0, y + 44.0 - st.line + asked.height(), false)
+    let _ = a.paint_buttons([Button { label: "Cancel", act: Act.Dismiss }, Button { label: q.yes.clone(), act: Act.Yes, danger: true, on: true }], x + w - 14.0, y + h - 40.0, x + w, true)
+}
+
+// ---- the pointer
+
+/// A press of the button, with how many came before it in a row.
+pub fn App.press(mut a: App, x: f32, y: f32, clicks: u32, shift: bool, cmd: bool) {
+    a.mouse_x = x
+    a.mouse_y = y
+    a.dragging = false
+    if a.frame.hits.len() == 0 { a.paint() }
+    let hit = a.frame.at(x, y)
+    let act = match hit { .Some(i) => a.frame.hits[i].act.clone(), .None => Act.Nothing }
+    // A click anywhere else gives up on keys being recorded.
+    if a.recording.len() > 0 && !(act is .Record { .. }) { a.recording = ""; a.key_note = ""; a.stale = true }
+    let keeps = match act { .Type { .. } | .NextMatch { .. } | .ReplaceAll | .ReplaceOne | .FindMode { .. } | .CloseFind | .Nothing => true, _ => false }
+    if a.typing is .Some(t) { let finding = t.what == What.Find || t.what == What.Replace; if !keeps && !finding { a.end_typing(true) } }
+    if hit is .Some(i) { let on = a.frame.hits[i].sheet; if on != a.active && !(act is .Nothing) { a.activate(on); a.layout() } }
+    if a.drawer && a.compact() && (x >= SIDE || !(act is .Nothing)) {
+        // A star taken off leaves it open; its own button and the dimmed note only shut it.
+        if !(act is .For { .. }) { a.drawer = false; a.stale = true }
+        if x >= SIDE || (if act is .Cmd { id } { id == "sidebar" } else { false }) { return }
+    }
+    if act is .Type { what } { if a.is_typing(what) { a.press_line(clicks, shift); return } }
+    if hit is .None { if a.edit is .Some(_) { a.stop_editing() }; a.chosen = .None; return }
+    if act is .Row { row } { a.press_text(row, x, y, clicks, shift, cmd); return }
+    if a.menu is .Some(m) { if m.kind == .Pages || m.kind == .Tags || m.kind == .Blocks || m.kind == .Slash || m.kind == .LinkType { if !(act is .Pick { .. }) { a.menu = .None } } }
+    if act is .Zoom { block, page } { if shift && a.chosen is .Some(c) { if c.page == page { a.choose(page, c.anchor, block); return } } }
+    a.act(if shift { beside_of(act) } else { act })
+}
+
+/// The right button: the menu of what is under the pointer.
+pub fn App.press_other(mut a: App, x: f32, y: f32) {
+    a.mouse_x = x
+    a.mouse_y = y
+    if a.menu is .Some(_) { a.act(Act.Dismiss); a.paint() }
+    let .Some(i) = a.frame.at(x, y) else { return }
+    let act = a.frame.hits[i].act.clone()
+    let on = a.frame.hits[i].sheet
+    if on != a.active { a.activate(on); a.layout() }
+    // A tag under a page's title offers to leave that page, not what can be done to the tag.
+    if act is .OpenTag { name } && a.row_at(y) is .Some(k) && a.rows[k].kind == .Tags && x >= a.side_w() {
+        a.chip_menu(a.rows[k].page, name.clone())
+        a.stale = true
+        return
+    }
+    if a.menu_for(act) { a.stale = true }
+}
+
+/// Puts the caret of the line being typed where the pointer is.
+fn App.press_line(mut a: App, clicks: u32, shift: bool) {
+    let .Some(st) = a.line_style else { return }
+    if a.typing.take() is .Some(t) {
+        let table = a.m.table(a.look.face(st.family, st.weight), st.size)
+        let s = t.input.text.clone()
+        let x = a.line_x
+        let i: u64 = 0
+        while i < s.len() {
+            let end = cluster_end(s, i)
+            let w = a.m.cluster(table, s[i..end].clone())
+            if x + w / 2.0 > a.mouse_x { break }
+            x += w
+            i = end
+        }
+        if clicks == 2 { t.input.choose_word(i) } else if clicks >= 3 { t.input.anchor = 0; t.input.caret = s.len() } else { t.input.put(i, shift) }
+        a.typing = .Some(move t)
+    }
+    a.blink_from = a.now
+}
+
+/// A place in a row's text, and the row.
+fn App.text_at(mut a: App, row: u64, x: f32, y: f32) -> u64 {
+    let (cx, _) = a.column()
+    let r = a.rows[row].clone()
+    if r.laid == NONE { return 0 }
+    let l = a.laid[r.laid.to_u64()].clone()
+    let ly = y + a.scroll - r.y - r.ty
+    l.nearest(l.line_at(ly), x - cx - r.tx)
+}
+
+fn App.press_text(mut a: App, row: u64, x: f32, y: f32, clicks: u32, shift: bool, cmd: bool) {
+    let r = a.rows[row].clone()
+    let (cx, _) = a.column()
+    let l = a.laid[r.laid.to_u64()].clone()
+    let edited = a.is_edited(r)
+    if !edited || cmd {
+        if l.link(x - cx - r.tx, y + a.scroll - r.y - r.ty) is .Some(t) { if clicks <= 1 && !shift { a.follow_link(t); return }; if clicks <= 1 && shift { a.link_beside(t); return } }
+    }
+    if shift && !edited {
+        let anchor = if a.edit is .Some(e) { if e.page == r.page { e.block } else { r.block } } else if a.chosen is .Some(c) { if c.page == r.page { c.anchor } else { r.block } } else { r.block }
+        a.choose(r.page, anchor, r.block)
+        a.follow = false
+        return
+    }
+    let at = a.text_at(row, x, y)
+    if !edited {
+        a.edit_at(r.page, r.block, at)
+        a.follow = false
+    }
+    if a.edit.take() is .Some(e) {
+        if clicks == 2 { e.input.choose_word(at) } else if clicks >= 3 { e.input.anchor = 0; e.input.caret = e.input.text.len() } else { e.input.put(at, shift) }
+        e.goal = -1.0
+        a.edit = .Some(move e)
+    }
+    a.menu = .None
+    a.dragging = true
+    a.blink_from = a.now
+    a.stale = true
+}
+
+/// The pointer moved, with the button down when `held`.
+pub fn App.moved(mut a: App, x: f32, y: f32, held: bool) {
+    a.mouse_x = x
+    a.mouse_y = y
+    if !held { a.dragging = false; a.pane_drag = false }
+    if a.pane_drag { a.pane_want = std.f32.max(PANE_LEAST, a.w - x); a.stale = true; return }
+    if !a.dragging { return }
+    a.layout()
+    // In the block, it chooses words; onto another, it chooses the blocks whole.
+    let over = a.row_at(y)
+    if a.edit.clone() is .Some(e) {
+        let .Some(i) = a.row_of(e.page, e.block) else { return }
+        if over is .Some(j) { if j != i && a.rows[j].kind == .Block && a.rows[j].page == e.page { let to = a.rows[j].block; a.choose(e.page, e.block, to); a.follow = false; a.dragging = true; return } }
+        let at = a.text_at(i, x, y)
+        if a.edit.take() is .Some(e) { e.input.put(at, true); a.edit = .Some(move e) }
+        a.stale = true
+    } else if a.chosen is .Some(c) {
+        if over is .Some(j) { if a.rows[j].kind == .Block && a.rows[j].page == c.page { let to = a.rows[j].block; if to != c.head { a.choose(c.page, c.anchor, to); a.follow = false; a.dragging = true } } }
+    }
+}
+
+pub fn App.wheel(mut a: App, x: f32, dy: f32, dx: f32 = 0.0) {
+    if a.asking is .Some(_) { return }
+    if a.menu.take() is .Some(m) {
+        if m.kind != .Calendar && m.most > 0.0 { m.scroll = std.f32.min(std.f32.max(0.0, m.scroll - dy), m.most); m.wheeled = true }
+        a.menu = .Some(move m)
+        a.stale = true
+        return
+    }
+    let side = if a.drawer && a.compact() { SIDE } else { a.side_w() }
+    if x < side { a.side_scroll = std.f32.min(std.f32.max(0.0, a.side_scroll - dy), std.f32.max(0.0, a.side_total - a.h + 46.0)); return }
+    // A table wider than its room goes sideways; painting keeps it within its width.
+    if dx != 0.0 && a.screen == .Tag && x >= side && x < a.w - a.right_w() {
+        a.table_x = std.f32.max(0.0, a.table_x - dx)
+        if std.f32.abs(dx) > std.f32.abs(dy) { return }
+    }
+    if a.chat_w() > 0.0 && x >= a.w - a.chat_w() { a.chat.scroll = std.f32.max(0.0, a.chat.scroll - dy); return }
+    if a.panel_w() > 0.0 && x >= a.w - a.panel_w() { a.organizer.scroll = std.f32.max(0.0, a.organizer.scroll - dy); return }
+    if a.pane_w > 0.0 && x >= a.w - a.pane_w { a.pane_scroll -= dy; if a.active > 0 { a.scroll -= dy }; return }
+    if a.active > 0 { a.sheets[0].scroll = std.f32.min(std.f32.max(a.sheets[0].scroll - dy, 0.0), std.f32.max(0.0, a.sheets[0].total - a.h)); return }
+    a.scroll -= dy
+    a.clamp_scroll()
+}
+
+/// When a block of today's journal was written, for its end; "" for none.
+fn App.stamp_of_row(a: App, r: Row) -> str {
+    if a.screen != .Journal || !a.desk || r.depth != 0 || r.ref || r.kind != .Block { return "" }
+    for s in a.stamps { let (p, b, t) = s; if p == r.page && b == r.block { return t.clone() } }
+    ""
+}
+
+fn App.stamp_w(mut a: App, r: Row) -> f32 { let s = a.stamp_of_row(r); if s.len() == 0 { 0.0 } else { a.wide(s, a.look.ts.caption.weighted(400)) + 8.0 } }
+
+fn App.stamp_block(mut a: App, p: u32, b: u32) {
+    if a.screen != .Journal || !a.desk || p != a.page { return }
+    for s in a.stamps { if s.0 == p && s.1 == b { return } }
+    if a.text_of(p, b).len() == 0 { return }
+    a.stamps.push((p, b, clock_of((a.now / 1000 + a.offset) % 86_400)))
+    a.stale = true
+}

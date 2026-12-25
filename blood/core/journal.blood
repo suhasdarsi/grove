@@ -1,0 +1,300 @@
+/// Daily notes' names and files, and how page names are written as file names.
+namespace grove.core
+
+/// Logseq's title format when the graph sets none: "Nov 29th, 2026".
+pub const DEFAULT_TITLE_FORMAT: str = "MMM do, yyyy"
+
+/// `YYYY-MM-DD` as a date.
+pub fn read_date(date: str) -> std.time.Date fails { Error } {
+    let s: [u8] = date
+    let ok = s.len() == 10 && s[4] == '-' && s[7] == '-'
+    if ok { for i in 0..10u64 { if i != 4 && i != 7 && !std.text.is_ascii_digit(s[i]) { ok = false } } }
+    if ok {
+        if make_date(digits(s[0..4]), digits(s[5..7]), digits(s[8..10])) is .Some(d) { return d }
+    }
+    fail Error.new("bad date \"$date\": a date is YYYY-MM-DD")
+}
+
+priv fn digits(s: [u8]) -> i64 {
+    let n: i64 = 0
+    for b in s { n = n * 10 + (b - '0').to_i64() }
+    n
+}
+
+priv fn make_date(year: i64, month: i64, day: i64) -> Option<std.time.Date> {
+    if year < 0 || month < 1 || month > 12 || day < 1 || day > 31 { return .None }
+    let long = month == 1 || month == 3 || month == 5 || month == 7 || month == 8 || month == 10 || month == 12
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+    let most: i64 = if long { 31 } else if month != 2 { 30 } else if leap { 29 } else { 28 }
+    if day > most { return .None }
+    .Some(std.time.Date { year: year.to_i32(), month: std.time.Month(month.to_u8()), day: std.time.Day(day.to_u8()) })
+}
+
+priv fn padded(n: u64, width: u64) -> str {
+    let s = "$n"
+    while s.len() < width { s = "0$s" }
+    s
+}
+
+pub fn iso_date(d: std.time.Date) -> str {
+    "${padded(d.year.to_u64(), 4)}-${padded(month_of(d), 2)}-${padded(day_of(d), 2)}"
+}
+
+priv fn month_of(d: std.time.Date) -> u64 { let m: u8 = d.month; m.to_u64() }
+priv fn day_of(d: std.time.Date) -> u64 { let x: u8 = d.day; x.to_u64() }
+
+/// The file of a day's note, relative to the graph.
+pub fn journal_file(date: str) -> str fails { Error } {
+    let d = read_date(date)?
+    "journals/${padded(d.year.to_u64(), 4)}_${padded(month_of(d), 2)}_${padded(day_of(d), 2)}.md"
+}
+
+priv fn ordinal(day: u64) -> str {
+    let teen = day >= 11 && day <= 13
+    let suffix = if teen { "th" } else { match day % 10 { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" } }
+    "$day$suffix"
+}
+
+/// One piece of a title format, as Logseq writes it: a date-fns token, or text as it is.
+priv struct Piece {
+    /// Empty for text.
+    token: str = ""
+    text: str = ""
+}
+
+priv fn add_text(mut out: Vec<Piece>, s: view str) {
+    let n = out.len()
+    if n > 0 && out[n - 1].token.len() == 0 { out[n - 1].text.push(s) } else { out.push(Piece { text: s.to_owned() }) }
+}
+
+priv fn add_token(mut out: Vec<Piece>, move token: str) { out.push(Piece { token }) }
+
+priv fn read_format(format: str) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    let s: [u8] = format
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s[i]
+        if c == '\'' {
+            let j = std.bytes.find_byte(s, i + 1, s.len(), '\'')
+            if j == s.len() {
+                add_text(mut out, format[i + 1..])
+                break
+            }
+            if j == i + 1 { add_text(mut out, "'") } else { add_text(mut out, format[i + 1..j]) }
+            i = j + 1
+            continue
+        }
+        let n: u64 = 1
+        while i + n < s.len() && s[i + n] == c { n += 1 }
+        if c == 'y' {
+            add_token(mut out, if n >= 3 { "yyyy" } else { "yy" })
+        } else if c == 'M' {
+            add_token(mut out, std.text.repeat("M", std.num.min(n, 4)))
+        } else if c == 'd' {
+            if n == 1 && i + 1 < s.len() && s[i + 1] == 'o' {
+                add_token(mut out, "do")
+                n = 2
+            } else {
+                add_token(mut out, if n >= 2 { "dd" } else { "d" })
+            }
+        } else if c == 'E' {
+            add_token(mut out, if n >= 4 { "EEEE" } else { "EEE" })
+        } else {
+            // Whole characters: a run of one byte may be part of one.
+            let end = i + n
+            while end < s.len() && !format.is_char_boundary(end) { end += 1 }
+            add_text(mut out, format[i..end])
+            n = end - i
+        }
+        i += n
+    }
+    out
+}
+
+/// Whether a format names a day, a month and a year: without all three, two days can share a
+/// name.
+pub fn is_full_format(format: str) -> bool {
+    let d = false
+    let m = false
+    let y = false
+    for p in read_format(format) {
+        if p.token.len() > 0 { match p.token.byte(0) { 'd' => d = true, 'M' => m = true, 'y' => y = true, _ => {} } }
+    }
+    d && m && y
+}
+
+/// The name of a day's note in a title format; an empty format is the default.
+pub fn journal_name(date: str, format: str) -> str fails { Error } {
+    title_of(read_date(date)?, format)
+}
+
+priv fn title_of(d: std.time.Date, format: str) -> str {
+    let out = ""
+    let year = d.year.to_u64()
+    let month = std.time.month_long(d.month)
+    for p in read_format(if format.len() == 0 { DEFAULT_TITLE_FORMAT } else { format }) {
+        out.push(match p.token {
+                "" => p.text.clone(),
+                "yyyy" => padded(year, 4),
+                "yy" => padded(year % 100, 2),
+                "MMMM" => month.clone(),
+                "MMM" => month[..3].clone(),
+                "MM" => padded(month_of(d), 2),
+                "M" => "${month_of(d)}",
+                "do" => ordinal(day_of(d)),
+                "dd" => padded(day_of(d), 2),
+                "d" => "${day_of(d)}",
+                "EEEE" => std.time.weekday_long(std.time.weekday(d)),
+                _ => std.time.weekday_short(std.time.weekday(d)),
+        })
+    }
+    out
+}
+
+@derive(Copy)
+priv struct ReadDay {
+    year: i64 = -1
+    month: i64 = -1
+    day: i64 = -1
+}
+
+/// Reads a note's name in a title format back into its `YYYY-MM-DD` date, whatever its case. A
+/// name the format would not write ("Nov 29st, 2026") is not a day's.
+pub fn read_journal_name(name: str, format: str) -> Option<str> {
+    let f = if format.len() == 0 { DEFAULT_TITLE_FORMAT } else { format }
+    let want = trim(name).to_owned()
+    let pieces = read_format(f)
+    let .Some(r) = match_pieces(want, 0, pieces, 0, ReadDay {}) else { return .None }
+    let .Some(d) = make_date(r.year, r.month, r.day) else { return .None }
+    if same_name(title_of(d, f), want) { .Some(iso_date(d)) } else { .None }
+}
+
+priv fn match_pieces(s: str, at: u64, pieces: Vec<Piece>, k: u64, r: ReadDay) -> Option<ReadDay> {
+    if k == pieces.len() { return if at == s.len() { .Some(r) } else { .None } }
+    let t = pieces[k].token.clone()
+    if t.len() == 0 {
+        let text = pieces[k].text.clone()
+        let end = at + text.len()
+        if end > s.len() || !s.is_char_boundary(end) || !same_name(s[at..end], text) { return .None }
+        return match_pieces(s, end, pieces, k + 1, r)
+    }
+    let bytes: [u8] = s
+    if t.starts_with("MMM") || t.starts_with("E") {
+        let end = at
+        while end < s.len() && std.text.is_ascii_alpha(bytes[end]) { end += 1 }
+        while end > at {
+            let next = r
+            if t.byte(0) == 'M' { next.month = month_number(s[at..end]) }
+            if match_pieces(s, end, pieces, k + 1, next) is .Some(done) { return .Some(done) }
+            end -= 1
+        }
+        return .None
+    }
+    let most: u64 = if t == "yyyy" { 4 } else { 2 }
+    let least: u64 = if t == "M" || t == "d" || t == "do" { 1 } else { most }
+    let n = most
+    while n >= least {
+        let end = at + n
+        n -= 1
+        if end > s.len() || !all_digits(bytes[at..end]) { continue }
+        let next = r
+        let v = digits(bytes[at..end])
+        match t.byte(0) { 'y' => next.year = if most == 2 { 2000 + v } else { v }, 'M' => next.month = v, _ => next.day = v }
+        if t == "do" {
+            if end + 2 > s.len() || !std.text.is_ascii_alpha(bytes[end]) || !std.text.is_ascii_alpha(bytes[end + 1]) { continue }
+            end += 2
+        }
+        if match_pieces(s, end, pieces, k + 1, next) is .Some(done) { return .Some(done) }
+    }
+    .None
+}
+
+priv fn all_digits(s: [u8]) -> bool {
+    for b in s { if !std.text.is_ascii_digit(b) { return false } }
+    true
+}
+
+priv fn month_number(s: str) -> i64 {
+    for m in 1..=12u8 {
+        let full = std.time.month_long(std.time.Month(m))
+        if same_name(s, full) || same_name(s, full[..3]) { return m.to_i64() }
+    }
+    -1
+}
+
+/// A journal file's date, from its name `YYYY_MM_DD.md`.
+pub fn journal_date(file: str) -> str fails { Error } {
+    let stem = without_md(file).to_owned()
+    let parts = std.text.split(stem, "_")
+    let ok = parts.len() == 3
+    for p in parts { if p.len() == 0 || !all_digits(p) { ok = false } }
+    if !ok || parts[0].len() > 4 || parts[1].len() > 2 || parts[2].len() > 2 { fail Error.new("not a journal file name: \"$file\"") }
+    let .Some(d) = make_date(digits(parts[0]), digits(parts[1]), digits(parts[2])) else {
+        fail Error.new("not a journal file name: \"$file\"")
+    }
+    iso_date(d)
+}
+
+pub fn without_md(file: str) -> view str { if file.ends_with(".md") { file[..file.len() - 3] } else { file[..] } }
+
+/// A page's name from its file name in pages/: `___` is `/`, and `%XX` is decoded.
+pub fn page_name(file: str) -> str {
+    let base = legacy_name(file)
+    let s: [u8] = base
+    if std.bytes.find_byte(s, 0, s.len(), '%') == s.len() { return base }
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < s.len() {
+        if s[i] == '%' && i + 2 < s.len() && std.text.is_ascii_hexdigit(s[i + 1]) && std.text.is_ascii_hexdigit(s[i + 2]) {
+            out.push(hex_value(s[i + 1]) * 16 + hex_value(s[i + 2]))
+            i += 3
+            continue
+        }
+        out.push(s[i])
+        i += 1
+    }
+    text_of(out)
+}
+
+priv fn hex_value(b: u8) -> u8 { if b <= '9' { b - '0' } else { std.text.ascii_lower(b) - 'a' + 10 } }
+
+/// The name Grove 0.16 gave a file, a `%` kept as written: old links may still say it.
+pub fn legacy_name(file: str) -> str { without_md(file).to_owned().replace("___", "/") }
+
+/// The file in pages/ that holds a page: [[page_name]]'s inverse. What that would read
+/// differently is escaped: a `%` before two hex digits, an `_` in a run of three or more or next
+/// to a `/`, and a leading `.`, which would hide the file.
+pub fn file_name(name: str) -> str {
+    let s: [u8] = name
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s[i]
+        if c == '.' && i == 0 {
+            out.push_str("%2E")
+        } else if c == '/' {
+            out.push_str("___")
+        } else if c == '%' && i + 2 < s.len() && std.text.is_ascii_hexdigit(s[i + 1]) && std.text.is_ascii_hexdigit(s[i + 2]) {
+            out.push_str("%25")
+        } else if c == '_' {
+            let end = i
+            while end < s.len() && s[end] == '_' { end += 1 }
+            let escape = end - i >= 3 || (i > 0 && s[i - 1] == '/') || (end < s.len() && s[end] == '/')
+            for _ in i..end { out.push_str(if escape { "%5F" } else { "_" }) }
+            i = end
+            continue
+        } else {
+            out.push(c)
+        }
+        i += 1
+    }
+    out.push_str(".md")
+    text_of(out)
+}
+
+/// The file a name's page has or would have, relative to the graph.
+pub fn file_for(name: str, format: str) -> str {
+    if read_journal_name(name, format) is .Some(date) { return journal_file(date) ?? "" }
+    "pages/${file_name(name)}"
+}

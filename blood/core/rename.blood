@@ -1,0 +1,308 @@
+/// Renaming a page: its file, and every reference to it across the graph.
+namespace grove.core
+
+/// Holds a renamed page's old file for a week. Not a numbered folder, so Trash does not list it.
+pub const RENAMED_DIR: str = "grove/.recycle/renamed"
+
+/// How long those copies stay.
+priv const KEEP_NS: i64 = 604_800_000_000_000
+
+/// Every reference to `old` in a whole file written as `new`; code, and prose that only mentions
+/// the name, stay as they are.
+pub fn rewrite_text(raw: [u8], old: str, new: str) -> Vec<u8> {
+    let code = code_lines(raw)
+    let relations = relation_tag_lines(raw)
+    let bom = raw.len() >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF
+    let old_key = lower(old)
+    let bare = new.len() > 0 && tag_end(new, 0) == new.len()
+    let out: Vec<u8> = []
+    let at: u64 = if bom { 3 } else { 0 }
+    out.push_bytes(raw[..at])
+    let i: u64 = 0
+    for ln in file_lines(raw[at..]) {
+        let line = raw[at + ln.at..at + ln.end]
+        let is_code = i < code.len() && code[i]
+        if is_code || line.len() == 0 {
+            out.push_bytes(line)
+        } else {
+            let was = text_of(line)
+            let now = if relations.contains(i) { rename_relation_tag(was, old, new) } else { rewrite_line(was, old_key, new, bare) }
+            if now == was { out.push_bytes(line) } else { out.push_str(now) }
+        }
+        out.push_bytes(raw[at + ln.end..at + ln.next])
+        i += 1
+    }
+    out
+}
+
+/// The lines, by number, that say which tag a definition's relation leads to: as the parser
+/// reads the file, never prose that looks like one.
+priv fn relation_tag_lines(raw: [u8]) -> Vec<u64> {
+    let none: Vec<u64> = []
+    if !lower(text_of(raw)).contains("relation-tag") { return none }
+    let d = parse(raw)
+    let .Some(template) = d.template() else { return none }
+    let want: Vec<u32> = []
+    for row in d.children(template) {
+        if read_field(first_line(d.at(row).content)) is .None { continue }
+        if d.field_type(row).type_of() != FieldType.Relation { continue }
+        for c in d.children(row) { if line_key(d.at(c).content) == "relation-tag" { want.push(c) } }
+    }
+    let out: Vec<u64> = []
+    let n: u64 = 0
+    d.walk { id, _path =>
+        if want.contains(id) { out.push(n) }
+        n += file_lines(d.at(id).head).len() + file_lines(d.at(id).tail).len()
+    }
+    out
+}
+
+/// Renames the plain name on a `relation-tag: Name` line.
+priv fn rename_relation_tag(line: str, old: str, new: str) -> str {
+    let s: [u8] = line
+    let .Some(colon) = find_text(s, 0, b":") else { return line.clone() }
+    let from = if at_text(s, colon + 1, b":") { colon + 2 } else { colon + 1 }
+    let name = trim(line[from..]).to_owned()
+    if !same_name(name, old) { return line.clone() }
+    let at = std.bytes.find(s, from, s.len(), name)
+    "${line[..at]}$new${line[at + name.len()..]}"
+}
+
+priv fn rewrite_line(line: str, old_key: str, new: str, bare: bool) -> str {
+    let s: [u8] = line
+    let n = s.len()
+    let out = ""
+    let i: u64 = 0
+    while i < n {
+        let c = s[i]
+        if c == '`' {
+            let end = match find_text(s, i + 1, b"`") { .Some(j) => j + 1, .None => i + 1 }
+            out.push(line[i..end])
+            i = end
+        } else if at_text(s, i, b"#[[") || at_text(s, i, b"[[") {
+            let open: u64 = if c == '#' { 3 } else { 2 }
+            let .Some(close) = find_text(s, i + open, b"]]") else {
+                out.push(line[i..i + 1])
+                i += 1
+                continue
+            }
+            if lower(trim(line[i + open..close])) == old_key {
+                out.push(line[i..i + open])
+                out.push(new)
+                out.push("]]")
+            } else {
+                out.push(line[i..close + 2])
+            }
+            i = close + 2
+        } else if c == '#' && is_priority(s, i) {
+            out.push(line[i..i + 2])
+            i += 2
+        } else if c == '#' {
+            let end = tag_end(line, i + 1)
+            if end > i + 1 && lower(line[i + 1..end]) == old_key {
+                // A name a bare tag cannot hold whole (a space, a dot) is written in brackets.
+                out.push(if bare { "#$new" } else { "#[[$new]]" })
+            } else {
+                out.push(line[i..end])
+            }
+            i = end
+        } else if at_text(s, i, b"((") {
+            let end = match find_text(s, i + 2, b"))") { .Some(j) => j + 2, .None => i + 1 }
+            out.push(line[i..end])
+            i = end
+        } else {
+            let end = i + 1
+            while end < n && !line.is_char_boundary(end) { end += 1 }
+            out.push(line[i..end])
+            i = end
+        }
+    }
+    out
+}
+
+/// What a rename did besides renaming.
+pub struct Renamed {
+    /// Each file as it was, relative to the graph.
+    pub backups: Vec<str> = []
+    /// Files that could not be read, so their links stay as they were.
+    pub warnings: Vec<str> = []
+}
+
+/// Renames a page: its file, if it has one, and every reference to it. Each file is kept in
+/// grove/bak before it changes. A file another program changes
+/// meanwhile stops the rename there, saying what was written.
+pub fn Graph.rename(g: Graph, old: str, new: str, stamp: str) -> Renamed needs { std.sys.Fs, std.sys.Clock, Moves } fails { Error } {
+    let written: Vec<str> = []
+    let done = Renamed {}
+    try { g.rename_files(old, new, stamp, mut written, mut done)? } catch {
+        Error { message, kind } => {
+            if written.len() == 0 { fail Error { message: message.clone(), kind } }
+            fail Error { message: "$message; stopped after writing ${std.text.join(written, ", ")} (the old page's file is kept)", kind }
+        }
+    }
+    done
+}
+
+priv fn Graph.rename_files(g: Graph, old: str, new: str, stamp: str, mut written: Vec<str>, mut done: Renamed)
+    needs { std.sys.Fs, std.sys.Clock, Moves } fails { Error } {
+    g.unambiguous(old)?
+    let .Some(p) = g.find(old) else { fail Error.new("no such page \"$old\"") }
+    let page = g.pages[p.to_u64()]
+    if g.find(new) is .Some(q) {
+        if q != p && g.pages[q.to_u64()].has_file() { fail Error.new("a page named \"${g.pages[q.to_u64()].name}\" exists already") }
+    }
+    let from = page.file.clone()
+    // A journal's file name is its date, not its name.
+    let to = if from.len() == 0 || page.journal { from.clone() } else { "pages/${file_name(new)}" }
+    let from_abs = std.path.join(g.dir, from)
+    let to_abs = std.path.join(g.dir, to)
+    // Its own file unreadable stops the rename before any other file is written.
+    if from.len() > 0 { let _ = read_file(from_abs)? }
+    let case_only = from != to && same_name(from, to)
+
+    let moved: Option<Vec<u8>> = .None
+    for i in 0..g.pages.len() {
+        let other = g.pages[i].file.clone()
+        if other.len() == 0 { continue }
+        let own = i == p.to_u64()
+        let path = std.path.join(g.dir, other)
+        let raw: Vec<u8> = match try read_file(path) {
+            .Ok(r) => r.clone(),
+            .Err(e) => {
+                if own { fail e.clone() }
+                done.warnings.push("$other could not be read, so its links to \"$old\" were left as they are: ${e.message}")
+                continue
+            }
+        }
+        let next = rewrite_text(raw, old, new)
+        let same = std.bytes.eq(next, raw)
+        if same && !own { continue }
+        if !same {
+            inside(g.dir, other)?
+            done.backups.push(try { backup(g.dir, other, raw, stamp)? } catch {
+                Error { message, .. } => fail Error.new("not renamed further: could not keep $other as it was: $message")
+            })
+        }
+        if own && from != to && !case_only {
+            // Made only if no file is there. The old one goes last, once every other is written.
+            replace_file(to_abs, .None, next)?
+            moved = .Some(move raw)
+            written.push(to.clone())
+            continue
+        }
+        try { replace_file(path, .Some(raw.view_of()), next)? } catch {
+            Error { message, kind } => fail Error { message: "$other: $message", kind }
+        }
+        written.push(other.clone())
+    }
+    if moved is .Some(raw) {
+        let keep = ""
+        if (try within(g.dir, RECYCLE_DIR)) is .Ok(_) {
+            keep = std.path.join(g.dir, RENAMED_DIR)
+            prune_kept(keep)
+        }
+        try { remove_if_holds(from_abs, raw, keep)? } catch {
+            Error { message, kind } => {
+                if kind != .Changed { fail Error { message: "$from: $message", kind } }
+                let where = if message == changed_error().message { "" } else { " ($message)" }
+                fail Error { message: "$from changed during the rename; it is kept, beside $to$where", kind }
+            }
+        }
+    }
+    // Only the case changes: on a disk that ignores it both names are one file, so it is renamed,
+    // never written anew and the old one removed.
+    if case_only { try { std.sys.Fs.rename(from_abs, to_abs)? } catch { e => fail io_error(e) } }
+}
+
+/// `YYYYMMDDTHHMMSS` in UTC, which dates a kept copy in its name: a moved file keeps its own
+/// modification time.
+priv fn kept_stamp(t: std.time.Timestamp) -> str {
+    let d = std.time.utc(t)
+    let h: u8 = d.time.hour
+    let m: u8 = d.time.minute
+    let s: u8 = d.time.second
+    "${iso_date(d.date).replace("-", "")}T${padded(h.to_u64(), 2)}${padded(m.to_u64(), 2)}${padded(s.to_u64(), 2)}"
+}
+
+/// The stamp in a kept copy's name, `page.STAMP.123.md`.
+priv fn stamp_in(name: str) -> Option<str> {
+    let parts = std.text.split(name, ".")
+    let n = parts.len()
+    if n < 4 || parts[n - 1] != "md" || parts[n - 2].len() == 0 || !all_digits(parts[n - 2]) { return .None }
+    let s = parts[n - 3].clone()
+    if s.len() != 15 || s.byte(8) != 'T' || !all_digits(s[..8]) || !all_digits(s[9..]) { return .None }
+    if (try read_date("${s[..4]}-${s[4..6]}-${s[6..8]}")) is .Err(_) { return .None }
+    .Some(s)
+}
+
+/// Removes kept copies older than a week, and nothing not named as one.
+priv fn prune_kept(keep: str) needs { std.sys.Fs, std.sys.Clock } {
+    let .Ok(entries) = try std.sys.Fs.list(keep) else { return }
+    let oldest = kept_stamp(std.time.Timestamp { ns: std.sys.Clock.wall().ns - KEEP_NS })
+    for e in entries {
+        if e.kind == std.sys.FileKind.Dir { continue }
+        if stamp_in(e.name) is .Some(s) { if std.text.cmp(s, oldest) is .Less { drop_file(std.path.join(keep, e.name)) } }
+    }
+}
+
+/// Moves a file into `keep` under a name after `page`'s, cut short so a long one still fits. A
+/// routine copy is dated, for [[prune_kept]]; another program's version is not.
+priv fn keep_aside(src: str, page: str, keep: str, routine: bool) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(keep)?
+    let base = without_md(std.path.file_name_in(std.path.host_flavor(), page) ?? "").to_owned()
+    if base.len() > 100 {
+        let cut: u64 = 100
+        while cut > 0 && !base.is_char_boundary(cut) { cut -= 1 }
+        base = base[..cut].clone()
+    }
+    let what = if routine { kept_stamp(std.sys.Clock.wall()) } else { "rescued" }
+    loop {
+        let (pid, n) = std.sys.Fs.temp_seed("grove")
+        let kept = std.path.join(keep, "$base.$what.$pid$n.md")
+        let made = try {
+            std.sys.Fs.close(std.sys.Fs.open(kept, std.sys.OpenHow.CreateNew)?)?
+            true
+        } catch {
+            e => {
+                if e.kind != std.sys.IoKind.Exists { fail e }
+                false
+            }
+        }
+        if !made { continue }
+        try { std.sys.Fs.rename(src, kept)? } catch {
+            e => {
+                drop_file(kept)
+                fail e
+            }
+        }
+        break kept
+    }
+}
+
+priv fn remove_checked(path: str, want: [u8]) needs { std.sys.Fs } fails { Error } {
+    if !holds(path, want) { fail changed_error() }
+    try { std.sys.Fs.remove(path)? } catch { e => fail io_error(e) }
+}
+
+/// Takes a file away only if it still holds `want`, moving it into `keep` rather than deleting
+/// it: what an editor writes through a file it already has open then lands in the kept one. A
+/// file that changed is put back, never over one made there since. A symbolic link is checked
+/// through and removed itself.
+priv fn remove_if_holds(path: str, want: [u8], keep: str) needs { std.sys.Fs, std.sys.Clock, Moves } fails { Error } {
+    let st = try { std.sys.Fs.lstat(path)? } catch { e => fail io_error(e) }
+    if st.kind == std.sys.FileKind.Symlink || keep.len() == 0 { return remove_checked(path, want)? }
+    let kept = match try keep_aside(path, path, keep, true) {
+        .Ok(k) => k.clone(),
+        .Err(e) => {
+            // Nowhere on this disk to keep it: check, then remove.
+            if e.kind is std.sys.IoKind.Other { code } { if code == std.os.EXDEV { return remove_checked(path, want)? } }
+            fail io_error(e)
+        }
+    }
+    if holds(kept, want) { return }
+    if (try Moves.publish(kept, path)) is .Err(_) {
+        if (try keep_aside(kept, path, keep, false)) is .Ok(again) { kept = again.clone() }
+        fail kept_error("their version is in", kept)
+    }
+    fail changed_error()
+}

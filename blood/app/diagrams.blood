@@ -1,0 +1,323 @@
+/// Mermaid diagrams in notes: a ```mermaid fence is a picture until its block is edited. The
+/// shapes are drawn once as an image; the words over them are the window's own.
+namespace grove.app
+
+/// One picture: its size, its shapes as an SVG without words, and the words.
+pub struct Panel { title: str = "", w: f32, h: f32, svg: str, labels: Vec<mermaid.Label> }
+
+/// A fence's pictures: one, or one for each group of a comparison. None when it cannot be drawn.
+pub struct Diagram { panels: Vec<Panel> = [] }
+
+/// Where a fence's pictures go in a laid text: the line they start on.
+pub struct Placed { line: u64, key: str }
+
+/// A picture on a sheet, `key` naming it in [[App]]'s diagrams, and which panel of them it is.
+@derive(Eq)
+pub struct Pic { x: f32, y: f32, w: f32, h: f32, key: str, panel: u64 }
+
+const DIAGRAM_TALL: f32 = 760.0
+const DIAGRAM_GAP: f32 = 12.0
+/// A picture is drawn in strips no taller than the window's top strip, so one half scrolled away
+/// needs no part above the sheet.
+const PIC_STRIP: f32 = 48.0
+
+/// Whether anything follows the diagram's first line, comments aside.
+fn has_body(source: str) -> bool {
+    let n: u64 = 0
+    for line in std.text.split(source, "\n") {
+        if grove.core.trim(line).starts_with("%%") { continue }
+        for x in std.text.split(line, ";") {
+            let s = grove.core.trim(x).to_owned()
+            if s.starts_with("%%") { break }
+            if s.len() > 0 { n += 1 }
+        }
+    }
+    n > 1
+}
+
+struct Fenced { from: u64, to: u64, source: str }
+
+/// The closed and open ```mermaid fences of a text, from the opening line to the closing one.
+fn mermaid_fences(text: str) -> Vec<Fenced> {
+    let out: Vec<Fenced> = []
+    if !grove.core.lower(text).contains("mermaid") { return out }
+    let raw: [u8] = text
+    let lines = grove.core.text_lines(raw)
+    let fence = grove.core.Fence.new()
+    let from: u64 = 0
+    let on = false
+    let code: Vec<str> = []
+    for i in 0..lines.len() {
+        let line = text[lines[i].at..lines[i].end].clone()
+        let inside = fence.is_open()
+        if fence.line(raw[lines[i].at..lines[i].end], .Some(grove.core.After { raw, lines: lines.view_of(), from: i + 1 })) {
+            if inside { if on { out.push(Fenced { from, to: lines[i].end, source: std.text.join(code, "\n") }) }; on = false; code = [] } else { from = lines[i].at; on = is_mermaid(line) }
+        } else if inside { code.push(line) }
+    }
+    if on && fence.is_open() { out.push(Fenced { from, to: text.len(), source: std.text.join(code, "\n") }) }
+    out
+}
+
+pub fn diagram_key(source: str, dark: bool, size: f32) -> str { "${if dark { "d" } else { "l" }}$size\n$source" }
+
+/// The pictures of a source, made the first time they are asked for.
+fn App.diagram_of(mut a: App, source: str) -> str {
+    let key = diagram_key(source, a.look.pal.dark, a.look.ts.body.size)
+    if a.diagrams.get_view(key) is .Some(_) { return key }
+    if a.diagrams.len() >= 64 { a.diagrams.clear() }
+    a.diagrams.insert(key.clone(), if source.len() > DIAGRAM_SOURCE || !has_body(source) { Diagram {} } else { make_diagram(source, a.look.pal.dark, a.look.ts.body.size) })
+    key
+}
+
+fn make_diagram(source: str, dark: bool, size: f32) -> Diagram {
+    let d = Diagram {}
+    for g in comparison(source) {
+        let .Some(p) = make_panel("flowchart ${g.dir}\n${g.body}", dark, size) else { return Diagram {} }
+        // A wide fan of branches is easier to read as a list of them.
+        if p.w > 460.0 && (g.dir == "TB" || g.dir == "TD") {
+            if make_panel("flowchart LR\n${g.body}", dark, size) is .Some(q) { if q.w < p.w * 0.8 && q.h < DIAGRAM_TALL { p = q.clone() } }
+        }
+        p.title = g.title.clone()
+        d.panels.push(move p)
+    }
+    if d.panels.len() > 0 { return d }
+    if make_panel(source, dark, size) is .Some(p) { d.panels.push(p.clone()) }
+    d
+}
+
+fn make_panel(source: str, dark: bool, size: f32) -> Option<Panel> {
+    let style = diagram_style(dark, size)
+    let scene = try { let d = mermaid.parse(source)?; mermaid.layout(d, style)? } catch { _ => return .None }
+    if scene.width < 1.0 || scene.height < 1.0 { return .None }
+    let labels = move scene.labels
+    scene.labels = []
+    let strokes: Vec<mermaid.Stroke> = []
+    for s in scene.strokes { dashes(s, mut strokes) }
+    scene.strokes = move strokes
+    let svg = mermaid.to_svg_bare(scene, style)
+    if svg.len() > DIAGRAM_SVG { return .None }
+    .Some(Panel { w: scene.width, h: scene.height, svg, labels })
+}
+
+/// A dashed stroke as its dashes: the picture's drawer knows only whole lines.
+fn dashes(s: mermaid.Stroke, mut out: Vec<mermaid.Stroke>) {
+    if s.dash_period <= 0.0 || s.kind == mermaid.StrokeKind.Arc { out.push(s); return }
+    let curve = s.kind == mermaid.StrokeKind.QuadBezier
+    let n: u64 = if curve { 32 } else { 1 }
+    let last = s.p0
+    let gone: f32 = 0.0
+    for i in 1..n + 1 {
+        let t = i.to_f32() / n.to_f32()
+        let u = 1.0 - t
+        let to = if curve { mermaid.Pt { x: u * u * s.p0.x + 2.0 * u * t * s.ctrl.x + t * t * s.p1.x, y: u * u * s.p0.y + 2.0 * u * t * s.ctrl.y + t * t * s.p1.y } } else { s.p1 }
+        let dx = to.x - last.x
+        let dy = to.y - last.y
+        let len = std.f32.sqrt(dx * dx + dy * dy)
+        let at: f32 = 0.0
+        while at < len {
+            // How far into its dash or gap the line is here.
+            let phase = gone - std.f32.floor(gone / s.dash_period) * s.dash_period
+            let ink = phase < s.dash_period * s.dash_duty
+            let step = std.f32.max(0.25, std.f32.min(len - at, (if ink { s.dash_period * s.dash_duty } else { s.dash_period }) - phase))
+            let end = std.f32.min(len, at + step)
+            if ink { out.push(mermaid.Stroke { p0: mermaid.Pt { x: last.x + dx * at / len, y: last.y + dy * at / len }, p1: mermaid.Pt { x: last.x + dx * end / len, y: last.y + dy * end / len }, kind: .Line, dash_period: 0.0, ..s }) }
+            gone += step
+            at = end
+        }
+        last = to
+    }
+}
+
+struct FlowGroup { title: str, dir: str, body: str }
+
+/// The groups of a left-to-right chart that is only groups with nothing between them, which read
+/// best side by side; none for any other chart.
+fn comparison(source: str) -> Vec<FlowGroup> {
+    let none: Vec<FlowGroup> = []
+    let groups: Vec<FlowGroup> = []
+    let head = false
+    let inside = false
+    let owners: Map<str, u64> = Map.new<str, u64>()
+    for raw in std.text.split(source, "\n") {
+        let line = grove.core.trim(raw).to_owned()
+        if line.len() == 0 || line.starts_with("%%") || line.starts_with("accTitle:") || line.starts_with("accDescr:") { continue }
+        if !head { if line != "flowchart LR" && line != "graph LR" { return none }; head = true; continue }
+        if !inside {
+            if !line.starts_with("subgraph ") || groups.len() >= 6 { return none }
+            let name = grove.core.trim(line[9..]).to_owned()
+            let k = std.text.find(name, "[") ?? name.len()
+            if k < name.len() {
+                if !name.ends_with("]") { return none }
+                name = grove.core.trim(name[k + 1..name.len() - 1]).to_owned().replace("\"", "").clone()
+            } else if name.contains(" ") { return none }
+            groups.push(FlowGroup { title: name, dir: "LR", body: "" })
+            inside = true
+            continue
+        }
+        let now = groups.len() - 1
+        if line == "end" { if groups[now].body.len() == 0 { return none }; inside = false; continue }
+        if line.starts_with("subgraph ") { return none }
+        if line.starts_with("direction ") { groups[now].dir = grove.core.trim(line[10..]).to_owned().replace(";", "").clone(); continue }
+        for id in node_names(line) {
+            if owners.get_cloned(id) is .Some(k) { if k != now { return none } }
+            owners.insert(id.clone(), now)
+        }
+        groups[now].body.push("$line\n")
+    }
+    if inside || groups.len() < 2 { none } else { groups }
+}
+
+/// The names in a chart's line, what is inside brackets and between bars left out.
+fn node_names(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let depth: u64 = 0
+    let bar = false
+    let word = ""
+    for c in line.chars() {
+        let one = ""
+        std.text.push_scalar(mut one, c)
+        if c == '|' && depth == 0 { bar = !bar }
+        if c == '[' || c == '(' || c == '{' { depth += 1 }
+        let kept = depth == 0 && !bar && (grove.core.is_tag_char(c) && c != '-' && c != '/' && c != '.')
+        if kept { word.push(one) } else if word.len() > 0 { out.push(word.clone()); word = "" }
+        if (c == ']' || c == ')' || c == '}') && depth > 0 { depth -= 1 }
+    }
+    if word.len() > 0 { out.push(word) }
+    out
+}
+
+/// Where each panel goes in a width: its box, and its picture's scale. And how tall all are.
+fn Diagram.places(d: Diagram, width: f32, title_h: f32) -> (Vec<(Area, f32)>, f32) {
+    let n = d.panels.len()
+    let across = std.num.max(1, std.num.min(n, ((width + DIAGRAM_GAP) / (282.0 + DIAGRAM_GAP)).to_u64()))
+    let out: Vec<(Area, f32)> = []
+    let y: f32 = 0.0
+    let i: u64 = 0
+    while i < n {
+        let row = std.num.min(across, n - i)
+        let w = (width - DIAGRAM_GAP * (row - 1).to_f32()) / row.to_f32()
+        let tall: f32 = 0.0
+        let scales: Vec<f32> = []
+        for k in 0..row {
+            let p = d.panels[i + k]
+            let s = std.f32.max(0.05, std.f32.min(1.0, std.f32.min(DIAGRAM_TALL / p.h, (w - 20.0) / p.w)))
+            scales.push(s)
+            tall = std.f32.max(tall, p.h * s + 20.0 + (if p.title.len() > 0 { title_h } else { 0.0 }))
+        }
+        for k in 0..row { out.push((Area { x: k.to_f32() * (w + DIAGRAM_GAP), y, w, h: tall }, scales[k])) }
+        y += tall + DIAGRAM_GAP
+        i += row
+    }
+    (out, std.f32.max(0.0, y - DIAGRAM_GAP))
+}
+
+/// Puts empty lines, as many as the picture is tall, where each fence that can be drawn is.
+fn App.make_room(mut a: App, text: str, move runs: Vec<Run>, width: f32, line_h: f32) -> (Vec<Run>, Vec<(u64, str)>) {
+    let placed: Vec<(u64, str)> = []
+    for f in mermaid_fences(text) {
+        let key = a.diagram_of(f.source)
+        let title_h = a.look.ts.ui.line + 21.0
+        let tall: f32 = 0.0
+        if a.diagrams.get_view(key) is .Some(d) { if d.panels.len() > 0 { let (_, h) = d.places(width, title_h); tall = h } }
+        if tall <= 0.0 { continue }
+        let n = std.f32.ceil((tall + 12.0) / line_h).to_u64()
+        let out: Vec<Run> = []
+        let done = false
+        for r in runs {
+            if r.src0 >= f.from && r.src1 <= f.to && r.src1 > r.src0 {
+                if !done { out.push(Run { text: std.text.repeat("\n", std.num.max(1, n - 1)), src0: f.from, src1: f.to, kind: .Fence }) }
+                done = true
+                continue
+            }
+            out.push(r.clone())
+        }
+        runs = move out
+        if done { placed.push((f.from, key)) }
+    }
+    (runs, placed)
+}
+
+/// Lays a text with its diagrams in their places.
+fn App.lay_pictured(mut a: App, text: str, move runs: Vec<Run>, width: f32, line_h: f32) -> Laid {
+    let fences = mermaid_fences(text)
+    if fences.len() == 0 { return lay(mut a.m, move runs, width, line_h) }
+    // A text that is one run is cut where its fences are.
+    if runs.len() == 1 && runs[0].text.len() == text.len() {
+        let whole = runs[0].clone()
+        let cut: Vec<Run> = []
+        let at: u64 = 0
+        for f in fences {
+            if f.from > at { cut.push(Run { text: text[at..f.from].clone(), src0: at, src1: f.from, ..whole.clone() }) }
+            cut.push(Run { text: text[f.from..f.to].clone(), src0: f.from, src1: f.to, ..whole.clone() })
+            at = f.to
+        }
+        if at < text.len() { cut.push(Run { text: text[at..].clone(), src0: at, src1: text.len(), ..whole.clone() }) }
+        runs = move cut
+    }
+    let (ready, placed) = a.make_room(text, move runs, width, line_h)
+    let l = lay(mut a.m, ready.clone(), width, line_h)
+    for p in placed {
+        let (src, key) = p
+        for i in 0..l.lines.len() { if l.lines[i].stops[0].src >= src { l.pics.push(Placed { line: i, key: key.clone() }); break } }
+    }
+    l
+}
+
+fn App.paint_diagrams(mut a: App, l: Laid, x: f32, y: f32, w: f32) {
+    for p in l.pics {
+        let top = y + p.line.to_f32() * l.line_h + 6.0
+        let d = a.diagrams.get_cloned(p.key) ?? Diagram {}
+        let st = a.look.ts.ui.weighted(600)
+        let title_h = a.look.ts.ui.line + 21.0
+        let (places, tall) = d.places(w, title_h)
+        if top > a.h || top + tall < 0.0 { continue }
+        let clip = a.frame.layers[a.frame.top()].clip
+        for i in 0..places.len() {
+            let (at, _) = places[i]
+            a.frame.rect(x + at.x, top + at.y, at.w, at.h, a.look.pal.panel(), 12.0)
+            if d.panels[i].title.len() > 0 { let _ = a.say_at(x + at.x + 16.0, top + at.y + 14.0, at.w - 32.0, d.panels[i].title, st, a.look.pal.text) }
+        }
+        for i in 0..places.len() {
+            let (at, s) = places[i]
+            let q = d.panels[i]
+            let head = if q.title.len() > 0 { title_h } else { 0.0 }
+            let px = std.f32.round(x + at.x + (at.w - q.w * s) / 2.0)
+            let py = std.f32.round(top + at.y + 10.0 + head + (at.h - 20.0 - head - q.h * s) / 2.0)
+            a.frame.pic(Pic { x: px, y: py, w: q.w * s, h: q.h * s, key: p.key.clone(), panel: i })
+        }
+        // The words are over the pictures, so on a sheet of their own.
+        a.frame.layer(clip)
+        for i in 0..places.len() {
+            let (at, s) = places[i]
+            let q = d.panels[i].clone()
+            let head = if q.title.len() > 0 { title_h } else { 0.0 }
+            let px = std.f32.round(x + at.x + (at.w - q.w * s) / 2.0)
+            let py = std.f32.round(top + at.y + 10.0 + head + (at.h - 20.0 - head - q.h * s) / 2.0)
+            for t in q.labels {
+                let style = TypeStyle { family: .Ui, size: t.font.size_pt * s, line: t.h * s, weight: if t.font.weight >= 600 { 600 } else { 400 } }
+                let tw = a.wide(t.text, style)
+                let tx = px + t.x * s + (match t.align { .Center => (t.w * s - tw) / 2.0, .Right => t.w * s - tw, _ => 0.0 })
+                let ink = if t.is_edge_label { a.look.pal.text2 } else { a.look.pal.text }
+                a.frame.word(tx, py + t.y * s, tw + 1.0, t.h * s, t.text, a.look.face(style.family, style.weight), style.size, ink)
+            }
+        }
+    }
+}
+
+/// A panel's shapes as strips of pixels, two for every point.
+fn picture_strips(shapes: str, w: f32, h: f32) -> Vec<(Vec<u8>, u64, u64)> {
+    let out: Vec<(Vec<u8>, u64, u64)> = []
+    let pw = std.f32.ceil(w * 2.0).to_u64()
+    let ph = std.f32.ceil(h * 2.0).to_u64()
+    let made: Option<svg.Surface> = try svg.render(shapes, pw, ph)
+    let .Some(s) = made else { return out }
+    let row = s.width * 4
+    let each = (PIC_STRIP * 2.0).to_u64()
+    let y: u64 = 0
+    while y < s.height {
+        let n = std.num.min(each, s.height - y)
+        out.push((s.pixels[y * row..(y + n) * row].to_vec(), s.width, n))
+        y += n
+    }
+    out
+}

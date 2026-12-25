@@ -1,0 +1,515 @@
+/// Renaming a tag's field across the notes: the definition's line, every note's line of it (a
+/// block's `Old: value` child or `old::` property, a page's header line or property) and every
+/// live query of the tag that names it. Only those lines change, each to the same text under the
+/// new name.
+///
+/// A plan counts, refusing what could not be done safely. Applying it writes each file only if
+/// it still holds the bytes counted, the notes first and the definition last, and puts
+/// everything back when it stops partway.
+namespace grove.core
+
+/// A query left as written: where it is and its text.
+pub struct QueryNote {
+    pub file: str
+    pub page: str
+    pub text: str
+}
+
+pub struct FieldRenamePlan {
+    pub tag: str
+    /// As the definition spells it.
+    pub from: str = ""
+    pub to: str = ""
+    /// Pages whose header, and blocks that, have a line of it.
+    pub pages: u64 = 0
+    pub blocks: u64 = 0
+    /// Live queries of the tag naming it.
+    pub queries: u64 = 0
+    /// Rollups, on any tag, reading it.
+    pub rollups: u64 = 0
+    pub definition: str = ""
+    /// The notes' files, then the definition's.
+    pub files: Vec<RenameFile> = []
+    /// Queries that mention the old name but are no valid one-line query: left as written.
+    pub left: Vec<QueryNote> = []
+    dir: str = ""
+    /// Each file's checksum, as counted.
+    sums: Vec<str> = []
+}
+
+fn checksum(data: [u8]) -> str {
+    let out: Vec<u8> = []
+    for b in std.crypto.sha256(data) {
+        out.push(std.enc.hex_digit_lower((b / 16).to_u64()))
+        out.push(std.enc.hex_digit_lower((b % 16).to_u64()))
+    }
+    text_of(out)
+}
+
+/// Whether a name can be given to a field, and why not.
+pub fn check_new_field_name(name: str) fails { Error } {
+    if trim(name).len() == 0 { fail Error.new("a field needs a name") }
+    if trim(name) != name { fail Error.new("\"$name\" has spaces at its ends; a field's name has none") }
+    if has_any(name, b"\r\n") { fail Error.new("a field's name is one line") }
+    if has_any(name, b"=|\"") { fail Error.new("\"$name\" has a =, | or \": a live query could not name it") }
+    if !is_field_name(name) {
+        fail Error.new("\"$name\" can't be a field's name: it starts with a letter or digit, and has no colon, brackets, # or backtick")
+    }
+}
+
+priv fn refused(why: str) -> Error { Error.new("not renamed: $why") }
+
+fn count_of(n: u64, one: str, many: str) -> str { if n == 1 { "1 $one" } else { "$n $many" } }
+
+/// Counts a rename. Refused: a name that is not a field's, one the tag already has, a built-in
+/// field, a tag whose page is two files, and a note where another of its tags defines either
+/// name or that already has a line of the new one.
+pub fn plan_field_rename(dir: str, tag: str, from: str, to: str) -> FieldRenamePlan needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+    scan_field_rename(dir, tag, from, to, [])?.plan.clone()
+}
+
+priv struct FieldScan {
+    plan: FieldRenamePlan
+    /// The files with something to rename, the definition's last.
+    files: Vec<Rewrite>
+}
+
+/// Does a planned rename exactly as planned, counting again first and once more just before the
+/// definition is written: a file that differs either way, or any failure, puts every note back,
+/// and the result's `failure` says why.
+pub fn apply_field_rename(plan: FieldRenamePlan, stamp: str) -> RenameResult needs { std.sys.Fs, std.tasks.Tasks, Moves } fails { Error } {
+    let res = RenameResult {}
+    let dir = plan.dir.clone()
+    let now = scan_field_rename(dir, plan.tag, plan.from, plan.to, [])?
+    let differing = plan.differs(now.files, [])
+    if differing.len() > 0 {
+        res.failure = "not renamed: ${count_of(differing.len(), "file", "files")} changed since it was counted; nothing was written, count again"
+        res.not_written = move differing
+        return res
+    }
+    let files = now.files.clone()
+    let .Some(def) = files.try_pop() else { fail refused("nothing to rename") }
+    let done: Vec<Rewrite> = []
+    for f in files {
+        if !res.write(dir, f.clone(), stamp, mut done) {
+            res.stop(dir, done, "not every note was written, so the definition keeps the old name")
+            return res
+        }
+    }
+    if !still_written(dir, done) {
+        res.stop(dir, done, "a note changed after it was written, so the definition keeps the old name")
+        return res
+    }
+    let skip = [f.info.file.clone() for f in done]
+    let why = ""
+    match try scan_field_rename(dir, plan.tag, plan.from, plan.to, skip) {
+        .Ok(last) => {
+            let moved = plan.differs(last.files, skip)
+            if moved.len() > 0 { why = "${count_of(moved.len(), "file", "files")} changed while the notes were written, so the definition keeps the old name" }
+            for f in moved { res.not_written.push(f.clone()) }
+        }
+        .Err(e) => why = e.message.replace("not renamed: ", "")
+    }
+    if why.len() == 0 && !res.write(dir, move def, stamp, mut done) { why = "the definition could not be written" }
+    if why.len() > 0 {
+        res.stop(dir, done, why)
+        return res
+    }
+    res.definition = true
+    res
+}
+
+/// The files of a count that are not as the plan counted them, either way, and why.
+priv fn FieldRenamePlan.differs(p: FieldRenamePlan, files: [Rewrite], skip: [str]) -> Vec<RenameFile> {
+    let out: Vec<RenameFile> = []
+    for i in 0..p.files.len() {
+        let want = p.files[i].clone()
+        if holds_text(skip, want.file) { continue }
+        let found = false
+        let same = false
+        for f in files {
+            if f.info.file != want.file { continue }
+            found = true
+            same = f.info.values == want.values && f.info.queries == want.queries && checksum(f.raw) == p.sums[i]
+        }
+        if same { continue }
+        want.error = if found { "it changed since it was counted" } else { "it no longer has the field or a query naming it" }
+        out.push(move want)
+    }
+    for f in files {
+        let planned = holds_text(skip, f.info.file)
+        for w in p.files { if w.file == f.info.file { planned = true } }
+        if planned { continue }
+        out.push(RenameFile { error: "it was not counted: it has the field, or a query naming it, now", ..f.info.clone() })
+    }
+    out
+}
+
+/// What a rename needs to know as it goes through the pages.
+priv struct FieldRename {
+    tag: str
+    old: str
+    to: str
+    /// The fields as they are, and as they will be.
+    defs: Defs
+    next: Defs
+    plan: FieldRenamePlan
+    clashes: Vec<str> = []
+}
+
+/// Reads the graph and renames the field in memory. Files in `skip` are not read.
+priv fn scan_field_rename(dir: str, tag: str, from: str, to: str, skip: [str]) -> FieldScan needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+    try { check_new_field_name(to)? } catch { Error { message, .. } => fail refused(message) }
+    let g = load_graph(dir)?
+    try { g.unambiguous(tag)? } catch { Error { message, .. } => fail refused(message) }
+    let own = match g.find(tag) { .Some(p) => p.to_u64(), .None => g.pages.len() }
+    if own == g.pages.len() || !g.pages[own].has_file() { fail refused("#$tag has no page") }
+    let file = g.pages[own].file.clone()
+    let raw = read_file(std.path.join(dir, file))?
+    let doc = parse(raw)
+    let fields = doc.defined_fields(tag)
+    let .Some(i) = find_field(fields, trim(from)) else { fail refused("#$tag has no field \"$from\"") }
+    let old = fields[i].name.clone()
+    if doc.field_row(old) is .None { fail refused("$old is a built-in field of #$tag: it keeps its name") }
+    if old == to { fail refused("the field is called $to already") }
+    if find_field(fields, to) is .Some(k) { if k != i { fail refused("#$tag has a field ${fields[k].name} already") } }
+
+    let lines = doc.rename_definition_field(old, to)?
+    let defs = g.defs()
+    let next = g.defs()
+    defs.set(tag, fields.clone())
+    next.set(tag, doc.defined_fields(tag))
+    let r = FieldRename {
+        tag: tag.clone(), old: old.clone(), to: to.clone(), defs, next,
+        plan: FieldRenamePlan { tag: g.pages[own].name.clone(), from: old, to: to.clone(), definition: file.clone(), dir: dir.clone() },
+    }
+    let files: Vec<Rewrite> = []
+    for k in 0..g.pages.len() {
+        let other = g.pages[k].file.clone()
+        if other.len() == 0 || k == own || holds_text(skip, other) { continue }
+        let was = read_file(std.path.join(dir, other))?
+        let d = parse(was)
+        let f = Rewrite { info: RenameFile { file: other }, raw: move was, data: [] }
+        let n = r.rename_in(g.pages[k].name, mut d, mut f, fields)?
+        if n > 0 {
+            r.finish(mut f, d, n)?
+            files.push(move f)
+        }
+    }
+    // The definition's page: its row, and notes and queries on it.
+    let f = Rewrite { info: RenameFile { file }, raw: move raw, data: [] }
+    lines += r.rename_in(g.pages[own].name, mut doc, mut f, fields)?
+    if r.clashes.len() > 0 {
+        let n = r.clashes.len()
+        let shown = r.clashes.view_of()[..std.num.min(n, 5)].to_vec()
+        if n > 5 { shown.push("and ${n - 5} more") }
+        fail refused("renaming ${r.old} to $to can't be done on ${count_of(n, "note", "notes")}: ${std.text.join(shown, "; ")}")
+    }
+    r.finish(mut f, doc, lines)?
+    files.push(move f)
+    let plan = r.plan.clone()
+    for x in files {
+        plan.files.push(x.info.clone())
+        plan.sums.push(checksum(x.raw))
+    }
+    FieldScan { plan, files }
+}
+
+/// Keeps a file's new bytes when they differ from its old ones in exactly the lines renamed, and
+/// read back with the same values under the new name.
+priv fn FieldRename.finish(mut r: FieldRename, mut f: Rewrite, d: Doc, lines: u64) fails { Error } {
+    let data = d.to_bytes()
+    let before = parse(f.raw).field_values(r.tag, r.old, mut r.defs)
+    let after = parse(data).field_values(r.tag, r.to, mut r.next)
+    if changed_lines(f.raw, data) != .Some(lines) || before != after {
+        fail refused("${f.info.file} would change more than the field's lines; edit it by hand")
+    }
+    f.data = move data
+}
+
+/// How many lines differ, or none when there are more or fewer of them.
+priv fn changed_lines(a: [u8], b: [u8]) -> Option<u64> {
+    let x = text_lines(a)
+    let y = text_lines(b)
+    if x.len() != y.len() { return .None }
+    let n: u64 = 0
+    for i in 0..x.len() { if !std.bytes.eq(a[x[i].at..x[i].end], b[y[i].at..y[i].end]) { n += 1 } }
+    .Some(n)
+}
+
+/// Every field value of what has the tag, the field called `name` named alike for both names.
+priv fn Doc.field_values(d: Doc, tag: str, name: str, mut defs: Defs) -> Vec<str> {
+    let out: Vec<str> = []
+    let ids: Vec<u32> = []
+    d.walk_uses { id, _path => ids.push(id) }
+    for id in ids {
+        let b = d.at(id)
+        if !may_have_tag(b) { continue }
+        let tags = block_tags(b)
+        if !has_tag(tags, tag) { continue }
+        for t in tags {
+            defs.ask(t)
+            for n in [f.name.clone() for f in defs.of(t)] {
+                let shown = if same_name(t, tag) && same_name(n, name) { "\u{0}" } else { n.clone() }
+                out.push("$t\u{1}$shown\u{1}${d.block_field(id, n, mut defs) ?? ""}")
+            }
+        }
+    }
+    out
+}
+
+priv fn FieldRename.clash(mut r: FieldRename, note: str, why: str) { r.clashes.push("$note ($why)") }
+
+/// Whether another tag of a note stands in the way: it defines the new name, or the old one and
+/// the note has its line.
+priv fn FieldRename.is_shared(mut r: FieldRename, tags: [str], note: str, has: bool) -> bool {
+    for t in tags {
+        if same_name(t, r.tag) { continue }
+        r.defs.ask(t)
+        let why = ""
+        for f in r.defs.of(t) {
+            if same_name(f.name, r.to) || (has && same_name(f.name, r.old)) {
+                why = "#$t has a field ${f.name} too"
+                break
+            }
+        }
+        if why.len() > 0 {
+            r.clash(note, why)
+            return true
+        }
+    }
+    false
+}
+
+/// Renames the field in a page's notes, queries and rollups, and answers how many lines changed.
+priv fn FieldRename.rename_in(mut r: FieldRename, page: str, mut d: Doc, mut f: Rewrite, tag_fields: [Field]) -> u64 fails { Error } {
+    r.defs.problem = ""
+    let lines: u64 = 0
+    if d.pre() is .Some(pre) {
+        let h = d.header(mut r.defs)
+        if has_tag(h.tags, r.tag) {
+            let has = find_field(h.fields, r.old) is .Some(_)
+            for p in d.at(pre).props { if same_name(p.key, r.old) { has = true } }
+            if !r.is_shared(h.tags, page, has) {
+                let (n, why) = d.rename_header(pre, h, r.old, r.to)
+                if why.len() > 0 { r.clash(page, why) } else if n > 0 {
+                    lines += n
+                    r.plan.pages += 1
+                    f.info.values += 1
+                }
+            }
+        }
+    }
+    for id in d.note_blocks() {
+        let content = d.at(id).content.clone()
+        if is_query(content) {
+            match rename_query(content, r.tag, r.old, r.to) {
+                .Renamed { text } => {
+                    d.set_content(id, text)
+                    lines += 1
+                    r.plan.queries += 1
+                    f.info.queries += 1
+                }
+                .Left => r.plan.left.push(QueryNote { file: f.info.file.clone(), page: page.clone(), text: first_line(content).to_owned() })
+                .Other => {}
+            }
+            continue
+        }
+        if !may_have_tag(d.at(id)) { continue }
+        let tags = block_tags(d.at(id))
+        if !has_tag(tags, r.tag) { continue }
+        let note = "a block on $page"
+        if r.is_shared(tags, note, d.has_line_of(id, r.old)) { continue }
+        let (n, why) = d.rename_block_field(id, r.old, r.to)?
+        if why.len() > 0 { r.clash(note, why) } else if n > 0 {
+            lines += n
+            r.plan.blocks += 1
+            f.info.values += 1
+        }
+    }
+    let n = d.rename_rollups(page, r.tag, r.old, r.to, tag_fields)?
+    r.plan.rollups += n
+    try { r.defs.settled()? } catch { Error { message, .. } => fail refused(message) }
+    lines + n
+}
+
+/// Whether a block has a line of the field: a child or a property.
+priv fn Doc.has_line_of(d: Doc, id: u32, name: str) -> bool {
+    for c in d.children(id) { if read_field(first_line(d.at(c).content)) is .Some(f) { if same_name(f.name, name) { return true } } }
+    for p in d.at(id).props { if same_name(p.key, name) { return true } }
+    false
+}
+
+/// Renames a field in the tag's definition only: its row, and the rollups there that read
+/// through it. Answers how many lines changed.
+pub fn Doc.rename_definition_field(mut d: Doc, from: str, to: str) -> u64 fails { Error } {
+    let row = d.need_row(from)?
+    check_new_field_name(to)?
+    let n: u64 = 0
+    let rows = match d.template() { .Some(t) => d.children(t).to_vec(), .None => [] }
+    for other in rows {
+        let spec = d.field_type(other)
+        if spec.type_of() != .Rollup || !same_name(spec.via, from) || spec.via == to { continue }
+        d.set_line(other, "rollup-via", to)?
+        n += 1
+    }
+    let _ = d.rename_line(row, to)
+    n + 1
+}
+
+/// Points the rollups of a definition that read the tag's field at its new name. A rollup reads
+/// the tag's fields through a relation of its owner's to the tag, or through the reverse of one
+/// of the tag's relations to the owner.
+priv fn Doc.rename_rollups(mut d: Doc, owner: str, tag: str, from: str, to: str, tag_fields: [Field]) -> u64 fails { Error } {
+    let .Some(t) = d.template() else { return 0 }
+    let n: u64 = 0
+    let rows = d.children(t).to_vec()
+    for row in rows {
+        let spec = d.field_type(row)
+        if spec.type_of() != .Rollup || !same_name(spec.property, from) || spec.property == to { continue }
+        let reaches = false
+        if d.field_row(spec.via) is .Some(via) {
+            let rel = d.field_type(via)
+            reaches = rel.type_of() == .Relation && same_name(rel.target, tag)
+        } else {
+            for f in tag_fields { if f.type_of() == .Relation && same_name(f.target, owner) && same_name(f.reverse, spec.via) { reaches = true } }
+        }
+        if !reaches { continue }
+        d.set_line(row, "rollup-property", to)?
+        n += 1
+    }
+    n
+}
+
+/// A `Name: value` or `name:: value` line under a new name, the rest of it as it was.
+priv fn rename_label(line: str, to: str) -> str {
+    let name = without_end_space(line[..std.text.find_byte_in(line, 0, line.len(), ':')])
+    "$to${line[name.len()..]}"
+}
+
+/// Renames a block's own first line, and answers whether it changed.
+priv fn Doc.rename_line(mut d: Doc, id: u32, to: str) -> bool {
+    let content = rename_label(d.at(id).content, to)
+    if content == d.at(id).content { return false }
+    d.set_content(id, content)
+    true
+}
+
+priv fn is_property_name(name: str) -> bool { read_property(std.bytes.of_str("$name:: x")) is .Some(_) }
+
+priv fn no_property(key: str, to: str) -> str {
+    "its $key:: property can't be named \"$to\": a property's name is a letter, then letters, digits, - and _"
+}
+
+/// Renames a block's lines of a field; or says why it can't: it has one of the new name.
+priv fn Doc.rename_block_field(mut d: Doc, id: u32, old: str, to: str) -> (u64, str) fails { Error } {
+    let recase = same_name(to, old)
+    let rows: Vec<u32> = []
+    for c in d.children(id) {
+        let .Some(f) = read_field(first_line(d.at(c).content)) else { continue }
+        if same_name(f.name, old) { rows.push(c) } else if same_name(f.name, to) && !recase { return (0, "it has a ${f.name} line already") }
+    }
+    let props = d.at(id).props.clone()
+    for p in props {
+        if same_name(p.key, old) {
+            if p.key != to && !is_property_name(to) { return (0, no_property(p.key, to)) }
+        } else if same_name(p.key, to) && !recase {
+            return (0, "it has a ${p.key}:: property already")
+        }
+    }
+    let n: u64 = 0
+    for row in rows { if d.rename_line(row, to) { n += 1 } }
+    for i in 0..props.len() {
+        if !same_name(props[i].key, old) || props[i].key == to { continue }
+        d.set_property(place_of(d, id), i.to_i64(), "$to:: ${props[i].value}")?
+        n += 1
+    }
+    (n, "")
+}
+
+/// Renames a page's header lines of a field; or says why it can't.
+priv fn Doc.rename_header(mut d: Doc, id: u32, h: Header, old: str, to: str) -> (u64, str) {
+    if d.at(id).edited { return (0, "its header was edited") }
+    let recase = same_name(to, old)
+    let texts = pre_texts(d.at(id))
+    let at: Vec<u64> = []
+    for i in 0..texts.len() {
+        if read_field(texts[i]) is .Some(f) {
+            if same_name(f.name, to) && !recase { return (0, "its header has a ${f.name} line already") }
+        }
+        if read_property(texts[i]) is .Some(p) {
+            if same_name(p.key, to) && !recase { return (0, "its header has a ${p.key}:: property already") }
+            if i < h.start && same_name(p.key, old) {
+                if p.key != to && !is_property_name(to) { return (0, no_property(p.key, to)) }
+                at.push(i)
+            }
+        }
+    }
+    for k in 0..h.fields.len() { if same_name(h.fields[k].name, old) { at.push(h.lines[k]) } }
+    let head = d.at(id).head.clone()
+    let out: Vec<u8> = []
+    let n: u64 = 0
+    let i: u64 = 0
+    for ln in file_lines(head) {
+        let next = if at.contains(i) { rename_label(texts[i], to) } else { texts[i].clone() }
+        if next == texts[i] {
+            out.push_bytes(head.view_of()[ln.at..ln.end])
+        } else {
+            out.push_str(next)
+            n += 1
+        }
+        out.push_bytes(head.view_of()[ln.end..ln.next])
+        i += 1
+    }
+    if n > 0 {
+        d.blocks[id.to_u64()].head = move out
+        d.reread_pre(id)
+    }
+    (n, "")
+}
+
+/// What renaming a field did with a query.
+@derive(Eq)
+priv enum QueryRename {
+    /// Another tag's, or it does not name the field.
+    Other
+    Renamed { text: str }
+    /// It mentions the old name but is not a valid one-line query.
+    Left
+}
+
+/// Renames a field in a live query of the tag, only if it reads back with just those names
+/// changed.
+priv fn rename_query(content: str, tag: str, old: str, to: str) -> QueryRename {
+    let .Some(q) = read_query(content) else { return .Other }
+    if !same_name(q.tag, tag) { return .Other }
+    if !q.valid { return if lower(content).contains(lower(old)) { .Left } else { .Other } }
+    let want = q.clone()
+    if same_name(q.field, old) { want.field = to.clone() }
+    if same_name(q.sort, old) { want.sort = to.clone() }
+    if same_name(q.group, old) { want.group = to.clone() }
+    if want == q { return .Other }
+    let line = first_line(content).to_owned()
+    let pipe = std.text.find_byte_in(line, 0, line.len(), '|')
+    let Segments { parts, .. } = query_segments(line[pipe + 1..])
+    let first = parts[0].clone()
+    parts[0] = rename_at(first, 0, trim(first[..std.text.find_byte_in(first, 0, first.len(), '=')]).to_owned(), old, to)
+    for k in 1..parts.len() {
+        let seg = parts[k].clone()
+        let start = seg.len() - seg.trim_start().len()
+        let word = std.text.find_byte_in(seg, start, seg.len(), ' ')
+        let verb = lower(trim(seg[start..word]))
+        if verb == "sort" { parts[k] = rename_at(seg, word, q.sort, old, to) } else if verb == "group" { parts[k] = rename_at(seg, word, q.group, old, to) }
+    }
+    let text = "${line[..pipe]}|${std.text.join(parts, "|")}${content[line.len()..]}"
+    if read_query(text) is .Some(got) { if got == want { return .Renamed { text } } }
+    .Left
+}
+
+/// Replaces the name after any spaces at `at` when it is the old one.
+priv fn rename_at(s: str, at: u64, word: str, old: str, to: str) -> str {
+    let i = at
+    while i < s.len() && (s.byte(i) == ' ' || s.byte(i) == '\t') { i += 1 }
+    if !same_name(word, old) || !s[i..].starts_with(word) { return s.clone() }
+    "${s[..i]}$to${s[i + word.len()..]}"
+}

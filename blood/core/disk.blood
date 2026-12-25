@@ -1,0 +1,316 @@
+/// Writing notes without ever losing one: a crash leaves the old file or the new one, and a
+/// save another program made in between is never written over.
+namespace grove.core
+
+/// Grove's own folder in a graph, and where the versions it writes over and deleted pages go.
+pub const HOME_DIR: str = "grove"
+pub const CONFIG_FILE: str = "grove/config.json"
+pub const BACKUP_DIR: str = "grove/bak"
+pub const RECYCLE_DIR: str = "grove/.recycle"
+
+pub fn changed_error() -> Error {
+    Error { message: "the file changed on disk after it was read; nothing was written", kind: .Changed }
+}
+
+priv fn kept_error(where: str, path: str) -> Error {
+    Error { message: "${changed_error().message}; $where $path", kind: .Changed }
+}
+
+/// An I/O failure as an [[Error]], naming the file.
+pub fn io_error(e: std.sys.IoError) -> Error {
+    let kind: ErrorKind = if e.kind == std.sys.IoKind.NotFound { .NotFound } else { .Other }
+    Error { message: "${e.path}: ${e.kind.message()}", kind }
+}
+
+pub fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Error } {
+    try { std.sys.Fs.read(path)? } catch { e => fail io_error(e) }
+}
+
+priv fn is_missing(path: str) -> bool needs { std.sys.Fs } {
+    match try std.sys.Fs.lstat(path) { .Ok(_) => false, .Err(e) => e.kind == std.sys.IoKind.NotFound }
+}
+
+priv fn holds(path: str, want: [u8]) -> bool needs { std.sys.Fs } {
+    match try std.sys.Fs.read(path) { .Ok(got) => std.bytes.eq(got, want), .Err(_) => false }
+}
+
+priv fn drop_file(path: str) needs { std.sys.Fs } { let _ = try std.sys.Fs.remove(path) }
+
+pub fn make_dirs(path: str) needs { std.sys.Fs } fails { Error } {
+    try { std.sys.Fs.make_dir_all(path)? } catch { e => fail io_error(e) }
+}
+
+/// Whether a file was left in the cloud, with only `.NAME.icloud` standing for it.
+pub fn cloud_placeholder(path: str) -> bool needs { std.sys.Fs } {
+    (try std.sys.Fs.lstat("${parent_dir(path)}/.${std.path.file_name(path) ?? path}.icloud")) is .Ok(_)
+}
+
+pub fn parent_dir(path: str) -> str { std.path.parent(path) ?? "." }
+
+/// The file a path names, through symbolic links; the path itself when it is not a link.
+priv fn through_links(path: str) -> str needs { std.sys.Fs } {
+    let .Ok(st) = try std.sys.Fs.lstat(path) else { return path.clone() }
+    if st.kind != std.sys.FileKind.Symlink { return path.clone() }
+    match try std.sys.Fs.resolve(path) { .Ok(real) => real.clone(), .Err(_) => path.clone() }
+}
+
+/// Writes data, on the disk for certain, to a new file beside `path` with its permissions (0644
+/// for a new file), and answers its name.
+priv fn write_temp(path: str, data: [u8]) -> str needs { std.sys.Fs } fails { Error } {
+    let dir = parent_dir(path)
+    let mode: u32 = match try std.sys.Fs.stat(path) { .Ok(st) => st.mode.to_u32() & 0x1ff, .Err(_) => 0o644 }
+    let tries: u64 = 0
+    loop {
+        // Short: a long page name still fits.
+        let (pid, n) = std.sys.Fs.temp_seed("grove")
+        let tmp = std.path.join(dir, ".grove-$pid-$n-$tries.tmp")
+        let done = try {
+            let fd = std.sys.Fs.open(tmp, std.sys.OpenHow.CreateNew)?
+            defer std.sys.Fs.close_quiet(move fd)
+            std.sys.Fs.write_all(fd, data)?
+            std.sys.set_file_mode(fd, mode)?
+            std.sys.Fs.sync(fd, std.os.SyncMode.Stable)?
+            true
+        } catch {
+            e => {
+                if e.kind != std.sys.IoKind.Exists || tries > 100 {
+                    // One that was there already is not this write's to remove.
+                    if e.kind != std.sys.IoKind.Exists { drop_file(tmp) }
+                    fail io_error(e)
+                }
+                false
+            }
+        }
+        if done { break tmp }
+        tries += 1
+    }
+}
+
+/// The two one-step moves a safe write ends with; a test's layer can put another program's save
+/// just before either.
+pub shareable service Moves {
+    /// Puts `tmp` at `path` only if nothing is there.
+    fn publish(tmp: str, path: str) fails { std.sys.IoError };
+    /// Exchanges two files.
+    fn swap(a: str, b: str) fails { std.sys.IoError };
+}
+
+pub layer DiskMoves: Moves needs { std.sys.Fs, std.sys.FsSys } {
+    fn publish(tmp: str, path: str) fails { std.sys.IoError } {
+        if std.os.target() == std.os.Os.MacOs {
+            // A File Provider folder may not take hard links, so this is a rename.
+            try { let _ = std.sys.FsSys.renamex_np(tmp, path, std.os.RENAME_EXCL)? } catch {
+                std.os.Errno { code } => fail std.sys.io_of(code, path),
+            }
+        } else {
+            std.sys.Fs.link_os(std.path.OsPath.from_str(tmp), std.path.OsPath.from_str(path))?
+            drop_file(tmp)
+        }
+    }
+    fn swap(a: str, b: str) fails { std.sys.IoError } { std.sys.Fs.exchange(a, b)? }
+}
+
+/// Writes data at `path`, replacing whatever is there. A symbolic link is written through.
+pub fn write_atomic(path: str, data: [u8]) needs { std.sys.Fs } fails { Error } {
+    let real = through_links(path)
+    let tmp = write_temp(real, data)?
+    try { std.sys.Fs.rename(tmp, real)? } catch {
+        e => {
+            drop_file(tmp)
+            fail io_error(e)
+        }
+    }
+}
+
+/// Writes data at `path` in place of `old`, the bytes it was made from; with no `old` the file
+/// must not exist yet. The file is checked before anything is written and again just before the
+/// new one goes in, and either check failing writes nothing (`ErrorKind.Changed`).
+///
+/// Where the disk can swap two files in one step the new one is swapped in and what it displaced
+/// is compared with `old`; anything else is swapped straight back, so no save another program
+/// makes is lost. Elsewhere a write landing between the last check and the rename is.
+pub fn replace_file(path: str, old: Option<[u8]>, data: [u8]) needs { std.sys.Fs, Moves } fails { Error } {
+    let real = through_links(path)
+    if !is_as_read(real, old) { fail changed_error() }
+    let tmp = write_temp(real, data)?
+    let .Some(was) = old else {
+        try { Moves.publish(tmp, real)? } catch {
+            e => {
+                drop_file(tmp)
+                if e.kind == std.sys.IoKind.Exists { fail changed_error() }
+                fail io_error(e)
+            }
+        }
+        return
+    }
+    if through_links(path) != real {
+        drop_file(tmp)
+        fail changed_error()
+    }
+    let swapped = try Moves.swap(tmp, real)
+    if swapped is .Err(e) {
+        if e.kind == std.sys.IoKind.NotFound {
+            drop_file(tmp)
+            fail changed_error()
+        }
+        if !cannot_swap(e.kind) {
+            drop_file(tmp)
+            fail io_error(e)
+        }
+        if !is_as_read(real, old) {
+            drop_file(tmp)
+            fail changed_error()
+        }
+        try { std.sys.Fs.rename(tmp, real)? } catch {
+            r => {
+                drop_file(tmp)
+                fail io_error(r)
+            }
+        }
+        return
+    }
+    let got = try std.sys.Fs.read(tmp)
+    if got is .Ok(there) {
+        if std.bytes.eq(there, was) {
+            drop_file(tmp)
+            return
+        }
+    }
+    // Another program's save: put back at once.
+    if (try Moves.swap(tmp, real)) is .Err(_) { fail kept_error("their version is in", tmp) }
+    let .Ok(back) = try std.sys.Fs.read(tmp) else { fail kept_error("a version is in", tmp) }
+    if !std.bytes.eq(back, data) {
+        // It saved again meanwhile, over ours: that save is the newest, so it goes back in place,
+        // and the one it replaced is dropped once it is seen to be that one.
+        if (try Moves.swap(tmp, real)) is .Err(_) { fail kept_error("a later version is in", tmp) }
+        let same = match got { .Ok(first) => holds(tmp, first), .Err(_) => false }
+        if !same { fail kept_error("another version is in", tmp) }
+    }
+    drop_file(tmp)
+    fail changed_error()
+}
+
+priv fn is_as_read(path: str, old: Option<[u8]>) -> bool needs { std.sys.Fs } {
+    match old { .Some(want) => holds(path, want), .None => is_missing(path) }
+}
+
+/// A swap this disk has no way to do, as against one that failed. The fallback still checks what
+/// is there, and its rename fails on a real permission problem.
+priv fn cannot_swap(kind: std.sys.IoKind) -> bool {
+    match kind {
+        std.sys.IoKind.Invalid | std.sys.IoKind.Denied => true,
+        std.sys.IoKind.Other { code } => code == std.os.ENOTSUP || code == std.os.ENOSYS || code == std.os.EXDEV || code == std.os.EPERM,
+        _ => false,
+    }
+}
+
+/// A path with every symbolic link followed, for the part of it that exists.
+priv fn resolved(path: str) -> str needs { std.sys.Fs } fails { Error } {
+    let at = path.clone()
+    let rest: Vec<str> = []
+    loop {
+        if !is_missing(at) {
+            let real = try { std.sys.Fs.resolve(at)? } catch { e => fail io_error(e) }
+            rest.reverse()
+            for part in rest { real = std.path.join(real, part) }
+            break real
+        }
+        let up = parent_dir(at)
+        if up == at { break path.clone() }
+        rest.push(std.path.file_name_in(std.path.host_flavor(), at) ?? "")
+        at = move up
+    }
+}
+
+/// Refuses a path in the graph that leads out of it through a symbolic link.
+pub fn within(graph: str, sub: str) needs { std.sys.Fs } fails { Error } {
+    let root = try { std.sys.Fs.resolve(graph)? } catch { e => fail io_error(e) }
+    let real = resolved(std.path.join(root, sub))?
+    if real != root && !real.starts_with("$root/") {
+        fail Error.new("$sub leads outside the graph through a symbolic link; grove leaves it alone")
+    }
+}
+
+/// Refuses a page whose file, or whose backup folder, is outside the graph.
+pub fn inside(graph: str, rel: str) needs { std.sys.Fs } fails { Error } {
+    within(graph, rel)?
+    within(graph, backup_folder(rel))?
+}
+
+pub fn backup_folder(rel: str) -> str {
+    let stem = without_md(rel).to_owned()
+    "$BACKUP_DIR/$stem"
+}
+
+/// The local time as `2006-01-02T15_04_05.000`, which names a backup.
+pub fn backup_stamp() -> str needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    let t = std.time.local(now) ?? std.time.at_offset(now, 0)
+    let h: u8 = t.time.hour
+    let m: u8 = t.time.minute
+    let s: u8 = t.time.second
+    let n: u32 = t.time.nano
+    "${iso_date(t.date)}T${padded(h.to_u64(), 2)}_${padded(m.to_u64(), 2)}_${padded(s.to_u64(), 2)}.${padded(n.to_u64() / 1_000_000, 3)}"
+}
+
+/// Keeps a version of a page about to be written over, and answers where, relative to the graph.
+/// Nothing is pruned: the copies stay until the person removes them.
+pub fn backup(graph: str, rel: str, data: [u8], stamp: str) -> str needs { std.sys.Fs } fails { Error } {
+    let sub = backup_folder(rel)
+    within(graph, sub)?
+    let dir = std.path.join(graph, sub)
+    make_dirs(dir)?
+    let name = "$stamp.md"
+    let i: u64 = 1
+    while !is_missing(std.path.join(dir, name)) {
+        name = "$stamp.$i.md"
+        i += 1
+    }
+    write_atomic(std.path.join(dir, name), data)?
+    "$sub/$name"
+}
+
+/// How the command and the bulk changes write a page: `old`, the bytes read, is kept first, then
+/// [[replace_file]] puts data in its place. Answers where the backup is, empty for a new page.
+pub fn write_backed(graph: str, rel: str, old: Option<[u8]>, data: [u8], stamp: str) -> str needs { std.sys.Fs, Moves } fails { Error } {
+    let kept = ""
+    write_keeping(graph, rel, old, data, stamp, mut kept)?
+    kept
+}
+
+/// [[write_backed]], setting `kept` as soon as the backup is made: it is there even when the
+/// write then fails.
+fn write_keeping(graph: str, rel: str, old: Option<[u8]>, data: [u8], stamp: str, mut kept: str) needs { std.sys.Fs, Moves } fails { Error } {
+    inside(graph, rel)?
+    let path = std.path.join(graph, rel)
+    let folder = resolved(parent_dir(path))?
+    if old is .Some(was) {
+        if !holds(through_links(path), was) { fail changed_error() }
+        kept = backup(graph, rel, was, stamp)?
+    } else {
+        make_dirs(parent_dir(path))?
+    }
+    // A folder swapped for a link during the backup would take the write elsewhere.
+    let still = try { inside(graph, rel)?; resolved(parent_dir(path))? == folder } catch { Error { .. } => false }
+    if !still { fail Error.new("the folder of $rel moved while it was written; nothing was written") }
+    replace_file(path, old, data)?
+}
+
+/// Checks, writing nothing, that each folder is inside the graph and can be made: what of it is
+/// there already is folders.
+pub fn can_make(graph: str, folders: [str]) needs { std.sys.Fs } fails { Error } {
+    for sub in folders {
+        within(graph, sub)?
+        let at = sub.clone()
+        while at.len() > 0 && at != "." && at != "/" {
+            match try std.sys.Fs.stat(std.path.join(graph, at)) {
+                .Ok(st) => {
+                    if st.kind != std.sys.FileKind.Dir { fail Error.new("$at is not a folder, so $sub can't be kept there") }
+                    break
+                }
+                .Err(e) => { if e.kind != std.sys.IoKind.NotFound { fail io_error(e) } }
+            }
+            at = parent_dir(at)
+        }
+    }
+}

@@ -1,0 +1,387 @@
+/// What the organizer found, on the screen: Review, Activity, a thing's own page, and the panel
+/// beside a note. Each is a list of rows of one kind, `Known`, told apart by their icon's name.
+namespace grove.app
+
+/// A fact, the note it is from and its number there.
+struct FactAt { fact: Fact, rel: str, at: u64 }
+
+/// Every fact not skipped, the newest day's first.
+fn App.facts(a: App) -> Vec<FactAt> {
+    let out: Vec<FactAt> = []
+    for k in 0..a.library.sources.len() {
+        let s = a.library.sources[a.library.sources.len() - 1 - k]
+        for i in 0..s.1.facts.len() { if !s.1.facts[i].skipped { out.push(FactAt { fact: s.1.facts[i].clone(), rel: s.0.clone(), at: i }) } }
+    }
+    out
+}
+
+fn App.review_count(a: App) -> u64 {
+    let n: u64 = 0
+    for s in a.library.sources { for f in s.1.facts { if !f.skipped && f.candidates.len() > 0 { n += 1 } } }
+    n
+}
+
+/// The page a file is, when it is one still.
+fn App.page_of_file(a: App, rel: str) -> Option<u32> {
+    for i in 0..a.g.pages.len() { if a.g.pages[i].file == rel { return .Some(i.to_u32()) } }
+    .None
+}
+
+/// A file as people know its page.
+fn App.shown_file(a: App, rel: str) -> str {
+    if a.page_of_file(rel) is .Some(p) { return a.shown_name(p) }
+    let base = if rel.starts_with("pages/") { rel[6..].clone() } else if rel.starts_with("journals/") { rel[9..].clone() } else { rel.clone() }
+    grove.core.page_name(base)
+}
+
+fn known(what: str, label: str, detail: str, move act: Act = Act.Nothing) -> Row { Row { kind: .Known, icon: what.clone(), label: label.clone(), detail: detail.clone(), act: move act } }
+
+/// The tag a kind of fact is filed under, as a tile.
+fn App.kind_tile(mut a: App, kind: str) -> Tile {
+    if kind == "Review" || kind == "Activity" { return Tile { icon: if kind == "Review" { "tag:inbox" } else { "tag:history" }, ink: a.look.pal.text2 } }
+    if kind.len() == 0 { return Tile { icon: "calendar", ink: a.look.pal.text2 } }
+    let tag = if is_kind(kind) { a.predefined(kind) } else { kind.clone() }
+    let t = a.tag_tile(tag)
+    if kind == "People" && t.icon == "tag:users" { t.icon = "tag:user" }
+    if kind == "References" && t.icon == "tag:bookmarks" { t.icon = "tag:globe" }
+    if t.icon == "hashtag" { for c in COLLECTIONS { if c.name == kind { t.icon = "tag:${c.icon}" } } }
+    t
+}
+
+/// A fact as a row that opens what it is about.
+fn App.fact_row(mut a: App, f: Fact) -> Row {
+    let detail = "#${a.predefined(f.kind)}"
+    if f.due.len() > 0 { detail.push(" · "); detail.push(f.due) }
+    Row { field: f.kind.clone(), ..known("row", f.name, detail, Act.OpenFact { key: f.key() }) }
+}
+
+fn App.source_row(mut a: App, rel: str, quote: str) -> Row {
+    if a.page_of_file(rel) is .Some(p) { known("row", a.shown_name(p), "", Act.OpenSource { rel: rel.clone(), quote: quote.clone() }) }
+    else { known("note", "Source unavailable · $rel", "") }
+}
+
+fn App.revision_label(a: App, r: Revision) -> str { "${r.action} · ${a.shown_file(r.page)}" }
+
+/// "Dec 4 · 3:04 PM", by the person's clock.
+fn App.moment(a: App, at: str) -> str {
+    let .Ok(t) = try std.time.parse_rfc3339(at) else { return "" }
+    let s = t.ns / 1_000_000_000 + a.offset
+    let (_, m, d) = day_parts(day_iso(s / 86_400))
+    "${MONTHS[m - 1][..3]} $d · ${clock_of(s % 86_400)}"
+}
+
+fn clock_of(s: i64) -> str {
+    let h = s / 3600
+    let m = s / 60 % 60
+    "${if h % 12 == 0 { 12 } else { h % 12 }}:${if m < 10 { "0" } else { "" }}$m ${if h < 12 { "AM" } else { "PM" }}"
+}
+
+fn App.list_library(mut a: App, mut rows: Vec<Row>) {
+    let n = a.library.history.len()
+    if a.organizer.problem.len() > 0 { rows.push(known("problem", a.organizer.problem, "")) }
+    if a.screen == .Activity {
+        rows.push(known("title", "Activity", ""))
+        if n == 0 { rows.push(known("text", "Organization and review changes will appear here.", "")) }
+        for k in 0..n {
+            let r = a.library.history[n - 1 - k].clone()
+            let row = known("log", a.revision_label(r), a.moment(r.at))
+            if k == 0 { row.buttons = [Button { label: "Undo last change", act: Act.UndoLibrary }] }
+            rows.push(move row)
+        }
+        return
+    }
+    if a.screen == .Review {
+        if n > 0 { let last = a.library.history[n - 1].action.clone(); if last.starts_with("Linked ") || last.starts_with("Skipped ") { rows.push(Row { buttons: [Button { label: "Undo", act: Act.UndoLibrary }], ..known("log", last, "") }) } }
+        for f in a.facts() {
+            if f.fact.candidates.len() == 0 || a.object.len() > 0 && a.object != f.fact.review_key(f.rel) { continue }
+            rows.push(known("title", "Which ${f.fact.name}?", ""))
+            rows.push(a.source_row(f.rel, f.fact.quote))
+            rows.push(known("quote", "“${f.fact.quote}”", ""))
+            rows.push(known("head", "Link to", ""))
+            for name in f.fact.candidates {
+                let about = ""
+                for q in a.facts() { if about.len() == 0 && q.fact.kind == "People" && q.fact.name == name && q.fact.candidates.len() == 0 { about = q.fact.summary.clone() } }
+                rows.push(Row { field: "People", ..known("row", name, about, Act.Answer { rel: f.rel.clone(), i: f.at, name: name.clone() }) })
+            }
+            rows.push(Row { buttons: [Button { label: "Skip this mention", act: Act.Answer { rel: f.rel.clone(), i: f.at, name: "" } }], ..known("buttons", "", "") })
+            return
+        }
+        rows.push(known("title", "Review", ""))
+        if a.review_count() > 0 { rows.push(Row { buttons: [Button { label: "Review next", on: true, act: Act.OpenReview { key: "" } }], ..known("buttons", "", "") }) }
+        else { rows.push(known("text", "No open questions.", "")) }
+        return
+    }
+    let first = true
+    for f in a.facts() {
+        if f.fact.key() != a.object || f.fact.candidates.len() > 0 { continue }
+        if first {
+            first = false
+            rows.push(known("title", f.fact.name, ""))
+            let buttons: Vec<Button> = []
+            if a.g.find(f.fact.name) is .Some(p) { if a.g.pages[p.to_u64()].has_file() { buttons.push(Button { label: "Open note", act: Act.OpenPage { name: f.fact.name.clone() } }) } }
+            buttons.push(Button { label: "#${a.predefined(f.fact.kind)}", act: Act.OpenGroup { name: f.fact.kind.clone() } })
+            rows.push(Row { buttons, ..known("buttons", "", "") })
+            if f.fact.summary.len() > 0 { rows.push(known("body", f.fact.summary, "")) }
+            rows.push(known("head", "Source notes", ""))
+        }
+        rows.push(a.source_row(f.rel, f.fact.quote))
+        rows.push(known("quote", "“${f.fact.quote}”", ""))
+    }
+    if first {
+        rows.push(known("title", "No longer linked", ""))
+        let at = std.text.find(a.object, "/") ?? 0
+        rows.push(Row { buttons: [Button { label: "View collection", act: Act.OpenGroup { name: a.object[..at].clone() } }], ..known("buttons", "", "") })
+    }
+}
+
+/// Whether a change and the button beside it have no room side by side.
+fn log_under(w: f32) -> bool { w < 160.0 + 150.0 + 240.0 }
+
+/// Lays one of these rows `w` wide: its lines and its height. A row that has no lines gives none.
+fn App.known_lines(mut a: App, r: Row, w: f32) -> (Laid, f32) {
+    let ts = a.look.ts
+    let p = a.look.pal
+    let ui_body = TypeStyle { family: .Ui, ..ts.body }
+    let laid_as: (str, TypeStyle, Ink, f32, f32) = match r.icon {
+        "title" => (r.label.clone(), TypeStyle { size: ts.title.size * 1.45, line: ts.title.line * 1.45, weight: 500, family: .Serif }, p.heading(), w, 12.0)
+        "problem" => (r.label.clone(), ts.ui, p.danger(), w, 9.0)
+        "text" => (r.label.clone(), ts.ui, p.text2, w, 12.0)
+        "note" => (r.label.clone(), ts.caption.weighted(400), p.text2, w, 9.0)
+        "body" => (r.label.clone(), ui_body, p.text, w, 12.0)
+        "quote" => (r.label.clone(), ui_body, p.text, w - 32.0, 44.0)
+        "head" => (r.label.clone(), ts.caption, p.text2, w, 30.0)
+        "log" => (r.label.clone(), a.look.list(), p.text, w - 160.0 - (if r.buttons.len() > 0 && !log_under(w) { 150.0f32 } else { 0.0f32 }), 16.0 + (if r.buttons.len() > 0 && log_under(w) { ts.ui.line + 16.0 } else { 0.0 }))
+        "found" => (r.label.clone(), a.look.list().weighted(500), p.text, w - 28.0, 26.0 + 9.0)
+        _ => ("", ts.ui, p.text, w, 0.0)
+    }
+    let (text, st, ink, room, extra) = laid_as
+    let l = a.plain_lines(text, st, ink, std.f32.max(room, 60.0))
+    let h = match r.icon {
+        "row" => 12.0 + std.f32.max(26.0, a.look.list().line + (if r.detail.len() > 0 { ts.caption.line } else { 0.0 })) + 6.0
+        "buttons" => ts.ui.line + 8.0 + 14.0
+        "found" => l.height() + extra + a.chips(r, 0.0, 0.0, w - 28.0, false)
+        _ => l.height() + extra
+    }
+    (l, h)
+}
+
+/// Where a thought went, one chip after another. Gives their height; draws them when `draw`.
+fn App.chips(mut a: App, r: Row, x0: f32, y0: f32, w: f32, draw: bool) -> f32 {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    let small = a.look.ts.caption.weighted(400)
+    let line = st.line + 6.0
+    let x = x0
+    let y = y0
+    if r.open { if draw { let _ = a.say_at(x, y + (line - small.line) / 2.0, w, "Added to", small, p.text2) }; x += a.wide("Added to", small) + 4.0 }
+    for b in r.buttons {
+        let cw = std.f32.min(a.wide(b.label, st) + 28.0, w)
+        if x + cw > x0 + w + 0.5 && x > x0 { x = x0; y += line + 4.0 }
+        if draw {
+            if a.over(x, y, cw, line) { a.frame.rect(x, y, cw, line, p.hover, 6.0) }
+            let tile = a.kind_tile(b.icon)
+            a.paint_tile(x + 4.0, y + (line - 17.0) / 2.0, 17.0, tile)
+            let _ = a.say_at(x + 24.0, y + 3.0, cw - 27.0, b.label, st, p.text)
+            a.frame.hit(x, y, cw, line, b.act.clone(), b.label)
+        }
+        x += cw + 4.0
+    }
+    y - y0 + line
+}
+
+fn App.paint_known(mut a: App, r: Row, l: Laid, left: f32, right: f32, top: f32, h: f32) {
+    let p = a.look.pal
+    let ts = a.look.ts
+    match r.icon {
+        "row" => {
+            let st = a.look.list().weighted(500)
+            let box = h - 6.0
+            if a.over(left - 5.0, top, right - left + 10.0, box) { a.frame.rect(left - 5.0, top, right - left + 10.0, box, p.hover, 9.0) }
+            let tile = a.kind_tile(r.field)
+            a.paint_tile(left, top + (box - 26.0) / 2.0, 26.0, tile)
+            let both = st.line + (if r.detail.len() > 0 { ts.caption.line } else { 0.0 })
+            let y = top + (box - both) / 2.0
+            let _ = a.say_at(left + 36.0, y, right - left - 60.0, r.label, st, p.text)
+            if r.detail.len() > 0 { let _ = a.say_at(left + 36.0, y + st.line, right - left - 60.0, r.detail, ts.caption, p.text2) }
+            a.frame.icon(right - 14.0, top + (box - 14.0) / 2.0, 14.0, "chevron-right", p.text3)
+            a.frame.hit(left - 5.0, top, right - left + 10.0, box, r.act.clone(), r.label)
+        }
+        "buttons" => { let x = left; for b in r.buttons { x = a.small_button(x, top, b) + 8.0 } }
+        "quote" => { a.frame.rect(left, top, right - left, h - 12.0, p.hover, 12.0); a.paint_lines(l, left + 16.0, top + 16.0, false) }
+        "head" => a.paint_lines(l, left, top + 17.0, false)
+        "log" => {
+            let _ = a.say_at(left, top + (l.line_h - ts.ui.line) / 2.0 + 4.0, 150.0, r.detail, ts.ui, p.text2)
+            let from = if r.detail.len() > 0 { left + 150.0 } else { left }
+            a.paint_lines(l, from, top + 4.0, false)
+            if r.buttons.len() > 0 {
+                let w = a.wide(r.buttons[0].label, ts.ui) + 20.0
+                let under = log_under(right - left)
+                let _ = a.small_button(if under { from - 10.0 } else { right - w }, if under { top + l.height() + 10.0 } else { top }, r.buttons[0])
+            }
+        }
+        "found" => {
+            a.frame.rect(left, top, right - left, h - 9.0, if a.dark() { p.text.with_alpha(0.075).over(p.background) } else { p.surface }, 17.0)
+            a.paint_lines(l, left + 14.0, top + 13.0, false)
+            let _ = a.chips(r, left + 14.0, top + 13.0 + l.height() + 6.0, right - left - 28.0, true)
+        }
+        _ => a.paint_lines(l, left, top, false)
+    }
+}
+
+// ---- the panel beside a note
+
+fn App.has_panel(a: App) -> bool { a.on_note() || a.screen == .Object }
+
+/// The room the panel takes at the right: none where there is too little, or nothing for it.
+fn App.panel_w(a: App) -> f32 {
+    let k = a.organizer
+    if !a.has_panel() || a.chat.open || a.focus_mode || a.pane_count() > 0 || k.hidden || a.w < 1080.0 && !k.expanded { return 0.0 }
+    if a.screen == .Page && !k.expanded && !a.library.automatic { return 0.0 }
+    std.f32.min(if a.w < 760.0 { a.w - a.side_w() } else { 390.0 }, std.f32.max(300.0, a.w * 0.245))
+}
+
+pub fn App.toggle_panel(mut a: App) {
+    let shown = a.panel_w() > 0.0
+    a.organizer.hidden = shown
+    a.organizer.expanded = !shown
+    a.stale = true
+}
+
+/// Whether what is known of a page was read from the page as it is.
+fn App.current(a: App, p: u32, s: Source) -> bool {
+    if s.hash.len() == 0 || a.files[p.to_u64()].dirty || page_private(a.doc(p)) { return false }
+    let bytes: [u8] = public_text(a.doc(p))
+    hash_of(bytes) == s.hash
+}
+
+fn App.panel_rows(mut a: App) -> Vec<Row> {
+    let rows: Vec<Row> = []
+    if a.organizer.problem.len() > 0 { rows.push(known("problem", a.organizer.problem, "")) }
+    if a.screen == .Object { a.connection_rows(mut rows); return rows }
+    let p = a.page
+    let rel = a.g.file_of(p)
+    let source = a.library.source(rel)
+    let known_now = a.organized_now
+    if a.organizer.page != NONE {
+        rows.push(known("note", "Organizing ${a.shown_name(a.organizer.page)}…", ""))
+        rows.push(Row { buttons: [Button { label: "Stop", act: Act.StopOrganizing }], ..known("buttons", "", "") })
+    } else {
+        if !known_now && !a.library.automatic { rows.push(known("note", "Sends this note and known names to Claude Code. Usage may be billed.", "")) }
+        let auto = Button { label: if a.library.automatic { "Pause" } else { "Automate…" }, act: if a.library.automatic { Act.Automatic { on: false } } else { Act.Tab { name: "Agent" } } }
+        if known_now { rows.push(Row { buttons: [auto], ..known("organized", "Organized", "") }) }
+        else { rows.push(Row { buttons: [Button { label: "Organize now", on: true, act: Act.Organize }, auto], ..known("buttons", "", "") }) }
+    }
+    for w in a.organizer.waiting { if w.0 == p { rows.push(known("note", "Waiting for edits to finish…", "")) } }
+    let .Some(s) = source else { return rows }
+    if s.facts.len() == 0 { rows.push(known("note", "No new connections found.", "")) }
+    if a.screen == .Journal {
+        if s.facts.len() > 0 && !known_now { rows.push(known("head", "Last organized version", "")) }
+        for review in [false, true] {
+            // One card for each thought, with every place it went.
+            let quotes: Vec<str> = []
+            for f in s.facts { if !f.skipped && (f.candidates.len() > 0) == review && !quotes.contains(f.quote) { quotes.push(f.quote.clone()) } }
+            if review && quotes.len() > 0 { rows.push(known("head", "Needs review", "")) }
+            for q in quotes {
+                let text = cut_words(a.readable(q, ""), 140)
+                let row = Row { open: !review, ..known("found", if text.len() > 0 { text } else { q }, "") }
+                let seen: Vec<str> = []
+                for f in s.facts {
+                    if f.skipped || f.quote != q || (f.candidates.len() > 0) != review || seen.contains(f.key()) { continue }
+                    seen.push(f.key())
+                    let label = "#${f.name}"
+                    let act = Act.OpenFact { key: f.key() }
+                    if f.kind == "Tasks" {
+                        label = "#Tasks"
+                        if f.due.len() > 0 { let day = short_day(f.due); label.push(" · "); label.push(if f.due[..4] == a.today[..4] { day[..day.len() - 6].clone() } else { day }) }
+                        act = Act.OpenGroup { name: "Tasks" }
+                    }
+                    if review { label = "Which ${f.name}?"; act = Act.OpenReview { key: f.review_key(rel) } }
+                    row.buttons.push(Button { label, icon: if review { "Review" } else { f.kind.clone() }, act })
+                }
+                rows.push(move row)
+            }
+        }
+        return rows
+    }
+    let tags = a.g.pages[p.to_u64()].doc.header(mut a.defs).tags.clone()
+    if tags.len() > 0 { rows.push(known("head", "Tags", "")) }
+    for t in tags { rows.push(Row { field: t.clone(), ..known("row", "#$t", "", Act.OpenTag { name: t.clone() }) }) }
+    for review in [false, true] {
+        let started = false
+        for f in s.facts {
+            if f.skipped || (f.candidates.len() > 0) != review { continue }
+            if !started { started = true; rows.push(known("head", if review { "Needs review" } else { "Connections" }, "")) }
+            if review { rows.push(Row { field: "Review", ..known("row", "Which ${f.name}?", f.quote, Act.OpenReview { key: f.review_key(rel) }) }) } else { rows.push(a.fact_row(f)) }
+        }
+    }
+    rows
+}
+
+fn cut_words(s: str, most: u64) -> str { if s.len() <= most { s.clone() } else { "${grove.core.trim(s[..cluster_start(s, most)])}…" } }
+
+/// What a thing's facts name, and what names it.
+fn App.connection_rows(mut a: App, mut rows: Vec<Row>) {
+    let all = a.facts()
+    let seen: Vec<str> = []
+    for r in all {
+        if r.fact.key() != a.object { continue }
+        for q in all {
+            let key = q.fact.key()
+            if key == a.object || seen.contains(key) || q.fact.candidates.len() > 0 { continue }
+            if r.fact.related.contains(q.fact.name) || q.fact.related.contains(r.fact.name) || r.fact.candidates.contains(q.fact.name) || r.rel == q.rel { seen.push(move key); rows.push(a.fact_row(q.fact)) }
+        }
+    }
+    if seen.len() == 0 { rows.push(known("text", "Linked objects appear here as you organize notes.", "")) }
+}
+
+fn App.paint_panel(mut a: App) {
+    let w = a.panel_w()
+    if w <= 0.0 { return }
+    let p = a.look.pal
+    let ui = a.look.ts.ui
+    let x0 = a.w - w
+    let left = x0 + 19.0
+    let right = a.w - 19.0
+    let today = a.screen == .Journal
+    let ground = if today { p.background } else { p.surface.with_alpha(0.58).over(p.background) }
+    a.frame.layer(Area { x: x0, y: 0.0, w, h: a.h })
+    a.frame.rect(x0, 0.0, w, a.h, ground)
+    a.frame.hit(x0, 0.0, w, a.h, Act.Nothing)
+    let foot = a.h - 18.0 - ui.line - 8.0
+    let top: f32 = 56.0
+    a.frame.layer(Area { x: x0, y: top, w, h: std.f32.max(0.0, foot - 9.0 - top) })
+    let y = top - a.organizer.scroll
+    let start = y
+    for r in a.panel_rows() {
+        if r.icon == "organized" {
+            a.frame.icon(left, y + 6.0, 16.0, "check", p.tag)
+            let _ = a.say_at(left + 24.0, y + 4.0, 120.0, r.label, ui, p.tag)
+            let bw = a.wide(r.buttons[0].label, ui) + 20.0
+            let _ = a.small_button(right - bw, y, r.buttons[0])
+            y += ui.line + 8.0 + 17.0
+            continue
+        }
+        let (l, h) = a.known_lines(r, right - left)
+        if y < foot && y + h > top { a.paint_known(r, l, left, right, y, h) }
+        y += h
+    }
+    a.organizer.total = y - start
+    let most = std.f32.max(0.0, a.organizer.total - (foot - 9.0 - top))
+    if a.organizer.scroll > most { a.organizer.scroll = most }
+    a.frame.layer(Area { x: x0, y: 0.0, w, h: a.h })
+    let st = TypeStyle { family: .Ui, weight: 600, ..a.look.ts.body }
+    let _ = a.say_at(left, 15.0, w - 80.0, if a.screen == .Object { "Connections" } else if today { "From today" } else { "From this note" }, st, p.text)
+    a.tool(right - 28.0, 13.0, "x", Act.TogglePanel, "Close panel", true)
+    let _ = a.small_button(left, foot, Button { label: "View activity", act: Act.Go { screen: .Activity } })
+    if a.library.history.len() > 0 { let bw = a.wide("Undo", ui) + 20.0; let _ = a.small_button(right - bw, foot, Button { label: "Undo", act: Act.UndoLibrary }) }
+}
+
+/// Shows the note a fact is from, at the block its words are in.
+fn App.open_source(mut a: App, rel: str, quote: str) {
+    let .Some(p) = a.page_of_file(rel) else { return }
+    a.open_page(p)
+    let at = NONE
+    let d = a.doc(p)
+    d.walk { id, _path => if at == NONE && d.at(id).content.contains(quote) { at = id } }
+    if at != NONE { a.edit_at(p, at, 0); a.follow = true }
+}

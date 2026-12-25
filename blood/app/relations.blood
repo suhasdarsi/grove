@@ -1,0 +1,600 @@
+/// Links between tagged notes: a relation leads from one to others, shows on their side too, and
+/// a rollup works something out from what it leads to. Only the forward links are ever written.
+namespace grove.app
+
+/// A note a relation leads to: a page (`block` NONE) or a block of one.
+@derive(Copy, Eq)
+pub struct Node { page: u32, block: u32 }
+
+/// A tag's relation as it shows on the tag it leads to.
+pub struct Inverse { on: str, field: grove.core.Field }
+
+/// Which notes lead where through one tag's relation: the target, then the source.
+pub struct Incoming { key: str, turn: u64, links: Vec<(Node, Node)> }
+
+/// A relation being chosen, written only when it is done.
+pub struct Linking {
+    page: u32
+    block: u32
+    name: str
+    before: str
+    def: grove.core.Field
+    links: Vec<str>
+    /// Blocks chosen that have no id yet: they are given theirs when this is done.
+    waiting: Vec<(str, Node)> = []
+}
+
+pub fn App.node(a: App, p: u32, b: u32) -> Node { Node { page: p, block: if b == NONE || a.block(p, b).pre { NONE } else { b } } }
+
+/// A tag that defines fields, other than the task workflow's own.
+pub fn App.is_type(a: App, name: str) -> bool {
+    if grove.core.same_name(name, grove.core.ACTION_ITEM) { return false }
+    match a.g.find(name) { .Some(p) => a.doc(p).template() is .Some(_), .None => false }
+}
+
+/// Every such tag, by name.
+pub fn App.types(a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..a.g.pages.len() {
+        let name = a.g.pages[i].name
+        if a.g.pages[i].doc.template() is .Some(_) && a.is_type(name) && a.g.find(name) == .Some(i.to_u32()) { out.push(name.clone()) }
+    }
+    out.sort_by { x, y => std.text.cmp(grove.core.lower(x), grove.core.lower(y)) }
+    out
+}
+
+fn App.find_inverses(mut a: App) {
+    let typing = if a.edit is .Some(e) { e.typing } else { false }
+    if a.inverse_turn == a.turns.to_i64() || typing && a.inverse_turn >= 0 { return }
+    a.inverse_turn = a.turns.to_i64()
+    let out: Vec<Inverse> = []
+    let names: Vec<str> = []
+    for i in 0..a.g.pages.len() { if a.g.pages[i].doc.template() is .Some(_) && a.g.find(a.g.pages[i].name) == .Some(i.to_u32()) { names.push(a.g.pages[i].name.clone()) } }
+    for tag in names {
+        for f in a.defs.of(tag) {
+            if f.type_of() != .Relation || f.target.len() == 0 || f.reverse.len() == 0 { continue }
+            if grove.core.find_field(a.defs.of(f.target), f.reverse) is .Some(_) { continue }
+            out.push(Inverse { on: grove.core.lower(f.target), field: other_side(tag, f) })
+        }
+    }
+    out.sort_by { x, y => std.text.cmp(x.field.name, y.field.name) }
+    a.inverses = move out
+}
+
+fn other_side(tag: str, f: grove.core.Field) -> grove.core.Field {
+    let x = grove.core.Field.written(f.reverse, "")
+    x.kind = .Some(grove.core.FieldType.Relation)
+    x.target = tag.clone()
+    x.via = f.name.clone()
+    x.inverse = true
+    x
+}
+
+/// A tag's fields and, after them, the relations of other tags that show on its side.
+pub fn App.view_fields(mut a: App, tag: str) -> Vec<grove.core.Field> {
+    a.find_inverses()
+    let out = a.defs.of(tag).to_vec()
+    let low = grove.core.lower(tag)
+    for i in a.inverses { if i.on == low { out.push(i.field.clone()) } }
+    out
+}
+
+/// A tag's field; plain text when it has none of that name.
+pub fn App.field_of(mut a: App, tag: str, name: str) -> grove.core.Field {
+    let fields = a.view_fields(tag)
+    match grove.core.find_field(fields, name) { .Some(i) => fields[i].clone(), .None => grove.core.Field.written(name, "") }
+}
+
+/// What a relation's link leads to: a page there is, or a block still in its page.
+pub fn App.linked(a: App, link: str) -> Option<Node> {
+    if link.len() < 5 { return .None }
+    let name = grove.core.trim(link[2..link.len() - 2]).to_owned()
+    if link.starts_with("((") {
+        for i in 0..a.g.pages.len() {
+            let d = a.g.pages[i].doc
+            for id in 0..d.blocks.len() { if d.blocks[id].id == name && d.path_of(id.to_u32()) is .Some(_) { return .Some(a.node(i.to_u32(), id.to_u32())) } }
+        }
+        return .None
+    }
+    let .Some(p) = a.g.find(name) else { return .None }
+    if a.is_real(p) { .Some(Node { page: p, block: NONE }) } else { .None }
+}
+
+pub fn App.fits_target(a: App, n: Node, tag: str) -> bool {
+    if tag.len() == 0 { return true }
+    let b = if n.block == NONE { a.doc(n.page).pre() ?? NONE } else { n.block }
+    b != NONE && grove.core.has_tag(grove.core.block_tags(a.block(n.page, b)), tag)
+}
+
+/// What a relation of a note leads to, or for its other side what leads to the note.
+pub fn App.related(mut a: App, n: Node, f: grove.core.Field) -> Vec<Node> {
+    let out: Vec<Node> = []
+    if f.inverse {
+        let key = "${grove.core.lower(f.target)}\n${f.via}"
+        let known = false
+        for i in a.incoming { if i.key == key && i.turn == a.turns { known = true } }
+        if !known {
+            let links: Vec<(Node, Node)> = []
+            let src = a.field_of(f.target, f.via)
+            if !src.inverse && src.type_of() == .Relation {
+                for t in a.found("#${f.target}") {
+                    let (p, b) = t
+                    let from = a.node(p, b)
+                    for to in a.related(from, src) { links.push((to, from)) }
+                }
+            }
+            let kept: Vec<Incoming> = []
+            for i in a.incoming { if i.turn == a.turns { kept.push(i.clone()) } }
+            kept.push(Incoming { key: key.clone(), turn: a.turns, links })
+            a.incoming = move kept
+        }
+        for i in a.incoming { if i.key == key { for l in i.links { let (to, from) = l; if to == n { out.push(from) } } } }
+        return out
+    }
+    for link in grove.core.relation_links(a.field_value(n.page, n.block, f.name)) ?? [] {
+        if a.linked(link) is .Some(to) { if a.fits_target(to, f.target) && !out.contains(to) { out.push(to) } }
+    }
+    out
+}
+
+pub fn App.node_title(a: App, n: Node, tag: str) -> str {
+    if n.block == NONE { return a.name(n.page) }
+    let t = a.readable(grove.core.first_line(a.block(n.page, n.block).content).to_owned(), tag)
+    if t.len() > 0 { t } else { a.name(n.page) }
+}
+
+/// A field as it is read in a table, a query or a rollup: worked out when it is not written.
+pub fn App.view_value(mut a: App, tag: str, p: u32, b: u32, f: grove.core.Field) -> str {
+    let n = a.node(p, b)
+    if f.inverse { return std.text.join([a.node_title(x, f.target) for x in a.related(n, f)], ", ") }
+    if f.type_of() != .Rollup { return a.field_value(n.page, n.block, f.name) }
+    let via = a.field_of(tag, f.via)
+    if via.type_of() != .Relation { return "" }
+    let to = a.related(n, via)
+    if f.calculation == "Count" { return "${to.len()}" }
+    if f.property.len() == 0 || via.target.len() == 0 || grove.core.find_field(a.defs.of(via.target), f.property) is .None { return "" }
+    let values: Vec<str> = []
+    let sum: f64 = 0.0
+    let count: u64 = 0
+    let day = ""
+    for x in to {
+        if x.block == NONE && a.doc(x.page).pre() is .None { continue }
+        let v = grove.core.trim(a.field_value(x.page, x.block, f.property)).to_owned()
+        if v.len() == 0 {
+            // A box left blank is not checked.
+            if f.calculation == "Unchecked" { count += 1 }
+            continue
+        }
+        match f.calculation {
+            "Sum" | "Average" => if grove.core.number_value(v) is .Some(k) { sum += k; count += 1 }
+            "Latest" | "Earliest" => if grove.core.date_of(v, a.g.format) is .Some(d) {
+                let later = std.text.cmp(d, day) == Ordering.Greater
+                if day.len() == 0 || (f.calculation == "Latest") == later { day = d }
+            }
+            "Unchecked" => { let box = grove.core.Field.written("", ""); box.kind = .Some(grove.core.FieldType.Checkbox); let fit = box.fit(v, a.g.format); if fit.ok && fit.value == grove.core.CHECKBOX_NO { count += 1 } }
+            "Show values" => if !values.contains(v) { values.push(v) }
+            _ => {}
+        }
+    }
+    match f.calculation {
+        "Average" => if count == 0 { "" } else { number_text(sum / count.to_f64()) }
+        "Sum" => number_text(sum)
+        "Unchecked" => "$count"
+        "Latest" | "Earliest" => day
+        _ => std.text.join(values, ", ")
+    }
+}
+
+/// A number as short as it can be written, never with an exponent.
+fn number_text(x: f64) -> str {
+    let s = "$x"
+    if s.ends_with(".0") { s[..s.len() - 2].clone() } else { s }
+}
+
+/// A relation's links as words.
+pub fn App.links_text(a: App, value: str, tag: str) -> str {
+    let .Some(links) = grove.core.relation_links(value) else { return bare(value) }
+    std.text.join([match a.linked(l) { .Some(n) => a.node_title(n, tag), .None => bare(l) } for l in links], ", ")
+}
+
+/// The tag of a note that gives it a field.
+fn App.field_owner(mut a: App, p: u32, b: u32, name: str) -> str {
+    for t in a.field_tags(p, b) { if grove.core.find_field(a.view_fields(t), name) is .Some(_) { return t.clone() } }
+    ""
+}
+
+/// The fields of a tagged block that no line under it could hold: what leads to it, and rollups.
+fn App.virtual_rows(mut a: App, p: u32, b: u32, mut rows: Vec<Row>) {
+    let seen: Vec<str> = []
+    for t in grove.core.block_tags(a.block(p, b)) {
+        for f in a.view_fields(t) {
+            if grove.core.has_tag(seen, f.name) { continue }
+            seen.push(f.name.clone())
+            if f.type_of() != .Relation && f.type_of() != .Rollup { continue }
+            let written = false
+            for c in a.doc(p).children(b) { if grove.core.read_field(grove.core.first_line(a.block(p, c).content).to_owned()) is .Some(x) { if grove.core.same_name(x.name, f.name) { written = true } } }
+            if written { continue }
+            rows.push(Row { kind: .Field, page: p, block: b, label: f.name.clone(), detail: a.view_value(t, p, b, f), act: Act.BlockField { page: p, block: b, name: f.name.clone() } })
+        }
+    }
+}
+
+/// Paints a relation: a name for each note, and how many more when they do not fit.
+fn App.paint_links(mut a: App, page: u32, block: u32, f: grove.core.Field, value: str, x0: f32, top: f32, h: f32, room: f32) {
+    let p = a.look.pal
+    let st = a.look.list()
+    let y = top + (h - st.line) / 2.0
+    let middle = top + h / 2.0
+    let nodes: Vec<(str, Option<Node>)> = []
+    if f.inverse { for n in a.related(Node { page, block }, f) { nodes.push((a.node_title(n, f.target), .Some(n))) } } else {
+        let .Some(links) = grove.core.relation_links(value) else { let _ = a.say_at(x0, y, room, bare(value), st, p.text); return }
+        for l in links { nodes.push(match a.linked(l) { .Some(n) => (a.node_title(n, f.target), .Some(n)), .None => (bare(l), .None) }) }
+    }
+    if nodes.len() == 0 { let _ = a.say_at(x0, y, room, "—", st, p.text3); return }
+    let x = x0
+    for i in 0..nodes.len() {
+        let (title, node) = nodes[i]
+        let rest = nodes.len() - i - 1
+        let tile = Tile {}
+        let ink = p.text2
+        let act = Act.Nothing
+        let tip = "Missing link"
+        if node is .Some(n) {
+            let fits = a.fits_target(n, f.target)
+            if fits { ink = p.link }
+            tile = if fits && f.target.len() > 0 { a.tag_tile(f.target) } else if n.block == NONE { a.page_tile(n.page) } else { Tile {} }
+            act = if n.block == NONE { Act.OpenPage { name: a.name(n.page) } } else { Act.OpenBlock { page: n.page, block: n.block } }
+            tip = if fits { "Open $title" } else { "Outside #${f.target}: left out of rollups" }
+        }
+        let lead: f32 = if tile.icon.len() > 0 { 22.0 } else { 0.0 }
+        let more = "+$rest"
+        let keep = if rest > 0 { a.wide(more, st) + 14.0 } else { 0.0 }
+        let full = a.wide(title, st) + lead
+        // One that does not fit is counted with the rest, except the first.
+        if i > 0 && x + full + keep > x0 + room {
+            let all = "+${rest + 1}"
+            let w = a.say_at(x, y, x0 + room - x, all, st, p.text2)
+            a.frame.hit(x - 4.0, top + 3.0, w + 8.0, h - 6.0, Act.LinksMenu { page, block, name: f.name.clone() }, "All ${f.name} links")
+            return
+        }
+        let w = std.f32.min(full, x0 + room - x - keep)
+        if lead > 0.0 { a.paint_tile(x, middle - 9.0, 18.0, tile) }
+        let _ = a.say_at(x + lead, y, w - lead + 1.0, title, st, ink)
+        if !(act is .Nothing) { a.frame.hit(x, top + 3.0, w, h - 6.0, move act, tip) }
+        x += w + 10.0
+    }
+}
+
+/// Every note a relation leads to, to open one.
+pub fn App.links_menu(mut a: App, p: u32, b: u32, name: str) {
+    let f = a.field_def(p, b, name)
+    let nodes = if f.inverse { a.related(Node { page: p, block: b }, f) } else {
+        let out: Vec<Node> = []
+        for l in grove.core.relation_links(a.field_value(p, b, name)) ?? [] { if a.linked(l) is .Some(n) { out.push(n) } }
+        out
+    }
+    let items: Vec<MenuItem> = [MenuItem { label: a.node_title(n, f.target), icon: "file-text", act: if n.block == NONE { Act.OpenPage { name: a.name(n.page) } } else { Act.OpenBlock { page: n.page, block: n.block } } } for n in nodes]
+    a.open_list(name, move items, false)
+}
+
+// ---- choosing what a relation leads to
+
+pub fn App.open_links(mut a: App, p: u32, b: u32, f: grove.core.Field, value: str) {
+    a.linking = .Some(Linking { page: p, block: b, name: f.name.clone(), before: value.clone(), def: f.clone(), links: grove.core.relation_links(value) ?? [] })
+    a.open_list("Link…", [], true)
+    if a.menu.take() is .Some(m) { m.own = "relation"; m.w = 300.0; a.menu = .Some(move m) }
+    a.refill()
+    if a.menu.take() is .Some(m) { m.at = NO_LINE; a.menu = .Some(move m) }
+}
+
+/// No line of a menu is the chosen one: Enter then ends it.
+const NO_LINE: u64 = 1_000_000
+
+/// Whether a link could make a page of this name.
+pub fn App.can_make(a: App, name: str) -> bool {
+    if name.len() == 0 || name.contains("[") || name.contains("]") || name.contains("\r") || name.contains("\n") { return false }
+    if grove.core.file_for(name, a.g.format).starts_with("journals/") { return false }
+    match a.g.find(name) { .Some(p) => p != a.cur && !a.is_real(p), .None => true }
+}
+
+fn App.link_items(mut a: App, query: str) -> Vec<MenuItem> {
+    let out: Vec<MenuItem> = []
+    let .Some(k) = a.linking.clone() else { return out }
+    let q = grove.core.trim(query).to_owned()
+    let low = grove.core.lower(q)
+    let seen: Vec<Node> = []
+    for l in k.links {
+        let node = a.linked(l)
+        for w in k.waiting { let (id, n) = w; if id == l { node = .Some(n) } }
+        let title = bare(l)
+        if node is .Some(n) { title = a.node_title(n, k.def.target); seen.push(n) }
+        if grove.core.lower(title).contains(low) { out.push(MenuItem { label: title, on: true, icon: "link", act: Act.Unlink { link: l.clone() } }) }
+    }
+    let offers: Vec<Node> = []
+    if k.def.target.len() > 0 { for f in a.found("#${k.def.target}") { let (p, b) = f; if a.doc(p).path_of(b) is .Some(_) { offers.push(a.node(p, b)) } } } else {
+        let (names, _) = a.names_like(q, false, 40)
+        for n in names { if a.g.find(n) is .Some(p) { if a.is_real(p) { offers.push(Node { page: p, block: NONE }) } } }
+        if low.len() > 0 { for m in a.palette_items(q) { if m.act is .OpenBlock { page, block } { offers.push(a.node(page, block)) } } }
+    }
+    for n in offers {
+        if out.len() >= 64 { break }
+        if seen.contains(n) || n.page == k.page && n.block == k.block { continue }
+        if n.block != NONE && grove.core.is_template(a.block(n.page, n.block)) { continue }
+        let title = a.node_title(n, k.def.target)
+        let whole = if n.block == NONE { title.clone() } else { "$title · ${a.shown_name(n.page)}" }
+        if !grove.core.lower(whole).contains(low) { continue }
+        let tile = if n.block == NONE { a.page_tile(n.page) } else { Tile {} }
+        out.push(MenuItem { label: whole, icon: if tile.icon.len() > 0 { tile.icon.clone() } else { "file-text" }, icon_ink: tile.ink, act: Act.Link { page: n.page, block: n.block } })
+    }
+    if a.can_make(q) { out.push(MenuItem { label: q.clone(), fresh: "Create ", icon: "plus", act: Act.LinkNew { name: q } }) }
+    if !k.def.single { out.push(MenuItem { label: "Done linking", icon: "check", act: Act.LinkDone }) }
+    out
+}
+
+/// Takes one line of the list of links. It stays open for more unless one is all there can be.
+fn App.choose_link(mut a: App, act: Act) {
+    if a.linking.take() is .Some(k) {
+        let done = k.def.single
+        match act {
+            .Unlink { link } => { k.links = [l.clone() for l in k.links if l != link]; done = false }
+            .Link { page, block } => {
+                let n = Node { page, block }
+                if block != NONE && a.doc(page).path_of(block) is .None || !a.fits_target(n, k.def.target) { a.say("That target changed. Reopen the relation."); a.menu = .None; return }
+                let link = "[[${a.name(page)}]]"
+                if block != NONE {
+                    let id = a.block(page, block).id.clone()
+                    if id.len() == 0 { id = new_id("${a.seed} $page", a.now, block); k.waiting.push(("(($id))", n)) }
+                    link = "(($id))"
+                }
+                if k.def.single { k.links = [] }
+                k.links.push(link)
+            }
+            .LinkNew { name } => {
+                if k.def.single { k.links = [] }
+                k.links.push("[[$name]]")
+                a.todo.push(.MakePage { name: name.clone(), tag: k.def.target.clone(), define: false })
+                done = true
+            }
+            _ => done = true
+        }
+        a.linking = .Some(move k)
+        if done { a.end_linking(); return }
+    }
+    if a.menu.take() is .Some(m) { m.input = Input {}; a.menu = .Some(move m) }
+    a.refill()
+    if a.menu.take() is .Some(m) { m.at = NO_LINE; a.menu = .Some(move m) }
+}
+
+/// Writes the links chosen; blocks get their ids only now, so leaving with Escape changes nothing.
+pub fn App.end_linking(mut a: App) {
+    a.menu = .None
+    let .Some(k) = a.linking.take() else { return }
+    let value = std.text.join(k.links, ", ")
+    if value == k.before { return }
+    let f = a.field_def(k.page, k.block, k.name)
+    if a.field_value(k.page, k.block, k.name) != k.before || f.type_of() != .Relation || f.target != k.def.target || f.single != k.def.single { a.say("This relation changed. Reopen it to edit."); return }
+    for w in k.waiting {
+        let (link, n) = w
+        if !k.links.contains(link) { continue }
+        if a.doc(n.page).path_of(n.block) is .None || !a.fits_target(n, k.def.target) { a.say("This block changed. Reopen the relation."); return }
+    }
+    for w in k.waiting {
+        let (link, n) = w
+        if !k.links.contains(link) { continue }
+        let _ = a.g.pages[n.page.to_u64()].doc.ensure_id(n.block, link[2..link.len() - 2].clone())
+        a.touch(n.page)
+    }
+    a.set_field(k.page, k.block, k.name, value, false)
+}
+
+// ---- what a relation and a rollup are made of
+
+struct Spec { target: str, single: bool, reverse: str, via: str, property: str, calculation: str }
+
+fn specs(f: grove.core.Field) -> Spec { Spec { target: f.target.clone(), single: f.single, reverse: f.reverse.clone(), via: f.via.clone(), property: f.property.clone(), calculation: f.calculation.clone() } }
+
+fn spec_of(f: grove.core.Field, move s: Spec) -> grove.core.Field {
+    let x = f.clone()
+    let Spec { target, single, reverse, via, property, calculation } = move s
+    x.target = move target
+    x.single = single
+    x.reverse = move reverse
+    x.via = move via
+    x.property = move property
+    x.calculation = move calculation
+    x
+}
+
+/// The lines of a field's menu that say what it links or works out.
+fn App.spec_items(mut a: App, p: u32, f: grove.core.Field) -> Vec<MenuItem> {
+    let items: Vec<MenuItem> = []
+    let tag = a.name(p)
+    if f.type_of() == .Relation {
+        items.push(MenuItem { label: "Related tag", head: "Relation", icon: "hashtag", detail: if f.target.len() > 0 { f.target.clone() } else { "Any" }, act: Act.SpecMenu { page: p, name: f.name.clone(), part: "target" } })
+        items.push(MenuItem { label: "Limit to one", head: "Relation", icon: "link", on: f.single, act: Act.DefSpec { page: p, spec: spec_of(f, Spec { single: !f.single, ..specs(f) }) } })
+        if f.target.len() > 0 { items.push(MenuItem { label: "Show reverse links", head: "Relation", icon: "link", on: f.reverse.len() > 0, act: Act.DefSpec { page: p, spec: spec_of(f, Spec { reverse: if f.reverse.len() > 0 { "" } else { "$tag · ${f.name}" }, ..specs(f) }) } }) }
+        return items
+    }
+    if f.type_of() != .Rollup { return items }
+    items.push(MenuItem { label: "Relation", head: "Rollup", icon: "link", detail: if f.via.len() > 0 { f.via.clone() } else { "Choose…" }, act: Act.SpecMenu { page: p, name: f.name.clone(), part: "via" } })
+    let via = a.field_of(tag, f.via)
+    if via.type_of() != .Relation { return items }
+    items.push(MenuItem { label: "Count", head: "Rollup", icon: "hashtag", on: f.calculation == "Count", act: Act.DefSpec { page: p, spec: spec_of(f, Spec { property: "", calculation: "Count", ..specs(f) }) } })
+    if via.target.len() == 0 { return items }
+    for prop in a.defs.of(via.target).to_vec() {
+        if prop.type_of() == .Rollup { continue }
+        items.push(MenuItem { label: prop.name.clone(), head: "Rollup", icon: "text", detail: if f.property == prop.name { f.calculation.clone() } else { "" }, act: Act.SpecMenu { page: p, name: f.name.clone(), part: ":${prop.name}" } })
+    }
+    items
+}
+
+/// The choices of one of those lines: the tag, the relation read through, or what is worked out.
+pub fn App.spec_menu(mut a: App, p: u32, name: str, part: str) {
+    let tag = a.name(p)
+    let f = a.field_of(tag, name)
+    let items: Vec<MenuItem> = []
+    match part {
+        "target" => {
+            items.push(MenuItem { label: "Any page or block", on: f.target.len() == 0, act: Act.DefSpec { page: p, spec: spec_of(f, Spec { target: "", reverse: "", ..specs(f) }) } })
+            for t in a.tag_list() { items.push(MenuItem { label: "#${t.name}", on: grove.core.same_name(t.name, f.target), act: if grove.core.same_name(t.name, f.target) { Act.Dismiss } else { Act.DefSpec { page: p, spec: spec_of(f, Spec { target: t.name.clone(), reverse: "", ..specs(f) }) } } }) }
+        }
+        "via" => {
+            for rel in a.view_fields(tag) { if rel.type_of() == .Relation { items.push(MenuItem { label: rel.name.clone(), on: f.via == rel.name, act: if f.via == rel.name { Act.Dismiss } else { Act.DefSpec { page: p, spec: spec_of(f, Spec { via: rel.name.clone(), property: "", calculation: "Count", ..specs(f) }) } } }) } }
+            if items.len() == 0 { items.push(MenuItem { label: "Add a Relation property first", act: Act.Dismiss }) }
+        }
+        _ => {
+            let via = a.field_of(tag, f.via)
+            let prop = a.field_of(via.target, part[1..].clone())
+            let ops: Vec<str> = ["Show values"]
+            match prop.type_of() { .Number => { ops.push("Sum"); ops.push("Average") }, .Checkbox => ops.push("Unchecked"), .Date => { ops.push("Latest"); ops.push("Earliest") }, _ => {} }
+            for op in ops { items.push(MenuItem { label: op.clone(), head: prop.name.clone(), on: f.property == prop.name && f.calculation == op, act: Act.DefSpec { page: p, spec: spec_of(f, Spec { property: prop.name.clone(), calculation: op.clone(), ..specs(f) }) } }) }
+        }
+    }
+    a.open_list(name, move items, part == "target")
+}
+
+pub fn App.set_spec(mut a: App, p: u32, spec: grove.core.Field) {
+    a.menu = .None
+    if spec.reverse.len() > 0 {
+        let had = a.field_of(a.name(p), spec.name).reverse
+        if had != spec.reverse && grove.core.find_field(a.defs.of(spec.target), spec.reverse) is .Some(_) { a.say("A field with that name already exists."); return }
+    }
+    a.cur = p
+    let _ = a.change({ mut d => try { d.set_link_spec(spec.name, spec)?; "" } catch { e => e.message.clone() } })
+}
+
+// ---- a new link's type
+
+/// The page link that ends just before a place in a text.
+fn link_ending(s: str, at: u64) -> str {
+    if at < 5 || at > s.len() || !s[..at].ends_with("]]") { return "" }
+    for t in tokenize(s) { if t.kind == .Link && (t.end == at || t.end + 2 == at) { return grove.core.trim(t.target).to_owned() } }
+    ""
+}
+
+/// Whether a name is linked anywhere but by the one link just written.
+fn App.used_before(mut a: App, name: str, e: Edit) -> bool {
+    for f in a.search_for("l$name") { let (p, b) = f; if p != e.page || b != e.block { return true } }
+    let n: u64 = 0
+    for t in tokenize(e.input.text) { if t.kind == .Link && grove.core.same_name(grove.core.trim(t.target).to_owned(), name) { n += 1 } }
+    n > 1
+}
+
+/// After a link to a page there is not yet: which type the page is to have, or only the link.
+pub fn App.offer_type(mut a: App) {
+    let .Some(e) = a.edit.clone() else { return }
+    if !e.input.plain() { return }
+    let name = link_ending(e.input.text, e.input.caret)
+    if name.len() == 0 { return }
+    a.cur = e.page
+    if !a.can_make(name) || a.used_before(name, e) { return }
+    let head = "Choose type for $name"
+    let items: Vec<MenuItem> = []
+    for t in a.types() { let tile = a.tag_tile(t); items.push(MenuItem { label: t.clone(), head: head.clone(), icon: tile.icon.clone(), icon_ink: tile.ink, act: Act.MakeTyped { name: name.clone(), tag: t.clone() } }) }
+    items.push(MenuItem { label: "New type…", head: head.clone(), icon: "plus", act: Act.NewType { name: name.clone() } })
+    items.push(MenuItem { label: "Just link", head, icon: "link", act: Act.Dismiss })
+    let at = items.len() - 1
+    a.menu = .Some(Menu { kind: .LinkType, w: 280.0, items, at, name })
+}
+
+/// Asks for a new type's name, for the page a link names.
+pub fn App.ask_type(mut a: App, name: str) {
+    a.menu = .Some(Menu { kind: .List, x: a.caret_x - 12.0, y: a.caret_y + a.caret_h + 6.0, w: 280.0, title: "New type for $name", filter: true, own: "newtype", name: name.clone() })
+    a.refill()
+}
+
+/// A type's name as typed: `Blog Post`, `#idea` or `#[[Blog Post]]`.
+fn typed_tag(s: str) -> str {
+    let t = grove.core.trim(s).to_owned()
+    if t.starts_with("#") { t = grove.core.trim(t[1..]).to_owned() }
+    if t.len() >= 4 && t.starts_with("[[") && t.ends_with("]]") { t = grove.core.trim(t[2..t.len() - 2]).to_owned() }
+    t
+}
+
+/// Why a name cannot be a new type's; empty when it can.
+fn App.type_problem(a: App, target: str, name: str) -> str {
+    if name.len() == 0 || name.contains("[") || name.contains("]") || name.contains("#") { return "Enter a type name without brackets, # or line breaks." }
+    if grove.core.same_name(name, target) { return "Give the type a different name from the linked note." }
+    if a.g.find(name) is .Some(p) { if a.doc(p).template() is .Some(_) { return "" } }
+    if !a.can_make(name) { return "“$name” is already a page. Configure its supertag there or choose another name." }
+    if grove.core.lower(grove.core.file_for(name, a.g.format)) == grove.core.lower(grove.core.file_for(target, a.g.format)) { return "The type and the linked note would use the same file." }
+    ""
+}
+
+pub fn App.make_typed(mut a: App, name: str, tag: str) {
+    a.menu = .None
+    a.todo.push(.MakePage { name: name.clone(), tag: tag.clone(), define: false })
+}
+
+pub fn App.make_type(mut a: App, target: str, typed: str) {
+    let name = typed_tag(typed)
+    let why = a.type_problem(target, name)
+    if why.len() > 0 { a.say(why); return }
+    a.menu = .None
+    if a.g.find(name) is .Some(p) { name = a.name(p) }
+    a.todo.push(.MakePage { name: target.clone(), tag: name, define: true })
+}
+
+/// Makes a page with a tag, and first the tag's own definition when it is to be made. Neither
+/// goes over a file another program made meanwhile.
+fn App.make_page(mut a: App, name: str, tag: str, define: bool) needs { World } {
+    if define && !a.is_type(tag) {
+        if !a.make_file(tag, { mut d => let _ = d.append(grove.core.ROOT, grove.core.TEMPLATE_CONTENT, [grove.core.Prop { key: grove.core.TEMPLATE_MARKER.clone(), value: "true" }]); "" }) { return }
+    }
+    if tag.len() == 0 { let _ = a.make_file(name, { mut d => let _ = d.append(grove.core.ROOT, "", []); "" }); return }
+    let defs = grove.core.Defs.new()
+    if a.make_file(name, { mut d => try { let _ = d.add_page_tag(tag, mut defs)?; "" } catch { e => e.message.clone() } }) { a.say("Created “$name” as $tag.") }
+}
+
+fn App.make_file(mut a: App, name: str, run: |mut grove.core.Doc| -> str) -> bool needs { World } {
+    let p = a.page_named(name)
+    let i = p.to_u64()
+    if a.is_real(p) { a.say("Could not make “$name”: it already exists."); return false }
+    let path = "${a.g.dir}/${a.g.file_of(p)}"
+    if (try grove.core.read_file(path)) is .Ok(_) { a.say("Could not make “$name”: another program made it."); a.watch_at = 0; return false }
+    let failed = run(mut a.g.pages[i].doc)
+    if failed.len() > 0 { a.say("Could not make “$name”: $failed"); return false }
+    a.touch(p)
+    a.save_page(i)
+}
+
+// ---- hashtags of types
+
+/// Notes which tags the block being edited had, and when it is left keeps newly typed hashtags of
+/// types as plain words: a type is given with a [[link]], or on the note's own page.
+pub fn App.watch_hashtags(mut a: App, saving: bool) {
+    let now = if a.edit is .Some(e) { Node { page: e.page, block: e.block } } else { Node { page: NONE, block: NONE } }
+    let Node { page, block } = a.tagged_at
+    if page != NONE && (saving || now != a.tagged_at) { a.plain_hashtags(page, block) }
+    if now != a.tagged_at {
+        a.tagged_at = now
+        a.tagged_was = if now.block == NONE { [] } else { grove.core.scan_tags(a.text_of(now.page, now.block)) }
+    }
+}
+
+/// Where a place in a text is once a mark was put in at each of `at`.
+fn after_marks(at: Vec<u64>, x: u64) -> u64 {
+    let n = x
+    for i in at { if i < x { n += 1 } }
+    n
+}
+
+fn App.plain_hashtags(mut a: App, p: u32, b: u32) {
+    if p.to_u64() >= a.g.pages.len() || b.to_u64() >= a.doc(p).blocks.len() || a.doc(p).path_of(b) is .None { return }
+    let text = a.text_of(p, b)
+    if !text.contains("#") || grove.core.is_query(text) { return }
+    let at: Vec<u64> = []
+    for t in grove.core.tags_in(text) { if !grove.core.has_tag(a.tagged_was, t.name) && a.is_type(t.name) { at.push(t.start) } }
+    if at.len() == 0 { return }
+    let out = ""
+    let from: u64 = 0
+    for i in at { out.push(text[from..i]); out.push("\\"); from = i }
+    out.push(text[from..])
+    a.g.pages[p.to_u64()].doc.set_content(b, out)
+    a.touch(p)
+    if a.edit.take() is .Some(e) {
+        if e.page == p && e.block == b { let was = e.input.clone(); e.input = Input { text: out.clone(), caret: after_marks(at, was.caret), anchor: after_marks(at, was.anchor), ..was } }
+        a.edit = .Some(move e)
+    }
+    a.say("Use the [[link]] picker to assign a note type.")
+}

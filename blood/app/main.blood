@@ -1,0 +1,298 @@
+/// Grove's window. `main` opens the notes and runs the window; the app itself is `App`.
+/// `--shot out.png` draws one picture with no window instead, for checks:
+///   --shot OUT [--size WxH] [--page NAME] [--tab SETTINGS] [--day DATE] [--dark] [--do STEP]...
+/// where a step is `run:COMMAND`, `key:Cmd+K`, `text:words`, `click:X,Y`, `double:X,Y`, `shift:X,Y`,
+/// `right:X,Y`, `hover:X,Y`, `wheel:X,DY`, `pan:X,DX`, `drag:X,Y>X,Y`, `end:start of a block`, `wait:MS` or `tick:`.
+namespace grove.app
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, std.sys.Host, std.os.Libc, std.tasks.PoolTasks, std.sys.FsSys, grove.core.DiskMoves } {
+        let args = std.os.args()
+        // The app's own program is the grove command too: "Grove cli …".
+        if args.len() > 0 && args[0] == "cli" { return grove.cli.run_with(args[1..].to_vec()) }
+        try { if shot_of(args) is .Some(s) { shoot(s)? } else { run_window()? }; 0 } catch {
+            grove.core.Error { message, .. } => { std.sys.Stdio.eprintln(message); 1 }
+        }
+    }
+}
+
+struct Shot { out: str, w: f32 = 1180.0, h: f32 = 780.0, page: str = "", dark: bool = false, day: str = "", tab: str = "", steps: Vec<str> = [] }
+
+/// What `--shot` asks for.
+fn shot_of(args: [str]) -> Option<Shot> {
+    let s = Shot { out: "" }
+    let i: u64 = 0
+    while i < args.len() {
+        let next = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
+        match args[i] {
+            "--shot" => { s.out = move next; i += 1 }
+            "--page" => { s.page = move next; i += 1 }
+            "--do" => { s.steps.push(move next); i += 1 }
+            "--dark" => s.dark = true
+            "--day" => { s.day = move next; i += 1 }
+            "--tab" => { s.tab = move next; i += 1 }
+            "--size" => {
+                let (w, h) = pair_of(next, "x")
+                if w > 0.0 && h > 0.0 { s.w = w; s.h = h }
+                i += 1
+            }
+            _ => {}
+        }
+        i += 1
+    }
+    if s.out.len() == 0 { .None } else { .Some(move s) }
+}
+
+fn pair_of(s: str, mark: str) -> (f32, f32) {
+    let at = std.text.find(s, mark) ?? return (0.0, 0.0)
+    ((std.num.parse_i64(s[..at]) ?? 0).to_f32(), (std.num.parse_i64(s[at + 1..]) ?? 0).to_f32())
+}
+
+/// The folder holding Paper Mono: beside the program in a bundle, else the source's own.
+fn fonts_dir() -> str needs { World } {
+    if std.sys.Env.var("GROVE_FONTS") is .Some(dir) { if dir.len() > 0 { return dir.clone() } }
+    let program = own_program()
+    let here = if program.len() > 0 { grove.core.parent_dir(program) } else { "." }
+    for dir in ["$here/../Resources/fonts", "$here/fonts", "app/fonts", "../app/fonts"] {
+        if (try std.sys.Fs.stat("$dir/PaperMono-400.ttf")) is .Ok(_) { return dir.clone() }
+    }
+    "app/fonts"
+}
+
+/// Whether macOS is in dark mode now.
+fn system_dark() -> bool needs { World } {
+    let c = std.sys.command("/usr/bin/defaults")
+    for x in ["read", "-g", "AppleInterfaceStyle"] { std.sys.arg(mut c, x) }
+    let done: Option<std.sys.Output> = try std.sys.Process.run(c)
+    if done is .Some(o) { grove.core.text_of(o.stdout).trim_start().starts_with("Dark") } else { false }
+}
+
+fn shell(s: Shown, mut sh: ui.app.Shell<Win, Msg>, w: f32, h: f32) {
+    let theme = if s.app.dark() { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
+    sh.window_with(.Main, "Grove", ui.app.WindowSpec {
+        kind: ui.app.WindowKind.Standard {
+            initial_size: ui.app.Size { w, h }
+            min: .Some(ui.app.Size { w: 560.0, h: 360.0 })
+            toolbar: .Unified { sidebar_w: 0.0 }
+        }
+        theme
+    })
+    sh.on_close(Msg.Close)
+    sh.on_quit(Msg.Close)
+    sh.every("tick", std.time.millis(if s.fades.moving() { 16 } else if s.working { 50 } else { 250 }), Msg.Tick)
+}
+
+fn set_fonts(mut r: ui.app.Runner<Win, Msg>, mut a: App, folder: str) needs { ui.WindowHost } {
+    for f in a.set.fonts(folder) {
+        let (face, spec, weight) = f
+        r.font(face, spec, weight)
+    }
+    a.m.reset()
+    a.forget_layout()
+}
+
+/// Everything between two turns of the window: the disk's work, the clipboard, the widths and
+/// pictures still missing, and the frame itself.
+fn turn(mut r: ui.app.Runner<Win, Msg>, mut s: Shown, mut jobs: Jobs, folder: str) needs { World, ui.WindowHost } {
+    jobs.turn(mut s.app)
+    s.app.organizer_tick()
+    s.working = jobs.busy()
+    for e in s.app.settle() {
+        match e {
+            .Ask { who, prompt } => jobs.ask(mut s.app, who, prompt)
+            .Tool { who, args, secs, input } => jobs.tool(mut s.app, who, args, secs, input)
+            .StopAsking { who } => jobs.stop(who)
+            .Copy { text } => { let _ = r.with_window(.Main) { mut w => let _ = w.clipboard_write(text) } }
+            .Paste => {
+                let got = ""
+                let _ = r.with_window(.Main) { mut w => if w.clipboard_read() is .Some(t) { got = t.clone() } }
+                if got.len() > 0 { s.app.paste(got) }
+            }
+            .Quit => s.closing = true
+            .Fonts => set_fonts(mut r, mut s.app, folder)
+            _ => {}
+        }
+    }
+    if r.window(.Main) is .Some(i) {
+        s.app.w = i.w
+        s.app.h = i.h
+        // The options are the window's, so they wait for it.
+        let on = std.text.join([o.0.clone() for o in FONT_OPTIONS if s.app.set.features.contains(o.0)], ",")
+        if on != s.features {
+            for f in s.app.set.fonts(folder) { let (face, _, _) = f; let _ = r.with_window(.Main) { mut w => let _ = w.font_features(face, on) } }
+            s.features = move on
+            s.app.m.reset()
+            s.app.forget_layout()
+            s.fresh = true
+        }
+    }
+    s.app.paint()
+    // A width asked for the first time was guessed; it is read now and the page laid out again.
+    for _ in 0..3 {
+        let learned = false
+        let _ = r.with_window(.Main) { mut w => learned = s.app.m.learn { text, face, size => w.measure_text(text, size, face, "") } }
+        if !learned { break }
+        s.app.forget_layout()
+        s.app.paint()
+    }
+    let missing: Vec<(str, str, Ink)> = []
+    for l in s.app.frame.layers { for g in l.glyphs {
+        let key = art_key(g)
+        if s.art.get_cloned(key) is .None { missing.push((move key, g.name.clone(), g.ink)) }
+    } }
+    for m in missing {
+        let (key, name, ink) = m
+        let picture = s.picture(name, ink)
+        if picture is .Some(px) {
+            let id = ui.ImageId.none()
+            let _ = r.with_window(.Main) { mut w => id = w.upload_image(px, ICON_SIDE, ICON_SIDE) }
+            s.art.insert(key.clone(), id)
+            s.fresh = true
+        }
+    }
+    let wanted: Vec<(str, Pic)> = []
+    for l in s.app.frame.layers { for p in l.pics { let key = pic_key(p); if s.strips.get_view(key) is .None { wanted.push((move key, p.clone())) } } }
+    if wanted.len() > 0 && s.strips.len() > 100 { s.strips.clear() }
+    for x in wanted {
+        let (key, p) = x
+        let list: Vec<Strip> = []
+        if s.app.diagrams.get_cloned(p.key) is .Some(d) {
+            for t in picture_strips(d.panels[p.panel].svg, p.w, p.h) {
+                let (px, w, h) = t
+                let id = ui.ImageId.none()
+                let _ = r.with_window(.Main) { mut win => id = win.upload_image(px, w, h) }
+                list.push(Strip { id, w: w.to_f32() / 2.0, h: h.to_f32() / 2.0 })
+            }
+        }
+        s.strips.insert(key.clone(), move list)
+        s.fresh = true
+    }
+    let ime = ui.ImeCursor { x: s.app.caret_x, y: s.app.caret_y, w: 1.0, h: 20.0, sel_start: 0, sel_end: 0, active: if s.app.edit is .Some(_) { 1 } else { 0 }, pad: 0 }
+    let _ = r.with_window(.Main) { mut w => let _ = w.set_ime_cursor(ime) }
+    // Drawn again only when something is to be seen of it: a window at rest rests.
+    let moving = s.fades.moving()
+    if !s.still { s.fades.step(s.app) }
+    if s.fresh || moving || s.fades.moving() || s.last != s.app.frame.layers {
+        s.last = s.app.frame.layers.clone()
+        s.fresh = false
+        r.invalidate(.Main)
+    }
+}
+
+/// Saves before the window goes. When that fails the window stays, once, to say so.
+fn may_close(mut s: Shown) -> bool needs { World } {
+    if s.app.save(true) || s.warned { return true }
+    s.warned = true
+    s.closing = false
+    s.app.say("A page could not be saved. Close again to leave without it.")
+    false
+}
+
+fn run_window() needs { World, ui.WindowHost } fails { grove.core.Error } {
+    let s = Shown { app: launch()? }
+    let theme = std.sys.Env.var_non_empty("GROVE_THEME") ?? ""
+    if theme == "light" || theme == "dark" { s.app.force_theme = move theme }
+    let (w, h) = pair_of(std.sys.Env.var_non_empty("GROVE_WINDOW") ?? "", "x")
+    if w < 640.0 || h < 400.0 { w = 1100.0; h = 760.0 }
+    s.app.system_dark = system_dark()
+    s.app.restyle()
+    let r = ui.app.Runner.open<Win, Msg>()
+    defer r.close()
+    r.set_quit_policy(.Explicit)
+    let folder = fonts_dir()
+    if (try std.sys.Fs.stat("$folder/PaperMono-400.ttf")) is .Err(_) { s.app.say("Paper Mono was not found: put its fonts folder beside Grove, or name it in GROVE_FONTS.") }
+    set_fonts(mut r, mut s.app, folder)
+    let looked = s.app.now
+    let jobs = Jobs {}
+    loop {
+        if !r.next(mut s, { s, mut sh => shell(s, mut sh, w, h) }, { _w, s, mut v => draw(s, mut v) }, { mut s, move m, mut c => on(mut s, move m, mut c) }) { break }
+        s.app.tick()
+        if s.app.now - looked > 2000 {
+            looked = s.app.now
+            let dark = system_dark()
+            if dark != s.app.system_dark { s.app.system_dark = dark; s.app.restyle() }
+        }
+        turn(mut r, mut s, mut jobs, folder)
+        if s.closing && may_close(mut s) { r.request_quit() }
+    }
+    let _ = s.app.save(true)
+    end_jobs(move jobs)
+}
+
+/// One step of `--do`.
+fn step(mut s: Shown, what: str) needs { World } {
+    let at = std.text.find(what, ":") ?? return
+    let rest = what[at + 1..].clone()
+    match what[..at] {
+        "run" => s.app.run(rest)
+        "tick" => s.app.tick()
+        "act" => match rest { "install" => s.app.act(Act.InstallUpdate), "check" => s.app.todo.push(.CheckUpdate { asked: true }), _ => {} }
+        "site" => s.app.act(Act.Site { what: rest })
+        "choose" => s.app.act(Act.SitePick { rel: rest })
+        "into" => s.app.act(Act.Type { what: match rest { "title" => What.SiteTitle, "intro" => What.SiteIntro, "account" => What.SiteAccount, _ => What.SiteToken } })
+        "wait" => std.time.sleep(std.time.millis(rest.parse_i64() ?? 0))
+        "beside" => s.app.act(Act.OpenBeside { name: rest.clone() })
+        "end" => {
+            for r in s.app.rows.clone() { if r.kind == .Block { let n = s.app.text_of(r.page, r.block); if n.starts_with(rest) { s.app.edit_at(r.page, r.block, n.len()); return } } }
+        }
+        "key" => s.app.key(read_key(rest))
+        "text" => s.app.text(rest)
+        "right" => { let (x, y) = pair_of(rest, ","); s.app.press_other(x, y) }
+        "double" => { let (x, y) = pair_of(rest, ","); s.app.press(x, y, 1, false, false); s.app.press(x, y, 2, false, false) }
+        "shift" => { let (x, y) = pair_of(rest, ","); s.app.press(x, y, 1, true, false) }
+        "hover" => { let (x, y) = pair_of(rest, ","); s.app.moved(x, y, false) }
+        // Two fingers at a place, by so many points: below nought goes down the page.
+        "wheel" => { let (x, dy) = pair_of(rest, ","); s.app.wheel(x, dy) }
+        "pan" => { let (x, dx) = pair_of(rest, ","); s.app.wheel(x, 0.0, dx) }
+        // The button held from the first place to the second.
+        "drag" => {
+            let half = std.text.find(rest, ">") ?? return
+            let (x, y) = pair_of(rest[..half], ",")
+            let (tx, ty) = pair_of(rest[half + 1..], ",")
+            s.app.press(x, y, 1, false, false)
+            for k in 1..11 { s.app.moved(x + (tx - x) * k.to_f32() / 10.0, y + (ty - y) * k.to_f32() / 10.0, true) }
+            s.app.dragging = false
+            s.app.moved(tx, ty, false)
+        }
+        "click" => { let (x, y) = pair_of(rest, ","); s.app.press(x, y, 1, false, false) }
+        _ => {}
+    }
+}
+
+fn shoot(shot: Shot) needs { World, ui.WindowHost } fails { grove.core.Error } {
+    let s = Shown { app: launch()?, still: true }
+    s.app.system_dark = shot.dark
+    s.app.restyle()
+    if shot.day.len() > 0 { s.app.fixed_day = shot.day.clone(); s.app.tick_clock(); s.app.show(Place { screen: .Journal }) }
+    if shot.tab.len() > 0 { s.app.run("settings"); s.app.act(Act.Tab { name: shot.tab.clone() }) }
+    if shot.page.len() > 0 { s.app.show(Place { screen: .Page, name: shot.page.clone() }) }
+    let r = ui.app.Runner.open_headless<Win, Msg>()
+    defer r.close()
+    r.set_quit_policy(.Explicit)
+    r.set_idle_wait_ms(0)
+    let folder = fonts_dir()
+    set_fonts(mut r, mut s.app, folder)
+    let failed = ""
+    let jobs = Jobs {}
+    for n in 0..shot.steps.len() + 4 {
+        let _ = r.next(mut s, { s, mut sh => shell(s, mut sh, shot.w, shot.h) }, { _w, s, mut v => draw(s, mut v) }, { mut s, move m, mut c => on(mut s, move m, mut c) })
+        if n >= 1 && n - 1 < shot.steps.len() { step(mut s, shot.steps[n - 1]) }
+        turn(mut r, mut s, mut jobs, folder)
+    }
+    let _ = r.next(mut s, { s, mut sh => shell(s, mut sh, shot.w, shot.h) }, { _w, s, mut v => draw(s, mut v) }, { mut s, move m, mut c => on(mut s, move m, mut c) })
+    end_jobs(move jobs)
+    let px: Vec<u8> = []
+    let w: u32 = 0
+    let h: u32 = 0
+    let _ = r.with_window(.Main) { mut win =>
+        let size = win.pixel_size()
+        px = Vec.filled(size.byte_len(), 0u8)
+        if win.read_pixels(mut px) == 0 { failed = "the picture could not be read" }
+        w = size.w
+        h = size.h
+    }
+    if failed.len() > 0 || px.len() == 0 { fail grove.core.Error.new("nothing was drawn $failed") }
+    for i in 0..px.len() / 4 { let b = px[i * 4]; px[i * 4] = px[i * 4 + 2]; px[i * 4 + 2] = b }
+    let png = image.png_encode(image.Image { w, h, pixels: move px }) ?? fail grove.core.Error.new("the picture could not be made")
+    if (try std.sys.Fs.write(shot.out, png)) is .Err(e) { fail grove.core.Error.new("${shot.out}: ${e.kind.message()}") }
+}

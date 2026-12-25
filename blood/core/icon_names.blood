@@ -1,0 +1,163 @@
+/// Every icon's name and group, in the picker's order. Written by gen.py from
+/// reicon/outline.idx.
+namespace grove.core
+
+priv const ICON_LIST: str = r#"doc-text Writing
+document Writing
+file-text Writing
+note Writing
+notebook Writing
+notes Writing
+stickynote Writing
+feather Writing
+pen Writing
+edit Writing
+scroll Writing
+clipboard-text Writing
+archive Writing
+folder Writing
+inbox Writing
+quote-up Writing
+user People
+users People
+group People
+people People
+user-heart People
+teacher People
+user-id People
+personalcard People
+book Reading
+book-open Reading
+book-bookmark Reading
+bookmark Reading
+bookmarks Reading
+library Reading
+graduation-cap Reading
+calendar Time
+calendar-days Time
+clock Time
+alarm Time
+hourglass Time
+history Time
+stopwatch Time
+chat Meetings and talk
+message-text Meetings and talk
+messages Meetings and talk
+comment Meetings and talk
+envelope Meetings and talk
+mailbox Meetings and talk
+phone Meetings and talk
+presentation Meetings and talk
+microphone Meetings and talk
+podcast Meetings and talk
+box Projects and tasks
+three-d-cube Projects and tasks
+package Projects and tasks
+kanban Projects and tasks
+task Projects and tasks
+checklist Projects and tasks
+list Projects and tasks
+target Projects and tasks
+flag Projects and tasks
+trophy Projects and tasks
+award Projects and tasks
+rocket Projects and tasks
+diagram-tree Projects and tasks
+hierarchy Projects and tasks
+puzzle Projects and tasks
+bulb Ideas
+magic-star Ideas
+star-sparkle Ideas
+atom Ideas
+flash Ideas
+map Places and travel
+map-point Places and travel
+location Places and travel
+compass Places and travel
+globe Places and travel
+signpost Places and travel
+route Places and travel
+airplane Places and travel
+car3 Places and travel
+ship Places and travel
+bicycle Places and travel
+suitcase Places and travel
+building Places and travel
+city Places and travel
+house Places and travel
+briefcase Money and work
+wallet Money and work
+money Money and work
+coins Money and work
+card Money and work
+receipt Money and work
+chart Money and work
+chart-pie Money and work
+graph-up Money and work
+bank3 Money and work
+shop Money and work
+cart Money and work
+tag Money and work
+ticket Money and work
+gift4 Money and work
+calculator Money and work
+heart-pulse Health and food
+pill Health and food
+stethoscope Health and food
+medical-kit Health and food
+dumbbell Health and food
+run Health and food
+meditation Health and food
+coffee Health and food
+fork-knife Health and food
+chef-hat Health and food
+pizza-slice Health and food
+cake Health and food
+wineglass Health and food
+code Code and tools
+programming Code and tools
+bug Code and tools
+data Code and tools
+server Code and tools
+cpu Code and tools
+laptop Code and tools
+mobile Code and tools
+keyboard Code and tools
+key Code and tools
+lock Code and tools
+shield Code and tools
+setting Code and tools
+designtools Code and tools
+sledgehammer Code and tools
+brush Code and tools
+palette Code and tools
+scissor Code and tools
+layers Code and tools
+music-note Media
+headphone Media
+album Media
+film Media
+clapperboard Media
+camera Media
+image Media
+video Media
+gamepad Media
+leaf Home and nature
+tree Home and nature
+paw Home and nature
+sun Home and nature
+moon Home and nature
+cloud Home and nature
+snowflake Home and nature
+droplet Home and nature
+fire Home and nature
+planet Home and nature
+bed Home and nature
+star Marks
+heart Marks
+like Marks
+pin Marks
+crown2 Marks
+lovely Marks
+face-smile Marks
+eye Marks"#

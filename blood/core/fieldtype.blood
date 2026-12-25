@@ -1,0 +1,626 @@
+/// What a tag's field takes: its type, declared on the tag's page under the field's line in the
+/// definition block, in lines a person can type (`type: choice`, `options: Draft, Published`).
+/// A field with no type line, or one Grove doesn't know, is text. A value that does not fit is
+/// still the value: shown as written, never changed on its own.
+namespace grove.core
+
+/// In the order menus list them.
+@derive(Copy, Eq)
+pub enum FieldType {
+    Text
+    Number
+    /// One of the options.
+    Choice
+    /// Any of the options, comma separated.
+    Multi
+    Date
+    Checkbox
+    Url
+    Email
+    Relation
+    Rollup
+}
+
+pub const FIELD_TYPES: [FieldType; 10] = [.Text, .Number, .Choice, .Multi, .Date, .Checkbox, .Url, .Email, .Relation, .Rollup]
+
+/// The word Grove writes for a type.
+pub fn FieldType.word(t: FieldType) -> str {
+    match t {
+        .Text => "text"
+        .Number => "number"
+        .Choice => "choice"
+        .Multi => "multi-select"
+        .Date => "date"
+        .Checkbox => "checkbox"
+        .Url => "url"
+        .Email => "email"
+        .Relation => "relation"
+        .Rollup => "rollup"
+    }
+}
+
+/// The type a word names: its own or what people call it elsewhere, whatever its case.
+pub fn type_named(word: str) -> Option<FieldType> {
+    let w = lower(trim(word))
+    for t in FIELD_TYPES { if t.word() == w { return .Some(t) } }
+    match w {
+        "string" => .Some(.Text)
+        "select" | "single select" | "single-select" => .Some(.Choice)
+        "multiselect" | "multi select" | "multi" => .Some(.Multi)
+        "e-mail" => .Some(.Email)
+        _ => .None
+    }
+}
+
+/// Whether a type picks from the field's options.
+pub fn FieldType.has_options(t: FieldType) -> bool { t == .Choice || t == .Multi }
+
+/// What Grove writes for a ticked and an unticked box.
+pub const CHECKBOX_YES: str = "Yes"
+pub const CHECKBOX_NO: str = "No"
+
+/// An option (lowercased) and its colour.
+@derive(Eq)
+pub struct OptionColor {
+    pub option: str
+    pub color: str
+}
+
+/// One `Name: value` line, and as a tag defines it its type and what goes with that.
+pub struct Field {
+    pub name: str = ""
+    pub value: str = ""
+    /// None for a line only read, not defined.
+    pub kind: Option<FieldType> = .None
+    pub options: Vec<str> = []
+    /// The colours set on the definition.
+    pub colors: Vec<OptionColor> = []
+    /// Those Grove gives the options otherwise.
+    priv automatic: Vec<OptionColor> = []
+    /// A relation's: the tag it leads to, whether it holds one link, and its name on the other
+    /// side.
+    pub target: str = ""
+    pub single: bool = false
+    pub reverse: str = ""
+    /// A rollup's: the relation it reads through, the property it reads, and what it works out.
+    pub via: str = ""
+    pub property: str = ""
+    pub calculation: str = ""
+    /// Shown on the target's side of a relation, never written there.
+    pub inverse: bool = false
+}
+
+/// A field no definition describes.
+pub fn Field.written(name: str, value: str) -> Field { Field { name: name.clone(), value: value.clone() } }
+
+pub fn Field.type_of(f: Field) -> FieldType { f.kind ?? FieldType.Text }
+
+/// A definition line's key, lowercased: what is before its colon; empty without one.
+priv fn line_key(content: str) -> str {
+    let line = first_line(content)
+    match find_text(line, 0, b":") { .Some(k) => lower(trim(line[..k])), .None => "" }
+}
+
+priv fn line_value(content: str) -> str {
+    let line = first_line(content)
+    match find_text(line, 0, b":") { .Some(k) => trim(line[k + 1..]).to_owned(), .None => "" }
+}
+
+/// Reads what a definition's row declares under the field's own line.
+pub fn Doc.field_type(d: Doc, row: u32) -> Field {
+    let f = Field {}
+    let kind: FieldType = .Text
+    for c in d.children(row) {
+        let content = d.at(c).content
+        let value = line_value(content)
+        match line_key(content) {
+            "type" => { if type_named(value) is .Some(t) { kind = t } }
+            "options" => f.options = split_options(value)
+            "relation-tag" => f.target = move value
+            "relation-limit" => f.single = value == "one"
+            "relation-reverse" => f.reverse = move value
+            "rollup-via" => f.via = move value
+            "rollup-property" => f.property = move value
+            "rollup-calculate" => f.calculation = move value
+            _ => {}
+        }
+    }
+    f.kind = .Some(kind)
+    f
+}
+
+/// An options line's list, without empty and repeated ones.
+pub fn split_options(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in std.text.split(s, ",") {
+        let o = trim(part).to_owned()
+        if o.len() > 0 && option_index(out, o) is .None { out.push(move o) }
+    }
+    out
+}
+
+pub fn option_index(options: [str], v: str) -> Option<u64> {
+    let want = trim(v).to_owned()
+    for i in 0..options.len() { if same_name(options[i], want) { return .Some(i) } }
+    .None
+}
+
+/// A multi-select value's options as written.
+pub fn multi_values(value: str) -> Vec<str> { [trim(p).to_owned() for p in std.text.split(value, ",") if trim(p).len() > 0] }
+
+/// A value read as a field's type.
+pub struct Fit {
+    /// As Grove writes it: the option's own spelling, Yes or No.
+    pub value: str
+    pub ok: bool
+}
+
+/// Reads a value as the field's type. An empty one fits every type. `format` is the graph's
+/// journal title format, for dates written as journal links.
+pub fn Field.fit(f: Field, value: str, format: str) -> Fit {
+    let v = trim(value).to_owned()
+    if v.len() == 0 { return Fit { value: "", ok: true } }
+    let ok = match f.type_of() {
+        .Relation => match relation_links(v) { .Some(links) => !f.single || links.len() <= 1, .None => false }
+        .Choice => match option_index(f.options, v) {
+            .Some(i) => { return Fit { value: f.options[i].clone(), ok: true } }
+            .None => false
+        }
+        .Multi => {
+            // In the field's order, each once, spelled as its option.
+            let parts = multi_values(v)
+            let all = true
+            for p in parts { if option_index(f.options, p) is .None { all = false } }
+            if all {
+                let on = [o.clone() for o in f.options if option_index(parts, o) is .Some(_)]
+                return Fit { value: std.text.join(on, ", "), ok: true }
+            }
+            false
+        }
+        .Number => number_value(v) is .Some(_)
+        .Url => is_url(v)
+        .Email => is_email(v)
+        .Checkbox => match lower(v) {
+            "yes" | "true" => { return Fit { value: CHECKBOX_YES, ok: true } }
+            "no" | "false" => { return Fit { value: CHECKBOX_NO, ok: true } }
+            _ => false
+        }
+        .Date => date_of(v, format) is .Some(_)
+        .Text | .Rollup => true
+    }
+    Fit { value: move v, ok }
+}
+
+/// Whether a checkbox value is ticked.
+pub fn is_checked(value: str) -> bool {
+    let v = lower(trim(value))
+    v == "yes" || v == "true"
+}
+
+/// A plain decimal number, `3`, `-4.5` or `1e6`.
+pub fn number_value(value: str) -> Option<f64> {
+    let text = trim(value).to_owned()
+    let s: [u8] = text
+    let i: u64 = 0
+    let negative = s.len() > 0 && s[0] == '-'
+    if s.len() > 0 && (s[0] == '-' || s[0] == '+') { i = 1 }
+    let whole = i
+    while i < s.len() && std.text.is_ascii_digit(s[i]) { i += 1 }
+    let whole_end = i
+    let part = i
+    if i < s.len() && s[i] == '.' {
+        i += 1
+        part = i
+        while i < s.len() && std.text.is_ascii_digit(s[i]) { i += 1 }
+    }
+    let part_end = i
+    if whole_end == whole && part_end == part { return .None }
+    // As JSON writes it, which std reads: no plus, no leading zeros, digits around the point.
+    while whole < whole_end && s[whole] == '0' { whole += 1 }
+    let json = if negative { "-" } else { "" }
+    json.push(if whole == whole_end { "0" } else { text[whole..whole_end] })
+    if part_end > part {
+        json.push(".")
+        json.push(text[part..part_end])
+    }
+    if i < s.len() && (s[i] == 'e' || s[i] == 'E') {
+        let j = i + 1
+        if j < s.len() && (s[j] == '-' || s[j] == '+') { j += 1 }
+        if j == s.len() || !all_digits(s[j..]) { return .None }
+        json.push(text[i..])
+        i = s.len()
+    }
+    if i != s.len() { return .None }
+    let .Ok(v) = try std.json.Value.parse(json) else { return .None }
+    let .Some(n) = v.as_f64() else { return .None }
+    if n - n != 0.0 { .None } else { .Some(n) }
+}
+
+/// A date value's day as `YYYY-MM-DD`: written so, as a journal's name, or as a link to either.
+pub fn date_of(value: str, format: str) -> Option<str> {
+    let v = trim(value).to_owned()
+    if v.starts_with("[[") && v.ends_with("]]") && v.len() >= 4 { v = trim(v[2..v.len() - 2]).to_owned() }
+    if (try read_date(v)) is .Ok(_) { return .Some(v) }
+    read_journal_name(v, format)
+}
+
+/// Splits a relation's value into its links, whole references only (a page's name may hold a
+/// comma); none when it holds anything else.
+pub fn relation_links(value: str) -> Option<Vec<str>> {
+    let out: Vec<str> = []
+    let text = trim(value).to_owned()
+    let s: [u8] = text
+    let i: u64 = 0
+    while i < s.len() {
+        let close: [u8] = if at_text(s, i, b"[[") { b"]]" } else if at_text(s, i, b"((") { b"))" } else { return .None }
+        let .Some(end) = find_text(s, i + 2, close) else { return .None }
+        let name = text[i + 2..end]
+        if trim(name).len() == 0 || has_any(name, b"\r\n[]") { return .None }
+        out.push(text[i..end + 2].clone())
+        i = text.len() - trim(text[end + 2..]).len()
+        if i < s.len() && s[i] == ',' {
+            i = text.len() - trim(text[i + 1..]).len()
+            if i == s.len() { return .None }
+        }
+    }
+    .Some(out)
+}
+
+/// One `@`, something before it, a host with a dot inside it, no spaces.
+pub fn is_email(v: str) -> bool {
+    let .Some(at) = find_text(v, 0, b"@") else { return false }
+    let host = v[at + 1..]
+    at > 0 && !has_any(v, b" \t\n<>,;") && !has_any(host, b"@") && has_any(host, b".") && !host.starts_with(".") && !host.ends_with(".")
+}
+
+/// Whether a value is written with a scheme: `name://` or `mailto:`. A word and a colon
+/// (`TODO:fix`, `localhost:3000`) has none.
+priv fn has_scheme(v: str) -> bool {
+    if lower(v).starts_with("mailto:") { return true }
+    match find_text(v, 0, b"://") { .Some(k) => k > 0 && !has_any(v[..k], b"/.:?#"), .None => false }
+}
+
+/// A web address with a scheme and a host, a `mailto:` one, or a bare domain; never spaces.
+pub fn is_url(v: str) -> bool {
+    if v.len() == 0 || has_any(v, b" \t\n<>\"") { return false }
+    for b in std.bytes.of_str(v) { if b < 32 || b == 127 { return false } }
+    if !has_scheme(v) {
+        return match url_host("https://$v") { .Some(h) => !h.user && is_domain(h.name), .None => false }
+    }
+    if lower(v).starts_with("mailto:") {
+        let end = std.text.find_byte_in(v, 0, v.len(), '#')
+        let q = std.text.find_byte_in(v, 0, end, '?')
+        return good_escapes(v[end..]) && is_email(v[7..q])
+    }
+    match url_host(v) { .Some(h) => h.whole.len() > 0, .None => false }
+}
+
+priv struct Host {
+    /// With its port, and without.
+    whole: str
+    name: str
+    user: bool
+}
+
+/// Every `%` starts two hex digits.
+priv fn good_escapes(v: str) -> bool {
+    let s: [u8] = v
+    for i in 0..s.len() {
+        if s[i] == '%' && !(i + 2 < s.len() && std.text.is_ascii_hexdigit(s[i + 1]) && std.text.is_ascii_hexdigit(s[i + 2])) { return false }
+    }
+    true
+}
+
+/// The host of `scheme://host/path`, or none when it is no address at all.
+priv fn url_host(v: str) -> Option<Host> {
+    let s: [u8] = v
+    let .Some(k) = find_text(s, 0, b"://") else { return .None }
+    if k == 0 || !std.text.is_ascii_alpha(s[0]) { return .None }
+    for b in s[..k] { if !std.text.is_ascii_alnum(b) && b != '+' && b != '-' && b != '.' { return .None } }
+    let hash = std.bytes.find_byte(s, k, s.len(), '#')
+    let query = std.bytes.find_byte(s, k, hash, '?')
+    let path = std.bytes.find_byte(s, k + 3, query, '/')
+    if !good_escapes(v[path..query]) || !good_escapes(v[hash..]) { return .None }
+    let from = k + 3
+    let user = false
+    for i in from..path { if s[i] == '@' { user = true; from = i + 1 } }
+    if user {
+        for b in s[k + 3..from - 1] { if !std.text.is_ascii_alnum(b) && !has_any([b], b"-._:~!$&'()*+,;=%@") { return .None } }
+        if !good_escapes(v[k + 3..from - 1]) { return .None }
+    }
+    let whole = v[from..path].clone()
+    let h: [u8] = whole
+    let end = h.len()
+    if h.len() > 0 && h[0] == '[' {
+        let .Some(close) = find_text(h, 0, b"]") else { return .None }
+        end = close + 1
+        if end < h.len() && !(h[end] == ':' && all_digits(h[end + 1..])) { return .None }
+    } else {
+        for i in 0..h.len() { if h[i] == ':' { end = i } }
+        if end < h.len() && !all_digits(h[end + 1..]) { return .None }
+    }
+    for b in h { if b < 128 && (b == '%' || (!std.text.is_ascii_alnum(b) && !has_any([b], b"-_.~!$&'()*+,;=:[]"))) { return .None } }
+    let name = whole[..end].clone()
+    .Some(Host { whole, name, user })
+}
+
+/// A domain with a dot: labels of letters, digits and hyphens, the last of two letters or more.
+priv fn is_domain(host: str) -> bool {
+    let labels = std.text.split(host, ".")
+    if labels.len() < 2 { return false }
+    for l in labels {
+        if l.len() == 0 || l.starts_with("-") || l.ends_with("-") { return false }
+        for c in l.chars() { if c != '-' && !(c < 128 && std.text.is_ascii_digit(c.to_u8())) && !is_letter(c) { return false } }
+    }
+    let n: u64 = 0
+    for c in labels[labels.len() - 1].chars() {
+        if !is_letter(c) { return false }
+        n += 1
+    }
+    n >= 2
+}
+
+/// The address to open for a value that fits: a bare host gains `https://`, an email `mailto:`.
+pub fn url_of(t: FieldType, value: str) -> str {
+    let v = trim(value).to_owned()
+    if t == .Email && !lower(v).starts_with("mailto:") { return "mailto:$v" }
+    if t == .Url && !has_scheme(v) { return "https://$v" }
+    v
+}
+
+/// What values the field takes, for a refusal.
+pub fn Field.allowed(f: Field, format: str) -> str {
+    let options = std.text.join(f.options, ", ")
+    match f.type_of() {
+        .Relation => "page links or block references"
+        .Choice => if f.options.len() == 0 { "one of its options, and it has none yet" } else { "one of: $options" }
+        .Multi => if f.options.len() == 0 { "any of its options, and it has none yet" } else { "any of: $options (separated by commas)" }
+        .Number => "a number, such as 3 or 4.5"
+        .Url => "a web address, such as https://example.com or example.com/page"
+        .Email => "an email address, such as [EMAIL]"
+        .Checkbox => "$CHECKBOX_YES or $CHECKBOX_NO"
+        .Date => "a date, such as 2026-12-05 or [[${journal_name("2026-12-05", format) ?? ""}]]"
+        .Text | .Rollup => "any text"
+    }
+}
+
+pub fn Field.refusal(f: Field, value: str, format: str) -> Error {
+    Error.new("\"${trim(value)}\" is not a value ${f.name} takes: it takes ${f.allowed(format)}")
+}
+
+/// The same text whatever its case, the spaces at its ends and `[[ ]]` around it.
+pub fn same_field_value(actual: str, want: str) -> bool { actual.len() > 0 && same_name(unlinked(actual), unlinked(want)) }
+
+priv fn unlinked(value: str) -> str {
+    let v = trim(value).to_owned()
+    if v.starts_with("[[") && v.ends_with("]]") && v.len() >= 4 { trim(v[2..v.len() - 2]).to_owned() } else { v }
+}
+
+/// Whether a value is the one a filter asks for. A choice's is the same option; a multi-select
+/// has every option asked for; a number, box or day may be written another way.
+pub fn Field.matches(f: Field, actual: str, want: str, format: str) -> bool {
+    let is_empty = trim(actual).len() == 0
+    let t = f.type_of()
+    if t == .Choice { return !is_empty && same_name(trim(actual), trim(want)) }
+    if t == .Multi {
+        let have = multi_values(actual)
+        let wanted = multi_values(want)
+        if have.len() == 0 || wanted.len() == 0 { return false }
+        for w in wanted { if option_index(have, w) is .None { return false } }
+        return true
+    }
+    if same_field_value(actual, want) { return true }
+    if is_empty { return false }
+    match t {
+        .Number => match (number_value(actual), number_value(want)) { (.Some(a), .Some(b)) => a == b, _ => false }
+        .Checkbox => {
+            let a = f.fit(actual, format)
+            let b = f.fit(want, format)
+            a.ok && b.ok && a.value == b.value
+        }
+        .Date => match (date_of(actual, format), date_of(want, format)) { (.Some(a), .Some(b)) => a == b, _ => false }
+        _ => false
+    }
+}
+
+// ---- sorting
+
+/// A value read for sorting by its field's type.
+pub struct SortKey {
+    /// 0 fits its type, 1 does not, 2 empty.
+    pub rank: u8 = 0
+    /// A number, an option's place, a box.
+    priv n: f64 = 0.0
+    /// A day, or text in lower case.
+    priv s: str = ""
+}
+
+/// Numbers by number, days by day, options in the field's order, boxes unticked first, text by
+/// text. Values that don't fit come after those that do, empty ones last.
+pub fn Field.key(f: Field, value: str, format: str) -> SortKey {
+    let v = trim(value).to_owned()
+    if v.len() == 0 { return SortKey { rank: 2 } }
+    let t = f.type_of()
+    let counted = f.calculation == "Count" || f.calculation == "Sum" || f.calculation == "Average" || f.calculation == "Unchecked"
+    if t == .Rollup && counted { t = .Number }
+    let text = lower(v)
+    match t {
+        .Choice => { if option_index(f.options, v) is .Some(i) { return SortKey { n: i.to_f64() } } }
+        .Multi => {
+            // By its first option's place, then the rest as written.
+            let fit = f.fit(v, format)
+            if fit.ok {
+                let first = std.text.find_byte_in(fit.value, 0, fit.value.len(), ',')
+                let at: f64 = match option_index(f.options, fit.value[..first]) { .Some(i) => i.to_f64(), .None => -1.0 }
+                return SortKey { n: at, s: lower(fit.value) }
+            }
+        }
+        .Url | .Email => { if f.fit(v, format).ok { return SortKey { s: move text } } }
+        .Number => { if number_value(v) is .Some(n) { return SortKey { n } } }
+        .Checkbox => {
+            let fit = f.fit(v, format)
+            if fit.ok { return SortKey { n: if fit.value == CHECKBOX_YES { 1.0 } else { 0.0 } } }
+        }
+        .Date => { if date_of(v, format) is .Some(d) { return SortKey { s: move d } } }
+        .Text | .Relation | .Rollup => { return SortKey { s: move text } }
+    }
+    SortKey { rank: 1, s: move text }
+}
+
+pub fn SortKey.is_empty(k: SortKey) -> bool { k.rank == 2 }
+
+/// Names the value a key reads: two values have one id exactly when they tie.
+pub fn SortKey.id(k: SortKey) -> str { "${k.rank} ${if k.n == 0.0 { 0.0 } else { k.n }} ${k.s}" }
+
+/// The order of two keys of one field. Descending turns only the values within a rank round:
+/// those that don't fit, and empty ones, still come last.
+pub fn compare_keys(a: SortKey, b: SortKey, desc: bool) -> Ordering {
+    if a.rank != b.rank { return if a.rank < b.rank { .Less } else { .Greater } }
+    let c: Ordering = if a.n < b.n { .Less } else if a.n > b.n { .Greater } else { std.text.cmp(a.s, b.s) }
+    if !desc { return c }
+    match c { .Less => .Greater, .Greater => .Less, .Equal => .Equal }
+}
+
+// ---- colours
+
+/// The colours a tag or an option can have, in the picker's order.
+pub const TAG_COLORS: [str; 8] = ["blue", "teal", "green", "yellow", "orange", "red", "pink", "purple"]
+
+/// Draws a tag in the text colour.
+pub const NO_COLOR: str = "none"
+
+pub fn is_tag_color(name: str) -> bool {
+    if name == NO_COLOR { return true }
+    for c in TAG_COLORS { if c == name { return true } }
+    false
+}
+
+priv fn default_color_index(name: str) -> u64 {
+    // FNV-1a: the same on every run and every machine.
+    let h: u64 = 2_166_136_261
+    for b in std.bytes.of_str(lower(trim(name))) { h = ((h ^ b.to_u64()) * 16_777_619) & 0xffff_ffff }
+    h % TAG_COLORS.len()
+}
+
+/// The colour a name takes when nothing sets one, by a stable hash of it.
+pub fn default_tag_color(name: str) -> str { TAG_COLORS[default_color_index(name)].clone() }
+
+priv fn workflow_color(value: str) -> str {
+    match lower(trim(value)) {
+        "idea" | "backlog" => "purple"
+        "research" | "in progress" | "writing" => "blue"
+        "open" | "draft" | "drafting" | "pending" => "yellow"
+        "review" | "in review" | "on hold" => "orange"
+        "published" | "done" | "complete" | "completed" | "approved" | "live" => "green"
+        "blocked" | "rejected" | "cancelled" | "canceled" => "red"
+        "scheduled" | "ready" => "teal"
+        "archived" => NO_COLOR
+        _ => ""
+    }
+}
+
+pub fn color_in(colors: [OptionColor], option: str) -> str {
+    for c in colors { if c.option == option { return c.color.clone() } }
+    ""
+}
+
+/// Colours for a field's options: familiar workflow words first, the rest each a colour used
+/// least so far. Sorted, so reordering the options changes none.
+pub fn automatic_colors(options: [str]) -> Vec<OptionColor> {
+    let out: Vec<OptionColor> = []
+    let counts: Vec<u64> = Vec.filled(TAG_COLORS.len(), 0u64)
+    let other: Vec<str> = []
+    for o in options {
+        let key = lower(o)
+        let color = workflow_color(key)
+        if color.len() == 0 {
+            other.push(move key)
+            continue
+        }
+        for i in 0..TAG_COLORS.len() { if TAG_COLORS[i] == color { counts[i] += 1 } }
+        out.push(OptionColor { option: move key, color: move color })
+    }
+    other.sort()
+    for key in other {
+        let at = default_color_index(key)
+        for i in 0..TAG_COLORS.len() { if counts[i] < counts[at] { at = i } }
+        counts[at] += 1
+        out.push(OptionColor { option: key.clone(), color: TAG_COLORS[at].clone() })
+    }
+    out
+}
+
+pub fn Field.automatic_color(f: Field, value: str) -> str {
+    let key = lower(trim(value))
+    let c = color_in(f.automatic, key)
+    if c.len() > 0 { return c }
+    let w = workflow_color(key)
+    if w.len() > 0 { w } else { default_tag_color(key) }
+}
+
+/// The colour an option is drawn in; [[NO_COLOR]] for a value that is none of them.
+pub fn Field.option_color(f: Field, value: str) -> str {
+    let key = lower(trim(value))
+    if color_in(f.automatic, key).len() == 0 && option_index(f.options, value) is .None { return NO_COLOR }
+    let set = color_in(f.colors, key)
+    if set.len() > 0 && is_tag_color(set) { set } else { f.automatic_color(value) }
+}
+
+/// Reads an `option-colors:` line's list, `name=color&…` with the names query-escaped, so their
+/// punctuation, tags and links stay out of the notes' index.
+priv fn decode_colors(text: str) -> Option<Vec<OptionColor>> {
+    let out: Vec<OptionColor> = []
+    for part in std.text.split(text, "&") {
+        if part.len() == 0 { continue }
+        if has_any(part, b";") { return .None }
+        let eq = std.text.find_byte_in(part, 0, part.len(), '=')
+        let .Some(k) = query_unescape(part[..eq]) else { return .None }
+        let .Some(color) = query_unescape(part[std.num.min(eq + 1, part.len())..]) else { return .None }
+        let option = lower(k)
+        if !is_tag_color(color) || color_in(out, option).len() > 0 { return .None }
+        out.push(OptionColor { option, color })
+    }
+    .Some(out)
+}
+
+priv fn query_unescape(v: view str) -> Option<str> {
+    if !good_escapes(v) { return .None }
+    let s: [u8] = v
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < s.len() {
+        if s[i] == '%' {
+            out.push(hex_value(s[i + 1]) * 16 + hex_value(s[i + 2]))
+            i += 3
+            continue
+        }
+        out.push(if s[i] == '+' { ' ' } else { s[i] })
+        i += 1
+    }
+    .Some(text_of(out))
+}
+
+priv fn encode_colors(colors: [OptionColor]) -> str {
+    let sorted = colors.to_vec()
+    sorted.sort_by { a, b => std.text.cmp(a.option, b.option) }
+    let parts = ["${query_escape(c.option)}=${query_escape(c.color)}" for c in sorted]
+    std.text.join(parts, "&")
+}
+
+priv fn query_escape(v: str) -> str {
+    let out: Vec<u8> = []
+    for b in std.bytes.of_str(v) {
+        if std.text.is_ascii_alnum(b) || b == '-' || b == '_' || b == '.' || b == '~' {
+            out.push(b)
+        } else if b == ' ' {
+            out.push('+')
+        } else {
+            out.push('%')
+            out.push(std.enc.hex_digit_upper((b / 16).to_u64()))
+            out.push(std.enc.hex_digit_upper((b % 16).to_u64()))
+        }
+    }
+    text_of(out)
+}
+
+priv fn is_letter(c: u32) -> bool { is_word_char(c) && !(c < 128 && c <= '9') }

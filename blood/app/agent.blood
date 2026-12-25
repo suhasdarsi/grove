@@ -1,0 +1,110 @@
+/// Settings › Agent: lets an agent such as Claude Code read and change the notes through the
+/// grove command. The app's own program is the command ("Grove cli …"); Install puts a small
+/// script that runs it in ~/.local/bin, and the skill in Claude Code's skills folder. Nothing is
+/// sent anywhere.
+namespace grove.app
+
+const SKILL_HEADER: str = "---\nname: grove\ndescription: Read, search, tag and change the user's notes in Grove, an outliner that keeps plain Markdown outlines in one folder, with the grove command. Use when the user asks about their notes, journal, pages, tasks or supertags (tags with fields), or asks to add, edit, classify, reorganise, rename or delete them.\n---\n\n"
+/// In the script Install writes, so that only a script of its own is replaced.
+const SHIM_MARK: str = "# The grove command, installed by Grove's Settings › Agent."
+const SKILL_MARK: str = "name: grove"
+const EXAMPLES: str = "G=$$(grove where --plain)\ngrove search \"$$G\" garden\ngrove append \"$$G\" today \"TODO Call [[Sam]]\"\ngrove help"
+const AGENT_PROMPT: str = "Run `grove help` and follow it to read and change my Grove notes."
+
+/// What Settings › Agent shows: whether the command and the skill are there, and the program
+/// the command would run ("" with why it cannot be installed).
+struct AgentState { command: str = "", skill: str = "", exe: str = "", why: str = "" }
+
+fn skill_path(home: str) -> str { "$home/.claude/skills/grove/SKILL.md" }
+
+fn command_path(home: str) -> str { "$home/.local/bin/grove" }
+
+fn skill_text() -> str { "$SKILL_HEADER${grove.cli.GUIDE}" }
+
+fn shim_text(exe: str) -> str { "#!/bin/sh\n$SHIM_MARK\nexec '${exe.replace("'", "'\\''")}' cli \"$$@\"\n" }
+
+/// Whether a file holds `want` ("installed"), something older of ours ("update"), nothing ("")
+/// or another's text ("other").
+fn install_state(path: str, want: str, mark: str) -> str needs { World } {
+    let read: Option<Vec<u8>> = try std.sys.Fs.read(path)
+    let .Some(data) = read else { return "" }
+    let text = grove.core.text_of(data)
+    if text == want { "installed" } else if text.contains(mark) { "update" } else { "other" }
+}
+
+/// Writes `want`, unless another file of the person's is there.
+fn install(path: str, want: str, mark: str, mode: str) needs { World } fails { grove.core.Error } {
+    if install_state(path, want, mark) == "other" { fail grove.core.Error.new("another file is there; Grove left it alone") }
+    grove.core.make_dirs(grove.core.parent_dir(path))?
+    let bytes: [u8] = want
+    grove.core.write_atomic(path, bytes)?
+    let c = std.sys.command("/bin/chmod")
+    for x in [mode.clone(), path.clone()] { std.sys.arg(mut c, x) }
+    let done: Option<std.sys.Output> = try std.sys.Process.run(c)
+    if done is .None { fail grove.core.Error.new("its permissions could not be set") }
+}
+
+/// The app this program is in, "" when it is in none.
+fn bundle_of(exe: str) -> str {
+    let at = std.text.find(exe, ".app/Contents/MacOS/") ?? return ""
+    exe[..at + 4].clone()
+}
+
+/// The program the command runs: the installed app's, never a development build's or a copy's
+/// that goes away. Gives it, or why there is none.
+fn command_exe(exe: str) -> (str, str) {
+    let bundle = bundle_of(exe)
+    if bundle.len() == 0 { return ("", "Available in the installed app, not a development build.") }
+    if bundle.starts_with("/Volumes/") || bundle.contains("/AppTranslocation/") { return ("", "Grove is running from a temporary copy. Move it to Applications and open it from there to install the command.") }
+    (exe.clone(), "")
+}
+
+fn App.look_at_agent(mut a: App) needs { World } {
+    if a.home.len() == 0 { return }
+    let (exe, why) = command_exe(a.exe)
+    let s = AgentState { skill: install_state(skill_path(a.home), skill_text(), SKILL_MARK), command: install_state(command_path(a.home), if exe.len() > 0 { shim_text(exe) } else { "" }, SHIM_MARK) }
+    s.exe = move exe
+    s.why = move why
+    a.agent = move s
+    a.stale = true
+}
+
+fn App.install_agent(mut a: App, skill: bool) needs { World } {
+    if a.home.len() == 0 { return }
+    let what = if skill { "skill" } else { "command" }
+    let done = try {
+        if skill { install(skill_path(a.home), skill_text(), SKILL_MARK, "644")? } else {
+            let (exe, why) = command_exe(a.exe)
+            if exe.len() == 0 { fail grove.core.Error.new(why) }
+            install(command_path(a.home), shim_text(exe), SHIM_MARK, "755")?
+        }
+        if skill { "Installed the skill. Ask Claude Code about your notes." } else { "Installed ~/.local/bin/grove. If your shell can't find grove, add ~/.local/bin to your PATH." }
+    } catch { grove.core.Error { message, .. } => "Could not install the $what: $message" }
+    a.say(done)
+    a.look_at_agent()
+}
+
+fn state_name(s: str) -> str { match s { "installed" => "Installed", "update" => "Update available", "other" => "Another file is there", _ => "" } }
+
+fn install_buttons(state: str, skill: bool, can: bool) -> Vec<Button> {
+    let out: Vec<Button> = []
+    if state.len() > 0 { out.push(Button { label: state_name(state), act: Act.Nothing }) }
+    if can && (state == "" || state == "update") { out.push(Button { label: if state == "update" { "Update" } else { "Install" }, on: true, act: Act.Do { effect: Effect.InstallAgent { skill } } }) }
+    out
+}
+
+fn code_row(text: str) -> Row { set_row(text, "", "code", [Button { label: "Copy", icon: "copy", act: Act.Do { effect: Effect.Copy { text: text.clone() } } }]) }
+
+fn App.set_agent(mut a: App, mut rows: Vec<Row>) {
+    let s = a.agent.clone()
+    card("Claude", [
+        set_row("Organize edited notes", "Sends each edited page and known names to Claude Code after a pause. Tagged notes stay on this Mac. Usage may be billed.", "buttons", [Button { label: if a.library.automatic { "Turn off" } else { "Turn on" }, on: a.library.automatic, act: Act.Cmd { id: "automatic" } }])
+        set_row("Claude Code", "Sign in with claude auth login in Terminal.", "buttons", [Button { label: "Ask Claude", act: Act.Cmd { id: "ask" } }])
+    ], mut rows)
+    card("Command", [
+        set_row("The grove command", if s.exe.len() > 0 { "Lets Terminal and agents list, read, search and change your pages. Goes in ~/.local/bin/grove; no password." } else { s.why }, "buttons", install_buttons(s.command, false, s.exe.len() > 0))
+        code_row(EXAMPLES)
+    ], mut rows)
+    card("Claude Code", [set_row("Grove skill", "Requires the grove command. Installs in ~/.claude/skills/grove.", "buttons", install_buttons(s.skill, true, true))], mut rows)
+    card("Other agents", [set_row("Any agent that runs commands", "Copy this prompt after installing the command.", "", []), code_row(AGENT_PROMPT)], mut rows)
+}

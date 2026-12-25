@@ -1,0 +1,142 @@
+/// Page and block references in a block's text: `[[Name]]`, `#name`, `#[[two words]]` and
+/// `((id))`, never inside code.
+namespace grove.core
+
+pub struct Refs {
+    pub pages: Vec<str> = []
+    pub blocks: Vec<str> = []
+    /// The lowercased names already in `pages`.
+    priv seen: Set<str> = Set.new<str>()
+}
+
+/// A block's references, each once: pages without regard to case, as first written.
+pub fn collect_refs(content: str, props: [Prop]) -> Refs {
+    let r = Refs {}
+    scan_text(content, mut r)
+    for p in props { if !is_supertag_marker(p.key) { scan_text(p.value, mut r) } }
+    r
+}
+
+priv fn Refs.page(mut r: Refs, name: view str) {
+    if r.seen.insert(lower(name)) { r.pages.push(name.to_owned()) }
+}
+
+/// A bracketed name is the page it names: `[[ Foo ]]` is Foo's, and `[[ ]]` names none.
+priv fn Refs.bracketed(mut r: Refs, name: view str) {
+    let t = trim(name)
+    if t.len() > 0 { r.page(t) }
+}
+
+priv fn scan_text(text: str, mut r: Refs) {
+    let bytes: [u8] = text
+    if !has_any(bytes, b"\\`#[(") { return }
+    let lines = text_lines(bytes)
+    let fence = Fence {}
+    let fenced = has_any(bytes, b"`~")
+    for i in 0..lines.len() {
+        let ln = lines[i]
+        if fenced {
+            let marks = fence.line(bytes[ln.at..ln.end], .Some(After { raw: bytes, lines: lines.view_of(), from: i + 1 }))
+            if marks || fence.is_open() { continue }
+        }
+        scan_line(text[ln.at..ln.end], mut r)
+    }
+}
+
+pub fn has_any(s: [u8], set: [u8]) -> bool {
+    for b in s { for c in set { if b == c { return true } } }
+    false
+}
+
+@inline
+pub fn at_text(s: [u8], i: u64, what: [u8]) -> bool {
+    if i + what.len() > s.len() { return false }
+    for k in 0..what.len() { if s[i + k] != what[k] { return false } }
+    true
+}
+
+/// Where `what` next starts at or after `from`.
+pub fn find_text(s: [u8], from: u64, what: [u8]) -> Option<u64> {
+    if from > s.len() { return .None }
+    let at = std.bytes.find(s, from, s.len(), what)
+    if at == s.len() { .None } else { .Some(at) }
+}
+
+/// The end of the run of tag characters from `from`.
+pub fn tag_end(line: str, from: u64) -> u64 {
+    let j = from
+    while j < line.len() {
+        let d = std.text.decode_char(line, j)
+        if !is_tag_char(d.c) { break }
+        j += d.len
+    }
+    j
+}
+
+/// The end of a literal `\#tag` or `\#[[tag]]` that starts at `at`; `at` when there is none.
+pub fn escaped_tag_end(line: str, at: u64) -> u64 {
+    let s: [u8] = line
+    if !at_text(s, at, b"\\#") { return at }
+    let name = at + 2
+    if at_text(s, name, b"[[") {
+        if find_text(s, name + 2, b"]]") is .Some(close) { if close > name + 2 { return close + 2 } }
+    }
+    let end = tag_end(line, name)
+    if end == name { at } else { end }
+}
+
+pub fn is_priority(s: [u8], i: u64) -> bool {
+    i > 0 && s[i - 1] == '[' && i + 2 < s.len() && s[i + 1] >= 'A' && s[i + 1] <= 'C' && s[i + 2] == ']'
+}
+
+priv fn scan_line(line: view str, mut r: Refs) {
+    let s: [u8] = line
+    let n = s.len()
+    let i: u64 = 0
+    while i < n {
+        let c = s[i]
+        if c == '\\' {
+            let end = escaped_tag_end(line, i)
+            i = if end > i { end } else { i + 1 }
+        } else if c == '`' {
+            // An unmatched backtick is just a character.
+            i = match find_text(s, i + 1, b"`") { .Some(j) => j + 1, .None => i + 1 }
+        } else if at_text(s, i, b"#[[") {
+            if find_text(s, i + 3, b"]]") is .Some(close) {
+                r.bracketed(line[i + 3..close])
+                i = close + 2
+            } else {
+                i += 1
+            }
+        } else if c == '#' && is_priority(s, i) {
+            i += 3
+        } else if c == '#' {
+            let end = tag_end(line, i + 1)
+            if end > i + 1 { r.page(line[i + 1..end]) }
+            i = end
+        } else if at_text(s, i, b"[[") {
+            if find_text(s, i + 2, b"]]") is .Some(close) {
+                r.bracketed(line[i + 2..close])
+                i = close + 2
+            } else {
+                i += 1
+            }
+        } else if at_text(s, i, b"((") {
+            if find_text(s, i + 2, b"))") is .Some(close) {
+                let id = line[i + 2..close].clone()
+                if !r.blocks.contains(id) { r.blocks.push(move id) }
+                i = close + 2
+            } else {
+                i += 1
+            }
+        } else {
+            i += 1
+        }
+    }
+}
+
+/// The hidden lines of a tag's definition; their values name nothing.
+pub fn is_supertag_marker(key: str) -> bool {
+    std.text.eq_ignore_ascii_case(key, "supertag-template") || std.text.eq_ignore_ascii_case(key, "supertag-icon")
+        || std.text.eq_ignore_ascii_case(key, "supertag-color")
+}

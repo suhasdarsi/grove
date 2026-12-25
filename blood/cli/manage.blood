@@ -1,0 +1,226 @@
+/// Renaming options and fields, deleting tags, deleted pages, and favorites.
+namespace grove.cli
+
+priv fn put_files(mut w: std.json.Writer, name: str, list: [grove.core.RenameFile]) {
+    w.key(name)
+    w.begin_array()
+    for f in list {
+        w.begin_object()
+        w.field_str("file", f.file)
+        w.field_u64("values", f.values)
+        count_if(mut w, "queries", f.queries)
+        text_if(mut w, "error", f.error)
+        w.end_object()
+    }
+    w.end_array()
+}
+
+priv fn put_rename(mut w: std.json.Writer, r: grove.core.RenameResult) {
+    put_files(mut w, "written", r.written)
+    put_files(mut w, "not_written", r.not_written)
+    put_files(mut w, "rolled_back", r.rolled_back)
+    put_files(mut w, "changed_since", r.changed)
+    w.field_u64("values", r.values)
+    w.field_bool("definition", r.definition)
+}
+
+/// Renames a choice field's option in the tag's definition and, unless `--definition-only`, in
+/// every note's value of it.
+priv fn cmd_rename_option(args: [str])
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    let rest = plain(args, ["--definition-only"])
+    if rest.len() != 5 { fail usage("rename-option <graph> <tag> <field> <from> <to> [--definition-only]") }
+    let tag = tag_arg(rest[1])?
+    let res = match try grove.core.rename_option(rest[0], tag, rest[2], rest[3], rest[4], rest.len() == args.len(), grove.core.backup_stamp()) {
+        .Ok(r) => r.clone(),
+        .Err(e) => grove.core.RenameResult { failure: e.message.clone() },
+    }
+    print_json { mut w =>
+        w.begin_object()
+        put_rename(mut w, res)
+        w.field_bool("default", res.default)
+        w.end_object()
+    }?
+    fail_if(res.failure)?
+}
+
+/// Why a rename from the command leaves the app's saved views: they are the app's settings, not
+/// the notes.
+priv const SAVED_VIEWS: str = "not updated: a tag's saved sort and group are the app's settings, not the notes; renaming in the app carries them"
+
+priv fn put_left(mut w: std.json.Writer, list: [grove.core.QueryNote]) {
+    w.key("queries_not_updated")
+    w.begin_array()
+    for q in list {
+        w.begin_object()
+        w.field_str("file", q.file)
+        w.field_str("page", q.page)
+        w.field_str("text", q.text)
+        w.end_object()
+    }
+    w.end_array()
+}
+
+/// Renames a tag's field in its definition, every note's line of it and the tag's live queries
+/// naming it; `--dry-run` counts and writes nothing.
+priv fn cmd_rename_field(args: [str])
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    let rest = plain(args, ["--dry-run"])
+    if rest.len() != 4 { fail usage("rename-field <graph> <tag> <old> <new> [--dry-run]") }
+    let tag = tag_arg(rest[1])?
+    let plan = grove.core.plan_field_rename(rest[0], tag, rest[2], rest[3])?
+    if rest.len() < args.len() {
+        print_json { mut w =>
+            w.begin_object()
+            w.field_str("tag", plan.tag)
+            w.field_str("from", plan.from)
+            w.field_str("to", plan.to)
+            w.field_u64("pages", plan.pages)
+            w.field_u64("blocks", plan.blocks)
+            w.field_u64("queries", plan.queries)
+            count_if(mut w, "rollups", plan.rollups)
+            w.field_str("definition", plan.definition)
+            put_files(mut w, "files", plan.files)
+            put_left(mut w, plan.left)
+            w.field_bool("dry_run", true)
+            w.field_str("saved_views", SAVED_VIEWS)
+            w.end_object()
+        }?
+        return
+    }
+    let res = match try grove.core.apply_field_rename(plan, grove.core.backup_stamp()) {
+        .Ok(r) => r.clone(),
+        .Err(e) => grove.core.RenameResult { failure: e.message.clone() },
+    }
+    print_json { mut w =>
+        w.begin_object()
+        put_rename(mut w, res)
+        w.field_u64("queries", res.queries)
+        put_left(mut w, plan.left)
+        w.field_str("saved_views", SAVED_VIEWS)
+        w.end_object()
+    }?
+    fail_if(res.failure)?
+}
+
+priv fn put_deletions(mut w: std.json.Writer, name: str, list: [grove.core.DeleteFile]) {
+    w.key(name)
+    w.begin_array()
+    for f in list {
+        w.begin_object()
+        w.field_str("file", f.file)
+        count_if(mut w, "pages", f.pages)
+        count_if(mut w, "blocks", f.blocks)
+        count_if(mut w, "fields", f.fields)
+        count_if(mut w, "fields_kept", f.fields_kept)
+        count_if(mut w, "relations", f.relations)
+        flag_if(mut w, "definition", f.definition)
+        flag_if(mut w, "recycle", f.recycle)
+        text_if(mut w, "error", f.error)
+        w.end_object()
+    }
+    w.end_array()
+}
+
+/// Deletes a tag: off every page and block that has it, then its definition. `--remove-fields`
+/// removes the fields only it defined from those notes too; `--dry-run` prints the same result
+/// and writes nothing.
+priv fn cmd_tag_delete(args: [str])
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    let rest = plain(args, ["--dry-run", "--remove-fields"])
+    if rest.len() != 2 { fail usage("tag-delete <graph> <tag> [--dry-run] [--remove-fields] (quote a tag with spaces)") }
+    let tag = tag_arg(rest[1])?
+    let res = grove.core.plan_tag_deletion(rest[0], tag, has(args, "--remove-fields"))?
+    if !has(args, "--dry-run") { res = grove.core.apply_tag_deletion(rest[0], res, grove.core.backup_stamp())? }
+    print_json { mut w =>
+        w.begin_object()
+        w.field_str("tag", res.tag)
+        w.field_bool("dry_run", res.dry_run)
+        w.field_u64("pages", res.pages)
+        w.field_u64("blocks", res.blocks)
+        w.field_u64("fields", res.fields)
+        w.field_u64("fields_kept", res.fields_kept)
+        count_if(mut w, "relations", res.relations)
+        w.field_bool("definition", res.definition)
+        text_if(mut w, "recycled", res.recycled)
+        put_deletions(mut w, "written", res.written)
+        put_deletions(mut w, "not_written", res.not_written)
+        w.end_object()
+    }?
+    fail_if(res.failure)?
+}
+
+priv fn cmd_recycled(args: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 1, "recycled <graph>")?
+    let list = grove.core.list_recycled(args[0])?
+    print_json { mut w =>
+        w.begin_array()
+        for r in list {
+            w.begin_object()
+            w.field_str("file", r.file)
+            w.field_str("from", r.from)
+            w.field_str("page", r.page)
+            w.field_str("moved", std.time.format_rfc3339(r.moved))
+            flag_if(mut w, "link", r.link)
+            w.end_object()
+        }
+        w.end_array()
+    }?
+}
+
+/// Puts a deleted page back where it was, or under another name.
+priv fn cmd_restore(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error, std.sys.IoError } {
+    let named = args.len() == 4 && args[2] == "--as"
+    if args.len() != 2 && !named { fail usage("restore <graph> <recycled file> [--as <page name>]") }
+    let to = grove.core.restore(args[0], args[1], if named { args[3] } else { "" })?
+    // The name it is under now.
+    let page = ""
+    if (try open_graph(args[0])) is .Ok(g) { for p in g.pages { if p.file == to { page = p.name.clone() } } }
+    print_json { mut w =>
+        w.begin_object()
+        w.field_str("page", page)
+        w.field_str("restored", to)
+        w.end_object()
+    }?
+}
+
+/// Deletes deleted pages for good: one file of grove/.recycle, or `--all`; `--dry-run` lists what
+/// would go. Nothing outside grove/.recycle is touched.
+priv fn cmd_purge(args: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { grove.core.Error, std.sys.IoError } {
+    let rest = plain(args, ["--all", "--dry-run"])
+    let all = has(args, "--all")
+    let dry = has(args, "--dry-run")
+    if rest.len() != (if all { 1 } else { 2 }) { fail usage("purge <graph> <recycled file>|--all [--dry-run]") }
+    let done = grove.core.purge(rest[0], rest.view_of()[1..], all, dry)?
+    // Refused, or the first failed: nothing went.
+    if done.gone.len() == 0 { fail_if(done.failure)? }
+    print_json { mut w =>
+        w.begin_object()
+        put_strings(mut w, "purged", done.gone)
+        w.field_bool("dry_run", dry)
+        w.end_object()
+    }?
+    fail_if(done.failure)?
+}
+
+/// Lists the favorites, or adds or removes one.
+priv fn cmd_favorites(args: [str]) needs { std.sys.Fs, std.sys.Stdio, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    let text = "favorites <graph> [add|remove <page>]"
+    if args.len() != 1 && args.len() != 3 { fail usage(text) }
+    if args.len() == 3 {
+        let name = grove.core.trim(args[2]).to_owned()
+        let add = args[1] == "add"
+        if name.len() == 0 || (!add && args[1] != "remove") { fail usage(text) }
+        grove.core.update_config(args[0]) { mut c =>
+            c.favorites = [f.clone() for f in c.favorites if !grove.core.same_name(f, name)]
+            if add { c.favorites.push(name.clone()) }
+        }?
+    }
+    let read = grove.core.read_config(args[0])
+    fail_if(read.problem)?
+    print_json { mut w =>
+        w.begin_object()
+        put_strings(mut w, "favorites", read.config.favorites)
+        w.end_object()
+    }?
+}

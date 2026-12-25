@@ -1,0 +1,375 @@
+/// Moving tags from a page's first block to the page.
+///
+/// Pages written before pages could carry tags often start with a block that repeats the page's
+/// title with its tag, and the tag's fields under it:
+///
+///     - Why plain text lasts #[[Blog Post]]
+///     	- Status: Draft
+///     - The first paragraph.
+///
+/// [[plan_page_tags]] finds them; [[apply_page_tags]] rewrites the pages a plan lists, and only
+/// those, into the page's own tags and fields, each file kept in grove/bak first:
+///
+///     #[[Blog Post]]
+///     Status: Draft
+///
+///     - The first paragraph.
+///
+/// Only that shape is converted: a page (not a journal day) with nothing above its first bullet;
+/// a first block that is not a task, one line, its text the page's name (ignoring case and
+/// repeated spaces) followed only by tags, each with a definition; under it only fields those
+/// tags define, one line each, nothing under them; and nothing anywhere in the graph's text
+/// naming the block's id. Every other page whose first block has a tag is listed with why it
+/// stays. A converted page is no longer a candidate, so a second run changes nothing.
+namespace grove.core
+
+/// One page the conversion rewrites, or rewrote.
+pub struct TagMove {
+    pub page: str
+    pub file: str
+    /// Of the file's bytes the plan was made from.
+    pub sha256: str
+    /// The first block's text, which goes.
+    pub removed: str
+    pub tags: Vec<str> = []
+    pub fields: Vec<Field> = []
+    /// Once applied: the file as it was.
+    pub backup: str = ""
+}
+
+/// A page left as it is, and why.
+pub struct TagSkip {
+    pub page: str
+    pub file: str
+    pub block: str = ""
+    pub reason: str
+}
+
+pub struct TagPlan {
+    pub convert: Vec<TagMove> = []
+    pub skip: Vec<TagSkip> = []
+}
+
+/// A page the conversion could not write.
+pub struct TagFailure {
+    pub page: str
+    pub file: str
+    pub error: str
+    /// Made before the write failed.
+    pub backup: str = ""
+}
+
+/// What a conversion did: every page the plan listed is in exactly one of the lists.
+pub struct TagResult {
+    pub converted: Vec<TagMove> = []
+    /// Changed since the plan, or no longer the shape.
+    pub skipped: Vec<TagSkip> = []
+    /// Could not be written; the conversion stopped there.
+    pub failed: Vec<TagFailure> = []
+    /// Not tried, after a failure.
+    pub untouched: Vec<TagMove> = []
+}
+
+/// Why the conversion stopped; empty when it did not.
+pub fn TagResult.failure(r: TagResult) -> str {
+    if r.failed.len() == 0 { "" } else { "stopped at ${r.failed[0].file}: ${r.failed[0].error}" }
+}
+
+/// The graph's pages and every page file's bytes, read once.
+priv struct Snapshot {
+    g: Graph
+    raw: Vec<Vec<u8>> = []
+    /// `raw` lowercased, for finding ids.
+    low: Vec<str> = []
+    /// Page files that are symbolic links: left alone.
+    linked: Vec<bool> = []
+}
+
+priv fn take_snapshot(dir: str) -> Snapshot needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+    let s = Snapshot { g: load_graph(dir)? }
+    for p in s.g.pages {
+        let raw: Vec<u8> = []
+        let link = false
+        if p.has_file() {
+            let path = std.path.join(dir, p.file)
+            raw = read_file(path)?
+            if (try std.sys.Fs.lstat(path)) is .Ok(st) { link = st.kind == std.sys.FileKind.Symlink }
+        }
+        s.low.push(lower(text_of(raw)))
+        s.raw.push(move raw)
+        s.linked.push(link)
+    }
+    s
+}
+
+/// What a page's first block came to: not a candidate, a reason it stays, or a conversion.
+priv struct Conversion {
+    candidate: bool = false
+    reason: str = ""
+    move_: TagMove
+    out: Vec<u8> = []
+}
+
+/// Lists what [[apply_page_tags]] would change, and what it would leave alone and why. Writes
+/// nothing.
+pub fn plan_page_tags(dir: str) -> TagPlan needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+    let snap = take_snapshot(dir)?
+    let defs = snap.g.defs()
+    let plan = TagPlan {}
+    for i in 0..snap.g.pages.len() {
+        if !snap.g.pages[i].has_file() { continue }
+        let c = snap.convert(i, mut defs)
+        if !c.candidate { continue }
+        if c.reason.len() == 0 {
+            // The conversion could not keep it first.
+            if (try can_make(dir, [backup_folder(c.move_.file)])) is .Err(e) { c.reason = e.message.clone() }
+        }
+        if c.reason.len() > 0 { plan.skip.push(c.move_.skipped(c.reason)) } else { plan.convert.push(c.move_.clone()) }
+    }
+    plan
+}
+
+priv fn TagMove.skipped(m: TagMove, reason: str) -> TagSkip {
+    TagSkip { page: m.page.clone(), file: m.file.clone(), block: m.removed.clone(), reason: reason.clone() }
+}
+
+/// Converts exactly the pages a plan lists, each only if its file still has the bytes the plan
+/// was made from and is still the shape above; any other is reported skipped. A page that can't
+/// be written stops the conversion.
+pub fn apply_page_tags(dir: str, plan: TagPlan, stamp: str) -> TagResult needs { std.sys.Fs, std.tasks.Tasks, Moves } fails { Error } {
+    let snap = take_snapshot(dir)?
+    let defs = snap.g.defs()
+    let res = TagResult {}
+    for k in 0..plan.convert.len() {
+        let m = plan.convert[k].clone()
+        let at = snap.g.pages.len()
+        for i in 0..snap.g.pages.len() { if snap.g.pages[i].file == m.file { at = i } }
+        if m.file.len() == 0 || at == snap.g.pages.len() || checksum(snap.raw[at]) != m.sha256 {
+            res.skipped.push(m.skipped("it changed since the preview"))
+            continue
+        }
+        // The plan only names files the person agreed to: the conversion is made again from the
+        // file, and must be the one they saw.
+        let c = snap.convert(at, mut defs)
+        let why = if !c.candidate {
+            "it is not a page the conversion takes"
+        } else if c.reason.len() > 0 {
+            c.reason.clone()
+        } else if c.move_.page != m.page || c.move_.removed != m.removed || c.move_.tags != m.tags || !same_values(c.move_.fields, m.fields) {
+            "its tags or fields are not the ones previewed"
+        } else {
+            ""
+        }
+        if why.len() > 0 {
+            res.skipped.push(m.skipped(why))
+            continue
+        }
+        let kept = ""
+        match try write_keeping(dir, m.file, .Some(snap.raw[at].view_of()), c.out, stamp, mut kept) {
+            .Ok(_) => {
+                let done = c.move_.clone()
+                done.backup = kept.clone()
+                res.converted.push(move done)
+            }
+            .Err(e) => {
+                if e.kind == .Changed {
+                    res.skipped.push(m.skipped("it changed since the preview"))
+                    continue
+                }
+                res.failed.push(TagFailure { page: m.page.clone(), file: m.file.clone(), error: e.message.clone(), backup: kept.clone() })
+                for rest in plan.convert.view_of()[k + 1..] { res.untouched.push(rest.clone()) }
+                return res
+            }
+        }
+    }
+    res
+}
+
+priv fn same_values(a: [Field], b: [Field]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i].name != b[i].name || a[i].value != b[i].value { return false } }
+    true
+}
+
+/// Whether a tag has a definition: a tag page with fields, or Grove's own tag.
+priv fn Snapshot.is_defined(s: Snapshot, tag: str) -> bool {
+    if same_name(tag, ACTION_ITEM) { return true }
+    let .Some(p) = s.g.find(tag) else { return false }
+    s.g.pages[p.to_u64()].doc.template() is .Some(_)
+}
+
+/// Whether any page's text, with page `at` as `out`, has an id.
+priv fn Snapshot.names(s: Snapshot, id: str, at: u64, out: [u8]) -> bool {
+    let want = lower(id)
+    for i in 0..s.low.len() { if i != at && s.low[i].contains(want) { return true } }
+    lower(text_of(out)).contains(want)
+}
+
+/// Converts a page whose first block has a tag, or says why not.
+priv fn Snapshot.convert(s: Snapshot, at: u64, mut defs: Defs) -> Conversion needs { std.sys.Fs } {
+    let p = s.g.pages[at]
+    let d = parse(s.raw[at])
+    let c = Conversion { move_: TagMove { page: p.name.clone(), file: p.file.clone(), sha256: "", removed: "" } }
+    let first = ROOT
+    for id in d.top {
+        if !d.at(id).pre {
+            first = id
+            break
+        }
+    }
+    if first == ROOT || scan_tags(d.at(first).content).len() == 0 { return c }
+    c.candidate = true
+    c.move_.sha256 = checksum(s.raw[at])
+    c.move_.removed = d.at(first).content.clone()
+    if s.linked[at] {
+        c.reason = "its file is a symbolic link"
+    } else if (try inside(s.g.dir, p.file)) is .Err(_) {
+        c.reason = "its backup folder is outside the graph, through a symbolic link"
+    } else {
+        // Each page answers for the definitions it reads itself.
+        defs.problem = ""
+        match try s.rewrite(at, d, first, mut defs, mut c.move_) {
+            .Ok(out) => c.out = out.clone(),
+            .Err(e) => c.reason = e.message.clone(),
+        }
+    }
+    c
+}
+
+/// A line's words with one space between each.
+priv fn squeezed(s: str) -> str {
+    let out = ""
+    let gap = false
+    for c in s.chars() {
+        if is_space(c) {
+            gap = out.len() > 0
+            continue
+        }
+        if gap { out.push(" ") }
+        gap = false
+        std.text.push_scalar(mut out, c)
+    }
+    out
+}
+
+/// The page's new bytes; fails with why it stays as it is.
+priv fn Snapshot.rewrite(s: Snapshot, at: u64, read: Doc, first: u32, mut defs: Defs, mut m: TagMove) -> Vec<u8> fails { Error } {
+    let p = s.g.pages[at]
+    let d = read.clone()
+    let b = read.at(first)
+    if p.journal { fail Error.new("journal days stay as they are") }
+    if b.marker.len() > 0 { fail Error.new("its first block is a task") }
+    if b.content.contains("\n") { fail Error.new("its first block has more than one line") }
+    if has_text(b.tail) { fail Error.new("text follows its first block outside the outline") }
+    if read.pre() is .Some(pre) {
+        if has_text(read.at(pre).head) || has_text(read.at(pre).tail) { fail Error.new("it has properties or text above its first block") }
+    }
+    let (title, tags) = trailing_tags(b.content)
+    if scan_tags(b.content) != tags { fail Error.new("a tag is inside its first block's text, not after it") }
+    if !same_name(squeezed(title), squeezed(p.name)) { fail Error.new("its first block's text is not the page's name") }
+    m.tags = tags.clone()
+    for t in tags {
+        s.g.unambiguous(t)?
+        if !s.is_defined(t) { fail Error.new("${tag_markdown(t)} has no definition (a tag page with fields)") }
+    }
+    let id = ""
+    for q in b.props {
+        match q.key {
+            // One plain id, or the page stays: references to it must be found.
+            "id" => {
+                if id.len() > 0 || q.value.len() == 0 || trim(q.value) != q.value || has_any(q.value, b" \t") {
+                    fail Error.new("its first block's id is unusual (more than one, or spaced)")
+                }
+                id = q.value.clone()
+            }
+            "collapsed" => {}
+            _ => fail Error.new("its first block has the property ${q.key}::"),
+        }
+    }
+    let rows: Vec<str> = []
+    for kid in b.children {
+        let c = read.at(kid)
+        let field = if c.content.contains("\n") { Option<Field>.None } else { read_field(c.content) }
+        let .Some(f) = field else { fail Error.new("\"${first_line(c.content)}\" under its first block is not a field") }
+        if find_field(m.fields, f.name) is .Some(_) { fail Error.new("the field \"${f.name}\" is under it twice") }
+        if c.children.len() > 0 || c.props.len() > 0 || has_text(c.tail) { fail Error.new("the field \"${f.name}\" has more under it") }
+        if defs.spelled(tags, f.name) is .None { fail Error.new("no tag of its first block defines the field \"${f.name}\"") }
+        m.fields.push(move f)
+        rows.push(c.content.clone())
+    }
+    defs.settled()?
+
+    // The new header: the blank lines there were above the first block, the tag line, the fields,
+    // then the blank lines that were in and after the block, which kept the outline apart.
+    let own = split_lines(b.head)
+    let end = if own.len() > 0 && own[0].end.len() > 0 { own[0].end.clone() } else { std.bytes.of_str(read.newline) }
+    let head: Vec<OutLine> = match read.pre() { .Some(pre) => split_lines(read.at(pre).head), .None => [] }
+    head.push(OutLine { text: std.bytes.of_str(std.text.join([tag_markdown(t) for t in tags], " ")), end: end.clone() })
+    for row in rows { head.push(OutLine { text: std.bytes.of_str(row), end: end.clone() }) }
+    let kept = split_lines(b.tail)
+    for kid in b.children { for ln in split_lines(read.at(kid).tail) { kept.push(ln.clone()) } }
+    let below: Vec<u32> = [x for x in read.top if x != first && !read.at(x).pre]
+    if kept.len() == 0 && below.len() > 0 { kept.push(OutLine { text: [], end: end.clone() }) }
+    for ln in kept { head.push(ln.clone()) }
+    if below.len() == 0 {
+        // The file ends as the block did.
+        let k = head.len() - 1
+        head[k].end = read.last_line_end(first)
+    }
+    d.top = below.clone()
+    let body = d.body_bytes()
+    let made = d.add(Block { pre: true, head: join_lines(head.view_of()) })
+    d.reread_pre(made)
+    d.insert_child(ROOT, 0, made)
+    let out = d.to_bytes()
+
+    let re = parse(out)
+    let got = re.header(mut defs)
+    let lines = match re.pre() { .Some(pre) => file_lines(re.at(pre).head).len(), .None => 0 }
+    if lines != head.len() || !std.bytes.eq(re.body_bytes(), body) || got.tags != tags || !same_values(got.fields, m.fields) {
+        fail Error.new("it would not read back the same once converted")
+    }
+    if id.len() > 0 && s.names(id, at, out) { fail Error.new("other text names its first block's id") }
+    out
+}
+
+priv fn split_lines(raw: [u8]) -> Vec<OutLine> {
+    [OutLine { text: raw[ln.at..ln.end].to_vec(), end: raw[ln.end..ln.next].to_vec() } for ln in file_lines(raw)]
+}
+
+/// How the last line a block and its children own ends.
+priv fn Doc.last_line_end(d: Doc, id: u32) -> Vec<u8> {
+    let at = id
+    while d.children(at).len() > 0 { at = d.children(at)[d.children(at).len() - 1] }
+    let b = d.at(at)
+    let lines = split_lines(if b.tail.len() > 0 { b.tail.view_of() } else { b.head.view_of() })
+    if lines.len() == 0 { [] } else { lines[lines.len() - 1].end.clone() }
+}
+
+/// Splits a line into its text and the tags at its end, each after a space:
+/// `Title #[[Blog Post]] #idea` is `Title` and both.
+priv fn trailing_tags(line: str) -> (str, Vec<str>) {
+    let tags: Vec<str> = []
+    let s = without_end_space(line).to_owned()
+    loop {
+        let name = ""
+        let at: Option<u64> = .None
+        if s.ends_with("]]") {
+            if (try std.text.rfind(s, "#[[")) is .Ok(k) {
+                name = if k + 3 <= s.len() - 2 { trim(s[k + 3..s.len() - 2]).to_owned() } else { "" }
+                if name.len() > 0 && !has_any(name, b"[]") { at = .Some(k) }
+            }
+        } else if (try std.text.rfind(s, "#")) is .Ok(k) {
+            name = s[k + 1..].clone()
+            let whole = name.len() > 0
+            for c in name.chars() { if !is_tag_char(c) { whole = false } }
+            if whole { at = .Some(k) }
+        }
+        let .Some(k) = at else { break }
+        if k > 0 && s.byte(k - 1) != ' ' && s.byte(k - 1) != '\t' { break }
+        tags.push(move name)
+        s = without_end_space(s[..k]).to_owned()
+    }
+    tags.reverse()
+    (s, tags)
+}

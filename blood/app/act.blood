@@ -1,0 +1,633 @@
+/// What a click, a menu's line or a shortcut does.
+namespace grove.app
+
+pub enum Act {
+    Nothing
+    StartWriting { page: u32 }
+    StartUnder { page: u32, block: u32 }
+    EditHere { page: u32, block: u32 }
+    OpenPage { name: str }
+    OpenFact { key: str }
+    OpenReview { key: str }
+    OpenSource { rel: str, quote: str }
+    Answer { rel: str, i: u64, name: str }
+    UndoLibrary
+    InstallUpdate
+    RestartUpdate
+    StopUpdate
+    Organize
+    StopOrganizing
+    Automatic { on: bool }
+    KnowledgeMenu
+    TogglePanel
+    ChatFocus
+    ChatSend
+    ChatStop
+    ChatNew
+    ChatClose
+    ChatCheck
+    ChatCopy { i: u64 }
+    ChatAttach { on: bool }
+    ChatPick { effort: bool }
+    ChatSet { effort: bool, value: str }
+    OpenTag { name: str }
+    OpenGroup { name: str }
+    OpenBeside { name: str }
+    BlockBeside { page: u32, block: u32 }
+    ShutBeside { i: u64 }
+    PaneGrip
+    /// A tag's page, where its fields are.
+    EditDefinition { name: str }
+    TagOptions { page: u32 }
+    NewTagged { page: u32 }
+    QueryGroup { page: u32, block: u32 }
+    SetText { page: u32, block: u32, text: str }
+    ClearFilter
+    ChooseTrash { i: u64 }
+    Drop { key: str }
+    Feature { tag: str }
+    PaletteMode { dark: bool }
+    RestoreKey { id: str }
+    RestoreKeys
+    OpenBlock { page: u32, block: u32 }
+    Go { screen: Screen }
+    Row { row: u64 }
+    Zoom { page: u32, block: u32 }
+    Fold { page: u32, block: u32 }
+    Check { page: u32, block: u32 }
+    Retitle { page: u32 }
+    PageField { page: u32, name: str }
+    BlockField { page: u32, block: u32, name: str }
+    /// A field of a page (`block` NONE) or a block takes a value; `join` adds or takes away one of several.
+    SetField { page: u32, block: u32, name: str, value: str, join: bool }
+    AddTag { page: u32 }
+    PutTag { page: u32, name: str }
+    DropTag { page: u32, name: str }
+    Toggle { what: str }
+    Cmd { id: str }
+    Pick { i: u64 }
+    Dismiss
+    Yes
+    PageMenu { name: str }
+    /// A command for a page that may not be the one shown.
+    For { name: str, id: str }
+    PickDay { day: str }
+    Month { by: i64 }
+    ReplaceAll
+    NextMatch { on: bool }
+    CloseFind
+    FindMode { regex: bool }
+    ReplaceOne
+    Type { what: What }
+    Tab { name: str }
+    Record { id: str }
+    View { tag: str, view: TagView }
+    ViewMenu { page: u32, what: str }
+    DefMenu { page: u32, name: str }
+    DefType { page: u32, name: str, kind: grove.core.FieldType }
+    DefSpec { page: u32, spec: grove.core.Field }
+    SpecMenu { page: u32, name: str, part: str }
+    LinksMenu { page: u32, block: u32, name: str }
+    Link { page: u32, block: u32 }
+    LinkNew { name: str }
+    Unlink { link: str }
+    LinkDone
+    MakeTyped { name: str, tag: str }
+    NewType { name: str }
+    MakeType { name: str, typed: str }
+    /// What the right button opens over a tag, and over a tag on its page.
+    TagMenu { name: str }
+    ChipMenu { page: u32, name: str }
+    IconMenu { page: u32 }
+    PutIcon { page: u32, name: str }
+    PutColor { page: u32, name: str }
+    AskTrash { name: str }
+    AskDeleteTag { tag: str }
+    AskPurge { file: str, page: str }
+    AskEmpty
+    Pref { key: str, value: str }
+    PrefFlag { key: str, on: bool }
+    PrefNumber { key: str, n: i64 }
+    Calendar { page: u32, block: u32, name: str, month: str }
+    Site { what: str }
+    SitePick { rel: str }
+    Do { effect: Effect }
+}
+
+pub struct Command { id: str, name: str, group: str, key: str = "", scope: u8 = 0u8, menu: str = "" }
+
+// A command's scope: the whole window, the block edited, or that and blocks chosen.
+const WINDOW: u8 = 0
+const EDITED: u8 = 1
+const BLOCKS: u8 = 2
+
+const COMMANDS: [Command; 50] = [
+    Command { id: "about", name: "About Grove", group: "App & window", menu: "app" }
+    Command { id: "settings", name: "Settings…", group: "App & window", key: "Cmd+,", menu: "app" }
+    Command { id: "shortcuts", name: "Keyboard shortcuts", group: "App & window", key: "Cmd+/", menu: "Help" }
+    Command { id: "sidebar", name: "Show or hide the sidebar", group: "App & window", key: "Cmd+\\", menu: "View" }
+    Command { id: "darkMode", name: "Toggle dark mode", group: "App & window", key: "Ctrl+Cmd+D", menu: "View" }
+    Command { id: "search", name: "Search pages and blocks", group: "Navigate", key: "Cmd+K", menu: "Go" }
+    Command { id: "back", name: "Back", group: "Navigate", key: "Cmd+[", menu: "Go" }
+    Command { id: "forward", name: "Forward", group: "Navigate", key: "Cmd+]", menu: "Go" }
+    Command { id: "journals", name: "Journals", group: "Navigate", menu: "Go" }
+    Command { id: "trash", name: "Trash", group: "Navigate", menu: "Go" }
+    Command { id: "dayBefore", name: "The day before", group: "Navigate", menu: "Go" }
+    Command { id: "dayAfter", name: "The day after", group: "Navigate", menu: "Go" }
+    Command { id: "goDay", name: "Go to a day…", group: "Navigate", menu: "Go" }
+    Command { id: "newPage", name: "New page", group: "Page", key: "Cmd+N", menu: "File" }
+    Command { id: "renamePage", name: "Rename page", group: "Page", menu: "File" }
+    Command { id: "tagPage", name: "Add tag to page", group: "Page", menu: "File" }
+    Command { id: "deletePage", name: "Move page to Trash", group: "Page", menu: "File" }
+    Command { id: "deleteTag", name: "Delete tag…", group: "Page", menu: "File" }
+    Command { id: "favorite", name: "Favorite", group: "Page", menu: "File" }
+    Command { id: "copyPage", name: "Copy page as Markdown", group: "Page", menu: "Edit" }
+    Command { id: "revealPage", name: "Show the page's file", group: "Page", menu: "File" }
+    Command { id: "find", name: "Find in page", group: "Writing", key: "Cmd+F", menu: "Edit" }
+    Command { id: "replace", name: "Find and replace", group: "Writing", key: "Alt+Cmd+F", menu: "Edit" }
+    Command { id: "focusMode", name: "Focus mode", group: "Writing", key: "Shift+Cmd+\\", menu: "View" }
+    Command { id: "typewriter", name: "Typewriter mode", group: "Writing", key: "Shift+Cmd+T", menu: "View" }
+    Command { id: "blockFocus", name: "Block focus", group: "Writing", key: "Shift+Cmd+P", menu: "View" }
+    Command { id: "textBigger", name: "Bigger text", group: "Writing", key: "Cmd+=", menu: "View" }
+    Command { id: "textSmaller", name: "Smaller text", group: "Writing", key: "Cmd+-", menu: "View" }
+    Command { id: "textActual", name: "Actual text size", group: "Writing", key: "Cmd+0", menu: "View" }
+    Command { id: "cycleTask", name: "Cycle TODO, DOING, DONE", group: "Editing", key: "Cmd+Enter", scope: 1, menu: "Block" }
+    Command { id: "zoomIn", name: "Zoom into the block", group: "Editing", key: "Cmd+.", scope: 1, menu: "Block" }
+    Command { id: "zoomOut", name: "Zoom out", group: "Editing", key: "Alt+Cmd+,", scope: 1, menu: "Block" }
+    Command { id: "collapse", name: "Collapse", group: "Editing", key: "Cmd+Up", scope: 1, menu: "Block" }
+    Command { id: "expand", name: "Expand", group: "Editing", key: "Cmd+Down", scope: 1, menu: "Block" }
+    Command { id: "openLink", name: "Open the link at the caret", group: "Editing", key: "Cmd+O", scope: 1, menu: "Block" }
+    Command { id: "moveUp", name: "Move up", group: "Editing", key: "Alt+Shift+Up", scope: 2, menu: "Block" }
+    Command { id: "moveDown", name: "Move down", group: "Editing", key: "Alt+Shift+Down", scope: 2, menu: "Block" }
+    Command { id: "bold", name: "Bold", group: "Format", key: "Cmd+B", scope: 1, menu: "Format" }
+    Command { id: "italic", name: "Italic", group: "Format", key: "Cmd+I", scope: 1, menu: "Format" }
+    Command { id: "strike", name: "Strikethrough", group: "Format", key: "Cmd+Shift+X", scope: 1, menu: "Format" }
+    Command { id: "code", name: "Inline code", group: "Format", key: "Cmd+E", scope: 1, menu: "Format" }
+    Command { id: "highlight", name: "Highlight", group: "Format", key: "Cmd+Shift+H", scope: 1, menu: "Format" }
+    Command { id: "pageLink", name: "Link to a page", group: "Format", key: "Cmd+L", scope: 1, menu: "Format" }
+    Command { id: "toText", name: "Text", group: "Turn into", key: "Alt+Cmd+0", scope: 2, menu: "Turn into" }
+    Command { id: "toH1", name: "Heading 1", group: "Turn into", key: "Alt+Cmd+1", scope: 2, menu: "Turn into" }
+    Command { id: "toH2", name: "Heading 2", group: "Turn into", key: "Alt+Cmd+2", scope: 2, menu: "Turn into" }
+    Command { id: "toH3", name: "Heading 3", group: "Turn into", key: "Alt+Cmd+3", scope: 2, menu: "Turn into" }
+    Command { id: "toTask", name: "Task", group: "Turn into", scope: 2, menu: "Turn into" }
+    Command { id: "toQuote", name: "Quote", group: "Turn into", scope: 2, menu: "Turn into" }
+    Command { id: "toCode", name: "Code block", group: "Turn into", scope: 2, menu: "Turn into" }
+]
+
+/// The key a command has: the person's own, or the one it comes with.
+pub fn App.binding(a: App, c: Command) -> Key {
+    for k in a.set.keys { if k.id == c.id { return read_key(k.key) } }
+    read_key(c.key)
+}
+
+fn App.on_page(a: App) -> bool { a.screen == .Page }
+
+pub fn App.enabled(mut a: App, id: str) -> bool {
+    match id {
+        "back" => a.back.len() > 0, "forward" => a.fwd.len() > 0
+        "renamePage" | "deletePage" => a.on_page() && !a.g.pages[a.page.to_u64()].journal
+        "tagPage" | "favorite" | "publish" => a.on_page()
+        "copyPage" | "revealPage" | "find" | "replace" => a.on_note()
+        "deleteTag" => (a.on_page() || a.screen == .Tag) && a.is_tag(a.page) && !grove.core.same_name(a.name(a.page), grove.core.ACTION_ITEM)
+        "zoomOut" => a.zoom != NONE
+        _ => {
+            for c in COMMANDS {
+                if c.id == id {
+                    if c.scope == EDITED { return a.edit is .Some(_) }
+                    if c.scope == BLOCKS { return a.edit is .Some(_) || a.chosen is .Some(_) }
+                }
+            }
+            true
+        }
+    }
+}
+
+pub fn App.run(mut a: App, id: str) {
+    if !a.enabled(id) { return }
+    match id {
+        "about" => { a.tab = "About"; a.go(.Settings) }
+        "settings" => { if a.screen == .Settings { a.go_back() } else { a.tab = "General"; a.go(.Settings) } }
+        "shortcuts" => { a.tab = "Shortcuts"; a.go(.Settings) }
+        "sidebar" => { if a.focus_mode { a.focus_mode = false } else if a.compact() { a.drawer = !a.drawer } else { a.side_hidden = !a.side_hidden }; a.stale = true }
+        "darkMode" => a.act(Act.Pref { key: "theme", value: if a.dark() { "light" } else { "dark" } })
+        "search" => a.open_palette()
+        "back" => a.go_back()
+        "ask" => { if a.screen == .Settings { a.go_back() }; a.open_chat() }
+        "automatic" => a.todo.push(.Automatic { on: !a.library.automatic })
+        "publish" => a.open_publish(a.page)
+        "forward" => a.go_forward()
+        "journals" => a.go(.Journal)
+        "trash" => a.go(.Trash)
+        "dayBefore" => a.step_day(-1)
+        "dayAfter" => a.step_day(1)
+        "goDay" => { let month = a.today.clone(); a.open_calendar(NONE, NONE, "", month) }
+        "newPage" => {
+            let name = "Untitled"
+            let n: u64 = 2
+            while a.g.find(name) is .Some(_) { name = "Untitled $n"; n += 1 }
+            a.open_named(name)
+            a.start_typing(What.Title { page: a.page }, name)
+        }
+        "renamePage" => { let name = a.name(a.page); a.start_typing(What.Title { page: a.page }, name) }
+        "tagPage" => a.act(Act.AddTag { page: a.page })
+        "deletePage" => a.act(Act.AskTrash { name: a.name(a.page) })
+        "deleteTag" => a.act(Act.AskDeleteTag { tag: a.name(a.page) })
+        "favorite" => { let name = a.name(a.page); a.toggle_favorite(name) }
+        "copyPage" => {
+            let text = grove.core.text_of(a.doc(a.page).to_bytes())
+            a.todo.push(.Copy { text })
+            let name = a.shown_name(a.page)
+            a.say("Copied “$name” as Markdown.")
+        }
+        "revealPage" => { let rel = a.g.file_of(a.page); a.todo.push(.Reveal { path: "${a.g.dir}/$rel" }) }
+        "find" => a.open_find(false)
+        "replace" => a.open_find(true)
+        "focusMode" => { a.focus_mode = !a.focus_mode; a.stale = true }
+        "typewriter" => { a.set.typewriter = !a.set.typewriter; a.todo.push(.KeepFlag { key: "typewriter", on: a.set.typewriter }); a.follow = true; a.stale = true }
+        "blockFocus" => { a.set.block_focus = !a.set.block_focus; a.todo.push(.KeepFlag { key: "blockFocus", on: a.set.block_focus }) }
+        "textBigger" => a.zoom_text(1)
+        "textSmaller" => a.zoom_text(-1)
+        "textActual" => a.zoom_text(0)
+        "cycleTask" => a.cycle_task()
+        "zoomIn" => if a.edit.clone() is .Some(e) { a.page = e.page; a.zoom_to(e.block); a.edit_at(e.page, e.block, e.input.caret) }
+        "zoomOut" => a.zoom_out()
+        "collapse" | "expand" => if a.edit.clone() is .Some(e) {
+            let block = a.block(e.page, e.block)
+            if block.children.len() > 0 && block.collapsed == (id == "expand") && !a.is_note(e.page, e.block) { a.fold(e.page, e.block) }
+        }
+        "openLink" => if a.edit.clone() is .Some(e) { if link_at(e.input.text, e.input.caret) is .Some(t) { a.follow_link(t) } }
+        "moveUp" => a.move_blocks(true)
+        "moveDown" => a.move_blocks(false)
+        "bold" => a.wrap("**", "**")
+        "italic" => a.wrap("_", "_")
+        "strike" => a.wrap("~~", "~~")
+        "code" => a.wrap("`", "`")
+        "highlight" => a.wrap("==", "==")
+        "pageLink" => a.wrap("[[", "]]")
+        "toText" => a.turn_blocks("text")
+        "toH1" => a.turn_blocks("h1")
+        "toH2" => a.turn_blocks("h2")
+        "toH3" => a.turn_blocks("h3")
+        "toTask" => a.turn_blocks("task")
+        "toQuote" => a.turn_blocks("quote")
+        "toCode" => a.turn_blocks("code")
+        _ => {}
+    }
+}
+
+pub fn App.zoom_out(mut a: App) {
+    if a.zoom == NONE { return }
+    let at = a.doc(a.page).path_of(a.zoom) ?? []
+    let to = if at.len() < 2 { NONE } else { match a.doc(a.page).locate(at[..at.len() - 1]) { .Some(x) => x.id, .None => NONE } }
+    let keep = a.edit.clone()
+    a.zoom_to(to)
+    if keep is .Some(e) { a.edit_at(e.page, e.block, e.input.caret) }
+}
+
+fn App.zoom_text(mut a: App, by: i64) {
+    let now = (a.look.ts.body.size + 0.5).to_i64()
+    let to: i64 = 0
+    if by != 0 {
+        to = now
+        for k in 0..TEXT_SIZES.len() {
+            let s = TEXT_SIZES[if by > 0 { k } else { TEXT_SIZES.len() - 1 - k }].to_i64()
+            if by > 0 && s > now || by < 0 && s < now { to = s; break }
+        }
+    }
+    a.act(Act.PrefNumber { key: "textSize", n: to })
+}
+
+pub fn App.is_favorite(a: App, name: str) -> bool { grove.core.has_tag(a.favorites, name) }
+
+fn App.toggle_favorite(mut a: App, name: str) {
+    if a.is_favorite(name) { a.favorites = [f.clone() for f in a.favorites if !grove.core.same_name(f, name)] } else { a.favorites.push(name.clone()) }
+    a.todo.push(.Favorites)
+}
+
+/// Does what was asked for.
+pub fn App.act(mut a: App, act: Act) {
+    match act {
+        .Nothing => {}
+        .StartWriting { page } => {
+            let p = page
+            a.cur = p
+            let made = NONE
+            let _ = a.change({ mut d => made = d.append(grove.core.ROOT, "", []); "" })
+            if made == NONE { return }
+            a.edit_at(p, made, 0)
+        }
+        .EditHere { page, block } => a.edit_at(page, block, 0)
+        .StartUnder { page, block } => {
+            a.cur = page
+            let _ = a.change({ mut d => add_first(mut d, block, ""); "" })
+            let kids = a.block(page, block).children.clone()
+            if kids.len() > 0 { a.edit_at(page, kids[0], 0) }
+        }
+        .OpenPage { name } => a.open_named(name)
+        .OpenFact { key } => a.go_to(Place { screen: .Object, name: key.clone() })
+        .OpenReview { key } => a.go_to(Place { screen: .Review, name: key.clone() })
+        .OpenSource { rel, quote } => a.open_source(rel, quote)
+        .Answer { rel, i, name } => a.todo.push(.Answer { rel: rel.clone(), i, name: name.clone() })
+        .UndoLibrary => a.todo.push(.UndoLibrary)
+        .Organize => { a.leave(); a.todo.push(.Organize { page: a.page }) }
+        .StopOrganizing => a.stop_organizing()
+        .Automatic { on } => a.todo.push(.Automatic { on })
+        .KnowledgeMenu => a.knowledge_menu()
+        .TogglePanel => a.toggle_panel()
+        .ChatFocus => a.focus_chat()
+        .ChatSend => a.send_chat()
+        .ChatStop => a.stop_chat()
+        .ChatNew => a.new_chat()
+        .ChatClose => a.close_chat()
+        .ChatCheck => a.check_claude()
+        .ChatCopy { i } => if i < a.chat.turns.len() { a.chat.copied = i; a.chat.copied_until = a.now + 1500; a.todo.push(.Copy { text: a.chat.turns[i].answer.clone() }) }
+        .ChatAttach { on } => { a.chat.attached = if on { a.page } else { NONE }; a.stale = true; if !a.is_typing(What.Draft) { a.start_typing(What.Draft, a.chat.draft.clone()) } }
+        .ChatPick { effort } => a.chat_menu(effort)
+        .ChatSet { effort, value } => { a.menu = .None; if effort { a.chat.effort = value.clone() } else { a.chat.model = value.clone() }; a.start_typing(What.Draft, a.chat.draft.clone()) }
+        .OpenTag { name } => { a.menu = .None; let p = a.page_named(name); a.go_to(Place { screen: .Tag, name: a.name(p) }) }
+        .OpenGroup { name } => a.open_collection(name)
+        .OpenBeside { name } => { let p = a.page_named(name); a.open_beside(p, NONE) }
+        .BlockBeside { page, block } => a.open_beside(page, block)
+        .ShutBeside { i } => a.close_beside(i)
+        .InstallUpdate => a.todo.push(.InstallUpdate)
+        .RestartUpdate => a.todo.push(.RestartUpdate)
+        .StopUpdate => a.stop_update()
+        .PaneGrip => a.pane_drag = true
+        .EditDefinition { name } => { a.menu = .None; a.edit_definition(name) }
+        .TagOptions { page } => a.tag_options(page)
+        .NewTagged { page } => a.new_tagged(page)
+        .QueryGroup { page, block } => a.query_menu(page, block)
+        .SetText { page, block, text } => { a.menu = .None; a.cur = page; let _ = a.do_op("set_content", block, 0, text) }
+        .ClearFilter => { a.end_typing(false); a.filter = ""; a.stale = true }
+        .ChooseTrash { i } => { a.trash_at = i; a.end_typing(true) }
+        .Drop { key } => a.open_drop(key)
+        .Feature { tag } => {
+            if a.set.features.contains(tag) { a.set.features = [f.clone() for f in a.set.features if f != tag] } else { a.set.features.push(tag.clone()) }
+            a.todo.push(.KeepFeatures)
+            a.todo.push(.Fonts)
+            a.restyle()
+        }
+        .PaletteMode { dark } => { a.palette_dark = dark; a.stale = true }
+        .RestoreKey { id } => a.restore_key(id)
+        .RestoreKeys => { a.set.keys = []; a.todo.push(.ForgetKeys); a.key_note = "Every shortcut is back to its default."; a.stale = true }
+        .OpenBlock { page, block } => a.open_block(page, block)
+        .Go { screen } => a.go(screen)
+        .Row { .. } => {}
+        .Zoom { page, block } => {
+            if page != a.page { a.open_page(page) }
+            a.edit = .None
+            a.chosen = .None
+            a.zoom_to(block)
+        }
+        .Fold { page, block } => { a.menu = .None; if a.is_note(page, block) { if page != a.page { a.open_page(page) }; a.zoom_to(block) } else { a.fold(page, block) } }
+        .Check { page, block } => a.check(page, block)
+        .Retitle { page } => { let name = a.name(page); if !a.g.pages[page.to_u64()].journal { a.start_typing(What.Title { page }, name) } }
+        .PageField { page, name } => a.open_field(page, NONE, name)
+        .BlockField { page, block, name } => a.open_field(page, block, name)
+        .SetField { page, block, name, value, join } => a.set_field(page, block, name, value, join)
+        .AddTag { page } => a.open_tag_menu(page)
+        .PutTag { page, name } => a.put_tag(page, name)
+        .DropTag { page, name } => {
+            a.menu = .None
+            a.cur = page
+            let defs = a.g.defs()
+            let _ = a.change({ mut d => try { let _ = d.remove_page_tag(name, mut defs)?; "" } catch { e => e.message.clone() } })
+        }
+        .Toggle { what } => match what {
+            "linked" => { a.linked_closed = !a.linked_closed; a.stale = true }
+            "unlinked" => { a.unlinked_open = !a.unlinked_open; a.stale = true }
+            _ => {}
+        }
+        .Cmd { id } => { a.menu = .None; a.run(id) }
+        .Pick { i } => a.pick(i)
+        .Dismiss => { if a.menu is .Some(m) { if m.own == "relation" { a.end_linking() } }; a.menu = .None; a.asking = .None; a.recording = "" }
+        .Yes => if a.asking.clone() is .Some(q) { a.asking = .None; a.act(q.act) }
+        .PageMenu { name } => a.page_menu(name)
+        .For { name, id } => {
+            a.menu = .None
+            if id == "favorite" { a.toggle_favorite(name) } else { if a.screen != .Page || !grove.core.same_name(a.name(a.page), name) { a.open_named(name) }; a.run(id) }
+        }
+        .PickDay { day } => a.pick_day(day)
+        .Month { by } => a.turn_month(by)
+        .ReplaceAll => a.replace_all()
+        .NextMatch { on } => a.next_match(on)
+        .CloseFind => { a.find = .None; a.end_typing(false); a.stale = true }
+        .ReplaceOne => a.replace_one()
+        .FindMode { regex } => a.find_mode(regex)
+        .Type { what } => { let text = a.first_text(what); a.start_typing(what.clone(), text) }
+        .Tab { name } => { a.end_typing(true); a.tab = name.clone(); a.scroll = 0.0; a.stale = true; a.filter = ""; a.key_note = ""; a.recording = ""; a.plan = .None; if name == "Themes" { a.palette_dark = a.dark() }; if name == "Agent" { a.todo.push(.LookAtAgent) }; if name == "Trash" { a.trash_at = 0; a.todo.push(.LoadTrash) } }
+        .Record { id } => {
+            let was = a.recording == id
+            a.recording = if was { "" } else { id.clone() }
+            a.key_note = ""
+            if !was { for c in COMMANDS { if c.id == id { a.key_note = "Press the new keys for ${c.name}; Delete clears them, Escape keeps them." } } }
+            a.stale = true
+        }
+        .View { tag, view } => { a.menu = .None; a.set.tag_views.insert(grove.core.lower(tag), view.clone()); a.todo.push(.KeepView { tag: tag.clone(), view: view.clone() }); a.stale = true }
+        .ViewMenu { page, what } => a.view_menu(page, what)
+        .DefMenu { page, name } => a.def_menu(page, name)
+        .DefType { page, name, kind } => { a.menu = .None; a.cur = page; let _ = a.change({ mut d => try { d.set_field_type(name, kind)?; "" } catch { e => e.message.clone() } }) }
+        .DefSpec { page, spec } => a.set_spec(page, spec)
+        .SpecMenu { page, name, part } => a.spec_menu(page, name, part)
+        .LinksMenu { page, block, name } => a.links_menu(page, block, name)
+        .Link { .. } | .LinkNew { .. } | .Unlink { .. } | .LinkDone => a.choose_link(act)
+        .MakeTyped { name, tag } => a.make_typed(name, tag)
+        .NewType { name } => a.ask_type(name)
+        .MakeType { name, typed } => a.make_type(name, typed)
+        .TagMenu { name } => a.tag_menu(name)
+        .ChipMenu { page, name } => a.chip_menu(page, name)
+        .IconMenu { page } => a.icon_menu(page)
+        .PutIcon { page, name } => { a.menu = .None; a.cur = page; let _ = a.change({ mut d => try { let _ = d.set_tag_icon(name)?; "" } catch { e => e.message.clone() } }) }
+        .PutColor { page, name } => { a.menu = .None; a.cur = page; let _ = a.change({ mut d => try { let _ = d.set_tag_color(name)?; "" } catch { e => e.message.clone() } }) }
+        .AskTrash { name } => a.ask("Move “$name” to Trash?", "Links to it stay. It can be restored from Trash.", "Move to Trash", Act.Do { effect: Effect.TrashPage { name: name.clone() } })
+        .AskDeleteTag { tag } => { a.leave(); a.todo.push(.TagDelete { tag: tag.clone(), fields: false, sure: false }) }
+        .AskPurge { file, page } => a.ask("Delete “$page” for good?", "This cannot be undone.", "Delete", Act.Do { effect: Effect.Purge { file: file.clone() } })
+        .AskEmpty => a.ask("Empty Trash?", "${plural(a.trash.len(), "page")} will be deleted for good. This cannot be undone.", "Empty Trash", Act.Do { effect: Effect.EmptyTrash })
+        .Pref { key, value } => {
+            match key {
+                "theme" => a.set.theme = value.clone(), "look" => { a.set.look = value.clone(); if (value == "moon" || value == "ink") && !a.set.features.contains("ss03") { a.set.features.push("ss03"); a.todo.push(.KeepFeatures) } }, "lightPalette" => a.set.light_palette = value.clone(), "darkPalette" => a.set.dark_palette = value.clone()
+                "textFont" => a.set.text_font = value.clone(), "uiFont" => a.set.ui_font = value.clone(), "codeFont" => a.set.code_font = value.clone(), "uiSize" => a.set.ui_size = value.clone()
+                "titleSize" => a.set.title_size = value.clone(), "start" => a.set.start = value.clone(), _ => {}
+            }
+            a.menu = .None
+            a.todo.push(.Keep { key: key.clone(), value: value.clone() })
+            if key.contains("Font") || key == "look" { a.todo.push(.Fonts) }
+            a.restyle()
+        }
+        .PrefFlag { key, on } => {
+            match key {
+                "showLinkBrackets" => a.set.brackets = on, "typewriter" => a.set.typewriter = on, "blockFocus" => a.set.block_focus = on, "noMotion" => a.set.no_motion = on, "noAutoUpdate" => a.set.no_auto_update = on, _ => {}
+            }
+            a.todo.push(.KeepFlag { key: key.clone(), on })
+            a.restyle()
+        }
+        .PrefNumber { key, n } => {
+            if key == "textSize" { a.set.text_size = n } else { a.set.weight = n; a.todo.push(.Fonts) }
+            a.menu = .None
+            a.todo.push(.KeepNumber { key: key.clone(), n })
+            a.restyle()
+        }
+        .Site { what } => a.site_act(what)
+        .SitePick { rel } => a.pick_note(rel)
+        .Calendar { page, block, name, month } => a.open_calendar(page, block, name, month)
+        .Do { effect } => { a.menu = .None; a.todo.push(effect.clone()) }
+    }
+}
+
+fn App.ask(mut a: App, question: str, detail: str, yes: str, move act: Act) {
+    a.menu = .None
+    a.asking = .Some(Asking { question: question.clone(), detail: detail.clone(), yes: yes.clone(), act: move act })
+}
+
+/// A key pressed anywhere in the window.
+pub fn App.key(mut a: App, k: Key) {
+    if a.shared.locked { if k.cmd && k.name == "q" { a.todo.push(.Quit) }; return }
+    if a.recording.len() > 0 { a.record(k); return }
+    if a.asking is .Some(_) {
+        if k.name == "Escape" { a.asking = .None } else if k.name == "Enter" { a.act(Act.Yes) }
+        return
+    }
+    if a.menu is .Some(_) { if a.menu_key(k) { return } }
+    if a.drawer && a.compact() && k.name == "Escape" { a.drawer = false; return }
+    if a.typing is .Some(_) { if a.typing_key(k) { return } }
+    let blocks = a.edit is .Some(_) || a.chosen is .Some(_)
+    if blocks {
+        for c in COMMANDS {
+            if c.scope == WINDOW || c.scope == EDITED && a.edit is .None { continue }
+            if a.binding(c).same(k) { a.run(c.id); return }
+        }
+    }
+    for c in COMMANDS { if c.scope == WINDOW && a.binding(c).same(k) { a.run(c.id); return } }
+    if k.cmd && k.name == "q" { a.leave(); a.todo.push(.Quit); return }
+    if a.edit is .Some(_) { let _ = a.edit_key(k); return }
+    if a.chosen is .Some(_) { if a.chosen_key(k) { return } }
+    if a.trash_key(k) { return }
+    if k.cmd && k.name == "z" { if k.shift { a.redo_step() } else { a.undo_step() }; return }
+    if k.name == "Escape" {
+        if a.find is .Some(_) { a.find = .None } else if a.screen == .Settings { a.go_back() } else if a.zoom != NONE { a.zoom_out() } else { a.focus_mode = false; a.stale = true }
+        return
+    }
+    if k.name == "PageDown" || k.name == "PageUp" { a.scroll += (if k.name == "PageDown" { 1.0 } else { -1.0 }) * (a.h - 80.0); a.clamp_scroll(); return }
+}
+
+/// Text typed with nothing being written: the two-letter shortcuts.
+pub fn App.text(mut a: App, t: str) {
+    if a.shared.locked { return }
+    if a.recording.len() > 0 || a.asking is .Some(_) { return }
+    if a.menu_types() { a.insert_line(t); return }
+    if a.edit is .Some(_) { a.type_text(t); return }
+    let both = "${a.chord}$t"
+    a.chord = if t == "t" || t == "g" { t.clone() } else { "" }
+    match both {
+        "tl" => a.run("sidebar"), "gj" => a.run("journals"), "gp" => a.run("dayBefore"), "gn" => a.run("dayAfter"), _ => {}
+    }
+}
+
+/// Takes the key pressed as a command's shortcut, off whichever other command had it.
+fn App.record(mut a: App, k: Key) {
+    let id = a.recording.clone()
+    a.recording = ""
+    a.stale = true
+    if k.name == "Escape" { a.key_note = ""; return }
+    let clear = (k.name == "Backspace" || k.name == "Delete") && k.bare()
+    if !clear && !k.cmd && !k.ctrl && !(k.opt && k.name.len() > 1) && !k.name.starts_with("F") { a.recording = id; a.key_note = "${k.shown()} types text. Use ⌘, ⌃ or ⌥ with it."; return }
+    if !clear {
+        for f in KEPT_KEYS {
+            let (keys, what) = f
+            if read_key(keys).same(k) { a.recording = id; a.key_note = "${k.shown()} is $what, which keeps its keys."; return }
+        }
+    }
+    let text = if clear { "" } else { k.written() }
+    a.key_note = ""
+    if !clear {
+        for c in COMMANDS {
+            if c.id != id && a.binding(c).same(k) {
+                a.bind(c.id, "")
+                let mine = ""
+                for x in COMMANDS { if x.id == id { mine = x.name.clone() } }
+                a.key_note = "${k.shown()} now does $mine; ${c.name} has no keys."
+            }
+        }
+    }
+    a.bind(id, text)
+}
+
+/// The keys no command is given: they quit, hide and close, undo, and copy and paste.
+const KEPT_KEYS: [(str, str); 9] = [
+    ("Cmd+q", "Quit"), ("Cmd+h", "Hide"), ("Cmd+m", "Minimise"), ("Cmd+w", "Close")
+    ("Cmd+z", "Undo"), ("Shift+Cmd+z", "Redo"), ("Cmd+c", "Copy"), ("Cmd+x", "Cut"), ("Cmd+v", "Paste")
+]
+
+/// Gives a command its default keys back, off whichever other command has them by now, and takes
+/// its own choice out of the settings: an empty one kept would mean no keys at all.
+fn App.restore_key(mut a: App, id: str) {
+    a.key_note = ""
+    a.stale = true
+    for c in COMMANDS {
+        if c.id != id || c.key.len() == 0 { continue }
+        let k = read_key(c.key)
+        for other in COMMANDS {
+            if other.id != id && a.binding(other).same(k) {
+                a.bind(other.id, "")
+                a.key_note = "${k.shown()} is ${c.name} again; ${other.name} has no keys."
+            }
+        }
+    }
+    a.set.keys = [x.clone() for x in a.set.keys if x.id != id]
+    a.todo.push(.DropKey { id: id.clone() })
+}
+
+fn App.bind(mut a: App, id: str, key: str) {
+    a.set.keys = [x.clone() for x in a.set.keys if x.id != id]
+    a.set.keys.push(KeyChoice { id: id.clone(), key: key.clone() })
+    a.todo.push(.KeepKey { id: id.clone(), key: key.clone() })
+}
+
+/// A key as the settings keep it.
+pub fn Key.written(k: Key) -> str {
+    let out = ""
+    if k.ctrl { out.push("Ctrl+") }
+    if k.opt { out.push("Alt+") }
+    if k.shift { out.push("Shift+") }
+    if k.cmd { out.push("Cmd+") }
+    out.push(if k.name.len() == 1 { caps(k.name) } else { k.name.clone() })
+    out
+}
+
+/// Whether typing goes to a line of its own rather than the outline.
+fn App.menu_types(a: App) -> bool {
+    if a.menu is .Some(m) { if m.filter { return true } }
+    a.typing is .Some(_)
+}
+
+fn App.insert_line(mut a: App, text: str) {
+    if a.menu.take() is .Some(m) {
+        let filter = m.filter
+        if filter { m.input.insert(text) }
+        a.menu = .Some(move m)
+        if filter { a.refill(); return }
+    }
+    if a.typing.take() is .Some(t) { t.input.insert(text); a.typing = .Some(move t) }
+    a.typed()
+}
+
+/// A tag's page with its definition, made when it has none, in view.
+fn App.edit_definition(mut a: App, name: str) {
+    a.open_named(name)
+    let p = a.page
+    if a.doc(p).template() is .None {
+        a.cur = p
+        let _ = a.change({ mut d => let _ = d.append(grove.core.ROOT, grove.core.TEMPLATE_CONTENT, [grove.core.Prop { key: grove.core.TEMPLATE_MARKER.clone(), value: "true" }]); "" })
+        a.defs = a.g.defs()
+    }
+}
+
+/// A new page with a tag, its name being written.
+fn App.new_tagged(mut a: App, tag: u32) {
+    let name = a.name(tag)
+    a.run("newPage")
+    let page = a.page
+    let typing = a.typing.clone()
+    a.put_tag(page, name)
+    a.typing = typing
+}

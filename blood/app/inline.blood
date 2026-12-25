@@ -1,0 +1,462 @@
+/// A block's Markdown as the runs a row draws: at rest with its marks hidden, and while edited
+/// exactly as written with its marks faint. DESIGN.md section 3 sets how each looks.
+namespace grove.app
+
+@derive(Copy, Eq, Show)
+pub enum Tok { Plain, Punct, Code, Fence, FenceMark, Link, Tag, Marker, Priority, BlockRef }
+
+const BOLD: u8 = 1
+const ITALIC: u8 = 2
+const STRIKE: u8 = 4
+const HIGHLIGHT: u8 = 8
+
+/// A run of the source, in bytes. `target` is what a link or tag, and its brackets, names, or
+/// the id a block reference names.
+@derive(Eq, Show)
+pub struct Token { start: u64, end: u64, kind: Tok, style: u8 = 0, target: str = "" }
+
+pub const MARKERS: [str; 7] = ["TODO", "DOING", "DONE", "LATER", "NOW", "WAITING", "CANCELED"]
+
+/// The task marker a block starts with; empty for none.
+pub fn marker(s: str) -> str {
+    for m in MARKERS {
+        if s.starts_with(m) && (s.len() == m.len() || byte_at(s, m.len()) == ' ' || byte_at(s, m.len()) == '\n') { return m.clone() }
+    }
+    ""
+}
+
+fn byte_at(s: str, i: u64) -> u8 {
+    let b: [u8] = s
+    if i < b.len() { b[i] } else { 0 }
+}
+
+/// The bytes of a priority `[#A]` at `i`, with the space after it; 0 when there is none.
+fn priority_len(s: str, i: u64) -> u64 {
+    let b: [u8] = s
+    if i + 3 >= b.len() || b[i] != '[' || b[i + 1] != '#' || b[i + 2] < 'A' || b[i + 2] > 'C' || b[i + 3] != ']' { return 0 }
+    if i + 4 < b.len() && b[i + 4] == ' ' { 5 } else { 4 }
+}
+
+/// Where a block's text starts after its marker and priority: where a heading's # goes.
+pub fn lead(s: str) -> u64 {
+    let i = marker(s).len()
+    if i > 0 && byte_at(s, i) == ' ' { i += 1 }
+    i + priority_len(s, i)
+}
+
+@derive(Copy, Eq, Show)
+pub struct Prefix { level: u64 = 0, quote: bool = false, from: u64 = 0, to: u64 = 0 }
+
+/// A heading's `## ` (its level 1 to 6) or a quote's `> `, after the marker and priority.
+pub fn prefix_of(s: str) -> Prefix {
+    let i = lead(s)
+    let b: [u8] = s
+    let n: u64 = 0
+    while i + n < b.len() && b[i + n] == '#' && n < 7 { n += 1 }
+    if n > 0 && n < 7 && byte_at(s, i + n) == ' ' { return Prefix { level: n, from: i, to: i + n + 1 } }
+    if byte_at(s, i) == '>' && byte_at(s, i + 1) == ' ' { return Prefix { quote: true, from: i, to: i + 2 } }
+    Prefix {}
+}
+
+/// Splits a block's Markdown into runs. A fence's lines are code; every other line is read on its
+/// own, inline code first, so a link in code is no link, as the core reads references.
+pub fn tokenize(s: str) -> Vec<Token> {
+    let out: Vec<Token> = []
+    let b: [u8] = s
+    let m = marker(s)
+    if m.len() > 0 { out.push(Token { start: 0, end: m.len(), kind: .Marker }) }
+    let lines = grove.core.text_lines(b)
+    let fence = grove.core.Fence.new()
+    for i in 0..lines.len() {
+        let from = lines[i].at
+        let to = lines[i].end
+        let inside = fence.is_open()
+        let mark = fence.line(b[from..to], .Some(grove.core.After { raw: b, lines: lines.view_of(), from: i + 1 }))
+        if i == 0 { from = m.len() }
+        if mark || inside {
+            if to > from { out.push(Token { start: from, end: to, kind: if mark { .FenceMark } else { .Fence } }) }
+        } else {
+            let sc = Scan { src: s, to }
+            sc.range(from, to, 0, mut out)
+        }
+        if i + 1 < lines.len() { out.push(Token { start: to, end: to + 1, kind: .Plain }) }
+    }
+    out
+}
+
+/// Whether any line of a block is in a code fence.
+pub fn has_fence(tokens: [Token]) -> bool {
+    for t in tokens { if t.kind == Tok.Fence || t.kind == Tok.FenceMark { return true } }
+    false
+}
+
+@derive(Copy)
+priv struct Scan { src: view str, to: u64 }
+
+priv fn Scan.at(c: Scan, i: u64, what: [u8], to: u64) -> bool {
+    let b: [u8] = c.src
+    i + what.len() <= to && b[i..i + what.len()] == what
+}
+
+priv fn Scan.find(c: Scan, from: u64, what: [u8], to: u64) -> Option<u64> {
+    let j = from
+    while j + what.len() <= to { if c.at(j, what, to) { return .Some(j) }; j += 1 }
+    .None
+}
+
+priv fn put_plain(mut out: Vec<Token>, from: u64, to: u64, style: u8) {
+    if to > from { out.push(Token { start: from, end: to, kind: .Plain, style }) }
+}
+
+priv fn Scan.range(c: Scan, from: u64, to: u64, style: u8, mut out: Vec<Token>) {
+    let b: [u8] = c.src
+    let plain = from
+    let i = from
+    while i < to {
+        let ch = b[i]
+        if ch == '\\' {
+            let end = grove.core.escaped_tag_end(c.src[0..to], i)
+            if end > i {
+                put_plain(mut out, plain, i, style)
+                out.push(Token { start: i, end: i + 1, kind: .Punct, style })
+                out.push(Token { start: i + 1, end, kind: .Plain, style })
+                i = end
+                plain = i
+                continue
+            }
+        }
+        if ch == '[' && i + 3 < to && b[i + 1] == '#' && b[i + 2] >= 'A' && b[i + 2] <= 'C' && b[i + 3] == ']' {
+            put_plain(mut out, plain, i, style)
+            out.push(Token { start: i, end: i + 4, kind: .Priority, style })
+            i += 4
+            plain = i
+            continue
+        }
+        // What opens here, how wide its marks are, and what it makes of its inside.
+        let (open, close, kind, add): ([u8], [u8], Tok, u8) = if ch == '`' { (b"`", b"`", Tok.Code, 0) }
+            else if c.at(i, b"**", to) { (b"**", b"**", Tok.Plain, BOLD) }
+            else if c.at(i, b"~~", to) { (b"~~", b"~~", Tok.Plain, STRIKE) }
+            else if c.at(i, b"^^", to) { (b"^^", b"^^", Tok.Plain, HIGHLIGHT) }
+            else if c.at(i, b"==", to) { (b"==", b"==", Tok.Plain, HIGHLIGHT) }
+            else if c.at(i, b"((", to) { (b"((", b"))", Tok.BlockRef, 0) }
+            else if c.at(i, b"#[[", to) { (b"#[[", b"]]", Tok.Tag, 0) }
+            else if c.at(i, b"[[", to) { (b"[[", b"]]", Tok.Link, 0) }
+            else { (b"", b"", Tok.Punct, 0) }
+        if open.len() > 0 {
+            if c.find(i + open.len(), close, to) is .Some(j) {
+                let inner = i + open.len()
+                if j > inner {
+                    put_plain(mut out, plain, i, style)
+                    let named = kind == Tok.Link || kind == Tok.Tag || kind == Tok.BlockRef
+                    let target = if named { grove.core.trim(c.src[inner..j]).to_owned() } else { "" }
+                    out.push(Token { start: i, end: inner, kind: .Punct, style, target: target.clone() })
+                    if kind == Tok.Plain { c.range(inner, j, style | add, mut out) }
+                    else { out.push(Token { start: inner, end: j, kind, style, target: target.clone() }) }
+                    out.push(Token { start: j, end: j + close.len(), kind: .Punct, style, target })
+                    i = j + close.len()
+                    plain = i
+                    continue
+                }
+            }
+        }
+        if ch == '#' && (i == 0 || tag_may_follow(c.src, i)) {
+            let end = grove.core.tag_end(c.src[0..to], i + 1)
+            if end > i + 1 {
+                put_plain(mut out, plain, i, style)
+                out.push(Token { start: i, end, kind: .Tag, style, target: c.src[i + 1..end].clone() })
+                i = end
+                plain = i
+                continue
+            }
+        }
+        if (ch == '*' || ch == '_') && i + 1 < to && !grove.core.is_space(char_at(c.src, i + 1)) && (i == 0 || !grove.core.is_word_char(char_before(c.src, i))) {
+            let mark: [u8] = b[i..i + 1]
+            if c.find(i + 1, mark, to) is .Some(j) {
+                if j > i + 1 && !grove.core.is_space(char_before(c.src, j)) && (j + 1 >= to || !grove.core.is_word_char(char_at(c.src, j + 1))) {
+                    put_plain(mut out, plain, i, style)
+                    out.push(Token { start: i, end: i + 1, kind: .Punct, style })
+                    c.range(i + 1, j, style | ITALIC, mut out)
+                    out.push(Token { start: j, end: j + 1, kind: .Punct, style })
+                    i = j + 1
+                    plain = i
+                    continue
+                }
+            }
+        }
+        i += 1
+    }
+    put_plain(mut out, plain, to, style)
+}
+
+fn char_before(s: str, i: u64) -> u32 {
+    let b: [u8] = s
+    let j = i
+    while j > 0 { j -= 1; if is_boundary(b, j) { break } }
+    char_at(s, j)
+}
+
+priv fn tag_may_follow(s: str, i: u64) -> bool {
+    let c = char_before(s, i)
+    grove.core.is_space(c) || c == '(' || c == '*' || c == '_'
+}
+
+@derive(Eq, Show)
+pub struct Target { name: str, kind: Tok }
+
+/// The link holding byte `i` of a block: inside it, on its brackets, or at either end.
+pub fn link_at(s: str, i: u64) -> Option<Target> {
+    let toks = tokenize(s)
+    for k in 0..toks.len() {
+        if toks[k].target.len() == 0 || i < toks[k].start || i > toks[k].end { continue }
+        return .Some(Target { name: toks[k].target.clone(), kind: linked_kind(toks, k) })
+    }
+    .None
+}
+
+/// A bracket is its link's kind.
+priv fn linked_kind(toks: [Token], k: u64) -> Tok {
+    if toks[k].kind != Tok.Punct { return toks[k].kind }
+    for j in (if k > 0 { k - 1 } else { 0 })..(if k + 2 < toks.len() { k + 2 } else { toks.len() }) {
+        if toks[j].kind != Tok.Punct && toks[j].target == toks[k].target { return toks[j].kind }
+    }
+    .Punct
+}
+
+/// How everything looks now: the palette, the type sizes and the switches the rows read.
+@derive(Copy)
+pub struct Look {
+    pal: Palette
+    ts: TypeSet
+    bullet: f32 = 6.0
+    col_max: f32 = 820.0
+    calm: bool = false
+    /// Links keep their brackets at rest.
+    brackets: bool = false
+    /// The window is wide enough for the knowledge rail, and has the look that goes with it.
+    desk: bool = false
+    /// Notes are in the interface's font: the journal's own look.
+    plain_text: bool = false
+    /// The chosen text weight's distance from 400.
+    shift: i64 = 0
+    ui_custom: bool = false
+}
+
+// The font slots. The first four are the system's; the rest are registered from the settings.
+const SLOT_TEXT: u8 = 16
+const SLOT_TEXT_ITALIC: u8 = 20
+const SLOT_TEXT_BOLD_ITALIC: u8 = 21
+const SLOT_UI: u8 = 24
+const SLOT_CODE: u8 = 28
+/// A serif of medium weight, for the name of the app and the journal's title.
+const SLOT_SERIF: u8 = 29
+const SLOT_PLAIN_ITALIC: u8 = 30
+const SLOT_PLAIN_BOLD_ITALIC: u8 = 31
+
+fn weight_step(weight: u32) -> u8 { if weight <= 450 { 0 } else if weight <= 550 { 1 } else if weight <= 650 { 2 } else { 3 } }
+
+pub fn Look.face(l: Look, family: Family, weight: u32, italic: bool = false) -> u8 {
+    let step = weight_step(weight)
+    match family {
+        .Sans => step
+        .Ui => if l.ui_custom { SLOT_UI + step } else { step }
+        .Code => SLOT_CODE
+        .Serif => SLOT_SERIF
+        .Text => if l.plain_text { if italic { if step >= 2u8 { SLOT_PLAIN_BOLD_ITALIC } else { SLOT_PLAIN_ITALIC } } else { l.face(.Ui, weight) } } else if italic { if step >= 2u8 { SLOT_TEXT_BOLD_ITALIC } else { SLOT_TEXT_ITALIC } } else { SLOT_TEXT + step }
+    }
+}
+
+/// Lists and field names: a step over the interface's size.
+pub fn Look.list(l: Look) -> TypeStyle { TypeStyle { size: l.ts.ui.size + 1.0, line: l.ts.ui.line + 2.0, ..l.ts.ui } }
+
+/// A section's or a list page's title.
+pub fn Look.section(l: Look) -> TypeStyle { TypeStyle { size: l.ts.ui.size + 5.0, line: l.ts.ui.line + 6.0, weight: 600, ..l.ts.ui } }
+
+/// The journal's "Today".
+pub fn Look.today(l: Look) -> TypeStyle { TypeStyle { size: std.f32.round(l.ts.title.size * 1.65), line: std.f32.round(l.ts.title.line * 1.18), weight: 500, family: .Serif } }
+
+pub fn Look.heading_style(l: Look, level: u64) -> TypeStyle {
+    match level { 1 => l.ts.h1, 2 => l.ts.h2, _ => l.ts.h3 }
+}
+
+/// A run as drawn: its text, where it comes from in the source, and how it looks.
+pub struct Run {
+    text: str
+    src0: u64 = 0
+    src1: u64 = 0
+    kind: Tok = Tok.Plain
+    target: str = ""
+    face: u8 = 0
+    size: f32 = 15.0
+    ink: Ink = Ink {}
+    bg: Ink = Ink {}
+    rim: bool = false
+    radius: f32 = 0.0
+    pad: f32 = 0.0
+    /// Room kept at both sides of every line that starts with this run.
+    inset: f32 = 0.0
+    /// An icon before the first word, and the room it takes.
+    icon: str = ""
+    icon_ink: Ink = Ink {}
+    icon_w: f32 = 0.0
+    underline: bool = false
+    strike: bool = false
+}
+
+/// What a row's text is drawn as: its style and the colour its words take unless they say.
+@derive(Copy)
+pub struct Base { style: TypeStyle, ink: Ink }
+
+/// An icon that stands for a page or a tag; no name when it has none.
+pub struct Tile { icon: str = "", ink: Ink = Ink {} }
+
+/// What a tag is drawn as: its own spelling, its icon, and whether it is a chip here.
+pub struct Named { name: str, tile: Tile = Tile {}, chip: bool = false }
+
+/// The room an icon takes before words of a size.
+fn icon_room(size: f32) -> f32 { size * 1.48 }
+
+/// A block at rest. The marker is left out, for the row draws its checkbox; `resolve` gives a
+/// block reference's text, `named` how a tag is drawn, and `tile` the icon of the page a link goes to.
+pub fn rest_runs(s: str, l: Look, base: Base, resolve: (str) -> str, named: (str) -> Named, tile: (str) -> Tile) -> Vec<Run> {
+    let p = l.pal
+    let ink = base.ink
+    let strike = false
+    match marker(s) {
+        "DONE" | "CANCELED" => { ink = p.text2; strike = true }
+        "DOING" | "NOW" => { if !l.calm { ink = p.doing } }
+        _ => {}
+    }
+    let pre = prefix_of(s)
+    let weight = base.style.weight
+    if pre.level > 0 && ink == p.text { ink = if pre.level >= 3 { p.text2 } else { p.heading() } }
+    let toks = tokenize(s)
+    let out: Vec<Run> = []
+    for k in 0..toks.len() {
+        let t = toks[k]
+        let from = t.start
+        if t.kind == Tok.Marker { continue }
+        if k > 0 && toks[k - 1].kind == Tok.Marker && byte_at(s, from) == ' ' { from += 1 }
+        // A heading's or quote's prefix is not shown.
+        if pre.to > 0 && from >= pre.from && from < pre.to { from = if t.end < pre.to { t.end } else { pre.to } }
+        if from >= t.end { continue }
+        let bold = t.style & BOLD != 0
+        let w = if bold && weight < 600 { 600 } else { weight }
+        let r = Run {
+            text: s[from..t.end].clone(), src0: from, src1: t.end, kind: t.kind, target: t.target.clone(), size: base.style.size, ink
+            face: l.face(base.style.family, w, t.style & ITALIC != 0), strike: strike || t.style & STRIKE != 0
+        }
+        if t.style & HIGHLIGHT != 0 { r.bg = p.highlight; r.radius = 3.0 }
+        match t.kind {
+            .Punct => {
+                // Only a link's own brackets may show; its colour says it is one.
+                if !l.brackets || !(r.text == "[[" || r.text == "]]") || linked_kind(toks, k) != Tok.Link { continue }
+                r.ink = p.text3
+            }
+            .Priority => {
+                r.text = s[t.start + 2..t.start + 3].clone()
+                r.face = l.face(.Ui, 600)
+                r.size = l.ts.caption.size
+                r.ink = p.text2
+                r.bg = p.hover
+                r.radius = 4.0
+                r.pad = 5.0
+                r.strike = false
+            }
+            .Code => {
+                r.face = l.face(.Code, 400)
+                r.size = l.ts.mono.size
+                r.ink = p.text
+                r.bg = p.code_bg
+                r.rim = true
+                r.radius = 3.0
+                r.pad = 3.0
+            }
+            .Fence | .FenceMark => { r.face = l.face(.Code, 400); r.size = l.ts.mono.size; r.ink = p.text; r.inset = CODE_PAD }
+            .Link => {
+                r.ink = p.link
+                r.face = l.face(base.style.family, w)
+                r.strike = strike
+                r.bg = Ink {}
+                let t = tile(r.target)
+                if t.icon.len() > 0 {
+                    r.icon = t.icon.clone()
+                    r.icon_ink = t.ink
+                    r.icon_w = icon_room(r.size)
+                    r.underline = true
+                    if !strike { r.ink = p.text }
+                }
+            }
+            .Tag => {
+                let n = named(t.target)
+                r.text = no_break(n.name)
+                if k > 0 && toks[k - 1].kind == Tok.Punct { r.src0 = toks[k - 1].start }
+                if k + 1 < toks.len() && toks[k + 1].kind == Tok.Punct && toks[k + 1].target == t.target { r.src1 = toks[k + 1].end }
+                r.strike = strike
+                if n.chip {
+                    r.ink = n.tile.ink
+                    r.bg = p.tag_fill(n.tile.ink)
+                    r.radius = 4.0
+                    r.pad = 5.0
+                } else {
+                    r.bg = Ink {}
+                    r.icon = n.tile.icon.clone()
+                    r.icon_ink = n.tile.ink
+                    r.icon_w = icon_room(r.size)
+                    if !strike { r.ink = p.text }
+                }
+            }
+            .BlockRef => {
+                let got = resolve(t.target)
+                if got.len() > 0 { r.text = got }
+                r.ink = p.text2
+                r.bg = p.hover
+                r.radius = 4.0
+                r.pad = 6.0
+            }
+            _ => {}
+        }
+        out.push(move r)
+    }
+    out
+}
+
+/// A chip's words stay on one line.
+priv fn no_break(s: str) -> str { s.replace(" ", "\u{a0}") }
+
+/// How far code stands in from the edges of its panel.
+const CODE_PAD: f32 = 9.0
+
+/// A block being edited: every byte as written, its marks faint. The brackets of a link the
+/// selection does not touch are fainter still.
+pub fn edit_runs(s: str, l: Look, base: Base, lo: u64, hi: u64) -> Vec<Run> {
+    let p = l.pal
+    let toks = tokenize(s)
+    let out: Vec<Run> = []
+    for k in 0..toks.len() {
+        let t = toks[k]
+        let weight = if t.style & BOLD != 0 && base.style.weight < 600 { 600 } else { base.style.weight }
+        let r = Run {
+            text: s[t.start..t.end].clone(), src0: t.start, src1: t.end, kind: t.kind, target: t.target.clone(), size: base.style.size, ink: base.ink
+            face: l.face(base.style.family, weight, t.style & ITALIC != 0)
+        }
+        match t.kind {
+            .Punct => {
+                r.face = l.face(base.style.family, base.style.weight)
+                r.ink = p.text3
+                if !l.brackets && linked_kind(toks, k) == Tok.Link {
+                    let from = if r.text == "[[" { t.start } else { toks[k - 1].start }
+                    let to = if r.text == "[[" { toks[k + 1].end + 2 } else { t.end }
+                    if hi < from || lo > to { r.ink = p.text3.with_alpha(0.3) }
+                }
+            }
+            // Typed like any other line: only a block at rest hides the lines that fence its code.
+            .FenceMark => { r.kind = .Fence; r.ink = p.text2 }
+            .Priority | .Code | .BlockRef | .Fence | .Marker => r.ink = p.text2
+            .Link => r.ink = p.link
+            .Tag => r.ink = p.tag
+            _ => {}
+        }
+        out.push(move r)
+    }
+    out
+}

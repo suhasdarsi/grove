@@ -1,0 +1,152 @@
+/// What must never be lost or let out: edits, other programs' changes, renamed and deleted pages,
+/// private notes, and what an update may be.
+namespace grove.app
+
+test "typing, a new block, indenting and undoing them" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n- two\n")])?
+        h.page("p")
+        assert h.at("one")
+        h.type("!")
+        h.key("Enter")
+        h.type("mid")
+        h.key("Tab")
+        assert h.file("pages/p.md") == "- one!\n\t- mid\n- two\n"
+        h.key("Escape")
+        h.a.edit = .None
+        h.a.chosen = .None
+        for _ in 0..20 { h.key("Cmd+Z") }
+        assert h.file("pages/p.md") == "- one\n- two\n"
+        for _ in 0..20 { h.key("Shift+Cmd+Z") }
+        assert h.file("pages/p.md") == "- one!\n\t- mid\n- two\n"
+        clear_folder(home)
+    } }
+}
+
+test "another program's version is kept before a save goes over it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n")])?
+        h.page("p")
+        assert h.at("one")
+        h.type(" mine")
+        grove.core.write_atomic("${h.dir}/pages/p.md", "- theirs\n")?
+        assert h.file("pages/p.md") == "- one mine\n"
+        let kept = names_in("${h.dir}/grove/bak/pages/p") ?? names_in("${h.dir}/grove/bak/p") ?? []
+        assert kept.len() == 1
+        // With nothing unsaved, theirs is taken in.
+        h.key("Escape")
+        grove.core.write_atomic("${h.dir}/pages/p.md", "- theirs again\n")?
+        h.a.watch_at = 0
+        h.a.watch()
+        assert h.sees("theirs again")
+        // A page deleted outside goes, and one made outside comes.
+        std.sys.Fs.remove("${h.dir}/pages/p.md")?
+        grove.core.write_atomic("${h.dir}/pages/new.md", "- hello\n")?
+        h.a.watch_at = 0
+        h.a.watch()
+        assert h.a.g.find("new") is .Some(_)
+        assert !h.sees("theirs again")
+        assert h.sees("p was removed on disk.")
+        assert h.file("pages/p.md") == "(none)"
+        clear_folder(home)
+    } }
+}
+
+test "a page is renamed with its links, deleted, and brought back" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Old.md", "- text\n"), ("pages/q.md", "- see [[Old]] and [[Older]]\n")])?
+        h.a.todo.push(.Rename { from: "Old", to: "New" })
+        h.go()
+        assert h.file("pages/New.md") == "- text\n"
+        assert h.file("pages/q.md") == "- see [[New]] and [[Older]]\n"
+        assert h.file("pages/Old.md") == "(none)"
+        h.a.todo.push(.TrashPage { name: "New" })
+        h.go()
+        assert h.file("pages/New.md") == "(none)"
+        h.a.todo.push(.LoadTrash)
+        h.go()
+        assert h.a.trash.len() == 1
+        h.a.todo.push(.Restore { file: h.a.trash[0].file.clone(), name: "" })
+        h.go()
+        assert h.file("pages/New.md") == "- text\n"
+        clear_folder(home)
+    } }
+}
+
+test "words are found and replaced, and a pattern's parts filled in" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- a1 b2\n\t- a3\n- none\n")])?
+        h.page("p")
+        h.a.run("replace")
+        let .Some(f) = h.a.find.clone() else { assert false; return }
+        f.query = "([a-z])(\\d)"
+        f.with = "$$2$$1"
+        f.regex = true
+        h.a.find = .Some(move f)
+        h.a.replace_all()
+        assert h.file("pages/p.md") == "- 1a 2b\n\t- 3a\n- none\n"
+        h.a.undo_step()
+        assert h.file("pages/p.md") == "- a1 b2\n\t- a3\n- none\n"
+        clear_folder(home)
+    } }
+}
+
+test "a site has the chosen notes only, and nothing private" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Open.md", "- hello [[Hidden]] and [[Second]]\n- secret words\n  private:: true\n\t- under it\n"), ("pages/Second.md", "- more <script>\n"), ("pages/Hidden.md", "- hidden words\n")])?
+        let b = h.a.build_site("Garden", "", ["pages/Open.md", "pages/Second.md"])?
+        let all = ""
+        for f in b.files { all.push(grove.core.text_of(f.data)) }
+        assert all.contains("hello")
+        assert !all.contains("hidden words")
+        assert !all.contains("secret words")
+        assert !all.contains("under it")
+        assert !all.contains("more <script>")
+        clear_folder(home)
+    } }
+}
+
+test "which release is newer, and what may be fetched" {
+    assert is_newer("0.10.0", "0.9.9")
+    assert !is_newer("0.9.0", "0.9.0")
+    assert !is_newer("0.9", "0.9.0")
+    assert !is_newer("0.9.0-beta", "0.8.0")
+    let sum = std.text.repeat("ab", 32)
+    assert checksum_of("$sum  grove-1.dmg\n", "grove-1.dmg") == sum
+    assert checksum_of("$sum *grove-1.dmg\n", "grove-1.dmg") == sum
+    assert checksum_of("$sum  other.dmg\n", "grove-1.dmg") == ""
+    assert checksum_of("${std.text.repeat("zz", 32)}  grove-1.dmg\n", "grove-1.dmg") == ""
+    assert may_fetch("https://github.com/x", RELEASES)
+    assert !may_fetch("http://github.com/x", RELEASES)
+    assert !may_fetch("https://github.com.evil.example/x", RELEASES)
+    assert !may_fetch("https://evil.example/https://github.com/", RELEASES)
+    let json = "{\"tag_name\":\"v9.9.9\",\"assets\":[]}"
+    let (r, why) = release_of(json, "0.1.0")
+    assert r is .None
+    assert why.starts_with("A new version is still being published")
+}
+
+test "private blocks are not sent, and every fact must quote the note" {
+    let note = "- Met the baker\n- salary talk\n  private:: true\n\t- numbers\n- call Bo\n"
+    let d = grove.core.parse(note)
+    let said = public_text(d)
+    assert said.contains("Met the baker") && said.contains("call Bo")
+    assert !said.contains("salary") && !said.contains("numbers")
+    let good = "```json\n{\"facts\":[{\"kind\":\"People\",\"name\":\"Baker\",\"summary\":\"\",\"quote\":\"Met the baker\",\"related\":[],\"due\":\"\",\"candidates\":[]}]}\n```"
+    let s = read_facts(good, said)?
+    assert s.facts.len() == 1
+    let made_up = good.replace("the baker", "the butcher")
+    assert (try read_facts(made_up, said)) is .Err(_)
+    assert (try read_facts("nothing", said)) is .Err(_)
+}
+
+test "a diagram is made only of a chart with something in it" {
+    assert !has_body("flowchart TD\n%% nothing\n")
+    assert has_body("flowchart TD\nA-->B")
+    assert comparison("flowchart LR\nA-->B").len() == 0
+}

@@ -1,0 +1,453 @@
+/// Settings: a page over the whole window, its sections down the side and each one's choices
+/// in cards.
+namespace grove.app
+
+/// The sections and their icons.
+const TABS: [(str, str); 9] = [
+    ("General", "settings"), ("Appearance", "text"), ("Themes", "palette"), ("Shortcuts", "keyboard"), ("Library", "folder")
+    ("Publish", "link"), ("Trash", "trash-2"), ("Agent", "terminal"), ("About", "info")
+]
+pub const VERSION: str = "0.29.3-blood"
+pub const PROJECT_URL: str = "https://github.com/suhasdarsi/grove"
+
+const UI_FAMILIES: [(str, str); 4] = [("", "System (SF Pro)"), ("Paper Mono", "Paper Mono"), ("Avenir Next", "Avenir Next"), ("Helvetica Neue", "Helvetica Neue")]
+const TEXT_FAMILIES: [(str, str); 7] = [
+    ("", "Theme default"), ("Paper Mono", "Paper Mono"), ("system-ui", "System (SF Pro)"), ("New York", "New York")
+    ("Charter", "Charter"), ("Georgia", "Georgia"), ("Iowan Old Style", "Iowan Old Style")
+]
+const CODE_FAMILIES: [(str, str); 4] = [("", "Paper Mono"), ("Menlo", "Menlo"), ("Monaco", "Monaco"), ("Courier New", "Courier New")]
+const FONT_OPTIONS: [(str, str, str); 6] = [
+    ("ss01", "Coding ligatures", "== != <= => -> |>"), ("ss02", "Duospace", "A few nice words"), ("ss03", "Narrow spaces", "npm run dev")
+    ("ss04", "Small arrows", "← ↑ → ↓ ↗ ↘"), ("cv01", "Single-story a", "a blank canvas"), ("zero", "Slashed zero", "0 / O  $1,280.50")
+]
+const DATE_FORMATS: [str; 9] = ["MMM do, yyyy", "MMMM do, yyyy", "EEEE, MMMM do, yyyy", "EEE, MMM do, yyyy", "do MMM yyyy", "yyyy-MM-dd", "MM/dd/yyyy", "dd-MM-yyyy", "yyyy/MM/dd"]
+
+/// The families a setting offers.
+fn families_of(key: str) -> Vec<(str, str)> {
+    match key { "uiFont" => UI_FAMILIES.to_vec(), "codeFont" => CODE_FAMILIES.to_vec(), _ => TEXT_FAMILIES.to_vec() }
+}
+
+fn set_row(label: str, detail: str, kind: str, buttons: Vec<Button>) -> Row {
+    Row { kind: .Set, label: label.clone(), detail: detail.clone(), icon: kind.clone(), buttons: buttons.clone() }
+}
+
+fn choice(label: str, detail: str, key: str, now: str, options: [(str, str)]) -> Row {
+    let list: Vec<Button> = []
+    for o in options { let (value, name) = o; list.push(Button { label: name.clone(), on: now == value, act: Act.Pref { key: key.clone(), value: value.clone() } }) }
+    set_row(label, detail, "segment", list)
+}
+
+fn switch(label: str, detail: str, key: str, on: bool, flips: bool) -> Row {
+    set_row(label, detail, "switch", [Button { label: label.clone(), on, act: Act.PrefFlag { key: key.clone(), on: if flips { on } else { !on } } }])
+}
+
+fn drop(label: str, detail: str, key: str, now: str) -> Row {
+    let name = now.clone()
+    for f in families_of(key) { let (value, shown) = f; if value == now { name = shown.clone() } }
+    set_row(label, detail, "drop", [Button { label: name, act: Act.Drop { key: key.clone() } }])
+}
+
+/// Adds a card: its heading, and its rows with the first and the last known.
+fn card(heading: str, list: Vec<Row>, mut rows: Vec<Row>) {
+    if heading.len() > 0 { rows.push(Row { kind: .CardHead, label: heading.clone() }) }
+    for i in 0..list.len() {
+        let r = list[i].clone()
+        r.edge = (if i == 0 { 1u8 } else { 0u8 }) + (if i + 1 == list.len() { 2u8 } else { 0u8 })
+        rows.push(move r)
+    }
+    rows.push(Row { kind: .Gap, h: 6.0 })
+}
+
+fn App.list_settings(mut a: App, mut rows: Vec<Row>) {
+    let s = a.set.clone()
+    if a.tab == "Trash" { a.list_trash(mut rows); return }
+    rows.push(Row { kind: .ListTitle, label: a.tab.clone(), icon: if a.tab == "Shortcuts" { "find" } else { "" } })
+    if s.problem.len() > 0 { card("", [set_row("Settings are not saved", "${s.problem}. Changes last until Grove quits.", "", [])], mut rows) }
+    match a.tab {
+        "Appearance" => a.set_appearance(s, mut rows)
+        "Themes" => a.set_themes(s, mut rows)
+        "Shortcuts" => a.set_shortcuts(mut rows)
+        "Library" => a.set_library(mut rows)
+        "Publish" => a.set_publish(mut rows)
+        "Agent" => a.set_agent(mut rows)
+        "About" => {
+            card("", [
+                set_row("Grove", "A fast outliner for Markdown. Your notes stay plain files in your folder.", "", [])
+                set_row("Project page", PROJECT_URL, "buttons", [Button { label: "Open", act: Act.Do { effect: Effect.OpenUrl { url: PROJECT_URL.clone() } } }])
+            ], mut rows)
+            card("Updates", a.update_rows(), mut rows)
+        }
+        _ => {
+            card("", [choice("On launch", "", "start", s.start, [("", "Today"), ("last", "Last page")])], mut rows)
+            card("Updates", [switch("Check for updates automatically", "Checks GitHub twice daily. No notes are sent.", "noAutoUpdate", !s.no_auto_update, true)], mut rows)
+        }
+    }
+}
+
+fn App.set_appearance(mut a: App, s: Settings, mut rows: Vec<Row>) {
+    let sizes: [(str, str); 3] = [("small", "Small"), ("", "Default"), ("large", "Large")]
+    card("", [
+        choice("Color scheme", "System follows your device.", "theme", s.theme, [("", "System"), ("light", "Light"), ("dark", "Dark")])
+        switch("Animation", "", "noMotion", !s.no_motion, true)
+    ], mut rows)
+    card("Interface", [drop("Interface font", "Used in the sidebar, menus and settings.", "uiFont", s.ui_font), choice("Interface size", "", "uiSize", s.ui_size, sizes)], mut rows)
+    let base = (theme_spec(s.look).type_set.body.size + 0.5).to_i64()
+    let steps: Vec<(i64, str)> = [(base - 2, "Small"), (0, "Default"), (base + 2, "Large"), (base + 4, "Extra large")]
+    let known = false
+    for t in steps { let (n, _) = t; if n == s.text_size { known = true } }
+    if !known { steps.push((s.text_size, "${s.text_size} pt")) }
+    let text: Vec<Button> = []
+    for t in steps { let (n, label) = t; text.push(Button { label: label.clone(), on: n == s.text_size, act: Act.PrefNumber { key: "textSize", n } }) }
+    card("Notes", [
+        drop("Note font", "", "textFont", s.text_font)
+        drop("Code font", "Inline code and code blocks.", "codeFont", s.code_font)
+        set_row("Text size", "Zoom with ⌘+ or ⌘−. Reset with ⌘0.", "segment", text)
+        switch("Show link brackets", "Keep [[brackets]] visible when you’re reading.", "showLinkBrackets", s.brackets, false)
+        choice("Page title", "", "titleSize", s.title_size, sizes)
+    ], mut rows)
+    let weights: Vec<Button> = []
+    for n in 1..9i64 { weights.push(Button { label: "${n * 100}", on: (if s.weight == 0 { 400 } else { s.weight }) == n * 100, act: Act.PrefNumber { key: "weight", n: if n == 4 { 0 } else { n * 100 } } }) }
+    let mono: Vec<Row> = [set_row("Weight", "", "segment", weights)]
+    for o in FONT_OPTIONS { let (tag, name, sample) = o; mono.push(set_row(name, sample, "switch", [Button { label: name.clone(), on: s.features.contains(tag), act: Act.Feature { tag: tag.clone() } }])) }
+    card("Paper Mono", mono, mut rows)
+}
+
+fn App.set_themes(mut a: App, s: Settings, mut rows: Vec<Row>) {
+    card("", [choice("Built-in theme", "Sets the default colors, type and spacing.", "look", s.look, THEMES)], mut rows)
+    let dark = a.palette_dark
+    rows.push(Row { kind: .Palettes, label: "tabs" })
+    let mode = if dark { "dark" } else { "light" }
+    rows.push(Row { kind: .Note, label: if a.dark() == dark { "Choose a palette for $mode mode." } else { "Your selection will appear when Grove switches to $mode mode." } })
+    let ids: Vec<str> = [""]
+    for p in PALETTES { if p.dark == dark { ids.push(p.id.clone()) } }
+    let i: u64 = 0
+    while i < ids.len() { rows.push(Row { kind: .Palettes, label: "tiles", cells: ids[i..std.num.min(i + 2, ids.len())].to_vec() }); i += 2 }
+    rows.push(Row { kind: .Palettes, label: "preview" })
+}
+
+/// Shortcuts by group, with the ones that cannot be changed among them.
+fn App.set_shortcuts(mut a: App, mut rows: Vec<Row>) {
+    if a.key_note.len() > 0 { rows.push(Row { kind: .Note, label: a.key_note.clone() }) }
+    let q = grove.core.lower(grove.core.trim(a.filter).to_owned())
+    let any = false
+    for group in ["App & window", "Navigate", "Page", "Writing", "Editing", "Format", "Turn into", "Chosen blocks"] {
+        let list: Vec<Row> = []
+        for c in COMMANDS {
+            if c.group != group { continue }
+            let k = a.binding(c)
+            if q.len() > 0 && !grove.core.lower("${c.name} ${k.shown()} ${k.written()}").contains(q) { continue }
+            let label = if a.recording == c.id { "Press keys…" } else if k.name.len() == 0 { "None" } else { k.caps() }
+            // A settings file written by hand can give two commands the same keys.
+            let same = ""
+            if k.name.len() > 0 { for o in COMMANDS { if o.id != c.id && a.binding(o).same(k) { same = "Same keys as ${o.name}" } } }
+            let r = set_row(c.name, same, "keys", [Button { label, on: a.recording == c.id, act: Act.Record { id: c.id.clone() } }])
+            if !k.same(read_key(c.key)) && a.recording != c.id { r.buttons.push(Button { label: "Restore", icon: "rotate-cw", act: Act.RestoreKey { id: c.id.clone() } }) }
+            list.push(move r)
+        }
+        for f in FIXED_KEYS {
+            let (at, name, keys) = f
+            if at != group || (q.len() > 0 && !grove.core.lower("$name $keys").contains(q)) { continue }
+            list.push(set_row(name, "", "caps", [Button { label: keys.clone(), act: Act.Nothing }]))
+        }
+        if list.len() > 0 { any = true; card(group, list, mut rows) }
+    }
+    if !any { rows.push(Row { kind: .Blank, icon: "search", label: "No matching shortcuts" }) }
+    else if q.len() == 0 { rows.push(Row { kind: .Palettes, label: "buttons", h: 48.0, buttons: [Button { label: "Restore default shortcuts", act: Act.RestoreKeys }] }) }
+}
+
+const FIXED_KEYS: [(str, str, str); 5] = [
+    ("App & window", "Quit, hide, minimise, close", "⌘ Q   ⌘ H   ⌘ M   ⌘ W"), ("Navigate", "Sidebar, journals, day before and after (no text focused)", "t l   g j   g p   g n")
+    ("Editing", "New block, indent, outdent, choose the block", "↩   ⇥   ⇧ ⇥   ⎋"), ("Editing", "Undo, redo", "⌘ Z   ⇧ ⌘ Z")
+    ("Chosen blocks", "Choose more, copy, cut, paste as Markdown, delete", "⇧ ↑   ⇧ ↓   ⌘ C   ⌘ X   ⌘ V   ⌫")
+]
+
+fn App.set_library(mut a: App, mut rows: Vec<Row>) {
+    let typing = a.is_typing(What.Folder)
+    card("Graph", [set_row("Graph folder", short_path(a.g.dir, a.home), if typing { "typed" } else { "buttons" }, [
+        Button { label: "Show in Finder", act: Act.Do { effect: Effect.Reveal { path: a.g.dir.clone() } } }, Button { label: "Choose…", act: Act.Do { effect: Effect.ChooseFolder } }
+    ])], mut rows)
+    a.set_shared(mut rows)
+    let about = "Pages that start with a block repeating their title, with a tag and its fields under it, get that tag and those fields under the title instead. Each file it changes is kept in grove/bak first."
+    let list: Vec<Row> = [set_row("Move tags onto their pages", about, "buttons", if a.plan is .None { [Button { label: "Preview", act: Act.Do { effect: Effect.PlanTags } }] } else { [] })]
+    if a.plan is .Some(plan) {
+        let n = plan.convert.len()
+        list.push(set_row(if n == 0 { "Nothing to convert." } else { "Will convert ${plural(n, "page")}" }, "", "buttons", if n > 0 { [Button { label: "Convert", on: true, act: Act.Do { effect: Effect.ApplyTags } }] } else { [] }))
+        for c in plan.convert { list.push(set_row(c.page, std.text.join(["#$t" for t in c.tags], "  "), "", [])) }
+        if plan.skip.len() > 0 { list.push(set_row("Leaves ${plan.skip.len()} as ${if plan.skip.len() == 1 { "it is" } else { "they are" }}", "", "", [])) }
+        for c in plan.skip { list.push(set_row(c.page, c.reason, "", [])) }
+    }
+    card("Page tags", list, mut rows)
+    let name = grove.core.journal_name(a.today, a.g.format) ?? a.today
+    let journal: Vec<Row> = [set_row("Journal title", "Today’s page is “$name”.", "", [])]
+    let formats = [f.clone() for f in DATE_FORMATS]
+    if !formats.contains(a.g.format) { formats = [a.g.format.clone()]; for f in DATE_FORMATS { formats.push(f.clone()) } }
+    for f in formats { journal.push(Row { kind: .Choice, label: grove.core.journal_name(a.today, f) ?? f.clone(), detail: f.clone(), open: f == a.g.format, act: Act.Do { effect: Effect.DateFormat { format: f.clone() } } }) }
+    journal.push(Row { kind: .Palettes, label: "pad", h: 8.0 })
+    card("Journals", journal, mut rows)
+    card("Backups", [set_row("Copies before overwriting", "When a page changes on disk while it has unsaved edits, the other copy is kept in grove/bak.", "", [])], mut rows)
+}
+
+/// A folder's path for reading: from the home folder, its middle left out when it is long.
+fn short_path(path: str, home: str) -> str {
+    let s = if home.len() > 0 && path.starts_with("$home/") { "~${path[home.len()..]}" } else { path.clone() }
+    if s.len() <= 47 { return s }
+    "${s[..cluster_start(s, 21)]}…${s[cluster_start(s, s.len() - 24)..]}"
+}
+
+// ---- painting
+
+fn App.paint_rail(mut a: App) {
+    let p = a.look.pal
+    let w = a.side_w()
+    let st = a.look.ts.ui
+    a.frame.layer(Area { x: 0.0, y: 0.0, w, h: a.h })
+    a.frame.rect(0.0, 0.0, w, a.h, p.background)
+    a.tool(w - 40.0, 12.0, "arrow-left", Act.Cmd { id: "settings" }, "Back to notes", true)
+    let _ = a.say_at(20.0, STRIP + 4.0, w - 40.0, "Settings", st.weighted(600), p.text)
+    let y = STRIP + 12.0 + st.line
+    for t in TABS {
+        let (name, icon) = t
+        let on = a.tab == name
+        if on || a.over(8.0, y, w - 16.0, 28.0) { a.frame.rect(8.0, y, w - 16.0, 28.0, if on { p.side_chosen } else { p.hover }, 8.0) }
+        a.frame.icon(20.0, y + 6.0, 16.0, icon, if on { p.text } else { p.text2 })
+        let _ = a.say_at(44.0, y + (28.0 - st.line) / 2.0, w - 60.0, name, if on { st.weighted(500) } else { st }, p.side_text)
+        a.frame.hit(8.0, y, w - 16.0, 28.0, Act.Tab { name: name.clone() }, name)
+        y += 28.0
+    }
+}
+
+/// The room a row's control takes.
+fn App.control_w(mut a: App, r: Row) -> f32 {
+    let st = a.look.ts.ui
+    match r.icon {
+        "segment" => { let w: f32 = 4.0; for b in r.buttons { w += a.wide(b.label, st) + 18.0 }; w }
+        "switch" => 34.0
+        "drop" => 192.0
+        "typed" => 320.0
+        "keys" => { let w = std.f32.max(96.0, a.caps_w(r.buttons[0].label) + 12.0); if r.buttons.len() > 1 { w + 34.0 } else { w } }
+        "caps" => a.caps_w(r.buttons[0].label)
+        "code" => 0.0
+        _ => { let w: f32 = 0.0; for b in r.buttons { w += a.wide(b.label, st) + 26.0 }; w }
+    }
+}
+
+/// How high a row's control is.
+fn App.control_h(a: App, r: Row) -> f32 {
+    let line = a.look.ts.ui.line
+    match r.icon { "segment" | "drop" => 34.0, "keys" | "typed" => 28.0, "switch" => 20.0, "caps" => a.look.ts.caption.line + 2.0, _ => if r.buttons.len() > 0 { line + 8.0 } else { line } }
+}
+
+/// The caps of keys: a space between a key's parts, three between keys.
+fn App.caps_w(mut a: App, keys: str) -> f32 { a.paint_caps(keys, 0.0, 0.0, false) }
+
+fn App.paint_caps(mut a: App, keys: str, x0: f32, mid: f32, draw: bool) -> f32 {
+    let p = a.look.pal
+    let small = a.look.ts.caption
+    let x: f32 = 0.0
+    let chords = std.text.split(keys, "   ")
+    for i in 0..chords.len() {
+        if i > 0 { x += 8.0 }
+        let parts = std.text.split(chords[i], " ")
+        for k in 0..parts.len() {
+            if k > 0 { x += 3.0 }
+            let tw = a.wide(parts[k], small)
+            let w = std.f32.max(20.0, tw + 12.0)
+            if draw {
+                a.frame.rect(x0 + x, mid - small.line / 2.0 - 1.0, w, small.line + 2.0, p.hover, 5.0)
+                let _ = a.say_at(x0 + x + (w - tw) / 2.0, mid - small.line / 2.0, tw + 2.0, parts[k], small, p.text)
+            }
+            x += w
+        }
+    }
+    x
+}
+
+/// Text to copy, on the ground code has.
+fn App.paint_code_row(mut a: App, r: Row, left: f32, right: f32, top: f32) {
+    let p = a.look.pal
+    let l = a.laid[r.laid.to_u64()].clone()
+    a.frame.rect(left + 14.0, top, right - left - 28.0, r.h - 12.0 - r.room(), p.code_bg, 6.0)
+    a.paint_lines(l, left + 26.0, top + 10.0, false)
+    a.tool(right - 54.0, top + 10.0, "copy", r.buttons[0].act.clone(), "Copy", true)
+}
+
+/// The space a row of a card leaves under it: none when it is the last.
+fn Row.room(r: Row) -> f32 { if r.edge & 2u8 == 0u8 { 2.0 } else { 0.0 } }
+
+/// A card's ground behind one of its rows, round where the card ends.
+fn App.card_ground(mut a: App, r: Row, left: f32, right: f32, top: f32) {
+    let fill = a.look.pal.panel()
+    let round = r.edge
+    a.frame.rect(left, top, right - left, r.h, fill, if round > 0u8 { 12.0 } else { 0.0 })
+    if round == 1u8 { a.frame.rect(left, top + r.h / 2.0, right - left, r.h / 2.0, fill) }
+    if round == 2u8 { a.frame.rect(left, top, right - left, r.h / 2.0, fill) }
+}
+
+fn App.paint_set(mut a: App, r: Row, left: f32, right: f32, top: f32) {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    a.card_ground(r, left, right, top)
+    if r.icon == "code" { a.paint_code_row(r, left, right, top); return }
+    let end = right - 14.0
+    let high = r.h - r.room()
+    let w = a.control_w(r)
+    let tall = if r.laid != NONE { st.line + 2.0 + a.laid[r.laid.to_u64()].height() } else { st.line }
+    let under = r.ty > 0.0
+    let y = if under { top + 10.0 } else { top + (high - tall) / 2.0 }
+    let _ = a.say_at(left + 14.0, y, if under { right - left - 28.0 } else { end - left - 30.0 - w }, r.label, st.weighted(500), p.text)
+    if r.laid != NONE { let l = a.laid[r.laid.to_u64()].clone(); a.paint_lines(l, left + 14.0, y + st.line + 2.0, false) }
+    let mid = if under { top + r.ty + a.control_h(r) / 2.0 } else { top + high / 2.0 }
+    // Under the words a control starts where they do, and is no wider than the card.
+    let across = right - left - 28.0
+    let pad: f32 = 16.0
+    if under {
+        if r.icon == "segment" && w > across {
+            pad = std.f32.max(2.0, 16.0 - (w - across) / r.buttons.len().to_f32())
+            w -= (16.0 - pad) * r.buttons.len().to_f32()
+        }
+        if r.icon == "typed" { w = std.f32.min(w, across) }
+        // Buttons are placed 6 in from where their room starts.
+        let lead: f32 = if r.icon == "buttons" { 6.0 } else { 0.0 }
+        end = std.f32.min(right - 14.0, left + 14.0 + w - lead)
+    }
+    match r.icon {
+        "segment" => {
+            let x = end - w
+            a.frame.rect(x, mid - 17.0, w, 34.0, p.hover, 8.0)
+            x += 3.0
+            for b in r.buttons {
+                let bw = a.wide(b.label, st) + pad
+                if b.on { a.frame.rect(x, mid - 13.0, bw, 29.0, p.shadow.with_alpha(0.5), 6.0); a.frame.rim(x, mid - 14.0, bw, 28.0, p.raised, 6.0, p.border) }
+                else if a.over(x, mid - 14.0, bw, 28.0) { a.frame.rect(x, mid - 14.0, bw, 28.0, p.hover, 6.0) }
+                let _ = a.say_at(x + pad / 2.0, mid - st.line / 2.0, bw, b.label, st, p.text)
+                a.frame.hit(x, mid - 14.0, bw, 28.0, b.act.clone(), b.label)
+                x += bw + 2.0
+            }
+        }
+        "switch" => {
+            let on = r.buttons[0].on
+            a.frame.rect(end - 34.0, mid - 10.0, 34.0, 20.0, if on { p.accent } else { p.task_rim.with_alpha(0.35) }, 10.0)
+            a.frame.rect(if on { end - 18.0 } else { end - 32.0 }, mid - 8.0, 16.0, 16.0, Ink { r: 255u8, g: 255u8, b: 255u8, a: 255u8 }, 8.0)
+            a.frame.hit(left, top, right - left, r.h, r.buttons[0].act.clone(), r.label)
+        }
+        "drop" => {
+            let x = end - 192.0
+            a.frame.rim(x, mid - 17.0, 192.0, 34.0, if a.over(x, mid - 17.0, 192.0, 34.0) { p.hover.over(p.surface) } else { p.surface }, 7.0, p.border)
+            let _ = a.say_at(x + 10.0, mid - st.line / 2.0, 150.0, r.buttons[0].label, st, p.text)
+            a.frame.icon(end - 26.0, mid - 8.0, 16.0, "chevron-down", p.text2)
+            a.frame.hit(x, mid - 17.0, 192.0, 34.0, r.buttons[0].act.clone(), r.label)
+        }
+        "typed" => { let tw = std.f32.min(w, 320.0); a.frame.rim(end - tw, mid - 14.0, tw, 28.0, p.surface, 6.0, p.border); a.paint_input(end - tw + 10.0, mid - 14.0, tw - 20.0, 28.0) }
+        "keys" | "caps" => {
+            let small = a.look.ts.caption
+            let label = r.buttons[0].label.clone()
+            let on = r.buttons[0].on
+            if r.icon == "caps" { let _ = a.paint_caps(label, end - w, mid, true); return }
+            let plain = label == "None" || on
+            let tw = if plain { a.wide(label, small.weighted(400)) } else { a.caps_w(label) }
+            let cw = std.f32.max(96.0, tw + 12.0)
+            let x = end - cw
+            a.frame.rim(x, mid - 14.0, cw, 28.0, if a.over(x, mid - 14.0, cw, 28.0) && !on { p.hover } else { Ink {} }, 6.0, if on { p.accent } else { p.border }, if on { 1.5 } else { 1.0 })
+            let tx = x + (cw - tw) / 2.0
+            if plain { let _ = a.say_at(tx, mid - small.line / 2.0, tw + 2.0, label, small.weighted(400), p.text2) } else { let _ = a.paint_caps(label, tx, mid, true) }
+            a.frame.hit(x, mid - 14.0, cw, 28.0, r.buttons[0].act.clone(), "Keys for ${r.label}")
+            if r.buttons.len() > 1 { a.tool(x - 34.0, mid - 14.0, "rotate-cw", r.buttons[1].act.clone(), "Restore the default", true) }
+        }
+        _ => {
+            let x = end - w + 6.0
+            for b in r.buttons { x = a.small_button(x, mid - (st.line + 8.0) / 2.0, b) + 6.0 }
+        }
+    }
+}
+
+/// One of the ways to write a day.
+fn App.paint_choice(mut a: App, r: Row, left: f32, right: f32, top: f32) {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    a.card_ground(r, left, right, top)
+    if r.open || a.over(left + 8.0, top, right - left - 16.0, 34.0) { a.frame.rect(left + 8.0, top, right - left - 16.0, 34.0, if r.open { p.side_chosen } else { p.hover }, 6.0) }
+    if r.open { a.frame.icon(left + 16.0, top + 9.0, 16.0, "check", p.text) }
+    let _ = a.say_at(left + 40.0, top + (34.0 - st.line) / 2.0, 300.0, r.label, if r.open { st.weighted(500) } else { st }, p.text)
+    let mono = TypeStyle { family: .Code, ..a.look.ts.caption }
+    let w = a.wide(r.detail, mono)
+    let _ = a.say_at(right - 16.0 - w, top + (34.0 - mono.line) / 2.0, w + 2.0, r.detail, mono, p.text2)
+    if !r.open { a.frame.hit(left + 8.0, top, right - left - 16.0, 34.0, r.act.clone(), r.label) }
+}
+
+/// The colours a palette's number stands for: its name, and how it looks.
+fn App.palette_of(a: App, id: str, dark: bool) -> (str, Palette) {
+    for q in PALETTES { if q.id == id && q.dark == dark { return (q.name.clone(), made_palette(q)) } }
+    let t = theme_spec(a.set.look)
+    let name = "Classic"
+    for q in THEMES { let (i, n) = q; if i == a.set.look { name = n.clone() } }
+    (name, if dark { t.dark } else { t.light })
+}
+
+/// What Themes shows under its first card: the light and dark tabs, the palettes, a small note.
+fn App.paint_palettes(mut a: App, r: Row, left: f32, right: f32, top: f32) {
+    let own = a.look.pal
+    let ui = a.look.ts.ui
+    let small = a.look.ts.caption.weighted(400)
+    let half = (right - left - 10.0) / 2.0
+    match r.label {
+        "pad" => a.card_ground(r, left, right, top)
+        "buttons" => { let _ = a.small_button(left, top + 16.0, r.buttons[0]) }
+        "tabs" => for dark in [false, true] {
+            let x = if dark { left + half + 10.0 } else { left }
+            let (name, p) = a.palette_of(if dark { a.set.dark_palette } else { a.set.light_palette }, dark)
+            let on = dark == a.palette_dark
+            a.frame.rim(x, top + 6.0, half, 52.0, p.surface, 9.0, if on || a.over(x, top + 6.0, half, 52.0) { p.accent } else { own.border }, if on { 2.0 } else { 1.0 })
+            a.frame.rect(x + 10.0, top + 26.0, 12.0, 12.0, p.accent, 6.0)
+            let _ = a.say_at(x + 30.0, top + 12.0, half - 60.0, if dark { "Dark" } else { "Light" }, ui.weighted(600), p.heading())
+            let _ = a.say_at(x + 30.0, top + 13.0 + ui.line, half - 60.0, name, small, p.text2)
+            if on { a.frame.icon(x + half - 26.0, top + 24.0, 16.0, "check", p.accent) }
+            a.frame.hit(x, top + 6.0, half, 52.0, Act.PaletteMode { dark }, name)
+        }
+        "tiles" => for i in 0..r.cells.len() {
+            let x = left + i.to_f32() * (half + 10.0)
+            let id = r.cells[i].clone()
+            let (name0, p) = a.palette_of(id, a.palette_dark)
+            let name = if id.len() == 0 { "$name0 default" } else { name0 }
+            let on = id == (if a.palette_dark { a.set.dark_palette } else { a.set.light_palette })
+            let h = r.h - 10.0
+            a.frame.rim(x, top, half, h, p.surface, 11.0, if on || a.over(x, top, half, h) { p.accent } else { own.border }, if on { 2.0 } else { 1.0 })
+            let st = a.look.section()
+            let list = a.look.list()
+            let _ = a.say_at(x + 16.0, top + 14.0, half - 60.0, name, st, p.heading())
+            if on { a.frame.rect(x + half - 34.0, top + 16.0, 18.0, 18.0, p.accent, 9.0); a.frame.icon(x + half - 31.5, top + 18.5, 13.0, "check", p.check_ink) }
+            let y = top + 20.0 + st.line
+            let tx = x + 16.0
+            // A narrow tile cuts the line short rather than running into the next.
+            let end = x + half - 12.0
+            for word in [("A quiet ", list), ("morning", list.weighted(600)), (" by the lake.", list)] {
+                let (text, st) = word
+                if end - tx > 12.0 { tx += a.say_at(tx, y, end - tx, text, st, p.text) }
+            }
+            a.frame.icon(x + 16.0, y + list.line + 6.0 + (list.line - 14.0) / 2.0, 14.0, "link", p.link)
+            let _ = a.say_at(x + 36.0, y + list.line + 6.0, 200.0, "Field notes", list, p.link)
+            a.frame.hit(x, top, half, h, Act.Pref { key: if a.palette_dark { "darkPalette" } else { "lightPalette" }, value: id }, name)
+        }
+        _ => {
+            let (_, p) = a.palette_of(if a.palette_dark { a.set.dark_palette } else { a.set.light_palette }, a.palette_dark)
+            let look = a.look
+            look.pal = p
+            look.plain_text = false
+            a.frame.rect(left + 14.0, top + 6.0, right - left - 28.0, r.h - 20.0, p.surface, 8.0)
+            let x = left + 30.0
+            let y = top + 20.0
+            let _ = a.say_at(x, y, 300.0, "Garden plan", look.ts.title, p.heading())
+            y += look.ts.title.line + 12.0
+            let lines: [(f32, str); 3] = [(0.0, "Read [[Soil notes]] before **spring**."), (0.0, "TODO Plant seeds #garden"), (24.0, "Start with `peas` and beans.")]
+            for l in lines {
+                let (in_by, text) = l
+                let runs = rest_runs(text, look, Base { style: look.ts.body, ink: p.text }, { _id => "" }, { name => Named { name: name.clone(), tile: Tile { icon: "hashtag", ink: p.tag } } }, { _name => Tile {} })
+                let laid = lay(mut a.m, move runs, 600.0, look.ts.body.line)
+                a.frame.rect(x + in_by + 6.0 - look.bullet / 2.0, y + (look.ts.body.line - look.bullet) / 2.0, look.bullet, look.bullet, p.bullet, look.bullet / 2.0)
+                let tx = x + in_by + 20.0
+                if marker(text).len() > 0 { a.frame.rim(tx, y + (look.ts.body.line - 17.0) / 2.0, 17.0, 17.0, Ink {}, 5.0, p.task_rim, 1.25); tx += CHECK }
+                a.paint_lines(laid, tx, y, false)
+                y += look.ts.body.line + ROW_GAP
+            }
+        }
+    }
+}

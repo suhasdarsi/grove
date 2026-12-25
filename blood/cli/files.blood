@@ -1,0 +1,97 @@
+/// The commands on one file: parse, format, apply; and journal, which names a day.
+namespace grove.cli
+
+priv fn cmd_parse(args: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 1, "parse <file>")?
+    let d = grove.core.parse(grove.core.read_file(args[0])?)
+    print_json { mut w =>
+        w.begin_object()
+        w.key("blocks")
+        write_blocks(d, grove.core.ROOT, mut w)
+        w.end_object()
+    }?
+}
+
+priv fn cmd_format(args: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 1, "format <file>")?
+    std.sys.Stdio.write_out(grove.core.parse(grove.core.read_file(args[0])?).to_bytes())?
+}
+
+priv fn cmd_apply(args: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 2, "apply <file> <ops.json>")?
+    let d = grove.core.parse(grove.core.read_file(args[0])?)
+    d.apply_all(read_ops(grove.core.read_file(args[1])?)?)?
+    std.sys.Stdio.write_out(d.to_bytes())?
+}
+
+/// Names a day's journal and its file, in the format of the folder given, else of the one
+/// `grove where` names.
+priv fn cmd_journal(args: [str]) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 1, "journal <YYYY-MM-DD> [<graph>]")?
+    let dir = if args.len() > 1 { args[1].clone() } else { match try default_graph() { .Ok(d) => d.clone(), .Err(_) => "" } }
+    let format = if dir.len() > 0 { grove.core.read_config(dir).config.format() } else { "" }
+    let name = grove.core.journal_name(args[0], format)?
+    let file = grove.core.journal_file(args[0])?
+    print_json { mut w =>
+        w.begin_object()
+        w.field_str("name", name)
+        w.field_str("file", file)
+        w.end_object()
+    }?
+}
+
+priv fn write_blocks(d: grove.core.Doc, parent: u32, mut w: std.json.Writer) {
+    w.begin_array()
+    for id in d.children(parent) {
+        let b = d.at(id)
+        w.begin_object()
+        w.field_str("content", b.content)
+        w.key("properties")
+        w.begin_array()
+        for p in b.props {
+            w.begin_array()
+            w.str(p.key)
+            w.str(p.value)
+            w.end_array()
+        }
+        w.end_array()
+        if b.marker.len() > 0 { w.field_str("marker", b.marker) } else { w.field_null("marker") }
+        w.field_str("priority", b.priority)
+        w.field_bool("collapsed", b.collapsed)
+        w.field_str("id", b.id)
+        w.field_bool("pre", b.pre)
+        put_strings(mut w, "page_refs", b.page_refs)
+        put_strings(mut w, "block_refs", b.block_refs)
+        w.key("children")
+        write_blocks(d, id, mut w)
+        w.end_object()
+    }
+    w.end_array()
+}
+
+priv fn read_ops(raw: [u8]) -> Vec<grove.core.Op> fails { grove.core.Error } {
+    let v = try { std.json.Value.parse_bytes(raw)? } catch { e => fail bad("bad ops.json: $e") }
+    if !v.is_array() { fail bad("bad ops.json: not a list") }
+    let out: Vec<grove.core.Op> = []
+    for i in 0..v.len() {
+        let .Some(o) = v.at_view(i) else { continue }
+        let at: Vec<u64> = []
+        if o.get_view("at") is .Some(path) {
+            for k in 0..path.len() {
+                let .Some(n) = path.at_view(k) else { continue }
+                at.push(n.as_u64() ?? 18_446_744_073_709_551_615)
+            }
+        }
+        out.push(grove.core.Op {
+            op: text_field(o, "op"),
+            at,
+            offset: match o.get_view("offset") { .Some(n) => n.as_i64() ?? 0, .None => 0 },
+            content: text_field(o, "content"),
+        })
+    }
+    out
+}
+
+priv fn text_field(o: std.json.Value, key: str) -> str {
+    match o.get_view(key) { .Some(s) => s.as_str() ?? "", .None => "" }
+}

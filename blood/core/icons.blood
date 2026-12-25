@@ -1,0 +1,38 @@
+/// The icons a tag can have.
+namespace grove.core
+
+pub struct Icon {
+    pub name: str
+    pub group: str
+}
+
+pub fn all_icons() -> Vec<Icon> {
+    let out: Vec<Icon> = []
+    for line in std.text.split(ICON_LIST, "\n") {
+        let k = std.text.find_byte_in(line, 0, line.len(), ' ')
+        out.push(Icon { name: line[..k].clone(), group: line[k + 1..].clone() })
+    }
+    out
+}
+
+pub fn has_icon(name: str) -> bool {
+    for i in all_icons() { if i.name == name { return true } }
+    false
+}
+
+/// The icons whose name or group has every word asked for, those whose name starts with the
+/// first word first. Every icon for an empty query.
+pub fn search_icons(query: str) -> Vec<Icon> {
+    let words = std.text.split_whitespace(lower(query))
+    if words.len() == 0 { return all_icons() }
+    let first: Vec<Icon> = []
+    let rest: Vec<Icon> = []
+    for icon in all_icons() {
+        let hit = true
+        for w in words { if !icon.name.contains(w) && !lower(icon.group).contains(w) { hit = false } }
+        if !hit { continue }
+        if icon.name.starts_with(words[0]) { first.push(icon.clone()) } else { rest.push(icon.clone()) }
+    }
+    for icon in rest { first.push(icon.clone()) }
+    first
+}

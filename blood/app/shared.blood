@@ -1,0 +1,304 @@
+/// A folder of notes shared between devices (iCloud Drive): checked before it is opened, copied
+/// into only when it is empty, and never taken for an empty library while its files are away.
+namespace grove.app
+
+const COPY_MARKER: str = "Grove copy in progress"
+const NOTE_FOLDERS: [str; 2] = ["pages", "journals"]
+
+/// What the shared folder is doing.
+pub struct Shared {
+    /// The folder a copy would go into, asked about first.
+    pub confirm: str = ""
+    /// What is wrong with the folder now, as told in Settings.
+    pub issue: str = ""
+    /// The folder could not be opened when Grove started: nothing else can be done until it is.
+    pub locked: bool = false
+}
+
+// ---- the check
+
+/// The files under a folder whose words are still in the cloud, by their own whole paths.
+fn dataless_in(paths: Vec<str>) -> Vec<str> needs { World } {
+    if std.os.target() != std.os.Os.MacOs || paths.len() == 0 { return [] }
+    let c = std.sys.command("/usr/bin/find")
+    for p in paths { std.sys.arg(mut c, p) }
+    for x in ["-flags", "+dataless", "-print0"] { std.sys.arg(mut c, x) }
+    let done: Option<std.sys.Output> = try std.sys.Process.run(c)
+    let .Some(o) = done else { return [] }
+    let said = grove.core.text_of(o.stdout)
+    [p.clone() for p in std.text.split(said, "\u{0}") if p.len() > 0]
+}
+
+/// The name a file has once it is here: `.x.md.icloud` stands for `x.md`.
+fn real_name(name: str) -> str {
+    if name.starts_with(".") && name.ends_with(".icloud") { name[1..name.len() - 7].clone() } else { name.clone() }
+}
+
+/// The notes of a folder that are not here, as `pages/x.md`. Fails when the folder is not one
+/// of notes, or is not all there.
+fn missing_in(dir: str) -> Vec<str> needs { World } fails { grove.core.Error } {
+    if dir.len() == 0 { fail grove.core.Error.new("choose the folder containing pages and journals") }
+    let mark = "$dir/$COPY_MARKER"
+    if (try std.sys.Fs.lstat(mark)) is .Ok(_) || grove.core.cloud_placeholder(mark) { fail grove.core.Error.new("the copy has not finished") }
+    let list: Vec<str> = []
+    for sub in NOTE_FOLDERS {
+        let entries = match try std.sys.Fs.list("$dir/$sub") {
+            .Ok(l) => l.clone()
+            .Err(e) => fail grove.core.Error.new("choose the downloaded Grove folder containing pages and journals ($sub: ${e.kind.message()})")
+        }
+        for e in entries { if e.name.ends_with(".icloud") { list.push("$sub/${real_name(e.name)}") } }
+    }
+    if grove.core.cloud_placeholder("$dir/${grove.core.CONFIG_FILE}") { list.push(grove.core.CONFIG_FILE.clone()) }
+    list
+}
+
+/// Fails unless a folder is one of notes with every note in it here. An empty folder is not
+/// one: it may be a library that has not arrived yet.
+pub fn check_shared(dir: str) needs { World } fails { grove.core.Error } {
+    let list = missing_in(dir)?
+    let near: Vec<str> = ["$dir/pages", "$dir/journals"]
+    let config = "$dir/${grove.core.CONFIG_FILE}"
+    if (try std.sys.Fs.lstat(config)) is .Ok(_) { near.push(move config) }
+    for p in dataless_in(near) {
+        let rel = if p.starts_with("$dir/") { p[dir.len() + 1..].clone() } else { p.clone() }
+        if rel == "pages" || rel == "journals" { fail grove.core.Error.new("download the $rel folder first") }
+        if !list.contains(rel) { list.push(move rel) }
+    }
+    if list.len() == 0 { return }
+    let names = [if n == grove.core.CONFIG_FILE { "the graph settings" } else { n.clone() } for n in list]
+    names.sort()
+    let n = names.len()
+    if n == 1 { fail grove.core.Error.new("download ${names[0]} in Files or Finder first") }
+    if n > 10 { names.truncate(10); names.push("${n - 10} more") }
+    let last = names.len() - 1
+    let start: Vec<str> = [names[i].clone() for i in 0..last]
+    fail grove.core.Error.new("download $n files in Files or Finder first: ${std.text.join(start, ", ")} and ${names[last]}")
+}
+
+// ---- the copy
+
+/// A file the copy made, and the file as it was once written.
+struct Made { rel: str, stat: std.sys.Stat }
+
+fn same_file(a: std.sys.Stat, b: std.sys.Stat) -> bool { a.inode == b.inode && a.dev == b.dev && a.len == b.len && a.modified.ns == b.modified.ns }
+
+/// The files at or under `rel`, none of them links.
+fn files_under(dir: str, rel: str, mut list: Vec<str>) needs { World } fails { grove.core.Error } {
+    let st = match try std.sys.Fs.lstat("$dir/$rel") {
+        .Ok(st) => st
+        .Err(e) => { if e.kind == std.sys.IoKind.NotFound { return }; fail grove.core.io_error(e) }
+    }
+    if rel.ends_with(".icloud") { fail grove.core.Error.new("download $rel first") }
+    match st.kind {
+        .File => if !rel.ends_with("/.DS_Store") { list.push(rel.clone()) }
+        .Dir => {
+            let entries = match try std.sys.Fs.list("$dir/$rel") { .Ok(l) => l.clone(), .Err(e) => fail grove.core.io_error(e) }
+            let names = [e.name.clone() for e in entries]
+            names.sort()
+            for n in names { files_under(dir, "$rel/$n", mut list)? }
+        }
+        _ => fail grove.core.Error.new("cannot copy a link or special file: $rel")
+    }
+}
+
+/// Whether every folder of `rel` under `dir` is a real one, not a link.
+fn plain_dirs(dir: str, rel: str) -> bool needs { World } {
+    let path = dir.clone()
+    for part in std.text.split(rel, "/") {
+        path = "$path/$part"
+        let .Ok(st) = try std.sys.Fs.lstat(path) else { return false }
+        if st.kind != std.sys.FileKind.Dir { return false }
+    }
+    true
+}
+
+/// Copies one file to where nothing is yet, noting it in `made` as soon as it stands.
+fn copy_note(from: str, to: str, rel: str, mut made: Vec<Made>) needs { World } fails { grove.core.Error } {
+    let src = "$from/$rel"
+    let before = match try std.sys.Fs.lstat(src) { .Ok(st) => st, .Err(e) => fail grove.core.io_error(e) }
+    let data = grove.core.read_file(src)?
+    let up = grove.core.parent_dir(rel)
+    grove.core.make_dirs("$to/$up")?
+    if !plain_dirs(to, up) { fail grove.core.Error.new("its folder is a link") }
+    try {
+        let fd = std.sys.Fs.open("$to/$rel", std.sys.OpenHow.CreateNew)?
+        defer std.sys.Fs.close_quiet(move fd)
+        // Noted before a word is written, and again after: a write that fails is taken back too.
+        made.push(Made { rel: rel.clone(), stat: std.sys.Fs.stat_fd(fd)? })
+        let last = made.len() - 1
+        let wrote = try std.sys.Fs.write_all(fd, data)
+        made[last].stat = std.sys.Fs.stat_fd(fd)?
+        if wrote is .Err(e) { fail e.clone() }
+        std.sys.set_file_mode(fd, (before.mode.to_u32() & 0o777) | 0o600)?
+    } catch { e => fail grove.core.io_error(e) }
+    let after = match try std.sys.Fs.lstat(src) { .Ok(st) => st, .Err(e) => fail grove.core.io_error(e) }
+    if !same_file(before, after) || data.len() != after.len { fail grove.core.Error.new("file changed while copying") }
+}
+
+/// Copies only what is Grove's (pages, journals, assets and the folder's settings) into an empty
+/// folder. A copy that stops part way takes itself back; until it is whole it stays marked, and
+/// a marked folder is never opened.
+pub fn copy_graph(src: str, dst: str) needs { World } fails { grove.core.Error } {
+    check_shared(src)?
+    let from = match try std.sys.Fs.resolve(src) { .Ok(p) => p.clone(), .Err(e) => fail grove.core.io_error(e) }
+    let to = match try std.sys.Fs.resolve(dst) { .Ok(p) => p.clone(), .Err(e) => fail grove.core.io_error(e) }
+    if to == from || to.starts_with("$from/") { fail grove.core.Error.new("choose a folder outside your current library") }
+    let there = match try std.sys.Fs.list(to) { .Ok(l) => l.clone(), .Err(e) => fail grove.core.io_error(e) }
+    for e in there { if e.name != ".DS_Store" { fail grove.core.Error.new("choose an empty destination folder to keep existing files safe") } }
+    let files: Vec<str> = []
+    let tops: Vec<str> = []
+    for rel in ["pages", "journals", "assets", grove.core.CONFIG_FILE.clone()] {
+        files_under(from, rel, mut files)?
+        if (try std.sys.Fs.lstat("$from/$rel")) is .Ok(_) { tops.push("$from/$rel") }
+    }
+    for p in dataless_in(tops) { fail grove.core.Error.new("download ${p[from.len() + 1..]} first") }
+    let mark = "$to/$COPY_MARKER"
+    try { std.sys.Fs.close(std.sys.Fs.open(mark, std.sys.OpenHow.CreateNew)?)? } catch { e => fail grove.core.io_error(e) }
+    let made: Vec<Made> = []
+    for sub in NOTE_FOLDERS {
+        if (try std.sys.Fs.create_dir_mode("$to/$sub", 0o755)) is .Err(e) { undo_copy(to, made); fail grove.core.io_error(e) }
+    }
+    for rel in files {
+        if (try copy_note(from, to, rel, mut made)) is .Err(e) { undo_copy(to, made); fail grove.core.Error.new("$rel: ${e.message}") }
+    }
+    if (try std.sys.Fs.remove(mark)) is .Err(e) { fail grove.core.io_error(e) }
+}
+
+/// Takes a stopped copy back out of its folder, which was empty: the files it made, then the
+/// folders once they are empty. Each file is first moved, in one step, into a new folder of this
+/// undo's own, and removed only if it is the one the copy wrote; any other is put back, never
+/// over one there now. The marker goes last, and only when everything was taken back.
+fn undo_copy(to: str, made: Vec<Made>) needs { World } {
+    let aside = ""
+    for i in 0..100 {
+        let (pid, n) = std.sys.Fs.temp_seed("grove")
+        let path = "$to/.grove-undo-$pid-$n-$i"
+        if (try std.sys.Fs.create_dir_mode(path, 0o700)) is .Ok(_) { aside = move path; break }
+    }
+    if aside.len() == 0 { return }
+    let whole = true
+    let dirs: Vec<str> = ["pages", "journals"]
+    for i in 0..made.len() {
+        let rel = made[i].rel
+        let up = grove.core.parent_dir(rel)
+        while up.len() > 0 && up != "." && up != "/" { if !dirs.contains(up) { dirs.push(up.clone()) }; up = grove.core.parent_dir(up) }
+        let moved = "$aside/$i"
+        if !plain_dirs(to, grove.core.parent_dir(rel)) || (try std.sys.Fs.rename("$to/$rel", moved)) is .Err(_) { whole = false; continue }
+        let ours = match try std.sys.Fs.lstat(moved) { .Ok(st) => same_file(st, made[i].stat), .Err(_) => false }
+        if ours { if (try std.sys.Fs.remove(moved)) is .Err(_) { whole = false } }
+        else { whole = false; let _ = try grove.core.Moves.publish(moved, "$to/$rel") }
+    }
+    // Only a folder that is empty goes, and never through a link.
+    dirs.sort_by { a, b => std.text.count(b, "/").cmp(std.text.count(a, "/")) }
+    for d in dirs { if plain_dirs(to, d) { let _ = try std.os.rmdir("$to/$d") } }
+    let _ = try std.os.rmdir(aside)
+    if whole { let _ = try std.sys.Fs.remove("$to/$COPY_MARKER") }
+}
+
+// ---- what the person asks for
+
+/// Asks for a folder with the system's own panel; empty when none was chosen.
+fn choose_folder(prompt: str, start: str) -> str needs { World } {
+    // Checks set this: nothing of theirs may open on the person's screen.
+    if std.sys.Env.var_non_empty("GROVE_NO_OPEN") is .Some(_) { return "" }
+    let c = std.sys.command("/usr/bin/osascript")
+    let lines: Vec<str> = ["on run argv", "if (count of argv) > 1 then", "POSIX path of (choose folder with prompt (item 1 of argv) default location (POSIX file (item 2 of argv)))",
+        "else", "POSIX path of (choose folder with prompt (item 1 of argv))", "end if", "end run"]
+    for l in lines { std.sys.arg(mut c, "-e"); std.sys.arg(mut c, l) }
+    std.sys.arg(mut c, prompt)
+    if start.len() > 0 { std.sys.arg(mut c, start) }
+    let done: Option<std.sys.Output> = try std.sys.Process.run(c)
+    let .Some(o) = done else { return "" }
+    let dir = grove.core.trim(grove.core.text_of(o.stdout)).to_owned()
+    if dir.len() > 1 && dir.ends_with("/") { dir[..dir.len() - 1].clone() } else { dir }
+}
+
+fn choose_cloud_folder() -> str needs { World } {
+    let home = std.sys.Env.var_non_empty("HOME") ?? ""
+    let cloud = "$home/Library/Mobile Documents/com~apple~CloudDocs"
+    choose_folder("Choose a folder in iCloud Drive", if (try std.sys.Fs.stat(cloud)) is .Ok(_) { cloud } else { home })
+}
+
+fn App.drive(mut a: App, what: str, dir: str) needs { World } {
+    match what {
+        "open" => { let to = choose_cloud_folder(); if to.len() > 0 { a.open_folder(to, true) } }
+        "copy" => { let to = choose_cloud_folder(); if to.len() > 0 { a.shared.confirm = move to } }
+        "cancel" => a.shared.confirm = ""
+        "again" => a.open_folder(a.set.graph.clone(), true)
+        "confirm" => {
+            a.shared.confirm = ""
+            if !a.all_saved() { return }
+            if (try copy_graph(a.g.dir, dir)) is .Err(e) { a.say("Copy stopped. Your original folder is still active. ${e.message}"); return }
+            a.open_folder(dir, true)
+        }
+        _ => {}
+    }
+    a.stale = true
+}
+
+/// An app with no notes in it, which asks for the shared folder again: never an empty library
+/// in place of one that is away.
+fn locked_app(move set: Settings, why: str) -> App {
+    let a = App.new(grove.core.Graph { dir: "" }, move set, "")
+    a.shared.locked = true
+    a.shared.issue = "Could not open ${a.set.graph}: $why"
+    a
+}
+
+/// Whether a page's file is only out of reach: left in the cloud, or behind a link to a disk
+/// that is away.
+fn file_away(path: str) -> bool needs { World } { grove.core.cloud_placeholder(path) || (try std.sys.Fs.lstat(path)) is .Ok(_) }
+
+/// Puts the pages of `old` whose files are away into the graph read just now, as they were held.
+fn keep_away(mut g: grove.core.Graph, old: grove.core.Graph) needs { World } {
+    for p in old.pages {
+        if !p.has_file() || !file_away("${old.dir}/${p.file}") { continue }
+        let i = (if p.date.len() > 0 { g.day_page(p.date) } else { g.ensure_page(p.name) }).to_u64()
+        if g.pages[i].has_file() { continue }
+        g.pages[i].file = p.file.clone()
+        g.pages[i].doc = p.doc.clone()
+    }
+}
+
+// ---- how it shows
+
+fn ask(label: str, what: str, dir: str, on: bool) -> Button { Button { label: label.clone(), on, act: Act.Do { effect: Effect.Drive { what: what.clone(), dir: dir.clone() } } } }
+
+fn App.set_shared(a: App, mut rows: Vec<Row>) {
+    if std.os.target() != std.os.Os.MacOs { return }
+    let to = a.shared.confirm
+    let list: Vec<Row> = if to.len() > 0 {
+        [set_row("Copy notes to ${short_path(to, a.home)}?", "Copies pages, journals, assets and graph settings into an empty folder. Grove will switch to the copy. The original, backups and Trash stay here.", "", [])
+         set_row("", "", "buttons", [ask("Cancel", "cancel", "", false), ask("Copy and switch", "confirm", to, true)])]
+    } else if a.set.shared {
+        let about = "Open this same folder on your other devices. Check transfer progress in Files or Finder. Let changes arrive before editing on another device."
+        [set_row("Shared folder · ${std.path.file_name(a.g.dir) ?? a.g.dir}", if a.shared.issue.len() > 0 { a.shared.issue } else { about }, "", [])
+         set_row("", "", "buttons", [ask("Open shared folder…", "open", "", true)])]
+    } else {
+        [set_row("Use one folder on your devices", "Choose an existing Grove folder in iCloud Drive, or copy these notes to an empty folder there. Keep it downloaded on each device.", "", [])
+         set_row("", "", "buttons", [ask("Open shared folder…", "open", "", true), ask("Copy to iCloud…", "copy", "", false)])]
+    }
+    card("iCloud Drive", list, mut rows)
+}
+
+/// All there is to see while the shared folder is away.
+fn App.paint_locked(mut a: App) {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    let h1 = a.look.ts.h1
+    a.frame = Frame {}
+    a.frame.layer(Area { x: 0.0, y: 0.0, w: a.w, h: a.h })
+    a.frame.rect(0.0, 0.0, a.w, a.h, p.surface)
+    let w = std.f32.min(420.0, a.w - 40.0)
+    let why = if a.notice.len() > 0 { a.notice.clone() } else { a.shared.issue.clone() }
+    let n = why.len()
+    let l = lay(mut a.m, [Run { text: move why, src0: 0, src1: n, face: a.look.face(st.family, st.weight), size: st.size, ink: p.text2 }], w, st.line + 2.0)
+    let x = (a.w - w) / 2.0
+    let y = std.f32.max(20.0, (a.h - h1.line - l.height() - 54.0) / 2.0)
+    let _ = a.say_at(x, y, w, "Reconnect your folder", h1, p.text)
+    a.paint_lines(l, x, y + h1.line + 14.0, false)
+    let _ = a.paint_buttons([
+        Button { label: "Choose folder…", on: true, act: Act.Do { effect: Effect.Drive { what: "open", dir: "" } } }
+        Button { label: "Try again", act: Act.Do { effect: Effect.Drive { what: "again", dir: "" } } }
+    ], x, y + h1.line + l.height() + 28.0, x + w, false)
+}

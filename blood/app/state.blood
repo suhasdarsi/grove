@@ -1,0 +1,629 @@
+/// The app's state: the notes, what is shown, what is being written, and what waits to be done
+/// outside. Nothing here touches the disk or the window: that is asked for in `todo`.
+namespace grove.app
+
+@derive(Copy, Eq, Show)
+pub enum Screen { Journal, Page, Tag, Pages, Untagged, Tags, Trash, Settings, Review, Activity, Object }
+
+/// What the app keeps about a page's file beside the page itself.
+pub struct FileState {
+    /// The bytes last read or written: a save goes in only over these.
+    base: Vec<u8> = []
+    had: bool = false
+    dirty: bool = false
+    /// When it is written, on the app's clock in milliseconds.
+    due: i64 = 0
+    failed: str = ""
+    /// Its time, size and number on the disk when last read or written.
+    stamp: str = ""
+    /// Changes whenever the page's text does.
+    turn: u64 = 0
+}
+
+/// Somewhere the person was.
+pub struct Place { screen: Screen, name: str = "", zoom: Vec<u64> = [], scroll: f32 = 0.0 }
+
+pub struct Edit {
+    page: u32
+    block: u32
+    input: Input
+    /// The x the caret keeps while it goes up and down; negative when it keeps none.
+    goal: f32 = -1.0
+    /// Typing that belongs to one step of undo is going on.
+    typing: bool = false
+}
+
+/// Blocks chosen: every row from `anchor` to `head`.
+@derive(Copy)
+pub struct Chosen { page: u32, anchor: u32, head: u32 }
+
+pub struct Step { page: u32, doc: grove.core.Doc, focus: u32, caret: u64, zoom: u32 }
+
+/// What a line being typed outside the outline is for.
+@derive(Eq)
+pub enum What {
+    Title { page: u32 }
+    PageField { page: u32, name: str }
+    BlockField { page: u32, block: u32, name: str }
+    BlockProp { page: u32, block: u32, at: u64 }
+    Filter
+    Find
+    Replace
+    DefField { page: u32 }
+    DefRename { page: u32, name: str }
+    DefOptions { page: u32, name: str }
+    RestoreAs { file: str }
+    Folder
+    Draft
+    SiteTitle
+    SiteIntro
+    SiteAccount
+    SiteToken
+}
+
+pub struct Typing { what: What, input: Input, problem: str = "" }
+
+/// Work for outside the app's own state, done in order by the one who runs it.
+pub enum Effect {
+    Copy { text: str }
+    Paste
+    OpenUrl { url: str }
+    Reveal { path: str }
+    Quit
+    Save { all: bool }
+    Rename { from: str, to: str }
+    TrashPage { name: str }
+    TagDelete { tag: str, fields: bool, sure: bool }
+    FieldRename { tag: str, from: str, to: str }
+    LoadTrash
+    Restore { file: str, name: str }
+    Purge { file: str }
+    EmptyTrash
+    Favorites
+    Keep { key: str, value: str }
+    KeepFlag { key: str, on: bool }
+    KeepNumber { key: str, n: i64 }
+    KeepKey { id: str, key: str }
+    /// Takes a command's own keys out of the settings.
+    DropKey { id: str }
+    KeepView { tag: str, view: TagView }
+    Fonts
+    PlanTags
+    ApplyTags
+    OpenGraph { dir: str }
+    InstallAgent { skill: bool }
+    LookAtAgent
+    ChooseFolder
+    /// The shared folder: chosen and opened, copied to, tried again.
+    Drive { what: str, dir: str }
+    DateFormat { format: str }
+    KeepFeatures
+    ForgetKeys
+    CheckUpdate { asked: bool }
+    Ask { who: Asker, prompt: str }
+    StopAsking { who: Asker }
+    /// Runs a program of the system's: its path and what it is given.
+    Tool { who: Asker, args: Vec<str>, secs: i64, input: str }
+    /// The work of Publish: its site kept, previewed, exported or sent.
+    Site { what: str }
+    Clear { dir: str }
+    InstallUpdate
+    RestartUpdate
+    Organize { page: u32 }
+    Automatic { on: bool }
+    UndoLibrary
+    Answer { rel: str, i: u64, name: str }
+    /// A page with a tag, that a link names; `define` makes the tag a type first.
+    MakePage { name: str, tag: str, define: bool }
+}
+
+pub struct App {
+    pub g: grove.core.Graph
+    pub defs: grove.core.Defs = grove.core.Defs.new()
+    pub files: Vec<FileState> = []
+    pub set: Settings = Settings {}
+    pub system_dark: bool = false
+    /// `GROVE_THEME`: "light" or "dark" whatever the settings say; never kept.
+    pub force_theme: str = ""
+    pub look: Look
+    /// The window has once been wide enough for the knowledge rail, which then stays.
+    pub desk: bool = false
+    /// The collections' tags have been made ready.
+    pub prepared: bool = false
+    pub home: str = ""
+    /// This program's file.
+    pub exe: str = ""
+    pub agent: AgentState = AgentState {}
+    /// Relations as they show on the tag they lead to, and the change they were found at.
+    pub inverses: Vec<Inverse> = []
+    pub shared: Shared = Shared {}
+    /// The favorites as the folder keeps them.
+    pub kept_favorites: Vec<str> = []
+    pub diagrams: Map<str, Diagram> = Map.new<str, Diagram>()
+    pub inverse_turn: i64 = -1
+    pub incoming: Vec<Incoming> = []
+    pub linking: Option<Linking> = .None
+    /// The block being edited, and the tags it had when that began.
+    pub tagged_at: Node = Node { page: NONE, block: NONE }
+    pub tagged_was: Vec<str> = []
+    pub library: Library = Library {}
+    pub organizer: Organizer = Organizer {}
+    pub updates: Updates = Updates {}
+    pub publish: Publish = Publish {}
+    /// The thing shown on its own screen, or the question in Review.
+    pub object: str = ""
+    /// What is known of the page shown was read from it as it is.
+    pub organized_now: bool = false
+    pub chat: Chat = Chat {}
+    /// Every sheet on the screen, the note's first; none while there is only the note.
+    pub sheets: Vec<Sheet> = []
+    /// The sheet the fields here are of, and the one keys go to: the same but while painting.
+    pub at: u64 = 0
+    pub active: u64 = 0
+    pub pane_scroll: f32 = 0.0
+    pub pane_w: f32 = 0.0
+    pub pane_want: f32 = 0.0
+    pub pane_drag: bool = false
+    /// How far a tag's table, when wider than its room, is moved sideways, and whose table that is.
+    pub table_x: f32 = 0.0
+    pub table_of: str = ""
+    /// Where the button for going to a day was drawn; 0 when there is none.
+    pub day_x: f32 = 0.0
+    /// Where the line being typed was drawn, and how, to find the letter a click is on.
+    pub line_x: f32 = 0.0
+    pub line_style: Option<TypeStyle> = .None
+    /// A page's old name and its new one, while the notes are read again after renaming it.
+    pub renamed: Vec<str> = []
+    /// When the blocks written today were, for the journal's margin.
+    pub stamps: Vec<(u32, u32, str)> = []
+    /// Pages shown, the last first.
+    pub recent: Vec<str> = []
+    /// They are as their file has them.
+    pub recent_kept: bool = true
+    pub trash_at: u64 = 0
+    /// Which of the light and dark palettes Themes shows.
+    pub palette_dark: bool = false
+    pub key_note: str = ""
+    pub m: Metrics = Metrics.new()
+    pub favorites: Vec<str> = []
+
+    pub today: str = ""
+    /// A day that stands for today whatever the clock says, for pictures.
+    pub fixed_day: str = ""
+    /// Milliseconds.
+    pub now: i64 = 0
+    /// The clock's distance from UTC, in seconds.
+    pub offset: i64 = 0
+    pub watch_at: i64 = 0
+
+    pub screen: Screen = Screen.Journal
+    pub page: u32 = 0
+    pub zoom: u32 = grove.core.ROOT
+    pub scroll: f32 = 0.0
+    pub back: Vec<Place> = []
+    pub fwd: Vec<Place> = []
+
+    /// The page edits go to.
+    pub cur: u32 = 0
+    pub edit: Option<Edit> = .None
+    pub chosen: Option<Chosen> = .None
+    pub typing: Option<Typing> = .None
+    pub menu: Option<Menu> = .None
+    pub undo: Vec<Step> = []
+    pub redo: Vec<Step> = []
+
+    pub rows: Vec<Row> = []
+    pub laid: Vec<Laid> = []
+    pub laid_at: Map<u64, LaidKey> = Map.new<u64, LaidKey>()
+    pub total: f32 = 0.0
+    pub finds: Vec<Found> = []
+    /// Goes up with every change of any page.
+    pub turns: u64 = 0
+    pub tags: Vec<grove.core.TagInfo> = []
+    pub tags_turn: i64 = -1
+    pub stale: bool = true
+    /// Follow the caret into view when the rows are laid next.
+    pub follow: bool = false
+    pub frame: Frame = Frame {}
+
+    pub linked_closed: bool = false
+    pub unlinked_open: bool = false
+    /// References being edited that no longer match stay until the page is left.
+    pub kept: Vec<(u32, u32)> = []
+
+    pub w: f32 = 1100.0
+    pub h: f32 = 760.0
+    pub mouse_x: f32 = -1.0
+    pub mouse_y: f32 = -1.0
+    pub dragging: bool = false
+    pub side_hidden: bool = false
+    pub side_scroll: f32 = 0.0
+    /// The sidebar is open over the note, in a window too narrow to have it beside.
+    pub drawer: bool = false
+    pub focus_mode: bool = false
+    pub filter: str = ""
+    pub find: Option<Finding> = .None
+    pub tab: str = "General"
+    pub recording: str = ""
+    pub chord: str = ""
+    pub notice: str = ""
+    pub notice_until: i64 = 0
+    pub trash: Vec<grove.core.Recycled> = []
+    pub plan: Option<grove.core.TagPlan> = .None
+    /// Asked and waiting for a yes.
+    pub asking: Option<Asking> = .None
+    pub todo: Vec<Effect> = []
+    pub blink_from: i64 = 0
+    pub side_total: f32 = 0.0
+    /// Where the caret was drawn last: a list of choices and an input method's window go by it.
+    pub caret_x: f32 = 0.0
+    pub caret_y: f32 = 0.0
+    pub caret_h: f32 = 0.0
+    /// Random, for the ids this run makes.
+    pub seed: str = ""
+}
+
+pub struct Asking { question: str, detail: str, yes: str, act: Act }
+
+pub struct Finding { query: str = "", with: str = "", replacing: bool = false, at: u64 = 0, found: Vec<Match> = [], regex: bool = false, bad: str = "" }
+
+@derive(Copy, Eq)
+pub struct Match { page: u32, block: u32, lo: u64, hi: u64 }
+
+const NONE: u32 = 4_294_967_295
+const SAVE_DELAY: i64 = 700
+const MAX_UNDO: u64 = 200
+const NOTICE_MS: i64 = 6000
+
+pub fn App.new(move g: grove.core.Graph, move set: Settings, today: str) -> App {
+    let look = set.make_look(set.theme == "dark")
+    let a = App { g: move g, set: move set, look, today: today.clone() }
+    a.take_files()
+    a
+}
+
+/// Notes what each page's file held as the graph was read.
+fn App.take_files(mut a: App) {
+    a.files.clear()
+    for p in a.g.pages { a.files.push(FileState { base: if p.has_file() { p.doc.to_bytes() } else { [] }, had: p.has_file() }) }
+    a.defs = a.g.defs()
+    a.prepared = false
+}
+
+pub fn App.dark(a: App) -> bool { if a.force_theme.len() > 0 { a.force_theme == "dark" } else if a.set.theme == "dark" { true } else if a.set.theme == "light" { false } else { a.system_dark } }
+
+/// Takes the settings and the system's light or dark into what is drawn.
+pub fn App.restyle(mut a: App) {
+    a.look = a.set.make_look(a.dark(), a.desk, a.screen == .Journal)
+    a.forget_layout()
+}
+
+fn App.forget_layout(mut a: App) {
+    a.laid.clear()
+    a.laid_at.clear()
+    a.stale = true
+}
+
+pub fn App.say(mut a: App, text: str) {
+    a.notice = text.clone()
+    a.notice_until = a.now + NOTICE_MS
+}
+
+fn App.doc(a: App, p: u32) -> view grove.core.Doc { a.g.pages[p.to_u64()].doc }
+
+fn App.block(a: App, p: u32, b: u32) -> view grove.core.Block { a.g.pages[p.to_u64()].doc.at(b) }
+
+fn App.text_of(a: App, p: u32, b: u32) -> str { a.block(p, b).content.clone() }
+
+fn App.name(a: App, p: u32) -> str { a.g.pages[p.to_u64()].name.clone() }
+
+/// The file state every page has: pages are made by a link followed or a day opened.
+fn App.settle_files(mut a: App) { while a.files.len() < a.g.pages.len() { a.files.push(FileState {}) } }
+
+pub fn App.page_named(mut a: App, name: str) -> u32 {
+    let p = a.g.ensure_page(name)
+    a.settle_files()
+    p
+}
+
+pub fn App.day(mut a: App, date: str) -> u32 {
+    let p = a.g.day_page(date)
+    a.settle_files()
+    p
+}
+
+/// A page's name for reading: a journal as "Dec 4, 2026" whatever its title's format is.
+pub fn App.shown_name(a: App, p: u32) -> str {
+    let page = a.g.pages[p.to_u64()]
+    if !page.journal { return page.name.clone() }
+    short_day(page.date)
+}
+
+const MONTHS: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+const WEEKDAYS: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+fn day_parts(iso: str) -> (i64, u64, u64) {
+    let p = std.text.split(iso, "-")
+    if p.len() != 3 { return (1970, 1, 1) }
+    (std.text.parse_i64(p[0]) ?? 1970, std.text.parse_u64(p[1]) ?? 1, std.text.parse_u64(p[2]) ?? 1)
+}
+
+pub fn short_day(iso: str) -> str {
+    let (y, m, d) = day_parts(iso)
+    "${MONTHS[m - 1][..3]} $d, $y"
+}
+
+/// Days since 1970-01-01, and back.
+fn day_number(iso: str) -> i64 {
+    let (y0, m, d) = day_parts(iso)
+    let y = if m <= 2 { y0 - 1 } else { y0 }
+    let era = y / 400
+    let yoe = y - era * 400
+    let mi = m.to_i64()
+    let doy = (153 * (if mi > 2 { mi - 3 } else { mi + 9 }) + 2) / 5 + d.to_i64() - 1
+    era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+}
+
+fn day_iso(n: i64) -> str {
+    let z = n + 719468
+    let era = z / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    let y = yoe + era * 400 + (if m <= 2 { 1 } else { 0 })
+    "$y-${if m < 10 { "0" } else { "" }}$m-${if d < 10 { "0" } else { "" }}$d"
+}
+
+fn weekday(iso: str) -> str { WEEKDAYS[((day_number(iso) + 4) % 7).to_u64()].clone() }
+
+// ---- going places
+
+fn App.here(a: App) -> Place {
+    let place = Place { screen: a.screen, scroll: a.scroll }
+    if a.screen == .Object || a.screen == .Review { place.name = a.object.clone() }
+    if a.screen == .Page || a.screen == .Tag {
+        place.name = a.name(a.page)
+        if a.zoom != NONE { place.zoom = a.doc(a.page).path_of(a.zoom) ?? [] }
+    }
+    place
+}
+
+pub fn App.go(mut a: App, screen: Screen) { a.go_to(Place { screen }) }
+
+pub fn App.open_page(mut a: App, p: u32) {
+    let name = a.name(p)
+    if a.g.pages[p.to_u64()].journal && a.g.pages[p.to_u64()].date == a.today { a.go(.Journal) } else { a.go_to(Place { screen: .Page, name }) }
+}
+
+pub fn App.open_named(mut a: App, name: str) {
+    let p = a.page_named(name)
+    a.open_page(p)
+}
+
+fn App.go_to(mut a: App, move to: Place) {
+    a.activate(0)
+    a.leave()
+    let was = a.here()
+    if was.screen == to.screen && was.name == to.name && was.zoom.view_of() == to.zoom.view_of() {
+        a.show(move to)
+        return
+    }
+    a.back.push(move was)
+    if a.back.len() > 100 { let _ = a.back.try_remove(0) }
+    a.fwd.clear()
+    a.show(move to)
+}
+
+pub fn App.go_back(mut a: App) {
+    a.activate(0)
+    a.leave()
+    if a.back.try_pop() is .Some(to) {
+        a.fwd.push(a.here())
+        a.show(move to)
+    }
+}
+
+pub fn App.go_forward(mut a: App) {
+    a.activate(0)
+    a.leave()
+    if a.fwd.try_pop() is .Some(to) {
+        a.back.push(a.here())
+        a.show(move to)
+    }
+}
+
+/// Ends what is being written before the note is left; it is saved now rather than in a moment.
+fn App.leave(mut a: App) {
+    a.end_typing(true)
+    a.edit = .None
+    a.chosen = .None
+    a.menu = .None
+    a.asking = .None
+    a.drawer = false
+    a.recording = ""
+    a.key_note = ""
+    a.kept.clear()
+    let any = false
+    for f in a.files { if f.dirty { any = true } }
+    if any { a.todo.push(.Save { all: true }) }
+}
+
+fn App.show(mut a: App, move to: Place) {
+    a.screen = to.screen
+    a.object = if to.screen == .Object || to.screen == .Review { to.name.clone() } else { "" }
+    a.organizer.scroll = 0.0
+    a.zoom = NONE
+    a.scroll = to.scroll
+    a.filter = ""
+    a.find = .None
+    a.stale = true
+    match to.screen {
+        .Journal => { let t = a.today.clone(); a.page = a.day(t) }
+        .Page => {
+            a.page = a.page_named(to.name)
+            if to.zoom.len() > 0 { if a.doc(a.page).locate(to.zoom) is .Some(at) { a.zoom = at.id } }
+        }
+        .Tag => a.page = a.page_named(to.name)
+        .Trash => { a.trash_at = 0; a.todo.push(.LoadTrash) }
+        _ => {}
+    }
+    a.cur = a.page
+    if a.screen == .Page {
+        let name = a.name(a.page)
+        if a.recent.len() == 0 || a.recent[0] != name { a.recent_kept = false }
+        a.recent = [n.clone() for n in a.recent if !grove.core.same_name(n, name)]
+        let _ = a.recent.insert(0, name) ?? ()
+        if a.recent.len() > 20 { let _ = a.recent.try_pop() }
+    }
+}
+
+fn App.on_note(a: App) -> bool { a.screen == .Journal || a.screen == .Page }
+
+pub fn App.step_day(mut a: App, n: i64) {
+    let from = a.today.clone()
+    if a.on_note() && a.g.pages[a.page.to_u64()].journal { from = a.g.pages[a.page.to_u64()].date.clone() }
+    let p = a.day(day_iso(day_number(from) + n))
+    a.open_page(p)
+}
+
+pub fn App.zoom_to(mut a: App, b: u32) {
+    let name = a.name(a.page)
+    let page = a.page
+    let zoom: Vec<u64> = if b == NONE { [] } else { a.doc(page).path_of(b) ?? [] }
+    if a.at > 0 { a.zoom = b; a.stale = true; return }
+    let was = a.here()
+    a.back.push(move was)
+    a.fwd.clear()
+    // The journal's block opens on its page: a zoomed block is a place on one page.
+    a.screen = .Page
+    let _ = name
+    a.zoom = if zoom.len() == 0 { NONE } else { b }
+    a.scroll = 0.0
+    a.stale = true
+}
+
+// ---- changing a page
+
+/// Notes a change of page `p`: it is written in a moment, and what is drawn is laid out anew.
+fn App.touch(mut a: App, p: u32) {
+    let f = p.to_u64()
+    if !a.files[f].dirty { a.files[f].due = a.now + SAVE_DELAY }
+    a.files[f].dirty = true
+    a.files[f].turn += 1
+    a.turns += 1
+    if a.doc(p).template() is .Some(_) { a.defs = a.g.defs() }
+    a.stale = true
+}
+
+fn App.step_now(a: App) -> Step {
+    let caret: u64 = 0
+    let focus = NONE
+    if a.edit is .Some(e) { if e.page == a.cur { focus = e.block; caret = e.input.caret } }
+    Step { page: a.cur, doc: a.g.pages[a.cur.to_u64()].doc.clone(), focus, caret, zoom: a.zoom }
+}
+
+fn App.push_undo(mut a: App) {
+    let s = a.step_now()
+    a.undo.push(move s)
+    a.redo.clear()
+    let blocks: u64 = 0
+    for s in a.undo { blocks += s.doc.blocks.len() }
+    while a.undo.len() > MAX_UNDO || (a.undo.len() > 10 && blocks > 500_000) {
+        blocks -= a.undo[0].doc.blocks.len()
+        let _ = a.undo.try_remove(0)
+    }
+}
+
+/// Makes one change to the page being edited, as one step of undo. `run` answers what went wrong,
+/// empty when nothing did. False when nothing changed or it could not be made, and then the page
+/// is as it was.
+pub fn App.change(mut a: App, run: |mut grove.core.Doc| -> str) -> bool {
+    let i = a.cur.to_u64()
+    a.push_undo()
+    if a.edit.take() is .Some(e) { e.typing = false; a.edit = .Some(move e) }
+    let before = a.g.pages[i].doc.to_bytes()
+    let failed = run(mut a.g.pages[i].doc)
+    if failed.len() > 0 {
+        if a.undo.try_pop() is .Some(s) { let Step { doc, .. } = move s; a.g.pages[i].doc = move doc }
+        a.say("That edit failed: $failed")
+        return false
+    }
+    if a.g.pages[i].doc.to_bytes().view_of() == before.view_of() {
+        let _ = a.undo.try_pop()
+        return false
+    }
+    a.touch(a.cur)
+    true
+}
+
+fn App.do_op(mut a: App, op: str, b: u32, offset: i64 = 0, content: str = "") -> bool {
+    let at = a.doc(a.cur).path_of(b) ?? []
+    if at.len() == 0 { return false }
+    a.change({ mut d => try { d.apply(grove.core.Op { op: op.clone(), at: at.clone(), offset, content: content.clone() })?; "" } catch { e => e.message.clone() } })
+}
+
+pub fn App.undo_step(mut a: App) {
+    if a.undo.try_pop() is .Some(s) {
+        let now = a.opposite(s)
+        a.redo.push(move now)
+        a.put_back(move s)
+    }
+}
+
+pub fn App.redo_step(mut a: App) {
+    if a.redo.try_pop() is .Some(s) {
+        let now = a.opposite(s)
+        a.undo.push(move now)
+        a.put_back(move s)
+    }
+}
+
+fn App.opposite(mut a: App, s: Step) -> Step {
+    let was = a.cur
+    a.cur = s.page
+    let now = a.step_now()
+    a.cur = was
+    now
+}
+
+fn App.put_back(mut a: App, move s: Step) {
+    let Step { page, doc, focus, caret, zoom } = move s
+    a.g.pages[page.to_u64()].doc = move doc
+    a.edit = .None
+    a.chosen = .None
+    a.menu = .None
+    a.cur = page
+    a.touch(page)
+    if a.doc(page).template() is .None { a.defs = a.g.defs() }
+    if !a.shows(page) {
+        let name = a.name(page)
+        a.activate(0)
+        a.show(Place { screen: .Page, name })
+    }
+    if page == a.page {
+        a.zoom = if zoom != NONE && a.doc(page).path_of(zoom) is .Some(_) { zoom } else { NONE }
+    }
+    if focus != NONE && a.doc(page).path_of(focus) is .Some(_) { a.edit_at(page, focus, caret) }
+}
+
+fn App.shows(mut a: App, p: u32) -> bool {
+    if a.page != p { for i in 0..a.sheets.len() { if i != a.at && a.sheets[i].page == p && (a.sheets[i].screen == .Page || a.sheets[i].screen == .Journal) { a.activate(i); return true } } }
+    if !a.on_note() { return false }
+    if p == a.page { return true }
+    a.layout()
+    for r in a.rows { if r.page == p && r.kind == .Block { return true } }
+    false
+}
+
+/// A block whose tag has fields is a note of its own: its children open by themselves.
+fn App.is_note(a: App, p: u32, b: u32) -> bool {
+    let block = a.block(p, b)
+    if block.marker.len() > 0 || block.pre || !block.content.contains("#") { return false }
+    for t in grove.core.block_tags(block) {
+        if !grove.core.same_name(t, grove.core.ACTION_ITEM) && a.defs.of(t).len() > 0 { return true }
+    }
+    false
+}

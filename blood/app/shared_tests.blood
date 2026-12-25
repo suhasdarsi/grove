@@ -1,0 +1,209 @@
+/// The shared folder: what opens, what is copied, what a stopped copy leaves, and what happens to
+/// pages whose files go back to the cloud. Temporary folders only.
+namespace grove.app
+
+fn held(dir: str) -> str needs { World } {
+    let l: Vec<str> = names_in(dir) ?? []
+    l.sort()
+    std.text.join(l, " ")
+}
+
+fn why_not(r: std.Result<(), grove.core.Error>) -> str { match r { .Ok(_) => "", .Err(e) => e.message.clone() } }
+
+fn words_of(path: str) -> str needs { World } { match try grove.core.read_file(path) { .Ok(b) => grove.core.text_of(b), .Err(_) => "(none)" } }
+
+test "notes are copied to an empty folder, and opened from it at the next start" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- first\n"), ("journals/2026_12_04.md", "- day\n"), ("assets/x/a.txt", "a"), ("grove/config.json", "{\"favorites\": [\"p\"]}\n"), ("grove/bak/p/1.md", "- old\n"), ("other.txt", "mine")])?
+        h.a.set.path = settings_path()
+        let to = "$home/cloud"
+        grove.core.make_dirs(to)?
+        h.a.run("settings")
+        h.a.act(Act.Tab { name: "Library" })
+        h.go()
+        h.a.shared.confirm = to.clone()
+        h.a.stale = true
+        assert h.press("Copy and switch")
+        assert h.a.g.dir == to
+        assert h.a.set.shared
+        assert held(to) == "assets grove journals pages"
+        assert held("$to/grove") == "config.json"
+        assert words_of("$to/assets/x/a.txt") == "a"
+        assert words_of("$to/pages/p.md") == "- first\n"
+        assert held(h.dir) == "assets grove journals other.txt pages"
+        let next = launch()?
+        assert next.g.dir == to
+        assert !next.shared.locked
+        assert next.is_favorite("p")
+        // An ordinary folder chosen after it is no shared one.
+        next.open_folder(h.dir, false)
+        assert !load_settings(settings_path()).shared
+        clear_folder(home)
+    } }
+}
+
+test "a shared folder that is away is asked for again, never made" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let to = "$home/cloud"
+        grove.core.make_dirs(to)?
+        let set = Settings { path: settings_path() }
+        set.put_text("graph", to)
+        set.put_flag("sharedFolder", true)
+        let h = Sit { a: launch()?, dir: to.clone() }
+        h.a.w = 1000.0
+        h.a.h = 700.0
+        assert h.a.shared.locked
+        assert h.sees("Reconnect your folder")
+        h.a.tick()
+        h.key("Cmd+K")
+        h.type("tl")
+        assert h.a.save(true)
+        assert h.press("Try again")
+        assert h.a.shared.locked
+        assert held(to) == ""
+        grove.core.make_dirs("$to/pages")?
+        grove.core.make_dirs("$to/journals")?
+        grove.core.write_atomic("$to/pages/n.md", "- here now\n")?
+        assert h.press("Try again")
+        assert !h.a.shared.locked
+        assert h.a.g.find("n") is .Some(_)
+        clear_folder(home)
+    } }
+}
+
+test "what cannot be opened or copied is said" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let src = "$home/src"
+        let to = "$home/to"
+        for d in ["$src/pages", "$src/journals", "$home/to"] { grove.core.make_dirs(d)? }
+        assert why_not(try check_shared(to)).starts_with("choose the downloaded Grove folder")
+        assert why_not(try copy_graph(src, src)) == "choose a folder outside your current library"
+        assert why_not(try copy_graph(src, "$src/pages")) == "choose a folder outside your current library"
+        grove.core.write_atomic("$to/mine.txt", "x")?
+        assert why_not(try copy_graph(src, to)).starts_with("choose an empty destination")
+        assert held(to) == "mine.txt"
+        std.sys.Fs.remove("$to/mine.txt")?
+        std.sys.Fs.symlink("/etc/hosts", "$src/pages/link.md")?
+        assert why_not(try copy_graph(src, to)) == "cannot copy a link or special file: pages/link.md"
+        assert held(to) == ""
+        std.sys.Fs.remove("$src/pages/link.md")?
+        grove.core.write_atomic("$src/pages/.b.md.icloud", "")?
+        assert why_not(try check_shared(src)) == "download pages/b.md in Files or Finder first"
+        grove.core.write_atomic("$src/journals/.2026_01_02.md.icloud", "")?
+        assert why_not(try copy_graph(src, to)) == "download 2 files in Files or Finder first: journals/2026_01_02.md and pages/b.md"
+        grove.core.write_atomic("$to/$COPY_MARKER", "")?
+        assert why_not(try check_shared(to)) == "the copy has not finished"
+        clear_folder(home)
+    } }
+}
+
+test "a stopped copy takes back its own files and no others" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let from = "$home/from"
+        let to = "$home/to"
+        for d in ["$from/pages/deep", "$to/pages", "$to/journals"] { grove.core.make_dirs(d)? }
+        grove.core.write_atomic("$from/pages/a.md", "- a\n")?
+        grove.core.write_atomic("$from/pages/deep/b.md", "- b\n")?
+        grove.core.write_atomic("$to/$COPY_MARKER", "")?
+        let made: Vec<Made> = []
+        copy_note(from, to, "pages/a.md", mut made)?
+        copy_note(from, to, "pages/deep/b.md", mut made)?
+        undo_copy(to, made)
+        assert held(to) == ""
+        // Another program's file at the place of one of them stays, and so does the marker.
+        for d in ["$to/pages", "$to/journals"] { grove.core.make_dirs(d)? }
+        grove.core.write_atomic("$to/$COPY_MARKER", "")?
+        made = []
+        copy_note(from, to, "pages/a.md", mut made)?
+        copy_note(from, to, "pages/deep/b.md", mut made)?
+        grove.core.write_atomic("$to/pages/a.md", "- theirs\n")?
+        undo_copy(to, made)
+        assert words_of("$to/pages/a.md") == "- theirs\n"
+        assert held(to) == "$COPY_MARKER pages"
+        assert held("$to/pages") == "a.md"
+        // Never through a folder that was made a link meanwhile.
+        let out = "$home/out"
+        grove.core.make_dirs(out)?
+        grove.core.write_atomic("$out/a.md", "- outside\n")?
+        std.sys.Fs.remove("$to/pages/a.md")?
+        std.sys.Fs.remove_tree("$to/pages")?
+        std.sys.Fs.symlink(out, "$to/pages")?
+        undo_copy(to, made)
+        assert words_of("$out/a.md") == "- outside\n"
+        clear_folder(home)
+    } }
+}
+
+test "a page whose file goes back to the cloud is kept, and not written over" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- first\n"), ("pages/q.md", "- second\n"), ("grove/config.json", "{\"favorites\": [\"q\"]}\n")])?
+        h.a.set.shared = true
+        let q = "${h.dir}/pages/q.md"
+        let q_stub = "${h.dir}/pages/.q.md.icloud"
+        std.sys.Fs.rename(q, q_stub)?
+        h.a.watch_at = 0
+        h.a.watch()
+        assert h.a.shared.issue.starts_with("Some files are offline")
+        h.page("q")
+        assert h.sees("second")
+        // A page added meanwhile reads the folder again: q stays all the same.
+        grove.core.write_atomic("${h.dir}/pages/r.md", "- third\n")?
+        h.a.watch_at = 0
+        h.a.watch()
+        assert h.a.g.find("r") is .Some(_)
+        let p = h.a.g.find("q") ?? 0
+        assert h.a.g.pages[p.to_u64()].file == "pages/q.md"
+        h.page("q")
+        assert h.at("second")
+        h.type("!")
+        assert !h.a.save(true)
+        assert (try std.sys.Fs.lstat(q)) is .Err(_)
+        // The settings away: nothing about them changes.
+        let config = "${h.dir}/grove/config.json"
+        std.sys.Fs.rename(config, "${h.dir}/grove/.config.json.icloud")?
+        h.a.toggle_favorite("p")
+        h.go()
+        assert h.a.is_favorite("q") && !h.a.is_favorite("p")
+        assert (try std.sys.Fs.lstat(config)) is .Err(_)
+        std.sys.Fs.rename("${h.dir}/grove/.config.json.icloud", config)?
+        std.sys.Fs.rename(q_stub, q)?
+        assert h.a.save(true)
+        assert words_of(q) == "- second!\n"
+        h.a.watch_at = 0
+        h.a.watch()
+        assert h.a.shared.issue == ""
+        clear_folder(home)
+    } }
+}
+
+test "an unfinished copy is never opened as notes, chosen or saved in the settings" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- mine\n")])?
+        let part = "$home/part"
+        grove.core.make_dirs("$part/pages")?
+        grove.core.write_atomic("$part/pages/a.md", "- a\n")?
+        grove.core.write_atomic("$part/$COPY_MARKER", "")?
+        h.a.open_folder(part, false)
+        assert h.a.g.dir == h.dir
+        assert h.a.notice.contains("unfinished copy")
+        let set = Settings { path: settings_path() }
+        set.put_text("graph", part)
+        let a = launch()?
+        assert a.g.dir == "$home/Documents/Grove"
+        assert a.notice.contains("unfinished copy")
+        assert held(part) == "$COPY_MARKER pages"
+        // The usual folder unusable too: Grove's own.
+        std.sys.Fs.remove_tree("$home/Documents/Grove")?
+        grove.core.write_atomic("$home/Documents/Grove", "a file")?
+        let b = launch()?
+        assert b.g.dir == "${grove.core.parent_dir(settings_path())}/Notes"
+        assert words_of("$home/Documents/Grove") == "a file"
+        clear_folder(home)
+    } }
+}

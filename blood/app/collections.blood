@@ -1,0 +1,73 @@
+/// The kinds of things a note is about, as the sidebar lists them. Each is an ordinary tag.
+namespace grove.app
+
+/// Its name in the sidebar, the tag it stands for, and that tag's icon and colour until the
+/// person gives it others.
+struct Collection { name: str, tag: str, icon: str, color: str }
+
+const COLLECTIONS: [Collection; 7] = [
+    Collection { name: "People", tag: "Person", icon: "users", color: "blue" }
+    Collection { name: "Companies", tag: "Company", icon: "building", color: "red" }
+    Collection { name: "Projects", tag: "Project", icon: "briefcase", color: "orange" }
+    Collection { name: "Topics", tag: "Topic", icon: "layers", color: "purple" }
+    Collection { name: "References", tag: "Reference", icon: "bookmarks", color: "teal" }
+    Collection { name: "Tasks", tag: "Task", icon: "checklist", color: "green" }
+    Collection { name: "Ideas", tag: "Idea", icon: "bulb", color: "yellow" }
+]
+
+/// How many pages and blocks have a tag.
+fn App.uses_of(mut a: App, tag: str) -> u64 {
+    for t in a.tag_list() { if grove.core.same_name(t.name, tag) { return t.pages + t.blocks } }
+    0
+}
+
+/// The tag a collection stands for: the person's own by either name, else the one Grove gives.
+fn App.predefined(mut a: App, name: str) -> str {
+    for c in COLLECTIONS {
+        if c.name != name { continue }
+        for n in [c.tag.clone(), c.name.clone()] {
+            if a.uses_of(n) > 0 { return a.tag_name(n) }
+            if a.g.find(n) is .Some(p) { if a.doc(p).template() is .Some(_) { return a.name(p) } }
+        }
+        return c.tag.clone()
+    }
+    ""
+}
+
+/// The page of a collection's tag, defined in memory when neither the tag nor its page is there.
+/// The first edit makes its file.
+fn App.prepare_tag(mut a: App, name: str) -> u32 {
+    let tag = a.predefined(name)
+    let used = a.uses_of(tag) > 0
+    let p = a.page_named(tag)
+    if used || a.is_real(p) || a.doc(p).template() is .Some(_) { return p }
+    let d = grove.core.Doc.new()
+    let made = try {
+        let t = d.append(grove.core.ROOT, grove.core.TEMPLATE_CONTENT, [grove.core.Prop { key: grove.core.TEMPLATE_MARKER.clone(), value: "true" }])
+        d.append_field(t, "Summary", "")
+        match name {
+            "Tasks" => { d.append_field(t, "Due", ""); d.set_field_type("Due", .Date)?; d.append_field(t, "Done", ""); d.set_field_type("Done", .Checkbox)? }
+            "References" => { d.append_field(t, "URL", ""); d.set_field_type("URL", .Url)? }
+            "People" => { d.append_field(t, "Company", ""); d.set_field_type("Company", .Relation)? }
+            _ => {}
+        }
+        d.append_field(t, "Source", "")
+        d.set_field_type("Source", .Relation)?
+        for c in COLLECTIONS { if c.name == name { let _ = d.set_tag_icon(c.icon)?; let _ = d.set_tag_color(c.color)? } }
+        true
+    } catch { _ => false }
+    if made { a.g.pages[p.to_u64()].doc = move d; a.defs = a.g.defs() }
+    p
+}
+
+fn App.prepare_tags(mut a: App) {
+    a.prepared = true
+    for c in COLLECTIONS { let _ = a.prepare_tag(c.name) }
+    a.stale = true
+}
+
+fn App.open_collection(mut a: App, name: str) {
+    let p = a.prepare_tag(name)
+    let tag = a.name(p)
+    a.go_to(Place { screen: .Tag, name: tag })
+}

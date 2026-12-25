@@ -1,0 +1,305 @@
+/// Deleting a tag: off every page header and block that has it, then its definition.
+namespace grove.core
+
+/// One file of a deletion: what changes there, and why it was not written when it wasn't.
+pub struct DeleteFile {
+    pub file: str
+    pub pages: u64 = 0
+    pub blocks: u64 = 0
+    pub fields: u64 = 0
+    /// Field lines left, being more than a line.
+    pub fields_kept: u64 = 0
+    /// Other tags' relations to it, now to any page.
+    pub relations: u64 = 0
+    pub definition: bool = false
+    /// The page held nothing else, so it goes to Trash.
+    pub recycle: bool = false
+    pub error: str = ""
+    priv raw: Vec<u8> = []
+    priv out: Vec<u8> = []
+}
+
+/// What deleting a tag did, or as a plan would do.
+pub struct TagDeletion {
+    pub tag: str
+    pub dry_run: bool = false
+    pub pages: u64 = 0
+    pub blocks: u64 = 0
+    pub fields: u64 = 0
+    pub fields_kept: u64 = 0
+    pub relations: u64 = 0
+    pub definition: bool = false
+    /// Where the tag's page went.
+    pub recycled: str = ""
+    pub written: Vec<DeleteFile> = []
+    /// The file it stopped at, with why, and every file it did not get to.
+    pub not_written: Vec<DeleteFile> = []
+    pub failure: str = ""
+}
+
+priv fn TagDeletion.add(mut t: TagDeletion, move f: DeleteFile) {
+    t.pages += f.pages
+    t.blocks += f.blocks
+    t.fields += f.fields
+    t.fields_kept += f.fields_kept
+    t.relations += f.relations
+    t.definition = t.definition || f.definition
+    t.written.push(move f)
+}
+
+/// Plans a deletion, writing nothing. With `fields`, the lines of the fields only this tag
+/// defined go from the notes too; else they stay as text. Refused when it could not be carried
+/// out.
+pub fn plan_tag_deletion(dir: str, tag_as_typed: str, fields: bool) -> TagDeletion needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+    let own_tag = Error.new("#$ACTION_ITEM is Grove's own tag for the day's actions; it can't be deleted")
+    if same_name(trim(tag_as_typed), ACTION_ITEM) { fail own_tag }
+    let g = load_graph(dir)?
+    g.unambiguous(tag_as_typed)?
+    let tp = g.find(tag_as_typed)
+    let tag = match tp { .Some(p) => g.pages[p.to_u64()].name.clone(), .None => tag_as_typed.clone() }
+    // Reached by another spelling, a legacy file name.
+    if same_name(tag, ACTION_ITEM) { fail own_tag }
+    let plan = TagDeletion { tag: tag.clone(), dry_run: true }
+    let defs = g.defs()
+    let own = match tp { .Some(p) => p.to_u64(), .None => g.pages.len() }
+    for i in 0..g.pages.len() {
+        let file = g.pages[i].file.clone()
+        if file.len() == 0 || i == own { continue }
+        let f = try { untag_file(dir, file, tag, fields, mut defs)? } catch { Error { message, .. } => fail Error.new("$file: $message") }
+        if f.pages + f.blocks + f.relations > 0 { plan.add(move f) }
+    }
+    // The tag's own page last: its uses there, then the definition.
+    if own < g.pages.len() && g.pages[own].has_file() {
+        let file = g.pages[own].file.clone()
+        let f = try { untag_definition(dir, file, tag, fields, mut defs)? } catch { Error { message, .. } => fail Error.new("$file: $message") }
+        if f.pages + f.blocks > 0 || f.definition { plan.add(move f) }
+    }
+    plan.check(dir)?
+    plan
+}
+
+/// Whether each file's folder in grove/bak, and grove/.recycle when a page goes there, can be
+/// made inside the graph.
+priv fn TagDeletion.check(plan: TagDeletion, dir: str) needs { std.sys.Fs } fails { Error } {
+    let need: Vec<str> = []
+    for f in plan.written {
+        need.push(backup_folder(f.file))
+        if f.recycle { need.push(RECYCLE_DIR.clone()) }
+    }
+    can_make(dir, need)?
+}
+
+priv fn untag_file(dir: str, file: str, tag: str, fields: bool, mut defs: Defs) -> DeleteFile needs { std.sys.Fs } fails { Error } {
+    let raw = read_file(std.path.join(dir, file))?
+    let d = parse(raw)
+    let f = DeleteFile { file: file.clone(), raw: move raw }
+    d.untag(tag, fields, mut defs, mut f)?
+    defs.settled()?
+    d.unrelate(tag, mut f)?
+    f.out = d.to_bytes()
+    f
+}
+
+priv fn untag_definition(dir: str, file: str, tag: str, fields: bool, mut defs: Defs) -> DeleteFile needs { std.sys.Fs } fails { Error } {
+    let raw = read_file(std.path.join(dir, file))?
+    let d = parse(raw)
+    let f = DeleteFile { file: file.clone(), raw: move raw }
+    d.untag(tag, fields, mut defs, mut f)?
+    defs.settled()?
+    if d.template() is .Some(t) {
+        // Lines at another indentation inside the definition are prose the parser keeps with it:
+        // deleting the block would take them too.
+        if d.has_tail_text(t) {
+            fail Error.new("the definition of #$tag has text inside it that is not its own (lines at another indentation); move that text out of the definition, then delete the tag")
+        }
+        f.definition = true
+        if d.is_only_definition(t) { f.recycle = true } else { d.delete_block(place_of(d, t))? }
+    }
+    f.out = d.to_bytes()
+    f
+}
+
+/// Turns a definition's relations to a tag that goes into relations to any page.
+priv fn Doc.unrelate(mut d: Doc, tag: str, mut f: DeleteFile) fails { Error } {
+    let .Some(t) = d.template() else { return }
+    let rows = d.children(t).to_vec()
+    for row in rows {
+        let spec = d.field_type(row)
+        if spec.type_of() != .Relation || !same_name(spec.target, tag) { continue }
+        d.set_line(row, "relation-tag", "")?
+        d.set_line(row, "relation-reverse", "")?
+        f.relations += 1
+    }
+}
+
+/// Whether a block, or one under it, has text after its own lines at another indentation.
+priv fn Doc.has_tail_text(d: Doc, id: u32) -> bool {
+    if has_text(d.at(id).tail) { return true }
+    for kid in d.children(id) { if d.has_tail_text(kid) { return true } }
+    false
+}
+
+/// Whether a tag's page holds nothing but its definition.
+priv fn Doc.is_only_definition(d: Doc, t: u32) -> bool {
+    for id in d.top {
+        if d.has_tail_text(id) { return false }
+        if id == t { continue }
+        let b = d.at(id)
+        if trim(b.content).len() > 0 || b.props.len() > 0 || b.children.len() > 0 { return false }
+    }
+    true
+}
+
+/// Whether only the tag being deleted, and none of `others`, defines a field.
+priv fn only_mine(own: [str], others: [str], name: str, mut defs: Defs) -> bool {
+    let mine = false
+    for n in own { if same_name(n, name) { mine = true } }
+    if !mine { return false }
+    for t in others { defs.ask(t) }
+    for t in others { if find_field(defs.of(t), name) is .Some(_) { return false } }
+    true
+}
+
+/// Takes a tag off a page's header and blocks, counting into `f`; with `fields`, the lines of the
+/// fields only it defined go too.
+priv fn Doc.untag(mut d: Doc, tag: str, fields: bool, mut defs: Defs, mut f: DeleteFile) fails { Error } {
+    let own = [x.name.clone() for x in defs.of(tag)]
+    let h = d.header(mut defs)
+    if h.tag_at is .Some(at) {
+        if has_tag(h.tags, tag) {
+            let others = [t.clone() for t in h.tags if !same_name(t, tag)]
+            let e = d.open_header()
+            if fields {
+                let k = h.fields.len()
+                while k > 0 {
+                    k -= 1
+                    if !only_mine(own, others, h.fields[k].name, mut defs) { continue }
+                    e.cut(h.lines[k])
+                    f.fields += 1
+                }
+            }
+            // Every one of them: #Post #Post #Other leaves #Other.
+            loop {
+                let line = text_of(e.lines[at].text)
+                let toks = tag_line(line)
+                let k: u64 = 0
+                while k < toks.len() && !same_name(toks[k].name, tag) { k += 1 }
+                if k == toks.len() { break }
+                if toks.len() == 1 {
+                    e.cut(at)
+                    break
+                }
+                e.write(at, cut_tag(line, toks, k))
+            }
+            let allowed = Allowed { drop: tag.clone() }
+            d.close_header(move e, mut defs, mut allowed)?
+            f.pages += 1
+        }
+    }
+    let gone: Set<u32> = Set.new<u32>()
+    for id in d.note_blocks() {
+        if gone.contains(id) { continue }
+        let tags = block_tags(d.at(id))
+        if !has_tag(tags, tag) { continue }
+        let (text, n) = remove_tag_text(d.at(id).content, tag)
+        let props = d.at(id).props.clone()
+        for i in 0..props.len() {
+            // A value's tags are uses too. Only the tag goes: a value that was only the tag is
+            // empty, and its other spaces stay.
+            if is_supertag_marker(props[i].key) { continue }
+            let (v, k) = remove_tag_text(props[i].value, tag)
+            if k == 0 { continue }
+            n += k
+            props[i].value = if trim(v).len() == 0 { "" } else { v.clone() }
+        }
+        if n == 0 { continue }
+        if fields {
+            let others = [t.clone() for t in tags if !same_name(t, tag)]
+            let kids = d.children(id).to_vec()
+            kids.reverse()
+            for kid in kids { if d.remove_field(kid, own, others, mut defs, mut f)? { let _ = gone.insert(kid) } }
+        }
+        d.blocks[id.to_u64()].props = move props
+        d.set_content(id, text)
+        f.blocks += 1
+    }
+}
+
+/// Takes a field's line off its block when the field was the tag's alone: a block of that line
+/// alone goes, one with more text keeps the rest. One that would be left odd is kept, and
+/// counted. Answers whether the block went.
+priv fn Doc.remove_field(mut d: Doc, id: u32, own: [str], others: [str], mut defs: Defs, mut f: DeleteFile) -> bool fails { Error } {
+    let content = d.at(id).content.clone()
+    let line = first_line(content).to_owned()
+    let .Some(field) = read_field(line) else { return false }
+    if !only_mine(own, others, field.name, mut defs) { return false }
+    let rest = content[std.num.min(line.len() + 1, content.len())..].clone()
+    if d.at(id).children.len() == 0 {
+        if rest.len() == 0 && d.at(id).props.len() == 0 {
+            f.fields += 1
+            d.delete_block(place_of(d, id))?
+            return true
+        }
+        if trim(first_line(rest)).len() > 0 {
+            f.fields += 1
+            d.set_content(id, rest)
+            return false
+        }
+    }
+    f.fields_kept += 1
+    false
+}
+
+/// Carries out a plan: each file is written as planned, kept in grove/bak first, only if it
+/// still holds the bytes it was planned from; one that changed is skipped and the others go on.
+/// The tag's own page is last, and only when every other file was written. Any other failure
+/// stops it, listing that file and the rest.
+pub fn apply_tag_deletion(dir: str, plan: TagDeletion, stamp: str) -> TagDeletion
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks, Moves } fails { Error } {
+    let res = TagDeletion { tag: plan.tag.clone() }
+    plan.check(dir)?
+    let g = load_graph(dir)?
+    let skipped = false
+    for i in 0..plan.written.len() {
+        let f = plan.written[i].clone()
+        if f.definition && skipped {
+            f.error = "not every note was changed, so the definition stays"
+            res.not_written.push(move f)
+            continue
+        }
+        let done = try {
+            if f.recycle {
+                res.recycled = g.recycle_if_same(plan.tag, f.file, f.raw, stamp)?
+            } else {
+                let _ = write_backed(dir, f.file, .Some(f.raw.view_of()), f.out, stamp)?
+            }
+            Option<Error>.None
+        } catch { e => Option<Error>.Some(e) }
+        let .Some(e) = done else {
+            res.add(move f)
+            continue
+        }
+        if e.kind == .Changed {
+            f.error = "it changed since the deletion was planned"
+            res.not_written.push(move f)
+            skipped = true
+            continue
+        }
+        f.error = e.message.clone()
+        res.failure = "stopped at ${f.file}: ${f.error}"
+        res.not_written.push(move f)
+        for k in i + 1..plan.written.len() { res.not_written.push(plan.written[k].clone()) }
+        return res
+    }
+    if skipped { res.failure = "some files changed since the deletion was planned and were left as they are" }
+    res
+}
+
+/// Moves the tag's page to Trash if it still holds `raw`, kept in grove/bak first.
+priv fn Graph.recycle_if_same(mut g: Graph, name: str, rel: str, raw: [u8], stamp: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { Error } {
+    let path = std.path.join(g.dir, rel)
+    if !holds(path, raw) { fail changed_error() }
+    let _ = backup(g.dir, rel, raw, stamp)?
+    if !holds(path, raw) { fail changed_error() }
+    g.trash(name)?
+}

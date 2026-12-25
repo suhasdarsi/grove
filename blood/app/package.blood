@@ -1,0 +1,18 @@
+Package {
+    name: "grove.app"
+    entry: "grove.app.main"
+    ffi: Ffi { symbols: ["renamex_np"] }
+    deps: [
+        Dep { name: "grove.core", allow_ffi: true }
+        Dep { name: "grove.cli", allow_ffi: true }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "ui.tokens", source: .Blood }
+        Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
+        Dep { name: "image", source: .Blood }
+        Dep { name: "regex", source: .Blood }
+        Dep { name: "mermaid", source: .Blood }
+        Dep { name: "color", source: .Blood }
+        Dep { name: "svg", source: .Blood }
+    ]
+}

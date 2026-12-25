@@ -1,0 +1,305 @@
+/// The commands on a graph's pages: finding, reading, writing and searching them.
+namespace grove.cli
+
+/// The folder Grove opens: GROVE_GRAPH, else the one chosen in Settings, else ~/Documents/Grove.
+priv fn default_graph() -> str needs { std.sys.Fs, std.sys.Env } fails { grove.core.Error } {
+    if std.sys.Env.var_non_empty("GROVE_GRAPH") is .Some(dir) { return dir.clone() }
+    let home = std.sys.Env.var_non_empty("HOME") ?? ""
+    let config = if std.os.target() == std.os.Os.MacOs {
+        if home.len() > 0 { "$home/Library/Application Support" } else { "" }
+    } else {
+        std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? (if home.len() > 0 { "$home/.config" } else { "" })
+    }
+    if config.len() > 0 {
+        if (try std.sys.Fs.read("$config/Grove/settings.json")) is .Ok(data) {
+            if (try std.json.Value.parse_bytes(data)) is .Ok(v) {
+                let dir = text_field(v, "graph")
+                if dir.len() > 0 { return dir }
+            }
+        }
+    }
+    if home.len() == 0 { fail bad("$$HOME is not defined") }
+    "$home/Documents/Grove"
+}
+
+priv fn cmd_where(args: [str]) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { grove.core.Error, std.sys.IoError } {
+    let dir = default_graph()?
+    if args.len() > 0 && args[0] == "--plain" {
+        std.sys.Stdio.write_out("$dir\n")?
+        return
+    }
+    print_json { mut w =>
+        w.begin_object()
+        w.field_str("graph", dir)
+        w.end_object()
+    }?
+}
+
+/// A page named on the command line: its name and its file, relative to the graph, whether or
+/// not the file exists yet.
+priv struct Target {
+    name: str
+    file: str
+    exists: bool
+}
+
+priv fn today() -> str needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    grove.core.iso_date(match try std.time.local(now) { .Ok(t) => t.date, .Err(_) => std.time.at_offset(now, 0).date })
+}
+
+priv fn is_date(s: str) -> bool {
+    let b: [u8] = s
+    if b.len() != 10 { return false }
+    for i in 0..10u64 { if i == 4 || i == 7 { if b[i] != '-' { return false } } else if !std.text.is_ascii_digit(b[i]) { return false } }
+    true
+}
+
+priv fn is_there(dir: str, file: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.lstat(std.path.join(dir, file))) is .Ok(_) }
+
+priv fn target_of(p: grove.core.Page) -> Target { Target { name: p.name.clone(), file: p.file.clone(), exists: p.has_file() } }
+
+/// The page a name says; `today` and a `YYYY-MM-DD` date name a journal day.
+priv fn page_target(g: grove.core.Graph, typed: str) -> Target needs { std.sys.Fs, std.sys.Clock } fails { grove.core.Error } {
+    let name = grove.core.trim(typed).to_owned()
+    if name.len() == 0 { fail bad("no page named") }
+    if grove.core.same_name(name, "today") { name = today() }
+    if is_date(name) {
+        let file = grove.core.journal_file(name)?
+        for p in g.pages { if p.journal && p.date == name { return target_of(p) } }
+        let exists = (try std.sys.Fs.stat(std.path.join(g.dir, file))) is .Ok(_)
+        // The day's name, not its date.
+        return Target { name: grove.core.journal_name(name, g.format)?, file, exists }
+    }
+    g.unambiguous(name)?
+    if g.find(name) is .Some(i) {
+        let p = g.pages[i.to_u64()]
+        if p.has_file() { return target_of(p) }
+    }
+    let file = grove.core.file_for(name, grove.core.read_config(g.dir).config.format())
+    // The file that name would have may be there already, under another name (`A___B` is the file
+    // of `A/B`): that page, by its real name.
+    for p in g.pages { if p.has_file() && grove.core.same_name(p.file, file) { return target_of(p) } }
+    if is_there(g.dir, file) { fail bad("$file is there but is not a page Grove reads; nothing changed") }
+    Target { name, file, exists: false }
+}
+
+priv struct Changed {
+    page: str
+    file: str
+    created: bool = false
+    /// The page as it was, in grove/bak.
+    backup: str = ""
+}
+
+priv fn put_changed(mut w: std.json.Writer, c: Changed) {
+    w.field_str("page", c.page)
+    w.field_str("file", c.file)
+    flag_if(mut w, "created", c.created)
+    text_if(mut w, "backup", c.backup)
+}
+
+priv fn print_changed(c: Changed) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    print_json { mut w =>
+        w.begin_object()
+        put_changed(mut w, c)
+        w.end_object()
+    }?
+}
+
+/// Writes a page with what `edit` makes of its bytes (none for a page with no file yet), the one
+/// way every command writes: the page as it was is kept in grove/bak first, and nothing is
+/// written if the file changed since it was read. A page the edit leaves as it was, or for which
+/// it gives nothing, is not written at all.
+priv fn change_page(dir: str, t: Target, edit: ([u8]) -> Option<Vec<u8>> fails E) -> Changed
+    needs { std.sys.Fs, std.sys.Clock, grove.core.Moves } fails { grove.core.Error, E } {
+    let out = Changed { page: t.name.clone(), file: t.file.clone() }
+    let old: Vec<u8> = if t.exists { grove.core.read_file(std.path.join(dir, t.file))? } else { [] }
+    let .Some(data) = edit(old.view_of())? else { return out }
+    if t.exists && std.bytes.eq(data, old) { return out }
+    out.created = !t.exists
+    let was: Option<[u8]> = if t.exists { .Some(old.view_of()) } else { .None }
+    match try grove.core.write_backed(dir, t.file, was, data, grove.core.backup_stamp()) {
+        .Ok(kept) => out.backup = kept.clone(),
+        .Err(e) => {
+            if e.kind == .Changed { fail bad("${t.file} changed while grove was writing it; nothing written, read it again") }
+            fail bad("not written: ${e.message}")
+        }
+    }
+    out
+}
+
+priv fn cmd_read(args: [str]) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 2, "read <graph> <page|today|YYYY-MM-DD>")?
+    let t = page_target(open_graph(args[0])?, args[1])?
+    if !t.exists { fail bad("page \"${t.name}\" has no file yet") }
+    std.sys.Stdio.write_out(grove.core.read_file(std.path.join(args[0], t.file))?)?
+}
+
+priv const MAX_INPUT: u64 = 1_073_741_824
+
+/// A file's bytes, or standard input's for `-`.
+priv fn read_input(file: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Stdio } fails { grove.core.Error, std.sys.IoError } {
+    if file == "-" { std.sys.Stdio.read_all_bytes(MAX_INPUT)?.view_of().to_vec() } else { grove.core.read_file(file)? }
+}
+
+priv fn end_line(mut data: Vec<u8>) { if data.len() > 0 && data[data.len() - 1] != '\n' { data.push('\n') } }
+
+/// Replaces a page's Markdown with a file's, or standard input's, making the page if it is new.
+priv fn cmd_write(args: [str])
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 2, "write <graph> <page> [<file>|-]")?
+    let data = read_input(if args.len() > 2 { args[2] } else { "-" })?
+    end_line(mut data)
+    let t = page_target(open_graph(args[0])?, args[1])?
+    let done = change_page(args[0], t) { _old => Option<Vec<u8>>.Some(data.clone()) }?
+    print_changed(done)?
+}
+
+/// Adds a block at the end of a page, as one line; only the new line is added to the file.
+priv fn cmd_append(args: [str])
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 3, "append <graph> <page|today|YYYY-MM-DD> <text>")?
+    let text = std.text.join(args[2..].to_vec(), " ")
+    if grove.core.trim(text).len() == 0 { fail bad("nothing to append") }
+    let t = page_target(open_graph(args[0])?, args[1])?
+    grove.core.inside(args[0], t.file)?
+    let path = std.path.join(args[0], t.file)
+    let raw: Vec<u8> = if t.exists { grove.core.read_file(path)? } else { [] }
+    let d = grove.core.parse(raw)
+    let _ = d.append(grove.core.ROOT, text, [])
+    let data = d.to_bytes()
+    end_line(mut data)
+    grove.core.make_dirs(grove.core.parent_dir(path))?
+    // Only the new line is added, so no backup; but not over a change made since the read.
+    let was: Option<[u8]> = if t.exists { .Some(raw.view_of()) } else { .None }
+    grove.core.replace_file(path, was, data)?
+    print_changed(Changed { page: t.name.clone(), file: t.file.clone(), created: !t.exists })?
+}
+
+/// Moves a page's file to Trash; links to the page stay.
+priv fn cmd_delete(args: [str]) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 2, "delete <graph> <page>")?
+    let g = open_graph(args[0])?
+    let t = page_target(g, args[1])?
+    let at: Option<u64> = .None
+    for i in 0..g.pages.len() { if g.pages[i].has_file() && g.pages[i].file == t.file { at = .Some(i) } }
+    let .Some(i) = at else { fail bad("no such page \"${args[1]}\"") }
+    let name = g.pages[i].name.clone()
+    let moved = g.trash_page(i.to_u32())?
+    print_json { mut w =>
+        w.begin_object()
+        w.field_str("page", name)
+        w.field_str("moved_to", moved)
+        w.end_object()
+    }?
+}
+
+priv fn cmd_pages(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 1, "pages <graph>")?
+    let g = open_graph(args[0])?
+    print_json { mut w =>
+        w.begin_array()
+        for p in g.pages {
+            w.begin_object()
+            w.field_str("name", p.name)
+            w.field_bool("journal", p.journal)
+            if p.journal { w.field_str("date", p.date) }
+            if p.has_file() { w.field_str("file", p.file) } else { w.field_null("file") }
+            w.end_object()
+        }
+        w.end_array()
+    }?
+}
+
+priv fn put_ref(mut w: std.json.Writer, r: grove.core.Ref) {
+    w.begin_object()
+    w.field_str("page", r.page)
+    put_path(mut w, r.path)
+    w.field_str("content", r.content)
+    w.end_object()
+}
+
+priv fn put_refs(mut w: std.json.Writer, list: [grove.core.Ref]) {
+    w.begin_array()
+    for r in list { put_ref(mut w, r) }
+    w.end_array()
+}
+
+priv fn cmd_refs(args: [str], text: str, linked: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 2, text)?
+    let g = open_graph(args[0])?
+    let list = if linked { g.backlinks(args[1]) } else { g.unlinked(args[1]) }
+    print_json { mut w => put_refs(mut w, list) }?
+}
+
+priv fn cmd_resolve(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 2, "resolve <graph> <uuid>")?
+    let r = open_graph(args[0])?.resolve(args[1])?
+    print_json { mut w => put_ref(mut w, r) }?
+}
+
+priv fn cmd_search(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 2, "search <graph> <query>")?
+    let g = open_graph(args[0])?
+    let pages = g.search_pages(args[1])
+    let blocks = g.search_blocks(args[1])
+    print_json { mut w =>
+        w.begin_object()
+        put_strings(mut w, "pages", pages)
+        w.key("blocks")
+        put_refs(mut w, blocks)
+        w.end_object()
+    }?
+}
+
+priv fn cmd_stats(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 1, "stats <graph>")?
+    let s = open_graph(args[0])?.stats()
+    print_json { mut w =>
+        w.begin_object()
+        w.field_u64("pages", s.pages)
+        w.field_u64("blocks", s.blocks)
+        w.field_u64("links", s.links)
+        w.end_object()
+    }?
+}
+
+/// A day keeps its file, its date: a rename rewrites the links to its name, the other days' too.
+priv fn shared_name(name: str) -> grove.core.Error {
+    bad("\"$name\" is the name of more than one journal day: renaming one would change the links to all of them; nothing renamed. Choose a journal title format with the day, month and year")
+}
+
+priv fn cmd_rename(args: [str])
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    need(args, 3, "rename <graph> <old> <new>")?
+    let g = open_graph(args[0])?
+    if (try g.unambiguous(args[1])) is .Err(e) {
+        if g.clashes.get_view(grove.core.lower(grove.core.trim(args[1]))) is .Some(list) {
+            if list.len() > 0 && g.pages[list[0].to_u64()].journal { fail shared_name(args[1]) }
+        }
+        // Two files for one page: neither is renamed.
+        fail bad(e.message)
+    }
+    let t = page_target(g, args[1])?
+    let name = t.name.clone()
+    let at = g.find(name)
+    if !t.exists && at is .None { fail bad("no such page \"${args[1]}\"") }
+    if (try g.unambiguous(name)) is .Err(_) { fail shared_name(name) }
+    if at is .Some(i) {
+        let p = g.pages[i.to_u64()]
+        name = p.name.clone()
+        // The page and where it goes: inside the graph.
+        if p.has_file() { grove.core.inside(args[0], p.file)? }
+    }
+    grove.core.inside(args[0], "pages/x.md")?
+    let done = g.rename(name, args[2], grove.core.backup_stamp())?
+    for warning in done.warnings { note(warning) }
+    print_json { mut w =>
+        w.begin_object()
+        w.field_str("page", name)
+        w.field_str("renamed_to", args[2])
+        put_strings(mut w, "backups", done.backups)
+        w.end_object()
+    }?
+}

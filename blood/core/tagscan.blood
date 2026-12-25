@@ -1,0 +1,289 @@
+/// The one reader of tags in a block's text, as the app draws them: `#tag` and `#[[two words]]`,
+/// never inside `code`, a ((block ref)), a [[link]] or a fenced block.
+namespace grove.core
+
+/// A tag and the bytes of the text it takes.
+pub struct TagAt {
+    pub name: str
+    pub start: u64
+    pub end: u64
+}
+
+pub fn scan_tags(text: str) -> Vec<str> { [t.name.clone() for t in tags_in(text)] }
+
+pub fn tags_in(text: str) -> Vec<TagAt> {
+    let out: Vec<TagAt> = []
+    let s: [u8] = text
+    if std.bytes.find_byte(s, 0, s.len(), '#') == s.len() { return out }
+    let lines = text_lines(s)
+    // A task's marker comes before its text.
+    for m in MARKERS {
+        if text.starts_with(m) && (s.len() == m.len() || s[m.len()] == ' ' || s[m.len()] == '\n') {
+            lines[0].at = m.len()
+            break
+        }
+    }
+    let fence = Fence {}
+    for i in 0..lines.len() {
+        let ln = lines[i]
+        let marks = fence.line(s[ln.at..ln.end], .Some(After { raw: s, lines: lines.view_of(), from: i + 1 }))
+        if !marks && !fence.is_open() { scan_range(text, ln.at, ln.end, mut out) }
+    }
+    out
+}
+
+/// Where `what` next starts at or after `from`, whole before `to`.
+priv fn find_before(s: [u8], from: u64, to: u64, what: [u8]) -> Option<u64> {
+    if from > to { return .None }
+    let at = std.bytes.find(s, from, to, what)
+    if at == to { .None } else { .Some(at) }
+}
+
+priv fn char_before(text: str, i: u64) -> u32 { std.text.scalar_at(text, std.text.char_start_before(text, i)) }
+
+priv fn scan_range(text: str, from: u64, to: u64, mut out: Vec<TagAt>) {
+    let s: [u8] = text
+    let i = from
+    while i < to {
+        let c = s[i]
+        let rest = s[..to]
+        if c == '\\' {
+            let end = escaped_tag_end(text[..to], i)
+            if end > i {
+                i = end
+                continue
+            }
+        } else if at_text(rest, i, b"[#") && is_priority(rest, i + 1) {
+            i += 4
+            continue
+        } else if c == '`' {
+            if find_before(s, i + 1, to, b"`") is .Some(j) {
+                if j > i + 1 {
+                    i = j + 1
+                    continue
+                }
+            }
+        } else if c == '~' || c == '^' || c == '=' || at_text(rest, i, b"**") {
+            if i + 1 < to && s[i + 1] == c {
+                if find_before(s, i + 2, to, s[i..i + 2]) is .Some(j) {
+                    if j > i + 2 {
+                        scan_range(text, i + 2, j, mut out)
+                        i = j + 2
+                        continue
+                    }
+                }
+            }
+        } else if at_text(rest, i, b"((") {
+            if find_before(s, i + 2, to, b"))") is .Some(j) {
+                if j > i + 2 {
+                    i = j + 2
+                    continue
+                }
+            }
+        } else if at_text(rest, i, b"#[[") {
+            if find_before(s, i + 3, to, b"]]") is .Some(j) {
+                if j > i + 3 {
+                    let name = trim(text[i + 3..j]).to_owned()
+                    if name.len() > 0 { out.push(TagAt { name, start: i, end: j + 2 }) }
+                    i = j + 2
+                    continue
+                }
+            }
+        } else if at_text(rest, i, b"[[") {
+            if find_before(s, i + 2, to, b"]]") is .Some(j) {
+                if j > i + 2 {
+                    i = j + 2
+                    continue
+                }
+            }
+        } else if c == '#' {
+            let before = i == 0 || is_space(char_before(text, i)) || s[i - 1] == '(' || s[i - 1] == '*' || s[i - 1] == '_'
+            let end = tag_end(text[..to], i + 1)
+            if before && end > i + 1 {
+                out.push(TagAt { name: text[i + 1..end].clone(), start: i, end })
+                i = end
+                continue
+            }
+        } else if c == '*' || c == '_' {
+            let opens = (i == 0 || !is_word_char(char_before(text, i))) && i + 1 < to && !is_space(std.text.scalar_at(text, i + 1))
+            if opens {
+                if find_before(s, i + 1, to, s[i..i + 1]) is .Some(j) {
+                    let closed = j > i + 1 && !is_space(char_before(text, j)) && (j + 1 >= to || !is_word_char(std.text.scalar_at(text, j + 1)))
+                    if closed {
+                        scan_range(text, i + 1, j, mut out)
+                        i = j + 1
+                        continue
+                    }
+                }
+            }
+        }
+        i += 1
+        while i < to && !text.is_char_boundary(i) { i += 1 }
+    }
+}
+
+/// Writes a tag: `#name`, or `#[[name]]` when the name has characters a bare tag can't.
+pub fn tag_markdown(name: str) -> str {
+    if name.len() > 0 && tag_end(name, 0) == name.len() { "#$name" } else { "#[[$name]]" }
+}
+
+/// The tags of a line made only of tags and spaces, not indented; none for any other line.
+pub fn tag_line(line: str) -> Vec<TagAt> {
+    let none: Vec<TagAt> = []
+    let out: Vec<TagAt> = []
+    let s: [u8] = line
+    if s.len() == 0 || s[0] == ' ' || s[0] == '\t' { return none }
+    let i: u64 = 0
+    while i < s.len() {
+        if s[i] == ' ' || s[i] == '\t' {
+            i += 1
+            continue
+        }
+        if s[i] != '#' || i + 1 >= s.len() { return none }
+        let start = i
+        let name = ""
+        if at_text(s, i, b"#[[") {
+            let .Some(close) = find_text(s, i + 3, b"]]") else { return none }
+            name = trim(line[i + 3..close]).to_owned()
+            i = close + 2
+            if has_any(name, b"[]") { return none }
+        } else {
+            i = tag_end(line, i + 1)
+            name = line[start + 1..i].clone()
+        }
+        if name.len() == 0 || (i < s.len() && s[i] != ' ' && s[i] != '\t') { return none }
+        out.push(TagAt { name, start, end: i })
+    }
+    out
+}
+
+/// Takes every tag that names `tag` out of a text, with the space before it (or after it, at a
+/// line's start). Answers the text and how many it took.
+pub fn remove_tag_text(text: str, tag: str) -> (str, u64) {
+    let s: [u8] = text
+    let out: Vec<u8> = []
+    let at: u64 = 0
+    let n: u64 = 0
+    for t in tags_in(text) {
+        if !same_name(t.name, tag) { continue }
+        let from = t.start
+        let to = t.end
+        if from > 0 && s[from - 1] == ' ' { from -= 1 } else if to < s.len() && s[to] == ' ' { to += 1 }
+        out.push_bytes(s[at..std.num.max(from, at)])
+        at = to
+        n += 1
+    }
+    if n == 0 { return (text.clone(), 0) }
+    out.push_bytes(s[at..])
+    // A line left with only spaces where the tag was is empty.
+    let left = text_of(out)
+    let lines = [if trim(l).len() == 0 { "" } else { l.clone() } for l in std.text.split(left, "\n")]
+    (std.text.join(lines, "\n"), n)
+}
+
+// ---- live queries
+
+/// A live query is one block: a lone tag, a pipe, then a condition and optionally a sort and a
+/// group: `#Tag | Field = value | sort Field desc | group Field`. This is the one reader of it.
+@derive(Eq)
+pub struct Query {
+    pub tag: str = ""
+    pub field: str = ""
+    pub value: str = ""
+    pub sort: str = ""
+    pub group: str = ""
+    pub desc: bool = false
+    /// Runs as written; else it is shown as invalid.
+    pub valid: bool = false
+}
+
+pub struct Segments {
+    pub parts: Vec<str>
+    /// No quote is left open.
+    pub closed: bool
+}
+
+/// Splits a query's text after its tag at each pipe, but not one in a quoted value: a quote that
+/// is the value's first character opens it, the next closes it, and any other quote is text.
+pub fn query_segments(text: str) -> Segments {
+    let s: [u8] = text
+    let parts: Vec<str> = []
+    let quoted = false
+    let from: u64 = 0
+    for i in 0..s.len() {
+        if s[i] == '"' && quoted {
+            quoted = false
+        } else if s[i] == '"' && parts.len() == 0 {
+            if find_before(s, from, i, b"=") is .Some(eq) { if trim(text[eq + 1..i]).len() == 0 { quoted = true } }
+        } else if s[i] == '|' && !quoted {
+            parts.push(text[from..i].clone())
+            from = i + 1
+        }
+    }
+    parts.push(text[from..].clone())
+    Segments { parts, closed: !quoted }
+}
+
+/// Whether a text is a live query: its first line a lone tag, a pipe, then the condition.
+pub fn is_query(content: str) -> bool {
+    let line = trim(first_line(content)).to_owned()
+    let .Some(pipe) = find_text(line, 0, b"|") else { return false }
+    tag_line(trim(line[..pipe])).len() == 1
+}
+
+/// Reads a text as a live query, valid or not; none when it is not one at all.
+pub fn read_query(content: str) -> Option<Query> {
+    let line = trim(first_line(content)).to_owned()
+    let .Some(pipe) = find_text(line, 0, b"|") else { return .None }
+    let head = trim(line[..pipe]).to_owned()
+    let tag = ""
+    if head.starts_with("#[[") && head.ends_with("]]") && head.len() >= 5 {
+        tag = trim(head[3..head.len() - 2]).to_owned()
+        if has_any(tag, b"[]") { return .None }
+    } else if head.starts_with("#") && !has_any(head, b" \t") {
+        for t in tags_in(head) { tag = t.name.clone() }
+        if "#$tag" != head { return .None }
+    }
+    if tag.len() == 0 { return .None }
+    let Segments { parts, closed } = query_segments(line[pipe + 1..])
+    let first = parts[0].clone()
+    let eq = find_text(first, 0, b"=")
+    let q = Query { tag, field: trim(first[..eq ?? first.len()]).to_owned() }
+    let raw = match eq { .Some(k) => trim(first[k + 1..]).to_owned(), .None => "" }
+    let good = true
+    if raw.starts_with("\"") {
+        // Quoted, a value may hold a pipe; nothing may follow its closing quote.
+        let end = std.text.find_byte_in(raw, 1, raw.len(), '"')
+        q.value = raw[1..end].clone()
+        good = end == raw.len() || trim(raw[end + 1..]).len() == 0
+    } else {
+        q.value = move raw
+    }
+    q.valid = eq is .Some(_) && closed && good && q.field.len() > 0 && q.value.len() > 0 && !has_any(q.field, b"[]")
+        && !has_any(trim(content), b"\r\n")
+    for seg in parts.view_of()[1..] {
+        let whole = trim(seg).to_owned()
+        let cut = std.text.find_byte_in(whole, 0, whole.len(), ' ')
+        let arg = trim(whole[cut..]).to_owned()
+        match lower(whole[..cut]) {
+            "sort" => {
+                if q.sort.len() > 0 { q.valid = false }
+                if (try std.text.rfind(arg, " ")) is .Ok(k) {
+                    let dir = lower(arg[k + 1..])
+                    if dir == "desc" || dir == "asc" {
+                        q.desc = dir == "desc"
+                        arg = trim(arg[..k]).to_owned()
+                    }
+                }
+                q.sort = arg.clone()
+            }
+            "group" => {
+                if q.group.len() > 0 { q.valid = false }
+                q.group = arg.clone()
+            }
+            _ => q.valid = false
+        }
+        if arg.len() == 0 || has_any(arg, b"[]") { q.valid = false }
+    }
+    .Some(q)
+}

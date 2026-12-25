@@ -1,0 +1,231 @@
+/// Grove's own settings, in `Grove/settings.json` in the person's config folder: the same file
+/// the Go-built Grove keeps. Each change reads the file again and replaces one key, so another
+/// Grove's changes, and keys this one does not know, stay.
+namespace grove.app
+
+/// How a tag's results are shown: sorted and grouped by a field, as cards or a list.
+@derive(Eq)
+pub struct TagView { sort: str = "", desc: bool = false, group: str = "", cards: bool = true }
+
+pub struct KeyChoice { id: str, key: str }
+
+pub struct Settings {
+    /// Where the file is; empty when nothing is kept (tests).
+    pub path: str = ""
+    pub problem: str = ""
+    pub graph: str = ""
+    /// The folder chosen is shared between devices.
+    pub shared: bool = false
+    /// "light" or "dark"; empty follows the system.
+    pub theme: str = ""
+    pub weight: i64 = 0
+    pub features: Vec<str> = []
+    pub no_auto_update: bool = false
+    pub update_checked: str = ""
+    pub look: str = ""
+    pub light_palette: str = ""
+    pub dark_palette: str = ""
+    pub ui_size: str = ""
+    pub text_size: i64 = 0
+    pub title_size: str = ""
+    pub ui_font: str = ""
+    pub text_font: str = ""
+    pub code_font: str = ""
+    pub no_motion: bool = false
+    pub start: str = ""
+    pub brackets: bool = false
+    pub typewriter: bool = false
+    pub block_focus: bool = false
+    pub keys: Vec<KeyChoice> = []
+    pub sites: Vec<(str, Site)> = []
+    pub tag_views: Map<str, TagView> = Map.new<str, TagView>()
+}
+
+/// Where the settings are kept, empty when the system gives no place.
+pub fn settings_path() -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var_non_empty("HOME") ?? ""
+    let config = if std.os.target() == std.os.Os.MacOs {
+        if home.len() > 0 { "$home/Library/Application Support" } else { "" }
+    } else {
+        std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? (if home.len() > 0 { "$home/.config" } else { "" })
+    }
+    if config.len() == 0 { "" } else { "$config/Grove/settings.json" }
+}
+
+priv fn text_at(v: std.json.Value, key: str) -> str {
+    if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" }
+}
+
+priv fn flag_at(v: std.json.Value, key: str) -> bool {
+    if v.get_view(key) is .Some(x) { x.as_bool() ?? false } else { false }
+}
+
+priv fn number_at(v: std.json.Value, key: str) -> i64 {
+    if v.get_view(key) is .Some(x) { x.as_i64() ?? 0 } else { 0 }
+}
+
+/// Reads the settings. A value of the wrong type loses that one setting; a file that is not JSON
+/// leaves the defaults and says so.
+pub fn load_settings(path: str) -> Settings needs { std.sys.Fs } {
+    let s = Settings { path: path.clone() }
+    if path.len() == 0 { return s }
+    let data = match try std.sys.Fs.read(path) {
+        .Ok(d) => d.clone()
+        .Err(e) => {
+            if e.kind != std.sys.IoKind.NotFound { s.problem = e.kind.message() }
+            return s
+        }
+    }
+    let v = try { std.json.Value.parse_bytes(data)? } catch { e => { s.problem = "$e"; return s } }
+    s.graph = text_at(v, "graph")
+    s.shared = flag_at(v, "sharedFolder")
+    s.theme = text_at(v, "theme")
+    s.weight = number_at(v, "weight")
+    if v.get_view("features") is .Some(list) {
+        for i in 0..list.len() { if list.at_view(i) is .Some(x) { if x.as_str() is .Some(t) { s.features.push(t.clone()) } } }
+    }
+    s.no_auto_update = flag_at(v, "noAutoUpdate")
+    s.update_checked = text_at(v, "updateChecked")
+    s.look = text_at(v, "look")
+    s.light_palette = text_at(v, "lightPalette")
+    s.dark_palette = text_at(v, "darkPalette")
+    s.ui_size = text_at(v, "uiSize")
+    s.text_size = number_at(v, "textSize")
+    s.title_size = text_at(v, "titleSize")
+    s.ui_font = text_at(v, "uiFont")
+    s.text_font = text_at(v, "textFont")
+    s.code_font = text_at(v, "codeFont")
+    s.no_motion = flag_at(v, "noMotion")
+    s.start = text_at(v, "start")
+    s.brackets = flag_at(v, "showLinkBrackets")
+    s.typewriter = flag_at(v, "typewriter")
+    s.block_focus = flag_at(v, "blockFocus")
+    if v.get_view("keys") is .Some(keys) {
+        if keys is .Object { keys: names, values } {
+            for i in 0..names.len() { if values[i].as_str() is .Some(t) { s.keys.push(KeyChoice { id: names[i].clone(), key: t.clone() }) } }
+        }
+    }
+    if v.get_view("sites") is .Some(sites) {
+        if sites is .Object { keys: names, values } { for i in 0..names.len() { s.sites.push((names[i].clone(), site_of(values[i]))) } }
+    }
+    if v.get_view("tagViews") is .Some(views) {
+        if views is .Object { keys: names, values } {
+            for i in 0..names.len() {
+                let t = values[i]
+                s.tag_views.insert(names[i].clone(), TagView {
+                    sort: text_at(t, "sort"), desc: flag_at(t, "desc"), group: text_at(t, "group"), cards: text_at(t, "layout") != "list"
+                })
+            }
+        }
+    }
+    s
+}
+
+/// Writes one key as JSON text; empty text removes it. `under` names an object the key is in.
+fn Settings.put(mut s: Settings, under: str, key: str, json: str) needs { std.sys.Fs } {
+    if s.path.len() == 0 { return }
+    let old: Vec<u8> = match try std.sys.Fs.read(s.path) { .Ok(d) => d.clone(), .Err(_) => [] }
+    let v = try { std.json.Value.parse_bytes(old)? } catch {
+        _ => {
+            // What cannot be read is kept aside before it is written over.
+            if old.len() > 0 { if (try std.sys.Fs.rename(s.path, "${s.path}.unreadable")) is .Err(e) { s.problem = e.kind.message(); return } }
+            std.json.Value.Null
+        }
+    }
+    let text = if under.len() == 0 { with_key(v, key, json) } else {
+        let inner = if v.get_view(under) is .Some(x) { with_key(x, key, json) } else { with_key(std.json.Value.Null, key, json) }
+        with_key(v, under, if inner == "{}" { "" } else { inner })
+    }
+    let out = std.json.format_pretty(text) ?? text.clone()
+    out.push("\n")
+    try {
+        grove.core.make_dirs(grove.core.parent_dir(s.path))?
+        grove.core.write_atomic(s.path, out)?
+        s.problem = ""
+    } catch { grove.core.Error { message, .. } => s.problem = message.clone() }
+}
+
+/// An object's JSON with one key set, or taken out when `json` is empty; the others keep their
+/// order.
+priv fn with_key(v: std.json.Value, key: str, json: str) -> str {
+    let out = "{"
+    let done = false
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let text = if keys[i] == key { done = true; json.clone() } else { values[i].encode() }
+            if text.len() == 0 { continue }
+            if out.len() > 1 { out.push(",") }
+            out.push(std.json.encode(keys[i]))
+            out.push(":")
+            out.push(text)
+        }
+    }
+    if !done && json.len() > 0 {
+        if out.len() > 1 { out.push(",") }
+        out.push(std.json.encode(key))
+        out.push(":")
+        out.push(json)
+    }
+    out.push("}")
+    out
+}
+
+fn Settings.put_text(mut s: Settings, key: str, value: str) needs { std.sys.Fs } {
+    s.put("", key, if value.len() == 0 { "" } else { std.json.encode(value) })
+}
+
+fn Settings.put_flag(mut s: Settings, key: str, on: bool) needs { std.sys.Fs } { s.put("", key, if on { "true" } else { "" }) }
+
+fn Settings.put_number(mut s: Settings, key: str, n: i64) needs { std.sys.Fs } { s.put("", key, if n == 0 { "" } else { "$n" }) }
+
+fn Settings.view_of(s: Settings, tag: str) -> TagView { s.tag_views.get_cloned(grove.core.lower(tag)) ?? TagView {} }
+
+fn Settings.set_view(mut s: Settings, tag: str, v: TagView) needs { std.sys.Fs } {
+    let key = grove.core.lower(tag)
+    let json = "{"
+    if v.sort.len() > 0 { json.push("\"sort\":${std.json.encode(v.sort)},") }
+    if v.desc { json.push("\"desc\":true,") }
+    if v.group.len() > 0 { json.push("\"group\":${std.json.encode(v.group)},") }
+    json.push("\"layout\":\"${if v.cards { "cards" } else { "list" }}\"}")
+    s.put("tagViews", key, if v == (TagView {}) { "" } else { json.clone() })
+    s.tag_views.insert(move key, v.clone())
+}
+
+/// How things look with these settings, in the light or the dark.
+/// `desk` is a window wide enough for the knowledge rail, `day` that the journal is shown.
+fn Settings.make_look(s: Settings, dark: bool, desk: bool = false, day: bool = false) -> Look {
+    let t = theme_spec(s.look)
+    let pal = if dark { t.dark } else if desk && s.look.len() == 0 { workspace_light() } else { t.light }
+    let want = if dark { s.dark_palette } else { s.light_palette }
+    for p in PALETTES { if p.id == want && p.dark == dark { pal = made_palette(p) } }
+    Look {
+        pal, ts: sized(t.type_set, s.text_size, s.title_size, s.ui_size), bullet: t.bullet, col_max: t.col_max, calm: t.calm_tasks
+        brackets: s.brackets, shift: if s.weight == 0 { 0 } else { s.weight - 400 }, ui_custom: s.ui_font.len() > 0
+        desk, plain_text: desk && day && s.text_font.len() == 0 && s.look.len() == 0
+    }
+}
+
+/// The font each registered slot takes: a file of Paper Mono at a weight, or a family's name.
+fn Settings.fonts(s: Settings, folder: str) -> Vec<(u8, str, u8)> {
+    let out: Vec<(u8, str, u8)> = []
+    let shift: i64 = if s.weight == 0 { 0 } else { s.weight - 400 }
+    let family = serif_face(if s.text_font.len() > 0 { s.text_font } else if theme_spec(s.look).serif { "New York" } else { "Paper Mono" })
+    for step in 0..4u8 {
+        let w = std.num.clamp(400 + step.to_i64() * 100 + shift, 100, 800) / 100 * 100
+        out.push((SLOT_TEXT + step, if family == "Paper Mono" { "$folder/PaperMono-$w.ttf" } else { family.clone() }, step))
+        if s.ui_font.len() > 0 { out.push((SLOT_UI + step, if s.ui_font == "Paper Mono" { "$folder/PaperMono-$w.ttf" } else { s.ui_font.clone() }, step)) }
+    }
+    // Paper Mono has no italic; Menlo's is as wide and stands in for it.
+    let mono = family == "Paper Mono"
+    out.push((SLOT_TEXT_ITALIC, if mono { "Menlo-Italic" } else { "$family Italic" }, 0u8))
+    out.push((SLOT_TEXT_BOLD_ITALIC, if mono { "Menlo-BoldItalic" } else { "$family Bold Italic" }, 3u8))
+    out.push((SLOT_SERIF, serif_face("New York"), 3u8))
+    out.push((SLOT_PLAIN_ITALIC, "Helvetica Neue Italic", 0u8))
+    out.push((SLOT_PLAIN_BOLD_ITALIC, "Helvetica Neue Bold Italic", 3u8))
+    out.push((SLOT_CODE, if s.code_font.len() > 0 && s.code_font != "Paper Mono" { s.code_font.clone() } else { "$folder/PaperMono-400.ttf" }, 0u8))
+    out
+}
+
+/// New York is a face of the system's that no program can ask for by name: Charter stands for
+/// it, as it does in the original.
+fn serif_face(family: str) -> str { if family == "New York" { "Charter" } else { family.clone() } }

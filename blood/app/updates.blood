@@ -1,0 +1,398 @@
+/// In-app updates: the latest release of Grove on GitHub, looked for a few seconds after launch
+/// and then twice a day, downloaded, checked against its checksums and swapped in beside the
+/// running app. Nothing about the person or the notes is sent. Each step is a program of the
+/// system's run beside the window; what one said decides the next, and any failure leaves the
+/// installed app as it was. A build that is not a plain version (this one) is never updated.
+namespace grove.app
+
+const RELEASES: str = "https://api.github.com/repos/suhasdarsi/grove"
+const FIRST_CHECK: i64 = 5_000
+const CHECK_EVERY: i64 = 43_200_000
+const CHECK_AGAIN: i64 = 3_600_000
+/// How long a folder an update left may be another Grove's at work.
+const LEFT_ALONE: i64 = 3_600_000
+const STAGE: str = ".Grove-update-"
+const READ_ONLY: str = "Grove can't update itself where it is: drag Grove to Applications from the release page, then open it from there."
+
+@derive(Copy, Eq, Show)
+pub enum UpPhase { Idle, Checking, Available, Downloading, Installing, Ready }
+
+/// What a run going on is for.
+@derive(Copy, Eq, Show)
+pub enum UpStep { None, Latest, Sums, Image, Digest, Attach, Copying, Detach }
+
+pub struct Release { version: str = "", page: str = "", image: str = "", size: u64 = 0, sums: str = "" }
+
+pub struct Updates {
+    version: str = VERSION
+    base: str = RELEASES
+    phase: UpPhase = UpPhase.Idle
+    step: UpStep = UpStep.None
+    rel: Release = Release {}
+    /// How much of the download is there, in hundredths.
+    pct: u64 = 0
+    line: str = ""
+    /// Someone asked, so what comes of it is said.
+    asked: bool = false
+    /// A check goes on while an update is on offer.
+    checking: bool = false
+    due: i64 = 0
+    /// How often this fetch was sent on.
+    hops: u64 = 0
+    dir: str = ""
+    stage: str = ""
+    /// The app to replace.
+    bundle: str = ""
+    problem: str = ""
+}
+
+/// "1.2.3" as numbers; anything else is no version.
+fn version_parts(v: str) -> Option<Vec<i64>> {
+    let out: Vec<i64> = []
+    for p in std.text.split(if v.starts_with("v") { v[1..].clone() } else { v.clone() }, ".") {
+        let b: [u8] = p
+        if b.len() == 0 || b.len() > 9 { return .None }
+        let n: i64 = 0
+        for c in b { if c < '0' || c > '9' { return .None }; n = n * 10 + (c - '0').to_i64() }
+        out.push(n)
+    }
+    .Some(out)
+}
+
+/// Whether version `a` is newer than `b`, part by part: 0.10.0 is newer than 0.9.0.
+pub fn is_newer(a: str, b: str) -> bool {
+    let .Some(x) = version_parts(a) else { return false }
+    let .Some(y) = version_parts(b) else { return true }
+    for i in 0..std.num.max(x.len(), y.len()) {
+        let p = if i < x.len() { x[i] } else { 0 }
+        let q = if i < y.len() { y[i] } else { 0 }
+        if p != q { return p > q }
+    }
+    false
+}
+
+/// Reads what GitHub says of the latest release: a newer one, none, or why not yet.
+pub fn release_of(data: [u8], current: str) -> (Option<Release>, str) {
+    let read: Option<std.json.Value> = try std.json.Value.parse_bytes(data)
+    let .Some(v) = read else { return (.None, "Couldn't check for updates") }
+    if flag_at(v, "draft") || flag_at(v, "prerelease") { return (.None, "") }
+    let tag = text_at(v, "tag_name")
+    let version = if tag.starts_with("v") { tag[1..].clone() } else { tag }
+    if version_parts(version) is .None || !is_newer(version, current) { return (.None, "") }
+    let r = Release { version: version.clone(), page: text_at(v, "html_url") }
+    if v.get_view("assets") is .Some(list) {
+        if list.is_array() { for i in 0..list.len() {
+            if list.at_view(i) is .Some(x) {
+                let name = text_at(x, "name")
+                if name == image_name(version) { r.image = text_at(x, "browser_download_url"); r.size = std.num.max(number_at(x, "size"), 0).to_u64() }
+                if name == "checksums.txt" { r.sums = text_at(x, "browser_download_url") }
+            }
+        } }
+    }
+    if r.image.len() == 0 || r.sums.len() == 0 { return (.None, "A new version is still being published. Try again in a few minutes.") }
+    (.Some(move r), "")
+}
+
+fn image_name(version: str) -> str { "grove-$version-arm64.dmg" }
+
+/// The SHA-256 a checksums.txt gives for a file, as shasum writes it; "" when it gives none.
+pub fn checksum_of(text: str, name: str) -> str {
+    for raw in std.text.split(text, "\n") {
+        let line = grove.core.trim(raw).to_owned()
+        if line.len() < 66 || line.starts_with("#") { continue }
+        let file = grove.core.trim(line[64..].clone()).to_owned()
+        if file.starts_with("*") { file = file[1..].clone() }
+        if file != name { continue }
+        let sum = grove.core.lower(line[..64])
+        let b: [u8] = sum
+        for c in b { if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') { return "" } }
+        return sum
+    }
+    ""
+}
+
+/// Whether an address may be fetched: GitHub's own, over HTTPS, unless another server was named.
+pub fn may_fetch(url: str, base: str) -> bool {
+    if base != RELEASES { return url.starts_with("https://") || url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:") }
+    for host in ["api.github.com", "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"] {
+        if grove.core.lower(url).starts_with("https://$host/") { return true }
+    }
+    false
+}
+
+/// Fetches one address into a file. Being sent on is not followed here: the next address is
+/// looked at first. It says the status and that address.
+fn fetch_args(url: str, to: str, version: str, most: u64, secs: u64) -> Vec<str> {
+    let kind = if url.contains("/repos/") { "application/vnd.github+json" } else { "application/octet-stream" }
+    ["/usr/bin/curl", "-q", "-sS", "--proto", "=https,http", "--connect-timeout", "20", "--max-time", "$secs", "--max-filesize", "$most", "-A", "Grove/$version", "-H", "Accept: $kind", "-o", to.clone(), "-w", "%{http_code} %{redirect_url}", url.clone()]
+}
+
+/// The app a program is in, "" when it is in none.
+fn App.own_bundle(a: App) -> str { bundle_of(a.exe) }
+
+fn App.run_update(mut a: App, step: UpStep, args: Vec<str>, secs: i64) {
+    a.updates.step = step
+    a.todo.push(.Tool { who: .Update, args: args.clone(), secs, input: "" })
+}
+
+/// Fetches `url`, or a release's next address, as the step it is for.
+fn App.fetch_update(mut a: App, step: UpStep, url: str) {
+    let u = a.updates.clone()
+    if !may_fetch(url, u.base) { a.update_failed("Grove refused to download from an address that is not GitHub's"); return }
+    let (file, most, secs): (str, u64, u64) = match step { .Latest => ("latest.json", 1 << 20, 30), .Sums => ("checksums.txt", 64 << 10, 60), _ => (image_name(u.rel.version), 512 << 20, 900) }
+    a.run_update(step, fetch_args(url, "${u.dir}/$file", u.version, most, secs), secs.to_i64() + 5)
+}
+
+/// Looks for a newer release. One that nobody asked for says nothing when it fails.
+fn App.check_update(mut a: App, asked: bool) needs { World } {
+    let u = a.updates.clone()
+    if asked && (u.phase == .Checking || u.checking) { a.updates.asked = true; return }
+    if u.checking || u.phase != .Idle && u.phase != .Available { return }
+    a.updates.asked = asked
+    a.updates.line = ""
+    a.stale = true
+    if version_parts(u.version) is .None { if asked { a.updates.line = "This is a development build: it is never updated." }; return }
+    if !a.update_folder() { return }
+    if u.phase == .Available { a.updates.checking = true } else { a.updates.phase = .Checking }
+    a.updates.hops = 0
+    a.fetch_update(.Latest, "${u.base}/releases/latest")
+}
+
+/// A new folder for what is downloaded.
+fn App.update_folder(mut a: App) -> bool needs { World } {
+    let tmp = std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp"
+    let dir = "${if tmp.ends_with("/") { tmp[..tmp.len() - 1].clone() } else { tmp }}/grove-update-${new_id(a.seed, a.now, 7)}"
+    if (try std.sys.Fs.create_dir(dir)) is .Err(_) { a.updates.line = "Couldn't make a folder for the download"; return false }
+    a.updates.dir = dir
+    true
+}
+
+/// Saves everything and gets the release offered. Where Grove cannot replace itself, the
+/// release's page opens instead. No password is ever asked for.
+fn App.install_update(mut a: App) needs { World } {
+    if a.updates.phase != .Available || a.updates.checking { return }
+    if !a.save(true) { a.say("Update paused: a page could not be saved."); return }
+    let bundle = a.own_bundle()
+    if !can_replace(bundle) { let page = a.updates.rel.page.clone(); a.todo.push(.OpenUrl { url: page }); a.say(READ_ONLY); return }
+    if !a.update_folder() { return }
+    a.updates.bundle = bundle
+    a.updates.phase = .Downloading
+    a.updates.pct = 0
+    a.updates.hops = 0
+    a.updates.problem = ""
+    let url = a.updates.rel.sums.clone()
+    a.fetch_update(.Sums, url)
+    a.stale = true
+}
+
+/// Whether the app can be swapped where it is: a file can be made beside it.
+fn can_replace(bundle: str) -> bool needs { World } {
+    if bundle.len() == 0 || bundle.contains("/AppTranslocation/") { return false }
+    let probe = "${grove.core.parent_dir(bundle)}/${STAGE}probe"
+    if (try std.sys.Fs.create_dir(probe)) is .Err(_) { return false }
+    grove.core.remove_empty_dir(probe)
+    true
+}
+
+/// Ends what goes on; an update found stays on offer.
+fn App.update_failed(mut a: App, why: str) {
+    let u = a.updates.clone()
+    a.stale = true
+    if u.step == .Latest || u.phase == .Checking || u.checking {
+        a.updates.phase = if u.checking { UpPhase.Available } else { UpPhase.Idle }
+        a.updates.checking = false
+        if u.asked { a.updates.line = why.clone() }
+        a.clear_update()
+        return
+    }
+    a.updates.phase = .Available
+    a.updates.problem = why.clone()
+    if u.step == .Copying || u.step == .Attach { a.updates.step = .Detach; a.todo.push(.Tool { who: .Update, args: ["/usr/bin/hdiutil", "detach", "-quiet", "-force", "${u.dir}/image"], secs: 60, input: "" }); return }
+    a.clear_update()
+    a.say(why)
+}
+
+fn App.clear_update(mut a: App) {
+    a.updates.step = .None
+    for dir in [a.updates.dir.clone(), if a.updates.phase == .Ready { "" } else { a.updates.stage.clone() }] { if dir.len() > 0 { a.todo.push(.Clear { dir: dir.clone() }) } }
+    a.updates.dir = ""
+    a.updates.stage = ""
+}
+
+/// Stops a download under way.
+fn App.stop_update(mut a: App) {
+    if a.updates.phase != .Downloading { return }
+    a.todo.push(.StopAsking { who: .Update })
+    a.update_failed("Download canceled.")
+}
+
+/// Takes what a step's program said, and goes on to the next.
+fn App.update_said(mut a: App, ok: bool, out: str) needs { World } {
+    let u = a.updates.clone()
+    a.stale = true
+    match u.step {
+        .None => {}
+        .Latest | .Sums | .Image => {
+            let at = std.text.find(out, " ") ?? out.len()
+            let status = out[..at].clone()
+            let next = if at < out.len() { grove.core.trim(out[at..].clone()).to_owned() } else { "" }
+            if ok && status.starts_with("3") && next.len() > 0 {
+                a.updates.hops += 1
+                if u.hops >= 10 { a.update_failed("Couldn't download the update: too many redirects") } else { a.fetch_update(u.step, next) }
+                return
+            }
+            if !ok || status != "200" { a.update_failed(if u.step == .Latest { "Couldn't check for updates" } else { "Couldn't download the update: couldn't reach GitHub" }); return }
+            a.updates.hops = 0
+            if u.step == .Latest { a.latest_read(); return }
+            if u.step == .Sums { a.fetch_update(.Image, u.rel.image); return }
+            a.run_update(.Digest, ["/usr/bin/shasum", "-a", "256", "${u.dir}/${image_name(u.rel.version)}"], 120)
+        }
+        .Digest => {
+            let sums = grove.core.text_of(grove.core.read_file("${u.dir}/checksums.txt") ?? [])
+            let want = checksum_of(sums, image_name(u.rel.version))
+            if want.len() == 0 { a.update_failed("Couldn't download the update: checksums.txt has no SHA-256 for it"); return }
+            if !ok || !grove.core.lower(out).starts_with(want) { a.update_failed("Couldn't download the update: the download's checksum doesn't match"); return }
+            a.updates.phase = .Installing
+            a.run_update(.Attach, ["/usr/bin/hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen", "-noverify", "-mountpoint", "${u.dir}/image", "${u.dir}/${image_name(u.rel.version)}"], 120)
+        }
+        .Attach => {
+            if !ok { a.updates.step = .Digest; a.update_failed("Couldn't install the update: the disk image could not be opened"); return }
+            if !is_whole_app("${u.dir}/image/Grove.app") { a.update_failed("Couldn't install the update: the disk image has no whole Grove.app"); return }
+            // Beside the app, on its volume, so that the two can be swapped in one step.
+            let stage = "${grove.core.parent_dir(u.bundle)}/$STAGE${new_id(a.seed, a.now, 8)}"
+            if (try std.sys.Fs.create_dir(stage)) is .Err(_) { a.update_failed(READ_ONLY); return }
+            a.updates.stage = stage.clone()
+            a.run_update(.Copying, ["/usr/bin/ditto", "${u.dir}/image/Grove.app", "$stage/Grove.app"], 600)
+        }
+        .Copying => {
+            let fresh = "${u.stage}/Grove.app"
+            if !ok || !is_whole_app(fresh) || !is_whole_app(u.bundle) { a.update_failed("Couldn't install the update: the new Grove.app could not be copied"); return }
+            if (try std.sys.Fs.exchange(fresh, u.bundle)) is .Err(_) { a.update_failed("Couldn't install the update: the new Grove.app could not be swapped in"); return }
+            a.updates.phase = .Ready
+            a.updates.stage = ""
+            a.run_update(.Detach, ["/usr/bin/hdiutil", "detach", "-quiet", "-force", "${u.dir}/image"], 60)
+        }
+        .Detach => { let why = u.problem.clone(); a.updates.problem = ""; a.clear_update(); if why.len() > 0 { a.say(why) } }
+    }
+}
+
+fn App.latest_read(mut a: App) needs { World } {
+    let u = a.updates.clone()
+    let data = grove.core.read_file("${u.dir}/latest.json") ?? []
+    let (found, why) = release_of(data, u.version)
+    if why.len() > 0 { a.update_failed(why); return }
+    a.updates.checking = false
+    let now = std.time.format_rfc3339(std.time.Timestamp { ns: a.now * 1_000_000 })
+    a.set.update_checked = now.clone()
+    a.todo.push(.Keep { key: "updateChecked", value: now })
+    if found is .Some(r) { a.updates.rel = r; a.updates.phase = .Available } else {
+        a.updates.phase = if u.phase == .Available { UpPhase.Available } else { UpPhase.Idle }
+        if u.asked { a.updates.line = "Grove is up to date" }
+    }
+    a.clear_update()
+}
+
+fn is_whole_app(app: str) -> bool needs { World } {
+    if (try std.sys.Fs.stat("$app/Contents/Info.plist")) is .Err(_) { return false }
+    let list: Option<Vec<str>> = names_in("$app/Contents/MacOS")
+    if list is .Some(l) { l.len() > 0 } else { false }
+}
+
+/// Opens the new Grove and quits this one, everything saved first.
+fn App.restart_update(mut a: App) needs { World } {
+    if a.updates.phase != .Ready { return }
+    if !a.save(true) { a.say("Update paused: a page could not be saved."); return }
+    if !run_open(["-n", a.updates.bundle.clone()]) { a.say("Couldn't restart Grove. Quit and open it again to finish the update."); return }
+    a.todo.push(.Quit)
+}
+
+/// The checks nobody asks for, and how far a download is.
+fn App.update_tick(mut a: App) needs { World } {
+    if a.set.path.len() == 0 { return }
+    let u = a.updates.clone()
+    if u.phase == .Downloading && u.step == .Image && u.rel.size > 0 {
+        if (try std.sys.Fs.stat("${u.dir}/${image_name(u.rel.version)}")) is .Ok(s) { a.updates.pct = std.num.min(s.len * 100 / u.rel.size, 100) }
+        a.stale = true
+    }
+    if u.due == 0 { a.updates.due = a.now + FIRST_CHECK; return }
+    if a.now < u.due || a.set.no_auto_update || version_parts(u.version) is .None { return }
+    if u.checking || u.phase != .Idle && u.phase != .Available { return }
+    a.updates.due = a.now + CHECK_AGAIN
+    let last = checked_at(a.set.update_checked)
+    // One in the time to come is a clock set back, never a check put off for good.
+    if last <= a.now && a.now - last < CHECK_EVERY { a.updates.due = last + CHECK_EVERY; return }
+    a.check_update(false)
+}
+
+/// The last check, in milliseconds; 0 for none.
+fn checked_at(s: str) -> i64 { if (try std.time.parse_rfc3339(s)) is .Ok(t) { t.ns / 1_000_000 } else { 0 } }
+
+/// Removes what an update left when Grove quit during it: beside the app, and in the
+/// temporary folder. One made in the last hour may be another Grove's at work.
+fn App.clean_updates(mut a: App) needs { World } {
+    let bundle = a.own_bundle()
+    let tmp = std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp"
+    let places: Vec<(str, str)> = [(tmp, "grove-update-")]
+    if bundle.len() > 0 { places.push((grove.core.parent_dir(bundle).clone(), STAGE.clone())) }
+    for t in places {
+        let (dir, mark) = t
+        let .Some(list) = names_in(dir) else { continue }
+        for n in list {
+            if !n.starts_with(mark) { continue }
+            let path = "${if dir.ends_with("/") { dir[..dir.len() - 1].clone() } else { dir.clone() }}/$n"
+            if (try std.sys.Fs.lstat(path)) is .Ok(s) { if a.now - s.modified.ns / 1_000_000 > LEFT_ALONE && s.kind == std.sys.FileKind.Dir { a.todo.push(.Clear { dir: path }) } }
+        }
+    }
+}
+
+/// Removes a folder an update or a preview made, and nothing else.
+fn clear_folder(dir: str) needs { World } {
+    let at = 0
+    let b: [u8] = dir
+    for i in 0..b.len() { if b[i] == '/' { at = i + 1 } }
+    if !(dir[at..].starts_with("grove-update-") || dir[at..].starts_with("Grove-site-") || dir[at..].starts_with(STAGE)) || !dir.starts_with("/") { return }
+    let c = std.sys.command("/bin/rm")
+    for x in ["-rf", dir.clone()] { std.sys.arg(mut c, x) }
+    let _done: Option<std.sys.Output> = try std.sys.Process.run(c)
+}
+
+fn names_in(dir: str) -> Option<Vec<str>> needs { World } {
+    let out: Vec<str> = []
+    match try std.sys.Fs.list(dir) { .Ok(l) => { for e in l { out.push(e.name.clone()) } }, .Err(_) => return .None }
+    .Some(out)
+}
+
+/// The line at the foot of the sidebar, and in About; "" for none.
+fn App.update_label(a: App) -> str {
+    match a.updates.phase {
+        .Available => "Update to ${a.updates.rel.version}"
+        .Downloading => "Downloading… ${a.updates.pct}%"
+        .Installing => "Installing…"
+        .Ready => "Restart to update"
+        _ => ""
+    }
+}
+
+fn App.update_act(a: App) -> Act { if a.updates.phase == .Available { Act.InstallUpdate } else if a.updates.phase == .Ready { Act.RestartUpdate } else { Act.Nothing } }
+
+/// About's own rows on updates.
+fn App.update_rows(mut a: App) -> Vec<Row> {
+    let u = a.updates.clone()
+    let dev = version_parts(u.version) is .None
+    let often = if a.set.no_auto_update { "Automatic checks are off (General)." } else { "Grove checks twice a day on its own." }
+    let last = checked_at(a.set.update_checked)
+    if last > 0 { let at = last / 1000 + a.offset; often = "Last checked ${short_day(day_iso(at / 86_400))}, ${clock_of(at % 86_400)}. $often" }
+    let buttons: Vec<Button> = match u.phase {
+        .Downloading => [Button { label: "Cancel download", act: Act.StopUpdate }]
+        .Installing | .Ready => []
+        _ => [Button { label: if u.phase == .Checking || u.checking { "Checking…" } else { "Check for updates" }, act: Act.Do { effect: Effect.CheckUpdate { asked: true } } }]
+    }
+    let rows: Vec<Row> = [set_row("Grove ${u.version}", if dev { "A development build, never updated." } else if u.line.len() > 0 { u.line } else { often }, "buttons", buttons)]
+    if dev && u.line.len() > 0 { rows[0].detail = u.line.clone() }
+    let label = a.update_label()
+    if label.len() > 0 {
+        rows.push(set_row(label, "", "buttons", [Button { label: "Release notes", act: Act.Do { effect: Effect.OpenUrl { url: u.rel.page.clone() } } }]))
+        if u.phase == .Available || u.phase == .Ready { rows[1].buttons.push(Button { label: if u.phase == .Ready { "Restart" } else { "Update" }, on: true, act: a.update_act() }) }
+    }
+    rows
+}

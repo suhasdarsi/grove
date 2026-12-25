@@ -1,0 +1,775 @@
+/// Writing in the outline: the block being edited, and blocks chosen whole.
+namespace grove.app
+
+pub fn App.edit_at(mut a: App, p: u32, b: u32, caret: u64) {
+    if a.edit is .Some(e) { if e.block == b && e.page == p {
+        let i = Input { caret, anchor: caret, text: e.input.text.clone() }
+        if a.edit.take() is .Some(e) { e.input = move i; e.goal = -1.0; a.edit = .Some(move e) }
+        a.stale = true
+        a.follow = true
+        a.blink_from = a.now
+        return
+    } }
+    a.end_typing(true)
+    let text = a.text_of(p, b)
+    let at = if caret > text.len() { text.len() } else { caret }
+    a.cur = p
+    a.chosen = .None
+    a.menu = .None
+    a.edit = .Some(Edit { page: p, block: b, input: Input { text, caret: at, anchor: at } })
+    a.blink_from = a.now
+    a.stale = true
+    a.follow = true
+}
+
+pub fn App.stop_editing(mut a: App) {
+    a.edit = .None
+    a.menu = .None
+    a.stale = true
+}
+
+/// Puts the text typed into its block: one step of undo for a run of typing in one block.
+fn App.sync(mut a: App) {
+    let .Some(e) = a.edit.clone() else { return }
+    let was = a.text_of(e.page, e.block)
+    if was == e.input.text { return }
+    if !e.typing {
+        a.cur = e.page
+        // The step holds the page as it was before this run.
+        a.push_undo()
+        if a.edit.take() is .Some(now) { now.typing = true; a.edit = .Some(move now) }
+    }
+    a.g.pages[e.page.to_u64()].doc.set_content(e.block, e.input.text)
+    a.stamp_block(e.page, e.block)
+    if e.page != a.page && a.screen == .Page && !a.kept.contains((e.page, e.block)) { a.kept.push((e.page, e.block)) }
+    a.touch(e.page)
+    a.follow = true
+    a.blink_from = a.now
+}
+
+/// Reads the block's text again after an op changed it, with the caret at a byte of it.
+fn App.reread(mut a: App, caret: u64) {
+    if a.edit is .Some(e) {
+        let text = a.text_of(e.page, e.block)
+        let at = floor_char(text, caret)
+        if a.edit.take() is .Some(e) { e.input = Input { text, caret: at, anchor: at }; e.goal = -1.0; e.typing = false; a.edit = .Some(move e) }
+    }
+    a.stale = true
+    a.follow = true
+}
+
+fn floor_char(s: str, i: u64) -> u64 {
+    let at = if i > s.len() { s.len() } else { i }
+    let b: [u8] = s
+    while at > 0 && at < s.len() && !is_boundary(b, at) { at -= 1 }
+    at
+}
+
+/// Text typed, or put in by an input method.
+pub fn App.type_text(mut a: App, text: str) {
+    if a.edit is .None { return }
+    let pair = ""
+    if a.edit.take() is .Some(e) {
+        let i = e.input.clone()
+        i.composing = ""
+        let next = if i.caret < i.text.len() { i.text[i.caret..cluster_end(i.text, i.caret)].clone() } else { "" }
+        let closer = match text { "[" => "]", "(" => ")", "`" => "`", "*" => "*", "_" => "_", "~" => "~", "=" => "=", "\"" => "\"", _ => "" }
+        if !i.plain() && closer.len() > 0 {
+            // A mark typed over chosen words goes round them.
+            let lo = i.lo()
+            let words = i.chosen()
+            i.insert("$text$words$closer")
+            i.anchor = lo + text.len()
+            i.caret = i.anchor + words.len()
+        } else if (text == "]" || text == ")") && next == text && i.plain() && paired(i.text, i.caret, text) {
+            i.put(i.caret + 1)
+        } else {
+            i.insert(text)
+            if text == "[" && i.text[..i.caret].ends_with("[[") { pair = "]]" }
+            if text == "(" && i.text[..i.caret].ends_with("((") { pair = "))" }
+            if pair.len() > 0 && !i.text[i.caret..].starts_with(pair) {
+                let at = i.caret
+                i.insert(pair)
+                i.put(at)
+            }
+        }
+        e.input = move i
+        e.goal = -1.0
+        a.edit = .Some(move e)
+    }
+    a.sync()
+    a.complete()
+    if text == "]" && a.menu is .None { a.offer_type() }
+}
+
+/// Whether the closer after the caret belongs to a `[[` or `((` before it on the line.
+fn paired(s: str, at: u64, closer: str) -> bool {
+    let opener = if closer == "]" { "[[" } else { "((" }
+    s[line_start(s, at)..at].contains(opener)
+}
+
+pub fn App.compose(mut a: App, text: str) {
+    if a.edit.take() is .Some(e) { if !e.input.plain() { e.input.insert("") }; e.input.composing = text.clone(); a.edit = .Some(move e) }
+    a.sync()
+    a.stale = true
+}
+
+/// Whether a place in a text is inside a code fence.
+fn in_fence(s: str, at: u64) -> bool {
+    let from: u64 = 0
+    let inside = false
+    let mark = ""
+    while from < at {
+        let end = line_end(s, from)
+        let line = grove.core.trim(s[from..end].clone()).to_owned()
+        if inside { if line == mark { if end < at { inside = false } } }
+        else if line.starts_with("```") { inside = true; mark = "```" }
+        else if line.starts_with("~~~") { inside = true; mark = "~~~" }
+        from = end + 1
+    }
+    inside
+}
+
+/// A key while a block is edited. False when it means nothing here.
+pub fn App.edit_key(mut a: App, k: Key) -> bool {
+    let .Some(e) = a.edit.clone() else { return false }
+    a.layout()
+    let p = e.page
+    let b = e.block
+    let i = e.input
+    let n = i.text.len()
+    let .Some(at) = a.row_of(p, b) else { return false }
+    let r = a.rows[at].clone()
+    let title = r.label == "title"
+    a.blink_from = a.now
+    a.cur = p
+    match k.name {
+        "Enter" => {
+            if k.shift && !k.cmd { a.put_text("\n"); return true }
+            if !k.bare() { return false }
+            if in_fence(i.text, i.caret) { a.put_text("\n"); return true }
+            if !i.plain() { a.put_text("") }
+            a.enter(r)
+            return true
+        }
+        "Tab" => {
+            if k.cmd || k.opt || k.ctrl { return false }
+            if !title { a.level(r, i.caret, k.shift) }
+            return true
+        }
+        "Backspace" => if k.bare() && i.plain() && i.caret == 0 {
+            if at == 0 || title || a.rows[at - 1].kind != .Block || a.rows[at - 1].page != p || r.ref && r.parent == NONE || r.carried { return true }
+            let target = a.rows[at - 1].block
+            let join = a.text_of(p, target).len()
+            if a.merge(b, target) { a.edit = .None; a.edit_at(p, target, join) }
+            return true
+        }
+        "Delete" => if k.bare() && i.plain() && i.caret == n {
+            if at + 1 >= a.rows.len() { return true }
+            let next = a.rows[at + 1].clone()
+            if next.kind != .Block || next.page != p || next.ref && next.parent == NONE { return true }
+            if a.merge(next.block, b) { a.reread(n) }
+            return true
+        }
+        "Up" | "Down" => {
+            if k.cmd || k.opt || k.ctrl { return false }
+            a.up_down(at, k.name == "Up", k.shift)
+            return true
+        }
+        "Left" => if k.bare() && i.plain() && i.caret == 0 {
+            if at > 0 && a.rows[at - 1].kind == .Block { let t = a.rows[at - 1].clone(); let end = a.text_of(t.page, t.block).len(); a.edit_at(t.page, t.block, end) }
+            return true
+        }
+        "Right" => if k.bare() && i.plain() && i.caret == n {
+            if at + 1 < a.rows.len() && a.rows[at + 1].kind == .Block { let t = a.rows[at + 1].clone(); a.edit_at(t.page, t.block, 0) }
+            return true
+        }
+        "Escape" => { a.choose(p, b, b); return true }
+        "z" => if k.cmd {
+            if k.shift { a.redo_step() } else { a.undo_step() }
+            return true
+        }
+        "c" | "x" => if k.cmd && !k.shift && !k.opt {
+            if !i.plain() {
+                a.todo.push(.Copy { text: i.chosen() })
+                if k.name == "x" { a.put_text("") }
+            }
+            return true
+        }
+        "v" => if k.cmd { a.todo.push(.Paste); return true }
+        _ => {}
+    }
+    let done = false
+    if a.edit.take() is .Some(e) { done = e.input.key(k); if done { e.goal = -1.0 }; a.edit = .Some(move e) }
+    if done {
+        a.sync()
+        a.stale = true
+        a.follow = true
+        if k.name == "Backspace" { a.complete() } else { a.menu = .None }
+    }
+    done
+}
+
+fn App.put_text(mut a: App, t: str) {
+    if a.edit.take() is .Some(e) { e.input.insert(t); e.goal = -1.0; a.edit = .Some(move e) }
+    a.sync()
+}
+
+/// Up and Down keep the x they began at, through the lines of a block and into the next one.
+fn App.up_down(mut a: App, at: u64, up: bool, keep: bool) {
+    let .Some(e) = a.edit.clone() else { return }
+    let r = a.rows[at].clone()
+    let l = a.laid[r.laid.to_u64()].clone()
+    let (line, x0) = l.caret(e.input.caret)
+    let x = if e.goal >= 0.0 { e.goal } else { x0 + r.tx }
+    if if up { line > 0 } else { line + 1 < l.lines.len() } {
+        let to = l.nearest(if up { line - 1 } else { line + 1 }, x - r.tx)
+        if a.edit.take() is .Some(e) { e.input.put(to, keep); e.goal = x; a.edit = .Some(move e) }
+        a.stale = true
+        a.follow = true
+        a.menu = .None
+        return
+    }
+    if keep { a.choose(e.page, e.block, e.block); return }
+    let j = at
+    loop {
+        if if up { j == 0 } else { j + 1 >= a.rows.len() } {
+            // Nothing further: the caret goes to the text's end on that side.
+            let to = if up { 0 } else { e.input.text.len() }
+            if a.edit.take() is .Some(e) { e.input.put(to); a.edit = .Some(move e) }
+            a.stale = true
+            return
+        }
+        j = if up { j - 1 } else { j + 1 }
+        if a.rows[j].kind == .Block { break }
+    }
+    let t = a.rows[j].clone()
+    a.edit_at(t.page, t.block, 0)
+    a.layout()
+    let Some_t = a.rows[a.row_of(t.page, t.block) ?? j].clone()
+    let tl = a.laid[Some_t.laid.to_u64()].clone()
+    let to = tl.nearest(if up { tl.lines.len() - 1 } else { 0 }, x - Some_t.tx)
+    if a.edit.take() is .Some(e) { e.input.put(to); e.goal = x; a.edit = .Some(move e) }
+    a.stale = true
+    a.follow = true
+}
+
+/// Runs a change with a note folded, so what is split off it lands beside it, not inside.
+fn App.folded_change(mut a: App, b: u32, run: |mut grove.core.Doc| -> str) -> bool {
+    let note = a.is_note(a.cur, b)
+    a.change({ mut d =>
+        let was = d.at(b).collapsed
+        if note { d.blocks[b.to_u64()].collapsed = true }
+        let failed = run(mut d)
+        if note { d.blocks[b.to_u64()].collapsed = was }
+        failed
+    })
+}
+
+fn App.merge(mut a: App, b: u32, target: u32) -> bool {
+    let at = a.doc(a.cur).path_of(b) ?? []
+    if at.len() == 0 { return false }
+    a.folded_change(target, { mut d => try { d.merge_prev(at)?; "" } catch { e => e.message.clone() } })
+}
+
+fn holds_id(list: [u32], id: u32) -> bool {
+    for x in list { if x == id { return true } }
+    false
+}
+
+fn next_of(at: Vec<u64>) -> Vec<u64> {
+    let q = at.clone()
+    let k = q.len() - 1
+    q[k] += 1
+    q
+}
+
+fn App.char_at_caret(a: App) -> i64 {
+    let .Some(e) = a.edit else { return 0 }
+    let n: i64 = 0
+    for _ in e.input.text[..e.input.caret].chars() { n += 1 }
+    n
+}
+
+/// Enter. An empty last child moves out a level; at the start of a block with text an empty one
+/// goes above it; anywhere else the block splits at the caret.
+fn App.enter(mut a: App, r: Row) {
+    let .Some(e) = a.edit.clone() else { return }
+    let p = r.page
+    let b = r.block
+    let i = e.input
+    let at = a.doc(p).path_of(b) ?? []
+    if at.len() == 0 { return }
+    if r.label == "title" { a.enter_title(p, b, at); return }
+    let block = a.block(p, b).to_owned()
+    let own = r.parent != NONE && r.parent != a.zoom && !(r.ref && r.depth == 0)
+    if i.text.len() == 0 && own && block.children.len() == 0 {
+        let sib = a.doc(p).children(r.parent)
+        if sib[sib.len() - 1] == b {
+            let _ = a.do_op("outdent", b)
+            a.edit_at(p, b, 0)
+            return
+        }
+    }
+    if i.caret == 0 && i.text.len() > 0 {
+        let _ = a.do_op("split", b)
+        a.reread(0)
+        return
+    }
+    let off = a.char_at_caret()
+    if !a.folded_change(b, { mut d => try { d.split_block(at, off)?; "" } catch { e => e.message.clone() } }) { return }
+    let inside = block.children.len() > 0 && !block.collapsed && !r.note
+    let next = if inside { a.block(p, b).children[0] } else { match a.doc(p).locate(next_of(at)) { .Some(x) => x.id, .None => b } }
+    a.edit_at(p, next, 0)
+}
+
+/// Enter in a zoomed block's title: the text after the caret is its first child.
+fn App.enter_title(mut a: App, p: u32, b: u32, at: Vec<u64>) {
+    let text = a.text_of(p, b)
+    let kids = a.block(p, b).children.len()
+    let leaf = kids == 0
+    if text.len() == 0 {
+        if leaf { let _ = a.change({ mut d => add_first(mut d, b, ""); "" }) }
+    } else {
+        let off = a.char_at_caret()
+        if off == 0 { for _ in text.chars() { off += 1 } }
+        let _ = a.change({ mut d =>
+        try {
+                let was = d.at(b).collapsed
+                d.blocks[b.to_u64()].collapsed = false
+                d.split_block(at, off)?
+                if leaf { d.indent_block(next_of(at))? }
+                d.blocks[b.to_u64()].collapsed = was
+            ""
+        } catch { e => e.message.clone() }
+    })
+    }
+    if a.block(p, b).children.len() > 0 { let first = a.block(p, b).children[0]; a.edit = .None; a.edit_at(p, first, 0) }
+}
+
+fn add_first(mut d: grove.core.Doc, parent: u32, text: str) {
+    let id = d.append(parent, text, [])
+    let n = d.children(parent).len()
+    d.remove_child(parent, n - 1)
+    d.insert_child(parent, if parent == NONE && d.pre() is .Some(_) { 1 } else { 0 }, id)
+}
+
+/// Tab and Shift-Tab. A block never leaves the block zoomed into, nor goes inside a note.
+fn App.level(mut a: App, r: Row, caret: u64, out: bool) {
+    if r.carried { return }
+    let at = a.doc(r.page).path_of(r.block) ?? []
+    if at.len() == 0 { return }
+    if out {
+        if at.len() < 2 || r.parent == a.zoom && a.zoom != NONE || r.ref && r.depth == 0 { return }
+        let _ = a.do_op("outdent", r.block)
+    } else {
+        if !a.can_indent(r.page, at) { return }
+        let _ = a.do_op("indent", r.block)
+    }
+    a.reread(caret)
+}
+
+fn App.siblings(a: App, p: u32, at: Vec<u64>) -> Vec<u32> {
+    if at.len() <= 1 { return a.doc(p).top.clone() }
+    match a.doc(p).locate(at[..at.len() - 1]) { .Some(x) => a.doc(p).children(x.id).to_vec(), .None => [] }
+}
+
+fn App.can_indent(mut a: App, p: u32, at: Vec<u64>) -> bool {
+    let k = at[at.len() - 1]
+    if k == 0 { return false }
+    let prev = a.siblings(p, at)[k - 1]
+    if a.block(p, prev).pre { return false }
+    a.can_enter(p, prev)
+}
+
+fn App.can_enter(mut a: App, p: u32, b: u32) -> bool {
+    if b != a.zoom && a.is_note(p, b) {
+        a.say("Open the note to move blocks inside it.")
+        return false
+    }
+    true
+}
+
+/// Whether a block may go up or down: past its parent's edge it would enter the neighbour.
+fn App.can_move(mut a: App, p: u32, at: Vec<u64>, up: bool) -> bool {
+    if at.len() < 2 { return true }
+    let k = at[at.len() - 1]
+    if k != (if up { 0 } else { a.siblings(p, at).len() - 1 }) { return true }
+    let parent = at[..at.len() - 1].to_vec()
+    let near = a.siblings(p, parent)
+    let i = parent[parent.len() - 1]
+    if up && i == 0 || !up && i + 1 >= near.len() { return true }
+    a.can_enter(p, near[if up { i - 1 } else { i + 1 }])
+}
+
+pub fn App.move_blocks(mut a: App, up: bool) {
+    if a.edit is .Some(e) {
+        let (p, b, caret) = (e.page, e.block, e.input.caret)
+        a.cur = p
+        let at = a.doc(p).path_of(b) ?? []
+        if at.len() == 0 || b == a.zoom { return }
+        if a.zoom != NONE {
+            let kids = a.doc(p).children(a.zoom)
+            if holds_id(kids, b) && kids[if up { 0 } else { kids.len() - 1 }] == b { return }
+        }
+        if a.can_move(p, at, up) { let _ = a.do_op(if up { "move_up" } else { "move_down" }, b) }
+        a.reread(caret)
+        return
+    }
+    let tops = a.tops()
+    if tops.len() == 0 { return }
+    let p = a.cur
+    let first = a.doc(p).path_of(tops[0]) ?? []
+    let sib = a.siblings(p, first)
+    for t in tops { if !sib.contains(t) || t == a.zoom { return } }
+    let edge = if up { tops[0] } else { tops[tops.len() - 1] }
+    if a.zoom != NONE && holds_id(a.doc(p).children(a.zoom), edge) && sib[if up { 0 } else { sib.len() - 1 }] == edge { return }
+    let at = a.doc(p).path_of(edge) ?? []
+    if !a.can_move(p, at, up) { return }
+    let _ = a.change({ mut d =>
+        try {
+            for k in 0..tops.len() {
+                let b = tops[if up { k } else { tops.len() - 1 - k }]
+                d.move_block(d.path_of(b) ?? [], up)?
+            }
+            ""
+        } catch { e => e.message.clone() }
+    })
+}
+
+// ---- blocks chosen
+
+pub fn App.choose(mut a: App, p: u32, anchor: u32, head: u32) {
+    a.edit = .None
+    a.typing = .None
+    a.menu = .None
+    a.cur = p
+    a.chosen = .Some(Chosen { page: p, anchor, head })
+    a.stale = true
+    a.follow = true
+}
+
+/// The rows chosen, first and last.
+pub fn App.chosen_rows(mut a: App) -> Option<(u64, u64)> {
+    let .Some(c) = a.chosen else { return .None }
+    a.layout()
+    let .Some(i) = a.row_of(c.page, c.anchor) else { return .None }
+    let .Some(j) = a.row_of(c.page, c.head) else { return .None }
+    .Some(if i < j { (i, j) } else { (j, i) })
+}
+
+/// The chosen blocks whose parent is not chosen too: what an op moves, children going along.
+pub fn App.tops(mut a: App) -> Vec<u32> {
+    let .Some(range) = a.chosen_rows() else { return [] }
+    let (lo, hi) = range
+    let page = a.rows[lo].page
+    let all: Vec<u32> = []
+    let out: Vec<u32> = []
+    for i in lo..hi + 1 {
+        let r = a.rows[i]
+        if r.kind != .Block || r.page != page { continue }
+        if !all.contains(r.parent) || r.parent == NONE { out.push(r.block) }
+        all.push(r.block)
+    }
+    out
+}
+
+pub fn App.chosen_markdown(mut a: App) -> str {
+    let tops = a.tops()
+    a.doc(a.cur).markdown(tops)
+}
+
+fn App.delete_chosen(mut a: App) {
+    let tops = a.tops()
+    if tops.len() == 0 { return }
+    let lo = match a.chosen_rows() { .Some(r) => { let (first, _) = r; first }, .None => 0 }
+    if a.zoom != NONE && tops[0] == a.zoom {
+        let at = a.doc(a.cur).path_of(a.zoom) ?? []
+        a.zoom = if at.len() < 2 { NONE } else { match a.doc(a.cur).locate(at[..at.len() - 1]) { .Some(x) => x.id, .None => NONE } }
+    }
+    a.chosen = .None
+    let _ = a.change({ mut d =>
+        try {
+            for k in 0..tops.len() {
+                let at = d.path_of(tops[tops.len() - 1 - k]) ?? []
+                if at.len() > 0 { d.delete_block(at)? }
+            }
+            ""
+        } catch { e => e.message.clone() }
+    })
+    a.layout()
+    let i = if lo > 0 { lo - 1 } else { 0 }
+    while i < a.rows.len() && a.rows[i].kind != .Block { i += 1 }
+    if i < a.rows.len() { let r = a.rows[i].clone(); if r.page == a.cur { a.choose(r.page, r.block, r.block) } }
+}
+
+fn App.level_chosen(mut a: App, out: bool) {
+    let tops = a.tops()
+    if tops.len() == 0 || tops[0] == a.zoom { return }
+    let p = a.cur
+    let zoom = a.zoom
+    if !out {
+        let at = a.doc(p).path_of(tops[0]) ?? []
+        if at.len() == 0 || !a.can_indent(p, at) { return }
+    }
+    let _ = a.change({ mut d =>
+        try {
+            for k in 0..tops.len() {
+                let at = d.path_of(tops[if out { tops.len() - 1 - k } else { k }]) ?? []
+                if out {
+                    if at.len() < 2 { continue }
+                    if d.locate(at[..at.len() - 1]) is .Some(x) { if x.id == zoom { continue } }
+                    d.outdent_block(at)?
+                } else { d.indent_block(at)? }
+            }
+            ""
+        } catch { e => e.message.clone() }
+    })
+}
+
+/// A key while blocks are chosen.
+pub fn App.chosen_key(mut a: App, k: Key) -> bool {
+    let .Some(c) = a.chosen else { return false }
+    let .Some(range) = a.chosen_rows() else { a.chosen = .None; return false }
+    let (lo, hi) = range
+    let plain = k.bare()
+    match k.name {
+        "Up" | "Down" => {
+            if k.cmd || k.opt || k.ctrl { return false }
+            let up = k.name == "Up"
+            let from = if k.shift { a.row_of(c.page, c.head) ?? lo } else if up { lo } else { hi }
+            let j = from
+            loop {
+                if if up { j == 0 } else { j + 1 >= a.rows.len() } { return true }
+                j = if up { j - 1 } else { j + 1 }
+                if a.rows[j].kind == .Block { break }
+            }
+            let r = a.rows[j].clone()
+            if k.shift { if r.page == c.page { a.choose(c.page, c.anchor, r.block) } } else { a.choose(r.page, r.block, r.block) }
+        }
+        "Backspace" | "Delete" => { if !plain { return false }; a.delete_chosen() }
+        "Tab" => a.level_chosen(k.shift)
+        "Escape" => { a.chosen = .None; a.stale = true }
+        "Enter" => { if !plain { return false }; let end = a.text_of(c.page, c.head).len(); a.edit_at(c.page, c.head, end) }
+        "c" => { if !k.cmd { return false }; let text = a.chosen_markdown(); a.todo.push(.Copy { text }) }
+        "x" => { if !k.cmd { return false }; let text = a.chosen_markdown(); a.todo.push(.Copy { text }); a.delete_chosen() }
+        "v" => { if !k.cmd { return false }; a.todo.push(.Paste) }
+        "a" => {
+            if !k.cmd { return false }
+            let first = NONE
+            let last = NONE
+            for r in a.rows { if r.kind == .Block && r.page == c.page && !r.ref { if first == NONE { first = r.block }; last = r.block } }
+            if first != NONE { a.choose(c.page, first, last) }
+        }
+        "z" => { if !k.cmd { return false }; if k.shift { a.redo_step() } else { a.undo_step() } }
+        _ => return false
+    }
+    true
+}
+
+// ---- pasting
+
+/// Whether a text is an outline: some line of it is a bullet.
+pub fn is_outline(s: str) -> bool {
+    for l in std.text.split(s, "\n") {
+        let t = l.trim_start()
+        if t.ends_with("\r") { t = t[..t.len() - 1].clone() }
+        if t == "-" || t.starts_with("- ") || t.starts_with("-\t") { return true }
+    }
+    false
+}
+
+/// What the clipboard held, once it was asked for.
+pub fn App.paste(mut a: App, raw: str) {
+    let text = raw.replace("\r\n", "\n")
+    if a.menu_types() { a.insert_line(if a.is_typing(What.Draft) { text } else { text.replace("\n", " ") }); return }
+    if a.edit is .Some(e) {
+        let (p, b) = (e.page, e.block)
+        if !is_outline(text) { a.put_text(text); return }
+        let empty = e.input.text.len() == 0 && a.block(p, b).children.len() == 0
+        a.paste_after(b, text, empty)
+        return
+    }
+    if a.chosen is .Some(_) {
+        let tops = a.tops()
+        if tops.len() > 0 { a.paste_after(tops[tops.len() - 1], text, false) }
+    }
+}
+
+fn App.paste_after(mut a: App, b: u32, text: str, replace: bool) {
+    let p = a.cur
+    let at = a.doc(p).path_of(b) ?? []
+    if at.len() == 0 { return }
+    let before = a.siblings(p, at).len()
+    let zoomed = b == a.zoom
+    let last = at.clone()
+    let done = a.change({ mut d =>
+        try {
+            d.paste(at, text)?
+            let parent = if at.len() == 1 { grove.core.ROOT } else { match d.locate(at[..at.len() - 1]) { .Some(x) => x.id, .None => grove.core.ROOT } }
+            let count = d.children(parent).len() - before
+            if zoomed {
+                // Into the block shown as the title, never beside it out of view.
+                let was = d.at(b).collapsed
+                d.blocks[b.to_u64()].collapsed = false
+                for _ in 0..count { d.indent_block(next_of(at))? }
+                d.blocks[b.to_u64()].collapsed = was
+            } else if replace { d.delete_block(at)? }
+            let k = last.len() - 1
+            last[k] = at[k] + count - (if replace && !zoomed { 1 } else { 0 })
+            ""
+        } catch { e => e.message.clone() }
+    })
+    if !done { return }
+    let end = if zoomed { let kids = a.block(p, b).children.clone(); kids[kids.len() - 1] } else { match a.doc(p).locate(last) { .Some(x) => x.id, .None => return } }
+    loop {
+        let e = a.block(p, end)
+        if e.children.len() == 0 || e.collapsed || a.is_note(p, end) { break }
+        end = e.children[e.children.len() - 1]
+    }
+    let n = a.text_of(p, end).len()
+    a.edit = .None
+    a.edit_at(p, end, n)
+}
+
+// ---- what the block commands do
+
+pub fn App.cycle_task(mut a: App) {
+    if a.edit is .Some(e) {
+        let (b, caret, before) = (e.block, e.input.caret, e.input.text.len())
+        a.cur = e.page
+        if a.do_op("cycle_todo", b) {
+            let now = a.text_of(a.cur, b).len()
+            a.reread(if caret + now > before { caret + now - before } else { 0 })
+        }
+    }
+}
+
+/// Ticks or unticks a task, wherever it is shown.
+pub fn App.check(mut a: App, p: u32, b: u32) {
+    let text = a.text_of(p, b)
+    let m = marker(text)
+    let to = if m == "DONE" || m == "CANCELED" { "TODO" } else { "DONE" }
+    a.cur = p
+    let _ = a.do_op("set_content", b, 0, "$to${text[m.len()..]}")
+    if a.edit is .Some(e) { if e.block == b { a.reread(e.input.caret) } }
+}
+
+pub fn App.fold(mut a: App, p: u32, b: u32) {
+    // Folding is not a step of undo: it changes how the page is shown.
+    let was = a.block(p, b).collapsed
+    a.g.pages[p.to_u64()].doc.set_collapsed(b, !was)
+    a.touch(p)
+}
+
+/// Puts a mark round what is chosen, or takes it off; with nothing chosen the caret goes
+/// between a pair.
+pub fn App.wrap(mut a: App, left: str, right: str) {
+    let .Some(e) = a.edit.clone() else { return }
+    let i = e.input
+    let lo = i.lo()
+    let hi = i.hi()
+    let s = i.text
+    let (text, nlo, nhi) = if lo < hi && s[..lo].ends_with(left) && s[hi..].starts_with(right) {
+        ("${s[..lo - left.len()]}${s[lo..hi]}${s[hi + right.len()..]}", lo - left.len(), hi - left.len())
+    } else {
+        ("${s[..lo]}$left${s[lo..hi]}$right${s[hi..]}", lo + left.len(), hi + left.len())
+    }
+    a.cur = e.page
+    if a.do_op("set_content", e.block, 0, text) {
+        a.reread(nhi)
+        if a.edit.take() is .Some(e) { e.input.anchor = nlo; a.edit = .Some(move e) }
+        if left == "[[" { a.complete() }
+    }
+}
+
+/// A block's text as another kind of block. What made it the kind it was goes; a priority stays.
+pub fn turn_into(text: str, kind: str) -> str {
+    let s = text.clone()
+    if s.starts_with("```") {
+        let nl = line_end(s, 0)
+        if nl < s.len() {
+            s = s[nl + 1..].clone()
+            if s.ends_with("```") { s = s[..s.len() - 3].clone() }
+            if s.ends_with("\n") { s = s[..s.len() - 1].clone() }
+        }
+    }
+    let m = marker(s).len()
+    if m > 0 { s = s[m..].clone(); if s.starts_with(" ") { s = s[1..].clone() } }
+    let n = priority_len(s, 0)
+    let pri = s[..n].clone()
+    s = s[n..].clone()
+    loop {
+        let h: u64 = 0
+        while h < s.len() && byte_at(s, h) == '#' { h += 1 }
+        if h > 0 && h <= 6 && h < s.len() && byte_at(s, h) == ' ' { s = s[h + 1..].clone() }
+        else if s.starts_with("> ") { s = s[2..].clone() }
+        else { break }
+    }
+    match kind {
+        "h1" => "$pri# $s", "h2" => "$pri## $s", "h3" => "$pri### $s", "task" => "TODO $pri$s", "quote" => "> $pri$s"
+        "code" => "```\n$pri$s\n```", _ => "$pri$s"
+    }
+}
+
+pub fn App.turn_blocks(mut a: App, kind: str) {
+    if a.edit is .Some(e) {
+        let (b, caret, before) = (e.block, e.input.caret, e.input.text.len())
+        a.cur = e.page
+        let text = turn_into(e.input.text, kind)
+        if a.do_op("set_content", b, 0, text) { a.reread(if caret + text.len() > before { caret + text.len() - before } else { 0 }) }
+        return
+    }
+    let .Some(range) = a.chosen_rows() else { return }
+    let (lo, hi) = range
+    let page = a.rows[lo].page
+    let ids = [r.block for r in a.rows.view_of()[lo..hi + 1] if r.kind == .Block && r.page == page]
+    a.cur = page
+    let _ = a.change({ mut d => for b in ids { d.set_content(b, turn_into(d.at(b).content, kind)) }; "" })
+}
+
+/// Follows what a word names: a page, a tag, or the block a reference points at.
+pub fn App.follow_link(mut a: App, t: Target) {
+    match t.kind {
+        .BlockRef => if a.block_with(t.name) is .Some(at) { let (p, b) = at; a.open_block(p, b) } else { a.say("That block is not in this folder of notes.") }
+        .Link if t.name.starts_with("http://") || t.name.starts_with("https://") || t.name.starts_with("mailto:") => a.todo.push(.OpenUrl { url: t.name.clone() })
+        _ => a.open_named(t.name)
+    }
+}
+
+/// The block with an id: its page, and which it is there.
+fn App.block_with(a: App, id: str) -> Option<(u32, u32)> {
+    for p in 0..a.g.pages.len() {
+        for b in 0..a.g.pages[p].doc.blocks.len() {
+            if a.g.pages[p].doc.blocks[b].id == id && a.g.pages[p].doc.path_of(b.to_u32()) is .Some(_) { return .Some((p.to_u32(), b.to_u32())) }
+        }
+    }
+    .None
+}
+
+/// Opens what a word names beside the note.
+fn App.link_beside(mut a: App, t: Target) {
+    match t.kind {
+        .BlockRef => if a.block_with(t.name) is .Some(at) { let (p, b) = at; a.open_beside(p, b) } else { a.say("No block has the id ${t.name}.") }
+        .Link if t.name.contains(":") && (t.name.starts_with("http") || t.name.starts_with("mailto:")) => a.follow_link(t)
+        _ => { let p = a.page_named(t.name); a.open_beside(p, NONE) }
+    }
+}
+
+/// What opens a page or a block, opening it beside the note instead.
+fn beside_of(act: Act) -> Act {
+    match act {
+        .OpenPage { name } | .OpenTag { name } => Act.OpenBeside { name: name.clone() }
+        .OpenBlock { page, block } => Act.BlockBeside { page, block }
+        _ => act.clone()
+    }
+}
+
+/// Opens a block's page with the block in view, chosen.
+pub fn App.open_block(mut a: App, p: u32, b: u32) {
+    a.open_page(p)
+    let at = a.doc(p).path_of(b) ?? []
+    for n in 1..at.len() { if a.doc(p).locate(at[..n]) is .Some(x) { if a.is_note(p, x.id) { a.zoom = x.id } else if a.block(p, x.id).collapsed { a.fold(p, x.id) } } }
+    a.stale = true
+    a.choose(p, b, b)
+}

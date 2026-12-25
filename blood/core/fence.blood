@@ -1,0 +1,155 @@
+/// Code fences, by one rule for every reader of them, so a fence's lines are never read as
+/// blocks, fields, properties, tags or queries.
+///
+/// - An opener is, past spaces and tabs, a run of three or more of one character, ` or ~, then
+///   an info string, which for a backtick fence holds no backtick.
+/// - Its closer is a run of the same character, at least as long, with only spaces and tabs
+///   after it.
+/// - A tilde opener is a fence only when its closer comes before the text ends, indented no
+///   more than the opener. An unclosed backtick fence is code to the text's end, except on a
+///   bullet's first line and before a page's first bullet ([[Fence.first]]), where either kind
+///   needs its closer.
+namespace grove.core
+
+priv const ANY_WIDTH: i64 = 1_073_741_824
+
+@derive(Copy, Eq)
+pub struct Fence {
+    /// The open fence's character; 0 when none is open.
+    priv ch: u8 = 0
+    priv run: u64 = 0
+    /// The widest indentation its closer may have.
+    priv max_width: i64 = 0
+    // The shortest opener of each kind already found unclosed in what follows, and how wide its
+    // closer could have been, so a long text is searched once.
+    priv tick_fail: u64 = 0
+    priv tick_width: i64 = 0
+    priv tilde_fail: u64 = 0
+    priv tilde_width: i64 = 0
+}
+
+/// The lines a fence's closer is looked for in.
+@derive(Copy)
+pub struct After {
+    pub raw: [u8]
+    pub lines: [Span]
+    pub from: u64
+    /// Set to stop at the first line that does not continue a block indented this many bytes.
+    pub under: Option<Span> = .None
+}
+
+@derive(Copy)
+priv struct FenceLine {
+    width: i64 = 0
+    ch: u8 = 0
+    run: u64 = 0
+    bare: bool = false
+    tick: bool = false
+}
+
+priv fn read_fence_line(line: [u8]) -> FenceLine {
+    let w: i64 = 0
+    let k: u64 = 0
+    while k < line.len() && (line[k] == ' ' || line[k] == '\t') {
+        w += if line[k] == '\t' { 2 } else { 1 }
+        k += 1
+    }
+    if k == line.len() || (line[k] != '`' && line[k] != '~') { return FenceLine { width: w } }
+    let ch = line[k]
+    let j = k
+    while j < line.len() && line[j] == ch { j += 1 }
+    if j - k < 3 { return FenceLine { width: w } }
+    let bare = true
+    let tick = false
+    for c in line[j..] {
+        if c == '`' { tick = true }
+        if c != ' ' && c != '\t' { bare = false }
+    }
+    FenceLine { width: w, ch, run: j - k, bare, tick }
+}
+
+/// The line as an opener; `ch` is 0 when it opens nothing.
+priv fn opener(line: [u8]) -> FenceLine {
+    let f = read_fence_line(line)
+    if f.ch == '`' && f.tick { FenceLine { width: f.width } } else { f }
+}
+
+priv fn closes(line: [u8], ch: u8, run: u64, max_width: i64) -> bool {
+    let f = read_fence_line(line)
+    f.ch == ch && f.run >= run && f.bare && f.width <= max_width
+}
+
+/// Reads the next line, and says whether it opens or closes a fence.
+pub fn Fence.line(mut f: Fence, line: [u8], after: Option<After>) -> bool {
+    if f.ch != 0 {
+        if !closes(line, f.ch, f.run, f.max_width) { return false }
+        f.ch = 0
+        return true
+    }
+    let o = opener(line)
+    if o.ch == 0 { return false }
+    if o.ch == '`' {
+        f.ch = o.ch
+        f.run = o.run
+        f.max_width = ANY_WIDTH
+        return true
+    }
+    if !f.closed(after, o.ch, o.run, o.width) { return false }
+    f.ch = o.ch
+    f.run = o.run
+    f.max_width = o.width
+    true
+}
+
+/// Reads a line where an opener of either kind counts only when its closer follows.
+pub fn Fence.first(mut f: Fence, line: [u8], max_width: i64, after: Option<After>) -> bool {
+    if f.ch != 0 { return f.line(line, after) }
+    let o = opener(line)
+    if o.ch == 0 || !f.closed(after, o.ch, o.run, max_width) { return false }
+    f.ch = o.ch
+    f.run = o.run
+    f.max_width = max_width
+    true
+}
+
+priv fn Fence.closed(mut f: Fence, after: Option<After>, ch: u8, run: u64, max_width: i64) -> bool {
+    let tilde = ch == '~'
+    let seen = if tilde { f.tilde_fail } else { f.tick_fail }
+    let seen_width = if tilde { f.tilde_width } else { f.tick_width }
+    if seen > 0 && run >= seen && max_width <= seen_width { return false }
+    if after is .Some(a) {
+        for i in a.from..a.lines.len() {
+            let ln = a.lines[i]
+            let text = a.raw[ln.at..ln.end]
+            if a.under is .Some(u) { if !continues(text, a.raw[u.at..u.end]) { break } }
+            if closes(text, ch, run, max_width) { return true }
+        }
+    }
+    if seen == 0 || run < seen {
+        if tilde {
+            f.tilde_fail = run
+            f.tilde_width = max_width
+        } else {
+            f.tick_fail = run
+            f.tick_width = max_width
+        }
+    }
+    false
+}
+
+pub fn Fence.new() -> Fence { Fence {} }
+
+/// Whether the lines read so far leave a fence open.
+@inline
+pub fn Fence.is_open(f: Fence) -> bool { f.ch != 0 }
+
+/// The run of the backtick fence left open, 0 for none. A tilde fence, or one before the first
+/// bullet, opens only with its closer, so only this kind is ever left open.
+pub fn Fence.open_run(f: Fence) -> u64 { if f.ch == '`' { f.run } else { 0 } }
+
+pub fn Fence.of_open_run(run: u64) -> Fence {
+    if run == 0 { Fence {} } else { Fence { ch: '`', run, max_width: ANY_WIDTH } }
+}
+
+/// Whether a line could open a fence.
+pub fn is_fence_line(line: [u8]) -> bool { opener(line).ch != 0 }

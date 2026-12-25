@@ -1,0 +1,106 @@
+/// What a frame shows, as plain lists: the window replays them, tests read them.
+namespace grove.app
+
+@derive(Copy, Eq, Show)
+pub struct Area { x: f32 = 0.0, y: f32 = 0.0, w: f32 = 0.0, h: f32 = 0.0 }
+
+pub fn Area.holds(a: Area, x: f32, y: f32) -> bool { x >= a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h }
+
+@derive(Copy, Eq)
+pub struct Mark { at: Area, fill: Ink, radius: f32 = 0.0, border: Ink = Ink {}, border_w: f32 = 0.0 }
+
+@derive(Eq)
+pub struct Word { x: f32, y: f32, w: f32, h: f32, text: str, face: u8, size: f32, ink: Ink }
+
+/// An icon: one of the interface's own by its name, or `tag:` and a name from the tag icons.
+@derive(Eq)
+pub struct Glyph { x: f32, y: f32, size: f32, name: str, ink: Ink }
+
+/// One sheet of marks with words over them, cut to `clip`.
+@derive(Eq)
+pub struct Layer {
+    clip: Area
+    marks: Vec<Mark> = []
+    words: Vec<Word> = []
+    glyphs: Vec<Glyph> = []
+    pics: Vec<Pic> = []
+}
+
+/// Somewhere a click does something; `tip` says what, for people who do not see the icon.
+pub struct Hit { at: Area, act: Act, tip: str = "", text: bool = false, sheet: u64 = 0 }
+
+pub struct Frame { layers: Vec<Layer> = [], hits: Vec<Hit> = [], sheet: u64 = 0
+    /// The layers of the note come before this one, and those of an open menu start at the other.
+    note_end: u64 = 0
+    menu_at: u64 = NO_LAYER
+}
+
+const NO_LAYER: u64 = 1_000_000
+
+pub fn Frame.layer(mut f: Frame, clip: Area) { f.layers.push(Layer { clip }) }
+
+fn Frame.top(f: Frame) -> u64 { f.layers.len() - 1 }
+
+/// What the layer being drawn on is cut to, to go back to it after a narrower one.
+pub fn Frame.top_clip(f: Frame) -> Area { f.layers[f.top()].clip }
+
+pub fn Frame.rect(mut f: Frame, x: f32, y: f32, w: f32, h: f32, fill: Ink, radius: f32 = 0.0) {
+    if !fill.shown() || w <= 0.0 || h <= 0.0 { return }
+    let i = f.top()
+    f.layers[i].marks.push(Mark { at: Area { x, y, w, h }, fill, radius })
+}
+
+pub fn Frame.rim(mut f: Frame, x: f32, y: f32, w: f32, h: f32, fill: Ink, radius: f32, border: Ink, border_w: f32 = 1.0) {
+    let i = f.top()
+    f.layers[i].marks.push(Mark { at: Area { x, y, w, h }, fill, radius, border, border_w })
+}
+
+pub fn Frame.word(mut f: Frame, x: f32, y: f32, w: f32, h: f32, text: str, face: u8, size: f32, ink: Ink) {
+    if text.len() == 0 { return }
+    let i = f.top()
+    // The room is wider than the words: the host must not cut a last letter over a rounding.
+    f.layers[i].words.push(Word { x, y, w: w + 24.0, h, text: text.clone(), face, size, ink })
+}
+
+pub fn Frame.icon(mut f: Frame, x: f32, y: f32, size: f32, name: str, ink: Ink) {
+    let i = f.top()
+    f.layers[i].glyphs.push(Glyph { x, y, size, name: name.clone(), ink })
+}
+
+/// A part of the window that acts on a click. Parts added later are over earlier ones, and none
+/// reaches outside the layer it is on.
+pub fn Frame.hit(mut f: Frame, x: f32, y: f32, w: f32, h: f32, move act: Act, tip: str = "", text: bool = false) {
+    let c = f.layers[f.top()].clip
+    let x1 = std.f32.min(x + w, c.x + c.w)
+    let y1 = std.f32.min(y + h, c.y + c.h)
+    let x0 = std.f32.max(x, c.x)
+    let y0 = std.f32.max(y, c.y)
+    if x1 <= x0 || y1 <= y0 { return }
+    f.hits.push(Hit { at: Area { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, act: move act, tip: tip.clone(), text, sheet: f.sheet })
+}
+
+pub fn Frame.pic(mut f: Frame, move p: Pic) { let i = f.top(); f.layers[i].pics.push(move p) }
+
+pub fn Frame.at(f: Frame, x: f32, y: f32) -> Option<u64> {
+    for i in 0..f.hits.len() {
+        let k = f.hits.len() - 1 - i
+        if f.hits[k].at.holds(x, y) { return .Some(k) }
+    }
+    .None
+}
+
+/// Everything written on the frame, for tests: words that touch are one, others a line apart.
+pub fn Frame.said(f: Frame) -> str {
+    let out = ""
+    for l in f.layers {
+        let y: f32 = -1.0
+        let end: f32 = -1.0
+        for w in l.words {
+            if w.y != y || std.f32.abs(w.x - end) > 0.6 { if out.len() > 0 { out.push("\n") } }
+            out.push(w.text.replace("\u{a0}", " "))
+            y = w.y
+            end = w.x + w.w - 24.0
+        }
+    }
+    out
+}

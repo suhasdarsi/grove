@@ -1,0 +1,155 @@
+/// A text being typed: the caret, what is chosen, and the keys that move them. Places are bytes
+/// of the text and always stand between whole characters as a reader sees them.
+namespace grove.app
+
+pub struct Input {
+    pub text: str = ""
+    pub caret: u64 = 0
+    pub anchor: u64 = 0
+    /// Text an input method is still composing, shown at the caret.
+    pub composing: str = ""
+}
+
+pub fn Input.of(text: str) -> Input { Input { text: text.clone(), caret: text.len(), anchor: text.len() } }
+
+pub fn Input.lo(i: Input) -> u64 { if i.caret < i.anchor { i.caret } else { i.anchor } }
+pub fn Input.hi(i: Input) -> u64 { if i.caret < i.anchor { i.anchor } else { i.caret } }
+pub fn Input.plain(i: Input) -> bool { i.caret == i.anchor }
+pub fn Input.chosen(i: Input) -> str { i.text[i.lo()..i.hi()].clone() }
+
+pub fn Input.put(mut i: Input, at: u64, keep: bool = false) {
+    i.caret = if at > i.text.len() { i.text.len() } else { at }
+    if !keep { i.anchor = i.caret }
+}
+
+/// Types over what is chosen.
+pub fn Input.insert(mut i: Input, t: str) { i.replace(i.lo(), i.hi(), t) }
+
+pub fn Input.replace(mut i: Input, lo: u64, hi: u64, t: str) {
+    i.text = "${i.text[..lo]}$t${i.text[hi..]}"
+    i.caret = lo + t.len()
+    i.anchor = i.caret
+}
+
+fn word_at(s: str, i: u64) -> bool { grove.core.is_word_char(char_at(s, i)) }
+
+fn word_left(s: str, from: u64) -> u64 {
+    let i = from
+    while i > 0 && !word_at(s, cluster_start(s, i)) { i = cluster_start(s, i) }
+    while i > 0 && word_at(s, cluster_start(s, i)) { i = cluster_start(s, i) }
+    i
+}
+
+fn word_right(s: str, from: u64) -> u64 {
+    let i = from
+    while i < s.len() && !word_at(s, i) { i = cluster_end(s, i) }
+    while i < s.len() && word_at(s, i) { i = cluster_end(s, i) }
+    i
+}
+
+fn line_start(s: str, from: u64) -> u64 {
+    let b: [u8] = s
+    let i = from
+    while i > 0 && b[i - 1] != '\n' { i -= 1 }
+    i
+}
+
+fn line_end(s: str, from: u64) -> u64 { std.text.find_byte_in(s, from, s.len(), '\n') }
+
+/// Chooses the word around a place, for a double click.
+pub fn Input.choose_word(mut i: Input, at: u64) {
+    let lo = at
+    let hi = at
+    while lo > 0 && word_at(i.text, cluster_start(i.text, lo)) { lo = cluster_start(i.text, lo) }
+    while hi < i.text.len() && word_at(i.text, hi) { hi = cluster_end(i.text, hi) }
+    if lo == hi && hi < i.text.len() { hi = cluster_end(i.text, hi) }
+    i.anchor = lo
+    i.caret = hi
+}
+
+/// The keys every text field has. False when the key means nothing here.
+pub fn Input.key(mut i: Input, k: Key) -> bool {
+    let n = i.text.len()
+    match k.name {
+        "Left" => {
+            let to = if k.cmd { line_start(i.text, i.caret) } else if k.opt { word_left(i.text, i.caret) } else if !k.shift && !i.plain() { i.lo() } else if i.caret == 0 { 0 } else { cluster_start(i.text, i.caret) }
+            i.put(to, k.shift)
+        }
+        "Right" => {
+            let to = if k.cmd { line_end(i.text, i.caret) } else if k.opt { word_right(i.text, i.caret) } else if !k.shift && !i.plain() { i.hi() } else if i.caret == n { n } else { cluster_end(i.text, i.caret) }
+            i.put(to, k.shift)
+        }
+        "Home" => i.put(line_start(i.text, i.caret), k.shift)
+        "End" => i.put(line_end(i.text, i.caret), k.shift)
+        "Backspace" => {
+            if !i.plain() { i.insert("") } else {
+                let to = if k.cmd { line_start(i.text, i.caret) } else if k.opt { word_left(i.text, i.caret) } else if i.caret == 0 { 0 } else { cluster_start(i.text, i.caret) }
+                i.replace(to, i.caret, "")
+            }
+        }
+        "Delete" => {
+            if !i.plain() { i.insert("") } else {
+                let to = if k.opt { word_right(i.text, i.caret) } else if i.caret == n { n } else { cluster_end(i.text, i.caret) }
+                i.replace(i.caret, to, "")
+            }
+        }
+        "a" => {
+            if k.ctrl { i.put(line_start(i.text, i.caret), k.shift) } else if k.cmd { i.anchor = 0; i.caret = n } else { return false }
+        }
+        "e" => { if k.ctrl { i.put(line_end(i.text, i.caret), k.shift) } else { return false } }
+        "k" => { if k.ctrl { i.replace(i.caret, line_end(i.text, i.caret), "") } else { return false } }
+        _ => return false
+    }
+    true
+}
+
+/// A key as pressed: its name as the shortcuts write it (`Enter`, `Up`, `a`, `[`).
+@derive(Eq, Show)
+pub struct Key { name: str, cmd: bool = false, shift: bool = false, opt: bool = false, ctrl: bool = false, repeat: bool = false }
+
+pub fn Key.bare(k: Key) -> bool { !k.cmd && !k.shift && !k.opt && !k.ctrl }
+
+/// `Cmd+Shift+K` as a key, the way the settings and the menu bar write one; an empty name when it
+/// is none.
+pub fn read_key(s: str) -> Key {
+    let k = Key { name: "" }
+    let parts = std.text.split(s, "+")
+    for i in 0..parts.len() {
+        let p = grove.core.lower(parts[i])
+        if i + 1 == parts.len() {
+            k.name = if p.len() <= 1 { p } else { parts[i].clone() }
+        } else {
+            match p { "cmd" => k.cmd = true, "shift" => k.shift = true, "alt" => k.opt = true, "ctrl" => k.ctrl = true, _ => return Key { name: "" } }
+        }
+    }
+    k
+}
+
+pub fn Key.same(a: Key, b: Key) -> bool {
+    a.name == b.name && a.cmd == b.cmd && a.shift == b.shift && a.opt == b.opt && a.ctrl == b.ctrl
+}
+
+/// A key's caps, one for each part, with a space between.
+fn Key.caps(k: Key) -> str {
+    if k.name.len() == 0 { return "" }
+    let last = Key { cmd: false, shift: false, opt: false, ctrl: false, ..k.clone() }.shown()
+    "${if k.ctrl { "⌃ " } else { "" }}${if k.opt { "⌥ " } else { "" }}${if k.shift { "⇧ " } else { "" }}${if k.cmd { "⌘ " } else { "" }}$last"
+}
+
+/// How a key is written on a menu.
+pub fn Key.shown(k: Key) -> str {
+    let out = ""
+    if k.ctrl { out.push("⌃") }
+    if k.opt { out.push("⌥") }
+    if k.shift { out.push("⇧") }
+    if k.cmd { out.push("⌘") }
+    out.push(match k.name { "Up" => "↑", "Down" => "↓", "Left" => "←", "Right" => "→", "Enter" => "↩", "Tab" => "⇥", "Escape" => "⎋", "Backspace" => "⌫", _ => caps(k.name) })
+    out
+}
+
+/// ASCII letters as capitals: a key's name on a keycap.
+fn caps(s: str) -> str {
+    let b: [u8] = s
+    let out: Vec<u8> = [if c >= 'a' && c <= 'z' { c - 32u8 } else { c } for c in b]
+    grove.core.text_of(out)
+}

@@ -1,0 +1,328 @@
+/// Whole flows over a temporary folder of notes, by the app's own state: what is typed, clicked by
+/// its name and saved. No window, and no home folder but the test's own.
+namespace grove.app
+
+struct Sit { a: App, dir: str }
+
+fn begin(dir: str, files: Vec<(str, str)>) -> Sit needs { World } fails { grove.core.Error } {
+    assert settings_path().starts_with(dir)
+    let notes = "$dir/notes"
+    for sub in ["pages", "journals"] { grove.core.make_dirs("$notes/$sub")? }
+    for f in files { let (rel, text) = f; grove.core.make_dirs(grove.core.parent_dir("$notes/$rel"))?; grove.core.write_atomic("$notes/$rel", text)? }
+    let a = open_app(Settings {}, notes, false, "")?
+    a.w = 1280.0
+    a.h = 800.0
+    a.fixed_day = "2026-12-04"
+    a.tick_clock()
+    let h = Sit { a: move a, dir: notes }
+    h.go()
+    h
+}
+
+/// Does what is asked of the disk, and draws.
+fn Sit.go(mut h: Sit) needs { World } {
+    let _ = h.a.settle()
+    h.a.paint()
+}
+
+fn Sit.press(mut h: Sit, tip: str) -> bool needs { World } {
+    h.a.paint()
+    let n = h.a.frame.hits.len()
+    for k in 0..n {
+        let at = h.a.frame.hits[n - 1 - k].at
+        if h.a.frame.hits[n - 1 - k].tip != tip { continue }
+        h.a.press(at.x + at.w / 2.0, at.y + at.h / 2.0, 1, false, false)
+        h.a.dragging = false
+        h.go()
+        return true
+    }
+    false
+}
+
+fn Sit.key(mut h: Sit, k: str) needs { World } { h.a.key(read_key(k)); h.go() }
+
+fn Sit.type(mut h: Sit, s: str) needs { World } { for c in s.chars() { let one = ""; std.text.push_scalar(mut one, c); h.a.text(one) }; h.go() }
+
+fn Sit.page(mut h: Sit, name: str) needs { World } { h.a.act(Act.OpenPage { name: name.clone() }); h.go() }
+
+/// Puts the caret at the end of the block that starts with these words.
+fn Sit.at(mut h: Sit, words: str) -> bool needs { World } {
+    h.a.paint()
+    for r in h.a.rows.clone() { if r.kind == .Block { let t = h.a.text_of(r.page, r.block); if t.starts_with(words) { h.a.edit_at(r.page, r.block, t.len()); h.go(); return true } } }
+    false
+}
+
+fn Sit.file(mut h: Sit, rel: str) -> str needs { World } {
+    let _ = h.a.save(true)
+    match try grove.core.read_file("${h.dir}/$rel") { .Ok(b) => grove.core.text_of(b), .Err(_) => "(none)" }
+}
+
+fn Sit.text(h: Sit) -> str { if h.a.edit is .Some(e) { e.input.text.clone() } else { "(not editing)" } }
+
+/// Whether words are on the screen, whole or as part of what is written.
+fn Sit.sees(mut h: Sit, words: str) -> bool {
+    h.a.paint()
+    for l in h.a.frame.layers { for w in l.words { if w.text.contains(words) { return true } } }
+    false
+}
+
+fn Sit.item(mut h: Sit, label: str) -> bool needs { World } {
+    let .Some(m) = h.a.menu.clone() else { return false }
+    for i in 0..m.items.len() { if m.items[i].label == label { h.a.act(Act.Pick { i }); h.go(); return true } }
+    false
+}
+
+const COMPANY: str = "- Supertag fields\n  supertag-template:: true\n\t- People:\n\t- Total:\n"
+const PERSON: str = "- Supertag fields\n  supertag-template:: true\n\t- Hours:\n\t\t- type: number\n\t- Met:\n\t\t- type: date\n"
+
+fn people() -> Vec<(str, str)> {
+    [
+        ("pages/Company.md", COMPANY.clone()), ("pages/Person.md", PERSON.clone())
+        ("pages/Orchard.md", "#Company\nPeople: [[Ada]]\n\n- Company body\n")
+        ("pages/Ada.md", "#Person\nHours: 3\nMet: 2026-01-02\n\n- A note\n")
+        ("pages/June.md", "#Person\nHours: 7\nMet: 2026-03-05\n\n- More\n")
+        ("pages/Team.md", "- Sam #Person\n\t- Hours: 5\n")
+    ]
+}
+
+fn Sit.kind(mut h: Sit, name: str, kind: grove.core.FieldType) needs { World } {
+    let p = h.a.page_named("Company")
+    h.a.act(Act.DefType { page: p, name: name.clone(), kind })
+    h.go()
+}
+
+/// Goes through a field's menu line by line.
+fn Sit.spec(mut h: Sit, name: str, lines: Vec<str>) -> bool needs { World } {
+    let p = h.a.page_named("Company")
+    h.a.act(Act.DefMenu { page: p, name: name.clone() })
+    for l in lines { if !h.item(l) { return false } }
+    true
+}
+
+fn Sit.table(mut h: Sit) needs { World } {
+    h.a.act(Act.OpenTag { name: "Company" })
+    h.a.set.tag_views.insert("company", TagView { cards: false, ..h.a.set.view_of("Company") })
+    h.a.stale = true
+    h.go()
+}
+
+/// A folder of its own under the system's temporary one, which is also the home folder there. Its
+/// name is one that [[clear_folder]] takes.
+fn made_home() -> str needs { World, std.sys.Env.TestControl } fails { grove.core.Error } {
+    let t = std.r#test.TempDir.with_prefix("grove-update-flow-") ?? fail grove.core.Error.new("no temporary folder")
+    let dir = t.keep()
+    std.sys.Env.Test.set("HOME", dir)
+    std.sys.Env.Test.set("GROVE_NO_OPEN", "1")
+    dir
+}
+
+test "a relation, its other side and a rollup" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, people())?
+        let before = h.file("pages/Orchard.md")
+        h.table()
+        h.kind("People", .Relation)
+        assert h.spec("People", ["Related tag", "#Person"])
+        assert h.spec("People", ["Show reverse links"])
+        h.kind("Total", .Rollup)
+        assert h.spec("Total", ["Relation", "People"])
+        assert h.spec("Total", ["Hours", "Sum"])
+        assert h.file("pages/Orchard.md") == before
+        assert h.sees("Ada")
+        assert h.sees("3")
+        assert h.press("Edit People")
+        assert h.item("June")
+        h.key("Enter")
+        assert h.file("pages/Orchard.md").contains("[[Ada]], [[June]]")
+        assert h.sees("10")
+        // A block gets its id only when the choice is taken.
+        assert h.press("Edit People")
+        assert h.item("Sam · Team")
+        h.key("Escape")
+        assert !h.file("pages/Team.md").contains("id::")
+        assert h.press("Edit People")
+        h.type("Sam")
+        h.key("Enter")
+        h.key("Enter")
+        assert h.file("pages/Orchard.md").contains("((")
+        assert h.file("pages/Team.md").contains("id::")
+        assert h.sees("15")
+        h.page("June")
+        assert h.sees("Company")
+        assert h.sees("Orchard")
+        assert !h.file("pages/June.md").contains("Orchard")
+        clear_folder(home)
+    } }
+}
+
+test "a relation to one, and a page made from it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, people())?
+        h.table()
+        h.kind("People", .Relation)
+        assert h.spec("People", ["Related tag", "#Person"])
+        assert h.spec("People", ["Limit to one"])
+        assert h.press("Edit People")
+        h.type("Kai")
+        assert h.item("Kai")
+        assert h.file("pages/Kai.md").contains("#Person")
+        assert h.file("pages/Orchard.md").contains("People: [[Kai]]")
+        assert h.press("Edit People")
+        h.type("June")
+        h.key("Escape")
+        assert h.file("pages/Orchard.md").contains("People: [[Kai]]")
+        clear_folder(home)
+    } }
+}
+
+test "what a rollup works out" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [
+            ("pages/Company.md", "- Supertag fields\n  supertag-template:: true\n\t- People:\n\t\t- type: relation\n\t\t- relation-tag: Person\n\t- Active:\n\t\t- type: rollup\n\t\t- rollup-via: People\n\t\t- rollup-property: Done\n\t\t- rollup-calculate: Unchecked\n")
+            ("pages/Person.md", "- Supertag fields\n  supertag-template:: true\n\t- Done:\n\t\t- type: checkbox\n\t- Hours:\n\t\t- type: number\n\t- Met:\n\t\t- type: date\n")
+            ("pages/Orchard.md", "#Company\nPeople: [[Ada]], [[Missing]], [[Other]], [[ada]], [[June]], [[Kim]]\n")
+            ("pages/Ada.md", "#Person\nDone: No\nHours: 3\nMet: 2026-01-02\n")
+            ("pages/June.md", "#Person\nDone: Yes\nHours: 8\nMet: 2026-03-05\n")
+            ("pages/Kim.md", "#Person\n")
+            ("pages/Other.md", "#Company\n")
+        ])?
+        let p = h.a.page_named("Orchard")
+        let f = h.a.field_of("Company", "Active")
+        // Blank counts as not checked; a missing page, one of another tag and a repeat do not count.
+        assert h.a.view_value("Company", p, NONE, f) == "2"
+        let want = [("Done", "Count", "3"), ("Done", "Show values", "No, Yes"), ("Hours", "Sum", "11"), ("Hours", "Average", "5.5"), ("Met", "Latest", "2026-03-05"), ("Met", "Earliest", "2026-01-02")]
+        for w in want {
+            let (property, what, value) = w
+            f.property = property.clone()
+            f.calculation = what.clone()
+            assert h.a.view_value("Company", p, NONE, f) == value
+        }
+        clear_folder(home)
+    } }
+}
+
+fn typed_links() -> Vec<(str, str)> {
+    [
+        ("pages/p.md", "- Met with \n"), ("pages/Organization.md", "- Supertag fields\n  supertag-template:: true\n  - Category:\n")
+        ("pages/People.md", "- Supertag fields\n  supertag-template:: true\n  - Role:\n"), ("pages/Existing.md", "#Organization\n\n- Already created\n")
+        ("pages/Other.md", "- An earlier mention of [[Mentioned before]]\n")
+    ]
+}
+
+test "a new link is given a type" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, typed_links())?
+        h.page("p")
+        assert h.at("Met with ")
+        h.type("[[Auvik Labs")
+        h.key("Enter")
+        assert h.sees("Choose type for Auvik Labs")
+        assert h.text() == "Met with [[Auvik Labs]]"
+        assert h.item("Organization")
+        h.type(" today")
+        assert h.file("pages/p.md") == "- Met with [[Auvik Labs]] today\n"
+        assert grove.core.trim(h.file("pages/Auvik Labs.md")) == "#Organization"
+        // Links to what there is, and to what was named before, stay plain.
+        h.type(" [[Existing]] and [[Mentioned before]]")
+        assert h.a.menu is .None
+        h.type(" and [[No type]]")
+        assert h.sees("Choose type for No type")
+        h.key("Escape")
+        h.type(" [[Keep it plain]]")
+        h.key("Enter")
+        assert h.file("pages/p.md").ends_with("and [[No type]] [[Keep it plain]]\n")
+        assert h.file("pages/No type.md") == "(none)"
+        assert h.file("pages/Keep it plain.md") == "(none)"
+        clear_folder(home)
+    } }
+}
+
+test "a type is made from the first link to it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, typed_links())?
+        h.page("p")
+        assert h.at("Met with ")
+        h.type("[[Orbit Labs]]")
+        h.key("Up")
+        h.key("Enter")
+        h.type("Orbit Labs")
+        h.key("Enter")
+        assert h.a.notice.contains("Give the type a different name")
+        assert h.file("pages/Orbit Labs.md") == "(none)"
+        h.key("Cmd+A")
+        h.type("Vendor Profile")
+        h.key("Enter")
+        assert grove.core.trim(h.file("pages/Orbit Labs.md")) == "#[[Vendor Profile]]"
+        assert h.a.is_type("Vendor Profile")
+        h.type(" today")
+        assert h.file("pages/p.md") == "- Met with [[Orbit Labs]] today\n"
+        clear_folder(home)
+    } }
+}
+
+test "a page made by another program is not written over" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, typed_links())?
+        h.page("p")
+        assert h.at("Met with ")
+        h.type("[[New page]]")
+        grove.core.write_atomic("${h.dir}/pages/New page.md", "- Written by another\n")?
+        h.key("Down")
+        h.key("Enter")
+        h.key("Down")
+        h.key("Enter")
+        assert h.file("pages/New page.md") == "- Written by another\n"
+        clear_folder(home)
+    } }
+}
+
+test "a type written as a hashtag stays words" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, typed_links())?
+        h.page("p")
+        assert h.at("Met with ")
+        h.type("#Organization and #later ")
+        assert h.file("pages/p.md") == "- Met with \\#Organization and #later \n"
+        h.type("more")
+        assert h.text() == "Met with \\#Organization and #later more"
+        clear_folder(home)
+    } }
+}
+
+test "the right button opens a menu of what is under it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, people())?
+        h.page("Orchard")
+        h.a.paint()
+        assert h.a.menu_for(Act.OpenPage { name: "Ada" })
+        assert h.sees("Open in sidebar")
+        h.key("Escape")
+        assert h.a.menu_for(Act.OpenTag { name: "Company" })
+        assert h.sees("Configure supertag")
+        clear_folder(home)
+    } }
+}
+
+test "a narrow window has knowledge in a menu" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n")])?
+        h.a.desk = false
+        h.a.w = 900.0
+        h.a.stale = true
+        h.page("p")
+        assert h.sees("Ask Claude")
+        assert h.press("Knowledge")
+        assert h.item("Activity")
+        assert h.a.screen == .Activity
+        clear_folder(home)
+    } }
+}

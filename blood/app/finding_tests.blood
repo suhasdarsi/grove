@@ -1,0 +1,75 @@
+/// Finding things and moving around: the narrow window, the palette, Trash and long names.
+namespace grove.app
+
+fn Sit.at_width(mut h: Sit, w: f32) needs { World } { h.a.w = w; h.a.stale = true; h.go() }
+
+test "a narrow window opens the sidebar over the note" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Ada.md", "- A note\n"), ("pages/Bee.md", "- Another\n")])?
+        h.at_width(560.0)
+        assert h.a.side_w() > 0.0
+        h.page("Ada")
+        let p = h.a.page_named("Bee")
+        h.a.open_beside(p, NONE)
+        h.go()
+        assert h.a.side_w() == 0.0
+        h.a.run("sidebar")
+        h.go()
+        assert h.a.drawer && h.sees("Activity")
+        h.key("Escape")
+        assert !h.a.drawer && !h.sees("Activity")
+        assert h.press("Show the sidebar")
+        assert h.press("Activity")
+        assert h.a.screen == .Activity && !h.a.drawer
+        clear_folder(home)
+    } }
+}
+
+test "the palette lists commands before blocks" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Ada.md", "- toggle the lamp\n")])?
+        h.a.run("search")
+        h.go()
+        assert h.sees("No recent pages")
+        let heads = [i.head.clone() for i in h.a.palette_items("toggle")]
+        assert heads[0] == "Commands" && heads[1] == "Blocks"
+        clear_folder(home)
+    } }
+}
+
+test "the wheel scrolls a long list" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let lines = ""
+        for i in 0..30u64 { lines.push("- lamp $i\n") }
+        let h = begin(home, [("pages/Ada.md", lines)])?
+        h.a.run("search")
+        for c in "lamp".chars() { let one = ""; std.text.push_scalar(mut one, c); h.a.insert_line(one) }
+        h.go()
+        h.a.wheel(640.0, -200.0)
+        h.go()
+        assert h.a.menu.clone().is_some() && (h.a.menu.clone() ?? Menu { kind: .List }).scroll == 200.0
+        h.key("Down")
+        assert (h.a.menu.clone() ?? Menu { kind: .List }).scroll == 0.0
+        clear_folder(home)
+    } }
+}
+
+test "a narrow Trash and a long title show the name" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let long = "A very long page name that goes on about the allotment and its drainage in winter"
+        let h = begin(home, [("pages/$long.md", "- hi\n"), ("pages/Reading list.md", "- one\n")])?
+        h.at_width(560.0)
+        h.page(long)
+        assert h.sees("winter")
+        h.a.act(Act.Do { effect: Effect.TrashPage { name: "Reading list" } })
+        h.go()
+        h.a.run("trash")
+        h.go()
+        assert h.sees("Reading list") && h.sees("Restore as…")
+        clear_folder(home)
+    } }
+}

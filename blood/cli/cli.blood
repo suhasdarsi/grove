@@ -1,0 +1,163 @@
+/// The grove command over the core, per SPEC.md's CLI contract: JSON on standard output and
+/// status 0, or a message on standard error and status 1.
+namespace grove.cli
+
+/// What the command needs of the machine.
+pub bundle Machine = { std.sys.Host, std.tasks.PoolTasks, std.sys.FsSys, grove.core.DiskMoves }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.sys.FsSys, grove.core.DiskMoves } { run_with(std.os.args()) }
+}
+
+/// Runs the command with `args`, for this program or the app's. Gives the exit status.
+pub fn run_with(args: Vec<str>) -> u8 needs { Machine } {
+    try { run(args)?; 0 } catch {
+        grove.core.Error { message, .. } => { std.sys.Stdio.eprintln(message); 1 }
+        std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 1 }
+    }
+}
+
+priv fn bad(message: str) -> grove.core.Error { grove.core.Error.new(message) }
+
+priv fn usage(text: str) -> grove.core.Error { bad("usage: grove $text") }
+
+priv fn need(args: [str], n: u64, text: str) fails { grove.core.Error } { if args.len() < n { fail usage(text) } }
+
+/// The commands that change the graph's files.
+priv fn writes(cmd: str) -> bool {
+    match cmd {
+        "write" | "append" | "delete" | "rename" | "tag" | "untag" | "set" | "migrate-tags" | "tag-icon" | "tag-color"
+            | "tag-delete" | "rename-option" | "rename-field" | "restore" | "purge" | "favorites" => true
+        _ => false
+    }
+}
+
+/// The flags a command takes. Any other argument that starts with `--` is refused, so a mistyped
+/// flag never runs the command as if it were absent.
+priv fn flags_of(cmd: str) -> Vec<str> {
+    match cmd {
+        "where" => ["--plain"]
+        "migrate-tags" => ["--apply"]
+        "tag-delete" => ["--dry-run", "--remove-fields"]
+        "rename-option" => ["--definition-only"]
+        "rename-field" => ["--dry-run"]
+        "restore" => ["--as"]
+        "purge" => ["--all", "--dry-run"]
+        _ => []
+    }
+}
+
+/// Checks the flags, and takes out a lone `--`: what follows it is text. A command that has flags
+/// refuses it.
+priv fn check_flags(cmd: str, args: [str]) -> Vec<str> fails { grove.core.Error } {
+    let known = flags_of(cmd)
+    let out: Vec<str> = []
+    for i in 0..args.len() {
+        let a = args[i].clone()
+        if a == "--" {
+            if known.len() > 0 { fail bad("grove $cmd: takes no --; its arguments are names and flags") }
+            for rest in args[i + 1..] { out.push(rest.clone()) }
+            return out
+        }
+        if a.starts_with("--") {
+            if !has(known, a) { fail bad("grove $cmd: unknown flag $a (put -- before text that starts with --)") }
+            if has(out, a) { fail bad("grove $cmd: $a given twice") }
+        }
+        out.push(move a)
+    }
+    out
+}
+
+priv fn has(list: [str], s: str) -> bool {
+    for x in list { if x == s { return true } }
+    false
+}
+
+/// The arguments that are not flags.
+priv fn plain(args: [str], flags: [str]) -> Vec<str> { [a.clone() for a in args if !has(flags, a)] }
+
+priv fn note(message: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("grove: $message") }
+
+/// Reads the graph, saying on standard error what could not be read of it.
+priv fn open_graph(dir: str) -> grove.core.Graph needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error } {
+    let g = grove.core.load_graph(dir)?
+    for w in g.warnings { note(w) }
+    g
+}
+
+priv fn run(all: Vec<str>)
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.tasks.Tasks, grove.core.Moves }
+    fails { grove.core.Error, std.sys.IoError } {
+    if all.len() == 0 { fail bad("usage: grove <command> [args...]; grove help explains them") }
+    let cmd = all[0].clone()
+    let args = check_flags(cmd, all.view_of()[1..])?
+    if writes(cmd) && args.len() > 0 && (cmd != "migrate-tags" || args.len() == 3) && !(cmd == "tag-delete" && has(args, "--dry-run")) {
+        // An older graph's logseq/ housekeeping moves to grove/ before the first write; what
+        // can't move stays, said once.
+        let problem = grove.core.carry_logseq(args[0])
+        if problem.len() > 0 { note(problem) }
+    }
+    match cmd {
+        "help" | "-h" | "--help" => std.sys.Stdio.write_out(GUIDE)?
+        "where" => cmd_where(args)?
+        "read" => cmd_read(args)?
+        "write" => cmd_write(args)?
+        "append" => cmd_append(args)?
+        "delete" => cmd_delete(args)?
+        "parse" => cmd_parse(args)?
+        "format" => cmd_format(args)?
+        "apply" => cmd_apply(args)?
+        "journal" => cmd_journal(args)?
+        "pages" => cmd_pages(args)?
+        "backlinks" => cmd_refs(args, "backlinks <graph> <page>", true)?
+        "unlinked" => cmd_refs(args, "unlinked <graph> <page>", false)?
+        "resolve" => cmd_resolve(args)?
+        "search" => cmd_search(args)?
+        "rename" => cmd_rename(args)?
+        "stats" => cmd_stats(args)?
+        "tags" => cmd_tags(args)?
+        "tagged" => cmd_tagged(args)?
+        "tag" => cmd_tag(args)?
+        "untag" => cmd_untag(args)?
+        "set" => cmd_set(args)?
+        "migrate-tags" => cmd_migrate_tags(args)?
+        "tag-icon" => cmd_tag_icon(args)?
+        "tag-color" => cmd_tag_color(args)?
+        "tag-delete" => cmd_tag_delete(args)?
+        "rename-option" => cmd_rename_option(args)?
+        "rename-field" => cmd_rename_field(args)?
+        "recycled" => cmd_recycled(args)?
+        "restore" => cmd_restore(args)?
+        "purge" => cmd_purge(args)?
+        "favorites" => cmd_favorites(args)?
+        _ => fail bad("unknown command \"$cmd\"")
+    }
+}
+
+/// Prints the JSON a command's body writes.
+priv fn print_json(body: (mut std.json.Writer) -> ()) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let w = std.json.Writer.new()
+    body(mut w)
+    let out = w.finish_bytes()
+    out.push_byte('\n')
+    std.sys.Stdio.write_out(out)?
+}
+
+/// A text field left out when empty, a count when zero, and a flag when unset.
+priv fn text_if(mut w: std.json.Writer, name: str, v: str) { if v.len() > 0 { w.field_str(name, v) } }
+priv fn count_if(mut w: std.json.Writer, name: str, v: u64) { if v > 0 { w.field_u64(name, v) } }
+priv fn flag_if(mut w: std.json.Writer, name: str, v: bool) { if v { w.field_bool(name, true) } }
+
+priv fn put_strings(mut w: std.json.Writer, name: str, items: [str]) {
+    w.key(name)
+    w.begin_array()
+    for s in items { w.str(s) }
+    w.end_array()
+}
+
+priv fn put_path(mut w: std.json.Writer, path: [u64]) {
+    w.key("path")
+    w.begin_array()
+    for i in path { w.u64(i) }
+    w.end_array()
+}
