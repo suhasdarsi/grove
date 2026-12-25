@@ -123,3 +123,33 @@ func TestRenameKeepsTheOldFileWhenTheNewOneGoes(t *testing.T) {
 		t.Fatalf("the old page is %q", data)
 	}
 }
+
+// A page another program saves while a rename rewrites it stays as they
+// saved it: the rename stops there and keeps the old page.
+func TestRenameKeepsAFileSavedMeanwhile(t *testing.T) {
+	dir := writeGraph(t, map[string]string{
+		"pages/Old.md": "- body\n",
+		"pages/Zed.md": "- see [[Old]]\n",
+	})
+	g, err := LoadGraph(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := filepath.Join(dir, "pages", "Zed.md")
+	n := 0
+	afterTemp = func() {
+		if n++; n == 2 { // the first write makes New.md, the second rewrites Zed.md
+			os.WriteFile(ref, []byte("- see [[Old]] and theirs\n"), 0o644)
+		}
+	}
+	t.Cleanup(func() { afterTemp = nil })
+	if err := g.Rename("Old", "New"); !errors.Is(err, ErrChanged) {
+		t.Fatalf("renamed over an outside change: %v", err)
+	}
+	if data, _ := os.ReadFile(ref); string(data) != "- see [[Old]] and theirs\n" {
+		t.Fatalf("their save was lost: %q", data)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "pages", "Old.md")); string(data) != "- body\n" {
+		t.Fatalf("the old page is %q", data)
+	}
+}
