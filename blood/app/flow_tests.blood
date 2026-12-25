@@ -259,3 +259,26 @@ test "a block with only empty field rows folds" {
         clear_folder(home)
     } }
 }
+
+test "references count header lines and field lines, and a zoomed block lists what links to it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let files: Vec<(str, str)> = [
+            ("pages/Book.md", BOOK.clone()), ("pages/Frank.md", "- a writer\n  id:: f1\n")
+            ("pages/Dune.md", "#Book\nAuthor: [[Frank]]\n\n- body\n"), ("pages/Messiah.md", "- Messiah #Book\n\t- Author: [[Frank]]\n")
+            ("pages/n.md", "- see ((f1)) here\n")
+        ]
+        let h = begin(home, files)?
+        h.page("Frank")
+        assert h.sees("2 linked references") && h.sees("Messiah") && h.sees("Author")
+        h.a.act(Act.Zoom { page: h.a.page, block: h.a.doc(h.a.page).top[0] })
+        h.go()
+        assert h.sees("1 linked reference") && h.sees("see ")
+        h.a.act(Act.OpenPage { name: "n" })
+        h.go()
+        h.a.follow_link(Target { name: "Book", kind: .Link })
+        h.go()
+        assert h.a.screen == .Tag
+        clear_folder(home)
+    } }
+}

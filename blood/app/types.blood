@@ -208,3 +208,10 @@ fn App.add_new_type(mut a: App, p: u32, typed: str) {
     if why.len() > 0 { a.say("Could not create the type: $why"); return }
     a.put_tag(p, name)
 }
+
+/// Where a link or a search result for a page goes: a page holding only a type's definition opens
+/// as the type's table.
+fn App.link_act(a: App, name: str) -> Act {
+    let only = if a.g.find(name) is .Some(p) { a.doc(p).definition_only() } else { false }
+    if only { Act.OpenTag { name: name.clone() } } else { Act.OpenPage { name: name.clone() } }
+}

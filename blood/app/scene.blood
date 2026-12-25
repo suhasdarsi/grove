@@ -400,6 +400,11 @@ fn App.paint_row(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
         .PageText => { let l = a.laid[r.laid.to_u64()].clone(); a.paint_code_panels(l, left, top + 4.0, right - left, false); a.paint_diagrams(l, left, top + 4.0, right - left); a.paint_lines(l, left, top + 4.0, false) }
         .EmptyField => a.paint_empty_field(r, cx, cw, top)
         .CarryHead => a.paint_carry_head(r, cx, cw, top)
+        .RefLine => {
+            let x = cx + r.tx
+            let _ = a.say_at(x, top, right - x, a.readable(r.label, ""), ts.body, p.text)
+            a.frame.hit(x, top, right - x, r.h, r.act.clone(), "Open ${a.name(r.page)}")
+        }
         .Prop => {
             a.paint_guides(r, cx, top, top + r.h / 2.0)
             let x = cx + r.tx

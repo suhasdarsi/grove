@@ -109,7 +109,7 @@ fn App.palette_items(mut a: App, query: str) -> Vec<MenuItem> {
         return out
     }
     let (names, exact) = a.names_like(query, false, 8)
-    for n in names { out.push(MenuItem { bold: q.clone(), ..a.page_item(n, "Pages") }) }
+    for n in names { out.push(MenuItem { bold: q.clone(), act: a.link_act(n), ..a.page_item(n, "Pages") }) }
     let shown: u64 = 0
     for c in COMMANDS {
         if shown >= 5 || !a.enabled(c.id) || !grove.core.lower(c.name).contains(q) { continue }

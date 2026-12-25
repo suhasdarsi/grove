@@ -723,7 +723,7 @@ pub fn App.follow_link(mut a: App, t: Target) {
     match t.kind {
         .BlockRef => if a.block_with(t.name) is .Some(at) { let (p, b) = at; a.open_block(p, b) } else { a.say("That block is not in this folder of notes.") }
         .Link if t.name.starts_with("http://") || t.name.starts_with("https://") || t.name.starts_with("mailto:") => a.todo.push(.OpenUrl { url: t.name.clone() })
-        _ => a.open_named(t.name)
+        _ => a.act(a.link_act(t.name))
     }
 }
 

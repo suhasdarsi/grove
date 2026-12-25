@@ -12,6 +12,8 @@ pub enum RowKind {
     EmptyField
     /// The heading over carried tasks, when the day has no block of its own for them.
     CarryHead
+    /// A line of a referring page's header text.
+    RefLine
     /// Settings.
     CardHead, Set, Note, Choice, Pad, Buttons
 }
@@ -152,7 +154,8 @@ fn App.search_for(a: App, key: str) -> Vec<(u32, u32)> {
                 if has_hash(b) && grove.core.has_tag(grove.core.block_tags(b), name) { out.push((p, id)) }
             }
             "d" => if !page.journal || page.date != name { page.doc.walk { id, _path => if task_due(page, id, name, a.g.format) { out.push((p, id)) } } }
-            _ => if !grove.core.same_name(page.name, name) { find_refs(page.doc, NONE, p, name, low, kind == "l", mut out) }
+            "(" => if a.block_refs_page(p, name[1..].clone()) { a.find_refs(p, NONE, Sought { id: name[1..].clone(), linked: true }, mut out) }
+            _ => if !grove.core.same_name(page.name, name) { a.find_refs(p, NONE, Sought { name: name.clone(), low: low.clone(), linked: kind == "l" }, mut out) }
         }
     }
     if kind == "d" {
@@ -172,15 +175,72 @@ fn has_hash(b: grove.core.Block) -> bool {
     false
 }
 
-/// The blocks that name a page, linked or not; what is under one is shown with it.
-fn find_refs(d: grove.core.Doc, under: u32, p: u32, name: str, low: str, linked: bool, mut out: Vec<(u32, u32)>) {
+/// What a list of references looks for: a page by name, linked or only mentioned, or a block by
+/// its id.
+struct Sought { name: str = "", low: str = "", id: str = "", linked: bool = false }
+
+fn Sought.in_block(s: Sought, b: grove.core.Block) -> bool {
+    if s.id.len() > 0 { return b.block_refs.contains(s.id) }
+    let refers = b.page_refs.len() > 0 && b.refers_to(s.name)
+    if s.linked { refers } else { !refers && grove.core.lower(b.content).contains(s.low) }
+}
+
+fn Sought.in_line(s: Sought, line: str) -> bool { s.in_block(grove.core.Block.made(line.clone())) }
+
+fn App.block_refs_page(a: App, p: u32, id: str) -> bool {
+    let d = a.g.pages[p.to_u64()].doc
+    let any = false
+    for b in d.blocks { if b.block_refs.contains(id) { any = true } }
+    any
+}
+
+/// The blocks that refer, or mention; what is under one is shown with it. A match in a block's
+/// field line is that block's, and one in the page's header counts for the header. A zoomed
+/// block, with all under it, is no reference to itself.
+fn App.find_refs(a: App, p: u32, under: u32, s: Sought, mut out: Vec<(u32, u32)>) {
+    let d = a.g.pages[p.to_u64()].doc
     for id in d.children(under) {
         let b = d.at(id)
-        if !b.pre {
-            let refers = b.page_refs.len() > 0 && b.refers_to(name)
-            if if linked { refers } else { !refers && grove.core.lower(b.content).contains(low) } { out.push((p, id)); continue }
+        if b.pre {
+            if s.linked && a.header_refs(p, s).len() > 0 { out.push((p, id)) }
+            continue
         }
-        find_refs(d, id, p, name, low, linked, mut out)
+        if s.id.len() > 0 && b.id == s.id { continue }
+        if s.in_block(b) { out.push((p, id)); continue }
+        if s.linked && b.children.len() > 0 && !grove.core.is_template(b) {
+            let owns = false
+            for f in a.field_rows(p, id) { let (c, _) = f; if s.in_block(d.at(c)) { owns = true } }
+            if owns { out.push((p, id)); continue }
+        }
+        a.find_refs(p, id, s, mut out)
+    }
+}
+
+/// The lines of a page's header that refer: a field by its name, other text with none.
+fn App.header_refs(a: App, p: u32, s: Sought) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let d = a.g.pages[p.to_u64()].doc
+    let .Some(pre) = d.pre() else { return out }
+    let block = d.at(pre)
+    if block.page_refs.len() == 0 && block.block_refs.len() == 0 { return out }
+    let defs = a.g.defs()
+    let h = d.header(mut defs)
+    let seen: Vec<str> = []
+    for f in h.fields { seen.push(grove.core.lower(f.name)); if s.in_line(f.value) { out.push((f.name.clone(), f.value.clone())) } }
+    for x in block.props {
+        if grove.core.is_hidden_property(x.key) || seen.contains(grove.core.lower(x.key)) { continue }
+        if s.in_line(x.value) { out.push((x.key.clone(), x.value.clone())) }
+    }
+    for line in std.text.split(d.header_text(h), "\n") { if s.in_line(line) { out.push(("", line.clone())) } }
+    out
+}
+
+/// What the lists of references of a page, or of a zoomed block, show of one page.
+fn App.header_ref_rows(a: App, p: u32, s: Sought, mut rows: Vec<Row>) {
+    for f in a.header_refs(p, s) {
+        let (name, value) = f
+        if name.len() > 0 { rows.push(Row { kind: .Field, page: p, label: name.clone(), detail: value.clone(), act: Act.PageField { page: p, name: name.clone() } }) }
+        else { rows.push(Row { kind: .RefLine, page: p, label: value.clone(), act: Act.OpenPage { name: a.name(p) } }) }
     }
 }
 
@@ -427,6 +487,7 @@ fn App.zoom_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
     let query = grove.core.read_query(a.block(p, z).content)
     if query is .Some(q) { a.query_rows(p, z, q, 0, mut rows) }
     if rows.len() == n { rows.push(Row { kind: .Empty, page: p, act: Act.StartUnder { page: p, block: z } }) }
+    a.block_ref_rows(p, z, mut rows)
 }
 
 /// The page's tags, and the fields they define, under its title.
@@ -473,23 +534,34 @@ fn App.ref_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
     let linked = a.found("l$name")
     if linked.len() > 0 {
         rows.push(Row { kind: .Refs, page: p, open: !a.linked_closed, label: plural(linked.len(), "linked reference"), act: Act.Toggle { what: "linked" } })
-        if !a.linked_closed { a.found_rows(linked, false, mut rows) }
+        if !a.linked_closed { a.found_rows(linked, false, Sought { name: name.clone(), linked: true }, mut rows) }
     }
     let plain = a.found("u$name")
     if plain.len() > 0 {
         rows.push(Row { kind: .Unlinked, page: p, open: a.unlinked_open, label: plural(plain.len(), "unlinked reference"), act: Act.Toggle { what: "unlinked" } })
-        if a.unlinked_open { a.found_rows(plain, true, mut rows) }
+        if a.unlinked_open { a.found_rows(plain, true, Sought {}, mut rows) }
     }
 }
 
-fn App.found_rows(mut a: App, list: Vec<(u32, u32)>, unlinked: bool, mut rows: Vec<Row>) {
+/// What refers to the zoomed block `((id))`, under its children; its own page's blocks count.
+fn App.block_ref_rows(mut a: App, p: u32, z: u32, mut rows: Vec<Row>) {
+    let id = a.block(p, z).id.clone()
+    if id.len() == 0 || a.at > 0 { return }
+    let list = a.found("(($id")
+    if list.len() == 0 { return }
+    rows.push(Row { kind: .Refs, page: p, open: !a.linked_closed, label: plural(list.len(), "linked reference"), act: Act.Toggle { what: "linked" } })
+    if !a.linked_closed { a.found_rows(list, false, Sought { id, linked: true }, mut rows) }
+}
+
+fn App.found_rows(mut a: App, list: Vec<(u32, u32)>, unlinked: bool, s: Sought, mut rows: Vec<Row>) {
     let last = NONE
     for i in 0..list.len() {
         let (p, b) = list[i]
         if a.doc(p).path_of(b) is .None { continue }
         if p != last { rows.push(Row { kind: .RefPage, page: p, label: a.shown_name(p), act: Act.OpenPage { name: a.name(p) } }) }
         last = p
-        a.block_rows(p, b, 0, [], true, Row { kind: .Block, page: p, block: b, ref: true, unlinked }, mut rows)
+        if a.block(p, b).pre { a.header_ref_rows(p, s, mut rows) }
+        else { a.block_rows(p, b, 0, [], true, Row { kind: .Block, page: p, block: b, ref: true, unlinked }, mut rows) }
     }
 }
 
@@ -704,6 +776,7 @@ pub fn App.layout(mut a: App) {
             .Tags => { r.tx = a.gutter(); r.ty = 12.0; r.h = 40.0 }
             .Field => { r.tx = a.gutter() + 144.0; r.h = 34.0 }
             .CarryHead => r.h = ts.body.line + ROW_GAP
+            .RefLine => { r.tx = a.gutter() + BULLET + BULLET_GAP; r.h = ts.body.line + ROW_GAP }
             .EmptyField => {
                 let gut = a.gutter() - GUTTER
                 r.tx = text_left(r.depth) + gut
