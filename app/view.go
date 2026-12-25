@@ -304,6 +304,10 @@ func (a *app) header(c *ui.Context) {
 	})
 }
 
+// arrowsStay is whether Journals draw their fold arrows without a hover:
+// on a phone or tablet, which has none.
+func (a *app) arrowsStay() bool { return a.journal && (a.phone || onIOS) }
+
 // breadcrumb names the page and the blocks above the zoomed one, then the
 // zoomed block, in the header row; each goes back to it
 // (Cmd+, goes back one), and a link in a crumb opens its page.
@@ -487,7 +491,7 @@ func (a *app) outlineRowView(c *ui.Context, r row, chosen bool, trailing func())
 		// The collapse arrow: shown on a collapsed block, and on an open
 		// block with children while its row is hovered; never on a leaf.
 		hasKids := (len(b.Children) > 0 || r.carryParent || r.queryBranch || r.virtualKids) && b != a.zoom && !r.queryResult
-		showArrow := hasKids && (b.Collapsed || hovered)
+		showArrow := hasKids && (b.Collapsed || hovered || a.arrowsStay())
 		arrow := ui.Box(c.Key("arrow")).Size(arrowW, lh).Shrink(0)
 		if hasKids {
 			collapsed := b.Collapsed

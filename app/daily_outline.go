@@ -62,7 +62,7 @@ func (a *app) carryHead(c *ui.Context) {
 		focused := arrow.Focused()
 		col := pick(arrow.Hovered() || focused, th.text2, th.text3)
 		arrow.Draw(func(p *ui.Painter, rc ui.Rect) {
-			if folded || hovered || focused {
+			if folded || hovered || focused || a.arrowsStay() {
 				drawIcon(p, rc, pick(folded, "chevron-right", "chevron-down"), 14, col)
 			}
 		})

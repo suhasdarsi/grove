@@ -208,7 +208,10 @@ and an edit writes only the lines it concerns.
   or deleted) shows as an empty row. It is not in the file or in copied
   text. Filling it writes that one line, after the block's other field
   lines, or first among its children when it has none. A live query has
-  none.
+  none. On a page, empty fields fold under the filled ones into one "N
+  empty fields" row; a tag's table leaves out a column empty in every row,
+  with the same button in its toolbar. Checkboxes are always drawn. Neither
+  changes the file.
 - **Starter content.** A definition's children that are not `Name: value`
   lines are copied under the block, or onto the page, when the app or
   `grove tag` adds the type; `write` and `append` add nothing. Copies carry

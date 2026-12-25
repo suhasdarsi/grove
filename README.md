@@ -218,8 +218,8 @@ Supertags are how Grove classifies: a tag that carries fields.
 Open Settings (⌘,) to customize Grove.
 
 - **Appearance**: System switches between light and dark with your device,
-  or keep one mode. Choose the notes' font and text size, and turn animation
-  on or off.
+  or keep one mode. Choose the notes' font (the system font, unless you pick
+  Paper Mono or another) and text size, and turn animation on or off.
 - On launch: today's journal or the page you had open.
 - **Show due tasks on Today** (General): the carried-task list.
 - **Show link brackets**: turn it off and `[[Page]]` shows as just Page, in
