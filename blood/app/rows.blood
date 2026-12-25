@@ -120,7 +120,7 @@ fn App.text_left(a: App, depth: u64) -> f32 { a.lead() + INDENT * depth.to_f32()
 fn App.gutter(a: App) -> f32 {
     if a.at > 0 { return PANE_GUT }
     if a.screen == .Settings { return 24.0 }
-    if a.screen == .Tag { return 26.0 }
+    if a.screen == .Tag { return if a.w - a.side_w() - a.right_w() < 600.0 { 12.0 } else { 26.0 } }
     std.f32.min(GUTTER, std.f32.max(24.0, (a.w - a.side_w() - a.right_w() - 280.0) / 4.0))
 }
 
@@ -823,8 +823,8 @@ pub fn App.layout(mut a: App) {
             }
             .Day => {
                 r.tx = a.gutter()
-                r.ty = 16.0
-                r.h = r.ty + ts.title.line + 14.0
+                r.ty = 20.0
+                r.h = r.ty + ts.title.line + 12.0 + (if a.gutter() < GUTTER { 32.0 } else { 0.0 })
             }
             .Tags => { r.tx = a.gutter(); r.ty = 12.0; r.h = 40.0 }
             .Field => { r.tx = a.gutter() + 144.0; r.h = FIELD_ROW }
@@ -873,7 +873,8 @@ pub fn App.layout(mut a: App) {
                 let full = w - 2.0 * a.gutter() - 28.0
                 let room = full - a.control_w(r) - 16.0
                 if r.icon == "code" {
-                    r.laid = a.lay_words(r.label, ts.mono, a.look.pal.text, w - 2.0 * a.gutter() - 28.0 - 24.0 - 36.0)
+                    // Code to copy is set close, unlike code in a note.
+                    r.laid = a.lay_words(r.label, TypeStyle { line: std.f32.round(ts.mono.size * 1.3), ..ts.mono }, a.look.pal.text, w - 2.0 * a.gutter() - 28.0 - 24.0 - 36.0)
                     r.h = std.f32.max(28.0, a.laid[r.laid.to_u64()].height()) + 32.0 + r.room()
                     y += r.h
                     a.rows[i] = move r

@@ -237,6 +237,10 @@ fn App.table_fields(mut a: App, tag: str, all: Vec<(u32, u32)>, defs: Vec<grove.
     (cols, hidden)
 }
 
+fn column_type(defs: Vec<grove.core.Field>, name: str) -> grove.core.FieldType {
+    if grove.core.find_field(defs, name) is .Some(k) { defs[k].type_of() } else { .Text }
+}
+
 fn sort_label(s: str) -> str { if s == SORT_TITLE { "Title" } else if s == SORT_PAGE { "Page" } else { s.clone() } }
 
 fn App.table_names(a: App, defs: Vec<grove.core.Field>, pages: bool) -> Vec<str> {
@@ -361,7 +365,10 @@ fn App.paint_table_head(mut a: App, r: Row, left: f32, right: f32, top: f32) {
         let key = if i == 0 { SORT_TITLE.clone() } else if r.open && i + 1 == r.cells.len() { SORT_PAGE.clone() } else { name.clone() }
         let on = grove.core.same_name(v.sort, key)
         let field = i > 0 && key == name
-        let _ = a.say_at(left - off + x + 6.0, top + (32.0 - st.line) / 2.0, w - 12.0, if on { "$name ${if v.desc { "↓" } else { "↑" }}" } else { name.clone() }, st, if on { p.text } else { p.text2 })
+        let kind = if i == 0 { grove.core.FieldType.Text } else if key == SORT_PAGE { grove.core.FieldType.Url } else { column_type(a.defs.of(tag).to_vec(), name) }
+        let icon = prop_icon(kind)
+        a.type_mark(icon, left - off + x + 5.0, top, 32.0, p.text3)
+        let _ = a.say_at(left - off + x + 30.0, top + (32.0 - st.line) / 2.0, w - 36.0, if on { "$name ${if v.desc { "↓" } else { "↑" }}" } else { name.clone() }, st, if on { p.text } else { p.text2 })
         let over = a.over(left - off + x, top, w, 32.0) && a.mouse_x < right - 38.0
         let sorted = if !on { TagView { sort: key, desc: false, ..v.clone() } } else if !v.desc { TagView { desc: true, ..v.clone() } } else { TagView { sort: "", desc: false, ..v.clone() } }
         a.frame.hit(left - off + x, top, w, 32.0, Act.View { tag: tag.clone(), view: sorted }, "Sort by $name")

@@ -229,6 +229,8 @@ pub struct Look {
     ts: TypeSet
     /// Links keep their brackets at rest.
     brackets: bool = false
+    /// The notes are in the system's face, whose weights the interface's slots hold.
+    system_text: bool = false
 }
 
 /// A block's dot, and the widest a note's column is.
@@ -248,7 +250,7 @@ pub fn Look.face(l: Look, family: Family, weight: u32, italic: bool = false) -> 
     match family {
         .Ui => step
         .Code => SLOT_CODE
-        .Text => if italic { if step >= 2u8 { SLOT_TEXT_BOLD_ITALIC } else { SLOT_TEXT_ITALIC } } else { SLOT_TEXT + step }
+        .Text => if italic { if step >= 2u8 { SLOT_TEXT_BOLD_ITALIC } else { SLOT_TEXT_ITALIC } } else if l.system_text { step } else { SLOT_TEXT + step }
     }
 }
 

@@ -483,7 +483,15 @@ fn App.paint_row(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
 
 /// What a field's type is shown by: two letters, or an icon's name.
 fn prop_icon(t: grove.core.FieldType) -> str {
-    match t { .Email => "@", .Number => "hashtag", .Choice => "circle-arrow-down", .Multi => "text", .Checkbox => "square-check-big", .Date => "calendar", .Url => "link", _ => "Aa" }
+    match t { .Email => "@", .Number => "hashtag", .Choice => "circle-arrow-down", .Multi => "text", .Checkbox => "square-check-big", .Date => "calendar", .Url | .Reference => "link", _ => "Aa" }
+}
+
+/// A field's type as a small mark: letters, or an icon.
+fn App.type_mark(mut a: App, icon: str, x: f32, top: f32, h: f32, ink: Ink) {
+    if icon.len() > 2 { a.frame.icon(x + 2.5, top + (h - 15.0) / 2.0, 15.0, icon, ink); return }
+    let st = a.look.ts.caption.weighted(500)
+    let w = a.wide(icon, st)
+    let _ = a.say_at(x + (20.0 - w) / 2.0, top + (h - st.line) / 2.0, 22.0, icon, st, ink)
 }
 
 /// A day's title, the same in the journal and on the day's own page, with the days beside it.
@@ -493,8 +501,10 @@ fn App.paint_day(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let y = top + r.ty
     let line = ts.title.line
     let tw = a.wide("Today", ts.ui) + 20.0
-    let end = left + a.say_at(left, y, right - left - 96.0 - tw, a.shown_name(r.page), ts.title, p.heading())
-    let by = y + (line - 28.0) / 2.0
+    // Where the gutter has given way, the days beside the title go under it.
+    let under = a.gutter() < GUTTER
+    let end = left + a.say_at(left, y, right - left - (if under { 0.0 } else { 96.0 + tw }), a.shown_name(r.page), ts.title, p.heading())
+    let by = if under { end = left - 8.0; y + line + 4.0 } else { y + (line - 28.0) / 2.0 }
     a.tool(end + 8.0, by, "chevron-left", Act.Cmd { id: "dayBefore" }, "The day before", true)
     a.tool(end + 40.0, by, "chevron-right", Act.Cmd { id: "dayAfter" }, "The day after", true)
     let _ = a.small_button(end + 76.0, by + 1.0, Button { label: "Today", act: Act.Go { screen: .Journal } })

@@ -181,21 +181,25 @@ fn Settings.set_view(mut s: Settings, tag: str, v: TagView) needs { std.sys.Fs }
 
 /// How things look with these settings, in the light or the dark.
 fn Settings.make_look(s: Settings, dark: bool) -> Look {
-    Look { pal: if dark { dark_theme() } else { light_theme() }, ts: sized(s.text_size), brackets: s.brackets }
+    Look { pal: if dark { dark_theme() } else { light_theme() }, ts: sized(s.text_size), brackets: s.brackets, system_text: s.text_font.len() == 0 || s.text_font == "system-ui" }
 }
 
 /// The font each registered slot takes: a file of Paper Mono at a weight, or a family's name.
+/// The system's own face is in the slots the interface draws with, and takes none for its text.
 fn Settings.fonts(s: Settings, folder: str) -> Vec<(u8, str, u8)> {
     let out: Vec<(u8, str, u8)> = []
     let family = serif_face(if s.text_font.len() > 0 { s.text_font } else { "system-ui" })
-    for step in 0..4u8 {
-        let w = 400 + step.to_i64() * 100
-        out.push((SLOT_TEXT + step, if family == "Paper Mono" { "$folder/PaperMono-$w.ttf" } else { family.clone() }, step))
+    if family != "system-ui" {
+        for step in 0..4u8 {
+            let w = 400 + step.to_i64() * 100
+            out.push((SLOT_TEXT + step, if family == "Paper Mono" { "$folder/PaperMono-$w.ttf" } else { family.clone() }, step))
+        }
     }
-    // Paper Mono has no italic; Menlo's is as wide and stands in for it.
-    let mono = family == "Paper Mono"
-    out.push((SLOT_TEXT_ITALIC, if mono { "Menlo-Italic" } else { "$family Italic" }, 0u8))
-    out.push((SLOT_TEXT_BOLD_ITALIC, if mono { "Menlo-BoldItalic" } else { "$family Bold Italic" }, 3u8))
+    // Paper Mono has no italic, and Menlo's is as wide and stands in for it; the system's face
+    // has one no name reaches, and Helvetica's stands in for that.
+    let (italic, bold) = if family == "Paper Mono" { ("Menlo-Italic", "Menlo-BoldItalic") } else if family == "system-ui" { ("HelveticaNeue-Italic", "HelveticaNeue-BoldItalic") } else { ("$family Italic", "$family Bold Italic") }
+    out.push((SLOT_TEXT_ITALIC, italic, 0u8))
+    out.push((SLOT_TEXT_BOLD_ITALIC, bold, 3u8))
     out.push((SLOT_CODE, "$folder/PaperMono-400.ttf", 0u8))
     out
 }

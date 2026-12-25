@@ -7,7 +7,7 @@ const TABS: [(str, str); 7] = [
     ("General", "settings"), ("Appearance", "text"), ("Shortcuts", "keyboard"), ("Library", "folder"), ("Trash", "trash-2")
     ("Agent", "terminal"), ("About", "info")
 ]
-pub const VERSION: str = "0.30.1-blood"
+pub const VERSION: str = "0.31.1-blood"
 pub const PROJECT_URL: str = "https://github.com/suhasdarsi/grove"
 
 const TEXT_FAMILIES: [(str, str); 7] = [
