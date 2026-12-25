@@ -101,3 +101,110 @@ fn App.picked_tag(mut a: App, tag: str) {
     a.tagged_was.push(tag.clone())
     a.apply_tag(e.page, e.block, tag)
 }
+
+// ---- making pages and types
+
+/// Whether a page of this name can be made: a name a file can hold, taken by no page that has one.
+fn App.new_page_name(a: App, name: str, cur: u32) -> bool {
+    if name.len() == 0 || grove.core.has_any(name, b"[]\r\n") || grove.core.file_for(name, a.g.format).starts_with("journals/") { return false }
+    match a.g.find(name) {
+        .Some(p) => p == cur || (!a.g.pages[p.to_u64()].has_file() && !a.files[p.to_u64()].dirty)
+        .None => true
+    }
+}
+
+/// A new page written with a tag, its fields with their defaults and its starter content.
+fn App.typed_page(mut a: App, name: str, tag: str) -> bool {
+    let p = a.page_named(name)
+    let i = p.to_u64()
+    let page: grove.core.Doc = grove.core.Doc.new()
+    if a.g.find(tag) is .Some(t) { page = a.g.pages[t.to_u64()].doc.clone() }
+    let doc = grove.core.Doc.new()
+    let defs = a.g.defs()
+    if (try doc.add_page_tag(tag, mut defs)) is .Err(e) { a.say(e.message); return false }
+    let _ = doc.add_starter(grove.core.ROOT, page, page.starter())
+    a.g.pages[i].doc = move doc
+    a.g.pages[i].name = name.clone()
+    a.touch(p)
+    a.todo.push(.Save { all: true })
+    true
+}
+
+/// New on a tag's table: a type asks for the note's title; a tag without a definition gives
+/// today an "Untitled" block with it.
+fn App.new_tagged(mut a: App, p: u32) {
+    let name = a.name(p)
+    if a.is_type(name) { a.start_typing(What.NewNote { tag: p }, ""); return }
+    let title = "Untitled"
+    let today = a.today.clone()
+    let day = a.day(today)
+    a.open_page(day)
+    a.cur = day
+    let tag = grove.core.tag_markdown(name)
+    let made = NONE
+    let _ = a.change({ mut d =>
+        // A day's one empty block gives way.
+        if d.top.len() == 1 {
+            let only = d.at(d.top[0])
+            if !only.pre && only.content.len() == 0 && only.props.len() == 0 && only.children.len() == 0 { d.remove_child(grove.core.ROOT, 0) }
+        }
+        made = d.append(grove.core.ROOT, "$title $tag", [])
+        ""
+    })
+    if made == NONE { return }
+    a.apply_tag(day, made, name)
+    a.zoom_to(made)
+    a.edit_at(day, made, title.len())
+    if a.edit.take() is .Some(e) { e.input.anchor = 0; a.edit = .Some(move e) }
+    a.tagged_at = .Some((day, made))
+    a.tagged_was = [name.clone()]
+}
+
+/// The title typed for a new note of a type is taken: the note is made and shown.
+fn App.create_note(mut a: App) {
+    let .Some(t) = a.typing.clone() else { return }
+    let .NewNote { tag } = t.what else { return }
+    let name = grove.core.trim(t.input.text).to_owned()
+    let typ = a.name(tag)
+    let why = ""
+    if name.len() == 0 { why = "Enter a title" }
+    else if a.doc(tag).template() is .None { why = "$typ has no template" }
+    else if !a.new_page_name(name, NONE) { why = "\"$name\" already exists" }
+    if why.len() > 0 {
+        if a.typing.take() is .Some(t) { t.problem = why.clone(); a.typing = .Some(move t) }
+        a.stale = true
+        return
+    }
+    a.typing = .None
+    if !a.typed_page(name, typ) { return }
+    a.open_named(name)
+    a.say("Created \"$name\" as $typ.")
+}
+
+/// Gives a page the type named, making the type first if there is none of that name.
+fn App.add_new_type(mut a: App, p: u32, typed: str) {
+    let name = typed_tag(typed)
+    if name.len() == 0 { return }
+    let why = ""
+    if grove.core.has_any(name, b"[]#\r\n") { why = "enter a name without brackets, # or line breaks." }
+    else if grove.core.same_name(a.name(p), name) { why = "give the type a different name from this note." }
+    else {
+        let made = if a.g.find(name) is .Some(t) { a.doc(t).template() is .Some(_) } else { false }
+        if !made {
+            if !a.new_page_name(name, p) { why = "\"$name\" is already a page. Configure its supertag there or choose another name." }
+            else {
+                let t = a.page_named(name)
+                let i = t.to_u64()
+                let doc = grove.core.Doc.new()
+                let _ = doc.append(grove.core.ROOT, grove.core.TEMPLATE_CONTENT, [grove.core.Prop { key: grove.core.TEMPLATE_MARKER.clone(), value: "true" }])
+                a.g.pages[i].doc = move doc
+                a.g.pages[i].name = name.clone()
+                a.touch(t)
+                a.defs = a.g.defs()
+                a.todo.push(.Save { all: true })
+            }
+        }
+    }
+    if why.len() > 0 { a.say("Could not create the type: $why"); return }
+    a.put_tag(p, name)
+}

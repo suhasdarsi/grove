@@ -7,7 +7,7 @@ pub enum RowKind {
     /// The lists: a title, a line to filter by, a page or tag, one that was deleted, and nothing found.
     ListTitle, Show, Search, Listed, Deleted, Blank
     /// A tag's results.
-    TagTitle, Tools, TableHead, TableRow
+    TagTitle, Tools, TableHead, TableRow, NewNote
     /// Settings.
     CardHead, Set, Note, Choice, Pad, Buttons
 }
@@ -404,9 +404,13 @@ fn App.header_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
     let h = a.g.pages[p.to_u64()].doc.header(mut a.defs)
     if defines && h.tags.len() == 0 { rows.push(Row { kind: .Gap, h: 12.0 }); return }
     let r = Row { kind: .Tags, page: p }
+    let typed = false
+    for t in h.tags { if a.is_type(t) { typed = true } }
+    if !typed && !defines { r.buttons.push(Button { label: "Add type", icon: "plus", act: Act.AddType { page: p } }) }
     for t in h.tags { r.buttons.push(Button { label: a.tag_name(t), act: Act.OpenTag { name: t.clone() } }) }
-    r.buttons.push(Button { label: if h.tags.len() == 0 { "Add type" } else { "" }, icon: "plus", act: Act.AddTag { page: p } })
+    if h.tags.len() > 0 { r.buttons.push(Button { label: "", icon: "plus", act: Act.AddTag { page: p } }) }
     rows.push(move r)
+    if a.typing is .Some(t) { if t.what == (What.NewType { page: p }) { rows.push(Row { kind: .NewNote, page: p }) } }
     let seen: Vec<str> = []
     for t in h.tags {
         for f in a.defs.of(t).to_vec() {
@@ -689,6 +693,7 @@ pub fn App.layout(mut a: App) {
             .Blank => r.h = 56.0
             .TagTitle => { r.ty = 20.0; r.h = 20.0 + 34.0 + 14.0 }
             .Tools => r.h = 39.0
+            .NewNote => r.h = if a.typing is .Some(t) { if t.problem.len() > 0 { 70.0 } else { 46.0 } } else { 46.0 }
             .TableHead => r.h = 32.0
             .TableRow => r.h = 37.0
             .CardHead => { r.ty = 12.0; r.h = 12.0 + ts.caption.line + 9.0 }

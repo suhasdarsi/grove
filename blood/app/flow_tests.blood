@@ -172,3 +172,52 @@ test "Enter after a tag that just gave a block fields starts the next block" {
         clear_folder(home)
     } }
 }
+
+test "Add type under a title gives the page its fields and starter content, and New type makes one" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Book.md", BOOK.clone()), ("pages/Dune.md", "- A sandy one\n")])?
+        h.page("Dune")
+        assert h.press("Add type")
+        assert h.item("Book")
+        assert h.file("pages/Dune.md") == "#Book\nAuthor:\nStatus: To read\n\n- A sandy one\n- Notes on it\n\t- Why\n"
+        assert !h.press("Add type")
+        assert h.press("Add tag to page")
+        h.type("later")
+        assert h.item("New tag “later”")
+        assert h.file("pages/Dune.md").starts_with("#Book #later\n")
+
+        h.page("Fresh")
+        assert h.press("Add type")
+        assert h.item("New type…")
+        h.type("Film")
+        h.key("Enter")
+        assert h.file("pages/Film.md") == "- Supertag fields\n  supertag-template:: true\n"
+        assert h.file("pages/Fresh.md").starts_with("#Film\n")
+        clear_folder(home)
+    } }
+}
+
+test "New on a type's table asks a title, and on a plain tag writes into today" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Book.md", BOOK.clone()), ("pages/Dune.md", "- A sandy one #idea\n")])?
+        h.a.act(Act.OpenTag { name: "Book" })
+        h.go()
+        assert h.press("New note with this tag")
+        h.type("Dune")
+        h.key("Enter")
+        assert h.sees("\"Dune\" already exists")
+        h.type(" Messiah")
+        h.key("Enter")
+        assert h.file("pages/Dune Messiah.md") == "#Book\nAuthor:\nStatus: To read\n\n- Notes on it\n\t- Why\n"
+
+        h.a.act(Act.OpenTag { name: "idea" })
+        h.go()
+        assert h.press("New note with this tag")
+        h.type("Sleep")
+        h.key("Escape")
+        assert h.file("journals/2026_12_04.md") == "- Sleep #idea\n"
+        clear_folder(home)
+    } }
+}

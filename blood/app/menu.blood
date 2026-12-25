@@ -463,24 +463,44 @@ pub fn App.menu_for(mut a: App, act: Act) -> bool {
     true
 }
 
+/// "Add type" under a title: the types, and a new one.
+pub fn App.open_type_menu(mut a: App, p: u32) {
+    let items: Vec<MenuItem> = [MenuItem { label: n.clone(), icon: a.tag_tile(n).icon.clone(), icon_ink: a.tag_tile(n).ink, act: Act.PutTag { page: p, name: n.clone() } } for n in a.types()]
+    items.push(MenuItem { label: "New type…", icon: "plus", act: Act.NameType { page: p } })
+    a.open_list("Add type", move items, false)
+}
+
+/// "Add tag to page": every tag it has not, and one typed.
 pub fn App.open_tag_menu(mut a: App, p: u32) {
     let have = a.g.pages[p.to_u64()].doc.header(mut a.defs).tags.clone()
     let names = [t.name.clone() for t in a.tag_list()]
-    let types = a.types()
-    if have.len() == 0 && types.len() > 0 { names = move types }
     let items: Vec<MenuItem> = [MenuItem { label: n.clone(), icon: a.tag_tile(n).icon.clone(), icon_ink: a.tag_tile(n).ink, act: Act.PutTag { page: p, name: n.clone() } } for n in names if !grove.core.has_tag(have, n)]
-    a.open_list("Add type", move items, true)
+    a.open_list("Add tag", move items, true)
     if a.menu.take() is .Some(m) { m.own = "tag"; m.page = p; a.menu = .Some(move m) }
 }
 
 pub fn App.put_tag(mut a: App, p: u32, typed: str) {
     a.menu = .None
     let name = typed_tag(typed)
-    if name.len() == 0 || name.contains("[") || name.contains("]") || name.contains("#") { a.say("Use a tag name without brackets, # or line breaks."); return }
+    if name.len() == 0 || grove.core.has_any(name, b"[]#\r\n") { a.say("Use a tag name without brackets, # or line breaks."); return }
+    if a.g.find(name) is .Some(t) { if grove.core.same_name(a.name(t), name) { name = a.name(t) } }
     if a.is_type(name) && (a.g.pages[p.to_u64()].journal || a.doc(p).template() is .Some(_)) { a.say("Only regular notes can be assigned a type."); return }
     a.cur = p
     let defs = a.g.defs()
-    let _ = a.change({ mut d => try { let _ = d.add_page_tag(name, mut defs)?; "" } catch { e => e.message.clone() } })
+    let page: grove.core.Doc = grove.core.Doc.new()
+    if a.g.find(name) is .Some(t) { page = a.g.pages[t.to_u64()].doc.clone() }
+    let adopted: Vec<str> = []
+    let had = false
+    let _ = a.change({ mut d => try {
+        let done = d.add_page_tag(name, mut defs)?
+        had = !done.changed
+        adopted = done.adopted.clone()
+        if done.changed { let _ = d.add_starter(grove.core.ROOT, page, page.starter()) }
+        ""
+    } catch { e => e.message.clone() } })
+    if had { a.say("This page has that tag already.") }
+    // The rule made existing lines its fields: say which.
+    if adopted.len() > 0 { a.say("#$name made these lines its fields: ${std.text.join(adopted, "; ")}") }
 }
 
 /// The colour a named tag colour is drawn in.
@@ -641,7 +661,7 @@ pub fn App.first_text(mut a: App, what: What) -> str {
             let fields = a.defs.of(a.name(page))
             if grove.core.find_field(fields, name) is .Some(i) { std.text.join(fields[i].options, ", ") } else { "" }
         }
-        .RestoreAs { .. } | .DefField { .. } | .Folder => ""
+        .RestoreAs { .. } | .DefField { .. } | .Folder | .NewNote { .. } | .NewType { .. } => ""
         _ => ""
     }
 }
@@ -665,7 +685,7 @@ pub fn App.typing_key(mut a: App, k: Key) -> bool {
     let finding = t.what == What.Find || t.what == What.Replace
     match k.name {
         "Enter" => {
-            if t.what == What.Find { a.next_match(!k.shift) } else if t.what == What.Replace { if k.cmd { a.replace_all() } else { a.replace_one() } } else { a.end_typing(true) }
+            if t.what is .NewNote(_) { a.create_note() } else if t.what == What.Find { a.next_match(!k.shift) } else if t.what == What.Replace { if k.cmd { a.replace_all() } else { a.replace_one() } } else { a.end_typing(true) }
             return true
         }
         "Escape" => { if finding { let went: Option<Match> = .None; if t.what == What.Find && a.find is .Some(f) { if f.at < f.found.len() { went = .Some(f.found[f.at]) } }; a.find = .None; a.end_typing(false); if went is .Some(m) { a.edit_at(m.page, m.block, m.hi); if a.edit.take() is .Some(e) { e.input.anchor = m.lo; a.edit = .Some(move e) } }; a.stale = true; return true }; a.end_typing(false); if t.what == What.Filter { a.filter = "" }; a.stale = true; return true }
@@ -724,7 +744,9 @@ pub fn App.end_typing(mut a: App, keep: bool) {
         }
         .RestoreAs { file } => if text.len() > 0 { a.todo.push(.Restore { file: file.clone(), name: text }) }
         .Folder => if text.len() > 0 { a.todo.push(.OpenGraph { dir: text }) }
-        .Filter | .Find | .Replace => {}
+        .NewType { page } => a.add_new_type(page, text)
+        // Only Enter or "Create" makes the note.
+        .Filter | .Find | .Replace | .NewNote { .. } => {}
     }
 }
 

@@ -181,6 +181,7 @@ fn App.tag_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
     tools.buttons.push(Button { label: sort, icon: "chevron-down", on: v.sort.len() > 0, act: Act.ViewMenu { page: p, what: "sort" } })
     if defs.len() > 0 { tools.buttons.push(Button { label: if v.group.len() > 0 { "Group: ${v.group}" } else { "Group" }, icon: "chevron-down", on: v.group.len() > 0, act: Act.ViewMenu { page: p, what: "group" } }) }
     rows.push(move tools)
+    if a.typing is .Some(t) { if t.what == (What.NewNote { tag: p }) { rows.push(Row { kind: .NewNote, page: p }) } }
     if list.len() == 0 {
         if all.len() > 0 { rows.push(Row { kind: .Blank, icon: "search", label: "No matches. Clear the filter to see all notes." }) }
         else {
@@ -365,4 +366,32 @@ fn App.paint_table_row(mut a: App, r: Row, left: f32, right: f32, top: f32) {
         a.frame.hit(left + cx, top, w, r.h, Act.OpenPage { name: a.name(r.page) }, "Open page")
     }
     a.frame.layer(clip)
+}
+
+/// The line a new note's title, or a new type's name, is typed on.
+fn App.paint_new_note(mut a: App, r: Row, left: f32, right: f32, top: f32) {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    let .Some(t) = a.typing.clone() else { return }
+    let note = t.what is .NewNote(_)
+    let w = if note { right - left } else { std.num.min(right - left, 220.0) }
+    a.frame.rect(left, top + 4.0, w, 38.0, p.hover, 6.0)
+    let x = left + 8.0
+    a.frame.icon(x, top + 15.0, 15.0, if note { "file-text" } else { "plus" }, p.text2)
+    x += 23.0
+    let end = left + w - 8.0
+    if note {
+        let create = a.wide("Create", st) + 16.0
+        let cancel = a.wide("Cancel", st) + 16.0
+        end -= create
+        a.frame.rect(end, top + 9.0, create, 28.0, p.accent, 6.0)
+        let _ = a.say_at(end + 8.0, top + 9.0 + (28.0 - st.line) / 2.0, create, "Create", st, p.check_ink)
+        a.frame.hit(end, top + 9.0, create, 28.0, Act.CreateNote, "Create")
+        end -= cancel + 8.0
+        let _ = a.say_at(end + 8.0, top + 9.0 + (28.0 - st.line) / 2.0, cancel, "Cancel", st, p.text2)
+        a.frame.hit(end, top + 9.0, cancel, 28.0, Act.CancelTyping, "Cancel")
+        end -= 8.0
+    }
+    a.paint_text_line(t.input, x, top + 4.0 + (38.0 - st.line) / 2.0, end - x, st.line, st, if note { "New note title" } else { "Type name" })
+    if t.problem.len() > 0 { let _ = a.say_at(left + 8.0, top + 46.0, right - left, t.problem, a.look.ts.caption, p.canceled_text) }
 }

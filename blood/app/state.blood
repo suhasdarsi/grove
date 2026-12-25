@@ -57,6 +57,10 @@ pub enum What {
     DefOptions { page: u32, name: str }
     RestoreAs { file: str }
     Folder
+    /// The title of a note to be made with a type.
+    NewNote { tag: u32 }
+    /// The name of a type to give a page, made when there is none.
+    NewType { page: u32 }
 }
 
 pub struct Typing { what: What, input: Input, problem: str = "" }

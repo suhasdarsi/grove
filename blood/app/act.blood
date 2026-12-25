@@ -39,7 +39,12 @@ pub enum Act {
     BlockField { page: u32, block: u32, name: str }
     /// A field of a page (`block` NONE) or a block takes a value; `join` adds or takes away one of several.
     SetField { page: u32, block: u32, name: str, value: str, join: bool }
+    /// The types a page can be given.
+    AddType { page: u32 }
     AddTag { page: u32 }
+    NameType { page: u32 }
+    CreateNote
+    CancelTyping
     PutTag { page: u32, name: str }
     DropTag { page: u32, name: str }
     Toggle { what: str }
@@ -320,7 +325,11 @@ pub fn App.act(mut a: App, act: Act) {
         .PageField { page, name } => a.open_field(page, NONE, name)
         .BlockField { page, block, name } => a.open_field(page, block, name)
         .SetField { page, block, name, value, join } => a.set_field(page, block, name, value, join)
+        .AddType { page } => a.open_type_menu(page)
         .AddTag { page } => a.open_tag_menu(page)
+        .NameType { page } => { a.menu = .None; a.start_typing(What.NewType { page }, "") }
+        .CreateNote => a.create_note()
+        .CancelTyping => a.end_typing(false)
         .PutTag { page, name } => a.put_tag(page, name)
         .DropTag { page, name } => {
             a.menu = .None
@@ -543,16 +552,6 @@ fn App.edit_definition(mut a: App, name: str) {
         let _ = a.change({ mut d => let _ = d.append(grove.core.ROOT, grove.core.TEMPLATE_CONTENT, [grove.core.Prop { key: grove.core.TEMPLATE_MARKER.clone(), value: "true" }]); "" })
         a.defs = a.g.defs()
     }
-}
-
-/// A new page with a tag, its name being written.
-fn App.new_tagged(mut a: App, tag: u32) {
-    let name = a.name(tag)
-    a.run("newPage")
-    let page = a.page
-    let typing = a.typing.clone()
-    a.put_tag(page, name)
-    a.typing = typing
 }
 
 /// Colours a tag: one quiet step of undo, the view left as it is. Its own colour again takes
