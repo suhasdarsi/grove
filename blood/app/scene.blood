@@ -478,18 +478,18 @@ fn prop_icon(t: grove.core.FieldType) -> str {
     match t { .Email => "@", .Number => "hashtag", .Choice => "circle-arrow-down", .Multi => "text", .Checkbox => "square-check-big", .Date => "calendar", .Url => "link", _ => "Aa" }
 }
 
-/// The journal's title: "Today" and its date, or the day's own name, with the days beside it.
+/// A day's title, the same in the journal and on the day's own page, with the days beside it.
 fn App.paint_day(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let p = a.look.pal
     let ts = a.look.ts
-    let today = a.g.pages[r.page.to_u64()].date == a.today
     let y = top + r.ty
     let line = ts.title.line
-    let _ = a.say_at(left, y, right - left - 150.0, a.shown_name(r.page), ts.title, p.heading())
+    let tw = a.wide("Today", ts.ui) + 20.0
+    let end = left + a.say_at(left, y, right - left - 96.0 - tw, a.shown_name(r.page), ts.title, p.heading())
     let by = y + (line - 28.0) / 2.0
-    a.tool(right - 28.0, by, "chevron-right", Act.Cmd { id: "dayAfter" }, "The day after", true)
-    a.tool(right - 66.0, by, "chevron-left", Act.Cmd { id: "dayBefore" }, "The day before", true)
-    if !today { let w = a.wide("Today", ts.ui) + 20.0; let _ = a.small_button(right - 76.0 - w, by + 1.0, Button { label: "Today", act: Act.Go { screen: .Journal } }) }
+    a.tool(end + 8.0, by, "chevron-left", Act.Cmd { id: "dayBefore" }, "The day before", true)
+    a.tool(end + 40.0, by, "chevron-right", Act.Cmd { id: "dayAfter" }, "The day after", true)
+    let _ = a.small_button(end + 76.0, by + 1.0, Button { label: "Today", act: Act.Go { screen: .Journal } })
 }
 
 /// A query's fields, named over their columns.
@@ -649,14 +649,7 @@ fn App.paint_strip(mut a: App) {
         // Where this is: the journal and its month, or the page, then each block over the one opened.
         let page = a.page
         let tile = a.page_tile(page)
-        if a.screen == .Journal {
-            let (y, m, _) = day_parts(a.today)
-            let w = a.say_at(x, ty, room, "Journal", st, p.text)
-            if room < w + 56.0 { return }
-            let s = a.say_at(x + w + 8.0, ty, room, "/", st, p.text)
-            let _ = a.say_at(x + w + s + 16.0, ty, room - w - s - 16.0, "${MONTHS[m - 1]} $y", st, p.text)
-            return
-        }
+        if a.screen == .Journal { let _ = a.say_at(x, ty, room, "Journals", st, p.text); return }
         if tile.icon.len() > 0 && !day { a.paint_tile(x, 17.0, 18.0, tile); x += 24.0 }
         let zoomed = a.zoom != NONE
         let w = a.say_at(x, ty, std.f32.min(room - 20.0, 260.0), a.shown_name(page), if zoomed { ui } else { st }, if zoomed { p.text2 } else { p.text })

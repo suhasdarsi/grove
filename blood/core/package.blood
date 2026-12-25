@@ -1,5 +1,5 @@
 Package {
     name: "grove.core"
-    version: "0.29.3"
+    version: "0.30.1"
     ffi: Ffi { symbols: ["renamex_np"] }
 }

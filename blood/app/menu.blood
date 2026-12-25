@@ -104,7 +104,7 @@ pub fn App.open_palette(mut a: App) {
 /// A page as a line of a list, with the icon it goes by.
 fn App.page_item(a: App, name: str, head: str) -> MenuItem {
     let t = a.link_tile(name)
-    let label = if a.g.find(name) is .Some(p) { a.shown_name(p) } else { name.clone() }
+    let label = if a.g.find(name) is .Some(p) { a.name(p) } else { name.clone() }
     MenuItem { label, icon: if t.icon.len() > 0 { t.icon.clone() } else { "file-text" }, icon_ink: t.ink, head: head.clone(), act: Act.OpenPage { name: name.clone() } }
 }
 
@@ -131,7 +131,7 @@ fn App.palette_items(mut a: App, query: str) -> Vec<MenuItem> {
             let b = d.at(id)
             if n < 20 && !b.pre && grove.core.lower(b.content).contains(q) {
                 n += 1
-                out.push(MenuItem { label: a.readable(line_with(b.content, q), ""), icon: "text", head: "Blocks", bold: q.clone(), detail: a.shown_name(p), act: Act.OpenBlock { page: p, block: id } })
+                out.push(MenuItem { label: a.readable(line_with(b.content, q), ""), icon: "text", head: "Blocks", bold: q.clone(), detail: a.name(p), act: Act.OpenBlock { page: p, block: id } })
             }
         }
     }
