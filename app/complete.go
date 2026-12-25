@@ -474,6 +474,7 @@ func (a *app) completionKey(k ui.TextKey, text string, caret int) bool {
 
 // selectCompletion runs the same choice from the keyboard and mouse.
 func (a *app) selectCompletion(text string, caret int, it acItem) string {
+	a.editHere()
 	ac := a.ac
 	switch ac.kind {
 	case tokField:

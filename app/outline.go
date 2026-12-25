@@ -238,6 +238,7 @@ type app struct {
 	blockFocused   bool            // editing's text field has the keyboard this frame (not the palette, Find, a title…)
 	outlineFocused bool            // the outline (which takes the keys for chosen blocks) has the keyboard this frame
 	editTags       map[string]bool // tags already present or applied during this editing session
+	editPage       *pageState      // the page the edited block is on (editHere)
 	grew           *core.Block     // a leaf given its fields while being edited: Enter still goes to a new next block
 	fieldAt        *core.Block     // an empty block > was typed in: it lists its parent's fields
 	selectPrefix   int
@@ -1202,7 +1203,7 @@ func (a *app) restoreQuiet(s snapshot) {
 		}
 	}
 	var focus []int
-	editing := a.editing != nil && a.cur == s.p
+	editing := a.editing != nil && s.p.doc.PathOf(a.editing) != nil
 	if editing {
 		focus = s.p.doc.PathOf(a.editing)
 	}
@@ -1310,6 +1311,7 @@ func (a *app) edit(b *core.Block, caret int) {
 	if p := a.pageOf(b); p != nil {
 		a.cur = p
 	}
+	a.editPage = a.cur
 	if a.kept[b].p == nil { // stays in the references while edited
 		i, ok := a.rowOf[b]
 		if !ok {
@@ -1342,9 +1344,19 @@ func (a *app) stopEditing() {
 	a.outline.Focus()
 }
 
+// editHere makes the edited block's page the one edits go to: what was
+// done on another page (a task box ticked, a property set, a reload) may
+// have moved a.cur while the block stayed open.
+func (a *app) editHere() {
+	if b, p := a.editing, a.editPage; b != nil && p != nil && a.cur != p && p.doc.PathOf(b) != nil {
+		a.cur, a.typing = p, false
+	}
+}
+
 // syncText makes the edited block's content the input's text: typing is a
 // set_content op, one step of undo per run of typing in one block.
 func (a *app) syncText(text string) {
+	a.editHere()
 	b := a.editing
 	if b == nil || text == b.Content {
 		return
@@ -1449,6 +1461,7 @@ func (a *app) caretFor(text string) (anchor, caret int) {
 }
 
 func (a *app) onKey(k ui.TextKey) bool {
+	a.editHere()
 	b := a.editing
 	if b == nil {
 		return false
@@ -2036,6 +2049,7 @@ func isOutline(s string) bool {
 // place of it when it is empty), and edits the end of the last block
 // pasted.
 func (a *app) onPaste(text string) bool {
+	a.editHere()
 	b := a.editing
 	if b == nil || !isOutline(text) {
 		return false

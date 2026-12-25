@@ -185,7 +185,7 @@ func (a *app) hasFiles(prefix string) bool {
 // syncTyped syncs text typed into p's edited block and not yet synced,
 // so that it counts as an edit before the disk's version is taken in.
 func (a *app) syncTyped(p *pageState) {
-	if a.editing != nil && a.cur == p && p.doc != nil && a.text != a.editing.Content && p.doc.PathOf(a.editing) != nil {
+	if a.editing != nil && p.doc != nil && a.text != a.editing.Content && p.doc.PathOf(a.editing) != nil {
 		a.syncText(a.text)
 	}
 }
@@ -322,6 +322,10 @@ func (a *app) replaceDoc(p *pageState, doc *core.Document) {
 	switch {
 	case mine: // the same block, or none: never another in its place
 		if b := sameBlock(p.doc, focus, was, id, ahead); b != nil {
+			if a.live(a.editIn) { // in the sheet it was edited in: the sidebar's stays there
+				defer a.use(a.editIn)()
+			}
+			a.cur = p
 			a.edit(b, caret)
 		} else {
 			a.stopEditing()

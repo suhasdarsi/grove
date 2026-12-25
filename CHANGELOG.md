@@ -4,6 +4,16 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- What you typed could be lost when a page shown below or beside the one
+  you were writing in changed on disk (linked references, a task carried
+  to Today).
+- A block being edited in the right sidebar stays there when its page
+  changes on disk.
+
 ## [0.30.0] - 2026-12-24
 
 Grove is smaller: it is an outliner with tags, and several features are
