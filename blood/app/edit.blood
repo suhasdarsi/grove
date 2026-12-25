@@ -387,18 +387,6 @@ fn App.can_indent(mut a: App, p: u32, at: Vec<u64>) -> bool {
     !a.block(p, prev).pre
 }
 
-/// Whether a block may go up or down: past its parent's edge it would enter the neighbour.
-fn App.can_move(mut a: App, p: u32, at: Vec<u64>, up: bool) -> bool {
-    if at.len() < 2 { return true }
-    let k = at[at.len() - 1]
-    if k != (if up { 0 } else { a.siblings(p, at).len() - 1 }) { return true }
-    let parent = at[..at.len() - 1].to_vec()
-    let near = a.siblings(p, parent)
-    let i = parent[parent.len() - 1]
-    if up && i == 0 || !up && i + 1 >= near.len() { return true }
-    true
-}
-
 pub fn App.move_blocks(mut a: App, up: bool) {
     if a.edit is .Some(e) {
         let (p, b, caret) = (e.page, e.block, e.input.caret)
@@ -409,7 +397,7 @@ pub fn App.move_blocks(mut a: App, up: bool) {
             let kids = a.doc(p).children(a.zoom)
             if holds_id(kids, b) && kids[if up { 0 } else { kids.len() - 1 }] == b { return }
         }
-        if a.can_move(p, at, up) { let _ = a.do_op(if up { "move_up" } else { "move_down" }, b) }
+        let _ = a.do_op(if up { "move_up" } else { "move_down" }, b)
         a.reread(caret)
         return
     }
@@ -422,7 +410,6 @@ pub fn App.move_blocks(mut a: App, up: bool) {
     let edge = if up { tops[0] } else { tops[tops.len() - 1] }
     if a.zoom != NONE && holds_id(a.doc(p).children(a.zoom), edge) && sib[if up { 0 } else { sib.len() - 1 }] == edge { return }
     let at = a.doc(p).path_of(edge) ?? []
-    if !a.can_move(p, at, up) { return }
     let _ = a.change({ mut d =>
         try {
             for k in 0..tops.len() {
