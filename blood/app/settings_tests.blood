@@ -39,3 +39,17 @@ test "restoring a shortcut takes its keys back and keeps nothing of its own" {
         clear_folder(home)
     } }
 }
+
+test "a removed feature's settings are left out of the next save, and keys not known are kept" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        grove.core.make_dirs("$home/config")?
+        grove.core.write_atomic("$home/config/settings.json", "{\"look\":\"ink\",\"codeFont\":\"x\",\"sites\":{},\"later\":1}")?
+        let s = load_settings("$home/config/settings.json")
+        s.put_flag("noMotion", true)
+        let saved = grove.core.text_of(grove.core.read_file("$home/config/settings.json")?)
+        assert !saved.contains("look") && !saved.contains("codeFont") && !saved.contains("sites")
+        assert saved.contains("\"later\"") && saved.contains("noMotion")
+        clear_folder(home)
+    } }
+}

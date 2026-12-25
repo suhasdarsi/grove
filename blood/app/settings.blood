@@ -114,9 +114,9 @@ fn Settings.put(mut s: Settings, under: str, key: str, json: str) needs { std.sy
             std.json.Value.Null
         }
     }
-    let text = if under.len() == 0 { with_key(v, key, json) } else {
+    let text = if under.len() == 0 { with_key(v, key, json, true) } else {
         let inner = if v.get_view(under) is .Some(x) { with_key(x, key, json) } else { with_key(std.json.Value.Null, key, json) }
-        with_key(v, under, if inner == "{}" { "" } else { inner })
+        with_key(v, under, if inner == "{}" { "" } else { inner }, true)
     }
     let out = std.json.format_pretty(text) ?? text.clone()
     out.push("\n")
@@ -127,15 +127,20 @@ fn Settings.put(mut s: Settings, under: str, key: str, json: str) needs { std.sy
     } catch { grove.core.Error { message, .. } => s.problem = message.clone() }
 }
 
+/// Keys of features Grove no longer has: read by none, and gone at the next save.
+priv const RETIRED: [str; 10] = ["sites", "weight", "features", "look", "lightPalette", "darkPalette", "uiSize", "titleSize", "uiFont", "codeFont"]
+
+priv fn retired(key: str) -> bool { for k in RETIRED { if k == key { return true } }; false }
+
 /// An object's JSON with one key set, or taken out when `json` is empty; the others keep their
-/// order.
-priv fn with_key(v: std.json.Value, key: str, json: str) -> str {
+/// order. The file's own (`top`) keys of removed features are left out.
+priv fn with_key(v: std.json.Value, key: str, json: str, top: bool = false) -> str {
     let out = "{"
     let done = false
     if v is .Object { keys, values } {
         for i in 0..keys.len() {
             let text = if keys[i] == key { done = true; json.clone() } else { values[i].encode() }
-            if text.len() == 0 { continue }
+            if text.len() == 0 || top && retired(keys[i]) { continue }
             if out.len() > 1 { out.push(",") }
             out.push(std.json.encode(keys[i]))
             out.push(":")
