@@ -504,6 +504,8 @@ type place struct {
 	p            *pageState
 	fp           *pageState // the page of focus: in the journal, any day
 	zoom         []int
+	zoomed       *core.Block    // the block zoomed, to follow it while zoomedIn
+	zoomedIn     *core.Document // is still its page's document
 	focus        []int
 	caret        int
 	selectPrefix int // select the starter title of a new tagged block
@@ -516,7 +518,11 @@ func (a *app) here() place {
 		return place{pages: a.pageList}
 	}
 	first, _ := a.list.Visible()
-	return place{journal: a.journal, p: a.shown, tagDetail: a.supertagDetail, fp: a.cur, zoom: a.pathIn(a.shown, a.zoom), focus: a.pathIn(a.cur, a.editing), caret: a.caret, top: first}
+	h := place{journal: a.journal, p: a.shown, tagDetail: a.supertagDetail, fp: a.cur, zoom: a.pathIn(a.shown, a.zoom), focus: a.pathIn(a.cur, a.editing), caret: a.caret, top: first}
+	if a.zoom != nil {
+		h.zoomed, h.zoomedIn = a.zoom, a.shown.doc
+	}
+	return h
 }
 
 // openPage opens p as following a link does: back comes here.
@@ -611,13 +617,21 @@ func (a *app) show(to place) {
 		a.notice = fmt.Sprintf("%q was deleted. Writing here makes it again; Settings › Trash can restore it.", p.name)
 	}
 	a.zoom = p.doc.At(to.zoom)
+	if to.zoomed != nil && to.zoomedIn == p.doc { // that block, moved or gone, never its neighbour
+		a.zoom = nil
+		if p.doc.PathOf(to.zoomed) != nil {
+			a.zoom = to.zoomed
+		}
+	}
 	a.version++
 	a.list.ScrollTo(to.top, ui.Start)
 	fp := to.fp
 	if fp == nil {
 		fp = p
 	}
-	if b := fp.doc.At(to.focus); b != nil && to.focus != nil {
+	// A block of another page is edited again only while the note lists it:
+	// edited unseen, the keyboard would go nowhere.
+	if b := fp.doc.At(to.focus); b != nil && to.focus != nil && (fp == p || a.pageOf(b) != nil) {
 		a.edit(b, to.caret)
 		a.selectPrefix = to.selectPrefix
 	} else {

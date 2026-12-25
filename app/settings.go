@@ -399,7 +399,7 @@ func (a *app) pickedFolder(c *ui.Context) {
 	select {
 	case dir := <-a.picking:
 		a.picking = nil
-		if dir != "" && dir != a.dir {
+		if dir != "" { // the folder open too: it stops one still loading
 			a.switchTo = dir
 		}
 	default:
@@ -573,6 +573,10 @@ func (s *shell) view(c *ui.Context) {
 	s.dropLoad() // a newer choice, opened or refused: an earlier one never opens later
 	grant := d.opening
 	d.opening = nil
+	if dir == old.dir && grant == nil { // chosen to stay
+		c.Invalidate()
+		return
+	}
 	if grant != nil {
 		defer func() {
 			if s.a == old && s.copyDone == nil && (s.loading == nil || s.loading.grant != grant) {

@@ -113,13 +113,13 @@ func (a *app) popover(el ui.Element) ui.Element {
 func (a *app) menuRow(c *ui.Context, key, name, label string) ui.Element {
 	th := a.th
 	r := ui.Row(c.Key(key)).Height(a.controlHeight(30)).Shrink(0).PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(6).
-		Label(label).Role(ui.RoleButton).Transition(hoverMotion)
+		Label(label).Role(ui.RoleButton).Focusable().Transition(hoverMotion)
 	col, icol := th.text, th.text2
 	if key == "delete" && a.deleteArmed {
 		col, icol = th.danger(), th.danger()
 	}
 	r.Cursor(ui.CursorPointer)
-	if r.Hovered() {
+	if r.Hovered() || r.FocusVisible() {
 		r.Background(th.hover)
 	}
 
@@ -162,7 +162,8 @@ func (a *app) menuView(c *ui.Context) {
 		p := a.shown
 		page := !a.offNote() && !a.journal && p != nil
 		m.Children(func() {
-			ui.Scroll(c.Key("actions")).MaxHeight(max(44, h-bottom-at.Y-at.H-24)).Gap(1).Children(func() {
+			// Tab reaches the rows; the arrows, Home and End move among them.
+			ui.Scroll(c.Key("actions")).MaxHeight(max(44, h-bottom-at.Y-at.H-24)).Gap(1).FocusGroup(ui.Vertical).Children(func() {
 				action := func(key, icon, label string) bool {
 					if !a.menuRow(c, key, icon, label).Clicked() {
 						return false

@@ -23,6 +23,10 @@ All notable changes to Grove are recorded here. The format follows
 - After a change of date format, Recent, Favorites and the sidebar follow
   the journals' new names, and you are told how many pages still link to
   days by their old ones.
+- Back to a zoom on a deleted block shows its page, and Back no longer
+  leaves you editing a block that is not on screen.
+- Choosing the folder already open stops another one still loading.
+- The **More** menu can be used from the keyboard.
 - `((` no longer links to a block deleted since the list opened.
 
 ## [0.30.0] - 2026-12-24
