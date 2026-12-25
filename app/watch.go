@@ -282,6 +282,10 @@ func (a *app) replaceDoc(p *pageState, doc *core.Document) {
 		was, id, ahead = a.editing.Content, property(a.editing, "id"), blocksBefore(p.doc, a.editing)
 	}
 	inZoom := a.zoom != nil && zoom != nil
+	edited, keys, anchor := a.editing != nil, a.blockKeys, a.anchor
+	// The edited block's key in the list is kept, so its input is the same
+	// one: an overlay opened from it still gives it the keys back.
+	editID := a.ids[a.editing]
 	if mine {
 		a.selAnchor, a.selHead, a.editing = nil, nil, nil
 	}
@@ -333,12 +337,29 @@ func (a *app) replaceDoc(p *pageState, doc *core.Document) {
 				defer a.use(a.editIn)()
 			}
 			a.cur = p
+			if editID > 0 {
+				a.ids[b] = editID
+			}
 			a.edit(b, caret)
+			a.wantAnchor = min(anchor, runeLen(b.Content)) // and what was selected
 		} else {
 			a.stopEditing()
 		}
 	case a.editing != nil: // on another page: the same block, its input given the keys again
+		if editID > 0 {
+			a.ids[a.editing] = editID
+		}
 		a.refocusEditor()
+	}
+	// A block left open while the palette, Find or a menu has the keys is
+	// not given them, nor is the outline when it goes.
+	if edited && !keys {
+		if a.editing != nil {
+			a.ref(a.editing).CancelFocus()
+		} else {
+			a.outline.CancelFocus()
+		}
+		a.blockKeys = false
 	}
 	// A field's or property's editor of another page too: forget keyed every
 	// row anew, and an input that loses the keys keeps what it has so far.

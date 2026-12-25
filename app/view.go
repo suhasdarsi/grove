@@ -64,6 +64,8 @@ func (a *app) view(c *ui.Context) {
 			a.keptLater = nil
 		}
 	}()
+	// Before anything opens an editor (edit): the input as last drawn.
+	a.blockKeys = a.editing != nil && a.ref(a.editing).FocusWithin(c)
 	a.applyToggle(c, now)
 	if a.goTo != nil {
 		to := *a.goTo

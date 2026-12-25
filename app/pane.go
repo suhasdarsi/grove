@@ -192,10 +192,15 @@ func (a *app) closePane() {
 		return slices.ContainsFunc(a.pane, func(e paneEntry) bool { return e.s == s && shut(e) })
 	}
 	if a.editing != nil && closing(a.editIn) {
+		// A page removed on disk, not a sheet the person shut.
+		removed := !all && entry != a.editIn && !a.blockKeys
 		done := a.use(a.editIn)
 		a.syncText(a.text)
 		done()
 		a.stopEditing()
+		if removed {
+			a.outline.CancelFocus()
+		}
 		a.editIn = nil
 	}
 	if a.titleEdit && closing(a.titleIn) {

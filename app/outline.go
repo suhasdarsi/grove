@@ -244,6 +244,7 @@ type app struct {
 
 	editing        *core.Block
 	blockFocused   bool            // editing's text field has the keyboard this frame (not the palette, Find, a title…)
+	blockKeys      bool            // and had it in the last one, or was just given it: what a reload gives back
 	outlineFocused bool            // the outline (which takes the keys for chosen blocks) has the keyboard this frame
 	editTags       map[string]bool // tags already present or applied during this editing session
 	editPage       *pageState      // the page the edited block is on (editHere)
@@ -1376,6 +1377,7 @@ func (a *app) edit(b *core.Block, caret int) {
 	a.selectPrefix = 0
 	a.selAnchor, a.selHead = nil, nil
 	a.ref(b).Focus()
+	a.blockKeys = true
 }
 
 // stopEditing ends editing; the keyboard goes to the outline.
