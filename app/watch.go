@@ -160,8 +160,8 @@ func (a *app) applyScan(r scanResult, now time.Time) {
 			// Gone from the screen: a step of undo, which writes back what
 			// the file held. Gone unseen: older steps must not write it back.
 			if a.visible(p) {
-				a.cur = p
-				a.pushUndo()
+				a.stepBeforeDisk(p)
+				a.undo[len(a.undo)-1].removal = true
 			} else {
 				a.dropUndo(p)
 			}
@@ -340,6 +340,16 @@ func (a *app) replaceDoc(p *pageState, doc *core.Document) {
 	case a.editing != nil: // on another page: the same block, its input given the keys again
 		a.refocusEditor()
 	}
+	// A field's or property's editor of another page too: forget keyed every
+	// row anew, and an input that loses the keys keeps what it has so far.
+	if e := a.supertagEdit; e != nil && e.p != p && e.focused {
+		e.waiting, e.toEnd = true, true
+		e.ref.Focus()
+	}
+	if a.propEdit >= 0 && a.propPage != p && a.propHad {
+		a.propWait = true
+		a.propRef.Focus()
+	}
 }
 
 // blockMark is what tells a block again in a document read anew, for an
@@ -485,13 +495,12 @@ func (a *app) reload(p *pageState, data []byte, now time.Time) {
 // showDisk replaces p's document with data, read from its file.
 func (a *app) showDisk(p *pageState, data []byte) {
 	shown := a.visible(p)
-	if shown {
-		a.cur = p
-		a.pushUndo()
+	if shown && p.exists {
+		a.stepBeforeDisk(p)
 	} else {
-		// Undo steps made on the version before: undone now, they would
-		// put it back over what was just read, with no backup and nothing
-		// on screen to say so.
+		// Undo steps made on the version before, or before there was a file:
+		// undone now, they would put it back over what was just read, with
+		// no backup and nothing on screen to say so.
 		a.dropUndo(p)
 	}
 	p.exists, p.gone = true, false
@@ -499,6 +508,16 @@ func (a *app) showDisk(p *pageState, data []byte) {
 	if shown || slices.ContainsFunc(a.pane, func(e paneEntry) bool { return e.p == p }) {
 		a.notice = p.name + " changed on disk and was reloaded."
 	}
+}
+
+// stepBeforeDisk makes p's document, which the disk is about to replace, a
+// step of undo. The current page stays: the blocks edited or chosen are on
+// it, and p may only be listed under the references.
+func (a *app) stepBeforeDisk(p *pageState) {
+	cur := a.cur
+	a.cur = p
+	a.pushUndo()
+	a.cur, a.typing = cur, false
 }
 
 // dropUndo lets go of the undo and redo steps that would write p, and

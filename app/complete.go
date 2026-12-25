@@ -27,6 +27,7 @@ type completion struct {
 	to     string   // a reference field: the type it takes
 	// a reference field: [[, (( or @ was open at the caret
 	linking bool
+	stale   bool // a page was read again: listed anew
 }
 
 // tokAt is a completion of @: pages and tagged blocks.
@@ -120,6 +121,10 @@ func completionAt(text string, caret int) (kind tokKind, start int, ok bool) {
 // updateCompletion opens, updates or closes the list for the text and
 // caret as they are now.
 func (a *app) updateCompletion() {
+	if old := a.ac; old != nil && old.stale {
+		a.ac = nil
+		defer a.chooseAgain(old)
+	}
 	field := a.fieldCompletes()
 	if a.editing == nil && !field {
 		a.ac = nil
@@ -186,6 +191,21 @@ func (a *app) updateCompletion() {
 		a.ac.items = a.findSupertags(query)
 	default:
 		a.ac.items = a.findPages(query)
+	}
+}
+
+// chooseAgain moves the choice in the list made anew to what was chosen
+// in old, when it is still offered.
+func (a *app) chooseAgain(old *completion) {
+	if a.ac == nil || old.chosen < 0 || old.chosen >= len(old.items) {
+		return
+	}
+	was := old.items[old.chosen]
+	for i, it := range a.ac.items {
+		if it.name == was.name && it.tag == was.tag && it.create == was.create {
+			a.ac.chosen = i
+			return
+		}
 	}
 }
 

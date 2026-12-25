@@ -28,6 +28,15 @@ All notable changes to Grove are recorded here. The format follows
 - Choosing the folder already open stops another one still loading.
 - The **More** menu can be used from the keyboard.
 - `((` no longer links to a block deleted since the list opened.
+- With a block chosen, Backspace and Cmd+V work on it after a page listed
+  under its references changes or is removed on disk, or after you tick a
+  task in the right sidebar. They could write that other page back as an
+  empty outline or make Grove quit.
+- Cmd+Z no longer empties a file that has only just arrived, or was made
+  again, and redo after undoing a removal no longer writes an empty file.
+  After Undo brings a removed page back, Cmd+Z goes on to earlier steps.
+- A field or property being typed stays open when another page changes on
+  disk, and an open `@` list offers that page's blocks as they are now.
 
 ## [0.30.0] - 2026-12-24
 

@@ -117,6 +117,9 @@ type snapshot struct {
 	// the view: no navigation, zoom or editor change.
 	quiet bool
 	also  *snapshot // another page the step wrote (a field added to a type): put back with it
+	// removal: the step a page's file removed outside makes; undone, it
+	// writes the file again, with no redo.
+	removal bool
 }
 
 // Undo keeps a whole copy of the page per step. The oldest steps are let
@@ -332,6 +335,7 @@ type app struct {
 	propText  string
 	propRef   ui.Ref
 	propHad   bool
+	propWait  bool // its row was keyed anew: the focus is on its way back
 	propDone  int
 
 	// The window: the sidebar's rows and list, whether it is hidden, the
@@ -671,6 +675,9 @@ func (a *app) openStoreOf(p *pageState, forgetView bool) error {
 	// shows the file, never an empty outline that the first edit would
 	// save over it.
 	if (p.exists && data != nil && st.stamp != p.stamp || !p.exists && len(data) > 0) && !p.dirty { // a file gone since is no empty page
+		if !p.exists || !bytes.Equal(data, core.Serialize(p.doc)) {
+			a.dropUndo(p) // steps made before this was read would write over it
+		}
 		p.doc = core.ParseBytes(data)
 		if forgetView {
 			a.forget()
@@ -701,6 +708,9 @@ func (a *app) openStoreOf(p *pageState, forgetView bool) error {
 // pointer, so the per-block maps start over.
 func (a *app) setDoc(p *pageState, doc *core.Document) {
 	a.forgetDefs()
+	if a.ac != nil { // its blocks may be of the document replaced
+		a.ac.stale = true
+	}
 	p.doc = doc
 	a.forget()
 	a.g.reindex(p)
@@ -1197,6 +1207,8 @@ func (a *app) restore(s snapshot) {
 	a.editing = nil
 	if b := a.cur.doc.At(s.focus); b != nil {
 		a.edit(b, s.caret)
+	} else {
+		a.outline.Focus() // the editor that had the keys may be gone
 	}
 	a.typing = false
 	a.markDirty(s.p)
@@ -1295,7 +1307,11 @@ func (a *app) undoStep() {
 	}
 	s := a.undo[len(a.undo)-1]
 	a.undo = a.undo[:len(a.undo)-1]
-	a.redo = append(a.redo, a.oppositeSnapshot(s))
+	if s.removal { // done again it would write an empty file, not remove one
+		a.redo = nil
+	} else {
+		a.redo = append(a.redo, a.oppositeSnapshot(s))
+	}
 	a.restore(s)
 }
 
@@ -1424,11 +1440,14 @@ func (a *app) selected(i int) bool {
 
 // tops are the chosen blocks whose parent is not chosen too, in order:
 // what a structural op on the selection moves (their children go along).
+// Their page is made the current one, which a task box ticked or a block
+// folded elsewhere may have moved.
 func (a *app) tops() []*core.Block {
 	lo, hi, ok := a.selection()
 	if !ok {
 		return nil
 	}
+	a.cur = a.rows[lo].p
 	var out []*core.Block
 	for i := lo; i <= hi; i++ {
 		r := a.rows[i]
@@ -2072,6 +2091,9 @@ func (a *app) onPaste(text string) bool {
 }
 
 func (a *app) pasteAfter(b *core.Block, text string, replace bool) bool {
+	if a.path(b) == nil { // not on the current page: nowhere to paste
+		return false
+	}
 	if b == a.zoom {
 		return a.pasteUnder(b, text)
 	}

@@ -46,6 +46,7 @@ type supertagEdit struct {
 	text, before string
 	ref          ui.Ref
 	focused      bool
+	waiting      bool // its row was keyed anew: the focus is on its way back
 	seen         bool
 	done         int      // 1 commits edits, 2 confirms new notes, -1 cancels
 	colorMenu    bool     // The option menu temporarily holds keyboard focus.
@@ -240,12 +241,15 @@ func (a *app) supertagInput(c *ui.Context, edit *supertagEdit, label string) {
 	if a.fieldCompletes() {
 		a.fieldCompletion(c, edit, input)
 	}
+	if input.Focused() {
+		edit.waiting = false
+	}
 	if input.Focused() && !edit.focused {
 		if !edit.multi { // a multi-select types on after its options
 			input.SetTextSelection(0, runeLen(edit.text))
 		}
 		edit.focused = true
-	} else if !input.Focused() && edit.focused && !edit.colorMenu && !edit.newNote && edit.done == 0 {
+	} else if !input.Focused() && edit.focused && !edit.waiting && !edit.colorMenu && !edit.newNote && edit.done == 0 {
 		edit.done = 1
 		c.Invalidate()
 	}

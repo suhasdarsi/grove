@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -949,6 +950,7 @@ func (a *app) editProp(p *pageState, b *core.Block, i int, kv [2]string) {
 	a.selAnchor, a.selHead = nil, nil
 	a.propPage, a.propBlock, a.propIn = p, b, a.sheet
 	a.propEdit, a.propKey, a.propText, a.propHad, a.propDone = i, kv[0], kv[1], false, 0
+	a.propWait = false
 	a.propRef.Focus()
 }
 
@@ -975,7 +977,9 @@ func (a *app) propInput(c *ui.Context) {
 	switch {
 	case a.propDone != 0:
 	case in.Focused():
-		a.propHad = true
+		a.propHad, a.propWait = true, false
+	case a.propWait:
+		in.ReplaceText(0, math.MaxInt, a.propText) // a new input: the caret after its text
 	case a.propHad:
 		a.propDone = 1
 	}
