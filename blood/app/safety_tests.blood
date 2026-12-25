@@ -16,6 +16,14 @@ fn Sit.gone(mut h: Sit, rel: str) needs { World } {
     h.go()
 }
 
+/// The block of the shown page that starts with these words.
+fn Sit.block_of(h: Sit, words: str) -> u32 {
+    let d = h.a.g.pages[h.a.page.to_u64()].doc.clone()
+    let found = NONE
+    d.walk { id, _path => if found == NONE && d.at(id).content.starts_with(words) { found = id } }
+    found
+}
+
 fn Sit.page_id(h: Sit, name: str) -> u32 { h.a.g.find(name) ?? NONE }
 
 fn Sit.undo(mut h: Sit, n: u64) needs { World } { for _ in 0..n { h.key("Escape"); h.key("Cmd+z"); let _ = h.a.save(true) } }
@@ -273,7 +281,8 @@ test "a new date format renames journals in Recent and Favorites, and says who l
         let home = made_home()?
         let h = begin(home, [("pages/a.md", "- see [[Dec 1st, 2026]]\n"), ("journals/2026_12_01.md", "- a day\n")])?
         h.page("Dec 1st, 2026")
-        h.a.favorites = ["Dec 1st, 2026"]
+        h.a.act(Act.For { name: "Dec 1st, 2026", id: "favorite" })
+        h.go()
         h.a.set_format("yyyy-MM-dd")
         h.go()
         assert h.a.recent.contains("2026-12-01") && !h.a.recent.contains("Dec 1st, 2026")
@@ -396,5 +405,397 @@ test "a step undone in the sidebar leaves the note zoomed on a block it has" {
         h.type("?")
         assert h.file("pages/p.md") == "- alpha\n\t- beta?\n"
         clear_folder(home)
+    } }
+}
+
+const HOURS: str = "- Supertag fields\n  supertag-template:: true\n\t- Hours:\n"
+
+test "a name being typed stays with its page while pages come and go" {
+    provide { World } { provide { std.sys.Env.Test } {
+        // A page that sorts before it, added; one removed, with the retitled page the last.
+        for change in ["added", "removed"] {
+            let home = made_home()?
+            let h = begin(home, [("pages/b.md", "- bee\n"), ("pages/m.md", "- em\n"), ("pages/z.md", "- zed\n")])?
+            h.page("z")
+            h.a.start_typing(What.Title { page: h.a.page }, "z")
+            h.go()
+            if change == "added" { h.outside("pages/a.md", "- ay\n")? } else { h.gone("pages/b.md") }
+            h.type("y")
+            h.key("Enter")
+            assert h.file("pages/y.md") == "- zed\n"
+            assert h.file("pages/z.md") == "(none)"
+            assert h.file("pages/m.md") == "- em\n"
+            clear_folder(home)
+        }
+    } }
+}
+
+test "a name typed over a page removed outside is dropped, and said" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/m.md", "- em\n"), ("pages/z.md", "- zed\n")])?
+        h.page("z")
+        h.a.start_typing(What.Title { page: h.a.page }, "z")
+        h.go()
+        h.type("y")
+        h.gone("pages/z.md")
+        assert h.a.typing is .None
+        assert h.a.notice == "z was removed on disk, so “y” was not saved."
+        h.key("Enter")
+        assert h.file("pages/y.md") == "(none)" && h.file("pages/z.md") == "(none)"
+        assert h.file("pages/m.md") == "- em\n"
+        clear_folder(home)
+    } }
+}
+
+test "a header field typed while a journal arrives is written on its own page" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Person.md", HOURS.clone()), ("pages/y.md", "- why\n"), ("pages/z.md", "#Person\nHours: 3\n\n- zed\n")])?
+        h.page("z")
+        h.a.start_typing(What.PageField { page: h.a.page, name: "Hours" }, "3")
+        h.go()
+        h.type("42")
+        h.outside("journals/2026_01_02.md", "- a day\n")?
+        h.key("Enter")
+        assert h.file("pages/z.md") == "#Person\nHours: 42\n\n- zed\n"
+        assert h.file("pages/y.md") == "- why\n"
+        assert h.file("journals/2026_01_02.md") == "- a day\n"
+        clear_folder(home)
+    } }
+}
+
+test "a value changed on disk while it is typed over is not written over" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for place in ["header", "block", "untouched"] {
+            let home = made_home()?
+            let file = if place == "block" { "pages/z.md" } else { "pages/y.md" }
+            let was = if place == "block" { "- Sam #Person\n\t- Hours: 3\n" } else { "#Person\nHours: 3\n\n- why\n" }
+            let h = begin(home, [("pages/Person.md", HOURS.clone()), (file.clone(), was.clone())])?
+            h.page(if place == "block" { "z" } else { "y" })
+            if place == "block" {
+                h.a.open_field(h.a.page, h.block_of("Sam"), "Hours")
+            } else { h.a.open_field(h.a.page, NONE, "Hours") }
+            h.go()
+            assert h.a.typing is .Some(_)
+            if place != "untouched" { h.type("42") }
+            let now = was.replace("Hours: 3", "Hours: 1000")
+            h.outside(file, now.clone())?
+            h.key("Enter")
+            assert h.file(file) == now
+            if place != "untouched" { assert h.a.notice == "This field changed while you were editing it." }
+            clear_folder(home)
+        }
+    } }
+}
+
+test "options changed on disk while they are typed over are not written over" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let pick = "- Supertag fields\n  supertag-template:: true\n\t- Pick:\n\t\t- type: choice\n\t\t- options: a, b\n"
+        let h = begin(home, [("pages/T.md", pick.clone())])?
+        h.page("T")
+        let what = What.DefOptions { page: h.a.page, name: "Pick" }
+        let first = h.a.first_text(what)
+        h.a.start_typing(what, first)
+        h.go()
+        h.type("c")
+        let now = pick.replace("a, b", "a, b, d")
+        h.outside("pages/T.md", now.clone())?
+        h.key("Enter")
+        assert h.file("pages/T.md") == now
+        assert h.a.notice == "The options changed while you were editing them."
+        clear_folder(home)
+    } }
+}
+
+test "a block's field stays open among alike blocks while another page changes, as in the original" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for change in ["changed", "added"] {
+            let home = made_home()?
+            let h = begin(home, [("pages/Person.md", HOURS.clone()), ("pages/q.md", "- q\n"), ("pages/t.md", "- Sam #Person\n- Sam #Person\n")])?
+            h.page("t")
+            h.a.open_field(h.a.page, h.block_of("Sam"), "Hours")
+            h.go()
+            h.type("7")
+            h.outside(if change == "added" { "pages/a.md" } else { "pages/q.md" }, "- synced\n")?
+            assert h.a.typing is .Some(_)
+            h.key("Enter")
+            assert h.file("pages/t.md") == "- Sam #Person\n  Hours:: 7\n- Sam #Person\n" || h.file("pages/t.md") == "- Sam #Person\n\t- Hours: 7\n- Sam #Person\n"
+            clear_folder(home)
+        }
+    } }
+}
+
+fn Sit.rename_field(mut h: Sit, from: str, to: str) needs { World } {
+    h.a.start_typing(What.DefRename { page: h.a.page, name: from.clone() }, from)
+    h.go()
+    h.type(to)
+    h.key("Enter")
+}
+
+test "a field renamed asks first: in the notes, only in the definition, or not at all" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for answer in ["Cancel", "Only here", "Rename in notes"] {
+            let home = made_home()?
+            let ada = "#Person\nHours: 3\n\n- A note\n"
+            let h = begin(home, [("pages/Person.md", HOURS.clone()), ("pages/Ada.md", ada.clone())])?
+            h.page("Person")
+            h.a.act(Act.View { tag: "Person", view: TagView { sort: "Hours" } })
+            h.rename_field("Hours", "Time")
+            // Nothing is written before the answer.
+            assert h.file("pages/Ada.md") == ada && h.file("pages/Person.md") == HOURS
+            let q = h.a.asking.clone() ?? Asking { question: "", detail: "", yes: "", act: Act.Nothing }
+            assert q.detail == "1 page has a Hours line. Rename it to Time there too? Each file is kept in grove/bak first. Only here renames the definition alone: notes keep their Hours lines, as text."
+            assert q.yes == "Rename in notes" && q.other == "Only here"
+            h.a.paint()
+            assert h.sees("Cancel") && h.sees("Only here") && h.sees("Rename in notes")
+            if answer == "Cancel" { h.key("Escape") }
+            else if answer == "Only here" { h.a.act(q.other_act); h.go() }
+            else { h.key("Enter") }
+            assert h.a.asking is .None
+            let renamed = HOURS.replace("Hours", "Time")
+            assert h.file("pages/Person.md") == (if answer == "Cancel" { HOURS.clone() } else { renamed.clone() })
+            assert h.file("pages/Ada.md") == (if answer == "Rename in notes" { ada.replace("Hours", "Time") } else { ada.clone() })
+            assert h.a.view_of("Person").sort == (if answer == "Cancel" { "Hours" } else { "Time" })
+            if answer == "Only here" {
+                assert h.a.notice == "Renamed the field Hours to Time in #Person's definition. 1 note keep their Hours lines, as text. Its saved sort and group follow."
+                // Undone, the saved sort names the field again.
+                h.key("Cmd+z")
+                assert h.file("pages/Person.md") == HOURS && h.a.view_of("Person").sort == "Hours"
+            }
+            clear_folder(home)
+        }
+    } }
+}
+
+test "a field no note has is renamed without asking, and a tag renamed keeps its table's sort" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Person.md", HOURS.clone())])?
+        h.page("Person")
+        h.a.act(Act.View { tag: "Person", view: TagView { group: "Hours" } })
+        h.rename_field("Hours", "Time")
+        assert h.a.asking is .None
+        assert h.file("pages/Person.md") == HOURS.replace("Hours", "Time")
+        assert h.a.view_of("Person").group == "Time"
+        h.a.start_typing(What.Title { page: h.a.page }, "Person")
+        h.go()
+        h.type("Human")
+        h.key("Enter")
+        assert h.file("pages/Human.md") == HOURS.replace("Hours", "Time")
+        assert h.a.view_of("Human").group == "Time" && h.a.view_of("Person").group == ""
+        clear_folder(home)
+    } }
+}
+
+test "nothing is written into a folder of notes that is not there, and none is made" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let gone = "$home/no/notes"
+        assert (try grove.core.inside(gone, "pages/p.md")) is .Err(_)
+        assert (try grove.core.update_config(gone) { mut c => c.favorites.push("p") }) is .Err(_)
+        assert (try std.sys.Fs.lstat("$home/no")) is .Err(_)
+        clear_folder(home)
+    } }
+}
+
+test "the folder's settings changed outside are read again, and never written over" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/a.md", "- ay\n"), ("pages/b.md", "- bee\n"), ("pages/c.md", "- see\n"), ("journals/2026_01_02.md", "- day\n")])?
+        grove.core.make_dirs("${h.dir}/grove")?
+        h.outside("grove/config.json", "{\"favorites\":[\"a\"]}\n")?
+        assert h.a.favorites == ["a"]
+        // One added outside and not seen yet, one added here.
+        grove.core.write_atomic("${h.dir}/grove/config.json", "{\"favorites\":[\"a\",\"c\"],\"mine\":1}\n")?
+        h.page("b")
+        h.a.act(Act.For { name: "b", id: "favorite" })
+        h.go()
+        assert grove.core.read_config(h.dir).config.favorites == ["a", "c", "b"]
+        assert h.a.favorites == ["a", "c", "b"]
+        assert h.file("grove/config.json").contains("\"mine\"")
+        // How days are named, changed outside.
+        h.outside("grove/config.json", "{\"journalTitleFormat\":\"yyyy-MM-dd\",\"favorites\":[\"b\"]}\n")?
+        assert h.a.g.find("2026-01-02") is .Some(_)
+        assert h.a.favorites == ["b"]
+        clear_folder(home)
+    } }
+}
+
+test "closing after a failed save keeps the unsaved pages in a recovery folder" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n"), ("pages/q.md", "- two\n")])?
+        h.page("p")
+        assert h.at("one")
+        h.type(" typed")
+        // The page's file can't be written from now on.
+        assert (try std.sys.Fs.remove("${h.dir}/pages/p.md")) is .Ok(_)
+        grove.core.make_dirs("${h.dir}/pages/p.md")?
+        assert !h.a.may_close()
+        assert h.a.notice.contains("\"p\" could not be saved") && h.a.notice.contains("Close again to keep the unsaved changes in a recovery folder.")
+        assert h.a.recovered == ""
+        assert h.a.may_close()
+        assert h.a.recovered.len() > 0
+        assert grove.core.text_of(grove.core.read_file("${h.a.recovered}/pages/p.md")?) == "- one typed\n"
+        // Only what could not be saved.
+        assert (try std.sys.Fs.lstat("${h.a.recovered}/pages/q.md")) is .Err(_)
+        let kept = h.a.recovered.clone()
+        assert recovered_notice() == "Grove quit with changes it could not save; they are in $kept."
+        assert recovered_notice() == ""
+        clear_folder(home)
+    } }
+}
+
+test "a tag deleted leaves the favorites, does what was shown, and can take its field lines" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for lines in [false, true] {
+            let home = made_home()?
+            let h = begin(home, [("pages/Person.md", HOURS.clone()), ("pages/Ada.md", "#Person\nHours: 3\n\n- A note\n"), ("grove/config.json", "{\"favorites\":[\"Person\",\"Ada\"]}\n")])?
+            h.a.act(Act.AskDeleteTag { tag: "Person" })
+            h.go()
+            let q = h.a.asking.clone() ?? Asking { question: "", detail: "", yes: "", act: Act.Nothing }
+            assert q.detail.starts_with("Remove #Person from 1 page, and delete its definition?")
+            assert q.other == "Remove field lines too"
+            // A note that gains the tag after the count is not in the plan, and is not written.
+            grove.core.write_atomic("${h.dir}/pages/late.md", "#Person\n\n- late\n")?
+            h.a.act(if lines { q.other_act.clone() } else { q.act.clone() })
+            h.go()
+            assert h.file("pages/late.md") == "#Person\n\n- late\n"
+            assert h.file("pages/Ada.md").contains("Hours") == !lines
+            assert !h.file("pages/Ada.md").contains("#Person")
+            assert h.a.favorites == ["Ada"]
+            assert grove.core.read_config(h.dir).config.favorites == ["Ada"]
+            clear_folder(home)
+        }
+    } }
+}
+
+test "find stays open and takes the keys while pages come and go" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n- two\n")])?
+        h.page("p")
+        h.key("Cmd+f")
+        h.type("t")
+        h.outside("pages/a.md", "- ay\n")?
+        h.type("wo")
+        assert h.a.find is .Some(_) && h.sees("two")
+        assert (h.a.find.clone() ?? Finding {}).query == "two"
+        assert h.file("pages/p.md") == "- one\n- two\n"
+        clear_folder(home)
+    } }
+}
+
+/// A small linear generator: the same rounds every run.
+fn roll(mut seed: u64, n: u64) -> u64 {
+    seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648
+    (seed / 65_536) % n
+}
+
+test "every kind of editor lands on its own page or nowhere while pages come, go and are renamed" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let person = "- Supertag fields\n  supertag-template:: true\n\t- Hours:\n"
+        let choice = "- Supertag fields\n  supertag-template:: true\n\t- Pick:\n\t\t- type: choice\n\t\t- options: a, b\n"
+        let note = "#Person\nHours: 3\n\n- Sam #Person\n\t- Hours: 5\n"
+        let seed: u64 = 7
+        for round in 0..54u64 {
+            let kind = ["title", "header", "block", "options", "add field", "rename field", "new type", "new note", "line"][round % 9]
+            let home = made_home()?
+            let h = begin(home, [("pages/Person.md", person.clone()), ("pages/Choice.md", choice.clone()), ("pages/m.md", note.clone()), ("pages/b.md", "- bee\n"), ("pages/d.md", "- dee\n"), ("pages/p.md", "- pea\n"), ("pages/t.md", "- tea\n")])?
+            if roll(mut seed, 3) == 0 { h.page("b"); h.a.open_beside(h.page_id("d"), NONE); h.go() }
+            let target = if kind == "options" || kind == "rename field" { "pages/Choice.md" } else if kind == "add field" || kind == "new note" { "pages/Person.md" } else { "pages/m.md" }
+            h.page(if kind == "options" || kind == "rename field" { "Choice" } else if kind == "add field" || kind == "new note" { "Person" } else { "m" })
+            let on = h.a.page
+            match kind {
+                "title" => h.a.start_typing(What.Title { page: on }, "m")
+                "header" => h.a.open_field(on, NONE, "Hours")
+                "block" => h.a.open_field(on, h.block_of("Sam"), "Hours")
+                "options" => h.a.start_typing(What.DefOptions { page: on, name: "Pick" }, "a, b")
+                "add field" => h.a.start_typing(What.DefField { page: on }, "")
+                "rename field" => h.a.start_typing(What.DefRename { page: on, name: "Pick" }, "Pick")
+                "new type" => h.a.start_typing(What.NewType { page: on }, "")
+                "new note" => h.a.start_typing(What.NewNote { tag: on }, "")
+                _ => { assert h.at("Sam") }
+            }
+            h.go()
+            let text = match kind { "title" => "zz", "header" | "block" => "42", "options" => "c, d", "add field" => "Extra", "rename field" => "Nu", "new type" => "Thing", "new note" => "Nn", _ => " zz" }
+            h.type(text)
+
+            // Another program: pages nobody is typing on come, go and are renamed; and now and
+            // then the one that is.
+            let others: Vec<(str, str)> = [("pages/b.md", "- bee\n"), ("pages/d.md", "- dee\n"), ("pages/p.md", "- pea\n"), ("pages/t.md", "- tea\n")]
+            let added = 0u64
+            for _ in 0..1 + roll(mut seed, 4) {
+                let k = roll(mut seed, others.len())
+                match roll(mut seed, 4) {
+                    0 => {
+                        let name = ["a", "c", "n", "q", "0"][roll(mut seed, 5)]
+                        let rel = "pages/$name$added.md"
+                        added += 1
+                        grove.core.write_atomic("${h.dir}/$rel", "- new\n")?
+                        others.push((move rel, "- new\n"))
+                    }
+                    1 => { let (rel, was) = others[k].clone(); if was != "(none)" { assert (try std.sys.Fs.remove("${h.dir}/$rel")) is .Ok(_); others[k] = (move rel, "(none)") } }
+                    2 => {
+                        let (rel, was) = others[k].clone()
+                        if was != "(none)" {
+                            assert (try std.sys.Fs.remove("${h.dir}/$rel")) is .Ok(_)
+                            others[k] = (rel.clone(), "(none)")
+                            let to = "pages/e$added.md"
+                            added += 1
+                            grove.core.write_atomic("${h.dir}/$to", was)?
+                            others.push((move to, was.clone()))
+                        }
+                    }
+                    _ => { let (rel, was) = others[k].clone(); if was != "(none)" { let now = "$was- more\n"; grove.core.write_atomic("${h.dir}/$rel", now)?; others[k] = (move rel, move now) } }
+                }
+            }
+            let mine = if kind == "options" || kind == "rename field" { choice.clone() } else if kind == "add field" || kind == "new note" { person.clone() } else { note.clone() }
+            // What is typed into a line is saved as it goes, so its page is left alone.
+            let touched = if kind == "line" { 0 } else { roll(mut seed, 4) }
+            if touched == 1 { mine.push("- synced\n"); grove.core.write_atomic("${h.dir}/$target", mine)? }
+            if touched == 2 { assert (try std.sys.Fs.remove("${h.dir}/$target")) is .Ok(_); mine = "(none)" }
+            h.a.watch_at = 0
+            h.a.watch()
+            h.go()
+            h.key(if kind == "line" { "Escape" } else { "Enter" })
+
+            for x in others { let (rel, want) = x; assert h.file(rel) == want }
+            if kind != "options" && kind != "rename field" { assert h.file("pages/Choice.md") == choice }
+            if kind != "add field" && kind != "new note" { assert h.file("pages/Person.md") == person }
+            if kind != "title" && kind != "header" && kind != "block" && kind != "new type" && kind != "line" { assert h.file("pages/m.md") == note }
+            let done = match kind {
+                "header" => mine.replace("Hours: 3", "Hours: 42")
+                "block" => mine.replace("Hours: 5", "Hours: 42")
+                "options" => mine.replace("a, b", "c, d")
+                "add field" => mine.replace("\t- Hours:\n", "\t- Hours:\n\t- Extra:\n")
+                "rename field" => mine.replace("- Pick:", "- Nu:")
+                "line" => mine.replace("- Sam #Person", "- Sam #Person zz")
+                _ => mine.clone()
+            }
+            let got = h.file(target)
+            if touched == 2 {
+                // A page removed is not written again, and nothing is made in its name.
+                assert got == "(none)"
+                assert h.file("pages/zz.md") == "(none)" && h.file("pages/Nn.md") == "(none)"
+            } else if kind == "title" {
+                let renamed = h.file("pages/zz.md")
+                if touched == 0 { assert renamed == note && got == "(none)" }
+                else { assert renamed == mine && got == "(none)" || renamed == "(none)" && got == mine }
+            } else if kind == "new note" {
+                assert got == mine
+                if touched == 0 { assert h.file("pages/Nn.md").starts_with("#Person") }
+            } else if kind == "new type" {
+                if touched == 0 { assert got.contains("Thing") }
+                assert got.contains("Hours: 3") && got.contains("Sam #Person")
+            } else {
+                if touched == 0 && got != done { std.sys.Stdio.eprintln("round $round $kind: ${h.a.notice}") }
+                if touched == 0 { assert got == done }
+                else { assert got == done || got == mine }
+            }
+            clear_folder(home)
+        }
     } }
 }

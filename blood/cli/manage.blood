@@ -169,6 +169,7 @@ priv fn cmd_recycled(args: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { gr
 priv fn cmd_restore(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error, std.sys.IoError } {
     let named = args.len() == 4 && args[2] == "--as"
     if args.len() != 2 && !named { fail usage("restore <graph> <recycled file> [--as <page name>]") }
+    grove.core.exists_from(args[0])?
     let to = grove.core.restore(args[0], args[1], if named { args[3] } else { "" })?
     // The name it is under now.
     let page = ""
@@ -188,6 +189,7 @@ priv fn cmd_purge(args: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { grove
     let all = has(args, "--all")
     let dry = has(args, "--dry-run")
     if rest.len() != (if all { 1 } else { 2 }) { fail usage("purge <graph> <recycled file>|--all [--dry-run]") }
+    if all { grove.core.exists_from(rest[0])? }
     let done = grove.core.purge(rest[0], rest.view_of()[1..], all, dry)?
     // Refused, or the first failed: nothing went.
     if done.gone.len() == 0 { fail_if(done.failure)? }

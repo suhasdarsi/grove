@@ -254,10 +254,28 @@ def case(a, b, seed, base):
             if cmd == "migrate-tags" and args and sa and sa["converted"]:
                 DONE["converted"] = DONE.get("converted", 0) + 1
             DONE[cmd] = DONE.get(cmd, 0) + (ra[0] == 0)
-        return ""
+        return missing(r, a, b, home, base, seed)
     finally:
         for d in (one, two, home):
             shutil.rmtree(d, ignore_errors=True)
+
+
+def missing(r, a, b, home, base, seed):
+    """A folder of notes that is not there: the same answer from both, and nothing made."""
+    for cmd, args in commands(r) + [("write", ["Ann"]), ("favorites", ["add", "Ann"])]:
+        if cmd == "migrate-tags" and args:
+            continue  # it refuses the plan given, in each decoder's own words
+        answers = []
+        for binary, side in ((a, "a"), (b, "b")):
+            root = "%s/%d-%s-gone" % (base, seed, side)
+            code, out, err = run(binary, home, root + "/notes", cmd, args, b"- x")
+            here = os.path.realpath(base).encode() + ("/%d-%s-gone" % (seed, side)).encode()
+            out, err = [t.replace(here, b"ROOT").replace(root.encode(), b"ROOT") for t in (out, err)]
+            answers.append((code, shown(out), err, os.path.exists(root)))
+            shutil.rmtree(root, ignore_errors=True)
+        if answers[0] != answers[1]:
+            return "seed %d: missing graph: %s %s\n  %s\n  %s" % (seed, cmd, args, answers[0], answers[1])
+    return ""
 
 
 def main():

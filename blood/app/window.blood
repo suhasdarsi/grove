@@ -65,8 +65,6 @@ pub struct Shown {
     features: str = ""
     working: bool = false
     closing: bool = false
-    /// That a page could not be saved has been said once.
-    warned: bool = false
 }
 
 fn key_name(k: ui.KeyIn) -> str {

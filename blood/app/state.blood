@@ -67,7 +67,25 @@ pub enum What {
     NewType { page: u32 }
 }
 
-pub struct Typing { what: What, input: Input, problem: str = "" }
+/// `was` is what the line held when it was opened: what it is written over only while the page
+/// still holds it.
+pub struct Typing { what: What, input: Input, problem: str = "", was: str = "" }
+
+/// The page a line being typed is over, when it is over one.
+fn What.page(w: What) -> Option<u32> {
+    match w {
+        .Title { page } => .Some(page)
+        .PageField { page, .. } => .Some(page)
+        .BlockField { page, .. } => .Some(page)
+        .BlockProp { page, .. } => .Some(page)
+        .DefField { page } => .Some(page)
+        .DefRename { page, .. } => .Some(page)
+        .DefOptions { page, .. } => .Some(page)
+        .NewNote { tag } => .Some(tag)
+        .NewType { page } => .Some(page)
+        .Filter | .Find | .Replace | .RestoreAs { .. } | .Folder => .None
+    }
+}
 
 /// Work for outside the app's own state, done in order by the one who runs it.
 pub enum Effect {
@@ -79,13 +97,19 @@ pub enum Effect {
     Save { all: bool }
     Rename { from: str, to: str }
     TrashPage { name: str }
-    TagDelete { tag: str, fields: bool, sure: bool }
+    /// Counts what deleting a tag would change, and asks.
+    TagDelete { tag: str }
+    /// Carries out the deletion asked about, the field lines gone too or left as text.
+    TagDeleteDo { fields: bool }
     FieldRename { tag: str, from: str, to: str }
+    /// The rename asked about: in the notes too, or in the definition alone.
+    FieldRenameDo { notes: bool }
     LoadTrash
     Restore { file: str, name: str }
     Purge { file: str }
     EmptyTrash
-    Favorites
+    /// Adds a favorite, or takes it out.
+    Favorite { name: str, on: bool }
     Keep { key: str, value: str }
     KeepFlag { key: str, on: bool }
     KeepNumber { key: str, n: i64 }
@@ -131,6 +155,12 @@ pub struct App {
     pub shared: Shared = Shared {}
     /// The favorites as the folder keeps them.
     pub kept_favorites: Vec<str> = []
+    /// The folder's settings file as last read or written here.
+    config_stamp: str = ""
+    /// When closing was last refused for a page that would not save, and where what could not
+    /// be saved was then kept.
+    quit_asked: i64 = 0
+    recovered: str = ""
     pub diagrams: Map<str, Diagram> = Map.new<str, Diagram>()
     pub updates: Updates = Updates {}
     /// Every sheet on the screen, the note's first; none while there is only the note.
@@ -250,6 +280,13 @@ pub struct App {
     pub plan: Option<grove.core.TagPlan> = .None
     /// Asked and waiting for a yes.
     pub asking: Option<Asking> = .None
+    /// The field rename counted and asked about.
+    pub field_plan: Option<grove.core.FieldRenamePlan> = .None
+    /// The tag deletion asked about: keeping its field lines, and removing them.
+    tag_plans: Option<(grove.core.TagDeletion, grove.core.TagDeletion)> = .None
+    /// Fields renamed this session, each name to the other, by tag view and name: a saved sort
+    /// or group follows an undo.
+    field_renames: Map<str, str> = Map.new<str, str>()
     pub todo: Vec<Effect> = []
     pub blink_from: i64 = 0
     pub side_total: f32 = 0.0
@@ -261,7 +298,8 @@ pub struct App {
     pub seed: str = ""
 }
 
-pub struct Asking { question: str, detail: str, yes: str, act: Act }
+/// `other` is a second answer beside yes, when there is one.
+pub struct Asking { question: str, detail: str, yes: str, act: Act, other: str = "", other_act: Act = Act.Nothing }
 
 pub struct Finding { query: str = "", with: str = "", replacing: bool = false, at: u64 = 0, found: Vec<Match> = [], regex: bool = false, bad: str = "" }
 

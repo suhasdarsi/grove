@@ -117,6 +117,12 @@ pub fn apply_field_rename(plan: FieldRenamePlan, stamp: str) -> RenameResult nee
     res
 }
 
+/// Whether `data` is the file as the plan counted it.
+pub fn FieldRenamePlan.counted(p: FieldRenamePlan, file: str, data: [u8]) -> bool {
+    for i in 0..p.files.len() { if p.files[i].file == file { return p.sums[i] == checksum(data) } }
+    false
+}
+
 /// The files of a count that are not as the plan counted them, either way, and why.
 priv fn FieldRenamePlan.differs(p: FieldRenamePlan, files: [Rewrite], skip: [str]) -> Vec<RenameFile> {
     let out: Vec<RenameFile> = []

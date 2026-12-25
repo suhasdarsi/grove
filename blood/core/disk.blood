@@ -222,8 +222,28 @@ priv fn resolved(path: str) -> str needs { std.sys.Fs } fails { Error } {
     }
 }
 
+/// Fails when `path` is not there, naming the first part of it that is missing.
+pub fn exists_from(path: str) needs { std.sys.Fs } fails { Error } {
+    if !is_missing(path) { return }
+    let at = path.clone()
+    loop {
+        let up = parent_dir(at)
+        if up == at || !is_missing(up) { break }
+        at = move up
+    }
+    let up = parent_dir(at)
+    let named = at.clone()
+    if up != at && up.starts_with("/") {
+        let real = try { std.sys.Fs.resolve(up)? } catch { e => fail io_error(e) }
+        named = std.path.join(real, std.path.file_name_in(std.path.host_flavor(), at) ?? "")
+    }
+    fail Error.new("lstat $named: no such file or directory")
+}
+
 /// Refuses a path in the graph that leads out of it through a symbolic link.
 pub fn within(graph: str, sub: str) needs { std.sys.Fs } fails { Error } {
+    // A folder of notes that is not there is never made by writing into it.
+    exists_from(graph)?
     let root = try { std.sys.Fs.resolve(graph)? } catch { e => fail io_error(e) }
     let real = resolved(std.path.join(root, sub))?
     if real != root && !real.starts_with("$root/") {

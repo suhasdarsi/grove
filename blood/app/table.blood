@@ -173,7 +173,7 @@ fn App.tag_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
         }
         list = move kept
     }
-    let v = a.set.view_of(name)
+    let v = a.view_of(name)
     if a.table_of != name { a.table_of = name.clone(); a.table_x = 0.0 }
     rows.push(Row { kind: .TagTitle, page: p, label: name.clone(), detail: if low.len() > 0 { "${list.len()} of ${all.len()}" } else { "${all.len()}" } })
     let (cols, hidden) = a.table_fields(name, a.found("#$name"), defs, v)
@@ -305,7 +305,7 @@ fn App.paint_tools(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let p = a.look.pal
     let st = a.look.ts.ui
     a.frame.rect(left, top + 38.0, right - left, 1.0, p.divider.with_alpha(0.62))
-    let v = a.set.view_of(r.label)
+    let v = a.view_of(r.label)
     let x = left
     // From the right: New, what else can be done, the filter, then the sort and group.
     let nw = a.wide("New", st.weighted(500)) + 16.0 + 15.0 + 4.0
@@ -351,7 +351,7 @@ fn App.paint_tools(mut a: App, r: Row, left: f32, right: f32, top: f32) {
 fn App.paint_table_head(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let p = a.look.pal
     let tag = a.name(r.page)
-    let v = a.set.view_of(tag)
+    let v = a.view_of(tag)
     let at = table_columns(r.cells.len() - 1 - (if r.open { 1 } else { 0 }), right - left, r.open)
     let st = a.look.ts.caption
     a.frame.rect(left, top + 31.0, right - left, 1.0, p.divider.with_alpha(0.62))

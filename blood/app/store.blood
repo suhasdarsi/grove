@@ -63,6 +63,13 @@ fn launch_folder(saved: str) -> (str, bool, str) needs { World } fails { grove.c
 /// Reads the settings and the notes they say, falling back on the usual folder, and says why,
 /// when the chosen one cannot be opened: a folder that is gone is never made anew.
 pub fn launch() -> App needs { World } fails { grove.core.Error } {
+    let a = launch_chosen()?
+    let kept = recovered_notice()
+    if kept.len() > 0 { a.say(kept) }
+    a
+}
+
+fn launch_chosen() -> App needs { World } fails { grove.core.Error } {
     let set = load_settings(settings_path())
     if std.sys.Env.var_non_empty("GROVE_GRAPH") is .Some(_) { set.shared = false }
     if set.shared {
@@ -84,6 +91,7 @@ pub fn open_app(move set: Settings, dir: str, made: bool, notice: str) -> App ne
     a.favorites = []
     for f in read.config.favorites { if !a.is_favorite(f) { a.favorites.push(f.clone()) } }
     a.kept_favorites = a.favorites.clone()
+    a.config_stamp = stamp_of("$dir/${grove.core.CONFIG_FILE}")
     a.restyle()
     a.load_recent()
     a.show(Place { screen: .Journal })
@@ -244,6 +252,7 @@ pub fn App.watch(mut a: App) needs { World } {
             .Err(e) => { a.shared.issue = "Shared folder unavailable. ${e.message}"; return }
         }
     }
+    a.read_settings()
     let known = Map.new<str, u64>()
     for i in 0..a.g.pages.len() { if a.g.pages[i].has_file() { known.insert(a.g.pages[i].file.clone(), i) } }
     let seen = Map.new<str, bool>()
@@ -274,8 +283,10 @@ pub fn App.watch(mut a: App) needs { World } {
     // How days are named is not known while the folder's settings are away: pages keep theirs.
     if again && grove.core.cloud_placeholder("${a.g.dir}/${grove.core.CONFIG_FILE}") { again = false; changed = true }
     if again {
+        let before = a.notice.clone()
         a.reload(true)
-        if shown.len() > 0 { a.say("$shown was removed on disk.") }
+        // That something typed was not saved matters more.
+        if shown.len() > 0 && (a.notice == before || !a.notice.ends_with("was not saved.")) { a.say("$shown was removed on disk.") }
     } else if changed { a.defs = a.g.defs(); a.turns += 1; a.stale = true }
 }
 
@@ -310,6 +321,7 @@ fn App.take_page(mut a: App, i: u64, move data: Vec<u8>) needs { World } {
     // Said first: that something typed was not saved matters more.
     if seen { a.say("$name changed on disk and was reloaded.") }
     a.find_held(held)
+    a.refind()
 }
 
 /// What the disk replaced, or removed, as a step of undo.
@@ -340,6 +352,10 @@ pub fn App.reload(mut a: App, outside: bool) needs { World } {
     let dir = a.g.dir.clone()
     let g = match try grove.core.load_graph(dir) { .Ok(g) => g.clone(), .Err(e) => { a.say(e.message.clone()); return } }
     keep_away(mut g, a.g)
+    // Every page keeps its number, so whatever holds one still holds that page, or one with no
+    // file where it was.
+    g.keep_places(a.g, [now_named(renamed, name) for name in old_names])
+    let gone: Vec<bool> = [a.g.pages[i].has_file() && !g.pages[i].has_file() for i in 0..a.g.pages.len()]
     a.g = move g
     a.take_files()
     a.stamp_files()
@@ -353,6 +369,9 @@ pub fn App.reload(mut a: App, outside: bool) needs { World } {
     a.sheets.clear()
     a.at = 0
     a.active = 0
+    a.drop_gone_typing(gone)
+    let find = a.find.clone()
+    let filter = a.filter.clone()
     if held.sheets.len() > 0 {
         let s = held.sheets[0].clone()
         a.show(Place { screen: s.screen, name: s.name.clone(), untagged: a.untagged, scroll: s.scroll })
@@ -370,6 +389,25 @@ pub fn App.reload(mut a: App, outside: bool) needs { World } {
     if active > 0 { a.take_sheet(active); a.active = active }
     if outside { a.carry_history(old_names, had, bases, restoring, seen, docs) } else { a.undo.clear(); a.redo.clear(); a.undoable_rename = .None }
     a.find_held(held)
+    // The bar of find and a table's filter stay, over what is there now.
+    a.find = find
+    a.filter = filter
+    a.refind()
+}
+
+/// What find had marked names blocks of pages as they were: they are looked for again.
+fn App.refind(mut a: App) {
+    if a.find.take() is .Some(f) { f.found = []; a.find = .Some(move f); a.seek(true) }
+}
+
+/// What is typed over a page that has gone is dropped, saying so.
+fn App.drop_gone_typing(mut a: App, gone: Vec<bool>) {
+    let .Some(t) = a.typing.clone() else { return }
+    let .Some(p) = t.what.page() else { return }
+    if p.to_u64() >= gone.len() || !gone[p.to_u64()] { return }
+    a.typing = .None
+    let text = grove.core.trim(t.input.text).to_owned()
+    if text != grove.core.trim(t.was) { a.say("${a.name(p)} was removed on disk, so “$text” was not saved.") }
 }
 
 /// The steps of undo after pages came or went: each follows its page by name. A page changed or
@@ -453,8 +491,10 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
                 .Ok(done) => {
                     let linking = a.rewritten_pages(from)
                     let next = a.page_named(to)
+                    let (was_key, key) = (a.view_key(from), a.view_key(to))
+                    if was_key != key { if a.set.tag_views.get_cloned(was_key) is .Some(v) { a.set.set_view(was_key, TagView {}); a.set.set_view(key, v) } }
                     let favorite = a.is_favorite(from)
-                    if favorite { a.favorites = [if grove.core.same_name(f, from) { to.clone() } else { f.clone() } for f in a.favorites]; a.keep_favorites() }
+                    if favorite { a.change_favorites { list => unique_names([if grove.core.same_name(f, from) { to.clone() } else { f.clone() } for f in list]) } }
                     for i in 0..a.back.len() { if grove.core.same_name(a.back[i].name, from) { a.back[i].name = to.clone() } }
                     a.edit = .None
                     a.renamed = [from.clone(), to.clone()]
@@ -480,7 +520,7 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
             let file = if a.g.find(name) is .Some(p) { a.g.pages[p.to_u64()].file.clone() } else { "" }
             match try a.g.trash(name) {
                 .Ok(_) => {
-                    if a.is_favorite(name) { a.favorites = [f.clone() for f in a.favorites if !grove.core.same_name(f, name)]; a.keep_favorites() }
+                    if a.is_favorite(name) { a.change_favorites { list => [f.clone() for f in list if !grove.core.same_name(f, name)] } }
                     a.screen = .Journal
                     a.reload(false)
                     a.say("“$name” is in Trash.")
@@ -488,18 +528,16 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
                 .Err(e) => a.say("Not moved to Trash: ${e.message}")
             }
         }
-        .TagDelete { tag, fields, sure } => a.delete_tag(tag, fields, sure)
-        .FieldRename { tag, from, to } => {
-            if !a.all_saved() { return }
-            let failed = try {
-                let plan = grove.core.plan_field_rename(dir, tag, from, to)?
-                let res = grove.core.apply_field_rename(plan, grove.core.backup_stamp())?
-                res.failure.clone()
-            } catch { e => e.message.clone() }
-            // A column shown stays shown under its new name.
-            if a.columns_shown.contains(column_key(tag, from)) { a.columns_shown.push(column_key(tag, to)) }
-            a.reload(false)
-            a.say(if failed.len() > 0 { failed } else { "$from is now $to in every note." })
+        .TagDelete { tag } => a.ask_delete_tag(tag)
+        .TagDeleteDo { fields } => {
+            let .Some(plans) = a.tag_plans.take() else { return }
+            let (kept, removed) = plans
+            a.delete_tag(if fields { removed } else { kept })
+        }
+        .FieldRename { tag, from, to } => a.ask_field_rename(tag, from, to)
+        .FieldRenameDo { notes } => {
+            let .Some(plan) = a.field_plan.take() else { return }
+            if notes { a.rename_field_in_notes(plan) } else { a.rename_field_here(plan) }
         }
         .LoadTrash => { match try grove.core.list_recycled(dir) { .Ok(l) => a.trash = l.clone(), .Err(e) => a.say(e.message.clone()) }; a.stale = true }
         .Restore { file, name } => {
@@ -515,13 +553,17 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
         }
         .Purge { file } => a.purge([t.clone() for t in a.trash if t.file == file])
         .EmptyTrash => a.purge(a.trash.clone())
-        .Favorites => a.keep_favorites()
+        .Favorite { name, on } => a.change_favorites { list =>
+            let out = [f.clone() for f in list if !grove.core.same_name(f, name)]
+            if on { out.push(name.clone()) }
+            out
+        }
         .Keep { key, value } => a.set.put_text(key, value)
         .KeepFlag { key, on } => a.set.put_flag(key, on)
         .KeepNumber { key, n } => a.set.put_number(key, n)
         .KeepKey { id, key } => a.set.put("keys", id, std.json.encode(key))
         .DropKey { id } => a.set.put("keys", id, "")
-        .KeepView { tag, view } => a.set.set_view(tag, view)
+        .KeepView { tag, view } => a.set.set_view(a.view_key(tag), view)
         .PlanTags => { let _ = a.save(true); a.plan = match try grove.core.plan_page_tags(dir) { .Ok(p) => .Some(p.clone()), .Err(e) => { a.say(e.message.clone()); .None } }; a.stale = true }
         .ApplyTags => {
             if !a.all_saved() { return }
@@ -547,6 +589,113 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
     }
 }
 
+/// Counts what renaming a tag's field would change: with nothing in notes or queries, the
+/// definition is renamed at once; else that is asked first.
+fn App.ask_field_rename(mut a: App, tag: str, from: str, to: str) needs { World } {
+    a.field_plan = .None
+    if !a.all_saved() { return }
+    let plan = match try grove.core.plan_field_rename(a.g.dir, tag, from, to) {
+        .Ok(p) => p.clone()
+        .Err(e) => { a.say("Could not rename the field: ${e.message.replace("not renamed: ", "")}. Nothing was changed."); return }
+    }
+    if plan.pages + plan.blocks == 0 && plan.queries == 0 && plan.left.len() == 0 { a.rename_field_here(plan); return }
+    a.ask("Rename the field ${plan.from} to ${plan.to}", field_rename_asks(plan), "Rename in notes", Act.Do { effect: Effect.FieldRenameDo { notes: true } })
+    if a.asking.take() is .Some(q) { q.other = "Only here"; q.other_act = Act.Do { effect: Effect.FieldRenameDo { notes: false } }; a.asking = .Some(move q) }
+    a.field_plan = .Some(move plan)
+}
+
+fn queries(n: u64) -> str { if n == 1 { "1 live query" } else { "$n live queries" } }
+
+/// What the rename asks: the counts, and what each answer does.
+fn field_rename_asks(plan: grove.core.FieldRenamePlan) -> str {
+    let have: Vec<str> = []
+    if plan.pages > 0 { have.push(plural(plan.pages, "page")) }
+    if plan.blocks > 0 { have.push(plural(plan.blocks, "block")) }
+    let out = ""
+    if have.len() > 0 { out = "${std.text.join(have, " and ")} ${if plan.pages + plan.blocks == 1 { "has" } else { "have" }} a ${plan.from} line" }
+    if plan.queries > 0 {
+        if out.len() > 0 { out.push(", and ") }
+        out.push("${queries(plan.queries)} ${if plan.queries == 1 { "names" } else { "name" }} it")
+    }
+    let said = if out.len() > 0 { "$out. Rename it to ${plan.to} there too? Each file is kept in grove/bak first. Only here renames the definition alone: notes keep their ${plan.from} lines, as text." }
+    else { "No note has a ${plan.from} line. Rename it to ${plan.to}?" }
+    "$said${not_updated(plan.left, plan.from)}"
+}
+
+/// The queries a rename leaves as written.
+fn not_updated(left: Vec<grove.core.QueryNote>, from: str) -> str {
+    if left.len() == 0 { return "" }
+    let pages: Vec<str> = []
+    for q in left { if !pages.contains(q.page) { pages.push(q.page.clone()) } }
+    " Not updated: ${queries(left.len())} mentioning $from that ${if left.len() == 1 { "is" } else { "are" }} not a valid one-line query, on ${std.text.join(pages, ", ")}."
+}
+
+/// Moves the tag's saved sort and group, and a column shown, to the field's new name. Says
+/// whether a sort or group moved.
+fn App.carry_field_view(mut a: App, tag: str, from: str, to: str) -> bool needs { World } {
+    if a.columns_shown.contains(column_key(tag, from)) { a.columns_shown.push(column_key(tag, to)) }
+    let key = a.view_key(tag)
+    // Either way: an undo takes it back.
+    a.field_renames.insert("$key\n${grove.core.lower(from)}", to.clone())
+    a.field_renames.insert("$key\n${grove.core.lower(to)}", from.clone())
+    let v = a.set.view_of(key)
+    let moved = TagView { sort: if grove.core.same_name(v.sort, from) { to.clone() } else { v.sort.clone() }, desc: v.desc, group: if grove.core.same_name(v.group, from) { to.clone() } else { v.group.clone() } }
+    if moved == v { return false }
+    a.set.set_view(key, moved)
+    true
+}
+
+/// Renames the field in the definition alone: one edit of the tag's page, saved at once, and
+/// only from the bytes the count read.
+fn App.rename_field_here(mut a: App, plan: grove.core.FieldRenamePlan) needs { World } {
+    if !a.all_saved() { return }
+    let .Some(p) = a.g.find(plan.tag) else { a.say("Could not rename the field: #${plan.tag} has no page. Nothing was changed."); return }
+    let file = a.g.pages[p.to_u64()].file.clone()
+    let disk = match try grove.core.read_file("${a.g.dir}/${plan.definition}") { .Ok(b) => b.clone(), .Err(_) => [] }
+    if file != plan.definition || !plan.counted(plan.definition, disk) || !plan.counted(plan.definition, a.g.pages[p.to_u64()].doc.to_bytes()) {
+        a.say("Not renamed: 1 file changed since it was counted; nothing was written, count again. Not written: ${plan.definition} (it changed since it was counted).")
+        return
+    }
+    a.cur = p
+    let from = plan.from.clone()
+    let to = plan.to.clone()
+    if !a.change({ mut d => try { let _ = d.rename_definition_field(from, to)?; "" } catch { e => e.message.clone() } }) { return }
+    a.defs = a.g.defs()
+    if !a.save(true) { a.say("Renamed the field in the definition, but it is not saved yet."); return }
+    let views = a.carry_field_view(plan.tag, plan.from, plan.to)
+    let said = "Renamed the field ${plan.from} to ${plan.to} in #${plan.tag}'s definition."
+    let n = plan.pages + plan.blocks
+    if n > 0 { said.push(" ${plural(n, "note")} keep their ${plan.from} lines, as text.") }
+    if plan.queries > 0 { said.push(" ${queries(plan.queries)} still ${if plan.queries == 1 { "names" } else { "name" }} ${plan.from}.") }
+    if views { said.push(" Its saved sort and group follow.") }
+    said.push(not_updated(plan.left, plan.from))
+    a.say(said)
+}
+
+/// Renames the field in its definition, every note's line and every query, on disk, then reads
+/// the notes back.
+fn App.rename_field_in_notes(mut a: App, plan: grove.core.FieldRenamePlan) needs { World } {
+    if !a.all_saved() { return }
+    let res = match try grove.core.apply_field_rename(plan, grove.core.backup_stamp()) {
+        .Ok(r) => r.clone()
+        .Err(e) => { a.reload(false); a.say("Could not rename the field: ${e.message.replace("not renamed: ", "")}. Nothing was changed."); return }
+    }
+    let views = res.definition && a.carry_field_view(plan.tag, plan.from, plan.to)
+    a.reload(false)
+    let said = if res.definition {
+        let s = "Renamed the field ${plan.from} to ${plan.to} in #${plan.tag}'s definition, ${plural(res.values, "note")}"
+        if res.queries > 0 { s.push(" and ${queries(res.queries)}") }
+        s.push(".")
+        if views { s.push(" Its saved sort and group follow.") }
+        s
+    } else { "Not renamed: ${res.failure.replace("not renamed: ", "")}." }
+    for f in res.not_written { said.push(" Not written: ${f.file} (${f.error}).") }
+    if res.definition { said.push(not_updated(plan.left, plan.from)) }
+    if res.rolled_back.len() > 0 { said.push(" Put back as they were: ${std.text.join([f.file.clone() for f in res.rolled_back], ", ")}.") }
+    for f in res.changed { said.push(" ${f.file} changed after it was written; left as it is now.") }
+    a.say(said)
+}
+
 fn App.purge(mut a: App, list: Vec<grove.core.Recycled>) needs { World } {
     match try grove.core.purge_entries(a.g.dir, list, false) {
         .Ok(p) => a.say(if p.failure.len() > 0 { p.failure.clone() } else if p.left.len() > 0 { "${plural(p.left.len(), "page")} changed since and stayed." } else { "Deleted ${plural(p.gone.len(), "page")} for good." })
@@ -555,25 +704,225 @@ fn App.purge(mut a: App, list: Vec<grove.core.Recycled>) needs { World } {
     a.todo.push(.LoadTrash)
 }
 
-fn App.keep_favorites(mut a: App) needs { World } {
-    let list = a.favorites.clone()
-    if (try grove.core.update_config(a.g.dir, { mut c => c.favorites = list.clone() })) is .Err(e) { a.favorites = a.kept_favorites.clone(); a.say("Favorites were not changed: ${e.message}"); return }
-    a.kept_favorites = move list
+// ---- closing
+
+/// The longest file name a recovery writes, in bytes: under every disk's 255.
+const MAX_RECOVERED_NAME: u64 = 200
+
+/// Whether the window may close: what is being typed is taken, and every page saved. A save that
+/// keeps failing (a read-only file, a full or unplugged disk) must not keep Grove open for good:
+/// asked again within ten seconds, the unsaved pages are written into a folder of Grove's own.
+pub fn App.may_close(mut a: App) -> bool needs { World } {
+    if a.commit_value() { let _ = a.settle() }
+    if a.save(true) || a.recovered.len() > 0 { return true }
+    if a.quit_asked == 0 || a.now - a.quit_asked > 10_000 {
+        a.quit_asked = a.now
+        let failed: Vec<str> = []
+        let why = ""
+        for i in 0..a.files.len() {
+            if !a.files[i].dirty { continue }
+            failed.push("\"${a.g.pages[i].name}\"")
+            if why.len() == 0 { why = a.files[i].failed.clone() }
+        }
+        failed.sort()
+        a.say("Not closed: ${std.text.join(failed, ", ")} could not be saved ($why). Close again to keep the unsaved changes in a recovery folder.")
+        return false
+    }
+    match try a.recover_unsaved() {
+        .Ok(_) => true
+        .Err(e) => { a.say("Not closed: could not keep the unsaved changes (${e.message})."); false }
+    }
 }
 
-/// Counts what deleting a tag would change and asks; once sure, does it.
-fn App.delete_tag(mut a: App, tag: str, fields: bool, sure: bool) needs { World } {
-    if !a.all_saved() { return }
-    let dir = a.g.dir.clone()
-    let plan = match try grove.core.plan_tag_deletion(dir, tag, fields) { .Ok(p) => p.clone(), .Err(e) => { a.say(e.message.clone()); return } }
-    if !sure {
-        a.ask("Delete the tag #$tag?", "It comes off ${plural(plan.pages, "page")} and ${plural(plan.blocks, "block")}, and its fields are no longer defined. Their values stay as text. Every file is kept in grove/bak first.", "Delete tag", Act.Do { effect: Effect.TagDelete { tag: tag.clone(), fields, sure: true } })
+/// Takes the value being typed over a field, as closing does; says whether there was one.
+fn App.commit_value(mut a: App) -> bool {
+    let .Some(t) = a.typing.clone() else { return false }
+    match t.what {
+        .PageField { .. } | .BlockField { .. } | .BlockProp { .. } | .DefField { .. } | .DefOptions { .. } => { a.end_typing(true); true }
+        _ => false
+    }
+}
+
+/// When there is no staying (the window is gone already), what cannot be saved is kept.
+pub fn App.keep_unsaved(mut a: App) needs { World } {
+    if a.recovered.len() > 0 || a.save(true) { return }
+    let _ = try a.recover_unsaved()
+}
+
+/// Writes every page that could not be saved into a new folder under Grove's settings folder, as
+/// the Markdown that would have been saved, and notes it for the next launch.
+fn App.recover_unsaved(mut a: App) needs { World } fails { grove.core.Error } {
+    let set = settings_path()
+    if set.len() == 0 { fail grove.core.Error.new("there is no settings folder to keep them in") }
+    let parent = "${grove.core.parent_dir(set)}/Recovered"
+    grove.core.make_dirs(parent)?
+    let stamp = grove.core.backup_stamp()
+    let name = "${stamp[..10]} ${stamp[11..13]}${stamp[14..16]}${stamp[17..19]}"
+    // Never into an earlier recovery.
+    let dir = "$parent/$name"
+    let n: u64 = 1
+    loop {
+        match try std.sys.Fs.create_dir_mode(dir, 0o755) {
+            .Ok(_) => break
+            .Err(e) => {
+                if e.kind != std.sys.IoKind.Exists || n > 999 { fail grove.core.io_error(e) }
+                n += 1
+                dir = "$parent/$name $n"
+            }
+        }
+    }
+    let kept: u64 = 0
+    for i in 0..a.files.len() {
+        if !a.files[i].dirty { continue }
+        keep_recovered(dir, a.g.file_of(i.to_u32()), a.g.pages[i].name, a.g.pages[i].doc.to_bytes())?
+        kept += 1
+    }
+    if kept == 0 {
+        let _ = try std.sys.Fs.remove(dir)
+        fail grove.core.Error.new("no page to keep")
+    }
+    a.recovered = dir.clone()
+    // Each recovery adds a line, so none goes unmentioned.
+    let mark = "$parent/unseen"
+    let said = match try grove.core.read_file(mark) { .Ok(b) => grove.core.text_of(b), .Err(_) => "" }
+    let _ = try grove.core.write_atomic(mark, "$said$dir\n")
+}
+
+/// Writes one page's text into the recovery folder, at its place, or, when no file can have that
+/// name or one is there already, at a numbered short one named in names.txt. Every file is made
+/// new: one page never writes over another's.
+fn keep_recovered(dir: str, rel: str, page: str, data: [u8]) needs { std.sys.Fs } fails { grove.core.Error } {
+    let path = "$dir/$rel"
+    let up = grove.core.parent_dir(path)
+    grove.core.make_dirs(up)?
+    let file = std.path.file_name(path) ?? "page.md"
+    let base = if file.ends_with(".md") { file[..file.len() - 3].clone() } else { file.clone() }
+    let cut = std.num.min(base.len(), MAX_RECOVERED_NAME - 16)
+    while cut > 0 && !base.is_char_boundary(cut) { cut -= 1 }
+    let short = base[..cut].clone()
+    for i in 0..1001u64 {
+        let at = if i > 0 || file.len() > MAX_RECOVERED_NAME { "$up/$short (${std.num.max(i, 1)}).md" } else { path.clone() }
+        let made = try {
+            let fd = std.sys.Fs.open(at, std.sys.OpenHow.CreateNew)?
+            defer std.sys.Fs.close_quiet(move fd)
+            std.sys.Fs.write_all(fd, data)?
+            std.sys.Fs.sync(fd, std.os.SyncMode.Stable)?
+            true
+        } catch { e => { if e.kind != std.sys.IoKind.Exists { fail grove.core.io_error(e) }; false } }
+        if !made { continue }
+        if at != path {
+            let names = "$dir/names.txt"
+            let said = match try grove.core.read_file(names) { .Ok(b) => grove.core.text_of(b), .Err(_) => "" }
+            grove.core.write_atomic(names, "$said${at[dir.len() + 1..]} is the page $page\n")?
+        }
         return
     }
+    fail grove.core.Error.new("no free name for $page in $dir")
+}
+
+/// Names the folders unsaved pages were kept in when Grove last quit, once.
+fn recovered_notice() -> str needs { World } {
+    let set = settings_path()
+    if set.len() == 0 { return "" }
+    let mark = "${grove.core.parent_dir(set)}/Recovered/unseen"
+    let .Ok(data) = try grove.core.read_file(mark) else { return "" }
+    let _ = try std.sys.Fs.remove(mark)
+    let dirs = [grove.core.trim(d).to_owned() for d in std.text.split(grove.core.text_of(data), "\n") if grove.core.trim(d).len() > 0]
+    if dirs.len() == 0 { return "" }
+    let where = dirs[dirs.len() - 1].clone()
+    if dirs.len() > 1 { where = "${std.text.join(dirs.view_of()[..dirs.len() - 1].to_vec(), ", ")} and $where" }
+    "Grove quit with changes it could not save; they are in $where."
+}
+
+/// Makes a change to the folder's favorites as its settings file holds them now, so what another
+/// program wrote there stays.
+fn App.change_favorites(mut a: App, edit: |Vec<str>| -> Vec<str>) needs { World } {
+    let list: Vec<str> = []
+    if (try grove.core.update_config(a.g.dir, { mut c => c.favorites = edit(c.favorites.clone()); list = c.favorites.clone() })) is .Err(e) { a.favorites = a.kept_favorites.clone(); a.say("Favorites were not changed: ${e.message}"); return }
+    a.favorites = unique_names(list)
+    a.kept_favorites = a.favorites.clone()
+    a.config_stamp = stamp_of("${a.g.dir}/${grove.core.CONFIG_FILE}")
+}
+
+/// Names without the later ones that differ only in case.
+fn unique_names(names: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in names { if !grove.core.has_tag(out, n) { out.push(n.clone()) } }
+    out
+}
+
+/// Takes in the folder's settings when another program wrote them: the favorites, and how
+/// journals are named.
+fn App.read_settings(mut a: App) needs { World } {
+    let path = "${a.g.dir}/${grove.core.CONFIG_FILE}"
+    let stamp = stamp_of(path)
+    if stamp == a.config_stamp || grove.core.cloud_placeholder(path) { return }
+    let read = grove.core.read_config(a.g.dir)
+    // A file half written, or not Grove's to read: what is held stays.
+    if read.problem.len() > 0 { return }
+    let format = read.config.format()
+    if format != a.g.format && !a.save(true) { return }
+    a.config_stamp = move stamp
+    a.favorites = unique_names(read.config.favorites.clone())
+    a.kept_favorites = a.favorites.clone()
+    a.stale = true
+    if format == a.g.format { return }
+    let (renamed, _, _) = a.days_renamed(format)
+    a.follow_days(renamed)
+    a.reload(true)
+}
+
+/// Counts what deleting a tag would change, with its field lines and without, and asks.
+fn App.ask_delete_tag(mut a: App, tag: str) needs { World } {
+    a.tag_plans = .None
+    if !a.all_saved() { return }
+    let dir = a.g.dir.clone()
+    let kept = match try grove.core.plan_tag_deletion(dir, tag, false) { .Ok(p) => p.clone(), .Err(e) => { a.say("Could not read what #$tag is on: ${e.message}"); return } }
+    let removed = match try grove.core.plan_tag_deletion(dir, tag, true) { .Ok(p) => p.clone(), .Err(e) => { a.say("Could not read what #$tag is on: ${e.message}"); return } }
+    let name = kept.tag.clone()
+    let parts: Vec<str> = []
+    if kept.pages > 0 { parts.push(plural(kept.pages, "page")) }
+    if kept.blocks > 0 { parts.push(plural(kept.blocks, "block")) }
+    let said = "Remove #$name"
+    if parts.len() > 0 { said.push(" from ${std.text.join(parts, " and ")}") }
+    if kept.definition { said.push(if parts.len() > 0 { ", and delete its definition" } else { " and delete its definition" }) }
+    said.push("? Each file is kept in grove/bak first.")
+    if parts.len() == 0 && !kept.definition { said = "Nothing has #$name and it has no definition." }
+    if removed.fields > 0 { said.push(" Its field lines stay as text, unless the ${plural(removed.fields, "field line")} are removed too.") }
+    a.ask("Delete the tag #$name?", said, "Delete tag", Act.Do { effect: Effect.TagDeleteDo { fields: false } })
+    if removed.fields > 0 { if a.asking.take() is .Some(q) { q.other = "Remove field lines too"; q.other_act = Act.Do { effect: Effect.TagDeleteDo { fields: true } }; a.asking = .Some(move q) } }
+    a.tag_plans = .Some((move kept, move removed))
+}
+
+/// Carries out the plan asked about, as it was shown (a file changed since is left as it is),
+/// and lets go of what was the tag's: its saved view, and its favorite when its page went.
+fn App.delete_tag(mut a: App, plan: grove.core.TagDeletion) needs { World } {
+    if !a.all_saved() { return }
+    let tag = plan.tag.clone()
+    let dir = a.g.dir.clone()
     match try grove.core.apply_tag_deletion(dir, plan, grove.core.backup_stamp()) {
-        .Ok(r) => { a.screen = .Journal; a.reload(false); a.go(.Pages); a.say(if r.failure.len() > 0 { r.failure.clone() } else { "Deleted #$tag." }) }
+        .Ok(r) => {
+            if r.recycled.len() > 0 && a.is_favorite(tag) { a.change_favorites { list => [f.clone() for f in list if !grove.core.same_name(f, tag)] } }
+            if r.failure.len() == 0 || r.definition { a.set.set_view(a.view_key(tag), TagView {}) }
+            a.screen = .Journal
+            a.reload(false)
+            a.go(.Pages)
+            a.say(tag_delete_notice(tag, r))
+        }
         .Err(e) => { a.reload(false); a.say(e.message.clone()) }
     }
+}
+
+/// What a delete did, and what it did not.
+fn tag_delete_notice(tag: str, r: grove.core.TagDeletion) -> str {
+    let out = if r.failure.len() > 0 { "#$tag was not fully deleted: ${r.failure}." } else { "Deleted #$tag:" }
+    out.push(" removed from ${plural(r.pages, "page")} and ${plural(r.blocks, "block")}")
+    if r.fields > 0 { out.push(", ${plural(r.fields, "field line")} removed") }
+    if r.fields_kept > 0 { out.push(", ${plural(r.fields_kept, "field line")} kept (more than a line)") }
+    if r.recycled.len() > 0 { out.push("; its page is in ${r.recycled}") } else if r.definition { out.push("; its definition is removed") }
+    out.push(". Earlier versions are in grove/bak.")
+    for f in r.not_written { out.push(" Not changed: ${f.file}${if f.error.len() > 0 { " (${f.error})" } else { "" }}.") }
+    out
 }
 
 fn App.open_folder(mut a: App, typed: str, shared: bool) needs { World } {
@@ -617,11 +966,12 @@ pub fn App.tick(mut a: App) needs { World } {
 }
 
 /// Names the days another way from now on: the setting is the folder's own.
-fn App.set_format(mut a: App, format: str) needs { World } {
-    if !a.all_saved() { return }
-    // The journals' old names and new, in pairs, and the pages that link by an old one.
+/// The journals' old names and new under a title format, in pairs; how many pages link by an
+/// old one; and a page that has one of the new names.
+fn App.days_renamed(a: App, format: str) -> (Vec<str>, u64, str) {
     let renamed: Vec<str> = []
     let linking: Vec<str> = []
+    let taken = ""
     for i in 0..a.g.pages.len() {
         if !a.g.pages[i].journal { continue }
         let old = a.g.pages[i].name.clone()
@@ -630,13 +980,17 @@ fn App.set_format(mut a: App, format: str) needs { World } {
         // The day would hide the page of that name, and after a restart the page the day.
         if a.g.find(name) is .Some(q) {
             let other = q.to_u64()
-            if !a.g.pages[other].journal && a.g.pages[other].has_file() { a.say("The page \"${a.g.pages[other].name}\" has a journal day's name in that format. Rename it first."); return }
+            if !a.g.pages[other].journal && a.g.pages[other].has_file() && taken.len() == 0 { taken = a.g.pages[other].name.clone() }
         }
         for r in a.g.backlinks(old) { if !linking.contains(r.page) { linking.push(r.page.clone()) } }
         renamed.push(old)
         renamed.push(move name)
     }
-    if (try grove.core.update_config(a.g.dir, { mut c => c.title_format = format.clone() })) is .Err(e) { a.say("Not changed: ${e.message}"); return }
+    (renamed, linking.len(), taken)
+}
+
+/// What names days by their old names follows the new ones.
+fn App.follow_days(mut a: App, renamed: Vec<str>) needs { World } {
     // All at once: names can swap (dd/MM to MM/dd).
     a.recent = [now_named(renamed, n) for n in a.recent]
     a.recent_kept = false
@@ -645,11 +999,19 @@ fn App.set_format(mut a: App, format: str) needs { World } {
     let favorites = [now_named(renamed, n) for n in a.favorites]
     let moved = false
     for i in 0..favorites.len() { if favorites[i] != a.favorites[i] { moved = true } }
-    if moved { a.favorites = move favorites; a.keep_favorites() }
-    a.renamed = move renamed
+    if moved { a.change_favorites { list => [now_named(renamed, n) for n in list] } }
+    a.renamed = renamed.clone()
+}
+
+fn App.set_format(mut a: App, format: str) needs { World } {
+    if !a.all_saved() { return }
+    let (renamed, linking, taken) = a.days_renamed(format)
+    if taken.len() > 0 { a.say("The page \"$taken\" has a journal day's name in that format. Rename it first."); return }
+    if (try grove.core.update_config(a.g.dir, { mut c => c.title_format = format.clone() })) is .Err(e) { a.say("Not changed: ${e.message}"); return }
+    a.config_stamp = stamp_of("${a.g.dir}/${grove.core.CONFIG_FILE}")
+    a.follow_days(renamed)
     a.reload(false)
-    let n = linking.len()
-    if n > 0 { a.say("Journals are renamed. Links to days by their old names are not rewritten: $n ${if n == 1 { "page has" } else { "pages have" }} one.") }
+    if linking > 0 { a.say("Journals are renamed. Links to days by their old names are not rewritten: $linking ${if linking == 1 { "page has" } else { "pages have" }} one.") }
 }
 
 /// The notice after a rename, and what undo does once nothing else is left to undo.

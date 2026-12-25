@@ -84,6 +84,8 @@ pub struct Held {
     edit: Option<(str, BlockMark, Input)> = .None
     chosen: Option<(str, BlockMark, BlockMark)> = .None
     typing: Option<(str, BlockMark)> = .None
+    /// The page it is on as it was: while it stays so, a block is told by its place.
+    typing_page: Vec<u8> = []
     sheets: Vec<SheetWas> = []
     /// The sheet the keys were in.
     active: u64 = 0
@@ -102,8 +104,8 @@ fn App.hold(a: App) -> Held {
     if a.chosen is .Some(c) { h.chosen = .Some((a.name(c.page), block_mark(a.doc(c.page), c.anchor), block_mark(a.doc(c.page), c.head))) }
     if a.typing is .Some(t) {
         match t.what {
-            .BlockField { page, block, .. } => h.typing = .Some((a.name(page), block_mark(a.doc(page), block)))
-            .BlockProp { page, block, .. } => h.typing = .Some((a.name(page), block_mark(a.doc(page), block)))
+            .BlockField { page, block, .. } => { h.typing = .Some((a.name(page), block_mark(a.doc(page), block))); h.typing_page = a.doc(page).to_bytes() }
+            .BlockProp { page, block, .. } => { h.typing = .Some((a.name(page), block_mark(a.doc(page), block))); h.typing_page = a.doc(page).to_bytes() }
             _ => {}
         }
     }
@@ -157,7 +159,12 @@ fn App.find_typed(mut a: App, h: Held) {
     let at: Option<(u32, u32)> = .None
     if h.typing is .Some(held) {
         let (name, mark) = held
-        if a.g.find(name) is .Some(p) { if mark.surely(a.doc(p)) is .Some(b) { at = .Some((p, b)) } }
+        if a.g.find(name) is .Some(p) {
+            // A page no other program changed has its blocks where they were, however alike.
+            let found: Option<u32> = mark.surely(a.doc(p))
+            if a.doc(p).to_bytes().view_of() == h.typing_page.view_of() { if a.doc(p).locate(mark.path) is .Some(x) { found = .Some(x.id) } }
+            if found is .Some(b) { at = .Some((p, b)) }
+        }
     } else { return }
     let what: Option<What> = match t.what {
         .BlockField { name, .. } => if at is .Some(x) { let (p, b) = x; Option.Some(What.BlockField { page: p, block: b, name: name.clone() }) } else { .None }

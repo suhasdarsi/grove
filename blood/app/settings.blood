@@ -165,10 +165,16 @@ fn Settings.put_flag(mut s: Settings, key: str, on: bool) needs { std.sys.Fs } {
 
 fn Settings.put_number(mut s: Settings, key: str, n: i64) needs { std.sys.Fs } { s.put("", key, if n == 0 { "" } else { "$n" }) }
 
-fn Settings.view_of(s: Settings, tag: str) -> TagView { s.tag_views.get_cloned(grove.core.lower(tag)) ?? TagView {} }
+fn Settings.view_of(s: Settings, key: str) -> TagView { s.tag_views.get_cloned(key) ?? TagView {} }
 
-fn Settings.set_view(mut s: Settings, tag: str, v: TagView) needs { std.sys.Fs } {
-    let key = grove.core.lower(tag)
+/// Where the settings keep a tag's table's view: by notes folder and tag, as the original does.
+fn view_key(dir: str, tag: str) -> str {
+    let at = dir.len()
+    while at > 1 && dir[at - 1..at] == "/" { at -= 1 }
+    "${dir[..at]} #${grove.core.lower(tag)}"
+}
+
+fn Settings.set_view(mut s: Settings, key: str, v: TagView) needs { std.sys.Fs } {
     let json = "{"
     if v.sort.len() > 0 { json.push("\"sort\":${std.json.encode(v.sort)},") }
     if v.desc { json.push("\"desc\":true,") }
@@ -176,7 +182,7 @@ fn Settings.set_view(mut s: Settings, tag: str, v: TagView) needs { std.sys.Fs }
     if json.ends_with(",") { json = json[..json.len() - 1].clone() }
     json.push("}")
     s.put("tagViews", key, if v == (TagView {}) { "" } else { json.clone() })
-    s.tag_views.insert(move key, v.clone())
+    s.tag_views.insert(key.clone(), v.clone())
 }
 
 /// How things look with these settings, in the light or the dark.

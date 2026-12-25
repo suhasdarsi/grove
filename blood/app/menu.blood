@@ -673,10 +673,27 @@ pub fn App.color_menu(mut a: App, name: str) {
 
 pub fn capital(s: str) -> str { if s.len() == 0 { "" } else { "${caps(s[..1])}${s[1..]}" } }
 
+fn App.view_key(a: App, tag: str) -> str { view_key(a.g.dir, tag) }
+
+/// A tag's table's view. A sort or group on a field renamed this session, or renamed back by
+/// an undo, names the field as it is now.
+fn App.view_of(a: App, tag: str) -> TagView {
+    let key = a.view_key(tag)
+    let v = a.set.view_of(key)
+    let fields = a.defs.of(tag)
+    TagView { sort: a.followed(key, fields, v.sort), desc: v.desc, group: a.followed(key, fields, v.group) }
+}
+
+fn App.followed(a: App, key: str, fields: [grove.core.Field], name: str) -> str {
+    if name.len() == 0 || grove.core.find_field(fields, name) is .Some(_) { return name.clone() }
+    let .Some(other) = a.field_renames.get_cloned("$key\n${grove.core.lower(name)}") else { return name.clone() }
+    if grove.core.find_field(fields, other) is .Some(_) { other.clone() } else { name.clone() }
+}
+
 /// How a tag's results are sorted and grouped.
 pub fn App.view_menu(mut a: App, p: u32, what: str) {
     let tag = a.name(p)
-    let v = a.set.view_of(tag)
+    let v = a.view_of(tag)
     let now = if what == "sort" { v.sort.clone() } else { v.group.clone() }
     let items: Vec<MenuItem> = [MenuItem { label: if what == "sort" { "No sorting" } else { "No grouping" }, on: now.len() == 0, act: Act.View { tag: tag.clone(), view: if what == "sort" { TagView { sort: "", desc: false, ..v.clone() } } else { TagView { group: "", ..v.clone() } } } }]
     if what == "sort" { for t in [(SORT_TITLE, "Title"), (SORT_PAGE, "Page")] { let (key, label) = t; let on = now == key; items.push(MenuItem { label: label.clone(), on, detail: if on { if v.desc { "↓" } else { "↑" } } else { "" }, act: Act.View { tag: tag.clone(), view: TagView { sort: key.clone(), desc: on && !v.desc, ..v.clone() } } }) } }
@@ -785,7 +802,7 @@ pub fn App.start_typing(mut a: App, move what: What, text: str) {
     a.chosen = .None
     a.menu = .None
     // A line is chosen whole, to type over.
-    a.typing = .Some(Typing { what: move what, input: Input { text: text.clone(), caret: text.len(), anchor: 0 } })
+    a.typing = .Some(Typing { what: move what, input: Input { text: text.clone(), caret: text.len(), anchor: 0 }, was: text.clone() })
     a.stale = true
     a.blink_from = a.now
     // A reference field lists its type's things as it opens.
@@ -851,6 +868,8 @@ pub fn App.typing_key(mut a: App, k: Key) -> bool {
     done
 }
 
+const CHANGED_FIELD: str = "This field changed while you were editing it."
+
 /// Ends the line being typed, taking it or leaving things as they were.
 pub fn App.end_typing(mut a: App, keep: bool) {
     let .Some(t) = a.typing.clone() else { return }
@@ -871,11 +890,21 @@ pub fn App.end_typing(mut a: App, keep: bool) {
             a.todo.push(.Save { all: true })
             a.todo.push(.Rename { from: was, to: text })
         }
-        .PageField { page, name } => if text != a.field_value(page, NONE, name) { a.set_field(page, NONE, name, text, false) }
-        .BlockField { page, block, name } => if text != a.field_value(page, block, name) { a.set_field(page, block, name, text, false) }
-        .BlockProp { page, block, at } => {
+        // A value left as it was writes nothing, and one changed elsewhere since the line was
+        // opened is never written over.
+        .PageField { page, name } => if text != grove.core.trim(t.was) {
+            if a.field_value(page, NONE, name) != t.was { a.say(CHANGED_FIELD) }
+            else { a.set_field(page, NONE, name, text, false) }
+        }
+        .BlockField { page, block, name } => if text != grove.core.trim(t.was) {
             let path = a.doc(page).path_of(block) ?? []
-            if path.len() == 0 || at >= a.block(page, block).props.len() { return }
+            if path.len() == 0 || a.field_value(page, block, name) != t.was { a.say(if a.doc(page).template() == .Some(block) { "This default changed while you were editing it." } else { CHANGED_FIELD }) }
+            else { a.set_field(page, block, name, text, false) }
+        }
+        .BlockProp { page, block, at } => {
+            if text == grove.core.trim(t.was) { return }
+            let path = a.doc(page).path_of(block) ?? []
+            if path.len() == 0 || at >= a.block(page, block).props.len() || a.block(page, block).props[at].value != t.was { a.say(CHANGED_FIELD); return }
             let key = a.block(page, block).props[at].key.clone()
             a.cur = page
             let _ = a.change({ mut d => try { d.set_property(path, at.to_i64(), "$key:: $text")?; "" } catch { e => e.message.clone() } })
@@ -886,6 +915,8 @@ pub fn App.end_typing(mut a: App, keep: bool) {
             a.todo.push(.FieldRename { tag: a.name(page), from: name.clone(), to: text })
         }
         .DefOptions { page, name } => {
+            if text == grove.core.trim(t.was) { return }
+            if a.first_text(What.DefOptions { page, name: name.clone() }) != t.was { a.say("The options changed while you were editing them."); return }
             let options = grove.core.multi_values(text)
             a.cur = page
             let _ = a.change({ mut d => try { d.set_field_options(name, options)?; "" } catch { e => e.message.clone() } })

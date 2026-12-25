@@ -144,6 +144,67 @@ priv fn Graph.find_named(mut g: Graph) {
     }
 }
 
+/// Puts a graph read again in the order of `old`, so that every page `old` held keeps its
+/// number: it is told by its file, then by the name a rename here gave it, then by its name or
+/// day. `now` holds the name each old page has now. Where a page is gone, an empty one without a
+/// file stays in its place; pages new since follow.
+pub fn Graph.keep_places(mut g: Graph, old: Graph, now: Vec<str>) {
+    let count = g.pages.len()
+    let taken: Vec<bool> = [false for _ in 0..count]
+    let from: Vec<u64> = [count for _ in 0..old.pages.len()]
+    let files = Map.new<str, u64>()
+    for j in 0..count { if g.pages[j].has_file() { files.insert(g.pages[j].file.clone(), j) } }
+    for i in 0..old.pages.len() {
+        if !old.pages[i].has_file() { continue }
+        if files.get_cloned(old.pages[i].file) is .Some(j) { if !taken[j] { from[i] = j; taken[j] = true } }
+    }
+    for i in 0..old.pages.len() {
+        if from[i] < count || now[i] == old.pages[i].name { continue }
+        if g.find(now[i]) is .Some(at) { let j = at.to_u64(); if !taken[j] { from[i] = j; taken[j] = true } }
+    }
+    for i in 0..old.pages.len() {
+        if from[i] < count { continue }
+        let page = old.pages[i]
+        let j = if page.journal {
+            let found = count
+            for k in 0..count { if !taken[k] && g.pages[k].journal && g.pages[k].date == page.date { found = k; break } }
+            found
+        } else {
+            match g.find(page.name) { .Some(at) => at.to_u64(), .None => count }
+        }
+        if j < count && !taken[j] { from[i] = j; taken[j] = true }
+    }
+    let read: Vec<Option<Page>> = []
+    let back = move g.pages
+    g.pages = []
+    back.reverse()
+    while back.try_pop() is .Some(p) { read.push(.Some(move p)) }
+    let to: Vec<u32> = [0 for _ in 0..count]
+    for i in 0..old.pages.len() {
+        let j = from[i]
+        if j < count {
+            if read[j].take() is .Some(p) { to[j] = i.to_u32(); g.pages.push(move p); continue }
+        }
+        let p = old.pages[i]
+        g.pages.push(Page { name: p.name.clone(), journal: p.journal, date: p.date.clone() })
+    }
+    for j in 0..count {
+        if read[j].take() is .Some(p) { to[j] = g.pages.len().to_u32(); g.pages.push(move p) }
+    }
+    let names: Vec<(str, u32)> = []
+    g.by_name.for_each { key, at => names.push((key.clone(), to[at.to_u64()])) }
+    for n in move names { let (key, at) = n; g.by_name.insert(move key, at) }
+    let clashes: Vec<(str, Vec<u32>)> = []
+    g.clashes.for_each { key, list => clashes.push((key.clone(), [to[at.to_u64()] for at in list])) }
+    for c in move clashes { let (key, list) = c; g.clashes.insert(move key, move list) }
+    // A page that never had a file, and a day, are still the same page by their name.
+    for i in 0..old.pages.len() {
+        if from[i] < count || old.pages[i].has_file() && !old.pages[i].journal { continue }
+        let key = lower(old.pages[i].name)
+        if !g.by_name.contains(key) { g.by_name.insert(move key, i.to_u32()) }
+    }
+}
+
 /// The page a name finds, whatever its case.
 pub fn Graph.find(g: Graph, name: str) -> Option<u32> { g.by_name.get_cloned(lower(name)) }
 

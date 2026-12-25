@@ -168,12 +168,11 @@ fn turn(mut r: ui.app.Runner<Win, Msg>, mut s: Shown, mut jobs: Jobs, folder: st
     }
 }
 
-/// Saves before the window goes. When that fails the window stays, once, to say so.
+/// Saves before the window goes. When that fails the window stays, to say so; asked again, what
+/// cannot be saved is kept aside and it goes.
 fn may_close(mut s: Shown) -> bool needs { World } {
-    if s.app.save(true) || s.warned { return true }
-    s.warned = true
+    if s.app.may_close() { return true }
     s.closing = false
-    s.app.say("A page could not be saved. Close again to leave without it.")
     false
 }
 
@@ -204,7 +203,7 @@ fn run_window() needs { World, ui.WindowHost } fails { grove.core.Error } {
         turn(mut r, mut s, mut jobs, folder)
         if s.closing && may_close(mut s) { r.request_quit() }
     }
-    let _ = s.app.save(true)
+    s.app.keep_unsaved()
     end_jobs(move jobs)
 }
 

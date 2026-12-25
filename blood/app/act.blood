@@ -282,8 +282,9 @@ fn App.zoom_text(mut a: App, by: i64) {
 pub fn App.is_favorite(a: App, name: str) -> bool { grove.core.has_tag(a.favorites, name) }
 
 fn App.toggle_favorite(mut a: App, name: str) {
-    if a.is_favorite(name) { a.favorites = [f.clone() for f in a.favorites if !grove.core.same_name(f, name)] } else { a.favorites.push(name.clone()) }
-    a.todo.push(.Favorites)
+    let on = !a.is_favorite(name)
+    if on { a.favorites.push(name.clone()) } else { a.favorites = [f.clone() for f in a.favorites if !grove.core.same_name(f, name)] }
+    a.todo.push(.Favorite { name: name.clone(), on })
 }
 
 /// Does what was asked for.
@@ -397,7 +398,7 @@ pub fn App.act(mut a: App, act: Act) {
             if a.columns_open.contains(key) { a.columns_open = [t.clone() for t in a.columns_open if t != key] } else { a.columns_open.push(move key) }
             a.stale = true
         }
-        .View { tag, view } => { a.menu = .None; a.set.tag_views.insert(grove.core.lower(tag), view.clone()); a.todo.push(.KeepView { tag: tag.clone(), view: view.clone() }); a.stale = true }
+        .View { tag, view } => { a.menu = .None; a.set.tag_views.insert(a.view_key(tag), view.clone()); a.todo.push(.KeepView { tag: tag.clone(), view: view.clone() }); a.stale = true }
         .ViewMenu { page, what } => a.view_menu(page, what)
         .DefMenu { page, name } => a.def_menu(page, name)
         .DefType { page, name, kind } => { a.menu = .None; a.cur = page; let _ = a.change({ mut d => try { d.set_field_type(name, kind)?; "" } catch { e => e.message.clone() } }) }
@@ -408,7 +409,7 @@ pub fn App.act(mut a: App, act: Act) {
         .ColorMenu { name } => a.color_menu(name)
         .PutColor { page, name } => a.put_color(page, name)
         .AskTrash { name } => a.ask("Move “$name” to Trash?", "Links to it stay. It can be restored from Trash.", "Move to Trash", Act.Do { effect: Effect.TrashPage { name: name.clone() } })
-        .AskDeleteTag { tag } => { a.leave(); a.todo.push(.TagDelete { tag: tag.clone(), fields: false, sure: false }) }
+        .AskDeleteTag { tag } => { a.leave(); a.todo.push(.TagDelete { tag: tag.clone() }) }
         .AskPurge { file, page } => a.ask("Delete “$page” for good?", "This cannot be undone.", "Delete", Act.Do { effect: Effect.Purge { file: file.clone() } })
         .AskEmpty => a.ask("Empty Trash?", "${plural(a.trash.len(), "page")} will be deleted for good. This cannot be undone.", "Empty Trash", Act.Do { effect: Effect.EmptyTrash })
         .Pref { key, value } => {
@@ -434,7 +435,7 @@ pub fn App.act(mut a: App, act: Act) {
             a.restyle()
         }
         .Calendar { page, block, name, month } => a.open_calendar(page, block, name, month)
-        .Do { effect } => { a.menu = .None; a.todo.push(effect.clone()) }
+        .Do { effect } => { a.menu = .None; a.asking = .None; a.todo.push(effect.clone()) }
     }
 }
 

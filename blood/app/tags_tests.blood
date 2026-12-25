@@ -13,7 +13,7 @@ test "a wide table goes sideways, and a date can be taken away" {
         assert h.press("Sort by Met") && !h.press("Sort by One")
         h.key("Cmd+z")
         assert h.press("8 empty fields") && h.press("Sort by One")
-        h.a.set.set_view("Wide", TagView {})
+        h.a.set.set_view(h.a.view_key("Wide"), TagView {})
         h.a.stale = true
         h.a.table_x = 0.0
         h.go()
