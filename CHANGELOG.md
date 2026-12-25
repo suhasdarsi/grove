@@ -18,6 +18,9 @@ All notable changes to Grove are recorded here. The format follows
   recreated file.
 - A rename stops, keeping the old file, if another program removes the new
   one while it runs.
+- Grove no longer quits on two favorites that differ only in case, or on a
+  `/` list whose `/` has just gone.
+- `((` no longer links to a block deleted since the list opened.
 
 ## [0.30.0] - 2026-12-24
 

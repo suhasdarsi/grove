@@ -374,7 +374,10 @@ func (a *app) completed(text string, caret int, it acItem) (s string, at int, re
 	r := []rune(text)
 	ac := a.ac
 	if ac.kind == tokSlash {
-		return applySlash(text, min(ac.start, caret), caret, it.name, a.clock(), a.dayName)
+		if start := min(ac.start, caret); start >= 1 && caret <= len(r) {
+			return applySlash(text, start, caret, it.name, a.clock(), a.dayName)
+		}
+		return text, caret, false // the / went before the list was drawn again
 	}
 	start := min(ac.start, caret)
 	head, tail := string(r[:start]), string(r[caret:])
@@ -412,6 +415,10 @@ func (a *app) completed(text string, caret int, it acItem) (s string, at int, re
 // property, written to its page's file) if it has none.
 func (a *app) blockID(it acItem) string {
 	if it.b.ID != "" {
+		if _, b := a.g.block(it.b.ID); b == nil { // deleted since the list was made
+			a.notice = "That block was deleted; choose another."
+			return ""
+		}
 		return it.b.ID
 	}
 	if err := a.openQuiet(it.p); err != nil { // the file as it is now: the id is written into it
