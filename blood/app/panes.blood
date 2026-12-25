@@ -54,7 +54,6 @@ pub fn App.open_beside(mut a: App, p: u32, b: u32) {
     a.menu = .None
     if a.screen == .Settings { a.go_back() }
     a.focus_mode = false
-    a.chat.open = false
     if a.sheets.len() == 0 { a.sheets.push(Sheet {}) }
     let s = Sheet { page: p, zoom: b }
     for i in 1..a.sheets.len() { if a.sheets[i].page == p && a.sheets[i].zoom == b { let _ = a.sheets.try_remove(i); break } }

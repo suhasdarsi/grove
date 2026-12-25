@@ -15,6 +15,33 @@ pub struct Placed { line: u64, key: str }
 @derive(Eq)
 pub struct Pic { x: f32, y: f32, w: f32, h: f32, key: str, panel: u64 }
 
+/// The longest text drawn as a diagram, and the longest drawing.
+const DIAGRAM_SOURCE: u64 = 32_768
+const DIAGRAM_SVG: u64 = 2_097_152
+
+/// Whether a fence's first line names a diagram.
+pub fn is_mermaid(line: str) -> bool {
+    let b: [u8] = line
+    let i: u64 = 0
+    while i < b.len() && (b[i] == ' ' || b[i] == '\t') { i += 1 }
+    if i >= b.len() || b[i] != '`' && b[i] != '~' { return false }
+    let mark = b[i]
+    let from = i
+    while i < b.len() && b[i] == mark { i += 1 }
+    if i - from < 3 { return false }
+    let words = std.text.split_whitespace(line[i..])
+    words.len() > 0 && grove.core.lower(words[0]) == "mermaid"
+}
+
+fn diagram_style(dark: bool, size: f32) -> mermaid.Style {
+    let (text, fill, rim, line, ground) = if dark { (0xf2f5fbffu32, 0x303e53ffu32, 0x849fc5ffu32, 0xb9c8dbffu32, 0x222832ffu32) } else { (0x192e47ffu32, 0xeff4faffu32, 0x7993b2ffu32, 0x526984ffu32, 0xffffffffu32) }
+    mermaid.Style {
+        text: color.from_rgba_u32(text), muted: color.from_rgba_u32(line), surface: color.from_rgba_u32(ground), surface_border: color.from_rgba_u32(rim), node_fill: color.from_rgba_u32(fill), node_border: color.from_rgba_u32(rim), line: color.from_rgba_u32(line)
+        cluster_fill: color.from_rgba_u32(ground), cluster_border: color.from_rgba_u32(rim), label_bg: color.from_rgba_u32(ground)
+        font_pt: size, edge_font_pt: size, title_font_pt: size, padding: 10.0, max_width: 0.0
+    }
+}
+
 const DIAGRAM_TALL: f32 = 760.0
 const DIAGRAM_GAP: f32 = 12.0
 /// A picture is drawn in strips no taller than the window's top strip, so one half scrolled away

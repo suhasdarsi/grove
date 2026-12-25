@@ -95,13 +95,11 @@ fn set_fonts(mut r: ui.app.Runner<Win, Msg>, mut a: App, folder: str) needs { ui
 /// pictures still missing, and the frame itself.
 fn turn(mut r: ui.app.Runner<Win, Msg>, mut s: Shown, mut jobs: Jobs, folder: str) needs { World, ui.WindowHost } {
     jobs.turn(mut s.app)
-    s.app.organizer_tick()
     s.working = jobs.busy()
     for e in s.app.settle() {
         match e {
-            .Ask { who, prompt } => jobs.ask(mut s.app, who, prompt)
-            .Tool { who, args, secs, input } => jobs.tool(mut s.app, who, args, secs, input)
-            .StopAsking { who } => jobs.stop(who)
+            .Tool { args, secs } => jobs.tool(mut s.app, args, secs)
+            .StopUpdate => jobs.stop()
             .Copy { text } => { let _ = r.with_window(.Main) { mut w => let _ = w.clipboard_write(text) } }
             .Paste => {
                 let got = ""
@@ -116,15 +114,6 @@ fn turn(mut r: ui.app.Runner<Win, Msg>, mut s: Shown, mut jobs: Jobs, folder: st
     if r.window(.Main) is .Some(i) {
         s.app.w = i.w
         s.app.h = i.h
-        // The options are the window's, so they wait for it.
-        let on = std.text.join([o.0.clone() for o in FONT_OPTIONS if s.app.set.features.contains(o.0)], ",")
-        if on != s.features {
-            for f in s.app.set.fonts(folder) { let (face, _, _) = f; let _ = r.with_window(.Main) { mut w => let _ = w.font_features(face, on) } }
-            s.features = move on
-            s.app.m.reset()
-            s.app.forget_layout()
-            s.fresh = true
-        }
     }
     s.app.paint()
     // A width asked for the first time was guessed; it is read now and the page laid out again.
@@ -227,9 +216,6 @@ fn step(mut s: Shown, what: str) needs { World } {
         "run" => s.app.run(rest)
         "tick" => s.app.tick()
         "act" => match rest { "install" => s.app.act(Act.InstallUpdate), "check" => s.app.todo.push(.CheckUpdate { asked: true }), _ => {} }
-        "site" => s.app.act(Act.Site { what: rest })
-        "choose" => s.app.act(Act.SitePick { rel: rest })
-        "into" => s.app.act(Act.Type { what: match rest { "title" => What.SiteTitle, "intro" => What.SiteIntro, "account" => What.SiteAccount, _ => What.SiteToken } })
         "wait" => std.time.sleep(std.time.millis(rest.parse_i64() ?? 0))
         "beside" => s.app.act(Act.OpenBeside { name: rest.clone() })
         "end" => {

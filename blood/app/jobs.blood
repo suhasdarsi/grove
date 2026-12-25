@@ -1,85 +1,44 @@
 /// The programs Grove runs beside the window: each is read a little every turn, so nothing waits.
+/// Only the updater runs any.
 namespace grove.app
 
-/// A program going on: what it is still to be told, and what it said that is not a whole line yet.
+/// A program going on, and what it said.
 struct Job {
     child: std.sys.IoChild
-    input: Vec<u8> = []
-    sent: u64 = 0
-    /// Its input is all told and closed.
-    told: bool = false
     out: Vec<u8> = []
     until: i64 = 0
-    reading: Reading = Reading {}
 }
 
 pub struct Jobs {
-    priv chat: Option<Job> = .None
-    priv organizer: Option<Job> = .None
-    priv status: Option<Job> = .None
     priv update: Option<Job> = .None
-    priv publish: Option<Job> = .None
 }
 
-pub fn Jobs.busy(j: Jobs) -> bool { j.chat is .Some(_) || j.organizer is .Some(_) || j.status is .Some(_) || j.update is .Some(_) || j.publish is .Some(_) }
+pub fn Jobs.busy(j: Jobs) -> bool { j.update is .Some(_) }
 
-fn start_job(program: str, args: Vec<str>, cwd: str, input: str, until: i64) -> Job needs { World } fails { grove.core.Error } {
-    let c = std.sys.command(program)
-    for x in args { std.sys.arg(mut c, x) }
-    c.cwd = cwd.clone()
+fn start_job(args: Vec<str>, until: i64) -> Job needs { World } fails { grove.core.Error } {
+    let c = std.sys.command(args[0])
+    for x in args[1..] { std.sys.arg(mut c, x) }
+    c.cwd = "/"
     let o = std.sys.SpawnOptions.piped()
     o.stderr = std.sys.Stream.Null
-    let child = try { std.sys.spawn_io(c, o)? } catch { std.sys.IoError { kind, .. } => fail grove.core.Error.new("$program could not start: ${kind.message()}") }
-    let bytes: [u8] = input
-    Job { child: move child, input: bytes.to_vec(), until }
-}
-
-/// The Claude Code program: where its installers put it, then anywhere on PATH.
-fn find_claude(home: str) -> str needs { World } {
-    for p in ["$home/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"] { if (try std.sys.Fs.stat(p)) is .Ok(s) { if s.kind != std.sys.FileKind.Dir { return p.clone() } } }
-    for dir in std.text.split(std.sys.Env.var("PATH") ?? "", ":") { if dir.len() > 0 { if (try std.sys.Fs.stat("$dir/claude")) is .Ok(_) { return "$dir/claude" } } }
-    ""
-}
-
-const NO_CLAUDE: str = "Claude Code was not found. Install the official Claude Code CLI, then check again."
-
-fn start_claude(mut a: App, who: Asker, prompt: str) -> Job needs { World } fails { grove.core.Error } {
-    let program = find_claude(a.home)
-    if program.len() == 0 { fail grove.core.Error.new(NO_CLAUDE) }
-    let folder = "${grove.core.parent_dir(a.set.path)}/chat"
-    if (try std.sys.Fs.stat(folder)) is .Err(_) { grove.core.make_dirs(folder)?; only_mine(folder) }
-    if who == .Status { return start_job(program, ["auth", "status", "--json"], folder, "", a.now + 20_000)? }
-    let line = "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":${quoted(prompt)}}}\n"
-    let args = if who == .Chat { claude_args(a.chat.session, a.chat.model, a.chat.effort) } else { claude_args("", "", "") }
-    start_job(program, args, folder, line, a.now + (if who == .Chat { 600_000 } else { 180_000 }))?
-}
-
-/// Starts what `who` asks; one that cannot start has failed.
-pub fn Jobs.ask(mut j: Jobs, mut a: App, who: Asker, prompt: str) needs { World } {
-    j.stop(who)
-    match try start_claude(mut a, who, prompt) {
-        .Ok(job) => match who { .Chat => put_job(mut j.chat, .Some(move job)), .Organizer => put_job(mut j.organizer, .Some(move job)), .Status => put_job(mut j.status, .Some(move job)), .Update => put_job(mut j.update, .Some(move job)), .Publish => put_job(mut j.publish, .Some(move job)) }
-        .Err(e) => a.asked(who, Reading {}, e.message)
-    }
+    let child = try { std.sys.spawn_io(c, o)? } catch { std.sys.IoError { kind, .. } => fail grove.core.Error.new("${args[0]} could not start: ${kind.message()}") }
+    let job = Job { child: move child, until }
+    job.child.close_stdin()
+    job
 }
 
 /// Runs a program of the system's: what it said goes back whole when it ends.
-pub fn Jobs.tool(mut j: Jobs, mut a: App, who: Asker, args: Vec<str>, secs: i64, input: str) needs { World } {
-    j.stop(who)
-    match try start_job(args[0], args[1..].to_vec(), "/", input, a.now + secs * 1000) {
-        .Ok(job) => if who == .Update { put_job(mut j.update, .Some(move job)) } else { put_job(mut j.publish, .Some(move job)) }
-        .Err(e) => a.tool_said(who, false, e.message)
+pub fn Jobs.tool(mut j: Jobs, mut a: App, args: Vec<str>, secs: i64) needs { World } {
+    j.stop()
+    match try start_job(args, a.now + secs * 1000) {
+        .Ok(job) => put_job(mut j.update, .Some(move job))
+        .Err(e) => a.update_said(false, e.message)
     }
 }
 
-fn App.tool_said(mut a: App, who: Asker, ok: bool, out: str) needs { World } { if who == .Update { a.update_said(ok, out) } else { a.publish_said(ok, out) } }
-
-pub fn Jobs.stop(mut j: Jobs, who: Asker) needs { World } {
-    let was = match who { .Chat => j.chat.take(), .Organizer => j.organizer.take(), .Status => j.status.take(), .Update => j.update.take(), .Publish => j.publish.take() }
-    if move was is .Some(job) { end_job(move job) }
+pub fn Jobs.stop(mut j: Jobs) needs { World } {
+    if j.update.take() is .Some(job) { end_job(move job) }
 }
-
-pub fn Jobs.stop_all(mut j: Jobs) needs { World } { for who in [Asker.Chat, Asker.Organizer, Asker.Status, Asker.Update, Asker.Publish] { j.stop(who) } }
 
 /// Puts a program in its place, ending one still there.
 fn put_job(mut place: Option<Job>, move job: Option<Job>) needs { World } {
@@ -92,34 +51,12 @@ fn end_job(move job: Job) needs { World } {
     child.abort()
 }
 
-/// Gives the answer, or the failure, to who asked.
-fn App.asked(mut a: App, who: Asker, r: Reading, failed: str) needs { World } {
-    match who {
-        .Chat => a.chat_done(r.session, failed)
-        .Organizer => a.organized(r.text, failed)
-        .Status => { let (account, why) = if failed.len() > 0 { ("", failed.clone()) } else { account_of(r.text, std.sys.Env.var_non_empty("ANTHROPIC_API_KEY") is .Some(_)) }; a.claude_checked(account, why) }
-        .Update | .Publish => a.tool_said(who, failed.len() == 0, r.text)
-    }
-}
-
-/// Moves every program on: tells it more, reads what it said, and ends the ones that are over.
+/// Moves a program on: reads what it said, and ends it once it is over.
 pub fn Jobs.turn(mut j: Jobs, mut a: App) needs { World } {
-    if j.chat.take() is .Some(job) { put_job(mut j.chat, step_job(move job, mut a, .Chat)) }
-    if j.organizer.take() is .Some(job) { put_job(mut j.organizer, step_job(move job, mut a, .Organizer)) }
-    if j.status.take() is .Some(job) { put_job(mut j.status, step_job(move job, mut a, .Status)) }
-    if j.update.take() is .Some(job) { put_job(mut j.update, step_job(move job, mut a, .Update)) }
-    if j.publish.take() is .Some(job) { put_job(mut j.publish, step_job(move job, mut a, .Publish)) }
+    if j.update.take() is .Some(job) { put_job(mut j.update, step_job(move job, mut a)) }
 }
 
-fn step_job(move job: Job, mut a: App, who: Asker) -> Option<Job> needs { World } {
-    while !job.told {
-        if job.sent >= job.input.len() { job.child.close_stdin(); job.told = true; break }
-        match try job.child.write_some(job.input[job.sent..]) {
-            .Ok(n) => job.sent += n
-            // It is not reading yet; one that went away says why when it ends.
-            .Err(e) => { if e.kind != .WouldBlock { job.sent = job.input.len() } else { break } }
-        }
-    }
+fn step_job(move job: Job, mut a: App) -> Option<Job> needs { World } {
     let over = false
     for _ in 0..64 {
         let got = std.bytes.Bytes.new()
@@ -128,39 +65,20 @@ fn step_job(move job: Job, mut a: App, who: Asker) -> Option<Job> needs { World 
             .Err(e) => { if e.kind != .TimedOut { over = true }; break }
         }
     }
-    if who != .Chat && who != .Organizer { if over { let more = grove.core.text_of(job.out); job.reading.text = move more } }
-    else {
-        let from: u64 = 0
-        for i in 0..job.out.len() {
-            if job.out[i] != '\n' { continue }
-            let line = grove.core.text_of(job.out[from..i])
-            let text = job.reading.line(line)
-            if who == .Chat { a.chat_said(text) }
-            from = i + 1
-        }
-        if from > 0 { let rest = job.out[from..].to_vec(); job.out = move rest }
-    }
     let late = a.now > job.until
     if !over && !late { return .Some(move job) }
-    let Job { child, reading, .. } = move job
-    let tool = who == .Update || who == .Publish
-    if late && tool { child.abort(); a.tool_said(who, false, ""); return .None }
-    if late { child.abort(); a.asked(who, reading, reading.why(false, true)); return .None }
+    let Job { child, out, .. } = move job
+    if late { child.abort(); a.update_said(false, ""); return .None }
     // Its output is over, so it is ending: it is given a moment to.
     let done: Option<std.sys.Exit> = child.wait_within(3_000_000_000) ?? .None
     let ok = if done is .Some(e) { e == std.sys.Exit.Code { code: 0 } } else { false }
     child.abort()
-    if tool { a.tool_said(who, ok, reading.text); return .None }
-    a.asked(who, reading, if who == .Status { "" } else { reading.why(ok, false) })
+    a.update_said(ok, grove.core.text_of(out))
     .None
 }
 
 /// Ends whatever still goes on.
 fn end_jobs(move j: Jobs) needs { World } {
-    let Jobs { chat, organizer, status, update, publish } = move j
+    let Jobs { update } = move j
     if move update is .Some(x) { end_job(move x) }
-    if move publish is .Some(x) { end_job(move x) }
-    if move chat is .Some(x) { end_job(move x) }
-    if move organizer is .Some(x) { end_job(move x) }
-    if move status is .Some(x) { end_job(move x) }
 }

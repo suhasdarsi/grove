@@ -132,7 +132,7 @@ fn App.own_bundle(a: App) -> str { bundle_of(a.exe) }
 
 fn App.run_update(mut a: App, step: UpStep, args: Vec<str>, secs: i64) {
     a.updates.step = step
-    a.todo.push(.Tool { who: .Update, args: args.clone(), secs, input: "" })
+    a.todo.push(.Tool { args: args.clone(), secs })
 }
 
 /// Fetches `url`, or a release's next address, as the step it is for.
@@ -207,7 +207,7 @@ fn App.update_failed(mut a: App, why: str) {
     }
     a.updates.phase = .Available
     a.updates.problem = why.clone()
-    if u.step == .Copying || u.step == .Attach { a.updates.step = .Detach; a.todo.push(.Tool { who: .Update, args: ["/usr/bin/hdiutil", "detach", "-quiet", "-force", "${u.dir}/image"], secs: 60, input: "" }); return }
+    if u.step == .Copying || u.step == .Attach { a.updates.step = .Detach; a.todo.push(.Tool { args: ["/usr/bin/hdiutil", "detach", "-quiet", "-force", "${u.dir}/image"], secs: 60 }); return }
     a.clear_update()
     a.say(why)
 }
@@ -222,7 +222,7 @@ fn App.clear_update(mut a: App) {
 /// Stops a download under way.
 fn App.stop_update(mut a: App) {
     if a.updates.phase != .Downloading { return }
-    a.todo.push(.StopAsking { who: .Update })
+    a.todo.push(.StopUpdate)
     a.update_failed("Download canceled.")
 }
 
@@ -395,4 +395,11 @@ fn App.update_rows(mut a: App) -> Vec<Row> {
         if u.phase == .Available || u.phase == .Ready { rows[1].buttons.push(Button { label: if u.phase == .Ready { "Restart" } else { "Update" }, on: true, act: a.update_act() }) }
     }
     rows
+}
+
+/// A time of day from the seconds since midnight.
+fn clock_of(s: i64) -> str {
+    let h = s / 3600
+    let m = s / 60 % 60
+    "${if h % 12 == 0 { 12 } else { h % 12 }}:${if m < 10 { "0" } else { "" }}$m ${if h < 12 { "AM" } else { "PM" }}"
 }

@@ -39,14 +39,3 @@ test "restoring a shortcut takes its keys back and keeps nothing of its own" {
         clear_folder(home)
     } }
 }
-
-test "a question half written is added to, not typed over" {
-    provide { World } { provide { std.sys.Env.Test } {
-        let home = made_home()?
-        let h = begin(home, [("pages/p.md", "- one\n")])?
-        h.a.start_typing(What.Draft, "What should")
-        h.type(" I plant?")
-        assert h.a.typing is .Some(t) && t.input.text == "What should I plant?"
-        clear_folder(home)
-    } }
-}

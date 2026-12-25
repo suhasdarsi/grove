@@ -8,8 +8,6 @@ test "a wide table goes sideways, and a date can be taken away" {
         let wide = "- Supertag fields\n  supertag-template:: true\n\t- One:\n\t- Two:\n\t- Three:\n\t- Four:\n\t- Five:\n\t- Six:\n\t- Seven:\n\t- Eight:\n\t- Met:\n\t\t- type: date\n"
         let h = begin(dir, [("pages/Wide.md", wide), ("pages/Ada.md", "#Wide\nMet: 2026-01-02\n\n- A note\n")])?
         h.a.act(Act.OpenTag { name: "Wide" })
-        h.a.set.tag_views.insert("wide", TagView { cards: false })
-        h.a.stale = true
         h.go()
         assert !h.press("Sort by Met")
         h.a.wheel(700.0, 0.0, -5000.0)
@@ -27,14 +25,13 @@ test "a wide table goes sideways, and a date can be taken away" {
     } }
 }
 
-test "the right button over a kind of thing and over a tag under a title" {
+test "the right button over a tag in the sidebar and over one under a title" {
     provide { World } { provide { std.sys.Env.Test } {
         let dir = made_home()?
         let h = begin(dir, people())?
-        assert h.a.menu_for(Act.OpenGroup { name: "People" })
+        assert h.a.menu_for(Act.OpenTag { name: "Person" })
         h.go()
-        assert h.sees("Open #Person")
-        assert !h.sees("Open #People")
+        assert h.sees("Open #Person") && h.sees("Colour")
         h.a.menu = .None
 
         h.page("Ada")
@@ -53,17 +50,20 @@ test "the right button over a kind of thing and over a tag under a title" {
 test "a menu longer than its panel turns under the wheel" {
     provide { World } { provide { std.sys.Env.Test } {
         let dir = made_home()?
-        let h = begin(dir, people())?
-        let p = h.a.page_named("Person")
-        h.a.act(Act.IconMenu { page: p })
+        let options = std.text.join(["o${n}x" for n in 0..40], ", ")
+        let many = "- Supertag fields\n  supertag-template:: true\n\t- Pick:\n\t\t- type: choice\n\t\t- options: $options\n"
+        let h = begin(dir, [("pages/Many.md", many), ("pages/Ada.md", "#Many\nPick:\n\n- A note\n")])?
+        h.page("Ada")
+        let p = h.a.page_named("Ada")
+        h.a.act(Act.PageField { page: p, name: "Pick" })
         h.go()
-        assert h.sees("Blue")
-        h.a.wheel(600.0, -600.0)
+        assert h.sees("o0x")
+        h.a.wheel(600.0, -900.0)
         h.go()
-        assert !h.sees("Blue")
+        assert !h.sees("o0x")
         h.a.wheel(600.0, 5000.0)
         h.go()
-        assert h.sees("Blue")
+        assert h.sees("o0x")
         clear_folder(dir)
     } }
 }

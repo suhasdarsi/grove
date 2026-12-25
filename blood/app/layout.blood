@@ -79,7 +79,7 @@ priv fn set_line(runs: [Run], cl: [Cluster], from: u64, to: u64, next: u64, inse
         let start_x = x
         let run = runs[r]
         while i < to && cl[i].run == r {
-            // The first glyph of a chip sits past its padding; the caret stands before it.
+            // The first glyph of a padded run sits past its padding; the caret stands before it.
             out.stops.push(Stop { x: if cl[i].at == 0 { x + run.pad + run.icon_w } else { x }, src: source_at(run, cl[i].at) })
             x += cl[i].w
             i += 1

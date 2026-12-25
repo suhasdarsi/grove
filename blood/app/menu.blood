@@ -3,7 +3,7 @@
 namespace grove.app
 
 @derive(Copy, Eq, Show)
-pub enum MenuKind { Palette, Pages, Tags, Blocks, Slash, List, Calendar, LinkType }
+pub enum MenuKind { Palette, Pages, Tags, Blocks, Slash, List, Calendar }
 
 /// A line of a menu. `fresh` is what is said before the name of something it would make.
 pub struct MenuItem { label: str, act: Act = Act.Nothing, detail: str = "", icon: str = "", head: str = "", on: bool = false, danger: bool = false, hue: Ink = Ink {}, icon_ink: Ink = Ink {}, bold: str = "", fresh: str = "" }
@@ -38,13 +38,6 @@ pub struct Menu {
 
 fn App.open_list(mut a: App, title: str, move items: Vec<MenuItem>, filter: bool) {
     a.menu = .Some(Menu { kind: .List, x: a.mouse_x, y: a.mouse_y + 14.0, title: title.clone(), items: items.clone(), all: move items, filter })
-}
-
-/// The knowledge screens, for a window with no rail to list them.
-fn App.knowledge_menu(mut a: App) {
-    let items: Vec<MenuItem> = [MenuItem { label: "Review", act: Act.OpenReview { key: "" } }, MenuItem { label: "Activity", act: Act.Go { screen: .Activity } }]
-    for c in COLLECTIONS { items.push(MenuItem { label: c.name.clone(), act: Act.OpenGroup { name: c.name.clone() } }) }
-    a.open_list("", move items, false)
 }
 
 /// How well a name answers a query: 0 the same, 1 starts with it, 2 has it, none otherwise.
@@ -159,11 +152,6 @@ pub fn App.refill(mut a: App) {
     let items: Vec<MenuItem> = []
     match m.kind {
         .Palette => items = a.palette_items(q)
-        .List if m.own == "relation" => items = a.link_items(q)
-        .List if m.own == "newtype" => items = [
-            MenuItem { label: "Create type", icon: "plus", act: Act.MakeType { name: m.name.clone(), typed: q.clone() } }
-            MenuItem { label: "Cancel", icon: "x", act: Act.Dismiss }
-        ]
         .List => {
             let low = grove.core.lower(grove.core.trim(q).to_owned())
             items = [i.clone() for i in m.all if low.len() == 0 || grove.core.lower(i.label).contains(low)]
@@ -300,7 +288,6 @@ fn App.take_completion(mut a: App, m: Menu, i: u64) {
     a.sync()
     a.stale = true
     if m.kind == .Tags { a.offer_fields(item.label) }
-    if m.kind == .Pages { a.offer_type() }
 }
 
 /// A tag with fields, put on a block, gives it a line for each.
@@ -392,9 +379,9 @@ pub fn App.menu_key(mut a: App, k: Key) -> bool {
         }
         "Enter" | "Tab" => {
             if k.cmd || k.opt { return false }
-            if m.at < n { a.pick(m.at) } else if m.own == "relation" { a.end_linking() } else { a.menu = .None }
+            if m.at < n { a.pick(m.at) } else { a.menu = .None }
         }
-        "Escape" => { a.menu = .None; a.linking = .None; if m.own == "newtype" { a.offer_type() } }
+        "Escape" => a.menu = .None
         _ => {
             if !m.filter { return false }
             let done = false
@@ -412,10 +399,8 @@ pub fn App.pick(mut a: App, i: u64) {
         .Pages | .Tags | .Blocks | .Slash => a.take_completion(m, i)
         _ => {
             let act = m.items[i].act.clone()
-            // These lists stay open: links are chosen one after another, and a name can be refused.
-            if m.own != "relation" && !(act is .MakeType { .. }) { a.menu = .None }
+            a.menu = .None
             a.act(act)
-            if m.own == "newtype" && act is .Dismiss { a.offer_type() }
         }
     }
 }
@@ -440,7 +425,6 @@ fn App.page_items(mut a: App, name: str) -> Vec<MenuItem> {
     if !day { items.push(MenuItem { label: "Configure supertag", icon: "hashtag", act: Act.EditDefinition { name: name.clone() } }) }
     items.push(MenuItem { label: if a.is_favorite(name) { "Remove from favorites" } else { "Add to favorites" }, icon: "star", act: Act.For { name: name.clone(), id: "favorite" } })
     if !day { items.push(MenuItem { label: "Rename", icon: "pencil", act: Act.For { name: name.clone(), id: "renamePage" } }) }
-    if real { items.push(MenuItem { label: "Publish…", icon: "link", act: Act.For { name: name.clone(), id: "publish" } }) }
     items.push(MenuItem { label: "Copy page as Markdown", icon: "copy", act: Act.For { name: name.clone(), id: "copyPage" } })
     items.push(MenuItem { label: "Open in sidebar", icon: "panel-right", act: Act.OpenBeside { name: name.clone() } })
     if real { items.push(MenuItem { label: "Show in Finder", icon: "folder", act: Act.For { name: name.clone(), id: "revealPage" } }) }
@@ -453,7 +437,7 @@ pub fn App.tag_options(mut a: App, p: u32) {
     let name = a.name(p)
     let items: Vec<MenuItem> = [
         MenuItem { label: "Edit definition", icon: "pencil", act: Act.EditDefinition { name: name.clone() } }
-        MenuItem { label: "Change icon and colour…", icon: "palette", act: Act.IconMenu { page: p } }
+        MenuItem { label: "Colour", icon: "palette", act: Act.ColorMenu { name: name.clone() } }
         MenuItem { label: "Reset view", icon: "rotate-cw", act: Act.View { tag: name.clone(), view: TagView {} } }
     ]
     if !grove.core.same_name(name, grove.core.ACTION_ITEM) { items.push(MenuItem { label: "Delete tag…", icon: "trash-2", danger: true, act: Act.AskDeleteTag { tag: name } }) }
@@ -463,11 +447,10 @@ pub fn App.tag_options(mut a: App, p: u32) {
 
 /// What the right button offers over a tag in a list, and over one on its page.
 pub fn App.tag_menu(mut a: App, name: str) {
-    let p = a.page_named(name)
     let items: Vec<MenuItem> = [
         MenuItem { label: "Open #$name", icon: "hashtag", act: Act.OpenTag { name: name.clone() } }
         MenuItem { label: "Configure supertag", icon: "settings", act: Act.EditDefinition { name: name.clone() } }
-        MenuItem { label: "Change icon and colour…", icon: "palette", act: Act.IconMenu { page: p } }
+        MenuItem { label: "Colour", icon: "palette", act: Act.ColorMenu { name: name.clone() } }
     ]
     if !grove.core.same_name(name, grove.core.ACTION_ITEM) { items.push(MenuItem { label: "Delete tag…", icon: "trash-2", danger: true, act: Act.AskDeleteTag { tag: name.clone() } }) }
     for i in a.page_items(name) { if i.label != "Configure supertag" { items.push(MenuItem { head: "Its page", ..i.clone() }) } }
@@ -490,8 +473,6 @@ pub fn App.menu_for(mut a: App, act: Act) -> bool {
     match act {
         .OpenPage { name } => a.about_page(name)
         .OpenTag { name } => a.tag_menu(name)
-        // A kind of thing in the sidebar is named for what it lists; its tag is another word.
-        .OpenGroup { name } => { let p = a.prepare_tag(name); let tag = a.name(p); a.tag_menu(tag) }
         .DefMenu { page, name } => a.def_menu(page, name)
         _ => return false
     }
@@ -503,7 +484,6 @@ pub fn App.open_tag_menu(mut a: App, p: u32) {
     let names = [t.name.clone() for t in a.tag_list()]
     let types = a.types()
     if have.len() == 0 && types.len() > 0 { names = move types }
-    if a.desk { for c in COLLECTIONS { let n = a.predefined(c.name); if !grove.core.has_tag(names, n) { names.push(n) } } }
     let items: Vec<MenuItem> = [MenuItem { label: n.clone(), icon: a.tag_tile(n).icon.clone(), icon_ink: a.tag_tile(n).ink, act: Act.PutTag { page: p, name: n.clone() } } for n in names if !grove.core.has_tag(have, n)]
     a.open_list("Add type", move items, true)
     if a.menu.take() is .Some(m) { m.own = "tag"; m.page = p; a.menu = .Some(move m) }
@@ -513,10 +493,7 @@ pub fn App.put_tag(mut a: App, p: u32, typed: str) {
     a.menu = .None
     let name = typed_tag(typed)
     if name.len() == 0 || name.contains("[") || name.contains("]") || name.contains("#") { a.say("Use a tag name without brackets, # or line breaks."); return }
-    if a.is_type(name) {
-        for t in a.g.pages[p.to_u64()].doc.header(mut a.defs).tags.clone() { if a.is_type(t) { a.say("This note already has a type. Remove #$t before assigning another."); return } }
-        if a.g.pages[p.to_u64()].journal || a.doc(p).template() is .Some(_) { a.say("Only regular notes can be assigned a type."); return }
-    }
+    if a.is_type(name) && (a.g.pages[p.to_u64()].journal || a.doc(p).template() is .Some(_)) { a.say("Only regular notes can be assigned a type."); return }
     a.cur = p
     let defs = a.g.defs()
     let _ = a.change({ mut d => try { let _ = d.add_page_tag(name, mut defs)?; "" } catch { e => e.message.clone() } })
@@ -547,12 +524,6 @@ pub fn App.open_field(mut a: App, p: u32, b: u32, name: str) {
             let month = grove.core.date_of(value, a.g.format) ?? a.today
             a.open_calendar(p, b, name, month)
         }
-        .Relation => if !f.inverse { a.open_links(p, b, f, value) }
-        .Rollup => {
-            // Worked out, not written: there is only something to choose until it reads a relation.
-            let tag = a.field_owner(p, b, name)
-            if a.field_of(tag, f.via).type_of() != .Relation && a.g.find(tag) is .Some(t) { a.spec_menu(t, f.name, "via") }
-        }
         _ => a.start_typing(if b == NONE { What.PageField { page: p, name: name.clone() } } else { What.BlockField { page: p, block: b, name: name.clone() } }, value)
     }
 }
@@ -562,7 +533,7 @@ fn App.field_tags(mut a: App, p: u32, b: u32) -> Vec<str> {
 }
 
 pub fn App.field_def(mut a: App, p: u32, b: u32, name: str) -> grove.core.Field {
-    for t in a.field_tags(p, b) { let fields = a.view_fields(t); if grove.core.find_field(fields, name) is .Some(i) { return fields[i].clone() } }
+    for t in a.field_tags(p, b) { let fields = a.defs.of(t).to_vec(); if grove.core.find_field(fields, name) is .Some(i) { return fields[i].clone() } }
     grove.core.Field.written(name, "")
 }
 
@@ -588,17 +559,14 @@ pub fn App.set_field(mut a: App, p: u32, b: u32, name: str, value: str, join: bo
     let _ = a.change({ mut d => try { if b == NONE { let _ = d.set_page_field(name, fit.value, mut defs)? } else { d.set_block_field(b, name, fit.value, mut defs)? }; "" } catch { e => e.message.clone() } })
 }
 
-pub fn App.icon_menu(mut a: App, p: u32) {
-    let name = a.name(p)
-    let has_icon = a.doc(p).tag_icon()
-    let has_color = a.doc(p).tag_color(name)
-    let ink = a.tag_tile(name).ink
+/// A tag's colours, each with its dot, the one it has ticked.
+pub fn App.color_menu(mut a: App, name: str) {
+    let p = a.page_named(name)
+    let now = a.doc(p).tag_color(a.name(p))
     let items: Vec<MenuItem> = []
-    for c in grove.core.TAG_COLORS { items.push(MenuItem { label: capital(c), hue: a.hue(c), head: "Colour", on: has_color == c, act: Act.PutColor { page: p, name: c.clone() } }) }
-    // Each icon is shown, in the tag's colour: a name alone says little of what it looks like.
-    for i in grove.core.all_icons() { items.push(MenuItem { label: i.name.clone(), icon: "tag:${i.name}", icon_ink: ink, head: i.group.clone(), on: has_icon == i.name, act: Act.PutIcon { page: p, name: i.name.clone() } }) }
-    items.push(MenuItem { label: "No icon", icon: "x", act: Act.PutIcon { page: p, name: "" } })
-    a.open_list("Icon and colour", move items, true)
+    for c in grove.core.TAG_COLORS { items.push(MenuItem { label: capital(c), hue: a.hue(c), on: now == c, act: Act.PutColor { page: p, name: c.clone() } }) }
+    items.push(MenuItem { label: capital(grove.core.NO_COLOR), icon: "x", on: now == grove.core.NO_COLOR, act: Act.PutColor { page: p, name: grove.core.NO_COLOR.clone() } })
+    a.open_list("Colour", move items, false)
 }
 
 pub fn capital(s: str) -> str { if s.len() == 0 { "" } else { "${caps(s[..1])}${s[1..]}" } }
@@ -610,7 +578,7 @@ pub fn App.view_menu(mut a: App, p: u32, what: str) {
     let now = if what == "sort" { v.sort.clone() } else { v.group.clone() }
     let items: Vec<MenuItem> = [MenuItem { label: if what == "sort" { "No sorting" } else { "No grouping" }, on: now.len() == 0, act: Act.View { tag: tag.clone(), view: if what == "sort" { TagView { sort: "", desc: false, ..v.clone() } } else { TagView { group: "", ..v.clone() } } } }]
     if what == "sort" { for t in [(SORT_TITLE, "Title"), (SORT_PAGE, "Page")] { let (key, label) = t; let on = now == key; items.push(MenuItem { label: label.clone(), on, detail: if on { if v.desc { "↓" } else { "↑" } } else { "" }, act: Act.View { tag: tag.clone(), view: TagView { sort: key.clone(), desc: on && !v.desc, ..v.clone() } } }) } }
-    for f in a.view_fields(tag) {
+    for f in a.defs.of(tag).to_vec() {
         let on = grove.core.same_name(now, f.name)
         let view = if what == "sort" { TagView { sort: f.name.clone(), desc: on && !v.desc, ..v.clone() } } else { TagView { group: f.name.clone(), ..v.clone() } }
         items.push(MenuItem { label: f.name.clone(), on, detail: if on && what == "sort" { if v.desc { "↓" } else { "↑" } } else { "" }, act: Act.View { tag: tag.clone(), view } })
@@ -625,7 +593,6 @@ pub fn App.def_menu(mut a: App, p: u32, name: str) {
     let f = fields[i].clone()
     let items: Vec<MenuItem> = [MenuItem { label: "Rename…", icon: "pencil", act: Act.Type { what: What.DefRename { page: p, name: name.clone() } } }]
     if f.type_of().has_options() { items.push(MenuItem { label: "Options…", icon: "text", act: Act.Type { what: What.DefOptions { page: p, name: name.clone() } } }) }
-    for x in a.spec_items(p, f) { items.push(x.clone()) }
     for t in grove.core.FIELD_TYPES {
         items.push(MenuItem { label: type_name(t), head: "Type", on: f.type_of() == t, act: Act.DefType { page: p, name: name.clone(), kind: t } })
     }
@@ -675,9 +642,8 @@ pub fn App.start_typing(mut a: App, move what: What, text: str) {
     a.edit = .None
     a.chosen = .None
     a.menu = .None
-    // A line is chosen whole, to type over; a question being written is added to.
-    let anchor = if what == What.Draft { text.len() } else { 0 }
-    a.typing = .Some(Typing { what: move what, input: Input { text: text.clone(), caret: text.len(), anchor } })
+    // A line is chosen whole, to type over.
+    a.typing = .Some(Typing { what: move what, input: Input { text: text.clone(), caret: text.len(), anchor: 0 } })
     a.stale = true
     a.blink_from = a.now
 }
@@ -685,11 +651,6 @@ pub fn App.start_typing(mut a: App, move what: What, text: str) {
 pub fn App.first_text(mut a: App, what: What) -> str {
     match what {
         .Filter => a.filter.clone()
-        .Draft => a.chat.draft.clone()
-        .SiteTitle => a.publish.site.title.clone()
-        .SiteIntro => a.publish.site.intro.clone()
-        .SiteAccount => a.publish.site.account.clone()
-        .SiteToken => a.publish.token.clone()
         .DefRename { name, .. } => name.clone()
         .BlockProp { page, block, at } => if at < a.block(page, block).props.len() { a.block(page, block).props[at].value.clone() } else { "" }
         .DefOptions { page, name } => {
@@ -707,10 +668,6 @@ pub fn App.typed(mut a: App) {
     match t.what {
         .Filter => { a.filter = t.input.text.clone(); a.stale = true }
         .Find => { if a.find.take() is .Some(f) { f.query = t.input.text.clone(); a.find = .Some(move f) }; a.seek(false) }
-        .SiteTitle => a.publish.site.title = t.input.text.clone()
-        .SiteIntro => a.publish.site.intro = t.input.text.clone()
-        .SiteAccount => a.publish.site.account = t.input.text.clone()
-        .SiteToken => a.publish.token = t.input.text.clone()
         .Replace => { if a.find.take() is .Some(f) { f.with = t.input.text.clone(); a.find = .Some(move f) } }
         _ => {}
     }
@@ -723,32 +680,16 @@ pub fn App.typing_key(mut a: App, k: Key) -> bool {
     let .Some(t) = a.typing.clone() else { return false }
     let finding = t.what == What.Find || t.what == What.Replace
     match k.name {
-        "Up" | "Down" if t.what == What.Draft => {
-            let l = a.plain_lines(t.input.text, a.look.list(), a.look.pal.text, a.chat.text_w)
-            let (line, x) = l.caret(t.input.caret)
-            let to = if k.name == "Up" { if line == 0 { 0 } else { l.nearest(line - 1, x) } } else if line + 1 >= l.lines.len() { t.input.text.len() } else { l.nearest(line + 1, x) }
-            if a.typing.take() is .Some(t) { t.input.put(to, k.shift); a.typing = .Some(move t) }
-            a.blink_from = a.now
-            return true
-        }
         "Enter" => {
-            if t.what == What.Draft {
-                if k.shift { if a.typing.take() is .Some(t) { t.input.insert("\n"); a.typing = .Some(move t) }; a.typed() } else { a.send_chat() }
-                return true
-            }
             if t.what == What.Find { a.next_match(!k.shift) } else if t.what == What.Replace { if k.cmd { a.replace_all() } else { a.replace_one() } } else { a.end_typing(true) }
             return true
         }
         "Escape" => { if finding { let went: Option<Match> = .None; if t.what == What.Find && a.find is .Some(f) { if f.at < f.found.len() { went = .Some(f.found[f.at]) } }; a.find = .None; a.end_typing(false); if went is .Some(m) { a.edit_at(m.page, m.block, m.hi); if a.edit.take() is .Some(e) { e.input.anchor = m.lo; a.edit = .Some(move e) } }; a.stale = true; return true }; a.end_typing(false); if t.what == What.Filter { a.filter = "" }; a.stale = true; return true }
         "Tab" => {
-            if t.what == What.SiteTitle { a.act(Act.Type { what: What.SiteIntro }); return true }
-            if t.what == What.SiteAccount { a.act(Act.Type { what: What.SiteToken }); return true }
             if finding && a.find is .Some(f) { if f.replacing { let text = if t.what == What.Find { f.with.clone() } else { f.query.clone() }; a.start_typing(if t.what == What.Find { What.Replace } else { What.Find }, text) } } else { a.end_typing(true) }
             return true
         }
         "c" | "x" => if k.cmd && !t.input.plain() {
-            // A key typed in is never copied out.
-            if t.what == What.SiteToken { return true }
             a.todo.push(.Copy { text: t.input.chosen() })
             if k.name == "x" { if a.typing.take() is .Some(t) { t.input.insert(""); a.typing = .Some(move t) }; a.typed() }
             return true
@@ -768,7 +709,6 @@ pub fn App.end_typing(mut a: App, keep: bool) {
     let .Some(t) = a.typing.clone() else { return }
     a.typing = .None
     a.stale = true
-    if t.what == What.Draft { a.chat.draft = t.input.text.clone(); return }
     if !keep { return }
     let text = grove.core.trim(t.input.text).to_owned()
     match t.what {
@@ -788,7 +728,6 @@ pub fn App.end_typing(mut a: App, keep: bool) {
             a.cur = page
             let _ = a.change({ mut d => try { d.set_property(path, at.to_i64(), "$key:: $text")?; "" } catch { e => e.message.clone() } })
         }
-        .Draft => {}
         .DefField { page } => if text.len() > 0 { a.add_def_field(page, text) }
         .DefRename { page, name } => if text.len() > 0 && text != name {
             a.todo.push(.Save { all: true })
@@ -801,7 +740,7 @@ pub fn App.end_typing(mut a: App, keep: bool) {
         }
         .RestoreAs { file } => if text.len() > 0 { a.todo.push(.Restore { file: file.clone(), name: text }) }
         .Folder => if text.len() > 0 { a.todo.push(.OpenGraph { dir: text }) }
-        .Filter | .Find | .Replace | .SiteTitle | .SiteIntro | .SiteAccount | .SiteToken => {}
+        .Filter | .Find | .Replace => {}
     }
 }
 
@@ -969,11 +908,11 @@ fn App.replace_found(mut a: App, all: bool) {
     a.say(if n == 1 { "Replaced 1 match" } else { "Replaced $n matches" })
 }
 
-/// The families, or the fields, a control's list offers.
+/// The families a control's list offers.
 fn App.open_drop(mut a: App, key: str) {
-    let now = match key { "uiFont" => a.set.ui_font.clone(), "codeFont" => a.set.code_font.clone(), _ => a.set.text_font.clone() }
+    let now = a.set.text_font.clone()
     let items: Vec<MenuItem> = []
-    for f in families_of(key) { let (value, name) = f; items.push(MenuItem { label: name.clone(), on: value == now, act: Act.Pref { key: key.clone(), value: value.clone() } }) }
+    for f in TEXT_FAMILIES { let (value, name) = f; items.push(MenuItem { label: name.clone(), on: value == now, act: Act.Pref { key: key.clone(), value: value.clone() } }) }
     a.open_list("", move items, false)
 }
 

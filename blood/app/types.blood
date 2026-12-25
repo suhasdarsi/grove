@@ -1,0 +1,39 @@
+/// Types: the tags that have a definition, and their fields.
+namespace grove.app
+
+/// A tag that defines fields. Action Item, the old task tag, is not a type of note.
+pub fn App.is_type(a: App, name: str) -> bool {
+    if grove.core.same_name(name, grove.core.ACTION_ITEM) { return false }
+    match a.g.find(name) { .Some(p) => a.doc(p).template() is .Some(_), .None => false }
+}
+
+/// Every type, by name.
+pub fn App.types(a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..a.g.pages.len() {
+        let name = a.g.pages[i].name
+        if a.g.pages[i].doc.template() is .Some(_) && a.is_type(name) && a.g.find(name) == .Some(i.to_u32()) { out.push(name.clone()) }
+    }
+    out.sort_by { x, y => std.text.cmp(grove.core.lower(x), grove.core.lower(y)) }
+    out
+}
+
+/// A tag's field; plain text when it has none of that name.
+pub fn App.field_of(a: App, tag: str, name: str) -> grove.core.Field {
+    let fields = a.defs.of(tag)
+    match grove.core.find_field(fields, name) { .Some(i) => fields[i].clone(), .None => grove.core.Field.written(name, "") }
+}
+
+/// A field as a table or a query reads it: what is written on the block, or in the page's header.
+pub fn App.view_value(mut a: App, p: u32, b: u32, name: str) -> str {
+    let at = if b != NONE && a.block(p, b).pre { NONE } else { b }
+    a.field_value(p, at, name)
+}
+
+/// A typed tag's name: with or without its `#` or `[[ ]]`.
+fn typed_tag(s: str) -> str {
+    let t = grove.core.trim(s).to_owned()
+    if t.starts_with("#") { t = grove.core.trim(t[1..]).to_owned() }
+    if t.len() >= 4 && t.starts_with("[[") && t.ends_with("]]") { t = grove.core.trim(t[2..t.len() - 2]).to_owned() }
+    t
+}

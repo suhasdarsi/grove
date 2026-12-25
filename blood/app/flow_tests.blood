@@ -92,20 +92,6 @@ fn Sit.kind(mut h: Sit, name: str, kind: grove.core.FieldType) needs { World } {
 }
 
 /// Goes through a field's menu line by line.
-fn Sit.spec(mut h: Sit, name: str, lines: Vec<str>) -> bool needs { World } {
-    let p = h.a.page_named("Company")
-    h.a.act(Act.DefMenu { page: p, name: name.clone() })
-    for l in lines { if !h.item(l) { return false } }
-    true
-}
-
-fn Sit.table(mut h: Sit) needs { World } {
-    h.a.act(Act.OpenTag { name: "Company" })
-    h.a.set.tag_views.insert("company", TagView { cards: false, ..h.a.set.view_of("Company") })
-    h.a.stale = true
-    h.go()
-}
-
 /// A folder of its own under the system's temporary one, which is also the home folder there. Its
 /// name is one that [[clear_folder]] takes.
 fn made_home() -> str needs { World, std.sys.Env.TestControl } fails { grove.core.Error } {
@@ -116,153 +102,12 @@ fn made_home() -> str needs { World, std.sys.Env.TestControl } fails { grove.cor
     dir
 }
 
-test "a relation, its other side and a rollup" {
-    provide { World } { provide { std.sys.Env.Test } {
-        let home = made_home()?
-        let h = begin(home, people())?
-        let before = h.file("pages/Orchard.md")
-        h.table()
-        h.kind("People", .Relation)
-        assert h.spec("People", ["Related tag", "#Person"])
-        assert h.spec("People", ["Show reverse links"])
-        h.kind("Total", .Rollup)
-        assert h.spec("Total", ["Relation", "People"])
-        assert h.spec("Total", ["Hours", "Sum"])
-        assert h.file("pages/Orchard.md") == before
-        assert h.sees("Ada")
-        assert h.sees("3")
-        assert h.press("Edit People")
-        assert h.item("June")
-        h.key("Enter")
-        assert h.file("pages/Orchard.md").contains("[[Ada]], [[June]]")
-        assert h.sees("10")
-        // A block gets its id only when the choice is taken.
-        assert h.press("Edit People")
-        assert h.item("Sam · Team")
-        h.key("Escape")
-        assert !h.file("pages/Team.md").contains("id::")
-        assert h.press("Edit People")
-        h.type("Sam")
-        h.key("Enter")
-        h.key("Enter")
-        assert h.file("pages/Orchard.md").contains("((")
-        assert h.file("pages/Team.md").contains("id::")
-        assert h.sees("15")
-        h.page("June")
-        assert h.sees("Company")
-        assert h.sees("Orchard")
-        assert !h.file("pages/June.md").contains("Orchard")
-        clear_folder(home)
-    } }
-}
-
-test "a relation to one, and a page made from it" {
-    provide { World } { provide { std.sys.Env.Test } {
-        let home = made_home()?
-        let h = begin(home, people())?
-        h.table()
-        h.kind("People", .Relation)
-        assert h.spec("People", ["Related tag", "#Person"])
-        assert h.spec("People", ["Limit to one"])
-        assert h.press("Edit People")
-        h.type("Kai")
-        assert h.item("Kai")
-        assert h.file("pages/Kai.md").contains("#Person")
-        assert h.file("pages/Orchard.md").contains("People: [[Kai]]")
-        assert h.press("Edit People")
-        h.type("June")
-        h.key("Escape")
-        assert h.file("pages/Orchard.md").contains("People: [[Kai]]")
-        clear_folder(home)
-    } }
-}
-
-test "what a rollup works out" {
-    provide { World } { provide { std.sys.Env.Test } {
-        let home = made_home()?
-        let h = begin(home, [
-            ("pages/Company.md", "- Supertag fields\n  supertag-template:: true\n\t- People:\n\t\t- type: relation\n\t\t- relation-tag: Person\n\t- Active:\n\t\t- type: rollup\n\t\t- rollup-via: People\n\t\t- rollup-property: Done\n\t\t- rollup-calculate: Unchecked\n")
-            ("pages/Person.md", "- Supertag fields\n  supertag-template:: true\n\t- Done:\n\t\t- type: checkbox\n\t- Hours:\n\t\t- type: number\n\t- Met:\n\t\t- type: date\n")
-            ("pages/Orchard.md", "#Company\nPeople: [[Ada]], [[Missing]], [[Other]], [[ada]], [[June]], [[Kim]]\n")
-            ("pages/Ada.md", "#Person\nDone: No\nHours: 3\nMet: 2026-01-02\n")
-            ("pages/June.md", "#Person\nDone: Yes\nHours: 8\nMet: 2026-03-05\n")
-            ("pages/Kim.md", "#Person\n")
-            ("pages/Other.md", "#Company\n")
-        ])?
-        let p = h.a.page_named("Orchard")
-        let f = h.a.field_of("Company", "Active")
-        // Blank counts as not checked; a missing page, one of another tag and a repeat do not count.
-        assert h.a.view_value("Company", p, NONE, f) == "2"
-        let want = [("Done", "Count", "3"), ("Done", "Show values", "No, Yes"), ("Hours", "Sum", "11"), ("Hours", "Average", "5.5"), ("Met", "Latest", "2026-03-05"), ("Met", "Earliest", "2026-01-02")]
-        for w in want {
-            let (property, what, value) = w
-            f.property = property.clone()
-            f.calculation = what.clone()
-            assert h.a.view_value("Company", p, NONE, f) == value
-        }
-        clear_folder(home)
-    } }
-}
-
 fn typed_links() -> Vec<(str, str)> {
     [
         ("pages/p.md", "- Met with \n"), ("pages/Organization.md", "- Supertag fields\n  supertag-template:: true\n  - Category:\n")
         ("pages/People.md", "- Supertag fields\n  supertag-template:: true\n  - Role:\n"), ("pages/Existing.md", "#Organization\n\n- Already created\n")
         ("pages/Other.md", "- An earlier mention of [[Mentioned before]]\n")
     ]
-}
-
-test "a new link is given a type" {
-    provide { World } { provide { std.sys.Env.Test } {
-        let home = made_home()?
-        let h = begin(home, typed_links())?
-        h.page("p")
-        assert h.at("Met with ")
-        h.type("[[Auvik Labs")
-        h.key("Enter")
-        assert h.sees("Choose type for Auvik Labs")
-        assert h.text() == "Met with [[Auvik Labs]]"
-        assert h.item("Organization")
-        h.type(" today")
-        assert h.file("pages/p.md") == "- Met with [[Auvik Labs]] today\n"
-        assert grove.core.trim(h.file("pages/Auvik Labs.md")) == "#Organization"
-        // Links to what there is, and to what was named before, stay plain.
-        h.type(" [[Existing]] and [[Mentioned before]]")
-        assert h.a.menu is .None
-        h.type(" and [[No type]]")
-        assert h.sees("Choose type for No type")
-        h.key("Escape")
-        h.type(" [[Keep it plain]]")
-        h.key("Enter")
-        assert h.file("pages/p.md").ends_with("and [[No type]] [[Keep it plain]]\n")
-        assert h.file("pages/No type.md") == "(none)"
-        assert h.file("pages/Keep it plain.md") == "(none)"
-        clear_folder(home)
-    } }
-}
-
-test "a type is made from the first link to it" {
-    provide { World } { provide { std.sys.Env.Test } {
-        let home = made_home()?
-        let h = begin(home, typed_links())?
-        h.page("p")
-        assert h.at("Met with ")
-        h.type("[[Orbit Labs]]")
-        h.key("Up")
-        h.key("Enter")
-        h.type("Orbit Labs")
-        h.key("Enter")
-        assert h.a.notice.contains("Give the type a different name")
-        assert h.file("pages/Orbit Labs.md") == "(none)"
-        h.key("Cmd+A")
-        h.type("Vendor Profile")
-        h.key("Enter")
-        assert grove.core.trim(h.file("pages/Orbit Labs.md")) == "#[[Vendor Profile]]"
-        assert h.a.is_type("Vendor Profile")
-        h.type(" today")
-        assert h.file("pages/p.md") == "- Met with [[Orbit Labs]] today\n"
-        clear_folder(home)
-    } }
 }
 
 test "a page made by another program is not written over" {
@@ -282,19 +127,6 @@ test "a page made by another program is not written over" {
     } }
 }
 
-test "a type written as a hashtag stays words" {
-    provide { World } { provide { std.sys.Env.Test } {
-        let home = made_home()?
-        let h = begin(home, typed_links())?
-        h.page("p")
-        assert h.at("Met with ")
-        h.type("#Organization and #later ")
-        assert h.file("pages/p.md") == "- Met with \\#Organization and #later \n"
-        h.type("more")
-        assert h.text() == "Met with \\#Organization and #later more"
-        clear_folder(home)
-    } }
-}
 
 test "the right button opens a menu of what is under it" {
     provide { World } { provide { std.sys.Env.Test } {
@@ -307,22 +139,6 @@ test "the right button opens a menu of what is under it" {
         h.key("Escape")
         assert h.a.menu_for(Act.OpenTag { name: "Company" })
         assert h.sees("Configure supertag")
-        clear_folder(home)
-    } }
-}
-
-test "a narrow window has knowledge in a menu" {
-    provide { World } { provide { std.sys.Env.Test } {
-        let home = made_home()?
-        let h = begin(home, [("pages/p.md", "- one\n")])?
-        h.a.desk = false
-        h.a.w = 900.0
-        h.a.stale = true
-        h.page("p")
-        assert h.sees("Ask Claude")
-        assert h.press("Knowledge")
-        assert h.item("Activity")
-        assert h.a.screen == .Activity
         clear_folder(home)
     } }
 }

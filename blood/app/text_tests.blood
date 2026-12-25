@@ -1,9 +1,6 @@
 namespace grove.app
 
-priv fn plain_look() -> Look {
-    let t = theme_spec("")
-    Look { pal: t.light, ts: t.type_set }
-}
+priv fn plain_look() -> Look { Look { pal: light_theme(), ts: sized(0) } }
 
 priv fn shown(s: str) -> str {
     let l = plain_look()
@@ -67,10 +64,9 @@ test "a character and its marks are one step" {
     assert cluster_start("\u{1F1EB}\u{1F1F7}\u{1F1EF}\u{1F1F5}", 16) == 8
 }
 
-test "every made palette is readable" {
-    for p in PALETTES {
-        let t = made_palette(p)
-        let back = if p.dark { t.raised } else { t.background }
+test "the look is readable in the light and the dark" {
+    for t in [light_theme(), dark_theme()] {
+        let back = if t.dark { t.raised } else { t.background }
         assert contrast(t.text, back) >= 4.5
         assert contrast(t.link, back) >= 4.5
         assert contrast(t.tag, t.tag_bg) >= 4.5

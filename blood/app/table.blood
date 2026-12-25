@@ -1,4 +1,4 @@
-/// A tag's results, as a table or as cards, and a note's text as a reader reads it.
+/// A tag's results as a table, and a note's text as a reader reads it.
 namespace grove.app
 
 /// A table's own columns as a view names them: no field's name has a colon.
@@ -114,22 +114,13 @@ fn App.readable(a: App, s: str, drop: str) -> str {
     std.text.join(std.text.split_whitespace(out), " ")
 }
 
-/// What a note says of itself, not of its subject, taken off its start.
-fn without_meta(s: str) -> str {
-    let t = grove.core.trim(s).to_owned()
-    if t.starts_with("Draft:") { return "" }
-    let draft = after(t, 0, ". Draft: ")
-    if draft > 0 { t = t[..draft - 8].clone() }
-    if t.starts_with("Part of ") { let e = after(t, 0, ". "); if e > 0 { t = t[e..].clone() } else if t.ends_with(".") { t = "" } }
-    if t.starts_with("File:") {
-        let words = std.text.split_whitespace(t[5..].clone())
-        t = if words.len() < 2 { "" } else { std.text.join(words[1..].to_vec(), " ") }
-    }
-    grove.core.trim(t).to_owned()
-}
+/// How many of a result's blocks the filter reads.
+const FILTER_BLOCKS: u64 = 8
 
-/// The start of a result's own text, a block a line: its fields and queries aside.
-fn App.preview_of(a: App, p: u32, b: u32, tag: str) -> Vec<str> {
+/// What a result says besides its title and fields, as plain text: a page's description, the
+/// prose before its first bullet and its first blocks; a block's further lines and its
+/// children. Field lines, queries and definitions are left out.
+fn App.filter_text(a: App, p: u32, b: u32, tag: str) -> str {
     let out: Vec<str> = []
     let d = a.doc(p)
     let block = d.at(b)
@@ -137,81 +128,38 @@ fn App.preview_of(a: App, p: u32, b: u32, tag: str) -> Vec<str> {
     if block.pre {
         let defs = a.defs.clone()
         let head = d.header(mut defs)
-        for f in head.fields { if grove.core.same_name(f.name, "description") && f.value.len() > 0 { return [a.readable(f.value, "")] } }
-        let prose = without_meta(a.readable(d.header_text(head), ""))
-        if prose.len() > 0 { out.push(prose) }
+        for f in head.fields { if grove.core.same_name(f.name, "description") { out.push(a.readable(f.value, "")) } }
+        out.push(a.readable(d.header_text(head), ""))
         top = d.top.clone()
     } else {
         let first = grove.core.first_line(block.content).len()
-        if first < block.content.len() { let more = without_meta(a.readable(block.content[first + 1..].clone(), "")); if more.len() > 0 { out.push(more) } }
+        if first < block.content.len() { out.push(a.readable(block.content[first + 1..].clone(), "")) }
     }
     let fields: Vec<str> = []
     for t in grove.core.block_tags(block) { for f in a.defs.of(t) { fields.push(f.name.clone()) } }
     for f in a.defs.of(tag) { fields.push(f.name.clone()) }
-    a.preview_under(p, top, fields, !block.pre, 0, mut out)
-    out
+    let read: u64 = 0
+    a.filter_under(p, top, fields, !block.pre, mut read, mut out)
+    std.text.join(out, "\n")
 }
 
-fn App.preview_under(a: App, p: u32, ids: Vec<u32>, fields: Vec<str>, skip: bool, depth: u64, mut out: Vec<str>) {
+fn App.filter_under(a: App, p: u32, ids: Vec<u32>, fields: Vec<str>, own: bool, mut read: u64, mut out: Vec<str>) {
     for id in ids {
-        if out.len() >= 8 { return }
+        if read >= FILTER_BLOCKS { return }
         let b = a.block(p, id)
         if b.pre || grove.core.is_template(b) { continue }
-        if skip { if grove.core.read_field(grove.core.first_line(b.content).to_owned()) is .Some(f) { if grove.core.has_tag(fields, f.name) { continue } } }
+        if own && grove.core.read_field(grove.core.first_line(b.content).to_owned()) is .Some(f) { if grove.core.has_tag(fields, f.name) { continue } }
         if grove.core.read_query(b.content) is .Some(_) { continue }
-        let text = without_meta(a.readable(b.content, ""))
-        if text.len() > 0 { out.push(if depth > 0 { "– $text" } else { text }) }
-        if depth < 20 { a.preview_under(p, b.children.clone(), fields, false, depth + 1, mut out) }
+        read += 1
+        out.push(a.readable(b.content, ""))
+        if read < FILTER_BLOCKS { a.filter_under(p, b.children.clone(), fields, false, mut read, mut out) }
     }
-}
-
-/// The first sentence or label of a line when more follows it, or its first words.
-fn opening_of(line: str) -> str {
-    for i in 0..line.len() {
-        let c = byte_at(line, i)
-        if (c == '.' || c == '!' || c == '?' || c == ':') && byte_at(line, i + 1) == ' ' { return line[..i + 1].clone() }
-    }
-    let words = std.text.split_whitespace(line)
-    if words.len() > 4 { std.text.join(words[..4].to_vec(), " ") } else { line.clone() }
-}
-
-/// The start most of a tag's cards share, which says nothing about any of them; empty for none.
-fn shared_opening(cards: Vec<Card>) -> str {
-    if cards.len() < 3 { return "" }
-    let counts: Map<str, u64> = Map.new<str, u64>()
-    let best = ""
-    let most: u64 = 0
-    let leads = [grove.core.first_line(c.body).to_owned() for c in cards]
-    for l in leads {
-        if l.len() == 0 { continue }
-        let o = opening_of(l)
-        let n = (counts.get_cloned(o) ?? 0) + 1
-        counts.insert(o.clone(), n)
-        if n > most { most = n; best = o }
-    }
-    if most < 3 || most * 2 <= cards.len() { return "" }
-    let same: Option<str> = .None
-    for l in leads {
-        if l.len() == 0 || opening_of(l) != best { continue }
-        if same is .Some(x) {
-            let k: u64 = 0
-            while k < x.len() && k < l.len() && byte_at(x, k) == byte_at(l, k) { k += 1 }
-            same = .Some(x[..cluster_start(x, k + 1)].clone())
-        } else { same = .Some(l.clone()) }
-    }
-    let start = same ?? ""
-    let cut: u64 = 0
-    for i in 0..start.len() {
-        let c = byte_at(start, i)
-        if (c == '.' || c == '!' || c == '?' || c == ':') && byte_at(start, i + 1) == ' ' { cut = i + 2 }
-    }
-    start[..cut].clone()
 }
 
 /// A tag's own screen.
 fn App.tag_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
     let name = a.name(p)
-    let defs = a.view_fields(name)
+    let defs = a.defs.of(name).to_vec()
     let all = a.found("#$name")
     let list = all.clone()
     let low = grove.core.lower(grove.core.trim(a.filter).to_owned())
@@ -219,8 +167,8 @@ fn App.tag_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
         let kept: Vec<(u32, u32)> = []
         for f in all {
             let (fp, fb) = f
-            let text = "${a.name(fp)} ${a.block(fp, fb).content} ${std.text.join(a.preview_of(fp, fb, name), " ")}"
-            for d in defs { text.push(" "); text.push(a.view_value(name, fp, fb, d)) }
+            let text = "${a.name(fp)} ${a.block(fp, fb).content} ${a.filter_text(fp, fb, name)}"
+            for d in defs { text.push(" "); text.push(a.view_value(fp, fb, d.name)) }
             if grove.core.lower(text).contains(low) { kept.push(f) }
         }
         list = move kept
@@ -228,7 +176,7 @@ fn App.tag_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
     let v = a.set.view_of(name)
     if a.table_of != name { a.table_of = name.clone(); a.table_x = 0.0 }
     rows.push(Row { kind: .TagTitle, page: p, label: name.clone(), detail: if low.len() > 0 { "${list.len()} of ${all.len()}" } else { "${all.len()}" } })
-    let tools = Row { kind: .Tools, page: p, label: name.clone(), open: v.cards }
+    let tools = Row { kind: .Tools, page: p, label: name.clone() }
     let sort = if v.sort.len() == 0 { "Sort" } else { "Sort: ${sort_label(v.sort)} ${if v.desc { "↓" } else { "↑" }}" }
     tools.buttons.push(Button { label: sort, icon: "chevron-down", on: v.sort.len() > 0, act: Act.ViewMenu { page: p, what: "sort" } })
     if defs.len() > 0 { tools.buttons.push(Button { label: if v.group.len() > 0 { "Group: ${v.group}" } else { "Group" }, icon: "chevron-down", on: v.group.len() > 0, act: Act.ViewMenu { page: p, what: "group" } }) }
@@ -236,50 +184,23 @@ fn App.tag_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
     if list.len() == 0 {
         if all.len() > 0 { rows.push(Row { kind: .Blank, icon: "search", label: "No matches. Clear the filter to see all notes." }) }
         else {
-            if !v.cards { rows.push(Row { kind: .TableHead, page: p, cells: a.table_names(defs, false) }) }
+            rows.push(Row { kind: .TableHead, page: p, cells: a.table_names(defs, false) })
             rows.push(Row { kind: .Blank, icon: "file-text", label: "Nothing has this tag yet" })
         }
         return
     }
     let on_pages = false
     for f in list { let (fp, fb) = f; if !a.block(fp, fb).pre { on_pages = true } }
-    if v.cards { rows.push(Row { kind: .Gap, h: 12.0 }) } else { rows.push(Row { kind: .TableHead, page: p, cells: a.table_names(defs, on_pages), open: on_pages }) }
-    let (_, w) = a.column()
-    let across = cards_across(w - 2.0 * a.gutter())
-    let shared = ""
-    let groups = a.arrange(name, move list, v)
-    let decks: Vec<Vec<Card>> = []
-    if v.cards {
-        let every: Vec<Card> = []
-        for g in groups {
-            let deck: Vec<Card> = []
-            for f in g.list { let (cp, cb) = f; if a.doc(cp).path_of(cb) is .Some(_) { deck.push(a.card_of(cp, cb, name, defs)) } }
-            for c in deck { every.push(c.clone()) }
-            decks.push(move deck)
-        }
-        shared = shared_opening(every)
-    }
-    for k in 0..groups.len() {
-        let g = groups[k].clone()
+    rows.push(Row { kind: .TableHead, page: p, cells: a.table_names(defs, on_pages), open: on_pages })
+    for g in a.arrange(name, move list, v) {
         if g.label.len() > 0 { rows.push(Row { kind: .Group, page: p, label: g.label.clone(), detail: "${g.list.len()}" }) }
-        if v.cards {
-            let line: Vec<Card> = []
-            for c0 in decks[k] {
-                let c = c0.clone()
-                if shared.len() > 0 && c.body.starts_with(shared) && c.body.len() > shared.len() { c.body = c.body[shared.len()..].clone() }
-                line.push(move c)
-                if line.len() == across { rows.push(Row { kind: .Cards, page: p, cards: line.clone() }); line = [] }
-            }
-            if line.len() > 0 { rows.push(Row { kind: .Cards, page: p, cards: move line }) }
-            continue
-        }
         for f in g.list {
             let (rp, rb) = f
             if a.doc(rp).path_of(rb) is .None { continue }
             let pre = a.block(rp, rb).pre
             let title = if pre { a.name(rp) } else { a.readable(grove.core.first_line(a.block(rp, rb).content).to_owned(), name) }
             let from = if pre || title == a.name(rp) { "" } else { a.shown_name(rp) }
-            rows.push(Row { kind: .TableRow, page: rp, block: rb, label: title, detail: from, cells: [a.view_value(name, rp, rb, d) for d in defs], open: on_pages, field: name.clone() })
+            rows.push(Row { kind: .TableRow, page: rp, block: rb, label: title, detail: from, cells: [a.view_value(rp, rb, d.name) for d in defs], open: on_pages, field: name.clone() })
         }
     }
 }
@@ -293,30 +214,10 @@ fn App.table_names(a: App, defs: Vec<grove.core.Field>, pages: bool) -> Vec<str>
     out
 }
 
-fn App.card_of(mut a: App, p: u32, b: u32, tag: str, defs: Vec<grove.core.Field>) -> Card {
-    let pre = a.block(p, b).pre
-    let c = Card { page: p, block: b, title: "", body: "", values: [], from: if pre { "" } else { a.shown_name(p) } }
-    c.title = if pre { a.name(p) } else { a.readable(grove.core.first_line(a.block(p, b).content).to_owned(), tag) }
-    if c.title.len() == 0 { c.title = "Untitled" }
-    c.body = std.text.join(a.preview_of(p, b, tag), "\n")
-    let order: Vec<(u64, str, str)> = []
-    for d in defs {
-        let value = a.view_value(tag, p, b, d)
-        if d.type_of() == .Relation && !d.inverse { value = a.links_text(value, d.target) }
-        if value.len() == 0 { continue }
-        let kind = d.type_of()
-        if kind == .Checkbox && !grove.core.is_checked(value) { continue }
-        let rank: u64 = if kind == .Choice && grove.core.same_name(d.name, "status") { 0 } else if kind == .Date { 1 } else if kind == .Choice || kind == .Multi { 2 } else if kind == .Checkbox { 3 } else { 4 }
-        order.push((rank, d.name.clone(), value))
-    }
-    for rank in 0..5u64 { for o in order { let (r, name, value) = o; if r == rank { c.values.push((name.clone(), value.clone())) } } }
-    c
-}
-
 /// Where a table's columns are: the title, each field, and the page a block is on.
 fn App.columns(mut a: App, tag: str, room: f32, pages: bool) -> Vec<(f32, f32)> {
     let widths: Vec<(f32, f32)> = [(220.0, 2.5)]
-    for d in a.view_fields(tag) { widths.push((match d.type_of() { .Relation => 182.0, .Rollup => 150.0, _ => 110.0 }, 1.3)) }
+    for d in a.defs.of(tag).to_vec() { widths.push((110.0, 1.3)) }
     if pages { widths.push((148.0, 1.4)) }
     let least: f32 = 38.0
     let grow: f32 = 0.0
@@ -344,7 +245,7 @@ fn App.paint_tag_title(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let p = a.look.pal
     let y = top + r.ty
     a.paint_tile(left + 4.0, y + 4.0, 26.0, a.tag_tile(r.label))
-    a.frame.hit(left, y, 34.0, 34.0, Act.IconMenu { page: r.page }, "Icon and colour")
+    a.frame.hit(left, y, 34.0, 34.0, Act.ColorMenu { name: r.label.clone() }, "Change colour")
     let st = a.look.ts.title.weighted(700)
     let w = a.say_at(left + 42.0, y + (34.0 - st.line) / 2.0, right - left - 120.0, r.label, st, p.heading())
     let _ = a.say_at(left + 42.0 + w + 10.0, y + (34.0 - a.look.ts.ui.line) / 2.0 + 2.0, 100.0, r.detail, a.look.ts.ui, p.text3)
@@ -356,18 +257,6 @@ fn App.paint_tools(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     a.frame.rect(left, top + 38.0, right - left, 1.0, p.divider.with_alpha(0.62))
     let v = a.set.view_of(r.label)
     let x = left
-    for cards in [false, true] {
-        let label = if cards { "Cards" } else { "Table" }
-        let on = v.cards == cards
-        let tab = if on { st.weighted(600) } else { st }
-        let w = a.wide(label, tab) + 15.0 + 6.0 + 16.0
-        let ink = if on || a.over(x, top, w, 38.0) { p.text } else { p.text2 }
-        a.frame.icon(x + 8.0, top + 11.5, 15.0, if cards { "grid" } else { "table" }, ink)
-        let _ = a.say_at(x + 29.0, top + (38.0 - st.line) / 2.0, 100.0, label, tab, ink)
-        if on { a.frame.rect(x, top + 37.0, w, 2.0, p.text) }
-        a.frame.hit(x, top, w, 38.0, Act.View { tag: r.label.clone(), view: TagView { cards, ..v.clone() } }, label)
-        x += w + 4.0
-    }
     // From the right: New, what else can be done, the filter, then the sort and group.
     let nw = a.wide("New", st.weighted(500)) + 16.0 + 15.0 + 4.0
     let at = right - nw
@@ -378,7 +267,7 @@ fn App.paint_tools(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     at -= 32.0
     a.tool(at, top + 5.0, "ellipsis", Act.TagOptions { page: r.page }, "Supertag options", true)
     if a.is_typing(What.Filter) || a.filter.len() > 0 {
-        // In a narrow window the box gives way, so the tabs stay clear of it.
+        // In a narrow window the box gives way.
         let fw = std.f32.max(120.0, std.f32.min(200.0, at - x - 10.0))
         at -= fw + 6.0
         a.frame.rect(at, top + 5.0, fw, 28.0, p.hover, 6.0)
@@ -388,7 +277,7 @@ fn App.paint_tools(mut a: App, r: Row, left: f32, right: f32, top: f32) {
         if a.filter.len() > 0 { a.tool(at + fw - 28.0, top + 5.0, "x", Act.ClearFilter, "Clear filter", true) }
     } else { at -= 32.0; a.tool(at, top + 5.0, "search", Act.Type { what: What.Filter }, "Filter", true) }
     at -= 4.0
-    let caption = TypeStyle { family: .Sans, ..a.look.ts.caption }
+    let caption = a.look.ts.caption
     for k in 0..r.buttons.len() {
         let b = r.buttons[r.buttons.len() - 1 - k].clone()
         let bw = std.f32.min(a.wide(b.label, caption), 180.0) + 16.0 + 4.0 + 14.0
@@ -456,7 +345,7 @@ fn App.paint_table_row(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     } else if b.marker.len() > 0 { a.paint_check(r, b.marker, x, top + r.h / 2.0); x += CHECK }
     let _ = a.say_at(x, top + (r.h - list.line) / 2.0, left + tw - 6.0 - x, r.label, if b.pre { list.weighted(500) } else { list }, p.text)
     a.frame.hit(x, top, left + tw - x, r.h, open_act(a, r.page, r.block), "Open")
-    let defs = a.view_fields(tag)
+    let defs = a.defs.of(tag).to_vec()
     let block = if b.pre { NONE } else { r.block }
     for i in 0..defs.len() {
         let (cx, w) = at[i + 1]
@@ -467,7 +356,7 @@ fn App.paint_table_row(mut a: App, r: Row, left: f32, right: f32, top: f32) {
         if a.is_typing(what) { a.paint_input(left + cx + 6.0, top, w - 12.0, r.h); continue }
         // An empty cell says so only under the pointer; an empty box is still a box to tick.
         let kind = defs[i].type_of()
-        if r.cells[i].len() > 0 || kind == .Rollup || kind == .Checkbox || defs[i].inverse || a.over(left + cx, top, w, r.h) { a.paint_value(r.page, block, name, r.cells[i], left + cx + 6.0, top, r.h, w - 12.0) }
+        if r.cells[i].len() > 0 || kind == .Checkbox || a.over(left + cx, top, w, r.h) { a.paint_value(r.page, block, name, r.cells[i], left + cx + 6.0, top, r.h, w - 12.0) }
     }
     if r.open && r.detail.len() > 0 {
         let (cx, w) = at[at.len() - 1]
@@ -476,75 +365,4 @@ fn App.paint_table_row(mut a: App, r: Row, left: f32, right: f32, top: f32) {
         a.frame.hit(left + cx, top, w, r.h, Act.OpenPage { name: a.name(r.page) }, "Open page")
     }
     a.frame.layer(clip)
-}
-
-fn App.paint_cards(mut a: App, r: Row, left: f32, right: f32, top: f32) {
-    let p = a.look.pal
-    let across = cards_across(right - left).to_f32()
-    let w = (right - left - CARD_GAP * (across - 1.0)) / across
-    let h = r.h - CARD_GAP
-    let list = a.look.list()
-    for i in 0..r.cards.len() {
-        let c = r.cards[i].clone()
-        let x = left + i.to_f32() * (w + CARD_GAP)
-        let fill = p.panel()
-        a.frame.rect(x, top, w, h, if a.over(x, top, w, h) { fill.mix(p.text, 0.045) } else { fill }, 12.0)
-        a.frame.hit(x, top, w, h, open_act(a, c.page, c.block), c.title)
-        let y = a.paint_clipped(c.title_at, x + CARD_PAD, top + CARD_PAD, w - 2.0 * CARD_PAD, 3)
-        let _ = a.paint_clipped(c.body_at, x + CARD_PAD, y + 8.0, w - 2.0 * CARD_PAD, 4)
-        // The foot: the status, a date, and two more at most; what does not fit is left out.
-        let st = TypeStyle { family: .Sans, ..a.look.ts.ui }
-        let fy = top + h - CARD_PAD - st.line - 2.0
-        let fx = x + CARD_PAD
-        let end = x + w - CARD_PAD
-        let more: u64 = 0
-        let dated = false
-        for v in c.values {
-            let (name, value) = v
-            let f = a.field_def(c.page, if a.block(c.page, c.block).pre { NONE } else { c.block }, name)
-            let kind = f.type_of()
-            if kind == .Date { if dated { continue }; dated = true } else if !(kind == .Choice && grove.core.same_name(name, "status")) { more += 1; if more > 2 { break } }
-            if kind == .Choice || kind == .Multi {
-                let options: Vec<str> = if kind == .Multi { grove.core.multi_values(value) } else { [value.clone()] }
-                for o in options {
-                    let ow = a.wide(o, st.weighted(500)) + 16.0
-                    if fx + ow > end { break }
-                    let hue = a.hue(f.option_color(o))
-                    a.frame.rect(fx, fy, ow, st.line + 4.0, p.tag_fill(hue), 9.0)
-                    let _ = a.say_at(fx + 8.0, fy + 2.0, ow, o, st.weighted(500), hue)
-                    fx += ow + 8.0
-                }
-                continue
-            }
-            let shown = if kind == .Date { let day = grove.core.date_of(value, a.g.format) ?? ""; if day.len() > 0 { short_day(day) } else { bare(value) } } else { bare(value) }
-            let lead = if kind == .Date { "" } else { name.clone() }
-            let lw = if lead.len() > 0 { a.wide(lead, st) + 4.0 } else { 0.0 }
-            let vw = if kind == .Checkbox { 0.0 } else { a.wide(shown, st) }
-            if fx + lw + vw > end { continue }
-            if lead.len() > 0 { if kind == .Checkbox { a.frame.icon(fx, fy + 5.0, 12.0, "check", p.text2); fx += 15.0 }; let _ = a.say_at(fx, fy + 2.0, lw, lead, st, p.text2) }
-            if vw > 0.0 { let _ = a.say_at(fx + lw, fy + 2.0, vw + 1.0, shown, st, if kind == .Date { p.text2 } else { p.text }) }
-            fx += lw + vw + 8.0
-        }
-        if c.from.len() > 0 && fx + a.wide(c.from, st) <= end { let _ = a.say_at(fx, fy + 2.0, end - fx + 1.0, c.from, st, p.text3) }
-    }
-}
-
-/// The first lines of laid text, the last one ended by an ellipsis when there were more. Gives
-/// where they end.
-fn App.paint_clipped(mut a: App, at: u32, x: f32, y: f32, w: f32, most: u64) -> f32 {
-    let l = a.laid[at.to_u64()].clone()
-    let n = std.num.min(l.lines.len(), most)
-    for k in 0..n {
-        for q in l.lines[k].pieces {
-            let run = l.runs[q.run]
-            let ly = y + k.to_f32() * l.line_h
-            if k + 1 == n && l.lines.len() > n {
-                let t = a.m.table(run.face, run.size)
-                // One character more than fits makes the ellipsis come where the line is full.
-                let (shown, sw) = a.fitted(t, "${q.text}${"\u{2003}"}${"\u{2003}"}${"\u{2003}"}", std.f32.min(w, q.w + a.m.cluster(t, "…")))
-                a.frame.word(x + q.x, ly, sw, l.line_h, shown, run.face, run.size, run.ink)
-            } else { a.frame.word(x + q.x, ly, q.w, l.line_h, q.text, run.face, run.size, run.ink) }
-        }
-    }
-    y + n.to_f32() * l.line_h
 }

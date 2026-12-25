@@ -16,12 +16,12 @@ test "a narrow window opens the sidebar over the note" {
         assert h.a.side_w() == 0.0
         h.a.run("sidebar")
         h.go()
-        assert h.a.drawer && h.sees("Activity")
+        assert h.a.drawer && h.sees("All pages")
         h.key("Escape")
-        assert !h.a.drawer && !h.sees("Activity")
+        assert !h.a.drawer && !h.sees("All pages")
         assert h.press("Show the sidebar")
-        assert h.press("Activity")
-        assert h.a.screen == .Activity && !h.a.drawer
+        assert h.press("All pages")
+        assert h.a.screen == .Pages && !h.a.drawer
         clear_folder(home)
     } }
 }

@@ -53,8 +53,6 @@ pub fn App.paint(mut a: App) {
     a.frame.note_end = a.frame.layers.len()
     a.paint_strip()
     if a.screen == .Settings { a.paint_rail() } else if a.side_w() > 0.0 { a.drawer = false; a.paint_side() }
-    a.paint_chat()
-    if a.chat_w() == 0.0 { a.paint_panel() }
     if places.len() > 0 { a.paint_panes(places) }
     a.take_sheet(act)
     a.frame.sheet = act
@@ -130,18 +128,15 @@ fn App.paint_block(mut a: App, r: Row, i: u64, cx: f32, cw: f32, top: f32, edite
         if edited { a.frame.rect(bx, y, cw - (bx - cx) - a.gutter(), l.height(), p.hover) }
         if r.field.len() > 0 && !edited { a.frame.icon(bx, middle - 6.0, 12.0, field_icon(r.field), ink) }
         else {
-            if r.kids && !r.open && !r.note { a.frame.rect(mid - 4.5, middle - 4.5, 9.0, 9.0, p.divider, 4.5) }
-            let size = a.look.bullet
-            a.frame.rect(mid - size / 2.0, middle - size / 2.0, size, size, ink, size / 2.0)
+            if r.kids && !r.open { a.frame.rect(mid - 4.5, middle - 4.5, 9.0, 9.0, p.divider, 4.5) }
+            a.frame.rect(mid - DOT / 2.0, middle - DOT / 2.0, DOT, DOT, ink, DOT / 2.0)
         }
-        a.frame.hit(bx - 2.0, y, BULLET + 4.0, l.line_h, Act.Zoom { page: r.page, block: r.block }, if r.note { "Open note" } else { "Zoom in" })
-        if r.kids && !r.carried && !r.query && !r.note && (over || !r.open || a.screen == .Journal) {
+        a.frame.hit(bx - 2.0, y, BULLET + 4.0, l.line_h, Act.Zoom { page: r.page, block: r.block }, "Zoom in")
+        if r.kids && !r.carried && !r.query && (over || !r.open || a.screen == .Journal) {
             a.frame.icon(bx - INDENT + 3.0, middle - 7.0, 14.0, if r.open { "chevron-down" } else { "chevron-right" }, if a.over(bx - INDENT, y, INDENT - 2.0, l.line_h) { p.text2 } else { p.text3 })
             a.frame.hit(bx - INDENT, y, INDENT - 2.0, l.line_h, Act.Fold { page: r.page, block: r.block }, if r.open { "Collapse" } else { "Expand" })
         }
     }
-    let stamp = a.stamp_of_row(r)
-    if stamp.len() > 0 { let st = a.look.ts.caption.weighted(400); let sw = a.wide(stamp, st); let _ = a.say_at(cx + cw - a.gutter() - sw, y + 3.0, sw + 2.0, stamp, st, p.text2) }
     if !edited && block.marker.len() > 0 { a.paint_check(r, block.marker, x - CHECK, middle, dim) }
     if !edited && prefix_of(block.content).quote { a.frame.rect(x - 12.0, y + 2.0, 2.0, l.height() - 4.0, p.divider) }
     if r.field.len() > 0 && !edited {
@@ -159,7 +154,7 @@ fn App.paint_block(mut a: App, r: Row, i: u64, cx: f32, cw: f32, top: f32, edite
         if marked { let from = cx + text_left(r.depth) + gut; a.frame.rect(from, top, cx + cw - a.gutter() - from, r.h, if here { p.highlight } else { p.hover }) }
     }
     if !edited { a.paint_code_panels(l, x, y, cw - r.tx - a.gutter(), dim) }
-    if !edited && l.pics.len() > 0 { a.paint_diagrams(l, x, y, std.f32.max(60.0, cw - r.tx - a.gutter() - a.stamp_w(r))) }
+    if !edited && l.pics.len() > 0 { a.paint_diagrams(l, x, y, std.f32.max(60.0, cw - r.tx - a.gutter())) }
     // A diagram is a picture and words of its own, so block focus veils it.
     if dim && !edited && l.pics.len() > 0 {
         a.frame.layer(a.frame.layers[a.frame.top()].clip)
@@ -380,10 +375,9 @@ fn App.paint_row(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
             a.frame.hit(x, top, right - x, r.h, Act.Type { what }, "Change ${r.label}")
         }
         .Empty => {
-            let day = a.desk && a.screen == .Journal
             let middle = top + ts.body.line / 2.0
             a.frame.rect(left + BULLET / 2.0 - 3.0, middle - 3.0, 6.0, 6.0, p.tag, 3.0)
-            let _ = a.say_at(cx + r.tx, top, 400.0, if day { "Keep writing…" } else { "Click to start writing" }, ts.body, p.text2)
+            let _ = a.say_at(cx + r.tx, top, 400.0, "Click to start writing", ts.body, p.text2)
             a.frame.hit(cx, top, cw, std.f32.max(r.h, 120.0), r.act.clone(), "Start writing", true)
         }
         .Refs | .Unlinked => {
@@ -425,21 +419,20 @@ fn App.paint_row(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
         .Tools => a.paint_tools(r, left, right, top)
         .TableHead => a.paint_table_head(r, left, right, top)
         .TableRow => a.paint_table_row(r, left, right, top)
-        .Cards => a.paint_cards(r, left, right, top)
         .CardHead => { let _ = a.say_at(left + 2.0, top + r.ty, right - left, r.label, ts.caption.weighted(600), p.text2) }
         .Set => a.paint_set(r, left, right, top)
         .Note => { let l = a.laid[r.laid.to_u64()].clone(); a.paint_lines(l, left + 2.0, top + 3.0, false) }
         .Choice => a.paint_choice(r, left, right, top)
-        .Site => a.paint_site(r, left, right, top)
-        .Palettes => a.paint_palettes(r, left, right, top)
-        .Known => { let l = a.laid[r.laid.to_u64()].clone(); a.paint_known(r, l, left, right, top + r.ty, r.h - r.ty) }
+        .Show => a.paint_show(r, left, top + r.ty)
+        .Pad => a.card_ground(r, left, right, top)
+        .Buttons => { let _ = a.small_button(left, top + 16.0, r.buttons[0]) }
         .Block | .Gap => {}
     }
 }
 
 /// What a field's type is shown by: two letters, or an icon's name.
 fn prop_icon(t: grove.core.FieldType) -> str {
-    match t { .Email => "@", .Relation => "link", .Rollup | .Number => "hashtag", .Choice => "circle-arrow-down", .Multi => "text", .Checkbox => "square-check-big", .Date => "calendar", .Url => "link", _ => "Aa" }
+    match t { .Email => "@", .Number => "hashtag", .Choice => "circle-arrow-down", .Multi => "text", .Checkbox => "square-check-big", .Date => "calendar", .Url => "link", _ => "Aa" }
 }
 
 /// The journal's title: "Today" and its date, or the day's own name, with the days beside it.
@@ -449,13 +442,7 @@ fn App.paint_day(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let today = a.g.pages[r.page.to_u64()].date == a.today
     let y = top + r.ty
     let line = ts.title.line
-    if today && a.desk {
-        let st = a.look.today()
-        line = st.line
-        let w = a.say_at(left, y, right - left - 80.0, "Today", st, p.heading())
-        let body = TypeStyle { family: .Ui, ..ts.body }
-        let _ = a.say_at(left + w + 12.0, y + st.line * 0.72 - body.line / 2.0 + 3.0, 200.0, a.shown_name(r.page), body, p.text2)
-    } else { let _ = a.say_at(left, y, right - left - 150.0, a.shown_name(r.page), ts.title, p.heading()) }
+    let _ = a.say_at(left, y, right - left - 150.0, a.shown_name(r.page), ts.title, p.heading())
     let by = y + (line - 28.0) / 2.0
     a.tool(right - 28.0, by, "chevron-right", Act.Cmd { id: "dayAfter" }, "The day after", true)
     a.tool(right - 66.0, by, "chevron-left", Act.Cmd { id: "dayBefore" }, "The day before", true)
@@ -492,8 +479,7 @@ fn App.paint_result(mut a: App, r: Row, cx: f32, right: f32, top: f32) {
     let x = cx + r.tx
     let end = right - QUERY_COL * r.names.len().to_f32()
     let over = a.over(cx, top, right - cx, r.h)
-    let size = a.look.bullet
-    a.frame.rect(x - BULLET_GAP - BULLET / 2.0 - size / 2.0, top + (line - size) / 2.0, size, size, if over { p.text2 } else { p.bullet }, size / 2.0)
+    a.frame.rect(x - BULLET_GAP - BULLET / 2.0 - DOT / 2.0, top + (line - DOT) / 2.0, DOT, DOT, if over { p.text2 } else { p.bullet }, DOT / 2.0)
     a.frame.hit(cx + r.tx - 20.0, top, end - x + 20.0, r.h, r.act.clone(), "Open original in ${a.name(r.page)}")
     let l = a.laid[r.laid.to_u64()].clone()
     a.paint_lines(l, x, top, false)
@@ -517,8 +503,7 @@ fn App.paint_value(mut a: App, page: u32, block: u32, name: str, value: str, x0:
     let y = top + (h - st.line) / 2.0
     let middle = top + h / 2.0
     let f = a.field_def(page, block, name)
-    if f.inverse || f.type_of() == .Relation && value.len() > 0 { a.paint_links(page, block, f, value, x0, top, h, room); return }
-    if value.len() == 0 && f.type_of() != .Rollup && f.type_of() != .Checkbox { let _ = a.say_at(x0, y, room, "Empty", st, p.text3); return }
+    if value.len() == 0 && f.type_of() != .Checkbox { let _ = a.say_at(x0, y, room, "Empty", st, p.text3); return }
     match f.type_of() {
         .Choice | .Multi => {
             let x = x0
@@ -551,11 +536,6 @@ fn App.paint_value(mut a: App, page: u32, block: u32, name: str, value: str, x0:
             let w = a.say_at(x0, y, room - 30.0, value, st, p.link)
             let url = grove.core.url_of(f.type_of(), value)
             if url.len() > 0 { a.frame.icon(x0 + w + 8.0, middle - 7.0, 14.0, "link", p.text2); a.frame.hit(x0 + w + 2.0, middle - 13.0, 26.0, 26.0, Act.Do { effect: Effect.OpenUrl { url } }, "Open") }
-        }
-        .Rollup => {
-            let tag = a.field_owner(page, block, name)
-            let set = a.field_of(tag, f.via).type_of() == .Relation
-            let _ = a.say_at(x0, y, room, if !set { "Choose a relation" } else if value.len() > 0 { value.clone() } else { "—" }, st, if set { p.text2 } else { p.link })
         }
         _ => { let _ = a.say_at(x0, y, room, bare(value), st, if value.contains("[[") { p.link } else { p.text }) }
     }
@@ -592,19 +572,9 @@ fn App.paint_strip(mut a: App) {
     a.tool(end, 12.0, "ellipsis", Act.PageMenu { name: if a.on_note() || a.screen == .Tag { a.name(a.page) } else { "" } }, "More", true)
     end -= 30.0
     a.tool(end, 12.0, "search", Act.Cmd { id: "search" }, "Search", true)
-    if a.has_panel() && !a.chat.open { end -= 30.0; a.tool(end, 12.0, "panel-right", Act.TogglePanel, "Knowledge panel", true) }
     let day = a.on_note() && a.g.pages[a.page.to_u64()].journal
     a.day_x = if day { end - 30.0 } else { 0.0 }
     if day { end -= 30.0; a.tool(end, 12.0, "calendar", Act.Cmd { id: "goDay" }, "Go to a day", true) }
-    if !a.desk {
-        end -= 30.0
-        a.tool(end, 12.0, "grid", Act.KnowledgeMenu, "Knowledge", true)
-        if !a.chat.open && end - x > 260.0 {
-            let w = a.wide("Ask Claude", ui) + 20.0
-            end -= w + 4.0
-            let _ = a.paint_buttons([Button { label: "Ask Claude", act: Act.Cmd { id: "ask" } }], end, 13.0, end + w + 1.0, false)
-        }
-    }
     let unsaved = ""
     for f in a.files { if f.failed.len() > 0 { unsaved = f.failed.clone() } }
     if unsaved.len() > 0 {
@@ -653,24 +623,17 @@ fn App.paint_strip(mut a: App) {
         }
         return
     }
-    if a.screen == .Object {
-        let at = std.text.find(a.object, "/") ?? 0
-        let kind = a.object[..at].clone()
-        let w = a.say_at(x, ty, room, kind, ui, p.text2)
-        a.frame.hit(x - 4.0, 12.0, w + 8.0, 28.0, Act.OpenGroup { name: kind.clone() }, kind)
-        return
-    }
     if day || a.screen == .Tag {
         let first = if day { "Journals" } else { "Tags" }
         let w = a.say_at(x, ty, room, first, ui, p.text2)
-        a.frame.hit(x - 4.0, 12.0, w + 8.0, 28.0, Act.Go { screen: if day { Screen.Journal } else { Screen.Tags } }, first)
+        if day { a.frame.hit(x - 4.0, 12.0, w + 8.0, 28.0, Act.Go { screen: .Journal }, first) }
         a.frame.icon(x + w + 5.0, 19.0, 14.0, "chevron-right", p.text3)
         x += w + 24.0
         if !day { a.paint_tile(x, 17.0, 18.0, a.tag_tile(a.name(a.page))); x += 24.0 }
         let _ = a.say_at(x, ty, std.f32.max(40.0, end - x - 8.0), if day { a.shown_name(a.page) } else { a.name(a.page) }, st, p.text)
         return
     }
-    let _ = a.say_at(x, ty, room, match a.screen { .Pages => "All pages", .Untagged => "Untagged", .Tags => "Tags", .Trash => "Trash", _ => "" }, st, p.text)
+    let _ = a.say_at(x, ty, room, match a.screen { .Pages => "All pages", .Trash => "Trash", _ => "" }, st, p.text)
 }
 
 /// The sidebar over the note, the rest of the window dimmed: a press there shuts it.
@@ -713,32 +676,8 @@ fn App.paint_side(mut a: App) {
     let here = if a.screen == .Page || a.screen == .Tag { a.name(a.page) } else { "" }
     // A page that is both a favorite and a tag is marked once.
     let marked = a.screen == .Page
-    if a.desk {
-        a.side_row(y, 37.0, Tile { icon: "search", ink: quiet }, "Search", "⌘ K", false, Act.Cmd { id: "search" })
-        y += 37.0
-        a.side_row(y, 34.0, Tile { icon: "calendar-days", ink: if a.screen == .Journal { p.text } else { quiet } }, "Today", "", a.screen == .Journal, Act.Go { screen: .Journal })
-        y += 34.0
-        a.side_row(y, 37.0, Tile { icon: "tag:chat", ink: quiet }, "Ask Grove", "", false, Act.Cmd { id: "ask" })
-        y += 37.0
-        a.side_row(y, 37.0, Tile { icon: "tag:inbox", ink: quiet }, "Review", count_of(a.review_count()), a.screen == .Review, Act.OpenReview { key: "" })
-        y += 37.0
-        for i in 0..COLLECTIONS.len() {
-            if i == 0 { y = a.side_head(y, "Knowledge") }
-            if i == 5 { y = a.side_head(y, "Work") }
-            let c = COLLECTIONS[i].clone()
-            let tag = a.predefined(c.name)
-            let tile = a.tag_tile(tag)
-            if tile.icon == "hashtag" { tile.icon = "tag:${c.icon}" }
-            let n = a.uses_of(tag)
-            a.side_row(y, 37.0, tile, c.name, count_of(n), a.screen == .Tag && grove.core.same_name(here, tag), Act.OpenGroup { name: c.name.clone() })
-            y += 37.0
-        }
-        a.side_row(y, 37.0, Tile { icon: "tag:history", ink: quiet }, "Activity", "", a.screen == .Activity, Act.Go { screen: .Activity })
-        y += 37.0
-    } else {
-        a.side_row(y, 34.0, Tile { icon: "calendar-days", ink: if a.screen == .Journal { p.text } else { quiet } }, "Journals", "", a.screen == .Journal, Act.Go { screen: .Journal })
-        y += 34.0
-    }
+    a.side_row(y, 34.0, Tile { icon: "calendar-days", ink: if a.screen == .Journal { p.text } else { quiet } }, "Journals", "", a.screen == .Journal, Act.Go { screen: .Journal })
+    y += 34.0
     if a.favorites.len() > 0 {
         y = a.side_head(y, "Favorites")
         for f in a.favorites.clone() {
@@ -752,37 +691,18 @@ fn App.paint_side(mut a: App) {
             y += 34.0
         }
     }
-    if !a.desk {
-        y = a.side_head(y, "Notes")
-        a.side_row(y, 34.0, Tile { icon: "copy", ink: quiet }, "All pages", "", a.screen == .Pages, Act.Go { screen: .Pages })
-        a.side_row(y + 34.0, 34.0, Tile { icon: "file-text", ink: quiet }, "Untagged", "", a.screen == .Untagged, Act.Go { screen: .Untagged })
-        y += 68.0
-    }
-    let own: Vec<str> = []
-    if a.desk { for c in COLLECTIONS { own.push(a.predefined(c.name)) }; own.push(grove.core.ACTION_ITEM.clone()) }
-    let tags = [t.clone() for t in a.tag_list() if !grove.core.has_tag(own, t.name)]
-    if tags.len() > 0 || !a.desk {
-        // The wide rail lists them straight after the favorites, as the original does.
-        if !a.desk {
-            let top = y
-            y = a.side_head(y, "Tags")
-            a.frame.hit(8.0, top + 12.0, SIDE - 16.0, 28.0, Act.Go { screen: .Tags }, "All tags")
-        }
-        for t in tags {
-            if y <= a.h && y + 34.0 >= 0.0 { a.side_row(y, 34.0, a.tag_tile(t.name), t.name, count_of(t.pages + t.blocks), a.screen == .Tag && grove.core.same_name(here, t.name), Act.OpenTag { name: t.name.clone() }) }
-            y += 34.0
-        }
+    y = a.side_head(y, "Notes")
+    a.side_row(y, 34.0, Tile { icon: "copy", ink: quiet }, "All pages", "", a.screen == .Pages, Act.Go { screen: .Pages })
+    y += 34.0
+    y = a.side_head(y, "Tags")
+    for t in a.tag_list() {
+        if y <= a.h && y + 34.0 >= 0.0 { a.side_row(y, 34.0, a.tag_tile(t.name), t.name, count_of(t.pages + t.blocks), a.screen == .Tag && grove.core.same_name(here, t.name), Act.OpenTag { name: t.name.clone() }) }
+        y += 34.0
     }
     a.side_total = y + a.side_scroll + 14.0
     // The strip and the foot stay over what scrolls.
     a.frame.layer(Area { x: 0.0, y: 0.0, w: SIDE, h: STRIP })
     a.frame.rect(0.0, 0.0, SIDE, STRIP, p.background)
-    if a.desk {
-        a.frame.icon(80.0, 15.0, 22.0, "tag:leaf", p.tag)
-        let st = TypeStyle { size: 18.0, line: 24.0, weight: 500, family: .Serif }
-        let _ = a.say_at(109.0, 14.0, 80.0, "Grove", st, p.text)
-        a.frame.hit(76.0, 10.0, 90.0, 32.0, Act.Go { screen: .Pages }, "All pages")
-    }
     a.tool(SIDE - 40.0, 12.0, "panel-left", Act.Cmd { id: "sidebar" }, "Hide the sidebar", true)
     a.frame.layer(Area { x: 0.0, y: a.h - 46.0, w: SIDE, h: 46.0 })
     a.frame.rect(0.0, a.h - 46.0, SIDE, 46.0, p.background)
@@ -811,7 +731,7 @@ fn App.paint_menu(mut a: App) {
     let st = a.look.ts.ui
     a.frame.menu_at = a.frame.layers.len()
     a.frame.layer(Area { x: 0.0, y: 0.0, w: a.w, h: a.h })
-    let passive = m.kind == .Pages || m.kind == .Tags || m.kind == .Blocks || m.kind == .Slash || m.kind == .LinkType
+    let passive = m.kind == .Pages || m.kind == .Tags || m.kind == .Blocks || m.kind == .Slash
     if !passive { a.frame.hit(0.0, 0.0, a.w, a.h, Act.Dismiss, "Close") }
     if m.kind == .Calendar { a.paint_calendar(m); return }
     let row_h: f32 = if m.kind == .Palette { 28.0 } else { 28.0 }
@@ -1084,7 +1004,7 @@ pub fn App.press(mut a: App, x: f32, y: f32, clicks: u32, shift: bool, cmd: bool
     if act is .Type { what } { if a.is_typing(what) { a.press_line(clicks, shift); return } }
     if hit is .None { if a.edit is .Some(_) { a.stop_editing() }; a.chosen = .None; return }
     if act is .Row { row } { a.press_text(row, x, y, clicks, shift, cmd); return }
-    if a.menu is .Some(m) { if m.kind == .Pages || m.kind == .Tags || m.kind == .Blocks || m.kind == .Slash || m.kind == .LinkType { if !(act is .Pick { .. }) { a.menu = .None } } }
+    if a.menu is .Some(m) { if m.kind == .Pages || m.kind == .Tags || m.kind == .Blocks || m.kind == .Slash { if !(act is .Pick { .. }) { a.menu = .None } } }
     if act is .Zoom { block, page } { if shift && a.chosen is .Some(c) { if c.page == page { a.choose(page, c.anchor, block); return } } }
     a.act(if shift { beside_of(act) } else { act })
 }
@@ -1204,27 +1124,8 @@ pub fn App.wheel(mut a: App, x: f32, dy: f32, dx: f32 = 0.0) {
         a.table_x = std.f32.max(0.0, a.table_x - dx)
         if std.f32.abs(dx) > std.f32.abs(dy) { return }
     }
-    if a.chat_w() > 0.0 && x >= a.w - a.chat_w() { a.chat.scroll = std.f32.max(0.0, a.chat.scroll - dy); return }
-    if a.panel_w() > 0.0 && x >= a.w - a.panel_w() { a.organizer.scroll = std.f32.max(0.0, a.organizer.scroll - dy); return }
     if a.pane_w > 0.0 && x >= a.w - a.pane_w { a.pane_scroll -= dy; if a.active > 0 { a.scroll -= dy }; return }
     if a.active > 0 { a.sheets[0].scroll = std.f32.min(std.f32.max(a.sheets[0].scroll - dy, 0.0), std.f32.max(0.0, a.sheets[0].total - a.h)); return }
     a.scroll -= dy
     a.clamp_scroll()
-}
-
-/// When a block of today's journal was written, for its end; "" for none.
-fn App.stamp_of_row(a: App, r: Row) -> str {
-    if a.screen != .Journal || !a.desk || r.depth != 0 || r.ref || r.kind != .Block { return "" }
-    for s in a.stamps { let (p, b, t) = s; if p == r.page && b == r.block { return t.clone() } }
-    ""
-}
-
-fn App.stamp_w(mut a: App, r: Row) -> f32 { let s = a.stamp_of_row(r); if s.len() == 0 { 0.0 } else { a.wide(s, a.look.ts.caption.weighted(400)) + 8.0 } }
-
-fn App.stamp_block(mut a: App, p: u32, b: u32) {
-    if a.screen != .Journal || !a.desk || p != a.page { return }
-    for s in a.stamps { if s.0 == p && s.1 == b { return } }
-    if a.text_of(p, b).len() == 0 { return }
-    a.stamps.push((p, b, clock_of((a.now / 1000 + a.offset) % 86_400)))
-    a.stale = true
 }

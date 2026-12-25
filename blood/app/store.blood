@@ -90,7 +90,6 @@ pub fn open_app(move set: Settings, dir: str, made: bool, notice: str) -> App ne
     else if a.set.start == "last" { let last = if a.recent.len() > 0 { a.recent[0].clone() } else { "" }; if last.len() > 0 { if a.g.find(last) is .Some(_) { a.show(Place { screen: .Page, name: last }) } } }
     a.home = std.sys.Env.var_non_empty("HOME") ?? ""
     a.exe = own_program()
-    a.load_library()
     a.clean_updates()
     // Another server's releases, for tests: then the version is said as well.
     if std.sys.Env.var_non_empty("GROVE_UPDATE_URL") is .Some(u) { a.updates.base = u.clone(); if std.sys.Env.var_non_empty("GROVE_VERSION") is .Some(v) { a.updates.version = v.clone() } }
@@ -163,7 +162,6 @@ fn App.stamp_files(mut a: App) needs { World } {
 pub fn App.save(mut a: App, all: bool) -> bool needs { World } {
     if a.shared.locked { return true }
     let ok = true
-    a.watch_hashtags(true)
     for i in 0..a.files.len() {
         let f = a.files[i]
         if !f.dirty || !all && f.due > a.now { continue }
@@ -220,7 +218,6 @@ fn App.save_page(mut a: App, i: u64) -> bool needs { World } {
     a.files[i].had = true
     a.files[i].dirty = false
     a.files[i].stamp = stamp_of(path)
-    a.saved_page(i.to_u32())
     true
 }
 
@@ -268,9 +265,6 @@ pub fn App.watch(mut a: App) needs { World } {
     if again && grove.core.cloud_placeholder("${a.g.dir}/${grove.core.CONFIG_FILE}") { again = false; changed = true }
     if again {
         a.reload()
-        // What was known from a page goes with it.
-        let here = [p.file.clone() for p in a.g.pages]
-        for rel in removed { if !here.contains(rel) { a.move_known(rel, "") } }
         if shown.len() > 0 { a.say("$shown was removed on disk.") }
     } else if changed { a.defs = a.g.defs(); a.turns += 1; a.stale = true }
 }
@@ -300,20 +294,6 @@ fn App.take_page(mut a: App, i: u64, move data: Vec<u8>) needs { World } {
     }
 }
 
-fn renumbered(now: [u32], p: u32) -> u32 { if p == NONE { NONE } else { now[p.to_u64()] } }
-
-/// What is kept by a page's number takes its new one, found by the name it had.
-fn App.renumber(mut a: App, was: Vec<str>) {
-    let now: Vec<u32> = [a.g.find(n) ?? NONE for n in was]
-    a.chat.attached = renumbered(now, a.chat.attached)
-    a.organizer.page = renumbered(now, a.organizer.page)
-    let waiting: Vec<(u32, i64)> = []
-    for w in a.organizer.waiting { let (p, at) = w; let q = renumbered(now, p); if q != NONE { waiting.push((q, at)) } }
-    a.organizer.waiting = move waiting
-    // Blocks are other blocks after a read, as far as their times go.
-    a.stamps.clear()
-}
-
 /// Reads the whole folder again: pages came or went. Everything typed is saved first; when a
 /// page cannot be, nothing is read.
 pub fn App.reload(mut a: App) needs { World } {
@@ -327,9 +307,7 @@ pub fn App.reload(mut a: App) needs { World } {
     if a.edit is .Some(e) { place = a.doc(e.page).path_of(e.block) ?? []; caret = e.input.caret; on = a.name(e.page) }
     let g = match try grove.core.load_graph(dir) { .Ok(g) => g.clone(), .Err(e) => { a.say(e.message.clone()); return } }
     keep_away(mut g, a.g)
-    let was = [p.name.clone() for p in a.g.pages]
     a.g = move g
-    a.renumber(was)
     a.take_files()
     a.stamp_files()
     a.edit = .None
@@ -354,7 +332,6 @@ pub fn App.reload(mut a: App) needs { World } {
 /// given back.
 pub fn App.settle(mut a: App) -> Vec<Effect> needs { World } {
     let rest: Vec<Effect> = []
-    a.watch_hashtags(false)
     while a.todo.len() > 0 {
         let list = move a.todo
         a.todo = []
@@ -373,12 +350,11 @@ fn App.all_saved(mut a: App) -> bool needs { World } {
 fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
     let dir = a.g.dir.clone()
     match e {
-        .Copy { .. } | .Paste | .Quit | .Fonts | .Ask { .. } | .StopAsking { .. } | .Tool { .. } => rest.push(e.clone())
+        .Copy { .. } | .Paste | .Quit | .Fonts | .Tool { .. } | .StopUpdate => rest.push(e.clone())
         .OpenUrl { url } => {
             let ok = url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:")
             if !ok || !run_open([url.clone()]) { a.say("Could not open $url") }
         }
-        .MakePage { name, tag, define } => a.make_page(name, tag, define)
         .Reveal { path } => if !run_open(["-R", path.clone()]) { a.say("That file is not there yet.") }
         .Save { all } => { let _ = a.save(all) }
         .Rename { from, to } => {
@@ -387,7 +363,6 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
             match try a.g.rename(from, to, grove.core.backup_stamp()) {
                 .Ok(done) => {
                     let next = a.page_named(to)
-                    a.move_known(was_file, a.g.file_of(next))
                     let favorite = a.is_favorite(from)
                     if favorite { a.favorites = [if grove.core.same_name(f, from) { to.clone() } else { f.clone() } for f in a.favorites]; a.keep_favorites() }
                     for i in 0..a.back.len() { if grove.core.same_name(a.back[i].name, from) { a.back[i].name = to.clone() } }
@@ -406,7 +381,6 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
             let file = if a.g.find(name) is .Some(p) { a.g.pages[p.to_u64()].file.clone() } else { "" }
             match try a.g.trash(name) {
                 .Ok(_) => {
-                    a.move_known(file, "")
                     if a.is_favorite(name) { a.favorites = [f.clone() for f in a.favorites if !grove.core.same_name(f, name)]; a.keep_favorites() }
                     a.screen = .Journal
                     a.reload()
@@ -464,17 +438,11 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
         .ChooseFolder => { let to = choose_folder("Choose a folder of notes", ""); if to.len() > 0 { a.open_folder(to, false) } }
         .Drive { what, dir: to } => a.drive(what, to)
         .DateFormat { format } => a.set_format(format)
-        .KeepFeatures => a.set.put("", "features", if a.set.features.len() == 0 { "" } else { "[${std.text.join([std.json.encode(f) for f in a.set.features], ",")}]" })
-        .Organize { page } => { if a.save(true) { a.organize(page, true) } }
-        .Automatic { on } => a.set_automatic(on)
-        .UndoLibrary => a.undo_library()
-        .Answer { rel, i, name } => a.answer_review(rel, i, name)
         .ForgetKeys => a.set.put("", "keys", "")
         .CheckUpdate { asked } => a.check_update(asked)
         .InstallUpdate => a.install_update()
         .RestartUpdate => a.restart_update()
         .Clear { dir } => clear_folder(dir)
-        .Site { what } => a.site_work(what)
     }
 }
 
@@ -502,7 +470,7 @@ fn App.delete_tag(mut a: App, tag: str, fields: bool, sure: bool) needs { World 
         return
     }
     match try grove.core.apply_tag_deletion(dir, plan, grove.core.backup_stamp()) {
-        .Ok(r) => { a.screen = .Journal; a.reload(); a.go(.Tags); a.say(if r.failure.len() > 0 { r.failure.clone() } else { "Deleted #$tag." }) }
+        .Ok(r) => { a.screen = .Journal; a.reload(); a.go(.Pages); a.say(if r.failure.len() > 0 { r.failure.clone() } else { "Deleted #$tag." }) }
         .Err(e) => { a.reload(); a.say(e.message.clone()) }
     }
 }
@@ -547,7 +515,6 @@ pub fn App.tick(mut a: App) needs { World } {
     if !typing { a.carry() }
     a.keep_recent()
     a.update_tick()
-    a.publish_tick()
 }
 
 /// Names the days another way from now on: the setting is the folder's own.

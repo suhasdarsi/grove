@@ -97,10 +97,6 @@ fn code_row(text: str) -> Row { set_row(text, "", "code", [Button { label: "Copy
 
 fn App.set_agent(mut a: App, mut rows: Vec<Row>) {
     let s = a.agent.clone()
-    card("Claude", [
-        set_row("Organize edited notes", "Sends each edited page and known names to Claude Code after a pause. Tagged notes stay on this Mac. Usage may be billed.", "buttons", [Button { label: if a.library.automatic { "Turn off" } else { "Turn on" }, on: a.library.automatic, act: Act.Cmd { id: "automatic" } }])
-        set_row("Claude Code", "Sign in with claude auth login in Terminal.", "buttons", [Button { label: "Ask Claude", act: Act.Cmd { id: "ask" } }])
-    ], mut rows)
     card("Command", [
         set_row("The grove command", if s.exe.len() > 0 { "Lets Terminal and agents list, read, search and change your pages. Goes in ~/.local/bin/grove; no password." } else { s.why }, "buttons", install_buttons(s.command, false, s.exe.len() > 0))
         code_row(EXAMPLES)

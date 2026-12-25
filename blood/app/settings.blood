@@ -3,9 +3,9 @@
 /// Grove's changes, and keys this one does not know, stay.
 namespace grove.app
 
-/// How a tag's results are shown: sorted and grouped by a field, as cards or a list.
+/// How a tag's table is shown: sorted and grouped by a field.
 @derive(Eq)
-pub struct TagView { sort: str = "", desc: bool = false, group: str = "", cards: bool = true }
+pub struct TagView { sort: str = "", desc: bool = false, group: str = "" }
 
 pub struct KeyChoice { id: str, key: str }
 
@@ -18,26 +18,20 @@ pub struct Settings {
     pub shared: bool = false
     /// "light" or "dark"; empty follows the system.
     pub theme: str = ""
-    pub weight: i64 = 0
-    pub features: Vec<str> = []
     pub no_auto_update: bool = false
     pub update_checked: str = ""
-    pub look: str = ""
-    pub light_palette: str = ""
-    pub dark_palette: str = ""
-    pub ui_size: str = ""
     pub text_size: i64 = 0
-    pub title_size: str = ""
-    pub ui_font: str = ""
     pub text_font: str = ""
-    pub code_font: str = ""
     pub no_motion: bool = false
     pub start: str = ""
     pub brackets: bool = false
     pub typewriter: bool = false
     pub block_focus: bool = false
+    /// Today does not carry the tasks due on it.
+    pub no_carry: bool = false
+    /// The carried tasks' heading is folded.
+    pub carry_folded: bool = false
     pub keys: Vec<KeyChoice> = []
-    pub sites: Vec<(str, Site)> = []
     pub tag_views: Map<str, TagView> = Map.new<str, TagView>()
 }
 
@@ -80,40 +74,28 @@ pub fn load_settings(path: str) -> Settings needs { std.sys.Fs } {
     s.graph = text_at(v, "graph")
     s.shared = flag_at(v, "sharedFolder")
     s.theme = text_at(v, "theme")
-    s.weight = number_at(v, "weight")
-    if v.get_view("features") is .Some(list) {
-        for i in 0..list.len() { if list.at_view(i) is .Some(x) { if x.as_str() is .Some(t) { s.features.push(t.clone()) } } }
-    }
     s.no_auto_update = flag_at(v, "noAutoUpdate")
     s.update_checked = text_at(v, "updateChecked")
-    s.look = text_at(v, "look")
-    s.light_palette = text_at(v, "lightPalette")
-    s.dark_palette = text_at(v, "darkPalette")
-    s.ui_size = text_at(v, "uiSize")
     s.text_size = number_at(v, "textSize")
-    s.title_size = text_at(v, "titleSize")
-    s.ui_font = text_at(v, "uiFont")
     s.text_font = text_at(v, "textFont")
-    s.code_font = text_at(v, "codeFont")
     s.no_motion = flag_at(v, "noMotion")
     s.start = text_at(v, "start")
     s.brackets = flag_at(v, "showLinkBrackets")
     s.typewriter = flag_at(v, "typewriter")
     s.block_focus = flag_at(v, "blockFocus")
+    s.no_carry = flag_at(v, "noCarriedTasks")
+    s.carry_folded = flag_at(v, "carriedFolded")
     if v.get_view("keys") is .Some(keys) {
         if keys is .Object { keys: names, values } {
             for i in 0..names.len() { if values[i].as_str() is .Some(t) { s.keys.push(KeyChoice { id: names[i].clone(), key: t.clone() }) } }
         }
-    }
-    if v.get_view("sites") is .Some(sites) {
-        if sites is .Object { keys: names, values } { for i in 0..names.len() { s.sites.push((names[i].clone(), site_of(values[i]))) } }
     }
     if v.get_view("tagViews") is .Some(views) {
         if views is .Object { keys: names, values } {
             for i in 0..names.len() {
                 let t = values[i]
                 s.tag_views.insert(names[i].clone(), TagView {
-                    sort: text_at(t, "sort"), desc: flag_at(t, "desc"), group: text_at(t, "group"), cards: text_at(t, "layout") != "list"
+                    sort: text_at(t, "sort"), desc: flag_at(t, "desc"), group: text_at(t, "group")
                 })
             }
         }
@@ -186,43 +168,30 @@ fn Settings.set_view(mut s: Settings, tag: str, v: TagView) needs { std.sys.Fs }
     if v.sort.len() > 0 { json.push("\"sort\":${std.json.encode(v.sort)},") }
     if v.desc { json.push("\"desc\":true,") }
     if v.group.len() > 0 { json.push("\"group\":${std.json.encode(v.group)},") }
-    json.push("\"layout\":\"${if v.cards { "cards" } else { "list" }}\"}")
+    if json.ends_with(",") { json = json[..json.len() - 1].clone() }
+    json.push("}")
     s.put("tagViews", key, if v == (TagView {}) { "" } else { json.clone() })
     s.tag_views.insert(move key, v.clone())
 }
 
 /// How things look with these settings, in the light or the dark.
-/// `desk` is a window wide enough for the knowledge rail, `day` that the journal is shown.
-fn Settings.make_look(s: Settings, dark: bool, desk: bool = false, day: bool = false) -> Look {
-    let t = theme_spec(s.look)
-    let pal = if dark { t.dark } else if desk && s.look.len() == 0 { workspace_light() } else { t.light }
-    let want = if dark { s.dark_palette } else { s.light_palette }
-    for p in PALETTES { if p.id == want && p.dark == dark { pal = made_palette(p) } }
-    Look {
-        pal, ts: sized(t.type_set, s.text_size, s.title_size, s.ui_size), bullet: t.bullet, col_max: t.col_max, calm: t.calm_tasks
-        brackets: s.brackets, shift: if s.weight == 0 { 0 } else { s.weight - 400 }, ui_custom: s.ui_font.len() > 0
-        desk, plain_text: desk && day && s.text_font.len() == 0 && s.look.len() == 0
-    }
+fn Settings.make_look(s: Settings, dark: bool) -> Look {
+    Look { pal: if dark { dark_theme() } else { light_theme() }, ts: sized(s.text_size), brackets: s.brackets }
 }
 
 /// The font each registered slot takes: a file of Paper Mono at a weight, or a family's name.
 fn Settings.fonts(s: Settings, folder: str) -> Vec<(u8, str, u8)> {
     let out: Vec<(u8, str, u8)> = []
-    let shift: i64 = if s.weight == 0 { 0 } else { s.weight - 400 }
-    let family = serif_face(if s.text_font.len() > 0 { s.text_font } else if theme_spec(s.look).serif { "New York" } else { "Paper Mono" })
+    let family = serif_face(if s.text_font.len() > 0 { s.text_font } else { "Paper Mono" })
     for step in 0..4u8 {
-        let w = std.num.clamp(400 + step.to_i64() * 100 + shift, 100, 800) / 100 * 100
+        let w = 400 + step.to_i64() * 100
         out.push((SLOT_TEXT + step, if family == "Paper Mono" { "$folder/PaperMono-$w.ttf" } else { family.clone() }, step))
-        if s.ui_font.len() > 0 { out.push((SLOT_UI + step, if s.ui_font == "Paper Mono" { "$folder/PaperMono-$w.ttf" } else { s.ui_font.clone() }, step)) }
     }
     // Paper Mono has no italic; Menlo's is as wide and stands in for it.
     let mono = family == "Paper Mono"
     out.push((SLOT_TEXT_ITALIC, if mono { "Menlo-Italic" } else { "$family Italic" }, 0u8))
     out.push((SLOT_TEXT_BOLD_ITALIC, if mono { "Menlo-BoldItalic" } else { "$family Bold Italic" }, 3u8))
-    out.push((SLOT_SERIF, serif_face("New York"), 3u8))
-    out.push((SLOT_PLAIN_ITALIC, "Helvetica Neue Italic", 0u8))
-    out.push((SLOT_PLAIN_BOLD_ITALIC, "Helvetica Neue Bold Italic", 3u8))
-    out.push((SLOT_CODE, if s.code_font.len() > 0 && s.code_font != "Paper Mono" { s.code_font.clone() } else { "$folder/PaperMono-400.ttf" }, 0u8))
+    out.push((SLOT_CODE, "$folder/PaperMono-400.ttf", 0u8))
     out
 }
 

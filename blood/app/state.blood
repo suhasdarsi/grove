@@ -3,7 +3,7 @@
 namespace grove.app
 
 @derive(Copy, Eq, Show)
-pub enum Screen { Journal, Page, Tag, Pages, Untagged, Tags, Trash, Settings, Review, Activity, Object }
+pub enum Screen { Journal, Page, Tag, Pages, Trash, Settings }
 
 /// What the app keeps about a page's file beside the page itself.
 pub struct FileState {
@@ -21,7 +21,8 @@ pub struct FileState {
 }
 
 /// Somewhere the person was.
-pub struct Place { screen: Screen, name: str = "", zoom: Vec<u64> = [], scroll: f32 = 0.0 }
+/// Somewhere the person was. `untagged` is All pages showing only those without a tag.
+pub struct Place { screen: Screen, name: str = "", zoom: Vec<u64> = [], scroll: f32 = 0.0, untagged: bool = false }
 
 pub struct Edit {
     page: u32
@@ -37,7 +38,9 @@ pub struct Edit {
 @derive(Copy)
 pub struct Chosen { page: u32, anchor: u32, head: u32 }
 
-pub struct Step { page: u32, doc: grove.core.Doc, focus: u32, caret: u64, zoom: u32 }
+/// A page as it was. A `quiet` step changed only what a page's blocks do not show: going back
+/// over it leaves the view where it is.
+pub struct Step { page: u32, doc: grove.core.Doc, focus: u32, caret: u64, zoom: u32, quiet: bool = false }
 
 /// What a line being typed outside the outline is for.
 @derive(Eq)
@@ -54,11 +57,6 @@ pub enum What {
     DefOptions { page: u32, name: str }
     RestoreAs { file: str }
     Folder
-    Draft
-    SiteTitle
-    SiteIntro
-    SiteAccount
-    SiteToken
 }
 
 pub struct Typing { what: What, input: Input, problem: str = "" }
@@ -97,28 +95,20 @@ pub enum Effect {
     /// The shared folder: chosen and opened, copied to, tried again.
     Drive { what: str, dir: str }
     DateFormat { format: str }
-    KeepFeatures
     ForgetKeys
     CheckUpdate { asked: bool }
-    Ask { who: Asker, prompt: str }
-    StopAsking { who: Asker }
     /// Runs a program of the system's: its path and what it is given.
-    Tool { who: Asker, args: Vec<str>, secs: i64, input: str }
-    /// The work of Publish: its site kept, previewed, exported or sent.
-    Site { what: str }
+    Tool { args: Vec<str>, secs: i64 }
+    StopUpdate
     Clear { dir: str }
     InstallUpdate
     RestartUpdate
-    Organize { page: u32 }
-    Automatic { on: bool }
-    UndoLibrary
-    Answer { rel: str, i: u64, name: str }
-    /// A page with a tag, that a link names; `define` makes the tag a type first.
-    MakePage { name: str, tag: str, define: bool }
 }
 
 pub struct App {
     pub g: grove.core.Graph
+    /// All pages shows only those without a tag.
+    pub untagged: bool = false
     pub defs: grove.core.Defs = grove.core.Defs.new()
     pub files: Vec<FileState> = []
     pub set: Settings = Settings {}
@@ -126,35 +116,15 @@ pub struct App {
     /// `GROVE_THEME`: "light" or "dark" whatever the settings say; never kept.
     pub force_theme: str = ""
     pub look: Look
-    /// The window has once been wide enough for the knowledge rail, which then stays.
-    pub desk: bool = false
-    /// The collections' tags have been made ready.
-    pub prepared: bool = false
     pub home: str = ""
     /// This program's file.
     pub exe: str = ""
     pub agent: AgentState = AgentState {}
-    /// Relations as they show on the tag they lead to, and the change they were found at.
-    pub inverses: Vec<Inverse> = []
     pub shared: Shared = Shared {}
     /// The favorites as the folder keeps them.
     pub kept_favorites: Vec<str> = []
     pub diagrams: Map<str, Diagram> = Map.new<str, Diagram>()
-    pub inverse_turn: i64 = -1
-    pub incoming: Vec<Incoming> = []
-    pub linking: Option<Linking> = .None
-    /// The block being edited, and the tags it had when that began.
-    pub tagged_at: Node = Node { page: NONE, block: NONE }
-    pub tagged_was: Vec<str> = []
-    pub library: Library = Library {}
-    pub organizer: Organizer = Organizer {}
     pub updates: Updates = Updates {}
-    pub publish: Publish = Publish {}
-    /// The thing shown on its own screen, or the question in Review.
-    pub object: str = ""
-    /// What is known of the page shown was read from it as it is.
-    pub organized_now: bool = false
-    pub chat: Chat = Chat {}
     /// Every sheet on the screen, the note's first; none while there is only the note.
     pub sheets: Vec<Sheet> = []
     /// The sheet the fields here are of, and the one keys go to: the same but while painting.
@@ -174,15 +144,11 @@ pub struct App {
     pub line_style: Option<TypeStyle> = .None
     /// A page's old name and its new one, while the notes are read again after renaming it.
     pub renamed: Vec<str> = []
-    /// When the blocks written today were, for the journal's margin.
-    pub stamps: Vec<(u32, u32, str)> = []
     /// Pages shown, the last first.
     pub recent: Vec<str> = []
     /// They are as their file has them.
     pub recent_kept: bool = true
     pub trash_at: u64 = 0
-    /// Which of the light and dark palettes Themes shows.
-    pub palette_dark: bool = false
     pub key_note: str = ""
     pub m: Metrics = Metrics.new()
     pub favorites: Vec<str> = []
@@ -287,14 +253,13 @@ fn App.take_files(mut a: App) {
     a.files.clear()
     for p in a.g.pages { a.files.push(FileState { base: if p.has_file() { p.doc.to_bytes() } else { [] }, had: p.has_file() }) }
     a.defs = a.g.defs()
-    a.prepared = false
 }
 
 pub fn App.dark(a: App) -> bool { if a.force_theme.len() > 0 { a.force_theme == "dark" } else if a.set.theme == "dark" { true } else if a.set.theme == "light" { false } else { a.system_dark } }
 
 /// Takes the settings and the system's light or dark into what is drawn.
 pub fn App.restyle(mut a: App) {
-    a.look = a.set.make_look(a.dark(), a.desk, a.screen == .Journal)
+    a.look = a.set.make_look(a.dark())
     a.forget_layout()
 }
 
@@ -383,7 +348,7 @@ fn weekday(iso: str) -> str { WEEKDAYS[((day_number(iso) + 4) % 7).to_u64()].clo
 
 fn App.here(a: App) -> Place {
     let place = Place { screen: a.screen, scroll: a.scroll }
-    if a.screen == .Object || a.screen == .Review { place.name = a.object.clone() }
+    if a.screen == .Pages { place.untagged = a.untagged }
     if a.screen == .Page || a.screen == .Tag {
         place.name = a.name(a.page)
         if a.zoom != NONE { place.zoom = a.doc(a.page).path_of(a.zoom) ?? [] }
@@ -407,7 +372,7 @@ fn App.go_to(mut a: App, move to: Place) {
     a.activate(0)
     a.leave()
     let was = a.here()
-    if was.screen == to.screen && was.name == to.name && was.zoom.view_of() == to.zoom.view_of() {
+    if was.screen == to.screen && was.name == to.name && was.untagged == to.untagged && was.zoom.view_of() == to.zoom.view_of() {
         a.show(move to)
         return
     }
@@ -453,8 +418,7 @@ fn App.leave(mut a: App) {
 
 fn App.show(mut a: App, move to: Place) {
     a.screen = to.screen
-    a.object = if to.screen == .Object || to.screen == .Review { to.name.clone() } else { "" }
-    a.organizer.scroll = 0.0
+    a.untagged = to.untagged
     a.zoom = NONE
     a.scroll = to.scroll
     a.filter = ""
@@ -527,6 +491,10 @@ fn App.step_now(a: App) -> Step {
 
 fn App.push_undo(mut a: App) {
     let s = a.step_now()
+    a.keep_step(move s)
+}
+
+fn App.keep_step(mut a: App, move s: Step) {
     a.undo.push(move s)
     a.redo.clear()
     let blocks: u64 = 0
@@ -535,6 +503,22 @@ fn App.push_undo(mut a: App) {
         blocks -= a.undo[0].doc.blocks.len()
         let _ = a.undo.try_remove(0)
     }
+}
+
+/// Changes a page without going to it, as one quiet step of undo.
+pub fn App.change_quiet(mut a: App, p: u32, run: |mut grove.core.Doc| -> str) -> bool {
+    let i = p.to_u64()
+    let was = a.g.pages[i].doc.clone()
+    let failed = run(mut a.g.pages[i].doc)
+    if failed.len() > 0 {
+        a.g.pages[i].doc = move was
+        a.say("That edit failed: $failed")
+        return false
+    }
+    if a.g.pages[i].doc.to_bytes().view_of() == was.to_bytes().view_of() { return false }
+    a.keep_step(Step { page: p, doc: move was, focus: NONE, caret: 0, zoom: NONE, quiet: true })
+    a.touch(p)
+    true
 }
 
 /// Makes one change to the page being edited, as one step of undo. `run` answers what went wrong,
@@ -582,6 +566,7 @@ pub fn App.redo_step(mut a: App) {
 }
 
 fn App.opposite(mut a: App, s: Step) -> Step {
+    if s.quiet { return Step { page: s.page, doc: a.g.pages[s.page.to_u64()].doc.clone(), focus: NONE, caret: 0, zoom: NONE, quiet: true } }
     let was = a.cur
     a.cur = s.page
     let now = a.step_now()
@@ -590,7 +575,21 @@ fn App.opposite(mut a: App, s: Step) -> Step {
 }
 
 fn App.put_back(mut a: App, move s: Step) {
-    let Step { page, doc, focus, caret, zoom } = move s
+    let Step { page, doc, focus, caret, zoom, quiet } = move s
+    if quiet {
+        // What is edited or zoomed is found again by its place.
+        let editing: Option<Vec<u64>> = .None
+        if a.edit is .Some(e) { if e.page == page { editing = a.doc(page).path_of(e.block) } }
+        let zoomed: Option<Vec<u64>> = .None
+        if page == a.page && a.zoom != NONE { zoomed = a.doc(page).path_of(a.zoom) }
+        a.g.pages[page.to_u64()].doc = move doc
+        a.menu = .None
+        a.touch(page)
+        a.defs = a.g.defs()
+        if editing is .Some(at) && a.edit.take() is .Some(e) { if a.doc(page).locate(at) is .Some(b) { e.block = b.id; a.edit = .Some(move e) } }
+        if zoomed is .Some(at) { a.zoom = if a.doc(page).locate(at) is .Some(b) { b.id } else { NONE } }
+        return
+    }
     a.g.pages[page.to_u64()].doc = move doc
     a.edit = .None
     a.chosen = .None
@@ -615,15 +614,5 @@ fn App.shows(mut a: App, p: u32) -> bool {
     if p == a.page { return true }
     a.layout()
     for r in a.rows { if r.page == p && r.kind == .Block { return true } }
-    false
-}
-
-/// A block whose tag has fields is a note of its own: its children open by themselves.
-fn App.is_note(a: App, p: u32, b: u32) -> bool {
-    let block = a.block(p, b)
-    if block.marker.len() > 0 || block.pre || !block.content.contains("#") { return false }
-    for t in grove.core.block_tags(block) {
-        if !grove.core.same_name(t, grove.core.ACTION_ITEM) && a.defs.of(t).len() > 0 { return true }
-    }
     false
 }

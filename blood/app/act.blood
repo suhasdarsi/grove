@@ -7,31 +7,10 @@ pub enum Act {
     StartUnder { page: u32, block: u32 }
     EditHere { page: u32, block: u32 }
     OpenPage { name: str }
-    OpenFact { key: str }
-    OpenReview { key: str }
-    OpenSource { rel: str, quote: str }
-    Answer { rel: str, i: u64, name: str }
-    UndoLibrary
     InstallUpdate
     RestartUpdate
     StopUpdate
-    Organize
-    StopOrganizing
-    Automatic { on: bool }
-    KnowledgeMenu
-    TogglePanel
-    ChatFocus
-    ChatSend
-    ChatStop
-    ChatNew
-    ChatClose
-    ChatCheck
-    ChatCopy { i: u64 }
-    ChatAttach { on: bool }
-    ChatPick { effort: bool }
-    ChatSet { effort: bool, value: str }
     OpenTag { name: str }
-    OpenGroup { name: str }
     OpenBeside { name: str }
     BlockBeside { page: u32, block: u32 }
     ShutBeside { i: u64 }
@@ -45,12 +24,12 @@ pub enum Act {
     ClearFilter
     ChooseTrash { i: u64 }
     Drop { key: str }
-    Feature { tag: str }
-    PaletteMode { dark: bool }
     RestoreKey { id: str }
     RestoreKeys
     OpenBlock { page: u32, block: u32 }
     Go { screen: Screen }
+    /// All pages, or those of them with no tag.
+    ShowPages { untagged: bool }
     Row { row: u64 }
     Zoom { page: u32, block: u32 }
     Fold { page: u32, block: u32 }
@@ -85,22 +64,11 @@ pub enum Act {
     ViewMenu { page: u32, what: str }
     DefMenu { page: u32, name: str }
     DefType { page: u32, name: str, kind: grove.core.FieldType }
-    DefSpec { page: u32, spec: grove.core.Field }
-    SpecMenu { page: u32, name: str, part: str }
-    LinksMenu { page: u32, block: u32, name: str }
-    Link { page: u32, block: u32 }
-    LinkNew { name: str }
-    Unlink { link: str }
-    LinkDone
-    MakeTyped { name: str, tag: str }
-    NewType { name: str }
-    MakeType { name: str, typed: str }
     /// What the right button opens over a tag, and over a tag on its page.
     TagMenu { name: str }
     ChipMenu { page: u32, name: str }
-    IconMenu { page: u32 }
-    PutIcon { page: u32, name: str }
     PutColor { page: u32, name: str }
+    ColorMenu { name: str }
     AskTrash { name: str }
     AskDeleteTag { tag: str }
     AskPurge { file: str, page: str }
@@ -109,8 +77,6 @@ pub enum Act {
     PrefFlag { key: str, on: bool }
     PrefNumber { key: str, n: i64 }
     Calendar { page: u32, block: u32, name: str, month: str }
-    Site { what: str }
-    SitePick { rel: str }
     Do { effect: Effect }
 }
 
@@ -186,7 +152,6 @@ pub fn App.enabled(mut a: App, id: str) -> bool {
     match id {
         "back" => a.back.len() > 0, "forward" => a.fwd.len() > 0
         "renamePage" | "deletePage" => a.on_page() && !a.g.pages[a.page.to_u64()].journal
-        "tagPage" | "favorite" | "publish" => a.on_page()
         "copyPage" | "revealPage" | "find" | "replace" => a.on_note()
         "deleteTag" => (a.on_page() || a.screen == .Tag) && a.is_tag(a.page) && !grove.core.same_name(a.name(a.page), grove.core.ACTION_ITEM)
         "zoomOut" => a.zoom != NONE
@@ -212,9 +177,6 @@ pub fn App.run(mut a: App, id: str) {
         "darkMode" => a.act(Act.Pref { key: "theme", value: if a.dark() { "light" } else { "dark" } })
         "search" => a.open_palette()
         "back" => a.go_back()
-        "ask" => { if a.screen == .Settings { a.go_back() }; a.open_chat() }
-        "automatic" => a.todo.push(.Automatic { on: !a.library.automatic })
-        "publish" => a.open_publish(a.page)
         "forward" => a.go_forward()
         "journals" => a.go(.Journal)
         "trash" => a.go(.Trash)
@@ -253,7 +215,7 @@ pub fn App.run(mut a: App, id: str) {
         "zoomOut" => a.zoom_out()
         "collapse" | "expand" => if a.edit.clone() is .Some(e) {
             let block = a.block(e.page, e.block)
-            if block.children.len() > 0 && block.collapsed == (id == "expand") && !a.is_note(e.page, e.block) { a.fold(e.page, e.block) }
+            if block.children.len() > 0 && block.collapsed == (id == "expand") { a.fold(e.page, e.block) }
         }
         "openLink" => if a.edit.clone() is .Some(e) { if link_at(e.input.text, e.input.caret) is .Some(t) { a.follow_link(t) } }
         "moveUp" => a.move_blocks(true)
@@ -324,28 +286,7 @@ pub fn App.act(mut a: App, act: Act) {
             if kids.len() > 0 { a.edit_at(page, kids[0], 0) }
         }
         .OpenPage { name } => a.open_named(name)
-        .OpenFact { key } => a.go_to(Place { screen: .Object, name: key.clone() })
-        .OpenReview { key } => a.go_to(Place { screen: .Review, name: key.clone() })
-        .OpenSource { rel, quote } => a.open_source(rel, quote)
-        .Answer { rel, i, name } => a.todo.push(.Answer { rel: rel.clone(), i, name: name.clone() })
-        .UndoLibrary => a.todo.push(.UndoLibrary)
-        .Organize => { a.leave(); a.todo.push(.Organize { page: a.page }) }
-        .StopOrganizing => a.stop_organizing()
-        .Automatic { on } => a.todo.push(.Automatic { on })
-        .KnowledgeMenu => a.knowledge_menu()
-        .TogglePanel => a.toggle_panel()
-        .ChatFocus => a.focus_chat()
-        .ChatSend => a.send_chat()
-        .ChatStop => a.stop_chat()
-        .ChatNew => a.new_chat()
-        .ChatClose => a.close_chat()
-        .ChatCheck => a.check_claude()
-        .ChatCopy { i } => if i < a.chat.turns.len() { a.chat.copied = i; a.chat.copied_until = a.now + 1500; a.todo.push(.Copy { text: a.chat.turns[i].answer.clone() }) }
-        .ChatAttach { on } => { a.chat.attached = if on { a.page } else { NONE }; a.stale = true; if !a.is_typing(What.Draft) { a.start_typing(What.Draft, a.chat.draft.clone()) } }
-        .ChatPick { effort } => a.chat_menu(effort)
-        .ChatSet { effort, value } => { a.menu = .None; if effort { a.chat.effort = value.clone() } else { a.chat.model = value.clone() }; a.start_typing(What.Draft, a.chat.draft.clone()) }
         .OpenTag { name } => { a.menu = .None; let p = a.page_named(name); a.go_to(Place { screen: .Tag, name: a.name(p) }) }
-        .OpenGroup { name } => a.open_collection(name)
         .OpenBeside { name } => { let p = a.page_named(name); a.open_beside(p, NONE) }
         .BlockBeside { page, block } => a.open_beside(page, block)
         .ShutBeside { i } => a.close_beside(i)
@@ -361,17 +302,11 @@ pub fn App.act(mut a: App, act: Act) {
         .ClearFilter => { a.end_typing(false); a.filter = ""; a.stale = true }
         .ChooseTrash { i } => { a.trash_at = i; a.end_typing(true) }
         .Drop { key } => a.open_drop(key)
-        .Feature { tag } => {
-            if a.set.features.contains(tag) { a.set.features = [f.clone() for f in a.set.features if f != tag] } else { a.set.features.push(tag.clone()) }
-            a.todo.push(.KeepFeatures)
-            a.todo.push(.Fonts)
-            a.restyle()
-        }
-        .PaletteMode { dark } => { a.palette_dark = dark; a.stale = true }
         .RestoreKey { id } => a.restore_key(id)
         .RestoreKeys => { a.set.keys = []; a.todo.push(.ForgetKeys); a.key_note = "Every shortcut is back to its default."; a.stale = true }
         .OpenBlock { page, block } => a.open_block(page, block)
         .Go { screen } => a.go(screen)
+        .ShowPages { untagged } => a.go_to(Place { screen: .Pages, untagged })
         .Row { .. } => {}
         .Zoom { page, block } => {
             if page != a.page { a.open_page(page) }
@@ -379,7 +314,7 @@ pub fn App.act(mut a: App, act: Act) {
             a.chosen = .None
             a.zoom_to(block)
         }
-        .Fold { page, block } => { a.menu = .None; if a.is_note(page, block) { if page != a.page { a.open_page(page) }; a.zoom_to(block) } else { a.fold(page, block) } }
+        .Fold { page, block } => { a.menu = .None; a.fold(page, block) }
         .Check { page, block } => a.check(page, block)
         .Retitle { page } => { let name = a.name(page); if !a.g.pages[page.to_u64()].journal { a.start_typing(What.Title { page }, name) } }
         .PageField { page, name } => a.open_field(page, NONE, name)
@@ -400,7 +335,7 @@ pub fn App.act(mut a: App, act: Act) {
         }
         .Cmd { id } => { a.menu = .None; a.run(id) }
         .Pick { i } => a.pick(i)
-        .Dismiss => { if a.menu is .Some(m) { if m.own == "relation" { a.end_linking() } }; a.menu = .None; a.asking = .None; a.recording = "" }
+        .Dismiss => { a.menu = .None; a.asking = .None; a.recording = "" }
         .Yes => if a.asking.clone() is .Some(q) { a.asking = .None; a.act(q.act) }
         .PageMenu { name } => a.page_menu(name)
         .For { name, id } => {
@@ -415,7 +350,7 @@ pub fn App.act(mut a: App, act: Act) {
         .ReplaceOne => a.replace_one()
         .FindMode { regex } => a.find_mode(regex)
         .Type { what } => { let text = a.first_text(what); a.start_typing(what.clone(), text) }
-        .Tab { name } => { a.end_typing(true); a.tab = name.clone(); a.scroll = 0.0; a.stale = true; a.filter = ""; a.key_note = ""; a.recording = ""; a.plan = .None; if name == "Themes" { a.palette_dark = a.dark() }; if name == "Agent" { a.todo.push(.LookAtAgent) }; if name == "Trash" { a.trash_at = 0; a.todo.push(.LoadTrash) } }
+        .Tab { name } => { a.end_typing(true); a.tab = name.clone(); a.scroll = 0.0; a.stale = true; a.filter = ""; a.key_note = ""; a.recording = ""; a.plan = .None; if name == "Agent" { a.todo.push(.LookAtAgent) }; if name == "Trash" { a.trash_at = 0; a.todo.push(.LoadTrash) } }
         .Record { id } => {
             let was = a.recording == id
             a.recording = if was { "" } else { id.clone() }
@@ -427,48 +362,36 @@ pub fn App.act(mut a: App, act: Act) {
         .ViewMenu { page, what } => a.view_menu(page, what)
         .DefMenu { page, name } => a.def_menu(page, name)
         .DefType { page, name, kind } => { a.menu = .None; a.cur = page; let _ = a.change({ mut d => try { d.set_field_type(name, kind)?; "" } catch { e => e.message.clone() } }) }
-        .DefSpec { page, spec } => a.set_spec(page, spec)
-        .SpecMenu { page, name, part } => a.spec_menu(page, name, part)
-        .LinksMenu { page, block, name } => a.links_menu(page, block, name)
-        .Link { .. } | .LinkNew { .. } | .Unlink { .. } | .LinkDone => a.choose_link(act)
-        .MakeTyped { name, tag } => a.make_typed(name, tag)
-        .NewType { name } => a.ask_type(name)
-        .MakeType { name, typed } => a.make_type(name, typed)
         .TagMenu { name } => a.tag_menu(name)
         .ChipMenu { page, name } => a.chip_menu(page, name)
-        .IconMenu { page } => a.icon_menu(page)
-        .PutIcon { page, name } => { a.menu = .None; a.cur = page; let _ = a.change({ mut d => try { let _ = d.set_tag_icon(name)?; "" } catch { e => e.message.clone() } }) }
-        .PutColor { page, name } => { a.menu = .None; a.cur = page; let _ = a.change({ mut d => try { let _ = d.set_tag_color(name)?; "" } catch { e => e.message.clone() } }) }
+        .ColorMenu { name } => a.color_menu(name)
+        .PutColor { page, name } => a.put_color(page, name)
         .AskTrash { name } => a.ask("Move “$name” to Trash?", "Links to it stay. It can be restored from Trash.", "Move to Trash", Act.Do { effect: Effect.TrashPage { name: name.clone() } })
         .AskDeleteTag { tag } => { a.leave(); a.todo.push(.TagDelete { tag: tag.clone(), fields: false, sure: false }) }
         .AskPurge { file, page } => a.ask("Delete “$page” for good?", "This cannot be undone.", "Delete", Act.Do { effect: Effect.Purge { file: file.clone() } })
         .AskEmpty => a.ask("Empty Trash?", "${plural(a.trash.len(), "page")} will be deleted for good. This cannot be undone.", "Empty Trash", Act.Do { effect: Effect.EmptyTrash })
         .Pref { key, value } => {
             match key {
-                "theme" => a.set.theme = value.clone(), "look" => { a.set.look = value.clone(); if (value == "moon" || value == "ink") && !a.set.features.contains("ss03") { a.set.features.push("ss03"); a.todo.push(.KeepFeatures) } }, "lightPalette" => a.set.light_palette = value.clone(), "darkPalette" => a.set.dark_palette = value.clone()
-                "textFont" => a.set.text_font = value.clone(), "uiFont" => a.set.ui_font = value.clone(), "codeFont" => a.set.code_font = value.clone(), "uiSize" => a.set.ui_size = value.clone()
-                "titleSize" => a.set.title_size = value.clone(), "start" => a.set.start = value.clone(), _ => {}
+                "theme" => a.set.theme = value.clone(), "textFont" => a.set.text_font = value.clone(), "start" => a.set.start = value.clone(), _ => {}
             }
             a.menu = .None
             a.todo.push(.Keep { key: key.clone(), value: value.clone() })
-            if key.contains("Font") || key == "look" { a.todo.push(.Fonts) }
+            if key == "textFont" { a.todo.push(.Fonts) }
             a.restyle()
         }
         .PrefFlag { key, on } => {
             match key {
-                "showLinkBrackets" => a.set.brackets = on, "typewriter" => a.set.typewriter = on, "blockFocus" => a.set.block_focus = on, "noMotion" => a.set.no_motion = on, "noAutoUpdate" => a.set.no_auto_update = on, _ => {}
+                "noCarriedTasks" => a.set.no_carry = on, "showLinkBrackets" => a.set.brackets = on, "typewriter" => a.set.typewriter = on, "blockFocus" => a.set.block_focus = on, "noMotion" => a.set.no_motion = on, "noAutoUpdate" => a.set.no_auto_update = on, _ => {}
             }
             a.todo.push(.KeepFlag { key: key.clone(), on })
             a.restyle()
         }
         .PrefNumber { key, n } => {
-            if key == "textSize" { a.set.text_size = n } else { a.set.weight = n; a.todo.push(.Fonts) }
+            if key == "textSize" { a.set.text_size = n }
             a.menu = .None
             a.todo.push(.KeepNumber { key: key.clone(), n })
             a.restyle()
         }
-        .Site { what } => a.site_act(what)
-        .SitePick { rel } => a.pick_note(rel)
         .Calendar { page, block, name, month } => a.open_calendar(page, block, name, month)
         .Do { effect } => { a.menu = .None; a.todo.push(effect.clone()) }
     }
@@ -630,4 +553,13 @@ fn App.new_tagged(mut a: App, tag: u32) {
     let typing = a.typing.clone()
     a.put_tag(page, name)
     a.typing = typing
+}
+
+/// Colours a tag: one quiet step of undo, the view left as it is. Its own colour again takes
+/// the line off.
+fn App.put_color(mut a: App, p: u32, color: str) {
+    a.menu = .None
+    let own = grove.core.default_tag_color(a.name(p))
+    let name = if color == own { "" } else { color.clone() }
+    let _ = a.change_quiet(p, { mut d => try { let _ = d.set_tag_color(name)?; "" } catch { e => e.message.clone() } })
 }

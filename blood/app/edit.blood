@@ -40,7 +40,6 @@ fn App.sync(mut a: App) {
         if a.edit.take() is .Some(now) { now.typing = true; a.edit = .Some(move now) }
     }
     a.g.pages[e.page.to_u64()].doc.set_content(e.block, e.input.text)
-    a.stamp_block(e.page, e.block)
     if e.page != a.page && a.screen == .Page && !a.kept.contains((e.page, e.block)) { a.kept.push((e.page, e.block)) }
     a.touch(e.page)
     a.follow = true
@@ -99,7 +98,6 @@ pub fn App.type_text(mut a: App, text: str) {
     }
     a.sync()
     a.complete()
-    if text == "]" && a.menu is .None { a.offer_type() }
 }
 
 /// Whether the closer after the caret belongs to a `[[` or `((` before it on the line.
@@ -254,22 +252,10 @@ fn App.up_down(mut a: App, at: u64, up: bool, keep: bool) {
     a.follow = true
 }
 
-/// Runs a change with a note folded, so what is split off it lands beside it, not inside.
-fn App.folded_change(mut a: App, b: u32, run: |mut grove.core.Doc| -> str) -> bool {
-    let note = a.is_note(a.cur, b)
-    a.change({ mut d =>
-        let was = d.at(b).collapsed
-        if note { d.blocks[b.to_u64()].collapsed = true }
-        let failed = run(mut d)
-        if note { d.blocks[b.to_u64()].collapsed = was }
-        failed
-    })
-}
-
 fn App.merge(mut a: App, b: u32, target: u32) -> bool {
     let at = a.doc(a.cur).path_of(b) ?? []
     if at.len() == 0 { return false }
-    a.folded_change(target, { mut d => try { d.merge_prev(at)?; "" } catch { e => e.message.clone() } })
+    a.change({ mut d => try { d.merge_prev(at)?; "" } catch { e => e.message.clone() } })
 }
 
 fn holds_id(list: [u32], id: u32) -> bool {
@@ -317,8 +303,8 @@ fn App.enter(mut a: App, r: Row) {
         return
     }
     let off = a.char_at_caret()
-    if !a.folded_change(b, { mut d => try { d.split_block(at, off)?; "" } catch { e => e.message.clone() } }) { return }
-    let inside = block.children.len() > 0 && !block.collapsed && !r.note
+    if !a.change({ mut d => try { d.split_block(at, off)?; "" } catch { e => e.message.clone() } }) { return }
+    let inside = block.children.len() > 0 && !block.collapsed
     let next = if inside { a.block(p, b).children[0] } else { match a.doc(p).locate(next_of(at)) { .Some(x) => x.id, .None => b } }
     a.edit_at(p, next, 0)
 }
@@ -378,16 +364,7 @@ fn App.can_indent(mut a: App, p: u32, at: Vec<u64>) -> bool {
     let k = at[at.len() - 1]
     if k == 0 { return false }
     let prev = a.siblings(p, at)[k - 1]
-    if a.block(p, prev).pre { return false }
-    a.can_enter(p, prev)
-}
-
-fn App.can_enter(mut a: App, p: u32, b: u32) -> bool {
-    if b != a.zoom && a.is_note(p, b) {
-        a.say("Open the note to move blocks inside it.")
-        return false
-    }
-    true
+    !a.block(p, prev).pre
 }
 
 /// Whether a block may go up or down: past its parent's edge it would enter the neighbour.
@@ -399,7 +376,7 @@ fn App.can_move(mut a: App, p: u32, at: Vec<u64>, up: bool) -> bool {
     let near = a.siblings(p, parent)
     let i = parent[parent.len() - 1]
     if up && i == 0 || !up && i + 1 >= near.len() { return true }
-    a.can_enter(p, near[if up { i - 1 } else { i + 1 }])
+    true
 }
 
 pub fn App.move_blocks(mut a: App, up: bool) {
@@ -582,7 +559,7 @@ pub fn is_outline(s: str) -> bool {
 /// What the clipboard held, once it was asked for.
 pub fn App.paste(mut a: App, raw: str) {
     let text = raw.replace("\r\n", "\n")
-    if a.menu_types() { a.insert_line(if a.is_typing(What.Draft) { text } else { text.replace("\n", " ") }); return }
+    if a.menu_types() { a.insert_line(text.replace("\n", " ")); return }
     if a.edit is .Some(e) {
         let (p, b) = (e.page, e.block)
         if !is_outline(text) { a.put_text(text); return }
@@ -624,7 +601,7 @@ fn App.paste_after(mut a: App, b: u32, text: str, replace: bool) {
     let end = if zoomed { let kids = a.block(p, b).children.clone(); kids[kids.len() - 1] } else { match a.doc(p).locate(last) { .Some(x) => x.id, .None => return } }
     loop {
         let e = a.block(p, end)
-        if e.children.len() == 0 || e.collapsed || a.is_note(p, end) { break }
+        if e.children.len() == 0 || e.collapsed { break }
         end = e.children[e.children.len() - 1]
     }
     let n = a.text_of(p, end).len()
@@ -769,7 +746,7 @@ fn beside_of(act: Act) -> Act {
 pub fn App.open_block(mut a: App, p: u32, b: u32) {
     a.open_page(p)
     let at = a.doc(p).path_of(b) ?? []
-    for n in 1..at.len() { if a.doc(p).locate(at[..n]) is .Some(x) { if a.is_note(p, x.id) { a.zoom = x.id } else if a.block(p, x.id).collapsed { a.fold(p, x.id) } } }
+    for n in 1..at.len() { if a.doc(p).locate(at[..n]) is .Some(x) { if a.block(p, x.id).collapsed { a.fold(p, x.id) } } }
     a.stale = true
     a.choose(p, b, b)
 }
