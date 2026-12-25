@@ -43,13 +43,17 @@ type renamedFile struct {
 // rename wrote; else it says why the file is left.
 func (f renamedFile) putBack(newName string) string {
 	cur, err := os.ReadFile(f.path)
-	if err == nil && bytes.Equal(cur, f.before) {
+	made := f.before == nil // the rename made the file: putting it back removes it
+	if made && errors.Is(err, fs.ErrNotExist) || !made && err == nil && bytes.Equal(cur, f.before) {
 		return ""
 	}
 	if err == nil {
-		if !bytes.Equal(cur, f.after) {
+		switch {
+		case !bytes.Equal(cur, f.after):
 			err = ErrChanged
-		} else {
+		case made:
+			err = removeIfHolds(f.path, f.after, "")
+		default:
 			err = ReplaceFile(f.path, f.after, true, f.before)
 		}
 	}
@@ -103,8 +107,13 @@ func (u *renameUndo) stop(cause error) error {
 			if err != nil && !errors.Is(err, ErrChanged) && keep != "" {
 				err = removeIfHolds(newAbs, u.made, "") // nowhere to keep it: check, then remove
 			}
+			_, gone := os.Lstat(newAbs)
 			switch {
 			case err == nil || errors.Is(err, fs.ErrNotExist):
+			case errors.Is(gone, fs.ErrNotExist): // another program's: removed, or moved aside
+				if err != ErrChanged {
+					left = append(left, u.newRel+" "+err.Error())
+				}
 			case err == ErrChanged:
 				both = true
 				left = append(left, u.newRel+" changed after the rename made it, so it is kept")
@@ -151,10 +160,13 @@ func (u *renameUndo) renameFavorite() error {
 		Warn(fmt.Sprintf("the favorites were left as they are: %v", err))
 		return nil
 	}
-	before, after, err := updateConfig(u.g.Dir, func(c *Config) {
+	before, after, err := updateConfig(u.g.Dir, func(now *Config) {
+		if len(now.Favorites) == 0 && !now.Carried {
+			now.Favorites = c.Favorites // still in logseq/config.edn
+		}
 		var next []string
 		added := false
-		for _, n := range c.Favorites {
+		for _, n := range now.Favorites {
 			if is(n) {
 				n = u.newName
 			}
@@ -166,7 +178,7 @@ func (u *renameUndo) renameFavorite() error {
 			}
 			next = append(next, n)
 		}
-		c.Favorites = next
+		now.Favorites = next
 	})
 	f := renamedFile{ConfigFile, filepath.Join(u.g.Dir, filepath.FromSlash(ConfigFile)), before, after}
 	if err == nil && after != nil || errors.Is(err, errLeftInPlace) {

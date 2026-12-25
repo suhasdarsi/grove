@@ -463,7 +463,12 @@ func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old
 		}
 		if err := removeIfHolds(oldAbs, srcRaw, kept); err != nil {
 			if _, gone := os.Lstat(oldAbs); errors.Is(gone, fs.ErrNotExist) {
-				return nil // another program took it: the rename is complete
+				if err == ErrChanged || errors.Is(err, fs.ErrNotExist) {
+					return nil // another program took it: the rename is complete
+				}
+				// Its save was moved aside and could not be put back. With no
+				// old page to go back to, the rename stands.
+				return fmt.Errorf("%s %w. The page is renamed to %q all the same", p.File, err, newName)
 			}
 			return u.stop(fileError(p.File, err))
 		}
@@ -550,6 +555,18 @@ func keepAside(src, page, keep string, routine bool) (string, error) {
 	return kept, nil
 }
 
+// setAside is ErrChanged for a changed file that was moved away and could
+// not be put back: it names where the other program's version is.
+type setAside string
+
+func (kept setAside) Error() string {
+	return "changed on disk and could not be put back; their version is in " + string(kept)
+}
+func (setAside) Is(target error) bool { return target == ErrChanged }
+
+// publishBack puts a changed file back; tests have the disk refuse it.
+var publishBack = publishNew
+
 // removeIfHolds takes path away only if it still holds want, moving it
 // in one step into keep rather than deleting it: an editor writing
 // through a file it already has open cannot be seen by any check, and
@@ -584,11 +601,11 @@ func removeIfHolds(path string, want []byte, keep string) error {
 	if got, err := os.ReadFile(kept); err == nil && bytes.Equal(got, want) {
 		return nil
 	}
-	if err := publishNew(kept, path); err != nil { // exclusive: never over a file made there since
+	if err := publishBack(kept, path); err != nil { // exclusive: never over a file made there since
 		if again, kerr := keepAside(kept, path, keep, false); kerr == nil {
 			kept = again
 		}
-		return fmt.Errorf("%w; their version is in %s", ErrChanged, kept)
+		return setAside(kept)
 	}
 	return ErrChanged
 }

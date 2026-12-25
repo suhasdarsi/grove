@@ -437,3 +437,103 @@ func TestAFailedCaseOnlyRenameUndoesItself(t *testing.T) {
 		})
 	}
 }
+
+// refusingPutBack has the disk refuse to put a changed file back where it
+// was, so it stays where it was moved aside.
+func refusingPutBack(t *testing.T) {
+	t.Helper()
+	publishBack = func(string, string) error { return syscall.EIO }
+	t.Cleanup(func() { publishBack = publishNew })
+}
+
+// keptIn is the path, in an error, of a version moved aside.
+func keptIn(t *testing.T, err error) string {
+	t.Helper()
+	_, path, ok := strings.Cut(err.Error(), "their version is in ")
+	if !ok {
+		t.Fatalf("no kept file named: %v", err)
+	}
+	path, _, _ = strings.Cut(path, ".md")
+	return path + ".md"
+}
+
+// Another program's save of the old page that could not be put back is
+// reported, with where it is. The rename stands: there is no old page to
+// go back to.
+func TestRenameReportsASaveItCouldNotPutBack(t *testing.T) {
+	dir := kindsGraph(t)
+	want := renamed(t)
+	delete(want, "pages/A.md")
+	refusingPutBack(t)
+	onSwap(t, func(rel string, n int) error {
+		if rel == "grove/config.json" {
+			return os.WriteFile(filepath.Join(dir, "pages", "A.md"), []byte("- theirs\n"), 0o644)
+		}
+		return nil
+	})
+	err := renameIn(t, dir, "A", "New", nil)
+	if !errors.Is(err, ErrChanged) || !strings.Contains(err.Error(), "pages/A.md") {
+		t.Fatalf("err %v", err)
+	}
+	if got, _ := os.ReadFile(keptIn(t, err)); string(got) != "- theirs\n" {
+		t.Fatalf("kept %q, err %v", got, err)
+	}
+	sameNotes(t, notesIn(t, dir), want)
+}
+
+// The same for the new page, when an undone rename goes to remove it.
+func TestAnUndoneRenameReportsASaveOfTheNewPage(t *testing.T) {
+	dir := kindsGraph(t)
+	before := notesIn(t, dir)
+	refusingPutBack(t)
+	onSwap(t, func(rel string, n int) error {
+		if rel == "grove/config.json" && n == 1 {
+			if err := os.WriteFile(filepath.Join(dir, "pages", "New.md"), []byte("- theirs\n"), 0o644); err != nil {
+				return err
+			}
+			return syscall.EIO
+		}
+		return nil
+	})
+	err := renameIn(t, dir, "A", "New", nil)
+	if err == nil || strings.Contains(err.Error(), "are kept, so no link is broken") {
+		t.Fatalf("err %v", err)
+	}
+	if got, _ := os.ReadFile(keptIn(t, err)); string(got) != "- theirs\n" {
+		t.Fatalf("kept %q, err %v", got, err)
+	}
+	sameNotes(t, notesIn(t, dir), before)
+}
+
+// A favorite still in logseq/config.edn follows a rename too, and an
+// undone one leaves no grove/config.json behind.
+func TestRenameWithTheFavoriteInLogseqsConfig(t *testing.T) {
+	files := map[string]string{
+		"pages/A.md":        "- a\n",
+		"pages/Links.md":    "- see [[A]]\n",
+		"logseq/config.edn": "{:favorites [\"A\"]}\n",
+	}
+	t.Run("undone", func(t *testing.T) {
+		dir := writeGraph(t, files)
+		onSwap(t, func(rel string, n int) error {
+			if rel == "pages/Links.md" && n == 1 { // the old page saved elsewhere: the last step fails
+				return os.WriteFile(filepath.Join(dir, "pages", "A.md"), []byte("- theirs\n"), 0o644)
+			}
+			return nil
+		})
+		before := notesIn(t, dir)
+		before["pages/A.md"] = "- theirs\n"
+		if err := renameIn(t, dir, "A", "New", nil); err == nil {
+			t.Fatal("renamed")
+		}
+		sameNotes(t, notesIn(t, dir), before)
+	})
+	t.Run("done", func(t *testing.T) {
+		dir := writeGraph(t, files)
+		mustRename(t, dir, "A", "New", nil)
+		c, err := ReadConfig(dir)
+		if err != nil || len(c.Favorites) != 1 || c.Favorites[0] != "New" {
+			t.Fatalf("favorites %q %v", c.Favorites, err)
+		}
+	})
+}
