@@ -1056,7 +1056,26 @@ pub fn App.press(mut a: App, x: f32, y: f32, clicks: u32, shift: bool, cmd: bool
     if a.recording.len() > 0 && !(act is .Record { .. }) { a.recording = ""; a.key_note = ""; a.stale = true }
     let keeps = match act { .Pick { .. } | .Type { .. } | .NextMatch { .. } | .ReplaceAll | .ReplaceOne | .FindMode { .. } | .CloseFind | .Nothing => true, _ => false }
     if a.typing is .Some(t) { let finding = t.what == What.Find || t.what == What.Replace; if !keeps && !finding { a.end_typing(true) } }
-    if hit is .Some(i) { let on = a.frame.hits[i].sheet; if on != a.active && !(act is .Nothing) { a.activate(on); a.layout() } }
+    if hit is .Some(i) {
+        let on = a.frame.hits[i].sheet
+        if on != a.active && !(act is .Nothing) {
+            // A box ticked or a fold turned beside the chosen blocks leaves them chosen, and
+            // the keys with them.
+            let keeps_choice = a.chosen is .Some(_) && (match act { .Check { .. } | .Fold { .. } | .Toggle { .. } | .EmptyFields { .. } => true, _ => false })
+            let back = a.active
+            let chosen = a.chosen.clone()
+            a.activate(on)
+            a.layout()
+            if keeps_choice {
+                a.act(act)
+                a.activate(back)
+                a.chosen = chosen
+                a.stale = true
+                a.layout()
+                return
+            }
+        }
+    }
     if a.drawer && a.compact() && (x >= SIDE || !(act is .Nothing)) {
         // A star taken off leaves it open; its own button and the dimmed note only shut it.
         if !(act is .For { .. }) { a.drawer = false; a.stale = true }

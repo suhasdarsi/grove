@@ -59,7 +59,7 @@ fn App.names_like(mut a: App, query: str, tags: bool, most: u64) -> (Vec<str>, b
     let q = grove.core.lower(grove.core.trim(query).to_owned())
     let hits: Vec<(u8, str, str)> = []
     let exact = false
-    let add = if tags { [t.name.clone() for t in a.tag_list()] } else { [a.name(p) for p in a.ordered()] }
+    let add = if tags { [t.name.clone() for t in a.tag_list()] } else { a.page_names() }
     for name in add {
         let low = grove.core.lower(name)
         if rank_of(low, q) is .Some(r) { if r == 0u8 { exact = true }; hits.push((r, low, name.clone())) }
@@ -74,6 +74,27 @@ fn App.names_like(mut a: App, query: str, tags: bool, most: u64) -> (Vec<str>, b
     let out: Vec<str> = []
     for h in hits { if out.len() < most { let (_, _, name) = h; out.push(name.clone()) } }
     (out, exact || q.len() == 0)
+}
+
+/// Every page there is to offer: those there are, and those only linked to.
+fn App.page_names(a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    let have = Map.new<str, bool>()
+    for p in a.ordered() { let name = a.name(p); have.insert(grove.core.lower(name), true); out.push(name) }
+    for i in 0..a.g.pages.len() {
+        let page = a.g.pages[i]
+        page.doc.walk { id, _path =>
+            // The block being written is not a link yet: what is half typed names no page.
+            if a.edit is .Some(e) { if e.page.to_u64() == i && e.block == id { return } }
+            for r in page.doc.at(id).page_refs {
+                let low = grove.core.lower(r)
+                if have.contains(low) { continue }
+                have.insert(low, true)
+                out.push(if a.g.find(r) is .Some(p) { a.name(p) } else { r.clone() })
+            }
+        }
+    }
+    out
 }
 
 fn App.listed_tag(a: App, name: str) -> bool {

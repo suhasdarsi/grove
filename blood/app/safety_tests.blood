@@ -27,23 +27,21 @@ fn Sit.choose(mut h: Sit, words: str) -> bool needs { World } {
     h.a.chosen is .Some(_)
 }
 
-test "a task ticked in the sidebar leaves no key acting on another page's blocks" {
+test "a task ticked in the sidebar leaves the keys on the chosen block, as in the original" {
     provide { World } { provide { std.sys.Env.Test } {
-        let home = made_home()?
-        let h = begin(home, [("pages/p.md", "- one\n- two\n"), ("pages/q.md", "- TODO side\n")])?
-        h.page("p")
-        h.a.open_beside(h.page_id("q"), NONE)
-        h.go()
-        assert h.choose("one")
-        assert h.press("Done")
-        // Pressing in the sidebar ends the choice of blocks, so these find nothing to act on.
-        assert h.a.chosen is .None
-        h.key("Backspace")
-        h.a.paste("- pasted\n")
-        h.go()
-        assert h.file("pages/p.md") == "- one\n- two\n"
-        assert h.file("pages/q.md") == "- DONE side\n"
-        clear_folder(home)
+        for key in ["delete", "paste"] {
+            let home = made_home()?
+            let h = begin(home, [("pages/p.md", "- one\n- two\n"), ("pages/q.md", "- TODO side\n")])?
+            h.page("p")
+            h.a.open_beside(h.page_id("q"), NONE)
+            h.go()
+            assert h.choose("one")
+            assert h.press("Done")
+            if key == "delete" { h.key("Backspace") } else { h.a.paste("- pasted\n"); h.go() }
+            assert h.file("pages/p.md") == (if key == "delete" { "- two\n" } else { "- one\n- pasted\n- two\n" })
+            assert h.file("pages/q.md") == "- DONE side\n"
+            clear_folder(home)
+        }
     } }
 }
 

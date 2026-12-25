@@ -505,3 +505,22 @@ test "a text field's editor offers pages after @ and [[, and closes only [[ and 
         clear_folder(home)
     } }
 }
+
+test "the [[ list and search offer a page that is only linked to" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n"), ("pages/q.md", "- see [[Nowhere Yet]]\n")])?
+        h.page("p")
+        assert h.at("one")
+        h.type(" [[Nowh")
+        assert labels(h).starts_with("Nowhere Yet")
+        h.key("Enter")
+        assert h.file("pages/p.md") == "- one [[Nowhere Yet]]\n"
+        assert h.file("pages/Nowhere Yet.md") == "(none)"
+        h.key("Escape")
+        h.key("Cmd+k")
+        h.type("nowhere")
+        assert labels(h).starts_with("Nowhere Yet")
+        clear_folder(home)
+    } }
+}
