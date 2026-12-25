@@ -1,0 +1,157 @@
+/// A page rename writes several files. Each step but the last (the old file going, or the change
+/// of case) is one a failure can take back, so a rename that stops leaves the notes as they were
+/// and can be tried again. Nothing here survives a crash or a power cut.
+namespace grove.core
+
+/// A file a rename rewrote: what it held, and what the rename wrote. With nothing held, the
+/// rename made it.
+struct Rewritten {
+    rel: str
+    path: str
+    before: Option<Vec<u8>>
+    after: Vec<u8>
+}
+
+/// What a rename has done so far.
+struct Undo {
+    dir: str = ""
+    old_name: str = ""
+    new_name: str = ""
+    old_rel: str = ""
+    /// The renamed page's file under its new name, once made.
+    new_rel: str = ""
+    made: Option<Vec<u8>> = .None
+    files: Vec<Rewritten> = []
+    /// The rename stands although it failed: there is no old page to go back to.
+    stands: bool = false
+}
+
+/// A version moved aside that could not be put back, named.
+fn set_aside_error(kept: str) -> Error {
+    Error { message: "changed on disk and could not be put back; their version is in $kept", kind: .Changed }
+}
+
+/// Whether the file only changed: no version of it was moved anywhere.
+priv fn plain_change(e: Error) -> bool { e.kind == .Changed && e.message == changed_error().message }
+
+/// The file a step of a rename failed on, named.
+fn file_error(rel: str, e: Error) -> Error {
+    if plain_change(e) { return Error { message: "$rel changed on disk during the rename", kind: .Changed } }
+    Error { message: "$rel: ${e.message}", kind: e.kind }
+}
+
+/// Restores a rewritten file, only if it still holds what the rename wrote; else says why it is
+/// left. Empty when it is back.
+priv fn put_rewritten_back(f: Rewritten, new_name: str) -> str needs { std.sys.Fs, std.sys.Clock, Moves } {
+    let made = f.before is .None
+    let cur = try read_file(f.path)
+    let failed: Option<Error> = .None
+    match cur {
+        .Ok(now) => {
+            if f.before is .Some(was) { if std.bytes.eq(now, was) { return "" } }
+            if !std.bytes.eq(now, f.after) { failed = .Some(changed_error()) }
+            else if f.before is .Some(was) { if (try replace_file(f.path, .Some(f.after.view_of()), was)) is .Err(e) { failed = .Some(e.clone()) } }
+            else if (try remove_if_holds(f.path, f.after, "")) is .Err(e) { failed = .Some(e.clone()) }
+        }
+        .Err(e) => {
+            if made && e.kind == .NotFound { return "" }
+            failed = .Some(e.clone())
+        }
+    }
+    let .Some(e) = failed else { return "" }
+    if e.kind == .NotFound { return "${f.rel} was removed after the rename wrote it, and was not made again" }
+    if plain_change(e) { return "${f.rel} changed after the rename wrote it, so it is left as it is now" }
+    "${f.rel} could not be put back, so it still says \"$new_name\" (${e.message})"
+}
+
+/// Undoes what the rename did and answers `cause`, saying whether everything is back. The new
+/// file goes only when every other file is back (one that is not may link to it), the old file is
+/// there, and it still holds what the rename wrote.
+fn Undo.stop(u: Undo, cause: Error) -> Error needs { std.sys.Fs, std.sys.Clock, Moves } {
+    if u.files.len() == 0 && u.made is .None { return Error { message: "${cause.message}; nothing was renamed", kind: cause.kind } }
+    let left: Vec<str> = []
+    for k in 0..u.files.len() {
+        let why = put_rewritten_back(u.files[u.files.len() - 1 - k], u.new_name)
+        if why.len() > 0 { left.push(move why) }
+    }
+    let both = false
+    if u.made is .Some(made) {
+        let new_abs = std.path.join(u.dir, u.new_rel)
+        if is_missing(std.path.join(u.dir, u.old_rel)) { left.push("${u.old_rel} could not be found, so ${u.new_rel} is kept") }
+        else if left.len() > 0 { both = true }
+        else {
+            let keep = renamed_dir(u.dir)
+            let done = try remove_if_holds(new_abs, made, keep)
+            let failed: Option<Error> = .None
+            if done is .Err(e) { failed = .Some(e.clone()) }
+            if failed is .Some(e) { if e.kind != .Changed && keep.len() > 0 {
+                // Nowhere to keep it: check, then remove.
+                failed = .None
+                if (try remove_if_holds(new_abs, made, "")) is .Err(again) { failed = .Some(again.clone()) }
+            } }
+            if failed is .Some(e) { if e.kind != .NotFound {
+                if is_missing(new_abs) {
+                    // Another program's: removed, or moved aside.
+                    if !plain_change(e) { left.push("${u.new_rel} ${e.message}") }
+                } else if plain_change(e) {
+                    both = true
+                    left.push("${u.new_rel} changed after the rename made it, so it is kept")
+                } else {
+                    both = true
+                    left.push("${u.new_rel} could not be removed (${e.message})")
+                }
+            } }
+        }
+    }
+    if left.len() == 0 { return Error { message: "${cause.message}; the rename was undone, so nothing was renamed", kind: cause.kind } }
+    left.reverse()
+    let msg = std.text.join(left, "; ")
+    if both { msg.push(". Both ${u.old_rel} and ${u.new_rel} are kept, so no link is broken: check them and remove one before renaming again") }
+    Error { message: "${cause.message}; the rename could only partly be undone: $msg. Every other file is as it was", kind: cause.kind }
+}
+
+/// Where a rename's removed files are kept; empty when grove/.recycle leads out of the graph, so
+/// nothing is kept there.
+fn renamed_dir(dir: str) -> str needs { std.sys.Fs } {
+    if (try within(dir, RECYCLE_DIR)) is .Err(_) { return "" }
+    std.path.join(dir, RENAMED_DIR)
+}
+
+/// Has the graph's favorites follow a rename. The settings are one of the files a rename
+/// rewrites; a config Grove can't read is the person's own, left as it is.
+fn Undo.rename_favorite(mut u: Undo, mut warnings: Vec<str>) needs { std.sys.Fs, Moves } fails { Error } {
+    // grove/ leads out of the graph: nothing there is written.
+    if (try within(u.dir, HOME_DIR)) is .Err(e) { warnings.push("the favorites were left as they are: ${e.message}"); return }
+    let read = read_config(u.dir)
+    let old = u.old_name.clone()
+    let new = u.new_name.clone()
+    let listed = false
+    for f in read.config.favorites { if same_name(f, old) { listed = true } }
+    if !listed { return }
+    if read.problem.len() > 0 { warnings.push("the favorites were left as they are: ${read.problem}"); return }
+    let held = read.config.favorites.clone()
+    let before: Option<Vec<u8>> = .None
+    let after: Option<Vec<u8>> = .None
+    let done = try update_config_keeping(u.dir, mut before, mut after) { mut now =>
+        if now.favorites.len() == 0 && !now.carried { now.favorites = held.clone() } // still in logseq/config.edn
+        let next: Vec<str> = []
+        let added = false
+        for f in now.favorites {
+            let n = if same_name(f, old) { new.clone() } else { f.clone() }
+            if same_name(n, new) {
+                if added { continue }
+                added = true
+            }
+            next.push(move n)
+        }
+        now.favorites = move next
+    }
+    let path = std.path.join(u.dir, CONFIG_FILE)
+    if after is .Some(wrote) {
+        // It is in place unless the write failed and left something else there.
+        if done is .Ok(_) || holds(path, wrote) {
+            u.files.push(Rewritten { rel: CONFIG_FILE.clone(), path, before: before.clone(), after: wrote.clone() })
+        }
+    }
+    if done is .Err(e) { fail Error { message: "$CONFIG_FILE: ${e.message}", kind: e.kind } }
+}

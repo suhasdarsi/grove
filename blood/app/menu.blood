@@ -841,7 +841,8 @@ pub fn App.end_typing(mut a: App, keep: bool) {
             let back = a.rename_back.clone()
             a.rename_back = ""
             if text.len() == 0 || text == was { return }
-            if a.g.find(text) is .Some(other) { if other != page { a.say("There is already a page called “$text”."); return } }
+            // A page that is only linked to makes way for the name.
+            if a.g.find(text) is .Some(other) { if other != page && (a.g.pages[other.to_u64()].has_file() || a.files[other.to_u64()].dirty) { a.say("There is already a page called “$text”."); return } }
             if grove.core.same_name(back, was) { a.rename_back = back }
             a.todo.push(.Save { all: true })
             a.todo.push(.Rename { from: was, to: text })

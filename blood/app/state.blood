@@ -216,6 +216,10 @@ pub struct App {
     field_at: Option<(u32, u32)> = .None
     /// The tag whose table is shown again once its page is named.
     rename_back: str = ""
+    /// The last rename as its new and old name, for undo to rename back; and whether it is
+    /// doing so.
+    undoable_rename: Option<(str, str)> = .None
+    renaming_back: bool = false
 
     pub w: f32 = 1100.0
     pub h: f32 = 760.0
@@ -592,7 +596,19 @@ pub fn App.undo_step(mut a: App) {
             a.redo.push(move now)
         }
         a.put_back(move s)
+    } else {
+        a.rename_again()
     }
+}
+
+/// Undo past the edits since a rename: the page is renamed back.
+fn App.rename_again(mut a: App) {
+    let .Some(r) = a.undoable_rename.clone() else { return }
+    let (now, before) = r
+    if a.g.find(now) is .None { a.undoable_rename = .None; return }
+    a.renaming_back = true
+    a.todo.push(.Save { all: true })
+    a.todo.push(.Rename { from: now.clone(), to: before.clone() })
 }
 
 pub fn App.redo_step(mut a: App) {

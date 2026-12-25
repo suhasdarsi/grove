@@ -368,7 +368,7 @@ pub fn App.reload(mut a: App, outside: bool) needs { World } {
         if k == held.active { active = a.sheets.len() - 1 }
     }
     if active > 0 { a.take_sheet(active); a.active = active }
-    if outside { a.carry_history(old_names, had, bases, restoring, seen, docs) } else { a.undo.clear(); a.redo.clear() }
+    if outside { a.carry_history(old_names, had, bases, restoring, seen, docs) } else { a.undo.clear(); a.redo.clear(); a.undoable_rename = .None }
     a.find_held(held)
 }
 
@@ -451,6 +451,7 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
             let was_file = if a.g.find(from) is .Some(p) { a.g.pages[p.to_u64()].file.clone() } else { "" }
             match try a.g.rename(from, to, grove.core.backup_stamp()) {
                 .Ok(done) => {
+                    let linking = a.rewritten_pages(from)
                     let next = a.page_named(to)
                     let favorite = a.is_favorite(from)
                     if favorite { a.favorites = [if grove.core.same_name(f, from) { to.clone() } else { f.clone() } for f in a.favorites]; a.keep_favorites() }
@@ -461,9 +462,17 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
                     a.reload(false)
                     a.show(Place { screen: if grove.core.same_name(a.rename_back, from) { Screen.Tag } else { Screen.Page }, name: to.clone() })
                     a.rename_back = ""
+                    a.say_renamed(from, to, linking)
                     if done.warnings.len() > 0 { a.say(done.warnings[0].clone()) }
                 }
-                .Err(e) => { a.say("Not renamed: ${e.message}"); a.rename_back = ""; a.reload(false) }
+                .Err(e) => {
+                    a.renaming_back = false
+                    // With everything undone the history stands; a file left otherwise ends it,
+                    // as its steps would write over that.
+                    a.reload(!a.disk_differs(to))
+                    a.rename_back = ""
+                    a.say("Could not rename: ${e.message}")
+                }
             }
         }
         .TrashPage { name } => {
@@ -639,6 +648,41 @@ fn App.set_format(mut a: App, format: str) needs { World } {
     a.reload(false)
     let n = linking.len()
     if n > 0 { a.say("Journals are renamed. Links to days by their old names are not rewritten: $n ${if n == 1 { "page has" } else { "pages have" }} one.") }
+}
+
+/// The notice after a rename, and what undo does once nothing else is left to undo.
+fn App.say_renamed(mut a: App, from: str, to: str, linking: u64) {
+    if a.renaming_back {
+        a.renaming_back = false
+        a.say("Renamed \"$from\" back to \"$to\".")
+        return
+    }
+    a.undoable_rename = .Some((to.clone(), from.clone()))
+    let follow = if linking == 0 { "no other page links to it" } else { "its links on ${plural(linking, "page")} follow" }
+    a.say("Renamed \"$from\" to \"$to\": $follow. ⌘Z renames it back.")
+}
+
+/// How many other pages a rename has just rewritten.
+fn App.rewritten_pages(a: App, renamed: str) -> u64 needs { World } {
+    let n: u64 = 0
+    for i in 0..a.g.pages.len() {
+        if !a.files[i].had || grove.core.same_name(a.g.pages[i].name, renamed) { continue }
+        let .Ok(data) = try grove.core.read_file("${a.g.dir}/${a.g.pages[i].file}") else { continue }
+        if data.view_of() != a.files[i].base.view_of() { n += 1 }
+    }
+    n
+}
+
+/// Whether a failed rename left a file other than it was read.
+fn App.disk_differs(a: App, to: str) -> bool needs { World } {
+    for i in 0..a.g.pages.len() {
+        if !a.files[i].had { continue }
+        let .Ok(data) = try grove.core.read_file("${a.g.dir}/${a.g.pages[i].file}") else { return true }
+        if data.view_of() != a.files[i].base.view_of() { return true }
+    }
+    let kept = a.g.find(to)
+    if kept is .Some(p) { if a.files[p.to_u64()].had { return false } }
+    (try grove.core.read_file("${a.g.dir}/pages/${grove.core.file_name(to)}")) is .Ok(_)
 }
 
 /// This program's own file, by its whole path.

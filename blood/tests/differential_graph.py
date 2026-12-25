@@ -129,6 +129,11 @@ def graph(r, folder):
         os.makedirs(folder + "/logseq/bak")
         open(folder + "/logseq/config.edn", "w").write('{:journal/page-title-format "%s"\n :favorites ["Ann" "Q"]}\n' % r.choice(["yyyy-MM-dd", "EEE, dd-MM-yyyy", "MMM do, yyyy"]))
         open(folder + "/logseq/bak/x.md", "w").write("- old\n")
+    if r.random() < 0.4:  # favorites, which a rename rewrites
+        os.makedirs(folder + "/grove", exist_ok=True)
+        favorites = r.sample(NAMES + ["ann", "Gone"], r.randint(1, 4))
+        kept = {"favorites": favorites} if r.random() < 0.8 else {"mine": [1, {"a": None}], "favorites": favorites}
+        open(folder + "/grove/config.json", "w").write(json.dumps(kept, indent=r.choice([2, 4, None])) + r.choice(["\n", ""]))
 
 
 def commands(r):

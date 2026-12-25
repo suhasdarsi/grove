@@ -78,6 +78,15 @@ priv fn read_edn(dir: str) -> Config needs { std.sys.Fs } {
 /// Changes the settings, keeping every key Grove does not know, and writes them safely. A file
 /// that is not a JSON object is left as it is, with the error.
 pub fn update_config(dir: str, edit: |mut Config| -> ()) needs { std.sys.Fs, Moves } fails { Error } {
+    let before: Option<Vec<u8>> = .None
+    let after: Option<Vec<u8>> = .None
+    update_config_keeping(dir, mut before, mut after, edit)?
+}
+
+/// [[update_config]], setting `before` to the bytes the file held and `after` to those it was to
+/// hold, both before writing; `after` stays empty when there is nothing to write.
+fn update_config_keeping(dir: str, mut before: Option<Vec<u8>>, mut after: Option<Vec<u8>>, edit: |mut Config| -> ())
+    needs { std.sys.Fs, Moves } fails { Error } {
     within(dir, HOME_DIR)?
     let path = std.path.join(dir, CONFIG_FILE)
     if cloud_placeholder(path) { fail Error.new("download the graph settings in Files or Finder before changing them") }
@@ -132,9 +141,12 @@ pub fn update_config(dir: str, edit: |mut Config| -> ()) needs { std.sys.Fs, Mov
     let bytes: [u8] = out
     if old is .Some(data) {
         if std.bytes.eq(data, bytes) { return }
+        before = .Some(data.clone())
+        after = .Some(bytes.to_vec())
         replace_file(path, .Some(data.view_of()), bytes)?
     } else {
         make_dirs(parent_dir(path))?
+        after = .Some(bytes.to_vec())
         replace_file(path, .None, bytes)?
     }
 }

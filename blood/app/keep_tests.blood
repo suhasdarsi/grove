@@ -176,3 +176,86 @@ test "a day's own Action Item block heads the carried tasks" {
         clear_folder(home)
     } }
 }
+
+/// The disk refuses to write `pages/Links.md`.
+layer LinksRefused: grove.core.Moves needs { std.sys.Fs } {
+    fn publish(tmp: str, path: str) fails { std.sys.IoError } { std.sys.Fs.rename(tmp, path)? }
+    fn swap(a: str, b: str) fails { std.sys.IoError } {
+        if b.ends_with("pages/Links.md") { std.sys.Fs.exchange("$a.none", b)? }
+        std.sys.Fs.exchange(a, b)?
+    }
+}
+
+/// As well as `pages/Links.md`, a journal already rewritten cannot be written back.
+layer NoWayBack: grove.core.Moves needs { std.sys.Fs, std.sys.FsSys } {
+    fn publish(tmp: str, path: str) fails { std.sys.IoError } { std.sys.Fs.rename(tmp, path)? }
+    fn swap(a: str, b: str) fails { std.sys.IoError } {
+        let new = grove.core.text_of(grove.core.read_file(b) ?? []).contains("[[New]]")
+        if b.ends_with("pages/Links.md") || b.ends_with("2026_11_30.md") && new { std.sys.Fs.exchange("$a.none", b)? }
+        std.sys.Fs.exchange(a, b)?
+    }
+}
+
+fn kinds() -> Vec<(str, str)> {
+    [("pages/A.md", "- a, see [[A]]\n"), ("journals/2026_11_30.md", "- met [[A]]\n"), ("pages/Links.md", "- see [[A]] and #A\n"), ("grove/config.json", "{\n  \"favorites\": [\n    \"A\"\n  ]\n}\n")]
+}
+
+test "a rename the disk refuses part way changes nothing, and keeps the history of undo" {
+    provide { World } { provide { std.sys.Env.Test } { provide { LinksRefused } {
+        let home = made_home()?
+        let h = begin(home, kinds())?
+        h.page("A")
+        assert h.at("a, see")
+        h.type("!")
+        h.key("Escape")
+        let typed = h.file("pages/A.md")
+        h.a.todo.push(.Rename { from: "A", to: "New" })
+        h.go()
+        assert h.sees("Could not rename") && h.sees("nothing was renamed")
+        assert h.file("pages/A.md") == typed
+        for f in kinds() { let (rel, text) = f; if rel != "pages/A.md" { assert h.file(rel) == text } }
+        assert h.file("pages/New.md") == "(none)"
+        assert h.a.undo.len() > 0 && h.a.undoable_rename is .None
+        clear_folder(home)
+    } } }
+}
+
+test "a rename that cannot be undone keeps both pages and says which files are left" {
+    provide { World } { provide { std.sys.Env.Test } { provide { NoWayBack } {
+        let home = made_home()?
+        let h = begin(home, kinds())?
+        h.page("A")
+        assert h.at("a, see")
+        h.type("!")
+        h.key("Escape")
+        let typed = h.file("pages/A.md")
+        h.a.todo.push(.Rename { from: "A", to: "New" })
+        h.go()
+        assert h.sees("only partly be undone") && h.sees("2026_11_30.md")
+        assert h.file("pages/A.md") == typed
+        assert h.file("pages/New.md") != "(none)"
+        assert h.file("journals/2026_11_30.md") == "- met [[New]]\n"
+        assert h.file("pages/Links.md") == "- see [[A]] and #A\n"
+        assert h.a.undo.len() == 0
+        clear_folder(home)
+    } } }
+}
+
+test "undo past the edits since a rename renames the page back, with its links and favorite" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, kinds())?
+        h.a.todo.push(.Rename { from: "A", to: "New" })
+        h.go()
+        assert h.sees("its links on 2 pages follow")
+        assert h.file("pages/Links.md") == "- see [[New]] and #New\n"
+        assert h.file("grove/config.json").contains("\"New\"")
+        h.key("Cmd+Z")
+        assert h.sees("Renamed \"New\" back to \"A\".")
+        for f in kinds() { let (rel, text) = f; assert h.file(rel) == text }
+        assert h.file("pages/New.md") == "(none)"
+        h.key("Cmd+Z")
+        assert h.file("pages/A.md") == "- a, see [[A]]\n"
+        clear_folder(home)
+    } }
+}

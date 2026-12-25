@@ -136,21 +136,22 @@ pub struct Renamed {
 }
 
 /// Renames a page: its file, if it has one, and every reference to it. Each file is kept in
-/// grove/bak before it changes. A file another program changes
-/// meanwhile stops the rename there, saying what was written.
+/// grove/bak before it changes. A rename that fails part way undoes itself: the error says
+/// whether every file is back, and which are not.
 pub fn Graph.rename(g: Graph, old: str, new: str, stamp: str) -> Renamed needs { std.sys.Fs, std.sys.Clock, Moves } fails { Error } {
-    let written: Vec<str> = []
+    let undo = Undo { dir: g.dir.clone(), old_name: old.clone(), new_name: new.clone() }
     let done = Renamed {}
-    try { g.rename_files(old, new, stamp, mut written, mut done)? } catch {
+    try { g.rename_files(old, new, stamp, mut undo, mut done)? } catch {
         Error { message, kind } => {
-            if written.len() == 0 { fail Error { message: message.clone(), kind } }
-            fail Error { message: "$message; stopped after writing ${std.text.join(written, ", ")} (the old page's file is kept)", kind }
+            let cause = Error { message: message.clone(), kind }
+            if undo.stands { fail cause }
+            fail undo.stop(cause)
         }
     }
     done
 }
 
-priv fn Graph.rename_files(g: Graph, old: str, new: str, stamp: str, mut written: Vec<str>, mut done: Renamed)
+priv fn Graph.rename_files(g: Graph, old: str, new: str, stamp: str, mut undo: Undo, mut done: Renamed)
     needs { std.sys.Fs, std.sys.Clock, Moves } fails { Error } {
     g.unambiguous(old)?
     let .Some(p) = g.find(old) else { fail Error.new("no such page \"$old\"") }
@@ -166,6 +167,8 @@ priv fn Graph.rename_files(g: Graph, old: str, new: str, stamp: str, mut written
     // Its own file unreadable stops the rename before any other file is written.
     if from.len() > 0 { let _ = read_file(from_abs)? }
     let case_only = from != to && same_name(from, to)
+    undo.old_rel = from.clone()
+    undo.new_rel = to.clone()
 
     let moved: Option<Vec<u8>> = .None
     for i in 0..g.pages.len() {
@@ -187,35 +190,45 @@ priv fn Graph.rename_files(g: Graph, old: str, new: str, stamp: str, mut written
         if !same {
             inside(g.dir, other)?
             done.backups.push(try { backup(g.dir, other, raw, stamp)? } catch {
-                Error { message, .. } => fail Error.new("not renamed further: could not keep $other as it was: $message")
+                Error { message, .. } => fail Error.new("could not keep $other as it was: $message")
             })
         }
         if own && from != to && !case_only {
             // Made only if no file is there. The old one goes last, once every other is written.
-            replace_file(to_abs, .None, next)?
+            try { replace_file(to_abs, .None, next)? } catch {
+                Error { message, kind } => {
+                    if message == changed_error().message { fail Error { message: "$to changed on disk during the rename: a file is there already", kind } }
+                    fail Error { message: "$to: $message", kind }
+                }
+            }
             moved = .Some(move raw)
-            written.push(to.clone())
+            undo.made = .Some(next.clone())
             continue
         }
-        try { replace_file(path, .Some(raw.view_of()), next)? } catch {
-            Error { message, kind } => fail Error { message: "$other: $message", kind }
-        }
-        written.push(other.clone())
+        let wrote = try replace_file(path, .Some(raw.view_of()), next)
+        // In place too when another program's save could not be swapped back.
+        let in_place = match wrote { .Ok(_) => !same, .Err(e) => e.kind == .Changed && !same && holds(path, next) }
+        if in_place { undo.files.push(Rewritten { rel: other.clone(), path: path.clone(), before: .Some(raw.clone()), after: next.clone() }) }
+        if wrote is .Err(e) { fail file_error(other, e.clone()) }
     }
+    // A day keeps its name, and so its favorite.
+    if !page.journal { undo.rename_favorite(mut done.warnings)? }
     if moved is .Some(raw) {
         // The new file gone: the old one is the page's only file.
-        if (try std.sys.Fs.stat(to_abs)) is .Err(e) { fail Error.new("$to was removed during the rename: ${io_error(e).message}") }
-        let keep = ""
-        if (try within(g.dir, RECYCLE_DIR)) is .Ok(_) {
-            keep = std.path.join(g.dir, RENAMED_DIR)
-            prune_kept(keep)
+        if (try std.sys.Fs.stat(to_abs)) is .Err(e) {
+            undo.made = .None
+            fail Error.new("$to was removed during the rename: ${io_error(e).message}")
         }
-        try { remove_if_holds(from_abs, raw, keep)? } catch {
-            Error { message, kind } => {
-                if kind != .Changed { fail Error { message: "$from: $message", kind } }
-                let where = if message == changed_error().message { "" } else { " ($message)" }
-                fail Error { message: "$from changed during the rename; it is kept, beside $to$where", kind }
-            }
+        let keep = renamed_dir(g.dir)
+        if keep.len() > 0 { prune_kept(keep) }
+        if (try remove_if_holds(from_abs, raw, keep)) is .Err(e) {
+            if !is_missing(from_abs) { fail file_error(from, e.clone()) }
+            // Another program took it: the rename is complete.
+            if e.kind == .NotFound || e.message == changed_error().message { return }
+            // Its save was moved aside and could not be put back. With no old page to go back
+            // to, the rename stands.
+            undo.stands = true
+            fail Error { message: "$from ${e.message}. The page is renamed to \"$new\" all the same", kind: e.kind }
         }
     }
     // Only the case changes: on a disk that ignores it both names are one file, so it is renamed,
@@ -297,7 +310,7 @@ priv fn remove_checked(path: str, want: [u8]) needs { std.sys.Fs } fails { Error
 /// it: what an editor writes through a file it already has open then lands in the kept one. A
 /// file that changed is put back, never over one made there since. A symbolic link is checked
 /// through and removed itself.
-priv fn remove_if_holds(path: str, want: [u8], keep: str) needs { std.sys.Fs, std.sys.Clock, Moves } fails { Error } {
+fn remove_if_holds(path: str, want: [u8], keep: str) needs { std.sys.Fs, std.sys.Clock, Moves } fails { Error } {
     let st = try { std.sys.Fs.lstat(path)? } catch { e => fail io_error(e) }
     if st.kind == std.sys.FileKind.Symlink || keep.len() == 0 { return remove_checked(path, want)? }
     let kept = match try keep_aside(path, path, keep, true) {
@@ -311,7 +324,7 @@ priv fn remove_if_holds(path: str, want: [u8], keep: str) needs { std.sys.Fs, st
     if holds(kept, want) { return }
     if (try Moves.publish(kept, path)) is .Err(_) {
         if (try keep_aside(kept, path, keep, false)) is .Ok(again) { kept = again.clone() }
-        fail kept_error("their version is in", kept)
+        fail set_aside_error(kept)
     }
     fail changed_error()
 }
