@@ -4,6 +4,28 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.31.0] - 2026-12-25
+
+### Changed
+
+- Notes are now in the system font; code stays in Paper Mono. If you never
+  chose a note font, you get the new one. To go back, open Settings ›
+  Appearance and set **Note font** to **Paper Mono**. A font you had chosen
+  is kept.
+- A calmer page: a narrower column, more space between lines, larger `#`
+  and `##` headings with more room above them, and bullets that hang to the
+  left so text lines up with the title. All pages uses the same column and
+  title size, and names tags in grey.
+- A page's empty fields fold into one **N empty fields** row, and field rows
+  are shorter.
+- A tag's table has no vertical lines and leaves out columns that are empty
+  in every row; a button above it shows them. The title column is wider
+  where there is room.
+- Links to typed pages are underlined only on hover, and the current
+  breadcrumb is grey.
+- In Journals, fold arrows show on hover; on iPhone and iPad they stay.
+- Search shows journal days by the date their titles show.
+
 ## [0.30.1] - 2026-12-25
 
 ### Fixed
