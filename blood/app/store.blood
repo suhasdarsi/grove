@@ -94,7 +94,6 @@ pub fn open_app(move set: Settings, dir: str, made: bool, notice: str) -> App ne
     // Another server's releases, for tests: then the version is said as well.
     if std.sys.Env.var_non_empty("GROVE_UPDATE_URL") is .Some(u) { a.updates.base = u.clone(); if std.sys.Env.var_non_empty("GROVE_VERSION") is .Some(v) { a.updates.version = v.clone() } }
     a.stamp_files()
-    a.carry()
     if notice.len() > 0 { a.say(notice) } else if carried.len() > 0 { a.say(carried) } else if read.problem.len() > 0 { a.say(read.problem) } else if a.g.warnings.len() > 0 { a.say(a.g.warnings[0].clone()) }
     a
 }
@@ -141,7 +140,7 @@ pub fn App.tick_clock(mut a: App) needs { World } {
         let first = a.today.len() == 0
         a.today = move day
         if !first && a.edit is .None && a.screen == .Journal { a.show(Place { screen: .Journal }) }
-        if !first { a.turns += 1; a.carry() }
+        if !first { a.turns += 1 }
         a.stale = true
     }
 }
@@ -513,8 +512,6 @@ pub fn App.tick(mut a: App) needs { World } {
     if a.shared.locked { return }
     let _ = a.save(false)
     a.watch()
-    let typing = if a.edit is .Some(e) { e.typing } else { false }
-    if !typing { a.carry() }
     a.keep_recent()
     a.update_tick()
 }

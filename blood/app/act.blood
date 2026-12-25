@@ -341,6 +341,11 @@ pub fn App.act(mut a: App, act: Act) {
         .Toggle { what } => match what {
             "linked" => { a.linked_closed = !a.linked_closed; a.stale = true }
             "unlinked" => { a.unlinked_open = !a.unlinked_open; a.stale = true }
+            "carried" => {
+                a.set.carry_folded = !a.set.carry_folded
+                a.todo.push(.KeepFlag { key: "carriedFolded", on: a.set.carry_folded })
+                a.stale = true
+            }
             _ => {}
         }
         .Cmd { id } => { a.menu = .None; a.run(id) }

@@ -142,3 +142,37 @@ test "a rename keeps the old file when the new one goes meanwhile" {
         clear_folder(home)
     } } }
 }
+
+test "Today carries due tasks under a heading it does not write, and ticking changes the task's own page" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- TODO pay rent\n\t- Due: [[Dec 1st, 2026]]\n- TODO later\n\t- Due: 2027-01-01\n"), ("journals/2026_12_04.md", "- my day\n")])?
+        assert h.sees("Action Item") && h.sees("pay rent") && !h.sees("later")
+        h.a.act(Act.Toggle { what: "carried" })
+        h.go()
+        assert h.sees("Action Item") && !h.sees("pay rent") && h.a.set.carry_folded
+        h.a.act(Act.Toggle { what: "carried" })
+        h.go()
+        assert h.press("Done")
+        assert h.file("pages/p.md").starts_with("- DONE pay rent\n")
+        assert h.file("journals/2026_12_04.md") == "- my day\n"
+        h.key("Cmd+Z")
+        assert h.file("pages/p.md").starts_with("- TODO pay rent\n")
+        h.a.set.no_carry = true
+        h.a.turns += 1
+        h.a.stale = true
+        assert !h.sees("pay rent") && !h.sees("Action Item")
+        assert h.file("journals/2026_12_04.md") == "- my day\n"
+        clear_folder(home)
+    } }
+}
+
+test "a day's own Action Item block heads the carried tasks" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- TODO pay rent\n\t- Due: 2026-12-04\n"), ("journals/2026_12_04.md", "- [[Action Item]]\n- after\n")])?
+        assert h.sees("pay rent") && !h.press("Collapse carried tasks")
+        assert h.file("journals/2026_12_04.md") == "- [[Action Item]]\n- after\n"
+        clear_folder(home)
+    } }
+}

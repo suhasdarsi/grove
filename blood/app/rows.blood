@@ -10,6 +10,8 @@ pub enum RowKind {
     TagTitle, Tools, TableHead, TableRow, NewNote
     /// A field of a block's types that the block has no line for.
     EmptyField
+    /// The heading over carried tasks, when the day has no block of its own for them.
+    CarryHead
     /// Settings.
     CardHead, Set, Note, Choice, Pad, Buttons
 }
@@ -149,7 +151,7 @@ fn App.search_for(a: App, key: str) -> Vec<(u32, u32)> {
                 let b = page.doc.at(id)
                 if has_hash(b) && grove.core.has_tag(grove.core.block_tags(b), name) { out.push((p, id)) }
             }
-            "d" => if !page.journal || page.date != name { page.doc.walk { id, _path => if task_due(page, id, name) { out.push((p, id)) } } }
+            "d" => if !page.journal || page.date != name { page.doc.walk { id, _path => if task_due(page, id, name, a.g.format) { out.push((p, id)) } } }
             _ => if !grove.core.same_name(page.name, name) { find_refs(page.doc, NONE, p, name, low, kind == "l", mut out) }
         }
     }
@@ -158,7 +160,7 @@ fn App.search_for(a: App, key: str) -> Vec<(u32, u32)> {
             let (xp, xb) = x
             let (yp, yb) = y
             let c = std.text.cmp(urgency(a.block(xp, xb)), urgency(a.block(yp, yb)))
-            if c != Ordering.Equal { c } else { std.text.cmp(due_key(a.doc(xp), xb), due_key(a.doc(yp), yb)) }
+            if c != Ordering.Equal { c } else { std.text.cmp(due_key(a.doc(xp), xb, a.g.format), due_key(a.doc(yp), yb, a.g.format)) }
         }
     }
     out
@@ -196,21 +198,23 @@ fn child_value(d: grove.core.Doc, id: u32, name: str, key: str) -> str {
 
 fn is_open(marker: str) -> bool { marker == "TODO" || marker == "DOING" || marker == "NOW" || marker == "LATER" || marker == "WAITING" }
 
-fn is_day(s: str) -> bool { (try grove.core.read_date(s)) is .Ok(_) }
+/// The day a task's Due names, as a date field reads one: `2026-12-05` or a journal link.
+fn due_day(d: grove.core.Doc, id: u32, format: str) -> str { grove.core.date_of(child_value(d, id, "Due", "due"), format) ?? "" }
 
-fn task_due(p: grove.core.Page, id: u32, day: str) -> bool {
+/// An open task due by `day`, or captured on it.
+fn task_due(p: grove.core.Page, id: u32, day: str, format: str) -> bool {
     if !is_open(p.doc.at(id).marker) { return false }
-    let due = child_value(p.doc, id, "Due", "due")
+    let due = due_day(p.doc, id, format)
     let captured = child_value(p.doc, id, "Captured", "captured")
     if captured.len() == 0 { captured = p.date.clone() }
-    captured == day || (is_day(due) && std.text.cmp(due, day) != Ordering.Greater)
+    captured == day || (due.len() > 0 && std.text.cmp(due, day) != Ordering.Greater)
 }
 
 fn urgency(b: grove.core.Block) -> str { if b.priority.len() == 0 { "Z" } else { b.priority.clone() } }
 
-fn due_key(d: grove.core.Doc, id: u32) -> str {
-    let due = child_value(d, id, "Due", "due")
-    if is_day(due) { due } else { "9999-99-99" }
+fn due_key(d: grove.core.Doc, id: u32, format: str) -> str {
+    let due = due_day(d, id, format)
+    if due.len() > 0 { due } else { "9999-99-99" }
 }
 
 /// The id Grove gives the block Today's tasks go under, so a second Grove finds the same one.
@@ -248,18 +252,29 @@ fn App.carry_parent(a: App, p: u32) -> u32 {
     if linked != NONE { linked } else { made }
 }
 
-/// Gives Today the block its tasks go under when it has tasks and no such block. Only this
-/// block is written: the tasks stay on their own pages.
-pub fn App.carry(mut a: App) {
-    if a.today.len() == 0 { return }
-    let tasks = a.found("d${a.today}")
-    if tasks.len() == 0 { return }
-    let t = a.today.clone()
-    let p = a.day(t)
-    if a.carry_parent(p) != NONE { return }
-    let props: Vec<grove.core.Prop> = [grove.core.Prop { key: "id", value: carry_id(a.today) }]
-    let _ = a.g.pages[p.to_u64()].doc.append(grove.core.ROOT, CARRY_LINK, move props)
-    a.touch(p)
+/// The tasks a day's page shows from other pages: today's, when the switch is on. Showing them
+/// writes nothing.
+fn App.carried(mut a: App, p: u32) -> Vec<(u32, u32)> {
+    let page = a.g.pages[p.to_u64()]
+    if a.set.no_carry || !page.journal || page.date != a.today { return [] }
+    a.found("d${a.today}")
+}
+
+fn App.carried_rows(mut a: App, list: Vec<(u32, u32)>, depth: u64, prefix: [u8], mut rows: Vec<Row>) {
+    for i in 0..list.len() {
+        let (tp, tb) = list[i]
+        a.block_rows(tp, tb, depth, prefix.to_vec(), i + 1 == list.len(), Row { kind: .Block, page: tp, block: tb, ref: true, carried: true }, mut rows)
+    }
+}
+
+/// Carried tasks on a day with no `[[Action Item]]` block go after its own rows, under a heading
+/// that is not written.
+fn App.carried_after(mut a: App, p: u32, mut rows: Vec<Row>) {
+    let list = a.carried(p)
+    if list.len() == 0 || a.carry_parent(p) != NONE { return }
+    let open = !a.set.carry_folded
+    rows.push(Row { kind: .CarryHead, page: p, open, kids: true })
+    if open { a.carried_rows(list, 1, [], mut rows) }
 }
 
 // ---- rows
@@ -271,6 +286,7 @@ fn App.flatten(mut a: App) {
             let p = a.page
             rows.push(Row { kind: .Day, page: p })
             a.page_rows(p, mut rows)
+            a.carried_after(p, mut rows)
         }
         .Page => {
             let p = a.page
@@ -278,6 +294,7 @@ fn App.flatten(mut a: App) {
                 rows.push(Row { kind: .Title, page: p })
                 a.header_rows(p, mut rows)
                 a.page_rows(p, mut rows)
+                if a.at == 0 { a.carried_after(p, mut rows) }
                 a.ref_rows(p, mut rows)
             }
         }
@@ -309,9 +326,7 @@ fn guides_of(prefix: [u8], depth: u64, last: bool) -> (Vec<u8>, Vec<u8>) {
 fn App.walk_rows(mut a: App, p: u32, parent: u32, depth: u64, prefix: Vec<u8>, like: Row, mut rows: Vec<Row>) {
     let kids = a.doc(p).children(parent).to_vec()
     let carried: Vec<(u32, u32)> = []
-    if parent != NONE && !like.ref && !like.query && a.screen == .Journal && p == a.page && a.g.pages[p.to_u64()].date == a.today {
-        if parent == a.carry_parent(p) { carried = a.found("d${a.today}") }
-    }
+    if parent != NONE && !like.ref && !like.query && a.at == 0 && p == a.page && parent == a.carry_parent(p) { carried = a.carried(p) }
     let names = if parent == NONE { [] } else { a.field_rows(p, parent) }
     // The parent's fields with no line: rows that write nothing until filled.
     let empty = if parent == NONE || like.query || like.carried { [] } else { a.empty_fields(p, parent) }
@@ -326,10 +341,7 @@ fn App.walk_rows(mut a: App, p: u32, parent: u32, depth: u64, prefix: Vec<u8>, l
         a.block_rows(p, b, depth, prefix, i + 1 == kids.len() && carried.len() == 0 && !(slot == kids.len() && empty.len() > 0), move r, mut rows)
     }
     if slot == kids.len() { a.empty_rows(p, parent, empty, depth, prefix, carried.len() == 0, like, mut rows) }
-    for i in 0..carried.len() {
-        let (tp, tb) = carried[i]
-        a.block_rows(tp, tb, depth, prefix, i + 1 == carried.len(), Row { kind: .Block, page: tp, block: tb, ref: true, carried: true }, mut rows)
-    }
+    a.carried_rows(carried, depth, prefix, mut rows)
 }
 
 fn App.block_rows(mut a: App, p: u32, b: u32, depth: u64, prefix: Vec<u8>, last: bool, move r: Row, mut rows: Vec<Row>) {
@@ -378,8 +390,7 @@ fn App.prop_rows(mut a: App, p: u32, b: u32, depth: u64, under: Vec<u8>, open: b
 }
 
 fn App.found_tasks(mut a: App, p: u32, b: u32) -> bool {
-    if a.g.pages[p.to_u64()].date != a.today || a.block(p, b).content != CARRY_LINK { return false }
-    a.carry_parent(p) == b && a.found("d${a.today}").len() > 0
+    a.carry_parent(p) == b && a.carried(p).len() > 0
 }
 
 /// Which children of a tagged block write its tags' fields, one line each.
@@ -692,6 +703,7 @@ pub fn App.layout(mut a: App) {
             }
             .Tags => { r.tx = a.gutter(); r.ty = 12.0; r.h = 40.0 }
             .Field => { r.tx = a.gutter() + 144.0; r.h = 34.0 }
+            .CarryHead => r.h = ts.body.line + ROW_GAP
             .EmptyField => {
                 let gut = a.gutter() - GUTTER
                 r.tx = text_left(r.depth) + gut

@@ -174,6 +174,21 @@ fn App.paint_guides(mut a: App, r: Row, cx: f32, top: f32, middle: f32) {
     }
 }
 
+/// "Action Item" over the tasks Today carries: not a block of the file.
+fn App.paint_carry_head(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
+    let p = a.look.pal
+    let line = a.look.ts.body.line
+    let middle = top + line / 2.0
+    let bx = cx + a.gutter()
+    let mid = bx + BULLET / 2.0
+    let over = a.over(cx, top, cw, r.h)
+    if !r.open { a.frame.rect(mid - 4.5, middle - 4.5, 9.0, 9.0, p.divider, 4.5) }
+    a.frame.rect(mid - DOT / 2.0, middle - DOT / 2.0, DOT, DOT, p.bullet, DOT / 2.0)
+    if !r.open || over || a.screen == .Journal { a.frame.icon(bx - INDENT + 3.0, middle - 7.0, 14.0, if r.open { "chevron-down" } else { "chevron-right" }, p.text3) }
+    a.frame.hit(bx - INDENT, top, INDENT - 2.0, line, Act.Toggle { what: "carried" }, if r.open { "Collapse carried tasks" } else { "Expand carried tasks" })
+    let _ = a.say_at(cx + text_left(0), top, cw, "Action Item", a.look.ts.body, p.text2)
+}
+
 /// A field with no line yet: its name, and "Empty" where the value goes.
 fn App.paint_empty_field(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
     let p = a.look.pal
@@ -384,6 +399,7 @@ fn App.paint_row(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
         }
         .PageText => { let l = a.laid[r.laid.to_u64()].clone(); a.paint_code_panels(l, left, top + 4.0, right - left, false); a.paint_diagrams(l, left, top + 4.0, right - left); a.paint_lines(l, left, top + 4.0, false) }
         .EmptyField => a.paint_empty_field(r, cx, cw, top)
+        .CarryHead => a.paint_carry_head(r, cx, cw, top)
         .Prop => {
             a.paint_guides(r, cx, top, top + r.h / 2.0)
             let x = cx + r.tx
