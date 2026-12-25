@@ -461,6 +461,7 @@ fn App.paint_row(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
         .NewNote => a.paint_new_note(r, left, right, top)
         .TableHead => a.paint_table_head(r, left, right, top)
         .TableRow => a.paint_table_row(r, left, right, top)
+        .DefName | .DefNote | .DefHead | .DefRow | .DefOptions | .DefAdd | .DefStarter => a.paint_def_row(r, left, right, top)
         .CardHead => { let _ = a.say_at(left + 2.0, top + r.ty, right - left, r.label, ts.caption.weighted(600), p.text2) }
         .Set => a.paint_set(r, left, right, top)
         .Note => { let l = a.laid[r.laid.to_u64()].clone(); a.paint_lines(l, left + 2.0, top + 3.0, false) }

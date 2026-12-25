@@ -8,6 +8,8 @@ pub enum RowKind {
     ListTitle, Show, Search, Listed, Deleted, Blank
     /// A tag's results.
     TagTitle, Tools, TableHead, TableRow, NewNote
+    /// A tag's definition, in the sidebar.
+    DefName, DefNote, DefHead, DefRow, DefOptions, DefAdd, DefStarter
     /// A field of a block's types that the block has no line for.
     EmptyField
     /// The heading over carried tasks, when the day has no block of its own for them.
@@ -362,6 +364,7 @@ fn App.flatten(mut a: App) {
         .Pages => a.list_pages(mut rows)
         .Trash => a.list_trash(mut rows)
         .Settings => a.list_settings(mut rows)
+        .Definition => a.definition_rows(a.page, mut rows)
     }
     a.rows = move rows
 }
@@ -815,6 +818,13 @@ pub fn App.layout(mut a: App) {
             .NewNote => r.h = if a.typing is .Some(t) { if t.problem.len() > 0 { 70.0 } else { 46.0 } } else { 46.0 }
             .TableHead => r.h = 32.0
             .TableRow => r.h = 37.0
+            .DefName => r.h = ts.ui.line + 46.0
+            .DefNote => { r.laid = a.lay_words(r.label, ts.caption, a.look.pal.text2, w - 2.0 * a.gutter()); r.h = a.laid[r.laid.to_u64()].height() + 16.0 }
+            .DefHead => r.h = 30.0
+            .DefRow => r.h = 34.0
+            .DefOptions => r.h = 32.0
+            .DefAdd => r.h = 40.0
+            .DefStarter => r.h = 34.0
             .CardHead => { r.ty = 12.0; r.h = 12.0 + ts.caption.line + 9.0 }
             .Set => {
                 let full = w - 2.0 * a.gutter() - 28.0

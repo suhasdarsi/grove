@@ -476,7 +476,7 @@ fn App.page_items(mut a: App, name: str) -> Vec<MenuItem> {
 pub fn App.tag_options(mut a: App, p: u32) {
     let name = a.name(p)
     let items: Vec<MenuItem> = [
-        MenuItem { label: "Edit definition", icon: "pencil", act: Act.EditDefinition { name: name.clone() } }
+        MenuItem { label: if a.definition_at(p) > 0 { "Close definition" } else { "Edit definition" }, icon: "pencil", act: Act.Definition { name: name.clone() } }
         MenuItem { label: "Rename…", icon: "pencil", act: Act.RenameTag { name: name.clone() } }
         MenuItem { label: "Colour", icon: "palette", act: Act.ColorMenu { name: name.clone() } }
         MenuItem { label: "Reset view", icon: "rotate-cw", act: Act.View { tag: name.clone(), view: TagView {} } }
@@ -594,11 +594,14 @@ fn App.field_tags(mut a: App, p: u32, b: u32) -> Vec<str> {
 }
 
 pub fn App.field_def(mut a: App, p: u32, b: u32, name: str) -> grove.core.Field {
+    // A definition's own line writes the field's default.
+    if b != NONE && a.doc(p).template() == .Some(b) { let fields = a.defs.of(a.name(p)).to_vec(); if grove.core.find_field(fields, name) is .Some(i) { return fields[i].clone() } }
     for t in a.field_tags(p, b) { let fields = a.defs.of(t).to_vec(); if grove.core.find_field(fields, name) is .Some(i) { return fields[i].clone() } }
     grove.core.Field.written(name, "")
 }
 
 pub fn App.field_value(mut a: App, p: u32, b: u32, name: str) -> str {
+    if b != NONE && a.doc(p).template() == .Some(b) { return a.field_def(p, b, name).value.clone() }
     if b == NONE { a.g.pages[p.to_u64()].doc.header_field(name, mut a.defs) ?? "" } else { a.value_of(p, b, name) }
 }
 
@@ -661,6 +664,15 @@ pub fn App.def_menu(mut a: App, p: u32, name: str) {
     let types = a.types()
     for t in types { items.push(MenuItem { label: t.clone(), head: "From type", on: f.type_of() == .Reference && grove.core.same_name(f.from, t), act: Act.DefFrom { page: p, name: name.clone(), from: t.clone() } }) }
     if types.len() == 0 { items.push(MenuItem { label: "No types yet", head: "From type" }) }
+    let d = a.doc(p)
+    if d.template() is .Some(t) {
+        let rows = d.children(t).to_vec()
+        let at: u64 = 0
+        for k in 0..rows.len() { if grove.core.read_field(grove.core.first_line(d.at(rows[k]).content).to_owned()) is .Some(row) { if grove.core.same_name(row.name, name) { at = k } } }
+        if at > 0 { items.push(MenuItem { label: "Move up", icon: "chevron-up", head: "Field", act: Act.MoveField { page: p, name: name.clone(), op: "move_up" } }) }
+        if at + 1 < rows.len() { items.push(MenuItem { label: "Move down", icon: "chevron-down", head: "Field", act: Act.MoveField { page: p, name: name.clone(), op: "move_down" } }) }
+        items.push(MenuItem { label: "Delete field", icon: "trash-2", head: "Field", danger: true, act: Act.MoveField { page: p, name: name.clone(), op: "delete" } })
+    }
     a.open_list(name, move items, false)
 }
 

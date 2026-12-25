@@ -430,3 +430,33 @@ test "a tag's table renames the tag and comes back, and a link in a cell or titl
         clear_folder(home)
     } }
 }
+
+test "a definition opens beside its table: defaults, a new field, a field moved and deleted, and starter content" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Book.md", BOOK.clone())])?
+        h.a.act(Act.OpenTag { name: "Book" })
+        h.go()
+        assert h.press("Supertag options")
+        assert h.item("Edit definition")
+        assert h.sees("Field and type") && h.sees("Default value") && h.sees("To read") && h.sees("Edit starter content")
+        assert h.file("pages/Book.md") == BOOK
+        assert h.press("Default for Author")
+        h.type("unknown")
+        h.key("Enter")
+        assert h.file("pages/Book.md").contains("\t- Author: unknown\n\t- Status: To read\n")
+        assert h.press("Add field")
+        h.type("Year")
+        h.key("Enter")
+        assert h.sees("Year")
+        assert h.press("Field Year")
+        assert h.item("Move up")
+        assert (h.file("pages/Book.md").find("Year") ?? 0) < (h.file("pages/Book.md").find("Notes on it") ?? 0)
+        assert h.press("Field Year")
+        assert h.item("Delete field")
+        assert h.file("pages/Book.md") == BOOK.replace("\t- Author:\n", "\t- Author: unknown\n")
+        assert h.press("Edit starter content")
+        assert h.a.screen == .Page && h.sees("Notes on it")
+        clear_folder(home)
+    } }
+}

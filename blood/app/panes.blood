@@ -48,15 +48,15 @@ fn App.activate(mut a: App, i: u64) {
 }
 
 /// Puts a page, or a block of it, on top of the stack; one already there moves to the top.
-pub fn App.open_beside(mut a: App, p: u32, b: u32) {
+pub fn App.open_beside(mut a: App, p: u32, b: u32, screen: Screen = Screen.Page) {
     a.activate(0)
     a.end_typing(true)
     a.menu = .None
     if a.screen == .Settings { a.go_back() }
     a.focus_mode = false
     if a.sheets.len() == 0 { a.sheets.push(Sheet {}) }
-    let s = Sheet { page: p, zoom: b }
-    for i in 1..a.sheets.len() { if a.sheets[i].page == p && a.sheets[i].zoom == b { let _ = a.sheets.try_remove(i); break } }
+    let s = Sheet { screen, page: p, zoom: b }
+    for i in 1..a.sheets.len() { if a.sheets[i].screen == screen && a.sheets[i].page == p && a.sheets[i].zoom == b { let _ = a.sheets.try_remove(i); break } }
     let _ = a.sheets.insert(1, move s) ?? ()
     a.pane_scroll = 0.0
     a.stale = true
@@ -135,7 +135,7 @@ fn App.pane_places(mut a: App) -> Vec<Place> {
     let out: Vec<Place> = []
     for i in 1..a.sheets.len() {
         let s = a.sheets[i]
-        out.push(Place { screen: .Page, name: a.name(s.page), zoom: if s.zoom == NONE { [] } else { a.doc(s.page).path_of(s.zoom) ?? [] } })
+        out.push(Place { screen: s.screen, name: a.name(s.page), zoom: if s.zoom == NONE { [] } else { a.doc(s.page).path_of(s.zoom) ?? [] } })
     }
     out
 }
@@ -148,7 +148,7 @@ fn App.put_panes(mut a: App, places: Vec<Place>) {
         let .Some(p) = a.g.find(name) else { continue }
         if a.sheets.len() == 0 { a.sheets.push(Sheet {}) }
         let zoom = if t.zoom.len() == 0 { NONE } else if a.doc(p).locate(t.zoom) is .Some(x) { x.id } else { NONE }
-        a.sheets.push(Sheet { page: p, zoom })
+        a.sheets.push(Sheet { screen: t.screen, page: p, zoom })
     }
     a.renamed.clear()
 }

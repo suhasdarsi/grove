@@ -1,0 +1,131 @@
+/// A tag's definition in the right sidebar: its name and colour, a row for each field with its
+/// type and default, a place to add one, and the way to its starter content in the note.
+namespace grove.app
+
+/// Whether the sidebar has a page's definition open, and as which entry.
+fn App.definition_at(mut a: App, p: u32) -> u64 {
+    for i in 1..a.sheets.len() {
+        let (screen, page) = if i == a.at { (a.screen, a.page) } else { (a.sheets[i].screen, a.sheets[i].page) }
+        if screen == .Definition && page == p { return i }
+    }
+    0
+}
+
+/// Opens a tag's definition beside what is shown.
+pub fn App.open_definition(mut a: App, p: u32) { a.open_beside(p, NONE, Screen.Definition) }
+
+/// Opens it, or with it open closes it.
+pub fn App.toggle_definition(mut a: App, name: str) {
+    let p = a.page_named(name)
+    let i = a.definition_at(p)
+    if i > 0 { a.close_beside(i) } else { a.open_definition(p) }
+}
+
+const DEFINITION_NOTE: str = "Defaults apply when this tag is added to a page or block. Existing ones keep their values."
+
+fn App.definition_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
+    let name = a.name(p)
+    let template = a.doc(p).template()
+    rows.push(Row { kind: .DefName, page: p, label: name.clone() })
+    rows.push(Row { kind: .DefNote, page: p, label: DEFINITION_NOTE.clone() })
+    rows.push(Row { kind: .DefHead, page: p })
+    for f in a.defs.of(name).to_vec() {
+        if f.legacy { continue }
+        rows.push(Row { kind: .DefRow, page: p, block: template ?? NONE, label: f.name.clone(), detail: f.value.clone(), icon: field_label(f) })
+        if f.type_of().has_options() { rows.push(Row { kind: .DefOptions, page: p, label: f.name.clone(), cells: f.options.clone() }) }
+    }
+    rows.push(Row { kind: .DefAdd, page: p })
+    // What else the definition holds is copied in with the tag.
+    if template is .Some(t) { rows.push(Row { kind: .DefStarter, page: p, block: t }) }
+}
+
+/// Where the second half of the definition's rows starts.
+fn half(left: f32, right: f32) -> f32 { left + (right - left - 36.0) / 2.0 }
+
+fn App.paint_def_row(mut a: App, r: Row, left: f32, right: f32, top: f32) {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    let small = a.look.ts.caption
+    let ty = top + (r.h - st.line) / 2.0
+    match r.kind {
+        .DefName => {
+            let _ = a.say_at(left, top + 2.0, right - left - 40.0, "Definition", st, p.text2)
+            let y = top + st.line + 10.0
+            a.paint_tile(left, y + 3.0, 24.0, a.tag_tile(r.label))
+            a.frame.hit(left, y, 30.0, 30.0, Act.ColorMenu { name: r.label.clone() }, "Change colour")
+            let title = a.look.ts.title.weighted(700)
+            let _ = a.say_at(left + 32.0, y + (30.0 - title.line) / 2.0, right - left - 32.0, r.label, title, p.heading())
+        }
+        .DefNote => { let l = a.laid[r.laid.to_u64()].clone(); a.paint_lines(l, left, top + 6.0, false) }
+        .DefHead => {
+            a.frame.rect(left, top + 2.0, right - left, r.h - 4.0, p.hover, 5.0)
+            let _ = a.say_at(left + 8.0, top + (r.h - small.line) / 2.0, half(left, right) - left - 8.0, "Field and type", small, p.text2)
+            let _ = a.say_at(half(left, right) + 8.0, top + (r.h - small.line) / 2.0, 120.0, "Default value", small, p.text2)
+        }
+        .DefRow => {
+            let mid = half(left, right)
+            let end = right - 30.0
+            let what = What.DefRename { page: r.page, name: r.label.clone() }
+            let typed = a.field_label(r, small)
+            let room = mid - left - 8.0 - typed - 8.0
+            let nw = std.f32.min(a.wide(r.label, st), room)
+            if a.is_typing(what) { a.paint_input(left + 8.0, top + 1.0, mid - left - 16.0, r.h - 2.0) }
+            else {
+                let _ = a.say_at(left + 8.0, ty, room, r.label, st, p.text)
+                a.frame.hit(left + 8.0, top, nw, r.h, Act.Type { what }, "Rename ${r.label}")
+                let tx = left + 8.0 + nw + 8.0
+                let w = a.say_at(tx, top + (r.h - small.line) / 2.0, mid - tx, r.icon, small, p.text2)
+                a.frame.icon(tx + w + 2.0, top + (r.h - 12.0) / 2.0, 12.0, "chevron-down", p.text3)
+                a.frame.hit(tx, top, w + 16.0, r.h, Act.DefMenu { page: r.page, name: r.label.clone() }, "Type of ${r.label}")
+            }
+            if r.block != NONE {
+                let value = What.BlockField { page: r.page, block: r.block, name: r.label.clone() }
+                a.frame.hit(mid, top, end - mid, r.h, Act.BlockField { page: r.page, block: r.block, name: r.label.clone() }, "Default for ${r.label}")
+                if a.is_typing(value) { a.paint_input(mid + 8.0, top + 1.0, end - mid - 16.0, r.h - 2.0) }
+                else { a.paint_value(r.page, r.block, r.label, r.detail, mid + 8.0, top, r.h, end - mid - 16.0) }
+            }
+            a.tool(end + 2.0, top + (r.h - 28.0) / 2.0, "ellipsis", Act.DefMenu { page: r.page, name: r.label.clone() }, "Field ${r.label}", true)
+        }
+        .DefOptions => {
+            let x = left + 20.0
+            let pill = st.weighted(500)
+            let f = a.field_of(a.name(r.page), r.label)
+            for i in 0..r.cells.len() {
+                let o = r.cells[i]
+                let w = a.wide(o, pill) + 16.0
+                if x + w > right - 90.0 { let _ = a.say_at(x, top + (r.h - small.line) / 2.0, 40.0, "+${r.cells.len() - i}", small, p.text2); x += 34.0; break }
+                let hue = a.hue(f.option_color(o))
+                a.frame.rect(x, ty - 2.0, w, st.line + 4.0, p.tag_fill(hue), 9.0)
+                let _ = a.say_at(x + 8.0, ty, w - 12.0, o, pill, hue)
+                x += w + 6.0
+            }
+            let _ = a.small_button(x, top + (r.h - small.line - 8.0) / 2.0, Button { label: "Options…", act: Act.Type { what: What.DefOptions { page: r.page, name: r.label.clone() } } })
+            if a.is_typing(What.DefOptions { page: r.page, name: r.label.clone() }) {
+                a.frame.rim(left + 20.0, top + 2.0, right - left - 20.0, r.h - 4.0, p.surface, 6.0, p.border)
+                a.paint_input(left + 28.0, top + 2.0, right - left - 36.0, r.h - 4.0)
+            }
+        }
+        .DefAdd => {
+            if a.is_typing(What.DefField { page: r.page }) {
+                a.frame.rim(left, top + 4.0, std.f32.min(right - left, 260.0), 28.0, p.surface, 6.0, p.border)
+                a.paint_input(left + 10.0, top + 4.0, std.f32.min(right - left, 260.0) - 20.0, 28.0)
+            } else { let _ = a.small_button(left, top + 6.0, Button { label: "Add field", act: Act.Type { what: What.DefField { page: r.page } } }) }
+        }
+        .DefStarter => { let _ = a.small_button(left, top + 6.0, Button { label: "Edit starter content", act: Act.EditStarter { page: r.page } }) }
+        _ => {}
+    }
+}
+
+/// How wide a field's type is drawn in its definition's row.
+fn App.field_label(mut a: App, r: Row, st: TypeStyle) -> f32 { a.wide(r.icon, st) + 16.0 }
+
+/// The definition opened in its page in the note, at what it holds besides its fields.
+fn App.edit_starter(mut a: App, p: u32) {
+    let name = a.name(p)
+    a.activate(0)
+    a.open_named(name)
+    if a.doc(p).template() is .Some(t) {
+        if a.block(p, t).collapsed { a.fold(p, t) }
+        a.zoom_to(t)
+    }
+}

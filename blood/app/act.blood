@@ -18,6 +18,9 @@ pub enum Act {
     /// A tag's page, where its fields are.
     EditDefinition { name: str }
     TagOptions { page: u32 }
+    /// A tag's definition beside its table, opened or closed.
+    Definition { name: str }
+    EditStarter { page: u32 }
     /// Renames a tag from its table: its page's title, and back once it is named.
     RenameTag { name: str }
     NewTagged { page: u32 }
@@ -72,6 +75,8 @@ pub enum Act {
     DefMenu { page: u32, name: str }
     DefType { page: u32, name: str, kind: grove.core.FieldType }
     DefFrom { page: u32, name: str, from: str }
+    /// Moves a definition's field up or down, or deletes it.
+    MoveField { page: u32, name: str, op: str }
     /// What the right button opens over a tag, and over a tag on its page.
     TagMenu { name: str }
     ChipMenu { page: u32, name: str }
@@ -305,6 +310,8 @@ pub fn App.act(mut a: App, act: Act) {
         .PaneGrip => a.pane_drag = true
         .EditDefinition { name } => { a.menu = .None; a.edit_definition(name) }
         .TagOptions { page } => a.tag_options(page)
+        .Definition { name } => { a.menu = .None; a.toggle_definition(name) }
+        .EditStarter { page } => a.edit_starter(page)
         .RenameTag { name } => { a.menu = .None; a.open_named(name); a.start_typing(What.Title { page: a.page }, name); a.rename_back = name.clone() }
         .NewTagged { page } => a.new_tagged(page)
         .QueryGroup { page, block } => a.query_menu(page, block)
@@ -381,6 +388,7 @@ pub fn App.act(mut a: App, act: Act) {
         .ViewMenu { page, what } => a.view_menu(page, what)
         .DefMenu { page, name } => a.def_menu(page, name)
         .DefType { page, name, kind } => { a.menu = .None; a.cur = page; let _ = a.change({ mut d => try { d.set_field_type(name, kind)?; "" } catch { e => e.message.clone() } }) }
+        .MoveField { page, name, op } => a.move_field(page, name, op)
         .DefFrom { page, name, from } => { a.menu = .None; a.cur = page; let _ = a.change({ mut d => try { d.set_field_type(name, grove.core.FieldType.Reference)?; d.set_field_from(name, from)?; "" } catch { e => e.message.clone() } }) }
         .TagMenu { name } => a.tag_menu(name)
         .ChipMenu { page, name } => a.chip_menu(page, name)
@@ -555,15 +563,12 @@ fn App.insert_line(mut a: App, text: str) {
     a.typed()
 }
 
-/// A tag's page with its definition, made when it has none, in view.
+/// A tag's table with its definition open beside it.
 fn App.edit_definition(mut a: App, name: str) {
-    a.open_named(name)
-    let p = a.page
-    if a.doc(p).template() is .None {
-        a.cur = p
-        let _ = a.change({ mut d => let _ = d.append(grove.core.ROOT, grove.core.TEMPLATE_CONTENT, [grove.core.Prop { key: grove.core.TEMPLATE_MARKER.clone(), value: "true" }]); "" })
-        a.defs = a.g.defs()
-    }
+    a.activate(0)
+    let p = a.page_named(name)
+    a.go_to(Place { screen: .Tag, name: a.name(p) })
+    a.open_definition(p)
 }
 
 /// Colours a tag: one quiet step of undo, the view left as it is. Its own colour again takes
@@ -573,4 +578,20 @@ fn App.put_color(mut a: App, p: u32, color: str) {
     let own = grove.core.default_tag_color(a.name(p))
     let name = if color == own { "" } else { color.clone() }
     let _ = a.change_quiet(p, { mut d => try { let _ = d.set_tag_color(name)?; "" } catch { e => e.message.clone() } })
+}
+
+/// Moves a field's row in its definition, or takes it out. Notes keep their lines.
+fn App.move_field(mut a: App, p: u32, name: str, op: str) {
+    a.menu = .None
+    a.cur = p
+    let missing = "#${a.name(p)} has no field \"$name\""
+    let ok = a.change({ mut d =>
+        let at: Vec<u64> = []
+        if d.template() is .Some(t) {
+            for c in d.children(t) { if grove.core.read_field(grove.core.first_line(d.at(c).content).to_owned()) is .Some(row) { if grove.core.same_name(row.name, name) { at = d.path_of(c) ?? [] } } }
+        }
+        if at.len() == 0 { missing.clone() }
+        else { try { d.apply(grove.core.Op { op: op.clone(), at: at.clone() })?; "" } catch { e => e.message.clone() } }
+    })
+    if ok && op == "delete" { a.say("Deleted the field $name from #${a.name(p)}. Notes keep their $name lines as text.") }
 }

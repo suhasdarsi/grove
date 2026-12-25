@@ -3,7 +3,7 @@
 namespace grove.app
 
 @derive(Copy, Eq, Show)
-pub enum Screen { Journal, Page, Tag, Pages, Trash, Settings }
+pub enum Screen { Journal, Page, Tag, Pages, Trash, Settings, Definition }
 
 /// What the app keeps about a page's file beside the page itself.
 pub struct FileState {
