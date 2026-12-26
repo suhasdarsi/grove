@@ -26,7 +26,7 @@ pub struct Settings {
     pub start: str = ""
     pub brackets: bool = false
     pub typewriter: bool = false
-    pub block_focus: bool = false
+    pub block_focus: bool = true
     /// Today does not carry the tasks due on it.
     pub no_carry: bool = false
     /// The carried tasks' heading is folded.
@@ -82,7 +82,8 @@ pub fn load_settings(path: str) -> Settings needs { std.sys.Fs } {
     s.start = text_at(v, "start")
     s.brackets = flag_at(v, "showLinkBrackets")
     s.typewriter = flag_at(v, "typewriter")
-    s.block_focus = flag_at(v, "blockFocus")
+    // On unless switched off: settings that never said are settings that did not choose.
+    s.block_focus = if v.get_view("blockFocus") is .Some(x) { x.as_bool() ?? true } else { true }
     s.no_carry = flag_at(v, "noCarriedTasks")
     s.carry_folded = flag_at(v, "carriedFolded")
     if v.get_view("keys") is .Some(keys) {

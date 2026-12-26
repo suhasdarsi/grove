@@ -56,7 +56,7 @@ fn App.paint_def_row(mut a: App, r: Row, left: f32, right: f32, top: f32) {
             let title = a.look.ts.title.weighted(700)
             let _ = a.say_at(left + 32.0, y + (30.0 - title.line) / 2.0, right - left - 32.0, r.label, title, p.heading())
         }
-        .DefNote => { let l = a.laid[r.laid.to_u64()].clone(); a.paint_lines(l, left, top + 6.0, false) }
+        .DefNote => { let l = a.laid[r.laid.to_u64()].clone(); a.paint_lines(l, left, top + 6.0) }
         .DefHead => {
             a.frame.rect(left, top + 2.0, right - left, r.h - 4.0, p.hover, 5.0)
             let _ = a.say_at(left + 8.0, top + (r.h - small.line) / 2.0, half(left, right) - left - 8.0, "Field and type", small, p.text2)

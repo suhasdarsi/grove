@@ -52,7 +52,6 @@ included. See 0.11, which replaces the system font, Inter and JetBrains Mono.
 | link | `#105592`, hover `#144571` |
 | tag | `#008658` |
 | text selection | accent @ 24% |
-| editing wash | black @ 4.5% |
 | chosen blocks | accent @ 14% |
 | row hover, menu hover | black @ 4.5% |
 | sidebar row chosen | black @ 7.2%, label in text color (not accent) |
@@ -92,7 +91,7 @@ Dark theme, exact:
 | link / link hover | `#5B9BD9` / `#7FB3E8` |
 | tag | `#34C796`, at the weight of the text around it |
 | selection | accent @ 28% |
-| editing wash, hover | white @ 6% |
+| hover | white @ 6% |
 | chosen blocks | accent @ 18% |
 | sidebar chosen row | white @ 9%, label in text colour |
 | divider / border | white @ 8% / white @ 10% |
@@ -229,7 +228,8 @@ Scales. Stone: 50 `#FBF6ED`, 100 `#EFEBE2`, 200 `#DAD6CD`, 300 `#C1BDB5`, 400 `#
 | text/secondary (also captions and section labels) | 700 `#56524B` | 400 `#A3A19F` |
 | text/tertiary (non-text only: bullets, `›`, dimmed `[[ ]]` `**`, glyphs) | 600 `#6F6B63` | 500 `#878683` |
 | task box rim (TODO) | 600 `#6F6B63` | 500 `#878683` |
-| hover, editing wash | 900 @ 6% (`#CFCBC2`) | 50 @ 6% (`#2C2B29`) |
+| hover | 900 @ 6% (`#CFCBC2`) | 50 @ 6% (`#2C2B29`) |
+| veil over the other blocks while one is written | surface @ 50% | surface @ 85% |
 | sidebar chosen row | 900 @ 8% on sidebar (`#C4C0B8`), label text/primary | 50 @ 7% on sidebar (`#343331`), label text/primary |
 | inline/fenced code chip | `#EFE8DA`, rim `#E2D8C7`, radius 3 | `#2D2C2A`, rim 800 `#3B3A38`, radius 3 |
 | text/sidebar (`sideText`, sidebar row labels) | = text/primary, 900 `#27241D` | = text/primary, 100 `#ECEBE8` |
@@ -419,10 +419,12 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
   shows only on a collapsed block; on an open block with children it shows
   on row hover; never on a leaf.
 - **Gap**: 6px between block rows, the same at every depth.
-- **Editing**: the block being edited gets a wash of `hover` across the
-  content width (no box, no border) and shows its Markdown: the punctuation
-  (`**`, `[[`, `]]`, `#`) in `text/tertiary`, the words in `text/primary`.
-  The caret is `accent`.
+- **Editing**: nothing lies behind the block being edited. The rest of its
+  note steps back instead, under a veil of `surface` (as iA Writer's focus
+  mode does), so the block alone is at full strength. Sidebar and top bar
+  stay as they are. It shows its Markdown: the punctuation (`**`, `[[`, `]]`,
+  `#`) in `text/tertiary`, the words in `text/primary`. The caret is `accent`.
+  Block focus (`⇧⌘P`) turns the veil off and on.
 - **Several blocks chosen**: one continuous band of `selection` across the
   content width, not a box per block. Bullets keep their color.
 - **`[[links]]`**: brackets `text/tertiary`, the name in `link` at the weight of
@@ -601,6 +603,6 @@ toggled, resizing, scrolling (the system's own).
 3. **One font size everywhere.** 13px chrome and 15px block text are two
    styles.
 4. **Selection or hover drawn as a border or outline** rather than a wash.
-   The editing wash and the selection band have radius 0.
+   The selection band has radius 0.
 5. **Dark as an inversion of light.** It is a second pass: check
    `text/secondary` in the sidebar and that the note's left edge still reads.

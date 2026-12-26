@@ -206,8 +206,10 @@ Supertags are how Grove classifies: a tag that carries fields.
   and ⇧Enter step through the matches; Escape opens the one chosen. Replace
   all is one undo step and rewrites only the blocks it changed.
 - **Focus mode** (`⇧⌘\`) hides everything but the note; Escape leaves it.
+- While you write a block, the rest of the note dims and the block stays at
+  full strength. **Block focus** (`⇧⌘P`) turns that off and on.
 - **Typewriter mode** (`⇧⌘T`) keeps the block you are writing in the middle
-  of the window; **Block focus** (`⇧⌘P`) fades every other block.
+  of the window.
 - **Text size**: `⌘=`, `⌘−` and `⌘0`, or ⌘ with the scroll wheel.
 
 ![Find and replace in a page](docs/screenshots/find.png)

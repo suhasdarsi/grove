@@ -4,6 +4,14 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- The block you are writing no longer has a background behind it. The rest of
+  the note dims instead, as in iA Writer's focus mode. This is Block focus
+  (`⇧⌘P`), now on unless you turn it off.
+
 ## [0.32.0] - 2026-12-26
 
 ### Changed

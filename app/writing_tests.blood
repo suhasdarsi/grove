@@ -35,19 +35,36 @@ test "the trail at the top ends at the block that is open" {
     } }
 }
 
-test "block focus steps a task's box back with its words" {
+test "the block being written stands out: the rest is veiled, and nothing lies behind it" {
     provide { World } { provide { std.sys.Env.Test } {
         let home = made_home()?
         let h = begin(home, [("pages/p.md", CODE.clone())])?
         h.page("p")
+        h.a.paint()
+        let veil = h.a.look.pal.veil
+        let veils: u64 = 0
+        for l in h.a.frame.layers { for m in l.marks { if m.fill == veil { veils += 1 } } }
+        assert veils == 0
         assert h.at("Outer")
+        h.a.paint()
+        let top: f32 = 0.0
+        let foot: f32 = 0.0
+        for r in h.a.rows { if r.kind == .Block && h.a.is_edited(r.clone()) { top = r.y - h.a.scroll; foot = top + r.h } }
+        let above = false
+        let below = false
+        let washes: u64 = 0
+        let wash = h.a.look.pal.hover
+        for l in h.a.frame.layers { for m in l.marks {
+            if m.fill == veil && m.at.y + m.at.h == top { above = true }
+            if m.fill == veil && m.at.y == foot { below = true }
+            if m.fill == wash && m.at.y >= top && m.at.y < foot { washes += 1 }
+        } }
+        assert foot > top && above && below && washes == 0
         h.key("Shift+Cmd+P")
         h.a.paint()
-        let done = h.a.look.pal.done
-        let full: u64 = 0
-        let boxes: u64 = 0
-        for l in h.a.frame.layers { for m in l.marks { if m.at.w == 17.0 && m.at.h == 17.0 && m.fill.shown() { boxes += 1; if m.fill == done { full += 1 } } } }
-        assert boxes == 1 && full == 0
+        veils = 0
+        for l in h.a.frame.layers { for m in l.marks { if m.fill == veil { veils += 1 } } }
+        assert veils == 0
         clear_folder(home)
     } }
 }

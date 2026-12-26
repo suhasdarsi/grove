@@ -70,6 +70,9 @@ pub struct Palette {
     selection: Ink
     calendar_day: Ink
     hover: Ink
+    /// Laid over a note's other blocks while one is written. The renderer mixes in linear light,
+    /// where a dark page needs far more of itself than a light one to step text back as much.
+    veil: Ink
     side_chosen: Ink
     divider: Ink
     border: Ink
@@ -115,6 +118,7 @@ fn light_theme() -> Palette {
         selection: hex(0x1D63C9, 0.13)
         calendar_day: hex(0x1D63C9, 0.14)
         hover: hex(0x27241D, 0.06)
+        veil: hex(0xF9F6F0, 0.5)
         side_chosen: hex(0x27241D, 0.08)
         divider: solid(0xE2D8C7)
         border: solid(0xE2D8C7)
@@ -157,6 +161,7 @@ fn dark_theme() -> Palette {
         selection: hex(0x3A85F7, 0.18)
         calendar_day: hex(0x3A85F7, 0.18)
         hover: hex(0xF8F7F4, 0.06)
+        veil: hex(0x1F1E1C, 0.85)
         side_chosen: hex(0xF8F7F4, 0.07)
         divider: solid(0x3B3A38)
         border: solid(0x3B3A38)

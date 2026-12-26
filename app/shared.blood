@@ -319,7 +319,7 @@ fn App.paint_locked(mut a: App) {
     let x = (a.w - w) / 2.0
     let y = std.f32.max(20.0, (a.h - h1.line - l.height() - 54.0) / 2.0)
     let _ = a.say_at(x, y, w, "Reconnect your folder", h1, p.text)
-    a.paint_lines(l, x, y + h1.line + 14.0, false)
+    a.paint_lines(l, x, y + h1.line + 14.0)
     let _ = a.paint_buttons([
         Button { label: "Choose folder…", on: true, act: Act.Do { effect: Effect.Drive { what: "open", dir: "" } } }
         Button { label: "Try again", act: Act.Do { effect: Effect.Drive { what: "again", dir: "" } } }

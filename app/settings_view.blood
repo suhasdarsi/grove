@@ -234,7 +234,7 @@ fn App.paint_code_row(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let p = a.look.pal
     let l = a.laid[r.laid.to_u64()].clone()
     a.frame.rect(left + 14.0, top, right - left - 28.0, r.h - 12.0 - r.room(), p.code_bg, 6.0)
-    a.paint_lines(l, left + 26.0, top + 10.0, false)
+    a.paint_lines(l, left + 26.0, top + 10.0)
     a.tool(right - 54.0, top + 10.0, "copy", r.buttons[0].act.clone(), "Copy", true)
 }
 
@@ -262,7 +262,7 @@ fn App.paint_set(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let under = r.ty > 0.0
     let y = if under { top + 10.0 } else { top + (high - tall) / 2.0 }
     let _ = a.say_at(left + 14.0, y, if under { right - left - 28.0 } else { end - left - 30.0 - w }, r.label, st.weighted(500), p.text)
-    if r.laid != NONE { let l = a.laid[r.laid.to_u64()].clone(); a.paint_lines(l, left + 14.0, y + st.line + 2.0, false) }
+    if r.laid != NONE { let l = a.laid[r.laid.to_u64()].clone(); a.paint_lines(l, left + 14.0, y + st.line + 2.0) }
     let mid = if under { top + r.ty + a.control_h(r) / 2.0 } else { top + high / 2.0 }
     // Under the words a control starts where they do, and is no wider than the card.
     let across = right - left - 28.0
