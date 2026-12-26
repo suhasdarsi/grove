@@ -1,0 +1,62 @@
+/// Laying one row after typing must give what laying everything gives.
+namespace grove.app
+
+/// Every row: where it is, and the words set on its lines.
+fn placed(a: App) -> str {
+    let out = ""
+    for r in a.rows.clone() {
+        out = "$out${r.page}.${r.block} y=${r.y} h=${r.h} x=${r.tx} ${r.open} ${r.kids}"
+        if r.kind == .Block {
+            for line in a.laid[r.laid.to_u64()].lines.clone() {
+                out = "$out/"
+                for piece in line.pieces.clone() { out = "$out${piece.text}" }
+            }
+        }
+        out = "$out\n"
+    }
+    "$out total=${a.total} scroll=${a.scroll}"
+}
+
+/// Types `text` a key at a time (`<` is Backspace), comparing after each.
+fn Sit.compared(mut h: Sit, text: str) needs { World } {
+    for c in text.chars() {
+        let key = ""
+        std.text.push_scalar(mut key, c)
+        if key == "<" { h.a.key(read_key("Backspace")) } else { h.a.text(key) }
+        h.a.layout()
+        let fast = placed(h.a)
+        h.a.stale = true
+        h.a.layout()
+        assert placed(h.a) == fast
+    }
+    h.go()
+}
+
+const TYPED_ON: str = "- # A heading\n- plain words and a [[link]] here #tag\n- TODO a task to do\n\t- > a quote under it\n- Dune #Book\n\t- Author: someone\n\t- Notes on it\n- see ((11111111-1111-1111-1111-111111111111))\n- the one named\n  id:: 11111111-1111-1111-1111-111111111111\n- last words\n"
+
+test "typing that changes one block's lines lays that row alone, and no differently" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", TYPED_ON), ("pages/Book.md", "- {{field}}\n\t- Author:\n\t- Status:\n"), ("pages/Other.md", "- [[p]] from elsewhere\n")])?
+        h.page("p")
+        for start in ["# A heading", "plain words", "TODO a task", "> a quote", "Dune", "Author: someone", "see ((", "the one named", "last words"] {
+            assert h.at(start)
+            // Words enough to wrap onto more lines and back, then marks that change what rows there are.
+            h.compared(" and many more words so that this line has to be broken in two, and then again, at least once more, to be sure of it")
+            h.compared("<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<")
+            h.compared(" [[New one]] #new: | x<<<<<<<<<<<<<<<<<<<<<<<<")
+            // The caret moving and choosing, which changes no text.
+            for k in ["Left", "Left", "Shift+Left", "Shift+Left", "Home", "Right", "Shift+End", "End"] {
+                h.a.key(read_key(k))
+                h.a.layout()
+                let fast = placed(h.a)
+                h.a.stale = true
+                h.a.layout()
+                assert placed(h.a) == fast
+            }
+        }
+        // Most of those keys changed no more than their block's lines.
+        assert h.a.relaid > 500
+        clear_folder(home)
+    } }
+}

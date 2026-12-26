@@ -28,6 +28,17 @@ pub fn App.stop_editing(mut a: App) {
     a.stale = true
 }
 
+/// After a key the block's input took: its text is put into the block, or only the caret or
+/// what is chosen moved. Either way one row shows it, when nothing else changed.
+fn App.sync_or_move(mut a: App) {
+    let .Some(e) = a.edit.clone() else { return }
+    if a.text_of(e.page, e.block) != e.input.text { a.sync(); return }
+    if a.stale { return }
+    if (match a.retype { .Some(at) => at.0 == e.page && at.1 == e.block, .None => true }) && a.sheets.len() == 0 && a.at == 0 && (a.screen is .Page || a.screen is .Journal) {
+        a.retype = .Some((e.page, e.block))
+    } else { a.stale = true }
+}
+
 /// Puts the text typed into its block: one step of undo for a run of typing in one block.
 fn App.sync(mut a: App) {
     let .Some(e) = a.edit.clone() else { return }
@@ -40,11 +51,37 @@ fn App.sync(mut a: App) {
         if a.edit.take() is .Some(now) { now.typing = true; a.edit = .Some(move now) }
     }
     if was.len() == 0 && e.input.text == ">" { a.field_at = .Some((e.page, e.block)) }
+    let laid = !a.stale && (match a.retype { .Some(at) => at.0 == e.page && at.1 == e.block, .None => true })
+    let looks = a.looks
     a.g.pages[e.page.to_u64()].doc.set_content(e.block, e.input.text)
     if e.page != a.page && a.screen == .Page && !a.kept.contains((e.page, e.block)) { a.kept.push((e.page, e.block)) }
     a.touch(e.page)
+    if laid && a.looks == looks && a.same_rows(e.page, e.block, was, e.input.text) {
+        a.stale = false
+        a.retype = .Some((e.page, e.block))
+    }
     a.follow = true
     a.blink_from = a.now
+}
+
+/// Whether a block whose text was `was` and is `now` leaves the list of rows as it was: what
+/// decides which rows there are, and where they start, is the same in both.
+fn App.same_rows(a: App, p: u32, b: u32, was: str, now: str) -> bool {
+    if a.sheets.len() > 0 || a.at != 0 || !(a.screen is .Page || a.screen is .Journal) { return false }
+    if a.block(p, b).pre || a.doc(p).template() is .Some(_) { return false }
+    if marker(was) != marker(now) { return false }
+    let one = prefix_of(was)
+    let two = prefix_of(now)
+    if one.level != two.level || one.quote != two.quote { return false }
+    if was == CARRY_LINK || now == CARRY_LINK { return false }
+    if grove.core.is_query(was) || grove.core.is_query(now) { return false }
+    if std.text.join(grove.core.scan_tags(was), " ") != std.text.join(grove.core.scan_tags(now), " ") { return false }
+    field_named(was) == field_named(now)
+}
+
+/// The name of the field a block's first line writes, or nothing.
+fn field_named(text: str) -> str {
+    match grove.core.read_field(grove.core.first_line(text).to_owned()) { .Some(f) => f.name.clone(), .None => "" }
 }
 
 /// Reads the block's text again after an op changed it, with the caret at a byte of it.
@@ -207,8 +244,7 @@ pub fn App.edit_key(mut a: App, k: Key) -> bool {
     let done = false
     if a.edit.take() is .Some(e) { done = e.input.key(k); if done { e.goal = -1.0 }; a.edit = .Some(move e) }
     if done {
-        a.sync()
-        a.stale = true
+        a.sync_or_move()
         a.follow = true
         if k.name == "Backspace" { a.complete() } else { a.menu = .None }
     }

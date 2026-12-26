@@ -1,0 +1,62 @@
+/// Times opening a page and typing in it, with no window: `--timing PAGE`, run by
+/// tests/typing.py. Prints microseconds.
+namespace grove.app
+
+fn now_us() -> i64 needs { World } { std.sys.Clock.wall().ns / 1000 }
+
+fn middle(move v: Vec<i64>) -> i64 {
+    v.sort()
+    if v.len() == 0 { 0 } else { v[v.len() / 2] }
+}
+
+fn time_page(page: str) needs { World, ui.WindowHost } fails { grove.core.Error } {
+    let began = now_us()
+    let app = match try launch() { .Ok(a) => move a, .Err(e) => fail e.clone() }
+    let s = Shown { app: move app, still: true }
+    s.app.w = 1100.0
+    s.app.h = 760.0
+    let _ = s.app.settle()
+    s.app.paint()
+    let launched = now_us()
+    let r = ui.app.Runner.open_headless<Win, Msg>()
+    defer r.close()
+    r.set_quit_policy(.Explicit)
+    r.set_idle_wait_ms(0)
+    let folder = fonts_dir()
+    set_fonts(mut r, mut s.app, folder)
+    let jobs = Jobs {}
+    for _ in 0..3 {
+        let _ = r.next(mut s, { s, mut sh => shell(s, mut sh, 1100.0, 760.0) }, { _w, s, mut v => draw(s, mut v) }, { mut s, move m, mut c => on(mut s, move m, mut c) })
+        turn(mut r, mut s, mut jobs, folder)
+    }
+    let before_open = now_us()
+    s.app.show(Place { screen: .Page, name: page.clone() })
+    turn(mut r, mut s, mut jobs, folder)
+    let opened = now_us() - before_open
+    // The caret at the end of the fourth block, which is on screen.
+    let seen: u64 = 0
+    for row in s.app.rows.clone() {
+        if row.kind == .Block {
+            seen += 1
+            if seen == 4 { let n = s.app.text_of(row.page, row.block).len(); s.app.edit_at(row.page, row.block, n) }
+        }
+    }
+    s.app.text(" ")
+    turn(mut r, mut s, mut jobs, folder)
+    let keys: Vec<i64> = []
+    let edits: Vec<i64> = []
+    let draws: Vec<i64> = []
+    for i in 0..200 {
+        let a = now_us()
+        if i % 2 == 0 { s.app.text("x") } else { s.app.key(read_key("Backspace")) }
+        edits.push(now_us() - a)
+        turn(mut r, mut s, mut jobs, folder)
+        keys.push(now_us() - a)
+        let b = now_us()
+        let _ = r.next(mut s, { s, mut sh => shell(s, mut sh, 1100.0, 760.0) }, { _w, s, mut v => draw(s, mut v) }, { mut s, move m, mut c => on(mut s, move m, mut c) })
+        draws.push(now_us() - b)
+    }
+    let typed = s.app.edit is .Some(e) && e.input.text.ends_with(" ")
+    std.sys.Stdio.eprintln("launch_us=${launched - began} open_us=$opened edit_us=${middle(move edits)} key_us=${middle(move keys)} draw_us=${middle(move draws)} one_row=${s.app.relaid} typed=$typed")
+    end_jobs(move jobs)
+}

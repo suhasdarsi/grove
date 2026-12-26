@@ -134,13 +134,13 @@ priv fn Scan.range(c: Scan, from: u64, to: u64, style: u8, mut out: Vec<Token>) 
         }
         // What opens here, how wide its marks are, and what it makes of its inside.
         let (open, close, kind, add): ([u8], [u8], Tok, u8) = if ch == '`' { (b"`", b"`", Tok.Code, 0) }
-            else if c.at(i, b"**", to) { (b"**", b"**", Tok.Plain, BOLD) }
-            else if c.at(i, b"~~", to) { (b"~~", b"~~", Tok.Plain, STRIKE) }
-            else if c.at(i, b"^^", to) { (b"^^", b"^^", Tok.Plain, HIGHLIGHT) }
-            else if c.at(i, b"==", to) { (b"==", b"==", Tok.Plain, HIGHLIGHT) }
-            else if c.at(i, b"((", to) { (b"((", b"))", Tok.BlockRef, 0) }
-            else if c.at(i, b"#[[", to) { (b"#[[", b"]]", Tok.Tag, 0) }
-            else if c.at(i, b"[[", to) { (b"[[", b"]]", Tok.Link, 0) }
+            else if ch == '*' && c.at(i, b"**", to) { (b"**", b"**", Tok.Plain, BOLD) }
+            else if ch == '~' && c.at(i, b"~~", to) { (b"~~", b"~~", Tok.Plain, STRIKE) }
+            else if ch == '^' && c.at(i, b"^^", to) { (b"^^", b"^^", Tok.Plain, HIGHLIGHT) }
+            else if ch == '=' && c.at(i, b"==", to) { (b"==", b"==", Tok.Plain, HIGHLIGHT) }
+            else if ch == '(' && c.at(i, b"((", to) { (b"((", b"))", Tok.BlockRef, 0) }
+            else if ch == '#' && c.at(i, b"#[[", to) { (b"#[[", b"]]", Tok.Tag, 0) }
+            else if ch == '[' && c.at(i, b"[[", to) { (b"[[", b"]]", Tok.Link, 0) }
             else { (b"", b"", Tok.Punct, 0) }
         if open.len() > 0 {
             if c.find(i + open.len(), close, to) is .Some(j) {

@@ -22,6 +22,8 @@ pub struct FileState {
     read: u64 = 0
     /// Changes whenever the page's text does.
     turn: u64 = 0
+    /// What other blocks draw from this page, as last seen ([[App.look_of]]).
+    look: str = ""
 }
 
 /// Somewhere the person was.
@@ -223,6 +225,16 @@ pub struct App {
     pub redo: Vec<Step> = []
 
     pub rows: Vec<Row> = []
+    /// The block of the shown page that carried tasks go under, or NONE: found once per list
+    /// of rows, as it takes the whole page.
+    pub carry_at: u32 = 0xffff_ffff
+    /// Changes when a link, tag or reference may be drawn otherwise. Lines that hold one are
+    /// laid again; an edit that changes none of that leaves them.
+    looks: u64 = 0
+    /// Whether a block's tags define fields, by block, with the text and [[App.looks]] it was
+    /// found for.
+    wants_fields: Map<u64, (str, u64, bool)> = Map.new<u64, (str, u64, bool)>()
+    looks_pages: u64 = 0
     pub laid: Vec<Laid> = []
     pub laid_at: Map<u64, LaidKey> = Map.new<u64, LaidKey>()
     pub total: f32 = 0.0
@@ -232,6 +244,11 @@ pub struct App {
     pub tags: Vec<grove.core.TagInfo> = []
     pub tags_turn: i64 = -1
     pub stale: bool = true
+    /// The one block whose text changed since the rows were laid, with nothing else to show
+    /// for it: only its row is laid again ([[App.relay]]).
+    retype: Option<(u32, u32)> = .None
+    /// How many times one row was enough.
+    relaid: u64 = 0
     /// Follow the caret into view when the rows are laid next.
     pub follow: bool = false
     pub frame: Frame = Frame {}
@@ -573,7 +590,34 @@ fn App.touch(mut a: App, p: u32) {
     a.files[f].turn += 1
     a.turns += 1
     if a.doc(p).template() is .Some(_) { a.defs = a.g.defs() }
+    let look = a.look_of(p)
+    if look != a.files[f].look { a.looks += 1; a.files[f].look = move look }
     a.stale = true
+}
+
+/// What other blocks draw from page `p`: its name, its own tags, its icon and colour as a tag,
+/// and the first line of each block a reference can point at.
+fn App.look_of(a: App, p: u32) -> str {
+    let page = a.g.pages[p.to_u64()]
+    let out = "${page.name}\n"
+    if page.doc.pre() is .Some(pre) {
+        let block = page.doc.at(pre)
+        out = "$out${block.content}\n"
+        for x in block.props { out = "$out${x.key}:${x.value}\n" }
+    }
+    if page.doc.template() is .Some(_) {
+        out = "$out${page.doc.tag_icon()} ${page.doc.tag_color(page.name)} ${a.defs.of(page.name).len()}\n"
+    }
+    for b in page.doc.blocks {
+        if b.id.len() > 0 { out = "$out${b.id}=${grove.core.first_line(b.content).to_owned()}\n" }
+    }
+    out
+}
+
+/// Pages were read, made or removed: every line with a link in it is laid again.
+fn App.new_looks(mut a: App) {
+    a.looks += 1
+    for i in 0..a.files.len() { a.files[i].look = "" }
 }
 
 fn App.step_now(a: App) -> Step {

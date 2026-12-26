@@ -346,7 +346,7 @@ fn App.carried_rows(mut a: App, list: Vec<(u32, u32)>, depth: u64, prefix: [u8],
 /// that is not written.
 fn App.carried_after(mut a: App, p: u32, mut rows: Vec<Row>) {
     let list = a.carried(p)
-    if list.len() == 0 || a.carry_parent(p) != NONE { return }
+    if list.len() == 0 || a.carry_at != NONE { return }
     let open = !a.set.carry_folded
     rows.push(Row { kind: .CarryHead, page: p, open, kids: true })
     if open { a.carried_rows(list, 1, [], mut rows) }
@@ -356,6 +356,8 @@ fn App.carried_after(mut a: App, p: u32, mut rows: Vec<Row>) {
 
 fn App.flatten(mut a: App) {
     let rows: Vec<Row> = []
+    let carries = (a.screen is .Journal || a.screen is .Page) && a.carried(a.page).len() > 0
+    a.carry_at = if carries { a.carry_parent(a.page) } else { NONE }
     match a.screen {
         .Journal => {
             let p = a.page
@@ -402,7 +404,7 @@ fn guides_of(prefix: [u8], depth: u64, last: bool) -> (Vec<u8>, Vec<u8>) {
 fn App.walk_rows(mut a: App, p: u32, parent: u32, depth: u64, prefix: Vec<u8>, like: Row, mut rows: Vec<Row>) {
     let kids = a.doc(p).children(parent).to_vec()
     let carried: Vec<(u32, u32)> = []
-    if parent != NONE && !like.ref && !like.query && a.at == 0 && p == a.page && parent == a.carry_parent(p) { carried = a.carried(p) }
+    if parent != NONE && !like.ref && !like.query && a.at == 0 && p == a.page && parent == a.carry_at { carried = a.carried(p) }
     let names = if parent == NONE { [] } else { a.field_rows(p, parent) }
     // The parent's fields with no line: rows that write nothing until filled.
     let empty = if parent == NONE || like.query || like.carried { [] } else { a.empty_fields(p, parent) }
@@ -425,7 +427,7 @@ fn App.block_rows(mut a: App, p: u32, b: u32, depth: u64, prefix: Vec<u8>, last:
     r.depth = depth
     r.guides = move own
     let query = grove.core.read_query(a.block(p, b).content)
-    let tasks_here = !r.ref && a.screen == .Journal && p == a.page && a.found_tasks(p, b)
+    let tasks_here = !r.ref && a.screen == .Journal && p == a.page && b == a.carry_at
     r.kids = a.doc(p).children(b).len() > 0 || query is .Some(_) || tasks_here || (!r.query && !r.carried && a.empty_fields(p, b).len() > 0)
     r.open = r.kids && !a.block(p, b).collapsed
     let open = r.open
@@ -440,8 +442,24 @@ fn App.block_rows(mut a: App, p: u32, b: u32, depth: u64, prefix: Vec<u8>, last:
 /// The fields a block's types define that it has no line for. A definition's blocks have none.
 fn App.empty_fields(mut a: App, p: u32, b: u32) -> Vec<str> {
     let block = a.block(p, b)
-    if block.pre || !has_hash(block) || grove.core.is_template(block) { return [] }
+    if a.defs.none_defined() || block.pre || !has_hash(block) || grove.core.is_template(block) { return [] }
+    if !a.has_fields(p, b) { return [] }
     [f.name.clone() for f in a.g.pages[p.to_u64()].doc.missing_fields(b, mut a.defs)]
+}
+
+/// Whether any tag of a block has fields: reading its tags is kept, as every row is asked after
+/// every key.
+fn App.has_fields(mut a: App, p: u32, b: u32) -> bool {
+    let block = a.block(p, b)
+    let key = p.to_u64() * 4_294_967_296 + b.to_u64()
+    let kept = block.props.len() == 0
+    if kept { if a.wants_fields.get_view(key) is .Some(k) {
+        if k.1 == a.looks && k.0 == block.content { return k.2 }
+    } }
+    let wants = false
+    for tag in grove.core.block_tags(block) { if a.defs.wants(tag) { wants = true; break } }
+    if kept { a.wants_fields.insert(key, (block.content.clone(), a.looks, wants)) }
+    wants
 }
 
 fn App.empty_rows(a: App, p: u32, parent: u32, names: [str], depth: u64, prefix: [u8], last: bool, like: Row, mut rows: Vec<Row>) {
@@ -463,10 +481,6 @@ fn App.prop_rows(mut a: App, p: u32, b: u32, depth: u64, under: Vec<u8>, open: b
         shown.push(Row { kind: .Prop, page: p, block: b, depth, guides, label: x.key.clone(), detail: x.value.clone(), at: i })
     }
     for r in shown { rows.push(r.clone()) }
-}
-
-fn App.found_tasks(mut a: App, p: u32, b: u32) -> bool {
-    a.carry_parent(p) == b && a.carried(p).len() > 0
 }
 
 /// Which children of a tagged block write its tags' fields, one line each.
@@ -775,11 +789,17 @@ fn App.style_of(a: App, r: Row) -> Base {
 fn App.is_edited(a: App, r: Row) -> bool { if a.at != a.active { return false }; if a.edit is .Some(e) { e.page == r.page && e.block == r.block } else { false } }
 
 pub fn App.layout(mut a: App) {
-    if !a.stale { return }
+    let typed = a.retype.take()
+    if !a.stale {
+        let .Some(at) = typed else { return }
+        if a.g.pages.len() == a.looks_pages && a.relay(at.0, at.1) { return }
+    }
     a.stale = false
     // With several sheets this is done before any of them is laid: they share the lines.
     if a.sheets.len() == 0 && a.laid.len() > 4000 && a.laid.len() > a.rows.len() * 3 { a.laid.clear(); a.laid_at.clear() }
     a.flatten()
+    // Pages made or removed (listing rows can make one) change how links to them look.
+    if a.g.pages.len() != a.looks_pages { a.looks_pages = a.g.pages.len(); a.new_looks() }
     let (_, w) = a.column()
     let y = a.top_h()
     let ts = a.look.ts
@@ -903,6 +923,38 @@ pub fn App.layout(mut a: App) {
     a.clamp_scroll()
 }
 
+/// Lays one row again, after typing in its block, and moves those below it. False when the
+/// block is not simply on one row, and everything has to be laid.
+fn App.relay(mut a: App, p: u32, b: u32) -> bool {
+    let at = a.rows.len()
+    for i in 0..a.rows.len() {
+        match a.rows[i].kind { .Result | .QueryHead | .QueryNote => return false, _ => {} }
+        if a.rows[i].kind == .Block && a.rows[i].block == b && a.rows[i].page == p {
+            if at < a.rows.len() { return false }
+            at = i
+        }
+    }
+    if at >= a.rows.len() { return false }
+    let r = a.rows[at].clone()
+    if r.ref || r.carried || r.query || r.label.len() > 0 || !a.is_edited(r) { return false }
+    let head = prefix_of(a.block(p, b).content).level > 0
+    let (_, w) = a.column()
+    let _ = a.lay_block(r, true, std.f32.max(w - r.tx - a.gutter(), 60.0))
+    let .Some(made) = a.laid.try_pop() else { return false }
+    let h = r.ty + made.height() + (if head { HEAD_BELOW } else { ROW_GAP })
+    a.laid[r.laid.to_u64()] = move made
+    let moved = h - r.h
+    if moved != 0.0 {
+        a.rows[at].h = h
+        for i in at + 1..a.rows.len() { a.rows[i].y += moved }
+        a.total += moved
+    }
+    if a.follow { a.follow = false; a.show_caret() }
+    a.clamp_scroll()
+    a.relaid += 1
+    true
+}
+
 /// Words of the interface set in lines.
 fn App.lay_words(mut a: App, text: str, st: TypeStyle, ink: Ink, width: f32) -> u32 {
     let runs: Vec<Run> = [Run { text: text.clone(), src0: 0, src1: text.len(), face: a.look.face(st.family, st.weight), size: st.size, ink }]
@@ -950,7 +1002,7 @@ fn App.lay_block(mut a: App, r: Row, edited: bool, width: f32) -> u32 {
         while off < text.len() && byte_at(text, off) == ' ' { off += 1 }
     }
     // What a link or a tag looks like depends on other pages.
-    let turn = if text.contains("((") || text.contains("#") || text.contains("[[") { a.turns } else { 0 }
+    let turn = if text.contains("((") || text.contains("#") || text.contains("[[") { a.looks } else { 0 }
     if a.laid_at.get_view(key) is .Some(k) {
         if k.text == text && k.width == width && k.size == base.style.size && k.weight == base.style.weight && k.turn == turn { return k.at }
     }

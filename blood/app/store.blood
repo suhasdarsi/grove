@@ -144,7 +144,7 @@ pub fn App.tick_clock(mut a: App) needs { World } {
         let first = a.today.len() == 0
         a.today = move day
         if !first && a.edit is .None && a.screen == .Journal { a.show(Place { screen: .Journal }) }
-        if !first { a.turns += 1 }
+        if !first { a.turns += 1; a.new_looks() }
         a.stale = true
     }
 }
@@ -323,7 +323,7 @@ pub fn App.watch(mut a: App) needs { World } {
         a.reload(true)
         // That something typed was not saved matters more.
         if shown.len() > 0 && (a.notice == before || !a.notice.ends_with("was not saved.")) { a.say("$shown was removed on disk.") }
-    } else if changed { a.defs = a.g.defs(); a.turns += 1; a.stale = true }
+    } else if changed { a.defs = a.g.defs(); a.turns += 1; a.new_looks(); a.stale = true }
 }
 
 /// Puts a page read again in place of the one held, carrying over what names its blocks. On
@@ -414,6 +414,7 @@ pub fn App.reload(mut a: App, outside: bool) needs { World } {
     a.kept = []
     a.finds.clear()
     a.turns += 1
+    a.new_looks()
     a.forget_layout()
     a.sheets.clear()
     a.at = 0

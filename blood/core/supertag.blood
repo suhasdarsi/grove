@@ -170,6 +170,12 @@ pub fn Defs.of(d: Defs, tag: str) -> [Field] {
     match d.fields.get_view(lower(tag)) { .Some(list) => list.view_of(), .None => d.none.view_of() }
 }
 
+/// Whether no tag at all has fields to show or a clash to report.
+pub fn Defs.none_defined(d: Defs) -> bool { d.fields.len() == 0 && d.clashes.len() == 0 }
+
+/// Whether a tag has fields to show or a clash to report.
+pub fn Defs.wants(d: Defs, tag: str) -> bool { d.of(tag).len() > 0 || d.clashes.get_view(lower(tag)) is .Some(_) }
+
 /// Notes that a write goes by a tag's fields (see [[Defs]]).
 pub fn Defs.ask(mut d: Defs, tag: str) {
     if d.problem.len() > 0 { return }

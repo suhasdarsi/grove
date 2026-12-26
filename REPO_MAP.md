@@ -38,7 +38,7 @@
   - `writing.go` — find/replace bar, focus mode, typewriter, block focus, text zoom.
   - `store.go` (writer per page, backups to `grove/bak`), `coarse.go` (FAT/exFAT stamps sum bytes), `watch.go` (`scanGraph` off the UI thread). `zone.go` — `localNow`, the app clock. `drive.go` — copying a graph folder; a failed copy is undone inside it.
   - Tests: `health_test.go` (leaks, data loss), `speed_test.go`, `readme_shots_test.go`.
-- `blood/` — port of core, CLI and app to Blood (0.0.21); Go is the reference. With `~/.blood/bin` on PATH: `blood check app`, `blood test grove.app`, `blood build grove.cli.main -o P`. `gen.py [--check]` writes generated sources; `tests/differential*.py GO BLOOD` compare CLIs; `tests/disks.py` runs tests on exFAT/FAT32 images.
+- `blood/` — port of core, CLI and app to Blood (0.0.21); Go is the reference. With `~/.blood/bin` on PATH: `blood check app`, `blood test grove.app`, `blood build grove.cli.main -o P`. `gen.py [--check]` writes generated sources; `tests/differential*.py GO BLOOD` compare CLIs; `tests/disks.py` runs tests on exFAT/FAT32 images; `tests/typing.py` times typing on long pages.
   - `core/drive.blood` (plain drives, composed names), `core/hold.blood` (moves in place of a swap). `std.sys.Fs.stat` doesn't follow links: use `stat_follow`.
   - `app/`: `state`+`act` (pure), `store` (disk, `Effect`s), `follow` (reload; `Graph.keep_places`), `rows`/`scene` (paint), `--shot OUT` draws headless. Set `GROVE_NO_OPEN=1`.
 - `e2e/` real-window tests; `verify/` black-box CLI checks; `docs/demo/` demo graph; `docs/screenshots/`.
