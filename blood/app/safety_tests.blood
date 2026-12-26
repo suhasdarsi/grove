@@ -642,7 +642,14 @@ test "closing after a failed save keeps the unsaved pages in a recovery folder" 
         // Only what could not be saved.
         assert (try std.sys.Fs.lstat("${h.a.recovered}/pages/q.md")) is .Err(_)
         let kept = h.a.recovered.clone()
-        assert recovered_notice() == "Grove quit with changes it could not save; they are in $kept."
+        // The next window says so beside what else it has to say, until it is put away.
+        h.a.say("Paper Mono was not found.")
+        h.a.say_recovered()
+        assert h.a.notice == "Paper Mono was not found. Grove quit with changes it could not save; they are in $kept."
+        h.a.now += 600_000
+        assert h.sees("Grove quit with changes")
+        assert h.press("Dismiss")
+        assert !h.sees("Grove quit with changes")
         assert recovered_notice() == ""
         clear_folder(home)
     } }
@@ -684,6 +691,130 @@ test "find stays open and takes the keys while pages come and go" {
         assert h.a.find is .Some(_) && h.sees("two")
         assert (h.a.find.clone() ?? Finding {}).query == "two"
         assert h.file("pages/p.md") == "- one\n- two\n"
+        clear_folder(home)
+    } }
+}
+
+/// The files under pages/ and journals/, in order.
+fn Sit.listed(h: Sit) -> Vec<str> needs { World } {
+    let out: Vec<str> = []
+    for sub in ["journals", "pages"] {
+        let .Ok(entries) = try std.sys.Fs.list("${h.dir}/$sub") else { continue }
+        for e in entries { out.push("$sub/${e.name}") }
+    }
+    out.sort()
+    out
+}
+
+test "a second file of a page's name takes neither its place, its edits nor its undo" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let pairs = [("A B", "pages/A B.md", "pages/A%20B.md"), ("A B", "pages/A%20B.md", "pages/A B.md"), ("a/b", "pages/a___b.md", "pages/a%2Fb.md"), ("a/b", "pages/a%2Fb.md", "pages/a___b.md")]
+        for pair in pairs {
+            let (name, first, second) = pair
+            for opened in [true, false] {
+                let home = made_home()?
+                let h = begin(home, [(first.clone(), "- mine\n"), ("pages/other.md", "- o\n")])?
+                if opened { h.page(name) } else { h.page("other") }
+                if !opened { h.outside(second, "- THEIRS\n")? }
+                h.page(name)
+                assert h.at("mine")
+                h.type(" edited")
+                assert h.file(first) == "- mine edited\n"
+                if opened { h.outside(second, "- THEIRS\n")? }
+                // Both sides of the edit, and nothing made besides.
+                h.undo(2)
+                assert h.file(second) == "- THEIRS\n"
+                assert h.file(first) == "- mine\n"
+                assert h.listed().len() == 3 && h.sees("mine") && !h.sees("THEIRS")
+                h.key("Shift+Cmd+z")
+                assert h.file(first) != "(none)" && h.file(second) == "- THEIRS\n"
+                // The first goes: the second is the page, and no step made of the first reaches it.
+                h.gone(first)
+                assert h.sees("THEIRS")
+                h.undo(3)
+                for _ in 0..3 { h.key("Shift+Cmd+z") }
+                assert h.file(second) == "- THEIRS\n"
+                assert h.file(first) == "(none)"
+                assert h.listed().len() == 2
+                clear_folder(home)
+            }
+            // The second comes only once the first is gone.
+            let home = made_home()?
+            let h = begin(home, [(first.clone(), "- mine\n"), ("pages/other.md", "- o\n")])?
+            h.page(name)
+            assert h.at("mine")
+            h.type(" edited")
+            h.key("Escape")
+            assert h.file(first) == "- mine edited\n"
+            h.gone(first)
+            h.outside(second, "- THEIRS\n")?
+            h.undo(3)
+            for _ in 0..3 { h.key("Shift+Cmd+z") }
+            assert h.file(second) == "- THEIRS\n" && h.file(first) == "(none)"
+            assert h.listed().len() == 2
+            clear_folder(home)
+        }
+    } }
+}
+
+test "a line open while its file is replaced by another of the name is let go, not moved there" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/A B.md", "- same\n"), ("pages/o.md", "- o\n")])?
+        h.page("A B")
+        h.a.open_beside(h.page_id("o"), NONE)
+        h.go()
+        assert h.at("same")
+        h.type(" x")
+        assert h.file("pages/A B.md") == "- same x\n"
+        grove.core.write_atomic("${h.dir}/pages/A%20B.md", "- same x\n")?
+        h.gone("pages/A B.md")
+        assert h.a.edit is .None && h.a.chosen is .None
+        h.type("zz")
+        h.undo(3)
+        assert h.file("pages/A%20B.md") == "- same x\n"
+        assert h.file("pages/A B.md") == "(none)"
+        clear_folder(home)
+    } }
+}
+
+test "a journal in the sidebar, removed outside, closes there, and leaves no slot to be taken" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- pea\n"), ("journals/2026_01_02.md", "- then\n"), ("pages/q.md", "- cue\n")])?
+        h.page("p")
+        let day = h.a.g.pages[h.a.g.day_page("2026-01-02").to_u64()].name.clone()
+        h.a.open_beside(h.page_id("q"), NONE)
+        h.a.open_beside(h.page_id(day), NONE)
+        h.go()
+        assert h.sees("then") && h.a.sheets.len() == 3
+        h.gone("journals/2026_01_02.md")
+        assert !h.sees("then") && h.a.sheets.len() == 2 && h.sees("cue")
+        assert h.file("journals/2026_01_02.md") == "(none)"
+        clear_folder(home)
+    } }
+}
+
+test "a rename leaves nothing behind that a later page could be taken for" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        // A link already names what the page is to be called.
+        let h = begin(home, [("pages/p.md", "- pea\n"), ("pages/q.md", "- see [[pq]]\n")])?
+        h.page("p")
+        let was = h.a.page
+        h.a.start_typing(What.Title { page: was }, "p")
+        h.type("pq")
+        h.key("Enter")
+        assert h.file("pages/pq.md") == "- pea\n"
+        assert h.page_id("p") == NONE && h.page_id("pq") == was
+        let named = 0u64
+        for p in h.a.g.pages { if p.name == "pq" || p.name == "p" { named += 1 } }
+        assert named == 1
+        h.outside("pages/p.md", "- another\n")?
+        assert h.page_id("p") != was && h.page_id("pq") == was
+        assert h.a.page == was && h.sees("pea")
+        h.undo(1)
+        assert h.file("pages/p.md") == "- another\n"
         clear_folder(home)
     } }
 }
@@ -795,6 +926,87 @@ test "every kind of editor lands on its own page or nowhere while pages come, go
                 if touched == 0 { assert got == done }
                 else { assert got == done || got == mine }
             }
+            clear_folder(home)
+        }
+    } }
+}
+
+test "a file changed, taken, moved or doubled outside is written only with what it held, editor open or not" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let seed: u64 = 11
+        for round in 0..96u64 {
+            let kind = ["line", "sidebar", "property", "sidebar property"][round % 4]
+            let fate = round / 4 % 8
+            // Whether the editor is still open when the other program comes.
+            let open = round / 32 != 1
+            let home = made_home()?
+            let was = "- mine\n  colour:: red\n"
+            let h = begin(home, [("pages/m m.md", was.clone()), ("pages/b b.md", "- bee\n"), ("pages/p.md", "- pea\n")])?
+            let beside = kind.starts_with("sidebar")
+            if beside { h.page("p"); h.a.open_beside(h.page_id("m m"), NONE); h.go() } else { h.page("m m") }
+            let on = h.page_id("m m")
+            let held: u32 = NONE
+            let d = h.a.g.pages[on.to_u64()].doc.clone()
+            d.walk { id, _path => if held == NONE { held = id } }
+            let prop = kind.ends_with("property")
+            if beside { h.a.activate(1); h.go() }
+            if prop { h.a.start_typing(What.BlockProp { page: on, block: held, at: 0 }, "red"); h.go(); h.type("blue") }
+            else { assert h.at("mine"); h.type(" zz") }
+            let mine = if prop { was.replace("red", "blue") } else { was.replace("- mine", "- mine zz") }
+            let finish = if prop { "Enter" } else { "Escape" }
+            if !open { h.key(finish) }
+            let before = h.file("pages/m m.md")
+            assert before == (if prop && open { was.clone() } else { mine.clone() })
+
+            // What another program does to it, and what each file then holds.
+            let theirs = "- THEIRS\n  colour:: green\n"
+            let at = "pages/m m.md"
+            let now = before.clone()
+            let other: (str, str) = ("", "")
+            if fate == 1 { now = "$before- synced\n"; grove.core.write_atomic("${h.dir}/$at", now)? }
+            if fate == 2 || fate == 3 || fate == 4 || fate == 6 { assert (try std.sys.Fs.remove("${h.dir}/$at")) is .Ok(_); now = "(none)" }
+            if fate == 3 { other = ("pages/x y.md", before.clone()) }
+            if fate == 4 || fate == 5 { other = ("pages/m%20m.md", theirs.clone()) }
+            if fate == 6 { at = "pages/M M.md"; now = before.clone(); grove.core.write_atomic("${h.dir}/$at", now)? }
+            if fate == 7 { now = theirs.clone(); grove.core.write_atomic("${h.dir}/$at", now)? }
+            let (o, held_by_other) = other.clone()
+            if o.len() > 0 { grove.core.write_atomic("${h.dir}/$o", held_by_other)? }
+            let bee = "- bee\n"
+            let doubled = roll(mut seed, 2) == 0
+            if doubled { grove.core.write_atomic("${h.dir}/pages/b%20b.md", "- second bee\n")? }
+            h.a.watch_at = 0
+            h.a.watch()
+            h.go()
+            if open { h.key(finish) }
+            // What is typed lands on the file it was typed on, or nowhere.
+            let landed = if fate == 1 { "$mine- synced\n" }
+                else if fate == 2 || fate == 3 || fate == 4 { "(none)" }
+                else if fate == 7 { theirs.clone() }
+                else { mine.clone() }
+            let first = h.file(at)
+            if first != landed { std.sys.Stdio.eprintln("round $round $kind fate $fate open $open: $at holds $first; ${h.a.notice}") }
+            assert first == landed
+
+            let steps = 1 + roll(mut seed, 4)
+            h.undo(steps)
+            if roll(mut seed, 2) == 0 { for _ in 0..steps { h.key("Shift+Cmd+z"); let _ = h.a.save(true) } }
+
+            let got = h.file(at)
+            // A file that went may be made again with what it held, where that was on the screen.
+            let right = if fate == 2 || fate == 3 { got == "(none)" || got == was || got == mine }
+                else if fate == 4 { got == "(none)" }
+                else if fate == 7 { got == theirs || got == mine || got == was }
+                else { got == landed || got == now || got == was || got == mine }
+            if !right { std.sys.Stdio.eprintln("round $round $kind fate $fate: $at holds $got; ${h.a.notice}") }
+            assert right
+            if o.len() > 0 { assert h.file(o) == held_by_other }
+            assert h.file("pages/b b.md") == bee && h.file("pages/p.md") == "- pea\n"
+            if doubled { assert h.file("pages/b%20b.md") == "- second bee\n" }
+            // Nothing is made that neither program asked for.
+            let files = h.listed().len()
+            let expected = 2 + (if got == "(none)" { 0 } else { 1 }) + (if o.len() > 0 { 1 } else { 0 }) + (if doubled { 1 } else { 0 })
+            if files != expected { for f in h.listed() { std.sys.Stdio.eprintln("round $round: $f") } }
+            assert files == expected
             clear_folder(home)
         }
     } }

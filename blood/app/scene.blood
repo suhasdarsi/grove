@@ -1029,6 +1029,7 @@ fn App.paint_notice(mut a: App) {
     let y = a.h - 24.0 - h
     a.panel(x, y, w, h, 10.0)
     a.paint_lines(l, x + 16.0, y + 10.0, false)
+    if a.notice_until == STAYS { a.frame.hit(x, y, w, h, Act.DismissNotice, "Dismiss") }
 }
 
 fn App.paint_asking(mut a: App) {

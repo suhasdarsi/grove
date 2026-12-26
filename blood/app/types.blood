@@ -64,7 +64,7 @@ fn App.apply_tag(mut a: App, p: u32, b: u32, tag: str) {
     let typing = if a.edit is .Some(e) { e.typing && e.page == p && e.block == b } else { false }
     let here = if a.edit is .Some(e) { e.page == p && e.block == b } else { false }
     if here && !typing {
-        a.keep_step(Step { page: p, doc: move was, focus: b, caret: 0, zoom })
+        a.keep_step(Step { page: p, doc: move was, focus: b, caret: 0, zoom, file: a.g.file_of(p) })
         if a.edit.take() is .Some(e) { e.typing = true; a.edit = .Some(move e) }
     }
     if block.children.len() == 0 && a.block(p, b).children.len() > 0 { a.grew = .Some((p, b)) }

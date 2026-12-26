@@ -190,6 +190,7 @@ fn run_window() needs { World, ui.WindowHost } fails { grove.core.Error } {
     let folder = fonts_dir()
     if (try std.sys.Fs.stat("$folder/PaperMono-400.ttf")) is .Err(_) { s.app.say("Paper Mono was not found: put its fonts folder beside Grove, or name it in GROVE_FONTS.") }
     set_fonts(mut r, mut s.app, folder)
+    s.app.say_recovered()
     let looked = s.app.now
     let jobs = Jobs {}
     loop {

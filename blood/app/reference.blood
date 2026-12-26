@@ -433,7 +433,7 @@ fn App.add_to_type(mut a: App, p: u32, name: str) {
     a.g.pages[i].doc.append_field(at, name, "")
     if a.undo.try_pop() is .Some(s) {
         // The same page: the step already holds it as it was.
-        if s.page != p { s.also = .Some((p, move was)) }
+        if s.page != p { s.also = .Some((p, move was)); s.also_file = a.g.file_of(p) }
         a.undo.push(move s)
     }
     a.touch(p)

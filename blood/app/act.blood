@@ -60,6 +60,8 @@ pub enum Act {
     Cmd { id: str }
     Pick { i: u64 }
     Dismiss
+    /// Puts away a notice that stays.
+    DismissNotice
     Yes
     PageMenu { name: str }
     /// A command for a page that may not be the one shown.
@@ -371,6 +373,7 @@ pub fn App.act(mut a: App, act: Act) {
         .Cmd { id } => { a.menu = .None; a.run(id) }
         .Pick { i } => a.pick(i)
         .Dismiss => { a.menu = .None; a.asking = .None; a.recording = "" }
+        .DismissNotice => a.drop_lasting_notice()
         .Yes => if a.asking.clone() is .Some(q) { a.asking = .None; a.act(q.act) }
         .PageMenu { name } => a.page_menu(name)
         .For { name, id } => {

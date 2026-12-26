@@ -76,14 +76,14 @@ fn BlockMark.listed(m: BlockMark, d: grove.core.Doc) -> Option<u32> {
 }
 
 /// The page or block a sidebar entry, or the note, shows.
-pub struct SheetWas { screen: Screen, name: str, zoom: Option<BlockMark> = .None, scroll: f32 = 0.0 }
+pub struct SheetWas { screen: Screen, name: str, page: u32, zoom: Option<BlockMark> = .None, scroll: f32 = 0.0 }
 
-/// Everything that names a block, held by its page's name and its mark while pages are read
-/// again.
+/// Everything that names a block, held by its page's number, which a reload keeps, and its mark
+/// while pages are read again. Sidebar entries are shown anew by name.
 pub struct Held {
-    edit: Option<(str, BlockMark, Input)> = .None
-    chosen: Option<(str, BlockMark, BlockMark)> = .None
-    typing: Option<(str, BlockMark)> = .None
+    edit: Option<(u32, BlockMark, Input)> = .None
+    chosen: Option<(u32, BlockMark, BlockMark)> = .None
+    typing: Option<(u32, BlockMark)> = .None
     /// The page it is on as it was: while it stays so, a block is told by its place.
     typing_page: Vec<u8> = []
     sheets: Vec<SheetWas> = []
@@ -95,17 +95,17 @@ pub struct Held {
     fields_shown: Vec<str> = []
     columns_open: Vec<str> = []
     /// The block the open list had chosen.
-    listed: Option<(str, BlockMark)> = .None
+    listed: Option<(u32, BlockMark)> = .None
 }
 
 fn App.hold(a: App) -> Held {
     let h = Held { active: a.active, menu: a.menu.clone(), fields_open: a.fields_open.clone(), fields_shown: a.fields_shown.clone(), columns_open: a.columns_open.clone() }
-    if a.edit is .Some(e) { h.edit = .Some((a.name(e.page), block_mark(a.doc(e.page), e.block), e.input.clone())) }
-    if a.chosen is .Some(c) { h.chosen = .Some((a.name(c.page), block_mark(a.doc(c.page), c.anchor), block_mark(a.doc(c.page), c.head))) }
+    if a.edit is .Some(e) { h.edit = .Some((e.page, block_mark(a.doc(e.page), e.block), e.input.clone())) }
+    if a.chosen is .Some(c) { h.chosen = .Some((c.page, block_mark(a.doc(c.page), c.anchor), block_mark(a.doc(c.page), c.head))) }
     if a.typing is .Some(t) {
         match t.what {
-            .BlockField { page, block, .. } => { h.typing = .Some((a.name(page), block_mark(a.doc(page), block))); h.typing_page = a.doc(page).to_bytes() }
-            .BlockProp { page, block, .. } => { h.typing = .Some((a.name(page), block_mark(a.doc(page), block))); h.typing_page = a.doc(page).to_bytes() }
+            .BlockField { page, block, .. } => { h.typing = .Some((page, block_mark(a.doc(page), block))); h.typing_page = a.doc(page).to_bytes() }
+            .BlockProp { page, block, .. } => { h.typing = .Some((page, block_mark(a.doc(page), block))); h.typing_page = a.doc(page).to_bytes() }
             _ => {}
         }
     }
@@ -114,9 +114,9 @@ fn App.hold(a: App) -> Held {
         let name = if page == NONE { "" } else { a.name(page) }
         let zoomed: Option<BlockMark> = .None
         if page != NONE && zoom != NONE { zoomed = .Some(block_mark(a.doc(page), zoom)) }
-        h.sheets.push(SheetWas { screen, name, zoom: zoomed, scroll })
+        h.sheets.push(SheetWas { screen, name, page, zoom: zoomed, scroll })
     }
-    if a.menu is .Some(m) { if m.at < m.items.len() { if m.items[m.at].act is .OpenBlock { page, block } { h.listed = .Some((a.name(page), block_mark(a.doc(page), block))) } } }
+    if a.menu is .Some(m) { if m.at < m.items.len() { if m.items[m.at].act is .OpenBlock { page, block } { h.listed = .Some((page, block_mark(a.doc(page), block))) } } }
     h
 }
 
@@ -128,20 +128,18 @@ fn App.find_held(mut a: App, h: Held) {
     a.columns_open = h.columns_open.clone()
     a.chosen = .None
     if h.chosen is .Some(c) {
-        let (name, anchor, head) = c
-        if a.g.find(name) is .Some(p) { if anchor.same(a.doc(p)) is .Some(x) { if head.same(a.doc(p)) is .Some(y) { a.chosen = .Some(Chosen { page: p, anchor: x, head: y }); a.cur = p } } }
+        let (p, anchor, head) = c
+        if anchor.same(a.doc(p)) is .Some(x) { if head.same(a.doc(p)) is .Some(y) { a.chosen = .Some(Chosen { page: p, anchor: x, head: y }); a.cur = p } }
     }
     a.edit = .None
     if h.edit is .Some(e) {
-        let (name, mark, input) = e
-        if a.g.find(name) is .Some(p) {
-            if mark.same(a.doc(p)) is .Some(b) {
-                let text = a.text_of(p, b)
-                let caret = floor_char(text, input.caret)
-                let anchor = floor_char(text, input.anchor)
-                a.cur = p
-                a.edit = .Some(Edit { page: p, block: b, input: Input { text, caret, anchor } })
-            }
+        let (p, mark, input) = e
+        if mark.same(a.doc(p)) is .Some(b) {
+            let text = a.text_of(p, b)
+            let caret = floor_char(text, input.caret)
+            let anchor = floor_char(text, input.anchor)
+            a.cur = p
+            a.edit = .Some(Edit { page: p, block: b, input: Input { text, caret, anchor } })
         }
     }
     a.find_typed(h)
@@ -158,13 +156,11 @@ fn App.find_typed(mut a: App, h: Held) {
     let .Some(t) = a.typing.clone() else { return }
     let at: Option<(u32, u32)> = .None
     if h.typing is .Some(held) {
-        let (name, mark) = held
-        if a.g.find(name) is .Some(p) {
-            // A page no other program changed has its blocks where they were, however alike.
-            let found: Option<u32> = mark.surely(a.doc(p))
-            if a.doc(p).to_bytes().view_of() == h.typing_page.view_of() { if a.doc(p).locate(mark.path) is .Some(x) { found = .Some(x.id) } }
-            if found is .Some(b) { at = .Some((p, b)) }
-        }
+        let (p, mark) = held
+        // A page no other program changed has its blocks where they were, however alike.
+        let found: Option<u32> = mark.surely(a.doc(p))
+        if a.doc(p).to_bytes().view_of() == h.typing_page.view_of() { if a.doc(p).locate(mark.path) is .Some(x) { found = .Some(x.id) } }
+        if found is .Some(b) { at = .Some((p, b)) }
     } else { return }
     let what: Option<What> = match t.what {
         .BlockField { name, .. } => if at is .Some(x) { let (p, b) = x; Option.Some(What.BlockField { page: p, block: b, name: name.clone() }) } else { .None }
@@ -174,7 +170,8 @@ fn App.find_typed(mut a: App, h: Held) {
     match what {
         .Some(w) => if a.typing.take() is .Some(t) { t.what = w.clone(); a.typing = .Some(move t) }
         .None => {
-            let (name, _) = h.typing ?? ("", BlockMark {})
+            let (p, _) = h.typing ?? (0, BlockMark {})
+            let name = a.name(p)
             a.typing = .None
             a.say("$name changed on disk while a value on it was typed, so “${grove.core.trim(t.input.text)}” was not saved.")
         }
@@ -195,11 +192,9 @@ fn App.relist(mut a: App, h: Held) {
         if was.at < was.items.len() {
             let old = was.items[was.at].clone()
             if h.listed is .Some(l) {
-                let (name, mark) = l
-                if a.g.find(name) is .Some(p) {
-                    if mark.listed(a.doc(p)) is .Some(b) {
-                        for i in 0..m.items.len() { if m.items[i].act is .OpenBlock { page, block } { if page == p && block == b { at = i } } }
-                    }
+                let (p, mark) = l
+                if mark.listed(a.doc(p)) is .Some(b) {
+                    for i in 0..m.items.len() { if m.items[i].act is .OpenBlock { page, block } { if page == p && block == b { at = i } } }
                 }
             } else {
                 for i in 0..m.items.len() { if m.items[i].label == old.label && m.items[i].fresh == old.fresh && !(m.items[i].act is .OpenBlock { .. }) { at = i; break } }
@@ -229,12 +224,18 @@ fn now_named(pairs: Vec<str>, name: str) -> str {
     name.clone()
 }
 
-/// Everything held, under the names pages now have.
+/// Sidebar entries under the names pages now have.
 fn Held.rename(mut h: Held, pairs: Vec<str>) {
     if pairs.len() == 0 { return }
-    if h.edit.take() is .Some(e) { let (name, mark, input) = move e; h.edit = .Some((now_named(pairs, name), move mark, move input)) }
-    if h.chosen.take() is .Some(c) { let (name, from, to) = move c; h.chosen = .Some((now_named(pairs, name), move from, move to)) }
-    if h.typing.take() is .Some(t) { let (name, mark) = move t; h.typing = .Some((now_named(pairs, name), move mark)) }
-    if h.listed.take() is .Some(l) { let (name, mark) = move l; h.listed = .Some((now_named(pairs, name), move mark)) }
     for i in 0..h.sheets.len() { h.sheets[i].name = now_named(pairs, h.sheets[i].name) }
 }
+
+/// Lets go of what was on a page that is another by now.
+fn Held.forget(mut h: Held, lost: Vec<bool>) {
+    if h.edit is .Some(e) { let (p, _, _) = e; if went(lost, p) { h.edit = .None } }
+    if h.chosen is .Some(c) { let (p, _, _) = c; if went(lost, p) { h.chosen = .None } }
+    if h.typing is .Some(t) { let (p, _) = t; if went(lost, p) { h.typing = .None } }
+    if h.listed is .Some(l) { let (p, _) = l; if went(lost, p) { h.listed = .None } }
+}
+
+fn went(lost: Vec<bool>, p: u32) -> bool { p.to_u64() < lost.len() && lost[p.to_u64()] }

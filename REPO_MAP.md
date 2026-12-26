@@ -1,4 +1,4 @@
-<!-- commit: 7902f59 -->
+<!-- commit: 1305ba6 -->
 # grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -39,7 +39,7 @@
   - `store.go` (writer per page, backups to `grove/bak`), `watch.go` (`scanGraph` off the UI thread). `zone.go` — `localNow`, the app clock. `drive.go` — copying a graph folder; a failed copy is undone inside it.
   - Tests: `health_test.go` (leaks, data loss), `speed_test.go`, `readme_shots_test.go`.
 - `blood/` — port of core, CLI and app to Blood (0.0.21); Go is the reference. There, with `~/.blood/bin` on PATH: `blood check app`, `blood test grove.app`, `blood build grove.cli.main -o P`. `gen.py [--check]` writes generated sources; `tests/differential*.py GO BLOOD` compare CLIs.
-  - `app/`: `state`+`act` (pure), `store` (disk, `Effect`s), `follow` (holds state over a reload; page numbers survive it, `Graph.keep_places`), `rows`/`scene` (paint), `--shot OUT` draws headless. Set `GROVE_NO_OPEN=1`.
+  - `app/`: `state`+`act` (pure), `store` (disk, `Effect`s), `follow` (reload; pages keep numbers and files, `Graph.keep_places`), `rows`/`scene` (paint), `--shot OUT` draws headless. Set `GROVE_NO_OPEN=1`.
 - `e2e/` real-window tests; `verify/` black-box CLI checks; `docs/demo/` demo graph; `docs/screenshots/`.
 
 ## Entry points & data flow

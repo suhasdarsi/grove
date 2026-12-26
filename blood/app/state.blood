@@ -44,7 +44,9 @@ pub struct Chosen { page: u32, anchor: u32, head: u32 }
 
 /// A page as it was. A `quiet` step changed only what a page's blocks do not show: going back
 /// over it leaves the view where it is.
-pub struct Step { page: u32, doc: grove.core.Doc, focus: u32, caret: u64, zoom: u32, quiet: bool = false, also: Option<(u32, grove.core.Doc)> = .None, removal: bool = false, read: u64 = 0 }
+/// `file` is the one the step writes, and `also_file` that of the second page it changed: a
+/// step whose page is another file by now is let go.
+pub struct Step { page: u32, doc: grove.core.Doc, focus: u32, caret: u64, zoom: u32, quiet: bool = false, also: Option<(u32, grove.core.Doc)> = .None, removal: bool = false, read: u64 = 0, file: str = "", also_file: str = "" }
 
 /// What a line being typed outside the outline is for.
 @derive(Eq)
@@ -310,6 +312,8 @@ const NONE: u32 = 4_294_967_295
 const SAVE_DELAY: i64 = 700
 const MAX_UNDO: u64 = 200
 const NOTICE_MS: i64 = 6000
+/// A notice that stays until it is dismissed or the note is left.
+const STAYS: i64 = 9_223_372_036_854_775_807
 
 pub fn App.new(move g: grove.core.Graph, move set: Settings, today: str) -> App {
     let look = set.make_look(set.theme == "dark")
@@ -344,6 +348,8 @@ pub fn App.say(mut a: App, text: str) {
     a.notice = text.clone()
     a.notice_until = a.now + NOTICE_MS
 }
+
+fn App.drop_lasting_notice(mut a: App) { if a.notice_until == STAYS { a.notice = ""; a.notice_until = 0 } }
 
 fn App.doc(a: App, p: u32) -> view grove.core.Doc { a.g.pages[p.to_u64()].doc }
 
@@ -446,6 +452,7 @@ pub fn App.open_named(mut a: App, name: str) {
 fn App.go_to(mut a: App, move to: Place) {
     a.activate(0)
     a.leave()
+    a.drop_lasting_notice()
     let was = a.here()
     if was.screen == to.screen && was.name == to.name && was.untagged == to.untagged && was.zoom.view_of() == to.zoom.view_of() {
         a.show(move to)
@@ -460,6 +467,7 @@ fn App.go_to(mut a: App, move to: Place) {
 pub fn App.go_back(mut a: App) {
     a.activate(0)
     a.leave()
+    a.drop_lasting_notice()
     if a.back.try_pop() is .Some(to) {
         a.fwd.push(a.here())
         a.show(move to)
@@ -469,6 +477,7 @@ pub fn App.go_back(mut a: App) {
 pub fn App.go_forward(mut a: App) {
     a.activate(0)
     a.leave()
+    a.drop_lasting_notice()
     if a.fwd.try_pop() is .Some(to) {
         a.back.push(a.here())
         a.show(move to)
@@ -569,7 +578,7 @@ fn App.step_now(a: App) -> Step {
     let caret: u64 = 0
     let focus = NONE
     if a.edit is .Some(e) { if e.page == a.cur { focus = e.block; caret = e.input.caret } }
-    Step { page: a.cur, doc: a.g.pages[a.cur.to_u64()].doc.clone(), focus, caret, zoom: a.zoom, read: a.files[a.cur.to_u64()].read }
+    Step { page: a.cur, doc: a.g.pages[a.cur.to_u64()].doc.clone(), focus, caret, zoom: a.zoom, read: a.files[a.cur.to_u64()].read, file: a.g.file_of(a.cur) }
 }
 
 fn App.push_undo(mut a: App) {
@@ -599,7 +608,7 @@ pub fn App.change_quiet(mut a: App, p: u32, run: |mut grove.core.Doc| -> str) ->
         return false
     }
     if a.g.pages[i].doc.to_bytes().view_of() == was.to_bytes().view_of() { return false }
-    a.keep_step(Step { page: p, doc: move was, focus: NONE, caret: 0, zoom: NONE, quiet: true, read: a.files[i].read })
+    a.keep_step(Step { page: p, doc: move was, focus: NONE, caret: 0, zoom: NONE, quiet: true, read: a.files[i].read, file: a.g.file_of(p) })
     a.touch(p)
     true
 }
@@ -633,21 +642,31 @@ fn App.do_op(mut a: App, op: str, b: u32, offset: i64 = 0, content: str = "") ->
 }
 
 pub fn App.undo_step(mut a: App) {
-    if a.undo.try_pop() is .Some(s) {
+    while a.undo.try_pop() is .Some(s) {
+        if !a.may_write(s) { continue }
         if s.removal {
             // Redone, it could only write an empty file; and nothing redone may write over
             // what comes back.
             let p = s.page
             a.redo = [r.clone() for r in a.redo if r.page != p]
             if p.to_u64() < a.files.len() { a.files[p.to_u64()].restoring = true }
+            // What was removed is made again under the file it was.
+            if !a.g.pages[p.to_u64()].has_file() && a.g.file_of(p) != s.file { a.g.pages[p.to_u64()].file = s.file.clone() }
         } else {
             let now = a.opposite(s)
             a.redo.push(move now)
         }
         a.put_back(move s)
-    } else {
-        a.rename_again()
+        return
     }
+    a.rename_again()
+}
+
+/// Whether a step still writes the file it was made of: never another one.
+fn App.may_write(a: App, s: Step) -> bool {
+    let p = s.page
+    if p.to_u64() >= a.g.pages.len() { return false }
+    a.g.file_of(p) == s.file || s.removal && !a.g.pages[p.to_u64()].has_file()
 }
 
 /// Undo past the edits since a rename: the page is renamed back.
@@ -661,32 +680,34 @@ fn App.rename_again(mut a: App) {
 }
 
 pub fn App.redo_step(mut a: App) {
-    if a.redo.try_pop() is .Some(s) {
+    while a.redo.try_pop() is .Some(s) {
+        if !a.may_write(s) { continue }
         let now = a.opposite(s)
         a.undo.push(move now)
         a.put_back(move s)
+        return
     }
 }
 
 fn App.opposite(mut a: App, s: Step) -> Step {
-    if s.quiet { return Step { page: s.page, doc: a.g.pages[s.page.to_u64()].doc.clone(), focus: NONE, caret: 0, zoom: NONE, quiet: true, read: a.files[s.page.to_u64()].read } }
+    if s.quiet { return Step { page: s.page, doc: a.g.pages[s.page.to_u64()].doc.clone(), focus: NONE, caret: 0, zoom: NONE, quiet: true, read: a.files[s.page.to_u64()].read, file: s.file.clone() } }
     let was = a.cur
     a.cur = s.page
     let now = a.step_now()
     a.cur = was
-    if s.also is .Some(other) { let (p, _) = other; now.also = .Some((p, a.g.pages[p.to_u64()].doc.clone())) }
+    if s.also is .Some(other) { let (p, _) = other; now.also = .Some((p, a.g.pages[p.to_u64()].doc.clone())); now.also_file = s.also_file.clone() }
     now
 }
 
 fn App.put_back(mut a: App, move s: Step) {
-    let Step { page, doc, focus, caret, zoom, quiet, also, read, .. } = move s
+    let Step { page, doc, focus, caret, zoom, quiet, also, read, also_file, .. } = move s
     // Blocks of another reading are numbered anew: sheets keep their zoom by its place.
     let zooms: Vec<Option<Vec<u64>>> = []
     let renumbered = a.files[page.to_u64()].read != read
     if renumbered { for s in a.sheets { zooms.push(if s.page == page && s.zoom != NONE { a.doc(page).path_of(s.zoom) } else { .None }) } }
     a.files[page.to_u64()].read = read
     // Another page changed in the same step: a definition given a field.
-    if also is .Some(other) { let (p, was) = other; a.g.pages[p.to_u64()].doc = was.clone(); a.touch(p); a.defs = a.g.defs() }
+    if also is .Some(other) { let (p, was) = other; if a.g.file_of(p) == also_file { a.g.pages[p.to_u64()].doc = was.clone(); a.touch(p); a.defs = a.g.defs() } }
     if quiet {
         // What is edited or zoomed is found again by its place.
         let editing: Option<Vec<u64>> = .None

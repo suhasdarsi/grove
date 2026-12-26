@@ -63,13 +63,6 @@ fn launch_folder(saved: str) -> (str, bool, str) needs { World } fails { grove.c
 /// Reads the settings and the notes they say, falling back on the usual folder, and says why,
 /// when the chosen one cannot be opened: a folder that is gone is never made anew.
 pub fn launch() -> App needs { World } fails { grove.core.Error } {
-    let a = launch_chosen()?
-    let kept = recovered_notice()
-    if kept.len() > 0 { a.say(kept) }
-    a
-}
-
-fn launch_chosen() -> App needs { World } fails { grove.core.Error } {
     let set = load_settings(settings_path())
     if std.sys.Env.var_non_empty("GROVE_GRAPH") is .Some(_) { set.shared = false }
     if set.shared {
@@ -325,12 +318,12 @@ fn App.take_page(mut a: App, i: u64, move data: Vec<u8>) needs { World } {
 }
 
 /// What the disk replaced, or removed, as a step of undo.
-fn App.keep_disk_step(mut a: App, p: u32, move was: grove.core.Doc, removal: bool = false) {
+fn App.keep_disk_step(mut a: App, p: u32, move was: grove.core.Doc, removal: bool = false, file: str = "") {
     let focus = NONE
     let caret: u64 = 0
     if a.edit is .Some(e) { if e.page == p { focus = e.block; caret = e.input.caret } }
     let zoom = if a.page == p { a.zoom } else { NONE }
-    a.keep_step(Step { page: p, doc: move was, focus, caret, zoom, removal, read: a.files[p.to_u64()].read })
+    a.keep_step(Step { page: p, doc: move was, focus, caret, zoom, removal, read: a.files[p.to_u64()].read, file: if file.len() > 0 { file.clone() } else { a.g.file_of(p) } })
 }
 
 /// Reads the whole folder again: pages came or went. Everything typed is saved first; when a
@@ -343,6 +336,9 @@ pub fn App.reload(mut a: App, outside: bool) needs { World } {
     let held = a.hold()
     held.rename(renamed)
     let old_names = [p.name.clone() for p in a.g.pages]
+    let old_files = [a.g.file_of(i.to_u32()) for i in 0..a.g.pages.len()]
+    // What a rename is undone on.
+    let renamed_file = a.renamed_file()
     let had: Vec<bool> = [f.had for f in a.files]
     let bases: Vec<Vec<u8>> = [f.base.clone() for f in a.files]
     let restoring: Vec<bool> = [f.restoring for f in a.files]
@@ -354,8 +350,18 @@ pub fn App.reload(mut a: App, outside: bool) needs { World } {
     keep_away(mut g, a.g)
     // Every page keeps its number, so whatever holds one still holds that page, or one with no
     // file where it was.
-    g.keep_places(a.g, [now_named(renamed, name) for name in old_names])
-    let gone: Vec<bool> = [a.g.pages[i].has_file() && !g.pages[i].has_file() for i in 0..a.g.pages.len()]
+    let now = [now_named(renamed, name) for name in old_names]
+    g.keep_places(a.g, now.clone())
+    // Whose file is gone from its place; and whose name has gone on to another file.
+    let gone: Vec<bool> = []
+    let lost: Vec<bool> = []
+    for i in 0..a.g.pages.len() {
+        let same = now[i] != old_names[i] || g.pages[i].file == old_files[i] || same_disk_file(dir, old_files[i], g.pages[i].file)
+        let went = a.g.pages[i].has_file() && (!g.pages[i].has_file() || !same)
+        gone.push(went)
+        let held = a.g.find(old_names[i]) == .Some(i.to_u32())
+        lost.push(went || held && a.g.pages[i].has_file() && g.find(now[i]) != .Some(i.to_u32()))
+    }
     a.g = move g
     a.take_files()
     a.stamp_files()
@@ -369,7 +375,8 @@ pub fn App.reload(mut a: App, outside: bool) needs { World } {
     a.sheets.clear()
     a.at = 0
     a.active = 0
-    a.drop_gone_typing(gone)
+    a.drop_gone_typing(lost, gone, old_names)
+    held.forget(lost)
     let find = a.find.clone()
     let filter = a.filter.clone()
     if held.sheets.len() > 0 {
@@ -380,6 +387,8 @@ pub fn App.reload(mut a: App, outside: bool) needs { World } {
     let active: u64 = 0
     for k in 1..held.sheets.len() {
         let s = held.sheets[k].clone()
+        // A sidebar entry of a page removed closes, rather than offering to write it again.
+        if s.page != NONE && s.page.to_u64() < gone.len() && gone[s.page.to_u64()] { continue }
         let .Some(p) = a.g.find(s.name) else { continue }
         if a.sheets.len() == 0 { a.sheets.push(Sheet {}) }
         let zoom = if s.zoom is .Some(m) { m.same(a.doc(p)) ?? NONE } else { NONE }
@@ -387,8 +396,10 @@ pub fn App.reload(mut a: App, outside: bool) needs { World } {
         if k == held.active { active = a.sheets.len() - 1 }
     }
     if active > 0 { a.take_sheet(active); a.active = active }
-    if outside { a.carry_history(old_names, had, bases, restoring, seen, docs) } else { a.undo.clear(); a.redo.clear(); a.undoable_rename = .None }
+    if outside { a.carry_history(old_names, old_files, had, bases, restoring, seen, lost, docs) } else { a.undo.clear(); a.redo.clear(); a.undoable_rename = .None }
+    if outside && a.renamed_file() != renamed_file { a.undoable_rename = .None }
     a.find_held(held)
+    if a.cur.to_u64() < lost.len() && lost[a.cur.to_u64()] { a.cur = a.page }
     // The bar of find and a table's filter stay, over what is there now.
     a.find = find
     a.filter = filter
@@ -400,30 +411,47 @@ fn App.refind(mut a: App) {
     if a.find.take() is .Some(f) { f.found = []; a.find = .Some(move f); a.seek(true) }
 }
 
-/// What is typed over a page that has gone is dropped, saying so.
-fn App.drop_gone_typing(mut a: App, gone: Vec<bool>) {
-    let .Some(t) = a.typing.clone() else { return }
-    let .Some(p) = t.what.page() else { return }
-    if p.to_u64() >= gone.len() || !gone[p.to_u64()] { return }
-    a.typing = .None
-    let text = grove.core.trim(t.input.text).to_owned()
-    if text != grove.core.trim(t.was) { a.say("${a.name(p)} was removed on disk, so “$text” was not saved.") }
+/// The file of the page a rename is undone on.
+fn App.renamed_file(a: App) -> str {
+    let .Some(r) = a.undoable_rename.clone() else { return "" }
+    let (now, _) = r
+    match a.g.find(now) { .Some(p) => a.g.file_of(p), .None => "" }
 }
 
-/// The steps of undo after pages came or went: each follows its page by name. A page changed or
-/// removed on the screen gets a step that writes back what it held; one changed, removed or
-/// made unseen loses its steps.
-fn App.carry_history(mut a: App, names: Vec<str>, had: Vec<bool>, bases: Vec<Vec<u8>>, restoring: Vec<bool>, seen: Vec<bool>, docs: Vec<grove.core.Doc>) {
+/// Whether two paths in the notes folder are one file, as two that differ in case are on a disk
+/// that does not tell them apart.
+fn same_disk_file(dir: str, was: str, now: str) -> bool needs { std.sys.Fs } {
+    if now.len() == 0 || grove.core.lower(was) != grove.core.lower(now) { return false }
+    let .Ok(one) = try std.sys.Fs.stat("$dir/$was") else { return false }
+    let .Ok(other) = try std.sys.Fs.stat("$dir/$now") else { return false }
+    one.inode == other.inode
+}
+
+/// What is typed over a page that has gone is dropped, saying so.
+fn App.drop_gone_typing(mut a: App, lost: Vec<bool>, gone: Vec<bool>, names: Vec<str>) {
+    let .Some(t) = a.typing.clone() else { return }
+    let .Some(p) = t.what.page() else { return }
+    if p.to_u64() >= lost.len() || !lost[p.to_u64()] { return }
+    a.typing = .None
+    let text = grove.core.trim(t.input.text).to_owned()
+    if text == grove.core.trim(t.was) { return }
+    let what = if gone[p.to_u64()] { "was removed on disk" } else { "is now another file" }
+    a.say("${names[p.to_u64()]} $what, so “$text” was not saved.")
+}
+
+/// The steps of undo after pages came or went. A step stays with the file it writes: a page
+/// changed or removed on the screen gets one that writes back what it held; one changed, removed
+/// or made unseen, or whose name is another file's now, loses its steps.
+fn App.carry_history(mut a: App, names: Vec<str>, files: Vec<str>, had: Vec<bool>, bases: Vec<Vec<u8>>, restoring: Vec<bool>, seen: Vec<bool>, lost: Vec<bool>, docs: Vec<grove.core.Doc>) {
     let to: Vec<u32> = []
     let disk: Vec<(u32, u64, bool)> = []
     for i in 0..names.len() {
         let now = a.g.find(names[i])
         let there = if now is .Some(p) { a.g.pages[p.to_u64()].has_file() } else { false }
         let dest = NONE
-        if had[i] && there {
-            let p = now ?? NONE
-            if a.files[p.to_u64()].base.view_of() == bases[i].view_of() { dest = p }
-            else if seen[i] { dest = p; disk.push((p, i, false)) }
+        if had[i] && !lost[i] && a.g.pages[i].has_file() {
+            if a.files[i].base.view_of() == bases[i].view_of() { dest = i.to_u32() }
+            else if seen[i] { dest = i.to_u32(); disk.push((i.to_u32(), i, false)) }
         } else if had[i] && !there && seen[i] {
             // Removed while on the screen: made again, empty, for the step to fill.
             dest = a.page_named(names[i])
@@ -433,12 +461,32 @@ fn App.carry_history(mut a: App, names: Vec<str>, had: Vec<bool>, bases: Vec<Vec
         }
         to.push(dest)
     }
-    a.undo = [moved_step(s, to) for s in a.undo if s.page.to_u64() < to.len() && to[s.page.to_u64()] != NONE]
-    a.redo = [moved_step(s, to) for s in a.redo if s.page.to_u64() < to.len() && to[s.page.to_u64()] != NONE]
+    a.undo = carried(a.undo, to, files, a.g)
+    a.redo = carried(a.redo, to, files, a.g)
     for d in disk {
         let (p, i, removal) = d
-        a.keep_disk_step(p, docs[i].clone(), removal)
+        a.keep_disk_step(p, docs[i].clone(), removal, if removal { files[i] } else { "" })
     }
+}
+
+/// The steps that still write the file they were made of, under their pages' places now.
+fn carried(steps: Vec<Step>, to: Vec<u32>, files: Vec<str>, g: grove.core.Graph) -> Vec<Step> {
+    let out: Vec<Step> = []
+    for s in steps {
+        let i = s.page.to_u64()
+        if i >= to.len() || to[i] == NONE || s.file != files[i] { continue }
+        let next = moved_step(s, to)
+        // A file renamed in case alone is the same file under its new path. A page without a
+        // file is waiting for the one it was to be made again.
+        if !next.removal && g.pages[next.page.to_u64()].has_file() { next.file = g.file_of(next.page) }
+        if next.also is .Some(other) {
+            let (q, _) = other
+            if grove.core.lower(g.file_of(q)) != grove.core.lower(s.also_file) { next.also = .None }
+            else { next.also_file = g.file_of(q) }
+        }
+        out.push(move next)
+    }
+    out
 }
 
 /// A step under its page's new number.
@@ -818,6 +866,16 @@ fn keep_recovered(dir: str, rel: str, page: str, data: [u8]) needs { std.sys.Fs 
         return
     }
     fail grove.core.Error.new("no free name for $page in $dir")
+}
+
+/// Says what was kept aside when Grove last quit, beside what there already is to say, and
+/// leaves it up until it is put away. For a window that is there to show it.
+pub fn App.say_recovered(mut a: App) needs { World } {
+    let kept = recovered_notice()
+    if kept.len() == 0 { return }
+    let before = if a.notice.len() > 0 && a.now < a.notice_until { "${a.notice} " } else { "" }
+    a.notice = "$before$kept"
+    a.notice_until = STAYS
 }
 
 /// Names the folders unsaved pages were kept in when Grove last quit, once.
