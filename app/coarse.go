@@ -19,6 +19,11 @@ import (
 // tick is longer than the coarsest file time.
 const tick = 3 * time.Second
 
+// ahead is how far in the future a file's time is another clock's (FAT32
+// keeps local time, so a drive moved between time zones has such files): a
+// save made here now would not carry it, so its sum is kept too.
+const ahead = 15 * time.Minute
+
 type summed struct {
 	base    stamp // without the sum
 	sum     uint64
@@ -53,7 +58,8 @@ func stampRead(path string, info os.FileInfo, data []byte, at time.Time) stamp {
 	st := fileStamp(info)
 	if plainFolder(filepath.Dir(path)) {
 		st.sum = maphash.Bytes(sumSeed, data)
-		sums.Store(path, summed{fileStamp(info), st.sum, at.Sub(st.mod) > tick})
+		age := at.Sub(st.mod)
+		sums.Store(path, summed{fileStamp(info), st.sum, age > tick || age < -ahead})
 	}
 	return st
 }

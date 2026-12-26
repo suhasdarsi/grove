@@ -58,7 +58,14 @@ func (c Config) Format() string {
 // changes nothing there, so it is allowed; only the move is refused.
 func ReadConfig(dir string) (Config, error) {
 	var c Config
-	data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(ConfigFile)))
+	path := filepath.Join(dir, filepath.FromSlash(ConfigFile))
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && len(data) == 0 {
+		// A save stopped between its two moves: the file is beside its name.
+		if held, herr := os.ReadFile(path + heldSuffix); herr == nil && len(held) > 0 {
+			data, err = held, nil
+		}
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return ednConfig(dir), nil
 	}
@@ -98,6 +105,28 @@ func ednConfig(dir string) Config {
 	return c
 }
 
+// RecoverConfig puts grove/config.json back where a save on FAT or exFAT
+// stopped between its two moves, leaving it at config.json.held. Beside a
+// whole file that copy is a finished save's leftover, and goes.
+func RecoverConfig(dir string) {
+	if within(dir, HomeDir) != nil {
+		return
+	}
+	path := filepath.Join(dir, filepath.FromSlash(ConfigFile))
+	held := path + heldSuffix
+	st, err := os.Lstat(held)
+	if err != nil || !st.Mode().IsRegular() {
+		return
+	}
+	now, err := os.Lstat(path)
+	switch {
+	case st.Size() > 0 && (errors.Is(err, fs.ErrNotExist) || err == nil && now.Mode().IsRegular() && now.Size() == 0):
+		os.Rename(held, path)
+	case err == nil && now.Size() > 0:
+		os.Remove(held)
+	}
+}
+
 // UpdateConfig changes grove/config.json with edit, keeping every key it
 // does not know, and writes it atomically. A file it can't read as a
 // JSON object is left as it is, with the error.
@@ -113,6 +142,7 @@ func updateConfig(dir string, edit func(*Config)) (before, after []byte, err err
 		return nil, nil, err
 	}
 	path := filepath.Join(dir, filepath.FromSlash(ConfigFile))
+	RecoverConfig(dir)
 	if CloudPlaceholder(path) {
 		return nil, nil, errors.New("download the graph settings in Files or Finder before changing them")
 	}
@@ -292,6 +322,9 @@ func carryTree(dir, from, to string) (moved, problems []string, left int) {
 	}
 	var dirs []string
 	filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if path != src {
+			path = listedPath(path)
+		}
 		rel, _ := filepath.Rel(src, path)
 		if err != nil {
 			if !gone(path, filepath.Join(dst, rel), err) {
@@ -369,6 +402,13 @@ func carryTree(dir, from, to string) (moved, problems []string, left int) {
 		os.Remove(d) // only if empty
 	}
 	return moved, problems, left
+}
+
+// listedPath is path, as a walk gave it, with its last name as Listed
+// reads it: the one it can be removed or moved by.
+func listedPath(path string) string {
+	dir := filepath.Dir(path)
+	return filepath.Join(dir, Listed(dir)(filepath.Base(path)))
 }
 
 // within refuses sub (relative to graph) when it leads outside the graph

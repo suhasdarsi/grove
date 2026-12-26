@@ -276,13 +276,19 @@ A graph is a folder of Markdown files:
   gives back the same bytes, whatever it holds: blank lines, Windows line
   endings, `*` bullets, front matter, odd indentation, a byte order mark.
   Editing one block changes that block's lines and nothing else.
-- Saves happen in the background a moment after you stop typing, and every
+- Saves happen in the background a moment after you stop typing, and each
   write is atomic (a temporary file, then a rename). A save that fails is
   retried, and the error shows until it succeeds.
 - On an exFAT or FAT32 drive a save can't be one step: the old file is moved
-  aside, then the new one moved in. If the drive is unplugged in between, the
-  page's old text is in Settings › Trash. Eject the drive before unplugging
-  it.
+  aside, then the new one moved in. If Grove crashes or the drive is unplugged
+  in between, the page can be missing or empty, with its old text in
+  Settings › Trash. A sync app may carry that empty page to your other
+  machines, so check Trash first and eject the drive before unplugging it.
+  Grove keeps the version before each page's last save in
+  `grove/.recycle/replaced` until the page is deleted or renamed.
+- On those drives a change another program makes in the very instant of a
+  save can be lost, and one that keeps both a page's length and its file time
+  is not noticed.
 - Files changed by another app while Grove is open are reloaded. If a page
   you are editing changed on disk too, the other version is kept in
   `grove/bak/` before Grove writes yours.

@@ -5,8 +5,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"grove/internal/testdisk"
 )
@@ -209,5 +211,234 @@ func TestPlainDiskSidecarsAreNotDeletedPages(t *testing.T) {
 		if from, ok := recycledFrom(rel); ok {
 			t.Errorf("%s reads as %s", rel, from)
 		}
+	}
+}
+
+// A stop between the two moves leaves the settings beside their name: they
+// are still read, and put back before the next change.
+func TestPlainDiskConfigSurvivesAStopBetweenTheMoves(t *testing.T) {
+	const was = `{"journalTitleFormat":"yyyy-MM-dd","favorites":["Apple"],"mine":1}`
+	for name, arm := range map[string]func(func()){
+		"moved aside":  func(stop func()) { afterHold = stop },
+		"name claimed": func(stop func()) { afterClaim = func(string) { stop() } },
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, _ := plainGraph(t)
+			path := filepath.Join(dir, filepath.FromSlash(ConfigFile))
+			os.MkdirAll(filepath.Dir(path), 0o755)
+			if err := os.WriteFile(path, []byte(was), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			arm(func() { panic("stop") })
+			func() {
+				defer func() { recover() }()
+				UpdateConfig(dir, func(c *Config) { c.Favorites = []string{"Pear"} })
+				t.Fatal("did not stop")
+			}()
+			afterHold, afterClaim = nil, nil
+			c, err := ReadConfig(dir)
+			if err != nil || c.Format() != "yyyy-MM-dd" || len(c.Favorites) != 1 || c.Favorites[0] != "Apple" {
+				t.Fatalf("read %+v %v", c, err)
+			}
+			RecoverConfig(dir)
+			if got, err := os.ReadFile(path); err != nil || string(got) != was {
+				t.Fatalf("recovered %q %v", got, err)
+			}
+			if err := UpdateConfig(dir, func(c *Config) { c.Favorites = []string{"Kiwi"} }); err != nil {
+				t.Fatal(err)
+			}
+			got, _ := os.ReadFile(path)
+			for _, want := range []string{`"mine": 1`, `"yyyy-MM-dd"`, `"Kiwi"`} {
+				if !strings.Contains(string(got), want) {
+					t.Fatalf("lost %s: %s", want, got)
+				}
+			}
+			if entries, _ := os.ReadDir(filepath.Dir(path)); len(noSidecars(entries)) > 2 { // .recycle may be there
+				t.Fatalf("left in grove/: %v", entries)
+			}
+			if _, err := os.Lstat(path + heldSuffix); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("held copy: %v", err)
+			}
+		})
+	}
+}
+
+// Deleting and renaming a page forget the version kept of it, so Empty
+// Trash leaves no copy behind.
+func TestPlainDiskDeleteAndRenameDropTheReplacedVersion(t *testing.T) {
+	dir, page := plainGraph(t)
+	kept := filepath.Join(dir, filepath.FromSlash(ReplacedDir), "pages_P.md")
+	save := func() {
+		t.Helper()
+		if err := ReplaceFile(page, []byte("- read\n"), true, []byte("- secret\n")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(kept); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone := func(after string) {
+		t.Helper()
+		if _, err := os.Stat(kept); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("after %s: %v", after, err)
+		}
+	}
+	save()
+	g, err := LoadGraph(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Rename("P", "Q"); err != nil {
+		t.Fatal(err)
+	}
+	gone("rename")
+	os.Rename(filepath.Join(dir, "pages", "Q.md"), page)
+	os.WriteFile(page, []byte("- read\n"), 0o644)
+	save()
+	if g, err = LoadGraph(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Trash("P"); err != nil {
+		t.Fatal(err)
+	}
+	gone("delete")
+}
+
+// With nowhere to keep the version replaced, no file is left beside the page.
+func TestPlainDiskNothingPilesUpWhenTheVersionCannotBeKept(t *testing.T) {
+	dir, page := plainGraph(t)
+	os.MkdirAll(filepath.Join(dir, "grove"), 0o755)
+	if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(RecycleDir)), []byte("in the way"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReplaceFile(page, []byte("- read\n"), true, []byte("- ours\n")); err != nil {
+		t.Fatal(err)
+	}
+	onlyPage(t, page, "- ours\n")
+}
+
+// A name a drive gives back decomposed reads as it was typed.
+func TestPlainDiskNamesAreComposed(t *testing.T) {
+	onPlainDisk(t)
+	const name = "Café 가"
+	dir := writeGraph(t, map[string]string{"pages/" + name + ".md": "- c\n", "pages/Link.md": "- [[" + name + "]]\n"})
+	g, err := LoadGraph(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := g.ByLower[strings.ToLower(name)]
+	if p == nil || !p.HasFile || p.Name != name {
+		t.Fatalf("%+q not found: %+v", name, p)
+	}
+	if _, err := g.Trash(name); err != nil {
+		t.Fatal(err)
+	}
+	list, err := ListRecycled(dir)
+	if err != nil || len(list) != 1 || list[0].Page != name || list[0].Moved.IsZero() {
+		t.Fatalf("Trash %+v %v", list, err)
+	}
+	if _, err := Restore(dir, list[0].File, ""); err != nil {
+		t.Fatal(err)
+	}
+	// And removed or moved by that name, wherever Grove lists names.
+	if g, err = LoadGraph(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Trash(name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Purge(dir, nil, true, false); err != nil {
+		t.Fatal(err)
+	}
+	kept := filepath.Join(dir, filepath.FromSlash(RenamedDir), name+".20200101T000000.1.md")
+	old := filepath.Join(dir, "logseq", "bak", "pages", name, "old.md")
+	there := filepath.Join(dir, "grove", "bak", "pages", "other.md")
+	for _, path := range []string{kept, old, there} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("- kept\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pruneKept(filepath.Dir(kept), time.Now())
+	if _, err := os.Lstat(kept); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("not pruned: %v", err)
+	}
+	if _, err := CarryLogseq(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "logseq")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("logseq/ stays: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "grove", "bak", "pages", name, "old.md")); err != nil || string(got) != "- kept\n" {
+		t.Fatalf("carried %q %v", got, err)
+	}
+}
+
+// pages/ is on another drive than the notes folder, through a link.
+func TestPagesOnAnotherVolume(t *testing.T) {
+	if os.Getenv(testdisk.Env) != "" {
+		t.Skip("already run again")
+	}
+	for _, kind := range testdisk.Volumes {
+		t.Run(kind, func(t *testing.T) {
+			t.Cleanup(func() { afterHold = nil })
+			usb := filepath.Join(testdisk.Mount(t, kind), "pages")
+			dir := writeGraph(t, map[string]string{"journals/2026_12_01.md": "- j\n"})
+			os.RemoveAll(filepath.Join(dir, "pages"))
+			os.MkdirAll(usb, 0o755)
+			if err := os.Symlink(usb, filepath.Join(dir, "pages")); err != nil {
+				t.Fatal(err)
+			}
+			page := filepath.Join(dir, "pages", "P.md")
+			os.WriteFile(page, []byte("- read\n"), 0o644)
+			recycle := func() []string {
+				t.Helper()
+				list, err := ListRecycled(dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var out []string
+				for _, r := range list {
+					data, _ := os.ReadFile(filepath.Join(dir, filepath.FromSlash(r.File)))
+					out = append(out, string(data))
+				}
+				return out
+			}
+			afterHold = func() {
+				if got := recycle(); len(got) != 1 || got[0] != "- read\n" {
+					t.Errorf("between the moves Trash holds %q", got)
+				}
+			}
+			if err := ReplaceFile(page, []byte("- read\n"), true, []byte("- ours\n")); err != nil {
+				t.Fatal(err)
+			}
+			afterHold = nil
+			onlyPage(t, page, "- ours\n")
+			if got := recycle(); len(got) != 0 {
+				t.Fatalf("Trash holds %q", got)
+			}
+			if got := replaced(t, dir); got != "- read\n" {
+				t.Fatalf("kept %q", got)
+			}
+			f, err := os.OpenFile(page, os.O_WRONLY|os.O_APPEND, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			afterHold = func() {
+				afterHold = nil
+				f.WriteString("- theirs\n")
+				f.Sync()
+			}
+			if err := ReplaceFile(page, []byte("- ours\n"), true, []byte("- again\n")); !errors.Is(err, ErrChanged) {
+				t.Fatalf("err %v", err)
+			}
+			onlyPage(t, page, "- ours\n- theirs\n")
+			if got := recycle(); len(got) != 0 {
+				t.Fatalf("Trash holds %q", got)
+			}
+		})
 	}
 }

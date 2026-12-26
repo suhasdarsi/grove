@@ -14,16 +14,25 @@ All notable changes to Grove are recorded here. The format follows
   destroy a file. These drives have no way to swap two files in one step, so
   a save moves the old file aside and then puts the new one in its place,
   never over another program's. The version before each page's last save is
-  kept in `grove/.recycle/replaced`. A crash or an unplugged drive in the
-  middle of a save can leave the page missing or empty: its old text is then
-  in Settings › Trash.
+  kept in `grove/.recycle/replaced` until the page is deleted or renamed.
+- Accented and other non-English page names on those drives are listed once,
+  match their `[[links]]`, and can be saved, renamed and deleted.
 - On FAT32, which dates files only to 2 seconds, a change another program
   made to a page without changing its length is no longer missed.
 - Copying a notes folder from or to an exFAT or FAT32 drive leaves macOS's
-  `._` files behind.
+  `._` files behind, and keeps accented names as you typed them.
 - When a rename goes through but another program's save of the old page can't
   be put back, the app now says so and shows the renamed page, instead of
   reporting that it could not rename.
+
+### Known limits on exFAT and FAT32
+
+- A crash or an unplugged drive in the middle of a save can leave the page
+  missing or empty. Its old text is then in Settings › Trash. A sync app may
+  carry the empty page to other machines. Eject the drive before unplugging
+  it.
+- A change another program makes in the very instant of a save can be lost,
+  and one that keeps both a page's length and its file time is not noticed.
 
 ## [0.31.1] - 2026-12-26
 

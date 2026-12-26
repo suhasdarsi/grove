@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	slashpath "path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -258,6 +259,7 @@ func inspectShared(dir string, unavailable map[string]bool) error {
 		if err != nil {
 			return fmt.Errorf("choose the downloaded Grove folder containing pages and journals (%w)", err)
 		}
+		listed := core.Listed(filepath.Join(dir, sub))
 		for _, e := range entries {
 			if strings.HasPrefix(e.Name(), "._") { // macOS's, beside a file on exFAT or FAT32
 				continue
@@ -270,7 +272,7 @@ func inspectShared(dir string, unavailable map[string]bool) error {
 				if unavailable == nil {
 					return fmt.Errorf("download %s in Files or Finder first", name)
 				}
-				unavailable[sub+"/"+name] = true
+				unavailable[sub+"/"+listed(name)] = true
 			}
 		}
 	}
@@ -319,7 +321,11 @@ func copyGraph(src, dst string) error {
 		return err
 	}
 	defer dest.Close()
-	var files []string
+	var files []copyFile
+	// A folder's path in the copy, and how to read the names in it (a
+	// drive that gives them decomposed gets them composed again).
+	into := map[string]string{}
+	listed := map[string]func(string) string{}
 	for _, name := range []string{"pages", "journals", "assets", core.ConfigFile} {
 		if _, err := root.Lstat(name); os.IsNotExist(err) {
 			continue
@@ -333,16 +339,31 @@ func copyGraph(src, dst string) error {
 			if strings.HasSuffix(path, ".icloud") || core.Dataless(filepath.Join(from, path)) {
 				return fmt.Errorf("download %s first", path)
 			}
+			parent := slashpath.Dir(path)
+			if listed[parent] == nil {
+				listed[parent] = core.Listed(filepath.Join(from, parent))
+			}
+			folder := parent
+			if to, ok := into[parent]; ok {
+				folder = to
+			}
+			as := slashpath.Join(folder, listed[parent](d.Name()))
 			if d.IsDir() {
+				into[path] = as
 				return nil
 			}
 			if !d.Type().IsRegular() {
 				return fmt.Errorf("cannot copy a link or special file: %s", path)
 			}
-			// "._x" is what macOS keeps beside x on exFAT and FAT32, and makes
-			// again beside the copy: never a note or an asset.
-			if d.Name() != ".DS_Store" && !strings.HasPrefix(d.Name(), "._") {
-				files = append(files, path)
+			// "._x" beside x is what macOS keeps there on exFAT and FAT32, and
+			// makes again beside the copy. With no x it is the user's file.
+			if of, ok := strings.CutPrefix(d.Name(), "._"); ok {
+				if _, err := root.Lstat(slashpath.Join(parent, of)); err == nil {
+					return nil
+				}
+			}
+			if d.Name() != ".DS_Store" {
+				files = append(files, copyFile{path, as})
 			}
 			return nil
 		})
@@ -364,18 +385,21 @@ func copyGraph(src, dst string) error {
 			return err
 		}
 	}
-	for _, path := range files {
-		info, err := copyGraphFile(root, dest, path)
+	for _, f := range files {
+		info, err := copyGraphFile(root, dest, f.from, f.to)
 		if info != nil {
-			made = append(made, madeFile{path, info})
+			made = append(made, madeFile{f.to, info})
 		}
 		if err != nil {
 			undoCopy(dest, made, errors.Is(err, errUntracked))
-			return fmt.Errorf("%s: %w", path, err)
+			return fmt.Errorf("%s: %w", f.from, err)
 		}
 	}
 	return dest.Remove(copyMarker)
 }
+
+// copyFile is a file to copy: its path in the source, and in the copy.
+type copyFile struct{ from, to string }
 
 // madeFile is a file a copy created: its path, and the file as it was
 // once written.
@@ -498,7 +522,7 @@ func plainDirs(root *os.Root, rel string) bool {
 
 // copyGraphFile copies one file into dst, created there new. It returns
 // the created file as written, when it created one, even with an error.
-func copyGraphFile(src, dst *os.Root, path string) (fs.FileInfo, error) {
+func copyGraphFile(src, dst *os.Root, path, as string) (fs.FileInfo, error) {
 	in, err := src.Open(path)
 	if err != nil {
 		return nil, err
@@ -508,10 +532,10 @@ func copyGraphFile(src, dst *os.Root, path string) (fs.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := dst.MkdirAll(filepath.Dir(path), 0755); err != nil {
+	if err := dst.MkdirAll(filepath.Dir(as), 0755); err != nil {
 		return nil, err
 	}
-	out, err := dst.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, before.Mode().Perm()|0o600) // the note's own permissions
+	out, err := dst.OpenFile(as, os.O_WRONLY|os.O_CREATE|os.O_EXCL, before.Mode().Perm()|0o600) // the note's own permissions
 	if err != nil {
 		return nil, err
 	}

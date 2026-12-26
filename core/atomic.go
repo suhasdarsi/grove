@@ -89,7 +89,7 @@ var ErrChanged = errors.New("the file changed on disk after it was read; nothing
 // kept in grove/.recycle/replaced. Elsewhere without a swap (some network
 // shares) a write landing between the last check and the rename, a window
 // of one system call, is lost.
-func ReplaceFile(path string, old []byte, existed bool, data []byte) error {
+func ReplaceFile(path string, old []byte, existed bool, data []byte) (result error) {
 	named := path
 	path = throughLinks(path)
 	same := func() bool {
@@ -125,6 +125,14 @@ func ReplaceFile(path string, old []byte, existed bool, data []byte) error {
 	}
 	// exchange puts from at path and says where what was there went.
 	held, plain := false, PlainDisk(filepath.Dir(path))
+	var spares []string // Trash's copies, where Trash is on another volume
+	defer func() {
+		if result == nil || result == ErrChanged { // nothing left to recover
+			for _, s := range spares {
+				dropEntry(s)
+			}
+		}
+	}()
 	exchange := func(from string) (string, error) {
 		err := swapFiles(from, path)
 		if err == nil {
@@ -137,7 +145,11 @@ func ReplaceFile(path string, old []byte, existed bool, data []byte) error {
 			return "", ErrChanged
 		}
 		held = true
-		return holdSwap(from, path)
+		moved, spare, err := holdSwap(from, path, named)
+		if spare != "" {
+			spares = append(spares, spare)
+		}
+		return moved, err
 	}
 	was, serr := exchange(tmp)
 	if serr != nil && !plain && swapUnsupported(serr) {
@@ -156,7 +168,7 @@ func ReplaceFile(path string, old []byte, existed bool, data []byte) error {
 		switch {
 		case was != "" && errors.Is(serr, fs.ErrExist): // a file arrived while ours had none
 			if got, err := os.ReadFile(was); err == nil && bytes.Equal(got, old) {
-				keepReplaced(was, path)
+				keepReplaced(was, named)
 				return ErrChanged
 			}
 			return fmt.Errorf("%w; the version before is in %s", ErrChanged, was)
@@ -168,7 +180,7 @@ func ReplaceFile(path string, old []byte, existed bool, data []byte) error {
 	got, rerr := os.ReadFile(was) // what was there
 	if rerr == nil && bytes.Equal(got, old) {
 		if held {
-			keepReplaced(was, path)
+			keepReplaced(was, named)
 		} else {
 			os.Remove(was)
 		}

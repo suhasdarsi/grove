@@ -71,9 +71,10 @@ func (g *Graph) TrashPage(p *Page) (string, error) {
 	}
 	to := filepath.Join(g.Dir, filepath.FromSlash(rel))
 	if err := os.Rename(filepath.Join(g.Dir, filepath.FromSlash(p.File)), to); err != nil {
-		os.Remove(to) // the claim
+		removeClaim(to)
 		return "", err
 	}
+	dropReplaced(g.Dir, p.File)
 	p.HasFile, p.File, p.Top = false, "", nil
 	if root, err := openRecycle(g.Dir); err == nil { // the page is in Trash: when, is a record beside it
 		recordDeleted(root, strings.TrimPrefix(rel, RecycleDir+"/"), time.Now())
@@ -139,6 +140,7 @@ func listRoot(root *os.Root, dir string) ([]Recycled, error) {
 	}
 	index := readIndex(root)
 	cfg, _ := ReadConfig(dir)
+	at := filepath.Join(dir, filepath.FromSlash(RecycleDir))
 	out := []Recycled{}
 	add := func(rel string) {
 		from, ok := recycledFrom(rel)
@@ -162,17 +164,19 @@ func listRoot(root *os.Root, dir string) ([]Recycled, error) {
 			if err != nil {
 				continue
 			}
+			listed := Listed(filepath.Join(at, prefix+kind))
 			for _, f := range files {
 				if !f.IsDir() {
-					add(prefix + kind + "/" + f.Name())
+					add(prefix + kind + "/" + listed(f.Name()))
 				}
 			}
 		}
 	}
 	kinds("")
+	top := Listed(at)
 	for _, e := range entries {
 		if !e.IsDir() {
-			add(e.Name())
+			add(top(e.Name()))
 			continue
 		}
 		if _, err := strconv.Atoi(e.Name()); err != nil {
@@ -182,9 +186,10 @@ func listRoot(root *os.Root, dir string) ([]Recycled, error) {
 		if err != nil {
 			continue
 		}
+		listed := Listed(filepath.Join(at, e.Name()))
 		for _, f := range sub {
 			if !f.IsDir() {
-				add(e.Name() + "/" + f.Name())
+				add(e.Name() + "/" + listed(f.Name()))
 			}
 		}
 		kinds(e.Name() + "/")

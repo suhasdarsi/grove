@@ -1,4 +1,4 @@
-<!-- commit: 09fcf42 -->
+<!-- commit: 24b3570 -->
 # grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -15,11 +15,11 @@
 
 ## Layout
 - `core/` — outline engine: parse, serialize, ops, graph index, search, undo clone. No UI imports.
-  - `ReplaceFile` swaps where it can (`swap_*.go`); on FAT/exFAT (`PlainDisk`) `hold.go` moves instead, keeping the replaced version in `.recycle/replaced`. A renamed page's old file goes to `grove/.recycle/renamed` (7 days). `home.go` — the graph's `grove/` folder: `BackupDir` (grove/bak), `RecycleDir` (grove/.recycle), `grove/config.json` (`ReadConfig`/`UpdateConfig`), `CarryLogseq` (moves `logseq/` across once). Two files for one name: writes refused (`Graph.Unambiguous`). `journal.go`: `PageName`/`FileName`, exact inverses.
+  - `ReplaceFile` swaps where it can (`swap_*.go`); on FAT/exFAT (`PlainDisk`) `hold.go` moves instead (old version in `.recycle/replaced`); `Listed` composes such a drive's names, on every listing acted on. A renamed page's old file goes to `grove/.recycle/renamed` (7 days). `home.go` — `grove/`: `BackupDir` (grove/bak), `RecycleDir` (grove/.recycle), `grove/config.json` (`ReadConfig`/`UpdateConfig`), `CarryLogseq` (moves `logseq/` across once). Two files for one name: writes refused (`Graph.Unambiguous`). `journal.go`: `PageName`/`FileName`, exact inverses.
   - `atomic.go` — `WriteFileAtomic` (through symlinks); `ReplaceFile` (else `ErrChanged`) and `WriteBacked` (backup, then ReplaceFile): every CLI/migration write goes through these. `tagscan.go` — `ScanTags`, the one tag reader; `fence.go` — `Fence` (``` and ~~~), the one fence reader; `query.go` — `ParseQuery`, the one live-query reader.
   - `supertag.go` — supertag model: `IsTemplate` (nothing under a definition is a use), fields, tag lines, page header, `Defs`, header edits (several types keep their fields); `starter.go` (a definition's other children, `DefinitionOnly`). `fieldtype*.go` — field types (aliases `TypeNamed`): `Fit`, `Refusal`, `MatchValue`, `SetFieldType`, `SetBlockField`, `RenameOption`; `fieldrename.go`; `rename_undo.go`; `reference.go` (the field that takes one type). `tagdelete.go`. `trash.go`: recycle, restore, purge. `tagindex.go` — tags/tagged, `BlockField`. `migrate.go` — page-tags conversion.
   - `tagicon.go`, `tagcolor.go` — `supertag-icon::`/`-color::` lines on the definition (hidden, only that line changes); default colour: hashed name.
-- `internal/testdisk/` — exFAT/FAT32 images for `disk_test.go` (skip: no hdiutil, `-short`).
+- `internal/testdisk/` — exFAT/FAT32 images for `disk_test.go` (skip: `-short`).
 - `reicon/` — tag icons (`icons.txt`); `gen.py` regenerates.
 - `core/update/` — in-app updates.
 - `cli/` — the grove command (JSON over core; contract in SPEC.md); `guide.md` is its help and Claude Code's skill. `cmd/grove/` runs it; so does `Grove cli …`.

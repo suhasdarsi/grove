@@ -174,8 +174,9 @@ func listPages(dir, format string) []pageFile {
 	var journals, pages []pageFile
 	for _, sub := range []string{"journals", "pages"} {
 		entries, _ := os.ReadDir(filepath.Join(dir, sub))
+		listed := core.Listed(filepath.Join(dir, sub))
 		for _, e := range entries {
-			n := e.Name()
+			n := listed(e.Name())
 			if e.IsDir() || !core.IsPageFile(n) || sub == "journals" && strings.HasPrefix(n, ".") { // a day's file never starts with "."
 				continue
 			}

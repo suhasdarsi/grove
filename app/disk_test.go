@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -215,7 +216,7 @@ func TestCopyingOntoAPlainDisk(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		info, err := copyGraphFile(from, root, rel)
+		info, err := copyGraphFile(from, root, rel, rel)
 		from.Close()
 		if err != nil {
 			t.Fatal(err)
@@ -245,5 +246,140 @@ func TestCopyingOntoAPlainDisk(t *testing.T) {
 	linkBack(root, "moved", "place")
 	if got, _ := os.ReadFile(filepath.Join(back, "place")); string(got) != "theirs" {
 		t.Fatalf("written over: %q", got)
+	}
+}
+
+// An accented page is one page, whatever form the drive gives its name back
+// in: listed once, found by its link, renamed, and copied under that name.
+func TestAccentedNamesOnPlainDisk(t *testing.T) {
+	const name = "Café"
+	h := open(t, "pages/Link.md", map[string]string{"pages/Link.md": "- [[" + name + "]]\n"})
+	t.Cleanup(func() { removeComposed(h.a.dir) })
+	p := h.a.g.page(name)
+	h.a.navigate(place{p: p})
+	h.tt.Frame()
+	h.a.cur = p
+	h.a.do(core.Op{Op: "set_content", At: []int{0}, Content: "body"})
+	h.a.save(p)
+	p.st.flush()
+	h.a.poll(time.Now())
+	h.tt.Frame()
+	names := func() []string {
+		var out []string
+		for _, q := range h.a.g.files() {
+			out = append(out, q.name)
+		}
+		slices.Sort(out)
+		return out
+	}
+	if got := names(); !slices.Equal(got, []string{name, "Link"}) {
+		t.Fatalf("listed %+q (%q)", got, h.a.notice)
+	}
+	if got := loadGraph(h.a.dir).find(name); got == nil || !got.exists {
+		t.Fatal("not found on the next launch")
+	}
+	if !h.a.renamePage(h.a.g.page(name), "Plain") {
+		t.Fatalf("rename: %q", h.a.notice)
+	}
+	if got := disk(t, h, "pages/Plain.md"); got != "- body\n" {
+		t.Fatalf("renamed to %q (%q)", got, h.a.notice)
+	}
+	if !h.a.renamePage(h.a.g.page("Plain"), name) {
+		t.Fatalf("rename back: %q", h.a.notice)
+	}
+	h.a.poll(time.Now())
+	if got := names(); !slices.Equal(got, []string{name, "Link"}) {
+		t.Fatalf("listed %+q (%q)", got, h.a.notice)
+	}
+	// Saved, deleted and restored by it.
+	q := h.a.g.page(name)
+	h.a.navigate(place{p: q})
+	h.tt.Frame()
+	h.a.cur = q
+	h.a.do(core.Op{Op: "set_content", At: []int{0}, Content: "edited"})
+	h.a.save(q)
+	q.st.flush()
+	if err := q.st.lastWriteError(); err != nil {
+		t.Fatal(err)
+	}
+	h.a.deletePage(q)
+	list, err := core.ListRecycled(h.a.dir)
+	if err != nil || len(list) != 1 || list[0].Page != name {
+		t.Fatalf("Trash %v %v (%q)", list, err, h.a.notice)
+	}
+	h.a.restoreTrash(list[0], "")
+	if got := disk(t, h, "pages/"+name+".md"); got != "- edited\n" {
+		t.Fatalf("restored %q (%q)", got, h.a.notice)
+	}
+	// Copied off the drive, the name is as typed.
+	os.MkdirAll(filepath.Join(h.a.dir, "assets", name), 0o755)
+	os.WriteFile(filepath.Join(h.a.dir, "assets", name, name+".png"), []byte("png"), 0o644)
+	dst := t.TempDir()
+	t.Cleanup(func() { removeComposed(dst) })
+	if err := copyGraph(h.a.dir, dst); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"pages/" + name + ".md", "assets/" + name + "/" + name + ".png"} {
+		at := dst
+		for _, part := range strings.Split(rel, "/") {
+			entries, err := os.ReadDir(at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			listed := core.Listed(at)
+			if !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return listed(e.Name()) == part }) {
+				t.Fatalf("%+q: %+q is not in %v", rel, part, entries)
+			}
+			at = filepath.Join(at, part)
+		}
+	}
+}
+
+// removeComposed empties dir by the composed names: exFAT won't remove a
+// file by the decomposed one, which is all a test's clean-up has.
+func removeComposed(dir string) {
+	entries, _ := os.ReadDir(dir)
+	listed := core.Listed(dir)
+	for _, e := range entries {
+		path := filepath.Join(dir, listed(e.Name()))
+		if e.IsDir() {
+			removeComposed(path)
+		}
+		os.Remove(path)
+	}
+}
+
+// A "._x" with no x beside it is the user's own file: copied.
+func TestCopyingKeepsAFileOfItsOwn(t *testing.T) {
+	src := t.TempDir()
+	for rel, text := range map[string]string{"pages/a.md": "- a\n", "journals/2026_12_01.md": "- j\n", "assets/._mine.txt": "mine"} {
+		os.MkdirAll(filepath.Join(src, filepath.Dir(rel)), 0o755)
+		os.WriteFile(filepath.Join(src, rel), []byte(text), 0o644)
+	}
+	dst := t.TempDir()
+	if err := copyGraph(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dst, "assets", "._mine.txt")); err != nil || string(got) != "mine" {
+		t.Fatalf("%q %v", got, err)
+	}
+}
+
+// A file dated far ahead (FAT32 keeps local time) is read once, not at
+// every look at the disk.
+func TestAFileDatedAheadIsSummedOnce(t *testing.T) {
+	was := core.PlainDisk
+	core.PlainDisk = func(string) bool { return true }
+	disks.Clear()
+	t.Cleanup(func() { core.PlainDisk = was; disks.Clear() })
+	path := filepath.Join(t.TempDir(), "p.md")
+	os.WriteFile(path, []byte("- p\n"), 0o644)
+	later := time.Now().Add(3 * time.Hour)
+	os.Chtimes(path, later, later)
+	if _, err := stampOf(path); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := sums.Load(path); !ok || !v.(summed).settled {
+		t.Fatal("read again every time")
 	}
 }
