@@ -468,7 +468,7 @@ func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old
 				}
 				// Its save was moved aside and could not be put back. With no
 				// old page to go back to, the rename stands.
-				return fmt.Errorf("%s %w. The page is renamed to %q all the same", p.File, err, newName)
+				return RenameStands{fmt.Errorf("%s %w. The page is renamed to %q all the same", p.File, err, newName)}
 			}
 			return u.stop(fileError(p.File, err))
 		}
@@ -482,6 +482,13 @@ func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old
 	}
 	return nil
 }
+
+// RenameStands is what went wrong in a rename that went through all the
+// same: the page has its new name.
+type RenameStands struct{ Err error }
+
+func (s RenameStands) Error() string { return s.Err.Error() }
+func (s RenameStands) Unwrap() error { return s.Err }
 
 // renameCase renames a file whose name changes only in case; tests have it
 // fail.

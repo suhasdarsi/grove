@@ -21,6 +21,9 @@ All notable changes to Grove are recorded here. The format follows
   made to a page without changing its length is no longer missed.
 - Copying a notes folder from or to an exFAT or FAT32 drive leaves macOS's
   `._` files behind.
+- When a rename goes through but another program's save of the old page can't
+  be put back, the app now says so and shows the renamed page, instead of
+  reporting that it could not rename.
 
 ## [0.31.1] - 2026-12-26
 

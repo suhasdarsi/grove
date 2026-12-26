@@ -472,7 +472,8 @@ func TestRenameReportsASaveItCouldNotPutBack(t *testing.T) {
 		return nil
 	})
 	err := renameIn(t, dir, "A", "New", nil)
-	if !errors.Is(err, ErrChanged) || !strings.Contains(err.Error(), "pages/A.md") {
+	var stands RenameStands // the app follows the page to its new name
+	if !errors.As(err, &stands) || !errors.Is(err, ErrChanged) || !strings.Contains(err.Error(), "pages/A.md") {
 		t.Fatalf("err %v", err)
 	}
 	if got, _ := os.ReadFile(keptIn(t, err)); string(got) != "- theirs\n" {
