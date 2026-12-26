@@ -1,0 +1,248 @@
+/// What Grove does on a disk with no atomic swap or exclusive rename (exFAT, FAT32, network
+/// shares). Nothing here ever renames over a file it has not made itself: a name is claimed by
+/// making it new, which every disk does in one step, and only then moved onto.
+namespace grove.core
+
+/// Holds, for a disk without an atomic swap, the version of each page before its last save,
+/// relative to the graph. Trash does not list it.
+pub const REPLACED_DIR: str = "grove/.recycle/replaced"
+
+/// Names, beside a file that is not a page (grove/config.json), where a save moves it: a name its
+/// reader knows, so a stop between the two moves loses nothing.
+pub const HELD_SUFFIX: str = ".held"
+
+priv fn same_file_as(a: std.sys.Stat, b: std.sys.Stat) -> bool { a.inode == b.inode && a.inode_hi == b.inode_hi && a.dev == b.dev }
+
+/// Makes `path` as an empty file, only if nothing is there.
+priv fn claim_name(path: str) -> std.sys.Stat needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.CreateNew)?
+    let found = try std.sys.Fs.stat_fd(fd)
+    std.sys.Fs.close_quiet(move fd)
+    match found {
+        .Ok(st) => st,
+        .Err(e) => {
+            let _ = try std.sys.Fs.remove(path)
+            fail e.clone()
+        }
+    }
+}
+
+/// Removes a name claimed and not used: only while it is empty, so nothing moved or written there
+/// is lost.
+fn remove_claim(path: str) needs { std.sys.Fs } {
+    let .Ok(st) = try std.sys.Fs.lstat(path) else { return }
+    if st.kind == std.sys.FileKind.File && st.len == 0 { let _ = try std.sys.Fs.remove(path) }
+}
+
+/// Moves `from` to `to`, never replacing what is there: an error of kind `Exists`, and `from`
+/// stays.
+pub fn rename_new(from: str, to: str) needs { std.sys.Fs, Moves, Drives } fails { std.sys.IoError } {
+    let moved = try Moves.publish(from, to)
+    if moved is .Ok(_) { return }
+    if moved is .Err(e) { if !cannot_swap(e.kind) { fail e.clone() } }
+    // No exclusive rename: an empty file claims the name, and `from` is moved onto it while it
+    // is still that empty file.
+    let claim = claim_name(to)?
+    Drives.claimed(to)
+    let still = match try std.sys.Fs.lstat(to) { .Ok(now) => now.len == 0 && same_file_as(claim, now), .Err(_) => false }
+    // Another program's now.
+    if !still { fail std.sys.IoError { path: to.clone(), kind: .Exists } }
+    if (try std.sys.Fs.rename(from, to)) is .Err(e) {
+        if (try std.sys.Fs.lstat(to)) is .Ok(now) { if now.len == 0 && same_file_as(claim, now) { let _ = try std.sys.Fs.remove(to) } }
+        fail e.clone()
+    }
+}
+
+/// Removes a folder of Trash named by a number, only if it is empty.
+priv fn remove_numbered(dir: str) needs { std.sys.Fs } {
+    let name = std.path.file_name_in(std.path.host_flavor(), dir) ?? ""
+    if name.len() > 0 && all_digits(name) { remove_empty_dir(dir) }
+}
+
+/// Removes a file Grove put in Trash, and its numbered folder when that is empty.
+priv fn drop_entry(path: str) needs { std.sys.Fs } {
+    let _ = try std.sys.Fs.remove(path)
+    remove_numbered(parent_dir(path))
+}
+
+priv fn is_dir(path: str) -> bool needs { std.sys.Fs } {
+    match try stat_follow(path) { .Ok(st) => st.kind == std.sys.FileKind.Dir, .Err(_) => false }
+}
+
+/// A path as a page of a graph: the graph's folder and the file in it (`pages/x.md`).
+priv fn graph_file(path: str) -> Option<(str, str)> needs { std.sys.Fs } {
+    let folder = parent_dir(path)
+    let sub = std.path.file_name_in(std.path.host_flavor(), folder) ?? ""
+    let graph = parent_dir(folder)
+    let base = std.path.file_name_in(std.path.host_flavor(), path) ?? ""
+    if sub != "pages" && sub != "journals" || !is_page_file(base) { return .None }
+    if !is_dir("$graph/$HOME_DIR") && !(is_dir("$graph/pages") && is_dir("$graph/journals")) { return .None }
+    .Some((graph, "$sub/$base"))
+}
+
+/// The name in grove/.recycle of the file at `rel`.
+pub fn recycle_name(rel: str) -> str {
+    let name = rel.replace("/", "_")
+    // "pages_" would make it longer than a file's name can be: in a folder of its kind instead.
+    if name.len() > 255 { rel.clone() } else { name }
+}
+
+/// Claims a new entry of Trash for the file at `rel`, as an empty file to move it onto, and
+/// answers it relative to the graph: the file's name, or that name in grove/.recycle/2/ (3/, …)
+/// when taken.
+pub fn claim_recycle(graph: str, rel: str) -> str needs { std.sys.Fs } fails { Error } {
+    let name = recycle_name(rel)
+    let i: u64 = 1
+    loop {
+        let at = if i == 1 { "$RECYCLE_DIR/$name" } else { "$RECYCLE_DIR/$i/$name" }
+        i += 1
+        within(graph, parent_dir(at))?
+        let full = std.path.join(graph, at)
+        make_dirs(parent_dir(full))?
+        match try claim_name(full) {
+            .Ok(_) => return at,
+            .Err(e) => if e.kind != std.sys.IoKind.Exists { fail io_error(e) }
+        }
+    }
+}
+
+/// Claims a file of its own beside `path`.
+priv fn beside_name(path: str) -> str needs { std.sys.Fs } fails { Error } {
+    let dir = parent_dir(path)
+    let tries: u64 = 0
+    loop {
+        let (pid, n) = std.sys.Fs.temp_seed("grove")
+        let name = std.path.join(dir, ".grove-held-$pid-$n-$tries.tmp")
+        match try claim_name(name) {
+            .Ok(_) => return name,
+            .Err(e) => if e.kind != std.sys.IoKind.Exists || tries > 100 { fail io_error(e) }
+        }
+        tries += 1
+    }
+}
+
+/// Claims a name to move `path`'s file to: for a page a new entry of Trash; for another file
+/// `path.held`; else (and when those can't be used) a file beside it.
+priv fn hold_name(path: str, page: str) -> str needs { std.sys.Fs } fails { Error } {
+    if graph_file(page) is .Some(at) {
+        let (graph, rel) = at
+        if (try claim_recycle(graph, rel)) is .Ok(slot) { return std.path.join(graph, slot) }
+    } else if (try claim_name("$path$HELD_SUFFIX")) is .Ok(_) {
+        return "$path$HELD_SUFFIX"
+    }
+    beside_name(path)?
+}
+
+/// Writes data into the file at `path`, one this program made.
+priv fn write_synced(path: str, data: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.WriteOnly)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.truncate(fd, 0)?
+    std.sys.Fs.write_all(fd, data)?
+    std.sys.Fs.sync(fd, std.os.SyncMode.Stable)?
+}
+
+/// Where a page's file went in a [[hold_swap]], or why it did not.
+priv struct Moved {
+    /// What was at the path is here now.
+    held: str = ""
+    /// Trash's copy of it, where Trash is on another volume than the page.
+    spare: str = ""
+    failed: Option<Error> = .None
+    exists: bool = false
+    missing: bool = false
+}
+
+priv fn not_moved(e: Error) -> Moved { Moved { failed: .Some(e.clone()) } }
+
+/// [[hold_swap]]'s move when its entry of Trash, `spare`, is on another volume than `path`:
+/// `spare` is given `path`'s bytes first, then `path` is moved aside beside itself. On an error
+/// `path` stays and `spare` goes.
+priv fn hold_across(path: str, spare: str) -> str needs { std.sys.Fs } fails { Error } {
+    let held = try {
+        let data = read_file(path)?
+        try { write_synced(spare, data.view_of())? } catch { e => fail io_error(e) }
+        let aside = beside_name(path)?
+        if (try std.sys.Fs.rename(path, aside)) is .Err(e) {
+            remove_claim(aside)
+            fail io_error(e)
+        }
+        aside
+    } catch {
+        Error { message, kind } => {
+            drop_entry(spare)
+            fail Error { message: message.clone(), kind }
+        }
+    }
+    held
+}
+
+/// Stands in for a swap: what is at `path` is moved to a name of its own, and `from` moved to
+/// `path`. `page` is the path Grove was given (`path` is what a link there leads to). For a page
+/// the old file goes to an entry of Trash, so a stop between the two moves leaves it where it can
+/// be restored. When another program makes a file at `path` between the moves, the error is
+/// `exists` and both stay.
+priv fn hold_swap(from: str, path: str, page: str) -> Moved needs { std.sys.Fs, Moves, Drives } {
+    let held = match try hold_name(path, page) { .Ok(h) => h.clone(), .Err(e) => return not_moved(e) }
+    let spare = ""
+    if (try std.sys.Fs.rename(path, held)) is .Err(e) {
+        if e.kind is std.sys.IoKind.Other { code } {
+            if code != std.os.EXDEV {
+                remove_claim(held)
+                return not_moved(io_error(e))
+            }
+            spare = held.clone()
+            held = match try hold_across(path, spare) { .Ok(h) => h.clone(), .Err(x) => return not_moved(x) }
+        } else {
+            remove_claim(held)
+            return Moved { failed: .Some(io_error(e)), missing: e.kind == std.sys.IoKind.NotFound }
+        }
+    }
+    Drives.moved_away(path)
+    let .Err(e) = try rename_new(from, path) else { return Moved { held: move held, spare: move spare } }
+    if e.kind == std.sys.IoKind.Exists { return Moved { held: move held, spare: move spare, failed: .Some(io_error(e)), exists: true } }
+    if (try rename_new(held, path)) is .Err(_) {
+        let kept = if spare.len() > 0 { spare.clone() } else { held.clone() }
+        let why = Error.new("${io_error(e).message}; the file could not be put back and is now $kept")
+        return Moved { held: move held, spare: move spare, failed: .Some(move why) }
+    }
+    if spare.len() > 0 { drop_entry(spare) }
+    Moved { failed: .Some(io_error(e)), missing: e.kind == std.sys.IoKind.NotFound }
+}
+
+/// Keeps `held`, the version of the page at `of` that was just replaced, in [[REPLACED_DIR]] over
+/// the one kept before it. Anything else (grove/config.json) is removed, as a swap removes it.
+/// When it can't be kept, an entry of Trash stays in Trash and a file beside the page goes.
+priv fn keep_replaced(held: str, of: str) needs { std.sys.Fs } {
+    let .Some(at) = graph_file(of) else {
+        let _ = try std.sys.Fs.remove(held)
+        return
+    }
+    let (graph, rel) = at
+    let to = "$REPLACED_DIR/${recycle_name(rel)}"
+    let full = std.path.join(graph, to)
+    if (try { within(graph, parent_dir(to))?; make_dirs(parent_dir(full))? }) is .Ok(_) {
+        let moved = try std.sys.Fs.rename(held, full)
+        let done = moved is .Ok(_)
+        // The page is on another volume than Trash.
+        if moved is .Err(e) { if e.kind is std.sys.IoKind.Other { code } { if code == std.os.EXDEV {
+            if (try { let data = read_file(held)?; write_atomic(full, data.view_of())? }) is .Ok(_) {
+                let _ = try std.sys.Fs.remove(held)
+                done = true
+            }
+        } } }
+        if done {
+            remove_numbered(parent_dir(held))
+            return
+        }
+    }
+    let trash = std.path.join(graph, RECYCLE_DIR)
+    if !held.starts_with("$trash/") { let _ = try std.sys.Fs.remove(held) }
+}
+
+/// Forgets the version kept of the page file at `rel`, once no page is there: deleted (Trash
+/// holds it) or renamed.
+pub fn drop_replaced(graph: str, rel: str) needs { std.sys.Fs } {
+    let to = "$REPLACED_DIR/${recycle_name(rel)}"
+    if (try within(graph, parent_dir(to))) is .Ok(_) { let _ = try std.sys.Fs.remove(std.path.join(graph, to)) }
+}

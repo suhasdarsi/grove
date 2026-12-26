@@ -293,7 +293,7 @@ fn App.latest_read(mut a: App) needs { World } {
 }
 
 fn is_whole_app(app: str) -> bool needs { World } {
-    if (try std.sys.Fs.stat("$app/Contents/Info.plist")) is .Err(_) { return false }
+    if (try grove.core.stat_follow("$app/Contents/Info.plist")) is .Err(_) { return false }
     let list: Option<Vec<str>> = names_in("$app/Contents/MacOS")
     if list is .Some(l) { l.len() > 0 } else { false }
 }
@@ -311,7 +311,7 @@ fn App.update_tick(mut a: App) needs { World } {
     if a.set.path.len() == 0 { return }
     let u = a.updates.clone()
     if u.phase == .Downloading && u.step == .Image && u.rel.size > 0 {
-        if (try std.sys.Fs.stat("${u.dir}/${image_name(u.rel.version)}")) is .Ok(s) { a.updates.pct = std.num.min(s.len * 100 / u.rel.size, 100) }
+        if (try grove.core.stat_follow("${u.dir}/${image_name(u.rel.version)}")) is .Ok(s) { a.updates.pct = std.num.min(s.len * 100 / u.rel.size, 100) }
         a.stale = true
     }
     if u.due == 0 { a.updates.due = a.now + FIRST_CHECK; return }

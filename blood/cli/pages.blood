@@ -67,7 +67,7 @@ priv fn page_target(g: grove.core.Graph, typed: str) -> Target needs { std.sys.F
     if is_date(name) {
         let file = grove.core.journal_file(name)?
         for p in g.pages { if p.journal && p.date == name { return target_of(p) } }
-        let exists = (try std.sys.Fs.stat(std.path.join(g.dir, file))) is .Ok(_)
+        let exists = (try grove.core.stat_follow(std.path.join(g.dir, file))) is .Ok(_)
         // The day's name, not its date.
         return Target { name: grove.core.journal_name(name, g.format)?, file, exists }
     }
@@ -112,7 +112,7 @@ priv fn print_changed(c: Changed) needs { std.sys.Stdio } fails { std.sys.IoErro
 /// written if the file changed since it was read. A page the edit leaves as it was, or for which
 /// it gives nothing, is not written at all.
 priv fn change_page(dir: str, t: Target, edit: ([u8]) -> Option<Vec<u8>> fails E) -> Changed
-    needs { std.sys.Fs, std.sys.Clock, grove.core.Moves } fails { grove.core.Error, E } {
+    needs { std.sys.Fs, std.sys.Clock, grove.core.Moves, grove.core.Drives } fails { grove.core.Error, E } {
     let out = Changed { page: t.name.clone(), file: t.file.clone() }
     let old: Vec<u8> = if t.exists { grove.core.read_file(std.path.join(dir, t.file))? } else { [] }
     let .Some(data) = edit(old.view_of())? else { return out }
@@ -129,7 +129,7 @@ priv fn change_page(dir: str, t: Target, edit: ([u8]) -> Option<Vec<u8>> fails E
     out
 }
 
-priv fn cmd_read(args: [str]) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error, std.sys.IoError } {
+priv fn cmd_read(args: [str]) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     need(args, 2, "read <graph> <page|today|YYYY-MM-DD>")?
     let t = page_target(open_graph(args[0])?, args[1])?
     if !t.exists { fail bad("page \"${t.name}\" has no file yet") }
@@ -147,7 +147,7 @@ priv fn end_line(mut data: Vec<u8>) { if data.len() > 0 && data[data.len() - 1] 
 
 /// Replaces a page's Markdown with a file's, or standard input's, making the page if it is new.
 priv fn cmd_write(args: [str])
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     need(args, 2, "write <graph> <page> [<file>|-]")?
     let data = read_input(if args.len() > 2 { args[2] } else { "-" })?
     end_line(mut data)
@@ -158,7 +158,7 @@ priv fn cmd_write(args: [str])
 
 /// Adds a block at the end of a page, as one line; only the new line is added to the file.
 priv fn cmd_append(args: [str])
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     need(args, 3, "append <graph> <page|today|YYYY-MM-DD> <text>")?
     let text = std.text.join(args[2..].to_vec(), " ")
     if grove.core.trim(text).len() == 0 { fail bad("nothing to append") }
@@ -178,7 +178,7 @@ priv fn cmd_append(args: [str])
 }
 
 /// Moves a page's file to Trash; links to the page stay.
-priv fn cmd_delete(args: [str]) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error, std.sys.IoError } {
+priv fn cmd_delete(args: [str]) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     need(args, 2, "delete <graph> <page>")?
     let g = open_graph(args[0])?
     let t = page_target(g, args[1])?
@@ -195,7 +195,7 @@ priv fn cmd_delete(args: [str]) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio
     }?
 }
 
-priv fn cmd_pages(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error, std.sys.IoError } {
+priv fn cmd_pages(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     need(args, 1, "pages <graph>")?
     let g = open_graph(args[0])?
     print_json { mut w =>
@@ -226,20 +226,20 @@ priv fn put_refs(mut w: std.json.Writer, list: [grove.core.Ref]) {
     w.end_array()
 }
 
-priv fn cmd_refs(args: [str], text: str, linked: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error, std.sys.IoError } {
+priv fn cmd_refs(args: [str], text: str, linked: bool) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     need(args, 2, text)?
     let g = open_graph(args[0])?
     let list = if linked { g.backlinks(args[1]) } else { g.unlinked(args[1]) }
     print_json { mut w => put_refs(mut w, list) }?
 }
 
-priv fn cmd_resolve(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error, std.sys.IoError } {
+priv fn cmd_resolve(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     need(args, 2, "resolve <graph> <uuid>")?
     let r = open_graph(args[0])?.resolve(args[1])?
     print_json { mut w => put_ref(mut w, r) }?
 }
 
-priv fn cmd_search(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error, std.sys.IoError } {
+priv fn cmd_search(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     need(args, 2, "search <graph> <query>")?
     let g = open_graph(args[0])?
     let pages = g.search_pages(args[1])
@@ -253,7 +253,7 @@ priv fn cmd_search(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tas
     }?
 }
 
-priv fn cmd_stats(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error, std.sys.IoError } {
+priv fn cmd_stats(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     need(args, 1, "stats <graph>")?
     let s = open_graph(args[0])?.stats()
     print_json { mut w =>
@@ -271,7 +271,7 @@ priv fn shared_name(name: str) -> grove.core.Error {
 }
 
 priv fn cmd_rename(args: [str])
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     need(args, 3, "rename <graph> <old> <new>")?
     let g = open_graph(args[0])?
     if (try g.unambiguous(args[1])) is .Err(e) {
@@ -294,6 +294,7 @@ priv fn cmd_rename(args: [str])
     }
     grove.core.inside(args[0], "pages/x.md")?
     let done = g.rename(name, args[2], grove.core.backup_stamp())?
+    if done.stands is .Some(why) { fail why.clone() }
     for warning in done.warnings { note(warning) }
     print_json { mut w =>
         w.begin_object()

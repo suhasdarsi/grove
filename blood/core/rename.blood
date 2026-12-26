@@ -133,26 +133,28 @@ pub struct Renamed {
     pub backups: Vec<str> = []
     /// Files that could not be read, so their links stay as they were.
     pub warnings: Vec<str> = []
+    /// What went wrong in a rename that went through all the same: the page has its new name.
+    pub stands: Option<Error> = .None
 }
 
 /// Renames a page: its file, if it has one, and every reference to it. Each file is kept in
 /// grove/bak before it changes. A rename that fails part way undoes itself: the error says
 /// whether every file is back, and which are not.
-pub fn Graph.rename(g: Graph, old: str, new: str, stamp: str) -> Renamed needs { std.sys.Fs, std.sys.Clock, Moves } fails { Error } {
+pub fn Graph.rename(g: Graph, old: str, new: str, stamp: str) -> Renamed needs { std.sys.Fs, std.sys.Clock, Moves, Drives } fails { Error } {
     let undo = Undo { dir: g.dir.clone(), old_name: old.clone(), new_name: new.clone() }
     let done = Renamed {}
     try { g.rename_files(old, new, stamp, mut undo, mut done)? } catch {
         Error { message, kind } => {
             let cause = Error { message: message.clone(), kind }
-            if undo.stands { fail cause }
-            fail undo.stop(cause)
+            if !undo.stands { fail undo.stop(cause) }
+            done.stands = .Some(move cause)
         }
     }
     done
 }
 
 priv fn Graph.rename_files(g: Graph, old: str, new: str, stamp: str, mut undo: Undo, mut done: Renamed)
-    needs { std.sys.Fs, std.sys.Clock, Moves } fails { Error } {
+    needs { std.sys.Fs, std.sys.Clock, Moves, Drives } fails { Error } {
     g.unambiguous(old)?
     let .Some(p) = g.find(old) else { fail Error.new("no such page \"$old\"") }
     let page = g.pages[p.to_u64()]
@@ -215,13 +217,15 @@ priv fn Graph.rename_files(g: Graph, old: str, new: str, stamp: str, mut undo: U
     if !page.journal { undo.rename_favorite(mut done.warnings)? }
     if moved is .Some(raw) {
         // The new file gone: the old one is the page's only file.
-        if (try std.sys.Fs.stat(to_abs)) is .Err(e) {
+        if (try stat_follow(to_abs)) is .Err(e) {
             undo.made = .None
             fail Error.new("$to was removed during the rename: ${io_error(e).message}")
         }
         let keep = renamed_dir(g.dir)
         if keep.len() > 0 { prune_kept(keep) }
-        if (try remove_if_holds(from_abs, raw, keep)) is .Err(e) {
+        let gone = try remove_if_holds(from_abs, raw, keep)
+        if gone is .Ok(_) { drop_replaced(g.dir, from) }
+        if gone is .Err(e) {
             if !is_missing(from_abs) { fail file_error(from, e.clone()) }
             // Another program took it: the rename is complete.
             if e.kind == .NotFound || e.message == changed_error().message { return }
@@ -258,12 +262,11 @@ priv fn stamp_in(name: str) -> Option<str> {
 }
 
 /// Removes kept copies older than a week, and nothing not named as one.
-priv fn prune_kept(keep: str) needs { std.sys.Fs, std.sys.Clock } {
+priv fn prune_kept(keep: str) needs { std.sys.Fs, std.sys.Clock, Drives } {
     let .Ok(entries) = try std.sys.Fs.list(keep) else { return }
     let oldest = kept_stamp(std.time.Timestamp { ns: std.sys.Clock.wall().ns - KEEP_NS })
-    for e in entries {
-        if e.kind == std.sys.FileKind.Dir { continue }
-        if stamp_in(e.name) is .Some(s) { if std.text.cmp(s, oldest) is .Less { drop_file(std.path.join(keep, e.name)) } }
+    for name in listed(keep, [e.name.clone() for e in entries if e.kind != std.sys.FileKind.Dir]) {
+        if stamp_in(name) is .Some(s) { if std.text.cmp(s, oldest) is .Less { drop_file(std.path.join(keep, name)) } }
     }
 }
 

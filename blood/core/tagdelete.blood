@@ -46,7 +46,7 @@ priv fn TagDeletion.add(mut t: TagDeletion, move f: DeleteFile) {
 /// Plans a deletion, writing nothing. With `fields`, the lines of the fields only this tag
 /// defined go from the notes too; else they stay as text. Refused when it could not be carried
 /// out.
-pub fn plan_tag_deletion(dir: str, tag_as_typed: str, fields: bool) -> TagDeletion needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+pub fn plan_tag_deletion(dir: str, tag_as_typed: str, fields: bool) -> TagDeletion needs { std.sys.Fs, std.tasks.Tasks, Drives } fails { Error } {
     let g = load_graph(dir)?
     g.unambiguous(tag_as_typed)?
     let tp = g.find(tag_as_typed)
@@ -236,7 +236,7 @@ priv fn Doc.remove_field(mut d: Doc, id: u32, own: [str], others: [str], mut def
 /// The tag's own page is last, and only when every other file was written. Any other failure
 /// stops it, listing that file and the rest.
 pub fn apply_tag_deletion(dir: str, plan: TagDeletion, stamp: str) -> TagDeletion
-    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks, Moves } fails { Error } {
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks, Moves, Drives } fails { Error } {
     let res = TagDeletion { tag: plan.tag.clone() }
     plan.check(dir)?
     let g = load_graph(dir)?

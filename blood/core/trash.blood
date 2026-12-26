@@ -44,27 +44,13 @@ pub fn Graph.trash_page(mut g: Graph, p: u32) -> str needs { std.sys.Fs, std.sys
     let i = p.to_u64()
     let file = g.pages[i].file.clone()
     if file.len() == 0 { fail Error.new("page \"${g.pages[i].name}\" has no file") }
-    let base = file.replace("/", "_")
-    // "pages_" would make a long name longer than a file's can be: in a folder of its kind.
-    if base.len() > 255 { base = file.clone() }
-    let sub = base.clone()
-    let n: u64 = 2
-    loop {
-        let at = "$RECYCLE_DIR/$sub"
-        within(g.dir, parent_dir(at))?
-        make_dirs(std.path.join(g.dir, parent_dir(at)))?
-        match try std.sys.Fs.lstat(std.path.join(g.dir, at)) {
-            .Ok(_) => {}
-            .Err(e) => {
-                if e.kind == std.sys.IoKind.NotFound { break }
-                fail io_error(e)
-            }
-        }
-        sub = "$n/$base"
-        n += 1
+    let to = claim_recycle(g.dir, file)?
+    if (try std.sys.Fs.rename(std.path.join(g.dir, file), std.path.join(g.dir, to))) is .Err(e) {
+        remove_claim(std.path.join(g.dir, to))
+        fail io_error(e)
     }
-    let to = "$RECYCLE_DIR/$sub"
-    try { std.sys.Fs.rename(std.path.join(g.dir, file), std.path.join(g.dir, to))? } catch { e => fail io_error(e) }
+    drop_replaced(g.dir, file)
+    let sub = to[RECYCLE_DIR.len() + 1..].clone()
     g.pages[i].file = ""
     g.pages[i].doc = Doc {}
     if (try recycle_root(g.dir)) is .Ok(root) {
@@ -138,7 +124,7 @@ priv fn recycled_from(rel: str) -> Option<str> {
         let head = if nested { "$sub/" } else { "${sub}_" }
         if !name.starts_with(head) { continue }
         let rest = name[head.len()..].clone()
-        if rest.ends_with(".md") && rest != ".md" && !rest.contains("/") { return .Some("$sub/$rest") }
+        if is_page_file(rest) && (!nested || !rest.contains("/")) { return .Some("$sub/$rest") }
     }
     .None
 }
@@ -154,7 +140,7 @@ priv fn recycled_page(from: str, format: str) -> str {
 }
 
 /// The deleted pages, newest first.
-pub fn list_recycled(dir: str) -> Vec<Recycled> needs { std.sys.Fs } fails { Error } {
+pub fn list_recycled(dir: str) -> Vec<Recycled> needs { std.sys.Fs, Drives } fails { Error } {
     let root = try { recycle_root(dir)? } catch {
         Error { message, kind } => {
             if kind == .NotFound { return [] }
@@ -164,7 +150,7 @@ pub fn list_recycled(dir: str) -> Vec<Recycled> needs { std.sys.Fs } fails { Err
     list_root(root, dir)?
 }
 
-priv fn list_root(root: str, dir: str) -> Vec<Recycled> needs { std.sys.Fs } fails { Error } {
+priv fn list_root(root: str, dir: str) -> Vec<Recycled> needs { std.sys.Fs, Drives } fails { Error } {
     let index = read_index(root)
     let format = read_config(dir).config.format()
     let out: Vec<Recycled> = []
@@ -181,9 +167,9 @@ priv fn list_root(root: str, dir: str) -> Vec<Recycled> needs { std.sys.Fs } fai
                 if !real { continue }
             }
             let .Ok(files) = try std.sys.Fs.list(std.path.join(root, at)) else { continue }
-            for e in files {
-                if e.kind == std.sys.FileKind.Dir { continue }
-                let rel = "$at${e.name}"
+            let names = listed(std.path.join(root, at), [e.name.clone() for e in files if e.kind != std.sys.FileKind.Dir])
+            for name in names {
+                let rel = "$at$name"
                 let .Some(from) = recycled_from(rel) else { continue }
                 let .Ok(info) = try std.sys.Fs.lstat(std.path.join(root, rel)) else { continue }
                 let link = info.kind == std.sys.FileKind.Symlink
@@ -220,7 +206,7 @@ priv fn in_recycle(file: str) -> str {
 /// Deletes recycled files for good, each as [[list_recycled]] names it, or every one. A name
 /// that is not an entry is refused, and nothing is removed when any is. Dry, it removes nothing
 /// and says what would go.
-pub fn purge(dir: str, files: [str], all: bool, dry: bool) -> Purged needs { std.sys.Fs } fails { Error } {
+pub fn purge(dir: str, files: [str], all: bool, dry: bool) -> Purged needs { std.sys.Fs, Drives } fails { Error } {
     let list = list_recycled(dir)?
     let entries: Vec<Recycled> = []
     if all { entries = list.clone() }
@@ -245,7 +231,7 @@ pub fn purge(dir: str, files: [str], all: bool, dry: bool) -> Purged needs { std
 
 /// Deletes exactly the entries given, as a listing gave them. One no longer there, or no longer
 /// the same, is left. A link is removed itself; an emptied numbered folder goes too.
-pub fn purge_entries(dir: str, entries: [Recycled], dry: bool) -> Purged needs { std.sys.Fs } fails { Error } {
+pub fn purge_entries(dir: str, entries: [Recycled], dry: bool) -> Purged needs { std.sys.Fs, Drives } fails { Error } {
     let out = Purged {}
     let root = recycle_root(dir)?
     let now = list_root(root, dir)?
@@ -295,16 +281,16 @@ priv const RESTORE_HINT: str = "; nothing restored. Restore it under another pag
 /// answers that file. Never over a file, nor beside another that reads as the same page. The
 /// file keeps its modification time and permissions; a link goes back as the link. When the
 /// Trash copy changes or cannot be removed, the restored one is taken back.
-pub fn restore(dir: str, file: str, as_page: str) -> str needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+pub fn restore(dir: str, file: str, as_page: str) -> str needs { std.sys.Fs, std.tasks.Tasks, Drives } fails { Error } {
     restore_from(dir, in_recycle(file), as_page, .None)?
 }
 
 /// [[restore]] of the exact entry a listing gave.
-pub fn restore_entry(dir: str, entry: Recycled, as_page: str) -> str needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+pub fn restore_entry(dir: str, entry: Recycled, as_page: str) -> str needs { std.sys.Fs, std.tasks.Tasks, Drives } fails { Error } {
     restore_from(dir, entry.file, as_page, .Some(entry.clone()))?
 }
 
-priv fn restore_from(dir: str, file: str, as_page: str, want: Option<Recycled>) -> str needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+priv fn restore_from(dir: str, file: str, as_page: str, want: Option<Recycled>) -> str needs { std.sys.Fs, std.tasks.Tasks, Drives } fails { Error } {
     let rel = file[RECYCLE_DIR.len() + 1..].clone()
     let .Some(old) = recycled_from(rel) else { fail Error.new("$file is not a recycled page") }
     let from = old.clone()

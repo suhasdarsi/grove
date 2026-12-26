@@ -62,7 +62,7 @@ fn count_of(n: u64, one: str, many: str) -> str { if n == 1 { "1 $one" } else { 
 /// Counts a rename. Refused: a name that is not a field's, one the tag already has, a built-in
 /// field, a tag whose page is two files, and a note where another of its tags defines either
 /// name or that already has a line of the new one.
-pub fn plan_field_rename(dir: str, tag: str, from: str, to: str) -> FieldRenamePlan needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+pub fn plan_field_rename(dir: str, tag: str, from: str, to: str) -> FieldRenamePlan needs { std.sys.Fs, std.tasks.Tasks, Drives } fails { Error } {
     scan_field_rename(dir, tag, from, to, [])?.plan.clone()
 }
 
@@ -75,7 +75,7 @@ priv struct FieldScan {
 /// Does a planned rename exactly as planned, counting again first and once more just before the
 /// definition is written: a file that differs either way, or any failure, puts every note back,
 /// and the result's `failure` says why.
-pub fn apply_field_rename(plan: FieldRenamePlan, stamp: str) -> RenameResult needs { std.sys.Fs, std.tasks.Tasks, Moves } fails { Error } {
+pub fn apply_field_rename(plan: FieldRenamePlan, stamp: str) -> RenameResult needs { std.sys.Fs, std.tasks.Tasks, Moves, Drives } fails { Error } {
     let res = RenameResult {}
     let dir = plan.dir.clone()
     let now = scan_field_rename(dir, plan.tag, plan.from, plan.to, [])?
@@ -162,7 +162,7 @@ priv struct FieldRename {
 }
 
 /// Reads the graph and renames the field in memory. Files in `skip` are not read.
-priv fn scan_field_rename(dir: str, tag: str, from: str, to: str, skip: [str]) -> FieldScan needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+priv fn scan_field_rename(dir: str, tag: str, from: str, to: str, skip: [str]) -> FieldScan needs { std.sys.Fs, std.tasks.Tasks, Drives } fails { Error } {
     try { check_new_field_name(to)? } catch { Error { message, .. } => fail refused(message) }
     let g = load_graph(dir)?
     try { g.unambiguous(tag)? } catch { Error { message, .. } => fail refused(message) }

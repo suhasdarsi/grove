@@ -46,7 +46,10 @@ fn missing_in(dir: str) -> Vec<str> needs { World } fails { grove.core.Error } {
             .Ok(l) => l.clone()
             .Err(e) => fail grove.core.Error.new("choose the downloaded Grove folder containing pages and journals ($sub: ${e.kind.message()})")
         }
-        for e in entries { if e.name.ends_with(".icloud") { list.push("$sub/${real_name(e.name)}") } }
+        for name in grove.core.listed("$dir/$sub", [e.name.clone() for e in entries]) {
+            // macOS's "._x", beside a file on exFAT or FAT32.
+            if name.ends_with(".icloud") && !name.starts_with("._") { list.push("$sub/${real_name(name)}") }
+        }
     }
     if grove.core.cloud_placeholder("$dir/${grove.core.CONFIG_FILE}") { list.push(grove.core.CONFIG_FILE.clone()) }
     list
@@ -77,25 +80,36 @@ pub fn check_shared(dir: str) needs { World } fails { grove.core.Error } {
 
 // ---- the copy
 
+/// A file to copy: its path in the source, and in the copy.
+struct CopyFile { from: str, to: str }
+
 /// A file the copy made, and the file as it was once written.
 struct Made { rel: str, stat: std.sys.Stat }
 
 fn same_file(a: std.sys.Stat, b: std.sys.Stat) -> bool { a.inode == b.inode && a.dev == b.dev && a.len == b.len && a.modified.ns == b.modified.ns }
 
-/// The files at or under `rel`, none of them links.
-fn files_under(dir: str, rel: str, mut list: Vec<str>) needs { World } fails { grove.core.Error } {
+/// The files at or under `rel`, none of them links. `to` is where each goes: a drive that gives
+/// names decomposed gets them composed again.
+fn files_under(dir: str, rel: str, to: str, mut list: Vec<CopyFile>) needs { World } fails { grove.core.Error } {
     let st = match try std.sys.Fs.lstat("$dir/$rel") {
         .Ok(st) => st
         .Err(e) => { if e.kind == std.sys.IoKind.NotFound { return }; fail grove.core.io_error(e) }
     }
     if rel.ends_with(".icloud") { fail grove.core.Error.new("download $rel first") }
     match st.kind {
-        .File => if !rel.ends_with("/.DS_Store") { list.push(rel.clone()) }
+        .File => {
+            let name = std.path.file_name_in(std.path.host_flavor(), rel) ?? ""
+            // "._x" beside x is what macOS keeps there on exFAT and FAT32, and makes again
+            // beside the copy. With no x it is the user's file.
+            let shadow = name.starts_with("._") && (try std.sys.Fs.lstat("$dir/${grove.core.parent_dir(rel)}/${name[2..]}")) is .Ok(_)
+            if !shadow && name != ".DS_Store" { list.push(CopyFile { from: rel.clone(), to: to.clone() }) }
+        }
         .Dir => {
             let entries = match try std.sys.Fs.list("$dir/$rel") { .Ok(l) => l.clone(), .Err(e) => fail grove.core.io_error(e) }
             let names = [e.name.clone() for e in entries]
             names.sort()
-            for n in names { files_under(dir, "$rel/$n", mut list)? }
+            let composed = grove.core.listed("$dir/$rel", names.clone())
+            for i in 0..names.len() { files_under(dir, "$rel/${names[i]}", "$to/${composed[i]}", mut list)? }
         }
         _ => fail grove.core.Error.new("cannot copy a link or special file: $rel")
     }
@@ -113,8 +127,9 @@ fn plain_dirs(dir: str, rel: str) -> bool needs { World } {
 }
 
 /// Copies one file to where nothing is yet, noting it in `made` as soon as it stands.
-fn copy_note(from: str, to: str, rel: str, mut made: Vec<Made>) needs { World } fails { grove.core.Error } {
-    let src = "$from/$rel"
+fn copy_note(from: str, to: str, note: CopyFile, mut made: Vec<Made>) needs { World } fails { grove.core.Error } {
+    let src = "$from/${note.from}"
+    let rel = note.to.clone()
     let before = match try std.sys.Fs.lstat(src) { .Ok(st) => st, .Err(e) => fail grove.core.io_error(e) }
     let data = grove.core.read_file(src)?
     let up = grove.core.parent_dir(rel)
@@ -132,7 +147,9 @@ fn copy_note(from: str, to: str, rel: str, mut made: Vec<Made>) needs { World } 
         std.sys.set_file_mode(fd, (before.mode.to_u32() & 0o777) | 0o600)?
     } catch { e => fail grove.core.io_error(e) }
     let after = match try std.sys.Fs.lstat(src) { .Ok(st) => st, .Err(e) => fail grove.core.io_error(e) }
-    if !same_file(before, after) || data.len() != after.len { fail grove.core.Error.new("file changed while copying") }
+    // The bytes too: FAT32's times can't tell a save of the same length.
+    let again = grove.core.read_file(src)?
+    if !same_file(before, after) || data.len() != after.len || !std.bytes.eq(again, data) { fail grove.core.Error.new("file changed while copying") }
 }
 
 /// Copies only what is Grove's (pages, journals, assets and the folder's settings) into an empty
@@ -144,11 +161,11 @@ pub fn copy_graph(src: str, dst: str) needs { World } fails { grove.core.Error }
     let to = match try std.sys.Fs.resolve(dst) { .Ok(p) => p.clone(), .Err(e) => fail grove.core.io_error(e) }
     if to == from || to.starts_with("$from/") { fail grove.core.Error.new("choose a folder outside your current library") }
     let there = match try std.sys.Fs.list(to) { .Ok(l) => l.clone(), .Err(e) => fail grove.core.io_error(e) }
-    for e in there { if e.name != ".DS_Store" { fail grove.core.Error.new("choose an empty destination folder to keep existing files safe") } }
-    let files: Vec<str> = []
+    for e in there { if e.name != ".DS_Store" && e.name != "._.DS_Store" { fail grove.core.Error.new("choose an empty destination folder to keep existing files safe") } }
+    let files: Vec<CopyFile> = []
     let tops: Vec<str> = []
     for rel in ["pages", "journals", "assets", grove.core.CONFIG_FILE.clone()] {
-        files_under(from, rel, mut files)?
+        files_under(from, rel, rel, mut files)?
         if (try std.sys.Fs.lstat("$from/$rel")) is .Ok(_) { tops.push("$from/$rel") }
     }
     for p in dataless_in(tops) { fail grove.core.Error.new("download ${p[from.len() + 1..]} first") }
@@ -158,8 +175,9 @@ pub fn copy_graph(src: str, dst: str) needs { World } fails { grove.core.Error }
     for sub in NOTE_FOLDERS {
         if (try std.sys.Fs.create_dir_mode("$to/$sub", 0o755)) is .Err(e) { undo_copy(to, made); fail grove.core.io_error(e) }
     }
-    for rel in files {
-        if (try copy_note(from, to, rel, mut made)) is .Err(e) { undo_copy(to, made); fail grove.core.Error.new("$rel: ${e.message}") }
+    for note in files {
+        let rel = note.from.clone()
+        if (try copy_note(from, to, note, mut made)) is .Err(e) { undo_copy(to, made); fail grove.core.Error.new("$rel: ${e.message}") }
     }
     if (try std.sys.Fs.remove(mark)) is .Err(e) { fail grove.core.io_error(e) }
 }
@@ -184,9 +202,14 @@ fn undo_copy(to: str, made: Vec<Made>) needs { World } {
         while up.len() > 0 && up != "." && up != "/" { if !dirs.contains(up) { dirs.push(up.clone()) }; up = grove.core.parent_dir(up) }
         let moved = "$aside/$i"
         if !plain_dirs(to, grove.core.parent_dir(rel)) || (try std.sys.Fs.rename("$to/$rel", moved)) is .Err(_) { whole = false; continue }
-        let ours = match try std.sys.Fs.lstat(moved) { .Ok(st) => same_file(st, made[i].stat), .Err(_) => false }
+        let ours = match try std.sys.Fs.lstat(moved) {
+            // exFAT and FAT32 give an empty file a new identity when it moves; an empty file
+            // holds nothing to lose.
+            .Ok(st) => same_file(st, made[i].stat) || st.kind == std.sys.FileKind.File && st.len == 0 && made[i].stat.len == 0
+            .Err(_) => false
+        }
         if ours { if (try std.sys.Fs.remove(moved)) is .Err(_) { whole = false } }
-        else { whole = false; let _ = try grove.core.Moves.publish(moved, "$to/$rel") }
+        else { whole = false; let _ = try grove.core.rename_new(moved, "$to/$rel") }
     }
     // Only a folder that is empty goes, and never through a link.
     dirs.sort_by { a, b => std.text.count(b, "/").cmp(std.text.count(a, "/")) }
@@ -216,7 +239,7 @@ fn choose_folder(prompt: str, start: str) -> str needs { World } {
 fn choose_cloud_folder() -> str needs { World } {
     let home = std.sys.Env.var_non_empty("HOME") ?? ""
     let cloud = "$home/Library/Mobile Documents/com~apple~CloudDocs"
-    choose_folder("Choose a folder in iCloud Drive", if (try std.sys.Fs.stat(cloud)) is .Ok(_) { cloud } else { home })
+    choose_folder("Choose a folder in iCloud Drive", if (try grove.core.stat_follow(cloud)) is .Ok(_) { cloud } else { home })
 }
 
 fn App.drive(mut a: App, what: str, dir: str) needs { World } {

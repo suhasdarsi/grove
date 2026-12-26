@@ -4,6 +4,8 @@ namespace grove.app
 
 fn held(dir: str) -> str needs { World } {
     let l: Vec<str> = names_in(dir) ?? []
+    // FAT32 and exFAT keep a file's metadata in a "._" file beside it.
+    if test_disk().len() > 0 { l = [n.clone() for n in l if !n.starts_with("._")] }
     l.sort()
     std.text.join(l, " ")
 }
@@ -110,16 +112,16 @@ test "a stopped copy takes back its own files and no others" {
         grove.core.write_atomic("$from/pages/deep/b.md", "- b\n")?
         grove.core.write_atomic("$to/$COPY_MARKER", "")?
         let made: Vec<Made> = []
-        copy_note(from, to, "pages/a.md", mut made)?
-        copy_note(from, to, "pages/deep/b.md", mut made)?
+        copy_note(from, to, CopyFile { from: "pages/a.md", to: "pages/a.md" }, mut made)?
+        copy_note(from, to, CopyFile { from: "pages/deep/b.md", to: "pages/deep/b.md" }, mut made)?
         undo_copy(to, made)
         assert held(to) == ""
         // Another program's file at the place of one of them stays, and so does the marker.
         for d in ["$to/pages", "$to/journals"] { grove.core.make_dirs(d)? }
         grove.core.write_atomic("$to/$COPY_MARKER", "")?
         made = []
-        copy_note(from, to, "pages/a.md", mut made)?
-        copy_note(from, to, "pages/deep/b.md", mut made)?
+        copy_note(from, to, CopyFile { from: "pages/a.md", to: "pages/a.md" }, mut made)?
+        copy_note(from, to, CopyFile { from: "pages/deep/b.md", to: "pages/deep/b.md" }, mut made)?
         grove.core.write_atomic("$to/pages/a.md", "- theirs\n")?
         undo_copy(to, made)
         assert words_of("$to/pages/a.md") == "- theirs\n"

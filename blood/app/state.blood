@@ -159,6 +159,8 @@ pub struct App {
     pub kept_favorites: Vec<str> = []
     /// The folder's settings file as last read or written here.
     config_stamp: str = ""
+    /// Sums of files on FAT and exFAT: the stamp each was read with, and whether it can still change.
+    sums: Map<str, (str, str, bool)> = Map.new<str, (str, str, bool)>()
     /// When closing was last refused for a page that would not save, and where what could not
     /// be saved was then kept.
     quit_asked: i64 = 0

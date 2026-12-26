@@ -6,7 +6,7 @@
 namespace grove.app
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, std.sys.Host, std.os.Libc, std.tasks.PoolTasks, std.sys.FsSys, grove.core.DiskMoves } {
+    provide { ui.WindowHost, std.sys.Host, std.os.Libc, std.tasks.PoolTasks, std.sys.FsSys, grove.core.DriveSys, grove.core.DiskDrives, grove.core.DiskMoves } {
         let args = std.os.args()
         // The app's own program is the grove command too: "Grove cli …".
         if args.len() > 0 && args[0] == "cli" { return grove.cli.run_with(args[1..].to_vec()) }
@@ -54,7 +54,7 @@ fn fonts_dir() -> str needs { World } {
     let program = own_program()
     let here = if program.len() > 0 { grove.core.parent_dir(program) } else { "." }
     for dir in ["$here/../Resources/fonts", "$here/fonts", "app/fonts", "../app/fonts"] {
-        if (try std.sys.Fs.stat("$dir/PaperMono-400.ttf")) is .Ok(_) { return dir.clone() }
+        if (try grove.core.stat_follow("$dir/PaperMono-400.ttf")) is .Ok(_) { return dir.clone() }
     }
     "app/fonts"
 }
@@ -188,7 +188,7 @@ fn run_window() needs { World, ui.WindowHost } fails { grove.core.Error } {
     defer r.close()
     r.set_quit_policy(.Explicit)
     let folder = fonts_dir()
-    if (try std.sys.Fs.stat("$folder/PaperMono-400.ttf")) is .Err(_) { s.app.say("Paper Mono was not found: put its fonts folder beside Grove, or name it in GROVE_FONTS.") }
+    if (try grove.core.stat_follow("$folder/PaperMono-400.ttf")) is .Err(_) { s.app.say("Paper Mono was not found: put its fonts folder beside Grove, or name it in GROVE_FONTS.") }
     set_fonts(mut r, mut s.app, folder)
     s.app.say_recovered()
     let looked = s.app.now

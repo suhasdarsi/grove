@@ -229,7 +229,7 @@ priv struct Rewrite {
 
 /// Writes a file of a rename, or notes why not.
 fn RenameResult.write(mut res: RenameResult, dir: str, move f: Rewrite, stamp: str, mut done: Vec<Rewrite>) -> bool
-    needs { std.sys.Fs, Moves } {
+    needs { std.sys.Fs, Moves, Drives } {
     match try write_backed(dir, f.info.file, .Some(f.raw.view_of()), f.data, stamp) {
         .Ok(_) => {
             res.written.push(f.info.clone())
@@ -247,7 +247,7 @@ fn RenameResult.write(mut res: RenameResult, dir: str, move f: Rewrite, stamp: s
 }
 
 /// Puts back every note written, where it still holds what was written.
-fn RenameResult.stop(mut res: RenameResult, dir: str, done: [Rewrite], why: str) needs { std.sys.Fs, Moves } {
+fn RenameResult.stop(mut res: RenameResult, dir: str, done: [Rewrite], why: str) needs { std.sys.Fs, Moves, Drives } {
     res.values = 0
     res.queries = 0
     res.written = []
@@ -275,7 +275,7 @@ priv fn still_written(dir: str, done: [Rewrite]) -> bool needs { std.sys.Fs } {
 /// only when every note was: until then the old option stays valid. Stopped partway, the notes
 /// written go back as they were and the result's `failure` says why.
 pub fn rename_option(dir: str, tag: str, field: str, from: str, to_as_typed: str, notes: bool, stamp: str) -> RenameResult
-    needs { std.sys.Fs, std.tasks.Tasks, Moves } fails { Error } {
+    needs { std.sys.Fs, std.tasks.Tasks, Moves, Drives } fails { Error } {
     let res = RenameResult {}
     check_option(to_as_typed)?
     let to = trim(to_as_typed).to_owned()

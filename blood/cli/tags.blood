@@ -32,7 +32,7 @@ priv fn put_fields(mut w: std.json.Writer, fields: [grove.core.Field]) {
     w.end_array()
 }
 
-priv fn cmd_tags(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error, std.sys.IoError } {
+priv fn cmd_tags(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     need(args, 1, "tags <graph>")?
     let tags = open_graph(args[0])?.tags()
     print_json { mut w =>
@@ -54,7 +54,7 @@ priv fn cmd_tags(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks
 
 /// Lists what has a tag, with its fields; `Field=value` arguments keep only what matches them
 /// all, as a live query does.
-priv fn cmd_tagged(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error, std.sys.IoError } {
+priv fn cmd_tagged(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     need(args, 2, "tagged <graph> <tag> [Field=value...]")?
     let tag = tag_arg(args[1])?
     let g = open_graph(args[0])?
@@ -115,7 +115,7 @@ priv fn spelled_tag(g: grove.core.Graph, tag: str) -> str fails { grove.core.Err
 }
 
 priv fn cmd_tag(args: [str])
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     need(args, 3, "tag <graph> <page> <tag>")?
     if args.len() > 3 { fail usage("tag <graph> <page> <tag> (quote a tag or page with spaces)") }
     let typed = tag_arg(args[2])?
@@ -153,7 +153,7 @@ priv fn cmd_tag(args: [str])
 }
 
 priv fn cmd_untag(args: [str])
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     need(args, 3, "untag <graph> <page> <tag>")?
     if args.len() > 3 { fail usage("untag <graph> <page> <tag> (quote a tag or page with spaces)") }
     let typed = tag_arg(args[2])?
@@ -201,7 +201,7 @@ priv fn print_look(done: Changed, key: str, value: str) needs { std.sys.Stdio } 
 /// Sets the icon a tag's page names (`none` takes it off), making the tag's page when there is
 /// none. Only the icon's line changes.
 priv fn cmd_tag_icon(args: [str])
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     need(args, 3, "tag-icon <graph> <tag> <icon|none>")?
     if args.len() > 3 { fail usage("tag-icon <graph> <tag> <icon|none> (quote a tag with spaces)") }
     let tag = tag_arg(args[1])?
@@ -226,7 +226,7 @@ priv fn cmd_tag_icon(args: [str])
 /// Sets the colour a tag's page names: one of Grove's, `none` (drawn in the text colour), or
 /// `default` (the line taken off: the tag's own colour again).
 priv fn cmd_tag_color(args: [str])
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     need(args, 3, "tag-color <graph> <tag> <color|none|default>")?
     if args.len() > 3 { fail usage("tag-color <graph> <tag> <color|none|default> (quote a tag with spaces)") }
     let tag = tag_arg(args[1])?
@@ -247,7 +247,7 @@ priv fn cmd_tag_color(args: [str])
 /// Sets one of a page's fields: one a tag of the page defines, or an older property the page has.
 /// A value that does not fit the field's type is refused, saying what it takes.
 priv fn cmd_set(args: [str])
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     need(args, 4, "set <graph> <page> <field> <value>")?
     let field = grove.core.trim(args[2]).to_owned()
     let typed = std.text.join(args[3..].to_vec(), " ")
@@ -350,7 +350,7 @@ priv fn read_plan(raw: [u8]) -> grove.core.TagPlan fails { grove.core.Error } {
 /// Previews moving tags from first blocks that repeat the page's title onto their pages, or with
 /// `--apply` converts exactly the pages a saved preview lists.
 priv fn cmd_migrate_tags(args: [str])
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     if args.len() == 1 {
         let plan = grove.core.plan_page_tags(args[0])?
         print_json { mut w =>

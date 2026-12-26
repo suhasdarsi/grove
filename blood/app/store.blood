@@ -3,7 +3,7 @@
 namespace grove.app
 
 /// What the app needs of the machine.
-pub bundle World = { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, std.sys.FsSys, grove.core.DiskMoves }
+pub bundle World = { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, std.sys.FsSys, grove.core.DriveSys, grove.core.DiskDrives, grove.core.DiskMoves }
 
 const START_PAGE: str = "Getting started"
 const WATCH_MS: i64 = 2500
@@ -19,8 +19,8 @@ pub fn graph_dir(saved: str) -> str needs { std.sys.Env } {
 /// `pages/` was not there and the folder holds no page at all.
 pub fn ensure_graph(dir: str) -> bool needs { World } fails { grove.core.Error } {
     // Only a folder that is not there is a new one: one that cannot be read may hold pages.
-    let fresh = match try std.sys.Fs.stat("$dir/pages") { .Ok(_) => false, .Err(e) => e.kind == std.sys.IoKind.NotFound }
-    if (try std.sys.Fs.stat("$dir/$COPY_MARKER")) is .Ok(_) { fail grove.core.Error.new("this folder contains an unfinished copy") }
+    let fresh = match try grove.core.stat_follow("$dir/pages") { .Ok(_) => false, .Err(e) => e.kind == std.sys.IoKind.NotFound }
+    if (try grove.core.stat_follow("$dir/$COPY_MARKER")) is .Ok(_) { fail grove.core.Error.new("this folder contains an unfinished copy") }
     grove.core.make_dirs("$dir/pages")?
     grove.core.make_dirs("$dir/journals")?
     if !fresh { return false }
@@ -39,7 +39,7 @@ fn launch_folder(saved: str) -> (str, bool, str) needs { World } fails { grove.c
     let usual = graph_dir("")
     let notice = ""
     if saved.len() > 0 && dir == saved && usual != dir {
-        let why = match try std.sys.Fs.stat(dir) {
+        let why = match try grove.core.stat_follow(dir) {
             .Err(e) => e.kind.message()
             .Ok(st) => if st.kind != std.sys.FileKind.Dir { "not a folder" } else {
                 match try ensure_graph(dir) { .Ok(made) => return (dir, made, ""), .Err(e) => e.message.clone() }
@@ -75,6 +75,8 @@ pub fn launch() -> App needs { World } fails { grove.core.Error } {
 }
 
 pub fn open_app(move set: Settings, dir: str, made: bool, notice: str) -> App needs { World } fails { grove.core.Error } {
+    // A save stopped half way, on FAT or exFAT.
+    grove.core.recover_config(dir)
     let carried = grove.core.carry_logseq(dir)
     let g = grove.core.load_graph(dir)?
     let a = App.new(move g, move set, "")
@@ -84,7 +86,7 @@ pub fn open_app(move set: Settings, dir: str, made: bool, notice: str) -> App ne
     a.favorites = []
     for f in read.config.favorites { if !a.is_favorite(f) { a.favorites.push(f.clone()) } }
     a.kept_favorites = a.favorites.clone()
-    a.config_stamp = stamp_of("$dir/${grove.core.CONFIG_FILE}")
+    a.config_stamp = a.stamp_now("$dir/${grove.core.CONFIG_FILE}")
     a.restyle()
     a.load_recent()
     a.show(Place { screen: .Journal })
@@ -147,13 +149,55 @@ pub fn App.tick_clock(mut a: App) needs { World } {
     }
 }
 
-/// What a file looked like when it was last read or written.
-fn stamp_of(path: str) -> str needs { std.sys.Fs } {
-    match try std.sys.Fs.stat(path) { .Ok(s) => "${s.modified.ns} ${s.len} ${s.inode}", .Err(_) => "" }
+// What a file looked like when it was last read or written. FAT32 dates a file to 2 seconds and
+// keeps no change time, so another program's save within that tick, of the same length, would
+// leave it as it was: on FAT and exFAT the bytes are summed too.
+
+/// Longer than the coarsest file time.
+const TICK_NS: i64 = 3_000_000_000
+
+/// How far ahead a file's time is another clock's (FAT32 keeps local time, so a drive moved
+/// between time zones has such files): a save made here now would not carry it.
+const AHEAD_NS: i64 = 900_000_000_000
+
+fn seen_of(path: str) -> (str, i64) needs { std.sys.Fs } {
+    match try grove.core.stat_follow(path) { .Ok(s) => ("${s.modified.ns} ${s.len} ${s.inode}", s.modified.ns), .Err(_) => ("", 0) }
+}
+
+fn sum_of(data: [u8]) -> str {
+    let h = std.crypto.sha256(data)
+    let sum = ""
+    for i in 0..8u64 { sum.push(hex2(h[i])) }
+    sum
+}
+
+/// The stamp of a file known to hold `data`.
+fn stamp_with(path: str, data: [u8]) -> str needs { std.sys.Fs, grove.core.Drives } {
+    let (base, _) = seen_of(path)
+    if base.len() == 0 || !grove.core.Drives.plain(grove.core.parent_dir(path)) { return base }
+    "$base ${sum_of(data)}"
+}
+
+/// The stamp of a file as it is now: it is read only where a sum is needed and the one
+/// remembered may be out of date.
+fn App.stamp_now(mut a: App, path: str) -> str needs { World } {
+    let (base, modified) = seen_of(path)
+    if base.len() == 0 || !grove.core.Drives.plain(grove.core.parent_dir(path)) { return base }
+    if a.sums.get_cloned(path) is .Some(known) {
+        let (was, sum, settled) = known
+        if settled && was == base { return "$base $sum" }
+    }
+    let at = std.sys.Clock.wall().ns
+    let .Ok(data) = try grove.core.read_file(path) else { return base }
+    let sum = sum_of(data.view_of())
+    let age = at - modified
+    // Read after the tick the file is dated in: no later save can carry that time.
+    a.sums.insert(path.clone(), (base.clone(), sum.clone(), age > TICK_NS || age < -AHEAD_NS))
+    "$base $sum"
 }
 
 fn App.stamp_files(mut a: App) needs { World } {
-    for i in 0..a.files.len() { if a.g.pages[i].has_file() { a.files[i].stamp = stamp_of("${a.g.dir}/${a.g.pages[i].file}") } }
+    for i in 0..a.files.len() { if a.g.pages[i].has_file() { a.files[i].stamp = stamp_with("${a.g.dir}/${a.g.pages[i].file}", a.files[i].base.view_of()) } }
     a.watch_at = a.now + WATCH_MS
 }
 
@@ -187,7 +231,6 @@ fn App.save_page(mut a: App, i: u64) -> bool needs { World } {
     loop {
         tries += 1
         let r = try {
-            grove.core.inside(a.g.dir, rel)?
             if grove.core.cloud_placeholder(path) { fail grove.core.Error.new("download the note from iCloud Drive before saving") }
             if !had { grove.core.make_dirs(grove.core.parent_dir(path))? }
             let base = a.files[i].base.clone()
@@ -228,7 +271,7 @@ fn App.save_page(mut a: App, i: u64) -> bool needs { World } {
     a.files[i].had = true
     a.files[i].dirty = false
     a.files[i].restoring = false
-    a.files[i].stamp = stamp_of(path)
+    a.files[i].stamp = stamp_with(path, a.files[i].base.view_of())
     true
 }
 
@@ -253,13 +296,13 @@ pub fn App.watch(mut a: App) needs { World } {
     let again = false
     for sub in ["journals", "pages"] {
         let entries = match try std.sys.Fs.list("${a.g.dir}/$sub") { .Ok(l) => l.clone(), .Err(_) => { return } }
-        for e in entries {
-            if e.kind == std.sys.FileKind.Dir || !grove.core.is_page_file(e.name) { continue }
-            let rel = "$sub/${e.name}"
+        for name in grove.core.listed("${a.g.dir}/$sub", [e.name.clone() for e in entries if e.kind != std.sys.FileKind.Dir]) {
+            if !grove.core.is_page_file(name) { continue }
+            let rel = "$sub/$name"
             seen.insert(rel.clone(), true)
             let path = "${a.g.dir}/$rel"
             let .Some(i) = known.get_cloned(rel) else { again = true; continue }
-            let stamp = stamp_of(path)
+            let stamp = a.stamp_now(path)
             if stamp == a.files[i].stamp || a.files[i].dirty { continue }
             let .Ok(data) = try grove.core.read_file(path) else { continue }
             a.files[i].stamp = move stamp
@@ -422,8 +465,8 @@ fn App.renamed_file(a: App) -> str {
 /// that does not tell them apart.
 fn same_disk_file(dir: str, was: str, now: str) -> bool needs { std.sys.Fs } {
     if now.len() == 0 || grove.core.lower(was) != grove.core.lower(now) { return false }
-    let .Ok(one) = try std.sys.Fs.stat("$dir/$was") else { return false }
-    let .Ok(other) = try std.sys.Fs.stat("$dir/$now") else { return false }
+    let .Ok(one) = try grove.core.stat_follow("$dir/$was") else { return false }
+    let .Ok(other) = try grove.core.stat_follow("$dir/$now") else { return false }
     one.inode == other.inode
 }
 
@@ -552,6 +595,7 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
                     a.rename_back = ""
                     a.say_renamed(from, to, linking)
                     if done.warnings.len() > 0 { a.say(done.warnings[0].clone()) }
+                    if done.stands is .Some(why) { a.say(why.message.clone()) }
                 }
                 .Err(e) => {
                     a.renaming_back = false
@@ -566,6 +610,8 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
         .TrashPage { name } => {
             if !a.all_saved() { return }
             let file = if a.g.find(name) is .Some(p) { a.g.pages[p.to_u64()].file.clone() } else { "" }
+            a.edit = .None
+            a.chosen = .None
             match try a.g.trash(name) {
                 .Ok(_) => {
                     if a.is_favorite(name) { a.change_favorites { list => [f.clone() for f in list if !grove.core.same_name(f, name)] } }
@@ -899,7 +945,7 @@ fn App.change_favorites(mut a: App, edit: |Vec<str>| -> Vec<str>) needs { World 
     if (try grove.core.update_config(a.g.dir, { mut c => c.favorites = edit(c.favorites.clone()); list = c.favorites.clone() })) is .Err(e) { a.favorites = a.kept_favorites.clone(); a.say("Favorites were not changed: ${e.message}"); return }
     a.favorites = unique_names(list)
     a.kept_favorites = a.favorites.clone()
-    a.config_stamp = stamp_of("${a.g.dir}/${grove.core.CONFIG_FILE}")
+    a.config_stamp = a.stamp_now("${a.g.dir}/${grove.core.CONFIG_FILE}")
 }
 
 /// Names without the later ones that differ only in case.
@@ -913,7 +959,7 @@ fn unique_names(names: Vec<str>) -> Vec<str> {
 /// journals are named.
 fn App.read_settings(mut a: App) needs { World } {
     let path = "${a.g.dir}/${grove.core.CONFIG_FILE}"
-    let stamp = stamp_of(path)
+    let stamp = a.stamp_now(path)
     if stamp == a.config_stamp || grove.core.cloud_placeholder(path) { return }
     let read = grove.core.read_config(a.g.dir)
     // A file half written, or not Grove's to read: what is held stays.
@@ -987,7 +1033,7 @@ fn App.open_folder(mut a: App, typed: str, shared: bool) needs { World } {
     let home = std.sys.Env.var_non_empty("HOME") ?? ""
     let dir = if typed.starts_with("~/") { "$home${typed[1..]}" } else { typed.clone() }
     if !dir.starts_with("/") { a.say("Write the folder’s whole path, from /."); return }
-    if (try std.sys.Fs.stat(dir)) is .Err(_) { a.say("There is no folder $dir."); return }
+    if (try grove.core.stat_follow(dir)) is .Err(_) { a.say("There is no folder $dir."); return }
     if !a.all_saved() { return }
     let next = match try { let made = if shared { check_shared(dir)?; false } else { ensure_graph(dir)? }; open_app(a.set.clone(), dir, made, "")? } { .Ok(x) => x.clone(), .Err(e) => { a.say("Could not open $dir: ${e.message}"); return } }
     next.w = a.w
@@ -1066,7 +1112,7 @@ fn App.set_format(mut a: App, format: str) needs { World } {
     let (renamed, linking, taken) = a.days_renamed(format)
     if taken.len() > 0 { a.say("The page \"$taken\" has a journal day's name in that format. Rename it first."); return }
     if (try grove.core.update_config(a.g.dir, { mut c => c.title_format = format.clone() })) is .Err(e) { a.say("Not changed: ${e.message}"); return }
-    a.config_stamp = stamp_of("${a.g.dir}/${grove.core.CONFIG_FILE}")
+    a.config_stamp = a.stamp_now("${a.g.dir}/${grove.core.CONFIG_FILE}")
     a.follow_days(renamed)
     a.reload(false)
     if linking > 0 { a.say("Journals are renamed. Links to days by their old names are not rewritten: $linking ${if linking == 1 { "page has" } else { "pages have" }} one.") }

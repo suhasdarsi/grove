@@ -22,7 +22,14 @@ pub struct ConfigRead {
 /// Reads the graph's settings. Missing, they are what an older graph's `config.edn` says. A file
 /// Grove can't read (it may be the person's own) gives that too, with the problem.
 pub fn read_config(dir: str) -> ConfigRead needs { std.sys.Fs } {
-    let data = match try read_file(std.path.join(dir, CONFIG_FILE)) {
+    let path = std.path.join(dir, CONFIG_FILE)
+    let read = try read_file(path)
+    // A save stopped between its two moves: the file is beside its name.
+    let lost = match read { .Ok(d) => d.len() == 0, .Err(e) => e.kind == .NotFound }
+    if lost {
+        if (try std.sys.Fs.read("$path$HELD_SUFFIX")) is .Ok(held) { if held.len() > 0 { read = .Ok(held.clone()) } }
+    }
+    let data = match read {
         .Ok(d) => d.clone(),
         .Err(e) => {
             let problem = if e.kind == .NotFound { "" } else { unreadable(e.message) }
@@ -75,9 +82,42 @@ priv fn read_edn(dir: str) -> Config needs { std.sys.Fs } {
     c
 }
 
+/// Puts grove/config.json back where a save on FAT or exFAT stopped between its two moves,
+/// leaving it at config.json.held. Beside a whole file it is moved to config.json.<n>.old, so the
+/// next stop finds its name free: it may hold what an error named, so only an empty one (a claim
+/// never used) is removed.
+pub fn recover_config(dir: str) needs { std.sys.Fs } {
+    if (try within(dir, HOME_DIR)) is .Err(_) { return }
+    let path = std.path.join(dir, CONFIG_FILE)
+    let held = "$path$HELD_SUFFIX"
+    let .Ok(st) = try std.sys.Fs.lstat(held) else { return }
+    if st.kind != std.sys.FileKind.File { return }
+    let (there, missing, plain, len) = match try std.sys.Fs.lstat(path) {
+        .Ok(now) => (true, false, now.kind == std.sys.FileKind.File, now.len),
+        .Err(e) => (false, e.kind == std.sys.IoKind.NotFound, false, 0u64),
+    }
+    if st.len > 0 && (missing || there && plain && len == 0) {
+        let _ = try std.sys.Fs.rename(held, path)
+    } else if !there || len == 0 {
+        // Nothing to put there, or to keep it beside.
+    } else if st.len == 0 {
+        let _ = try std.sys.Fs.remove(held)
+    } else {
+        for n in 1..1000u64 {
+            let old = "$path.$n.old"
+            match try std.sys.Fs.open(old, std.sys.OpenHow.CreateNew) {
+                .Ok(fd) => std.sys.Fs.close_quiet(move fd),
+                .Err(e) => { if e.kind == std.sys.IoKind.Exists { continue }; return },
+            }
+            if (try std.sys.Fs.rename(held, old)) is .Err(_) { remove_claim(old) }
+            return
+        }
+    }
+}
+
 /// Changes the settings, keeping every key Grove does not know, and writes them safely. A file
 /// that is not a JSON object is left as it is, with the error.
-pub fn update_config(dir: str, edit: |mut Config| -> ()) needs { std.sys.Fs, Moves } fails { Error } {
+pub fn update_config(dir: str, edit: |mut Config| -> ()) needs { std.sys.Fs, Moves, Drives } fails { Error } {
     let before: Option<Vec<u8>> = .None
     let after: Option<Vec<u8>> = .None
     update_config_keeping(dir, mut before, mut after, edit)?
@@ -86,9 +126,10 @@ pub fn update_config(dir: str, edit: |mut Config| -> ()) needs { std.sys.Fs, Mov
 /// [[update_config]], setting `before` to the bytes the file held and `after` to those it was to
 /// hold, both before writing; `after` stays empty when there is nothing to write.
 fn update_config_keeping(dir: str, mut before: Option<Vec<u8>>, mut after: Option<Vec<u8>>, edit: |mut Config| -> ())
-    needs { std.sys.Fs, Moves } fails { Error } {
+    needs { std.sys.Fs, Moves, Drives } fails { Error } {
     within(dir, HOME_DIR)?
     let path = std.path.join(dir, CONFIG_FILE)
+    recover_config(dir)
     if cloud_placeholder(path) { fail Error.new("download the graph settings in Files or Finder before changing them") }
     let old: Option<Vec<u8>> = match try read_file(path) {
         .Ok(d) => .Some(d.clone()),
@@ -261,7 +302,7 @@ pub fn edn_title_format(edn: str) -> str {
 /// format and favorites once. Nothing is overwritten: a file already at its new place stays, and
 /// a different one goes beside it as `name.1.md`. Every other file in `logseq/` stays. Answers
 /// what could not be done, or nothing.
-pub fn carry_logseq(dir: str) -> str needs { std.sys.Fs, Moves } {
+pub fn carry_logseq(dir: str) -> str needs { std.sys.Fs, Moves, Drives } {
     let old = std.path.join(dir, "logseq")
     let .Ok(st) = try std.sys.Fs.lstat(old) else { return "" }
     if st.kind != std.sys.FileKind.Dir && st.kind != std.sys.FileKind.Symlink { return "" }
@@ -311,7 +352,7 @@ priv struct Carry {
     left: u64 = 0
 }
 
-priv fn Carry.tree(mut c: Carry, from: str, to: str) needs { std.sys.Fs } {
+priv fn Carry.tree(mut c: Carry, from: str, to: str) needs { std.sys.Fs, Moves, Drives } {
     let src = std.path.join(c.dir, from)
     let dst = std.path.join(c.dir, to)
     if is_missing(src) { return }
@@ -325,7 +366,7 @@ priv fn Carry.tree(mut c: Carry, from: str, to: str) needs { std.sys.Fs } {
     c.folder(src, dst, from, to)
 }
 
-priv fn Carry.folder(mut c: Carry, src: str, dst: str, from: str, to: str) needs { std.sys.Fs } {
+priv fn Carry.folder(mut c: Carry, src: str, dst: str, from: str, to: str) needs { std.sys.Fs, Moves, Drives } {
     let entries = match try std.sys.Fs.list(src) {
         .Ok(list) => list.clone(),
         .Err(e) => {
@@ -334,25 +375,30 @@ priv fn Carry.folder(mut c: Carry, src: str, dst: str, from: str, to: str) needs
             return
         }
     }
-    for e in entries {
-        let s = std.path.join(src, e.name)
-        let d = std.path.join(dst, e.name)
-        if e.kind == std.sys.FileKind.Dir {
-            c.folder(s, d, "$from/${e.name}", "$to/${e.name}")
+    let plain = Drives.plain(src)
+    let names = listed(src, [e.name.clone() for e in entries])
+    for i in 0..entries.len() {
+        let name = names[i].clone()
+        let s = std.path.join(src, name)
+        let d = std.path.join(dst, name)
+        if entries[i].kind == std.sys.FileKind.Dir {
+            c.folder(s, d, "$from/$name", "$to/$name")
             continue
         }
+        // macOS's "._x" beside x on such a disk goes where x goes.
+        if plain && name.starts_with("._") { continue }
         // A link below grove/bak is not followed.
         let ready = try { within(c.dir, to)?; make_dirs(dst)?; "" } catch { Error { message, .. } => message.clone() }
         if ready.len() > 0 {
-            c.problems.push("$from/${e.name}: $ready")
+            c.problems.push("$from/$name: $ready")
             continue
         }
-        c.file(s, d, "$from/${e.name}")
+        c.file(s, d, "$from/$name")
     }
     remove_empty_dir(src)
 }
 
-priv fn Carry.file(mut c: Carry, src: str, dst: str, name: str) needs { std.sys.Fs } {
+priv fn Carry.file(mut c: Carry, src: str, dst: str, name: str) needs { std.sys.Fs, Moves, Drives } {
     let stem = without_md(dst).to_owned()
     let ext = if dst.ends_with(".md") { ".md" } else { "" }
     let i: u64 = 0
@@ -367,8 +413,15 @@ priv fn Carry.file(mut c: Carry, src: str, dst: str, name: str) needs { std.sys.
             return
         }
         if linked is .Err(e) {
-            if e.kind != std.sys.IoKind.Exists {
-                if !(is_missing(src) && !is_missing(dst)) { c.problems.push("$name: ${e.kind.message()}") }
+            let why = e.clone()
+            // A disk without links (exFAT, FAT32) moves the file, the same way.
+            if cannot_swap(why.kind) {
+                let moved = try rename_new(src, at)
+                if moved is .Ok(_) { return }
+                if moved is .Err(x) { why = x.clone() }
+            }
+            if why.kind != std.sys.IoKind.Exists {
+                if !(is_missing(src) && !is_missing(dst)) { c.problems.push("$name: ${why.kind.message()}") }
                 return
             }
         }

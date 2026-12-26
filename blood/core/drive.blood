@@ -1,0 +1,91 @@
+/// What kind of drive a folder of notes is on. FAT32 and exFAT have no atomic swap, no exclusive
+/// rename and no hard link, date a file to 2 seconds, and on macOS give accented names back
+/// decomposed.
+namespace grove.core
+
+pub shareable extern service DriveSys {
+    @target(os = "macos") fn statfs(@ptr path: [u8], @ptr mut out: [u8]) -> i32 fails { std.os.Errno } = "statfs";
+    @target(os = "macos") fn string_new(alloc: u64, max: i64) -> u64 = "CFStringCreateMutable";
+    @target(os = "macos") fn string_add(string: u64, @ptr text: [u8], encoding: u32) = "CFStringAppendCString";
+    @target(os = "macos") fn string_compose(string: u64, form: i64) = "CFStringNormalize";
+    @target(os = "macos") fn string_get(string: u64, @ptr mut out: [u8], size: i64, encoding: u32) -> u8 = "CFStringGetCString";
+    @target(os = "macos") fn string_free(string: u64) = "CFRelease";
+}
+
+pub shareable service Drives {
+    /// Whether a folder is on FAT or exFAT. One that can't be asked about counts too: the careful
+    /// way works on any drive.
+    fn plain(dir: str) -> bool;
+    /// A name composed (NFC), as it was typed.
+    fn composed(name: str) -> str;
+    /// Runs once a name is claimed, before anything is moved onto it, and while a page's file is
+    /// moved away: where another program could come in.
+    fn claimed(path: str);
+    fn moved_away(path: str);
+}
+
+/// The size of macOS's `struct statfs`, and where the file system's name is in it.
+priv const STATFS_SIZE: u64 = 2168
+priv const STATFS_KIND: u64 = 72
+priv const UTF8: u32 = 0x0800_0100
+
+pub layer DiskDrives: Drives needs { DriveSys } {
+    fn plain(dir: str) -> bool { plain_drive(dir) }
+    fn composed(name: str) -> str { compose(name) }
+    fn claimed(path: str) {}
+    fn moved_away(path: str) {}
+}
+
+/// Whether the drive under a folder is FAT or exFAT, asked of the system.
+pub fn plain_drive(dir: str) -> bool needs { DriveSys } {
+    if std.os.target() != std.os.Os.MacOs { return false }
+    let bytes: [u8] = dir
+    let path = bytes.to_vec()
+    path.push(0)
+    let out: Vec<u8> = [0 for _ in 0..STATFS_SIZE]
+    if (try DriveSys.statfs(path.view_of(), mut out)) is .Err(_) { return true }
+    let kind = out.view_of()[STATFS_KIND..STATFS_KIND + 16].to_vec()
+    kind.truncate(std.bytes.find_byte(kind.view_of(), 0, kind.len(), 0))
+    std.bytes.eq(kind.view_of(), "msdos") || std.bytes.eq(kind.view_of(), "exfat")
+}
+
+/// A name composed by CoreFoundation.
+pub fn compose(name: str) -> str needs { DriveSys } {
+    if std.os.target() != std.os.Os.MacOs { return name.clone() }
+    let ascii = true
+    for i in 0..name.len() { if name.byte(i) >= 0x80 { ascii = false; break } }
+    if ascii { return name.clone() }
+    let bytes: [u8] = name
+    let text = bytes.to_vec()
+    text.push(0)
+    let string = DriveSys.string_new(0, 0)
+    if string == 0 { return name.clone() }
+    defer DriveSys.string_free(string)
+    DriveSys.string_add(string, text.view_of(), UTF8)
+    DriveSys.string_compose(string, 2)
+    // Composed text is no longer than what it was made of, but for a few letters.
+    let out: Vec<u8> = [0 for _ in 0..name.len() * 3 + 16]
+    let room: i64 = out.len().to_i64()
+    if DriveSys.string_get(string, mut out, room, UTF8) == 0 { return name.clone() }
+    out.truncate(std.bytes.find_byte(out.view_of(), 0, out.len(), 0))
+    text_of(out)
+}
+
+/// How to read the names a listing of `dir` returned. On FAT and exFAT macOS gives them
+/// decomposed, however they were written, and a [[link]] typed the usual way would not match
+/// them: they are composed again where the composed name opens the file. The drive's own names
+/// can't be acted on: exFAT won't remove a file by its decomposed name, nor FAT32 move it away.
+pub fn listed(dir: str, move names: Vec<str>) -> Vec<str> needs { std.sys.Fs, Drives } {
+    if !Drives.plain(dir) { return move names }
+    for i in 0..names.len() {
+        let composed = Drives.composed(names[i])
+        if composed != names[i] && (try std.sys.Fs.lstat("$dir/$composed")) is .Ok(_) { names[i] = move composed }
+    }
+    move names
+}
+
+/// [[listed]] of one name.
+pub fn listed_name(dir: str, name: str) -> str needs { std.sys.Fs, Drives } {
+    let names = listed(dir, [name.clone()])
+    names[0].clone()
+}

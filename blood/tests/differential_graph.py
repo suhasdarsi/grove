@@ -230,8 +230,11 @@ def case(a, b, seed, base):
     r = random.Random(seed)
     one, two, home = ["%s/%d-%s" % (base, seed, x) for x in ("a", "b", "home")]
     os.makedirs(home)
+    # Written twice, not copied: on FAT32 a copy takes the decomposed names a listing gives.
+    state = r.getstate()
     graph(r, one)
-    shutil.copytree(one, two)
+    r.setstate(state)
+    graph(r, two)
     try:
         for cmd, args in commands(r):
             args = aimed(r, cmd, args, lambda *q: json.loads(run(a, home, one, q[0], list(q[1:]), b"")[1] or b"null"))
@@ -282,7 +285,7 @@ def main():
     a, b = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
     count = int(sys.argv[3]) if len(sys.argv) > 3 else 1000
     first = int(sys.argv[4]) if len(sys.argv) > 4 else 1
-    with tempfile.TemporaryDirectory() as base, concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as base, concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
         bad = [x for x in pool.map(lambda s: case(a, b, s, base), range(first, first + count)) if x]
     for x in bad[:12]:
         print(x)

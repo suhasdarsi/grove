@@ -1,0 +1,510 @@
+/// Notes on FAT32 and exFAT, which have no atomic swap, no exclusive rename and no hard link. Run
+/// as usual these stand in for such a drive on the one they are on; `tests/disks.py` runs them,
+/// and every other flow test, on real ones.
+namespace grove.app
+
+const WAS: str = "- read\n"
+const OURS: str = "- ours\n"
+const THEIRS: str = "- theirs\n"
+
+fn bytes_of(text: str) -> Vec<u8> {
+    let bytes: [u8] = text
+    bytes.to_vec()
+}
+
+/// A drive with no atomic steps, whatever the folder is really on.
+layer Plain: grove.core.Drives needs { grove.core.DriveSys } {
+    fn plain(dir: str) -> bool { true }
+    fn composed(name: str) -> str { grove.core.compose(name) }
+    fn claimed(path: str) {}
+    fn moved_away(path: str) {}
+}
+
+/// [[Plain]], with another program that comes in while a name is claimed or a file is away.
+/// `what` says what it does; `at` is a file of its own for it.
+layer Meddled(what: u64, at: str): grove.core.Drives needs { grove.core.DriveSys, std.sys.Fs } {
+    fn plain(dir: str) -> bool { true }
+    fn composed(name: str) -> str { grove.core.compose(name) }
+    fn claimed(path: str) {
+        // Writes over the claimed name, or moves a file of its own there.
+        if what == 1 { let _ = try std.sys.Fs.write(path, bytes_of("- theirs\n")) }
+        if what == 2 { let _ = try std.sys.Fs.write(at, bytes_of("- theirs\n")); let _ = try std.sys.Fs.rename(at, path) }
+    }
+    fn moved_away(path: str) {
+        // Makes a file where the page's was.
+        if what == 3 { let _ = try std.sys.Fs.write(path, bytes_of("- theirs\n")) }
+        // Writes into the file moved away, as through a handle opened before.
+        if what == 4 {
+            if (try std.sys.Fs.read(at)) is .Ok(data) {
+                let text = grove.core.text_of(data)
+                if !text.ends_with("- theirs\n") { let _ = try std.sys.Fs.write(at, bytes_of("$text- theirs\n")) }
+            }
+        }
+        // Notes what it finds between the two moves.
+        if what == 5 {
+            let there = (try std.sys.Fs.lstat(path)) is .Ok(_)
+            // `at` is a file in the graph's folder; `path` may be on another drive.
+            let held = match try std.sys.Fs.read("${grove.core.parent_dir(at)}/grove/.recycle/pages_P.md") { .Ok(d) => grove.core.text_of(d), .Err(_) => "(none)" }
+            let _ = try std.sys.Fs.write(at, bytes_of("$there $held"))
+        }
+    }
+}
+
+/// The disk fails to move the first file into place.
+layer FirstMoveFails: grove.core.Moves needs { std.sys.Fs } {
+    fn publish(tmp: str, path: str) fails { std.sys.IoError } {
+        let name = std.path.file_name_in(std.path.host_flavor(), tmp) ?? ""
+        let code = if name.starts_with(".grove-") && !name.starts_with(".grove-held-") { std.os.EIO } else { std.os.ENOTSUP }
+        fail std.sys.io_of(code, path)
+    }
+    fn swap(a: str, b: str) fails { std.sys.IoError } { fail std.sys.io_of(std.os.ENOTSUP, b) }
+}
+
+/// A folder of notes with one page and a day, and the page's path.
+fn plain_notes() -> (str, str) needs { World, std.sys.Env.TestControl } fails { grove.core.Error } {
+    let home = made_home()?
+    let dir = "$home/notes"
+    for sub in ["pages", "journals"] { grove.core.make_dirs("$dir/$sub")? }
+    grove.core.write_atomic("$dir/pages/P.md", WAS)?
+    grove.core.write_atomic("$dir/journals/2026_12_01.md", "- j\n")?
+    (dir, "$dir/pages/P.md")
+}
+
+/// What a folder holds, without macOS's "._x" files.
+fn in_folder(dir: str) -> Vec<str> needs { World } {
+    let out: Vec<str> = []
+    if (try std.sys.Fs.list(dir)) is .Ok(entries) { for e in entries { if !e.name.starts_with("._") { out.push(e.name.clone()) } } }
+    out.sort()
+    out
+}
+
+fn words(path: str) -> str needs { World } {
+    match try grove.core.read_file(path) { .Ok(d) => grove.core.text_of(d), .Err(_) => "(none)" }
+}
+
+fn kept_of(dir: str) -> str needs { World } { words("$dir/${grove.core.REPLACED_DIR}/pages_P.md") }
+
+/// Saves, and answers why not.
+fn saved(page: str, old: Option<str>, new: str) -> str needs { World } {
+    let bytes: [u8] = new
+    let done = match old {
+        .Some(o) => { let was: [u8] = o; try grove.core.replace_file(page, .Some(was), bytes) }
+        .None => try grove.core.replace_file(page, .None, bytes)
+    }
+    match done { .Ok(_) => "", .Err(e) => e.message.clone() }
+}
+
+test "a save on a plain drive keeps the version it replaced, one for each page" {
+    provide { World } { provide { std.sys.Env.Test } { provide { Plain } { provide { grove.core.DiskMoves } {
+        let (dir, page) = plain_notes()?
+        assert saved(page, .Some(WAS.clone()), OURS) == ""
+        assert words(page) == OURS && kept_of(dir) == WAS
+        assert saved(page, .Some(OURS.clone()), "- two\n") == ""
+        assert words(page) == "- two\n" && kept_of(dir) == OURS
+        assert in_folder("$dir/pages") == ["P.md"]
+        assert grove.core.list_recycled(dir)?.len() == 0
+        // Nor over a change made meanwhile.
+        assert saved(page, .Some(OURS.clone()), "- three\n").contains("changed on disk")
+        assert words(page) == "- two\n" && in_folder("$dir/pages") == ["P.md"]
+        // A new page is never put over a file.
+        assert saved(page, .None, OURS).contains("changed on disk")
+        assert words(page) == "- two\n" && in_folder("$dir/pages") == ["P.md"]
+        assert saved("$dir/pages/New.md", .None, OURS) == ""
+        assert words("$dir/pages/New.md") == OURS
+        clear_folder(grove.core.parent_dir(dir))
+    } } } }
+}
+
+test "between the two moves a page's old text is in Trash, where it can be restored" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let (dir, page) = plain_notes()?
+        let seen = "$dir/seen"
+        provide { Meddled(5, seen.clone()) } { provide { grove.core.DiskMoves } {
+            assert saved(page, .Some(WAS.clone()), OURS) == ""
+        } }
+        assert words(seen) == "false $WAS"
+        assert words(page) == OURS && grove.core.list_recycled(dir)?.len() == 0
+        clear_folder(grove.core.parent_dir(dir))
+    } }
+}
+
+test "a file made between the two moves stays, and so does the old text" {
+    provide { World } { provide { std.sys.Env.Test } { provide { Meddled(3, "") } { provide { grove.core.DiskMoves } {
+        let (dir, page) = plain_notes()?
+        assert saved(page, .Some(WAS.clone()), OURS).contains("changed on disk")
+        assert words(page) == THEIRS && kept_of(dir) == WAS
+        assert in_folder("$dir/pages") == ["P.md"]
+        clear_folder(grove.core.parent_dir(dir))
+    } } } }
+}
+
+test "a write into the file moved away is noticed, and goes back" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let (dir, page) = plain_notes()?
+        provide { Meddled(4, "$dir/grove/.recycle/pages_P.md") } { provide { grove.core.DiskMoves } {
+            assert saved(page, .Some(WAS.clone()), OURS).contains("changed on disk")
+        } }
+        assert words(page) == "$WAS$THEIRS"
+        assert in_folder("$dir/pages") == ["P.md"]
+        clear_folder(grove.core.parent_dir(dir))
+    } }
+}
+
+test "a disk error between the two moves puts the file back" {
+    provide { World } { provide { std.sys.Env.Test } { provide { Plain } { provide { FirstMoveFails } {
+        let (dir, page) = plain_notes()?
+        let why = saved(page, .Some(WAS.clone()), OURS)
+        assert why.len() > 0 && !why.contains("changed on disk")
+        assert words(page) == WAS && in_folder("$dir/pages") == ["P.md"]
+        clear_folder(grove.core.parent_dir(dir))
+    } } } }
+}
+
+test "another program's file over a claimed name is never written over" {
+    for what in [1u64, 2] {
+        provide { World } { provide { std.sys.Env.Test } {
+            let (dir, page) = plain_notes()?
+            assert (try std.sys.Fs.remove(page)) is .Ok(_)
+            provide { Meddled(what, "$dir/other") } { provide { grove.core.DiskMoves } {
+                assert saved(page, .None, OURS).contains("changed on disk")
+            } }
+            assert words(page) == THEIRS && in_folder("$dir/pages") == ["P.md"]
+            clear_folder(grove.core.parent_dir(dir))
+        } }
+    }
+}
+
+test "the \"._x\" files of such a drive are no deleted pages" {
+    provide { World } { provide { std.sys.Env.Test } { provide { Plain } { provide { grove.core.DiskMoves } {
+        let (dir, _) = plain_notes()?
+        for rel in ["pages/._P.md", "pages_._P.md", "2/journals/._P.md"] {
+            grove.core.make_dirs(grove.core.parent_dir("$dir/grove/.recycle/$rel"))?
+            grove.core.write_atomic("$dir/grove/.recycle/$rel", "x")?
+        }
+        assert grove.core.list_recycled(dir)?.len() == 0
+        clear_folder(grove.core.parent_dir(dir))
+    } } } }
+}
+
+test "settings left beside their name by a stopped save are read, and put back" {
+    provide { World } { provide { std.sys.Env.Test } { provide { Plain } { provide { grove.core.DiskMoves } {
+        let was = "{\"journalTitleFormat\":\"yyyy-MM-dd\",\"favorites\":[\"Apple\"],\"mine\":1}"
+        // Stopped with the file moved aside, or with its name claimed and nothing in it.
+        for claimed in [false, true] {
+            let (dir, _) = plain_notes()?
+            let path = "$dir/${grove.core.CONFIG_FILE}"
+            grove.core.make_dirs(grove.core.parent_dir(path))?
+            grove.core.write_atomic("$path${grove.core.HELD_SUFFIX}", was)?
+            if claimed { grove.core.write_atomic(path, "")? }
+            let read = grove.core.read_config(dir)
+            assert read.problem == "" && read.config.favorites == ["Apple"] && read.config.format() == "yyyy-MM-dd"
+            grove.core.recover_config(dir)
+            assert words(path) == was
+            grove.core.update_config(dir, { mut c => c.favorites = ["Kiwi"] })?
+            let now = words(path)
+            assert now.contains("\"mine\": 1") && now.contains("yyyy-MM-dd") && now.contains("Kiwi")
+            assert !in_folder("$dir/grove").contains("config.json.held")
+            clear_folder(grove.core.parent_dir(dir))
+        }
+        // Beside a whole file it is kept, out of the next save's way; an empty claim goes.
+        let (dir, _) = plain_notes()?
+        let path = "$dir/${grove.core.CONFIG_FILE}"
+        grove.core.make_dirs(grove.core.parent_dir(path))?
+        grove.core.write_atomic(path, "{\"favorites\":[\"Now\"]}")?
+        grove.core.write_atomic("$path.held", "{\"favorites\":[\"Before\"]}")?
+        grove.core.recover_config(dir)
+        assert words("$path.1.old") == "{\"favorites\":[\"Before\"]}" && words("$path.held") == "(none)"
+        grove.core.write_atomic("$path.held", "")?
+        grove.core.recover_config(dir)
+        assert words("$path.held") == "(none)" && words("$path.2.old") == "(none)" && words(path) == "{\"favorites\":[\"Now\"]}"
+        clear_folder(grove.core.parent_dir(dir))
+    } } } }
+}
+
+test "deleting or renaming a page forgets the version kept of it" {
+    provide { World } { provide { std.sys.Env.Test } { provide { Plain } { provide { grove.core.DiskMoves } {
+        let (dir, page) = plain_notes()?
+        assert saved(page, .Some(WAS.clone()), "- secret\n") == "" && kept_of(dir) == WAS
+        let g = grove.core.load_graph(dir)?
+        let done = g.rename("P", "Q", grove.core.backup_stamp())?
+        assert done.stands is .None && kept_of(dir) == "(none)"
+        assert (try std.sys.Fs.rename("$dir/pages/Q.md", page)) is .Ok(_)
+        grove.core.write_atomic(page, WAS)?
+        assert saved(page, .Some(WAS.clone()), "- secret\n") == "" && kept_of(dir) == WAS
+        let again = grove.core.load_graph(dir)?
+        let _ = again.trash("P")?
+        assert kept_of(dir) == "(none)"
+        clear_folder(grove.core.parent_dir(dir))
+    } } } }
+}
+
+test "with nowhere to keep the version replaced, nothing is left beside the page" {
+    provide { World } { provide { std.sys.Env.Test } { provide { Plain } { provide { grove.core.DiskMoves } {
+        let (dir, page) = plain_notes()?
+        grove.core.make_dirs("$dir/grove")?
+        grove.core.write_atomic("$dir/${grove.core.RECYCLE_DIR}", "in the way")?
+        assert saved(page, .Some(WAS.clone()), OURS) == ""
+        assert words(page) == OURS && in_folder("$dir/pages") == ["P.md"]
+        clear_folder(grove.core.parent_dir(dir))
+    } } } }
+}
+
+test "a name a drive gives back decomposed reads as it was typed, and can be acted on" {
+    provide { World } { provide { std.sys.Env.Test } { provide { Plain } { provide { grove.core.DiskMoves } {
+        let name = "Café 가"
+        assert grove.core.Drives.composed("Cafe\u{301}") == "Café"
+        let (dir, _) = plain_notes()?
+        grove.core.write_atomic("$dir/pages/$name.md", "- c\n")?
+        grove.core.write_atomic("$dir/pages/Link.md", "- [[$name]]\n")?
+        let g = grove.core.load_graph(dir)?
+        let .Some(p) = g.find(name) else { assert false; return }
+        assert g.pages[p.to_u64()].name == name && g.pages[p.to_u64()].file == "pages/$name.md"
+        let _ = g.trash(name)?
+        let list = grove.core.list_recycled(dir)?
+        assert list.len() == 1 && list[0].page == name
+        let _ = grove.core.restore(dir, list[0].file, "")?
+        let again = grove.core.load_graph(dir)?
+        let _ = again.trash(name)?
+        let purged = grove.core.list_recycled(dir)?
+        assert purged.len() == 1
+        let done = grove.core.purge_entries(dir, purged, false)?
+        assert done.failure == "" && grove.core.list_recycled(dir)?.len() == 0
+        // And moved by that name out of logseq/.
+        grove.core.make_dirs("$dir/logseq/bak/pages/$name")?
+        grove.core.write_atomic("$dir/logseq/bak/pages/$name/old.md", "- kept\n")?
+        grove.core.make_dirs("$dir/grove/bak/pages")?
+        grove.core.write_atomic("$dir/grove/bak/pages/other.md", "- kept\n")?
+        assert grove.core.carry_logseq(dir) == ""
+        assert in_folder(dir).contains("grove") && !in_folder(dir).contains("logseq")
+        assert words("$dir/grove/bak/pages/$name/old.md") == "- kept\n"
+        clear_folder(grove.core.parent_dir(dir))
+    } } } }
+}
+
+// ---- the app on such a drive
+
+test "a page is made, saved, renamed, deleted and restored on a plain drive" {
+    provide { World } { provide { std.sys.Env.Test } { provide { Plain } { provide { grove.core.DiskMoves } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Links.md", "- see [[Thing]]\n")])?
+        h.page("Thing")
+        assert h.press("Start writing")
+        h.type("first")
+        h.key("Escape")
+        assert h.file("pages/Thing.md") == "- first\n"
+        assert h.at("first")
+        h.type(" more")
+        h.key("Escape")
+        assert h.file("pages/Thing.md") == "- first more\n"
+        h.a.todo.push(.Rename { from: "Thing", to: "Other" })
+        h.go()
+        assert h.file("pages/Other.md") == "- first more\n" && h.file("pages/Links.md") == "- see [[Other]]\n"
+        assert h.file("pages/Thing.md") == "(none)"
+        h.a.todo.push(.TrashPage { name: "Other" })
+        h.go()
+        assert h.file("pages/Other.md") == "(none)"
+        let list = grove.core.list_recycled(h.dir)?
+        assert list.len() == 1 && list[0].page == "Other"
+        h.a.todo.push(.LoadTrash)
+        h.a.todo.push(.Restore { file: list[0].file.clone(), name: "" })
+        h.go()
+        assert h.file("pages/Other.md") == "- first more\n"
+        // An empty page's file too.
+        grove.core.write_atomic("${h.dir}/pages/Empty.md", "")?
+        h.a.watch_at = 0
+        h.a.watch()
+        h.go()
+        h.a.todo.push(.TrashPage { name: "Empty" })
+        h.go()
+        let gone = grove.core.list_recycled(h.dir)?
+        assert gone.len() == 1 && gone[0].page == "Empty"
+        h.a.todo.push(.LoadTrash)
+        h.a.todo.push(.Restore { file: gone[0].file.clone(), name: "" })
+        h.go()
+        assert h.file("pages/Empty.md") == ""
+        clear_folder(home)
+    } } } }
+}
+
+/// `touch -r`: gives `to` the time of `from`.
+fn date_as(from: str, to: str) needs { World } {
+    let c = std.sys.command("/usr/bin/touch")
+    for x in ["-r", from.clone(), to.clone()] { std.sys.arg(mut c, x) }
+    let _done: Option<std.sys.Output> = try std.sys.Process.run(c)
+}
+
+/// Another program's save that leaves a file's length and time as they were.
+fn same_length_save(path: str, text: str) needs { World } {
+    let ref = "$path.time"
+    assert (try std.sys.Fs.write(ref, [])) is .Ok(_)
+    date_as(path, ref)
+    assert (try std.sys.Fs.write(path, bytes_of(text))) is .Ok(_)
+    date_as(ref, path)
+    assert (try std.sys.Fs.remove(ref)) is .Ok(_)
+}
+
+test "a save of the same length and time is seen on a plain drive, in a page open or not" {
+    provide { World } { provide { std.sys.Env.Test } { provide { Plain } { provide { grove.core.DiskMoves } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- alpha\n"), ("pages/q.md", "- gamma\n")])?
+        h.page("p")
+        same_length_save("${h.dir}/pages/p.md", "- omega\n")
+        same_length_save("${h.dir}/pages/q.md", "- delta\n")
+        h.a.watch_at = 0
+        h.a.watch()
+        h.go()
+        assert h.sees("omega") && !h.sees("alpha")
+        h.page("q")
+        assert h.sees("delta")
+        clear_folder(home)
+    } } } }
+}
+
+test "a copy onto a plain drive that stops is taken back, and another program's file stays" {
+    provide { World } { provide { std.sys.Env.Test } { provide { Plain } { provide { grove.core.DiskMoves } {
+        let home = made_home()?
+        let from = "$home/from"
+        let to = "$home/to"
+        for d in ["$from/pages", "$to/pages", "$to/journals"] { grove.core.make_dirs(d)? }
+        grove.core.write_atomic("$from/pages/a.md", "- a\n")?
+        grove.core.write_atomic("$from/pages/empty.md", "")?
+        grove.core.write_atomic("$to/$COPY_MARKER", "")?
+        let made: Vec<Made> = []
+        copy_note(from, to, CopyFile { from: "pages/a.md", to: "pages/a.md" }, mut made)?
+        copy_note(from, to, CopyFile { from: "pages/empty.md", to: "pages/empty.md" }, mut made)?
+        grove.core.write_atomic("$to/pages/a.md", "- theirs\n")?
+        undo_copy(to, made)
+        assert words("$to/pages/a.md") == "- theirs\n" && in_folder("$to/pages") == ["a.md"]
+        clear_folder(home)
+    } } } }
+}
+
+test "an accented page given back decomposed is one page: found, renamed, and copied as typed" {
+    provide { World } { provide { std.sys.Env.Test } { provide { Plain } { provide { grove.core.DiskMoves } {
+        let home = made_home()?
+        // A real FAT32 drive moves a file only by the form of the name it was made with, and
+        // gives it back decomposed either way; Grove makes them composed.
+        let made = if test_disk().len() > 0 { "pages/Café.md" } else { "pages/Cafe\u{301}.md" }
+        let h = begin(home, [(made, "- coffee\n"), ("pages/Links.md", "- see [[Café]]\n"), ("pages/._lone.md", "mine\n"), ("pages/._Links.md", "shadow\n")])?
+        h.page("Café")
+        assert h.sees("coffee")
+        h.a.watch_at = 0
+        h.a.watch()
+        h.go()
+        assert h.a.g.pages[h.a.page.to_u64()].file == "pages/Café.md" && h.sees("coffee")
+        let to = "$home/copy"
+        grove.core.make_dirs(to)?
+        copy_graph(h.dir, to)?
+        // A "._x" with no x is the user's own.
+        assert words("$to/pages/._lone.md") == "mine\n" && words("$to/pages/._Links.md") != "shadow\n"
+        // A real exFAT or FAT32 drive gives names back decomposed.
+        let names = in_folder("$to/pages")
+        let written = if test_disk().len() > 0 { grove.core.listed("$to/pages", move names) } else { move names }
+        assert written.contains("Café.md")
+        h.a.todo.push(.Rename { from: "Café", to: "Thé" })
+        h.go()
+        assert h.file("pages/Thé.md") == "- coffee\n" && h.file("pages/Links.md") == "- see [[Thé]]\n"
+        clear_folder(home)
+    } } } }
+}
+
+// ---- only on real drives, under tests/disks.py
+
+test "a run on a test drive is really on it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let disk = test_disk()
+        if disk.len() == 0 { return }
+        let home = made_home()?
+        assert home.contains(std.path.file_name(disk) ?? disk) && grove.core.plain_drive(home)
+        clear_folder(home)
+    } }
+}
+
+test "pages on another drive than Trash are saved, and their old text kept" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let disk = test_disk()
+        if disk.len() == 0 { return }
+        let near = std.r#test.TempDir.with_prefix("grove-update-flow-") ?? fail grove.core.Error.new("no temporary folder")
+        let dir = "${near.keep()}/notes"
+        let usb = "$disk/elsewhere/pages"
+        for d in ["$dir/journals", usb.clone()] { grove.core.make_dirs(d)? }
+        let c = std.sys.command("/bin/ln")
+        for x in ["-s", usb.clone(), "$dir/pages"] { std.sys.arg(mut c, x) }
+        let _done: Option<std.sys.Output> = try std.sys.Process.run(c)
+        let page = "$dir/pages/P.md"
+        grove.core.write_atomic(page, WAS)?
+        let seen = "$dir/seen"
+        provide { Meddled(5, seen.clone()) } { provide { grove.core.DiskMoves } {
+            assert saved(page, .Some(WAS.clone()), OURS) == ""
+        } }
+        assert words(seen) == "false $WAS"
+        assert words(page) == OURS && kept_of(dir) == WAS && grove.core.list_recycled(dir)?.len() == 0
+        assert in_folder(usb) == ["P.md"]
+        clear_folder(grove.core.parent_dir(dir))
+    } }
+}
+
+// ---- a notes folder with links in it
+
+/// Makes a link at `at` to `to`.
+fn link(to: str, at: str) needs { World } {
+    let c = std.sys.command("/bin/ln")
+    for x in ["-s", to.clone(), at.clone()] { std.sys.arg(mut c, x) }
+    let _done: Option<std.sys.Output> = try std.sys.Process.run(c)
+}
+
+test "a notes folder whose pages and days are links is used as any other" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let dir = "$home/notes"
+        let pages = "$home/elsewhere/pages"
+        let days = "$home/elsewhere/days"
+        for d in [dir.clone(), pages.clone(), days.clone()] { grove.core.make_dirs(d)? }
+        link(pages, "$dir/pages")
+        link(days, "$dir/journals")
+        grove.core.write_atomic("$pages/P.md", "- read\n")?
+        grove.core.write_atomic("$home/elsewhere/Own.md", "- own\n")?
+        link("$home/elsewhere/Own.md", "$dir/pages/Own.md")
+        let h = begin(home, [])?
+        assert h.a.g.find("P") is .Some(_) && h.a.g.find("Own") is .Some(_)
+        h.page("P")
+        assert h.at("read")
+        h.type(" and written")
+        let _ = h.a.save(true)
+        assert "${h.a.notice}|${words("$pages/P.md")}" == "|- read and written\n"
+        // A change another program makes through the link is seen.
+        h.page("Own")
+        grove.core.write_atomic("$home/elsewhere/Own.md", "- theirs\n")?
+        h.a.watch_at = 0
+        h.a.watch()
+        h.go()
+        assert h.sees("theirs")
+        assert h.at("theirs")
+        h.type(" and mine")
+        let _ = h.a.save(true)
+        assert h.a.notice == "" || h.a.notice.contains("reloaded")
+        assert words("$home/elsewhere/Own.md") == "- theirs and mine\n"
+        assert (try std.sys.Fs.lstat("$dir/pages/Own.md")) is .Ok(st) && st.kind == std.sys.FileKind.Symlink
+        h.page("Made")
+        h.press("Start writing")
+        h.type("new page")
+        assert h.file("pages/Made.md") == "- new page\n" && words("$pages/Made.md") == "- new page\n"
+        h.a.todo.push(.Rename { from: "P", to: "Q" })
+        h.go()
+        assert words("$pages/Q.md") == "- read and written\n" && words("$pages/P.md") == "(none)"
+        h.page("Q")
+        h.a.todo.push(.TrashPage { name: "Q" })
+        h.go()
+        assert words("$pages/Q.md") == "(none)"
+        let gone = grove.core.list_recycled(dir)?
+        assert gone.len() == 1
+        h.a.todo.push(.LoadTrash)
+        h.go()
+        h.a.todo.push(.Restore { file: gone[0].file.clone(), name: "" })
+        h.go()
+        // Restore is refused, as Go refuses it: it writes nothing through a link out of the folder.
+        assert h.a.notice.contains("leads outside the graph") && words("$pages/Q.md") == "(none)"
+        assert grove.core.list_recycled(dir)?.len() == 1
+        clear_folder(home)
+    } }
+}

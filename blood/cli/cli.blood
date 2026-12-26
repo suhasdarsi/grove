@@ -3,10 +3,10 @@
 namespace grove.cli
 
 /// What the command needs of the machine.
-pub bundle Machine = { std.sys.Host, std.tasks.PoolTasks, std.sys.FsSys, grove.core.DiskMoves }
+pub bundle Machine = { std.sys.Host, std.tasks.PoolTasks, std.sys.FsSys, grove.core.DriveSys, grove.core.DiskDrives, grove.core.DiskMoves }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, std.sys.FsSys, grove.core.DiskMoves } { run_with(std.os.args()) }
+    provide { std.sys.Host, std.tasks.PoolTasks, std.sys.FsSys, grove.core.DriveSys, grove.core.DiskDrives, grove.core.DiskMoves } { run_with(std.os.args()) }
 }
 
 /// Runs the command with `args`, for this program or the app's. Gives the exit status.
@@ -79,14 +79,14 @@ priv fn plain(args: [str], flags: [str]) -> Vec<str> { [a.clone() for a in args 
 priv fn note(message: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("grove: $message") }
 
 /// Reads the graph, saying on standard error what could not be read of it.
-priv fn open_graph(dir: str) -> grove.core.Graph needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error } {
+priv fn open_graph(dir: str) -> grove.core.Graph needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, grove.core.Drives } fails { grove.core.Error } {
     let g = grove.core.load_graph(dir)?
     for w in g.warnings { note(w) }
     g
 }
 
 priv fn run(all: Vec<str>)
-    needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.tasks.Tasks, grove.core.Moves }
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.tasks.Tasks, grove.core.Moves, grove.core.Drives }
     fails { grove.core.Error, std.sys.IoError } {
     if all.len() == 0 { fail bad("usage: grove <command> [args...]; grove help explains them") }
     let cmd = all[0].clone()

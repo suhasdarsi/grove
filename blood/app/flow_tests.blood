@@ -85,10 +85,22 @@ fn people() -> Vec<(str, str)> {
     ]
 }
 
+/// The drive these tests are to run on, or nothing. Asked of a program, as the test's own
+/// environment starts empty.
+fn test_disk() -> str needs { World } {
+    let c = std.sys.command("/usr/bin/printenv")
+    std.sys.arg(mut c, "GROVE_TEST_DISK")
+    let done: Option<std.sys.Output> = try std.sys.Process.run(c)
+    match done { .Some(out) => grove.core.trim(out.stdout).to_owned(), .None => "" }
+}
+
 /// A folder of its own under the system's temporary one, which is also the home folder there. Its
 /// name is one that [[clear_folder]] takes.
 fn made_home() -> str needs { World, std.sys.Env.TestControl } fails { grove.core.Error } {
-    let t = std.r#test.TempDir.with_prefix("grove-update-flow-") ?? fail grove.core.Error.new("no temporary folder")
+    // tests/disks.py has the folders made on an exFAT or FAT32 drive of its own.
+    let disk = test_disk()
+    let t = if disk.len() > 0 { std.r#test.TempDir.new_in(disk, "grove-update-flow-") ?? fail grove.core.Error.new("no temporary folder") }
+        else { std.r#test.TempDir.with_prefix("grove-update-flow-") ?? fail grove.core.Error.new("no temporary folder") }
     let dir = t.keep()
     std.sys.Env.Test.set("HOME", dir)
     std.sys.Env.Test.set("GROVE_NO_OPEN", "1")

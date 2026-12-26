@@ -27,7 +27,7 @@ priv fn put_rename(mut w: std.json.Writer, r: grove.core.RenameResult) {
 /// Renames a choice field's option in the tag's definition and, unless `--definition-only`, in
 /// every note's value of it.
 priv fn cmd_rename_option(args: [str])
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     let rest = plain(args, ["--definition-only"])
     if rest.len() != 5 { fail usage("rename-option <graph> <tag> <field> <from> <to> [--definition-only]") }
     let tag = tag_arg(rest[1])?
@@ -64,7 +64,7 @@ priv fn put_left(mut w: std.json.Writer, list: [grove.core.QueryNote]) {
 /// Renames a tag's field in its definition, every note's line of it and the tag's live queries
 /// naming it; `--dry-run` counts and writes nothing.
 priv fn cmd_rename_field(args: [str])
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     let rest = plain(args, ["--dry-run"])
     if rest.len() != 4 { fail usage("rename-field <graph> <tag> <old> <new> [--dry-run]") }
     let tag = tag_arg(rest[1])?
@@ -124,7 +124,7 @@ priv fn put_deletions(mut w: std.json.Writer, name: str, list: [grove.core.Delet
 /// removes the fields only it defined from those notes too; `--dry-run` prints the same result
 /// and writes nothing.
 priv fn cmd_tag_delete(args: [str])
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     let rest = plain(args, ["--dry-run", "--remove-fields"])
     if rest.len() != 2 { fail usage("tag-delete <graph> <tag> [--dry-run] [--remove-fields] (quote a tag with spaces)") }
     let tag = tag_arg(rest[1])?
@@ -147,7 +147,7 @@ priv fn cmd_tag_delete(args: [str])
     fail_if(res.failure)?
 }
 
-priv fn cmd_recycled(args: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { grove.core.Error, std.sys.IoError } {
+priv fn cmd_recycled(args: [str]) needs { std.sys.Fs, std.sys.Stdio, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     need(args, 1, "recycled <graph>")?
     let list = grove.core.list_recycled(args[0])?
     print_json { mut w =>
@@ -166,7 +166,7 @@ priv fn cmd_recycled(args: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { gr
 }
 
 /// Puts a deleted page back where it was, or under another name.
-priv fn cmd_restore(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { grove.core.Error, std.sys.IoError } {
+priv fn cmd_restore(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     let named = args.len() == 4 && args[2] == "--as"
     if args.len() != 2 && !named { fail usage("restore <graph> <recycled file> [--as <page name>]") }
     grove.core.exists_from(args[0])?
@@ -184,7 +184,7 @@ priv fn cmd_restore(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
 
 /// Deletes deleted pages for good: one file of grove/.recycle, or `--all`; `--dry-run` lists what
 /// would go. Nothing outside grove/.recycle is touched.
-priv fn cmd_purge(args: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { grove.core.Error, std.sys.IoError } {
+priv fn cmd_purge(args: [str]) needs { std.sys.Fs, std.sys.Stdio, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     let rest = plain(args, ["--all", "--dry-run"])
     let all = has(args, "--all")
     let dry = has(args, "--dry-run")
@@ -203,7 +203,7 @@ priv fn cmd_purge(args: [str]) needs { std.sys.Fs, std.sys.Stdio } fails { grove
 }
 
 /// Lists the favorites, or adds or removes one.
-priv fn cmd_favorites(args: [str]) needs { std.sys.Fs, std.sys.Stdio, grove.core.Moves } fails { grove.core.Error, std.sys.IoError } {
+priv fn cmd_favorites(args: [str]) needs { std.sys.Fs, std.sys.Stdio, grove.core.Moves, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     let text = "favorites <graph> [add|remove <page>]"
     if args.len() != 1 && args.len() != 3 { fail usage(text) }
     if args.len() == 3 {

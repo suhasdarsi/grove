@@ -1,7 +1,7 @@
 Package {
     name: "grove.app"
     entry: "grove.app.main"
-    ffi: Ffi { symbols: ["renamex_np"] }
+    ffi: Ffi { symbols: ["renamex_np", "statfs", "CFStringCreateMutable", "CFStringAppendCString", "CFStringNormalize", "CFStringGetCString", "CFRelease"], macos: Link { frameworks: ["CoreFoundation"] } }
     deps: [
         Dep { name: "grove.core", allow_ffi: true }
         Dep { name: "grove.cli", allow_ffi: true }

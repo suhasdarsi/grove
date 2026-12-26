@@ -98,14 +98,17 @@ pub struct Held {
     listed: Option<(u32, BlockMark)> = .None
 }
 
+fn App.has_block(a: App, p: u32, b: u32) -> bool { p.to_u64() < a.g.pages.len() && a.doc(p).path_of(b) is .Some(_) }
+
 fn App.hold(a: App) -> Held {
     let h = Held { active: a.active, menu: a.menu.clone(), fields_open: a.fields_open.clone(), fields_shown: a.fields_shown.clone(), columns_open: a.columns_open.clone() }
-    if a.edit is .Some(e) { h.edit = .Some((e.page, block_mark(a.doc(e.page), e.block), e.input.clone())) }
-    if a.chosen is .Some(c) { h.chosen = .Some((c.page, block_mark(a.doc(c.page), c.anchor), block_mark(a.doc(c.page), c.head))) }
+    // A page trashed a moment ago has no blocks left to mark.
+    if a.edit is .Some(e) { if a.has_block(e.page, e.block) { h.edit = .Some((e.page, block_mark(a.doc(e.page), e.block), e.input.clone())) } }
+    if a.chosen is .Some(c) { if a.has_block(c.page, c.anchor) && a.has_block(c.page, c.head) { h.chosen = .Some((c.page, block_mark(a.doc(c.page), c.anchor), block_mark(a.doc(c.page), c.head))) } }
     if a.typing is .Some(t) {
         match t.what {
-            .BlockField { page, block, .. } => { h.typing = .Some((page, block_mark(a.doc(page), block))); h.typing_page = a.doc(page).to_bytes() }
-            .BlockProp { page, block, .. } => { h.typing = .Some((page, block_mark(a.doc(page), block))); h.typing_page = a.doc(page).to_bytes() }
+            .BlockField { page, block, .. } => if a.has_block(page, block) { h.typing = .Some((page, block_mark(a.doc(page), block))); h.typing_page = a.doc(page).to_bytes() }
+            .BlockProp { page, block, .. } => if a.has_block(page, block) { h.typing = .Some((page, block_mark(a.doc(page), block))); h.typing_page = a.doc(page).to_bytes() }
             _ => {}
         }
     }
@@ -113,10 +116,10 @@ fn App.hold(a: App) -> Held {
         let (screen, page, zoom, scroll) = if i == a.at { (a.screen, a.page, a.zoom, a.scroll) } else { let s = a.sheets[i]; (s.screen, s.page, s.zoom, s.scroll) }
         let name = if page == NONE { "" } else { a.name(page) }
         let zoomed: Option<BlockMark> = .None
-        if page != NONE && zoom != NONE { zoomed = .Some(block_mark(a.doc(page), zoom)) }
+        if page != NONE && zoom != NONE && a.has_block(page, zoom) { zoomed = .Some(block_mark(a.doc(page), zoom)) }
         h.sheets.push(SheetWas { screen, name, page, zoom: zoomed, scroll })
     }
-    if a.menu is .Some(m) { if m.at < m.items.len() { if m.items[m.at].act is .OpenBlock { page, block } { h.listed = .Some((page, block_mark(a.doc(page), block))) } } }
+    if a.menu is .Some(m) { if m.at < m.items.len() { if m.items[m.at].act is .OpenBlock { page, block } { if a.has_block(page, block) { h.listed = .Some((page, block_mark(a.doc(page), block))) } } } }
     h
 }
 

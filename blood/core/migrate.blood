@@ -85,7 +85,7 @@ priv struct Snapshot {
     linked: Vec<bool> = []
 }
 
-priv fn take_snapshot(dir: str) -> Snapshot needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+priv fn take_snapshot(dir: str) -> Snapshot needs { std.sys.Fs, std.tasks.Tasks, Drives } fails { Error } {
     let s = Snapshot { g: load_graph(dir)? }
     for p in s.g.pages {
         let raw: Vec<u8> = []
@@ -112,7 +112,7 @@ priv struct Conversion {
 
 /// Lists what [[apply_page_tags]] would change, and what it would leave alone and why. Writes
 /// nothing.
-pub fn plan_page_tags(dir: str) -> TagPlan needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+pub fn plan_page_tags(dir: str) -> TagPlan needs { std.sys.Fs, std.tasks.Tasks, Drives } fails { Error } {
     let snap = take_snapshot(dir)?
     let defs = snap.g.defs()
     let plan = TagPlan {}
@@ -136,7 +136,7 @@ priv fn TagMove.skipped(m: TagMove, reason: str) -> TagSkip {
 /// Converts exactly the pages a plan lists, each only if its file still has the bytes the plan
 /// was made from and is still the shape above; any other is reported skipped. A page that can't
 /// be written stops the conversion.
-pub fn apply_page_tags(dir: str, plan: TagPlan, stamp: str) -> TagResult needs { std.sys.Fs, std.tasks.Tasks, Moves } fails { Error } {
+pub fn apply_page_tags(dir: str, plan: TagPlan, stamp: str) -> TagResult needs { std.sys.Fs, std.tasks.Tasks, Moves, Drives } fails { Error } {
     let snap = take_snapshot(dir)?
     let defs = snap.g.defs()
     let res = TagResult {}

@@ -42,7 +42,7 @@ fn file_error(rel: str, e: Error) -> Error {
 
 /// Restores a rewritten file, only if it still holds what the rename wrote; else says why it is
 /// left. Empty when it is back.
-priv fn put_rewritten_back(f: Rewritten, new_name: str) -> str needs { std.sys.Fs, std.sys.Clock, Moves } {
+priv fn put_rewritten_back(f: Rewritten, new_name: str) -> str needs { std.sys.Fs, std.sys.Clock, Moves, Drives } {
     let made = f.before is .None
     let cur = try read_file(f.path)
     let failed: Option<Error> = .None
@@ -67,7 +67,7 @@ priv fn put_rewritten_back(f: Rewritten, new_name: str) -> str needs { std.sys.F
 /// Undoes what the rename did and answers `cause`, saying whether everything is back. The new
 /// file goes only when every other file is back (one that is not may link to it), the old file is
 /// there, and it still holds what the rename wrote.
-fn Undo.stop(u: Undo, cause: Error) -> Error needs { std.sys.Fs, std.sys.Clock, Moves } {
+fn Undo.stop(u: Undo, cause: Error) -> Error needs { std.sys.Fs, std.sys.Clock, Moves, Drives } {
     if u.files.len() == 0 && u.made is .None { return Error { message: "${cause.message}; nothing was renamed", kind: cause.kind } }
     let left: Vec<str> = []
     for k in 0..u.files.len() {
@@ -119,7 +119,7 @@ fn renamed_dir(dir: str) -> str needs { std.sys.Fs } {
 
 /// Has the graph's favorites follow a rename. The settings are one of the files a rename
 /// rewrites; a config Grove can't read is the person's own, left as it is.
-fn Undo.rename_favorite(mut u: Undo, mut warnings: Vec<str>) needs { std.sys.Fs, Moves } fails { Error } {
+fn Undo.rename_favorite(mut u: Undo, mut warnings: Vec<str>) needs { std.sys.Fs, Moves, Drives } fails { Error } {
     // grove/ leads out of the graph: nothing there is written.
     if (try within(u.dir, HOME_DIR)) is .Err(e) { warnings.push("the favorites were left as they are: ${e.message}"); return }
     let read = read_config(u.dir)

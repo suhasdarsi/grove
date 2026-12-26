@@ -51,7 +51,7 @@ priv struct Loaded {
 
 /// Reads every page of a graph. One file that cannot be read is not the graph's failure: its
 /// page is there with nothing in it, so no other file takes its name, and a warning says so.
-pub fn load_graph(dir: str) -> Graph needs { std.sys.Fs, std.tasks.Tasks } fails { Error } {
+pub fn load_graph(dir: str) -> Graph needs { std.sys.Fs, std.tasks.Tasks, Drives } fails { Error } {
     let files: Vec<str> = []
     for sub in ["journals", "pages"] {
         let entries = match try std.sys.Fs.list(std.path.join(dir, sub)) {
@@ -61,7 +61,7 @@ pub fn load_graph(dir: str) -> Graph needs { std.sys.Fs, std.tasks.Tasks } fails
                 fail io_error(e)
             }
         }
-        let names = [e.name.clone() for e in entries if e.kind != std.sys.FileKind.Dir && is_page_file(e.name)]
+        let names = listed(std.path.join(dir, sub), [e.name.clone() for e in entries if e.kind != std.sys.FileKind.Dir && is_page_file(e.name)])
         names.sort()
         for n in names { files.push("$sub/$n") }
     }
