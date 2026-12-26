@@ -235,6 +235,10 @@ pub struct App {
     /// found for.
     wants_fields: Map<u64, (str, u64, bool)> = Map.new<u64, (str, u64, bool)>()
     looks_pages: u64 = 0
+    /// The room the rows were last laid in: see [[App.layout]].
+    laid_wide: f32 = 0.0
+    laid_gutter: f32 = 0.0
+    laid_top: f32 = 0.0
     pub laid: Vec<Laid> = []
     pub laid_at: Map<u64, LaidKey> = Map.new<u64, LaidKey>()
     pub total: f32 = 0.0

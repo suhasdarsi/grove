@@ -790,6 +790,16 @@ fn App.is_edited(a: App, r: Row) -> bool { if a.at != a.active { return false };
 
 pub fn App.layout(mut a: App) {
     let typed = a.retype.take()
+    // The window, a sidebar or the find bar can change the room for the rows without saying so.
+    let (_, wide) = a.column()
+    let gutter = a.gutter()
+    let top = a.top_h()
+    if wide != a.laid_wide || gutter != a.laid_gutter || top != a.laid_top {
+        a.laid_wide = wide
+        a.laid_gutter = gutter
+        a.laid_top = top
+        a.stale = true
+    }
     if !a.stale {
         let .Some(at) = typed else { return }
         if a.g.pages.len() == a.looks_pages && a.relay(at.0, at.1) { return }

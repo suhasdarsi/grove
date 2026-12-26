@@ -60,3 +60,37 @@ test "typing that changes one block's lines lays that row alone, and no differen
         clear_folder(home)
     } }
 }
+
+/// Paints, and says whether what is shown is what laying it all afresh gives.
+fn Sit.fits(mut h: Sit) -> bool needs { World } {
+    h.a.paint()
+    let shown = placed(h.a)
+    h.a.forget_layout()
+    h.a.paint()
+    placed(h.a) == shown
+}
+
+test "a page is laid again when the room for it changes: the window, the find bar, the sidebar" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let long = "- a line long enough that it has to be broken in two or more when the window it is shown in is made narrow, as this one will be\n- and another\n"
+        let h = begin(home, [("pages/p.md", long)])?
+        h.page("p")
+        let wide = placed(h.a)
+        h.a.w = 700.0
+        assert h.fits()
+        assert placed(h.a) != wide
+        // Typing after a resize lays its own row in the new room.
+        assert h.at("and another")
+        h.a.w = 900.0
+        h.a.text("x")
+        assert h.fits()
+        h.a.w = 1280.0
+        assert h.fits()
+        for k in ["Cmd+f", "Escape", "Cmd+\\", "Cmd+\\"] {
+            h.a.key(read_key(k))
+            assert h.fits()
+        }
+        clear_folder(home)
+    } }
+}
