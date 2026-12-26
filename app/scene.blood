@@ -103,6 +103,7 @@ fn App.paint_note(mut a: App) {
         } else { a.paint_row(r, cx, cw, top) }
     }
     if a.set.block_focus && a.edit is .Some(_) && a.at == a.active { a.paint_veil(written) }
+    a.paint_table_bar(cx, cw)
 }
 
 /// While a block is written, the rest of its note steps back under a veil of the page's own
@@ -153,7 +154,7 @@ fn App.paint_block(mut a: App, r: Row, i: u64, cx: f32, cw: f32, top: f32, edite
         let _ = a.say_at(x - room, y, room - 10.0, r.field, label, p.text2)
         if a.typing is .Some(t) { if t.what == (What.BlockField { page: r.page, block: r.parent, name: r.field.clone() }) { a.paint_input(x, y, cw - r.tx - a.gutter(), l.line_h); return } }
         a.frame.hit(x - room, y, cw - r.tx - a.gutter() + room, l.height(), if r.def { Act.DefMenu { page: r.page, name: r.field.clone() } } else { Act.BlockField { page: r.page, block: r.parent, name: r.field.clone() } }, "Change ${r.field}")
-        if l.runs.len() == 0 { let _ = a.say_at(x, y, 100.0, "Empty", a.look.ts.body, p.text2) }
+        if l.runs.len() == 0 { let _ = a.say_at(x, y, 100.0, "Empty", a.look.ts.body, p.text3.with_alpha(0.6)) }
     }
     if a.find is .Some(f) {
         let marked = false
@@ -206,7 +207,7 @@ fn App.paint_empty_field(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
     let _ = a.say_at(x - room, top, room - 10.0, r.label, label, p.text2)
     if a.typing is .Some(t) { if t.what == (What.BlockField { page: r.page, block: r.parent, name: r.label.clone() }) { a.paint_input(x, top, cw - r.tx - a.gutter(), line); return } }
     let over = a.over(x - room, top, cw - r.tx - a.gutter() + room, line)
-    let _ = a.say_at(x, top, 100.0, "Empty", a.look.ts.body, if over { p.text2 } else { p.text3 })
+    let _ = a.say_at(x, top, 100.0, "Empty", a.look.ts.body, if over { p.text2 } else { p.text3.with_alpha(0.6) })
     a.frame.hit(x - room, top, cw - r.tx - a.gutter() + room, line, Act.BlockField { page: r.page, block: r.parent, name: r.label.clone() }, "Set ${r.label}")
 }
 
@@ -357,28 +358,35 @@ fn App.paint_row(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
         }
         .Day => a.paint_day(r, left, right, top)
         .Tags => {
-            let x = left
+            // What leads the row has its icon in the fields' column of icons, and its name in theirs.
+            let x = left - 6.0
+            let first = true
             let y = top + r.ty
+            let near = a.over(left - 6.0, y, right - left + 6.0, 26.0)
             let list = a.look.list()
             for b in r.buttons {
                 if b.icon.len() > 0 {
                     let on = b.label.len() > 0
-                    let w = if on { 6.0 + 16.0 + 5.0 + a.wide(b.label, ts.ui.weighted(500)) + 6.0 } else { 28.0 }
+                    let text = if first { 34.0 } else { 27.0 }
+                    let w = if on { text + a.wide(b.label, ts.ui.weighted(500)) + 6.0 } else { 28.0 }
                     if a.over(x, y, w, 26.0) { a.frame.rect(x, y, w, 26.0, p.hover, 6.0) }
-                    a.frame.icon(x + 6.0, y + 5.0, if on { 16.0 } else { 14.0 }, "plus", p.text2)
-                    let _ = a.say_at(x + 27.0, y + (26.0 - ts.ui.line) / 2.0, w, b.label, ts.ui.weighted(500), p.text2)
+                    // The add button after the tags stays out of the way until the pointer comes.
+                    if on || near { a.frame.icon(x + (if first { 8.0 } else { 6.0 }), y + 5.0, if on { 16.0 } else { 14.0 }, "plus", p.text2) }
+                    let _ = a.say_at(x + text, y + (26.0 - ts.ui.line) / 2.0, w, b.label, ts.ui.weighted(500), p.text2)
                     a.frame.hit(x, y, w, 26.0, b.act.clone(), if on { b.label.clone() } else { "Add tag to page" })
                     x += w + 2.0
+                    first = false
                     continue
                 }
-                let w = 6.0 + 19.0 + 4.0 + a.wide(b.label, list) + 6.0
+                let w = 34.0 + a.wide(b.label, list) + 6.0
                 let over = a.over(x, y, w + 18.0, 26.0)
                 if over { a.frame.rect(x, y, w + 18.0, 26.0, p.hover, 5.0) }
-                a.paint_tile(x + 6.0, y + 3.5, 19.0, a.tag_tile(b.label))
-                let _ = a.say_at(x + 29.0, y + (26.0 - list.line) / 2.0, w, b.label, list, p.text)
+                a.paint_tile(x + 6.5, y + 3.5, 19.0, a.tag_tile(b.label))
+                let _ = a.say_at(x + 34.0, y + (26.0 - list.line) / 2.0, w, b.label, list, p.text)
                 a.frame.hit(x, y, w, 26.0, b.act.clone(), "Open #${b.label}")
                 if over { a.frame.icon(x + w, y + 7.0, 12.0, "x", p.text2); a.frame.hit(x + w - 2.0, y, 20.0, 26.0, Act.DropTag { page: r.page, name: b.label.clone() }, "Take off this page") }
                 x += w + 8.0
+                first = false
             }
         }
         .Folded => {
@@ -395,14 +403,13 @@ fn App.paint_row(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
             let x = cx + r.tx
             let f = a.field_def(r.page, r.block, r.label)
             if a.over(left, top, right - left, r.h) { a.frame.rect(x - 8.0, top + 1.0, right - x + 8.0, r.h - 2.0, p.hover, 6.0) }
-            a.frame.rect(left, top + (r.h - 20.0) / 2.0, 20.0, 20.0, p.hover, 5.0)
             let icon = prop_icon(f.type_of())
-            if icon.len() > 2 { a.frame.icon(left + 2.5, top + (r.h - 15.0) / 2.0, 15.0, icon, p.text2) } else {
+            if icon.len() > 2 { a.frame.icon(left + 2.5, top + (r.h - 15.0) / 2.0, 15.0, icon, p.text3) } else {
                 let st = ts.caption.weighted(500)
                 let w = a.wide(icon, st)
-                let _ = a.say_at(left + (20.0 - w) / 2.0, top + (r.h - st.line) / 2.0, 22.0, icon, st, p.text2)
+                let _ = a.say_at(left + (20.0 - w) / 2.0, top + (r.h - st.line) / 2.0, 22.0, icon, st, p.text3)
             }
-            let _ = a.say_at(left + 28.0, y, 106.0, r.label, list, p.text2)
+            let _ = a.say_at(left + 28.0, y, x - left - 38.0, r.label, list, p.text2)
             a.frame.hit(left, top, right - left, r.h, r.act.clone(), "Change ${r.label}")
             if a.is_typing(What.PageField { page: r.page, name: r.label.clone() }) { a.paint_input(x, top, right - x, r.h); return }
             a.paint_value(r.page, r.block, r.label, r.detail, x, top, r.h, right - x)
@@ -583,8 +590,9 @@ fn App.paint_value(mut a: App, page: u32, block: u32, name: str, value: str, x0:
     let y = top + (h - st.line) / 2.0
     let middle = top + h / 2.0
     let f = a.field_def(page, block, name)
-    if value.len() == 0 && f.type_of() != .Checkbox { let _ = a.say_at(x0, y, room, "Empty", st, p.text3); return }
-    match f.type_of() {
+    if value.len() == 0 && f.type_of() != .Checkbox { let _ = a.say_at(x0, y, room, "Empty", st, p.text3.with_alpha(0.6)); return }
+    let address = f.type_of() == .Text && (value.starts_with("https://") || value.starts_with("http://")) && !value.contains(" ")
+    match if address { grove.core.FieldType.Url } else { f.type_of() } {
         .Choice | .Multi => {
             let x = x0
             let pill = a.look.ts.ui.weighted(500)
@@ -614,7 +622,7 @@ fn App.paint_value(mut a: App, page: u32, block: u32, name: str, value: str, x0:
         .Date => { let day = grove.core.date_of(value, a.g.format) ?? ""; let _ = a.say_at(x0, y, room, if day.len() > 0 { short_day(day) } else { bare(value) }, st, p.text) }
         .Url | .Email => {
             let w = a.say_at(x0, y, room - 30.0, value, st, p.link)
-            let url = grove.core.url_of(f.type_of(), value)
+            let url = grove.core.url_of(if address { grove.core.FieldType.Url } else { f.type_of() }, value)
             if url.len() > 0 { a.frame.icon(x0 + w + 8.0, middle - 7.0, 14.0, "link", p.text2); a.frame.hit(x0 + w + 2.0, middle - 13.0, 26.0, 26.0, Act.Do { effect: Effect.OpenUrl { url } }, "Open") }
         }
         _ => if value.contains("[[") || value.contains("((") { a.paint_links(value, x0, y, room, st) } else { let _ = a.say_at(x0, y, room, value, st, p.text) }
@@ -696,14 +704,19 @@ fn App.paint_strip(mut a: App) {
         }
         return
     }
-    if day || a.screen == .Tag {
-        let first = if day { "Journals" } else { "Tags" }
-        let w = a.say_at(x, ty, room, first, ui, p.text2)
-        if day { a.frame.hit(x - 4.0, 12.0, w + 8.0, 28.0, Act.Go { screen: .Journal }, first) }
+    // A tag's page stands alone, as a page does: there is nothing over it to go to.
+    if a.screen == .Tag {
+        a.paint_tile(x, 17.0, 18.0, a.tag_tile(a.name(a.page)))
+        x += 24.0
+        let _ = a.say_at(x, ty, std.f32.max(40.0, end - x - 8.0), a.name(a.page), st, p.text2)
+        return
+    }
+    if day {
+        let w = a.say_at(x, ty, room, "Journals", ui, p.text2)
+        a.frame.hit(x - 4.0, 12.0, w + 8.0, 28.0, Act.Go { screen: .Journal }, "Journals")
         a.frame.icon(x + w + 5.0, 19.0, 14.0, "chevron-right", p.text3)
         x += w + 24.0
-        if !day { a.paint_tile(x, 17.0, 18.0, a.tag_tile(a.name(a.page))); x += 24.0 }
-        let _ = a.say_at(x, ty, std.f32.max(40.0, end - x - 8.0), if day { a.shown_name(a.page) } else { a.name(a.page) }, st, p.text2)
+        let _ = a.say_at(x, ty, std.f32.max(40.0, end - x - 8.0), a.shown_name(a.page), st, p.text2)
         return
     }
     let _ = a.say_at(x, ty, room, match a.screen { .Pages => "All pages", .Trash => "Trash", _ => "" }, st, p.text2)
@@ -1232,6 +1245,7 @@ pub fn App.wheel(mut a: App, x: f32, dy: f32, dx: f32 = 0.0) {
     // A table wider than its room goes sideways; painting keeps it within its width.
     if dx != 0.0 && a.screen == .Tag && x >= side && x < a.w - a.right_w() {
         a.table_x = std.f32.max(0.0, a.table_x - dx)
+        a.panned_until = a.now + 1200
         if std.f32.abs(dx) > std.f32.abs(dy) { return }
     }
     if a.pane_w > 0.0 && x >= a.w - a.pane_w { a.pane_scroll -= dy; if a.active > 0 { a.scroll -= dy }; return }

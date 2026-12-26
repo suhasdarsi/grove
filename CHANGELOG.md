@@ -11,6 +11,16 @@ All notable changes to Grove are recorded here. The format follows
 - The block you are writing no longer has a background behind it. The rest of
   the note dims instead, as in iA Writer's focus mode. This is Block focus
   (`⇧⌘P`), now on unless you turn it off.
+- A page's tag and fields line up in one column, with plain type icons, a
+  fainter "Empty", and field names shown whole where there is room.
+
+### Fixed
+
+- A wide table's scroll bar no longer sits on the line under the headings: it
+  is at the foot of the table, while you scroll sideways.
+- A web address in a text field is a link again.
+- The trail on a tag's page no longer starts with "Tags", which could not be
+  clicked.
 
 ## [0.32.0] - 2026-12-26
 

@@ -814,6 +814,10 @@ pub fn App.layout(mut a: App) {
     let y = a.top_h()
     let ts = a.look.ts
     let shown_edit = false
+    // The fields' names share one column, wide enough for the longest where there is room.
+    let widest: f32 = 106.0
+    for i in 0..a.rows.len() { if a.rows[i].kind == .Field { let name = a.rows[i].label.clone(); widest = std.f32.max(widest, a.wide(name, a.look.list())) } }
+    let names = std.f32.max(106.0, std.f32.min(widest, std.f32.min(180.0, (w - 2.0 * a.gutter()) * 0.4)))
     for i in 0..a.rows.len() {
         let r = a.rows[i].clone()
         r.y = y
@@ -857,7 +861,7 @@ pub fn App.layout(mut a: App) {
                 r.h = r.ty + ts.title.line + 12.0 + (if a.gutter() < GUTTER { 32.0 } else { 0.0 })
             }
             .Tags => { r.tx = a.gutter(); r.ty = 12.0; r.h = 40.0 }
-            .Field => { r.tx = a.gutter() + 144.0; r.h = FIELD_ROW }
+            .Field => { r.tx = a.gutter() + 38.0 + names; r.h = FIELD_ROW }
             .Folded => r.h = FIELD_ROW
             .CarryHead => r.h = ts.body.line + ROW_GAP
             .RefLine => { r.tx = a.text_left(0); r.h = ts.body.line + ROW_GAP }

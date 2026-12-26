@@ -321,7 +321,8 @@ Contrast (WCAG 2.x, AA: 4.5 text, 3.0 large text and non-text). Text is measured
 - All pages uses the same column and title size. Its tag labels are grey words without icons.
 
 **Fields and tables**
-- Field rows are 28 (44 on iPhone and iPad).
+- Field rows are 28 (44 on iPhone and iPad). A type's icon is bare, `text/tertiary`, in a 20 column on the title's left edge; the tag chip's icon and the fold's chevron stand in that column too, and their names in the column of field names. Names get up to 180 before they are cut. "Empty" is fainter than a name. A text value that is a web address is a link.
+- A wide table's bar lies under its last row (or at the window's foot), and only while the table is moved sideways.
 - A page's empty fields fold into one "N empty fields" row under the others, pressed by click, tap, Enter or Space. Opened, every field shows in its own place and the row reads "Hide empty fields". A checkbox never folds. A field that has had a value stays when cleared, until the fields are folded again or the note goes elsewhere. Adding a type opens them. A tagged block's empty fields in an outline are unchanged.
 - A tag's table has no vertical rules. It leaves out a column empty in every row, with the same button in its toolbar. Checkboxes, the sorted or grouped field, a field just added and one that has had a value stay.
 - The table's title column is 360 wide where the other columns leave room, and never under 220.

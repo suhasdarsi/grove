@@ -375,20 +375,39 @@ fn App.paint_table_head(mut a: App, r: Row, left: f32, right: f32, top: f32) {
         if field && over { a.tool(left - off + x + w - 28.0, top + 2.0, "ellipsis", Act.DefMenu { page: r.page, name: name.clone() }, "Change $name", true) }
     }
     a.frame.layer(clip)
-    // Where a table wider than its room stands, along the rule under its headings.
-    let (lx, lw) = at[at.len() - 1]
-    let room = right - left
-    let wide = lx + lw + 38.0
-    if wide > room + 0.5 {
-        let thumb = std.f32.max(32.0, room * room / wide)
-        a.frame.rect(left + (room - thumb) * off / (wide - room), top + 29.0, thumb, 3.0, p.text3.with_alpha(0.55), 1.5)
-    }
     if a.typing.clone() is .Some(t) { if t.what is .DefField { .. } {
         a.frame.rim(right - 200.0, top + 2.0, 200.0, 28.0, p.surface, 6.0, p.border)
         a.paint_input(right - 190.0, top + 2.0, 180.0, 28.0)
         return
     } }
     a.tool(right - 33.0, top + 2.0, "plus", Act.Type { what: What.DefField { page: r.page } }, "Add a field", true)
+}
+
+/// Where a table wider than its room stands: a thumb along its foot, or along the window's where
+/// it goes on below, only while it is moved sideways.
+fn App.paint_table_bar(mut a: App, cx: f32, cw: f32) {
+    if a.screen != .Tag || a.now >= a.panned_until { return }
+    let fields: u64 = 0
+    let on_pages = false
+    let foot: f32 = 0.0
+    for i in 0..a.rows.len() {
+        let kind = a.rows[i].kind
+        if kind != .TableHead && kind != .TableRow { continue }
+        foot = a.rows[i].y + a.rows[i].h - a.scroll
+        if kind == .TableHead { on_pages = a.rows[i].open; fields = a.rows[i].cells.len() - 1 - (if on_pages { 1 } else { 0 }) }
+    }
+    if foot <= 0.0 { return }
+    let left = cx + a.gutter()
+    let room = cw - 2.0 * a.gutter()
+    let at = table_columns(fields, room, on_pages)
+    let off = a.table_shift(at, room)
+    let (lx, lw) = at[at.len() - 1]
+    let wide = lx + lw + 38.0
+    if wide <= room + 0.5 { return }
+    let thumb = std.f32.max(32.0, room * room / wide)
+    let (from, across) = a.sheet_area()
+    a.frame.layer(Area { x: from, y: 0.0, w: across, h: a.h })
+    a.frame.rect(left + (room - thumb) * off / (wide - room), std.f32.min(foot + 3.0, a.h - 7.0), thumb, 4.0, a.look.pal.text3.with_alpha(0.55), 2.0)
 }
 
 fn App.paint_table_row(mut a: App, r: Row, left: f32, right: f32, top: f32) {

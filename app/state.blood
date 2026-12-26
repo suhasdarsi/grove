@@ -180,6 +180,8 @@ pub struct App {
     pub pane_drag: bool = false
     /// How far a tag's table, when wider than its room, is moved sideways, and whose table that is.
     pub table_x: f32 = 0.0
+    /// Until when the table's bar shows: it was just moved sideways.
+    pub panned_until: i64 = 0
     pub table_of: str = ""
     /// Where the button for going to a day was drawn; 0 when there is none.
     pub day_x: f32 = 0.0
