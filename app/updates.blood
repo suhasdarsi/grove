@@ -99,7 +99,7 @@ fn image_name(version: str) -> str { "grove-$version-arm64.dmg" }
 pub fn checksum_of(text: str, name: str) -> str {
     for raw in std.text.split(text, "\n") {
         let line = grove.core.trim(raw).to_owned()
-        if line.len() < 66 || line.starts_with("#") { continue }
+        if line.len() < 66 || line.starts_with("#") || !line.is_char_boundary(64) { continue }
         let file = grove.core.trim(line[64..].clone()).to_owned()
         if file.starts_with("*") { file = file[1..].clone() }
         if file != name { continue }

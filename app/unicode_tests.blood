@@ -1,0 +1,210 @@
+/// Text that is more than one byte a character, everywhere a place in it is kept or worked out:
+/// cutting inside a character ends the process, so here nothing may.
+namespace grove.app
+
+const SCRIPTS: [str; 6] = ["é is first", "“curly” ‘quotes’", "😀 face 👩‍👩‍👧 🇮🇳", "हिन्दी पाठ", "বাংলা লেখা", "e\u{301} apart"]
+
+fn ink_block(words: str) -> str { "- $words\n- after\n" }
+
+test "undo after typing before any script leaves the caret where it was, and every key works on" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for words in SCRIPTS {
+            for key in ["b", "Backspace", "Delete", "Enter", "Right", "Left"] {
+                let home = made_home()?
+                let h = begin(home, [("pages/p.md", ink_block(words))])?
+                h.page("p")
+                assert h.at(words)
+                h.key("Home")
+                h.type("a")
+                h.key("Cmd+z")
+                assert h.text() == words
+                if h.a.edit is .Some(e) { assert e.input.caret == 0 && e.input.anchor == 0 }
+                if key == "b" { h.type(key) } else { h.key(key) }
+                h.key("Cmd+z")
+                h.key("Cmd+Shift+z")
+                clear_folder(home)
+            }
+        }
+    } }
+}
+
+test "undo of a deletion, a paste and a completion puts the caret back before the key" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- ééé\n")])?
+        h.page("p")
+        assert h.at("ééé")
+        h.key("Backspace")
+        h.key("Cmd+z")
+        if h.a.edit is .Some(e) { assert e.input.caret == 6 }
+        h.key("Home")
+        h.key("Delete")
+        h.key("Cmd+z")
+        if h.a.edit is .Some(e) { assert e.input.caret == 0 }
+        h.key("Right")
+        h.a.paste("“x”")
+        h.go()
+        h.key("Cmd+z")
+        assert h.text() == "ééé"
+        if h.a.edit is .Some(e) { assert e.input.caret == 2 }
+        clear_folder(home)
+    } }
+}
+
+test "a date field holding words, and the keys of its calendar" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let tag = "- Supertag fields\n  supertag-template:: true\n\t- Due:\n\t\t- type: date\n"
+        // Ten bytes, as a date is, with the eighth inside a letter.
+        let h = begin(home, [("pages/Job.md", tag), ("pages/p.md", "#Job\nDue: 123456अ1\n\n- A note\n")])?
+        h.page("p")
+        h.a.open_calendar(h.a.page, NONE, "Due", h.a.today.clone())
+        h.go()
+        for key in ["Right", "Down", "Left", "Up"] { h.key(key) }
+        clear_folder(home)
+    } }
+}
+
+test "find and replace by a pattern over letters of several bytes" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- é“😀हि\n")])?
+        h.page("p")
+        for query in [".", "[^a]", "\\S+", "é|ह"] {
+            h.a.run("replace")
+            h.go()
+            if h.a.find.take() is .Some(f) { f.regex = true; f.query = query.clone(); f.with = "é"; h.a.find = .Some(move f) }
+            h.a.seek(false)
+            h.a.replace_all()
+            h.go()
+            h.key("Escape")
+        }
+        assert h.file("pages/p.md").len() > 2
+        clear_folder(home)
+    } }
+}
+
+test "a list left open while the block's words change beneath it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- ab\n"), ("pages/Zed.md", "- z\n")])?
+        h.page("p")
+        assert h.at("ab")
+        h.type(" [[")
+        assert h.a.menu is .Some(_)
+        // The words are now others, and the list's place is inside a letter of them.
+        if h.a.edit.take() is .Some(e) { e.input = Input.of("éééé"); h.a.edit = .Some(move e) }
+        h.a.act(Act.Pick { i: 0 })
+        h.go()
+        clear_folder(home)
+    } }
+}
+
+test "a checksum line with a letter across the place the name is cut at" {
+    assert checksum_of("${std.text.repeat("a", 63)}é  x\n", "x") == ""
+}
+
+// ---- anything at all, in any order
+
+const PIECES: [str; 36] = [
+    "a", "b", " ", " ", "é", "“", "”", "’", "—", "😀", "👩‍👩‍👧", "🇮🇳", "हि", "न्", "्", "বা", "ং", "e\u{301}"
+    "[[", "]]", "#", "/", "@", "((", "`", "*", "[", "(", "\"", ">", ":", "-", "```", "TODO ", "# ", ", "
+]
+
+const KEYS: [str; 40] = [
+    "Left", "Right", "Up", "Down", "Home", "End", "Backspace", "Backspace", "Backspace", "Delete", "Delete", "Enter"
+    "Shift+Enter", "Tab", "Shift+Tab", "Cmd+z", "Cmd+z", "Cmd+z", "Cmd+Shift+z", "Escape", "Shift+Left", "Shift+Right"
+    "Shift+Up", "Shift+Down", "Shift+Home", "Alt+Left", "Alt+Right", "Alt+Backspace", "Alt+Delete", "Cmd+Left"
+    "Cmd+Right", "Cmd+Backspace", "Ctrl+k", "Cmd+a", "Cmd+x", "Cmd+b", "Cmd+i", "Cmd+Enter", "Alt+Shift+Up", "Cmd+."
+]
+
+/// The same numbers from the same start, so that a failure is a failure again.
+struct Dice { at: u64 }
+
+fn Dice.roll(mut d: Dice, below: u64) -> u64 {
+    d.at = (d.at * 1103515245 + 12345) % 2147483648
+    (d.at / 65536) % below
+}
+
+fn anywhere_page(d: u64) -> str {
+    let words = SCRIPTS[d % 6]
+    "#Job\nDue: अबतक1\nWho: [[Zoë]]\n\n- $words\n- TODO $words [[Zoë]] #हिन्दी\n\t- ((11111111-2222-4333-8444-555555555555)) और\n- **bold é** and `code 😀` [link “x”](Zoë)\n\t  id:: 11111111-2222-4333-8444-555555555555\n- ```\n  é = 1\n  ```\n- बात #Job\n\t- Due: कल सुबह\n\t- Who:\n"
+}
+
+/// Drives one folder of notes from one start. What was done is kept in `steps.txt` of its home.
+fn anything(seed: u64, steps: u64) needs { World, std.sys.Env.TestControl } fails { grove.core.Error } {
+    let home = made_home()?
+    let tag = "- Supertag fields\n  supertag-template:: true\n\t- Due:\n\t\t- type: date\n\t- Who:\n\t\t- type: reference\n\t\t- from: Person\n"
+    let h = begin(home, [("pages/Job.md", tag), ("pages/p.md", anywhere_page(seed)), ("pages/Zoë.md", "#Person\n\n- ज़ोई\n")])?
+    h.page("p")
+    let d = Dice { at: seed * 7919 + 1 }
+    let done = "seed $seed\n"
+    for n in 0..steps {
+        let kind = d.roll(100)
+        let pick = d.roll(1_000_000)
+        let other = d.roll(1_000_000)
+        done.push("$n: $kind $pick $other\n")
+        grove.core.write_atomic("$home/steps.txt", done)?
+        // Back to the page when a press or a key has gone elsewhere.
+        if !h.a.on_note() || h.a.name(h.a.page) != "p" || h.a.rows.len() == 0 { h.a.find = .None; h.a.typing = .None; h.page("p") }
+        if kind < 34 { h.a.text(PIECES[pick % 36].clone()) }
+        else if kind < 62 { h.a.key(read_key(KEYS[pick % 40])) }
+        else if kind < 78 {
+            let (cx, cw) = h.a.column()
+            let x = cx + (pick % 1000).to_f32() / 1000.0 * cw
+            let y = 50.0 + (other % 500).to_f32()
+            h.a.press(x, y, 1 + (other % 7 / 4).to_u32() + (other % 11 / 8).to_u32(), pick % 9 == 0, false)
+            if pick % 5 == 0 { h.a.moved(cx + (other % 700).to_f32(), y + (pick % 90).to_f32() - 30.0, true) }
+            h.a.dragging = false
+        } else if kind < 82 {
+            h.a.run(if pick % 2 == 0 { "find" } else { "replace" })
+            h.a.text(PIECES[other % 36].clone())
+            if pick % 3 == 0 { h.a.key(read_key("Enter")) }
+            if pick % 4 == 0 { h.a.replace_all() }
+            if pick % 5 != 0 { h.a.key(read_key("Escape")) }
+        } else if kind < 85 { h.a.paste(if pick % 3 == 0 { "- ${PIECES[other % 36]}\n\t- é\n" } else { "${PIECES[other % 36]}\n${PIECES[pick % 36]}" }) }
+        else if kind < 87 { h.a.compose(PIECES[pick % 36].clone()) }
+        else if kind < 93 {
+            if h.a.menu is .Some(m) { if m.items.len() > 0 { let i = pick % m.items.len(); h.a.act(Act.Pick { i }) } }
+            else { h.a.text(if pick % 2 == 0 { "[[" } else { "/" }) }
+        } else if kind < 95 {
+            // Another program writes the page while it is being edited.
+            let _ = h.a.save(true)
+            grove.core.write_atomic("${h.dir}/pages/p.md", anywhere_page(pick))?
+            h.a.watch_at = 0
+            h.a.tick()
+        } else { h.a.key(read_key(if pick % 3 == 0 { "Cmd+Shift+z" } else { "Cmd+z" })) }
+        // Nothing here may reach outside the test.
+        h.a.todo = [e.clone() for e in h.a.todo if !(e is .OpenUrl { .. })]
+        h.go()
+    }
+    clear_folder(home)
+}
+
+test "anything typed, pressed and undone over many scripts never ends the process, run 1" {
+    provide { World } { provide { std.sys.Env.Test } {
+        anything(1, 250)?
+        anything(2, 250)?
+    } }
+}
+
+test "anything typed, pressed and undone over many scripts never ends the process, run 2" {
+    provide { World } { provide { std.sys.Env.Test } {
+        anything(3, 250)?
+        anything(4, 250)?
+    } }
+}
+
+test "anything typed, pressed and undone over many scripts never ends the process, run 3" {
+    provide { World } { provide { std.sys.Env.Test } {
+        anything(5, 250)?
+        anything(6, 250)?
+    } }
+}
+
+test "anything typed, pressed and undone over many scripts never ends the process, run 4" {
+    provide { World } { provide { std.sys.Env.Test } {
+        anything(7, 250)?
+        anything(8, 250)?
+    } }
+}

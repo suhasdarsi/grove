@@ -139,10 +139,8 @@ fn App.find_held(mut a: App, h: Held) {
         let (p, mark, input) = e
         if mark.same(a.doc(p)) is .Some(b) {
             let text = a.text_of(p, b)
-            let caret = floor_char(text, input.caret)
-            let anchor = floor_char(text, input.anchor)
             a.cur = p
-            a.edit = .Some(Edit { page: p, block: b, input: Input { text, caret, anchor } })
+            a.edit = .Some(Edit { page: p, block: b, input: Input.at(move text, input.caret, input.anchor) })
         }
     }
     a.find_typed(h)

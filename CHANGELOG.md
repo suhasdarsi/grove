@@ -4,6 +4,18 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.33.1] - 2026-12-26
+
+### Fixed
+
+- Grove no longer closes when you undo in a block with an accented letter, a
+  curly quote, an emoji or a script such as Hindi or Bengali. Undo also puts
+  the cursor back where it was before the change.
+- Grove no longer closes when you use the calendar of a date field that holds
+  words, or when the update check reads a garbled checksum file.
+- Every other place that remembers a position in text now keeps to whole
+  letters.
+
 ## [0.33.0] - 2026-12-26
 
 ### Changed

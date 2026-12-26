@@ -273,8 +273,8 @@ fn App.choose_ref(mut a: App, m: Menu, i: u64) {
     let .Some(input) = a.written() else { return }
     let text = input.text
     // Only what was being typed changes: other links stay.
-    let start = std.num.min(m.from, text.len())
-    let end = if m.end < start { start } else { std.num.min(m.end, text.len()) }
+    let start = floor_char(text, m.from)
+    let end = floor_char(text, std.num.max(start, m.end))
     if start > 0 && (byte_at(text, start - 1) == ':' || byte_at(text, start - 1) == ',') { link = " $link" }
     let out = "${text[..start]}$link${text[end..]}"
     a.put_written(out, start + link.len())
@@ -299,13 +299,14 @@ fn App.written(a: App) -> Option<Input> {
 /// Puts a picked link into what is being written. A field's editor is done with it; on an
 /// outline line it is its own step of undo.
 fn App.put_written(mut a: App, text: str, caret: u64) {
+    let was_at = a.caret_now()
     if a.field_line_typed() is .Some(_) {
-        if a.typing.take() is .Some(t) { t.input = Input { text: text.clone(), caret, anchor: caret }; a.typing = .Some(move t) }
+        if a.typing.take() is .Some(t) { t.input = Input.at(text.clone(), caret, caret); a.typing = .Some(move t) }
         a.end_typing(true)
         return
     }
-    if a.edit.take() is .Some(e) { e.input = Input { text: text.clone(), caret, anchor: caret }; e.typing = false; a.edit = .Some(move e) }
-    a.sync()
+    if a.edit.take() is .Some(e) { e.input = Input.at(text.clone(), caret, caret); e.typing = false; a.edit = .Some(move e) }
+    a.sync(was_at)
     if a.edit.take() is .Some(e) { e.typing = false; a.edit = .Some(move e) }
     a.stale = true
 }
@@ -417,8 +418,9 @@ fn App.choose_field(mut a: App, m: Menu, i: u64) {
         if !defined { a.say("The type #$typ has no definition any more."); return }
     }
     let line = "${item.label}: "
-    if a.edit.take() is .Some(e) { e.typing = false; e.input = Input { text: line.clone(), caret: line.len(), anchor: line.len() }; a.edit = .Some(move e) }
-    a.sync()
+    let was_at = a.caret_now()
+    if a.edit.take() is .Some(e) { e.typing = false; e.input = Input.of(line); a.edit = .Some(move e) }
+    a.sync(was_at)
     if fresh { if def is .Some(d) { a.add_to_type(d, item.label) } }
     if a.edit.take() is .Some(e) { e.typing = false; a.edit = .Some(move e) }
     a.stale = true

@@ -18,16 +18,25 @@ pub fn Input.plain(i: Input) -> bool { i.caret == i.anchor }
 pub fn Input.chosen(i: Input) -> str { i.text[i.lo()..i.hi()].clone() }
 
 pub fn Input.put(mut i: Input, at: u64, keep: bool = false) {
-    i.caret = if at > i.text.len() { i.text.len() } else { at }
+    i.caret = floor_char(i.text, at)
     if !keep { i.anchor = i.caret }
+}
+
+/// A text with its caret, and what is chosen from the anchor, at places that may not fit it.
+pub fn Input.at(move text: str, caret: u64, anchor: u64) -> Input {
+    let c = floor_char(text, caret)
+    let a = floor_char(text, anchor)
+    Input { text, caret: c, anchor: a }
 }
 
 /// Types over what is chosen.
 pub fn Input.insert(mut i: Input, t: str) { i.replace(i.lo(), i.hi(), t) }
 
 pub fn Input.replace(mut i: Input, lo: u64, hi: u64, t: str) {
-    i.text = "${i.text[..lo]}$t${i.text[hi..]}"
-    i.caret = lo + t.len()
+    let from = floor_char(i.text, lo)
+    let to = floor_char(i.text, std.num.max(from, hi))
+    i.text = "${i.text[..from]}$t${i.text[to..]}"
+    i.caret = from + t.len()
     i.anchor = i.caret
 }
 
@@ -58,8 +67,8 @@ fn line_end(s: str, from: u64) -> u64 { std.text.find_byte_in(s, from, s.len(), 
 
 /// Chooses the word around a place, for a double click.
 pub fn Input.choose_word(mut i: Input, at: u64) {
-    let lo = at
-    let hi = at
+    let lo = floor_char(i.text, at)
+    let hi = lo
     while lo > 0 && word_at(i.text, cluster_start(i.text, lo)) { lo = cluster_start(i.text, lo) }
     while hi < i.text.len() && word_at(i.text, hi) { hi = cluster_end(i.text, hi) }
     if lo == hi && hi < i.text.len() { hi = cluster_end(i.text, hi) }

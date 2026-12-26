@@ -142,8 +142,19 @@ fn next_char(s: str, i: u64) -> u64 {
     if j > b.len() { b.len() } else { j }
 }
 
+/// The start of the character `i` stands in, or the text's end. A place kept while its text may
+/// have changed, or worked out by adding or taking away, comes through here before it cuts.
+fn floor_char(s: str, i: u64) -> u64 {
+    let at = if i > s.len() { s.len() } else { i }
+    let b: [u8] = s
+    while at > 0 && at < s.len() && !is_boundary(b, at) { at -= 1 }
+    at
+}
+
 fn char_at(s: str, i: u64) -> u32 {
-    for c in s[i..next_char(s, i)].chars() { return c }
+    let from = floor_char(s, i)
+    if from >= s.len() { return 0 }
+    for c in s[from..next_char(s, from)].chars() { return c }
     0
 }
 

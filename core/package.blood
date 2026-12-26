@@ -1,5 +1,5 @@
 Package {
     name: "grove.core"
-    version: "0.33.0"
+    version: "0.33.1"
     ffi: Ffi { symbols: ["renamex_np", "statfs", "CFStringCreateMutable", "CFStringAppendCString", "CFStringNormalize", "CFStringGetCString", "CFRelease"], macos: Link { frameworks: ["CoreFoundation"] } }
 }

@@ -320,7 +320,9 @@ fn App.take_completion(mut a: App, m: Menu, i: u64) {
     let item = m.items[i].clone()
     let s = input.text
     let caret = input.caret
-    if m.from > caret || m.from > s.len() { a.menu = .None; return }
+    // The text may have changed under an open list: its place may no longer be one.
+    if m.from > caret || floor_char(s, m.from) != m.from { a.menu = .None; return }
+    let was_at = a.caret_now()
     let head = s[..m.from].clone()
     let tail = s[caret..].clone()
     a.menu = .None
@@ -330,8 +332,8 @@ fn App.take_completion(mut a: App, m: Menu, i: u64) {
         .Slash => {
             if !head.ends_with("/") { return }
             let (text, at, more) = a.slash("${s[..m.from - 1]}$tail", m.from - 1, item.label)
-            if a.edit.take() is .Some(e) { e.input = Input { text, caret: at, anchor: at }; a.edit = .Some(move e) }
-            a.sync()
+            if a.edit.take() is .Some(e) { e.input = Input.at(move text, at, at); a.edit = .Some(move e) }
+            a.sync(was_at)
             a.stale = true
             if more { a.complete() }
             return
@@ -359,9 +361,9 @@ fn App.take_completion(mut a: App, m: Menu, i: u64) {
     }
     if closer.len() > 0 && tail.starts_with(closer) { tail = tail[closer.len()..].clone() }
     let at = head.len() + ins.len() + closer.len()
-    if a.typing.take() is .Some(t) { t.input = Input { text: "$head$ins$closer$tail", caret: at, anchor: at }; a.typing = .Some(move t); a.stale = true; return }
-    if a.edit.take() is .Some(e) { e.input = Input { text: "$head$ins$closer$tail", caret: at, anchor: at }; a.edit = .Some(move e) }
-    a.sync()
+    if a.typing.take() is .Some(t) { t.input = Input.at("$head$ins$closer$tail", at, at); a.typing = .Some(move t); a.stale = true; return }
+    if a.edit.take() is .Some(e) { e.input = Input.at("$head$ins$closer$tail", at, at); a.edit = .Some(move e) }
+    a.sync(was_at)
     a.stale = true
     if m.kind == .Tags { a.picked_tag(item.label) }
 }
@@ -778,7 +780,7 @@ fn App.walk_days(mut a: App, by: i64) {
 
 /// The day the calendar marks: a field's date, or the journal's on screen.
 fn App.calendar_shown(mut a: App, m: Menu) -> str {
-    if m.name.len() > 0 { a.field_value(m.page, m.block, m.name) } else if a.on_note() && a.g.pages[a.page.to_u64()].journal { a.g.pages[a.page.to_u64()].date.clone() } else { "" }
+    if m.name.len() > 0 { grove.core.date_of(a.field_value(m.page, m.block, m.name), a.g.format) ?? "" } else if a.on_note() && a.g.pages[a.page.to_u64()].journal { a.g.pages[a.page.to_u64()].date.clone() } else { "" }
 }
 
 /// The days a month's page shows, from its first week's Sunday: six weeks.

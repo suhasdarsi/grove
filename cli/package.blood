@@ -1,6 +1,6 @@
 Package {
     name: "grove.cli"
-    version: "0.33.0"
+    version: "0.33.1"
     entry: "grove.cli.main"
     ffi: Ffi { symbols: ["renamex_np", "statfs", "CFStringCreateMutable", "CFStringAppendCString", "CFStringNormalize", "CFStringGetCString", "CFRelease"], macos: Link { frameworks: ["CoreFoundation"] } }
     deps: [Dep { name: "grove.core", allow_ffi: true }]

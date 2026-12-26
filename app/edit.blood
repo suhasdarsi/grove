@@ -3,7 +3,7 @@ namespace grove.app
 
 pub fn App.edit_at(mut a: App, p: u32, b: u32, caret: u64) {
     if a.edit is .Some(e) { if e.block == b && e.page == p {
-        let i = Input { caret, anchor: caret, text: e.input.text.clone() }
+        let i = Input.at(e.input.text.clone(), caret, caret)
         if a.edit.take() is .Some(e) { e.input = move i; e.goal = -1.0; a.edit = .Some(move e) }
         a.stale = true
         a.follow = true
@@ -12,11 +12,10 @@ pub fn App.edit_at(mut a: App, p: u32, b: u32, caret: u64) {
     } }
     a.end_typing(true)
     let text = a.text_of(p, b)
-    let at = if caret > text.len() { text.len() } else { caret }
     a.cur = p
     a.chosen = .None
     a.menu = .None
-    a.edit = .Some(Edit { page: p, block: b, input: Input { text, caret: at, anchor: at } })
+    a.edit = .Some(Edit { page: p, block: b, input: Input.at(move text, caret, caret) })
     a.blink_from = a.now
     a.stale = true
     a.follow = true
@@ -28,11 +27,14 @@ pub fn App.stop_editing(mut a: App) {
     a.stale = true
 }
 
+/// Where the caret of the block edited stands, to be kept before a key moves it.
+fn App.caret_now(a: App) -> u64 { if a.edit is .Some(e) { e.input.caret } else { 0 } }
+
 /// After a key the block's input took: its text is put into the block, or only the caret or
 /// what is chosen moved. Either way one row shows it, when nothing else changed.
-fn App.sync_or_move(mut a: App) {
+fn App.sync_or_move(mut a: App, was_at: u64) {
     let .Some(e) = a.edit.clone() else { return }
-    if a.text_of(e.page, e.block) != e.input.text { a.sync(); return }
+    if a.text_of(e.page, e.block) != e.input.text { a.sync(was_at); return }
     if a.stale { return }
     if (match a.retype { .Some(at) => at.0 == e.page && at.1 == e.block, .None => true }) && a.sheets.len() == 0 && a.at == 0 && (a.screen is .Page || a.screen is .Journal) {
         a.retype = .Some((e.page, e.block))
@@ -40,14 +42,18 @@ fn App.sync_or_move(mut a: App) {
 }
 
 /// Puts the text typed into its block: one step of undo for a run of typing in one block.
-fn App.sync(mut a: App) {
+/// `was_at` is the caret before the key that changed it: undo puts the old text back, and the
+/// caret into it.
+fn App.sync(mut a: App, was_at: u64) {
     let .Some(e) = a.edit.clone() else { return }
     let was = a.text_of(e.page, e.block)
     if was == e.input.text { return }
     if !e.typing {
         a.cur = e.page
         // The step holds the page as it was before this run.
-        a.push_undo()
+        let step = a.step_now()
+        step.caret = was_at
+        a.keep_step(move step)
         if a.edit.take() is .Some(now) { now.typing = true; a.edit = .Some(move now) }
     }
     if was.len() == 0 && e.input.text == ">" { a.field_at = .Some((e.page, e.block)) }
@@ -88,23 +94,16 @@ fn field_named(text: str) -> str {
 fn App.reread(mut a: App, caret: u64) {
     if a.edit is .Some(e) {
         let text = a.text_of(e.page, e.block)
-        let at = floor_char(text, caret)
-        if a.edit.take() is .Some(e) { e.input = Input { text, caret: at, anchor: at }; e.goal = -1.0; e.typing = false; a.edit = .Some(move e) }
+        if a.edit.take() is .Some(e) { e.input = Input.at(move text, caret, caret); e.goal = -1.0; e.typing = false; a.edit = .Some(move e) }
     }
     a.stale = true
     a.follow = true
 }
 
-fn floor_char(s: str, i: u64) -> u64 {
-    let at = if i > s.len() { s.len() } else { i }
-    let b: [u8] = s
-    while at > 0 && at < s.len() && !is_boundary(b, at) { at -= 1 }
-    at
-}
-
 /// Text typed, or put in by an input method.
 pub fn App.type_text(mut a: App, text: str) {
     if a.edit is .None { return }
+    let was_at = a.caret_now()
     if a.edit.take() is .Some(e) {
         let i = e.input.clone()
         i.composing = ""
@@ -124,7 +123,7 @@ pub fn App.type_text(mut a: App, text: str) {
         e.goal = -1.0
         a.edit = .Some(move e)
     }
-    a.sync()
+    a.sync(was_at)
     a.complete()
 }
 
@@ -151,8 +150,9 @@ fn paired(s: str, at: u64, closer: str) -> bool {
 }
 
 pub fn App.compose(mut a: App, text: str) {
+    let was_at = a.caret_now()
     if a.edit.take() is .Some(e) { if !e.input.plain() { e.input.insert("") }; e.input.composing = text.clone(); a.edit = .Some(move e) }
-    a.sync()
+    a.sync(was_at)
     a.stale = true
 }
 
@@ -244,7 +244,7 @@ pub fn App.edit_key(mut a: App, k: Key) -> bool {
     let done = false
     if a.edit.take() is .Some(e) { done = e.input.key(k); if done { e.goal = -1.0 }; a.edit = .Some(move e) }
     if done {
-        a.sync_or_move()
+        a.sync_or_move(i.caret)
         a.follow = true
         if k.name == "Backspace" { a.complete() } else { a.menu = .None }
     }
@@ -252,8 +252,9 @@ pub fn App.edit_key(mut a: App, k: Key) -> bool {
 }
 
 fn App.put_text(mut a: App, t: str) {
+    let was_at = a.caret_now()
     if a.edit.take() is .Some(e) { e.input.insert(t); e.goal = -1.0; a.edit = .Some(move e) }
-    a.sync()
+    a.sync(was_at)
 }
 
 /// Up and Down keep the x they began at, through the lines of a block and into the next one.
@@ -701,7 +702,7 @@ pub fn App.wrap(mut a: App, left: str, right: str) {
     a.cur = e.page
     if a.do_op("set_content", e.block, 0, text) {
         a.reread(nhi)
-        if a.edit.take() is .Some(e) { e.input.anchor = nlo; a.edit = .Some(move e) }
+        if a.edit.take() is .Some(e) { e.input.anchor = floor_char(e.input.text, nlo); a.edit = .Some(move e) }
         if left == "[[" { a.complete() }
     }
 }

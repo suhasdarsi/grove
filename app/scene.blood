@@ -920,7 +920,7 @@ fn App.words(mut a: App, text: str, st: TypeStyle, ink: Ink, width: f32) -> Laid
 fn App.say_found(mut a: App, x: f32, y: f32, room: f32, text: str, what: str, st: TypeStyle, ink: Ink) {
     let at = if what.len() > 0 { std.text.find(grove.core.lower(text), what) ?? text.len() } else { text.len() }
     // Lower case can be longer than what was written; then the words are drawn plain.
-    if at >= text.len() || at + what.len() > text.len() || grove.core.lower(text).len() != text.len() { let _ = a.say_at(x, y, room, text, st, ink); return }
+    if at >= text.len() || at + what.len() > text.len() || grove.core.lower(text).len() != text.len() || !text.is_char_boundary(at) || !text.is_char_boundary(at + what.len()) { let _ = a.say_at(x, y, room, text, st, ink); return }
     let w = a.say_at(x, y, room, text[..at].clone(), st, ink)
     if w >= room - 1.0 { return }
     let b = a.say_at(x + w, y, room - w, text[at..at + what.len()].clone(), st.weighted(600), a.look.pal.accent)
