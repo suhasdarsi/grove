@@ -2,7 +2,7 @@
 /// and then twice a day, downloaded, checked against its checksums and swapped in beside the
 /// running app. Nothing about the person or the notes is sent. Each step is a program of the
 /// system's run beside the window; what one said decides the next, and any failure leaves the
-/// installed app as it was. A build that is not a plain version (this one) is never updated.
+/// installed app as it was. A build that is not a plain version is never updated.
 namespace grove.app
 
 const RELEASES: str = "https://api.github.com/repos/suhasdarsi/grove"
@@ -267,13 +267,29 @@ fn App.update_said(mut a: App, ok: bool, out: str) needs { World } {
         .Copying => {
             let fresh = "${u.stage}/Grove.app"
             if !ok || !is_whole_app(fresh) || !is_whole_app(u.bundle) { a.update_failed("Couldn't install the update: the new Grove.app could not be copied"); return }
-            if (try std.sys.Fs.exchange(fresh, u.bundle)) is .Err(_) { a.update_failed("Couldn't install the update: the new Grove.app could not be swapped in"); return }
+            if !swapped(fresh, u.bundle) { a.update_failed("Couldn't install the update: the new Grove.app could not be swapped in"); return }
             a.updates.phase = .Ready
             a.updates.stage = ""
             a.run_update(.Detach, ["/usr/bin/hdiutil", "detach", "-quiet", "-force", "${u.dir}/image"], 60)
         }
         .Detach => { let why = u.problem.clone(); a.updates.problem = ""; a.clear_update(); if why.len() > 0 { a.say(why) } }
     }
+}
+
+/// Swaps the new app for the installed one: in one step, or by two renames on a volume that
+/// has no such step.
+fn swapped(fresh: str, bundle: str) -> bool needs { World } {
+    let .Err(e) = try std.sys.Fs.exchange(fresh, bundle) else { return true }
+    let without = match e.kind { std.sys.IoKind.Invalid => true, std.sys.IoKind.Other { code } => code == std.os.ENOTSUP, _ => false }
+    if !without { return false }
+    let aside = "$bundle.swap"
+    if (try std.sys.Fs.rename(bundle, aside)) is .Err(_) { return false }
+    if (try std.sys.Fs.rename(fresh, bundle)) is .Err(_) {
+        let _ = try std.sys.Fs.rename(aside, bundle)
+        return false
+    }
+    let _ = try std.sys.Fs.rename(aside, fresh)
+    true
 }
 
 fn App.latest_read(mut a: App) needs { World } {

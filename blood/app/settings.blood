@@ -169,8 +169,9 @@ fn Settings.view_of(s: Settings, key: str) -> TagView { s.tag_views.get_cloned(k
 
 /// Where the settings keep a tag's table's view: by notes folder and tag, as the original does.
 fn view_key(dir: str, tag: str) -> str {
-    let at = dir.len()
-    while at > 1 && dir[at - 1..at] == "/" { at -= 1 }
+    let b: [u8] = dir
+    let at = b.len()
+    while at > 1 && b[at - 1] == '/' { at -= 1 }
     "${dir[..at]} #${grove.core.lower(tag)}"
 }
 

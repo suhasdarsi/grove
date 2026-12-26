@@ -65,3 +65,93 @@ test "a key another command has is taken off it, and said so" {
         clear_folder(home)
     } }
 }
+
+/// settings.json as the Go app of 0.31.2 wrote it, with every key set; `notes` is the folder,
+/// whose name ends in ` <&> é`, escaped as Go escapes it.
+fn go_settings(notes: str) -> str {
+    let at = std.text.split(notes, " <&> é")[0].clone()
+    let dir = "$at \\u003c\\u0026\\u003e é"
+    let text = """
+    {
+      "sharedFolder": true,
+      "folderBookmark": "Ym9va21hcms=",
+      "graph": "DIR",
+      "theme": "dark",
+      "noAutoUpdate": true,
+      "updateChecked": "2026-12-01T10:30:00.123456789+05:30",
+      "textSize": 17,
+      "textFont": "Paper Mono",
+      "noMotion": true,
+      "start": "last",
+      "showLinkBrackets": true,
+      "typewriter": true,
+      "noCarriedTasks": true,
+      "carriedFolded": true,
+      "blockFocus": true,
+      "keys": {
+        "focusMode": "",
+        "journals": "Cmd+F5",
+        "sidebar": "Ctrl+Alt+Shift+Cmd+J"
+      },
+      "tagViews": {
+        "DIR #blog post": {
+          "sort": "Words",
+          "desc": true,
+          "group": "Status"
+        },
+        "/Users/someone/Other #book": {
+          "group": "Author"
+        }
+      }
+    }
+    """
+    std.text.replace(text, "DIR", dir)
+}
+
+test "settings, the notes folder, favorites, shortcuts and tag views the Go app wrote are read unchanged" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let notes = "$home/Notes <&> é"
+        grove.core.make_dirs("$notes/pages")?
+        grove.core.make_dirs("$notes/journals")?
+        grove.core.make_dirs("$notes/grove")?
+        grove.core.write_atomic("$notes/pages/Alpha.md", "- a\n")?
+        grove.core.write_atomic("$notes/pages/Beta é.md", "- b\n")?
+        grove.core.write_atomic("$notes/grove/config.json", "{\n  \"favorites\": [\n    \"Beta é\",\n    \"Alpha\"\n  ]\n}\n")?
+        grove.core.make_dirs(grove.core.parent_dir(settings_path()))?
+        grove.core.write_atomic(settings_path(), go_settings(notes))?
+
+        let a = launch()?
+        assert a.g.dir == notes && !a.shared.locked
+        assert a.favorites.len() == 2 && a.favorites[0] == "Beta é" && a.favorites[1] == "Alpha"
+        let s = a.set.clone()
+        assert s.problem == "" && s.shared && s.theme == "dark" && s.no_auto_update
+        assert s.update_checked == "2026-12-01T10:30:00.123456789+05:30"
+        assert s.text_size == 17 && s.text_font == "Paper Mono" && s.no_motion && s.start == "last"
+        assert s.brackets && s.typewriter && s.block_focus && s.no_carry && s.carry_folded
+        assert s.keys.len() == 3
+        let found: u32 = 0
+        for c in COMMANDS {
+            if c.id == "journals" { assert a.binding(c).same(read_key("Cmd+F5")) && a.binding(c).written() == "Cmd+F5"; found += 1 }
+            if c.id == "sidebar" { assert a.binding(c).written() == "Ctrl+Alt+Shift+Cmd+J"; found += 1 }
+            if c.id == "focusMode" { assert a.binding(c).written() == ""; found += 1 }
+        }
+        assert found == 3
+        let blog = s.view_of(view_key(a.g.dir, "Blog Post"))
+        assert blog.sort == "Words" && blog.desc && blog.group == "Status"
+        assert s.view_of(view_key("/Users/someone/Other/", "book")).group == "Author"
+
+        // The pages shown last are under the name Go gave their list.
+        a.g.dir = "/Users/someone/Notes <&> é"
+        assert a.recent_file().ends_with("/Grove/recent-f7f26506b6d773e3.txt")
+
+        // One change keeps everything else, what Blood has no use for among it.
+        s.put_text("theme", "light")
+        let next = load_settings(settings_path())
+        assert next.theme == "light" && next.graph == notes && next.keys.len() == 3 && next.tag_views.len() == 2
+        assert next.text_size == 17 && next.shared && next.carry_folded
+        let saved = grove.core.text_of(grove.core.read_file(settings_path())?)
+        assert saved.contains("\"folderBookmark\": \"Ym9va21hcms=\"")
+        clear_folder(home)
+    } }
+}

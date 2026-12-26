@@ -1,4 +1,4 @@
-<!-- commit: 4ab3272 -->
+<!-- commit: a037503 -->
 # grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -38,7 +38,7 @@
   - `writing.go` — find/replace bar, focus mode, typewriter, block focus, text zoom.
   - `store.go` (writer per page, backups to `grove/bak`), `coarse.go` (FAT/exFAT stamps sum bytes), `watch.go` (`scanGraph` off the UI thread). `zone.go` — `localNow`, the app clock. `drive.go` — copying a graph folder; a failed copy is undone inside it.
   - Tests: `health_test.go` (leaks, data loss), `speed_test.go`, `readme_shots_test.go`.
-- `blood/` — port of core, CLI and app to Blood (0.0.21); Go is the reference. With `~/.blood/bin` on PATH: `blood check app`, `blood test grove.app`, `blood build grove.cli.main -o P`. `gen.py [--check]` writes generated sources; `tests/differential*.py GO BLOOD` compare CLIs; `tests/disks.py` runs tests on exFAT/FAT32 images; `tests/typing.py` times typing on long pages.
+- `blood/` — port of core, CLI and app to Blood (0.0.21); Go is the reference. With `~/.blood/bin` on PATH: `blood check app`, `blood test grove.app`, `blood build grove.cli.main -o P`. `gen.py [--check]` writes generated sources; `tests/differential*.py GO BLOOD` compare CLIs; `tests/disks.py` runs tests on exFAT/FAT32 images; `tests/typing.py` times typing on long pages. `packaging/package.py --out D` makes Grove.app and the dmg; `tests/update.py D` updates an old copy to it from a fake release.
   - `core/drive.blood` (plain drives, composed names), `core/hold.blood` (moves in place of a swap). `std.sys.Fs.stat` doesn't follow links: use `stat_follow`.
   - `app/`: `state`+`act` (pure), `store` (disk, `Effect`s), `follow` (reload; `Graph.keep_places`), `rows`/`scene` (paint), `--shot OUT` draws headless. Set `GROVE_NO_OPEN=1`.
 - `e2e/` real-window tests; `verify/` black-box CLI checks; `docs/demo/` demo graph; `docs/screenshots/`.
@@ -53,11 +53,11 @@
 ## Conventions & gotchas
 - Tests: temp `GROVE_GRAPH` and `HOME`, never real notes; keep `GOMODCACHE`/`GOCACHE` real or Go refetches the toolchain.
 - UI and notes: system sans; code: Paper Mono.
-- Theme/type: package state set by `useType(a.prefs)`; tests reset with `useType(settings{})`.
+- Type: `useType(a.prefs)`; tests reset with `useType(settings{})`.
 - Carried tasks are off in tests unless `dailyHarness`/`startDailyFeature`.
 - Undo keeps `maxUndo` page snapshots (`undoBlocks`). Per-block view maps are pruned by `pruneBlockMaps`; pages memoize supertag names (`walkTags`).
 - A `Name: value` line is a field only where a tag on its block/page defines it. Tag chips use NBSP (`nbsp`), so texts in tests read `#two\u00a0words`.
 - Bulk rewrites from the app call `leaveForFiles` (commit editors, save, stop editing) first.
 - A failed save leaves the page unsaved (`p.unsaved()`): rename, delete, tag conversion refuse.
 - Unedited files are never rewritten; block edits change only their lines. Old features' text round-trips (`legacy_notes_test.go`, `trim_compat_test.go`).
-- Removed, don't re-add unasked: organizer, chat, publish, relations, cards, themes, tags directory, type popup, icon picker.
+- Don't re-add unasked: organizer, chat, publish, relations, cards, themes, tags directory, type popup, icon picker.
