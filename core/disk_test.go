@@ -263,6 +263,31 @@ func TestPlainDiskConfigSurvivesAStopBetweenTheMoves(t *testing.T) {
 	}
 }
 
+// A held copy beside a whole config is kept, out of the next save's way.
+func TestPlainDiskAHeldCopyBesideAWholeConfigIsKept(t *testing.T) {
+	dir, _ := plainGraph(t)
+	path := filepath.Join(dir, filepath.FromSlash(ConfigFile))
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	os.WriteFile(path, []byte(`{"favorites":["Now"]}`), 0o644)
+	os.WriteFile(path+heldSuffix, []byte(`{"favorites":["Before"]}`), 0o644)
+	RecoverConfig(dir)
+	kept := glob(path + ".*.old")
+	if len(kept) != 1 {
+		t.Fatalf("kept %v", kept)
+	}
+	if got, _ := os.ReadFile(kept[0]); string(got) != `{"favorites":["Before"]}` {
+		t.Fatalf("kept %q", got)
+	}
+	if _, err := os.Lstat(path + heldSuffix); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("held: %v", err)
+	}
+	os.WriteFile(path+heldSuffix, nil, 0o644) // a claim never used
+	RecoverConfig(dir)
+	if _, err := os.Lstat(path + heldSuffix); !errors.Is(err, fs.ErrNotExist) || len(glob(path+".*.old")) != 1 {
+		t.Fatalf("empty claim: %v %v", err, glob(path+".*.old"))
+	}
+}
+
 // Deleting and renaming a page forget the version kept of it, so Empty
 // Trash leaves no copy behind.
 func TestPlainDiskDeleteAndRenameDropTheReplacedVersion(t *testing.T) {

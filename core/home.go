@@ -107,7 +107,9 @@ func ednConfig(dir string) Config {
 
 // RecoverConfig puts grove/config.json back where a save on FAT or exFAT
 // stopped between its two moves, leaving it at config.json.held. Beside a
-// whole file that copy is a finished save's leftover, and goes.
+// whole file it is moved to config.json.<n>.old, so the next stop finds
+// its name free: it may hold what an error named, so only an empty one
+// (a claim never used) is removed.
 func RecoverConfig(dir string) {
 	if within(dir, HomeDir) != nil {
 		return
@@ -122,8 +124,16 @@ func RecoverConfig(dir string) {
 	switch {
 	case st.Size() > 0 && (errors.Is(err, fs.ErrNotExist) || err == nil && now.Mode().IsRegular() && now.Size() == 0):
 		os.Rename(held, path)
-	case err == nil && now.Size() > 0:
+	case err != nil || now.Size() == 0: // nothing to put there, or to keep it beside
+	case st.Size() == 0:
 		os.Remove(held)
+	default:
+		if old, err := os.CreateTemp(filepath.Dir(path), "config.json.*.old"); err == nil {
+			old.Close()
+			if os.Rename(held, old.Name()) != nil {
+				removeClaim(old.Name())
+			}
+		}
 	}
 }
 

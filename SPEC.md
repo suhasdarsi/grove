@@ -174,7 +174,8 @@ exclusive rename and no hard link, and FAT32 dates a file only to 2 seconds.
   is first copied into Trash, and the file is moved aside beside the page.
 - `grove/config.json` is moved to `grove/config.json.held` instead. Grove
   reads it from there while the config is missing or empty, and puts it back
-  at the next launch or change.
+  at the next launch or change. One left beside a whole config is moved to
+  `config.json.<n>.old`, never deleted.
 - On macOS these drives give accented names back decomposed. Grove composes
   them (NFC), so links match, and because exFAT won't delete and FAT32 won't
   move a file by the decomposed name.
