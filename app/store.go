@@ -213,6 +213,7 @@ type stamp struct {
 	changed int64
 	mod     time.Time
 	size    int64
+	sum     uint64 // of the bytes, where times are coarse (coarse.go)
 }
 
 func stampOf(path string) (stamp, error) {
@@ -220,7 +221,7 @@ func stampOf(path string) (stamp, error) {
 	if err != nil {
 		return stamp{}, err
 	}
-	return fileStamp(st), nil
+	return stampFile(path, st), nil
 }
 
 // store is the open page's file. Saving never blocks typing: the outline

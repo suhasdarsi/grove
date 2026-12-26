@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -75,16 +76,19 @@ var ErrChanged = errors.New("the file changed on disk after it was read; nothing
 // ReplaceFile writes data at path in place of old, the bytes the caller
 // read and made data from; old nil with existed false means the file
 // must not exist yet. It checks the file still holds old before writing
-// anything, and again once data is on disk beside it, just before the
-// rename that puts it in place; either check failing writes nothing and
-// returns ErrChanged, and what is on disk stays.
+// anything, and again once data is on disk beside it; either check
+// failing writes nothing and returns ErrChanged, and what is on disk
+// stays.
 //
 // Where the disk can swap two files in one step (APFS, HFS+, Linux's
 // renameat2), the new file is swapped in and what it displaced compared
 // with old; anything else is swapped straight back, so no save another
-// program makes is lost. Elsewhere (exFAT, some network shares) a write
-// landing between the last check and the rename, a window of one system
-// call, is lost.
+// program makes is lost. On FAT and exFAT (PlainDisk) the swap is two
+// moves (holdSwap), neither over another's file: the same check follows,
+// but the page has no file for that instant, and the version replaced is
+// kept in grove/.recycle/replaced. Elsewhere without a swap (some network
+// shares) a write landing between the last check and the rename, a window
+// of one system call, is lost.
 func ReplaceFile(path string, old []byte, existed bool, data []byte) error {
 	named := path
 	path = throughLinks(path)
@@ -106,7 +110,7 @@ func ReplaceFile(path string, old []byte, existed bool, data []byte) error {
 		afterTemp()
 	}
 	if !existed {
-		err = publishNew(tmp, path)
+		err = renameNew(tmp, path)
 		if err != nil {
 			os.Remove(tmp)
 		}
@@ -119,49 +123,84 @@ func ReplaceFile(path string, old []byte, existed bool, data []byte) error {
 		os.Remove(tmp)
 		return ErrChanged
 	}
-	if serr := swapFiles(tmp, path); serr == nil {
-		got, rerr := os.ReadFile(tmp) // what was there
-		if rerr == nil && bytes.Equal(got, old) {
+	// exchange puts from at path and says where what was there went.
+	held, plain := false, PlainDisk(filepath.Dir(path))
+	exchange := func(from string) (string, error) {
+		err := swapFiles(from, path)
+		if err == nil {
+			return from, nil
+		}
+		if !swapUnsupported(err) || !plain {
+			return "", err
+		}
+		if !held && !same() { // nothing is moved for a change already there
+			return "", ErrChanged
+		}
+		held = true
+		return holdSwap(from, path)
+	}
+	was, serr := exchange(tmp)
+	if serr != nil && !plain && swapUnsupported(serr) {
+		if !same() { // no swap on this disk: check, then rename
 			os.Remove(tmp)
-			return nil
+			return ErrChanged
 		}
-		// Another program's save: put back at once.
-		if err := swapFiles(tmp, path); err != nil {
-			return fmt.Errorf("%w; %w, and their version is in %s", ErrChanged, errLeftInPlace, tmp)
+		if err := os.Rename(tmp, path); err != nil {
+			os.Remove(tmp)
+			return err
 		}
-		back, rerr := os.ReadFile(tmp)
-		if rerr != nil {
-			return fmt.Errorf("%w; a version is in %s", ErrChanged, tmp) // unread: nothing is dropped
-		}
-		if !bytes.Equal(back, data) {
-			// It saved again meanwhile, over ours: that save is the newest,
-			// so it goes back in place, and the one it replaced is dropped
-			// once it is seen to be that one.
-			if err := swapFiles(tmp, path); err != nil {
-				return fmt.Errorf("%w; a later version is in %s", ErrChanged, tmp)
-			}
-			if dropped, err := os.ReadFile(tmp); err != nil || !bytes.Equal(dropped, got) {
-				return fmt.Errorf("%w; another version is in %s", ErrChanged, tmp)
-			}
-		}
+		return nil
+	}
+	if serr != nil {
 		os.Remove(tmp)
-		return ErrChanged
-	} else if !swapUnsupported(serr) {
-		os.Remove(tmp)
-		if errors.Is(serr, os.ErrNotExist) {
+		switch {
+		case was != "" && errors.Is(serr, fs.ErrExist): // a file arrived while ours had none
+			if got, err := os.ReadFile(was); err == nil && bytes.Equal(got, old) {
+				keepReplaced(was, path)
+				return ErrChanged
+			}
+			return fmt.Errorf("%w; the version before is in %s", ErrChanged, was)
+		case was == "" && errors.Is(serr, fs.ErrNotExist):
 			return ErrChanged // deleted meanwhile
 		}
 		return serr
 	}
-	if !same() { // no swap on this disk: check, then rename
-		os.Remove(tmp)
-		return ErrChanged
+	got, rerr := os.ReadFile(was) // what was there
+	if rerr == nil && bytes.Equal(got, old) {
+		if held {
+			keepReplaced(was, path)
+		} else {
+			os.Remove(was)
+		}
+		return nil
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
-		return err
+	// Another program's save: put back at once.
+	ours, err := exchange(was)
+	if err != nil {
+		if errors.Is(err, fs.ErrExist) { // a third version is in place
+			return fmt.Errorf("%w; another version is in %s", ErrChanged, was)
+		}
+		return fmt.Errorf("%w; %w, and their version is in %s", ErrChanged, errLeftInPlace, was)
 	}
-	return nil
+	back, rerr := os.ReadFile(ours)
+	if rerr != nil {
+		return fmt.Errorf("%w; a version is in %s", ErrChanged, ours) // unread: nothing is dropped
+	}
+	if !bytes.Equal(back, data) {
+		// It saved again meanwhile, over ours: that save is the newest,
+		// so it goes back in place, and the one it replaced is dropped
+		// once it is seen to be that one.
+		last, err := exchange(ours)
+		if err != nil {
+			return fmt.Errorf("%w; a later version is in %s", ErrChanged, ours)
+		}
+		if dropped, err := os.ReadFile(last); err != nil || !bytes.Equal(dropped, got) {
+			return fmt.Errorf("%w; another version is in %s", ErrChanged, last)
+		}
+		ours = last
+	}
+	os.Remove(ours)
+	return ErrChanged
 }
 
 // swapFiles exchanges two paths in one step where the system can

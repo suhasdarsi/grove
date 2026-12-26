@@ -208,7 +208,7 @@ func TestRenameOptionRewritesNotesWithBackups(t *testing.T) {
 	if read("pages/Untouched.md") != files["pages/Untouched.md"] {
 		t.Fatal("a page without the tag changed")
 	}
-	baks, _ := filepath.Glob(filepath.Join(dir, "grove", "bak", "*", "*", "*.md"))
+	baks := glob(filepath.Join(dir, "grove", "bak", "*", "*", "*.md"))
 	var kept []string
 	for _, b := range baks {
 		data, _ := os.ReadFile(b)

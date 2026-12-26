@@ -1,4 +1,4 @@
-<!-- commit: 05ebc10 -->
+<!-- commit: 09fcf42 -->
 # grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -15,10 +15,11 @@
 
 ## Layout
 - `core/` — outline engine: parse, serialize, ops, graph index, search, undo clone. No UI imports.
-  - `ReplaceFile` swaps atomically where it can (`swap_*.go`); a renamed page's old file goes to `grove/.recycle/renamed` (7 days). `home.go` — the graph's `grove/` folder: `BackupDir` (grove/bak), `RecycleDir` (grove/.recycle), `grove/config.json` (`ReadConfig`/`UpdateConfig`), `CarryLogseq` (moves `logseq/` across once). Two files for one name: writes refused (`Graph.Unambiguous`). `journal.go`: `PageName`/`FileName`, exact inverses.
+  - `ReplaceFile` swaps where it can (`swap_*.go`); on FAT/exFAT (`PlainDisk`) `hold.go` moves instead, keeping the replaced version in `.recycle/replaced`. A renamed page's old file goes to `grove/.recycle/renamed` (7 days). `home.go` — the graph's `grove/` folder: `BackupDir` (grove/bak), `RecycleDir` (grove/.recycle), `grove/config.json` (`ReadConfig`/`UpdateConfig`), `CarryLogseq` (moves `logseq/` across once). Two files for one name: writes refused (`Graph.Unambiguous`). `journal.go`: `PageName`/`FileName`, exact inverses.
   - `atomic.go` — `WriteFileAtomic` (through symlinks); `ReplaceFile` (else `ErrChanged`) and `WriteBacked` (backup, then ReplaceFile): every CLI/migration write goes through these. `tagscan.go` — `ScanTags`, the one tag reader; `fence.go` — `Fence` (``` and ~~~), the one fence reader; `query.go` — `ParseQuery`, the one live-query reader.
-  - `supertag.go` — supertag model (app and CLI): `IsTemplate` (nothing under a definition is a use), fields, tag lines, page header, `Defs`, header edits (several types keep their fields), `HiddenProperty`; `starter.go` (a definition's other children, `DefinitionOnly`). `fieldtype*.go` — field types (aliases `TypeNamed`): `Fit`, `Refusal`, `MatchValue`, `SetFieldType`, `SetBlockField`, `RenameOption`; `fieldrename.go`; `rename_undo.go` (failed rename undone); `reference.go` (the field that takes one type). `tagdelete.go` — `DeleteTag`, `ApplyTagDeletion`. `trash.go` — recycle, restore, purge, all through one `os.Root`. `tagindex.go` — tags/tagged, `BlockField`. `migrate.go` — page-tags conversion.
+  - `supertag.go` — supertag model: `IsTemplate` (nothing under a definition is a use), fields, tag lines, page header, `Defs`, header edits (several types keep their fields); `starter.go` (a definition's other children, `DefinitionOnly`). `fieldtype*.go` — field types (aliases `TypeNamed`): `Fit`, `Refusal`, `MatchValue`, `SetFieldType`, `SetBlockField`, `RenameOption`; `fieldrename.go`; `rename_undo.go`; `reference.go` (the field that takes one type). `tagdelete.go`. `trash.go`: recycle, restore, purge. `tagindex.go` — tags/tagged, `BlockField`. `migrate.go` — page-tags conversion.
   - `tagicon.go`, `tagcolor.go` — `supertag-icon::`/`-color::` lines on the definition (hidden, only that line changes); default colour: hashed name.
+- `internal/testdisk/` — exFAT/FAT32 images for `disk_test.go` (skip: no hdiutil, `-short`).
 - `reicon/` — tag icons (`icons.txt`); `gen.py` regenerates.
 - `core/update/` — in-app updates.
 - `cli/` — the grove command (JSON over core; contract in SPEC.md); `guide.md` is its help and Claude Code's skill. `cmd/grove/` runs it; so does `Grove cli …`.
@@ -36,7 +37,7 @@
   - `theme.go` — the one look (Classic) light and dark, type scale (`applyType`); `fonts.go` note fonts; `useType` sets font and size per frame.
   - `agent.go` — Settings › Agent: installs `~/.local/bin/grove` (a script running the app binary) and the skill in `~/.claude/skills/grove`.
   - `writing.go` — find/replace bar, focus mode, typewriter, block focus, text zoom.
-  - `store.go` (writer per page, backups to `grove/bak`), `watch.go` (`scanGraph` off the UI thread). `zone.go` — `localNow`, the app clock. `drive.go` — copying a graph folder; a failed copy is undone inside it.
+  - `store.go` (writer per page, backups to `grove/bak`), `coarse.go` (FAT/exFAT stamps sum bytes), `watch.go` (`scanGraph` off the UI thread). `zone.go` — `localNow`, the app clock. `drive.go` — copying a graph folder; a failed copy is undone inside it.
   - Tests: `health_test.go` (leaks, data loss), `speed_test.go`, `readme_shots_test.go`.
 - `e2e/` real-window tests; `verify/` black-box CLI checks; `docs/demo/` demo graph; `docs/screenshots/`.
 
@@ -45,11 +46,11 @@
 - Pages load into `graph` (index: refs, block ids, supertags); edits → core ops → debounced save of changed lines.
 - `loadGraph`: workers parse + `readIndex` pages in parallel.
 - Keys: `navKeys` → menu picks + `windowKeys`; block editing `onKey` and `selectionKeys` look up scopeEdit/scopeBlock commands.
-- Settings (look, fonts, keys, graph, updates) live in the user config dir `Grove/settings.json`; everything else is the Markdown.
+- Settings live in the user config dir `Grove/settings.json`; all else is Markdown.
 
 ## Conventions & gotchas
-- Tests use a temp `GROVE_GRAPH` and temp `HOME`; never a real notes folder. With a temp `HOME`, keep `GOMODCACHE`/`GOCACHE` pointed at the real ones or Go refetches the toolchain.
-- UI and notes in the system sans; code in Paper Mono.
+- Tests: temp `GROVE_GRAPH` and `HOME`, never real notes; keep `GOMODCACHE`/`GOCACHE` real or Go refetches the toolchain.
+- UI and notes: system sans; code: Paper Mono.
 - Theme/type: package state set by `useType(a.prefs)`; tests reset with `useType(settings{})`.
 - Carried tasks are off in tests unless `dailyHarness`/`startDailyFeature`.
 - Typing benchmarks alternate x/Backspace; `GROVE_TIMING=1` times.

@@ -248,6 +248,9 @@ func plural(n int, one, many string) string {
 	return fmt.Sprintf("%d %s", n, many)
 }
 
+// carryLink is os.Link; tests have the disk refuse it.
+var carryLink = os.Link
+
 // carryHook runs before carryTree moves a tree and before each file:
 // tests carry it there as another process would.
 var carryHook func(path string)
@@ -300,6 +303,10 @@ func carryTree(dir, from, to string) (moved, problems []string, left int) {
 			dirs = append(dirs, path)
 			return nil
 		}
+		// macOS's "._x" beside x on such a disk goes where x goes.
+		if strings.HasPrefix(d.Name(), "._") && PlainDisk(filepath.Dir(path)) {
+			return nil
+		}
 		target := filepath.Join(dst, rel)
 		name := from + "/" + filepath.ToSlash(rel)
 		folder, _ := filepath.Rel(dir, filepath.Dir(target))
@@ -322,13 +329,20 @@ func carryTree(dir, from, to string) (moved, problems []string, left int) {
 				at = fmt.Sprintf("%s.%d%s", stem, i, ext)
 			}
 			// A link fails if the target is there: nothing is ever replaced.
-			err := os.Link(path, at)
+			// A disk without links (exFAT, FAT32) moves the file, the same way.
+			err := carryLink(path, at)
 			if err == nil {
 				if os.Remove(path) != nil && !gone(path, at, fs.ErrNotExist) {
 					left++
 				}
 				moved = append(moved, name)
 				return nil
+			}
+			if swapUnsupported(err) {
+				if err = renameNew(path, at); err == nil {
+					moved = append(moved, name)
+					return nil
+				}
 			}
 			if !errors.Is(err, fs.ErrExist) {
 				if !gone(path, target, err) {

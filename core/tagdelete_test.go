@@ -71,7 +71,7 @@ func TestDeleteTagKeepsFieldsAsText(t *testing.T) {
 	}
 	n := 0
 	filepath.WalkDir(filepath.Join(dir, "grove", "bak"), func(p string, d os.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
+		if err == nil && !d.IsDir() && !sidecar(d.Name()) {
 			n++
 		}
 		return nil

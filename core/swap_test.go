@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// Where the disk cannot swap (Linux overlay or network file systems,
-// exFAT), ReplaceFile checks, then renames: a match is written, a changed
+// Where a disk other than FAT and exFAT cannot swap (Linux overlay or
+// network file systems), ReplaceFile checks, then renames: a match is written, a changed
 // file is left as the other program wrote it, and no temporary file stays
 // behind. A real failure is not taken for a missing swap.
 func TestReplaceFileWithoutASwap(t *testing.T) {
@@ -36,7 +36,7 @@ func TestReplaceFileWithoutASwap(t *testing.T) {
 		if got, _ := os.ReadFile(path); string(got) != "- theirs\n" {
 			t.Fatalf("%v: their save was lost: %q", refusal, got)
 		}
-		if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		if entries, _ := os.ReadDir(dir); len(noSidecars(entries)) != 1 {
 			t.Fatalf("%v: left %d files", refusal, len(entries))
 		}
 	}
@@ -62,7 +62,7 @@ func TestReplaceFileSwapsBackALateSave(t *testing.T) {
 	if got, _ := os.ReadFile(path); string(got) != "- theirs\n" {
 		t.Fatalf("their save was lost: %q", got)
 	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+	if entries, _ := os.ReadDir(dir); len(noSidecars(entries)) != 1 {
 		t.Fatalf("left %d files", len(entries))
 	}
 }
@@ -94,7 +94,7 @@ func TestRenameKeepsTheOldFileOutOfTrash(t *testing.T) {
 		t.Fatal("the old file stayed")
 	}
 	entries, _ := os.ReadDir(filepath.Join(dir, filepath.FromSlash(RenamedDir)))
-	if len(entries) != 1 {
+	if len(noSidecars(entries)) != 1 {
 		t.Fatalf("%d files kept", len(entries))
 	}
 	if listed, err := ListRecycled(dir); err != nil || len(listed) != 0 {
@@ -150,7 +150,7 @@ func TestRemoveIfHoldsKeepsAnotherProgramsSave(t *testing.T) {
 	if got, _ := os.ReadFile(path); string(got) != "- theirs\n" {
 		t.Fatalf("got %q", got)
 	}
-	if entries, _ := os.ReadDir(keep); len(entries) != 0 {
+	if entries, _ := os.ReadDir(keep); len(noSidecars(entries)) != 0 {
 		t.Fatalf("left %d files in keep", len(entries))
 	}
 }
@@ -201,7 +201,7 @@ func TestReplaceFileKeepsTheNewestOfTwoOutsideSaves(t *testing.T) {
 	if got, _ := os.ReadFile(path); string(got) != "- theirs 2\n" {
 		t.Fatalf("the newest save is not in place: %q", got)
 	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+	if entries, _ := os.ReadDir(dir); len(noSidecars(entries)) != 1 {
 		t.Fatalf("left %d files", len(entries))
 	}
 }

@@ -65,32 +65,13 @@ func (g *Graph) TrashPage(p *Page) (string, error) {
 	if err := os.MkdirAll(filepath.Join(g.Dir, filepath.FromSlash(RecycleDir)), 0o755); err != nil {
 		return "", err
 	}
-	base := strings.ReplaceAll(p.File, "/", "_")
-	if len(base) > 255 { // "pages_" would make the name longer than a file's can be: in a folder of its kind instead
-		base = p.File
-		if err := within(g.Dir, RecycleDir+"/"+path.Dir(base)); err != nil {
-			return "", err
-		}
-		if err := os.MkdirAll(filepath.Join(g.Dir, filepath.FromSlash(RecycleDir), filepath.FromSlash(path.Dir(base))), 0o755); err != nil {
-			return "", err
-		}
+	rel, err := claimRecycle(g.Dir, p.File)
+	if err != nil {
+		return "", err
 	}
-	rel := RecycleDir + "/" + base
-	for i := 2; ; i++ {
-		if _, err := os.Lstat(filepath.Join(g.Dir, filepath.FromSlash(rel))); os.IsNotExist(err) {
-			break
-		} else if err != nil {
-			return "", err
-		}
-		rel = fmt.Sprintf("%s/%d/%s", RecycleDir, i, base)
-		if err := within(g.Dir, path.Dir(rel)); err != nil {
-			return "", err
-		}
-		if err := os.MkdirAll(filepath.Join(g.Dir, filepath.FromSlash(path.Dir(rel))), 0o755); err != nil {
-			return "", err
-		}
-	}
-	if err := os.Rename(filepath.Join(g.Dir, filepath.FromSlash(p.File)), filepath.Join(g.Dir, filepath.FromSlash(rel))); err != nil {
+	to := filepath.Join(g.Dir, filepath.FromSlash(rel))
+	if err := os.Rename(filepath.Join(g.Dir, filepath.FromSlash(p.File)), to); err != nil {
+		os.Remove(to) // the claim
 		return "", err
 	}
 	p.HasFile, p.File, p.Top = false, "", nil
@@ -473,7 +454,7 @@ func recycledFrom(rel string) (string, bool) {
 	// A name too long for "pages_" before it is kept in a folder of its
 	// kind: pages/<file>.
 	for _, sub := range []string{"pages", "journals"} {
-		if rest, ok := strings.CutPrefix(name, sub+"/"); ok && strings.HasSuffix(rest, ".md") && rest != ".md" && !strings.Contains(rest, "/") {
+		if rest, ok := strings.CutPrefix(name, sub+"/"); ok && IsPageFile(rest) && !strings.Contains(rest, "/") {
 			return sub + "/" + rest, true
 		}
 	}
@@ -481,7 +462,7 @@ func recycledFrom(rel string) (string, bool) {
 		return "", false
 	}
 	for _, sub := range []string{"pages", "journals"} {
-		if rest, ok := strings.CutPrefix(name, sub+"_"); ok && strings.HasSuffix(rest, ".md") && rest != ".md" {
+		if rest, ok := strings.CutPrefix(name, sub+"_"); ok && IsPageFile(rest) {
 			return sub + "/" + rest, true
 		}
 	}

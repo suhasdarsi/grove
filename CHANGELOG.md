@@ -4,6 +4,24 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Grove now works with the notes folder on an exFAT or FAT32 drive. On
+  exFAT, new pages couldn't be saved and pages couldn't be renamed. On
+  FAT32, saving a page reported an error and renaming a linked page could
+  destroy a file. These drives have no way to swap two files in one step, so
+  a save moves the old file aside and then puts the new one in its place,
+  never over another program's. The version before each page's last save is
+  kept in `grove/.recycle/replaced`. A crash or an unplugged drive in the
+  middle of a save can leave the page missing or empty: its old text is then
+  in Settings › Trash.
+- On FAT32, which dates files only to 2 seconds, a change another program
+  made to a page without changing its length is no longer missed.
+- Copying a notes folder from or to an exFAT or FAT32 drive leaves macOS's
+  `._` files behind.
+
 ## [0.31.1] - 2026-12-26
 
 ### Fixed

@@ -119,7 +119,7 @@ func TestGraphRenameChangingOnlyCaseKeepsTheFile(t *testing.T) {
 	}
 	entries, _ := os.ReadDir(filepath.Join(dir, "pages"))
 	var names []string
-	for _, e := range entries {
+	for _, e := range noSidecars(entries) {
 		names = append(names, e.Name())
 	}
 	if strings.Join(names, ",") != "Apple.md,other.md" {

@@ -565,7 +565,7 @@ func (kept setAside) Error() string {
 func (setAside) Is(target error) bool { return target == ErrChanged }
 
 // publishBack puts a changed file back; tests have the disk refuse it.
-var publishBack = publishNew
+var publishBack = renameNew
 
 // removeIfHolds takes path away only if it still holds want, moving it
 // in one step into keep rather than deleting it: an editor writing

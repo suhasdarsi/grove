@@ -236,6 +236,7 @@ func (g *graph) setDateFormat(format string) (renamed map[string]string, displac
 // file rather than a second lookup of the path. The stamp is taken before
 // the read: a change made meanwhile is seen by the next disk check.
 func readStamped(path string) ([]byte, stamp, error) {
+	at := time.Now()
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, stamp{}, err
@@ -250,7 +251,7 @@ func readStamped(path string) ([]byte, stamp, error) {
 		n, err := f.Read(data[len(data):cap(data)])
 		data = data[:len(data)+n]
 		if err == io.EOF {
-			return data, fileStamp(info), nil
+			return data, stampRead(path, info, data, at), nil
 		}
 		if err != nil {
 			return nil, stamp{}, err

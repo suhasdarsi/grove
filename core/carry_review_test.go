@@ -80,8 +80,7 @@ func TestTwoCarriesAtOnceReportNoFalseProblems(t *testing.T) {
 			if strings.HasSuffix(path, ".md") {
 				to := filepath.Join(dir, HomeDir, "bak", "pages", "A", filepath.Base(path))
 				os.MkdirAll(filepath.Dir(to), 0o755)
-				os.Link(path, to)
-				os.Remove(path)
+				os.Rename(path, to)
 			}
 		}
 		defer func() { carryHook = nil }()
