@@ -483,13 +483,23 @@ def main():
     args = sys.argv[1:]
     only = args[args.index("-k") + 1] if "-k" in args else ""
     if "--no-build" not in args:
-        p = subprocess.run(["go", "build", "-o", BIN, "./cmd/grove"], cwd=ROOT, capture_output=True)
-        if p.returncode != 0:
-            print("BUILD FAILED\n" + p.stderr.decode("utf-8", "replace"))
+        blood = shutil.which("blood") or os.path.expanduser("~/.blood/bin/blood")
+        os.makedirs(os.path.dirname(BIN), exist_ok=True)
+        p = subprocess.run([blood, "build", "grove.cli.main", "--release", "-o", BIN], cwd=ROOT, capture_output=True)
+        if p.returncode != 0:  # a program left from before is not checked in its place
+            print("BUILD FAILED\n" + (p.stdout + p.stderr).decode("utf-8", "replace")[-4000:])
             return 2
     if not os.path.exists(BIN):
         print("no binary at %s" % BIN)
         return 2
+    # The build needs the real HOME, where Blood keeps its packages; the checks do not get it.
+    with tempfile.TemporaryDirectory(prefix="grove-verify-home-") as home:
+        os.environ["HOME"] = home
+        os.environ.pop("GROVE_GRAPH", None)
+        return checks(only)
+
+
+def checks(only):
     passed = failed = 0
     for fn in CHECKS:
         if only and only not in fn.__name__:

@@ -2,7 +2,7 @@
 
 Written by Lens (design), 2026-11-29, from Quiet (github.com/s1dashu/quiet-md)
 and Logseq. Kept by Orbit. Values here are decisions, not suggestions; a value
-that MyGo cannot draw is raised, not quietly replaced.
+that the toolkit cannot draw is raised, not quietly replaced.
 
 ## 0. Revision 2 (2026-11-30): the owner's review. This section wins over everything below.
 
@@ -125,18 +125,18 @@ Rules:
 
 - One family, "Paper Mono" (SIL OFL 1.1, variable weight 100 to 800), for every piece of text Grove draws: sidebar, menus, title, blocks, code. `fontText` and `fontMono` both name it. The font file and `PaperMono-OFL.txt` ship in `app/fonts/`; Inter and JetBrains Mono are removed once nothing uses them. No system-font fallback: Grove looks the same on every machine.
 - Rule (2026-12-07, replaces the card-only exception): every piece of interface text and every page title/heading uses the system UI sans (`faceSans`, "system-ui"): sidebar, breadcrumb, page titles (26px semibold), table headers, list and card toolbars, Settings, search, Trash. Paper Mono stays for note bodies and code. Settings › Appearance picks the note font and text size; the interface font has no setting.
-- Weights used: 400, 500, 600, 700. If MyGo cannot pick weights from the variable file, bundle static instances at those four.
+- Weights used: 400, 500, 600, 700. If the toolkit cannot pick weights from the variable file, bundle static instances at those four.
 - Scale changes (the table in section 0 otherwise stands):
 
 | Style | Was | Now |
 |---|---|---|
 | body | 15 / 22 | 15 / 24 |
-| title, h1, h2, h3 | tracking 0 | tracking -0.01em, if MyGo can set it |
-| caption used as an uppercase section label (JOURNAL, PAGES) | as typed | uppercase, +0.06em tracking, if MyGo can set it |
+| title, h1, h2, h3 | tracking 0 | tracking -0.01em, if the toolkit can set it |
+| caption used as an uppercase section label (JOURNAL, PAGES) | as typed | uppercase, +0.06em tracking, if the toolkit can set it |
 
 - ui stays 13 / 18, caption 12 / 16, mono 13 / 20. (Code and prose now differ only by the code fill, not by face.)
 - Mono runs 10 to 12% wider than Inter. The 820 column holds about 75 to 80 characters at 15px, which is right. Long sidebar labels truncate: they end in an ellipsis, never wrap, never clip mid-glyph.
-- Italic: Paper Mono has no italic file. `*emphasis*` is drawn with MyGo's synthetic slant if it has one; raise it if it does not.
+- Italic: Paper Mono has no italic file. `*emphasis*` is drawn with the toolkit's synthetic slant if it has one; raise it if it does not.
 
 **Getting started page (replaces Welcome.md). This is the whole of onboarding.**
 
@@ -170,7 +170,7 @@ Rules:
 ```
 
 - Key names are inline code, nothing else. The ticked TODOs are the progress.
-- The text lives in `gettingStartedPage` in `app/store.go`; this block and that constant must match. Every shortcut it names is held to `app/shortcuts.go` by a test so the copy cannot drift.
+- The text lives in `app/getting_started.md`; this block and that file must match, and every shortcut it names must be the command's own.
 
 ### 0.12 Revision 2.4 (2026-11-30): owner review of 0.2.0. Wins over everything above where they differ.
 
@@ -249,21 +249,21 @@ Scales. Stone: 50 `#FBF6ED`, 100 `#EFEBE2`, 200 `#DAD6CD`, 300 `#C1BDB5`, 400 `#
 
 Rules that come with it:
 - **Any word a person reads uses text/primary, text/secondary or one of the text tokens above** (link, tag, doing, canceledText, accentText). Text/tertiary is only for marks that are not words: bullets, the `›` breadcrumb separator, dimmed Markdown punctuation (`[[ ]]`, `**`), suggestion glyphs and the task rim. It fails 4.5 as text: Stone 600 on the note is 3.66, Graphite 500 on the sidebar is 4.26.
-- The one exception is a disabled menu item (header.go menu rows with `enabled` false). It stays text/tertiary, because WCAG exempts inactive controls.
+- The one exception is a disabled menu item (menu rows that cannot be pressed). It stays text/tertiary, because WCAG exempts inactive controls.
 - **These words move from text/tertiary to text/secondary.** Hovered rows that already brighten to text/secondary or text/primary keep doing so.
 
   | Where | What |
   |---|---|
-  | window.go sidebar labels | the sidebar section labels |
-  | complete.go | autocomplete group heads, the "New page " prefix |
-  | palette.go | "No recent pages" / "No pages or blocks match", the hint line, group labels, the page name beside a block result |
-  | settings.go | section names, the date-format string |
-  | updates.go | the status line |
-  | shortcuts.go | the group names |
-  | refs.go | the references label |
-  | pane.go | the zoomed pane's page link |
-  | header.go | the calendar weekday letters |
-  | view.go | the "Click to start writing" and "Untitled" placeholders |
+  | Sidebar | the section labels |
+  | Autocomplete | group heads, the "New page " prefix |
+  | Search palette | "No recent pages" / "No pages or blocks match", the hint line, group labels, the page name beside a block result |
+  | Settings | section names, the date-format string |
+  | Updates | the status line |
+  | Shortcuts | the group names |
+  | References | the references label |
+  | Right sidebar | the zoomed pane's page link |
+  | Calendar | the weekday letters |
+  | Note | the "Click to start writing" and "Untitled" placeholders |
 - In a chosen row (`sideChosen` wash on raised, e.g. the date-format list), secondary words use text/primary. Graphite 400 there is 4.41.
 - **Done-task text is text/secondary with a strikethrough,** not text/primary at 50% alpha. The headless render measured 50% alpha at 2.83 light and 4.47 dark on the note.
 - **Cancelled-task text is canceledText** wherever a block renders: the outline, palette and autocomplete results, references. The box fill stays `canceled`. In dark the two differ, because white on `#EF818E` would be too faint for the ✕ glyph. Old dark canceled on a raised palette row was 3.73: palette block results do show cancelled tasks.
@@ -381,7 +381,7 @@ carrying state (TODO, DONE), and read both forwards (a page) and backwards
   a 1px `divider` hairline on the note's left edge plus a faint
   `rgba(0,0,0,.5)` shadow.
 - **Base radius** 8 for everything else (buttons, inputs, inline chips).
-  Continuous (squircle) corners if MyGo draws them, circular otherwise.
+  Continuous (squircle) corners if the toolkit draws them, circular otherwise.
 
 ### Type
 
@@ -446,7 +446,7 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
 - **Block references `((…))`**: an inline chip: the block's text in
   `text/secondary` italic on `hover`, a 0.5pt `divider` ring, radius 4,
   padding 2 by 6.
-- **Styles that overlap**: MyGo does not nest inline styles. The color of a
+- **Styles that overlap**: the toolkit does not nest inline styles. The color of a
   link or tag always wins over bold, italic, strikethrough and code.
 - **Zoomed block**: its text is drawn as a title, 20/600, at the 64 inset,
   the breadcrumb above it in the 12px meta style, 32 below before its

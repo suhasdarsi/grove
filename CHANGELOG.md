@@ -4,6 +4,30 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.32.0] - 2026-12-26
+
+### Changed
+
+- Grove is now written in Blood; the Go version is gone. Your notes,
+  settings, shortcuts, favorites and table views carry over, and an installed
+  Grove from 0.30.0 on updates to this one from inside the app.
+- Grove now needs macOS 13 or later, which the Go builds needed too.
+
+### Removed
+
+- There is no iPhone or iPad build at present.
+- The menu bar no longer lists Grove's commands. They are in ⌘K and in
+  Settings › Shortcuts, with their keys.
+- The window's size and place are not remembered.
+- There are no tooltips, the Tab key does not move between controls, and
+  screen readers have not been provided for.
+- Menus do not nest, a tag field's options are edited as one line, and search
+  results show tags, code and block references as plain text.
+
+### Fixed
+
+- Typing on a very long page no longer slows down with its length.
+
 ## [0.31.2] - 2026-12-26
 
 ### Fixed

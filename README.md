@@ -1,12 +1,12 @@
 # Grove
 
-A fast, quiet outliner for Mac, iPhone and iPad. Every page is an outline of blocks,
+A fast, quiet outliner for the Mac. Every page is an outline of blocks,
 pages link to each other with `[[double brackets]]`, and each day has its own
 journal page. Your notes are plain Markdown files in a folder. Grove keeps
 its own housekeeping in that folder's `grove/`.
 
-The editor and interface use Go and [MyGo](https://mygo.run). A small Swift
-plugin opens folders in Files on iPhone and iPad.
+Grove is written in [Blood](https://github.com/anomalyco/blood). There is no
+iPhone or iPad build at present.
 
 ![A page in Grove: properties, headings, nested blocks and tasks](docs/screenshots/page.png)
 
@@ -16,8 +16,7 @@ Write in Today and use Tab or Shift-Tab to nest thoughts. Link pages and tag
 blocks as you go; nothing is filed for you, and a typed `#tag` is an ordinary
 tag.
 
-Mac builds are unsigned. The iOS target is experimental and still needs
-device testing. Keep an independent backup before connecting a library.
+Mac builds are unsigned. Keep an independent backup before connecting a library.
 
 ## Use one library with iCloud Drive
 
@@ -26,21 +25,21 @@ device testing. Keep an independent backup before connecting a library.
    Otherwise choose **Copy to iCloud…**, select an empty folder inside iCloud
    Drive and confirm **Copy and switch**. The picker also allows local folders.
    Only a folder in a sync service will transfer between devices.
-2. Wait for Finder or Files to finish transferring the folder. Use **Keep
-   Downloaded** on each device where available.
+2. Wait for Finder to finish transferring the folder. Use **Keep
+   Downloaded** on each Mac where available.
 3. On each other device, choose **Open shared folder…** and select the same
-   folder containing both `pages/` and `journals/`. On iPhone, open the
-   sidebar to reach Settings. Verify a test note appears before switching devices.
+   folder containing both `pages/` and `journals/`. Verify a test note appears
+   before switching devices.
 
 The initial copy includes pages, journals, assets and `grove/config.json`.
 The original folder, existing backups and Trash stay in place. Future backups
-and Trash live in the active folder and may sync too. Device preferences and
-Files permissions stay on each device. Grove uses one active library. If the
+and Trash live in the active folder and may sync too. Preferences stay on each
+Mac. Grove uses one active library. If the
 saved folder is unavailable on launch, download it and retry or reselect it.
 
 iCloud Drive transfers the files. Grove watches for changes and does not merge
 simultaneous edits. Wait for a change to reach the other device before editing
-the same page there. Check Finder or Files for transfer status. Keep a separate
+the same page there. Check Finder for transfer status. Keep a separate
 backup since deletions can also sync.
 
 ## Features
@@ -182,8 +181,8 @@ Supertags are how Grove classifies: a tag that carries fields.
 - `⌘K` searches page names and block text, and the commands: type a
   command's name to run it. An empty search lists recent pages, and a page
   that does not exist yet can be made from it.
-- The menu bar holds every command with its key: File, Edit, Format (with
-  Turn into), Block, View, Go, Window and Help.
+- Every command is in `⌘K` and, with its key, in **Settings › Shortcuts**.
+  The menu bar has only the system's App, Edit, View and Window menus.
 - The left sidebar lists Journals, your Favorites, All pages (which can be
   filtered to untagged pages), then your tags. `⌘\` (or `t l`) hides it.
 - **⇧-click** a link or a bullet to open it in the right sidebar, beside the
@@ -312,35 +311,28 @@ the first launch. Either open System Settings, Privacy & Security, and click
 xattr -dr com.apple.quarantine /Applications/Grove.app
 ```
 
+It runs on macOS 13 or later. An installed Grove from 0.30.0 on updates to it
+from inside the app.
+
 ## Build and run
 
-You need Go 1.27.4 or newer. MyGo is fetched as a Go tool dependency.
+You need [Blood](https://github.com/anomalyco/blood) 0.0.21 on your `PATH`,
+Python 3 and the Xcode command line tools.
 
 ```sh
 git clone https://github.com/suhasdarsi/grove
-cd grove/app
-go tool mygo dev      # run with live reload
-go tool mygo build    # build/darwin-arm64/Grove.app and a .dmg
+cd grove
+blood run grove.app.main --release           # opens the app
+python3 packaging/package.py                 # build/Grove.app and the .dmg
 ```
 
-Grove starts in `~/Documents/Grove` on Mac. `GROVE_GRAPH=<folder>` overrides
-the saved location. `GROVE_TIMING=1` prints launch and frame times.
+Grove starts in `~/Documents/Grove`. `GROVE_GRAPH=<folder>` overrides the saved
+location. `grove.app.main --shot picture.png` draws the window into a picture
+without opening one.
 
 ### iPhone and iPad
 
-One target covers both devices on iOS or iPadOS 17 and later. Install full
-Xcode with the iOS SDK. From `app/`, build without launching a window.
-
-```sh
-go tool mygo build -platform ios/simulator
-go tool mygo build -platform ios
-```
-
-For a signed device build, configure an Apple developer team and a provisioning
-profile for `run.superalign.grove` as described in the
-[MyGo mobile guide](https://github.com/egoist/mygo/blob/v0.11.1/docs/mobile/README.md).
-Test folder access, reopening after relaunch, background saves, and transfer
-in both directions with a disposable library before using personal notes.
+There is no iPhone or iPad build at present.
 
 ## Keyboard
 
@@ -387,13 +379,13 @@ ask Claude Code things like "add a TODO to today's journal to call Sam" or
 and follow it. Everything stays on your Mac.
 
 `grove help` prints the guide the skill holds. To build the tool from source:
-`go build -o grove ./cmd/grove`. It is also what the black-box checks in
-`verify/` drive; [SPEC.md](SPEC.md) has the full contract.
+`blood build grove.cli.main --release -o grove`. It is also what the black-box
+checks in `verify/` drive; [SPEC.md](SPEC.md) has the full contract.
 
 ![Settings › Agent](docs/screenshots/settings-agent.png)
 
 ```sh
-go build -o grove ./cmd/grove
+blood build grove.cli.main --release -o grove
 ./grove pages ~/Notes                 # every page, with its file
 ./grove search ~/Notes "apple"        # matching pages and blocks
 ./grove backlinks ~/Notes "Garden plan"
@@ -425,49 +417,52 @@ A `<page>` of `today` or `YYYY-MM-DD` names that day's journal.
 ## Limits
 
 - Built and tested on macOS with Apple silicon only.
+- The window's size and place are not remembered.
+- There are no tooltips, the Tab key does not move between controls, and the
+  window has not been made to work with screen readers.
 - Images, attachments and web links (`[text](https://…)`) show as their
   Markdown text: they are not drawn or opened.
 - Live queries are `#tag | Field = value` only; Logseq's `{{query}}` and
   advanced queries are kept in the file but not run. Whiteboards, PDFs,
   flashcards and plugins are not supported.
-- Grove keeps the whole graph in memory. A 100,000-block graph opens in
-  about 0.11 s and holds about 90 MB in the benchmarks below.
+- Grove keeps the whole graph in memory. A 100,000-block graph holds about
+  116 MB in the measurements below.
 
 ## Speed
 
-Measured headless on an Apple M4 with `BenchmarkSuite` (`app/bench_suite_test.go`),
-on graphs of pages of 50 blocks (median of 3). Headless frames include
-MyGo's CPU rasterizer, which the GPU-drawn window does not pay:
+Measured headless on an Apple M4, on graphs of pages of 50 blocks (median of
+3 runs, `grove.app.main --timing PAGE`):
 
 | | 1,000 blocks | 10,000 blocks | 100,000 blocks |
 | --- | --- | --- | --- |
-| Open the graph to the first frame | 12 ms | 22 ms | 111 ms |
-| A keystroke, with the frame it causes | 0.9 ms | 0.9 ms | 1.0 ms |
-| Save a page that size after a keystroke | 0.13 ms | 1.4 ms | 17 ms |
-| Undo on a page that size | 1.3 ms | 2.6 ms | 21 ms |
+| Load the graph and lay out the first page | 2 ms | 7 ms | 70 ms |
+| A keystroke, with the frame it causes | 1.5 ms | 1.6 ms | 1.6 ms |
 
-```sh
-CGO_ENABLED=0 go test ./app -run '^$' -bench Suite -benchtime=10x
-```
+On one page of 10,000 blocks a keystroke costs as little as on a short one, and
+opening the page takes about 40 ms. `python3 tests/typing_time.py` measures
+that and fails if typing on a long page becomes slow.
 
 ## How the code is laid out
 
 ```
 core/        the outline engine: parse, serialize, operations, graph index,
-             search, undo. No UI imports; plain `go test`.
-cmd/grove/   the command-line tool over core, printing JSON.
-app/         the MyGo user interface.
-e2e/         tests that drive the built app in a real window.
+             search, undo. No UI imports.
+cli/         the command-line tool over core, printing JSON.
+app/         the user interface, its fonts and icons.
+packaging/   the script that builds Grove.app and the disk image.
+tests/       checks of the command line against recorded answers, the FAT
+             drives, typing speed and the updater.
 verify/      black-box checks of the core through the command-line tool.
+reicon/      the icons a tag can have.
+gen.py       writes the Blood sources that hold files (guide, icons, the
+             first page).
 docs/        user docs, the demo graph and the screenshots.
 SPEC.md      what Grove must do.  DESIGN.md  how it must look.
 ```
 
-The screenshots are rendered by the app's own headless renderer from
-`docs/demo` (`GROVE_SHOTS=../docs/screenshots go test ./app -run TestReadmeShots`
-in `app/`). They show the window's content only: the macOS traffic lights
-and window shadow are not drawn, and text is rasterised at 1.25× rather
-than the 2× of a Retina screen.
+The screenshots were rendered without a window from `docs/demo`. They show the
+window's content only: the macOS traffic lights and window shadow are not
+drawn.
 
 ## Contributing
 
@@ -477,7 +472,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Grove is released under the [MIT licence](LICENSE).
 
-- [MyGo](https://github.com/egoist/mygo), MIT.
+- [Blood](https://github.com/anomalyco/blood), its standard library and UI, MIT.
+  Their notices ship inside the app.
 - [Paper Mono](https://github.com/paper-design/paper-mono), SIL Open Font
   License (`app/fonts/`).
 - [Reicon](https://reicon.dev/) icons, [MIT licence](app/icons/LICENSE).

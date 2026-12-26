@@ -7,14 +7,17 @@ this repository. They exist because the owner works on the same machine.
 
 - Nothing an agent runs may open a window on the owner's desktop, take
   keyboard focus, move the pointer or switch desktops. This includes tests,
-  screenshots, builds launched "to check", and `go tool mygo dev`.
-- The default checks are headless: `go vet`, `go test ./...` (which uses
-  `ui.NewTester`, no window) and `python3 verify/run.py`. Use these.
-- The real-window suite (`-tags e2e`) and real-window screenshots are **off
-  for agents** on the owner's desktop. Run them only (a) on a separate
-  computer or virtual machine, or (b) when the owner has said, for that
-  occasion, that their screen is free.
-- Screenshots for review come from the headless renderer.
+  screenshots, builds launched "to check", and `blood run grove.app.main`.
+  A built app opens a window unless it is given `--shot` or `--timing`; check
+  that the build succeeded first, because an old program ignores an option it
+  does not know.
+- The default checks are headless: `blood check`, `blood test` (no window),
+  and `python3 verify/run.py`, with `GROVE_NO_OPEN=1`. Use these.
+- Real-window runs and real-window screenshots are **off for agents** on the
+  owner's desktop. Run them only (a) on a separate computer or virtual
+  machine, or (b) when the owner has said, for that occasion, that their
+  screen is free.
+- Screenshots for review come from the headless renderer (`--shot`).
 - Never touch a Grove window or process you did not start. Never open, move
   or replace anything in `/Applications`.
 
@@ -28,7 +31,7 @@ this repository. They exist because the owner works on the same machine.
 - Never loop a suite to count flakes. A test that fails once is reported
   with its output and fixed or quarantined; it is not re-run until green.
 - While iterating, run the one package or test you are changing
-  (`go test ./app -run TestName`), and the full suite once at the end.
+  (`blood test app/layout_tests.blood`), and the full suite once at the end.
 
 ## 3. The rest
 

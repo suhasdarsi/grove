@@ -1,9 +1,0 @@
-{
-  "name": "Grove",
-  "identifier": "run.superalign.grove",
-  "version": "0.31.2",
-  "out": "../build",
-  "macos": { "icon": "Grove.icns" },
-  "ios": { "minimumSystemVersion": "17.0" },
-  "android": { "minSdk": 26 }
-}

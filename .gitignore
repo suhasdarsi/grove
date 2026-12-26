@@ -1,4 +1,5 @@
 bin/
 build/
 .DS_Store
-/app/app
+.blood/
+__pycache__/

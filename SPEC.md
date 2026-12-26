@@ -1,12 +1,12 @@
 # Grove
 
-A fast, beautiful outliner for the desktop. Working name; Go module `grove`.
+A fast, beautiful outliner for the desktop. Working name; Blood workspace `grove`.
 
 - **What it does:** what Logseq does at its core: an outline of blocks on every
   page, `[[links]]` between pages with backlinks, and a daily note.
-- **Built with:** Go and [MyGo](https://mygo.run) (github.com/egoist/mygo),
+- **Built with:** [Blood](https://github.com/anomalyco/blood) 0.0.21 and its
   native UI (package `ui`, drawn on the GPU). No Rust, no webview, no
-  JavaScript, no cgo.
+  JavaScript.
 - **Looks like:** [Quiet](https://github.com/s1dashu/quiet-md): calm, flat,
   typographic. See `DESIGN.md` (arrives from Lens before the UI milestone).
 - **Behaves like:** Logseq. Where this file is silent or unclear, the answer
@@ -88,9 +88,9 @@ A graph is a folder a person can also open in Logseq, and the reverse:
 
 ```
 core/        the outline engine: parse, serialize, operations, graph index,
-             search, undo. Imports nothing from MyGo. Plain `go test`.
-cmd/grove/   the CLI over core (contract below). verify/run.py drives it.
-app/         the MyGo native UI. Views are functions of state; every edit goes
+             search, undo. Imports no UI. `blood test grove.core`.
+cli/         the CLI over core (contract below). verify/run.py drives it.
+app/         the native UI. Views are functions of state; every edit goes
              through a core operation, never around it.
 verify/      Orbit's checks.
 ```
@@ -100,7 +100,7 @@ window, and the UI stays a thin, fast layer. Every structural operation is
 undoable and is covered by a randomized test (apply random operations, assert
 the tree stays valid and that undo restores the exact bytes).
 
-## CLI contract (`cmd/grove`)
+## CLI contract (`cli/`)
 
 JSON on standard output, exit status 0; on error a message on standard error
 and a non-zero status. A block's address is its path of indexes from the top
@@ -432,13 +432,13 @@ Operations: `indent`, `outdent`, `move_up`, `move_down`, `split` (`offset`),
 Each ends with a report to Orbit: what was built, the verifier's output pasted
 in full, what was not done, and anything in doubt. Commit at each milestone.
 
-**M0. Proof.** A MyGo native window opens on this Mac and shows an editable
-outline of three hard-coded blocks with a caret. A `ui.NewTester` test types
-into it. This proves the toolkit before anything is built on it; if MyGo cannot
+**M0. Proof.** A native window opens on this Mac and shows an editable
+outline of three hard-coded blocks with a caret. A headless test types
+into it. This proves the toolkit before anything is built on it; if the toolkit cannot
 do in-place multi-line editing of many rows well, stop and report what it can do.
 
-**M1. Core.** `core/` and `cmd/grove` so that `verify/run.py` passes in full,
-plus `go test ./...` with the randomized test and undo.
+**M1. Core.** `core/` and `cli/` so that `verify/run.py` passes in full,
+plus `blood test` with the randomized test and undo.
 
 **M2. The outliner.** Open a graph folder (default `~/Documents/Grove`, made
 on first run with a short welcome page). A page as an editable outline:
@@ -471,9 +471,9 @@ graph view, flashcards.
 
 - Typing never waits on the disk or on the index.
 - No data loss: see Storage. Test it.
-- Every UI behavior of M2 and M3 has a `ui.NewTester` test that drives keys
+- Every UI behavior of M2 and M3 has a headless test that drives keys
   and asserts on both what is shown and the file written.
-- `go vet ./...` clean; `gofmt`; no dependency added without a reason in the
+- `blood check` clean; no dependency added without a reason in the
   commit message.
 
 ## Updates (added 2026-11-30, owner request)
