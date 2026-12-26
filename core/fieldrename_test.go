@@ -80,7 +80,7 @@ func TestRenameFieldInHeadersBlocksAndQueries(t *testing.T) {
 		t.Fatalf("%+v", res)
 	}
 	sameFiles(t, dir, frRenamed)
-	baks, _ := filepath.Glob(filepath.Join(dir, BackupDir, "pages", "*"))
+	baks := glob(filepath.Join(dir, BackupDir, "pages", "*"))
 	if len(baks) != 3 {
 		t.Fatalf("backups: %v", baks)
 	}

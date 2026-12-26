@@ -174,8 +174,9 @@ func listPages(dir, format string) []pageFile {
 	var journals, pages []pageFile
 	for _, sub := range []string{"journals", "pages"} {
 		entries, _ := os.ReadDir(filepath.Join(dir, sub))
+		listed := core.Listed(filepath.Join(dir, sub))
 		for _, e := range entries {
-			n := e.Name()
+			n := listed(e.Name())
 			if e.IsDir() || !core.IsPageFile(n) || sub == "journals" && strings.HasPrefix(n, ".") { // a day's file never starts with "."
 				continue
 			}
@@ -213,6 +214,7 @@ type stamp struct {
 	changed int64
 	mod     time.Time
 	size    int64
+	sum     uint64 // of the bytes, where times are coarse (coarse.go)
 }
 
 func stampOf(path string) (stamp, error) {
@@ -220,7 +222,7 @@ func stampOf(path string) (stamp, error) {
 	if err != nil {
 		return stamp{}, err
 	}
-	return fileStamp(st), nil
+	return stampFile(path, st), nil
 }
 
 // store is the open page's file. Saving never blocks typing: the outline

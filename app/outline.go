@@ -458,6 +458,7 @@ func newApp(dir string) (*app, error) {
 	a.sheet = &a.note
 	// An older graph's logseq/ housekeeping moves to grove/ first; what
 	// can't move stays where it was, and the notice says so once.
+	core.RecoverConfig(dir) // a save stopped half way, on FAT or exFAT
 	_, carryErr := core.CarryLogseq(dir)
 	a.g = loadGraph(dir)
 	a.forget()

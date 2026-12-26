@@ -15,7 +15,7 @@ func files(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
+		if err == nil && !d.IsDir() && !sidecar(d.Name()) {
 			rel, _ := filepath.Rel(dir, path)
 			data, _ := os.ReadFile(path)
 			out[filepath.ToSlash(rel)] = string(data)

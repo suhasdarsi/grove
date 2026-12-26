@@ -108,11 +108,12 @@ func LoadGraph(dir string) (*Graph, error) {
 			}
 			return nil, err
 		}
+		listed := Listed(filepath.Join(dir, sub))
 		for _, e := range entries {
 			if e.IsDir() || !IsPageFile(e.Name()) {
 				continue
 			}
-			jobs = append(jobs, loadedFile{sub: sub, name: e.Name(), journal: sub == "journals"})
+			jobs = append(jobs, loadedFile{sub: sub, name: listed(e.Name()), journal: sub == "journals"})
 		}
 	}
 	sort.Slice(jobs, func(i, j int) bool {
@@ -468,10 +469,11 @@ func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old
 				}
 				// Its save was moved aside and could not be put back. With no
 				// old page to go back to, the rename stands.
-				return fmt.Errorf("%s %w. The page is renamed to %q all the same", p.File, err, newName)
+				return RenameStands{fmt.Errorf("%s %w. The page is renamed to %q all the same", p.File, err, newName)}
 			}
 			return u.stop(fileError(p.File, err))
 		}
+		dropReplaced(g.Dir, p.File)
 	}
 	if p.HasFile && sameFileName(oldAbs, newAbs) {
 		// Only the case changes: on a disk that ignores case both names are
@@ -482,6 +484,13 @@ func (g *Graph) RenameKeeping(oldName, newName string, keep func(rel string, old
 	}
 	return nil
 }
+
+// RenameStands is what went wrong in a rename that went through all the
+// same: the page has its new name.
+type RenameStands struct{ Err error }
+
+func (s RenameStands) Error() string { return s.Err.Error() }
+func (s RenameStands) Unwrap() error { return s.Err }
 
 // renameCase renames a file whose name changes only in case; tests have it
 // fail.
@@ -512,13 +521,14 @@ func pruneKept(keep string, now time.Time) {
 	if err != nil {
 		return
 	}
+	listed := Listed(keep)
 	for _, e := range entries {
 		m := keptPattern.FindStringSubmatch(e.Name())
 		if m == nil || e.IsDir() {
 			continue
 		}
 		if t, err := time.Parse(keptStamp, m[1]); err == nil && now.Sub(t) > keepFor {
-			os.Remove(filepath.Join(keep, e.Name()))
+			os.Remove(filepath.Join(keep, listed(e.Name())))
 		}
 	}
 }
@@ -565,7 +575,7 @@ func (kept setAside) Error() string {
 func (setAside) Is(target error) bool { return target == ErrChanged }
 
 // publishBack puts a changed file back; tests have the disk refuse it.
-var publishBack = publishNew
+var publishBack = renameNew
 
 // removeIfHolds takes path away only if it still holds want, moving it
 // in one step into keep rather than deleting it: an editor writing

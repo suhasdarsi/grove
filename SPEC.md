@@ -80,8 +80,9 @@ A graph is a folder a person can also open in Logseq, and the reverse:
   the block it follows (or to the pre-block); it is never dropped and never
   reformatted. Editing one block changes that block's lines and nothing else
   in the file, and keeps the file's line endings. A person's notes are the one thing this app must
-  never damage. Writes are atomic (temp file, then rename). Files changed by
-  another app while Grove is open are reloaded, not overwritten.
+  never damage. Writes are atomic (temp file, then rename), except where the
+  drive cannot do it (FAT and exFAT drives, below). Files changed by another
+  app while Grove is open are reloaded, not overwritten.
 
 ## Architecture
 
@@ -154,6 +155,33 @@ replacing a file (a clash moves in as `name.1.md`), and the format and
 favorites in `logseq/config.edn` are copied once (`carriedFromLogseq`).
 Other files in `logseq/` are left; it is removed only when empty and not a
 link.
+
+**FAT and exFAT drives** (added 2026-12-26). These have no atomic swap, no
+exclusive rename and no hard link, and FAT32 dates a file only to 2 seconds.
+
+- A new name is claimed as an empty file before anything is moved onto it, so
+  nothing is ever written over another program's file.
+- A save moves the old file into Trash (`grove/.recycle`), moves the new one
+  in, checks that what was moved out is what Grove read (else puts it back),
+  then keeps it as `grove/.recycle/replaced/<name>`. That is the version
+  before the page's last save, one per page, not listed in Trash; deleting or
+  renaming the page removes it.
+- A stop between the two moves leaves the page missing or empty, its old text
+  a deleted page in Trash, to be restored by hand. A stop just before or
+  after can leave an extra Trash entry, empty or of the old text. There is no
+  journal, and an empty page left so is a real file that sync may carry.
+- Where `pages/` or `journals/` is on another drive than Trash, the old text
+  is first copied into Trash, and the file is moved aside beside the page.
+- `grove/config.json` is moved to `grove/config.json.held` instead. Grove
+  reads it from there while the config is missing or empty, and puts it back
+  at the next launch or change. One left beside a whole config is moved to
+  `config.json.<n>.old`, never deleted.
+- On macOS these drives give accented names back decomposed. Grove composes
+  them (NFC), so links match, and because exFAT won't delete and FAT32 won't
+  move a file by the decomposed name.
+- A change stamp there also sums the file's bytes.
+- Not covered: a write by another program between the last check and the
+  rename, or one that keeps both a file's length and its time.
 
 A live query is `#tag | Field = value…`, then optionally `| sort Field
 [asc|desc]` and `| group Field`. Sorting follows the field's type (choices
@@ -419,7 +447,7 @@ Alt+Shift+Up/Down, Cmd+Enter, arrows moving the caret across blocks, selection
 of several blocks (Shift+arrows, drag), cut, copy, paste of outlines, undo and
 redo, zoom into a block with a breadcrumb back. Inline rendering when a block
 is not being edited: bold, italic, code, strikethrough, highlight, links, tags,
-task checkboxes. Saved as you type (debounced), atomically.
+task checkboxes. Saved as you type (debounced), atomically where the drive can.
 
 **M3. Links and daily notes.** The journal opens at launch and shows today
 alone; other days open one at a time, by the arrows beside the date, `g p`

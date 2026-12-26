@@ -30,7 +30,7 @@ func notesIn(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil || d.IsDir() || sidecar(d.Name()) {
 			return nil
 		}
 		rel, _ := filepath.Rel(dir, path)
@@ -443,7 +443,7 @@ func TestAFailedCaseOnlyRenameUndoesItself(t *testing.T) {
 func refusingPutBack(t *testing.T) {
 	t.Helper()
 	publishBack = func(string, string) error { return syscall.EIO }
-	t.Cleanup(func() { publishBack = publishNew })
+	t.Cleanup(func() { publishBack = renameNew })
 }
 
 // keptIn is the path, in an error, of a version moved aside.
@@ -472,7 +472,8 @@ func TestRenameReportsASaveItCouldNotPutBack(t *testing.T) {
 		return nil
 	})
 	err := renameIn(t, dir, "A", "New", nil)
-	if !errors.Is(err, ErrChanged) || !strings.Contains(err.Error(), "pages/A.md") {
+	var stands RenameStands // the app follows the page to its new name
+	if !errors.As(err, &stands) || !errors.Is(err, ErrChanged) || !strings.Contains(err.Error(), "pages/A.md") {
 		t.Fatalf("err %v", err)
 	}
 	if got, _ := os.ReadFile(keptIn(t, err)); string(got) != "- theirs\n" {

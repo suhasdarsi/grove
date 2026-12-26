@@ -15,7 +15,7 @@ func TestCreateNewSharedPage(t *testing.T) {
 	if b, err := os.ReadFile(path); err != nil || string(b) != "- first\n" {
 		t.Fatalf("content %q, error %v", b, err)
 	}
-	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
+	if files, err := os.ReadDir(dir); err != nil || len(noSidecars(files)) != 1 {
 		t.Fatalf("left temporary files %v, error %v", files, err)
 	}
 }

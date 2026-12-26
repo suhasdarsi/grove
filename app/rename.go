@@ -52,7 +52,8 @@ func (a *app) renamePage(p *pageState, name string) bool {
 	if err == nil && cg.ByLower[strings.ToLower(old)] != nil {
 		err = coreRename(cg, old, name)
 	}
-	if err != nil {
+	var stands core.RenameStands // renamed, with something to tell of
+	if err != nil && !errors.As(err, &stands) {
 		a.readAfterFailedRename(name)
 		a.notice = "Could not rename: " + err.Error()
 		return false
@@ -92,6 +93,9 @@ func (a *app) renamePage(p *pageState, name string) bool {
 		where = "its links on " + plural(pages, "page") + " follow"
 	}
 	a.notice = fmt.Sprintf("Renamed %q to %q: %s. %s renames it back.", old, name, where, "⌘Z")
+	if stands.Err != nil {
+		a.notice = stands.Error()
+	}
 	a.updateShortcuts(old, name)
 	return true
 }

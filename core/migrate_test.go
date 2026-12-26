@@ -35,7 +35,7 @@ func readGraph(t *testing.T, dir string) map[string]fileState {
 	t.Helper()
 	out := map[string]fileState{}
 	filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
-		if err == nil && !info.IsDir() {
+		if err == nil && !info.IsDir() && !sidecar(info.Name()) {
 			rel, _ := filepath.Rel(dir, path)
 			data, _ := os.ReadFile(path)
 			out[filepath.ToSlash(rel)] = fileState{string(data), inode(info), info.ModTime()}
