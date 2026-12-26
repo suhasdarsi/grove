@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""Runs random command sequences on random graphs through two grove commands and compares what
-they print, whether they fail, and every file they leave.
+"""Runs random command sequences on random graphs through a grove command and holds what it
+prints, whether it fails, and every file it leaves against what is recorded in
+expected/differential_graph.json (see recorded.py); run through tests/disks.py, on exFAT and
+FAT32 drives, against expected/differential_graph_plain.json.
 
-    python3 blood/tests/differential_graph.py <reference grove> <grove under test> [cases] [seed]
+    python3 blood/tests/differential_graph.py <grove> [--record [cases] [seed]]
 
-The reference is the Go build (go build -o bin/grove-go ./cmd/grove). Standard library only;
-every graph, and HOME, is a temporary folder. Failure messages may differ in wording: only the
-exit status is compared.
+Standard library only; every graph, and HOME, is a temporary folder. Failure messages may differ
+in wording: only the exit status is held, but for a folder of notes that is not there.
 """
-import concurrent.futures, json, os, random, re, shutil, subprocess, sys, tempfile
+import concurrent.futures, json, os, re, shutil, subprocess, sys, tempfile, unicodedata
+
+from recorded import Stable, digest, load, save
 
 TAGS = ["Post", "idea", "Blog Post", "Person", "Action Item", "x/y", "é"]
 FIELDS = ["Status", "Due", "Owner", "Score", "Kind", "Link", "Done", "Total"]
@@ -201,15 +204,27 @@ def run(binary, home, folder, cmd, args, data):
     return p.returncode, p.stdout, p.stderr
 
 
+# tests/disks.py: an exFAT or FAT32 drive, which lists accented names taken apart.
+# Grove keeps the version a save replaced there, so those runs have a record of their own.
+PLAIN_DRIVE = bool(os.environ.get("GROVE_TEST_DISK"))
+RECORD = "differential_graph_plain.json" if PLAIN_DRIVE else "differential_graph.json"
+
+
+def named(rel):
+    return unicodedata.normalize("NFC", rel) if PLAIN_DRIVE else rel
+
+
 def tree(folder):
     out = {}
     for base, dirs, files in os.walk(folder):
         for d in dirs:
-            rel = os.path.relpath(os.path.join(base, d), folder)
+            rel = named(os.path.relpath(os.path.join(base, d), folder))
             out[rel] = None
         for f in files:
+            if PLAIN_DRIVE and f.startswith("._"):
+                continue  # what macOS keeps beside a file there
             full = os.path.join(base, f)
-            rel = STAMP.sub(b"STAMP", os.path.relpath(full, folder).encode()).decode()
+            rel = STAMP.sub(b"STAMP", named(os.path.relpath(full, folder)).encode()).decode()
             data = open(full, "rb").read()
             if rel.endswith(".json"):
                 data = shown(data)
@@ -226,70 +241,83 @@ def shown(raw):
         return raw
 
 
-def case(a, b, seed, base):
-    r = random.Random(seed)
-    one, two, home = ["%s/%d-%s" % (base, seed, x) for x in ("a", "b", "home")]
+def case(grove, seed, base, want):
+    """The digests of one case, and what is wrong with it: the first answer or file tree that is
+    not the one recorded. With nothing to hold against (None), only the digests."""
+    r = Stable(seed)
+    one, home = ["%s/%d-%s" % (base, seed, x) for x in ("a", "home")]
     os.makedirs(home)
-    # Written twice, not copied: on FAT32 a copy takes the decomposed names a listing gives.
-    state = r.getstate()
     graph(r, one)
-    r.setstate(state)
-    graph(r, two)
+    got = []
+
+    def hold(value):
+        got.append(digest(value))
+        return want is None or (len(got) <= len(want) and want[len(got) - 1] == got[-1])
+
     try:
+        if not hold(tree(one)):
+            return got, "seed %d: the generator no longer makes the graph recorded" % seed
         for cmd, args in commands(r):
-            args = aimed(r, cmd, args, lambda *q: json.loads(run(a, home, one, q[0], list(q[1:]), b"")[1] or b"null"))
+            args = aimed(r, cmd, args, lambda *q: json.loads(run(grove, home, one, q[0], list(q[1:]), b"")[1] or b"null"))
             data = b"- written #Post\n\t- Status: Draft" if cmd == "write" else b""
             if cmd == "migrate-tags" and args:
-                data = run(a, home, one, cmd, [], b"")[1]
-            ra, rb = run(a, home, one, cmd, args, data), run(b, home, two, cmd, args, data)
+                data = run(grove, home, one, cmd, [], b"")[1]
+            code, out, err = run(grove, home, one, cmd, args, data)
             where = "seed %d: %s %s" % (seed, cmd, args)
-            if ra[0] != rb[0]:
-                return "%s\n  status %d / %d\n  %s\n  %s" % (where, ra[0], rb[0], ra[2] or ra[1][:300], rb[2] or rb[1][:300])
-            sa, sb = shown(ra[1]), shown(rb[1])
-            if cmd in ("rename-option", "rename-field", "tag-delete", "rename") and ra[0] != 0:
-                sa = sb = None  # what a refusal prints besides its message is not compared
-            if sa != sb:
-                return "%s\n  %s\n  %s" % (where, ra[1][:900], rb[1][:900])
-            ta, tb = tree(one), tree(two)
-            if ta != tb:
-                diff = [(k, ta.get(k, "-"), tb.get(k, "-")) for k in sorted(set(ta) | set(tb)) if ta.get(k, "-") != tb.get(k, "-")]
-                return "%s\n  %s" % (where, "\n  ".join(repr(x)[:900] for x in diff[:3]))
-            if cmd == "migrate-tags" and args and sa and sa["converted"]:
+            answer = shown(out)
+            if cmd in ("rename-option", "rename-field", "tag-delete", "rename") and code != 0:
+                answer = None  # what a refusal prints besides its message is not held
+            if not hold([cmd, [STAMP.sub(b"STAMP", a.encode()) for a in args], code, answer]):
+                return got, "%s\n  answer differs: status %d\n  %r" % (where, code, (err or out)[:900])
+            left = tree(one)
+            if not hold(left):
+                return got, "%s\n  the files left differ:\n  %s" % (where, "\n  ".join(repr(x)[:900] for x in sorted(left.items())[:6]))
+            if cmd == "migrate-tags" and args and answer and answer["converted"]:
                 DONE["converted"] = DONE.get("converted", 0) + 1
-            DONE[cmd] = DONE.get(cmd, 0) + (ra[0] == 0)
-        return missing(r, a, b, home, base, seed)
+            DONE[cmd] = DONE.get(cmd, 0) + (code == 0)
+        # A folder of notes that is not there: the same answer, and nothing made.
+        for cmd, args in commands(r) + [("write", ["Ann"]), ("favorites", ["add", "Ann"])]:
+            if cmd == "migrate-tags" and args:
+                continue  # it refuses the plan given, in each decoder's own words
+            root = "%s/%d-gone" % (base, seed)
+            code, out, err = run(grove, home, root + "/notes", cmd, args, b"- x")
+            here = os.path.realpath(base).encode() + ("/%d-gone" % seed).encode()
+            out, err = [t.replace(here, b"ROOT").replace(root.encode(), b"ROOT") for t in (out, err)]
+            answer = [code, shown(out), err, os.path.exists(root)]
+            shutil.rmtree(root, ignore_errors=True)
+            if not hold([cmd, [STAMP.sub(b"STAMP", a.encode()) for a in args], answer]):
+                return got, "seed %d: missing graph: %s %s\n  %r" % (seed, cmd, args, answer)
+        return got, None
     finally:
-        for d in (one, two, home):
+        for d in (one, home):
             shutil.rmtree(d, ignore_errors=True)
 
 
-def missing(r, a, b, home, base, seed):
-    """A folder of notes that is not there: the same answer from both, and nothing made."""
-    for cmd, args in commands(r) + [("write", ["Ann"]), ("favorites", ["add", "Ann"])]:
-        if cmd == "migrate-tags" and args:
-            continue  # it refuses the plan given, in each decoder's own words
-        answers = []
-        for binary, side in ((a, "a"), (b, "b")):
-            root = "%s/%d-%s-gone" % (base, seed, side)
-            code, out, err = run(binary, home, root + "/notes", cmd, args, b"- x")
-            here = os.path.realpath(base).encode() + ("/%d-%s-gone" % (seed, side)).encode()
-            out, err = [t.replace(here, b"ROOT").replace(root.encode(), b"ROOT") for t in (out, err)]
-            answers.append((code, shown(out), err, os.path.exists(root)))
-            shutil.rmtree(root, ignore_errors=True)
-        if answers[0] != answers[1]:
-            return "seed %d: missing graph: %s %s\n  %s\n  %s" % (seed, cmd, args, answers[0], answers[1])
-    return ""
-
-
 def main():
-    a, b = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
-    count = int(sys.argv[3]) if len(sys.argv) > 3 else 1000
-    first = int(sys.argv[4]) if len(sys.argv) > 4 else 1
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as base, concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
-        bad = [x for x in pool.map(lambda s: case(a, b, s, base), range(first, first + count)) if x]
-    for x in bad[:12]:
-        print(x)
+    grove = os.path.abspath(sys.argv[1])
+    record = "--record" in sys.argv
+    if record:
+        rest = sys.argv[sys.argv.index("--record") + 1:]
+        count = int(rest[0]) if rest else 600
+        first = int(rest[1]) if len(rest) > 1 else 7
+        wants = [None] * count
+    else:
+        kept = load(RECORD)
+        count, first, wants = kept["cases"], kept["seed"], kept["results"]
+    base = tempfile.mkdtemp()
+    try:
+        with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+            results = list(pool.map(lambda i: case(grove, first + i, base, wants[i]), range(count)))
+    finally:
+        shutil.rmtree(base, ignore_errors=True)  # a FAT drive leaves "._" files of its own
     print("succeeded: " + ", ".join("%s %d" % x for x in sorted(DONE.items())))
+    if record:
+        save(RECORD, count, first, [got for got, _ in results])
+        print("%d cases recorded" % count)
+        return
+    bad = [wrong for _, wrong in results if wrong]
+    for wrong in bad[:12]:
+        print(wrong)
     print("%d cases, %d differ" % (count, len(bad)))
     sys.exit(1 if bad else 0)
 

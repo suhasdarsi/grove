@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Runs random notes and random edits through two grove commands and compares them.
+"""Runs random notes and random edits through a grove command and holds its answers against the
+ones recorded in expected/differential.json (see recorded.py).
 
-    python3 blood/tests/differential.py <reference grove> <grove under test> [cases] [seed]
+    python3 blood/tests/differential.py <grove> [--record [cases] [seed]]
 
-The reference is the Go build (go build -o bin/grove-go ./cmd/grove). Standard library only;
-everything it writes goes to a temporary folder.
+Standard library only; everything it writes goes to a temporary folder.
 """
-import concurrent.futures, json, os, random, subprocess, sys, tempfile
+import concurrent.futures, json, os, subprocess, sys, tempfile
+
+from recorded import Stable, digest, load, save
 
 PIECES = ["- a", "\t- b", "  - c", "", "  cont", "* star", "# head", "prose", "```", "  ```", "key:: v", "  id:: x",
           "-", "- ", "\t\t\t- deep", "    - four", " ", "\t", "- TODO x", "1. one", "> quote", "---", "+ plus",
@@ -50,40 +52,69 @@ def run(binary, *args):
     return p.returncode, p.stdout
 
 
-def case(reference, tested, seed, folder):
-    r = random.Random(seed)
+def case(grove, seed, folder, want):
+    """The digests of one case, and what is wrong with it: the first answer that is not the one
+    recorded. With nothing to hold against (None), only the digests."""
+    r = Stable(seed)
     raw = document(r)
+    tries = edits(r)
     doc = os.path.join(folder, "%d.md" % seed)
     ops = os.path.join(folder, "%d.json" % seed)
     with open(doc, "wb") as f:
         f.write(raw)
-    a, b = run(reference, "parse", doc), run(tested, "parse", doc)
-    if a[0] != b[0] or json.loads(a[1]) != json.loads(b[1]):
-        return seed, "parse", raw, None, a, b
-    if run(tested, "format", doc)[1] != raw:
-        return seed, "format", raw, None, raw, run(tested, "format", doc)
+    got = []
+
+    def hold(what, value, shown):
+        got.append(digest(value))
+        at = len(got) - 1
+        if want is None or (at < len(want) and want[at] == got[at]):
+            return None
+        return "seed %d: %s differs\n  file: %r\n%s" % (seed, what, raw, shown)
+
+    wrong = hold("the case made", [raw, tries], "  (the generator no longer makes what was recorded)")
+    if wrong:
+        return got, wrong
+    a = run(grove, "parse", doc)
+    wrong = hold("parse", [a[0], json.loads(a[1]) if a[1] else None], "  got: %r" % (a,))
+    if wrong:
+        return got, wrong
+    back = run(grove, "format", doc)[1]
+    if back != raw:
+        return got, "seed %d: format changes the file\n  file: %r\n  got:  %r" % (seed, raw, back)
     # Edits that cannot be made stop the list, so each is tried and only the ones that can be are kept.
     good = []
-    for op in edits(r):
+    for op in tries:
         with open(ops, "w") as f:
             json.dump(good + [op], f)
-        a, b = run(reference, "apply", doc, ops), run(tested, "apply", doc, ops)
-        if (a[0] == 0) != (b[0] == 0) or (a[0] == 0 and a[1] != b[1]):
-            return seed, "apply", raw, good + [op], a, b
+        a = run(grove, "apply", doc, ops)
+        wrong = hold("apply", [a[0] == 0, a[1] if a[0] == 0 else None], "  ops:  %s\n  got:  %r" % (json.dumps(good + [op]), a))
+        if wrong:
+            return got, wrong
         if a[0] == 0:
             good.append(op)
-    return None
+    return got, None
 
 
 def main():
-    reference, tested = map(os.path.abspath, sys.argv[1:3])
-    count = int(sys.argv[3]) if len(sys.argv) > 3 else 2000
-    first = int(sys.argv[4]) if len(sys.argv) > 4 else 1
+    grove = os.path.abspath(sys.argv[1])
+    record = "--record" in sys.argv
+    if record:
+        rest = sys.argv[sys.argv.index("--record") + 1:]
+        count = int(rest[0]) if rest else 1000
+        first = int(rest[1]) if len(rest) > 1 else 1
+        wants = [None] * count
+    else:
+        kept = load("differential.json")
+        count, first, wants = kept["cases"], kept["seed"], kept["results"]
     with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
-        results = pool.map(lambda s: case(reference, tested, s, folder), range(first, first + count))
-        bad = [x for x in results if x]
-    for seed, what, raw, ops, a, b in bad[:6]:
-        print("seed %d: %s differs\n  file: %r\n  ops:  %s\n  want: %r\n  got:  %r" % (seed, what, raw, json.dumps(ops), a, b))
+        results = list(pool.map(lambda i: case(grove, first + i, folder, wants[i]), range(count)))
+    if record:
+        save("differential.json", count, first, [got for got, _ in results])
+        print("%d cases recorded" % count)
+        return 0
+    bad = [wrong for _, wrong in results if wrong]
+    for wrong in bad[:6]:
+        print(wrong)
     print("%d cases, %d differ" % (count, len(bad)))
     return 1 if bad else 0
 

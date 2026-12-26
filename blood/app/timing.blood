@@ -1,5 +1,5 @@
 /// Times opening a page and typing in it, with no window: `--timing PAGE`, run by
-/// tests/typing.py. Prints microseconds.
+/// tests/typing_time.py. Prints microseconds.
 namespace grove.app
 
 fn now_us() -> i64 needs { World } { std.sys.Clock.wall().ns / 1000 }
