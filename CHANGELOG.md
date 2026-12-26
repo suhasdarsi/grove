@@ -15,6 +15,8 @@ All notable changes to Grove are recorded here. The format follows
   words, or when the update check reads a garbled checksum file.
 - Every other place that remembers a position in text now keeps to whole
   letters.
+- The message for a badly written email address says what one needs, where it
+  showed a stray placeholder.
 
 ## [0.33.0] - 2026-12-26
 

@@ -18,7 +18,7 @@ test "undo after typing before any script leaves the caret where it was, and eve
                 h.type("a")
                 h.key("Cmd+z")
                 assert h.text() == words
-                if h.a.edit is .Some(e) { assert e.input.caret == 0 && e.input.anchor == 0 }
+                assert (match h.a.edit { .Some(e) => e.input.caret == 0 && e.input.anchor == 0, .None => false })
                 if key == "b" { h.type(key) } else { h.key(key) }
                 h.key("Cmd+z")
                 h.key("Cmd+Shift+z")
@@ -36,17 +36,17 @@ test "undo of a deletion, a paste and a completion puts the caret back before th
         assert h.at("ééé")
         h.key("Backspace")
         h.key("Cmd+z")
-        if h.a.edit is .Some(e) { assert e.input.caret == 6 }
+        assert (match h.a.edit { .Some(e) => e.input.caret == 6, .None => false })
         h.key("Home")
         h.key("Delete")
         h.key("Cmd+z")
-        if h.a.edit is .Some(e) { assert e.input.caret == 0 }
+        assert (match h.a.edit { .Some(e) => e.input.caret == 0, .None => false })
         h.key("Right")
         h.a.paste("“x”")
         h.go()
         h.key("Cmd+z")
         assert h.text() == "ééé"
-        if h.a.edit is .Some(e) { assert e.input.caret == 2 }
+        assert (match h.a.edit { .Some(e) => e.input.caret == 2, .None => false })
         clear_folder(home)
     } }
 }

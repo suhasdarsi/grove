@@ -359,7 +359,7 @@ pub fn Field.allowed(f: Field, format: str) -> str {
         .Multi => if f.options.len() == 0 { "any of its options, and it has none yet" } else { "any of: $options (separated by commas)" }
         .Number => "a number, such as 3 or 4.5"
         .Url => "a web address, such as https://example.com or example.com/page"
-        .Email => "an email address, such as [EMAIL]"
+        .Email => "an email address, with a name, an @ and a domain with a dot"
         .Checkbox => "$CHECKBOX_YES or $CHECKBOX_NO"
         .Date => "a date, such as 2026-12-05 or [[${journal_name("2026-12-05", format) ?? ""}]]"
         .Text | .Reference => "any text"
