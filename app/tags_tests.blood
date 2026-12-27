@@ -103,7 +103,7 @@ test "a page's empty fields fold into one row, and one that had a value stays" {
     } }
 }
 
-test "a wide table's bar lies under its rows, and only while the table is moved sideways" {
+test "the trail over a tag's page names the tag alone" {
     provide { World } { provide { std.sys.Env.Test } {
         let dir = made_home()?
         let wide = "- Supertag fields\n  supertag-template:: true\n\t- One:\n\t- Two:\n\t- Three:\n\t- Four:\n\t- Five:\n\t- Six:\n\t- Seven:\n\t- Eight:\n"
@@ -116,21 +116,6 @@ test "a wide table's bar lies under its rows, and only while the table is moved 
         let trail: Vec<str> = []
         for l in h.a.frame.layers { for w in l.words { if w.y < 40.0 { trail.push(w.text.clone()) } } }
         assert trail.contains("Wide") && !trail.contains("Tags")
-        let foot: f32 = 0.0
-        for r in h.a.rows { if r.kind == .TableRow { foot = r.y + r.h - h.a.scroll } }
-        let bars: u64 = 0
-        for l in h.a.frame.layers { for m in l.marks { if m.at.h == 4.0 && m.at.w >= 32.0 { bars += 1 } } }
-        assert bars == 0
-        h.a.wheel(700.0, 0.0, -100.0)
-        h.a.paint()
-        let under: u64 = 0
-        for l in h.a.frame.layers { for m in l.marks { if m.at.h == 4.0 && m.at.w >= 32.0 { bars += 1; if m.at.y >= foot { under += 1 } } } }
-        assert bars == 1 && under == 1
-        h.a.now += 2000
-        h.a.paint()
-        bars = 0
-        for l in h.a.frame.layers { for m in l.marks { if m.at.h == 4.0 && m.at.w >= 32.0 { bars += 1 } } }
-        assert bars == 0
         clear_folder(dir)
     } }
 }

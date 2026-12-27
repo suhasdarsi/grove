@@ -383,20 +383,46 @@ fn App.paint_table_head(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     a.tool(right - 33.0, top + 2.0, "plus", Act.Type { what: What.DefField { page: r.page } }, "Add a field", true)
 }
 
-/// Where a table wider than its room stands: a thumb along its foot, or along the window's where
-/// it goes on below, only while it is moved sideways.
+/// The bar of a table wider than its room: its track's left edge and width, the whole width of
+/// the table, and the width of the thumb.
+@derive(Copy)
+pub struct SideBar { left: f32, room: f32, wide: f32, thumb: f32 }
+
+/// Where the thumb starts when the table is moved sideways by `shift`.
+fn SideBar.thumb_at(b: SideBar, shift: f32) -> f32 { b.left + (b.room - b.thumb) * shift / (b.wide - b.room) }
+
+/// How far the table is moved sideways with the thumb starting at `x`.
+fn SideBar.shift_at(b: SideBar, x: f32) -> f32 {
+    let along = std.f32.min(std.f32.max(0.0, x - b.left), b.room - b.thumb)
+    if b.room > b.thumb { along * (b.wide - b.room) / (b.room - b.thumb) } else { 0.0 }
+}
+
+/// A press on the bar: the thumb is taken hold of, and the track beside it moves by a page.
+fn App.press_bar(mut a: App, x: f32) {
+    let .Some(b) = a.frame.bar else { return }
+    let at = b.thumb_at(a.table_x)
+    if x >= at && x < at + b.thumb { a.bar_grab = .Some(x - at); return }
+    let by = if x < at { -b.room } else { b.room }
+    a.table_x = std.f32.min(std.f32.max(0.0, a.table_x + by), b.wide - b.room)
+}
+
+/// The bar of a table wider than its room: along its foot, or along the window's where it goes
+/// on below. It is there for as long as the table is that wide, faint until the pointer is on it.
 fn App.paint_table_bar(mut a: App, cx: f32, cw: f32) {
-    if a.screen != .Tag || a.now >= a.panned_until { return }
+    if a.screen != .Tag { return }
     let fields: u64 = 0
     let on_pages = false
+    let head: Option<f32> = .None
     let foot: f32 = 0.0
     for i in 0..a.rows.len() {
         let kind = a.rows[i].kind
-        if kind != .TableHead && kind != .TableRow { continue }
-        foot = a.rows[i].y + a.rows[i].h - a.scroll
-        if kind == .TableHead { on_pages = a.rows[i].open; fields = a.rows[i].cells.len() - 1 - (if on_pages { 1 } else { 0 }) }
+        if kind == .TableHead { head = .Some(a.rows[i].y - a.scroll); on_pages = a.rows[i].open; fields = a.rows[i].cells.len() - 1 - (if on_pages { 1 } else { 0 }) }
+        // With no note yet the line saying so is part of the table: the bar goes under it, not
+        // under the headings.
+        if head is .Some(_) && (kind == .TableHead || kind == .TableRow || kind == .Group || kind == .Blank) { foot = a.rows[i].y + a.rows[i].h - a.scroll }
     }
-    if foot <= 0.0 { return }
+    let .Some(top) = head else { return }
+    if foot <= 0.0 || top >= a.h { return }
     let left = cx + a.gutter()
     let room = cw - 2.0 * a.gutter()
     let at = table_columns(fields, room, on_pages)
@@ -404,10 +430,19 @@ fn App.paint_table_bar(mut a: App, cx: f32, cw: f32) {
     let (lx, lw) = at[at.len() - 1]
     let wide = lx + lw + 38.0
     if wide <= room + 0.5 { return }
-    let thumb = std.f32.max(32.0, room * room / wide)
+    let bar = SideBar { left, room, wide, thumb: std.f32.max(32.0, room * room / wide) }
+    let middle = std.f32.min(foot + 5.0, a.h - 8.0)
+    let over = a.bar_grab is .Some || a.over(left, middle - 7.0, room, 14.0)
+    let tall: f32 = if over { 8.0 } else { 4.0 }
+    let p = a.look.pal
     let (from, across) = a.sheet_area()
     a.frame.layer(Area { x: from, y: 0.0, w: across, h: a.h })
-    a.frame.rect(left + (room - thumb) * off / (wide - room), std.f32.min(foot + 3.0, a.h - 7.0), thumb, 4.0, a.look.pal.text3.with_alpha(0.55), 2.0)
+    // At the window's foot it lies over rows: a strip of the page keeps their words off it.
+    if foot + 5.0 > a.h - 8.0 { a.frame.rect(left, a.h - 15.0, room, 15.0, p.surface) }
+    a.frame.rect(left, middle - tall / 2.0, room, tall, p.divider.with_alpha(if over { 0.8 } else { 0.4 }), tall / 2.0)
+    a.frame.rect(bar.thumb_at(off), middle - tall / 2.0, bar.thumb, tall, p.text3.with_alpha(if over { 0.85 } else { 0.5 }), tall / 2.0)
+    a.frame.hit(left, middle - 7.0, room, 14.0, Act.TableBar, "Scroll the table")
+    a.frame.bar = .Some(bar)
 }
 
 fn App.paint_table_row(mut a: App, r: Row, left: f32, right: f32, top: f32) {

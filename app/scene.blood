@@ -1079,9 +1079,12 @@ pub fn App.press(mut a: App, x: f32, y: f32, clicks: u32, shift: bool, cmd: bool
     a.mouse_x = x
     a.mouse_y = y
     a.dragging = false
+    a.bar_grab = .None
     if a.frame.hits.len() == 0 { a.paint() }
     let hit = a.frame.at(x, y)
     let act = match hit { .Some(i) => a.frame.hits[i].act.clone(), .None => Act.Nothing }
+    // A table's bar takes its press before anything else: what is being written stays as it is.
+    if act is .TableBar { a.press_bar(x); return }
     // A click anywhere else gives up on keys being recorded.
     if a.recording.len() > 0 && !(act is .Record { .. }) { a.recording = ""; a.key_note = ""; a.stale = true }
     let keeps = match act { .Pick { .. } | .Type { .. } | .NextMatch { .. } | .ReplaceAll | .ReplaceOne | .FindMode { .. } | .CloseFind | .Nothing => true, _ => false }
@@ -1128,6 +1131,7 @@ pub fn App.press_other(mut a: App, x: f32, y: f32) {
     if a.menu is .Some(_) { a.act(Act.Dismiss); a.paint() }
     let .Some(i) = a.frame.at(x, y) else { return }
     let act = a.frame.hits[i].act.clone()
+    if act is .TableBar { return }
     let on = a.frame.hits[i].sheet
     if on != a.active { a.activate(on); a.layout() }
     // A tag under a page's title offers to leave that page, not what can be done to the tag.
@@ -1215,7 +1219,8 @@ fn App.field_link(a: App, x: f32, y: f32) -> Option<Target> {
 pub fn App.moved(mut a: App, x: f32, y: f32, held: bool) {
     a.mouse_x = x
     a.mouse_y = y
-    if !held { a.dragging = false; a.pane_drag = false }
+    if !held { a.dragging = false; a.pane_drag = false; a.bar_grab = .None }
+    if a.bar_grab is .Some(grab) { if a.frame.bar is .Some(b) { a.table_x = b.shift_at(x - grab) }; return }
     if a.pane_drag { a.pane_want = std.f32.max(PANE_LEAST, a.w - x); a.stale = true; return }
     if !a.dragging { return }
     a.layout()
@@ -1232,7 +1237,7 @@ pub fn App.moved(mut a: App, x: f32, y: f32, held: bool) {
     }
 }
 
-pub fn App.wheel(mut a: App, x: f32, dy: f32, dx: f32 = 0.0) {
+pub fn App.wheel(mut a: App, x: f32, dy: f32, dx: f32 = 0.0, shift: bool = false) {
     if a.asking is .Some(_) { return }
     if a.menu.take() is .Some(m) {
         if m.kind != .Calendar && m.most > 0.0 { m.scroll = std.f32.min(std.f32.max(0.0, m.scroll - dy), m.most); m.wheeled = true }
@@ -1242,11 +1247,13 @@ pub fn App.wheel(mut a: App, x: f32, dy: f32, dx: f32 = 0.0) {
     }
     let side = if a.drawer && a.compact() { SIDE } else { a.side_w() }
     if x < side { a.side_scroll = std.f32.min(std.f32.max(0.0, a.side_scroll - dy), std.f32.max(0.0, a.side_total - a.h + 46.0)); return }
-    // A table wider than its room goes sideways; painting keeps it within its width.
-    if dx != 0.0 && a.screen == .Tag && x >= side && x < a.w - a.right_w() {
-        a.table_x = std.f32.max(0.0, a.table_x - dx)
-        a.panned_until = a.now + 1200
-        if std.f32.abs(dx) > std.f32.abs(dy) { return }
+    // A table wider than its room goes sideways; painting keeps it within its width. The tag's
+    // page is the first sheet, whichever has the keys.
+    let shown = if a.active > 0 { a.sheets[0].screen } else { a.screen }
+    if shown == .Tag && x < a.w - a.right_w() {
+        // Whichever way the fingers mostly go; with Shift, a wheel that only goes up and down.
+        let across = if shift && dx == 0.0 { dy } else if std.f32.abs(dx) > std.f32.abs(dy) { dx } else { 0.0 }
+        if across != 0.0 { a.table_x = std.f32.max(0.0, a.table_x - across); return }
     }
     if a.pane_w > 0.0 && x >= a.w - a.pane_w { a.pane_scroll -= dy; if a.active > 0 { a.scroll -= dy }; return }
     if a.active > 0 { a.sheets[0].scroll = std.f32.min(std.f32.max(a.sheets[0].scroll - dy, 0.0), std.f32.max(0.0, a.sheets[0].total - a.h)); return }

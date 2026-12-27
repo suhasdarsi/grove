@@ -4,6 +4,19 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.33.2] - 2026-12-27
+
+### Fixed
+
+- A wide table moves sideways while the sidebar at the right has the keyboard.
+
+### Changed
+
+- A wide table's bar is there whenever the table is wider than its room, not
+  only while it moves. Drag it, or click beside its thumb to move by a page.
+  With a mouse, hold Shift and turn the wheel.
+- A swipe that goes mostly up and down no longer nudges a table sideways.
+
 ## [0.33.1] - 2026-12-26
 
 ### Fixed

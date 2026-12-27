@@ -15,6 +15,8 @@ pub enum Act {
     BlockBeside { page: u32, block: u32 }
     ShutBeside { i: u64 }
     PaneGrip
+    /// The bar of a table wider than its room: `press` sees to it.
+    TableBar
     /// A tag's page, where its fields are.
     EditDefinition { name: str }
     TagOptions { page: u32 }
@@ -317,6 +319,7 @@ pub fn App.act(mut a: App, act: Act) {
         .RestartUpdate => a.todo.push(.RestartUpdate)
         .StopUpdate => a.stop_update()
         .PaneGrip => a.pane_drag = true
+        .TableBar => {}
         .EditDefinition { name } => { a.menu = .None; a.edit_definition(name) }
         .TagOptions { page } => a.tag_options(page)
         .Definition { name } => { a.menu = .None; a.toggle_definition(name) }
