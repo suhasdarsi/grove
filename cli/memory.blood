@@ -1,0 +1,314 @@
+/// The memory agents share: `twig memory …`, `twig remember` and `twig recall`. The folder is
+/// the memory's own (see [[grove.core.memory_folder]]), so none of these takes a graph.
+namespace grove.cli
+
+struct Options {
+    rest: Vec<str> = []
+    values: Vec<(str, str)> = []
+    set: Vec<str> = []
+}
+
+fn Options.one(o: Options, name: str) -> str {
+    let out = ""
+    for (k, v) in o.values.view_of() { if k == name { out = v.clone() } }
+    out
+}
+
+fn Options.all(o: Options, name: str) -> Vec<str> { [v.clone() for (k, v) in o.values.view_of() if k == name] }
+
+fn Options.on(o: Options, name: str) -> bool { o.set.contains(name) }
+
+fn Options.number(o: Options, name: str, otherwise: u64) -> u64 fails { grove.core.Error } {
+    let v = o.one(name)
+    if v.len() == 0 { return otherwise }
+    let n = v.parse_u64() ?? 0
+    if n == 0 { fail bad("$name takes a number above 0") }
+    n
+}
+
+priv fn flag_shaped(name: str) -> bool {
+    if name.len() > 24 { return false }
+    for i in 0..name.len() { let b = name.byte(i); if !(b == '-' || (b >= 'a' && b <= 'z')) { return false } }
+    true
+}
+
+/// Splits arguments into flags and the rest. A flag it does not know is refused without saying
+/// what came after its `=`: that may be a secret.
+priv fn options(cmd: str, args: [str], valued: [str], switches: [str]) -> Options fails { grove.core.Error } {
+    let out = Options {}
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--" {
+            for x in args[i + 1..] { out.rest.push(x.clone()) }
+            break
+        }
+        // A flag is one short word; a key that begins with dashes is text.
+        if a.starts_with("--") && !a.contains(" ") && !a.contains("\n") {
+            let name = a[..std.text.find_byte_in(a, 0, a.len(), '=')].clone()
+            let glued = name.len() < a.len()
+            if has(valued, name) {
+                if glued { out.values.push((name.clone(), a[name.len() + 1..].clone())) }
+                else {
+                    if i + 1 >= args.len() { fail bad("twig $cmd: $name needs a value") }
+                    out.values.push((name.clone(), args[i + 1].clone()))
+                    i += 1
+                }
+            } else if has(switches, a) {
+                out.set.push(a.clone())
+            } else {
+                let shown = if flag_shaped(name) { name.clone() } else { "" }
+                fail bad("twig $cmd: unknown flag $shown (put -- before text that starts with --)")
+            }
+        } else {
+            out.rest.push(a.clone())
+        }
+        i += 1
+    }
+    out
+}
+
+/// Who is speaking: what `--from` says, else what the agent's own surroundings give away.
+priv fn source_of(o: Options) -> grove.core.Source needs { std.sys.Env } {
+    let agent = o.one("--from")
+    if agent.len() == 0 {
+        if std.sys.Env.var_non_empty("CLAUDECODE") is .Some(_) { agent = "claude-code" }
+        else if std.sys.Env.var_non_empty("CODEX_SANDBOX") is .Some(_) || std.sys.Env.var_non_empty("CODEX_THREAD_ID") is .Some(_) { agent = "codex" }
+    }
+    let thread = o.one("--thread")
+    if thread.len() == 0 { thread = std.sys.Env.var_non_empty("CODEX_THREAD_ID") ?? "" }
+    grove.core.Source { agent: move agent, project: o.one("--project"), thread }
+}
+
+priv fn two_digits(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+priv fn now() -> grove.core.Now needs { std.sys.Clock, std.sys.Random } fails { grove.core.Error } {
+    let wall = std.sys.Clock.wall()
+    let t = std.time.local(wall) ?? std.time.at_offset(wall, 0)
+    let h: u8 = t.time.hour
+    let m: u8 = t.time.minute
+    let id = match try std.Uuid.v4() { .Ok(id) => "$id", .Err(_) => fail bad("no random numbers to make an id with") }
+    grove.core.Now { day: grove.core.iso_date(t.date), time: "${two_digits(h.to_u64())}:${two_digits(m.to_u64())}", id }
+}
+
+/// A sandbox that lets an agent read the memory and not write it says only "not permitted".
+priv fn explained(e: grove.core.Error, folder: str) -> grove.core.Error {
+    let m = grove.core.lower(e.message)
+    if m.contains("permission denied") || m.contains("not permitted") {
+        return bad("${e.message}. Nothing was written. An agent in a sandbox needs to be allowed to write in $folder: ask the person, or run the command outside the sandbox.")
+    }
+    e.clone()
+}
+
+/// The pages the memory can't see because iCloud took their local copy.
+priv fn away(folder: str) -> u64 needs { std.sys.Fs } {
+    let n: u64 = 0
+    for e in std.sys.Fs.list("$folder/pages") ?? [] { if e.name.starts_with(".") && e.name.ends_with(".md.icloud") { n += 1 } }
+    n
+}
+
+priv fn memory_graph(folder: str) -> grove.core.Graph needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, grove.core.Drives } fails { grove.core.Error } {
+    grove.core.need_memory(folder)?
+    let g = open_graph(folder)?
+    let gone = away(folder)
+    if gone > 0 { note("$gone memory pages are only in iCloud just now and were not read; download $folder in Finder") }
+    g
+}
+
+priv const REMEMBER_USAGE: str = "remember <kind> <name> <fact> [--alias <name>]... [--from <agent>] [--project <project>] [--thread <id>] [--replaces <fact id>] [--again]"
+
+priv fn cmd_remember(args: [str])
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Process, std.os.Libc, std.tasks.Tasks, grove.core.Moves, grove.core.Drives }
+    fails { grove.core.Error, std.sys.IoError } {
+    let o = options("remember", args, ["--alias", "--from", "--project", "--thread", "--replaces"], ["--again"])?
+    if o.rest.len() < 3 { fail usage(REMEMBER_USAGE) }
+    let n = grove.core.Note {
+        kind: o.rest[0].clone()
+        name: o.rest[1].clone()
+        fact: std.text.join(o.rest.view_of()[2..].to_vec(), " ")
+        aliases: o.all("--alias")
+        source: source_of(o)
+        replaces: o.one("--replaces")
+        again: o.on("--again")
+    }
+    let folder = grove.core.memory_folder()?
+    grove.core.need_memory(folder)?
+    let at = now()?
+    let turn = grove.core.lock_folder(folder, wait_ms())?
+    grove.core.sweep_leftovers(folder)
+    let done = try grove.core.remember(folder, n, at)
+    grove.core.unlock(move turn)
+    let r = match done { .Ok(r) => r.clone(), .Err(e) => fail explained(e, folder) }
+    print_json { mut w =>
+        w.begin_object()
+        w.field_str("action", r.action)
+        w.field_str("page", r.page)
+        w.field_str("kind", r.kind)
+        text_if(mut w, "id", r.id)
+        text_if(mut w, "replaced", r.replaced)
+        if r.aliases_added.len() > 0 { put_strings(mut w, "aliases_added", r.aliases_added) }
+        if r.similar.len() > 0 { put_strings(mut w, "similar_pages", r.similar) }
+        if r.warnings.len() > 0 { put_strings(mut w, "warnings", r.warnings) }
+        w.field_str("folder", folder)
+        w.end_object()
+    }?
+}
+
+priv const RECALL_USAGE: str = "recall <words>... [--project <project>] [--limit <pages>] [--max-chars <n>] [--replaced] [--json] [--session]"
+
+priv fn cmd_recall(args: [str])
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.os.Libc, std.tasks.Tasks, grove.core.Drives }
+    fails { grove.core.Error, std.sys.IoError } {
+    let o = options("recall", args, ["--project", "--limit", "--max-chars"], ["--replaced", "--json", "--session"])?
+    let session = o.on("--session")
+    let q = grove.core.Asked {
+        words: std.text.join(o.rest, " ")
+        project: o.one("--project")
+        limit: o.number("--limit", if session { 8 } else { 5 })?
+        max_chars: o.number("--max-chars", if session { 2000 } else { 4000 })?
+        replaced: o.on("--replaced")
+        session
+    }
+    if grove.core.trim(q.words).len() == 0 && q.project.len() == 0 && !session { fail usage(RECALL_USAGE) }
+    let folder = grove.core.memory_folder()?
+    // A session's start must not fail, or print anything, where there is no memory.
+    if session && !grove.core.is_memory(folder) { return }
+    let turn = if grove.core.Drives.plain(folder) { grove.core.lock_folder(folder, wait_ms(), true)? } else { Option<std.os.Fd>.None }
+    let read = try memory_graph(folder)
+    grove.core.unlock(move turn)
+    let g = match read { .Ok(g) => g.clone(), .Err(e) => fail e.clone() }
+    let r = grove.core.recall(g, q)
+    if session && r.hits.len() == 0 { return }
+    if !o.on("--json") {
+        std.sys.Stdio.write_out(grove.core.recall_text(r, q))?
+        return
+    }
+    print_json { mut w =>
+        w.begin_object()
+        w.field_str("note", grove.core.RECALL_NOTE)
+        w.field_str("matched", r.matched)
+        w.key("results")
+        w.begin_array()
+        for h in r.hits {
+            w.begin_object()
+            w.field_str("page", h.name)
+            w.field_str("kind", h.kind)
+            put_strings(mut w, "aliases", h.aliases)
+            w.key("fields")
+            w.begin_object()
+            for (name, value) in h.fields.view_of() { w.field_str(name, value) }
+            w.end_object()
+            w.key("facts")
+            w.begin_array()
+            let used: u64 = 0
+            for f in h.facts {
+                // The same limit as the text, shared by the pages.
+                if used > q.max_chars / r.hits.len() { break }
+                used += f.text.len() + 80
+                w.begin_object()
+                text_if(mut w, "id", f.id)
+                w.field_str("text", f.text)
+                text_if(mut w, "added", f.added)
+                text_if(mut w, "source", f.source)
+                text_if(mut w, "replaced", f.replaced)
+                text_if(mut w, "replaced_by", f.replaced_by)
+                w.end_object()
+            }
+            w.end_array()
+            w.end_object()
+        }
+        w.end_array()
+        w.key("linked")
+        w.begin_array()
+        for (name, kind) in r.linked.view_of() {
+            w.begin_object()
+            w.field_str("page", name)
+            w.field_str("kind", kind)
+            w.end_object()
+        }
+        w.end_array()
+        count_if(mut w, "more_pages", r.more)
+        w.end_object()
+    }?
+}
+
+priv fn cmd_memory(args: [str])
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Process, std.os.Libc, std.tasks.Tasks, grove.core.Moves, grove.core.Drives }
+    fails { grove.core.Error, std.sys.IoError } {
+    let usage_text = "memory init [<folder>] | where [--plain] | retract <fact id> | check [--fix] | import <folder> [--apply] | connect [--dry-run] | disconnect [--dry-run]"
+    if args.len() == 0 { fail usage(usage_text) }
+    let rest = args[1..]
+    match args[0].clone() {
+        "init" => cmd_memory_init(rest)?
+        "where" => cmd_memory_where(rest)?
+        "retract" => cmd_memory_retract(rest)?
+        "check" => cmd_memory_check(rest)?
+        "import" => cmd_memory_import(rest)?
+        "connect" => cmd_memory_connect(rest, true)?
+        "disconnect" => cmd_memory_connect(rest, false)?
+        _ => fail usage(usage_text)
+    }
+}
+
+priv fn cmd_memory_init(args: [str])
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.os.Libc, grove.core.Moves, grove.core.Drives }
+    fails { grove.core.Error, std.sys.IoError } {
+    let o = options("memory init", args, [], [])?
+    if o.rest.len() > 1 { fail usage("memory init [<folder>] (quote a folder with spaces)") }
+    let chosen = o.rest.len() == 1
+    let dir = if chosen { o.rest[0].clone() } else { grove.core.memory_folder()? }
+    if chosen {
+        // Kept as a whole path: the next command may run anywhere.
+        if !dir.starts_with("/") {
+            let here = std.sys.Fs.resolve(".")?
+            dir = std.path.join(here, dir)
+        }
+    }
+    let chooser = if chosen { std.sys.Env.var_non_empty("HOME") ?? "" } else { "" }
+    if chosen && chooser.len() == 0 { fail bad("$$HOME is not defined") }
+    let done = match try grove.core.init_memory(dir, chooser) { .Ok(d) => d.clone(), .Err(e) => fail explained(e, dir) }
+    print_json { mut w =>
+        w.begin_object()
+        w.field_str("memory", done.folder)
+        w.field_bool("created", done.created)
+        put_strings(mut w, "pages_written", done.pages)
+        w.end_object()
+    }?
+}
+
+priv fn cmd_memory_where(args: [str]) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { grove.core.Error, std.sys.IoError } {
+    let o = options("memory where", args, [], ["--plain"])?
+    let dir = grove.core.memory_folder()?
+    if o.on("--plain") {
+        std.sys.Stdio.write_out("$dir\n")?
+        return
+    }
+    let there = grove.core.is_memory(dir)
+    print_json { mut w =>
+        w.begin_object()
+        w.field_str("memory", dir)
+        w.field_bool("made", there)
+        w.end_object()
+    }?
+}
+
+priv fn cmd_memory_retract(args: [str])
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Process, std.os.Libc, std.tasks.Tasks, grove.core.Moves, grove.core.Drives }
+    fails { grove.core.Error, std.sys.IoError } {
+    let o = options("memory retract", args, ["--from", "--project", "--thread"], [])?
+    if o.rest.len() != 1 { fail usage("memory retract <fact id> [--from <agent>]") }
+    let folder = grove.core.memory_folder()?
+    grove.core.need_memory(folder)?
+    let at = now()?
+    let from = source_of(o)
+    let turn = grove.core.lock_folder(folder, wait_ms())?
+    let done = try grove.core.retract(folder, o.rest[0], from, at)
+    grove.core.unlock(move turn)
+    let page = match done { .Ok(p) => p.clone(), .Err(e) => fail explained(e, folder) }
+    print_json { mut w =>
+        w.begin_object()
+        w.field_str("action", "retracted")
+        w.field_str("page", page)
+        w.end_object()
+    }?
+}

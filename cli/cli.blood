@@ -45,6 +45,7 @@ priv fn flags_of(cmd: str) -> Vec<str> {
         "purge" => ["--all", "--dry-run"]
         "read" => ["--json"]
         "write" => ["--if-version"]
+        "search" => ["--words", "--limit"]
         _ => []
     }
 }
@@ -106,10 +107,14 @@ priv fn open_graph(dir: str) -> grove.core.Graph needs { std.sys.Fs, std.sys.Std
 }
 
 priv fn run(all: Vec<str>)
-    needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Process, std.os.Libc, std.tasks.Tasks, grove.core.Moves, grove.core.Drives }
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Random, std.sys.Process, std.os.Libc, std.tasks.Tasks, grove.core.Moves, grove.core.Drives }
     fails { grove.core.Error, std.sys.IoError } {
     if all.len() == 0 { fail bad("usage: twig <command> [args...]; twig help explains them") }
     let cmd = all[0].clone()
+    // The memory's commands take their own flags, and their folder is the memory's.
+    if cmd == "remember" { cmd_remember(all.view_of()[1..])?; return }
+    if cmd == "recall" { cmd_recall(all.view_of()[1..])?; return }
+    if cmd == "memory" { cmd_memory(all.view_of()[1..])?; return }
     let args = check_flags(cmd, all.view_of()[1..])?
     // Whatever comes from standard input is read before the turn is taken: a slow writer of it
     // holds up nobody.
