@@ -336,7 +336,7 @@ priv fn cmd_stats(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Task
 
 /// A day keeps its file, its date: a rename rewrites the links to its name, the other days' too.
 priv fn shared_name(name: str) -> grove.core.Error {
-    bad("\"$name\" is the name of more than one journal day: renaming one would change the links to all of them; nothing renamed. Choose a journal title format with the day, month and year")
+    bad("\"$name\" is the name of more than one journal day: renaming one would change the links to all of them; nothing renamed. Choose a journal date format with the day, month and year")
 }
 
 priv fn cmd_rename(args: [str])

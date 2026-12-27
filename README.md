@@ -90,12 +90,12 @@ backup since deletions can also sync.
   comes back to today from anywhere.
 - A calendar in the header marks the days that have notes.
 - **Today carries your due tasks.** An open task from any page shows on
-  Today when its due date has come or it was captured today, under an
+  Today when its due date has come or it was added today, under an
   Action Item heading. The task stays on its own page and ticking it there
   or here is the same task. Showing the list writes nothing to today's file,
   and **Settings › General** turns it off. See
   [Daily actions](docs/daily-actions.md).
-- The journal title format (`Dec 4th, 2026`, `2026-12-04` and others) is set
+- The journal date format (`Dec 4th, 2026`, `2026-12-04` and others) is set
   in Settings and written to the graph's `grove/config.json`.
 
 ![Today's journal](docs/screenshots/today.png)
@@ -223,18 +223,18 @@ Open Settings (⌘,) to customize Twig.
 
 - **Appearance**: System switches between light and dark with your device,
   or keep one mode. Choose the notes' font (the system font, unless you pick
-  Paper Mono or another) and text size, and turn animation on or off.
-- On launch: today's journal or the page you had open.
+  Paper Mono or another) and text size, and turn animations on or off.
+- Open on launch: today's journal or the page you had open.
 - **Show due tasks on Today** (General): the carried-task list.
 - **Show link brackets**: turn it off and `[[Page]]` shows as just Page, in
   the link colour, still a link; the block you are editing shows the
   brackets as typed. The files keep them either way.
 - **Shortcuts** (`⌘/`) lists every command by group, with a search. Click
   a key to record a new one; Delete clears it; a key another command had
-  moves, and the page says so; Restore default shortcuts puts them all back. The
+  moves, and Settings says so, with Undo; Restore default shortcuts puts them all back. The
   menu bar, the search palette and the keys all read the same command
   table, so they always agree.
-- The graph folder (with Show in Finder), changed at any time. Settings
+- The notes folder (with Show in Finder), changed at any time. Settings
   live in your user config folder (`Grove/settings.json`); everything else
   is in your Markdown. A settings file that cannot be read is reported
   and kept aside, never silently replaced.

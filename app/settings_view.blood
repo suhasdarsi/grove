@@ -71,8 +71,8 @@ fn App.list_settings(mut a: App, mut rows: Vec<Row>) {
         }
         _ => {
             card("", [
-                choice("On launch", "", "start", s.start, [("", "Today"), ("last", "Last page")])
-                switch("Show due tasks on Today", "Open tasks due by today, or captured today, from your other pages.", "noCarriedTasks", !s.no_carry, true)
+                choice("Open on launch", "", "start", s.start, [("", "Today"), ("last", "Last page")])
+                switch("Show due tasks on Today", "Open tasks due by today, or added today, from your other pages.", "noCarriedTasks", !s.no_carry, true)
             ], mut rows)
             card("Updates", [switch("Check for updates automatically", "Checks GitHub twice daily. No notes are sent.", "noAutoUpdate", !s.no_auto_update, true)], mut rows)
         }
@@ -82,7 +82,7 @@ fn App.list_settings(mut a: App, mut rows: Vec<Row>) {
 fn App.set_appearance(mut a: App, s: Settings, mut rows: Vec<Row>) {
     card("", [
         choice("Color scheme", "System follows your device.", "theme", s.theme, [("", "System"), ("light", "Light"), ("dark", "Dark")])
-        switch("Animation", "", "noMotion", !s.no_motion, true)
+        switch("Animations", "Pages and menus fade in, and the cursor blinks.", "noMotion", !s.no_motion, true)
     ], mut rows)
     let base = (sized(0).body.size + 0.5).to_i64()
     let steps: Vec<(i64, str)> = [(base - 2, "Small"), (0, "Default"), (base + 2, "Large"), (base + 4, "Extra large")]
@@ -135,7 +135,7 @@ const FIXED_KEYS: [(str, str, str); 5] = [
 
 fn App.set_library(mut a: App, mut rows: Vec<Row>) {
     let typing = a.is_typing(What.Folder)
-    card("Graph", [set_row("Graph folder", short_path(a.g.dir, a.home), if typing { "typed" } else { "buttons" }, [
+    card("Notes", [set_row("Notes folder", short_path(a.g.dir, a.home), if typing { "typed" } else { "buttons" }, [
         Button { label: "Show in Finder", act: Act.Do { effect: Effect.Reveal { path: a.g.dir.clone() } } }, Button { label: "Choose…", act: Act.Do { effect: Effect.ChooseFolder } }
     ])], mut rows)
     a.set_shared(mut rows)
@@ -150,10 +150,10 @@ fn App.set_library(mut a: App, mut rows: Vec<Row>) {
     }
     card("Page tags", list, mut rows)
     let name = grove.core.journal_name(a.today, a.g.format) ?? a.today
-    let journal: Vec<Row> = [set_row("Journal title", "Today’s page is “$name”.", "", [])]
+    let journal: Vec<Row> = [set_row("Journal date format", "Today’s page is “$name”.", "", [])]
     let formats = [f.clone() for f in DATE_FORMATS]
     if !formats.contains(a.g.format) { formats = [a.g.format.clone()]; for f in DATE_FORMATS { formats.push(f.clone()) } }
-    for f in formats { journal.push(Row { kind: .Choice, label: grove.core.journal_name(a.today, f) ?? f.clone(), detail: f.clone(), open: f == a.g.format, act: Act.Do { effect: Effect.DateFormat { format: f.clone(), sure: false } } }) }
+    for f in formats { journal.push(Row { kind: .Choice, label: grove.core.journal_name(a.today, f) ?? f.clone(), open: f == a.g.format, act: Act.Do { effect: Effect.DateFormat { format: f.clone(), sure: false } } }) }
     journal.push(Row { kind: .Pad, h: 8.0 })
     card("Journals", journal, mut rows)
 }
@@ -352,8 +352,5 @@ fn App.paint_choice(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     if r.open || a.over(left + 8.0, top, right - left - 16.0, 34.0) { a.frame.rect(left + 8.0, top, right - left - 16.0, 34.0, if r.open { p.side_chosen } else { p.hover }, 6.0) }
     if r.open { a.frame.icon(left + 16.0, top + 9.0, 16.0, "check", p.text) }
     let _ = a.say_at(left + 40.0, top + (34.0 - st.line) / 2.0, 300.0, r.label, if r.open { st.weighted(500) } else { st }, p.text)
-    let mono = TypeStyle { family: .Code, ..a.look.ts.caption }
-    let w = a.wide(r.detail, mono)
-    let _ = a.say_at(right - 16.0 - w, top + (34.0 - mono.line) / 2.0, w + 2.0, r.detail, mono, p.text2)
     if !r.open { a.frame.hit(left + 8.0, top, right - left - 16.0, 34.0, r.act.clone(), r.label) }
 }
