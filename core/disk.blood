@@ -312,7 +312,7 @@ pub fn within(graph: str, sub: str) needs { std.sys.Fs } fails { Error } {
     let root = try { std.sys.Fs.resolve(graph)? } catch { e => fail io_error(e) }
     let real = resolved(std.path.join(root, sub))?
     if real != root && !real.starts_with("$root/") {
-        fail Error.new("$sub leads outside the graph through a symbolic link; grove leaves it alone")
+        fail Error.new("$sub leads outside the graph through a symbolic link; twig leaves it alone")
     }
 }
 

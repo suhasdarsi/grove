@@ -1,0 +1,186 @@
+/// Grove is now Twig: what the first launch after the update does with the command and the skill
+/// Grove installed, and which of a release's files the updater takes.
+namespace grove.app
+
+fn put(path: str, text: str) needs { World } fails { grove.core.Error } {
+    grove.core.make_dirs(grove.core.parent_dir(path))?
+    let bytes: [u8] = text
+    grove.core.write_atomic(path, bytes)?
+}
+
+fn content(path: str) -> str needs { World } { grove.core.text_of(grove.core.read_file(path) ?? []) }
+
+fn there(path: str) -> bool needs { World } { (try std.sys.Fs.stat(path)) is .Ok(_) }
+
+fn linked_to(to: str, at: str) needs { World } {
+    let c = std.sys.command("/bin/ln")
+    for x in ["-s", to.clone(), at.clone()] { std.sys.arg(mut c, x) }
+    let _done: Option<std.sys.Output> = try std.sys.Process.run(c)
+}
+
+/// The command as Grove installed it.
+fn grove_command(exe: str) -> str { "#!/bin/sh\n# The grove command, installed by Grove's Settings › Agent.\nexec '$exe' cli \"$$@\"\n" }
+
+/// The skill Grove 0.33.1 installed, to the byte.
+fn grove_skill() -> str needs { World } {
+    let text = content("tests/fixtures/grove-skill.md")
+    assert text.len() > 1000
+    text
+}
+
+const OLD_EXE: str = "/Applications/Grove.app/Contents/MacOS/Grove"
+
+/// An installed app in `home`, after its first launch there.
+fn launched(home: str) -> Sit needs { World } fails { grove.core.Error } {
+    let h = begin(home, [("pages/A.md", "- a\n")])?
+    h.a.home = home.clone()
+    h.a.exe = "$home/Applications/Grove.app/Contents/MacOS/Twig"
+    h.a.take_over_agent()
+    h.a.look_at_agent()
+    h
+}
+
+test "whoever had Grove's command and skill has Twig's after the first launch, and only those" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        put("$home/.local/bin/grove", grove_command(OLD_EXE))?
+        put("$home/.claude/skills/grove/SKILL.md", grove_skill())?
+        let h = launched(home)?
+        assert content("$home/.local/bin/twig") == shim_text(h.a.exe)
+        assert content("$home/.claude/skills/twig/SKILL.md") == skill_text()
+        assert !there("$home/.local/bin/grove") && !there("$home/.claude/skills/grove")
+        assert h.a.agent.command == "installed" && h.a.agent.skill == "installed" && !h.a.agent.grove_skill
+        // Another launch changes nothing.
+        put("$home/.claude/skills/twig/SKILL.md", "${skill_text()}\nmine\n")?
+        h.a.take_over_agent()
+        assert content("$home/.claude/skills/twig/SKILL.md").ends_with("mine\n") && content("$home/.local/bin/twig") == shim_text(h.a.exe)
+        clear_folder(home)
+
+        // With neither there, nothing is put there.
+        let bare = made_home()?
+        let _ = launched(bare)?
+        assert !there("$bare/.local") && !there("$bare/.claude")
+        clear_folder(bare)
+
+        // The Go-built Grove's command, at a path with an apostrophe in it; no skill.
+        let go = made_home()?
+        put("$go/.local/bin/grove", grove_command("/Users/it'\\''s/Applications/Grove.app/Contents/MacOS/grove"))?
+        let g = launched(go)?
+        assert content("$go/.local/bin/twig") == shim_text(g.a.exe) && !there("$go/.local/bin/grove") && !there("$go/.claude")
+        clear_folder(go)
+    } }
+}
+
+test "a skill that was edited stays, and no second one is put beside it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        put("$home/.local/bin/grove", grove_command(OLD_EXE))?
+        let mine = "${grove_skill()}\nAlways answer in French.\n"
+        put("$home/.claude/skills/grove/SKILL.md", mine)?
+        let h = launched(home)?
+        assert content("$home/.claude/skills/grove/SKILL.md") == mine && !there("$home/.claude/skills/twig")
+        assert there("$home/.local/bin/twig") && !there("$home/.local/bin/grove")
+        assert h.a.agent.grove_skill && h.a.agent.skill == ""
+        clear_folder(home)
+    } }
+}
+
+test "another's twig is never written over, and Settings says it is there" {
+    provide { World } { provide { std.sys.Env.Test } {
+        // A program called twig: a template language has one.
+        let home = made_home()?
+        put("$home/.local/bin/grove", grove_command(OLD_EXE))?
+        put("$home/.local/bin/twig", "#!/bin/sh\necho templates\n")?
+        put("$home/.claude/skills/grove/SKILL.md", grove_skill())?
+        let h = launched(home)?
+        assert content("$home/.local/bin/twig") == "#!/bin/sh\necho templates\n" && !there("$home/.local/bin/grove")
+        assert !there("$home/.claude/skills/twig") && content("$home/.claude/skills/grove/SKILL.md") == grove_skill()
+        assert h.a.agent.command == "other" && h.a.agent.grove_skill
+        h.a.install_agent(false)
+        assert content("$home/.local/bin/twig") == "#!/bin/sh\necho templates\n"
+        clear_folder(home)
+
+        // A skill of another tool's by the same name.
+        let named = made_home()?
+        let theirs = "---\nname: twig\ndescription: Write Twig templates.\n---\n"
+        put("$named/.local/bin/grove", grove_command(OLD_EXE))?
+        put("$named/.claude/skills/twig/SKILL.md", theirs)?
+        put("$named/.claude/skills/grove/SKILL.md", grove_skill())?
+        let n = launched(named)?
+        assert content("$named/.claude/skills/twig/SKILL.md") == theirs && there("$named/.claude/skills/grove/SKILL.md")
+        assert n.a.agent.command == "installed" && n.a.agent.skill == "other"
+        n.a.install_agent(true)
+        assert content("$named/.claude/skills/twig/SKILL.md") == theirs
+        clear_folder(named)
+
+        // A link where the command or the skill's folder would be leads somewhere not to be written.
+        let linked = made_home()?
+        put("$linked/kept/other.sh", "keep\n")?
+        put("$linked/kept/skill/SKILL.md", "${skill_text()}\n")?
+        put("$linked/.local/bin/grove", grove_command(OLD_EXE))?
+        put("$linked/.claude/skills/grove/SKILL.md", grove_skill())?
+        linked_to("$linked/kept/other.sh", "$linked/.local/bin/twig")
+        let l = launched(linked)?
+        assert content("$linked/kept/other.sh") == "keep\n" && l.a.agent.command == "other"
+        std.sys.Fs.remove("$linked/.local/bin/twig")?
+        linked_to("$linked/kept/skill", "$linked/.claude/skills/twig")
+        put("$linked/.local/bin/grove", grove_command(OLD_EXE))?
+        l.a.take_over_agent()
+        l.a.look_at_agent()
+        assert content("$linked/kept/skill/SKILL.md") == "${skill_text()}\n" && l.a.agent.skill == "other"
+        assert there("$linked/.claude/skills/grove/SKILL.md")
+        clear_folder(linked)
+    } }
+}
+
+test "only Grove's own files are taken away, and only by an installed app" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        // A command of one's own by the old name, and the old script with a line added to it.
+        for theirs in ["#!/bin/sh\necho mine\n", "${grove_command(OLD_EXE)}echo and more\n", grove_command("/usr/local/bin/other")] {
+            put("$home/.local/bin/grove", theirs)?
+            let h = launched(home)?
+            assert content("$home/.local/bin/grove") == theirs && !there("$home/.local/bin/twig")
+        }
+        // A development build, or a copy running from the disk image, leaves everything.
+        put("$home/.local/bin/grove", grove_command(OLD_EXE))?
+        let h = begin(home, [("pages/A.md", "- a\n")])?
+        h.a.home = home.clone()
+        for exe in ["$home/build/twig", "/Volumes/Twig/Twig.app/Contents/MacOS/Twig"] {
+            h.a.exe = exe.clone()
+            h.a.take_over_agent()
+            assert there("$home/.local/bin/grove") && !there("$home/.local/bin/twig")
+        }
+        clear_folder(home)
+    } }
+}
+
+fn asset(name: str) -> str { "{\"name\":\"$name\",\"size\":1,\"browser_download_url\":\"https://github.com/x/$name\"}" }
+
+fn published(first: str, second: str) -> str { "{\"tag_name\":\"v9.9.9\",\"assets\":[$first,$second,${asset("checksums.txt")}]}" }
+
+test "a release's image is taken under the new name, or the old where that is all there is" {
+    let new = asset("twig-9.9.9-arm64.dmg")
+    let old = asset("grove-9.9.9-arm64.dmg")
+    for both in [published(new, old), published(old, new)] {
+        let (r, why) = release_of(both, "0.1.0")
+        let .Some(r) = r else { assert false; return }
+        assert why == "" && r.file == "twig-9.9.9-arm64.dmg" && r.image.ends_with("/twig-9.9.9-arm64.dmg")
+    }
+    let (r, _) = release_of(published(old, old), "0.1.0")
+    let .Some(r) = r else { assert false; return }
+    assert r.file == "grove-9.9.9-arm64.dmg"
+}
+
+test "an opened image's app is taken under either name" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        assert app_in(home) == ""
+        for name in ["Grove.app", "Twig.app"] {
+            put("$home/$name/Contents/Info.plist", "x")?
+            put("$home/$name/Contents/MacOS/Twig", "x")?
+            assert app_in(home) == name
+        }
+        clear_folder(home)
+    } }
+}

@@ -185,7 +185,7 @@ priv fn tag_target(g: grove.core.Graph, tag: str) -> Target needs { std.sys.Fs }
             fail bad("${p.file} is the page \"${p.name}\", not the tag's page \"$tag\"; nothing changed")
         }
     }
-    if is_there(g.dir, file) { fail bad("$file is there but is not a page Grove reads; nothing changed") }
+    if is_there(g.dir, file) { fail bad("$file is there but is not a page Twig reads; nothing changed") }
     Target { name: tag.clone(), file, exists: false }
 }
 
@@ -206,12 +206,12 @@ priv fn cmd_tag_icon(args: [str])
     if args.len() > 3 { fail usage("tag-icon <graph> <tag> <icon|none> (quote a tag with spaces)") }
     let tag = tag_arg(args[1])?
     let name = grove.core.lower(grove.core.trim(args[2]))
-    if name.len() == 0 { fail bad("no icon given: name one of Grove's icons, or none") }
+    if name.len() == 0 { fail bad("no icon given: name one of Twig's icons, or none") }
     if name == "none" { name = "" }
     if name.len() > 0 && !grove.core.has_icon(name) {
         let like: Vec<str> = []
         for i in grove.core.search_icons(name) { if like.len() < 8 { like.push(i.name.clone()) } }
-        if like.len() == 0 { fail bad("no icon \"${args[2]}\" in Grove's set; try a simpler word such as book or star") }
+        if like.len() == 0 { fail bad("no icon \"${args[2]}\" in Twig's set; try a simpler word such as book or star") }
         fail bad("no icon \"${args[2]}\"; did you mean ${std.text.join(like, ", ")}")
     }
     let t = tag_target(open_graph(args[0])?, tag)?
@@ -277,7 +277,7 @@ priv fn cmd_set(args: [str])
         let set = try d.set_page_field(field, value, mut defs)
         defs.settled()?
         if set is .Err(e) {
-            if e.message.contains("defines") { fail bad("${e.message}; grove tags lists each tag's fields") }
+            if e.message.contains("defines") { fail bad("${e.message}; twig tags lists each tag's fields") }
             fail e.clone()
         }
         Option<Vec<u8>>.Some(d.to_bytes())
@@ -318,7 +318,7 @@ priv fn put_skips(mut w: std.json.Writer, name: str, list: [grove.core.TagSkip])
 
 /// Reads the plan `grove migrate-tags <graph>` printed.
 priv fn read_plan(raw: [u8]) -> grove.core.TagPlan fails { grove.core.Error } {
-    let v = try { std.json.Value.parse_bytes(raw)? } catch { e => fail bad("not a plan grove migrate-tags printed: $e") }
+    let v = try { std.json.Value.parse_bytes(raw)? } catch { e => fail bad("not a plan twig migrate-tags printed: $e") }
     let plan = grove.core.TagPlan {}
     let listed = false
     if v.get_view("convert") is .Some(list) {
@@ -331,7 +331,7 @@ priv fn read_plan(raw: [u8]) -> grove.core.TagPlan fails { grove.core.Error } {
                 sha256: text_field(o, "sha256"),
                 removed: text_field(o, "removed_block"),
             }
-            if m.file.len() == 0 || m.sha256.len() != 64 { fail bad("not a plan grove migrate-tags printed: a page has no file or sha256") }
+            if m.file.len() == 0 || m.sha256.len() != 64 { fail bad("not a plan twig migrate-tags printed: a page has no file or sha256") }
             if o.get_view("tags") is .Some(tags) {
                 for k in 0..tags.len() { if tags.at_view(k) is .Some(x) { m.tags.push(x.as_str() ?? "") } }
             }
@@ -343,7 +343,7 @@ priv fn read_plan(raw: [u8]) -> grove.core.TagPlan fails { grove.core.Error } {
             plan.convert.push(move m)
         }
     }
-    if !listed { fail bad("not a plan grove migrate-tags printed: it lists nothing to convert") }
+    if !listed { fail bad("not a plan twig migrate-tags printed: it lists nothing to convert") }
     plan
 }
 
@@ -362,7 +362,7 @@ priv fn cmd_migrate_tags(args: [str])
         return
     }
     if args.len() != 3 || args[1] != "--apply" {
-        fail usage("migrate-tags <graph> [--apply <plan.json>|-]; the plan is what grove migrate-tags <graph> printed")
+        fail usage("migrate-tags <graph> [--apply <plan.json>|-]; the plan is what twig migrate-tags <graph> printed")
     }
     let plan = read_plan(read_input(args[2])?)?
     let res = grove.core.apply_page_tags(args[0], plan, grove.core.backup_stamp())?

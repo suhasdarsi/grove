@@ -1,4 +1,4 @@
-- Grove is an outliner. Every line is a block, and blocks nest under each other.
+- Twig is an outliner. Every line is a block, and blocks nest under each other.
 	- Your pages are plain Markdown files in `%s`. Open them in any editor and sync them with any service. You can change the folder in Settings.
 - ## Try it
 	- TODO Click at the end of this line and press `Enter` to make a new block
@@ -12,7 +12,7 @@
 	- A linked page is made for you if it doesn't exist yet.
 	- Every page lists the blocks that link to it at the bottom.
 - ## Start with today
-	- Grove opens on today's journal page. Jot things there and link them out.
+	- Twig opens on today's journal page. Jot things there and link them out.
 	- `g p` and `g n` go to the day before and the day after.
 - ## Good to know
 	- Click a bullet to zoom into it; `⌥⌘,` goes back out.

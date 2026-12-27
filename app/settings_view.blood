@@ -7,7 +7,7 @@ const TABS: [(str, str); 7] = [
     ("General", "settings"), ("Appearance", "text"), ("Shortcuts", "keyboard"), ("Library", "folder"), ("Trash", "trash-2")
     ("Agent", "terminal"), ("About", "info")
 ]
-pub const VERSION: str = "0.33.2"
+pub const VERSION: str = "0.34.0"
 pub const PROJECT_URL: str = "https://github.com/suhasdarsi/grove"
 
 const TEXT_FAMILIES: [(str, str); 7] = [
@@ -51,7 +51,7 @@ fn App.list_settings(mut a: App, mut rows: Vec<Row>) {
     let s = a.set.clone()
     if a.tab == "Trash" { a.list_trash(mut rows); return }
     rows.push(Row { kind: .ListTitle, label: a.tab.clone(), icon: if a.tab == "Shortcuts" { "find" } else { "" } })
-    if s.problem.len() > 0 { card("", [set_row("Settings are not saved", "${s.problem}. Changes last until Grove quits.", "", [])], mut rows) }
+    if s.problem.len() > 0 { card("", [set_row("Settings are not saved", "${s.problem}. Changes last until Twig quits.", "", [])], mut rows) }
     match a.tab {
         "Appearance" => a.set_appearance(s, mut rows)
         "Shortcuts" => a.set_shortcuts(mut rows)
@@ -59,7 +59,7 @@ fn App.list_settings(mut a: App, mut rows: Vec<Row>) {
         "Agent" => a.set_agent(mut rows)
         "About" => {
             card("", [
-                set_row("Grove", "A fast outliner for Markdown. Your notes stay plain files in your folder.", "", [])
+                set_row("Twig", "A fast outliner for Markdown. Your notes stay plain files in your folder.", "", [])
                 set_row("Project page", PROJECT_URL, "buttons", [Button { label: "Open", act: Act.Do { effect: Effect.OpenUrl { url: PROJECT_URL.clone() } } }])
             ], mut rows)
             card("Updates", a.update_rows(), mut rows)

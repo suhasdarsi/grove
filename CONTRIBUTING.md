@@ -1,6 +1,6 @@
-# Contributing to Grove
+# Contributing to Twig
 
-Thanks for wanting to help. Grove is small and young; bug reports, fixes and
+Thanks for wanting to help. Twig is small and young; bug reports, fixes and
 focused features are all welcome.
 
 ## Ground rules
@@ -47,7 +47,7 @@ Useful settings when running the app:
 | `core/` | parsing, writing, outline operations, graph index, search, undo. No UI. | `blood test grove.core` and `verify/run.py` |
 | `cli/` | JSON command-line tool over `core` (contract in `SPEC.md`) | `blood test grove.cli`, `verify/run.py`, `tests/differential*.py` |
 | `app/` | the interface. `act` changes state, `store` does the disk, `scene` paints. | `blood test grove.app` (headless) |
-| `packaging/` | `Grove.app`, the disk image and its checksums | `tests/update.py` |
+| `packaging/` | `Twig.app`, the disk image and its checksums | `tests/update.py` |
 
 Put behaviour in `core/` whenever it can live there: it is the part that is
 cheap to test and hard to get wrong twice.
@@ -58,14 +58,14 @@ and run `python3 gen.py`.
 
 ## The recorded answers
 
-`tests/expected/` holds what the grove command answered, and every file it
+`tests/expected/` holds what the twig command answered, and every file it
 left, over thousands of random notes and commands:
 
 ```sh
-blood build grove.cli.main --release -o /tmp/grove
-python3 tests/differential.py /tmp/grove
-python3 tests/differential_graph.py /tmp/grove
-python3 tests/disks.py -- python3 tests/differential_graph.py /tmp/grove   # exFAT and FAT32
+blood build grove.cli.main --release -o /tmp/twig
+python3 tests/differential.py /tmp/twig
+python3 tests/differential_graph.py /tmp/twig
+python3 tests/disks.py -- python3 tests/differential_graph.py /tmp/twig   # exFAT and FAT32
 ```
 
 A difference means a change of behaviour. If it is meant, look at what
@@ -83,7 +83,7 @@ python3 tests/typing_time.py      # if you touched typing, layout or painting
 ```
 
 - Add a test that fails without your change. For a bug, reproduce it first.
-- Keep Grove fast: nothing should get slower.
+- Keep Twig fast: nothing should get slower.
 - One topic per pull request, with a short description of what changed and
   how you checked it. Add a line to `CHANGELOG.md` under an "Unreleased"
   heading.
@@ -96,8 +96,9 @@ python3 tests/typing_time.py      # if you touched typing, layout or painting
    `core/package.blood`, and head `CHANGELOG.md` with it.
 2. `python3 packaging/package.py --out build`, then
    `python3 tests/update.py build`.
-3. Attach `grove-<version>-arm64.dmg` and `checksums.txt` to a GitHub release
-   tagged `v<version>`. The app's updater looks for those two names.
+3. Attach `twig-<version>-arm64.dmg`, `grove-<version>-arm64.dmg` and
+   `checksums.txt` to a GitHub release tagged `v<version>`. Installed copies of
+   Grove look for the `grove-` name; Twig takes either.
 
 ## Reporting a bug
 

@@ -201,7 +201,10 @@ def aimed(r, cmd, args, ask):
 def run(binary, home, folder, cmd, args, data):
     env = dict(os.environ, HOME=home, GROVE_GRAPH=folder)
     p = subprocess.run([binary, cmd, folder, *args], capture_output=True, timeout=60, env=env, input=data)
-    return p.returncode, p.stdout, p.stderr
+    # The recorded answers are Grove's, from before the app and its command were renamed: an
+    # error is held against them under the old name.
+    err = re.sub(rb"\bTwig\b", b"Grove", re.sub(rb"\btwig\b", b"grove", p.stderr))
+    return p.returncode, p.stdout, err
 
 
 # tests/disks.py: an exFAT or FAT32 drive, which lists accented names taken apart.

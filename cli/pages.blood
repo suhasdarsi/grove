@@ -80,7 +80,7 @@ priv fn page_target(g: grove.core.Graph, typed: str) -> Target needs { std.sys.F
     // The file that name would have may be there already, under another name (`A___B` is the file
     // of `A/B`): that page, by its real name.
     for p in g.pages { if p.has_file() && grove.core.same_name(p.file, file) { return target_of(p) } }
-    if is_there(g.dir, file) { fail bad("$file is there but is not a page Grove reads; nothing changed") }
+    if is_there(g.dir, file) { fail bad("$file is there but is not a page Twig reads; nothing changed") }
     Target { name, file, exists: false }
 }
 
@@ -122,7 +122,7 @@ priv fn change_page(dir: str, t: Target, edit: ([u8]) -> Option<Vec<u8>> fails E
     match try grove.core.write_backed(dir, t.file, was, data, grove.core.backup_stamp()) {
         .Ok(kept) => out.backup = kept.clone(),
         .Err(e) => {
-            if e.kind == .Changed { fail bad("${t.file} changed while grove was writing it; nothing written, read it again") }
+            if e.kind == .Changed { fail bad("${t.file} changed while twig was writing it; nothing written, read it again") }
             fail bad("not written: ${e.message}")
         }
     }

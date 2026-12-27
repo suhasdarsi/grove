@@ -81,7 +81,7 @@ test "what cannot be opened or copied is said" {
         let src = "$home/src"
         let to = "$home/to"
         for d in ["$src/pages", "$src/journals", "$home/to"] { grove.core.make_dirs(d)? }
-        assert why_not(try check_shared(to)).starts_with("choose the downloaded Grove folder")
+        assert why_not(try check_shared(to)).starts_with("choose the downloaded Twig folder")
         assert why_not(try copy_graph(src, src)) == "choose a folder outside your current library"
         assert why_not(try copy_graph(src, "$src/pages")) == "choose a folder outside your current library"
         grove.core.write_atomic("$to/mine.txt", "x")?

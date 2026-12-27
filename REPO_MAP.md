@@ -1,5 +1,5 @@
 <!-- commit: 0ae2083 -->
-# grove — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
+# twig (repo grove) — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
 - Blood 0.0.21 (`~/.blood/bin`), its GPU UI (no webview, no JS; a few C calls). Scripts: Python 3, stdlib.
@@ -8,12 +8,12 @@
 ## Commands
 `export PATH=$HOME/.blood/bin:$PATH GROVE_NO_OPEN=1 GROVE_GRAPH=$(mktemp -d)`
 - Check: `blood check grove.core|grove.cli|grove.app`; test: `blood test grove.core|grove.cli|grove.app`, one file: `blood test app/layout_tests.blood`
-- Black-box CLI: `python3 verify/run.py` (builds `bin/grove`)
+- Black-box CLI: `python3 verify/run.py` (builds `bin/twig`)
 - Generated sources: `python3 gen.py [--check]`
 - CLI against recorded answers: `blood build grove.cli.main --release -o P`, `python3 tests/differential.py P`, `tests/differential_graph.py P` (`--record` rewrites `tests/expected/`)
 - exFAT/FAT32 images: `python3 tests/disks.py [test path]` or `-- <cmd>` (runs it with TMPDIR there)
 - Typing speed: `python3 tests/typing_time.py`
-- Package: `python3 packaging/package.py --out D`; then `python3 tests/update.py D`
+- Package: `python3 packaging/package.py --out D`; then `python3 tests/update.py D [--from Grove.app]...` (published apps to update from)
 - Run (opens a window: not for agents): `blood run grove.app.main --release`
 
 ## Layout
@@ -21,13 +21,13 @@
   - `disk.blood` — atomic writes, `stat_follow` (`std.sys.Fs.stat` does not follow links: use it). `drive.blood` (FAT/exFAT, composed names), `hold.blood` (moves in place of a swap, `.recycle/replaced`).
   - `config.blood` — `grove/config.json`, logseq carry-over. `journal` (page names ↔ files). `trash`, `rename`, `rename_undo`.
   - Readers, one each: `tagscan`, `fence`, `tagindex`. Supertags: `supertag`, `starter`, `fieldtype`, `fieldedit`, `fieldrename`, `reference`, `tagdelete`, `migrate`, `icons`.
-- `cli/` — the grove command (JSON; contract in SPEC.md). `guide.md` is its help and Claude Code's skill. `Grove cli …` runs it too.
+- `cli/` — the twig command (JSON; contract in SPEC.md). `guide.md` is its help and Claude Code's skill. `Twig cli …` runs it too.
 - `app/` — the UI. `state` + `act` (pure), `store` (disk, `Effect`s), `follow` (reload), `rows`/`scene`/`paint` (what is drawn), `window` (draw, input), `main` (entry, `--shot`, `--timing`).
   - `edit`, `input`, `inline`, `layout`, `metrics`; `menu`, `panes` (right sidebar), `lists` (All pages, Trash), `table`, `types`, `definition`, `reference`, `diagrams`.
   - `settings`(+`_view`), `theme` (DESIGN.md), `shared` (copy to iCloud), `updates`, `agent`, `jobs`, `timing`.
-  - `fonts/` (Paper Mono), `icons/`, `Grove.icns`, `resources/icon.png`, `getting_started.md`.
+  - `fonts/` (Paper Mono), `icons/`, `Twig.icns`, `resources/` (icon PNG and its SVG source), `getting_started.md`.
 - `reicon/` — tag icons (`icons.txt`, `outline.bin`/`.idx`; `gen.py` regenerates).
-- `packaging/` — `package.py`, the disk image's layout. `tests/` — the Python checks and `expected/`.
+- `packaging/` — `package.py` (builds `Twig.app`, the `twig-` and `grove-` disk images), the image's layout. `tests/` — the Python checks, `expected/`, `fixtures/`.
 - `verify/` black-box CLI checks; `docs/demo/` demo graph; `docs/screenshots/`.
 
 ## Entry points & data flow
@@ -37,6 +37,8 @@
 - Settings: `~/Library/Application Support/Grove/settings.json`; all else is Markdown.
 
 ## Conventions & gotchas
+- Renamed from Grove: what shows says Twig; data folders, bundle id, `GROVE_*`, namespaces and the repo stay `grove`. Never rename an installed `Grove.app`.
+- `--shot` leaves HOME alone unless `GROVE_SETTLE` is set (then it installs `twig` in place of Grove's, as a window's launch does).
 - Tests: temp `GROVE_GRAPH` and `HOME`, never real notes. App tests use `made_home`/`begin` (`flow_tests.blood`).
 - A built app opens a window unless given `--shot`/`--timing`: check the build succeeded first.
 - Text slices are bytes and trap inside a character: compare `[u8]` when the byte may not be ASCII.

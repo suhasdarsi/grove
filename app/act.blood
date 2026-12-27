@@ -111,7 +111,7 @@ const EDITED: u8 = 1
 const BLOCKS: u8 = 2
 
 const COMMANDS: [Command; 50] = [
-    Command { id: "about", name: "About Grove", group: "App & window", menu: "app" }
+    Command { id: "about", name: "About Twig", group: "App & window", menu: "app" }
     Command { id: "settings", name: "Settings…", group: "App & window", key: "Cmd+,", menu: "app" }
     Command { id: "shortcuts", name: "Keyboard shortcuts", group: "App & window", key: "Cmd+/", menu: "Help" }
     Command { id: "sidebar", name: "Show or hide the sidebar", group: "App & window", key: "Cmd+\\", menu: "View" }

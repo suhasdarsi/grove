@@ -756,7 +756,7 @@ pub fn Doc.remove_page_tag(mut d: Doc, tag: str, mut defs: Defs) -> bool fails {
 /// tag of the page defines it, a new line at the header's end. Answers whether the page changed.
 pub fn Doc.set_page_field(mut d: Doc, name: str, raw_value: str, mut defs: Defs) -> bool fails { Error } {
     let value = trim(raw_value).to_owned()
-    if is_hidden_property(name) { fail Error.new("\"$name\" is kept by Grove for itself and is not a field") }
+    if is_hidden_property(name) { fail Error.new("\"$name\" is kept by Twig for itself and is not a field") }
     if has_any(value, b"\r\n") { fail Error.new("a field's value is one line") }
     let h = d.header(mut defs)
     let texts: Vec<str> = match d.pre() { .Some(id) => pre_texts(d.at(id)), .None => [] }

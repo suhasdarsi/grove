@@ -220,7 +220,7 @@ pub fn purge(dir: str, files: [str], all: bool, dry: bool) -> Purged needs { std
             for e in entries { if e.file == file { have = true } }
             if !have { entries.push(r.clone()) }
         }
-        if !known { fail Error.new("$file is not a deleted page in $RECYCLE_DIR (grove recycled lists them); nothing purged") }
+        if !known { fail Error.new("$file is not a deleted page in $RECYCLE_DIR (twig recycled lists them); nothing purged") }
     }
     let done = purge_entries(dir, entries, dry)?
     if done.failure.len() == 0 && done.left.len() > 0 {

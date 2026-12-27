@@ -1,4 +1,4 @@
-# Grove design
+# Twig design
 
 Written by Lens (design), 2026-11-29, from Quiet (github.com/s1dashu/quiet-md)
 and Logseq. Kept by Orbit. Values here are decisions, not suggestions; a value
@@ -9,7 +9,7 @@ that the toolkit cannot draw is raised, not quietly replaced.
 The owner used the app on a large screen and found it unpolished. Quiet's own
 values, read from its source (`src/theme.rs`, `assets/themes/craft.css`) and
 its window on the owner's Mac, replace the invented palette in section 2.
-Grove stays an outliner: take Quiet's look, not its features.
+Twig stays an outliner: take Quiet's look, not its features.
 
 **Layout**
 - The content column is **centered** in the note pane, 820 wide at most
@@ -22,7 +22,7 @@ Grove stays an outliner: take Quiet's look, not its features.
   on the left; search and a "more" menu as icons on the right.
 - Sidebar rows and menu rows carry a 16px Reicon outline icon before the label.
   Every page uses the same leading document icon in Favorites and All pages.
-  The trailing star marks favorites. Grove embeds the SVGs and their
+  The trailing star marks favorites. Twig embeds the SVGs and their
   [source and credits](app/icons/README.md).
 
 **Type: one scale, used everywhere. No other sizes.**
@@ -111,7 +111,7 @@ Rules:
 
 ### 0.10 Revision 2.2 (2026-11-30): owner review of the sidebar, measured on the owner's own Quiet screenshot. Wins over everything above where they differ.
 
-- **No title bar and no app name.** The window has no separate title strip and never draws "Grove" in it. Content runs to the top edge of the window; the close/minimise/zoom buttons sit inside the sidebar's top-left corner, as in Quiet. The top 52pt of the sidebar is an empty drag area holding only those buttons (and, at its right end, the sidebar toggle); the first row starts below it. With the sidebar hidden, the buttons sit over the header row and the header's controls start after them (left inset 80). The header row and the sidebar's top strip drag the window; double-click zooms.
+- **No title bar and no app name.** The window has no separate title strip and never draws "Twig" in it. Content runs to the top edge of the window; the close/minimise/zoom buttons sit inside the sidebar's top-left corner, as in Quiet. The top 52pt of the sidebar is an empty drag area holding only those buttons (and, at its right end, the sidebar toggle); the first row starts below it. With the sidebar hidden, the buttons sit over the header row and the header's controls start after them (left inset 80). The header row and the sidebar's top strip drag the window; double-click zooms.
 - **Dark sidebar is lighter than the note, not darker.** Dark `window, sidebar` = `#242525` (was `#141414`); note stays `#1D1D1D` (was `#1C1C1C`). Raised surfaces stay `#2C2C2E`.
 - **No line between sidebar and note**, in either theme: the two fills meeting is the whole seam. Remove the divider.
 - Sidebar chosen row, dark: white @ 7% on the new fill. Section label and icons unchanged.
@@ -122,7 +122,7 @@ Rules:
 
 **Font: Paper Mono everywhere**
 
-- One family, "Paper Mono" (SIL OFL 1.1, variable weight 100 to 800), for every piece of text Grove draws: sidebar, menus, title, blocks, code. `fontText` and `fontMono` both name it. The font file and `PaperMono-OFL.txt` ship in `app/fonts/`; Inter and JetBrains Mono are removed once nothing uses them. No system-font fallback: Grove looks the same on every machine.
+- One family, "Paper Mono" (SIL OFL 1.1, variable weight 100 to 800), for every piece of text Twig draws: sidebar, menus, title, blocks, code. `fontText` and `fontMono` both name it. The font file and `PaperMono-OFL.txt` ship in `app/fonts/`; Inter and JetBrains Mono are removed once nothing uses them. No system-font fallback: Twig looks the same on every machine.
 - Rule (2026-12-07, replaces the card-only exception): every piece of interface text and every page title/heading uses the system UI sans (`faceSans`, "system-ui"): sidebar, breadcrumb, page titles (26px semibold), table headers, list and card toolbars, Settings, search, Trash. Paper Mono stays for note bodies and code. Settings › Appearance picks the note font and text size; the interface font has no setting.
 - Weights used: 400, 500, 600, 700. If the toolkit cannot pick weights from the variable file, bundle static instances at those four.
 - Scale changes (the table in section 0 otherwise stands):
@@ -140,11 +140,11 @@ Rules:
 **Getting started page (replaces Welcome.md). This is the whole of onboarding.**
 
 - No new components. Onboarding is one ordinary page, drawn by the outline exactly as any other page: blocks, headings, TODO tasks with the existing checkbox, page links, tags and inline code. There is no welcome sheet, no progress bar or step dots, no keycaps, no demo boxes, no "Welcome tour" menu row, no `onboarded` setting and no `GROVE_ONBOARD`.
-- `ensureGraph` writes `pages/Getting started.md` instead of `pages/Welcome.md`, under the same rule as before: only when the graph has no page at all. Never overwrites or re-creates over a user's page. Grove still opens on today's journal; the page waits in the sidebar.
+- `ensureGraph` writes `pages/Getting started.md` instead of `pages/Welcome.md`, under the same rule as before: only when the graph has no page at all. Never overwrites or re-creates over a user's page. Twig still opens on today's journal; the page waits in the sidebar.
 - It is an ordinary editable page. Content, exactly (`<graph folder>` is the user's folder with home shortened to `~`):
 
 ```
-- Grove is an outliner. Every line is a block, and blocks nest under each other.
+- Twig is an outliner. Every line is a block, and blocks nest under each other.
 	- Your pages are plain Markdown files in `<graph folder>`. Open them in any editor and sync them with any service. You can change the folder in Settings.
 - ## Try it
 	- TODO Click at the end of this line and press `Enter` to make a new block
@@ -158,7 +158,7 @@ Rules:
 	- A linked page is made for you if it doesn't exist yet.
 	- Every page lists the blocks that link to it at the bottom.
 - ## Start with today
-	- Grove opens on today's journal page. Jot things there and link them out.
+	- Twig opens on today's journal page. Jot things there and link them out.
 	- `g p` and `g n` go to the day before and the day after.
 - ## Good to know
 	- Click a bullet to zoom into it; `⌥⌘,` goes back out.
@@ -179,7 +179,7 @@ sizes are all over place"; the right sidebar's "rendering is off … it should
 
 **Day titles.** No weekday. A day's title is the day's name exactly as the
 graph's date format writes it (`Nov 30th, 2026`), in `text/primary`, in the
-journal and on the day's own page. Grove adds nothing to it. A graph whose
+journal and on the day's own page. Twig adds nothing to it. A graph whose
 own format names the weekday keeps it, because that is the page's name.
 
 **Four sizes, no more.** One monospaced face reads as a grid; many sizes
@@ -335,16 +335,16 @@ Contrast (WCAG 2.x, AA: 4.5 text, 3.0 large text and non-text). Text is measured
 
 ## 1. Feeling
 
-Grove should feel like writing in a quiet room with nothing between you and
+Twig should feel like writing in a quiet room with nothing between you and
 the page: no boxes, no chrome competing for attention, one calm accent color
 doing the signaling. From Quiet we take the restraint: flush surfaces, no
 border-plus-shadow, one small token set, one ring-and-shadow treatment reused
 wherever a popover appears, and its refusal to decorate.
 
-What Quiet does not need and Grove must have: Quiet is one flat document;
-Grove's unit is the block, nested to any depth, referenced from other pages,
+What Quiet does not need and Twig must have: Quiet is one flat document;
+Twig's unit is the block, nested to any depth, referenced from other pages,
 carrying state (TODO, DONE), and read both forwards (a page) and backwards
-(what links here). So Grove needs a small, consistent vocabulary for depth
+(what links here). So Twig needs a small, consistent vocabulary for depth
 (indent and a guide line), structure (bullet, collapse arrow) and reference
 (link, tag, block reference, backlink), added with the same restraint.
 

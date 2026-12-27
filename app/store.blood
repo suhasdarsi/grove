@@ -936,7 +936,7 @@ fn recovered_notice() -> str needs { World } {
     if dirs.len() == 0 { return "" }
     let where = dirs[dirs.len() - 1].clone()
     if dirs.len() > 1 { where = "${std.text.join(dirs.view_of()[..dirs.len() - 1].to_vec(), ", ")} and $where" }
-    "Grove quit with changes it could not save; they are in $where."
+    "Twig quit with changes it could not save; they are in $where."
 }
 
 /// Makes a change to the folder's favorites as its settings file holds them now, so what another

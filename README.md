@@ -1,14 +1,17 @@
-# Grove
+# Twig
 
 A fast, quiet outliner for the Mac. Every page is an outline of blocks,
 pages link to each other with `[[double brackets]]`, and each day has its own
-journal page. Your notes are plain Markdown files in a folder. Grove keeps
+journal page. Your notes are plain Markdown files in a folder. Twig keeps
 its own housekeeping in that folder's `grove/`.
 
-Grove is written in [Blood](https://github.com/anomalyco/blood). There is no
+Twig was formerly Grove. Notes, settings and shortcuts stay where they are,
+and the command is now `twig`.
+
+Twig is written in [Blood](https://github.com/anomalyco/blood). There is no
 iPhone or iPad build at present.
 
-![A page in Grove: properties, headings, nested blocks and tasks](docs/screenshots/page.png)
+![A page in Twig: properties, headings, nested blocks and tasks](docs/screenshots/page.png)
 
 ## Capture
 
@@ -34,10 +37,10 @@ Mac builds are unsigned. Keep an independent backup before connecting a library.
 The initial copy includes pages, journals, assets and `grove/config.json`.
 The original folder, existing backups and Trash stay in place. Future backups
 and Trash live in the active folder and may sync too. Preferences stay on each
-Mac. Grove uses one active library. If the
+Mac. Twig uses one active library. If the
 saved folder is unavailable on launch, download it and retry or reselect it.
 
-iCloud Drive transfers the files. Grove watches for changes and does not merge
+iCloud Drive transfers the files. Twig watches for changes and does not merge
 simultaneous edits. Wait for a change to reach the other device before editing
 the same page there. Check Finder for transfer status. Keep a separate
 backup since deletions can also sync.
@@ -82,7 +85,7 @@ backup since deletions can also sync.
 
 ### Journal
 
-- Grove opens on today's journal: today's notes alone. The arrows beside
+- Twig opens on today's journal: today's notes alone. The arrows beside
   the date, or `g p` and `g n`, step to the day before and after; `g j`
   comes back to today from anywhere.
 - A calendar in the header marks the days that have notes.
@@ -106,7 +109,7 @@ backup since deletions can also sync.
 
 ### Supertags
 
-Supertags are how Grove classifies: a tag that carries fields.
+Supertags are how Twig classifies: a tag that carries fields.
 
 - On the tag's page, **More → Configure supertag** adds a `Supertag fields`
   block with one `Name: value` child per field (the value is the default;
@@ -167,7 +170,7 @@ Supertags are how Grove classifies: a tag that carries fields.
 - Each tag has a colour, taken from its name until you choose one from the
   **Colour** menu (in the sidebar, or the tag page's options). A tag can
   also have an icon from the Reicon outline set: a `supertag-icon::` line on
-  the tag's page, kept out of sight and set with `grove tag-icon`.
+  the tag's page, kept out of sight and set with `twig tag-icon`.
 - Pages written before pages could carry tags often start with a block that
   repeats the title with the tag. **Settings › Library › Page tags**
   previews moving those tags and fields onto their pages, then converts
@@ -216,7 +219,7 @@ Supertags are how Grove classifies: a tag that carries fields.
 
 ### Settings and looks
 
-Open Settings (⌘,) to customize Grove.
+Open Settings (⌘,) to customize Twig.
 
 - **Appearance**: System switches between light and dark with your device,
   or keep one mode. Choose the notes' font (the system font, unless you pick
@@ -235,7 +238,7 @@ Open Settings (⌘,) to customize Grove.
   live in your user config folder (`Grove/settings.json`); everything else
   is in your Markdown. A settings file that cannot be read is reported
   and kept aside, never silently replaced.
-- In-app updates: Grove checks GitHub for a newer release twice a day
+- In-app updates: Twig checks GitHub for a newer release twice a day
   (you can turn this off in General; nothing about you or your notes
   is sent), and installs one only when you click it, after
   checking its checksum.
@@ -255,17 +258,17 @@ A graph is a folder of Markdown files:
 <graph>/pages/Garden plan.md        the page "Garden plan"
 <graph>/pages/books___Dune.md       the page "books/Dune" ("/" is "___")
 <graph>/grove/config.json           the journal title format and favorites
-<graph>/grove/bak/                  pages as they were before Grove wrote over them
+<graph>/grove/bak/                  pages as they were before Twig wrote over them
 <graph>/grove/.recycle/             deleted pages
 ```
 
-- A graph that has a `logseq/` folder from an older Grove (or from
+- A graph that has a `logseq/` folder from an older Twig (or from
   Logseq) has its `logseq/bak`, `logseq/.recycle` and the journal title
   format and favorites of `logseq/config.edn` copied to `grove/` the
-  first time Grove opens it (the settings once, where `grove/config.json`
+  first time Twig opens it (the settings once, where `grove/config.json`
   has none; it then records `"carriedFromLogseq": true`). Nothing is overwritten: a file that differs
   from one already in `grove/` moves beside it as `name.1.md`; what can't
-  move stays where it was, and Grove says so. Every other file in
+  move stays where it was, and Twig says so. Every other file in
   `logseq/` stays; the folder goes only if it is left empty, and a
   `logseq` link is never removed.
 
@@ -281,40 +284,42 @@ A graph is a folder of Markdown files:
   write is atomic (a temporary file, then a rename). A save that fails is
   retried, and the error shows until it succeeds.
 - On an exFAT or FAT32 drive a save can't be one step: the old file is moved
-  aside, then the new one moved in. If Grove crashes or the drive is unplugged
+  aside, then the new one moved in. If Twig crashes or the drive is unplugged
   in between, the page can be missing or empty, with its old text in
   Settings › Trash. A sync app may carry that empty page to your other
   machines, so check Trash first and eject the drive before unplugging it.
-  Grove keeps the version before each page's last save in
+  Twig keeps the version before each page's last save in
   `grove/.recycle/replaced` until the page is deleted or renamed.
 - On those drives a change another program makes in the very instant of a
   save can be lost, and one that keeps both a page's length and its file time
   is not noticed.
-- Files changed by another app while Grove is open are reloaded. If a page
+- Files changed by another app while Twig is open are reloaded. If a page
   you are editing changed on disk too, the other version is kept in
-  `grove/bak/` before Grove writes yours.
+  `grove/bak/` before Twig writes yours.
 - A new folder gets `pages/`, `journals/` and a short **Getting started**
   page.
 
 The folder [docs/demo](docs/demo) is the small graph the screenshots show.
-Point Grove at a copy of it to try things out.
+Point Twig at a copy of it to try things out.
 
 ## Install a release
 
-Download the latest `grove-…-arm64.dmg` from
+Download the latest `twig-…-arm64.dmg` from
 [Releases](https://github.com/suhasdarsi/grove/releases) (Macs with Apple
-silicon), open it and drag Grove to Applications.
+silicon), open it and drag Twig to Applications. The `grove-…` image beside it
+holds the same app: installed copies under the old name update from it.
 
 The app is not signed with an Apple developer certificate, so macOS blocks
 the first launch. Either open System Settings, Privacy & Security, and click
 "Open Anyway" after the first attempt, or run:
 
 ```sh
-xattr -dr com.apple.quarantine /Applications/Grove.app
+xattr -dr com.apple.quarantine /Applications/Twig.app
 ```
 
-It runs on macOS 13 or later. An installed Grove from 0.30.0 on updates to it
-from inside the app.
+It runs on macOS 13 or later. A copy installed under the old name, from 0.30.0
+on, updates to Twig from inside the app. Its file stays `Grove.app`, and Finder
+and the Dock call it Twig.
 
 ## Build and run
 
@@ -325,10 +330,10 @@ Python 3 and the Xcode command line tools.
 git clone https://github.com/suhasdarsi/grove
 cd grove
 blood run grove.app.main --release           # opens the app
-python3 packaging/package.py                 # build/Grove.app and the .dmg
+python3 packaging/package.py                 # build/Twig.app and the .dmg
 ```
 
-Grove starts in `~/Documents/Grove`. `GROVE_GRAPH=<folder>` overrides the saved
+Twig starts in `~/Documents/Grove`. `GROVE_GRAPH=<folder>` overrides the saved
 location. `grove.app.main --shot picture.png` draws the window into a picture
 without opening one.
 
@@ -373,46 +378,46 @@ Every key can be changed in **Settings › Shortcuts** (`⌘/`).
 
 ## Command line and agents
 
-`grove` is a small tool over the same engine, printing JSON. **Settings ›
-Agent** installs it as `~/.local/bin/grove`, a script that runs the app's
+`twig` is a small tool over the same engine, printing JSON. **Settings ›
+Agent** installs it as `~/.local/bin/twig`, a script that runs the app's
 own binary, and installs a skill that teaches Claude Code to use it. Then
 ask Claude Code things like "add a TODO to today's journal to call Sam" or
-"tidy up my Garden plan page". For any other agent, paste: Run `grove help`
+"tidy up my Garden plan page". For any other agent, paste: Run `twig help`
 and follow it. Everything stays on your Mac.
 
-`grove help` prints the guide the skill holds. To build the tool from source:
-`blood build grove.cli.main --release -o grove`. It is also what the black-box
+`twig help` prints the guide the skill holds. To build the tool from source:
+`blood build grove.cli.main --release -o twig`. It is also what the black-box
 checks in `verify/` drive; [SPEC.md](SPEC.md) has the full contract.
 
 ![Settings › Agent](docs/screenshots/settings-agent.png)
 
 ```sh
-blood build grove.cli.main --release -o grove
-./grove pages ~/Notes                 # every page, with its file
-./grove search ~/Notes "apple"        # matching pages and blocks
-./grove backlinks ~/Notes "Garden plan"
-./grove rename ~/Notes "Sam" "Sam Rivers"   # renames and rewrites every link
+blood build grove.cli.main --release -o twig
+./twig pages ~/Notes                 # every page, with its file
+./twig search ~/Notes "apple"        # matching pages and blocks
+./twig backlinks ~/Notes "Garden plan"
+./twig rename ~/Notes "Sam" "Sam Rivers"   # renames and rewrites every link
 ```
 
 | Command | Prints |
 | --- | --- |
-| `grove parse <file>` | the file's blocks |
-| `grove format <file>` | the file written back (the same bytes for any file) |
-| `grove apply <file> <ops.json>` | the file after outline operations; the file is not changed |
-| `grove journal <YYYY-MM-DD>` | a day's page name and file |
-| `grove pages <graph>` | every page, journal or not, with its file |
-| `grove backlinks <graph> <page>` | blocks that link the page |
-| `grove unlinked <graph> <page>` | blocks that name it without a link |
-| `grove resolve <graph> <uuid>` | the block with that id |
-| `grove search <graph> <query>` | matching pages and blocks |
-| `grove rename <graph> <old> <new>` | renames the page's file and rewrites every reference; refuses if the new name is taken |
-| `grove stats <graph>` | counts of pages, blocks and links |
-| `grove where [--plain]` | the graph folder Grove opens |
-| `grove read <graph> <page>` | the page's Markdown |
-| `grove write <graph> <page> [file\|-]` | replaces the page with a file or standard input, making it if new |
-| `grove append <graph> <page> <text>` | adds one block at the end of the page, making it if new |
-| `grove delete <graph> <page>` | moves the page's file to `grove/.recycle` |
-| `grove help` | how to use all this, written for an agent |
+| `twig parse <file>` | the file's blocks |
+| `twig format <file>` | the file written back (the same bytes for any file) |
+| `twig apply <file> <ops.json>` | the file after outline operations; the file is not changed |
+| `twig journal <YYYY-MM-DD>` | a day's page name and file |
+| `twig pages <graph>` | every page, journal or not, with its file |
+| `twig backlinks <graph> <page>` | blocks that link the page |
+| `twig unlinked <graph> <page>` | blocks that name it without a link |
+| `twig resolve <graph> <uuid>` | the block with that id |
+| `twig search <graph> <query>` | matching pages and blocks |
+| `twig rename <graph> <old> <new>` | renames the page's file and rewrites every reference; refuses if the new name is taken |
+| `twig stats <graph>` | counts of pages, blocks and links |
+| `twig where [--plain]` | the graph folder Twig opens |
+| `twig read <graph> <page>` | the page's Markdown |
+| `twig write <graph> <page> [file\|-]` | replaces the page with a file or standard input, making it if new |
+| `twig append <graph> <page> <text>` | adds one block at the end of the page, making it if new |
+| `twig delete <graph> <page>` | moves the page's file to `grove/.recycle` |
+| `twig help` | how to use all this, written for an agent |
 
 A `<page>` of `today` or `YYYY-MM-DD` names that day's journal.
 
@@ -427,7 +432,7 @@ A `<page>` of `today` or `YYYY-MM-DD` names that day's journal.
 - Live queries are `#tag | Field = value` only; Logseq's `{{query}}` and
   advanced queries are kept in the file but not run. Whiteboards, PDFs,
   flashcards and plugins are not supported.
-- Grove keeps the whole graph in memory. A 100,000-block graph holds about
+- Twig keeps the whole graph in memory. A 100,000-block graph holds about
   116 MB in the measurements below.
 
 ## Speed
@@ -451,7 +456,7 @@ core/        the outline engine: parse, serialize, operations, graph index,
              search, undo. No UI imports.
 cli/         the command-line tool over core, printing JSON.
 app/         the user interface, its fonts and icons.
-packaging/   the script that builds Grove.app and the disk image.
+packaging/   the script that builds Twig.app and the disk image.
 tests/       checks of the command line against recorded answers, the FAT
              drives, typing speed and the updater.
 verify/      black-box checks of the core through the command-line tool.
@@ -459,7 +464,7 @@ reicon/      the icons a tag can have.
 gen.py       writes the Blood sources that hold files (guide, icons, the
              first page).
 docs/        user docs, the demo graph and the screenshots.
-SPEC.md      what Grove must do.  DESIGN.md  how it must look.
+SPEC.md      what Twig must do.  DESIGN.md  how it must look.
 ```
 
 The screenshots were rendered without a window from `docs/demo`. They show the
@@ -472,7 +477,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Credits and licences
 
-Grove is released under the [MIT licence](LICENSE).
+Twig is released under the [MIT licence](LICENSE).
 
 - [Blood](https://github.com/anomalyco/blood), its standard library and UI, MIT.
   Their notices ship inside the app.
@@ -483,5 +488,5 @@ Grove is released under the [MIT licence](LICENSE).
 - Tags' icons: the whole [Reicon outline set](https://reicon.dev/icons?weight=outline),
   [MIT licence](reicon/LICENSE); see [reicon/README.md](reicon/README.md).
 - Behaviour follows [Logseq](https://github.com/logseq/logseq); the look is
-  inspired by [Quiet](https://github.com/s1dashu/quiet-md). Grove shares no
+  inspired by [Quiet](https://github.com/s1dashu/quiet-md). Twig shares no
   code with either and is not affiliated with them.

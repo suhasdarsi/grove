@@ -44,7 +44,7 @@ fn missing_in(dir: str) -> Vec<str> needs { World } fails { grove.core.Error } {
     for sub in NOTE_FOLDERS {
         let entries = match try std.sys.Fs.list("$dir/$sub") {
             .Ok(l) => l.clone()
-            .Err(e) => fail grove.core.Error.new("choose the downloaded Grove folder containing pages and journals ($sub: ${e.kind.message()})")
+            .Err(e) => fail grove.core.Error.new("choose the downloaded Twig folder containing pages and journals ($sub: ${e.kind.message()})")
         }
         for name in grove.core.listed("$dir/$sub", [e.name.clone() for e in entries]) {
             // macOS's "._x", beside a file on exFAT or FAT32.
@@ -291,14 +291,14 @@ fn App.set_shared(a: App, mut rows: Vec<Row>) {
     if std.os.target() != std.os.Os.MacOs { return }
     let to = a.shared.confirm
     let list: Vec<Row> = if to.len() > 0 {
-        [set_row("Copy notes to ${short_path(to, a.home)}?", "Copies pages, journals, assets and graph settings into an empty folder. Grove will switch to the copy. The original, backups and Trash stay here.", "", [])
+        [set_row("Copy notes to ${short_path(to, a.home)}?", "Copies pages, journals, assets and graph settings into an empty folder. Twig will switch to the copy. The original, backups and Trash stay here.", "", [])
          set_row("", "", "buttons", [ask("Cancel", "cancel", "", false), ask("Copy and switch", "confirm", to, true)])]
     } else if a.set.shared {
         let about = "Open this same folder on your other devices. Check transfer progress in Files or Finder. Let changes arrive before editing on another device."
         [set_row("Shared folder · ${std.path.file_name(a.g.dir) ?? a.g.dir}", if a.shared.issue.len() > 0 { a.shared.issue } else { about }, "", [])
          set_row("", "", "buttons", [ask("Open shared folder…", "open", "", true)])]
     } else {
-        [set_row("Use one folder on your devices", "Choose an existing Grove folder in iCloud Drive, or copy these notes to an empty folder there. Keep it downloaded on each device.", "", [])
+        [set_row("Use one folder on your devices", "Choose an existing Twig folder in iCloud Drive, or copy these notes to an empty folder there. Keep it downloaded on each device.", "", [])
          set_row("", "", "buttons", [ask("Open shared folder…", "open", "", true), ask("Copy to iCloud…", "copy", "", false)])]
     }
     card("iCloud Drive", list, mut rows)

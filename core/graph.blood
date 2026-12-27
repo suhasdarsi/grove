@@ -34,10 +34,10 @@ pub fn loads_as(rel: str) fails { Error } {
     let cut = std.text.find_byte_in(rel, 0, rel.len(), '/')
     let sub = rel[..cut].clone()
     let base = if cut < rel.len() { rel[cut + 1..].clone() } else { "" }
-    if !is_page_file(base) || base.contains("/") { fail Error.new("$rel is not a page file Grove reads") }
+    if !is_page_file(base) || base.contains("/") { fail Error.new("$rel is not a page file Twig reads") }
     if sub == "journals" {
         if (try journal_date(base)) is .Err(_) {
-            fail Error.new("$rel is not a journal file Grove reads (a day's file is named YYYY_MM_DD.md)")
+            fail Error.new("$rel is not a journal file Twig reads (a day's file is named YYYY_MM_DD.md)")
         }
     } else if sub != "pages" {
         fail Error.new("$rel is not in pages/ or journals/")

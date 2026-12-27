@@ -12,7 +12,7 @@ const CHECK_AGAIN: i64 = 3_600_000
 /// How long a folder an update left may be another Grove's at work.
 const LEFT_ALONE: i64 = 3_600_000
 const STAGE: str = ".Grove-update-"
-const READ_ONLY: str = "Grove can't update itself where it is: drag Grove to Applications from the release page, then open it from there."
+const READ_ONLY: str = "Twig can't update itself where it is: drag Twig to Applications from the release page, then open it from there."
 
 @derive(Copy, Eq, Show)
 pub enum UpPhase { Idle, Checking, Available, Downloading, Installing, Ready }
@@ -21,7 +21,8 @@ pub enum UpPhase { Idle, Checking, Available, Downloading, Installing, Ready }
 @derive(Copy, Eq, Show)
 pub enum UpStep { None, Latest, Sums, Image, Digest, Attach, Copying, Detach }
 
-pub struct Release { version: str = "", page: str = "", image: str = "", size: u64 = 0, sums: str = "" }
+/// `file` is the name of the image among the release's files.
+pub struct Release { version: str = "", page: str = "", image: str = "", file: str = "", size: u64 = 0, sums: str = "" }
 
 pub struct Updates {
     version: str = VERSION
@@ -43,6 +44,8 @@ pub struct Updates {
     stage: str = ""
     /// The app to replace.
     bundle: str = ""
+    /// The app's name in the disk image.
+    app: str = ""
     problem: str = ""
 }
 
@@ -84,7 +87,11 @@ pub fn release_of(data: [u8], current: str) -> (Option<Release>, str) {
         if list.is_array() { for i in 0..list.len() {
             if list.at_view(i) is .Some(x) {
                 let name = text_at(x, "name")
-                if name == image_name(version) { r.image = text_at(x, "browser_download_url"); r.size = std.num.max(number_at(x, "size"), 0).to_u64() }
+                if name == image_name(version) || name == old_image_name(version) && r.file != image_name(version) {
+                    r.image = text_at(x, "browser_download_url")
+                    r.file = name.clone()
+                    r.size = std.num.max(number_at(x, "size"), 0).to_u64()
+                }
                 if name == "checksums.txt" { r.sums = text_at(x, "browser_download_url") }
             }
         } }
@@ -93,7 +100,17 @@ pub fn release_of(data: [u8], current: str) -> (Option<Release>, str) {
     (.Some(move r), "")
 }
 
-fn image_name(version: str) -> str { "grove-$version-arm64.dmg" }
+fn image_name(version: str) -> str { "twig-$version-arm64.dmg" }
+
+/// What a release made before the app was renamed calls its image. Releases carry both while
+/// installed copies of Grove still ask for this one.
+fn old_image_name(version: str) -> str { "grove-$version-arm64.dmg" }
+
+/// The app an opened image holds, under the new name or the old; "" when it holds no whole one.
+fn app_in(image: str) -> str needs { World } {
+    for name in ["Twig.app", "Grove.app"] { if is_whole_app("$image/$name") { return name.clone() } }
+    ""
+}
 
 /// The SHA-256 a checksums.txt gives for a file, as shasum writes it; "" when it gives none.
 pub fn checksum_of(text: str, name: str) -> str {
@@ -124,7 +141,7 @@ pub fn may_fetch(url: str, base: str) -> bool {
 /// looked at first. It says the status and that address.
 fn fetch_args(url: str, to: str, version: str, most: u64, secs: u64) -> Vec<str> {
     let kind = if url.contains("/repos/") { "application/vnd.github+json" } else { "application/octet-stream" }
-    ["/usr/bin/curl", "-q", "-sS", "--proto", "=https,http", "--connect-timeout", "20", "--max-time", "$secs", "--max-filesize", "$most", "-A", "Grove/$version", "-H", "Accept: $kind", "-o", to.clone(), "-w", "%{http_code} %{redirect_url}", url.clone()]
+    ["/usr/bin/curl", "-q", "-sS", "--proto", "=https,http", "--connect-timeout", "20", "--max-time", "$secs", "--max-filesize", "$most", "-A", "Twig/$version", "-H", "Accept: $kind", "-o", to.clone(), "-w", "%{http_code} %{redirect_url}", url.clone()]
 }
 
 /// The app a program is in, "" when it is in none.
@@ -138,8 +155,8 @@ fn App.run_update(mut a: App, step: UpStep, args: Vec<str>, secs: i64) {
 /// Fetches `url`, or a release's next address, as the step it is for.
 fn App.fetch_update(mut a: App, step: UpStep, url: str) {
     let u = a.updates.clone()
-    if !may_fetch(url, u.base) { a.update_failed("Grove refused to download from an address that is not GitHub's"); return }
-    let (file, most, secs): (str, u64, u64) = match step { .Latest => ("latest.json", 1 << 20, 30), .Sums => ("checksums.txt", 64 << 10, 60), _ => (image_name(u.rel.version), 512 << 20, 900) }
+    if !may_fetch(url, u.base) { a.update_failed("Twig refused to download from an address that is not GitHub's"); return }
+    let (file, most, secs): (str, u64, u64) = match step { .Latest => ("latest.json", 1 << 20, 30), .Sums => ("checksums.txt", 64 << 10, 60), _ => (u.rel.file.clone(), 512 << 20, 900) }
     a.run_update(step, fetch_args(url, "${u.dir}/$file", u.version, most, secs), secs.to_i64() + 5)
 }
 
@@ -245,29 +262,31 @@ fn App.update_said(mut a: App, ok: bool, out: str) needs { World } {
             a.updates.hops = 0
             if u.step == .Latest { a.latest_read(); return }
             if u.step == .Sums { a.fetch_update(.Image, u.rel.image); return }
-            a.run_update(.Digest, ["/usr/bin/shasum", "-a", "256", "${u.dir}/${image_name(u.rel.version)}"], 120)
+            a.run_update(.Digest, ["/usr/bin/shasum", "-a", "256", "${u.dir}/${u.rel.file}"], 120)
         }
         .Digest => {
             let sums = grove.core.text_of(grove.core.read_file("${u.dir}/checksums.txt") ?? [])
-            let want = checksum_of(sums, image_name(u.rel.version))
+            let want = checksum_of(sums, u.rel.file)
             if want.len() == 0 { a.update_failed("Couldn't download the update: checksums.txt has no SHA-256 for it"); return }
             if !ok || !grove.core.lower(out).starts_with(want) { a.update_failed("Couldn't download the update: the download's checksum doesn't match"); return }
             a.updates.phase = .Installing
-            a.run_update(.Attach, ["/usr/bin/hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen", "-noverify", "-mountpoint", "${u.dir}/image", "${u.dir}/${image_name(u.rel.version)}"], 120)
+            a.run_update(.Attach, ["/usr/bin/hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen", "-noverify", "-mountpoint", "${u.dir}/image", "${u.dir}/${u.rel.file}"], 120)
         }
         .Attach => {
             if !ok { a.updates.step = .Digest; a.update_failed("Couldn't install the update: the disk image could not be opened"); return }
-            if !is_whole_app("${u.dir}/image/Grove.app") { a.update_failed("Couldn't install the update: the disk image has no whole Grove.app"); return }
+            let app = app_in("${u.dir}/image")
+            if app.len() == 0 { a.update_failed("Couldn't install the update: the disk image has no whole Twig.app"); return }
             // Beside the app, on its volume, so that the two can be swapped in one step.
             let stage = "${grove.core.parent_dir(u.bundle)}/$STAGE${new_id(a.seed, a.now, 8)}"
             if (try std.sys.Fs.create_dir(stage)) is .Err(_) { a.update_failed(READ_ONLY); return }
             a.updates.stage = stage.clone()
-            a.run_update(.Copying, ["/usr/bin/ditto", "${u.dir}/image/Grove.app", "$stage/Grove.app"], 600)
+            a.updates.app = app.clone()
+            a.run_update(.Copying, ["/usr/bin/ditto", "${u.dir}/image/$app", "$stage/$app"], 600)
         }
         .Copying => {
-            let fresh = "${u.stage}/Grove.app"
-            if !ok || !is_whole_app(fresh) || !is_whole_app(u.bundle) { a.update_failed("Couldn't install the update: the new Grove.app could not be copied"); return }
-            if !swapped(fresh, u.bundle) { a.update_failed("Couldn't install the update: the new Grove.app could not be swapped in"); return }
+            let fresh = "${u.stage}/${u.app}"
+            if !ok || !is_whole_app(fresh) || !is_whole_app(u.bundle) { a.update_failed("Couldn't install the update: the new Twig.app could not be copied"); return }
+            if !swapped(fresh, u.bundle) { a.update_failed("Couldn't install the update: the new Twig.app could not be swapped in"); return }
             a.updates.phase = .Ready
             a.updates.stage = ""
             a.run_update(.Detach, ["/usr/bin/hdiutil", "detach", "-quiet", "-force", "${u.dir}/image"], 60)
@@ -303,7 +322,7 @@ fn App.latest_read(mut a: App) needs { World } {
     a.todo.push(.Keep { key: "updateChecked", value: now })
     if found is .Some(r) { a.updates.rel = r; a.updates.phase = .Available } else {
         a.updates.phase = if u.phase == .Available { UpPhase.Available } else { UpPhase.Idle }
-        if u.asked { a.updates.line = "Grove is up to date" }
+        if u.asked { a.updates.line = "Twig is up to date" }
     }
     a.clear_update()
 }
@@ -318,7 +337,7 @@ fn is_whole_app(app: str) -> bool needs { World } {
 fn App.restart_update(mut a: App) needs { World } {
     if a.updates.phase != .Ready { return }
     if !a.save(true) { a.say("Update paused: a page could not be saved."); return }
-    if !run_open(["-n", a.updates.bundle.clone()]) { a.say("Couldn't restart Grove. Quit and open it again to finish the update."); return }
+    if !run_open(["-n", a.updates.bundle.clone()]) { a.say("Couldn't restart Twig. Quit and open it again to finish the update."); return }
     a.todo.push(.Quit)
 }
 
@@ -327,7 +346,7 @@ fn App.update_tick(mut a: App) needs { World } {
     if a.set.path.len() == 0 { return }
     let u = a.updates.clone()
     if u.phase == .Downloading && u.step == .Image && u.rel.size > 0 {
-        if (try grove.core.stat_follow("${u.dir}/${image_name(u.rel.version)}")) is .Ok(s) { a.updates.pct = std.num.min(s.len * 100 / u.rel.size, 100) }
+        if (try grove.core.stat_follow("${u.dir}/${u.rel.file}")) is .Ok(s) { a.updates.pct = std.num.min(s.len * 100 / u.rel.size, 100) }
         a.stale = true
     }
     if u.due == 0 { a.updates.due = a.now + FIRST_CHECK; return }
@@ -395,7 +414,7 @@ fn App.update_act(a: App) -> Act { if a.updates.phase == .Available { Act.Instal
 fn App.update_rows(mut a: App) -> Vec<Row> {
     let u = a.updates.clone()
     let dev = version_parts(u.version) is .None
-    let often = if a.set.no_auto_update { "Automatic checks are off (General)." } else { "Grove checks twice a day on its own." }
+    let often = if a.set.no_auto_update { "Automatic checks are off (General)." } else { "Twig checks twice a day on its own." }
     let last = checked_at(a.set.update_checked)
     if last > 0 { let at = last / 1000 + a.offset; often = "Last checked ${short_day(day_iso(at / 86_400))}, ${clock_of(at % 86_400)}. $often" }
     let buttons: Vec<Button> = match u.phase {
@@ -403,7 +422,7 @@ fn App.update_rows(mut a: App) -> Vec<Row> {
         .Installing | .Ready => []
         _ => [Button { label: if u.phase == .Checking || u.checking { "Checking…" } else { "Check for updates" }, act: Act.Do { effect: Effect.CheckUpdate { asked: true } } }]
     }
-    let rows: Vec<Row> = [set_row("Grove ${u.version}", if dev { "A development build, never updated." } else if u.line.len() > 0 { u.line } else { often }, "buttons", buttons)]
+    let rows: Vec<Row> = [set_row("Twig ${u.version}", if dev { "A development build, never updated." } else if u.line.len() > 0 { u.line } else { often }, "buttons", buttons)]
     if dev && u.line.len() > 0 { rows[0].detail = u.line.clone() }
     let label = a.update_label()
     if label.len() > 0 {

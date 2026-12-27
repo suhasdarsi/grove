@@ -1,6 +1,6 @@
-# Grove
+# Twig
 
-A fast, beautiful outliner for the desktop. Working name; Blood workspace `grove`.
+A fast, beautiful outliner for the desktop. Called Grove until 0.34.0; Blood workspace `grove`.
 
 - **What it does:** what Logseq does at its core: an outline of blocks on every
   page, `[[links]]` between pages with backlinks, and a daily note.
@@ -82,7 +82,7 @@ A graph is a folder a person can also open in Logseq, and the reverse:
   in the file, and keeps the file's line endings. A person's notes are the one thing this app must
   never damage. Writes are atomic (temp file, then rename), except where the
   drive cannot do it (FAT and exFAT drives, below). Files changed by another
-  app while Grove is open are reloaded, not overwritten.
+  app while Twig is open are reloaded, not overwritten.
 
 ## Architecture
 
@@ -109,45 +109,45 @@ the operation runs. Offsets count Unicode code points.
 
 | Command | Prints |
 | --- | --- |
-| `grove parse <file>` | `{"blocks":[Block]}` |
-| `grove format <file>` | the file serialized again |
-| `grove apply <file> <ops.json>` | the file after the operations, in order; the file is not changed |
-| `grove journal <YYYY-MM-DD>` | `{"name":"Nov 29th, 2026","file":"journals/2026_11_29.md"}` |
-| `grove pages <graph>` | `[{"name","journal","date"?,"file"}]`, `file` null for a page with no file |
-| `grove backlinks <graph> <page>` | `[{"page","path","content"}]`; a link in a block's field is reported as the field's own line |
-| `grove unlinked <graph> <page>` | the same, for blocks that name the page in plain text |
-| `grove resolve <graph> <uuid>` | `{"page","path","content"}` |
-| `grove search <graph> <query>` | `{"pages":[name],"blocks":[{"page","path","content"}]}` |
-| `grove rename <graph> <old> <new>` | `{"page","renamed_to","backups":[path]}`; renames the file and rewrites every reference, in place, keeping a `grove/bak/…` copy of every file it rewrote; the page's favorite is renamed too. A rename that fails partway is undone (below) |
-| `grove where [--plain]` | `{"graph":"/path/to/graph"}`; with `--plain`, the path alone. The graph is `GROVE_GRAPH`, else `"graph"` in the user's `Grove/settings.json`, else `~/Documents/Grove` |
-| `grove read <graph> <page>` | the page file's bytes as they are (not JSON); an error if the page has no file |
-| `grove write <graph> <page> [<file>\|-]` | `{"page","file","created"?,"backup"?}`; replaces the page with the file's bytes or standard input's, creating it if new. `backup` is the `grove/bak/…` copy of the version replaced, present only when the content changed; identical content writes nothing; if the backup fails nothing is written |
-| `grove append <graph> <page> <text…>` | `{"page","file","created"?}`; adds one top-level block at the end, creating the page if new. No other byte of the file changes, except that it ends with a newline |
-| `grove delete <graph> <page>` | `{"page","moved_to"}`; the file moves to `grove/.recycle/` |
-| `grove tags <graph>` | `[{"name","fields":[{"name","value","type","options"?,"from"?}],"pages","blocks","icon"?,"color","clash"?}]`: every tag, its fields with their defaults, types, options and (for a reference) the type it takes, how many pages and blocks have it, the colour it shows in (stored or the default for its name) and, when two files read as its page, those files |
-| `grove tagged <graph> <tag> [Field=value…]` | `[{"page","file","kind":"page"\|"block","text"?,"path"?,"fields":{name:value}}]`: what has the tag, narrowed by the filters; a filter matches only a field the tag defines, by value for its type (a choice whatever its case, a reference by the linked page's name or block's title). `fields` holds every field the tag defines, an unwritten one as `""` |
-| `grove tag <graph> <page> <tag>` | `{"page","file","created"?,"backup"?,"became_fields"?}`; adds the tag to the page's header with the tag's fields and starter content. `became_fields` lists header lines that were text and are now fields |
-| `grove untag <graph> <page> <tag>` | `{"page","file","backup"?}`; an error if the page does not have the tag. Field lines and starter content stay |
-| `grove set <graph> <page> <field> <value>` | `{"page","file","backup"?}`; sets a field a tag of the page defines, or an older property the page has; refuses any other name, bookkeeping, and a value that does not fit the field's type, saying what it takes. For a reference field, the name of a page that has its type is written as `[[Page]]`; any other value is written as given |
-| `grove tag-icon <graph> <tag> <icon\|none>` | `{"page","file","backup"?,"icon"}`; sets or clears the tag's icon, changing only its line. Refuses a name not in the bundled set, and a file another page owns; `none` on a tag with no page writes nothing. A tag named `today` or a date is the tag's page, not a journal |
-| `grove tag-color <graph> <tag> <color\|none\|default>` | `{"page","file","backup"?,"color"}`; sets the tag's colour (`blue`, `teal`, `green`, `yellow`, `orange`, `red`, `pink`, `purple`), `none` for no colour, or `default` to remove the line and return to the colour chosen from its name. Changes only that line. A blank value is refused, here and in `tag-icon` |
-| `grove tag-delete <graph> <tag> [--dry-run] [--remove-fields]` | `{"tag","dry_run","pages","blocks","fields","fields_kept","definition","recycled"?,"written":[…],"not_written":[…]}`; removes the tag from every page header and block the index counts as a use, and its definition (the tag's page goes to `grove/.recycle` only if it holds nothing else). Field lines stay as text unless `--remove-fields`, which removes only the line of a field no other tag there defines; Action Item's built-in `Due`, `Captured` and `Source` stay either way. A dry run makes the same checks and writes nothing. Prose inside the definition refuses the deletion |
-| `grove rename-option <graph> <tag> <field> <old> <new>` | `{"written","not_written","rolled_back","changed_since","values","definition","default"}`; renames a choice's option in the notes, then the definition. If it stops part-way every note it wrote is put back and it fails (`not renamed`) |
-| `grove recycled <graph>` | the deleted pages in `grove/.recycle` |
-| `grove restore <graph> <recycled> [--as <page>]` | `{"page","restored"}`; restores to exactly the name the file carries, never over an existing page and never to a name the loader would not read; `--as` chooses another name |
-| `grove favorites <graph> [add\|remove <page>]` | the favorites, after the change |
-| `grove migrate-tags <graph>` | the plan, nothing written: `{"convert":[{"page","file","sha256","removed_block","tags","fields"}],"leave_alone":[{"page","file","block"?,"reason"}]}` |
-| `grove migrate-tags <graph> --apply <plan.json\|->` | `{"applied":true,"converted":[…+"backup"],"skipped":[{…,"reason"}],"failed":[{"page","file","error","backup"?}],"untouched":[…]}`, and a non-zero status if a page failed |
-| `grove help` | the agent guide as Markdown (not JSON) |
-| `grove stats <graph>` | `{"pages","blocks","links"}` |
+| `twig parse <file>` | `{"blocks":[Block]}` |
+| `twig format <file>` | the file serialized again |
+| `twig apply <file> <ops.json>` | the file after the operations, in order; the file is not changed |
+| `twig journal <YYYY-MM-DD>` | `{"name":"Nov 29th, 2026","file":"journals/2026_11_29.md"}` |
+| `twig pages <graph>` | `[{"name","journal","date"?,"file"}]`, `file` null for a page with no file |
+| `twig backlinks <graph> <page>` | `[{"page","path","content"}]`; a link in a block's field is reported as the field's own line |
+| `twig unlinked <graph> <page>` | the same, for blocks that name the page in plain text |
+| `twig resolve <graph> <uuid>` | `{"page","path","content"}` |
+| `twig search <graph> <query>` | `{"pages":[name],"blocks":[{"page","path","content"}]}` |
+| `twig rename <graph> <old> <new>` | `{"page","renamed_to","backups":[path]}`; renames the file and rewrites every reference, in place, keeping a `grove/bak/…` copy of every file it rewrote; the page's favorite is renamed too. A rename that fails partway is undone (below) |
+| `twig where [--plain]` | `{"graph":"/path/to/graph"}`; with `--plain`, the path alone. The graph is `GROVE_GRAPH`, else `"graph"` in the user's `Grove/settings.json`, else `~/Documents/Grove` |
+| `twig read <graph> <page>` | the page file's bytes as they are (not JSON); an error if the page has no file |
+| `twig write <graph> <page> [<file>\|-]` | `{"page","file","created"?,"backup"?}`; replaces the page with the file's bytes or standard input's, creating it if new. `backup` is the `grove/bak/…` copy of the version replaced, present only when the content changed; identical content writes nothing; if the backup fails nothing is written |
+| `twig append <graph> <page> <text…>` | `{"page","file","created"?}`; adds one top-level block at the end, creating the page if new. No other byte of the file changes, except that it ends with a newline |
+| `twig delete <graph> <page>` | `{"page","moved_to"}`; the file moves to `grove/.recycle/` |
+| `twig tags <graph>` | `[{"name","fields":[{"name","value","type","options"?,"from"?}],"pages","blocks","icon"?,"color","clash"?}]`: every tag, its fields with their defaults, types, options and (for a reference) the type it takes, how many pages and blocks have it, the colour it shows in (stored or the default for its name) and, when two files read as its page, those files |
+| `twig tagged <graph> <tag> [Field=value…]` | `[{"page","file","kind":"page"\|"block","text"?,"path"?,"fields":{name:value}}]`: what has the tag, narrowed by the filters; a filter matches only a field the tag defines, by value for its type (a choice whatever its case, a reference by the linked page's name or block's title). `fields` holds every field the tag defines, an unwritten one as `""` |
+| `twig tag <graph> <page> <tag>` | `{"page","file","created"?,"backup"?,"became_fields"?}`; adds the tag to the page's header with the tag's fields and starter content. `became_fields` lists header lines that were text and are now fields |
+| `twig untag <graph> <page> <tag>` | `{"page","file","backup"?}`; an error if the page does not have the tag. Field lines and starter content stay |
+| `twig set <graph> <page> <field> <value>` | `{"page","file","backup"?}`; sets a field a tag of the page defines, or an older property the page has; refuses any other name, bookkeeping, and a value that does not fit the field's type, saying what it takes. For a reference field, the name of a page that has its type is written as `[[Page]]`; any other value is written as given |
+| `twig tag-icon <graph> <tag> <icon\|none>` | `{"page","file","backup"?,"icon"}`; sets or clears the tag's icon, changing only its line. Refuses a name not in the bundled set, and a file another page owns; `none` on a tag with no page writes nothing. A tag named `today` or a date is the tag's page, not a journal |
+| `twig tag-color <graph> <tag> <color\|none\|default>` | `{"page","file","backup"?,"color"}`; sets the tag's colour (`blue`, `teal`, `green`, `yellow`, `orange`, `red`, `pink`, `purple`), `none` for no colour, or `default` to remove the line and return to the colour chosen from its name. Changes only that line. A blank value is refused, here and in `tag-icon` |
+| `twig tag-delete <graph> <tag> [--dry-run] [--remove-fields]` | `{"tag","dry_run","pages","blocks","fields","fields_kept","definition","recycled"?,"written":[…],"not_written":[…]}`; removes the tag from every page header and block the index counts as a use, and its definition (the tag's page goes to `grove/.recycle` only if it holds nothing else). Field lines stay as text unless `--remove-fields`, which removes only the line of a field no other tag there defines; Action Item's built-in `Due`, `Captured` and `Source` stay either way. A dry run makes the same checks and writes nothing. Prose inside the definition refuses the deletion |
+| `twig rename-option <graph> <tag> <field> <old> <new>` | `{"written","not_written","rolled_back","changed_since","values","definition","default"}`; renames a choice's option in the notes, then the definition. If it stops part-way every note it wrote is put back and it fails (`not renamed`) |
+| `twig recycled <graph>` | the deleted pages in `grove/.recycle` |
+| `twig restore <graph> <recycled> [--as <page>]` | `{"page","restored"}`; restores to exactly the name the file carries, never over an existing page and never to a name the loader would not read; `--as` chooses another name |
+| `twig favorites <graph> [add\|remove <page>]` | the favorites, after the change |
+| `twig migrate-tags <graph>` | the plan, nothing written: `{"convert":[{"page","file","sha256","removed_block","tags","fields"}],"leave_alone":[{"page","file","block"?,"reason"}]}` |
+| `twig migrate-tags <graph> --apply <plan.json\|->` | `{"applied":true,"converted":[…+"backup"],"skipped":[{…,"reason"}],"failed":[{"page","file","error","backup"?}],"untouched":[…]}`, and a non-zero status if a page failed |
+| `twig help` | the agent guide as Markdown (not JSON) |
+| `twig stats <graph>` | `{"pages","blocks","links"}` |
 
 A `<page>` of `today` or `YYYY-MM-DD` names that day's journal. Any other
 name resolves, without regard to case, to an existing page, or for a new
 page to `pages/<name>.md` encoded as the app encodes it; a name can never
-reach outside the graph. When Grove has the page open with unsaved typing,
+reach outside the graph. When Twig has the page open with unsaved typing,
 the typing wins and the command's text is kept in `grove/bak`.
 
-Grove's own files live in `<graph>/grove/` (added 2026-12-05, owner request;
+Twig's own files live in `<graph>/grove/` (added 2026-12-05, owner request;
 no `logseq/` folder is made): `grove/bak/`, `grove/.recycle/` and
 `grove/config.json` (`journalTitleFormat`, `favorites`; unknown keys kept).
 An older graph's `logseq/bak` and `logseq/.recycle` move there once, never
@@ -162,7 +162,7 @@ exclusive rename and no hard link, and FAT32 dates a file only to 2 seconds.
 - A new name is claimed as an empty file before anything is moved onto it, so
   nothing is ever written over another program's file.
 - A save moves the old file into Trash (`grove/.recycle`), moves the new one
-  in, checks that what was moved out is what Grove read (else puts it back),
+  in, checks that what was moved out is what Twig read (else puts it back),
   then keeps it as `grove/.recycle/replaced/<name>`. That is the version
   before the page's last save, one per page, not listed in Trash; deleting or
   renaming the page removes it.
@@ -172,11 +172,11 @@ exclusive rename and no hard link, and FAT32 dates a file only to 2 seconds.
   journal, and an empty page left so is a real file that sync may carry.
 - Where `pages/` or `journals/` is on another drive than Trash, the old text
   is first copied into Trash, and the file is moved aside beside the page.
-- `grove/config.json` is moved to `grove/config.json.held` instead. Grove
+- `grove/config.json` is moved to `grove/config.json.held` instead. Twig
   reads it from there while the config is missing or empty, and puts it back
   at the next launch or change. One left beside a whole config is moved to
   `config.json.<n>.old`, never deleted.
-- On macOS these drives give accented names back decomposed. Grove composes
+- On macOS these drives give accented names back decomposed. Twig composes
   them (NFC), so links match, and because exFAT won't delete and FAT32 won't
   move a file by the decomposed name.
 - A change stamp there also sums the file's bytes.
@@ -187,7 +187,7 @@ A live query is `#tag | Field = value…`, then optionally `| sort Field
 [asc|desc]` and `| group Field`. Sorting follows the field's type (choices
 in option order; values that do not fit after those that do; empty last).
 Changing a query's sort or group rewrites only that block's text; the tag's
-own results table keeps its view in Grove's settings (`tagViews`), never in
+own results table keeps its view in Twig's settings (`tagViews`), never in
 the notes.
 
 A tag's icon (added 2026-12-05, owner request) is one hidden line on the
@@ -197,7 +197,7 @@ shown as fields or text and their values are never read as tags or links;
 every other property's value is. Setting or clearing it changes only that
 line (all duplicates on clear, one left on set), and makes a minimal tag
 page when there is none. The app draws the icon and never changes it: it
-is set by `grove tag-icon` or by hand. An unknown name shows `#`.
+is set by `twig tag-icon` or by hand. An unknown name shows `#`.
 
 A tag's colour (added 2026-12-05, owner request) is a second hidden line
 beside the icon, `supertag-color:: <name>`: one of `blue`, `teal`, `green`,
@@ -228,7 +228,7 @@ and an edit writes only the lines it concerns.
 - **Tagging writes the fields.** Typing or picking a tag on a block writes a
   line for each of its fields, with the default, among the block's field
   lines, in one undo step with the tag. "+ Add type", "Add tag" and
-  `grove tag` write them in the page's header. New on a type's table makes a
+  `twig tag` write them in the page's header. New on a type's table makes a
   page with the tag, its fields and its starter content; New on a tag with
   no definition adds a block to today. The app gives no type to a journal or
   to a page that holds a definition.
@@ -242,7 +242,7 @@ and an edit writes only the lines it concerns.
   changes the file.
 - **Starter content.** A definition's children that are not `Name: value`
   lines are copied under the block, or onto the page, when the app or
-  `grove tag` adds the type; `write` and `append` add nothing. Copies carry
+  `twig tag` adds the type; `write` and `append` add nothing. Copies carry
   no `id::`. A starter block is not copied where an existing sibling already
   holds all of it (its text, properties other than `id` and `collapsed`, and
   children), whatever else has been written under it. Removing the type
@@ -308,7 +308,7 @@ and an edit writes only the lines it concerns.
   on its own page, with undo.
 - Settings › General › Show due tasks on Today turns it off.
 - `#Action Item` is no longer a built-in tag. Its `Due`, `Captured` and
-  `Source` lines still read as fields; Grove writes none of them into a new
+  `Source` lines still read as fields; Twig writes none of them into a new
   use.
 
 File names and page names (2026-12-05): `core.PageName` reads a page's
@@ -342,7 +342,7 @@ Added 2026-12-05 (owner request: fix the known limits; delete a tag):
   `key:: value` line in the middle of the text). What is written must
   parse back to the outline held; if the kept-lines form does not, the
   block is written in full.
-- The app's saver replaces a file only if it still holds what Grove last
+- The app's saver replaces a file only if it still holds what Twig last
   read or wrote; another version is kept in `grove/bak` first, and if it
   cannot be kept nothing is written.
 - A page rename that fails partway undoes itself, in the app and the
@@ -481,12 +481,12 @@ graph view, flashcards.
 The owner: "add update feature in the app itself, can't ask the user to keep
 going to GitHub and install".
 
-**Checking.** Grove asks GitHub for the latest release of
+**Checking.** Twig asks GitHub for the latest release of
 `suhasdarsi/grove` (`/releases/latest`) a few seconds after launch, at most
 once every 12 hours (twice a day), soon after the Mac wakes if a check fell
 due during sleep, and whenever "Check for updates" is pressed in Settings.
 The request carries nothing about the user or their notes: no identifiers,
-only a `Grove/<version>` user agent. A Settings switch, "Check for updates
+only a `Twig/<version>` user agent. A Settings switch, "Check for updates
 automatically" (on by default), turns the background check off; the manual
 button always works. A failed or offline check is silent in the background
 and says "Couldn't check for updates" only when the user pressed the button; a
@@ -500,21 +500,43 @@ the current version, with the release's notes a click away. Nothing pops
 up, nothing interrupts typing, and nothing downloads until the user asks.
 
 **Installing.** On click: save everything; download the release's
-`grove-<version>-arm64.dmg` and its `checksums.txt` over HTTPS from GitHub
-only; refuse unless the dmg's SHA-256 matches; mount it read-only; copy the
-new Grove.app beside the running one on the same volume; swap them by
+`twig-<version>-arm64.dmg` (else `grove-<version>-arm64.dmg`, the old name)
+and its `checksums.txt` over HTTPS from GitHub only; refuse unless the dmg's
+SHA-256 matches; mount it read-only; copy the new Twig.app (else Grove.app)
+beside the running one on the same volume; swap them by
 rename so that there is never a moment without a whole app at the path;
 relaunch; remove the old copy and the download. Progress shows in the row
 ("Downloading… 42%", "Restart to update"). Any failure leaves the installed
 app exactly as it was and says what went wrong in one line.
 
-**When it can't.** If Grove is running from a read-only place (the dmg
+**When it can't.** If Twig is running from a read-only place (the dmg
 itself, a translocated copy, a folder it cannot write to), the row opens
-the release page in the browser instead and says to drag Grove to
-Applications. Grove never asks for an administrator password.
+the release page in the browser instead and says to drag Twig to
+Applications. Twig never asks for an administrator password.
 
 **Never.** No update without the user's click. No download from any host
 but GitHub's. No install of a version that is not newer. No touching the
 graph folder. Tests never contact GitHub and never replace an app outside
 a temporary folder: the release address is overridable (`GROVE_UPDATE_URL`)
 and the tests serve a fake release locally.
+
+## The name (added 2026-12-27, owner request)
+
+The app is Twig; it was Grove. What shows the name says Twig: the app, its
+menus, its texts, the command `twig` (`grove` is gone) and Claude Code's skill
+`twig`. What holds a person's data keeps its old name: the notes folder's
+`grove/`, the settings folder, `~/Documents/Grove`, the bundle identifier
+`run.superalign.grove`, and the `GROVE_*` variables.
+
+- **No file is renamed.** An updated install stays `Grove.app` on disk. The
+  Info.plist names it Grove and `en.lproj` calls it Twig, so macOS shows Twig
+  for `Grove.app` and for a new install's `Twig.app` alike. Renaming the file
+  could leave a Dock pin on the old copy the update set aside.
+- **Releases** hold `twig-<version>-arm64.dmg` (Twig.app) and
+  `grove-<version>-arm64.dmg` (Grove.app, the same build, for installed
+  Groves), with both in `checksums.txt`.
+- **First launch.** A `~/.local/bin/grove` that is exactly the script Grove
+  installed gives way to `~/.local/bin/twig`; a `grove` skill that is to the
+  byte one Grove shipped gives way to the `twig` skill. Anything else is left,
+  nothing of another's named `twig` is written over, and Settings › Agent says
+  what was left and why.

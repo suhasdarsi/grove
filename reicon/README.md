@@ -5,7 +5,7 @@ Outline weight, 159 of its 2,627 icons, for the icons a tag can have:
 kinds of notes and things, in groups (Writing, People, Reading, …). Source:
 [dqev/reicon at d18d154](https://github.com/dqev/reicon/tree/d18d154d1e53c86eda624203f32c4e5f5beeb63e),
 `data/icon-data.json`. Each SVG is upstream's outline entry in its 24 × 24,
-`fill="none"` SVG element, paths unchanged; Grove draws it in the tag's
+`fill="none"` SVG element, paths unchanged; Twig draws it in the tag's
 colour.
 
 - `icons.txt`: the set, in picker order: `## Group` lines, then one icon

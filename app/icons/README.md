@@ -1,9 +1,9 @@
-# Reicon in Grove
+# Reicon in Twig
 
 Source: [dqev/reicon at 71ce077cbc785579900be977b1322569217f5cac](https://github.com/dqev/reicon/tree/71ce077cbc785579900be977b1322569217f5cac).
 Each SVG wraps the named entry from `data/icon-data.json` in the upstream
 24 × 24, `fill="none"` SVG element. The paths and their attributes are
-unchanged. Grove supplies the size and `currentColor` when it draws.
+unchanged. Twig supplies the size and `currentColor` when it draws.
 Only the trailing star for a favorited page uses Filled.
 
 Reicon is © 2025 REICON, under the [MIT License](LICENSE). Reicon credits
@@ -13,7 +13,7 @@ Reicon is © 2025 REICON, under the [MIT License](LICENSE). Reicon credits
 and [Zappicon](https://zappicon.com/) ([license](https://zappicon.com/license))
 for base icon elements. Upstream credits both sets for the collection.
 
-| Grove SVG | Reicon category / name | Weight |
+| Twig SVG | Reicon category / name | Weight |
 | --- | --- | --- |
 | `arrow-left.svg` | `arrows/arrow-left` | Outline |
 | `arrow-right.svg` | `arrows/arrow-right` | Outline |
@@ -53,5 +53,5 @@ for base icon elements. Upstream credits both sets for the collection.
 | `trash-2.svg` | `ui/trash` | Outline |
 | `x.svg` | `ui/x` | Outline |
 
-Drawn for Grove (not from Reicon), same 24px grid and 1.5 stroke:
+Drawn for Twig (not from Reicon), same 24px grid and 1.5 stroke:
 `info.svg`, `folder.svg`, `palette.svg`, `terminal.svg`.

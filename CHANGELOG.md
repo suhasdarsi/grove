@@ -4,19 +4,30 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [0.33.2] - 2026-12-27
+## [0.34.0] - 2026-12-27
 
-### Fixed
-
-- A wide table moves sideways while the sidebar at the right has the keyboard.
+Grove is now Twig (formerly Grove, one last time). It has a new name and a
+new icon, and everything you had stays: notes, settings, favorites,
+shortcuts, tag views, recovery copies and Trash.
 
 ### Changed
 
+- The app, its menus and its texts say Twig. Update from inside the app as
+  usual; the file stays `Grove.app` on disk, and Finder and the Dock call it
+  Twig. New installs get `Twig.app`.
+- The `grove` command is now `twig`, and Claude Code's skill is `twig`. If
+  you had Grove's installed, the first launch puts Twig's in their place.
+  A skill you edited is left as it is, and so is any `twig` command or skill
+  that is not ours: Settings › Agent says so.
 - A wide table's bar is there whenever the table is wider than its room, not
   only while it moves, and it is heavier and easier to take hold of. Drag it,
   or click beside its thumb to move by a page. With a mouse, hold Shift and
   turn the wheel: each notch moves the table.
 - A swipe that goes mostly up and down no longer nudges a table sideways.
+
+### Fixed
+
+- A wide table moves sideways while the sidebar at the right has the keyboard.
 
 ## [0.33.1] - 2026-12-26
 

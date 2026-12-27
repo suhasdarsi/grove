@@ -1,40 +1,128 @@
 /// Settings › Agent: lets an agent such as Claude Code read and change the notes through the
-/// grove command. The app's own program is the command ("Grove cli …"); Install puts a small
+/// twig command. The app's own program is the command ("Twig cli …"); Install puts a small
 /// script that runs it in ~/.local/bin, and the skill in Claude Code's skills folder. Nothing is
 /// sent anywhere.
 namespace grove.app
 
-const SKILL_HEADER: str = "---\nname: grove\ndescription: Read, search, tag and change the user's notes in Grove, an outliner that keeps plain Markdown outlines in one folder, with the grove command. Use when the user asks about their notes, journal, pages, tasks or supertags (tags with fields), or asks to add, edit, classify, reorganise, rename or delete them.\n---\n\n"
+const SKILL_HEADER: str = "---\nname: twig\ndescription: Read, search, tag and change the user's notes in Twig, an outliner that keeps plain Markdown outlines in one folder, with the twig command. Use when the user asks about their notes, journal, pages, tasks or supertags (tags with fields), or asks to add, edit, classify, reorganise, rename or delete them.\n---\n\n"
 /// In the script Install writes, so that only a script of its own is replaced.
-const SHIM_MARK: str = "# The grove command, installed by Grove's Settings › Agent."
-const SKILL_MARK: str = "name: grove"
-const EXAMPLES: str = "G=$$(grove where --plain)\ngrove search \"$$G\" garden\ngrove append \"$$G\" today \"TODO Call [[Sam]]\"\ngrove help"
-const AGENT_PROMPT: str = "Run `grove help` and follow it to read and change my Grove notes."
+const SHIM_MARK: str = "# The twig command, installed by Twig's Settings › Agent."
+/// Words of the skill's own, not only its name: another tool's skill may be called twig too.
+const SKILL_MARK: str = "in Twig, an outliner that keeps plain Markdown outlines"
+/// The first lines of the command as Grove installed it, and every skill text it shipped, by
+/// SHA-256. Only a file that is exactly one of these is Grove's to take away.
+const GROVE_SHIM_HEAD: str = "#!/bin/sh\n# The grove command, installed by Grove's Settings › Agent.\nexec '"
+const GROVE_SHIM_TAIL: str = "' cli \"$$@\"\n"
+pub const GROVE_SKILLS: [str; 9] = [
+    "c94402b0a9dd4c75ad4e00d60cc3e561f20deee561934e0b0edc829cdfe6c879" // v0.13.0
+    "a789c61312bd9960b176b39d99d5980fa2e041aa9594ec6c77163c415bf24b55" // v0.14.0
+    "fc87e869a37831fe5b23917dc2b1394ab792ce4f640be0531abc9efd3af30c97" // v0.15.0
+    "3c7b437d29da9b6667b934cc12a797c2890e0d406b67918fc3197474b0b7af63" // v0.16.0
+    "4f3d64b841808ba0fec1ea56dfb1548edffc60079e44a12473c08604788b3ae6" // v0.17.0
+    "1bc39e62d4412b9e4eba124805978e12495f5f5c98a5b21e3ccdb44a0525f400" // v0.18.0 to v0.19.0
+    "97b1beaffda595da98bc328037ef23e2ee593301e94dace14f64692b5c13d7b0" // v0.20.0 to v0.29.3
+    "17a101f0c4eb1aa21f03d737767721c3b1eb3d3761ab21d257864f44ccf8a7bf" // v0.30.0 to v0.31.0
+    "56530d3092509b287750b308e4d2738983e60b9f8117b6ae28bc26dd6cbb2482" // v0.31.1 to v0.33.1
+]
+const EXAMPLES: str = "G=$$(twig where --plain)\ntwig search \"$$G\" garden\ntwig append \"$$G\" today \"TODO Call [[Sam]]\"\ntwig help"
+const AGENT_PROMPT: str = "Run `twig help` and follow it to read and change my Twig notes."
 
-/// What Settings › Agent shows: whether the command and the skill are there, and the program
-/// the command would run ("" with why it cannot be installed).
-struct AgentState { command: str = "", skill: str = "", exe: str = "", why: str = "" }
+/// What Settings › Agent shows: whether the command and the skill are there, the program the
+/// command would run ("" with why it cannot be installed), and whether Grove's skill is still there.
+struct AgentState { command: str = "", skill: str = "", exe: str = "", why: str = "", grove_skill: bool = false }
 
-fn skill_path(home: str) -> str { "$home/.claude/skills/grove/SKILL.md" }
+fn skill_path(home: str) -> str { "$home/.claude/skills/twig/SKILL.md" }
 
-fn command_path(home: str) -> str { "$home/.local/bin/grove" }
+fn command_path(home: str) -> str { "$home/.local/bin/twig" }
+
+fn grove_skill_path(home: str) -> str { "$home/.claude/skills/grove/SKILL.md" }
+
+fn grove_command_path(home: str) -> str { "$home/.local/bin/grove" }
 
 fn skill_text() -> str { "$SKILL_HEADER${grove.cli.GUIDE}" }
 
 fn shim_text(exe: str) -> str { "#!/bin/sh\n$SHIM_MARK\nexec '${exe.replace("'", "'\\''")}' cli \"$$@\"\n" }
 
 /// Whether a file holds `want` ("installed"), something older of ours ("update"), nothing ("")
-/// or another's text ("other").
+/// or another's ("other"): another's text, a link, a folder or a file that cannot be read.
 fn install_state(path: str, want: str, mark: str) -> str needs { World } {
+    let kind = match try std.sys.Fs.stat(path) {
+        .Ok(s) => s.kind
+        .Err(e) => return if e.kind == std.sys.IoKind.NotFound { "" } else { "other" }
+    }
+    if kind != std.sys.FileKind.File { return "other" }
     let read: Option<Vec<u8>> = try std.sys.Fs.read(path)
-    let .Some(data) = read else { return "" }
+    let .Some(data) = read else { return "other" }
     let text = grove.core.text_of(data)
     if text == want { "installed" } else if text.contains(mark) { "update" } else { "other" }
 }
 
+/// A link standing where the skill's folder should be is another's too: writing would go
+/// through it.
+fn skill_state(home: str) -> str needs { World } {
+    let path = skill_path(home)
+    if (try std.sys.Fs.stat(grove.core.parent_dir(path))) is .Ok(s) { if s.kind != std.sys.FileKind.Dir { return "other" } }
+    install_state(path, skill_text(), SKILL_MARK)
+}
+
+/// The bytes of a plain file in a plain place; none for a link or a file that is not there.
+fn plain_file(path: str) -> Option<Vec<u8>> needs { World } {
+    let .Ok(s) = try std.sys.Fs.stat(path) else { return .None }
+    if s.kind != std.sys.FileKind.File { return .None }
+    let read: Option<Vec<u8>> = try std.sys.Fs.read(path)
+    read
+}
+
+/// Whether the command at `path` is the script Grove installed, running some Grove's program.
+fn is_grove_command(path: str) -> bool needs { World } {
+    let .Some(data) = plain_file(path) else { return false }
+    let text = grove.core.text_of(data)
+    if !text.starts_with(GROVE_SHIM_HEAD) || !text.ends_with(GROVE_SHIM_TAIL) || text.len() < GROVE_SHIM_HEAD.len() + GROVE_SHIM_TAIL.len() { return false }
+    let exe: str = text[GROVE_SHIM_HEAD.len()..text.len() - GROVE_SHIM_TAIL.len()].clone()
+    exe = exe.replace("'\\''", "")
+    !exe.contains("'") && !exe.contains("\n") && (exe.ends_with(".app/Contents/MacOS/Grove") || exe.ends_with(".app/Contents/MacOS/grove"))
+}
+
+/// Whether the skill at `path` is, to the byte, one Grove shipped.
+fn is_grove_skill(path: str) -> bool needs { World } {
+    if (try std.sys.Fs.stat(grove.core.parent_dir(path))) is .Ok(s) { if s.kind != std.sys.FileKind.Dir { return false } }
+    let .Some(data) = plain_file(path) else { return false }
+    let sum = std.enc.hex_32(std.crypto.sha256(data))
+    for s in GROVE_SKILLS { if s == sum { return true } }
+    false
+}
+
+/// Grove is now called Twig. Whoever had Grove's command or skill gets Twig's without asking,
+/// and Grove's own go. Only what is exactly Grove's is taken away, and nothing of another's is
+/// written over: what is left is said in Settings › Agent. Run at each launch, it does nothing
+/// once Grove's are gone, and tries again what a full disk stopped.
+fn App.take_over_agent(mut a: App) needs { World } {
+    if a.home.len() == 0 { return }
+    let (exe, _) = command_exe(a.exe)
+    if exe.len() == 0 { return }
+    let command = is_grove_command(grove_command_path(a.home))
+    let skill = is_grove_skill(grove_skill_path(a.home))
+    if !command && !skill { return }
+    let want = shim_text(exe)
+    let ours = install_state(command_path(a.home), want, SHIM_MARK) != "other"
+    if command {
+        let made = ours && (try install(command_path(a.home), want, SHIM_MARK, "755")) is .Ok(_)
+        // With another's `twig` in the way Grove's command goes all the same: what it ran is gone.
+        if made || !ours { let _ = try std.sys.Fs.remove(grove_command_path(a.home)) }
+    }
+    // A skill asking for `twig` is not put beside another program of that name.
+    if !skill || !ours { return }
+    let state = skill_state(a.home)
+    if state == "other" { return }
+    // One of Twig's that is there already stays as it is, edited or not.
+    if state == "" && (try install(skill_path(a.home), skill_text(), SKILL_MARK, "644")) is .Err(_) { return }
+    let _ = try std.sys.Fs.remove(grove_skill_path(a.home))
+    grove.core.remove_empty_dir(grove.core.parent_dir(grove_skill_path(a.home)))
+}
+
 /// Writes `want`, unless another file of the person's is there.
 fn install(path: str, want: str, mark: str, mode: str) needs { World } fails { grove.core.Error } {
-    if install_state(path, want, mark) == "other" { fail grove.core.Error.new("another file is there; Grove left it alone") }
+    if install_state(path, want, mark) == "other" { fail grove.core.Error.new("another file is there; Twig left it alone") }
     grove.core.make_dirs(grove.core.parent_dir(path))?
     let bytes: [u8] = want
     grove.core.write_atomic(path, bytes)?
@@ -55,14 +143,15 @@ fn bundle_of(exe: str) -> str {
 fn command_exe(exe: str) -> (str, str) {
     let bundle = bundle_of(exe)
     if bundle.len() == 0 { return ("", "Available in the installed app, not a development build.") }
-    if bundle.starts_with("/Volumes/") || bundle.contains("/AppTranslocation/") { return ("", "Grove is running from a temporary copy. Move it to Applications and open it from there to install the command.") }
+    if bundle.starts_with("/Volumes/") || bundle.contains("/AppTranslocation/") { return ("", "Twig is running from a temporary copy. Move it to Applications and open it from there to install the command.") }
     (exe.clone(), "")
 }
 
 fn App.look_at_agent(mut a: App) needs { World } {
     if a.home.len() == 0 { return }
     let (exe, why) = command_exe(a.exe)
-    let s = AgentState { skill: install_state(skill_path(a.home), skill_text(), SKILL_MARK), command: install_state(command_path(a.home), if exe.len() > 0 { shim_text(exe) } else { "" }, SHIM_MARK) }
+    let s = AgentState { skill: skill_state(a.home), command: install_state(command_path(a.home), if exe.len() > 0 { shim_text(exe) } else { "" }, SHIM_MARK) }
+    s.grove_skill = (try std.sys.Fs.stat(grove_skill_path(a.home))) is .Ok(_)
     s.exe = move exe
     s.why = move why
     a.agent = move s
@@ -73,12 +162,15 @@ fn App.install_agent(mut a: App, skill: bool) needs { World } {
     if a.home.len() == 0 { return }
     let what = if skill { "skill" } else { "command" }
     let done = try {
-        if skill { install(skill_path(a.home), skill_text(), SKILL_MARK, "644")? } else {
+        if skill {
+            if skill_state(a.home) == "other" { fail grove.core.Error.new("another file is there; Twig left it alone") }
+            install(skill_path(a.home), skill_text(), SKILL_MARK, "644")?
+        } else {
             let (exe, why) = command_exe(a.exe)
             if exe.len() == 0 { fail grove.core.Error.new(why) }
             install(command_path(a.home), shim_text(exe), SHIM_MARK, "755")?
         }
-        if skill { "Installed the skill. Ask Claude Code about your notes." } else { "Installed ~/.local/bin/grove. If your shell can't find grove, add ~/.local/bin to your PATH." }
+        if skill { "Installed the skill. Ask Claude Code about your notes." } else { "Installed ~/.local/bin/twig. If your shell can't find twig, add ~/.local/bin to your PATH." }
     } catch { grove.core.Error { message, .. } => "Could not install the $what: $message" }
     a.say(done)
     a.look_at_agent()
@@ -97,10 +189,16 @@ fn code_row(text: str) -> Row { set_row(text, "", "code", [Button { label: "Copy
 
 fn App.set_agent(mut a: App, mut rows: Vec<Row>) {
     let s = a.agent.clone()
+    let command = if s.command == "other" { "~/.local/bin/twig is not Twig's, so it was left alone. Move it away to install the command." }
+        else if s.exe.len() > 0 { "Lets Terminal and agents list, read, search and change your pages. Goes in ~/.local/bin/twig; no password." }
+        else { s.why.clone() }
     card("Command", [
-        set_row("The grove command", if s.exe.len() > 0 { "Lets Terminal and agents list, read, search and change your pages. Goes in ~/.local/bin/grove; no password." } else { s.why }, "buttons", install_buttons(s.command, false, s.exe.len() > 0))
+        set_row("The twig command", command, "buttons", install_buttons(s.command, false, s.exe.len() > 0))
         code_row(EXAMPLES)
     ], mut rows)
-    card("Claude Code", [set_row("Grove skill", "Requires the grove command. Installs in ~/.claude/skills/grove.", "buttons", install_buttons(s.skill, true, true))], mut rows)
+    let skill = if s.skill == "other" { "~/.claude/skills/twig holds something that is not Twig's, so it was left alone." }
+        else if s.grove_skill { "Your skill at ~/.claude/skills/grove was left: it was changed by hand, or twig could not take its place. It asks for the grove command, now called twig." }
+        else { "Requires the twig command. Installs in ~/.claude/skills/twig." }
+    card("Claude Code", [set_row("Twig skill", skill, "buttons", install_buttons(s.skill, true, true))], mut rows)
     card("Other agents", [set_row("Any agent that runs commands", "Copy this prompt after installing the command.", "", []), code_row(AGENT_PROMPT)], mut rows)
 }

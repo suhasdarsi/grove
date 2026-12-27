@@ -47,7 +47,7 @@ pub fn read_config(dir: str) -> ConfigRead needs { std.sys.Fs } {
     ConfigRead { config: move c }
 }
 
-priv fn unreadable(why: str) -> str { "$CONFIG_FILE is not a config Grove can read: $why" }
+priv fn unreadable(why: str) -> str { "$CONFIG_FILE is not a config Twig can read: $why" }
 
 priv fn decode_config(data: [u8]) -> Config fails { Error } {
     let v = try { std.json.Value.parse_bytes(data)? } catch { e => fail Error.new("$e") }
@@ -143,7 +143,7 @@ fn update_config_keeping(dir: str, mut before: Option<Vec<u8>>, mut after: Optio
     let texts: Vec<str> = []
     if old is .Some(data) {
         c = try { decode_config(data)? } catch {
-            Error { message, .. } => fail Error.new("$CONFIG_FILE is not a config Grove can read ($message); nothing changed")
+            Error { message, .. } => fail Error.new("$CONFIG_FILE is not a config Twig can read ($message); nothing changed")
         }
         let v = try { std.json.Value.parse_bytes(data)? } catch { e => fail Error.new("$e") }
         if v is .Object { keys: names, values } {

@@ -1,4 +1,4 @@
-# Rules for automated agents working on Grove
+# Rules for automated agents working on Twig
 
 These apply to every AI agent (and any script an agent starts) working in
 this repository. They exist because the owner works on the same machine.
@@ -18,7 +18,7 @@ this repository. They exist because the owner works on the same machine.
   machine, or (b) when the owner has said, for that occasion, that their
   screen is free.
 - Screenshots for review come from the headless renderer (`--shot`).
-- Never touch a Grove window or process you did not start. Never open, move
+- Never touch a Twig window or process you did not start. Never open, move
   or replace anything in `/Applications`.
 
 ## 2. Run each check once

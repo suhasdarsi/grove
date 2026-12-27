@@ -19,7 +19,7 @@ pub fn run_with(args: Vec<str>) -> u8 needs { Machine } {
 
 priv fn bad(message: str) -> grove.core.Error { grove.core.Error.new(message) }
 
-priv fn usage(text: str) -> grove.core.Error { bad("usage: grove $text") }
+priv fn usage(text: str) -> grove.core.Error { bad("usage: twig $text") }
 
 priv fn need(args: [str], n: u64, text: str) fails { grove.core.Error } { if args.len() < n { fail usage(text) } }
 
@@ -55,13 +55,13 @@ priv fn check_flags(cmd: str, args: [str]) -> Vec<str> fails { grove.core.Error 
     for i in 0..args.len() {
         let a = args[i].clone()
         if a == "--" {
-            if known.len() > 0 { fail bad("grove $cmd: takes no --; its arguments are names and flags") }
+            if known.len() > 0 { fail bad("twig $cmd: takes no --; its arguments are names and flags") }
             for rest in args[i + 1..] { out.push(rest.clone()) }
             return out
         }
         if a.starts_with("--") {
-            if !has(known, a) { fail bad("grove $cmd: unknown flag $a (put -- before text that starts with --)") }
-            if has(out, a) { fail bad("grove $cmd: $a given twice") }
+            if !has(known, a) { fail bad("twig $cmd: unknown flag $a (put -- before text that starts with --)") }
+            if has(out, a) { fail bad("twig $cmd: $a given twice") }
         }
         out.push(move a)
     }
@@ -76,7 +76,7 @@ priv fn has(list: [str], s: str) -> bool {
 /// The arguments that are not flags.
 priv fn plain(args: [str], flags: [str]) -> Vec<str> { [a.clone() for a in args if !has(flags, a)] }
 
-priv fn note(message: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("grove: $message") }
+priv fn note(message: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("twig: $message") }
 
 /// Reads the graph, saying on standard error what could not be read of it.
 priv fn open_graph(dir: str) -> grove.core.Graph needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, grove.core.Drives } fails { grove.core.Error } {
@@ -88,7 +88,7 @@ priv fn open_graph(dir: str) -> grove.core.Graph needs { std.sys.Fs, std.sys.Std
 priv fn run(all: Vec<str>)
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.tasks.Tasks, grove.core.Moves, grove.core.Drives }
     fails { grove.core.Error, std.sys.IoError } {
-    if all.len() == 0 { fail bad("usage: grove <command> [args...]; grove help explains them") }
+    if all.len() == 0 { fail bad("usage: twig <command> [args...]; twig help explains them") }
     let cmd = all[0].clone()
     let args = check_flags(cmd, all.view_of()[1..])?
     if writes(cmd) && args.len() > 0 && (cmd != "migrate-tags" || args.len() == 3) && !(cmd == "tag-delete" && has(args, "--dry-run")) {

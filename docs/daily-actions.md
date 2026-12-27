@@ -5,7 +5,7 @@ under an **Action Item** heading when its due date is today or has passed, or
 when it was captured today. A task in a journal counts as captured on that
 day. Tasks written in Today stay in place.
 
-The heading and the carried tasks are a view. Grove writes nothing to today's
+The heading and the carried tasks are a view. Twig writes nothing to today's
 file to show them. Their checkbox changes the original task and supports
 Undo. Click a carried row or its bullet to edit the task in the focused
 outline. Fold the list with the heading's arrow. **Settings › General › Show

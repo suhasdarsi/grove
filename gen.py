@@ -26,7 +26,7 @@ def read(*parts):
 
 
 def guide():
-    return ("/// What `grove help` prints. Written by gen.py from cli/guide.md.\nnamespace grove.cli\n\n"
+    return ("/// What `twig help` prints. Written by gen.py from cli/guide.md.\nnamespace grove.cli\n\n"
             "pub const GUIDE: str = %s\n" % raw(read("cli", "guide.md")))
 
 

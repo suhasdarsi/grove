@@ -645,11 +645,11 @@ test "closing after a failed save keeps the unsaved pages in a recovery folder" 
         // The next window says so beside what else it has to say, until it is put away.
         h.a.say("Paper Mono was not found.")
         h.a.say_recovered()
-        assert h.a.notice == "Paper Mono was not found. Grove quit with changes it could not save; they are in $kept."
+        assert h.a.notice == "Paper Mono was not found. Twig quit with changes it could not save; they are in $kept."
         h.a.now += 600_000
-        assert h.sees("Grove quit with changes")
+        assert h.sees("Twig quit with changes")
         assert h.press("Dismiss")
-        assert !h.sees("Grove quit with changes")
+        assert !h.sees("Twig quit with changes")
         assert recovered_notice() == ""
         clear_folder(home)
     } }
