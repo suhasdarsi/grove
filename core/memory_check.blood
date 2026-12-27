@@ -44,6 +44,21 @@ priv fn shares_key(a: Vec<str>, b: Vec<str>) -> bool needs { Drives } {
     false
 }
 
+/// Words that open a sentence with a colon without naming a value: a date, a day, a label.
+priv fn opens_only(name: str) -> bool {
+    if name.len() >= 10 && name.is_char_boundary(10) && (try read_date(name[..10].clone())) is .Ok(_) { return true }
+    let labels = ["note", "notes", "todo", "done", "action", "decision", "update", "context", "why", "example", "tip", "warning", "summary", "next", "question", "answer", "reason", "problem", "fix", "idea"].to_vec()
+    if labels.contains(name) { return true }
+    let calendar = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "today", "yesterday", "tomorrow", "week", "on", "since", "as", "of"].to_vec()
+    // Nothing but numbers and the calendar's words: `26 Dec`, `12:30`, `Week 3`.
+    for word in std.text.split_whitespace(name) {
+        let w = word.clone()
+        if calendar.contains(w) { continue }
+        if w.len() > 0 && !std.text.is_ascii_digit(w.byte(0)) { return false }
+    }
+    true
+}
+
 /// `Price: 12` as its name and value.
 priv fn named(text: str) -> Option<(str, str)> {
     let at = std.text.find_sub_in(text, 0, text.len(), ": ")
@@ -51,7 +66,7 @@ priv fn named(text: str) -> Option<(str, str)> {
     if k < 2 || k > 40 { return .None }
     let name = fact_key(text[..k].clone())
     let value = fact_key(text[k + 2..].clone())
-    if name.len() == 0 || value.len() == 0 || std.text.split_whitespace(name).len() > 4 { return .None }
+    if name.len() == 0 || value.len() == 0 || std.text.split_whitespace(name).len() > 4 || opens_only(name) { return .None }
     .Some((name, value))
 }
 
@@ -100,6 +115,7 @@ pub fn check_memory(dir: str, cutoff: str) -> Report needs { std.sys.Fs, std.tas
         let current: u64 = 0
         for k in 0..e.facts.len() {
             let f = e.facts[k]
+            if f.plain { continue }
             out.facts += 1
             if f.replaced.len() > 0 {
                 if f.replaced_by.len() > 0 && !ids.contains(f.replaced_by) { out.contradictions.push(Clash { page: e.name.clone(), why: "replaced by a fact that is gone", facts: [f.clone()] }) }
@@ -107,21 +123,24 @@ pub fn check_memory(dir: str, cutoff: str) -> Report needs { std.sys.Fs, std.tas
             }
             current += 1
             if f.added > newest { newest = f.added.clone() }
-            let key = fact_key(f.text)
+            // Said under other lines, the same words are another fact.
+            let under = std.text.join(f.under, "\n")
+            let key = "$under\n${fact_key(f.text)}"
             if said.get_cloned(key) is .Some(at) { lists[at].push((i, k)) }
             else { said.insert(key.clone(), lists.len()); lists.push([(i, k)]) }
             if named(f.text) is .Some((name, value)) {
-                if by_name.get_cloned(name) is .Some(other) {
+                let place = "$under\n$name"
+                if by_name.get_cloned(place) is .Some(other) {
                     let o = e.facts[other]
                     if named(o.text) is .Some((_, was)) { if was != value { out.contradictions.push(Clash { page: e.name.clone(), why: "two current values for “$name”", facts: [o.clone(), f.clone()] }) } }
                 } else {
-                    by_name.insert(name.clone(), k)
+                    by_name.insert(move place, k)
                 }
             }
         }
         for f in e.facts {
             if f.replaced.len() == 0 { continue }
-            for h in e.facts { if h.replaced.len() == 0 && fact_key(h.text) == fact_key(f.text) { out.contradictions.push(Clash { page: e.name.clone(), why: "said again after it was replaced", facts: [f.clone(), h.clone()] }) } }
+            for h in e.facts { if !h.plain && h.replaced.len() == 0 && std.text.join(h.under, "\n") == std.text.join(f.under, "\n") && fact_key(h.text) == fact_key(f.text) { out.contradictions.push(Clash { page: e.name.clone(), why: "said again after it was replaced", facts: [f.clone(), h.clone()] }) } }
         }
         if current > 0 && newest.len() > 0 && newest < cutoff { out.stale.push((e.name.clone(), newest.clone())) }
         if e.kind.len() == 0 { out.untagged.push(e.name.clone()) }

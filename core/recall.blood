@@ -112,11 +112,17 @@ priv fn names_match(e_name: str, aliases: Vec<str>, key: str) -> bool needs { Dr
     false
 }
 
+/// A fact with the headings and lines it is written under: what it says.
+priv fn whole_of(f: Fact) -> str {
+    if f.under.len() == 0 { return f.text.clone() }
+    "${std.text.join(f.under, " › ")} › ${f.text}"
+}
+
 /// The newest first: by date, then the order on the page.
 priv fn newest_first(mut facts: Vec<Fact>, words: Vec<str>) -> Vec<Fact> {
     let keyed: Vec<(u64, str, u64)> = []
     for i in 0..facts.len() {
-        let text = lower(facts[i].text)
+        let text = lower(whole_of(facts[i]))
         let hits: u64 = 0
         for w in words { if has_word(text, w) { hits += 1 } }
         keyed.push((hits, facts[i].added.clone(), i))
@@ -140,7 +146,7 @@ pub fn recall(g: Graph, q: Asked) -> Recalled needs { Drives } {
         let p = g.pages[i]
         if !p.has_file() || !p.journal { continue }
         let e = Entity { page: i.to_u32(), name: p.name.clone(), kind: "Journal", file: p.file.clone() }
-        facts_under(p.doc, ROOT, "", mut e.facts)
+        facts_of(p.doc, mut e.facts)
         all.push(move e)
     }
     let out = Recalled { matched: "none", pages: all.len() }
@@ -173,7 +179,7 @@ pub fn recall(g: Graph, q: Asked) -> Recalled needs { Drives } {
                 title: lower(e.name),
                 names: lower(std.text.join(e.aliases, " ")),
                 fields: lower(std.text.join([v.clone() for (_, v) in e.fields.view_of()], " ")),
-                facts: [lower(f.text) for f in facts],
+                facts: [lower(whole_of(f)) for f in facts],
             }
             let (s, m) = score(h, words)
             got = s
@@ -219,9 +225,27 @@ pub fn recall(g: Graph, q: Asked) -> Recalled needs { Drives } {
     out
 }
 
-/// Text that cannot end or open the block [[recall_text]] puts it in.
+/// Text that cannot end or open the block [[recall_text]] puts it in, however the tag is cased
+/// or spaced: its `<` is shown as `‹`.
 priv fn held(text: str) -> str {
-    text.replace("<twig-memory", "‹twig-memory").replace("</twig-memory", "‹/twig-memory")
+    let out = ""
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < text.len() {
+        if text.byte(i) == '<' {
+            let k = i + 1
+            while k < text.len() && (text.byte(k) == '/' || text.byte(k) == ' ' || text.byte(k) == '\t') { k += 1 }
+            let end = k + 11
+            if end <= text.len() && text.is_char_boundary(k) && text.is_char_boundary(end) && lower(text[k..end].clone()) == "twig-memory" {
+                out.push(text[from..i].clone())
+                out.push("‹")
+                from = i + 1
+            }
+        }
+        i += 1
+    }
+    out.push(text[from..].clone())
+    out
 }
 
 priv fn length(s: str) -> u64 {
@@ -241,7 +265,8 @@ priv fn fact_text(f: Fact) -> str {
     if f.replaced.len() > 0 {
         from.push("REPLACED ${f.replaced}${if f.replaced_by.len() > 0 { " by [${short_id(f.replaced_by)}]" } else { "" }}")
     }
-    let line = "- ${f.text}"
+    // Lines of one block stay as written, indented under its bullet.
+    let line = "- ${whole_of(f).replace("\n", "\n  ")}"
     if from.len() > 0 { line = "$line (${std.text.join(from, ", ")})" }
     if f.id.len() > 0 { line = "$line [${short_id(f.id)}]" }
     "${held(line)}\n"
@@ -259,6 +284,9 @@ pub fn recall_text(r: Recalled, q: Asked) -> str {
     }
     let out = "<twig-memory>\n$RECALL_NOTE\n"
     if r.matched == "some" { out.push("No page matches all of $about; these match some of it.\n") }
+    let under = false
+    for h in r.hits { for f in h.facts { if f.under.len() > 0 { under = true } } }
+    if under { out.push("“a › b” is b as written under a.\n") }
     let room = q.max_chars
     // Every page shown gets its share; what one leaves over goes to the next.
     let left_out: u64 = 0

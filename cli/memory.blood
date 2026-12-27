@@ -146,6 +146,7 @@ priv fn cmd_remember(args: [str])
         w.field_str("kind", r.kind)
         text_if(mut w, "id", r.id)
         text_if(mut w, "replaced", r.replaced)
+        if r.under.len() > 0 { put_strings(mut w, "under", r.under) }
         if r.aliases_added.len() > 0 { put_strings(mut w, "aliases_added", r.aliases_added) }
         if r.similar.len() > 0 { put_strings(mut w, "similar_pages", r.similar) }
         if r.warnings.len() > 0 { put_strings(mut w, "warnings", r.warnings) }
@@ -204,10 +205,11 @@ priv fn cmd_recall(args: [str])
             for f in h.facts {
                 // The same limit as the text, shared by the pages.
                 if used > q.max_chars / r.hits.len() { break }
-                used += f.text.len() + 80
+                used += f.text.len() + std.text.join(f.under, " › ").len() + 80
                 w.begin_object()
                 text_if(mut w, "id", f.id)
                 w.field_str("text", f.text)
+                if f.under.len() > 0 { put_strings(mut w, "under", f.under) }
                 text_if(mut w, "added", f.added)
                 text_if(mut w, "source", f.source)
                 text_if(mut w, "replaced", f.replaced)
