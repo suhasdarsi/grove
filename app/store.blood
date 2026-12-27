@@ -280,21 +280,19 @@ fn App.save_page(mut a: App, i: u64) -> bool needs { World } {
         if tries > 3 { failed = "$rel keeps changing on the disk"; break }
         match try grove.core.read_file(path) {
             .Ok(theirs) => {
-                // Only added to, by an agent say: what they added and what was typed both stay.
-                if a.files[i].had {
-                    if grove.core.merge_added(a.files[i].base.view_of(), data.view_of(), theirs.view_of()) is .Some(both) {
-                        a.take_page(i, both.clone())
-                        a.files[i].base = theirs.clone()
-                        a.files[i].dirty = true
-                        data = both.clone()
-                        a.say("Another program added to ${a.g.pages[i].name}; both are kept.")
-                        continue
-                    }
+                // What they did goes to the blocks they did it to, and what was typed stays.
+                let base: Vec<u8> = if a.files[i].had { a.files[i].base.clone() } else { Vec.new<u8>() }
+                let both = grove.core.merge_pages(base.view_of(), data.view_of(), theirs.view_of())
+                if !both.whole {
+                    if (try grove.core.backup(a.g.dir, rel, theirs, grove.core.backup_stamp())) is .Err(e) { failed = e.message.clone(); break }
                 }
-                if (try grove.core.backup(a.g.dir, rel, theirs, grove.core.backup_stamp())) is .Err(e) { failed = e.message.clone(); break }
+                a.take_page(i, both.data.clone())
                 a.files[i].base = theirs.clone()
                 a.files[i].had = true
-                a.say("$rel was changed by another program; its version is kept in grove/bak.")
+                a.files[i].dirty = true
+                data = both.data.clone()
+                a.say(if both.whole { "Another program changed ${a.g.pages[i].name}; both changes are kept." }
+                    else { "Another program changed ${a.g.pages[i].name}: both versions are on the page where they differ, and its file is in grove/bak." })
             }
             .Err(e) => {
                 if e.kind != .NotFound { failed = e.message.clone(); break }

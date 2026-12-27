@@ -34,8 +34,9 @@ longer lose or misreport anything.
 - Commands writing at the same moment take turns. Before, one could be told
   it failed although its line was saved, two could each replace the other's
   page, and temporary files were left behind.
-- Lines another program adds to a page you are typing in are kept beside your
-  typing, not moved to the recovery copies.
+- What another program writes to a page you are typing in goes to the blocks
+  it was written to, beside your typing. Where the two can't both apply, both
+  versions are on the page.
 - Settings › Agent says when an old `grove` command was left, and the first
   launch no longer installs the skill where the command could not be.
 - What a shortcut press did is shown wherever Settings › Shortcuts is

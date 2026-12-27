@@ -1,126 +1,476 @@
-/// Putting together two changes to one page when one of them only added lines: an agent's new
-/// block or property line, and what the person is typing in the window.
+/// Putting together what another program wrote to a page and what is being typed in the window,
+/// block by block. A block is known by its `id::`, else by words that only it has; a change made
+/// elsewhere goes to that block and no other. Where that can't be shown, both versions are kept:
+/// theirs is added beside. Nothing on the page here is removed.
 namespace grove.core
 
-/// The lines of a page, without their endings.
-priv fn lines_of(data: [u8]) -> Vec<str> {
-    [text_of(data[s.at..s.end].to_vec()) for s in file_lines(data)]
+/// The page with both changes. `whole` is false when something of theirs was not applied as they
+/// did it (a block they removed, or changed where it was also changed here): their file is then
+/// worth keeping.
+pub struct Merged {
+    pub data: Vec<u8>
+    pub whole: bool
 }
 
-priv fn indent_of(line: str) -> u64 {
-    let i: u64 = 0
-    while i < line.len() && (line.byte(i) == ' ' || line.byte(i) == '\t') { i += 1 }
-    i
+/// No block.
+const NONE_: u64 = 0xFFFF_FFFF
+/// Words this long, found once on each side, are taken as the same block wherever it now is.
+const ENOUGH: u64 = 12
+
+/// A block in reading order. Number 0 stands for the page itself.
+priv struct Node_ {
+    at: u32 = 0
+    parent: u64 = 0
+    kids: Vec<u64> = []
+    content: str = ""
+    props: Vec<Prop> = []
+    id: str = ""
+    /// Its words, properties and everything under it.
+    sig: str = ""
 }
 
-priv fn starts_block(line: str) -> bool {
-    let rest = line[indent_of(line)..].clone()
-    rest == "-" || rest.starts_with("- ")
+priv fn header_of(d: Doc) -> Option<u32> {
+    let top = d.children(ROOT)
+    if top.len() > 0 && d.at(top[0]).pre { .Some(top[0]) } else { .None }
 }
 
-/// For each line of `a`, the line of `b` it is in a longest common run of lines, or none.
-priv fn common(a: [str], b: [str]) -> Vec<u64> {
-    let none = b.len()
-    let out: Vec<u64> = [none for _ in 0..a.len()]
-    let head: u64 = 0
-    while head < a.len() && head < b.len() && a[head] == b[head] { out[head] = head; head += 1 }
-    let tail: u64 = 0
-    while tail < a.len() - head && tail < b.len() - head && a[a.len() - 1 - tail] == b[b.len() - 1 - tail] {
-        out[a.len() - 1 - tail] = b.len() - 1 - tail
-        tail += 1
-    }
-    let n = a.len() - head - tail
-    let m = b.len() - head - tail
-    // A page changed throughout: not worth the table, and the safe answer is no match.
-    if n == 0 || m == 0 || n * m > 4_000_000 { return out }
-    let width = m + 1
-    let best: Vec<u32> = [0 for _ in 0..(n + 1) * width]
-    for i0 in 0..n {
-        let i = n - 1 - i0
-        for j0 in 0..m {
-            let j = m - 1 - j0
-            best[i * width + j] = if a[head + i] == b[head + j] { best[(i + 1) * width + j + 1] + 1 }
-                else { std.num.max(best[(i + 1) * width + j], best[i * width + j + 1]) }
-        }
-    }
-    let i: u64 = 0
-    let j: u64 = 0
-    while i < n && j < m {
-        if a[head + i] == b[head + j] { out[head + i] = head + j; i += 1; j += 1 }
-        else if best[(i + 1) * width + j] >= best[i * width + j + 1] { i += 1 }
-        else { j += 1 }
+priv fn flatten(d: Doc) -> Vec<Node_> {
+    let out: Vec<Node_> = [Node_ { at: ROOT }]
+    add_under(d, ROOT, 0, mut out)
+    // An id written twice names neither block.
+    let times = Map.new<str, u64>()
+    for n in out { if n.id.len() > 0 { times.insert(n.id.clone(), (times.get_cloned(n.id) ?? 0) + 1) } }
+    for i in 1..out.len() { if out[i].id.len() > 0 && (times.get_cloned(out[i].id) ?? 0) > 1 { out[i].id = "" } }
+    for back in 1..out.len() {
+        let i = out.len() - back
+        let sig = "${said(out[i])}"
+        for k in out[i].kids { sig.push("\u{2}${out[k].sig}") }
+        sig.push("\u{3}")
+        out[i].sig = move sig
     }
     out
 }
 
-/// Lines `theirs` has that `base` did not, before line `at` of `base`.
-priv struct Added {
-    at: u64
-    lines: Vec<str>
+priv fn add_under(d: Doc, parent: u32, under: u64, mut out: Vec<Node_>) {
+    for kid in d.children(parent) {
+        let b = d.at(kid)
+        if b.pre { continue }
+        let i = out.len()
+        out.push(Node_ { at: kid, parent: under, content: b.content.clone(), props: b.props.clone(), id: b.id.clone() })
+        out[under].kids.push(i)
+        add_under(d, kid, i, mut out)
+    }
 }
 
-/// When `theirs` is `base` with lines only added, `ours` with those lines added too. None when
-/// they changed or took away a line, or added a property line to one `ours` no longer has: then
-/// the two can't both be kept this way.
-pub fn merge_added(base: [u8], ours: [u8], theirs: [u8]) -> Option<Vec<u8>> {
-    let was = lines_of(base)
-    let now = lines_of(theirs)
-    let mine = lines_of(ours)
-    // `theirs` must hold every line of `base`, in order.
-    let added: Vec<Added> = []
-    let k: u64 = 0
-    let hunk: Vec<str> = []
-    for line in now {
-        if k < was.len() && was[k] == line {
-            if hunk.len() > 0 { added.push(Added { at: k, lines: move hunk }); hunk = [] }
-            k += 1
-        } else {
-            // Property lines go with the block above them, a new block wherever its place is.
-            if hunk.len() > 0 && starts_block(line) && !starts_block(hunk[0]) { added.push(Added { at: k, lines: move hunk }); hunk = [] }
-            hunk.push(line.clone())
+/// A block's words and properties, to compare by.
+priv fn said(n: Node_) -> str {
+    let out = n.content.clone()
+    for p in n.props { out.push("\u{1}${p.key}\u{1}${p.value}") }
+    out
+}
+
+/// Which block of `b` each block of `a` is, both ways.
+priv struct Match_ {
+    to: Vec<u64>
+    from: Vec<u64>
+    found: u64 = 0
+}
+
+priv fn Match_.pair(mut m: Match_, i: u64, j: u64) {
+    if m.to[i] != NONE_ || m.from[j] != NONE_ { return }
+    m.to[i] = j
+    m.from[j] = i
+    m.found += 1
+}
+
+/// A block with an id is only that id's; one without may be given one.
+priv fn may_be(a: Node_, b: Node_) -> bool { a.id == b.id || a.id.len() == 0 }
+
+/// Pairs, wherever they are, the blocks whose words are long enough to be their own and are
+/// written once on each side.
+priv fn pair_unique(mut m: Match_, a: Vec<Node_>, b: Vec<Node_>) {
+    let times = Map.new<str, u64>()
+    for i in 1..a.len() { times.insert(a[i].content.clone(), (times.get_cloned(a[i].content) ?? 0) + 1) }
+    let others = Map.new<str, u64>()
+    let there = Map.new<str, u64>()
+    for j in 1..b.len() {
+        others.insert(b[j].content.clone(), (others.get_cloned(b[j].content) ?? 0) + 1)
+        there.insert(b[j].content.clone(), j)
+    }
+    for i in 1..a.len() {
+        if a[i].content.len() < ENOUGH { continue }
+        if (times.get_cloned(a[i].content) ?? 0) != 1 || (others.get_cloned(a[i].content) ?? 0) != 1 { continue }
+        let j = there.get_cloned(a[i].content) ?? 0
+        if may_be(a[i], b[j]) { m.pair(i, j) }
+    }
+}
+
+/// Pairs children of two paired blocks by `key`, in order, where both have as many of it: with
+/// more on one side, which is which can't be told.
+priv fn pair_kids(mut m: Match_, a: Vec<Node_>, b: Vec<Node_>, p: u64, q: u64, key: (Node_) -> str) {
+    let ours = Map.new<str, Vec<u64>>()
+    for j in b[q].kids {
+        if m.from[j] != NONE_ { continue }
+        let k = key(b[j])
+        let list = ours.get_cloned(k) ?? Vec.new<u64>()
+        list.push(j)
+        ours.insert(move k, move list)
+    }
+    let times = Map.new<str, u64>()
+    for i in a[p].kids { if m.to[i] == NONE_ { let k = key(a[i]); times.insert(k.clone(), (times.get_cloned(k) ?? 0) + 1) } }
+    let used = Map.new<str, u64>()
+    for i in a[p].kids {
+        if m.to[i] != NONE_ { continue }
+        let k = key(a[i])
+        let list = ours.get_cloned(k) ?? Vec.new<u64>()
+        if list.len() != (times.get_cloned(k) ?? 0) { continue }
+        let n = used.get_cloned(k) ?? 0
+        used.insert(k.clone(), n + 1)
+        if may_be(a[i], b[list[n]]) { m.pair(i, list[n]) }
+    }
+}
+
+/// The words of a block without its task marker.
+priv fn unmarked(n: Node_) -> str {
+    let t = n.content.clone()
+    for mark in ["TODO ", "DOING ", "DONE ", "LATER ", "NOW ", "WAITING ", "CANCELED "] { if t.starts_with(mark) { return t[mark.len()..].clone() } }
+    t
+}
+
+/// Whether one text reads as an edit of the other: half of the shorter is at their start or end.
+priv fn alike(a: str, b: str) -> bool {
+    let x: [u8] = a
+    let y: [u8] = b
+    let short = std.num.min(x.len(), y.len())
+    let head: u64 = 0
+    while head < short && x[head] == y[head] { head += 1 }
+    let tail: u64 = 0
+    while tail < short - head && x[x.len() - 1 - tail] == y[y.len() - 1 - tail] { tail += 1 }
+    short > 0 && (head + tail) * 2 >= short
+}
+
+/// Pairs a reworded block: the only unpaired one between the same two neighbours on both sides.
+/// One with an id keeps it, so it is never paired here.
+priv fn pair_reworded(mut m: Match_, a: Vec<Node_>, b: Vec<Node_>, p: u64, q: u64) {
+    let kids = a[p].kids.len()
+    for n in 0..kids {
+        let i = a[p].kids[n]
+        if m.to[i] != NONE_ || a[i].id.len() > 0 { continue }
+        if n > 0 && m.to[a[p].kids[n - 1]] == NONE_ || n + 1 < kids && m.to[a[p].kids[n + 1]] == NONE_ { continue }
+        let after = if n > 0 { m.to[a[p].kids[n - 1]] } else { NONE_ }
+        let before = if n + 1 < kids { m.to[a[p].kids[n + 1]] } else { NONE_ }
+        // Where the neighbours are among the other's children, and what lies between.
+        let lo: u64 = 0
+        let hi = b[q].kids.len()
+        let lost = false
+        if after != NONE_ { match position_in(b[q].kids, after) { .Some(x) => lo = x + 1, .None => lost = true } }
+        if before != NONE_ { match position_in(b[q].kids, before) { .Some(x) => hi = x, .None => lost = true } }
+        if lost || hi != lo + 1 { continue }
+        let j = b[q].kids[lo]
+        if m.from[j] == NONE_ && b[j].id.len() == 0 && alike(unmarked(a[i]), unmarked(b[j])) { m.pair(i, j) }
+    }
+}
+
+priv fn position_in(list: Vec<u64>, x: u64) -> Option<u64> {
+    for i in 0..list.len() { if list[i] == x { return .Some(i) } }
+    .None
+}
+
+priv fn match_blocks(a: Vec<Node_>, b: Vec<Node_>) -> Match_ {
+    let m = Match_ { to: [NONE_ for _ in 0..a.len()], from: [NONE_ for _ in 0..b.len()] }
+    m.pair(0, 0)
+    let ids = Map.new<str, u64>()
+    for j in 1..b.len() { if b[j].id.len() > 0 { ids.insert(b[j].id.clone(), j) } }
+    for i in 1..a.len() { if a[i].id.len() > 0 { if ids.get_cloned(a[i].id) is .Some(j) { m.pair(i, j) } } }
+    pair_unique(mut m, a, b)
+    // Then under each paired block, until nothing more is found.
+    let before: u64 = 0
+    while m.found != before {
+        before = m.found
+        for p in 0..a.len() {
+            let q = m.to[p]
+            if q == NONE_ { continue }
+            pair_kids(mut m, a, b, p, q, { n => n.sig.clone() })
+            pair_kids(mut m, a, b, p, q, { n => said(n) })
+            pair_kids(mut m, a, b, p, q, { n => n.content.clone() })
+            pair_reworded(mut m, a, b, p, q)
         }
     }
-    if k < was.len() { return .None }
-    if hunk.len() > 0 { added.push(Added { at: k, lines: move hunk }) }
-    let kept = common(was.view_of(), mine.view_of())
-    let gone = mine.len()
-    // Where each hunk goes in ours, never before the one ahead of it.
-    let places: Vec<u64> = []
-    let floor: u64 = 0
-    for h in added {
-        // Just after the nearest line before it that ours still has.
-        let after: u64 = 0
-        let back = h.at
-        while back > 0 {
-            back -= 1
-            if kept[back] != gone { after = kept[back] + 1; break }
+    m
+}
+
+// ---- properties and the header
+
+priv fn value_of(props: Vec<Prop>, key: str) -> Option<str> {
+    for p in props { if p.key == key { return .Some(p.value.clone()) } }
+    .None
+}
+
+/// A comma list with what either side has.
+priv fn both_of(a: str, b: str) -> str {
+    let out: Vec<str> = []
+    for part in std.text.split("$a,$b", ",") {
+        let one = trim(part).to_owned()
+        if one.len() > 0 && !out.contains(one) { out.push(move one) }
+    }
+    std.text.join(out, ", ")
+}
+
+priv fn is_list(key: str) -> bool { key == "alias" || key == "tags" || key == "Aliases" || key == "Tags" }
+
+priv struct Props_ {
+    props: Vec<Prop>
+    /// Both sides set a key, each its own way.
+    clash: bool = false
+}
+
+/// What they changed of `was`, applied to `mine`.
+priv fn merged_props(was: Vec<Prop>, theirs: Vec<Prop>, mine: Vec<Prop>) -> Props_ {
+    let out = Props_ { props: mine.clone() }
+    let keys: Vec<str> = []
+    for p in theirs { keys.push(p.key.clone()) }
+    for p in was { if !keys.contains(p.key) { keys.push(p.key.clone()) } }
+    for key in keys {
+        let t = value_of(theirs, key)
+        let b = value_of(was, key)
+        let o = value_of(mine, key)
+        if t == b || t == o { continue }
+        let value = t.clone()
+        if o != b {
+            // How a block is folded is the window's to say.
+            if key == "collapsed" { continue }
+            if is_list(key) { value = .Some(both_of(o ?? "", t ?? "")) }
+            else { out.clash = true; continue }
         }
-        let at = std.num.max(after, floor)
-        let first = h.lines[0].clone()
-        if starts_block(first) {
-            // A new block goes past what ours added under the same parent.
-            let until: u64 = gone
-            let on = h.at
-            while on < was.len() {
-                if kept[on] != gone { until = kept[on]; break }
-                on += 1
+        match value {
+            .Some(v) => {
+                let found = false
+                for i in 0..out.props.len() { if out.props[i].key == key { out.props[i].value = v.clone(); found = true } }
+                if !found { out.props.push(Prop { key: key.clone(), value: v.clone() }) }
             }
-            let deep = indent_of(first)
-            while at < until && !(starts_block(mine[at]) && indent_of(mine[at]) < deep) { at += 1 }
-        } else if h.at > 0 && kept[h.at - 1] == gone {
-            return .None
+            .None => out.props.retain { p => p.key != key },
         }
-        places.push(at)
-        floor = at
     }
-    let out: Vec<u8> = []
-    let next: u64 = 0
-    for i in 0..mine.len() + 1 {
-        while next < added.len() && places[next] == i {
-            for line in added[next].lines { out.push_str(line); out.push('\n') }
-            next += 1
+    out
+}
+
+/// The name a header line gives its value, as in `Aliases: a, b`.
+priv fn header_key(line: str) -> str {
+    let at = std.text.find_byte_in(line, 0, line.len(), ':')
+    if at == 0 || at == line.len() { "" } else { line[..at].clone() }
+}
+
+priv fn line_with(lines: Vec<str>, key: str) -> Option<u64> {
+    if key.len() == 0 { return .None }
+    for i in 0..lines.len() { if header_key(lines[i]) == key { return .Some(i) } }
+    .None
+}
+
+priv struct Text_ {
+    text: str
+    whole: bool = true
+}
+
+/// The header's lines with those they added or changed: a `Name: value` line takes its place.
+priv fn merged_lines(was: str, theirs: str, mine: str) -> Text_ {
+    let b = std.text.split(was, "\n")
+    let t = std.text.split(theirs, "\n")
+    let o = std.text.split(mine, "\n")
+    let out = Text_ { text: "" }
+    let lines = [x.clone() for x in o if x.len() > 0]
+    for line in t {
+        if line.len() == 0 || b.contains(line) || lines.contains(line) { continue }
+        let key = header_key(line)
+        match line_with(lines, key) {
+            .Some(i) => {
+                let old = line_with(b, key)
+                if old is .Some(k) && b[k] == lines[i] { lines[i] = line.clone() }
+                else if is_list(key) { lines[i] = "$key: ${both_of(lines[i][key.len() + 1..].clone(), line[key.len() + 1..].clone())}" }
+                else { lines.push(line.clone()); out.whole = false }
+            }
+            .None => lines.push(line.clone()),
         }
-        if i < mine.len() { out.push_str(mine[i]); out.push('\n') }
     }
-    .Some(move out)
+    // A line they took away stays.
+    for line in b { if line.len() > 0 && !t.contains(line) && lines.contains(line) && line_with(t, header_key(line)) is .None { out.whole = false } }
+    out.text = std.text.join(lines, "\n")
+    out
+}
+
+priv fn set_block(mut d: Doc, at: u32, content: str, move props: Vec<Prop>) {
+    let i = at.to_u64()
+    d.blocks[i].content = content.clone()
+    d.blocks[i].props = move props
+    d.blocks[i].edited = true
+    d.blocks[i].finalize()
+}
+
+priv fn merge_header(base: Doc, theirs: Doc, mut mine: Doc) -> bool {
+    let was = match header_of(base) { .Some(at) => (base.at(at).content.clone(), base.at(at).props.clone()), .None => ("", Vec.new<Prop>()) }
+    let now = match header_of(theirs) { .Some(at) => (theirs.at(at).content.clone(), theirs.at(at).props.clone()), .None => ("", Vec.new<Prop>()) }
+    let (bc, bp) = was
+    let (tc, tp) = now
+    if tc == bc && tp == bp { return true }
+    match header_of(mine) {
+        .Some(at) => {
+            let oc = mine.at(at).content.clone()
+            let op = mine.at(at).props.clone()
+            let lines = merged_lines(bc, tc, oc)
+            let props = merged_props(bp, tp, op)
+            let whole = lines.whole && !props.clash
+            if lines.text != oc || props.props != op { set_block(mut mine, at, lines.text, props.props.clone()) }
+            whole
+        }
+        .None => {
+            if tc.len() == 0 && tp.len() == 0 { return false }
+            let at = mine.add(Block { pre: true, content: tc.clone(), props: tp.clone(), edited: true, depth: -1 })
+            mine.blocks[at.to_u64()].finalize()
+            mine.insert_child(ROOT, 0, at)
+            bc.len() == 0 && bp.len() == 0
+        }
+    }
+}
+
+// ---- the merge
+
+priv struct Merging_ {
+    theirs: Vec<Node_>
+    /// Their block's number in base, or none.
+    in_base: Vec<u64>
+    /// A base block's number in ours, or none.
+    in_mine: Vec<u64>
+    mine_at: Vec<u32>
+    /// Their block's block here, once it has one.
+    here: Vec<u32>
+    /// Those added here by this merge.
+    added: Vec<bool>
+    doc: Doc
+    whole: bool = true
+}
+
+priv fn index_in(d: Doc, parent: u32, id: u32) -> Option<u64> {
+    let kids = d.children(parent)
+    for i in 0..kids.len() { if kids[i] == id { return .Some(i) } }
+    .None
+}
+
+/// A new block under `parent` where theirs has it: after the one added before it, else before the
+/// one that followed it, else at the end.
+priv fn Merging_.add(mut m: Merging_, t: u64, parent: u32, content: str, move props: Vec<Prop>) -> u32 {
+    let at = m.doc.add(Block.made(content.clone()))
+    set_block(mut m.doc, at, content, move props)
+    let siblings = m.theirs[m.theirs[t].parent].kids.clone()
+    let i = position_in(siblings, t) ?? 0
+    let place: Option<u64> = .None
+    if i > 0 {
+        let s = siblings[i - 1]
+        if m.added[s] { if index_in(m.doc, parent, m.here[s]) is .Some(x) { place = .Some(x + 1) } }
+    }
+    if place is .None {
+        for k in i + 1..siblings.len() {
+            let b = m.in_base[siblings[k]]
+            if b == NONE_ || m.in_mine[b] == NONE_ { continue }
+            if index_in(m.doc, parent, m.mine_at[m.in_mine[b]]) is .Some(x) { place = .Some(x); break }
+        }
+    }
+    m.doc.insert_child(parent, place ?? m.doc.children(parent).len(), at)
+    at
+}
+
+/// The block here their `t` sits under; a parent that is gone here is written again, so what is
+/// under it still reads as it did.
+priv fn Merging_.parent_for(mut m: Merging_, t: u64) -> u32 {
+    if t == 0 { return ROOT }
+    if m.here[t] != ROOT { return m.here[t] }
+    let above = m.parent_for(m.theirs[t].parent)
+    let at = m.add(t, above, m.theirs[t].content.clone(), [])
+    m.here[t] = at
+    m.added[t] = true
+    m.whole = false
+    at
+}
+
+/// Their version of a block, beside the one here (or in its place in the outline), with
+/// `theirs` for properties.
+priv fn Merging_.keep_beside(mut m: Merging_, t: u64, mine: Option<u32>, move props: Vec<Prop>) {
+    let n = m.theirs[t].content.clone()
+    let parent = m.parent_for(m.theirs[t].parent)
+    let at = m.add(t, parent, n, move props)
+    if mine is .Some(o) {
+        if index_in(m.doc, parent, o) is .Some(i) {
+            if index_in(m.doc, parent, at) is .Some(x) {
+                m.doc.remove_child(parent, x)
+                m.doc.insert_child(parent, if x < i { i } else { i + 1 }, at)
+            }
+        }
+    } else {
+        m.here[t] = at
+        m.added[t] = true
+    }
+    m.whole = false
+}
+
+/// `ours` with what `theirs` did to `base`.
+pub fn merge_pages(base: [u8], ours: [u8], theirs: [u8]) -> Merged {
+    let was = parse(base)
+    let now = parse(theirs)
+    let mine = parse(ours)
+    let b = flatten(was)
+    let t = flatten(now)
+    let o = flatten(mine)
+    let to_theirs = match_blocks(b, t)
+    let to_mine = match_blocks(b, o)
+    let in_header = merge_header(was, now, mut mine)
+    let count = t.len()
+    let m = Merging_ {
+        theirs: move t, in_base: to_theirs.from.clone(), in_mine: to_mine.to.clone(),
+        mine_at: [n.at for n in o], here: [ROOT for _ in 0..count], added: [false for _ in 0..count],
+        doc: move mine, whole: in_header,
+    }
+    // Ids already here: a block that reached both sides is not written twice.
+    let known = Map.new<str, u64>()
+    for i in 1..o.len() { if o[i].id.len() > 0 { known.insert(o[i].id.clone(), i) } }
+    for i in 1..count {
+        let n = m.theirs[i].content.clone()
+        let props = m.theirs[i].props.clone()
+        let from = m.in_base[i]
+        if from == NONE_ {
+            if known.get_cloned(m.theirs[i].id) is .Some(k) && said(o[k]) == said(m.theirs[i]) { m.here[i] = o[k].at; continue }
+            let parent = m.parent_for(m.theirs[i].parent)
+            // The id stays one block's.
+            if known.contains(m.theirs[i].id) { props.retain { p => p.key != "id" }; m.whole = false }
+            let at = m.add(i, parent, n, move props)
+            m.here[i] = at
+            m.added[i] = true
+            continue
+        }
+        let at = m.in_mine[from]
+        if at != NONE_ { m.here[i] = o[at].at }
+        let reworded = n != b[from].content
+        if !reworded && props == b[from].props { continue }
+        if at == NONE_ {
+            // Deleted here. New words of theirs are still wanted; a mark on a fact is not.
+            if reworded || b[from].id.len() == 0 { m.keep_beside(i, .None, props) } else { m.whole = false }
+            continue
+        }
+        let here = o[at].content.clone()
+        let merged = merged_props(b[from].props, props, o[at].props)
+        if merged.clash {
+            // Each block says one thing: theirs goes whole beside ours, which keeps its id.
+            let copy = [p.clone() for p in props if p.key != "id" && p.key != "collapsed"]
+            m.keep_beside(i, .Some(o[at].at), move copy)
+            continue
+        }
+        let both = reworded && here != b[from].content && here != n
+        let content = if reworded && !both { n.clone() } else { here.clone() }
+        if content != here || merged.props != o[at].props { set_block(mut m.doc, o[at].at, content, merged.props.clone()) }
+        if both {
+            // Their marks are on the block now; only their words go beside it.
+            let copy = [p.clone() for p in props if p.key != "id" && p.key != "collapsed" && value_of(b[from].props, p.key) == .Some(p.value.clone())]
+            m.keep_beside(i, .Some(o[at].at), move copy)
+        }
+    }
+    // What they removed stays.
+    for i in 1..b.len() { if to_theirs.to[i] == NONE_ && m.in_mine[i] != NONE_ { m.whole = false } }
+    Merged { data: m.doc.to_bytes(), whole: m.whole }
 }

@@ -2,14 +2,25 @@
 /// and each waits its turn. Temporary folders only.
 namespace grove.app
 
+fn Sit.file_unsaved(h: Sit, rel: str) -> str needs { World } {
+    match try grove.core.read_file("${h.dir}/$rel") { .Ok(b) => grove.core.text_of(b), .Err(_) => "(none)" }
+}
+
 fn joined(base: str, ours: str, theirs: str) -> str {
     let b: [u8] = base
     let o: [u8] = ours
     let t: [u8] = theirs
-    match grove.core.merge_added(b, o, t) { .Some(d) => grove.core.text_of(d), .None => "(no)" }
+    grove.core.text_of(grove.core.merge_pages(b, o, t).data)
 }
 
-test "lines only added by one side go into what the other changed" {
+fn whole(base: str, ours: str, theirs: str) -> bool {
+    let b: [u8] = base
+    let o: [u8] = ours
+    let t: [u8] = theirs
+    grove.core.merge_pages(b, o, t).whole
+}
+
+test "what one side added goes into what the other changed" {
     // A new block at the end, while the last block is typed on.
     assert joined("- a\n- b\n", "- a\n- bee\n", "- a\n- b\n- new\n") == "- a\n- bee\n- new\n"
     // It goes past a child typed under the last block, so the child keeps its parent.
@@ -18,11 +29,23 @@ test "lines only added by one side go into what the other changed" {
     assert joined("- a\n  id:: 1\n", "- a!\n  id:: 1\n\t- mine\n", "- a\n  id:: 1\n  replaced:: today\n- b\n") == "- a!\n  id:: 1\n  replaced:: today\n\t- mine\n- b\n"
     // A child added under a block that has one typed after it.
     assert joined("- a\n- z\n", "- a\n- typed\n- z\n", "- a\n\t- child\n- z\n") == "- a\n\t- child\n- typed\n- z\n"
-    // A block they changed or removed is not theirs to add to.
-    assert joined("- a\n- b\n", "- a\n- b!\n", "- a\n- B\n- new\n") == "(no)"
-    assert joined("- a\n- b\n", "- a\n- b\n", "- a\n") == "(no)"
-    // A property for a block that is gone here can't be placed.
-    assert joined("- a\n  id:: 1\n- b\n", "- b\n", "- a\n  id:: 1\n  replaced:: today\n- b\n") == "(no)"
+    assert whole("- a\n- b\n", "- a\n- bee\n", "- a\n- b\n- new\n")
+    // A page's line endings stay.
+    assert joined("- a\r\n", "- a!\r\n", "- a\r\n- new\r\n") == "- a!\r\n- new\r\n"
+}
+
+test "where the two can't both be applied, both versions are on the page" {
+    // Both reworded one block.
+    assert joined("- alpha\n- b\n", "- alpha one\n- b\n", "- alpha two\n- b\n") == "- alpha one\n- alpha two\n- b\n"
+    assert !whole("- alpha\n- b\n", "- alpha one\n- b\n", "- alpha two\n- b\n")
+    // What they removed stays.
+    assert joined("- a\n- b\n", "- a\n- b\n", "- a\n") == "- a\n- b\n" && !whole("- a\n- b\n", "- a\n- b\n", "- a\n")
+    // A mark on a fact deleted here goes with it, and marks nothing else.
+    assert joined("- a\n  id:: 1\n- b\n", "- b\n", "- a\n  id:: 1\n  replaced:: today\n- b\n") == "- b\n"
+    // Two blocks that read the same, one deleted here: which was marked can't be told.
+    assert joined("- x\n- same\n- same\n", "- x\n- same\n", "- x\n- same\n  replaced:: today\n- same\n") == "- x\n- same\n- same\n  replaced:: today\n"
+    // Their change under a block deleted here brings its parent's words back with it.
+    assert joined("- never do this\n", "- x\n", "- never do this\n\t- drop the database\n") == "- x\n- never do this\n\t- drop the database\n"
 }
 
 test "what another program adds to a page being typed on is kept beside the typing" {
@@ -76,6 +99,277 @@ test "a page made elsewhere while typing is taken in at once, and the typing sav
         assert std.sys.Clock.wall().ns - started < 3_000_000_000
         assert h.a.g.find("Elsewhere") is .Some(_)
         assert h.file("pages/p.md") == "- first!\n"
+        clear_folder(home)
+    } }
+}
+
+// ---- random changes on both sides
+
+struct Item_ { was: str, text: str, id: str, depth: u64, marked: bool = false }
+
+struct Dice_ { seed: u64 }
+
+fn Dice_.roll(mut d: Dice_, n: u64) -> u64 {
+    d.seed = (d.seed * 1103515245 + 12345) % 2147483648
+    (d.seed / 65536) % n
+}
+
+fn rendered(items: Vec<Item_>, aliases: str) -> str {
+    let out = "#Project\nAliases: $aliases\n"
+    for it in items {
+        let tabs = std.text.repeat("\t", it.depth)
+        out.push("$tabs- ${it.text}\n")
+        if it.id.len() > 0 { out.push("$tabs  id:: ${it.id}\n$tabs  added:: 2026-12-01\n$tabs  source:: codex\n") }
+        if it.marked { out.push("$tabs  replaced:: 2026-12-02\n") }
+    }
+    out
+}
+
+/// Past the block at `i` and what is under it.
+fn subtree_end(items: Vec<Item_>, i: u64) -> u64 {
+    let j = i + 1
+    while j < items.len() && items[j].depth > items[i].depth { j += 1 }
+    j
+}
+
+/// One thing the person does in the window.
+fn person_does(mut items: Vec<Item_>, mut d: Dice_, round: u64, step: u64) {
+    if items.len() == 0 { return }
+    let i = d.roll(items.len())
+    let what = d.roll(5)
+    if what == 0 {
+        items[i].text.push(" typed")
+    } else if what == 1 {
+        let end = subtree_end(items, i)
+        for _ in i..end { let _ = items.try_remove(i) }
+    } else if what == 2 {
+        // Up past the sibling before it, with what is under it.
+        let k = i
+        while k > 0 && items[k - 1].depth > items[i].depth { k -= 1 }
+        if k == 0 || items[k - 1].depth != items[i].depth { return }
+        let to = k - 1
+        let end = subtree_end(items, i)
+        for n in 0..end - i {
+            let moved = items[i + n].clone()
+            let _ = items.try_remove(i + n)
+            let _ = try items.insert(to + n, moved)
+        }
+    } else if what == 3 {
+        let _ = try items.insert(subtree_end(items, i), Item_ { was: "mine$round.$step", text: "mine$round.$step", id: "", depth: items[i].depth })
+    } else {
+        if i == 0 || items[i].depth > items[i - 1].depth { return }
+        let end = subtree_end(items, i)
+        for n in i..end { items[n].depth += 1 }
+    }
+}
+
+/// What a round got wrong, or "".
+fn round_of(n: u64) -> str {
+    let d = Dice_ { seed: n * 7919 + 17 }
+    let base: Vec<Item_> = []
+    let depth: u64 = 0
+    for k in 0..3 + d.roll(7) {
+        let text = if d.roll(4) == 0 { "the same words" } else { "fact number $k stays" }
+        let id = if d.roll(2) == 0 { "id$k" } else { "" }
+        base.push(Item_ { was: "$k", text, id, depth })
+        depth = if d.roll(3) == 0 { depth + 1 } else if depth > 0 && d.roll(2) == 0 { depth - 1 } else { depth }
+    }
+    let mine = [x.clone() for x in base]
+    for step in 0..1 + d.roll(3) { person_does(mut mine, mut d, n, step) }
+    let theirs = [x.clone() for x in base]
+    let aliases = "hb"
+    let marked: Vec<u64> = []
+    let reworded: Vec<u64> = []
+    let added: Vec<str> = []
+    for step in 0..1 + d.roll(3) {
+        let what = d.roll(4)
+        if what < 2 {
+            let i = d.roll(base.len())
+            let at: Option<u64> = .None
+            for j in 0..theirs.len() { if theirs[j].was == "$i" { at = .Some(j) } }
+            if at is .Some(j) {
+                if what == 0 && !theirs[j].marked { theirs[j].marked = true; marked.push(i) }
+                if what == 1 && !reworded.contains(i) { theirs[j].text.push(" theirs"); reworded.push(i) }
+            }
+        } else if what == 2 {
+            added.push("theirs$n.$step")
+            theirs.push(Item_ { was: "new", text: "theirs$n.$step", id: "n$step", depth: 0 })
+        } else {
+            aliases = "hb, harbour"
+        }
+    }
+    let b: [u8] = rendered(base, "hb")
+    let o: [u8] = rendered(mine, "hb")
+    let t: [u8] = rendered(theirs, aliases)
+    let got = grove.core.parse(grove.core.merge_pages(b, o, t).data.view_of())
+    let blocks: Vec<grove.core.Block> = []
+    let head = ""
+    got.walk { id, _path =>
+        let k = got.at(id)
+        if k.pre { head = k.content.clone() } else { blocks.push(grove.core.Block { content: k.content.clone(), id: k.id.clone(), props: k.props.clone() }) }
+    }
+    if aliases != "hb" && !head.contains("harbour") { return "the header lost a name" }
+    // A mark is on the fact it was made to, and on no other.
+    for k in blocks {
+        if !is_marked(k) { continue }
+        let meant = false
+        for i in marked {
+            let was = base[i]
+            if was.id.len() > 0 && k.id == was.id { meant = true }
+            if was.id.len() == 0 && k.id.len() == 0 && k.content.replace(" typed", "").replace(" theirs", "") == was.text { meant = true }
+        }
+        if !meant { return "a mark on the wrong block: ${k.content}" }
+    }
+    for i in marked {
+        let was = base[i]
+        let kept = false
+        for x in mine { if x.was == was.was { kept = true } }
+        if !kept || was.id.len() == 0 { continue }
+        let there = false
+        for k in blocks { if k.id == was.id && is_marked(k) { there = true } }
+        if !there { return "a mark was lost: ${was.text}" }
+    }
+    for text in added {
+        let times: u64 = 0
+        for k in blocks { if k.content == text { times += 1 } }
+        if times != 1 { return "their new block is there $times times" }
+    }
+    for i in reworded { if !holds(blocks, "${base[i].text} theirs") { return "their words are gone: ${base[i].text}" } }
+    // As many blocks say each thing as were typed; blocks that read alike can't be told apart.
+    for x in mine {
+        let need: u64 = 0
+        for y in mine { if y.text == x.text { need += 1 } }
+        let gave_way = false
+        for i in reworded { if base[i].text == x.text { gave_way = true } }
+        let have: u64 = 0
+        for k in blocks { if k.content == x.text || gave_way && k.content == "${x.text} theirs" { have += 1 } }
+        if have < need { return "typed words are gone: ${x.text}" }
+    }
+    ""
+}
+
+fn is_marked(k: grove.core.Block) -> bool {
+    for p in k.props { if p.key == "replaced" { return true } }
+    false
+}
+
+fn holds(blocks: Vec<grove.core.Block>, text: str) -> bool {
+    for k in blocks { if k.content == text { return true } }
+    false
+}
+
+fn rounds(from: u64, to: u64) -> (u64, str) {
+    let wrong: u64 = 0
+    let first = ""
+    for n in from..to {
+        let why = round_of(n)
+        if why.len() > 0 { wrong += 1; if first.len() == 0 { first = "round $n: $why" } }
+    }
+    (wrong, first)
+}
+
+test "4000 rounds of changes on both sides put nothing in the wrong place and lose nothing" {
+    let (wrong, first) = rounds(0, 4000)
+    assert first == ""
+    assert wrong == 0
+}
+
+// ---- a change made elsewhere lands on its own block, or on none
+
+fn facts(a: str, b: str, c: str) -> str {
+    let stamp = "\n  added:: 2026-12-01\n  source:: codex\n"
+    "#Project\n- $a$stamp- $b$stamp- $c$stamp"
+}
+
+/// The lines of the block whose first line is `first`.
+fn block_of(page: str, first: str) -> str {
+    let out = ""
+    let inside = false
+    for line in std.text.split(page, "\n") {
+        let t = grove.core.trim(line).to_owned()
+        if t == "-" || t.starts_with("- ") { inside = t == "- $first" }
+        if inside { out.push("$t\n") }
+    }
+    out
+}
+
+/// What was typed stays unsaved while `theirs` is written; then it is saved.
+fn saved_over(move h: Sit, rel: str, theirs: str) -> (Sit, str) needs { World } {
+    let _ = try grove.core.write_atomic("${h.dir}/$rel", theirs)
+    let page = h.file(rel)
+    (move h, page)
+}
+
+fn memory_page() -> str {
+    "#Project\n- Deploy\n  id:: d\n  added:: 2026-12-01\n  source:: codex\n- Staging\n  id:: s\n  added:: 2026-12-01\n  source:: codex\n- Approves\n  id:: p\n  added:: 2026-12-01\n  source:: codex\n"
+}
+
+/// `page` with a line added after the block with this id.
+fn marked(page: str, id: str, line: str) -> str {
+    let after = "  id:: $id\n  added:: 2026-12-01\n  source:: codex\n"
+    page.replace(after, "$after  $line\n")
+}
+
+test "a fact retracted while it is moved in the window is the one marked" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", memory_page())])?
+        h.page("p")
+        assert h.at("Staging")
+        h.key("Alt+Shift+Up")
+        let (h, page) = saved_over(move h, "pages/p.md", marked(memory_page(), "s", "replaced:: 2026-12-02"))
+        assert page.starts_with("#Project\n- Staging\n")
+        assert block_of(page, "Staging").contains("replaced:: 2026-12-02")
+        assert !block_of(page, "Deploy").contains("replaced::") && !block_of(page, "Approves").contains("replaced::")
+        clear_folder(home)
+    } }
+}
+
+test "a fact replaced while the window deletes it: the new one is on the page, nothing else is marked" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", memory_page())])?
+        h.page("p")
+        let without = "#Project\n- Deploy\n  id:: d\n  added:: 2026-12-01\n  source:: codex\n- Approves\n  id:: p\n  added:: 2026-12-01\n  source:: codex\n"
+        assert h.at("Deploy")
+        h.a.act(Act.OpenPage { name: "p" })
+        let p = h.a.g.find("p") ?? NONE
+        h.a.g.pages[p.to_u64()].doc.remove_child(grove.core.ROOT, 2)
+        h.a.touch(p)
+        let theirs = "${marked(memory_page(), "s", "replaced:: 2026-12-02")}- Staging is new\n  id:: n\n  added:: 2026-12-02\n  source:: claude\n"
+        let (h, page) = saved_over(move h, "pages/p.md", theirs)
+        assert page.contains("- Staging is new\n  id:: n\n")
+        assert !page.contains("replaced::") && !page.contains("- Staging\n")
+        clear_folder(home)
+    } }
+}
+
+test "another name given to a page being typed on stays on its header" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let before = "#Project\nAliases: hb\n- first\n"
+        let h = begin(home, [("pages/p.md", before)])?
+        h.page("p")
+        assert h.at("first")
+        h.type("!")
+        let (h, page) = saved_over(move h, "pages/p.md", "#Project\nAliases: hb, harbour\n- first\n")
+        assert page == "#Project\nAliases: hb, harbour\n- first!\n"
+        clear_folder(home)
+    } }
+}
+
+test "a line appended to today before the window made the day's file is on the page" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- x\n")])?
+        let day = grove.core.journal_name("2026-12-04", h.a.g.format)?
+        h.page(day)
+        h.a.act(Act.StartWriting { page: h.a.g.find(day) ?? NONE })
+        h.go()
+        h.type("mine")
+        assert h.file_unsaved("journals/2026_12_04.md") == "(none)"
+        let (h, page) = saved_over(move h, "journals/2026_12_04.md", "- from an agent\n")
+        assert page == "- mine\n- from an agent\n"
         clear_folder(home)
     } }
 }
