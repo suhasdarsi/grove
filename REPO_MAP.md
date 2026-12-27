@@ -6,6 +6,7 @@
 - macOS 13+, Apple silicon. No iPhone build.
 
 ## Commands
+- Full headless gate: `scripts/check.sh`. Task flow and review rules: `FACTORY.md`.
 `export PATH=$HOME/.blood/bin:$PATH GROVE_NO_OPEN=1 GROVE_GRAPH=$(mktemp -d)`
 - Check: `blood check grove.core|grove.cli|grove.app`; test: `blood test grove.core|grove.cli|grove.app`, one file: `blood test app/layout_tests.blood`
 - Black-box CLI: `python3 verify/run.py` (builds `bin/twig`)

@@ -38,4 +38,6 @@ this repository. They exist because the owner works on the same machine.
 - Tests never read or write a real notes folder: always a temporary
   `GROVE_GRAPH`, and a temporary `HOME`.
 - `DESIGN.md`, `SPEC.md` and `verify/` belong to the reviewer.
-- Commit locally; the reviewer pushes and releases.
+- Commit locally; the reviewer pushes and releases. The one exception: a
+  factory task thread (`FACTORY.md`) pushes its own branch and opens a PR once
+  review passes. Merging and releasing stay with the owner.
