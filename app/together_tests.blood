@@ -59,11 +59,36 @@ test "a save waits while the command holds the folder, and happens after" {
     } }
 }
 
-/// Run by tests/together.py, which writes with many commands meanwhile: the window types into
+// tests/disks.py runs this on FAT and exFAT too, where a reader takes a turn as well.
+test "a page made elsewhere while typing is taken in at once, and the typing saved" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- first\n")])?
+        h.page("p")
+        assert h.at("first")
+        h.type("!")
+        grove.core.write_atomic("${h.dir}/pages/Elsewhere.md", "- made\n")?
+        h.a.tick_clock()
+        h.a.watch_at = 0
+        let started = std.sys.Clock.wall().ns
+        h.a.watch()
+        // Waiting on its own turn would take five seconds.
+        assert std.sys.Clock.wall().ns - started < 3_000_000_000
+        assert h.a.g.find("Elsewhere") is .Some(_)
+        assert h.file("pages/p.md") == "- first!\n"
+        clear_folder(home)
+    } }
+}
+
+/// Run by tests/memory.py, which writes with many commands meanwhile: the window types into
 /// the folder's page Log and saves until the file `stop` appears, then says how far it got.
 test "the window saves while the command writes" {
     provide { World } { provide { std.sys.Env.Test } {
-        let shared = std.sys.Env.var_non_empty("GROVE_TOGETHER") ?? ""
+        // The test's own environment stands in for the real one, so ask a program.
+        let ask = std.sys.command("/usr/bin/printenv")
+        std.sys.arg(mut ask, "GROVE_TOGETHER")
+        let told: Option<std.sys.Output> = try std.sys.Process.run(ask)
+        let shared = match told { .Some(out) => grove.core.trim(out.stdout).to_owned(), .None => "" }
         if shared.len() > 0 {
             let home = made_home()?
             let h = begin(home, [("pages/p.md", "- unused\n")])?

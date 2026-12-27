@@ -177,6 +177,62 @@ priv fn hold_across(path: str, spare: str) -> str needs { std.sys.Fs } fails { E
     held
 }
 
+/// Holds a note of each save by two moves while it is made, so that a writer stopped between
+/// them is put right by the next one.
+const SAVING_DIR: str = "grove/saving"
+
+priv fn from_graph(graph: str, path: str) -> str { if path.starts_with("$graph/") { path[graph.len() + 1..].clone() } else { path.clone() } }
+
+priv fn in_graph(graph: str, path: str) -> str { if path.starts_with("/") { path.clone() } else { std.path.join(graph, path) } }
+
+/// Writes down that the page at `path` is about to be moved to `held`, and answers the note's
+/// path; "" for a file that is not a page, or when it can't be written.
+priv fn note_move(page: str, path: str, held: str) -> str needs { std.sys.Fs } {
+    let .Some(at) = graph_file(page) else { return "" }
+    let (graph, _) = at
+    let dir = "$graph/$SAVING_DIR"
+    if (try { within(graph, SAVING_DIR)?; make_dirs(dir)? }) is .Err(_) { return "" }
+    let (pid, n) = std.sys.Fs.temp_seed("grove")
+    let note = "$dir/$pid-$n"
+    let text: [u8] = "${from_graph(graph, path)}\n${from_graph(graph, held)}\n"
+    if (try std.sys.Fs.write(note, text.to_vec())) is .Err(_) { return "" }
+    note
+}
+
+/// Whether a save was left half made in the folder of notes at `graph`, or is being made.
+pub fn unfinished_save(graph: str) -> bool needs { std.sys.Fs } {
+    for e in std.sys.Fs.list("$graph/$SAVING_DIR") ?? [] { if !e.name.starts_with(".") { return true } }
+    false
+}
+
+/// Puts back the page that a writer stopped between a save's two moves had taken away: it had
+/// not said it saved. Call it holding the folder's lock alone, so that no save is being made.
+pub fn finish_saves(graph: str) needs { std.sys.Fs } {
+    let .Ok(entries) = try std.sys.Fs.list("$graph/$SAVING_DIR") else { return }
+    for e in entries {
+        if e.name.starts_with(".") { continue }
+        let note = "$graph/$SAVING_DIR/${e.name}"
+        let .Ok(data) = try std.sys.Fs.read(note) else { continue }
+        let lines = std.text.split(text_of(data), "\n")
+        // A note cut short was never followed by a move.
+        if lines.len() >= 3 {
+            restore_held(in_graph(graph, lines[0].clone()), in_graph(graph, lines[1].clone()))
+        }
+        let _ = try std.sys.Fs.remove(note)
+    }
+}
+
+priv fn restore_held(page: str, held: str) needs { std.sys.Fs } {
+    // A page with something in it: the second move was made. An empty one only claims the name.
+    if (try std.sys.Fs.lstat(page)) is .Ok(st) { if st.kind != std.sys.FileKind.File || st.len > 0 { return } }
+    let .Ok(old) = try std.sys.Fs.lstat(held) else { return }
+    if old.kind != std.sys.FileKind.File || old.len == 0 { return }
+    if (try std.sys.Fs.rename(held, page)) is .Ok(_) { return }
+    // Trash is on another volume than the page.
+    let .Ok(data) = try std.sys.Fs.read(held) else { return }
+    if (try std.sys.Fs.write(page, data.clone())) is .Ok(_) { let _ = try std.sys.Fs.remove(held) }
+}
+
 /// Stands in for a swap: what is at `path` is moved to a name of its own, and `from` moved to
 /// `path`. `page` is the path Grove was given (`path` is what a link there leads to). For a page
 /// the old file goes to an entry of Trash, so a stop between the two moves leaves it where it can
@@ -184,6 +240,14 @@ priv fn hold_across(path: str, spare: str) -> str needs { std.sys.Fs } fails { E
 /// `exists` and both stay.
 priv fn hold_swap(from: str, path: str, page: str) -> Moved needs { std.sys.Fs, Moves, Drives } {
     let held = match try hold_name(path, page) { .Ok(h) => h.clone(), .Err(e) => return not_moved(e) }
+    let note = note_move(page, path, held)
+    let moved = move_by_hand(from, path, move held)
+    // A page that could not be put back keeps its note, for the next writer to try.
+    if note.len() > 0 && !(moved.failed is .Some(_) && is_missing(path)) { let _ = try std.sys.Fs.remove(note) }
+    moved
+}
+
+priv fn move_by_hand(from: str, path: str, move held: str) -> Moved needs { std.sys.Fs, Moves, Drives } {
     let spare = ""
     if (try std.sys.Fs.rename(path, held)) is .Err(e) {
         if e.kind is std.sys.IoKind.Other { code } {

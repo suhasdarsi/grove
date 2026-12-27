@@ -323,11 +323,6 @@ fn App.save_page(mut a: App, i: u64) -> bool needs { World } {
 pub fn App.watch(mut a: App) needs { World } {
     if a.now < a.watch_at { return }
     a.watch_at = a.now + WATCH_MS
-    // On FAT and exFAT a page being saved has no file for an instant: not read just then.
-    let turn: Option<std.os.Fd> = if grove.core.Drives.plain(a.g.dir) {
-        match try grove.core.lock_folder(a.g.dir, 0, true) { .Ok(t) => t, .Err(_) => return }
-    } else { Option<std.os.Fd>.None }
-    defer grove.core.unlock(move turn)
     if a.set.shared {
         a.shared.issue = match try missing_in(a.g.dir) {
             .Ok(l) => if l.len() > 0 { "Some files are offline. Download them in Files or Finder to refresh them." } else { "" }
@@ -335,13 +330,31 @@ pub fn App.watch(mut a: App) needs { World } {
         }
     }
     a.read_settings()
+    // On FAT and exFAT a page being saved has no file for an instant: not read just then. The
+    // turn covers the reading alone: a reload saves first, and would wait for itself.
+    let turn: Option<std.os.Fd> = if grove.core.Drives.plain(a.g.dir) {
+        match try grove.core.lock_folder(a.g.dir, 0, true) { .Ok(t) => t, .Err(_) => return }
+    } else { Option<std.os.Fd>.None }
+    let again = a.look_outside()
+    grove.core.unlock(move turn)
+    if again is .Some(shown) {
+        let before = a.notice.clone()
+        a.reload(true)
+        // That something typed was not saved matters more.
+        if shown.len() > 0 && (a.notice == before || !a.notice.ends_with("was not saved.")) { a.say("$shown was removed on disk.") }
+    }
+}
+
+/// Takes in the pages changed on disk. When pages came or went, so that all must be read again,
+/// answers the name of the page on screen if that was removed, else "".
+fn App.look_outside(mut a: App) -> Option<str> needs { World } {
     let known = Map.new<str, u64>()
     for i in 0..a.g.pages.len() { if a.g.pages[i].has_file() { known.insert(a.g.pages[i].file.clone(), i) } }
     let seen = Map.new<str, bool>()
     let changed = false
     let again = false
     for sub in ["journals", "pages"] {
-        let entries = match try std.sys.Fs.list("${a.g.dir}/$sub") { .Ok(l) => l.clone(), .Err(_) => { return } }
+        let entries = match try std.sys.Fs.list("${a.g.dir}/$sub") { .Ok(l) => l.clone(), .Err(_) => { return .None } }
         for name in grove.core.listed("${a.g.dir}/$sub", [e.name.clone() for e in entries if e.kind != std.sys.FileKind.Dir]) {
             if !grove.core.is_page_file(name) { continue }
             let rel = "$sub/$name"
@@ -364,12 +377,9 @@ pub fn App.watch(mut a: App) needs { World } {
     let shown = if a.page != NONE && a.screen == .Page && removed.contains(a.g.pages[a.page.to_u64()].file) { a.name(a.page) } else { "" }
     // How days are named is not known while the folder's settings are away: pages keep theirs.
     if again && grove.core.cloud_placeholder("${a.g.dir}/${grove.core.CONFIG_FILE}") { again = false; changed = true }
-    if again {
-        let before = a.notice.clone()
-        a.reload(true)
-        // That something typed was not saved matters more.
-        if shown.len() > 0 && (a.notice == before || !a.notice.ends_with("was not saved.")) { a.say("$shown was removed on disk.") }
-    } else if changed { a.defs = a.g.defs(); a.turns += 1; a.new_looks(); a.stale = true }
+    if again { return .Some(move shown) }
+    if changed { a.defs = a.g.defs(); a.turns += 1; a.new_looks(); a.stale = true }
+    .None
 }
 
 /// Puts a page read again in place of the one held, carrying over what names its blocks. On
@@ -435,7 +445,12 @@ pub fn App.reload(mut a: App, outside: bool) needs { World } {
     let docs: Vec<grove.core.Doc> = []
     for i in 0..a.g.pages.len() { docs.push(if outside && seen[i] { a.g.pages[i].doc.clone() } else { grove.core.Doc.new() }) }
     let dir = a.g.dir.clone()
-    let g = match try grove.core.load_graph(dir) { .Ok(g) => g.clone(), .Err(e) => { a.say(e.message.clone()); return } }
+    let turn: Option<std.os.Fd> = if grove.core.Drives.plain(dir) {
+        match try grove.core.lock_folder(dir, TURN_MS, true) { .Ok(t) => t, .Err(e) => { a.say(e.message.clone()); return } }
+    } else { Option<std.os.Fd>.None }
+    let loaded = try grove.core.load_graph(dir)
+    grove.core.unlock(move turn)
+    let g = match loaded { .Ok(g) => g.clone(), .Err(e) => { a.say(e.message.clone()); return } }
     keep_away(mut g, a.g)
     // Every page keeps its number, so whatever holds one still holds that page, or one with no
     // file where it was.

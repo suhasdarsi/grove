@@ -45,10 +45,15 @@ priv fn take(fd: std.os.Fd, shared: bool, wait_ms: i64) -> bool needs { std.os.L
 /// readers go together and wait out a writer.
 pub fn lock_folder(dir: str, wait_ms: i64, shared: bool = false) -> Option<std.os.Fd> needs { std.sys.Fs, std.sys.Env, std.os.Libc, std.sys.Clock } fails { Error } {
     match try stat_follow(dir) { .Ok(st) => { if st.kind != std.sys.FileKind.Dir { return .None } }, .Err(_) => return .None }
+    // A reader does not leave a save that was stopped halfway as it is.
+    if shared && unfinished_save(dir) { unlock(lock_folder(dir, wait_ms)?) }
     let fd = try { std.sys.Fs.open(dir, std.sys.OpenHow.Read)? } catch { e => fail io_error(e) }
     match try take(fd, shared, wait_ms) {
         .Ok(got) => {
-            if got { return .Some(move fd) }
+            if got {
+                if !shared { finish_saves(dir) }
+                return .Some(move fd)
+            }
             std.sys.Fs.close_quiet(move fd)
             fail busy(dir, wait_ms)
         }
@@ -58,7 +63,10 @@ pub fn lock_folder(dir: str, wait_ms: i64, shared: bool = false) -> Option<std.o
     let other = stand_in(dir)?
     match try take(other, shared, wait_ms) {
         .Ok(got) => {
-            if got { return .Some(move other) }
+            if got {
+                if !shared { finish_saves(dir) }
+                return .Some(move other)
+            }
             std.sys.Fs.close_quiet(move other)
             fail busy(dir, wait_ms)
         }

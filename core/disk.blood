@@ -147,6 +147,8 @@ pub fn write_atomic(path: str, data: [u8]) needs { std.sys.Fs } fails { Error } 
 pub fn replace_file(path: str, old: Option<[u8]>, data: [u8]) needs { std.sys.Fs, Moves, Drives } fails { Error } {
     let real = through_links(path)
     if !is_as_read(real, old) { fail changed_error() }
+    // A new file where iCloud holds the old one would be a second page of that name.
+    if old is .None && cloud_placeholder(real) { fail Error.new("${std.path.file_name(real) ?? real} is only in iCloud just now; download it in Finder first. Nothing was written.") }
     let tmp = write_temp(real, data)?
     let .Some(was) = old else {
         if (try rename_new(tmp, real)) is .Err(e) {
