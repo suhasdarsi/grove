@@ -32,7 +32,8 @@ test "another program's version is kept before a save goes over it" {
         assert h.at("one")
         h.type(" mine")
         grove.core.write_atomic("${h.dir}/pages/p.md", "- theirs\n")?
-        assert h.file("pages/p.md") == "- one mine\n"
+        // Both rewrote the one block: both versions are on the page.
+        assert h.file("pages/p.md") == "- one mine\n- theirs\n"
         let kept = names_in("${h.dir}/grove/bak/pages/p") ?? names_in("${h.dir}/grove/bak/p") ?? []
         assert kept.len() == 1
         // With nothing unsaved, theirs is taken in.
