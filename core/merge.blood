@@ -1,0 +1,126 @@
+/// Putting together two changes to one page when one of them only added lines: an agent's new
+/// block or property line, and what the person is typing in the window.
+namespace grove.core
+
+/// The lines of a page, without their endings.
+priv fn lines_of(data: [u8]) -> Vec<str> {
+    [text_of(data[s.at..s.end].to_vec()) for s in file_lines(data)]
+}
+
+priv fn indent_of(line: str) -> u64 {
+    let i: u64 = 0
+    while i < line.len() && (line.byte(i) == ' ' || line.byte(i) == '\t') { i += 1 }
+    i
+}
+
+priv fn starts_block(line: str) -> bool {
+    let rest = line[indent_of(line)..].clone()
+    rest == "-" || rest.starts_with("- ")
+}
+
+/// For each line of `a`, the line of `b` it is in a longest common run of lines, or none.
+priv fn common(a: [str], b: [str]) -> Vec<u64> {
+    let none = b.len()
+    let out: Vec<u64> = [none for _ in 0..a.len()]
+    let head: u64 = 0
+    while head < a.len() && head < b.len() && a[head] == b[head] { out[head] = head; head += 1 }
+    let tail: u64 = 0
+    while tail < a.len() - head && tail < b.len() - head && a[a.len() - 1 - tail] == b[b.len() - 1 - tail] {
+        out[a.len() - 1 - tail] = b.len() - 1 - tail
+        tail += 1
+    }
+    let n = a.len() - head - tail
+    let m = b.len() - head - tail
+    // A page changed throughout: not worth the table, and the safe answer is no match.
+    if n == 0 || m == 0 || n * m > 4_000_000 { return out }
+    let width = m + 1
+    let best: Vec<u32> = [0 for _ in 0..(n + 1) * width]
+    for i0 in 0..n {
+        let i = n - 1 - i0
+        for j0 in 0..m {
+            let j = m - 1 - j0
+            best[i * width + j] = if a[head + i] == b[head + j] { best[(i + 1) * width + j + 1] + 1 }
+                else { std.num.max(best[(i + 1) * width + j], best[i * width + j + 1]) }
+        }
+    }
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < n && j < m {
+        if a[head + i] == b[head + j] { out[head + i] = head + j; i += 1; j += 1 }
+        else if best[(i + 1) * width + j] >= best[i * width + j + 1] { i += 1 }
+        else { j += 1 }
+    }
+    out
+}
+
+/// Lines `theirs` has that `base` did not, before line `at` of `base`.
+priv struct Added {
+    at: u64
+    lines: Vec<str>
+}
+
+/// When `theirs` is `base` with lines only added, `ours` with those lines added too. None when
+/// they changed or took away a line, or added a property line to one `ours` no longer has: then
+/// the two can't both be kept this way.
+pub fn merge_added(base: [u8], ours: [u8], theirs: [u8]) -> Option<Vec<u8>> {
+    let was = lines_of(base)
+    let now = lines_of(theirs)
+    let mine = lines_of(ours)
+    // `theirs` must hold every line of `base`, in order.
+    let added: Vec<Added> = []
+    let k: u64 = 0
+    let hunk: Vec<str> = []
+    for line in now {
+        if k < was.len() && was[k] == line {
+            if hunk.len() > 0 { added.push(Added { at: k, lines: move hunk }); hunk = [] }
+            k += 1
+        } else {
+            // Property lines go with the block above them, a new block wherever its place is.
+            if hunk.len() > 0 && starts_block(line) && !starts_block(hunk[0]) { added.push(Added { at: k, lines: move hunk }); hunk = [] }
+            hunk.push(line.clone())
+        }
+    }
+    if k < was.len() { return .None }
+    if hunk.len() > 0 { added.push(Added { at: k, lines: move hunk }) }
+    let kept = common(was.view_of(), mine.view_of())
+    let gone = mine.len()
+    // Where each hunk goes in ours, never before the one ahead of it.
+    let places: Vec<u64> = []
+    let floor: u64 = 0
+    for h in added {
+        // Just after the nearest line before it that ours still has.
+        let after: u64 = 0
+        let back = h.at
+        while back > 0 {
+            back -= 1
+            if kept[back] != gone { after = kept[back] + 1; break }
+        }
+        let at = std.num.max(after, floor)
+        let first = h.lines[0].clone()
+        if starts_block(first) {
+            // A new block goes past what ours added under the same parent.
+            let until: u64 = gone
+            let on = h.at
+            while on < was.len() {
+                if kept[on] != gone { until = kept[on]; break }
+                on += 1
+            }
+            let deep = indent_of(first)
+            while at < until && !(starts_block(mine[at]) && indent_of(mine[at]) < deep) { at += 1 }
+        } else if h.at > 0 && kept[h.at - 1] == gone {
+            return .None
+        }
+        places.push(at)
+        floor = at
+    }
+    let out: Vec<u8> = []
+    let next: u64 = 0
+    for i in 0..mine.len() + 1 {
+        while next < added.len() && places[next] == i {
+            for line in added[next].lines { out.push_str(line); out.push('\n') }
+            next += 1
+        }
+        if i < mine.len() { out.push_str(mine[i]); out.push('\n') }
+    }
+    .Some(move out)
+}

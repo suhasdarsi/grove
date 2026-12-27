@@ -349,7 +349,7 @@ priv fn read_plan(raw: [u8]) -> grove.core.TagPlan fails { grove.core.Error } {
 
 /// Previews moving tags from first blocks that repeat the page's title onto their pages, or with
 /// `--apply` converts exactly the pages a saved preview lists.
-priv fn cmd_migrate_tags(args: [str])
+priv fn cmd_migrate_tags(args: [str], move input: Option<Vec<u8>>)
     needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     if args.len() == 1 {
         let plan = grove.core.plan_page_tags(args[0])?
@@ -364,7 +364,8 @@ priv fn cmd_migrate_tags(args: [str])
     if args.len() != 3 || args[1] != "--apply" {
         fail usage("migrate-tags <graph> [--apply <plan.json>|-]; the plan is what twig migrate-tags <graph> printed")
     }
-    let plan = read_plan(read_input(args[2])?)?
+    let raw: Vec<u8> = match input.take() { .Some(d) => d.clone(), .None => read_input(args[2])? }
+    let plan = read_plan(raw)?
     let res = grove.core.apply_page_tags(args[0], plan, grove.core.backup_stamp())?
     print_json { mut w =>
         w.begin_object()

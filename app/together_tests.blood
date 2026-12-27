@@ -1,0 +1,94 @@
+/// The window and the command writing in one folder: additions merge into what is being typed,
+/// and each waits its turn. Temporary folders only.
+namespace grove.app
+
+fn joined(base: str, ours: str, theirs: str) -> str {
+    let b: [u8] = base
+    let o: [u8] = ours
+    let t: [u8] = theirs
+    match grove.core.merge_added(b, o, t) { .Some(d) => grove.core.text_of(d), .None => "(no)" }
+}
+
+test "lines only added by one side go into what the other changed" {
+    // A new block at the end, while the last block is typed on.
+    assert joined("- a\n- b\n", "- a\n- bee\n", "- a\n- b\n- new\n") == "- a\n- bee\n- new\n"
+    // It goes past a child typed under the last block, so the child keeps its parent.
+    assert joined("- a\n", "- a\n\t- mine\n", "- a\n- new\n") == "- a\n\t- mine\n- new\n"
+    // A property line stays with its block, and ahead of what was typed below it.
+    assert joined("- a\n  id:: 1\n", "- a!\n  id:: 1\n\t- mine\n", "- a\n  id:: 1\n  replaced:: today\n- b\n") == "- a!\n  id:: 1\n  replaced:: today\n\t- mine\n- b\n"
+    // A child added under a block that has one typed after it.
+    assert joined("- a\n- z\n", "- a\n- typed\n- z\n", "- a\n\t- child\n- z\n") == "- a\n\t- child\n- typed\n- z\n"
+    // A block they changed or removed is not theirs to add to.
+    assert joined("- a\n- b\n", "- a\n- b!\n", "- a\n- B\n- new\n") == "(no)"
+    assert joined("- a\n- b\n", "- a\n- b\n", "- a\n") == "(no)"
+    // A property for a block that is gone here can't be placed.
+    assert joined("- a\n  id:: 1\n- b\n", "- b\n", "- a\n  id:: 1\n  replaced:: today\n- b\n") == "(no)"
+}
+
+test "what another program adds to a page being typed on is kept beside the typing" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- first\n")])?
+        h.page("p")
+        assert h.at("first")
+        h.type(" typed")
+        grove.core.write_atomic("${h.dir}/pages/p.md", "- first\n- from an agent\n")?
+        assert h.file("pages/p.md") == "- first typed\n- from an agent\n"
+        assert h.text() == "first typed"
+        assert (try std.sys.Fs.list("${h.dir}/grove/bak")) is .Err(_)
+        clear_folder(home)
+    } }
+}
+
+test "a save waits while the command holds the folder, and happens after" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- first\n")])?
+        h.page("p")
+        assert h.at("first")
+        h.type("!")
+        let turn = grove.core.lock_folder(h.dir, 0)?
+        for i in 0..h.a.files.len() { h.a.files[i].due = 0 }
+        let put_off = h.a.save(false)
+        let meanwhile = grove.core.text_of(std.sys.Fs.read("${h.dir}/pages/p.md") ?? [])
+        grove.core.unlock(move turn)
+        assert put_off
+        assert meanwhile == "- first\n"
+        assert h.file("pages/p.md") == "- first!\n"
+        clear_folder(home)
+    } }
+}
+
+/// Run by tests/together.py, which writes with many commands meanwhile: the window types into
+/// the folder's page Log and saves until the file `stop` appears, then says how far it got.
+test "the window saves while the command writes" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let shared = std.sys.Env.var_non_empty("GROVE_TOGETHER") ?? ""
+        if shared.len() > 0 {
+            let home = made_home()?
+            let h = begin(home, [("pages/p.md", "- unused\n")])?
+            let a = open_app(Settings {}, shared, false, "")?
+            a.w = 1280.0
+            a.h = 800.0
+            h.a = move a
+            h.dir = shared.clone()
+            h.go()
+            h.page("Log")
+            assert h.at("window")
+            let typed: u64 = 0
+            grove.core.write_atomic("$shared/ready", "1")?
+            while (try std.sys.Fs.lstat("$shared/stop")) is .Err(_) && typed < 2000 {
+                h.a.tick_clock()
+                if h.a.edit is .None { assert h.at("window") }
+                h.type("x")
+                typed += 1
+                assert h.a.save(true)
+                h.a.watch()
+                std.time.sleep(std.time.millis(5))
+            }
+            assert h.a.save(true)
+            grove.core.write_atomic("$shared/typed", "$typed")?
+            clear_folder(home)
+        }
+    } }
+}

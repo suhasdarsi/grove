@@ -327,7 +327,36 @@ pub fn backup_folder(rel: str) -> str {
     "$BACKUP_DIR/$stem"
 }
 
-/// The local time as `2006-01-02T15_04_05.000`, which names a backup.
+/// Names a file's content: `read --json` gives it, `write --if-version` asks for it.
+pub fn version_of(data: [u8]) -> str {
+    let h = std.crypto.sha256(data)
+    std.enc.hex_32(h)[..16].clone()
+}
+
+/// Adds to the page file at `rel` what `add` puts in its outline, making the file when there is
+/// none, and says whether it made it. Nothing on the page is changed or taken away, so no backup
+/// is kept. A save another program made since the read is read again, not written over.
+pub fn add_blocks(graph: str, rel: str, add: (mut Doc) -> ()) -> bool needs { std.sys.Fs, Moves, Drives } fails { Error } {
+    inside(graph, rel)?
+    let path = std.path.join(graph, rel)
+    let tries: u64 = 0
+    loop {
+        tries += 1
+        let created = is_missing(through_links(path))
+        let raw: Vec<u8> = if created { [] } else { read_file(path)? }
+        let d = parse(raw)
+        add(mut d)
+        let data = d.to_bytes()
+        if data.len() > 0 && data[data.len() - 1] != '\n' { data.push('\n') }
+        make_dirs(parent_dir(path))?
+        let was: Option<[u8]> = if created { .None } else { .Some(raw.view_of()) }
+        match try replace_file(path, was, data) {
+            .Ok(_) => return created,
+            // Only when nothing was written: otherwise the addition would go in twice.
+            .Err(e) => if tries >= 5 || e.message != changed_error().message { fail e.clone() },
+        }
+    }
+}
 pub fn backup_stamp() -> str needs { std.sys.Clock } {
     let now = std.sys.Clock.wall()
     let t = std.time.local(now) ?? std.time.at_offset(now, 0)

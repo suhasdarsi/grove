@@ -196,6 +196,8 @@ pub struct App {
     pub recent: Vec<str> = []
     /// They are as their file has them.
     pub recent_kept: bool = true
+    /// When a save first found another program writing in the folder; 0 when the last did not.
+    pub busy_since: i64 = 0
     pub trash_at: u64 = 0
     pub key_note: str = ""
     pub m: Metrics = Metrics.new()
