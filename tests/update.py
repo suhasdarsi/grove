@@ -168,7 +168,8 @@ def from_grove(tmp, number, old_app, made, new):
     write(os.path.join(m.notes, "journals", "2026_07_01.md"), "- [[Kept]]\n")
     write(os.path.join(m.notes, "grove", "config.json"), '{"favorites":["Kept"]}')
     write(os.path.join(m.notes, "grove", ".recycle", "pages_Gone.md"), "- gone\n")
-    settings = {"graph": m.notes, "look": "ink", "shortcuts": {"search": "Cmd+J"}, "somethingElse": 7}
+    settings = {"graph": m.notes, "textSize": 15, "typewriter": True, "keys": {"search": "Cmd+J"},
+                "tagViews": {"Kept": {"sort": "Kept", "desc": True}}, "somethingElse": 7}
     write(m.settings, json.dumps(settings))
     old_exe = os.path.join(installed, "Contents", "MacOS", "Grove")
     grove = os.path.join(m.home, ".local", "bin", "grove")
