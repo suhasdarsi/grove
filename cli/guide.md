@@ -190,7 +190,8 @@ later sessions will need. These commands find it themselves; give them no
     twig memory where               # which folder it is
     twig memory retract 1a2b3c4d    # that fact is no longer true
     twig memory check [--fix]       # duplicates, clashes, stale pages, broken links
-    twig memory import <folder> [--apply]      # Markdown notes; a report first
+    twig memory import <folder> [--apply]   # Markdown notes; a report first
+    #   --untyped <kind> also takes notes with no type; dated ones become journal days
     twig memory connect [--dry-run] # tells Claude Code and Codex to use it
     twig memory disconnect          # takes that out again
 

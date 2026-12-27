@@ -21,6 +21,9 @@ pub struct Imported {
     pub already: u64 = 0
     /// Blocks left out because they look like credentials.
     pub refused: u64 = 0
+    /// Embeds of files that only draw a view (`.base`), and headings that held nothing else.
+    pub embeds: u64 = 0
+    pub headings: u64 = 0
     pub why: Vec<str> = []
 }
 
@@ -133,6 +136,10 @@ priv fn heading_of(t: str) -> Option<str> {
 priv struct Reader_ {
     pieces: Vec<Piece_> = []
     heading: i64 = -1
+    /// Open headings: level and piece.
+    headings: Vec<(u64, u64)> = []
+    /// Keep the lines of a paragraph apart, as a note brought whole does.
+    whole: bool = false
     /// Open list items: indent and piece.
     items: Vec<(u64, u64)> = []
     /// Words of a paragraph, or lines of a table or quote, not yet a piece.
@@ -142,13 +149,13 @@ priv struct Reader_ {
 
 priv fn Reader_.close(mut r: Reader_) {
     if r.held.len() == 0 { return }
-    let text = std.text.join(r.held, if r.held_lines { "\n" } else { " " })
+    let text = std.text.join(r.held, if r.held_lines || r.whole { "\n" } else { " " })
     r.held = []
     r.pieces.push(Piece_ { text, up: r.heading, lines: r.held_lines })
 }
 
-priv fn pieces_of(body: Vec<str>) -> Vec<Piece_> {
-    let r = Reader_ {}
+priv fn pieces_of(body: Vec<str>, whole: bool) -> Vec<Piece_> {
+    let r = Reader_ { whole }
     let i: u64 = 0
     while i < body.len() {
         let line = body[i].clone()
@@ -177,8 +184,15 @@ priv fn pieces_of(body: Vec<str>) -> Vec<Piece_> {
             if indent == 0 {
                 r.close()
                 r.items = []
+                let level: u64 = 0
+                while t.byte(level) == '#' { level += 1 }
+                while r.headings.len() > 0 && r.headings[r.headings.len() - 1].0 >= level { let _ = r.headings.try_pop() }
+                let up: i64 = if r.headings.len() > 0 { r.headings[r.headings.len() - 1].1.to_i64() } else { -1 }
+                r.headings.push((level, r.pieces.len()))
                 r.heading = r.pieces.len().to_i64()
-                r.pieces.push(Piece_ { text: "## $h", up: -1, heading: true })
+                // Only three levels are read as headings; deeper ones would count as facts.
+                let marks = if level == 1 { "#" } else if level == 2 { "##" } else { "###" }
+                r.pieces.push(Piece_ { text: "$marks $h", up, heading: true })
                 continue
             }
         }
@@ -189,9 +203,11 @@ priv fn pieces_of(body: Vec<str>) -> Vec<Piece_> {
             while r.items.len() > 0 && r.items[r.items.len() - 1].0 >= indent { let _ = r.items.try_pop() }
             let up: i64 = if r.items.len() > 0 { r.items[r.items.len() - 1].1.to_i64() } else { r.heading }
             let text = trim(t[m..].clone()).to_owned()
+            if text.len() == 0 { continue }
             if text.starts_with("[ ] ") { text = "TODO ${text[4..]}" }
             else if text.starts_with("[x] ") || text.starts_with("[X] ") { text = "DONE ${text[4..]}" }
-            if text.len() == 0 { continue }
+            // A numbered item keeps its number.
+            else if std.text.is_ascii_digit(t.byte(0)) { text = t.clone() }
             r.items.push((indent, r.pieces.len()))
             r.pieces.push(Piece_ { text, up })
             continue
@@ -199,7 +215,7 @@ priv fn pieces_of(body: Vec<str>) -> Vec<Piece_> {
         // A line that goes on with a list item.
         if r.held.len() == 0 && r.items.len() > 0 && indent > r.items[r.items.len() - 1].0 {
             let k = r.items[r.items.len() - 1].1
-            r.pieces[k].text.push(" ")
+            r.pieces[k].text.push(if r.whole { "\n" } else { " " })
             r.pieces[k].text.push(t)
             continue
         }
@@ -216,8 +232,8 @@ priv fn pieces_of(body: Vec<str>) -> Vec<Piece_> {
 }
 
 /// `[[file|shown]]`, `[[file#part]]` and `![[file]]` as links Twig follows: to the title the
-/// file's page has.
-priv fn relinked(text: str, titles: Map<str, str>, mut files: Vec<str>) -> str {
+/// file's page has. An embedded view is counted in `views` and left out.
+priv fn relinked(text: str, titles: Map<str, str>, mut files: Vec<str>, mut views: u64) -> str {
     let out = ""
     let at: u64 = 0
     loop {
@@ -237,6 +253,11 @@ priv fn relinked(text: str, titles: Map<str, str>, mut files: Vec<str>) -> str {
         let name = std.path.file_name(base) ?? base.clone()
         if name.ends_with(".md") { name = name[..name.len() - 3].clone() }
         if name.len() == 0 { out.push(if shown.len() > 0 { shown } else { target.clone() }); continue }
+        // A `.base` file draws a table of other notes; it says nothing of its own.
+        if lower(name).ends_with(".base") {
+            if embed { views += 1 } else { out.push(if shown.len() > 0 { shown } else { name.clone() }) }
+            continue
+        }
         let dot = std.text.find_byte_in(name, 0, name.len(), '.')
         if dot < name.len() && is_attachment(name[dot..].clone()) {
             files.push(name.clone())
@@ -257,6 +278,128 @@ priv fn is_attachment(ext: str) -> bool {
     false
 }
 
+/// A hex colour, or a number: `#FF4405`, `#12`. Twig would read either as a tag.
+priv fn no_tag(word: str) -> bool {
+    let n = word.len()
+    if n == 0 { return false }
+    let digits: u64 = 0
+    let hex: u64 = 0
+    let same = true
+    for i in 0..n {
+        let b = word.byte(i)
+        if std.text.is_ascii_digit(b) { digits += 1; hex += 1 }
+        else if b >= 'a' && b <= 'f' || b >= 'A' && b <= 'F' { hex += 1 }
+        if b != word.byte(0) { same = false }
+    }
+    if digits == n { return true }
+    hex == n && (n == 3 || n == 4 || n == 6 || n == 8) && (digits > 0 || same)
+}
+
+/// Writes such a `#` as `\#`, which Twig shows as the plain text it was. Code, links and
+/// addresses are left as they are.
+priv fn plain_hashes(line: str) -> str {
+    let s: [u8] = line
+    let out = ""
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s[i]
+        if c == '`' {
+            i = match find_text(s, i + 1, b"`") { .Some(j) => j + 1, .None => i + 1 }
+        } else if at_text(s, i, b"[[") {
+            i = match find_text(s, i + 2, b"]]") { .Some(j) => j + 2, .None => i + 2 }
+        } else if c == '#' {
+            let end = tag_end(line, i + 1)
+            let joined = i > 0 && (std.text.is_ascii_alpha(s[i - 1]) || std.text.is_ascii_digit(s[i - 1]) || has_any(s[i - 1..i], b"/&?=.#\\"))
+            let anchor = i > 1 && s[i - 2] == ']' && s[i - 1] == '('
+            if !joined && !anchor && end > i + 1 && no_tag(line[i + 1..end].clone()) {
+                out.push(line[from..i].clone())
+                out.push("\\")
+                from = i
+            }
+            i = if end > i + 1 { end } else { i + 1 }
+        } else {
+            i += 1
+        }
+    }
+    out.push(line[from..].clone())
+    out
+}
+
+/// A piece as its block says it; empty when nothing but an embedded view was in it.
+priv fn words_of(p: Piece_, titles: Map<str, str>, mut files: Vec<str>, mut views: u64) -> str {
+    // Code is kept to the letter.
+    if p.text.starts_with("```") || p.text.starts_with("~~~") { return p.text.clone() }
+    let before = views
+    let linked = relinked(p.text, titles, mut files, mut views)
+    let lines: Vec<str> = []
+    for line in std.text.split(linked, "\n") {
+        let one = plain_hashes(if p.lines { line.clone() } else { fact_line(line) })
+        if one.len() > 0 || p.lines { lines.push(move one) }
+    }
+    let words = std.text.join(lines, "\n")
+    if views > before {
+        let bare = trim(words).to_owned()
+        let says = false
+        for i in 0..bare.len() { let b = bare.byte(i); if std.text.is_ascii_alpha(b) || std.text.is_ascii_digit(b) || b >= 128 { says = true } }
+        if !says || bare == "TODO" || bare == "DONE" { return "" }
+    }
+    words
+}
+
+// ---- dates
+
+/// The day `text` opens with, as in `2026-12-24: agreed`, if it is not yet to come.
+priv fn opening_day(text: str, today: str) -> str {
+    let t = trim(text).to_owned()
+    for lead in ["TODO ", "DONE ", "## ", "### ", "# ", "**", "[["] { if t.starts_with(lead) { t = t[lead.len()..].clone() } }
+    if t.len() < 10 || !t.is_char_boundary(10) { return "" }
+    let day = t[..10].clone()
+    if (try read_date(day)) is .Err(_) || day > today { return "" }
+    let rest = t[10..].clone()
+    while rest.starts_with("]]") || rest.starts_with("**") { rest = rest[2..].clone() }
+    if rest.len() == 0 { return day }
+    for mark in [":", " —", " –", " - ", " |", "\n"] { if rest.starts_with(mark) { return day } }
+    ""
+}
+
+const DATE_FIELDS: [str; 14] = ["updated", "last_updated", "last-updated", "updated_at", "modified", "last_modified", "last-modified", "date", "as_of", "as-of", "created", "created_at", "date_created", "date-created"]
+
+/// The day a front matter value names: `2026-03-04`, with a time or as a `[[link]]`.
+priv fn value_day(v: str, today: str) -> str {
+    let t = trim(v).to_owned()
+    if t.starts_with("[[") { t = t[2..].clone() }
+    if t.len() < 10 || !t.is_char_boundary(10) { return "" }
+    let day = t[..10].clone()
+    if (try read_date(day)) is .Err(_) || day > today { "" } else { day }
+}
+
+// ---- templates
+
+/// A form for new notes, not a note.
+priv fn looks_like_template(rel: str, note: Note_, untyped: bool) -> bool {
+    let parts = std.text.split(rel, "/")
+    for i in 0..parts.len() - 1 { if lower(parts[i]).contains("template") { return true } }
+    let empty = false
+    for (_, values) in note.meta.view_of() {
+        if values.len() == 0 { empty = true }
+        for v in values { if v.contains("{{") || v.contains("<%") { return true } }
+    }
+    let holes = false
+    for line in note.body {
+        for mark in ["{{date", "{{title", "{{time", "<% tp.", "<%tp."] { if line.contains(mark) { holes = true } }
+    }
+    let stem = lower(without_md(std.path.file_name(rel) ?? rel))
+    if stem == "template" || (stem.starts_with("template ") || stem.ends_with(" template")) && (empty || holes) { return true }
+    untyped && holes
+}
+
+/// Whether `name` is one of `names`, without regard to case.
+priv fn named_in(names: Vec<str>, name: str) -> bool {
+    for one in names { if same_name(one, name) { return true } }
+    false
+}
+
 /// A title as a page may be called.
 priv fn page_title(raw: str) -> str needs { Drives } {
     let t = Drives.composed(std.text.join(std.text.split_whitespace(raw.replace("[", "(").replace("]", ")")), " "))
@@ -265,6 +408,12 @@ priv fn page_title(raw: str) -> str needs { Drives } {
 }
 
 // ---- the folder
+
+/// No type, or one that only says the note is a day's.
+priv fn daily_type(word: str) -> bool {
+    let w = lower(word)
+    w.len() == 0 || w == "journal" || w == "daily" || w == "daily note" || w == "daily-note"
+}
 
 priv fn walk(root: str, under: str, mut notes: Vec<str>, mut other: Vec<str>) needs { std.sys.Fs } fails { Error } {
     let dir = if under.len() > 0 { "$root/$under" } else { root.clone() }
@@ -309,16 +458,17 @@ priv fn hash_of(rel: str, text: str) -> str {
     std.enc.hex_32(std.crypto.sha256(joined))[..32].clone()
 }
 
-/// The block on the page that says `key`.
-priv fn saying(d: Doc, key: str) -> Option<u32> {
+/// The block on the page that says `key`, other than those in `not`.
+priv fn saying(d: Doc, key: str, not: Vec<u32>) -> Option<u32> {
     let found: Option<u32> = .None
-    d.walk { id, _path => if found is .None && !d.at(id).pre && fact_key(d.at(id).content) == key { found = .Some(id) } }
+    d.walk { id, _path => if found is .None && !d.at(id).pre && !not.contains(id) && fact_key(d.at(id).content) == key { found = .Some(id) } }
     found
 }
 
 priv fn add_piece(mut d: Doc, up: u32, text: str, lines: bool, move props: Vec<Prop>) -> u32 {
-    let id = d.append(up, if lines { "" } else { text }, move props)
-    if lines { d.set_content(id, text) }
+    let whole = lines || text.contains("\n")
+    let id = d.append(up, if whole { "" } else { text }, move props)
+    if whole { d.set_content(id, text) }
     id
 }
 
@@ -327,7 +477,9 @@ priv fn day_of_file(path: str) -> str needs { std.sys.Fs } {
 }
 
 /// Reads the notes under `source` and, with `apply`, adds them to the memory at `dir`.
-pub fn import_notes(dir: str, source: str, apply: bool, now: Now) -> Import needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks, Moves, Drives } fails { Error } {
+/// `untyped` is the kind a note with no type becomes, a date-named one becoming that day's
+/// journal; empty leaves such notes where they are.
+pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) -> Import needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks, Moves, Drives } fails { Error } {
     need_memory(dir)?
     let root = try { std.sys.Fs.resolve(source)? } catch { e => fail io_error(e) }
     let memory = try { std.sys.Fs.resolve(dir)? } catch { e => fail io_error(e) }
@@ -340,6 +492,8 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now) -> Import need
     if (try read_file("$dir/$IMPORTED_FILE")) is .Ok(data) {
         for line in std.text.split(text_of(data), "\n") { if line.len() > 0 { done.insert(line.clone(), true) } }
     }
+    let g = load_graph(dir)?
+    let all = entities(g)
     // Links name files; pages are named by title.
     let read: Vec<Note_> = []
     let titles = Map.new<str, str>()
@@ -356,12 +510,14 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now) -> Import need
         let stem = without_md(std.path.file_name(rel) ?? rel).to_owned()
         let title = note.value("title")
         if title.len() == 0 { title = stem.clone() }
-        titles.insert(lower(stem), page_title(title))
+        let named = page_title(title)
+        // A link to a daily note goes to the day.
+        let type_word = note.value("type")
+        if untyped.len() > 0 && daily_type(type_word) && (try read_date(stem)) is .Ok(_) { named = journal_name(stem, g.format)? }
+        titles.insert(lower(stem), move named)
         why_not.push(why)
         read.push(move note)
     }
-    let g = load_graph(dir)?
-    let all = entities(g)
     let targets: Vec<Target_> = []
     let by_key = Map.new<str, u64>()
     // A note that lists other names is the one they are gathered under, so
@@ -386,9 +542,24 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now) -> Import need
         if said_title.len() > 0 { title = page_title(said_title) }
         let type_word = note.value("type")
         let kind = kind_of(type_word) ?? ""
+        // The day, for a note that goes in as that day's journal.
+        let day_named = ""
+        // Brought in with its lines and repeats as they are.
+        let whole = false
+        if untyped.len() > 0 && daily_type(type_word) && (try read_date(stem)) is .Ok(_) {
+            day_named = stem.clone()
+            kind = "Journal"
+            whole = true
+        } else if untyped.len() > 0 && type_word.len() == 0 {
+            kind = untyped.clone()
+            whole = true
+        }
         let unplaced = ""
         if secret_in(title) is .Some(_) { unplaced = "its title looks like a credential" }
-        else if kind.len() == 0 { unplaced = if type_word.len() == 0 { "it has no type" } else { "no kind for type \"$type_word\"" } }
+        else if looks_like_template(rel, note, type_word.len() == 0) { unplaced = "it looks like a template" }
+        else if day_named.len() > 0 {}
+        else if kind.len() == 0 { unplaced = if type_word.len() == 0 { "it has no type (--untyped <kind> brings such notes in)" } else { "no kind for type \"$type_word\"" } }
+        else if named_in([k.clone() for k in KINDS], title) { unplaced = "it is named for a kind, so it looks like a template" }
         else if title.len() == 0 || is_reserved(title) || same_name(title, "today") || read_journal_name(title, g.format) is .Some(_) || (try read_date(title)) is .Ok(_) { unplaced = "\"$title\" can't name a memory page" }
         else if file_name(title).len() > 250 { unplaced = "its title is too long for a file name" }
         if unplaced.len() > 0 {
@@ -398,13 +569,28 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now) -> Import need
             continue
         }
         let aliases: Vec<str> = []
-        for a in note.values("aliases") {
+        for a in if day_named.len() > 0 { [] } else { note.values("aliases") } {
             let one = page_title(a)
             if one.len() > 0 && !one.contains(",") && secret_in(one) is .None { aliases.push(one) }
             else if one.len() > 0 { file.why.push("an alias was left out") }
         }
         // The page it goes on: one already being built, one the memory has, or a new one.
-        let key = name_key(title)
+        let key = if day_named.len() > 0 { "journal:$day_named" } else { name_key(title) }
+        if day_named.len() > 0 {
+            title = journal_name(day_named, g.format)?
+            if by_key.get_cloned(key) is .None {
+                let page = journal_file(day_named)?
+                let t = Target_ { name: title.clone(), kind: "Journal", rel: page.clone(), fresh: true }
+                if (try std.sys.Fs.lstat(std.path.join(dir, page))) is .Ok(_) {
+                    let old = read_file(std.path.join(dir, page))?
+                    t.doc = parse(old.view_of())
+                    t.old = move old
+                    t.fresh = false
+                }
+                by_key.insert(key.clone(), targets.len())
+                targets.push(move t)
+            }
+        }
         let at = by_key.get_cloned(key)
         if at is .None { for a in aliases { if at is .None { at = by_key.get_cloned(name_key(a)) } } }
         if at is .None {
@@ -446,7 +632,7 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now) -> Import need
         let names: Vec<str> = [name_key(targets[k].name)]
         for a in targets[k].aliases { names.push(name_key(a)) }
         let offered = aliases.clone()
-        if !same_name(title, targets[k].name) { offered.push(title.clone()) }
+        if day_named.len() == 0 && !same_name(title, targets[k].name) { offered.push(title.clone()) }
         for a in offered {
             if names.contains(name_key(a)) { continue }
             let taken = by_key.get_cloned(name_key(a)) is .Some(other) && other != k
@@ -457,37 +643,73 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now) -> Import need
             by_key.insert(name_key(a), k)
             targets[k].changed = true
         }
-        // What it says.
-        let day = ""
-        for field in ["updated", "modified", "date", "created"] {
-            let v = note.value(field)
-            if day.len() == 0 && v.len() >= 10 && v.is_char_boundary(10) && (try read_date(v[..10].clone())) is .Ok(_) { day = v[..10].clone() }
+        // What it says, and when.
+        let day = day_named.clone()
+        let dated_by = ""
+        let fields = [f.clone() for f in DATE_FIELDS]
+        for field in fields {
+            if day.len() > 0 { break }
+            day = value_day(note.value(field), now.day)
+            if day.len() > 0 { dated_by = field.clone() }
         }
-        if day.len() == 0 { day = day_of_file("$root/$rel") }
-        let from = "import · $vault/$rel"
+        let from = "import ${now.day} · $vault/$rel"
         let said = note.value("source")
         if said.len() > 0 && secret_in(said) is .None { from = "$from · from ${std.text.join(std.text.split_whitespace(said), " ")}" }
-        let pieces = pieces_of(note.body.clone())
+        let pieces = pieces_of(note.body.clone(), whole)
+        // Without a date of its own, a note that opens with one and names no other has that.
+        if day.len() == 0 && pieces.len() > 0 {
+            let first = opening_day(pieces[0].text, now.day)
+            let only = first.len() > 0
+            for p in pieces { let d = opening_day(p.text, now.day); if d.len() > 0 && d != first { only = false } }
+            if only { day = first }
+        }
+        if day.len() == 0 { day = day_of_file("$root/$rel") }
         // What its front matter says beyond that, kept as a line of its own.
         let extra: Vec<str> = []
         for (name, values) in note.meta.view_of() {
             let low = lower(name)
-            if used_above(low) || values.len() == 0 { continue }
-            extra.push("$name: ${std.text.join([v.clone() for v in values], ", ")}")
+            if values.len() == 0 { continue }
+            let text = std.text.join([v.clone() for v in values], ", ")
+            // A date that dates nothing is kept as words.
+            let dates = named_in([f.clone() for f in DATE_FIELDS], low)
+            if used_above(low) && !(dates && value_day(text, now.day).len() == 0) || low == dated_by { continue }
+            extra.push("$name: $text")
         }
         if extra.len() > 0 { pieces.push(Piece_ { text: "From its front matter: ${std.text.join(extra, "; ")}", up: -1 }) }
+        let attachments: Vec<str> = []
+        let said_as: Vec<str> = []
+        let dated: Vec<str> = []
+        for p in pieces {
+            said_as.push(words_of(p, titles, mut attachments, mut file.embeds))
+            // Its own opening date, else that of the item or heading above it, else the note's.
+            let d = if day_named.len() > 0 { "" } else { opening_day(p.text, now.day) }
+            if d.len() == 0 { d = if p.up >= 0 { dated[p.up.to_u64()].clone() } else { day.clone() } }
+            dated.push(move d)
+        }
+        // A heading all of whose blocks were embedded views goes too.
+        let lost: Vec<bool> = [false for _ in 0..pieces.len()]
+        let kept: Vec<bool> = [false for _ in 0..pieces.len()]
+        for n in 0..pieces.len() {
+            let up = pieces[n].up
+            while up >= 0 {
+                if said_as[n].len() == 0 { lost[up.to_u64()] = true }
+                else if !pieces[n].heading { kept[up.to_u64()] = true }
+                up = pieces[up.to_u64()].up
+            }
+        }
+        for n in 0..pieces.len() { if pieces[n].heading && lost[n] && !kept[n] { file.headings += 1 } }
+        // Blocks this file made, which its own repeats do not count against.
+        let own: Vec<u32> = []
         let block_of: Vec<u32> = [ROOT for _ in 0..pieces.len()]
         let made: Vec<bool> = [false for _ in 0..pieces.len()]
         let has_children: Vec<bool> = [false for _ in 0..pieces.len()]
         for p in pieces { if p.up >= 0 { has_children[p.up.to_u64()] = true } }
-        let attachments: Vec<str> = []
         for n in 0..pieces.len() {
             let p = pieces[n]
             // A heading with something under it is made when that is.
             if p.heading && has_children[n] { continue }
             let hash = hash_of(rel, p.text)
-            let words = relinked(p.text, titles, mut attachments)
-            if !p.lines { words = fact_line(words) }
+            let words = said_as[n].clone()
             if words.len() == 0 { continue }
             if secret_in(p.text) is .Some(what) {
                 file.refused += 1
@@ -496,10 +718,10 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now) -> Import need
             }
             if done.contains(hash) {
                 file.already += 1
-                if saying(targets[k].doc, fact_key(words)) is .Some(b) { block_of[n] = b; made[n] = true }
+                if saying(targets[k].doc, fact_key(words), own) is .Some(b) { block_of[n] = b; made[n] = true }
                 continue
             }
-            if saying(targets[k].doc, fact_key(words)) is .Some(b) {
+            if saying(targets[k].doc, fact_key(words), own) is .Some(b) {
                 block_of[n] = b
                 made[n] = true
                 file.already += 1
@@ -516,8 +738,8 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now) -> Import need
                 let h = pieces[c]
                 // A list item that was refused or is gone: its children go where it would have.
                 if !h.heading { continue }
-                let title = fact_line(relinked(h.text, titles, mut attachments))
-                if secret_in(h.text) is .Some(_) { continue }
+                let title = said_as[c].clone()
+                if title.len() == 0 || secret_in(h.text) is .Some(_) { continue }
                 let there: Option<u32> = .None
                 for kid in targets[k].doc.children(parent) { if fact_key(targets[k].doc.at(kid).content) == fact_key(title) { there = .Some(kid) } }
                 parent = match there { .Some(b) => b, .None => add_piece(mut targets[k].doc, parent, title, false, []) }
@@ -527,10 +749,11 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now) -> Import need
             let props: Vec<Prop> = []
             if !p.heading {
                 let id = match try std.Uuid.v4() { .Ok(id) => "$id", .Err(_) => fail Error.new("no random numbers to make an id with") }
-                props = [Prop { key: "id", value: id }, Prop { key: "added", value: day.clone() }, Prop { key: "source", value: from.clone() }]
-                if day.len() == 0 { let _ = props.try_remove(1) }
+                props = [Prop { key: "id", value: id }, Prop { key: "added", value: dated[n].clone() }, Prop { key: "source", value: from.clone() }]
+                if dated[n].len() == 0 { let _ = props.try_remove(1) }
             }
             block_of[n] = add_piece(mut targets[k].doc, parent, words, p.lines, move props)
+            if whole { own.push(block_of[n]) }
             made[n] = true
             file.added += 1
             targets[k].changed = true
@@ -543,7 +766,7 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now) -> Import need
     for t in targets {
         let first = true
         for f in t.files {
-            out.files[f].action = if t.fresh && first { "create" } else if out.files[f].added > 0 { "add" } else { "unchanged" }
+            out.files[f].action = if t.fresh && first && t.changed { "create" } else if out.files[f].added > 0 { "add" } else { "unchanged" }
             first = false
         }
     }
@@ -555,7 +778,8 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now) -> Import need
         if !targets[k].changed { for h in targets[k].hashes { written.push(h.clone()) }; continue }
         let outcome = try {
             let defs = g.defs()
-            if targets[k].fresh || targets[k].aliases.len() > 0 {
+            let journal = targets[k].kind == "Journal"
+            if !journal && (targets[k].fresh || targets[k].aliases.len() > 0) {
                 let kind = targets[k].kind.clone()
                 let also = std.text.join(targets[k].aliases.clone(), ", ")
                 if targets[k].fresh { let _ = targets[k].doc.add_page_tag(kind, mut defs)? }
@@ -570,7 +794,7 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now) -> Import need
                 let was: Option<[u8]> = if targets[k].fresh { .None } else { .Some(targets[k].old.view_of()) }
                 replace_file(std.path.join(dir, targets[k].rel), was, data)?
             }
-            index_link(dir, targets[k].name, targets[k].kind)?
+            if !journal { index_link(dir, targets[k].name, targets[k].kind)? }
         }
         match outcome {
             .Ok(_) => {

@@ -468,7 +468,7 @@ def importing(tmp):
     assert snapshot(vault) == source
     page = (mem / "pages/Harbor.md").read_text()
     assert page.startswith("#Project\n") and "Aliases: " in page and "HB" in page, page
-    for part in ("Harbor keeps the tide tables.", "## Decisions", "Ship the price ([[Seat price]]) first", "\t\t- with a child line", "TODO Write the guide", "- not a bullet", "key:: not a property", "| 1 | 2 |", "(attachment: diagram.png)", "[[Missing Note]]", "It also has moon phases.", "status: active", "added:: 2026-03-04", "source:: import · Vault/projects/harbor.md · from kickoff call"):
+    for part in ("Harbor keeps the tide tables.", "## Decisions", "Ship the price ([[Seat price]]) first", "\t\t- with a child line", "TODO Write the guide", "- not a bullet", "key:: not a property", "| 1 | 2 |", "(attachment: diagram.png)", "[[Missing Note]]", "It also has moon phases.", "status: active", "added:: 2026-03-04", "source:: import " + time.strftime("%Y-"), "· Vault/projects/harbor.md · from kickoff call"):
         assert part in page, (part, page)
     assert page.count("Harbor keeps the tide tables.") == 1, page
     assert "hunter2" not in "".join(p.read_text() for p in ours(mem, "*.md"))
@@ -487,6 +487,76 @@ def importing(tmp):
     fourth = js(home, "memory", "import", vault, "--apply")
     assert fourth["totals"]["facts_new"] == 1, fourth["totals"]
     run(home, "memory", "import", mem, ok=False)
+
+
+SHAPES = {
+    "projects/lantern.md": "---\ntype: project\ntitle: Lantern\nupdated: \"[[2026-02-03]]\"\n---\nLantern lights the quay.\n\nIts colour is #FF4405, `#00FF00` in code, item #12, tag #money.\n\n2026-01-15: the lease was signed.\n\n- 2026-01-20 - first call\n  - with notes\n\n## 2026-01-25\n- shipped\n\n## Seen\nSee [[Tide Gauge Mk Two (TGM)]] and [[2026-01-05|that day]].\n\n## Linked objects\n![[Bases/Linked Objects.base]]\n",
+    "people/nia.md": "---\ntype: person\nlast_updated: 2026-02-10\ndate: next spring\n---\nNia runs the yard.\n\n## Linked objects\n\n![[Bases/Linked Objects.base]]\n",
+    "2026-01-05.md": "- Met the harbour master\n- TBD\n## Later\n- TBD\n",
+    "daily/2026-01-06.md": "Walked the pier.\nTook photos.\n",
+    "Tide Gauge Mk Two (TGM).md": "# Tide gauge\n\nIntro line one\nintro line two\n\n## Parts\n\n### Float\n1. Clean it\n2. Oil it\n\n| part | count |\n|---|---|\n| float | 1 |\n\n## Open\n- none yet\n\n## Shut\n- none yet\n",
+    "Templates/Person.md": "---\ntype: person\n---\n## Notes\n",
+    "Templates/Daily.md": "# {{date}}\n",
+    "Meeting template.md": "---\nattendees:\n---\n## Notes\n",
+    "Bases/Linked Objects.base": "views: []\n",
+}
+
+
+@check("import: untyped notes on request, views left out, colours as text, a note's own date")
+def importing_shapes(tmp):
+    home, mem = memory(tmp)
+    vault = tmp / "Vault"
+    for rel, text in SHAPES.items():
+        (vault / rel).parent.mkdir(parents=True, exist_ok=True)
+        (vault / rel).write_text(text)
+    (mem / "journals/2026_01_06.md").write_text("- the owner's own line\n")
+    source, today = snapshot(vault), time.strftime("%Y-%m-%d")
+
+    plain = js(home, "memory", "import", vault)
+    by = {f["file"]: f for f in plain["files"]}
+    for name in ("2026-01-05.md", "daily/2026-01-06.md", "Tide Gauge Mk Two (TGM).md"):
+        assert by[name]["action"] == "unplaced" and "it has no type" in by[name]["why"][0], by[name]
+    for name in ("Templates/Person.md", "Templates/Daily.md", "Meeting template.md"):
+        assert by[name]["action"] == "unplaced" and by[name]["why"] == ["it looks like a template"], by[name]
+    assert plain["totals"]["embeds_left_out"] == 2 and plain["totals"]["headings_left_out"] == 2, plain["totals"]
+    run(home, "memory", "import", vault, "--untyped", "meeting", ok=False)
+
+    real = js(home, "memory", "import", vault, "--untyped", "resource", "--apply")
+    assert real["totals"]["unplaced"] == 3 and real["totals"]["failed"] == 0, real["totals"]
+    assert snapshot(vault) == source
+    lantern = (mem / "pages/Lantern.md").read_text()
+    assert "Linked" not in lantern + (mem / "pages/nia.md").read_text(), lantern
+    for part in (r"\#FF4405", "`#00FF00`", r"item \#12", "tag #money", "[[Tide Gauge Mk Two (TGM)]]", "source:: import " + today + " · Vault/projects/lantern.md"):
+        assert part in lantern, (part, lantern)
+    assert "[[2026-01-05]]" not in lantern and "that day ([[" in lantern, lantern
+    assert "date: next spring" in (mem / "pages/nia.md").read_text()
+
+    def added(page, fact):
+        after = page[page.index(fact):]
+        return after[after.index("added:: ") + 8:][:10]
+
+    for fact, day in (("Lantern lights the quay", "2026-02-03"), ("the lease was signed", "2026-01-15"), ("first call", "2026-01-20"), ("with notes", "2026-01-20"), ("shipped", "2026-01-25"), ("See [[", "2026-02-03")):
+        assert added(lantern, fact) == day, (fact, added(lantern, fact), lantern)
+    assert added((mem / "pages/nia.md").read_text(), "Nia runs") == "2026-02-10"
+
+    gauge = (mem / "pages/Tide Gauge Mk Two (TGM).md").read_text()
+    assert gauge.startswith("#Resource\n"), gauge
+    for part in ("- # Tide gauge\n", "\t- ## Parts\n", "\t\t- ### Float\n", "- 1. Clean it\n", "- 2. Oil it\n", "Intro line one\n", "| float | 1 |"):
+        assert part in gauge, (part, gauge)
+    assert gauge.count("- none yet") == 2 and re.search(r"Intro line one\n\t+  intro line two", gauge), gauge
+    day = (mem / "journals/2026_01_05.md").read_text()
+    assert day.count("- TBD") == 2 and "added:: 2026-01-05" in day and "- ## Later\n" in day and not day.startswith("#"), day
+    other = (mem / "journals/2026_01_06.md").read_text()
+    assert other.startswith("- the owner's own line\n") and "Walked the pier." in other and "Took photos." in other, other
+    assert not (mem / "pages/2026-01-05.md").exists()
+    r = js(home, "memory", "check")
+    # Only the sample's real tag, never a colour, a number or an untyped note.
+    assert r["broken_links"] == [{"page": "Lantern", "link": "[[money]]"}], r["broken_links"]
+    assert "harbour master" in run(home, "recall", "harbour", "master").stdout
+    after = snapshot(mem)
+    again = js(home, "memory", "import", vault, "--untyped", "resource", "--apply")
+    assert again["totals"]["facts_new"] == 0 and again["totals"]["create"] == 0, again["totals"]
+    assert snapshot(mem) == after, "a second run changed something"
 
 
 # ---- connecting the agents
@@ -588,7 +658,7 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     TWIG = os.path.abspath(args[0])
     only = os.environ.get("ONLY", "")
-    for test in (many_appends, everything_at_once, held_and_killed, killed_writers, remembering, recalling, secrets, names, stopped_halfway, folders, evicted, checking, importing, connecting, searching):
+    for test in (many_appends, everything_at_once, held_and_killed, killed_writers, remembering, recalling, secrets, names, stopped_halfway, folders, evicted, checking, importing, importing_shapes, connecting, searching):
         if only in test.__name__:
             test()
     if "--large" in args:

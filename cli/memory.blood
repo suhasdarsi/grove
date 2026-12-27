@@ -235,7 +235,7 @@ priv fn cmd_recall(args: [str])
 priv fn cmd_memory(args: [str])
     needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Process, std.os.Libc, std.tasks.Tasks, grove.core.Moves, grove.core.Drives }
     fails { grove.core.Error, std.sys.IoError } {
-    let usage_text = "memory init [<folder>] | where [--plain] | retract <fact id> | check [--fix] | import <folder> [--apply] | connect [--dry-run] | disconnect [--dry-run]"
+    let usage_text = "memory init [<folder>] | where [--plain] | retract <fact id> | check [--fix] | import <folder> [--untyped <kind>] [--apply] | connect [--dry-run] | disconnect [--dry-run]"
     if args.len() == 0 { fail usage(usage_text) }
     let rest = args[1..]
     match args[0].clone() {

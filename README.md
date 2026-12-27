@@ -437,6 +437,7 @@ twig remember decision "Seat price" "We charge per seat." --project harbor
 twig recall seat charge              # words in any order
 twig memory check                    # duplicates, clashes, stale and lost pages
 twig memory import ~/Notes           # Markdown with front matter; a report until --apply
+twig memory import ~/Notes --untyped resource   # notes with no type too
 ```
 
 One page to a thing, each fact with its date and where it came from, replaced

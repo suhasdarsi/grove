@@ -20,7 +20,8 @@ longer lose or misreport anything.
   agents save what later sessions need, with `twig remember` and
   `twig recall`. You read and correct it like any notes.
 - `twig memory` makes it, checks it, retracts a fact and imports a folder of
-  Markdown notes.
+  Markdown notes. Facts keep a note's own dates; `--untyped <kind>` also takes
+  notes with no type, dated ones as that day's journal.
 - Settings › Agent › Shared memory connects Claude Code and Codex, showing
   what it will add first, and removes it again.
 - `twig read --json` gives a page's version and `twig write --if-version`
