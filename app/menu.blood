@@ -1102,7 +1102,7 @@ fn App.replace_found(mut a: App, all: bool) {
 
 /// The families a control's list offers.
 fn App.open_drop(mut a: App, key: str) {
-    let now = a.set.text_font.clone()
+    let now = font_choice(a.set.text_font)
     let items: Vec<MenuItem> = []
     for f in TEXT_FAMILIES { let (value, name) = f; items.push(MenuItem { label: name.clone(), on: value == now, act: Act.Pref { key: key.clone(), value: value.clone() } }) }
     a.open_list("", move items, false)

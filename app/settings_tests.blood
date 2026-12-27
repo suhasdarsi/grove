@@ -93,6 +93,30 @@ test "what a press of keys did is seen wherever the shortcuts are scrolled, and 
     } }
 }
 
+test "each note font offered draws its own face, and a removed choice keeps its look under its right name" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n")])?
+        h.a.run("settings")
+        for (saved, shown) in [("", "System (SF Pro)"), ("system-ui", "System (SF Pro)"), ("New York", "Charter"), ("Georgia", "Georgia")] {
+            h.a.set.text_font = saved.clone()
+            h.a.act(Act.Tab { name: "Appearance" })
+            h.go()
+            assert h.sees(shown)
+            h.a.open_drop("textFont")
+            assert h.a.menu is .Some(_)
+            let .Some(m) = h.a.menu.clone() else { continue }
+            let names = [i.label.clone() for i in m.items]
+            assert names.len() == 5 && !names.contains("New York") && !names.contains("Default")
+            assert [i.label.clone() for i in m.items if i.on] == [shown.clone()]
+            h.a.menu = .None
+        }
+        assert Settings { text_font: "New York" }.fonts("f") == Settings { text_font: "Charter" }.fonts("f")
+        assert Settings { text_font: "system-ui" }.fonts("f") == Settings {}.fonts("f")
+        clear_folder(home)
+    } }
+}
+
 /// settings.json as the Go app of 0.31.2 wrote it, with every key set; `notes` is the folder,
 /// whose name ends in ` <&> é`, escaped as Go escapes it.
 fn go_settings(notes: str) -> str {
