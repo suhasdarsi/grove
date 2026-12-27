@@ -258,6 +258,7 @@ fn App.set_memory(mut a: App, mut rows: Vec<Row>) {
     if has { buttons.push(Button { label: "Remove", act: Act.Do { effect: Effect.ConnectAgents { on: false } } }) }
     let what = if to_do && s.command != "installed" && s.command != "update" && s.exe.len() == 0 { "Needs the twig command first. ${s.why}" }
         else if to_do && s.command != "installed" { "Tells them to recall before work and save what lasts. Connect also installs the twig command." }
+        else if has && s.command != "installed" && s.command != "update" { "They are told to use the twig command, which is not installed: install it above." }
         else { "Tells them to recall before work and save what lasts." }
     list.push(set_row("Claude Code and Codex", what, "buttons", buttons))
     let block = ""

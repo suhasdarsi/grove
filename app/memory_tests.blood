@@ -27,6 +27,10 @@ test "Connect says what it will change, changes that alone, and Remove takes it 
         assert content("$home/.local/bin/twig") == shim_text(h.a.exe) && content("$home/.codex/config.toml") == "model = \"x\"\n"
         assert grove.core.is_memory("$home/Documents/Twig Memory")
         assert h.sees("Has the block.") && h.sees("Connected") && !h.press("Connect")
+        // The command gone while they are still told to use it.
+        std.sys.Fs.remove("$home/.local/bin/twig")?
+        h.a.look_at_agent()
+        assert h.sees("which is not installed")
         assert h.press("Remove")
         assert content("$home/.claude/CLAUDE.md") == mine && !there("$home/.codex/AGENTS.md") && !there("$home/.claude/skills/twig-memory")
         assert grove.core.is_memory("$home/Documents/Twig Memory") && h.sees("Connect adds the block below")
