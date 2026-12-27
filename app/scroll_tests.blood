@@ -11,7 +11,34 @@ namespace grove.app
 /// AppKit's amounts is not something a test can show.
 fn swipe(mut w: ui.Scene<Msg>, mut s: Shown, x: f32, y: f32, ax: f32, ay: f32, shift: bool = false) {
     send(mut w, mut s, ui.engine.HostEvent { kind: ui.engine.EV_MOVE, mods: 0u32, a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32(), t_ns: 0 })
-    send(mut w, mut s, ui.engine.HostEvent { kind: ui.engine.EV_SCROLL, mods: if shift { 2u32 } else { 0u32 }, a: (ax * 16.0).to_i32(), b: (ay * 16.0).to_i32(), t_ns: 0 })
+    let mods: u32 = if shift { TRACKPAD | SHIFT } else { TRACKPAD }
+    send(mut w, mut s, ui.engine.HostEvent { kind: ui.engine.EV_SCROLL, mods, a: (ax * 16.0).to_i32(), b: (ay * 16.0).to_i32(), t_ns: 0 })
+}
+
+/// The host's marks on a wheel: amounts in points rather than lines, and Shift held.
+const TRACKPAD: u32 = 4194304u32
+const SHIFT: u32 = 2u32
+
+/// One notch of a mouse's wheel: AppKit counts lines, which the host sends as forty points each.
+fn notch(mut w: ui.Scene<Msg>, mut s: Shown, ax: f32, ay: f32, shift: bool) {
+    send(mut w, mut s, ui.engine.HostEvent { kind: ui.engine.EV_MOVE, mods: 0u32, a: 11200, b: 6400, t_ns: 0 })
+    let mods: u32 = if shift { SHIFT } else { 0u32 }
+    send(mut w, mut s, ui.engine.HostEvent { kind: ui.engine.EV_SCROLL, mods, a: (ax * 640.0).to_i32(), b: (ay * 640.0).to_i32(), t_ns: 0 })
+}
+
+/// The pointer as the host sends it: 3 it moved, 4 the button went down, 5 it came up. Then the
+/// frame is painted, as the window's turn does.
+fn pointer(mut w: ui.Scene<Msg>, mut s: Shown, kind: u32, x: f32, y: f32) {
+    send(mut w, mut s, ui.engine.HostEvent { kind, mods: 0u32, a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32(), t_ns: 0 })
+    s.app.paint()
+}
+
+/// How tall the thumb is drawn.
+fn thumb_height(a: App) -> f32 {
+    let .Some(b) = a.frame.bar else { return 0.0 }
+    let tall: f32 = 0.0
+    for l in a.frame.layers { for m in l.marks { if m.at.x == b.thumb_at(a.table_x) && m.at.w == b.thumb { tall = m.at.h } } }
+    tall
 }
 
 fn send(mut w: ui.Scene<Msg>, mut s: Shown, ev: ui.engine.HostEvent) {
@@ -56,17 +83,7 @@ test "a wheel keeps the way round of 0.33.1, down the page and along a wide tabl
     provide { World } { provide { std.sys.Env.Test } {
         let home = made_home()?
         let h = wide_table(home, 40)?
-        // The window's app opens the same notes as the one that made them.
-        std.sys.Env.Test.set("GROVE_GRAPH", h.dir)
-        let s = Shown { app: launch()?, still: true }
-        s.app.w = 1280.0
-        s.app.h = 800.0
-        s.app.act(Act.OpenTag { name: "Wide" })
-        s.app.paint()
-        let w = ui.Scene.open<Msg>(8192, 1280.0, 800.0)
-        let sh = ui.FakeShell {}
-        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-
+        let (s, w) = opened(h)?
         // From rest, an amount above nought brings on the columns at the right.
         assert s.app.table_x == 0.0 && s.app.scroll == 0.0 && s.app.frame.bar is .Some(_) && s.app.total > s.app.h
         swipe(mut w, mut s, 700.0, 400.0, 100.0, 0.0)
@@ -93,6 +110,95 @@ test "a wheel keeps the way round of 0.33.1, down the page and along a wide tabl
         s.app.paint()
         swipe(mut w, mut s, 400.0, 400.0, 50.0, 0.0)
         assert s.app.table_x == 250.0 && s.app.frame.bar is .Some(_)
+        clear_folder(home)
+    } }
+}
+
+/// The window's app on the wide type's page, as it is when it has just been opened.
+fn opened(h: Sit) -> (Shown, ui.Scene<Msg>) needs { World, std.sys.Env.TestControl } fails { grove.core.Error } {
+    // The window's app opens the same notes as the one that made them.
+    std.sys.Env.Test.set("GROVE_GRAPH", h.dir)
+    let s = Shown { app: launch()?, still: true }
+    s.app.w = 1280.0
+    s.app.h = 800.0
+    s.app.act(Act.OpenTag { name: "Wide" })
+    s.app.paint()
+    let w = ui.Scene.open<Msg>(8192, 1280.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    (move s, move w)
+}
+
+test "a mouse's wheel takes a wide table sideways with Shift, a notch at a time" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = wide_table(home, 40)?
+        let (s, w) = opened(h)?
+        // Alone, the wheel goes down the page and leaves the table be.
+        notch(mut w, mut s, 0.0, 1.0, false)
+        assert s.app.scroll == 40.0 && s.app.table_x == 0.0
+        // With Shift, the notch that goes down the page goes right, whether macOS has already
+        // turned it sideways or not, and once only; a slow one says a tenth of a line.
+        notch(mut w, mut s, 0.0, 0.1, true)
+        assert s.app.table_x == 40.0 && s.app.scroll == 40.0
+        notch(mut w, mut s, 0.1, 0.0, true)
+        assert s.app.table_x == 80.0 && s.app.scroll == 40.0
+        notch(mut w, mut s, 0.0, -0.1, true)
+        assert s.app.table_x == 40.0
+        notch(mut w, mut s, 1.5, 0.0, true)
+        assert s.app.table_x == 100.0 && s.app.scroll == 40.0
+        clear_folder(home)
+    } }
+}
+
+test "a drag of the bar goes on outside the window and ends when the button comes up there" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = wide_table(home, 40)?
+        let (s, w) = opened(h)?
+        let .Some(b) = s.app.frame.bar else { assert false; return }
+        let most = b.wide - b.room
+        pointer(mut w, mut s, 4u32, b.left + 10.0, 792.0)
+        pointer(mut w, mut s, 3u32, b.left + 40.0, 400.0)
+        assert s.app.table_x == b.shift_at(b.left + 30.0) && s.app.table_x > 0.0
+        pointer(mut w, mut s, 3u32, 1600.0, 900.0)
+        assert s.app.table_x == most
+        pointer(mut w, mut s, 3u32, -200.0, -50.0)
+        assert s.app.table_x == 0.0
+        pointer(mut w, mut s, 3u32, b.left + 40.0, 900.0)
+        let left_at = s.app.table_x
+        assert left_at > 0.0
+        // The host sends the release from outside, then says the pointer is gone.
+        pointer(mut w, mut s, 5u32, 1600.0, 900.0)
+        pointer(mut w, mut s, 3u32, -1.0, -1.0)
+        pointer(mut w, mut s, 3u32, b.left + 300.0, 792.0)
+        assert s.app.table_x == left_at && s.app.bar_grab is .None
+        clear_folder(home)
+    } }
+}
+
+test "a wide table's bar is easy to see and to hit, and covers no last row" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = wide_table(home, 40)?
+        let .Some((b, y)) = bar_of(h) else { assert false; return }
+        let grab: f32 = 0.0
+        for hit in h.a.frame.hits { if hit.act is .TableBar { grab = hit.at.h } }
+        assert grab >= 12.0 && thumb_height(h.a) == 6.0
+        h.a.moved(b.left + 50.0, y - 7.0, false)
+        h.go()
+        assert thumb_height(h.a) == 10.0
+
+        // At the end of the page the table's last row is above the whole of the band.
+        h.a.scroll = h.a.total - h.a.h
+        h.a.moved(0.0, 0.0, false)
+        h.go()
+        let foot: f32 = 0.0
+        for r in h.a.rows { if r.kind == .TableRow { foot = r.y + r.h - h.a.scroll } }
+        let .Some((_, under)) = bar_of(h) else { assert false; return }
+        assert foot < h.a.h - 40.0
+        assert under - grab / 2.0 > foot - 0.1
+        assert thumb_height(h.a) == 6.0
         clear_folder(home)
     } }
 }

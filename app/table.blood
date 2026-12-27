@@ -431,17 +431,19 @@ fn App.paint_table_bar(mut a: App, cx: f32, cw: f32) {
     let wide = lx + lw + 38.0
     if wide <= room + 0.5 { return }
     let bar = SideBar { left, room, wide, thumb: std.f32.max(32.0, room * room / wide) }
-    let middle = std.f32.min(foot + 5.0, a.h - 8.0)
-    let over = a.bar_grab is .Some || a.over(left, middle - 7.0, room, 14.0)
-    let tall: f32 = if over { 8.0 } else { 4.0 }
+    // Under the table's last row, or at the window's foot while that row is further down. It is
+    // taken hold of anywhere in a band taller than it is drawn.
+    let middle = std.f32.min(foot + 8.0, a.h - 8.0)
+    let over = a.bar_grab is .Some || a.over(left, middle - 8.0, room, 16.0)
+    let tall: f32 = if over { 10.0 } else { 6.0 }
     let p = a.look.pal
     let (from, across) = a.sheet_area()
     a.frame.layer(Area { x: from, y: 0.0, w: across, h: a.h })
     // At the window's foot it lies over rows: a strip of the page keeps their words off it.
-    if foot + 5.0 > a.h - 8.0 { a.frame.rect(left, a.h - 15.0, room, 15.0, p.surface) }
-    a.frame.rect(left, middle - tall / 2.0, room, tall, p.divider.with_alpha(if over { 0.8 } else { 0.4 }), tall / 2.0)
-    a.frame.rect(bar.thumb_at(off), middle - tall / 2.0, bar.thumb, tall, p.text3.with_alpha(if over { 0.85 } else { 0.5 }), tall / 2.0)
-    a.frame.hit(left, middle - 7.0, room, 14.0, Act.TableBar, "Scroll the table")
+    if foot + 8.0 > a.h - 8.0 { a.frame.rect(left, a.h - 16.0, room, 16.0, p.surface) }
+    a.frame.rect(left, middle - tall / 2.0, room, tall, p.divider, tall / 2.0)
+    a.frame.rect(bar.thumb_at(off), middle - tall / 2.0, bar.thumb, tall, if over { p.text2 } else { p.text3 }, tall / 2.0)
+    a.frame.hit(left, middle - 8.0, room, 16.0, Act.TableBar, "Scroll the table")
     a.frame.bar = .Some(bar)
 }
 

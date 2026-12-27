@@ -1237,7 +1237,10 @@ pub fn App.moved(mut a: App, x: f32, y: f32, held: bool) {
     }
 }
 
-pub fn App.wheel(mut a: App, x: f32, dy: f32, dx: f32 = 0.0, shift: bool = false) {
+/// How far one notch of a mouse's wheel takes a table sideways at the least.
+const NOTCH: f32 = 40.0
+
+pub fn App.wheel(mut a: App, x: f32, dy: f32, dx: f32 = 0.0, shift: bool = false, precise: bool = true) {
     if a.asking is .Some(_) { return }
     if a.menu.take() is .Some(m) {
         if m.kind != .Calendar && m.most > 0.0 { m.scroll = std.f32.min(std.f32.max(0.0, m.scroll - dy), m.most); m.wheeled = true }
@@ -1253,6 +1256,9 @@ pub fn App.wheel(mut a: App, x: f32, dy: f32, dx: f32 = 0.0, shift: bool = false
     if shown == .Tag && x < a.w - a.right_w() {
         // Whichever way the fingers mostly go; with Shift, a wheel that only goes up and down.
         let across = if shift && dx == 0.0 { dy } else if std.f32.abs(dx) > std.f32.abs(dy) { dx } else { 0.0 }
+        // A wheel that steps in lines can say a tenth of one for a slow notch: each is a notch's
+        // worth, or it would hardly be seen to move.
+        if across != 0.0 && !precise && std.f32.abs(across) < NOTCH { across = if across < 0.0 { 0.0 - NOTCH } else { NOTCH } }
         if across != 0.0 { a.table_x = std.f32.max(0.0, a.table_x - across); return }
     }
     if a.pane_w > 0.0 && x >= a.w - a.pane_w { a.pane_scroll -= dy; if a.active > 0 { a.scroll -= dy }; return }

@@ -14,7 +14,7 @@ pub enum Msg {
     Left
     /// The toolkit's amounts as they come, which the app takes off where things stand: below
     /// nought goes further down the page, or on to the right along a table.
-    Wheel { x: f32, dy: f32, dx: f32, shift: bool }
+    Wheel { x: f32, dy: f32, dx: f32, shift: bool, precise: bool }
     Press { key: Key }
     Typed { text: str }
     Composing { text: str }
@@ -98,7 +98,7 @@ pub fn draw(s: Shown, mut v: ui.View<Msg>) {
             .Up { .. } | .Cancel => .Send(Msg.Up)
             .Move => .Send(Msg.Moved { x, y })
             .Leave => .Send(Msg.Left)
-            .Wheel { dx, dy } => .Send(Msg.Wheel { x, dy, dx, shift: mods.shift })
+            .Wheel { dx, dy, precise } => .Send(Msg.Wheel { x, dy, dx, shift: mods.shift, precise })
             .Text { text } => .Send(Msg.Typed { text })
             .Composing { text, .. } => .Send(Msg.Composing { text })
             .Key { key, repeat } => {
@@ -187,7 +187,7 @@ pub fn on(mut s: Shown, move m: Msg, mut _c: ui.Cmds<Msg>) {
         .Up => { s.held = false; s.app.dragging = false; s.app.bar_grab = .None }
         .Moved { x, y } => s.app.moved(x, y, s.held)
         .Left => { s.app.mouse_x = -1.0; s.app.mouse_y = -1.0 }
-        .Wheel { x, dy, dx, shift } => s.app.wheel(x, dy, dx, shift)
+        .Wheel { x, dy, dx, shift, precise } => s.app.wheel(x, dy, dx, shift, precise)
         .Press { key } => s.app.key(key)
         .Typed { text } => s.app.text(text)
         .Composing { text } => s.app.compose(text)

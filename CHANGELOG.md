@@ -13,8 +13,9 @@ All notable changes to Grove are recorded here. The format follows
 ### Changed
 
 - A wide table's bar is there whenever the table is wider than its room, not
-  only while it moves. Drag it, or click beside its thumb to move by a page.
-  With a mouse, hold Shift and turn the wheel.
+  only while it moves, and it is heavier and easier to take hold of. Drag it,
+  or click beside its thumb to move by a page. With a mouse, hold Shift and
+  turn the wheel: each notch moves the table.
 - A swipe that goes mostly up and down no longer nudges a table sideways.
 
 ## [0.33.1] - 2026-12-26
