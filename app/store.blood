@@ -750,7 +750,7 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
         .LookAtAgent => a.look_at_agent()
         .ChooseFolder => { let to = choose_folder("Choose a folder of notes", ""); if to.len() > 0 { a.open_folder(to, false) } }
         .Drive { what, dir: to } => a.drive(what, to)
-        .DateFormat { format } => a.set_format(format)
+        .DateFormat { format, sure } => a.set_format(format, sure)
         .ForgetKeys => a.set.put("", "keys", "")
         .CheckUpdate { asked } => a.check_update(asked)
         .InstallUpdate => a.install_update()
@@ -1158,11 +1158,11 @@ pub fn App.tick(mut a: App) needs { World } {
 }
 
 /// Names the days another way from now on: the setting is the folder's own.
-/// The journals' old names and new under a title format, in pairs; how many pages link by an
-/// old one; and a page that has one of the new names.
+/// The journals' old names and new under a title format, in pairs; how many links are written
+/// with an old one; and a page that has one of the new names.
 fn App.days_renamed(a: App, format: str) -> (Vec<str>, u64, str) {
     let renamed: Vec<str> = []
-    let linking: Vec<str> = []
+    let links: u64 = 0
     let taken = ""
     for i in 0..a.g.pages.len() {
         if !a.g.pages[i].journal { continue }
@@ -1174,11 +1174,11 @@ fn App.days_renamed(a: App, format: str) -> (Vec<str>, u64, str) {
             let other = q.to_u64()
             if !a.g.pages[other].journal && a.g.pages[other].has_file() && taken.len() == 0 { taken = a.g.pages[other].name.clone() }
         }
-        for r in a.g.backlinks(old) { if !linking.contains(r.page) { linking.push(r.page.clone()) } }
+        for r in a.g.backlinks(old) { links += std.num.max(1, grove.core.link_count(r.content, old)) }
         renamed.push(old)
         renamed.push(move name)
     }
-    (renamed, linking.len(), taken)
+    (renamed, links, taken)
 }
 
 /// What names days by their old names follows the new ones.
@@ -1195,10 +1195,15 @@ fn App.follow_days(mut a: App, renamed: Vec<str>) needs { World } {
     a.renamed = renamed.clone()
 }
 
-fn App.set_format(mut a: App, format: str) needs { World } {
+fn App.set_format(mut a: App, format: str, sure: bool) needs { World } {
     if !a.all_saved() { return }
-    let (renamed, linking, taken) = a.days_renamed(format)
+    let (renamed, links, taken) = a.days_renamed(format)
     if taken.len() > 0 { a.say("The page \"$taken\" has a journal day's name in that format. Rename it first."); return }
+    if links > 0 && !sure {
+        let lost = if links == 1 { "1 link to a journal day will stop working" } else { "$links links to journal days will stop working" }
+        a.ask("Change how journal days are named?", "$lost. Links by the old names are not rewritten; choosing the old format again brings them back.", "Change it", Act.Do { effect: Effect.DateFormat { format: format.clone(), sure: true } })
+        return
+    }
     let turn = match try grove.core.lock_folder(a.g.dir, TURN_MS) { .Ok(t) => t, .Err(e) => { a.say("Not changed: ${e.message}"); return } }
     let kept = try grove.core.update_config(a.g.dir, { mut c => c.title_format = format.clone() })
     grove.core.unlock(move turn)
@@ -1206,7 +1211,7 @@ fn App.set_format(mut a: App, format: str) needs { World } {
     a.config_stamp = a.stamp_now("${a.g.dir}/${grove.core.CONFIG_FILE}")
     a.follow_days(renamed)
     a.reload(false)
-    if linking > 0 { a.say("Journals are renamed. Links to days by their old names are not rewritten: $linking ${if linking == 1 { "page has" } else { "pages have" }} one.") }
+    if links > 0 { a.say("Journals are renamed. $links ${if links == 1 { "link" } else { "links" }} by the old names no longer ${if links == 1 { "works" } else { "work" }}.") }
 }
 
 /// The notice after a rename, and what undo does once nothing else is left to undo.

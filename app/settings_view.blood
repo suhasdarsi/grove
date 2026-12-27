@@ -153,7 +153,7 @@ fn App.set_library(mut a: App, mut rows: Vec<Row>) {
     let journal: Vec<Row> = [set_row("Journal title", "Today’s page is “$name”.", "", [])]
     let formats = [f.clone() for f in DATE_FORMATS]
     if !formats.contains(a.g.format) { formats = [a.g.format.clone()]; for f in DATE_FORMATS { formats.push(f.clone()) } }
-    for f in formats { journal.push(Row { kind: .Choice, label: grove.core.journal_name(a.today, f) ?? f.clone(), detail: f.clone(), open: f == a.g.format, act: Act.Do { effect: Effect.DateFormat { format: f.clone() } } }) }
+    for f in formats { journal.push(Row { kind: .Choice, label: grove.core.journal_name(a.today, f) ?? f.clone(), detail: f.clone(), open: f == a.g.format, act: Act.Do { effect: Effect.DateFormat { format: f.clone(), sure: false } } }) }
     journal.push(Row { kind: .Pad, h: 8.0 })
     card("Journals", journal, mut rows)
 }

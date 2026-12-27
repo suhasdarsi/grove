@@ -283,19 +283,46 @@ test "a new date format renames journals in Recent and Favorites, and says who l
         h.page("Dec 1st, 2026")
         h.a.act(Act.For { name: "Dec 1st, 2026", id: "favorite" })
         h.go()
-        h.a.set_format("yyyy-MM-dd")
+        h.a.set_format("yyyy-MM-dd", true)
         h.go()
         assert h.a.recent.contains("2026-12-01") && !h.a.recent.contains("Dec 1st, 2026")
         assert h.a.favorites.len() == 1 && h.a.favorites[0] == "2026-12-01"
         assert h.a.name(h.a.page) == "2026-12-01"
-        assert h.sees("1 page has one.")
+        assert h.a.notice.contains("1 link by the old names no longer works.")
         assert h.file("pages/a.md") == "- see [[Dec 1st, 2026]]\n"
         // A page that has a day's name in the new format stops the change.
         h.outside("pages/Tue, 01.12.2026.md", "- mine\n")?
-        h.a.set_format("EEE, dd.MM.yyyy")
+        h.a.set_format("EEE, dd.MM.yyyy", false)
         h.go()
         assert h.sees("has a journal day's name")
         assert h.a.g.find("2026-12-01") is .Some(_)
+        clear_folder(home)
+    } }
+}
+
+test "a date format that would break links asks first, changing back restores them, and none to break asks nothing" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let text = "- see [[Dec 1st, 2026]] and again [[Dec 1st, 2026]]\n- once more [[Dec 1st, 2026]]\n"
+        let h = begin(home, [("pages/a.md", text.clone()), ("journals/2026_12_01.md", "- a day\n")])?
+        h.a.run("settings")
+        h.a.act(Act.Tab { name: "Library" })
+        h.go()
+        assert h.press("2026-12-04")
+        assert h.sees("3 links to journal days will stop working.")
+        assert h.a.g.format == "MMM do, yyyy"
+        assert h.press("Cancel")
+        assert h.a.g.format == "MMM do, yyyy"
+        assert h.press("2026-12-04") && h.press("Change it")
+        assert h.a.g.format == "yyyy-MM-dd"
+        assert h.a.g.find("2026-12-01") is .Some(_)
+        assert h.a.g.backlinks("2026-12-01").len() == 0
+        // Nothing is written with the new names, so going back asks nothing and the links work.
+        assert h.press("Dec 4th, 2026")
+        assert h.a.asking is .None
+        assert h.a.g.format == "MMM do, yyyy"
+        assert h.a.g.backlinks("Dec 1st, 2026").len() == 2
+        assert h.file("pages/a.md") == text
         clear_folder(home)
     } }
 }

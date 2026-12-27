@@ -132,7 +132,8 @@ pub enum Effect {
     ChooseFolder
     /// The shared folder: chosen and opened, copied to, tried again.
     Drive { what: str, dir: str }
-    DateFormat { format: str }
+    /// `sure` once the links it breaks have been told and agreed to.
+    DateFormat { format: str, sure: bool }
     ForgetKeys
     CheckUpdate { asked: bool }
     /// Runs a program of the system's: its path and what it is given.
