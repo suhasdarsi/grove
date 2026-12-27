@@ -386,6 +386,12 @@ def secrets(tmp):
         "-----BEGIN OPENSSH PRIVATE " + "KEY----- abc", "postgres://admin:" + "s3cretpw@db.example.com/x",
         p + ": " + "hunter2", "The " + p + " is " + code, "API" + "_KEY=" + code + code,
         "ey" + "JhbGciOiJIUzI1NiJ9." + "eyJzdWIiOiIxMjMifQ." + "c2lnbmF0dXJlMTIz", "use " + mixed,
+        "Authorization: " + "Bearer " + mixed[:18], "Authorization: " + "Basic " + "dXNlcjpw" + "YXNzd29yZA==",
+        "**" + p.title() + "**: " + code, "**" + p.title() + ":** " + code,
+        "| User | " + p.title() + " |\n|---|---|\n| sam | " + code + " |", "| " + p + " | " + code + " |",
+        "The " + p + " for the router is " + code, "root " + "pass: " + code, "curl -u sam:" + code + " https://x.example/",
+        "https://hooks.slack.com/" + "services/T0AAAAAAA/B0BBBBBBB/" + mixed[:24], "https://discord.com/api/" + "webhooks/1234567/" + mixed,
+        "https://maps.example.com/x?key=" + code + code, "PIN" + ": " + str(4800 + 21), "the " + "key is " + mixed[:28],
     ]
     before = snapshot(mem)
     for text in bad:
@@ -394,12 +400,19 @@ def secrets(tmp):
         assert "refused" in done.stderr and secret not in done.stderr + done.stdout, (text[:20], done.stderr)
     run(home, "remember", "resource", "Server", "Fine.", "--alias", "password: " + "hunter2", ok=False)
     run(home, "remember", "resource", "Server", "Fine.", "--password=" + "hunter2", ok=False)
+    # Not said back from any slot.
+    done = run(home, "remember", p + ": " + code, "Server", "Fine.", ok=False)
+    assert code not in done.stdout + done.stderr, done.stderr
     assert snapshot(mem) == before
     good = [
         "The password is kept in 1Password under Server.", "Tokens expire after 90 days.", "The secret to speed is caching.",
         "Set API_KEY=$HARBOR_KEY in the shell.", "Commit 3f2a9c1d7e5b4a6f8c0d2e4f6a8b0c1d2e3f4a5b fixed it.",
         "Session 550e8400-e29b-41d4-a716-446655440000 is the sample.", "The class is UserProfileSettingsViewControllerDelegate.",
         "See https://example.com/a/b?page=2 for the guide.",
+        "the api key is OPENAI_API_KEY in .env", "client secret is GOOGLE_CLIENT_SECRET", "api_key = process.env.OPENAI_API_KEY",
+        "Authorization: Bearer $TOKEN", "Bearer tokens expire hourly.", "Basic authentication is used.", "curl -u sam:$PASS https://x.example/",
+        "git push -u origin:main", "The " + p + " for the router is kept in 1Password.", "| Key | Action |\n|--|--|\n| Cmd+K | search |",
+        "The primary key is user_id.", "The sort key is created_at_2024_descending_order.", "See https://example.com/?sort_key=name_ascending_1 too.", "max tokens: 200000 per request", "token: stored in the keychain",
     ]
     for text in good:
         assert run(home, "remember", "resource", "Server", text, ok=None).returncode == 0, text
