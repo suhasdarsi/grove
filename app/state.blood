@@ -204,6 +204,10 @@ pub struct App {
     pub busy_since: i64 = 0
     pub trash_at: u64 = 0
     pub key_note: str = ""
+    /// The command `key_note` is about, so the message can stay clear of its row.
+    pub key_about: str = ""
+    /// How to take back the last key taken off another command, while its message shows.
+    pub key_undo: Option<KeyUndo> = .None
     pub m: Metrics = Metrics.new()
     pub favorites: Vec<str> = []
 
@@ -332,6 +336,10 @@ pub struct App {
 }
 
 /// `other` is a second answer beside yes, when there is one.
+/// The shortcuts as they were before a command took another's key: `ids` are the ones that
+/// changed, `said` what to say once they are back.
+pub struct KeyUndo { before: Vec<KeyChoice>, ids: Vec<str>, said: str }
+
 pub struct Asking { question: str, detail: str, yes: str, act: Act, other: str = "", other_act: Act = Act.Nothing }
 
 pub struct Finding { query: str = "", with: str = "", replacing: bool = false, at: u64 = 0, found: Vec<Match> = [], regex: bool = false, bad: str = "" }

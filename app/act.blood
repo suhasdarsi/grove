@@ -35,6 +35,8 @@ pub enum Act {
     Drop { key: str }
     RestoreKey { id: str }
     RestoreKeys
+    UndoKeys
+    DismissKeys
     OpenBlock { page: u32, block: u32 }
     Go { screen: Screen }
     /// All pages, or those of them with no tag.
@@ -333,7 +335,9 @@ pub fn App.act(mut a: App, act: Act) {
         .ChooseTrash { i } => { a.trash_at = i; a.end_typing(true) }
         .Drop { key } => a.open_drop(key)
         .RestoreKey { id } => a.restore_key(id)
-        .RestoreKeys => { a.set.keys = []; a.todo.push(.ForgetKeys); a.key_note = "Every shortcut is back to its default."; a.stale = true }
+        .RestoreKeys => { a.set.keys = []; a.todo.push(.ForgetKeys); a.say_keys("", "Every shortcut is back to its default.") }
+        .UndoKeys => a.undo_keys()
+        .DismissKeys => { a.key_note = ""; a.stale = true }
         .OpenBlock { page, block } => a.open_block(page, block)
         .Go { screen } => a.go(screen)
         .ShowPages { untagged } => a.go_to(Place { screen: .Pages, untagged })
@@ -395,8 +399,8 @@ pub fn App.act(mut a: App, act: Act) {
         .Record { id } => {
             let was = a.recording == id
             a.recording = if was { "" } else { id.clone() }
-            a.key_note = ""
-            if !was { for c in COMMANDS { if c.id == id { a.key_note = "Press the new keys for ${c.name}; Delete clears them, Escape keeps them." } } }
+            a.say_keys(id, "")
+            if !was { for c in COMMANDS { if c.id == id { a.say_keys(id, "Press the new keys for ${c.name}; Delete clears them, Escape keeps them.") } } }
             a.stale = true
         }
         .EmptyColumns { tag } => {
@@ -501,26 +505,58 @@ fn App.record(mut a: App, k: Key) {
     a.stale = true
     if k.name == "Escape" { a.key_note = ""; return }
     let clear = (k.name == "Backspace" || k.name == "Delete") && k.bare()
-    if !clear && !k.cmd && !k.ctrl && !(k.opt && k.name.len() > 1) && !k.name.starts_with("F") { a.recording = id; a.key_note = "${k.shown()} types text. Use ⌘, ⌃ or ⌥ with it."; return }
+    if !clear && !k.cmd && !k.ctrl && !(k.opt && k.name.len() > 1) && !k.name.starts_with("F") { a.recording = id.clone(); a.say_keys(id, "${k.shown()} types text. Use ⌘, ⌃ or ⌥ with it."); return }
     if !clear {
         for f in KEPT_KEYS {
             let (keys, what) = f
-            if read_key(keys).same(k) { a.recording = id; a.key_note = "${k.shown()} is $what, which keeps its keys."; return }
+            if read_key(keys).same(k) { a.recording = id.clone(); a.say_keys(id, "${k.shown()} is $what, which keeps its keys."); return }
         }
     }
-    let text = if clear { "" } else { k.written() }
-    a.key_note = ""
+    let before = a.set.keys.clone()
+    let lost: Vec<str> = []
+    let ids: Vec<str> = [id.clone()]
     if !clear {
         for c in COMMANDS {
             if c.id != id && a.binding(c).same(k) {
                 a.bind(c.id, "")
-                let mine = ""
-                for x in COMMANDS { if x.id == id { mine = x.name.clone() } }
-                a.key_note = "${k.shown()} now does $mine; ${c.name} has no keys."
+                lost.push(c.name.clone())
+                ids.push(c.id.clone())
             }
         }
     }
-    a.bind(id, text)
+    a.bind(id, if clear { "" } else { k.written() })
+    a.say_keys(id, "")
+    if lost.len() == 0 { return }
+    let mine = command_name(id)
+    let others = std.text.join(lost, " and ")
+    a.say_keys(id, "${k.shown()} now does $mine. $others ${if lost.len() == 1 { "has" } else { "have" }} no keys.")
+    a.key_undo = .Some(KeyUndo { before: move before, ids: move ids, said: "Undone: ${k.shown()} is back with $others." })
+}
+
+fn command_name(id: str) -> str {
+    for c in COMMANDS { if c.id == id { return c.name.clone() } }
+    id.clone()
+}
+
+/// Says something about the shortcuts where it is seen, about the row of one command.
+fn App.say_keys(mut a: App, about: str, note: str) {
+    a.key_note = note.clone()
+    a.key_about = about.clone()
+    a.key_undo = .None
+    a.stale = true
+}
+
+/// Puts back what the commands had before one of them took a key.
+fn App.undo_keys(mut a: App) {
+    let .Some(u) = a.key_undo.clone() else { return }
+    a.set.keys = u.before.clone()
+    for id in u.ids {
+        let had = false
+        for x in u.before { if x.id == id { had = true; a.todo.push(.KeepKey { id: id.clone(), key: x.key.clone() }) } }
+        if !had { a.todo.push(.DropKey { id: id.clone() }) }
+    }
+    let about = a.key_about.clone()
+    a.say_keys(about, u.said)
 }
 
 /// The keys no command is given: they quit, hide and close, undo, and copy and paste.
@@ -532,20 +568,30 @@ const KEPT_KEYS: [(str, str); 9] = [
 /// Gives a command its default keys back, off whichever other command has them by now, and takes
 /// its own choice out of the settings: an empty one kept would mean no keys at all.
 fn App.restore_key(mut a: App, id: str) {
-    a.key_note = ""
-    a.stale = true
+    let before = a.set.keys.clone()
+    let lost: Vec<str> = []
+    let ids: Vec<str> = [id.clone()]
+    let shown = ""
     for c in COMMANDS {
         if c.id != id || c.key.len() == 0 { continue }
         let k = read_key(c.key)
+        shown = k.shown()
         for other in COMMANDS {
             if other.id != id && a.binding(other).same(k) {
                 a.bind(other.id, "")
-                a.key_note = "${k.shown()} is ${c.name} again; ${other.name} has no keys."
+                lost.push(other.name.clone())
+                ids.push(other.id.clone())
             }
         }
     }
     a.set.keys = [x.clone() for x in a.set.keys if x.id != id]
     a.todo.push(.DropKey { id: id.clone() })
+    a.say_keys(id, "")
+    if lost.len() == 0 { return }
+    let mine = command_name(id)
+    let others = std.text.join(lost, " and ")
+    a.say_keys(id, "$shown is $mine again. $others ${if lost.len() == 1 { "has" } else { "have" }} no keys.")
+    a.key_undo = .Some(KeyUndo { before: move before, ids: move ids, said: "Undone: $shown is back with $others." })
 }
 
 fn App.bind(mut a: App, id: str, key: str) {

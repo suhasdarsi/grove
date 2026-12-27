@@ -66,6 +66,33 @@ test "a key another command has is taken off it, and said so" {
     } }
 }
 
+test "what a press of keys did is seen wherever the shortcuts are scrolled, and a key taken is given back there" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n")])?
+        h.a.set.path = "$home/config/settings.json"
+        h.a.run("settings")
+        h.a.act(Act.Tab { name: "Shortcuts" })
+        h.go()
+        h.a.scroll = 700.0
+        h.a.clamp_scroll()
+        h.a.act(Act.Record { id: "sidebar" })
+        h.go()
+        assert h.sees("Press the new keys")
+        h.key("Cmd+Enter")
+        assert h.sees("now does ${command_name("sidebar")}. Cycle TODO") && h.sees("has no keys.")
+        assert h.press("Undo")
+        assert h.a.set.keys.len() == 0 && load_settings(h.a.set.path).keys.len() == 0
+        assert h.sees("Undone")
+        assert h.press("Dismiss")
+        assert !h.sees("Undone")
+        h.a.act(Act.RestoreKeys)
+        h.go()
+        assert h.sees("Every shortcut is back to its default.")
+        clear_folder(home)
+    } }
+}
+
 /// settings.json as the Go app of 0.31.2 wrote it, with every key set; `notes` is the folder,
 /// whose name ends in ` <&> é`, escaped as Go escapes it.
 fn go_settings(notes: str) -> str {

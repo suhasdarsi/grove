@@ -59,6 +59,7 @@ pub fn App.paint(mut a: App) {
     a.take_sheet(act)
     a.frame.sheet = act
     if a.notice.len() > 0 && a.now < a.notice_until { a.paint_notice() }
+    if a.screen == .Settings && a.tab == "Shortcuts" && a.key_note.len() > 0 { a.paint_key_note() }
     if a.drawer && a.compact() { a.paint_drawer() }
     a.paint_menu()
     if a.asking is .Some(_) { a.paint_asking() }
@@ -1046,6 +1047,32 @@ fn App.paint_notice(mut a: App) {
     a.panel(x, y, w, h, 10.0)
     a.paint_lines(l, x + 16.0, y + 10.0)
     if a.notice_until == STAYS { a.frame.hit(x, y, w, h, Act.DismissNotice, "Dismiss") }
+}
+
+/// What the last press of keys did, over the list of shortcuts wherever it is scrolled: at the
+/// bottom, or at the top when the row it is about is under it there.
+fn App.paint_key_note(mut a: App) {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    let left = a.side_w()
+    let room = a.w - left
+    let w = std.f32.min(560.0, room - 32.0)
+    let x = left + (room - w) / 2.0
+    let undo: f32 = if a.key_undo is .Some(_) { a.wide("Undo", st) + 24.0 } else { 0.0 }
+    // Escape and another click are how a recording ends.
+    let close: f32 = if a.recording.len() > 0 { 0.0 } else { 32.0 }
+    let l = a.words(a.key_note, st, p.text, w - 32.0 - undo - close)
+    let h = l.height() + 40.0 - st.line
+    let tip = "Keys for ${command_name(a.key_about)}"
+    let y = a.h - 20.0 - h
+    let covered = a.frame.hits.len()
+    for hit in a.frame.hits { if hit.tip == tip && hit.at.y + hit.at.h > y - 8.0 { covered = 0 } }
+    if covered == 0 { y = STRIP + 8.0 }
+    a.panel(x, y, w, h, 10.0)
+    a.frame.hit(x, y, w, h, Act.Nothing)
+    a.paint_lines(l, x + 16.0, y + 11.0)
+    if a.key_undo is .Some(_) { let _ = a.paint_buttons([Button { label: "Undo", act: Act.UndoKeys, on: true }], x + w - close - undo - 6.0, y + h / 2.0 - 13.0, x + w, false) }
+    if close > 0.0 { a.tool(x + w - 36.0, y + h / 2.0 - 14.0, "x", Act.DismissKeys, "Dismiss", true) }
 }
 
 fn App.paint_asking(mut a: App) {
