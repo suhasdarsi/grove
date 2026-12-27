@@ -167,22 +167,28 @@ fn App.paint_deleted(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let p = a.look.pal
     let list = a.look.list()
     let small = a.look.ts.caption
-    let chosen = a.trash_at == r.at
+    let what = What.RestoreAs { file: a.trash[r.at].file.clone() }
+    // Being restored under a name: the row keeps what it was called, and the box is under it.
+    let restoring = a.is_typing(what.clone())
+    let chosen = a.trash_at == r.at || restoring
     let over = a.over(left, top, right - left, r.h)
     if chosen || over { a.frame.rect(left, top, right - left, r.h, if chosen { p.side_chosen } else { p.hover }, 8.0) }
-    a.frame.hit(left, top, right - left, r.h, Act.ChooseTrash { i: r.at }, r.label)
+    a.frame.hit(left, top, right - left, r.h, if restoring { Act.Nothing } else { Act.ChooseTrash { i: r.at } }, r.label)
     // In a narrow column the buttons have a line of their own, under the name.
     let narrow = right - left < DELETED_WIDE
-    let line = if narrow { 40.0 } else { r.h }
+    let line = if narrow || restoring { 40.0 } else { r.h }
     a.frame.icon(left + 10.0, top + 12.0, 16.0, r.icon, p.text2)
-    let file = a.trash[r.at].file.clone()
-    if r.buttons.len() > 1 && a.is_typing(What.RestoreAs { file }) {
-        a.frame.rim(left + 36.0, top + 6.0, 280.0, 28.0, p.surface, 6.0, p.border)
-        a.paint_input(left + 46.0, top + 6.0, 260.0, 28.0)
-        return
+    if restoring {
+        let x = left + 36.0
+        let w = if narrow { right - 10.0 - x } else { std.f32.min(320.0, right - x - 180.0) }
+        a.frame.rim(x, top + 38.0, w, 28.0, p.surface, 6.0, p.accent)
+        a.frame.hit(x, top + 38.0, w, 28.0, Act.Type { what: what.clone() }, "Name to restore as", true)
+        a.paint_input(x + 9.0, top + 38.0, w - 18.0, 28.0)
+        let buttons: Vec<Button> = [Button { label: "Restore", act: Act.RestoreTyped, on: true }, Button { label: "Cancel", act: Act.CancelTyped }]
+        let _ = a.paint_buttons(buttons, if narrow { x } else { x + w + 10.0 }, if narrow { top + 74.0 } else { top + 39.0 }, right, false)
     }
     let end = right - 10.0
-    if narrow && (chosen || over) {
+    if restoring {} else if narrow && (chosen || over) {
         let x = left + 36.0
         for b in r.buttons { x = a.small_button(x, top + 38.0, b) + 6.0 }
     } else if chosen || over {

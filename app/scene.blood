@@ -1114,7 +1114,7 @@ pub fn App.press(mut a: App, x: f32, y: f32, clicks: u32, shift: bool, cmd: bool
     if act is .TableBar { a.press_bar(x); return }
     // A click anywhere else gives up on keys being recorded.
     if a.recording.len() > 0 && !(act is .Record { .. }) { a.recording = ""; a.key_note = ""; a.stale = true }
-    let keeps = match act { .Pick { .. } | .Type { .. } | .NextMatch { .. } | .ReplaceAll | .ReplaceOne | .FindMode { .. } | .CloseFind | .Nothing => true, _ => false }
+    let keeps = match act { .Pick { .. } | .Type { .. } | .NextMatch { .. } | .ReplaceAll | .ReplaceOne | .FindMode { .. } | .CloseFind | .RestoreTyped | .CancelTyped | .Nothing => true, _ => false }
     if a.typing is .Some(t) { let finding = t.what == What.Find || t.what == What.Replace; if !keeps && !finding { a.end_typing(true) } }
     if hit is .Some(i) {
         let on = a.frame.hits[i].sheet

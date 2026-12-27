@@ -37,6 +37,8 @@ pub enum Act {
     RestoreKeys
     UndoKeys
     DismissKeys
+    RestoreTyped
+    CancelTyped
     OpenBlock { page: u32, block: u32 }
     Go { screen: Screen }
     /// All pages, or those of them with no tag.
@@ -338,6 +340,8 @@ pub fn App.act(mut a: App, act: Act) {
         .RestoreKeys => { a.set.keys = []; a.todo.push(.ForgetKeys); a.say_keys("", "Every shortcut is back to its default.") }
         .UndoKeys => a.undo_keys()
         .DismissKeys => { a.key_note = ""; a.stale = true }
+        .RestoreTyped => a.restore_typed()
+        .CancelTyped => a.end_typing(false)
         .OpenBlock { page, block } => a.open_block(page, block)
         .Go { screen } => a.go(screen)
         .ShowPages { untagged } => a.go_to(Place { screen: .Pages, untagged })
