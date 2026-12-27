@@ -1,0 +1,67 @@
+/// Settings › Agent and the shared memory: what it says it will change, Connect, Remove, and
+/// what is said about a grove command that was left.
+namespace grove.app
+
+/// The Agent tab, tall enough to see all of it.
+fn on_agent_tab(mut h: Sit) needs { World } {
+    h.a.h = 3000.0
+    h.a.run("settings")
+    h.a.act(Act.Tab { name: "Agent" })
+    h.go()
+}
+
+test "Connect says what it will change, changes that alone, and Remove takes it out again" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let mine = "# Mine\n\n- keep this\n"
+        put("$home/.claude/CLAUDE.md", mine)?
+        put("$home/.codex/config.toml", "model = \"x\"\n")?
+        let h = launched(home)?
+        on_agent_tab(mut h)
+        assert h.sees("Shared memory") && h.sees("Connect adds the block below") && h.sees("The block, between its markers")
+        assert content("$home/.claude/CLAUDE.md") == mine && !there("$home/Documents/Twig Memory") && !there("$home/.local")
+        assert h.press("Connect")
+        let claude = content("$home/.claude/CLAUDE.md")
+        assert claude.starts_with(mine) && claude.contains("twig-memory:start") && content("$home/.codex/AGENTS.md").contains("twig recall")
+        assert content("$home/.claude/skills/twig-memory/SKILL.md") == grove.core.MEMORY_SKILL
+        assert content("$home/.local/bin/twig") == shim_text(h.a.exe) && content("$home/.codex/config.toml") == "model = \"x\"\n"
+        assert grove.core.is_memory("$home/Documents/Twig Memory")
+        assert h.sees("Has the block.") && h.sees("Connected") && !h.press("Connect")
+        assert h.press("Remove")
+        assert content("$home/.claude/CLAUDE.md") == mine && !there("$home/.codex/AGENTS.md") && !there("$home/.claude/skills/twig-memory")
+        assert grove.core.is_memory("$home/Documents/Twig Memory") && h.sees("Connect adds the block below")
+        clear_folder(home)
+    } }
+}
+
+test "a grove command that was left is said, and no skill is put where the command could not be" {
+    provide { World } { provide { std.sys.Env.Test } {
+        // Changed by hand, so it is not Grove's to take away.
+        let home = made_home()?
+        put("$home/.local/bin/grove", "${grove_command(OLD_EXE)}echo mine\n")?
+        let h = launched(home)?
+        on_agent_tab(mut h)
+        assert there("$home/.local/bin/grove") && h.a.agent.grove_command && h.sees("The old grove command")
+        clear_folder(home)
+
+        // The folder the command goes in can't be written.
+        let shut = made_home()?
+        put("$shut/.local/bin/grove", grove_command(OLD_EXE))?
+        put("$shut/.claude/skills/grove/SKILL.md", grove_skill())?
+        mode("555", "$shut/.local/bin")
+        // FAT and exFAT keep no modes: there is no folder that can't be written there.
+        if (try put("$shut/.local/bin/probe", "x")) is .Err(_) {
+            let s = launched(shut)?
+            mode("755", "$shut/.local/bin")
+            assert !there("$shut/.local/bin/twig") && !there("$shut/.claude/skills/twig")
+            assert there("$shut/.local/bin/grove") && there("$shut/.claude/skills/grove/SKILL.md") && s.a.agent.grove_skill
+        }
+        clear_folder(shut)
+    } }
+}
+
+fn mode(to: str, path: str) needs { World } {
+    let c = std.sys.command("/bin/chmod")
+    for x in [to.clone(), path.clone()] { std.sys.arg(mut c, x) }
+    let _done: Option<std.sys.Output> = try std.sys.Process.run(c)
+}

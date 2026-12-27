@@ -28,8 +28,21 @@ const EXAMPLES: str = "G=$$(twig where --plain)\ntwig search \"$$G\" garden\ntwi
 const AGENT_PROMPT: str = "Run `twig help` and follow it to read and change my Twig notes."
 
 /// What Settings › Agent shows: whether the command and the skill are there, the program the
-/// command would run ("" with why it cannot be installed), and whether Grove's skill is still there.
-struct AgentState { command: str = "", skill: str = "", exe: str = "", why: str = "", grove_skill: bool = false }
+/// command would run ("" with why it cannot be installed), whether Grove's skill or command is
+/// still there, and the shared memory: its folder and what connecting or disconnecting would do.
+struct AgentState {
+    command: str = ""
+    skill: str = ""
+    exe: str = ""
+    why: str = ""
+    grove_skill: bool = false
+    grove_command: bool = false
+    memory: str = ""
+    memory_made: bool = false
+    connect: Vec<grove.core.Change> = []
+    disconnect: Vec<grove.core.Change> = []
+    codex_overridden: bool = false
+}
 
 fn skill_path(home: str) -> str { "$home/.claude/skills/twig/SKILL.md" }
 
@@ -110,8 +123,9 @@ fn App.take_over_agent(mut a: App) needs { World } {
         // With another's `twig` in the way Grove's command goes all the same: what it ran is gone.
         if made || !ours { let _ = try std.sys.Fs.remove(grove_command_path(a.home)) }
     }
-    // A skill asking for `twig` is not put beside another program of that name.
-    if !skill || !ours { return }
+    // A skill asking for `twig` is not put where that command is not.
+    let there = install_state(command_path(a.home), want, SHIM_MARK)
+    if !skill || !(there == "installed" || there == "update") { return }
     let state = skill_state(a.home)
     if state == "other" { return }
     // One of Twig's that is there already stays as it is, edited or not.
@@ -154,6 +168,12 @@ fn App.look_at_agent(mut a: App) needs { World } {
     s.grove_skill = (try std.sys.Fs.stat(grove_skill_path(a.home))) is .Ok(_)
     s.exe = move exe
     s.why = move why
+    s.grove_command = plain_file(grove_command_path(a.home)) is .Some(data) && grove.core.text_of(data.clone()).starts_with(GROVE_SHIM_HEAD)
+    s.memory = a.memory_folder()
+    s.memory_made = grove.core.is_memory(s.memory)
+    s.connect = grove.core.connect_agents(a.home, true, false, "")
+    s.disconnect = grove.core.connect_agents(a.home, false, false, "")
+    s.codex_overridden = grove.core.codex_overridden(a.home)
     a.agent = move s
     a.stale = true
 }
@@ -176,6 +196,81 @@ fn App.install_agent(mut a: App, skill: bool) needs { World } {
     a.look_at_agent()
 }
 
+fn App.memory_folder(a: App) -> str needs { World } {
+    if a.memory_said.len() > 0 { a.memory_said.clone() } else { grove.core.memory_folder_of(a.home) }
+}
+
+/// Tells the agents found on this Mac about the shared memory, or takes it out again. Connecting
+/// makes the memory folder and installs the twig command first where they are not there.
+fn App.connect_memory(mut a: App, on: bool) needs { World } {
+    if a.home.len() == 0 { return }
+    let done = try {
+        if on {
+            let (exe, why) = command_exe(a.exe)
+            let there = install_state(command_path(a.home), if exe.len() > 0 { shim_text(exe) } else { "" }, SHIM_MARK)
+            if there != "installed" {
+                if exe.len() == 0 && there != "update" { fail grove.core.Error.new("the twig command has to be installed first. $why") }
+                if exe.len() > 0 { install(command_path(a.home), shim_text(exe), SHIM_MARK, "755")? }
+            }
+            let folder = a.memory_folder()
+            if !grove.core.is_memory(folder) { let _ = grove.core.init_memory(folder, "")? }
+        }
+        let changes = grove.core.connect_agents(a.home, on, true, grove.core.backup_stamp())
+        let left: Vec<str> = []
+        for c in changes { if c.action == "left" { left.push("${short_path(c.file, a.home)} (${c.why})") } }
+        if left.len() > 0 { "Left as it was: ${std.text.join(left, ", ")}" }
+        else if on { "Connected. A new session of the agent reads it." }
+        else { "Disconnected. The memory folder stays as it is." }
+    } catch { grove.core.Error { message, .. } => "Could not ${if on { "connect" } else { "disconnect" }}: $message" }
+    a.say(done)
+    a.look_at_agent()
+}
+
+/// What one planned change does, in words.
+fn change_words(c: grove.core.Change) -> str {
+    let skill = c.file.ends_with("SKILL.md")
+    match c.action {
+        "add" => if skill { "Connect adds the twig-memory skill, a new file." } else { "Connect adds the block below at the end. The rest is not touched, and a copy of the file is kept beside it." }
+        "update" => if skill { "Connect brings the twig-memory skill up to date." } else { "Connect brings the block up to date. A copy of the file is kept beside it." }
+        "left" => "Left alone: ${c.why}."
+        _ => if skill { "Has the skill." } else { "Has the block." }
+    }
+}
+
+fn App.set_memory(mut a: App, mut rows: Vec<Row>) {
+    let s = a.agent.clone()
+    let folder = short_path(s.memory, a.home)
+    let about = if s.memory_made { "$folder, apart from your notes. To read or correct it, choose that folder in Settings › Library." }
+        else { "Not made yet. Connect makes $folder, apart from your notes." }
+    let list: Vec<Row> = [set_row("Memory folder", about, "buttons", if s.memory_made { [Button { label: "Show in Finder", act: Act.Do { effect: Effect.Reveal { path: s.memory.clone() } } }] } else { [] })]
+    if s.connect.len() == 0 {
+        list.push(set_row("Claude Code and Codex", "Neither was found: there is no ~/.claude or ~/.codex folder.", "", []))
+        card("Shared memory", list, mut rows)
+        return
+    }
+    let to_do = false
+    let has = false
+    for c in s.connect { if c.action == "add" || c.action == "update" { to_do = true } }
+    for c in s.disconnect { if c.action == "remove" { has = true } }
+    let buttons: Vec<Button> = []
+    if has && !to_do { buttons.push(Button { label: "Connected", act: Act.Nothing }) }
+    if to_do && (s.exe.len() > 0 || s.command == "installed" || s.command == "update") { buttons.push(Button { label: if has { "Update" } else { "Connect" }, on: true, act: Act.Do { effect: Effect.ConnectAgents { on: true } } }) }
+    if has { buttons.push(Button { label: "Remove", act: Act.Do { effect: Effect.ConnectAgents { on: false } } }) }
+    let what = if to_do && s.command != "installed" && s.command != "update" && s.exe.len() == 0 { "Needs the twig command first. ${s.why}" }
+        else if to_do && s.command != "installed" { "Tells them to recall before work and save what lasts. Connect also installs the twig command." }
+        else { "Tells them to recall before work and save what lasts." }
+    list.push(set_row("Claude Code and Codex", what, "buttons", buttons))
+    let block = ""
+    for c in s.connect {
+        let copy: Vec<Button> = if c.file.ends_with("SKILL.md") && c.action != "left" { [Button { label: "Copy its text", act: Act.Do { effect: Effect.Copy { text: grove.core.MEMORY_SKILL.clone() } } }] } else { [] }
+        list.push(set_row(short_path(c.file, a.home), change_words(c), "buttons", copy))
+        if c.text.len() > 0 { block = c.text.clone() }
+    }
+    if s.codex_overridden { list.push(set_row("~/.codex/AGENTS.override.md", "Codex reads this file instead of AGENTS.md: add the block to it by hand.", "", [])) }
+    card("Shared memory", list, mut rows)
+    if block.len() > 0 && to_do { card("The block, between its markers", [code_row(grove.core.trim(block).to_owned())], mut rows) }
+}
+
 fn state_name(s: str) -> str { match s { "installed" => "Installed", "update" => "Update available", "other" => "Another file is there", _ => "" } }
 
 fn install_buttons(state: str, skill: bool, can: bool) -> Vec<Button> {
@@ -192,6 +287,7 @@ fn App.set_agent(mut a: App, mut rows: Vec<Row>) {
     let command = if s.command == "other" { "~/.local/bin/twig is not Twig's, so it was left alone. Move it away to install the command." }
         else if s.exe.len() > 0 { "Lets Terminal and agents list, read, search and change your pages. Goes in ~/.local/bin/twig; no password." }
         else { s.why.clone() }
+    if s.grove_command { command.push(" The old grove command at ~/.local/bin/grove was left; delete it if nothing of yours uses it.") }
     card("Command", [
         set_row("The twig command", command, "buttons", install_buttons(s.command, false, s.exe.len() > 0))
         code_row(EXAMPLES)
@@ -200,5 +296,6 @@ fn App.set_agent(mut a: App, mut rows: Vec<Row>) {
         else if s.grove_skill { "Your skill at ~/.claude/skills/grove was left: it was changed by hand, or twig could not take its place. It asks for the grove command, now called twig." }
         else { "Requires the twig command. Installs in ~/.claude/skills/twig." }
     card("Claude Code", [set_row("Twig skill", skill, "buttons", install_buttons(s.skill, true, true))], mut rows)
+    a.set_memory(mut rows)
     card("Other agents", [set_row("Any agent that runs commands", "Copy this prompt after installing the command.", "", []), code_row(AGENT_PROMPT)], mut rows)
 }

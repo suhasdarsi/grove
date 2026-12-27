@@ -126,6 +126,8 @@ pub enum Effect {
     ApplyTags
     OpenGraph { dir: str }
     InstallAgent { skill: bool }
+    /// The shared memory: the agents told about it, or no longer.
+    ConnectAgents { on: bool }
     LookAtAgent
     ChooseFolder
     /// The shared folder: chosen and opened, copied to, tried again.
@@ -153,6 +155,8 @@ pub struct App {
     pub force_theme: str = ""
     pub look: Look
     pub home: str = ""
+    /// `GROVE_MEMORY`: the shared memory's folder whatever was chosen.
+    pub memory_said: str = ""
     /// This program's file.
     pub exe: str = ""
     pub agent: AgentState = AgentState {}
