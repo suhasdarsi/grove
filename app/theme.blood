@@ -137,6 +137,10 @@ fn light_theme() -> Palette {
     }
 }
 
+/// Words on the accent, where it fills the chosen one of a few: white on the light page's blue,
+/// and the page's own dark on the dark page's, which is too light for white.
+pub fn Palette.chosen_ink(p: Palette) -> Ink { if p.dark { p.surface } else { p.check_ink } }
+
 /// A gentle tint that groups content even where raised and surface are one colour.
 pub fn Palette.panel(p: Palette) -> Ink { p.surface.mix(p.text, if p.dark { 0.055 } else { 0.035 }) }
 

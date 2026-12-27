@@ -72,3 +72,11 @@ test "the look is readable in the light and the dark" {
         assert contrast(t.tag, t.tag_bg) >= 4.5
     }
 }
+
+test "the chosen one of a few stands out from the rest, and its word reads, in the light and the dark" {
+    for t in [light_theme(), dark_theme()] {
+        // The track lies on a card in Settings and on the page in a list.
+        for ground in [t.panel(), t.surface] { assert contrast(t.accent, t.hover.over(ground)) >= 3.0 }
+        assert contrast(t.chosen_ink(), t.accent) >= 4.5
+    }
+}
