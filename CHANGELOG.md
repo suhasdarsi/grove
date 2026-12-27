@@ -32,6 +32,19 @@ longer lose or misreport anything.
   typing, not moved to the recovery copies.
 - Settings › Agent says when an old `grove` command was left, and the first
   launch no longer installs the skill where the command could not be.
+- What a shortcut press did is shown wherever Settings › Shortcuts is
+  scrolled. A key taken from another command names it and can be undone.
+- The note fonts are named for what they draw: "Default" and "New York",
+  which drew the system font and Charter, are gone. A saved choice looks as
+  it did.
+- "Restore as…" in Trash keeps the page's name in sight, offers one, and has
+  Restore and Cancel buttons.
+- Copying to iCloud asks by the folder's name and shows its place as Finder
+  does.
+- A new journal date format asks first when it would break links.
+- The chosen option of a row of choices is easy to see, light and dark.
+- Settings says notes folder, journal date format, open on launch and
+  animations, and the switch for automatic update checks is in About.
 
 ## [0.34.0] - 2026-12-27
 
