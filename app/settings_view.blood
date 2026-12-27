@@ -158,8 +158,21 @@ fn App.set_library(mut a: App, mut rows: Vec<Row>) {
     card("Journals", journal, mut rows)
 }
 
-/// A folder's path for reading: from the home folder, its middle left out when it is long.
+/// A folder in iCloud Drive as Finder names it, "iCloud Drive › a › b".
+fn cloud_path(path: str, home: str) -> Option<str> {
+    let root = "$home/Library/Mobile Documents/com~apple~CloudDocs"
+    if home.len() == 0 { return .None }
+    if path == root { return .Some("iCloud Drive") }
+    if !path.starts_with("$root/") { return .None }
+    let inside = path[root.len() + 1..].clone()
+    let names = std.text.join(std.text.split(inside, "/"), " › ")
+    .Some("iCloud Drive › $names")
+}
+
+/// A folder's path for reading: one in iCloud Drive whole, as Finder names it; another from the
+/// home folder, its middle left out when it is long.
 fn short_path(path: str, home: str) -> str {
+    if cloud_path(path, home) is .Some(p) { return p.clone() }
     let s = if home.len() > 0 && path.starts_with("$home/") { "~${path[home.len()..]}" } else { path.clone() }
     if s.len() <= 47 { return s }
     "${s[..cluster_start(s, 21)]}…${s[cluster_start(s, s.len() - 24)..]}"

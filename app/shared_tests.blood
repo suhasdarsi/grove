@@ -209,3 +209,21 @@ test "an unfinished copy is never opened as notes, chosen or saved in the settin
         clear_folder(home)
     } }
 }
+
+test "a copy to iCloud is asked about by the folder's name, its place said as Finder says it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n")])?
+        h.a.home = home.clone()
+        h.a.run("settings")
+        h.a.act(Act.Tab { name: "Library" })
+        h.go()
+        h.a.shared.confirm = "$home/Library/Mobile Documents/com~apple~CloudDocs/Work/Twig notes"
+        h.a.stale = true
+        assert h.sees("Copy notes to “Twig notes”?")
+        assert h.sees("iCloud Drive › Work › Twig notes")
+        assert !h.sees("com~apple")
+        assert short_path("$home/Library/Mobile Documents/com~apple~CloudDocs", home) == "iCloud Drive"
+        clear_folder(home)
+    } }
+}
