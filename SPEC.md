@@ -117,11 +117,11 @@ the operation runs. Offsets count Unicode code points.
 | `twig backlinks <graph> <page>` | `[{"page","path","content"}]`; a link in a block's field is reported as the field's own line |
 | `twig unlinked <graph> <page>` | the same, for blocks that name the page in plain text |
 | `twig resolve <graph> <uuid>` | `{"page","path","content"}` |
-| `twig search <graph> <query>` | `{"pages":[name],"blocks":[{"page","path","content"}]}` |
+| `twig search <graph> <query> [--words] [--limit <n>]` | `{"pages":[name],"blocks":[{"page","path","content"}]}`; the query is a phrase, or with `--words` each of its words in any order; `--limit` bounds each list |
 | `twig rename <graph> <old> <new>` | `{"page","renamed_to","backups":[path]}`; renames the file and rewrites every reference, in place, keeping a `grove/bak/…` copy of every file it rewrote; the page's favorite is renamed too. A rename that fails partway is undone (below) |
 | `twig where [--plain]` | `{"graph":"/path/to/graph"}`; with `--plain`, the path alone. The graph is `GROVE_GRAPH`, else `"graph"` in the user's `Grove/settings.json`, else `~/Documents/Grove` |
-| `twig read <graph> <page>` | the page file's bytes as they are (not JSON); an error if the page has no file |
-| `twig write <graph> <page> [<file>\|-]` | `{"page","file","created"?,"backup"?}`; replaces the page with the file's bytes or standard input's, creating it if new. `backup` is the `grove/bak/…` copy of the version replaced, present only when the content changed; identical content writes nothing; if the backup fails nothing is written |
+| `twig read <graph> <page> [--json]` | the page file's bytes as they are (not JSON); an error if the page has no file. With `--json`, `{"page","file","version","text"}`: `version` names these bytes (16 hex digits of their SHA-256) |
+| `twig write <graph> <page> [<file>\|-] [--if-version <v\|none>]` | `{"page","file","created"?,"backup"?,"version"?}`; with `--if-version` nothing is written unless the page is still that version (`none`: not there yet), and the new version is answered. It replaces the page with the file's bytes or standard input's, creating it if new. `backup` is the `grove/bak/…` copy of the version replaced, present only when the content changed; identical content writes nothing; if the backup fails nothing is written |
 | `twig append <graph> <page> <text…>` | `{"page","file","created"?}`; adds one top-level block at the end, creating the page if new. No other byte of the file changes, except that it ends with a newline |
 | `twig delete <graph> <page>` | `{"page","moved_to"}`; the file moves to `grove/.recycle/` |
 | `twig tags <graph>` | `[{"name","fields":[{"name","value","type","options"?,"from"?}],"pages","blocks","icon"?,"color","clash"?}]`: every tag, its fields with their defaults, types, options and (for a reference) the type it takes, how many pages and blocks have it, the colour it shows in (stored or the default for its name) and, when two files read as its page, those files |
@@ -145,7 +145,8 @@ A `<page>` of `today` or `YYYY-MM-DD` names that day's journal. Any other
 name resolves, without regard to case, to an existing page, or for a new
 page to `pages/<name>.md` encoded as the app encodes it; a name can never
 reach outside the graph. When Twig has the page open with unsaved typing,
-the typing wins and the command's text is kept in `grove/bak`.
+what the other program only added is kept beside the typing; any other change
+loses to the typing, and its text is kept in `grove/bak`.
 
 Twig's own files live in `<graph>/grove/` (added 2026-12-05, owner request;
 no `logseq/` folder is made): `grove/bak/`, `grove/.recycle/` and
@@ -166,10 +167,11 @@ exclusive rename and no hard link, and FAT32 dates a file only to 2 seconds.
   then keeps it as `grove/.recycle/replaced/<name>`. That is the version
   before the page's last save, one per page, not listed in Trash; deleting or
   renaming the page removes it.
-- A stop between the two moves leaves the page missing or empty, its old text
-  a deleted page in Trash, to be restored by hand. A stop just before or
-  after can leave an extra Trash entry, empty or of the old text. There is no
-  journal, and an empty page left so is a real file that sync may carry.
+- While the two moves are made, a note in `grove/saving/` names both files.
+  After a stop between them, the next writer (or reader) in the folder puts
+  the old text back before it does anything else; that save was never
+  reported. A stop just before or after can leave an extra Trash entry, empty
+  or of the old text.
 - Where `pages/` or `journals/` is on another drive than Trash, the old text
   is first copied into Trash, and the file is moved aside beside the page.
 - `grove/config.json` is moved to `grove/config.json.held` instead. Twig
@@ -540,3 +542,104 @@ menus, its texts, the command `twig` (`grove` is gone) and Claude Code's skill
   byte one Grove shipped gives way to the `twig` skill. Anything else is left,
   nothing of another's named `twig` is written over, and Settings › Agent says
   what was left and why.
+
+## Writers take turns (added 2026-12-27, owner request)
+
+Every command that writes, and every write of the app's, holds the folder's
+lock while it reads, decides and writes: `flock` on the folder itself, so no
+file is made and a writer that is killed frees it at once. A disk that has no
+locks is locked by a file in Twig's settings folder instead.
+
+- A command waits up to 20 seconds, then fails, saying so, with nothing
+  written. It reports success only when its change is on disk.
+- On a FAT or exFAT drive, and in the memory folder, a command that only reads
+  takes a shared lock, so it never sees a page between a save's two moves.
+- The app waits 40 ms for an autosave and then puts it off, and 5 s for
+  something the person asked for.
+- No new file is made where iCloud holds a page of that name only in the
+  cloud: the command says to download it first.
+- A temporary file left by a killed writer is moved to
+  `grove/.recycle/leftover/` by the next writer.
+- A program that writes the files without Twig's lock (an editor, a sync
+  service) is detected as before, not excluded. iCloud on another device is
+  such a program.
+
+## Shared memory (added 2026-12-27, owner request)
+
+A folder of notes, apart from the person's own, where the agents on this Mac
+save what later sessions will need. It is an ordinary Twig folder: the person
+opens, reads and corrects it in the app. It is marked by `grove/memory.json`,
+and no memory command writes anywhere that is not so marked. It is
+`GROVE_MEMORY`, else the folder chosen with `memory init <folder>`, else
+`~/Documents/Twig Memory`. `memory init` refuses a folder that holds notes.
+
+### The shape
+
+- One page to a thing, tagged `#Person`, `#Organization`, `#Project`,
+  `#Topic`, `#Decision`, `#Preference` or `#Resource`, with its other names in
+  `Aliases:`. Pages `Memory rules`, `Index` (every page, by kind) and `Log`
+  (what changed, when, by whom).
+- A fact is a block with `id::`, `added::` and `source::` (agent, project,
+  thread). One that no longer holds keeps its text and gets `replaced::`, and
+  `replaced-by::` where another took its place.
+
+### Commands
+
+| Command | Does |
+| --- | --- |
+| `twig remember <kind> <name> <fact> [--alias]… [--from] [--project] [--thread] [--replaces <id>] [--again]` | `{"action","page","kind","id"?,"replaced"?,"aliases_added"?,"similar_pages"?,"warnings"?,"folder"}`. `action`: `created`, `added`, `replaced`, `known` (already there, nothing written), `was-replaced` |
+| `twig recall <words>… [--project] [--limit] [--max-chars] [--replaced] [--json] [--session]` | the pages that answer, best first, with current facts and linked pages |
+| `twig memory init [<folder>]`, `where`, `retract <id>` | make, name, mark a fact as no longer holding |
+| `twig memory check [--fix] [--days <n>]` | reports and changes nothing; `--fix` rebuilds only the index's generated lines |
+| `twig memory import <folder> [--apply]` | Markdown notes with YAML front matter; a report unless `--apply` |
+| `twig memory connect\|disconnect [--dry-run]` | the agents' instruction block and skill |
+
+- **One thing, one page.** A name is matched without regard to case, spaces,
+  hyphens or underscores, then by alias; two matches are refused. A new page
+  whose name is close to another's is answered with `similar_pages`.
+- **Said once.** A fact that differs only in case, spacing or final
+  punctuation is `known`; one that was replaced is not said again without
+  `--again`.
+- **A fact is data.** It is kept on one line, at most 2000 bytes, and cannot
+  become a property or a code fence.
+- **No credentials.** Private keys, services' token shapes, web tokens,
+  passwords in addresses, `password: …` and long random strings are refused,
+  in the fact, name, aliases and source. The message does not repeat them. A
+  net, not a proof.
+- **Recall** ranks by where each word is found (title, alias, field, fact),
+  and by project. Pages with every word come first; when none has them all,
+  those with some are shown and said to be partial. Its output is marked as
+  stored information and not instructions, stays within `--max-chars`, and
+  says when nothing matches. `--session` prints preferences and the project's
+  pages, and nothing at all where there is no memory. It matches words, not
+  meaning; a later index could rank the same hits.
+
+### Import
+
+A note's `type` gives its kind (the seven, and common synonyms), `title` or
+the file's name its page, `aliases` its other names. Headings, lists, tasks,
+code, tables and quotes become blocks; `[[links]]` point at the titles. What
+is left of the front matter is kept as one block. A note with no kind, a
+file that can't be read, and anything that looks like a credential are
+reported and left; attachments are named, not copied. The source is never
+written. What was imported is remembered in `grove/memory-imports.txt`, so a
+second run adds only what is new and does not undo the person's rewording.
+
+### Connecting the agents
+
+Settings › Agent, or `memory connect`, adds one block to `~/.claude/CLAUDE.md`
+and `~/.codex/AGENTS.md` between `<!-- twig-memory:start:N -->` and
+`<!-- twig-memory:end -->`, and a `twig-memory` skill in each, only where the
+agent's folder exists. The file as it was is kept beside it. Disconnecting
+leaves each file as it was. A file with broken markers, and a skill that is
+not Twig's or was edited, are left and said. No session-start hook is
+installed: it would mean rewriting the agent's settings, Codex has none, and
+the block asks for a recall only when the work depends on the past.
+`twig recall --session` is there for a hook someone adds.
+
+### Left out
+
+An MCP server (the same calls behind a stdio protocol), syncing (a transport
+and conflict rules between machines), embeddings (a local model and a vector
+file beside the notes, ranking recall's hits), and a screen in the app (a
+view of facts by source and state).

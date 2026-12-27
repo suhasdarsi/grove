@@ -421,6 +421,29 @@ blood build grove.cli.main --release -o twig
 
 A `<page>` of `today` or `YYYY-MM-DD` names that day's journal.
 
+Several programs may write at once, and alongside the open app: each waits its
+turn, and one that reports success has saved. `read --json` gives a page's
+version and `write --if-version` refuses if it changed since.
+
+### Shared memory
+
+The agents on your Mac can keep one memory between them: a Twig folder of its
+own (`~/Documents/Twig Memory`), apart from your notes. **Settings › Agent ›
+Shared memory** shows exactly what it would add to Claude Code's and Codex's
+instructions, and **Connect** adds it; **Remove** takes it out again.
+
+```sh
+twig remember decision "Seat price" "We charge per seat." --project harbor
+twig recall seat charge              # words in any order
+twig memory check                    # duplicates, clashes, stale and lost pages
+twig memory import ~/Notes           # Markdown with front matter; a report until --apply
+```
+
+One page to a thing, each fact with its date and where it came from, replaced
+facts kept and marked. Read and correct it in Twig: choose the folder in
+Settings › Library. What looks like a password or key is refused, but that is
+a net, not a guarantee. Recall matches words, not meaning.
+
 ## Limits
 
 - Built and tested on macOS with Apple silicon only.

@@ -4,6 +4,35 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.35.0] - 2026-12-27
+
+Twig can be a memory your AI agents share, and programs writing at once no
+longer lose or misreport anything.
+
+### Added
+
+- A shared memory: a folder of its own where Claude Code, Codex and other
+  agents save what later sessions need, with `twig remember` and
+  `twig recall`. You read and correct it like any notes.
+- `twig memory` makes it, checks it, retracts a fact and imports a folder of
+  Markdown notes.
+- Settings › Agent › Shared memory connects Claude Code and Codex, showing
+  what it will add first, and removes it again.
+- `twig read --json` gives a page's version and `twig write --if-version`
+  refuses to replace a page that changed since.
+- `twig search --words` finds the words in any order, and `--limit` shortens
+  the answer.
+
+### Fixed
+
+- Commands writing at the same moment take turns. Before, one could be told
+  it failed although its line was saved, two could each replace the other's
+  page, and temporary files were left behind.
+- Lines another program adds to a page you are typing in are kept beside your
+  typing, not moved to the recovery copies.
+- Settings › Agent says when an old `grove` command was left, and the first
+  launch no longer installs the skill where the command could not be.
+
 ## [0.34.0] - 2026-12-27
 
 Grove is now Twig (formerly Grove, one last time). It has a new name and a
