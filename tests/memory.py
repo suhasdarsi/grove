@@ -465,6 +465,7 @@ def importing(tmp):
     assert "hunter2" not in json.dumps(dry)
     assert dry["ignored"] == ["diagram.png"], dry["ignored"]
     real = js(home, "memory", "import", vault, "--apply")
+    assert real["totals"]["words_missing"] == 0, real["files"]
     assert [(f["file"], f["action"]) for f in real["files"]] == [(f["file"], f["action"]) for f in dry["files"]]
     assert snapshot(vault) == source
     page = (mem / "pages/Harbor.md").read_text()
@@ -523,6 +524,7 @@ def importing_shapes(tmp):
     run(home, "memory", "import", vault, "--untyped", "meeting", ok=False)
 
     real = js(home, "memory", "import", vault, "--untyped", "resource", "--apply")
+    assert real["totals"]["words_missing"] == 0, real["files"]
     assert real["totals"]["unplaced"] == 3 and real["totals"]["failed"] == 0, real["totals"]
     assert snapshot(vault) == source
     lantern = (mem / "pages/Lantern.md").read_text()
@@ -558,6 +560,43 @@ def importing_shapes(tmp):
     again = js(home, "memory", "import", vault, "--untyped", "resource", "--apply")
     assert again["totals"]["facts_new"] == 0 and again["totals"]["create"] == 0, again["totals"]
     assert snapshot(mem) == after, "a second run changed something"
+
+
+REPEATS = {
+    "team.md": "---\ntype: project\ntitle: Atlas\ncreated: 2026-01-02\nupdated: 2026-02-03\ndate: whenever it lands\ndescription: |\n  # Not a comment\n  second line\n# a comment of the owner's\nstray words\n---\n## Billing\n- Desk: blue team\n- Status: active\n## Support\n- Desk: blue team\n- Status: active\n- none\n- none\n\nA paragraph.\n\n    indented code\n      deeper\n\nSee [[Guide#Setup steps]] and ![[plan.png|The floor plan]].\n",
+    "atlas-more.md": "---\ntype: project\ntitle: Atlas\n---\n## Billing\n- Desk: blue team\n## Legal\n- Desk: blue team\n",
+    ".Lost.md.icloud": "placeholder",
+    ".trash/old.md": "deleted once\n",
+}
+
+
+@check("import: repeats stay, front matter is kept line for line, and every word is accounted for")
+def importing_repeats(tmp):
+    home, mem = memory(tmp)
+    vault = tmp / "Vault"
+    for rel, text in REPEATS.items():
+        (vault / rel).parent.mkdir(parents=True, exist_ok=True)
+        (vault / rel).write_text(text)
+    dry = js(home, "memory", "import", vault)
+    real = js(home, "memory", "import", vault, "--apply")
+    assert dry["totals"] == real["totals"] and real["totals"]["words_missing"] == 0, (dry["totals"], real)
+    by = {f["file"]: f for f in real["files"]}
+    assert by[".Lost.md.icloud"]["why"] == ["not downloaded from iCloud"], by
+    assert ".trash/ (hidden folder, not read)" in real["ignored"], real["ignored"]
+    page = (mem / "pages/Atlas.md").read_text()
+    assert page.count("- Desk: blue team") == 3 and page.count("- Status: active") == 2 and page.count("- none\n") == 2, page
+    legal = page[page.index("## Legal"):]
+    assert "- Desk: blue team" in legal, page
+    for part in ("created: 2026-01-02", "date: whenever it lands", "# Not a comment", "  second line", "# a comment of the owner's", "stray words", "indented code", "  deeper", "[[Guide]] (Setup steps)", "(attachment: plan.png, The floor plan)"):
+        assert part in page, (part, page)
+    after = snapshot(mem)
+    again = js(home, "memory", "import", vault, "--apply")
+    assert again["totals"]["facts_new"] == 0 and again["totals"]["words_missing"] == 0, again
+    assert snapshot(mem) == after, "a second run changed something"
+    # A third "none" written in the note is a third one on the page.
+    (vault / "team.md").write_text(REPEATS["team.md"].replace("- none\n- none\n", "- none\n- none\n- none\n"))
+    js(home, "memory", "import", vault, "--apply")
+    assert (mem / "pages/Atlas.md").read_text().count("- none\n") == 3
 
 
 # ---- connecting the agents
@@ -659,7 +698,7 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     TWIG = os.path.abspath(args[0])
     only = os.environ.get("ONLY", "")
-    for test in (many_appends, everything_at_once, held_and_killed, killed_writers, remembering, recalling, secrets, names, stopped_halfway, folders, evicted, checking, importing, importing_shapes, connecting, searching):
+    for test in (many_appends, everything_at_once, held_and_killed, killed_writers, remembering, recalling, secrets, names, stopped_halfway, folders, evicted, checking, importing, importing_shapes, importing_repeats, connecting, searching):
         if only in test.__name__:
             test()
     if "--large" in args:

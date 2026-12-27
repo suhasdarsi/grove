@@ -125,6 +125,7 @@ priv fn cmd_memory_import(args: [str])
             count_if(mut w, "blocks_refused", f.refused)
             count_if(mut w, "embeds_left_out", f.embeds)
             count_if(mut w, "headings_left_out", f.headings)
+            count_if(mut w, "words_missing", f.missing)
             if f.why.len() > 0 { put_strings(mut w, "why", f.why) }
             w.end_object()
         }
@@ -145,6 +146,9 @@ priv fn cmd_memory_import(args: [str])
         for f in r.files { embeds += f.embeds; headings += f.headings }
         w.field_u64("embeds_left_out", embeds)
         w.field_u64("headings_left_out", headings)
+        let missing: u64 = 0
+        for f in r.files { missing += f.missing }
+        w.field_u64("words_missing", missing)
         w.end_object()
         w.end_object()
     }?
