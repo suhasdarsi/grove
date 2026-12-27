@@ -1,4 +1,4 @@
-<!-- commit: f00f26d -->
+<!-- commit: 99469c3 -->
 # twig (repo grove) — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -21,8 +21,6 @@
 - `core/` — outline engine, no UI. `doc`, `parse`, `serialize`, `ops`, `graph` (index, search, `keep_places`), `refs`.
   - `disk.blood` — atomic writes, `stat_follow` (`std.sys.Fs.stat` does not follow links: use it). `drive.blood` (FAT/exFAT, composed names), `hold.blood` (moves in place of a swap, `.recycle/replaced`).
   - `config.blood` — `grove/config.json`, logseq carry-over. `journal` (page names ↔ files). `trash`, `rename`, `rename_undo`.
-  - `lock` (writers take turns), `merge` (keeps another program's added lines beside unsaved typing).
-  - Shared memory: `memory` (remember, retract, init), `recall`, `memory_check`, `memory_import`, `connect` (agents' instruction blocks), `secrets`.
   - `lock` (writers take turns), `merge` (keeps another program's added lines beside unsaved typing).
   - Shared memory: `memory` (remember, retract, init), `recall`, `memory_check`, `memory_import`, `connect` (agents' instruction blocks), `secrets`.
   - Readers, one each: `tagscan`, `fence`, `tagindex`. Supertags: `supertag`, `starter`, `fieldtype`, `fieldedit`, `fieldrename`, `reference`, `tagdelete`, `migrate`, `icons`.
