@@ -186,7 +186,8 @@ def held_and_killed(tmp):
         started = time.time()
         a = run(tmp, "append", g, "Log", "late", ok=False, GROVE_LOCK_WAIT_MS="1000")
         b = run(home, "remember", "topic", "T", "late.", ok=False, GROVE_LOCK_WAIT_MS="1000")
-        assert 1.5 < time.time() - started < 8, time.time() - started
+        # Two waits of a second, not of the default twenty; the rest is room for a busy machine.
+        assert 1.5 < time.time() - started < 15, time.time() - started
         for done in (a, b):
             assert "another program is still writing" in done.stderr and "wrote nothing" in done.stderr, done.stderr
         assert (snapshot(g), snapshot(mem)) == before
