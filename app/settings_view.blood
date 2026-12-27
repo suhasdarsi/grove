@@ -67,14 +67,15 @@ fn App.list_settings(mut a: App, mut rows: Vec<Row>) {
                 set_row("Twig", "A fast outliner for Markdown. Your notes stay plain files in your folder.", "", [])
                 set_row("Project page", PROJECT_URL, "buttons", [Button { label: "Open", act: Act.Do { effect: Effect.OpenUrl { url: PROJECT_URL.clone() } } }])
             ], mut rows)
-            card("Updates", a.update_rows(), mut rows)
+            let updates = a.update_rows()
+            updates.push(switch("Check for updates automatically", "Checks GitHub twice daily. No notes are sent.", "noAutoUpdate", !s.no_auto_update, true))
+            card("Updates", updates, mut rows)
         }
         _ => {
             card("", [
                 choice("Open on launch", "", "start", s.start, [("", "Today"), ("last", "Last page")])
                 switch("Show due tasks on Today", "Open tasks due by today, or added today, from your other pages.", "noCarriedTasks", !s.no_carry, true)
             ], mut rows)
-            card("Updates", [switch("Check for updates automatically", "Checks GitHub twice daily. No notes are sent.", "noAutoUpdate", !s.no_auto_update, true)], mut rows)
         }
     }
 }

@@ -414,7 +414,7 @@ fn App.update_act(a: App) -> Act { if a.updates.phase == .Available { Act.Instal
 fn App.update_rows(mut a: App) -> Vec<Row> {
     let u = a.updates.clone()
     let dev = version_parts(u.version) is .None
-    let often = if a.set.no_auto_update { "Automatic checks are off (General)." } else { "Twig checks twice a day on its own." }
+    let often = if a.set.no_auto_update { "Automatic checks are off." } else { "Twig checks twice a day on its own." }
     let last = checked_at(a.set.update_checked)
     if last > 0 { let at = last / 1000 + a.offset; often = "Last checked ${short_day(day_iso(at / 86_400))}, ${clock_of(at % 86_400)}. $often" }
     let buttons: Vec<Button> = match u.phase {

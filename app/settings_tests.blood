@@ -117,6 +117,23 @@ test "each note font offered draws its own face, and a removed choice keeps its 
     } }
 }
 
+test "checking for updates on its own is switched in About, beside what was found" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n")])?
+        h.a.set.path = "$home/config/settings.json"
+        h.a.run("settings")
+        h.go()
+        assert !h.sees("Check for updates automatically")
+        h.a.act(Act.Tab { name: "About" })
+        h.go()
+        assert h.press("Check for updates automatically")
+        assert load_settings(h.a.set.path).no_auto_update
+        assert h.sees("Automatic checks are off.")
+        clear_folder(home)
+    } }
+}
+
 /// settings.json as the Go app of 0.31.2 wrote it, with every key set; `notes` is the folder,
 /// whose name ends in ` <&> é`, escaped as Go escapes it.
 fn go_settings(notes: str) -> str {
