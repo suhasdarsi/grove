@@ -155,7 +155,7 @@ fn App.paint_block(mut a: App, r: Row, i: u64, cx: f32, cw: f32, top: f32, edite
         let _ = a.say_at(x - room, y, room - 10.0, r.field, label, p.text2)
         if a.typing is .Some(t) { if t.what == (What.BlockField { page: r.page, block: r.parent, name: r.field.clone() }) { a.paint_input(x, y, cw - r.tx - a.gutter(), l.line_h); return } }
         a.frame.hit(x - room, y, cw - r.tx - a.gutter() + room, l.height(), if r.def { Act.DefMenu { page: r.page, name: r.field.clone() } } else { Act.BlockField { page: r.page, block: r.parent, name: r.field.clone() } }, "Change ${r.field}")
-        if l.runs.len() == 0 { let _ = a.say_at(x, y, 100.0, "Empty", a.look.ts.body, p.text3.with_alpha(0.6)) }
+        if l.runs.len() == 0 { let _ = a.say_at(x, y, 100.0, "Empty", a.look.ts.body, p.text2) }
     }
     if a.find is .Some(f) {
         let marked = false
@@ -167,7 +167,7 @@ fn App.paint_block(mut a: App, r: Row, i: u64, cx: f32, cw: f32, top: f32, edite
     if !edited && l.pics.len() > 0 { a.paint_diagrams(l, x, y, std.f32.max(60.0, cw - r.tx - a.gutter())) }
     if edited { a.paint_edit_back(l, x, y) }
     a.paint_lines(l, x, y)
-    if title && l.runs.len() == 0 { let _ = a.say_at(x, y, 300.0, "Untitled block", a.look.ts.title, p.text3) }
+    if title && l.runs.len() == 0 { let _ = a.say_at(x, y, 300.0, "Untitled block", a.look.ts.title, p.text2) }
 }
 
 /// The lines beside a row that join its parents to what is under them.
@@ -208,7 +208,7 @@ fn App.paint_empty_field(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
     let _ = a.say_at(x - room, top, room - 10.0, r.label, label, p.text2)
     if a.typing is .Some(t) { if t.what == (What.BlockField { page: r.page, block: r.parent, name: r.label.clone() }) { a.paint_input(x, top, cw - r.tx - a.gutter(), line); return } }
     let over = a.over(x - room, top, cw - r.tx - a.gutter() + room, line)
-    let _ = a.say_at(x, top, 100.0, "Empty", a.look.ts.body, if over { p.text2 } else { p.text3.with_alpha(0.6) })
+    let _ = a.say_at(x, top, 100.0, "Empty", a.look.ts.body, p.text2)
     a.frame.hit(x - room, top, cw - r.tx - a.gutter() + room, line, Act.BlockField { page: r.page, block: r.parent, name: r.label.clone() }, "Set ${r.label}")
 }
 
@@ -308,7 +308,7 @@ fn App.paint_text_line(mut a: App, i: Input, x: f32, y: f32, w: f32, h: f32, sty
     a.frame.layer(Area { x: x - 1.0, y, w: w + 2.0, h })
     let ty = y + (h - style.line) / 2.0
     if within > 0.0 { a.frame.rect(x + before - shift, ty, within, style.line, p.text_sel) }
-    if i.text.len() == 0 { let _ = a.say_at(x, ty, w, hint, style, p.text3) } else { let _ = a.say_at(x - shift, ty, 1.0e6, i.text, style, p.text) }
+    if i.text.len() == 0 { let _ = a.say_at(x, ty, w, hint, style, p.text2) } else { let _ = a.say_at(x - shift, ty, 1.0e6, i.text, style, p.text) }
     if a.blinks_on() { a.frame.rect(x + at - shift, ty + 1.0, 1.5, style.line - 2.0, p.accent) }
     a.line_x = x - shift
     a.line_style = .Some(style)
@@ -464,7 +464,7 @@ fn App.paint_row(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
         .Group => {
             let x = if r.depth == 0 { left } else { cx + r.tx }
             let w = a.say_at(x, top + r.ty, 400.0, r.label, ts.ui.weighted(600), p.text)
-            let _ = a.say_at(x + w + 8.0, top + r.ty + 1.0, 60.0, r.detail, ts.caption, p.text3)
+            let _ = a.say_at(x + w + 8.0, top + r.ty + 1.0, 60.0, r.detail, ts.caption, p.text2)
         }
         .ListTitle => {
             a.paint_list_title(r, left, top, right)
@@ -555,7 +555,7 @@ fn App.paint_result(mut a: App, r: Row, cx: f32, right: f32, top: f32) {
     a.frame.hit(cx + r.tx - 20.0, top, end - x + 20.0, r.h, r.act.clone(), "Open original in ${a.name(r.page)}")
     let l = a.laid[r.laid.to_u64()].clone()
     a.paint_lines(l, x, top)
-    if r.detail.len() > 0 { let _ = a.say_at(x, top + l.height() + 1.0, end - x - 8.0, r.detail, a.look.ts.caption, p.text3) }
+    if r.detail.len() > 0 { let _ = a.say_at(x, top + l.height() + 1.0, end - x - 8.0, r.detail, a.look.ts.caption, p.text2) }
     let page = a.block(r.page, r.block).pre
     for i in 0..r.names.len() {
         let name = r.names[i].clone()
@@ -591,7 +591,7 @@ fn App.paint_value(mut a: App, page: u32, block: u32, name: str, value: str, x0:
     let y = top + (h - st.line) / 2.0
     let middle = top + h / 2.0
     let f = a.field_def(page, block, name)
-    if value.len() == 0 && f.type_of() != .Checkbox { let _ = a.say_at(x0, y, room, "Empty", st, p.text3.with_alpha(0.6)); return }
+    if value.len() == 0 && f.type_of() != .Checkbox { let _ = a.say_at(x0, y, room, "Empty", st, p.text2); return }
     let address = f.type_of() == .Text && (value.starts_with("https://") || value.starts_with("http://")) && !value.contains(" ")
     match if address { grove.core.FieldType.Url } else { f.type_of() } {
         .Choice | .Multi => {
@@ -731,6 +731,15 @@ fn App.paint_drawer(mut a: App) {
     a.paint_side()
 }
 
+/// The soft shade down the sidebar's right edge, where on a light page its white all but meets
+/// the note's. No line, and none on a dark page, whose two fills differ enough.
+fn App.paint_seam(mut a: App, edge: f32) {
+    let p = a.look.pal
+    if p.dark { return }
+    let steps: [f32; 8] = [0.04, 0.08, 0.12, 0.18, 0.25, 0.33, 0.42, 0.52]
+    for i in 0..8u64 { a.frame.rect(edge - 8.0 + i.to_f32(), 0.0, 1.0, a.h, p.shadow.with_alpha(steps[i])) }
+}
+
 /// A row of the sidebar: its icon, its name, and what is at its end.
 fn App.side_row(mut a: App, y: f32, h: f32, tile: Tile, label: str, detail: str, on: bool, move act: Act) {
     let p = a.look.pal
@@ -741,7 +750,7 @@ fn App.side_row(mut a: App, y: f32, h: f32, tile: Tile, label: str, detail: str,
     a.frame.icon(20.0, y + (h - 17.0) / 2.0, 17.0, tile.icon, tile.ink)
     let dw = if detail.len() > 0 { a.wide(detail, small) } else { 0.0 }
     let _ = a.say_at(48.0, y + (h - st.line) / 2.0, SIDE - 76.0 - dw, label, if on { st.weighted(500) } else { st }, if on { p.text } else { p.side_text })
-    if detail.len() > 0 { let _ = a.say_at(SIDE - 20.0 - dw, y + (h - small.line) / 2.0, dw + 4.0, detail, small, if detail.starts_with("⌘") { p.text2 } else { p.text3 }) }
+    if detail.len() > 0 { let _ = a.say_at(SIDE - 20.0 - dw, y + (h - small.line) / 2.0, dw + 4.0, detail, small, p.text2) }
     a.frame.hit(8.0, y, SIDE - 16.0, h, move act, label)
 }
 
@@ -796,6 +805,8 @@ fn App.paint_side(mut a: App) {
     let news = a.update_label()
     if news.len() > 0 { a.side_row(a.h - 76.0, 34.0, Tile { icon: if a.updates.phase == .Ready { "rotate-cw" } else { "circle-arrow-down" }, ink: p.accent }, news, "", false, a.update_act()) }
     a.side_row(a.h - 42.0, 34.0, Tile { icon: "settings", ink: quiet }, "Settings", "", false, Act.Cmd { id: "settings" })
+    a.frame.layer(Area { x: 0.0, y: 0.0, w: SIDE, h: a.h })
+    a.paint_seam(SIDE)
 }
 
 // ---- over the note
@@ -886,7 +897,7 @@ fn App.paint_menu(mut a: App) {
     for i in 0..m.items.len() {
         let it = m.items[i].clone()
         let ry = from + ys[i] - scroll
-        if it.head != head { head = it.head.clone(); if head.len() > 0 && ry > from - 40.0 && ry < from + body + 40.0 { let _ = a.say_at(x + 14.0, ry - head_h + 5.0, m.w - 28.0, head, a.look.ts.caption, p.text3) } }
+        if it.head != head { head = it.head.clone(); if head.len() > 0 && ry > from - 40.0 && ry < from + body + 40.0 { let _ = a.say_at(x + 14.0, ry - head_h + 5.0, m.w - 28.0, head, a.look.ts.caption, p.text2) } }
         if ry + row_h < from || ry > from + body { continue }
         let over = Area { x, y: ry, w: m.w, h: row_h }.holds(a.mouse_x, a.mouse_y)
         if i == m.at || over { a.frame.rect(x + 6.0, ry, m.w - 12.0, row_h, if i == m.at { p.side_chosen } else { p.hover }, 6.0) }
@@ -902,7 +913,7 @@ fn App.paint_menu(mut a: App) {
             tx += a.say_at(tx, ry + (row_h - row.line) / 2.0, 200.0, it.fresh, row, ink)
             let _ = a.say_at(tx, ry + (row_h - row.line) / 2.0, x + m.w - 20.0 - tx, it.label, row.weighted(600), p.text)
         } else { a.say_found(tx, ry + (row_h - row.line) / 2.0, x + m.w - 20.0 - dw - tx - (if dw > 0.0 { 10.0 } else { 0.0 }), it.label, if m.kind == .Palette || passive { it.bold } else { "" }, row, ink) }
-        if dw > 0.0 { let _ = a.say_at(x + m.w - 16.0 - dw, ty, dw + 1.0, detail, st, if it.on { p.accent } else { p.text3 }) }
+        if dw > 0.0 { let _ = a.say_at(x + m.w - 16.0 - dw, ty, dw + 1.0, detail, st, if it.on { p.accent_text } else { p.text2 }) }
         a.frame.hit(x + 6.0, ry, m.w - 12.0, row_h, Act.Pick { i }, it.label)
     }
     if m.items.len() == 0 && m.filter {
@@ -924,7 +935,7 @@ fn App.say_found(mut a: App, x: f32, y: f32, room: f32, text: str, what: str, st
     if at >= text.len() || at + what.len() > text.len() || grove.core.lower(text).len() != text.len() || !text.is_char_boundary(at) || !text.is_char_boundary(at + what.len()) { let _ = a.say_at(x, y, room, text, st, ink); return }
     let w = a.say_at(x, y, room, text[..at].clone(), st, ink)
     if w >= room - 1.0 { return }
-    let b = a.say_at(x + w, y, room - w, text[at..at + what.len()].clone(), st.weighted(600), a.look.pal.accent)
+    let b = a.say_at(x + w, y, room - w, text[at..at + what.len()].clone(), st.weighted(600), a.look.pal.accent_text)
     if w + b < room - 1.0 { let _ = a.say_at(x + w + b, y, room - w - b, text[at + what.len()..].clone(), st, ink) }
 }
 

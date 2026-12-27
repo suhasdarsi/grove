@@ -199,6 +199,7 @@ fn App.paint_rail(mut a: App) {
         a.frame.hit(8.0, y, w - 16.0, 28.0, Act.Tab { name: name.clone() }, name)
         y += 28.0
     }
+    a.paint_seam(w)
 }
 
 /// The room a row's control takes.
@@ -302,7 +303,7 @@ fn App.paint_set(mut a: App, r: Row, left: f32, right: f32, top: f32) {
             x += 3.0
             for b in r.buttons {
                 let bw = a.wide(b.label, st) + pad
-                if b.on { a.frame.rect(x, mid - 14.0, bw, 28.0, p.accent, 6.0) }
+                if b.on { a.frame.rect(x, mid - 14.0, bw, 28.0, p.chosen_fill(), 6.0) }
                 else if a.over(x, mid - 14.0, bw, 28.0) { a.frame.rect(x, mid - 14.0, bw, 28.0, p.hover, 6.0) }
                 let _ = a.say_at(x + pad / 2.0, mid - st.line / 2.0, bw, b.label, st, if b.on { p.chosen_ink() } else { p.text })
                 a.frame.hit(x, mid - 14.0, bw, 28.0, b.act.clone(), b.label)

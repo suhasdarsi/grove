@@ -9,6 +9,11 @@ All notable changes to Grove are recorded here. The format follows
 Twig can be a memory your AI agents share, and programs writing at once no
 longer lose or misreport anything.
 
+### Changed
+
+- New colours, light and dark: neutral white and near-black with a bright
+  blue caret, in place of the warm palette.
+
 ### Added
 
 - A shared memory: a folder of its own where Claude Code, Codex and other

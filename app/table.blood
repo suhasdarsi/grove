@@ -298,7 +298,7 @@ fn App.paint_tag_title(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     a.frame.hit(left, y, 34.0, 34.0, Act.ColorMenu { name: r.label.clone() }, "Change colour")
     let st = a.look.ts.title.weighted(700)
     let w = a.say_at(left + 42.0, y + (34.0 - st.line) / 2.0, right - left - 120.0, r.label, st, p.heading())
-    let _ = a.say_at(left + 42.0 + w + 10.0, y + (34.0 - a.look.ts.ui.line) / 2.0 + 2.0, 100.0, r.detail, a.look.ts.ui, p.text3)
+    let _ = a.say_at(left + 42.0 + w + 10.0, y + (34.0 - a.look.ts.ui.line) / 2.0 + 2.0, 100.0, r.detail, a.look.ts.ui, p.text2)
 }
 
 fn App.paint_tools(mut a: App, r: Row, left: f32, right: f32, top: f32) {
@@ -310,9 +310,9 @@ fn App.paint_tools(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     // From the right: New, what else can be done, the filter, then the sort and group.
     let nw = a.wide("New", st.weighted(500)) + 16.0 + 15.0 + 4.0
     let at = right - nw
-    a.frame.rect(at, top + 5.0, nw, 28.0, if a.over(at, top + 5.0, nw, 28.0) { p.accent.mix(p.text, 0.1) } else { p.accent }, 6.0)
-    a.frame.icon(at + 8.0, top + 12.0, 14.0, "plus", p.check_ink)
-    let _ = a.say_at(at + 26.0, top + 5.0 + (28.0 - st.line) / 2.0, nw, "New", st.weighted(500), p.check_ink)
+    a.frame.rect(at, top + 5.0, nw, 28.0, if a.over(at, top + 5.0, nw, 28.0) { p.chosen_fill().mix(p.text, 0.1) } else { p.chosen_fill() }, 6.0)
+    a.frame.icon(at + 8.0, top + 12.0, 14.0, "plus", p.chosen_ink())
+    let _ = a.say_at(at + 26.0, top + 5.0 + (28.0 - st.line) / 2.0, nw, "New", st.weighted(500), p.chosen_ink())
     a.frame.hit(at, top + 5.0, nw, 28.0, Act.NewTagged { page: r.page }, "New note with this tag")
     at -= 32.0
     a.tool(at, top + 5.0, "ellipsis", Act.TagOptions { page: r.page }, "Supertag options", true)
@@ -509,8 +509,8 @@ fn App.paint_new_note(mut a: App, r: Row, left: f32, right: f32, top: f32) {
         let create = a.wide("Create", st) + 16.0
         let cancel = a.wide("Cancel", st) + 16.0
         end -= create
-        a.frame.rect(end, top + 9.0, create, 28.0, p.accent, 6.0)
-        let _ = a.say_at(end + 8.0, top + 9.0 + (28.0 - st.line) / 2.0, create, "Create", st, p.check_ink)
+        a.frame.rect(end, top + 9.0, create, 28.0, p.chosen_fill(), 6.0)
+        let _ = a.say_at(end + 8.0, top + 9.0 + (28.0 - st.line) / 2.0, create, "Create", st, p.chosen_ink())
         a.frame.hit(end, top + 9.0, create, 28.0, Act.CreateNote, "Create")
         end -= cancel + 8.0
         let _ = a.say_at(end + 8.0, top + 9.0 + (28.0 - st.line) / 2.0, cancel, "Cancel", st, p.text2)

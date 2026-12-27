@@ -224,7 +224,7 @@ fn App.paint_show(mut a: App, r: Row, left: f32, top: f32) {
     let x = left + 3.0
     for b in r.buttons {
         let bw = a.wide(b.label, st) + 20.0
-        if b.on { a.frame.rect(x, top + 3.0, bw, 26.0, p.accent, 6.0) }
+        if b.on { a.frame.rect(x, top + 3.0, bw, 26.0, p.chosen_fill(), 6.0) }
         else if a.over(x, top + 3.0, bw, 26.0) { a.frame.rect(x, top + 3.0, bw, 26.0, p.hover, 6.0) }
         let _ = a.say_at(x + 10.0, top + 3.0 + (26.0 - st.line) / 2.0, bw, b.label, st, if b.on { p.chosen_ink() } else { p.text })
         a.frame.hit(x, top + 3.0, bw, 26.0, b.act.clone(), b.label)
