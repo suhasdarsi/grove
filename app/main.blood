@@ -80,7 +80,7 @@ fn shell(s: Shown, mut sh: ui.app.Shell<Win, Msg>, w: f32, h: f32, origin: Optio
     })
     sh.on_close(Msg.Close)
     sh.on_quit(Msg.Close)
-    sh.every("tick", std.time.millis(if s.fades.moving() { 16 } else if s.working { 50 } else { 250 }), Msg.Tick)
+    sh.every("tick", std.time.millis(if s.fades.moving() { 16 } else if s.working || s.app.waits() { 50 } else { 250 }), Msg.Tick)
 }
 
 fn set_fonts(mut r: ui.app.Runner<Win, Msg>, mut a: App, folder: str) needs { ui.WindowHost } {
@@ -214,6 +214,7 @@ fn run_window() needs { World, ui.WindowHost, NativeSys } fails { grove.core.Err
         }
         let now = window_now()
         if !asked { if keep.see(now.at, s.app.now, s.closing) is .Some(at) { s.app.set.put_window(at) } }
+        if !now.keys { s.app.hide_tip() }
         for id in bar.chosen() { s.app.choose_in_bar(id) }
         turn(mut r, mut s, mut jobs, folder)
         bar.tell(s.app.bar_state(now.full))

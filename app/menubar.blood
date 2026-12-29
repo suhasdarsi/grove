@@ -108,7 +108,7 @@ pub fn App.bar_state(mut a: App, full: bool) -> Vec<BarState> {
 /// Does what was chosen in the menu bar.
 pub fn App.choose_in_bar(mut a: App, id: str) {
     if a.held_up() { return }
-
+    a.hide_tip()
     for e in EDITING {
         let (own, _, key) = e
         if own != id { continue }

@@ -468,6 +468,7 @@ fn App.ask(mut a: App, question: str, detail: str, yes: str, move act: Act) {
 
 /// A key pressed anywhere in the window.
 pub fn App.key(mut a: App, k: Key) {
+    a.hide_tip()
     if a.shared.locked { if k.cmd && k.name == "q" { a.todo.push(.Quit) }; return }
     if a.recording.len() > 0 { a.record(k); return }
     if a.asking is .Some(_) {
@@ -499,6 +500,7 @@ pub fn App.key(mut a: App, k: Key) {
 
 /// Text typed with nothing being written: the two-letter shortcuts.
 pub fn App.text(mut a: App, t: str) {
+    a.hide_tip()
     if a.shared.locked { return }
     if a.recording.len() > 0 || a.asking is .Some(_) { return }
     if a.menu_types() { a.insert_line(t); return }

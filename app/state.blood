@@ -269,6 +269,7 @@ pub struct App {
     /// Follow the caret into view when the rows are laid next.
     pub follow: bool = false
     pub frame: Frame = Frame {}
+    pub tips: Tips = Tips {}
 
     pub linked_closed: bool = false
     pub unlinked_open: bool = false

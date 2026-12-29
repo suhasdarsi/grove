@@ -296,8 +296,10 @@ fn App.paint_tag_title(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let y = top + r.ty
     a.paint_tile(left + 4.0, y + 4.0, 26.0, a.tag_tile(r.label))
     a.frame.hit(left, y, 34.0, 34.0, Act.ColorMenu { name: r.label.clone() }, "Change colour")
+    a.tip(left, y, 34.0, 34.0, "Change colour")
     let st = a.look.ts.title.weighted(700)
     let w = a.say_at(left + 42.0, y + (34.0 - st.line) / 2.0, right - left - 120.0, r.label, st, p.heading())
+    let _ = a.tip_cut(left + 42.0, y, w, 34.0, r.label, st, right - left - 120.0)
     let _ = a.say_at(left + 42.0 + w + 10.0, y + (34.0 - a.look.ts.ui.line) / 2.0 + 2.0, 100.0, r.detail, a.look.ts.ui, p.text2)
 }
 
@@ -372,6 +374,7 @@ fn App.paint_table_head(mut a: App, r: Row, left: f32, right: f32, top: f32) {
         let over = a.over(left - off + x, top, w, 32.0) && a.mouse_x < right - 38.0
         let sorted = if !on { TagView { sort: key, desc: false, ..v.clone() } } else if !v.desc { TagView { desc: true, ..v.clone() } } else { TagView { sort: "", desc: false, ..v.clone() } }
         a.frame.hit(left - off + x, top, w, 32.0, Act.View { tag: tag.clone(), view: sorted }, "Sort by $name")
+        let _ = a.tip_cut(left - off + x, top, w, 32.0, name, st, w - 36.0)
         if field && over { a.tool(left - off + x + w - 28.0, top + 2.0, "ellipsis", Act.DefMenu { page: r.page, name: name.clone() }, "Change $name", true) }
     }
     a.frame.layer(clip)

@@ -32,6 +32,8 @@ pub struct Hit { at: Area, act: Act, tip: str = "", text: bool = false, sheet: u
 pub struct Frame { layers: Vec<Layer> = [], hits: Vec<Hit> = [], sheet: u64 = 0
     /// Where the bar of a table wider than its room was drawn.
     bar: Option<SideBar> = .None
+    /// What is said of what the pointer is on.
+    tip: Option<Tip> = .None
     /// The layers of the note come before this one, and those of an open menu start at the other.
     note_end: u64 = 0
     menu_at: u64 = NO_LAYER

@@ -122,6 +122,7 @@ fn App.paint_panes(mut a: App, from: Vec<f32>) {
     a.frame.sheet = 0
     a.frame.layer(Area { x, y: 0.0, w: a.pane_w, h: a.h })
     a.frame.rect(x, 0.0, a.pane_w, STRIP, p.surface)
+    a.covered(x, 0.0, a.pane_w, STRIP)
     let st = a.look.ts.ui
     let w = a.wide("Close sidebar", st) + 20.0
     let _ = a.small_button(a.w - PANE_GUT - w, (STRIP - st.line - 8.0) / 2.0, Button { label: "Close sidebar", act: Act.ShutBeside { i: 0 } })

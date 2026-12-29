@@ -1,0 +1,181 @@
+/// What is said under a control the pointer rests on, when, and what puts it away.
+namespace grove.app
+
+/// Moves the pointer onto the middle of the last thing painted under a name.
+fn Sit.point(mut h: Sit, tip: str) -> bool {
+    h.a.paint()
+    let n = h.a.frame.hits.len()
+    for k in 0..n {
+        if h.a.frame.hits[n - 1 - k].tip != tip { continue }
+        let at = h.a.frame.hits[n - 1 - k].at
+        h.a.moved(at.x + at.w / 2.0, at.y + at.h / 2.0, false)
+        h.a.paint()
+        return true
+    }
+    false
+}
+
+/// What is said once so many milliseconds have gone by: the words, and the key after them.
+fn Sit.after(mut h: Sit, ms: i64) -> str {
+    h.a.now += ms
+    h.a.paint()
+    if h.a.tips.box.w == 0.0 { return "" }
+    let t = h.a.tips.tip ?? return ""
+    if t.key.len() > 0 { "${t.say} ${t.key}" } else { t.say.clone() }
+}
+
+/// Takes the pointer off everything, long enough that the next tip waits.
+fn Sit.off(mut h: Sit) {
+    h.a.moved(640.0, 700.0, false)
+    h.a.paint()
+    h.a.now += 1000
+    h.a.paint()
+}
+
+test "an icon says what it does once the pointer rests on it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n\t- under\n- TODO task\n")])?
+        h.page("p")
+        assert h.point("Search")
+        assert !(h.after(499).len() > 0) && h.a.waits()
+        assert h.after(1) == "Search ⌘K" && !h.a.waits()
+        assert h.sees("⌘K")
+        // It stays, and nothing more is drawn for it.
+        let drawn = h.a.frame.layers.clone()
+        assert h.after(60_000) == "Search ⌘K" && h.a.frame.layers == drawn
+        // The next one comes at once; one after a pause waits again.
+        assert h.point("More")
+        assert h.after(0) == "More"
+        h.a.moved(640.0, 700.0, false)
+        assert h.after(0) == ""
+        let _ = h.after(301)
+        assert h.point("More") && h.after(0) == "" && h.after(500) == "More"
+        // Moving on a control starts the wait again.
+        h.off()
+        assert h.point("Search") && h.after(400) == ""
+        h.a.moved(h.a.mouse_x + 2.0, h.a.mouse_y, false)
+        assert h.after(0) == "" && h.after(400) == "" && h.after(100) == "Search ⌘K"
+        // Onto the tip itself, and off it.
+        h.a.moved(h.a.tips.box.x + 4.0, h.a.tips.box.y + 4.0, false)
+        assert h.after(0) == "Search ⌘K"
+        h.a.moved(-1.0, -1.0, false)
+        assert h.after(0) == "" && !h.a.waits()
+        clear_folder(home)
+    } }
+}
+
+test "a tip has the key a command has now, and is said of one that is off" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n\t- under\n- TODO task\n")])?
+        h.page("p")
+        // Forward has nowhere to go: its place is said all the same, and a click there does nothing.
+        assert h.point("Back")
+        h.a.moved(h.a.mouse_x + 30.0, h.a.mouse_y, false)
+        assert h.after(0) == "" && h.after(500) == "Forward ⌘]"
+        h.a.bind("sidebar", "")
+        assert h.point("Hide the sidebar") && h.after(500) == "Hide the sidebar"
+        h.a.bind("sidebar", "Ctrl+Cmd+S")
+        assert h.after(1) == "Hide the sidebar ⌃⌘S"
+        // A bullet, a fold and a box wait twice as long.
+        h.off()
+        for want in [("Zoom in", "Zoom in ⌘."), ("Done", "Mark done")] {
+            let (what, said) = want
+            assert h.point(what) && h.after(900) == "" && h.after(100) == said
+            h.off()
+        }
+        // A fold shows under the pointer only.
+        for r in h.a.rows.clone() { if r.kids { let (cx, _) = h.a.column(); h.a.moved(cx + 200.0, r.y - h.a.scroll + 8.0, false) } }
+        let _ = h.after(0)
+        assert h.point("Collapse") && h.after(1000) == "Collapse ⌘↑"
+        clear_folder(home)
+    } }
+}
+
+test "a press, a key, the wheel and a menu put a tip away, and do their own work" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n")])?
+        h.page("p")
+        assert h.at("one")
+        for how in ["key", "text", "press", "wheel", "menu", "bar", "away", "drag"] {
+            h.off()
+            assert h.point("Search") && h.after(500).len() > 0
+            match how {
+                "press" => h.a.press(h.a.tips.box.x + 4.0, h.a.tips.box.y + 4.0, 1, false, false)
+                "key" => h.a.key(read_key("Left"))
+                "text" => h.a.text("x")
+                "wheel" => h.a.wheel(640.0, -10.0)
+                "menu" => h.a.run("search")
+                "bar" => h.a.choose_in_bar("typewriter")
+                "drag" => { h.a.dragging = true; h.a.moved(h.a.mouse_x + 1.0, h.a.mouse_y, true) }
+                _ => h.a.hide_tip()
+            }
+            assert h.after(0) == "" && !h.a.waits()
+            assert h.after(5000) == ""
+            h.a.menu = .None
+            h.a.dragging = false
+            // On the same control nothing more is said until the pointer has left it.
+            if how != "menu" { h.a.moved(h.a.mouse_x + 1.0, h.a.mouse_y, false); if how != "press" { assert h.after(0) == "" && h.after(1000) == "" } }
+        }
+        assert h.a.text_of(h.a.page, h.block_of("on")).contains("x")
+        clear_folder(home)
+    } }
+}
+
+test "in a menu or under a question only its own controls are said" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n")])?
+        h.a.run("goDay")
+        assert h.point("The month after") && h.after(500) == "The month after"
+        h.a.menu = .None
+        assert h.point("Search")
+        h.a.run("search")
+        assert h.after(1000) == ""
+        h.a.menu = .None
+        h.a.act(Act.AskEmpty)
+        assert h.point("Search") && h.after(1000) == ""
+        clear_folder(home)
+    } }
+}
+
+test "words that are cut are said in full, others are not" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let long = "A page with a name far too long for the sidebar to hold in full"
+        let field = "What the reviewers said of it in the end"
+        let h = begin(home, [("pages/$long.md", "- one\n"), ("pages/Short.md", "- two #T\n"), ("pages/T.md", "- Supertag fields\n  supertag-template:: true\n\t- $field:\n\t- Url:\n\t\t- type: url\n\t- Mail:\n\t\t- type: email\n"), ("pages/n.md", "#T\n$field: x\nUrl: https://a.example/b\nMail: a@b.example\n\n- one\n")])?
+        for name in [long.clone(), "Short"] { h.a.act(Act.For { name: name.clone(), id: "favorite" }) }
+        h.go()
+        assert h.point(long) && h.after(500) == long
+        assert h.a.tips.box.w <= 280.0 && h.a.tips.box.h > 26.0
+        h.off()
+        assert h.point("Short") && h.after(500) == "" && h.after(500) == "⇧click opens it in the right sidebar"
+        h.page("n")
+        h.off()
+        for hit in h.a.frame.hits.clone() { if hit.tip == "Change $field" { h.a.moved(hit.at.x + 60.0, hit.at.y + 8.0, false) } }
+        assert h.after(0) == "" && h.after(500) == field
+        h.off()
+        let said: Vec<str> = []
+        for hit in h.a.frame.hits.clone() { if hit.tip == "Open" { h.a.moved(hit.at.x + 8.0, hit.at.y + 8.0, false); let _ = h.after(0); said.push(h.after(500)) } }
+        assert std.text.join(said, "; ") == "Open https://a.example/b; Email a@b.example"
+        clear_folder(home)
+    } }
+}
+
+test "a tip stays inside the window and over everything" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n")])?
+        assert h.point("More") && h.after(500) == "More"
+        let b = h.a.tips.box
+        assert b.x + b.w <= h.a.w - 8.0 && b.x >= 8.0 && b.y > 40.0
+        // With no room under it, over it.
+        h.a.tip(600.0, h.a.h - 30.0, 28.0, 28.0, "x")
+        h.a.draw_tip(Tip { at: Area { x: 600.0, y: h.a.h - 30.0, w: 28.0, h: 28.0 }, say: "Low" })
+        assert h.a.tips.box.y + h.a.tips.box.h == h.a.h - 36.0
+        clear_folder(home)
+    } }
+}

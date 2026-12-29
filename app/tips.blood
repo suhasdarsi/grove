@@ -1,0 +1,148 @@
+/// The words shown under a control the pointer rests on: what an icon does, with its key, and
+/// words that are cut off in full.
+namespace grove.app
+
+/// What painting found under the pointer to say something of. Whatever takes clicks over it,
+/// added after `under` hits, hides it.
+@derive(Eq)
+pub struct Tip { at: Area, say: str, key: str = "", slow: bool = false, under: u64 = 0, layer: u64 = 0 }
+
+/// The one waiting or shown, and what keeps the rest quiet.
+pub struct Tips {
+    tip: Option<Tip> = .None
+    /// When it is shown, and where it is; no width until then.
+    due: i64 = 0
+    box: Area = Area {}
+    /// When the last one went by itself: the next comes at once after it.
+    gone: i64 = -100_000
+    /// The control one was put away on: nothing is said there until the pointer has left it.
+    shut: Area = Area {}
+    /// Nothing is said until the pointer moves; and it moved since the last frame.
+    quiet: bool = false
+    moved: bool = false
+}
+
+const TIP_WAIT: i64 = 500
+const TIP_SLOW: i64 = 1000
+const TIP_NEXT: i64 = 300
+const TIP_WIDE: f32 = 280.0
+const TIP_GAP: f32 = 6.0
+
+/// Says something of the control just painted, if the pointer is on it. Called after its hit.
+fn App.tip(mut a: App, x: f32, y: f32, w: f32, h: f32, say: str, key: str = "", slow: bool = false) {
+    let at = Area { x, y, w, h }
+    if say.len() == 0 || !at.holds(a.mouse_x, a.mouse_y) || !a.frame.top_clip().holds(a.mouse_x, a.mouse_y) { return }
+    a.frame.tip = .Some(Tip { at, say: say.clone(), key: key.clone(), slow, under: a.frame.hits.len(), layer: a.frame.top() })
+}
+
+/// Shows words in full where they had to be cut to `room`; says whether they were.
+fn App.tip_cut(mut a: App, x: f32, y: f32, w: f32, h: f32, text: str, style: TypeStyle, room: f32) -> bool {
+    let at = Area { x, y, w, h }
+    if !at.holds(a.mouse_x, a.mouse_y) || a.wide(text, style) <= room { return false }
+    a.tip(x, y, w, h, text)
+    true
+}
+
+/// Something without a hit was painted over a part of the window: nothing under it is said.
+fn App.covered(mut a: App, x: f32, y: f32, w: f32, h: f32) {
+    let at = Area { x, y, w, h }
+    if at.holds(a.mouse_x, a.mouse_y) { a.frame.tip = .None }
+}
+
+/// The key a control's act has: its command's own, whatever it is now.
+fn App.key_of(a: App, act: Act) -> str {
+    match act {
+        .Cmd { id } => a.key_for(id)
+        .NextMatch { on } => if on { "↩" } else { "⇧↩" }
+        .CloseFind => "⎋"
+        _ => ""
+    }
+}
+
+fn App.key_for(a: App, id: str) -> str {
+    for c in COMMANDS { if c.id == id { let k = a.binding(c); return if k.name.len() > 0 { k.shown() } else { "" } } }
+    ""
+}
+
+/// Puts the tip away: a press, a key, the wheel, or the window no longer having the keys.
+pub fn App.hide_tip(mut a: App) {
+    if a.tips.tip is .Some(t) { a.tips.shut = t.at } else if a.frame.tip is .Some(t) { a.tips.shut = t.at }
+    a.tips.tip = .None
+    a.tips.box = Area {}
+    a.tips.quiet = true
+    a.tips.moved = false
+}
+
+/// Whether something is about to be shown with no one touching anything.
+pub fn App.waits(a: App) -> bool { a.tips.tip is .Some(_) && a.tips.box.w == 0.0 }
+
+fn App.tip_found(a: App) -> Option<Tip> {
+    let .Some(t) = a.frame.tip.clone() else { return .None }
+    if a.frame.at(a.mouse_x, a.mouse_y) is .Some(k) { if k >= t.under { return .None } }
+    if a.frame.menu_at != NO_LAYER && t.layer < a.frame.menu_at { return .None }
+    .Some(t)
+}
+
+/// Whether the pointer went from the control onto its tip, or is on its way.
+fn App.on_tip(a: App) -> bool {
+    let b = a.tips.box
+    if b.w == 0.0 || a.menu is .Some(_) || a.asking is .Some(_) { return false }
+    Area { x: b.x, y: b.y - TIP_GAP, w: b.w, h: b.h + 2.0 * TIP_GAP }.holds(a.mouse_x, a.mouse_y)
+}
+
+/// Moves on what is waiting or shown, and paints it over everything.
+fn App.paint_tip(mut a: App) {
+    if a.dragging || a.pane_drag || a.bar_grab is .Some(_) { a.hide_tip() }
+    let moved = a.tips.moved
+    a.tips.moved = false
+    if moved {
+        a.tips.quiet = false
+        if !a.tips.shut.holds(a.mouse_x, a.mouse_y) { a.tips.shut = Area {} }
+    }
+    let found: Option<Tip> = .None
+    if !a.tips.quiet && a.tips.shut.w == 0.0 {
+        found = a.tip_found()
+        // Down a list a tip lies over the row below: that row's own is said there, not this one.
+        if found is .None && a.on_tip() { found = a.tips.tip.clone() }
+    }
+    let .Some(t) = found else {
+        if a.tips.box.w > 0.0 { a.tips.gone = a.now }
+        a.tips.tip = .None
+        a.tips.box = Area {}
+        return
+    }
+    let wait = if t.slow { TIP_SLOW } else { TIP_WAIT }
+    let same = if a.tips.tip is .Some(was) { was.at == t.at && was.say == t.say } else { false }
+    if !same {
+        if a.tips.box.w > 0.0 { a.tips.gone = a.now }
+        a.tips.due = if a.now - a.tips.gone <= TIP_NEXT { a.now } else { a.now + wait }
+    } else if moved && a.tips.box.w == 0.0 { a.tips.due = a.now + wait }
+    a.tips.tip = .Some(t.clone())
+    if a.now < a.tips.due { a.tips.box = Area {}; return }
+    a.draw_tip(t)
+}
+
+fn App.draw_tip(mut a: App, t: Tip) {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    let runs: Vec<Run> = [Run { text: t.say.clone(), src0: 0, src1: t.say.len(), face: a.look.face(st.family, st.weight), size: st.size, ink: p.text }]
+    let l = lay(mut a.m, move runs, TIP_WIDE - 16.0, st.line)
+    let wide: f32 = 0.0
+    for line in l.lines { wide = std.f32.max(wide, line.w) }
+    let last = l.lines[l.lines.len() - 1].w
+    let kw = if t.key.len() > 0 { a.wide(t.key, st) } else { 0.0 }
+    // The key goes after the words, or under them where it does not fit.
+    let under = kw > 0.0 && last + 8.0 + kw > TIP_WIDE - 16.0
+    if kw > 0.0 { wide = std.f32.max(wide, if under { kw } else { last + 8.0 + kw }) }
+    let w = wide + 16.0
+    let h = l.height() + 8.0 + (if under { st.line } else { 0.0 })
+    let x = std.f32.max(8.0, std.f32.min(t.at.x + (t.at.w - w) / 2.0, a.w - w - 8.0))
+    let y = t.at.y + t.at.h + TIP_GAP
+    if y + h > a.h - 8.0 { y = std.f32.max(8.0, t.at.y - TIP_GAP - h) }
+    a.tips.box = Area { x, y, w, h }
+    a.frame.layer(Area { x: 0.0, y: 0.0, w: a.w, h: a.h })
+    a.frame.rect(x - 4.0, y - 2.0, w + 8.0, h + 8.0, p.shadow.with_alpha(0.4), 10.0)
+    a.frame.rim(x, y, w, h, p.raised, 6.0, p.border)
+    a.paint_lines(l, x + 8.0, y + 4.0)
+    if kw > 0.0 { let _ = a.say_at(x + 8.0 + (if under { 0.0 } else { last + 8.0 }), y + h - 4.0 - st.line, kw + 1.0, t.key, st, p.text2) }
+}

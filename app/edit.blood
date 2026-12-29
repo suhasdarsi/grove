@@ -150,6 +150,7 @@ fn paired(s: str, at: u64, closer: str) -> bool {
 }
 
 pub fn App.compose(mut a: App, text: str) {
+    a.hide_tip()
     let was_at = a.caret_now()
     if a.edit.take() is .Some(e) { if !e.input.plain() { e.input.insert("") }; e.input.composing = text.clone(); a.edit = .Some(move e) }
     a.sync(was_at)
