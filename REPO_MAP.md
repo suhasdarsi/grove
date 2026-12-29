@@ -1,4 +1,4 @@
-<!-- commit: cffc31a -->
+<!-- commit: 2dec9e9 -->
 # twig (repo grove) — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -13,7 +13,7 @@
 - Generated sources: `python3 gen.py [--check]`
 - CLI against recorded answers: `blood build grove.cli.main --release -o P`, `python3 tests/differential.py P`, `tests/differential_graph.py P` (`--record` rewrites `tests/expected/`)
 - exFAT/FAT32 images: `python3 tests/disks.py [test path]` or `-- <cmd>` (runs it with TMPDIR there)
-- Typing speed: `python3 tests/typing_time.py`
+- Typing speed, and that a day costs about what a page does: `python3 tests/typing_time.py`
 - Concurrency and memory, black box: `python3 tests/memory.py P [--large N]` (`ONLY=<part of a test's name>`; also under `tests/disks.py --`)
 - Package: `python3 packaging/package.py --out D`; then `python3 tests/update.py D [--from Grove.app]...` (published apps to update from)
 - Run (opens a window: not for agents): `blood run grove.app.main --release`
@@ -21,7 +21,7 @@
 ## Layout
 - `core/` — outline engine, no UI. `doc`, `parse`, `serialize`, `ops`, `graph` (index, search, `keep_places`; `find` takes a date in any form, `named` only the exact name, `set_days_apart` renames a second page of a day in memory), `refs`.
   - `disk.blood` — atomic writes, `stat_follow` (`std.sys.Fs.stat` does not follow links: use it). `drive.blood` (FAT/exFAT, composed names), `hold.blood` (moves in place of a swap, `.recycle/replaced`).
-  - `config.blood` — `grove/config.json`, logseq carry-over. `journal` (page names ↔ files; `day_named` is the one reader of a name as a day). `trash`, `rename`, `rename_undo`.
+  - `config.blood` — `grove/config.json`, logseq carry-over. `journal` (page names ↔ files; `day_named` is the one reader of a name as a day; it is slow, so many links are held against `day_spellings`). `trash`, `rename`, `rename_undo`.
   - `lock` (writers take turns), `merge` (keeps another program's added lines beside unsaved typing).
   - Shared memory: `memory` (remember, retract, init), `recall`, `memory_check`, `memory_import` (+`memory_imported`: the list of what went onto which page), `connect` (agents' instruction blocks), `secrets`.
   - Readers, one each: `tagscan`, `fence`, `tagindex`. Supertags: `supertag`, `starter`, `fieldtype`, `fieldedit`, `fieldrename`, `reference`, `tagdelete`, `migrate`, `icons`.
