@@ -727,7 +727,8 @@ fn Sit.listed(h: Sit) -> Vec<str> needs { World } {
     let out: Vec<str> = []
     for sub in ["journals", "pages"] {
         let .Ok(entries) = try std.sys.Fs.list("${h.dir}/$sub") else { continue }
-        for e in entries { out.push("$sub/${e.name}") }
+        // Without the "._" files FAT32 and exFAT keep beside each file.
+        for e in entries { if !e.name.starts_with("._") { out.push("$sub/${e.name}") } }
     }
     out.sort()
     out
