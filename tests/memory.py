@@ -885,6 +885,137 @@ def importing_kindless(tmp):
     assert js(home, "memory", "check")["not_in_index"] == []
 
 
+def notes_in(folder, **notes):
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, text in notes.items():
+        (folder / f"{name}.md").write_text(text)
+    return folder
+
+
+def old_list(mem):
+    """The list of what is in, as it was written before it said which page a line went to."""
+    at = mem / "grove/memory-imports.txt"
+    at.write_text("".join(f"{h}\n" for h in sorted({line.split()[0] for line in at.read_text().splitlines()})))
+
+
+@check("import: a line is already in only if it went onto that page, whatever folder it came from")
+def importing_same_file(tmp):
+    home, mem = memory(tmp)
+    text = "---\ntype: project\ntitle: %s\n---\n- The build is green.\n- %s only.\n"
+    alpha = notes_in(tmp / "alpha", README=text % ("Alpha", "Alpha"))
+    beta = notes_in(tmp / "beta", README=text % ("Beta", "Beta"))
+    for older in (False, True):
+        js(home, "memory", "import", alpha, "--apply")
+        if older:
+            old_list(mem)
+        done = js(home, "memory", "import", beta, "--apply")
+        assert done["totals"]["facts_new"] == 2, done["files"]
+        page = (mem / "pages/Beta.md").read_text()
+        assert "- The build is green.\n" in page and "- Beta only.\n" in page, page
+        # A line added to one later is new there, though the other's was taken in long ago.
+        again = js(home, "memory", "import", beta, "--apply")
+        assert again["totals"]["facts_new"] == 0 and (mem / "pages/Beta.md").read_text() == page, again
+        (beta / "README.md").write_text(text % ("Beta", "Beta") + "- Alpha only.\n")
+        assert js(home, "memory", "import", beta, "--apply")["totals"]["facts_new"] == 1
+        (beta / "README.md").write_text(text % ("Beta", "Beta"))
+        # Reworded on one page: it stays so there.
+        at = mem / "pages/Alpha.md"
+        at.write_text(at.read_text().replace("The build is green.", "The build went red."))
+        kept = at.read_text()
+        back = js(home, "memory", "import", alpha, "--apply")
+        assert back["totals"]["facts_new"] == 0 and at.read_text() == kept, back
+        assert any("1 line imported before" in why for why in back["files"][0]["why"]), back["files"]
+        for name in ("Alpha", "Beta"):
+            (mem / f"pages/{name}.md").unlink()
+        (mem / "grove/memory-imports.txt").unlink()
+
+
+@check("import: a page deleted since stays deleted, and the report says so")
+def importing_deleted(tmp):
+    for older in (False, True):
+        home, mem = memory(Path(tempfile.mkdtemp(dir=tmp)))
+        vault = notes_in(tmp / "vault", **{"Old": "---\ntype: topic\naliases: [o]\n---\n- one\n- two\n", "2026-01-05": "- a day\n", "Other": "---\ntype: topic\n---\nelse\n"})
+        args = ("memory", "import", vault, "--untyped", "topic")
+        js(home, *args, "--apply")
+        if older:
+            old_list(mem)
+        run(home, "delete", mem, "Old")
+        run(home, "delete", mem, "2026-01-05")
+        before = snapshot(mem)
+        for apply in ((), ("--apply",), ("--apply",)):
+            done = js(home, *args, *apply)
+            by = {f["file"]: f for f in done["files"]}
+            for name, lines in (("Old.md", 2), ("2026-01-05.md", 1)):
+                f = by[name]
+                assert f["action"] == "unplaced" and f["facts_already"] == lines and "facts_new" not in f, f
+                assert any("imported before" in why and "no longer there" in why for why in f["why"]), f
+            assert by["Other.md"]["action"] == "unchanged" and done["totals"]["create"] == 0 and done["totals"]["facts_new"] == 0, done
+            now = snapshot(mem)
+            assert {k: v for k, v in now.items() if k != "grove/memory-imports.txt"} == {k: v for k, v in before.items() if k != "grove/memory-imports.txt"}, sorted(set(now) ^ set(before))
+        if older:
+            continue
+        # What was added to the note since is named, not dropped; and it goes in once the page is back.
+        (vault / "Old.md").write_text("---\ntype: topic\naliases: [o]\n---\n- one\n- two\n- three\n")
+        f = js(home, *args, "--apply")["files"][1]
+        assert f["file"] == "Old.md" and f["action"] == "unplaced" and any("1 line new since then" in why for why in f["why"]), f
+        assert not (mem / "pages/Old.md").exists()
+        run(home, "restore", mem, "pages_Old.md")
+        f = js(home, *args, "--apply")["files"][1]
+        assert f["action"] == "add" and f["facts_new"] == 1 and (mem / "pages/Old.md").read_text().count("\n- ") == 3, f
+
+
+@check("import: a page renamed since keeps its new name, and takes what is new")
+def importing_renamed(tmp):
+    for older in (False, True):
+        home, mem = memory(Path(tempfile.mkdtemp(dir=tmp)))
+        vault = notes_in(tmp / "vault", Old="---\ntype: topic\ntitle: Old\naliases: [o]\n---\n## Part\n- one\n- two\n")
+        args = ("memory", "import", vault)
+        js(home, *args, "--apply")
+        if older:
+            old_list(mem)
+        run(home, "rename", mem, "Old", "New name")
+        at = mem / "pages/New name.md"
+        at.write_text(at.read_text().replace("- one\n", "- one, reworded\n"))
+        page = at.read_text()
+        for apply in ((), ("--apply",), ("--apply",)):
+            done = js(home, *args, *apply)
+            f = done["files"][0]
+            assert f["action"] == "unchanged" and f["page"] == "New name" and f["facts_already"] == 2 and "facts_new" not in f, f
+            assert any("imported before" in why and "now on New name" in why for why in f["why"]), f
+            assert at.read_text() == page and not (mem / "pages/Old.md").exists(), at.read_text()
+            assert "[[Old]]" not in (mem / "pages/Index.md").read_text()
+        (vault / "Old.md").write_text("---\ntype: topic\ntitle: Old\naliases: [o]\n---\n## Part\n- one\n- two\n- three\n")
+        f = js(home, *args, "--apply")["files"][0]
+        assert f["action"] == "add" and f["facts_new"] == 1 and "\t- three\n" in at.read_text(), f
+        # Another page made under the old name is another page.
+        run(home, "remember", "topic", "Old", "Something else.")
+        other = (mem / "pages/Old.md").read_text()
+        f = js(home, *args, "--apply")["files"][0]
+        assert f["page"] == "New name" and f["action"] == "unchanged" and (mem / "pages/Old.md").read_text() == other, f
+        (vault / "Old.md").unlink()
+
+
+@check("import: a note with nothing left to bring in makes no page; a byte order mark hides nothing")
+def importing_nothing(tmp):
+    home, mem = memory(tmp)
+    vault = notes_in(tmp / "vault", Secret="---\ntype: topic\n---\npassword: " + "hunter" + "2\n", View="---\ntype: topic\n---\n![[All.base]]\n", Stub="---\ntype: person\naliases: [Stubby]\n---\n", **{"2026-01-05": "\n"})
+    (vault / "Marked.md").write_bytes(b"\xef\xbb\xbf---\ntype: topic\n---\nWords.\n")
+    for apply in ((), ("--apply",), ("--apply",)):
+        done = js(home, "memory", "import", vault, "--untyped", "topic", *apply)
+        by = {f["file"]: f for f in done["files"]}
+        assert by["2026-01-05.md"]["action"] == "unchanged" and "why" not in by["2026-01-05.md"], by
+        for name in ("Secret", "View"):
+            f = by[f"{name}.md"]
+            assert f["action"] == "unplaced" and any("nothing in it could be brought in" in why for why in f["why"]), f
+            assert not (mem / f"pages/{name}.md").exists() and f"[[{name}]]" not in (mem / "pages/Index.md").read_text()
+        assert by["Marked.md"]["kind"] == "Topic" and done["totals"]["words_missing"] == 0, by["Marked.md"]
+    assert "Aliases: Stubby" in (mem / "pages/Stub.md").read_text() and "- Words.\n" in (mem / "pages/Marked.md").read_text()
+    # With no line on it to know it by, a page renamed can't be told from one deleted.
+    run(home, "rename", mem, "Stub", "Person one")
+    f = {f["file"]: f for f in js(home, "memory", "import", vault, "--apply")["files"]}["Stub.md"]
+    assert f["action"] == "unplaced" and "deleted, or renamed" in f["why"][0] and not (mem / "pages/Stub.md").exists(), f
+
+
 # ---- connecting the agents
 
 @check("import: everything a note says is on its page, or the report names it")
@@ -1075,7 +1206,7 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     TWIG = os.path.abspath(args[0])
     only = os.environ.get("ONLY", "")
-    for test in (many_appends, everything_at_once, held_and_killed, killed_writers, remembering, recalling, whole_facts, two_things, secrets, names, stopped_halfway, folders, evicted, checking, importing, importing_shapes, importing_repeats, importing_all, importing_code, importing_states, importing_stopped, importing_failed, importing_kindless, connecting, searching):
+    for test in (many_appends, everything_at_once, held_and_killed, killed_writers, remembering, recalling, whole_facts, two_things, secrets, names, stopped_halfway, folders, evicted, checking, importing, importing_shapes, importing_repeats, importing_all, importing_code, importing_states, importing_stopped, importing_failed, importing_kindless, importing_same_file, importing_deleted, importing_renamed, importing_nothing, connecting, searching):
         if only in test.__name__:
             test()
     if "--large" in args:

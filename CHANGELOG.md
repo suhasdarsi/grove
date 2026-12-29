@@ -23,7 +23,8 @@ longer lose or misreport anything.
   Markdown notes. Facts keep a note's own dates; `--untyped <kind>` also takes
   notes with no type, dated ones as that day's journal. The report names what
   stayed behind, and an import that was stopped is finished by running it
-  again, with nothing said twice.
+  again, with nothing said twice. A page you deleted or renamed since stays
+  so, and the report says it.
 - Settings › Agent › Shared memory connects Claude Code and Codex, showing
   what it will add first, and removes it again.
 - `twig read --json` gives a page's version and `twig write --if-version`

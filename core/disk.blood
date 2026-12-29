@@ -370,6 +370,8 @@ pub fn add_blocks(graph: str, rel: str, add: (mut Doc) -> ()) -> bool needs { st
         }
     }
 }
+
+/// The local time as `2006-01-02T15_04_05.000`, which names a backup.
 pub fn backup_stamp() -> str needs { std.sys.Clock } {
     let now = std.sys.Clock.wall()
     let t = std.time.local(now) ?? std.time.at_offset(now, 0)

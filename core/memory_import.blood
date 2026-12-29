@@ -1,12 +1,11 @@
 /// Bringing a folder of Markdown notes with YAML front matter into the memory, as an Obsidian
-/// vault holds them. The source is only ever read. What was taken is listed in the memory, so
-/// running it again adds only what is new, even where the person has since reworded a fact; and
+/// vault holds them. The source is only ever read. What was taken, and onto which page, is listed
+/// in the memory ([[Past_]]), so running it again adds only what is new, even where the person has
+/// since reworded a fact, and leaves a page they deleted or renamed as they left it; and
 /// whatever finds no place is named in the report. Call [[import_notes]] with `apply` holding the
 /// folder's lock.
 namespace grove.core
 
-/// What of an import is already in: one hash a line.
-const IMPORTED_FILE: str = "grove/memory-imports.txt"
 /// A note bigger than this is a document, not memory.
 const MAX_NOTE: u64 = 1_000_000
 
@@ -97,7 +96,9 @@ priv fn indent_width(line: str) -> u64 {
 /// Front matter between `---` lines, as much of YAML as such notes use: `key: value`, `[a, b]`,
 /// a list of `- item` lines and a block of indented text.
 priv fn read_note(text: str) -> Note_ {
-    let lines = std.text.split(text.replace("\r\n", "\n"), "\n")
+    // A byte order mark is no part of the first line.
+    let bare = if text.starts_with("\u{feff}") { text["\u{feff}".len()..].clone() } else { text.clone() }
+    let lines = std.text.split(bare.replace("\r\n", "\n"), "\n")
     let out = Note_ { raw: [l.clone() for l in lines] }
     let from: u64 = 0
     if lines.len() > 0 && trim(lines[0]) == "---" {
@@ -571,7 +572,14 @@ priv struct Target_ {
     changed: bool = false
     /// The files that went into it, to say so when it can't be written.
     files: Vec<u64> = []
-    hashes: Vec<str> = []
+    /// What to list as in, each with a block's id.
+    marks: Vec<(str, str)> = []
+    /// The pages of the list that this one is, or was.
+    was: Vec<str> = []
+    /// Stands in for a page an earlier import made and the person has deleted: never written.
+    away: bool = false
+    /// The day, for a journal.
+    day: str = ""
 }
 
 /// A block of a note, by where it is and which of the lines alike it is.
@@ -652,8 +660,16 @@ priv fn add_piece(mut d: Doc, up: u32, text: str, lines: bool, move props: Vec<P
     id
 }
 
+priv fn counted_lines(n: u64) -> str { if n == 1 { "1 line" } else { "$n lines" } }
+
 priv fn day_of_file(path: str) -> str needs { std.sys.Fs } {
     match try stat_follow(path) { .Ok(st) => iso_date(std.time.at_offset(st.modified, 0).date), .Err(_) => "" }
+}
+
+/// Lists what went on a page, but for what the list already has there.
+priv fn list_marks(past: Past_, t: Target_, mut lines: Map<str, bool>) needs { Drives } {
+    let page = page_mark(if t.kind == "Journal" { "journal:${t.day}" } else { name_key(t.name) })
+    for (what, id) in t.marks.view_of() { if !went_to(past, what, [page.clone()]) { lines.insert("$what $page $id", true) } }
 }
 
 /// Reads the notes under `source` and, with `apply`, adds them to the memory at `dir`.
@@ -670,12 +686,9 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
     walk(root, "", mut notes, mut out.ignored, mut away)?
     for rel in away { out.files.push(Imported { file: rel.clone(), action: "skipped", why: ["not downloaded from iCloud"] }) }
     let vault = std.path.file_name(root) ?? "notes"
-    let done = Map.new<str, bool>()
-    if (try read_file("$dir/$IMPORTED_FILE")) is .Ok(data) {
-        for line in std.text.split(text_of(data), "\n") { if line.len() > 0 { done.insert(line.clone(), true) } }
-    }
     let g = load_graph(dir)?
     let all = entities(g)
+    let past = read_past(dir, g, all)
     // Links name files; pages are named by title.
     let read: Vec<Note_> = []
     let titles = Map.new<str, str>()
@@ -763,85 +776,6 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
             else if one.contains(",") { file.why.push("the alias \"$one\" holds a comma and was left out"); left.push(a.clone()) }
             else { aliases.push(one) }
         }
-        // The page it goes on: one already being built, one the memory has, or a new one.
-        let key = if day_named.len() > 0 { "journal:$day_named" } else { name_key(title) }
-        if day_named.len() > 0 {
-            title = journal_name(day_named, g.format)?
-            if by_key.get_cloned(key) is .None {
-                let page = journal_file(day_named)?
-                let t = Target_ { name: title.clone(), kind: "Journal", rel: page.clone(), fresh: true }
-                if (try std.sys.Fs.lstat(std.path.join(dir, page))) is .Ok(_) {
-                    let old = read_file(std.path.join(dir, page))?
-                    t.doc = parse(old.view_of())
-                    t.old = move old
-                    t.fresh = false
-                }
-                by_key.insert(key.clone(), targets.len())
-                targets.push(move t)
-            }
-        }
-        // By its title alone, which may be a page's other name: an alias two things share says
-        // nothing about which this is.
-        let at = by_key.get_cloned(key)
-        if at is .None {
-            let found = try find_entity(all, title)
-            let entity: Option<u64> = .None
-            match found { .Ok(e) => entity = e, .Err(e) => { file.action = "unplaced"; file.why.push(e.message.clone()) } }
-            if file.action == "unplaced" { out.files.push(move file); continue }
-            if entity is .Some(e) {
-                let there = all[e]
-                if by_key.get_cloned(name_key(there.name)) is .Some(k) { at = .Some(k) }
-                else {
-                    let old = read_file(std.path.join(dir, there.file))?
-                    let t = Target_ { name: there.name.clone(), kind: there.kind.clone(), rel: there.file.clone(), old: old.clone(), doc: parse(old.view_of()), aliases: there.aliases.clone() }
-                    if t.kind.len() == 0 { t.kind = kind.clone(); t.kindless = true }
-                    if trim(text_of(old)).len() == 0 {
-                        let head: [u8] = "#$kind\n"
-                        t.doc = parse(head)
-                        t.fresh = true
-                        t.claimed = true
-                        t.changed = true
-                    }
-                    by_key.insert(name_key(there.name), targets.len())
-                    at = .Some(targets.len())
-                    targets.push(move t)
-                }
-            } else {
-                let page = file_for(title, g.format)
-                if (try std.sys.Fs.lstat(std.path.join(dir, page))) is .Ok(_) {
-                    file.action = "unplaced"
-                    file.why.push("$page is already there")
-                    out.files.push(move file)
-                    continue
-                }
-                let head: [u8] = "#$kind\n"
-                at = .Some(targets.len())
-                targets.push(Target_ { name: title.clone(), kind: kind.clone(), rel: page, doc: parse(head), fresh: true, changed: true })
-            }
-            by_key.insert(move key, at ?? 0)
-        }
-        let k = at ?? 0
-        if day_named.len() == 0 && name_key(targets[k].name) != name_key(title) { file.why.push("\"$title\" is another name of ${targets[k].name}, so it went on that page") }
-        file.page = targets[k].name.clone()
-        file.kind = if targets[k].kind.len() > 0 { targets[k].kind.clone() } else { kind.clone() }
-        if targets[k].kind.len() > 0 && targets[k].kind != kind { file.why.push("${targets[k].name} is a ${targets[k].kind}; kept as that") }
-        targets[k].files.push(out.files.len())
-        // Its other names, where no other page has them.
-        let names: Vec<str> = [name_key(targets[k].name)]
-        for a in targets[k].aliases { names.push(name_key(a)) }
-        let offered = aliases.clone()
-        if day_named.len() == 0 && !same_name(title, targets[k].name) { offered.push(title.clone()) }
-        for a in offered {
-            if names.contains(name_key(a)) { continue }
-            let taken = ""
-            if by_key.get_cloned(name_key(a)) is .Some(other) && other != k { taken = targets[other].name.clone() }
-            for e in all { if !same_name(e.name, targets[k].name) && (name_key(e.name) == name_key(a) || has_key(e.aliases, name_key(a))) { taken = e.name.clone() } }
-            if taken.len() > 0 { file.why.push("the alias \"$a\" also names $taken and was left out"); left.push(a.clone()); continue }
-            names.push(name_key(a))
-            targets[k].aliases.push(a.clone())
-            by_key.insert(name_key(a), k)
-            targets[k].changed = true
-        }
         // What it says, and when.
         let day = day_named.clone()
         let dated_by = ""
@@ -879,6 +813,139 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
             if d.len() == 0 { d = if p.up >= 0 { dated[p.up.to_u64()].clone() } else { day.clone() } }
             dated.push(move d)
         }
+        // Each piece as the list of what is in says it. Headings are made when something under them
+        // is; one still unmade at the end is made then.
+        let has_children: Vec<bool> = [false for _ in 0..pieces.len()]
+        for p in pieces { if p.up >= 0 { has_children[p.up.to_u64()] = true } }
+        let order: Vec<u64> = [n for n in 0..pieces.len() if !(pieces[n].heading && has_children[n])]
+        let bare = order.len()
+        for n in 0..pieces.len() { if pieces[n].heading && has_children[n] { order.push(n) } }
+        let hashes: Vec<str> = ["" for _ in 0..pieces.len()]
+        let alike = Map.new<str, u64>()
+        for n in order {
+            let above = ""
+            let at_up = pieces[n].up
+            while at_up >= 0 { above = "${pieces[at_up.to_u64()].text}\n$above"; at_up = pieces[at_up.to_u64()].up }
+            let same = "$above\n${pieces[n].text}"
+            let nth = alike.get_cloned(same) ?? 0
+            alike.insert(move same, nth + 1)
+            hashes[n] = hash_of(rel, above, pieces[n].text, nth)
+        }
+        // The page it goes on: the one it went on before, one already being built, one the memory
+        // has, or a new one.
+        let key = if day_named.len() > 0 { "journal:$day_named" } else { name_key(title) }
+        let mark = note_mark(rel, key)
+        let before = past.on.get_cloned(mark) ?? []
+        let back: Option<u64> = .None
+        for page in before { if back is .None { back = past.now.get_cloned(page) } }
+        // Whether a page has the name it asks for; a name two pages have is said further down.
+        let there_now = if day_named.len() > 0 { (try std.sys.Fs.lstat(std.path.join(dir, journal_file(day_named)?))) is .Ok(_) }
+            else { match try find_entity(all, title) { .Ok(e) => e is .Some(_), .Err(_) => true } }
+        let is_away = before.len() > 0 && back is .None && !there_now
+        // A list that does not say which page: the blocks do, by their source.
+        let older = false
+        if before.len() == 0 {
+            let lines: u64 = 0
+            let hits: u64 = 0
+            for turn in 0..bare {
+                let n = order[turn]
+                if said_as[n].len() == 0 || secret_in(pieces[n].text) is .Some(_) { continue }
+                lines += 1
+                if past.old.contains(hashes[n]) { hits += 1 }
+            }
+            older = hits > 0
+            if older && !there_now {
+                if day_named.len() == 0 { for e in 0..all.len() { if back is .None && first_from(g.pages[all[e].page.to_u64()].doc, vault, rel) is .Some(_) { back = .Some(e) } } }
+                // On no page: deleted, if the list has all of it. Else another folder's note, which
+                // only had a line or two the same.
+                if back is .None { if hits == lines { is_away = true } else { older = false } }
+            }
+        }
+        if day_named.len() > 0 {
+            title = journal_name(day_named, g.format)?
+            if !is_away && by_key.get_cloned(key) is .None {
+                let page = journal_file(day_named)?
+                let t = Target_ { name: title.clone(), kind: "Journal", rel: page.clone(), fresh: true, was: [page_mark(key)], day: day_named.clone() }
+                if (try std.sys.Fs.lstat(std.path.join(dir, page))) is .Ok(_) {
+                    let old = read_file(std.path.join(dir, page))?
+                    t.doc = parse(old.view_of())
+                    t.old = move old
+                    t.fresh = false
+                }
+                by_key.insert(key.clone(), targets.len())
+                targets.push(move t)
+            }
+        }
+        // By its title alone, which may be a page's other name: an alias two things share says
+        // nothing about which this is.
+        let renamed = false
+        if back is .Some(e) { renamed = !names_match(all[e].name, all[e].aliases, name_key(title)) }
+        let at: Option<u64> = .None
+        if is_away {
+            let head: [u8] = if day_named.len() > 0 { "" } else { "#$kind\n" }
+            at = .Some(targets.len())
+            targets.push(Target_ { name: title.clone(), kind: kind.clone(), rel: "", doc: parse(head), fresh: true, away: true, aliases: aliases.clone(), was: before.clone() })
+        } else if back is .None { at = by_key.get_cloned(key) }
+        if at is .None {
+            let entity = back
+            if entity is .None { match try find_entity(all, title) { .Ok(e) => entity = e, .Err(e) => { file.action = "unplaced"; file.why.push(e.message.clone()) } } }
+            if file.action == "unplaced" { out.files.push(move file); continue }
+            if entity is .Some(e) {
+                let there = all[e]
+                if by_key.get_cloned(name_key(there.name)) is .Some(k) { at = .Some(k) }
+                else {
+                    let old = read_file(std.path.join(dir, there.file))?
+                    let t = Target_ { name: there.name.clone(), kind: there.kind.clone(), rel: there.file.clone(), old: old.clone(), doc: parse(old.view_of()), aliases: there.aliases.clone(), was: past.was.get_cloned(e) ?? [] }
+                    if t.kind.len() == 0 { t.kind = kind.clone(); t.kindless = true }
+                    if trim(text_of(old)).len() == 0 {
+                        let head: [u8] = "#$kind\n"
+                        t.doc = parse(head)
+                        t.fresh = true
+                        t.claimed = true
+                        t.changed = true
+                    }
+                    by_key.insert(name_key(there.name), targets.len())
+                    at = .Some(targets.len())
+                    targets.push(move t)
+                }
+            } else {
+                let page = file_for(title, g.format)
+                if (try std.sys.Fs.lstat(std.path.join(dir, page))) is .Ok(_) {
+                    file.action = "unplaced"
+                    file.why.push("$page is already there")
+                    out.files.push(move file)
+                    continue
+                }
+                let head: [u8] = "#$kind\n"
+                at = .Some(targets.len())
+                targets.push(Target_ { name: title.clone(), kind: kind.clone(), rel: page, doc: parse(head), fresh: true, changed: true })
+            }
+            // Another note may ask for the name a renamed page had.
+            if !renamed { by_key.insert(move key, at ?? 0) }
+        }
+        let k = at ?? 0
+        if renamed { file.why.push("it was imported before as \"$title\", and those facts are now on ${targets[k].name}, so it went there") }
+        else if day_named.len() == 0 && name_key(targets[k].name) != name_key(title) { file.why.push("\"$title\" is another name of ${targets[k].name}, so it went on that page") }
+        file.page = targets[k].name.clone()
+        file.kind = if targets[k].kind.len() > 0 { targets[k].kind.clone() } else { kind.clone() }
+        if targets[k].kind.len() > 0 && targets[k].kind != kind { file.why.push("${targets[k].name} is a ${targets[k].kind}; kept as that") }
+        targets[k].files.push(out.files.len())
+        // Its other names, where no other page has them.
+        let names: Vec<str> = [name_key(targets[k].name)]
+        for a in targets[k].aliases { names.push(name_key(a)) }
+        let offered = if is_away { [] } else { aliases.clone() }
+        if !renamed && day_named.len() == 0 && !same_name(title, targets[k].name) { offered.push(title.clone()) }
+        for a in offered {
+            if names.contains(name_key(a)) { continue }
+            let taken = ""
+            if by_key.get_cloned(name_key(a)) is .Some(other) && other != k { taken = targets[other].name.clone() }
+            for e in all { if !same_name(e.name, targets[k].name) && (name_key(e.name) == name_key(a) || has_key(e.aliases, name_key(a))) { taken = e.name.clone() } }
+            if taken.len() > 0 { file.why.push("the alias \"$a\" also names $taken and was left out"); left.push(a.clone()); continue }
+            names.push(name_key(a))
+            targets[k].aliases.push(a.clone())
+            by_key.insert(name_key(a), k)
+            targets[k].changed = true
+        }
         // A heading all of whose blocks were embedded views goes too.
         let lost: Vec<bool> = [false for _ in 0..pieces.len()]
         let kept: Vec<bool> = [false for _ in 0..pieces.len()]
@@ -903,24 +970,17 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
         let made: Vec<bool> = [false for _ in 0..pieces.len()]
         // Headings over what an earlier run brought in: not written again, whatever they say now.
         let covered: Vec<bool> = [false for _ in 0..pieces.len()]
-        let has_children: Vec<bool> = [false for _ in 0..pieces.len()]
-        for p in pieces { if p.up >= 0 { has_children[p.up.to_u64()] = true } }
-        let alike = Map.new<str, u64>()
-        // Headings are made when something under them is; one still unmade at the end is made then.
-        let order: Vec<u64> = [n for n in 0..pieces.len() if !(pieces[n].heading && has_children[n])]
-        let bare = order.len()
-        for n in 0..pieces.len() { if pieces[n].heading && has_children[n] { order.push(n) } }
+        // An older list counts for a page only where the page has something of this note.
+        let by_old = older && (is_away || first_from(targets[k].doc, "", rel) is .Some(_))
+        // What to list as in, and the block each is.
+        let marks: Vec<(str, Option<u32>)> = [(mark.clone(), .None)]
+        // Lines that are in, and not on the page as the note has them.
+        let absent: u64 = 0
         for turn in 0..order.len() {
             let n = order[turn]
             let p = pieces[n]
             if turn >= bare && (made[n] || covered[n] || lost[n] && !kept[n]) { continue }
-            let above = ""
-            let at_up = p.up
-            while at_up >= 0 { above = "${pieces[at_up.to_u64()].text}\n$above"; at_up = pieces[at_up.to_u64()].up }
-            let same = "$above\n${p.text}"
-            let nth = alike.get_cloned(same) ?? 0
-            alike.insert(move same, nth + 1)
-            let hash = hash_of(rel, above, p.text, nth)
+            let hash = hashes[n].clone()
             let words = said_as[n].clone()
             if words.len() == 0 { continue }
             if secret_in(p.text) is .Some(what) {
@@ -944,7 +1004,7 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
                 match saying(targets[k].doc, parent, fact_key(said_as[c]), used) { .Some(at) => parent = at, .None => { there = false; break } }
             }
             let found = if there { saying(targets[k].doc, parent, fact_key(words), used) } else { Option<u32>.None }
-            if done.contains(hash) || found is .Some(_) {
+            if went_to(past, hash, targets[k].was) || by_old && past.old.contains(hash) || found is .Some(_) {
                 let under = if up >= 0 { block_of[up.to_u64()] } else { ROOT }
                 for c in chain {
                     if !pieces[c].heading || said_as[c].len() == 0 { continue }
@@ -959,8 +1019,8 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
                 file.already += 1
                 if found is .Some(at) { block_of[n] = at; made[n] = true; used.push(at); holding.push(at) }
                 // Reworded or taken out by the person since it was imported.
-                else { gone.push(words.clone()) }
-                targets[k].hashes.push(hash)
+                else { gone.push(words.clone()); absent += 1 }
+                marks.push((hash, found))
                 continue
             }
             parent = if up >= 0 { block_of[up.to_u64()] } else { ROOT }
@@ -992,7 +1052,7 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
             holding.push(block_of[n])
             file.added += 1
             targets[k].changed = true
-            targets[k].hashes.push(hash)
+            marks.push((hash, .Some(block_of[n])))
         }
         // A heading emptied by leaving views out holds nothing to say.
         for n in 0..pieces.len() { if pieces[n].heading && lost[n] && !kept[n] { gone.push(pieces[n].text.clone()) } }
@@ -1004,10 +1064,10 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
         for m in note.meta {
             let low = lower(m.key)
             let entry = std.text.join([l.clone() for l in m.lines], "\n")
-            let mark = hash_of(rel, "front matter", entry, 0)
-            let used_so = low.len() > 0 && (done.contains(mark) || (!is_date_field(low) || low == dated_by) && shown(m, targets[k], holding, day, left))
+            let entry_mark = hash_of(rel, "front matter", entry, 0)
+            let used_so = low.len() > 0 && (went_to(past, entry_mark, targets[k].was) || by_old && past.old.contains(entry_mark) || renamed && low == "title" || (!is_date_field(low) || low == dated_by) && shown(m, targets[k], holding, day, left))
             consumed.push(used_so)
-            if used_so { targets[k].hashes.push(mark); continue }
+            if used_so { marks.push((entry_mark, .None)); continue }
             if secret_in(entry) is .Some(what) {
                 file.refused += 1
                 if !file.why.contains("left out, looking like $what") { file.why.push("left out, looking like $what") }
@@ -1025,9 +1085,9 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
             let hash = hash_of(rel, "", p.text, 0)
             let words = words_of(p, titles, mut attachments, mut views, mut gone)
             let found = saying(targets[k].doc, ROOT, fact_key(words), used)
-            if done.contains(hash) || found is .Some(_) {
+            if went_to(past, hash, targets[k].was) || by_old && past.old.contains(hash) || found is .Some(_) {
                 file.already += 1
-                if found is .Some(at) { used.push(at); holding.push(at) } else { gone.push(words.clone()) }
+                if found is .Some(at) { used.push(at); holding.push(at) } else { gone.push(words.clone()); absent += 1 }
             } else {
                 let id = match try std.Uuid.v4() { .Ok(id) => "$id", .Err(_) => fail Error.new("no random numbers to make an id with") }
                 let props: Vec<Prop> = [Prop { key: "id", value: id }, Prop { key: "added", value: day.clone() }, Prop { key: "source", value: from.clone() }]
@@ -1038,7 +1098,7 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
                 file.added += 1
                 targets[k].changed = true
             }
-            targets[k].hashes.push(hash)
+            marks.push((hash, .None))
         }
         // Every word of the note must be on the page or among what was set aside by name.
         let have: Vec<str> = []
@@ -1061,13 +1121,48 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
             else { file.missing += 1; if short.len() < 5 && !short.contains(w) { short.push(w.clone()) } }
         }
         if file.missing > 0 { file.why.push("${file.missing} words of the note are not on the page, among them: ${std.text.join(short, ", ")}; keep the original") }
+        // By one of its blocks the page is known when it has another name.
+        let ids: Vec<str> = []
+        for b in holding { let id = given_id(targets[k].doc.at(b)); if id.len() > 0 { ids.push(id) } }
+        ids.sort()
+        let any = if ids.len() > 0 { ids[0].clone() } else { "" }
+        if any.len() == 0 { if first_from(targets[k].doc, "", rel) is .Some(b) { any = given_id(targets[k].doc.at(b)) } }
+        if any.len() == 0 { any = "-" }
+        for (what, b) in marks.view_of() {
+            let id = match b { .Some(x) => given_id(targets[k].doc.at(x)), .None => "" }
+            targets[k].marks.push((what.clone(), if id.len() > 0 { id } else { any.clone() }))
+        }
+        if is_away {
+            let known = older || day_named.len() > 0
+            for page in before { if past.known.contains(page) { known = true } }
+            file.why.push(if known { "it was imported before, and its page is no longer there, so nothing was brought in. Restore \"$title\" from Trash to go on with it" }
+                else { "it was imported before, and a page called \"$title\" is no longer there, so nothing was brought in. It was deleted, or renamed: it held no line by which to know it" })
+            if older { file.why.push("the list of what was imported is an older one that does not say which page; if this note never was, make a page called \"$title\" and import again") }
+            if file.added > 0 { file.why.push("${counted_lines(file.added)} new since then, left out too") }
+            file.added = 0
+        } else if absent > 0 { file.why.push("${counted_lines(absent)} imported before, not on the page as the note says it (reworded, moved or removed since), and left so") }
         file.embeds = views.len()
         if views.len() > 0 { file.why.push("views of other notes are not copied: ${std.text.join(views, ", ")}") }
         if attachments.len() > 0 { file.why.push("attachments are not copied: ${std.text.join(attachments, ", ")}") }
         out.files.push(move file)
     }
     // Each file's action.
-    for t in targets {
+    for k in 0..targets.len() {
+        // A new page is not made for a note all of whose words were refused or left out.
+        let left_out: u64 = 0
+        for f in targets[k].files { left_out += out.files[f].refused + out.files[f].embeds }
+        let bare = targets[k].fresh && !targets[k].away && targets[k].aliases.len() == 0 && left_out > 0
+        if bare { for b in targets[k].doc.children(ROOT) { if !targets[k].doc.at(b).pre { bare = false } } }
+        if bare || targets[k].away {
+            targets[k].changed = false
+            targets[k].marks = []
+            for f in targets[k].files {
+                out.files[f].action = "unplaced"
+                if bare { out.files[f].why.push("nothing in it could be brought in, so no page was made") }
+            }
+            continue
+        }
+        let t = targets[k]
         let first = true
         for f in t.files {
             out.files[f].action = if t.fresh && first && t.changed { "create" } else if out.files[f].added > 0 { "add" } else { "unchanged" }
@@ -1075,12 +1170,13 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
         }
     }
     if !apply { out.files.sort_by { a, b => a.file.cmp(b.file) }; return out }
-    let written: Vec<str> = []
+    let written = past.lines.clone()
     let pages: u64 = 0
     let facts: u64 = 0
     for k in 0..targets.len() {
         if !targets[k].changed {
-            for h in targets[k].hashes { written.push(h.clone()) }
+            // A note with nothing in it made no page.
+            if !targets[k].fresh { list_marks(past, targets[k], mut written) }
             // A run cut short may have written the page and not listed it.
             if targets[k].kind != "Journal" && !targets[k].fresh { if (try index_link(dir, targets[k].name, targets[k].kind)) is .Err(e) { for f in targets[k].files { out.files[f].why.push(e.message.clone()) } } }
             continue
@@ -1107,16 +1203,15 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
         }
         match outcome {
             .Ok(_) => {
-                for h in targets[k].hashes { written.push(h.clone()) }
+                list_marks(past, targets[k], mut written)
                 pages += 1
                 for f in targets[k].files { facts += out.files[f].added }
             }
             .Err(e) => for f in targets[k].files { out.files[f].action = "failed"; out.files[f].added = 0; out.files[f].why.push(e.message.clone()) }
         }
     }
-    for h in written { done.insert(h.clone(), true) }
     let lines: Vec<str> = []
-    done.for_each { key, _ => lines.push(key.clone()) }
+    written.for_each { key, _ => lines.push(key.clone()) }
     lines.sort()
     let manifest: [u8] = "${std.text.join(lines, "\n")}\n"
     write_atomic("$dir/$IMPORTED_FILE", manifest)?

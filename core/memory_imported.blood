@@ -1,0 +1,127 @@
+/// What earlier imports brought in, and where that is now. The list is `grove/memory-imports.txt`,
+/// a line to each thing a note said: `<what> <page> <id>`. `what` is a hash of the note's path and
+/// its line ([[hash_of]]), or of the note itself ([[note_mark]]); `page` one of the name of the
+/// page it went to; `id` a block that came with it, by which the page is known under a new name
+/// (`-` for none). A list from before pages were said holds only the first of the three.
+namespace grove.core
+
+/// What of an import is already in.
+const IMPORTED_FILE: str = "grove/memory-imports.txt"
+
+priv struct Past_ {
+    /// The list's lines, as they are.
+    lines: Map<str, bool> = Map.new<str, bool>()
+    /// The pages each thing went to.
+    on: Map<str, Vec<str>> = Map.new<str, Vec<str>>()
+    /// Lines of the older form: what, and not where.
+    old: Map<str, bool> = Map.new<str, bool>()
+    /// The entity each page is now, by its number; none for one that is gone.
+    now: Map<str, u64> = Map.new<str, u64>()
+    /// Pages a block of which is known, so that one with another name would have been found.
+    known: Map<str, bool> = Map.new<str, bool>()
+    /// The pages each entity was.
+    was: Map<u64, Vec<str>> = Map.new<u64, Vec<str>>()
+}
+
+/// A page as the list says it.
+priv fn page_mark(key: str) -> str { hash_of("page", "", key, 0) }
+
+/// A note as the list says it: its path, and the name it asks for.
+priv fn note_mark(rel: str, key: str) -> str { hash_of(rel, "the note", key, 0) }
+
+priv fn read_past(dir: str, g: Graph, all: Vec<Entity>) -> Past_ needs { std.sys.Fs, Drives } {
+    let past = Past_ {}
+    let .Ok(data) = try read_file("$dir/$IMPORTED_FILE") else { return past }
+    let ids: Vec<(str, str)> = []
+    for line in std.text.split(text_of(data), "\n") {
+        if line.len() == 0 { continue }
+        past.lines.insert(line.clone(), true)
+        let parts = std.text.split(line, " ")
+        if parts.len() < 3 { past.old.insert(line.clone(), true); continue }
+        let pages = past.on.get_cloned(parts[0]) ?? []
+        if !pages.contains(parts[1]) { pages.push(parts[1].clone()); past.on.insert(parts[0].clone(), pages) }
+        ids.push((parts[1].clone(), parts[2].clone()))
+    }
+    if ids.len() == 0 { return past }
+    // Where each id is, and what each name is.
+    let at = Map.new<str, u64>()
+    for (_, id) in ids.view_of() { if id != "-" { at.insert(id.clone(), all.len()) } }
+    let named = Map.new<str, u64>()
+    for e in 0..all.len() {
+        named.insert(page_mark(name_key(all[e].name)), e)
+        let d = g.pages[all[e].page.to_u64()].doc
+        d.walk { b, _path => let id = d.at(b).id.clone(); if id.len() > 0 && at.contains(id) { at.insert(id, e) } }
+    }
+    ids.sort_by { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } }
+    let i: u64 = 0
+    while i < ids.len() {
+        let page = ids[i].0.clone()
+        let found: Vec<(u64, u64)> = []
+        let total: u64 = 0
+        let last = ""
+        while i < ids.len() && ids[i].0 == page {
+            let id = ids[i].1.clone()
+            i += 1
+            if id == "-" || id == last { continue }
+            last = id.clone()
+            total += 1
+            let e = at.get_cloned(id) ?? all.len()
+            if e == all.len() { continue }
+            let known = false
+            for k in 0..found.len() { if found[k].0 == e { found[k].1 += 1; known = true } }
+            if !known { found.push((e, 1)) }
+        }
+        if total > 0 { past.known.insert(page.clone(), true) }
+        // The page of that name while it holds any of them; else the one most of them are on. With
+        // a page of that name still there, a few blocks moved elsewhere do not make it another.
+        let best = all.len()
+        let most: u64 = 0
+        for (e, n) in found.view_of() { if n > most { best = e; most = n } }
+        if named.get_cloned(page) is .Some(e) {
+            let holds = false
+            for (other, _) in found.view_of() { if other == e { holds = true } }
+            if holds || most * 2 < total || best == all.len() { best = e }
+        }
+        if best == all.len() { continue }
+        past.now.insert(page.clone(), best)
+        let pages = past.was.get_cloned(best) ?? []
+        pages.push(page)
+        past.was.insert(best, pages)
+    }
+    past
+}
+
+/// Whether a thing went to one of `pages`.
+priv fn went_to(p: Past_, what: str, pages: Vec<str>) -> bool {
+    let .Some(on) = p.on.get_cloned(what) else { return false }
+    for one in on { if pages.contains(one) { return true } }
+    false
+}
+
+/// Whether a block came from the note at `rel`, of the folder called `vault` ("" for any).
+priv fn came_from(b: Block, vault: str, rel: str) -> bool {
+    let path = std.text.join(std.text.split_whitespace(rel), " ")
+    for p in b.props {
+        if p.key != "source" || !p.value.starts_with("import ") { continue }
+        let dot = std.text.find_sub_in(p.value, 0, p.value.len(), " · ") ?? p.value.len()
+        if dot == p.value.len() { continue }
+        let said = p.value[dot + " · ".len()..].clone()
+        if std.text.find_sub_in(said, 0, said.len(), " · from ") is .Some(end) { said = said[..end].clone() }
+        if vault.len() > 0 { if said == std.text.join(std.text.split_whitespace("$vault/$rel"), " ") { return true } }
+        else if said.ends_with("/$path") { return true }
+    }
+    false
+}
+
+/// The first block that came from the note, of those on a page.
+priv fn first_from(d: Doc, vault: str, rel: str) -> Option<u32> {
+    let out: Option<u32> = .None
+    d.walk { b, _path => if out is .None && came_from(d.at(b), vault, rel) { out = .Some(b) } }
+    out
+}
+
+/// A block's id, or "".
+priv fn given_id(b: Block) -> str {
+    for p in b.props { if p.key == "id" { return p.value.clone() } }
+    ""
+}
