@@ -169,7 +169,9 @@ priv fn Graph.rename_files(g: Graph, old: str, new: str, as_file: str, stamp: st
     let page = g.pages[p.to_u64()]
     if !page.journal && as_file.len() == 0 { if day_named(new, g.format) is .Some(date) { fail Error.new("\"$new\" is the name of a day ($date), which is that day's journal") } }
     if g.find(new) is .Some(q) {
-        if q != p && g.pages[q.to_u64()].has_file() { fail Error.new("a page named \"${g.pages[q.to_u64()].name}\" exists already") }
+        // Going back to the file it had, a page may have a day's name beside that day, as before.
+        let beside = as_file.len() > 0 && !page.journal && g.pages[q.to_u64()].journal
+        if q != p && g.pages[q.to_u64()].has_file() && !beside { fail Error.new("a page named \"${g.pages[q.to_u64()].name}\" exists already") }
     }
     let from = page.file.clone()
     // A journal's file name is its date, not its name.

@@ -161,8 +161,9 @@ fn App.search_for(a: App, key: str) -> Vec<(u32, u32)> {
     let low = grove.core.lower(name)
     let out: Vec<(u32, u32)> = []
     let order = a.ordered()
+    // For a page's linked and unlinked references: whatever is no other kind below.
     let day: Vec<str> = []
-    if kind == "l" || kind == "m" { if a.g.find(name) is .Some(p) { day = grove.core.day_spellings(a.g.pages[p.to_u64()].date, a.g.format) } }
+    if kind != "#" && kind != "d" && kind != "(" { if a.g.find(name) is .Some(p) { day = grove.core.day_spellings(a.g.pages[p.to_u64()].date, a.g.format) } }
     for p in order {
         let page = a.g.pages[p.to_u64()]
         match kind {

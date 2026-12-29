@@ -254,9 +254,10 @@ test "a second page renamed and undone has its own file back, and its day lists 
     provide { World } { provide { std.sys.Env.Test } {
         // In a way of writing days that is not the folder's, in the folder's own, a name an older
         // Twig wrote, and a tag's definition, which keeps the day's name.
-        for (name, shown, file) in [("Dec 4, 2026", "Dec 4, 2026 (page)", "Dec 4, 2026"), ("Dec 4th, 2026", "Dec 4th, 2026 (page)", "Dec 4th, 2026"), ("Work/Plan", "Work/Plan", "Work___Plan"), ("Dec 5, 2026", "Dec 5, 2026", "Dec 5, 2026")] {
+        for (name, shown, file) in [("Dec 4, 2026", "Dec 4, 2026 (page)", "Dec 4, 2026"), ("Dec 4th, 2026", "Dec 4th, 2026 (page)", "Dec 4th, 2026"), ("Work/Plan", "Work/Plan", "Work___Plan"), ("Dec 5, 2026", "Dec 5, 2026", "Dec 5, 2026"), ("Dec 4, 2026", "Dec 4, 2026", "Dec 4, 2026")] {
             let home = made_home()?
-            let words = if name == "Dec 5, 2026" { "- Supertag fields\n  supertag-template:: true\n\t- Year: \n" } else { "- kept apart\n" }
+            // The last two are tags: one of a day with no file, one of a day with its own.
+            let words = if !file.contains("___") && !shown.ends_with("(page)") { "- Supertag fields\n  supertag-template:: true\n\t- Year: \n" } else { "- kept apart\n" }
             let links = "- to the page [[$shown]]\n- to the name [[$name]]\n"
             let day = "- today's own\n"
             let h = begin(home, [("pages/$file.md", words.clone()), ("pages/a.md", links.clone()), ("journals/2026_12_04.md", day.clone())])?
@@ -315,6 +316,24 @@ test "a second page, or its day, deleted and undone has its own file back" {
                 assert h.sees("kept apart")
                 clear_folder(home)
             }
+        }
+    } }
+}
+
+test "a block that links to a day is not among those that only name it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for link in ["2026-12-04", "Dec 4, 2026", "December 4, 2026", "Dec 4th, 2026"] {
+            let home = made_home()?
+            let h = begin(home, [("pages/a.md", "- Dec 4th, 2026 is when [[$link]] was\n"), ("pages/b.md", "- only Dec 4th, 2026 here\n"), ("journals/2026_12_04.md", "- today's own\n")])?
+            h.page("2026-12-04")
+            let day = h.a.page
+            let name = h.a.name(day)
+            let (a, b) = (h.a.g.find("a") ?? NONE, h.a.g.find("b") ?? NONE)
+            let linked = [p for (p, _) in h.a.search_for("l$name")]
+            let named = [p for (p, _) in h.a.search_for("u$name")]
+            assert linked == [a]
+            assert named == [b]
+            clear_folder(home)
         }
     } }
 }
