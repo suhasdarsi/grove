@@ -4,7 +4,7 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [0.35.0] - 2026-12-27
+## [0.35.0] - 2026-12-29
 
 Twig can be a memory your AI agents share, and programs writing at once no
 longer lose or misreport anything.
@@ -21,7 +21,9 @@ longer lose or misreport anything.
   `twig recall`. You read and correct it like any notes.
 - `twig memory` makes it, checks it, retracts a fact and imports a folder of
   Markdown notes. Facts keep a note's own dates; `--untyped <kind>` also takes
-  notes with no type, dated ones as that day's journal.
+  notes with no type, dated ones as that day's journal. The report names what
+  stayed behind, and an import that was stopped is finished by running it
+  again, with nothing said twice.
 - Settings › Agent › Shared memory connects Claude Code and Codex, showing
   what it will add first, and removes it again.
 - `twig read --json` gives a page's version and `twig write --if-version`
