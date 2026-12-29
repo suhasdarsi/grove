@@ -23,7 +23,7 @@ test "Connect says what it will change, changes that alone, and Remove takes it 
         assert h.press("Connect")
         let claude = content("$home/.claude/CLAUDE.md")
         assert claude.starts_with(mine) && claude.contains("twig-memory:start") && content("$home/.codex/AGENTS.md").contains("twig recall")
-        assert content("$home/.claude/skills/twig-memory/SKILL.md") == grove.core.MEMORY_SKILL
+        assert content("$home/.claude/skills/twig-memory/SKILL.md").starts_with(grove.core.MEMORY_SKILL)
         assert content("$home/.local/bin/twig") == shim_text(h.a.exe) && content("$home/.codex/config.toml") == "model = \"x\"\n"
         assert grove.core.is_memory("$home/Documents/Twig Memory")
         assert h.sees("Has the block.") && h.sees("Connected") && !h.press("Connect")

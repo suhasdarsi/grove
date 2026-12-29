@@ -104,7 +104,7 @@ priv fn update_index(root: str, add: Option<(str, std.time.Timestamp)>, gone: [s
     let out = std.json.format_pretty(flat) ?? flat.clone()
     out.push("\n")
     let path = std.path.join(root, RECYCLE_INDEX)
-    if (try write_temp(path, out)) is .Ok(tmp) { if (try std.sys.Fs.rename(tmp, path)) is .Err(_) { drop_file(tmp) } }
+    if (try write_temp(path, out, path)) is .Ok(tmp) { if (try std.sys.Fs.rename(tmp, path)) is .Err(_) { drop_file(tmp) } }
 }
 
 priv fn holds_text(list: [str], s: str) -> bool {

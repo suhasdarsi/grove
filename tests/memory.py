@@ -754,6 +754,50 @@ def connecting(tmp):
     assert claude.is_symlink() and "twig-memory" in real.read_text()
     run(home, "memory", "disconnect")
     assert claude.is_symlink() and real.read_text() == "dot\n"
+    # An empty file stays, linked or not; one made for the block goes with it.
+    real.write_text("")
+    run(home, "memory", "connect")
+    run(home, "memory", "disconnect")
+    assert claude.is_symlink() and real.read_text() == ""
+    claude.unlink()
+    claude.write_text("")
+    run(home, "memory", "connect")
+    run(home, "memory", "disconnect")
+    assert claude.read_bytes() == b""
+    claude.unlink()
+    run(home, "memory", "connect")
+    run(home, "memory", "disconnect")
+    assert not claude.exists()
+    # Text written after the block never joins the line before it, blank line or none.
+    for mine, taken in ((b"Always answer in English", False), (b"Always answer in English", True), (b"English\n", False), (b"English\n", True), (b"English\r\n", True)):
+        claude.write_bytes(mine)
+        run(home, "memory", "connect")
+        data = claude.read_bytes()
+        nl = b"\r\n" if b"\r\n" in mine else b"\n"
+        if taken:
+            data = data.replace(nl + nl + b"<!-- twig-memory:start", nl + b"<!-- twig-memory:start")
+        claude.write_bytes(data + b"Never push to main" + nl)
+        run(home, "memory", "disconnect")
+        assert claude.read_bytes() == mine.rstrip(b"\r\n") + nl + b"Never push to main" + nl, (mine, taken, claude.read_bytes())
+    # A copy is no more readable than the file.
+    claude.write_text("private\n")
+    claude.chmod(0o600)
+    for command in ("connect", "disconnect"):
+        kept = [c["backup"] for c in js(home, "memory", command)["changes"] if c.get("backup", "").startswith(str(claude))]
+        assert kept and all(Path(k).stat().st_mode & 0o777 == 0o600 for k in kept), (command, kept)
+        time.sleep(1.1)
+    # An edited skill is left and said; an older Twig's own is brought up to date.
+    run(home, "memory", "connect")
+    skill = home / ".claude/skills/twig-memory/SKILL.md"
+    edited = skill.read_text() + "\nAnd ask me first.\n"
+    skill.write_text(edited)
+    for command in ("connect", "disconnect"):
+        out = js(home, "memory", command)["changes"]
+        said = [c for c in out if c["file"] == str(skill)]
+        assert said[0]["action"] == "left" and "by hand" in said[0]["why"] and skill.read_text() == edited, out
+    old = "---\nname: twig-memory\n---\nAn earlier text of the memory Twig keeps for the agents on this Mac.\n"
+    skill.write_text(old + f"<!-- twig-skill:{hashlib.sha256(old.encode()).hexdigest()[:16]} -->\n")
+    assert [c["action"] for c in js(home, "memory", "connect")["changes"] if c["file"] == str(skill)] == ["update"]
 
 
 @check("search: the phrase as before, any order with --words, --limit")
