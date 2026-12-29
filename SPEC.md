@@ -145,8 +145,10 @@ A `<page>` of `today` or `YYYY-MM-DD` names that day's journal. Any other
 name resolves, without regard to case, to an existing page, or for a new
 page to `pages/<name>.md` encoded as the app encodes it; a name can never
 reach outside the graph. When Twig has the page open with unsaved typing,
-what the other program only added is kept beside the typing; any other change
-loses to the typing, and its text is kept in `grove/bak`.
+the other program's changes go to the blocks they were made to, beside the
+typing. Where both changed one block, both versions are on the page; a block
+the other program removed stays. Whenever its change could not be applied as it
+was made, its file is kept in `grove/bak`.
 
 Twig's own files live in `<graph>/grove/` (added 2026-12-05, owner request;
 no `logseq/` folder is made): `grove/bak/`, `grove/.recycle/` and
@@ -552,8 +554,9 @@ locks is locked by a file in Twig's settings folder instead.
 
 - A command waits up to 20 seconds, then fails, saying so, with nothing
   written. It reports success only when its change is on disk.
-- On a FAT or exFAT drive, and in the memory folder, a command that only reads
-  takes a shared lock, so it never sees a page between a save's two moves.
+- On a FAT or exFAT drive `read`, `search` and `recall` take a shared lock, so
+  they never see a page between a save's two moves. Elsewhere a save is one
+  move, and reading takes no lock.
 - The app waits 40 ms for an autosave and then puts it off, and 5 s for
   something the person asked for.
 - No new file is made where iCloud holds a page of that name only in the
@@ -621,9 +624,13 @@ the file's name its page, `aliases` its other names. Headings, lists, tasks,
 code, tables and quotes become blocks; `[[links]]` point at the titles. What
 is left of the front matter is kept as one block. A note with no kind, a
 file that can't be read, and anything that looks like a credential are
-reported and left; attachments are named, not copied. The source is never
-written. What was imported is remembered in `grove/memory-imports.txt`, so a
-second run adds only what is new and does not undo the person's rewording.
+reported and left; attachments, embedded views and headings that held only a
+view are named, not copied. A note with nothing left to bring in makes no page,
+and a page with no kind gets the note's. The source is never written. What was
+imported, and onto which page, is remembered in `grove/memory-imports.txt`, so
+a second run adds only what is new, finishes a run that was stopped, and does
+not undo the person's rewording. A page they renamed takes the note's new lines
+under its new name; one they deleted is not made again, and the report says so.
 
 ### Connecting the agents
 
