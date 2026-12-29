@@ -11,8 +11,9 @@ longer lose or misreport anything.
 
 ### Changed
 
-- New colours, light and dark: neutral white and near-black with a bright
-  blue caret, in place of the warm palette.
+- New colours, light and dark: neutral white and near-black, with a
+  deep blue caret on light and a bright blue one on dark, in place of the warm
+  palette.
 
 ### Added
 

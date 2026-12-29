@@ -76,6 +76,16 @@ test "the look is readable in the light and the dark" {
     }
 }
 
+test "the caret, a field's outline, the star and a switch that is on stand out, in the light and the dark" {
+    for t in [light_theme(), dark_theme()] {
+        // The caret on a note, its marked and chosen blocks and selected words; the caret and a
+        // field's outline on a popup; the star on a chosen and a hovered row of the sidebar; a
+        // switch on a card in Settings; an empty list's icon on its wash.
+        let grounds = [t.surface, t.highlight.over(t.surface), t.selection.over(t.surface), t.text_sel.over(t.surface), t.raised, t.background, t.side_chosen.over(t.background), t.hover.over(t.background), t.panel(), t.accent.with_alpha(0.09).over(t.surface)]
+        for g in grounds { assert contrast(t.accent, g) >= 3.0 }
+    }
+}
+
 test "the chosen one of a few stands out from the rest, and its word reads, in the light and the dark" {
     for t in [light_theme(), dark_theme()] {
         // The track lies on a card in Settings and on the page in a list.

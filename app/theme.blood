@@ -108,7 +108,7 @@ fn light_theme() -> Palette {
         text2: solid(0x636363)
         text3: solid(0x767676)
         side_text: solid(0x1C1C1C)
-        accent: solid(0x00B5FF)
+        accent: solid(0x007DB3)
         accent_text: solid(0x2B69A3)
         link: solid(0x2B69A3)
         link_hover: solid(0x1F5282)
@@ -137,9 +137,8 @@ fn light_theme() -> Palette {
     }
 }
 
-/// The fill under words that marks a button or the chosen one of a few. The accent is too bright
-/// for white words on a light page, which takes the deeper blue of a ticked box.
-pub fn Palette.chosen_fill(p: Palette) -> Ink { if p.dark { p.accent } else { p.done } }
+/// The fill under words that marks a button or the chosen one of a few.
+pub fn Palette.chosen_fill(p: Palette) -> Ink { p.accent }
 
 /// Words on that fill: white on the light page's blue, the page's own dark on the dark page's.
 pub fn Palette.chosen_ink(p: Palette) -> Ink { if p.dark { p.surface } else { p.check_ink } }

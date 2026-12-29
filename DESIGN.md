@@ -333,6 +333,21 @@ Contrast (WCAG 2.x, AA: 4.5 text, 3.0 large text and non-text). Text is measured
 - The breadcrumb's current segment is `text/secondary`, weight 500.
 - Search names a journal day as its title does.
 
+### 0.15 Colour, 0.35.0 (replaces the Stone and Graphite values above)
+
+| Role | Light | Dark |
+| --- | --- | --- |
+| window, sidebar | `#FDFDFD` | `#222222` |
+| note | `#F9F9F9` | `#1A1A1A` |
+| raised | `#FFFFFF` | `#242424` |
+| text primary / secondary / tertiary | `#1C1C1C` / `#636363` / `#767676` | `#CCCCCC` / `#A4A4A4` / `#707070` |
+| border, divider | `#E0E0E0` | `#3A3A3A` |
+| accent, caret | `#007DB3` | `#00B5FF` |
+| link / hover | `#2B69A3` / `#1F5282` | `#7EA9CA` / `#93BCDB` |
+| tag | `#A03F90` | `#C795BB` |
+| doing / done / canceled | `#B63E12` / `#007DB3` / `#B3261E` | `#DC9279` / `#0086BF` / `#E07070` |
+| chosen option: fill / words | `#007DB3` / `#FFFFFF` | `#00B5FF` / `#1A1A1A` |
+
 ## 1. Feeling
 
 Twig should feel like writing in a quiet room with nothing between you and
