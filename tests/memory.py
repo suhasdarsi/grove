@@ -354,6 +354,17 @@ def two_things(tmp):
     (mem / "pages/Nib.md").write_text("#Topic\n- the point of it\n")
     said = js(home, "remember", "topic", "Nib", "a second point")
     assert said["page"] == "Nib" and "Quill" in " ".join(said["warnings"]), said
+    # An import is no different: a shared alias gathers nothing.
+    vault = tmp / "vault"
+    vault.mkdir()
+    (vault / "Zorblat Mobile.md").write_text("---\ntype: project\naliases: [Zorblat]\n---\nthe phone app\n")
+    (vault / "Alpha.md").write_text("---\ntype: project\naliases: [Omega]\n---\nfirst thing\n")
+    (vault / "Omega.md").write_text("---\ntype: project\n---\nsecond thing\n")
+    for _ in range(2):
+        done = {f["file"]: f for f in js(home, "memory", "import", vault, "--apply")["files"]}
+        assert done["Zorblat Mobile.md"]["page"] == "Zorblat Mobile", done
+        # A title that is another note's declared alias goes there, and is said.
+        assert done["Omega.md"]["page"] == "Alpha" and "another name of Alpha" in done["Omega.md"]["why"][0], done
     # Two agents correcting one fact.
     a = js(home, "remember", "topic", "Fee", "the fee is 3")["id"]
     b = js(home, "remember", "topic", "Fee", "the fee is 4", "--replaces", a)["id"]

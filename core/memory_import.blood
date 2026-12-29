@@ -602,8 +602,7 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
     }
     let targets: Vec<Target_> = []
     let by_key = Map.new<str, u64>()
-    // A note that lists other names is the one they are gathered under, so
-    // those go first.
+    // A note that lists other names goes first, so its kind and spelling name the page.
     let order: Vec<u64> = []
     for named in [true, false] { for i in 0..notes.len() { if (read[i].values("aliases").len() > 0) == named { order.push(i) } } }
     for turn in 0..order.len() {
@@ -677,14 +676,14 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
                 targets.push(move t)
             }
         }
+        // By its title alone, which may be a page's other name: an alias two things share says
+        // nothing about which this is.
         let at = by_key.get_cloned(key)
-        if at is .None { for a in aliases { if at is .None { at = by_key.get_cloned(name_key(a)) } } }
         if at is .None {
             let found = try find_entity(all, title)
             let entity: Option<u64> = .None
             match found { .Ok(e) => entity = e, .Err(e) => { file.action = "unplaced"; file.why.push(e.message.clone()) } }
             if file.action == "unplaced" { out.files.push(move file); continue }
-            if entity is .None { for a in aliases { if entity is .None { if (try find_entity(all, a)) is .Ok(e) { entity = e } } } }
             if entity is .Some(e) {
                 let there = all[e]
                 if by_key.get_cloned(name_key(there.name)) is .Some(k) { at = .Some(k) }
@@ -710,6 +709,7 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
             by_key.insert(move key, at ?? 0)
         }
         let k = at ?? 0
+        if day_named.len() == 0 && name_key(targets[k].name) != name_key(title) { file.why.push("\"$title\" is another name of ${targets[k].name}, so it went on that page") }
         file.page = targets[k].name.clone()
         file.kind = if targets[k].kind.len() > 0 { targets[k].kind.clone() } else { kind.clone() }
         if targets[k].kind.len() > 0 && targets[k].kind != kind { file.why.push("${targets[k].name} is a ${targets[k].kind}; kept as that") }
@@ -721,9 +721,10 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
         if day_named.len() == 0 && !same_name(title, targets[k].name) { offered.push(title.clone()) }
         for a in offered {
             if names.contains(name_key(a)) { continue }
-            let taken = by_key.get_cloned(name_key(a)) is .Some(other) && other != k
-            for e in all { if !same_name(e.name, targets[k].name) && (name_key(e.name) == name_key(a) || has_key(e.aliases, name_key(a))) { taken = true } }
-            if taken { file.why.push("the alias \"$a\" names another page and was left out"); continue }
+            let taken = ""
+            if by_key.get_cloned(name_key(a)) is .Some(other) && other != k { taken = targets[other].name.clone() }
+            for e in all { if !same_name(e.name, targets[k].name) && (name_key(e.name) == name_key(a) || has_key(e.aliases, name_key(a))) { taken = e.name.clone() } }
+            if taken.len() > 0 { file.why.push("the alias \"$a\" also names $taken and was left out"); continue }
             names.push(name_key(a))
             targets[k].aliases.push(a.clone())
             by_key.insert(name_key(a), k)
