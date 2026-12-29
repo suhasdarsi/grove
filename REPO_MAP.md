@@ -1,4 +1,4 @@
-<!-- commit: ffe5c32 -->
+<!-- commit: 5b264a2 -->
 # twig (repo grove) — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -23,7 +23,7 @@
   - `disk.blood` — atomic writes, `stat_follow` (`std.sys.Fs.stat` does not follow links: use it). `drive.blood` (FAT/exFAT, composed names), `hold.blood` (moves in place of a swap, `.recycle/replaced`).
   - `config.blood` — `grove/config.json`, logseq carry-over. `journal` (page names ↔ files). `trash`, `rename`, `rename_undo`.
   - `lock` (writers take turns), `merge` (keeps another program's added lines beside unsaved typing).
-  - Shared memory: `memory` (remember, retract, init), `recall`, `memory_check`, `memory_import`, `connect` (agents' instruction blocks), `secrets`.
+  - Shared memory: `memory` (remember, retract, init), `recall`, `memory_check`, `memory_import` (+`memory_imported`: the list of what went onto which page), `connect` (agents' instruction blocks), `secrets`.
   - Readers, one each: `tagscan`, `fence`, `tagindex`. Supertags: `supertag`, `starter`, `fieldtype`, `fieldedit`, `fieldrename`, `reference`, `tagdelete`, `migrate`, `icons`.
 - `cli/` — the twig command (JSON; contract in SPEC.md). `memory.blood` + `memory_more.blood` are `remember`, `recall`, `memory`. `guide.md` is its help and Claude Code's skill. `Twig cli …` runs it too.
 - `app/` — the UI. `state` + `act` (pure), `store` (disk, `Effect`s), `follow` (reload), `rows`/`scene`/`paint` (what is drawn), `window` (draw, input), `main` (entry, `--shot`, `--timing`).
