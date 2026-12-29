@@ -32,6 +32,21 @@ longer lose or misreport anything.
   refuses to replace a page that changed since.
 - `twig search --words` finds the words in any order, and `--limit` shortens
   the answer.
+- The window opens where it was closed, at the same size. When its display is
+  gone, or it no longer fits, it opens as near to that as it can.
+- The menu bar lists every command again, with the key it has now, and greys
+  what can't be used where you are.
+- **Open page in the right sidebar** is a command again, in the File menu and
+  `⌘K`, and can be given a key.
+- Resting the pointer on an icon says what it does and its key; on a name
+  that is cut off, it shows all of it.
+- A tag's **Colour** and a field's **Type** open beside their menu, by the
+  pointer or with → and ←.
+- A select field's options are edited one at a time: rename, add, remove,
+  colour and reorder them. Renaming one that notes use asks whether to
+  change it there too.
+- Search results show tags, links, code, tasks and block references as the
+  outline does. A long line starts near the words looked for.
 
 ### Fixed
 

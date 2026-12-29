@@ -167,6 +167,11 @@ Supertags are how Twig classifies: a tag that carries fields.
   grouping; right-click it to configure it, choose its colour, delete it, or
   open, rename or favorite its page. The table's options menu has
   **Rename…** too.
+- A select field's options are under it in the type's definition. Click one to
+  rename it, × to remove it, **Add option** for more, and right-click for its
+  colour and order. Renaming one that notes use asks whether to change them
+  too, keeping each file in `grove/bak` first. A removed option stays in the
+  notes that have it, in grey.
 - Each tag has a colour, taken from its name until you choose one from the
   **Colour** menu (in the sidebar, or the tag page's options). A tag can
   also have an icon from the Reicon outline set: a `supertag-icon::` line on
@@ -185,11 +190,18 @@ Supertags are how Twig classifies: a tag that carries fields.
   command's name to run it. An empty search lists recent pages, and a page
   that does not exist yet can be made from it.
 - Every command is in `⌘K` and, with its key, in **Settings › Shortcuts**.
-  The menu bar has only the system's App, Edit, View and Window menus.
+  The menu bar lists them too, each with the key it has now, and greys those
+  that can't be used where you are.
+- Rest the pointer on an icon to see what it does and its key, or on a name
+  that is cut off to read all of it.
+- Search results look as they do in the outline, tags, links and code
+  included, and a long line starts near the words you looked for.
+- The window opens where you left it, on the same display if it is there.
 - The left sidebar lists Journals, your Favorites, All pages (which can be
   filtered to untagged pages), then your tags. `⌘\` (or `t l`) hides it.
 - **⇧-click** a link or a bullet to open it in the right sidebar, beside the
-  page. It is drawn and edited exactly like the page.
+  page. It is drawn and edited exactly like the page. **Open page in the
+  right sidebar**, in the File menu and `⌘K`, does it for the page shown.
 - Each page's **More** menu: Add tag to page, Configure supertag, Add to favorites, Rename
   (every link to the page is rewritten), Copy page as Markdown, Open in
   sidebar, Delete page, Keyboard shortcuts and Settings.
@@ -448,9 +460,8 @@ a net, not a guarantee. Recall matches words, not meaning.
 ## Limits
 
 - Built and tested on macOS with Apple silicon only.
-- The window's size and place are not remembered.
-- There are no tooltips, the Tab key does not move between controls, and the
-  window has not been made to work with screen readers.
+- The Tab key does not move between controls, and the window has not been made
+  to work with screen readers.
 - Images, attachments and web links (`[text](https://…)`) show as their
   Markdown text: they are not drawn or opened.
 - Live queries are `#tag | Field = value` only; Logseq's `{{query}}` and

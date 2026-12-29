@@ -79,7 +79,7 @@ fn App.paint_def_row(mut a: App, r: Row, left: f32, right: f32, top: f32) {
                 let tx = left + 8.0 + nw + 8.0
                 let w = a.say_at(tx, top + (r.h - small.line) / 2.0, mid - tx, r.icon, small, p.text2)
                 a.frame.icon(tx + w + 2.0, top + (r.h - 12.0) / 2.0, 12.0, "chevron-down", p.text3)
-                a.frame.hit(tx, top, w + 16.0, r.h, Act.DefMenu { page: r.page, name: r.label.clone() }, "Type of ${r.label}")
+                a.frame.hit(tx, top, w + 16.0, r.h, Act.DefTypes { page: r.page, name: r.label.clone() }, "Type of ${r.label}")
                 a.tip(tx, top, w + 16.0, r.h, "Type of ${r.label}")
             }
             if r.block != NONE {
@@ -90,25 +90,7 @@ fn App.paint_def_row(mut a: App, r: Row, left: f32, right: f32, top: f32) {
             }
             a.tool(end + 2.0, top + (r.h - 28.0) / 2.0, "ellipsis", Act.DefMenu { page: r.page, name: r.label.clone() }, "Field ${r.label}", true)
         }
-        .DefOptions => {
-            let x = left + 20.0
-            let pill = st.weighted(500)
-            let f = a.field_of(a.name(r.page), r.label)
-            for i in 0..r.cells.len() {
-                let o = r.cells[i]
-                let w = a.wide(o, pill) + 16.0
-                if x + w > right - 90.0 { let _ = a.say_at(x, top + (r.h - small.line) / 2.0, 40.0, "+${r.cells.len() - i}", small, p.text2); x += 34.0; break }
-                let hue = a.hue(f.option_color(o))
-                a.frame.rect(x, ty - 2.0, w, st.line + 4.0, p.tag_fill(hue), 9.0)
-                let _ = a.say_at(x + 8.0, ty, w - 12.0, o, pill, hue)
-                x += w + 6.0
-            }
-            let _ = a.small_button(x, top + (r.h - small.line - 8.0) / 2.0, Button { label: "Options…", act: Act.Type { what: What.DefOptions { page: r.page, name: r.label.clone() } } })
-            if a.is_typing(What.DefOptions { page: r.page, name: r.label.clone() }) {
-                a.frame.rim(left + 20.0, top + 2.0, right - left - 20.0, r.h - 4.0, p.surface, 6.0, p.border)
-                a.paint_input(left + 28.0, top + 2.0, right - left - 36.0, r.h - 4.0)
-            }
-        }
+        .DefOptions => a.paint_options(r, left, right, top)
         .DefAdd => {
             if a.is_typing(What.DefField { page: r.page }) {
                 a.frame.rim(left, top + 4.0, std.f32.min(right - left, 260.0), 28.0, p.surface, 6.0, p.border)

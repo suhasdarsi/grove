@@ -1,4 +1,4 @@
-<!-- commit: 5b264a2 -->
+<!-- commit: 036691c -->
 # twig (repo grove) — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -14,6 +14,7 @@
 - CLI against recorded answers: `blood build grove.cli.main --release -o P`, `python3 tests/differential.py P`, `tests/differential_graph.py P` (`--record` rewrites `tests/expected/`)
 - exFAT/FAT32 images: `python3 tests/disks.py [test path]` or `-- <cmd>` (runs it with TMPDIR there)
 - Typing speed: `python3 tests/typing_time.py`
+- Menu bar, real AppKit menus with no window: `python3 tests/menus.py`
 - Concurrency and memory, black box: `python3 tests/memory.py P [--large N]` (`ONLY=<part of a test's name>`; also under `tests/disks.py --`)
 - Package: `python3 packaging/package.py --out D`; then `python3 tests/update.py D [--from Grove.app]...` (published apps to update from)
 - Run (opens a window: not for agents): `blood run grove.app.main --release`
@@ -28,6 +29,8 @@
 - `cli/` — the twig command (JSON; contract in SPEC.md). `memory.blood` + `memory_more.blood` are `remember`, `recall`, `memory`. `guide.md` is its help and Claude Code's skill. `Twig cli …` runs it too.
 - `app/` — the UI. `state` + `act` (pure), `store` (disk, `Effect`s), `follow` (reload), `rows`/`scene`/`paint` (what is drawn), `window` (draw, input), `main` (entry, `--shot`, `--timing`).
   - `edit`, `input`, `inline`, `layout`, `metrics`; `menu`, `panes` (right sidebar), `lists` (All pages, Trash), `table`, `types`, `definition`, `reference`, `diagrams`.
+  - `submenu` (nested menus: made again from the act that opened them), `options` (a select field's option chips), `found` (search rows), `tips` (tooltips).
+  - `native` + `mac/native.m` (the C calls into AppKit), `menubar` (Twig's commands in the menu bar), `place` (the window's size and place).
   - `settings`(+`_view`), `theme` (DESIGN.md), `shared` (copy to iCloud), `updates`, `agent`, `jobs`, `timing`.
   - `fonts/` (Paper Mono), `icons/`, `Twig.icns`, `resources/` (icon PNG and its SVG source), `getting_started.md`.
 - `reicon/` — tag icons (`icons.txt`, `outline.bin`/`.idx`; `gen.py` regenerates).

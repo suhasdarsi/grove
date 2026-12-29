@@ -62,7 +62,8 @@ pub enum What {
     Replace
     DefField { page: u32 }
     DefRename { page: u32, name: str }
-    DefOptions { page: u32, name: str }
+    /// An option of a select field: its new name, or with `option` empty one more, or several.
+    DefOption { page: u32, name: str, option: str }
     RestoreAs { file: str }
     Folder
     /// The title of a note to be made with a type.
@@ -84,7 +85,7 @@ fn What.page(w: What) -> Option<u32> {
         .BlockProp { page, .. } => .Some(page)
         .DefField { page } => .Some(page)
         .DefRename { page, .. } => .Some(page)
-        .DefOptions { page, .. } => .Some(page)
+        .DefOption { page, .. } => .Some(page)
         .NewNote { tag } => .Some(tag)
         .NewType { page } => .Some(page)
         .Filter | .Find | .Replace | .RestoreAs { .. } | .Folder => .None
@@ -108,6 +109,9 @@ pub enum Effect {
     FieldRename { tag: str, from: str, to: str }
     /// The rename asked about: in the notes too, or in the definition alone.
     FieldRenameDo { notes: bool }
+    /// Asks whether the notes that have a field's option take its new name; and does as answered.
+    OptionRename { tag: str, field: str, from: str, to: str }
+    OptionRenameDo { tag: str, field: str, from: str, to: str, notes: bool }
     LoadTrash
     Restore { file: str, name: str }
     Purge { file: str }
@@ -270,6 +274,7 @@ pub struct App {
     pub follow: bool = false
     pub frame: Frame = Frame {}
     pub tips: Tips = Tips {}
+    pub hover: Hover = Hover {}
 
     pub linked_closed: bool = false
     pub unlinked_open: bool = false

@@ -1,0 +1,190 @@
+/// A block that search found, on one line: drawn as the outline has it at rest, with the words
+/// looked for marked and always in sight.
+namespace grove.app
+
+/// The words kept before the match where a line is too long to start at its start.
+const FOUND_BEFORE: u64 = 4
+
+/// The line of a block that answers a query, as the runs it is drawn as, and the task marker
+/// its box shows.
+fn App.found_runs(a: App, content: str, q: str) -> (Vec<Run>, str) {
+    let base = Base { style: TypeStyle { family: if a.look.system_text { .Text } else { .Ui }, ..a.look.list() }, ink: a.look.pal.text }
+    let code = base.style.size - 1.0
+    // Which line it is, and whether that is within a fence.
+    let from: u64 = 0
+    let n: u64 = 0
+    let line = ""
+    for l in std.text.split(content, "\n") {
+        if grove.core.lower(l).contains(q) { line = l.clone(); break }
+        from += l.len() + 1
+        n += 1
+    }
+    if from > content.len() { from = 0; n = 0; line = grove.core.first_line(content).to_owned() }
+    for t in tokenize(content) {
+        if (t.kind == .Fence || t.kind == .FenceMark) && from >= t.start && from <= t.end {
+            let text = grove.core.trim(line).to_owned()
+            return ([Run { text, kind: .Code, face: a.look.face(.Code, 400), size: code, ink: a.look.pal.text, bg: a.look.pal.code_bg, rim: true, radius: 3.0, pad: 3.0 }], "")
+        }
+    }
+    line = grove.core.trim(line).to_owned()
+    // A heading or a quote is plain here, without its mark.
+    let pre = prefix_of(line)
+    if pre.to > 0 { line = "${line[..pre.from]}${line[pre.to..]}" }
+    let box = marker(line)
+    let runs: Vec<Run> = []
+    // Only what a block starts with makes it a task.
+    if n > 0 && box.len() > 0 {
+        runs.push(Run { text: box.clone(), face: a.look.face(base.style.family, base.style.weight), size: base.style.size, ink: base.ink })
+        line = line[box.len()..].clone()
+        box = ""
+    }
+    for r in rest_runs(line, a.look, base, { id => reference_text(a.g, id) }, { name => a.named(name) }, { name => a.link_tile(name) }) {
+        let one = r.clone()
+        if one.kind == .Code { one.size = code }
+        one.underline = false
+        runs.push(move one)
+    }
+    (move runs, move box)
+}
+
+/// A letter as drawn: which run it is of, and whether it is of the words looked for.
+@derive(Copy)
+priv struct Letter { run: u64, at: u64, end: u64, w: f32, hit: bool, space: bool }
+
+/// The runs' letters with the first place `q` is in them marked, wherever one run ends and the
+/// next starts: in small letters, and a tag's fast spaces as any other.
+fn App.letters(mut a: App, runs: Vec<Run>, q: str) -> Vec<Letter> {
+    let low = ""
+    let ends: Vec<u64> = []
+    let out: Vec<Letter> = []
+    for r in 0..runs.len() {
+        let i: u64 = 0
+        while i < runs[r].text.len() {
+            let end = cluster_end(runs[r].text, i)
+            let one = runs[r].text[i..end].clone()
+            low.push(grove.core.lower(one).replace("\u{a0}", " "))
+            ends.push(low.len())
+            out.push(Letter { run: r, at: i, end, w: 0.0, hit: false, space: one == " " || one == "\t" })
+            i = end
+        }
+    }
+    let at = if q.len() > 0 { std.text.find(low, q) ?? low.len() } else { low.len() }
+    let from: u64 = 0
+    for k in 0..out.len() {
+        if at < low.len() && ends[k] > at && from < at + q.len() { out[k].hit = true }
+        from = ends[k]
+        let run = runs[out[k].run]
+        let table = a.m.table(a.found_face(run, out[k].hit), run.size)
+        out[k].w = a.m.cluster(table, run.text[out[k].at..out[k].end].clone())
+    }
+    out
+}
+
+/// The words looked for are heavier, but for code, whose face has one weight.
+fn App.found_face(a: App, r: Run, hit: bool) -> u8 { if hit && r.kind != .Code { a.look.face(.Ui, 600) } else { r.face } }
+
+/// What a run takes before its first letter shown, and after its last.
+fn before_run(r: Run, at: u64) -> f32 { r.pad + (if at == 0 { r.icon_w } else { 0.0 }) }
+
+/// How wide the letters from `from` to `to` are, with their icons and the room round code.
+fn span_w(runs: Vec<Run>, letters: Vec<Letter>, from: u64, to: u64) -> f32 {
+    let w: f32 = 0.0
+    for k in from..to {
+        let c = letters[k]
+        if k == from || letters[k - 1].run != c.run { w += before_run(runs[c.run], c.at) }
+        w += c.w
+        if k + 1 == to || letters[k + 1].run != c.run { w += runs[c.run].pad }
+    }
+    w
+}
+
+/// Where the line starts so that the match is in sight: at its start, else a few words before.
+fn found_from(runs: Vec<Run>, letters: Vec<Letter>, room: f32, dots: f32) -> u64 {
+    let first = letters.len()
+    let last: u64 = 0
+    for k in 0..letters.len() { if letters[k].hit { if first == letters.len() { first = k }; last = k + 1 } }
+    if last == 0 || span_w(runs, letters, 0, last) + (if last < letters.len() { dots } else { 0.0 }) <= room { return 0 }
+    for less in 0..FOUND_BEFORE + 1 {
+        let words = FOUND_BEFORE - less
+        let k = first
+        // Back to where this word starts, then over the words before it.
+        while k > 0 && !letters[k - 1].space { k -= 1 }
+        for _ in 0..words {
+            while k > 0 && letters[k - 1].space { k -= 1 }
+            while k > 0 && !letters[k - 1].space { k -= 1 }
+        }
+        if dots + span_w(runs, letters, k, last) + dots <= room { return k }
+    }
+    first
+}
+
+/// Draws the line in `room`. Its icons are never cut, and code or a reference that is ends in "…"
+/// on its own ground.
+fn App.paint_found(mut a: App, x0: f32, top: f32, h: f32, room: f32, runs: Vec<Run>, q: str, chosen: bool) {
+    let p = a.look.pal
+    let st = a.look.list()
+    let ui = a.look.face(.Ui, 400)
+    let table = a.m.table(ui, st.size)
+    let dots = a.m.cluster(table, "…")
+    let letters = a.letters(runs, q)
+    let n = letters.len()
+    let from = found_from(runs, letters, room, dots)
+    let x = x0
+    let end = x0 + room
+    if from > 0 { a.frame.word(x, top, dots, h, "…", ui, st.size, p.text2); x += dots }
+    // As many letters as fit, with the dots where some don't.
+    let to = n
+    if x + span_w(runs, letters, from, n) > end + 0.5 {
+        to = from
+        while to < n && x + span_w(runs, letters, from, to + 1) + dots <= end { to += 1 }
+        while to > from && letters[to - 1].space { to -= 1 }
+    }
+    let k = from
+    while k < to {
+        let r = runs[letters[k].run]
+        let stop = k
+        let w: f32 = 0.0
+        while stop < to && letters[stop].run == letters[k].run { w += letters[stop].w; stop += 1 }
+        let lead = before_run(r, letters[k].at)
+        // Cut within its words, a run holds the dots itself.
+        let cut = stop == to && to < n && letters[to].run == letters[k].run
+        let full = lead + w + r.pad + (if cut { dots } else { 0.0 })
+        if r.bg.shown() {
+            let bh = std.f32.min(r.size + 7.0, h)
+            if r.rim { a.frame.rim(x, top + (h - bh) / 2.0, full, bh, r.bg, r.radius, p.code_rim) } else { a.frame.rect(x, top + (h - bh) / 2.0, full, bh, r.bg, r.radius) }
+        }
+        if r.icon.len() > 0 && letters[k].at == 0 {
+            let side = r.size * 1.18
+            a.paint_tile(x + r.pad, top + (h - side) / 2.0, side, Tile { icon: r.icon.clone(), ink: r.icon_ink })
+        }
+        let ink = if chosen && r.kind == .BlockRef { p.text } else { r.ink }
+        let wx = x + lead
+        let from_x = wx
+        let i = k
+        while i < stop {
+            let j = i
+            let bw: f32 = 0.0
+            while j < stop && letters[j].hit == letters[i].hit { bw += letters[j].w; j += 1 }
+            let hit = letters[i].hit
+            a.frame.word(wx, top, bw, h, r.text[letters[i].at..letters[j - 1].end].clone(), a.found_face(r, hit), r.size, if hit { p.accent_text } else { ink })
+            wx += bw
+            i = j
+        }
+        if cut { a.frame.word(wx, top, dots, h, "…", ui, st.size, ink); wx += dots }
+        if r.strike { a.strike(from_x, top + h / 2.0 + 0.5, wx - from_x, ink) }
+        x += full
+        k = stop
+        if k == to && to < n && !cut { a.frame.word(x, top, dots, h, "…", ui, st.size, p.text) }
+    }
+}
+
+/// A task's box beside words of the interface: only shown, never ticked there.
+fn App.paint_small_box(mut a: App, m: str, x: f32, y: f32) {
+    let p = a.look.pal
+    match m {
+        "DONE" => { a.frame.rect(x, y, 14.0, 14.0, p.done, 4.0); a.frame.icon(x + 1.0, y + 1.0, 12.0, "check", p.check_ink) }
+        "CANCELED" => { a.frame.rect(x, y, 14.0, 14.0, p.task_rim, 4.0); a.frame.icon(x + 1.0, y + 1.0, 12.0, "x", p.check_ink) }
+        "DOING" | "NOW" => a.frame.rim(x, y, 14.0, 14.0, Ink {}, 4.0, p.doing, 1.5)
+        _ => a.frame.rim(x, y, 14.0, 14.0, Ink {}, 4.0, p.task_rim, 1.25)
+    }
+}

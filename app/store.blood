@@ -696,6 +696,8 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
             a.delete_tag(if fields { removed } else { kept })
         }
         .FieldRename { tag, from, to } => a.ask_field_rename(tag, from, to)
+        .OptionRename { tag, field, from, to } => a.ask_option_rename(tag, field, from, to)
+        .OptionRenameDo { tag, field, from, to, notes } => a.rename_option(tag, field, from, to, notes)
         .FieldRenameDo { notes } => {
             let .Some(plan) = a.field_plan.take() else { return }
             if notes { a.rename_field_in_notes(plan) } else { a.rename_field_here(plan) }
@@ -912,7 +914,7 @@ pub fn App.may_close(mut a: App) -> bool needs { World } {
 fn App.commit_value(mut a: App) -> bool {
     let .Some(t) = a.typing.clone() else { return false }
     match t.what {
-        .PageField { .. } | .BlockField { .. } | .BlockProp { .. } | .DefField { .. } | .DefOptions { .. } => { a.end_typing(true); true }
+        .PageField { .. } | .BlockField { .. } | .BlockProp { .. } | .DefField { .. } | .DefOption { .. } => { a.end_typing(true); true }
         _ => false
     }
 }

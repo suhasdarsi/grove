@@ -1,0 +1,229 @@
+/// A select field's options, edited one by one, and the notes that use them.
+namespace grove.app
+
+/// Opens the definition of a tag with two select fields beside a page.
+fn chips(home: str, uses: Vec<(str, str)>) -> Sit needs { World } fails { grove.core.Error } {
+    let files = uses.clone()
+    files.push(("pages/T.md", PICKED.clone()))
+    let h = begin(home, files)?
+    h.a.act(Act.OpenTag { name: "T" })
+    h.a.act(Act.Definition { name: "T" })
+    h.go()
+    h
+}
+
+fn Sit.options(mut h: Sit, field: str) -> str needs { World } { let _ = h.file("pages/T.md"); h.a.options_now(h.page_id("T"), field) }
+
+fn Sit.add_to(mut h: Sit, field: str) needs { World } { h.a.act(Act.Type { what: What.DefOption { page: h.page_id("T"), name: field.clone(), option: "" } }); h.go() }
+
+test "an option is added, and another after it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = chips(home, [])?
+        assert h.press("Add option")
+        // The first button is the last pressed on: the fields' second has two options.
+        h.type("Mail")
+        h.key("Enter")
+        assert h.options("Channels") == "Blog, Post, Mail" && h.a.typing is .Some(_)
+        h.type("Web, Radio")
+        h.key("Enter")
+        assert h.options("Channels") == "Blog, Post, Mail, Web, Radio"
+        h.key("Enter")
+        assert h.a.typing is .None
+        // Several at once are one step, and one that is wrong takes in none of them.
+        h.key("Cmd+z")
+        assert h.options("Channels") == "Blog, Post, Mail"
+        h.add_to("Channels")
+        h.type("New, blog")
+        h.key("Enter")
+        assert h.options("Channels") == "Blog, Post, Mail" && h.sees("“blog” is an option already.")
+        h.key("Backspace")
+        assert !h.sees("is an option already")
+        h.key("Escape")
+        assert h.a.typing is .None && h.options("Channels") == "Blog, Post, Mail"
+        // Leaving takes what is typed; what is wrong is dropped and said.
+        h.add_to("Status")
+        h.type("Late")
+        assert h.press("Add field")
+        assert h.options("Status") == "Idea, Draft, Done, Late"
+        h.add_to("Status")
+        h.type("a|b")
+        assert h.press("Add field")
+        assert h.options("Status") == "Idea, Draft, Done, Late" && h.a.notice == "An option can't hold a comma, a | or a line break."
+        clear_folder(home)
+    } }
+}
+
+test "an option no note uses is renamed at once, its colour and the default with it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = chips(home, [("pages/n.md", "#T\nStatus: Idea\n\n- x\n")])?
+        let hue = h.a.field_of("T", "Status").option_color("Draft")
+        assert h.press("Option Draft")
+        h.type("Writing")
+        h.key("Enter")
+        assert h.a.asking is .None && h.options("Status") == "Idea, Writing, Done"
+        assert h.a.field_of("T", "Status").option_color("Writing") == hue
+        assert h.file("pages/T.md").contains("- Status: Writing\n")
+        h.key("Cmd+z")
+        assert h.file("pages/T.md") == PICKED
+        // The same name, nothing, and Escape write nothing.
+        for how in ["", "Draft", "Escape"] {
+            assert h.press("Option Draft")
+            if how == "Escape" { h.type("zz"); h.key("Escape") } else { if how.len() == 0 { h.key("Backspace") } else { h.type(how) }; h.key("Enter") }
+            assert h.a.typing is .None && h.file("pages/T.md") == PICKED
+        }
+        for wrong in [("done", "“done” is an option already."), ("a, b", "An option can't hold a comma, a | or a line break.")] {
+            let (typed, said) = wrong
+            assert h.press("Option Draft")
+            h.type(typed)
+            h.key("Enter")
+            assert h.a.frame.said().replace("\n", " ").replace("  ", " ").contains(said) && h.a.typing is .Some(_)
+            h.key("Escape")
+        }
+        // Only its capitals.
+        assert h.press("Option Draft")
+        h.type("DRAFT")
+        h.key("Tab")
+        assert h.options("Status") == "Idea, DRAFT, Done"
+        clear_folder(home)
+    } }
+}
+
+fn used() -> Vec<(str, str)> { [("pages/a.md", "#T\nStatus: Draft\nChannels: Blog, Post\n\n- x\n"), ("pages/b.md", "- one #T\n\t- Status: draft\n- two\n"), ("pages/c.md", "- Status: Draft\n")] }
+
+test "renaming an option notes use asks, and changes them only when told to" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for how in ["Cancel", "Only here", "Rename in notes", "Enter"] {
+            let home = made_home()?
+            let h = chips(home, used())?
+            assert h.press("Option Draft")
+            h.type("Writing")
+            h.key("Enter")
+            let .Some(q) = h.a.asking.clone() else { fail grove.core.Error.new("nothing asked") }
+            assert q.question == "Rename \"Draft\" to \"Writing\""
+            assert q.detail == "2 notes have Status: Draft. Change them to Writing too? Each file is kept in grove/bak first. Only here renames the option alone: notes keep Draft, which is no longer an option."
+            if how == "Enter" { h.key("Enter") } else { assert h.press(how) }
+            h.go()
+            let a = h.file("pages/a.md")
+            match how {
+                "Cancel" => { assert h.options("Status") == "Idea, Draft, Done" && a.contains("Status: Draft") }
+                "Only here" => {
+                    assert h.options("Status") == "Idea, Writing, Done" && a.contains("Status: Draft")
+                    assert h.a.notice == "Renamed \"Draft\" to \"Writing\". 2 notes keep Draft."
+                    h.key("Cmd+z")
+                    assert h.file("pages/T.md") == PICKED
+                }
+                _ => {
+                    assert h.a.notice == "Renamed \"Draft\" to \"Writing\" in #T's definition and 2 notes."
+                    assert h.options("Status") == "Idea, Writing, Done" && h.file("pages/T.md").contains("- Status: Writing\n")
+                    assert a == "#T\nStatus: Writing\nChannels: Blog, Post\n\n- x\n"
+                    assert h.file("pages/b.md") == "- one #T\n\t- Status: Writing\n- two\n" && h.file("pages/c.md") == "- Status: Draft\n"
+                }
+            }
+            clear_folder(home)
+        }
+    } }
+}
+
+test "one of several values is renamed, asked for one note, and after leaving the page" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = chips(home, used())?
+        assert h.press("Option Post")
+        h.type("Letter")
+        // Going elsewhere saves it, and what must be asked is asked there.
+        assert h.press("Journals")
+        let .Some(q) = h.a.asking.clone() else { fail grove.core.Error.new("nothing asked") }
+        assert q.detail == "1 note has Channels: Post. Change it to Letter too? Each file is kept in grove/bak first. Only here renames the option alone: the note keeps Post, which is no longer an option."
+        assert h.press("Rename in notes")
+        assert h.file("pages/a.md").contains("Channels: Blog, Letter\n") && h.file("pages/T.md").contains("- Channels: Blog, Letter\n")
+        assert h.a.notice.ends_with("definition and 1 note.")
+        clear_folder(home)
+    } }
+}
+
+test "an option changed elsewhere, or a page that can't be saved, stops a rename" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = chips(home, used())?
+        assert h.press("Option Draft")
+        h.type("Writing")
+        h.outside("pages/T.md", PICKED.replace("Idea, Draft", "Draft"))?
+        h.key("Enter")
+        assert h.a.notice == "The options changed while you were editing them." && h.options("Status") == "Draft, Done"
+        assert h.press("Option Draft")
+        h.type("Writing")
+        h.key("Enter")
+        h.outside("pages/T.md", PICKED.replace("Idea, Draft", "Idea"))?
+        assert h.press("Rename in notes")
+        assert h.a.notice == "The options changed while you were editing them." && h.file("pages/a.md").contains("Draft")
+        clear_folder(home)
+    } }
+}
+
+test "an option goes without asking, with the default, and comes back" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = chips(home, used())?
+        assert h.press("Remove Draft")
+        assert h.options("Status") == "Idea, Done" && h.file("pages/T.md").contains("- Status:\n")
+        assert h.file("pages/a.md").contains("Status: Draft")
+        assert h.a.notice == "Removed \"Draft\". 2 notes still have it. ⌘Z brings it back."
+        h.key("Cmd+z")
+        assert h.file("pages/T.md") == PICKED
+        // One of a default of several; and one no note has says nothing.
+        h.a.notice = ""
+        assert h.press("Remove Idea") && h.a.notice.len() == 0
+        assert h.press("Remove Blog") && h.file("pages/T.md").contains("- Channels: Post\n")
+        assert h.press("Remove Post") && h.sees("No options yet")
+        h.key("Cmd+z")
+        assert h.options("Channels") == "Post"
+        clear_folder(home)
+    } }
+}
+
+test "an option is moved and coloured from its menu" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = chips(home, [])?
+        assert h.point("Option Idea")
+        h.a.press_other(h.a.mouse_x, h.a.mouse_y)
+        h.go()
+        assert h.item("Move left") && h.levels() == 1
+        assert h.item("Move right") && h.options("Status") == "Draft, Idea, Done"
+        h.key("Cmd+z")
+        assert h.file("pages/T.md") == PICKED
+        assert h.point("Remove Done")
+        h.a.press_other(h.a.mouse_x, h.a.mouse_y)
+        h.go()
+        assert h.item("Colour") && h.trail() == "Colour > Automatic" && h.item("Red")
+        assert h.a.field_of("T", "Status").option_color("Done") == "red"
+        h.a.act(Act.OptionColors { page: h.page_id("T"), name: "Status", option: "Done" })
+        assert h.trail() == "Automatic"
+        assert h.item("Grey") && h.a.field_of("T", "Status").option_color("Done") == "none"
+        h.a.act(Act.OptionColors { page: h.page_id("T"), name: "Status", option: "Done" })
+        assert h.item("Automatic") && h.file("pages/T.md") == PICKED
+        clear_folder(home)
+    } }
+}
+
+test "chips wrap, and none is left out or cut by the edge" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let many = ["Option number $n" for n in 0..14u64]
+        let h = begin(home, [("pages/T.md", PICKED.replace("Idea, Draft, Done", std.text.join(many, ", ")).replace("Status: Draft", "Status:"))])?
+        h.a.act(Act.OpenTag { name: "T" })
+        h.a.act(Act.Definition { name: "T" })
+        h.go()
+        let (seen, lines) = (0u64, 0u64)
+        let last: f32 = -1.0
+        for hit in h.a.frame.hits { if hit.tip.starts_with("Option Option number") {
+            seen += 1
+            assert hit.at.x + hit.at.w + 24.0 <= h.a.w - 24.0 - 8.0 + 0.5
+            if hit.at.y != last { if last >= 0.0 { assert hit.at.y == last + 30.0 }; last = hit.at.y; lines += 1 }
+        } }
+        assert seen == 14 && lines >= 4 && !h.sees("+")
+        clear_folder(home)
+    } }
+}

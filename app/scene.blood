@@ -37,6 +37,7 @@ fn App.fitted(mut a: App, table: u64, text: str, room: f32) -> (str, f32) {
 /// Builds the frame. Everything drawn and everything that can be clicked is in it.
 pub fn App.paint(mut a: App) {
     if a.shared.locked { a.paint_locked(); return }
+    a.step_hover()
     let act = a.active
     a.take_sheet(0)
     if a.sheets.len() > 0 && a.laid.len() > 8000 { a.forget_layout() }
@@ -854,6 +855,17 @@ fn App.paint_menu(mut a: App) {
     let passive = m.kind.passive()
     if !passive { a.frame.hit(0.0, 0.0, a.w, a.h, Act.Dismiss, "Close") }
     if m.kind == .Calendar { a.paint_calendar(m); return }
+    let beside: Option<(Area, f32)> = .None
+    for k in 0..m.over.len() { beside = .Some(a.paint_level(m.over[k], k, beside)) }
+    let _ = a.paint_level(m, m.over.len(), beside)
+}
+
+/// One menu of those open, `level` deep. `beside` is where the one that opened it is, and how
+/// far down the row that did. Gives the same for the next.
+fn App.paint_level(mut a: App, m: Menu, level: u64, beside: Option<(Area, f32)>) -> (Area, f32) {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    let passive = m.kind.passive()
     let row_h: f32 = if m.kind == .Palette { 28.0 } else { 28.0 }
     let head_h: f32 = 26.0
     let top_h: f32 = if m.filter { if m.kind == .Palette { 48.0 } else { 40.0 } } else { 0.0 }
@@ -863,6 +875,7 @@ fn App.paint_menu(mut a: App) {
     let head = ""
     for it in m.items {
         if it.head != head { head = it.head.clone(); if head.len() > 0 { y += head_h } }
+        if it.rule { y += RULE_H }
         ys.push(y)
         y += row_h
     }
@@ -887,7 +900,15 @@ fn App.paint_menu(mut a: App) {
             body = h - 12.0
             if above > below { my = std.f32.max(8.0, a.caret_y - h - 6.0) }
         }
-    } else if my + h > a.h - 8.0 { my = std.f32.max(8.0, a.h - h - 8.0) }
+    }
+    if beside is .Some(from) {
+        // Its first row level with the one that opened it, on whichever side has room.
+        let (over, row) = from
+        my = row - 6.0
+        x = over.x + over.w + SUB_GAP
+        if x + m.w > a.w - 8.0 && over.x - SUB_GAP - m.w >= 8.0 { x = over.x - SUB_GAP - m.w }
+    }
+    if !passive && my + h > a.h - 8.0 { my = std.f32.max(8.0, a.h - h - 8.0) }
     x = std.f32.max(8.0, std.f32.min(x, a.w - m.w - 8.0))
     a.panel(x, my, m.w, h, if m.kind == .Palette { 12.0 } else { 10.0 })
     a.frame.hit(x, my, m.w, h, Act.Nothing)
@@ -913,7 +934,12 @@ fn App.paint_menu(mut a: App) {
         scroll = 0.0
         if m.at < ys.len() { scroll = std.f32.max(0.0, std.f32.min(ys[m.at] + row_h - body + (if ys[m.at] + row_h > body { 4.0 } else { 0.0 }), most)) }
     }
-    if a.menu.take() is .Some(shown) { shown.scroll = scroll; shown.most = most; a.menu = .Some(move shown) }
+    let rect = Area { x, y: my, w: m.w, h }
+    if a.menu.take() is .Some(shown) {
+        if level < shown.over.len() { shown.over[level].scroll = scroll; shown.over[level].most = most; shown.over[level].rect = rect } else { shown.scroll = scroll; shown.most = most; shown.rect = rect }
+        a.menu = .Some(move shown)
+    }
+    let depth = if a.menu is .Some(now) { now.over.len() } else { 0 }
     a.frame.layer(Area { x, y: from, w: m.w, h: body })
     head = ""
     for i in 0..m.items.len() {
@@ -921,27 +947,44 @@ fn App.paint_menu(mut a: App) {
         let ry = from + ys[i] - scroll
         if it.head != head { head = it.head.clone(); if head.len() > 0 && ry > from - 40.0 && ry < from + body + 40.0 { let _ = a.say_at(x + 14.0, ry - head_h + 5.0, m.w - 28.0, head, a.look.ts.caption, p.text2) } }
         if ry + row_h < from || ry > from + body { continue }
-        let over = Area { x, y: ry, w: m.w, h: row_h }.holds(a.mouse_x, a.mouse_y)
-        if i == m.at || over { a.frame.rect(x + 6.0, ry, m.w - 12.0, row_h, if i == m.at { p.side_chosen } else { p.hover }, 6.0) }
-        let ink = if it.danger { p.danger() } else { p.text }
+        if it.rule { a.frame.rect(x + 1.0, ry - RULE_H / 2.0 - 0.5, m.w - 2.0, 1.0, p.divider) }
+        let over = !it.off && Area { x, y: ry, w: m.w, h: row_h }.holds(a.mouse_x, a.mouse_y) && a.on_level(level)
+        if i == m.at && !it.off || over { a.frame.rect(x + 6.0, ry, m.w - 12.0, row_h, if i == m.at { p.side_chosen } else { p.hover }, 6.0) }
+        let ink = if it.off { p.text3 } else if it.danger { p.danger() } else { p.text }
         let tx = x + 16.0
         let ty = ry + (row_h - st.line) / 2.0
-        if it.icon.len() > 0 { a.frame.icon(tx, ry + (row_h - 16.0) / 2.0, 16.0, it.icon, if it.danger { ink } else if it.icon_ink.shown() { it.icon_ink } else { p.text2 }); tx += 26.0 }
+        if it.icon.len() > 0 { a.frame.icon(tx, ry + (row_h - 16.0) / 2.0, 16.0, it.icon, if it.danger || it.off { ink } else if it.icon_ink.shown() { it.icon_ink } else { p.text2 }); tx += 26.0 }
         if it.hue.shown() { a.frame.rect(tx, ry + row_h / 2.0 - 5.0, 10.0, 10.0, it.hue, 5.0); tx += 20.0 }
         let detail = if it.on { "✓ ${it.detail}" } else { it.detail.clone() }
         let dw = if detail.len() > 0 { std.f32.min(a.wide(detail, st), m.w * 0.4) } else { 0.0 }
         let row = if m.kind == .Palette { a.look.list() } else { st }
-        if it.fresh.len() > 0 {
+        // The arrow of a row that opens another menu.
+        let arrow: f32 = if it.opens() { 18.0 } else { 0.0 }
+        if it.opens() { a.frame.icon(x + m.w - 26.0, ry + (row_h - 12.0) / 2.0, 12.0, "chevron-right", p.text2) }
+        if it.runs.len() > 0 {
+            if it.box.len() > 0 { a.paint_small_box(it.box, tx, ry + (row_h - 14.0) / 2.0); tx += 20.0 }
+            let line = a.look.list().line
+            a.paint_found(tx, ry + (row_h - line) / 2.0, line, x + m.w - 20.0 - dw - tx - (if dw > 0.0 { 10.0 } else { 0.0 }), it.runs, it.bold, i == m.at)
+        } else if it.fresh.len() > 0 {
             tx += a.say_at(tx, ry + (row_h - row.line) / 2.0, 200.0, it.fresh, row, ink)
             let _ = a.say_at(tx, ry + (row_h - row.line) / 2.0, x + m.w - 20.0 - tx, it.label, row.weighted(600), p.text)
-        } else { a.say_found(tx, ry + (row_h - row.line) / 2.0, x + m.w - 20.0 - dw - tx - (if dw > 0.0 { 10.0 } else { 0.0 }), it.label, if m.kind == .Palette || passive { it.bold } else { "" }, row, ink) }
-        if dw > 0.0 { let _ = a.say_at(x + m.w - 16.0 - dw, ty, dw + 1.0, detail, st, if it.on { p.accent_text } else { p.text2 }) }
-        a.frame.hit(x + 6.0, ry, m.w - 12.0, row_h, Act.Pick { i }, it.label)
+        } else { a.say_found(tx, ry + (row_h - row.line) / 2.0, x + m.w - 20.0 - arrow - dw - tx - (if dw > 0.0 { 10.0 } else { 0.0 }), it.label, if m.kind == .Palette || passive { it.bold } else { "" }, row, ink) }
+        if dw > 0.0 { let _ = a.say_at(x + m.w - 16.0 - arrow - dw, ty, dw + 1.0, detail, st, if it.on { p.accent_text } else { p.text2 }) }
+        a.frame.hit(x + 6.0, ry, m.w - 12.0, row_h, if it.off { Act.Nothing } else if level < depth { Act.PickIn { level, i } } else { Act.Pick { i } }, it.label)
     }
     if m.items.len() == 0 && m.filter {
         let none = if m.kind != .Palette { "Nothing found" } else if grove.core.trim(m.input.text).len() == 0 { "No recent pages" } else { "No pages or blocks match" }
         let _ = a.say_at(x + 16.0, from + (28.0 - st.line) / 2.0, m.w - 32.0, none, st, p.text2)
     }
+    (rect, if m.at < ys.len() { from + ys[m.at] - scroll } else { from })
+}
+
+/// Whether the pointer is on the menu `level` deep, and on none opened from it.
+fn App.on_level(a: App, level: u64) -> bool {
+    let .Some(m) = a.menu else { return false }
+    if m.over.len() == 0 { return true }
+    for k in level + 1..m.over.len() + 1 { if (if k < m.over.len() { m.over[k].rect } else { m.rect }).holds(a.mouse_x, a.mouse_y) { return false } }
+    true
 }
 
 /// Words of the interface broken into lines no wider than `width`.
@@ -1151,7 +1194,7 @@ pub fn App.press(mut a: App, x: f32, y: f32, clicks: u32, shift: bool, cmd: bool
     if act is .TableBar { a.press_bar(x); return }
     // A click anywhere else gives up on keys being recorded.
     if a.recording.len() > 0 && !(act is .Record { .. }) { a.recording = ""; a.key_note = ""; a.stale = true }
-    let keeps = match act { .Pick { .. } | .Type { .. } | .NextMatch { .. } | .ReplaceAll | .ReplaceOne | .FindMode { .. } | .CloseFind | .RestoreTyped | .CancelTyped | .Nothing => true, _ => false }
+    let keeps = match act { .Pick { .. } | .PickIn { .. } | .Type { .. } | .NextMatch { .. } | .ReplaceAll | .ReplaceOne | .FindMode { .. } | .CloseFind | .RestoreTyped | .CancelTyped | .Nothing => true, _ => false }
     if a.typing is .Some(t) { let finding = t.what == What.Find || t.what == What.Replace; if !keeps && !finding { a.end_typing(true) } }
     if hit is .Some(i) {
         let on = a.frame.hits[i].sheet
@@ -1309,6 +1352,8 @@ const NOTCH: f32 = 40.0
 pub fn App.wheel(mut a: App, x: f32, dy: f32, dx: f32 = 0.0, shift: bool = false, precise: bool = true) {
     a.hide_tip()
     if a.asking is .Some(_) { return }
+    // Over a menu that has another open, the wheel turns that one, and shuts the other.
+    if a.menu is .Some(m) { for k in 0..m.over.len() { if !m.rect.holds(a.mouse_x, a.mouse_y) && m.over[k].rect.holds(a.mouse_x, a.mouse_y) && (k + 1 == m.over.len() || !m.over[k + 1].rect.holds(a.mouse_x, a.mouse_y)) { a.shut_to(k); break } } }
     if a.menu.take() is .Some(m) {
         if m.kind != .Calendar && m.most > 0.0 { m.scroll = std.f32.min(std.f32.max(0.0, m.scroll - dy), m.most); m.wheeled = true }
         a.menu = .Some(move m)

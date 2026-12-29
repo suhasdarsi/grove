@@ -410,6 +410,7 @@ test "a definition's field takes a type from its menu" {
         h.go()
         let p = h.a.page
         h.a.def_menu(p, "Author")
+        assert h.item("Type") && h.item("From type")
         assert h.item("Person")
         assert h.file("pages/Book.md").contains("\t- Author:\n\t\t- type: reference\n\t\t- from: Person\n")
         clear_folder(home)

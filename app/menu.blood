@@ -9,7 +9,16 @@ pub enum MenuKind { Palette, Pages, Tags, Blocks, Slash, At, Refs, Fields, List,
 pub fn MenuKind.passive(k: MenuKind) -> bool { k == .Pages || k == .Tags || k == .Blocks || k == .Slash || k == .At || k == .Refs || k == .Fields }
 
 /// A line of a menu. `fresh` is what is said before the name of something it would make.
-pub struct MenuItem { label: str, act: Act = Act.Nothing, detail: str = "", icon: str = "", head: str = "", on: bool = false, danger: bool = false, hue: Ink = Ink {}, icon_ink: Ink = Ink {}, bold: str = "", fresh: str = "" }
+pub struct MenuItem { label: str, act: Act = Act.Nothing, detail: str = "", icon: str = "", head: str = "", on: bool = false, danger: bool = false, hue: Ink = Ink {}, icon_ink: Ink = Ink {}, bold: str = "", fresh: str = ""
+    /// The menu it opens beside it, when it opens one.
+    sub: Act = Act.Nothing
+    /// It is there but can't be chosen; and a line is drawn over it.
+    off: bool = false
+    rule: bool = false
+    /// A block's line as it is drawn, and the marker of its task.
+    runs: Vec<Run> = []
+    box: str = ""
+}
 
 pub struct Menu {
     kind: MenuKind
@@ -42,6 +51,12 @@ pub struct Menu {
     name: str = ""
     own: str = ""
     month: str = ""
+    /// The menus it was opened from, the first one first, each on the row that opened the next.
+    over: Vec<Menu> = []
+    /// Where it was drawn, what made it, and the name of the page that is about.
+    rect: Area = Area {}
+    made: Act = Act.Nothing
+    of: str = ""
 }
 
 fn App.open_list(mut a: App, title: str, move items: Vec<MenuItem>, filter: bool) {
@@ -153,7 +168,8 @@ fn App.palette_items(mut a: App, query: str) -> Vec<MenuItem> {
             let b = d.at(id)
             if n < 20 && !b.pre && grove.core.lower(b.content).contains(q) {
                 n += 1
-                out.push(MenuItem { label: a.readable(line_with(b.content, q), ""), icon: "text", head: "Blocks", bold: q.clone(), detail: a.shown_name(p), act: Act.OpenBlock { page: p, block: id } })
+                let (runs, box) = a.found_runs(b.content, q)
+                out.push(MenuItem { runs: runs.clone(), box: box.clone(), label: a.readable(line_with(b.content, q), ""), icon: "text", head: "Blocks", bold: q.clone(), detail: a.shown_name(p), act: Act.OpenBlock { page: p, block: id } })
             }
         }
     }
@@ -440,6 +456,7 @@ pub fn App.menu_key(mut a: App, k: Key) -> bool {
         }
         return !k.cmd
     }
+    if a.sub_key(m, k) { return true }
     let n = m.items.len()
     match k.name {
         "Down" => { if !k.bare() { return false }; if n > 0 { if a.menu.take() is .Some(m) { m.wheeled = false; m.at = if m.at >= n { 0 } else if m.kind != .Palette { (m.at + 1) % n } else { std.num.min(m.at + 1, n - 1) }; a.menu = .Some(move m) } } }
@@ -476,6 +493,8 @@ pub fn App.pick(mut a: App, i: u64) {
         .Refs => a.choose_ref(m, i)
         .Fields => a.choose_field(m, i)
         _ => {
+            if m.items[i].off { return }
+            if m.items[i].opens() { a.open_sub(m.depth(), i); return }
             let act = m.items[i].act.clone()
             a.menu = .None
             a.act(act)
@@ -512,28 +531,34 @@ fn App.page_items(mut a: App, name: str) -> Vec<MenuItem> {
 
 /// What can be done to a tag, from its screen.
 pub fn App.tag_options(mut a: App, p: u32) {
-    let name = a.name(p)
-    let items: Vec<MenuItem> = [
-        MenuItem { label: if a.definition_at(p) > 0 { "Close definition" } else { "Edit definition" }, icon: "pencil", act: Act.Definition { name: name.clone() } }
-        MenuItem { label: "Rename…", icon: "pencil", act: Act.RenameTag { name: name.clone() } }
-        MenuItem { label: "Colour", icon: "palette", act: Act.ColorMenu { name: name.clone() } }
-        MenuItem { label: "Reset view", icon: "rotate-cw", act: Act.View { tag: name.clone(), view: TagView {} } }
-        MenuItem { label: "Delete tag…", icon: "trash-2", danger: true, act: Act.AskDeleteTag { tag: name.clone() } }
-    ]
-    a.open_list("", move items, false)
+    a.open_made(Act.TagOptions { page: p })
     if a.menu.take() is .Some(m) { m.x -= m.w - 20.0; a.menu = .Some(move m) }
 }
 
+fn App.tag_option_items(mut a: App, p: u32) -> Vec<MenuItem> {
+    let name = a.name(p)
+    [
+        MenuItem { label: if a.definition_at(p) > 0 { "Close definition" } else { "Edit definition" }, icon: "pencil", act: Act.Definition { name: name.clone() } }
+        MenuItem { label: "Rename…", icon: "pencil", act: Act.RenameTag { name: name.clone() } }
+        MenuItem { label: "Colour", icon: "palette", sub: Act.ColorMenu { name: name.clone() } }
+        MenuItem { label: "Reset view", icon: "rotate-cw", act: Act.View { tag: name.clone(), view: TagView {} } }
+        MenuItem { label: "Delete tag…", icon: "trash-2", danger: true, act: Act.AskDeleteTag { tag: name.clone() } }
+    ]
+}
+
 /// What the right button offers over a tag in a list, and over one on its page.
-pub fn App.tag_menu(mut a: App, name: str) {
+pub fn App.tag_menu(mut a: App, name: str) { a.open_made(Act.TagMenu { name: name.clone() }) }
+
+fn App.tag_items(mut a: App, name: str) -> Vec<MenuItem> {
+    if a.g.find(name) is .None && !([t.name.clone() for t in a.tag_list()]).contains(name) { return [] }
     let items: Vec<MenuItem> = [
         MenuItem { label: "Open #$name", icon: "hashtag", act: Act.OpenTag { name: name.clone() } }
         MenuItem { label: "Configure supertag", icon: "settings", act: Act.EditDefinition { name: name.clone() } }
-        MenuItem { label: "Colour", icon: "palette", act: Act.ColorMenu { name: name.clone() } }
+        MenuItem { label: "Colour", icon: "palette", sub: Act.ColorMenu { name: name.clone() } }
     ]
     items.push(MenuItem { label: "Delete tag…", icon: "trash-2", danger: true, act: Act.AskDeleteTag { tag: name.clone() } })
     for i in a.page_items(name) { if i.label != "Configure supertag" { items.push(MenuItem { head: "Its page", ..i.clone() }) } }
-    a.open_list("", move items, false)
+    items
 }
 
 pub fn App.chip_menu(mut a: App, p: u32, name: str) {
@@ -552,7 +577,9 @@ pub fn App.menu_for(mut a: App, act: Act) -> bool {
     match act {
         .OpenPage { name } => a.about_page(name)
         .OpenTag { name } => a.tag_menu(name)
-        .DefMenu { page, name } => a.def_menu(page, name)
+        .DefMenu { page, name } | .DefTypes { page, name } => a.def_menu(page, name)
+        .Type { what } => { let .DefOption { page, name, option } = what else { return false }; if option.len() == 0 { return false }; a.end_typing(true); a.open_made(Act.OptionMenu { page, name: name.clone(), option: option.clone() }) }
+        .DropOption { page, name, option } => { a.end_typing(true); a.open_made(Act.OptionMenu { page, name: name.clone(), option: option.clone() }) }
         _ => return false
     }
     true
@@ -664,13 +691,15 @@ pub fn App.set_field(mut a: App, p: u32, b: u32, name: str, value: str, join: bo
 }
 
 /// A tag's colours, each with its dot, the one it has ticked.
-pub fn App.color_menu(mut a: App, name: str) {
+pub fn App.color_menu(mut a: App, name: str) { a.open_made(Act.ColorMenu { name: name.clone() }) }
+
+fn App.color_items(mut a: App, name: str) -> Vec<MenuItem> {
     let p = a.page_named(name)
     let now = a.doc(p).tag_color(a.name(p))
     let items: Vec<MenuItem> = []
     for c in grove.core.TAG_COLORS { items.push(MenuItem { label: capital(c), hue: a.hue(c), on: now == c, act: Act.PutColor { page: p, name: c.clone() } }) }
     items.push(MenuItem { label: capital(grove.core.NO_COLOR), icon: "x", on: now == grove.core.NO_COLOR, act: Act.PutColor { page: p, name: grove.core.NO_COLOR.clone() } })
-    a.open_list("Colour", move items, false)
+    items
 }
 
 pub fn capital(s: str) -> str { if s.len() == 0 { "" } else { "${caps(s[..1])}${s[1..]}" } }
@@ -708,30 +737,7 @@ pub fn App.view_menu(mut a: App, p: u32, what: str) {
 }
 
 /// What can be done to a field a tag defines.
-pub fn App.def_menu(mut a: App, p: u32, name: str) {
-    let fields = a.defs.of(a.name(p)).to_vec()
-    let .Some(i) = grove.core.find_field(fields, name) else { return }
-    let f = fields[i].clone()
-    let items: Vec<MenuItem> = [MenuItem { label: "Rename…", icon: "pencil", act: Act.Type { what: What.DefRename { page: p, name: name.clone() } } }]
-    if f.type_of().has_options() { items.push(MenuItem { label: "Options…", icon: "text", act: Act.Type { what: What.DefOptions { page: p, name: name.clone() } } }) }
-    for t in grove.core.FIELD_TYPES {
-        // A reference is given by the type it takes, below.
-        if t != .Reference { items.push(MenuItem { label: type_name(t), head: "Type", on: f.type_of() == t, act: Act.DefType { page: p, name: name.clone(), kind: t } }) }
-    }
-    let types = a.types()
-    for t in types { items.push(MenuItem { label: t.clone(), head: "From type", on: f.type_of() == .Reference && grove.core.same_name(f.from, t), act: Act.DefFrom { page: p, name: name.clone(), from: t.clone() } }) }
-    if types.len() == 0 { items.push(MenuItem { label: "No types yet", head: "From type" }) }
-    let d = a.doc(p)
-    if d.template() is .Some(t) {
-        let rows = d.children(t).to_vec()
-        let at: u64 = 0
-        for k in 0..rows.len() { if grove.core.read_field(grove.core.first_line(d.at(rows[k]).content).to_owned()) is .Some(row) { if grove.core.same_name(row.name, name) { at = k } } }
-        if at > 0 { items.push(MenuItem { label: "Move up", icon: "chevron-up", head: "Field", act: Act.MoveField { page: p, name: name.clone(), op: "move_up" } }) }
-        if at + 1 < rows.len() { items.push(MenuItem { label: "Move down", icon: "chevron-down", head: "Field", act: Act.MoveField { page: p, name: name.clone(), op: "move_down" } }) }
-        items.push(MenuItem { label: "Delete field", icon: "trash-2", head: "Field", danger: true, act: Act.MoveField { page: p, name: name.clone(), op: "delete" } })
-    }
-    a.open_list(name, move items, false)
-}
+pub fn App.def_menu(mut a: App, p: u32, name: str) { a.open_made(Act.DefMenu { page: p, name: name.clone() }) }
 
 /// A field's type as its definition and its column say it: a reference with the type it takes.
 pub fn field_label(f: grove.core.Field) -> str {
@@ -803,8 +809,10 @@ pub fn App.start_typing(mut a: App, move what: What, text: str) {
     a.edit = .None
     a.chosen = .None
     a.menu = .None
+    // An option is written over only while the field still has the options it had.
+    let was = if what is .DefOption { page, name, .. } { a.options_now(page, name) } else { text.clone() }
     // A line is chosen whole, to type over.
-    a.typing = .Some(Typing { what: move what, input: Input { text: text.clone(), caret: text.len(), anchor: 0 }, was: text.clone() })
+    a.typing = .Some(Typing { what: move what, input: Input { text: text.clone(), caret: text.len(), anchor: 0 }, was })
     a.stale = true
     a.blink_from = a.now
     // A reference field lists its type's things as it opens.
@@ -816,10 +824,7 @@ pub fn App.first_text(mut a: App, what: What) -> str {
         .Filter => a.filter.clone()
         .DefRename { name, .. } => name.clone()
         .BlockProp { page, block, at } => if at < a.block(page, block).props.len() { a.block(page, block).props[at].value.clone() } else { "" }
-        .DefOptions { page, name } => {
-            let fields = a.defs.of(a.name(page))
-            if grove.core.find_field(fields, name) is .Some(i) { std.text.join(fields[i].options, ", ") } else { "" }
-        }
+        .DefOption { option, .. } => option.clone()
         .RestoreAs { file } => a.restore_name(file)
         .DefField { .. } | .Folder | .NewNote { .. } | .NewType { .. } => ""
         _ => ""
@@ -878,12 +883,13 @@ pub fn App.typing_key(mut a: App, k: Key) -> bool {
     let finding = t.what == What.Find || t.what == What.Replace
     match k.name {
         "Enter" => {
-            if t.what is .NewNote(_) { a.create_note() } else if t.what is .RestoreAs { .. } { a.restore_typed() } else if t.what == What.Find { a.next_match(!k.shift) } else if t.what == What.Replace { if k.cmd { a.replace_all() } else { a.replace_one() } } else { a.end_typing(true) }
+            if t.what is .DefOption { .. } { a.enter_option(true) } else if t.what is .NewNote(_) { a.create_note() } else if t.what is .RestoreAs { .. } { a.restore_typed() } else if t.what == What.Find { a.next_match(!k.shift) } else if t.what == What.Replace { if k.cmd { a.replace_all() } else { a.replace_one() } } else { a.end_typing(true) }
             return true
         }
         "Escape" => { if finding { let went: Option<Match> = .None; if t.what == What.Find && a.find is .Some(f) { if f.at < f.found.len() { went = .Some(f.found[f.at]) } }; a.find = .None; a.end_typing(false); if went is .Some(m) { a.edit_at(m.page, m.block, m.hi); if a.edit.take() is .Some(e) { e.input.anchor = m.lo; a.edit = .Some(move e) } }; a.stale = true; return true }; a.end_typing(false); if t.what == What.Filter { a.filter = "" }; a.stale = true; return true }
         "Tab" => {
             if t.what is .RestoreAs { .. } { return true }
+            if t.what is .DefOption { .. } { a.enter_option(false); return true }
             if finding && a.find is .Some(f) { if f.replacing { let text = if t.what == What.Find { f.with.clone() } else { f.query.clone() }; a.start_typing(if t.what == What.Find { What.Replace } else { What.Find }, text) } } else { a.end_typing(true) }
             return true
         }
@@ -950,13 +956,8 @@ pub fn App.end_typing(mut a: App, keep: bool) {
             a.todo.push(.Save { all: true })
             a.todo.push(.FieldRename { tag: a.name(page), from: name.clone(), to: text })
         }
-        .DefOptions { page, name } => {
-            if text == grove.core.trim(t.was) { return }
-            if a.first_text(What.DefOptions { page, name: name.clone() }) != t.was { a.say("The options changed while you were editing them."); return }
-            let options = grove.core.multi_values(text)
-            a.cur = page
-            let _ = a.change({ mut d => try { d.set_field_options(name, options)?; "" } catch { e => e.message.clone() } })
-        }
+        // What is wrong with it is said, and it is dropped: its box is gone.
+        .DefOption { page, name, option } => { let wrong = a.take_option(page, name, option, text, t.was); if wrong.len() > 0 { a.say(wrong) } }
         .Folder => if text.len() > 0 { a.todo.push(.OpenGraph { dir: text }) }
         .NewType { page } => a.add_new_type(page, text)
         // Only Enter or their button makes the note, or restores the page.

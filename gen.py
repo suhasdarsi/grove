@@ -217,10 +217,10 @@ def icon_shapes():
     own = sorted(f[:-4] for f in os.listdir(os.path.join(ROOT, "app", "icons")) if f.endswith(".svg"))
     for name in own:
         all_of += drawn(read("app", "icons", name + ".svg"))
-    # The one the app turns on its side: arrow-right, a quarter turn back.
-    right = read("app", "icons", "arrow-right.svg")
-    own.append("arrow-up")
-    all_of += drawn(right, turned=True)
+    # The ones the app turns on their side: a quarter turn back, from right to up.
+    for name in ("arrow", "chevron"):
+        own.append(name + "-up")
+        all_of += drawn(read("app", "icons", name + "-right.svg"), turned=True)
     z = zlib.compressobj(9, zlib.DEFLATED, -15)
     text = base64.b64encode(z.compress(bytes(all_of)) + z.flush()).decode()
     return ("/// Every icon, the picker's in its order and then the interface's, as %d rows of %d shades of 0 to 15, two a byte; deflated,\n"

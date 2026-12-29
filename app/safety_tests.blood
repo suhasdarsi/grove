@@ -522,7 +522,7 @@ test "options changed on disk while they are typed over are not written over" {
         let pick = "- Supertag fields\n  supertag-template:: true\n\t- Pick:\n\t\t- type: choice\n\t\t- options: a, b\n"
         let h = begin(home, [("pages/T.md", pick.clone())])?
         h.page("T")
-        let what = What.DefOptions { page: h.a.page, name: "Pick" }
+        let what = What.DefOption { page: h.a.page, name: "Pick", option: "" }
         let first = h.a.first_text(what)
         h.a.start_typing(what, first)
         h.go()
@@ -871,7 +871,7 @@ test "every kind of editor lands on its own page or nowhere while pages come, go
                 "title" => h.a.start_typing(What.Title { page: on }, "m")
                 "header" => h.a.open_field(on, NONE, "Hours")
                 "block" => h.a.open_field(on, h.block_of("Sam"), "Hours")
-                "options" => h.a.start_typing(What.DefOptions { page: on, name: "Pick" }, "a, b")
+                "options" => h.a.start_typing(What.DefOption { page: on, name: "Pick", option: "" }, "")
                 "add field" => h.a.start_typing(What.DefField { page: on }, "")
                 "rename field" => h.a.start_typing(What.DefRename { page: on, name: "Pick" }, "Pick")
                 "new type" => h.a.start_typing(What.NewType { page: on }, "")
@@ -928,7 +928,7 @@ test "every kind of editor lands on its own page or nowhere while pages come, go
             let done = match kind {
                 "header" => mine.replace("Hours: 3", "Hours: 42")
                 "block" => mine.replace("Hours: 5", "Hours: 42")
-                "options" => mine.replace("a, b", "c, d")
+                "options" => mine.replace("a, b", "a, b, c, d")
                 "add field" => mine.replace("\t- Hours:\n", "\t- Hours:\n\t- Extra:\n")
                 "rename field" => mine.replace("- Pick:", "- Nu:")
                 "line" => mine.replace("- Sam #Person", "- Sam #Person zz")

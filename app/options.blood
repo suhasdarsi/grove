@@ -1,0 +1,277 @@
+/// A select field's options in its tag's definition: a chip each, renamed, added, coloured,
+/// moved and taken out one at a time.
+namespace grove.app
+
+const CHIP_MOST: f32 = 220.0
+const CHIP_H: f32 = 24.0
+const CHIP_LINE: f32 = 30.0
+const CHIP_GAP: f32 = 6.0
+const ADD_W: f32 = 140.0
+const OPTION_TIP: str = "Click to rename. Right-click for colour and order."
+
+/// Where an option's chip is in its field's row; the one past the last adds another.
+@derive(Copy)
+pub struct Chip { x: f32, y: f32, w: f32 }
+
+/// Where each chip of a row goes, wrapped in `room`, then the button that adds one, or the box
+/// it becomes.
+fn App.chips(mut a: App, r: Row, room: f32) -> Vec<Chip> {
+    let st = a.look.ts.ui
+    let pill = st.weighted(500)
+    let typed = a.option_typed(r)
+    let out: Vec<Chip> = []
+    let x: f32 = 20.0
+    let y: f32 = 2.0
+    // "No options yet" goes before the button.
+    if r.cells.len() == 0 { x += a.wide(NO_OPTIONS, st) + 10.0 }
+    for i in 0..r.cells.len() + 1 {
+        let w = if i < r.cells.len() { std.f32.min(a.wide(r.cells[i], pill) + 8.0 + CHIP_H, CHIP_MOST) } else { a.wide("Add option", st) + 20.0 }
+        if typed is .Some(t) {
+            let (option, input) = t
+            let grown = std.f32.min(std.f32.max(a.wide(input.text, st) + 20.0, 60.0), CHIP_MOST)
+            if i < r.cells.len() { if r.cells[i] == option { w = grown } } else if option.len() == 0 || !r.cells.contains(option) { w = std.f32.max(ADD_W, grown) }
+        }
+        if x > 20.0 && x + w > room - 8.0 { x = 20.0; y += CHIP_LINE }
+        out.push(Chip { x, y, w })
+        x += w + CHIP_GAP
+    }
+    out
+}
+
+const NO_OPTIONS: str = "No options yet"
+
+/// The option of this row being typed, empty for one more, and what is typed.
+fn App.option_typed(a: App, r: Row) -> Option<(str, Input)> {
+    if a.typing is .Some(t) { if t.what is .DefOption { page, name, option } { if page == r.page && name == r.label { return .Some((option.clone(), t.input.clone())) } } }
+    .None
+}
+
+fn App.option_problem(a: App, r: Row) -> str { if a.option_typed(r) is .Some(_) { if a.typing is .Some(t) { return t.problem.clone() } }; "" }
+
+/// How tall the row is: a line of chips or more, and what is wrong with what is typed.
+fn App.chips_h(mut a: App, r: Row, room: f32) -> f32 {
+    let at = a.chips(r, room)
+    at[at.len() - 1].y + CHIP_H + 8.0 + (if a.option_problem(r).len() > 0 { a.words(a.option_problem(r), a.look.ts.ui, Ink {}, room - 28.0).height() + 2.0 } else { 0.0 })
+}
+
+fn App.paint_options(mut a: App, r: Row, left: f32, right: f32, top: f32) {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    let pill = st.weighted(500)
+    let f = a.field_of(a.name(r.page), r.label)
+    let at = a.chips(r, right - left)
+    let n = r.cells.len()
+    let typed = a.option_typed(r)
+    let problem = a.option_problem(r)
+    // An option gone meanwhile is typed on where one is added.
+    let own = if typed is .Some(t) { let (option, _) = t; if option.len() > 0 && r.cells.contains(option) { option } else { "" } } else { "" }
+    if n == 0 { let _ = a.say_at(left + 20.0, top + 2.0 + (CHIP_H - st.line) / 2.0, 200.0, NO_OPTIONS, st, p.text2) }
+    for i in 0..n + 1 {
+        let c = at[i]
+        let x = left + c.x
+        let y = top + c.y
+        if typed is .Some(t) { if if i < n { own.len() > 0 && r.cells[i] == own } else { own.len() == 0 } {
+            let (option, input) = t
+            a.frame.rim(x, y, c.w, CHIP_H, p.surface, 6.0, if problem.len() > 0 { p.danger() } else { p.accent }, 2.0)
+            a.frame.hit(x, y, c.w, CHIP_H, Act.Type { what: What.DefOption { page: r.page, name: r.label.clone(), option: option.clone() } }, "Option name", true)
+            a.paint_text_line(input, x + 8.0, y, c.w - 16.0, CHIP_H, st, "Option name")
+            continue
+        } }
+        if i == n {
+            let _ = a.small_button(x, y + (CHIP_H - st.line - 8.0) / 2.0, Button { label: "Add option", act: Act.Type { what: What.DefOption { page: r.page, name: r.label.clone(), option: "" } } })
+            continue
+        }
+        let o = r.cells[i].clone()
+        let hue = a.hue(f.option_color(o))
+        let fill = p.tag_fill(hue)
+        if a.over(x, y, c.w, CHIP_H) { a.frame.rim(x, y, c.w, CHIP_H, fill, 9.0, hue.with_alpha(0.45)) } else { a.frame.rect(x, y, c.w, CHIP_H, fill, 9.0) }
+        let room = c.w - 8.0 - CHIP_H
+        let _ = a.say_at(x + 8.0, y + (CHIP_H - pill.line) / 2.0, room + 0.5, o, pill, hue)
+        a.frame.hit(x, y, c.w - CHIP_H, CHIP_H, Act.Type { what: What.DefOption { page: r.page, name: r.label.clone(), option: o.clone() } }, "Option $o")
+        if !a.tip_cut(x, y, c.w - CHIP_H, CHIP_H, o, pill, room + 0.5) { a.tip(x, y, c.w - CHIP_H, CHIP_H, OPTION_TIP) }
+        let cx = x + c.w - CHIP_H
+        a.frame.icon(cx + 6.0, y + 6.0, 12.0, "x", if a.over(cx, y, CHIP_H, CHIP_H) { p.text } else { p.text2 })
+        a.frame.hit(cx, y, CHIP_H, CHIP_H, Act.DropOption { page: r.page, name: r.label.clone(), option: o.clone() }, "Remove $o")
+        a.tip(cx, y, CHIP_H, CHIP_H, "Remove option")
+    }
+    if problem.len() > 0 { let l = a.words(problem, st, p.danger(), right - left - 28.0); a.paint_lines(l, left + 20.0, top + r.h - l.height() - 6.0) }
+}
+
+// ---- what is done to them
+
+fn App.options_of(a: App, p: u32, name: str) -> Vec<str> {
+    let fields = a.defs.of(a.name(p))
+    if grove.core.find_field(fields, name) is .Some(i) { fields[i].options.clone() } else { [] }
+}
+
+/// The options as one text, to tell later whether they are still those.
+fn App.options_now(a: App, p: u32, name: str) -> str { std.text.join(a.options_of(p, name), ", ") }
+
+/// The menu of one option.
+fn App.option_items(mut a: App, p: u32, name: str, option: str) -> Vec<MenuItem> {
+    let all = a.options_of(p, name)
+    let .Some(i) = grove.core.option_index(all, option) else { return [] }
+    [
+        MenuItem { label: "Rename…", icon: "pencil", act: Act.Type { what: What.DefOption { page: p, name: name.clone(), option: all[i].clone() } } }
+        MenuItem { label: "Colour", icon: "palette", sub: Act.OptionColors { page: p, name: name.clone(), option: option.clone() } }
+        MenuItem { label: "Move left", icon: "arrow-left", rule: true, off: i == 0, act: Act.MoveOption { page: p, name: name.clone(), option: option.clone(), on: false } }
+        MenuItem { label: "Move right", icon: "arrow-right", off: i + 1 == all.len(), act: Act.MoveOption { page: p, name: name.clone(), option: option.clone(), on: true } }
+        MenuItem { label: "Remove option", icon: "trash-2", rule: true, danger: true, act: Act.DropOption { page: p, name: name.clone(), option: option.clone() } }
+    ]
+}
+
+fn App.option_colors(mut a: App, p: u32, name: str, option: str) -> Vec<MenuItem> {
+    let f = a.field_of(a.name(p), name)
+    if grove.core.option_index(f.options, option) is .None { return [] }
+    let now = ""
+    for c in f.colors { if c.option == grove.core.lower(option) { now = c.color.clone() } }
+    let items: Vec<MenuItem> = [MenuItem { label: "Automatic", hue: a.hue(f.automatic_color(option)), on: now.len() == 0, act: Act.PutOptionColor { page: p, name: name.clone(), option: option.clone(), color: "" } }]
+    for c in grove.core.TAG_COLORS { items.push(MenuItem { label: capital(c), hue: a.hue(c), on: now == c, act: Act.PutOptionColor { page: p, name: name.clone(), option: option.clone(), color: c.clone() } }) }
+    items.push(MenuItem { label: "Grey", hue: a.hue(grove.core.NO_COLOR), on: now == grove.core.NO_COLOR, act: Act.PutOptionColor { page: p, name: name.clone(), option: option.clone(), color: grove.core.NO_COLOR.clone() } })
+    items
+}
+
+fn App.color_option(mut a: App, p: u32, name: str, option: str, color: str) {
+    a.menu = .None
+    let _ = a.change_quiet(p, { mut d => try { d.set_option_color(name, option, color)?; "" } catch { e => e.message.clone() } })
+}
+
+fn App.move_option(mut a: App, p: u32, name: str, option: str, on: bool) {
+    a.menu = .None
+    let all = a.options_of(p, name)
+    let .Some(i) = grove.core.option_index(all, option) else { return }
+    if if on { i + 1 >= all.len() } else { i == 0 } { return }
+    let to = if on { i + 1 } else { i - 1 }
+    let was = all[to].clone()
+    all[to] = all[i].clone()
+    all[i] = move was
+    let _ = a.change_quiet(p, { mut d => try { d.set_field_options(name, all)?; "" } catch { e => e.message.clone() } })
+}
+
+/// Takes an option out, and out of the field's default. Notes that have it keep it.
+fn App.drop_option(mut a: App, p: u32, name: str, option: str) {
+    a.menu = .None
+    a.end_typing(true)
+    let f = a.field_of(a.name(p), name)
+    let left = [o.clone() for o in f.options if !grove.core.same_name(o, option)]
+    if left.len() == f.options.len() { return }
+    let rest = std.text.join([v.clone() for v in grove.core.multi_values(f.value) if !grove.core.same_name(v, option)], ", ")
+    let had = f.type_of().has_options() && grove.core.renamed_value(f.type_of(), f.value, option, option) is .Some(_)
+    let used = a.option_uses(p, name, option)
+    let defs = a.g.defs()
+    let ok = a.change_quiet(p, { mut d =>
+        try {
+            d.set_field_options(name, left)?
+            if had { if d.template() is .Some(t) { d.set_block_field(t, name, rest, mut defs)? } }
+            ""
+        } catch { e => e.message.clone() }
+    })
+    if ok && used > 0 { a.say("Removed \"$option\". ${plural(used, "note")} still ${if used == 1 { "has" } else { "have" }} it. ⌘Z brings it back.") }
+}
+
+/// How many pages and blocks with the tag have the option as the field's value.
+fn App.option_uses(mut a: App, p: u32, name: str, option: str) -> u64 {
+    let tag = a.name(p)
+    let kind = a.field_of(tag, name).type_of()
+    let defs = a.g.defs()
+    let n: u64 = 0
+    for page in a.g.pages {
+        let ids: Vec<u32> = []
+        page.doc.walk_uses { id, _path => ids.push(id) }
+        for id in ids {
+            if !grove.core.has_tag(grove.core.block_tags(page.doc.at(id)), tag) { continue }
+            if grove.core.renamed_value(kind, page.doc.block_field(id, name, mut defs) ?? "", option, option) is .Some(_) { n += 1 }
+        }
+    }
+    n
+}
+
+/// Takes what was typed for an option: the names to add, or its new name. Says what is wrong,
+/// having done nothing; empty when it is done.
+fn App.take_option(mut a: App, p: u32, name: str, option: str, typed: str, was: str) -> str {
+    let text = grove.core.trim(typed).to_owned()
+    if text.len() == 0 || text == option { return "" }
+    if a.options_now(p, name) != was { a.say(OPTIONS_CHANGED); return "" }
+    let all = a.options_of(p, name)
+    let names: Vec<str> = if option.len() == 0 { grove.core.multi_values(text) } else { [text.clone()] }
+    let own = grove.core.option_index(all, option)
+    let added = all.clone()
+    for n in names {
+        if grove.core.has_any(n, b",|\r\n") { return "An option can't hold a comma, a | or a line break." }
+        if grove.core.option_index(added, n) is .Some(i) { if option.len() == 0 || own != .Some(i) { return "“$n” is an option already." } }
+        added.push(n.clone())
+    }
+    if option.len() == 0 {
+        let _ = a.change_quiet(p, { mut d => try { d.set_field_options(name, added)?; "" } catch { e => e.message.clone() } })
+        return ""
+    }
+    if a.option_uses(p, name, option) == 0 { let _ = a.rename_option_here(p, name, option, text) }
+    else { a.todo.push(.OptionRename { tag: a.name(p), field: name.clone(), from: option.clone(), to: text }) }
+    ""
+}
+
+const OPTIONS_CHANGED: str = "The options changed while you were editing them."
+
+/// Renames an option in the definition alone, and in the field's default.
+fn App.rename_option_here(mut a: App, p: u32, name: str, from: str, to: str) -> bool {
+    let f = a.field_of(a.name(p), name)
+    let default = grove.core.renamed_value(f.type_of(), f.value, from, to)
+    let defs = a.g.defs()
+    a.change_quiet(p, { mut d =>
+        try {
+            d.rename_field_option(name, from, to)?
+            if default is .Some(value) { if d.template() is .Some(t) { d.set_block_field(t, name, value, mut defs)? } }
+            ""
+        } catch { e => e.message.clone() }
+    })
+}
+
+/// Enter in an option's box: more can follow one added. What is wrong keeps it open.
+fn App.enter_option(mut a: App, on: bool) {
+    let .Some(t) = a.typing.clone() else { return }
+    let .DefOption { page, name, option } = t.what else { return }
+    let wrong = a.take_option(page, name, option, t.input.text, t.was)
+    a.stale = true
+    if wrong.len() > 0 { if a.typing.take() is .Some(now) { now.problem = wrong; a.typing = .Some(move now) }; return }
+    let more = on && option.len() == 0 && grove.core.trim(t.input.text).len() > 0
+    a.typing = .None
+    if more { a.start_typing(What.DefOption { page, name: name.clone(), option: "" }, "") }
+}
+
+// ---- a rename that notes take part in
+
+/// Asks what to do with the notes that have the option.
+fn App.ask_option_rename(mut a: App, tag: str, field: str, from: str, to: str) {
+    let .Some(p) = a.g.find(tag) else { return }
+    let n = a.option_uses(p, field, from)
+    if grove.core.option_index(a.options_of(p, field), from) is .None { a.say(OPTIONS_CHANGED); return }
+    let (them, they) = if n == 1 { ("1 note has $field: $from. Change it", "the note keeps") } else { ("$n notes have $field: $from. Change them", "notes keep") }
+    a.ask("Rename \"$from\" to \"$to\"", "$them to $to too? Each file is kept in grove/bak first. Only here renames the option alone: $they $from, which is no longer an option.", "Rename in notes", Act.Do { effect: Effect.OptionRenameDo { tag: tag.clone(), field: field.clone(), from: from.clone(), to: to.clone(), notes: true } })
+    if a.asking.take() is .Some(q) { q.other = "Only here"; q.other_act = Act.Do { effect: Effect.OptionRenameDo { tag: tag.clone(), field: field.clone(), from: from.clone(), to: to.clone(), notes: false } }; a.asking = .Some(move q) }
+}
+
+/// Carries out the answer: the option alone, as one step of undo, or the notes with it, on disk
+/// and then read back.
+fn App.rename_option(mut a: App, tag: str, field: str, from: str, to: str, notes: bool) needs { World } {
+    let .Some(p) = a.g.find(tag) else { return }
+    if grove.core.option_index(a.options_of(p, field), from) is .None { a.say(OPTIONS_CHANGED); return }
+    if !notes {
+        let n = a.option_uses(p, field, from)
+        if a.rename_option_here(p, field, from, to) { a.say("Renamed \"$from\" to \"$to\". ${plural(n, "note")} ${if n == 1 { "keeps" } else { "keep" }} $from.") }
+        return
+    }
+    if !a.all_saved() { return }
+    let turn = match try grove.core.lock_folder(a.g.dir, TURN_MS) { .Ok(t) => t, .Err(e) => { a.say("Could not rename the option: ${e.message}"); return } }
+    let done = try grove.core.rename_option(a.g.dir, tag, field, from, to, true, grove.core.backup_stamp())
+    grove.core.unlock(move turn)
+    a.reload(false)
+    let res = match done {
+        .Ok(r) => r.clone()
+        .Err(e) => { a.say("Could not rename the option: ${e.message}. Nothing was changed."); return }
+    }
+    let said = if res.definition { "Renamed \"$from\" to \"$to\" in #$tag's definition and ${plural(res.values, "note")}." } else { "Not renamed: ${res.failure.replace("not renamed: ", "")}." }
+    for f in res.not_written { said.push(" Not written: ${f.file} (${f.error}).") }
+    if res.rolled_back.len() > 0 { said.push(" Put back as they were: ${std.text.join([f.file.clone() for f in res.rolled_back], ", ")}.") }
+    for f in res.changed { said.push(" ${f.file} changed after it was written; left as it is now.") }
+    a.say(said)
+}

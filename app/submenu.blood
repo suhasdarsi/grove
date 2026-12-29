@@ -1,0 +1,234 @@
+/// Menus within menus: what opens each, and how the pointer and the keys go in and out.
+namespace grove.app
+
+/// How long the pointer is on a row before its menu opens, and rests on another before that
+/// menu goes: crossing other rows on the way into it keeps it.
+const SUB_OPEN: i64 = 120
+const SUB_SHUT: i64 = 250
+/// Between a menu and the one it opened.
+const SUB_GAP: f32 = 2.0
+/// What a line between groups of rows takes.
+const RULE_H: f32 = 9.0
+
+/// Which row the pointer is on, by how deep its menu is, and when that opens or shuts one.
+@derive(Copy)
+pub struct Hover { on: Option<(u64, u64)> = .None, due: i64 = STAYS }
+
+fn MenuItem.opens(i: MenuItem) -> bool { !(i.sub is .Nothing) }
+
+/// A menu by the act that makes it, so it can be made again; none when what it is about is gone.
+fn App.made_menu(mut a: App, act: Act) -> Option<Menu> {
+    let m = Menu { kind: .List, made: act.clone() }
+    match act {
+        .TagMenu { name } => m.items = a.tag_items(name)
+        .ColorMenu { name } => m.items = a.color_items(name)
+        .TagOptions { page } => m.items = a.tag_option_items(page)
+        .DefMenu { page, name } => { m.of = a.name(page); m.items = a.field_items(page, name) }
+        .DefTypes { page, name } => { m.of = a.name(page); m.items = a.type_items(page, name) }
+        .DefFroms { page, name } => { m.of = a.name(page); m.items = a.from_items(page, name) }
+        .OptionMenu { page, name, option } => { m.of = a.name(page); m.items = a.option_items(page, name, option) }
+        .OptionColors { page, name, option } => { m.of = a.name(page); m.items = a.option_colors(page, name, option) }
+        _ => {}
+    }
+    if act is .TagOptions { page } { m.of = a.name(page) }
+    if m.items.len() == 0 { return .None }
+    m.all = m.items.clone()
+    m.at = m.first()
+    .Some(move m)
+}
+
+/// Opens a menu under the pointer.
+fn App.open_made(mut a: App, act: Act) {
+    a.menu = a.made_menu(act)
+    if a.menu.take() is .Some(m) { m.x = a.mouse_x; m.y = a.mouse_y + 14.0; m.at = 0; a.menu = .Some(move m) }
+    a.hover = Hover {}
+}
+
+/// The ticked row, else the first that can be chosen.
+fn Menu.first(m: Menu) -> u64 {
+    for i in 0..m.items.len() { if m.items[i].on && !m.items[i].off { return i } }
+    for i in 0..m.items.len() { if !m.items[i].off { return i } }
+    0
+}
+
+/// The next row up or down that can be chosen, round the ends.
+fn Menu.next(m: Menu, down: bool) -> u64 {
+    let n = m.items.len()
+    let at = if m.at < n { m.at } else if down { n - 1 } else { 0 }
+    for _ in 0..n {
+        at = if down { (at + 1) % n } else { (at + n - 1) % n }
+        if !m.items[at].off { return at }
+    }
+    m.at
+}
+
+fn Menu.depth(m: Menu) -> u64 { m.over.len() }
+
+/// Goes back to the menu `level` deep, on the row that had opened the next.
+fn App.shut_to(mut a: App, level: u64) {
+    let .Some(m) = a.menu.clone() else { return }
+    if level >= m.depth() { return }
+    let back = m.over[level].clone()
+    back.over = m.over[..level].to_vec()
+    a.menu = .Some(move back)
+}
+
+/// Opens the menu of row `i` of the menu `level` deep, beside it.
+fn App.open_sub(mut a: App, level: u64, i: u64) {
+    a.shut_to(level)
+    let .Some(m) = a.menu.clone() else { return }
+    if i >= m.items.len() || !m.items[i].opens() || m.items[i].off { return }
+    let .Some(sub) = a.made_menu(m.items[i].sub) else { return }
+    let over = m.over.clone()
+    m.at = i
+    m.wheeled = true
+    m.over = []
+    over.push(move m)
+    sub.over = move over
+    a.menu = .Some(move sub)
+}
+
+/// The row under the pointer as last painted, by its menu's depth.
+fn App.row_under(a: App) -> Option<(u64, u64)> {
+    let .Some(m) = a.menu else { return .None }
+    let .Some(k) = a.frame.at(a.mouse_x, a.mouse_y) else { return .None }
+    match a.frame.hits[k].act { .Pick { i } => .Some((m.depth(), i)), .PickIn { level, i } => .Some((level, i)), _ => .None }
+}
+
+/// Opens or shuts a menu within for a pointer that has been on a row long enough. Only a
+/// pointer that moved does either: the keys may have gone elsewhere under one at rest.
+fn App.step_hover(mut a: App) {
+    let .Some(m) = a.menu.clone() else { a.hover = Hover {}; return }
+    if m.kind != .List { return }
+    let on = a.row_under()
+    if a.tips.moved || on != a.hover.on {
+        let moved = a.tips.moved
+        let entered = on != a.hover.on
+        a.hover.on = on
+        if !moved { a.hover.due = STAYS } else if on is .Some(at) {
+            let (level, i) = at
+            if level > m.depth() { return }
+            let deeper = level < m.depth()
+            let menu = if deeper { m.over[level].clone() } else { m.clone() }
+            let wants = i < menu.items.len() && menu.items[i].opens() && !menu.items[i].off
+            if deeper { a.hover.due = if menu.at == i { STAYS } else { a.now + SUB_SHUT } }
+            else if !wants { a.hover.due = STAYS } else if entered || a.hover.due == STAYS { a.hover.due = a.now + SUB_OPEN }
+        } else { a.hover.due = STAYS }
+    }
+    if a.hover.due == STAYS || a.now < a.hover.due { return }
+    a.hover.due = STAYS
+    let .Some(at) = on else { return }
+    let (level, i) = at
+    a.shut_to(level)
+    a.open_sub(level, i)
+}
+
+/// Chooses a row of a menu that has another open beside it.
+fn App.pick_in(mut a: App, level: u64, i: u64) {
+    let .Some(m) = a.menu.clone() else { return }
+    if level < m.depth() { if m.over[level].at == i { return }; a.shut_to(level) }
+    a.pick(i)
+}
+
+/// The keys of a menu with rows that open more: whether the key was one of them.
+fn App.sub_key(mut a: App, m: Menu, k: Key) -> bool {
+    if m.kind != .List || !k.bare() { return false }
+    a.hover.due = STAYS
+    let on = m.at < m.items.len() && m.items[m.at].opens() && !m.items[m.at].off
+    match k.name {
+        "Right" if on => { a.open_sub(m.depth(), m.at); true }
+        "Enter" if on => { a.open_sub(m.depth(), m.at); true }
+        "Left" | "Escape" if m.depth() > 0 => { a.shut_to(m.depth() - 1); true }
+        "Down" | "Up" if !m.filter => {
+            if a.menu.take() is .Some(now) { now.wheeled = false; now.at = m.next(k.name == "Down"); a.menu = .Some(move now) }
+            true
+        }
+        _ => false
+    }
+}
+
+/// The open menus made again after the notes were read anew: each where it was, on the same row.
+/// They close where what they are about is gone.
+fn App.remake(mut a: App, was: Menu) {
+    a.menu = .None
+    let levels = was.over.clone()
+    let last = was.clone()
+    last.over = []
+    levels.push(move last)
+    let made = levels[0].made.clone()
+    if levels[0].of.len() > 0 {
+        // By the page's name, whatever number it has now.
+        let p = a.g.find(levels[0].of) ?? NONE
+        if p == NONE { return }
+        made = match made {
+            .TagOptions { .. } => Act.TagOptions { page: p }
+            .DefMenu { name, .. } => Act.DefMenu { page: p, name: name.clone() }
+            .DefTypes { name, .. } => Act.DefTypes { page: p, name: name.clone() }
+            .OptionMenu { name, option, .. } => Act.OptionMenu { page: p, name: name.clone(), option: option.clone() }
+            _ => made
+        }
+    }
+    let .Some(m) = a.made_menu(made) else { return }
+    m.x = levels[0].x
+    m.y = levels[0].y
+    m.w = levels[0].w
+    a.menu = .Some(move m)
+    for k in 0..levels.len() {
+        let label = if levels[k].at < levels[k].items.len() { levels[k].items[levels[k].at].label.clone() } else { "" }
+        let at: Option<u64> = .None
+        if a.menu.take() is .Some(now) {
+            for i in 0..now.items.len() { if now.items[i].label == label && !now.items[i].off { at = .Some(i); now.at = i } }
+            a.menu = .Some(move now)
+        }
+        if k + 1 == levels.len() { return }
+        let .Some(i) = at else { return }
+        a.open_sub(k, i)
+        let depth = if a.menu is .Some(now) { now.depth() } else { 0 }
+        if depth != k + 1 { return }
+    }
+}
+
+// ---- a field's menus
+
+/// What can be done to a field a tag defines, from its row in the definition or its column.
+fn App.field_items(mut a: App, p: u32, name: str) -> Vec<MenuItem> {
+    let fields = a.defs.of(a.name(p)).to_vec()
+    let .Some(i) = grove.core.find_field(fields, name) else { return [] }
+    let f = fields[i].clone()
+    let items: Vec<MenuItem> = [
+        MenuItem { label: "Rename…", icon: "pencil", act: Act.Type { what: What.DefRename { page: p, name: name.clone() } } }
+        MenuItem { label: "Type", icon: "text", detail: field_label(f), sub: Act.DefTypes { page: p, name: name.clone() } }
+    ]
+    // The definition has the options themselves under the field.
+    if f.type_of().has_options() && a.screen == .Tag { items.push(MenuItem { label: "Edit options…", icon: "circle-arrow-down", act: Act.DefinitionBeside { name: a.name(p) } }) }
+    let d = a.doc(p)
+    if d.template() is .Some(t) {
+        let rows = d.children(t).to_vec()
+        let at: u64 = 0
+        for k in 0..rows.len() { if grove.core.read_field(grove.core.first_line(d.at(rows[k]).content).to_owned()) is .Some(row) { if grove.core.same_name(row.name, name) { at = k } } }
+        items.push(MenuItem { label: "Move up", icon: "chevron-up", rule: true, off: at == 0, act: Act.MoveField { page: p, name: name.clone(), op: "move_up" } })
+        items.push(MenuItem { label: "Move down", icon: "chevron-down", off: at + 1 >= rows.len(), act: Act.MoveField { page: p, name: name.clone(), op: "move_down" } })
+        items.push(MenuItem { label: "Delete field", icon: "trash-2", rule: true, danger: true, act: Act.MoveField { page: p, name: name.clone(), op: "delete" } })
+    }
+    items
+}
+
+/// The types a field can have, a reference by the type it takes.
+fn App.type_items(mut a: App, p: u32, name: str) -> Vec<MenuItem> {
+    let fields = a.defs.of(a.name(p)).to_vec()
+    let .Some(i) = grove.core.find_field(fields, name) else { return [] }
+    let now = fields[i].type_of()
+    let items: Vec<MenuItem> = [MenuItem { label: type_name(t), on: now == t, act: Act.DefType { page: p, name: name.clone(), kind: t } } for t in grove.core.FIELD_TYPES if t != .Reference]
+    items.push(MenuItem { label: type_name(.Reference), rule: true, on: now == .Reference, sub: Act.DefFroms { page: p, name: name.clone() } })
+    items
+}
+
+fn App.from_items(mut a: App, p: u32, name: str) -> Vec<MenuItem> {
+    let fields = a.defs.of(a.name(p)).to_vec()
+    let .Some(i) = grove.core.find_field(fields, name) else { return [] }
+    let f = fields[i].clone()
+    let items: Vec<MenuItem> = []
+    for t in a.types() { items.push(MenuItem { label: t.clone(), on: f.type_of() == .Reference && grove.core.same_name(f.from, t), act: Act.DefFrom { page: p, name: name.clone(), from: t.clone() } }) }
+    if items.len() == 0 { items.push(MenuItem { label: "No types yet", off: true }) }
+    items
+}

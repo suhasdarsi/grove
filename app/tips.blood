@@ -74,7 +74,7 @@ pub fn App.hide_tip(mut a: App) {
 }
 
 /// Whether something is about to be shown with no one touching anything.
-pub fn App.waits(a: App) -> bool { a.tips.tip is .Some(_) && a.tips.box.w == 0.0 }
+pub fn App.waits(a: App) -> bool { a.tips.tip is .Some(_) && a.tips.box.w == 0.0 || a.menu is .Some(_) && a.hover.due != STAYS }
 
 fn App.tip_found(a: App) -> Option<Tip> {
     let .Some(t) = a.frame.tip.clone() else { return .None }

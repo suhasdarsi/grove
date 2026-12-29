@@ -1,0 +1,178 @@
+/// Menus that open others beside them, by the pointer and by the keys.
+namespace grove.app
+
+const PICKED: str = "- Supertag fields\n  supertag-template:: true\n\t- Status: Draft\n\t\t- type: choice\n\t\t- options: Idea, Draft, Done\n\t- Channels: Blog, Post\n\t\t- type: multi\n\t\t- options: Blog, Post\n\t- Note:\n"
+
+/// What the open menus' chosen rows are, the first menu's first.
+fn Sit.trail(h: Sit) -> str {
+    let .Some(m) = h.a.menu.clone() else { return "" }
+    let out: Vec<str> = []
+    for o in m.over { out.push(o.items[o.at].label.clone()) }
+    out.push(if m.at < m.items.len() { m.items[m.at].label.clone() } else { "(none)" })
+    std.text.join(out, " > ")
+}
+
+fn Sit.levels(h: Sit) -> u64 { if h.a.menu is .Some(m) { m.over.len() + 1 } else { 0 } }
+
+fn Sit.goes(mut h: Sit, dx: f32, dy: f32) { h.a.moved(h.a.mouse_x + dx, h.a.mouse_y + dy, false); h.a.paint() }
+
+fn Sit.wait(mut h: Sit, ms: i64) { h.a.now += ms; h.a.paint() }
+
+test "a field's menu opens its types beside it, and those the types it takes from" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/T.md", PICKED.clone()), ("pages/n.md", "#T\nStatus: Draft\n\n- x\n")])?
+        let p = h.page_id("T")
+        h.a.moved(300.0, 200.0, false)
+        h.a.def_menu(p, "Status")
+        h.go()
+        assert h.trail() == "Rename…" && h.levels() == 1
+        // Keys: down, skipping what is off, into the types on the one it has, and back.
+        h.key("Up")
+        assert h.trail() == "Delete field"
+        h.key("Down"); h.key("Down")
+        assert h.trail() == "Type"
+        h.key("Right")
+        assert h.trail() == "Type > Single select" && h.sees("From type")
+        for _ in 0..27 { h.key("Up") }
+        assert h.levels() == 2
+        while h.trail() != "Type > From type" { h.key("Down") }
+        h.key("Enter")
+        assert h.trail() == "Type > From type > T"
+        h.key("Left")
+        assert h.trail() == "Type > From type"
+        h.key("Escape")
+        assert h.trail() == "Type"
+        h.key("Escape")
+        assert h.levels() == 0
+        // Chosen, all of them close and the field has the type; its options stay.
+        h.a.def_menu(p, "Status")
+        assert h.item("Type") && h.item("Text") && h.levels() == 0
+        assert h.file("pages/T.md") == PICKED.replace("- Status: Draft\n\t\t- type: choice\n", "- Status: Draft\n")
+        clear_folder(home)
+    } }
+}
+
+test "with no types there is nothing to take from" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Action Item.md", PICKED.clone())])?
+        h.a.act(Act.DefFroms { page: h.page_id("Action Item"), name: "Status" })
+        h.go()
+        assert h.sees("No types yet")
+        h.key("Enter")
+        assert h.item("No types yet") && h.levels() == 1
+        clear_folder(home)
+    } }
+}
+
+test "moves are off at the ends, and the options are offered from a column alone" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/T.md", PICKED.clone()), ("pages/n.md", "#T\nStatus: Draft\n\n- x\n")])?
+        let p = h.page_id("T")
+        for want in [("Status", "Move up"), ("Note", "Move down")] {
+            let (name, off) = want
+            h.a.def_menu(p, name)
+            let m = h.a.menu.clone() ?? Menu { kind: .List }
+            for i in m.items { assert i.off == (i.label == off) && i.label != "Edit options…" }
+            assert h.item(off) && h.levels() == 1
+            h.a.menu = .None
+        }
+        assert h.file("pages/T.md") == PICKED
+        h.a.act(Act.OpenTag { name: "T" })
+        h.go()
+        h.a.def_menu(p, "Status")
+        assert h.item("Edit options…")
+        assert h.a.pane_count() == 1 && h.sees("Add option")
+        clear_folder(home)
+    } }
+}
+
+test "the pointer opens a menu within, and may cross other rows to it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/T.md", PICKED.clone())])?
+        h.a.moved(300.0, 200.0, false)
+        assert h.a.menu_for(Act.OpenTag { name: "T" })
+        h.go()
+        // At rest nothing opens; on the row, after a moment.
+        h.wait(5000)
+        assert h.levels() == 1
+        assert h.point("Colour")
+        assert h.a.waits()
+        h.wait(119)
+        assert h.levels() == 1
+        h.wait(1)
+        assert h.levels() == 2 && !h.a.waits()
+        let m = h.a.menu.clone() ?? Menu { kind: .List }
+        // Beside it, its first row level with the one that opened it.
+        assert m.rect.x == m.over[0].rect.x + m.over[0].rect.w + 2.0
+        let row = h.a.mouse_y - 14.0
+        assert std.f32.abs(m.rect.y + 6.0 - row) < 0.6
+        // Down across the next rows towards it, never at rest: it stays.
+        for _ in 0..5 { h.goes(12.0, 6.0); h.wait(100) }
+        assert h.levels() == 2
+        // At rest on another row it goes.
+        h.wait(149)
+        assert h.levels() == 2
+        h.wait(1)
+        assert h.levels() == 1
+        // A press opens it at once, and one on a colour chooses it and closes both.
+        assert h.press("Colour") && h.levels() == 2
+        assert h.press("Colour") && h.levels() == 2
+        assert h.press("Red") && h.levels() == 0
+        assert h.file("pages/T.md").contains("red")
+        // A press outside closes both.
+        assert h.a.menu_for(Act.OpenTag { name: "T" })
+        h.go()
+        assert h.press("Colour")
+        h.a.press(1270.0, 790.0, 1, false, false)
+        assert h.levels() == 0
+        clear_folder(home)
+    } }
+}
+
+test "a menu within goes to the left where the right has no room, else over its parent" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/T.md", PICKED.clone())])?
+        h.a.moved(1200.0, 700.0, false)
+        h.a.tag_menu("T")
+        assert h.item("Colour")
+        let m = h.a.menu.clone() ?? Menu { kind: .List }
+        assert m.rect.x + m.rect.w + 2.0 == m.over[0].rect.x && m.rect.y + m.rect.h <= h.a.h - 8.0
+        h.a.menu = .None
+        h.at_width(500.0)
+        h.a.moved(200.0, 200.0, false)
+        h.a.tag_menu("T")
+        assert h.item("Colour")
+        let m = h.a.menu.clone() ?? Menu { kind: .List }
+        assert m.rect.x >= 8.0 && m.rect.x + m.rect.w <= 492.0
+        clear_folder(home)
+    } }
+}
+
+test "open menus follow the notes, and close when what they are about is gone" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/T.md", PICKED.clone()), ("pages/z.md", "- z\n")])?
+        h.a.def_menu(h.page_id("T"), "Status")
+        assert h.item("Type")
+        while h.trail() != "Type > From type" { h.key("Down") }
+        h.key("Right")
+        assert h.trail() == "Type > From type > T" && !h.sees("Newer")
+        h.outside("pages/Newer.md", "- Supertag fields\n  supertag-template:: true\n")?
+        assert h.trail() == "Type > From type > T" && h.sees("Newer")
+        h.outside("pages/T.md", PICKED.replace("type: choice", "type: date"))?
+        h.key("Escape"); h.key("Escape")
+        assert h.trail() == "Type" && h.sees("Date")
+        h.outside("pages/T.md", PICKED.replace("Status", "State"))?
+        assert h.levels() == 0
+        h.a.act(Act.OptionMenu { page: h.page_id("T"), name: "State", option: "Idea" })
+        assert h.item("Colour") && h.levels() == 2
+        h.outside("pages/T.md", PICKED.replace("Status", "State").replace("Idea, ", ""))?
+        assert h.levels() == 0
+        clear_folder(home)
+    } }
+}

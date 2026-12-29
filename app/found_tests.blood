@@ -1,0 +1,128 @@
+/// Search results drawn as the outline draws blocks, with the words looked for in sight.
+namespace grove.app
+
+/// Searches, and gives what the first block found is drawn as, each piece apart: the words
+/// looked for in «», what stands on a ground of its own in [].
+fn Sit.found(mut h: Sit, q: str) -> str needs { World } {
+    h.a.menu = .None
+    h.a.run("search")
+    for c in q.chars() { let one = ""; std.text.push_scalar(mut one, c); h.a.insert_line(one) }
+    h.a.mouse_x = -1.0
+    h.a.mouse_y = -1.0
+    h.go()
+    let row: Option<Area> = .None
+    let .Some(m) = h.a.menu.clone() else { return "" }
+    for i in 0..m.items.len() { if m.items[i].runs.len() > 0 { for hit in h.a.frame.hits { if hit.act is .Pick { i: at } { if at == i && row is .None { row = .Some(hit.at) } } }; break } }
+    let .Some(r) = row else { return "(no block)" }
+    let out = ""
+    let last = h.a.frame.layers[h.a.frame.layers.len() - 1].clone()
+    let page = [i.detail.clone() for i in m.items if i.runs.len() > 0][0].clone()
+    for w in last.words {
+        if w.y < r.y || w.y >= r.y + r.h || w.text == page && w.x > r.x + r.w / 2.0 { continue }
+        // No letter reaches past the row.
+        assert w.x + w.w - 24.0 <= r.x + r.w
+        let ground = false
+        for k in last.marks { if k.at.h < 26.0 && k.at.w > 14.0 && w.x >= k.at.x && w.x + w.w - 24.0 <= k.at.x + k.at.w + 0.5 && k.at.y > r.y && k.at.y < r.y + r.h { ground = true } }
+        // A link has the same colour: the match is the heavier, but in code, which has one weight.
+        let text = if w.ink == h.a.look.pal.accent_text && (w.face == h.a.look.face(.Ui, 600) || w.face == h.a.look.face(.Code, 400)) { "«${w.text}»" } else { w.text.clone() }
+        out.push(if ground { "[$text]" } else { text })
+    }
+    out.replace("\u{a0}", " ")
+}
+
+test "tags, links, code and references are drawn, and the match in any of them" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let lines: Vec<str> = [
+            "- Ask #[[Reading list]] about `the lamp` and [[Garden shed]]", "- See ((some-block)) twice", "- the real thing\n  id:: some-block"
+            "- ## Plain heading here", "- > Quoted words here", "- ```\n  let kettle = 1\n  ```", "- first\n  later line kiln"
+        ]
+        let h = begin(home, [("pages/a.md", "${std.text.join(lines, "\n")}\n"), ("pages/Garden shed.md", "- x\n")])?
+        assert h.found("ask") == "«Ask» Reading list about [the lamp] and Garden shed"
+        // A tag's icon stands for its #, with no gap where the match starts.
+        assert h.found("reading li") == "Ask «Reading li»st about [the lamp] and Garden shed"
+        assert h.found("the lamp") == "Ask Reading list about [«the lamp»] and Garden shed"
+        assert h.found("shed") == "Ask Reading list about [the lamp] and Garden «shed»"
+        // What it was found by is not shown: the row is, with nothing marked.
+        assert h.found("some-block") == "See [the real thing] twice"
+        assert h.found("see") == "«See» [the real thing] twice"
+        assert h.found("plain") == "«Plain» heading here" && h.found("quoted") == "«Quoted» words here"
+        assert h.found("kettle") == "[let ][«kettle»][ = 1]"
+        assert h.found("kiln") == "later line «kiln»"
+        h.a.set.brackets = true
+        h.a.restyle()
+        assert h.found("shed").contains("[[Garden «shed»]]")
+        clear_folder(home)
+    } }
+}
+
+test "a task shows its box and a done one is struck out" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let text = "- TODO [#A] Buy milk\n- DONE Buy bread\n"
+        let h = begin(home, [("pages/a.md", text.clone())])?
+        assert h.found("milk") == "[A] Buy «milk»"
+        for want in [("milk", "TODO"), ("bread", "DONE")] {
+            let (q, box) = want
+            let _ = h.found(q)
+            let m = h.a.menu.clone() ?? Menu { kind: .List }
+            for i in m.items {
+                if i.runs.len() == 0 { continue }
+                assert i.box == box
+                for x in i.runs { assert x.strike == (box == "DONE") || x.kind == .Priority }
+            }
+        }
+        // The row is one target: chosen, it opens the block, and ticks nothing.
+        h.key("Enter")
+        assert h.a.menu is .None && h.file("pages/a.md") == text
+        clear_folder(home)
+    } }
+}
+
+test "a long line starts a few words before the match, and is cut at the end" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let words = std.text.join(["word$n" for n in 0..60u64], " ")
+        let more = words.replace("word", "more")
+        let code = words.replace("word", "code")
+        let h = begin(home, [("pages/a.md", "- $words needle in hay $more\n- start $words\n- `$code pin`\n- ${std.text.repeat("x", 300)}zebra\n")])?
+        let row = h.found("needle")
+        assert row.starts_with("…word56 word57 word58 word59 «needle» in hay more0") && row.ends_with("…")
+        let row = h.found("start")
+        assert row.starts_with("«start» word0") && row.ends_with("…")
+        // Within code, and in a word with nowhere to break.
+        let row = h.found("pin")
+        assert row.starts_with("…[") && row.contains("[«pin»]")
+        assert h.found("zebra") == "…«zebra»"
+        // Narrower, the match is still there.
+        h.a.w = 300.0
+        assert h.found("needle").contains("«needle»")
+        clear_folder(home)
+    } }
+}
+
+test "letters whose small form is longer, and joined ones, are found where they are" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/a.md", "- İstanbul trip by tram\n- 👍🏽 good Tree\n- **ca**ble car\n")])?
+        assert h.found("tram") == "İstanbul trip by «tram»"
+        assert h.found("tree") == "👍🏽 good «Tree»"
+        assert h.found("trip") == "İstanbul «trip» by tram"
+        clear_folder(home)
+    } }
+}
+
+test "a block reference's list draws the same rows, and picks as before" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/a.md", "- Lamp #Home\n"), ("pages/b.md", "- see\n")])?
+        h.page("b")
+        assert h.at("see")
+        h.type(" ((lamp")
+        let m = h.a.menu.clone() ?? Menu { kind: .List }
+        assert m.kind == .Blocks && m.items[0].runs.len() > 1
+        h.key("Enter")
+        assert h.file("pages/b.md").starts_with("- see ((") && h.file("pages/b.md").contains("))")
+        clear_folder(home)
+    } }
+}

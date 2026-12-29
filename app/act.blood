@@ -65,6 +65,8 @@ pub enum Act {
     EmptyFields { page: u32 }
     Cmd { id: str }
     Pick { i: u64 }
+    /// A row of a menu that has another open beside it.
+    PickIn { level: u64, i: u64 }
     Dismiss
     /// Puts away a notice that stays.
     DismissNotice
@@ -87,6 +89,15 @@ pub enum Act {
     EmptyColumns { tag: str }
     ViewMenu { page: u32, what: str }
     DefMenu { page: u32, name: str }
+    /// The menus within: a field's types and the types it takes from, an option's own and its colours.
+    DefTypes { page: u32, name: str }
+    DefFroms { page: u32, name: str }
+    OptionMenu { page: u32, name: str, option: str }
+    OptionColors { page: u32, name: str, option: str }
+    /// Colours a field's option, moves it one place, or takes it out.
+    PutOptionColor { page: u32, name: str, option: str, color: str }
+    MoveOption { page: u32, name: str, option: str, on: bool }
+    DropOption { page: u32, name: str, option: str }
     DefType { page: u32, name: str, kind: grove.core.FieldType }
     DefFrom { page: u32, name: str, from: str }
     /// Moves a definition's field up or down, or deletes it.
@@ -391,6 +402,7 @@ pub fn App.act(mut a: App, act: Act) {
         }
         .Cmd { id } => { a.menu = .None; a.run(id) }
         .Pick { i } => a.pick(i)
+        .PickIn { level, i } => a.pick_in(level, i)
         .Dismiss => { a.menu = .None; a.asking = .None; a.recording = "" }
         .DismissNotice => a.drop_lasting_notice()
         .Yes => if a.asking.clone() is .Some(q) { a.asking = .None; a.act(q.act) }
@@ -423,6 +435,10 @@ pub fn App.act(mut a: App, act: Act) {
         .View { tag, view } => { a.menu = .None; a.set.tag_views.insert(a.view_key(tag), view.clone()); a.todo.push(.KeepView { tag: tag.clone(), view: view.clone() }); a.stale = true }
         .ViewMenu { page, what } => a.view_menu(page, what)
         .DefMenu { page, name } => a.def_menu(page, name)
+        .DefTypes { .. } | .DefFroms { .. } | .OptionMenu { .. } | .OptionColors { .. } => a.open_made(act)
+        .PutOptionColor { page, name, option, color } => a.color_option(page, name, option, color)
+        .MoveOption { page, name, option, on } => a.move_option(page, name, option, on)
+        .DropOption { page, name, option } => a.drop_option(page, name, option)
         .DefType { page, name, kind } => { a.menu = .None; a.cur = page; let _ = a.change({ mut d => try { d.set_field_type(name, kind)?; "" } catch { e => e.message.clone() } }) }
         .MoveField { page, name, op } => a.move_field(page, name, op)
         .DefFrom { page, name, from } => { a.menu = .None; a.cur = page; let _ = a.change({ mut d => try { d.set_field_type(name, grove.core.FieldType.Reference)?; d.set_field_from(name, from)?; "" } catch { e => e.message.clone() } }) }
