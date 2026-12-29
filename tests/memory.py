@@ -1019,9 +1019,11 @@ def connecting(tmp):
     # A copy is no more readable than the file.
     claude.write_text("private\n")
     claude.chmod(0o600)
+    # FAT and exFAT keep no modes: every file there has the disk's own.
+    private = claude.stat().st_mode & 0o777
     for command in ("connect", "disconnect"):
         kept = [c["backup"] for c in js(home, "memory", command)["changes"] if c.get("backup", "").startswith(str(claude))]
-        assert kept and all(Path(k).stat().st_mode & 0o777 == 0o600 for k in kept), (command, kept)
+        assert kept and all(Path(k).stat().st_mode & 0o777 == private for k in kept), (command, kept)
         time.sleep(1.1)
     # An edited skill is left and said; an older Twig's own is brought up to date.
     run(home, "memory", "connect")

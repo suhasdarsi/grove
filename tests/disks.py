@@ -10,6 +10,9 @@ import subprocess
 import sys
 import tempfile
 
+# Seconds a test may take: an image is several times slower than the disk it is on, and two of the
+# app's tests pass blood's own 30.
+LIMIT = 120
 VOLUMES = ["ExFAT", "MS-DOS FAT32"]
 
 
@@ -34,7 +37,7 @@ def run_on(kind, extra):
             if extra[:1] == ["--"]:
                 command, env["TMPDIR"] = extra[1:], os.path.realpath(at)
             else:
-                command = ["blood", "test", *(extra or ["grove.app"])]
+                command = ["blood", "test", *(extra or ["grove.app"]), *([] if any(a.startswith("--timeout") for a in extra) else [f"--timeout={LIMIT}"])]
             done = subprocess.run(command, env=env, capture_output=True, text=True)
             print(f"== {kind}")
             print(done.stdout[-6000:])
