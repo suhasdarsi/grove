@@ -541,6 +541,8 @@ priv fn walk(root: str, under: str, mut notes: Vec<str>, mut other: Vec<str>, mu
         let rel = if under.len() > 0 { "$under/$name" } else { name.clone() }
         // .obsidian, .trash, .git: not read, but never passed over in silence when notes are there.
         if name.starts_with(".") {
+            // What macOS keeps beside a file on FAT and exFAT: about that file, and no note.
+            if name.starts_with("._") { let beside = name[2..].clone(); if names.any({ n => n.0 == beside }) { continue } }
             if lower(name).ends_with(".icloud") { away.push(rel) }
             else if name == ".obsidian" || name == ".git" {}
             else if kind == std.sys.FileKind.Dir { if holds_notes("$root/$rel") { other.push("$rel/ (hidden folder, not read)") } }
@@ -561,6 +563,10 @@ priv struct Target_ {
     old: Vec<u8> = []
     doc: Doc = Doc {}
     fresh: bool = false
+    /// Its file is there, though empty: a save stopped on FAT or exFAT leaves one to claim the name.
+    claimed: bool = false
+    /// It has no kind yet, and gets the note's.
+    kindless: bool = false
     aliases: Vec<str> = []
     changed: bool = false
     /// The files that went into it, to say so when it can't be written.
@@ -788,6 +794,14 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
                 else {
                     let old = read_file(std.path.join(dir, there.file))?
                     let t = Target_ { name: there.name.clone(), kind: there.kind.clone(), rel: there.file.clone(), old: old.clone(), doc: parse(old.view_of()), aliases: there.aliases.clone() }
+                    if t.kind.len() == 0 { t.kind = kind.clone(); t.kindless = true }
+                    if trim(text_of(old)).len() == 0 {
+                        let head: [u8] = "#$kind\n"
+                        t.doc = parse(head)
+                        t.fresh = true
+                        t.claimed = true
+                        t.changed = true
+                    }
                     by_key.insert(name_key(there.name), targets.len())
                     at = .Some(targets.len())
                     targets.push(move t)
@@ -1074,10 +1088,10 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
         let outcome = try {
             let defs = g.defs()
             let journal = targets[k].kind == "Journal"
-            if !journal && (targets[k].fresh || targets[k].aliases.len() > 0) {
+            if !journal && (targets[k].fresh || targets[k].kindless || targets[k].aliases.len() > 0) {
                 let kind = targets[k].kind.clone()
                 let also = std.text.join(targets[k].aliases.clone(), ", ")
-                if targets[k].fresh { let _ = targets[k].doc.add_page_tag(kind, mut defs)? }
+                if targets[k].fresh || targets[k].kindless { let _ = targets[k].doc.add_page_tag(kind, mut defs)? }
                 if also.len() > 0 { let _ = targets[k].doc.set_page_field("Aliases", also, mut defs)? }
                 defs.settled()?
             }
@@ -1086,7 +1100,7 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
             if targets[k].fresh || !std.bytes.eq(data.view_of(), targets[k].old.view_of()) {
                 inside(dir, targets[k].rel)?
                 make_dirs(parent_dir(std.path.join(dir, targets[k].rel)))?
-                let was: Option<[u8]> = if targets[k].fresh { .None } else { .Some(targets[k].old.view_of()) }
+                let was: Option<[u8]> = if targets[k].fresh && !targets[k].claimed { .None } else { .Some(targets[k].old.view_of()) }
                 replace_file(std.path.join(dir, targets[k].rel), was, data)?
             }
             if !journal { index_link(dir, targets[k].name, targets[k].kind)? }
@@ -1097,7 +1111,7 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
                 pages += 1
                 for f in targets[k].files { facts += out.files[f].added }
             }
-            .Err(e) => for f in targets[k].files { out.files[f].action = "failed"; out.files[f].why.push(e.message.clone()) }
+            .Err(e) => for f in targets[k].files { out.files[f].action = "failed"; out.files[f].added = 0; out.files[f].why.push(e.message.clone()) }
         }
     }
     for h in written { done.insert(h.clone(), true) }

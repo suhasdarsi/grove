@@ -749,6 +749,9 @@ def importing_states(tmp):
     }.items():
         (vault / name).write_text(text)
     (vault / "Bytes.md").write_bytes(b"---\ntype: topic\n---\n\xff\xfe\n")
+    # What macOS puts beside a file on such a disk is no note; one on its own is still named.
+    (vault / "._Whole of it.md").write_text("x")
+    (vault / "._Part.md").write_text("x")
     (vault / "Big.md").write_text("---\ntype: topic\n---\n" + "word " * 200_001)
     before = snapshot(mem)
     dry = js(home, "memory", "import", vault)
@@ -757,6 +760,7 @@ def importing_states(tmp):
     by = {f["file"]: f for f in done["files"]}
     assert {k: (f["action"], f.get("why", [])) for k, f in by.items()} == {f["file"]: (f["action"], f.get("why", [])) for f in dry["files"]}
     assert by["A whole one.md"]["action"] == "create" and "why" not in by["A whole one.md"], by["A whole one.md"]
+    assert done["ignored"] == ["._Whole of it.md (hidden, not read)"], done["ignored"]
     part = by["Part.md"]
     assert part["action"] == "create" and part["blocks_refused"] == 1 and "words_missing" not in part, part
     for said in ("looking like a password", "attachments are not copied: plan.png", 'the alias "one, two" holds a comma', 'the alias "shared" also names A whole one', "views of other notes are not copied: All.base", 'the heading "## Linked" held only a view'):
@@ -765,7 +769,9 @@ def importing_states(tmp):
     assert "The door is blue." in page and "Aliases: fine\n" in page, page
     for name, action, why in (("Kindless.md", "unplaced", "no type"), ("Odd.md", "unplaced", "recipe"), ("Index.md", "unplaced", "can't name"), ("Bytes.md", "skipped", "UTF-8"), ("Big.md", "skipped", "over 1 MB")):
         assert by[name]["action"] == action and why in by[name]["why"][0], by[name]
-    assert sorted(set(snapshot(mem)) - set(before)) == ["grove/memory-imports.txt", "pages/A whole one.md", "pages/Part.md"], sorted(set(snapshot(mem)) - set(before))
+    # On FAT and exFAT the version before each save is kept in the recycle folder.
+    new = sorted(k for k in set(snapshot(mem)) - set(before) if not k.startswith("grove/.recycle/"))
+    assert new == ["grove/memory-imports.txt", "pages/A whole one.md", "pages/Part.md"], new
     assert hidden not in json.dumps(done) and not any(hidden.encode() in x for x in snapshot(mem).values())
 
 
@@ -785,9 +791,10 @@ def importing_stopped(tmp):
     def pages():
         return {k: without_ids(v.decode()) for k, v in snapshot(mem).items() if k.startswith(("pages/", "journals/")) and k != "pages/Log.md"}
 
-    started = time.time()
+    def differ(now):
+        return [(k, now.get(k), whole.get(k)) for k in sorted({*now, *whole}) if now.get(k) != whole.get(k)][:2]
+
     run(home, *args)
-    took = time.time() - started
     whole = pages()
     listed = (mem / "grove/memory-imports.txt").read_bytes()
     assert whole["pages/Note 00.md"].count("- same") == 2 and whole["journals/2026_01_05.md"].startswith("- the owner's own line\n"), whole
@@ -805,26 +812,36 @@ def importing_stopped(tmp):
     (mem / "grove/memory-imports.txt").unlink()
     again = js(home, *args)
     assert again["totals"]["facts_new"] == 0 and again["totals"]["words_missing"] == 0 and pages() == whole, again["totals"]
-    assert (mem / "grove/memory-imports.txt").read_bytes() == listed
+    assert (mem / "grove/memory-imports.txt").read_bytes() == listed, "another list of what is in"
     # Some pages written, and neither the index nor the list.
     back({f"pages/Note {i:02d}.md" for i in range(0, 40, 3)})
     run(home, *args)
-    assert pages() == whole
+    assert pages() == whole, differ(pages())
+    # On FAT and exFAT a stopped save can leave an empty file, which only claims the page's name.
+    back({"pages/Note 01.md"})
+    (mem / "pages/Note 01.md").write_text("")
+    run(home, *args)
+    assert pages() == whole, differ(pages())
     # Killed for real, over and over from nothing, then left to finish.
     random.seed(11)
     cut = 0
     for turn in range(3):
         back(set())
-        for _ in range(8):
+        for step in range(8):
             p = subprocess.Popen([TWIG, *map(str, args)], env=env(home), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            time.sleep(random.random() * took)
+            # By how far it got, not by the clock: a busy disk is slow.
+            far = step * 5 + random.randrange(5)
+            while p.poll() is None and len(list((mem / "pages").glob("Note *.md"))) <= far:
+                time.sleep(0.0005)
+            time.sleep(random.random() * 0.003)
             p.kill()
             cut += p.wait() != 0
         run(home, *args)
         # Index lines may come in another order, never twice.
         now = pages()
-        assert sorted(now.pop("pages/Index.md").splitlines()) == sorted(whole["pages/Index.md"].splitlines())
-        assert now == {k: v for k, v in whole.items() if k != "pages/Index.md"}, [k for k in whole if now.get(k) != whole[k]]
+        index, other = sorted(now.pop("pages/Index.md").splitlines()), sorted(whole["pages/Index.md"].splitlines())
+        assert index == other, set(index) ^ set(other) or "index lines said twice"
+        assert now == {k: v for k, v in whole.items() if k != "pages/Index.md"}, differ({**now, "pages/Index.md": whole["pages/Index.md"]})
         assert leftovers(mem) == [], leftovers(mem)
     assert cut > 0, "no run was cut short"
 
@@ -847,10 +864,25 @@ def importing_failed(tmp):
         days.chmod(0o755)
     by = {f["file"]: f for f in done["files"]}
     assert by["2026-01-05.md"]["action"] == "failed" and by["2026-01-05.md"]["why"], by
+    assert done["totals"]["facts_new"] == 1, "a fact that was not written is counted"
     assert by["Fine.md"]["action"] == "create" and done["totals"]["failed"] == 1, by
     done = js(home, *args)
     assert done["totals"]["facts_new"] == 1 and done["totals"]["failed"] == 0, done["totals"]
     assert (days / "2026_01_05.md").read_text().startswith("- a day\n")
+
+
+@check("import: a page of the person's own with no kind gets the note's, and keeps its words")
+def importing_kindless(tmp):
+    home, mem = memory(tmp)
+    vault = tmp / "vault"
+    vault.mkdir()
+    (mem / "pages/Mine.md").write_text("- mine\n")
+    (vault / "Mine.md").write_text("---\ntype: topic\naliases: [my own]\n---\nTheirs.\n")
+    done = js(home, "memory", "import", vault, "--apply")
+    assert done["totals"]["add"] == 1 and done["totals"]["failed"] == 0, done["files"]
+    page = (mem / "pages/Mine.md").read_text()
+    assert page.startswith("#Topic\nAliases: my own\n") and "- mine\n" in page and "- Theirs.\n" in page, page
+    assert js(home, "memory", "check")["not_in_index"] == []
 
 
 # ---- connecting the agents
@@ -1041,7 +1073,7 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     TWIG = os.path.abspath(args[0])
     only = os.environ.get("ONLY", "")
-    for test in (many_appends, everything_at_once, held_and_killed, killed_writers, remembering, recalling, whole_facts, two_things, secrets, names, stopped_halfway, folders, evicted, checking, importing, importing_shapes, importing_repeats, importing_all, importing_code, importing_states, importing_stopped, importing_failed, connecting, searching):
+    for test in (many_appends, everything_at_once, held_and_killed, killed_writers, remembering, recalling, whole_facts, two_things, secrets, names, stopped_halfway, folders, evicted, checking, importing, importing_shapes, importing_repeats, importing_all, importing_code, importing_states, importing_stopped, importing_failed, importing_kindless, connecting, searching):
         if only in test.__name__:
             test()
     if "--large" in args:
