@@ -7,13 +7,17 @@ const TABS: [(str, str); 7] = [
     ("General", "settings"), ("Appearance", "text"), ("Shortcuts", "keyboard"), ("Library", "folder"), ("Trash", "trash-2")
     ("Agent", "terminal"), ("About", "info")
 ]
-pub const VERSION: str = "0.34.0"
+pub const VERSION: str = "0.35.0"
 pub const PROJECT_URL: str = "https://github.com/suhasdarsi/grove"
 
-const TEXT_FAMILIES: [(str, str); 7] = [
-    ("", "Default"), ("Paper Mono", "Paper Mono"), ("system-ui", "System (SF Pro)"), ("New York", "New York")
-    ("Charter", "Charter"), ("Georgia", "Georgia"), ("Iowan Old Style", "Iowan Old Style")
+/// The note fonts offered, each drawing a face of its own.
+const TEXT_FAMILIES: [(str, str); 5] = [
+    ("", "System (SF Pro)"), ("Paper Mono", "Paper Mono"), ("Charter", "Charter"), ("Georgia", "Georgia"), ("Iowan Old Style", "Iowan Old Style")
 ]
+
+/// The offered choice that draws what a saved font draws. Settings may still say "system-ui", or
+/// "New York", which was offered and drew Charter.
+fn font_choice(saved: str) -> str { match saved { "system-ui" => "", "New York" => "Charter", _ => saved.clone() } }
 const DATE_FORMATS: [str; 9] = ["MMM do, yyyy", "MMMM do, yyyy", "EEEE, MMMM do, yyyy", "EEE, MMM do, yyyy", "do MMM yyyy", "yyyy-MM-dd", "MM/dd/yyyy", "dd-MM-yyyy", "yyyy/MM/dd"]
 
 fn set_row(label: str, detail: str, kind: str, buttons: Vec<Button>) -> Row {
@@ -32,7 +36,8 @@ fn switch(label: str, detail: str, key: str, on: bool, flips: bool) -> Row {
 
 fn drop(label: str, detail: str, key: str, now: str) -> Row {
     let name = now.clone()
-    for f in TEXT_FAMILIES { let (value, shown) = f; if value == now { name = shown.clone() } }
+    let chosen = font_choice(now)
+    for f in TEXT_FAMILIES { let (value, shown) = f; if value == chosen { name = shown.clone() } }
     set_row(label, detail, "drop", [Button { label: name, act: Act.Drop { key: key.clone() } }])
 }
 
@@ -62,14 +67,15 @@ fn App.list_settings(mut a: App, mut rows: Vec<Row>) {
                 set_row("Twig", "A fast outliner for Markdown. Your notes stay plain files in your folder.", "", [])
                 set_row("Project page", PROJECT_URL, "buttons", [Button { label: "Open", act: Act.Do { effect: Effect.OpenUrl { url: PROJECT_URL.clone() } } }])
             ], mut rows)
-            card("Updates", a.update_rows(), mut rows)
+            let updates = a.update_rows()
+            updates.push(switch("Check for updates automatically", "Checks GitHub twice daily. No notes are sent.", "noAutoUpdate", !s.no_auto_update, true))
+            card("Updates", updates, mut rows)
         }
         _ => {
             card("", [
-                choice("On launch", "", "start", s.start, [("", "Today"), ("last", "Last page")])
-                switch("Show due tasks on Today", "Open tasks due by today, or captured today, from your other pages.", "noCarriedTasks", !s.no_carry, true)
+                choice("Open on launch", "", "start", s.start, [("", "Today"), ("last", "Last page")])
+                switch("Show due tasks on Today", "Open tasks due by today, or added today, from your other pages.", "noCarriedTasks", !s.no_carry, true)
             ], mut rows)
-            card("Updates", [switch("Check for updates automatically", "Checks GitHub twice daily. No notes are sent.", "noAutoUpdate", !s.no_auto_update, true)], mut rows)
         }
     }
 }
@@ -77,7 +83,7 @@ fn App.list_settings(mut a: App, mut rows: Vec<Row>) {
 fn App.set_appearance(mut a: App, s: Settings, mut rows: Vec<Row>) {
     card("", [
         choice("Color scheme", "System follows your device.", "theme", s.theme, [("", "System"), ("light", "Light"), ("dark", "Dark")])
-        switch("Animation", "", "noMotion", !s.no_motion, true)
+        switch("Animations", "Pages and menus fade in, and the cursor blinks.", "noMotion", !s.no_motion, true)
     ], mut rows)
     let base = (sized(0).body.size + 0.5).to_i64()
     let steps: Vec<(i64, str)> = [(base - 2, "Small"), (0, "Default"), (base + 2, "Large"), (base + 4, "Extra large")]
@@ -95,7 +101,6 @@ fn App.set_appearance(mut a: App, s: Settings, mut rows: Vec<Row>) {
 
 /// Shortcuts by group, with the ones that cannot be changed among them.
 fn App.set_shortcuts(mut a: App, mut rows: Vec<Row>) {
-    if a.key_note.len() > 0 { rows.push(Row { kind: .Note, label: a.key_note.clone() }) }
     let q = grove.core.lower(grove.core.trim(a.filter).to_owned())
     let any = false
     for group in ["App & window", "Navigate", "Page", "Writing", "Editing", "Format", "Turn into", "Chosen blocks"] {
@@ -131,7 +136,7 @@ const FIXED_KEYS: [(str, str, str); 5] = [
 
 fn App.set_library(mut a: App, mut rows: Vec<Row>) {
     let typing = a.is_typing(What.Folder)
-    card("Graph", [set_row("Graph folder", short_path(a.g.dir, a.home), if typing { "typed" } else { "buttons" }, [
+    card("Notes", [set_row("Notes folder", short_path(a.g.dir, a.home), if typing { "typed" } else { "buttons" }, [
         Button { label: "Show in Finder", act: Act.Do { effect: Effect.Reveal { path: a.g.dir.clone() } } }, Button { label: "Choose…", act: Act.Do { effect: Effect.ChooseFolder } }
     ])], mut rows)
     a.set_shared(mut rows)
@@ -146,16 +151,29 @@ fn App.set_library(mut a: App, mut rows: Vec<Row>) {
     }
     card("Page tags", list, mut rows)
     let name = grove.core.journal_name(a.today, a.g.format) ?? a.today
-    let journal: Vec<Row> = [set_row("Journal title", "Today’s page is “$name”.", "", [])]
+    let journal: Vec<Row> = [set_row("Journal date format", "Today’s page is “$name”.", "", [])]
     let formats = [f.clone() for f in DATE_FORMATS]
     if !formats.contains(a.g.format) { formats = [a.g.format.clone()]; for f in DATE_FORMATS { formats.push(f.clone()) } }
-    for f in formats { journal.push(Row { kind: .Choice, label: grove.core.journal_name(a.today, f) ?? f.clone(), detail: f.clone(), open: f == a.g.format, act: Act.Do { effect: Effect.DateFormat { format: f.clone() } } }) }
+    for f in formats { journal.push(Row { kind: .Choice, label: grove.core.journal_name(a.today, f) ?? f.clone(), open: f == a.g.format, act: Act.Do { effect: Effect.DateFormat { format: f.clone(), sure: false } } }) }
     journal.push(Row { kind: .Pad, h: 8.0 })
     card("Journals", journal, mut rows)
 }
 
-/// A folder's path for reading: from the home folder, its middle left out when it is long.
+/// A folder in iCloud Drive as Finder names it, "iCloud Drive › a › b".
+fn cloud_path(path: str, home: str) -> Option<str> {
+    let root = "$home/Library/Mobile Documents/com~apple~CloudDocs"
+    if home.len() == 0 { return .None }
+    if path == root { return .Some("iCloud Drive") }
+    if !path.starts_with("$root/") { return .None }
+    let inside = path[root.len() + 1..].clone()
+    let names = std.text.join(std.text.split(inside, "/"), " › ")
+    .Some("iCloud Drive › $names")
+}
+
+/// A folder's path for reading: one in iCloud Drive whole, as Finder names it; another from the
+/// home folder, its middle left out when it is long.
 fn short_path(path: str, home: str) -> str {
+    if cloud_path(path, home) is .Some(p) { return p.clone() }
     let s = if home.len() > 0 && path.starts_with("$home/") { "~${path[home.len()..]}" } else { path.clone() }
     if s.len() <= 47 { return s }
     "${s[..cluster_start(s, 21)]}…${s[cluster_start(s, s.len() - 24)..]}"
@@ -181,6 +199,7 @@ fn App.paint_rail(mut a: App) {
         a.frame.hit(8.0, y, w - 16.0, 28.0, Act.Tab { name: name.clone() }, name)
         y += 28.0
     }
+    a.paint_seam(w)
 }
 
 /// The room a row's control takes.
@@ -284,9 +303,9 @@ fn App.paint_set(mut a: App, r: Row, left: f32, right: f32, top: f32) {
             x += 3.0
             for b in r.buttons {
                 let bw = a.wide(b.label, st) + pad
-                if b.on { a.frame.rect(x, mid - 13.0, bw, 29.0, p.shadow.with_alpha(0.5), 6.0); a.frame.rim(x, mid - 14.0, bw, 28.0, p.raised, 6.0, p.border) }
+                if b.on { a.frame.rect(x, mid - 14.0, bw, 28.0, p.chosen_fill(), 6.0) }
                 else if a.over(x, mid - 14.0, bw, 28.0) { a.frame.rect(x, mid - 14.0, bw, 28.0, p.hover, 6.0) }
-                let _ = a.say_at(x + pad / 2.0, mid - st.line / 2.0, bw, b.label, st, p.text)
+                let _ = a.say_at(x + pad / 2.0, mid - st.line / 2.0, bw, b.label, st, if b.on { p.chosen_ink() } else { p.text })
                 a.frame.hit(x, mid - 14.0, bw, 28.0, b.act.clone(), b.label)
                 x += bw + 2.0
             }
@@ -335,8 +354,5 @@ fn App.paint_choice(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     if r.open || a.over(left + 8.0, top, right - left - 16.0, 34.0) { a.frame.rect(left + 8.0, top, right - left - 16.0, 34.0, if r.open { p.side_chosen } else { p.hover }, 6.0) }
     if r.open { a.frame.icon(left + 16.0, top + 9.0, 16.0, "check", p.text) }
     let _ = a.say_at(left + 40.0, top + (34.0 - st.line) / 2.0, 300.0, r.label, if r.open { st.weighted(500) } else { st }, p.text)
-    let mono = TypeStyle { family: .Code, ..a.look.ts.caption }
-    let w = a.wide(r.detail, mono)
-    let _ = a.say_at(right - 16.0 - w, top + (34.0 - mono.line) / 2.0, w + 2.0, r.detail, mono, p.text2)
     if !r.open { a.frame.hit(left + 8.0, top, right - left - 16.0, 34.0, r.act.clone(), r.label) }
 }

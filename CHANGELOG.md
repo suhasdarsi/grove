@@ -4,6 +4,55 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.35.0] - 2026-12-27
+
+Twig can be a memory your AI agents share, and programs writing at once no
+longer lose or misreport anything.
+
+### Changed
+
+- New colours, light and dark: neutral white and near-black with a bright
+  blue caret, in place of the warm palette.
+
+### Added
+
+- A shared memory: a folder of its own where Claude Code, Codex and other
+  agents save what later sessions need, with `twig remember` and
+  `twig recall`. You read and correct it like any notes.
+- `twig memory` makes it, checks it, retracts a fact and imports a folder of
+  Markdown notes. Facts keep a note's own dates; `--untyped <kind>` also takes
+  notes with no type, dated ones as that day's journal.
+- Settings › Agent › Shared memory connects Claude Code and Codex, showing
+  what it will add first, and removes it again.
+- `twig read --json` gives a page's version and `twig write --if-version`
+  refuses to replace a page that changed since.
+- `twig search --words` finds the words in any order, and `--limit` shortens
+  the answer.
+
+### Fixed
+
+- Commands writing at the same moment take turns. Before, one could be told
+  it failed although its line was saved, two could each replace the other's
+  page, and temporary files were left behind.
+- What another program writes to a page you are typing in goes to the blocks
+  it was written to, beside your typing. Where the two can't both apply, both
+  versions are on the page.
+- Settings › Agent says when an old `grove` command was left, and the first
+  launch no longer installs the skill where the command could not be.
+- What a shortcut press did is shown wherever Settings › Shortcuts is
+  scrolled. A key taken from another command names it and can be undone.
+- The note fonts are named for what they draw: "Default" and "New York",
+  which drew the system font and Charter, are gone. A saved choice looks as
+  it did.
+- "Restore as…" in Trash keeps the page's name in sight, offers one, and has
+  Restore and Cancel buttons.
+- Copying to iCloud asks by the folder's name and shows its place as Finder
+  does.
+- A new journal date format asks first when it would break links.
+- The chosen option of a row of choices is easy to see, light and dark.
+- Settings says notes folder, journal date format, open on launch and
+  animations, and the switch for automatic update checks is in About.
+
 ## [0.34.0] - 2026-12-27
 
 Grove is now Twig (formerly Grove, one last time). It has a new name and a

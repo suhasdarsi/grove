@@ -1,0 +1,976 @@
+/// Bringing a folder of Markdown notes with YAML front matter into the memory, as an Obsidian
+/// vault holds them. The source is only ever read. What was taken is listed in the memory, so
+/// running it again adds only what is new, even where the person has since reworded a fact; and
+/// whatever finds no place is named in the report. Call [[import_notes]] with `apply` holding the
+/// folder's lock.
+namespace grove.core
+
+/// What of an import is already in: one hash a line.
+const IMPORTED_FILE: str = "grove/memory-imports.txt"
+/// A note bigger than this is a document, not memory.
+const MAX_NOTE: u64 = 1_000_000
+
+/// What became of one file.
+pub struct Imported {
+    pub file: str
+    pub page: str = ""
+    pub kind: str = ""
+    /// `create`, `add`, `unchanged`, `unplaced`, `skipped` or `failed`.
+    pub action: str = ""
+    pub added: u64 = 0
+    pub already: u64 = 0
+    /// Blocks left out because they look like credentials.
+    pub refused: u64 = 0
+    /// Embeds of files that only draw a view (`.base`), and headings that held nothing else.
+    pub embeds: u64 = 0
+    pub headings: u64 = 0
+    /// Words of the note found neither on its page nor among what is named as left out.
+    pub missing: u64 = 0
+    pub why: Vec<str> = []
+}
+
+pub struct Import {
+    pub files: Vec<Imported> = []
+    /// Files that are not Markdown: attachments and the like.
+    pub ignored: Vec<str> = []
+}
+
+// ---- reading a note
+
+/// One front matter entry: its name ("" for a line that is none), its values and its lines.
+priv struct Meta_ {
+    key: str
+    values: Vec<str> = []
+    lines: Vec<str> = []
+}
+
+priv struct Note_ {
+    meta: Vec<Meta_> = []
+    body: Vec<str> = []
+    unclosed: bool = false
+}
+
+priv fn Note_.values(n: Note_, key: str) -> Vec<str> {
+    for m in n.meta { if m.key.len() > 0 && same_name(m.key, key) { return [x.clone() for x in m.values] } }
+    []
+}
+
+priv fn Note_.value(n: Note_, key: str) -> str {
+    let v = n.values(key)
+    if v.len() == 0 { "" } else { std.text.join(v, ", ") }
+}
+
+priv fn unquoted(s: str) -> str {
+    let t = trim(s).to_owned()
+    if t.len() >= 2 && (t.starts_with("\"") && t.ends_with("\"") || t.starts_with("'") && t.ends_with("'")) { t = t[1..t.len() - 1].clone() }
+    t
+}
+
+priv fn indent_width(line: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..line.len() {
+        let b = line.byte(i)
+        if b == ' ' { n += 1 } else if b == '\t' { n += 4 } else { break }
+    }
+    n
+}
+
+/// Front matter between `---` lines, as much of YAML as such notes use: `key: value`, `[a, b]`,
+/// a list of `- item` lines and a block of indented text.
+priv fn read_note(text: str) -> Note_ {
+    let lines = std.text.split(text.replace("\r\n", "\n"), "\n")
+    let out = Note_ {}
+    let from: u64 = 0
+    if lines.len() > 0 && trim(lines[0]) == "---" {
+        let end: u64 = 0
+        for i in 1..lines.len() { if trim(lines[i]) == "---" || trim(lines[i]) == "..." { end = i; break } }
+        if end == 0 { out.unclosed = true }
+        else {
+            from = end + 1
+            for i in 1..end {
+                let line = lines[i].clone()
+                let t = trim(line).to_owned()
+                // More of the entry above: indented, a list item, or a blank between.
+                if t.len() == 0 || indent_width(line) > 0 || t.starts_with("- ") {
+                    if out.meta.len() == 0 { if t.len() > 0 { out.meta.push(Meta_ { key: "", lines: [line.clone()] }) }; continue }
+                    let k = out.meta.len() - 1
+                    out.meta[k].lines.push(line.clone())
+                    if t.len() > 0 { out.meta[k].values.push(if t.starts_with("- ") { unquoted(t[2..].clone()) } else { t.clone() }) }
+                    continue
+                }
+                let colon = std.text.find_byte_in(t, 0, t.len(), ':')
+                // A comment, or a line that names nothing: kept as it is.
+                if t.starts_with("#") || colon == t.len() { out.meta.push(Meta_ { key: "", lines: [line.clone()] }); continue }
+                let key = trim(t[..colon].clone()).to_owned()
+                let value = trim(t[colon + 1..].clone()).to_owned()
+                let list: Vec<str> = []
+                if value.starts_with("[") && value.ends_with("]") && !value.starts_with("[[") {
+                    for one in std.text.split(value[1..value.len() - 1].clone(), ",") { let x = unquoted(one); if x.len() > 0 { list.push(x) } }
+                } else if value.len() > 0 && value != "|" && value != ">" && value != "|-" && value != ">-" {
+                    list.push(unquoted(value))
+                }
+                out.meta.push(Meta_ { key: move key, values: move list, lines: [line.clone()] })
+            }
+        }
+    }
+    for i in from..lines.len() { out.body.push(lines[i].clone()) }
+    out
+}
+
+/// One block to be: its words, the block above it (-1 for the page) and whether it is a heading.
+priv struct Piece_ {
+    text: str
+    up: i64
+    heading: bool = false
+    /// Lines kept apart: code, a table, a quote.
+    lines: bool = false
+}
+
+/// A list marker's length, with the space after it: `- `, `* `, `+ `, `12. `.
+priv fn marker_len(t: str) -> u64 {
+    if t.starts_with("- ") || t.starts_with("* ") || t.starts_with("+ ") { return 2 }
+    let i: u64 = 0
+    while i < t.len() && std.text.is_ascii_digit(t.byte(i)) { i += 1 }
+    if i > 0 && i < 10 && i + 1 < t.len() && (t.byte(i) == '.' || t.byte(i) == ')') && t.byte(i + 1) == ' ' { return i + 2 }
+    0
+}
+
+priv fn heading_of(t: str) -> Option<str> {
+    let n: u64 = 0
+    while n < t.len() && t.byte(n) == '#' { n += 1 }
+    if n == 0 || n > 6 || n >= t.len() || t.byte(n) != ' ' { return .None }
+    .Some(trim(t[n..].clone()).to_owned())
+}
+
+priv struct Reader_ {
+    pieces: Vec<Piece_> = []
+    heading: i64 = -1
+    /// Open headings: level and piece.
+    headings: Vec<(u64, u64)> = []
+    /// Keep the lines of a paragraph apart, as a note brought whole does.
+    whole: bool = false
+    /// Open list items: indent and piece.
+    items: Vec<(u64, u64)> = []
+    /// Words of a paragraph, or lines of a table or quote, not yet a piece.
+    held: Vec<str> = []
+    held_lines: bool = false
+}
+
+priv fn Reader_.close(mut r: Reader_) {
+    if r.held.len() == 0 { return }
+    let text = std.text.join(r.held, if r.held_lines || r.whole { "\n" } else { " " })
+    r.held = []
+    r.pieces.push(Piece_ { text, up: r.heading, lines: r.held_lines })
+}
+
+priv fn pieces_of(body: Vec<str>, whole: bool) -> Vec<Piece_> {
+    let r = Reader_ { whole }
+    let i: u64 = 0
+    while i < body.len() {
+        let line = body[i].clone()
+        let t = trim(line).to_owned()
+        let indent = indent_width(line)
+        if t.starts_with("```") || t.starts_with("~~~") {
+            r.close()
+            let mark = t[..3].clone()
+            let code: Vec<str> = [t.clone()]
+            i += 1
+            while i < body.len() {
+                let inner = body[i].clone()
+                let cut: u64 = 0
+                while cut < indent && cut < inner.len() && (inner.byte(cut) == ' ' || inner.byte(cut) == '\t') { cut += 1 }
+                code.push(inner[cut..].clone())
+                i += 1
+                if trim(inner).starts_with(mark) { break }
+            }
+            let up: i64 = if r.items.len() > 0 && indent > r.items[r.items.len() - 1].0 { r.items[r.items.len() - 1].1.to_i64() } else { r.heading }
+            r.pieces.push(Piece_ { text: std.text.join(code, "\n"), up, lines: true })
+            continue
+        }
+        // Four spaces in, after a blank and under no list, is code.
+        if indent >= 4 && t.len() > 0 && r.items.len() == 0 && r.held.len() == 0 && (i == 0 || trim(body[i - 1]) == "") {
+            let code: Vec<str> = ["```"]
+            let end = i
+            while end < body.len() && (trim(body[end]) == "" || indent_width(body[end]) >= 4) { end += 1 }
+            while end > i && trim(body[end - 1]) == "" { end -= 1 }
+            for k in i..end {
+                let inner = body[k].clone()
+                let cut: u64 = 0
+                let width: u64 = 0
+                while width < 4 && cut < inner.len() && (inner.byte(cut) == ' ' || inner.byte(cut) == '\t') { width += if inner.byte(cut) == '\t' { 4 } else { 1 }; cut += 1 }
+                code.push(inner[cut..].clone())
+            }
+            code.push("```")
+            r.pieces.push(Piece_ { text: std.text.join(code, "\n"), up: r.heading, lines: true })
+            i = end
+            continue
+        }
+        i += 1
+        if t.len() == 0 { r.close(); continue }
+        if heading_of(t) is .Some(h) {
+            if indent == 0 {
+                r.close()
+                r.items = []
+                let level: u64 = 0
+                while t.byte(level) == '#' { level += 1 }
+                while r.headings.len() > 0 && r.headings[r.headings.len() - 1].0 >= level { let _ = r.headings.try_pop() }
+                let up: i64 = if r.headings.len() > 0 { r.headings[r.headings.len() - 1].1.to_i64() } else { -1 }
+                r.headings.push((level, r.pieces.len()))
+                r.heading = r.pieces.len().to_i64()
+                // Only three levels are read as headings; deeper ones would count as facts.
+                let marks = if level == 1 { "#" } else if level == 2 { "##" } else { "###" }
+                r.pieces.push(Piece_ { text: "$marks $h", up, heading: true })
+                continue
+            }
+        }
+        if t == "---" || t == "***" || t == "___" { r.close(); r.items = []; continue }
+        let m = marker_len(t)
+        if m > 0 {
+            r.close()
+            while r.items.len() > 0 && r.items[r.items.len() - 1].0 >= indent { let _ = r.items.try_pop() }
+            let up: i64 = if r.items.len() > 0 { r.items[r.items.len() - 1].1.to_i64() } else { r.heading }
+            let text = trim(t[m..].clone()).to_owned()
+            if text.len() == 0 { continue }
+            if text.starts_with("[ ] ") { text = "TODO ${text[4..]}" }
+            else if text.starts_with("[x] ") || text.starts_with("[X] ") { text = "DONE ${text[4..]}" }
+            // A numbered item keeps its number.
+            else if std.text.is_ascii_digit(t.byte(0)) { text = t.clone() }
+            r.items.push((indent, r.pieces.len()))
+            r.pieces.push(Piece_ { text, up })
+            continue
+        }
+        // A line that goes on with a list item.
+        if r.held.len() == 0 && r.items.len() > 0 && indent > r.items[r.items.len() - 1].0 {
+            let k = r.items[r.items.len() - 1].1
+            // After a blank line it is a paragraph, or code, of its own within the item.
+            r.pieces[k].text.push(if r.whole || i > 1 && trim(body[i - 2]) == "" { "\n" } else { " " })
+            r.pieces[k].text.push(t)
+            continue
+        }
+        r.items = []
+        let lined = t.starts_with("|") || t.starts_with(">")
+        if r.held.len() > 0 && lined != r.held_lines { r.close() }
+        r.held_lines = lined
+        r.held.push(t)
+    }
+    r.close()
+    let done = move r.pieces
+    r.pieces = []
+    done
+}
+
+/// `[[file|shown]]`, `[[file#part]]` and `![[file]]` as links Twig follows: to the title the
+/// file's page has. An embedded view is counted in `views` and left out. What a link said that
+/// its new form doesn't (a folder, `.md`, a block's anchor) goes to `gone`.
+priv fn relinked(text: str, titles: Map<str, str>, mut files: Vec<str>, mut views: u64, mut gone: Vec<str>) -> str {
+    let out = ""
+    let at: u64 = 0
+    loop {
+        let .Some(open) = std.text.find_sub_in(text, at, text.len(), "[[") else { break }
+        let .Some(close) = std.text.find_sub_in(text, open + 2, text.len(), "]]") else { break }
+        let inner = text[open + 2..close].clone()
+        let embed = open > at && text.byte(open - 1) == '!'
+        out.push(text[at..if embed { open - 1 } else { open }].clone())
+        at = close + 2
+        let bar = std.text.find_byte_in(inner, 0, inner.len(), '|')
+        let shown = if bar < inner.len() { trim(inner[bar + 1..].clone()).to_owned() } else { "" }
+        let target = trim(inner[..bar].clone()).to_owned()
+        // A table's `\|`.
+        while target.ends_with("\\") { target = target[..target.len() - 1].clone() }
+        let part = std.text.find_byte_in(target, 0, target.len(), '#')
+        let base = target[..part].clone()
+        let name = std.path.file_name(base) ?? base.clone()
+        gone.push(base[..base.len() - name.len()].clone())
+        if name.ends_with(".md") { name = name[..name.len() - 3].clone(); gone.push("md") }
+        if name.len() == 0 { out.push(if shown.len() > 0 { shown } else { target.clone() }); continue }
+        // The heading a link points into stays in words; a block's anchor is only a number.
+        let section = if part < target.len() { trim(target[part + 1..].clone()).to_owned() } else { "" }
+        if section.starts_with("^") { gone.push(section.clone()); section = "" }
+        // A `.base` file draws a table of other notes; it says nothing of its own.
+        if lower(name).ends_with(".base") {
+            if embed { views += 1; gone.push(inner.clone()) } else { out.push(if shown.len() > 0 { shown } else { name.clone() }); gone.push(inner.clone()) }
+            continue
+        }
+        let dot = std.text.find_byte_in(name, 0, name.len(), '.')
+        if dot < name.len() && is_attachment(name[dot..].clone()) {
+            files.push(name.clone())
+            // A picture's width says nothing; other words beside it do.
+            let width = shown.len() > 0
+            for i in 0..shown.len() { if !std.text.is_ascii_digit(shown.byte(i)) && shown.byte(i) != 'x' { width = false } }
+            if width { gone.push(shown.clone()) }
+            out.push(if shown.len() > 0 && !width { "(attachment: $name, $shown)" } else { "(attachment: $name)" })
+            continue
+        }
+        let title = titles.get_cloned(lower(name)) ?? name.clone()
+        if !same_name(title, name) { gone.push(name.clone()) }
+        if shown.len() > 0 && !same_name(shown, title) { out.push("$shown ([[$title]])") }
+        else { out.push("[[$title]]"); gone.push(shown.clone()) }
+        if section.len() > 0 { out.push(" ($section)") }
+    }
+    out.push(text[at..].clone())
+    out
+}
+
+priv fn is_attachment(ext: str) -> bool {
+    let e = lower(ext)
+    for one in [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".pdf", ".mp3", ".mp4", ".mov", ".canvas", ".excalidraw"] { if e.ends_with(one) { return true } }
+    false
+}
+
+/// A hex colour, or a number: `#FF4405`, `#12`. Twig would read either as a tag.
+priv fn no_tag(word: str) -> bool {
+    let n = word.len()
+    if n == 0 { return false }
+    let digits: u64 = 0
+    let hex: u64 = 0
+    let same = true
+    for i in 0..n {
+        let b = word.byte(i)
+        if std.text.is_ascii_digit(b) { digits += 1; hex += 1 }
+        else if b >= 'a' && b <= 'f' || b >= 'A' && b <= 'F' { hex += 1 }
+        if b != word.byte(0) { same = false }
+    }
+    if digits == n { return true }
+    hex == n && (n == 3 || n == 4 || n == 6 || n == 8) && (digits > 0 || same)
+}
+
+/// Writes such a `#` as `\#`, which Twig shows as the plain text it was. Code, links and
+/// addresses are left as they are.
+priv fn plain_hashes(line: str) -> str {
+    let s: [u8] = line
+    let out = ""
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < s.len() {
+        let c = s[i]
+        if c == '`' {
+            i = match find_text(s, i + 1, b"`") { .Some(j) => j + 1, .None => i + 1 }
+        } else if at_text(s, i, b"[[") {
+            i = match find_text(s, i + 2, b"]]") { .Some(j) => j + 2, .None => i + 2 }
+        } else if c == '#' {
+            let end = tag_end(line, i + 1)
+            let joined = i > 0 && (std.text.is_ascii_alpha(s[i - 1]) || std.text.is_ascii_digit(s[i - 1]) || has_any(s[i - 1..i], b"/&?=.#\\"))
+            let anchor = i > 1 && s[i - 2] == ']' && s[i - 1] == '('
+            if !joined && !anchor && end > i + 1 && no_tag(line[i + 1..end].clone()) {
+                out.push(line[from..i].clone())
+                out.push("\\")
+                from = i
+            }
+            i = if end > i + 1 { end } else { i + 1 }
+        } else {
+            i += 1
+        }
+    }
+    out.push(line[from..].clone())
+    out
+}
+
+/// A piece as its block says it; empty when nothing but an embedded view was in it.
+priv fn words_of(p: Piece_, titles: Map<str, str>, mut files: Vec<str>, mut views: u64, mut gone: Vec<str>) -> str {
+    // Code is kept to the letter.
+    if p.text.starts_with("```") || p.text.starts_with("~~~") { return p.text.clone() }
+    let before = views
+    let linked = relinked(p.text, titles, mut files, mut views, mut gone)
+    let lines: Vec<str> = []
+    for line in std.text.split(linked, "\n") {
+        let one = plain_hashes(if p.lines { line.clone() } else { fact_line(line) })
+        if one.len() > 0 || p.lines { lines.push(move one) }
+    }
+    let words = std.text.join(lines, "\n")
+    if views > before {
+        let bare = trim(words).to_owned()
+        let says = false
+        for i in 0..bare.len() { let b = bare.byte(i); if std.text.is_ascii_alpha(b) || std.text.is_ascii_digit(b) || b >= 128 { says = true } }
+        if !says || bare == "TODO" || bare == "DONE" { return "" }
+    }
+    words
+}
+
+// ---- dates
+
+/// The day `text` opens with, as in `2026-12-24: agreed`, if it is not yet to come.
+priv fn opening_day(text: str, today: str) -> str {
+    let t = trim(text).to_owned()
+    for lead in ["TODO ", "DONE ", "## ", "### ", "# ", "**", "[["] { if t.starts_with(lead) { t = t[lead.len()..].clone() } }
+    if t.len() < 10 || !t.is_char_boundary(10) { return "" }
+    let day = t[..10].clone()
+    if (try read_date(day)) is .Err(_) || day > today { return "" }
+    let rest = t[10..].clone()
+    while rest.starts_with("]]") || rest.starts_with("**") { rest = rest[2..].clone() }
+    if rest.len() == 0 { return day }
+    for mark in [":", " —", " –", " - ", " |", "\n"] { if rest.starts_with(mark) { return day } }
+    ""
+}
+
+const DATE_FIELDS: [str; 14] = ["updated", "last_updated", "last-updated", "updated_at", "modified", "last_modified", "last-modified", "date", "as_of", "as-of", "created", "created_at", "date_created", "date-created"]
+
+/// The day a front matter value names: `2026-03-04`, with a time or as a `[[link]]`.
+priv fn value_day(v: str, today: str) -> str {
+    let t = trim(v).to_owned()
+    if t.starts_with("[[") { t = t[2..].clone() }
+    if t.len() < 10 || !t.is_char_boundary(10) { return "" }
+    let day = t[..10].clone()
+    if (try read_date(day)) is .Err(_) || day > today { "" } else { day }
+}
+
+// ---- templates
+
+/// A form for new notes, not a note.
+priv fn looks_like_template(rel: str, note: Note_, untyped: bool) -> bool {
+    let parts = std.text.split(rel, "/")
+    for i in 0..parts.len() - 1 { if lower(parts[i]).contains("template") { return true } }
+    let empty = false
+    for m in note.meta {
+        if m.key.len() == 0 { continue }
+        if m.values.len() == 0 { empty = true }
+        for v in m.values { if v.contains("{{") || v.contains("<%") { return true } }
+    }
+    let holes = false
+    for line in note.body {
+        for mark in ["{{date", "{{title", "{{time", "<% tp.", "<%tp."] { if line.contains(mark) { holes = true } }
+    }
+    let stem = lower(without_md(std.path.file_name(rel) ?? rel))
+    if stem == "template" || (stem.starts_with("template ") || stem.ends_with(" template")) && (empty || holes) { return true }
+    untyped && holes
+}
+
+/// Whether `name` is one of `names`, without regard to case.
+priv fn named_in(names: Vec<str>, name: str) -> bool {
+    for one in names { if same_name(one, name) { return true } }
+    false
+}
+
+/// A title as a page may be called.
+priv fn page_title(raw: str) -> str needs { Drives } {
+    let t = Drives.composed(std.text.join(std.text.split_whitespace(raw.replace("[", "(").replace("]", ")")), " "))
+    while t.starts_with("#") { t = trim(t[1..].clone()).to_owned() }
+    t
+}
+
+// ---- the folder
+
+/// No type, or one that only says the note is a day's.
+priv fn daily_type(word: str) -> bool {
+    let w = lower(word)
+    w.len() == 0 || w == "journal" || w == "daily" || w == "daily note" || w == "daily-note"
+}
+
+/// Whether a folder has Markdown in it, at any depth.
+priv fn holds_notes(dir: str) -> bool needs { std.sys.Fs } {
+    let .Ok(entries) = try std.sys.Fs.list(dir) else { return false }
+    for e in entries {
+        if e.kind == std.sys.FileKind.Dir { if holds_notes("$dir/${e.name}") { return true } }
+        else if lower(e.name).ends_with(".md") { return true }
+    }
+    false
+}
+
+priv fn walk(root: str, under: str, mut notes: Vec<str>, mut other: Vec<str>, mut away: Vec<str>) needs { std.sys.Fs } fails { Error } {
+    let dir = if under.len() > 0 { "$root/$under" } else { root.clone() }
+    let entries = try { std.sys.Fs.list(dir)? } catch { e => fail io_error(e) }
+    let names = [(e.name.clone(), e.kind) for e in entries]
+    names.sort_by { a, b => a.0.cmp(b.0) }
+    for (name, kind) in names.view_of() {
+        let rel = if under.len() > 0 { "$under/$name" } else { name.clone() }
+        // .obsidian, .trash, .git: not read, but never passed over in silence when notes are there.
+        if name.starts_with(".") {
+            if lower(name).ends_with(".icloud") { away.push(rel) }
+            else if name == ".obsidian" || name == ".git" {}
+            else if kind == std.sys.FileKind.Dir { if holds_notes("$root/$rel") { other.push("$rel/ (hidden folder, not read)") } }
+            else if lower(name).ends_with(".md") { other.push("$rel (hidden, not read)") }
+            continue
+        }
+        if kind == std.sys.FileKind.Dir { walk(root, rel, mut notes, mut other, mut away)? }
+        else if kind == std.sys.FileKind.File && lower(name).ends_with(".md") { notes.push(rel) }
+        else { other.push(if kind == std.sys.FileKind.Symlink { "$rel (a link, not followed)" } else { rel }) }
+    }
+}
+
+/// A page being built.
+priv struct Target_ {
+    name: str
+    kind: str
+    rel: str
+    old: Vec<u8> = []
+    doc: Doc = Doc {}
+    fresh: bool = false
+    aliases: Vec<str> = []
+    changed: bool = false
+    /// The files that went into it, to say so when it can't be written.
+    files: Vec<u64> = []
+    hashes: Vec<str> = []
+}
+
+/// Front matter that is carried as something of its own.
+priv fn used_above(key: str) -> bool {
+    match key {
+        "type" | "title" | "source" | "updated" | "modified" | "date" | "created" | "aliases" => true
+        _ => false
+    }
+}
+
+/// A block of a note, by where it is and which of the lines alike it is.
+priv fn hash_of(rel: str, above: str, text: str, nth: u64) -> str {
+    let joined: [u8] = "$rel\n$above\n$nth\n$text"
+    std.enc.hex_32(std.crypto.sha256(joined))[..32].clone()
+}
+
+/// The block right under `parent` that says `key`, other than those in `not`.
+priv fn saying(d: Doc, parent: u32, key: str, not: Vec<u32>) -> Option<u32> {
+    for id in d.children(parent) { if !d.at(id).pre && !not.contains(id) && fact_key(d.at(id).content) == key { return .Some(id) } }
+    .None
+}
+
+// ---- the count: nothing goes unsaid
+
+/// The words of `text`: runs of letters and digits, in small letters.
+priv fn words_in(text: str, mut out: Vec<str>) {
+    let word = ""
+    for c in text.chars() {
+        let inside = c >= 128 || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+        // Marks outside ASCII (a dash, a quote) part words too.
+        if c >= 0x2000 && c <= 0x2BFF || c == 0xA0 || c == 0xB7 { inside = false }
+        if inside { std.text.push_scalar(mut word, if c >= 'A' && c <= 'Z' { c + 32 } else { c }) }
+        else if word.len() > 0 { out.push(word.clone()); word = "" }
+    }
+    if word.len() > 0 { out.push(move word) }
+}
+
+/// A body line without the box of a task, which a marker says instead.
+priv fn unboxed(line: str) -> str {
+    let t = trim(line).to_owned()
+    let m = marker_len(t)
+    if m == 0 { return t }
+    let rest = trim(t[m..].clone()).to_owned()
+    if rest.starts_with("[ ] ") || rest.starts_with("[x] ") || rest.starts_with("[X] ") { "${t[..m]}${rest[4..]}" } else { t }
+}
+
+priv fn add_piece(mut d: Doc, up: u32, text: str, lines: bool, move props: Vec<Prop>) -> u32 {
+    let whole = lines || text.contains("\n")
+    let id = d.append(up, if whole { "" } else { text }, move props)
+    if whole { d.set_content(id, text) }
+    id
+}
+
+priv fn day_of_file(path: str) -> str needs { std.sys.Fs } {
+    match try stat_follow(path) { .Ok(st) => iso_date(std.time.at_offset(st.modified, 0).date), .Err(_) => "" }
+}
+
+/// Reads the notes under `source` and, with `apply`, adds them to the memory at `dir`.
+/// `untyped` is the kind a note with no type becomes, a date-named one becoming that day's
+/// journal; empty leaves such notes where they are.
+pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) -> Import needs { std.sys.Fs, std.sys.Random, std.tasks.Tasks, Moves, Drives } fails { Error } {
+    need_memory(dir)?
+    let root = try { std.sys.Fs.resolve(source)? } catch { e => fail io_error(e) }
+    let memory = try { std.sys.Fs.resolve(dir)? } catch { e => fail io_error(e) }
+    if root == memory || root.starts_with("$memory/") || memory.starts_with("$root/") { fail Error.new("the notes to import and the memory must be separate folders") }
+    let notes: Vec<str> = []
+    let out = Import {}
+    let away: Vec<str> = []
+    walk(root, "", mut notes, mut out.ignored, mut away)?
+    for rel in away { out.files.push(Imported { file: rel.clone(), action: "skipped", why: ["not downloaded from iCloud"] }) }
+    let vault = std.path.file_name(root) ?? "notes"
+    let done = Map.new<str, bool>()
+    if (try read_file("$dir/$IMPORTED_FILE")) is .Ok(data) {
+        for line in std.text.split(text_of(data), "\n") { if line.len() > 0 { done.insert(line.clone(), true) } }
+    }
+    let g = load_graph(dir)?
+    let all = entities(g)
+    // Links name files; pages are named by title.
+    let read: Vec<Note_> = []
+    let titles = Map.new<str, str>()
+    let why_not: Vec<str> = []
+    for rel in notes {
+        let path = "$root/$rel"
+        let size: u64 = match try stat_follow(path) { .Ok(st) => st.len, .Err(_) => 0 }
+        let data: Vec<u8> = []
+        let why = ""
+        if size > MAX_NOTE { why = "over 1 MB" }
+        else { match try read_file(path) { .Ok(d) => data = d.clone(), .Err(e) => why = e.message.clone() } }
+        if why.len() == 0 && !std.bytes.is_valid_utf8(data.view_of()) { why = "not UTF-8 text" }
+        let note = if why.len() == 0 { read_note(text_of(data)) } else { Note_ {} }
+        let stem = without_md(std.path.file_name(rel) ?? rel).to_owned()
+        let title = note.value("title")
+        if title.len() == 0 { title = stem.clone() }
+        let named = page_title(title)
+        // A link to a daily note goes to the day.
+        let type_word = note.value("type")
+        if untyped.len() > 0 && daily_type(type_word) && (try read_date(stem)) is .Ok(_) { named = journal_name(stem, g.format)? }
+        titles.insert(lower(stem), move named)
+        why_not.push(why)
+        read.push(move note)
+    }
+    let targets: Vec<Target_> = []
+    let by_key = Map.new<str, u64>()
+    // A note that lists other names goes first, so its kind and spelling name the page.
+    let order: Vec<u64> = []
+    for named in [true, false] { for i in 0..notes.len() { if (read[i].values("aliases").len() > 0) == named { order.push(i) } } }
+    for turn in 0..order.len() {
+        let i = order[turn]
+        let rel = notes[i].clone()
+        let note = read[i]
+        let file = Imported { file: rel.clone() }
+        if why_not[i].len() > 0 {
+            file.action = "skipped"
+            file.why.push(why_not[i].clone())
+            out.files.push(move file)
+            continue
+        }
+        if note.unclosed { file.why.push("its front matter is not closed, so it was read as text") }
+        let stem = without_md(std.path.file_name(rel) ?? rel).to_owned()
+        let title = titles.get_cloned(lower(stem)) ?? page_title(stem)
+        let said_title = note.value("title")
+        if said_title.len() > 0 { title = page_title(said_title) }
+        let type_word = note.value("type")
+        let kind = kind_of(type_word) ?? ""
+        // The day, for a note that goes in as that day's journal.
+        let day_named = ""
+        // Brought in with its lines and repeats as they are.
+        let whole = false
+        if untyped.len() > 0 && daily_type(type_word) && (try read_date(stem)) is .Ok(_) {
+            day_named = stem.clone()
+            kind = "Journal"
+            whole = true
+        } else if untyped.len() > 0 && type_word.len() == 0 {
+            kind = untyped.clone()
+            whole = true
+        }
+        let unplaced = ""
+        if secret_in(title) is .Some(_) { unplaced = "its title looks like a credential" }
+        else if looks_like_template(rel, note, type_word.len() == 0) { unplaced = "it looks like a template" }
+        else if day_named.len() > 0 {}
+        else if kind.len() == 0 {
+            unplaced = if type_word.len() == 0 { "it has no type (--untyped <kind> brings such notes in)" }
+                else if secret_in(type_word) is .Some(_) { "its type looks like a credential" }
+                else { "no kind for type \"$type_word\"" }
+        }
+        else if named_in([k.clone() for k in KINDS], title) { unplaced = "it is named for a kind, so it looks like a template" }
+        else if title.len() == 0 || is_reserved(title) || same_name(title, "today") || read_journal_name(title, g.format) is .Some(_) || (try read_date(title)) is .Ok(_) { unplaced = "\"$title\" can't name a memory page" }
+        else if file_name(title).len() > 250 { unplaced = "its title is too long for a file name" }
+        if unplaced.len() > 0 {
+            file.action = "unplaced"
+            file.why.push(unplaced)
+            out.files.push(move file)
+            continue
+        }
+        let aliases: Vec<str> = []
+        for a in if day_named.len() > 0 { [] } else { note.values("aliases") } {
+            let one = page_title(a)
+            if one.len() > 0 && !one.contains(",") && secret_in(one) is .None { aliases.push(one) }
+            else if one.len() > 0 { file.why.push("an alias was left out") }
+        }
+        // The page it goes on: one already being built, one the memory has, or a new one.
+        let key = if day_named.len() > 0 { "journal:$day_named" } else { name_key(title) }
+        if day_named.len() > 0 {
+            title = journal_name(day_named, g.format)?
+            if by_key.get_cloned(key) is .None {
+                let page = journal_file(day_named)?
+                let t = Target_ { name: title.clone(), kind: "Journal", rel: page.clone(), fresh: true }
+                if (try std.sys.Fs.lstat(std.path.join(dir, page))) is .Ok(_) {
+                    let old = read_file(std.path.join(dir, page))?
+                    t.doc = parse(old.view_of())
+                    t.old = move old
+                    t.fresh = false
+                }
+                by_key.insert(key.clone(), targets.len())
+                targets.push(move t)
+            }
+        }
+        // By its title alone, which may be a page's other name: an alias two things share says
+        // nothing about which this is.
+        let at = by_key.get_cloned(key)
+        if at is .None {
+            let found = try find_entity(all, title)
+            let entity: Option<u64> = .None
+            match found { .Ok(e) => entity = e, .Err(e) => { file.action = "unplaced"; file.why.push(e.message.clone()) } }
+            if file.action == "unplaced" { out.files.push(move file); continue }
+            if entity is .Some(e) {
+                let there = all[e]
+                if by_key.get_cloned(name_key(there.name)) is .Some(k) { at = .Some(k) }
+                else {
+                    let old = read_file(std.path.join(dir, there.file))?
+                    let t = Target_ { name: there.name.clone(), kind: there.kind.clone(), rel: there.file.clone(), old: old.clone(), doc: parse(old.view_of()), aliases: there.aliases.clone() }
+                    by_key.insert(name_key(there.name), targets.len())
+                    at = .Some(targets.len())
+                    targets.push(move t)
+                }
+            } else {
+                let page = file_for(title, g.format)
+                if (try std.sys.Fs.lstat(std.path.join(dir, page))) is .Ok(_) {
+                    file.action = "unplaced"
+                    file.why.push("$page is already there")
+                    out.files.push(move file)
+                    continue
+                }
+                let head: [u8] = "#$kind\n"
+                at = .Some(targets.len())
+                targets.push(Target_ { name: title.clone(), kind: kind.clone(), rel: page, doc: parse(head), fresh: true, changed: true })
+            }
+            by_key.insert(move key, at ?? 0)
+        }
+        let k = at ?? 0
+        if day_named.len() == 0 && name_key(targets[k].name) != name_key(title) { file.why.push("\"$title\" is another name of ${targets[k].name}, so it went on that page") }
+        file.page = targets[k].name.clone()
+        file.kind = if targets[k].kind.len() > 0 { targets[k].kind.clone() } else { kind.clone() }
+        if targets[k].kind.len() > 0 && targets[k].kind != kind { file.why.push("${targets[k].name} is a ${targets[k].kind}; kept as that") }
+        targets[k].files.push(out.files.len())
+        // Its other names, where no other page has them.
+        let names: Vec<str> = [name_key(targets[k].name)]
+        for a in targets[k].aliases { names.push(name_key(a)) }
+        let offered = aliases.clone()
+        if day_named.len() == 0 && !same_name(title, targets[k].name) { offered.push(title.clone()) }
+        for a in offered {
+            if names.contains(name_key(a)) { continue }
+            let taken = ""
+            if by_key.get_cloned(name_key(a)) is .Some(other) && other != k { taken = targets[other].name.clone() }
+            for e in all { if !same_name(e.name, targets[k].name) && (name_key(e.name) == name_key(a) || has_key(e.aliases, name_key(a))) { taken = e.name.clone() } }
+            if taken.len() > 0 { file.why.push("the alias \"$a\" also names $taken and was left out"); continue }
+            names.push(name_key(a))
+            targets[k].aliases.push(a.clone())
+            by_key.insert(name_key(a), k)
+            targets[k].changed = true
+        }
+        // What it says, and when.
+        let day = day_named.clone()
+        let dated_by = ""
+        let fields = [f.clone() for f in DATE_FIELDS]
+        for field in fields {
+            if day.len() > 0 { break }
+            day = value_day(note.value(field), now.day)
+            if day.len() > 0 { dated_by = field.clone() }
+        }
+        let from = "import ${now.day} · $vault/$rel"
+        let said = note.value("source")
+        if said.len() > 0 {
+            if secret_in(said) is .Some(what) { file.why.push("its source was left out, looking like $what") }
+            else { from = "$from · from ${std.text.join(std.text.split_whitespace(said), " ")}" }
+        }
+        let pieces = pieces_of(note.body.clone(), whole)
+        // Without a date of its own, a note that opens with one and names no other has that.
+        if day.len() == 0 && pieces.len() > 0 {
+            let first = opening_day(pieces[0].text, now.day)
+            let only = first.len() > 0
+            for p in pieces { let d = opening_day(p.text, now.day); if d.len() > 0 && d != first { only = false } }
+            if only { day = first }
+        }
+        if day.len() == 0 { day = day_of_file("$root/$rel") }
+        // What its front matter says beyond that, kept line for line.
+        let extra: Vec<str> = []
+        // Words the page need not say: what is used as something else, or named as left out.
+        let gone: Vec<str> = []
+        let blocked = false
+        for m in note.meta {
+            let low = lower(m.key)
+            let text = std.text.join([v.clone() for v in m.values], ", ")
+            let used = match low {
+                "type" => true,
+                "title" => true,
+                "source" => true,
+                "aliases" => day_named.len() == 0 && aliases.len() == m.values.len(),
+                _ => low.len() > 0 && low == dated_by && (text == day || text == "[[$day]]"),
+            }
+            if used { for line in m.lines { gone.push(line.clone()) }; continue }
+            for line in m.lines { extra.push(line.clone()) }
+            if m.lines.len() > 1 { blocked = true }
+        }
+        while extra.len() > 0 && trim(extra[extra.len() - 1]) == "" { let _ = extra.try_pop() }
+        if extra.len() > 0 {
+            // One line each reads as a sentence, links and all; anything longer is kept as it was.
+            if blocked {
+                pieces.push(Piece_ { text: "```yaml\n# front matter\n${std.text.join(extra, "\n")}\n```", up: -1, lines: true })
+            } else {
+                pieces.push(Piece_ { text: "From its front matter: ${std.text.join(extra, "; ")}", up: -1 })
+            }
+        }
+        let attachments: Vec<str> = []
+        let said_as: Vec<str> = []
+        let dated: Vec<str> = []
+        for p in pieces {
+            said_as.push(words_of(p, titles, mut attachments, mut file.embeds, mut gone))
+            // Its own opening date, else that of the item or heading above it, else the note's.
+            let d = if day_named.len() > 0 { "" } else { opening_day(p.text, now.day) }
+            if d.len() == 0 { d = if p.up >= 0 { dated[p.up.to_u64()].clone() } else { day.clone() } }
+            dated.push(move d)
+        }
+        // A heading all of whose blocks were embedded views goes too.
+        let lost: Vec<bool> = [false for _ in 0..pieces.len()]
+        let kept: Vec<bool> = [false for _ in 0..pieces.len()]
+        for n in 0..pieces.len() {
+            let up = pieces[n].up
+            while up >= 0 {
+                if said_as[n].len() == 0 { lost[up.to_u64()] = true }
+                else if !pieces[n].heading { kept[up.to_u64()] = true }
+                up = pieces[up.to_u64()].up
+            }
+        }
+        for n in 0..pieces.len() { if pieces[n].heading && lost[n] && !kept[n] { file.headings += 1 } }
+        // Blocks this file has made or found: a repeat of a line needs a block of its own.
+        let used: Vec<u32> = []
+        // Blocks that hold this file's words, to count them.
+        let holding: Vec<u32> = []
+        let block_of: Vec<u32> = [ROOT for _ in 0..pieces.len()]
+        let made: Vec<bool> = [false for _ in 0..pieces.len()]
+        // Headings over what an earlier run brought in: not written again, whatever they say now.
+        let covered: Vec<bool> = [false for _ in 0..pieces.len()]
+        let has_children: Vec<bool> = [false for _ in 0..pieces.len()]
+        for p in pieces { if p.up >= 0 { has_children[p.up.to_u64()] = true } }
+        let alike = Map.new<str, u64>()
+        // Headings are made when something under them is; one still unmade at the end is made then.
+        let order: Vec<u64> = [n for n in 0..pieces.len() if !(pieces[n].heading && has_children[n])]
+        let bare = order.len()
+        for n in 0..pieces.len() { if pieces[n].heading && has_children[n] { order.push(n) } }
+        for turn in 0..order.len() {
+            let n = order[turn]
+            let p = pieces[n]
+            if turn >= bare && (made[n] || covered[n] || lost[n] && !kept[n]) { continue }
+            let above = ""
+            let at_up = p.up
+            while at_up >= 0 { above = "${pieces[at_up.to_u64()].text}\n$above"; at_up = pieces[at_up.to_u64()].up }
+            let same = "$above\n${p.text}"
+            let nth = alike.get_cloned(same) ?? 0
+            alike.insert(move same, nth + 1)
+            let hash = hash_of(rel, above, p.text, nth)
+            let words = said_as[n].clone()
+            if words.len() == 0 { continue }
+            if secret_in(p.text) is .Some(what) {
+                file.refused += 1
+                if !file.why.contains("left out, looking like $what") { file.why.push("left out, looking like $what") }
+                gone.push(p.text.clone())
+                continue
+            }
+            // The blocks above it, outermost first.
+            let chain: Vec<u64> = []
+            let up = p.up
+            while up >= 0 && !made[up.to_u64()] { chain.push(up.to_u64()); up = pieces[up.to_u64()].up }
+            let parent = if up >= 0 { block_of[up.to_u64()] } else { ROOT }
+            chain.reverse()
+            // Down the headings that are already there.
+            let there = true
+            for c in chain {
+                let h = pieces[c]
+                if !h.heading || said_as[c].len() == 0 { continue }
+                match saying(targets[k].doc, parent, fact_key(said_as[c]), []) { .Some(at) => parent = at, .None => { there = false; break } }
+            }
+            let found = if there { saying(targets[k].doc, parent, fact_key(words), used) } else { Option<u32>.None }
+            if done.contains(hash) || found is .Some(_) {
+                let under: u32 = ROOT
+                for c in chain {
+                    if !pieces[c].heading || said_as[c].len() == 0 || covered[c] { continue }
+                    covered[c] = true
+                    match saying(targets[k].doc, under, fact_key(said_as[c]), []) { .Some(at) => { under = at; holding.push(at) }, .None => gone.push(said_as[c].clone()) }
+                }
+                file.already += 1
+                if found is .Some(at) { block_of[n] = at; made[n] = true; used.push(at); holding.push(at) }
+                // Reworded or taken out by the person since it was imported.
+                else { gone.push(words.clone()) }
+                targets[k].hashes.push(hash)
+                continue
+            }
+            parent = if up >= 0 { block_of[up.to_u64()] } else { ROOT }
+            for c in chain {
+                let h = pieces[c]
+                // A list item that was refused or is gone: its children go where it would have.
+                if !h.heading { continue }
+                let title = said_as[c].clone()
+                if title.len() == 0 || secret_in(h.text) is .Some(_) { continue }
+                parent = match saying(targets[k].doc, parent, fact_key(title), []) { .Some(at) => at, .None => add_piece(mut targets[k].doc, parent, title, false, []) }
+                block_of[c] = parent
+                made[c] = true
+                holding.push(parent)
+            }
+            let props: Vec<Prop> = []
+            if !p.heading {
+                let id = match try std.Uuid.v4() { .Ok(id) => "$id", .Err(_) => fail Error.new("no random numbers to make an id with") }
+                props = [Prop { key: "id", value: id }, Prop { key: "added", value: dated[n].clone() }, Prop { key: "source", value: from.clone() }]
+                if dated[n].len() == 0 { let _ = props.try_remove(1) }
+            }
+            block_of[n] = add_piece(mut targets[k].doc, parent, words, p.lines, move props)
+            made[n] = true
+            used.push(block_of[n])
+            holding.push(block_of[n])
+            file.added += 1
+            targets[k].changed = true
+            targets[k].hashes.push(hash)
+        }
+        // A heading emptied by leaving views out holds nothing to say.
+        for n in 0..pieces.len() { if pieces[n].heading && lost[n] && !kept[n] { gone.push(pieces[n].text.clone()) } }
+        // Every word of the note must be on the page or among what was set aside by name.
+        let have: Vec<str> = []
+        let counted: Vec<u32> = []
+        for at in holding { if !counted.contains(at) { counted.push(at); words_in(targets[k].doc.at(at).content, mut have) } }
+        for text in gone { words_in(text, mut have) }
+        let stock = Map.new<str, u64>()
+        for w in have { stock.insert(w.clone(), (stock.get_cloned(w) ?? 0) + 1) }
+        let want: Vec<str> = []
+        for m in note.meta { for line in m.lines { words_in(line, mut want) } }
+        for line in note.body { words_in(unboxed(line), mut want) }
+        let short: Vec<str> = []
+        for w in want {
+            let left = stock.get_cloned(w) ?? 0
+            if left > 0 { stock.insert(w.clone(), left - 1) }
+            else { file.missing += 1; if short.len() < 5 && !short.contains(w) { short.push(w.clone()) } }
+        }
+        if file.missing > 0 { file.why.push("${file.missing} words of the note are not on the page, among them: ${std.text.join(short, ", ")}; keep the original") }
+        if attachments.len() > 0 { file.why.push("attachments are not copied: ${std.text.join(attachments, ", ")}") }
+        out.files.push(move file)
+    }
+    // Each file's action.
+    for t in targets {
+        let first = true
+        for f in t.files {
+            out.files[f].action = if t.fresh && first && t.changed { "create" } else if out.files[f].added > 0 { "add" } else { "unchanged" }
+            first = false
+        }
+    }
+    if !apply { out.files.sort_by { a, b => a.file.cmp(b.file) }; return out }
+    let written: Vec<str> = []
+    let pages: u64 = 0
+    let facts: u64 = 0
+    for k in 0..targets.len() {
+        if !targets[k].changed {
+            for h in targets[k].hashes { written.push(h.clone()) }
+            // A run cut short may have written the page and not listed it.
+            if targets[k].kind != "Journal" && !targets[k].fresh { if (try index_link(dir, targets[k].name, targets[k].kind)) is .Err(e) { for f in targets[k].files { out.files[f].why.push(e.message.clone()) } } }
+            continue
+        }
+        let outcome = try {
+            let defs = g.defs()
+            let journal = targets[k].kind == "Journal"
+            if !journal && (targets[k].fresh || targets[k].aliases.len() > 0) {
+                let kind = targets[k].kind.clone()
+                let also = std.text.join(targets[k].aliases.clone(), ", ")
+                if targets[k].fresh { let _ = targets[k].doc.add_page_tag(kind, mut defs)? }
+                if also.len() > 0 { let _ = targets[k].doc.set_page_field("Aliases", also, mut defs)? }
+                defs.settled()?
+            }
+            let data = targets[k].doc.to_bytes()
+            if data.len() > 0 && data[data.len() - 1] != '\n' { data.push('\n') }
+            if targets[k].fresh || !std.bytes.eq(data.view_of(), targets[k].old.view_of()) {
+                inside(dir, targets[k].rel)?
+                make_dirs(parent_dir(std.path.join(dir, targets[k].rel)))?
+                let was: Option<[u8]> = if targets[k].fresh { .None } else { .Some(targets[k].old.view_of()) }
+                replace_file(std.path.join(dir, targets[k].rel), was, data)?
+            }
+            if !journal { index_link(dir, targets[k].name, targets[k].kind)? }
+        }
+        match outcome {
+            .Ok(_) => {
+                for h in targets[k].hashes { written.push(h.clone()) }
+                pages += 1
+                for f in targets[k].files { facts += out.files[f].added }
+            }
+            .Err(e) => for f in targets[k].files { out.files[f].action = "failed"; out.files[f].why.push(e.message.clone()) }
+        }
+    }
+    for h in written { done.insert(h.clone(), true) }
+    let lines: Vec<str> = []
+    done.for_each { key, _ => lines.push(key.clone()) }
+    lines.sort()
+    let manifest: [u8] = "${std.text.join(lines, "\n")}\n"
+    write_atomic("$dir/$IMPORTED_FILE", manifest)?
+    if facts > 0 || pages > 0 {
+        let _ = try add_blocks(dir, "pages/$LOG_PAGE.md") { mut d => let _ = d.append(ROOT, "${now.day} ${now.time} imported $facts facts into $pages pages from $vault", []) }
+    }
+    out.files.sort_by { a, b => a.file.cmp(b.file) }
+    out
+}

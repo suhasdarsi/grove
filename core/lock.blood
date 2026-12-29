@@ -1,0 +1,111 @@
+/// One writer at a time in a folder of notes: the command and the app take turns, so each reads
+/// what the one before it wrote. The lock is the system's, on the folder itself (`flock`): no
+/// file is made, nothing is left to sync, and a writer that is killed frees it at once.
+namespace grove.core
+
+/// How long a writer waits its turn before it says so and writes nothing.
+pub const LOCK_WAIT_MS: i64 = 20_000
+
+priv fn busy(dir: str, waited: i64) -> Error {
+    Error { message: "another program is still writing in $dir; waited ${waited / 1000} s and wrote nothing. Try again.", kind: .Busy }
+}
+
+/// A folder whose disk has no locks (some network shares) is locked by a file in Grove's
+/// settings folder instead, named after it.
+priv fn stand_in(dir: str) -> std.os.Fd needs { std.sys.Fs, std.sys.Env } fails { Error } {
+    let home = std.sys.Env.var_non_empty("HOME") ?? ""
+    if home.len() == 0 { fail Error.new("$dir is on a disk with no file locks, and there is no home folder to keep one in; nothing written") }
+    let real = match try std.sys.Fs.resolve(dir) { .Ok(r) => r.clone(), .Err(_) => dir.clone() }
+    let bytes: [u8] = real
+    let locks = "$home/Library/Application Support/Grove/locks"
+    make_dirs(locks)?
+    let path = "$locks/${std.enc.hex_32(std.crypto.sha256(bytes))}"
+    try { std.sys.Fs.open(path, std.sys.OpenHow.ReadWriteCreate)? } catch { e => fail io_error(e) }
+}
+
+/// Takes `fd`'s lock, waiting up to `wait_ms`; false when another holds it that long.
+priv fn take(fd: std.os.Fd, shared: bool, wait_ms: i64) -> bool needs { std.os.Libc, std.sys.Clock } fails { std.os.Errno } {
+    let waited: i64 = 0
+    let pause: i64 = 1
+    loop {
+        let how: std.os.FlockMode = if shared { .SharedNonBlocking } else { .ExclusiveNonBlocking }
+        match try std.os.flock(fd, how) {
+            .Ok(_) => return true,
+            .Err(e) => if e.code != std.os.EAGAIN { fail e.clone() },
+        }
+        if waited >= wait_ms { return false }
+        std.time.sleep(std.time.millis(pause))
+        waited += pause
+        pause = std.num.min(pause * 2, 20)
+    }
+}
+
+/// The lock of a folder of notes, held until [[unlock]] or the program ends. None for a folder
+/// that is not there, so that the command says so in its own words. `shared` is for a reader:
+/// readers go together and wait out a writer.
+pub fn lock_folder(dir: str, wait_ms: i64, shared: bool = false) -> Option<std.os.Fd> needs { std.sys.Fs, std.sys.Env, std.os.Libc, std.sys.Clock } fails { Error } {
+    match try stat_follow(dir) { .Ok(st) => { if st.kind != std.sys.FileKind.Dir { return .None } }, .Err(_) => return .None }
+    // A reader does not leave a save that was stopped halfway as it is.
+    if shared && unfinished_save(dir) { unlock(lock_folder(dir, wait_ms)?) }
+    let fd = try { std.sys.Fs.open(dir, std.sys.OpenHow.Read)? } catch { e => fail io_error(e) }
+    match try take(fd, shared, wait_ms) {
+        .Ok(got) => {
+            if got {
+                if !shared { finish_saves(dir) }
+                return .Some(move fd)
+            }
+            std.sys.Fs.close_quiet(move fd)
+            fail busy(dir, wait_ms)
+        }
+        // This disk has no locks.
+        .Err(_) => std.sys.Fs.close_quiet(move fd),
+    }
+    let other = stand_in(dir)?
+    match try take(other, shared, wait_ms) {
+        .Ok(got) => {
+            if got {
+                if !shared { finish_saves(dir) }
+                return .Some(move other)
+            }
+            std.sys.Fs.close_quiet(move other)
+            fail busy(dir, wait_ms)
+        }
+        .Err(e) => {
+            std.sys.Fs.close_quiet(move other)
+            fail Error.new("$dir can't be locked (error ${e.code}); nothing written")
+        }
+    }
+}
+
+pub fn unlock(move held: Option<std.os.Fd>) needs { std.sys.Fs } {
+    match move held {
+        .Some(fd) => std.sys.Fs.close_quiet(move fd),
+        .None => {},
+    }
+}
+
+/// The pid in the name of a file a writer makes beside a page, `.grove-PID-N-TRY.tmp`.
+priv fn writer_of(name: str) -> Option<u64> {
+    if !name.starts_with(".grove-") || !name.ends_with(".tmp") { return .None }
+    let rest = name[7..].clone()
+    let dash = std.text.find_byte_in(rest, 0, rest.len(), '-')
+    if dash == 0 || dash == rest.len() { return .None }
+    let pid = rest[..dash].clone().parse_u64() ?? 0
+    // 0 would ask about this whole process group.
+    if pid > 0 { .Some(pid) } else { .None }
+}
+
+/// Moves to grove/.recycle/leftover what a writer that was killed left beside the pages. Call it
+/// holding the folder's lock. Nothing is deleted: such a file may hold a version of a page.
+pub fn sweep_leftovers(graph: str) needs { std.sys.Fs, std.sys.Process } {
+    for sub in ["pages", "journals"] {
+        let .Ok(entries) = try std.sys.Fs.list("$graph/$sub") else { continue }
+        for e in entries {
+            let .Some(pid) = writer_of(e.name) else { continue }
+            if (try std.sys.Process.kill(pid, 0)) is .Ok(_) { continue }
+            let to = "$RECYCLE_DIR/leftover"
+            if (try { within(graph, to)?; make_dirs("$graph/$to")? }) is .Err(_) { continue }
+            let _ = try std.sys.Fs.rename("$graph/$sub/${e.name}", "$graph/$to/${e.name}")
+        }
+    }
+}

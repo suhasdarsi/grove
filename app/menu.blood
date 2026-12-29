@@ -820,9 +820,42 @@ pub fn App.first_text(mut a: App, what: What) -> str {
             let fields = a.defs.of(a.name(page))
             if grove.core.find_field(fields, name) is .Some(i) { std.text.join(fields[i].options, ", ") } else { "" }
         }
-        .RestoreAs { .. } | .DefField { .. } | .Folder | .NewNote { .. } | .NewType { .. } => ""
+        .RestoreAs { file } => a.restore_name(file)
+        .DefField { .. } | .Folder | .NewNote { .. } | .NewType { .. } => ""
         _ => ""
     }
+}
+
+/// The name a page in the Trash is offered back under: its own, marked while another page has it.
+fn App.restore_name(a: App, file: str) -> str {
+    for t in a.trash {
+        if t.file != file { continue }
+        let name = t.page.clone()
+        let n: u64 = 1
+        while a.holds_page(name) {
+            name = if n == 1 { "${t.page} (restored)" } else { "${t.page} (restored $n)" }
+            n += 1
+        }
+        return name
+    }
+    ""
+}
+
+fn App.holds_page(a: App, name: str) -> bool {
+    if a.g.find(name) is .Some(q) { a.g.pages[q.to_u64()].has_file() || a.files[q.to_u64()].dirty } else { false }
+}
+
+/// Restores a page under the name in its box, as only Enter and "Restore" do.
+fn App.restore_typed(mut a: App) {
+    let .Some(t) = a.typing.clone() else { return }
+    let .RestoreAs { file } = t.what else { return }
+    let name = grove.core.trim(t.input.text).to_owned()
+    if name.len() == 0 { return }
+    // Its own name puts the very file back.
+    let own = false
+    for x in a.trash { if x.file == file && x.page == name { own = true } }
+    a.end_typing(false)
+    a.todo.push(.Restore { file: file.clone(), name: if own { "" } else { name.clone() } })
 }
 
 /// The line changed: what follows as it is typed.
@@ -845,11 +878,12 @@ pub fn App.typing_key(mut a: App, k: Key) -> bool {
     let finding = t.what == What.Find || t.what == What.Replace
     match k.name {
         "Enter" => {
-            if t.what is .NewNote(_) { a.create_note() } else if t.what == What.Find { a.next_match(!k.shift) } else if t.what == What.Replace { if k.cmd { a.replace_all() } else { a.replace_one() } } else { a.end_typing(true) }
+            if t.what is .NewNote(_) { a.create_note() } else if t.what is .RestoreAs { .. } { a.restore_typed() } else if t.what == What.Find { a.next_match(!k.shift) } else if t.what == What.Replace { if k.cmd { a.replace_all() } else { a.replace_one() } } else { a.end_typing(true) }
             return true
         }
         "Escape" => { if finding { let went: Option<Match> = .None; if t.what == What.Find && a.find is .Some(f) { if f.at < f.found.len() { went = .Some(f.found[f.at]) } }; a.find = .None; a.end_typing(false); if went is .Some(m) { a.edit_at(m.page, m.block, m.hi); if a.edit.take() is .Some(e) { e.input.anchor = m.lo; a.edit = .Some(move e) } }; a.stale = true; return true }; a.end_typing(false); if t.what == What.Filter { a.filter = "" }; a.stale = true; return true }
         "Tab" => {
+            if t.what is .RestoreAs { .. } { return true }
             if finding && a.find is .Some(f) { if f.replacing { let text = if t.what == What.Find { f.with.clone() } else { f.query.clone() }; a.start_typing(if t.what == What.Find { What.Replace } else { What.Find }, text) } } else { a.end_typing(true) }
             return true
         }
@@ -923,11 +957,10 @@ pub fn App.end_typing(mut a: App, keep: bool) {
             a.cur = page
             let _ = a.change({ mut d => try { d.set_field_options(name, options)?; "" } catch { e => e.message.clone() } })
         }
-        .RestoreAs { file } => if text.len() > 0 { a.todo.push(.Restore { file: file.clone(), name: text }) }
         .Folder => if text.len() > 0 { a.todo.push(.OpenGraph { dir: text }) }
         .NewType { page } => a.add_new_type(page, text)
-        // Only Enter or "Create" makes the note.
-        .Filter | .Find | .Replace | .NewNote { .. } => {}
+        // Only Enter or their button makes the note, or restores the page.
+        .Filter | .Find | .Replace | .NewNote { .. } | .RestoreAs { .. } => {}
     }
 }
 
@@ -1102,7 +1135,7 @@ fn App.replace_found(mut a: App, all: bool) {
 
 /// The families a control's list offers.
 fn App.open_drop(mut a: App, key: str) {
-    let now = a.set.text_font.clone()
+    let now = font_choice(a.set.text_font)
     let items: Vec<MenuItem> = []
     for f in TEXT_FAMILIES { let (value, name) = f; items.push(MenuItem { label: name.clone(), on: value == now, act: Act.Pref { key: key.clone(), value: value.clone() } }) }
     a.open_list("", move items, false)

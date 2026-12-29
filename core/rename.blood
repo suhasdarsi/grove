@@ -37,6 +37,13 @@ pub fn rewrite_text(raw: [u8], old: str, new: str) -> Vec<u8> {
     out
 }
 
+/// How many links to the page `name` a text holds: those a rename would rewrite.
+pub fn link_count(raw: [u8], name: str) -> u64 {
+    let n: u64 = 0
+    for b in rewrite_text(raw, name, "\u{1}") { if b == 1 { n += 1 } }
+    n
+}
+
 /// The lines, by number, that name a reference field's type in a definition (`from:`, or an old
 /// relation's `relation-tag:`): as the parser reads the file, never prose that looks like one.
 priv fn type_lines(raw: [u8]) -> Vec<u64> {

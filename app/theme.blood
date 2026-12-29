@@ -92,7 +92,7 @@ pub struct Palette {
 
 pub fn Palette.heading(p: Palette) -> Ink { p.text }
 
-pub fn Palette.danger(p: Palette) -> Ink { if p.dark { solid(0xEF818E) } else { solid(0xA3031D) } }
+pub fn Palette.danger(p: Palette) -> Ink { p.canceled_text }
 
 /// A chip's fill in a tag's colour.
 pub fn Palette.tag_fill(p: Palette, hue: Ink) -> Ink { hue.with_alpha(if p.dark { 0.16 } else { 0.12 }) }
@@ -101,41 +101,48 @@ fn light_theme() -> Palette {
     Palette {
         dark: false
         hues: [solid(0x2669B7), solid(0x107878), solid(0x187D35), solid(0x846304), solid(0x9E5109), solid(0xAA413D), solid(0xA14074), solid(0x7652AC)]
-        background: solid(0xF1ECE2)
-        surface: solid(0xF9F6F0)
-        raised: solid(0xFFFDF8)
-        text: solid(0x27241D)
-        text2: solid(0x56524B)
-        text3: solid(0x6F6B63)
-        side_text: solid(0x27241D)
-        accent: solid(0x1D63C9)
-        accent_text: solid(0x1C60C2)
-        link: solid(0x105490)
-        link_hover: solid(0x144571)
-        tag: solid(0x005F3D)
-        tag_bg: solid(0xD9E5D9)
-        text_sel: hex(0x1D63C9, 0.24)
-        selection: hex(0x1D63C9, 0.13)
-        calendar_day: hex(0x1D63C9, 0.14)
-        hover: hex(0x27241D, 0.06)
-        veil: hex(0xF9F6F0, 0.5)
-        side_chosen: hex(0x27241D, 0.08)
-        divider: solid(0xE2D8C7)
-        border: solid(0xE2D8C7)
-        code_bg: solid(0xEFE8DA)
-        code_rim: solid(0xE2D8C7)
-        task_rim: solid(0x6F6B63)
-        doing: solid(0x7C4500)
-        done: solid(0x1D63C9)
-        canceled: solid(0xA3031D)
-        canceled_text: solid(0xA3031D)
+        background: solid(0xFDFDFD)
+        surface: solid(0xF9F9F9)
+        raised: solid(0xFFFFFF)
+        text: solid(0x1C1C1C)
+        text2: solid(0x636363)
+        text3: solid(0x767676)
+        side_text: solid(0x1C1C1C)
+        accent: solid(0x00B5FF)
+        accent_text: solid(0x2B69A3)
+        link: solid(0x2B69A3)
+        link_hover: solid(0x1F5282)
+        tag: solid(0xA03F90)
+        tag_bg: solid(0xF1E4EF)
+        text_sel: hex(0x00B5FF, 0.2)
+        selection: hex(0x00B5FF, 0.13)
+        calendar_day: hex(0x00B5FF, 0.16)
+        hover: hex(0x1C1C1C, 0.05)
+        veil: hex(0xF9F9F9, 0.5)
+        side_chosen: hex(0x1C1C1C, 0.07)
+        divider: solid(0xE0E0E0)
+        border: solid(0xE0E0E0)
+        code_bg: solid(0xFFFFFF)
+        code_rim: solid(0xE0E0E0)
+        task_rim: solid(0x767676)
+        doing: solid(0xB63E12)
+        done: solid(0x007DB3)
+        canceled: solid(0xB3261E)
+        canceled_text: solid(0xB3261E)
         highlight: hex(0xFFF100, 0.35)
         shadow: hex(0x000000, 0.10)
-        bullet: solid(0x6F6B63)
-        guide: hex(0xE2D8C7, 0.4)
+        bullet: solid(0x999999)
+        guide: hex(0xE0E0E0, 0.6)
         check_ink: solid(0xFFFFFF)
     }
 }
+
+/// The fill under words that marks a button or the chosen one of a few. The accent is too bright
+/// for white words on a light page, which takes the deeper blue of a ticked box.
+pub fn Palette.chosen_fill(p: Palette) -> Ink { if p.dark { p.accent } else { p.done } }
+
+/// Words on that fill: white on the light page's blue, the page's own dark on the dark page's.
+pub fn Palette.chosen_ink(p: Palette) -> Ink { if p.dark { p.surface } else { p.check_ink } }
 
 /// A gentle tint that groups content even where raised and surface are one colour.
 pub fn Palette.panel(p: Palette) -> Ink { p.surface.mix(p.text, if p.dark { 0.055 } else { 0.035 }) }
@@ -144,38 +151,38 @@ fn dark_theme() -> Palette {
     Palette {
         dark: true
         hues: [solid(0x6AA7F4), solid(0x16BBBC), solid(0x67BB75), solid(0xCA9D33), solid(0xE28D4F), solid(0xEB827B), solid(0xE181B0), solid(0xB191EA)]
-        background: solid(0x252422)
-        surface: solid(0x1F1E1C)
-        raised: solid(0x2D2C2A)
-        text: solid(0xECEBE8)
-        text2: solid(0xA3A19F)
-        text3: solid(0x878683)
-        side_text: solid(0xECEBE8)
-        accent: solid(0x3A85F7)
-        accent_text: solid(0x69A2F9)
-        link: solid(0x6EA6DD)
-        link_hover: solid(0x7FB3E8)
-        tag: solid(0x34C796)
-        tag_bg: solid(0x26392F)
-        text_sel: hex(0x3A85F7, 0.28)
-        selection: hex(0x3A85F7, 0.18)
-        calendar_day: hex(0x3A85F7, 0.18)
-        hover: hex(0xF8F7F4, 0.06)
-        veil: hex(0x1F1E1C, 0.85)
-        side_chosen: hex(0xF8F7F4, 0.07)
-        divider: solid(0x3B3A38)
-        border: solid(0x3B3A38)
-        code_bg: solid(0x2D2C2A)
-        code_rim: solid(0x3B3A38)
-        task_rim: solid(0x878683)
-        doing: solid(0xE0983A)
-        done: solid(0x3A85F7)
-        canceled: solid(0xEB6676)
-        canceled_text: solid(0xEF818E)
+        background: solid(0x222222)
+        surface: solid(0x1A1A1A)
+        raised: solid(0x242424)
+        text: solid(0xCCCCCC)
+        text2: solid(0xA4A4A4)
+        text3: solid(0x707070)
+        side_text: solid(0xCCCCCC)
+        accent: solid(0x00B5FF)
+        accent_text: solid(0x7FB4DC)
+        link: solid(0x7EA9CA)
+        link_hover: solid(0x93BCDB)
+        tag: solid(0xC795BB)
+        tag_bg: solid(0x33272F)
+        text_sel: solid(0x003E4C)
+        selection: hex(0x00B5FF, 0.16)
+        calendar_day: hex(0x00B5FF, 0.18)
+        hover: hex(0xFFFFFF, 0.06)
+        veil: hex(0x1A1A1A, 0.85)
+        side_chosen: hex(0xFFFFFF, 0.1)
+        divider: solid(0x3A3A3A)
+        border: solid(0x3A3A3A)
+        code_bg: solid(0x242424)
+        code_rim: solid(0x3A3A3A)
+        task_rim: solid(0x898989)
+        doing: solid(0xDC9279)
+        done: solid(0x0086BF)
+        canceled: solid(0xE07070)
+        canceled_text: solid(0xE68B8B)
         highlight: solid(0x423800)
         shadow: hex(0x000000, 0.45)
-        bullet: solid(0x878683)
-        guide: hex(0x3B3A38, 0.4)
+        bullet: solid(0x707070)
+        guide: hex(0x3A3A3A, 0.6)
         check_ink: solid(0xFFFFFF)
     }
 }

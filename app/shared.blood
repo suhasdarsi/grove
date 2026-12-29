@@ -291,7 +291,9 @@ fn App.set_shared(a: App, mut rows: Vec<Row>) {
     if std.os.target() != std.os.Os.MacOs { return }
     let to = a.shared.confirm
     let list: Vec<Row> = if to.len() > 0 {
-        [set_row("Copy notes to ${short_path(to, a.home)}?", "Copies pages, journals, assets and graph settings into an empty folder. Twig will switch to the copy. The original, backups and Trash stay here.", "", [])
+        // The folder is asked about by its name; where it is, which may be long, wraps below.
+        let name = if cloud_path(to, a.home) is .Some(p) && p == "iCloud Drive" { "iCloud Drive" } else { std.path.file_name(to) ?? to }
+        [set_row("Copy notes to “$name”?", "Into ${cloud_path(to, a.home) ?? short_path(to, a.home)}. Copies pages, journals, assets and graph settings into an empty folder. Twig will switch to the copy. The original, backups and Trash stay here.", "", [])
          set_row("", "", "buttons", [ask("Cancel", "cancel", "", false), ask("Copy and switch", "confirm", to, true)])]
     } else if a.set.shared {
         let about = "Open this same folder on your other devices. Check transfer progress in Files or Finder. Let changes arrive before editing on another device."

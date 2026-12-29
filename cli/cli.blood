@@ -3,10 +3,10 @@
 namespace grove.cli
 
 /// What the command needs of the machine.
-pub bundle Machine = { std.sys.Host, std.tasks.PoolTasks, std.sys.FsSys, grove.core.DriveSys, grove.core.DiskDrives, grove.core.DiskMoves }
+pub bundle Machine = { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, std.sys.FsSys, grove.core.DriveSys, grove.core.DiskDrives, grove.core.DiskMoves }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, std.sys.FsSys, grove.core.DriveSys, grove.core.DiskDrives, grove.core.DiskMoves } { run_with(std.os.args()) }
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, std.sys.FsSys, grove.core.DriveSys, grove.core.DiskDrives, grove.core.DiskMoves } { run_with(std.os.args()) }
 }
 
 /// Runs the command with `args`, for this program or the app's. Gives the exit status.
@@ -43,6 +43,9 @@ priv fn flags_of(cmd: str) -> Vec<str> {
         "rename-field" => ["--dry-run"]
         "restore" => ["--as"]
         "purge" => ["--all", "--dry-run"]
+        "read" => ["--json"]
+        "write" => ["--if-version"]
+        "search" => ["--words", "--limit"]
         _ => []
     }
 }
@@ -55,7 +58,8 @@ priv fn check_flags(cmd: str, args: [str]) -> Vec<str> fails { grove.core.Error 
     for i in 0..args.len() {
         let a = args[i].clone()
         if a == "--" {
-            if known.len() > 0 { fail bad("twig $cmd: takes no --; its arguments are names and flags") }
+            // `read` and `write` took `--` before they had a flag, and still do.
+            if known.len() > 0 && cmd != "read" && cmd != "write" { fail bad("twig $cmd: takes no --; its arguments are names and flags") }
             for rest in args[i + 1..] { out.push(rest.clone()) }
             return out
         }
@@ -66,6 +70,23 @@ priv fn check_flags(cmd: str, args: [str]) -> Vec<str> fails { grove.core.Error 
         out.push(move a)
     }
     out
+}
+
+/// Whether a command, with these arguments, changes files in the folder `args[0]`, and so waits
+/// its turn to write there. Previews do not.
+priv fn takes_a_turn(cmd: str, args: [str]) -> bool {
+    if !writes(cmd) || args.len() == 0 { return false }
+    match cmd {
+        "migrate-tags" => args.len() == 3
+        "favorites" => args.len() == 3
+        "tag-delete" | "purge" | "rename-field" => !has(args, "--dry-run")
+        _ => true
+    }
+}
+
+fn wait_ms() -> i64 needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("GROVE_LOCK_WAIT_MS") is .Some(v) { return v.parse_i64() ?? grove.core.LOCK_WAIT_MS }
+    grove.core.LOCK_WAIT_MS
 }
 
 priv fn has(list: [str], s: str) -> bool {
@@ -86,11 +107,26 @@ priv fn open_graph(dir: str) -> grove.core.Graph needs { std.sys.Fs, std.sys.Std
 }
 
 priv fn run(all: Vec<str>)
-    needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.tasks.Tasks, grove.core.Moves, grove.core.Drives }
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Random, std.sys.Process, std.os.Libc, std.tasks.Tasks, grove.core.Moves, grove.core.Drives }
     fails { grove.core.Error, std.sys.IoError } {
     if all.len() == 0 { fail bad("usage: twig <command> [args...]; twig help explains them") }
     let cmd = all[0].clone()
+    // The memory's commands take their own flags, and their folder is the memory's.
+    if cmd == "remember" { cmd_remember(all.view_of()[1..])?; return }
+    if cmd == "recall" { cmd_recall(all.view_of()[1..])?; return }
+    if cmd == "memory" { cmd_memory(all.view_of()[1..])?; return }
     let args = check_flags(cmd, all.view_of()[1..])?
+    // Whatever comes from standard input is read before the turn is taken: a slow writer of it
+    // holds up nobody.
+    let input: Option<Vec<u8>> = .None
+    if cmd == "write" { input = .Some(write_input(args)?) }
+    if cmd == "migrate-tags" && args.len() == 3 && args[1] == "--apply" && args[2] == "-" { input = .Some(read_input("-")?) }
+    let writing = takes_a_turn(cmd, args)
+    // FAT and exFAT have an instant with no file while a page is saved, so readers wait there.
+    let reading = (cmd == "read" || cmd == "search") && args.len() > 0 && grove.core.Drives.plain(args[0])
+    let turn = if writing || reading { grove.core.lock_folder(args[0], wait_ms(), !writing)? } else { Option<std.os.Fd>.None }
+    if writing { grove.core.sweep_leftovers(args[0]) }
+    defer grove.core.unlock(move turn)
     if writes(cmd) && args.len() > 0 && (cmd != "migrate-tags" || args.len() == 3) && !(cmd == "tag-delete" && has(args, "--dry-run")) {
         // An older graph's logseq/ housekeeping moves to grove/ before the first write; what
         // can't move stays, said once.
@@ -101,7 +137,7 @@ priv fn run(all: Vec<str>)
         "help" | "-h" | "--help" => std.sys.Stdio.write_out(GUIDE)?
         "where" => cmd_where(args)?
         "read" => cmd_read(args)?
-        "write" => cmd_write(args)?
+        "write" => cmd_write(args, move input)?
         "append" => cmd_append(args)?
         "delete" => cmd_delete(args)?
         "parse" => cmd_parse(args)?
@@ -120,7 +156,7 @@ priv fn run(all: Vec<str>)
         "tag" => cmd_tag(args)?
         "untag" => cmd_untag(args)?
         "set" => cmd_set(args)?
-        "migrate-tags" => cmd_migrate_tags(args)?
+        "migrate-tags" => cmd_migrate_tags(args, move input)?
         "tag-icon" => cmd_tag_icon(args)?
         "tag-color" => cmd_tag_color(args)?
         "tag-delete" => cmd_tag_delete(args)?

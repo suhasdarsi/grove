@@ -73,3 +73,48 @@ test "a narrow Trash and a long title show the name" {
         clear_folder(home)
     } }
 }
+
+test "restoring a page under a name keeps the old one in sight and offers a name, and only Enter or Restore does it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Reading list.md", "- one\n"), ("pages/keep.md", "- k\n")])?
+        h.a.act(Act.Do { effect: Effect.TrashPage { name: "Reading list" } })
+        h.go()
+        h.a.run("trash")
+        h.go()
+        assert h.press("Restore as…")
+        assert h.sees("Reading list") && h.sees("Deleted")
+        assert (h.a.typing.clone() ?? Typing { what: What.Filter, input: Input {} }).input.text == "Reading list"
+        h.key("Tab")
+        assert h.a.typing is .Some(_)
+        // Going elsewhere, and "Cancel", restore nothing.
+        h.a.run("settings")
+        h.go()
+        assert h.a.typing is .None
+        h.a.run("trash")
+        h.go()
+        assert h.a.trash.len() == 1
+        assert h.press("Restore as…") && h.press("Cancel")
+        assert h.a.typing is .None && h.a.trash.len() == 1
+        // With another page of that name, the name offered is free.
+        grove.core.write_atomic("${h.dir}/pages/Reading list.md", "- new\n")?
+        h.a.reload(false)
+        h.go()
+        assert h.press("Restore as…")
+        assert (h.a.typing.clone() ?? Typing { what: What.Filter, input: Input {} }).input.text == "Reading list (restored)"
+        assert h.press("Restore")
+        assert h.a.trash.len() == 0
+        assert h.file("pages/Reading list (restored).md") == "- one\n" && h.file("pages/Reading list.md") == "- new\n"
+        // Its own name, untouched, puts the very file back.
+        h.a.act(Act.Do { effect: Effect.TrashPage { name: "keep" } })
+        h.go()
+        h.a.run("trash")
+        h.go()
+        assert h.press("Restore as…")
+        assert (h.a.typing.clone() ?? Typing { what: What.Filter, input: Input {} }).input.text == "keep"
+        h.key("Enter")
+        assert h.a.trash.len() == 0
+        assert h.file("pages/keep.md") == "- k\n"
+        clear_folder(home)
+    } }
+}

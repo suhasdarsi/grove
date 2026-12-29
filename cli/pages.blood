@@ -130,10 +130,24 @@ priv fn change_page(dir: str, t: Target, edit: ([u8]) -> Option<Vec<u8>> fails E
 }
 
 priv fn cmd_read(args: [str]) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
-    need(args, 2, "read <graph> <page|today|YYYY-MM-DD>")?
-    let t = page_target(open_graph(args[0])?, args[1])?
+    let rest = plain(args, ["--json"])
+    need(rest, 2, "read <graph> <page|today|YYYY-MM-DD> [--json]")?
+    let t = page_target(open_graph(rest[0])?, rest[1])?
     if !t.exists { fail bad("page \"${t.name}\" has no file yet") }
-    std.sys.Stdio.write_out(grove.core.read_file(std.path.join(args[0], t.file))?)?
+    let data = grove.core.read_file(std.path.join(rest[0], t.file))?
+    if rest.len() == args.len() {
+        std.sys.Stdio.write_out(data)?
+        return
+    }
+    let version = grove.core.version_of(data.view_of())
+    print_json { mut w =>
+        w.begin_object()
+        w.field_str("page", t.name)
+        w.field_str("file", t.file)
+        w.field_str("version", version)
+        w.field_str("text", grove.core.text_of(data))
+        w.end_object()
+    }?
 }
 
 priv const MAX_INPUT: u64 = 1_073_741_824
@@ -145,15 +159,60 @@ priv fn read_input(file: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Stdio } fai
 
 priv fn end_line(mut data: Vec<u8>) { if data.len() > 0 && data[data.len() - 1] != '\n' { data.push('\n') } }
 
-/// Replaces a page's Markdown with a file's, or standard input's, making the page if it is new.
-priv fn cmd_write(args: [str])
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
-    need(args, 2, "write <graph> <page> [<file>|-]")?
-    let data = read_input(if args.len() > 2 { args[2] } else { "-" })?
+priv const WRITE_USAGE: str = "write <graph> <page> [<file>|-] [--if-version <version>|none]"
+
+/// The arguments of `write`: the graph, page and file, and the version asked for.
+priv fn write_args(args: [str]) -> (Vec<str>, Option<str>) fails { grove.core.Error } {
+    let rest: Vec<str> = []
+    let version: Option<str> = .None
+    let i: u64 = 0
+    while i < args.len() {
+        if args[i] == "--if-version" {
+            if i + 1 >= args.len() { fail usage(WRITE_USAGE) }
+            version = .Some(args[i + 1].clone())
+            i += 2
+            continue
+        }
+        rest.push(args[i].clone())
+        i += 1
+    }
+    need(rest, 2, WRITE_USAGE)?
+    (move rest, move version)
+}
+
+priv fn write_input(args: [str]) -> Vec<u8> needs { std.sys.Fs, std.sys.Stdio } fails { grove.core.Error, std.sys.IoError } {
+    let (rest, _) = write_args(args)?
+    let data = read_input(if rest.len() > 2 { rest[2] } else { "-" })?
     end_line(mut data)
-    let t = page_target(open_graph(args[0])?, args[1])?
-    let done = change_page(args[0], t) { _old => Option<Vec<u8>>.Some(data.clone()) }?
-    print_changed(done)?
+    data
+}
+
+/// Replaces a page's Markdown with a file's, or standard input's, making the page if it is new.
+/// With `--if-version`, only the version `read --json` gave is replaced.
+priv fn cmd_write(args: [str], move input: Option<Vec<u8>>)
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
+    let (rest, wanted) = write_args(args)?
+    let data = input ?? []
+    let t = page_target(open_graph(rest[0])?, rest[1])?
+    if wanted is .Some(v) { if !t.exists && v != "none" { fail bad("${t.name} has no file, so there is no version $v of it; nothing written") } }
+    let done = change_page(rest[0], t) { old =>
+        if wanted is .Some(v) {
+            let now = if t.exists { grove.core.version_of(old) } else { "none" }
+            if now != v { fail bad("${t.name} changed since you read it (it is version $now now); nothing written, read it again") }
+        }
+        Option<Vec<u8>>.Some(data.clone())
+    }?
+    if wanted is .None {
+        print_changed(done)?
+        return
+    }
+    let version = grove.core.version_of(data.view_of())
+    print_json { mut w =>
+        w.begin_object()
+        put_changed(mut w, done)
+        w.field_str("version", version)
+        w.end_object()
+    }?
 }
 
 /// Adds a block at the end of a page, as one line; only the new line is added to the file.
@@ -164,17 +223,8 @@ priv fn cmd_append(args: [str])
     if grove.core.trim(text).len() == 0 { fail bad("nothing to append") }
     let t = page_target(open_graph(args[0])?, args[1])?
     grove.core.inside(args[0], t.file)?
-    let path = std.path.join(args[0], t.file)
-    let raw: Vec<u8> = if t.exists { grove.core.read_file(path)? } else { [] }
-    let d = grove.core.parse(raw)
-    let _ = d.append(grove.core.ROOT, text, [])
-    let data = d.to_bytes()
-    end_line(mut data)
-    grove.core.make_dirs(grove.core.parent_dir(path))?
-    // Only the new line is added, so no backup; but not over a change made since the read.
-    let was: Option<[u8]> = if t.exists { .Some(raw.view_of()) } else { .None }
-    grove.core.replace_file(path, was, data)?
-    print_changed(Changed { page: t.name.clone(), file: t.file.clone(), created: !t.exists })?
+    let created = grove.core.add_blocks(args[0], t.file) { mut d => let _ = d.append(grove.core.ROOT, text, []) }?
+    print_changed(Changed { page: t.name.clone(), file: t.file.clone(), created })?
 }
 
 /// Moves a page's file to Trash; links to the page stay.
@@ -240,10 +290,29 @@ priv fn cmd_resolve(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Ta
 }
 
 priv fn cmd_search(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
-    need(args, 2, "search <graph> <query>")?
-    let g = open_graph(args[0])?
-    let pages = g.search_pages(args[1])
-    let blocks = g.search_blocks(args[1])
+    let text = "search <graph> <query> [--words] [--limit <n>]"
+    let rest: Vec<str> = []
+    let limit: u64 = 0
+    let any_order = false
+    let i: u64 = 0
+    while i < args.len() {
+        if args[i] == "--words" { any_order = true }
+        else if args[i] == "--limit" {
+            if i + 1 >= args.len() { fail usage(text) }
+            limit = args[i + 1].parse_u64() ?? 0
+            if limit == 0 { fail bad("--limit takes a number above 0") }
+            i += 1
+        } else { rest.push(args[i].clone()) }
+        i += 1
+    }
+    need(rest, 2, text)?
+    let g = open_graph(rest[0])?
+    let pages = if any_order { g.search_pages_words(rest[1]) } else { g.search_pages(rest[1]) }
+    let blocks = if any_order { g.search_blocks_words(rest[1]) } else { g.search_blocks(rest[1]) }
+    if limit > 0 {
+        pages.truncate(limit)
+        blocks.truncate(limit)
+    }
     print_json { mut w =>
         w.begin_object()
         put_strings(mut w, "pages", pages)
@@ -267,7 +336,7 @@ priv fn cmd_stats(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Task
 
 /// A day keeps its file, its date: a rename rewrites the links to its name, the other days' too.
 priv fn shared_name(name: str) -> grove.core.Error {
-    bad("\"$name\" is the name of more than one journal day: renaming one would change the links to all of them; nothing renamed. Choose a journal title format with the day, month and year")
+    bad("\"$name\" is the name of more than one journal day: renaming one would change the links to all of them; nothing renamed. Choose a journal date format with the day, month and year")
 }
 
 priv fn cmd_rename(args: [str])

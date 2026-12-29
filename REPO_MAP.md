@@ -1,4 +1,4 @@
-<!-- commit: 703f9be -->
+<!-- commit: 99469c3 -->
 # twig (repo grove) — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -14,6 +14,7 @@
 - CLI against recorded answers: `blood build grove.cli.main --release -o P`, `python3 tests/differential.py P`, `tests/differential_graph.py P` (`--record` rewrites `tests/expected/`)
 - exFAT/FAT32 images: `python3 tests/disks.py [test path]` or `-- <cmd>` (runs it with TMPDIR there)
 - Typing speed: `python3 tests/typing_time.py`
+- Concurrency and memory, black box: `python3 tests/memory.py P [--large N]` (`ONLY=<test>`; also under `tests/disks.py --`)
 - Package: `python3 packaging/package.py --out D`; then `python3 tests/update.py D [--from Grove.app]...` (published apps to update from)
 - Run (opens a window: not for agents): `blood run grove.app.main --release`
 
@@ -21,8 +22,10 @@
 - `core/` — outline engine, no UI. `doc`, `parse`, `serialize`, `ops`, `graph` (index, search, `keep_places`), `refs`.
   - `disk.blood` — atomic writes, `stat_follow` (`std.sys.Fs.stat` does not follow links: use it). `drive.blood` (FAT/exFAT, composed names), `hold.blood` (moves in place of a swap, `.recycle/replaced`).
   - `config.blood` — `grove/config.json`, logseq carry-over. `journal` (page names ↔ files). `trash`, `rename`, `rename_undo`.
+  - `lock` (writers take turns), `merge` (keeps another program's added lines beside unsaved typing).
+  - Shared memory: `memory` (remember, retract, init), `recall`, `memory_check`, `memory_import`, `connect` (agents' instruction blocks), `secrets`.
   - Readers, one each: `tagscan`, `fence`, `tagindex`. Supertags: `supertag`, `starter`, `fieldtype`, `fieldedit`, `fieldrename`, `reference`, `tagdelete`, `migrate`, `icons`.
-- `cli/` — the twig command (JSON; contract in SPEC.md). `guide.md` is its help and Claude Code's skill. `Twig cli …` runs it too.
+- `cli/` — the twig command (JSON; contract in SPEC.md). `memory.blood` + `memory_more.blood` are `remember`, `recall`, `memory`. `guide.md` is its help and Claude Code's skill. `Twig cli …` runs it too.
 - `app/` — the UI. `state` + `act` (pure), `store` (disk, `Effect`s), `follow` (reload), `rows`/`scene`/`paint` (what is drawn), `window` (draw, input), `main` (entry, `--shot`, `--timing`).
   - `edit`, `input`, `inline`, `layout`, `metrics`; `menu`, `panes` (right sidebar), `lists` (All pages, Trash), `table`, `types`, `definition`, `reference`, `diagrams`.
   - `settings`(+`_view`), `theme` (DESIGN.md), `shared` (copy to iCloud), `updates`, `agent`, `jobs`, `timing`.
@@ -49,4 +52,6 @@
 - A `Name: value` line is a field only where a tag on its block/page defines it. Tag chips use NBSP.
 - Unedited files are never rewritten; block edits change only their lines.
 - A failed save leaves the page unsaved: rename, delete, tag conversion refuse.
+- Every write holds `core.lock_folder`; its `std.os.Fd` must be given to `unlock` on every path (no `?` while held).
+- Memory commands write only in a folder marked `grove/memory.json`; tests set a temp `HOME`, never the real memory.
 - Don't re-add unasked: organizer, chat, publish, relations, cards, themes, tags directory, type popup, icon picker.

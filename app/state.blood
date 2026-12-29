@@ -126,11 +126,14 @@ pub enum Effect {
     ApplyTags
     OpenGraph { dir: str }
     InstallAgent { skill: bool }
+    /// The shared memory: the agents told about it, or no longer.
+    ConnectAgents { on: bool }
     LookAtAgent
     ChooseFolder
     /// The shared folder: chosen and opened, copied to, tried again.
     Drive { what: str, dir: str }
-    DateFormat { format: str }
+    /// `sure` once the links it breaks have been told and agreed to.
+    DateFormat { format: str, sure: bool }
     ForgetKeys
     CheckUpdate { asked: bool }
     /// Runs a program of the system's: its path and what it is given.
@@ -153,6 +156,8 @@ pub struct App {
     pub force_theme: str = ""
     pub look: Look
     pub home: str = ""
+    /// `GROVE_MEMORY`: the shared memory's folder whatever was chosen.
+    pub memory_said: str = ""
     /// This program's file.
     pub exe: str = ""
     pub agent: AgentState = AgentState {}
@@ -196,8 +201,14 @@ pub struct App {
     pub recent: Vec<str> = []
     /// They are as their file has them.
     pub recent_kept: bool = true
+    /// When a save first found another program writing in the folder; 0 when the last did not.
+    pub busy_since: i64 = 0
     pub trash_at: u64 = 0
     pub key_note: str = ""
+    /// The command `key_note` is about, so the message can stay clear of its row.
+    pub key_about: str = ""
+    /// How to take back the last key taken off another command, while its message shows.
+    pub key_undo: Option<KeyUndo> = .None
     pub m: Metrics = Metrics.new()
     pub favorites: Vec<str> = []
 
@@ -326,6 +337,10 @@ pub struct App {
 }
 
 /// `other` is a second answer beside yes, when there is one.
+/// The shortcuts as they were before a command took another's key: `ids` are the ones that
+/// changed, `said` what to say once they are back.
+pub struct KeyUndo { before: Vec<KeyChoice>, ids: Vec<str>, said: str }
+
 pub struct Asking { question: str, detail: str, yes: str, act: Act, other: str = "", other_act: Act = Act.Nothing }
 
 pub struct Finding { query: str = "", with: str = "", replacing: bool = false, at: u64 = 0, found: Vec<Match> = [], regex: bool = false, bad: str = "" }

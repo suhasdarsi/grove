@@ -32,9 +32,11 @@ test "another program's version is kept before a save goes over it" {
         assert h.at("one")
         h.type(" mine")
         grove.core.write_atomic("${h.dir}/pages/p.md", "- theirs\n")?
-        assert h.file("pages/p.md") == "- one mine\n"
+        // Both rewrote the one block: both versions are on the page.
+        assert h.file("pages/p.md") == "- one mine\n- theirs\n"
         let kept = names_in("${h.dir}/grove/bak/pages/p") ?? names_in("${h.dir}/grove/bak/p") ?? []
-        assert kept.len() == 1
+        // Without the "._" files FAT32 and exFAT keep beside each file.
+        assert [n.clone() for n in kept if !n.starts_with("._")].len() == 1
         // With nothing unsaved, theirs is taken in.
         h.key("Escape")
         grove.core.write_atomic("${h.dir}/pages/p.md", "- theirs again\n")?
@@ -121,10 +123,17 @@ test "a diagram is made only of a chart with something in it" {
     assert comparison("flowchart LR\nA-->B").len() == 0
 }
 
+/// Whether the file's disk has no swap (FAT, exFAT).
+priv fn no_swap(path: str) -> bool needs { grove.core.Drives } { grove.core.Drives.plain(grove.core.parent_dir(path)) }
+
 /// Another program removes the new page while a rename is rewriting a note that linked the old.
-layer NewPageGoes: grove.core.Moves needs { std.sys.Fs } {
-    fn publish(tmp: str, path: str) fails { std.sys.IoError } { std.sys.Fs.rename(tmp, path)? }
+layer NewPageGoes: grove.core.Moves needs { std.sys.Fs, grove.core.Drives } {
+    fn publish(tmp: str, path: str) fails { std.sys.IoError } {
+        std.sys.Fs.rename(tmp, path)?
+        if no_swap(path) && !path.ends_with("/New.md") { let _ = try std.sys.Fs.remove("${grove.core.parent_dir(path)}/New.md") }
+    }
     fn swap(a: str, b: str) fails { std.sys.IoError } {
+        if no_swap(b) { fail std.sys.io_of(std.os.ENOTSUP, b) }
         std.sys.Fs.exchange(a, b)?
         let _ = try std.sys.Fs.remove("${grove.core.parent_dir(b)}/New.md")
     }
@@ -178,18 +187,30 @@ test "a day's own Action Item block heads the carried tasks" {
 }
 
 /// The disk refuses to write `pages/Links.md`.
-layer LinksRefused: grove.core.Moves needs { std.sys.Fs } {
-    fn publish(tmp: str, path: str) fails { std.sys.IoError } { std.sys.Fs.rename(tmp, path)? }
+layer LinksRefused: grove.core.Moves needs { std.sys.Fs, grove.core.Drives } {
+    fn publish(tmp: str, path: str) fails { std.sys.IoError } {
+        // A new version on its way in; the old one can still be put back.
+        if no_swap(path) && tmp.ends_with(".tmp") && path.ends_with("pages/Links.md") { fail std.sys.io_of(std.os.EIO, path) }
+        std.sys.Fs.rename(tmp, path)?
+    }
     fn swap(a: str, b: str) fails { std.sys.IoError } {
+        if no_swap(b) { fail std.sys.io_of(std.os.ENOTSUP, b) }
         if b.ends_with("pages/Links.md") { std.sys.Fs.exchange("$a.none", b)? }
         std.sys.Fs.exchange(a, b)?
     }
 }
 
 /// As well as `pages/Links.md`, a journal already rewritten cannot be written back.
-layer NoWayBack: grove.core.Moves needs { std.sys.Fs, std.sys.FsSys } {
-    fn publish(tmp: str, path: str) fails { std.sys.IoError } { std.sys.Fs.rename(tmp, path)? }
+layer NoWayBack: grove.core.Moves needs { std.sys.Fs, std.sys.FsSys, grove.core.Drives } {
+    fn publish(tmp: str, path: str) fails { std.sys.IoError } {
+        if no_swap(path) && tmp.ends_with(".tmp") {
+            let back = !grove.core.text_of(grove.core.read_file(tmp) ?? []).contains("[[New]]")
+            if path.ends_with("pages/Links.md") || path.ends_with("2026_11_30.md") && back { fail std.sys.io_of(std.os.EIO, path) }
+        }
+        std.sys.Fs.rename(tmp, path)?
+    }
     fn swap(a: str, b: str) fails { std.sys.IoError } {
+        if no_swap(b) { fail std.sys.io_of(std.os.ENOTSUP, b) }
         let new = grove.core.text_of(grove.core.read_file(b) ?? []).contains("[[New]]")
         if b.ends_with("pages/Links.md") || b.ends_with("2026_11_30.md") && new { std.sys.Fs.exchange("$a.none", b)? }
         std.sys.Fs.exchange(a, b)?

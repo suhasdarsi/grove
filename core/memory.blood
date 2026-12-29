@@ -1,0 +1,845 @@
+/// The memory agents share: an ordinary folder of notes, apart from the person's own, with one
+/// page per thing, tagged by its kind. A fact is a block with `added::` and `source::` lines; one
+/// that no longer holds gets `replaced::` (and `replaced-by::`) and stays. Facts are only ever
+/// added to a page, so the window can merge them into what is being typed there.
+///
+/// Whoever calls [[remember]] or [[retract]] holds the folder's lock ([[lock_folder]]).
+namespace grove.core
+
+/// What makes a folder a memory: without it nothing is remembered there.
+pub const MEMORY_MARK: str = "grove/memory.json"
+pub const KINDS: [str; 7] = ["Person", "Organization", "Project", "Topic", "Decision", "Preference", "Resource"]
+pub const RULES_PAGE: str = "Memory rules"
+pub const INDEX_PAGE: str = "Index"
+pub const LOG_PAGE: str = "Log"
+/// The longest fact, in bytes: longer is a document, not a fact.
+pub const MAX_FACT: u64 = 2000
+
+/// Where the chosen memory folder is kept.
+priv fn chosen_file(home: str) -> str { "$home/Library/Application Support/Grove/memory.json" }
+
+/// The memory folder: `GROVE_MEMORY`, the one chosen with `memory init`, or
+/// ~/Documents/Twig Memory.
+pub fn memory_folder() -> str needs { std.sys.Fs, std.sys.Env } fails { Error } {
+    if std.sys.Env.var_non_empty("GROVE_MEMORY") is .Some(dir) { return dir.clone() }
+    let home = std.sys.Env.var_non_empty("HOME") ?? ""
+    if home.len() == 0 { fail Error.new("$$HOME is not defined") }
+    memory_folder_of(home)
+}
+
+/// The memory folder of the person at `home`, when `GROVE_MEMORY` says nothing.
+pub fn memory_folder_of(home: str) -> str needs { std.sys.Fs } {
+    if (try std.sys.Fs.read(chosen_file(home))) is .Ok(data) {
+        if (try std.json.Value.parse_bytes(data)) is .Ok(v) {
+            if v.get_view("folder") is .Some(f) { let dir = f.as_str() ?? ""; if dir.len() > 0 { return dir.clone() } }
+        }
+    }
+    "$home/Documents/Twig Memory"
+}
+
+pub fn is_memory(dir: str) -> bool needs { std.sys.Fs } { (try stat_follow("$dir/$MEMORY_MARK")) is .Ok(_) }
+
+/// Fails unless `dir` is a memory folder, so that nothing is remembered among the person's notes.
+pub fn need_memory(dir: str) needs { std.sys.Fs } fails { Error } {
+    if !is_memory(dir) { fail Error.new("there is no memory folder at $dir yet; make it with: twig memory init") }
+}
+
+priv fn rules_text() -> str {
+    "- ## What this is\n\t- A memory that AI agents on this Mac share. Read and correct it like any other notes.\n- ## What to save\n\t- Facts, decisions and preferences that will matter in a later session: who is who, how a project works, what was chosen and why, what the person likes.\n\t- One fact to a block, in a sentence that reads on its own.\n- ## What not to save\n\t- Passwords, keys, tokens or private keys. Say where a secret is kept, never what it is.\n\t- Other people's private details that the work does not need.\n\t- What the code or its history already says, and what matters only in today's session.\n- ## The shape\n\t- One page to a thing, tagged #Person, #Organization, #Project, #Topic, #Decision, #Preference or #Resource. `Aliases:` lists its other names.\n\t- A fact carries `added::` and `source::`. One that no longer holds keeps its text and gets `replaced::`, with `replaced-by::` pointing at the fact that took its place.\n\t- [[$INDEX_PAGE]] lists every page and [[$LOG_PAGE]] what changed. Both are kept by `twig remember`.\n"
+}
+
+priv fn index_text() -> str { "- Every page in this memory, by kind. `twig remember` keeps this list.\n" }
+
+priv fn log_text() -> str { "- What was remembered, replaced and retracted, oldest first.\n" }
+
+priv fn kind_text(kind: str) -> str {
+    let more = match kind {
+        "Person" => "\t- Role:\n",
+        "Project" => "\t- Status:\n",
+        "Decision" => "\t- Project:\n",
+        "Resource" => "\t- Where:\n",
+        _ => "",
+    }
+    "- Supertag fields\n  supertag-template:: true\n\t- Aliases:\n$more"
+}
+
+/// The kind a word names, however it is written: `people`, `org`, `decision`.
+pub fn kind_of(typed: str) -> Option<str> {
+    let t = lower(trim(typed).to_owned())
+    let name = match t.clone() {
+        "person" | "people" => "Person",
+        "organization" | "organisation" | "org" | "company" | "team" | "organizations" => "Organization",
+        "project" | "projects" => "Project",
+        "topic" | "topics" | "concept" | "definition" => "Topic",
+        "decision" | "decisions" => "Decision",
+        "preference" | "preferences" => "Preference",
+        "resource" | "resources" | "reference" | "tool" => "Resource",
+        _ => "",
+    }
+    if name.len() == 0 { .None } else { .Some(name.clone()) }
+}
+
+/// The heading a kind's pages are listed under in the index.
+pub fn plural_of(kind: str) -> str {
+    match kind { "Person" => "People", _ => "${kind}s" }
+}
+
+/// A name as names are matched: composed, without case, spaces, hyphens or underscores, so
+/// "Twig App", "twig-app" and "TwigApp" are one. Between two digits they stay, as a dot does:
+/// "Release 1 1" and "Release 1.1" are not "Release 11", nor ".NET" "Net".
+pub fn name_key(name: str) -> str needs { Drives } {
+    let low = lower(Drives.composed(trim(name).to_owned()))
+    let out = ""
+    let apart = false
+    for c in low.chars() {
+        let one = ""
+        std.text.push_scalar(mut one, c)
+        if one == " " || one == "-" || one == "_" || one == "\t" || one == "\u{a0}" { apart = true; continue }
+        if apart && out.len() > 0 && std.text.is_ascii_digit(out.byte(out.len() - 1)) && one.len() == 1 && std.text.is_ascii_digit(one.byte(0)) { out.push(" ") }
+        apart = false
+        out.push(one)
+    }
+    // "Acme Inc." is "Acme Inc".
+    while out.len() > 1 && out.ends_with(".") { out = out[..out.len() - 1].clone() }
+    if out.len() == 0 { low } else { out }
+}
+
+/// A fact as facts are matched: without case, repeated spaces or its closing full stop.
+pub fn fact_key(text: str) -> str {
+    let out = lower(std.text.join(std.text.split_whitespace(text), " "))
+    while out.len() > 0 && (out.ends_with(".") || out.ends_with("!") || out.ends_with(" ")) { out = out[..out.len() - 1].clone() }
+    out
+}
+
+/// One fact on a page.
+pub struct Fact {
+    /// Its block, to change it.
+    pub block: u32 = 0
+    pub id: str = ""
+    pub text: str
+    pub added: str = ""
+    pub source: str = ""
+    /// Set once it no longer holds.
+    pub replaced: str = ""
+    /// The id of the fact that took its place.
+    pub replaced_by: str = ""
+    /// The headings and lines it is written under, outermost first: part of what it says.
+    pub under: Vec<str> = []
+    /// Words on the page that are not a fact to correct: a heading with nothing under it, or
+    /// text outside the outline.
+    pub plain: bool = false
+}
+
+/// One thing the memory has a page of.
+pub struct Entity {
+    /// Its page's number in the graph.
+    pub page: u32
+    pub name: str
+    /// Its kind, or "" for a page the person made without one.
+    pub kind: str = ""
+    pub file: str = ""
+    pub aliases: Vec<str> = []
+    /// The header's `Name: value` lines.
+    pub fields: Vec<(str, str)> = []
+    pub facts: Vec<Fact> = []
+}
+
+/// Pages that are the memory's own, not things it remembers.
+pub fn is_reserved(name: str) -> bool {
+    if same_name(name, RULES_PAGE) || same_name(name, INDEX_PAGE) || same_name(name, LOG_PAGE) || same_name(name, ACTION_ITEM) { return true }
+    for k in KINDS { if same_name(name, k) { return true } }
+    false
+}
+
+priv fn prop_of(b: Block, key: str) -> str {
+    for p in b.props { if p.key == key { return p.value.clone() } }
+    ""
+}
+
+/// `## Title` as its depth and title.
+priv fn markdown_heading(line: str) -> Option<(u64, str)> {
+    let t = trim(line).to_owned()
+    let n: u64 = 0
+    while n < t.len() && t.byte(n) == '#' { n += 1 }
+    if n == 0 || n > 6 || n == t.len() || t.byte(n) != ' ' { return .None }
+    .Some((n, trim(t[n..]).to_owned()))
+}
+
+/// Whether a block was written as a fact, by `remember` or an import.
+priv fn saved(b: Block) -> bool { prop_of(b, "source").len() > 0 || prop_of(b, "added").len() > 0 }
+
+priv fn one_line(text: str) -> str { std.text.join(std.text.split_whitespace(text), " ") }
+
+/// A line a fact is under, as recall says it.
+priv fn above_line(text: str) -> str {
+    let t = one_line(text)
+    if t.len() <= 200 { return t }
+    let cut: u64 = 200
+    while cut > 0 && !t.is_char_boundary(cut) { cut -= 1 }
+    "${t[..cut]}…"
+}
+
+/// The headings in force outside the outline, outermost first.
+priv struct Flat {
+    open: Vec<(u64, str)> = []
+}
+
+/// Reads lines outside the outline: headings cover what follows, other text is found as it is.
+priv fn outside(text: str, block: u32, mut flat: Flat, mut out: Vec<Fact>) {
+    for line in std.text.split(text, "\n") {
+        let t = trim(line).to_owned()
+        if t.len() == 0 { continue }
+        if markdown_heading(t) is .Some((depth, title)) {
+            while flat.open.len() > 0 && flat.open[flat.open.len() - 1].0 >= depth { let _ = flat.open.try_pop() }
+            flat.open.push((depth, title))
+            continue
+        }
+        out.push(Fact { block, text: t.clone(), under: [h.clone() for (_, h) in flat.open.view_of()], plain: true })
+    }
+}
+
+/// The facts of a page, in the order they are written.
+fn facts_of(d: Doc, mut out: Vec<Fact>) {
+    let flat = Flat {}
+    let top = d.children(ROOT)
+    if top.len() > 0 && d.at(top[0]).pre {
+        // The header: tags and `Name: value` lines are read as the page's, not as its text.
+        let rest: Vec<str> = []
+        for line in std.text.split(d.at(top[0]).content, "\n") {
+            let t = trim(line).to_owned()
+            if markdown_heading(t) is .None && (t.starts_with("#") || std.text.find_byte_in(t, 0, t.len(), ':') < t.len()) { continue }
+            rest.push(t)
+        }
+        outside(std.text.join(rest, "\n"), top[0], mut flat, mut out)
+    }
+    facts_under(d, ROOT, "", [], mut flat, mut out)
+}
+
+priv fn facts_under(d: Doc, parent: u32, gone: str, above: Vec<str>, mut flat: Flat, mut out: Vec<Fact>) {
+    for kid in d.children(parent) {
+        let b = d.at(kid)
+        if b.pre { continue }
+        let replaced = prop_of(b, "replaced")
+        let by = prop_of(b, "replaced-by")
+        if replaced.len() == 0 && by.len() > 0 { replaced = "yes" }
+        // What hangs under a replaced fact went with it.
+        if replaced.len() == 0 { replaced = gone.clone() }
+        if by.starts_with("((") && by.ends_with("))") { by = by[2..by.len() - 2].clone() }
+        let written = saved(b)
+        let t = trim(b.content).to_owned()
+        let query = !written && t.starts_with("#[[") && t.contains("]] |")
+        let heading = if written { Option<(u64, str)>.None } else { markdown_heading(t) }
+        let holds = false
+        for c in d.children(kid) { if trim(d.at(c).content).len() > 0 { holds = true } }
+        let here: Vec<str> = []
+        // A heading written outside the outline covers what was not saved by `remember`.
+        if parent == ROOT && !written { for (_, h) in flat.open.view_of() { here.push(h.clone()) } }
+        for a in above { here.push(a.clone()) }
+        if t.len() > 0 && !query && !(heading is .Some(_) && holds) {
+            out.push(Fact { block: kid, id: b.id.clone(), text: t.clone(), added: prop_of(b, "added"), source: prop_of(b, "source"), replaced: replaced.clone(), replaced_by: by, under: here.clone(), plain: heading is .Some(_) })
+        }
+        if t.len() > 0 && !query {
+            let words = match heading { .Some((_, title)) => title.clone(), .None => t.clone() }
+            here.push(above_line(words))
+        }
+        // Text between blocks, which the outline keeps and does not show as one.
+        let after = text_of(b.tail.view_of())
+        if trim(after).len() > 0 { outside(after, kid, mut flat, mut out) }
+        facts_under(d, kid, replaced, here, mut flat, mut out)
+    }
+}
+
+/// The text before a page's first bullet, line by line.
+priv fn header_lines(d: Doc) -> Vec<str> {
+    let top = d.children(ROOT)
+    if top.len() == 0 || !d.at(top[0]).pre { return [] }
+    std.text.split(d.at(top[0]).content, "\n")
+}
+
+/// The tags and `Name: value` lines of a page's header.
+priv fn read_header_of(d: Doc) -> (str, Vec<(str, str)>) {
+    let kind = ""
+    let fields: Vec<(str, str)> = []
+    for line in header_lines(d) {
+        let t = trim(line).to_owned()
+        if t.starts_with("#") {
+            for tag in scan_tags(t) { if kind.len() == 0 { if kind_of(tag) is .Some(k) { if same_name(k, tag) { kind = k.clone() } } } }
+            continue
+        }
+        let colon = std.text.find_byte_in(t, 0, t.len(), ':')
+        if colon > 0 && colon < t.len() {
+            let value = trim(t[colon + 1..].clone()).to_owned()
+            // `key:: value` is a property of an older sort, not a field.
+            if !value.starts_with(":") { fields.push((t[..colon].clone(), value)) }
+        }
+    }
+    (kind, move fields)
+}
+
+priv fn split_aliases(value: str) -> Vec<str> {
+    [trim(a).to_owned() for a in std.text.split(value, ",") if trim(a).len() > 0]
+}
+
+/// Every thing the memory has, from its pages.
+pub fn entities(g: Graph) -> Vec<Entity> {
+    let out: Vec<Entity> = []
+    for i in 0..g.pages.len() {
+        let p = g.pages[i]
+        if !p.has_file() || p.journal || is_reserved(p.name) { continue }
+        let (kind, fields) = read_header_of(p.doc)
+        let e = Entity { page: i.to_u32(), name: p.name.clone(), kind, file: p.file.clone() }
+        for (name, value) in fields.view_of() { if same_name(name, "Aliases") { e.aliases = split_aliases(value) } }
+        e.fields = move fields
+        facts_of(p.doc, mut e.facts)
+        out.push(move e)
+    }
+    out
+}
+
+// ---- remembering
+
+/// Who says it.
+pub struct Source {
+    pub agent: str = ""
+    pub project: str = ""
+    pub thread: str = ""
+}
+
+pub fn Source.line(s: Source) -> str {
+    // Each part is held to one line: none can start a line, a block or a property of its own.
+    let agent = one_line(fact_line(s.agent))
+    let project = one_line(fact_line(s.project))
+    let thread = one_line(fact_line(s.thread))
+    let parts: Vec<str> = [if agent.len() > 0 { agent } else { "unknown" }]
+    if project.len() > 0 { parts.push("project $project") }
+    if thread.len() > 0 { parts.push("thread $thread") }
+    std.text.join(parts, " · ")
+}
+
+/// What to remember.
+pub struct Note {
+    pub kind: str
+    pub name: str
+    pub fact: str
+    pub aliases: Vec<str> = []
+    pub source: Source = Source {}
+    /// The fact this one takes the place of: its id, the start of it, or its text.
+    pub replaces: str = ""
+    /// Say a fact again that was replaced before.
+    pub again: bool = false
+}
+
+/// What [[remember]] did.
+pub struct Remembered {
+    /// `created`, `added`, `replaced`, `known` or `was-replaced`.
+    pub action: str
+    pub page: str
+    pub kind: str
+    /// The fact's id: the new one, or the one already there.
+    pub id: str = ""
+    pub replaced: str = ""
+    /// The lines the new fact is written under: it takes the place of one that was.
+    pub under: Vec<str> = []
+    /// Pages with a name close to this one, when a page was made.
+    pub similar: Vec<str> = []
+    pub aliases_added: Vec<str> = []
+    /// What was not done that was asked, or did not stop the fact being saved.
+    pub warnings: Vec<str> = []
+}
+
+/// When something happens: `day` is `YYYY-MM-DD`, `time` `HH:MM`, and `id` a new block's.
+pub struct Now {
+    pub day: str
+    pub time: str
+    pub id: str
+}
+
+/// Text as one line of a block holds it, to the letter: a line break becomes a space and the
+/// blanks at its ends go. Nothing else changes; what a block can't hold as written is refused.
+pub fn fact_line(text: str) -> str {
+    let out = text.replace("\r\n", " ")
+    for end in ["\n", "\r", "\u{b}", "\u{c}", "\u{85}", "\u{2028}", "\u{2029}"] { out = out.replace(end, " ") }
+    trim(out).to_owned()
+}
+
+priv fn check_name(name: str, format: str) -> str needs { Drives } fails { Error } {
+    let n = Drives.composed(std.text.join(std.text.split_whitespace(name), " "))
+    if n.len() == 0 { fail Error.new("no name given") }
+    // A bracket in a name breaks the links to it.
+    if n.contains("[") || n.contains("]") || n.starts_with("#") { fail Error.new("a name can't hold square brackets, or start with #: \"$n\"") }
+    if is_reserved(n) || same_name(n, "today") || read_journal_name(n, format) is .Some(_) || (try read_date(n)) is .Ok(_) {
+        fail Error.new("\"$n\" is a page the memory uses itself; choose another name")
+    }
+    if file_name(n).len() > 250 { fail Error.new("that name is too long for a file") }
+    n
+}
+
+/// The one thing a name means: by its own name first, then by an alias. None when nothing has
+/// it; fails when several do.
+pub fn find_entity(all: Vec<Entity>, name: str) -> Option<u64> needs { Drives } fails { Error } {
+    let want = name_key(name)
+    for by_alias in [false, true] {
+        let found: Vec<u64> = []
+        for i in 0..all.len() {
+            if !by_alias { if name_key(all[i].name) == want { found.push(i) } }
+            else { for a in all[i].aliases { if name_key(a) == want { found.push(i); break } } }
+        }
+        if found.len() == 1 { return .Some(found[0]) }
+        if found.len() > 1 {
+            // Its own spelling settles it.
+            for i in found { if same_name(all[i].name, name) { return .Some(i) } }
+            fail Error.new("\"$name\" could be ${std.text.join([all[i].name.clone() for i in found], " or ")}; name the page itself, and merge them if they are one")
+        }
+    }
+    .None
+}
+
+/// Whether two names differ in a letter or two.
+pub fn close_names(a: str, b: str) -> bool {
+    let x = [c for c in a.chars()]
+    let y = [c for c in b.chars()]
+    let short = std.num.min(x.len(), y.len())
+    if short < 4 { return false }
+    let allow: u64 = if short >= 8 { 2 } else { 1 }
+    let gap = std.num.max(x.len(), y.len()) - short
+    if gap > allow { return false }
+    let row: Vec<u64> = [j for j in 0..y.len() + 1]
+    for i in 1..x.len() + 1 {
+        let before = row[0]
+        row[0] = i
+        for j in 1..y.len() + 1 {
+            let keep = row[j]
+            let cost: u64 = if x[i - 1] == y[j - 1] { 0 } else { 1 }
+            row[j] = std.num.min(std.num.min(row[j] + 1, row[j - 1] + 1), before + cost)
+            before = keep
+        }
+    }
+    row[y.len()] <= allow
+}
+
+/// Whether one name's words are all in the other's: "Harbor" and "Harbor Billing".
+priv fn within_words(a: str, b: str) -> bool {
+    let x = std.text.split_whitespace(lower(a))
+    let y = std.text.split_whitespace(lower(b))
+    let (few, many) = if x.len() <= y.len() { (x, y) } else { (y, x) }
+    if few.len() == 0 || few.len() == many.len() { return false }
+    for w in few { if !many.contains(w) { return false } }
+    true
+}
+
+priv fn similar_to(all: Vec<Entity>, name: str) -> Vec<str> needs { Drives } {
+    let want = name_key(name)
+    let out: Vec<str> = []
+    for e in all {
+        if out.len() >= 3 { break }
+        if close_names(name_key(e.name), want) || within_words(e.name, name) { out.push(e.name.clone()) }
+    }
+    out
+}
+
+/// The fact an id, its first six letters or more, or its very words name. Words said on more
+/// than one page are looked for on the page `on` first.
+priv fn find_fact(all: Vec<Entity>, named: str, on: u64) -> (u64, u64) fails { Error } {
+    let want = lower(trim(named).to_owned())
+    while want.starts_with("(") || want.starts_with("[") { want = want[1..].clone() }
+    while want.ends_with(")") || want.ends_with("]") { want = want[..want.len() - 1].clone() }
+    let found: Vec<(u64, u64)> = []
+    for i in 0..all.len() {
+        for k in 0..all[i].facts.len() {
+            let f = all[i].facts[k]
+            if want.len() >= 6 && f.id.len() > 0 && f.id.starts_with(want) { found.push((i, k)) }
+        }
+    }
+    if found.len() == 0 {
+        let key = fact_key(named)
+        for i in 0..all.len() {
+            for k in 0..all[i].facts.len() {
+                let f = all[i].facts[k]
+                if f.replaced.len() == 0 && !f.plain && fact_key(f.text) == key { found.push((i, k)) }
+            }
+        }
+        let here = [(i, k) for (i, k) in found.view_of() if i == on]
+        if here.len() > 0 { found = move here }
+    }
+    if found.len() == 0 { fail Error.new("no fact has that id or those words; `twig recall` shows each fact's id") }
+    if found.len() > 1 { fail Error.new("${found.len()} facts match; give more of the id") }
+    found[0]
+}
+
+/// The fact that now holds in place of a replaced one, following each replacement.
+priv fn holds_now(all: Vec<Entity>, id: str) -> Option<(u64, u64)> {
+    let want = id.clone()
+    for _ in 0..64 {
+        if want.len() == 0 { break }
+        let next = ""
+        for i in 0..all.len() {
+            for k in 0..all[i].facts.len() {
+                let f = all[i].facts[k]
+                if f.id != want { continue }
+                if f.replaced.len() == 0 { return .Some((i, k)) }
+                next = f.replaced_by.clone()
+            }
+        }
+        want = next
+    }
+    .None
+}
+
+/// The one current block of a page that is the fact `f`, as the page reads now.
+priv fn found_again(d: Doc, f: Fact) -> u32 fails { Error } {
+    let now_facts: Vec<Fact> = []
+    facts_of(d, mut now_facts)
+    let mine: Vec<u32> = []
+    for x in now_facts {
+        if x.replaced.len() > 0 || x.plain || x.id != f.id || fact_key(x.text) != fact_key(f.text) { continue }
+        // Without an id of its own, a fact is told by where it is written.
+        if f.id.len() == 0 && std.text.join(x.under, "\n") != std.text.join(f.under, "\n") { continue }
+        mine.push(x.block)
+    }
+    if mine.len() != 1 { fail Error.new("that fact changed meanwhile, or is written twice; nothing written. See `twig recall` and give its id") }
+    mine[0]
+}
+
+/// Where a block sits: its parent ([[ROOT]] at the top) and its place under it.
+priv fn place_under(d: Doc, parent: u32, block: u32) -> Option<(u32, u64)> {
+    let kids = d.children(parent)
+    for i in 0..kids.len() {
+        if kids[i] == block { return .Some((parent, i)) }
+        if place_under(d, kids[i], block) is .Some(at) { return .Some(at) }
+    }
+    .None
+}
+
+/// A fact's block, after `was` when that is written under another, else at the end of the page.
+/// Its words go in to the letter.
+priv fn add_fact(mut d: Doc, was: Option<u32>, text: str, move props: Vec<Prop>) -> u32 {
+    let parent = ROOT
+    let after: u64 = 0
+    if was is .Some(b) {
+        if place_under(d, ROOT, b) is .Some((p, i)) { parent = p; after = i + 1 }
+    }
+    let id = d.append(parent, "", move props)
+    d.set_content(id, text)
+    if parent != ROOT {
+        d.remove_child(parent, d.children(parent).len() - 1)
+        d.insert_child(parent, after, id)
+    }
+    id
+}
+
+/// The bytes of a page's file as they are, for [[replace_file]] to check against.
+priv fn page_bytes(dir: str, rel: str) -> Vec<u8> needs { std.sys.Fs } fails { Error } {
+    let path = std.path.join(dir, rel)
+    if cloud_placeholder(path) { fail Error.new("$rel is only in iCloud just now; download the memory folder in Finder first. Nothing was written.") }
+    read_file(path)?
+}
+
+priv fn set_prop(mut d: Doc, block: u32, key: str, value: str) {
+    d.blocks[block.to_u64()].props.retain { p => p.key != key }
+    d.blocks[block.to_u64()].props.push(Prop { key: key.clone(), value: value.clone() })
+    d.touch(block)
+}
+
+/// A block's id, giving it one when it has none: one the person wrote by hand.
+priv fn id_of(mut d: Doc, block: u32, fresh: str) -> str {
+    if d.at(block).id.len() > 0 { return d.at(block).id.clone() }
+    d.blocks[block.to_u64()].id = fresh.clone()
+    set_prop(mut d, block, "id", fresh)
+    fresh.clone()
+}
+
+/// The index's link to a page, under its kind's heading, added when it is not there.
+pub fn index_link(dir: str, name: str, kind: str) needs { std.sys.Fs, Moves, Drives } fails { Error } {
+    let rel = "pages/$INDEX_PAGE.md"
+    let there = try read_file(std.path.join(dir, rel))
+    if there is .Ok(raw) {
+        let d = parse(raw)
+        let linked = false
+        d.walk { id, _path => for r in d.at(id).page_refs { if same_name(r, name) { linked = true } } }
+        if linked { return }
+    }
+    let heading = "## ${plural_of(if kind.len() > 0 { kind } else { "Topic" })}"
+    let _ = add_blocks(dir, rel) { mut d =>
+        let under = ROOT
+        let found = false
+        for id in d.children(ROOT) { if trim(d.at(id).content) == heading { under = id; found = true; break } }
+        if !found { under = d.append(ROOT, heading, []) }
+        let _ = d.append(under, "[[$name]]", [])
+    }?
+}
+
+priv fn log_line(dir: str, line: str) needs { std.sys.Fs, Moves, Drives } fails { Error } {
+    let _ = add_blocks(dir, "pages/$LOG_PAGE.md") { mut d => let _ = d.append(ROOT, line, []) }?
+}
+
+priv fn shortened(text: str) -> str {
+    if text.len() <= 100 { return text.clone() }
+    let cut: u64 = 100
+    while cut > 0 && !text.is_char_boundary(cut) { cut -= 1 }
+    "${text[..cut]}…"
+}
+
+/// Saves a fact on the page of the thing it is about, making the page when nothing has that name
+/// or alias, and keeps the index and log. A fact already there is not said twice. Writes
+/// nothing when anything in the note looks like a credential.
+pub fn remember(dir: str, n: Note, now: Now) -> Remembered needs { std.sys.Fs, std.tasks.Tasks, Moves, Drives } fails { Error } {
+    need_memory(dir)?
+    // Before anything that might say an argument back.
+    refuse_secrets([n.kind.clone()])?
+    let kind = kind_of(n.kind) ?? fail Error.new("no kind \"${n.kind}\"; one of ${std.text.join(KINDS.to_vec(), ", ")}")
+    let text = fact_line(n.fact)
+    if text.starts_with("```") || text.starts_with("~~~") { fail Error.new("a fact can't open with ``` or ~~~, which starts a code block; start it with words") }
+    let parts: Vec<str> = [n.name.clone(), n.fact.clone(), text.clone(), n.source.agent.clone(), n.source.project.clone(), n.source.thread.clone()]
+    for a in n.aliases { parts.push(a.clone()) }
+    refuse_secrets(parts)?
+    if text.len() == 0 { fail Error.new("no fact given") }
+    if text.len() > MAX_FACT { fail Error.new("that fact is ${text.len()} bytes; save it as several shorter ones (at most $MAX_FACT)") }
+    let g = load_graph(dir)?
+    let name = check_name(n.name, g.format)?
+    let aliases: Vec<str> = []
+    for a in n.aliases {
+        let one = std.text.join(std.text.split_whitespace(a), " ")
+        if one.contains(",") || one.contains("[[") { fail Error.new("an alias can't hold a comma or [[: \"$one\"") }
+        if one.len() > 0 { aliases.push(one) }
+    }
+    let all = entities(g)
+    let at = find_entity(all, name)?
+    // A name nothing has, given with a name another page has, could be either thing: neither is
+    // guessed.
+    if at is .None {
+        for a in aliases {
+            if find_entity(all, a)? is .Some(i) {
+                fail Error.new("\"$name\" has no page, and its alias \"$a\" already names ${all[i].name}; nothing written. If they are one thing, remember this under \"${all[i].name}\" with --alias \"$name\"; if not, leave that alias out")
+            }
+        }
+    }
+    let out = Remembered { action: "added", page: name.clone(), kind: kind.clone() }
+    let rel = ""
+    let target = all.len()
+    if at is .Some(i) {
+        target = i
+        out.page = all[i].name.clone()
+        rel = all[i].file.clone()
+        if all[i].kind.len() > 0 && all[i].kind != kind { out.warnings.push("${all[i].name} is a ${all[i].kind}; kept as that") }
+        out.kind = if all[i].kind.len() > 0 { all[i].kind.clone() } else { kind.clone() }
+        if !same_name(all[i].name, name) && name_key(all[i].name) != name_key(name) { out.warnings.push("\"$name\" is ${all[i].name}") }
+        // The same words may be another page's name or alias too: said, not guessed at.
+        for j in 0..all.len() {
+            if j != i && names_match(all[j].name, all[j].aliases, name_key(name)) { out.warnings.push("\"$name\" also names ${all[j].name}; this went on ${all[i].name}") }
+        }
+    } else {
+        g.unambiguous(name)?
+        rel = file_for(name, g.format)
+        if (try std.sys.Fs.lstat(std.path.join(dir, rel))) is .Ok(_) { fail Error.new("$rel is there but is not a page Twig reads; nothing changed") }
+        out.action = "created"
+        out.similar = similar_to(all, name)
+    }
+    let replaced = ""
+    let taken_from: Option<Fact> = .None
+    // A current fact on this page that says the same, wherever it is written.
+    let said: Option<u64> = .None
+    if n.replaces.len() > 0 {
+        let (i, k) = find_fact(all, n.replaces, target)?
+        if target != i { fail Error.new("that fact is on the page ${all[i].name}; remember the new one there") }
+        let f = all[i].facts[k]
+        if f.plain { fail Error.new("that is not a saved fact; remember the new one without --replaces") }
+        if f.replaced.len() > 0 {
+            // Two agents correcting one fact: the second is told what holds now.
+            let .Some((j, m)) = holds_now(all, f.replaced_by) else { fail Error.new("that fact was already taken back (${f.replaced}); remember the new one without --replaces") }
+            let newer = all[j].facts[m]
+            if fact_key(newer.text) != fact_key(text) { fail Error.new("that fact was already replaced, by [${short_id(newer.id)}] on ${all[j].name}: \"${shortened(one_line(newer.text))}\". To correct that one, give --replaces ${short_id(newer.id)}") }
+            out.action = "known"
+            out.id = newer.id.clone()
+        } else {
+            if fact_key(f.text) == fact_key(text) { fail Error.new("the new fact says what the old one does; nothing changed") }
+            for m in 0..all[i].facts.len() {
+                let other = all[i].facts[m]
+                if m != k && !other.plain && other.replaced.len() == 0 && fact_key(other.text) == fact_key(text) { said = .Some(m) }
+            }
+            taken_from = .Some(f.clone())
+            out.action = "replaced"
+        }
+    }
+    // Said already. Under another line it may say something else, so only a fact that stands on
+    // its own counts.
+    if target < all.len() && taken_from is .None && out.action != "known" {
+        let beneath: Vec<str> = []
+        for f in all[target].facts {
+            if f.plain || fact_key(f.text) != fact_key(text) { continue }
+            if f.under.len() > 0 { beneath = f.under.clone(); continue }
+            if f.replaced.len() == 0 {
+                out.action = "known"
+                out.id = f.id.clone()
+                break
+            }
+            if !n.again {
+                out.action = "was-replaced"
+                out.id = f.replaced_by.clone()
+                out.warnings.push("this was replaced on ${f.replaced}; give --again if it holds once more")
+            }
+        }
+        if out.action == "added" && beneath.len() > 0 { out.warnings.push("the same words are on this page under \"${std.text.join(beneath, " › ")}\"; this one was saved on its own") }
+    }
+    let old: Vec<u8> = if target < all.len() { page_bytes(dir, rel)? } else { [] }
+    let fresh = if target < all.len() { old.clone() } else {
+        let head: [u8] = "#$kind\n"
+        head.to_vec()
+    }
+    let d = parse(fresh.view_of())
+    // Its other names.
+    let have: Vec<str> = if target < all.len() { all[target].aliases.clone() } else { [] }
+    let known_names: Vec<str> = [name_key(out.page)]
+    for a in have { known_names.push(name_key(a)) }
+    let wanted = aliases.clone()
+    // The name it was asked for, when that found another page by an alias, is known already.
+    for a in wanted {
+        if known_names.contains(name_key(a)) { continue }
+        let taken = ""
+        for i in 0..all.len() {
+            if i == target { continue }
+            if name_key(all[i].name) == name_key(a) { taken = all[i].name.clone() }
+            for b in all[i].aliases { if name_key(b) == name_key(a) { taken = all[i].name.clone() } }
+        }
+        if taken.len() > 0 { out.warnings.push("\"$a\" already names $taken, so it was not added as an alias"); continue }
+        known_names.push(name_key(a))
+        have.push(a.clone())
+        out.aliases_added.push(a.clone())
+    }
+    let untagged = target < all.len() && all[target].kind.len() == 0
+    let write_text = out.action != "known" && out.action != "was-replaced" && said is .None
+    if target == all.len() && !write_text { fail Error.new("nothing to write") }
+    if out.aliases_added.len() > 0 || untagged || target == all.len() {
+        let defs = g.defs()
+        if untagged || target == all.len() {
+            let _ = d.add_page_tag(out.kind, mut defs)?
+        }
+        if have.len() > 0 {
+            let _ = d.set_page_field("Aliases", std.text.join(have, ", "), mut defs)?
+        }
+        defs.settled()?
+    }
+    let id = now.id.clone()
+    // The old fact's block, found again in the page as just read.
+    let was: Option<u32> = .None
+    if taken_from is .Some(f) { was = .Some(found_again(d, f)?) }
+    if said is .Some(m) {
+        // What takes its place is on the page already.
+        let block = found_again(d, all[target].facts[m])?
+        id = id_of(mut d, block, "s-${now.id}")
+        out.id = id.clone()
+    }
+    if was is .Some(b) {
+        set_prop(mut d, b, "replaced", now.day)
+        replaced = id_of(mut d, b, "r-${now.id}")
+        set_prop(mut d, b, "replaced-by", "(($id))")
+        out.replaced = replaced.clone()
+    }
+    if write_text {
+        let new = add_fact(mut d, was, text, [Prop { key: "id", value: id.clone() }, Prop { key: "added", value: now.day.clone() }, Prop { key: "source", value: n.source.line() }])
+        out.id = id.clone()
+        let after: Vec<Fact> = []
+        facts_of(d, mut after)
+        for f in after { if f.block == new { out.under = f.under.clone() } }
+    }
+    let data = d.to_bytes()
+    if data.len() > 0 && data[data.len() - 1] != '\n' { data.push('\n') }
+    // What is saved reads back as it was given, or nothing is written.
+    if write_text {
+        let back: Vec<Fact> = []
+        facts_of(parse(data.view_of()), mut back)
+        let kept = false
+        for f in back { if f.id == id && f.text == text && f.source == n.source.line() && f.added == now.day { kept = true } }
+        if !kept { fail Error.new("that fact can't be kept in a note as it is written; start it with words. Nothing was written") }
+    }
+    if target == all.len() || !std.bytes.eq(data.view_of(), old.view_of()) {
+        inside(dir, rel)?
+        make_dirs(parent_dir(std.path.join(dir, rel)))?
+        let was: Option<[u8]> = if target < all.len() { .Some(old.view_of()) } else { .None }
+        replace_file(std.path.join(dir, rel), was, data)?
+    }
+    // The fact is saved; what follows is the memory's own bookkeeping, which `memory check --fix`
+    // can put right.
+    if (try index_link(dir, out.page, out.kind)) is .Err(e) { out.warnings.push("saved, but the index was not updated: ${e.message}") }
+    if write_text || replaced.len() > 0 {
+        let verb = match out.action.clone() { "created" => "new page, ", "replaced" => "replaced a fact, ", _ => "" }
+        if (try log_line(dir, "${now.day} ${now.time} [[${out.page}]] ($verb${n.source.line()}): ${shortened(one_line(text))}")) is .Err(e) { out.warnings.push("saved, but the log was not updated: ${e.message}") }
+    }
+    out
+}
+
+/// Marks a fact as no longer holding, with none in its place. Answers its page.
+pub fn retract(dir: str, named: str, source: Source, now: Now) -> str needs { std.sys.Fs, std.tasks.Tasks, Moves, Drives } fails { Error } {
+    need_memory(dir)?
+    refuse_secrets([named.clone(), source.agent.clone(), source.project.clone(), source.thread.clone()])?
+    let g = load_graph(dir)?
+    let all = entities(g)
+    let (i, k) = find_fact(all, named, all.len())?
+    let f = all[i].facts[k]
+    if f.plain { fail Error.new("that is not a saved fact; change it in Twig") }
+    if f.replaced.len() > 0 { return all[i].name.clone() }
+    let rel = all[i].file.clone()
+    let old = page_bytes(dir, rel)?
+    let d = parse(old.view_of())
+    let block = found_again(d, f)?
+    set_prop(mut d, block, "replaced", "${now.day}, retracted by ${source.line()}")
+    let data = d.to_bytes()
+    replace_file(std.path.join(dir, rel), .Some(old.view_of()), data)?
+    let _ = try log_line(dir, "${now.day} ${now.time} [[${all[i].name}]] (retracted, ${source.line()}): ${shortened(one_line(f.text))}")
+    all[i].name.clone()
+}
+
+// ---- the folder
+
+/// What [[init_memory]] found and did.
+pub struct Init {
+    pub folder: str
+    /// Whether it was made a memory now.
+    pub created: bool = false
+    /// Pages written.
+    pub pages: Vec<str> = []
+}
+
+/// Makes `dir` the memory folder, with its rules, index, log and kinds, leaving whatever is
+/// there already. A folder that holds notes of another kind is refused. With a `chooser`, the
+/// home folder of who chose it, it is kept as the folder to use from now on.
+pub fn init_memory(dir: str, chooser: str) -> Init needs { std.sys.Fs, std.sys.Env, std.os.Libc, std.sys.Clock, Moves, Drives } fails { Error } {
+    let out = Init { folder: dir.clone(), created: !is_memory(dir) }
+    if out.created {
+        for sub in ["pages", "journals"] {
+            for e in std.sys.Fs.list("$dir/$sub") ?? [] {
+                if is_page_file(e.name) { fail Error.new("$dir already holds notes; the memory goes in a folder of its own") }
+            }
+        }
+    }
+    make_dirs("$dir/pages")?
+    make_dirs("$dir/journals")?
+    make_dirs("$dir/$HOME_DIR")?
+    let turn = lock_folder(dir, LOCK_WAIT_MS)?
+    let written = try {
+        let wanted: Vec<(str, str)> = [(RULES_PAGE.clone(), rules_text()), (INDEX_PAGE.clone(), index_text()), (LOG_PAGE.clone(), log_text())]
+        for k in KINDS { wanted.push((k.clone(), kind_text(k))) }
+        for (name, text) in wanted.view_of() {
+            let path = "$dir/pages/$name.md"
+            if (try std.sys.Fs.lstat(path)) is .Ok(_) { continue }
+            let bytes: [u8] = text
+            replace_file(path, .None, bytes)?
+            out.pages.push(name.clone())
+        }
+        if !is_memory(dir) {
+            let mark: [u8] = "{\"version\": 1}\n"
+            write_atomic("$dir/$MEMORY_MARK", mark)?
+        }
+        if out.created { update_config(dir) { mut c => c.favorites = [RULES_PAGE.clone(), INDEX_PAGE.clone()] }? }
+    }
+    unlock(move turn)
+    if written is .Err(e) { fail e.clone() }
+    if chooser.len() > 0 {
+        make_dirs(parent_dir(chosen_file(chooser)))?
+        let said = std.json.Writer.new()
+        said.begin_object()
+        said.field_str("folder", dir)
+        said.end_object()
+        write_atomic(chosen_file(chooser), said.finish_bytes().view_of())?
+    }
+    out
+}

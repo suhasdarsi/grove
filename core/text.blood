@@ -17,6 +17,8 @@ pub enum ErrorKind {
     NotFound
     /// Another page has the name asked for.
     Taken
+    /// Another program held the folder's lock for too long.
+    Busy
 }
 
 impl std.Show for Error {

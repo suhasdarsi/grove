@@ -296,6 +296,23 @@ pub fn Graph.search_pages(g: Graph, query: str) -> Vec<str> {
     [p.name.clone() for p in g.pages if lower(p.name).contains(want)]
 }
 
+/// Whether a text has every word of a query, in any order and whatever its case.
+priv fn has_words(text: str, words: Vec<str>) -> bool {
+    let low = lower(text)
+    for w in words { if !low.contains(w) { return false } }
+    words.len() > 0
+}
+
+pub fn Graph.search_blocks_words(g: Graph, query: str) -> Vec<Ref> {
+    let words = std.text.split_whitespace(lower(query))
+    g.blocks_where { b => has_words(b.content, words) }
+}
+
+pub fn Graph.search_pages_words(g: Graph, query: str) -> Vec<str> {
+    let words = std.text.split_whitespace(lower(query))
+    [p.name.clone() for p in g.pages if has_words(p.name, words)]
+}
+
 /// The block with an `id::`.
 pub fn Graph.resolve(g: Graph, id: str) -> Ref fails { Error } {
     let found = g.blocks_where { b => b.id == id }

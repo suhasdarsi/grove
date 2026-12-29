@@ -60,11 +60,11 @@ priv fn through_links(path: str) -> str needs { std.sys.Fs } {
     match try std.sys.Fs.resolve(path) { .Ok(real) => real.clone(), .Err(_) => path.clone() }
 }
 
-/// Writes data, on the disk for certain, to a new file beside `path` with its permissions (0644
-/// for a new file), and answers its name.
-priv fn write_temp(path: str, data: [u8]) -> str needs { std.sys.Fs } fails { Error } {
+/// Writes data, on the disk for certain, to a new file beside `path` with the permissions of
+/// `like` (0644 where there is no such file), and answers its name.
+priv fn write_temp(path: str, data: [u8], like: str) -> str needs { std.sys.Fs } fails { Error } {
     let dir = parent_dir(path)
-    let mode: u32 = match try stat_follow(path) { .Ok(st) => st.mode.to_u32() & 0x1ff, .Err(_) => 0o644 }
+    let mode: u32 = match try stat_follow(like) { .Ok(st) => st.mode.to_u32() & 0x1ff, .Err(_) => 0o644 }
     let tries: u64 = 0
     loop {
         // Short: a long page name still fits.
@@ -125,12 +125,23 @@ pub layer DiskMoves: Moves needs { std.sys.Fs, std.sys.FsSys, Drives } {
 /// Writes data at `path`, replacing whatever is there. A symbolic link is written through.
 pub fn write_atomic(path: str, data: [u8]) needs { std.sys.Fs } fails { Error } {
     let real = through_links(path)
-    let tmp = write_temp(real, data)?
+    let tmp = write_temp(real, data, real)?
     try { std.sys.Fs.rename(tmp, real)? } catch {
         e => {
             drop_file(tmp)
             fail io_error(e)
         }
+    }
+}
+
+/// Keeps `data`, read from `of`, at `path`, where there is nothing: whoever could not read the
+/// one can't read the other.
+pub fn keep_copy(of: str, path: str, data: [u8]) needs { std.sys.Fs, Moves, Drives } fails { Error } {
+    let tmp = write_temp(path, data, of)?
+    if (try rename_new(tmp, path)) is .Err(e) {
+        drop_file(tmp)
+        if e.kind == std.sys.IoKind.Exists { fail changed_error() }
+        fail io_error(e)
     }
 }
 
@@ -147,7 +158,9 @@ pub fn write_atomic(path: str, data: [u8]) needs { std.sys.Fs } fails { Error } 
 pub fn replace_file(path: str, old: Option<[u8]>, data: [u8]) needs { std.sys.Fs, Moves, Drives } fails { Error } {
     let real = through_links(path)
     if !is_as_read(real, old) { fail changed_error() }
-    let tmp = write_temp(real, data)?
+    // A new file where iCloud holds the old one would be a second page of that name.
+    if old is .None && cloud_placeholder(real) { fail Error.new("${std.path.file_name(real) ?? real} is only in iCloud just now; download it in Finder first. Nothing was written.") }
+    let tmp = write_temp(real, data, real)?
     let .Some(was) = old else {
         if (try rename_new(tmp, real)) is .Err(e) {
             drop_file(tmp)
@@ -327,7 +340,36 @@ pub fn backup_folder(rel: str) -> str {
     "$BACKUP_DIR/$stem"
 }
 
-/// The local time as `2006-01-02T15_04_05.000`, which names a backup.
+/// Names a file's content: `read --json` gives it, `write --if-version` asks for it.
+pub fn version_of(data: [u8]) -> str {
+    let h = std.crypto.sha256(data)
+    std.enc.hex_32(h)[..16].clone()
+}
+
+/// Adds to the page file at `rel` what `add` puts in its outline, making the file when there is
+/// none, and says whether it made it. Nothing on the page is changed or taken away, so no backup
+/// is kept. A save another program made since the read is read again, not written over.
+pub fn add_blocks(graph: str, rel: str, add: (mut Doc) -> ()) -> bool needs { std.sys.Fs, Moves, Drives } fails { Error } {
+    inside(graph, rel)?
+    let path = std.path.join(graph, rel)
+    let tries: u64 = 0
+    loop {
+        tries += 1
+        let created = is_missing(through_links(path))
+        let raw: Vec<u8> = if created { [] } else { read_file(path)? }
+        let d = parse(raw)
+        add(mut d)
+        let data = d.to_bytes()
+        if data.len() > 0 && data[data.len() - 1] != '\n' { data.push('\n') }
+        make_dirs(parent_dir(path))?
+        let was: Option<[u8]> = if created { .None } else { .Some(raw.view_of()) }
+        match try replace_file(path, was, data) {
+            .Ok(_) => return created,
+            // Only when nothing was written: otherwise the addition would go in twice.
+            .Err(e) => if tries >= 5 || e.message != changed_error().message { fail e.clone() },
+        }
+    }
+}
 pub fn backup_stamp() -> str needs { std.sys.Clock } {
     let now = std.sys.Clock.wall()
     let t = std.time.local(now) ?? std.time.at_offset(now, 0)

@@ -66,9 +66,20 @@ test "a character and its marks are one step" {
 
 test "the look is readable in the light and the dark" {
     for t in [light_theme(), dark_theme()] {
-        let back = if t.dark { t.raised } else { t.background }
-        assert contrast(t.text, back) >= 4.5
-        assert contrast(t.link, back) >= 4.5
+        // Every ground words are written on: the page, the sidebar, chosen and marked blocks,
+        // selected words, a popup and its chosen row, and a card in Settings.
+        let grounds = [t.surface, t.background, t.side_chosen.over(t.background), t.selection.over(t.surface), t.highlight.over(t.surface), t.text_sel.over(t.surface), t.raised, t.side_chosen.over(t.raised), t.panel()]
+        for g in grounds { for words in [t.text, t.text2, t.link, t.tag, t.doing, t.canceled_text] { assert contrast(words, g) >= 4.5 } }
+        for g in [t.raised, t.side_chosen.over(t.raised)] { assert contrast(t.accent_text, g) >= 4.5 }
         assert contrast(t.tag, t.tag_bg) >= 4.5
+        for hue in t.hues { assert contrast(hue, t.surface) >= 3.0 && contrast(hue, t.background) >= 3.0 }
+    }
+}
+
+test "the chosen one of a few stands out from the rest, and its word reads, in the light and the dark" {
+    for t in [light_theme(), dark_theme()] {
+        // The track lies on a card in Settings and on the page in a list.
+        for ground in [t.panel(), t.surface] { assert contrast(t.chosen_fill(), t.hover.over(ground)) >= 3.0 }
+        assert contrast(t.chosen_ink(), t.chosen_fill()) >= 4.5
     }
 }

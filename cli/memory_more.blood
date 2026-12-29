@@ -1,0 +1,198 @@
+/// `twig memory check`, `import`, `connect` and `disconnect`.
+namespace grove.cli
+
+priv fn put_names(mut w: std.json.Writer, name: str, list: Vec<(str, str)>, second: str) {
+    w.key(name)
+    w.begin_array()
+    for (page, other) in list.view_of() {
+        w.begin_object()
+        w.field_str("page", page)
+        w.field_str(second, other)
+        w.end_object()
+    }
+    w.end_array()
+}
+
+priv fn put_facts(mut w: std.json.Writer, facts: Vec<grove.core.Fact>) {
+    w.key("facts")
+    w.begin_array()
+    for f in facts {
+        w.begin_object()
+        text_if(mut w, "id", f.id)
+        w.field_str("text", f.text)
+        text_if(mut w, "added", f.added)
+        text_if(mut w, "source", f.source)
+        w.end_object()
+    }
+    w.end_array()
+}
+
+/// Looks the memory over and says what wants attention. With `--fix` the index is put right, and
+/// nothing else.
+priv fn cmd_memory_check(args: [str])
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.os.Libc, std.tasks.Tasks, grove.core.Moves, grove.core.Drives }
+    fails { grove.core.Error, std.sys.IoError } {
+    let o = options("memory check", args, ["--days"], ["--fix"])?
+    if o.rest.len() > 0 { fail usage("memory check [--fix] [--days <n>]") }
+    let days = o.number("--days", 180)?
+    let cutoff_at = std.time.Timestamp { ns: std.sys.Clock.wall().ns - days.to_i64() * 86_400_000_000_000 }
+    let cutoff = grove.core.iso_date(std.time.at_offset(cutoff_at, 0).date)
+    let folder = grove.core.memory_folder()?
+    grove.core.need_memory(folder)?
+    let fix = o.on("--fix")
+    let stamp = grove.core.backup_stamp()
+    let turn = if fix { grove.core.lock_folder(folder, wait_ms())? } else { Option<std.os.Fd>.None }
+    let looked = try {
+        let r = grove.core.check_memory(folder, cutoff)?
+        let fixed = fix && (r.index_missing.len() > 0 || r.index_extra.len() > 0)
+        if fixed { grove.core.fix_index(folder, r, stamp)? }
+        (r, fixed)
+    }
+    grove.core.unlock(move turn)
+    let (r, fixed) = match looked { .Ok(x) => x.clone(), .Err(e) => fail explained(e, folder) }
+    print_json { mut w =>
+        w.begin_object()
+        w.field_u64("pages", r.pages)
+        w.field_u64("facts", r.facts)
+        w.key("duplicates")
+        w.begin_array()
+        for d in r.duplicates {
+            w.begin_object()
+            put_strings(mut w, "pages", d.pages)
+            w.field_str("why", d.why)
+            if d.facts.len() > 0 { put_strings(mut w, "facts", d.facts) }
+            w.end_object()
+        }
+        w.end_array()
+        w.key("contradictions")
+        w.begin_array()
+        for c in r.contradictions {
+            w.begin_object()
+            w.field_str("page", c.page)
+            w.field_str("why", c.why)
+            put_facts(mut w, c.facts)
+            w.end_object()
+        }
+        w.end_array()
+        put_names(mut w, "stale", r.stale, "newest_fact")
+        put_strings(mut w, "orphans", r.orphans)
+        put_names(mut w, "broken_links", r.broken_links, "link")
+        put_strings(mut w, "not_in_index", r.index_missing)
+        put_strings(mut w, "index_entries_without_page", r.index_extra)
+        put_strings(mut w, "pages_without_kind", r.untagged)
+        w.field_bool("index_fixed", fixed)
+        w.end_object()
+    }?
+}
+
+/// Brings a folder of notes into the memory; without `--apply` only says what it would do.
+priv fn cmd_memory_import(args: [str])
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Process, std.os.Libc, std.tasks.Tasks, grove.core.Moves, grove.core.Drives }
+    fails { grove.core.Error, std.sys.IoError } {
+    let o = options("memory import", args, ["--untyped"], ["--apply"])?
+    if o.rest.len() != 1 { fail usage("memory import <folder> [--untyped <kind>] [--apply]") }
+    let untyped = ""
+    for (name, value) in o.values.view_of() {
+        if name != "--untyped" { continue }
+        match grove.core.kind_of(value) {
+            .Some(k) => untyped = k.clone(),
+            .None => fail bad("twig memory import: --untyped needs a kind: person, organization, project, topic, decision, preference or resource"),
+        }
+    }
+    let folder = grove.core.memory_folder()?
+    grove.core.need_memory(folder)?
+    let apply = o.on("--apply")
+    let at = now()?
+    let turn = if apply { grove.core.lock_folder(folder, wait_ms())? } else { Option<std.os.Fd>.None }
+    if apply { grove.core.sweep_leftovers(folder) }
+    let done = try grove.core.import_notes(folder, o.rest[0], apply, at, untyped)
+    grove.core.unlock(move turn)
+    let r = match done { .Ok(r) => r.clone(), .Err(e) => fail explained(e, folder) }
+    print_json { mut w =>
+        w.begin_object()
+        w.field_bool("dry_run", !apply)
+        w.field_str("memory", folder)
+        w.key("files")
+        w.begin_array()
+        for f in r.files {
+            w.begin_object()
+            w.field_str("file", f.file)
+            w.field_str("action", f.action)
+            text_if(mut w, "page", f.page)
+            text_if(mut w, "kind", f.kind)
+            count_if(mut w, "facts_new", f.added)
+            count_if(mut w, "facts_already", f.already)
+            count_if(mut w, "blocks_refused", f.refused)
+            count_if(mut w, "embeds_left_out", f.embeds)
+            count_if(mut w, "headings_left_out", f.headings)
+            count_if(mut w, "words_missing", f.missing)
+            if f.why.len() > 0 { put_strings(mut w, "why", f.why) }
+            w.end_object()
+        }
+        w.end_array()
+        put_strings(mut w, "ignored", r.ignored)
+        w.key("totals")
+        w.begin_object()
+        for action in ["create", "add", "unchanged", "unplaced", "skipped", "failed"] {
+            let n: u64 = 0
+            for f in r.files { if f.action == action { n += 1 } }
+            w.field_u64(action, n)
+        }
+        let facts: u64 = 0
+        for f in r.files { facts += f.added }
+        w.field_u64("facts_new", facts)
+        let embeds: u64 = 0
+        let headings: u64 = 0
+        for f in r.files { embeds += f.embeds; headings += f.headings }
+        w.field_u64("embeds_left_out", embeds)
+        w.field_u64("headings_left_out", headings)
+        let missing: u64 = 0
+        for f in r.files { missing += f.missing }
+        w.field_u64("words_missing", missing)
+        w.end_object()
+        w.end_object()
+    }?
+}
+
+/// Tells Claude Code and Codex about the memory, or takes it back.
+priv fn cmd_memory_connect(args: [str], on: bool)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.os.Libc, grove.core.Moves, grove.core.Drives }
+    fails { grove.core.Error, std.sys.IoError } {
+    let what = if on { "memory connect" } else { "memory disconnect" }
+    let o = options(what, args, [], ["--dry-run"])?
+    if o.rest.len() > 0 { fail usage("$what [--dry-run]") }
+    let home = std.sys.Env.var_non_empty("HOME") ?? ""
+    if home.len() == 0 { fail bad("$$HOME is not defined") }
+    let apply = !o.on("--dry-run")
+    let folder = grove.core.memory_folder()?
+    // The block sends agents to the memory, so it has to be there.
+    if on && apply && !grove.core.is_memory(folder) {
+        let _ = grove.core.init_memory(folder, "")?
+    }
+    let changes = grove.core.connect_agents(home, on, apply, grove.core.backup_stamp())
+    let notes: Vec<str> = []
+    if changes.len() == 0 { notes.push("neither ~/.claude nor ~/.codex is there, so no agent was found") }
+    if on && grove.core.codex_overridden(home) { notes.push("Codex reads ~/.codex/AGENTS.override.md instead of AGENTS.md: add the block there by hand") }
+    if on && (try std.sys.Fs.lstat("$home/.local/bin/twig")) is .Err(_) { notes.push("the twig command is not installed: Twig's Settings › Agent installs it") }
+    print_json { mut w =>
+        w.begin_object()
+        w.field_bool("dry_run", !apply)
+        w.field_str("memory", folder)
+        w.key("changes")
+        w.begin_array()
+        for c in changes {
+            w.begin_object()
+            w.field_str("agent", c.agent)
+            w.field_str("file", c.file)
+            w.field_str("action", c.action)
+            text_if(mut w, "why", c.why)
+            text_if(mut w, "backup", c.backup)
+            // What goes in is shown before it goes in.
+            if !apply && (c.action == "add" || c.action == "update") { text_if(mut w, "block", c.text) }
+            w.end_object()
+        }
+        w.end_array()
+        if notes.len() > 0 { put_strings(mut w, "notes", notes) }
+        w.end_object()
+    }?
+}

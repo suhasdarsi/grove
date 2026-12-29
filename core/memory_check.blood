@@ -1,0 +1,211 @@
+/// What in the memory wants a person's eye: pages or facts said twice, facts that disagree,
+/// pages gone quiet or cut off, links to nothing, and an index that has drifted. Only the index
+/// can be put right without judgement, and only [[fix_index]] writes.
+namespace grove.core
+
+/// Two or more that look like one.
+pub struct Alike {
+    pub pages: Vec<str>
+    pub why: str
+    /// The ids of the facts, for a fact said twice.
+    pub facts: Vec<str> = []
+}
+
+/// Current facts that can't both hold.
+pub struct Clash {
+    pub page: str
+    pub why: str
+    pub facts: Vec<Fact> = []
+}
+
+pub struct Report {
+    pub duplicates: Vec<Alike> = []
+    pub contradictions: Vec<Clash> = []
+    /// Pages whose newest current fact is older than the cutoff: name and that date.
+    pub stale: Vec<(str, str)> = []
+    /// Pages with no current fact and nothing linking to them.
+    pub orphans: Vec<str> = []
+    /// Page and the link on it that leads nowhere.
+    pub broken_links: Vec<(str, str)> = []
+    pub index_missing: Vec<str> = []
+    pub index_extra: Vec<str> = []
+    pub untagged: Vec<str> = []
+    pub pages: u64 = 0
+    pub facts: u64 = 0
+}
+
+priv fn has_key(names: Vec<str>, key: str) -> bool needs { Drives } {
+    for n in names { if name_key(n) == key { return true } }
+    false
+}
+
+priv fn shares_key(a: Vec<str>, b: Vec<str>) -> bool needs { Drives } {
+    for n in a { if has_key(b, name_key(n)) { return true } }
+    false
+}
+
+/// Words that open a sentence with a colon without naming a value: a date, a day, a label.
+priv fn opens_only(name: str) -> bool {
+    if name.len() >= 10 && name.is_char_boundary(10) && (try read_date(name[..10].clone())) is .Ok(_) { return true }
+    let labels = ["note", "notes", "todo", "done", "action", "decision", "update", "context", "why", "example", "tip", "warning", "summary", "next", "question", "answer", "reason", "problem", "fix", "idea"].to_vec()
+    if labels.contains(name) { return true }
+    let calendar = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "today", "yesterday", "tomorrow", "week", "on", "since", "as", "of"].to_vec()
+    // Nothing but numbers and the calendar's words: `26 Dec`, `12:30`, `Week 3`.
+    for word in std.text.split_whitespace(name) {
+        let w = word.clone()
+        if calendar.contains(w) { continue }
+        if w.len() > 0 && !std.text.is_ascii_digit(w.byte(0)) { return false }
+    }
+    true
+}
+
+/// `Price: 12` as its name and value.
+priv fn named(text: str) -> Option<(str, str)> {
+    let at = std.text.find_sub_in(text, 0, text.len(), ": ")
+    let .Some(k) = at else { return .None }
+    if k < 2 || k > 40 { return .None }
+    let name = fact_key(text[..k].clone())
+    let value = fact_key(text[k + 2..].clone())
+    if name.len() == 0 || value.len() == 0 || std.text.split_whitespace(name).len() > 4 || opens_only(name) { return .None }
+    .Some((name, value))
+}
+
+/// The names the index lists: the `[[Name]]` lines under its headings.
+priv fn index_lines(d: Doc) -> Vec<(str, u32, u32)> {
+    let out: Vec<(str, u32, u32)> = []
+    for head in d.children(ROOT) {
+        if !d.at(head).content.starts_with("## ") { continue }
+        for kid in d.children(head) {
+            let t = trim(d.at(kid).content).to_owned()
+            if t.starts_with("[[") && t.ends_with("]]") && d.children(kid).len() == 0 { out.push((t[2..t.len() - 2].clone(), head, kid)) }
+        }
+    }
+    out
+}
+
+/// Reads the memory and says what is wrong with it. `cutoff` is the date before which a page is
+/// stale.
+pub fn check_memory(dir: str, cutoff: str) -> Report needs { std.sys.Fs, std.tasks.Tasks, Drives } fails { Error } {
+    need_memory(dir)?
+    let g = load_graph(dir)?
+    let all = entities(g)
+    let out = Report { pages: all.len() }
+    for w in g.warnings { out.duplicates.push(Alike { pages: [], why: w.clone() }) }
+    // Names.
+    let keys: Vec<str> = [name_key(e.name) for e in all]
+    for i in 0..all.len() {
+        for k in i + 1..all.len() {
+            let why = if keys[i] == keys[k] { "the same name" }
+                else if has_key(all[i].aliases, keys[k]) || has_key(all[k].aliases, keys[i]) { "one is an alias of the other" }
+                else if shares_key(all[i].aliases, all[k].aliases) { "they share an alias" }
+                else if all[i].kind == all[k].kind && close_names(keys[i], keys[k]) { "their names differ by a letter or two" }
+                else { "" }
+            if why.len() > 0 { out.duplicates.push(Alike { pages: [all[i].name.clone(), all[k].name.clone()], why: why.clone() }) }
+        }
+    }
+    // Facts.
+    let said = Map.new<str, u64>()
+    let lists: Vec<Vec<(u64, u64)>> = []
+    let ids = Map.new<str, bool>()
+    for e in all { for f in e.facts { if f.id.len() > 0 { ids.insert(f.id.clone(), true) } } }
+    for i in 0..all.len() {
+        let e = all[i]
+        let by_name = Map.new<str, u64>()
+        let newest = ""
+        let current: u64 = 0
+        for k in 0..e.facts.len() {
+            let f = e.facts[k]
+            if f.plain { continue }
+            out.facts += 1
+            if f.replaced.len() > 0 {
+                if f.replaced_by.len() > 0 && !ids.contains(f.replaced_by) { out.contradictions.push(Clash { page: e.name.clone(), why: "replaced by a fact that is gone", facts: [f.clone()] }) }
+                continue
+            }
+            current += 1
+            if f.added > newest { newest = f.added.clone() }
+            // Said under other lines, the same words are another fact.
+            let under = std.text.join(f.under, "\n")
+            let key = "$under\n${fact_key(f.text)}"
+            if said.get_cloned(key) is .Some(at) { lists[at].push((i, k)) }
+            else { said.insert(key.clone(), lists.len()); lists.push([(i, k)]) }
+            if named(f.text) is .Some((name, value)) {
+                let place = "$under\n$name"
+                if by_name.get_cloned(place) is .Some(other) {
+                    let o = e.facts[other]
+                    if named(o.text) is .Some((_, was)) { if was != value { out.contradictions.push(Clash { page: e.name.clone(), why: "two current values for “$name”", facts: [o.clone(), f.clone()] }) } }
+                } else {
+                    by_name.insert(move place, k)
+                }
+            }
+        }
+        for f in e.facts {
+            if f.replaced.len() == 0 { continue }
+            for h in e.facts { if !h.plain && h.replaced.len() == 0 && std.text.join(h.under, "\n") == std.text.join(f.under, "\n") && fact_key(h.text) == fact_key(f.text) { out.contradictions.push(Clash { page: e.name.clone(), why: "said again after it was replaced", facts: [f.clone(), h.clone()] }) } }
+        }
+        if current > 0 && newest.len() > 0 && newest < cutoff { out.stale.push((e.name.clone(), newest.clone())) }
+        if e.kind.len() == 0 { out.untagged.push(e.name.clone()) }
+    }
+    for list in lists {
+        if list.len() < 2 { continue }
+        let pages: Vec<str> = []
+        let which: Vec<str> = []
+        for (i, k) in list.view_of() { pages.push(all[i].name.clone()); which.push(all[i].facts[k].id.clone()) }
+        out.duplicates.push(Alike { pages, why: "the same fact twice", facts: which })
+    }
+    // Links, from the pages of things and the person's own days.
+    let linked = Map.new<str, bool>()
+    let blocks = Map.new<str, bool>()
+    for p in g.pages { p.doc.walk { id, _path => if p.doc.at(id).id.len() > 0 { blocks.insert(p.doc.at(id).id.clone(), true) } } }
+    for p in g.pages {
+        if !p.has_file() || same_name(p.name, INDEX_PAGE) || same_name(p.name, LOG_PAGE) || same_name(p.name, RULES_PAGE) { continue }
+        p.doc.walk { id, _path =>
+            let b = p.doc.at(id)
+            for r in b.page_refs {
+                linked.insert(lower(r), true)
+                let there = match g.find(r) { .Some(at) => g.pages[at.to_u64()].has_file(), .None => false }
+                if !there && !is_reserved(r) && read_journal_name(r, g.format) is .None { out.broken_links.push((p.name.clone(), "[[$r]]")) }
+            }
+            for r in b.block_refs { if !blocks.contains(r) { out.broken_links.push((p.name.clone(), "(($r))")) } }
+        }
+    }
+    for e in all {
+        let current = false
+        for f in e.facts { if f.replaced.len() == 0 { current = true } }
+        let named_by = linked.contains(lower(e.name))
+        for a in e.aliases { if linked.contains(lower(a)) { named_by = true } }
+        if !current && !named_by { out.orphans.push(e.name.clone()) }
+    }
+    // The index.
+    let listed: Vec<str> = []
+    if g.find(INDEX_PAGE) is .Some(at) {
+        for (name, _, _) in index_lines(g.pages[at.to_u64()].doc) {
+            listed.push(lower(name))
+            let there = false
+            for e in all { if same_name(e.name, name) { there = true } }
+            if !there { out.index_extra.push(name.clone()) }
+        }
+        g.pages[at.to_u64()].doc.walk { id, _path => for r in g.pages[at.to_u64()].doc.at(id).page_refs { listed.push(lower(r)) } }
+    }
+    for e in all { if !listed.contains(lower(e.name)) { out.index_missing.push(e.name.clone()) } }
+    out
+}
+
+/// Adds to the index what it lacks and takes out lines naming no page; what else is on it stays.
+/// The page as it was is kept in grove/bak. Call it holding the folder's lock.
+pub fn fix_index(dir: str, r: Report, stamp: str) needs { std.sys.Fs, std.tasks.Tasks, Moves, Drives } fails { Error } {
+    let rel = "pages/$INDEX_PAGE.md"
+    if r.index_extra.len() > 0 {
+        let old = read_file(std.path.join(dir, rel))?
+        let d = parse(old.view_of())
+        for (name, head, kid) in index_lines(d) {
+            if !r.index_extra.contains(name) { continue }
+            let kids = d.children(head)
+            for i in 0..kids.len() { if kids[i] == kid { d.remove_child(head, i); break } }
+        }
+        let _ = write_backed(dir, rel, .Some(old.view_of()), d.to_bytes(), stamp)?
+    }
+    if r.index_missing.len() > 0 {
+        let g = load_graph(dir)?
+        for e in entities(g) { if r.index_missing.contains(e.name) { index_link(dir, e.name, e.kind)? } }
+    }
+}
