@@ -1,0 +1,119 @@
+/// Where the window opens and what is kept of where it was. Places are in points from the main
+/// display's bottom left, as the system has them.
+namespace grove.app
+
+/// The window: the corner of its frame, its size, and the display it is on.
+@derive(Copy, Eq, Show)
+pub struct WindowAt { x: f32 = 0.0, y: f32 = 0.0, w: f32 = WINDOW_W, h: f32 = WINDOW_H, display: u64 = 0 }
+
+/// A display: all of it, and what the menu bar and the Dock leave free.
+@derive(Copy)
+pub struct Display { whole: Area, free: Area, mark: u64 }
+
+const WINDOW_W: f32 = 1100.0
+const WINDOW_H: f32 = 760.0
+const WINDOW_LEAST_W: f32 = 640.0
+const WINDOW_LEAST_H: f32 = 400.0
+
+priv fn overlap(a: Area, b: Area) -> f32 {
+    let w = std.f32.min(a.x + a.w, b.x + b.w) - std.f32.max(a.x, b.x)
+    let h = std.f32.min(a.y + a.h, b.y + b.h) - std.f32.max(a.y, b.y)
+    if w <= 0.0 || h <= 0.0 { 0.0 } else { w * h }
+}
+
+priv fn inside(a: Area, b: Area) -> bool { a.x >= b.x - 0.5 && a.y >= b.y - 0.5 && a.x + a.w <= b.x + b.w + 0.5 && a.y + a.h <= b.y + b.h + 0.5 }
+
+/// How far a place is from an area, squared: 0 when they touch.
+priv fn apart(a: Area, b: Area) -> f32 {
+    let dx = std.f32.max(0.0, std.f32.max(b.x - a.x - a.w, a.x - b.x - b.w))
+    let dy = std.f32.max(0.0, std.f32.max(b.y - a.y - a.h, a.y - b.y - b.h))
+    dx * dx + dy * dy
+}
+
+/// A size as wide and high as an area leaves room for, and never too small to use.
+priv fn fitting(w: f32, h: f32, free: Area) -> (f32, f32) {
+    (std.f32.max(WINDOW_LEAST_W, std.f32.min(w, free.w)), std.f32.max(WINDOW_LEAST_H, std.f32.min(h, free.h)))
+}
+
+priv fn centred(w: f32, h: f32, on: Display) -> WindowAt {
+    let (fw, fh) = fitting(w, h, on.free)
+    WindowAt { x: std.f32.round(on.free.x + (on.free.w - fw) / 2.0), y: std.f32.round(on.free.y + (on.free.h - fh) / 2.0), w: fw, h: fh, display: on.mark }
+}
+
+/// Where the window opens: where it was, or, when it cannot be there, as near as it can. None
+/// with no display to ask about: the system places it.
+pub fn open_at(saved: Option<WindowAt>, displays: [Display]) -> Option<WindowAt> {
+    if displays.len() == 0 { return .None }
+    let .Some(s) = saved else { return .Some(centred(WINDOW_W, WINDOW_H, displays[0])) }
+    let there = false
+    for d in displays { if d.mark == s.display { there = true } }
+    if !there { return .Some(centred(s.w, s.h, displays[0])) }
+    let at = Area { x: s.x, y: s.y, w: s.w, h: s.h }
+    // The nearest display is the one most of it is on, or else the one it is least far from.
+    let near: u64 = 0
+    let covered: f32 = 0.0
+    let whole = false
+    for i in 0..displays.len() {
+        let d = displays[i].whole
+        let on = overlap(at, d)
+        let best = overlap(at, displays[near].whole)
+        covered += on
+        if inside(at, d) { whole = true }
+        if on > best || on == best && apart(at, d) < apart(at, displays[near].whole) { near = i }
+    }
+    // Left across displays, with every part of it on one, it stays so.
+    if !whole && covered >= at.w * at.h * 0.999 { return .Some(s) }
+    let free = displays[near].free
+    let (w, h) = fitting(s.w, s.h, free)
+    if whole && w == s.w && h == s.h { return .Some(s) }
+    // Its top left corner is held to where it was when it is made smaller.
+    let top = s.y + s.h
+    let x = std.f32.max(free.x, std.f32.min(s.x, free.x + free.w - w))
+    let y = std.f32.min(std.f32.max(top - h, free.y), std.f32.max(free.y, free.y + free.h - h))
+    .Some(WindowAt { x, y, w, h, display: displays[near].mark })
+}
+
+priv fn number_in(v: std.json.Value, key: str) -> f32 { if v.get_view(key) is .Some(x) { (x.as_f64() ?? 1.0e9).to_f32() } else { 1.0e9 } }
+
+/// The place the settings keep; none when any of it is missing or no place a window can have.
+fn window_of(v: std.json.Value) -> Option<WindowAt> {
+    let at = WindowAt { x: number_in(v, "x"), y: number_in(v, "y"), w: number_in(v, "width"), h: number_in(v, "height") }
+    let mark = if v.get_view("display") is .Some(x) { x.as_str() ?? "" } else { "" }
+    at.display = std.text.parse_u64(mark) ?? return .None
+    let sane = at.w > 0.0 && at.h > 0.0 && at.w < 20_000.0 && at.h < 20_000.0 && std.f32.abs(at.x) < 100_000.0 && std.f32.abs(at.y) < 100_000.0
+    if sane { .Some(at) } else { .None }
+}
+
+priv fn whole_of(x: f32) -> i64 { std.f32.round(x).to_i64() }
+
+fn WindowAt.json(at: WindowAt) -> str {
+    "{\"x\":${whole_of(at.x)},\"y\":${whole_of(at.y)},\"width\":${whole_of(at.w)},\"height\":${whole_of(at.h)},\"display\":\"${at.display}\"}"
+}
+
+/// How long the window stands still before its place is kept, in milliseconds.
+const WINDOW_REST: i64 = 500
+
+/// What is known of the window's place: the one kept, and the last one seen, with since when. A
+/// window that fills the screen, or is put away, shows none, and the one before stands.
+pub struct WindowKeep { priv kept: Option<WindowAt> = .None, priv seen: Option<WindowAt> = .None, priv since: i64 = 0 }
+
+/// Takes in where the window is; gives the place to keep once it has stood there a moment, or at
+/// once when the window is closing. Where it opened is not news: a display plugged in again
+/// finds the place kept for it.
+fn WindowKeep.see(mut k: WindowKeep, at: Option<WindowAt>, now: i64, closing: bool) -> Option<WindowAt> {
+    if at is .Some(_) {
+        if k.seen is .None { k.kept = at }
+        if k.seen != at { k.seen = at; k.since = now }
+    }
+    if k.seen == k.kept || !closing && now - k.since < WINDOW_REST { return .None }
+    k.kept = k.seen
+    k.seen
+}
+
+/// Keeps the window's place. When it can't be written nothing is said: it is no loss.
+fn Settings.put_window(mut s: Settings, at: WindowAt) needs { std.sys.Fs } {
+    let was = s.problem.clone()
+    s.put("", "window", at.json())
+    s.window = .Some(at)
+    s.problem = move was
+}

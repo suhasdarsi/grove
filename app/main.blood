@@ -6,7 +6,7 @@
 namespace grove.app
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, std.sys.Host, std.os.Libc, std.tasks.PoolTasks, std.sys.FsSys, grove.core.DriveSys, grove.core.DiskDrives, grove.core.DiskMoves } {
+    provide { ui.WindowHost, std.sys.Host, std.os.Libc, std.tasks.PoolTasks, std.sys.FsSys, grove.core.DriveSys, grove.core.DiskDrives, grove.core.DiskMoves, NativeSys } {
         let args = std.os.args()
         // The app's own program is the twig command too: "Twig cli …".
         if args.len() > 0 && args[0] == "cli" { return grove.cli.run_with(args[1..].to_vec()) }
@@ -67,11 +67,12 @@ fn system_dark() -> bool needs { World } {
     if done is .Some(o) { grove.core.text_of(o.stdout).trim_start().starts_with("Dark") } else { false }
 }
 
-fn shell(s: Shown, mut sh: ui.app.Shell<Win, Msg>, w: f32, h: f32) {
+fn shell(s: Shown, mut sh: ui.app.Shell<Win, Msg>, w: f32, h: f32, origin: Option<ui.app.Point> = .None) {
     let theme = if s.app.dark() { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
     sh.window_with(.Main, "Twig", ui.app.WindowSpec {
         kind: ui.app.WindowKind.Standard {
             initial_size: ui.app.Size { w, h }
+            initial_origin: origin
             min: .Some(ui.app.Size { w: 640.0, h: 400.0 })
             toolbar: .Unified { sidebar_w: 0.0 }
         }
@@ -176,12 +177,21 @@ fn may_close(mut s: Shown) -> bool needs { World } {
     false
 }
 
-fn run_window() needs { World, ui.WindowHost } fails { grove.core.Error } {
+fn run_window() needs { World, ui.WindowHost, NativeSys } fails { grove.core.Error } {
     let s = Shown { app: launch()? }
     let theme = std.sys.Env.var_non_empty("GROVE_THEME") ?? ""
     if theme == "light" || theme == "dark" { s.app.force_theme = move theme }
     let (w, h) = pair_of(std.sys.Env.var_non_empty("GROVE_WINDOW") ?? "", "x")
-    if w < 640.0 || h < 400.0 { w = 1100.0; h = 760.0 }
+    // A size asked for stands for one launch: the window's own place is neither used nor changed.
+    let asked = w >= WINDOW_LEAST_W && h >= WINDOW_LEAST_H
+    let origin: Option<ui.app.Point> = .None
+    if !asked {
+        w = WINDOW_W
+        h = WINDOW_H
+        if open_at(s.app.set.window, displays()) is .Some(at) { w = at.w; h = at.h; origin = .Some(ui.app.Point { x: at.x, y: at.y }) }
+    }
+    let keep = WindowKeep {}
+    let bar = MenuBar {}
     s.app.system_dark = system_dark()
     s.app.restyle()
     let r = ui.app.Runner.open<Win, Msg>()
@@ -195,14 +205,18 @@ fn run_window() needs { World, ui.WindowHost } fails { grove.core.Error } {
     let looked = s.app.now
     let jobs = Jobs {}
     loop {
-        if !r.next(mut s, { s, mut sh => shell(s, mut sh, w, h) }, { _w, s, mut v => draw(s, mut v) }, { mut s, move m, mut c => on(mut s, move m, mut c) }) { break }
+        if !r.next(mut s, { s, mut sh => shell(s, mut sh, w, h, origin) }, { _w, s, mut v => draw(s, mut v) }, { mut s, move m, mut c => on(mut s, move m, mut c) }) { break }
         s.app.tick()
         if s.app.now - looked > 2000 {
             looked = s.app.now
             let dark = system_dark()
             if dark != s.app.system_dark { s.app.system_dark = dark; s.app.restyle() }
         }
+        let now = window_now()
+        if !asked { if keep.see(now.at, s.app.now, s.closing) is .Some(at) { s.app.set.put_window(at) } }
+        for id in bar.chosen() { s.app.choose_in_bar(id) }
         turn(mut r, mut s, mut jobs, folder)
+        bar.tell(s.app.bar_state(now.full))
         if s.closing && may_close(mut s) { r.request_quit() }
     }
     s.app.keep_unsaved()

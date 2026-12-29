@@ -1,0 +1,138 @@
+/// The menu bar: which menu every command is in, and how each item is now. The system draws it
+/// (`native.blood`); a key shown in it is still pressed in the window.
+namespace grove.app
+
+/// The menus after each other, each its name and its items: a command's id, `-` for a line, `:`
+/// before one of the system's own, and `>Name … <` round a menu within.
+const BAR: [(str, str); 9] = [
+    ("Twig", "about - settings - :services - :hide :hideOthers :showAll - :quit")
+    ("File", "newPage - renamePage tagPage favorite - openBeside revealPage - deletePage deleteTag - :close")
+    ("Edit", "undo redo - cut copy paste selectAll - copyPage - find replace")
+    ("Format", "bold italic strike code highlight - pageLink - >Turn_into toText toH1 toH2 toH3 toTask toQuote toCode <")
+    ("Block", "cycleTask - moveUp moveDown - collapse expand - zoomIn zoomOut - openLink")
+    ("View", "sidebar darkMode - focusMode typewriter blockFocus - textBigger textSmaller textActual - :fullScreen")
+    ("Go", "search - back forward - journals dayBefore dayAfter goDay - trash")
+    ("Window", "")
+    ("Help", "shortcuts")
+]
+
+/// The Edit menu's items that are no commands of the table: their keys are kept ones.
+const EDITING: [(str, str, str); 6] = [
+    ("undo", "Undo", "Cmd+z"), ("redo", "Redo", "Shift+Cmd+z"), ("cut", "Cut", "Cmd+x"), ("copy", "Copy", "Cmd+c"), ("paste", "Paste", "Cmd+v"), ("selectAll", "Select All", "Cmd+a")
+]
+
+/// An item as the menu shows it. `full` is for the one that fills the screen.
+@derive(Eq)
+pub struct BarState { id: str, on: bool = false, ticked: bool = false, key: Key = Key { name: "" }, full: bool = false }
+
+fn bar_name(id: str) -> str {
+    for e in EDITING { let (own, name, _) = e; if own == id { return name.clone() } }
+    command_name(id)
+}
+
+/// The menus as `twig_menu_build` reads them.
+fn bar_text() -> str {
+    let out: Vec<str> = []
+    for m in BAR {
+        let (name, items) = m
+        if name == "Window" { out.push("window"); continue }
+        out.push("${if name == "Help" { "help" } else { "menu" }}\t$name")
+        for x in std.text.split(items, " ") {
+            let rest = x[1..].clone()
+            if x == "-" { out.push("line") } else if x == "<" { out.push("end") } else if x.starts_with(">") { out.push("sub\t${rest.replace("_", " ")}") } else if x.starts_with(":") { out.push("system\t$rest") } else { out.push("item\t$x\t${bar_name(x)}") }
+        }
+    }
+    std.text.join(out, "\n")
+}
+
+/// Every item of Twig's own, in the order of the menus.
+fn bar_ids() -> Vec<str> {
+    let out: Vec<str> = []
+    for m in BAR { let (_, items) = m; for x in std.text.split(items, " ") { if x.len() > 0 && x != "-" && x != "<" && !x.starts_with(">") && !x.starts_with(":") { out.push(x.clone()) } } }
+    out
+}
+
+/// Whether the window can do nothing but what it asks for.
+fn App.held_up(a: App) -> bool { a.shared.locked || a.recording.len() > 0 || a.asking is .Some(_) }
+
+/// The one-line text being typed in: a list's own line, or a field's.
+fn App.typed_line(a: App) -> Option<Input> {
+    if a.menu is .Some(m) { if m.filter { return .Some(m.input.clone()) } }
+    if a.typing is .Some(t) { .Some(t.input.clone()) } else { .None }
+}
+
+fn App.edit_item_on(mut a: App, id: str) -> bool {
+    let line = a.typed_line()
+    let text: Option<Input> = if line is .Some(_) { line.clone() } else if a.edit is .Some(e) { .Some(e.input.clone()) } else { .None }
+    match id {
+        "undo" => line is .None && (a.undo.len() > 0 || a.undoable_rename is .Some(_))
+        "redo" => line is .None && a.redo.len() > 0
+        "cut" | "copy" => if text is .Some(i) { !i.plain() } else { a.chosen is .Some(_) }
+        "paste" => text is .Some(_) || a.chosen is .Some(_)
+        _ => if text is .Some(i) { i.text.len() > 0 } else { a.chosen is .Some(_) || a.on_note() && a.has_blocks() }
+    }
+}
+
+fn App.has_blocks(a: App) -> bool { for r in a.rows { if r.kind == .Block && r.page == a.page && !r.ref { return true } }; false }
+
+/// The first and last block of the page shown.
+fn App.all_blocks(a: App) -> Option<(u32, u32)> {
+    let ends: Option<(u32, u32)> = .None
+    for r in a.rows { if r.kind == .Block && r.page == a.page && !r.ref { ends = .Some(if ends is .Some(e) { let (first, _) = e; (first, r.block) } else { (r.block, r.block) }) } }
+    ends
+}
+
+/// How each item is now, in [[bar_ids]]' order, then the one that fills the screen.
+pub fn App.bar_state(mut a: App, full: bool) -> Vec<BarState> {
+    let out: Vec<BarState> = []
+    let held = a.held_up()
+    for id in bar_ids() {
+        let s = BarState { id: id.clone() }
+        for e in EDITING { let (own, _, key) = e; if own == id { s.key = read_key(key); s.on = !held && a.edit_item_on(id) } }
+        for c in COMMANDS {
+            if c.id != id { continue }
+            s.key = a.binding(c)
+            s.on = !held && a.enabled(id) && match id {
+                "copyPage" => a.doc(a.page).top.len() > 0
+                "revealPage" => a.g.pages[a.page.to_u64()].has_file()
+                _ => true
+            }
+            s.ticked = match id { "favorite" => s.on && a.is_favorite(a.name(a.page)), "focusMode" => a.focus_mode, "typewriter" => a.set.typewriter, "blockFocus" => a.set.block_focus, _ => false }
+        }
+        out.push(move s)
+    }
+    out.push(BarState { id: "fullScreen", on: !held, full })
+    out
+}
+
+/// Does what was chosen in the menu bar.
+pub fn App.choose_in_bar(mut a: App, id: str) {
+    if a.held_up() { return }
+
+    for e in EDITING {
+        let (own, _, key) = e
+        if own != id { continue }
+        if !a.edit_item_on(id) { return }
+        if id == "selectAll" && a.typed_line() is .None && a.edit is .None && a.chosen is .None {
+            if a.all_blocks() is .Some(ends) { let (first, last) = ends; a.choose(a.page, first, last) }
+        } else { a.key(read_key(key)) }
+        return
+    }
+    a.menu = .None
+    if a.screen == .Settings { match id { "search" | "goDay" | "sidebar" | "focusMode" | "typewriter" | "blockFocus" | "newPage" => a.go_back(), _ => {} } }
+    a.stale = true
+    a.run(id)
+}
+
+/// A key's name as the system's menus write it.
+fn key_sign(name: str) -> str {
+    let code: u32 = match name {
+        "Enter" => 13, "Tab" => 9, "Escape" => 27, "Backspace" => 8, "Space" => 32, "Delete" => 0xF728, "Up" => 0xF700, "Down" => 0xF701, "Left" => 0xF702, "Right" => 0xF703
+        "Home" => 0xF729, "End" => 0xF72B, "PageUp" => 0xF72C, "PageDown" => 0xF72D
+        _ => if name.len() > 1 && name.starts_with("F") { 0xF703 + (std.text.parse_u64(name[1..]) ?? 0).to_u32() } else { 0 }
+    }
+    if code == 0 { return name.clone() }
+    let out = ""
+    std.text.push_scalar(mut out, code)
+    out
+}

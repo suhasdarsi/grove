@@ -1,0 +1,223 @@
+/// Where the window opens, what is kept of where it was, and what its menu bar says.
+namespace grove.app
+
+/// A laptop's display, and a larger one to its right and above; the menu bar takes 30 of each,
+/// and the Dock 80 of the first.
+fn two_displays() -> Vec<Display> {
+    [
+        Display { whole: Area { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 }, free: Area { x: 0.0, y: 80.0, w: 1440.0, h: 790.0 }, mark: 1 }
+        Display { whole: Area { x: 1440.0, y: 0.0, w: 1920.0, h: 1080.0 }, free: Area { x: 1440.0, y: 0.0, w: 1920.0, h: 1050.0 }, mark: 2 }
+    ]
+}
+
+fn reopened(x: f32, y: f32, w: f32, h: f32, display: u64, displays: Vec<Display>) -> WindowAt {
+    open_at(.Some(WindowAt { x, y, w, h, display }), displays) ?? WindowAt { w: 0.0 }
+}
+
+test "the window opens where it was, or as near as it can" {
+    let both = two_displays()
+    let one: Vec<Display> = [both[0]]
+    assert open_at(.None, both) == .Some(WindowAt { x: 170.0, y: 95.0, w: 1100.0, h: 760.0, display: 1 })
+    assert open_at(.None, []) is .None
+    // Where it was, on either display, and over the Dock's strip.
+    assert reopened(1500.0, 200.0, 900.0, 700.0, 2, both) == (WindowAt { x: 1500.0, y: 200.0, w: 900.0, h: 700.0, display: 2 })
+    assert reopened(40.0, 10.0, 900.0, 700.0, 1, both).y == 10.0
+    // Its display gone: the same size, in the middle of the main one.
+    assert reopened(1500.0, 200.0, 900.0, 700.0, 2, one) == (WindowAt { x: 270.0, y: 125.0, w: 900.0, h: 700.0, display: 1 })
+    // Its display gone and it larger than what is left.
+    let small = reopened(1500.0, 0.0, 1900.0, 1000.0, 2, one)
+    assert small == (WindowAt { x: 0.0, y: 80.0, w: 1440.0, h: 790.0, display: 1 })
+    // Larger than its display's free part, as after a change of resolution.
+    let shrunk = reopened(-100.0, -200.0, 2400.0, 1600.0, 1, one)
+    assert shrunk == (WindowAt { x: 0.0, y: 80.0, w: 1440.0, h: 790.0, display: 1 })
+    // Partly off the left, and wholly off below: moved no further than it takes.
+    assert reopened(-300.0, 100.0, 900.0, 700.0, 1, both) == (WindowAt { x: 0.0, y: 100.0, w: 900.0, h: 700.0, display: 1 })
+    assert reopened(200.0, -5000.0, 900.0, 700.0, 1, both) == (WindowAt { x: 200.0, y: 80.0, w: 900.0, h: 700.0, display: 1 })
+    assert reopened(9000.0, 100.0, 900.0, 700.0, 1, both) == (WindowAt { x: 2460.0, y: 100.0, w: 900.0, h: 700.0, display: 2 })
+    // Across both with all of it showing it stays; with a corner on neither it does not.
+    assert reopened(1000.0, 100.0, 900.0, 700.0, 1, both).x == 1000.0
+    assert reopened(1000.0, 300.0, 900.0, 700.0, 1, both) != (WindowAt { x: 1000.0, y: 300.0, w: 900.0, h: 700.0, display: 1 })
+    // Never too small to use.
+    let tiny = reopened(100.0, 100.0, 20.0, 20.0, 1, both)
+    assert tiny.w == 640.0 && tiny.h == 400.0
+}
+
+test "a window's place that is damaged is as none, and leaves the other settings" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let path = "$home/config/settings.json"
+        grove.core.make_dirs("$home/config")?
+        let good = WindowAt { x: -20.0, y: 40.0, w: 900.0, h: 700.0, display: 18_446_744_073_709_551_615 }
+        let kept = load_settings(path)
+        kept.put_window(good)
+        assert load_settings(path).window == .Some(good)
+        for bad in [
+            "3", "null", "{}", "{\"x\":1,\"y\":2}", "{\"x\":\"1\",\"y\":2,\"width\":900,\"height\":700,\"display\":\"1\"}"
+            "{\"x\":1,\"y\":2,\"width\":0,\"height\":700,\"display\":\"1\"}", "{\"x\":1,\"y\":2,\"width\":900,\"height\":-7,\"display\":\"1\"}"
+            "{\"x\":1,\"y\":2,\"width\":9e9,\"height\":700,\"display\":\"1\"}", "{\"x\":1,\"y\":2,\"width\":900,\"height\":700,\"display\":\"a\"}"
+        ] {
+            grove.core.write_atomic(path, "{\"theme\":\"dark\",\"window\":$bad}")?
+            let s = load_settings(path)
+            assert s.window is .None && s.theme == "dark" && s.problem.len() == 0
+        }
+        clear_folder(home)
+    } }
+}
+
+test "a window's place that can't be kept says nothing" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        grove.core.write_atomic("$home/file", "x")?
+        let s = Settings { path: "$home/file/settings.json" }
+        s.put_window(WindowAt {})
+        assert s.problem.len() == 0
+        clear_folder(home)
+    } }
+}
+
+test "a window's place is kept once it has stood still, and never where it only opened" {
+    let k = WindowKeep {}
+    let first = WindowAt { x: 10.0 }
+    let moved = WindowAt { x: 50.0 }
+    assert k.see(.Some(first), 0, false) is .None
+    assert k.see(.Some(first), 5000, false) is .None
+    assert k.see(.Some(first), 5000, true) is .None
+    assert k.see(.Some(moved), 6000, false) is .None
+    assert k.see(.Some(WindowAt { x: 60.0 }), 6400, false) is .None
+    assert k.see(.Some(WindowAt { x: 60.0 }), 6800, false) is .None
+    assert k.see(.Some(WindowAt { x: 60.0 }), 6900, false) == .Some(WindowAt { x: 60.0 })
+    assert k.see(.Some(WindowAt { x: 60.0 }), 9000, false) is .None
+    // Closed right after a move, and in full screen: the last place it had.
+    assert k.see(.Some(moved), 9100, false) is .None
+    assert k.see(.None, 9200, false) is .None
+    assert k.see(.None, 9300, true) == .Some(moved)
+}
+
+fn state_of(mut a: App, id: str) -> BarState {
+    for s in a.bar_state(false) { if s.id == id { return s.clone() } }
+    BarState { id: "(none)" }
+}
+
+test "every command is in one menu, and every item is a command" {
+    let ids = bar_ids()
+    for c in COMMANDS { assert [1u64 for x in ids if x == c.id].len() == 1 }
+    let own = [{ let (id, _, _) = e; id.clone() } for e in EDITING]
+    assert ids.len() == COMMANDS.len() + own.len()
+    for x in ids { assert own.contains(x) || command_name(x) != x }
+    let text = bar_text()
+    assert text.contains("menu\tFile\nitem\tnewPage\tNew page\nline\n") && text.contains("sub\tTurn into\nitem\ttoText\tText\n") && text.contains("item\ttoCode\tCode block\nend\n")
+    assert text.contains("\nwindow\nhelp\tHelp\nitem\tshortcuts\tKeyboard shortcuts")
+}
+
+test "the menus show each command's own key and whether it can be used" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n- two\n"), ("pages/q.md", "- three #Person\n"), ("pages/Person.md", "- Supertag fields\n  supertag-template:: true\n\t- Role:\n")])?
+        // The journal.
+        assert !state_of(mut h.a, "renamePage").on && !state_of(mut h.a, "openBeside").on && state_of(mut h.a, "newPage").on
+        assert !state_of(mut h.a, "back").on && !state_of(mut h.a, "bold").on && !state_of(mut h.a, "cut").on && !state_of(mut h.a, "undo").on
+        h.page("p")
+        for id in ["renamePage", "deletePage", "tagPage", "favorite", "openBeside", "copyPage", "revealPage", "find", "back", "selectAll"] { assert state_of(mut h.a, id).on }
+        for id in ["deleteTag", "forward", "bold", "toH1", "zoomOut", "paste"] { assert !state_of(mut h.a, id).on }
+        assert h.at("one")
+        for id in ["bold", "toH1", "moveUp", "cycleTask", "paste"] { assert state_of(mut h.a, id).on }
+        h.type("x")
+        assert state_of(mut h.a, "undo").on && !state_of(mut h.a, "redo").on && !state_of(mut h.a, "copy").on
+        h.key("Cmd+a")
+        assert state_of(mut h.a, "copy").on
+        // A command's own key, a changed one and a cleared one.
+        assert state_of(mut h.a, "search").key.written() == "Cmd+K"
+        h.a.act(Act.Record { id: "search" })
+        for s in h.a.bar_state(false) { assert !s.on }
+        h.key("Cmd+j")
+        assert state_of(mut h.a, "search").key.written() == "Cmd+J" && state_of(mut h.a, "search").on
+        h.a.act(Act.Record { id: "search" })
+        h.key("Delete")
+        assert state_of(mut h.a, "search").key.name.len() == 0
+        // Ticks, and only on what is switched on.
+        assert !state_of(mut h.a, "favorite").ticked && state_of(mut h.a, "blockFocus").ticked
+        h.a.choose_in_bar("favorite")
+        h.a.choose_in_bar("typewriter")
+        h.go()
+        assert state_of(mut h.a, "favorite").ticked && state_of(mut h.a, "typewriter").ticked && !state_of(mut h.a, "sidebar").ticked
+        // A tag's table, and Settings.
+        h.a.act(Act.OpenTag { name: "Person" })
+        h.go()
+        assert state_of(mut h.a, "deleteTag").on && state_of(mut h.a, "openBeside").on && state_of(mut h.a, "favorite").on && !state_of(mut h.a, "find").on
+        h.a.run("settings")
+        h.go()
+        for id in ["renamePage", "favorite", "openBeside", "find", "bold", "selectAll", "tagPage"] { assert !state_of(mut h.a, id).on }
+        assert state_of(mut h.a, "newPage").on && state_of(mut h.a, "journals").on
+        // Something asked holds every item up.
+        h.a.act(Act.AskEmpty)
+        for s in h.a.bar_state(false) { assert !s.on }
+        h.a.choose_in_bar("journals")
+        assert h.a.screen == .Settings
+        clear_folder(home)
+    } }
+}
+
+test "a menu's command is done as its key does it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n- two\n")])?
+        h.page("p")
+        h.a.choose_in_bar("selectAll")
+        h.go()
+        assert h.a.chosen is .Some(_)
+        assert h.at("one")
+        h.type("x")
+        h.a.choose_in_bar("undo")
+        h.go()
+        assert h.file("pages/p.md") == "- one\n- two\n"
+        h.a.choose_in_bar("redo")
+        h.go()
+        assert h.file("pages/p.md") == "- onex\n- two\n"
+        // Search open is shut before the command is done; from Settings the note comes back first.
+        h.a.run("search")
+        h.a.choose_in_bar("zoomIn")
+        assert h.a.menu is .None
+        h.a.run("settings")
+        h.a.choose_in_bar("search")
+        assert h.a.screen == .Page && h.a.menu is .Some(_)
+        // In a line being typed, Select All is that line's.
+        h.type("abc")
+        h.a.choose_in_bar("selectAll")
+        assert (h.a.menu.clone() ?? Menu { kind: .List }).input.chosen() == "abc"
+        clear_folder(home)
+    } }
+}
+
+test "a page opens in the right sidebar by its command" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n\t- under\n"), ("pages/q.md", "- three #Person\n"), ("pages/Person.md", "- Supertag fields\n  supertag-template:: true\n\t- Role:\n")])?
+        assert !h.a.enabled("openBeside")
+        h.page("p")
+        assert h.at("one")
+        let undo = h.a.undo.len()
+        h.a.run("openBeside")
+        h.go()
+        assert h.a.pane_count() == 1 && h.a.active == 0 && h.a.edit is .Some(_) && h.a.undo.len() == undo
+        h.page("q")
+        h.a.run("openBeside")
+        h.go()
+        h.page("p")
+        // From a block zoomed into, the page; open there already, it moves to the top.
+        let b = h.a.doc(h.a.page).top[0]
+        h.a.zoom_to(b)
+        h.a.run("openBeside")
+        h.go()
+        assert h.a.pane_count() == 2 && h.a.name(h.a.sheets[1].page) == "p" && h.a.sheets[1].zoom == NONE && h.a.zoom == b
+        h.a.activate(1)
+        assert !h.a.enabled("openBeside")
+        h.a.act(Act.OpenTag { name: "Person" })
+        h.go()
+        h.a.run("openBeside")
+        h.go()
+        assert h.a.name(h.a.sheets[1].page) == "Person" && h.a.sheets[1].screen == .Page
+        let offered = [i.label.clone() for i in h.a.palette_items("right sidebar")]
+        assert offered.contains("Open page in the right sidebar")
+        clear_folder(home)
+    } }
+}

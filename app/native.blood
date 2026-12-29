@@ -1,0 +1,82 @@
+/// The menu bar, the displays and the window's place, which Blood's window toolkit has no call
+/// for: `mac/native.m`. Only a real window uses it; a picture and a test never do.
+namespace grove.app
+
+pub shareable extern service NativeSys {
+    @target(os = "macos") fn displays(mut areas: [f64], mut marks: [u64]) -> u64 = "twig_displays";
+    @target(os = "macos") fn window(mut place: [f64], mut mark: [u64]) -> u64 = "twig_window";
+    @target(os = "macos") fn menu_build(@ptr text: [u8]) -> u64 = "twig_menu_build";
+    @target(os = "macos") fn menu_item(@ptr id: [u8], state: u64, @ptr key: [u8], mods: u64) = "twig_menu_item";
+    @target(os = "macos") fn menu_next(mut out: [u8]) -> u64 = "twig_menu_next";
+}
+
+priv const WIN_THERE: u64 = 1
+priv const WIN_FULL: u64 = 2
+priv const WIN_KEYS: u64 = 4
+priv const WIN_AWAY: u64 = 8
+
+priv fn c_text(s: str) -> Vec<u8> {
+    let b: [u8] = s
+    let out = b.to_vec()
+    out.push(0)
+    out
+}
+
+priv fn area_at(v: Vec<f64>, k: u64) -> Area { Area { x: v[k].to_f32(), y: v[k + 1].to_f32(), w: v[k + 2].to_f32(), h: v[k + 3].to_f32() } }
+
+/// The displays there are, the main one first.
+fn displays() -> Vec<Display> needs { NativeSys } {
+    let areas: Vec<f64> = Vec.filled(16 * 8, 0.0)
+    let marks: Vec<u64> = Vec.filled(16, 0)
+    let n = NativeSys.displays(mut areas, mut marks)
+    let out: Vec<Display> = []
+    for i in 0..n { out.push(Display { whole: area_at(areas, i * 8), free: area_at(areas, i * 8 + 4), mark: marks[i] }) }
+    out
+}
+
+/// The window as it is now.
+pub struct WindowNow { at: Option<WindowAt> = .None, full: bool = false, keys: bool = true }
+
+fn window_now() -> WindowNow needs { NativeSys } {
+    let place: Vec<f64> = Vec.filled(4, 0.0)
+    let mark: Vec<u64> = Vec.filled(1, 0)
+    let flags = NativeSys.window(mut place, mut mark)
+    if flags & WIN_THERE == 0 { return WindowNow {} }
+    let now = WindowNow { full: flags & WIN_FULL != 0, keys: flags & WIN_KEYS != 0 }
+    if flags & (WIN_FULL | WIN_AWAY) == 0 {
+        now.at = .Some(WindowAt { x: place[0].to_f32(), y: place[1].to_f32(), w: place[2].to_f32(), h: place[3].to_f32(), display: mark[0] })
+    }
+    now
+}
+
+/// The menu bar the window has, and what each of its items was last told.
+pub struct MenuBar { priv built: bool = false, priv tried: bool = false, priv told: Vec<BarState> = [] }
+
+/// Puts up the menus once there is a window, tells each item that changed, and runs what was
+/// chosen in them. With the calls failing the toolkit's own menus stay.
+fn MenuBar.chosen(mut m: MenuBar) -> Vec<str> needs { NativeSys } {
+    if !m.tried { m.tried = true; m.built = NativeSys.menu_build(c_text(bar_text())) == 1 }
+    let out: Vec<str> = []
+    if !m.built { return out }
+    loop {
+        let id: Vec<u8> = Vec.filled(64, 0u8)
+        let n = NativeSys.menu_next(mut id)
+        if n == 0 { break }
+        id.truncate(n)
+        out.push(grove.core.text_of(id))
+    }
+    out
+}
+
+fn MenuBar.tell(mut m: MenuBar, now: Vec<BarState>) needs { NativeSys } {
+    if !m.built { return }
+    for i in 0..now.len() {
+        if i < m.told.len() && m.told[i] == now[i] { continue }
+        let s = now[i]
+        let state = (if s.on { 1u64 } else { 0 }) + (if s.ticked { 2 } else { 0 }) + (if s.full { 4 } else { 0 })
+        let k = s.key
+        let mods = (if k.cmd { 1u64 } else { 0 }) + (if k.shift { 2 } else { 0 }) + (if k.opt { 4 } else { 0 }) + (if k.ctrl { 8 } else { 0 })
+        NativeSys.menu_item(c_text(s.id), state, c_text(key_sign(k.name)), mods)
+    }
+    m.told = now.clone()
+}

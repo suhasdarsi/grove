@@ -32,6 +32,8 @@ pub struct Settings {
     /// The carried tasks' heading is folded.
     pub carry_folded: bool = false
     pub keys: Vec<KeyChoice> = []
+    /// Where the window was.
+    pub window: Option<WindowAt> = .None
     pub tag_views: Map<str, TagView> = Map.new<str, TagView>()
 }
 
@@ -86,6 +88,7 @@ pub fn load_settings(path: str) -> Settings needs { std.sys.Fs } {
     s.block_focus = if v.get_view("blockFocus") is .Some(x) { x.as_bool() ?? true } else { true }
     s.no_carry = flag_at(v, "noCarriedTasks")
     s.carry_folded = flag_at(v, "carriedFolded")
+    if v.get_view("window") is .Some(at) { s.window = window_of(at) }
     if v.get_view("keys") is .Some(keys) {
         if keys is .Object { keys: names, values } {
             for i in 0..names.len() { if values[i].as_str() is .Some(t) { s.keys.push(KeyChoice { id: names[i].clone(), key: t.clone() }) } }

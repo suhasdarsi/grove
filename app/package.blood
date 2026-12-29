@@ -1,7 +1,7 @@
 Package {
     name: "grove.app"
     entry: "grove.app.main"
-    ffi: Ffi { symbols: ["renamex_np", "statfs", "CFStringCreateMutable", "CFStringAppendCString", "CFStringNormalize", "CFStringGetCString", "CFRelease"], macos: Link { frameworks: ["CoreFoundation"] } }
+    ffi: Ffi { symbols: ["renamex_np", "statfs", "CFStringCreateMutable", "CFStringAppendCString", "CFStringNormalize", "CFStringGetCString", "CFRelease", "twig_*"], macos: Link { c_sources: ["mac/native.m"], c_flags: ["-fobjc-arc"], frameworks: ["CoreFoundation", "AppKit", "ColorSync"] } }
     deps: [
         Dep { name: "grove.core", allow_ffi: true }
         Dep { name: "grove.cli", allow_ffi: true }

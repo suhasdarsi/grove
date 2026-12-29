@@ -114,7 +114,7 @@ const WINDOW: u8 = 0
 const EDITED: u8 = 1
 const BLOCKS: u8 = 2
 
-const COMMANDS: [Command; 50] = [
+const COMMANDS: [Command; 51] = [
     Command { id: "about", name: "About Twig", group: "App & window", menu: "app" }
     Command { id: "settings", name: "Settings…", group: "App & window", key: "Cmd+,", menu: "app" }
     Command { id: "shortcuts", name: "Keyboard shortcuts", group: "App & window", key: "Cmd+/", menu: "Help" }
@@ -135,6 +135,7 @@ const COMMANDS: [Command; 50] = [
     Command { id: "deleteTag", name: "Delete tag…", group: "Page", menu: "File" }
     Command { id: "favorite", name: "Favorite", group: "Page", menu: "File" }
     Command { id: "copyPage", name: "Copy page as Markdown", group: "Page", menu: "Edit" }
+    Command { id: "openBeside", name: "Open page in the right sidebar", group: "Page", menu: "File" }
     Command { id: "revealPage", name: "Show the page's file", group: "Page", menu: "File" }
     Command { id: "find", name: "Find in page", group: "Writing", key: "Cmd+F", menu: "Edit" }
     Command { id: "replace", name: "Find and replace", group: "Writing", key: "Alt+Cmd+F", menu: "Edit" }
@@ -176,12 +177,18 @@ pub fn App.binding(a: App, c: Command) -> Key {
 fn App.on_page(a: App) -> bool { a.screen == .Page }
 
 pub fn App.enabled(mut a: App, id: str) -> bool {
+    // With no folder of notes open there is nothing for a command to act on, or write.
+    if a.shared.locked { return false }
     match id {
         "back" => a.back.len() > 0, "forward" => a.fwd.len() > 0
         "renamePage" | "deletePage" => a.on_page() && !a.g.pages[a.page.to_u64()].journal
-        "copyPage" | "revealPage" | "find" | "replace" => a.on_note()
+        "tagPage" | "copyPage" | "revealPage" | "find" | "replace" => a.on_note()
+        // A list or Settings hides the page opened last: nothing there is a page to add.
+        "favorite" => a.on_note() || a.screen == .Tag || a.screen == .Definition
         "deleteTag" => (a.on_page() || a.screen == .Tag) && a.is_tag(a.page)
         "zoomOut" => a.zoom != NONE
+        // Beside the note already, or a list of pages or the journal: no page to open there.
+        "openBeside" => a.active == 0 && (a.on_page() || a.screen == .Tag)
         _ => {
             for c in COMMANDS {
                 if c.id == id {
@@ -229,6 +236,7 @@ pub fn App.run(mut a: App, id: str) {
             a.say("Copied “$name” as Markdown.")
         }
         "revealPage" => { let rel = a.g.file_of(a.page); a.todo.push(.Reveal { path: "${a.g.dir}/$rel" }) }
+        "openBeside" => a.open_beside(a.page, NONE)
         "find" => a.open_find(false)
         "replace" => a.open_find(true)
         "focusMode" => { a.focus_mode = !a.focus_mode; a.stale = true }
@@ -564,9 +572,10 @@ fn App.undo_keys(mut a: App) {
 }
 
 /// The keys no command is given: they quit, hide and close, undo, and copy and paste.
-const KEPT_KEYS: [(str, str); 9] = [
+const KEPT_KEYS: [(str, str); 12] = [
     ("Cmd+q", "Quit"), ("Cmd+h", "Hide"), ("Cmd+m", "Minimise"), ("Cmd+w", "Close")
     ("Cmd+z", "Undo"), ("Shift+Cmd+z", "Redo"), ("Cmd+c", "Copy"), ("Cmd+x", "Cut"), ("Cmd+v", "Paste")
+    ("Cmd+a", "Select All"), ("Alt+Cmd+h", "Hide Others"), ("Ctrl+Cmd+f", "Enter Full Screen")
 ]
 
 /// Gives a command its default keys back, off whichever other command has them by now, and takes
