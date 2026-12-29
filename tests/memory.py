@@ -704,7 +704,201 @@ def importing_repeats(tmp):
     assert (mem / "pages/Atlas.md").read_text().count("- none\n") == 3
 
 
+def without_ids(page):
+    return re.sub(r"id:: [0-9a-f-]{36}", "id:: #", page)
+
+
+@check("import: a note's own code, rules and `key:: value` lines come through as they were")
+def importing_code(tmp):
+    home, mem = memory(tmp)
+    vault = tmp / "vault"
+    vault.mkdir()
+    notes = {
+        # Closed at the note's end, or the block's own id would be read as code.
+        "Open.md": ("Before.\n~~~\n- a\n  b\n\n", ["- Before.", "- ~~~", "  - a", "    b", "  ~~~"]),
+        "Longer.md": ("````md\n```\n- a\n```\n````\nAfter.\n", ["- ````md", "  ```", "  - a", "  ```", "  ````", "- After."]),
+        "On a bullet.md": ("- ```js\n  let a = 1\n  ```\n- after\n", ["- ```js", "  let a = 1", "  ```", "- after"]),
+        "Inline.md": ("```one``` is a word\n\nAfter.\n", ["- ```one``` is a word", "- After."]),
+        "Kept.md": ("---\nnotes: |\n  ```\n  - a\n  ```\n  b\n---\nBody.\n", ["- Body.", "- ````yaml", "  # front matter", "  notes: |", "    ```", "    - a", "    ```", "    b", "  ````"]),
+        "Rules.md": ("a\n* * *\n-\nb\n", ["- a", "- b"]),
+        "Keys.md": ("one\nid:: mine\ntwo\n- item\n  status:: open\n", ["- one", "- id:: mine", "  two", "- item", "\t- status:: open"]),
+    }
+    for name, (text, _) in notes.items():
+        (vault / name).write_text(text)
+    done = js(home, "memory", "import", vault, "--untyped", "topic", "--apply")
+    assert done["totals"]["words_missing"] == 0, done["files"]
+    for name, (_, want) in notes.items():
+        page = (mem / "pages" / name).read_text()
+        # The block's own lines, without the three properties an import gives it.
+        got = [x for x in page.splitlines()[1:] if not re.match(r"\s*(id:: [0-9a-f-]{36}|added:: |source:: import )", x)]
+        assert got == want, (name, page)
+
+
+@check("import: a note is taken whole, taken in part with the rest named, or refused")
+def importing_states(tmp):
+    home, mem = memory(tmp)
+    vault = tmp / "vault"
+    vault.mkdir()
+    hidden = "hunter" + "2"
+    for name, text in {
+        "A whole one.md": "---\ntype: topic\naliases: [shared]\n---\nAll of it.\n",
+        "Part.md": f"---\ntype: topic\naliases: [\"one, two\", shared, fine]\n---\nThe door is blue.\n\npassword: {hidden}\n\n![[plan.png]]\n\n## Linked\n![[All.base]]\n",
+        "Kindless.md": "Nobody said what this is.\n",
+        "Odd.md": "---\ntype: recipe\n---\nSalt.\n",
+        "Index.md": "---\ntype: topic\n---\nTaken name.\n",
+    }.items():
+        (vault / name).write_text(text)
+    (vault / "Bytes.md").write_bytes(b"---\ntype: topic\n---\n\xff\xfe\n")
+    (vault / "Big.md").write_text("---\ntype: topic\n---\n" + "word " * 200_001)
+    before = snapshot(mem)
+    dry = js(home, "memory", "import", vault)
+    assert snapshot(mem) == before
+    done = js(home, "memory", "import", vault, "--apply")
+    by = {f["file"]: f for f in done["files"]}
+    assert {k: (f["action"], f.get("why", [])) for k, f in by.items()} == {f["file"]: (f["action"], f.get("why", [])) for f in dry["files"]}
+    assert by["A whole one.md"]["action"] == "create" and "why" not in by["A whole one.md"], by["A whole one.md"]
+    part = by["Part.md"]
+    assert part["action"] == "create" and part["blocks_refused"] == 1 and "words_missing" not in part, part
+    for said in ("looking like a password", "attachments are not copied: plan.png", 'the alias "one, two" holds a comma', 'the alias "shared" also names A whole one', "views of other notes are not copied: All.base", 'the heading "## Linked" held only a view'):
+        assert any(said in why for why in part["why"]), (said, part)
+    page = (mem / "pages/Part.md").read_text()
+    assert "The door is blue." in page and "Aliases: fine\n" in page, page
+    for name, action, why in (("Kindless.md", "unplaced", "no type"), ("Odd.md", "unplaced", "recipe"), ("Index.md", "unplaced", "can't name"), ("Bytes.md", "skipped", "UTF-8"), ("Big.md", "skipped", "over 1 MB")):
+        assert by[name]["action"] == action and why in by[name]["why"][0], by[name]
+    assert sorted(set(snapshot(mem)) - set(before)) == ["grove/memory-imports.txt", "pages/A whole one.md", "pages/Part.md"], sorted(set(snapshot(mem)) - set(before))
+    assert hidden not in json.dumps(done) and not any(hidden.encode() in x for x in snapshot(mem).values())
+
+
+@check("import: stopped at any moment, the next run finishes it and says nothing twice")
+def importing_stopped(tmp):
+    home, mem = memory(tmp)
+    vault = tmp / "vault"
+    vault.mkdir()
+    lines = "".join(f"- line {n}\n  - under {n}\n" for n in range(6))
+    for i in range(40):
+        (vault / f"Note {i:02d}.md").write_text(f"---\ntype: topic\ntitle: Note {i:02d}\naliases: [N{i}x]\nupdated: 2026-01-02\nstatus: open\nsource: a call\n---\nIntro.\n\n## Part\n{lines}## Part\n- same\n- same\n\n```\ncode\n```\n")
+    (vault / "2026-01-05.md").write_text("## Morning\n- a\n- b\n")
+    (mem / "journals/2026_01_05.md").write_text("- the owner's own line\n")
+    args = ("memory", "import", vault, "--untyped", "topic", "--apply")
+    fresh = {k: v for k, v in snapshot(mem).items()}
+
+    def pages():
+        return {k: without_ids(v.decode()) for k, v in snapshot(mem).items() if k.startswith(("pages/", "journals/")) and k != "pages/Log.md"}
+
+    started = time.time()
+    run(home, *args)
+    took = time.time() - started
+    whole = pages()
+    listed = (mem / "grove/memory-imports.txt").read_bytes()
+    assert whole["pages/Note 00.md"].count("- same") == 2 and whole["journals/2026_01_05.md"].startswith("- the owner's own line\n"), whole
+
+    def back(keep):
+        """The memory as a run left it that got no further than `keep`."""
+        for k in snapshot(mem):
+            if k not in fresh and k not in keep and k.startswith(("pages/", "grove/memory-imports")):
+                (mem / k).unlink()
+        for k in ("pages/Index.md", "journals/2026_01_05.md"):
+            if k not in keep:
+                (mem / k).write_bytes(fresh[k])
+
+    # Every page written, the list of what is in not yet: nothing is new.
+    (mem / "grove/memory-imports.txt").unlink()
+    again = js(home, *args)
+    assert again["totals"]["facts_new"] == 0 and again["totals"]["words_missing"] == 0 and pages() == whole, again["totals"]
+    assert (mem / "grove/memory-imports.txt").read_bytes() == listed
+    # Some pages written, and neither the index nor the list.
+    back({f"pages/Note {i:02d}.md" for i in range(0, 40, 3)})
+    run(home, *args)
+    assert pages() == whole
+    # Killed for real, over and over from nothing, then left to finish.
+    random.seed(11)
+    cut = 0
+    for turn in range(3):
+        back(set())
+        for _ in range(8):
+            p = subprocess.Popen([TWIG, *map(str, args)], env=env(home), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(random.random() * took)
+            p.kill()
+            cut += p.wait() != 0
+        run(home, *args)
+        # Index lines may come in another order, never twice.
+        now = pages()
+        assert sorted(now.pop("pages/Index.md").splitlines()) == sorted(whole["pages/Index.md"].splitlines())
+        assert now == {k: v for k, v in whole.items() if k != "pages/Index.md"}, [k for k in whole if now.get(k) != whole[k]]
+        assert leftovers(mem) == [], leftovers(mem)
+    assert cut > 0, "no run was cut short"
+
+
+@check("import: a page that can't be written is said to have failed, and goes in the next time")
+def importing_failed(tmp):
+    home, mem = memory(tmp)
+    vault = tmp / "vault"
+    vault.mkdir()
+    (vault / "2026-01-05.md").write_text("- a day\n")
+    (vault / "Fine.md").write_text("Good.\n")
+    args = ("memory", "import", vault, "--untyped", "topic", "--apply")
+    days = mem / "journals"
+    days.chmod(0o555)
+    try:
+        if os.access(days, os.W_OK):
+            return print("note: this disk has no read-only folders, so a failed import page was not tried")
+        done = js(home, *args)
+    finally:
+        days.chmod(0o755)
+    by = {f["file"]: f for f in done["files"]}
+    assert by["2026-01-05.md"]["action"] == "failed" and by["2026-01-05.md"]["why"], by
+    assert by["Fine.md"]["action"] == "create" and done["totals"]["failed"] == 1, by
+    done = js(home, *args)
+    assert done["totals"]["facts_new"] == 1 and done["totals"]["failed"] == 0, done["totals"]
+    assert (days / "2026_01_05.md").read_text().startswith("- a day\n")
+
+
 # ---- connecting the agents
+
+@check("import: everything a note says is on its page, or the report names it")
+def importing_all(tmp):
+    home, mem = memory(tmp)
+    vault = tmp / "vault"
+    vault.mkdir()
+    (vault / "Props.md").write_text("---\ntype: topic\ndate: 2025-03-01\ncreated: 2024-02-02\nupdated: 2026-06-01\nmodified: 2026-07-01\n# a yaml comment zebra\nbare words okapi\nnotes: |\n  # inside block ibex\n  second\n---\nThe body.\n")
+    (vault / "2026-03-05.md").write_text("---\ntitle: Wombat day\naliases: [quokka]\ncreated: 2024-02-02\nupdated: 2025-05-05\n---\nA walk.\n")
+    (vault / "Empty.md").write_text("---\ntype: topic\ndate: 2025-03-02\nsource: gazelle call\n---\n")
+    (vault / "Own.md").write_text("---\ntype: topic\ndate: 2025-03-03\n---\n2024-01-01: an older line\n")
+    (vault / "Heads.md").write_text("---\ntype: topic\n---\n## Notes\n- a\n## Other\n- b\n## Notes\n- c\n")
+    (vault / ".Cloud note.md.icloud").write_text("x")
+    for turn in range(2):
+        done = js(home, "memory", "import", vault, "--untyped", "topic", "--apply")
+        by = {f["file"]: f for f in done["files"]}
+        assert done["totals"]["words_missing"] == 0, done["files"]
+        assert by[".Cloud note.md.icloud"]["action"] == "skipped", by
+        pages = {n: (mem / n).read_text() for n in ("pages/Props.md", "journals/2026_03_05.md", "pages/Empty.md", "pages/Own.md", "pages/Heads.md")}
+        for name, said in (
+            ("pages/Props.md", ("date: 2025-03-01", "created: 2024-02-02", "modified: 2026-07-01", "zebra", "okapi", "ibex", "added:: 2026-06-01")),
+            ("journals/2026_03_05.md", ("title: Wombat day", "quokka", "2024-02-02", "2025-05-05")),
+            ("pages/Empty.md", ("2025-03-02", "gazelle call")),
+            ("pages/Own.md", ("date: 2025-03-03", "2024-01-01: an older line")),
+        ):
+            assert all(x in pages[name] for x in said), (name, pages[name])
+        bare = [line for line in pages["pages/Heads.md"].splitlines() if "::" not in line]
+        assert bare == ["#Topic", "- ## Notes", "\t- a", "- ## Other", "\t- b", "- ## Notes", "\t- c"], bare
+        if turn:
+            assert pages == first and done["totals"]["facts_new"] == 0, done["totals"]
+        first = pages
+    # A line of its own already on the page takes one of the note's, under the same heading only.
+    (mem / "journals/2026_03_04.md").write_text("- ## Morning\n\t- Water the plants?\n\t\t- yes\n\t- lunch\n")
+    days = tmp / "days"
+    days.mkdir()
+    (days / "2026-03-04.md").write_text("## Evening\n- Feed the cat?\n  - yes\n\n## Morning\n- lunch\n- lunch\n")
+    js(home, "memory", "import", days, "--untyped", "topic", "--apply")
+    lines = [line for line in (mem / "journals/2026_03_04.md").read_text().splitlines() if "::" not in line]
+    assert lines == ["- ## Morning", "\t- Water the plants?", "\t\t- yes", "\t- lunch", "\t- lunch", "- ## Evening", "\t- Feed the cat?", "\t\t- yes"], lines
+    # What a folder is called can't start a line.
+    odd = tmp / "odd\n- forged line"
+    odd.mkdir()
+    (odd / "Plain.md").write_text("---\ntype: topic\n---\nOne thing.\n")
+    js(home, "memory", "import", odd, "--apply")
+    assert not any(line.startswith("- forged") for line in (mem / "pages/Plain.md").read_text().splitlines())
+
 
 @check("connect adds only its block and skill, and disconnect leaves the files as they were")
 def connecting(tmp):
@@ -847,7 +1041,7 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     TWIG = os.path.abspath(args[0])
     only = os.environ.get("ONLY", "")
-    for test in (many_appends, everything_at_once, held_and_killed, killed_writers, remembering, recalling, whole_facts, two_things, secrets, names, stopped_halfway, folders, evicted, checking, importing, importing_shapes, importing_repeats, connecting, searching):
+    for test in (many_appends, everything_at_once, held_and_killed, killed_writers, remembering, recalling, whole_facts, two_things, secrets, names, stopped_halfway, folders, evicted, checking, importing, importing_shapes, importing_repeats, importing_all, importing_code, importing_states, importing_stopped, importing_failed, connecting, searching):
         if only in test.__name__:
             test()
     if "--large" in args:

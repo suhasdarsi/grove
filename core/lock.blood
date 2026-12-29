@@ -95,10 +95,10 @@ priv fn writer_of(name: str) -> Option<u64> {
     if pid > 0 { .Some(pid) } else { .None }
 }
 
-/// Moves to grove/.recycle/leftover what a writer that was killed left beside the pages. Call it
+/// Moves to grove/.recycle/leftover what a writer that was killed left beside the pages or in `grove/`. Call it
 /// holding the folder's lock. Nothing is deleted: such a file may hold a version of a page.
 pub fn sweep_leftovers(graph: str) needs { std.sys.Fs, std.sys.Process } {
-    for sub in ["pages", "journals"] {
+    for sub in ["pages", "journals", "grove"] {
         let .Ok(entries) = try std.sys.Fs.list("$graph/$sub") else { continue }
         for e in entries {
             let .Some(pid) = writer_of(e.name) else { continue }
