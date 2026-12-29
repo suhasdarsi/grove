@@ -249,3 +249,72 @@ test "Today lists what links to it, as its own page does, by any way of writing 
         clear_folder(home)
     } }
 }
+
+test "a second page renamed and undone has its own file back, and its day lists it again" {
+    provide { World } { provide { std.sys.Env.Test } {
+        // In a way of writing days that is not the folder's, in the folder's own, a name an older
+        // Twig wrote, and a tag's definition, which keeps the day's name.
+        for (name, shown, file) in [("Dec 4, 2026", "Dec 4, 2026 (page)", "Dec 4, 2026"), ("Dec 4th, 2026", "Dec 4th, 2026 (page)", "Dec 4th, 2026"), ("Work/Plan", "Work/Plan", "Work___Plan"), ("Dec 5, 2026", "Dec 5, 2026", "Dec 5, 2026")] {
+            let home = made_home()?
+            let words = if name == "Dec 5, 2026" { "- Supertag fields\n  supertag-template:: true\n\t- Year: \n" } else { "- kept apart\n" }
+            let links = "- to the page [[$shown]]\n- to the name [[$name]]\n"
+            let day = "- today's own\n"
+            let h = begin(home, [("pages/$file.md", words.clone()), ("pages/a.md", links.clone()), ("journals/2026_12_04.md", day.clone())])?
+            let page = if file.contains("___") { h.a.name(h.a.g.find(name) ?? 0) } else { shown.clone() }
+            h.page(page)
+            for _ in 0..2 {
+                h.a.run("renamePage")
+                h.go()
+                h.key("Cmd+A")
+                h.type("Kept")
+                h.key("Enter")
+                h.go()
+                assert h.file("pages/Kept.md") == words && h.file("pages/$file.md") == "(none)"
+                h.key("Cmd+Z")
+                h.go()
+                assert h.sees("back to")
+                assert h.file("pages/$file.md") == words
+                assert h.file("pages/Kept.md") == "(none)" && h.file("pages/$shown (page).md") == "(none)"
+                assert h.file("pages/a.md") == links && h.file("journals/2026_12_04.md") == day
+                assert h.a.name(h.a.page) == page
+                // Redo has nothing to do again: a rename undone is not one of its steps.
+                h.key("Cmd+Shift+Z")
+                h.go()
+                assert h.file("pages/$file.md") == words && h.file("pages/Kept.md") == "(none)"
+                assert (std.sys.Fs.list("${h.dir}/pages") ?? []).len() == 2
+            }
+            if shown.ends_with("(page)") {
+                h.page("2026-12-04")
+                assert h.press("From $shown")
+                assert h.sees("kept apart")
+            }
+            clear_folder(home)
+        }
+    } }
+}
+
+test "a second page, or its day, deleted and undone has its own file back" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for name in ["Dec 4, 2026", "Dec 4th, 2026"] {
+            for which in ["page", "day", "from Trash"] {
+                let home = made_home()?
+                let h = begin(home, [("pages/$name.md", "- kept apart\n"), ("journals/2026_12_04.md", "- today's own\n")])?
+                h.a.todo.push(.TrashPage { name: if which == "day" { "Dec 4th, 2026" } else { "$name (page)" } })
+                h.go()
+                assert (h.file("pages/$name.md") == "(none)") == (which != "day")
+                assert (h.file("journals/2026_12_04.md") == "(none)") == (which == "day")
+                if which == "from Trash" {
+                    h.a.todo.push(.LoadTrash)
+                    h.go()
+                    h.a.todo.push(.Restore { file: h.a.trash[0].file.clone(), name: "" })
+                } else { assert h.press("Undo") }
+                h.go()
+                assert h.file("pages/$name.md") == "- kept apart\n" && h.file("journals/2026_12_04.md") == "- today's own\n"
+                h.page("2026-12-04")
+                assert h.sees("today's own") && h.press("From $name (page)")
+                assert h.sees("kept apart")
+                clear_folder(home)
+            }
+        }
+    } }
+}

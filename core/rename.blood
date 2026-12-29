@@ -146,11 +146,13 @@ pub struct Renamed {
 
 /// Renames a page: its file, if it has one, and every reference to it. Each file is kept in
 /// grove/bak before it changes. A rename that fails part way undoes itself: the error says
-/// whether every file is back, and which are not.
-pub fn Graph.rename(g: Graph, old: str, new: str, stamp: str) -> Renamed needs { std.sys.Fs, std.sys.Clock, Moves, Drives } fails { Error } {
+/// whether every file is back, and which are not. The file is named for the page, unless `as_file`
+/// says the one it had before: a page shown under a name of its own ([[Graph.set_days_apart]]), or
+/// whose file an older version named, goes back to that.
+pub fn Graph.rename(g: Graph, old: str, new: str, stamp: str, as_file: str = "") -> Renamed needs { std.sys.Fs, std.sys.Clock, Moves, Drives } fails { Error } {
     let undo = Undo { dir: g.dir.clone(), old_name: old.clone(), new_name: new.clone() }
     let done = Renamed {}
-    try { g.rename_files(old, new, stamp, mut undo, mut done)? } catch {
+    try { g.rename_files(old, new, as_file, stamp, mut undo, mut done)? } catch {
         Error { message, kind } => {
             let cause = Error { message: message.clone(), kind }
             if !undo.stands { fail undo.stop(cause) }
@@ -160,18 +162,18 @@ pub fn Graph.rename(g: Graph, old: str, new: str, stamp: str) -> Renamed needs {
     done
 }
 
-priv fn Graph.rename_files(g: Graph, old: str, new: str, stamp: str, mut undo: Undo, mut done: Renamed)
+priv fn Graph.rename_files(g: Graph, old: str, new: str, as_file: str, stamp: str, mut undo: Undo, mut done: Renamed)
     needs { std.sys.Fs, std.sys.Clock, Moves, Drives } fails { Error } {
     g.unambiguous(old)?
     let .Some(p) = g.find(old) else { fail Error.new("no such page \"$old\"") }
     let page = g.pages[p.to_u64()]
-    if !page.journal { if day_named(new, g.format) is .Some(date) { fail Error.new("\"$new\" is the name of a day ($date), which is that day's journal") } }
+    if !page.journal && as_file.len() == 0 { if day_named(new, g.format) is .Some(date) { fail Error.new("\"$new\" is the name of a day ($date), which is that day's journal") } }
     if g.find(new) is .Some(q) {
         if q != p && g.pages[q.to_u64()].has_file() { fail Error.new("a page named \"${g.pages[q.to_u64()].name}\" exists already") }
     }
     let from = page.file.clone()
     // A journal's file name is its date, not its name.
-    let to = if from.len() == 0 || page.journal { from.clone() } else { "pages/${file_name(new)}" }
+    let to = if from.len() == 0 || page.journal { from.clone() } else if as_file.len() > 0 { as_file.clone() } else { "pages/${file_name(new)}" }
     let from_abs = std.path.join(g.dir, from)
     let to_abs = std.path.join(g.dir, to)
     // Its own file unreadable stops the rename before any other file is written.

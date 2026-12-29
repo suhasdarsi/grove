@@ -552,7 +552,7 @@ fn App.refind(mut a: App) {
 /// The file of the page a rename is undone on.
 fn App.renamed_file(a: App) -> str {
     let .Some(r) = a.undoable_rename.clone() else { return "" }
-    let (now, _) = r
+    let (now, _, _) = r
     match a.g.find(now) { .Some(p) => a.g.file_of(p), .None => "" }
 }
 
@@ -670,11 +670,11 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
         }
         .Reveal { path } => if !run_open(["-R", path.clone()]) { a.say("That file is not there yet.") }
         .Save { all } => { let _ = a.save(all) }
-        .Rename { from, to } => {
+        .Rename { from, to, file } => {
             if !a.all_saved() { return }
             let was_file = if a.g.find(from) is .Some(p) { a.g.pages[p.to_u64()].file.clone() } else { "" }
             let turn = match try grove.core.lock_folder(dir, TURN_MS) { .Ok(t) => t, .Err(e) => { a.say("Could not rename: ${e.message}"); return } }
-            let renamed = try a.g.rename(from, to, grove.core.backup_stamp())
+            let renamed = try a.g.rename(from, to, grove.core.backup_stamp(), file)
             grove.core.unlock(move turn)
             match renamed {
                 .Ok(done) => {
@@ -691,7 +691,7 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
                     a.reload(.Renamed)
                     a.show(Place { screen: if grove.core.same_name(a.rename_back, from) { Screen.Tag } else { Screen.Page }, name: to.clone() })
                     a.rename_back = ""
-                    a.say_renamed(from, to, linking)
+                    a.say_renamed(from, to, was_file, linking)
                     if done.warnings.len() > 0 { a.say(done.warnings[0].clone()) }
                     if done.stands is .Some(why) { a.say(why.message.clone()) }
                 }
@@ -699,7 +699,7 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
                     a.renaming_back = false
                     // With everything undone the history stands; a file left otherwise ends it,
                     // as its steps would write over that.
-                    a.reload(if a.disk_differs(to) { Reread.Renamed } else { Reread.Outside })
+                    a.reload(if a.disk_differs(to, file) { Reread.Renamed } else { Reread.Outside })
                     a.rename_back = ""
                     a.say("Could not rename: ${e.message}")
                 }
@@ -1249,14 +1249,19 @@ fn App.days_renamed(a: App, format: str) -> (Vec<str>, u64, str) {
     }
     // A link stops working when the new format no longer reads it as the same day: only one in a
     // format of the person's own, as every one Twig offers is always read.
+    let goes = Map.new<str, bool>()
     for p in a.g.pages {
         p.doc.walk { id, _path =>
             let b = p.doc.at(id)
             let lost: Vec<str> = []
             for r in b.page_refs {
                 if grove.core.has_tag(lost, r) { continue }
-                let .Some(day) = grove.core.day_named(r, a.g.format) else { continue }
-                if grove.core.day_named(r, format) != .Some(day) { lost.push(r.clone()) }
+                let key = grove.core.lower(r)
+                if goes.get_cloned(key) is .None {
+                    let day = grove.core.day_named(r, a.g.format)
+                    goes.insert(key.clone(), day is .Some(_) && grove.core.day_named(r, format) != day)
+                }
+                if goes.get_cloned(key) ?? false { lost.push(r.clone()) }
             }
             for r in lost { links += std.num.max(1, grove.core.link_count(b.content, r)) }
         }
@@ -1298,13 +1303,13 @@ fn App.set_format(mut a: App, format: str, sure: bool) needs { World } {
 }
 
 /// The notice after a rename, and what undo does once nothing else is left to undo.
-fn App.say_renamed(mut a: App, from: str, to: str, linking: u64) {
+fn App.say_renamed(mut a: App, from: str, to: str, was_file: str, linking: u64) {
     if a.renaming_back {
         a.renaming_back = false
         a.say("Renamed \"$from\" back to \"$to\".")
         return
     }
-    a.undoable_rename = .Some((to.clone(), from.clone()))
+    a.undoable_rename = .Some((to.clone(), from.clone(), was_file.clone()))
     let follow = if linking == 0 { "no other page links to it" } else { "its links on ${plural(linking, "page")} follow" }
     a.say("Renamed \"$from\" to \"$to\": $follow. ⌘Z renames it back.")
 }
@@ -1321,7 +1326,7 @@ fn App.rewritten_pages(a: App, renamed: str) -> u64 needs { World } {
 }
 
 /// Whether a failed rename left a file other than it was read.
-fn App.disk_differs(a: App, to: str) -> bool needs { World } {
+fn App.disk_differs(a: App, to: str, file: str) -> bool needs { World } {
     for i in 0..a.g.pages.len() {
         if !a.files[i].had { continue }
         let .Ok(data) = try grove.core.read_file("${a.g.dir}/${a.g.pages[i].file}") else { return true }
@@ -1329,7 +1334,8 @@ fn App.disk_differs(a: App, to: str) -> bool needs { World } {
     }
     let kept = a.g.find(to)
     if kept is .Some(p) { if a.files[p.to_u64()].had { return false } }
-    (try grove.core.read_file("${a.g.dir}/pages/${grove.core.file_name(to)}")) is .Ok(_)
+    let made = if file.len() > 0 { file.clone() } else { "pages/${grove.core.file_name(to)}" }
+    (try grove.core.read_file("${a.g.dir}/$made")) is .Ok(_)
 }
 
 /// This program's own file, by its whole path.

@@ -56,7 +56,17 @@ fn time_page(page: str) needs { World, ui.WindowHost } fails { grove.core.Error 
         let _ = r.next(mut s, { s, mut sh => shell(s, mut sh, 1100.0, 760.0) }, { _w, s, mut v => draw(s, mut v) }, { mut s, move m, mut c => on(mut s, move m, mut c) })
         draws.push(now_us() - b)
     }
+    // A new block after it, and that block taken away again: the page is laid out whole both times.
+    let enters: Vec<i64> = []
+    for _ in 0..20 {
+        let a = now_us()
+        s.app.key(read_key("Enter"))
+        turn(mut r, mut s, mut jobs, folder)
+        enters.push(now_us() - a)
+        s.app.key(read_key("Backspace"))
+        turn(mut r, mut s, mut jobs, folder)
+    }
     let typed = s.app.edit is .Some(e) && e.input.text.ends_with(" ")
-    std.sys.Stdio.eprintln("launch_us=${launched - began} open_us=$opened edit_us=${middle(move edits)} key_us=${middle(move keys)} draw_us=${middle(move draws)} one_row=${s.app.relaid} typed=$typed")
+    std.sys.Stdio.eprintln("launch_us=${launched - began} open_us=$opened edit_us=${middle(move edits)} key_us=${middle(move keys)} draw_us=${middle(move draws)} enter_us=${middle(move enters)} one_row=${s.app.relaid} typed=$typed")
     end_jobs(move jobs)
 }

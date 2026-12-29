@@ -198,6 +198,20 @@ pub fn day_named(name: str, format: str) -> Option<str> {
     found
 }
 
+/// Every way of writing a day that [[day_named]] reads as that day, so that many links can be held
+/// against one day without reading each as a date.
+pub fn day_spellings(date: str, format: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let ways: Vec<str> = [format.clone()]
+    for f in DATE_FORMATS { ways.push(f.clone()) }
+    for f in PLAIN_FORMATS { ways.push(f.clone()) }
+    for f in ways {
+        let name = journal_name(date, f) ?? ""
+        if !has_tag(out, name) && day_named(name, format) == .Some(date.clone()) { out.push(name) }
+    }
+    out
+}
+
 priv fn match_pieces(s: str, at: u64, pieces: Vec<Piece>, k: u64, r: ReadDay) -> Option<ReadDay> {
     if k == pieces.len() { return if at == s.len() { .Some(r) } else { .None } }
     let t = pieces[k].token.clone()

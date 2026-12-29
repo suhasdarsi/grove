@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""How long opening a page and typing one character take, on pages of many sizes.
+"""How long opening a page and typing one character take, on pages of many sizes; and opening a
+day, Enter on it and launch, in a folder with many links to days.
 
 Builds the release app into a new folder (so a stale program is never run: it would not know
 --timing and would open a window), then runs it headless with a temporary HOME and notes.
-Fails when typing on a long page is slow. Run it from the repository root with blood on the PATH.
+Fails when typing on a long page is slow, or a day costs much more than a page. Run it from the repository root with blood on the PATH.
 """
+import datetime
 import os
 import re
 import subprocess
@@ -15,6 +17,11 @@ SIZES = [100, 1_000, 10_000]
 # Milliseconds a key may take on the longest page, and how much longer than on the shortest.
 MOST_MS = 3.0
 MOST_MORE_MS = 2.0
+# How much longer a day may take than a page of the same folder, to open and for Enter; and
+# launch, than in the same folder with links to pages in place of days.
+DAY_MORE_MS = 8.0
+LAUNCH_MORE_MS = 40.0
+DAYS = 1_400
 
 
 def notes(folder, blocks):
@@ -24,6 +31,69 @@ def notes(folder, blocks):
         for i in range(blocks):
             indent = "\t" if i % 10 else ""
             f.write(f"{indent}- block number {i} with **bold**, a [[link]] and #tag\n")
+
+
+def ordinal(n):
+    return f"{n}{'th' if 10 < n < 14 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def dated_notes(folder, dates):
+    """400 pages of 50 blocks, each with a link to one of many days, written five ways."""
+    os.makedirs(folder + "/pages")
+    os.makedirs(folder + "/journals")
+    first = datetime.date(2023, 1, 1)
+    ways = [
+        lambda d: d.isoformat(),
+        lambda d: f"{d:%b} {ordinal(d.day)}, {d.year}",
+        lambda d: f"{d:%b} {d.day}, {d.year}",
+        lambda d: f"{d:%B} {d.day}, {d.year}",
+        lambda d: f"{d:%d-%m-%Y}",
+    ]
+    at = 0
+    for p in range(400):
+        with open(f"{folder}/pages/Page {p}.md", "w") as f:
+            for i in range(50):
+                n = at * 7919 % DAYS
+                name = ways[at % 5](first + datetime.timedelta(days=n)) if dates else f"Topic {n}"
+                f.write(f"- block {i} of {p} on [[{name}]] with [[Page {(p + i) % 400}]]\n")
+                at += 1
+    for i in range(DAYS // 2):
+        with open(f"{folder}/journals/{first + datetime.timedelta(days=i):%Y_%m_%d}.md", "w") as f:
+            f.write("- a note of the day\n" * 6)
+
+
+def timed(app, graph, home, page, what):
+    """What one run with --timing measured, in milliseconds."""
+    os.makedirs(home, exist_ok=True)
+    env = {"HOME": home, "PATH": "/usr/bin:/bin", "TMPDIR": home, "GROVE_GRAPH": graph,
+           "GROVE_NO_OPEN": "1", "GROVE_FONTS": os.path.abspath("app/fonts")}
+    done = subprocess.run([app, "--timing", page], env=env, capture_output=True, text=True, timeout=600)
+    found = dict(re.findall(r"(\w+)=(\w+)", done.stderr))
+    if done.returncode != 0 or found.get("typed") != "true":
+        sys.exit(f"{what}: the run failed: {done.stderr[-600:]}")
+    return {k[:-3]: int(v) / 1000 for k, v in found.items() if k.endswith("_us")}
+
+
+def days(app, tmp):
+    """A day against a page, and launch with links to days against links to pages."""
+    best = {}
+    for kind, page in (("dates", "Jan 5th, 2024"), ("dates", "Page 7"), ("plain", "Page 7")):
+        graph = os.path.join(tmp, kind)
+        if not os.path.exists(graph):
+            dated_notes(graph, kind == "dates")
+        # The best of three: another program's work only ever adds.
+        runs = [timed(app, graph, os.path.join(tmp, "home-" + kind), page, page) for _ in range(3)]
+        best[kind, page] = ms = {k: min(r[k] for r in runs) for k in runs[0]}
+        print(f"{'links to days' if kind == 'dates' else 'links to pages'}, {page}: launch {ms['launch']:.1f} ms   "
+              f"open {ms['open']:.1f} ms   Enter {ms['enter']:.1f} ms")
+    day, page, plain = best["dates", "Jan 5th, 2024"], best["dates", "Page 7"], best["plain", "Page 7"]
+    slow = [f"{what} takes {a:.1f} ms against {b:.1f} ms" for what, a, b, more in (
+        ("opening a day", day["open"], page["open"], DAY_MORE_MS),
+        ("Enter on a day", day["enter"], page["enter"], DAY_MORE_MS),
+        ("launch with links to days", day["launch"], plain["launch"], LAUNCH_MORE_MS),
+    ) if a - b > more]
+    if slow:
+        sys.exit("days are slow: " + "; ".join(slow))
 
 
 def main():
@@ -38,18 +108,11 @@ def main():
         for n in sizes:
             graph, home = os.path.join(tmp, f"g{n}"), os.path.join(tmp, f"home{n}")
             notes(graph, n)
-            os.mkdir(home)
-            env = {"HOME": home, "PATH": "/usr/bin:/bin", "TMPDIR": home, "GROVE_GRAPH": graph,
-                   "GROVE_NO_OPEN": "1", "GROVE_FONTS": os.path.abspath("app/fonts")}
-            done = subprocess.run([app, "--timing", "big"], env=env, capture_output=True,
-                                  text=True, timeout=600)
-            found = dict(re.findall(r"(\w+)=(\w+)", done.stderr))
-            if done.returncode != 0 or found.get("typed") != "true":
-                sys.exit(f"{n} blocks: the run failed: {done.stderr[-600:]}")
-            ms = {k[:-3]: int(v) / 1000 for k, v in found.items() if k.endswith("_us")}
+            ms = timed(app, graph, home, "big", f"{n} blocks")
             keys[n] = ms["key"]
             print(f"{n:>7} blocks: open {ms['open']:8.1f} ms   key {ms['key']:6.2f} ms "
                   f"(edit {ms['edit']:.2f})   draw {ms['draw']:5.2f} ms")
+        days(app, tmp)
     most, least = keys[max(keys)], keys[min(keys)]
     if most > MOST_MS or most - least > MOST_MORE_MS:
         sys.exit(f"typing is slow on a long page: {most:.1f} ms against {least:.1f} ms")

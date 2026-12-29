@@ -285,7 +285,8 @@ pub fn restore(dir: str, file: str, as_page: str) -> str needs { std.sys.Fs, std
     restore_from(dir, in_recycle(file), as_page, .None)?
 }
 
-/// [[restore]] of the exact entry a listing gave.
+/// [[restore]] of the exact entry a listing gave. A day and a page of its name go back beside each
+/// other, as they were: the app tells them apart ([[Graph.set_days_apart]]).
 pub fn restore_entry(dir: str, entry: Recycled, as_page: str) -> str needs { std.sys.Fs, std.tasks.Tasks, Drives } fails { Error } {
     restore_from(dir, entry.file, as_page, .Some(entry.clone()))?
 }
@@ -336,7 +337,8 @@ priv fn restore_from(dir: str, file: str, as_page: str, want: Option<Recycled>) 
     // By this very name: a page that only has a day's name goes back beside that day.
     if g.named(name) is .Some(p) {
         let other = g.pages[p.to_u64()].file.clone()
-        if other.len() > 0 { fail Error { message: "a page \"$name\" exists ($other)$RESTORE_HINT", kind: .Taken } }
+        let beside = want is .Some(_) && trim(as_page).len() == 0 && other.starts_with("journals/") != from.starts_with("journals/")
+        if other.len() > 0 && !beside { fail Error { message: "a page \"$name\" exists ($other)$RESTORE_HINT", kind: .Taken } }
     }
     make_dirs(parent_dir(dst))?
     let made = try { put_back(src, info, dst)? } catch {

@@ -132,18 +132,21 @@ priv fn Graph.find_named(mut g: Graph) {
         let key = lower(legacy_name(g.pages[i].file[6..]))
         if !g.by_name.contains(key) { g.by_name.insert(move key, i.to_u32()) }
     }
+    // Links already found to lead to a day, which no page's name says.
+    let days = Map.new<str, bool>()
     for i in 0..real {
         // In reading order, so a name shows as it was first written.
         let names: Vec<str> = []
         g.pages[i].doc.walk { id, _path =>
-            for r in g.pages[i].doc.at(id).page_refs { if !g.by_name.contains(lower(r)) { names.push(r.clone()) } }
+            for r in g.pages[i].doc.at(id).page_refs { let key = lower(r); if !g.by_name.contains(key) && !days.contains(key) { names.push(r.clone()) } }
         }
         for name in move names {
             let key = lower(name)
-            if g.by_name.contains(key) { continue }
+            if g.by_name.contains(key) || days.contains(key) { continue }
             // A day linked to is that day's journal, once, however each link writes it.
             if day_named(name, g.format) is .Some(date) {
                 if g.find_day(date) is .None { let _ = g.day_page(date) }
+                days.insert(move key, true)
                 continue
             }
             g.by_name.insert(move key, g.pages.len().to_u32())
@@ -320,11 +323,26 @@ pub fn Block.refers_to(b: Block, name: str) -> bool {
     false
 }
 
-/// Whether a block links to a day, however the link writes it.
-pub fn Block.refers_to_day(b: Block, date: str, format: str) -> bool {
-    for r in b.page_refs { if day_named(r, format) is .Some(d) { if d == date { return true } } }
+/// Whether a block links to the day these are the [[day_spellings]] of.
+pub fn Block.refers_to_day(b: Block, spellings: Vec<str>) -> bool {
+    if spellings.len() == 0 { return false }
+    for r in b.page_refs {
+        let name = trim(r)
+        for s in spellings { if same_ends(name, s) && same_name(name, s) { return true } }
+    }
     false
 }
+
+/// Whether two names may be the same by their first and last letters: a look at every link in the
+/// notes, most of which are of other names. What is not ASCII is left to the whole comparison.
+priv fn same_ends(a: view str, b: view str) -> bool {
+    let x: [u8] = a
+    let y: [u8] = b
+    if x.len() == 0 || y.len() == 0 { return true }
+    may_fold(x[0], y[0]) && may_fold(x[x.len() - 1], y[y.len() - 1])
+}
+
+priv fn may_fold(p: u8, q: u8) -> bool { p >= 128 || q >= 128 || (p | 32) == (q | 32) }
 
 priv fn Graph.blocks_where(g: Graph, want: (Block) -> bool) -> Vec<Ref> {
     let out: Vec<Ref> = []
@@ -339,8 +357,8 @@ priv fn Graph.blocks_where(g: Graph, want: (Block) -> bool) -> Vec<Ref> {
 
 /// The blocks that link to a page; to a day, however they write it.
 pub fn Graph.backlinks(g: Graph, page: str) -> Vec<Ref> {
-    let day = g.day_of_name(page)
-    g.blocks_where { b => b.refers_to(page) || day.len() > 0 && b.refers_to_day(day, g.format) }
+    let day = day_spellings(g.day_of_name(page), g.format)
+    g.blocks_where { b => b.refers_to(page) || b.refers_to_day(day) }
 }
 
 /// The day a name leads to, or nothing when it is a page's.
@@ -351,8 +369,8 @@ priv fn Graph.day_of_name(g: Graph, name: str) -> str {
 /// Blocks that name a page in plain text without linking to it.
 pub fn Graph.unlinked(g: Graph, page: str) -> Vec<Ref> {
     let want = lower(page)
-    let day = g.day_of_name(page)
-    g.blocks_where { b => !b.refers_to(page) && !(day.len() > 0 && b.refers_to_day(day, g.format)) && lower(b.content).contains(want) }
+    let day = day_spellings(g.day_of_name(page), g.format)
+    g.blocks_where { b => !b.refers_to(page) && !b.refers_to_day(day) && lower(b.content).contains(want) }
 }
 
 pub fn Graph.search_blocks(g: Graph, query: str) -> Vec<Ref> {

@@ -108,7 +108,8 @@ pub enum Effect {
     Reveal { path: str }
     Quit
     Save { all: bool }
-    Rename { from: str, to: str }
+    /// `file` is the one the page had under the name it gets back, "" for one after its name.
+    Rename { from: str, to: str, file: str }
     TrashPage { name: str }
     /// Takes the last [[Effect.TrashPage]] back, while its notice is up.
     Untrash
@@ -305,7 +306,7 @@ pub struct App {
     /// long as Grove runs, the columns that have shown.
     columns_open: Vec<str> = []
     columns_shown: Vec<str> = []
-    undoable_rename: Option<(str, str)> = .None
+    undoable_rename: Option<(str, str, str)> = .None
     renaming_back: bool = false
 
     pub w: f32 = 1100.0
@@ -752,11 +753,11 @@ fn App.may_write(a: App, s: Step) -> bool {
 /// Undo past the edits since a rename: the page is renamed back.
 fn App.rename_again(mut a: App) {
     let .Some(r) = a.undoable_rename.clone() else { return }
-    let (now, before) = r
+    let (now, before, file) = r
     if a.g.find(now) is .None { a.undoable_rename = .None; return }
     a.renaming_back = true
     a.todo.push(.Save { all: true })
-    a.todo.push(.Rename { from: now.clone(), to: before.clone() })
+    a.todo.push(.Rename { from: now.clone(), to: before.clone(), file: file.clone() })
 }
 
 pub fn App.redo_step(mut a: App) {

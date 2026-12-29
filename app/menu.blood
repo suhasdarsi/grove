@@ -941,7 +941,7 @@ pub fn App.end_typing(mut a: App, keep: bool) {
             if a.g.find(text) is .Some(other) { if other != page && (a.g.pages[other.to_u64()].has_file() || a.files[other.to_u64()].dirty) { a.say("There is already a page called “$text”."); return } }
             if grove.core.same_name(back, was) { a.rename_back = back }
             a.todo.push(.Save { all: true })
-            a.todo.push(.Rename { from: was, to: text })
+            a.todo.push(.Rename { from: was, to: text, file: "" })
         }
         // A value left as it was writes nothing, and one changed elsewhere since the line was
         // opened is never written over.

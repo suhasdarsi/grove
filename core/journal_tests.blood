@@ -31,3 +31,22 @@ test "a day's file is its journal's, however the day is written, and a tag's is 
     assert file_for("Dec 2026", "MMM do, yyyy") == "pages/Dec 2026.md"
     assert tag_file("2026-12-04", "MMM do, yyyy") == "pages/2026-12-04.md"
 }
+
+test "a day's spellings are every way of writing it that is read as that day" {
+    for format in ["", "MMM do, yyyy", "yyyy-MM-dd", "MM/dd/yyyy", "dd/MM/yyyy", "EEE d.M.yy", "MMM d, yyyy"] {
+        for day in ["2026-12-04", "2026-04-12", "1926-12-04"] {
+            let ways = day_spellings(day, format)
+            for s in ways { assert day_named(s, format) == .Some(day.clone()) }
+            let all: Vec<str> = [format.clone()]
+            for f in DATE_FORMATS { all.push(f.clone()) }
+            for f in PLAIN_FORMATS { all.push(f.clone()) }
+            for other in ["2026-12-04", "2026-04-12", "1926-12-04"] {
+                for f in all {
+                    let name = journal_name(other, f)?
+                    assert has_tag(ways, name) == (day_named(name, format) == .Some(day.clone()))
+                }
+            }
+        }
+    }
+    assert day_spellings("", "").len() == 0
+}

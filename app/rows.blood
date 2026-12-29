@@ -161,7 +161,8 @@ fn App.search_for(a: App, key: str) -> Vec<(u32, u32)> {
     let low = grove.core.lower(name)
     let out: Vec<(u32, u32)> = []
     let order = a.ordered()
-    let day = if a.g.find(name) is .Some(p) { a.g.pages[p.to_u64()].date.clone() } else { "" }
+    let day: Vec<str> = []
+    if kind == "l" || kind == "m" { if a.g.find(name) is .Some(p) { day = grove.core.day_spellings(a.g.pages[p.to_u64()].date, a.g.format) } }
     for p in order {
         let page = a.g.pages[p.to_u64()]
         match kind {
@@ -171,7 +172,7 @@ fn App.search_for(a: App, key: str) -> Vec<(u32, u32)> {
             }
             "d" => if !page.journal || page.date != name { page.doc.walk { id, _path => if task_due(page, id, name, a.g.format) { out.push((p, id)) } } }
             "(" => if a.block_refs_page(p, name[1..].clone()) { a.find_refs(p, NONE, Sought { id: name[1..].clone(), linked: true }, mut out) }
-            _ => if !grove.core.same_name(page.name, name) { a.find_refs(p, NONE, Sought { name: name.clone(), low: low.clone(), day: day.clone(), format: a.g.format.clone(), linked: kind == "l" }, mut out) }
+            _ => if !grove.core.same_name(page.name, name) { a.find_refs(p, NONE, Sought { name: name.clone(), low: low.clone(), day: day.clone(), linked: kind == "l" }, mut out) }
         }
     }
     if kind == "d" {
@@ -192,12 +193,12 @@ fn has_hash(b: grove.core.Block) -> bool {
 }
 
 /// What a list of references looks for: a page by name, linked or only mentioned, or a block by
-/// its id. A `day` is linked to by any way of writing it that Twig reads.
-struct Sought { name: str = "", low: str = "", day: str = "", format: str = "", id: str = "", linked: bool = false }
+/// its id. `day` is every way of writing a day that links to it.
+struct Sought { name: str = "", low: str = "", day: Vec<str> = [], id: str = "", linked: bool = false }
 
 fn Sought.in_block(s: Sought, b: grove.core.Block) -> bool {
     if s.id.len() > 0 { return b.block_refs.contains(s.id) }
-    let refers = b.page_refs.len() > 0 && (b.refers_to(s.name) || s.day.len() > 0 && b.refers_to_day(s.day, s.format))
+    let refers = b.page_refs.len() > 0 && (b.refers_to(s.name) || b.refers_to_day(s.day))
     if s.linked { refers } else { !refers && grove.core.lower(b.content).contains(s.low) }
 }
 
@@ -615,7 +616,7 @@ fn App.ref_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
     let linked = a.found("l$name")
     if linked.len() > 0 {
         rows.push(Row { kind: .Refs, page: p, open: !a.linked_closed, label: plural(linked.len(), "linked reference"), act: Act.Toggle { what: "linked" } })
-        if !a.linked_closed { a.found_rows(linked, false, Sought { name: name.clone(), day: a.g.pages[p.to_u64()].date.clone(), format: a.g.format.clone(), linked: true }, mut rows) }
+        if !a.linked_closed { a.found_rows(linked, false, Sought { name: name.clone(), day: grove.core.day_spellings(a.g.pages[p.to_u64()].date, a.g.format), linked: true }, mut rows) }
     }
     let plain = a.found("u$name")
     if plain.len() > 0 {
