@@ -13,6 +13,8 @@ pub struct Shared {
     pub issue: str = ""
     /// The folder could not be opened when Grove started: nothing else can be done until it is.
     pub locked: bool = false
+    /// That folder when it is not a shared one: tried again as it is.
+    pub missing: str = ""
 }
 
 // ---- the check
@@ -247,6 +249,10 @@ fn App.drive(mut a: App, what: str, dir: str) needs { World } {
         "open" => { let to = choose_cloud_folder(); if to.len() > 0 { a.open_folder(to, true) } }
         "copy" => { let to = choose_cloud_folder(); if to.len() > 0 { a.shared.confirm = move to } }
         "cancel" => a.shared.confirm = ""
+        "again" if a.shared.missing.len() > 0 => match try open_known(a.set, a.shared.missing) {
+            .Ok(next) => a.become(next.clone())
+            .Err(e) => { a.notice = ""; a.shared.issue = e.message.clone() }
+        }
         "again" => a.open_folder(a.set.graph.clone(), true)
         "confirm" => {
             a.shared.confirm = ""
@@ -268,6 +274,16 @@ fn locked_app(move set: Settings, why: str) -> App {
     a
 }
 
+/// The same for a folder of one's own that is gone or cannot be read: nothing is made or written
+/// until the person says where the notes are.
+fn missing_app(move set: Settings, dir: str, why: str) -> App {
+    let a = App.new(grove.core.Graph { dir: "" }, move set, "")
+    a.shared.locked = true
+    a.shared.missing = dir.clone()
+    a.shared.issue = why.clone()
+    a
+}
+
 /// Whether a page's file is only out of reach: left in the cloud, or behind a link to a disk
 /// that is away.
 fn file_away(path: str) -> bool needs { World } { grove.core.cloud_placeholder(path) || (try std.sys.Fs.lstat(path)) is .Ok(_) }
@@ -279,6 +295,7 @@ fn keep_away(mut g: grove.core.Graph, old: grove.core.Graph) needs { World } {
         let i = (if p.date.len() > 0 { g.day_page(p.date) } else { g.ensure_page(p.name) }).to_u64()
         if g.pages[i].has_file() { continue }
         g.pages[i].file = p.file.clone()
+        g.pages[i].twin = p.twin.clone()
         g.pages[i].doc = p.doc.clone()
     }
 }
@@ -306,7 +323,9 @@ fn App.set_shared(a: App, mut rows: Vec<Row>) {
     card("iCloud Drive", list, mut rows)
 }
 
-/// All there is to see while the shared folder is away.
+const NOTHING_MADE: str = "Nothing was made or changed. Reconnect it and try again, or choose where your notes are."
+
+/// All there is to see while the folder of notes is away.
 fn App.paint_locked(mut a: App) {
     let p = a.look.pal
     let st = a.look.ts.ui
@@ -315,7 +334,8 @@ fn App.paint_locked(mut a: App) {
     a.frame.layer(Area { x: 0.0, y: 0.0, w: a.w, h: a.h })
     a.frame.rect(0.0, 0.0, a.w, a.h, p.surface)
     let w = std.f32.min(420.0, a.w - 40.0)
-    let why = if a.notice.len() > 0 { a.notice.clone() } else { a.shared.issue.clone() }
+    let own = a.shared.missing.len() > 0
+    let why = if own { "${a.shared.issue} $NOTHING_MADE${if a.notice.len() > 0 { "\n\n${a.notice}" } else { "" }}" } else if a.notice.len() > 0 { a.notice.clone() } else { a.shared.issue.clone() }
     let n = why.len()
     let l = lay(mut a.m, [Run { text: move why, src0: 0, src1: n, face: a.look.face(st.family, st.weight), size: st.size, ink: p.text2 }], w, st.line + 2.0)
     let x = (a.w - w) / 2.0
@@ -323,7 +343,7 @@ fn App.paint_locked(mut a: App) {
     let _ = a.say_at(x, y, w, "Reconnect your folder", h1, p.text)
     a.paint_lines(l, x, y + h1.line + 14.0)
     let _ = a.paint_buttons([
-        Button { label: "Choose folder…", on: true, act: Act.Do { effect: Effect.Drive { what: "open", dir: "" } } }
+        Button { label: "Choose folder…", on: true, act: Act.Do { effect: if own { Effect.ChooseFolder } else { Effect.Drive { what: "open", dir: "" } } } }
         Button { label: "Try again", act: Act.Do { effect: Effect.Drive { what: "again", dir: "" } } }
     ], x, y + h1.line + l.height() + 28.0, x + w, false)
 }

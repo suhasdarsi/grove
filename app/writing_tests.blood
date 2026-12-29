@@ -35,36 +35,50 @@ test "the trail at the top ends at the block that is open" {
     } }
 }
 
-test "the block being written stands out: the rest is veiled, and nothing lies behind it" {
+/// The words of a note drawn at full strength, but for those of the block being written; and
+/// whether that has any.
+fn Sit.strong(mut h: Sit) -> (u64, bool) {
+    h.a.paint()
+    let top: f32 = 0.0
+    let foot: f32 = 0.0
+    for r in h.a.rows { if r.kind == .Block && h.a.is_edited(r.clone()) { top = r.y - h.a.scroll; foot = top + r.h } }
+    let (left, _) = h.a.sheet_area()
+    let rest: u64 = 0
+    let own = false
+    for l in h.a.frame.layers { for w in l.words {
+        if w.x < left || w.y < STRIP || w.ink != h.a.look.pal.text { continue }
+        if w.y >= top && w.y < foot { own = true } else { rest += 1 }
+    } }
+    (rest, own)
+}
+
+test "the block being written stands out: the rest steps back, and nothing lies behind it" {
     provide { World } { provide { std.sys.Env.Test } {
         let home = made_home()?
         let h = begin(home, [("pages/p.md", CODE.clone())])?
         h.page("p")
-        h.a.paint()
-        let veil = h.a.look.pal.veil
-        let veils: u64 = 0
-        for l in h.a.frame.layers { for m in l.marks { if m.fill == veil { veils += 1 } } }
-        assert veils == 0
+        let (before, _) = h.strong()
+        assert before > 1
         assert h.at("Outer")
-        h.a.paint()
-        let top: f32 = 0.0
-        let foot: f32 = 0.0
-        for r in h.a.rows { if r.kind == .Block && h.a.is_edited(r.clone()) { top = r.y - h.a.scroll; foot = top + r.h } }
-        let above = false
-        let below = false
+        h.a.menu = .None
+        let (rest, own) = h.strong()
+        assert rest == 0 && own
         let washes: u64 = 0
-        let wash = h.a.look.pal.hover
-        for l in h.a.frame.layers { for m in l.marks {
-            if m.fill == veil && m.at.y + m.at.h == top { above = true }
-            if m.fill == veil && m.at.y == foot { below = true }
-            if m.fill == wash && m.at.y >= top && m.at.y < foot { washes += 1 }
-        } }
-        assert foot > top && above && below && washes == 0
+        for r in h.a.rows.clone() {
+            if r.kind != .Block || !h.a.is_edited(r.clone()) { continue }
+            let top = r.y - h.a.scroll
+            for l in h.a.frame.layers { for m in l.marks { if m.fill == h.a.look.pal.hover && m.at.y >= top && m.at.y < top + r.h { washes += 1 } } }
+        }
+        assert washes == 0
+        // Block focus off, nothing does; and at rest nothing does.
         h.key("Shift+Cmd+P")
-        h.a.paint()
-        veils = 0
-        for l in h.a.frame.layers { for m in l.marks { if m.fill == veil { veils += 1 } } }
-        assert veils == 0
+        let (off, still) = h.strong()
+        assert off > 0 && still
+        h.key("Shift+Cmd+P")
+        h.key("Escape")
+        h.key("Escape")
+        let (after, _) = h.strong()
+        assert after == before
         clear_folder(home)
     } }
 }

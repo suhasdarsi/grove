@@ -111,7 +111,7 @@ priv fn cmd_tagged(args: [str]) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tas
 priv fn spelled_tag(g: grove.core.Graph, tag: str) -> str fails { grove.core.Error } {
     // Its fields would be one file's of two.
     g.unambiguous(tag)?
-    match g.find(tag) { .Some(i) => g.pages[i.to_u64()].name.clone(), .None => tag.clone() }
+    match g.named(tag) { .Some(i) => g.pages[i.to_u64()].name.clone(), .None => tag.clone() }
 }
 
 priv fn cmd_tag(args: [str])
@@ -133,7 +133,7 @@ priv fn cmd_tag(args: [str])
             .Ok(a) => {
                 adopted = a.adopted.clone()
                 if a.changed {
-                    if g.find(tag) is .Some(i) {
+                    if g.named(tag) is .Some(i) {
                         let p = i.to_u64()
                         if g.pages[p].has_file() { let _ = d.add_starter(grove.core.ROOT, g.pages[p].doc, g.pages[p].doc.starter()) }
                     }
@@ -178,8 +178,8 @@ priv fn cmd_untag(args: [str])
 /// another page whose file name the tag's would be.
 priv fn tag_target(g: grove.core.Graph, tag: str) -> Target needs { std.sys.Fs } fails { grove.core.Error } {
     g.unambiguous(tag)?
-    if g.find(tag) is .Some(i) { if g.pages[i.to_u64()].has_file() { return target_of(g.pages[i.to_u64()]) } }
-    let file = grove.core.file_for(tag, grove.core.read_config(g.dir).config.format())
+    if g.named(tag) is .Some(i) { if g.pages[i.to_u64()].has_file() { return target_of(g.pages[i.to_u64()]) } }
+    let file = grove.core.tag_file(tag, grove.core.read_config(g.dir).config.format())
     for p in g.pages {
         if p.has_file() && grove.core.same_name(p.file, file) {
             fail bad("${p.file} is the page \"${p.name}\", not the tag's page \"$tag\"; nothing changed")

@@ -165,6 +165,7 @@ priv fn Graph.rename_files(g: Graph, old: str, new: str, stamp: str, mut undo: U
     g.unambiguous(old)?
     let .Some(p) = g.find(old) else { fail Error.new("no such page \"$old\"") }
     let page = g.pages[p.to_u64()]
+    if !page.journal { if day_named(new, g.format) is .Some(date) { fail Error.new("\"$new\" is the name of a day ($date), which is that day's journal") } }
     if g.find(new) is .Some(q) {
         if q != p && g.pages[q.to_u64()].has_file() { fail Error.new("a page named \"${g.pages[q.to_u64()].name}\" exists already") }
     }

@@ -1,8 +1,10 @@
 /// What earlier imports brought in, and where that is now. The list is `grove/memory-imports.txt`,
 /// a line to each thing a note said: `<what> <page> <id>`. `what` is a hash of the note's path and
-/// its line ([[hash_of]]), or of the note itself ([[note_mark]]); `page` one of the name of the
-/// page it went to; `id` a block that came with it, by which the page is known under a new name
-/// (`-` for none). A list from before pages were said holds only the first of the three.
+/// its line ([[hash_of]]), or of the note itself ([[note_at]], [[note_in]]); `page` one of the name
+/// of the page it went to; `id` a block that came with it, by which the page is known under a new
+/// name (`-` for none). Two older forms are read too: one knew a note only by its path inside the
+/// folder it came from ([[old_mark]]), as two folders' notes may share, and one before it holds
+/// only the first of the three.
 namespace grove.core
 
 /// What of an import is already in.
@@ -15,6 +17,8 @@ priv struct Past_ {
     on: Map<str, Vec<str>> = Map.new<str, Vec<str>>()
     /// Lines of the older form: what, and not where.
     old: Map<str, bool> = Map.new<str, bool>()
+    /// The blocks that went to each page.
+    ids: Map<str, Vec<str>> = Map.new<str, Vec<str>>()
     /// The entity each page is now, by its number; none for one that is gone.
     now: Map<str, u64> = Map.new<str, u64>()
     /// Pages a block of which is known, so that one with another name would have been found.
@@ -26,8 +30,14 @@ priv struct Past_ {
 /// A page as the list says it.
 priv fn page_mark(key: str) -> str { hash_of("page", "", key, 0) }
 
-/// A note as the list says it: its path, and the name it asks for.
-priv fn note_mark(rel: str, key: str) -> str { hash_of(rel, "the note", key, 0) }
+/// A note as the list says it: where it is, and the name it asks for.
+priv fn note_at(path: str, key: str) -> str { hash_of(path, "the note at", key, 0) }
+
+/// The same wherever its folder is: `path` starts with the folder's own name.
+priv fn note_in(path: str, key: str) -> str { hash_of(path, "a note", key, 0) }
+
+/// A note as an older list says it, by its path inside whatever folder it was in.
+priv fn old_mark(rel: str, key: str) -> str { hash_of(rel, "the note", key, 0) }
 
 priv fn read_past(dir: str, g: Graph, all: Vec<Entity>) -> Past_ needs { std.sys.Fs, Drives } {
     let past = Past_ {}
@@ -41,6 +51,11 @@ priv fn read_past(dir: str, g: Graph, all: Vec<Entity>) -> Past_ needs { std.sys
         let pages = past.on.get_cloned(parts[0]) ?? []
         if !pages.contains(parts[1]) { pages.push(parts[1].clone()); past.on.insert(parts[0].clone(), pages) }
         ids.push((parts[1].clone(), parts[2].clone()))
+        if parts[2] != "-" {
+            let these = past.ids.get_cloned(parts[1]) ?? []
+            these.push(parts[2].clone())
+            past.ids.insert(parts[1].clone(), move these)
+        }
     }
     if ids.len() == 0 { return past }
     // Where each id is, and what each name is.
@@ -98,19 +113,92 @@ priv fn went_to(p: Past_, what: str, pages: Vec<str>) -> bool {
     false
 }
 
-/// Whether a block came from the note at `rel`, of the folder called `vault` ("" for any).
-priv fn came_from(b: Block, vault: str, rel: str) -> bool {
-    let path = std.text.join(std.text.split_whitespace(rel), " ")
+/// How many of these lines went to one of `pages`.
+priv fn how_many(p: Past_, lines: Vec<str>, pages: Vec<str>) -> u64 {
+    let n: u64 = 0
+    for one in lines { if went_to(p, one, pages) { n += 1 } }
+    n
+}
+
+/// The note a block was imported from, its folder's name first; "" for a block of another kind.
+priv fn said_source(b: Block) -> str {
     for p in b.props {
         if p.key != "source" || !p.value.starts_with("import ") { continue }
         let dot = std.text.find_sub_in(p.value, 0, p.value.len(), " · ") ?? p.value.len()
         if dot == p.value.len() { continue }
         let said = p.value[dot + " · ".len()..].clone()
         if std.text.find_sub_in(said, 0, said.len(), " · from ") is .Some(end) { said = said[..end].clone() }
-        if vault.len() > 0 { if said == std.text.join(std.text.split_whitespace("$vault/$rel"), " ") { return true } }
-        else if said.ends_with("/$path") { return true }
+        return said
     }
-    false
+    ""
+}
+
+/// A path as a block's source says it.
+priv fn on_one_line(path: str) -> str { std.text.join(std.text.split_whitespace(path), " ") }
+
+/// Whether `said` is the note at `rel` in the folder called `vault` ("" for any).
+priv fn is_note(said: str, vault: str, rel: str) -> bool {
+    if vault.len() > 0 { return said == on_one_line("$vault/$rel") }
+    // A folder's name holds no slash.
+    let .Some(slash) = std.text.find_sub_in(said, 0, said.len(), "/") else { return false }
+    said[slash + 1..] == on_one_line(rel)
+}
+
+/// Whether a block came from the note at `rel`, of the folder called `vault` ("" for any).
+priv fn came_from(b: Block, vault: str, rel: str) -> bool { is_note(said_source(b), vault, rel) }
+
+/// The imported blocks there are, on pages and in Trash, and the note each came from.
+priv struct Sources_ {
+    by_id: Map<str, str> = Map.new<str, str>()
+    all: Map<str, bool> = Map.new<str, bool>()
+}
+
+priv fn take_sources(mut s: Sources_, d: Doc) {
+    d.walk { b, _path =>
+        let said = said_source(d.at(b))
+        if said.len() > 0 {
+            let id = given_id(d.at(b))
+            if id.len() > 0 { s.by_id.insert(id, said.clone()) }
+            s.all.insert(said, true)
+        }
+    }
+}
+
+priv fn read_sources(dir: str, g: Graph) -> Sources_ needs { std.sys.Fs, Drives } {
+    let out = Sources_ {}
+    for p in g.pages { take_sources(mut out, p.doc) }
+    // What can't be read there says nothing.
+    let .Ok(trash) = try list_recycled(dir) else { return out }
+    for entry in trash {
+        if entry.link || !entry.file.ends_with(".md") { continue }
+        let .Ok(data) = try read_file("$dir/${entry.file}") else { continue }
+        take_sources(mut out, parse(data.view_of()))
+    }
+    out
+}
+
+/// Whose a note's lines are, as far as the blocks say.
+priv enum Whose_ { Ours, Others, Unknown }
+
+/// Whether the blocks that went to `pages` came from this note, or from one of its path in another folder.
+priv fn whose(s: Sources_, past: Past_, pages: Vec<str>, vault: str, rel: str) -> Whose_ {
+    let others = false
+    for page in pages {
+        for id in past.ids.get_cloned(page) ?? [] {
+            let said = s.by_id.get_cloned(id) ?? ""
+            if is_note(said, vault, rel) { return .Ours }
+            if is_note(said, "", rel) { others = true }
+        }
+    }
+    if others { .Others } else { .Unknown }
+}
+
+/// The same with no page to go by.
+priv fn whose_any(s: Sources_, vault: str, rel: str) -> Whose_ {
+    if s.all.contains(on_one_line("$vault/$rel")) { return .Ours }
+    let others = false
+    s.all.for_each { said, _ => if is_note(said, "", rel) { others = true } }
+    if others { .Others } else { .Unknown }
 }
 
 /// The first block that came from the note, of those on a page.

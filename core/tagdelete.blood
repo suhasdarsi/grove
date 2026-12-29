@@ -49,7 +49,7 @@ priv fn TagDeletion.add(mut t: TagDeletion, move f: DeleteFile) {
 pub fn plan_tag_deletion(dir: str, tag_as_typed: str, fields: bool) -> TagDeletion needs { std.sys.Fs, std.tasks.Tasks, Drives } fails { Error } {
     let g = load_graph(dir)?
     g.unambiguous(tag_as_typed)?
-    let tp = g.find(tag_as_typed)
+    let tp = g.named(tag_as_typed)
     let tag = match tp { .Some(p) => g.pages[p.to_u64()].name.clone(), .None => tag_as_typed.clone() }
     let plan = TagDeletion { tag: tag.clone(), dry_run: true }
     let defs = g.defs()

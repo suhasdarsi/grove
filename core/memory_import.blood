@@ -689,6 +689,8 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
     let g = load_graph(dir)?
     let all = entities(g)
     let past = read_past(dir, g, all)
+    // Read when an older list leaves it open whose a note is.
+    let sources: Option<Sources_> = .None
     // Links name files; pages are named by title.
     let read: Vec<Note_> = []
     let titles = Map.new<str, str>()
@@ -758,7 +760,7 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
                 else { "no kind for type \"$type_word\"" }
         }
         else if named_in([k.clone() for k in KINDS], title) { unplaced = "it is named for a kind, so it looks like a template" }
-        else if title.len() == 0 || is_reserved(title) || same_name(title, "today") || read_journal_name(title, g.format) is .Some(_) || (try read_date(title)) is .Ok(_) { unplaced = "\"$title\" can't name a memory page" }
+        else if title.len() == 0 || is_reserved(title) || same_name(title, "today") || grove.core.day_named(title, g.format) is .Some(_) { unplaced = "\"$title\" can't name a memory page" }
         else if file_name(title).len() > 250 { unplaced = "its title is too long for a file name" }
         if unplaced.len() > 0 {
             file.action = "unplaced"
@@ -834,31 +836,74 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
         // The page it goes on: the one it went on before, one already being built, one the memory
         // has, or a new one.
         let key = if day_named.len() > 0 { "journal:$day_named" } else { name_key(title) }
-        let mark = note_mark(rel, key)
-        let before = past.on.get_cloned(mark) ?? []
+        let marks_of: Vec<str> = [note_at("$root/$rel", key), note_in("$vault/$rel", key)]
+        // Its lines, as the list says them.
+        let says: Vec<str> = []
+        for turn in 0..bare {
+            let n = order[turn]
+            if said_as[n].len() > 0 && secret_in(pieces[n].text) is .None { says.push(hashes[n].clone()) }
+        }
+        let lines = says.len()
+        // The pages it went to, if this very note was imported before. One of the same path and name
+        // in another folder is another note. The one at this place is this one; in a folder of this
+        // name somewhere else, it is while half of what it says is what that one said.
+        let before = past.on.get_cloned(marks_of[0]) ?? []
+        let told = before.len() > 0
+        if !told && past.on.get_cloned(marks_of[1]) is .Some(pages) {
+            told = true
+            if how_many(past, says, pages) * 2 >= lines { before = pages }
+        }
+        // An older list says only the path: the blocks that came with it say the folder. With none
+        // left, it is this note if all it says is in.
+        if !told && past.on.get_cloned(old_mark(rel, key)) is .Some(pages) {
+            told = true
+            if sources is .None { sources = .Some(read_sources(dir, g)) }
+            let hits = how_many(past, says, pages)
+            let ours = match whose(sources ?? Sources_ {}, past, pages, vault, rel) { .Ours => hits > 0 || lines == 0, .Others => false, .Unknown => hits == lines }
+            if ours { before = pages }
+        }
         let back: Option<u64> = .None
         for page in before { if back is .None { back = past.now.get_cloned(page) } }
+        // Another folder's note may have the name since this one's page was given a new one.
+        if back is .Some(e) {
+            let d = g.pages[all[e].page.to_u64()].doc
+            if first_from(d, vault, rel) is .None && first_from(d, "", rel) is .Some(_) {
+                let own: Option<u64> = .None
+                for o in 0..all.len() { if own is .None && first_from(g.pages[all[o].page.to_u64()].doc, vault, rel) is .Some(_) { own = .Some(o) } }
+                if own is .Some(_) { back = own }
+            }
+        }
         // Whether a page has the name it asks for; a name two pages have is said further down.
         let there_now = if day_named.len() > 0 { (try std.sys.Fs.lstat(std.path.join(dir, journal_file(day_named)?))) is .Ok(_) }
             else { match try find_entity(all, title) { .Ok(e) => e is .Some(_), .Err(_) => true } }
         let is_away = before.len() > 0 && back is .None && !there_now
         // A list that does not say which page: the blocks do, by their source.
         let older = false
-        if before.len() == 0 {
-            let lines: u64 = 0
+        // Whether what the list has of its lines is this note's own.
+        let own_lines = before.len() > 0
+        if !told {
             let hits: u64 = 0
-            for turn in 0..bare {
-                let n = order[turn]
-                if said_as[n].len() == 0 || secret_in(pieces[n].text) is .Some(_) { continue }
-                lines += 1
-                if past.old.contains(hashes[n]) { hits += 1 }
-            }
+            for one in says { if past.old.contains(one) { hits += 1 } }
             older = hits > 0
-            if older && !there_now {
-                if day_named.len() == 0 { for e in 0..all.len() { if back is .None && first_from(g.pages[all[e].page.to_u64()].doc, vault, rel) is .Some(_) { back = .Some(e) } } }
-                // On no page: deleted, if the list has all of it. Else another folder's note, which
-                // only had a line or two the same.
-                if back is .None { if hits == lines { is_away = true } else { older = false } }
+            if older {
+                if sources is .None { sources = .Some(read_sources(dir, g)) }
+                let from_whom = whose_any(sources ?? Sources_ {}, vault, rel)
+                own_lines = from_whom is .Ours
+                // The page of its name, unless that has none of it and another page does.
+                let kept = false
+                if there_now && day_named.len() == 0 {
+                    match try find_entity(all, title) { .Ok(.Some(e)) => kept = first_from(g.pages[all[e].page.to_u64()].doc, vault, rel) is .Some(_), .Ok(.None) => {}, .Err(_) => kept = true }
+                }
+                if !kept && day_named.len() == 0 { for e in 0..all.len() { if back is .None && first_from(g.pages[all[e].page.to_u64()].doc, vault, rel) is .Some(_) { back = .Some(e) } } }
+                if !there_now {
+                    // On no page: deleted, if its blocks are in Trash, or the list has all of it and
+                    // nothing says another folder's. Else a note that only had a line or two the same.
+                    if back is .None {
+                        is_away = match from_whom { .Ours => hits * 2 >= lines, .Others => false, .Unknown => hits == lines }
+                        older = is_away
+                        own_lines = is_away
+                    }
+                }
             }
         }
         if day_named.len() > 0 {
@@ -972,8 +1017,16 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
         let covered: Vec<bool> = [false for _ in 0..pieces.len()]
         // An older list counts for a page only where the page has something of this note.
         let by_old = older && (is_away || first_from(targets[k].doc, "", rel) is .Some(_))
+        // What the list has of a note's lines counts for that note. For one it does not know, most of
+        // them must be there: then its folder has another name now. A page made anew has none.
+        let by_list = own_lines
+        if !own_lines && !targets[k].fresh {
+            let hits: u64 = 0
+            for one in says { if went_to(past, one, targets[k].was) || by_old && past.old.contains(one) { hits += 1 } }
+            by_list = hits * 2 > lines
+        }
         // What to list as in, and the block each is.
-        let marks: Vec<(str, Option<u32>)> = [(mark.clone(), .None)]
+        let marks: Vec<(str, Option<u32>)> = [(m.clone(), .None) for m in marks_of]
         // Lines that are in, and not on the page as the note has them.
         let absent: u64 = 0
         for turn in 0..order.len() {
@@ -1004,7 +1057,7 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
                 match saying(targets[k].doc, parent, fact_key(said_as[c]), used) { .Some(at) => parent = at, .None => { there = false; break } }
             }
             let found = if there { saying(targets[k].doc, parent, fact_key(words), used) } else { Option<u32>.None }
-            if went_to(past, hash, targets[k].was) || by_old && past.old.contains(hash) || found is .Some(_) {
+            if by_list && (went_to(past, hash, targets[k].was) || by_old && past.old.contains(hash)) || found is .Some(_) {
                 let under = if up >= 0 { block_of[up.to_u64()] } else { ROOT }
                 for c in chain {
                     if !pieces[c].heading || said_as[c].len() == 0 { continue }
@@ -1065,7 +1118,7 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
             let low = lower(m.key)
             let entry = std.text.join([l.clone() for l in m.lines], "\n")
             let entry_mark = hash_of(rel, "front matter", entry, 0)
-            let used_so = low.len() > 0 && (went_to(past, entry_mark, targets[k].was) || by_old && past.old.contains(entry_mark) || renamed && low == "title" || (!is_date_field(low) || low == dated_by) && shown(m, targets[k], holding, day, left))
+            let used_so = low.len() > 0 && (by_list && (went_to(past, entry_mark, targets[k].was) || by_old && past.old.contains(entry_mark)) || renamed && low == "title" || (!is_date_field(low) || low == dated_by) && shown(m, targets[k], holding, day, left))
             consumed.push(used_so)
             if used_so { marks.push((entry_mark, .None)); continue }
             if secret_in(entry) is .Some(what) {
@@ -1085,7 +1138,7 @@ pub fn import_notes(dir: str, source: str, apply: bool, now: Now, untyped: str) 
             let hash = hash_of(rel, "", p.text, 0)
             let words = words_of(p, titles, mut attachments, mut views, mut gone)
             let found = saying(targets[k].doc, ROOT, fact_key(words), used)
-            if went_to(past, hash, targets[k].was) || by_old && past.old.contains(hash) || found is .Some(_) {
+            if by_list && (went_to(past, hash, targets[k].was) || by_old && past.old.contains(hash)) || found is .Some(_) {
                 file.already += 1
                 if found is .Some(at) { used.push(at); holding.push(at) } else { gone.push(words.clone()); absent += 1 }
             } else {

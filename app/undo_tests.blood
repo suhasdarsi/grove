@@ -1,0 +1,263 @@
+/// What undo still holds after something done here changed files, or brought or took pages.
+namespace grove.app
+
+const ACTIONS: [str; 6] = ["trash", "restore", "tag", "field", "convert", "format"]
+
+const FILM: str = "- Supertag fields\n  supertag-template:: true\n\t- Year:\n"
+
+fn undo_files() -> Vec<(str, str)> {
+    [
+        ("pages/Far.md", "- one\n"), ("pages/Film.md", FILM.clone())
+        ("pages/Seen it.md", "#Film\nYear: 1999\n\n- seen\n"), ("pages/Old.md", "- Old #Film\n\t- Year: 2001\n- old\n")
+        ("grove/.recycle/pages_Gone.md", "- gone\n")
+    ]
+}
+
+/// The page an action changes, and what it holds after an edit and then the action; "" where the
+/// action takes it away or it was not there.
+fn changed_by(what: str) -> (str, str) {
+    match what {
+        "trash" | "tag" | "field" => ("Seen it", "seen")
+        "convert" => ("Old", "old")
+        _ => ("", "")
+    }
+}
+
+fn Sit.edit_page(mut h: Sit, page: str, words: str) -> bool needs { World } {
+    h.page(page)
+    if !h.at(words) { return false }
+    h.type(" more")
+    let _ = h.a.save(true)
+    true
+}
+
+fn Sit.doing(mut h: Sit, what: str) needs { World } {
+    match what {
+        "trash" => h.a.todo.push(.TrashPage { name: "Seen it" })
+        "restore" => { h.a.go(.Trash); h.go(); h.a.todo.push(.Restore { file: "grove/.recycle/pages_Gone.md", name: "" }) }
+        "tag" => { h.a.todo.push(.TagDelete { tag: "Film" }); h.go(); h.a.act(Act.Yes) }
+        "field" => { h.a.todo.push(.FieldRename { tag: "Film", from: "Year", to: "Made" }); h.go(); h.a.act(Act.Yes) }
+        "convert" => { h.a.todo.push(.PlanTags); h.go(); h.a.todo.push(.ApplyTags) }
+        _ => h.a.todo.push(.DateFormat { format: "yyyy-MM-dd", sure: true })
+    }
+    h.go()
+}
+
+/// Whether the action did what it is for.
+fn Sit.done(mut h: Sit, what: str) -> bool needs { World } {
+    match what {
+        "trash" => h.file("pages/Seen it.md") == "(none)"
+        "restore" => h.file("pages/Gone.md") == "- gone\n"
+        "tag" => !h.file("pages/Seen it.md").contains("#Film")
+        "field" => h.file("pages/Seen it.md").contains("Made: 1999")
+        "convert" => h.file("pages/Old.md").starts_with("#Film\nYear: 2001\n")
+        _ => h.a.g.format == "yyyy-MM-dd"
+    }
+}
+
+fn set_mode(dir: str, mode: str) needs { World } {
+    let c = std.sys.command("/bin/chmod")
+    for x in ["-R", mode.clone(), "$dir/pages", "$dir/grove"] { std.sys.arg(mut c, x) }
+    let _: Option<std.sys.Output> = try std.sys.Process.run(c)
+}
+
+test "an edit on a page an action did not change is undone and redone after it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for what in ACTIONS {
+            let home = made_home()?
+            let h = begin(home, undo_files())?
+            assert h.edit_page("Far", "one")
+            h.doing(what)
+            assert h.done(what)
+            h.key("Cmd+Z")
+            assert h.file("pages/Far.md") == "- one\n"
+            h.key("Cmd+Shift+Z")
+            assert h.file("pages/Far.md") == "- one more\n"
+            assert h.done(what)
+            clear_folder(home)
+        }
+    } }
+}
+
+test "an edit undone before an action is redone after it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for what in ACTIONS {
+            let home = made_home()?
+            let h = begin(home, undo_files())?
+            assert h.edit_page("Far", "one")
+            h.key("Cmd+Z")
+            assert h.file("pages/Far.md") == "- one\n"
+            h.doing(what)
+            assert h.done(what)
+            h.key("Cmd+Shift+Z")
+            assert h.file("pages/Far.md") == "- one more\n"
+            clear_folder(home)
+        }
+    } }
+}
+
+test "a step that would write over what an action changed is gone, and the ones before it are not" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for what in ACTIONS {
+            let (page, words) = changed_by(what)
+            if page.len() == 0 { continue }
+            for undone in [false, true] {
+                let home = made_home()?
+                let h = begin(home, undo_files())?
+                assert h.edit_page("Far", "one")
+                assert h.edit_page(page, words)
+                if undone { h.key("Cmd+Z"); let _ = h.a.save(true) }
+                h.doing(what)
+                assert h.done(what)
+                let after = h.file("pages/$page.md")
+                if undone {
+                    h.key("Cmd+Shift+Z")
+                    assert h.file("pages/$page.md") == after
+                }
+                h.key("Cmd+Z")
+                assert h.file("pages/Far.md") == "- one\n"
+                assert h.file("pages/$page.md") == after
+                h.key("Cmd+Z")
+                assert h.file("pages/$page.md") == after
+                h.key("Cmd+Shift+Z")
+                h.key("Cmd+Shift+Z")
+                assert h.file("pages/Far.md") == "- one more\n"
+                assert h.file("pages/$page.md") == after
+                clear_folder(home)
+            }
+        }
+    } }
+}
+
+test "a page restored is not written over by a step of the page that was to be there" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, undo_files())?
+        assert h.edit_page("Far", "one")
+        h.page("Gone")
+        assert h.press("Start writing")
+        h.type("typed before")
+        while h.a.undo.len() > 1 { h.key("Cmd+Z") }
+        let made = h.file("pages/Gone.md")
+        if made != "(none)" { std.sys.Fs.remove("${h.dir}/pages/Gone.md") ?? (); h.a.watch_at = 0; h.a.watch(); h.go() }
+        h.doing("restore")
+        assert h.done("restore")
+        h.key("Cmd+Shift+Z")
+        assert h.file("pages/Gone.md") == "- gone\n"
+        clear_folder(home)
+    } }
+}
+
+test "an edit on a journal is undone after its day is named another way" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("journals/2026_12_01.md", "- a day\n")])?
+        assert h.edit_page("Dec 1st, 2026", "a day")
+        h.doing("format")
+        assert h.done("format")
+        h.key("Cmd+Z")
+        assert h.file("journals/2026_12_01.md") == "- a day\n"
+        assert h.a.name(h.a.page) == "2026-12-01"
+        h.key("Cmd+Shift+Z")
+        assert h.file("journals/2026_12_01.md") == "- a day more\n"
+        clear_folder(home)
+    } }
+}
+
+test "an action that fails leaves every step of undo" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for what in ACTIONS {
+            let home = made_home()?
+            let h = begin(home, undo_files())?
+            assert h.edit_page("Far", "one")
+            assert h.edit_page("Seen it", "seen")
+            // Planned while it can be, then refused by the disk.
+            if what == "convert" { h.a.todo.push(.PlanTags); h.go() }
+            set_mode(h.dir, "a-w")
+            h.doing(what)
+            let did = h.done(what)
+            let said = h.a.notice.clone()
+            set_mode(h.dir, "u+w")
+            assert !did
+            assert said.len() > 0
+            h.key("Cmd+Z")
+            assert h.file("pages/Seen it.md") == "#Film\nYear: 1999\n\n- seen\n"
+            h.key("Cmd+Z")
+            assert h.file("pages/Far.md") == "- one\n"
+            h.key("Cmd+Shift+Z")
+            h.key("Cmd+Shift+Z")
+            assert h.file("pages/Far.md") == "- one more\n"
+            assert h.file("pages/Seen it.md").ends_with("- seen more\n")
+            clear_folder(home)
+        }
+    } }
+}
+
+test "the notice of a page in Trash brings it back, on the screen and among the favorites" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let files = undo_files()
+        files.push(("grove/config.json", "{\"favorites\":[\"Far\",\"Seen it\",\"Film\"]}"))
+        let h = begin(home, files)?
+        assert h.edit_page("Far", "one")
+        h.page("Seen it")
+        h.a.run("deletePage")
+        h.go()
+        assert h.press("Move to Trash")
+        assert h.sees("“Seen it” is in Trash.")
+        assert h.file("pages/Seen it.md") == "(none)"
+        assert h.a.favorites == ["Far", "Film"]
+        assert h.press("Undo")
+        assert h.file("pages/Seen it.md") == "#Film\nYear: 1999\n\n- seen\n"
+        assert h.a.screen == .Page && h.a.name(h.a.page) == "Seen it" && h.sees("seen")
+        assert h.a.favorites == ["Far", "Seen it", "Film"]
+        assert grove.core.list_recycled(h.dir)?.len() == 1
+        assert h.sees("“Seen it” is back.")
+        assert !h.press("Undo")
+        // The edit before both is still there to undo.
+        h.key("Cmd+Z")
+        assert h.file("pages/Far.md") == "- one\n"
+        clear_folder(home)
+    } }
+}
+
+test "bringing a page back from its notice never writes over one made since, and goes with the notice" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, undo_files())?
+        h.doing("trash")
+        grove.core.write_atomic("${h.dir}/pages/Seen it.md", "- another\n")?
+        assert h.press("Undo")
+        assert h.a.notice.starts_with("Not restored: ")
+        assert h.file("pages/Seen it.md") == "- another\n"
+        assert grove.core.list_recycled(h.dir)?.len() == 2
+        // Anything said since takes its place.
+        h.a.watch_at = 0
+        h.a.watch()
+        h.doing("trash")
+        h.a.say("Something else.")
+        assert !h.press("Undo")
+        // The person has gone elsewhere: the page comes back, and they stay.
+        h.a.todo.push(.TrashPage { name: "Far" })
+        h.go()
+        h.page("Old")
+        assert h.press("Undo")
+        assert h.file("pages/Far.md") == "- one\n" && h.a.name(h.a.page) == "Old"
+        clear_folder(home)
+    } }
+}
+
+test "a page set apart from its day comes back from Trash beside it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Dec 1, 2026.md", "- kept apart\n"), ("journals/2026_12_01.md", "- a day\n")])?
+        h.page("Dec 1, 2026 (page)")
+        h.a.run("deletePage")
+        h.go()
+        assert h.press("Move to Trash")
+        assert h.press("Undo")
+        assert h.sees("kept apart")
+        assert h.file("pages/Dec 1, 2026.md") == "- kept apart\n" && h.file("journals/2026_12_01.md") == "- a day\n"
+        clear_folder(home)
+    } }
+}

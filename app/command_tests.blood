@@ -1,0 +1,141 @@
+/// Page commands act on the page that is shown, or not at all.
+namespace grove.app
+
+const PAGE_COMMANDS: [str; 9] = ["renamePage", "tagPage", "deletePage", "deleteTag", "favorite", "copyPage", "revealPage", "find", "replace"]
+
+/// The page a command that was just run is about, or "" when it did nothing.
+fn Sit.acted_on(mut h: Sit, was: Vec<str>) -> str {
+    if h.a.typing is .Some(t) {
+        if t.what is .Title { page } { return h.a.name(page) }
+        if t.what == What.Find || t.what == What.Replace { return h.a.name(h.a.page) }
+    }
+    if h.a.menu is .Some(m) { if m.own == "tag" { return h.a.name(m.page) } }
+    if h.a.asking is .Some(q) { return q.question.clone() }
+    for f in h.a.favorites { if !was.contains(f) { return f.clone() } }
+    for e in h.a.todo {
+        match e {
+            .Copy { text } => return text.clone()
+            .Reveal { path } => return path.clone()
+            .TagDelete { tag } => return tag.clone()
+            _ => {}
+        }
+    }
+    ""
+}
+
+fn Sit.to_screen(mut h: Sit, screen: str) needs { World } {
+    // The page opened last, which every later screen hides.
+    h.page("Hidden")
+    match screen {
+        "journals" => h.a.go(.Journal)
+        "page" => h.page("Seen")
+        "day" => h.page("Dec 1st, 2026")
+        "zoomed" => { h.page("Seen"); let b = h.a.doc(h.a.page).children(NONE)[0]; h.a.zoom_to(b) }
+        "table" => h.a.act(Act.OpenTag { name: "Film" })
+        "definition" => { h.page("Seen"); h.a.act(Act.DefinitionBeside { name: "Film" }); h.a.activate(1) }
+        "pages" => h.a.go(.Pages)
+        "trash" => h.a.go(.Trash)
+        _ => h.a.run("settings")
+    }
+    h.go()
+}
+
+fn screens_files() -> Vec<(str, str)> {
+    [
+        ("pages/Hidden.md", "#Film\n\n- hidden words\n"), ("pages/Seen.md", "- seen words\n\t- under\n")
+        ("pages/Film.md", "- Supertag fields\n  supertag-template:: true\n\t- Year:\n"), ("journals/2026_12_01.md", "- a day\n")
+    ]
+}
+
+test "every page command acts on the page shown, or does nothing, on every screen" {
+    // What each screen shows, and the commands that have something to act on there.
+    let cases: Vec<(str, str, Vec<str>)> = [
+        ("journals", "Dec 4th, 2026", ["tagPage", "favorite", "copyPage", "revealPage", "find", "replace"])
+        ("day", "Dec 1st, 2026", ["tagPage", "favorite", "copyPage", "revealPage", "find", "replace"])
+        ("page", "Seen", ["renamePage", "tagPage", "deletePage", "favorite", "copyPage", "revealPage", "find", "replace"])
+        ("zoomed", "Seen", ["renamePage", "tagPage", "deletePage", "favorite", "copyPage", "revealPage", "find", "replace"])
+        ("table", "Film", ["favorite", "deleteTag"])
+        ("definition", "Film", ["favorite"])
+        ("pages", "", []), ("trash", "", []), ("settings", "", [])
+    ]
+    provide { World } { provide { std.sys.Env.Test } {
+        for c in cases {
+            let (screen, shown, works) = c
+            for id in PAGE_COMMANDS {
+                let home = made_home()?
+                let h = begin(home, screens_files())?
+                h.to_screen(screen)
+                let was = h.a.favorites.clone()
+                assert h.a.enabled(id) == works.contains(id)
+                h.a.run(id)
+                let on = h.acted_on(was)
+                let want = if !works.contains(id) { "" } else {
+                    match id {
+                        "copyPage" => if shown == "Seen" { "- seen words\n\t- under\n" } else if shown == "Dec 1st, 2026" { "- a day\n" } else { "" }
+                        "revealPage" => "${h.dir}/${h.a.g.file_of(h.a.page)}"
+                        "deletePage" => "Move “$shown” to Trash?"
+                        _ => shown.clone()
+                    }
+                }
+                assert on == want
+                h.go()
+                assert !h.a.is_favorite("Hidden")
+                assert h.file("pages/Hidden.md") == "#Film\n\n- hidden words\n"
+                clear_folder(home)
+            }
+        }
+    } }
+}
+
+test "a command is not offered by the search where there is nothing for it to act on" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, screens_files())?
+        for screen in ["pages", "trash", "settings"] {
+            for words in ["Favorite", "Add tag to page", "Rename page", "Move page"] {
+                h.to_screen(screen)
+                h.a.run("search")
+                h.go()
+                h.type(words)
+                let .Some(m) = h.a.menu.clone() else { assert false; return }
+                for i in m.items { assert i.head != "Commands" }
+                h.key("Escape")
+            }
+        }
+        clear_folder(home)
+    } }
+}
+
+test "renaming or tagging the page of a zoomed block shows the page first" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, screens_files())?
+        for id in ["renamePage", "tagPage"] {
+            h.to_screen("zoomed")
+            assert h.a.zoom != NONE
+            h.a.run(id)
+            h.go()
+            assert h.a.zoom == NONE && h.a.name(h.a.page) == "Seen"
+            h.key("Escape")
+            h.a.go_back()
+            h.go()
+            assert h.a.zoom != NONE
+        }
+        clear_folder(home)
+    } }
+}
+
+test "a page's own menu still acts on it from a list" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, screens_files())?
+        h.to_screen("pages")
+        assert h.a.menu_for(Act.OpenPage { name: "Seen" })
+        assert h.item("Add to favorites")
+        assert h.a.favorites == ["Seen"] && h.a.screen == .Pages
+        assert h.a.menu_for(Act.OpenPage { name: "Seen" })
+        assert h.item("Rename")
+        assert h.a.screen == .Page && h.a.name(h.a.page) == "Seen"
+        clear_folder(home)
+    } }
+}

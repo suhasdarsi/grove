@@ -176,10 +176,14 @@ pub fn App.binding(a: App, c: Command) -> Key {
 fn App.on_page(a: App) -> bool { a.screen == .Page }
 
 pub fn App.enabled(mut a: App, id: str) -> bool {
+    // With no folder of notes open there is nothing for a command to act on, or write.
+    if a.shared.locked { return false }
     match id {
         "back" => a.back.len() > 0, "forward" => a.fwd.len() > 0
         "renamePage" | "deletePage" => a.on_page() && !a.g.pages[a.page.to_u64()].journal
-        "copyPage" | "revealPage" | "find" | "replace" => a.on_note()
+        "tagPage" | "copyPage" | "revealPage" | "find" | "replace" => a.on_note()
+        // A list or Settings hides the page opened last: nothing there is a page to add.
+        "favorite" => a.on_note() || a.screen == .Tag || a.screen == .Definition
         "deleteTag" => (a.on_page() || a.screen == .Tag) && a.is_tag(a.page)
         "zoomOut" => a.zoom != NONE
         _ => {
@@ -217,8 +221,8 @@ pub fn App.run(mut a: App, id: str) {
             a.open_named(name)
             a.start_typing(What.Title { page: a.page }, name)
         }
-        "renamePage" => { let name = a.name(a.page); a.start_typing(What.Title { page: a.page }, name) }
-        "tagPage" => a.act(Act.AddTag { page: a.page })
+        "renamePage" => { a.show_whole(); let name = a.name(a.page); a.start_typing(What.Title { page: a.page }, name) }
+        "tagPage" => { a.show_whole(); a.act(Act.AddTag { page: a.page }) }
         "deletePage" => a.act(Act.AskTrash { name: a.name(a.page) })
         "deleteTag" => a.act(Act.AskDeleteTag { tag: a.name(a.page) })
         "favorite" => { let name = a.name(a.page); a.toggle_favorite(name) }
@@ -264,6 +268,9 @@ pub fn App.run(mut a: App, id: str) {
         _ => {}
     }
 }
+
+/// Shows the whole page a zoomed block is on, whose title and tags are about to be changed.
+fn App.show_whole(mut a: App) { if a.zoom != NONE { a.zoom_to(NONE) } }
 
 pub fn App.zoom_out(mut a: App) {
     if a.zoom == NONE { return }

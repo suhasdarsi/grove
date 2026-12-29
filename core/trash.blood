@@ -333,7 +333,8 @@ priv fn restore_from(dir: str, file: str, as_page: str, want: Option<Recycled>) 
     let g = try { load_graph(dir)? } catch {
         Error { message, .. } => fail Error.new("cannot check whether page \"$name\" exists: $message; nothing restored")
     }
-    if g.find(name) is .Some(p) {
+    // By this very name: a page that only has a day's name goes back beside that day.
+    if g.named(name) is .Some(p) {
         let other = g.pages[p.to_u64()].file.clone()
         if other.len() > 0 { fail Error { message: "a page \"$name\" exists ($other)$RESTORE_HINT", kind: .Taken } }
     }

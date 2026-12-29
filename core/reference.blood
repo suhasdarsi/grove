@@ -88,7 +88,7 @@ pub fn Field.match_ref(f: Field, actual: str, want: str, format: str, title: (st
 /// How the page called `name` is spelled, when it has the type `typ` itself. A type with no
 /// definition is none: the field is text then.
 pub fn Graph.typed_page(g: Graph, name: str, typ: str) -> Option<str> {
-    let .Some(d) = g.find(typ) else { return .None }
+    let .Some(d) = g.named(typ) else { return .None }
     let def = d.to_u64()
     if !g.pages[def].has_file() || g.pages[def].doc.template() is .None { return .None }
     let .Some(i) = g.find(trim(name)) else { return .None }

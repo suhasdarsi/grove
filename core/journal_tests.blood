@@ -1,0 +1,33 @@
+/// Which names say a day.
+namespace grove.core
+
+test "a day is read however Twig writes it, whatever the folder's format" {
+    for format in DATE_FORMATS {
+        for day in ["2026-12-04", "2026-01-02", "2024-02-29"] {
+            for other in DATE_FORMATS { assert day_named(journal_name(day, other)?, format) == .Some(day.clone()) }
+            for other in PLAIN_FORMATS { assert day_named(journal_name(day, other)?, format) == .Some(day.clone()) }
+        }
+        assert day_named("dec 4, 2026", format) == .Some("2026-12-04")
+        assert day_named(" December 4, 2026 ", format) == .Some("2026-12-04")
+    }
+}
+
+test "the folder's own format is read before any other" {
+    // The fourth of December here, the twelfth of April in the one Settings offers.
+    assert day_named("04/12/2026", "dd/MM/yyyy") == .Some("2026-12-04")
+    assert day_named("04/12/2026", "MMM do, yyyy") == .Some("2026-04-12")
+    assert day_named("Fri 4.12.26", "EEE d.M.yy") == .Some("2026-12-04")
+    assert day_named("Fri 4.12.26", "MMM do, yyyy") is .None
+}
+
+test "a name that is only like a date says no day" {
+    for name in ["Dec 2026", "Dec 4", "December", "2026", "2026-12", "2026-13-40", "2026-02-30", "Dec 32, 2026", "Dec 4st, 2026", "Thursday, December 4th, 2026", "Plan 2026-12-04", "2026-12-04 plan", "Dec 4, 2026 (page)", "4/12/2026", "Version 20261204", "Room 12345", ""] {
+        for format in DATE_FORMATS { assert day_named(name, format) is .None }
+    }
+}
+
+test "a day's file is its journal's, however the day is written, and a tag's is its page's" {
+    assert file_for("Dec 4, 2026", "MMM do, yyyy") == "journals/2026_12_04.md"
+    assert file_for("Dec 2026", "MMM do, yyyy") == "pages/Dec 2026.md"
+    assert tag_file("2026-12-04", "MMM do, yyyy") == "pages/2026-12-04.md"
+}

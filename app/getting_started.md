@@ -3,7 +3,7 @@
 - ## Try it
 	- TODO Click at the end of this line and press `Enter` to make a new block
 	- TODO Press `Tab` to nest the new block under this one, and `⇧Tab` to bring it back out
-	- TODO Type [[My first page]], then press `⌘O` to open it
+	- TODO Type `[[My first page]]`, then press `⌘O` to open it
 	- TODO Type `/` on an empty block and pick TODO
 	- TODO Press `⌘K` and search for "first"
 	- TODO Click the box beside any task to tick it off. Try it on this one.

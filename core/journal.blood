@@ -4,6 +4,12 @@ namespace grove.core
 /// Logseq's title format when the graph sets none: "Nov 29th, 2026".
 pub const DEFAULT_TITLE_FORMAT: str = "MMM do, yyyy"
 
+/// The title formats Settings offers.
+pub const DATE_FORMATS: [str; 9] = ["MMM do, yyyy", "MMMM do, yyyy", "EEEE, MMMM do, yyyy", "EEE, MMM do, yyyy", "do MMM yyyy", "yyyy-MM-dd", "MM/dd/yyyy", "dd-MM-yyyy", "yyyy/MM/dd"]
+
+/// How a day is also written, though no title is: "Dec 4, 2026", as dates on the screen are.
+priv const PLAIN_FORMATS: [str; 3] = ["MMM d, yyyy", "MMMM d, yyyy", "EEEE, MMMM d, yyyy"]
+
 /// `YYYY-MM-DD` as a date.
 pub fn read_date(date: str) -> std.time.Date fails { Error } {
     let s: [u8] = date
@@ -170,6 +176,28 @@ pub fn read_journal_name(name: str, format: str) -> Option<str> {
     if same_name(title_of(d, f), want) { .Some(iso_date(d)) } else { .None }
 }
 
+/// The day a page's name says, as `YYYY-MM-DD`: in the graph's own title format first, then in
+/// any way Twig writes or offers to write a day. A name that is only like a date ("Dec 2026",
+/// "2026-13-40", "Plan 2026-12-04") says none, nor does one two ways read as different days.
+pub fn day_named(name: str, format: str) -> Option<str> {
+    let want = trim(name)
+    let count: u64 = 0
+    for b in std.bytes.of_str(want) { if std.text.is_ascii_digit(b) { count += 1 } }
+    // Asked of every link that finds no page: most names are told apart here.
+    if count == 0 { return .None }
+    if read_journal_name(want, format) is .Some(date) { return .Some(date) }
+    if count < 5 || want.len() > 40 { return .None }
+    let found: Option<str> = .None
+    let ways = [f.clone() for f in DATE_FORMATS]
+    for f in PLAIN_FORMATS { ways.push(f.clone()) }
+    for f in ways {
+        let .Some(date) = read_journal_name(want, f) else { continue }
+        if found is .Some(other) { if other != date { return .None } }
+        found = .Some(date)
+    }
+    found
+}
+
 priv fn match_pieces(s: str, at: u64, pieces: Vec<Piece>, k: u64, r: ReadDay) -> Option<ReadDay> {
     if k == pieces.len() { return if at == s.len() { .Some(r) } else { .None } }
     let t = pieces[k].token.clone()
@@ -293,8 +321,16 @@ pub fn file_name(name: str) -> str {
     text_of(out)
 }
 
-/// The file a name's page has or would have, relative to the graph.
+/// The file a name's page has or would have, relative to the graph: a day's, however the name
+/// writes it, is its journal's.
 pub fn file_for(name: str, format: str) -> str {
-    if read_journal_name(name, format) is .Some(date) { return journal_file(date) ?? "" }
+    if day_named(name, format) is .Some(date) { return journal_file(date) ?? "" }
     "pages/${file_name(name)}"
+}
+
+/// The file of a tag's own page: a tag named as a day in any but the graph's own format is a
+/// page, not that day.
+pub fn tag_file(tag: str, format: str) -> str {
+    if read_journal_name(tag, format) is .Some(date) { return journal_file(date) ?? "" }
+    "pages/${file_name(tag)}"
 }

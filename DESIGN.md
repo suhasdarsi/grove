@@ -149,7 +149,7 @@ Rules:
 - ## Try it
 	- TODO Click at the end of this line and press `Enter` to make a new block
 	- TODO Press `Tab` to nest the new block under this one, and `⇧Tab` to bring it back out
-	- TODO Type [[My first page]], then press `⌘O` to open it
+	- TODO Type `[[My first page]]`, then press `⌘O` to open it
 	- TODO Type `/` on an empty block and pick TODO
 	- TODO Press `⌘K` and search for "first"
 	- TODO Click the box beside any task to tick it off. Try it on this one.
@@ -229,7 +229,7 @@ Scales. Stone: 50 `#FBF6ED`, 100 `#EFEBE2`, 200 `#DAD6CD`, 300 `#C1BDB5`, 400 `#
 | text/tertiary (non-text only: bullets, `›`, dimmed `[[ ]]` `**`, glyphs) | 600 `#6F6B63` | 500 `#878683` |
 | task box rim (TODO) | 600 `#6F6B63` | 500 `#878683` |
 | hover | 900 @ 6% (`#CFCBC2`) | 50 @ 6% (`#2C2B29`) |
-| veil over the other blocks while one is written | surface @ 50% | surface @ 85% |
+| primary words of the other blocks while one is written | text/secondary | text/secondary |
 | sidebar chosen row | 900 @ 8% on sidebar (`#C4C0B8`), label text/primary | 50 @ 7% on sidebar (`#343331`), label text/primary |
 | inline/fenced code chip | `#EFE8DA`, rim `#E2D8C7`, radius 3 | `#2D2C2A`, rim 800 `#3B3A38`, radius 3 |
 | text/sidebar (`sideText`, sidebar row labels) | = text/primary, 900 `#27241D` | = text/primary, 100 `#ECEBE8` |
@@ -436,11 +436,13 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
   on row hover; never on a leaf.
 - **Gap**: 6px between block rows, the same at every depth.
 - **Editing**: nothing lies behind the block being edited. The rest of its
-  note steps back instead, under a veil of `surface` (as iA Writer's focus
-  mode does), so the block alone is at full strength. Sidebar and top bar
-  stay as they are. It shows its Markdown: the punctuation (`**`, `[[`, `]]`,
+  note steps back instead: words in `text/primary` take `text/secondary`, so
+  the block alone is at full strength. Secondary words, links and marked tasks
+  keep their colours: every word outside the block still reads at 4.5:1 or
+  better in both themes (`app/fade_tests.blood` measures it on the drawn
+  pixels). Sidebar and top bar stay as they are. It shows its Markdown: the punctuation (`**`, `[[`, `]]`,
   `#`) in `text/tertiary`, the words in `text/primary`. The caret is `accent`.
-  Block focus (`⇧⌘P`) turns the veil off and on.
+  Block focus (`⇧⌘P`) turns this off and on.
 - **Several blocks chosen**: one continuous band of `selection` across the
   content width, not a box per block. Bullets keep their color.
 - **`[[links]]`**: brackets `text/tertiary`, the name in `link` at the weight of

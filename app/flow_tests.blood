@@ -536,3 +536,20 @@ test "the [[ list and search offer a page that is only linked to" {
         clear_folder(home)
     } }
 }
+
+test "the link Getting started has you type is shown with its brackets, and opens its page" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = Sit { a: launch()?, dir: "$home/Documents/Grove" }
+        h.go()
+        assert h.sees("Try it")
+        // What is to be typed, as it stands on the screen.
+        assert h.sees("[[My first page]]")
+        assert h.at("Type ")
+        h.key("Enter")
+        h.type("[[My first page]]")
+        h.key("Cmd+O")
+        assert h.a.screen == .Page && h.a.name(h.a.page) == "My first page"
+        clear_folder(home)
+    } }
+}

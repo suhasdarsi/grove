@@ -59,9 +59,18 @@ fn App.names_like(mut a: App, query: str, tags: bool, most: u64) -> (Vec<str>, b
     let q = grove.core.lower(grove.core.trim(query).to_owned())
     let hits: Vec<(u8, str, str)> = []
     let exact = false
+    // A day, however it is written, is its own journal, there yet or not: never a new page.
+    let day = if tags { Option<str>.None } else { grove.core.day_named(q, a.g.format) }
+    let title = ""
+    if day is .Some(date) {
+        title = if a.g.find(q) is .Some(p) { a.name(p) } else { grove.core.journal_name(date, a.g.format) ?? date.clone() }
+        exact = true
+        hits.push((0u8, "", title.clone()))
+    }
     let add = if tags { [t.name.clone() for t in a.tag_list()] } else { a.page_names() }
     for name in add {
         let low = grove.core.lower(name)
+        if title.len() > 0 && grove.core.same_name(name, title) { continue }
         if rank_of(low, q) is .Some(r) { if r == 0u8 { exact = true }; hits.push((r, low, name.clone())) }
     }
     hits.sort_by { x, y =>
@@ -76,6 +85,9 @@ fn App.names_like(mut a: App, query: str, tags: bool, most: u64) -> (Vec<str>, b
     (out, exact || q.len() == 0)
 }
 
+/// Whether a page has a day's name without being the day's.
+fn App.set_apart(a: App, name: str) -> bool { if a.g.find(name) is .Some(p) { a.g.pages[p.to_u64()].twin.len() > 0 } else { false } }
+
 /// Every page there is to offer: those there are, and those only linked to.
 fn App.page_names(a: App) -> Vec<str> {
     let out: Vec<str> = []
@@ -87,10 +99,15 @@ fn App.page_names(a: App) -> Vec<str> {
             // The block being written is not a link yet: what is half typed names no page.
             if a.edit is .Some(e) { if e.page.to_u64() == i && e.block == id { return } }
             for r in page.doc.at(id).page_refs {
-                let low = grove.core.lower(r)
-                if have.contains(low) { continue }
-                have.insert(low, true)
-                out.push(if a.g.find(r) is .Some(p) { a.name(p) } else { r.clone() })
+                if have.contains(grove.core.lower(r)) { continue }
+                // One name, whichever way each link writes a day.
+                let name = if a.g.find(r) is .Some(p) { a.name(p) } else { r.clone() }
+                have.insert(grove.core.lower(r), true)
+                if !grove.core.same_name(name, r) {
+                    if have.contains(grove.core.lower(name)) { continue }
+                    have.insert(grove.core.lower(name), true)
+                }
+                out.push(name)
             }
         }
     }
@@ -125,9 +142,7 @@ pub fn App.open_palette(mut a: App) {
 /// A page as a line of a list, with the icon it goes by.
 fn App.page_item(a: App, name: str, head: str) -> MenuItem {
     let t = a.link_tile(name)
-    // A journal day reads as its title does, whatever the graph's date format.
-    let label = if a.g.find(name) is .Some(p) { a.shown_name(p) } else { name.clone() }
-    MenuItem { label, icon: if t.icon.len() > 0 { t.icon.clone() } else { "file-text" }, icon_ink: t.ink, head: head.clone(), act: Act.OpenPage { name: name.clone() } }
+    MenuItem { label: if a.g.find(name) is .Some(p) { a.name(p) } else { name.clone() }, icon: if t.icon.len() > 0 { t.icon.clone() } else { "file-text" }, icon_ink: t.ink, head: head.clone(), act: Act.OpenPage { name: name.clone() } }
 }
 
 fn App.palette_items(mut a: App, query: str) -> Vec<MenuItem> {
@@ -303,7 +318,8 @@ fn App.offer(mut a: App, kind: MenuKind, from: u64, text: str, caret: u64) {
         _ => {
             let (listed, exact) = a.names_like(query, kind == .Tags, if kind == .Tags { 200 } else { 8 })
             // A type is given by a link or on its note's page, not by a hashtag.
-            let names = if kind == .Tags { [n.clone() for n in listed if !a.is_type(n)] } else { listed }
+            // A page set apart from the day it is named for has a name only here: no link gives it.
+            let names = if kind == .Tags { [n.clone() for n in listed if !a.is_type(n)] } else { [n.clone() for n in listed if !a.set_apart(n)] }
             if names.len() > 8 { names = names[..8].to_vec() }
             if kind == .Tags && a.is_type(grove.core.trim(query).to_owned()) { exact = true }
             for n in names { items.push(MenuItem { label: n.clone(), icon: if kind == .Tags { a.tag_tile(n).icon.clone() } else { a.page_item(n, "").icon.clone() }, icon_ink: if kind == .Tags { a.tag_tile(n).ink } else { a.page_item(n, "").icon_ink }, bold: grove.core.lower(query) }) }
@@ -920,6 +936,7 @@ pub fn App.end_typing(mut a: App, keep: bool) {
             let back = a.rename_back.clone()
             a.rename_back = ""
             if text.len() == 0 || text == was { return }
+            if !a.g.pages[page.to_u64()].journal { if grove.core.day_named(text, a.g.format) is .Some(date) { a.say("“$text” is a day’s name: it opens the journal of ${short_day(date)}. Choose another."); return } }
             // A page that is only linked to makes way for the name.
             if a.g.find(text) is .Some(other) { if other != page && (a.g.pages[other.to_u64()].has_file() || a.files[other.to_u64()].dirty) { a.say("There is already a page called “$text”."); return } }
             if grove.core.same_name(back, was) { a.rename_back = back }

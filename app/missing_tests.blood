@@ -1,0 +1,149 @@
+/// A folder of notes that is gone, or cannot be read, when Twig starts: it is asked for, and
+/// nothing is made or written in the meantime. Temporary folders only.
+namespace grove.app
+
+/// Starts Twig again, as with a window: the home folder has settings from before.
+fn start_again() -> Sit needs { World } fails { grove.core.Error } {
+    let a = launch()?
+    a.w = 1000.0
+    a.h = 700.0
+    let dir = a.g.dir.clone()
+    Sit { a: move a, dir }
+}
+
+/// Everything under a folder, a line each, with what the files hold.
+fn all_in(dir: str) -> str needs { World } {
+    let c = std.sys.command("/bin/sh")
+    for x in ["-c", "cd \"$1\" && find . | sort && find . -type f -exec cat {} +", "sh", dir.clone()] { std.sys.arg(mut c, x) }
+    let done: Option<std.sys.Output> = try std.sys.Process.run(c)
+    match done { .Some(o) => grove.core.text_of(o.stdout), .None => "(none)" }
+}
+
+/// Uses a folder of notes as the one chosen in Settings, or as the usual one, and quits.
+fn used_before(home: str, chosen: bool) -> str needs { World } fails { grove.core.Error } {
+    let dir = if chosen { "$home/My notes" } else { "$home/Documents/Grove" }
+    grove.core.make_dirs("$dir/pages")?
+    grove.core.make_dirs("$dir/journals")?
+    grove.core.write_atomic("$dir/pages/Mine.md", "- my words\n")?
+    let set = Settings { path: settings_path() }
+    if chosen { set.put_text("graph", dir) }
+    let h = start_again()?
+    assert h.a.g.dir == dir && !h.a.shared.locked
+    h.page("Mine")
+    h.a.keep_recent()
+    dir
+}
+
+const TROUBLES: [str; 6] = ["gone", "a file", "empty", "unread", "unread pages", "unfinished"]
+
+fn mode_of(path: str, mode: str) needs { World } {
+    let c = std.sys.command("/bin/chmod")
+    std.sys.arg(mut c, mode)
+    std.sys.arg(mut c, path)
+    let _: Option<std.sys.Output> = try std.sys.Process.run(c)
+}
+
+fn trouble(dir: str, what: str) needs { World } fails { grove.core.Error, std.sys.IoError } {
+    match what {
+        "gone" => std.sys.Fs.rename(dir, "$dir away")?
+        "a file" => { std.sys.Fs.rename(dir, "$dir away")?; grove.core.write_atomic(dir, "a file\n")? }
+        "empty" => { std.sys.Fs.rename(dir, "$dir away")?; grove.core.make_dirs(dir)? }
+        "unread" => mode_of(dir, "000")
+        "unread pages" => mode_of("$dir/pages", "000")
+        _ => grove.core.write_atomic("$dir/$COPY_MARKER", "")?
+    }
+}
+
+fn put_right(dir: str, what: str) needs { World } fails { grove.core.Error, std.sys.IoError } {
+    match what {
+        "gone" => std.sys.Fs.rename("$dir away", dir)?
+        "a file" | "empty" => { std.sys.Fs.remove(dir)?; std.sys.Fs.rename("$dir away", dir)? }
+        "unread" => mode_of(dir, "755")
+        "unread pages" => mode_of("$dir/pages", "755")
+        _ => std.sys.Fs.remove("$dir/$COPY_MARKER")?
+    }
+}
+
+test "a notes folder that cannot be opened is asked for, nothing is made, and it opens once it is back" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for chosen in [true, false] {
+            for what in TROUBLES {
+                let home = made_home()?
+                let dir = used_before(home, chosen)?
+                trouble(dir, what)?
+                let before = all_in(home)
+                let h = start_again()?
+                assert h.a.shared.locked
+                assert h.sees("Reconnect your folder") && h.sees("Try again") && h.sees("Choose folder")
+                assert h.a.shared.issue.contains(if chosen { "~/My notes" } else { "~/Documents/Grove" })
+                // Nothing typed, pressed or timed writes anything.
+                h.a.tick()
+                h.key("Cmd+N")
+                h.type("words")
+                for id in ["newPage", "favorite", "settings", "darkMode"] { h.a.run(id); h.go() }
+                assert h.a.save(true)
+                assert h.a.may_close()
+                h.a.keep_unsaved()
+                assert h.press("Try again")
+                assert h.a.shared.locked && h.sees("Reconnect your folder")
+                assert all_in(home) == before
+                put_right(dir, what)?
+                assert h.press("Try again")
+                assert !h.a.shared.locked && h.a.g.dir == dir
+                h.page("Mine")
+                assert h.sees("my words")
+                clear_folder(home)
+            }
+        }
+    } }
+}
+
+test "another folder chosen in place of a missing one opens, and is the one from then on" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for chosen in [true, false] {
+            let home = made_home()?
+            let dir = used_before(home, chosen)?
+            trouble(dir, "gone")?
+            let h = start_again()?
+            assert h.a.shared.locked
+            // One that will not do is said, and the screen stays.
+            h.a.open_folder("$home/nowhere", false)
+            assert h.a.shared.locked && h.sees("There is no folder")
+            let other = "$home/Other"
+            grove.core.make_dirs("$other/pages")?
+            grove.core.write_atomic("$other/pages/Theirs.md", "- other words\n")?
+            h.a.open_folder(other, false)
+            h.go()
+            assert !h.a.shared.locked && h.a.g.dir == other
+            assert h.a.g.find("Theirs") is .Some(_)
+            assert h.a.w == 1000.0
+            let next = start_again()?
+            assert !next.a.shared.locked && next.a.g.dir == other
+            assert (try std.sys.Fs.lstat("$dir away")) is .Ok(_) && (try std.sys.Fs.lstat(dir)) is .Err(_)
+            clear_folder(home)
+        }
+    } }
+}
+
+test "the first start, with nothing chosen, makes the usual folder" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = start_again()?
+        assert !h.a.shared.locked && h.a.g.dir == "$home/Documents/Grove"
+        assert h.a.name(h.a.page) == START_PAGE
+        assert held(h.dir) == "journals pages"
+        clear_folder(home)
+    } }
+}
+
+test "settings that cannot be read are said, as the folder opened may not be the one chosen" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let _ = used_before(home, true)?
+        grove.core.write_atomic(settings_path(), "{ not settings")?
+        let h = start_again()?
+        assert h.a.g.dir == "$home/Documents/Grove"
+        assert h.sees("could not read its settings")
+        clear_folder(home)
+    } }
+}

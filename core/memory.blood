@@ -367,7 +367,7 @@ priv fn check_name(name: str, format: str) -> str needs { Drives } fails { Error
     if n.len() == 0 { fail Error.new("no name given") }
     // A bracket in a name breaks the links to it.
     if n.contains("[") || n.contains("]") || n.starts_with("#") { fail Error.new("a name can't hold square brackets, or start with #: \"$n\"") }
-    if is_reserved(n) || same_name(n, "today") || read_journal_name(n, format) is .Some(_) || (try read_date(n)) is .Ok(_) {
+    if is_reserved(n) || same_name(n, "today") || day_named(n, format) is .Some(_) {
         fail Error.new("\"$n\" is a page the memory uses itself; choose another name")
     }
     if file_name(n).len() > 250 { fail Error.new("that name is too long for a file") }

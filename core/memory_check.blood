@@ -163,7 +163,7 @@ pub fn check_memory(dir: str, cutoff: str) -> Report needs { std.sys.Fs, std.tas
             for r in b.page_refs {
                 linked.insert(lower(r), true)
                 let there = match g.find(r) { .Some(at) => g.pages[at.to_u64()].has_file(), .None => false }
-                if !there && !is_reserved(r) && read_journal_name(r, g.format) is .None { out.broken_links.push((p.name.clone(), "[[$r]]")) }
+                if !there && !is_reserved(r) && day_named(r, g.format) is .None { out.broken_links.push((p.name.clone(), "[[$r]]")) }
             }
             for r in b.block_refs { if !blocks.contains(r) { out.broken_links.push((p.name.clone(), "(($r))")) } }
         }

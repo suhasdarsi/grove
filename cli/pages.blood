@@ -66,7 +66,7 @@ priv fn page_target(g: grove.core.Graph, typed: str) -> Target needs { std.sys.F
     if grove.core.same_name(name, "today") { name = today() }
     if is_date(name) {
         let file = grove.core.journal_file(name)?
-        for p in g.pages { if p.journal && p.date == name { return target_of(p) } }
+        for p in g.pages { if p.journal && p.has_file() && p.date == name { return target_of(p) } }
         let exists = (try grove.core.stat_follow(std.path.join(g.dir, file))) is .Ok(_)
         // The day's name, not its date.
         return Target { name: grove.core.journal_name(name, g.format)?, file, exists }
