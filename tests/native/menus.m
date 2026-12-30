@@ -42,8 +42,8 @@ static void toolkit_menus(Toolkit *del) {
 
 static bool press(NSString *key, NSEventModifierFlags flags) {
     NSEvent *e = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:flags timestamp:0 windowNumber:0 context:nil characters:key charactersIgnoringModifiers:key isARepeat:NO keyCode:0];
-    for (NSMenuItem *top in NSApp.mainMenu.itemArray) if ([top.submenu performKeyEquivalent:e]) return true;
-    return false;
+    // The whole bar, as macOS asks it.
+    return [NSApp.mainMenu performKeyEquivalent:e];
 }
 
 static void show(NSMenu *menu, int depth) {

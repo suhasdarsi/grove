@@ -126,6 +126,36 @@ test "renaming an option notes use asks, and changes them only when told to" {
     } }
 }
 
+test "renaming an option in the notes keeps undo on a page it did not change, and not on one it did" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for changed in [false, true] {
+            let home = made_home()?
+            let files = used()
+            files.push(("pages/far.md", "- far\n"))
+            files.push(("pages/T.md", PICKED.clone()))
+            let h = begin(home, files)?
+            if changed { assert h.edit_page("a", "x") } else { assert h.edit_page("far", "far") }
+            h.a.act(Act.OpenTag { name: "T" })
+            h.a.act(Act.Definition { name: "T" })
+            h.go()
+            assert h.press("Option Draft")
+            h.type("Writing")
+            h.key("Enter")
+            assert h.press("Rename in notes")
+            let after = h.file("pages/a.md")
+            assert after.contains("Status: Writing") && h.options("Status") == "Idea, Writing, Done"
+            h.key("Cmd+Z")
+            assert h.file("pages/far.md") == "- far\n"
+            // Undo never writes the page over with what it held before the rename.
+            assert h.file("pages/a.md") == after && h.options("Status") == "Idea, Writing, Done"
+            h.key("Cmd+Shift+Z")
+            assert h.file("pages/far.md") == if changed { "- far\n" } else { "- far more\n" }
+            assert h.file("pages/a.md") == after
+            clear_folder(home)
+        }
+    } }
+}
+
 test "one of several values is renamed, asked for one note, and after leaving the page" {
     provide { World } { provide { std.sys.Env.Test } {
         let home = made_home()?

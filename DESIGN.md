@@ -348,6 +348,13 @@ Contrast (WCAG 2.x, AA: 4.5 text, 3.0 large text and non-text). Text is measured
 | doing / done / canceled | `#B63E12` / `#007DB3` / `#B3261E` | `#DC9279` / `#0086BF` / `#E07070` |
 | chosen option: fill / words | `#007DB3` / `#FFFFFF` | `#00B5FF` / `#1A1A1A` |
 
+### 0.16 Tooltips, nested menus, options and search rows
+
+- **Tooltips**: icon-only controls, and words that are cut off. `raised`, radius 6, after 500 ms, with the command's own key. Text buttons have none. A tip gives way to a control under it.
+- **Nested menus**: one panel per level, 2 apart, opened by hover, click, → or ↩; ← and ⎋ go back one level.
+- **Options**: each is a chip that renames on click and removes with ×. Renaming one that notes use asks whether they follow.
+- **Search rows** draw blocks as the outline does at rest, and always show the match.
+
 ## 1. Feeling
 
 Twig should feel like writing in a quiet room with nothing between you and

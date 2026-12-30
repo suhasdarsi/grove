@@ -157,6 +157,24 @@ test "the menus show each command's own key and whether it can be used" {
     } }
 }
 
+test "nothing in the menu bar can be used while the notes folder is missing, and all can once it is back" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let dir = used_before(home, true)?
+        trouble(dir, "gone")?
+        let h = start_again()?
+        assert h.a.shared.locked
+        let before = all_in(home)
+        for s in h.a.bar_state(false) { assert !s.on }
+        for id in bar_ids() { assert !h.a.enabled(id); h.a.choose_in_bar(id); h.go() }
+        assert h.a.shared.locked && all_in(home) == before
+        put_right(dir, "gone")?
+        assert h.press("Try again")
+        assert !h.a.shared.locked && state_of(mut h.a, "newPage").on && state_of(mut h.a, "settings").on
+        clear_folder(home)
+    } }
+}
+
 test "a menu's command is done as its key does it" {
     provide { World } { provide { std.sys.Env.Test } {
         let home = made_home()?
