@@ -185,7 +185,7 @@ static NSMutableData *pixels_of(const char *path, size_t w, size_t h, double rad
     if (file_state(path, &st, &mark) != PIC_READY) return nil;
     @autoreleasepool {
         NSString *name = [NSFileManager.defaultManager stringWithFileSystemRepresentation:path length:strlen(path)];
-        NSData *data = [NSData dataWithContentsOfFile:name options:NSDataReadingMappedIfSafe error:nil];
+        NSData *data = [NSData dataWithContentsOfFile:name options:0 error:nil];
         if (!data || !whole(data)) return nil;
     }
     CGImageSourceRef src = open_source(path);
@@ -485,10 +485,10 @@ uint64_t twig_drop(double *at, size_t at_len) {
 void twig_drop_allow(uint64_t ok) { g_drop_ok = ok != 0; }
 
 // The paths of the files dropped last, as twig_clip_read gives them; none for a picture that is no
-// file, which twig_clip_save writes.
+// file, which twig_clip_save writes; more than `cap` when they do not fit.
 uint64_t twig_drop_files(uint8_t *out, size_t cap) {
     @autoreleasepool {
-        uint64_t n = give(g_dropped, out, cap);
+        uint64_t n = g_dropped.length > cap ? cap + 1 : give(g_dropped, out, cap);
         g_dropped = nil;
         return n;
     }

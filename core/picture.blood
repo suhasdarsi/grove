@@ -8,10 +8,10 @@ namespace grove.core
 pub struct PictureLink { pub alt: u64, pub alt_end: u64, pub url: u64, pub url_end: u64, pub width: u64 = 0, pub end: u64 }
 
 /// Attachments that are no pictures: they stay the text they are.
-priv const OTHER_FILES: [str; 48] = [
+priv const OTHER_FILES: [str; 57] = [
     "pdf", "mp4", "mov", "m4v", "webm", "mkv", "avi", "mpg", "mpeg", "ogv", "mp3", "wav", "m4a", "ogg", "oga", "opus", "flac", "aac", "aiff"
     "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key", "odt", "ods", "rtf", "txt", "md", "org", "csv", "tsv", "json", "edn", "yaml", "yml", "xml"
-    "html", "htm", "epub", "zip", "gz", "tar", "dmg"
+    "html", "htm", "epub", "zip", "gz", "tar", "dmg", "7z", "rar", "wmv", "flv", "3gp", "mid", "css", "js", "py"
 ]
 
 /// The files Twig draws, by their names' ends.
@@ -61,7 +61,7 @@ pub fn picture_link(text: str, i: u64, to: u64) -> Option<PictureLink> {
         while end < to && s[end] != '>' { end += 1 }
         shut = end + 1
         while shut < to && s[shut] == ' ' { shut += 1 }
-        if shut < to && s[shut] == '"' { shut = std.bytes.find_byte(s, shut + 1, to, '"') + 1 }
+        if shut < to && (s[shut] == '"' || s[shut] == '\'') { shut = std.bytes.find_byte(s, shut + 1, to, s[shut]) + 1 }
         if shut >= to || s[shut] != ')' { return .None }
     } else {
         // An address may hold spaces and brackets of its own; a title in quotes ends it.
@@ -72,8 +72,8 @@ pub fn picture_link(text: str, i: u64, to: u64) -> Option<PictureLink> {
             if c == '\\' { end += 2; continue }
             if c == ')' && deep == 0 { shut = end; break }
             if c == '(' { deep += 1 } else if c == ')' { deep -= 1 }
-            if c == '"' && end > from && s[end - 1] == ' ' {
-                let q = std.bytes.find_byte(s, end + 1, to, '"')
+            if (c == '"' || c == '\'') && end > from && s[end - 1] == ' ' {
+                let q = std.bytes.find_byte(s, end + 1, to, c)
                 if q + 1 < to && s[q + 1] == ')' { shut = q + 1; break }
             }
             end += 1
@@ -84,8 +84,10 @@ pub fn picture_link(text: str, i: u64, to: u64) -> Option<PictureLink> {
     let url: str = text[from..end].clone()
     let low = lower(url)
     if low.starts_with("data:") { return .None }
-    let kind = name_end(if is_web(url) { web_path(url) } else { url })
-    for x in OTHER_FILES { if x == kind { return .None } }
+    let kind = name_end(if is_web(url) { web_path(url) } else { url[..std.bytes.find_byte(url, 0, url.len(), '#')].clone() })
+    // A `#` may start a place in the file, or be part of its name.
+    let last = name_end(url)
+    for x in OTHER_FILES { if x == kind || x == last && !is_web(url) { return .None } }
     let out = PictureLink { alt: i + 2, alt_end: k, url: from, url_end: end, end: shut + 1 }
     if size_note(s, shut + 1, to) is .Some(n) { let (width, after) = n; out.width = width; out.end = after }
     .Some(out)
@@ -162,15 +164,20 @@ pub fn picture_file(root: str, dir: str, url: str) -> Result<str, str> {
     let low = lower(path)
     if low.starts_with("file://") { path = path[7..].clone() }
     let full = if path.starts_with("/assets/") { "$root$path" } else if path.starts_with("/") { path.clone() } else if path.starts_with("assets/") { "$root/$path" } else { "$dir/$path" }
+    let whole = plain_path(full)
+    if whole.starts_with("${plain_path(root)}/") { .Ok(whole) } else { .Err(path) }
+}
+
+/// A path without its `.`, `..` and doubled slashes, told from its text alone.
+pub fn plain_path(path: str) -> str {
     let at: Vec<str> = []
-    for part in std.text.split(full, "/") {
+    for part in std.text.split(path, "/") {
         if part.len() == 0 || part == "." { continue }
-        if part == ".." { let _ = at.try_pop(); continue }
+        if part == ".." && at.len() > 0 { if at[at.len() - 1] != ".." { let _ = at.try_pop(); continue } }
+        if part == ".." && path.starts_with("/") { continue }
         at.push(part.clone())
     }
-    let whole = "/${std.text.join(at, "/")}"
-    let top = if root.ends_with("/") { root.clone() } else { "$root/" }
-    if whole.starts_with(top) { .Ok(whole) } else { .Err(path) }
+    "${if path.starts_with("/") { "/" } else { "" }}${std.text.join(at, "/")}"
 }
 
 test "a picture is read whole, and other attachments are left" {
@@ -178,7 +185,7 @@ test "a picture is read whole, and other attachments are left" {
         ("![a](../assets/a.png)", true), ("![](a.png)", true), ("![a [b] c](../assets/a (1).png)", true), ("![a](<../assets/a b.png>)", true)
         ("![a](a.png \"A (title)\")", true), ("![a](a.png){:height 158, :width 300}", true), ("![a](https://a.com/x)", true), ("![a](https://a.com/x.png?w=1.pdf)", true)
         ("![a](a)", true), ("![a](x.svg)", true), ("![a\\]b](a.png)", true)
-        ("![a](a.pdf)", false), ("![a](A.MP4)", false), ("![a](https://a.com/a.mov?x)", false), ("![a](data:image/png;base64,AA)", false)
+        ("![a](a.png 'A title')", true), ("![a](<a.png> 'x')", true), ("![a](a 'b.png)", true), ("![a](a.pdf#page=3)", false), ("![a](a #2.pdf)", false), ("![a](x.7z)", false), ("![a](a.pdf)", false), ("![a](A.MP4)", false), ("![a](https://a.com/a.mov?x)", false), ("![a](data:image/png;base64,AA)", false)
         ("![a]()", false), ("![a](a.png", false), ("![a] (a.png)", false), ("![[a]](a.png)", false), ("![a", false), ("![a\\", false), ("![a](\\", false), ("[a](a.png)", false), ("![a](<a.png)", false)
     ]
     for c in cases {
@@ -208,5 +215,8 @@ test "an address is a file in the notes folder, or outside it" {
         let got = match picture_file("/n", "/n/pages", url) { .Ok(p) => p, .Err(_) => "" }
         assert got == want
     }
+    for root in ["/n/", "/x/../n", "/./n//"] { assert match picture_file(root, "$root/pages", "../assets/a.png") { .Ok(p) => p == "/n/assets/a.png", .Err(_) => false } }
+    assert match picture_file("n", "n/pages", "../assets/a.png") { .Ok(p) => p == "n/assets/a.png", .Err(_) => false }
+    assert picture_file("n", "n/pages", "../../../a.png") is .Err(_)
     assert is_picture_name("/a.b/X.JPeG") && !is_picture_name("/a.png/x") && !is_picture_name(".png")
 }

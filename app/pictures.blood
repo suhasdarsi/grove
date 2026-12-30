@@ -119,7 +119,7 @@ fn millions(n: f64) -> str { "${std.f64.ceil(n / 1.0e6).to_u64()}" }
 /// What a panel says of a picture that is not drawn: a title, and why.
 fn App.picture_trouble(a: App, f: PicFact, path: str, url: str) -> (str, str) {
     let name = file_of(if path.len() > 0 { path } else { url })
-    let root = "${a.g.dir}/"
+    let root = "${grove.core.plain_path(a.g.dir)}/"
     match f.what {
         .Pixels => ("Picture too large to show", "$name is ${millions(f.w.to_f64() * f.h.to_f64())} megapixels. Twig shows up to 64.")
         .Heavy => ("Picture too large to show", "$name is ${millions(f.bytes)} MB. Twig shows up to 50 MB.")
@@ -177,7 +177,7 @@ fn App.put_picture(mut a: App, mut out: Laid, page: u32, url: str, said: u64, sr
     out.tall += CARD_PAD
     out.put(move l)
     out.tall += CARD_PAD
-    out.shots.push(PicSpot { at: Area { x: 0.0, y: top, w: wide, h }, src, path, mark: f.mark, icon: if f.what == .Cloud { "tag:cloud" } else if f.what == .Unknown { "" } else { "tag:image" } })
+    out.shots.push(PicSpot { at: Area { x: 0.0, y: top, w: wide, h }, src, path: if f.what == .Outside { "" } else { path }, mark: f.mark, icon: if f.what == .Cloud { "tag:cloud" } else if f.what == .Unknown { "" } else { "tag:image" } })
 }
 
 /// Lines put under those there are.
@@ -346,8 +346,8 @@ fn App.pictures_on(a: App, rows: [Row], mut out: Vec<(str, u64)>, mut seen: Map<
     for r in rows {
         if r.laid == NONE || r.laid.to_u64() >= a.laid.len() { continue }
         for s in a.laid[r.laid.to_u64()].shots {
-            // One outside the notes folder is not looked at.
-            if !s.path.starts_with(a.g.dir) || seen.get_cloned(s.path) is .Some(_) { continue }
+            // One on the web or outside the notes folder has no path here: it is not looked at.
+            if s.path.len() == 0 || seen.get_cloned(s.path) is .Some(_) { continue }
             seen.insert(s.path.clone(), true)
             out.push((s.path.clone(), s.mark))
         }
@@ -360,9 +360,10 @@ fn App.lay_again(mut a: App) {
     for i in 0..a.rows.len() { if a.rows[i].y + a.rows[i].h > a.scroll + a.top_h() { at = i; break } }
     let (n, was) = (a.rows.len(), if at < a.rows.len() { a.rows[at].y } else { 0.0 })
     a.forget_layout()
-    if a.scroll <= 0.0 || at >= n { return }
+    // Going to a block, the layout finds its new place by itself.
+    if a.scroll <= 0.0 || at >= n || a.follow { return }
     a.layout()
-    if a.rows.len() == n { a.scroll += a.rows[at].y - was }
+    if a.rows.len() == n { a.scroll += a.rows[at].y - was; a.clamp_scroll() }
 }
 
 /// A picture whose pixels could not be made after all: it says so from now on.

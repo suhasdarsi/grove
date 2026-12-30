@@ -105,7 +105,8 @@ fn turn(mut r: ui.app.Runner<Win, Msg>, mut s: Shown, mut jobs: Jobs, folder: st
             .Paste { whole } => {
                 let got = ""
                 let _ = r.with_window(.Main) { mut w => if w.clipboard_read() is .Some(t) { got = t.clone() } }
-                s.app.paste_clip(clip_now(), got, whole)
+                // A picture for a check never reads what the person copied.
+                s.app.paste_clip(if s.still { Clip {} } else { clip_now() }, got, whole)
             }
             .Quit => s.closing = true
             .Fonts => set_fonts(mut r, mut s.app, folder)

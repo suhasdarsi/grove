@@ -68,7 +68,12 @@ fn App.add_files(mut a: App, files: Vec<str>, at: Option<DropSpot>) needs { Worl
 fn App.add_pictures(mut a: App, list: Vec<PicSource>, left: u64, at: Option<DropSpot>) needs { World, NativeSys } {
     let links = match a.keep_pictures(list) { .Ok(l) => l, .Err(why) => { a.say("$why Nothing was changed."); return } }
     let done = match at { .Some(spot) => a.link_dropped(spot, links), .None => a.link_pasted(links) }
-    if !done { return }
+    if !done {
+        // Nothing links to them.
+        for l in links { if grove.core.picture_link(l, 0, l.len()) is .Some(x) { let _ = try std.sys.Fs.remove("${a.g.dir}/${l[x.url + 3..x.url_end]}") } }
+        a.say("Could not add the ${if links.len() == 1 { "picture" } else { "pictures" }} there. Nothing was changed.")
+        return
+    }
     let n = links.len()
     a.tell(if n == 1 { "Picture added" } else { "$n pictures added" }, false)
     if left > 0 { a.say("Added $n ${if n == 1 { "picture" } else { "pictures" }}. $left other ${if left == 1 { "file was" } else { "files were" }} left out: only pictures can be added to a note.") }
@@ -317,6 +322,7 @@ fn App.follow_drop(mut a: App) needs { World, NativeSys } {
     a.drop = .None
     let raw: Vec<u8> = Vec.filled(1_000_000, 0u8)
     let n = NativeSys.drop_files(mut raw)
+    if n > raw.len() { a.say("Too many files at once. Nothing was changed."); return }
     let files = paths_in(raw.view_of()[..n])
     if spot is .None { return }
     if files.len() > 0 { a.add_files(files, spot) } else { a.add_pictures([PicSource.Held], 0, spot) }

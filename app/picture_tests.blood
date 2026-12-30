@@ -223,6 +223,36 @@ test "of a page with 50 pictures only those near the screen are asked for" {
     } }
 }
 
+test "going to a block under pictures not looked at yet ends at the block" {
+    provide { World, NativeSys } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let text = ""
+        for i in 0..12 { text.push("- ![](../assets/p.png)\n") }
+        for i in 0..60 { text.push("- word$i\n") }
+        let h = begin(home, [("pages/p.md", text), ("pages/q.md", "- here\n")])?
+        put_raw("${h.dir}/assets/p.png", png_of(300, 400))?
+        for how in ["found", "written"] {
+            h.a.pictures = Pictures {}
+            h.page("q")
+            if how == "found" { h.key("Cmd+K"); h.type("word20"); h.a.key(read_key("Enter")); let _ = h.a.settle() }
+            else { h.a.act(Act.OpenPage { name: "p" }); let _ = h.a.settle(); h.a.layout(); h.a.edit_at(h.a.page, block_with_words(h.a, "word20"), 2) }
+            h.look()
+            let r = h.a.rows[h.a.row_of(h.a.page, block_with_words(h.a, "word20")) ?? 0].clone()
+            let y = r.y - h.a.scroll
+            assert y > 0.0 && y < h.a.h && h.a.scroll <= h.a.total
+        }
+        // One in a folder whose name begins as the notes folder's does is outside it, and left alone.
+        h.page("q")
+        assert h.at("here")
+        h.type(" ![](${h.dir}2/x.png)")
+        h.a.stop_editing()
+        h.look()
+        assert h.panels().len() == 1 && h.panels()[0].starts_with("Picture is outside your notes folder ")
+        h.a.pictures.look_at = 0
+        assert !h.a.look_at_pictures()
+    } }
+}
+
 /// The pixels of a picture as the window gets them.
 fn made_pixels(path: str, w: u64, h: u64) -> Vec<u8> needs { NativeSys } {
     NativeSys.picture_ask(c_text(path), 7, w, h, 4.0)
