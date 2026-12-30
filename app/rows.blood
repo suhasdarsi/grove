@@ -6,6 +6,8 @@ pub enum RowKind {
     Title, Tags, Field, PageText, Day, Block, Prop, Empty, Refs, Unlinked, RefPage, QueryHead, QueryNote, Result, Group, Gap
     /// The lists: a title, a line to filter by, a page or tag, one that was deleted, and nothing found.
     ListTitle, Show, Search, Listed, Deleted, Blank
+    /// An open task of any page.
+    Task
     /// A tag's results.
     TagTitle, Tools, TableHead, TableRow, NewNote
     /// A tag's definition, in the sidebar.
@@ -97,7 +99,10 @@ fn App.compact(a: App) -> bool { !a.focus_mode && a.screen != .Settings && (a.w 
 fn App.right_w(a: App) -> f32 { a.pane_w }
 
 /// The lists take more room than a note.
-fn App.on_list(a: App) -> bool { a.screen == .Pages || a.screen == .Trash }
+fn App.on_list(a: App) -> bool { a.screen == .Pages || a.screen == .Tasks || a.screen == .Trash }
+
+/// Those of them titled as a note is.
+fn App.on_titled_list(a: App) -> bool { a.screen == .Pages || a.screen == .Tasks }
 
 /// The writing column: where it starts and how wide it is.
 pub fn App.column(a: App) -> (f32, f32) {
@@ -419,6 +424,7 @@ fn App.flatten(mut a: App) {
         }
         .Tag => a.tag_rows(a.page, mut rows)
         .Pages => a.list_pages(mut rows)
+        .Tasks => a.list_tasks(mut rows)
         .Trash => a.list_trash(mut rows)
         .Settings => a.list_settings(mut rows)
         .Definition => a.definition_rows(a.page, mut rows)
@@ -975,7 +981,7 @@ pub fn App.layout(mut a: App) {
                 r.h = a.laid[r.laid.to_u64()].height() + (if r.detail.len() > 0 { ts.caption.line + 1.0 } else { 0.0 }) + ROW_GAP
             }
             .Group => { r.tx = a.text_left(r.depth); r.ty = 12.0; r.h = ts.ui.line + 20.0 }
-            .ListTitle => { r.ty = if a.screen == .Settings { if a.tab == "Shortcuts" { 12.0 } else { 7.0 } } else { 16.0 }; r.h = r.ty + (if a.screen == .Pages { ts.title.line } else { 28.0 }) + (if a.screen == .Settings { 15.0 } else { 12.0 }) }
+            .ListTitle => { r.ty = if a.screen == .Settings { if a.tab == "Shortcuts" { 12.0 } else { 7.0 } } else { 16.0 }; r.h = r.ty + (if a.on_titled_list() { ts.title.line } else { 28.0 }) + (if a.screen == .Settings { 15.0 } else { 12.0 }) }
             .Search => { r.h = 36.0 + 12.0 }
             .Show => r.h = 32.0 + 12.0
             .Listed => { r.tx = a.text_left(r.depth); r.h = 34.0 }
@@ -985,6 +991,7 @@ pub fn App.layout(mut a: App) {
                 r.h = if restoring { if narrow { 108.0 } else { 74.0 } } else if narrow { 72.0 } else { 40.0 }
             }
             .Blank => r.h = 56.0
+            .Task => r.h = if w - 2.0 * a.gutter() < TASK_WIDE { 52.0 } else { 34.0 }
             .TagTitle => { r.ty = 20.0; r.h = 20.0 + 34.0 + 14.0 }
             .Tools => r.h = 39.0
             .NewNote => r.h = if a.typing is .Some(t) { if t.problem.len() > 0 { 70.0 } else { 46.0 } } else { 46.0 }

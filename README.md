@@ -112,6 +112,10 @@ backup since deletions can also sync.
   `CANCELED` are read too), each with a checkbox. `⌘Enter` cycles a block
   through TODO, DOING and DONE; clicking the box ticks it.
 - Priorities `[#A]`, `[#B]` and `[#C]`.
+- **Open tasks**, in the sidebar, lists every task not done on any page or
+  journal: overdue, today, later, and with no date. Tick one there and it is
+  ticked on its own page; it stays on the list, struck through, until you
+  leave it. A `Due:` Twig cannot read as a day puts its task under No date.
 
 ### Supertags
 
@@ -381,6 +385,7 @@ There is no iPhone or iPad build at present.
 | ⌘L | Link the selection as a page |
 | ⌥⌘0 – ⌥⌘3 | Turn into text, heading 1–3 |
 | `g j` | Journals |
+| `g t` | Open tasks |
 | `g p` / `g n` | The day before / after |
 | Enter | New block |
 | Tab / ⇧Tab | Next / previous control; indent / outdent while writing |

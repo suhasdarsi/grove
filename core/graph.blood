@@ -14,6 +14,8 @@ pub struct Page {
     pub doc: Doc = Doc {}
     /// The file's bytes as they were read, for whoever keeps them to save over: see [[Graph.take_raw]].
     raw: Vec<u8> = []
+    /// Its file could not be read: it is here with nothing in it.
+    pub unread: bool = false
 }
 
 /// What the file held when it was read. It is given once, so it is not held twice.
@@ -107,7 +109,7 @@ pub fn load_graph(dir: str) -> Graph needs { std.sys.Fs, std.tasks.Tasks, Drives
         if problem.len() > 0 { g.warnings.push("$file could not be read: $problem") }
         let journal = file.starts_with("journals/")
         let base = file[(if journal { 9 } else { 6 })..].clone()
-        let page = Page { name: "", journal, file: file.clone(), doc: move doc, raw: move raw }
+        let page = Page { name: "", journal, file: file.clone(), doc: move doc, raw: move raw, unread: problem.len() > 0 }
         if journal {
             let date = try { journal_date(base)? } catch {
                 Error { message, .. } => {

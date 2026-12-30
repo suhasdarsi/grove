@@ -60,7 +60,7 @@ fn App.row_key(a: App, r: Row) -> RowKey {
     match r.kind {
         .Block | .EmptyField => if r.kind == .EmptyField || r.field.len() > 0 { RowKey { kind: .EmptyField, page: r.page, block: r.parent, label: grove.core.lower(if r.kind == .EmptyField { r.label } else { r.field }) } } else { RowKey { kind: .Block, page: r.page, block: r.block } }
         .Prop => RowKey { kind: r.kind, page: r.page, block: r.block, label: "${r.at}" }
-        .TableRow | .Result | .QueryHead => RowKey { kind: r.kind, page: r.page, block: r.block }
+        .TableRow | .Result | .QueryHead | .Task => RowKey { kind: r.kind, page: r.page, block: r.block }
         .Deleted => RowKey { kind: r.kind, label: if r.at < a.trash.len() { a.trash[r.at].file.clone() } else { "" } }
         .Field | .RefLine | .Choice | .DefRow | .DefOptions | .Set => RowKey { kind: r.kind, page: r.page, label: if r.label.len() == 0 && r.buttons.len() > 0 { r.buttons[0].label.clone() } else { r.label.clone() } }
         _ => RowKey { kind: r.kind, page: r.page }
@@ -88,6 +88,7 @@ fn App.put_focus(mut a: App, i: u64, part: str, nth: u64 = 0) {
     a.focus = .Some(Focus { zone: zone_of(a.at), sheet: a.at, row: .Some(a.row_key(a.rows[i])), part: part.clone(), at: i, nth })
     if is_text(a.rows[i]) { a.last_block = .Some((a.rows[i].page, a.rows[i].block)) }
     if a.rows[i].kind == .Deleted { a.trash_at = a.rows[i].at }
+    if a.rows[i].kind == .Task { a.task_on = .Some(TaskAt { page: a.rows[i].page, block: a.rows[i].block, nth: a.rows[i].at }) }
 }
 
 /// The focus follows what is written or chosen, to stay there when that ends.
@@ -120,7 +121,7 @@ fn App.put_down(mut a: App) {
 fn exempt(h: Hit) -> bool {
     if h.off.len() > 0 || h.inner { return true }
     match h.act {
-        .Nothing | .Dismiss | .Row { .. } | .Fold { .. } | .Check { .. } | .TableBar | .DropTag { .. } | .DropOption { .. } => true
+        .Nothing | .Dismiss | .Row { .. } | .Fold { .. } | .Check { .. } | .Tick { .. } | .TableBar | .DropTag { .. } | .DropOption { .. } => true
         .For { id, .. } => id == "favorite"
         .Zoom { .. } => h.row != NO_ROW
         _ => false
@@ -205,6 +206,8 @@ fn App.row_stops(a: App) -> Vec<TabStop> {
             .TableRow | .Result => if grid < out.len() { out[grid].hi = i }
             .Listed | .Choice => if last > 0 && out[last - 1].kind == .List && out[last - 1].hi + 1 == i { out[last - 1].hi = i } else { out.push(TabStop { kind: .List, lo: i, hi: i }) }
             .Deleted => if last > 1 && out[last - 2].kind == .List && out[last - 2].hi + 1 == i { out[last - 2].hi = i; out[last - 1].hi = i } else { out.push(TabStop { kind: .List, lo: i, hi: i }); out.push(TabStop { kind: .Rest, lo: i, hi: i }) }
+            // The tasks are one list, whatever headings are between them.
+            .Task => if last > 0 && out[last - 1].kind == .List { out[last - 1].hi = i } else { out.push(TabStop { kind: .List, lo: i, hi: i }) }
             .Gap | .PageText | .Group | .QueryNote | .Blank | .DefNote | .DefHead | .CardHead | .Note | .Pad => {}
             .Set => if r.buttons.len() > 0 && r.icon != "caps" { out.push(TabStop { kind: .Row, lo: i, hi: i }) }
             _ => out.push(TabStop { kind: .Row, lo: i, hi: i })
@@ -378,7 +381,7 @@ fn App.enter_stop(mut a: App, s: TabStop, on: bool) -> bool {
             let to = s.lo
             let col: u64 = 0
             if s.kind == .Grid { for i in s.lo + 1..s.hi + 1 { if is_grid(a.rows[i].kind) { to = i; break } } }
-            for i in s.lo..s.hi + 1 { if a.rows[i].kind == .Choice && a.rows[i].open || a.rows[i].kind == .Deleted && a.rows[i].at == a.trash_at { to = i } }
+            for i in s.lo..s.hi + 1 { if a.rows[i].kind == .Choice && a.rows[i].open || a.rows[i].kind == .Deleted && a.rows[i].at == a.trash_at || a.task_row() == .Some(i) { to = i } }
             for f in a.left_at.clone() {
                 if f.sheet != a.at || f.part != (if s.kind == .Grid { "cell" } else { "row" }) { continue }
                 for i in s.lo..s.hi + 1 { if f.row == .Some(a.row_key(a.rows[i])) { to = i; col = f.nth } }
@@ -660,7 +663,10 @@ fn App.move_focus(mut a: App, k: Key) -> bool {
         for s in a.row_stops() {
             if s.kind != .List || i < s.lo || i > s.hi { continue }
             a.ring = true
-            a.go_row(if ends { if up { s.lo } else { s.hi } } else if up { std.num.max(i, s.lo + 1) - 1 } else { std.num.min(i + 1, s.hi) })
+            let to = if ends { if up { s.lo } else { s.hi } } else if up { std.num.max(i, s.lo + 1) - 1 } else { std.num.min(i + 1, s.hi) }
+            // Over a heading between two tasks.
+            if a.rows[to].kind == .Group { to = if up { to - 1 } else { to + 1 } }
+            a.go_row(to)
             return true
         }
     }
@@ -697,7 +703,7 @@ fn App.press_focus(mut a: App, space: bool) -> bool {
             if !space { let end = a.text_of(r.page, r.block).len(); a.edit_at(r.page, r.block, end); return true }
             if a.block(r.page, r.block).marker.len() > 0 { a.tick_task(r.page, r.block) }
         }
-        "row" => if r.kind == .Deleted { if !space { a.todo.push(.Restore { file: a.trash[r.at].file.clone(), name: "" }) } } else if !(r.kind == .Choice && r.open) { a.act(r.act) }
+        "row" => if r.kind == .Task && space { a.tick_listed(r.page, r.block) } else if r.kind == .Deleted { if !space { a.todo.push(.Restore { file: a.trash[r.at].file.clone(), name: "" }) } } else if !(r.kind == .Choice && r.open) { a.act(r.act) }
         "cell" => {
             let act = a.cell_act(i, f.nth)
             if space && r.kind != .TableHead && r.kind != .QueryHead {
@@ -982,7 +988,7 @@ fn App.focus_hit(mut a: App, k: u64) {
         a.keep_left()
         return
     }
-    if r.kind == .Listed || r.kind == .Choice || h.act is .ChooseTrash { .. } { a.put_focus(h.row, "row"); a.keep_left(); return }
+    if r.kind == .Listed || r.kind == .Task || r.kind == .Choice || h.act is .ChooseTrash { .. } { a.put_focus(h.row, "row"); a.keep_left(); return }
     if exempt(h) { return }
     a.put_focus(h.row, if r.kind == .Show || r.icon == "segment" { "choice" } else { part_id(h) })
 }
@@ -1020,7 +1026,7 @@ fn App.ring_at(a: App, zone: Zone, rows: bool, late: bool = false) -> Option<Par
         }
         "cell" => { part.ring = a.cell_area(i, f.nth); part.round = 0.0; .Some(part) }
         "row" => {
-            let out: f32 = if r.kind == .Listed { 10.0 } else if r.kind == .Choice { -8.0 } else { 0.0 }
+            let out: f32 = if r.kind == .Listed || r.kind == .Task { 10.0 } else if r.kind == .Choice { -8.0 } else { 0.0 }
             part.ring = Area { x: cx + a.gutter() - out, y: top, w: cw - 2.0 * a.gutter() + 2.0 * out, h: if r.kind == .Choice { 34.0 } else { r.h } }
             part.round = if r.kind == .Choice { 6.0 } else { 8.0 }
             .Some(part)
@@ -1112,10 +1118,12 @@ fn App.settle_focus(mut a: App) {
     if a.rows.len() == 0 { return }
     let list = f.part == "row" || f.part == "cell" || f.part == ""
     let from = std.num.min(f.at, a.rows.len() - 1)
+    // The list of open tasks has chosen the next one itself.
+    if a.screen == .Tasks && f.part == "row" && a.task_row() is .Some(i) { from = i }
     for j in 0..a.rows.len() * 2 {
         let i = if from + j < a.rows.len() { from + j } else if j < a.rows.len() - from { continue } else { let back = j - (a.rows.len() - from); if back >= from { break }; from - 1 - back }
         let r = a.rows[i]
-        if list && !(is_text(r) || is_grid(r.kind) || r.kind == .Listed || r.kind == .Deleted || r.kind == .Choice) { continue }
+        if list && !(is_text(r) || is_grid(r.kind) || r.kind == .Listed || r.kind == .Task || r.kind == .Deleted || r.kind == .Choice) { continue }
         if !list && r.kind == .Gap { continue }
         if list { a.go_row(i, f.nth) } else { a.put_focus(i, "?") }
         a.ring_row = i

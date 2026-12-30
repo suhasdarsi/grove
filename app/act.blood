@@ -47,6 +47,8 @@ pub enum Act {
     Zoom { page: u32, block: u32 }
     Fold { page: u32, block: u32 }
     Check { page: u32, block: u32 }
+    /// The same in the list of open tasks, where its row then stays.
+    Tick { page: u32, block: u32 }
     Retitle { page: u32 }
     PageField { page: u32, name: str }
     BlockField { page: u32, block: u32, name: str }
@@ -127,7 +129,7 @@ const WINDOW: u8 = 0
 const EDITED: u8 = 1
 const BLOCKS: u8 = 2
 
-const COMMANDS: [Command; 53] = [
+const COMMANDS: [Command; 54] = [
     Command { id: "about", name: "About Twig", group: "App & window", menu: "app" }
     Command { id: "settings", name: "Settings…", group: "App & window", key: "Cmd+,", menu: "app" }
     Command { id: "shortcuts", name: "Keyboard shortcuts", group: "App & window", key: "Cmd+/", menu: "Help" }
@@ -137,6 +139,7 @@ const COMMANDS: [Command; 53] = [
     Command { id: "back", name: "Back", group: "Navigate", key: "Cmd+[", menu: "Go" }
     Command { id: "forward", name: "Forward", group: "Navigate", key: "Cmd+]", menu: "Go" }
     Command { id: "journals", name: "Journals", group: "Navigate", menu: "Go" }
+    Command { id: "tasks", name: "Open tasks", group: "Navigate", menu: "Go" }
     Command { id: "trash", name: "Trash", group: "Navigate", menu: "Go" }
     Command { id: "dayBefore", name: "The day before", group: "Navigate", menu: "Go" }
     Command { id: "dayAfter", name: "The day after", group: "Navigate", menu: "Go" }
@@ -231,6 +234,7 @@ pub fn App.run(mut a: App, id: str) {
         "nextArea" => a.step_area(true)
         "previousArea" => a.step_area(false)
         "journals" => a.go(.Journal)
+        "tasks" => a.go(.Tasks)
         "trash" => a.go(.Trash)
         "dayBefore" => a.step_day(-1)
         "dayAfter" => a.step_day(1)
@@ -382,6 +386,7 @@ pub fn App.act(mut a: App, act: Act) {
             a.zoom_to(block)
         }
         .Fold { page, block } => { a.menu = .None; a.fold(page, block) }
+        .Tick { page, block } => a.tick_listed(page, block)
         .Check { page, block } => a.check(page, block)
         .Retitle { page } => { let name = a.name(page); if !a.g.pages[page.to_u64()].journal { a.start_typing(What.Title { page }, name) } }
         .PageField { page, name } => a.open_field(page, NONE, name)
@@ -526,6 +531,7 @@ fn App.key_down(mut a: App, k: Key) {
     if a.edit is .Some(_) { let _ = a.edit_key(k); return }
     if a.chosen is .Some(_) { if a.chosen_key(k) { return } }
     if !a.ring_shown() || a.focus_kind() == .Some(RowKind.Deleted) { if a.trash_key(k) { return } }
+    if a.focus is .None || a.focus_kind() == .Some(RowKind.Task) { if a.task_key(k) { return } }
     if k.cmd && k.name == "z" { if k.shift { a.redo_step() } else { a.undo_step() }; return }
     if k.name == "Escape" {
         if a.find is .Some(_) { a.find = .None; a.stale = true } else if a.screen == .Settings { a.go_back() } else if a.zoom != NONE { a.zoom_out() } else { a.focus_mode = false; a.stale = true }
@@ -550,10 +556,12 @@ fn App.take_text(mut a: App, t: str) {
     if a.menu is .Some(m) { if !m.kind.passive() { a.menu_text(t); return } }
     if a.edit is .Some(_) { a.type_text(t); return }
     if t == " " && a.press_focus(true) { return }
+    if t == " " && a.task_key(Key { name: "Space" }) { return }
     let both = "${a.chord}$t"
-    a.chord = if t == "t" || t == "g" { t.clone() } else { "" }
+    a.chord = ""
     match both {
-        "tl" => a.run("sidebar"), "gj" => a.run("journals"), "gp" => a.run("dayBefore"), "gn" => a.run("dayAfter"), _ => {}
+        "tl" => a.run("sidebar"), "gj" => a.run("journals"), "gt" => a.run("tasks"), "gp" => a.run("dayBefore"), "gn" => a.run("dayAfter")
+        _ => if t == "t" || t == "g" { a.chord = t.clone() }
     }
 }
 

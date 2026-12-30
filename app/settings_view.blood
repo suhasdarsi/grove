@@ -128,7 +128,7 @@ fn App.set_shortcuts(mut a: App, mut rows: Vec<Row>) {
 }
 
 const FIXED_KEYS: [(str, str, str); 8] = [
-    ("App & window", "Quit, hide, minimise, close", "⌘ Q   ⌘ H   ⌘ M   ⌘ W"), ("Navigate", "Sidebar, journals, day before and after (no text focused)", "t l   g j   g p   g n")
+    ("App & window", "Quit, hide, minimise, close", "⌘ Q   ⌘ H   ⌘ M   ⌘ W"), ("Navigate", "Sidebar, journals, open tasks, day before and after (no text focused)", "t l   g j   g t   g p   g n")
     ("Navigate", "Next and previous control", "⇥   ⇧ ⇥"), ("Navigate", "The same while writing", "⌃ ⇥   ⌃ ⇧ ⇥"), ("Navigate", "Open the menu of what has focus", "⌃ ↩   ⇧ F10")
     ("Editing", "New block, indent, outdent, choose the block", "↩   ⇥   ⇧ ⇥   ⎋"), ("Editing", "Undo, redo", "⌘ Z   ⇧ ⌘ Z")
     ("Chosen blocks", "Choose more, copy, cut, paste as Markdown, delete", "⇧ ↑   ⇧ ↓   ⌘ C   ⌘ X   ⌘ V   ⌫")

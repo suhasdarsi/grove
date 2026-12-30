@@ -106,8 +106,8 @@ fn App.trash_key(mut a: App, k: Key) -> bool {
 
 fn App.paint_list_title(mut a: App, r: Row, left: f32, top: f32, right: f32) {
     let p = a.look.pal
-    // All pages is titled as a note is.
-    let st = if a.screen == .Pages { a.look.ts.title } else { a.look.section() }
+    // All pages and Open tasks are titled as a note is.
+    let st = if a.on_titled_list() { a.look.ts.title } else { a.look.section() }
     let h = std.f32.max(28.0, st.line)
     let y = top + r.ty
     let x = left + a.say_at(left, y + (h - st.line) / 2.0, right - left - 200.0, r.label, st, p.heading()) + 12.0

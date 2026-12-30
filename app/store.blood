@@ -435,6 +435,7 @@ fn App.take_page(mut a: App, i: u64, move data: Vec<u8>) needs { World } {
         a.redo = [without(s, p) for s in a.redo if s.page != p]
     }
     a.g.pages[i].doc = grove.core.parse(data)
+    a.g.pages[i].unread = false
     a.reads += 1
     a.files[i].read = a.reads
     a.files[i].base = move data

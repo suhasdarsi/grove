@@ -53,7 +53,7 @@ test "everything on a page is there by name, with how it is and its place" {
         files.push(("pages/Every kind.md", "- ## Bed list\n- \n- ```sh\n  ls\n  ```\n- ```mermaid\n  graph TD\n  ```\n- DOING [#A] Dig\n- DONE Water, then [rest](https://a.b)!\n- One #Project\n"))
         let h = begin(home, files)?
         h.page("Garden plan")
-        let side = "group Sidebar|  button Hide the sidebar|  list Sidebar|    button Journals, 1 of 3|    heading Notes|    button All pages, 2 of 3|    heading Tags|    button Project, 3 notes, 3 of 3|  button Settings"
+        let side = "group Sidebar|  button Hide the sidebar|  list Sidebar|    button Journals, 1 of 4|    button Open tasks, 2 tasks, 2 of 4|    heading Notes|    button All pages, 3 of 4|    heading Tags|    button Project, 3 notes, 4 of 4|  button Settings"
         let top = "group Header|  button Back|  button Search|  button More|  button Forward (off)"
         let note = "group Note|  heading Garden plan <|  button Project, tag|  button Add tag to page|  button Status, active|  button Finished, not ticked|  button 1 empty field|  list Outline|    item Beds, level 1, open|    item Beans, level 2|    item Peas, level 2|    item Ask Sam, to do, level 1|    item See Reading list, level 1|  button 1 linked reference, open|  button Reading list, page|  list Outline|    item For the Garden plan, level 1"
         assert std.text.join(h.heard_tree(), "|") == "$side|$top|$note"
@@ -148,7 +148,7 @@ test "a press, a menu and the focus asked by the reader do what the keys do" {
         // A block has no menu; a tag in the sidebar has.
         h.a.asked_for("menu\t${h.id_of("Beans, level 2")}"); h.go()
         assert h.on() == "block Beans"
-        h.a.asked_for("menu\t${h.id_of("Project, 2 notes, 3 of 3")}"); h.go()
+        h.a.asked_for("menu\t${h.id_of("Project, 2 notes, 4 of 4")}"); h.go()
         assert h.on().starts_with("menu")
         h.key("Escape")
         assert h.on() == "side Project"

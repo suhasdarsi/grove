@@ -107,7 +107,7 @@ fn App.block_said(a: App, r: Row) -> str {
     let level = prefix_of(text).level
     if level > 0 { words = after_name(words, "heading $level") }
     if m.len() > 0 { words = after_name(words, grove.core.lower(task_said(m))) }
-    for p in ["A", "B", "C"] { if body.starts_with("[#$p]") { words = after_name(words, "priority $p") } }
+    words = after_name(words, priority_said(body))
     words = after_name(words, "level ${r.depth + 1}")
     if r.kids && !r.query { words = after_name(words, if r.open { "open" } else { "folded, ${b.children.len()} inside" }) }
     words
@@ -288,6 +288,7 @@ fn App.loose_nodes(mut a: App, up: str, s: Seg, mut out: Vec<Node>) {
                 let id = side_id(it)
                 let name = it.label.clone()
                 if it.act is .OpenTag { .. } { name = after_name(name, plural(it.count, "note")) }
+                if it.act is .Go { .. } && it.count > 0 { name = after_name(name, plural(it.count, "task")) }
                 if it.on { name = after_name(name, "selected") }
                 out.push(Node { id: "part ${s.zone} 0 $id", up: list.clone(), kind: "button", name: after_name(name, "$k of $n"), at, on: on && part == id })
             }
@@ -346,7 +347,7 @@ fn App.row_nodes(mut a: App, area: str, s: Seg, mut out: Vec<Node>) {
         let id = row_id(a.row_key(r), s.sheet)
         let at = Area { x: cx + a.gutter(), y: r.y - a.scroll, w: cw - 2.0 * a.gutter(), h: r.h }
         // Blocks, lists and tables are each in one of their own.
-        let within = if is_text(r) { "Outline" } else if is_grid(r.kind) { "Table" } else if r.kind == .Listed || r.kind == .Deleted || r.kind == .Choice { "List" } else { "" }
+        let within = if is_text(r) { "Outline" } else if is_grid(r.kind) { "Table" } else if r.kind == .Listed || r.kind == .Deleted || r.kind == .Choice || r.kind == .Task { "List" } else { "" }
         if within != held && within.len() > 0 { out.push(Node { id: "$up $within $i", up: up.clone(), kind: if within == "Table" { "grid" } else { "list" }, name: if within == "List" && r.kind == .Choice { "Journal date format" } else { within.clone() }, at: Area { x: at.x, y: at.y, w: at.w, h: a.h - at.y } }) }
         held = within.clone()
         let into = up.clone()
@@ -365,11 +366,11 @@ fn App.row_nodes(mut a: App, area: str, s: Seg, mut out: Vec<Node>) {
                 out.push(Node { id: "$id cell $c", up: into.clone(), kind: "button", name: a.cell_said(i, c), at: a.cell_area(i, c), on: ring == .Some(i) && part == "cell" && nth == c })
             }
         }
-        if r.kind == .Listed || r.kind == .Deleted || r.kind == .Choice {
+        if r.kind == .Listed || r.kind == .Deleted || r.kind == .Choice || r.kind == .Task {
             let k: u64 = 0
             let n: u64 = 0
             for j in 0..a.rows.len() { if a.rows[j].kind == r.kind { n += 1; if j <= i { k = n } } }
-            let name = r.label.clone()
+            let name = if r.kind == .Task { after_name(after_name(task_said(a.block(r.page, r.block).marker), a.task_words(r)), after_name(priority_said(grove.core.trim(a.text_of(r.page, r.block)[a.block(r.page, r.block).marker.len()..])), r.label)) } else { r.label.clone() }
             for t in r.cells { name = after_name(name, a.tag_name(t)) }
             name = after_name(name, r.detail)
             if r.kind == .Choice && r.open { name = after_name(name, "selected") }
@@ -636,11 +637,17 @@ fn count_said(m: Menu) -> str {
 /// The page or list now shown.
 fn App.page_said(mut a: App) -> str {
     match a.screen {
-        .Pages => "All pages", .Trash => if a.trash.len() == 0 { "Trash is empty." } else { "Trash, ${plural(a.trash.len(), "page")}" }, .Settings => "Settings", .Tag => "${a.name(a.page)}, tag"
+        .Pages => "All pages", .Tasks => if a.read_tasks() == 0 { "No open tasks" } else { "Open tasks, ${plural(a.read_tasks(), "task")}" }, .Trash => if a.trash.len() == 0 { "Trash is empty." } else { "Trash, ${plural(a.trash.len(), "page")}" }, .Settings => "Settings", .Tag => "${a.name(a.page)}, tag"
         _ => {
             let n: u64 = 0
             for r in a.rows { if r.kind == .Block && r.page == a.page && !r.ref { n += 1 } }
             after_name(a.shown_name(a.page), if n == 0 { "empty page" } else { plural(n, "block") })
         }
     }
+}
+
+/// A task's priority in words, of its text after the box.
+fn priority_said(body: str) -> str {
+    for p in ["A", "B", "C"] { if body.starts_with("[#$p]") { return "priority $p" } }
+    ""
 }

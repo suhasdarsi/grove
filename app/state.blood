@@ -3,7 +3,7 @@
 namespace grove.app
 
 @derive(Copy, Eq, Show)
-pub enum Screen { Journal, Page, Tag, Pages, Trash, Settings, Definition }
+pub enum Screen { Journal, Page, Tag, Pages, Tasks, Trash, Settings, Definition }
 
 /// What the app keeps about a page's file beside the page itself.
 pub struct FileState {
@@ -26,9 +26,9 @@ pub struct FileState {
     look: str = ""
 }
 
-/// Somewhere the person was.
-/// Somewhere the person was. `untagged` is All pages showing only those without a tag.
-pub struct Place { screen: Screen, name: str = "", zoom: Vec<u64> = [], scroll: f32 = 0.0, untagged: bool = false, block: u32 = 0, read: u64 = 0 }
+/// Somewhere the person was. `untagged` is All pages showing only those without a tag; `task` the
+/// one chosen among the open tasks.
+pub struct Place { screen: Screen, name: str = "", zoom: Vec<u64> = [], scroll: f32 = 0.0, untagged: bool = false, block: u32 = 0, read: u64 = 0, task: Option<TaskAt> = .None }
 
 pub struct Edit {
     page: u32
@@ -47,8 +47,9 @@ pub struct Chosen { page: u32, anchor: u32, head: u32 }
 /// A page as it was. A `quiet` step changed only what a page's blocks do not show: going back
 /// over it leaves the view where it is.
 /// `file` is the one the step writes, and `also_file` that of the second page it changed: a
-/// step whose page is another file by now is let go.
-pub struct Step { page: u32, doc: grove.core.Doc, focus: u32, caret: u64, zoom: u32, quiet: bool = false, also: Option<(u32, grove.core.Doc)> = .None, removal: bool = false, read: u64 = 0, file: str = "", also_file: str = "" }
+/// step whose page is another file by now is let go. One `listed` was made in the list of open
+/// tasks, and undone there it leaves the list on the screen.
+pub struct Step { page: u32, doc: grove.core.Doc, focus: u32, caret: u64, zoom: u32, quiet: bool = false, also: Option<(u32, grove.core.Doc)> = .None, removal: bool = false, read: u64 = 0, file: str = "", also_file: str = "", listed: bool = false }
 
 /// What a line being typed outside the outline is for.
 @derive(Eq, std.Show)
@@ -252,6 +253,13 @@ pub struct App {
     /// When a save first found another program writing in the folder; 0 when the last did not.
     pub busy_since: i64 = 0
     pub trash_at: u64 = 0
+    /// The open tasks of each page, the change they were last read at, and how many there are;
+    /// the chosen one, and those ticked since the list was opened: see `tasks.blood`.
+    page_tasks: Vec<PageTasks> = []
+    tasks_turn: i64 = -1
+    tasks_open: u64 = 0
+    task_on: Option<TaskAt> = .None
+    ticked: Vec<(u32, u32)> = []
     pub key_note: str = ""
     /// The command `key_note` is about, so the message can stay clear of its row.
     pub key_about: str = ""
@@ -547,6 +555,7 @@ fn weekday(iso: str) -> str { WEEKDAYS[((day_number(iso) + 4) % 7).to_u64()].clo
 fn App.here(a: App) -> Place {
     let place = Place { screen: a.screen, scroll: a.scroll }
     if a.screen == .Pages { place.untagged = a.untagged }
+    if a.screen == .Tasks { place.task = a.task_on; if a.task_on is .Some(t) { if t.page.to_u64() < a.files.len() { place.read = a.files[t.page.to_u64()].read } } }
     if a.screen == .Page || a.screen == .Tag {
         place.name = a.name(a.page)
         if a.zoom != NONE {
@@ -640,7 +649,11 @@ fn App.show(mut a: App, move to: Place) {
     a.fields_open = []
     a.fields_shown = []
     a.columns_open = []
+    a.ticked = []
+    a.task_on = .None
     match to.screen {
+        // The task chosen there, while its page is the one read then; else whichever is in its place.
+        .Tasks => if to.task is .Some(t) { a.task_on = .Some(if t.page.to_u64() < a.files.len() && a.files[t.page.to_u64()].read == to.read { t } else { TaskAt { nth: t.nth } }) }
         .Journal => { let t = a.today.clone(); a.page = a.day(t) }
         .Page => {
             a.page = a.page_named(to.name)
@@ -736,7 +749,7 @@ fn App.step_of(a: App, move doc: grove.core.Doc) -> Step {
     let caret: u64 = 0
     let focus = NONE
     if a.edit is .Some(e) { if e.page == a.cur { focus = e.block; caret = e.input.caret } }
-    Step { page: a.cur, doc: move doc, focus, caret, zoom: a.zoom, read: a.files[a.cur.to_u64()].read, file: a.g.file_of(a.cur) }
+    Step { page: a.cur, doc: move doc, focus, caret, zoom: a.zoom, read: a.files[a.cur.to_u64()].read, file: a.g.file_of(a.cur), listed: a.screen == .Tasks }
 }
 
 fn App.push_undo(mut a: App) {
@@ -867,7 +880,7 @@ fn App.opposite(mut a: App, s: Step) -> Step {
 
 /// Puts a page back as a step held it, and gives what it was until then.
 fn App.put_back(mut a: App, move s: Step) -> grove.core.Doc {
-    let Step { page, doc, focus, caret, zoom, quiet, also, read, also_file, .. } = move s
+    let Step { page, doc, focus, caret, zoom, quiet, also, read, also_file, listed, .. } = move s
     // Blocks of another reading are numbered anew: sheets keep their zoom by its place.
     let zooms: Vec<Option<Vec<u64>>> = []
     let renumbered = a.files[page.to_u64()].read != read
@@ -904,7 +917,7 @@ fn App.put_back(mut a: App, move s: Step) -> grove.core.Doc {
     a.cur = page
     a.touch(page)
     if a.doc(page).template() is .None { a.defs = a.g.defs() }
-    if !a.shows(page) {
+    if !(listed && a.screen == .Tasks) && !a.shows(page) {
         let name = a.name(page)
         a.activate(0)
         a.show(Place { screen: .Page, name })

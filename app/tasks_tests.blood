@@ -1,0 +1,244 @@
+/// The list of open tasks: what is in it and where, ticking, undoing, and changes from outside.
+namespace grove.app
+
+/// The list as lines: a heading with its count, and each task as "box text | page | day".
+fn Sit.tasks(mut h: Sit) -> Vec<str> needs { World } {
+    h.go()
+    let out: Vec<str> = []
+    for r in h.a.rows {
+        match r.kind {
+            .Group => out.push("${r.label} ${r.detail}")
+            .Task => out.push("${h.a.block(r.page, r.block).marker} ${h.a.task_words(r)} | ${r.label} | ${r.detail}")
+            .Note | .Blank => out.push(r.label.clone())
+            _ => {}
+        }
+    }
+    out
+}
+
+fn Sit.count(mut h: Sit) -> u64 needs { World } { h.a.paint(); for i in h.a.side_list { if i.label == "Open tasks" { return i.count } }; 999 }
+
+fn Sit.chosen_task(mut h: Sit) -> str needs { World } { h.a.layout(); if h.a.task_row() is .Some(i) { h.a.task_words(h.a.rows[i]) } else { "" } }
+
+/// Ticks the box of the task that says this.
+fn Sit.tick(mut h: Sit, words: str) -> bool needs { World } {
+    h.a.paint()
+    for hit in h.a.frame.hits.clone() { if hit.act is .Tick { page, block } { if h.a.text_of(page, block).contains(words) { h.a.press(hit.at.x + 13.0, hit.at.y + 13.0, 1, false, false); h.a.dragging = false; h.go(); return true } } }
+    false
+}
+
+fn chores() -> Vec<(str, str)> {
+    [
+        ("pages/Garden.md", "- TODO Order seed potatoes\n\t- Due: 2026-11-09\n- DOING Repaint the café\n  due:: 2026-12-03\n- TODO [#A] Fix the latch\n\t- Due: [[Dec 4th, 2026]]\n- DONE Old\n\t- Due: 2026-11-01\n")
+        ("pages/House.md", "- Boiler\n\t- WAITING Plumber to confirm\n\t\t- Due: 2026-12-05\n\t\t- LATER 庭 the smaller one\n- NOW Renew the insurance\n\t- Due: 2027-01-14\n- TODO Ask about the table\n\t- Due: next week\n- TODO [#B] Someday\n")
+        ("journals/2026_12_01.md", "- TODO Call the bank\n- TODO Same day as the latch\n\t- Due: 2026-12-04\n")
+        ("pages/Chore.md", "- Supertag fields\n  supertag-template:: true\n\t- Due:\n\t\t- type: date\n\t- TODO Never a task\n")
+    ]
+}
+
+test "every open task is in one group, by its day and then its priority" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, chores())?
+        h.a.run("tasks")
+        let now = h.tasks()
+        let want: Vec<str> = [
+            "Overdue 2", "TODO Order seed potatoes | Garden | 25 days late", "DOING Repaint the café | Garden | 1 day late"
+            "Today 2", "TODO Fix the latch | Garden | ", "TODO Same day as the latch | Journal · Dec 1, 2026 | "
+            "Later 2", "WAITING Plumber to confirm | House | Tomorrow", "NOW Renew the insurance | House | Jan 14, 2027"
+            "No date 4", "TODO Someday | House | ", "TODO Call the bank | Journal · Dec 1, 2026 | ", "LATER 庭 the smaller one | House | ", "TODO Ask about the table | House | “next week” is not a date"
+        ]
+        assert now.len() == want.len()
+        for i in 0..want.len() { let (got, wanted) = (now[i].clone(), want[i].clone()); assert got == wanted }
+        assert h.sees("10 tasks") && h.count() == 10
+        // Told another way: every block with an open marker, but a definition's, and once.
+        let all: Vec<str> = []
+        for i in 0..h.a.g.pages.len() { let d = h.a.doc(i.to_u32()); if h.a.g.pages[i].name != "Chore" { d.walk { id, _path => if is_open(d.at(id).marker) { all.push("$i $id") } } } }
+        let own: Vec<str> = ["${r.page} ${r.block}" for r in h.a.rows if r.kind == .Task]
+        all.sort()
+        own.sort()
+        assert all == own
+        // A day passes: today's are late, and tomorrow's are today's.
+        h.a.fixed_day = "2026-12-05"
+        h.a.tick_clock()
+        let now = h.tasks()
+        assert now[0] == "Overdue 4" && now.contains("TODO Fix the latch | Garden | 1 day late") && now.contains("WAITING Plumber to confirm | House | ")
+        clear_folder(home)
+    } }
+}
+
+test "ticking changes the task's page, and the row stays until the list is left" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, chores())?
+        h.a.run("tasks")
+        h.go()
+        assert h.tick("Repaint")
+        assert h.file("pages/Garden.md").contains("- DONE Repaint the café\n  due:: 2026-12-03\n")
+        let now = h.tasks()
+        assert now[0] == "Overdue 1" && now[2] == "DONE Repaint the café | Garden | 1 day late"
+        let n = h.count()
+        assert n == 9
+        assert h.sees("9 tasks")
+        // Undone, it is what it was, with the list still on the screen; done again, likewise.
+        h.key("Cmd+z")
+        assert h.a.screen == .Tasks && h.tasks()[2].starts_with("DOING ") && h.count() == 10
+        h.key("Shift+Cmd+z")
+        assert h.a.screen == .Tasks && h.tasks()[2].starts_with("DONE ") && h.count() == 9
+        // Pressed again it is to do.
+        assert h.tick("Repaint")
+        assert h.tasks()[2].starts_with("TODO ") && h.tasks()[0] == "Overdue 2"
+        assert h.tick("Repaint")
+        h.a.run("journals")
+        h.go()
+        h.key("Cmd+[")
+        h.go()
+        assert h.a.screen == .Tasks && h.tasks()[0] == "Overdue 1" && !h.tasks()[2].contains("Repaint")
+        // Undone from elsewhere, the step shows its page as any other does.
+        h.page("House")
+        h.key("Cmd+z")
+        assert h.a.screen == .Page && h.a.name(h.a.page) == "Garden"
+        clear_folder(home)
+    } }
+}
+
+test "the keys choose, tick and open a task, and back returns to it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, chores())?
+        // The letters are let go of after a command: l after g t hides nothing.
+        h.a.text("g")
+        h.a.text("t")
+        h.a.text("l")
+        h.go()
+        assert h.a.screen == .Tasks && !h.a.side_hidden
+        assert h.chosen_task() == "Order seed potatoes"
+        h.key("Down")
+        h.key("Down")
+        assert h.chosen_task() == "Fix the latch"
+        h.key("Up")
+        assert h.chosen_task() == "Repaint the café"
+        h.a.text(" ")
+        h.go()
+        assert h.file("pages/Garden.md").contains("DONE Repaint") && h.chosen_task() == "Repaint the café"
+        h.key("End")
+        assert h.chosen_task() == "Ask about the table"
+        h.key("Enter")
+        assert h.a.name(h.a.page) == "House" && h.a.chosen is .Some(_)
+        h.key("Escape")
+        h.key("Cmd+[")
+        assert h.a.screen == .Tasks && h.chosen_task() == "Ask about the table"
+        h.key("Shift+Enter")
+        assert h.a.pane_count() == 1 && h.a.screen_shown() == .Tasks
+        // Tab: the list is one stop, whatever headings are in it.
+        h.a.act(Act.ShutBeside { i: 1 })
+        h.a.run("tasks")
+        h.go()
+        let lists: u64 = 0
+        for s in h.a.row_stops() { if s.kind == .List { lists += 1 } }
+        assert lists == 1
+        // It is left and come back to where it was.
+        h.key("Home")
+        for _ in 0..3u64 { h.key("Down") }
+        let on = h.chosen_task()
+        assert on == "Plumber to confirm"
+        h.key("Shift+Tab")
+        assert !(h.a.focus_kind() == .Some(RowKind.Task))
+        h.key("Tab")
+        assert h.a.ring_shown() && h.a.focus_kind() == .Some(RowKind.Task) && h.chosen_task() == on
+        h.a.text(" ")
+        h.go()
+        assert h.a.screen == .Tasks && h.a.ticked.len() == 1 && h.file("pages/House.md").contains("DONE Plumber")
+        clear_folder(home)
+    } }
+}
+
+test "a change made by another program moves tasks, and the chosen one is kept or the next taken" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, chores())?
+        h.a.run("tasks")
+        h.go()
+        assert h.tick("Plumber")
+        h.key("Home")
+        h.key("Down")
+        assert h.chosen_task() == "Repaint the café"
+        // The one before it goes, and it gets a new date.
+        grove.core.write_atomic("${h.dir}/pages/Garden.md", "- TODO [#A] Fix the latch\n- DOING Repaint the café\n  due:: 2027-02-01\n- TODO Written by another\n  due:: soon\n")?
+        h.a.watch_at = 0
+        h.a.watch()
+        h.go()
+        let now = h.tasks()
+        assert h.a.screen == .Tasks && !now.contains("Overdue 1") && now.contains("DOING Repaint the café | Garden | Feb 1, 2027")
+        assert now.contains("TODO Written by another | Garden | “soon” is not a date") && now.contains("DONE Plumber to confirm | House | Tomorrow")
+        let on = h.chosen_task()
+        assert on == "Repaint the café"
+        // A page more, so that all is read again; and the chosen one is done there.
+        grove.core.write_atomic("${h.dir}/pages/New.md", "- TODO On a new page\n")?
+        grove.core.write_atomic("${h.dir}/pages/Garden.md", "- DONE Repaint the café\n")?
+        h.a.watch_at = 0
+        h.a.watch()
+        h.go()
+        let now = h.tasks()
+        assert now.contains("TODO On a new page | New | ") && now.contains("DONE Plumber to confirm | House | Tomorrow") && !now.contains("Garden")
+        assert h.chosen_task().len() > 0 && h.a.focus_row() == h.a.task_row()
+        clear_folder(home)
+    } }
+}
+
+test "no tasks, a page that cannot be read, and what is typed beside the list" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/a.md", "- one\n- DONE two\n")])?
+        assert h.count() == 0
+        h.a.run("tasks")
+        let said = h.tasks()[1]
+        assert said == "Press ⌘↩ in a block to make it a task."
+        assert !h.sees("0 tasks")
+        h.key("Down")
+        h.a.text(" ")
+        h.key("Enter")
+        assert h.a.screen == .Tasks
+        // A task made in the sidebar beside it is listed as it is typed.
+        h.a.open_beside(h.a.page_named("a"), NONE)
+        h.a.activate(1)
+        h.go()
+        h.a.edit_at(h.a.page, h.a.doc(h.a.page).top[0], 0)
+        h.a.run("cycleTask")
+        h.go()
+        assert h.count() == 1 && h.sees("1 task")
+        h.a.act(Act.ShutBeside { i: 1 })
+        assert h.tasks() == ["No date 1", "TODO one | a | "]
+        h.a.g.pages[h.a.page_named("a").to_u64()].unread = true
+        h.a.stale = true
+        assert h.tasks()[0] == "1 page could not be read, so its tasks are not listed."
+        clear_folder(home)
+    } }
+}
+
+test "a very long list has every row, draws those in view, and fits a narrow column" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let lines = ""
+        for i in 0..5000u64 { lines.push("- TODO task $i that goes on for quite a while about nothing much at all, so that no column has the room for all of it\n  due:: 2027-0${i % 9 + 1}-01\n") }
+        let h = begin(home, [("pages/A page with a name that is longer than its room allows.md", lines)])?
+        h.a.run("tasks")
+        assert h.tasks().len() == 5001 && h.count() == 5000
+        let drawn: u64 = 0
+        for hit in h.a.frame.hits { if hit.act is .Tick { .. } { drawn += 1 } }
+        assert drawn > 10 && drawn < 40
+        h.key("End")
+        assert h.a.scroll > 100_000.0 && h.chosen_task().starts_with("task 49")
+        for wide in [1100.0f32, 700.0, 560.0] {
+            h.a.w = wide
+            h.a.stale = true
+            h.a.paint()
+            let (cx, cw) = h.a.column()
+            let end = cx + cw - h.a.gutter()
+            for r in h.a.rows { if r.kind == .Task { assert r.h == (if cw - 2.0 * h.a.gutter() < 480.0 { 52.0f32 } else { 34.0f32 }); break } }
+            // Nothing runs past the column, or over the day.
+            for l in h.a.frame.layers { for w in l.words { if w.text.contains("task ") && w.x > cx { assert w.x + w.w - 24.0 <= end + 0.5 } } }
+        }
+        clear_folder(home)
+    } }
+}
