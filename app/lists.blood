@@ -171,7 +171,7 @@ fn App.paint_deleted(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     // Being restored under a name: the row keeps what it was called, and the box is under it.
     let restoring = a.is_typing(what.clone())
     let chosen = a.trash_at == r.at || restoring
-    let over = a.over(left, top, right - left, r.h)
+    let over = a.over(left, top, right - left, r.h) || a.ringed()
     if chosen || over { a.frame.rect(left, top, right - left, r.h, if chosen { p.side_chosen } else { p.hover }, 8.0) }
     a.frame.hit(left, top, right - left, r.h, if restoring { Act.Nothing } else { Act.ChooseTrash { i: r.at } }, r.label)
     // In a narrow column the buttons have a line of their own, under the name.

@@ -1,0 +1,509 @@
+/// Twig without a mouse: where Tab, the arrows and F6 go, what they do there, and where the
+/// focus is after something was opened over it.
+namespace grove.app
+
+/// What has the keys, in a few words.
+fn Sit.on(h: Sit) -> str {
+    let a = h.a
+    if a.asking is .Some(q) { return "dialog ${if q.at == 0 { "Cancel" } else { q.yes.clone() }}" }
+    if a.menu is .Some(m) { if !m.kind.passive() { return if m.kind == .Calendar { "calendar ${m.part} ${m.at}" } else if m.at < m.items.len() { "menu ${m.items[m.at].label}" } else { "menu" } } }
+    if a.typing is .Some(t) { return "typing ${t.input.text}" }
+    if a.edit is .Some(e) { return "writing ${e.input.text} ${e.input.caret}" }
+    if a.chosen is .Some(c) { return "chosen ${a.text_of(c.page, c.head)}" }
+    if !a.ring { return "nothing" }
+    let .Some(f) = a.focus else { return "nowhere" }
+    if a.side_at() is .Some(i) { return "side ${a.side_list[i].label}" }
+    let .Some(i) = a.focus_row() else { return f.part.clone() }
+    let r = a.rows[i]
+    match f.part { "" => "block ${a.text_of(r.page, r.block)}", "row" => "row ${r.label}", "cell" => "cell ${i} ${f.nth}", "choice" => "choice ${r.label}", _ => f.part.clone() }
+}
+
+/// Every stop from here until the first comes round again.
+fn Sit.walk(mut h: Sit, key: str) -> Vec<str> needs { World } {
+    let out: Vec<str> = []
+    for _ in 0..80 {
+        h.key(key)
+        let at = h.on()
+        if out.len() > 0 && out[0] == at { return out }
+        out.push(at)
+        // A line that Tab types in is left again by it.
+    }
+    out
+}
+
+fn garden() -> Vec<(str, str)> {
+    [
+        ("pages/Project.md", "- Supertag fields\n  supertag-template:: true\n\t- Status:\n\t\t- type: choice\n\t\t- options: active, done\n\t- Due:\n\t\t- type: date\n\t- Finished:\n\t\t- type: checkbox\n")
+        ("pages/Garden plan.md", "#Project\nStatus: active\n\n- Beds\n\t- Beans\n\t- Peas\n- TODO Ask Sam\n- See [[Reading list]]\n")
+        ("pages/Reading list.md", "- Growing food\n- For the [[Garden plan]]\n")
+        ("pages/Shed.md", "#Project\nStatus: done\n\n- Roof\n")
+        ("pages/Bare.md", "")
+    ]
+}
+
+
+fn in_line(all: Vec<str>) -> str { std.text.join(all, " | ") }
+
+test "Tab goes through every control of the window in one order, and back" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        let on = "Rename | Open #Project | Add tag to page | Change Status | Change Finished | 1 empty field | block Beds | linked | From Reading list | block For the [[Garden plan]] | sidebar | side Journals | settings | back | search | More"
+        h.page("Garden plan")
+        // Nothing is marked until a key moves the focus.
+        assert h.on() == "nothing"
+        let there = h.walk("Tab")
+        assert in_line(there) == on
+        h.key("Tab")
+        let back = h.walk("Shift+Tab")
+        for x in there { assert back.contains(x) || x == "block Beds" }
+        assert back.len() == there.len()
+        // Hidden parts have no stops: focus mode has the note's alone.
+        h.a.run("focusMode"); h.go()
+        // The outline's stop is the block last on, which walking back left at its end.
+        assert in_line(h.walk("Tab")) == "Open #Project | Add tag to page | Change Status | Change Finished | 1 empty field | block See [[Reading list]] | linked | From Reading list | block For the [[Garden plan]] | Rename"
+        for x in h.walk("Tab") { assert !x.starts_with("side") && x != "More" }
+        clear_folder(home)
+    } }
+}
+
+test "lists, tables, the definition and Settings are walked in their own order" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.a.act(Act.OpenTag { name: "Project" }); h.go()
+        h.key("Tab")
+        let all = in_line(h.walk("Tab"))
+        assert all.contains("columns | sort | group") && all.contains("cell 3 0 | Add a field | sidebar | side Project | settings | back | search | More")
+        h.a.act(Act.DefinitionBeside { name: "Project" }); h.go()
+        h.key("F6")
+        let def = in_line(h.walk("Tab"))
+        assert def.starts_with("Rename Status | Type of Status | Default for Status | Field Status | Option active | Rename Due")
+        assert def.ends_with("Resize sidebar | Close sidebar | Change colour")
+        assert def.contains("Field Finished | Add field | Edit starter content | Close Project")
+        for t in ["General", "Appearance", "Library", "About"] {
+            h.a.go(.Settings); h.a.act(Act.Tab { name: t.clone() }); h.go()
+            let got = in_line(h.walk("Tab"))
+            assert got.contains(match t { "General" => "choice Open on launch | Show due tasks on Today", "Appearance" => "choice Color scheme | Animations | Note font | choice Text size | Show link brackets", "Library" => "Show in Finder | Choose… | Open shared folder… | Copy to iCloud…", _ => "Open | Check for updates | Check for updates automatically" })
+            assert got.contains("settings | side $t")
+        }
+        clear_folder(home)
+    } }
+}
+
+test "Tab changes a note only while a block is written or chosen" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.page("Garden plan")
+        let was = h.file("pages/Garden plan.md")
+        for _ in 0..3 { let _ = h.walk("Tab"); let _ = h.walk("Shift+Tab") }
+        assert h.file("pages/Garden plan.md") == was
+        assert h.at("TODO Ask")
+        h.key("Tab")
+        assert h.file("pages/Garden plan.md").contains("\t- TODO Ask Sam") && h.a.edit is .Some(_)
+        h.key("Shift+Tab")
+        assert h.file("pages/Garden plan.md") == was
+        h.key("Escape")
+        assert h.on() == "chosen TODO Ask Sam"
+        h.key("Tab")
+        assert h.file("pages/Garden plan.md").contains("\t- TODO Ask Sam")
+        h.key("Shift+Tab")
+        h.key("Escape")
+        assert h.on() == "block TODO Ask Sam"
+        clear_folder(home)
+    } }
+}
+
+test "⌃Tab and F6 leave a block being written, which is kept" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.page("Garden plan")
+        assert h.at("Beds")
+        h.type(" and paths")
+        h.key("Ctrl+Tab")
+        assert h.on() == "linked" && h.file("pages/Garden plan.md").contains("- Beds and paths\n")
+        h.key("Ctrl+Shift+Tab")
+        assert h.on() == "block Beds and paths"
+        h.key("Enter")
+        assert h.on() == "writing Beds and paths 14"
+        h.type("!")
+        h.key("F6")
+        assert h.on() == "side Journals" && h.file("pages/Garden plan.md").contains("- Beds and paths!\n")
+        h.key("Shift+F6")
+        assert h.on() == "block Beds and paths!"
+        h.key("Shift+F6")
+        assert h.on() == "back"
+        // With a list under the caret it closes, and nothing is taken from it.
+        assert h.at("Beds")
+        h.type(" [[Gard")
+        h.key("Ctrl+Tab")
+        assert h.on() == "linked" && h.a.menu is .None
+        // Tab there still takes the line.
+        assert h.at("Peas")
+        h.type(" [[Read")
+        h.key("Tab")
+        assert h.text() == "Peas [[Reading list]]"
+        clear_folder(home)
+    } }
+}
+
+test "the arrows walk blocks, fold them, tick tasks and choose" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.page("Garden plan")
+        h.key("F6"); h.key("Shift+F6")
+        assert h.on() == "block Beds"
+        h.key("Up")
+        assert h.on() == "block Beds"
+        h.key("Left")
+        assert !h.sees("Beans")
+        h.key("Down")
+        assert h.on() == "block TODO Ask Sam"
+        h.type(" ")
+        assert h.on() == "block DONE Ask Sam"
+        h.key("Up"); h.type(" ")
+        assert h.on() == "block Beds" && h.file("pages/Garden plan.md").contains("- Beds\n")
+        h.key("Right")
+        h.key("Down")
+        assert h.on() == "block Beans"
+        h.key("End")
+        assert h.on() == "block For the [[Garden plan]]"
+        h.key("Home")
+        h.key("Shift+Down")
+        assert h.on() == "chosen Beans" && h.a.chosen_rows() is .Some(_)
+        h.key("Escape")
+        assert h.on() == "block Beans"
+        // Zooming works from the ring.
+        h.key("Home")
+        h.key("Cmd+.")
+        assert h.a.zoom != NONE && !h.sees("Ask Sam")
+        clear_folder(home)
+    } }
+}
+
+test "what a key opened is left with Escape, back where it was opened from" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.page("Garden plan")
+        h.key("Shift+F6")
+        for _ in 0..2 { h.key("Tab") }
+        assert h.on() == "More"
+        h.key("Enter")
+        assert h.on().starts_with("menu ")
+        let first = h.on()
+        // Under the button that opened it, never at the pointer.
+        let more = h.a.focus_place()
+        let m = h.a.menu.clone() ?? Menu { kind: .Slash }
+        assert m.y == more.y + 34.0
+        h.key("Shift+Tab")
+        assert h.on() != first
+        h.key("Tab")
+        assert h.on() == first
+        h.type("d")
+        assert h.on() == "menu Delete page"
+        h.key("Enter")
+        assert h.on() == "dialog Move to Trash"
+        h.key("Tab")
+        assert h.on() == "dialog Cancel"
+        h.key("Right"); h.key("Left")
+        h.type(" ")
+        assert h.on() == "More" && h.file("pages/Garden plan.md") != "(none)"
+        // Search, from a block with its caret kept.
+        assert h.at("Beans")
+        h.key("Left")
+        h.key("Cmd+k")
+        h.type("Shed")
+        h.key("Tab")
+        assert h.on().starts_with("menu ")
+        h.key("Escape")
+        assert h.on() == "writing Beans 4"
+        // Find, and Settings.
+        h.key("Escape"); h.key("Escape")
+        assert h.on() == "block Beans"
+        h.key("Cmd+f")
+        assert h.on() == "typing "
+        h.key("Tab"); h.key("Tab")
+        h.key("Escape")
+        assert h.on() == "block Beans" && h.a.find is .None
+        h.key("Cmd+,")
+        assert h.on() == "side General"
+        h.key("Down")
+        assert h.on() == "side Appearance" && h.sees("Color scheme")
+        h.key("Tab")
+        assert h.on() == "choice Color scheme"
+        h.key("Right")
+        assert h.on() == "choice Color scheme" && h.a.set.theme.len() > 0
+        h.key("Escape")
+        assert h.on() == "block Beans"
+        clear_folder(home)
+    } }
+}
+
+test "the calendar opens on the day shown, and Tab goes to its buttons" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.a.go(.Journal); h.go()
+        h.a.run("goDay"); h.go()
+        h.key("Escape")
+        h.key("Shift+F6")
+        for _ in 0..3 { if h.on() != "goDay" { h.key("Tab") } }
+        assert h.on() == "goDay"
+        h.key("Enter")
+        assert h.on() == "calendar 0 4"
+        h.key("Right")
+        assert h.on() == "calendar 0 5"
+        h.key("Tab"); h.key("Tab")
+        h.key("Enter")
+        assert (h.a.menu.clone() ?? Menu { kind: .Slash }).month == "2026-11-01"
+        h.key("Escape")
+        assert h.on() == "goDay"
+        clear_folder(home)
+    } }
+}
+
+test "a dialog that cannot be undone opens on Cancel" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        for p in ["Shed", "Bare"] { h.a.act(Act.Do { effect: Effect.TrashPage { name: p.clone() } }); h.go() }
+        h.a.run("trash"); h.go()
+        for _ in 0..12 { if !h.on().starts_with("row") { h.key("Tab") } }
+        assert h.on() == "row Bare" || h.on() == "row Shed"
+        h.key("Backspace")
+        assert h.on() == "dialog Cancel"
+        h.key("Enter")
+        assert h.a.trash.len() == 2 && h.on().starts_with("row")
+        // Its buttons are those of the row with the ring.
+        h.key("Down")
+        let row = h.on()
+        h.key("Tab")
+        assert h.on() == "Restore"
+        h.key("Tab"); h.key("Tab")
+        assert h.on() == "Delete…"
+        h.key("Enter")
+        assert h.on() == "dialog Cancel"
+        h.key("Tab"); h.key("Enter")
+        assert h.a.trash.len() == 1 && h.on() != row && h.on() != "nowhere" && h.on() != "nothing"
+        clear_folder(home)
+    } }
+}
+
+test "a table is walked by cell, and typed in from cell to cell" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.a.act(Act.OpenTag { name: "Project" }); h.go()
+        for _ in 0..12 { if !h.on().starts_with("cell") { h.key("Tab") } }
+        assert h.on() == "cell 3 0"
+        h.key("Up")
+        assert h.on() == "cell 2 0"
+        h.key("Enter")
+        assert h.a.view_of("Project").sort == SORT_TITLE
+        h.key("Down"); h.key("End")
+        assert h.on() == "cell 3 2"
+        h.type(" ")
+        assert h.on() == "cell 3 2"
+        let files = "${h.file("pages/Garden plan.md")}${h.file("pages/Shed.md")}"
+        assert files.contains("Finished: Yes")
+        h.key("Down")
+        assert h.on() == "cell 4 2"
+        h.key("Home"); h.key("Enter")
+        assert h.a.screen == .Page && h.on().starts_with("block") || h.on().starts_with("chosen")
+        clear_folder(home)
+    } }
+}
+
+test "the focus goes to what takes the place of what is gone" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.page("Garden plan")
+        h.page("Shed")
+        // Back stays on its button; off, the other one takes over.
+        h.key("Shift+F6")
+        assert h.on() == "back"
+        for _ in 0..3 { h.key("Enter") }
+        assert h.on() == "forward"
+        // The sidebar hidden from inside it.
+        h.key("Shift+F6")
+        for _ in 0..3 { if h.on() != "sidebar" { h.key("Shift+Tab") } }
+        assert h.on() == "sidebar"
+        h.key("Enter")
+        assert h.a.side_w() == 0.0 && h.on() == "sidebar"
+        h.key("Enter")
+        assert h.a.side_w() > 0.0 && h.on() == "sidebar"
+        // An entry at the right closed, by its own button.
+        h.page("Garden plan")
+        assert h.at("Beds")
+        h.a.act(Act.OpenBeside { name: "Shed" }); h.go()
+        h.key("F6")
+        assert h.on() == "block Roof"
+        for _ in 0..20 { if h.on() != "Close Shed" { h.key("Tab") } }
+        assert h.on() == "Close Shed"
+        h.key("Enter")
+        assert h.a.sheets.len() == 0 && h.on().starts_with("block")
+        // A block another program removed: the next one.
+        h.page("Garden plan")
+        h.key("Down")
+        assert h.on() == "block Beans"
+        grove.core.write_atomic("${h.dir}/pages/Garden plan.md", "#Project\nStatus: active\n\n- Beds\n\t- Peas\n- TODO Ask Sam\n")?
+        h.a.reload(.Outside); h.go()
+        assert h.on() == "block Peas"
+        clear_folder(home)
+    } }
+}
+
+test "the sidebar over a narrow window keeps the keys until it closes" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.a.w = 500.0
+        h.page("Garden plan")
+        h.key("F6")
+        let from = h.on()
+        h.key("Cmd+\\")
+        assert h.on() == "side Journals"
+        for x in h.walk("Tab") { assert x == "sidebar" || x == "settings" || x.starts_with("side ") }
+        h.key("Escape")
+        assert h.on() == from && !h.a.drawer
+        clear_folder(home)
+    } }
+}
+
+/// The ring as it was drawn, and what it was cut to.
+fn Sit.rings(h: Sit) -> Vec<(Area, Area)> {
+    let out: Vec<(Area, Area)> = []
+    for l in h.a.frame.layers { for m in l.marks { if m.border_w == 2.0 && m.border == h.a.look.pal.accent && !m.fill.shown() { out.push((m.at, l.clip)) } } }
+    out
+}
+
+/// Which hits of the frame have no way to them but the mouse, by what the keys went to.
+fn Sit.unreached(mut h: Sit) -> Vec<str> needs { World } {
+    let seen: Vec<str> = []
+    for _ in 0..90 {
+        h.key("Tab")
+        if h.a.focus is .Some(f) { let at = "${f.zone} ${f.sheet} ${h.a.focus_row() ?? NO_ROW} ${f.part}"; if seen.contains(at) && !(h.a.typing is .Some(_)) { break }; seen.push(at) }
+        let rings = h.rings()
+        if h.a.typing is .None {
+            assert rings.len() == 1
+            let (r, c) = rings[0]
+            assert r.x >= c.x && r.y >= c.y && r.x + r.w <= c.x + c.w && r.y + r.h <= c.y + c.h
+        }
+    }
+    let out: Vec<str> = []
+    let act = h.a.active
+    for hit in h.a.frame.hits.clone() {
+        if exempt(hit) || hit.listed { continue }
+        // Rows are counted within the sheet they are on.
+        h.a.take_sheet(hit.sheet)
+        h.a.layout()
+        if hit.row != NO_ROW {
+            let k = h.a.rows[hit.row].kind
+            // Walked by the arrows, a whole list at a time.
+            if is_grid(k) || k == .Listed || k == .Deleted || k == .Choice || k == .DefOptions { continue }
+            let r = h.a.rows[hit.row]
+            if k == .Show || r.icon == "segment" { if !seen.contains("${hit.zone} ${hit.sheet} ${hit.row} choice") { out.push(r.label.clone()) }; continue }
+        }
+        if !seen.contains("${hit.zone} ${hit.sheet} ${hit.row} ${part_id(hit)}") { out.push(part_id(hit)) }
+    }
+    h.a.take_sheet(act)
+    h.a.layout()
+    out
+}
+
+test "the keys reach whatever a click does, and the ring is drawn whole" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        for p in ["Garden plan", "Bare", "Shed"] { h.page(p); assert in_line(h.unreached()) == "" }
+        for s in [Screen.Journal, Screen.Pages, Screen.Trash] { h.a.go(s); h.go(); assert in_line(h.unreached()) == "" }
+        h.a.act(Act.OpenTag { name: "Project" }); h.go()
+        assert in_line(h.unreached()) == ""
+        h.a.act(Act.DefinitionBeside { name: "Project" }); h.go()
+        assert in_line(h.unreached()) == ""
+        for t in ["General", "Appearance", "Library", "Trash", "Agent", "About"] { h.a.go(.Settings); h.a.act(Act.Tab { name: t.clone() }); h.go(); assert in_line(h.unreached()) == "" }
+        clear_folder(home)
+    } }
+}
+
+test "a click hides the ring, and Tab goes on from what was clicked" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.page("Garden plan")
+        h.key("Tab")
+        assert h.rings().len() == 1
+        assert h.press("1 empty field")
+        assert h.rings().len() == 0
+        h.key("Shift+Tab")
+        assert h.on() == "Change Finished"
+        clear_folder(home)
+    } }
+}
+
+test "the ring says its control's name at once, and any key puts that away" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.page("Garden plan")
+        h.key("F6"); h.key("F6")
+        let said = ""
+        for _ in 0..8 { if h.on() == "search" { if h.a.tip_ringed() is .Some(t) { said = "${t.say} ${t.key}" }; break }; h.key("Tab") }
+        assert said == "Search ⌘K" && h.sees("⌘K")
+        // One that opens nothing, too.
+        h.key("Up")
+        assert h.on() == "search" && !h.sees("⌘K")
+        clear_folder(home)
+    } }
+}
+
+test "the keys work where the notes folder is missing" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let dir = used_before(home, true)?
+        trouble(dir, "gone")?
+        let h = start_again()?
+        h.go()
+        assert h.a.shared.locked && h.rings().len() == 1
+        let first = h.rings()[0]
+        h.key("Tab")
+        assert h.rings().len() == 1 && h.rings()[0] != first
+        h.key("Shift+Tab")
+        assert h.rings()[0] == first
+        put_right(dir, "gone")?
+        for _ in 0..2 { if h.a.frame.hits[h.a.locked_at].tip != "Try again" { h.key("Tab") } }
+        h.key("Enter")
+        assert !h.a.shared.locked
+        clear_folder(home)
+    } }
+}
+
+test "the ring stands out from what is on both sides of it, as drawn" {
+    provide { World } { provide { ui.WindowHost } { provide { std.sys.Env.Test } {
+        for all in ["Tab Tab Tab Tab", "F6 F6 Shift+Tab", "F6 F6 F6 Down"] {
+            let home = made_home()?
+            let h = begin(home, garden())?
+            h.page("Garden plan")
+            std.sys.Env.Test.set("GROVE_GRAPH", h.dir)
+            let keys = std.text.split(all, " ")
+            for k in keys { h.key(k) }
+            let (r, _) = h.rings()[0]
+            for dark in [false, true] {
+                shoot(Shot { out: "$home/ring.png", w: h.a.w, h: h.a.h, page: "Garden plan", dark, steps: ["key:$k" for k in keys] })?
+                let made = image.png_decode(grove.core.read_file("$home/ring.png")?, image.Caps.default(), image.PngConversion.Libpng) ?? fail grove.core.Error.new("no picture")
+                let d = Drawn { w: made.w.to_u64(), h: made.h.to_u64(), px: made.pixels.clone() }
+                // Two pixels to a point: on the left edge's line, and just off it on either side.
+                let y = ((r.y + r.h / 2.0) * 2.0).to_u64()
+                let x = ((r.x + 1.0) * 2.0).to_u64()
+                assert contrast(d.at(x, y), d.at(x - 4, y)) >= 3.0
+                assert contrast(d.at(x, y), d.at(x + 3, y)) >= 3.0
+            }
+            clear_folder(home)
+        }
+    } } }
+}

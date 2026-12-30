@@ -40,6 +40,15 @@ longer lose or misreport anything.
   `⌘K`, and can be given a key.
 - Resting the pointer on an icon says what it does and its key; on a name
   that is cut off, it shows all of it.
+- Twig can be used without a mouse. Tab and ⇧Tab go through the controls of
+  the window, F6 and ⇧F6 from one area to the next, and the arrows within a
+  list, a table or the blocks; a blue line marks where you are. While you
+  write in a block, Tab still indents, and ⌃Tab leaves it. What a key opened
+  gives the focus back when it closes.
+- A dialog that deletes for good opens on Cancel.
+- Twig gives VoiceOver the names, states and places of everything in the
+  window, the text you write with its caret, and says what a change did.
+  This has not yet been tried with VoiceOver itself.
 - A tag's **Colour** and a field's **Type** open beside their menu, by the
   pointer or with → and ←.
 - A select field's options are edited one at a time: rename, add, remove,

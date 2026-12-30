@@ -380,7 +380,12 @@ There is no iPhone or iPad build at present.
 | `g j` | Journals |
 | `g p` / `g n` | The day before / after |
 | Enter | New block |
-| Tab / ⇧Tab | Indent / outdent |
+| Tab / ⇧Tab | Next / previous control; indent / outdent while writing |
+| ⌃Tab / ⌃⇧Tab | Next / previous control, also while writing |
+| F6 / ⇧F6 | Next / previous area |
+| ↑ ↓ ← → | Within a list, a table or the blocks; ← and → also fold and unfold |
+| Enter / Space | Use what has the focus; Space ticks a task |
+| ⌃Enter or ⇧F10 | Menu of what has the focus |
 | ⌘Enter | Cycle TODO, DOING, DONE |
 | ⌘. / ⌥⌘, | Zoom in / out |
 | ⌘↑ / ⌘↓ | Collapse / expand |
@@ -466,8 +471,8 @@ a net, not a guarantee. Recall matches words, not meaning.
 ## Limits
 
 - Built and tested on macOS with Apple silicon only.
-- The Tab key does not move between controls, and the window has not been made
-  to work with screen readers.
+- Twig gives VoiceOver names, values and the caret, but this has not yet been
+  tried with VoiceOver itself.
 - Images, attachments and web links (`[text](https://…)`) show as their
   Markdown text: they are not drawn or opened.
 - Live queries are `#tag | Field = value` only; Logseq's `{{query}}` and

@@ -125,7 +125,7 @@ const WINDOW: u8 = 0
 const EDITED: u8 = 1
 const BLOCKS: u8 = 2
 
-const COMMANDS: [Command; 51] = [
+const COMMANDS: [Command; 53] = [
     Command { id: "about", name: "About Twig", group: "App & window", menu: "app" }
     Command { id: "settings", name: "Settings…", group: "App & window", key: "Cmd+,", menu: "app" }
     Command { id: "shortcuts", name: "Keyboard shortcuts", group: "App & window", key: "Cmd+/", menu: "Help" }
@@ -139,6 +139,8 @@ const COMMANDS: [Command; 51] = [
     Command { id: "dayBefore", name: "The day before", group: "Navigate", menu: "Go" }
     Command { id: "dayAfter", name: "The day after", group: "Navigate", menu: "Go" }
     Command { id: "goDay", name: "Go to a day…", group: "Navigate", menu: "Go" }
+    Command { id: "nextArea", name: "Next area", group: "Navigate", key: "F6", menu: "Go" }
+    Command { id: "previousArea", name: "Previous area", group: "Navigate", key: "Shift+F6", menu: "Go" }
     Command { id: "newPage", name: "New page", group: "Page", key: "Cmd+N", menu: "File" }
     Command { id: "renamePage", name: "Rename page", group: "Page", menu: "File" }
     Command { id: "tagPage", name: "Add tag to page", group: "Page", menu: "File" }
@@ -198,6 +200,7 @@ pub fn App.enabled(mut a: App, id: str) -> bool {
         "favorite" => a.on_note() || a.screen == .Tag || a.screen == .Definition
         "deleteTag" => (a.on_page() || a.screen == .Tag) && a.is_tag(a.page)
         "zoomOut" => a.zoom != NONE
+        "zoomIn" => a.edit is .Some(_) || a.ringed_block() is .Some(_)
         // Beside the note already, or a list of pages or the journal: no page to open there.
         "openBeside" => a.active == 0 && (a.on_page() || a.screen == .Tag)
         _ => {
@@ -218,11 +221,13 @@ pub fn App.run(mut a: App, id: str) {
         "about" => { a.tab = "About"; a.go(.Settings) }
         "settings" => { if a.screen == .Settings { a.go_back() } else { a.tab = "General"; a.go(.Settings) } }
         "shortcuts" => { a.tab = "Shortcuts"; a.go(.Settings) }
-        "sidebar" => { if a.focus_mode { a.focus_mode = false } else if a.compact() { a.drawer = !a.drawer } else { a.side_hidden = !a.side_hidden }; a.stale = true }
+        "sidebar" => { if a.focus_mode { a.focus_mode = false } else if a.compact() { if a.by_key && !a.drawer { a.put_down() }; a.drawer = !a.drawer } else { a.side_hidden = !a.side_hidden }; a.stale = true }
         "darkMode" => a.act(Act.Pref { key: "theme", value: if a.dark() { "light" } else { "dark" } })
         "search" => a.open_palette()
         "back" => a.go_back()
         "forward" => a.go_forward()
+        "nextArea" => a.step_area(true)
+        "previousArea" => a.step_area(false)
         "journals" => a.go(.Journal)
         "trash" => a.go(.Trash)
         "dayBefore" => a.step_day(-1)
@@ -257,7 +262,7 @@ pub fn App.run(mut a: App, id: str) {
         "textSmaller" => a.zoom_text(-1)
         "textActual" => a.zoom_text(0)
         "cycleTask" => a.cycle_task()
-        "zoomIn" => if a.edit.clone() is .Some(e) { a.page = e.page; a.zoom_to(e.block); a.edit_at(e.page, e.block, e.input.caret) }
+        "zoomIn" => if a.edit.clone() is .Some(e) { a.page = e.page; a.zoom_to(e.block); a.edit_at(e.page, e.block, e.input.caret) } else if a.ringed_block() is .Some(b) { let (p, id) = b; if a.page != p { a.open_page(p) }; a.zoom_to(id); a.arrived = true }
         "zoomOut" => a.zoom_out()
         "collapse" | "expand" => if a.edit.clone() is .Some(e) {
             let block = a.block(e.page, e.block)
@@ -418,7 +423,7 @@ pub fn App.act(mut a: App, act: Act) {
         .Month { by } => a.turn_month(by)
         .ReplaceAll => a.replace_all()
         .NextMatch { on } => a.next_match(on)
-        .CloseFind => { a.find = .None; a.end_typing(false); a.stale = true }
+        .CloseFind => { a.find = .None; a.end_typing(false); a.stale = true; if a.by_key || a.on_zone(.Find) { a.focus = a.before_find.clone() } }
         .ReplaceOne => a.replace_one()
         .FindMode { regex } => a.find_mode(regex)
         .Type { what } => { let text = a.first_text(what); a.start_typing(what.clone(), text) }
@@ -451,8 +456,8 @@ pub fn App.act(mut a: App, act: Act) {
         .PutColor { page, name } => a.put_color(page, name)
         .AskTrash { name } => a.ask("Move “$name” to Trash?", "Links to it stay. It can be restored from Trash.", "Move to Trash", Act.Do { effect: Effect.TrashPage { name: name.clone() } })
         .AskDeleteTag { tag } => { a.leave(); a.todo.push(.TagDelete { tag: tag.clone() }) }
-        .AskPurge { file, page } => a.ask("Delete “$page” for good?", "This cannot be undone.", "Delete", Act.Do { effect: Effect.Purge { file: file.clone() } })
-        .AskEmpty => a.ask("Empty Trash?", "${plural(a.trash.len(), "page")} will be deleted for good. This cannot be undone.", "Empty Trash", Act.Do { effect: Effect.EmptyTrash })
+        .AskPurge { file, page } => a.ask("Delete “$page” for good?", "This cannot be undone.", "Delete", Act.Do { effect: Effect.Purge { file: file.clone() } }, 0)
+        .AskEmpty => a.ask("Empty Trash?", "${plural(a.trash.len(), "page")} will be deleted for good. This cannot be undone.", "Empty Trash", Act.Do { effect: Effect.EmptyTrash }, 0)
         .Pref { key, value } => {
             match key {
                 "theme" => a.set.theme = value.clone(), "textFont" => a.set.text_font = value.clone(), "start" => a.set.start = value.clone(), _ => {}
@@ -480,18 +485,25 @@ pub fn App.act(mut a: App, act: Act) {
     }
 }
 
-fn App.ask(mut a: App, question: str, detail: str, yes: str, move act: Act) {
+/// `at` is the button the keys start on: Cancel, 0, where the answer cannot be undone.
+fn App.ask(mut a: App, question: str, detail: str, yes: str, move act: Act, at: u64 = 9) {
     a.menu = .None
-    a.asking = .Some(Asking { question: question.clone(), detail: detail.clone(), yes: yes.clone(), act: move act })
+    a.asking = .Some(Asking { question: question.clone(), detail: detail.clone(), yes: yes.clone(), act: move act, at })
 }
 
 /// A key pressed anywhere in the window.
 pub fn App.key(mut a: App, k: Key) {
     a.hide_tip()
-    if a.shared.locked { if k.cmd && k.name == "q" { a.todo.push(.Quit) }; return }
+    if a.shared.locked { a.locked_key(k); return }
+    let was = a.before_key()
+    a.key_down(k)
+    a.after_key(was, k)
+}
+
+fn App.key_down(mut a: App, k: Key) {
     if a.recording.len() > 0 { a.record(k); return }
     if a.asking is .Some(_) {
-        if k.name == "Escape" { a.asking = .None } else if k.name == "Enter" { a.act(Act.Yes) }
+        a.asking_key(k)
         return
     }
     if a.menu is .Some(_) { if a.menu_key(k) { return } }
@@ -504,14 +516,16 @@ pub fn App.key(mut a: App, k: Key) {
             if a.binding(c).same(k) { a.run(c.id); return }
         }
     }
+    if a.ringed_block() is .Some(_) { for c in COMMANDS { if c.id == "zoomIn" && a.binding(c).same(k) { a.run(c.id); return } } }
     for c in COMMANDS { if c.scope == WINDOW && a.binding(c).same(k) { a.run(c.id); return } }
     if k.cmd && k.name == "q" { a.leave(); a.todo.push(.Quit); return }
+    if a.focus_key(k) { return }
     if a.edit is .Some(_) { let _ = a.edit_key(k); return }
     if a.chosen is .Some(_) { if a.chosen_key(k) { return } }
-    if a.trash_key(k) { return }
+    if !a.ring_shown() || a.focus_kind() == .Some(RowKind.Deleted) { if a.trash_key(k) { return } }
     if k.cmd && k.name == "z" { if k.shift { a.redo_step() } else { a.undo_step() }; return }
     if k.name == "Escape" {
-        if a.find is .Some(_) { a.find = .None } else if a.screen == .Settings { a.go_back() } else if a.zoom != NONE { a.zoom_out() } else { a.focus_mode = false; a.stale = true }
+        if a.find is .Some(_) { a.find = .None; a.stale = true } else if a.screen == .Settings { a.go_back() } else if a.zoom != NONE { a.zoom_out() } else { a.focus_mode = false; a.stale = true }
         return
     }
     if k.name == "PageDown" || k.name == "PageUp" { a.scroll += (if k.name == "PageDown" { 1.0 } else { -1.0 }) * (a.h - 80.0); a.clamp_scroll(); return }
@@ -520,10 +534,19 @@ pub fn App.key(mut a: App, k: Key) {
 /// Text typed with nothing being written: the two-letter shortcuts.
 pub fn App.text(mut a: App, t: str) {
     a.hide_tip()
-    if a.shared.locked { return }
-    if a.recording.len() > 0 || a.asking is .Some(_) { return }
+    let space = Key { name: "Space" }
+    if a.shared.locked { if t == " " { a.locked_key(space) }; return }
+    if a.recording.len() > 0 { return }
+    let was = a.before_key()
+    if a.asking is .Some(_) { if t == " " { a.asking_key(space) } } else { a.take_text(t) }
+    a.after_key(was, Key { name: t.clone() })
+}
+
+fn App.take_text(mut a: App, t: str) {
     if a.menu_types() { a.insert_line(t); return }
+    if a.menu is .Some(m) { if !m.kind.passive() { a.menu_text(t); return } }
     if a.edit is .Some(_) { a.type_text(t); return }
+    if t == " " && a.press_focus(true) { return }
     let both = "${a.chord}$t"
     a.chord = if t == "t" || t == "g" { t.clone() } else { "" }
     match both {
@@ -593,10 +616,11 @@ fn App.undo_keys(mut a: App) {
 }
 
 /// The keys no command is given: they quit, hide and close, undo, and copy and paste.
-const KEPT_KEYS: [(str, str); 12] = [
+const KEPT_KEYS: [(str, str); 16] = [
     ("Cmd+q", "Quit"), ("Cmd+h", "Hide"), ("Cmd+m", "Minimise"), ("Cmd+w", "Close")
     ("Cmd+z", "Undo"), ("Shift+Cmd+z", "Redo"), ("Cmd+c", "Copy"), ("Cmd+x", "Cut"), ("Cmd+v", "Paste")
     ("Cmd+a", "Select All"), ("Alt+Cmd+h", "Hide Others"), ("Ctrl+Cmd+f", "Enter Full Screen")
+    ("Ctrl+Tab", "Next control"), ("Ctrl+Shift+Tab", "Previous control"), ("Ctrl+Enter", "Open menu"), ("Shift+F10", "Open menu")
 ]
 
 /// Gives a command its default keys back, off whichever other command has them by now, and takes

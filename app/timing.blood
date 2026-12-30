@@ -66,7 +66,18 @@ fn time_page(page: str) needs { World, ui.WindowHost } fails { grove.core.Error 
         s.app.key(read_key("Backspace"))
         turn(mut r, mut s, mut jobs, folder)
     }
+    // What a screen reader adds to a key: what the key changed, and the tree of what is shown.
+    let reads: Vec<i64> = []
+    s.app.listens = true
+    for i in 0..40 {
+        if i % 2 == 0 { s.app.text("x") } else { s.app.key(read_key("Backspace")) }
+        turn(mut r, mut s, mut jobs, folder)
+        let _ = r.next(mut s, { s, mut sh => shell(s, mut sh, 1100.0, 760.0) }, { _w, s, mut v => draw(s, mut v) }, { mut s, move m, mut c => on(mut s, move m, mut c) })
+        let a = now_us()
+        let _ = tree_text(s.app.nodes())
+        reads.push(now_us() - a)
+    }
     let typed = s.app.edit is .Some(e) && e.input.text.ends_with(" ")
-    std.sys.Stdio.eprintln("launch_us=${launched - began} open_us=$opened edit_us=${middle(move edits)} key_us=${middle(move keys)} draw_us=${middle(move draws)} enter_us=${middle(move enters)} one_row=${s.app.relaid} typed=$typed")
+    std.sys.Stdio.eprintln("launch_us=${launched - began} open_us=$opened edit_us=${middle(move edits)} key_us=${middle(move keys)} draw_us=${middle(move draws)} read_us=${middle(move reads)} enter_us=${middle(move enters)} one_row=${s.app.relaid} typed=$typed")
     end_jobs(move jobs)
 }
