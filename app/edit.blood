@@ -629,11 +629,12 @@ fn line_blocks(text: str) -> Vec<str> {
     out
 }
 
-/// Text that stays one block when its page is read again: a line of it that would start a block
-/// has its dash escaped. `within` when it goes on from a line's start in a block.
-fn one_block(text: str, within: bool) -> str {
+/// A block's text that stays one block when its page is read again, and where `at` of it is by
+/// then: a line that would start a block has its dash escaped, but not in code.
+fn one_block(text: str, at: u64) -> (str, u64) {
     let raw: [u8] = text
     let out = ""
+    let to = at
     let lines = grove.core.text_lines(raw)
     let fence = grove.core.Fence.new()
     for i in 0..lines.len() {
@@ -641,10 +642,29 @@ fn one_block(text: str, within: bool) -> str {
         let was = fence.is_open()
         let mark = fence.line(raw[lines[i].at..lines[i].end], .Some(grove.core.After { raw, lines: lines.view_of(), from: i + 1 }))
         if i > 0 { out.push("\n") }
-        if !was && !mark && (i > 0 || within) { if grove.core.bullet(raw[lines[i].at..lines[i].end]) is .Some(at) { let (dash, _) = at; out.push("${line[..dash]}\\${line[dash..]}"); continue } }
+        if !was && !mark && i > 0 { if grove.core.bullet(raw[lines[i].at..lines[i].end]) is .Some(found) {
+            let (dash, _) = found
+            out.push("${line[..dash]}\\${line[dash..]}")
+            if at > lines[i].at + dash { to += 1 }
+            continue
+        } }
         out.push(line)
     }
-    out
+    (out, to)
+}
+
+/// Puts text pasted in the block, over what is chosen in it: a step of undo of its own.
+fn App.paste_text(mut a: App, text: str, whole: bool) {
+    let was_at = a.caret_now()
+    if a.edit.take() is .Some(e) {
+        e.typing = false
+        e.goal = -1.0
+        e.input.insert(text)
+        if whole { let (all, caret) = one_block(e.input.text, e.input.caret); e.input = Input.at(all, caret, caret) }
+        a.edit = .Some(move e)
+    }
+    a.sync(was_at)
+    if a.edit.take() is .Some(e) { e.typing = false; a.edit = .Some(move e) }
 }
 
 /// What the clipboard held, once it was asked for: each of its lines a block, or an outline as
@@ -659,7 +679,7 @@ pub fn App.paste(mut a: App, raw: str, whole: bool = false) {
         let (p, b, i) = (e.page, e.block, e.input.clone())
         a.layout()
         let row = if a.row_of(p, b) is .Some(at) { a.rows[at].clone() } else { return }
-        if whole { a.put_text(if in_fence(i.text, i.lo()) { kept } else { one_block(kept, i.lo() > 0 && byte_at(i.text, i.lo() - 1) == '\n') }); return }
+        if whole { a.paste_text(kept, true); return }
         if is_outline(text) {
             a.cur = p
             let empty = i.text.len() == 0 && a.block(p, b).children.len() == 0
@@ -667,12 +687,12 @@ pub fn App.paste(mut a: App, raw: str, whole: bool = false) {
             return
         }
         let blocks = line_blocks(text)
-        if blocks.len() == 0 { a.put_text(text); return }
+        if blocks.len() == 0 { a.paste_text(text, false); return }
         // A new block would not be seen under a task carried onto Today, or beside a reference.
         let title = row.label == "title"
         let inside = title || a.block(p, b).children.len() > 0 && !a.block(p, b).collapsed
         let lone = row.field.len() > 0 || row.carried || row.query || row.ref && row.depth == 0 && !inside || in_fence(i.text, i.lo())
-        if blocks.len() == 1 || lone { a.put_text(if lone { text } else { kept }); return }
+        if blocks.len() == 1 || lone { a.paste_text(if lone { text } else { kept }, false); return }
         let before = i.text[..i.lo()].clone()
         let after = i.text[i.hi()..].clone()
         // A fence starts and ends on lines of its own.
@@ -693,7 +713,7 @@ pub fn App.paste(mut a: App, raw: str, whole: bool = false) {
         if tops.len() == 0 { return }
         let b = tops[tops.len() - 1]
         if !whole && is_outline(text) { a.paste_after(b, text, false); return }
-        let blocks: Vec<str> = if whole { let all: Vec<str> = [one_block(kept, false)]; all } else { line_blocks(text) }
+        let blocks: Vec<str> = if whole { let (one, _) = one_block(kept, 0); [one] } else { line_blocks(text) }
         if grove.core.trim(kept).len() == 0 { return }
         let end = b
         let inside = b == a.zoom
@@ -759,7 +779,7 @@ pub fn App.check(mut a: App, p: u32, b: u32) {
     let m = marker(text)
     let to = if m == "DONE" || m == "CANCELED" { "TODO" } else { "DONE" }
     a.cur = p
-    let _ = a.do_op("set_content", b, 0, "$to${text[m.len()..]}")
+    let _ = a.do_op("set_content", b, 0, "$to${if m.len() == 0 && text.len() > 0 { " " } else { "" }}${text[m.len()..]}")
     if a.edit is .Some(e) { if e.block == b { a.reread(e.input.caret) } }
 }
 

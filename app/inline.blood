@@ -151,7 +151,7 @@ priv fn Scan.range(c: Scan, from: u64, to: u64, style: u8, mut out: Vec<Token>) 
                 if image {
                     // A picture is not drawn: its Markdown is what shows.
                     put_plain(mut out, i, i + 1, style)
-                    for t in words { out.push(t.clone()) }
+                    for t in words { out.push(if t.kind == .Web { Token { kind: .Plain, target: "", ..t.clone() } } else { t.clone() }) }
                     put_plain(mut out, l.text_end, l.end, style)
                 } else {
                     out.push(Token { start: i, end: i + 1, kind: .Punct, style, target: url.clone() })

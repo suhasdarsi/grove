@@ -64,6 +64,14 @@ priv fn scan_range(text: str, from: u64, to: u64, mut out: Vec<TagAt>) {
             continue
         }
         let rest = s[..to]
+        if c == '[' && !(at_text(rest, i, b"[#") && is_priority(rest, i + 1)) {
+            // A link's words are read, and nothing of its address or title is.
+            if web_link(text, i, to) is .Some(l) {
+                scan_range(text, i + 1, l.text_end, mut out)
+                i = l.end
+                continue
+            }
+        }
         if c == '\\' {
             let end = escaped_tag_end(text[..to], i)
             if end > i {

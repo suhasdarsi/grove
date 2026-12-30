@@ -67,7 +67,8 @@ fn App.listed_tasks(mut a: App) -> Vec<TaskRow> {
         let open = list.len()
         for t in a.ticked {
             let (tp, tb) = t
-            if tp != p { continue }
+            // One made plain since is no task to list.
+            if tp != p || !a.has_block(tp, tb) || a.block(tp, tb).marker.len() == 0 { continue }
             let there = false
             for x in list { if x.block == tb { there = true } }
             if there { continue }

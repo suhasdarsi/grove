@@ -53,13 +53,17 @@ pub fn address_end(text: str, i: u64, to: u64) -> u64 {
 /// after `](`, and it all ends with a `)`, after a title in quotes when it has one.
 pub struct WebLink { pub text_end: u64, pub url_end: u64, pub end: u64 }
 
+/// None starts at the brackets of a page link.
 pub fn web_link(text: str, i: u64, to: u64) -> Option<WebLink> {
     let s: [u8] = text
     if i >= to || s[i] != '[' { return .None }
+    if i + 1 < to && s[i + 1] == '[' { if find_text(text[..to], i + 2, b"]]") is .Some(_) { return .None } }
+    // No one writes words this long, and every [ left open is looked past.
+    let far = std.num.min(to, i + 2000)
     let deep: u64 = 0
     let k = i
     loop {
-        if k >= to { return .None }
+        if k >= far { return .None }
         if s[k] == '\\' { k += 2; continue }
         if s[k] == '[' { deep += 1 } else if s[k] == ']' { deep -= 1; if deep == 0 { break } }
         k += 1
@@ -117,4 +121,6 @@ test "a # in an address is no tag" {
     assert scan_tags("[words](https://a.com/(#one)) #two") == ["two"]
     assert scan_tags("[a #one b](https://a.com/x#y)") == ["one"]
     assert scan_tags("x:#a (#b") == ["b"]
+    assert scan_tags("[the fix](https://a.com \"Fixes #two\") #one") == ["one"]
+    assert scan_tags("[a `b](https://a.com/x) #one` c") == ["one"]
 }

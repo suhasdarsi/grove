@@ -134,3 +134,33 @@ test "with shift everything stays in one block, an outline too" {
         clear_folder(home)
     } }
 }
+
+test "with shift a fence at either edge of what is pasted splits nothing" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/P.md", "- one\n- ```\n  code\n  ```\n- two\n")])?
+        h.page("P")
+        assert h.at("one")
+        h.a.paste("```\n- a\n- b\n```\n- c", true)
+        h.go()
+        assert !h.kept().contains("read again") && h.a.doc(h.a.page).top.len() == 3
+        h.key("Cmd+z")
+        assert h.kept().starts_with("- one\n- ```\n") && h.typed() == "one"
+        // In code, a line that ends it.
+        h.a.edit_at(h.a.page, h.a.doc(h.a.page).top[1], 8)
+        h.a.paste("\n```\n- a\n```\nb", true)
+        h.go()
+        assert !h.kept().contains("read again") && h.a.doc(h.a.page).top.len() == 3
+        h.key("Cmd+z")
+        // Typed words are a step of their own.
+        assert h.at("two")
+        h.type("é")
+        h.a.paste("x\n- y", true)
+        h.go()
+        let caret = h.caret()
+        assert caret == "twoéx\n\\- y".len()
+        h.key("Cmd+z")
+        assert h.typed() == "twoé"
+        clear_folder(home)
+    } }
+}

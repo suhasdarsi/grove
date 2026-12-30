@@ -17,6 +17,7 @@ test "a web link is its words, a bare address itself, and nothing else opens" {
         ("**[a _b_](http://a.com)**", "<a =http://a.com><b=http://a.com>"), ("[https://a.com](https://b.com)", "<https://a.com=https://b.com>")
         ("[mail](mailto:sam)", "<mail=mailto:sam>"), ("[a](file:///etc/hosts)", "[a](file:///etc/hosts)"), ("[a](javascript:x)", "[a](javascript:x)")
         ("![pic](https://a.com/_p_.png)", "![pic](https://a.com/_p_.png)"), ("`https://a.com` `[a](https://a.com)`", "https://a.com [a](https://a.com)")
+        ("![https://a.com/x](https://a.com/y.png)", "![https://a.com/x](https://a.com/y.png)"), ("[[P]](https://a.com)", "P(<https://a.com=https://a.com>)")
         ("www.a.com", "www.a.com"), ("[a](page.md)", "[a](page.md)"), ("[a [b](https://a.com)", "[a <b=https://a.com>")
     ]
     for c in cases { let (text, want) = c; let got = linked(text); assert got == want }

@@ -879,8 +879,32 @@ fn App.opposite(mut a: App, s: Step) -> Step {
     now
 }
 
-/// Puts a page back as a step held it, and gives what it was until then.
+/// The block that `b` is by now, of those marked before the page was put back.
+fn marked_now(marks: [(u32, BlockMark)], d: grove.core.Doc, b: u32) -> u32 {
+    for m in marks { let (id, mark) = m; if id == b { return mark.listed(d) ?? NONE } }
+    NONE
+}
+
+/// Puts a page back as a step held it, and gives what it was until then. The list of open tasks
+/// keeps to its tasks where the page's blocks are numbered anew.
 fn App.put_back(mut a: App, move s: Step) -> grove.core.Doc {
+    let page = s.page
+    let marks: Vec<(u32, BlockMark)> = []
+    if a.files[page.to_u64()].read != s.read {
+        for t in a.ticked { let (p, b) = t; if p == page && a.has_block(p, b) { marks.push((b, block_mark(a.doc(p), b))) } }
+        if a.task_on is .Some(t) { if t.page == page && a.has_block(page, t.block) { marks.push((t.block, block_mark(a.doc(page), t.block))) } }
+    } else { return a.put_doc(move s) }
+    let was = a.put_doc(move s)
+    let ticked: Vec<(u32, u32)> = []
+    for t in a.ticked { let (p, b) = t; let now = if p == page { marked_now(marks, a.doc(page), b) } else { b }; if now != NONE { ticked.push((p, now)) } }
+    let on = a.task_on
+    if on is .Some(t) { if t.page == page { on = .Some(TaskAt { block: marked_now(marks, a.doc(page), t.block), ..t }) } }
+    a.ticked = move ticked
+    a.task_on = on
+    was
+}
+
+fn App.put_doc(mut a: App, move s: Step) -> grove.core.Doc {
     let Step { page, doc, focus, caret, zoom, quiet, also, read, also_file, listed, .. } = move s
     // Blocks of another reading are numbered anew: sheets keep their zoom by its place.
     let zooms: Vec<Option<Vec<u64>>> = []

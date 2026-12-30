@@ -242,3 +242,51 @@ test "a very long list has every row, draws those in view, and fits a narrow col
         clear_folder(home)
     } }
 }
+
+test "a ticked task that is a task no more leaves the list, and undo past another program's change keeps to it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/P.md", "- TODO alpha\n- TODO beta\n- TODO gamma\n- plain words\n")])?
+        h.a.run("tasks")
+        h.a.open_beside(h.a.page_named("P"), NONE)
+        h.a.activate(0)
+        h.go()
+        assert h.tick("beta")
+        // It becomes plain beside the list.
+        let p = h.a.page_named("P")
+        h.a.activate(1)
+        h.go()
+        h.a.edit_at(p, h.a.doc(p).top[1], 0)
+        h.a.run("cycleTask")
+        h.a.edit = .None
+        h.a.activate(0)
+        h.go()
+        assert h.file("pages/P.md").contains("\n- beta\n")
+        assert !h.tick("beta")
+        // Pressed all the same, as by a list not drawn again yet, its words stay whole.
+        h.a.act(Act.Tick { page: p, block: h.a.doc(p).top[1] })
+        h.go()
+        assert h.file("pages/P.md").contains("\n- DONE beta\n")
+        h.key("Cmd+z")
+        h.key("Cmd+z")
+        assert h.file("pages/P.md").contains("\n- DONE beta\n")
+        h.a.edit = .None
+        h.a.activate(0)
+        h.go()
+        // Two blocks come in over it, and are undone.
+        let _ = h.file("pages/P.md")
+        grove.core.write_atomic("${h.dir}/pages/P.md", "- new one\n- new two\n- TODO alpha\n- DONE beta\n- TODO gamma\n- plain words\n")?
+        h.a.watch_at = 0
+        h.a.watch()
+        h.go()
+        assert h.tasks() == ["No date 2", "TODO alpha | P | ", "DONE beta | P | ", "TODO gamma | P | "]
+        h.a.edit = .None
+        h.key("Cmd+z")
+        assert !h.file("pages/P.md").contains("new one")
+        h.a.edit = .None
+        h.a.activate(0)
+        h.go()
+        assert h.a.screen == .Tasks && h.tasks() == ["No date 2", "TODO alpha | P | ", "DONE beta | P | ", "TODO gamma | P | "]
+        clear_folder(home)
+    } }
+}
