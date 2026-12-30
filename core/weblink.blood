@@ -122,5 +122,6 @@ test "a # in an address is no tag" {
     assert scan_tags("[a #one b](https://a.com/x#y)") == ["one"]
     assert scan_tags("x:#a (#b") == ["b"]
     assert scan_tags("[the fix](https://a.com \"Fixes #two\") #one") == ["one"]
+    assert scan_tags("#https://#[[u v]]") == ["https", "u v"]
     assert scan_tags("[a `b](https://a.com/x) #one` c") == ["one"]
 }

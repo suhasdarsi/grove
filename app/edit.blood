@@ -640,7 +640,9 @@ fn one_block(text: str, at: u64) -> (str, u64) {
     for i in 0..lines.len() {
         let line = text[lines[i].at..lines[i].end].clone()
         let was = fence.is_open()
-        let mark = fence.line(raw[lines[i].at..lines[i].end], .Some(grove.core.After { raw, lines: lines.view_of(), from: i + 1 }))
+        let rest: Option<grove.core.After> = .Some(grove.core.After { raw, lines: lines.view_of(), from: i + 1 })
+        // As a page is read: on a block's first line a fence is one only where something ends it.
+        let mark = if i == 0 { fence.first(raw[lines[i].at..lines[i].end], 2, rest) } else { fence.line(raw[lines[i].at..lines[i].end], rest) }
         if i > 0 { out.push("\n") }
         if !was && !mark && i > 0 { if grove.core.bullet(raw[lines[i].at..lines[i].end]) is .Some(found) {
             let (dash, _) = found

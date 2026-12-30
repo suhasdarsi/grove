@@ -152,6 +152,22 @@ test "with shift a fence at either edge of what is pasted splits nothing" {
         h.go()
         assert !h.kept().contains("read again") && h.a.doc(h.a.page).top.len() == 3
         h.key("Cmd+z")
+        // One that nothing ends, and one that what is pasted leaves without its end.
+        assert h.at("two")
+        h.key("Cmd+a")
+        h.a.paste("```yaml\n- a\n- b", true)
+        h.go()
+        assert !h.kept().contains("read again") && h.a.doc(h.a.page).top.len() == 3
+        h.key("Cmd+z")
+        let code = h.a.doc(h.a.page).top[1]
+        h.a.edit_at(h.a.page, code, 8)
+        h.a.paste("\n- in code")
+        h.go()
+        h.a.edit_at(h.a.page, h.a.doc(h.a.page).top[1], h.a.text_of(h.a.page, h.a.doc(h.a.page).top[1]).len())
+        h.a.paste("note\n- a", true)
+        h.go()
+        assert !h.kept().contains("read again")
+        h.key("Cmd+z")
         // Typed words are a step of their own.
         assert h.at("two")
         h.type("é")

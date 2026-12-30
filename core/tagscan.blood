@@ -55,6 +55,8 @@ priv fn opens() -> [bool; 128] {
 priv fn scan_range(text: str, from: u64, to: u64, mut out: Vec<TagAt>) {
     let s: [u8] = text
     let i = from
+    // Where the last tag ends: its letters start no address.
+    let past = from
     while i < to {
         let c = s[i]
         // Most characters open nothing.
@@ -127,12 +129,13 @@ priv fn scan_range(text: str, from: u64, to: u64, mut out: Vec<TagAt>) {
             if before && end > i + 1 {
                 out.push(TagAt { name: text[i + 1..end].clone(), start: i, end })
                 i = end
+                past = end
                 continue
             }
         } else if c == ':' {
             // An address's own # and marks are part of it.
             let end = i
-            for back in [5u64, 4, 6] { if end == i && i >= from + back { let e = address_end(text, i - back, to); if e > i { end = e } } }
+            for back in [5u64, 4, 6] { if end == i && i >= past + back { let e = address_end(text, i - back, to); if e > i { end = e } } }
             if end > i {
                 i = end
                 continue
