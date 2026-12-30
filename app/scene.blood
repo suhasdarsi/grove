@@ -462,8 +462,8 @@ fn App.paint_row(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
             let y = top + r.ty
             let st = a.look.list().weighted(600)
             let over = a.over(left, y, right - left, 38.0)
-            a.frame.icon(left + 4.0, y + 10.5, 17.0, if r.kind == .Refs { "link" } else { "search" }, p.text2)
-            let _ = a.say_at(left + 32.0, y + (38.0 - st.line) / 2.0, 400.0, r.label, st, p.text)
+            a.frame.icon(left, y + 10.5, 17.0, if r.kind == .Refs { "link" } else { "search" }, p.text2)
+            let _ = a.say_at(left + 28.0, y + (38.0 - st.line) / 2.0, 400.0, r.label, st, p.text)
             a.frame.icon(right - 16.0, y + 11.0, 16.0, if r.open { "chevron-down" } else { "chevron-right" }, if over { p.text } else { p.text2 })
             a.frame.hit(left, y, right - left, 38.0, r.act.clone(), r.label)
         }
