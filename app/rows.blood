@@ -166,6 +166,7 @@ fn App.search_for(a: App, key: str) -> Vec<(u32, u32)> {
     // For a page's linked and unlinked references: whatever is no other kind below.
     let day: Vec<str> = []
     if kind != "#" && kind != "d" && kind != "(" { if a.g.find(name) is .Some(p) { day = grove.core.day_spellings(a.g.pages[p.to_u64()].date, a.g.format) } }
+    let sought = Sought { name: name.clone(), low: low.clone(), day: move day, linked: kind == "l" }.quick()
     for p in order {
         let page = a.g.pages[p.to_u64()]
         match kind {
@@ -175,7 +176,7 @@ fn App.search_for(a: App, key: str) -> Vec<(u32, u32)> {
             }
             "d" => if !page.journal || page.date != name { page.doc.walk { id, _path => if task_due(page, id, name, a.g.format) { out.push((p, id)) } } }
             "(" => if a.block_refs_page(p, name[1..].clone()) { a.find_refs(p, NONE, Sought { id: name[1..].clone(), linked: true }, mut out) }
-            _ => if !grove.core.same_name(page.name, name) { a.find_refs(p, NONE, Sought { name: name.clone(), low: low.clone(), day: day.clone(), linked: kind == "l" }, mut out) }
+            _ => if !grove.core.same_name(page.name, name) { a.find_refs(p, NONE, sought, mut out) }
         }
     }
     if kind == "d" {
@@ -190,18 +191,53 @@ fn App.search_for(a: App, key: str) -> Vec<(u32, u32)> {
 }
 
 fn has_hash(b: grove.core.Block) -> bool {
-    if b.pre || b.content.contains("#") { return true }
+    if b.pre || b.text_tags.len() > 0 { return true }
     for p in b.props { if p.value.contains("#") { return true } }
     false
 }
 
 /// What a list of references looks for: a page by name, linked or only mentioned, or a block by
 /// its id. `day` is every way of writing a day that links to it.
-struct Sought { name: str = "", low: str = "", day: Vec<str> = [], id: str = "", linked: bool = false }
+struct Sought { name: str = "", low: str = "", day: Vec<str> = [], id: str = "", linked: bool = false
+    /// The letters a link to it can begin with, in small and in capitals: most links are to
+    /// something else, and are passed over by this. Empty when every link has to be compared.
+    heads: Vec<bool> = []
+    /// Part of `low` that is the same in capitals: a text without it does not mention the name.
+    mark: str = ""
+}
+
+/// Fills in what lets most blocks be passed over.
+fn Sought.quick(move s: Sought) -> Sought {
+    let heads: Vec<bool> = Vec.filled(128, false)
+    let sure = true
+    let names = s.day.clone()
+    names.push(s.name.clone())
+    for n in names {
+        let c = byte_at(n, 0)
+        if c <= 32u8 || c >= 128u8 { sure = false } else { heads[(c | 32).to_u64()] = true; heads[(c & 0xDFu8).to_u64()] = true; heads[c.to_u64()] = true }
+    }
+    if sure { s.heads = move heads }
+    let b: [u8] = s.low
+    let i: u64 = 0
+    while i < b.len() {
+        let from = i
+        while i < b.len() && b[i] < 128u8 && !std.text.is_ascii_alpha(b[i]) { i += 1 }
+        if i - from > s.mark.len() { s.mark = s.low[from..i].clone() }
+        i += 1
+    }
+    s
+}
+
+fn Sought.may_refer(s: Sought, b: grove.core.Block) -> bool {
+    if s.heads.len() == 0 { return b.page_refs.len() > 0 }
+    for r in b.page_refs { let c = byte_at(r, 0); if c <= 32u8 || c >= 128u8 { return true }; if s.heads[c.to_u64()] { return true } }
+    false
+}
 
 fn Sought.in_block(s: Sought, b: grove.core.Block) -> bool {
     if s.id.len() > 0 { return b.block_refs.contains(s.id) }
-    let refers = b.page_refs.len() > 0 && (b.refers_to(s.name) || b.refers_to_day(s.day))
+    if !s.linked && s.mark.len() > 0 && !b.content.contains(s.mark) { return false }
+    let refers = s.may_refer(b) && (b.refers_to(s.name) || b.refers_to_day(s.day))
     if s.linked { refers } else { !refers && grove.core.lower(b.content).contains(s.low) }
 }
 
@@ -411,7 +447,7 @@ fn App.walk_rows(mut a: App, p: u32, parent: u32, depth: u64, prefix: Vec<u8>, l
     let kids = a.doc(p).children(parent).to_vec()
     let carried: Vec<(u32, u32)> = []
     if parent != NONE && !like.ref && !like.query && a.at == 0 && p == a.page && parent == a.carry_at { carried = a.carried(p) }
-    let names = if parent == NONE { [] } else { a.field_rows(p, parent) }
+    let names = if parent == NONE || a.surely_fieldless(p, parent) { [] } else { a.field_rows(p, parent) }
     // The parent's fields with no line: rows that write nothing until filled.
     let empty = if parent == NONE || like.query || like.carried { [] } else { a.empty_fields(p, parent) }
     let slot = if empty.len() == 0 { 0 } else { std.num.min(a.g.pages[p.to_u64()].doc.field_slot(parent, mut a.defs), kids.len()) }
@@ -449,8 +485,30 @@ fn App.block_rows(mut a: App, p: u32, b: u32, depth: u64, prefix: Vec<u8>, last:
 fn App.empty_fields(mut a: App, p: u32, b: u32) -> Vec<str> {
     let block = a.block(p, b)
     if a.defs.none_defined() || block.pre || !has_hash(block) || grove.core.is_template(block) { return [] }
-    if !a.has_fields(p, b) { return [] }
+    if a.surely_fieldless(p, b) || !a.has_fields(p, b) { return [] }
     [f.name.clone() for f in a.g.pages[p.to_u64()].doc.missing_fields(b, mut a.defs)]
+}
+
+/// Whether a block can have no tag with fields, told without reading its tags: whatever they are,
+/// each is what follows a # up to the first character no tag has. False when it is not sure.
+fn App.surely_fieldless(mut a: App, p: u32, b: u32) -> bool {
+    let text = a.block(p, b).content.clone()
+    if a.block(p, b).props.len() > 0 || a.block(p, b).pre || std.text.find_byte_in(text, 0, text.len(), '_') < text.len() { return false }
+    if a.fielded_for != a.looks { a.fielded_for = a.looks; a.fielded = Map.new<str, bool>() }
+    let i: u64 = 0
+    loop {
+        i = std.text.find_byte_in(text, i, text.len(), '#')
+        if i >= text.len() { return true }
+        let end = grove.core.tag_end(text, i + 1)
+        if end == i + 1 { if byte_at(text, end) == '[' { return false } }
+        else if a.fielded.get_view(text[i + 1..end]) is .Some(w) { if w.to_owned() { return false } }
+        else {
+            let wants = a.defs.wants(text[i + 1..end].clone())
+            a.fielded.insert(text[i + 1..end].clone(), wants)
+            if wants { return false }
+        }
+        i = end
+    }
 }
 
 /// Whether any tag of a block has fields: reading its tags is kept, as every row is asked after
@@ -497,7 +555,7 @@ fn App.field_rows(a: App, p: u32, b: u32) -> Vec<(u32, str)> {
         for c in a.doc(p).children(b) { if grove.core.read_field(grove.core.first_line(a.block(p, c).content).to_owned()) is .Some(f) { out.push((c, f.name.clone())) } }
         return out
     }
-    if block.pre || !has_hash(block) { return out }
+    if block.pre || block.children.len() == 0 || !has_hash(block) { return out }
     let names: Vec<str> = []
     for t in grove.core.block_tags(block) { for f in a.defs.of(t) { names.push(f.name.clone()) } }
     if names.len() == 0 { return out }
@@ -814,6 +872,8 @@ fn App.is_edited(a: App, r: Row) -> bool { if a.at != a.active { return false };
 
 pub fn App.layout(mut a: App) {
     let typed = a.retype.take()
+    let again = a.remeasured
+    a.remeasured = false
     // The window, a sidebar or the find bar can change the room for the rows without saying so.
     let (_, wide) = a.column()
     let gutter = a.gutter()
@@ -824,14 +884,16 @@ pub fn App.layout(mut a: App) {
         a.laid_top = top
         a.stale = true
     }
-    if !a.stale {
+    if !a.stale && !again {
         let .Some(at) = typed else { return }
         if a.g.pages.len() == a.looks_pages && a.relay(at.0, at.1) { return }
     }
+    let listed = !a.stale
     a.stale = false
     // With several sheets this is done before any of them is laid: they share the lines.
     if a.sheets.len() == 0 && a.laid.len() > 4000 && a.laid.len() > a.rows.len() * 3 { a.laid.clear(); a.laid_at.clear() }
-    a.flatten()
+    // Widths learned since move the rows, but the list of them is the same.
+    if listed { for i in 0..a.rows.len() { a.rows[i].laid = NONE } } else { a.flatten() }
     // Pages made or removed (listing rows can make one) change how links to them look.
     if a.g.pages.len() != a.looks_pages { a.looks_pages = a.g.pages.len(); a.new_looks() }
     let (_, w) = a.column()
@@ -840,9 +902,15 @@ pub fn App.layout(mut a: App) {
     let shown_edit = false
     // The fields' names share one column, wide enough for the longest where there is room.
     let widest: f32 = 106.0
+    a.written_at = NONE.to_u64()
+    a.asks = false
     for i in 0..a.rows.len() { if a.rows[i].kind == .Field { let name = a.rows[i].label.clone(); widest = std.f32.max(widest, a.wide(name, a.look.list())) } }
     let names = std.f32.max(106.0, std.f32.min(widest, std.f32.min(180.0, (w - 2.0 * a.gutter()) * 0.4)))
+    a.ready_widest()
     for i in 0..a.rows.len() {
+        if a.place_unlaid(i, y, w) { y += a.rows[i].h; continue }
+        match a.rows[i].kind { .Result | .QueryHead | .QueryNote => a.asks = true, _ => {} }
+        if a.rows[i].kind == .Block && a.is_edited(a.rows[i]) { if a.written_at == NONE.to_u64() { a.written_at = i } else { a.asks = true } }
         let r = a.rows[i].clone()
         r.y = y
         match r.kind {
@@ -967,15 +1035,8 @@ pub fn App.layout(mut a: App) {
 /// Lays one row again, after typing in its block, and moves those below it. False when the
 /// block is not simply on one row, and everything has to be laid.
 fn App.relay(mut a: App, p: u32, b: u32) -> bool {
-    let at = a.rows.len()
-    for i in 0..a.rows.len() {
-        match a.rows[i].kind { .Result | .QueryHead | .QueryNote => return false, _ => {} }
-        if a.rows[i].kind == .Block && a.rows[i].block == b && a.rows[i].page == p {
-            if at < a.rows.len() { return false }
-            at = i
-        }
-    }
-    if at >= a.rows.len() { return false }
+    let at = a.written_at
+    if a.asks || at >= a.rows.len() || !a.shows_at(at, p, b) { return false }
     let r = a.rows[at].clone()
     if r.ref || r.carried || r.query || r.label.len() > 0 || !a.is_edited(r) { return false }
     let head = prefix_of(a.block(p, b).content).level > 0
@@ -1107,8 +1168,11 @@ fn App.named(a: App, name: str) -> Named {
     Named { name: if a.g.find(name) is .Some(p) { a.name(p) } else { name.clone() }, tile: a.tag_tile(name) }
 }
 
+fn App.shows_at(a: App, i: u64, p: u32, b: u32) -> bool { a.rows[i].kind == .Block && a.rows[i].block == b && a.rows[i].page == p }
+
 /// The row a block is on; the first when it is on several.
 pub fn App.row_of(a: App, p: u32, b: u32) -> Option<u64> {
+    if a.written_at < a.rows.len() { if a.shows_at(a.written_at, p, b) { return .Some(a.written_at) } }
     for i in 0..a.rows.len() { if a.rows[i].kind == .Block && a.rows[i].block == b && a.rows[i].page == p { return .Some(i) } }
     .None
 }
@@ -1126,6 +1190,7 @@ fn App.show_caret(mut a: App) {
         return
     }
     let .Some(i) = a.row_of(e.page, e.block) else { return }
+    a.need_lines(i)
     let r = a.rows[i].clone()
     if r.laid == NONE { return }
     let l = a.laid[r.laid.to_u64()].clone()

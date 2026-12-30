@@ -81,3 +81,113 @@ fn time_page(page: str) needs { World, ui.WindowHost } fails { grove.core.Error 
     std.sys.Stdio.eprintln("launch_us=${launched - began} open_us=$opened edit_us=${middle(move edits)} key_us=${middle(move keys)} draw_us=${middle(move draws)} read_us=${middle(move reads)} enter_us=${middle(move enters)} one_row=${s.app.relaid} typed=$typed")
     end_jobs(move jobs)
 }
+
+/// One frame of the window, drawn: what the window does between two events.
+fn frame(mut r: ui.app.Runner<Win, Msg>, mut s: Shown) needs { World, ui.WindowHost } {
+    let _ = r.next(mut s, { s, mut sh => shell(s, mut sh, 1100.0, 760.0) }, { _w, s, mut v => draw(s, mut v) }, { mut s, move m, mut c => on(mut s, move m, mut c) })
+}
+
+/// The caret at the end of the fourth block, which is on screen.
+fn edit_fourth(mut a: App) {
+    let seen: u64 = 0
+    for row in a.rows.clone() {
+        if row.kind != .Block { continue }
+        seen += 1
+        if seen == 4 { let n = a.text_of(row.page, row.block).len(); a.edit_at(row.page, row.block, n) }
+    }
+}
+
+fn typed_text(a: App) -> str { if a.edit is .Some(e) { e.input.text.clone() } else { "" } }
+
+/// The steps of tests/go/against_test.go, in the same order, for tests/against_go.py: `--timing
+/// PAGE against`, `rest` to stay open for its memory to be read, or `keys:N` to type N keys and end.
+fn time_against(page: str, what: str) needs { World, ui.WindowHost } fails { grove.core.Error } {
+    let app = match try launch() { .Ok(a) => move a, .Err(e) => fail e.clone() }
+    let s = Shown { app: move app, still: true }
+    let r = ui.app.Runner.open_headless<Win, Msg>()
+    defer r.close()
+    r.set_quit_policy(.Explicit)
+    r.set_idle_wait_ms(0)
+    let folder = fonts_dir()
+    set_fonts(mut r, mut s.app, folder)
+    let jobs = Jobs {}
+    let a = now_us()
+    frame(mut r, mut s)
+    let b = now_us()
+    turn(mut r, mut s, mut jobs, folder)
+    let c = now_us()
+    frame(mut r, mut s)
+    std.sys.Stdio.eprintln("first drawing_us=${b - a + now_us() - c}")
+    if what == "rest" { std.time.sleep(std.time.millis(4000)); end_jobs(move jobs); return }
+    let began = now_us()
+    s.app.show(Place { screen: .Page, name: page.clone() })
+    turn(mut r, mut s, mut jobs, folder)
+    frame(mut r, mut s)
+    let opened = now_us() - began
+    edit_fourth(mut s.app)
+    s.app.text(" ")
+    turn(mut r, mut s, mut jobs, folder)
+    frame(mut r, mut s)
+    if what.starts_with("keys:") {
+        for i in 0..what[5..].parse_u64() ?? 0 {
+            if i % 2 == 0 { s.app.text("x") } else { s.app.key(read_key("Backspace")) }
+            turn(mut r, mut s, mut jobs, folder)
+            frame(mut r, mut s)
+        }
+        end_jobs(move jobs)
+        return
+    }
+    let keys: Vec<i64> = []
+    for i in 0..200 {
+        let from = now_us()
+        if i % 2 == 0 { s.app.text("x") } else { s.app.key(read_key("Backspace")) }
+        turn(mut r, mut s, mut jobs, folder)
+        frame(mut r, mut s)
+        keys.push(now_us() - from)
+    }
+    let right = true
+    let holds: Vec<i64> = []
+    let nexts: Vec<i64> = []
+    for i in 0..20 {
+        if i % 2 == 0 { s.app.text("x") } else { s.app.key(read_key("Backspace")) }
+        turn(mut r, mut s, mut jobs, folder)
+        frame(mut r, mut s)
+        let from = now_us()
+        let saved = s.app.save(true)
+        holds.push(now_us() - from)
+        if !saved { right = false }
+        from = now_us()
+        s.app.text("y")
+        turn(mut r, mut s, mut jobs, folder)
+        frame(mut r, mut s)
+        nexts.push(now_us() - from)
+        s.app.key(read_key("Backspace"))
+        turn(mut r, mut s, mut jobs, folder)
+        frame(mut r, mut s)
+    }
+    // All typed so far is one step; from here each key is its own.
+    s.app.key(read_key("Cmd+z"))
+    turn(mut r, mut s, mut jobs, folder)
+    frame(mut r, mut s)
+    // The block ends with #tag: a word after it changes only the text, a letter on it the tag too.
+    let undone: Vec<i64> = []
+    for more in [" x", "x"] {
+        let undos: Vec<i64> = []
+        for _ in 0..20 {
+            let was = typed_text(s.app)
+            s.app.text(more)
+            turn(mut r, mut s, mut jobs, folder)
+            frame(mut r, mut s)
+            let from = now_us()
+            s.app.key(read_key("Cmd+z"))
+            turn(mut r, mut s, mut jobs, folder)
+            frame(mut r, mut s)
+            undos.push(now_us() - from)
+            if typed_text(s.app) != was { right = false }
+        }
+        undone.push(middle(move undos))
+    }
+    let hold = middle(move holds)
+    std.sys.Stdio.eprintln("open_us=$opened key_us=${middle(move keys)} hold_us=$hold disk_us=$hold next_us=${middle(move nexts)} undo_us=${undone[0]} untag_us=${undone[1]} typed=$right")
+    end_jobs(move jobs)
+}

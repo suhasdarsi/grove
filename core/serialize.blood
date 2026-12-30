@@ -57,6 +57,14 @@ fn Doc.write_under(d: Doc, parent: u32, depth: i64, parent_width: i64, parent_in
             continue
         }
         let indent = d.indent_for(b, depth, parent_width, parent_indent, prev)
+        // Most blocks are as they were read, and where they were: their lines go out as they are.
+        if !b.edited && b.head.len() > 0 && std.bytes.eq(indent, b.indent) {
+            put_lines(mut out, b.head, d.newline)
+            put_lines(mut out, b.tail, d.newline)
+            if b.children.len() > 0 { d.write_under(id, depth + 1, width(indent), indent.view_of(), last, mut out) }
+            prev = .Some(move indent)
+            continue
+        }
         let head = d.head_at(b, indent.view_of(), id == last)
         put_lines(mut out, head, d.newline)
         put_lines(mut out, b.tail, d.newline)

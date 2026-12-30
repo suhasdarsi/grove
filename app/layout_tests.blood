@@ -2,9 +2,11 @@
 namespace grove.app
 
 /// Every row: where it is, and the words set on its lines.
-fn placed(a: App) -> str {
+fn placed(mut a: App) -> str {
     let out = ""
-    for r in a.rows.clone() {
+    for i in 0..a.rows.len() {
+        a.need_lines(i)
+        let r = a.rows[i].clone()
         out = "$out${r.page}.${r.block} y=${r.y} h=${r.h} x=${r.tx} ${r.open} ${r.kids}"
         if r.kind == .Block {
             for line in a.laid[r.laid.to_u64()].lines.clone() {
@@ -24,10 +26,10 @@ fn Sit.compared(mut h: Sit, text: str) needs { World } {
         std.text.push_scalar(mut key, c)
         if key == "<" { h.a.key(read_key("Backspace")) } else { h.a.text(key) }
         h.a.layout()
-        let fast = placed(h.a)
+        let fast = placed(mut h.a)
         h.a.stale = true
         h.a.layout()
-        assert placed(h.a) == fast
+        assert placed(mut h.a) == fast
     }
     h.go()
 }
@@ -49,10 +51,10 @@ test "typing that changes one block's lines lays that row alone, and no differen
             for k in ["Left", "Left", "Shift+Left", "Shift+Left", "Home", "Right", "Shift+End", "End"] {
                 h.a.key(read_key(k))
                 h.a.layout()
-                let fast = placed(h.a)
+                let fast = placed(mut h.a)
                 h.a.stale = true
                 h.a.layout()
-                assert placed(h.a) == fast
+                assert placed(mut h.a) == fast
             }
         }
         // Most of those keys changed no more than their block's lines.
@@ -64,10 +66,10 @@ test "typing that changes one block's lines lays that row alone, and no differen
 /// Paints, and says whether what is shown is what laying it all afresh gives.
 fn Sit.fits(mut h: Sit) -> bool needs { World } {
     h.a.paint()
-    let shown = placed(h.a)
+    let shown = placed(mut h.a)
     h.a.forget_layout()
     h.a.paint()
-    placed(h.a) == shown
+    placed(mut h.a) == shown
 }
 
 test "a page is laid again when the room for it changes: the window, the find bar, the sidebar" {
@@ -76,10 +78,10 @@ test "a page is laid again when the room for it changes: the window, the find ba
         let long = "- a line long enough that it has to be broken in two or more when the window it is shown in is made narrow, as this one will be\n- and another\n"
         let h = begin(home, [("pages/p.md", long)])?
         h.page("p")
-        let wide = placed(h.a)
+        let wide = placed(mut h.a)
         h.a.w = 700.0
         assert h.fits()
-        assert placed(h.a) != wide
+        assert placed(mut h.a) != wide
         // Typing after a resize lays its own row in the new room.
         assert h.at("and another")
         h.a.w = 900.0
@@ -91,6 +93,143 @@ test "a page is laid again when the room for it changes: the window, the find ba
             h.a.key(read_key(k))
             assert h.fits()
         }
+        clear_folder(home)
+    } }
+}
+
+/// Blocks near the width of a line, with everything that can make one wider or narrower than its
+/// text.
+fn edge_page() -> str {
+    let out = "- #Book\n"
+    let ends = ["", " #tag", " #book", " #2026-12-04", " [[link]]", " [[Dune]] [[Dune]]", " **bold**", " _it_", " ~~no~~ #tag", " `code`", " ((11111111-1111-1111-1111-111111111111))", " [#A]", " é", " \\#no", " #[[two words]]", " (#tag)", " W#tag", " ==MMMM==", " **#book**", " _#tag_", " **x** #Book"]
+    for end in ends { for n in 0..24 {
+        let line = "TODO "
+        if n % 3 != 0 { line = if n % 3 == 1 { "" } else { "Mi" } }
+        for k in 0..24 + n * 2 { line = "$line${if k % 7 == 6 { " " } else if n % 2 == 0 { "m" } else { "i" }}" }
+        out = "$out${if n % 4 == 3 { "\t" } else { "" }}- $line$end\n"
+    } }
+    "$out- # Heading\n- > quote\n- TODO ## both\n-\n- one\n  two\n- the one named\n  id:: 11111111-1111-1111-1111-111111111111\n"
+}
+
+test "a row whose lines were left has the place and height that laying them gives" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", edge_page()), ("pages/Book.md", "icon:: book\n\n- {{field}}\n\t- Author:\n"), ("pages/Dune.md", "#Book\n\n- sand\n")])?
+        h.page("p")
+        let (left, laid): (u64, u64) = (0, 0)
+        for wide in [1100.0f32, 900.0, 760.0, 700.0, 640.0] {
+            h.a.w = wide
+            h.a.paint()
+            for i in 0..h.a.rows.len() {
+                if h.a.rows[i].kind != .Block { continue }
+                if h.a.rows[i].laid != NONE { laid += 1; continue }
+                left += 1
+                h.a.need_lines(i)
+                let r = h.a.rows[i].clone()
+                let wraps = if h.a.laid[r.laid.to_u64()].lines.len() == 1 { "" } else { h.a.text_of(r.page, r.block) }
+                assert wraps == ""
+                assert r.h == r.ty + h.a.laid[r.laid.to_u64()].height() + ROW_GAP
+            }
+        }
+        // Both ways are met, and most of what fits is told without laying it.
+        assert left > 300
+        assert laid > 300
+        clear_folder(home)
+    } }
+}
+
+test "a long page lays only what is shown, and the same as it would all" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let page = ""
+        for i in 0..600 { page = "$page${if i % 10 == 0 { "" } else { "\t" }}- block $i with **bold**, a [[link]]\n" }
+        let h = begin(home, [("pages/p.md", page)])?
+        h.page("p")
+        assert h.a.laid.len() < 100
+        h.a.wheel(500.0, -6000.0)
+        h.a.paint()
+        let r = h.a.rows[h.a.row_at(300.0) ?? 0].clone()
+        assert r.laid != NONE
+        assert h.a.text_of(r.page, r.block).starts_with("block ")
+        clear_folder(home)
+    } }
+}
+
+/// What is shown is what laying everything gives.
+fn Sit.true_to_page(mut h: Sit) -> bool {
+    h.a.layout()
+    let fast = placed(mut h.a)
+    h.a.stale = true
+    h.a.layout()
+    placed(mut h.a) == fast
+}
+
+fn tag_counts(mut a: App) -> str { let out = ""; for t in a.tag_list() { out = "$out${t.name} ${t.pages} ${t.blocks}\n" }; out }
+
+/// The tags offered are the ones there.
+fn Sit.true_tags(mut h: Sit) -> bool {
+    let offered = tag_counts(mut h.a)
+    h.a.tags_turn = -1
+    tag_counts(mut h.a) == offered
+}
+
+test "undoing and redoing shows what laying everything does, whatever the edit was" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", TYPED_ON), ("pages/Book.md", "- {{field}}\n\t- Author:\n\t- Status:\n"), ("pages/Other.md", "- [[p]] from elsewhere\n")])?
+        h.page("p")
+        let single: u64 = 0
+        for start in ["# A heading", "plain words", "TODO a task", "> a quote", "Dune", "Author: someone", "see ((", "the one named", "last words"] {
+            for words in [" x", " enough words that this line has to be broken in two, and then again, at least once more, to be sure of it", " #new", " [[New one]]", " #Book", "\n"] {
+                assert h.at(start)
+                h.a.key(read_key("End"))
+                if words == "\n" { h.a.key(read_key("Enter")) } else { h.a.text(words) }
+                assert h.true_to_page()
+                h.go()
+                for k in ["Cmd+z", "Cmd+Shift+z", "Cmd+z"] {
+                    h.a.key(read_key(k))
+                    if h.a.retype is .Some(_) { single += 1 }
+                    assert h.true_to_page()
+                    assert h.true_tags()
+                    h.go()
+                }
+            }
+        }
+        // Undoing words alone lays one row.
+        assert single > 30
+        clear_folder(home)
+    } }
+}
+
+fn capitals(s: str) -> str {
+    let out: Vec<u8> = []
+    let b: [u8] = s
+    for c in b { out.push(if c >= 'a' && c <= 'z' { c - 32 } else { c }) }
+    std.text.from_utf8_lossy(out)
+}
+
+test "what lets blocks be passed over loses no reference" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let names = ["Dune", "dune messiah", "Élan", "2026 plan", "K", "Q3/Plan", "a b", "日本", "2026_12_04", "İx"]
+        let text = ""
+        for n in names { for way in [n.clone(), grove.core.lower(n), capitals(n)] { text = "$text- see [[$way]] now\n- see $way now\n- #[[$way]]\n- none\n" } }
+        text = "$text- [[Dec 4th, 2026]]\n- 2026-12-04\n- [[Friday, 04-12-2026]]\n- [[\u{212A}]]\n- [[E\u{301}lan]]\n"
+        let h = begin(home, [("pages/p.md", text), ("journals/2026_12_04.md", "- a day\n")])?
+        let found: u64 = 0
+        for i in 0..h.a.g.pages.len() {
+            let (name, date) = (h.a.g.pages[i].name.clone(), h.a.g.pages[i].date.clone())
+            for linked in [true, false] {
+                let sought = Sought { name: name.clone(), low: grove.core.lower(name), day: grove.core.day_spellings(date, h.a.g.format), linked }
+                let (slow, fast): (Vec<(u32, u32)>, Vec<(u32, u32)>) = ([], [])
+                for p in 0..h.a.g.pages.len() { h.a.find_refs(p.to_u32(), NONE, sought, mut slow) }
+                let quick = sought.clone().quick()
+                for p in 0..h.a.g.pages.len() { h.a.find_refs(p.to_u32(), NONE, quick, mut fast) }
+                assert fast == slow
+                found += slow.len()
+            }
+        }
+        assert found > 40
         clear_folder(home)
     } }
 }

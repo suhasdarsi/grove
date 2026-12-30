@@ -34,6 +34,7 @@ fn App.take_sheet(mut a: App, i: u64) {
     a.unlinked_open = s.unlinked_open
     a.rows = s.rows.clone()
     a.at = i
+    a.written_at = NONE.to_u64()
     a.stale = true
 }
 

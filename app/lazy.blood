@@ -1,0 +1,175 @@
+/// Rows whose lines are not laid until something asks for them. A page of any length opens by
+/// laying what is on the screen: of the other blocks only the height is needed, and one that
+/// surely fits on one line has the height of one. What is not sure is laid at once, so every
+/// row's place is exact and nothing moves when it comes into view.
+namespace grove.app
+
+/// The widths a block's text is held against: of each ASCII character in the body's face, and the
+/// widest of it in any face bold and italic words take.
+priv struct Widest {
+    face: u8 = 0
+    size: f32 = 0.0
+    rev: u64 = 0
+    looks: u64 = 0
+    plain: Vec<f32> = []
+    any: Vec<f32> = []
+    /// What a tag's own name and icon add to its text, by the tag, and whether it is drawn as
+    /// it is written.
+    tags: Map<str, (f32, bool)> = Map.new<str, (f32, bool)>()
+}
+
+/// More than adding widths in another order can differ by.
+const SURE: f32 = 1.0
+
+/// Makes the widths ready for the rows about to be laid.
+fn App.ready_widest(mut a: App) {
+    let st = a.look.ts.body
+    let face = a.look.face(st.family, st.weight)
+    let table = a.m.table(face, st.size)
+    let k = a.widest
+    if k.face == face && k.size == st.size && k.rev == a.m.rev && k.looks == a.looks && k.plain.len() > 0 { return }
+    a.widest = Widest { face, size: st.size, rev: a.m.rev, looks: a.looks, plain: a.m.widths(table) }
+}
+
+/// Asks for the faces words are most set in, so that their widths are known before a page is laid
+/// and not after it.
+fn App.ready_faces(mut a: App) {
+    let st = a.look.ts.body
+    let _ = a.m.table(a.look.face(st.family, st.weight), st.size)
+    if a.m.tables_known() { return }
+    let bold = if st.weight < 600 { 600u32 } else { st.weight }
+    for f in [a.look.face(st.family, bold), a.look.face(st.family, st.weight, true), a.look.face(st.family, bold, true)] { let _ = a.m.table(f, st.size) }
+}
+
+/// The widest each character is in the faces of words with marks. Only a page that has such words
+/// asks for those faces.
+fn App.ready_any(mut a: App) {
+    if a.widest.any.len() > 0 { return }
+    let st = a.look.ts.body
+    let bold = if st.weight < 600 { 600u32 } else { st.weight }
+    let out = a.widest.plain.clone()
+    for f in [a.look.face(st.family, bold), a.look.face(st.family, st.weight, true), a.look.face(st.family, bold, true)] {
+        let table = a.m.table(f, st.size)
+        let one = a.m.widths(table)
+        for i in 0..out.len() { out[i] = std.f32.max(out[i], one[i]) }
+    }
+    a.widest.any = move out
+}
+
+// What a character of a block's text says of it.
+const WORDS: u8 = 1
+/// Code, an escape, or a line's end: what is shown is not told from the text.
+const UNSURE: u8 = 2
+const MARKS: u8 = 4
+const LINE: u8 = 8
+const HASH: u8 = 16
+const OPEN: u8 = 32
+
+const KINDS: [u8; 128] = char_kinds()
+
+fn char_kinds() -> [u8; 128] {
+    let out: [u8; 128] = [WORDS; 128]
+    for c in 0..32u64 { out[c] = UNSURE }
+    out[127] = UNSURE
+    out[32] = 0
+    for c in b"`\\" { out[c.to_u64()] = UNSURE }
+    for c in b"*~^=" { out[c.to_u64()] = WORDS | MARKS }
+    for c in b"([" { out[c.to_u64()] = WORDS | OPEN }
+    out[95] = WORDS | MARKS | LINE
+    out[35] = WORDS | HASH
+    out
+}
+
+/// Whether a block at rest is one line in `room`, told from its text alone. False when it is not
+/// sure: the text is plain ASCII with links, simple tags, bold or italic, and no wider than the
+/// room even if none of its marks were hidden.
+fn App.one_line(mut a: App, text: str, room: f32) -> bool {
+    let b: [u8] = text
+    let n = b.len()
+    // Nothing is this narrow, so most long blocks are told without being read.
+    if n == 0 || n.to_f32() * 2.0 > room { return false }
+    let w: f32 = 0.0
+    let kinds: u8 = 0
+    let plain = a.widest.plain.view_of()
+    for c in b {
+        if c >= 128u8 { return false }
+        kinds |= KINDS[c.to_u64()]
+        w += plain[c.to_u64()]
+    }
+    if kinds & UNSURE != 0 || kinds & WORDS == 0 { return false }
+    let (marks, tags) = (kinds & MARKS != 0, kinds & HASH != 0)
+    // A _ can be a tag's own or the mark that ends it: which takes reading them.
+    if tags && kinds & LINE != 0 { return false }
+    if marks {
+        a.ready_any()
+        w = 0.0
+        let any = a.widest.any.view_of()
+        for c in b { w += any[c.to_u64()] }
+    }
+    if kinds & OPEN != 0 {
+        for i in 1..n {
+            if b[i - 1] == '(' && b[i] == '(' || b[i - 1] == '[' && b[i] == '#' { return false }
+            if b[i - 1] == '[' && b[i] == '[' { w += icon_room(a.widest.size) }
+        }
+    }
+    if w + SURE > room { return false }
+    if !tags { return true }
+    for i in 0..n {
+        if b[i] != '#' { continue }
+        if i + 1 < n && b[i + 1] == '[' { return false }
+        let end = grove.core.tag_end(text, i + 1)
+        if end > i + 1 {
+            let (more, same) = a.tag_adds(text[i..end])
+            // In bold, another name is wider than was reckoned.
+            if marks && !same { return false }
+            w += more
+        }
+        if w + SURE > room { return false }
+    }
+    true
+}
+
+/// How much wider `#tag` may be drawn than it is written: its icon, and the name of its page.
+fn App.tag_adds(mut a: App, written: view str) -> (f32, bool) {
+    if a.widest.tags.get_view(written) is .Some(w) { return w.to_owned() }
+    let st = a.look.ts.body
+    let key = written.to_owned()
+    let name = key[1..].clone()
+    let shown = no_break(a.named(name).name)
+    let same = shown == name
+    let w = icon_room(st.size) + std.f32.max(0.0, a.wide(shown, st) - a.wide(key, st))
+    a.widest.tags.insert(move key, (w, same))
+    (w, same)
+}
+
+/// Places row `i` at `y` without laying its lines, when it is a block at rest that is sure to be
+/// one line. False when it has to be laid.
+fn App.place_unlaid(mut a: App, i: u64, y: f32, w: f32) -> bool {
+    let r = a.rows[i]
+    if r.kind != .Block || r.label.len() > 0 || r.field.len() > 0 || a.is_edited(r) { return false }
+    let text = a.block(r.page, r.block).content.clone()
+    let tx = a.text_left(r.depth)
+    // Capitals begin a task's marker, a # a heading, and a > a quote.
+    let first = byte_at(text, 0)
+    if first == '#' && prefix_of(text).level > 0 || first == '>' { return false }
+    if first >= 'A' && first <= 'Z' && marker(text).len() > 0 {
+        let pre = prefix_of(text)
+        if pre.level > 0 || pre.quote { return false }
+        tx += CHECK
+    }
+    if !a.one_line(text, std.f32.max(w - tx - a.gutter(), 60.0)) { return false }
+    a.rows[i].y = y
+    a.rows[i].tx = tx
+    a.rows[i].ty = 0.0
+    a.rows[i].h = a.look.ts.body.line + ROW_GAP
+    a.rows[i].laid = NONE
+    true
+}
+
+/// Lays the lines of row `i` if they were left. Anything that reads a row's lines asks this first.
+fn App.need_lines(mut a: App, i: u64) {
+    if a.rows[i].laid != NONE || a.rows[i].kind != .Block { return }
+    let (_, w) = a.column()
+    let r = a.rows[i].clone()
+    a.rows[i].laid = a.lay_block(r, false, std.f32.max(w - r.tx - a.gutter(), 60.0))
+}

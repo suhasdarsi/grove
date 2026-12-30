@@ -324,6 +324,7 @@ pub fn Block.derive(mut b: Block) {
     let refs = collect_refs(b.content, b.props)
     b.page_refs = refs.pages.clone()
     b.block_refs = refs.blocks.clone()
+    b.text_tags = if b.pre { [] } else { scan_tags(b.content) }
 }
 
 pub struct Marker {

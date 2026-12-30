@@ -17,6 +17,9 @@ longer lose or misreport anything.
 - Bullets start on the heading's left edge, and so do the icons of linked and
   unlinked references, so a page reads as one column. Text follows its bullet
   as before, a little further right.
+- Long pages open several times faster, and undoing words on one is quicker:
+  what is off the screen is laid out when it is scrolled to. A large library
+  starts sooner.
 
 ### Added
 

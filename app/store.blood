@@ -235,7 +235,16 @@ fn App.stamp_now(mut a: App, path: str) -> str needs { World } {
 }
 
 fn App.stamp_files(mut a: App) needs { World } {
-    for i in 0..a.files.len() { if a.g.pages[i].has_file() { a.files[i].stamp = stamp_with("${a.g.dir}/${a.g.pages[i].file}", a.files[i].base.view_of()) } }
+    let dir = a.g.dir.clone()
+    let paths: Vec<str> = [if p.has_file() { "$dir/${p.file}" } else { "" } for p in a.g.pages]
+    let seen: Vec<str> = std.tasks.par_map_dynamic(paths.view_of(), 32) { path => if path.len() == 0 { "" } else { seen_of(path).0 } }
+    // What disk each of the two folders is on is asked once.
+    let plain: Vec<bool> = [grove.core.Drives.plain("$dir/$sub") for sub in ["journals", "pages"]]
+    for i in 0..a.files.len() {
+        if paths[i].len() == 0 { continue }
+        let sums = seen[i].len() > 0 && plain[if a.g.pages[i].journal { 0 } else { 1 }]
+        a.files[i].stamp = if sums { "${seen[i]} ${sum_of(a.files[i].base.view_of())}" } else { seen[i].clone() }
+    }
     a.watch_at = a.now + WATCH_MS
 }
 

@@ -1011,9 +1011,11 @@ fn App.ring_at(a: App, zone: Zone, rows: bool, late: bool = false) -> Option<Par
     let top = r.y - a.scroll
     match f.part {
         "" => {
-            if r.laid == NONE { return .None }
+            // A block whose lines are not laid is one line.
+            if r.laid == NONE && r.kind != .Block { return .None }
+            let tall = if r.laid == NONE { a.look.ts.body.line } else { a.laid[r.laid.to_u64()].height() }
             let left = if r.label == "title" { cx + a.gutter() } else { cx + a.text_left(r.depth) }
-            part.ring = Area { x: left - 8.0, y: top + r.ty - 3.0, w: cx + cw - a.gutter() + 8.0 - left + 8.0, h: a.laid[r.laid.to_u64()].height() + 6.0 }
+            part.ring = Area { x: left - 8.0, y: top + r.ty - 3.0, w: cx + cw - a.gutter() + 8.0 - left + 8.0, h: tall + 6.0 }
             .Some(part)
         }
         "cell" => { part.ring = a.cell_area(i, f.nth); part.round = 0.0; .Some(part) }

@@ -45,7 +45,9 @@ fn Sit.spills(mut h: Sit) -> (str, bool) {
     let space = h.a.wide(" ", h.a.look.ts.body)
     let end = w - h.a.gutter() + space + 0.5
     let (out, broken) = ("", false)
-    for r in h.a.rows.clone() {
+    for i in 0..h.a.rows.len() {
+        h.a.need_lines(i)
+        let r = h.a.rows[i].clone()
         if r.kind != .Block { continue }
         let lines = h.a.laid[r.laid.to_u64()].lines.clone()
         if lines.len() > 1 { broken = true }

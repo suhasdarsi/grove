@@ -14,6 +14,7 @@
 - CLI against recorded answers: `blood build grove.cli.main --release -o P`, `python3 tests/differential.py P`, `tests/differential_graph.py P` (`--record` rewrites `tests/expected/`)
 - exFAT/FAT32 images: `python3 tests/disks.py [test path]` or `-- <cmd>` (runs it with TMPDIR there)
 - Typing speed, and that a day costs about what a page does: `python3 tests/typing_time.py`
+- Speed beside the last Go version (needs go; nothing else busy): `python3 tests/against_go.py [--runs N] [--sizes N,..]`; its Go half is `tests/go/`
 - Menu bar, real AppKit menus with no window: `python3 tests/menus.py`. What macOS is told for VoiceOver, likewise: `python3 tests/screen_reader.py`
 - Concurrency and memory, black box: `python3 tests/memory.py P [--large N]` (`ONLY=<part of a test's name>`; also under `tests/disks.py --`)
 - Package: `python3 packaging/package.py --out D`; then `python3 tests/update.py D [--from Grove.app]...` (published apps to update from)
@@ -28,6 +29,7 @@
   - Readers, one each: `tagscan`, `fence`, `tagindex`. Supertags: `supertag`, `starter`, `fieldtype`, `fieldedit`, `fieldrename`, `reference`, `tagdelete`, `migrate`, `icons`.
 - `cli/` — the twig command (JSON; contract in SPEC.md). `memory.blood` + `memory_more.blood` are `remember`, `recall`, `memory`. `guide.md` is its help and Claude Code's skill. `Twig cli …` runs it too.
 - `app/` — the UI. `state` + `act` (pure), `store` (disk, `Effect`s), `follow` (reload), `rows`/`scene`/`paint` (what is drawn), `window` (draw, input), `main` (entry, `--shot`, `--timing`).
+  - `lazy` (a row's place and height told without laying its lines: `need_lines(i)` before reading `laid`).
   - `edit`, `input`, `inline`, `layout`, `metrics`; `menu`, `panes` (right sidebar), `lists` (All pages, Trash), `table`, `types`, `definition`, `reference`, `diagrams`.
   - `submenu` (nested menus: made again from the act that opened them), `options` (a select field's option chips), `found` (search rows), `tips` (tooltips).
   - `focus` (Tab, F6, arrows and the ring: a stop is a hit's row and `part_id`, so a new control is reached once it has a hit with a tip), `spoken` (the tree and messages for a screen reader; made only while `App.listens`; a node's id says what it is, as macOS is told of a move only when the id under the keys changes).
@@ -53,7 +55,8 @@
 - Text slices are bytes and trap inside a character: compare `[u8]` when the byte may not be ASCII.
 - `assert` shows values only inside a test body.
 - UI: system sans; note bodies and code may be Paper Mono.
-- Single-row relayout while typing (`rows.blood`, `retype`); `layout_tests` compares it with a full layout.
+- Single-row relayout while typing, undoing and redoing words (`rows.blood`, `retype`); `layout_tests` compares it with a full layout.
+- `Block.text_tags` is filled by `derive`: after changing a block's text, `set_content` or `touch` it.
 - A `Name: value` line is a field only where a tag on its block/page defines it. Tag chips use NBSP.
 - Unedited files are never rewritten; block edits change only their lines.
 - A failed save leaves the page unsaved: rename, delete, tag conversion refuse.

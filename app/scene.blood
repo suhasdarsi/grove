@@ -110,10 +110,18 @@ fn App.paint_note(mut a: App) {
     a.frame.layer(Area { x: left, y: 0.0, w: wide, h: a.h })
     let chosen: Option<(u64, u64)> = if a.at == a.active { a.chosen_rows() } else { .None }
     let written: Option<(f32, f32)> = .None
-    for i in 0..a.rows.len() {
+    // Each row begins where the one before it ends: the first in sight is found by halves.
+    let first: u64 = 0
+    let past = a.rows.len()
+    while first < past {
+        let mid = (first + past) / 2
+        if a.rows[mid].y + a.rows[mid].h < a.scroll { first = mid + 1 } else { past = mid }
+    }
+    for i in first..a.rows.len() {
         let top = a.rows[i].y - a.scroll
         if top > a.h { break }
         if top + a.rows[i].h < 0.0 { continue }
+        a.need_lines(i)
         let r = a.rows[i].clone()
         a.frame.row = i
         if chosen is .Some(range) {
@@ -1369,6 +1377,7 @@ fn App.press_line(mut a: App, clicks: u32, shift: bool) {
 /// A place in a row's text, and the row.
 fn App.text_at(mut a: App, row: u64, x: f32, y: f32) -> u64 {
     let (cx, _) = a.column()
+    a.need_lines(row)
     let r = a.rows[row].clone()
     if r.laid == NONE { return 0 }
     let l = a.laid[r.laid.to_u64()].clone()
@@ -1377,6 +1386,7 @@ fn App.text_at(mut a: App, row: u64, x: f32, y: f32) -> u64 {
 }
 
 fn App.press_text(mut a: App, row: u64, x: f32, y: f32, clicks: u32, shift: bool, cmd: bool) {
+    a.need_lines(row)
     let r = a.rows[row].clone()
     let (cx, _) = a.column()
     let l = a.laid[r.laid.to_u64()].clone()

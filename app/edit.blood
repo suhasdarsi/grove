@@ -53,7 +53,9 @@ fn App.sync(mut a: App, was_at: u64) {
         // The step holds the page as it was before this run.
         let step = a.step_now()
         step.caret = was_at
+        let fresh = a.tags_turn == a.turns.to_i64()
         a.keep_step(move step)
+        a.tags_before = if fresh { .Some((a.tags_turn, a.undo.len() - 1)) } else { .None }
         if a.edit.take() is .Some(now) { now.typing = true; a.edit = .Some(move now) }
     }
     if was.len() == 0 && e.input.text == ">" { a.field_at = .Some((e.page, e.block)) }
@@ -261,6 +263,7 @@ fn App.put_text(mut a: App, t: str) {
 /// Up and Down keep the x they began at, through the lines of a block and into the next one.
 fn App.up_down(mut a: App, at: u64, up: bool, keep: bool) {
     let .Some(e) = a.edit.clone() else { return }
+    a.need_lines(at)
     let r = a.rows[at].clone()
     let l = a.laid[r.laid.to_u64()].clone()
     let (line, x0) = l.caret(e.input.caret)
@@ -289,7 +292,9 @@ fn App.up_down(mut a: App, at: u64, up: bool, keep: bool) {
     let t = a.rows[j].clone()
     a.edit_at(t.page, t.block, 0)
     a.layout()
-    let Some_t = a.rows[a.row_of(t.page, t.block) ?? j].clone()
+    j = a.row_of(t.page, t.block) ?? j
+    a.need_lines(j)
+    let Some_t = a.rows[j].clone()
     let tl = a.laid[Some_t.laid.to_u64()].clone()
     let to = tl.nearest(if up { tl.lines.len() - 1 } else { 0 }, x - Some_t.tx)
     if a.edit.take() is .Some(e) { e.input.put(to); e.goal = x; a.edit = .Some(move e) }
