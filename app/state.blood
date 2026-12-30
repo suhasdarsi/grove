@@ -105,7 +105,8 @@ pub struct Trashed { entry: grove.core.Recycled, name: str, favorite: Option<u64
 /// Work for outside the app's own state, done in order by the one who runs it.
 pub enum Effect {
     Copy { text: str }
-    Paste
+    /// `whole` puts all of it in one block.
+    Paste { whole: bool }
     OpenUrl { url: str }
     Reveal { path: str }
     Quit

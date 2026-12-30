@@ -20,12 +20,14 @@ longer lose or misreport anything.
 - Long pages open several times faster, and undoing words on one is quicker:
   what is off the screen is laid out when it is scrolled to. A large library
   starts sooner.
-
 - Search in the app finds every word you type, in any order, as
-  `twig search --words` does. What has the words just as typed comes first. It says how many blocks it
-  found, and shows the rest when asked; it used to stop at 20 without a word.
+  `twig search --words` does. What has the words just as typed comes first. It
+  says how many blocks it found, and shows the rest when asked; it used to stop
+  at 20 without a word.
 - Search looks in the fields of pages and blocks too, and so does
   `twig search --words`. A page's header counts, so a page is found by its tag.
+- Several plain lines pasted into a block become one block each, in one step of
+  undo. ⇧⌘V keeps them in one block.
 
 ### Added
 

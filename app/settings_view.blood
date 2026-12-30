@@ -127,10 +127,11 @@ fn App.set_shortcuts(mut a: App, mut rows: Vec<Row>) {
     else if q.len() == 0 { rows.push(Row { kind: .Buttons, h: 48.0, buttons: [Button { label: "Restore default shortcuts", act: Act.RestoreKeys }] }) }
 }
 
-const FIXED_KEYS: [(str, str, str); 8] = [
+const FIXED_KEYS: [(str, str, str); 9] = [
     ("App & window", "Quit, hide, minimise, close", "⌘ Q   ⌘ H   ⌘ M   ⌘ W"), ("Navigate", "Sidebar, journals, open tasks, day before and after (no text focused)", "t l   g j   g t   g p   g n")
     ("Navigate", "Next and previous control", "⇥   ⇧ ⇥"), ("Navigate", "The same while writing", "⌃ ⇥   ⌃ ⇧ ⇥"), ("Navigate", "Open the menu of what has focus", "⌃ ↩   ⇧ F10")
     ("Editing", "New block, indent, outdent, choose the block", "↩   ⇥   ⇧ ⇥   ⎋"), ("Editing", "Undo, redo", "⌘ Z   ⇧ ⌘ Z")
+    ("Editing", "Paste as one block", "⇧ ⌘ V")
     ("Chosen blocks", "Choose more, copy, cut, paste as Markdown, delete", "⇧ ↑   ⇧ ↓   ⌘ C   ⌘ X   ⌘ V   ⌫")
 ]
 

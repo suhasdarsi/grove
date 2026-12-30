@@ -674,7 +674,7 @@ fn App.all_saved(mut a: App) -> bool needs { World } {
 fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
     let dir = a.g.dir.clone()
     match e {
-        .Copy { .. } | .Paste | .Quit | .Fonts | .Tool { .. } | .StopUpdate => rest.push(e.clone())
+        .Copy { .. } | .Paste { .. } | .Quit | .Fonts | .Tool { .. } | .StopUpdate => rest.push(e.clone())
         .OpenUrl { url } => {
             if !grove.core.is_web(url) || !run_open([url.clone()]) { a.say("Could not open $url") }
         }

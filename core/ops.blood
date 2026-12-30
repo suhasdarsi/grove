@@ -285,6 +285,20 @@ pub fn Doc.paste(mut d: Doc, at: [u64], text: str) fails { Error } {
     }
 }
 
+/// Adds a block for each text after block `b`, or as its first children. Answers the last one.
+pub fn Doc.put_blocks(mut d: Doc, b: u32, texts: [str], inside: bool) -> u32 {
+    let place = d.locate(d.path_of(b) ?? [])
+    let .Some(p) = place else { return b }
+    let (parent, i) = if inside { (b, 0u64) } else { (p.parent, p.index + 1) }
+    let last = b
+    for t in texts {
+        last = d.add(Block.made(t.clone()))
+        d.insert_child(parent, i, last)
+        i += 1
+    }
+    last
+}
+
 /// Copies a block of another page, with everything under it, as new blocks of this one.
 pub fn Doc.graft(mut d: Doc, from: Doc, id: u32) -> u32 {
     let b = from.at(id)

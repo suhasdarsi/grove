@@ -1,0 +1,136 @@
+/// Pasting plain text: a block for each line, or with ⇧ all of it in one.
+namespace grove.app
+
+/// The page as it is written, and read again as it was.
+fn Sit.kept(mut h: Sit) -> str needs { World } {
+    let text = h.file("pages/P.md")
+    let now: Vec<str> = []
+    let d = h.a.doc(h.a.page_named("P"))
+    d.walk { id, path => now.push("${path.len()} ${d.at(id).content}") }
+    let again: Vec<str> = []
+    let e = grove.core.parse(text)
+    e.walk { id, path => again.push("${path.len()} ${e.at(id).content}") }
+    if now == again { text } else { "read again it is not the same: $again" }
+}
+
+test "each line pasted is a block, where Enter would put it, in one step" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/P.md", "- one two\n- open\n\t- kid\n- shut\n  collapsed:: true\n\t- hidden\n- [[Q]]\n"), ("pages/Q.md", "- under [[P]]\n")])?
+        h.page("P")
+        // In the middle of a line: before and after stay on the first and the last.
+        assert h.at("one two")
+        h.key("Cmd+Left")
+        for _ in 0..4u64 { h.key("Right") }
+        h.a.paste("café\r\n\r\n  \t庭 second  \nTODO third\n1. last\n")
+        h.go()
+        let got = h.kept()
+        assert got.starts_with("- one café\n- 庭 second\n- TODO third\n- 1. lasttwo\n- open\n")
+        assert h.typed() == "1. lasttwo" && h.caret() == 7
+        h.key("Cmd+z")
+        assert h.kept().starts_with("- one two\n- open\n") && h.typed() == "one two" && h.caret() == 4
+        h.key("Shift+Cmd+z")
+        assert h.kept().starts_with("- one café\n- 庭 second\n")
+        h.key("Cmd+z")
+        // What is chosen is written over, and comes back.
+        h.key("Shift+Cmd+Right")
+        h.a.paste("a\nb")
+        h.go()
+        assert h.kept().starts_with("- one a\n- b\n- open\n")
+        h.key("Cmd+z")
+        assert h.kept().starts_with("- one two\n- open\n")
+        // Under an open block with some under it; after a folded one.
+        assert h.at("open")
+        h.a.paste(" x\ny\nz")
+        h.go()
+        assert h.kept().contains("- openx\n\t- y\n\t- z\n\t- kid\n")
+        assert h.at("shut")
+        h.a.paste(" x\ny")
+        h.go()
+        assert h.kept().contains("- shutx\n  collapsed:: true\n\t- hidden\n- y\n")
+        // One line goes in the line, whatever ends it; an outline goes in as one.
+        assert h.at("y")
+        h.a.paste("es\n")
+        h.go()
+        assert h.typed() == "yes"
+        h.a.paste("- p\n\t- q\n")
+        h.go()
+        assert h.kept().contains("\t- yes\n\t- p\n\t\t- q\n")
+        clear_folder(home)
+    } }
+}
+
+test "code stays together, and what is no outline block is not split" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/P.md", "- say:\n- ```\n  code\n  ```\n- #Book\n\t- Status: new\n"), ("pages/Book.md", "- Supertag fields\n  supertag-template:: true\n\t- Status:\n"), ("journals/2026_12_01.md", "- TODO carried\n\t- Due: 2026-12-02\n")])?
+        h.page("P")
+        assert h.at("say:")
+        h.a.paste("a\n```\nx  y\n\n  z\n```\nb\nc")
+        h.go()
+        assert h.kept().starts_with("- say:a\n- ```\n  x  y\n\n    z\n  ```\n- b\n- c\n- ```\n  code")
+        h.key("Cmd+z")
+        // Into code, as it is.
+        h.a.paint()
+        for r in h.a.rows.clone() { if r.kind == .Block && h.a.text_of(r.page, r.block).starts_with("```") { h.a.edit_at(r.page, r.block, 8) } }
+        h.a.paste("\n1\n  2")
+        h.go()
+        assert h.kept().contains("- ```\n  code\n  1\n    2\n  ```\n")
+        // Into a field's line, and a page's title.
+        assert h.at("Status: new")
+        let blocks = h.a.doc(h.a.page).blocks.len()
+        h.a.paste("er\nthan")
+        h.go()
+        assert h.a.doc(h.a.page).blocks.len() == blocks && h.typed() == "Status: newer\nthan"
+        // A task carried onto Today: a new block would be seen nowhere.
+        h.a.run("journals")
+        h.go()
+        assert h.at("TODO carried")
+        h.a.paste(" a\nb")
+        h.go()
+        assert h.file("journals/2026_12_01.md") == "- TODO carried a\n  b\n\t- Due: 2026-12-02\n"
+        clear_folder(home)
+    } }
+}
+
+test "with shift everything stays in one block, an outline too" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/P.md", "- one\n- two\n")])?
+        h.page("P")
+        assert h.at("one")
+        h.key("Cmd+v")
+        h.key("Shift+Cmd+v")
+        h.a.paste(" a\n- b\n\t- c\n-\n\n```\n- code\n```\nend\n", true)
+        h.go()
+        assert h.a.doc(h.a.page).top.len() == 2
+        assert h.kept() == "- one a\n  \\- b\n  \t\\- c\n  \\-\n\n  ```\n  - code\n  ```\n  end\n- two\n"
+        // What keeps it one block is not shown.
+        h.key("Escape")
+        h.a.paint()
+        assert !h.sees("\\")
+        h.key("Cmd+z")
+        assert h.kept() == "- one\n- two\n"
+        // After blocks that are chosen: one each, and one of all.
+        h.a.choose(h.a.page, h.a.doc(h.a.page).top[0], h.a.doc(h.a.page).top[0])
+        h.a.paste("x\ny\n")
+        h.go()
+        assert h.kept() == "- one\n- x\n- y\n- two\n"
+        h.key("Cmd+z")
+        assert h.kept() == "- one\n- two\n"
+        h.a.choose(h.a.page, h.a.doc(h.a.page).top[0], h.a.doc(h.a.page).top[0])
+        h.a.paste("- x\n- y\n", true)
+        h.go()
+        assert h.kept() == "- one\n- - x\n  \\- y\n- two\n"
+        // A long one is one step too.
+        let long = ""
+        for i in 0..3000u64 { long.push("line $i\n") }
+        assert h.at("two")
+        h.a.paste(long)
+        h.go()
+        assert h.a.doc(h.a.page).top.len() == 3002 && h.typed() == "line 2999"
+        h.key("Cmd+z")
+        assert h.a.doc(h.a.page).top.len() == 3
+        clear_folder(home)
+    } }
+}

@@ -627,9 +627,9 @@ fn App.undo_keys(mut a: App) {
 }
 
 /// The keys no command is given: they quit, hide and close, undo, and copy and paste.
-const KEPT_KEYS: [(str, str); 16] = [
+const KEPT_KEYS: [(str, str); 17] = [
     ("Cmd+q", "Quit"), ("Cmd+h", "Hide"), ("Cmd+m", "Minimise"), ("Cmd+w", "Close")
-    ("Cmd+z", "Undo"), ("Shift+Cmd+z", "Redo"), ("Cmd+c", "Copy"), ("Cmd+x", "Cut"), ("Cmd+v", "Paste")
+    ("Cmd+z", "Undo"), ("Shift+Cmd+z", "Redo"), ("Cmd+c", "Copy"), ("Cmd+x", "Cut"), ("Cmd+v", "Paste"), ("Shift+Cmd+v", "Paste as one block")
     ("Cmd+a", "Select All"), ("Alt+Cmd+h", "Hide Others"), ("Ctrl+Cmd+f", "Enter Full Screen")
     ("Ctrl+Tab", "Next control"), ("Ctrl+Shift+Tab", "Previous control"), ("Ctrl+Enter", "Open menu"), ("Shift+F10", "Open menu")
 ]

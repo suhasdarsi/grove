@@ -61,6 +61,8 @@ backup since deletions can also sync.
   block you are editing: `**bold**`, `*italic*`, `~~strikethrough~~`,
   `==highlight==`, `^^highlight^^`, `` `code` ``, fenced code blocks, quotes,
   and `#`, `##` and `###` headings.
+- Several plain lines pasted become a block each; `⇧⌘V` keeps them in one
+  block. An outline pastes as an outline.
 - Type `/` in a block for the command menu: TODO, DOING, DONE, due date, priorities A to C,
   headings 1 to 3, code block, quote, page reference, block reference, and
   today's, tomorrow's or yesterday's date.
@@ -407,6 +409,7 @@ There is no iPhone or iPad build at present.
 | ↑ / ↓, ⇧↑ / ⇧↓ | Choose the block above or below, choose more |
 | ⌥⇧↑ / ⌥⇧↓ | Move chosen blocks up / down |
 | ⌘C / ⌘X / ⌘V | Copy, cut, paste chosen blocks as Markdown |
+| ⇧⌘V | Paste everything into one block |
 | Delete | Delete chosen blocks |
 
 Every key can be changed in **Settings › Shortcuts** (`⌘/`).

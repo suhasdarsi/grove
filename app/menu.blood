@@ -655,7 +655,7 @@ pub fn App.menu_key(mut a: App, k: Key) -> bool {
             if !m.filter { return false }
             let done = false
             if a.menu.take() is .Some(m) { done = m.input.key(k); a.menu = .Some(move m) }
-            if done { a.refill() } else if k.cmd && k.name == "v" { a.todo.push(.Paste) } else if k.cmd && k.name == "k" { a.menu = .None }
+            if done { a.refill() } else if k.cmd && k.name == "v" { a.todo.push(.Paste { whole: false }) } else if k.cmd && k.name == "k" { a.menu = .None }
         }
     }
     true
@@ -1089,7 +1089,7 @@ pub fn App.typing_key(mut a: App, k: Key) -> bool {
             if k.name == "x" { if a.typing.take() is .Some(t) { t.input.insert(""); a.typing = .Some(move t) }; a.typed() }
             return true
         }
-        "v" => if k.cmd { a.todo.push(.Paste); return true }
+        "v" => if k.cmd { a.todo.push(.Paste { whole: false }); return true }
         "z" => if k.cmd { return true }
         _ => {}
     }

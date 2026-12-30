@@ -102,10 +102,10 @@ fn turn(mut r: ui.app.Runner<Win, Msg>, mut s: Shown, mut jobs: Jobs, folder: st
             .Tool { args, secs } => jobs.tool(mut s.app, args, secs)
             .StopUpdate => jobs.stop()
             .Copy { text } => { let _ = r.with_window(.Main) { mut w => let _ = w.clipboard_write(text) } }
-            .Paste => {
+            .Paste { whole } => {
                 let got = ""
                 let _ = r.with_window(.Main) { mut w => if w.clipboard_read() is .Some(t) { got = t.clone() } }
-                if got.len() > 0 { s.app.paste(got) }
+                if got.len() > 0 { s.app.paste(got, whole) }
             }
             .Quit => s.closing = true
             .Fonts => set_fonts(mut r, mut s.app, folder)
