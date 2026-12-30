@@ -101,7 +101,7 @@ test "a page is laid again when the room for it changes: the window, the find ba
 /// text.
 fn edge_page() -> str {
     let out = "- #Book\n"
-    let ends = ["", " #tag", " #book", " #2026-12-04", " [[link]]", " [[Dune]] [[Dune]]", " **bold**", " _it_", " ~~no~~ #tag", " `code`", " ((11111111-1111-1111-1111-111111111111))", " [#A]", " é", " \\#no", " #[[two words]]", " (#tag)", " W#tag", " ==MMMM==", " **#book**", " _#tag_", " **x** #Book"]
+    let ends = ["", " #tag", " #book", " #2026-12-04", " [[link]]", " [[Dune]] [[Dune]]", " **bold**", " _it_", " ~~no~~ #tag", " `code`", " ((11111111-1111-1111-1111-111111111111))", " [#A]", " é", " \\#no", " #[[two words]]", " (#tag)", " W#tag", " ==MMMM==", " **#book**", " _#tag_", " **x** #Book", " [it](https://a.com/x_(v2)#y)", " https://a.com/_#x", " [](mailto:a) #tag"]
     for end in ends { for n in 0..24 {
         let line = "TODO "
         if n % 3 != 0 { line = if n % 3 == 1 { "" } else { "Mi" } }

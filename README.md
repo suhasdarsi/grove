@@ -73,6 +73,8 @@ backup since deletions can also sync.
 - `@`, at the start of a line or after a space, picks a page or a tagged
   block, by its type's icon; a block is given an `id::` line so it can be
   referred to. `[[` and `@` work in field editors too.
+- Web links, `[text](https://…)` or a bare address, open in the browser
+  (`http`, `https` and `mailto` only). Click beside one to edit it.
 - Click a link to follow it, or `⌘O` with the caret on it. `⌘[` and `⌘]` go
   back and forward.
 - Every page, today's journal and every zoomed block lists its **linked
@@ -483,8 +485,8 @@ a net, not a guarantee. Recall matches words, not meaning.
 - Built and tested on macOS with Apple silicon only.
 - Twig gives VoiceOver names, values and the caret, but this has not yet been
   tried with VoiceOver itself.
-- Images, attachments and web links (`[text](https://…)`) show as their
-  Markdown text: they are not drawn or opened.
+- Images and attachments show as their Markdown text: they are not drawn or
+  opened.
 - Live queries are `#tag | Field = value` only; Logseq's `{{query}}` and
   advanced queries are kept in the file but not run. Whiteboards, PDFs,
   flashcards and plugins are not supported.

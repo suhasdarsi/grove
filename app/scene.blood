@@ -301,6 +301,8 @@ fn App.paint_lines(mut a: App, l: Laid, x: f32, y: f32) {
     for n in 0..l.lines.len() {
         let ly = y + n.to_f32() * l.line_h
         if ly > a.h || ly + l.line_h < 0.0 { continue }
+        // All of a web link on the line is lit where any of it is under the pointer.
+        let hot = if a.over(x, ly, 100_000.0, l.line_h) { if l.link(a.mouse_x - x, a.mouse_y - y) is .Some(t) { t.name } else { "" } } else { "" }
         for piece in l.lines[n].pieces {
             let r = l.runs[piece.run]
             if r.bg.shown() {
@@ -313,6 +315,16 @@ fn App.paint_lines(mut a: App, l: Laid, x: f32, y: f32) {
             if r.icon.len() > 0 && piece.lead > 0.0 {
                 let side = r.size * 1.18
                 a.paint_tile(x + piece.x + r.pad, ly + (l.line_h - side) / 2.0, side, Tile { icon: r.icon.clone(), ink: r.icon_ink })
+            }
+            if r.underline && r.kind == .Web {
+                // It leaves Twig: a thin line says so at rest.
+                let on = hot.len() > 0 && r.target == hot
+                let ink = if on && r.ink == a.look.pal.link { a.look.pal.link_hover } else { r.ink }
+                a.frame.word(wx, ly, ww, l.line_h, piece.text, r.face, r.size, ink)
+                a.frame.rect(wx, std.f32.round(ly + l.line_h / 2.0 + r.size * 0.5), ww, 1.0, if on { ink } else { ink.with_alpha(0.5) })
+                a.tip(wx, ly, ww, l.line_h, r.target)
+                if r.strike { a.strike(wx, ly + l.line_h / 2.0 + 0.5, ww, r.ink) }
+                continue
             }
             a.frame.word(wx, ly, ww, l.line_h, piece.text, r.face, r.size, r.ink)
             if r.underline && a.over(wx, ly, ww, l.line_h) { a.frame.rect(wx, std.f32.round(ly + l.line_h / 2.0 + r.size * 0.5), ww, 1.0, r.ink) }
@@ -692,7 +704,7 @@ fn App.paint_value(mut a: App, page: u32, block: u32, name: str, value: str, x0:
             let url = grove.core.url_of(if address { grove.core.FieldType.Url } else { f.type_of() }, value)
             if url.len() > 0 { a.frame.icon(x0 + w + 8.0, middle - 7.0, 14.0, "link", p.text2); a.frame.inner = true; a.frame.hit(x0 + w + 2.0, middle - 13.0, 26.0, 26.0, Act.Do { effect: Effect.OpenUrl { url } }, "Open"); a.frame.inner = false; a.tip(x0 + w + 2.0, middle - 13.0, 26.0, 26.0, "${if address || f.type_of() == .Url { "Open" } else { "Email" }} $value") }
         }
-        _ => if value.contains("[[") || value.contains("((") { a.paint_links(value, x0, y, room, st) } else { let _ = a.say_at(x0, y, room, value, st, p.text) }
+        _ => if value.contains("[[") || value.contains("((") || value.contains("://") || value.contains("mailto:") { a.paint_links(value, x0, y, room, st) } else { let _ = a.say_at(x0, y, room, value, st, p.text) }
     }
 }
 

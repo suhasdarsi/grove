@@ -676,8 +676,7 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
     match e {
         .Copy { .. } | .Paste | .Quit | .Fonts | .Tool { .. } | .StopUpdate => rest.push(e.clone())
         .OpenUrl { url } => {
-            let ok = url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:")
-            if !ok || !run_open([url.clone()]) { a.say("Could not open $url") }
+            if !grove.core.is_web(url) || !run_open([url.clone()]) { a.say("Could not open $url") }
         }
         .Reveal { path } => if !run_open(["-R", path.clone()]) { a.say("That file is not there yet.") }
         .Save { all } => { let _ = a.save(all) }
@@ -1229,7 +1228,7 @@ fn run_open(args: [str]) -> bool needs { World } {
     let c = std.sys.command("/usr/bin/open")
     for x in args { std.sys.arg(mut c, x) }
     let done: Option<std.sys.Output> = try std.sys.Process.run(c)
-    done is .Some(_)
+    if done is .Some(o) { o.status is .Code(0) } else { false }
 }
 
 /// Everything that is due by the clock: saving, other programs' changes, a notice's end.

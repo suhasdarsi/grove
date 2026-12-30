@@ -3,7 +3,7 @@
 namespace grove.app
 
 @derive(Copy, Eq, Show)
-pub enum Tok { Plain, Punct, Code, Fence, FenceMark, Link, Tag, Marker, Priority, BlockRef }
+pub enum Tok { Plain, Punct, Code, Fence, FenceMark, Link, Tag, Marker, Priority, BlockRef, Web, Url }
 
 const BOLD: u8 = 1
 const ITALIC: u8 = 2
@@ -11,7 +11,8 @@ const STRIKE: u8 = 4
 const HIGHLIGHT: u8 = 8
 
 /// A run of the source, in bytes. `target` is what a link or tag, and its brackets, names, or
-/// the id a block reference names.
+/// the id a block reference names. `Web` is the words of a link that opens outside Twig, and
+/// `Url` its address where that is not its words.
 @derive(Eq, Show)
 pub struct Token { start: u64, end: u64, kind: Tok, style: u8 = 0, target: str = "" }
 
@@ -131,6 +132,44 @@ priv fn Scan.range(c: Scan, from: u64, to: u64, style: u8, mut out: Vec<Token>) 
             i += 4
             plain = i
             continue
+        }
+        if ch == '[' {
+            if grove.core.web_link(c.src, i, to) is .Some(l) {
+                put_plain(mut out, plain, i, style)
+                let url = c.src[l.text_end + 2..l.url_end].clone()
+                let image = i > 0 && b[i - 1] == '!'
+                let words: Vec<Token> = []
+                c.range(i + 1, l.text_end, style, mut words)
+                if image {
+                    // A picture is not drawn: its Markdown is what shows.
+                    put_plain(mut out, i, i + 1, style)
+                    for t in words { out.push(t.clone()) }
+                    put_plain(mut out, l.text_end, l.end, style)
+                } else {
+                    out.push(Token { start: i, end: i + 1, kind: .Punct, style, target: url.clone() })
+                    for t in words {
+                        let one = t.clone()
+                        if one.kind == .Plain || one.kind == .Web || one.kind == .Code || one.kind == .Punct && one.target.len() == 0 { one.target = url.clone(); if one.kind == .Plain { one.kind = .Web } }
+                        out.push(move one)
+                    }
+                    out.push(Token { start: l.text_end, end: l.text_end + 2, kind: .Punct, style, target: url.clone() })
+                    out.push(Token { start: l.text_end + 2, end: l.url_end, kind: if words.len() == 0 { .Web } else { .Url }, style, target: url.clone() })
+                    out.push(Token { start: l.url_end, end: l.end, kind: .Punct, style, target: move url })
+                }
+                i = l.end
+                plain = i
+                continue
+            }
+        }
+        if ch | 0x20u8 == 'h' || ch | 0x20u8 == 'm' {
+            let end = grove.core.address_end(c.src, i, to)
+            if end > i {
+                put_plain(mut out, plain, i, style)
+                out.push(Token { start: i, end, kind: .Web, style, target: c.src[i..end].clone() })
+                i = end
+                plain = i
+                continue
+            }
         }
         // What opens here, how wide its marks are, and what it makes of its inside.
         let (open, close, kind, add): ([u8], [u8], Tok, u8) = if ch == '`' { (b"`", b"`", Tok.Code, 0) }
@@ -372,6 +411,8 @@ pub fn rest_runs(s: str, l: Look, base: Base, resolve: (str) -> str, named: (str
                     r.underline = true
                 }
             }
+            .Web => { r.ink = p.link; r.underline = true }
+            .Url => continue
             .Tag => {
                 let n = named(t.target)
                 r.text = no_break(n.name)
@@ -431,7 +472,8 @@ pub fn edit_runs(s: str, l: Look, base: Base, lo: u64, hi: u64) -> Vec<Run> {
             // Typed like any other line: only a block at rest hides the lines that fence its code.
             .FenceMark => { r.kind = .Fence; r.ink = p.text2 }
             .Priority | .Code | .BlockRef | .Fence | .Marker => r.ink = p.text2
-            .Link => r.ink = p.link
+            .Link | .Web => r.ink = p.link
+            .Url => r.ink = p.text2
             .Tag => r.ink = p.tag
             _ => {}
         }

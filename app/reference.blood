@@ -469,10 +469,10 @@ fn App.complete_value(mut a: App) {
 pub fn App.value_parts(a: App, value: str) -> Vec<(str, Act)> {
     let out: Vec<(str, Act)> = []
     for t in tokenize(value) {
-        if t.kind == .Punct || t.kind == .Marker || t.kind == .Priority { continue }
-        if t.kind == .Link {
-            let web = t.target.starts_with("http://") || t.target.starts_with("https://") || t.target.starts_with("mailto:")
-            out.push((t.target.clone(), if web { Act.Do { effect: Effect.OpenUrl { url: t.target.clone() } } } else { a.link_act(t.target) }))
+        if t.kind == .Punct || t.kind == .Url || t.kind == .Marker || t.kind == .Priority { continue }
+        if t.kind == .Web { out.push((value[t.start..t.end].clone(), Act.Do { effect: Effect.OpenUrl { url: t.target.clone() } })) }
+        else if t.kind == .Link {
+            out.push((t.target.clone(), if grove.core.is_web(t.target) { Act.Do { effect: Effect.OpenUrl { url: t.target.clone() } } } else { a.link_act(t.target) }))
         } else if t.kind == .BlockRef {
             match a.block_with(t.target) {
                 .Some(at) => { let (p, b) = at; out.push((a.readable(grove.core.block_title(a.block(p, b)), ""), open_act(a, p, b))) }

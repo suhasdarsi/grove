@@ -19,7 +19,7 @@ pub fn plain_line(s: str) -> str {
     if pre.to > from { from = pre.to }
     let out = ""
     for t in tokenize(line) {
-        if t.end <= from || t.kind == .Punct || t.kind == .Marker || t.kind == .Priority || t.kind == .Tag { continue }
+        if t.end <= from || t.kind == .Punct || t.kind == .Url || t.kind == .Marker || t.kind == .Priority || t.kind == .Tag { continue }
         out.push(line[(if t.start < from { from } else { t.start })..t.end])
     }
     std.text.join(std.text.split_whitespace(out), " ")

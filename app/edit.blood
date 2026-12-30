@@ -762,7 +762,7 @@ pub fn App.turn_blocks(mut a: App, kind: str) {
 pub fn App.follow_link(mut a: App, t: Target) {
     match t.kind {
         .BlockRef => if a.block_with(t.name) is .Some(at) { let (p, b) = at; a.open_block(p, b) } else { a.say("That block is not in this folder of notes.") }
-        .Link if t.name.starts_with("http://") || t.name.starts_with("https://") || t.name.starts_with("mailto:") => a.todo.push(.OpenUrl { url: t.name.clone() })
+        _ if t.kind != .Tag && grove.core.is_web(t.name) => a.todo.push(.OpenUrl { url: t.name.clone() })
         _ => a.act(a.link_act(t.name))
     }
 }
@@ -781,7 +781,7 @@ fn App.block_with(a: App, id: str) -> Option<(u32, u32)> {
 fn App.link_beside(mut a: App, t: Target) {
     match t.kind {
         .BlockRef => if a.block_with(t.name) is .Some(at) { let (p, b) = at; a.open_beside(p, b) } else { a.say("No block has the id ${t.name}.") }
-        .Link if t.name.contains(":") && (t.name.starts_with("http") || t.name.starts_with("mailto:")) => a.follow_link(t)
+        _ if t.kind != .Tag && grove.core.is_web(t.name) => a.follow_link(t)
         _ => { let p = a.page_named(t.name); a.open_beside(p, NONE) }
     }
 }

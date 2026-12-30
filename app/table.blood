@@ -101,7 +101,7 @@ fn App.readable(a: App, s: str, drop: str) -> str {
         while line.starts_with("> ") { line = line[2..].clone() }
         let pre = prefix_of(line)
         for t in tokenize(line) {
-            if t.end <= pre.to || t.kind == .Punct || t.kind == .Marker || t.kind == .Priority || t.kind == .FenceMark { continue }
+            if t.end <= pre.to || t.kind == .Punct || t.kind == .Url || t.kind == .Marker || t.kind == .Priority || t.kind == .FenceMark { continue }
             if t.kind == .Tag {
                 if drop.len() > 0 && grove.core.same_name(t.target, drop) { continue }
                 if byte_at(line, t.start) != '#' { out.push("#") }

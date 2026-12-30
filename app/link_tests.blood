@@ -1,0 +1,81 @@
+/// Links that leave Twig: how they read at rest and while written, and what a press on one does.
+namespace grove.app
+
+fn at_rest(s: str) -> Vec<Run> {
+    let l = Look { pal: light_theme(), ts: sized(0) }
+    rest_runs(s, l, Base { style: l.ts.body, ink: l.pal.text }, { _id => "" }, { name => Named { name: name.clone() } }, { _name => Tile {} })
+}
+
+/// The words of a block at rest, each link's in brackets with where it goes.
+fn linked(s: str) -> str { let out = ""; for r in at_rest(s) { out.push(if r.kind == .Web { "<${r.text}=${r.target}>" } else { r.text }) }; out }
+
+test "a web link is its words, a bare address itself, and nothing else opens" {
+    let cases: [(str, str)] = [
+        ("see [the café 庭](https://a.com/x_(v2)).", "see <the café 庭=https://a.com/x_(v2)>.")
+        ("see https://a.com/x_(v2).", "see <https://a.com/x_(v2)=https://a.com/x_(v2)>.")
+        ("[](https://a.com)", "<https://a.com=https://a.com>"), ("(https://a.com/a_b_*c*#d)", "(<https://a.com/a_b_*c*#d=https://a.com/a_b_*c*#d>)")
+        ("**[a _b_](http://a.com)**", "<a =http://a.com><b=http://a.com>"), ("[https://a.com](https://b.com)", "<https://a.com=https://b.com>")
+        ("[mail](mailto:sam)", "<mail=mailto:sam>"), ("[a](file:///etc/hosts)", "[a](file:///etc/hosts)"), ("[a](javascript:x)", "[a](javascript:x)")
+        ("![pic](https://a.com/_p_.png)", "![pic](https://a.com/_p_.png)"), ("`https://a.com` `[a](https://a.com)`", "https://a.com [a](https://a.com)")
+        ("www.a.com", "www.a.com"), ("[a](page.md)", "[a](page.md)"), ("[a [b](https://a.com)", "[a <b=https://a.com>")
+    ]
+    for c in cases { let (text, want) = c; let got = linked(text); assert got == want }
+    // In a fence it is code.
+    for r in at_rest("```\nhttps://a.com\n```") { assert r.kind != .Web }
+    // Lines underneath only these, not a page's link.
+    for r in at_rest("[[Page]] https://a.com") { assert r.underline == (r.kind == .Web) }
+    // Every byte is still there to write in.
+    let text = "a [b **c**](https://a.com \"t\") #x https://a.com/#y, ![p](https://a.com)"
+    let l = Look { pal: light_theme(), ts: sized(0) }
+    let whole = ""
+    for r in edit_runs(text, l, Base { style: l.ts.body, ink: l.pal.text }, 0, 0) { assert r.src0 == whole.len(); whole.push(r.text) }
+    assert whole == text
+    // The caret on any part of it is on the link.
+    for i in 2..30u64 { assert if link_at(text, i) is .Some(t) { t.name == "https://a.com" } else { false } }
+}
+
+fn Sit.opens(mut h: Sit) -> Vec<str> { let out: Vec<str> = []; for e in h.a.todo { if e is .OpenUrl { url } { out.push(url.clone()) } }; h.a.todo = []; out }
+
+/// Presses the words on a row; says nothing when they are not on the screen.
+fn Sit.word(mut h: Sit, words: str, shift: bool = false, cmd: bool = false) -> bool needs { World } {
+    h.a.paint()
+    for l in h.a.frame.layers.clone() { for w in l.words { if w.text.contains(words) && w.x > 260.0 { h.a.moved(w.x + 4.0, w.y + 8.0, false); h.a.press(w.x + 4.0, w.y + 8.0, 1, shift, cmd); h.a.dragging = false; return true } } }
+    false
+}
+
+test "a press opens the browser, beside it writes, and while written it takes a key" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Links.md", "- see [thewords](https://a.com/1) after\n- bare https://a.com/2 too\n- TODO [taskwords](https://a.com/3)\n- [[Other]]\n"), ("pages/Other.md", "- [refwords](https://a.com/4) of [[Links]]\n")])?
+        h.page("Links")
+        assert h.word("thewords") && h.opens() == ["https://a.com/1"] && h.a.edit is .None
+        assert h.word("thewords", true) && h.opens() == ["https://a.com/1"] && h.a.pane_count() == 0
+        assert h.word("https://a.com/2") && h.opens() == ["https://a.com/2"]
+        assert h.word("refwords") && h.opens() == ["https://a.com/4"]
+        // Under the pointer it says where it goes.
+        h.a.now += 10_000
+        h.a.paint()
+        assert h.word("thewords") && h.opens().len() == 1
+        h.a.tips.quiet = false
+        h.a.paint()
+        let tip = if h.a.frame.tip is .Some(t) { t.say } else { "" }
+        assert tip == "https://a.com/1"
+        // Beside it, the caret goes there and the Markdown shows.
+        assert h.word("after") && h.opens().len() == 0 && h.a.edit is .Some(_)
+        h.a.paint()
+        assert h.sees("https://a.com/1")
+        // Written in, a press places the caret; with ⌘, or by ⌘O, it opens.
+        assert h.word("thewords") && h.opens().len() == 0 && h.a.edit is .Some(_)
+        h.key("Cmd+o")
+        assert h.word("thewords", false, true) && h.opens() == ["https://a.com/1"]
+        h.type("X")
+        assert h.file("pages/Links.md").contains("](https://a.com/1) after")
+        h.key("Escape")
+        // In the list of tasks and in the search a link is only its words.
+        h.a.run("tasks")
+        h.go()
+        assert h.sees("taskwords") && !h.sees("https://a.com/3")
+        assert h.word("taskwords") && h.opens().len() == 0 && h.a.name(h.a.page) == "Links"
+        clear_folder(home)
+    } }
+}

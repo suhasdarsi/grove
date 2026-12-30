@@ -1,5 +1,5 @@
 /// The one reader of tags in a block's text, as the app draws them: `#tag` and `#[[two words]]`,
-/// never inside `code`, a ((block ref)), a [[link]] or a fenced block.
+/// never inside `code`, a ((block ref)), a [[link]], a web address or a fenced block.
 namespace grove.core
 
 /// A tag and the bytes of the text it takes.
@@ -48,7 +48,7 @@ priv const OPENS: [bool; 128] = opens()
 
 priv fn opens() -> [bool; 128] {
     let out: [bool; 128] = [false; 128]
-    for c in b"#[(`~^=*_\\" { out[c.to_u64()] = true }
+    for c in b"#[(`~^=*_\\:" { out[c.to_u64()] = true }
     out
 }
 
@@ -118,6 +118,14 @@ priv fn scan_range(text: str, from: u64, to: u64, mut out: Vec<TagAt>) {
             let end = tag_end(text[..to], i + 1)
             if before && end > i + 1 {
                 out.push(TagAt { name: text[i + 1..end].clone(), start: i, end })
+                i = end
+                continue
+            }
+        } else if c == ':' {
+            // An address's own # and marks are part of it.
+            let end = i
+            for back in [5u64, 4, 6] { if end == i && i >= from + back { let e = address_end(text, i - back, to); if e > i { end = e } } }
+            if end > i {
                 i = end
                 continue
             }

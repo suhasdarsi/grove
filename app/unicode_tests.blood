@@ -106,9 +106,9 @@ test "a checksum line with a letter across the place the name is cut at" {
 
 // ---- anything at all, in any order
 
-const PIECES: [str; 36] = [
+const PIECES: [str; 38] = [
     "a", "b", " ", " ", "é", "“", "”", "’", "—", "😀", "👩‍👩‍👧", "🇮🇳", "हि", "न्", "्", "বা", "ং", "e\u{301}"
-    "[[", "]]", "#", "/", "@", "((", "`", "*", "[", "(", "\"", ">", ":", "-", "```", "TODO ", "# ", ", "
+    "[[", "]]", "#", "/", "@", "((", "`", "*", "[", "(", "\"", ">", ":", "-", "```", "TODO ", "# ", ", ", "https://é.a/", "](mailto:x"
 ]
 
 const KEYS: [str; 40] = [
@@ -147,7 +147,7 @@ fn anything(seed: u64, steps: u64) needs { World, std.sys.Env.TestControl } fail
         grove.core.write_atomic("$home/steps.txt", done)?
         // Back to the page when a press or a key has gone elsewhere.
         if !h.a.on_note() || h.a.name(h.a.page) != "p" || h.a.rows.len() == 0 { h.a.find = .None; h.a.typing = .None; h.page("p") }
-        if kind < 34 { h.a.text(PIECES[pick % 36].clone()) }
+        if kind < 34 { h.a.text(PIECES[pick % 38].clone()) }
         else if kind < 62 { h.a.key(read_key(KEYS[pick % 40])) }
         else if kind < 78 {
             let (cx, cw) = h.a.column()
@@ -158,12 +158,12 @@ fn anything(seed: u64, steps: u64) needs { World, std.sys.Env.TestControl } fail
             h.a.dragging = false
         } else if kind < 82 {
             h.a.run(if pick % 2 == 0 { "find" } else { "replace" })
-            h.a.text(PIECES[other % 36].clone())
+            h.a.text(PIECES[other % 38].clone())
             if pick % 3 == 0 { h.a.key(read_key("Enter")) }
             if pick % 4 == 0 { h.a.replace_all() }
             if pick % 5 != 0 { h.a.key(read_key("Escape")) }
-        } else if kind < 85 { h.a.paste(if pick % 3 == 0 { "- ${PIECES[other % 36]}\n\t- é\n" } else { "${PIECES[other % 36]}\n${PIECES[pick % 36]}" }) }
-        else if kind < 87 { h.a.compose(PIECES[pick % 36].clone()) }
+        } else if kind < 85 { h.a.paste(if pick % 3 == 0 { "- ${PIECES[other % 38]}\n\t- é\n" } else { "${PIECES[other % 38]}\n${PIECES[pick % 38]}" }) }
+        else if kind < 87 { h.a.compose(PIECES[pick % 38].clone()) }
         else if kind < 93 {
             if h.a.menu is .Some(m) { if m.items.len() > 0 { let i = pick % m.items.len(); h.a.act(Act.Pick { i }) } }
             else { h.a.text(if pick % 2 == 0 { "[[" } else { "/" }) }

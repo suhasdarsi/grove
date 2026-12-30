@@ -32,6 +32,8 @@ longer lose or misreport anything.
 - Open tasks, in the sidebar, the Go menu and at `g t`: every task not done on
   any page or journal, as overdue, today, later and with no date. Ticking one
   there ticks it on its own page.
+- Web links in notes, `[text](https://…)` and bare addresses, open in the
+  browser with a click. A `#` inside an address is no longer read as a tag.
 - `/due` picks a due date in the calendar, and changes or clears one.
 - A shared memory: a folder of its own where Claude Code, Codex and other
   agents save what later sessions need, with `twig remember` and
