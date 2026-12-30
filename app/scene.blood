@@ -1048,7 +1048,10 @@ fn App.paint_level(mut a: App, m: Menu, level: u64, beside: Option<(Area, f32)>)
         if it.runs.len() > 0 {
             if it.box.len() > 0 { a.paint_small_box(it.box, tx, ry + (row_h - 14.0) / 2.0); tx += 20.0 }
             let line = a.look.list().line
-            a.paint_found(tx, ry + (row_h - line) / 2.0, line, x + m.w - 20.0 - dw - tx - (if dw > 0.0 { 10.0 } else { 0.0 }), it.runs, it.bold, i == m.at)
+            let room = x + m.w - 20.0 - dw - tx - (if dw > 0.0 { 10.0 } else { 0.0 })
+            let took = a.paint_found(tx, ry + (row_h - line) / 2.0, line, room, it.runs, it.bold, i == m.at) + 10.0
+            let small = TypeStyle { size: 13.0, ..st }
+            if it.after.len() > 0 && room - took > 24.0 { let _ = a.say_at(tx + took, ty, room - took, it.after, small, p.text2) }
         } else if it.fresh.len() > 0 {
             tx += a.say_at(tx, ry + (row_h - row.line) / 2.0, 200.0, it.fresh, row, ink)
             let _ = a.say_at(tx, ry + (row_h - row.line) / 2.0, x + m.w - 20.0 - tx, it.label, row.weighted(600), p.text)

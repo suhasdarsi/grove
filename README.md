@@ -192,7 +192,8 @@ Supertags are how Twig classifies: a tag that carries fields.
 
 ### Pages and navigation
 
-- `⌘K` searches page names and block text, and the commands: type a
+- `⌘K` searches page names, block text and field values (a field shows as
+  “Season: Spring 2027”), and the commands: type a
   command's name to run it. It finds every word you type, in any order, and
   puts what has them just as typed first, and says how many blocks there are:
   the last line of a long list shows more of them. An empty search lists recent pages,

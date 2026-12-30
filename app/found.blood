@@ -56,13 +56,21 @@ fn App.found_runs(a: App, content: str, want: grove.core.Wanted) -> (Vec<Run>, s
         line = line[box.len()..].clone()
         box = ""
     }
+    for r in a.line_runs(line) { runs.push(r.clone()) }
+    (move runs, move box)
+}
+
+/// A line's words as a row of the search draws them.
+fn App.line_runs(a: App, line: str) -> Vec<Run> {
+    let base = Base { style: TypeStyle { family: if a.look.system_text { .Text } else { .Ui }, ..a.look.list() }, ink: a.look.pal.text }
+    let runs: Vec<Run> = []
     for r in rest_runs(line, a.look, base, { id => reference_text(a.g, id) }, { name => a.named(name) }, { name => a.link_tile(name) }) {
         let one = r.clone()
-        if one.kind == .Code { one.size = code }
+        if one.kind == .Code { one.size = base.style.size - 1.0 }
         one.underline = false
         runs.push(move one)
     }
-    (move runs, move box)
+    runs
 }
 
 /// A letter as drawn: which run it is of, and whether it is of the words looked for.
@@ -139,8 +147,8 @@ fn found_from(runs: Vec<Run>, letters: Vec<Letter>, room: f32, dots: f32) -> u64
 }
 
 /// Draws the line in `room`. Its icons are never cut, and code or a reference that is ends in "…"
-/// on its own ground.
-fn App.paint_found(mut a: App, x0: f32, top: f32, h: f32, room: f32, runs: Vec<Run>, q: str, chosen: bool) {
+/// on its own ground. Answers how much of the room it took.
+fn App.paint_found(mut a: App, x0: f32, top: f32, h: f32, room: f32, runs: Vec<Run>, q: str, chosen: bool) -> f32 {
     let p = a.look.pal
     let st = a.look.list()
     let ui = a.look.face(.Ui, 400)
@@ -194,8 +202,9 @@ fn App.paint_found(mut a: App, x0: f32, top: f32, h: f32, room: f32, runs: Vec<R
         if r.strike { a.strike(from_x, top + h / 2.0 + 0.5, wx - from_x, ink) }
         x += full
         k = stop
-        if k == to && to < n && !cut { a.frame.word(x, top, dots, h, "…", ui, st.size, p.text) }
+        if k == to && to < n && !cut { a.frame.word(x, top, dots, h, "…", ui, st.size, p.text); x += dots }
     }
+    x - x0
 }
 
 /// A task's box beside words of the interface: only shown, never ticked there.

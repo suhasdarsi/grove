@@ -22,6 +22,25 @@ pub fn Wanted.of(query: str) -> Wanted {
     Wanted { phrase: std.text.join(words, " "), words, rare }
 }
 
+/// A field line as a page shows it: `Season: Spring 2027`.
+pub fn Prop.line(p: Prop) -> str { "${p.key}: ${p.value}" }
+
+/// Whether the block's own text and its own field lines hold every word between them. What Twig
+/// keeps in a block for itself, such as its id, is not looked at.
+pub fn Wanted.in_block(w: Wanted, b: Block) -> Match {
+    let how = w.in_text(b.content)
+    if how == .Phrase || b.props.len() == 0 { return how }
+    let lines: Vec<str> = [p.line() for p in b.props if !is_hidden_property(p.key)]
+    for l in lines { if w.in_text(l) == .Phrase { return .Phrase } }
+    if how == .Words || w.words.len() == 0 { return how }
+    for word in w.words {
+        let found = holds_word(b.content, word)
+        for l in lines { found = found || holds_word(l, word) }
+        if !found { return .No }
+    }
+    .Words
+}
+
 pub fn Wanted.in_text(w: Wanted, text: str) -> Match {
     if w.words.len() == 0 || !holds_word(text, w.words[w.rare]) { return .No }
     if w.words.len() == 1 || holds_word(text, w.phrase) { return .Phrase }
@@ -118,4 +137,18 @@ test "every word counts, in any order" {
     assert garden.in_text("Water the garden") == .No
     assert Wanted.of("garden").in_text("Gardening") == .Phrase
     assert Wanted.of("").in_text("anything") == .No && Wanted.of("  ").in_text("") == .No
+}
+
+test "a block's text and its own fields answer together" {
+    let d = parse(b"Season:: Spring 2027\n\n- Order the seed\n  Supplier:: Alder & Co\n  id:: 1234-abcd\n  collapsed:: true\n\t- a child\n")
+    let b = d.at(0)
+    assert Wanted.of("alder seed").in_block(b) == .Words
+    assert Wanted.of("supplier: alder").in_block(b) == .Phrase
+    assert Wanted.of("alder supplier").in_block(b) == .Words
+    assert Wanted.of("order the").in_block(b) == .Phrase
+    assert Wanted.of("child seed").in_block(b) == .No
+    // What Twig keeps for itself.
+    assert Wanted.of("1234").in_block(b) == .No && Wanted.of("true").in_block(b) == .No
+    assert Wanted.of("spring season").in_block(d.at(d.top[0])) == .Words
+    assert Wanted.of("").in_block(b) == .No
 }

@@ -164,11 +164,11 @@ test "the app and twig search --words find the same blocks" {
     provide { World } { provide { std.sys.Env.Test } {
         let home = made_home()?
         let h = begin(home, [
-            ("pages/a.md", "- Water the garden\n\t- and the timer\n- TODO Order seed\n  Supplier:: Alder & Co\n  id:: spring-1\n")
+            ("pages/a.md", "Season:: Spring 2027\n#Plan\n\n- Water the garden\n\t- and the timer\n- TODO Order seed\n  Supplier:: Alder & Co\n  id:: spring-1\n")
             ("pages/b.md", "- Garden water\n- `let water = garden`\n- ```\n  water\n  garden\n  ```\n- İstanbul garden\n")
             ("journals/2026_12_03.md", "- the garden, 庭, and Water\n"), ("pages/Company.md", COMPANY.clone())
         ])?
-        for q in ["water garden", "garden water", "GARDEN", "庭 water", "istanbul", "order todo", "timer water", "field", "nothing like it", "#plan", "`let", ""] {
+        for q in ["water garden", "garden water", "GARDEN", "庭 water", "istanbul", "order todo", "timer water", "field", "spring", "alder order", "supplier: alder", "plan season", "company", "nothing like it", "#plan", "`let", ""] {
             let told: Vec<str> = [r.content.clone() for r in h.a.g.search_blocks_words(q)]
             let own: Vec<str> = [h.a.text_of(p, b) for (p, b) in h.a.blocks_with(grove.core.Wanted.of(q), 1000).0]
             told.sort()
@@ -245,6 +245,33 @@ test "nothing found is said, and is no line to choose" {
         // A day has its page: it is found, and never made.
         assert h.sought("tomorrow of nothing").len() == 2 && h.sought("2026-12-09").len() == 1
         assert h.sought("lamp").len() == 2 && h.sees("1 found")
+        clear_folder(home)
+    } }
+}
+
+test "search finds what fields hold, on pages and blocks" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [
+            ("pages/Beds.md", "Season:: Spring 2027\n#Plan\n\n- Order the seed\n  Supplier:: Alder & Co\n  id:: spring-1\n\t- Colour: Red\n- Elsewhere\n")
+            ("pages/Plan.md", "- Supertag fields\n  supertag-template:: true\n\t- Season:\n"), ("pages/Notes.md", "- see\n")
+        ])?
+        assert h.sought("spring season") == ["Season: Spring 2027", "+spring season"]
+        assert h.sees("Beds") && h.sees("1 found")
+        h.key("Enter")
+        assert h.a.screen == .Page && h.a.name(h.a.page) == "Beds"
+        // A block's own field shows first, then the block; its text and field answer together.
+        assert h.sought("alder") == ["Supplier: Alder & Co, Order the seed", "+alder"] && h.sees("Order the seed")
+        h.key("Enter")
+        assert (if h.a.chosen is .Some(c) { h.a.text_of(h.a.page, c.head) } else { "" }) == "Order the seed"
+        assert h.sought("seed alder")[0] == "Order the seed" && h.sought("co supplier seed")[0] == "Supplier: Alder & Co, Order the seed"
+        // A line under a block is a block of its own, and Twig's own keeping is not found.
+        assert h.sought("seed red").len() == 2 && h.sought("colour red")[0] == "Colour: Red" && h.sought("spring-1").len() == 2
+        // A block to refer to is found by its text.
+        h.page("Notes")
+        assert h.at("see")
+        h.type(" ((alder")
+        assert h.a.menu is .None
         clear_folder(home)
     } }
 }

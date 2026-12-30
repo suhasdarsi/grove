@@ -18,6 +18,8 @@ pub struct MenuItem { label: str, act: Act = Act.Nothing, detail: str = "", icon
     /// A block's line as it is drawn, and the marker of its task.
     runs: Vec<Run> = []
     box: str = ""
+    /// What follows them, smaller and paler.
+    after: str = ""
 }
 
 /// How many of what a search found are listed, of how many.
@@ -267,9 +269,10 @@ fn App.list_found(mut a: App) {
     }
 }
 
-/// The first `most` blocks that answer: those with the words as typed, then those with each apart,
+/// The first `most` blocks that answer, with their fields and the pages' headers or, for a list of
+/// blocks to refer to, by their text alone: those with the words as typed, then those with each apart,
 /// both the newest days first and then by page. And how many there are.
-fn App.blocks_with(a: App, want: grove.core.Wanted, most: u64) -> (Vec<(u32, u32)>, u64) {
+fn App.blocks_with(a: App, want: grove.core.Wanted, most: u64, fields: bool = true) -> (Vec<(u32, u32)>, u64) {
     let n: u64 = 0
     let out: Vec<(u32, u32)> = []
     let rest: Vec<(u32, u32)> = []
@@ -277,8 +280,8 @@ fn App.blocks_with(a: App, want: grove.core.Wanted, most: u64) -> (Vec<(u32, u32
         let d = a.doc(p)
         d.walk { id, _path =>
             let b = d.at(id)
-            if b.pre { return }
-            let how = want.in_text(b.content)
+            if b.pre && !fields { return }
+            let how = if fields { want.in_block(b) } else { want.in_text(b.content) }
             if how != .No { n += 1 }
             match how {
                 .Phrase => if out.len() < most { out.push((p, id)) }
@@ -291,12 +294,30 @@ fn App.blocks_with(a: App, want: grove.core.Wanted, most: u64) -> (Vec<(u32, u32
     (out, n)
 }
 
-/// A block as a line of the search.
+/// A block as a line of the search: the line of it that answers, and where that is one of its
+/// fields, the block's text after it. A page's header opens the page.
 fn App.block_item(a: App, p: u32, id: u32, want: grove.core.Wanted) -> MenuItem {
-    let content = a.block(p, id).content.clone()
-    let (runs, box) = a.found_runs(content, want)
-    let (_, _, line) = found_line(content, want)
-    MenuItem { runs: runs.clone(), box: box.clone(), label: a.readable(line, ""), icon: "text", head: "Blocks", bold: want.phrase.clone(), detail: a.shown_name(p), act: Act.OpenBlock { page: p, block: id } }
+    let b = a.block(p, id)
+    let (_, _, line) = found_line(b.content, want)
+    let act = if b.pre { a.link_act(a.name(p)) } else { Act.OpenBlock { page: p, block: id } }
+    let item = MenuItem { label: "", icon: "text", head: "Blocks", bold: want.phrase.clone(), detail: a.shown_name(p), act }
+    let most = want.score(line)
+    let field = ""
+    for x in b.props { if !grove.core.is_hidden_property(x.key) { let l = x.line(); let n = want.score(l); if n > most { most = n; field = move l } } }
+    if field.len() == 0 {
+        let (runs, box) = a.found_runs(b.content, want)
+        item.runs = runs.clone()
+        item.box = box.clone()
+        item.label = a.readable(line, "")
+        return item
+    }
+    item.runs = a.line_runs(field)
+    item.label = a.readable(field, "")
+    if !b.pre {
+        item.after = a.readable(grove.core.first_line(b.content).to_owned(), "")
+        if item.after.len() > 0 { item.label = "${item.label}, ${item.after}" }
+    }
+    item
 }
 
 /// The pages shown last, the newest first.
@@ -436,7 +457,7 @@ fn App.offer(mut a: App, kind: MenuKind, from: u64, text: str, caret: u64) {
         .Blocks => {
             if grove.core.trim(query).len() == 0 { return }
             let want = grove.core.Wanted.of(query)
-            let (list, _) = a.blocks_with(want, 11)
+            let (list, _) = a.blocks_with(want, 11, false)
             for f in list { let (p, id) = f; if items.len() < 10 && !(p == own_page && id == own_block) { items.push(MenuItem { head: "", ..a.block_item(p, id, want) }) } }
         }
         .At => items = a.object_items(query)

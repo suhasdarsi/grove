@@ -406,10 +406,10 @@ pub fn Graph.search_pages(g: Graph, query: str) -> Vec<str> {
     [p.name.clone() for p in g.pages if lower(p.name).contains(want)]
 }
 
-/// The blocks that hold every word of a query: see [[Wanted]].
+/// The blocks that hold every word of a query between their text and their fields: see [[Wanted]].
 pub fn Graph.search_blocks_words(g: Graph, query: str) -> Vec<Ref> {
     let want = Wanted.of(query)
-    g.blocks_where { b => want.in_text(b.content) != .No }
+    g.blocks_where { b => want.in_block(b) != .No }
 }
 
 pub fn Graph.search_pages_words(g: Graph, query: str) -> Vec<str> {
