@@ -20,6 +20,16 @@ pub struct MenuItem { label: str, act: Act = Act.Nothing, detail: str = "", icon
     box: str = ""
 }
 
+/// How many of what a search found are listed, of how many.
+@derive(Copy, Eq)
+pub struct Listing { most: u64, found: u64 = 0 }
+
+/// How many are listed at first, and how many more each time they are asked for.
+const PAGES_FIRST: u64 = 8
+const PAGES_MORE: u64 = 8
+const BLOCKS_FIRST: u64 = 20
+const BLOCKS_MORE: u64 = 100
+
 pub struct Menu {
     kind: MenuKind
     x: f32 = 0.0
@@ -59,6 +69,9 @@ pub struct Menu {
     part: u64 = 0
     /// The menus it was opened from, the first one first, each on the row that opened the next.
     over: Vec<Menu> = []
+    /// The search: how many of the pages and blocks found it lists, and how many were found.
+    pages: Listing = Listing { most: PAGES_FIRST }
+    blocks: Listing = Listing { most: BLOCKS_FIRST }
     /// Where it was drawn, what made it, and the name of the page that is about.
     rect: Area = Area {}
     made: Act = Act.Nothing
@@ -189,31 +202,75 @@ fn App.page_item(a: App, name: str, head: str) -> MenuItem {
     MenuItem { label: if a.g.find(name) is .Some(p) { a.name(p) } else { name.clone() }, icon: if t.icon.len() > 0 { t.icon.clone() } else { "file-text" }, icon_ink: t.ink, head: head.clone(), act: Act.OpenPage { name: name.clone() } }
 }
 
-fn App.palette_items(mut a: App, query: str) -> Vec<MenuItem> {
+/// The lines of the search panel for what is typed, as many as `pages` and `blocks` say; says in
+/// them how many there are.
+fn App.palette_items(mut a: App, query: str, mut pages: Listing, mut blocks: Listing) -> Vec<MenuItem> {
     let out: Vec<MenuItem> = []
-    let q = grove.core.lower(grove.core.trim(query).to_owned())
-    if q.len() == 0 {
+    pages.found = 0
+    blocks.found = 0
+    let want = grove.core.Wanted.of(query)
+    if want.words.len() == 0 {
         for n in a.recent_pages() { out.push(a.page_item(n, "Recent")) }
         return out
     }
-    let want = grove.core.Wanted.of(query)
     let (names, exact) = a.names_for(query, false, true)
-    names.truncate(8)
-    for n in names { out.push(MenuItem { bold: want.phrase.clone(), act: a.link_act(n), ..a.page_item(n, "Pages") }) }
+    pages.found = names.len()
+    for n in names { if out.len() < pages.most { out.push(MenuItem { bold: want.phrase.clone(), act: a.link_act(n), ..a.page_item(n, "Pages") }) } }
+    if pages.found > pages.most { out.push(more_item(pages, PAGES_MORE, "Pages")) }
     let shown: u64 = 0
     for c in COMMANDS {
         if shown >= 5 || !a.enabled(c.id) || want.in_text(c.name) == .No { continue }
         shown += 1
         out.push(MenuItem { label: c.name.clone(), icon: "keyboard", head: "Commands", bold: want.phrase.clone(), detail: a.binding(c).shown(), act: Act.Cmd { id: c.id.clone() } })
     }
-    for f in a.blocks_with(want, 20) { let (p, id) = f; out.push(a.block_item(p, id, want)) }
-    if !exact { let n = grove.core.trim(query).to_owned(); out.push(MenuItem { label: n.clone(), fresh: "Create page ", icon: "plus", head: if names.len() == 0 { "Pages" } else if out.len() > names.len() { "New page" } else { "Pages" }, act: Act.OpenPage { name: n } }) }
+    let (list, found) = a.blocks_with(want, blocks.most)
+    blocks.found = found
+    for f in list { let (p, id) = f; out.push(a.block_item(p, id, want)) }
+    if found > blocks.most { out.push(more_item(blocks, BLOCKS_MORE, "Blocks")) }
+    if out.len() == 0 { out.push(MenuItem { label: if want.words.len() == 1 { "No pages or blocks match" } else { "No page or block has all these words" }, off: true }) }
+    if !exact { let n = grove.core.trim(query).to_owned(); out.push(MenuItem { label: n.clone(), fresh: "Create page ", icon: "plus", head: "New page", act: Act.OpenPage { name: n } }) }
     out
 }
 
+/// The line under a list that is not whole.
+fn more_item(l: Listing, step: u64, head: str) -> MenuItem {
+    let left = l.found - l.most
+    let label = if left > step { "Show $step more" } else if left == 1 { "Show the other one" } else { "Show the other $left" }
+    MenuItem { label, icon: "chevron-down", head: head.clone(), detail: "${l.most} of ${l.found}", act: Act.ShowMore { pages: head == "Pages" } }
+}
+
+/// Lists more of the pages or blocks found, where the line that says so is: that line is then the
+/// first of them, and nothing else moves.
+fn App.show_more(mut a: App, pages: bool) {
+    let .Some(m) = a.menu.take() else { return }
+    if m.kind != .Palette { a.menu = .Some(move m); return }
+    if pages { m.pages.most += PAGES_MORE } else { m.blocks.most += BLOCKS_MORE }
+    let at = m.items.len()
+    for i in 0..m.items.len() { if m.items[i].act is .ShowMore { pages: these } { if these == pages { at = i } } }
+    a.menu = .Some(move m)
+    a.list_found()
+    if a.menu.take() is .Some(now) { now.at = std.num.min(at, now.items.len() - 1); now.wheeled = true; a.menu = .Some(move now) }
+}
+
+/// Lists what the search's typed line finds, as many as it lists now. The first is chosen.
+fn App.list_found(mut a: App) {
+    let .Some(m) = a.menu.clone() else { return }
+    let (pages, blocks) = (m.pages, m.blocks)
+    let items = a.palette_items(m.input.text, mut pages, mut blocks)
+    if a.menu.take() is .Some(m) {
+        m.items = move items
+        m.pages = pages
+        m.blocks = blocks
+        m.at = 0
+        while m.at < m.items.len() && m.items[m.at].off { m.at += 1 }
+        a.menu = .Some(move m)
+    }
+}
+
 /// The first `most` blocks that answer: those with the words as typed, then those with each apart,
-/// both the newest days first and then by page.
-fn App.blocks_with(a: App, want: grove.core.Wanted, most: u64) -> Vec<(u32, u32)> {
+/// both the newest days first and then by page. And how many there are.
+fn App.blocks_with(a: App, want: grove.core.Wanted, most: u64) -> (Vec<(u32, u32)>, u64) {
+    let n: u64 = 0
     let out: Vec<(u32, u32)> = []
     let rest: Vec<(u32, u32)> = []
     for p in a.ordered() {
@@ -221,7 +278,9 @@ fn App.blocks_with(a: App, want: grove.core.Wanted, most: u64) -> Vec<(u32, u32)
         d.walk { id, _path =>
             let b = d.at(id)
             if b.pre { return }
-            match want.in_text(b.content) {
+            let how = want.in_text(b.content)
+            if how != .No { n += 1 }
+            match how {
                 .Phrase => if out.len() < most { out.push((p, id)) }
                 .Words => if rest.len() < most { rest.push((p, id)) }
                 .No => {}
@@ -229,7 +288,7 @@ fn App.blocks_with(a: App, want: grove.core.Wanted, most: u64) -> Vec<(u32, u32)
         }
     }
     for r in rest { if out.len() < most { out.push(r) } }
-    out
+    (out, n)
 }
 
 /// A block as a line of the search.
@@ -253,7 +312,12 @@ pub fn App.refill(mut a: App) {
     let q = m.input.text
     let items: Vec<MenuItem> = []
     match m.kind {
-        .Palette => items = a.palette_items(q)
+        .Palette => {
+            if a.menu.take() is .Some(now) { now.pages.most = PAGES_FIRST; now.blocks.most = BLOCKS_FIRST; now.wheeled = false; now.walked = false; a.menu = .Some(move now) }
+            a.list_found()
+            if a.listens { a.told.count_due = a.now + 500 }
+            return
+        }
         .List => {
             let low = grove.core.lower(grove.core.trim(q).to_owned())
             items = [i.clone() for i in m.all if low.len() == 0 || grove.core.lower(i.label).contains(low)]
@@ -372,7 +436,8 @@ fn App.offer(mut a: App, kind: MenuKind, from: u64, text: str, caret: u64) {
         .Blocks => {
             if grove.core.trim(query).len() == 0 { return }
             let want = grove.core.Wanted.of(query)
-            for f in a.blocks_with(want, 11) { let (p, id) = f; if items.len() < 10 && !(p == own_page && id == own_block) { items.push(MenuItem { head: "", ..a.block_item(p, id, want) }) } }
+            let (list, _) = a.blocks_with(want, 11)
+            for f in list { let (p, id) = f; if items.len() < 10 && !(p == own_page && id == own_block) { items.push(MenuItem { head: "", ..a.block_item(p, id, want) }) } }
         }
         .At => items = a.object_items(query)
         _ => {
@@ -529,10 +594,15 @@ pub fn App.menu_key(mut a: App, k: Key) -> bool {
     if a.sub_key(m, k) { return true }
     let n = m.items.len()
     match k.name {
-        "Down" => { if !k.bare() { return false }; if n > 0 { if a.menu.take() is .Some(m) { m.wheeled = false; m.walked = true; m.at = if m.at >= n { 0 } else { (m.at + 1) % n }; a.menu = .Some(move m) } } }
-        "Up" => { if !k.bare() { return false }; if n > 0 { if a.menu.take() is .Some(m) { m.wheeled = false; m.walked = true; m.at = if m.at >= n { n - 1 } else { (m.at + n - 1) % n }; a.menu = .Some(move m) } } }
+        "Down" => { if !k.bare() { return false }; if n > 0 { if a.menu.take() is .Some(m) { m.wheeled = false; m.walked = true; m.at = next_line(m, true); a.menu = .Some(move m) } } }
+        "Up" => { if !k.bare() { return false }; if n > 0 { if a.menu.take() is .Some(m) { m.wheeled = false; m.walked = true; m.at = next_line(m, false); a.menu = .Some(move m) } } }
         "Enter" if k.shift && m.kind == .Palette => {
-            if m.at < m.items.len() { let act = beside_of(m.items[m.at].act); a.menu = .None; a.act(act) }
+            if m.at < m.items.len() {
+                if m.items[m.at].act is .ShowMore { pages } { a.show_more(pages); return true }
+                let act = beside_of(m.items[m.at].act)
+                a.menu = .None
+                a.act(act)
+            }
             return true
         }
         "Enter" | "Tab" => {
@@ -555,6 +625,18 @@ pub fn App.menu_key(mut a: App, k: Key) -> bool {
     true
 }
 
+/// The line after or before the chosen one, round the list's ends. The search passes over what
+/// only says something.
+fn next_line(m: Menu, down: bool) -> u64 {
+    let n = m.items.len()
+    let at = m.at
+    for _ in 0..n {
+        at = if at >= n { if down { 0 } else { n - 1 } } else if down { (at + 1) % n } else { (at + n - 1) % n }
+        if m.kind != .Palette || !m.items[at].off { return at }
+    }
+    m.at
+}
+
 pub fn App.pick(mut a: App, i: u64) {
     let .Some(m) = a.menu.clone() else { return }
     if i >= m.items.len() { return }
@@ -566,6 +648,7 @@ pub fn App.pick(mut a: App, i: u64) {
             if m.items[i].off { return }
             if m.items[i].opens() { a.open_sub(m.depth(), i); return }
             let act = m.items[i].act.clone()
+            if act is .ShowMore { pages } { a.show_more(pages); return }
             a.menu = .None
             a.act(act)
         }

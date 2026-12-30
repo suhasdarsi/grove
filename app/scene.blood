@@ -989,9 +989,11 @@ fn App.paint_level(mut a: App, m: Menu, level: u64, beside: Option<(Area, f32)>)
     if foot > 0.0 {
         let small = a.look.ts.caption
         a.frame.rect(x + 1.0, my + h - foot, m.w - 2.0, foot - 1.0, p.hover.with_alpha(0.35), 11.0)
-        let _ = a.say_at(x + 16.0, my + h - foot + 8.0, 300.0, "↑↓ to select, Enter to open", small, p.text2)
+        let act = if m.at < m.items.len() { m.items[m.at].act.clone() } else { Act.Nothing }
+        let more = act is .ShowMore { .. }
+        let _ = a.say_at(x + 16.0, my + h - foot + 8.0, 300.0, if more { "Enter to show more" } else { "↑↓ to select, Enter to open" }, small, p.text2)
         // A command runs; it opens nothing beside.
-        let also = if m.at < m.items.len() && !(m.items[m.at].act is .Cmd { .. }) { "⇧Enter in sidebar" } else { "" }
+        let also = if m.at < m.items.len() && !more && !(act is .Cmd { .. }) { "⇧Enter in sidebar" } else { "" }
         let tw = a.wide(also, small)
         let _ = a.say_at(x + m.w - 16.0 - tw, my + h - foot + 8.0, tw + 2.0, also, small, p.text2)
     }
@@ -1019,13 +1021,20 @@ fn App.paint_level(mut a: App, m: Menu, level: u64, beside: Option<(Area, f32)>)
     for i in 0..m.items.len() {
         let it = m.items[i].clone()
         let ry = from + ys[i] - scroll
-        if it.head != head { head = it.head.clone(); if head.len() > 0 && ry > from - 40.0 && ry < from + body + 40.0 { let _ = a.say_at(x + 14.0, ry - head_h + 5.0, m.w - 28.0, head, a.look.ts.caption, p.text2) } }
+        if it.head != head {
+            head = it.head.clone()
+            if head.len() > 0 && ry > from - 40.0 && ry < from + body + 40.0 {
+                let small = a.look.ts.caption
+                let _ = a.say_at(x + 14.0, ry - head_h + 5.0, m.w - 28.0, head, small, p.text2)
+                if m.kind == .Palette && head == "Blocks" { let count = "${m.blocks.found} found"; let cw = a.wide(count, small); let _ = a.say_at(x + m.w - 16.0 - cw, ry - head_h + 5.0, cw + 2.0, count, small, p.text2) }
+            }
+        }
         if ry + row_h < from || ry > from + body { continue }
         if it.rule { a.frame.rect(x + 1.0, ry - RULE_H / 2.0 - 0.5, m.w - 2.0, 1.0, p.divider) }
         let over = !it.off && Area { x, y: ry, w: m.w, h: row_h }.holds(a.mouse_x, a.mouse_y) && a.on_level(level)
         if i == m.at && !it.off || over { a.frame.rect(x + 6.0, ry, m.w - 12.0, row_h, if i == m.at { p.side_chosen } else { p.hover }, 6.0) }
         if i == m.at && !it.off { a.frame.rect(x + 6.0, ry + (row_h - 16.0) / 2.0, 3.0, 16.0, p.accent, 1.5) }
-        let ink = if it.off { p.text3 } else if it.danger { p.danger() } else { p.text }
+        let ink = if it.off { if m.kind == .Palette { p.text2 } else { p.text3 } } else if it.danger { p.danger() } else { p.text }
         let tx = x + 16.0
         let ty = ry + (row_h - st.line) / 2.0
         if it.icon.len() > 0 { a.frame.icon(tx, ry + (row_h - 16.0) / 2.0, 16.0, it.icon, if it.danger || it.off { ink } else if it.icon_ink.shown() { it.icon_ink } else { p.text2 }); tx += 26.0 }
@@ -1048,7 +1057,7 @@ fn App.paint_level(mut a: App, m: Menu, level: u64, beside: Option<(Area, f32)>)
         a.frame.hit(x + 6.0, ry, m.w - 12.0, row_h, if it.off { Act.Nothing } else if level < depth { Act.PickIn { level, i } } else { Act.Pick { i } }, it.label)
     }
     if m.items.len() == 0 && m.filter {
-        let none = if m.kind != .Palette { "Nothing found" } else if grove.core.trim(m.input.text).len() == 0 { "No recent pages" } else { "No pages or blocks match" }
+        let none = if m.kind != .Palette { "Nothing found" } else if grove.core.trim(m.input.text).len() == 0 { "No recent pages" } else { "" }
         let _ = a.say_at(x + 16.0, from + (28.0 - st.line) / 2.0, m.w - 32.0, none, st, p.text2)
     }
     (rect, if m.at < ys.len() { from + ys[m.at] - scroll } else { from })

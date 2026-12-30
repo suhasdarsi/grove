@@ -424,6 +424,7 @@ fn App.line_said(a: App, m: Menu, i: u64) -> str {
     if m.kind == .Palette { match it.act {
         .OpenPage { .. } => if it.fresh.len() == 0 { out = after_name(out, "page") }
         .OpenBlock { .. } => out = after_name(out, "block in ${it.detail}")
+        .ShowMore { .. } => out = after_name(out, it.detail)
         .Cmd { id } => { out = after_name(out, "command"); for c in COMMANDS { if c.id == id { let k = a.binding(c); if k.name.len() > 0 { out = after_name(out, key_said(k)) } } } }
         _ => {}
     } } else { out = after_name(out, it.detail) }
@@ -618,8 +619,18 @@ fn App.say_news(mut a: App) {
     if phase != a.told.phase { a.told.phase = phase.clone(); a.tell(phase, false) }
     if a.told.count_due > 0 && a.now >= a.told.count_due {
         a.told.count_due = 0
-        if a.menu.clone() is .Some(m) { if m.filter { a.tell(if m.items.len() == 0 { if m.kind == .Palette { "No pages or blocks match" } else { "Nothing found" } } else { plural(m.items.len(), "result") }, false) } }
+        if a.menu.clone() is .Some(m) { if m.filter { a.tell(count_said(m), false) } }
     }
+}
+
+/// How much a list's typed line found: of a search, all of it, listed or not.
+fn count_said(m: Menu) -> str {
+    if m.items.len() == 0 { return if m.kind == .Palette { "No recent pages" } else { "Nothing found" } }
+    if m.kind != .Palette || grove.core.trim(m.input.text).len() == 0 { return plural(m.items.len(), "result") }
+    if m.items[0].off { return m.items[0].label.clone() }
+    let n = m.pages.found + m.blocks.found
+    for i in m.items { if i.head == "Commands" { n += 1 } }
+    if n == 0 { "No pages or blocks match" } else { plural(n, "result") }
 }
 
 /// The page or list now shown.

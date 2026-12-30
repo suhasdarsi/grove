@@ -199,7 +199,22 @@ fn App.find_typed(mut a: App, h: Held) {
 fn App.relist(mut a: App, h: Held) {
     a.menu = .None
     let .Some(was) = h.menu.clone() else { return }
-    if was.kind == .Palette { a.menu = .Some(was); a.refill(); return }
+    // The search stays as long as it was, and on what was chosen while that is still found.
+    if was.kind == .Palette {
+        a.menu = .Some(was.clone())
+        a.list_found()
+        if a.menu.take() is .Some(m) {
+            if was.at < was.items.len() {
+                let old = was.items[was.at].clone()
+                for i in 0..m.items.len() {
+                    let same = if h.listed is .Some(l) { let (p, mark) = l; let b = mark.listed(a.doc(p)); if m.items[i].act is .OpenBlock { page, block } { page == p && b == .Some(block) } else { false } } else { m.items[i].head == old.head && m.items[i].label == old.label }
+                    if same { m.at = i; break }
+                }
+            }
+            a.menu = .Some(move m)
+        }
+        return
+    }
     // A menu that held the keys goes, and they are not passed on to the block.
     if !(was.made is .Nothing) || was.depth() > 0 { a.remake(was); if a.menu is .Some(_) { return } }
     if !was.kind.passive() { a.edit = .None; return }

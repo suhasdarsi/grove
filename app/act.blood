@@ -65,6 +65,8 @@ pub enum Act {
     EmptyFields { page: u32 }
     Cmd { id: str }
     Pick { i: u64 }
+    /// Lists more of the pages or blocks a search found.
+    ShowMore { pages: bool }
     /// A row of a menu that has another open beside it.
     PickIn { level: u64, i: u64 }
     Dismiss
@@ -409,6 +411,7 @@ pub fn App.act(mut a: App, act: Act) {
             _ => {}
         }
         .Cmd { id } => { a.menu = .None; a.run(id) }
+        .ShowMore { pages } => a.show_more(pages)
         .Pick { i } => a.pick(i)
         .PickIn { level, i } => a.pick_in(level, i)
         .Dismiss => { a.menu = .None; a.asking = .None; a.recording = "" }

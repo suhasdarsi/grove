@@ -234,7 +234,7 @@ test "a page opens in the right sidebar by its command" {
         h.a.run("openBeside")
         h.go()
         assert h.a.name(h.a.sheets[1].page) == "Person" && h.a.sheets[1].screen == .Page
-        let offered = [i.label.clone() for i in h.a.palette_items("right sidebar")]
+        let offered = h.sought("right sidebar")
         assert offered.contains("Open page in the right sidebar")
         clear_folder(home)
     } }

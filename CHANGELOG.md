@@ -22,7 +22,8 @@ longer lose or misreport anything.
   starts sooner.
 
 - Search in the app finds every word you type, in any order, as
-  `twig search --words` does. What has the words just as typed comes first.
+  `twig search --words` does. What has the words just as typed comes first. It says how many blocks it
+  found, and shows the rest when asked; it used to stop at 20 without a word.
 
 ### Added
 
