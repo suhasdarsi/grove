@@ -487,6 +487,11 @@ Base 4. Scale: 4, 8, 12, 16, 24, 32, 48.
 - **Journal**: a stack of days, today first. Each day is a small page: an
   18/600 heading (weekday in `text/secondary`, date in `text/primary`), then
   its outline. 48 between days.
+- A notes folder that is gone or can't be read shows "Reconnect your folder",
+  with Choose folder… and Try again. Nothing is made until one is used.
+- The notice after a page goes to Trash has Undo, for 12 seconds.
+- A second page with a day's name shows as "<name> (page)", and its day links
+  to it under "Also named for this day, in a file of its own:".
 - **Page properties**: a compact `key:: value` block under the title, before
   the outline: 13px rows, keys `text/tertiary`, values `text/primary` at 400 (links
   and tags keep their colors, at the text's weight), 8 above and below, no border.
