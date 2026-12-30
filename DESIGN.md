@@ -317,7 +317,7 @@ Contrast (WCAG 2.x, AA: 4.5 text, 3.0 large text and non-text). Text is measured
 - A heading block has 28 above and 8 below.
 
 **The column**
-- At most 680 wide. A depth-0 block's text starts on the title's left edge; its bullet and fold arrow hang left of it. A pane with no room for that (the right sidebar, a phone) keeps them inside.
+- At most 680 wide. A depth-0 block's bullet starts on the title's left edge, and its text follows the bullet; the fold arrow hangs left of it. The icons of linked and unlinked references start on that edge too. This holds in every pane, the right sidebar included.
 - All pages uses the same column and title size. Its tag labels are grey words without icons.
 
 **Fields and tables**

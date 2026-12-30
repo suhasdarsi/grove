@@ -109,11 +109,13 @@ pub fn App.column(a: App) -> (f32, f32) {
     (x + (room - w) / 2.0, w)
 }
 
-/// Where a depth-0 bullet starts, from the column's left edge: hung in the gutter, so that its
-/// text starts with the title's. With no room for that it stands inside.
+/// Where a depth-0 bullet's box starts, from the column's left edge: so that the dot in the middle
+/// of it starts with the title's letters, its text after it and its fold arrow left of it.
 fn App.lead(a: App) -> f32 { a.gutter() - a.hang() }
 
-fn App.hang(a: App) -> f32 { std.f32.max(0.0, std.f32.min(BULLET + BULLET_GAP, a.gutter() - INDENT)) }
+/// How far the box starts left of the title: the room beside the dot, less the point or so of
+/// space a letter has on its own left.
+fn App.hang(a: App) -> f32 { (BULLET - DOT) / 2.0 - 1.0 }
 
 fn App.text_left(a: App, depth: u64) -> f32 { a.lead() + INDENT * depth.to_f32() + BULLET + BULLET_GAP }
 
