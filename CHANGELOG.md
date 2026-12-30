@@ -21,6 +21,9 @@ longer lose or misreport anything.
   what is off the screen is laid out when it is scrolled to. A large library
   starts sooner.
 
+- Search in the app finds every word you type, in any order, as
+  `twig search --words` does. What has the words just as typed comes first.
+
 ### Added
 
 - A shared memory: a folder of its own where Claude Code, Codex and other

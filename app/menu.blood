@@ -77,7 +77,17 @@ fn rank_of(low: str, q: str) -> Option<u8> {
     if low.contains(q) { .Some(2u8) } else { .None }
 }
 
+/// The first `most` names that hold what is typed, and whether one is just that.
 fn App.names_like(mut a: App, query: str, tags: bool, most: u64) -> (Vec<str>, bool) {
+    let (names, exact) = a.names_for(query, tags, false)
+    names.truncate(most)
+    (names, exact)
+}
+
+/// Every name that answers, the best first. For search (`words`) a name with each word of the
+/// query apart answers too, after those that have it as typed.
+fn App.names_for(mut a: App, query: str, tags: bool, words: bool) -> (Vec<str>, bool) {
+    let want = if words { grove.core.Wanted.of(query) } else { grove.core.Wanted {} }
     let q = grove.core.lower(grove.core.trim(query).to_owned())
     let hits: Vec<(u8, str, str)> = []
     let exact = false
@@ -89,11 +99,14 @@ fn App.names_like(mut a: App, query: str, tags: bool, most: u64) -> (Vec<str>, b
         exact = true
         hits.push((0u8, "", title.clone()))
     }
-    let add = if tags { [t.name.clone() for t in a.tag_list()] } else { a.page_names() }
-    for name in add {
+    if tags { a.names = [t.name.clone() for t in a.tag_list()]; a.names_for_turn = -1 } else { a.list_names() }
+    for name in a.names {
+        if words && want.in_text(name) == .No { continue }
         let low = grove.core.lower(name)
         if title.len() > 0 && grove.core.same_name(name, title) { continue }
-        if rank_of(low, q) is .Some(r) { if r == 0u8 { exact = true }; hits.push((r, low, name.clone())) }
+        let rank = rank_of(low, q)
+        if rank is .None && words { rank = .Some(3u8) }
+        if rank is .Some(r) { if r == 0u8 { exact = true }; hits.push((r, low, name.clone())) }
     }
     hits.sort_by { x, y =>
         let (xr, xl, _) = x
@@ -103,12 +116,21 @@ fn App.names_like(mut a: App, query: str, tags: bool, most: u64) -> (Vec<str>, b
         else { std.text.cmp(xl, yl) }
     }
     let out: Vec<str> = []
-    for h in hits { if out.len() < most { let (_, _, name) = h; out.push(name.clone()) } }
+    for h in hits { let (_, _, name) = h; out.push(name.clone()) }
     (out, exact || q.len() == 0)
 }
 
 /// Whether a page has a day's name without being the day's.
 fn App.set_apart(a: App, name: str) -> bool { if a.g.find(name) is .Some(p) { a.g.pages[p.to_u64()].twin.len() > 0 } else { false } }
+
+/// Has every page's name in `names`, listed once a change: it takes reading every link.
+fn App.list_names(mut a: App) {
+    let writing: Option<(u32, u32)> = if a.edit is .Some(e) { Option.Some((e.page, e.block)) } else { .None }
+    if a.names_for_turn == a.turns.to_i64() && a.names_but == writing { return }
+    a.names = a.page_names()
+    a.names_for_turn = a.turns.to_i64()
+    a.names_but = writing
+}
 
 /// Every page there is to offer: those there are, and those only linked to.
 fn App.page_names(a: App) -> Vec<str> {
@@ -174,29 +196,48 @@ fn App.palette_items(mut a: App, query: str) -> Vec<MenuItem> {
         for n in a.recent_pages() { out.push(a.page_item(n, "Recent")) }
         return out
     }
-    let (names, exact) = a.names_like(query, false, 8)
-    for n in names { out.push(MenuItem { bold: q.clone(), act: a.link_act(n), ..a.page_item(n, "Pages") }) }
+    let want = grove.core.Wanted.of(query)
+    let (names, exact) = a.names_for(query, false, true)
+    names.truncate(8)
+    for n in names { out.push(MenuItem { bold: want.phrase.clone(), act: a.link_act(n), ..a.page_item(n, "Pages") }) }
     let shown: u64 = 0
     for c in COMMANDS {
-        if shown >= 5 || !a.enabled(c.id) || !grove.core.lower(c.name).contains(q) { continue }
+        if shown >= 5 || !a.enabled(c.id) || want.in_text(c.name) == .No { continue }
         shown += 1
-        out.push(MenuItem { label: c.name.clone(), icon: "keyboard", head: "Commands", bold: q.clone(), detail: a.binding(c).shown(), act: Act.Cmd { id: c.id.clone() } })
+        out.push(MenuItem { label: c.name.clone(), icon: "keyboard", head: "Commands", bold: want.phrase.clone(), detail: a.binding(c).shown(), act: Act.Cmd { id: c.id.clone() } })
     }
-    let n: u64 = 0
+    for f in a.blocks_with(want, 20) { let (p, id) = f; out.push(a.block_item(p, id, want)) }
+    if !exact { let n = grove.core.trim(query).to_owned(); out.push(MenuItem { label: n.clone(), fresh: "Create page ", icon: "plus", head: if names.len() == 0 { "Pages" } else if out.len() > names.len() { "New page" } else { "Pages" }, act: Act.OpenPage { name: n } }) }
+    out
+}
+
+/// The first `most` blocks that answer: those with the words as typed, then those with each apart,
+/// both the newest days first and then by page.
+fn App.blocks_with(a: App, want: grove.core.Wanted, most: u64) -> Vec<(u32, u32)> {
+    let out: Vec<(u32, u32)> = []
+    let rest: Vec<(u32, u32)> = []
     for p in a.ordered() {
-        if n >= 20 { break }
         let d = a.doc(p)
         d.walk { id, _path =>
             let b = d.at(id)
-            if n < 20 && !b.pre && grove.core.lower(b.content).contains(q) {
-                n += 1
-                let (runs, box) = a.found_runs(b.content, q)
-                out.push(MenuItem { runs: runs.clone(), box: box.clone(), label: a.readable(line_with(b.content, q), ""), icon: "text", head: "Blocks", bold: q.clone(), detail: a.shown_name(p), act: Act.OpenBlock { page: p, block: id } })
+            if b.pre { return }
+            match want.in_text(b.content) {
+                .Phrase => if out.len() < most { out.push((p, id)) }
+                .Words => if rest.len() < most { rest.push((p, id)) }
+                .No => {}
             }
         }
     }
-    if !exact { let n = grove.core.trim(query).to_owned(); out.push(MenuItem { label: n.clone(), fresh: "Create page ", icon: "plus", head: if names.len() == 0 { "Pages" } else if out.len() > names.len() { "New page" } else { "Pages" }, act: Act.OpenPage { name: n } }) }
+    for r in rest { if out.len() < most { out.push(r) } }
     out
+}
+
+/// A block as a line of the search.
+fn App.block_item(a: App, p: u32, id: u32, want: grove.core.Wanted) -> MenuItem {
+    let content = a.block(p, id).content.clone()
+    let (runs, box) = a.found_runs(content, want)
+    let (_, _, line) = found_line(content, want)
+    MenuItem { runs: runs.clone(), box: box.clone(), label: a.readable(line, ""), icon: "text", head: "Blocks", bold: want.phrase.clone(), detail: a.shown_name(p), act: Act.OpenBlock { page: p, block: id } }
 }
 
 /// The pages shown last, the newest first.
@@ -204,12 +245,6 @@ fn App.recent_pages(a: App) -> Vec<str> {
     let out: Vec<str> = []
     for n in a.recent { if out.len() < 8 && !grove.core.has_tag(out, n) && a.g.find(n) is .Some(_) && !(a.screen == .Page && grove.core.same_name(a.name(a.page), n)) { out.push(n.clone()) } }
     out
-}
-
-/// The line of a text a query is on.
-fn line_with(s: str, q: str) -> str {
-    for l in std.text.split(s, "\n") { if grove.core.lower(l).contains(q) { return l.clone() } }
-    grove.core.first_line(s).to_owned()
 }
 
 /// Lists again what answers the menu's typed line.
@@ -336,7 +371,8 @@ fn App.offer(mut a: App, kind: MenuKind, from: u64, text: str, caret: u64) {
         }
         .Blocks => {
             if grove.core.trim(query).len() == 0 { return }
-            for m in a.palette_items(query) { if m.head == "Blocks" && items.len() < 10 { let own = match m.act { .OpenBlock { page, block } => page == own_page && block == own_block, _ => false }; if !own { items.push(MenuItem { head: "", ..m.clone() }) } } }
+            let want = grove.core.Wanted.of(query)
+            for f in a.blocks_with(want, 11) { let (p, id) = f; if items.len() < 10 && !(p == own_page && id == own_block) { items.push(MenuItem { head: "", ..a.block_item(p, id, want) }) } }
         }
         .At => items = a.object_items(query)
         _ => {

@@ -310,6 +310,11 @@ pub struct App {
     pub finds: Vec<Found> = []
     /// Goes up with every change of any page.
     pub turns: u64 = 0
+    /// The names of pages there are to offer, the turn they were listed at, and the block that was
+    /// being written then: see [[App.list_names]].
+    names: Vec<str> = []
+    names_for_turn: i64 = -1
+    names_but: Option<(u32, u32)> = .None
     pub tags: Vec<grove.core.TagInfo> = []
     pub tags_turn: i64 = -1
     /// The turn the tags were counted at when the run of typing now on top of undo began, and how

@@ -1068,15 +1068,25 @@ fn App.words(mut a: App, text: str, st: TypeStyle, ink: Ink, width: f32) -> Laid
     lay(mut a.m, move runs, width, st.line + 2.0)
 }
 
-/// Words with the first place `what` is in them bold, in the accent.
+/// Words with those looked for in them bold, in the accent.
 fn App.say_found(mut a: App, x: f32, y: f32, room: f32, text: str, what: str, st: TypeStyle, ink: Ink) {
-    let at = if what.len() > 0 { std.text.find(grove.core.lower(text), what) ?? text.len() } else { text.len() }
+    let low = grove.core.lower(text)
     // Lower case can be longer than what was written; then the words are drawn plain.
-    if at >= text.len() || at + what.len() > text.len() || grove.core.lower(text).len() != text.len() || !text.is_char_boundary(at) || !text.is_char_boundary(at + what.len()) { let _ = a.say_at(x, y, room, text, st, ink); return }
-    let w = a.say_at(x, y, room, text[..at].clone(), st, ink)
-    if w >= room - 1.0 { return }
-    let b = a.say_at(x + w, y, room - w, text[at..at + what.len()].clone(), st.weighted(600), a.look.pal.accent_text)
-    if w + b < room - 1.0 { let _ = a.say_at(x + w + b, y, room - w - b, text[at + what.len()..].clone(), st, ink) }
+    let marks: Vec<(u64, u64)> = if low.len() == text.len() { found_at(low, what) } else { [] }
+    marks.sort_by { p, q => let (x, _) = p; let (y, _) = q; if x < y { .Less } else if x > y { .Greater } else { .Equal } }
+    let at: u64 = 0
+    let w: f32 = 0.0
+    for m in marks {
+        let (from, to) = m
+        if from < at { from = at }
+        if from >= to || !text.is_char_boundary(from) || !text.is_char_boundary(to) { continue }
+        if from > at { w += a.say_at(x + w, y, room - w, text[at..from].clone(), st, ink) }
+        if w >= room - 1.0 { return }
+        w += a.say_at(x + w, y, room - w, text[from..to].clone(), st.weighted(600), a.look.pal.accent_text)
+        if w >= room - 1.0 { return }
+        at = to
+    }
+    if at < text.len() { let _ = a.say_at(x + w, y, room - w, text[at..].clone(), st, ink) }
 }
 
 fn App.paint_calendar(mut a: App, m: Menu) {

@@ -102,6 +102,7 @@ fn typed_text(a: App) -> str { if a.edit is .Some(e) { e.input.text.clone() } el
 /// The steps of tests/go/against_test.go, in the same order, for tests/against_go.py: `--timing
 /// PAGE against`, `rest` to stay open for its memory to be read, or `keys:N` to type N keys and end.
 fn time_against(page: str, what: str) needs { World, ui.WindowHost } fails { grove.core.Error } {
+    if what == "search" { return time_search(page)? }
     let app = match try launch() { .Ok(a) => move a, .Err(e) => fail e.clone() }
     let s = Shown { app: move app, still: true }
     let r = ui.app.Runner.open_headless<Win, Msg>()
@@ -189,5 +190,43 @@ fn time_against(page: str, what: str) needs { World, ui.WindowHost } fails { gro
     }
     let hold = middle(move holds)
     std.sys.Stdio.eprintln("open_us=$opened key_us=${middle(move keys)} hold_us=$hold disk_us=$hold next_us=${middle(move nexts)} undo_us=${undone[0]} untag_us=${undone[1]} typed=$right")
+    end_jobs(move jobs)
+}
+
+/// Times search for each of `words`, apart by a bar: the last letter typed, and the drawing of
+/// what it found. For tests/search_time.py: `--timing "one|another" search`.
+fn time_search(words: str) needs { World, ui.WindowHost } fails { grove.core.Error } {
+    let app = match try launch() { .Ok(a) => move a, .Err(e) => fail e.clone() }
+    let s = Shown { app: move app, still: true }
+    let r = ui.app.Runner.open_headless<Win, Msg>()
+    defer r.close()
+    r.set_quit_policy(.Explicit)
+    r.set_idle_wait_ms(0)
+    let folder = fonts_dir()
+    set_fonts(mut r, mut s.app, folder)
+    let jobs = Jobs {}
+    turn(mut r, mut s, mut jobs, folder)
+    frame(mut r, mut s)
+    for q in std.text.split(words, "|") {
+        let finds: Vec<i64> = []
+        let draws: Vec<i64> = []
+        for _ in 0..15 {
+            s.app.menu = .None
+            s.app.open_palette()
+            // One letter short of the words, then the letter that is timed.
+            let last = cluster_start(q, q.len())
+            if s.app.menu.take() is .Some(m) { m.input.text = q[..last].clone(); m.input.caret = last; m.input.anchor = last; s.app.menu = .Some(move m) }
+            let a = now_us()
+            s.app.text(q[last..].clone())
+            finds.push(now_us() - a)
+            let b = now_us()
+            turn(mut r, mut s, mut jobs, folder)
+            frame(mut r, mut s)
+            draws.push(now_us() - b)
+        }
+        finds.sort()
+        let lines = if s.app.menu is .Some(m) { m.items.len() } else { 0 }
+        std.sys.Stdio.eprintln("search_us=${finds[7]} least_us=${finds[0]} most_us=${finds[14]} draw_us=${middle(move draws)} lines=$lines words=$q")
+    }
     end_jobs(move jobs)
 }

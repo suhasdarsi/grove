@@ -1,0 +1,121 @@
+/// The one reader of what a search asks for: every word of it, in any order and whatever its
+/// case. The app's search and `twig search --words` both ask here, so they find the same.
+namespace grove.core
+
+/// How well a text answers: not at all, with every word, or with the words as they were typed.
+@derive(Copy, Eq, Show)
+pub enum Match { No, Words, Phrase }
+
+/// What is looked for, in small letters.
+@derive(Eq)
+pub struct Wanted {
+    pub phrase: str = ""
+    pub words: Vec<str> = []
+    /// The longest word, looked for first: most texts have not got it.
+    rare: u64 = 0
+}
+
+pub fn Wanted.of(query: str) -> Wanted {
+    let words: Vec<str> = std.text.split_whitespace(lower(query))
+    let rare: u64 = 0
+    for k in 0..words.len() { if words[k].len() > words[rare].len() { rare = k } }
+    Wanted { phrase: std.text.join(words, " "), words, rare }
+}
+
+pub fn Wanted.in_text(w: Wanted, text: str) -> Match {
+    if w.words.len() == 0 || !holds_word(text, w.words[w.rare]) { return .No }
+    if w.words.len() == 1 || holds_word(text, w.phrase) { return .Phrase }
+    for k in 0..w.words.len() { if k != w.rare && !holds_word(text, w.words[k]) { return .No } }
+    .Words
+}
+
+/// How much of what is wanted a line has, to choose between lines: each word counts one, and the
+/// words as they were typed more than any number of them apart.
+pub fn Wanted.score(w: Wanted, line: str) -> u64 {
+    let n: u64 = 0
+    for word in w.words { if holds_word(line, word) { n += 1 } }
+    if n > 0 && n == w.words.len() && w.in_text(line) == .Phrase { n + 1 } else { n }
+}
+
+/// Whether a text holds `word`, given in small letters, in any case: `lower(text).contains(word)`
+/// without making the small letters of a text that has the word in plain ones, or that is all ASCII.
+fn holds_word(text: str, word: str) -> bool {
+    let s: [u8] = text
+    let w: [u8] = word
+    if w.len() == 0 { return true }
+    let plain = is_ascii(w)
+    if plain && has_ascii(s, w) { return true }
+    // A letter such as the Kelvin sign has an ASCII small one.
+    if is_ascii(s) { return false }
+    lower(text).contains(word)
+}
+
+fn is_ascii(s: [u8]) -> bool {
+    let i: u64 = 0
+    while i + 16 <= s.len() {
+        if std.simd.boolx16.any(std.simd.u8x16.in_range(std.simd.u8x16.load_slice(s, i), 128u8, 255u8)) { return false }
+        i += 16
+    }
+    while i < s.len() { if s[i] >= 128u8 { return false }; i += 1 }
+    true
+}
+
+@inline
+fn small(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32u8 } else { c } }
+
+/// Whether `w`, ASCII in small letters, is somewhere in `s` in any case. Sixteen places are looked
+/// at together, by the word's first and last letters.
+fn has_ascii(s: [u8], w: [u8]) -> bool {
+    let n = w.len()
+    if s.len() < n { return false }
+    let first = std.simd.u8x16.splat(w[0])
+    let last = std.simd.u8x16.splat(w[n - 1])
+    let places = s.len() - n + 1
+    let i: u64 = 0
+    while i + 16 <= places {
+        let a = std.simd.u8x16.to_ascii_lower(std.simd.u8x16.load_slice(s, i))
+        let b = std.simd.u8x16.to_ascii_lower(std.simd.u8x16.load_slice(s, i + n - 1))
+        let may = std.simd.boolx16.bitmask(a == first) & std.simd.boolx16.bitmask(b == last)
+        let k: u64 = 0
+        while may != 0 {
+            if may & 1 == 1 && same_small(s, i + k, w) { return true }
+            may = may >> 1
+            k += 1
+        }
+        i += 16
+    }
+    while i < places {
+        if small(s[i]) == w[0] && same_small(s, i, w) { return true }
+        i += 1
+    }
+    false
+}
+
+fn same_small(s: [u8], at: u64, w: [u8]) -> bool {
+    for k in 0..w.len() { if small(s[at + k]) != w[k] { return false } }
+    true
+}
+
+test "a word is found in any case, as in the small letters of the whole text" {
+    let texts = [
+        "", "a", "Water the garden and check the TIMER", "naïve CAFÉ on the Straße", "300 \u{212A} is warm", "İstanbul by tram"
+        "ΟΔΟΣ και ὈΔΥΣΣΕΎΣ", "庭に水をやる", "👍🏽 good Tree", "xxxxxxxxxxxxxxxx", "aaaaaaaaaaaaaaaaaaaaaaaab", "@[`{ Z z"
+    ]
+    let words = ["a", "timer", "water", "the", "café", "straße", "k", "300 k", "i", "istanbul", "tram", "οδος", "庭", "水を", "tree", "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxxx", "aab", "b", "`", "{", "z z", "zebra", "\u{307}"]
+    for t in texts { for w in words {
+        for pad in ["", "0123456789abcde", "0123456789ABCDEF-"] {
+            let text = "$pad$t$pad"
+            assert holds_word(text, w) == lower(text).contains(w)
+        }
+    } }
+}
+
+test "every word counts, in any order" {
+    let garden = Wanted.of(" garden  TIMER ")
+    assert garden.words == ["garden", "timer"]
+    assert garden.in_text("Water the garden and check the timer") == .Words
+    assert Wanted.of("the garden").in_text("Water The Garden") == .Phrase
+    assert garden.in_text("Water the garden") == .No
+    assert Wanted.of("garden").in_text("Gardening") == .Phrase
+    assert Wanted.of("").in_text("anything") == .No && Wanted.of("  ").in_text("") == .No
+}

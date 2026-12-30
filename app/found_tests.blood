@@ -87,7 +87,7 @@ test "a long line starts a few words before the match, and is cut at the end" {
         let code = words.replace("word", "code")
         let h = begin(home, [("pages/a.md", "- $words needle in hay $more\n- start $words\n- `$code pin`\n- ${std.text.repeat("x", 300)}zebra\n")])?
         let row = h.found("needle")
-        assert row.starts_with("…word56 word57 word58 word59 «needle» in hay more0") && row.ends_with("…")
+        assert row.starts_with("…word58 word59 «needle» in hay more0") && row.ends_with("…")
         let row = h.found("start")
         assert row.starts_with("«start» word0") && row.ends_with("…")
         // Within code, and in a word with nowhere to break.

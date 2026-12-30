@@ -193,8 +193,9 @@ Supertags are how Twig classifies: a tag that carries fields.
 ### Pages and navigation
 
 - `⌘K` searches page names and block text, and the commands: type a
-  command's name to run it. An empty search lists recent pages, and a page
-  that does not exist yet can be made from it.
+  command's name to run it. It finds every word you type, in any order, and
+  puts what has them just as typed first. An empty search lists recent pages,
+  and a page that does not exist yet can be made from it.
 - Every command is in `⌘K` and, with its key, in **Settings › Shortcuts**.
   The menu bar lists them too, each with the key it has now, and greys those
   that can't be used where you are.

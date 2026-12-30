@@ -3,23 +3,41 @@
 namespace grove.app
 
 /// The words kept before the match where a line is too long to start at its start.
-const FOUND_BEFORE: u64 = 4
+const FOUND_BEFORE: u64 = 2
 
-/// The line of a block that answers a query, as the runs it is drawn as, and the task marker
-/// its box shows.
-fn App.found_runs(a: App, content: str, q: str) -> (Vec<Run>, str) {
-    let base = Base { style: TypeStyle { family: if a.look.system_text { .Text } else { .Ui }, ..a.look.list() }, ink: a.look.pal.text }
-    let code = base.style.size - 1.0
-    // Which line it is, and whether that is within a fence.
+/// The line of a text that answers best: with the words as typed, else with the most of them.
+/// Gives where it starts, which line it is, and the line.
+fn found_line(content: str, want: grove.core.Wanted) -> (u64, u64, str) {
+    let best = (0u64, 0u64, grove.core.first_line(content).to_owned())
+    let most: u64 = 0
     let from: u64 = 0
     let n: u64 = 0
-    let line = ""
     for l in std.text.split(content, "\n") {
-        if grove.core.lower(l).contains(q) { line = l.clone(); break }
+        let score = want.score(l)
+        if score > most { most = score; best = (from, n, l.clone()) }
         from += l.len() + 1
         n += 1
     }
-    if from > content.len() { from = 0; n = 0; line = grove.core.first_line(content).to_owned() }
+    best
+}
+
+/// Where the words looked for are in a text in small letters: once as they were typed, else the
+/// first place of each.
+fn found_at(low: str, what: str) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    if what.len() == 0 { return out }
+    if (try std.text.find(low, what)) is .Ok(at) { out.push((at, at + what.len())); return out }
+    for w in std.text.split_whitespace(what) { if (try std.text.find(low, w)) is .Ok(at) { out.push((at, at + w.len())) } }
+    out
+}
+
+/// The line of a block that answers a query, as the runs it is drawn as, and the task marker
+/// its box shows.
+fn App.found_runs(a: App, content: str, want: grove.core.Wanted) -> (Vec<Run>, str) {
+    let base = Base { style: TypeStyle { family: if a.look.system_text { .Text } else { .Ui }, ..a.look.list() }, ink: a.look.pal.text }
+    let code = base.style.size - 1.0
+    // Which line it is, and whether that is within a fence.
+    let (from, n, line) = found_line(content, want)
     for t in tokenize(content) {
         if (t.kind == .Fence || t.kind == .FenceMark) && from >= t.start && from <= t.end {
             let text = grove.core.trim(line).to_owned()
@@ -51,7 +69,7 @@ fn App.found_runs(a: App, content: str, q: str) -> (Vec<Run>, str) {
 @derive(Copy)
 priv struct Letter { run: u64, at: u64, end: u64, w: f32, hit: bool, space: bool }
 
-/// The runs' letters with the first place `q` is in them marked, wherever one run ends and the
+/// The runs' letters with the words of `q` marked ([[found_at]]), wherever one run ends and the
 /// next starts: in small letters, and a tag's fast spaces as any other.
 fn App.letters(mut a: App, runs: Vec<Run>, q: str) -> Vec<Letter> {
     let low = ""
@@ -68,10 +86,10 @@ fn App.letters(mut a: App, runs: Vec<Run>, q: str) -> Vec<Letter> {
             i = end
         }
     }
-    let at = if q.len() > 0 { std.text.find(low, q) ?? low.len() } else { low.len() }
+    let marks = found_at(low, q)
     let from: u64 = 0
     for k in 0..out.len() {
-        if at < low.len() && ends[k] > at && from < at + q.len() { out[k].hit = true }
+        for m in marks { let (at, end) = m; if ends[k] > at && from < end { out[k].hit = true } }
         from = ends[k]
         let run = runs[out[k].run]
         let table = a.m.table(a.found_face(run, out[k].hit), run.size)
@@ -98,12 +116,14 @@ fn span_w(runs: Vec<Run>, letters: Vec<Letter>, from: u64, to: u64) -> f32 {
     w
 }
 
-/// Where the line starts so that the match is in sight: at its start, else a few words before.
+/// Where the line starts so that the first match is in sight: at its start, else a few words before.
 fn found_from(runs: Vec<Run>, letters: Vec<Letter>, room: f32, dots: f32) -> u64 {
-    let first = letters.len()
-    let last: u64 = 0
-    for k in 0..letters.len() { if letters[k].hit { if first == letters.len() { first = k }; last = k + 1 } }
-    if last == 0 || span_w(runs, letters, 0, last) + (if last < letters.len() { dots } else { 0.0 }) <= room { return 0 }
+    let first: u64 = 0
+    while first < letters.len() && !letters[first].hit { first += 1 }
+    if first == letters.len() { return 0 }
+    let last = first
+    while last < letters.len() && letters[last].hit { last += 1 }
+    if span_w(runs, letters, 0, last) + (if last < letters.len() { dots } else { 0.0 }) <= room { return 0 }
     for less in 0..FOUND_BEFORE + 1 {
         let words = FOUND_BEFORE - less
         let k = first

@@ -118,3 +118,63 @@ test "restoring a page under a name keeps the old one in sight and offers a name
         clear_folder(home)
     } }
 }
+
+/// Types in the search panel, opened anew, and gives its lines: a block by its text.
+fn Sit.sought(mut h: Sit, q: str) -> Vec<str> needs { World } {
+    h.a.menu = .None
+    h.a.run("search")
+    for c in q.chars() { let one = ""; std.text.push_scalar(mut one, c); h.a.insert_line(one) }
+    h.go()
+    h.lines()
+}
+
+/// The lines of the open menu, those that would make something with a + before them.
+fn Sit.lines(h: Sit) -> Vec<str> {
+    let m = h.a.menu.clone() ?? Menu { kind: .List }
+    [if i.fresh.len() > 0 { "+${i.label}" } else { i.label.clone() } for i in m.items]
+}
+
+test "search finds every word in any order, the words as typed first" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [
+            ("pages/Allotment.md", "- Water the garden and check the timer\n- A garden\n- first line\n  the TIMER is in the Garden shed\n- Set the garden timer\n")
+            ("pages/Timer for the garden.md", "- x\n"), ("pages/Garden timer.md", "- y\n"), ("pages/Old garden timer.md", "- z\n")
+            ("pages/Café.md", "- Crème brûlée au CAFÉ, 庭に水をやる\n")
+        ])?
+        assert h.sought("garden timer") == ["Garden timer", "Old garden timer", "Timer for the garden", "Set the garden timer", "Water the garden and check the timer", "the TIMER is in the Garden shed"]
+        assert h.sought("  TIMER   garden ") == ["Garden timer", "Old garden timer", "Timer for the garden", "Water the garden and check the timer", "the TIMER is in the Garden shed", "Set the garden timer", "+TIMER   garden"]
+        assert h.sought("café brûlée") == ["Crème brûlée au CAFÉ, 庭に水をやる", "+café brûlée"]
+        assert h.sought("水を 庭") == ["Crème brûlée au CAFÉ, 庭に水をやる", "+水を 庭"]
+        // Commands too, and a block by its last word opens.
+        assert h.sought("sidebar show")[0] == "Show or hide the sidebar"
+        let _ = h.sought("shed timer")
+        h.key("Enter")
+        assert h.a.name(h.a.page) == "Allotment"
+        // `((` finds them as well.
+        h.page("Café")
+        assert h.at("Crème")
+        h.type(" ((check water")
+        assert h.lines() == ["Water the garden and check the timer"]
+        clear_folder(home)
+    } }
+}
+
+test "the app and twig search --words find the same blocks" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [
+            ("pages/a.md", "- Water the garden\n\t- and the timer\n- TODO Order seed\n  Supplier:: Alder & Co\n  id:: spring-1\n")
+            ("pages/b.md", "- Garden water\n- `let water = garden`\n- ```\n  water\n  garden\n  ```\n- İstanbul garden\n")
+            ("journals/2026_12_03.md", "- the garden, 庭, and Water\n"), ("pages/Company.md", COMPANY.clone())
+        ])?
+        for q in ["water garden", "garden water", "GARDEN", "庭 water", "istanbul", "order todo", "timer water", "field", "nothing like it", "#plan", "`let", ""] {
+            let told: Vec<str> = [r.content.clone() for r in h.a.g.search_blocks_words(q)]
+            let own: Vec<str> = [h.a.text_of(p, b) for (p, b) in h.a.blocks_with(grove.core.Wanted.of(q), 1000)]
+            told.sort()
+            own.sort()
+            assert own == told
+        }
+        clear_folder(home)
+    } }
+}
