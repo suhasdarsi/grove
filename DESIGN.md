@@ -355,6 +355,12 @@ Contrast (WCAG 2.x, AA: 4.5 text, 3.0 large text and non-text). Text is measured
 - **Options**: each is a chip that renames on click and removes with ×. Renaming one that notes use asks whether they follow.
 - **Search rows** draw blocks as the outline does at rest, and always show the match.
 
+### 0.17 Keyboard focus, web links and open tasks
+
+- **Keyboard focus**: one mark, a 2pt `accent` line, 2 outside a control and inside the edge of a row, cell or block. It shows when a key moved the focus, never after a click. Fields being typed show their border and caret instead. The chosen line of a menu keeps its wash and has a 3 × 16 `accent` bar. What shows on hover shows with focus. This is not selection: selection stays a wash.
+- **Web links** carry a thin underline at rest (`link` at 50%), full on hover: they leave Twig. Page links have none.
+- **Open tasks** sits under Journals. A ticked task stays, struck through, until the list is left.
+
 ## 1. Feeling
 
 Twig should feel like writing in a quiet room with nothing between you and

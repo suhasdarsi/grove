@@ -117,7 +117,7 @@ the operation runs. Offsets count Unicode code points.
 | `twig backlinks <graph> <page>` | `[{"page","path","content"}]`; a link in a block's field is reported as the field's own line |
 | `twig unlinked <graph> <page>` | the same, for blocks that name the page in plain text |
 | `twig resolve <graph> <uuid>` | `{"page","path","content"}` |
-| `twig search <graph> <query> [--words] [--limit <n>]` | `{"pages":[name],"blocks":[{"page","path","content"}]}`; the query is a phrase, or with `--words` each of its words in any order; `--limit` bounds each list |
+| `twig search <graph> <query> [--words] [--limit <n>]` | `{"pages":[name],"blocks":[{"page","path","content"}]}`; the query is a phrase, or with `--words` each of its words in any order, in a block's text and fields or a page's header fields; `--limit` bounds each list |
 | `twig rename <graph> <old> <new>` | `{"page","renamed_to","backups":[path]}`; renames the file and rewrites every reference, in place, keeping a `grove/bak/…` copy of every file it rewrote; the page's favorite is renamed too. A rename that fails partway is undone (below) |
 | `twig where [--plain]` | `{"graph":"/path/to/graph"}`; with `--plain`, the path alone. The graph is `GROVE_GRAPH`, else `"graph"` in the user's `Grove/settings.json`, else `~/Documents/Grove` |
 | `twig read <graph> <page> [--json]` | the page file's bytes as they are (not JSON); an error if the page has no file. With `--json`, `{"page","file","version","text"}`: `version` names these bytes (16 hex digits of their SHA-256) |
@@ -141,9 +141,9 @@ the operation runs. Offsets count Unicode code points.
 | `twig help` | the agent guide as Markdown (not JSON) |
 | `twig stats <graph>` | `{"pages","blocks","links"}` |
 
-A `<page>` of `today`, `YYYY-MM-DD`, or a day in the graph's title format or
-any format Settings offers names that day's journal, unless a page has exactly
-that name. A date two formats read as different days names none. Any other
+A `<page>` of `today` or `YYYY-MM-DD` always names that day's journal. So does
+a day in the graph's title format or any format Settings offers, unless a page
+has exactly that name. A date two formats read as different days names none. Any other
 name resolves, without regard to case, to an existing page, or for a new
 page to `pages/<name>.md` encoded as the app encodes it; a name can never
 reach outside the graph. When Twig has the page open with unsaved typing,
@@ -546,6 +546,17 @@ menus, its texts, the command `twig` (`grove` is gone) and Claude Code's skill
   byte one Grove shipped gives way to the `twig` skill. Anything else is left,
   nothing of another's named `twig` is written over, and Settings › Agent says
   what was left and why.
+
+## Keyboard and screen readers (added 2026-12-31)
+
+Every control can be reached and used by key. Tab and Shift+Tab go to the next
+and previous control, F6 and Shift+F6 to the next and previous area, the arrows
+within a list, a table or the blocks. While a block is written Tab indents, and
+Ctrl+Tab leaves it. What a key opened gives the focus back when it closes; a
+dialog that deletes for good opens on Cancel. A screen reader gets the name,
+state and place of everything shown, the text being written with its caret, and
+a short message for each change. The tree is made only once something asks for
+it.
 
 ## Writers take turns (added 2026-12-27, owner request)
 
