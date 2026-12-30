@@ -14,6 +14,9 @@ longer lose or misreport anything.
 - New colours, light and dark: neutral white and near-black, with a
   deep blue caret on light and a bright blue one on dark, in place of the warm
   palette.
+- Bullets start on the heading's left edge, and so do the icons of linked and
+  unlinked references, so a page reads as one column. Text follows its bullet
+  as before, a little further right.
 
 ### Added
 

@@ -1,0 +1,143 @@
+/// The heading, the bullets under it and the references below share one left edge, wherever a note
+/// is shown; what goes with a bullet stays with it.
+namespace grove.app
+
+const LONG: str = "a line long enough that it has to be broken in two or more when the window it is shown in is made narrow, and in a wide one as well since it goes on for a good while longer than that"
+
+fn edged() -> Vec<(str, str)> {
+    [
+        ("pages/Harbour.md", "- plain\n- TODO a task\n- parent\n\t- child\n\t\t- grandchild\n- $LONG\n")
+        ("journals/2026_12_04.md", "- plain today\n- TODO a task today\n- parent today\n\t- child today\n- $LONG\n")
+        ("pages/Other.md", "- [[Harbour]] and [[2026-12-04]] linked\n\t- under it\n- Harbour in plain words\n")
+    ]
+}
+
+/// What is off its edge, in every sheet with a heading: a dot not on the heading's edge nor whole
+/// steps in from it, or a references icon not on it. With it, how many dots and icons are on it.
+fn Sit.edges(mut h: Sit) -> (str, u64, u64) {
+    h.a.paint()
+    let size = h.a.look.ts.title.size
+    let (off, dots, icons) = ("", 0u64, 0u64)
+    for l in h.a.frame.layers {
+        let edge: f32 = 100000.0
+        for w in l.words { if w.size == size { edge = std.f32.min(edge, w.x) } }
+        if edge == 100000.0 { continue }
+        for m in l.marks {
+            if m.at.w != DOT || m.at.h != DOT { continue }
+            let from = m.at.x - edge
+            let steps = std.f32.max(0.0, std.f32.round(from / INDENT))
+            if std.f32.abs(from - steps * INDENT) > 1.0 { off = "${off}a dot at $from; " }
+            if steps == 0.0 { dots += 1 }
+        }
+        for g in l.glyphs {
+            if g.size != 17.0 || g.name != "link" && g.name != "search" { continue }
+            if std.f32.abs(g.x - edge) > 1.0 { off = "${off}${g.name} at ${g.x - edge}; " }
+            icons += 1
+        }
+    }
+    (off, dots, icons)
+}
+
+/// What of the blocks' lines does not start under the first, or ends outside the column but for
+/// the space it broke at; and whether any broke.
+fn Sit.spills(mut h: Sit) -> (str, bool) {
+    let (_, w) = h.a.column()
+    let space = h.a.wide(" ", h.a.look.ts.body)
+    let end = w - h.a.gutter() + space + 0.5
+    let (out, broken) = ("", false)
+    for r in h.a.rows.clone() {
+        if r.kind != .Block { continue }
+        let lines = h.a.laid[r.laid.to_u64()].lines.clone()
+        if lines.len() > 1 { broken = true }
+        for line in lines {
+            if line.pieces.len() == 0 { continue }
+            let last = line.pieces[line.pieces.len() - 1].clone()
+            if line.pieces[0].x != 0.0 { out = "${out}starts at ${line.pieces[0].x}: ${last.text}; " }
+            if r.tx + last.x + last.w > end { out = "${out}ends at ${r.tx + last.x + last.w} of $end: ${last.text}; " }
+        }
+    }
+    (out, broken)
+}
+
+test "the heading, the top bullets and the references share one left edge" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, edged())?
+        for wide in [1280.0f32, 640.0f32] {
+            h.a.w = wide
+            h.a.h = 1400.0
+            // A journal day; its four top bullets and the one of the page that links to it.
+            h.a.act(Act.OpenPage { name: "2026-12-04" })
+            h.go()
+            assert h.edges() == ("", 5, 1)
+            assert h.spills() == ("", true)
+            // A page, with the unlinked references open as well.
+            h.page("Harbour")
+            if !h.a.unlinked_open { h.a.act(Act.Toggle { what: "unlinked" }); h.go() }
+            assert h.edges() == ("", 6, 2)
+            assert h.spills() == ("", true)
+            // Zoomed into a block, which is the heading then.
+            h.a.act(Act.Zoom { page: h.a.page, block: h.a.doc(h.a.page).top[2] })
+            h.go()
+            let (off, dots, _) = h.edges()
+            assert off == "" && dots == 1
+        }
+        clear_folder(home)
+    } }
+}
+
+test "the right sidebar keeps the same edge" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, edged())?
+        h.a.w = 1400.0
+        h.a.h = 1400.0
+        h.page("Other")
+        let (_, alone, _) = h.edges()
+        h.a.act(Act.OpenBeside { name: "Harbour" })
+        h.go()
+        let (off, dots, icons) = h.edges()
+        assert off == ""
+        assert dots >= alone + 5 && icons >= 1
+        clear_folder(home)
+    } }
+}
+
+test "a bullet zooms, its arrow folds, and choosing it covers it whole" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- parent\n\t- child\n")])?
+        h.page("p")
+        let (cx, cw) = h.a.column()
+        let left = cx + h.a.gutter()
+        let row = h.a.rows[0].clone()
+        for r in h.a.rows.clone() { if r.kind == .Block && r.kids { row = r.clone() } }
+        let middle = row.y - h.a.scroll + row.ty + h.a.look.ts.body.line / 2.0
+        // The arrow, left of the edge, which shows under the pointer.
+        h.a.mouse_x = left - 14.0
+        h.a.mouse_y = middle
+        h.a.paint()
+        h.a.press(left - 14.0, middle, 1, false, false)
+        h.a.dragging = false
+        h.go()
+        assert !h.sees("child")
+        h.a.press(left - 14.0, middle, 1, false, false)
+        h.a.dragging = false
+        h.go()
+        assert h.sees("child")
+        assert h.at("parent")
+        h.key("Escape")
+        assert h.a.chosen is .Some(_)
+        let over: Vec<Area> = []
+        for l in h.a.frame.layers { for m in l.marks { if m.fill == h.a.look.pal.selection && m.at.h == row.h { over.push(m.at) } } }
+        assert over.len() > 0
+        assert over[0].x == left - 10.0
+        assert over[0].x + over[0].w == cx + cw - h.a.gutter() + 8.0
+        // The dot, on the edge.
+        h.a.press(left + 4.0, middle, 1, false, false)
+        h.a.dragging = false
+        h.go()
+        assert h.a.zoom == row.block
+        clear_folder(home)
+    } }
+}
