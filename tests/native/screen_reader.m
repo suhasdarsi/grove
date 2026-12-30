@@ -7,6 +7,19 @@ void twig_ax_tree(const char *text);
 void twig_ax_say(const char *text, uint64_t now);
 uint64_t twig_ax_next(uint8_t *out, size_t cap);
 
+// native.m is built to post here, to see what macOS is told.
+static NSMutableArray<NSString *> *told;
+void posted(id of, NSAccessibilityNotificationName name) {
+    if (!told) told = [NSMutableArray array];
+    [told addObject:[NSString stringWithFormat:@"%@ of %@", name, [of respondsToSelector:@selector(accessibilityLabel)] ? ([of accessibilityLabel] ?: @"the view") : @"?"]];
+}
+
+static void hand_over(const char *what, NSString *tree) {
+    [told removeAllObjects];
+    twig_ax_tree(tree.UTF8String);
+    printf("%s: %s\n", what, [told componentsJoinedByString:@", "].UTF8String);
+}
+
 // The toolkit's view, by its name.
 @interface UiMetalView : NSView
 @end
@@ -87,6 +100,11 @@ int main(int argc, char **argv) {
         printf("kept: %d\n", named(view.accessibilityChildren, @"Status, done") == button);
         printf("gone: %d\n", named(view.accessibilityChildren, @"Forward") == nil);
         printf("the keys are now on: %s\n", [view.accessibilityFocusedUIElement accessibilityLabel].UTF8String);
+        hand_over("in Find", trees[2]);
+        hand_over("on to Replace, as empty", trees[3]);
+        hand_over("typed there", trees[4]);
+        hand_over("one block", trees[5]);
+        hand_over("the block below", trees[6]);
         // In no window there is nobody to say it to: it is only let go.
         twig_ax_say("Level 2", 1);
         twig_ax_tree("");

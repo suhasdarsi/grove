@@ -31,11 +31,24 @@ def main():
         node("status", "note", "button", "Status, done", at=(20, 100, 200, 20), flags=1),
         node("ask", "", "dialog", "Delete it?", at=(0, 0, 800, 600)),
     ]
+    note = node("note", "", "group", "Note")
+
+    def line(find, value=""):
+        key = "typing find" if find else "typing replace"
+        idle = node("idle", "note", "line", "Replace with" if find else "Find in page")
+        return [note, node(key, "note", "line", "Find in page" if find else "Replace with", value, flags=1, lo=len(value), hi=len(value)), idle]
+
+    def block(first):
+        on, off = ("Beans", "Peas") if first else ("Peas", "Beans")
+        return [note, node(f"writing {on}", "note", "text", "Block, level 2", on, flags=1), node(off, "note", "item", off)]
+
+    steps = [first, second, line(True), line(False), line(False, "a"), block(True), block(False)]
     with tempfile.TemporaryDirectory(prefix="twig-reader-") as tmp:
         exe = os.path.join(tmp, "screen_reader")
         subprocess.run(["clang", "-fobjc-arc", "-Wall", "-Werror", "-framework", "AppKit", "-framework", "ColorSync",
+                        "-DNSAccessibilityPostNotification=posted",
                         "tests/native/screen_reader.m", "app/mac/native.m", "-o", exe], check=True)
-        done = subprocess.run([exe], input="\n".join(first) + "\f" + "\n".join(second), capture_output=True, text=True, timeout=30)
+        done = subprocess.run([exe], input="\f".join("\n".join(x) for x in steps), capture_output=True, text=True, timeout=30)
     wanted = """wanted before anything asks: 0
 children then: 0
 wanted after: 1
@@ -62,10 +75,15 @@ a press is taken: 1
 the menu is taken: 1
 then: <press status> <menu status> <focus status>
 a press on what is off: 0
-a caret, and one past the end: <caret 2 5>
+a caret, and one past the end: <caret 2 5 writing>
 kept: 1
 gone: 1
 the keys are now on: Status, done
+in Find: AXLayoutChanged of the view, AXFocusedUIElementChanged of Find in page
+on to Replace, as empty: AXLayoutChanged of the view, AXFocusedUIElementChanged of Replace with
+typed there: AXValueChanged of Replace with, AXSelectedTextChanged of Replace with
+one block: AXLayoutChanged of the view, AXFocusedUIElementChanged of Block, level 2
+the block below: AXLayoutChanged of the view, AXFocusedUIElementChanged of Block, level 2
 nothing left: 0
 the keys are on the view: 1
 """

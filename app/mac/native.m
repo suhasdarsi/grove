@@ -365,7 +365,7 @@ static void want(NSString *what) {
 - (NSRange)accessibilitySelectedTextRange { return self.chosen; }
 - (void)setAccessibilitySelectedTextRange:(NSRange)r {
     if (![self writes] || NSMaxRange(r) > self.text.length) return;
-    want([NSString stringWithFormat:@"caret\t%lu\t%lu", (unsigned long)r.location, (unsigned long)NSMaxRange(r)]);
+    want([NSString stringWithFormat:@"caret\t%lu\t%lu\t%@", (unsigned long)r.location, (unsigned long)NSMaxRange(r), self.key]);
 }
 - (NSArray<NSValue *> *)accessibilitySelectedTextRanges { return @[ [NSValue valueWithRange:self.chosen] ]; }
 - (NSString *)accessibilitySelectedText { return [self accessibilityStringForRange:self.chosen]; }
@@ -529,7 +529,7 @@ void twig_ax_say(const char *text, uint64_t now) {
 }
 
 // The next thing asked of a node: "press", "focus" or "menu" with its id, or "caret" with where from
-// and to, a tab apart. Its length; 0 when there is none.
+// and to and its id, a tab apart. Its length; 0 when there is none.
 uint64_t twig_ax_next(uint8_t *out, size_t cap) {
     @autoreleasepool {
         while (g_wants.count > 0) {

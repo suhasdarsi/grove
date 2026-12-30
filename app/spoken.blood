@@ -17,7 +17,12 @@ pub struct Node { id: str, up: str, kind: str, name: str, value: str = "", at: A
 }
 
 /// What was last told, to tell only what is new.
-pub struct Told { notice: str = "", unsaved: str = "", phase: str = "", count_due: i64 = 0 }
+pub struct Told { notice: str = "", unsaved: str = "", phase: str = "", count_due: i64 = 0
+    /// Whether what was open when somebody began to listen has been said.
+    began: bool = false
+    /// What had the keys in the last tree, for while it is scrolled out of sight.
+    on: Option<Node> = .None
+}
 
 /// Says something once: the same words within a second are not said again.
 fn App.tell(mut a: App, text: str, now: bool) {
@@ -236,6 +241,13 @@ pub fn App.nodes(mut a: App) -> Vec<Node> {
         out.push(Node { id: "notice", up: "area Zone.Notice", kind: "words", name: a.notice.clone(), at: a.zone_area(.Notice) })
     }
     if a.menu.clone() is .Some(m) { a.menu_nodes(m, mut out) }
+    // A reader is always somewhere. With nothing under the keys that is the page's own name, with
+    // no ring for it.
+    let at = out.len()
+    for i in 0..out.len() { if out[i].on { at = i; break } }
+    if at == out.len() { for i in 0..out.len() { if out[i].kind == "heading" && out[i].id.starts_with("0 ") { at = i; break } } }
+    if at == out.len() { for i in 0..out.len() { let k = out[i].kind.clone(); if k != "group" && k != "list" && k != "grid" && !out[i].off && out[i].up == "area Zone.Note" { at = i; break } } }
+    if at < out.len() { out[at].on = true; a.told.on = .Some(out[at].clone()) }
     out
 }
 
@@ -254,7 +266,8 @@ fn App.zone_area(a: App, z: Zone) -> Area {
 
 /// The controls of an area that are on no row, those that are off too.
 fn App.loose_nodes(mut a: App, up: str, s: Seg, mut out: Vec<Node>) {
-    let f = if a.ring_shown() { a.focus.clone() } else { Option<Focus>.None }
+    // Where the keys are, with the ring or, after a click, without it.
+    let f = if !a.holds() { a.focus.clone() } else { Option<Focus>.None }
     let on = if f is .Some(x) { x.zone == s.zone && x.sheet == s.sheet && x.row is .None } else { false }
     let part = if f is .Some(x) { x.part.clone() } else { "" }
     let plain = Row { kind: .Gap }
@@ -297,7 +310,7 @@ fn App.typed_part(a: App, z: Zone, id: str) -> bool { if a.typing is .Some(t) { 
 fn App.typed_node(a: App, up: str, name: str, mut out: Vec<Node>) {
     let .Some(t) = a.typing else { return }
     let s = t.input.text.clone()
-    out.push(Node { id: "typing", up: up.clone(), kind: "line", name: name.clone(), at: Area { x: a.line_x, y: a.caret_y, w: std.f32.max(40.0, a.caret_x - a.line_x + 40.0), h: a.caret_h }, value: s.clone(), on: true, lo: units(s, t.input.lo()), hi: units(s, t.input.hi()) })
+    out.push(Node { id: "typing ${a.active} ${t.what}", up: up.clone(), kind: "line", name: name.clone(), at: Area { x: a.line_x, y: a.caret_y, w: std.f32.max(40.0, a.caret_x - a.line_x + 40.0), h: a.caret_h }, value: s.clone(), on: true, lo: units(s, t.input.lo()), hi: units(s, t.input.hi()) })
 }
 
 /// What a line being typed is for.
@@ -316,15 +329,19 @@ fn App.row_nodes(mut a: App, area: str, s: Seg, mut out: Vec<Node>) {
     let up = area.clone()
     if s.sheet > 0 { up = "sheet ${s.sheet}"; let (x, w) = a.sheet_area(); out.push(Node { id: up.clone(), up: area.clone(), kind: "group", name: if a.page != NONE { a.shown_name(a.page) } else { "" }, at: Area { x, y: 0.0, w, h: a.h } }) }
     let (cx, cw) = a.column()
-    let ring = if a.ring_shown() && a.at == a.active { a.focus_row() } else { Option<u64>.None }
+    let ring = if a.focus is .Some(f) { if !a.holds() && f.zone == s.zone && f.sheet == s.sheet { a.focus_row() } else { Option<u64>.None } } else { Option<u64>.None }
     let part = if a.focus is .Some(f) { f.part.clone() } else { "" }
     let nth = if a.focus is .Some(f) { f.nth } else { 0 }
     let first = a.rows.len()
     let last: u64 = 0
     for i in 0..a.rows.len() { let y = a.rows[i].y - a.scroll; if y + a.rows[i].h >= 0.0 && y <= a.h { first = std.num.min(first, i); last = i } }
-    if first >= a.rows.len() { return }
+    // Scrolled out of sight, the page's name and what has the keys are still there.
+    let title = a.rows.len()
+    for i in 0..a.rows.len() { if a.rows[i].kind != .Gap { title = i; break } }
+    let (lo, hi) = if first < a.rows.len() { (std.num.max(first, 1) - 1, std.num.min(last + 2, a.rows.len())) } else { (0u64, 0u64) }
     let held = ""
-    for i in std.num.max(first, 1) - 1..std.num.min(last + 2, a.rows.len()) {
+    for i in 0..a.rows.len() {
+        if (i < lo || i >= hi) && i != title && ring != .Some(i) && !(a.at == a.active && is_text(a.rows[i]) && (a.is_edited(a.rows[i]) || a.is_head(a.rows[i]))) { continue }
         let r = a.rows[i].clone()
         let id = row_id(a.row_key(r), s.sheet)
         let at = Area { x: cx + a.gutter(), y: r.y - a.scroll, w: cw - 2.0 * a.gutter(), h: r.h }
@@ -337,7 +354,7 @@ fn App.row_nodes(mut a: App, area: str, s: Seg, mut out: Vec<Node>) {
         if is_text(r) {
             if a.is_edited(r) { a.text_node(into, r, mut out); continue }
             let level = prefix_of(a.block(r.page, r.block).content).level
-            let chosen = if a.chosen is .Some(c) { a.at == a.active && c.page == r.page && c.head == r.block } else { false }
+            let chosen = a.at == a.active && a.is_head(r)
             out.push(Node { id, up: into, kind: if level > 0 { "heading" } else { "item" }, name: a.block_said(r), at, on: ring == .Some(i) || chosen })
             continue
         }
@@ -360,13 +377,20 @@ fn App.row_nodes(mut a: App, area: str, s: Seg, mut out: Vec<Node>) {
         }
         let said = match r.kind { .PageText | .Note | .DefNote | .Group | .CardHead | .Blank | .QueryNote | .ListTitle | .TagTitle | .DefName => after_name(a.words_of(r.label), if r.kind == .Note { "" } else if r.kind == .TagTitle { if r.detail == "1" { "1 note" } else { "${r.detail} notes" } } else { r.detail }), .Day => a.shown_name(r.page), .Set => if r.buttons.len() == 0 { after_name(r.label, r.detail) } else if r.icon == "caps" { after_name(r.label, r.buttons[0].label) } else { "" }, _ => "" }
         if said.len() > 0 { out.push(Node { id: "$id words", up: up.clone(), kind: if r.kind == .PageText || r.kind == .Note || r.kind == .DefNote || r.kind == .QueryNote || r.kind == .Blank || r.kind == .Set { "words" } else { "heading" }, name: said, at }) }
+        let there = false
         for p in a.parts(s.zone, s.sheet, i) {
+            if p.id == part { there = true }
             let (kind, name) = a.part_said(r, p)
             out.push(Node { id: "$id part ${p.id}", up: into.clone(), kind, name, value: if p.text { a.text_shown(p) } else { "" }, at: p.at, on: ring == .Some(i) && part == p.id })
         }
+        if r.kind == .Title && i < lo { out.push(Node { id: "$id part Rename", up: up.clone(), kind: "heading", name: a.shown_name(r.page), at, on: ring == .Some(i) && part == "Rename" }) }
+        else if ring == .Some(i) && !there { if a.told.on.clone() is .Some(n) { if n.id == "$id part $part" { n.up = into.clone(); n.on = true; out.push(move n) } } }
         if typed && !is_grid(r.kind) && a.caret_y >= at.y - 1.0 && a.caret_y < at.y + at.h { a.typed_node(up, a.typed_name(), mut out) }
     }
 }
+
+/// Whether a row is the block that was chosen last.
+fn App.is_head(a: App, r: Row) -> bool { if a.chosen is .Some(c) { c.page == r.page && c.head == r.block } else { false } }
 
 fn App.on_cell(a: App, i: u64, c: u64) -> bool { if a.focus is .Some(f) { f.part == "cell" && f.nth == c && a.focus_row() == .Some(i) } else { false } }
 
@@ -382,14 +406,14 @@ fn App.text_node(mut a: App, up: str, r: Row, mut out: Vec<Node>) {
         h = l.height()
         for line in l.lines { starts.push(if line.stops.len() > 0 { units(s, line.stops[0].src) } else { units(s, s.len()) }) }
     }
-    out.push(Node { id: "writing", up: up.clone(), kind: "text", name: "Block, level ${r.depth + 1}", value: s.clone(), at: Area { x: cx + r.tx, y: r.y - a.scroll + r.ty, w: cw - r.tx - a.gutter(), h }, on: true, lo: units(s, e.input.lo()), hi: units(s, e.input.hi()), starts })
+    out.push(Node { id: "writing ${a.active} ${r.page} ${r.block}", up: up.clone(), kind: "text", name: "Block, level ${r.depth + 1}", value: s.clone(), at: Area { x: cx + r.tx, y: r.y - a.scroll + r.ty, w: cw - r.tx - a.gutter(), h }, on: true, lo: units(s, e.input.lo()), hi: units(s, e.input.hi()), starts })
 }
 
 fn App.menu_nodes(mut a: App, m: Menu, mut out: Vec<Node>) {
     if m.kind == .Calendar { a.calendar_nodes(m, mut out); return }
     let title = if m.kind == .Palette { "Search" } else if m.kind.passive() { "Suggestions" } else if m.title.len() > 0 { m.title.clone() } else { "Menu" }
     out.push(Node { id: "menu", up: "", kind: "list", name: title, at: m.rect })
-    if m.filter { let s = m.input.text.clone(); out.push(Node { id: "typing", up: "menu", kind: "line", name: if m.kind == .Palette { "Search pages and blocks" } else if m.title.len() > 0 { m.title.clone() } else { "Search" }, value: s.clone(), at: Area { x: m.rect.x, y: m.rect.y, w: m.rect.w, h: 40.0 }, on: !m.walked || m.items.len() == 0, lo: units(s, m.input.lo()), hi: units(s, m.input.hi()) }) }
+    if m.filter { let s = m.input.text.clone(); out.push(Node { id: "typing menu ${m.depth()} ${m.kind} ${m.title}", up: "menu", kind: "line", name: if m.kind == .Palette { "Search pages and blocks" } else if m.title.len() > 0 { m.title.clone() } else { "Search" }, value: s.clone(), at: Area { x: m.rect.x, y: m.rect.y, w: m.rect.w, h: 40.0 }, on: !m.walked || m.items.len() == 0, lo: units(s, m.input.lo()), hi: units(s, m.input.hi()) }) }
     for h in a.frame.hits { if h.act is .Pick { i } { if i < m.items.len() { out.push(Node { id: "pick ${m.depth()} $i ${m.items[i].label}", up: "menu", kind: "button", name: a.line_said(m, i), at: h.at, on: i == m.at && !m.kind.passive() && (m.walked || !m.filter), off: m.items[i].off }) } } }
 }
 
@@ -414,6 +438,11 @@ fn App.calendar_nodes(mut a: App, m: Menu, mut out: Vec<Node>) {
     let noted: Vec<str> = [g.date.clone() for g in a.g.pages if g.journal && g.has_file()]
     let shown = a.calendar_shown(m)
     let parts = a.calendar_parts(m)
+    // Opened by a click no day has the keys yet: it is the day shown, else today, else the first.
+    let first = if m.at > 0 { m.at } else {
+        let (_, _, d) = day_parts(if shown.starts_with(m.month[..8]) { shown } else if a.today.starts_with(m.month[..8]) { a.today.clone() } else { m.month.clone() })
+        d
+    }
     for h in a.frame.hits {
         if h.act is .PickDay { day } { if h.tip != "Today" && day.len() > 0 {
             let (y, mo, d) = day_parts(day)
@@ -421,7 +450,7 @@ fn App.calendar_nodes(mut a: App, m: Menu, mut out: Vec<Node>) {
             if noted.contains(day) { name = after_name(name, "has notes") }
             if day == a.today { name = after_name(name, "today") }
             if day == shown { name = after_name(name, "selected") }
-            out.push(Node { id: "day $day", up: "calendar", kind: "button", name, at: h.at, on: m.part == 0 && m.at == d })
+            out.push(Node { id: "day $day", up: "calendar", kind: "button", name, at: h.at, on: m.part == 0 && first == d })
             continue
         } }
         for k in 0..parts.len() { if h.tip == parts[k].id { out.push(Node { id: "day ${h.tip}", up: "calendar", kind: "button", name: h.tip.clone(), at: h.at, on: m.part == k + 1 }) } }
@@ -447,7 +476,10 @@ fn one_line(s: str) -> str { s.replace("\\", "\\\\").replace("\t", "\\t").replac
 pub fn App.asked_for(mut a: App, line: str) {
     let part = std.text.split(line, "\t")
     if part.len() < 2 { return }
-    if part[0] == "caret" { a.asked("caret", "", std.text.parse_u64(part[1]) ?? 0, if part.len() > 2 { std.text.parse_u64(part[2]) ?? 0 } else { 0 }) }
+    if part[0] == "caret" {
+        if part.len() < 4 { return }
+        a.asked("caret", line["caret".len() + part[1].len() + part[2].len() + 3..].clone(), std.text.parse_u64(part[1]) ?? 0, std.text.parse_u64(part[2]) ?? 0)
+    }
     // An id can have a tab in it: it is all that is left.
     else { a.asked(part[0], line[part[0].len() + 1..].clone()) }
 }
@@ -455,16 +487,18 @@ pub fn App.asked_for(mut a: App, line: str) {
 /// Does what was asked of a thing: "press", "focus", "menu", or "caret" with two places in it.
 pub fn App.asked(mut a: App, what: str, id: str, lo: u64 = 0, hi: u64 = 0) {
     a.paint()
+    let found: Option<Node> = .None
+    for n in a.nodes() { if n.id == id && !n.off { found = .Some(n.clone()) } }
+    let .Some(n) = found else { return }
     if what == "caret" {
+        // Only in the text that has the keys: the one meant may have been left since.
+        if !n.on || !(n.id.starts_with("writing ") || n.id.starts_with("typing ")) { return }
         if a.edit.take() is .Some(e) { e.input.put(byte_of(e.input.text, lo), false); e.input.put(byte_of(e.input.text, hi), true); a.edit = .Some(move e) }
         else if a.typing.take() is .Some(t) { t.input.put(byte_of(t.input.text, lo), false); t.input.put(byte_of(t.input.text, hi), true); a.typing = .Some(move t) }
         a.blink_from = a.now
         return
     }
-    let found: Option<Node> = .None
-    for n in a.nodes() { if n.id == id && !n.off { found = .Some(n.clone()) } }
-    let .Some(n) = found else { return }
-    if n.kind == "line" && n.id == "typing" || n.kind == "text" { return }
+    if n.id.starts_with("typing ") || n.kind == "text" { return }
     // What is open over the window, and the screen with no notes: as a click on it.
     if id.starts_with("hit ") || id.starts_with("pick ") || id.starts_with("day ") {
         if what == "focus" { a.point_at(id); return }
@@ -562,6 +596,19 @@ fn App.say_change(mut a: App, was: Seen, k: Key) {
 /// What came about by itself since the last frame: a notice, a failed save, an update's steps, and
 /// how many answers a search has once its typing rests.
 fn App.say_news(mut a: App) {
+    if !a.told.began {
+        a.told.began = true
+        if a.shared.locked { a.tell("Reconnect your folder. ${a.shared.issue}", true) } else {
+            // The page in the window's middle, whatever is beside it.
+            let was = a.at
+            a.take_sheet(0)
+            a.layout()
+            let text = a.page_said()
+            a.take_sheet(was)
+            a.layout()
+            a.tell(text, false)
+        }
+    }
     let notice = if a.now < a.notice_until { a.notice.clone() } else { "" }
     if notice != a.told.notice { a.told.notice = notice.clone(); a.tell(notice, a.shared.locked) }
     let unsaved = ""

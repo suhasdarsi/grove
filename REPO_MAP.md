@@ -1,4 +1,4 @@
-<!-- commit: 6f3b135 -->
+<!-- commit: a07a444 -->
 # twig (repo grove) — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -30,7 +30,7 @@
 - `app/` — the UI. `state` + `act` (pure), `store` (disk, `Effect`s), `follow` (reload), `rows`/`scene`/`paint` (what is drawn), `window` (draw, input), `main` (entry, `--shot`, `--timing`).
   - `edit`, `input`, `inline`, `layout`, `metrics`; `menu`, `panes` (right sidebar), `lists` (All pages, Trash), `table`, `types`, `definition`, `reference`, `diagrams`.
   - `submenu` (nested menus: made again from the act that opened them), `options` (a select field's option chips), `found` (search rows), `tips` (tooltips).
-  - `focus` (Tab, F6, arrows and the ring: a stop is a hit's row and `part_id`, so a new control is reached once it has a hit with a tip), `spoken` (the tree and messages for a screen reader; made only while `App.listens`).
+  - `focus` (Tab, F6, arrows and the ring: a stop is a hit's row and `part_id`, so a new control is reached once it has a hit with a tip), `spoken` (the tree and messages for a screen reader; made only while `App.listens`; a node's id says what it is, as macOS is told of a move only when the id under the keys changes).
   - `native` + `mac/native.m` (the C calls into AppKit; its accessibility tree on the toolkit's view), `menubar` (Twig's commands in the menu bar), `place` (the window's size and place).
   - `settings`(+`_view`), `theme` (DESIGN.md), `shared` (copy to iCloud, and the locked screen for a missing notes folder), `updates`, `agent`, `jobs`, `timing`.
   - `fonts/` (Paper Mono), `icons/`, `Twig.icns`, `resources/` (icon PNG and its SVG source), `getting_started.md`.

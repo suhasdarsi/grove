@@ -55,7 +55,7 @@ test "everything on a page is there by name, with how it is and its place" {
         h.page("Garden plan")
         let side = "group Sidebar|  button Hide the sidebar|  list Sidebar|    button Journals, 1 of 3|    heading Notes|    button All pages, 2 of 3|    heading Tags|    button Project, 3 notes, 3 of 3|  button Settings"
         let top = "group Header|  button Back|  button Search|  button More|  button Forward (off)"
-        let note = "group Note|  heading Garden plan|  button Project, tag|  button Add tag to page|  button Status, active|  button Finished, not ticked|  button 1 empty field|  list Outline|    item Beds, level 1, open|    item Beans, level 2|    item Peas, level 2|    item Ask Sam, to do, level 1|    item See Reading list, level 1|  button 1 linked reference, open|  button Reading list, page|  list Outline|    item For the Garden plan, level 1"
+        let note = "group Note|  heading Garden plan <|  button Project, tag|  button Add tag to page|  button Status, active|  button Finished, not ticked|  button 1 empty field|  list Outline|    item Beds, level 1, open|    item Beans, level 2|    item Peas, level 2|    item Ask Sam, to do, level 1|    item See Reading list, level 1|  button 1 linked reference, open|  button Reading list, page|  list Outline|    item For the Garden plan, level 1"
         assert std.text.join(h.heard_tree(), "|") == "$side|$top|$note"
         h.at("Beds"); h.key("Cmd+Up"); h.key("Escape")
         assert h.heard_tree().contains("    item Beds, level 1, folded, 2 inside <")
@@ -74,9 +74,9 @@ test "a table, Settings, the search, a menu, a question and the calendar are the
         let h = begin(home, garden())?
         h.a.act(Act.OpenTag { name: "Project" }); h.go()
         let table = std.text.join(h.heard_tree(), "|")
-        for line in ["  heading Project, 2 notes|", "  grid Table|", "Status, column heading", "Garden plan, row 1 of 2", "Status, active, Garden plan", "Finished, not ticked, Garden plan"] { assert table.contains(line) }
+        for line in ["  heading Project, 2 notes <|", "  grid Table|", "Status, column heading", "Garden plan, row 1 of 2", "Status, active, Garden plan", "Finished, not ticked, Garden plan"] { assert table.contains(line) }
         h.a.go(.Settings); h.go()
-        assert std.text.join(h.heard_tree(), "|").ends_with("group Settings|  heading General|  button Open on launch, Today, selected, 1 of 2|  switch Show due tasks on Today, on. Open tasks due by today, or added today, from your other pages.")
+        assert std.text.join(h.heard_tree(), "|").ends_with("group Settings|  heading General <|  button Open on launch, Today, selected, 1 of 2|  switch Show due tasks on Today, on. Open tasks due by today, or added today, from your other pages.")
         h.a.act(Act.Tab { name: "Shortcuts" }); h.go()
         let keys = std.text.join(h.heard_tree(), "|")
         assert keys.contains("Keys for Search pages and blocks, Command K")
@@ -117,12 +117,17 @@ test "the block being written is a text with its caret, lines and level" {
         assert t.name == "Block, level 2" && t.value == "Beans é😀" && t.on && t.lo == 7 && t.hi == 9
         assert t.starts == [0u64]
         // A caret put by the reader lands there, and typing goes on from it.
-        h.a.asked_for("caret\t5\t5")
+        h.a.asked_for("caret\t5\t5\t${t.id}")
         h.type("!")
         assert h.text() == "Beans! é😀"
-        h.a.asked_for("caret\t0\t5")
+        h.a.asked_for("caret\t0\t5\t${t.id}")
         h.type("Peas")
         assert h.text() == "Peas! é😀"
+        // One meant for another text, or for one left since, moves nothing.
+        h.at("Beds")
+        h.a.asked_for("caret\t0\t0\t${t.id}"); h.a.asked_for("caret\t0\t0\t${h.id_of("Garden plan")}")
+        h.type("!")
+        assert h.text() == "Beds!"
         clear_folder(home)
     } }
 }
@@ -209,4 +214,126 @@ test "the tree is handed over a line for each, and no text can break a line" {
     assert std.text.split(lines[0], "\t").len() == 13
     assert lines[1] == "writing\tarea\ttext\tBlock, level 1\ta\\tb\\nc\\\\n\t0.0\t0.0\t0.0\t0.0\t1\t1\t3\t0,4"
     assert std.text.split(lines[2], "\t")[9] == "2"
+}
+
+/// The one thing the keys are on, by its id and its name.
+fn Sit.under_keys(mut h: Sit) -> (str, str) {
+    h.a.paint()
+    let on: Vec<Node> = [n.clone() for n in h.a.nodes() if n.on]
+    if on.len() == 1 { (on[0].id.clone(), on[0].name.clone()) } else { ("", "${on.len()} have the keys") }
+}
+
+test "whoever begins to listen hears once what is open, and is somewhere with a name" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.page("Reading list")
+        assert h.a.heard.len() == 0
+        h.a.listens = true
+        h.a.paint()
+        assert std.text.join([w.text.clone() for w in h.a.heard], " | ") == "Reading list, 2 blocks"
+        h.a.now += 5000
+        h.a.paint()
+        assert h.a.heard.len() == 1
+        let (_, name) = h.under_keys()
+        assert name == "Reading list"
+        assert !h.a.ring_shown() && h.rings().len() == 0
+        // A page opened by a click on a link in this one.
+        let link = Area {}
+        for hit in h.a.frame.hits { if !hit.listed { if hit.act is .OpenPage { name } { if name == "Garden plan" { link = hit.at } } } }
+        assert link.w > 0.0
+        h.a.press(link.x + 5.0, link.y + 5.0, 1, false, false); h.go()
+        let (_, there) = h.under_keys()
+        assert there == "Garden plan"
+        assert h.rings().len() == 0
+        // And one from the sidebar.
+        let row = Area {}
+        for hit in h.a.frame.hits { if hit.tip == "All pages" { row = hit.at } }
+        h.a.press(row.x + 20.0, row.y + 10.0, 1, false, false); h.go()
+        let (_, side) = h.under_keys()
+        assert side == "All pages, 5 pages"
+        assert h.rings().len() == 0
+        clear_folder(home)
+    } }
+}
+
+test "what has the keys stays there when it is scrolled out of sight" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let long = "#Project\n\n"
+        for i in 0..200 { long.push("- line $i\n") }
+        let h = begin(home, [("pages/Long.md", long), ("pages/Project.md", garden()[0].1.clone())])?
+        h.a.listens = true
+        h.page("Long")
+        let title = h.under_keys()
+        assert title.1 == "Long"
+        h.a.scroll = 3000.0
+        assert h.under_keys() == title
+        h.a.scroll = 0.0
+        for what in ["Tab Tab", "Tab Tab Tab Tab Tab Down"] {
+            h.key("Escape"); h.a.focus = .None; h.a.ring = false
+            for k in std.text.split(what, " ") { h.key(k) }
+            let was = h.under_keys()
+            assert was.0.len() > 0
+            h.a.scroll = 3000.0
+            assert h.under_keys().0 == was.0
+            h.a.scroll = 0.0
+        }
+        h.at("line 3")
+        let writing = h.under_keys()
+        h.a.scroll = 3000.0
+        assert h.under_keys().0 == writing.0
+        clear_folder(home)
+    } }
+}
+
+test "each text has an id of its own, which typing in it does not change" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.a.listens = true
+        h.page("Garden plan")
+        h.at("Beans")
+        let beans = h.under_keys()
+        h.type("x")
+        assert h.under_keys() == beans
+        h.key("Tab")
+        assert h.under_keys().0 == beans.0
+        h.key("Down")
+        let peas = h.under_keys()
+        assert peas.0 != beans.0 && peas.0.starts_with("writing ")
+        h.key("Enter")
+        assert h.under_keys().0 != peas.0
+        h.key("Escape"); h.key("Escape")
+        h.key("Alt+Cmd+F")
+        let find = h.under_keys()
+        assert find.0.starts_with("typing ")
+        h.key("Tab")
+        for _ in 0..6 { if h.under_keys().1 != "Replace with" { h.key("Tab") } }
+        let with = h.under_keys()
+        assert with.1 == "Replace with" && with.0.starts_with("typing ") && with.0 != find.0
+        h.type("new")
+        assert h.under_keys() == with
+        h.key("Escape")
+        // The search, and a menu's own line.
+        h.key("Cmd+K")
+        let search = h.under_keys()
+        h.type("ga")
+        assert h.under_keys().0 == search.0
+        h.key("Escape")
+        assert search.0 != find.0 && search.0 != with.0
+        clear_folder(home)
+    } }
+}
+
+test "the calendar opened by a click has a day under the keys" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.a.listens = true
+        h.a.go(.Journal); h.go()
+        h.a.run("goDay"); h.go()
+        assert h.under_keys().1.contains(", today")
+        clear_folder(home)
+    } }
 }

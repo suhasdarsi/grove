@@ -51,7 +51,7 @@ pub struct Chosen { page: u32, anchor: u32, head: u32 }
 pub struct Step { page: u32, doc: grove.core.Doc, focus: u32, caret: u64, zoom: u32, quiet: bool = false, also: Option<(u32, grove.core.Doc)> = .None, removal: bool = false, read: u64 = 0, file: str = "", also_file: str = "" }
 
 /// What a line being typed outside the outline is for.
-@derive(Eq)
+@derive(Eq, std.Show)
 pub enum What {
     Title { page: u32 }
     PageField { page: u32, name: str }
