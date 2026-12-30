@@ -214,7 +214,7 @@ pub fn block_tags(b: Block) -> Vec<str> {
         return read_header(pre_texts(b), mut none).tags.clone()
     }
     if is_template(b) || is_query(b.content) { return [] }
-    let out = scan_tags(b.content)
+    let out = b.text_tags.clone()
     for p in b.props { if !is_supertag_marker(p.key) { for t in scan_tags(p.value) { out.push(t.clone()) } } }
     out
 }

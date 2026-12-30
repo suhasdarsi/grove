@@ -346,4 +346,6 @@ fn App.paint_locked(mut a: App) {
         Button { label: "Choose folder…", on: true, act: Act.Do { effect: if own { Effect.ChooseFolder } else { Effect.Drive { what: "open", dir: "" } } } }
         Button { label: "Try again", act: Act.Do { effect: Effect.Drive { what: "again", dir: "" } } }
     ], x, y + h1.line + l.height() + 28.0, x + w, false)
+    let at = a.frame.hits[std.num.min(a.locked_at, a.frame.hits.len() - 1)].ring
+    a.ring_round(at, 6.0, false)
 }

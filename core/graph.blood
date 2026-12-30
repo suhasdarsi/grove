@@ -12,6 +12,14 @@ pub struct Page {
     /// [[Graph.set_days_apart]].
     pub twin: str = ""
     pub doc: Doc = Doc {}
+    /// The file's bytes as they were read, for whoever keeps them to save over: see [[Graph.take_raw]].
+    raw: Vec<u8> = []
+}
+
+/// What the file held when it was read. It is given once, so it is not held twice.
+pub fn Graph.take_raw(mut g: Graph, i: u64) -> Vec<u8> {
+    if g.pages[i].raw.len() == 0 { return g.pages[i].doc.to_bytes() }
+    std.mem.take(mut g.pages[i].raw)
 }
 
 pub fn Page.has_file(p: Page) -> bool { p.file.len() > 0 }
@@ -49,7 +57,24 @@ pub fn loads_as(rel: str) fails { Error } {
 
 priv struct Loaded {
     doc: Doc = Doc {}
+    raw: Vec<u8> = []
     problem: str = ""
+    /// The pages it links to, each once and lowercased, with the name as it was first written.
+    links: Vec<(str, str)> = []
+}
+
+/// A page read, with what finding the pages it names needs: done beside the other pages' reading.
+priv fn loaded(move raw: Vec<u8>) -> Loaded {
+    let doc = parse(raw)
+    let links: Vec<(str, str)> = []
+    let seen = Map.new<str, bool>()
+    doc.walk { id, _path =>
+        for r in doc.at(id).page_refs {
+            let key = lower(r)
+            if !seen.contains(key) { seen.insert(key.clone(), true); links.push((move key, r.clone())) }
+        }
+    }
+    Loaded { doc: move doc, raw: move raw, links: move links }
 }
 
 /// Reads every page of a graph. One file that cannot be read is not the graph's failure: its
@@ -70,18 +95,19 @@ pub fn load_graph(dir: str) -> Graph needs { std.sys.Fs, std.tasks.Tasks, Drives
     }
     let docs = std.tasks.par_map_dynamic(files.view_of(), 16) { file =>
         match try read_file(std.path.join(dir, file)) {
-            .Ok(raw) => Loaded { doc: parse(raw) },
+            .Ok(raw) => loaded(raw.clone()),
             .Err(e) => Loaded { problem: e.message.clone() },
         }
     }
     let g = Graph { dir: dir.clone(), format: read_config(dir).config.format() }
     docs.reverse()
+    let linked: Vec<Vec<(str, str)>> = []
     for file in files {
-        let Loaded { doc, problem } = docs.pop() ?? Loaded {}
+        let Loaded { doc, raw, problem, links } = docs.pop() ?? Loaded {}
         if problem.len() > 0 { g.warnings.push("$file could not be read: $problem") }
         let journal = file.starts_with("journals/")
         let base = file[(if journal { 9 } else { 6 })..].clone()
-        let page = Page { name: "", journal, file: file.clone(), doc: move doc }
+        let page = Page { name: "", journal, file: file.clone(), doc: move doc, raw: move raw }
         if journal {
             let date = try { journal_date(base)? } catch {
                 Error { message, .. } => {
@@ -95,9 +121,10 @@ pub fn load_graph(dir: str) -> Graph needs { std.sys.Fs, std.tasks.Tasks, Drives
             page.name = page_name(base)
         }
         g.add_page(move page)
+        linked.push(move links)
     }
     g.find_clashes()
-    g.find_named()
+    g.find_named(move linked)
     g
 }
 
@@ -125,7 +152,7 @@ priv fn Graph.find_clashes(mut g: Graph) {
 
 /// Finds pages by the name an older version gave their file, and makes a page without a file for
 /// each name only a reference gives.
-priv fn Graph.find_named(mut g: Graph) {
+priv fn Graph.find_named(mut g: Graph, move linked: Vec<Vec<(str, str)>>) {
     let real = g.pages.len()
     for i in 0..real {
         if g.pages[i].journal { continue }
@@ -136,21 +163,17 @@ priv fn Graph.find_named(mut g: Graph) {
     let days = Map.new<str, bool>()
     for i in 0..real {
         // In reading order, so a name shows as it was first written.
-        let names: Vec<str> = []
-        g.pages[i].doc.walk { id, _path =>
-            for r in g.pages[i].doc.at(id).page_refs { let key = lower(r); if !g.by_name.contains(key) && !days.contains(key) { names.push(r.clone()) } }
-        }
-        for name in move names {
-            let key = lower(name)
+        for link in linked[i] {
+            let (key, name) = link
             if g.by_name.contains(key) || days.contains(key) { continue }
             // A day linked to is that day's journal, once, however each link writes it.
             if day_named(name, g.format) is .Some(date) {
                 if g.find_day(date) is .None { let _ = g.day_page(date) }
-                days.insert(move key, true)
+                days.insert(key.clone(), true)
                 continue
             }
-            g.by_name.insert(move key, g.pages.len().to_u32())
-            g.pages.push(Page { name })
+            g.by_name.insert(key.clone(), g.pages.len().to_u32())
+            g.pages.push(Page { name: name.clone() })
         }
     }
 }

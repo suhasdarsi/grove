@@ -127,8 +127,9 @@ fn App.set_shortcuts(mut a: App, mut rows: Vec<Row>) {
     else if q.len() == 0 { rows.push(Row { kind: .Buttons, h: 48.0, buttons: [Button { label: "Restore default shortcuts", act: Act.RestoreKeys }] }) }
 }
 
-const FIXED_KEYS: [(str, str, str); 5] = [
+const FIXED_KEYS: [(str, str, str); 8] = [
     ("App & window", "Quit, hide, minimise, close", "⌘ Q   ⌘ H   ⌘ M   ⌘ W"), ("Navigate", "Sidebar, journals, day before and after (no text focused)", "t l   g j   g p   g n")
+    ("Navigate", "Next and previous control", "⇥   ⇧ ⇥"), ("Navigate", "The same while writing", "⌃ ⇥   ⌃ ⇧ ⇥"), ("Navigate", "Open the menu of what has focus", "⌃ ↩   ⇧ F10")
     ("Editing", "New block, indent, outdent, choose the block", "↩   ⇥   ⇧ ⇥   ⎋"), ("Editing", "Undo, redo", "⌘ Z   ⇧ ⌘ Z")
     ("Chosen blocks", "Choose more, copy, cut, paste as Markdown, delete", "⇧ ↑   ⇧ ↓   ⌘ C   ⌘ X   ⌘ V   ⌫")
 ]
@@ -185,20 +186,32 @@ fn App.paint_rail(mut a: App) {
     let w = a.side_w()
     let st = a.look.ts.ui
     a.frame.layer(Area { x: 0.0, y: 0.0, w, h: a.h })
+    a.frame.zone = .Side
     a.frame.rect(0.0, 0.0, w, a.h, p.background)
     a.tool(w - 40.0, 12.0, "arrow-left", Act.Cmd { id: "settings" }, "Back to notes", true)
     let _ = a.say_at(20.0, STRIP + 4.0, w - 40.0, "Settings", st.weighted(600), p.text)
-    let y = STRIP + 12.0 + st.line
-    for t in TABS {
-        let (name, icon) = t
+    a.side_list = a.rail_items()
+    for k in 0..TABS.len() {
+        let (name, icon) = TABS[k]
+        let y = STRIP + a.side_list[k].y
         let on = a.tab == name
         if on || a.over(8.0, y, w - 16.0, 28.0) { a.frame.rect(8.0, y, w - 16.0, 28.0, if on { p.side_chosen } else { p.hover }, 8.0) }
         a.frame.icon(20.0, y + 6.0, 16.0, icon, if on { p.text } else { p.text2 })
         let _ = a.say_at(44.0, y + (28.0 - st.line) / 2.0, w - 60.0, name, if on { st.weighted(500) } else { st }, p.side_text)
+        a.frame.listed = true
         a.frame.hit(8.0, y, w - 16.0, 28.0, Act.Tab { name: name.clone() }, name)
-        y += 28.0
+        a.frame.listed = false
     }
     a.paint_seam(w)
+    a.paint_ring(.Side, false)
+}
+
+/// The sections of Settings, as the sidebar's list there.
+fn App.rail_items(a: App) -> Vec<SideItem> {
+    let y = 12.0 + a.look.ts.ui.line
+    let out: Vec<SideItem> = []
+    for t in TABS { let (name, _) = t; out.push(SideItem { act: Act.Tab { name: name.clone() }, label: name.clone(), y, on: a.tab == name }); y += 28.0 }
+    out
 }
 
 /// The room a row's control takes.
@@ -314,6 +327,7 @@ fn App.paint_set(mut a: App, r: Row, left: f32, right: f32, top: f32) {
             a.frame.rect(end - 34.0, mid - 10.0, 34.0, 20.0, if on { p.accent } else { p.task_rim.with_alpha(0.35) }, 10.0)
             a.frame.rect(if on { end - 18.0 } else { end - 32.0 }, mid - 8.0, 16.0, 16.0, Ink { r: 255u8, g: 255u8, b: 255u8, a: 255u8 }, 8.0)
             a.frame.hit(left, top, right - left, r.h, r.buttons[0].act.clone(), r.label)
+            a.frame.ring(Area { x: end - 34.0, y: mid - 10.0, w: 34.0, h: 20.0 }, 10.0)
         }
         "drop" => {
             let x = end - 192.0
@@ -321,6 +335,7 @@ fn App.paint_set(mut a: App, r: Row, left: f32, right: f32, top: f32) {
             let _ = a.say_at(x + 10.0, mid - st.line / 2.0, 150.0, r.buttons[0].label, st, p.text)
             a.frame.icon(end - 26.0, mid - 8.0, 16.0, "chevron-down", p.text2)
             a.frame.hit(x, mid - 17.0, 192.0, 34.0, r.buttons[0].act.clone(), r.label)
+            a.frame.ring(Area { x, y: mid - 17.0, w: 192.0, h: 34.0 }, 7.0)
         }
         "typed" => { let tw = std.f32.min(w, 320.0); a.frame.rim(end - tw, mid - 14.0, tw, 28.0, p.surface, 6.0, p.border); a.paint_input(end - tw + 10.0, mid - 14.0, tw - 20.0, 28.0) }
         "keys" | "caps" => {

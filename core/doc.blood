@@ -26,6 +26,8 @@ pub struct Block {
     pub pre: bool = false
     pub page_refs: Vec<str> = []
     pub block_refs: Vec<str> = []
+    /// The tags in its text, as [[scan_tags]] reads them; those of a page's header are read with it.
+    pub text_tags: Vec<str> = []
     pub children: Vec<u32> = []
     /// Content or properties changed since they were read: the lines are written from them.
     pub edited: bool = false
@@ -167,6 +169,23 @@ pub fn Doc.set_content(mut d: Doc, id: u32, content: str) {
     d.touch(id)
 }
 
+/// The one block whose text differs from what it was, when that is all that does: the same blocks
+/// in the same places, with the same properties. None when more differs, or nothing.
+pub fn Doc.only_text(d: Doc, was: Doc) -> Option<u32> {
+    if d.blocks.len() != was.blocks.len() || d.top != was.top { return .None }
+    let found: Option<u32> = .None
+    for i in 0..d.blocks.len() {
+        let a = d.blocks[i]
+        let b = was.blocks[i]
+        if a.children != b.children || a.props != b.props || a.collapsed != b.collapsed || a.pre != b.pre || a.id != b.id { return .None }
+        if a.content != b.content {
+            if found is .Some(_) { return .None }
+            found = .Some(i.to_u32())
+        }
+    }
+    found
+}
+
 /// Keeps the fold state in the file, for a block with no children of its own too.
 pub fn Doc.set_collapsed(mut d: Doc, id: u32, collapsed: bool) {
     let i = id.to_u64()
@@ -181,4 +200,21 @@ pub fn Block.made(move content: str) -> Block {
     let b = Block { content, edited: true, depth: -1 }
     b.derive()
     b
+}
+
+test "the one block whose text differs is told from any other change" {
+    let was = parse(b"- one\n- two #tag\n\t- three\n- four\n  collapsed:: true\n")
+    assert was.only_text(was) is .None
+    for i in 0..4 {
+        let now = was.clone()
+        now.set_content(i.to_u32(), "other")
+        assert now.only_text(was) == .Some(i.to_u32())
+        assert was.only_text(now) == .Some(i.to_u32())
+        now.set_content(((i + 1) % 4).to_u32(), "more")
+        assert now.only_text(was) is .None
+    }
+    // The same text, but not the same blocks, places or properties.
+    for other in ["- one\n- two #tag\n- three\n- four\n  collapsed:: true\n", "- one\n- two #tag\n\t- three\n- four\n", "- one\n- two #tag\n\t- three\n", "- one\n  id:: x\n- two #tag\n\t- three\n- four\n  collapsed:: true\n"] {
+        assert parse(other).only_text(was) is .None
+    }
 }

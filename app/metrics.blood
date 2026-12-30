@@ -43,6 +43,15 @@ fn Metrics.reset(mut m: Metrics) {
     m.rev += 1
 }
 
+/// Whether every face asked for so far was read.
+fn Metrics.tables_known(m: Metrics) -> bool {
+    for t in m.tables { if !t.known { return false } }
+    true
+}
+
+/// The width of each ASCII character of a table.
+fn Metrics.widths(m: Metrics, table: u64) -> Vec<f32> { m.tables[table].ascii.clone() }
+
 @inline
 fn Metrics.ascii(m: Metrics, table: u64, c: u8) -> f32 { m.tables[table].ascii[c.to_u64()] }
 

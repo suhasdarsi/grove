@@ -51,7 +51,7 @@ pub struct Chosen { page: u32, anchor: u32, head: u32 }
 pub struct Step { page: u32, doc: grove.core.Doc, focus: u32, caret: u64, zoom: u32, quiet: bool = false, also: Option<(u32, grove.core.Doc)> = .None, removal: bool = false, read: u64 = 0, file: str = "", also_file: str = "" }
 
 /// What a line being typed outside the outline is for.
-@derive(Eq)
+@derive(Eq, std.Show)
 pub enum What {
     Title { page: u32 }
     PageField { page: u32, name: str }
@@ -161,6 +161,38 @@ pub enum Effect {
 }
 
 pub struct App {
+    /// What the keys are on outside a text, and whether the ring shows it: see `focus.blood`.
+    pub focus: Option<Focus> = .None
+    pub ring: bool = false
+    /// The last thing pressed was a key; and something was opened since, so the focus is to go
+    /// to its first line.
+    pub by_key: bool = false
+    pub arrived: bool = false
+    /// What a tip is shown of at once, as the ring came to it.
+    pub ring_tip: bool = false
+    /// The row the ring is on, for what shows with it; and painting is going on.
+    ring_row: u64 = NO_ROW
+    in_paint: bool = false
+    /// Where the focus was in each list, table and outline; and before Settings, find, a notice,
+    /// the open sidebar and an entry at the right took it.
+    left_at: Vec<Focus> = []
+    last_block: Option<(u32, u32)> = .None
+    before_settings: Option<Focus> = .None
+    before_find: Option<Focus> = .None
+    before_notice: Option<Focus> = .None
+    before_drawer: Option<Focus> = .None
+    before_beside: Option<Focus> = .None
+    /// A menu was opened since the last key; which button of the screen with no notes has the ring.
+    menu_new: bool = false
+    pub locked_at: u64 = 0
+    /// The sidebar's lines as last painted, those out of sight too.
+    pub side_list: Vec<SideItem> = []
+    /// What is said to a screen reader next, and the last of it with when.
+    pub heard: Vec<Heard> = []
+    /// Whether one is listening: nothing is put in words for no one.
+    pub listens: bool = false
+    told: Told = Told {}
+    heard_last: (str, i64) = NOT_HEARD
     pub g: grove.core.Graph
     /// All pages shows only those without a tag.
     pub untagged: bool = false
@@ -263,12 +295,16 @@ pub struct App {
     /// Whether a block's tags define fields, by block, with the text and [[App.looks]] it was
     /// found for.
     wants_fields: Map<u64, (str, u64, bool)> = Map.new<u64, (str, u64, bool)>()
+    /// Whether a tag has fields, by the tag, and the [[App.looks]] it was found for.
+    fielded: Map<str, bool> = Map.new<str, bool>()
+    fielded_for: u64 = 0
     looks_pages: u64 = 0
     /// The room the rows were last laid in: see [[App.layout]].
     laid_wide: f32 = 0.0
     laid_gutter: f32 = 0.0
     laid_top: f32 = 0.0
     pub laid: Vec<Laid> = []
+    widest: Widest = Widest {}
     pub laid_at: Map<u64, LaidKey> = Map.new<u64, LaidKey>()
     pub total: f32 = 0.0
     pub finds: Vec<Found> = []
@@ -276,7 +312,16 @@ pub struct App {
     pub turns: u64 = 0
     pub tags: Vec<grove.core.TagInfo> = []
     pub tags_turn: i64 = -1
+    /// The turn the tags were counted at when the run of typing now on top of undo began, and how
+    /// many steps there were: taking that run back brings the tags back with it.
+    tags_before: Option<(i64, u64)> = .None
     pub stale: bool = true
+    /// Widths were learned since the rows were laid: they are laid again, not listed again.
+    remeasured: bool = false
+    /// The first row of the block being written when the rows were last laid, and whether
+    /// typing in it can change other rows: it is on several, or a query lists it.
+    written_at: u64 = 4_294_967_295
+    asks: bool = false
     /// The one block whose text changed since the rows were laid, with nothing else to show
     /// for it: only its row is laid again ([[App.relay]]).
     retype: Option<(u32, u32)> = .None
@@ -361,7 +406,8 @@ pub struct App {
 /// changed, `said` what to say once they are back.
 pub struct KeyUndo { before: Vec<KeyChoice>, ids: Vec<str>, said: str }
 
-pub struct Asking { question: str, detail: str, yes: str, act: Act, other: str = "", other_act: Act = Act.Nothing }
+/// `at` is the button the keys are on, from Cancel; past the last, the yes.
+pub struct Asking { question: str, detail: str, yes: str, act: Act, other: str = "", other_act: Act = Act.Nothing, at: u64 = 9 }
 
 pub struct Finding { query: str = "", with: str = "", replacing: bool = false, at: u64 = 0, found: Vec<Match> = [], regex: bool = false, bad: str = "" }
 
@@ -388,7 +434,10 @@ pub fn App.new(move g: grove.core.Graph, move set: Settings, today: str) -> App 
 fn App.take_files(mut a: App) {
     a.files.clear()
     a.reads += 1
-    for p in a.g.pages { a.files.push(FileState { base: if p.has_file() { p.doc.to_bytes() } else { [] }, had: p.has_file(), read: a.reads }) }
+    for i in 0..a.g.pages.len() {
+        let had = a.g.pages[i].has_file()
+        a.files.push(FileState { base: if had { a.g.take_raw(i) } else { [] }, had, read: a.reads })
+    }
     a.defs = a.g.defs()
 }
 
@@ -404,6 +453,13 @@ fn App.forget_layout(mut a: App) {
     a.laid.clear()
     a.laid_at.clear()
     a.stale = true
+}
+
+/// Lays what was laid with widths that were guessed again.
+fn App.widths_learned(mut a: App) {
+    a.laid.clear()
+    a.laid_at.clear()
+    if a.sheets.len() > 0 { a.stale = true } else { a.remeasured = true }
 }
 
 pub fn App.say(mut a: App, text: str) {
@@ -513,6 +569,7 @@ fn App.go_to(mut a: App, move to: Place) {
     a.activate(0)
     a.leave()
     a.drop_lasting_notice()
+    if to.screen == .Settings && a.screen != .Settings { a.before_settings = a.focus.clone() }
     let was = a.here()
     if was.screen == to.screen && was.name == to.name && was.untagged == to.untagged && was.zoom.view_of() == to.zoom.view_of() {
         a.show(move to)
@@ -530,7 +587,10 @@ pub fn App.go_back(mut a: App) {
     a.drop_lasting_notice()
     if a.back.try_pop() is .Some(to) {
         a.fwd.push(a.here())
+        let from_settings = a.screen == .Settings && to.screen != .Settings
         a.show(move to)
+        // Settings gives the focus back to what it was opened from.
+        if from_settings && a.before_settings is .Some(f) { a.focus = .Some(f.clone()); a.arrived = false; a.ring = a.by_key }
     }
 }
 
@@ -561,6 +621,10 @@ fn App.leave(mut a: App) {
 }
 
 fn App.show(mut a: App, move to: Place) {
+    a.focus = .None
+    a.arrived = true
+    a.left_at.clear()
+    a.last_block = .None
     a.screen = to.screen
     a.untagged = to.untagged
     a.zoom = NONE
@@ -661,11 +725,13 @@ fn App.new_looks(mut a: App) {
     for i in 0..a.files.len() { a.files[i].look = "" }
 }
 
-fn App.step_now(a: App) -> Step {
+fn App.step_now(a: App) -> Step { a.step_of(a.g.pages[a.cur.to_u64()].doc.clone()) }
+
+fn App.step_of(a: App, move doc: grove.core.Doc) -> Step {
     let caret: u64 = 0
     let focus = NONE
     if a.edit is .Some(e) { if e.page == a.cur { focus = e.block; caret = e.input.caret } }
-    Step { page: a.cur, doc: a.g.pages[a.cur.to_u64()].doc.clone(), focus, caret, zoom: a.zoom, read: a.files[a.cur.to_u64()].read, file: a.g.file_of(a.cur) }
+    Step { page: a.cur, doc: move doc, focus, caret, zoom: a.zoom, read: a.files[a.cur.to_u64()].read, file: a.g.file_of(a.cur) }
 }
 
 fn App.push_undo(mut a: App) {
@@ -741,11 +807,16 @@ pub fn App.undo_step(mut a: App) {
             if !a.g.pages[p.to_u64()].has_file() && a.g.file_of(p) != s.file { a.g.pages[p.to_u64()].file = s.file.clone() }
         } else {
             let now = a.opposite(s)
+            now.doc = a.put_back(move s)
             a.redo.push(move now)
+            a.tell("Undone", true)
+            return
         }
-        a.put_back(move s)
+        let _ = a.put_back(move s)
+        a.tell("Undone", true)
         return
     }
+    if a.undoable_rename is .None { a.tell("Nothing to undo", true) }
     a.rename_again()
 }
 
@@ -770,23 +841,27 @@ pub fn App.redo_step(mut a: App) {
     while a.redo.try_pop() is .Some(s) {
         if !a.may_write(s) { continue }
         let now = a.opposite(s)
+        now.doc = a.put_back(move s)
         a.undo.push(move now)
-        a.put_back(move s)
+        a.tell("Redone", true)
         return
     }
+    a.tell("Nothing to redo", true)
 }
 
+/// The step that takes `s` back, but for the page itself: [[App.put_back]] gives that.
 fn App.opposite(mut a: App, s: Step) -> Step {
-    if s.quiet { return Step { page: s.page, doc: a.g.pages[s.page.to_u64()].doc.clone(), focus: NONE, caret: 0, zoom: NONE, quiet: true, read: a.files[s.page.to_u64()].read, file: s.file.clone() } }
+    if s.quiet { return Step { page: s.page, doc: grove.core.Doc {}, focus: NONE, caret: 0, zoom: NONE, quiet: true, read: a.files[s.page.to_u64()].read, file: s.file.clone() } }
     let was = a.cur
     a.cur = s.page
-    let now = a.step_now()
+    let now = a.step_of(grove.core.Doc {})
     a.cur = was
     if s.also is .Some(other) { let (p, _) = other; now.also = .Some((p, a.g.pages[p.to_u64()].doc.clone())); now.also_file = s.also_file.clone() }
     now
 }
 
-fn App.put_back(mut a: App, move s: Step) {
+/// Puts a page back as a step held it, and gives what it was until then.
+fn App.put_back(mut a: App, move s: Step) -> grove.core.Doc {
     let Step { page, doc, focus, caret, zoom, quiet, also, read, also_file, .. } = move s
     // Blocks of another reading are numbered anew: sheets keep their zoom by its place.
     let zooms: Vec<Option<Vec<u64>>> = []
@@ -801,15 +876,20 @@ fn App.put_back(mut a: App, move s: Step) {
         if a.edit is .Some(e) { if e.page == page { editing = a.doc(page).path_of(e.block) } }
         let zoomed: Option<Vec<u64>> = .None
         if page == a.page && a.zoom != NONE { zoomed = a.doc(page).path_of(a.zoom) }
-        a.g.pages[page.to_u64()].doc = move doc
+        let was = std.mem.replace(mut a.g.pages[page.to_u64()].doc, move doc)
         a.menu = .None
         a.touch(page)
         a.defs = a.g.defs()
         if editing is .Some(at) && a.edit.take() is .Some(e) { if a.doc(page).locate(at) is .Some(b) { e.block = b.id; a.edit = .Some(move e) } }
         if zoomed is .Some(at) { a.zoom = if a.doc(page).locate(at) is .Some(b) { b.id } else { NONE } }
-        return
+        return was
     }
-    a.g.pages[page.to_u64()].doc = move doc
+    // Most often only the words of the block being written change, and one row shows it, as when
+    // typing.
+    let near = !a.stale && a.retype is .None && !renumbered && page == a.page && zoom == a.zoom && a.chosen is .None && (if a.edit is .Some(e) { e.page == page && e.block == focus } else { false })
+    let (looks, counted) = (a.looks, a.tags_turn == a.turns.to_i64() || a.tags_before == .Some((a.tags_turn, a.undo.len())))
+    let was = std.mem.replace(mut a.g.pages[page.to_u64()].doc, move doc)
+    let one = if near { a.doc(page).only_text(was) == .Some(focus) } else { false }
     for i in 0..zooms.len() {
         if i != a.at && zooms[i] is .Some(at) { a.sheets[i].zoom = if a.doc(page).locate(at) is .Some(b) { b.id } else { NONE } }
     }
@@ -828,6 +908,12 @@ fn App.put_back(mut a: App, move s: Step) {
         a.zoom = if zoom != NONE && a.doc(page).path_of(zoom) is .Some(_) { zoom } else { NONE }
     }
     if focus != NONE && a.doc(page).path_of(focus) is .Some(_) { a.edit_at(page, focus, caret) }
+    if one && a.looks == looks && a.same_rows(page, focus, was.at(focus).content, a.text_of(page, focus)) {
+        a.stale = false
+        a.retype = .Some((page, focus))
+        if counted { a.tags_turn = a.turns.to_i64() }
+    }
+    was
 }
 
 fn App.shows(mut a: App, p: u32) -> bool {

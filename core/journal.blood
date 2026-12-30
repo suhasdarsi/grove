@@ -186,7 +186,7 @@ pub fn day_named(name: str, format: str) -> Option<str> {
     // Asked of every link that finds no page: most names are told apart here.
     if count == 0 { return .None }
     if read_journal_name(want, format) is .Some(date) { return .Some(date) }
-    if count < 5 || want.len() > 40 { return .None }
+    if count < 5 || want.len() > 40 || !worded_as_day(want) { return .None }
     let found: Option<str> = .None
     let ways = [f.clone() for f in DATE_FORMATS]
     for f in PLAIN_FORMATS { ways.push(f.clone()) }
@@ -196,6 +196,22 @@ pub fn day_named(name: str, format: str) -> Option<str> {
         found = .Some(date)
     }
     found
+}
+
+/// Whether the first word of a name could be in a day's: a month, a weekday or the end of "4th".
+/// Most names with a number in them are told from days by this, without trying each format.
+priv fn worded_as_day(name: str) -> bool {
+    let b: [u8] = name
+    let i: u64 = 0
+    while i < b.len() && b[i] < 128u8 && !std.text.is_ascii_alpha(b[i]) { i += 1 }
+    let end = i
+    while end < b.len() && std.text.is_ascii_alpha(b[end]) { end += 1 }
+    // Letters outside ASCII can be the same as some within it, whatever their case.
+    if end < b.len() && b[end] >= 128u8 || end == i { return true }
+    let start = lower(name[i..std.num.min(end, i + 3)])
+    if end - i == 2 { return start == "st" || start == "nd" || start == "rd" || start == "th" }
+    for w in ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec", "mon", "tue", "wed", "thu", "fri", "sat", "sun"] { if start == w { return true } }
+    false
 }
 
 /// Every way of writing a day that [[day_named]] reads as that day, so that many links can be held

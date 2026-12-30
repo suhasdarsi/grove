@@ -1,0 +1,339 @@
+/// What a screen reader is told, without a window: the names of what is on the screen, what is
+/// said of a change, and what is asked back.
+namespace grove.app
+
+/// The tree as it is, a line for each: how deep, what it is, its name.
+fn Sit.heard_tree(mut h: Sit) -> Vec<str> {
+    h.a.listens = true
+    h.a.paint()
+    let all = h.a.nodes()
+    let out: Vec<str> = []
+    for n in all {
+        let deep: u64 = 0
+        let up = n.up.clone()
+        loop {
+            if up.len() == 0 { break }
+            let next = ""
+            for m in all { if m.id == up { next = m.up.clone(); break } }
+            deep += 1
+            up = next
+        }
+        let line = ""
+        for _ in 0..deep { line.push("  ") }
+        line.push("${n.kind} ${n.name}")
+        if n.value.len() > 0 { line.push(" = ${n.value}") }
+        if n.on { line.push(" <") }
+        if n.off { line.push(" (off)") }
+        out.push(line)
+    }
+    out
+}
+
+/// What is said by doing this key, and nothing of what was said before it.
+fn Sit.hears(mut h: Sit, key: str) -> str needs { World } {
+    h.a.now += 2000
+    h.a.paint()
+    h.a.heard.clear()
+    h.key(key)
+    h.a.paint()
+    std.text.join([w.text.clone() for w in h.a.heard], " | ")
+}
+
+/// The id of what has this name.
+fn Sit.id_of(mut h: Sit, name: str) -> str {
+    h.a.paint()
+    for n in h.a.nodes() { if n.name == name { return n.id.clone() } }
+    ""
+}
+
+test "everything on a page is there by name, with how it is and its place" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let files = garden()
+        files.push(("pages/Every kind.md", "- ## Bed list\n- \n- ```sh\n  ls\n  ```\n- ```mermaid\n  graph TD\n  ```\n- DOING [#A] Dig\n- DONE Water, then [rest](https://a.b)!\n- One #Project\n"))
+        let h = begin(home, files)?
+        h.page("Garden plan")
+        let side = "group Sidebar|  button Hide the sidebar|  list Sidebar|    button Journals, 1 of 3|    heading Notes|    button All pages, 2 of 3|    heading Tags|    button Project, 3 notes, 3 of 3|  button Settings"
+        let top = "group Header|  button Back|  button Search|  button More|  button Forward (off)"
+        let note = "group Note|  heading Garden plan <|  button Project, tag|  button Add tag to page|  button Status, active|  button Finished, not ticked|  button 1 empty field|  list Outline|    item Beds, level 1, open|    item Beans, level 2|    item Peas, level 2|    item Ask Sam, to do, level 1|    item See Reading list, level 1|  button 1 linked reference, open|  button Reading list, page|  list Outline|    item For the Garden plan, level 1"
+        assert std.text.join(h.heard_tree(), "|") == "$side|$top|$note"
+        h.at("Beds"); h.key("Cmd+Up"); h.key("Escape")
+        assert h.heard_tree().contains("    item Beds, level 1, folded, 2 inside <")
+        h.page("Every kind")
+        let all = std.text.join(h.heard_tree(), "|")
+        for line in ["heading Bed list, heading 2, level 1", "item Empty block, level 1", "item Code, ls, level 1", "item Mermaid diagram, level 1", "item Dig, doing, priority A, level 1", "item Water, then rest! done, level 1"] { assert all.contains(line) }
+        h.page("Bare")
+        assert h.heard_tree().contains("  button Empty page. Start writing <")
+        clear_folder(home)
+    } }
+}
+
+test "a table, Settings, the search, a menu, a question and the calendar are there by name" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.a.act(Act.OpenTag { name: "Project" }); h.go()
+        let table = std.text.join(h.heard_tree(), "|")
+        for line in ["  heading Project, 2 notes <|", "  grid Table|", "Status, column heading", "Garden plan, row 1 of 2", "Status, active, Garden plan", "Finished, not ticked, Garden plan"] { assert table.contains(line) }
+        h.a.go(.Settings); h.go()
+        assert std.text.join(h.heard_tree(), "|").ends_with("group Settings|  heading General <|  button Open on launch, Today, selected, 1 of 2|  switch Show due tasks on Today, on. Open tasks due by today, or added today, from your other pages.")
+        h.a.act(Act.Tab { name: "Shortcuts" }); h.go()
+        let keys = std.text.join(h.heard_tree(), "|")
+        assert keys.contains("Keys for Search pages and blocks, Command K")
+        h.page("Garden plan")
+        h.key("Cmd+K"); h.type("ga")
+        assert std.text.join(h.heard_tree(), "|") == "list Search|  line Search pages and blocks = ga <|  button Garden plan, page, 1 of 3|  button For the Garden plan, block in Reading list, 2 of 3|  button Create page ga, 3 of 3"
+        h.key("Down")
+        // The line the keys are on is where the reader is.
+        let on: Vec<str> = [n.name.clone() for n in h.a.nodes() if n.on]
+        assert in_line(on) == "For the Garden plan, block in Reading list, 2 of 3"
+        h.key("Escape")
+        h.a.ask("Delete it?", "It cannot be undone.", "Delete", Act.Do { effect: Effect.LoadTrash }); h.go()
+        assert std.text.join(h.heard_tree(), "|") == "dialog Delete it?|  words It cannot be undone.|  button Cancel|  button Delete <"
+        h.key("Escape")
+        h.key("Cmd+K"); h.type("go to a day"); h.key("Enter")
+        let days = h.heard_tree()
+        assert days[0].starts_with("grid ")
+        let today: u64 = 0
+        for d in days { if d.contains(", today") { today += 1; assert d.ends_with(" <") } }
+        assert today == 1
+        clear_folder(home)
+    } }
+}
+
+test "the block being written is a text with its caret, lines and level" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.page("Garden plan")
+        h.at("Beans")
+        h.type(" é😀")
+        h.key("Shift+Left")
+        h.a.paint()
+        let texts: Vec<Node> = [n.clone() for n in h.a.nodes() if n.kind == "text"]
+        assert texts.len() == 1
+        let t = texts[0].clone()
+        // Places are counted as macOS does: an emoji is two.
+        assert t.name == "Block, level 2" && t.value == "Beans é😀" && t.on && t.lo == 7 && t.hi == 9
+        assert t.starts == [0u64]
+        // A caret put by the reader lands there, and typing goes on from it.
+        h.a.asked_for("caret\t5\t5\t${t.id}")
+        h.type("!")
+        assert h.text() == "Beans! é😀"
+        h.a.asked_for("caret\t0\t5\t${t.id}")
+        h.type("Peas")
+        assert h.text() == "Peas! é😀"
+        // One meant for another text, or for one left since, moves nothing.
+        h.at("Beds")
+        h.a.asked_for("caret\t0\t0\t${t.id}"); h.a.asked_for("caret\t0\t0\t${h.id_of("Garden plan")}")
+        h.type("!")
+        assert h.text() == "Beds!"
+        clear_folder(home)
+    } }
+}
+
+test "a press, a menu and the focus asked by the reader do what the keys do" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.page("Garden plan")
+        h.a.asked_for("focus\t${h.id_of("Status, active")}"); h.go()
+        assert h.on() == "Change Status"
+        h.a.asked_for("press\t${h.id_of("Status, active")}"); h.go()
+        assert h.on().starts_with("menu")
+        h.a.asked_for("press\t${h.id_of("done, 2 of 3")}"); h.go()
+        assert h.file("pages/Garden plan.md").contains("Status: done")
+        h.a.asked_for("focus\t${h.id_of("Beans, level 2")}"); h.go()
+        assert h.on() == "block Beans"
+        // A block has no menu; a tag in the sidebar has.
+        h.a.asked_for("menu\t${h.id_of("Beans, level 2")}"); h.go()
+        assert h.on() == "block Beans"
+        h.a.asked_for("menu\t${h.id_of("Project, 2 notes, 3 of 3")}"); h.go()
+        assert h.on().starts_with("menu")
+        h.key("Escape")
+        assert h.on() == "side Project"
+        // Nothing that is off, or gone, is pressed.
+        let was = h.on()
+        h.a.asked_for("press\t${h.id_of("Forward")}"); h.a.asked_for("press\tnot there"); h.go()
+        assert h.on() == was
+        clear_folder(home)
+    } }
+}
+
+test "a change is said once, and nothing is while nobody listens" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.page("Garden plan")
+        h.at("Peas")
+        assert h.hears("Shift+Tab") == "" && h.hears("Tab") == ""
+        h.a.listens = true
+        assert h.hears("Shift+Tab") == "Level 1"
+        assert h.hears("Shift+Tab") == "Already at the top level"
+        assert h.hears("Tab") == "Level 2"
+        assert h.hears("Tab") == "Level 3"
+        assert h.hears("Tab") == "Cannot indent further"
+        assert h.hears("Shift+Tab") == "Level 2"
+        assert h.hears("Alt+Shift+Up") == "Moved up"
+        assert h.hears("Cmd+Enter") == "To do"
+        assert h.hears("Cmd+Enter") == "Doing"
+        assert h.hears("Cmd+Z") == "Undone"
+        assert h.hears("Shift+Cmd+Z") == "Redone"
+        assert h.hears("Enter") == "New block, level 2"
+        h.at("Beds")
+        assert h.hears("Cmd+Up") == "Folded, 3 inside"
+        h.key("Escape")
+        assert h.hears("Shift+Down") == "2 blocks chosen"
+        h.key("Escape")
+        h.a.now += 2000; h.a.heard.clear()
+        h.page("Reading list")
+        assert std.text.join([w.text.clone() for w in h.a.heard], " | ") == "Reading list, 2 blocks"
+        // The search is counted once its typing rests.
+        h.key("Cmd+K"); h.a.heard.clear(); h.type("shed"); h.a.paint()
+        for w in h.a.heard { assert !w.text.contains("result") }
+        h.a.now += 600; h.a.paint()
+        assert h.a.heard[h.a.heard.len() - 1].text == "2 results"
+        h.key("Escape")
+        // Another program's change to the page shown.
+        h.a.now += 2000; h.a.heard.clear()
+        grove.core.write_atomic("${h.dir}/pages/Reading list.md", "- Changed\n")?
+        h.a.reload(.Outside); h.go()
+        assert std.text.join([w.text.clone() for w in h.a.heard], " | ") == "This page changed"
+        clear_folder(home)
+    } }
+}
+
+test "the tree is handed over a line for each, and no text can break a line" {
+    let all: Vec<Node> = [
+        Node { id: "area", up: "", kind: "group", name: "Note", at: Area { x: 1.0, y: 2.0, w: 3.5, h: 4.0 } }
+        Node { id: "writing", up: "area", kind: "text", name: "Block, level 1", value: "a\tb\nc\\n", on: true, lo: 1, hi: 3, starts: [0u64, 4u64] }
+        Node { id: "x", up: "area", kind: "button", name: "Forward", off: true }
+    ]
+    let lines = std.text.split(tree_text(all), "\n")
+    assert lines.len() == 4 && lines[3] == ""
+    assert std.text.split(lines[0], "\t").len() == 13
+    assert lines[1] == "writing\tarea\ttext\tBlock, level 1\ta\\tb\\nc\\\\n\t0.0\t0.0\t0.0\t0.0\t1\t1\t3\t0,4"
+    assert std.text.split(lines[2], "\t")[9] == "2"
+}
+
+/// The one thing the keys are on, by its id and its name.
+fn Sit.under_keys(mut h: Sit) -> (str, str) {
+    h.a.paint()
+    let on: Vec<Node> = [n.clone() for n in h.a.nodes() if n.on]
+    if on.len() == 1 { (on[0].id.clone(), on[0].name.clone()) } else { ("", "${on.len()} have the keys") }
+}
+
+test "whoever begins to listen hears once what is open, and is somewhere with a name" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.page("Reading list")
+        assert h.a.heard.len() == 0
+        h.a.listens = true
+        h.a.paint()
+        assert std.text.join([w.text.clone() for w in h.a.heard], " | ") == "Reading list, 2 blocks"
+        h.a.now += 5000
+        h.a.paint()
+        assert h.a.heard.len() == 1
+        let (_, name) = h.under_keys()
+        assert name == "Reading list"
+        assert !h.a.ring_shown() && h.rings().len() == 0
+        // A page opened by a click on a link in this one.
+        let link = Area {}
+        for hit in h.a.frame.hits { if !hit.listed { if hit.act is .OpenPage { name } { if name == "Garden plan" { link = hit.at } } } }
+        assert link.w > 0.0
+        h.a.press(link.x + 5.0, link.y + 5.0, 1, false, false); h.go()
+        let (_, there) = h.under_keys()
+        assert there == "Garden plan"
+        assert h.rings().len() == 0
+        // And one from the sidebar.
+        let row = Area {}
+        for hit in h.a.frame.hits { if hit.tip == "All pages" { row = hit.at } }
+        h.a.press(row.x + 20.0, row.y + 10.0, 1, false, false); h.go()
+        let (_, side) = h.under_keys()
+        assert side == "All pages, 5 pages"
+        assert h.rings().len() == 0
+        clear_folder(home)
+    } }
+}
+
+test "what has the keys stays there when it is scrolled out of sight" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let long = "#Project\n\n"
+        for i in 0..200 { long.push("- line $i\n") }
+        let h = begin(home, [("pages/Long.md", long), ("pages/Project.md", garden()[0].1.clone())])?
+        h.a.listens = true
+        h.page("Long")
+        let title = h.under_keys()
+        assert title.1 == "Long"
+        h.a.scroll = 3000.0
+        assert h.under_keys() == title
+        h.a.scroll = 0.0
+        for what in ["Tab Tab", "Tab Tab Tab Tab Tab Down"] {
+            h.key("Escape"); h.a.focus = .None; h.a.ring = false
+            for k in std.text.split(what, " ") { h.key(k) }
+            let was = h.under_keys()
+            assert was.0.len() > 0
+            h.a.scroll = 3000.0
+            assert h.under_keys().0 == was.0
+            h.a.scroll = 0.0
+        }
+        h.at("line 3")
+        let writing = h.under_keys()
+        h.a.scroll = 3000.0
+        assert h.under_keys().0 == writing.0
+        clear_folder(home)
+    } }
+}
+
+test "each text has an id of its own, which typing in it does not change" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.a.listens = true
+        h.page("Garden plan")
+        h.at("Beans")
+        let beans = h.under_keys()
+        h.type("x")
+        assert h.under_keys() == beans
+        h.key("Tab")
+        assert h.under_keys().0 == beans.0
+        h.key("Down")
+        let peas = h.under_keys()
+        assert peas.0 != beans.0 && peas.0.starts_with("writing ")
+        h.key("Enter")
+        assert h.under_keys().0 != peas.0
+        h.key("Escape"); h.key("Escape")
+        h.key("Alt+Cmd+F")
+        let find = h.under_keys()
+        assert find.0.starts_with("typing ")
+        h.key("Tab")
+        for _ in 0..6 { if h.under_keys().1 != "Replace with" { h.key("Tab") } }
+        let with = h.under_keys()
+        assert with.1 == "Replace with" && with.0.starts_with("typing ") && with.0 != find.0
+        h.type("new")
+        assert h.under_keys() == with
+        h.key("Escape")
+        // The search, and a menu's own line.
+        h.key("Cmd+K")
+        let search = h.under_keys()
+        h.type("ga")
+        assert h.under_keys().0 == search.0
+        h.key("Escape")
+        assert search.0 != find.0 && search.0 != with.0
+        clear_folder(home)
+    } }
+}
+
+test "the calendar opened by a click has a day under the keys" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.a.listens = true
+        h.a.go(.Journal); h.go()
+        h.a.run("goDay"); h.go()
+        assert h.under_keys().1.contains(", today")
+        clear_folder(home)
+    } }
+}

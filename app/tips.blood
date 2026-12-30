@@ -31,6 +31,7 @@ const TIP_GAP: f32 = 6.0
 /// Says something of the control just painted, if the pointer is on it. Called after its hit.
 fn App.tip(mut a: App, x: f32, y: f32, w: f32, h: f32, say: str, key: str = "", slow: bool = false) {
     let at = Area { x, y, w, h }
+    if a.ring_tip && !slow && say.len() > 0 { a.frame.tips.push(Tip { at, say: say.clone(), key: key.clone() }) }
     if say.len() == 0 || !at.holds(a.mouse_x, a.mouse_y) || !a.frame.top_clip().holds(a.mouse_x, a.mouse_y) { return }
     a.frame.tip = .Some(Tip { at, say: say.clone(), key: key.clone(), slow, under: a.frame.hits.len(), layer: a.frame.top() })
 }
@@ -38,6 +39,7 @@ fn App.tip(mut a: App, x: f32, y: f32, w: f32, h: f32, say: str, key: str = "", 
 /// Shows words in full where they had to be cut to `room`; says whether they were.
 fn App.tip_cut(mut a: App, x: f32, y: f32, w: f32, h: f32, text: str, style: TypeStyle, room: f32) -> bool {
     let at = Area { x, y, w, h }
+    if a.ring_tip && a.wide(text, style) > room { a.frame.tips.push(Tip { at, say: text.clone() }) }
     if !at.holds(a.mouse_x, a.mouse_y) || a.wide(text, style) <= room { return false }
     a.tip(x, y, w, h, text)
     true
@@ -71,6 +73,7 @@ pub fn App.hide_tip(mut a: App) {
     a.tips.box = Area {}
     a.tips.quiet = true
     a.tips.moved = false
+    a.ring_tip = false
 }
 
 /// Whether something is about to be shown with no one touching anything.
@@ -93,6 +96,8 @@ fn App.on_tip(a: App) -> bool {
 /// Moves on what is waiting or shown, and paints it over everything.
 fn App.paint_tip(mut a: App) {
     if a.dragging || a.pane_drag || a.bar_grab is .Some(_) { a.hide_tip() }
+    // What the ring came to is said at once, until the next key or the pointer moves.
+    if a.tip_ringed() is .Some(t) { a.tips.tip = .None; a.draw_tip(t); return }
     let moved = a.tips.moved
     a.tips.moved = false
     if moved {

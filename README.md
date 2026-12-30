@@ -380,7 +380,12 @@ There is no iPhone or iPad build at present.
 | `g j` | Journals |
 | `g p` / `g n` | The day before / after |
 | Enter | New block |
-| Tab / ⇧Tab | Indent / outdent |
+| Tab / ⇧Tab | Next / previous control; indent / outdent while writing |
+| ⌃Tab / ⌃⇧Tab | Next / previous control, also while writing |
+| F6 / ⇧F6 | Next / previous area |
+| ↑ ↓ ← → | Within a list, a table or the blocks; ← and → also fold and unfold |
+| Enter / Space | Use what has the focus; Space ticks a task |
+| ⌃Enter or ⇧F10 | Menu of what has the focus |
 | ⌘Enter | Cycle TODO, DOING, DONE |
 | ⌘. / ⌥⌘, | Zoom in / out |
 | ⌘↑ / ⌘↓ | Collapse / expand |
@@ -466,8 +471,8 @@ a net, not a guarantee. Recall matches words, not meaning.
 ## Limits
 
 - Built and tested on macOS with Apple silicon only.
-- The Tab key does not move between controls, and the window has not been made
-  to work with screen readers.
+- Twig gives VoiceOver names, values and the caret, but this has not yet been
+  tried with VoiceOver itself.
 - Images, attachments and web links (`[text](https://…)`) show as their
   Markdown text: they are not drawn or opened.
 - Live queries are `#tag | Field = value` only; Logseq's `{{query}}` and
@@ -478,17 +483,32 @@ a net, not a guarantee. Recall matches words, not meaning.
 
 ## Speed
 
-Measured headless on an Apple M4, on graphs of pages of 50 blocks (median of
-3 runs, `grove.app.main --timing PAGE`):
+Twig / its last Go version (0.31.2), measured headless and in turn on an Apple
+M4 (median of 7 runs):
 
 | | 1,000 blocks | 10,000 blocks | 100,000 blocks |
 | --- | --- | --- | --- |
-| Load the graph and lay out the first page | 2 ms | 7 ms | 70 ms |
-| A keystroke, with the frame it causes | 1.5 ms | 1.6 ms | 1.6 ms |
+| Launch, to the first frame | 31 / 26 ms | 39 / 33 ms | 93 / 96 ms |
+| Launch without the renderer | 12 / 25 ms | 18 / 32 ms | 72 / 94 ms |
+| Open a page, with its first frame | 6.1 / 8.9 ms | 8.9 / 12 ms | 32 / 37 ms |
+| A keystroke, with its frame drawn | 1.9 / 1.0 ms | 1.9 / 1.0 ms | 1.9 / 1.0 ms |
+| Processor time of a keystroke and its frame | 0.2 / 1.0 ms | 0.2 / 1.1 ms | 0.4 / 1.3 ms |
+| A save: how long the window waits | 4.7 / 0.1 ms | 5.8 / 1.7 ms | 18 / 19 ms |
+| A save, until it is on the disk | 4.7 / 4.1 ms | 5.8 / 4.8 ms | 18 / 19 ms |
+| The keystroke after a save | 3.3 / 1.0 ms | 3.2 / 2.1 ms | 4.4 / 12 ms |
+| Undo a word | 3.5 / 1.4 ms | 4.7 / 3.7 ms | 5.3 / 31 ms |
+| Undo a letter typed onto a tag | 2.8 / 13 ms | 6.2 / 15 ms | 39 / 40 ms |
+| Memory | 38 / 31 MB | 49 / 40 MB | 58 / 133 MB |
 
-On one page of 10,000 blocks a keystroke costs as little as on a short one, and
-opening the page takes about 40 ms. `python3 tests/typing_time.py` measures
-that and fails if typing on a long page becomes slow.
+Launch and memory are for a folder of pages of 50 blocks; the rest is on one
+page of that many. Twig draws on the GPU and, with no window, waits for each
+picture to be finished; Go drew on the processor only what had changed. That
+wait is most of a keystroke here, and starting the GPU is much of a launch.
+Twig saves on the window's thread, so the window waits for the disk; Go did not.
+
+`python3 tests/against_go.py` measures this again (it needs `go`, and nothing
+else busy) and says what each figure includes. `python3 tests/typing_time.py`
+fails if typing on a long page becomes slow.
 
 ## How the code is laid out
 

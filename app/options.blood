@@ -88,6 +88,7 @@ fn App.paint_options(mut a: App, r: Row, left: f32, right: f32, top: f32) {
         let room = c.w - 8.0 - CHIP_H
         let _ = a.say_at(x + 8.0, y + (CHIP_H - pill.line) / 2.0, room + 0.5, o, pill, hue)
         a.frame.hit(x, y, c.w - CHIP_H, CHIP_H, Act.Type { what: What.DefOption { page: r.page, name: r.label.clone(), option: o.clone() } }, "Option $o")
+        a.frame.ring(Area { x, y, w: c.w, h: CHIP_H }, 9.0)
         if !a.tip_cut(x, y, c.w - CHIP_H, CHIP_H, o, pill, room + 0.5) { a.tip(x, y, c.w - CHIP_H, CHIP_H, OPTION_TIP) }
         let cx = x + c.w - CHIP_H
         a.frame.icon(cx + 6.0, y + 6.0, 12.0, "x", if a.over(cx, y, CHIP_H, CHIP_H) { p.text } else { p.text2 })

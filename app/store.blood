@@ -235,7 +235,16 @@ fn App.stamp_now(mut a: App, path: str) -> str needs { World } {
 }
 
 fn App.stamp_files(mut a: App) needs { World } {
-    for i in 0..a.files.len() { if a.g.pages[i].has_file() { a.files[i].stamp = stamp_with("${a.g.dir}/${a.g.pages[i].file}", a.files[i].base.view_of()) } }
+    let dir = a.g.dir.clone()
+    let paths: Vec<str> = [if p.has_file() { "$dir/${p.file}" } else { "" } for p in a.g.pages]
+    let seen: Vec<str> = std.tasks.par_map_dynamic(paths.view_of(), 32) { path => if path.len() == 0 { "" } else { seen_of(path).0 } }
+    // What disk each of the two folders is on is asked once.
+    let plain: Vec<bool> = [grove.core.Drives.plain("$dir/$sub") for sub in ["journals", "pages"]]
+    for i in 0..a.files.len() {
+        if paths[i].len() == 0 { continue }
+        let sums = seen[i].len() > 0 && plain[if a.g.pages[i].journal { 0 } else { 1 }]
+        a.files[i].stamp = if sums { "${seen[i]} ${sum_of(a.files[i].base.view_of())}" } else { seen[i].clone() }
+    }
     a.watch_at = a.now + WATCH_MS
 }
 
@@ -603,6 +612,7 @@ fn App.carry_history(mut a: App, names: Vec<str>, files: Vec<str>, had: Vec<bool
     a.redo = carried(a.redo, to, files, a.g)
     for d in disk {
         let (p, i, removal) = d
+        if !removal { a.tell("This page changed", false) }
         a.keep_disk_step(p, docs[i].clone(), removal, if removal { files[i] } else { "" })
     }
 }
@@ -690,6 +700,8 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
                     a.screen = .Journal
                     a.reload(.Renamed)
                     a.show(Place { screen: if grove.core.same_name(a.rename_back, from) { Screen.Tag } else { Screen.Page }, name: to.clone() })
+                    // The keys stay on the title that was typed.
+                    if a.screen == .Page { a.focus = .Some(Focus { row: .Some(RowKey { kind: .Title, page: a.page }), part: "Rename" }); a.arrived = false; a.ring = a.by_key }
                     a.rename_back = ""
                     a.say_renamed(from, to, was_file, linking)
                     if done.warnings.len() > 0 { a.say(done.warnings[0].clone()) }

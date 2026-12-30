@@ -111,7 +111,7 @@ def main():
             ms = timed(app, graph, home, "big", f"{n} blocks")
             keys[n] = ms["key"]
             print(f"{n:>7} blocks: open {ms['open']:8.1f} ms   key {ms['key']:6.2f} ms "
-                  f"(edit {ms['edit']:.2f})   draw {ms['draw']:5.2f} ms")
+                  f"(edit {ms['edit']:.2f})   draw {ms['draw']:5.2f} ms   screen reader {ms['read']:5.2f} ms")
         days(app, tmp)
     most, least = keys[max(keys)], keys[min(keys)]
     if most > MOST_MS or most - least > MOST_MORE_MS:
