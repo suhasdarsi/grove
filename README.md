@@ -507,6 +507,8 @@ picture to be finished; Go drew on the processor only what had changed. That
 wait is most of a keystroke here, and starting the GPU is much of a launch.
 Twig saves on the window's thread, so the window waits for the disk; Go did not.
 
+About 21 MB of Twig's memory on a small folder is the graphics system's.
+
 `python3 tests/against_go.py` measures this again (it needs `go`, and nothing
 else busy) and says what each figure includes. `python3 tests/typing_time.py`
 fails if typing on a long page becomes slow.

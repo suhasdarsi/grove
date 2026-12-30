@@ -120,10 +120,16 @@ test "a row whose lines were left has the place and height that laying them give
         for wide in [1100.0f32, 900.0, 760.0, 700.0, 640.0] {
             h.a.w = wide
             h.a.paint()
+            // Where a laid row of each depth has its text, a task's after its box: one not laid
+            // has it there too.
+            let indents: Vec<f32> = [-1.0, -1.0, -1.0, -1.0]
+            for r in h.a.rows { if r.kind == .Block && r.laid != NONE { let t = h.a.text_of(r.page, r.block); if !prefix_of(t).quote { indents[r.depth * 2 + (if marker(t).len() > 0 { 1 } else { 0 })] = r.tx } } }
             for i in 0..h.a.rows.len() {
                 if h.a.rows[i].kind != .Block { continue }
                 if h.a.rows[i].laid != NONE { laid += 1; continue }
                 left += 1
+                let (tx, indent) = (h.a.rows[i].tx, indents[h.a.rows[i].depth * 2 + (if marker(h.a.text_of(h.a.rows[i].page, h.a.rows[i].block)).len() > 0 { 1 } else { 0 })])
+                assert tx == indent
                 h.a.need_lines(i)
                 let r = h.a.rows[i].clone()
                 let wraps = if h.a.laid[r.laid.to_u64()].lines.len() == 1 { "" } else { h.a.text_of(r.page, r.block) }
