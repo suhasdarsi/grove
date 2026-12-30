@@ -161,6 +161,9 @@ fn App.search_for(a: App, key: str) -> Vec<(u32, u32)> {
     let low = grove.core.lower(name)
     let out: Vec<(u32, u32)> = []
     let order = a.ordered()
+    // For a page's linked and unlinked references: whatever is no other kind below.
+    let day: Vec<str> = []
+    if kind != "#" && kind != "d" && kind != "(" { if a.g.find(name) is .Some(p) { day = grove.core.day_spellings(a.g.pages[p.to_u64()].date, a.g.format) } }
     for p in order {
         let page = a.g.pages[p.to_u64()]
         match kind {
@@ -170,7 +173,7 @@ fn App.search_for(a: App, key: str) -> Vec<(u32, u32)> {
             }
             "d" => if !page.journal || page.date != name { page.doc.walk { id, _path => if task_due(page, id, name, a.g.format) { out.push((p, id)) } } }
             "(" => if a.block_refs_page(p, name[1..].clone()) { a.find_refs(p, NONE, Sought { id: name[1..].clone(), linked: true }, mut out) }
-            _ => if !grove.core.same_name(page.name, name) { a.find_refs(p, NONE, Sought { name: name.clone(), low: low.clone(), linked: kind == "l" }, mut out) }
+            _ => if !grove.core.same_name(page.name, name) { a.find_refs(p, NONE, Sought { name: name.clone(), low: low.clone(), day: day.clone(), linked: kind == "l" }, mut out) }
         }
     }
     if kind == "d" {
@@ -191,12 +194,12 @@ fn has_hash(b: grove.core.Block) -> bool {
 }
 
 /// What a list of references looks for: a page by name, linked or only mentioned, or a block by
-/// its id.
-struct Sought { name: str = "", low: str = "", id: str = "", linked: bool = false }
+/// its id. `day` is every way of writing a day that links to it.
+struct Sought { name: str = "", low: str = "", day: Vec<str> = [], id: str = "", linked: bool = false }
 
 fn Sought.in_block(s: Sought, b: grove.core.Block) -> bool {
     if s.id.len() > 0 { return b.block_refs.contains(s.id) }
-    let refers = b.page_refs.len() > 0 && b.refers_to(s.name)
+    let refers = b.page_refs.len() > 0 && (b.refers_to(s.name) || b.refers_to_day(s.day))
     if s.linked { refers } else { !refers && grove.core.lower(b.content).contains(s.low) }
 }
 
@@ -364,6 +367,7 @@ fn App.flatten(mut a: App) {
             rows.push(Row { kind: .Day, page: p })
             a.page_rows(p, mut rows)
             a.carried_after(p, mut rows)
+            a.ref_rows(p, mut rows)
         }
         .Page => {
             let p = a.page
@@ -590,12 +594,30 @@ pub fn App.show_empty_fields(mut a: App, p: u32, open: bool) {
 /// A tag spelled as its own page is.
 fn App.tag_name(a: App, tag: str) -> str { if a.g.find(tag) is .Some(p) { a.name(p) } else { tag.clone() } }
 
+/// The pages that have a day's name but are not the day's, listed on it: what they hold can be
+/// reached from the day their name leads to.
+fn App.twin_rows(a: App, p: u32, mut rows: Vec<Row>) {
+    let page = a.g.pages[p.to_u64()]
+    if !page.journal { return }
+    let first = true
+    for i in 0..a.g.pages.len() {
+        let other = a.g.pages[i]
+        if other.twin != page.date || !a.is_real(i.to_u32()) { continue }
+        if first { rows.push(Row { kind: .Gap, h: 18.0 }); rows.push(Row { kind: .QueryNote, page: p, label: TWIN_NOTE.clone() }) }
+        first = false
+        rows.push(Row { kind: .RefPage, page: i.to_u32(), label: other.name.clone(), act: Act.OpenPage { name: other.name.clone() } })
+    }
+}
+
+const TWIN_NOTE: str = "Also named for this day, in a file of its own:"
+
 fn App.ref_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
+    a.twin_rows(p, mut rows)
     let name = a.name(p)
     let linked = a.found("l$name")
     if linked.len() > 0 {
         rows.push(Row { kind: .Refs, page: p, open: !a.linked_closed, label: plural(linked.len(), "linked reference"), act: Act.Toggle { what: "linked" } })
-        if !a.linked_closed { a.found_rows(linked, false, Sought { name: name.clone(), linked: true }, mut rows) }
+        if !a.linked_closed { a.found_rows(linked, false, Sought { name: name.clone(), day: grove.core.day_spellings(a.g.pages[p.to_u64()].date, a.g.format), linked: true }, mut rows) }
     }
     let plain = a.found("u$name")
     if plain.len() > 0 {
@@ -851,8 +873,7 @@ pub fn App.layout(mut a: App) {
             .Title => {
                 r.tx = a.gutter()
                 r.ty = 16.0
-                let title = if a.g.pages[r.page.to_u64()].journal { a.shown_name(r.page) } else { a.name(r.page) }
-                r.laid = a.lay_words(title, ts.title, a.look.pal.heading(), w - 2.0 * a.gutter())
+                r.laid = a.lay_words(a.name(r.page), ts.title, a.look.pal.heading(), w - 2.0 * a.gutter())
                 r.h = 16.0 + a.laid[r.laid.to_u64()].height()
             }
             .Day => {

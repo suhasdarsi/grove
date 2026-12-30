@@ -71,6 +71,26 @@ longer lose or misreport anything.
 - The chosen option of a row of choices is easy to see, light and dark.
 - Settings says notes folder, journal date format, open on launch and
   animations, and the switch for automatic update checks is in About.
+- Deleting or restoring a page, deleting a tag, renaming a field,
+  converting tags and changing the journal date format keep undo and redo
+  for the pages they did not change. The notice after deleting a page has
+  Undo, which puts the page back.
+- Page commands act only on the page in view. From All pages, Trash,
+  Settings or a tag's screens they no longer reach a page behind it.
+- When the notes folder is gone or can't be read, Twig says so and offers to
+  try again or choose another folder. It makes and writes nothing until you
+  choose. It also says when the settings themselves can't be read.
+- A date in any form Twig can read finds that day's page, in search, links,
+  the page switcher and the `twig` command, and never makes a second one. A
+  page of its own that has a day's name stays, shown as "… (page)", with a
+  link to it on the day.
+- Today lists its linked references, as the day's own page does.
+- Getting started shows the brackets of the link it asks you to type.
+- The text around the block you are writing steps back less: all of it now
+  has a contrast of at least 4.5:1, light and dark.
+- `twig memory import` tells apart notes of the same path and title in two
+  folders. One never imported comes in although the other's page was deleted
+  or renamed.
 
 ## [0.34.0] - 2026-12-27
 

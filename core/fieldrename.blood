@@ -166,7 +166,7 @@ priv fn scan_field_rename(dir: str, tag: str, from: str, to: str, skip: [str]) -
     try { check_new_field_name(to)? } catch { Error { message, .. } => fail refused(message) }
     let g = load_graph(dir)?
     try { g.unambiguous(tag)? } catch { Error { message, .. } => fail refused(message) }
-    let own = match g.find(tag) { .Some(p) => p.to_u64(), .None => g.pages.len() }
+    let own = match g.named(tag) { .Some(p) => p.to_u64(), .None => g.pages.len() }
     if own == g.pages.len() || !g.pages[own].has_file() { fail refused("#$tag has no page") }
     let file = g.pages[own].file.clone()
     let raw = read_file(std.path.join(dir, file))?

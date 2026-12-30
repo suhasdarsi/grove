@@ -194,7 +194,7 @@ priv fn same_values(a: [Field], b: [Field]) -> bool {
 /// Whether a tag has a definition: a tag page with fields, or Grove's own tag.
 priv fn Snapshot.is_defined(s: Snapshot, tag: str) -> bool {
     if same_name(tag, ACTION_ITEM) { return true }
-    let .Some(p) = s.g.find(tag) else { return false }
+    let .Some(p) = s.g.named(tag) else { return false }
     s.g.pages[p.to_u64()].doc.template() is .Some(_)
 }
 

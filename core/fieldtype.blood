@@ -241,10 +241,11 @@ pub fn number_value(value: str) -> Option<f64> {
     if n - n != 0.0 { .None } else { .Some(n) }
 }
 
-/// A date value's day as `YYYY-MM-DD`: written so, as a journal's name, or as a link to either.
+/// A date value's day as `YYYY-MM-DD`: written so, as a journal's name, or as a link to a day,
+/// which is read as links are.
 pub fn date_of(value: str, format: str) -> Option<str> {
     let v = trim(value).to_owned()
-    if v.starts_with("[[") && v.ends_with("]]") && v.len() >= 4 { v = trim(v[2..v.len() - 2]).to_owned() }
+    if v.starts_with("[[") && v.ends_with("]]") && v.len() >= 4 { return day_named(v[2..v.len() - 2], format) }
     if (try read_date(v)) is .Ok(_) { return .Some(v) }
     read_journal_name(v, format)
 }

@@ -281,7 +281,7 @@ pub fn rename_option(dir: str, tag: str, field: str, from: str, to_as_typed: str
     let to = trim(to_as_typed).to_owned()
     let g = load_graph(dir)?
     g.unambiguous(tag)?
-    let tp = g.find(tag) ?? ROOT
+    let tp = g.named(tag) ?? ROOT
     if tp == ROOT || !g.pages[tp.to_u64()].has_file() { fail Error.new("#$tag has no page") }
     // The definition, read once: its options from these bytes, and these bytes are what it must
     // still hold when it is written.

@@ -75,9 +75,10 @@ backup since deletions can also sync.
   referred to. `[[` and `@` work in field editors too.
 - Click a link to follow it, or `⌘O` with the caret on it. `⌘[` and `⌘]` go
   back and forward.
-- Every page, and every zoomed block, lists its **linked references**
-  underneath, grouped by page and editable in place; links in fields count. **Unlinked references**, the blocks that mention the
-  page's name without linking it, are one click away.
+- Every page, today's journal and every zoomed block lists its **linked
+  references** underneath, grouped by page and editable in place; links in
+  fields count. **Unlinked references**, the blocks that mention the page's
+  name without linking it, are one click away.
 
 ![Linked references under a page](docs/screenshots/references.png)
 
@@ -85,9 +86,14 @@ backup since deletions can also sync.
 
 ### Journal
 
-- Twig opens on today's journal: today's notes alone. The arrows beside
-  the date, or `g p` and `g n`, step to the day before and after; `g j`
-  comes back to today from anywhere.
+- Twig opens on today's journal: no other day's notes, and under them the
+  day's linked references, as under any page. The arrows beside the date, or
+  `g p` and `g n`, step to the day before and after; `g j` comes back to
+  today from anywhere.
+- A day is one page however you write it: search for or link to `2026-12-04`,
+  `Dec 4, 2026` or any format Settings offers and you reach its journal, there
+  yet or not. An older page in a file of its own that has a day's name stays
+  as it is, and is listed on that day as "Dec 4, 2026 (page)".
 - A calendar in the header marks the days that have notes.
 - **Today carries your due tasks.** An open task from any page shows on
   Today when its due date has come or it was added today, under an

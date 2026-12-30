@@ -141,7 +141,9 @@ the operation runs. Offsets count Unicode code points.
 | `twig help` | the agent guide as Markdown (not JSON) |
 | `twig stats <graph>` | `{"pages","blocks","links"}` |
 
-A `<page>` of `today` or `YYYY-MM-DD` names that day's journal. Any other
+A `<page>` of `today`, `YYYY-MM-DD`, or a day in the graph's title format or
+any format Settings offers names that day's journal, unless a page has exactly
+that name. A date two formats read as different days names none. Any other
 name resolves, without regard to case, to an existing page, or for a new
 page to `pages/<name>.md` encoded as the app encodes it; a name can never
 reach outside the graph. When Twig has the page open with unsaved typing,
@@ -631,6 +633,9 @@ imported, and onto which page, is remembered in `grove/memory-imports.txt`, so
 a second run adds only what is new, finishes a run that was stopped, and does
 not undo the person's rewording. A page they renamed takes the note's new lines
 under its new name; one they deleted is not made again, and the report says so.
+A note is known by where it is, or by its folder's name and its path inside it
+when at least half its lines were imported before. A note of the same path and
+title in another folder is another note.
 
 ### Connecting the agents
 

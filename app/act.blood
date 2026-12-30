@@ -235,8 +235,8 @@ pub fn App.run(mut a: App, id: str) {
             a.open_named(name)
             a.start_typing(What.Title { page: a.page }, name)
         }
-        "renamePage" => { let name = a.name(a.page); a.start_typing(What.Title { page: a.page }, name) }
-        "tagPage" => a.act(Act.AddTag { page: a.page })
+        "renamePage" => { a.show_whole(); let name = a.name(a.page); a.start_typing(What.Title { page: a.page }, name) }
+        "tagPage" => { a.show_whole(); a.act(Act.AddTag { page: a.page }) }
         "deletePage" => a.act(Act.AskTrash { name: a.name(a.page) })
         "deleteTag" => a.act(Act.AskDeleteTag { tag: a.name(a.page) })
         "favorite" => { let name = a.name(a.page); a.toggle_favorite(name) }
@@ -283,6 +283,9 @@ pub fn App.run(mut a: App, id: str) {
         _ => {}
     }
 }
+
+/// Shows the whole page a zoomed block is on, whose title and tags are about to be changed.
+fn App.show_whole(mut a: App) { if a.zoom != NONE { a.zoom_to(NONE) } }
 
 pub fn App.zoom_out(mut a: App) {
     if a.zoom == NONE { return }

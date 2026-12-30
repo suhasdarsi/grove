@@ -1,0 +1,339 @@
+/// One day, one page: whatever way a day is written, its name leads to its journal.
+namespace grove.app
+
+fn dated(format: str, files: Vec<(str, str)>) -> Vec<(str, str)> {
+    let out = files.clone()
+    out.push(("grove/config.json", "{\"journalTitleFormat\":\"$format\"}"))
+    out
+}
+
+/// How many pages there are for a day, by its date or by a name that reads as it.
+fn Sit.pages_of(h: Sit, date: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..h.a.g.pages.len() {
+        let p = h.a.g.pages[i]
+        if p.date == date || grove.core.day_named(p.name, h.a.g.format) == .Some(date.clone()) { n += 1 }
+    }
+    n
+}
+
+/// Types a name in the search and takes what is offered first.
+fn Sit.search(mut h: Sit, words: str) needs { World } {
+    h.a.run("search")
+    h.go()
+    h.type(words)
+    h.key("Enter")
+}
+
+fn Sit.offers(h: Sit, words: str) -> bool {
+    if h.a.menu is .Some(m) { for i in m.items { if i.fresh.len() > 0 || i.label == words { return true } } }
+    false
+}
+
+const WAYS: [str; 7] = ["Dec 1, 2026", "December 1, 2026", "2026-12-01", "Dec 1st, 2026", "1st Dec 2026", "12/01/2026", "2026/12/01"]
+
+test "a day searched for or linked to by any way of writing it is its own page, in every date format" {
+    for format in grove.core.DATE_FORMATS {
+        provide { World } { provide { std.sys.Env.Test } {
+            let home = made_home()?
+            let lines = ""
+            for w in WAYS { lines.push("- see [[$w]]\n") }
+            let h = begin(home, dated(format, [("journals/2026_12_01.md", "- what was done\n"), ("pages/a.md", lines)]))?
+            let title = grove.core.journal_name("2026-12-01", format)?
+            for w in WAYS {
+                h.a.go(.Journal)
+                h.search(w)
+                assert h.sees("what was done")
+                assert h.a.name(h.a.page) == title
+                h.page("a")
+                h.a.follow_link(Target { kind: .Link, name: w.clone() })
+                h.go()
+                assert h.sees("what was done")
+            }
+            assert h.sees("7 linked references")
+            assert h.sees(title)
+            assert h.pages_of("2026-12-01") == 1
+            assert h.a.g.backlinks(title).len() == 7
+            clear_folder(home)
+        } }
+    }
+}
+
+test "a day with no file yet is written into its journal's, whichever way it was named" {
+    for format in grove.core.DATE_FORMATS {
+        provide { World } { provide { std.sys.Env.Test } {
+            let home = made_home()?
+            let h = begin(home, dated(format, [("pages/a.md", "- by [[Dec 9, 2026]] or [[2026-12-09]]\n")]))?
+            assert h.pages_of("2026-12-09") == 1
+            h.search("Dec 9, 2026")
+            assert h.a.name(h.a.page) == grove.core.journal_name("2026-12-09", format)?
+            assert h.press("Start writing")
+            h.type("due")
+            assert h.file("journals/2026_12_09.md") == "- due\n"
+            // One nothing has named before.
+            h.search("2026-12-11")
+            assert h.press("Start writing")
+            h.type("later")
+            assert h.file("journals/2026_12_11.md") == "- later\n"
+            assert (std.sys.Fs.list("${h.dir}/pages") ?? []).len() == 1
+            // The notes read again have still one page for each.
+            h.a.reload(.Outside)
+            assert h.pages_of("2026-12-09") == 1 && h.pages_of("2026-12-11") == 1
+            clear_folder(home)
+        } }
+    }
+}
+
+test "what a search or a [[ offers for a day is the day, never a new page" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/a.md", "- see \n"), ("journals/2026_12_01.md", "- done\n")])?
+        for w in ["Dec 1, 2026", "Dec 20, 2026"] {
+            h.a.run("search")
+            h.go()
+            h.type(w)
+            let .Some(m) = h.a.menu.clone() else { assert false; return }
+            assert m.items[0].label == (if w == "Dec 1, 2026" { "Dec 1st, 2026" } else { "Dec 20th, 2026" })
+            for i in m.items { assert i.fresh == "" }
+            h.key("Escape")
+        }
+        h.page("a")
+        assert h.at("see")
+        h.type("[[Dec 20, 2026")
+        h.key("Enter")
+        assert h.text() == "see [[Dec 20th, 2026]]"
+        h.type(" @Dec 1, 2026")
+        h.key("Enter")
+        assert h.text() == "see [[Dec 20th, 2026]] [[Dec 1st, 2026]]"
+        clear_folder(home)
+    } }
+}
+
+test "a page whose name is only like a date is a page as any other" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Dec 2026.md", "- the month\n"), ("pages/a.md", "- [[Dec 2026]] [[2026-13-40]]\n")])?
+        h.search("Dec 2026")
+        assert h.sees("the month") && h.a.name(h.a.page) == "Dec 2026"
+        h.search("2026-13-40")
+        assert h.press("Start writing")
+        h.type("x")
+        assert h.file("pages/2026-13-40.md") == "- x\n"
+        clear_folder(home)
+    } }
+}
+
+test "a second page with a day's name is left as it is, reached from the day and by a search" {
+    for name in ["Dec 1, 2026", "2026-12-01", "Dec 1st, 2026"] {
+        for there in [true, false] {
+            provide { World } { provide { std.sys.Env.Test } {
+                let home = made_home()?
+                let files: Vec<(str, str)> = [("pages/$name.md", "- kept apart\n"), ("pages/a.md", "- see [[$name]]\n")]
+                if there { files.push(("journals/2026_12_01.md", "- the day's own\n")) }
+                let h = begin(home, files)?
+                h.search(name)
+                assert h.a.name(h.a.page) == "Dec 1st, 2026"
+                assert h.a.g.pages[h.a.page.to_u64()].journal
+                assert h.sees("the day's own") == there
+                assert h.sees("1 linked reference")
+                assert !h.sees("kept apart")
+                // The day points at it.
+                assert h.press("From $name (page)")
+                assert h.sees("kept apart")
+                assert h.at("kept apart")
+                h.type(" still")
+                assert h.file("pages/$name.md") == "- kept apart still\n"
+                assert h.file("journals/2026_12_01.md") == (if there { "- the day's own\n" } else { "(none)" })
+                // Found by its text, listed with the pages, and there after the notes are read again.
+                h.search("kept apart")
+                assert h.a.name(h.a.page) == "$name (page)"
+                h.a.go(.Pages)
+                h.go()
+                assert h.sees("$name (page)")
+                h.page("$name (page)")
+                h.a.reload(.Outside)
+                assert h.sees("kept apart still") && h.a.name(h.a.page) == "$name (page)"
+                // A name of its own takes it out of the day's way; links to the day stay the day's.
+                h.a.run("renamePage")
+                h.go()
+                h.key("Cmd+A")
+                h.type("Kept")
+                h.key("Enter")
+                assert h.file("pages/Kept.md") == "- kept apart still\n"
+                assert h.file("pages/$name.md") == "(none)"
+                assert h.file("pages/a.md") == "- see [[$name]]\n"
+                h.search(name)
+                assert !h.press("From $name (page)")
+                clear_folder(home)
+            } }
+        }
+    }
+}
+
+test "today's journal points at a second page with its name" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Dec 4, 2026.md", "- kept apart\n"), ("journals/2026_12_04.md", "- today's own\n")])?
+        assert h.sees("today's own")
+        assert h.press("From Dec 4, 2026 (page)")
+        assert h.sees("kept apart")
+        clear_folder(home)
+    } }
+}
+
+test "a page cannot take a day's name" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/a.md", "- x\n")])?
+        h.page("a")
+        for w in ["Dec 9, 2026", "2026-12-09", "Dec 9th, 2026"] {
+            h.a.run("renamePage")
+            h.go()
+            h.key("Cmd+A")
+            h.type(w)
+            h.key("Enter")
+            assert h.sees("is a day’s name")
+            assert h.file("pages/a.md") == "- x\n"
+        }
+        assert (std.sys.Fs.list("${h.dir}/pages") ?? []).len() == 1
+        clear_folder(home)
+    } }
+}
+
+test "a day's title is in the folder's own date format, on the day, in lists and in a search" {
+    for format in grove.core.DATE_FORMATS {
+        provide { World } { provide { std.sys.Env.Test } {
+            let home = made_home()?
+            let h = begin(home, dated(format, [("journals/2026_12_04.md", "- today's\n"), ("journals/2026_12_01.md", "- about [[a]]\n"), ("pages/a.md", "- x\n")]))?
+            let title = grove.core.journal_name("2026-12-04", format)?
+            let other = grove.core.journal_name("2026-12-01", format)?
+            assert h.sees(title)
+            h.page("a")
+            assert h.press("From $other")
+            assert h.sees(other) && h.sees("about")
+            h.a.run("search")
+            h.go()
+            assert h.sees(other)
+            clear_folder(home)
+        } }
+    }
+}
+
+test "a due date written as a link to a day by any name is that day" {
+    assert grove.core.date_of("[[Dec 4, 2026]]", "MMM do, yyyy") == .Some("2026-12-04")
+    assert grove.core.date_of("[[2026/12/04]]", "MMM do, yyyy") == .Some("2026-12-04")
+    assert grove.core.date_of("Dec 4, 2026", "MMM do, yyyy") is .None
+}
+
+test "Today lists what links to it, as its own page does, by any way of writing the day" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("journals/2026_12_04.md", "- today's own\n"), ("pages/a.md", "- first [[Dec 4th, 2026]]\n- second [[2026-12-04]]\n"), ("pages/b.md", "- on Dec 4th, 2026 it rained\n")])?
+        assert h.a.screen == .Journal
+        assert h.sees("2 linked references") && h.sees("first") && h.sees("second")
+        assert h.sees("1 unlinked reference") && !h.sees("it rained")
+        assert h.press("1 unlinked reference")
+        assert h.sees("it rained")
+        // The day as a page of its own shows the same.
+        h.a.go_to(Place { screen: .Page, name: "Dec 4th, 2026" })
+        h.go()
+        assert h.sees("2 linked references") && h.sees("first")
+        // They fold on both, and a day nothing links to has no heading.
+        assert h.press("2 linked references")
+        h.a.go(.Journal)
+        h.go()
+        assert h.sees("2 linked references") && !h.sees("first")
+        h.a.run("dayBefore")
+        h.go()
+        assert !h.sees("linked reference")
+        clear_folder(home)
+    } }
+}
+
+test "a second page renamed and undone has its own file back, and its day lists it again" {
+    provide { World } { provide { std.sys.Env.Test } {
+        // In a way of writing days that is not the folder's, in the folder's own, a name an older
+        // Twig wrote, and a tag's definition, which keeps the day's name.
+        for (name, shown, file) in [("Dec 4, 2026", "Dec 4, 2026 (page)", "Dec 4, 2026"), ("Dec 4th, 2026", "Dec 4th, 2026 (page)", "Dec 4th, 2026"), ("Work/Plan", "Work/Plan", "Work___Plan"), ("Dec 5, 2026", "Dec 5, 2026", "Dec 5, 2026"), ("Dec 4, 2026", "Dec 4, 2026", "Dec 4, 2026")] {
+            let home = made_home()?
+            // The last two are tags: one of a day with no file, one of a day with its own.
+            let words = if !file.contains("___") && !shown.ends_with("(page)") { "- Supertag fields\n  supertag-template:: true\n\t- Year: \n" } else { "- kept apart\n" }
+            let links = "- to the page [[$shown]]\n- to the name [[$name]]\n"
+            let day = "- today's own\n"
+            let h = begin(home, [("pages/$file.md", words.clone()), ("pages/a.md", links.clone()), ("journals/2026_12_04.md", day.clone())])?
+            let page = if file.contains("___") { h.a.name(h.a.g.find(name) ?? 0) } else { shown.clone() }
+            h.page(page)
+            for _ in 0..2 {
+                h.a.run("renamePage")
+                h.go()
+                h.key("Cmd+A")
+                h.type("Kept")
+                h.key("Enter")
+                h.go()
+                assert h.file("pages/Kept.md") == words && h.file("pages/$file.md") == "(none)"
+                h.key("Cmd+Z")
+                h.go()
+                assert h.sees("back to")
+                assert h.file("pages/$file.md") == words
+                assert h.file("pages/Kept.md") == "(none)" && h.file("pages/$shown (page).md") == "(none)"
+                assert h.file("pages/a.md") == links && h.file("journals/2026_12_04.md") == day
+                assert h.a.name(h.a.page) == page
+                // Redo has nothing to do again: a rename undone is not one of its steps.
+                h.key("Cmd+Shift+Z")
+                h.go()
+                assert h.file("pages/$file.md") == words && h.file("pages/Kept.md") == "(none)"
+                assert (std.sys.Fs.list("${h.dir}/pages") ?? []).len() == 2
+            }
+            if shown.ends_with("(page)") {
+                h.page("2026-12-04")
+                assert h.press("From $shown")
+                assert h.sees("kept apart")
+            }
+            clear_folder(home)
+        }
+    } }
+}
+
+test "a second page, or its day, deleted and undone has its own file back" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for name in ["Dec 4, 2026", "Dec 4th, 2026"] {
+            for which in ["page", "day", "from Trash"] {
+                let home = made_home()?
+                let h = begin(home, [("pages/$name.md", "- kept apart\n"), ("journals/2026_12_04.md", "- today's own\n")])?
+                h.a.todo.push(.TrashPage { name: if which == "day" { "Dec 4th, 2026" } else { "$name (page)" } })
+                h.go()
+                assert (h.file("pages/$name.md") == "(none)") == (which != "day")
+                assert (h.file("journals/2026_12_04.md") == "(none)") == (which == "day")
+                if which == "from Trash" {
+                    h.a.todo.push(.LoadTrash)
+                    h.go()
+                    h.a.todo.push(.Restore { file: h.a.trash[0].file.clone(), name: "" })
+                } else { assert h.press("Undo") }
+                h.go()
+                assert h.file("pages/$name.md") == "- kept apart\n" && h.file("journals/2026_12_04.md") == "- today's own\n"
+                h.page("2026-12-04")
+                assert h.sees("today's own") && h.press("From $name (page)")
+                assert h.sees("kept apart")
+                clear_folder(home)
+            }
+        }
+    } }
+}
+
+test "a block that links to a day is not among those that only name it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for link in ["2026-12-04", "Dec 4, 2026", "December 4, 2026", "Dec 4th, 2026"] {
+            let home = made_home()?
+            let h = begin(home, [("pages/a.md", "- Dec 4th, 2026 is when [[$link]] was\n"), ("pages/b.md", "- only Dec 4th, 2026 here\n"), ("journals/2026_12_04.md", "- today's own\n")])?
+            h.page("2026-12-04")
+            let day = h.a.page
+            let name = h.a.name(day)
+            let (a, b) = (h.a.g.find("a") ?? NONE, h.a.g.find("b") ?? NONE)
+            let linked = [p for (p, _) in h.a.search_for("l$name")]
+            let named = [p for (p, _) in h.a.search_for("u$name")]
+            assert linked == [a]
+            assert named == [b]
+            clear_folder(home)
+        }
+    } }
+}

@@ -92,6 +92,15 @@ fn What.page(w: What) -> Option<u32> {
     }
 }
 
+/// Why the notes are read again: another program changed the folder; something done here changed
+/// files or brought and took pages; or a page was renamed here.
+@derive(Copy, Eq, Show)
+pub enum Reread { Outside, Here, Renamed }
+
+/// A page just moved to Trash, for its notice to bring back: its entry there, its place among
+/// the favorites (none: not one), and where the person was.
+pub struct Trashed { entry: grove.core.Recycled, name: str, favorite: Option<u64>, place: Option<Place> }
+
 /// Work for outside the app's own state, done in order by the one who runs it.
 pub enum Effect {
     Copy { text: str }
@@ -100,8 +109,11 @@ pub enum Effect {
     Reveal { path: str }
     Quit
     Save { all: bool }
-    Rename { from: str, to: str }
+    /// `file` is the one the page had under the name it gets back, "" for one after its name.
+    Rename { from: str, to: str, file: str }
     TrashPage { name: str }
+    /// Takes the last [[Effect.TrashPage]] back, while its notice is up.
+    Untrash
     /// Counts what deleting a tag would change, and asks.
     TagDelete { tag: str }
     /// Carries out the deletion asked about, the field lines gone too or left as text.
@@ -300,7 +312,7 @@ pub struct App {
     /// long as Grove runs, the columns that have shown.
     columns_open: Vec<str> = []
     columns_shown: Vec<str> = []
-    undoable_rename: Option<(str, str)> = .None
+    undoable_rename: Option<(str, str, str)> = .None
     renaming_back: bool = false
 
     pub w: f32 = 1100.0
@@ -320,6 +332,8 @@ pub struct App {
     pub chord: str = ""
     pub notice: str = ""
     pub notice_until: i64 = 0
+    /// What the notice's Undo brings back; none when it has no Undo.
+    pub trashed: Option<Trashed> = .None
     pub trash: Vec<grove.core.Recycled> = []
     pub plan: Option<grove.core.TagPlan> = .None
     /// Asked and waiting for a yes.
@@ -358,6 +372,8 @@ const NONE: u32 = 4_294_967_295
 const SAVE_DELAY: i64 = 700
 const MAX_UNDO: u64 = 200
 const NOTICE_MS: i64 = 6000
+/// A notice with something to press stays longer.
+const UNDO_MS: i64 = 12_000
 /// A notice that stays until it is dismissed or the note is left.
 const STAYS: i64 = 9_223_372_036_854_775_807
 
@@ -393,6 +409,7 @@ fn App.forget_layout(mut a: App) {
 pub fn App.say(mut a: App, text: str) {
     a.notice = text.clone()
     a.notice_until = a.now + NOTICE_MS
+    a.trashed = .None
 }
 
 fn App.drop_lasting_notice(mut a: App) { if a.notice_until == STAYS { a.notice = ""; a.notice_until = 0 } }
@@ -420,12 +437,9 @@ pub fn App.day(mut a: App, date: str) -> u32 {
     p
 }
 
-/// A page's name for reading: a journal as "Dec 4, 2026" whatever its title's format is.
-pub fn App.shown_name(a: App, p: u32) -> str {
-    let page = a.g.pages[p.to_u64()]
-    if !page.journal { return page.name.clone() }
-    short_day(page.date)
-}
+/// A page's name for reading: a day's is its title, in the folder's own date format, so that what
+/// is read can be typed.
+pub fn App.shown_name(a: App, p: u32) -> str { a.name(p) }
 
 const MONTHS: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 const WEEKDAYS: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
@@ -745,11 +759,11 @@ fn App.may_write(a: App, s: Step) -> bool {
 /// Undo past the edits since a rename: the page is renamed back.
 fn App.rename_again(mut a: App) {
     let .Some(r) = a.undoable_rename.clone() else { return }
-    let (now, before) = r
+    let (now, before, file) = r
     if a.g.find(now) is .None { a.undoable_rename = .None; return }
     a.renaming_back = true
     a.todo.push(.Save { all: true })
-    a.todo.push(.Rename { from: now.clone(), to: before.clone() })
+    a.todo.push(.Rename { from: now.clone(), to: before.clone(), file: file.clone() })
 }
 
 pub fn App.redo_step(mut a: App) {

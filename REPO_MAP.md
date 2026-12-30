@@ -13,16 +13,16 @@
 - Generated sources: `python3 gen.py [--check]`
 - CLI against recorded answers: `blood build grove.cli.main --release -o P`, `python3 tests/differential.py P`, `tests/differential_graph.py P` (`--record` rewrites `tests/expected/`)
 - exFAT/FAT32 images: `python3 tests/disks.py [test path]` or `-- <cmd>` (runs it with TMPDIR there)
-- Typing speed: `python3 tests/typing_time.py`
+- Typing speed, and that a day costs about what a page does: `python3 tests/typing_time.py`
 - Menu bar, real AppKit menus with no window: `python3 tests/menus.py`
 - Concurrency and memory, black box: `python3 tests/memory.py P [--large N]` (`ONLY=<part of a test's name>`; also under `tests/disks.py --`)
 - Package: `python3 packaging/package.py --out D`; then `python3 tests/update.py D [--from Grove.app]...` (published apps to update from)
 - Run (opens a window: not for agents): `blood run grove.app.main --release`
 
 ## Layout
-- `core/` — outline engine, no UI. `doc`, `parse`, `serialize`, `ops`, `graph` (index, search, `keep_places`), `refs`.
+- `core/` — outline engine, no UI. `doc`, `parse`, `serialize`, `ops`, `graph` (index, search, `keep_places`; `find` takes a date in any form, `named` only the exact name, `set_days_apart` renames a second page of a day in memory), `refs`.
   - `disk.blood` — atomic writes, `stat_follow` (`std.sys.Fs.stat` does not follow links: use it). `drive.blood` (FAT/exFAT, composed names), `hold.blood` (moves in place of a swap, `.recycle/replaced`).
-  - `config.blood` — `grove/config.json`, logseq carry-over. `journal` (page names ↔ files). `trash`, `rename`, `rename_undo`.
+  - `config.blood` — `grove/config.json`, logseq carry-over. `journal` (page names ↔ files; `day_named` is the one reader of a name as a day; it is slow, so many links are held against `day_spellings`). `trash`, `rename`, `rename_undo`.
   - `lock` (writers take turns), `merge` (keeps another program's added lines beside unsaved typing).
   - Shared memory: `memory` (remember, retract, init), `recall`, `memory_check`, `memory_import` (+`memory_imported`: the list of what went onto which page), `connect` (agents' instruction blocks), `secrets`.
   - Readers, one each: `tagscan`, `fence`, `tagindex`. Supertags: `supertag`, `starter`, `fieldtype`, `fieldedit`, `fieldrename`, `reference`, `tagdelete`, `migrate`, `icons`.
@@ -31,7 +31,7 @@
   - `edit`, `input`, `inline`, `layout`, `metrics`; `menu`, `panes` (right sidebar), `lists` (All pages, Trash), `table`, `types`, `definition`, `reference`, `diagrams`.
   - `submenu` (nested menus: made again from the act that opened them), `options` (a select field's option chips), `found` (search rows), `tips` (tooltips).
   - `native` + `mac/native.m` (the C calls into AppKit), `menubar` (Twig's commands in the menu bar), `place` (the window's size and place).
-  - `settings`(+`_view`), `theme` (DESIGN.md), `shared` (copy to iCloud), `updates`, `agent`, `jobs`, `timing`.
+  - `settings`(+`_view`), `theme` (DESIGN.md), `shared` (copy to iCloud, and the locked screen for a missing notes folder), `updates`, `agent`, `jobs`, `timing`.
   - `fonts/` (Paper Mono), `icons/`, `Twig.icns`, `resources/` (icon PNG and its SVG source), `getting_started.md`.
 - `reicon/` — tag icons (`icons.txt`, `outline.bin`/`.idx`; `gen.py` regenerates).
 - `packaging/` — `package.py` (builds `Twig.app`, the `twig-` and `grove-` disk images), the image's layout. `tests/` — the Python checks, `expected/`, `fixtures/`.
@@ -39,6 +39,7 @@
 
 ## Entry points & data flow
 - `app/main.blood` → `launch()` (`store.blood`): settings, then the graph folder (`GROVE_GRAPH` overrides).
+- `App.reload(Reread)`: `Outside`, `Here` keep undo for unchanged pages; `Renamed` clears it.
 - Input → `act`/`edit`/`menu` change state → `Effect`s run by `store` → only changed lines written.
 - `gen.py` writes `cli/guide_text`, `core/icon_names`, `app/icon_shapes`, `app/start_text` (`.blood`): edit their sources.
 - Settings: `~/Library/Application Support/Grove/settings.json`; all else is Markdown.

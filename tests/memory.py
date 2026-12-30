@@ -995,6 +995,131 @@ def importing_renamed(tmp):
         (vault / "Old.md").unlink()
 
 
+def listed(*parts):
+    """What the list says a thing by: a path, what is above it, its count, its words."""
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:32]
+
+
+def list_as(form, mem, vault, notes):
+    """Writes the list as an earlier Twig did: "pages" knew a note by its path inside the folder
+    alone, "lines" did not say which page either. `notes` is the name each note asks for."""
+    if form == "now":
+        return
+    if form == "lines":
+        return old_list(mem)
+    at = mem / "grove/memory-imports.txt"
+    out = set()
+    for line in at.read_text().splitlines():
+        what, rest = line.split(" ", 1)
+        for rel, key in notes.items():
+            if what in (listed(f"{vault}/{rel}", "the note at", "0", key), listed(f"{vault.name}/{rel}", "a note", "0", key)):
+                what = listed(rel, "the note", "0", key)
+        out.add(f"{what} {rest}")
+    at.write_text("".join(f"{line}\n" for line in sorted(out)))
+
+
+SHARED = "---\ntype: project\ntitle: Read me\n---\n- The build is green.\n"
+TWO_FOLDERS = {"README.md": "read me", "2026-01-05.md": "journal:2026-01-05"}
+
+
+def two_folders(tmp, form):
+    """A memory with alpha's two notes in, and beta's of the same paths and names not."""
+    tmp = Path(tempfile.mkdtemp(dir=tmp))
+    home, mem = memory(tmp)
+    alpha = notes_in(tmp / "alpha", README=SHARED + "- Alpha one.\n- Alpha two.\n", **{"2026-01-05": "- stand-up\n- alpha's day\n"})
+    beta = notes_in(tmp / "beta", README=SHARED + "- Beta one.\n- Beta two.\n", **{"2026-01-05": "- stand-up\n- beta's day\n"})
+    take = lambda vault: js(home, "memory", "import", vault, "--untyped", "topic", "--apply")
+    assert take(alpha)["totals"]["facts_new"] == 5
+    list_as(form, mem, alpha, TWO_FOLDERS)
+    return home, mem, alpha, beta, take
+
+
+def pages_of(mem):
+    return {k: v for k, v in snapshot(mem).items() if k != "grove/memory-imports.txt"}
+
+
+@check("import: a note of another folder is new, though one of its name was deleted")
+def importing_other_deleted(tmp):
+    for form in ("now", "pages", "lines"):
+        for emptied in (False, True):
+            home, mem, alpha, beta, take = two_folders(tmp, form)
+            run(home, "delete", mem, "Read me")
+            run(home, "delete", mem, "2026-01-05")
+            if emptied:
+                shutil.rmtree(mem / "grove/.recycle")
+            done = take(beta)
+            assert done["totals"]["create"] == 2 and done["totals"]["facts_new"] == 5, (form, emptied, done["files"])
+            page, day = (mem / "pages/Read me.md").read_text(), (mem / "journals/2026_01_05.md").read_text()
+            assert all(f"- {x}\n" in page for x in ("The build is green.", "Beta one.", "Beta two.")) and "Alpha" not in page, page
+            assert "- stand-up\n" in day and "- beta's day\n" in day and "alpha" not in day, day
+            # Neither comes in twice, and what was deleted does not come back onto the other's page.
+            now = pages_of(mem)
+            for vault in (beta, alpha, beta):
+                done = take(vault)
+                assert done["totals"]["facts_new"] == 0 and pages_of(mem) == now, (form, emptied, vault.name, done["files"])
+            # Beta's own, deleted in its turn, stays so.
+            run(home, "delete", mem, "Read me")
+            assert take(beta)["totals"]["create"] == 0 and not (mem / "pages/Read me.md").exists(), form
+
+
+@check("import: a deleted page stays deleted when its own note comes again, changed or moved")
+def importing_own_deleted(tmp):
+    for form in ("now", "pages", "lines"):
+        home, mem, alpha, beta, take = two_folders(tmp, form)
+        run(home, "delete", mem, "Read me")
+        run(home, "delete", mem, "2026-01-05")
+        now = pages_of(mem)
+        with (alpha / "README.md").open("a") as f:
+            f.write("- Alpha three.\n")
+        done = take(alpha)
+        assert done["totals"]["create"] == 0 and done["totals"]["facts_new"] == 0 and pages_of(mem) == now, (form, done["files"])
+        # The same folder in another place.
+        (tmp / form).mkdir()
+        moved = tmp / form / "alpha"
+        alpha.rename(moved)
+        done = take(moved)
+        assert done["totals"]["create"] == 0 and pages_of(mem) == now, (form, done["files"])
+        # Another folder that is also called alpha: its note shares one line in four.
+        other = notes_in(tmp / form / "other/alpha", README=SHARED + "- Else one.\n- Else two.\n- Else three.\n")
+        if form == "now":
+            assert take(other)["totals"]["facts_new"] == 4, form
+
+
+@check("import: a note of another folder makes its own page beside a renamed one")
+def importing_other_renamed(tmp):
+    for form in ("now", "pages", "lines"):
+        home, mem, alpha, beta, take = two_folders(tmp, form)
+        run(home, "rename", mem, "Read me", "Alpha's own")
+        mine = mem / "pages/Alpha's own.md"
+        kept = mine.read_text()
+        done = take(beta)
+        by = {f["file"]: f for f in done["files"]}
+        assert by["README.md"]["action"] == "create" and by["README.md"]["facts_new"] == 3 and mine.read_text() == kept, (form, by)
+        # Alpha's goes on to its page under the new name, not to the one that has the old name now.
+        theirs = (mem / "pages/Read me.md").read_text()
+        with (alpha / "README.md").open("a") as f:
+            f.write("- Alpha three.\n")
+        f = {f["file"]: f for f in take(alpha)["files"]}["README.md"]
+        assert f["page"] == "Alpha's own" and f["facts_new"] == 1 and "- Alpha three.\n" in mine.read_text(), (form, f)
+        assert (mem / "pages/Read me.md").read_text() == theirs, form
+        now = pages_of(mem)
+        for vault in (alpha, beta):
+            assert take(vault)["totals"]["facts_new"] == 0 and pages_of(mem) == now, (form, vault.name)
+
+
+@check("import: on a page two folders share, a line one had is not taken for the other's")
+def importing_other_shared(tmp):
+    for form in ("now", "pages", "lines"):
+        home, mem, alpha, beta, take = two_folders(tmp, form)
+        at = mem / "pages/Read me.md"
+        at.write_text(at.read_text().replace("The build is green.", "The build went red."))
+        f = {f["file"]: f for f in take(beta)["files"]}["README.md"]
+        assert f["action"] == "add" and f["facts_new"] == 3 and "- The build is green.\n" in at.read_text(), (form, f)
+        now = pages_of(mem)
+        for vault in (alpha, beta):
+            assert take(vault)["totals"]["facts_new"] == 0 and pages_of(mem) == now, (form, vault.name)
+
+
 @check("import: a note with nothing left to bring in makes no page; a byte order mark hides nothing")
 def importing_nothing(tmp):
     home, mem = memory(tmp)
@@ -1206,7 +1331,7 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     TWIG = os.path.abspath(args[0])
     only = os.environ.get("ONLY", "")
-    for test in (many_appends, everything_at_once, held_and_killed, killed_writers, remembering, recalling, whole_facts, two_things, secrets, names, stopped_halfway, folders, evicted, checking, importing, importing_shapes, importing_repeats, importing_all, importing_code, importing_states, importing_stopped, importing_failed, importing_kindless, importing_same_file, importing_deleted, importing_renamed, importing_nothing, connecting, searching):
+    for test in (many_appends, everything_at_once, held_and_killed, killed_writers, remembering, recalling, whole_facts, two_things, secrets, names, stopped_halfway, folders, evicted, checking, importing, importing_shapes, importing_repeats, importing_all, importing_code, importing_states, importing_stopped, importing_failed, importing_kindless, importing_same_file, importing_deleted, importing_renamed, importing_other_deleted, importing_own_deleted, importing_other_renamed, importing_other_shared, importing_nothing, connecting, searching):
         if only in test.__name__:
             test()
     if "--large" in args:

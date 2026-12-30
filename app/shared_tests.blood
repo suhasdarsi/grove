@@ -197,11 +197,12 @@ test "an unfinished copy is never opened as notes, chosen or saved in the settin
         let set = Settings { path: settings_path() }
         set.put_text("graph", part)
         let a = launch()?
-        assert a.g.dir == "$home/Documents/Grove"
-        assert a.notice.contains("unfinished copy")
+        assert a.shared.locked && a.shared.issue.contains("unfinished copy")
         assert held(part) == "$COPY_MARKER pages"
-        // The usual folder unusable too: Grove's own.
-        std.sys.Fs.remove_tree("$home/Documents/Grove")?
+        assert held("$home/Documents") == ""
+        // Nothing chosen and the usual folder unusable: Grove's own.
+        set.put_text("graph", "")
+        grove.core.make_dirs("$home/Documents")?
         grove.core.write_atomic("$home/Documents/Grove", "a file")?
         let b = launch()?
         assert b.g.dir == "${grove.core.parent_dir(settings_path())}/Notes"

@@ -8,6 +8,9 @@ pub struct Page {
     pub date: str = ""
     /// Relative to the graph; empty for a page only named by a reference.
     pub file: str = ""
+    /// The day whose name this page's file has, though it is not that day's: see
+    /// [[Graph.set_days_apart]].
+    pub twin: str = ""
     pub doc: Doc = Doc {}
 }
 
@@ -129,18 +132,57 @@ priv fn Graph.find_named(mut g: Graph) {
         let key = lower(legacy_name(g.pages[i].file[6..]))
         if !g.by_name.contains(key) { g.by_name.insert(move key, i.to_u32()) }
     }
+    // Links already found to lead to a day, which no page's name says.
+    let days = Map.new<str, bool>()
     for i in 0..real {
         // In reading order, so a name shows as it was first written.
         let names: Vec<str> = []
         g.pages[i].doc.walk { id, _path =>
-            for r in g.pages[i].doc.at(id).page_refs { if !g.by_name.contains(lower(r)) { names.push(r.clone()) } }
+            for r in g.pages[i].doc.at(id).page_refs { let key = lower(r); if !g.by_name.contains(key) && !days.contains(key) { names.push(r.clone()) } }
         }
         for name in move names {
             let key = lower(name)
-            if g.by_name.contains(key) { continue }
+            if g.by_name.contains(key) || days.contains(key) { continue }
+            // A day linked to is that day's journal, once, however each link writes it.
+            if day_named(name, g.format) is .Some(date) {
+                if g.find_day(date) is .None { let _ = g.day_page(date) }
+                days.insert(move key, true)
+                continue
+            }
             g.by_name.insert(move key, g.pages.len().to_u32())
             g.pages.push(Page { name })
         }
+    }
+}
+
+/// Gives every page in `pages/` that has a day's name one of its own ("Dec 4, 2026 (page)"), so
+/// that the day's name always means the day. The file is not touched, and `twin` says which day it
+/// is, for the day to point at it. A tag's definition keeps its name: its uses find it by that.
+pub fn Graph.set_days_apart(mut g: Graph) {
+    for i in 0..g.pages.len() {
+        let page = g.pages[i]
+        if page.journal || !page.has_file() || page.doc.template() is .Some(_) { continue }
+        let was = page.name.clone()
+        let .Some(date) = day_named(was, g.format) else { continue }
+        let key = lower(was)
+        let name = "$was (page)"
+        let n: u64 = 2
+        // A page only a link names makes way: that link means this one.
+        while g.named(name) is .Some(at) {
+            if !g.pages[at.to_u64()].has_file() { break }
+            name = "$was (page $n)"
+            n += 1
+        }
+        if g.by_name.get_cloned(key) == .Some(i.to_u32()) { let _ = g.by_name.remove(key) }
+        if g.clashes.get_cloned(key) is .Some(list) {
+            let left = [at for at in list if at != i.to_u32()]
+            if left.len() < 2 { let _ = g.clashes.remove(key) } else { g.clashes.insert(key.clone(), move left) }
+        }
+        g.by_name.insert(lower(name), i.to_u32())
+        g.pages[i].name = move name
+        g.pages[i].twin = date.clone()
+        let day = g.day_page(date)
+        g.by_name.insert(lower(g.pages[day.to_u64()].name), day)
     }
 }
 
@@ -235,8 +277,22 @@ pub fn Graph.keep_places(mut g: Graph, old: Graph, now: Vec<str>) {
     }
 }
 
-/// The page a name finds, whatever its case.
-pub fn Graph.find(g: Graph, name: str) -> Option<u32> { g.by_name.get_cloned(lower(name)) }
+/// The page a name finds, whatever its case. A name no page has that says a day, in any way Twig
+/// writes one, finds that day's journal.
+pub fn Graph.find(g: Graph, name: str) -> Option<u32> {
+    if g.named(name) is .Some(i) { return .Some(i) }
+    let .Some(date) = day_named(name, g.format) else { return .None }
+    g.find_day(date)
+}
+
+/// The page of this very name, a day's journal only by its own title: a tag's page.
+pub fn Graph.named(g: Graph, name: str) -> Option<u32> { g.by_name.get_cloned(lower(name)) }
+
+priv fn Graph.find_day(g: Graph, date: str) -> Option<u32> {
+    if g.named(journal_name(date, g.format) ?? "") is .Some(i) { let p = g.pages[i.to_u64()]; if p.journal && p.date == date { return .Some(i) } }
+    for i in 0..g.pages.len() { if g.pages[i].journal && g.pages[i].date == date { return .Some(i.to_u32()) } }
+    .None
+}
 
 /// Fails when a name is more than one file, so nothing is done to the wrong one.
 pub fn Graph.unambiguous(g: Graph, name: str) fails { Error } {
@@ -267,6 +323,27 @@ pub fn Block.refers_to(b: Block, name: str) -> bool {
     false
 }
 
+/// Whether a block links to the day these are the [[day_spellings]] of.
+pub fn Block.refers_to_day(b: Block, spellings: Vec<str>) -> bool {
+    if spellings.len() == 0 { return false }
+    for r in b.page_refs {
+        let name = trim(r)
+        for s in spellings { if same_ends(name, s) && same_name(name, s) { return true } }
+    }
+    false
+}
+
+/// Whether two names may be the same by their first and last letters: a look at every link in the
+/// notes, most of which are of other names. What is not ASCII is left to the whole comparison.
+priv fn same_ends(a: view str, b: view str) -> bool {
+    let x: [u8] = a
+    let y: [u8] = b
+    if x.len() == 0 || y.len() == 0 { return true }
+    may_fold(x[0], y[0]) && may_fold(x[x.len() - 1], y[y.len() - 1])
+}
+
+priv fn may_fold(p: u8, q: u8) -> bool { p >= 128 || q >= 128 || (p | 32) == (q | 32) }
+
 priv fn Graph.blocks_where(g: Graph, want: (Block) -> bool) -> Vec<Ref> {
     let out: Vec<Ref> = []
     for p in g.pages {
@@ -278,12 +355,22 @@ priv fn Graph.blocks_where(g: Graph, want: (Block) -> bool) -> Vec<Ref> {
     out
 }
 
-pub fn Graph.backlinks(g: Graph, page: str) -> Vec<Ref> { g.blocks_where { b => b.refers_to(page) } }
+/// The blocks that link to a page; to a day, however they write it.
+pub fn Graph.backlinks(g: Graph, page: str) -> Vec<Ref> {
+    let day = day_spellings(g.day_of_name(page), g.format)
+    g.blocks_where { b => b.refers_to(page) || b.refers_to_day(day) }
+}
+
+/// The day a name leads to, or nothing when it is a page's.
+priv fn Graph.day_of_name(g: Graph, name: str) -> str {
+    match g.find(name) { .Some(i) => g.pages[i.to_u64()].date.clone(), .None => day_named(name, g.format) ?? "" }
+}
 
 /// Blocks that name a page in plain text without linking to it.
 pub fn Graph.unlinked(g: Graph, page: str) -> Vec<Ref> {
     let want = lower(page)
-    g.blocks_where { b => !b.refers_to(page) && lower(b.content).contains(want) }
+    let day = day_spellings(g.day_of_name(page), g.format)
+    g.blocks_where { b => !b.refers_to(page) && !b.refers_to_day(day) && lower(b.content).contains(want) }
 }
 
 pub fn Graph.search_blocks(g: Graph, query: str) -> Vec<Ref> {
@@ -339,21 +426,15 @@ pub fn Graph.stats(g: Graph) -> Stats {
     s
 }
 
-/// The page a name finds, made without a file when there is none. A name that is a day's title
-/// is that day's journal.
+/// The page a name finds, made without a file when there is none. A name that says a day is that
+/// day's journal.
 pub fn Graph.ensure_page(mut g: Graph, name: str) -> u32 {
     let want = trim(name).to_owned()
     if g.find(want) is .Some(i) { return i }
+    if day_named(want, g.format) is .Some(date) { return g.day_page(date) }
     let i = g.pages.len().to_u32()
-    let p = Page { name: want.clone() }
-    if read_journal_name(want, g.format) is .Some(date) {
-        p.name = journal_name(date, g.format) ?? want.clone()
-        p.journal = true
-        p.date = date.clone()
-        if g.find(p.name) is .Some(at) { return at }
-    }
-    g.by_name.insert(lower(p.name), i)
-    g.pages.push(move p)
+    g.by_name.insert(lower(want), i)
+    g.pages.push(Page { name: want })
     i
 }
 

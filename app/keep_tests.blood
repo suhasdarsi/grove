@@ -60,7 +60,7 @@ test "a page is renamed with its links, deleted, and brought back" {
     provide { World } { provide { std.sys.Env.Test } {
         let home = made_home()?
         let h = begin(home, [("pages/Old.md", "- text\n"), ("pages/q.md", "- see [[Old]] and [[Older]]\n")])?
-        h.a.todo.push(.Rename { from: "Old", to: "New" })
+        h.a.todo.push(.Rename { from: "Old", to: "New", file: "" })
         h.go()
         assert h.file("pages/New.md") == "- text\n"
         assert h.file("pages/q.md") == "- see [[New]] and [[Older]]\n"
@@ -230,7 +230,7 @@ test "a rename the disk refuses part way changes nothing, and keeps the history 
         h.type("!")
         h.key("Escape")
         let typed = h.file("pages/A.md")
-        h.a.todo.push(.Rename { from: "A", to: "New" })
+        h.a.todo.push(.Rename { from: "A", to: "New", file: "" })
         h.go()
         assert h.sees("Could not rename") && h.sees("nothing was renamed")
         assert h.file("pages/A.md") == typed
@@ -250,7 +250,7 @@ test "a rename that cannot be undone keeps both pages and says which files are l
         h.type("!")
         h.key("Escape")
         let typed = h.file("pages/A.md")
-        h.a.todo.push(.Rename { from: "A", to: "New" })
+        h.a.todo.push(.Rename { from: "A", to: "New", file: "" })
         h.go()
         assert h.sees("only partly be undone") && h.sees("2026_11_30.md")
         assert h.file("pages/A.md") == typed
@@ -266,7 +266,7 @@ test "undo past the edits since a rename renames the page back, with its links a
     provide { World } { provide { std.sys.Env.Test } {
         let home = made_home()?
         let h = begin(home, kinds())?
-        h.a.todo.push(.Rename { from: "A", to: "New" })
+        h.a.todo.push(.Rename { from: "A", to: "New", file: "" })
         h.go()
         assert h.sees("its links on 2 pages follow")
         assert h.file("pages/Links.md") == "- see [[New]] and #New\n"

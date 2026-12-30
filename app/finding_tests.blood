@@ -98,7 +98,7 @@ test "restoring a page under a name keeps the old one in sight and offers a name
         assert h.a.typing is .None && h.a.trash.len() == 1
         // With another page of that name, the name offered is free.
         grove.core.write_atomic("${h.dir}/pages/Reading list.md", "- new\n")?
-        h.a.reload(false)
+        h.a.reload(.Here)
         h.go()
         assert h.press("Restore as…")
         assert (h.a.typing.clone() ?? Typing { what: What.Filter, input: Input {} }).input.text == "Reading list (restored)"

@@ -85,7 +85,7 @@ pub fn Graph.tags(g: Graph) -> Vec<TagInfo> {
     }
     let defs = g.defs()
     for i in 0..out.len() {
-        if g.find(out[i].name) is .Some(p) {
+        if g.named(out[i].name) is .Some(p) {
             let page = g.pages[p.to_u64()]
             out[i].name = page.name.clone()
             if page.has_file() { out[i].icon = page.doc.tag_icon() }

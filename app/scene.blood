@@ -90,6 +90,7 @@ fn App.tool(mut a: App, x: f32, y: f32, icon: str, move act: Act, tip: str, on: 
 fn App.paint_note(mut a: App) {
     let (cx, cw) = a.column()
     let (left, wide) = a.sheet_area()
+    let from = a.frame.layers.len()
     a.frame.layer(Area { x: left, y: 0.0, w: wide, h: a.h })
     let chosen: Option<(u64, u64)> = if a.at == a.active { a.chosen_rows() } else { .None }
     let written: Option<(f32, f32)> = .None
@@ -108,18 +109,24 @@ fn App.paint_note(mut a: App) {
             if edited { written = .Some((top, r.h)) }
         } else { a.paint_row(r, cx, cw, top) }
     }
-    if a.set.block_focus && a.edit is .Some(_) && a.at == a.active { a.paint_veil(written) }
+    if a.set.block_focus && a.edit is .Some(_) && a.at == a.active { a.step_back(from, written) }
     a.paint_table_bar(cx, cw)
 }
 
-/// While a block is written, the rest of its note steps back under a veil of the page's own
-/// colour. All of it does where the block is scrolled out of sight.
-fn App.paint_veil(mut a: App, written: Option<(f32, f32)>) {
+/// While a block is written, the rest of its note steps back: its words at full strength take the
+/// colour of secondary text. Words that are quieter already, or in a colour of their own, stay as
+/// they are: any fainter and they would no longer read at 4.5 to 1. All of the note steps back
+/// where the block is scrolled out of sight.
+fn App.step_back(mut a: App, from: u64, written: Option<(f32, f32)>) {
     let (top, h) = written ?? (a.h, 0.0)
-    let (left, wide) = a.sheet_area()
-    a.frame.layer(Area { x: left, y: 0.0, w: wide, h: a.h })
-    a.frame.rect(left, 0.0, wide, top, a.look.pal.veil)
-    a.frame.rect(left, top + h, wide, a.h - top - h, a.look.pal.veil)
+    let p = a.look.pal
+    for n in from..a.frame.layers.len() {
+        for k in 0..a.frame.layers[n].words.len() {
+            let w = a.frame.layers[n].words[k]
+            let middle = w.y + w.h / 2.0
+            if w.ink == p.text && !(middle >= top && middle < top + h) { a.frame.layers[n].words[k].ink = p.faded() }
+        }
+    }
 }
 
 fn App.paint_block(mut a: App, r: Row, i: u64, cx: f32, cw: f32, top: f32, edited: bool) {
@@ -1117,8 +1124,9 @@ fn App.paint_notice(mut a: App) {
     let st = a.look.ts.ui
     let left = a.side_w()
     let room = a.w - left - a.right_w()
-    let w = std.f32.min(a.wide(a.notice, st) + 32.0, std.f32.max(room - 40.0, std.f32.min(280.0, a.w - 40.0)))
-    let l = a.words(a.notice, st, p.text, w - 30.0)
+    let undo: f32 = if a.trashed is .Some(_) { a.wide("Undo", st.weighted(500)) + 36.0 } else { 0.0 }
+    let w = std.f32.min(a.wide(a.notice, st) + 32.0 + undo, std.f32.max(room - 40.0, std.f32.min(280.0, a.w - 40.0)))
+    let l = a.words(a.notice, st, p.text, w - 30.0 - undo)
     let h = l.height() + 38.0 - st.line
     let x = std.f32.max(8.0, left + (room - w) / 2.0)
     let y = a.h - 24.0 - h
@@ -1126,6 +1134,7 @@ fn App.paint_notice(mut a: App) {
     a.covered(x, y, w, h)
     a.paint_lines(l, x + 16.0, y + 10.0)
     if a.notice_until == STAYS { a.frame.hit(x, y, w, h, Act.DismissNotice, "Dismiss") }
+    if undo > 0.0 { let _ = a.small_button(x + w - undo + 6.0, y + (h - st.line - 8.0) / 2.0, Button { label: "Undo", act: Act.Do { effect: Effect.Untrash }, on: true }) }
 }
 
 /// What the last press of keys did, over the list of shortcuts wherever it is scrolled: at the

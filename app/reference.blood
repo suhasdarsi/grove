@@ -316,8 +316,10 @@ fn App.object_items(mut a: App, query: str) -> Vec<MenuItem> {
     let all: Vec<Thing> = []
     let own_page = if a.edit is .Some(e) { e.page } else { NONE }
     let own_block = if a.edit is .Some(e) { e.block } else { NONE }
+    let day = grove.core.day_named(query, a.g.format) ?? ""
     for p in a.ordered() {
-        all.push(Thing { name: a.name(p), page: p, block: NONE })
+        // The day a name says is offered first, below; a page only named like it, by no link.
+        if a.g.pages[p.to_u64()].twin.len() == 0 && (day.len() == 0 || a.g.pages[p.to_u64()].date != day) { all.push(Thing { name: a.name(p), page: p, block: NONE }) }
         let d = a.doc(p)
         d.walk_uses { id, _path =>
             let b = d.at(id)
@@ -328,6 +330,7 @@ fn App.object_items(mut a: App, query: str) -> Vec<MenuItem> {
         }
     }
     let items: Vec<MenuItem> = []
+    if day.len() > 0 { items.push(a.page_item(grove.core.journal_name(day, a.g.format) ?? day, "")) }
     for t in ranked(query, all, 10) {
         let tag = if t.block == NONE { "" } else { grove.core.block_tags(a.block(t.page, t.block))[0].clone() }
         let tile = if tag.len() > 0 { a.tag_tile(tag) } else { Tile {} }

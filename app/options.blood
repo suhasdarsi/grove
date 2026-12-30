@@ -264,7 +264,7 @@ fn App.rename_option(mut a: App, tag: str, field: str, from: str, to: str, notes
     let turn = match try grove.core.lock_folder(a.g.dir, TURN_MS) { .Ok(t) => t, .Err(e) => { a.say("Could not rename the option: ${e.message}"); return } }
     let done = try grove.core.rename_option(a.g.dir, tag, field, from, to, true, grove.core.backup_stamp())
     grove.core.unlock(move turn)
-    a.reload(false)
+    a.reload(.Here)
     let res = match done {
         .Ok(r) => r.clone()
         .Err(e) => { a.say("Could not rename the option: ${e.message}. Nothing was changed."); return }

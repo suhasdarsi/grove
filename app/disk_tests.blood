@@ -296,7 +296,7 @@ test "a page is made, saved, renamed, deleted and restored on a plain drive" {
         h.type(" more")
         h.key("Escape")
         assert h.file("pages/Thing.md") == "- first more\n"
-        h.a.todo.push(.Rename { from: "Thing", to: "Other" })
+        h.a.todo.push(.Rename { from: "Thing", to: "Other", file: "" })
         h.go()
         assert h.file("pages/Other.md") == "- first more\n" && h.file("pages/Links.md") == "- see [[Other]]\n"
         assert h.file("pages/Thing.md") == "(none)"
@@ -401,7 +401,7 @@ test "an accented page given back decomposed is one page: found, renamed, and co
         let names = in_folder("$to/pages")
         let written = if test_disk().len() > 0 { grove.core.listed("$to/pages", move names) } else { move names }
         assert written.contains("Café.md")
-        h.a.todo.push(.Rename { from: "Café", to: "Thé" })
+        h.a.todo.push(.Rename { from: "Café", to: "Thé", file: "" })
         h.go()
         assert h.file("pages/Thé.md") == "- coffee\n" && h.file("pages/Links.md") == "- see [[Thé]]\n"
         clear_folder(home)
@@ -489,7 +489,7 @@ test "a notes folder whose pages and days are links is used as any other" {
         h.press("Start writing")
         h.type("new page")
         assert h.file("pages/Made.md") == "- new page\n" && words("$pages/Made.md") == "- new page\n"
-        h.a.todo.push(.Rename { from: "P", to: "Q" })
+        h.a.todo.push(.Rename { from: "P", to: "Q", file: "" })
         h.go()
         assert words("$pages/Q.md") == "- read and written\n" && words("$pages/P.md") == "(none)"
         h.page("Q")
