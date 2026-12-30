@@ -1,4 +1,4 @@
-/// The menu bar, the displays and the window's place, which Blood's window toolkit has no call
+/// The menu bar, what a screen reader reads, the displays and the window's place, which Blood's window toolkit has no call
 /// for: `mac/native.m`. Only a real window uses it; a picture and a test never do.
 namespace grove.app
 
@@ -8,6 +8,10 @@ pub shareable extern service NativeSys {
     @target(os = "macos") fn menu_build(@ptr text: [u8]) -> u64 = "twig_menu_build";
     @target(os = "macos") fn menu_item(@ptr id: [u8], state: u64, @ptr key: [u8], mods: u64) = "twig_menu_item";
     @target(os = "macos") fn menu_next(mut out: [u8]) -> u64 = "twig_menu_next";
+    @target(os = "macos") fn ax_wanted() -> u64 = "twig_ax_wanted";
+    @target(os = "macos") fn ax_tree(@ptr text: [u8]) = "twig_ax_tree";
+    @target(os = "macos") fn ax_say(@ptr text: [u8], now: u64) = "twig_ax_say";
+    @target(os = "macos") fn ax_next(mut out: [u8]) -> u64 = "twig_ax_next";
 }
 
 priv const WIN_THERE: u64 = 1
@@ -79,4 +83,30 @@ fn MenuBar.tell(mut m: MenuBar, now: Vec<BarState>) needs { NativeSys } {
         NativeSys.menu_item(c_text(s.id), state, c_text(key_sign(k.name)), mods)
     }
     m.told = now.clone()
+}
+
+/// What a screen reader was last given.
+pub struct Reader { priv told: Vec<Node> = [], priv wants: bool = false }
+
+/// Whether something asks what is on the window; and what it asked to be done since.
+fn Reader.asked(mut r: Reader) -> Vec<str> needs { NativeSys } {
+    let out: Vec<str> = []
+    r.wants = NativeSys.ax_wanted() == 1
+    if !r.wants { return out }
+    loop {
+        let what: Vec<u8> = Vec.filled(4096, 0u8)
+        let n = NativeSys.ax_next(mut what)
+        if n == 0 { break }
+        what.truncate(n)
+        out.push(grove.core.text_of(what))
+    }
+    out
+}
+
+fn Reader.say(r: Reader, text: str, now: bool) needs { NativeSys } { NativeSys.ax_say(c_text(text), if now { 1 } else { 0 }) }
+
+fn Reader.tell(mut r: Reader, move now: Vec<Node>) needs { NativeSys } {
+    if now == r.told { return }
+    NativeSys.ax_tree(c_text(tree_text(now)))
+    r.told = move now
 }

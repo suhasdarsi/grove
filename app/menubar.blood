@@ -11,7 +11,7 @@ const BAR: [(str, str); 9] = [
     ("Format", "bold italic strike code highlight - pageLink - >Turn_into toText toH1 toH2 toH3 toTask toQuote toCode <")
     ("Block", "cycleTask - moveUp moveDown - collapse expand - zoomIn zoomOut - openLink")
     ("View", "sidebar darkMode - focusMode typewriter blockFocus - textBigger textSmaller textActual - :fullScreen")
-    ("Go", "search - back forward - journals dayBefore dayAfter goDay - trash")
+    ("Go", "search - back forward - nextArea previousArea - journals dayBefore dayAfter goDay - trash")
     ("Window", "")
     ("Help", "shortcuts")
 ]

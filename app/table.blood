@@ -371,9 +371,8 @@ fn App.paint_table_head(mut a: App, r: Row, left: f32, right: f32, top: f32) {
         let icon = prop_icon(kind)
         a.type_mark(icon, left - off + x + 5.0, top, 32.0, p.text3)
         let _ = a.say_at(left - off + x + 30.0, top + (32.0 - st.line) / 2.0, w - 36.0, if on { "$name ${if v.desc { "↓" } else { "↑" }}" } else { name.clone() }, st, if on { p.text } else { p.text2 })
-        let over = a.over(left - off + x, top, w, 32.0) && a.mouse_x < right - 38.0
-        let sorted = if !on { TagView { sort: key, desc: false, ..v.clone() } } else if !v.desc { TagView { desc: true, ..v.clone() } } else { TagView { sort: "", desc: false, ..v.clone() } }
-        a.frame.hit(left - off + x, top, w, 32.0, Act.View { tag: tag.clone(), view: sorted }, "Sort by $name")
+        let over = a.over(left - off + x, top, w, 32.0) && a.mouse_x < right - 38.0 || a.ringed("cell", i)
+        a.frame.hit(left - off + x, top, w, 32.0, Act.View { tag: tag.clone(), view: v.sorted(key) }, "Sort by $name")
         let _ = a.tip_cut(left - off + x, top, w, 32.0, name, st, w - 36.0)
         if field && over { a.tool(left - off + x + w - 28.0, top + 2.0, "ellipsis", Act.DefMenu { page: r.page, name: name.clone() }, "Change $name", true) }
     }
@@ -485,7 +484,7 @@ fn App.paint_table_row(mut a: App, r: Row, left: f32, right: f32, top: f32) {
         if a.is_typing(what) { a.paint_input(left + cx + 6.0, top, w - 12.0, r.h); continue }
         // An empty cell says so only under the pointer; an empty box is still a box to tick.
         let kind = a.field_def(r.page, block, name).type_of()
-        if r.cells[i].len() > 0 || kind == .Checkbox || a.over(left + cx, top, w, r.h) { a.paint_value(r.page, block, name, r.cells[i], left + cx + 6.0, top, r.h, w - 12.0) }
+        if r.cells[i].len() > 0 || kind == .Checkbox || a.over(left + cx, top, w, r.h) || a.ringed("cell", i + 1) { a.paint_value(r.page, block, name, r.cells[i], left + cx + 6.0, top, r.h, w - 12.0) }
     }
     if r.open && r.detail.len() > 0 {
         let (cx, w) = at[at.len() - 1]

@@ -49,6 +49,11 @@ fn App.activate(mut a: App, i: u64) {
 
 /// Puts a page, or a block of it, on top of the stack; one already there moves to the top.
 pub fn App.open_beside(mut a: App, p: u32, b: u32, screen: Screen = Screen.Page) {
+    a.focus_text()
+    a.before_beside = a.focus.clone()
+    // The entry the focus is in is told again under its number once the new one is on top.
+    let on = if a.focus is .Some(f) { f.sheet } else { 0 }
+    let was = if on > 0 && on < a.sheets.len() { a.activate(on); (a.screen, a.page, a.zoom) } else { (Screen.Page, NONE, NONE) }
     a.activate(0)
     a.end_typing(true)
     a.menu = .None
@@ -58,6 +63,7 @@ pub fn App.open_beside(mut a: App, p: u32, b: u32, screen: Screen = Screen.Page)
     let s = Sheet { screen, page: p, zoom: b }
     for i in 1..a.sheets.len() { if a.sheets[i].screen == screen && a.sheets[i].page == p && a.sheets[i].zoom == b { let _ = a.sheets.try_remove(i); break } }
     let _ = a.sheets.insert(1, move s) ?? ()
+    if on > 0 { let (sc, pg, zm) = was; for i in 1..a.sheets.len() { if a.sheets[i].screen == sc && a.sheets[i].page == pg && a.sheets[i].zoom == zm { if a.focus.take() is .Some(f) { f.sheet = i; a.before_beside = .Some(f.clone()); a.focus = .Some(move f) } } } }
     a.pane_scroll = 0.0
     a.stale = true
 }
@@ -65,6 +71,7 @@ pub fn App.open_beside(mut a: App, p: u32, b: u32, screen: Screen = Screen.Page)
 /// Closes entry `i` of the stack, or with 0 all of them.
 pub fn App.close_beside(mut a: App, i: u64) {
     a.activate(0)
+    if a.focus.take() is .Some(f) { if f.sheet > i && i > 0 { f.sheet -= 1 }; a.focus = .Some(move f) }
     if i == 0 || a.sheets.len() <= 2 { a.sheets.clear() } else if i < a.sheets.len() { let _ = a.sheets.try_remove(i) }
     a.stale = true
 }
@@ -116,6 +123,7 @@ fn App.paint_panes(mut a: App, from: Vec<f32>) {
         a.scroll = a.pane_scroll - from[i]
         a.frame.sheet = i
         a.paint_note()
+        a.frame.zone = .Pane
         a.tool(a.w - PANE_GUT - 28.0, STRIP - a.scroll + 18.0, "x", Act.ShutBeside { i }, "Close ${a.name(a.page)}", true)
     }
     a.take_sheet(act)
@@ -128,4 +136,6 @@ fn App.paint_panes(mut a: App, from: Vec<f32>) {
     let _ = a.small_button(a.w - PANE_GUT - w, (STRIP - st.line - 8.0) / 2.0, Button { label: "Close sidebar", act: Act.ShutBeside { i: 0 } })
     a.frame.rect(x, 0.0, 1.0, a.h, p.divider)
     a.frame.hit(x - 3.0, 0.0, 6.0, a.h, Act.PaneGrip, "Resize sidebar")
+    a.frame.ring(Area { x: x + 1.0, y: STRIP / 2.0 - 14.0, w: 8.0, h: 28.0 }, 4.0, true)
+    a.paint_ring(.Pane, false)
 }

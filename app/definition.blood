@@ -75,16 +75,19 @@ fn App.paint_def_row(mut a: App, r: Row, left: f32, right: f32, top: f32) {
             else {
                 let _ = a.say_at(left + 8.0, ty, room, r.label, st, p.text)
                 a.frame.hit(left + 8.0, top, nw, r.h, Act.Type { what }, "Rename ${r.label}")
+                a.frame.ring(Area { x: left + 4.0, y: top + 1.0, w: nw + 8.0, h: r.h - 2.0 }, 5.0, true)
                 let _ = a.tip_cut(left + 8.0, top, nw, r.h, r.label, st, room)
                 let tx = left + 8.0 + nw + 8.0
                 let w = a.say_at(tx, top + (r.h - small.line) / 2.0, mid - tx, r.icon, small, p.text2)
                 a.frame.icon(tx + w + 2.0, top + (r.h - 12.0) / 2.0, 12.0, "chevron-down", p.text3)
                 a.frame.hit(tx, top, w + 16.0, r.h, Act.DefTypes { page: r.page, name: r.label.clone() }, "Type of ${r.label}")
+                a.frame.ring(Area { x: tx - 4.0, y: top + 1.0, w: w + 22.0, h: r.h - 2.0 }, 5.0, true)
                 a.tip(tx, top, w + 16.0, r.h, "Type of ${r.label}")
             }
             if r.block != NONE {
                 let value = What.BlockField { page: r.page, block: r.block, name: r.label.clone() }
                 a.frame.hit(mid, top, end - mid, r.h, Act.BlockField { page: r.page, block: r.block, name: r.label.clone() }, "Default for ${r.label}")
+                a.frame.ring_in(5.0)
                 if a.is_typing(value) { a.paint_input(mid + 8.0, top + 1.0, end - mid - 16.0, r.h - 2.0) }
                 else { a.paint_value(r.page, r.block, r.label, r.detail, mid + 8.0, top, r.h, end - mid - 16.0) }
             }

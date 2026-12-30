@@ -1,0 +1,1185 @@
+/// What the keys are on while nothing is being written: one control, row, block or cell, marked by
+/// a ring once a key has moved there.
+///
+/// One press of Tab is a *stop*: a control, or a whole list, table or run of blocks, which the
+/// arrows walk. Stops are in *areas* (`Zone`), which F6 goes between. The stops of a control are
+/// the frame's own hits, so what a click can reach the keys can too; `exempt` lists what they
+/// leave out, each reached another way. Rows out of sight are not painted: the outline, lists and
+/// tables are walked by their rows, and a row is brought into view before its controls are asked.
+namespace grove.app
+
+/// The areas, in the order the keys go through them.
+@derive(Copy, Eq, Show)
+pub enum Zone { Side, Header, Find, Note, Pane, Notice }
+
+/// A row told again after the rows were made anew. A field's is the same with a value and without.
+@derive(Eq)
+pub struct RowKey { kind: RowKind, page: u32 = NONE, block: u32 = NONE, label: str = "" }
+
+/// Where the focus is. `part` is which control of its row or area; a block has "", a line of a
+/// list "row" and a cell "cell". `at` and `nth` are the places its row and control last had, to
+/// go on from when they are gone; a cell's `nth` is its column.
+@derive(Eq)
+pub struct Focus { zone: Zone = Zone.Note, sheet: u64 = 0, row: Option<RowKey> = .None, part: str = "", at: u64 = 0, nth: u64 = 0 }
+
+/// A control as the keys see it.
+pub struct Part { id: str, name: str, act: Act, at: Area, ring: Area, round: f32 = 6.0, inside: bool = false, text: bool = false, late: bool = false, order: f32 = 0.0 }
+
+/// A line of the sidebar's list, or a heading over some. `y` is from the list's top.
+pub struct SideItem { act: Act, label: str, y: f32, count: u64 = 0, on: bool = false, head: bool = false }
+
+/// Something for a screen reader to say, `now` before whatever it is saying.
+@derive(Eq, Show)
+pub struct Heard { text: str, now: bool = false }
+
+@derive(Copy, Eq, Show)
+enum StopKind { Run, Grid, List, Row, Rest }
+
+/// A stop on the rows from `lo` to `hi`: of a row with a list too, `only` the control named.
+struct TabStop { kind: StopKind, lo: u64, hi: u64, only: str = "" }
+
+/// One area, or one part of it: rows of a sheet, or controls that are on none.
+@derive(Copy, Eq)
+struct Seg { zone: Zone, sheet: u64 = 0, rows: bool = false }
+
+const LIST: str = "list"
+
+// ---- what has the keys
+
+/// Whether a text, chosen blocks or something open over the window has the keys.
+fn App.holds(a: App) -> bool { a.edit is .Some(_) || a.chosen is .Some(_) || a.typing is .Some(_) || a.menu is .Some(_) || a.asking is .Some(_) }
+
+/// Whether the ring is on the screen.
+pub fn App.ring_shown(a: App) -> bool { a.ring && a.focus is .Some(_) && !a.holds() }
+
+fn zone_of(sheet: u64) -> Zone { if sheet > 0 { Zone.Pane } else { Zone.Note } }
+
+fn block_focus(sheet: u64, p: u32, b: u32) -> Focus { Focus { zone: zone_of(sheet), sheet, row: .Some(RowKey { kind: .Block, page: p, block: b }) } }
+
+fn App.row_key(a: App, r: Row) -> RowKey {
+    match r.kind {
+        .Block | .EmptyField => if r.kind == .EmptyField || r.field.len() > 0 { RowKey { kind: .EmptyField, page: r.page, block: r.parent, label: grove.core.lower(if r.kind == .EmptyField { r.label } else { r.field }) } } else { RowKey { kind: .Block, page: r.page, block: r.block } }
+        .Prop => RowKey { kind: r.kind, page: r.page, block: r.block, label: "${r.at}" }
+        .TableRow | .Result | .QueryHead => RowKey { kind: r.kind, page: r.page, block: r.block }
+        .Deleted => RowKey { kind: r.kind, label: if r.at < a.trash.len() { a.trash[r.at].file.clone() } else { "" } }
+        .Field | .RefLine | .Choice | .DefRow | .DefOptions | .Set => RowKey { kind: r.kind, page: r.page, label: if r.label.len() == 0 && r.buttons.len() > 0 { r.buttons[0].label.clone() } else { r.label.clone() } }
+        _ => RowKey { kind: r.kind, page: r.page }
+    }
+}
+
+/// The row the focus is on, the nearest of those alike; none when it is gone, or off the rows.
+fn App.focus_row(a: App) -> Option<u64> {
+    let .Some(f) = a.focus else { return .None }
+    let .Some(key) = f.row else { return .None }
+    let best: Option<u64> = .None
+    let far: u64 = 0
+    for i in 0..a.rows.len() {
+        if a.rows[i].page != key.page && a.rows[i].kind != .Deleted { continue }
+        if a.row_key(a.rows[i]) != key { continue }
+        let d = if i > f.at { i - f.at } else { f.at - i }
+        if best is .None || d < far { best = .Some(i); far = d }
+    }
+    best
+}
+
+fn is_text(r: Row) -> bool { r.kind == .Block && r.field.len() == 0 }
+
+fn App.put_focus(mut a: App, i: u64, part: str, nth: u64 = 0) {
+    a.focus = .Some(Focus { zone: zone_of(a.at), sheet: a.at, row: .Some(a.row_key(a.rows[i])), part: part.clone(), at: i, nth })
+    if is_text(a.rows[i]) { a.last_block = .Some((a.rows[i].page, a.rows[i].block)) }
+    if a.rows[i].kind == .Deleted { a.trash_at = a.rows[i].at }
+}
+
+/// The focus follows what is written or chosen, to stay there when that ends.
+fn App.focus_text(mut a: App) {
+    let at: Option<(u32, u32)> = if a.edit is .Some(e) { .Some((e.page, e.block)) } else if a.chosen is .Some(c) { .Some((c.page, c.head)) } else { .None }
+    let .Some(b) = at else { return }
+    let (p, id) = b
+    a.last_block = .Some((p, id))
+    a.focus = .Some(block_focus(a.at, p, id))
+    if a.row_of(p, id) is .Some(i) { a.put_focus(i, "") }
+}
+
+/// Ends whatever is being written, chosen or typed, keeping it, before the keys go elsewhere.
+fn App.put_down(mut a: App) {
+    a.layout()
+    if a.typing is .None { a.focus_text() } else { a.focus_typed() }
+    a.menu = .None
+    a.end_typing(true)
+    if a.edit is .Some(_) { a.stop_editing() }
+    a.chosen = .None
+    a.stale = true
+}
+
+// ---- what there is to go to
+
+/// What a click can do that the keys do another way, so it is no stop: a bullet (the zoom
+/// command), a fold arrow (← and →), a tick box (Space), a link in a text or a value, a tag's ×,
+/// an option's × (Delete), a favorite's star and a column's "…" (their menus), a table's bar (the
+/// cells bring it along), and grounds that only keep a click.
+fn exempt(h: Hit) -> bool {
+    if h.off.len() > 0 || h.inner { return true }
+    match h.act {
+        .Nothing | .Dismiss | .Row { .. } | .Fold { .. } | .Check { .. } | .TableBar | .DropTag { .. } | .DropOption { .. } => true
+        .For { id, .. } => id == "favorite"
+        .Zoom { .. } => h.row != NO_ROW
+        _ => false
+    }
+}
+
+/// What names a control among those beside it, whatever it says now.
+fn part_id(h: Hit) -> str {
+    match h.act {
+        .Cmd { id } => id.clone()
+        .InstallUpdate | .RestartUpdate => "update"
+        .ViewMenu { what, .. } => what.clone()
+        .EmptyColumns { .. } => "columns"
+        .FindMode { regex } => if regex { "regex" } else { "replacing" }
+        .Record { .. } => "keys"
+        .Toggle { what } => what.clone()
+        .Zoom { block, .. } => "zoom $block"
+        .Type { what } => if what is .DefOption { option, .. } { if option.len() == 0 { "Add option" } else { "Option $option" } } else { h.tip.clone() }
+        _ => h.tip.clone()
+    }
+}
+
+/// Where a control of the find bar comes: both lines, then what acts on them, then the end.
+fn find_order(id: str) -> f32 {
+    match id { "Find in page" => 0.0, "Replace with" => 1.0, "regex" => 2.0, "Previous match" => 3.0, "Next match" => 4.0, "replacing" => 5.0, "Replace" => 6.0, "Replace all" => 7.0, _ => 8.0 }
+}
+
+/// The controls painted in an area, or on a row of a sheet, in the order the keys take them.
+fn App.parts(a: App, zone: Zone, sheet: u64, row: u64) -> Vec<Part> {
+    let out: Vec<Part> = []
+    let kind = if row != NO_ROW && row < a.rows.len() { a.rows[row].kind } else { RowKind.Gap }
+    let choice = kind == .Show || kind == .Set && a.rows[row].icon == "segment"
+    let whole = Area {}
+    for k in 0..std.num.min(a.frame.own_hits, a.frame.hits.len()) {
+        let h = a.frame.hits[k]
+        if h.zone != zone || h.sheet != sheet && zone != .Notice || h.row != row || h.listed || exempt(h) { continue }
+        match kind {
+            .TableHead => if h.act is .View { .. } || h.act is .DefMenu { .. } { continue }
+            .QueryHead => if h.act is .SetText { .. } { continue }
+            .TableRow | .Result => continue
+            .Deleted => if h.act is .ChooseTrash { .. } { continue }
+            _ => {}
+        }
+        let id = part_id(h)
+        if choice { whole = if whole.w == 0.0 { h.at } else { Area { w: h.at.x + h.at.w - whole.x, ..whole } }; continue }
+        let again = false
+        for p in out { if p.id == id { again = true } }
+        if again { continue }
+        let order = if zone == .Find { find_order(id) } else if zone == .Side { k.to_f32() } else { h.at.x + (if h.late { 100_000.0 } else { 0.0 }) }
+        out.push(Part { id, name: h.tip.clone(), act: h.act.clone(), at: h.at, ring: h.ring, round: h.round, inside: h.inside, text: h.text && h.act is .Type { .. }, late: h.late, order })
+    }
+    if choice && whole.w > 0.0 { out.push(Part { id: "choice", name: a.rows[row].label.clone(), act: Act.Nothing, at: whole, ring: Area { x: whole.x - 3.0, y: whole.y - 3.0, w: whole.w + 6.0, h: whole.h + 6.0 }, round: 8.0 }) }
+    let order = [k for k in 0..out.len()]
+    order.sort_by { x, y => if out[x].order < out[y].order { .Less } else if out[x].order > out[y].order { .Greater } else if x < y { .Less } else { .Greater } }
+    [out[k].clone() for k in order]
+}
+
+/// The controls of an area that are on no row, the sidebar's list standing among them as one.
+fn App.loose(a: App, s: Seg) -> Vec<Part> {
+    let out = a.parts(s.zone, s.sheet, NO_ROW)
+    if s.zone != .Side || a.side_list.len() == 0 { return out }
+    let at = if out.len() > 0 { 1 } else { 0 }
+    let _ = out.insert(at, Part { id: LIST.clone(), name: "", act: Act.Nothing, at: Area {}, ring: Area {} }) ?? ()
+    out
+}
+
+/// The stops on the rows, in order.
+fn App.row_stops(a: App) -> Vec<TabStop> {
+    let out: Vec<TabStop> = []
+    let grid = NO_ROW
+    for i in 0..a.rows.len() {
+        let r = a.rows[i]
+        let last = out.len()
+        match r.kind {
+            .Block if r.field.len() == 0 => if last > 0 && out[last - 1].kind == .Run && out[last - 1].hi + 1 == i { out[last - 1].hi = i } else { out.push(TabStop { kind: .Run, lo: i, hi: i }) }
+            .TableHead => { grid = last; out.push(TabStop { kind: .Grid, lo: i, hi: i }); out.push(TabStop { kind: .Row, lo: i, hi: i, only: "Add a field" }) }
+            .QueryHead => {
+                if r.label.len() > 0 { out.push(TabStop { kind: .Row, lo: i, hi: i, only: "Group by a field" }) }
+                grid = out.len()
+                out.push(TabStop { kind: .Grid, lo: i, hi: i })
+            }
+            .TableRow | .Result => if grid < out.len() { out[grid].hi = i }
+            .Listed | .Choice => if last > 0 && out[last - 1].kind == .List && out[last - 1].hi + 1 == i { out[last - 1].hi = i } else { out.push(TabStop { kind: .List, lo: i, hi: i }) }
+            .Deleted => if last > 1 && out[last - 2].kind == .List && out[last - 2].hi + 1 == i { out[last - 2].hi = i; out[last - 1].hi = i } else { out.push(TabStop { kind: .List, lo: i, hi: i }); out.push(TabStop { kind: .Rest, lo: i, hi: i }) }
+            .Gap | .PageText | .Group | .QueryNote | .Blank | .DefNote | .DefHead | .CardHead | .Note | .Pad => {}
+            .Set => if r.buttons.len() > 0 && r.icon != "caps" { out.push(TabStop { kind: .Row, lo: i, hi: i }) }
+            _ => out.push(TabStop { kind: .Row, lo: i, hi: i })
+        }
+    }
+    out
+}
+
+/// Whether the focus, on row `i`, is in a stop.
+fn TabStop.has(s: TabStop, i: u64, part: str) -> bool {
+    if i < s.lo || i > s.hi { return false }
+    match s.kind {
+        .Run => part == ""
+        .Grid => part == "cell"
+        .List => part == "row"
+        .Rest => part != "row"
+        .Row => part != "cell" && (s.only.len() == 0 || part == s.only)
+    }
+}
+
+/// The areas now on the screen, each part of one apart. An open drawer keeps the keys to itself.
+fn App.segs(a: App) -> Vec<Seg> {
+    if a.drawer && a.compact() { return [Seg { zone: .Side }] }
+    let out: Vec<Seg> = []
+    if a.side_w() > 0.0 { out.push(Seg { zone: .Side }) }
+    if !a.focus_mode && a.screen_shown() != .Settings { out.push(Seg { zone: .Header }) }
+    if a.find is .Some(_) { out.push(Seg { zone: .Find }) }
+    out.push(Seg { zone: .Note, rows: true })
+    if a.pane_w > 0.0 {
+        out.push(Seg { zone: .Pane })
+        for i in 1..a.sheets.len() { out.push(Seg { zone: .Pane, sheet: i, rows: true }); out.push(Seg { zone: .Pane, sheet: i }) }
+    }
+    if a.notice.len() > 0 && a.now < a.notice_until && (a.trashed is .Some(_) || a.notice_until == STAYS) { out.push(Seg { zone: .Notice }) }
+    out
+}
+
+/// What the note shows, whichever sheet is at hand.
+fn App.screen_shown(a: App) -> Screen { if a.at > 0 && a.sheets.len() > 0 { a.sheets[0].screen } else { a.screen } }
+
+fn Focus.seg(f: Focus) -> Seg { Seg { zone: f.zone, sheet: f.sheet, rows: f.row is .Some(_) } }
+
+// ---- tables
+
+/// The first column of a row that has something in it, and how many there are.
+fn App.columns(a: App, r: Row) -> (u64, u64) {
+    match r.kind {
+        .TableHead => (0, r.cells.len())
+        .TableRow => (0, r.names.len() + (if r.open { 2 } else { 1 }))
+        .QueryHead => (if r.names.len() > 0 { 1 } else { 0 }, r.names.len() + 1)
+        _ => (0, r.names.len() + 1)
+    }
+}
+
+fn is_grid(k: RowKind) -> bool { k == .TableHead || k == .TableRow || k == .QueryHead || k == .Result }
+
+/// Where a cell is in the window.
+fn App.cell_area(a: App, i: u64, c: u64) -> Area {
+    let r = a.rows[i]
+    let (cx, cw) = a.column()
+    let left = cx + a.gutter()
+    let right = cx + cw - a.gutter()
+    let top = r.y - a.scroll
+    if r.kind == .QueryHead || r.kind == .Result {
+        let end = right - QUERY_COL * r.names.len().to_f32()
+        if c == 0 { return Area { x: cx + r.tx - 20.0, y: top, w: end - cx - r.tx + 20.0, h: r.h } }
+        return Area { x: end + QUERY_COL * (c - 1).to_f32(), y: top, w: QUERY_COL, h: if r.kind == .Result { a.look.ts.body.line } else { r.h } }
+    }
+    let at = table_columns(if r.kind == .TableHead { r.cells.len() - 1 - (if r.open { 1 } else { 0 }) } else { r.cells.len() }, right - left, r.open)
+    let (x, w) = at[std.num.min(c, at.len() - 1)]
+    Area { x: left - a.table_x + x, y: top, w, h: if r.kind == .TableHead { 32.0 } else { r.h } }
+}
+
+/// What a click on a cell does.
+fn App.cell_act(mut a: App, i: u64, c: u64) -> Act {
+    let r = a.rows[i].clone()
+    if r.kind == .TableHead || r.kind == .QueryHead { return a.heading_act(r, c) }
+    if c == 0 { return if r.kind == .Result { r.act.clone() } else { open_act(a, r.page, r.block) } }
+    if c > r.names.len() { return if r.detail.len() > 0 { Act.OpenPage { name: a.name(r.page) } } else { Act.Nothing } }
+    let name = r.names[c - 1].clone()
+    if a.block(r.page, r.block).pre { Act.PageField { page: r.page, name } } else { Act.BlockField { page: r.page, block: r.block, name } }
+}
+
+/// What a click on a column's heading does: sorts by it, then the other way, then not.
+fn App.heading_act(mut a: App, r: Row, c: u64) -> Act {
+    let .Some(v) = a.heading_view(r) else { return Act.Nothing }
+    if r.kind == .QueryHead {
+        if c == 0 || c > r.names.len() { return Act.Nothing }
+        return Act.SetText { page: r.page, block: r.block, text: with_view(a.text_of(r.page, r.block), v.sorted(r.names[c - 1])) }
+    }
+    let tag = a.name(r.page)
+    let key = if c == 0 { SORT_TITLE.clone() } else if r.open && c + 1 == r.cells.len() { SORT_PAGE.clone() } else { r.cells[c].clone() }
+    Act.View { tag: tag.clone(), view: v.sorted(key) }
+}
+
+/// How a table or a query is sorted and grouped now.
+fn App.heading_view(mut a: App, r: Row) -> Option<TagView> {
+    if r.kind != .QueryHead { return .Some(a.view_of(a.name(r.page))) }
+    let .Some(q) = grove.core.read_query(a.text_of(r.page, r.block)) else { return .None }
+    .Some(TagView { sort: q.sort.clone(), desc: q.desc, group: q.group.clone() })
+}
+
+/// The view once a column's heading is pressed.
+fn TagView.sorted(v: TagView, key: str) -> TagView {
+    if !grove.core.same_name(v.sort, key) { TagView { sort: key.clone(), desc: false, ..v.clone() } } else if !v.desc { TagView { desc: true, ..v.clone() } } else { TagView { sort: "", desc: false, ..v.clone() } }
+}
+
+/// Moves a table sideways until a column is in view, clear of the button at its end.
+fn App.bring_cell(mut a: App, i: u64, c: u64) {
+    if a.rows[i].kind != .TableHead && a.rows[i].kind != .TableRow { return }
+    let (_, cw) = a.column()
+    let room = cw - 2.0 * a.gutter() - 38.0
+    let was = a.table_x
+    a.table_x = 0.0
+    let at = a.cell_area(i, c)
+    let (cx, _) = a.column()
+    let x = at.x - cx - a.gutter()
+    a.table_x = if x < was || at.w > room { x } else if x + at.w > was + room { x + at.w - room } else { was }
+}
+
+// ---- moving
+
+/// Brings a row into view, whole or from its top.
+fn App.bring_row(mut a: App, i: u64) {
+    let r = a.rows[i]
+    a.bring(r.y, r.h)
+    if r.y < a.scroll + a.top_h() + 8.0 { a.scroll = r.y - a.top_h() - 24.0 }
+    a.clamp_scroll()
+}
+
+/// Brings a row into view and paints it, to ask what is on it.
+fn App.show_row(mut a: App, i: u64) {
+    a.bring_row(i)
+    a.seek_paint()
+}
+
+/// Puts the focus on row `i` as part of a list, a table or the outline.
+fn App.go_row(mut a: App, i: u64, c: u64 = 0) {
+    let kind = a.rows[i].kind
+    if is_grid(kind) {
+        let (first, n) = a.columns(a.rows[i])
+        let col = std.num.min(std.num.max(c, first), n - 1)
+        a.put_focus(i, "cell", col)
+        a.bring_cell(i, col)
+    } else { a.put_focus(i, if is_text(a.rows[i]) { "" } else { "row" }) }
+    a.bring_row(i)
+    a.keep_left()
+    a.ring_tip = true
+}
+
+/// Remembers where in its list the focus is.
+fn App.keep_left(mut a: App) {
+    let .Some(f) = a.focus.clone() else { return }
+    let .Some(key) = f.row else { return }
+    if f.part != "cell" && f.part != "row" { return }
+    let kept: Vec<Focus> = []
+    for x in a.left_at { if x.sheet == f.sheet && x.part == f.part { if x.row is .Some(k) { if (k.kind == .Result || k.kind == .QueryHead) == (key.kind == .Result || key.kind == .QueryHead) { continue } } }; kept.push(x.clone()) }
+    kept.push(f)
+    a.left_at = move kept
+}
+
+/// Goes into a stop of the rows, from its start or its end: a list and a table where they were
+/// left. False when there is nothing there.
+fn App.enter_stop(mut a: App, s: TabStop, on: bool) -> bool {
+    match s.kind {
+        .Run => {
+            let to = if on { s.lo } else { s.hi }
+            if a.last_block is .Some(b) { let (p, id) = b; for i in s.lo..s.hi + 1 { if a.rows[i].page == p && a.rows[i].block == id { to = i; break } } }
+            a.go_row(to)
+        }
+        .Grid | .List => {
+            let to = s.lo
+            let col: u64 = 0
+            if s.kind == .Grid { for i in s.lo + 1..s.hi + 1 { if is_grid(a.rows[i].kind) { to = i; break } } }
+            for i in s.lo..s.hi + 1 { if a.rows[i].kind == .Choice && a.rows[i].open || a.rows[i].kind == .Deleted && a.rows[i].at == a.trash_at { to = i } }
+            for f in a.left_at.clone() {
+                if f.sheet != a.at || f.part != (if s.kind == .Grid { "cell" } else { "row" }) { continue }
+                for i in s.lo..s.hi + 1 { if f.row == .Some(a.row_key(a.rows[i])) { to = i; col = f.nth } }
+            }
+            a.go_row(to, col)
+        }
+        .Row | .Rest => {
+            let i = if s.kind == .Row { s.lo } else { std.num.min(s.lo + a.trash_at, s.hi) }
+            let was = a.focus.clone()
+            a.put_focus(i, "?")
+            a.show_row(i)
+            let all = a.parts_of(s, i)
+            if all.len() == 0 { a.focus = was; return false }
+            a.go_part(i, all, if on || a.rows[i].kind == .DefOptions { 0 } else { all.len() - 1 })
+        }
+    }
+    true
+}
+
+fn App.parts_of(a: App, s: TabStop, i: u64) -> Vec<Part> {
+    [p.clone() for p in a.parts(zone_of(a.at), a.at, i) if s.only.len() == 0 || p.name == s.only]
+}
+
+/// Puts the focus on a control of row `i`. One that is a line to type in is typed in.
+fn App.go_part(mut a: App, i: u64, all: Vec<Part>, n: u64) {
+    a.put_focus(i, all[n].id, n)
+    a.ring_tip = true
+    if all[n].text { a.act(all[n].act) }
+}
+
+/// Goes on from the focus to the stop after it, or before it.
+pub fn App.step_focus(mut a: App, on: bool) {
+    a.put_down()
+    a.seek_paint()
+    a.ring = true
+    let segs = a.segs()
+    let n = segs.len()
+    let k: u64 = 0
+    for i in 0..n { if segs[i].zone == .Note { k = i } }
+    let from: Option<Seg> = if a.focus is .Some(f) { .Some(f.seg()) } else { .None }
+    if from is .Some(s) {
+        let there = false
+        for i in 0..n { if segs[i] == s { k = i; there = true } }
+        if there && a.within(segs[k], on) { return }
+    } else if on && a.enter_seg(segs[k], true) { return }
+    for j in 1..n + 1 { if a.enter_seg(segs[(if on { k + j } else { k + n - j }) % n], on) { return } }
+}
+
+/// The next stop of the same part of an area; false at its end.
+fn App.within(mut a: App, s: Seg, on: bool) -> bool {
+    let .Some(f) = a.focus.clone() else { return false }
+    if !s.rows {
+        let all = a.loose(s)
+        let now = all.len()
+        for i in 0..all.len() { if all[i].id == f.part || all[i].id == LIST && f.part.starts_with("$LIST:") { now = i } }
+        if now == all.len() { now = f.nth }
+        if if on { now + 1 >= all.len() } else { now == 0 || now > all.len() } { return false }
+        a.go_loose(s, all, if on { now + 1 } else { now - 1 })
+        return true
+    }
+    a.activate(s.sheet)
+    a.layout()
+    let stops = a.row_stops()
+    let i = a.focus_row() ?? f.at
+    // Where the stop is among them, or would be.
+    let k = stops.len()
+    for j in 0..stops.len() { if stops[j].has(i, f.part) { k = j; break } }
+    if k == stops.len() {
+        for j in 0..stops.len() { if stops[j].hi >= i { k = j; break } }
+        if on && k > 0 { k -= 1 }
+    } else if stops[k].kind == .Row && a.rows[i].kind != .DefOptions || stops[k].kind == .Rest {
+        a.show_row(i)
+        let all = a.parts_of(stops[k], i)
+        for n in 0..all.len() {
+            if all[n].id != f.part { continue }
+            if on && n + 1 < all.len() { a.go_part(i, all, n + 1); return true }
+            if !on && n > 0 { a.go_part(i, all, n - 1); return true }
+        }
+    }
+    loop {
+        if if on { k + 1 >= stops.len() } else { k == 0 } { return false }
+        k = if on { k + 1 } else { k - 1 }
+        if a.enter_stop(stops[k], on) { return true }
+    }
+}
+
+/// Goes into a part of an area from its start or its end; false when it has no stop.
+fn App.enter_seg(mut a: App, s: Seg, on: bool) -> bool {
+    if s.rows {
+        a.activate(s.sheet)
+        a.layout()
+        let stops = a.row_stops()
+        for j in 0..stops.len() { if a.enter_stop(stops[if on { j } else { stops.len() - 1 - j }], on) { return true } }
+        return false
+    }
+    if s.sheet > 0 { a.activate(s.sheet); a.layout(); a.scroll = 0.0; a.seek_paint() }
+    let all = a.loose(s)
+    if all.len() == 0 { return false }
+    a.go_loose(s, all, if on { 0 } else { all.len() - 1 })
+    true
+}
+
+fn App.go_loose(mut a: App, s: Seg, all: Vec<Part>, n: u64) {
+    a.ring_tip = true
+    if s.zone == .Notice && !a.on_zone(.Notice) { a.before_notice = a.focus.clone() }
+    if all[n].id == LIST {
+        // At the page being shown, else where it was left.
+        let at: u64 = 0
+        for f in a.left_at { if f.zone == .Side { at = f.nth } }
+        for i in 0..a.side_list.len() { if a.side_list[i].on { at = i; break } }
+        a.go_side(at)
+        return
+    }
+    a.focus = .Some(Focus { zone: s.zone, sheet: s.sheet, part: all[n].id.clone(), nth: n })
+    if all[n].text { a.act(all[n].act) }
+}
+
+fn App.on_zone(a: App, z: Zone) -> bool { if a.focus is .Some(f) { f.zone == z } else { false } }
+
+/// What a line of the sidebar's list is told by.
+fn side_id(s: SideItem) -> str {
+    match s.act { .Go { screen } => "$LIST:$screen", .OpenTag { name } => "$LIST:tag ${grove.core.lower(name)}", .OpenPage { name } => "$LIST:page ${grove.core.lower(name)}", .Tab { name } => "$LIST:$name", _ => "$LIST:${s.label}" }
+}
+
+/// Puts the focus on line `i` of the sidebar's list, or the next that is no heading.
+fn App.go_side(mut a: App, i: u64) {
+    let n = i
+    while n < a.side_list.len() && a.side_list[n].head { n += 1 }
+    if n >= a.side_list.len() { return }
+    a.focus = .Some(Focus { zone: .Side, part: side_id(a.side_list[n]), nth: n })
+    a.left_at = [f.clone() for f in a.left_at if f.zone != .Side]
+    if a.focus.clone() is .Some(f) { a.left_at.push(f) }
+    a.ring_tip = true
+    if a.screen_shown() == .Settings { return }
+    let y = a.side_list[n].y
+    let foot = a.h - STRIP - (if a.update_label().len() > 0 { 78.0 } else { 46.0 })
+    if y - a.side_scroll < 4.0 { a.side_scroll = std.f32.max(0.0, if n == 0 { 0.0 } else { y - 40.0 }) }
+    if y + 34.0 - a.side_scroll > foot { a.side_scroll = y + 34.0 - foot + 8.0 }
+}
+
+fn App.side_at(a: App) -> Option<u64> { a.side_ringed(a.side_list) }
+
+/// The line of the sidebar's list the focus is on.
+fn App.side_ringed(a: App, items: Vec<SideItem>) -> Option<u64> {
+    let .Some(f) = a.focus else { return .None }
+    if f.zone != .Side || !f.part.starts_with("$LIST:") { return .None }
+    for i in 0..items.len() { if !items[i].head && side_id(items[i]) == f.part { return .Some(i) } }
+    .None
+}
+
+/// Goes to the next area, or the one before: to its list where it has one.
+pub fn App.step_area(mut a: App, on: bool) {
+    if a.menu is .Some(m) { if !m.kind.passive() { return } }
+    if a.drawer && a.compact() { return }
+    a.put_down()
+    a.seek_paint()
+    a.ring = true
+    let zones: Vec<Seg> = []
+    for s in a.segs() { if zones.len() == 0 || zones[zones.len() - 1].zone != s.zone { zones.push(s) } }
+    let k: u64 = 0
+    let now = if a.focus is .Some(f) { f.zone } else { Zone.Note }
+    for i in 0..zones.len() { if zones[i].zone == now { k = i } }
+    for j in 1..zones.len() + 1 { if a.enter_area(zones[(if on { k + j } else { k + zones.len() - j }) % zones.len()]) { return } }
+}
+
+fn App.enter_area(mut a: App, s: Seg) -> bool {
+    if s.zone == .Side && a.side_list.len() > 0 { a.go_loose(s, [Part { id: LIST.clone(), name: "", act: Act.Nothing, at: Area {}, ring: Area {} }], 0); return true }
+    let rows = s.zone == .Pane && a.sheets.len() > 1 || s.rows
+    if !rows { return a.enter_seg(s, true) }
+    a.activate(if s.zone == .Pane { std.num.max(a.active, 1) } else { 0 })
+    a.layout()
+    a.go_first()
+}
+
+/// Puts the focus on what a page, a list or a table is for: its first block or line, or the block
+/// last written there. Else on its first stop.
+fn App.go_first(mut a: App) -> bool {
+    if a.screen == .Settings {
+        for i in 0..a.side_list.len() { if a.side_list[i].on { a.go_side(i); return true } }
+    }
+    let stops = a.row_stops()
+    let was = a.last_block
+    for s in stops { if s.kind == .Run && was is .Some(b) { let (p, id) = b; for i in s.lo..s.hi + 1 { if a.rows[i].page == p && a.rows[i].block == id { return a.enter_stop(s, true) } } } }
+    for s in stops { if s.kind == .Run || s.kind == .Grid || s.kind == .List || a.rows[s.lo].kind == .Empty { return a.enter_stop(s, true) } }
+    for s in stops { if a.enter_stop(s, true) { return true } }
+    false
+}
+
+/// The arrows, Home and End in what has the focus. False when it has no use for them.
+fn App.move_focus(mut a: App, k: Key) -> bool {
+    let .Some(f) = a.focus.clone() else { return false }
+    let up = k.name == "Up" || k.name == "Home"
+    let ends = k.name == "Home" || k.name == "End"
+    let across = k.name == "Left" || k.name == "Right"
+    if a.side_at() is .Some(at) {
+        if across { return true }
+        let to = at
+        if ends { to = if up { 0 } else { a.side_list.len() - 1 } } else {
+            loop {
+                if if up { to == 0 } else { to + 1 >= a.side_list.len() } { a.ring = true; return true }
+                to = if up { to - 1 } else { to + 1 }
+                if !a.side_list[to].head { break }
+            }
+        }
+        a.ring = true
+        a.go_side(to)
+        // The sections of Settings show as they are walked.
+        if a.screen_shown() == .Settings { let act = a.side_list[to].act.clone(); a.act(act) }
+        return true
+    }
+    if f.part == "Resize sidebar" {
+        if k.name == "Up" || k.name == "Down" { return true }
+        a.pane_want = if k.name == "Home" { PANE_LEAST } else if k.name == "End" { a.w } else { std.f32.max(PANE_LEAST, a.pane_w + (if k.name == "Left" { 24.0 } else { -24.0 })) }
+        a.stale = true
+        a.ring = true
+        return true
+    }
+    if f.row is .None { return false }
+    a.activate(f.sheet)
+    a.layout()
+    let .Some(i) = a.focus_row() else { return false }
+    let r = a.rows[i].clone()
+    if f.part == "choice" {
+        if k.name == "Up" || k.name == "Down" { return false }
+        let n: u64 = 0
+        for b in 0..r.buttons.len() { if r.buttons[b].on { n = b } }
+        let to = if ends { if up { 0 } else { r.buttons.len() - 1 } } else if k.name == "Left" { if n > 0 { n - 1 } else { 0 } } else { std.num.min(n + 1, r.buttons.len() - 1) }
+        a.ring = true
+        if to != n { a.act(r.buttons[to].act); a.focus = .Some(f); a.arrived = false; a.tell("${choice_name(r)}, ${r.buttons[to].label}, selected, ${to + 1} of ${r.buttons.len()}", true) }
+        return true
+    }
+    if r.kind == .DefOptions && (across || ends) {
+        a.show_row(i)
+        let all = a.parts(f.zone, f.sheet, i)
+        let n = f.nth
+        for q in 0..all.len() { if all[q].id == f.part { n = q } }
+        let to = if ends { if up { 0 } else { all.len() - 1 } } else if k.name == "Left" { if n > 0 { n - 1 } else { 0 } } else { std.num.min(n + 1, all.len() - 1) }
+        a.ring = true
+        a.put_focus(i, all[to].id, to)
+        a.ring_tip = true
+        return true
+    }
+    if f.part == "" {
+        if across {
+            a.ring = true
+            let open = k.name == "Right"
+            if r.kids && !r.carried && !r.query && r.open != open { a.fold(r.page, r.block); a.tell(a.fold_said(r.page, r.block), true) }
+            return true
+        }
+        let to = i
+        for j in 0..a.rows.len() {
+            let q = if k.name == "Up" { if i < j + 1 { break }; i - j - 1 } else if k.name == "Down" { if i + j + 1 >= a.rows.len() { break }; i + j + 1 } else if up { j } else { a.rows.len() - 1 - j }
+            if is_text(a.rows[q]) { to = q; break }
+        }
+        a.ring = true
+        a.go_row(to)
+        return true
+    }
+    if f.part == "cell" {
+        let (first, n) = a.columns(r)
+        let c = f.nth
+        let to = i
+        if ends { c = if up { first } else { n - 1 } } else if k.name == "Left" { if c > first { c -= 1 } } else if k.name == "Right" { c = std.num.min(c + 1, n - 1) } else {
+            for s in a.row_stops() {
+                if s.kind != .Grid || i < s.lo || i > s.hi { continue }
+                let q = i
+                loop {
+                    if if up { q == s.lo } else { q == s.hi } { break }
+                    q = if up { q - 1 } else { q + 1 }
+                    if is_grid(a.rows[q].kind) { to = q; break }
+                }
+            }
+        }
+        a.ring = true
+        a.go_row(to, c)
+        return true
+    }
+    if f.part == "row" && !across {
+        for s in a.row_stops() {
+            if s.kind != .List || i < s.lo || i > s.hi { continue }
+            a.ring = true
+            a.go_row(if ends { if up { s.lo } else { s.hi } } else if up { std.num.max(i, s.lo + 1) - 1 } else { std.num.min(i + 1, s.hi) })
+            return true
+        }
+    }
+    false
+}
+
+/// What a choice of a few is called.
+fn choice_name(r: Row) -> str { if r.kind == .Show { "Show" } else { r.label.clone() } }
+
+// ---- pressing
+
+/// Presses what has the focus, as a click would; `space` where Space does less than Enter.
+fn App.press_focus(mut a: App, space: bool) -> bool {
+    if !a.ring_shown() { return false }
+    let .Some(f) = a.focus.clone() else { return false }
+    if a.side_at() is .Some(i) { if a.compact() { a.drawer = false }; let act = a.side_list[i].act.clone(); a.act(act); return true }
+    if f.row is .None {
+        a.seek_paint()
+        for p in a.loose(f.seg()) {
+            if p.id != f.part { continue }
+            if p.act is .PaneGrip { return true }
+            if f.zone == .Side && a.compact() { a.drawer = false }
+            a.press_part(p.act)
+            return true
+        }
+        return true
+    }
+    a.activate(f.sheet)
+    a.layout()
+    let .Some(i) = a.focus_row() else { return true }
+    let r = a.rows[i].clone()
+    match f.part {
+        "" => {
+            if !space { let end = a.text_of(r.page, r.block).len(); a.edit_at(r.page, r.block, end); return true }
+            if a.block(r.page, r.block).marker.len() > 0 { a.tick_task(r.page, r.block) }
+        }
+        "row" => if r.kind == .Deleted { if !space { a.todo.push(.Restore { file: a.trash[r.at].file.clone(), name: "" }) } } else if !(r.kind == .Choice && r.open) { a.act(r.act) }
+        "cell" => {
+            let act = a.cell_act(i, f.nth)
+            if space && r.kind != .TableHead && r.kind != .QueryHead {
+                if f.nth == 0 { if !a.block(r.page, r.block).pre && a.block(r.page, r.block).marker.len() > 0 { a.tick_task(r.page, r.block) }; return true }
+                if f.nth > r.names.len() { return true }
+                if a.field_def(r.page, if a.block(r.page, r.block).pre { NONE } else { r.block }, r.names[f.nth - 1]).type_of() != .Checkbox { return true }
+            }
+            a.act(act)
+        }
+        _ => {
+            a.show_row(i)
+            for p in a.parts(f.zone, f.sheet, i) { if p.id == f.part { a.press_part(p.act); return true } }
+        }
+    }
+    true
+}
+
+/// Does what a control does. Back and Forward keep the focus, on whichever of them still works.
+fn App.press_part(mut a: App, act: Act) {
+    let was = a.focus.clone()
+    let turns = match act { .Cmd { id } => id == "back" || id == "forward", _ => false }
+    let shut = match act { .ShutBeside { i } => i, _ => 0 }
+    a.act(act)
+    if turns { a.focus = was; a.arrived = false }
+    if act is .ShutBeside { .. } {
+        if shut > 0 && a.sheets.len() > 1 { let i = std.num.min(shut, a.sheets.len() - 1); a.focus = .Some(Focus { zone: .Pane, sheet: i, part: "Close ${a.name(a.sheets[i].page)}" }) }
+        else { a.focus = a.before_beside.clone(); if a.focus is .None { a.arrived = true } }
+    }
+}
+
+fn App.tick_task(mut a: App, p: u32, b: u32) {
+    a.check(p, b)
+    a.tell(task_said(a.block(p, b).marker), true)
+}
+
+/// Opens what the right button opens over what has the focus.
+fn App.focus_menu(mut a: App) {
+    if !a.ring_shown() { return }
+    let .Some(f) = a.focus.clone() else { return }
+    if a.side_at() is .Some(i) { let _ = a.menu_for(a.side_list[i].act); return }
+    if f.row is .None { return }
+    a.activate(f.sheet)
+    a.layout()
+    let .Some(i) = a.focus_row() else { return }
+    let r = a.rows[i].clone()
+    if f.part == "cell" {
+        if r.kind == .TableHead && f.nth > 0 && !(r.open && f.nth + 1 == r.cells.len()) { a.def_menu(r.page, r.cells[f.nth]); return }
+        let _ = a.menu_for(a.cell_act(i, f.nth))
+        return
+    }
+    if f.part == "row" { let _ = a.menu_for(r.act); return }
+    a.show_row(i)
+    for p in a.parts(f.zone, f.sheet, i) {
+        if p.id != f.part { continue }
+        if r.kind == .Tags && p.act is .OpenTag { name } { a.chip_menu(r.page, name) } else { let _ = a.menu_for(p.act) }
+        return
+    }
+}
+
+// ---- keys
+
+/// The keys that are about the focus. False when `k` is none of them.
+fn App.focus_key(mut a: App, k: Key) -> bool {
+    let writing = a.edit is .Some(_) || a.chosen is .Some(_) || a.typing is .Some(_)
+    if k.name == "Tab" && !k.cmd && !k.opt && (k.ctrl || !writing) { a.step_focus(!k.shift); return true }
+    if writing { return false }
+    if k.name == "Enter" && k.ctrl && !k.cmd && !k.opt && !k.shift || k.name == "F10" && k.shift && !k.cmd && !k.opt && !k.ctrl { a.focus_menu(); return true }
+    let .Some(f) = a.focus.clone() else { return false }
+    match k.name {
+        "Up" | "Down" if k.shift && !k.cmd && !k.opt && !k.ctrl && f.part == "" => {
+            let .Some(key) = f.row else { return false }
+            a.choose(key.page, key.block, key.block)
+            return a.chosen_key(k)
+        }
+        "Up" | "Down" | "Left" | "Right" | "Home" | "End" => return k.bare() && a.move_focus(k)
+        "Enter" => return k.bare() && a.press_focus(false)
+        "Backspace" | "Delete" if k.bare() && a.ring_shown() && f.part.starts_with("Option ") => {
+            let .Some(key) = f.row else { return false }
+            a.act(Act.DropOption { page: key.page, name: key.label.clone(), option: f.part[7..].clone() })
+            return true
+        }
+        "Escape" => {
+            if f.zone == .Find { a.close_find(); return true }
+            if f.zone == .Notice { a.notice = ""; a.notice_until = 0; a.trashed = .None; a.focus = a.before_notice.clone(); return true }
+        }
+        _ => {}
+    }
+    false
+}
+
+/// What the keys were on before a key.
+struct Before { held: bool, seen: Option<Seen> = .None }
+
+fn App.before_key(mut a: App) -> Before {
+    a.by_key = true
+    a.menu_new = false
+    if a.typing is .None { a.focus_text() } else { a.focus_typed() }
+    Before { held: a.holds(), seen: if a.listens { .Some(a.seen()) } else { .None } }
+}
+
+/// The block of the row the focus is on, or the one a field's row is under.
+fn App.focus_block(a: App, f: Focus) -> Option<(u32, u32)> {
+    let .Some(k) = f.row else { return .None }
+    if k.block != NONE && a.has_block(k.page, k.block) { .Some((k.page, k.block)) } else { .None }
+}
+
+/// The same row on another block, as its page was read anew.
+fn Focus.move_to(mut f: Focus, b: u32) { if f.row.take() is .Some(k) { k.block = b; f.row = .Some(move k) } }
+
+/// The block with the ring, for the commands that are about one.
+fn App.ringed_block(a: App) -> Option<(u32, u32)> {
+    if !a.ring_shown() { return .None }
+    let .Some(f) = a.focus else { return .None }
+    if f.part != "" { return .None }
+    a.focus_block(f)
+}
+
+fn App.focus_kind(a: App) -> Option<RowKind> { if a.focus is .Some(f) { if f.row is .Some(k) { return .Some(k.kind) } }; .None }
+
+/// The focus is on the line being typed, whatever opened it.
+fn App.focus_typed(mut a: App) {
+    let .Some(t) = a.typing.clone() else { return }
+    match t.what {
+        .Find => a.focus = .Some(Focus { zone: .Find, part: "Find in page" })
+        .Replace => a.focus = .Some(Focus { zone: .Find, part: "Replace with", nth: 1 })
+        .Title { .. } => for i in 0..a.rows.len() { if a.rows[i].kind == .Title { a.put_focus(i, "Rename"); return } }
+        _ => {}
+    }
+}
+
+/// From a cell being typed, keeps it and goes on to the next one, or the one before.
+fn App.next_cell(mut a: App, on: bool) -> bool {
+    let .Some(f) = a.focus.clone() else { return false }
+    if f.part != "cell" || a.focus_row() is .None { return false }
+    a.end_typing(true)
+    a.layout()
+    let .Some(i) = a.focus_row() else { return true }
+    let (first, n) = a.columns(a.rows[i])
+    if on && f.nth + 1 < n { a.go_row(i, f.nth + 1) } else if !on && f.nth > first { a.go_row(i, f.nth - 1) } else { let _ = a.move_focus(Key { name: if on { "Down" } else { "Up" } }); if a.focus_row() is .Some(j) { if j != i { a.go_row(j, if on { first } else { n - 1 }) } } }
+    a.ring = true
+    true
+}
+
+fn plain_part(id: str, move act: Act) -> Part { Part { id: id.clone(), name: id.clone(), act: move act, at: Area {}, ring: Area {} } }
+
+/// What the calendar has beside its days, in the order Tab takes it: a field's date can be cleared.
+fn App.calendar_parts(mut a: App, m: Menu) -> Vec<Part> {
+    let out: Vec<Part> = []
+    if m.name.len() > 0 && a.calendar_shown(m).len() > 0 { out.push(plain_part("Clear", Act.PickDay { day: "" })) }
+    out.push(plain_part("Today", Act.PickDay { day: a.today.clone() }))
+    out.push(plain_part("The month before", Act.Month { by: -1 }))
+    out.push(plain_part("The month after", Act.Month { by: 1 }))
+    out
+}
+
+/// The ring on a button of the calendar: `k` counts from Clear, whether or not it is there.
+fn App.ring_calendar(mut a: App, m: Menu, k: u64, at: Area) {
+    let n = if m.part > 0 && a.calendar_parts(m).len() < 4 { m.part + 1 } else { m.part }
+    if n == k { a.ring_round(at, 6.0, false) }
+}
+
+/// A letter goes to the next line of a menu that starts with it, and Space chooses.
+fn App.menu_text(mut a: App, t: str) {
+    let .Some(m) = a.menu.clone() else { return }
+    if t == " " { let _ = a.menu_key(Key { name: "Enter" }); return }
+    let low = grove.core.lower(t)
+    let n = m.items.len()
+    if m.kind != .List || low.len() == 0 { return }
+    for j in 1..n + 1 {
+        let i = (m.at + j) % n
+        if m.items[i].off || !grove.core.lower(m.items[i].label).starts_with(low) { continue }
+        if a.menu.take() is .Some(now) { now.at = i; now.wheeled = false; a.menu = .Some(move now) }
+        return
+    }
+}
+
+/// What had the keys may have ended: they go back to what it was opened from, which shows it.
+fn App.after_key(mut a: App, was: Before, k: Key) {
+    if a.menu_new { a.place_menu() }
+    if was.held && !a.holds() && a.focus is .Some(_) { a.ring = true; a.ring_tip = false }
+    if was.seen is .Some(s) { a.say_change(s, k) }
+}
+
+/// A menu opened by a key goes under what opened it, at its left edge, on the ticked line or the
+/// first; the calendar on the day it shows.
+fn App.place_menu(mut a: App) {
+    a.menu_new = false
+    let .Some(m) = a.menu.clone() else { return }
+    if m.kind != .List && m.kind != .Calendar { return }
+    a.menu = .None
+    let was = a.ring
+    a.ring = true
+    a.paint()
+    let at = if a.edit is .Some(_) { Area { x: a.caret_x, y: a.caret_y, w: 1.0, h: a.caret_h } } else { a.focus_place() }
+    a.ring = was
+    if at.w > 0.0 && !(m.kind == .Calendar && m.name.len() == 0) { m.x = at.x; m.y = at.y + at.h + 6.0; m.above = at.y - 6.0 }
+    if m.kind == .List { m.at = m.first() }
+    let days = m.kind == .Calendar && m.at == 0
+    a.menu = .Some(move m)
+    if days { a.walk_days(0) }
+}
+
+/// Where what has the focus is in the window; no width when it is nowhere.
+fn App.focus_place(a: App) -> Area {
+    let .Some(f) = a.focus.clone() else { return Area {} }
+    if a.ring_at(f.zone, f.row is .Some(_)) is .Some(p) { return p.ring }
+    Area {}
+}
+
+/// Closes the find bar as Escape in its line does: with a match, its words are chosen.
+fn App.close_find(mut a: App) {
+    let went: Option<Match> = .None
+    if a.find is .Some(f) { if f.at < f.found.len() { went = .Some(f.found[f.at]) } }
+    a.find = .None
+    a.end_typing(false)
+    a.focus = a.before_find.clone()
+    if went is .Some(m) {
+        a.edit_at(m.page, m.block, m.hi)
+        if a.edit.take() is .Some(e) { e.input.anchor = m.lo; a.edit = .Some(move e) }
+    }
+    a.stale = true
+}
+
+/// The keys of a question: they go between its buttons and press them.
+fn App.asking_key(mut a: App, k: Key) {
+    let .Some(q) = a.asking.clone() else { return }
+    let n: u64 = if q.other.len() > 0 { 3 } else { 2 }
+    let at = std.num.min(q.at, n - 1)
+    match k.name {
+        "Escape" => { a.asking = .None; return }
+        "Enter" | "Space" => { a.answer(at); return }
+        "Tab" => at = if k.shift { (at + n - 1) % n } else { (at + 1) % n }
+        "Left" => at = (at + n - 1) % n
+        "Right" => at = (at + 1) % n
+        _ => return
+    }
+    if a.asking.take() is .Some(now) { now.at = at; a.asking = .Some(move now) }
+}
+
+/// Presses a question's button, counted from Cancel.
+fn App.answer(mut a: App, i: u64) {
+    let .Some(q) = a.asking.clone() else { return }
+    if i == 0 { a.act(Act.Dismiss) } else if i == 1 && q.other.len() > 0 { a.act(q.other_act) } else { a.act(Act.Yes) }
+}
+
+/// The keys of the screen there is while the folder of notes is away.
+fn App.locked_key(mut a: App, k: Key) {
+    if k.cmd && k.name == "q" { a.todo.push(.Quit); return }
+    match k.name {
+        "Tab" | "Left" | "Right" | "Up" | "Down" => a.locked_at = 1 - a.locked_at
+        "Enter" | "Space" => { a.paint(); let all = [h.act.clone() for h in a.frame.hits]; if a.locked_at < all.len() { a.act(all[a.locked_at]) } }
+        _ => {}
+    }
+}
+
+// ---- the mouse
+
+/// The focus goes to what is pressed, without the ring.
+fn App.focus_hit(mut a: App, k: u64) {
+    a.by_key = false
+    a.ring = false
+    a.ring_tip = false
+    if k >= a.frame.own_hits { return }
+    let h = a.frame.hits[k].clone()
+    if h.listed {
+        for i in 0..a.side_list.len() { if !a.side_list[i].head && side_id(a.side_list[i]) == side_id(SideItem { act: h.act.clone(), label: h.tip.clone(), y: 0.0 }) { a.focus = .Some(Focus { zone: .Side, part: side_id(a.side_list[i]), nth: i }) } }
+        return
+    }
+    if h.row == NO_ROW {
+        if exempt(h) { return }
+        if h.zone == .Notice && !a.on_zone(.Notice) { a.before_notice = a.focus.clone() }
+        a.focus = .Some(Focus { zone: h.zone, sheet: h.sheet, part: part_id(h) })
+        return
+    }
+    if h.sheet != a.active { a.activate(h.sheet); a.layout() }
+    if h.row >= a.rows.len() { return }
+    let r = a.rows[h.row].clone()
+    if is_text(r) { if h.act is .Row { .. } || h.act is .Fold { .. } || h.act is .Check { .. } { a.put_focus(h.row, "") }; return }
+    if is_grid(r.kind) && !(h.act is .Type { .. } || h.act is .QueryGroup { .. }) {
+        let (first, n) = a.columns(r)
+        for c in first..n { let at = a.cell_area(h.row, c); if h.at.x + 1.0 >= at.x && h.at.x < at.x + at.w { a.put_focus(h.row, "cell", c) } }
+        a.keep_left()
+        return
+    }
+    if r.kind == .Listed || r.kind == .Choice || h.act is .ChooseTrash { .. } { a.put_focus(h.row, "row"); a.keep_left(); return }
+    if exempt(h) { return }
+    a.put_focus(h.row, if r.kind == .Show || r.icon == "segment" { "choice" } else { part_id(h) })
+}
+
+// ---- drawing
+
+/// What a ring goes round now, on the rows of the sheet at hand or off them.
+fn App.ring_at(a: App, zone: Zone, rows: bool, late: bool = false) -> Option<Part> {
+    let .Some(f) = a.focus.clone() else { return .None }
+    if f.zone != zone || (f.row is .Some(_)) != rows { return .None }
+    let part = Part { id: "", name: "", act: Act.Nothing, at: Area {}, ring: Area {}, inside: true }
+    if !rows {
+        if a.side_at() is .Some(i) {
+            let on = a.screen_shown() == .Settings
+            part.ring = Area { x: 8.0, y: STRIP + a.side_list[i].y - (if on { 0.0 } else { a.side_scroll }), w: (if on { a.side_w() } else { SIDE }) - 16.0, h: if on { 28.0 } else { 34.0 } }
+            part.round = 8.0
+            return .Some(part)
+        }
+        for p in a.parts(zone, f.sheet, NO_ROW) { if p.id == f.part { return .Some(p.clone()) } }
+        return .None
+    }
+    if f.sheet != a.at { return .None }
+    let .Some(i) = a.focus_row() else { return .None }
+    let r = a.rows[i]
+    let (cx, cw) = a.column()
+    let top = r.y - a.scroll
+    match f.part {
+        "" => {
+            if r.laid == NONE { return .None }
+            let left = if r.label == "title" { cx + a.gutter() } else { cx + a.text_left(r.depth) }
+            part.ring = Area { x: left - 8.0, y: top + r.ty - 3.0, w: cx + cw - a.gutter() + 8.0 - left + 8.0, h: a.laid[r.laid.to_u64()].height() + 6.0 }
+            .Some(part)
+        }
+        "cell" => { part.ring = a.cell_area(i, f.nth); part.round = 0.0; .Some(part) }
+        "row" => {
+            let out: f32 = if r.kind == .Listed { 10.0 } else if r.kind == .Choice { -8.0 } else { 0.0 }
+            part.ring = Area { x: cx + a.gutter() - out, y: top, w: cw - 2.0 * a.gutter() + 2.0 * out, h: if r.kind == .Choice { 34.0 } else { r.h } }
+            part.round = if r.kind == .Choice { 6.0 } else { 8.0 }
+            .Some(part)
+        }
+        _ => {
+            for p in a.parts(zone, f.sheet, i) { if p.id == f.part && p.late == late { return .Some(p.clone()) } }
+            .None
+        }
+    }
+}
+
+/// Draws the ring over what was just painted, if it is there.
+fn App.paint_ring(mut a: App, zone: Zone, rows: bool, late: bool = false) {
+    if !a.ring_shown() { return }
+    let own = a.frame.own_hits
+    a.frame.own_hits = a.frame.hits.len()
+    let at = a.ring_at(zone, rows, late)
+    a.frame.own_hits = own
+    let .Some(p) = at else { return }
+    // On a layer as large as its area: what is over the note, painted after it, still covers it.
+    let clip = if zone == .Side { Area { x: 0.0, y: 0.0, w: std.f32.max(SIDE, a.side_w()), h: a.h } } else if rows && !late { let (x, w) = a.sheet_area(); Area { x, y: 0.0, w, h: a.h } } else { Area { x: 0.0, y: 0.0, w: a.w, h: a.h } }
+    if rows && !late && p.round == 0.0 {
+        // A cell of a table wider than its room is cut as the table is.
+        let (cx, cw) = a.column()
+        clip = Area { x: cx + a.gutter(), y: 0.0, w: cw - 2.0 * a.gutter(), h: a.h }
+    }
+    let was = a.frame.top_clip()
+    a.frame.layer(clip)
+    a.ring_round(p.ring, p.round, p.inside)
+    a.frame.layer(was)
+}
+
+/// The ring itself: a line of 2, 2 outside what it is round or just inside its edge.
+fn App.ring_round(mut a: App, at: Area, round: f32, inside: bool) {
+    let out: f32 = if inside { 0.0 } else { 4.0 }
+    a.frame.rim(at.x - out, at.y - out, at.w + 2.0 * out, at.h + 2.0 * out, Ink {}, round + out, a.look.pal.accent, 2.0)
+}
+
+/// Whether what shows under the pointer shows on this row for the ring.
+fn App.ringed(a: App, part: str = "", nth: u64 = NO_ROW) -> bool {
+    if a.ring_row != a.frame.row || a.ring_row == NO_ROW { return false }
+    let .Some(f) = a.focus else { return false }
+    if f.sheet != a.frame.sheet { return false }
+    (part.len() == 0 || f.part == part) && (nth == NO_ROW || f.nth == nth)
+}
+
+/// Before painting: the focus finds its row again, or goes to the one that took its place.
+fn App.settle_focus(mut a: App) {
+    a.ring_row = NO_ROW
+    if a.screen == .Settings && a.arrived { a.side_list = a.rail_items() }
+    if a.in_paint { if a.ring_shown() && a.on_zone(zone_of(a.at)) { a.ring_row = a.focus_row() ?? NO_ROW }; return }
+    let over = a.drawer && a.compact()
+    if over && a.by_key && !a.holds() && !a.on_zone(.Side) {
+        a.before_drawer = a.focus.clone()
+        a.side_list = a.side_items()
+        let at: u64 = 0
+        for i in 0..a.side_list.len() { if a.side_list[i].on { at = i } }
+        a.go_side(at)
+        a.ring = true
+    }
+    if a.arrived && !a.holds() {
+        a.arrived = false
+        a.ring = a.by_key && a.go_first()
+        if a.listens { let text = a.page_said(); a.tell(text, false) }
+    } else if a.holds() { a.arrived = false }
+    let .Some(f) = a.focus.clone() else { return }
+    if a.on_zone(.Notice) && a.ring_shown() && a.notice.len() > 0 && a.notice_until != STAYS { a.notice_until = std.num.max(a.notice_until, a.now + 1000) }
+    if a.holds() || !a.ring { return }
+    if f.row is .None {
+        // An area that has gone gives the focus to what took its place.
+        let there = false
+        for s in a.segs() { if s == f.seg() { there = true } }
+        if there { return }
+        if over { return }
+        a.focus = match f.zone { .Side => if a.before_drawer is .Some(d) { .Some(d.clone()) } else { .Some(Focus { zone: .Header, part: "sidebar" }) }, .Find => a.before_find.clone(), .Notice => a.before_notice.clone(), .Pane => a.before_beside.clone(), .Header => .Some(Focus { zone: .Side, part: "sidebar" }), .Note => .None }
+        a.before_drawer = .None
+        if a.focus is .None { a.activate(0); a.layout(); a.ring = a.go_first() }
+        return
+    }
+    if f.sheet != a.active { if f.sheet < std.num.max(a.sheets.len(), 1) { a.activate(f.sheet); a.layout() } else { a.focus = a.before_beside.clone(); return } }
+    if over { return }
+    if a.focus_row() is .Some(i) {
+        // A value that came to its place, or went, leaves the row where it is.
+        a.ring_row = i
+        if a.focus.take() is .Some(now) { now.at = i; a.focus = .Some(move now) }
+        return
+    }
+    // The next row of the same kind of stop, else the one before.
+    if a.rows.len() == 0 { return }
+    let list = f.part == "row" || f.part == "cell" || f.part == ""
+    let from = std.num.min(f.at, a.rows.len() - 1)
+    for j in 0..a.rows.len() * 2 {
+        let i = if from + j < a.rows.len() { from + j } else if j < a.rows.len() - from { continue } else { let back = j - (a.rows.len() - from); if back >= from { break }; from - 1 - back }
+        let r = a.rows[i]
+        if list && !(is_text(r) || is_grid(r.kind) || r.kind == .Listed || r.kind == .Deleted || r.kind == .Choice) { continue }
+        if !list && r.kind == .Gap { continue }
+        if list { a.go_row(i, f.nth) } else { a.put_focus(i, "?") }
+        a.ring_row = i
+        return
+    }
+    a.focus = .None
+    a.ring = a.go_first()
+}
+
+/// After painting: whether the control with the focus is there; when it is not the focus goes to
+/// the one that took its place, and the frame has to be painted again.
+fn App.check_focus(mut a: App) -> bool {
+    let was = a.in_paint
+    a.in_paint = true
+    let went = a.find_focus()
+    a.in_paint = was
+    went
+}
+
+fn App.find_focus(mut a: App) -> bool {
+    if !a.ring_shown() { return false }
+    let .Some(f) = a.focus.clone() else { return false }
+    if f.part == "" || f.part == "cell" || f.part == "row" || a.side_at() is .Some(_) { return false }
+    let seg = f.seg()
+    if f.row is .None {
+        let all = a.loose(seg)
+        for p in all { if p.id == f.part { return false } }
+        if f.zone == .Pane && f.sheet > 0 && f.sheet == a.at { let y = STRIP - a.scroll + 18.0; if y < 0.0 || y + 28.0 > a.h { return false } }
+        if f.part == "sidebar" { a.focus = .Some(Focus { zone: if f.zone == .Side { .Header } else { .Side }, part: "sidebar" }); return a.side_w() > 0.0 == (f.zone == .Header) }
+        if f.part == "back" || f.part == "forward" { for i in 0..all.len() { if all[i].id == (if f.part == "back" { "forward" } else { "back" }) { a.focus = .Some(Focus { zone: f.zone, part: all[i].id.clone(), nth: i }); return true } } }
+        if all.len() == 0 { return a.enter_other(seg) }
+        a.go_loose(seg, all, std.num.min(f.nth, all.len() - 1))
+        return true
+    }
+    let .Some(i) = a.focus_row() else { return false }
+    // Scrolled out of sight it is not painted: it is still there.
+    let y = a.rows[i].y - a.scroll
+    if y < 0.0 || y + a.rows[i].h > a.h { return false }
+    let all = a.parts(f.zone, f.sheet, i)
+    for p in all { if p.id == f.part { return false } }
+    if all.len() == 0 {
+        // Nothing to press on it by now: on to the next stop.
+        let stops = a.row_stops()
+        for s in stops { if s.lo > i && a.enter_stop(s, true) { return true } }
+        for k in 0..stops.len() { let s = stops[stops.len() - 1 - k]; if s.hi < i && a.enter_stop(s, false) { return true } }
+        return a.enter_other(seg)
+    }
+    let n = std.num.min(f.nth, all.len() - 1)
+    a.put_focus(i, all[n].id, n)
+    true
+}
+
+/// The first area after one that has nothing left.
+fn App.enter_other(mut a: App, s: Seg) -> bool {
+    a.focus = .None
+    let segs = a.segs()
+    for x in segs { if x != s && a.enter_seg(x, true) { return true } }
+    false
+}
+
+/// The tip of what the ring came to.
+fn App.tip_ringed(a: App) -> Option<Tip> {
+    if !a.ring_tip || !a.ring_shown() { return .None }
+    let at = a.focus_place()
+    if at.w == 0.0 { return .None }
+    let out: Option<Tip> = .None
+    for t in a.frame.tips { if !t.slow && t.at.holds(at.x + 1.0, at.y + at.h / 2.0) && t.at.w <= at.w + 1.0 { out = .Some(t.clone()) } }
+    out
+}

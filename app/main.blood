@@ -192,6 +192,7 @@ fn run_window() needs { World, ui.WindowHost, NativeSys } fails { grove.core.Err
     }
     let keep = WindowKeep {}
     let bar = MenuBar {}
+    let reader = Reader {}
     s.app.system_dark = system_dark()
     s.app.restyle()
     let r = ui.app.Runner.open<Win, Msg>()
@@ -216,8 +217,16 @@ fn run_window() needs { World, ui.WindowHost, NativeSys } fails { grove.core.Err
         if !asked { if keep.see(now.at, s.app.now, s.closing) is .Some(at) { s.app.set.put_window(at) } }
         if !now.keys { s.app.hide_tip() }
         for id in bar.chosen() { s.app.choose_in_bar(id) }
+        for what in reader.asked() { s.app.asked_for(what) }
+        // The first time, what is open is told without waiting for something to change.
+        if reader.wants && !s.app.listens { s.app.listens = true; s.app.paint() }
         turn(mut r, mut s, mut jobs, folder)
         bar.tell(s.app.bar_state(now.full))
+        if s.app.listens {
+            reader.tell(s.app.nodes())
+            for h in s.app.heard { reader.say(h.text, h.now) }
+            s.app.heard.clear()
+        }
         if s.closing && may_close(mut s) { r.request_quit() }
     }
     s.app.keep_unsaved()

@@ -40,6 +40,7 @@ fn App.made_menu(mut a: App, act: Act) -> Option<Menu> {
 /// Opens a menu under the pointer.
 fn App.open_made(mut a: App, act: Act) {
     a.menu = a.made_menu(act)
+    a.menu_new = true
     if a.menu.take() is .Some(m) { m.x = a.mouse_x; m.y = a.mouse_y + 14.0; m.at = 0; a.menu = .Some(move m) }
     a.hover = Hover {}
 }
@@ -171,6 +172,7 @@ fn App.remake(mut a: App, was: Menu) {
     let .Some(m) = a.made_menu(made) else { return }
     m.x = levels[0].x
     m.y = levels[0].y
+    m.above = levels[0].above
     m.w = levels[0].w
     a.menu = .Some(move m)
     for k in 0..levels.len() {

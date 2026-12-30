@@ -24,6 +24,8 @@ pub struct Menu {
     kind: MenuKind
     x: f32 = 0.0
     y: f32 = 0.0
+    /// Where its foot goes when there is no room under `y`: above what a key opened it from.
+    above: f32 = 0.0
     w: f32 = 260.0
     title: str = ""
     items: Vec<MenuItem> = []
@@ -35,6 +37,8 @@ pub struct Menu {
     scroll: f32 = 0.0
     most: f32 = 0.0
     wheeled: bool = false
+    /// The keys went to its lines from the line typed in.
+    walked: bool = false
     /// It has a line to type in: a filter, or a value of one's own.
     filter: bool = false
     input: Input = Input {}
@@ -51,6 +55,8 @@ pub struct Menu {
     name: str = ""
     own: str = ""
     month: str = ""
+    /// What of the calendar the keys are on: its days, then the buttons in `calendar_parts`.
+    part: u64 = 0
     /// The menus it was opened from, the first one first, each on the row that opened the next.
     over: Vec<Menu> = []
     /// Where it was drawn, what made it, and the name of the page that is about.
@@ -60,6 +66,7 @@ pub struct Menu {
 }
 
 fn App.open_list(mut a: App, title: str, move items: Vec<MenuItem>, filter: bool) {
+    a.menu_new = true
     a.menu = .Some(Menu { kind: .List, x: a.mouse_x, y: a.mouse_y + 14.0, title: title.clone(), items: items.clone(), all: move items, filter })
 }
 
@@ -228,7 +235,8 @@ pub fn App.refill(mut a: App) {
         }
         _ => return
     }
-    if a.menu.take() is .Some(m) { m.items = move items; m.at = 0; m.wheeled = false; a.menu = .Some(move m) }
+    if a.listens { a.told.count_due = a.now + 500 }
+    if a.menu.take() is .Some(m) { m.items = move items; m.at = 0; m.wheeled = false; m.walked = false; a.menu = .Some(move m) }
 }
 
 // ---- what typing offers
@@ -460,7 +468,14 @@ pub fn App.menu_key(mut a: App, k: Key) -> bool {
     let .Some(m) = a.menu.clone() else { return false }
     if m.kind == .Calendar {
         if k.name == "Escape" { a.menu = .None; return true }
+        if k.name == "Tab" && !k.cmd && !k.opt {
+            let n = a.calendar_parts(m).len() + 1
+            if a.menu.take() is .Some(now) { now.part = if k.shift { (now.part + n - 1) % n } else { (now.part + 1) % n }; a.menu = .Some(move now) }
+            return true
+        }
+        if k.bare() && k.name == "Enter" && m.part > 0 { let all = a.calendar_parts(m); a.act(all[std.num.min(m.part, all.len()) - 1].act); return true }
         if k.bare() {
+            if m.part > 0 && (k.name == "Left" || k.name == "Right" || k.name == "Up" || k.name == "Down") { if a.menu.take() is .Some(now) { now.part = 0; a.menu = .Some(move now) } }
             match k.name {
                 "Left" => { a.walk_days(-1); return true }
                 "Right" => { a.walk_days(1); return true }
@@ -472,11 +487,14 @@ pub fn App.menu_key(mut a: App, k: Key) -> bool {
         }
         return !k.cmd
     }
+    // ⌃Tab leaves the list and the block; in a menu that has the keys, Tab only moves.
+    if m.kind.passive() && k.name == "Tab" && k.ctrl { return false }
+    let k = if !m.kind.passive() && k.name == "Tab" && !k.cmd && !k.opt { Key { name: if k.shift { "Up" } else { "Down" } } } else { k }
     if a.sub_key(m, k) { return true }
     let n = m.items.len()
     match k.name {
-        "Down" => { if !k.bare() { return false }; if n > 0 { if a.menu.take() is .Some(m) { m.wheeled = false; m.at = if m.at >= n { 0 } else if m.kind != .Palette { (m.at + 1) % n } else { std.num.min(m.at + 1, n - 1) }; a.menu = .Some(move m) } } }
-        "Up" => { if !k.bare() { return false }; if n > 0 { if a.menu.take() is .Some(m) { m.wheeled = false; m.at = if m.at >= n { n - 1 } else if m.kind != .Palette { (m.at + n - 1) % n } else if m.at > 0 { m.at - 1 } else { 0 }; a.menu = .Some(move m) } } }
+        "Down" => { if !k.bare() { return false }; if n > 0 { if a.menu.take() is .Some(m) { m.wheeled = false; m.walked = true; m.at = if m.at >= n { 0 } else { (m.at + 1) % n }; a.menu = .Some(move m) } } }
+        "Up" => { if !k.bare() { return false }; if n > 0 { if a.menu.take() is .Some(m) { m.wheeled = false; m.walked = true; m.at = if m.at >= n { n - 1 } else { (m.at + n - 1) % n }; a.menu = .Some(move m) } } }
         "Enter" if k.shift && m.kind == .Palette => {
             if m.at < m.items.len() { let act = beside_of(m.items[m.at].act); a.menu = .None; a.act(act) }
             return true
@@ -771,6 +789,7 @@ fn type_name(t: grove.core.FieldType) -> str {
 pub fn App.open_calendar(mut a: App, p: u32, b: u32, name: str, month: str) {
     let x = if name.len() == 0 { if a.day_x > 0.0 { a.day_x + 28.0 - 244.0 } else { a.w - a.right_w() - 256.0 } } else { a.mouse_x }
     let y = if name.len() == 0 { STRIP } else { a.mouse_y + 14.0 }
+    a.menu_new = true
     a.menu = .Some(Menu { kind: .Calendar, x, y, w: 244.0, month: "${month[..std.num.min(month.len(), 8)]}01", page: p, block: b, name: name.clone() })
 }
 
@@ -897,16 +916,17 @@ pub fn App.typed(mut a: App) {
 pub fn App.typing_key(mut a: App, k: Key) -> bool {
     let .Some(t) = a.typing.clone() else { return false }
     let finding = t.what == What.Find || t.what == What.Replace
+    if k.name == "Tab" && (k.cmd || k.opt || k.ctrl) { return false }
     match k.name {
         "Enter" => {
             if t.what is .DefOption { .. } { a.enter_option(true) } else if t.what is .NewNote(_) { a.create_note() } else if t.what is .RestoreAs { .. } { a.restore_typed() } else if t.what == What.Find { a.next_match(!k.shift) } else if t.what == What.Replace { if k.cmd { a.replace_all() } else { a.replace_one() } } else { a.end_typing(true) }
             return true
         }
-        "Escape" => { if finding { let went: Option<Match> = .None; if t.what == What.Find && a.find is .Some(f) { if f.at < f.found.len() { went = .Some(f.found[f.at]) } }; a.find = .None; a.end_typing(false); if went is .Some(m) { a.edit_at(m.page, m.block, m.hi); if a.edit.take() is .Some(e) { e.input.anchor = m.lo; a.edit = .Some(move e) } }; a.stale = true; return true }; a.end_typing(false); if t.what == What.Filter { a.filter = "" }; a.stale = true; return true }
+        "Escape" => { if finding { a.close_find(); return true }; a.end_typing(false); if t.what == What.Filter { a.filter = "" }; a.stale = true; return true }
         "Tab" => {
-            if t.what is .RestoreAs { .. } { return true }
+            if t.what is .RestoreAs { .. } || t.what is .NewNote { .. } { return true }
             if t.what is .DefOption { .. } { a.enter_option(false); return true }
-            if finding && a.find is .Some(f) { if f.replacing { let text = if t.what == What.Find { f.with.clone() } else { f.query.clone() }; a.start_typing(if t.what == What.Find { What.Replace } else { What.Find }, text) } } else { a.end_typing(true) }
+            if !a.next_cell(!k.shift) { a.step_focus(!k.shift) }
             return true
         }
         "c" | "x" => if k.cmd && !t.input.plain() {
@@ -1002,6 +1022,8 @@ fn App.add_def_field(mut a: App, p: u32, name: str) {
 
 pub fn App.open_find(mut a: App, replacing: bool) {
     let query = ""
+    a.focus_text()
+    if a.find is .None { a.before_find = a.focus.clone() }
     if a.edit is .Some(e) { if !e.input.plain() { query = e.input.chosen() } }
     a.edit = .None
     a.chosen = .None

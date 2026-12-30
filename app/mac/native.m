@@ -1,7 +1,8 @@
-// What Blood's window toolkit has no call for: the menu bar, and where the window and the displays
+// What Blood's window toolkit has no call for: the menu bar, what a screen reader reads, and where the window and the displays
 // are. `native.blood` calls it; what the menus hold and where a window goes is decided in Blood.
 #import <AppKit/AppKit.h>
 #import <ColorSync/ColorSync.h>
+#import <objc/runtime.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -257,5 +258,287 @@ uint64_t twig_menu_next(uint8_t *out, size_t cap) {
         memcpy(out, id, n);
         [g_chosen removeObjectAtIndex:0];
         return n;
+    }
+}
+
+// ---- what a screen reader reads
+
+// The window's view draws everything itself, so the toolkit has nothing to say of it. `native.blood`
+// gives a tree of what is on it, and these are its nodes. Nothing is made until macOS asks for it.
+@interface TwigNode : NSAccessibilityElement
+@property (copy) NSString *key;
+@property (copy) NSString *kind;
+@property (copy) NSString *name;
+@property (copy) NSString *text;
+@property (weak) TwigNode *up;
+@property NSMutableArray<TwigNode *> *under;
+@property NSRect place;
+@property BOOL has_keys;
+@property BOOL off;
+@property NSRange chosen;
+@property NSArray<NSNumber *> *starts;
+@end
+
+static __weak NSView *g_view;
+static bool g_asked = false;
+static bool g_no_view = false;
+static NSMutableDictionary<NSString *, TwigNode *> *g_nodes;
+static NSArray<TwigNode *> *g_tops;
+static TwigNode *g_on;
+static NSMutableArray<NSString *> *g_wants;
+
+static void wake(void) {
+    NSEvent *e = [NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0];
+    if (e && NSApp) [NSApp postEvent:e atStart:NO];
+}
+
+static void ask(void) {
+    if (g_asked) return;
+    g_asked = true;
+    wake();
+}
+
+static void want(NSString *what) {
+    if (!g_wants) g_wants = [NSMutableArray array];
+    [g_wants addObject:what];
+    wake();
+}
+
+@implementation TwigNode
+- (BOOL)writes { return [self.kind isEqualToString:@"text"] || [self.kind isEqualToString:@"line"]; }
+- (BOOL)holds { return [@[ @"group", @"list", @"grid", @"dialog" ] containsObject:self.kind]; }
+- (BOOL)isAccessibilityElement { return YES; }
+- (NSAccessibilityRole)accessibilityRole {
+    if ([self.kind isEqualToString:@"text"]) return NSAccessibilityTextAreaRole;
+    if ([self.kind isEqualToString:@"line"]) return NSAccessibilityTextFieldRole;
+    if ([self.kind isEqualToString:@"heading"]) return @"AXHeading";
+    if ([self.kind isEqualToString:@"words"] || [self.kind isEqualToString:@"item"]) return NSAccessibilityStaticTextRole;
+    if ([self.kind isEqualToString:@"button"] || [self.kind isEqualToString:@"switch"]) return NSAccessibilityButtonRole;
+    if ([self.kind isEqualToString:@"list"] || [self.kind isEqualToString:@"grid"]) return NSAccessibilityListRole;
+    return NSAccessibilityGroupRole;
+}
+- (NSAccessibilitySubrole)accessibilitySubrole { return [self.kind isEqualToString:@"dialog"] ? NSAccessibilityDialogSubrole : nil; }
+- (NSString *)accessibilityRoleDescription {
+    if ([self.kind isEqualToString:@"switch"]) return @"switch";
+    if ([self.kind isEqualToString:@"grid"]) return @"table";
+    if ([self.kind isEqualToString:@"item"]) return @"block";
+    return NSAccessibilityRoleDescription(self.accessibilityRole, self.accessibilitySubrole);
+}
+- (NSString *)accessibilityIdentifier { return self.key; }
+- (NSString *)accessibilityLabel { return [self.kind isEqualToString:@"words"] || [self.kind isEqualToString:@"item"] ? nil : self.name; }
+- (id)accessibilityValue {
+    if ([self writes]) return self.text;
+    return [self.kind isEqualToString:@"words"] || [self.kind isEqualToString:@"item"] ? self.name : nil;
+}
+- (id)accessibilityParent { return self.up ?: NSAccessibilityUnignoredAncestor(g_view); }
+- (NSArray *)accessibilityChildren { return [self holds] ? self.under : nil; }
+- (BOOL)isAccessibilityEnabled { return !self.off; }
+- (BOOL)isAccessibilityFocused { return self.has_keys; }
+- (void)setAccessibilityFocused:(BOOL)on { if (on && !self.has_keys) want([@"focus\t" stringByAppendingString:self.key]); }
+- (id)accessibilityWindow { return g_view.window; }
+- (id)accessibilityTopLevelUIElement { return g_view.window; }
+- (NSRect)onScreen:(NSRect)r {
+    NSView *v = g_view;
+    if (!v.isFlipped) r.origin.y = v.bounds.size.height - r.origin.y - r.size.height;
+    return !v.window ? r : [v.window convertRectToScreen:[v convertRect:r toView:nil]];
+}
+- (NSRect)accessibilityFrame { return [self onScreen:self.place]; }
+- (BOOL)accessibilityPerformPress {
+    if (self.off || [self writes] || [self holds] || [self.kind isEqualToString:@"words"]) return NO;
+    want([@"press\t" stringByAppendingString:self.key]);
+    return YES;
+}
+- (BOOL)accessibilityPerformShowMenu {
+    if (self.off || [self holds]) return NO;
+    want([@"menu\t" stringByAppendingString:self.key]);
+    return YES;
+}
+- (BOOL)isAccessibilitySelectorAllowed:(SEL)s {
+    if (s == @selector(accessibilityPerformPress)) return !self.off && ![self writes] && ![self holds] && ![self.kind isEqualToString:@"words"];
+    NSString *name = NSStringFromSelector(s);
+    if (![self writes]) for (NSString *part in @[ @"SelectedText", @"NumberOfCharacters", @"InsertionPoint", @"VisibleCharacterRange" ]) if ([name containsString:part]) return NO;
+    return [super isAccessibilitySelectorAllowed:s];
+}
+
+// The text being written, with its caret, as any field says it.
+- (NSInteger)accessibilityNumberOfCharacters { return (NSInteger)self.text.length; }
+- (NSRange)accessibilitySelectedTextRange { return self.chosen; }
+- (void)setAccessibilitySelectedTextRange:(NSRange)r {
+    if (![self writes] || NSMaxRange(r) > self.text.length) return;
+    want([NSString stringWithFormat:@"caret\t%lu\t%lu\t%@", (unsigned long)r.location, (unsigned long)NSMaxRange(r), self.key]);
+}
+- (NSArray<NSValue *> *)accessibilitySelectedTextRanges { return @[ [NSValue valueWithRange:self.chosen] ]; }
+- (NSString *)accessibilitySelectedText { return [self accessibilityStringForRange:self.chosen]; }
+- (NSRange)accessibilityVisibleCharacterRange { return NSMakeRange(0, self.text.length); }
+- (NSString *)accessibilityStringForRange:(NSRange)r {
+    if (r.location > self.text.length) return nil;
+    r.length = MIN(r.length, self.text.length - r.location);
+    return [self.text substringWithRange:r];
+}
+- (NSAttributedString *)accessibilityAttributedStringForRange:(NSRange)r {
+    NSString *s = [self accessibilityStringForRange:r];
+    return s ? [[NSAttributedString alloc] initWithString:s] : nil;
+}
+- (NSRange)accessibilityRangeForIndex:(NSInteger)i {
+    if (i < 0 || (NSUInteger)i >= self.text.length) return NSMakeRange(self.text.length, 0);
+    return [self.text rangeOfComposedCharacterSequenceAtIndex:(NSUInteger)i];
+}
+- (NSInteger)accessibilityLineForIndex:(NSInteger)i {
+    NSInteger line = 0;
+    for (NSUInteger k = 0; k < self.starts.count; k++) if (self.starts[k].integerValue <= i) line = (NSInteger)k;
+    return line;
+}
+- (NSRange)accessibilityRangeForLine:(NSInteger)line {
+    NSUInteger n = self.text.length;
+    if (self.starts.count == 0) return NSMakeRange(0, n);
+    if (line < 0 || (NSUInteger)line >= self.starts.count) return NSMakeRange(n, 0);
+    NSUInteger from = MIN(self.starts[(NSUInteger)line].unsignedIntegerValue, n);
+    NSUInteger to = (NSUInteger)line + 1 < self.starts.count ? MIN(self.starts[(NSUInteger)line + 1].unsignedIntegerValue, n) : n;
+    return NSMakeRange(from, to > from ? to - from : 0);
+}
+- (NSInteger)accessibilityInsertionPointLineNumber { return [self accessibilityLineForIndex:(NSInteger)self.chosen.location]; }
+- (NSRect)accessibilityFrameForRange:(NSRange)r {
+    NSRect at = self.place;
+    NSUInteger n = MAX(self.starts.count, 1u);
+    at.size.height /= n;
+    at.origin.y += at.size.height * [self accessibilityLineForIndex:(NSInteger)r.location];
+    return [self onScreen:at];
+}
+@end
+
+static NSArray *view_children(NSView *self, SEL _cmd) {
+    g_view = self;
+    ask();
+    return g_tops ?: @[];
+}
+
+static id view_focused(NSView *self, SEL _cmd) {
+    g_view = self;
+    ask();
+    return g_on ?: self;
+}
+
+static id view_hit(NSView *self, SEL _cmd, NSPoint p) {
+    g_view = self;
+    ask();
+    TwigNode *found = nil;
+    NSArray<TwigNode *> *in = g_tops;
+    while (in) {
+        TwigNode *next = nil;
+        for (TwigNode *n in in) if (NSPointInRect(p, n.accessibilityFrame)) next = n;
+        if (!next) break;
+        found = next;
+        in = next.accessibilityChildren;
+    }
+    return found ?: self;
+}
+
+// Whether macOS has asked what is in the window. The first call takes over what the window's view
+// answers; without the toolkit's view by its name, what the toolkit says stays.
+uint64_t twig_ax_wanted(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Class view = NSClassFromString(@"UiMetalView");
+        if (!view) { g_no_view = true; return; }
+        class_replaceMethod(view, @selector(accessibilityChildren), (IMP)view_children, "@@:");
+        class_replaceMethod(view, @selector(accessibilityFocusedUIElement), (IMP)view_focused, "@@:");
+        class_replaceMethod(view, @selector(accessibilityHitTest:), (IMP)view_hit, "@@:{CGPoint=dd}");
+    });
+    return g_asked && !g_no_view ? 1 : 0;
+}
+
+static NSString *plain(NSString *s) {
+    if (![s containsString:@"\\"]) return s;
+    NSMutableString *out = [NSMutableString string];
+    for (NSUInteger i = 0; i < s.length; i++) {
+        unichar c = [s characterAtIndex:i];
+        if (c == '\\' && i + 1 < s.length) { unichar d = [s characterAtIndex:++i]; c = d == 'n' ? '\n' : d == 't' ? '\t' : d == 'r' ? '\r' : d; }
+        [out appendString:[NSString stringWithCharacters:&c length:1]];
+    }
+    return out;
+}
+
+// The tree as it is now, a line for each node, what holds others before them: id, parent's id,
+// kind, name, value, x, y, width, height, flags (1 has the keys, 2 is off), what is chosen from and
+// to, and where the lines start, a tab apart. A node keeps its object for as long as it is there.
+void twig_ax_tree(const char *text) {
+    @autoreleasepool {
+        NSString *said = text ? [NSString stringWithUTF8String:text] : nil;
+        if (!said) return;
+        NSMutableDictionary<NSString *, TwigNode *> *now = [NSMutableDictionary dictionary];
+        NSMutableArray<TwigNode *> *tops = [NSMutableArray array];
+        TwigNode *on = nil;
+        TwigNode *was_on = g_on;
+        NSString *was_text = [was_on.text copy];
+        NSString *was_name = [was_on.name copy];
+        NSRange was_chosen = was_on.chosen;
+        NSSet *was_keys = [NSSet setWithArray:g_nodes.allKeys ?: @[]];
+        for (NSString *line in [said componentsSeparatedByString:@"\n"]) {
+            NSArray<NSString *> *part = [line componentsSeparatedByString:@"\t"];
+            if (part.count < 13) continue;
+            NSString *key = plain(part[0]);
+            if (now[key]) continue;
+            TwigNode *n = g_nodes[key] ?: [TwigNode new];
+            n.key = key;
+            n.kind = part[2];
+            n.name = plain(part[3]);
+            n.text = plain(part[4]);
+            n.place = NSMakeRect(part[5].doubleValue, part[6].doubleValue, part[7].doubleValue, part[8].doubleValue);
+            NSInteger flags = part[9].integerValue;
+            n.has_keys = (flags & 1) != 0;
+            n.off = (flags & 2) != 0;
+            NSUInteger lo = (NSUInteger)part[10].integerValue, hi = (NSUInteger)part[11].integerValue;
+            n.chosen = NSMakeRange(lo, hi > lo ? hi - lo : 0);
+            NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
+            for (NSString *s in [part[12] componentsSeparatedByString:@","]) if (s.length) [starts addObject:@(s.integerValue)];
+            n.starts = starts;
+            n.under = [NSMutableArray array];
+            TwigNode *up = now[plain(part[1])];
+            n.up = up;
+            [(up ? up.under : tops) addObject:n];
+            now[key] = n;
+            if (n.has_keys) on = n;
+        }
+        g_nodes = now;
+        g_tops = tops;
+        g_on = on;
+        NSView *view = g_view;
+        if (![was_keys isEqualToSet:[NSSet setWithArray:now.allKeys]] && view) NSAccessibilityPostNotification(view, NSAccessibilityLayoutChangedNotification);
+        if (on && on != was_on) {
+            NSAccessibilityPostNotification(on, NSAccessibilityFocusedUIElementChangedNotification);
+        } else if (on && [on writes]) {
+            if (![on.text isEqualToString:was_text]) NSAccessibilityPostNotification(on, NSAccessibilityValueChangedNotification);
+            if (!NSEqualRanges(on.chosen, was_chosen)) NSAccessibilityPostNotification(on, NSAccessibilitySelectedTextChangedNotification);
+        } else if (on && ![on.name isEqualToString:was_name]) {
+            NSAccessibilityPostNotification(on, NSAccessibilityTitleChangedNotification);
+        }
+    }
+}
+
+// Says something, at once or after what is being said.
+void twig_ax_say(const char *text, uint64_t now) {
+    @autoreleasepool {
+        NSString *said = text ? [NSString stringWithUTF8String:text] : nil;
+        NSWindow *window = g_view.window;
+        if (!said || !window) return;
+        NSAccessibilityPostNotificationWithUserInfo(window, NSAccessibilityAnnouncementRequestedNotification, @{
+            NSAccessibilityAnnouncementKey : said,
+            NSAccessibilityPriorityKey : @(now ? NSAccessibilityPriorityHigh : NSAccessibilityPriorityMedium),
+        });
+    }
+}
+
+// The next thing asked of a node: "press", "focus" or "menu" with its id, or "caret" with where from
+// and to and its id, a tab apart. Its length; 0 when there is none.
+uint64_t twig_ax_next(uint8_t *out, size_t cap) {
+    @autoreleasepool {
+        while (g_wants.count > 0) {
+            const char *what = [g_wants[0] UTF8String];
+            size_t n = strlen(what);
+            if (n <= cap) memcpy(out, what, n);
+            [g_wants removeObjectAtIndex:0];
+            if (n <= cap) return n;
+        }
+        return 0;
     }
 }

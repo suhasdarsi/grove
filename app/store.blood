@@ -603,6 +603,7 @@ fn App.carry_history(mut a: App, names: Vec<str>, files: Vec<str>, had: Vec<bool
     a.redo = carried(a.redo, to, files, a.g)
     for d in disk {
         let (p, i, removal) = d
+        if !removal { a.tell("This page changed", false) }
         a.keep_disk_step(p, docs[i].clone(), removal, if removal { files[i] } else { "" })
     }
 }
@@ -690,6 +691,8 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
                     a.screen = .Journal
                     a.reload(.Renamed)
                     a.show(Place { screen: if grove.core.same_name(a.rename_back, from) { Screen.Tag } else { Screen.Page }, name: to.clone() })
+                    // The keys stay on the title that was typed.
+                    if a.screen == .Page { a.focus = .Some(Focus { row: .Some(RowKey { kind: .Title, page: a.page }), part: "Rename" }); a.arrived = false; a.ring = a.by_key }
                     a.rename_back = ""
                     a.say_renamed(from, to, was_file, linking)
                     if done.warnings.len() > 0 { a.say(done.warnings[0].clone()) }
