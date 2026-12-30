@@ -1,0 +1,66 @@
+/// A task's due date, picked in the calendar from `/`: it is the `Due:` line Today and the list
+/// of open tasks read.
+namespace grove.app
+
+/// The block a date picked at the caret is for: the one written in, or the one over it from its
+/// `Due:` line. None on a line that is another field, and in a tag's definition.
+fn App.due_block(a: App) -> Option<u32> {
+    let .Some(e) = a.edit else { return .None }
+    let d = a.doc(e.page)
+    let b = e.block
+    let parent = NONE
+    for r in a.rows { if r.kind == .Block && r.page == e.page && r.block == b { if r.def { return .None }; if r.field.len() > 0 && !grove.core.same_name(r.field, "Due") { return .None } } }
+    if grove.core.read_field(grove.core.first_line(e.input.text).to_owned()) is .Some(f) { if grove.core.same_name(f.name, "Due") { parent = a.parent_of(e.page, b) ?? NONE; if parent == NONE { return .None } } }
+    let at = if parent != NONE { parent } else { b }
+    // Inside a definition nothing is a task yet.
+    let up = at
+    loop {
+        if d.at(up).pre || grove.core.is_template(d.at(up)) { return .None }
+        up = a.parent_of(e.page, up) ?? return .Some(at)
+    }
+}
+
+/// Whether a block says anything of when it is due, a day or not.
+fn has_due(d: grove.core.Doc, b: u32) -> bool {
+    for c in d.children(b) { if grove.core.read_field(grove.core.first_line(d.at(c).content).to_owned()) is .Some(f) { if grove.core.same_name(f.name, "Due") { return true } } }
+    for p in d.at(b).props { if grove.core.same_name(p.key, "due") { return true } }
+    false
+}
+
+/// Opens the calendar under the caret's line, on the day there is or on today.
+fn App.open_due(mut a: App) {
+    let .Some(b) = a.due_block() else { return }
+    let p = if a.edit is .Some(e) { e.page } else { return }
+    let now = due_day(a.doc(p), b, a.g.format)
+    let month = if now.len() > 0 { now } else { a.today.clone() }
+    a.open_calendar(p, b, "Due", month)
+    if a.menu.take() is .Some(m) { m.due = true; a.menu = .Some(move m) }
+    a.place_menu()
+}
+
+/// Whether what the calendar is open for has a day to take away.
+fn App.may_clear(mut a: App, m: Menu) -> bool {
+    if m.due { has_due(a.doc(m.page), m.block) } else { m.name.len() > 0 && a.calendar_shown(m).len() > 0 }
+}
+
+/// Writes the day a block is due, which makes it a task, or takes it away.
+fn App.put_due(mut a: App, p: u32, b: u32, day: str) {
+    if !a.has_block(p, b) { return }
+    let text = a.text_of(p, b)
+    let new = day.len() > 0 && a.block(p, b).marker.len() == 0
+    let caret: u64 = if a.edit is .Some(e) { e.input.caret + (if new && e.block == b { 5 } else { 0 }) } else { 0 }
+    a.cur = p
+    let defs = a.g.defs()
+    let _ = a.change({ mut d => try {
+        if new { d.set_content(b, "TODO $text") }
+        if day.len() > 0 { d.set_block_field(b, "Due", day, mut defs)? } else { d.clear_block_field(b, "Due")? }
+        ""
+    } catch { e => e.message.clone() } })
+    if a.edit is .Some(e) { if a.has_block(e.page, e.block) { a.reread(std.num.min(caret, a.text_of(e.page, e.block).len())) } else { a.edit_at(p, b, a.text_of(p, b).len()) } }
+    // Due on another day it may be Today's no more, or no answer of a query: nothing is written
+    // in a row that is not there.
+    a.layout()
+    let gone = if a.edit is .Some(e) { a.row_of(e.page, e.block) is .None } else { false }
+    if gone { a.edit = .None }
+    if day.len() > 0 && (gone || a.block(p, b).collapsed && a.block(p, b).children.len() > 0) { a.say("Due ${short_day(day)}") }
+}

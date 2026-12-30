@@ -32,6 +32,7 @@ longer lose or misreport anything.
 - Open tasks, in the sidebar, the Go menu and at `g t`: every task not done on
   any page or journal, as overdue, today, later and with no date. Ticking one
   there ticks it on its own page.
+- `/due` picks a due date in the calendar, and changes or clears one.
 - A shared memory: a folder of its own where Claude Code, Codex and other
   agents save what later sessions need, with `twig remember` and
   `twig recall`. You read and correct it like any notes.

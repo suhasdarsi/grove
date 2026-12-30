@@ -67,6 +67,8 @@ pub struct Menu {
     name: str = ""
     own: str = ""
     month: str = ""
+    /// The calendar is for when a block is due.
+    due: bool = false
     /// What of the calendar the keys are on: its days, then the buttons in `calendar_parts`.
     part: u64 = 0
     /// The menus it was opened from, the first one first, each on the row that opened the next.
@@ -397,8 +399,8 @@ fn completing(s: str, caret: u64) -> Option<(MenuKind, u64)> {
 /// The most typed after `@` that is still a name being looked for.
 const AT_MOST: u64 = 60
 
-const SLASH: [(str, str, str); 16] = [
-    ("TODO", "task", "Basic"), ("DOING", "task", "Basic"), ("DONE", "task", "Basic")
+const SLASH: [(str, str, str); 17] = [
+    ("TODO", "task", "Basic"), ("DOING", "task", "Basic"), ("DONE", "task", "Basic"), ("Due date", "deadline schedule", "Basic")
     ("Priority A", "high", "Basic"), ("Priority B", "medium", "Basic"), ("Priority C", "low", "Basic")
     ("Heading 1", "h1 title", "Basic"), ("Heading 2", "h2", "Basic"), ("Heading 3", "h3", "Basic")
     ("Code block", "fence pre", "Basic"), ("Quote", "blockquote", "Basic")
@@ -446,9 +448,11 @@ fn App.offer(mut a: App, kind: MenuKind, from: u64, text: str, caret: u64) {
     match kind {
         .Slash => {
             let q = grove.core.lower(query)
+            let due = a.due_block() is .Some(_)
             for early in [true, false] {
                 for c in SLASH {
                     let (name, words, group) = c
+                    if name == "Due date" && !due { continue }
                     let low = grove.core.lower(name)
                     if low.starts_with(q) == early && (low.contains(q) || words.contains(q)) { items.push(MenuItem { label: name.clone(), head: group.clone() }) }
                 }
@@ -493,6 +497,16 @@ fn App.take_completion(mut a: App, m: Menu, i: u64) {
     match m.kind {
         .Slash => {
             if !head.ends_with("/") { return }
+            if item.label == "Due date" {
+                // The space typed before it goes too, when nothing follows.
+                let at = m.from - 1
+                if tail.len() == 0 && at > 0 && byte_at(s, at - 1) == ' ' && at - 1 > marker(s).len() { at -= 1 }
+                if a.edit.take() is .Some(e) { e.input = Input.at("${s[..at]}$tail", at, at); a.edit = .Some(move e) }
+                a.sync(was_at)
+                a.stale = true
+                a.open_due()
+                return
+            }
             let (text, at, more) = a.slash("${s[..m.from - 1]}$tail", m.from - 1, item.label)
             if a.edit.take() is .Some(e) { e.input = Input.at(move text, at, at); a.edit = .Some(move e) }
             a.sync(was_at)
@@ -603,6 +617,7 @@ pub fn App.menu_key(mut a: App, k: Key) -> bool {
                 "Right" => { a.walk_days(1); return true }
                 "Up" => { a.walk_days(-7); return true }
                 "Down" => { a.walk_days(7); return true }
+                "Delete" | "Backspace" => { if a.may_clear(m) { a.pick_day("") }; return true }
                 "Enter" if m.at > 0 => { a.pick_day(day_iso(day_number(m.month) + m.at.to_i64() - 1)); return true }
                 _ => {}
             }
@@ -961,7 +976,7 @@ fn App.walk_days(mut a: App, by: i64) {
 
 /// The day the calendar marks: a field's date, or the journal's on screen.
 fn App.calendar_shown(mut a: App, m: Menu) -> str {
-    if m.name.len() > 0 { grove.core.date_of(a.field_value(m.page, m.block, m.name), a.g.format) ?? "" } else if a.on_note() && a.g.pages[a.page.to_u64()].journal { a.g.pages[a.page.to_u64()].date.clone() } else { "" }
+    if m.due { due_day(a.doc(m.page), m.block, a.g.format) } else if m.name.len() > 0 { grove.core.date_of(a.field_value(m.page, m.block, m.name), a.g.format) ?? "" } else if a.on_note() && a.g.pages[a.page.to_u64()].journal { a.g.pages[a.page.to_u64()].date.clone() } else { "" }
 }
 
 /// The days a month's page shows, from its first week's Sunday: six weeks.
@@ -974,7 +989,7 @@ pub fn month_days(first: str) -> Vec<str> {
 pub fn App.pick_day(mut a: App, day: str) {
     let .Some(m) = a.menu.clone() else { return }
     a.menu = .None
-    if m.name.len() == 0 { let p = a.day(day); a.open_page(p) } else { a.set_field(m.page, m.block, m.name, day, false) }
+    if m.due { a.put_due(m.page, m.block, day) } else if m.name.len() == 0 { let p = a.day(day); a.open_page(p) } else { a.set_field(m.page, m.block, m.name, day, false) }
 }
 
 // ---- a line being typed outside the outline

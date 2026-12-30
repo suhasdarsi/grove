@@ -1161,7 +1161,7 @@ fn App.paint_calendar(mut a: App, m: Menu) {
     a.ring_calendar(m, 3, Area { x: x + m.w - 68.0, y: y + 10.0, w: 28.0, h: 28.0 })
     a.ring_calendar(m, 4, Area { x: x + m.w - 38.0, y: y + 10.0, w: 28.0, h: 28.0 })
     // A field's date can be taken away again.
-    if m.name.len() == 0 || shown.len() == 0 { return }
+    if !a.may_clear(m) { return }
     let cw = a.wide("Clear", st) + 20.0
     let cx = bx - cw - 6.0
     a.frame.rect(cx, by, cw, st.line + 8.0, if a.frame_over(cx, by, cw, st.line + 8.0) { p.hover } else { p.hover.with_alpha(0.5) }, 6.0)

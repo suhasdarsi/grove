@@ -1,0 +1,157 @@
+/// Picking a due date from `/`: what is written, where, and what one undo takes back.
+namespace grove.app
+
+/// Types `/due`, and opens the calendar.
+fn Sit.due(mut h: Sit) -> bool needs { World } { h.type(" /due"); h.key("Enter"); if h.a.menu is .Some(m) { m.kind == .Calendar && m.due } else { false } }
+
+fn Sit.garden(mut h: Sit) -> str needs { World } { h.file("pages/Garden.md") }
+
+fn Sit.shut(h: Sit) -> bool { h.a.menu is .None }
+
+fn Sit.cal(h: Sit) -> Menu { h.a.menu.clone() ?? Menu { kind: .List } }
+
+fn Sit.caret(h: Sit) -> u64 { if h.a.edit is .Some(e) { e.input.caret } else { 9999 } }
+
+fn Sit.typed(h: Sit) -> str { if h.a.edit is .Some(e) { e.input.text.clone() } else { "" } }
+
+fn Sit.offered(h: Sit) -> bool { for i in h.cal().items { if i.label == "Due date" { return true } }; false }
+
+test "slash due picks a day, and one undo takes it back" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Garden.md", "- TODO Sow the 庭 beds\n\t- in rows\n- Ask café Sam\n- DONE Old one\n")])?
+        h.page("Garden")
+        assert h.at("TODO Sow")
+        assert h.due()
+        // Under the line, with today under the keys, and nothing of what was typed.
+        let m = h.cal()
+        assert m.y >= h.a.caret_y + h.a.caret_h && m.month == "2026-12-01" && m.at == 4
+        assert h.garden().starts_with("- TODO Sow the 庭 beds\n")
+        h.key("Right")
+        h.key("Down")
+        h.key("Enter")
+        assert h.shut() && h.garden().starts_with("- TODO Sow the 庭 beds\n\t- Due: 2026-12-12\n\t- in rows\n")
+        let caret = h.caret()
+        assert caret == "TODO Sow the 庭 beds".len()
+        // Again: it opens on that day, and changes it where it is.
+        assert h.due() && h.cal().at == 12
+        h.key("Left")
+        h.key("Enter")
+        assert h.garden().starts_with("- TODO Sow the 庭 beds\n\t- Due: 2026-12-11\n\t- in rows\n")
+        h.key("Cmd+z")
+        assert h.garden().contains("2026-12-12")
+        // Esc changes nothing; Delete takes the day away.
+        assert h.due()
+        h.key("Right")
+        h.key("Escape")
+        assert h.shut() && h.garden().contains("2026-12-12") && h.a.edit is .Some(_)
+        assert h.due()
+        h.key("Delete")
+        assert h.shut() && h.garden().starts_with("- TODO Sow the 庭 beds\n\t- in rows\n")
+        // A block becomes a task, and one undo is all of it.
+        assert h.at("Ask café Sam")
+        assert h.due()
+        h.key("Enter")
+        assert h.garden().contains("- TODO Ask café Sam\n\t- Due: 2026-12-04\n")
+        let caret = h.caret()
+        assert caret == "TODO Ask café Sam".len()
+        h.key("Cmd+z")
+        assert h.garden().contains("- Ask café Sam\n- DONE")
+        // What is done stays done.
+        assert h.at("DONE Old")
+        assert h.due()
+        h.key("Enter")
+        assert h.garden().ends_with("- DONE Old one\n\t- Due: 2026-12-04\n")
+        clear_folder(home)
+    } }
+}
+
+test "a due date already there is changed where it stands, however it is written" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Garden.md", "- TODO one\n  due:: 2026-12-20\n- TODO two\n\t- note\n\t- due: next week\n\t- Due: 2026-12-25\n- TODO three\n\t- Due: [[Dec 5th, 2026]]\n\t\t- asked Sam\n")])?
+        h.page("Garden")
+        assert h.at("TODO one")
+        assert h.due() && h.cal().at == 20
+        h.key("Right")
+        h.key("Enter")
+        assert h.garden().starts_with("- TODO one\n  due:: 2026-12-21\n- TODO two\n")
+        assert h.due()
+        h.key("Backspace")
+        assert h.garden().starts_with("- TODO one\n- TODO two\n")
+        // No day can be read: it opens on today, and can be cleared. Of two, the one Today reads.
+        assert h.at("TODO two")
+        assert h.due() && h.cal().at == 4
+        assert h.cal().due && h.a.may_clear(h.cal())
+        h.key("Enter")
+        assert h.garden().contains("- TODO two\n\t- note\n\t- due: 2026-12-04\n\t- Due: 2026-12-25\n")
+        // From the line itself, for the task over it; the caret stays there.
+        assert h.at("due: 2026-12-04")
+        assert h.due()
+        h.key("Right")
+        h.key("Enter")
+        assert h.garden().contains("\t- due: 2026-12-05\n\t- Due: 2026-12-25\n") && h.typed().starts_with("due:")
+        // Cleared, none is left to be read, and the caret goes to the task.
+        assert h.due()
+        h.key("Delete")
+        assert h.garden().contains("- TODO two\n\t- note\n- TODO three\n") && h.typed() == "TODO two"
+        // What is written under the line stays.
+        assert h.at("TODO three")
+        assert h.due() && h.cal().at == 5
+        h.key("Delete")
+        assert h.garden().ends_with("- TODO three\n\t- Due:\n\t\t- asked Sam\n")
+        clear_folder(home)
+    } }
+}
+
+test "due is offered where a task can be, by its other names, and by a click" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Garden.md", "- One #Project\n\t- Status: active\n\t- under it\n- ```\n  code\n  ```\n- Due: alone\n- TODO far down\n  collapsed:: true\n\t- hidden\n"), ("pages/Project.md", "- Supertag fields\n  supertag-template:: true\n\t- Status:\n\t- first note\n"), ("journals/2026_12_01.md", "- TODO carried\n\t- Due: 2026-12-02\n")])?
+        h.page("Garden")
+        for words in ["deadline", "schedule", "date", "DUE"] {
+            assert h.at("under it")
+            h.type(" /$words")
+            assert h.offered()
+            h.key("Escape")
+            for _ in 0..words.len() + 2 { h.key("Backspace") }
+        }
+        for words in ["Status: active", "Due: alone"] {
+            let line = if h.at(words) { words } else { "none" }
+            assert line == words
+            h.type(" /due")
+            assert !h.offered()
+            if h.a.menu is .Some(_) { h.key("Escape") }
+            for _ in 0..5u64 { h.key("Backspace") }
+        }
+        // A folded task says what it was given; the days can be clicked.
+        assert h.at("TODO far")
+        h.type(" /due")
+        h.key("Enter")
+        assert h.press("Dec 18, 2026")
+        assert h.shut() && h.a.notice == "Due Dec 18, 2026" && h.garden().contains("- TODO far down\n  collapsed:: true\n\t- Due: 2026-12-18\n\t- hidden\n")
+        // On Today a carried task is dated on its own page, and is let go of when it is not due.
+        h.a.h = 800.0
+        h.a.run("journals")
+        h.go()
+        assert h.at("TODO carried")
+        assert h.due() && h.cal().at == 2
+        h.key("Down")
+        h.key("Enter")
+        assert h.file("journals/2026_12_01.md") == "- TODO carried\n\t- Due: 2026-12-09\n"
+        assert h.a.edit is .None && h.a.notice == "Due Dec 9, 2026"
+        h.key("Cmd+z")
+        let day = h.file("journals/2026_12_01.md")
+        assert day == "- TODO carried\n\t- Due: 2026-12-02\n"
+        // Another program changes the page under an open calendar: nothing is written over it.
+        h.page("Garden")
+        assert h.at("under it")
+        assert h.due() && h.garden().contains("under it")
+        grove.core.write_atomic("${h.dir}/pages/Garden.md", "- all new\n")?
+        h.a.watch_at = 0
+        h.a.watch()
+        h.go()
+        assert h.shut() && h.garden() == "- all new\n"
+        clear_folder(home)
+    } }
+}

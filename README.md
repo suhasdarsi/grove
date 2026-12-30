@@ -61,7 +61,7 @@ backup since deletions can also sync.
   block you are editing: `**bold**`, `*italic*`, `~~strikethrough~~`,
   `==highlight==`, `^^highlight^^`, `` `code` ``, fenced code blocks, quotes,
   and `#`, `##` and `###` headings.
-- Type `/` in a block for the command menu: TODO, DOING, DONE, priorities A to C,
+- Type `/` in a block for the command menu: TODO, DOING, DONE, due date, priorities A to C,
   headings 1 to 3, code block, quote, page reference, block reference, and
   today's, tomorrow's or yesterday's date.
 
@@ -112,6 +112,8 @@ backup since deletions can also sync.
   `CANCELED` are read too), each with a checkbox. `⌘Enter` cycles a block
   through TODO, DOING and DONE; clicking the box ticks it.
 - Priorities `[#A]`, `[#B]` and `[#C]`.
+- `/due` opens a calendar and writes the day as the task's `Due:` line; it
+  changes or clears one already there, and makes a plain block a task.
 - **Open tasks**, in the sidebar, lists every task not done on any page or
   journal: overdue, today, later, and with no date. Tick one there and it is
   ticked on its own page; it stays on the list, struck through, until you

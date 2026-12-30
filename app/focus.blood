@@ -852,7 +852,7 @@ fn plain_part(id: str, move act: Act) -> Part { Part { id: id.clone(), name: id.
 /// What the calendar has beside its days, in the order Tab takes it: a field's date can be cleared.
 fn App.calendar_parts(mut a: App, m: Menu) -> Vec<Part> {
     let out: Vec<Part> = []
-    if m.name.len() > 0 && a.calendar_shown(m).len() > 0 { out.push(plain_part("Clear", Act.PickDay { day: "" })) }
+    if a.may_clear(m) { out.push(plain_part("Clear", Act.PickDay { day: "" })) }
     out.push(plain_part("Today", Act.PickDay { day: a.today.clone() }))
     out.push(plain_part("The month before", Act.Month { by: -1 }))
     out.push(plain_part("The month after", Act.Month { by: 1 }))

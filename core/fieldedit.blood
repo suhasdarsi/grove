@@ -175,6 +175,25 @@ pub fn Doc.set_block_field(mut d: Doc, id: u32, name: str, value: str, mut defs:
     else { d.insert_field(id, name, value, mut defs) }
 }
 
+/// Takes a block's field away, every line of it. A line with more under it keeps that, and loses
+/// its value.
+pub fn Doc.clear_block_field(mut d: Doc, id: u32, name: str) fails { Error } {
+    let kids = d.children(id).to_vec()
+    for c in kids {
+        let content = d.at(c).content.clone()
+        let line = first_line(content).to_owned()
+        let .Some(f) = read_field(line) else { continue }
+        if !same_name(f.name, name) { continue }
+        if d.children(c).len() == 0 && content.len() == line.len() && d.at(c).props.len() == 0 { d.delete_block(place_of(d, c))?; continue }
+        d.set_content(c, "${line[..std.text.find_byte_in(line, 0, line.len(), ':')]}:${content[line.len()..]}")
+    }
+    let i = d.at(id).props.len()
+    while i > 0 {
+        i -= 1
+        if same_name(d.at(id).props[i].key, name) { d.set_property(place_of(d, id), i.to_i64(), "")? }
+    }
+}
+
 /// A value with one option renamed, or none when it does not hold it: a choice's whole value, or
 /// one of a multi-select's.
 pub fn renamed_value(kind: FieldType, value: str, from: str, to: str) -> Option<str> {
