@@ -9,11 +9,13 @@ pub struct Piece { run: u64, text: str, x: f32, w: f32, lead: f32 = 0.0 }
 @derive(Copy, Eq, Show)
 pub struct Stop { x: f32, src: u64 }
 
-pub struct Line { pieces: Vec<Piece>, stops: Vec<Stop>, w: f32 }
+/// A line, `top` from the start of what is laid and `h` tall.
+pub struct Line { pieces: Vec<Piece>, stops: Vec<Stop>, w: f32, top: f32 = 0.0, h: f32 = 0.0 }
 
-pub struct Laid { runs: Vec<Run>, lines: Vec<Line>, line_h: f32, pics: Vec<Placed> = [] }
+/// `line_h` is what a line of its words is tall, `tall` all of it. `shots` are its pictures.
+pub struct Laid { runs: Vec<Run>, lines: Vec<Line>, line_h: f32, tall: f32 = 0.0, pics: Vec<Placed> = [], shots: Vec<PicSpot> = [] }
 
-pub fn Laid.height(l: Laid) -> f32 { l.lines.len().to_f32() * l.line_h }
+pub fn Laid.height(l: Laid) -> f32 { l.tall }
 
 priv struct Cluster { run: u64, at: u64, end: u64, w: f32, space: bool, newline: bool }
 
@@ -60,13 +62,17 @@ pub fn lay(mut m: Metrics, move runs: Vec<Run>, width: f32, line_h: f32) -> Laid
             i += 1
             if cl[i - 1].space { after_space = i }
         }
-        lines.push(set_line(runs, cl, from, to, next, inset))
+        let line = set_line(runs, cl, from, to, next, inset)
+        line.top = lines.len().to_f32() * line_h
+        line.h = line_h
+        lines.push(move line)
         let ended = next >= cl.len()
         // A newline at the very end leaves an empty line after it.
         if ended && !(next > from && cl.len() > 0 && next > 0 && cl[next - 1].newline && to < next) { break }
         from = next
     }
-    Laid { runs: move runs, lines: move lines, line_h }
+    let tall = lines.len().to_f32() * line_h
+    Laid { runs: move runs, lines: move lines, line_h, tall }
 }
 
 priv fn set_line(runs: [Run], cl: [Cluster], from: u64, to: u64, next: u64, inset: f32) -> Line {
@@ -132,14 +138,23 @@ pub fn Laid.nearest(l: Laid, line: u64, x: f32) -> u64 {
 }
 
 pub fn Laid.line_at(l: Laid, y: f32) -> u64 {
-    if y <= 0.0 || l.line_h <= 0.0 { return 0 }
-    let i = (y / l.line_h).to_u64()
-    if i < l.lines.len() { i } else { l.lines.len() - 1 }
+    let (from, to): (u64, u64) = (0, l.lines.len())
+    while from + 1 < to {
+        let mid = (from + to) / 2
+        if l.lines[mid].top <= y { from = mid } else { to = mid }
+    }
+    from
+}
+
+/// The source byte a click takes: after a picture's Markdown for one on it, else the nearest.
+pub fn Laid.source(l: Laid, x: f32, y: f32) -> u64 {
+    for s in l.shots { if y >= s.at.y && y < s.at.y + s.at.h { return s.src } }
+    l.nearest(l.line_at(y), x)
 }
 
 /// The run whose words are under a point, when they name something.
 pub fn Laid.link(l: Laid, x: f32, y: f32) -> Option<Target> {
-    if y < 0.0 || y >= l.height() { return .None }
+    if y < 0.0 || y >= l.height() || l.lines.len() == 0 { return .None }
     for p in l.lines[l.line_at(y)].pieces {
         let r = l.runs[p.run]
         if x >= p.x && x < p.x + p.w && r.target.len() > 0 && r.kind != Tok.Punct { return .Some(Target { name: r.target.clone(), kind: r.kind }) }

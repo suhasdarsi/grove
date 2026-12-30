@@ -223,6 +223,9 @@ pub struct App {
     quit_asked: i64 = 0
     recovered: str = ""
     pub diagrams: Map<str, Diagram> = Map.new<str, Diagram>()
+    pub pictures: Pictures = Pictures {}
+    /// Where the pictures dragged over the window would go.
+    pub drop: Option<DropSpot> = .None
     pub updates: Updates = Updates {}
     /// Every sheet on the screen, the note's first; none while there is only the note.
     pub sheets: Vec<Sheet> = []

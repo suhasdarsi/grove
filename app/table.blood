@@ -93,7 +93,7 @@ fn host_of(url: str) -> str {
 
 /// A text as it reads: its lines joined, without marks, its task box or the tag `drop`.
 fn App.readable(a: App, s: str, drop: str) -> str {
-    let text = unmarked(s, { id => reference_text(a.g, id) })
+    let text = unmarked(without_pictures(s), { id => without_pictures(reference_text(a.g, id)) })
     let out = ""
     let lines = std.text.split(text, "\n")
     for l in lines {
@@ -472,6 +472,7 @@ fn App.paint_table_row(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     a.frame.hit(x, top, left + tw - x, r.h, open_act(a, r.page, r.block), "Open")
     // A link in a block's title follows itself; the rest of the cell opens the block.
     let first = grove.core.first_line(b.content).to_owned()
+    if !b.pre && starts_with_picture(first) { a.frame.icon(x, top + (r.h - 14.0) / 2.0, 14.0, "tag:image", p.text2); x += 20.0 }
     if !b.pre && first.contains("[[") { a.paint_links(first, x, top + (r.h - list.line) / 2.0, left + tw - 6.0 - x, list, tag) }
     else { let _ = a.say_at(x, top + (r.h - list.line) / 2.0, left + tw - 6.0 - x, r.label, if b.pre { list.weighted(500) } else { list }, p.text) }
     let defs = a.defs.of(tag).to_vec()

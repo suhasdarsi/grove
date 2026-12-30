@@ -68,6 +68,8 @@ pub struct Frame { layers: Vec<Layer> = [], hits: Vec<Hit> = [], sheet: u64 = 0
     own_hits: u64 = 0
     /// What there is to say of each control, kept while the focus ring wants one of them.
     tips: Vec<Tip> = []
+    /// The pictures to have ready: those shown, and those a window's height from them.
+    near: Vec<Pic> = []
 }
 
 const NO_LAYER: u64 = 1_000_000

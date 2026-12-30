@@ -7,7 +7,7 @@ const FADED: str = "#Person #later\nHours: 3\nMet: 2026-01-02\nA line of its hea
 struct Drawn { w: u64, h: u64, px: Vec<u8> }
 
 /// Draws a page with the caret in the block that starts with these words, two pixels to a point.
-fn drawn(h: Sit, page: str, words: str, dark: bool, out: str) -> Drawn needs { World, std.sys.Env.TestControl, ui.WindowHost } fails { grove.core.Error } {
+fn drawn(h: Sit, page: str, words: str, dark: bool, out: str) -> Drawn needs { World, std.sys.Env.TestControl, ui.WindowHost, NativeSys } fails { grove.core.Error } {
     std.sys.Env.Test.set("GROVE_GRAPH", h.dir)
     let steps: Vec<str> = if words.len() > 0 { ["end:$words"] } else { [] }
     shoot(Shot { out: out.clone(), w: h.a.w, h: h.a.h, page: page.clone(), dark, steps })?
@@ -44,7 +44,7 @@ fn Drawn.reads(d: Drawn, left: f32, right: f32, top: f32, foot: f32) -> f64 {
 }
 
 test "while a block is written the rest of the note still reads at 4.5 to 1, and steps back" {
-    provide { World } { provide { ui.WindowHost } { provide { std.sys.Env.Test } {
+    provide { World } { provide { ui.WindowHost, NativeSys } { provide { std.sys.Env.Test } {
         let home = made_home()?
         let files = people()
         files.push(("pages/Faded.md", FADED.clone()))

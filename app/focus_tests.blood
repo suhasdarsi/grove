@@ -484,7 +484,7 @@ test "the keys work where the notes folder is missing" {
 }
 
 test "the ring stands out from what is on both sides of it, as drawn" {
-    provide { World } { provide { ui.WindowHost } { provide { std.sys.Env.Test } {
+    provide { World } { provide { ui.WindowHost, NativeSys } { provide { std.sys.Env.Test } {
         for all in ["Tab Tab Tab Tab", "F6 F6 Shift+Tab", "F6 F6 F6 Down"] {
             let home = made_home()?
             let h = begin(home, garden())?

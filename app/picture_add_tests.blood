@@ -1,0 +1,246 @@
+/// Pictures pasted and dropped, over a temporary folder. What a clipboard holds is given to the app
+/// as the window gives it; its reading is checked in `tests/pictures.py`.
+namespace grove.app
+
+/// The files in `assets/`, in order, without the `._` ones macOS adds on other disks.
+fn Sit.assets(h: Sit) -> Vec<str> needs { World } {
+    let out: Vec<str> = []
+    if (try std.sys.Fs.list("${h.dir}/assets")) is .Ok(all) { for e in all { if !e.name.starts_with("._") { out.push(e.name.clone()) } } }
+    out.sort()
+    out
+}
+
+fn Sit.paste(mut h: Sit, files: Vec<str>, text: str = "") needs { World, NativeSys } {
+    h.a.now = 1_700_000_000_000
+    h.a.paste_clip(Clip { files: files.clone() }, text, false)
+    h.look()
+}
+
+test "picture files are copied and linked at the caret, in one step of undo" {
+    provide { World, NativeSys } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, page_with("- Tap washers\n- last\n"))?
+        put_raw("$home/from/Oak [1] #two.png", png_of(40, 30))?
+        put_raw("$home/from/庭 b.JPG", png_of(40, 30))?
+        grove.core.write_atomic("$home/from/list.txt", "x")?
+        h.page("p")
+        assert h.at("Tap washers")
+        h.a.edit_at(h.a.page, block_with_words(h.a, "Tap"), 3)
+        h.paste(["$home/from/Oak [1] #two.png"])
+        let one = "![Oak 1 two.png](../assets/Oak__1___two_1700000000000_0.png)"
+        assert h.text() == "Tap $one washers"
+        assert if h.a.edit is .Some(e) { e.input.caret == 4 + one.len() } else { false }
+        assert h.assets() == ["Oak__1___two_1700000000000_0.png"] && h.spots().len() == 1
+        assert h.file("pages/p.md") == "- Tap $one washers\n- last\n"
+        assert grove.core.read_file("${h.dir}/assets/Oak__1___two_1700000000000_0.png")? == png_of(40, 30)
+        h.key("Cmd+Z")
+        assert h.file("pages/p.md") == "- Tap washers\n- last\n" && h.assets().len() == 1
+        // Again at the same moment: the name is taken, so another is given. The second has a block of its own.
+        assert h.at("Tap washers")
+        h.paste(["$home/from/Oak [1] #two.png", "$home/from/list.txt", "$home/from/庭 b.JPG"], "Oak")
+        let two = "![Oak 1 two.png](../assets/Oak__1___two_1700000000000_1.png)"
+        assert h.file("pages/p.md") == "- Tap washers $two\n- ![庭 b.JPG](../assets/庭_b_1700000000000_0.jpg)\n- last\n"
+        assert h.a.notice == "Added 2 pictures. 1 other file was left out: only pictures can be added to a note."
+        h.key("Cmd+Z")
+        assert h.file("pages/p.md") == "- Tap washers\n- last\n"
+        h.key("Cmd+Shift+Z")
+        assert h.file("pages/p.md").contains(two)
+    } }
+}
+
+test "a paste that adds nothing says why, and leaves nothing behind" {
+    provide { World, NativeSys } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, page_with("- Tap\n"))?
+        put_raw("$home/from/a.png", png_of(40, 30))?
+        put_raw("$home/from/.far.png.icloud", [1])?
+        grove.core.write_atomic("$home/from/list.txt", "x")?
+        h.page("p")
+        assert h.at("Tap")
+        h.paste(["$home/from/list.txt"], "list.txt")
+        assert h.a.notice == "Only pictures can be added to a note."
+        h.paste(["$home/from/a.png", "$home/from/far.png"])
+        assert h.a.notice == "Could not add far.png: it is still in iCloud. Nothing was changed."
+        assert h.assets().len() == 0
+        h.paste(["$home/from/a.png", "$home/from/gone.png"])
+        assert h.a.notice == "Could not add gone.png: it is not there any more. Nothing was changed."
+        assert h.assets().len() == 0 && h.file("pages/p.md") == "- Tap\n"
+        // A file in the folder's place.
+        let _ = try std.sys.Fs.remove("${h.dir}/assets")
+        grove.core.write_atomic("${h.dir}/assets", "x")?
+        h.paste(["$home/from/a.png"])
+        assert h.a.notice.starts_with("Could not add a.png: ") && h.a.notice.ends_with(". Nothing was changed.")
+        assert h.file("pages/p.md") == "- Tap\n" && h.a.undo.len() == 0
+    } }
+}
+
+test "text is pasted before a picture, unless it is only where the picture was on the web" {
+    provide { World, NativeSys } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        // Never the person's own clipboard.
+        NativeSys.clip_board(c_text("twig-test-nothing"))
+        let h = begin(home, page_with("- Tap\n"))?
+        h.page("p")
+        assert h.at("Tap")
+        h.a.paste_clip(Clip { picture: true }, " words", false)
+        assert h.text() == "Tap words"
+        h.a.paste_clip(Clip {}, " https://a.com/x.png", false)
+        assert h.text() == "Tap words https://a.com/x.png"
+        // The picture is taken, and here there is none to be read.
+        h.a.paste_clip(Clip { picture: true }, "https://a.com/x.png", false)
+        assert h.a.notice == "Could not add the picture: it could not be read. Nothing was changed."
+        // A line of the interface takes the text alone.
+        h.key("Escape")
+        h.key("Escape")
+        h.key("Cmd+K")
+        put_raw("$home/from/a.png", png_of(40, 30))?
+        h.paste(["$home/from/a.png"], "a.png")
+        assert if h.a.menu is .Some(m) { m.input.text == "a.png" } else { false }
+        assert h.assets().len() == 0
+    } }
+}
+
+test "in code a picture goes under the block, and in a field into its line" {
+    provide { World, NativeSys } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, page_with("- ```\n  let x\n  ```\n- end\n\t- child\n"))?
+        put_raw("$home/a.png", png_of(40, 30))?
+        put_raw("$home/b.png", png_of(40, 30))?
+        h.page("p")
+        h.a.edit_at(h.a.page, block_with_words(h.a, "```"), 6)
+        h.paste(["$home/a.png"])
+        assert h.file("pages/p.md") == "- ```\n  let x\n  ```\n- ![a.png](../assets/a_1700000000000_0.png)\n- end\n\t- child\n"
+        assert h.at("end")
+        h.paste(["$home/a.png", "$home/b.png"])
+        assert h.file("pages/p.md").ends_with("- end ![a.png](../assets/a_1700000000000_1.png)\n\t- ![b.png](../assets/b_1700000000000_0.png)\n\t- child\n")
+        // With blocks chosen they go after the last.
+        h.key("Escape")
+        assert h.a.chosen is .Some(_)
+        h.paste(["$home/b.png"])
+        assert h.a.edit is .Some(_) && h.file("pages/p.md").contains("b_1700000000000_1.png")
+    } }
+}
+
+/// Where a drop on the lower or upper half of a block would go, and its line's depth.
+fn Sit.spot_on(mut h: Sit, words: str, low: bool) -> str {
+    h.a.paint()
+    for r in h.a.rows.clone() {
+        if r.kind != .Block || !h.a.text_of(r.page, r.block).starts_with(words) || r.ref { continue }
+        let y = r.y - h.a.scroll + r.ty + (r.h - r.ty) * (if low { 0.8 } else { 0.2 })
+        let (cx, _) = h.a.column()
+        return h.say_spot(cx + 200.0, y)
+    }
+    "no row"
+}
+
+fn Sit.say_spot(mut h: Sit, x: f32, y: f32) -> str {
+    let .Some(d) = h.a.drop_spot(x, y) else { return "nowhere" }
+    let depth = ((d.x - h.a.text_left(0)) / INDENT).to_u64()
+    match d.place {
+        .After { block } => "after ${h.a.text_of(d.page, block)} at $depth"
+        .Before { block } => "before ${h.a.text_of(d.page, block)} at $depth"
+        .Under { block } => "under ${h.a.text_of(d.page, block)} at $depth"
+        .Alone => "alone on ${h.a.name(d.page)}"
+    }
+}
+
+test "a drop goes between blocks, under a heading, and nowhere else" {
+    provide { World, NativeSys } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n- ## head\n- open\n\t- kid\n- fold\n  collapsed:: true\n\t- hidden\n- see [[q]]\n"), ("pages/q.md", "- refers to [[p]]\n"), ("pages/empty.md", "")])?
+        for n in ["a", "b"] { put_raw("$home/$n.png", png_of(40, 30))? }
+        h.page("p")
+        assert h.spot_on("one", false) == "before one at 0"
+        assert h.spot_on("one", true) == "after one at 0" && h.spot_on("## head", false) == "after one at 0"
+        assert h.spot_on("## head", true) == "under ## head at 1"
+        assert h.spot_on("open", true) == "under open at 1" && h.spot_on("kid", true) == "after kid at 1"
+        assert h.spot_on("fold", true) == "after fold at 0" && h.spot_on("see", true) == "after see [[q]] at 0"
+        // The linked references, the sidebar, the strip and an open menu take none.
+        let refs = h.a.rows.clone()
+        for r in refs { if r.kind == .Refs || r.ref { assert h.say_spot(600.0, r.y - h.a.scroll + r.h / 2.0) == "nowhere" } }
+        assert h.say_spot(100.0, 300.0) == "nowhere" && h.say_spot(600.0, 10.0) == "nowhere"
+        h.key("Cmd+K")
+        assert h.say_spot(600.0, 200.0) == "nowhere"
+        h.key("Escape")
+        // The line, while it is dragged.
+        h.a.paint()
+        let marks = h.marks_in(h.a.look.pal.accent)
+        let kid = h.a.rows[h.a.row_of(h.a.page, block_with_words(h.a, "kid")) ?? 0].clone()
+        h.a.drop = h.a.drop_spot(600.0, kid.y - h.a.scroll + kid.h - 2.0)
+        h.a.paint()
+        assert h.marks_in(h.a.look.pal.accent) == marks + 2
+        // Dropped: a block each, one step of undo, and nothing is being written.
+        assert h.at("one")
+        h.a.now = 1_700_000_000_000
+        let spot = h.a.drop
+        h.a.drop = .None
+        h.a.add_files(["$home/a.png", "$home/b.png"], spot)
+        h.look()
+        assert h.a.edit is .None && h.spots().len() == 2
+        assert h.file("pages/p.md") == "- one\n- ## head\n- open\n\t- kid\n\t- ![a.png](../assets/a_1700000000000_0.png)\n\t- ![b.png](../assets/b_1700000000000_0.png)\n- fold\n  collapsed:: true\n\t- hidden\n- see [[q]]\n"
+        h.key("Cmd+Z")
+        assert h.file("pages/p.md") == "- one\n- ## head\n- open\n\t- kid\n- fold\n  collapsed:: true\n\t- hidden\n- see [[q]]\n"
+        h.a.paint()
+        let first = h.a.rows[h.a.row_of(h.a.page, block_with_words(h.a, "one")) ?? 0].clone()
+        h.a.add_files(["$home/a.png"], h.a.drop_spot(600.0, first.y - h.a.scroll + 2.0))
+        assert h.file("pages/p.md").starts_with("- ![a.png](../assets/a_1700000000000_1.png)\n- one\n")
+        // A page with nothing on it.
+        h.page("empty")
+        for r in h.a.rows.clone() { if r.kind == .Empty { h.a.add_files(["$home/a.png"], h.a.drop_spot(600.0, r.y - h.a.scroll + 5.0)) } }
+        assert h.file("pages/empty.md") == "- ![a.png](../assets/a_1700000000000_2.png)\n"
+        // In the right sidebar.
+        h.page("p")
+        h.a.open_beside(h.a.page_named("q"), NONE)
+        h.go()
+        let x = h.a.w - h.a.pane_w + 100.0
+        let found = ""
+        for y in 60..300u32 { let s = h.say_spot(x, y.to_f32()); if s.starts_with("after refers") { found = s } }
+        assert found == "after refers to [[p]] at 0"
+    } }
+}
+
+fn Sit.marks_in(h: Sit, ink: Ink) -> u64 { let n: u64 = 0; for l in h.a.frame.layers { for m in l.marks { if m.fill == ink { n += 1 } } }; n }
+
+/// Whether an icon is on the screen beside some words.
+fn Sit.icon_by(mut h: Sit, icon: str, words: str) -> bool {
+    h.a.paint()
+    for l in h.a.frame.layers { for g in l.glyphs { if g.name == icon { for w in l.words { if w.text.contains(words) && w.x > g.x && w.x < g.x + 40.0 && std.f32.abs(w.y + w.h / 2.0 - g.y - g.size / 2.0) < 4.0 { return true } } } } }
+    false
+}
+
+test "in one line a picture is its icon and its name, and a screen reader is told of it" {
+    provide { World, NativeSys } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [
+            ("pages/p.md", "- ![Three oak samples](../assets/a.png)\n  id:: 65f0a0a0-0000-4000-8000-000000000001\n\t- inside\n- TODO ![](../assets/gone.png) order\n- ![](https://example.com/x.png)\n- ![Oak](../assets/a.png) #Wood\n")
+            ("pages/q.md", "- ((65f0a0a0-0000-4000-8000-000000000001))\n"), ("pages/Wood.md", "- Supertag fields\n  supertag-template:: true\n\t- Kind:\n")
+        ])?
+        put_raw("${h.dir}/assets/a.png", png_of(40, 30))?
+        h.page("p")
+        h.look()
+        let said: Vec<str> = []
+        for r in h.a.rows.clone() { if r.kind == .Block && !r.ref { said.push(h.a.block_said(r)) } }
+        assert said[0] == "Picture, Three oak samples, level 1, open"
+        assert said[2].starts_with("Picture not found, gone.png, order, to do")
+        assert said[3] == "Picture on the web, example.com, level 1"
+        h.a.listens = true
+        assert h.at("inside")
+        h.paste(["${h.dir}/assets/a.png"])
+        assert h.a.heard.len() > 0 && h.a.heard[h.a.heard.len() - 1].text == "Picture added"
+        // Zoomed in: the breadcrumb.
+        h.a.act(Act.Zoom { page: h.a.page, block: block_with_words(h.a, "![Three") })
+        h.look()
+        assert h.icon_by("tag:image", "Three oak samples")
+        h.page("q")
+        assert h.icon_by("tag:image", "Three oak samples") && !h.sees("![")
+        h.a.run("tasks")
+        h.go()
+        assert h.icon_by("tag:image", "gone.png") && !h.sees("![")
+        h.a.act(Act.OpenTag { name: "Wood" })
+        h.go()
+        assert h.icon_by("tag:image", "Oak") && !h.sees("![")
+        h.key("Cmd+K")
+        h.type("oak samples")
+        assert h.icon_by("tag:image", "Three")
+    } }
+}

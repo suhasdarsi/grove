@@ -132,10 +132,14 @@ fn App.paint_note(mut a: App) {
             let edited = written is .None && a.is_edited(r)
             a.paint_block(r, i, cx, cw, top, edited)
             if edited { written = .Some((top, r.h)) }
+            // A picture chosen with its block is under the colour that says so, as the words are.
+            if chosen is .Some(range) { let (lo, hi) = range; if i >= lo && i <= hi && r.laid != NONE { a.wash_shots(r, cx, top) } }
         } else { a.paint_row(r, cx, cw, top) }
     }
     a.frame.row = NO_ROW
     if a.set.block_focus && a.edit is .Some(_) && a.at == a.active { a.step_back(from, written) }
+    a.note_near()
+    a.paint_drop(cx, cw)
     a.paint_table_bar(cx, cw)
     a.paint_ring(zone_of(a.at), true)
 }
@@ -208,6 +212,7 @@ fn App.paint_block(mut a: App, r: Row, i: u64, cx: f32, cw: f32, top: f32, edite
     }
     if !edited { a.paint_code_panels(l, x, y, cw - r.tx - a.gutter()) }
     if !edited && l.pics.len() > 0 { a.paint_diagrams(l, x, y, std.f32.max(60.0, cw - r.tx - a.gutter())) }
+    if l.shots.len() > 0 { a.paint_shots(l, x, y) }
     if edited { a.paint_edit_back(l, x, y) }
     a.paint_lines(l, x, y)
     if title && l.runs.len() == 0 { let _ = a.say_at(x, y, 300.0, "Untitled block", a.look.ts.title, p.text2) }
@@ -269,7 +274,7 @@ fn App.paint_code_panels(mut a: App, l: Laid, x: f32, y: f32, w: f32) {
         let mark = false
         let code = false
         for q in l.lines[n].pieces { if l.runs[q.run].kind == .FenceMark { mark = true }; if l.runs[q.run].kind == .Fence { code = true } }
-        let at = y + n.to_f32() * l.line_h
+        let at = y + l.lines[n].top
         if mark && from < 0.0 { from = at + l.line_h * 0.5; to = at + l.line_h; continue }
         if from >= 0.0 { to = if mark { at + l.line_h * 0.5 } else { at + l.line_h } }
         if from >= 0.0 && (mark || n + 1 == l.lines.len()) { a.frame.rect(x, from, w, to - from, a.look.pal.code_bg, 8.0); from = -1.0 }
@@ -299,36 +304,37 @@ fn App.paint_box(mut a: App, m: str, x: f32, middle: f32) {
 /// A block's laid text: what is behind the words, the words, and lines through them.
 fn App.paint_lines(mut a: App, l: Laid, x: f32, y: f32) {
     for n in 0..l.lines.len() {
-        let ly = y + n.to_f32() * l.line_h
-        if ly > a.h || ly + l.line_h < 0.0 { continue }
+        let ly = y + l.lines[n].top
+        let line_h = l.lines[n].h
+        if ly > a.h || ly + line_h < 0.0 { continue }
         // All of a web link on the line is lit where any of it is under the pointer.
-        let hot = if a.over(x, ly, 100_000.0, l.line_h) { if l.link(a.mouse_x - x, a.mouse_y - y) is .Some(t) { t.name } else { "" } } else { "" }
+        let hot = if a.over(x, ly, 100_000.0, line_h) { if l.link(a.mouse_x - x, a.mouse_y - y) is .Some(t) { t.name } else { "" } } else { "" }
         for piece in l.lines[n].pieces {
             let r = l.runs[piece.run]
             if r.bg.shown() {
-                let h = std.f32.min(r.size + 7.0, l.line_h)
-                a.frame.rect(x + piece.x, ly + (l.line_h - h) / 2.0, piece.w, h, r.bg, r.radius)
+                let h = std.f32.min(r.size + 7.0, line_h)
+                a.frame.rect(x + piece.x, ly + (line_h - h) / 2.0, piece.w, h, r.bg, r.radius)
             }
             if r.kind == .FenceMark { continue }
             let wx = x + piece.x + piece.lead
             let ww = piece.w - piece.lead - r.pad
             if r.icon.len() > 0 && piece.lead > 0.0 {
                 let side = r.size * 1.18
-                a.paint_tile(x + piece.x + r.pad, ly + (l.line_h - side) / 2.0, side, Tile { icon: r.icon.clone(), ink: r.icon_ink })
+                a.paint_tile(x + piece.x + r.pad, ly + (line_h - side) / 2.0, side, Tile { icon: r.icon.clone(), ink: r.icon_ink })
             }
             if r.underline && r.kind == .Web {
                 // It leaves Twig: a thin line says so at rest.
                 let on = hot.len() > 0 && r.target == hot
                 let ink = if on && r.ink == a.look.pal.link { a.look.pal.link_hover } else { r.ink }
-                a.frame.word(wx, ly, ww, l.line_h, piece.text, r.face, r.size, ink)
-                a.frame.rect(wx, std.f32.round(ly + l.line_h / 2.0 + r.size * 0.5), ww, 1.0, if on { ink } else { ink.with_alpha(0.5) })
-                a.tip(wx, ly, ww, l.line_h, r.target)
-                if r.strike { a.strike(wx, ly + l.line_h / 2.0 + 0.5, ww, r.ink) }
+                a.frame.word(wx, ly, ww, line_h, piece.text, r.face, r.size, ink)
+                a.frame.rect(wx, std.f32.round(ly + line_h / 2.0 + r.size * 0.5), ww, 1.0, if on { ink } else { ink.with_alpha(0.5) })
+                a.tip(wx, ly, ww, line_h, r.target)
+                if r.strike { a.strike(wx, ly + line_h / 2.0 + 0.5, ww, r.ink) }
                 continue
             }
-            a.frame.word(wx, ly, ww, l.line_h, piece.text, r.face, r.size, r.ink)
-            if r.underline && a.over(wx, ly, ww, l.line_h) { a.frame.rect(wx, std.f32.round(ly + l.line_h / 2.0 + r.size * 0.5), ww, 1.0, r.ink) }
-            if r.strike { a.strike(wx, ly + l.line_h / 2.0 + 0.5, ww, r.ink) }
+            a.frame.word(wx, ly, ww, line_h, piece.text, r.face, r.size, r.ink)
+            if r.underline && a.over(wx, ly, ww, line_h) { a.frame.rect(wx, std.f32.round(ly + line_h / 2.0 + r.size * 0.5), ww, 1.0, r.ink) }
+            if r.strike { a.strike(wx, ly + line_h / 2.0 + 0.5, ww, r.ink) }
         }
     }
 }
@@ -343,16 +349,16 @@ fn App.paint_edit_back(mut a: App, l: Laid, x: f32, y: f32) {
     let p = a.look.pal
     for part in l.covered(e.input.lo(), e.input.hi()) {
         let (n, from, to) = part
-        a.frame.rect(x + from, y + n.to_f32() * l.line_h, to - from, l.line_h, p.text_sel)
+        a.frame.rect(x + from, y + l.lines[n].top, to - from, l.line_h, p.text_sel)
     }
     let c = e.input.composing.len()
     for part in l.covered(e.input.caret, e.input.caret + c) {
         let (n, from, to) = part
-        a.frame.rect(x + from, y + (n + 1).to_f32() * l.line_h - 3.0, to - from, 1.0, p.text2)
+        a.frame.rect(x + from, y + l.lines[n].top + l.line_h - 3.0, to - from, 1.0, p.text2)
     }
     let (line, cx) = l.caret(e.input.caret + c)
     a.caret_x = x + cx
-    a.caret_y = y + line.to_f32() * l.line_h
+    a.caret_y = y + l.lines[line].top
     a.caret_h = l.line_h
     if a.blinks_on() { a.frame.rect(x + cx - 0.75, a.caret_y + 2.0, 1.5, l.line_h - 4.0, p.accent) }
 }
@@ -718,6 +724,14 @@ fn App.crumb_of(a: App, p: u32, b: u32) -> str {
     if name.len() == 0 { "Untitled" } else { name }
 }
 
+/// A block's name in the breadcrumb, a picture's icon before it when it starts with one. Gives
+/// how wide it is.
+fn App.say_crumb(mut a: App, x: f32, y: f32, room: f32, page: u32, b: u32, style: TypeStyle, ink: Ink) -> f32 {
+    let lead: f32 = if starts_with_picture(grove.core.first_line(a.block(page, b).content).to_owned()) { 18.0 } else { 0.0 }
+    if lead > 0.0 { a.frame.icon(x, y + (style.line - 14.0) / 2.0, 14.0, "tag:image", ink) }
+    lead + a.say_at(x + lead, y, room - lead, a.crumb_of(page, b), style, ink)
+}
+
 fn App.paint_strip(mut a: App) {
     let p = a.look.pal
     let left = a.side_w()
@@ -782,14 +796,14 @@ fn App.paint_header(mut a: App, left: f32, edge: f32) {
             if x + 120.0 > end { break }
             a.frame.icon(x + 5.0, 19.0, 14.0, "chevron-right", p.text3)
             let label = if at.len() > 2 { "…" } else { a.crumb_of(page, b.id) }
-            let lw = a.say_at(x + 24.0, ty, 180.0, label, ui, p.text2)
+            let lw = if at.len() > 2 { a.say_at(x + 24.0, ty, 180.0, label, ui, p.text2) } else { a.say_crumb(x + 24.0, ty, 180.0, page, b.id, ui, p.text2) }
             a.frame.hit(x + 20.0, 12.0, lw + 8.0, 28.0, Act.Zoom { page, block: b.id }, if at.len() > 2 { "Zoom out one level" } else { label })
             x += lw + 24.0
         }
         // Last, the block that is open.
         if x + 70.0 < end {
             a.frame.icon(x + 5.0, 19.0, 14.0, "chevron-right", p.text3)
-            let _ = a.say_at(x + 24.0, ty, std.f32.min(240.0, end - x - 32.0), a.crumb_of(page, a.zoom), st, p.text2)
+            let _ = a.say_crumb(x + 24.0, ty, std.f32.min(240.0, end - x - 32.0), page, a.zoom, st, p.text2)
         }
         return
     }
@@ -1425,7 +1439,7 @@ fn App.text_at(mut a: App, row: u64, x: f32, y: f32) -> u64 {
     if r.laid == NONE { return 0 }
     let l = a.laid[r.laid.to_u64()].clone()
     let ly = y + a.scroll - r.y - r.ty
-    l.nearest(l.line_at(ly), x - cx - r.tx)
+    l.source(x - cx - r.tx, ly)
 }
 
 fn App.press_text(mut a: App, row: u64, x: f32, y: f32, clicks: u32, shift: bool, cmd: bool) {

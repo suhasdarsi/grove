@@ -292,7 +292,7 @@ fn App.lay_pictured(mut a: App, text: str, move runs: Vec<Run>, width: f32, line
 
 fn App.paint_diagrams(mut a: App, l: Laid, x: f32, y: f32, w: f32) {
     for p in l.pics {
-        let top = y + p.line.to_f32() * l.line_h + 6.0
+        let top = y + l.lines[p.line].top + 6.0
         let d = a.diagrams.get_cloned(p.key) ?? Diagram {}
         let st = a.look.ts.ui.weighted(600)
         let title_h = a.look.ts.ui.line + 21.0

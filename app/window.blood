@@ -55,6 +55,9 @@ pub struct Shown {
     shapes: Vec<u8> = []
     /// Diagrams made into images, a strip at a time, by which and how large.
     strips: Map<str, Vec<Strip>> = Map.new<str, Vec<Strip>>()
+    /// The pictures of files near the screen, by [[pic_key]], and how many were ever asked for.
+    photos: Map<str, Photo> = Map.new<str, Photo>()
+    asks: u64 = 0
     held: bool = false
     /// What was drawn last, and whether anything the window drew with came since.
     last: Vec<Layer> = []
@@ -129,7 +132,7 @@ fn draw_layer(s: Shown, l: Layer, n: u64, t: f32, mut v: ui.View<Msg>) {
                 let p = l.pics[k]
                 let y = p.y
                 let n: u64 = 0
-                for t in s.strips.get_cloned(pic_key(p)) ?? [] {
+                for t in s.strips_of(p) {
                     if p.x >= c.x && y >= c.y && y < c.y + c.h { v.col_at("pic", k * 1000 + n, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: p.x - c.x, top: y - c.y } }) { mut v => v.image("strip", ui.Size { w: t.w, h: t.h }, t.id) } }
                     y += t.h
                     n += 1
@@ -146,6 +149,12 @@ fn draw_layer(s: Shown, l: Layer, n: u64, t: f32, mut v: ui.View<Msg>) {
             }
         }
     }
+}
+
+/// The images a picture is made of; none while it is on its way.
+fn Shown.strips_of(s: Shown, p: Pic) -> Vec<Strip> {
+    if p.panel != PHOTO { return s.strips.get_cloned(pic_key(p)) ?? [] }
+    if s.photos.get_view(pic_key(p)) is .Some(got) { got.strips.clone() } else { [] }
 }
 
 fn art_key(g: Glyph) -> str { "${g.name} ${g.ink.r} ${g.ink.g} ${g.ink.b} ${g.ink.a}" }

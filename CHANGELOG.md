@@ -31,6 +31,14 @@ longer lose or misreport anything.
 
 ### Added
 
+- Pictures in notes. `![](…)` with a file in the notes folder is drawn in its
+  block, fitted to the column, and shows its Markdown while you write there.
+  PNG, JPEG, HEIC, TIFF, GIF, WebP, BMP and AVIF.
+- Paste a picture or picture files, or drop them between blocks: they are
+  copied into the folder's `assets/` and linked, in one step of undo.
+- A picture that is missing, too large, damaged or still in iCloud says which in
+  its place, and shows once its file is there. One on the web is never loaded:
+  it offers to open in the browser.
 - Open tasks, in the sidebar, the Go menu and at `g t`: every task not done on
   any page or journal, as overdue, today, later and with no date. Ticking one
   there ticks it on its own page.

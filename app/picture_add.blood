@@ -1,0 +1,323 @@
+/// Pictures put into a note from the clipboard or dropped on the window: each is copied into the
+/// notes folder's `assets/` first, under a name no file has, and only then linked, all of a paste
+/// or a drop in one step of undo. The files stay when the links are taken back.
+namespace grove.app
+
+/// Where a drop goes: beside or into a block of a page, and the line that shows it.
+pub struct DropSpot { sheet: u64, page: u32, place: DropPlace, x: f32, y: f32 }
+
+@derive(Copy, Eq, Show)
+pub enum DropPlace {
+    After { block: u32 }
+    Before { block: u32 }
+    /// As its first blocks.
+    Under { block: u32 }
+    /// A page with nothing on it.
+    Alone
+}
+
+/// What is copied: a file, or the picture the clipboard or a drop holds without one.
+enum PicSource { File { path: str }, Held }
+
+/// What the clipboard holds besides its text.
+pub struct Clip { files: Vec<str> = [], picture: bool = false }
+
+const DROP_OVER: u64 = 1
+const DROP_DONE: u64 = 2
+const ONLY_PICTURES: str = "Only pictures can be added to a note."
+
+fn paths_in(raw: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    for i in 0..raw.len() { if raw[i] == 0u8 { out.push(grove.core.text_of(raw[from..i])); from = i + 1 } }
+    out
+}
+
+fn clip_now() -> Clip needs { NativeSys } {
+    let raw: Vec<u8> = Vec.filled(1_000_000, 0u8)
+    let about: Vec<u64> = Vec.filled(2, 0)
+    NativeSys.clip_read(mut raw, mut about)
+    Clip { files: paths_in(raw.view_of()[..about[0]]), picture: about[1] == 1 }
+}
+
+/// Whether the clipboard's text is an address on the web and nothing else: a picture copied in a
+/// browser comes with where it was.
+fn only_address(text: str) -> bool {
+    let s = grove.core.trim(text).to_owned()
+    grove.core.is_web(s) && grove.core.address_end(s, 0, s.len()) == s.len()
+}
+
+/// Pastes what the clipboard holds: picture files, then text, then a picture that is no file.
+pub fn App.paste_clip(mut a: App, clip: Clip, text: str, whole: bool) needs { World, NativeSys } {
+    // A line of the interface takes only text.
+    let block = !a.menu_types() && a.typing is .None && (a.edit is .Some(_) || a.chosen is .Some(_))
+    if block && clip.files.len() > 0 { a.add_files(clip.files, .None); return }
+    if text.len() > 0 && !(block && clip.picture && only_address(text)) { a.paste(text, whole); return }
+    if block && clip.picture { a.add_pictures([PicSource.Held], 0, .None) }
+}
+
+/// Adds the pictures among some files, and says so when there were others.
+fn App.add_files(mut a: App, files: Vec<str>, at: Option<DropSpot>) needs { World, NativeSys } {
+    let list: Vec<PicSource> = []
+    for f in files { if grove.core.is_picture_name(f) { list.push(.File { path: f.clone() }) } }
+    if list.len() == 0 { a.say(ONLY_PICTURES); return }
+    let left = files.len() - list.len()
+    a.add_pictures(list, left, at)
+}
+
+fn App.add_pictures(mut a: App, list: Vec<PicSource>, left: u64, at: Option<DropSpot>) needs { World, NativeSys } {
+    let links = match a.keep_pictures(list) { .Ok(l) => l, .Err(why) => { a.say("$why Nothing was changed."); return } }
+    let done = match at { .Some(spot) => a.link_dropped(spot, links), .None => a.link_pasted(links) }
+    if !done { return }
+    let n = links.len()
+    a.tell(if n == 1 { "Picture added" } else { "$n pictures added" }, false)
+    if left > 0 { a.say("Added $n ${if n == 1 { "picture" } else { "pictures" }}. $left other ${if left == 1 { "file was" } else { "files were" }} left out: only pictures can be added to a note.") }
+}
+
+/// A file's name as Logseq gives it in `assets/`, without its end: what is no letter, digit, `.`,
+/// `-` or `_` is a `_`.
+fn asset_stem(name: str) -> str {
+    let out = ""
+    for c in name.chars() {
+        // Room is left for the time, the number and the end in the 255 bytes a name may have.
+        if out.len() > 180 { break }
+        if grove.core.is_word_char(c) || c == '.' || c == '-' || c == '_' { std.text.push_scalar(mut out, c) } else { out.push("_") }
+    }
+    if out.len() == 0 || out.starts_with(".") { out = "image$out" }
+    out
+}
+
+/// A file's name as the words of its link: without what would end them, or be read as a tag.
+fn link_words(name: str) -> str {
+    let out = ""
+    for c in name.chars() { if !(c == '[' || c == ']' || c == '#' || c == '\\' || c == '`' || c < 32) { std.text.push_scalar(mut out, c) } }
+    out
+}
+
+/// Copies pictures into `assets/` and gives their links; or why one could not be, with none left there.
+fn App.keep_pictures(mut a: App, list: Vec<PicSource>) -> Result<Vec<str>, str> needs { World, NativeSys } {
+    let first = match list[0] { .File { path } => file_name(path), .Held => "the picture" }
+    let turn = match try grove.core.lock_folder(a.g.dir, TURN_MS) { .Ok(t) => t, .Err(e) => return .Err("Could not add $first: ${e.message}.") }
+    let made: Vec<str> = []
+    let links: Vec<str> = []
+    let why = ""
+    let dir = "${a.g.dir}/assets"
+    if (try grove.core.make_dirs(dir)) is .Err(e) { why = "Could not add $first: ${plain_reason(e.message)}." }
+    for x in list {
+        if why.len() > 0 { break }
+        let name = match x { .File { path } => file_name(path), .Held => "image.png" }
+        match keep_picture(dir, x, name, a.now) {
+            .Ok(file) => { made.push("$dir/$file"); links.push("![${link_words(name)}](../assets/$file)") }
+            .Err(e) => why = "Could not add ${if x is .Held { "the picture" } else { name }}: $e."
+        }
+    }
+    if why.len() > 0 { for f in made { let _ = try std.sys.Fs.remove(f) } }
+    grove.core.unlock(move turn)
+    if why.len() > 0 { .Err(why) } else { .Ok(links) }
+}
+
+/// A message as the middle of a sentence.
+fn plain_reason(s: str) -> str { if s.ends_with(".") { s[..s.len() - 1].clone() } else { s.clone() } }
+
+fn file_name(path: str) -> str needs { World } {
+    let b: [u8] = path
+    let i = b.len()
+    while i > 0 && b[i - 1] != '/' { i -= 1 }
+    // macOS may give a name with its accents apart; links are written with them composed.
+    grove.core.compose(path[i..].clone())
+}
+
+/// Copies one picture to a name no file has, and gives the name; or why it could not.
+fn keep_picture(dir: str, x: PicSource, name: str, now: i64) -> Result<str, str> needs { World, NativeSys } {
+    if x is .File { path } {
+        match seen_picture(path).what {
+            .Cloud => return .Err("it is still in iCloud")
+            .Barred => return .Err("Twig is not allowed to read it")
+            .Missing => return .Err("it is not there any more")
+            _ => {}
+        }
+    }
+    let end = grove.core.name_end(name)
+    let stem = if x is .Held { "image" } else { asset_stem(name[..name.len() - end.len() - 1].clone()) }
+    for n in 0..1000 {
+        let file = "${stem}_${now}_$n.$end"
+        let to = c_text("$dir/$file")
+        let got = match x { .File { path } => NativeSys.picture_copy(c_text(path), to), .Held => NativeSys.clip_save(to) }
+        if got == 0 { return .Ok(file) }
+        // As errno has them: a file has the name; no room; not allowed.
+        match got { 17 => {}, 28 => return .Err("the disk is full"), 1 | 13 | 30 => return .Err("Twig is not allowed to write in the notes folder"), _ => return .Err(if got < 0 { "it could not be read" } else { "it could not be saved" }) }
+    }
+    .Err("there are too many files of its name")
+}
+
+/// Links pictures where the caret is, the first in its block and the others in a block each after
+/// it; or after the last block chosen.
+fn App.link_pasted(mut a: App, links: Vec<str>) -> bool {
+    let .Some(e) = a.edit.clone() else {
+        let tops = a.tops()
+        if tops.len() == 0 { return false }
+        let end = tops[tops.len() - 1]
+        let inside = end == a.zoom
+        if !a.change({ mut d => end = d.put_blocks(end, links, inside); "" }) { return false }
+        a.edit = .None
+        let p = a.cur
+        a.edit_at(p, end, a.text_of(p, end).len())
+        return true
+    }
+    let (p, b, i) = (e.page, e.block, e.input.clone())
+    a.layout()
+    let row = if a.row_of(p, b) is .Some(at) { a.rows[at].clone() } else { return false }
+    let inside = row.label == "title" || a.block(p, b).children.len() > 0 && !a.block(p, b).collapsed
+    let fenced = in_fence(i.text, i.lo())
+    // Where a new block would not be seen, all of them go in this one.
+    let lone = !fenced && (row.field.len() > 0 || row.carried || row.query || row.ref && row.depth == 0 && !inside)
+    let before = i.text[..i.lo()].clone()
+    let after = i.text[i.hi()..].clone()
+    let rest = links.clone()
+    let caret: u64 = 0
+    if !fenced {
+        if before.len() > 0 && !grove.core.is_space(char_before(before, before.len())) { before.push(" ") }
+        before.push(if lone { std.text.join(links, " ") } else { rest.remove(0) ?? "" })
+        if lone { rest = [] }
+        caret = before.len()
+        if after.len() > 0 && !grove.core.is_space(char_at(after, 0)) { before.push(" ") }
+        before.push(after)
+    }
+    a.cur = p
+    let end = b
+    if !a.change({ mut d => if !fenced { d.set_content(b, before) }; if rest.len() > 0 { end = d.put_blocks(b, rest, inside) }; "" }) { return false }
+    if end != b { caret = rest[rest.len() - 1].len() }
+    a.edit = .None
+    a.edit_at(p, end, caret)
+    true
+}
+
+/// Links what was dropped, a block for each. Nothing is being written after it.
+fn App.link_dropped(mut a: App, spot: DropSpot, links: Vec<str>) -> bool {
+    a.activate(spot.sheet)
+    a.end_typing(true)
+    if a.edit is .Some(_) { a.stop_editing() }
+    a.chosen = .None
+    a.cur = spot.page
+    let done = a.change({ mut d =>
+        match spot.place {
+            .After { block } => { let _ = d.put_blocks(block, links, false) }
+            .Under { block } => { let _ = d.put_blocks(block, links, true) }
+            .Before { block } => match d.locate(d.path_of(block) ?? []) {
+                .Some(at) => for k in 0..links.len() { let new = d.add(grove.core.Block.made(links[k].clone())); d.insert_child(at.parent, at.index + k, new) }
+                .None => return "the block is not there any more"
+            }
+            .Alone => for t in links { let new = d.add(grove.core.Block.made(t.clone())); d.append_child(grove.core.ROOT, new) }
+        }
+        ""
+    })
+    a.edit = .None
+    a.stale = true
+    done
+}
+
+/// Whether a drop can go beside a row, or into it.
+fn takes_drop(r: Row) -> bool { r.kind == .Block && !r.ref && !r.carried && !r.query || r.kind == .Empty }
+
+/// Where a drop at a point of the window would go; none where there is no note to take it.
+fn App.drop_spot(mut a: App, x: f32, y: f32) -> Option<DropSpot> {
+    if a.shared.locked || a.asking is .Some(_) || a.menu is .Some(_) || a.drawer && a.compact() || y < STRIP { return .None }
+    let side = a.pane_w > 0.0 && x >= a.w - a.pane_w
+    if !side { a.keep_sheet { mut a => a.take_sheet(0); a.spot_in(x, y) } } else {
+        a.keep_sheet { mut a =>
+            let from = a.place_sheets()
+            let spot: Option<DropSpot> = .None
+            for i in 1..a.sheets.len() {
+                // An entry goes as far as where the next one starts.
+                let start = STRIP - (a.pane_scroll - from[i])
+                let past = if i + 1 < from.len() { STRIP - (a.pane_scroll - from[i + 1]) } else { 1.0e9f32 }
+                if y < start || y >= past { continue }
+                let at = a.pane_scroll - from[i]
+                a.take_sheet(i)
+                a.layout()
+                a.scroll = at
+                spot = a.spot_in(x, y)
+            }
+            spot
+        }
+    }
+}
+
+/// Does something with other sheets taken up, and goes back to the one there was.
+fn App.keep_sheet(mut a: App, run: |mut App| -> Option<DropSpot>) -> Option<DropSpot> {
+    let was = a.at
+    let got = run(mut a)
+    a.take_sheet(was)
+    a.layout()
+    got
+}
+
+fn App.spot_in(mut a: App, x: f32, y: f32) -> Option<DropSpot> {
+    a.layout()
+    let (left, wide) = a.sheet_area()
+    if x < left || x >= left + wide || !(a.screen == .Journal || a.screen == .Page) { return .None }
+    let at = y + a.scroll
+    // The first block whose middle is under the pointer, the one before it, and the row the
+    // pointer is on.
+    let next: Option<u64> = .None
+    let last: Option<u64> = .None
+    let on: Option<u64> = .None
+    for i in 0..a.rows.len() {
+        let r = a.rows[i]
+        if r.y <= at { on = .Some(i) }
+        if !takes_drop(r) { continue }
+        if r.kind != .Empty && r.label != "title" && at < r.y + r.ty + (r.h - r.ty) / 2.0 { next = .Some(i); break }
+        last = .Some(i)
+    }
+    if on is .Some(i) { match a.rows[i].kind {
+        .Block if !takes_drop(a.rows[i]) => return .None
+        .Block | .Title | .Day | .Tags | .Field | .Folded | .EmptyField | .Prop | .PageText | .Gap | .Empty => {}
+        _ => return .None
+    } }
+    // Past the heading of another day, or on a page's first half block, it is that one's.
+    if next is .Some(j) {
+        let n = a.rows[j].clone()
+        let begins = match last { .Some(i) => a.rows[i].page != n.page, .None => true }
+        if begins {
+            let head = j
+            while head > 0 { if a.rows[head - 1].page != n.page { break }; head -= 1 }
+            if last is .None || at >= a.rows[head].y { return .Some(a.spot(n, .Before { block: n.block }, n.depth, n.y + n.ty - 4.0)) }
+        }
+    }
+    let .Some(i) = last else { return .None }
+    let r = a.rows[i].clone()
+    if r.kind == .Empty { return .Some(a.spot(r, if a.zoom == NONE || a.screen == .Journal { DropPlace.Alone } else { DropPlace.Under { block: a.zoom } }, 0, r.y + 1.0)) }
+    let y = r.y + r.h - 4.0
+    if r.label == "title" { return .Some(a.spot(r, .Under { block: r.block }, 0, y)) }
+    let under = prefix_of(a.block(r.page, r.block).content).level > 0 || r.kids && r.open
+    // What a fold hides would hide it: beside it, then.
+    if r.kids && !r.open { under = false }
+    .Some(a.spot(r, if under { .Under { block: r.block } } else { .After { block: r.block } }, if under { r.depth + 1 } else { r.depth }, y))
+}
+
+fn App.spot(a: App, r: Row, place: DropPlace, depth: u64, y: f32) -> DropSpot { DropSpot { sheet: a.at, page: r.page, place, x: a.text_left(depth), y } }
+
+/// The line a drop would go to, its dot at the depth of the blocks it would make.
+fn App.paint_drop(mut a: App, cx: f32, cw: f32) {
+    let .Some(d) = a.drop.clone() else { return }
+    if d.sheet != a.at { return }
+    let (x, y) = (cx + d.x, std.f32.round(d.y - a.scroll))
+    a.frame.layer(a.frame.top_clip())
+    a.frame.rect(x, y, cw - a.gutter() - d.x, 2.0, a.look.pal.accent, 1.0)
+    a.frame.rect(x - 4.0, y - 3.0, 8.0, 8.0, a.look.pal.accent, 4.0)
+}
+
+/// Follows a drag over the window, and takes what is dropped.
+fn App.follow_drop(mut a: App) needs { World, NativeSys } {
+    let at: Vec<f64> = Vec.filled(2, 0.0)
+    let how = NativeSys.drop_state(mut at)
+    if how != DROP_OVER && how != DROP_DONE { a.drop = .None; return }
+    let spot = a.drop_spot(at[0].to_f32(), at[1].to_f32())
+    if how == DROP_OVER { NativeSys.drop_allow(if spot is .Some(_) { 1 } else { 0 }); a.drop = spot; return }
+    a.drop = .None
+    let raw: Vec<u8> = Vec.filled(1_000_000, 0u8)
+    let n = NativeSys.drop_files(mut raw)
+    let files = paths_in(raw.view_of()[..n])
+    if spot is .None { return }
+    if files.len() > 0 { a.add_files(files, spot) } else { a.add_pictures([PicSource.Held], 0, spot) }
+}

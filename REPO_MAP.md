@@ -16,7 +16,7 @@
 - Typing speed, and that a day costs about what a page does: `python3 tests/typing_time.py`
 - Speed beside the last Go version (needs go; nothing else busy): `python3 tests/against_go.py [--runs N] [--sizes N,..]`; its Go half is `tests/go/`
 - Search speed on 100,000 blocks: `python3 tests/search_time.py [--app P]`
-- Menu bar, real AppKit menus with no window: `python3 tests/menus.py`. What macOS is told for VoiceOver, likewise: `python3 tests/screen_reader.py`
+- Menu bar, real AppKit menus with no window: `python3 tests/menus.py`. What macOS is told for VoiceOver, likewise: `python3 tests/screen_reader.py`. Pictures pasted and dropped, likewise: `python3 tests/pictures.py`
 - Concurrency and memory, black box: `python3 tests/memory.py P [--large N]` (`ONLY=<part of a test's name>`; also under `tests/disks.py --`)
 - Package: `python3 packaging/package.py --out D`; then `python3 tests/update.py D [--from Grove.app]...` (published apps to update from)
 - Run (opens a window: not for agents): `blood run grove.app.main --release`
@@ -27,14 +27,15 @@
   - `config.blood` — `grove/config.json`, logseq carry-over. `journal` (page names ↔ files; `day_named` is the one reader of a name as a day; it is slow, so many links are held against `day_spellings`). `trash`, `rename`, `rename_undo`.
   - `lock` (writers take turns), `merge` (keeps another program's added lines beside unsaved typing).
   - Shared memory: `memory` (remember, retract, init), `recall`, `memory_check`, `memory_import` (+`memory_imported`: the list of what went onto which page), `connect` (agents' instruction blocks), `secrets`.
-  - Readers, one each: `tagscan`, `fence`, `tagindex`, `weblink` (web addresses), `find` (what a search matches, for the app and `--words`). Supertags: `supertag`, `starter`, `fieldtype`, `fieldedit`, `fieldrename`, `reference`, `tagdelete`, `migrate`, `icons`.
+  - Readers, one each: `tagscan`, `fence`, `tagindex`, `weblink` (web addresses), `picture` (`![](…)` and the file it means), `find` (what a search matches, for the app and `--words`). Supertags: `supertag`, `starter`, `fieldtype`, `fieldedit`, `fieldrename`, `reference`, `tagdelete`, `migrate`, `icons`.
 - `cli/` — the twig command (JSON; contract in SPEC.md). `memory.blood` + `memory_more.blood` are `remember`, `recall`, `memory`. `guide.md` is its help and Claude Code's skill. `Twig cli …` runs it too.
 - `app/` — the UI. `state` + `act` (pure), `store` (disk, `Effect`s), `follow` (reload), `rows`/`scene`/`paint` (what is drawn), `window` (draw, input), `main` (entry, `--shot`, `--timing`).
   - `lazy` (a row's place and height told without laying its lines: `need_lines(i)` before reading `laid`).
   - `edit`, `input`, `inline`, `layout`, `metrics`; `menu`, `panes` (right sidebar), `lists` (All pages, Trash), `table`, `types`, `definition`, `reference`, `diagrams`.
+  - `pictures` (what a picture's file holds, its place in a laid text, the panels; `look_at_pictures` asks the disk), `picture_add` (paste, drop, `assets/`), `photos` (pixels near the screen, held by the window). A laid line has its own `top` and `h`: never multiply by `line_h`.
   - `submenu` (nested menus: made again from the act that opened them), `options` (a select field's option chips), `found` (search rows), `tasks` (the list of open tasks, ticked in place), `due` (`/due` and its calendar), `tips` (tooltips).
   - `focus` (Tab, F6, arrows and the ring: a stop is a hit's row and `part_id`, so a new control is reached once it has a hit with a tip), `spoken` (the tree and messages for a screen reader; made only while `App.listens`; a node's id says what it is, as macOS is told of a move only when the id under the keys changes).
-  - `native` + `mac/native.m` (the C calls into AppKit; its accessibility tree on the toolkit's view), `menubar` (Twig's commands in the menu bar), `place` (the window's size and place).
+  - `native` + `mac/native.m` (the C calls into AppKit; its accessibility tree on the toolkit's view) and `mac/pictures.m` (ImageIO, clipboard, drops), `menubar` (Twig's commands in the menu bar), `place` (the window's size and place).
   - `settings`(+`_view`), `theme` (DESIGN.md), `shared` (copy to iCloud, and the locked screen for a missing notes folder), `updates`, `agent`, `jobs`, `timing`.
   - `fonts/` (Paper Mono), `icons/`, `Twig.icns`, `resources/` (icon PNG and its SVG source), `getting_started.md`.
 - `reicon/` — tag icons (`icons.txt`, `outline.bin`/`.idx`; `gen.py` regenerates).

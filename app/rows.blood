@@ -1035,7 +1035,8 @@ pub fn App.layout(mut a: App) {
         a.rows[i] = move r
     }
     a.total = y + 96.0
-    if a.follow { a.follow = false; a.show_caret() }
+    // With pictures not looked at yet the rows may still move.
+    if a.follow { a.follow = a.pictures.asked.len() > 0; a.show_caret() }
     a.clamp_scroll()
 }
 
@@ -1100,7 +1101,11 @@ fn App.lay_block(mut a: App, r: Row, edited: bool, width: f32) -> u32 {
                 runs = edit_runs("${text[..c]}${e.input.composing}${text[c..]}", a.look, base, c, c + e.input.composing.len())
             } else { runs = edit_runs(text, a.look, base, e.input.lo(), e.input.hi()) }
         }
-        a.laid.push(lay(mut a.m, move runs, width, line_h))
+        let made = lay(mut a.m, move runs, width, line_h)
+        let written = text.clone()
+        if a.edit is .Some(e) { if e.input.composing.len() > 0 { let c = e.input.caret; written = "${text[..c]}${e.input.composing}${text[c..]}" } }
+        a.put_under(mut made, r.page, written, width)
+        a.laid.push(move made)
         return (a.laid.len() - 1).to_u32()
     }
     let key = r.page.to_u64() * 4_294_967_296 + r.block.to_u64()
@@ -1119,7 +1124,7 @@ fn App.lay_block(mut a: App, r: Row, edited: bool, width: f32) -> u32 {
     let runs = rest_runs(text[off..].clone(), a.look, base, { id => reference_text(a.g, id) }, { name => a.named(name) }, { name => a.link_tile(name) })
     if blank { runs = [Run { text: "Click to start writing", src0: 0, src1: 0, face: a.look.face(base.style.family, base.style.weight), size: base.style.size, ink: a.look.pal.text2 }] }
     if off > 0 { for i in 0..runs.len() { runs[i].src0 += off; runs[i].src1 += off } }
-    a.laid.push(if off == 0 { a.lay_pictured(text, move runs, width, line_h) } else { lay(mut a.m, move runs, width, line_h) })
+    a.laid.push(if off == 0 { a.lay_with_pictures(r.page, text, move runs, width, line_h) } else { lay(mut a.m, move runs, width, line_h) })
     let at = (a.laid.len() - 1).to_u32()
     a.laid_at.insert(key, LaidKey { at, text, width, size: base.style.size, weight: base.style.weight, turn })
     at
@@ -1202,7 +1207,7 @@ fn App.show_caret(mut a: App) {
     if r.laid == NONE { return }
     let l = a.laid[r.laid.to_u64()].clone()
     let (line, _) = l.caret(e.input.caret)
-    let y = r.y + r.ty + line.to_f32() * l.line_h
+    let y = r.y + r.ty + l.lines[line].top
     if a.set.typewriter { a.scroll = y - a.h / 2.0 } else { a.bring(y, l.line_h) }
 }
 

@@ -9,7 +9,7 @@ fn middle(move v: Vec<i64>) -> i64 {
     if v.len() == 0 { 0 } else { v[v.len() / 2] }
 }
 
-fn time_page(page: str) needs { World, ui.WindowHost } fails { grove.core.Error } {
+fn time_page(page: str) needs { World, ui.WindowHost, NativeSys } fails { grove.core.Error } {
     let began = now_us()
     let app = match try launch() { .Ok(a) => move a, .Err(e) => fail e.clone() }
     let s = Shown { app: move app, still: true }
@@ -83,7 +83,7 @@ fn time_page(page: str) needs { World, ui.WindowHost } fails { grove.core.Error 
 }
 
 /// One frame of the window, drawn: what the window does between two events.
-fn frame(mut r: ui.app.Runner<Win, Msg>, mut s: Shown) needs { World, ui.WindowHost } {
+fn frame(mut r: ui.app.Runner<Win, Msg>, mut s: Shown) needs { World, ui.WindowHost, NativeSys } {
     let _ = r.next(mut s, { s, mut sh => shell(s, mut sh, 1100.0, 760.0) }, { _w, s, mut v => draw(s, mut v) }, { mut s, move m, mut c => on(mut s, move m, mut c) })
 }
 
@@ -101,7 +101,7 @@ fn typed_text(a: App) -> str { if a.edit is .Some(e) { e.input.text.clone() } el
 
 /// The steps of tests/go/against_test.go, in the same order, for tests/against_go.py: `--timing
 /// PAGE against`, `rest` to stay open for its memory to be read, or `keys:N` to type N keys and end.
-fn time_against(page: str, what: str) needs { World, ui.WindowHost } fails { grove.core.Error } {
+fn time_against(page: str, what: str) needs { World, ui.WindowHost, NativeSys } fails { grove.core.Error } {
     if what == "search" { return time_search(page)? }
     let app = match try launch() { .Ok(a) => move a, .Err(e) => fail e.clone() }
     let s = Shown { app: move app, still: true }
@@ -195,7 +195,7 @@ fn time_against(page: str, what: str) needs { World, ui.WindowHost } fails { gro
 
 /// Times search for each of `words`, apart by a bar: the last letter typed, and the drawing of
 /// what it found. For tests/search_time.py: `--timing "one|another" search`.
-fn time_search(words: str) needs { World, ui.WindowHost } fails { grove.core.Error } {
+fn time_search(words: str) needs { World, ui.WindowHost, NativeSys } fails { grove.core.Error } {
     let app = match try launch() { .Ok(a) => move a, .Err(e) => fail e.clone() }
     let s = Shown { app: move app, still: true }
     let r = ui.app.Runner.open_headless<Win, Msg>()

@@ -1,0 +1,212 @@
+/// The one reader of a picture in a block's text, `![words](address)`: what it says, which file
+/// it means, and which names are pictures at all.
+namespace grove.core
+
+/// A picture's Markdown: where its words and its address are, the width Logseq set for it (0 for
+/// none), and where all of it ends, Logseq's note of its size included.
+@derive(Copy, Eq, Show)
+pub struct PictureLink { pub alt: u64, pub alt_end: u64, pub url: u64, pub url_end: u64, pub width: u64 = 0, pub end: u64 }
+
+/// Attachments that are no pictures: they stay the text they are.
+priv const OTHER_FILES: [str; 48] = [
+    "pdf", "mp4", "mov", "m4v", "webm", "mkv", "avi", "mpg", "mpeg", "ogv", "mp3", "wav", "m4a", "ogg", "oga", "opus", "flac", "aac", "aiff"
+    "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key", "odt", "ods", "rtf", "txt", "md", "org", "csv", "tsv", "json", "edn", "yaml", "yml", "xml"
+    "html", "htm", "epub", "zip", "gz", "tar", "dmg"
+]
+
+/// The files Twig draws, by their names' ends.
+pub const PICTURE_FILES: [str; 12] = ["png", "jpg", "jpeg", "jpe", "gif", "webp", "heic", "heif", "tif", "tiff", "bmp", "avif"]
+
+/// The end of a file's name after its last dot, in small letters; empty when it has none.
+pub fn name_end(path: str) -> str {
+    let b: [u8] = path
+    let i = b.len()
+    while i > 0 {
+        i -= 1
+        if b[i] == '/' { return "" }
+        if b[i] == '.' { return if i == 0 || b[i - 1] == '/' { "" } else { lower(path[i + 1..]) } }
+    }
+    ""
+}
+
+pub fn is_picture_name(path: str) -> bool {
+    let end = name_end(path)
+    for x in PICTURE_FILES { if x == end { return true } }
+    false
+}
+
+/// The picture whose `!` is at `i`; none for another kind of attachment, or for Markdown that is
+/// not whole before `to`.
+pub fn picture_link(text: str, i: u64, to: u64) -> Option<PictureLink> {
+    let s: [u8] = text
+    if i + 4 >= to || s[i] != '!' || s[i + 1] != '[' || s[i + 2] == '[' && s[i + 3] != ']' && find_text(text[..to], i + 3, b"]]") is .Some(_) { return .None }
+    // No one writes words this long, and every ![ left open is looked past.
+    let far = std.num.min(to, i + 2000)
+    let deep: u64 = 0
+    let k = i + 1
+    loop {
+        if k >= far { return .None }
+        if s[k] == '\\' { k += 2; continue }
+        if s[k] == '[' { deep += 1 } else if s[k] == ']' { deep -= 1; if deep == 0 { break } }
+        k += 1
+    }
+    if k + 2 >= to || s[k + 1] != '(' { return .None }
+    let from = k + 2
+    while from < to && s[from] == ' ' { from += 1 }
+    let end = from
+    let shut = from
+    if from < to && s[from] == '<' {
+        from += 1
+        end = from
+        while end < to && s[end] != '>' { end += 1 }
+        shut = end + 1
+        while shut < to && s[shut] == ' ' { shut += 1 }
+        if shut < to && s[shut] == '"' { shut = std.bytes.find_byte(s, shut + 1, to, '"') + 1 }
+        if shut >= to || s[shut] != ')' { return .None }
+    } else {
+        // An address may hold spaces and brackets of its own; a title in quotes ends it.
+        deep = 0
+        loop {
+            if end >= to { return .None }
+            let c = s[end]
+            if c == '\\' { end += 2; continue }
+            if c == ')' && deep == 0 { shut = end; break }
+            if c == '(' { deep += 1 } else if c == ')' { deep -= 1 }
+            if c == '"' && end > from && s[end - 1] == ' ' {
+                let q = std.bytes.find_byte(s, end + 1, to, '"')
+                if q + 1 < to && s[q + 1] == ')' { shut = q + 1; break }
+            }
+            end += 1
+        }
+        while end > from && s[end - 1] == ' ' { end -= 1 }
+    }
+    if end <= from { return .None }
+    let url: str = text[from..end].clone()
+    let low = lower(url)
+    if low.starts_with("data:") { return .None }
+    let kind = name_end(if is_web(url) { web_path(url) } else { url })
+    for x in OTHER_FILES { if x == kind { return .None } }
+    let out = PictureLink { alt: i + 2, alt_end: k, url: from, url_end: end, end: shut + 1 }
+    if size_note(s, shut + 1, to) is .Some(n) { let (width, after) = n; out.width = width; out.end = after }
+    .Some(out)
+}
+
+/// A web address without its host, its query and its fragment: empty when it is only a host.
+priv fn web_path(url: str) -> str {
+    let b: [u8] = url
+    let i: u64 = 0
+    let slashes: u64 = 0
+    let from = b.len()
+    let to = b.len()
+    while i < b.len() {
+        if b[i] == '/' { slashes += 1; if slashes == 3 { from = i } }
+        if b[i] == '?' || b[i] == '#' { to = i; break }
+        i += 1
+    }
+    if from < to { url[from..to].clone() } else { "" }
+}
+
+/// Logseq's note of a picture's size, `{:height 158, :width 300}`: its width, and where it ends.
+priv fn size_note(s: [u8], i: u64, to: u64) -> Option<(u64, u64)> {
+    if i + 1 >= to || s[i] != '{' || s[i + 1] != ':' { return .None }
+    let end = std.bytes.find_byte(s, i, std.num.min(to, i + 120), '}')
+    if end >= std.num.min(to, i + 120) { return .None }
+    let words = std.text.split_whitespace(text_of(s[i + 1..end]).replace(",", " "))
+    let width: u64 = 0
+    let sized = false
+    for k in 0..words.len() {
+        if words[k] != ":width" && words[k] != ":height" { continue }
+        sized = true
+        if words[k] == ":height" || k + 1 >= words.len() { continue }
+        let n: u64 = 0
+        let digits: [u8] = words[k + 1]
+        for c in digits { if c < '0' || c > '9' || n > 100_000 { break }; n = n * 10 + (c - '0').to_u64() }
+        width = n
+    }
+    if sized { .Some((width, end + 1)) } else { .None }
+}
+
+/// An address as the file name it stands for: `%20` is a space, and a mark after a `\` is itself.
+pub fn unescaped(url: str) -> str {
+    let b: [u8] = url
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == '%' && i + 2 < b.len() {
+            let (hi, lo) = (hex_of(b[i + 1]), hex_of(b[i + 2]))
+            if hi < 16 && lo < 16 && hi + lo > 0 { out.push(hi * 16 + lo); i += 3; continue }
+        }
+        if b[i] == '\\' && i + 1 < b.len() && b[i + 1] > ' ' && b[i + 1] < 128 && !is_word_char(b[i + 1].to_u32()) { i += 1 }
+        out.push(b[i])
+        i += 1
+    }
+    try { std.text.from_utf8(out)? } catch { _ => url.clone() }
+}
+
+/// Words without the `\\` before a mark that is itself.
+pub fn unescaped_marks(s: str) -> str {
+    let b: [u8] = s
+    let out: Vec<u8> = []
+    for i in 0..b.len() { if b[i] == '\\' && i + 1 < b.len() && b[i + 1] > ' ' && b[i + 1] < 128 && !is_word_char(b[i + 1].to_u32()) { continue }; out.push(b[i]) }
+    text_of(out)
+}
+
+priv fn hex_of(c: u8) -> u8 {
+    if c >= '0' && c <= '9' { c - '0' } else if c | 0x20u8 >= 'a' && c | 0x20u8 <= 'f' { (c | 0x20u8) - 'a' + 10 } else { 16 }
+}
+
+/// The file an address on a page means: beside the page's file in `dir`, or in the notes folder
+/// `root` for one that starts at `assets/`. Err, with the path, when it is not in the notes folder.
+pub fn picture_file(root: str, dir: str, url: str) -> Result<str, str> {
+    let path = unescaped(url)
+    let low = lower(path)
+    if low.starts_with("file://") { path = path[7..].clone() }
+    let full = if path.starts_with("/assets/") { "$root$path" } else if path.starts_with("/") { path.clone() } else if path.starts_with("assets/") { "$root/$path" } else { "$dir/$path" }
+    let at: Vec<str> = []
+    for part in std.text.split(full, "/") {
+        if part.len() == 0 || part == "." { continue }
+        if part == ".." { let _ = at.try_pop(); continue }
+        at.push(part.clone())
+    }
+    let whole = "/${std.text.join(at, "/")}"
+    let top = if root.ends_with("/") { root.clone() } else { "$root/" }
+    if whole.starts_with(top) { .Ok(whole) } else { .Err(path) }
+}
+
+test "a picture is read whole, and other attachments are left" {
+    let cases: [(str, bool)] = [
+        ("![a](../assets/a.png)", true), ("![](a.png)", true), ("![a [b] c](../assets/a (1).png)", true), ("![a](<../assets/a b.png>)", true)
+        ("![a](a.png \"A (title)\")", true), ("![a](a.png){:height 158, :width 300}", true), ("![a](https://a.com/x)", true), ("![a](https://a.com/x.png?w=1.pdf)", true)
+        ("![a](a)", true), ("![a](x.svg)", true), ("![a\\]b](a.png)", true)
+        ("![a](a.pdf)", false), ("![a](A.MP4)", false), ("![a](https://a.com/a.mov?x)", false), ("![a](data:image/png;base64,AA)", false)
+        ("![a]()", false), ("![a](a.png", false), ("![a] (a.png)", false), ("![[a]](a.png)", false), ("![a", false), ("![a\\", false), ("![a](\\", false), ("[a](a.png)", false), ("![a](<a.png)", false)
+    ]
+    for c in cases {
+        let (text, want) = c
+        let got = picture_link(text, 0, text.len())
+        let whole = if got is .Some(l) { l.end == text.len() } else { false }
+        assert whole == want
+        if got is .Some(l) { assert text[l.url..l.url_end].len() > 0 }
+    }
+    let sized = "![a](a.png){:height 158, :width 300} b"
+    let l = picture_link(sized, 0, sized.len()) ?? return
+    assert l.width == 300 && l.end == sized.len() - 2
+    // Braces that do not say a size are words.
+    let w = picture_link("![a](a.png){:x}", 0, 15) ?? return
+    assert w.end == 11
+}
+
+test "an address is a file in the notes folder, or outside it" {
+    let cases: [(str, str)] = [
+        ("../assets/a.png", "/n/assets/a.png"), ("assets/a.png", "/n/assets/a.png"), ("/assets/a.png", "/n/assets/a.png"), ("a.png", "/n/pages/a.png")
+        ("../assets/a%20b.png", "/n/assets/a b.png"), ("../assets/%E5%BA%AD.png", "/n/assets/庭.png"), ("../assets/100%.png", "/n/assets/100%.png"), ("../assets/%00a.png", "/n/assets/%00a.png")
+        ("../assets/a\\(1\\).png", "/n/assets/a(1).png"), ("file:///n/assets/a.png", "/n/assets/a.png"), ("/n/x/../assets/a.png", "/n/assets/a.png")
+        ("../../secret.png", ""), ("/Users/sam/tap.png", ""), ("file:///etc/a.png", ""), ("/n2/a.png", ""), ("../assets/%2e%2e/%2e%2e/a.png", "")
+    ]
+    for c in cases {
+        let (url, want) = c
+        let got = match picture_file("/n", "/n/pages", url) { .Ok(p) => p, .Err(_) => "" }
+        assert got == want
+    }
+    assert is_picture_name("/a.b/X.JPeG") && !is_picture_name("/a.png/x") && !is_picture_name(".png")
+}

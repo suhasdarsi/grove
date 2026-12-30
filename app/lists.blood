@@ -11,7 +11,7 @@ pub fn App.is_tag(mut a: App, p: u32) -> bool {
 
 /// A block's text as one readable line: no marks, no tags of its own.
 pub fn plain_line(s: str) -> str {
-    let line = grove.core.first_line(s).to_owned()
+    let line = without_pictures(grove.core.first_line(s).to_owned())
     let m = marker(line).len()
     let from = lead(line)
     if from < m { from = m }

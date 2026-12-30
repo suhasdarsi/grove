@@ -108,7 +108,7 @@ fn App.one_line(mut a: App, text: str, room: f32) -> bool {
     }
     if kinds & OPEN != 0 {
         for i in 1..n {
-            if b[i - 1] == '(' && b[i] == '(' || b[i - 1] == '[' && b[i] == '#' { return false }
+            if b[i - 1] == '(' && b[i] == '(' || b[i - 1] == '[' && b[i] == '#' || b[i - 1] == '!' && b[i] == '[' { return false }
             if b[i - 1] == '[' && b[i] == '[' { w += icon_room(a.widest.size) }
         }
     }

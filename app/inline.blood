@@ -3,7 +3,7 @@
 namespace grove.app
 
 @derive(Copy, Eq, Show)
-pub enum Tok { Plain, Punct, Code, Fence, FenceMark, Link, Tag, Marker, Priority, BlockRef, Web, Url }
+pub enum Tok { Plain, Punct, Code, Fence, FenceMark, Link, Tag, Marker, Priority, BlockRef, Web, Url, Picture }
 
 const BOLD: u8 = 1
 const ITALIC: u8 = 2
@@ -12,7 +12,8 @@ const HIGHLIGHT: u8 = 8
 
 /// A run of the source, in bytes. `target` is what a link or tag, and its brackets, names, or
 /// the id a block reference names. `Web` is the words of a link that opens outside Twig, and
-/// `Url` its address where that is not its words.
+/// `Url` its address where that is not its words. `Picture` is all of a picture's Markdown, with a
+/// target only where it is on the web.
 @derive(Eq, Show)
 pub struct Token { start: u64, end: u64, kind: Tok, style: u8 = 0, target: str = "" }
 
@@ -141,6 +142,16 @@ priv fn Scan.range(c: Scan, from: u64, to: u64, style: u8, mut out: Vec<Token>) 
             plain = i
             continue
         }
+        if ch == '!' && i + 1 < to && b[i + 1] == '[' {
+            if grove.core.picture_link(c.src, i, to) is .Some(l) {
+                put_plain(mut out, plain, i, style)
+                let url = c.src[l.url..l.url_end].clone()
+                out.push(Token { start: i, end: l.end, kind: .Picture, style, target: if grove.core.is_web(url) { url } else { "" } })
+                i = l.end
+                plain = i
+                continue
+            }
+        }
         if ch == '[' {
             if grove.core.web_link(c.src, i, to) is .Some(l) {
                 put_plain(mut out, plain, i, style)
@@ -149,7 +160,7 @@ priv fn Scan.range(c: Scan, from: u64, to: u64, style: u8, mut out: Vec<Token>) 
                 let words: Vec<Token> = []
                 c.range(i + 1, l.text_end, style, mut words)
                 if image {
-                    // A picture is not drawn: its Markdown is what shows.
+                    // Another kind of attachment is not drawn: its Markdown is what shows.
                     put_plain(mut out, i, i + 1, style)
                     for t in words { out.push(if t.kind == .Web { Token { kind: .Plain, target: "", ..t.clone() } } else { t.clone() }) }
                     put_plain(mut out, l.text_end, l.end, style)
@@ -269,6 +280,7 @@ pub fn link_at(s: str, i: u64) -> Option<Target> {
 
 /// A bracket is its link's kind.
 priv fn linked_kind(toks: [Token], k: u64) -> Tok {
+    if toks[k].kind == Tok.Picture { return .Web }
     if toks[k].kind != Tok.Punct { return toks[k].kind }
     for j in (if k > 0 { k - 1 } else { 0 })..(if k + 2 < toks.len() { k + 2 } else { toks.len() }) {
         if toks[j].kind != Tok.Punct && toks[j].target == toks[k].target { return toks[j].kind }
@@ -428,6 +440,15 @@ pub fn rest_runs(s: str, l: Look, base: Base, resolve: (str) -> str, named: (str
             }
             .Web => { r.ink = p.link; r.underline = true }
             .Url => continue
+            .Picture => {
+                // As it is in one line; a block of its own draws it (`pictures.blood`).
+                if grove.core.picture_link(s, t.start, t.end) is .Some(l) { r.text = picture_name(s, l) }
+                r.target = ""
+                r.bg = Ink {}
+                r.icon = "tag:image"
+                r.icon_ink = p.text2
+                r.icon_w = icon_room(r.size)
+            }
             .Tag => {
                 let n = named(t.target)
                 r.text = no_break(n.name)
@@ -442,7 +463,8 @@ pub fn rest_runs(s: str, l: Look, base: Base, resolve: (str) -> str, named: (str
             }
             .BlockRef => {
                 let got = resolve(t.target)
-                if got.len() > 0 { r.text = got }
+                if got.len() > 0 { r.text = without_pictures(got) }
+                if starts_with_picture(got) { r.icon = "tag:image"; r.icon_ink = p.text2; r.icon_w = icon_room(r.size) }
                 r.ink = p.text2
                 r.bg = p.hover
                 r.radius = 4.0
@@ -488,7 +510,7 @@ pub fn edit_runs(s: str, l: Look, base: Base, lo: u64, hi: u64) -> Vec<Run> {
             .FenceMark => { r.kind = .Fence; r.ink = p.text2 }
             .Priority | .Code | .BlockRef | .Fence | .Marker => r.ink = p.text2
             .Link | .Web => r.ink = p.link
-            .Url => r.ink = p.text2
+            .Url | .Picture => r.ink = p.text2
             .Tag => r.ink = p.tag
             _ => {}
         }

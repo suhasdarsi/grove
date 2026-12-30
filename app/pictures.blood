@@ -1,0 +1,400 @@
+/// Pictures in notes: what each file named by a `![](…)` holds, how large it is drawn, and what is
+/// said in place of one that cannot be. The layout knows only facts; [[App.look_at_pictures]]
+/// reads them from the disk. Their pixels are the window's (`photos.blood`), and only those near
+/// the screen are held.
+namespace grove.app
+
+/// What came of looking at a picture's file, the first ones as `mac/pictures.m` numbers them.
+@derive(Copy, Eq, Show)
+pub enum Sight { Ready, Missing, Pixels, Heavy, Damaged, Format, Barred, Cloud, Outside, Web, Unknown }
+
+const SIGHTS: [Sight; 8] = [Sight.Ready, Sight.Missing, Sight.Pixels, Sight.Heavy, Sight.Damaged, Sight.Format, Sight.Barred, Sight.Cloud]
+
+/// A picture's file as it was seen: its size as shown, its bytes, and the mark that changes when it does.
+@derive(Copy, Eq, Show)
+pub struct PicFact { what: Sight, w: f32 = 0.0, h: f32 = 0.0, bytes: f64 = 0.0, mark: u64 = 0 }
+
+/// A picture in a laid text, or the panel that says why it is not there: then `icon` is the panel's.
+/// `src` is the byte after its Markdown.
+pub struct PicSpot { at: Area, src: u64, path: str = "", mark: u64 = 0, icon: str = "" }
+
+pub struct Pictures {
+    known: Map<str, PicFact> = Map.new<str, PicFact>()
+    /// Laid before anything was known of them.
+    asked: Vec<str> = []
+    look_at: i64 = 0
+}
+
+const PIC_TALL: f32 = 480.0
+/// The room over and under a picture.
+const PIC_GAP: f32 = 6.0
+const CARD_WIDE: f32 = 420.0
+/// Where a panel's words start, and what is left after them.
+const CARD_LEFT: f32 = 40.0
+const CARD_RIGHT: f32 = 14.0
+const CARD_PAD: f32 = 10.0
+/// The panel number that says a [[Pic]] is a picture of a file, not a diagram's.
+const PHOTO: u64 = 1_000_000
+
+/// The words of a picture in one line: its own, or its file's name.
+fn picture_name(s: str, l: grove.core.PictureLink) -> str {
+    let alt = grove.core.trim(grove.core.unescaped_marks(s[l.alt..l.alt_end])).to_owned()
+    if alt.len() > 0 { alt } else { file_of(s[l.url..l.url_end].clone()) }
+}
+
+/// The last part of a picture's address: a file's name, or a web page's host when it has no other.
+fn file_of(url: str) -> str {
+    let path = if grove.core.is_web(url) { url.clone() } else { grove.core.unescaped(url) }
+    if grove.core.is_web(url) { for i in 0..path.len() { if byte_at(path, i) == '?' || byte_at(path, i) == '#' { path = path[..i].clone(); break } } }
+    while path.ends_with("/") { path = path[..path.len() - 1].clone() }
+    let b: [u8] = path
+    let i = b.len()
+    while i > 0 && b[i - 1] != '/' { i -= 1 }
+    path[i..].clone()
+}
+
+/// A line with its pictures' names in place of their Markdown.
+fn without_pictures(s: str) -> str {
+    if !s.contains("![") { return s.clone() }
+    let out = ""
+    let from: u64 = 0
+    for t in tokenize(s) {
+        if t.kind != .Picture { continue }
+        let .Some(l) = grove.core.picture_link(s, t.start, t.end) else { continue }
+        out.push(s[from..t.start])
+        out.push(picture_name(s, l))
+        from = t.end
+    }
+    out.push(s[from..])
+    out
+}
+
+/// Whether a line begins with a picture, its task marker aside.
+fn starts_with_picture(s: str) -> bool {
+    if !s.contains("![") { return false }
+    let from = lead(s)
+    for t in tokenize(s) {
+        if t.kind == .Picture { return true }
+        if t.end > from && grove.core.trim(s[(if t.start < from { from } else { t.start })..t.end]).len() > 0 { return false }
+    }
+    false
+}
+
+/// How large a picture of `w` by `h` pixels is drawn: a point for each, in the room there is and no
+/// taller than [[PIC_TALL]], as wide as Logseq's note says when there is one, never enlarged.
+fn picture_size(w: f32, h: f32, said: u64, room: f32) -> (f32, f32) {
+    let s = std.f32.min(1.0, std.f32.min(room / w, PIC_TALL / h))
+    if said > 0 { s = std.f32.min(s, said.to_f32() / w) }
+    (std.f32.max(4.0, std.f32.round(w * s)), std.f32.max(4.0, std.f32.round(h * s)))
+}
+
+/// The folder a page's file is in: what an address on it is beside.
+fn App.folder_of(a: App, page: u32) -> str {
+    let p = a.g.pages[page.to_u64()]
+    let cut = std.text.find_byte_in(p.file, 0, p.file.len(), '/')
+    "${a.g.dir}/${if cut < p.file.len() { p.file[..cut].clone() } else if p.journal { "journals" } else { "pages" }}"
+}
+
+/// What is known of a picture, and its path; asked for when nothing is.
+fn App.picture_fact(mut a: App, page: u32, url: str) -> (PicFact, str) {
+    let (f, path) = a.picture_known(page, url)
+    if f.what == .Unknown {
+        for x in a.pictures.asked { if x == path { return (f, path) } }
+        a.pictures.asked.push(path.clone())
+    }
+    (f, path)
+}
+
+fn App.picture_known(a: App, page: u32, url: str) -> (PicFact, str) {
+    if grove.core.is_web(url) { return (PicFact { what: .Web }, "") }
+    match grove.core.picture_file(a.g.dir, a.folder_of(page), url) {
+        .Err(path) => (PicFact { what: .Outside }, path)
+        .Ok(path) => (a.pictures.known.get_cloned(path) ?? PicFact { what: .Unknown }, path)
+    }
+}
+
+/// A number of millions, no part of one left out.
+fn millions(n: f64) -> str { "${std.f64.ceil(n / 1.0e6).to_u64()}" }
+
+/// What a panel says of a picture that is not drawn: a title, and why.
+fn App.picture_trouble(a: App, f: PicFact, path: str, url: str) -> (str, str) {
+    let name = file_of(if path.len() > 0 { path } else { url })
+    let root = "${a.g.dir}/"
+    match f.what {
+        .Pixels => ("Picture too large to show", "$name is ${millions(f.w.to_f64() * f.h.to_f64())} megapixels. Twig shows up to 64.")
+        .Heavy => ("Picture too large to show", "$name is ${millions(f.bytes)} MB. Twig shows up to 50 MB.")
+        .Damaged => ("Picture can’t be read", "$name is damaged or is not a picture.")
+        .Format => { let end = std.text.upper(grove.core.name_end(path)); ("Picture can’t be shown", if end.len() > 0 && end.len() < 8 { "Twig does not show $end files." } else { "Twig does not show files of this kind." }) }
+        .Barred => ("Picture can’t be opened", "Twig is not allowed to read $name.")
+        .Cloud => ("Picture is still in iCloud", "$name shows here once it has downloaded. Download it in Finder to see it sooner.")
+        .Outside => ("Picture is outside your notes folder", path.clone())
+        .Web => ("Picture on the web", "${host_of(url)}, not loaded. ")
+        _ => ("Picture not found", if path.starts_with(root) { path[root.len()..].clone() } else { path.clone() })
+    }
+}
+
+/// A run of a panel's words.
+fn App.card_run(a: App, text: str, src: u64, weight: u32, ink: Ink) -> Run {
+    let st = a.look.ts.ui
+    Run { text: text.clone(), src0: src, src1: src, face: a.look.face(st.family, weight), size: st.size, ink }
+}
+
+/// Puts a picture's place, or its panel, under what is laid: a line of its own, on which the caret
+/// stands after the link.
+fn App.put_picture(mut a: App, mut out: Laid, page: u32, url: str, said: u64, src: u64, width: f32) {
+    let (f, path) = a.picture_fact(page, url)
+    let top = out.tall
+    let after: Vec<Stop> = [Stop { x: 0.0, src }]
+    if f.what == .Ready {
+        let (w, h) = picture_size(f.w, f.h, said, width)
+        out.lines.push(Line { pieces: [], stops: after, w: 0.0, top, h })
+        out.shots.push(PicSpot { at: Area { x: 0.0, y: top, w, h }, src, path, mark: f.mark })
+        out.tall += h
+        return
+    }
+    let line = a.look.ts.ui.line
+    let wide = std.f32.min(width, CARD_WIDE)
+    let words: Vec<Run> = []
+    if f.what != .Unknown {
+        let (title, why) = a.picture_trouble(f, path, url)
+        words.push(a.card_run("$title\n", src, 500, a.look.pal.text))
+        words.push(a.card_run(why, src, 400, a.look.pal.text2))
+        if f.what == .Web {
+            let open = a.card_run(no_break("Open in browser"), src, 400, a.look.pal.link)
+            open.kind = .Web
+            open.target = url.clone()
+            open.underline = true
+            words.push(move open)
+        }
+    }
+    let l = lay(mut a.m, move words, std.f32.max(60.0, wide - CARD_LEFT - CARD_RIGHT), line)
+    for i in 0..l.lines.len() {
+        l.lines[i].stops = after.clone()
+        l.lines[i].w += CARD_LEFT
+        for k in 0..l.lines[i].pieces.len() { l.lines[i].pieces[k].x += CARD_LEFT }
+    }
+    let h = l.tall + 2.0 * CARD_PAD
+    out.tall += CARD_PAD
+    out.put(move l)
+    out.tall += CARD_PAD
+    out.shots.push(PicSpot { at: Area { x: 0.0, y: top, w: wide, h }, src, path, mark: f.mark, icon: if f.what == .Cloud { "tag:cloud" } else if f.what == .Unknown { "" } else { "tag:image" } })
+}
+
+/// Lines put under those there are.
+fn Laid.put(mut l: Laid, move more: Laid) {
+    let (runs, lines) = (l.runs.len(), l.lines.len())
+    for r in more.runs { l.runs.push(r.clone()) }
+    for x in more.lines {
+        let line = x.clone()
+        line.top += l.tall
+        for k in 0..line.pieces.len() { line.pieces[k].run += runs }
+        l.lines.push(move line)
+    }
+    for p in more.pics { l.pics.push(Placed { line: p.line + lines, key: p.key.clone() }) }
+    l.tall += more.tall
+}
+
+/// The words between pictures without the white space that joined them to the pictures.
+fn trimmed_runs(move runs: Vec<Run>) -> Vec<Run> {
+    while runs.len() > 0 {
+        let r = runs[0].clone()
+        if r.text.len() != r.src1 - r.src0 || r.icon.len() > 0 { break }
+        let cut = r.text.len() - r.text.trim_start().len()
+        if cut == 0 { break }
+        if cut < r.text.len() { runs[0].text = r.text[cut..].clone(); runs[0].src0 += cut; break }
+        let _ = runs.try_remove(0)
+    }
+    while runs.len() > 0 {
+        let k = runs.len() - 1
+        let r = runs[k].clone()
+        if r.text.len() != r.src1 - r.src0 || r.icon.len() > 0 { break }
+        let n = r.text.trim_end().len()
+        if n == r.text.len() { break }
+        if n > 0 { runs[k].text = r.text[..n].clone(); runs[k].src1 = r.src0 + n; break }
+        let _ = runs.try_pop()
+    }
+    runs
+}
+
+/// Lays a text at rest with its pictures and diagrams in their places, each picture on a line of
+/// its own: the words before it over it, and those after it under it.
+fn App.lay_with_pictures(mut a: App, page: u32, text: str, move runs: Vec<Run>, width: f32, line_h: f32) -> Laid {
+    let any = false
+    for r in runs { if r.kind == .Picture { any = true } }
+    if !any { return a.lay_pictured(text, move runs, width, line_h) }
+    let out = Laid { runs: [], lines: [], line_h }
+    let part: Vec<Run> = []
+    let gap = false
+    for k in 0..runs.len() + 1 {
+        if k < runs.len() { if runs[k].kind != .Picture { part.push(runs[k].clone()); continue } }
+        let words = trimmed_runs(move part)
+        part = []
+        if words.len() > 0 {
+            let l = a.lay_pictured(text, move words, width, line_h)
+            out.put(move l)
+            gap = false
+        }
+        if k == runs.len() { break }
+        let (from, to) = (runs[k].src0, runs[k].src1)
+        let .Some(l) = grove.core.picture_link(text, from, to) else { continue }
+        if !gap { out.tall += PIC_GAP }
+        gap = true
+        a.put_picture(mut out, page, text[l.url..l.url_end].clone(), l.width, to, width)
+        out.tall += PIC_GAP
+    }
+    out
+}
+
+/// Under a text being written, the pictures it has: no panel comes up for an address half typed.
+fn App.put_under(mut a: App, mut l: Laid, page: u32, text: str, width: f32) {
+    if !text.contains("![") { return }
+    for t in tokenize(text) {
+        if t.kind != .Picture { continue }
+        let .Some(link) = grove.core.picture_link(text, t.start, t.end) else { continue }
+        let (f, path) = a.picture_fact(page, text[link.url..link.url_end].clone())
+        if f.what != .Ready { continue }
+        let (w, h) = picture_size(f.w, f.h, link.width, width)
+        if l.shots.len() == 0 { l.tall += PIC_GAP }
+        l.shots.push(PicSpot { at: Area { x: 0.0, y: l.tall, w, h }, src: t.end, path, mark: f.mark })
+        l.tall += h + PIC_GAP
+    }
+}
+
+/// A shot as the window draws it: inside its rim.
+fn PicSpot.pic(s: PicSpot, x: f32, y: f32) -> Pic { Pic { x: x + 1.0, y: y + 1.0, w: s.at.w - 2.0, h: s.at.h - 2.0, key: "${s.mark} ${s.path}", panel: PHOTO } }
+
+fn App.paint_shots(mut a: App, l: Laid, x: f32, y: f32) {
+    let p = a.look.pal
+    for s in l.shots {
+        let top = std.f32.round(y + s.at.y)
+        if top > a.h || top + s.at.h < 0.0 { continue }
+        if s.path.len() > 0 && s.icon.len() == 0 && s.mark > 0 {
+            // Its place has a rim and a ground of its own while its pixels are on their way.
+            a.frame.rim(x, top, s.at.w, s.at.h, p.panel(), 6.0, p.border)
+            a.frame.pic(s.pic(x, top))
+            continue
+        }
+        a.frame.rect(x, top, s.at.w, s.at.h, p.panel(), 8.0)
+        if s.icon.len() > 0 { a.frame.icon(x + 12.0, top + CARD_PAD + 1.0, 16.0, s.icon, p.text2) }
+    }
+}
+
+/// Puts the colour of a chosen block over its pictures.
+fn App.wash_shots(mut a: App, r: Row, cx: f32, top: f32) {
+    let shots = a.laid[r.laid.to_u64()].shots.clone()
+    if shots.len() == 0 { return }
+    a.frame.layer(a.frame.top_clip())
+    for s in shots { if s.icon.len() == 0 { a.frame.rect(cx + r.tx, std.f32.round(top + r.ty + s.at.y), s.at.w, s.at.h, a.look.pal.selection, 6.0) } }
+}
+
+/// The pictures of the note at hand within a window's height of what is seen: those to have ready.
+fn App.note_near(mut a: App) {
+    let (from, to) = (a.scroll - a.h, a.scroll + 2.0 * a.h)
+    for i in 0..a.rows.len() {
+        let r = a.rows[i]
+        if r.y > to { break }
+        if r.kind != .Block || r.laid == NONE || r.y + r.h < from { continue }
+        for s in a.laid[r.laid.to_u64()].shots {
+            let y = r.y + r.ty + s.at.y
+            if s.icon.len() == 0 && s.mark > 0 && y <= to && y + s.at.h >= from { a.frame.near.push(s.pic(0.0, 0.0)) }
+        }
+    }
+}
+
+// ---- the disk
+
+fn seen_picture(path: str) -> PicFact needs { NativeSys } {
+    let size: Vec<f64> = Vec.filled(3, 0.0)
+    let mark: Vec<u64> = Vec.filled(1, 0)
+    let n = NativeSys.picture_look(c_text(path), mut size, mut mark)
+    PicFact { what: if n < SIGHTS.len() { SIGHTS[n] } else { .Damaged }, w: size[0].to_f32(), h: size[1].to_f32(), bytes: size[2], mark: mark[0] }
+}
+
+/// Reads what the layout asked about, and now and then whether a picture on the screen's notes
+/// changed, came or went. True when the note has to be drawn again.
+fn App.look_at_pictures(mut a: App) -> bool needs { NativeSys } {
+    let news = false
+    if a.pictures.asked.len() > 0 {
+        let list = move a.pictures.asked
+        a.pictures.asked = []
+        for path in list { a.pictures.known.insert(path.clone(), seen_picture(path)) }
+        news = true
+    }
+    if a.now >= a.pictures.look_at || a.pictures.look_at > a.now + WATCH_MS {
+        a.pictures.look_at = a.now + WATCH_MS
+        for x in a.pictures_shown() {
+            let (path, mark) = x
+            if NativeSys.picture_mark(c_text(path)) == mark { continue }
+            a.pictures.known.insert(path.clone(), seen_picture(path))
+            news = true
+        }
+    }
+    if news { a.lay_again() }
+    news
+}
+
+/// The files of the pictures on the rows of every sheet, with the marks they were laid with.
+fn App.pictures_shown(a: App) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    let seen: Map<str, bool> = Map.new<str, bool>()
+    a.pictures_on(a.rows, mut out, mut seen)
+    for i in 0..a.sheets.len() { if i != a.at { a.pictures_on(a.sheets[i].rows, mut out, mut seen) } }
+    out
+}
+
+fn App.pictures_on(a: App, rows: [Row], mut out: Vec<(str, u64)>, mut seen: Map<str, bool>) {
+    for r in rows {
+        if r.laid == NONE || r.laid.to_u64() >= a.laid.len() { continue }
+        for s in a.laid[r.laid.to_u64()].shots {
+            // One outside the notes folder is not looked at.
+            if !s.path.starts_with(a.g.dir) || seen.get_cloned(s.path) is .Some(_) { continue }
+            seen.insert(s.path.clone(), true)
+            out.push((s.path.clone(), s.mark))
+        }
+    }
+}
+
+/// Lays the note again, the first row in sight staying where it is.
+fn App.lay_again(mut a: App) {
+    let at = NONE.to_u64()
+    for i in 0..a.rows.len() { if a.rows[i].y + a.rows[i].h > a.scroll + a.top_h() { at = i; break } }
+    let (n, was) = (a.rows.len(), if at < a.rows.len() { a.rows[at].y } else { 0.0 })
+    a.forget_layout()
+    if a.scroll <= 0.0 || at >= n { return }
+    a.layout()
+    if a.rows.len() == n { a.scroll += a.rows[at].y - was }
+}
+
+/// A picture whose pixels could not be made after all: it says so from now on.
+fn App.picture_failed(mut a: App, path: str) {
+    let .Some(f) = a.pictures.known.get_cloned(path) else { return }
+    f.what = .Damaged
+    a.pictures.known.insert(path.clone(), f)
+    a.lay_again()
+}
+
+// ---- in words
+
+/// A picture as a screen reader is told of it.
+fn App.picture_said(a: App, page: u32, s: str, l: grove.core.PictureLink) -> str {
+    let url = s[l.url..l.url_end].clone()
+    let (f, path) = a.picture_known(page, url)
+    if f.what == .Ready || f.what == .Unknown { return "Picture, ${picture_name(s, l)}" }
+    let (title, _) = a.picture_trouble(f, path, url)
+    "$title, ${if f.what == .Web { host_of(url) } else { file_of(url) }}"
+}
+
+/// A block's text in words, its pictures among them.
+fn App.words_with_pictures(a: App, page: u32, text: str) -> str {
+    if !text.contains("![") { return a.words_of(text) }
+    let out = ""
+    let from: u64 = 0
+    for t in tokenize(text) {
+        if t.kind != .Picture { continue }
+        let .Some(l) = grove.core.picture_link(text, t.start, t.end) else { continue }
+        out = after_name(out, grove.core.trim(a.words_of(text[from..t.start].clone())).to_owned())
+        out = after_name(out, a.picture_said(page, text, l))
+        from = t.end
+    }
+    after_name(out, grove.core.trim(a.words_of(text[from..].clone())).to_owned())
+}

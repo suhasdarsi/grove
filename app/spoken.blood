@@ -102,7 +102,7 @@ fn App.block_said(a: App, r: Row) -> str {
     let body = grove.core.trim(line[m.len()..]).to_owned()
     let words = if text.starts_with("```mermaid") { "Mermaid diagram" }
         else if text.starts_with("```") { let lines = std.text.split(text, "\n"); after_name("Code", if lines.len() > 1 { lines[1].clone() } else { "" }) }
-        else { a.words_of(text) }
+        else { a.words_with_pictures(r.page, text) }
     if words.len() == 0 { words = "Empty block" }
     let level = prefix_of(text).level
     if level > 0 { words = after_name(words, "heading $level") }

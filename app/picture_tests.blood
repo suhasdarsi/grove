@@ -1,0 +1,276 @@
+/// Pictures in notes, over a temporary folder: what is drawn for each state of a file, and
+/// pasting and dropping with undo. The clipboard here is a pasteboard of the test's own.
+namespace grove.app
+
+/// A picture of one colour as a PNG.
+fn png_of(w: u32, h: u32) -> Vec<u8> {
+    let px: Vec<u8> = []
+    for _ in 0..w * h { px.push(208); px.push(64); px.push(48); px.push(255) }
+    image.png_encode(image.Image { w, h, pixels: move px }) ?? []
+}
+
+/// The head of a bitmap that says a size, with few of its pixels.
+fn head_of(w: u32, h: u32) -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled(154, 0u8)
+    out[0] = 'B'
+    out[1] = 'M'
+    for x in [(2u64, 154u32), (10, 54), (14, 40), (18, w), (22, h), (26, 1 + 24 * 65536)] { let (at, n) = x; for k in 0..4u32 { out[at + k.to_u64()] = ((n >> (8 * k)) & 255).to_u8() } }
+    out
+}
+
+fn put_raw(path: str, data: Vec<u8>) needs { World } fails { grove.core.Error } {
+    grove.core.make_dirs(grove.core.parent_dir(path))?
+    if (try std.sys.Fs.write(path, data)) is .Err(e) { fail grove.core.Error.new(e.kind.message()) }
+}
+
+fn run_tool(tool: str, args: Vec<str>) needs { World } {
+    let c = std.sys.command(tool)
+    for x in args { std.sys.arg(mut c, x) }
+    let _: Option<std.sys.Output> = try std.sys.Process.run(c)
+}
+
+/// Draws as the window does: what the files hold is read, and the note drawn again.
+fn Sit.look(mut h: Sit) needs { World, NativeSys } {
+    h.go()
+    for _ in 0..4 { if !h.a.look_at_pictures() { break }; h.a.paint() }
+}
+
+/// The spots on the note's rows, with the words of each panel.
+fn Sit.spots(h: Sit) -> Vec<PicSpot> {
+    let out: Vec<PicSpot> = []
+    for r in h.a.rows { if r.laid != NONE { for s in h.a.laid[r.laid.to_u64()].shots { out.push(s.clone()) } } }
+    out
+}
+
+fn page_with(text: str) -> Vec<(str, str)> { [("pages/p.md", text.clone())] }
+
+/// What the panels of a page say, a line for each piece of them.
+fn Sit.panels(h: Sit) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in h.a.rows {
+        if r.laid == NONE { continue }
+        let l = h.a.laid[r.laid.to_u64()]
+        for s in l.shots {
+            if s.icon.len() == 0 { continue }
+            let said = ""
+            for x in l.lines { if x.top >= s.at.y && x.top < s.at.y + s.at.h { for p in x.pieces { if said.len() > 0 && !said.ends_with(" ") { said.push(" ") }; said.push(p.text) } } }
+            out.push(said.replace("\u{a0}", " "))
+        }
+    }
+    out
+}
+
+test "each file is a picture, or a panel that says why not" {
+    provide { World, NativeSys } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let names = ["ok.png", "ok.tiff", "ok.heic", "ok.jpg", "ok.gif", "gone.png", "wide.png", "torn.jpg", "empty.png", "note.svg", "locked.png", "beach.heic", "none", "folder.png"]
+        let text = ""
+        for n in names { text.push("- ![](../assets/$n)\n") }
+        text.push("- ![](/Users/sam/tap.png)\n- ![a](https://example.com/x.png)\n- ![](../../../out.png)\n- ![](assets/ok%2Epng)\n- ![film](../assets/a.mp4) ![paper](../assets/b.pdf)\n")
+        let h = begin(home, page_with(text))?
+        let assets = "${h.dir}/assets"
+        put_raw("$assets/ok.png", png_of(40, 30))?
+        for x in [("tiff", "ok.tiff"), ("heic", "ok.heic"), ("jpeg", "ok.jpg"), ("gif", "ok.gif")] { let (kind, name) = x; run_tool("/usr/bin/sips", ["-s", "format", kind.clone(), "$assets/ok.png", "--out", "$assets/$name"]) }
+        put_raw("$assets/wide.png", head_of(20_000, 12_000))?
+        put_raw("$assets/torn.jpg", [0u8, 1, 2, 3, 4, 5, 6, 7, 8, 9])?
+        put_raw("$assets/empty.png", [])?
+        grove.core.write_atomic("$assets/note.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>")?
+        put_raw("$assets/locked.png", png_of(4, 4))?
+        run_tool("/bin/chmod", ["000", "$assets/locked.png"])
+        put_raw("$assets/.beach.heic.icloud", [1])?
+        put_raw("$assets/none", png_of(4, 4))?
+        grove.core.make_dirs("$assets/folder.png")?
+        h.page("p")
+        h.look()
+        let drawn: Vec<str> = []
+        for s in h.spots() { if s.icon.len() == 0 { drawn.push(file_of(s.path)); assert s.mark > 0 } }
+        assert drawn == ["ok.png", "ok.tiff", "ok.heic", "ok.jpg", "ok.gif", "none", "ok.png"]
+        let said = h.panels()
+        let want = [
+            "Picture not found assets/gone.png"
+            "Picture too large to show wide.png is 240 megapixels. Twig shows up to 64."
+            "Picture can’t be read torn.jpg is damaged or is not a picture."
+            "Picture can’t be read empty.png is damaged or is not a picture."
+            "Picture can’t be shown Twig does not show SVG files."
+            "Picture can’t be opened Twig is not allowed to read locked.png."
+            "Picture is still in iCloud beach.heic shows here once it has downloaded. Download it in Finder to see it sooner."
+            "Picture not found assets/folder.png"
+            "Picture is outside your notes folder /Users/sam/tap.png"
+            "Picture on the web example.com, not loaded. Open in browser"
+            "Picture is outside your notes folder ../../../out.png"
+        ]
+        assert said.len() == want.len()
+        for i in 0..want.len() { assert said[i] == want[i] }
+        // What is on the web is never looked at: only a press on its link opens the browser.
+        for k in h.a.pictures.known.entries() { let (path, _) = k; assert path.starts_with(h.dir) }
+        assert h.a.todo.len() == 0
+        for i in 0..h.a.rows.len() { if h.a.rows[i].kind == .Block && h.a.text_of(h.a.rows[i].page, h.a.rows[i].block).starts_with("![a](https") { h.a.scroll = h.a.rows[i].y - 200.0 } }
+        // Another kind of attachment stays the text it is.
+        assert h.sees("![film](../assets/a.mp4)") && h.sees("![paper](../assets/b.pdf)")
+        assert h.word("Open") && h.opens() == ["https://example.com/x.png"] && h.a.edit is .None
+        // Nothing was written by opening it.
+        assert h.a.save(true) && h.file("pages/p.md") == text
+        run_tool("/bin/chmod", ["644", "$assets/locked.png"])
+    } }
+}
+
+test "a file of more than 50 MB is not read" {
+    provide { World, NativeSys } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, page_with("- ![](../assets/huge.jpg)\n"))?
+        put_raw("${h.dir}/assets/huge.jpg", [1])?
+        run_tool("/usr/bin/truncate", ["-s", "81500000", "${h.dir}/assets/huge.jpg"])
+        run_tool("/bin/dd", ["if=/dev/zero", "of=${h.dir}/assets/huge.jpg", "bs=1", "count=1", "seek=81499999", "conv=notrunc"])
+        h.page("p")
+        h.look()
+        assert h.panels() == ["Picture too large to show huge.jpg is 82 MB. Twig shows up to 50 MB."]
+    } }
+}
+
+test "a picture is on a line of its own, fitted and never enlarged" {
+    let cases: [(f32, f32, u64, f32, f32, f32)] = [
+        (300.0, 200.0, 0, 680.0, 300.0, 200.0), (1360.0, 400.0, 0, 680.0, 680.0, 200.0), (1000.0, 4000.0, 0, 680.0, 120.0, 480.0)
+        (300.0, 200.0, 150, 680.0, 150.0, 100.0), (300.0, 200.0, 900, 680.0, 300.0, 200.0), (1.0, 1.0, 0, 680.0, 4.0, 4.0)
+    ]
+    for c in cases { let (w, h, said, room, ww, hh) = c; let got = picture_size(w, h, said, room); assert got == (ww, hh) }
+    provide { World, NativeSys } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, page_with("- Before ![a](../assets/a.png) between\n  ![b](../assets/a.png){:height 5, :width 20} ![c](../assets/a.png) after\n- TODO ![d](../assets/a.png)\n- next\n"))?
+        put_raw("${h.dir}/assets/a.png", png_of(40, 30))?
+        h.page("p")
+        h.look()
+        let first = h.a.rows[h.a.row_of(h.a.page, block_with_words(h.a, "Before")) ?? 0].clone()
+        let l = h.a.laid[first.laid.to_u64()].clone()
+        let said: Vec<str> = []
+        for x in l.lines { let one = ""; for p in x.pieces { one.push(p.text) }; said.push(one) }
+        assert said == ["Before", "", "between", "", "", "after"]
+        assert [s.at.y for s in l.shots] == [32.0, 100.0, 121.0]
+        assert [s.at.w for s in l.shots] == [40.0, 20.0, 40.0]
+        for i in 1..l.lines.len() { assert l.lines[i].top >= l.lines[i - 1].top + l.lines[i - 1].h }
+        assert l.height() == 121.0 + 30.0 + 6.0 + 26.0
+        // A click on a picture writes its block, the caret after that picture's Markdown.
+        let text = h.a.text_of(first.page, first.block)
+        assert l.source(10.0, 40.0) == (std.text.find(text, " between") ?? 0)
+        assert l.source(500.0, 130.0) == (std.text.find(text, " after") ?? 0)
+        // While written the pictures are under all of the text, which is as it was typed.
+        h.a.edit_at(first.page, first.block, 3)
+        h.look()
+        let now = h.a.laid[h.a.rows[h.a.written_at].laid.to_u64()].clone()
+        assert now.shots.len() == 3 && now.shots[0].at.y == now.lines.len().to_f32() * 26.0 + 6.0
+        assert h.sees("![a](../assets/a.png)")
+        assert now.source(10.0, now.shots[1].at.y + 2.0) == (std.text.find(text, " ![c]") ?? 0)
+        // One not there says nothing while it is written.
+        h.type("![x](../assets/no.png)")
+        h.look()
+        assert h.panels().len() == 0
+        h.a.stop_editing()
+        h.look()
+        assert h.panels().len() == 1
+    } }
+}
+
+fn block_with_words(a: App, words: str) -> u32 { for r in a.rows { if r.kind == .Block { if a.text_of(r.page, r.block).starts_with(words) { return r.block } } }; NONE }
+
+test "one that was missing or in iCloud shows once its file is there, and one that changes is read again" {
+    provide { World, NativeSys } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, page_with("- ![a](../assets/a.png)\n- ![b](../assets/b.png)\n"))?
+        put_raw("${h.dir}/assets/.b.png.icloud", [1])?
+        h.page("p")
+        h.look()
+        assert h.panels().len() == 2
+        put_raw("${h.dir}/assets/a.png", png_of(40, 30))?
+        put_raw("${h.dir}/assets/b.png", png_of(50, 30))?
+        h.look()
+        assert h.panels().len() == 2
+        h.a.now += WATCH_MS + 1
+        assert h.a.look_at_pictures()
+        h.look()
+        assert [s.at.w for s in h.spots()] == [40.0, 50.0]
+        put_raw("${h.dir}/assets/a.png", png_of(60, 30))?
+        h.a.pictures.look_at = 0
+        h.look()
+        assert h.spots()[0].at.w == 60.0
+        // Its pixels could not be made: it says so, and not again until its file changes.
+        h.a.picture_failed("${h.dir}/assets/a.png")
+        h.look()
+        assert h.panels() == ["Picture can’t be read a.png is damaged or is not a picture."]
+        h.a.pictures.look_at = 0
+        h.look()
+        assert h.panels().len() == 1
+        put_raw("${h.dir}/assets/a.png", png_of(70, 30))?
+        h.a.pictures.look_at = 0
+        h.look()
+        assert h.panels().len() == 0 && h.spots()[0].at.w == 70.0
+    } }
+}
+
+test "of a page with 50 pictures only those near the screen are asked for" {
+    provide { World, NativeSys } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let text = ""
+        for i in 0..50 { text.push("- Picture number $i\n  ![](../assets/p$i.png)\n") }
+        let h = begin(home, page_with(text))?
+        for i in 0..50 { put_raw("${h.dir}/assets/p$i.png", png_of(300, 400))? }
+        h.page("p")
+        h.look()
+        assert h.spots().len() == 50
+        let near = h.a.frame.near.len()
+        assert near >= 2 && near <= 5
+        h.a.scroll = h.a.total / 2.0
+        h.a.paint()
+        assert h.a.frame.near.len() <= 7 && h.a.frame.near[0].key != h.spots()[0].pic(0.0, 0.0).key
+    } }
+}
+
+/// The pixels of a picture as the window gets them.
+fn made_pixels(path: str, w: u64, h: u64) -> Vec<u8> needs { NativeSys } {
+    NativeSys.picture_ask(c_text(path), 7, w, h, 4.0)
+    NativeSys.picture_wait()
+    let about: Vec<u64> = Vec.filled(4, 0)
+    if NativeSys.picture_next(mut about) == 0 { return [1] }
+    assert about[0] == 7
+    let px: Vec<u8> = Vec.filled(about[3], 0u8)
+    if px.len() > 0 { let _ = NativeSys.picture_take(mut px) }
+    px
+}
+
+test "pixels are made on white with round corners, and none of a torn file or one given up" {
+    provide { World, NativeSys } { provide { std.sys.Env.Test } {
+        let dir = made_home()?
+        // Clear all through: white shows.
+        let clear: Vec<u8> = Vec.filled(20 * 10 * 4, 0u8)
+        put_raw("$dir/clear.png", image.png_encode(image.Image { w: 20, h: 10, pixels: move clear }) ?? [])?
+        let px = made_pixels("$dir/clear.png", 40, 20)
+        assert px.len() == 3200 && px[3] == 0
+        let mid = (10 * 40 + 20) * 4
+        assert px[mid] == 255 && px[mid + 1] == 255 && px[mid + 3] == 255
+        put_raw("$dir/red.png", png_of(300, 300))?
+        let red = made_pixels("$dir/red.png", 20, 20)
+        let at = (10 * 20 + 10) * 4
+        assert red[at] > 200 && red[at + 1] < 80
+        // The torn file has its size, but not all of its pixels.
+        for kind in ["jpeg", "png"] {
+            run_tool("/usr/bin/sips", ["-s", "format", kind.clone(), "$dir/red.png", "--out", "$dir/x.$kind"])
+            let raw = grove.core.read_file("$dir/x.$kind")?
+            put_raw("$dir/torn.$kind", raw.view_of()[..raw.len() * 2 / 3].to_vec())?
+            assert seen_picture("$dir/torn.$kind").what == .Ready
+            assert made_pixels("$dir/torn.$kind", 20, 20).len() == 0
+        }
+        NativeSys.picture_ask(c_text("$dir/red.png"), 9, 20, 20, 4.0)
+        NativeSys.picture_drop(9)
+        NativeSys.picture_wait()
+        let about: Vec<u64> = Vec.filled(4, 0)
+        assert NativeSys.picture_next(mut about) == 0
+        // Turned as the camera says: this one lies on its side.
+        run_tool("/usr/bin/sips", ["-s", "format", "jpeg", "$dir/clear.png", "--out", "$dir/flat.jpg"])
+        let flat = grove.core.read_file("$dir/flat.jpg")?
+        let turned: Vec<u8> = [0xFFu8, 0xD8, 0xFF, 0xE1, 0, 34]
+        for c in b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0" { turned.push(c) }
+        for c in flat.view_of()[2..] { turned.push(c) }
+        put_raw("$dir/turned.jpg", turned)?
+        assert seen_picture("$dir/flat.jpg").w == 20.0
+        let side = seen_picture("$dir/turned.jpg")
+        assert side.w == 10.0 && side.h == 20.0
+    } }
+}

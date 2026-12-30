@@ -488,7 +488,8 @@ a net, not a guarantee. Recall matches words, not meaning.
 - Built and tested on macOS with Apple silicon only.
 - Twig gives VoiceOver names, values and the caret, but this has not yet been
   tried with VoiceOver itself.
-- Images and attachments show as their Markdown text: they are not drawn or
+- Pictures are drawn in notes up to 64 megapixels and 50 MB; SVG and pictures on
+  the web are not. Other attachments show as their Markdown text and are not
   opened.
 - Live queries are `#tag | Field = value` only; Logseq's `{{query}}` and
   advanced queries are kept in the file but not run. Whiteboards, PDFs,

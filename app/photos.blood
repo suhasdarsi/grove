@@ -1,0 +1,72 @@
+/// The pixels of the pictures near the screen: made away from the window's thread by
+/// `mac/pictures.m`, held as images in strips as a diagram's are, and let go once they are more
+/// than a window's height away.
+namespace grove.app
+
+/// A picture asked for, by number, and its strips once they came.
+pub struct Photo { ask: u64, there: bool = false, strips: Vec<Strip> = [] }
+
+/// Two pixels for every point; the corners inside a rim of 6.
+const PIC_DOTS: f32 = 2.0
+const PIC_ROUND: f64 = 10.0
+
+/// Asks for the pictures that came near, takes those that were made, and lets go of the rest.
+/// `wait` has all of them there before it returns.
+fn Shown.take_photos(mut s: Shown, mut r: ui.app.Runner<Win, Msg>, wait: bool) needs { ui.WindowHost, NativeSys } {
+    let near: Map<str, bool> = Map.new<str, bool>()
+    for p in s.app.frame.near {
+        let key = pic_key(p)
+        if near.get_cloned(key) is .Some(_) { continue }
+        near.insert(key.clone(), true)
+        if s.photos.get_view(key) is .Some(_) { continue }
+        s.asks += 1
+        NativeSys.picture_ask(c_text(photo_path(p)), s.asks, (p.w * PIC_DOTS).to_u64(), (p.h * PIC_DOTS).to_u64(), PIC_ROUND)
+        s.photos.insert(key, Photo { ask: s.asks })
+    }
+    let gone: Vec<str> = []
+    for e in s.photos.entries() { let (key, _) = e; if near.get_cloned(key) is .None { gone.push(key.clone()) } }
+    for key in gone {
+        let .Some(p) = s.photos.get_cloned(key) else { continue }
+        if !p.there { NativeSys.picture_drop(p.ask) }
+        for t in p.strips { let _ = r.with_window(.Main) { mut w => w.release_image(t.id) } }
+        let _ = s.photos.remove(key)
+    }
+    if wait { NativeSys.picture_wait() }
+    let about: Vec<u64> = Vec.filled(4, 0)
+    while NativeSys.picture_next(mut about) == 1 {
+        let (ask, w, h, size) = (about[0], about[1], about[2], about[3])
+        let px: Vec<u8> = Vec.filled(size, 0u8)
+        if size > 0 { if NativeSys.picture_take(mut px) != size { break } }
+        let key = ""
+        for e in s.photos.entries() { let (k, p) = e; if p.ask == ask { key = k.clone() } }
+        if key.len() == 0 { continue }
+        if size == 0 {
+            // It stays asked for, so it is not asked for again before its file changes.
+            s.photos.insert(key.clone(), Photo { ask, there: true })
+            let cut = std.text.find(key, "/") ?? key.len()
+            s.app.picture_failed(key[cut..].clone())
+            continue
+        }
+        let strips: Vec<Strip> = []
+        let each = (PIC_STRIP * PIC_DOTS).to_u64()
+        let y: u64 = 0
+        while y < h {
+            let n = std.num.min(each, h - y)
+            let id = ui.ImageId.none()
+            let _ = r.with_window(.Main) { mut win => id = win.upload_image(px.view_of()[y * w * 4..(y + n) * w * 4], w, n) }
+            strips.push(Strip { id, w: w.to_f32() / PIC_DOTS, h: n.to_f32() / PIC_DOTS })
+            y += n
+        }
+        s.photos.insert(key, Photo { ask, there: true, strips: move strips })
+        s.fresh = true
+    }
+}
+
+/// The file of a picture, from the key it is drawn by: its mark, a space and its path.
+fn photo_path(p: Pic) -> str { p.key[(std.text.find(p.key, "/") ?? p.key.len())..].clone() }
+
+/// Whether any picture near the screen is still on its way.
+fn Shown.awaits_photos(s: Shown) -> bool {
+    for e in s.photos.entries() { let (_, p) = e; if !p.there { return true } }
+    false
+}

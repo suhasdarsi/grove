@@ -1,5 +1,6 @@
 /// The menu bar, what a screen reader reads, the displays and the window's place, which Blood's window toolkit has no call
-/// for: `mac/native.m`. Only a real window uses it; a picture and a test never do.
+/// for: `mac/native.m`. Only a real window uses them. And pictures, on the disk, the clipboard and
+/// dropped on the window: `mac/pictures.m`.
 namespace grove.app
 
 pub shareable extern service NativeSys {
@@ -12,6 +13,20 @@ pub shareable extern service NativeSys {
     @target(os = "macos") fn ax_tree(@ptr text: [u8]) = "twig_ax_tree";
     @target(os = "macos") fn ax_say(@ptr text: [u8], now: u64) = "twig_ax_say";
     @target(os = "macos") fn ax_next(mut out: [u8]) -> u64 = "twig_ax_next";
+    @target(os = "macos") fn picture_look(@ptr path: [u8], mut size: [f64], mut mark: [u64]) -> u64 = "twig_picture_look";
+    @target(os = "macos") fn picture_mark(@ptr path: [u8]) -> u64 = "twig_picture_mark";
+    @target(os = "macos") fn picture_ask(@ptr path: [u8], key: u64, w: u64, h: u64, radius: f64) = "twig_picture_ask";
+    @target(os = "macos") fn picture_drop(key: u64) = "twig_picture_drop";
+    @target(os = "macos") fn picture_next(mut about: [u64]) -> u64 = "twig_picture_next";
+    @target(os = "macos") fn picture_take(mut out: [u8]) -> u64 = "twig_picture_take";
+    @target(os = "macos") fn picture_wait() = "twig_picture_wait";
+    @target(os = "macos") fn picture_copy(@ptr from: [u8], @ptr to: [u8]) -> i64 = "twig_picture_copy";
+    @target(os = "macos") fn clip_board(@ptr name: [u8]) = "twig_clip_board";
+    @target(os = "macos") fn clip_read(mut out: [u8], mut about: [u64]) = "twig_clip_read";
+    @target(os = "macos") fn clip_save(@ptr path: [u8]) -> i64 = "twig_clip_save";
+    @target(os = "macos") fn drop_state(mut at: [f64]) -> u64 = "twig_drop";
+    @target(os = "macos") fn drop_allow(ok: u64) = "twig_drop_allow";
+    @target(os = "macos") fn drop_files(mut out: [u8]) -> u64 = "twig_drop_files";
 }
 
 priv const WIN_THERE: u64 = 1
