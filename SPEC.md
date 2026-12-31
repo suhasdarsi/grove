@@ -558,6 +558,18 @@ state and place of everything shown, the text being written with its caret, and
 a short message for each change. The tree is made only once something asks for
 it.
 
+## Pictures (added 2026-12-31, owner request)
+
+`![words](address)` with a file in the notes folder is drawn in its block. The
+address is relative to the page's file; one starting with `assets/` is relative
+to the notes folder. `{:width N}` after it, as Logseq writes, limits the width
+and is kept. Opening a note never rewrites it or contacts another server, and a
+file only in iCloud is never downloaded by Twig. Limits: 64 million pixels,
+50 MB. A pasted or dropped picture is copied to
+`assets/<name>_<milliseconds>_<n>.<ext>`, never over another file, and then
+linked as `![<file name>](../assets/…)`, all in one step of undo; the files
+stay. Other attachments stay Markdown text.
+
 ## Writers take turns (added 2026-12-27, owner request)
 
 Every command that writes, and every write of the app's, holds the folder's

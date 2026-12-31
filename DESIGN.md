@@ -361,6 +361,10 @@ Contrast (WCAG 2.x, AA: 4.5 text, 3.0 large text and non-text). Text is measured
 - **Web links** carry a thin underline at rest (`link` at 50%), full on hover: they leave Twig. Page links have none.
 - **Open tasks** sits under Journals. A ticked task stays, struck through, until the list is left.
 
+### 0.18 Pictures
+
+Pictures stand on their own line in a block: fitted to the column, at most 480 tall, never enlarged, radius 6, a 1pt `border` rim, white behind clear parts. While the block is edited the picture stays under its Markdown. One that can't be shown is a quiet panel that says why. Pictures on the web are never fetched. One-line places show the `image` icon and its name.
+
 ## 1. Feeling
 
 Twig should feel like writing in a quiet room with nothing between you and
