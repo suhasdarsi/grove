@@ -125,6 +125,8 @@ longer lose or misreport anything.
 - Getting started shows the brackets of the link it asks you to type.
 - The text around the block you are writing steps back less: all of it now
   has a contrast of at least 4.5:1, light and dark.
+- Undo no longer renames a page that is in Trash: it left an empty page of the
+  old name.
 - Open tasks names a journal as the journal itself is named, in the date format
   you chose.
 - Text that comes several letters at once, as automation tools send it, arrives

@@ -480,6 +480,7 @@ pub fn App.reload(mut a: App, why: Reread) needs { World } {
     let old_files = [a.g.file_of(i.to_u32()) for i in 0..a.g.pages.len()]
     // What a rename is undone on.
     let renamed_file = a.renamed_file()
+    let renamed_page: Option<u32> = if a.undoable_rename is .Some(r) { let (now, _, _) = r; a.g.find(now) } else { .None }
     let had: Vec<bool> = [f.had for f in a.files]
     let bases: Vec<Vec<u8>> = [f.base.clone() for f in a.files]
     let restoring: Vec<bool> = [f.restoring for f in a.files]
@@ -546,6 +547,8 @@ pub fn App.reload(mut a: App, why: Reread) needs { World } {
     if active > 0 { a.take_sheet(active); a.active = active }
     if why == .Renamed { a.undo.clear(); a.redo.clear(); a.undoable_rename = .None } else { a.carry_history(now, old_files, had, bases, restoring, seen, lost, docs) }
     if a.renamed_file() != renamed_file { a.undoable_rename = .None }
+    // A page whose file has gone is still found by its links, but there is nothing to name back.
+    if renamed_page is .Some(p) { let i = p.to_u64(); if had[i] && !a.g.pages[i].has_file() || lost[i] { a.undoable_rename = .None } }
     a.find_held(held)
     if a.cur.to_u64() < lost.len() && lost[a.cur.to_u64()] { a.cur = a.page }
     // The bar of find and a table's filter stay, over what is there now.
@@ -564,6 +567,15 @@ fn App.renamed_file(a: App) -> str {
     let .Some(r) = a.undoable_rename.clone() else { return "" }
     let (now, _, _) = r
     match a.g.find(now) { .Some(p) => a.g.file_of(p), .None => "" }
+}
+
+/// Whether the file of a page renamed here was taken away by another program, and that was not yet
+/// noticed. One that is only not downloaded is there.
+fn App.renamed_went(a: App, name: str) -> bool needs { World } {
+    let .Some(p) = a.g.find(name) else { return true }
+    if !a.files[p.to_u64()].had { return false }
+    let path = "${a.g.dir}/${a.g.file_of(p)}"
+    (try grove.core.stat_follow(path)) is .Err(_) && !grove.core.cloud_placeholder(path)
 }
 
 /// Whether two paths in the notes folder are one file, as two that differ in case are on a disk
@@ -681,9 +693,16 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
         .Reveal { path } => if !run_open(["-R", path.clone()]) { a.say("That file is not there yet.") }
         .Save { all } => { let _ = a.save(all) }
         .Rename { from, to, file } => {
-            if !a.all_saved() { return }
+            if a.renaming_back && a.renamed_went(from) {
+                a.renaming_back = false
+                a.reload(.Outside)
+                a.undoable_rename = .None
+                a.tell("Nothing to undo", true)
+                return
+            }
+            if !a.all_saved() { a.renaming_back = false; a.rename_back = ""; return }
             let was_file = if a.g.find(from) is .Some(p) { a.g.pages[p.to_u64()].file.clone() } else { "" }
-            let turn = match try grove.core.lock_folder(dir, TURN_MS) { .Ok(t) => t, .Err(e) => { a.say("Could not rename: ${e.message}"); return } }
+            let turn = match try grove.core.lock_folder(dir, TURN_MS) { .Ok(t) => t, .Err(e) => { a.renaming_back = false; a.rename_back = ""; a.say("Could not rename: ${e.message}"); return } }
             let renamed = try a.g.rename(from, to, grove.core.backup_stamp(), file)
             grove.core.unlock(move turn)
             match renamed {
