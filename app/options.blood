@@ -17,7 +17,6 @@ pub struct Chip { x: f32, y: f32, w: f32 }
 /// it becomes.
 fn App.chips(mut a: App, r: Row, room: f32) -> Vec<Chip> {
     let st = a.look.ts.ui
-    let pill = st.weighted(500)
     let typed = a.option_typed(r)
     let out: Vec<Chip> = []
     let x: f32 = 20.0
@@ -25,7 +24,7 @@ fn App.chips(mut a: App, r: Row, room: f32) -> Vec<Chip> {
     // "No options yet" goes before the button.
     if r.cells.len() == 0 { x += a.wide(NO_OPTIONS, st) + 10.0 }
     for i in 0..r.cells.len() + 1 {
-        let w = if i < r.cells.len() { std.f32.min(a.wide(r.cells[i], pill) + 8.0 + CHIP_H, CHIP_MOST) } else { a.wide("Add option", st) + 20.0 }
+        let w = if i < r.cells.len() { std.f32.min(a.wide(r.cells[i], st) + 8.0 + CHIP_H, CHIP_MOST) } else { a.wide("Add option", st) + 20.0 }
         if typed is .Some(t) {
             let (option, input) = t
             let grown = std.f32.min(std.f32.max(a.wide(input.text, st) + 20.0, 60.0), CHIP_MOST)
@@ -57,7 +56,6 @@ fn App.chips_h(mut a: App, r: Row, room: f32) -> f32 {
 fn App.paint_options(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let p = a.look.pal
     let st = a.look.ts.ui
-    let pill = st.weighted(500)
     let f = a.field_of(a.name(r.page), r.label)
     let at = a.chips(r, right - left)
     let n = r.cells.len()
@@ -72,7 +70,7 @@ fn App.paint_options(mut a: App, r: Row, left: f32, right: f32, top: f32) {
         let y = top + c.y
         if typed is .Some(t) { if if i < n { own.len() > 0 && r.cells[i] == own } else { own.len() == 0 } {
             let (option, input) = t
-            a.frame.rim(x, y, c.w, CHIP_H, p.surface, 6.0, if problem.len() > 0 { p.danger() } else { p.accent }, 2.0)
+            a.frame.rim(x, y, c.w, CHIP_H, p.surface, 4.0, if problem.len() > 0 { p.danger() } else { p.accent }, 2.0)
             a.frame.hit(x, y, c.w, CHIP_H, Act.Type { what: What.DefOption { page: r.page, name: r.label.clone(), option: option.clone() } }, "Option name", true)
             a.paint_text_line(input, x + 8.0, y, c.w - 16.0, CHIP_H, st, "Option name")
             continue
@@ -86,10 +84,10 @@ fn App.paint_options(mut a: App, r: Row, left: f32, right: f32, top: f32) {
         let fill = p.tag_fill(hue)
         if a.over(x, y, c.w, CHIP_H) { a.frame.rim(x, y, c.w, CHIP_H, fill, 9.0, hue.with_alpha(0.45)) } else { a.frame.rect(x, y, c.w, CHIP_H, fill, 9.0) }
         let room = c.w - 8.0 - CHIP_H
-        let _ = a.say_at(x + 8.0, y + (CHIP_H - pill.line) / 2.0, room + 0.5, o, pill, hue)
+        let _ = a.say_at(x + 8.0, y + (CHIP_H - st.line) / 2.0, room + 0.5, o, st, hue)
         a.frame.hit(x, y, c.w - CHIP_H, CHIP_H, Act.Type { what: What.DefOption { page: r.page, name: r.label.clone(), option: o.clone() } }, "Option $o")
         a.frame.ring(Area { x, y, w: c.w, h: CHIP_H }, 9.0)
-        if !a.tip_cut(x, y, c.w - CHIP_H, CHIP_H, o, pill, room + 0.5) { a.tip(x, y, c.w - CHIP_H, CHIP_H, OPTION_TIP) }
+        if !a.tip_cut(x, y, c.w - CHIP_H, CHIP_H, o, st, room + 0.5) { a.tip(x, y, c.w - CHIP_H, CHIP_H, OPTION_TIP) }
         let cx = x + c.w - CHIP_H
         a.frame.icon(cx + 6.0, y + 6.0, 12.0, "x", if a.over(cx, y, CHIP_H, CHIP_H) { p.text } else { p.text2 })
         a.frame.hit(cx, y, CHIP_H, CHIP_H, Act.DropOption { page: r.page, name: r.label.clone(), option: o.clone() }, "Remove $o")

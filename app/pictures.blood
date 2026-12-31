@@ -270,11 +270,11 @@ fn App.paint_shots(mut a: App, l: Laid, x: f32, y: f32) {
         if top > a.h || top + s.at.h < 0.0 { continue }
         if s.path.len() > 0 && s.icon.len() == 0 && s.mark > 0 {
             // Its place has a rim and a ground of its own while its pixels are on their way.
-            a.frame.rim(x, top, s.at.w, s.at.h, p.panel(), 6.0, p.border)
+            a.frame.rim(x, top, s.at.w, s.at.h, p.panel(), 4.0, p.thread)
             a.frame.pic(s.pic(x, top))
             continue
         }
-        a.frame.rect(x, top, s.at.w, s.at.h, p.panel(), 8.0)
+        a.frame.rect(x, top, s.at.w, s.at.h, p.panel(), 4.0)
         if s.icon.len() > 0 { a.frame.icon(x + 12.0, top + CARD_PAD + 1.0, 16.0, s.icon, p.text2) }
     }
 }
@@ -284,7 +284,7 @@ fn App.wash_shots(mut a: App, r: Row, cx: f32, top: f32) {
     let shots = a.laid[r.laid.to_u64()].shots.clone()
     if shots.len() == 0 { return }
     a.frame.layer(a.frame.top_clip())
-    for s in shots { if s.icon.len() == 0 { a.frame.rect(cx + r.tx, std.f32.round(top + r.ty + s.at.y), s.at.w, s.at.h, a.look.pal.selection, 6.0) } }
+    for s in shots { if s.icon.len() == 0 { a.frame.rect(cx + r.tx, std.f32.round(top + r.ty + s.at.y), s.at.w, s.at.h, a.look.pal.selection, 4.0) } }
 }
 
 /// The pictures of the note at hand within a window's height of what is seen: those to have ready.

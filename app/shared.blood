@@ -329,7 +329,7 @@ const NOTHING_MADE: str = "Nothing was made or changed. Reconnect it and try aga
 fn App.paint_locked(mut a: App) {
     let p = a.look.pal
     let st = a.look.ts.ui
-    let h1 = a.look.ts.h1
+    let head = a.look.ts.title
     a.frame = Frame {}
     a.frame.layer(Area { x: 0.0, y: 0.0, w: a.w, h: a.h })
     a.frame.rect(0.0, 0.0, a.w, a.h, p.surface)
@@ -339,13 +339,13 @@ fn App.paint_locked(mut a: App) {
     let n = why.len()
     let l = lay(mut a.m, [Run { text: move why, src0: 0, src1: n, face: a.look.face(st.family, st.weight), size: st.size, ink: p.text2 }], w, st.line + 2.0)
     let x = (a.w - w) / 2.0
-    let y = std.f32.max(20.0, (a.h - h1.line - l.height() - 54.0) / 2.0)
-    let _ = a.say_at(x, y, w, "Reconnect your folder", h1, p.text)
-    a.paint_lines(l, x, y + h1.line + 14.0)
+    let y = std.f32.max(20.0, (a.h - head.line - l.height() - 54.0) / 2.0)
+    let _ = a.say_at(x, y, w, "Reconnect your folder", head, p.text)
+    a.paint_lines(l, x, y + head.line + 14.0)
     let _ = a.paint_buttons([
         Button { label: "Choose folder…", on: true, act: Act.Do { effect: if own { Effect.ChooseFolder } else { Effect.Drive { what: "open", dir: "" } } } }
         Button { label: "Try again", act: Act.Do { effect: Effect.Drive { what: "again", dir: "" } } }
-    ], x, y + h1.line + l.height() + 28.0, x + w, false)
+    ], x, y + head.line + l.height() + 28.0, x + w, false)
     let at = a.frame.hits[std.num.min(a.locked_at, a.frame.hits.len() - 1)].ring
-    a.ring_round(at, 6.0, false)
+    a.ring_round(at, 13.0, false)
 }

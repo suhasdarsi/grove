@@ -23,7 +23,7 @@ pub struct RowKey { kind: RowKind, page: u32 = NONE, block: u32 = NONE, label: s
 pub struct Focus { zone: Zone = Zone.Note, sheet: u64 = 0, row: Option<RowKey> = .None, part: str = "", at: u64 = 0, nth: u64 = 0 }
 
 /// A control as the keys see it.
-pub struct Part { id: str, name: str, act: Act, at: Area, ring: Area, round: f32 = 6.0, inside: bool = false, text: bool = false, late: bool = false, order: f32 = 0.0 }
+pub struct Part { id: str, name: str, act: Act, at: Area, ring: Area, round: f32 = 4.0, inside: bool = false, text: bool = false, late: bool = false, order: f32 = 0.0 }
 
 /// A line of the sidebar's list, or a heading over some. `y` is from the list's top.
 pub struct SideItem { act: Act, label: str, y: f32, count: u64 = 0, on: bool = false, head: bool = false }
@@ -173,7 +173,7 @@ fn App.parts(a: App, zone: Zone, sheet: u64, row: u64) -> Vec<Part> {
         let order = if zone == .Find { find_order(id) } else if zone == .Side { k.to_f32() } else { h.at.x + (if h.late { 100_000.0 } else { 0.0 }) }
         out.push(Part { id, name: h.tip.clone(), act: h.act.clone(), at: h.at, ring: h.ring, round: h.round, inside: h.inside, text: h.text && h.act is .Type { .. }, late: h.late, order })
     }
-    if choice && whole.w > 0.0 { out.push(Part { id: "choice", name: a.rows[row].label.clone(), act: Act.Nothing, at: whole, ring: Area { x: whole.x - 3.0, y: whole.y - 3.0, w: whole.w + 6.0, h: whole.h + 6.0 }, round: 8.0 }) }
+    if choice && whole.w > 0.0 { out.push(Part { id: "choice", name: a.rows[row].label.clone(), act: Act.Nothing, at: whole, ring: Area { x: whole.x - 3.0, y: whole.y - 3.0, w: whole.w + 6.0, h: whole.h + 6.0 }, round: whole.h / 2.0 + 3.0 }) }
     let order = [k for k in 0..out.len()]
     order.sort_by { x, y => if out[x].order < out[y].order { .Less } else if out[x].order > out[y].order { .Greater } else if x < y { .Less } else { .Greater } }
     [out[k].clone() for k in order]
@@ -862,7 +862,7 @@ fn App.calendar_parts(mut a: App, m: Menu) -> Vec<Part> {
 /// The ring on a button of the calendar: `k` counts from Clear, whether or not it is there.
 fn App.ring_calendar(mut a: App, m: Menu, k: u64, at: Area) {
     let n = if m.part > 0 && a.calendar_parts(m).len() < 4 { m.part + 1 } else { m.part }
-    if n == k { a.ring_round(at, 6.0, false) }
+    if n == k { a.ring_round(at, at.h / 2.0, false) }
 }
 
 /// A letter goes to the next line of a menu that starts with it, and Space chooses.
@@ -1004,7 +1004,7 @@ fn App.ring_at(a: App, zone: Zone, rows: bool, late: bool = false) -> Option<Par
         if a.side_at() is .Some(i) {
             let on = a.screen_shown() == .Settings
             part.ring = Area { x: 8.0, y: STRIP + a.side_list[i].y - (if on { 0.0 } else { a.side_scroll }), w: (if on { a.side_w() } else { SIDE }) - 16.0, h: if on { 28.0 } else { 34.0 } }
-            part.round = 8.0
+            part.round = 4.0
             return .Some(part)
         }
         for p in a.parts(zone, f.sheet, NO_ROW) { if p.id == f.part { return .Some(p.clone()) } }
@@ -1028,7 +1028,7 @@ fn App.ring_at(a: App, zone: Zone, rows: bool, late: bool = false) -> Option<Par
         "row" => {
             let out: f32 = if r.kind == .Listed || r.kind == .Task { 10.0 } else if r.kind == .Choice { -8.0 } else { 0.0 }
             part.ring = Area { x: cx + a.gutter() - out, y: top, w: cw - 2.0 * a.gutter() + 2.0 * out, h: if r.kind == .Choice { 34.0 } else { r.h } }
-            part.round = if r.kind == .Choice { 6.0 } else { 8.0 }
+            part.round = 4.0
             .Some(part)
         }
         _ => {
@@ -1062,7 +1062,7 @@ fn App.paint_ring(mut a: App, zone: Zone, rows: bool, late: bool = false) {
 /// The ring itself: a line of 2, 2 outside what it is round or just inside its edge.
 fn App.ring_round(mut a: App, at: Area, round: f32, inside: bool) {
     let out: f32 = if inside { 0.0 } else { 4.0 }
-    a.frame.rim(at.x - out, at.y - out, at.w + 2.0 * out, at.h + 2.0 * out, Ink {}, round + out, a.look.pal.accent, 2.0)
+    a.frame.rim(at.x - out, at.y - out, at.w + 2.0 * out, at.h + 2.0 * out, Ink {}, round + out, a.look.pal.focus, 2.0)
 }
 
 /// Whether what shows under the pointer shows on this row for the ring.

@@ -192,25 +192,32 @@ fn Settings.set_view(mut s: Settings, key: str, v: TagView) needs { std.sys.Fs }
 
 /// How things look with these settings, in the light or the dark.
 fn Settings.make_look(s: Settings, dark: bool) -> Look {
-    Look { pal: if dark { dark_theme() } else { light_theme() }, ts: sized(s.text_size), brackets: s.brackets, system_text: s.text_font.len() == 0 || s.text_font == "system-ui" }
+    Look { pal: if dark { dark_theme() } else { light_theme() }, ts: sized(s.text_size, if s.note_font() == "Podkova" { PODKOVA_LETTERS } else { 1.0 }), brackets: s.brackets, system_text: s.note_font() == "system-ui" }
 }
 
-/// The font each registered slot takes: a file of Paper Mono at a weight, or a family's name.
-/// The system's own face is in the slots the interface draws with, and takes none for its text.
+/// The notes' font: Podkova until another is chosen.
+fn Settings.note_font(s: Settings) -> str { if s.text_font.len() > 0 { s.text_font.clone() } else { "Podkova" } }
+
+/// The font each registered slot takes: a file beside Twig at a weight, or a family's name. The
+/// system's own face has slots of its own, and takes none.
 fn Settings.fonts(s: Settings, folder: str) -> Vec<(u8, str, u8)> {
     let out: Vec<(u8, str, u8)> = []
-    let family = serif_face(if s.text_font.len() > 0 { s.text_font } else { "system-ui" })
+    let family = serif_face(s.note_font())
     if family != "system-ui" {
         for step in 0..4u8 {
             let w = 400 + step.to_i64() * 100
-            out.push((SLOT_TEXT + step, if family == "Paper Mono" { "$folder/PaperMono-$w.ttf" } else { family.clone() }, step))
+            out.push((SLOT_TEXT + step, if family == "Paper Mono" { "$folder/PaperMono-$w.ttf" } else if family == "Podkova" { "$folder/Podkova-${if step >= 2u8 { "600" } else { "400" }}.ttf" } else { family.clone() }, step))
         }
     }
-    // Paper Mono has no italic, and Menlo's is as wide and stands in for it; the system's face
+    // Podkova has a slant made for it. Paper Mono has no italic, and Menlo's is as wide and stands in for it; the system's face
     // has one no name reaches, and Helvetica's stands in for that.
-    let (italic, bold) = if family == "Paper Mono" { ("Menlo-Italic", "Menlo-BoldItalic") } else if family == "system-ui" { ("HelveticaNeue-Italic", "HelveticaNeue-BoldItalic") } else { ("$family Italic", "$family Bold Italic") }
+    let (italic, bold) = if family == "Podkova" { ("$folder/Podkova-Slanted-400.ttf", "$folder/Podkova-Slanted-600.ttf") } else if family == "Paper Mono" { ("Menlo-Italic", "Menlo-BoldItalic") } else if family == "system-ui" { ("HelveticaNeue-Italic", "HelveticaNeue-BoldItalic") } else { ("$family Italic", "$family Bold Italic") }
     out.push((SLOT_TEXT_ITALIC, italic, 0u8))
     out.push((SLOT_TEXT_BOLD_ITALIC, bold, 3u8))
+    out.push((SLOT_UI, "$folder/Podkova-400.ttf", 0u8))
+    out.push((SLOT_UI + 1u8, "$folder/Podkova-600.ttf", 0u8))
+    out.push((SLOT_UI + 2u8, "$folder/Podkova-Slanted-400.ttf", 0u8))
+    out.push((SLOT_UI + 3u8, "$folder/Podkova-Slanted-600.ttf", 0u8))
     out.push((SLOT_CODE, "$folder/PaperMono-400.ttf", 0u8))
     out
 }

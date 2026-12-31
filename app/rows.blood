@@ -1018,7 +1018,7 @@ pub fn App.layout(mut a: App) {
                     continue
                 }
                 // A control that would crowd the words goes under them, `ty` from the row's top.
-                let need = std.f32.max(a.wide(r.label, ts.ui.weighted(500)), if r.detail.len() > 0 { 180.0f32 } else { 0.0f32 })
+                let need = std.f32.max(a.wide(r.label, ts.ui), if r.detail.len() > 0 { 180.0f32 } else { 0.0f32 })
                 let under = r.icon != "switch" && r.buttons.len() > 0 && room < need
                 let words = ts.ui.line
                 if r.detail.len() > 0 {

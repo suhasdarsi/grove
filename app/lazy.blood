@@ -64,6 +64,7 @@ const MARKS: u8 = 4
 const LINE: u8 = 8
 const HASH: u8 = 16
 const OPEN: u8 = 32
+const COLON: u8 = 64
 
 const KINDS: [u8; 128] = char_kinds()
 
@@ -77,6 +78,7 @@ fn char_kinds() -> [u8; 128] {
     for c in b"([" { out[c.to_u64()] = WORDS | OPEN }
     out[95] = WORDS | MARKS | LINE
     out[35] = WORDS | HASH
+    out[58] = WORDS | COLON
     out
 }
 
@@ -112,6 +114,8 @@ fn App.one_line(mut a: App, text: str, room: f32) -> bool {
             if b[i - 1] == '[' && b[i] == '[' { w += icon_room(a.widest.size) }
         }
     }
+    // A web address has an arrow before it that is not written.
+    if kinds & COLON != 0 { for i in 2..n { if b[i] == '/' && b[i - 1] == '/' && b[i - 2] == ':' { w += leaves_room(a.widest.size) } } }
     if w + SURE > room { return false }
     if !tags { return true }
     for i in 0..n {

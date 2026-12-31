@@ -22,7 +22,7 @@ const GROUPS: [str; 4] = ["Overdue", "Today", "Later", "No date"]
 struct TaskRow { group: u64, page: u32, block: u32, due: str, said: str, rank: str, order: u64, at: u64, open: bool }
 
 /// The least the column is wide for a task to be on one line.
-const TASK_WIDE: f32 = 480.0
+const TASK_WIDE: f32 = 554.0
 
 fn App.open_task(a: App, p: u32, b: u32, at: u64) -> Task {
     let d = a.doc(p)
@@ -180,9 +180,9 @@ fn App.tick_listed(mut a: App, p: u32, b: u32) {
 fn App.paint_task(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let p = a.look.pal
     let list = a.look.list()
-    let small = TypeStyle { size: 13.0, ..a.look.ts.ui }
+    let small = a.look.ts.ui
     let chosen = if a.task_on is .Some(on) { on.page == r.page && on.block == r.block } else { false }
-    if chosen || a.over(left - 10.0, top, right - left + 20.0, r.h) { a.frame.rect(left - 10.0, top, right - left + 20.0, r.h, if chosen { p.side_chosen } else { p.hover }, 8.0) }
+    if chosen || a.over(left - 10.0, top, right - left + 20.0, r.h) { a.frame.rect(left - 10.0, top, right - left + 20.0, r.h, if chosen { p.side_chosen } else { p.hover }, 4.0) }
     let (runs, m) = a.found_runs(a.text_of(r.page, r.block), grove.core.Wanted {})
     let done = !is_open(m)
     // The box alone says that it is being done.

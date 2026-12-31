@@ -127,6 +127,12 @@ fn Frame.ring(mut f: Frame, at: Area, round: f32, inside: bool = false) {
     f.hits[n - 1].inside = inside
 }
 
+/// The ring round the hit just added has these corners: a pill's ring is a pill.
+fn Frame.ring_out(mut f: Frame, round: f32) {
+    let n = f.hits.len()
+    if f.added && n > 0 { f.hits[n - 1].round = round }
+}
+
 /// The hit just added is a row of a list, with its ring inside it.
 fn Frame.ring_in(mut f: Frame, round: f32) {
     let n = f.hits.len()

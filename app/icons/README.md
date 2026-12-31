@@ -54,4 +54,5 @@ for base icon elements. Upstream credits both sets for the collection.
 | `x.svg` | `ui/x` | Outline |
 
 Drawn for Twig (not from Reicon), same 24px grid and 1.5 stroke:
-`info.svg`, `folder.svg`, `palette.svg`, `terminal.svg`.
+`info.svg`, `folder.svg`, `palette.svg`, `terminal.svg`, and with a 1.8 stroke, as it is
+drawn small, `arrow-up-right.svg`.
