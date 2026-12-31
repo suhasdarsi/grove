@@ -127,6 +127,9 @@ longer lose or misreport anything.
   has a contrast of at least 4.5:1, light and dark.
 - Open tasks names a journal as the journal itself is named, in the date format
   you chose.
+- Text that comes several letters at once, as automation tools send it, arrives
+  whole in titles, search and other one-line boxes. Only the first letter did.
+  Accents by dead keys and input methods work there too.
 - `twig memory import` tells apart notes of the same path and title in two
   folders. One never imported comes in although the other's page was deleted
   or renamed.

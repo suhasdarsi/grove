@@ -1,0 +1,81 @@
+/// Naming pages: what ⌘Z does once a renamed page is in Trash, and Enter after a new page's name.
+namespace grove.app
+
+fn named_pages() -> Vec<(str, str)> { [("pages/Old.md", "- kept words\n"), ("pages/Links.md", "- see [[Old]]\n- more\n")] }
+
+fn Sit.new_page(mut h: Sit, name: str) needs { World } { h.a.run("newPage"); h.go(); if name.len() > 0 { h.type(name) }; h.key("Enter") }
+
+fn Sit.rename_to(mut h: Sit, from: str, to: str) needs { World } { h.page(from); h.a.run("renamePage"); h.go(); h.type(to); h.key("Enter") }
+
+fn Sit.may_undo(mut h: Sit) -> bool { h.a.edit_item_on("undo") }
+
+/// Whether the title has the keys, and nothing is written in.
+fn Sit.on_title(h: Sit) -> bool { h.a.edit is .None && (match h.a.focus { .Some(f) => f.part == "Rename", .None => false }) }
+
+fn Sit.listens(mut h: Sit) { h.a.listens = true; h.a.heard.clear() }
+
+fn Sit.said(h: Sit, words: str) -> bool { for x in h.a.heard { if x.text == words { return true } }; false }
+
+fn trash_outside(h: Sit, name: str) needs { World } fails { grove.core.Error } {
+    let g = grove.core.load_graph(h.dir)?
+    let _ = g.trash(name)?
+}
+
+test "letters that come many at once all arrive, in a block, the title and search" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, named_pages())?
+        assert !h.a.takes_text()
+        h.a.run("newPage")
+        h.go()
+        // Only a window told that text is typed is given more than the first letter.
+        assert h.a.takes_text()
+        h.a.text("Summer plans")
+        h.a.text(" été 庭")
+        h.key("Enter")
+        assert h.a.name(h.a.page) == "Summer plans été 庭"
+        h.a.act(Act.StartWriting { page: h.a.page })
+        assert h.a.takes_text()
+        h.a.text("Whole words ")
+        h.a.text("at once")
+        assert h.file("pages/Summer plans été 庭.md") == "- Whole words at once\n"
+        h.key("Cmd+K")
+        assert h.a.takes_text()
+        h.a.text("kept words")
+        h.go()
+        assert h.sees("kept words") && h.sees("Old")
+        h.key("Escape")
+        // A line keeps to one line.
+        h.a.run("renamePage")
+        h.go()
+        h.a.text("Two\nlines")
+        assert (match h.a.typing { .Some(t) => t.input.text.clone(), .None => "" }) == "Two lines"
+        clear_folder(home)
+    } }
+}
+
+test "what an input method composes in a line is shown there, and is typed once" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, named_pages())?
+        h.page("Old")
+        h.a.run("renamePage")
+        h.go()
+        h.a.compose("´")
+        assert h.sees("´")
+        h.a.compose("")
+        h.a.text("é")
+        assert (match h.a.typing { .Some(t) => "${t.input.text}|${t.input.composing}", .None => "" }) == "é|"
+        h.a.compose("niwa")
+        assert h.sees("éniwa")
+        h.a.text("庭")
+        assert (match h.a.typing { .Some(t) => "${t.input.text}|${t.input.composing}", .None => "" }) == "é庭|"
+        h.key("Escape")
+        h.key("Cmd+K")
+        h.a.compose("ke")
+        assert h.sees("ke")
+        h.a.text("kept")
+        assert (match h.a.menu { .Some(m) => "${m.input.text}|${m.input.composing}", .None => "" }) == "kept|"
+        clear_folder(home)
+    } }
+}

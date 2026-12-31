@@ -1,4 +1,4 @@
-<!-- commit: b5d08f5 -->
+<!-- commit: b6fe063 -->
 # twig (repo grove) — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -58,6 +58,7 @@
 - `assert` shows values only inside a test body.
 - UI: system sans; note bodies and code may be Paper Mono.
 - Single-row relayout while typing, undoing and redoing words (`rows.blood`, `retype`); `layout_tests` compares it with a full layout.
+- The toolkit gives only a key event's first letter unless `takes_text` says that text is typed.
 - `Block.text_tags` is filled by `derive`: after changing a block's text, `set_content` or `touch` it.
 - A `Name: value` line is a field only where a tag on its block/page defines it. Tag chips use NBSP.
 - Unedited files are never rewritten; block edits change only their lines.

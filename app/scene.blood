@@ -371,15 +371,20 @@ fn App.paint_input(mut a: App, x: f32, y: f32, w: f32, h: f32) {
 
 fn App.paint_text_line(mut a: App, i: Input, x: f32, y: f32, w: f32, h: f32, style: TypeStyle, hint: str) {
     let p = a.look.pal
+    // What an input method composes stands at the caret, underlined.
+    let c = i.composing.len()
+    let shown = if c > 0 { "${i.text[..i.caret]}${i.composing}${i.text[i.caret..]}" } else { i.text.clone() }
     let before = a.wide(i.text[..i.lo()].clone(), style)
+    let made = if c > 0 { a.wide(shown[..i.caret + c].clone(), style) - before } else { 0.0 }
     let within = a.wide(i.text[i.lo()..i.hi()].clone(), style)
     // A line longer than its box shows the end the caret is at.
-    let at = if i.caret == i.lo() { before } else { before + within }
+    let at = (if i.caret == i.lo() { before } else { before + within }) + made
     let shift = std.f32.max(0.0, at - w + 4.0)
     a.frame.layer(Area { x: x - 1.0, y, w: w + 2.0, h })
     let ty = y + (h - style.line) / 2.0
     if within > 0.0 { a.frame.rect(x + before - shift, ty, within, style.line, p.text_sel) }
-    if i.text.len() == 0 { let _ = a.say_at(x, ty, w, hint, style, p.text2) } else { let _ = a.say_at(x - shift, ty, 1.0e6, i.text, style, p.text) }
+    if shown.len() == 0 { let _ = a.say_at(x, ty, w, hint, style, p.text2) } else { let _ = a.say_at(x - shift, ty, 1.0e6, shown, style, p.text) }
+    if c > 0 { a.frame.rect(x + before - shift, ty + style.line - 3.0, made, 1.0, p.text2) }
     if a.blinks_on() { a.frame.rect(x + at - shift, ty + 1.0, 1.5, style.line - 2.0, p.accent) }
     a.line_x = x - shift
     a.line_style = .Some(style)

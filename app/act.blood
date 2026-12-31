@@ -680,21 +680,26 @@ pub fn Key.written(k: Key) -> str {
     out
 }
 
+/// Whether text goes into something, which the window's toolkit is told: only then does it pass on
+/// all the letters of a key event, and let an input method compose.
+fn App.takes_text(a: App) -> bool { a.edit is .Some(_) || a.menu_types() }
+
 /// Whether typing goes to a line of its own rather than the outline.
 fn App.menu_types(a: App) -> bool {
     if a.menu is .Some(m) { if m.filter { return true } }
     a.typing is .Some(_)
 }
 
-fn App.insert_line(mut a: App, text: str) {
+fn App.insert_line(mut a: App, typed: str) {
+    let text = typed.replace("\n", " ")
     if a.menu.take() is .Some(m) {
         let filter = m.filter
-        if filter { m.input.insert(text) }
+        if filter { m.input.composing = ""; m.input.insert(text) }
         a.menu = .Some(move m)
         if filter { a.refill(); return }
     }
     let value = a.field_line_typed() is .Some(_)
-    if a.typing.take() is .Some(t) { if value { insert_paired(mut t.input, text) } else { t.input.insert(text) }; a.typing = .Some(move t) }
+    if a.typing.take() is .Some(t) { t.input.composing = ""; if value { insert_paired(mut t.input, text) } else { t.input.insert(text) }; a.typing = .Some(move t) }
     a.typed()
 }
 
