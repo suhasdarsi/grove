@@ -125,6 +125,8 @@ longer lose or misreport anything.
 - Getting started shows the brackets of the link it asks you to type.
 - The text around the block you are writing steps back less: all of it now
   has a contrast of at least 4.5:1, light and dark.
+- Open tasks names a journal as the journal itself is named, in the date format
+  you chose.
 - `twig memory import` tells apart notes of the same path and title in two
   folders. One never imported comes in although the other's page was deleted
   or renamed.
