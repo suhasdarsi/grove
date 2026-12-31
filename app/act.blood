@@ -252,7 +252,7 @@ pub fn App.run(mut a: App, id: str) {
         "deleteTag" => a.act(Act.AskDeleteTag { tag: a.name(a.page) })
         "favorite" => { let name = a.name(a.page); a.toggle_favorite(name) }
         "copyPage" => {
-            let text = grove.core.text_of(a.doc(a.page).to_bytes())
+            let text = grove.core.text_of(a.page_doc(a.page).to_bytes())
             a.todo.push(.Copy { text })
             let name = a.shown_name(a.page)
             a.say("Copied “$name” as Markdown.")

@@ -877,6 +877,7 @@ fn App.style_of(a: App, r: Row) -> Base {
 fn App.is_edited(a: App, r: Row) -> bool { if a.at != a.active { return false }; if a.edit is .Some(e) { e.page == r.page && e.block == r.block } else { false } }
 
 pub fn App.layout(mut a: App) {
+    a.leave_blank()
     let typed = a.retype.take()
     let again = a.remeasured
     a.remeasured = false

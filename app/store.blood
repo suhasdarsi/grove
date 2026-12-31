@@ -290,12 +290,13 @@ fn App.put_off(mut a: App, all: bool, why: str) -> bool {
 /// Writes one page over the bytes it was read from. When another program changed the file
 /// meanwhile, its version is kept in grove/bak and ours goes in its place.
 fn App.save_page(mut a: App, i: u64) -> bool needs { World } {
-    let data: Vec<u8> = a.g.pages[i].doc.to_bytes()
+    let blank = a.is_blank(i.to_u32())
+    let data: Vec<u8> = if blank { a.page_doc(i.to_u32()).to_bytes() } else { a.g.pages[i].doc.to_bytes() }
     let rel = a.g.file_of(i.to_u32())
     let had = a.files[i].had
     if had && data.view_of() == a.files[i].base.view_of() { a.files[i].dirty = false; a.files[i].failed = ""; return true }
     // A page opened and left empty has no file.
-    if !had && a.g.pages[i].doc.count() == 0 { a.files[i].dirty = false; return true }
+    if !had && a.g.pages[i].doc.count() == (if blank { 1 } else { 0 }) { a.files[i].dirty = false; return true }
     let path = "${a.g.dir}/$rel"
     let failed = ""
     let tries: u64 = 0
@@ -426,6 +427,7 @@ fn App.look_outside(mut a: App) -> Option<str> needs { World } {
 /// later they would put an older version over the new one.
 fn App.take_page(mut a: App, i: u64, move data: Vec<u8>) needs { World } {
     let p = i.to_u32()
+    let blank = a.drop_blank()
     let held = a.hold()
     let seen = a.on_screen(p)
     let name = a.name(p)
@@ -454,6 +456,7 @@ fn App.take_page(mut a: App, i: u64, move data: Vec<u8>) needs { World } {
     if seen { a.say("$name changed on disk and was reloaded.") }
     a.find_held(held)
     a.refind()
+    a.back_to_blank(blank)
 }
 
 /// What the disk replaced, or removed, as a step of undo.
@@ -472,6 +475,7 @@ fn App.keep_disk_step(mut a: App, p: u32, move was: grove.core.Doc, removal: boo
 /// the rename back.
 pub fn App.reload(mut a: App, why: Reread) needs { World } {
     if !a.save(true) { return }
+    let blank = a.drop_blank()
     let renamed = a.renamed.clone()
     a.renamed.clear()
     let held = a.hold()
@@ -555,6 +559,7 @@ pub fn App.reload(mut a: App, why: Reread) needs { World } {
     a.find = find
     a.filter = filter
     a.refind()
+    if why != .Renamed { a.back_to_blank(blank) }
 }
 
 /// What find had marked names blocks of pages as they were: they are looked for again.
@@ -693,6 +698,9 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
         .Reveal { path } => if !run_open(["-R", path.clone()]) { a.say("That file is not there yet.") }
         .Save { all } => { let _ = a.save(all) }
         .Rename { from, to, file } => {
+            // What the rename was for ends with it, whether or not it can be made.
+            let enter = a.write_next
+            a.write_next = false
             if a.renaming_back && a.renamed_went(from) {
                 a.renaming_back = false
                 a.reload(.Outside)
@@ -721,6 +729,7 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
                     a.show(Place { screen: if grove.core.same_name(a.rename_back, from) { Screen.Tag } else { Screen.Page }, name: to.clone() })
                     // The keys stay on the title that was typed.
                     if a.screen == .Page { a.focus = .Some(Focus { row: .Some(RowKey { kind: .Title, page: a.page }), part: "Rename" }); a.arrived = false; a.ring = a.by_key }
+                    if enter && !a.renaming_back { a.start_blank(a.page) }
                     a.rename_back = ""
                     a.say_renamed(from, to, was_file, linking)
                     if done.warnings.len() > 0 { a.say(done.warnings[0].clone()) }
@@ -1048,7 +1057,7 @@ fn App.recover_unsaved(mut a: App) needs { World } fails { grove.core.Error } {
     let kept: u64 = 0
     for i in 0..a.files.len() {
         if !a.files[i].dirty { continue }
-        keep_recovered(dir, a.g.file_of(i.to_u32()), a.g.pages[i].name, a.g.pages[i].doc.to_bytes())?
+        keep_recovered(dir, a.g.file_of(i.to_u32()), a.g.pages[i].name, a.page_doc(i.to_u32()).to_bytes())?
         kept += 1
     }
     if kept == 0 {

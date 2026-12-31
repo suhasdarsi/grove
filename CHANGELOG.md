@@ -127,6 +127,8 @@ longer lose or misreport anything.
   has a contrast of at least 4.5:1, light and dark.
 - Undo no longer renames a page that is in Trash: it left an empty page of the
   old name.
+- Enter after naming a new page puts the cursor in its first block, ready to
+  type. Nothing is saved until something is written.
 - Open tasks names a journal as the journal itself is named, in the date format
   you chose.
 - Text that comes several letters at once, as automation tools send it, arrives

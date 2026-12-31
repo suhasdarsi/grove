@@ -49,7 +49,13 @@ pub struct Chosen { page: u32, anchor: u32, head: u32 }
 /// `file` is the one the step writes, and `also_file` that of the second page it changed: a
 /// step whose page is another file by now is let go. One `listed` was made in the list of open
 /// tasks, and undone there it leaves the list on the screen.
-pub struct Step { page: u32, doc: grove.core.Doc, focus: u32, caret: u64, zoom: u32, quiet: bool = false, also: Option<(u32, grove.core.Doc)> = .None, removal: bool = false, read: u64 = 0, file: str = "", also_file: str = "", listed: bool = false }
+pub struct Step { page: u32, doc: grove.core.Doc, focus: u32, caret: u64, zoom: u32, quiet: bool = false, also: Option<(u32, grove.core.Doc)> = .None, removal: bool = false, read: u64 = 0, file: str = "", also_file: str = "", listed: bool = false, blank: bool = false }
+
+/// The first block of a page with none, there to write in: it is no part of the page, and never
+/// saved, until something is made of it. `blocks` is how many there were with it, and `read` the
+/// reading of the page it is in.
+@derive(Copy)
+pub struct Blank { page: u32, block: u32, blocks: u64, read: u64 }
 
 /// What a line being typed outside the outline is for.
 @derive(Eq, std.Show)
@@ -376,6 +382,9 @@ pub struct App {
     columns_shown: Vec<str> = []
     undoable_rename: Option<(str, str, str)> = .None
     renaming_back: bool = false
+    /// The rename under way was ended by Enter on a page with no blocks: the cursor goes into it.
+    write_next: bool = false
+    blank: Option<Blank> = .None
 
     pub w: f32 = 1100.0
     pub h: f32 = 760.0
@@ -719,6 +728,7 @@ fn App.touch(mut a: App, p: u32) {
     if a.doc(p).template() is .Some(_) { a.defs = a.g.defs() }
     let look = a.look_of(p)
     if look != a.files[f].look { a.looks += 1; a.files[f].look = move look }
+    if a.blank is .Some(x) { if x.page == p && !a.is_blank(p) { a.blank = .None } }
     a.stale = true
 }
 
@@ -747,7 +757,76 @@ fn App.new_looks(mut a: App) {
     for i in 0..a.files.len() { a.files[i].look = "" }
 }
 
-fn App.step_now(a: App) -> Step { a.step_of(a.g.pages[a.cur.to_u64()].doc.clone()) }
+fn App.step_now(a: App) -> Step {
+    let s = a.step_of(a.page_doc(a.cur))
+    if a.is_blank(a.cur) { s.focus = NONE; s.blank = true }
+    s
+}
+
+// ---- the first block of a page with none
+
+/// Whether a page has a first block nothing was made of yet.
+fn App.is_blank(a: App, p: u32) -> bool {
+    let .Some(x) = a.blank else { return false }
+    if x.page != p || p.to_u64() >= a.g.pages.len() || a.files[p.to_u64()].read != x.read || !a.has_block(p, x.block) { return false }
+    let b = a.block(p, x.block)
+    b.content.len() == 0 && b.marker.len() == 0 && b.props.len() == 0 && b.children.len() == 0 && a.doc(p).count() == x.blocks
+}
+
+/// A page as it is to be kept: without a first block nothing was made of.
+fn App.page_doc(a: App, p: u32) -> grove.core.Doc {
+    let d = a.g.pages[p.to_u64()].doc.clone()
+    if a.is_blank(p) { if a.blank is .Some(x) { if d.locate(d.path_of(x.block) ?? []) is .Some(at) { d.remove_child(at.parent, at.index) } } }
+    d
+}
+
+/// Puts the cursor in the first block of the page shown when it has none. That alone changes
+/// nothing: there is no step of undo, and nothing to save.
+fn App.start_blank(mut a: App, p: u32) {
+    if a.screen != .Page || a.page != p || a.zoom != NONE || a.g.pages[p.to_u64()].journal { return }
+    a.layout()
+    let none = false
+    for r in a.rows { if r.kind == .Empty && r.page == p { none = true } }
+    if !none { return }
+    let i = p.to_u64()
+    let b = a.g.pages[i].doc.append(grove.core.ROOT, "", [])
+    a.blank = .Some(Blank { page: p, block: b, blocks: a.doc(p).count(), read: a.files[i].read })
+    a.cur = p
+    a.chosen = .None
+    a.edit = .Some(Edit { page: p, block: b, input: Input {} })
+    a.blink_from = a.now
+    a.stale = true
+    a.follow = true
+    a.arrived = false
+    a.focus_text()
+}
+
+/// Takes the first block away again when nothing was made of it. Gives its page's name then.
+fn App.drop_blank(mut a: App) -> str {
+    let .Some(x) = a.blank else { return "" }
+    let there = a.is_blank(x.page)
+    if there { a.g.pages[x.page.to_u64()].doc = a.page_doc(x.page) }
+    a.blank = .None
+    if !there { return "" }
+    if a.edit is .Some(e) { if e.page == x.page && e.block == x.block { a.edit = .None } }
+    if a.chosen is .Some(c) { if c.page == x.page && c.head == x.block { a.chosen = .None } }
+    a.stale = true
+    a.name(x.page)
+}
+
+/// After pages were read again: the cursor is back in the first block it was in.
+fn App.back_to_blank(mut a: App, name: str) {
+    if name.len() == 0 || a.edit is .Some(_) || a.typing is .Some(_) || a.screen != .Page { return }
+    if grove.core.same_name(a.name(a.page), name) { a.start_blank(a.page) }
+}
+
+/// Once the cursor has left it, the first block goes.
+fn App.leave_blank(mut a: App) {
+    let .Some(x) = a.blank else { return }
+    if a.edit is .Some(e) { if e.page == x.page && e.block == x.block { return } }
+    if a.chosen is .Some(c) { if c.page == x.page && c.head == x.block { return } }
+    let _ = a.drop_blank()
+}
 
 fn App.step_of(a: App, move doc: grove.core.Doc) -> Step {
     let caret: u64 = 0
@@ -774,6 +853,14 @@ fn App.keep_step(mut a: App, move s: Step) {
 
 /// Changes a page without going to it, as one quiet step of undo.
 pub fn App.change_quiet(mut a: App, p: u32, run: |mut grove.core.Doc| -> str) -> bool {
+    // A first block nothing was made of yet is no part of what changes.
+    let blank = if a.is_blank(p) { a.drop_blank() } else { "" }
+    let done = a.change_there(p, run)
+    a.back_to_blank(blank)
+    done
+}
+
+fn App.change_there(mut a: App, p: u32, run: |mut grove.core.Doc| -> str) -> bool {
     let i = p.to_u64()
     let was = a.g.pages[i].doc.clone()
     let failed = run(mut a.g.pages[i].doc)
@@ -798,7 +885,7 @@ pub fn App.change(mut a: App, run: |mut grove.core.Doc| -> str) -> bool {
     let before = a.g.pages[i].doc.to_bytes()
     let failed = run(mut a.g.pages[i].doc)
     if failed.len() > 0 {
-        if a.undo.try_pop() is .Some(s) { let Step { doc, .. } = move s; a.g.pages[i].doc = move doc }
+        if a.undo.try_pop() is .Some(s) { let Step { doc, blank, .. } = move s; a.g.pages[i].doc = move doc; if blank { a.blank = .None; a.edit = .None; a.start_blank(a.cur) } }
         a.say("That edit failed: $failed")
         return false
     }
@@ -820,6 +907,7 @@ pub fn App.undo_step(mut a: App) {
     while a.undo.try_pop() is .Some(s) {
         if !a.may_write(s) { continue }
         if s.removal {
+            let _ = a.drop_blank()
             // Redone, it could only write an empty file; and nothing redone may write over
             // what comes back.
             let p = s.page
@@ -828,8 +916,7 @@ pub fn App.undo_step(mut a: App) {
             // What was removed is made again under the file it was.
             if !a.g.pages[p.to_u64()].has_file() && a.g.file_of(p) != s.file { a.g.pages[p.to_u64()].file = s.file.clone() }
         } else {
-            let now = a.opposite(s)
-            now.doc = a.put_back(move s)
+            let now = a.turn_back(move s)
             a.redo.push(move now)
             a.tell("Undone", true)
             return
@@ -862,13 +949,25 @@ fn App.rename_again(mut a: App) {
 pub fn App.redo_step(mut a: App) {
     while a.redo.try_pop() is .Some(s) {
         if !a.may_write(s) { continue }
-        let now = a.opposite(s)
-        now.doc = a.put_back(move s)
+        let now = a.turn_back(move s)
         a.undo.push(move now)
         a.tell("Redone", true)
         return
     }
     a.tell("Nothing to redo", true)
+}
+
+/// Puts back what a step held and gives the step that takes this back. A page that had no blocks
+/// has the cursor in its first one again.
+fn App.turn_back(mut a: App, move s: Step) -> Step {
+    let (page, blank) = (s.page, s.blank)
+    let was = a.is_blank(page)
+    let _ = a.drop_blank()
+    let now = a.opposite(s)
+    now.blank = was
+    now.doc = a.put_back(move s)
+    if blank { a.start_blank(page) }
+    now
 }
 
 /// The step that takes `s` back, but for the page itself: [[App.put_back]] gives that.
