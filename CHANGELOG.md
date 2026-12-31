@@ -125,6 +125,15 @@ longer lose or misreport anything.
 - Getting started shows the brackets of the link it asks you to type.
 - The text around the block you are writing steps back less: all of it now
   has a contrast of at least 4.5:1, light and dark.
+- Undo no longer renames a page that is in Trash: it left an empty page of the
+  old name.
+- Enter after naming a new page puts the cursor in its first block, ready to
+  type. Nothing is saved until something is written.
+- Open tasks names a journal as the journal itself is named, in the date format
+  you chose.
+- Text that comes several letters at once, as automation tools send it, arrives
+  whole in titles, search and other one-line boxes. Only the first letter did.
+  Accents by dead keys and input methods work there too.
 - `twig memory import` tells apart notes of the same path and title in two
   folders. One never imported comes in although the other's page was deleted
   or renamed.

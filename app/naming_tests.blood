@@ -1,0 +1,322 @@
+/// Naming pages: what ⌘Z does once a renamed page is in Trash, and Enter after a new page's name.
+namespace grove.app
+
+fn named_pages() -> Vec<(str, str)> { [("pages/Old.md", "- kept words\n"), ("pages/Links.md", "- see [[Old]]\n- more\n")] }
+
+fn Sit.new_page(mut h: Sit, name: str) needs { World } { h.a.run("newPage"); h.go(); if name.len() > 0 { h.type(name) }; h.key("Enter") }
+
+fn Sit.rename_to(mut h: Sit, from: str, to: str) needs { World } { h.page(from); h.a.run("renamePage"); h.go(); h.type(to); h.key("Enter") }
+
+fn Sit.may_undo(mut h: Sit) -> bool { h.a.edit_item_on("undo") }
+
+/// Whether the title has the keys, and nothing is written in.
+fn Sit.on_title(h: Sit) -> bool { h.a.edit is .None && (match h.a.focus { .Some(f) => f.part == "Rename", .None => false }) }
+
+fn Sit.listens(mut h: Sit) { h.a.listens = true; h.a.heard.clear() }
+
+fn Sit.said(h: Sit, words: str) -> bool { for x in h.a.heard { if x.text == words { return true } }; false }
+
+fn trash_outside(h: Sit, name: str) needs { World } fails { grove.core.Error } {
+    let g = grove.core.load_graph(h.dir)?
+    let _ = g.trash(name)?
+}
+
+test "undo never renames a page that is in Trash" {
+    provide { World } { provide { std.sys.Env.Test } {
+        // By Twig, by another program, and by one Twig has not yet looked at.
+        for way in ["twig", "outside", "unseen"] {
+            let home = made_home()?
+            let h = begin(home, named_pages())?
+            h.rename_to("Old", "New")
+            assert h.file("pages/New.md") == "- kept words\n" && h.file("pages/Links.md") == "- see [[New]]\n- more\n"
+            assert h.may_undo()
+            // On the screen, a page another program removed can itself be brought back.
+            h.page("Links")
+            if way == "twig" { h.a.todo.push(.TrashPage { name: "New" }); h.go() } else { trash_outside(h, "New")? }
+            if way == "outside" { h.a.reload(.Outside); h.go() }
+            if way != "unseen" { assert !h.may_undo() }
+            h.page("Links")
+            h.listens()
+            h.key("Cmd+Z")
+            assert h.said("Nothing to undo") && !h.may_undo()
+            assert h.a.name(h.a.page) == "Links" && !h.sees("back to") && !h.sees("Could not")
+            assert h.file("pages/Links.md") == "- see [[New]]\n- more\n"
+            assert h.file("pages/Old.md") == "(none)" && h.file("pages/New.md") == "(none)"
+            clear_folder(home)
+        }
+    } }
+}
+
+test "a renamed page put back from Trash is whole and has its new name" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, named_pages())?
+        h.rename_to("Old", "New")
+        h.a.todo.push(.TrashPage { name: "New" })
+        h.go()
+        assert h.file("pages/New.md") == "(none)"
+        h.a.todo.push(.Untrash)
+        h.go()
+        assert h.file("pages/New.md") == "- kept words\n" && h.file("pages/Old.md") == "(none)"
+        clear_folder(home)
+    } }
+}
+
+test "undo and redo on other pages stay when a renamed page goes to Trash" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, named_pages())?
+        h.rename_to("Old", "New")
+        h.page("Links")
+        assert h.at("more")
+        h.type(" one")
+        h.key("Escape")
+        assert h.at("more one")
+        h.type(" two")
+        h.key("Cmd+Z")
+        assert h.file("pages/Links.md") == "- see [[New]]\n- more one\n"
+        h.a.todo.push(.TrashPage { name: "New" })
+        h.go()
+        h.page("Links")
+        h.key("Cmd+Shift+Z")
+        assert h.file("pages/Links.md") == "- see [[New]]\n- more one two\n"
+        h.key("Cmd+Z")
+        h.key("Cmd+Z")
+        assert h.file("pages/Links.md") == "- see [[New]]\n- more\n"
+        h.key("Cmd+Z")
+        assert h.file("pages/Links.md") == "- see [[New]]\n- more\n" && h.file("pages/Old.md") == "(none)"
+        clear_folder(home)
+    } }
+}
+
+test "a rename is still undone while its page is there, with a file or without" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, named_pages())?
+        h.rename_to("Old", "New")
+        h.key("Cmd+Z")
+        assert h.file("pages/Old.md") == "- kept words\n" && h.file("pages/Links.md") == "- see [[Old]]\n- more\n" && h.sees("back to")
+        h.new_page("Plans")
+        h.a.reload(.Outside)
+        h.page("Links")
+        h.key("Cmd+Z")
+        assert h.a.name(h.a.page) == "Untitled" && h.sees("back to")
+        clear_folder(home)
+    } }
+}
+
+test "Enter after a new page's name goes into its first block, which is saved only once written in" {
+    provide { World } { provide { std.sys.Env.Test } {
+        // A name given; the suggested one kept; and its box left empty.
+        for name in ["Plans", "", " "] {
+            let home = made_home()?
+            let h = begin(home, named_pages())?
+            h.listens()
+            h.new_page(name)
+            let file = if name == "Plans" { "pages/Plans.md" } else { "pages/Untitled.md" }
+            assert h.text() == "" && h.a.typing is .None
+            assert h.sees("renames it back") == (name == "Plans")
+            assert h.a.undo.len() == 0
+            // The keys are the block's, for the ring and for VoiceOver.
+            let on = match h.a.focus { .Some(f) => match f.row { .Some(k) => k.kind == .Block, .None => false }, .None => false }
+            assert on && !h.a.ring_shown()
+            let told = ""
+            for n in h.a.nodes() { if n.on { told = n.kind.clone() } }
+            assert told == "text"
+            assert h.file(file) == "(none)"
+            // Another program's change leaves the cursor there.
+            h.a.reload(.Outside)
+            h.go()
+            assert h.text() == ""
+            // Left without a word, nothing was made.
+            h.page("Links")
+            assert h.file(file) == "(none)"
+            h.a.go_back()
+            h.go()
+            assert h.sees("Click to start writing") && h.a.edit is .None && h.file(file) == "(none)"
+            // An older page that is still empty does the same.
+            h.a.run("renamePage")
+            h.go()
+            h.key("Enter")
+            assert h.text() == ""
+            h.type("First words")
+            h.key("Enter")
+            h.type("second")
+            assert h.file(file) == "- First words\n- second\n"
+            clear_folder(home)
+        }
+    } }
+}
+
+test "undo after Enter renames back at once, and takes the words first" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, named_pages())?
+        h.new_page("Plans")
+        h.key("Cmd+Z")
+        assert h.a.name(h.a.page) == "Untitled" && h.sees("back to") && h.on_title()
+        h.page("Links")
+        h.new_page("Plans")
+        h.type("Words")
+        assert h.file("pages/Plans.md") == "- Words\n"
+        h.key("Cmd+Z")
+        assert h.a.name(h.a.page) == "Plans" && h.text() == "" && !h.file("pages/Plans.md").contains("-")
+        h.key("Cmd+Shift+Z")
+        assert h.file("pages/Plans.md") == "- Words\n"
+        h.key("Cmd+Z")
+        assert h.text() == ""
+        h.type("Others")
+        assert h.file("pages/Plans.md") == "- Others\n"
+        h.key("Cmd+Z")
+        h.key("Cmd+Z")
+        assert h.a.name(h.a.page) == "Untitled 2" && h.sees("back to") && h.on_title()
+        assert h.file("pages/Plans.md") == "(none)" && !h.file("pages/Untitled 2.md").contains("-")
+        clear_folder(home)
+    } }
+}
+
+test "with nothing to undo, the cursor stays in the new page's first block" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, named_pages())?
+        h.new_page("")
+        h.key("Cmd+Z")
+        assert h.text() == ""
+        // Escape takes the block whole, and again lets it go.
+        h.key("Escape")
+        h.key("Enter")
+        assert h.text() == ""
+        h.key("Escape")
+        h.key("Escape")
+        assert h.sees("Click to start writing") && h.file("pages/Untitled.md") == "(none)"
+        clear_folder(home)
+    } }
+}
+
+test "a change to the page itself saves no first block, and leaves the cursor in it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, named_pages())?
+        h.new_page("Plans")
+        let p = h.a.page
+        assert !h.a.change_quiet(p, { mut _d => "" }) && h.a.undo.len() == 0 && h.text() == ""
+        let defs = h.a.g.defs()
+        assert h.a.change_quiet(p, { mut d => try { let _ = d.add_page_tag("Trip", mut defs)?; "" } catch { e => e.message.clone() } })
+        assert h.text() == ""
+        assert h.file("pages/Plans.md") == "#Trip\n\n" && h.text() == ""
+        h.type("Words")
+        assert h.file("pages/Plans.md") == "#Trip\n\n- Words\n"
+        clear_folder(home)
+    } }
+}
+
+test "what the first block is made into without words is kept" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, named_pages())?
+        h.new_page("Plans")
+        h.key("Enter")
+        h.type("below")
+        assert h.file("pages/Plans.md") == "-\n- below\n" || h.file("pages/Plans.md") == "- \n- below\n"
+        clear_folder(home)
+    } }
+}
+
+test "Enter stays on the title of a page with blocks, and goes nowhere when the name is not taken" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, named_pages())?
+        h.rename_to("Old", "New")
+        assert h.on_title()
+        // Refused: another page's name, and a day's.
+        for bad in ["Links", "2026-12-04"] {
+            h.a.run("newPage")
+            h.go()
+            h.type(bad)
+            h.key("Enter")
+            assert h.a.edit is .None && h.sees("Click to start writing")
+        }
+        // Escape, Tab and a click elsewhere.
+        h.a.run("renamePage")
+        h.go()
+        h.type("Other")
+        let before = h.a.name(h.a.page)
+        h.key("Escape")
+        assert h.a.edit is .None && h.a.name(h.a.page) == before
+        h.a.run("renamePage")
+        h.go()
+        h.type("Tabbed")
+        h.key("Tab")
+        assert h.a.edit is .None && h.a.name(h.a.page) == "Tabbed"
+        clear_folder(home)
+    } }
+}
+
+test "a rename the disk refuses does not go into the note" {
+    provide { World } { provide { std.sys.Env.Test } { provide { LinksRefused } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Links.md", "- see [[Blank]]\n")])?
+        h.rename_to("Blank", "Other")
+        assert h.sees("Could not rename") && h.a.edit is .None && !h.a.write_next
+        // Nor does the next rename, of another kind.
+        assert h.file("pages/Links.md") == "- see [[Blank]]\n"
+        clear_folder(home)
+    } } }
+}
+
+test "letters that come many at once all arrive, in a block, the title and search" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, named_pages())?
+        assert !h.a.takes_text()
+        h.a.run("newPage")
+        h.go()
+        // Only a window told that text is typed is given more than the first letter.
+        assert h.a.takes_text()
+        h.a.text("Summer plans")
+        h.a.text(" été 庭")
+        h.key("Enter")
+        assert h.a.name(h.a.page) == "Summer plans été 庭" && h.a.takes_text()
+        h.a.text("Whole words ")
+        h.a.text("at once")
+        assert h.file("pages/Summer plans été 庭.md") == "- Whole words at once\n"
+        h.key("Cmd+K")
+        assert h.a.takes_text()
+        h.a.text("kept words")
+        h.go()
+        assert h.sees("kept words") && h.sees("Old")
+        h.key("Escape")
+        // A line keeps to one line.
+        h.a.run("renamePage")
+        h.go()
+        h.a.text("Two\nlines")
+        assert (match h.a.typing { .Some(t) => t.input.text.clone(), .None => "" }) == "Two lines"
+        clear_folder(home)
+    } }
+}
+
+test "what an input method composes in a line is shown there, and is typed once" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, named_pages())?
+        h.page("Old")
+        h.a.run("renamePage")
+        h.go()
+        h.a.compose("´")
+        assert h.sees("´")
+        h.a.compose("")
+        h.a.text("é")
+        assert (match h.a.typing { .Some(t) => "${t.input.text}|${t.input.composing}", .None => "" }) == "é|"
+        h.a.compose("niwa")
+        assert h.sees("éniwa")
+        h.a.text("庭")
+        assert (match h.a.typing { .Some(t) => "${t.input.text}|${t.input.composing}", .None => "" }) == "é庭|"
+        h.key("Escape")
+        h.key("Cmd+K")
+        h.a.compose("ke")
+        assert h.sees("ke")
+        h.a.text("kept")
+        assert (match h.a.menu { .Some(m) => "${m.input.text}|${m.input.composing}", .None => "" }) == "kept|"
+        clear_folder(home)
+    } }
+}

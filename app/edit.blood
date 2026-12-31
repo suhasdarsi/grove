@@ -153,10 +153,26 @@ fn paired(s: str, at: u64, closer: str) -> bool {
 
 pub fn App.compose(mut a: App, text: str) {
     a.hide_tip()
+    if a.menu_types() { a.compose_line(text); return }
     let was_at = a.caret_now()
     if a.edit.take() is .Some(e) { if !e.input.plain() { e.input.insert("") }; e.input.composing = text.clone(); a.edit = .Some(move e) }
     a.sync(was_at)
     a.stale = true
+}
+
+/// The same in the one-line text being typed: a list's own, or a field's.
+fn App.compose_line(mut a: App, text: str) {
+    let .Some(line) = a.typed_line() else { return }
+    if text.len() > 0 && !line.plain() { a.insert_line("") }
+    if a.menu.take() is .Some(m) {
+        let filter = m.filter
+        if filter { m.input.composing = text.clone() }
+        a.menu = .Some(move m)
+        if filter { a.stale = true; a.blink_from = a.now; return }
+    }
+    if a.typing.take() is .Some(t) { t.input.composing = text.clone(); a.typing = .Some(move t) }
+    a.stale = true
+    a.blink_from = a.now
 }
 
 /// Whether a place in a text is inside a code fence.

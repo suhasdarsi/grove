@@ -122,8 +122,7 @@ fn App.list_tasks(mut a: App, mut rows: Vec<Row>) {
     for i in 0..list.len() {
         let t = list[i]
         if t.group != group { group = t.group; rows.push(Row { kind: .Group, label: GROUPS[group].clone(), detail: "${counts[group]}" }) }
-        let page = a.g.pages[t.page.to_u64()]
-        let from = if page.journal { "Journal · ${short_day(page.date)}" } else { a.name(t.page) }
+        let from = a.name(t.page)
         let act = if a.block(t.page, t.block).pre { Act.OpenPage { name: a.name(t.page) } } else { Act.OpenBlock { page: t.page, block: t.block } }
         rows.push(Row { kind: .Task, page: t.page, block: t.block, at: i, label: from, detail: a.due_said(t), icon: if t.group == 0 { "late" } else if t.said.len() > 0 { "unread" } else { "" }, act })
     }
@@ -200,7 +199,9 @@ fn App.paint_task(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     // A day is never cut; what is no day may be long.
     if r.icon == "unread" { dw = std.f32.min(dw, 220.0) }
     let ink = if r.icon == "late" && !done { p.danger() } else { p.text2 }
-    let name = std.f32.min(a.wide(r.label, small), 180.0)
+    // A journal's name is its day, so it is not cut where the task can give up the room.
+    let most: f32 = if !a.g.pages[r.page.to_u64()].journal { 180.0 } else if narrow { 1.0e6 } else { std.f32.max(180.0, right - x - dw - 80.0) }
+    let name = std.f32.min(a.wide(r.label, small), most)
     let sy = (if narrow { line + list.line } else { line + (list.line - small.line) / 2.0 })
     if dw > 0.0 { let _ = a.say_at(right - dw, sy, dw + 1.0, r.detail, small, ink) }
     if narrow {

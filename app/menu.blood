@@ -1074,7 +1074,7 @@ pub fn App.typing_key(mut a: App, k: Key) -> bool {
     if k.name == "Tab" && (k.cmd || k.opt || k.ctrl) { return false }
     match k.name {
         "Enter" => {
-            if t.what is .DefOption { .. } { a.enter_option(true) } else if t.what is .NewNote(_) { a.create_note() } else if t.what is .RestoreAs { .. } { a.restore_typed() } else if t.what == What.Find { a.next_match(!k.shift) } else if t.what == What.Replace { if k.cmd { a.replace_all() } else { a.replace_one() } } else { a.end_typing(true) }
+            if t.what is .DefOption { .. } { a.enter_option(true) } else if t.what is .NewNote(_) { a.create_note() } else if t.what is .RestoreAs { .. } { a.restore_typed() } else if t.what == What.Find { a.next_match(!k.shift) } else if t.what == What.Replace { if k.cmd { a.replace_all() } else { a.replace_one() } } else { a.end_typing(true, true) }
             return true
         }
         "Escape" => { if finding { a.close_find(); return true }; a.end_typing(false); if t.what == What.Filter { a.filter = "" }; a.stale = true; return true }
@@ -1104,7 +1104,8 @@ pub fn App.typing_key(mut a: App, k: Key) -> bool {
 const CHANGED_FIELD: str = "This field changed while you were editing it."
 
 /// Ends the line being typed, taking it or leaving things as they were.
-pub fn App.end_typing(mut a: App, keep: bool) {
+/// With `enter`, a page with no blocks that has its name has the cursor put into it.
+pub fn App.end_typing(mut a: App, keep: bool, enter: bool = false) {
     let .Some(t) = a.typing.clone() else { return }
     a.typing = .None
     a.stale = true
@@ -1116,10 +1117,11 @@ pub fn App.end_typing(mut a: App, keep: bool) {
             // Named from its table, a tag goes back to it.
             let back = a.rename_back.clone()
             a.rename_back = ""
-            if text.len() == 0 || text == was { return }
+            if text.len() == 0 || text == was { if enter && back.len() == 0 { a.start_blank(page) }; return }
             if !a.g.pages[page.to_u64()].journal { if grove.core.day_named(text, a.g.format) is .Some(date) { a.say("“$text” is a day’s name: it opens the journal of ${short_day(date)}. Choose another."); return } }
             // A page that is only linked to makes way for the name.
             if a.g.find(text) is .Some(other) { if other != page && (a.g.pages[other.to_u64()].has_file() || a.files[other.to_u64()].dirty) { a.say("There is already a page called “$text”."); return } }
+            a.write_next = enter && back.len() == 0
             if grove.core.same_name(back, was) { a.rename_back = back }
             a.todo.push(.Save { all: true })
             a.todo.push(.Rename { from: was, to: text, file: "" })

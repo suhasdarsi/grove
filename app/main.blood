@@ -166,7 +166,7 @@ fn turn(mut r: ui.app.Runner<Win, Msg>, mut s: Shown, mut jobs: Jobs, folder: st
         s.fresh = true
     }
     s.take_photos(mut r, s.still)
-    let ime = ui.ImeCursor { x: s.app.caret_x, y: s.app.caret_y, w: 1.0, h: 20.0, sel_start: 0, sel_end: 0, active: if s.app.edit is .Some(_) { 1 } else { 0 }, pad: 0 }
+    let ime = ui.ImeCursor { x: s.app.caret_x, y: s.app.caret_y, w: 1.0, h: 20.0, sel_start: 0, sel_end: 0, active: if s.app.takes_text() { 1 } else { 0 }, pad: 0 }
     let _ = r.with_window(.Main) { mut w => let _ = w.set_ime_cursor(ime) }
     // Drawn again only when something is to be seen of it: a window at rest rests.
     let moving = s.fades.moving()
