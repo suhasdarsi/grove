@@ -1,0 +1,368 @@
+/// What is typed in a field, a cell or a property through its page being read again: it is saved,
+/// waits for Enter, or is kept in grove/bak; never lost, and never written over another value.
+namespace grove.app
+
+const SHELF: str = "- Supertag fields\n  supertag-template:: true\n\t- Hours:\n\t- Pick:\n\t\t- type: select\n\t\t- options: a, b\n"
+
+/// Where a line is typed over the value 3: which page shows it, its file, and what opens it.
+fn typed_places() -> Vec<(str, str, str)> {
+    [
+        ("header", "pages/y.md", "#Person\nHours: 3\n\n- why\n")
+        ("block", "pages/y.md", "- Sam #Person\n\t- Hours: 3\n")
+        ("property", "pages/y.md", "- Sam\n  hours:: 3\n")
+        ("cell", "pages/y.md", "- Sam #Person\n\t- Hours: 3\n")
+        ("default", "pages/Person.md", "- Supertag fields\n  supertag-template:: true\n\t- Hours: 3\n")
+    ]
+}
+
+fn typing_at(dir: str, place: (str, str, str)) -> Sit needs { World } fails { grove.core.Error } {
+    let (kind, file, was) = place
+    let files: Vec<(str, str)> = [(file.clone(), was.clone()), ("pages/q.md", "- q\n")]
+    if kind != "default" { files.push(("pages/Person.md", SHELF.clone())) }
+    let h = begin(dir, files)?
+    h.page(if kind == "default" { "Person" } else { "y" })
+    let p = h.a.page
+    if kind == "cell" { h.a.act(Act.OpenTag { name: "Person" }); h.go() }
+    if kind == "property" { let what = What.BlockProp { page: p, block: h.block_of("Sam"), at: 0 }; let t = h.a.first_text(what); h.a.start_typing(what, t) }
+    else if kind == "header" { h.a.open_field(p, NONE, "Hours") }
+    else if kind == "default" { h.a.open_field(p, h.a.doc(p).template() ?? NONE, "Hours") }
+    else { let b = NONE; let d = h.a.doc(p).to_owned(); d.walk { id, _path => if d.at(id).content.starts_with("Sam") { b = id } }; h.a.open_field(p, b, "Hours") }
+    h.go()
+    h
+}
+
+/// The file in grove/bak, in any page's folder, that holds these words; "" for none.
+fn Sit.aside(h: Sit, words: str) -> str needs { World } {
+    let root = "${h.dir}/grove/bak/pages"
+    let .Ok(folders) = try std.sys.Fs.list(root) else { return "" }
+    for f in folders {
+        let .Ok(files) = try std.sys.Fs.list("$root/${f.name}") else { continue }
+        for x in files { if (try grove.core.read_file("$root/${f.name}/${x.name}")) is .Ok(b) { if grove.core.text_of(b).contains(words) { return "grove/bak/pages/${f.name}/${x.name}" } } }
+    }
+    ""
+}
+
+fn fresh_value(was: str, v: str) -> str { was.replace("Hours: 3", "Hours: $v").replace("hours:: 3", "hours:: $v") }
+
+test "a value typed while another line of its page changes on disk is saved" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for place in typed_places() {
+            let (kind, file, was) = place
+            let home = made_home()?
+            let h = typing_at(home, place)?
+            h.type("42")
+            h.outside(file, "$was- added\n")?
+            assert (kind.clone(), h.a.typing is .Some(_)) == (kind.clone(), true)
+            h.key("Enter")
+            assert (kind.clone(), h.file(file)) == (kind.clone(), "${fresh_value(was, "42")}- added\n")
+            clear_folder(home)
+        }
+    } }
+}
+
+test "a value changed on disk while it is typed over waits for Enter, and Escape leaves the disk's" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for place in typed_places() {
+            for end in ["Enter", "Escape"] {
+                let (kind, file, was) = place
+                let home = made_home()?
+                let h = typing_at(home, place)?
+                h.type("42")
+                let disk = fresh_value(was, "1000")
+                h.outside(file, disk.clone())?
+                assert (kind.clone(), h.a.typing is .Some(_)) == (kind.clone(), true)
+                assert h.a.notice.contains("now reads “1000”") && h.a.notice.contains("Enter keeps yours, Escape the disk’s.")
+                // Nothing is written until it is said.
+                assert h.file(file) == disk
+                // Undo waits for it too.
+                h.a.undo_step(); h.go()
+                assert h.a.typing is .Some(_) && h.a.notice.contains("press Enter or Escape first.") && h.file(file) == disk
+                h.key(end)
+                assert (kind.clone(), h.file(file)) == (kind.clone(), if end == "Enter" { fresh_value(was, "42") } else { disk.clone() })
+                assert h.a.typing is .None && !h.a.notice.contains("Enter keeps yours")
+                clear_folder(home)
+            }
+        }
+    } }
+}
+
+test "a value changed on disk while it is typed over is kept aside on leaving, clicking away and quitting" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for place in typed_places() {
+            for end in ["leave", "choose", "quit", "gone"] {
+                let (kind, file, was) = place
+                let home = made_home()?
+                let h = typing_at(home, place)?
+                h.type("42")
+                let disk = fresh_value(was, "1000")
+                h.outside(file, disk.clone())?
+                match end {
+                    "leave" => h.page("q")
+                    "choose" => { let b = h.a.doc(h.a.page).top[0]; let p = h.a.page; h.a.choose(p, b, b); h.go() }
+                    "quit" => { assert h.a.may_close() }
+                    _ => h.a.keep_unsaved()
+                }
+                assert (kind.clone(), h.file(file)) == (kind.clone(), disk.clone())
+                let kept = h.aside("not saved: 42")
+                assert kept.len() > 0
+                assert h.a.notice.contains("“42”") && h.a.notice.contains(kept)
+                clear_folder(home)
+            }
+        }
+    } }
+}
+
+test "a property or a field left open is saved on leaving its note and on quitting" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for place in typed_places() {
+            for end in ["leave", "choose", "quit", "gone"] {
+                let (kind, file, was) = place
+                let home = made_home()?
+                let h = typing_at(home, place)?
+                h.type("42")
+                match end {
+                    "leave" => h.page("q")
+                    "choose" => { let b = h.a.doc(h.a.page).top[0]; let p = h.a.page; h.a.choose(p, b, b); h.go() }
+                    "quit" => { assert h.a.may_close() }
+                    _ => h.a.keep_unsaved()
+                }
+                let on_disk = match try grove.core.read_file("${h.dir}/$file") { .Ok(b) => grove.core.text_of(b), .Err(_) => "" }
+                if end == "leave" || end == "choose" { on_disk = h.file(file) }
+                assert (kind.clone(), end.clone(), on_disk) == (kind.clone(), end.clone(), fresh_value(was, "42"))
+                clear_folder(home)
+            }
+        }
+    } }
+}
+
+test "a value not typed in yet shows what the disk has, and one typed as the disk has it just ends" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for place in typed_places() {
+            for typed in ["", "1000"] {
+                let (kind, file, was) = place
+                let home = made_home()?
+                let h = typing_at(home, place)?
+                if typed.len() > 0 { h.type(typed) }
+                let disk = fresh_value(was, "1000")
+                h.outside(file, disk.clone())?
+                let shown = if h.a.typing is .Some(t) { t.input.text.clone() } else { "(none)" }
+                assert (kind.clone(), shown) == (kind.clone(), "1000")
+                assert !h.a.notice.contains("Enter keeps yours")
+                h.page("q")
+                assert h.file(file) == disk && h.aside("not saved").len() == 0
+                clear_folder(home)
+            }
+        }
+    } }
+}
+
+test "a value put back on disk while it waits is saved as ever" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let place = typed_places()[1].clone()
+        let (_, file, was) = place
+        let h = typing_at(home, place)?
+        h.type("42")
+        h.outside(file, fresh_value(was, "1000"))?
+        h.outside(file, was.clone())?
+        assert !h.a.notice.contains("Enter keeps yours")
+        h.page("q")
+        assert h.file(file) == fresh_value(was, "42")
+        clear_folder(home)
+    } }
+}
+
+test "text typed for a field, a block or a page that is gone is kept, and its notice says where" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for place in typed_places() {
+            for went in ["page", "block", "definition"] {
+                let (kind, file, was) = place
+                if kind == "header" && went == "block" || kind == "property" && went == "definition" || kind == "default" && went == "block" { continue }
+                let home = made_home()?
+                let h = typing_at(home, place)?
+                h.type("42")
+                match went {
+                    "page" => h.gone(file)
+                    "block" => h.outside(file, "- other\n")?
+                    _ => h.outside("pages/Person.md", "- no fields here\n")?
+                }
+                let kept = h.aside("not saved: 42")
+                assert (kind.clone(), went.clone(), kept.len() > 0) == (kind.clone(), went.clone(), true)
+                assert h.a.typing is .None
+                assert h.a.notice.contains("“42”") && h.a.notice.contains("was not saved. It is kept in $kept.")
+                // It stays until it is put away, whatever else is said.
+                h.a.say("Something else.")
+                h.a.now += 60_000
+                assert h.sees("Something else.") && h.a.notice.contains(kept)
+                h.a.act(Act.DismissNotice)
+                assert h.a.notice.len() == 0
+                // The copy holds the page as it was.
+                let copy = h.file(kept)
+                assert copy.starts_with(was)
+                clear_folder(home)
+            }
+        }
+    } }
+}
+
+test "a name typed for a field or an option that is gone is kept" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for what in ["field", "option", "new"] {
+            let home = made_home()?
+            let h = begin(home, [("pages/Person.md", SHELF.clone())])?
+            h.page("Person")
+            let p = h.a.page
+            let w = match what { "field" => What.DefRename { page: p, name: "Hours" }, "option" => What.DefOption { page: p, name: "Pick", option: "a" }, _ => What.DefOption { page: p, name: "Pick", option: "" } }
+            let first = h.a.first_text(w)
+            h.a.start_typing(w, first)
+            h.go()
+            h.type("zed")
+            let disk = "- Supertag fields\n  supertag-template:: true\n\t- Other:\n"
+            h.outside("pages/Person.md", disk.clone())?
+            assert (what.clone(), h.a.typing is .None) == (what.clone(), true)
+            let kept = h.aside("not saved: zed")
+            assert kept.len() > 0 && h.a.notice.contains(kept)
+            assert h.file("pages/Person.md") == disk
+            clear_folder(home)
+        }
+    } }
+}
+
+test "where no copy can be kept the notice holds the text, and quitting waits once for it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let place = typed_places()[0].clone()
+        let (_, file, was) = place
+        let h = typing_at(home, place)?
+        h.type("42")
+        h.outside(file, fresh_value(was, "1000"))?
+        grove.core.make_dirs("${h.dir}/grove")?
+        // A file where the folder of backups should be.
+        grove.core.write_atomic("${h.dir}/grove/bak", "x")?
+        assert !h.a.may_close()
+        assert h.a.notice.contains("“42”") && h.a.notice.contains("No copy could be kept")
+        // Staying after all, the text is still there, whatever else is done and however late.
+        h.page("q")
+        assert h.a.notice.contains("“42”")
+        h.a.todo.push(.TrashPage { name: "q" })
+        h.go()
+        assert h.a.notice.contains("“42”") && h.a.notice.contains("is in Trash") && h.a.notice_until == STAYS
+        assert h.a.may_close()
+        clear_folder(home)
+        // Put away by the person, it is done with: quitting then waits for nothing.
+        h = typing_at(made_home()?, place)?
+        h.type("42")
+        h.outside(file, fresh_value(was, "1000"))?
+        grove.core.make_dirs("${h.dir}/grove")?
+        grove.core.write_atomic("${h.dir}/grove/bak", "x")?
+        h.page("q")
+        // Nor is it gone when another note is shown.
+        assert h.a.notice.contains("“42”") && h.a.unkept
+        h.page("y")
+        assert h.a.notice.contains("“42”")
+        h.a.act(Act.DismissNotice)
+        h.go()
+        assert h.a.notice == "" && h.a.may_close()
+        clear_folder(h.dir)
+    } }
+}
+
+test "what is said of kept text stays when a later line that waited is settled" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for end in ["Enter", "Escape"] {
+            let home = made_home()?
+            let place = typed_places()[0].clone()
+            let (_, file, was) = place
+            let h = typing_at(home, place)?
+            h.type("42")
+            h.outside(file, "- no field\n")?
+            assert h.a.notice.contains("“42”") && h.a.notice.contains("It is kept in grove/bak/")
+            h.outside(file, was.clone())?
+            h.a.open_field(h.a.page, NONE, "Hours")
+            h.go()
+            h.type("43")
+            h.outside(file, fresh_value(was, "1000"))?
+            assert h.a.notice.contains("“42”") && h.a.notice.contains("now reads “1000”")
+            h.outside(file, fresh_value(was, "2000"))?
+            assert h.a.notice.contains("now reads “2000”") && !h.a.notice.contains("“1000”")
+            h.key(end)
+            assert h.a.notice.contains("It is kept in grove/bak/") && !h.a.notice.contains("Enter keeps yours")
+            clear_folder(home)
+        }
+    } }
+}
+
+test "a field whose name is written in two ways is one field" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let shelf = SHELF.replace("Hours", "Caf\u{e9}")
+        let h = begin(home, [("pages/Person.md", shelf), ("pages/y.md", "- Sam #Person\n\t- Cafe\u{301}: 3\n")])?
+        h.page("y")
+        let d = h.a.doc(h.a.page).to_owned()
+        let defs = h.a.g.defs()
+        let missing = [f.name.clone() for f in d.missing_fields(h.block_of("Sam #Person"), mut defs)]
+        assert missing.len() == 1 && missing[0] == "Pick"
+        clear_folder(home)
+    } }
+}
+
+test "a line being written goes on through a reload only in the very same block" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let person = "- Supertag fields\n  supertag-template:: true\n\t- Status:\n"
+        for c in reloads() {
+            for kind in ["block", "field", "property"] {
+                let home = made_home()?
+                let h = begin(home, [("pages/Notes.md", c.before.clone()), ("pages/Book.md", person.clone())])?
+                h.page("Notes")
+                let p = h.a.page
+                let b = nth_book(h.a.doc(p), c.edit)
+                match kind {
+                    "block" => { let end = h.a.text_of(p, b).len(); h.a.edit_at(p, b, end) }
+                    "field" => h.a.open_field(p, b, "Status")
+                    _ => { h.a.start_typing(What.BlockProp { page: p, block: b, at: 0 }, "red") }
+                }
+                h.go()
+                if kind != "block" { h.type("blue") }
+                h.outside("pages/Notes.md", c.after.clone())?
+                let told = h.a.notice.clone()
+                if kind == "block" { h.type("Z") } else { h.key("Enter") }
+                let want = c.after.clone()
+                if c.want != NONE {
+                    // Just after the n'th book's line, in what was written there.
+                    let at: u64 = 0
+                    for _ in 0..c.want + 1 { at += (c.after[at..].find("Dune #Book") ?? 0) + 10 }
+                    let rest = c.after[at..].clone()
+                    let (from, to) = match kind { "block" => ("", ""), "field" => ("Status: read", "Status: blue"), _ => ("colour:: red", "colour:: blue") }
+                    want = if kind == "block" { "${c.after[..at]}Z$rest" } else { let i = rest.find(from) ?? 0; "${c.after[..at]}${rest[..i]}$to${rest[i + from.len()..]}" }
+                }
+                assert "$kind, ${c.name}: ${h.file("pages/Notes.md")}" == "$kind, ${c.name}: $want"
+                if c.want == NONE {
+                    if kind == "block" { assert h.a.edit is .None && told.contains("so it was closed.") }
+                    else { assert h.aside("not saved: blue").len() > 0 && told.contains("was not saved. It is kept in") }
+                }
+                clear_folder(home)
+            }
+        }
+    } }
+}
+
+test "a zoom stays on or above the block being written where that moves" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for how in ["block", "property"] {
+            let home = made_home()?
+            let h = begin(home, [("pages/p.md", "- Shelf\n\t- Dune\n\t  colour:: red\n- Box\n")])?
+            h.page("p")
+            let p = h.a.page
+            h.a.act(Act.Zoom { page: p, block: h.block_of("Shelf") })
+            let b = h.block_of("Dune")
+            if how == "block" { h.a.edit_at(p, b, 4) } else { h.a.start_typing(What.BlockProp { page: p, block: b, at: 0 }, "red") }
+            h.go()
+            h.type("x")
+            if how == "block" { assert h.file("pages/p.md").contains("Dunex") }
+            h.outside("pages/p.md", if how == "block" { "- Box\n\t- Dunex\n\t  colour:: red\n- Shelf\n" } else { "- Box\n\t- Dune\n\t  colour:: red\n- Shelf\n" })?
+            assert (how.clone(), h.a.zoom) == (how.clone(), h.block_of("Box"))
+            if how == "block" { assert h.text() == "Dunex" } else { assert h.a.typing is .Some(_) }
+            clear_folder(home)
+        }
+    } }
+}

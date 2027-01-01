@@ -1,0 +1,280 @@
+/// Which block is which, when a page is read anew from the disk. Every open line of writing (a
+/// block's, a field's, a property's) asks `reloaded_block` and nothing else. The rule never
+/// guesses: none is "unknown".
+///
+/// A block with an id is told by it, at the written block or at the nearest block above that has
+/// one. So is an unchanged tree (all a block reads, with everything under it) whose look (its
+/// text, a task's state aside) nothing else on either page has, wherever it moved. From there, or
+/// from the top, the rule goes down the written block's path and decides level by level which new
+/// sibling is the old one. The old siblings that look like it are its group, the new ones its
+/// likes; a parent retitled over the same children still looks like itself.
+///
+/// As many of its own tree survive as there were: it is one of those, the one among the same
+/// neighbours. Unknown when it was the only one and is out of its turn among no fewer likes, when
+/// a look-alike went past it, or when something new that looks like it stands where it stood.
+///
+/// Fewer survive, so it changed or went. Unknown when the page still has as many blocks reading
+/// just like it (it may have moved). Else it is the like in its turn that alone still holds all it
+/// held. Else the like in its turn, when there are as many as before, the others are as they were
+/// (or it alone kept what only this one had), and it is new to the page. That one must be among
+/// the same neighbours (a parent may instead hold a child it held), and the written block, among
+/// look-alikes, must keep something only it had.
+namespace grove.app
+
+/// What is looked up in one page. Equal trees have equal numbers, in both pages.
+struct PageIndex {
+    tree: Vec<u64> = []
+    /// The numbers of the children's trees.
+    kids: Vec<str> = []
+    /// How many blocks have a tree; and how many a look or an id, and one of them.
+    count: Map<u64, u64>
+    looks: Map<str, (u64, u32)>
+    ids: Map<str, (u64, u32)>
+}
+
+fn index_page(d: grove.core.Doc, mut seen: Map<str, u64>) -> PageIndex {
+    let x = PageIndex { count: Map.new<u64, u64>(), looks: Map.new<str, (u64, u32)>(), ids: Map.new<str, (u64, u32)>() }
+    for _ in 0..d.blocks.len() { x.tree.push(0); x.kids.push("") }
+    let order = blocks_in_order(d)
+    // Backwards, so that what is under a block is numbered before it.
+    for n in 0..order.len() {
+        let id = order[order.len() - 1 - n]
+        let b = d.at(id)
+        let kids = ""
+        for c in b.children { kids.push("${x.tree[c.to_u64()]} ") }
+        let key = "${b.content}\0${std.text.join(lines_of(b), "\0")}\0\0$kids"
+        let t = seen.get_cloned(key) ?? 0
+        if t == 0 { t = seen.len() + 1; seen.insert(move key, t) }
+        x.tree[id.to_u64()] = t
+        x.kids[id.to_u64()] = move kids
+        if b.pre { continue }
+        x.count.insert(t, (x.count.get_cloned(t) ?? 0) + 1)
+        let look = look_of(b)
+        let (k, _) = x.looks.get_cloned(look) ?? (0, NONE)
+        x.looks.insert(move look, (k + 1, id))
+        if b.id.len() > 0 { let (k, _) = x.ids.get_cloned(b.id) ?? (0, NONE); x.ids.insert(b.id.clone(), (k + 1, id)) }
+    }
+    x
+}
+
+fn PageIndex.tree_of(x: PageIndex, id: u32) -> u64 { x.tree[id.to_u64()] }
+
+fn PageIndex.many(x: PageIndex, tree: u64) -> u64 { x.count.get_cloned(tree) ?? 0 }
+
+fn PageIndex.id_count(x: PageIndex, id: str) -> u64 { let (n, _) = x.ids.get_cloned(id) ?? (0, NONE); n }
+
+/// A block's text, a task's state aside.
+fn look_of(b: grove.core.Block) -> str {
+    let mark = "${b.marker} "
+    if b.marker.len() > 0 && b.content.starts_with(mark) { b.content[mark.len()..].clone() } else { b.content.clone() }
+}
+
+/// A block's property lines, folding aside.
+fn lines_of(b: grove.core.Block) -> Vec<str> { ["${p.key}\u{1}${p.value}" for p in b.props if !grove.core.same_name(p.key, "collapsed")] }
+
+/// The block of the page read anew that is block `b` of the page as it was; none when that is
+/// not certain.
+pub fn reloaded_block(old: grove.core.Doc, now: grove.core.Doc, b: u32) -> Option<u32> {
+    if old.at(b).pre { return if now.top.len() > 0 && now.at(now.top[0]).pre { .Some(now.top[0]) } else { .None } }
+    let .Some(path) = old.path_of(b) else { return .None }
+    let seen = Map.new<str, u64>()
+    let was = index_page(old, mut seen)
+    let is = index_page(now, mut seen)
+    let chain: Vec<u32> = []
+    let up = grove.core.ROOT
+    for i in path { up = old.children(up)[i]; chain.push(up) }
+    // The deepest block of the path that is told wherever it went.
+    let found = grove.core.ROOT
+    let from: u64 = 0
+    for n in 0..chain.len() {
+        let i = chain.len() - 1 - n
+        let a = old.at(chain[i])
+        if a.id.len() > 0 {
+            let (here, _) = was.ids.get_cloned(a.id) ?? (0, NONE)
+            let (there, at) = is.ids.get_cloned(a.id) ?? (0, NONE)
+            if here == 1 && there == 1 { found = at; from = i + 1; break }
+            // Its id is gone, or two blocks have it.
+            if i + 1 == chain.len() { return .None }
+        }
+        let look = look_of(a)
+        let (here, _) = was.looks.get_cloned(look) ?? (0, NONE)
+        let (there, at) = is.looks.get_cloned(look) ?? (0, NONE)
+        if here == 1 && there == 1 && was.tree_of(chain[i]) == is.tree_of(at) { found = at; from = i + 1; break }
+    }
+    for i in from..chain.len() {
+        let olds = [c for c in old.children(if i > 0 { chain[i - 1] } else { grove.core.ROOT }) if !old.at(c).pre]
+        let news = [c for c in now.children(found) if !now.at(c).pre]
+        let .Some(next) = sibling(old, now, was, is, olds, news, chain[i], i + 1 == chain.len()) else { return .None }
+        found = next
+    }
+    .Some(found)
+}
+
+/// Which of `news` is block `a`, one of `olds`. `last` says `a` is the block being written, not
+/// one above it.
+fn sibling(old: grove.core.Doc, now: grove.core.Doc, was: PageIndex, is: PageIndex, olds: Vec<u32>, news: Vec<u32>, a: u32, last: bool) -> Option<u32> {
+    let look = look_of(old.at(a))
+    let mine = was.tree_of(a)
+    let parent = !last && old.at(a).children.len() > 0
+    // Places in `olds`, and in `news`.
+    let group: Vec<u64> = []
+    let like: Vec<u64> = []
+    let k: u64 = 0
+    let turn: u64 = 0
+    for i in 0..olds.len() {
+        if olds[i] == a { k = i; turn = group.len() }
+        if look_of(old.at(olds[i])) == look || parent && was.kids[olds[i].to_u64()] == was.kids[a.to_u64()] { group.push(i) }
+    }
+    for j in 0..news.len() {
+        let b = now.at(news[j])
+        if look_of(b) != look && !(parent && is.kids[news[j].to_u64()] == was.kids[a.to_u64()]) { continue }
+        if b.id.len() == 0 || b.id == old.at(a).id || was.id_count(b.id) == 0 { like.push(j) }
+    }
+    let trees: Vec<u64> = [is.tree_of(b) for b in news]
+    let pairs = told(old, now, was, is, olds, news, group)
+    let before: u64 = 0
+    let had: u64 = 0
+    for i in group { if was.tree_of(olds[i]) == mine { had += 1; if i < k { before += 1 } } }
+    let same: Vec<u64> = [j for j in like if trees[j] == mine]
+    if same.len() >= had {
+        let near: Vec<u64> = [j for j in same if keeps_side(pairs, k, j)]
+        if near.len() > 0 { same = near }
+        let j = same[std.num.min(before, same.len() - 1)]
+        // None of its group is left, and it is out of turn among them.
+        if had == 1 && like.len() >= group.len() && !in_turn(like, group.len(), turn, j) { return .None }
+        if passed(was, olds, group, k, mine, trees, like, j) { return .None }
+        // Something new that reads like it stands where it stood.
+        if !keeps_side(pairs, k, j) { for r in like { if fresh(was, is, trees[r]) && keeps_side(pairs, k, r) { return .None } } }
+        return .Some(news[j])
+    }
+    // A block reading just like it is somewhere else: it may have moved there.
+    if is.many(mine) >= was.many(mine) { return .None }
+
+    // It changed or went. What it held that no other of its group did:
+    let held = held_by(old, a)
+    let others = Map.new<str, bool>()
+    for i in group { if i != k { for h in held_by(old, olds[i]) { others.insert(h.clone(), true) } } }
+    let own: Vec<str> = [h.clone() for h in held if !others.contains(h)]
+    // Only added to: the one look-alike that still holds all of it.
+    if own.len() > 0 && like.len() >= group.len() {
+        let full: Vec<u64> = [j for j in like if fresh(was, is, trees[j]) && holds_these(now, news[j], held, true)]
+        if full.len() == 1 {
+            let j = full[0]
+            if in_turn(like, group.len(), turn, j) && keeps_side(pairs, k, j) && !passed(was, olds, group, k, mine, trees, like, j) { return .Some(news[j]) }
+        }
+    }
+    if like.len() != group.len() { return .None }
+    let j = like[turn]
+    let found = news[j]
+    // Every other of the group is as it was, or this one alone kept what was the block's.
+    let untouched = true
+    for n in 0..group.len() {
+        let t = was.tree_of(olds[group[n]])
+        if n != turn && t != mine && trees[like[n]] != t { untouched = false }
+    }
+    let keeps = own.len() > 0 && holds_these(now, found, own, false)
+    if !untouched {
+        if !keeps { return .None }
+        for r in like { if r != j && holds_these(now, news[r], own, false) { return .None } }
+    }
+    // A twin of it that changed stood elsewhere in the group.
+    if trees[j] == mine { return .Some(found) }
+    if !fresh(was, is, trees[j]) { return .None }
+    if last { return if keeps_side(pairs, k, j) && (group.len() == 1 || keeps) { .Some(found) } else { .None } }
+    if keeps_side(pairs, k, j) { return .Some(found) }
+    for c in old.at(a).children { for d in now.at(found).children { if is.tree_of(d) == was.tree_of(c) { return .Some(found) } } }
+    .None
+}
+
+/// Whether the old page did not have a tree, or not this many of it: it is not one that only moved.
+fn fresh(was: PageIndex, is: PageIndex, tree: u64) -> bool { is.many(tree) > was.many(tree) }
+
+/// Whether every neighbour that is told is on the side of `j` it was on of the block.
+fn keeps_side(pairs: Vec<(u64, u64)>, k: u64, j: u64) -> bool {
+    for n in pairs { let (then, since) = n; if (then < k) != (since < j) { return false } }
+    true
+}
+
+/// Whether `j` is as far down its group as the block was, or as far up.
+fn in_turn(like: Vec<u64>, group: u64, turn: u64, j: u64) -> bool {
+    for n in 0..like.len() { if like[n] == j { return n == turn || like.len() - n == group - turn } }
+    false
+}
+
+/// Whether a look-alike with a tree of its own is on the other side of `j` from where it was of
+/// the block.
+fn passed(was: PageIndex, olds: Vec<u32>, group: Vec<u64>, k: u64, mine: u64, trees: Vec<u64>, like: Vec<u64>, j: u64) -> bool {
+    let then = Map.new<u64, (u64, u64)>()
+    let since = Map.new<u64, (u64, u64)>()
+    for i in group {
+        let t = was.tree_of(olds[i])
+        let (up, down) = then.get_cloned(t) ?? (0, 0)
+        if t != mine { then.insert(t, if i > k { (up, down + 1) } else { (up + 1, down) }) }
+    }
+    for r in like {
+        let (up, down) = since.get_cloned(trees[r]) ?? (0, 0)
+        since.insert(trees[r], if r > j { (up, down + 1) } else { (up + 1, down) })
+    }
+    let out = false
+    then.for_each { t, o =>
+        let (up, down) = o
+        let (u, d) = since.get_cloned(t) ?? (0, 0)
+        if u < up && d > down || u > up && d < down { out = true }
+    }
+    out
+}
+
+/// What a block holds: its property lines, and the text and lines of everything under it, each
+/// with how deep it is, so that a block moved under its twin does not make the twin look like it.
+fn held_by(d: grove.core.Doc, id: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    let list: Vec<(u32, str)> = [(id, "")]
+    while (try list.pop()) is .Ok(next) {
+        let (b, deep) = next
+        if deep.len() > 0 { out.push("${deep}c${d.at(b).content}") }
+        for l in lines_of(d.at(b)) { out.push("${deep}p$l") }
+        for c in d.at(b).children { list.push((c, "$deep>")) }
+    }
+    out
+}
+
+/// Whether a block holds all of these, or any.
+fn holds_these(d: grove.core.Doc, id: u32, these: Vec<str>, all: bool) -> bool {
+    let has = Map.new<str, bool>()
+    for h in held_by(d, id) { has.insert(h.clone(), true) }
+    for t in these { if has.contains(t) != all { return !all } }
+    all
+}
+
+/// The places of the old siblings outside the group with those of the new ones that are surely
+/// them, by tree or by look: one of a kind among both.
+fn told(old: grove.core.Doc, now: grove.core.Doc, was: PageIndex, is: PageIndex, olds: Vec<u32>, news: Vec<u32>, group: Vec<u64>) -> Vec<(u64, u64)> {
+    let was_tree = Map.new<u64, (u64, u64)>()
+    let is_tree = Map.new<u64, (u64, u64)>()
+    let was_look = Map.new<str, (u64, u64)>()
+    let is_look = Map.new<str, (u64, u64)>()
+    for i in 0..olds.len() {
+        let (n, _) = was_tree.get_cloned(was.tree_of(olds[i])) ?? (0, 0); was_tree.insert(was.tree_of(olds[i]), (n + 1, i))
+        let l = look_of(old.at(olds[i]))
+        let (n, _) = was_look.get_cloned(l) ?? (0, 0); was_look.insert(move l, (n + 1, i))
+    }
+    for j in 0..news.len() {
+        let (n, _) = is_tree.get_cloned(is.tree_of(news[j])) ?? (0, 0); is_tree.insert(is.tree_of(news[j]), (n + 1, j))
+        let l = look_of(now.at(news[j]))
+        let (n, _) = is_look.get_cloned(l) ?? (0, 0); is_look.insert(move l, (n + 1, j))
+    }
+    let out: Vec<(u64, u64)> = []
+    let g: u64 = 0
+    for i in 0..olds.len() {
+        if g < group.len() && group[g] == i { g += 1; continue }
+        let t = was.tree_of(olds[i])
+        let (n, _) = was_tree.get_cloned(t) ?? (0, 0)
+        let (m, at) = is_tree.get_cloned(t) ?? (0, 0)
+        if n == 1 && m == 1 { out.push((i, at)); continue }
+        let l = look_of(old.at(olds[i]))
+        let (n, _) = was_look.get_cloned(l) ?? (0, 0)
+        let (m, at) = is_look.get_cloned(l) ?? (0, 0)
+        if n == 1 && m == 1 { out.push((i, at)) }
+    }
+    out
+}

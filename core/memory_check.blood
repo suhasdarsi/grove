@@ -161,7 +161,7 @@ pub fn check_memory(dir: str, cutoff: str) -> Report needs { std.sys.Fs, std.tas
         p.doc.walk { id, _path =>
             let b = p.doc.at(id)
             for r in b.page_refs {
-                linked.insert(lower(r), true)
+                linked.insert(page_key(r), true)
                 let there = match g.find(r) { .Some(at) => g.pages[at.to_u64()].has_file(), .None => false }
                 if !there && !is_reserved(r) && day_named(r, g.format) is .None { out.broken_links.push((p.name.clone(), "[[$r]]")) }
             }
@@ -171,22 +171,22 @@ pub fn check_memory(dir: str, cutoff: str) -> Report needs { std.sys.Fs, std.tas
     for e in all {
         let current = false
         for f in e.facts { if f.replaced.len() == 0 { current = true } }
-        let named_by = linked.contains(lower(e.name))
-        for a in e.aliases { if linked.contains(lower(a)) { named_by = true } }
+        let named_by = linked.contains(page_key(e.name))
+        for a in e.aliases { if linked.contains(page_key(a)) { named_by = true } }
         if !current && !named_by { out.orphans.push(e.name.clone()) }
     }
     // The index.
     let listed: Vec<str> = []
     if g.find(INDEX_PAGE) is .Some(at) {
         for (name, _, _) in index_lines(g.pages[at.to_u64()].doc) {
-            listed.push(lower(name))
+            listed.push(page_key(name))
             let there = false
             for e in all { if same_name(e.name, name) { there = true } }
             if !there { out.index_extra.push(name.clone()) }
         }
-        g.pages[at.to_u64()].doc.walk { id, _path => for r in g.pages[at.to_u64()].doc.at(id).page_refs { listed.push(lower(r)) } }
+        g.pages[at.to_u64()].doc.walk { id, _path => for r in g.pages[at.to_u64()].doc.at(id).page_refs { listed.push(page_key(r)) } }
     }
-    for e in all { if !listed.contains(lower(e.name)) { out.index_missing.push(e.name.clone()) } }
+    for e in all { if !listed.contains(page_key(e.name)) { out.index_missing.push(e.name.clone()) } }
     out
 }
 

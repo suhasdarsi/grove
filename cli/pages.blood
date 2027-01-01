@@ -228,7 +228,7 @@ priv fn cmd_append(args: [str])
 }
 
 /// Moves a page's file to Trash; links to the page stay.
-priv fn cmd_delete(args: [str]) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
+priv fn cmd_delete(args: [str]) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, grove.core.Moves, grove.core.Drives } fails { grove.core.Error, std.sys.IoError } {
     need(args, 2, "delete <graph> <page>")?
     let g = open_graph(args[0])?
     let t = page_target(g, args[1])?
@@ -344,7 +344,7 @@ priv fn cmd_rename(args: [str])
     need(args, 3, "rename <graph> <old> <new>")?
     let g = open_graph(args[0])?
     if (try g.unambiguous(args[1])) is .Err(e) {
-        if g.clashes.get_view(grove.core.lower(grove.core.trim(args[1]))) is .Some(list) {
+        if g.clashes.get_view(grove.core.page_key(grove.core.trim(args[1]))) is .Some(list) {
             if list.len() > 0 && g.pages[list[0].to_u64()].journal { fail shared_name(args[1]) }
         }
         // Two files for one page: neither is renamed.

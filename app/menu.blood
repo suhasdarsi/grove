@@ -153,20 +153,20 @@ fn App.list_names(mut a: App) {
 fn App.page_names(a: App) -> Vec<str> {
     let out: Vec<str> = []
     let have = Map.new<str, bool>()
-    for p in a.ordered() { let name = a.name(p); have.insert(grove.core.lower(name), true); out.push(name) }
+    for p in a.ordered() { let name = a.name(p); have.insert(grove.core.page_key(name), true); out.push(name) }
     for i in 0..a.g.pages.len() {
         let page = a.g.pages[i]
         page.doc.walk { id, _path =>
             // The block being written is not a link yet: what is half typed names no page.
             if a.edit is .Some(e) { if e.page.to_u64() == i && e.block == id { return } }
             for r in page.doc.at(id).page_refs {
-                if have.contains(grove.core.lower(r)) { continue }
+                if have.contains(grove.core.page_key(r)) { continue }
                 // One name, whichever way each link writes a day.
                 let name = if a.g.find(r) is .Some(p) { a.name(p) } else { r.clone() }
-                have.insert(grove.core.lower(r), true)
+                have.insert(grove.core.page_key(r), true)
                 if !grove.core.same_name(name, r) {
-                    if have.contains(grove.core.lower(name)) { continue }
-                    have.insert(grove.core.lower(name), true)
+                    if have.contains(grove.core.page_key(name)) { continue }
+                    have.insert(grove.core.page_key(name), true)
                 }
                 out.push(name)
             }
@@ -1101,16 +1101,57 @@ pub fn App.typing_key(mut a: App, k: Key) -> bool {
     done
 }
 
-const CHANGED_FIELD: str = "This field changed while you were editing it."
+const CHANGED_FIELD: str = "This field changed while you were editing it"
+
+/// What a line being typed is for, as its notices name it.
+fn App.typed_into(a: App, w: What) -> str {
+    match w {
+        .PageField { page, name } => "$name of ${a.name(page)}"
+        .BlockField { page, block, name } => if a.doc(page).template() == .Some(block) { "the default of $name" } else { "$name of “${a.first_line(page, block)}”" }
+        .BlockProp { page, block, at } => if a.has_block(page, block) && at < a.block(page, block).props.len() { "${a.block(page, block).props[at].key}:: of “${a.first_line(page, block)}”" } else { "a property" }
+        .DefField { page } => "a new field of ${a.name(page)}"
+        .DefRename { name, .. } => "the name of field $name"
+        .DefOption { name, .. } => "an option of $name"
+        .NewNote { tag } => "a new ${a.name(tag)}'s title"
+        .NewType { page } => "a new type of ${a.name(page)}"
+        .Title { page } => "the title of ${a.name(page)}"
+        .Filter | .Find | .Replace | .RestoreAs { .. } | .Folder => "a box"
+    }
+}
+
+fn App.first_line(a: App, p: u32, b: u32) -> str {
+    if !a.has_block(p, b) { return "" }
+    let t = a.text_of(p, b)
+    for l in std.text.split(t, "\n") { return l.clone() }
+    t
+}
+
+/// Keeps what was typed where it can no longer be written, in grove/bak with the page it was for.
+fn App.keep_typed(mut a: App, w: What, text: str, why: str) {
+    let .Some(p) = w.page() else { return }
+    a.todo.push(.KeepTyped { rel: a.g.file_of(p), page: a.page_doc(p).to_bytes(), what: a.typed_into(w), text: text.clone(), why: why.clone() })
+}
 
 /// Ends the line being typed, taking it or leaving things as they were.
-/// With `enter`, a page with no blocks that has its name has the cursor put into it.
+/// With `enter`, which the person pressed, it is written even over a value another program
+/// changed; and a page with no blocks that has its name has the cursor put into it.
 pub fn App.end_typing(mut a: App, keep: bool, enter: bool = false) {
     let .Some(t) = a.typing.clone() else { return }
     a.typing = .None
     a.stale = true
+    if t.over is .Some(_) { a.drop_waiting_notice() }
     if !keep { return }
     let text = grove.core.trim(t.input.text).to_owned()
+    if t.over is .Some(now) {
+        // Left without a word while the disk's value differs: that stays.
+        if text == grove.core.trim(now) { return }
+        if !enter {
+            if text.len() > 0 && text != grove.core.trim(t.was) { a.keep_typed(t.what, text, "${a.name(t.what.page() ?? a.page)} changed on disk") }
+            return
+        }
+    }
+    // What the line is written over, and only that.
+    let was = t.over.clone() ?? t.was.clone()
     match t.what {
         .Title { page } => {
             let was = a.name(page)
@@ -1128,19 +1169,19 @@ pub fn App.end_typing(mut a: App, keep: bool, enter: bool = false) {
         }
         // A value left as it was writes nothing, and one changed elsewhere since the line was
         // opened is never written over.
-        .PageField { page, name } => if text != grove.core.trim(t.was) {
-            if a.field_value(page, NONE, name) != t.was { a.say(CHANGED_FIELD) }
+        .PageField { page, name } => if text != grove.core.trim(was) {
+            if a.field_value(page, NONE, name) != was { a.keep_typed(t.what, text, CHANGED_FIELD) }
             else { a.set_field(page, NONE, name, text, false) }
         }
-        .BlockField { page, block, name } => if text != grove.core.trim(t.was) {
+        .BlockField { page, block, name } => if text != grove.core.trim(was) {
             let path = a.doc(page).path_of(block) ?? []
-            if path.len() == 0 || a.field_value(page, block, name) != t.was { a.say(if a.doc(page).template() == .Some(block) { "This default changed while you were editing it." } else { CHANGED_FIELD }) }
+            if path.len() == 0 || a.field_value(page, block, name) != was { a.keep_typed(t.what, text, if a.doc(page).template() == .Some(block) { "This default changed while you were editing it" } else { CHANGED_FIELD }) }
             else { a.set_field(page, block, name, text, false) }
         }
         .BlockProp { page, block, at } => {
-            if text == grove.core.trim(t.was) { return }
+            if text == grove.core.trim(was) { return }
             let path = a.doc(page).path_of(block) ?? []
-            if path.len() == 0 || at >= a.block(page, block).props.len() || a.block(page, block).props[at].value != t.was { a.say(CHANGED_FIELD); return }
+            if path.len() == 0 || at >= a.block(page, block).props.len() || a.block(page, block).props[at].value != was { a.keep_typed(t.what, text, CHANGED_FIELD); return }
             let key = a.block(page, block).props[at].key.clone()
             a.cur = page
             let _ = a.change({ mut d => try { d.set_property(path, at.to_i64(), "$key:: $text")?; "" } catch { e => e.message.clone() } })

@@ -32,6 +32,25 @@ All notable changes to Grove are recorded here. The format follows
   with its own sizes, bold and italic. Notes set in another font keep it, and
   Podkova is back once Twig is installed again.
 
+### Fixed
+
+- Text typed in a header field, a table cell or a property is never lost when
+  the page changes on disk meanwhile. If the value itself changed, Enter writes
+  yours over it and Escape keeps the disk's. If its field, block, tag or page
+  is gone, your text is kept in `grove/bak`, and Twig says where.
+- After a page is read again, a block goes on being edited only if it is surely
+  the same block. Otherwise it is closed, with a notice: text not saved yet
+  stays on the page, and Undo brings back what was. Undo waits while a value
+  that changed on disk is being typed over, and leaving a note or quitting
+  saves an open value first.
+- Deleting, restoring and renaming work when `pages/` or `journals/` is on
+  another drive than the rest of your notes. A page is whole in one place or
+  the other at every step, also when Twig is stopped halfway.
+- On exFAT and FAT32 drives a name is one page however its accents are written,
+  also in Bengali, Hindi and Vietnamese, after the drive was ejected, and for
+  pages an older version or another program made. A page macOS lists but can't
+  open is named in a notice, and no second one is made beside it.
+
 ## [0.35.0] - 2027-01-01
 
 Twig can be a memory your AI agents share, and programs writing at once no

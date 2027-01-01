@@ -190,7 +190,7 @@ fn App.option_uses(mut a: App, p: u32, name: str, option: str) -> u64 {
 fn App.take_option(mut a: App, p: u32, name: str, option: str, typed: str, was: str) -> str {
     let text = grove.core.trim(typed).to_owned()
     if text.len() == 0 || text == option { return "" }
-    if a.options_now(p, name) != was { a.say(OPTIONS_CHANGED); return "" }
+    if a.options_now(p, name) != was { a.keep_typed(What.DefOption { page: p, name: name.clone(), option: option.clone() }, text, "The options changed while you were editing them"); return "" }
     let all = a.options_of(p, name)
     let names: Vec<str> = if option.len() == 0 { grove.core.multi_values(text) } else { [text.clone()] }
     let own = grove.core.option_index(all, option)

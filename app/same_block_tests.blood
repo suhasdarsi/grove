@@ -1,0 +1,212 @@
+/// Where a line being written goes when its page changes on the disk.
+namespace grove.app
+
+/// A book as the tables of reloads write it: a property, a field of its type, and whatever else
+/// is under it.
+fn book(title: str, kids: Vec<str>) -> str {
+    let s = "- $title #Book\n  colour:: red\n\t- Status: read\n"
+    for k in kids { s.push(indented(k)) }
+    s
+}
+
+fn outline(title: str, kids: Vec<str>) -> str {
+    let s = "- $title\n"
+    for k in kids { s.push(indented(k)) }
+    s
+}
+
+fn indented(md: str) -> str {
+    let out = ""
+    for l in std.text.split(md, "\n") { if l.len() > 0 { out.push("\t"); out.push(l); out.push("\n") } }
+    out
+}
+
+fn changed(md: str) -> str { md.replace("red", "green").replace("Status: read", "Status: lent") }
+
+/// A page before and after: `edit` is which "Dune #Book" of before is being written in, `want`
+/// which one of after it is then, or NONE when that is unknown.
+struct Moved { name: str, before: str, after: str, edit: u32, want: u32 }
+
+fn reloads() -> Vec<Moved> {
+    [
+        Moved { name: "another block changed", before: "${outline("x", [])}${book("Dune", [])}${outline("y", [])}", after: "${outline("x2", [])}${book("Dune", [])}${outline("y", [])}", edit: 0, want: 0 }
+        Moved { name: "added above", before: book("Dune", []), after: "${outline("new", [])}${book("Dune", [])}", edit: 0, want: 0 }
+        Moved { name: "added below", before: "${book("Dune", [])}${outline("x", [])}", after: "${book("Dune", [])}${outline("new", [])}${outline("x", [])}", edit: 0, want: 0 }
+        Moved { name: "added as a sibling", before: outline("Shelf", [book("Dune", [])]), after: outline("Shelf", [outline("new", []), book("Dune", []), outline("newer", [])]), edit: 0, want: 0 }
+        Moved { name: "page appended to", before: book("Dune", []), after: "${book("Dune", [])}${outline("x", [])}${outline("y", [])}", edit: 0, want: 0 }
+        Moved { name: "twin appended", before: book("Dune", []), after: "${book("Dune", [])}${book("Dune", [])}", edit: 0, want: 0 }
+        Moved { name: "twin appended after others", before: "${outline("x", [])}${book("Dune", [])}${outline("y", [])}", after: "${outline("x", [])}${book("Dune", [])}${outline("y", [])}${book("Dune", [])}", edit: 0, want: 0 }
+        Moved { name: "twin added above others", before: "${outline("x", [])}${book("Dune", [])}${outline("y", [])}", after: "${book("Dune", [])}${outline("x", [])}${book("Dune", [])}${outline("y", [])}", edit: 0, want: 1 }
+        Moved { name: "ticked twin appended", before: book("TODO Dune", []), after: "${book("TODO Dune", [])}${book("DONE Dune", [])}", edit: 0, want: 0 }
+        Moved { name: "empty block appended", before: book("Dune", []), after: "${book("Dune", [])}- \n", edit: 0, want: 0 }
+        Moved { name: "the other copy ticked", before: "${book("TODO Dune", [])}${book("TODO Dune", [])}", after: "${book("TODO Dune", [])}${book("DONE Dune", [])}", edit: 0, want: 0 }
+        Moved { name: "the first copy ticked", before: "${book("TODO Dune", [])}${book("TODO Dune", [])}", after: "${book("DONE Dune", [])}${book("TODO Dune", [])}", edit: 1, want: 1 }
+        Moved { name: "child added under the other copy", before: "${book("Dune", [])}${book("Dune", [])}", after: "${book("Dune", [])}${book("Dune", [outline("c", [])])}", edit: 0, want: 0 }
+        Moved { name: "the other copy's field changed", before: "${book("Dune", [])}${book("Dune", [])}", after: "${book("Dune", [])}${changed(book("Dune", []))}", edit: 0, want: 0 }
+        Moved { name: "child added under it", before: book("Dune", []), after: book("Dune", [outline("c", [])]), edit: 0, want: 0 }
+        Moved { name: "child added under it, unlike its twin", before: "${book("Dune", [outline("a", [])])}${book("Dune", [outline("b", [])])}", after: "${book("Dune", [outline("a", []), outline("c", [])])}${book("Dune", [outline("b", [])])}", edit: 0, want: 0 }
+        Moved { name: "parent ticked", before: outline("TODO Shelf", [book("Dune", [])]), after: outline("DONE Shelf", [book("Dune", [])]), edit: 0, want: 0 }
+        Moved { name: "one of twin parents ticked", before: "${outline("TODO Shelf", [book("Dune", [])])}${outline("TODO Shelf", [book("Dune", [])])}", after: "${outline("DONE Shelf", [book("Dune", [])])}${outline("TODO Shelf", [book("Dune", [])])}", edit: 0, want: 0 }
+        Moved { name: "parent retitled", before: "${outline("Shelf A", [book("Dune", [])])}${outline("x", [])}", after: "${outline("Shelf B", [book("Dune", [])])}${outline("x", [])}", edit: 0, want: 0 }
+        Moved { name: "branch moved", before: "${outline("Shelf", [book("Dune", [])])}${outline("x", [])}${outline("y", [])}", after: "${outline("x", [])}${outline("y", [])}${outline("Shelf", [book("Dune", [])])}", edit: 0, want: 0 }
+        Moved { name: "branch moved under another", before: "${outline("Shelf", [book("Dune", [])])}${outline("Box", [])}", after: outline("Box", [outline("Shelf", [book("Dune", [])])]), edit: 0, want: 0 }
+        Moved { name: "a look-alike parent added above", before: outline("Meeting", [book("Dune", []), outline("a", [])]), after: "${outline("Meeting", [outline("new", [])])}${outline("Meeting", [book("Dune", []), outline("a", [])])}", edit: 0, want: 0 }
+        Moved { name: "sibling added under one of look-alike parents", before: "${outline("Meeting", [book("Dune", []), outline("a", [])])}${outline("Meeting", [book("Dune", []), outline("b", [])])}", after: "${outline("Meeting", [book("Dune", []), outline("a", []), outline("c", [])])}${outline("Meeting", [book("Dune", []), outline("b", [])])}", edit: 0, want: 0 }
+        Moved { name: "another block changed under a look-alike parent", before: "${outline("Meeting", [book("Dune", []), outline("a", [])])}${outline("Meeting", [book("Dune", []), outline("b", [])])}", after: "${outline("Meeting", [book("Dune", []), outline("a", [])])}${outline("Meeting", [book("Dune", []), outline("b2", [])])}", edit: 1, want: 1 }
+        Moved { name: "elsewhere among look-alikes", before: "${book("Dune", [outline("a", [])])}${book("Dune", [outline("b", [])])}", after: "${book("Dune", [outline("a", [])])}${book("Dune", [outline("b", [])])}${outline("x", [])}", edit: 1, want: 1 }
+        Moved { name: "look-alike parents swapped", before: "${outline("Meeting", [book("Dune", []), outline("a", [])])}${outline("Meeting", [book("Dune", []), outline("b", [])])}", after: "${outline("Meeting", [book("Dune", []), outline("b", [])])}${outline("Meeting", [book("Dune", []), outline("a", [])])}", edit: 0, want: NONE }
+        Moved { name: "look-alikes reordered", before: "${book("Dune", [outline("a", [])])}${book("Dune", [outline("b", [])])}", after: "${book("Dune", [outline("b", [])])}${book("Dune", [outline("a", [])])}", edit: 0, want: NONE }
+        Moved { name: "task states swapped", before: "${book("TODO Dune", [])}${book("DONE Dune", [])}", after: "${book("DONE Dune", [])}${book("TODO Dune", [])}", edit: 0, want: NONE }
+        Moved { name: "a new look-alike in its place", before: "${book("Dune", [outline("a", [])])}${book("Dune", [outline("b", [])])}", after: "${book("Dune", [outline("c", [])])}${book("Dune", [outline("b", [])])}", edit: 0, want: NONE }
+        Moved { name: "the other look-alike moved into its place", before: "${book("Dune", [outline("a", [])])}${outline("x", [])}${book("Dune", [outline("b", [])])}", after: "${book("Dune", [outline("b", [])])}${outline("x", [])}", edit: 0, want: NONE }
+        Moved { name: "gone", before: "${book("Dune", [])}${outline("x", [])}", after: outline("x", []), edit: 0, want: NONE }
+        Moved { name: "gone, its twin left", before: "${book("Dune", [])}${book("Dune", [])}", after: book("Dune", []), edit: 0, want: NONE }
+        Moved { name: "gone, a look-alike elsewhere", before: "${book("Dune", [outline("a", [])])}${outline("x", [])}", after: "${outline("x", [])}${book("Dune", [outline("c", [])])}", edit: 0, want: NONE }
+        Moved { name: "gone, a look-alike under another", before: "${outline("Shelf", [book("Dune", [outline("a", [])])])}${outline("Box", [outline("y", [])])}", after: outline("Box", [outline("y", []), book("Dune", [outline("b", [])])]), edit: 0, want: NONE }
+        Moved { name: "moved and changed", before: "${book("Dune", [])}${outline("x", [])}", after: "${outline("x", [])}${book("Dune", [outline("c", [])])}", edit: 0, want: NONE }
+        Moved { name: "indented under its look-alike", before: "${book("Dune", [outline("a", [])])}${book("Dune", [outline("b", [])])}", after: book("Dune", [outline("a", []), book("Dune", [outline("b", [])])]), edit: 1, want: NONE }
+        Moved { name: "its child gone to a look-alike", before: "${book("TODO Dune", [outline("c", [])])}${book("Dune", [])}", after: "${book("TODO Dune", [])}${book("Dune", [outline("c", [])])}", edit: 0, want: NONE }
+    ]
+}
+
+fn nth_book(d: grove.core.Doc, n: u32) -> u32 {
+    let left = n
+    let found = NONE
+    for b in blocks_in_order(d) { if d.at(b).content.contains("Dune #Book") { if left == 0 && found == NONE { found = b }; if left > 0 { left -= 1 } } }
+    found
+}
+
+test "a block is told again in a page changed on disk, or not at all" {
+    for c in reloads() {
+        let (old, now) = (grove.core.parse(c.before), grove.core.parse(c.after))
+        let got = reloaded_block(old, now, nth_book(old, c.edit)) ?? NONE
+        let want = if c.want == NONE { NONE } else { nth_book(now, c.want) }
+        assert (c.name.clone(), got) == (c.name.clone(), want)
+    }
+}
+
+/// A page whose blocks are known for who they are, whatever they read: each has the number it was
+/// made with, the one it is under, and its place among those is its place in `order`.
+struct Known { texts: Vec<str> = [], props: Vec<str> = [], under: Vec<u64> = [], kids: Vec<Vec<u64>> = [] }
+
+const TOP: u64 = 0
+
+fn Known.made(mut k: Known, text: str, prop: str, under: u64, at: u64) -> u64 {
+    let id = k.texts.len()
+    k.texts.push(text.clone()); k.props.push(prop.clone()); k.under.push(under); k.kids.push([])
+    if id > 0 { let _ = try k.kids[under].insert(std.num.min(at, k.kids[under].len()), id) }
+    id
+}
+
+fn Known.grow(mut k: Known, mut seed: u64, under: u64, at: u64, deep: u64) -> u64 {
+    let words = ["Dune", "Dune", "TODO Dune", "DONE Dune", "Meeting", "Meeting", "a", "b"]
+    let id = k.made(words[roll(mut seed, 8)], if roll(mut seed, 5) == 0 { ["red", "blue"][roll(mut seed, 2)] } else { "" }, under, at)
+    while deep < 2 && k.kids[id].len() < 3 && roll(mut seed, 3) == 0 { let _ = k.grow(mut seed, id, 9, deep + 1) }
+    id
+}
+
+fn Known.take(mut k: Known, id: u64) { let u = k.under[id]; k.kids[u] = [x for x in k.kids[u] if x != id] }
+
+/// Every block there is, in order, and what the page reads.
+fn Known.all(k: Known) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let list: Vec<u64> = [TOP]
+    while (try list.pop()) is .Ok(x) { if x != TOP { out.push(x) }; for n in 0..k.kids[x].len() { list.push(k.kids[x][k.kids[x].len() - 1 - n]) } }
+    out
+}
+
+fn Known.doc(k: Known) -> grove.core.Doc {
+    let d = grove.core.Doc.new()
+    let ids: Vec<u32> = [grove.core.ROOT for _ in 0..k.texts.len()]
+    for x in k.all() {
+        let b = grove.core.Block.made(k.texts[x].clone())
+        for m in ["TODO", "DONE"] { if k.texts[x].starts_with("$m ") { b.marker = m.clone() } }
+        if k.props[x].len() > 0 { b.props.push(grove.core.Prop { key: "colour", value: k.props[x].clone() }) }
+        ids[x] = d.add(move b)
+        d.append_child(ids[k.under[x]], ids[x])
+    }
+    d
+}
+
+/// One change from outside.
+fn Known.change(mut k: Known, mut seed: u64) {
+    let all = k.all()
+    let n = all[roll(mut seed, all.len())]
+    let u = k.under[n]
+    let at = roll(mut seed, k.kids[u].len() + 1)
+    match roll(mut seed, 9) {
+        0 => k.texts[n] = ["Dune", "Meeting", "a", "b"][roll(mut seed, 4)].clone()
+        1 => k.texts[n] = if k.texts[n].starts_with("TODO ") { "DONE ${k.texts[n][5..]}" } else if k.texts[n].starts_with("DONE ") { "TODO ${k.texts[n][5..]}" } else { "TODO ${k.texts[n]}" }
+        2 => k.props[n] = "${k.props[n]}!"
+        3 => { let _ = k.grow(mut seed, n, at, 1) }
+        4 => { let _ = k.grow(mut seed, u, at, 0) }
+        5 => k.take(n)
+        6 => {
+            k.take(n)
+            let spots = k.all()
+            let to = if roll(mut seed, 2) == 0 || spots.len() == 0 { u } else { spots[roll(mut seed, spots.len())] }
+            k.under[n] = to
+            let _ = try k.kids[to].insert(std.num.min(at, k.kids[to].len()), n)
+        }
+        7 => { let m = k.kids[u][roll(mut seed, k.kids[u].len())]; for i in 0..k.kids[u].len() { let x = k.kids[u][i]; k.kids[u][i] = if x == n { m } else if x == m { n } else { x } } }
+        _ => { let c = k.twin(n, u, at); let _ = c }
+    }
+}
+
+fn Known.twin(mut k: Known, n: u64, under: u64, at: u64) -> u64 {
+    let c = k.made(k.texts[n].clone(), k.props[n].clone(), under, at)
+    for x in k.kids[n].clone() { let _ = k.twin(x, c, 99) }
+    c
+}
+
+/// Whether two blocks stand in branches side by side that read the same, so that writing in
+/// either leaves the same page.
+fn same_branches(d: grove.core.Doc, x: u32, y: u32) -> bool {
+    let (one, other) = (d.path_of(x) ?? [], d.path_of(y) ?? [])
+    if one.len() != other.len() { return false }
+    let seen = Map.new<str, u64>()
+    let trees = index_page(d, mut seen)
+    let up = grove.core.ROOT
+    for i in 0..one.len() {
+        let (a, b) = (d.children(up)[one[i]], d.children(up)[other[i]])
+        if a != b { return one[i + 1..] == other[i + 1..] && trees.tree_of(a) == trees.tree_of(b) }
+        up = a
+    }
+    true
+}
+
+test "of many random pages changed once, no line goes to another block" {
+    let seed: u64 = 11
+    let right: u64 = 0
+    let unsure: u64 = 0
+    for n in 0..6000u64 {
+        let k = Known {}
+        let _ = k.made("", "", TOP, 0)
+        for _ in 0..1 + roll(mut seed, 5) { let _ = k.grow(mut seed, TOP, 99, 0) }
+        let all = k.all()
+        let who = all[roll(mut seed, all.len())]
+        let (old, was, last) = (k.doc(), k.clone(), k.texts.len())
+        k.change(mut seed)
+        let now = k.doc()
+        let b = blocks_in_order(old)[(index_in(all, who))]
+        let Option.Some(got) = reloaded_block(old, now, b) else { unsure += 1; continue }
+        let after = k.all()
+        let at = index_in(blocks_in_order(now), got)
+        let it = after[at]
+        // One that went, with a new one that reads just as it did, is as one that moved; and
+        // writing in a twin that leaves the very same page is the same.
+        let here = index_in(after, who)
+        let same = it == who || here < after.len() && same_branches(now, got, blocks_in_order(now)[here])
+        let seen = Map.new<str, u64>()
+        let alike = here == after.len() && it >= last && index_page(old, mut seen).tree_of(b) == index_page(now, mut seen).tree_of(got)
+        if !(same || alike) { assert "page $n, block ${index_in(all, who)} of:\n${grove.core.text_of(was.doc().to_bytes())}" == "told as $at of:\n${grove.core.text_of(now.to_bytes())}" }
+        right += 1
+    }
+    // Most are told: a rule that answers nothing would never be wrong either.
+    assert unsure < 1000
+}
+
+fn index_in<T: std.Eq>(list: Vec<T>, x: T) -> u64 {
+    for i in 0..list.len() { if list[i] == x { return i } }
+    list.len()
+}

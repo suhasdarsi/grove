@@ -5,10 +5,10 @@
     python3 gen.py --check  fails when one is out of date
 
 cli/guide_text.blood holds cli/guide.md, core/icon_names.blood the names and groups of
-reicon/outline.idx, app/icon_shapes.blood the icons, the interface's own too, drawn small, and app/start_text.blood the
+reicon/outline.idx, core/letters.blood how accented letters come apart, app/icon_shapes.blood the icons, the interface's own too, drawn small, and app/start_text.blood the
 page a new folder of notes begins with (app/getting_started.md).
 """
-import base64, math, os, re, sys, zlib
+import base64, math, os, re, sys, unicodedata, zlib
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -39,6 +39,35 @@ def icons():
     return ("/// Every icon's name and group, in the picker's order. Written by gen.py from\n"
             "/// reicon/outline.idx.\nnamespace grove.core\n\n"
             "priv const ICON_LIST: str = %s\n" % raw("\n".join(rows)))
+
+
+def letters():
+    """Canonical equivalence, as Unicode 3.2 has it: what macOS's file systems go by, and the same
+    from every Python. The letters macOS keeps whole in a name are left out."""
+    u = unicodedata.ucd_3_2_0
+    kept = lambda c: 0x2000 <= c <= 0x2FFF or 0xF900 <= c <= 0xFAFF or c > 0xFFFF
+    parts, marks, whole = [], [], []
+    for c in range(0x80, 0x10000):
+        if 0xAC00 <= c <= 0xD7A3 or 0xD800 <= c <= 0xDFFF or kept(c):
+            continue
+        ch = chr(c)
+        d = u.decomposition(ch)
+        if d and d[0] != "<":
+            two = [int(x, 16) for x in d.split()] + [0]
+            parts.append((c, two[0], two[1]))
+            if u.normalize("NFC", ch) != ch:
+                whole.append(c)
+        if u.category(ch)[0] == "M":
+            marks.append((c, u.combining(ch)))
+    flat = lambda rows: "\n".join("    " + ", ".join(str(n) for n in rows[i:i + 24]) for i in range(0, len(rows), 24))
+    table = lambda about, name, rows: "/// %s\npriv const %s: [u32; %d] = [\n%s\n]\n" % (about, name, len(rows), flat(rows))
+    return ("/// How letters with accents come apart, in Unicode 3.2, as macOS's file systems have it. Written by\n"
+            "/// gen.py.\nnamespace grove.core\n\n"
+            + table("The letters that come apart, in order; and, at the same place, into which two (0: only one).", "WHOLE", [p[0] for p in parts]) + "\n"
+            + table("The first of the two.", "FIRST", [p[1] for p in parts]) + "\n"
+            + table("The second.", "SECOND", [p[2] for p in parts]) + "\n"
+            + table("The marks that go on a letter, in order, each as its number * 256 + its combining class.", "MARKS", [c * 256 + k for c, k in marks]) + "\n"
+            + table("The letters of WHOLE that composing never makes.", "NEVER_MADE", whole))
 
 
 # ---- the icons, drawn as SIDE x SIDE shades of 0 to 15: Blood's UI takes images, not SVG
@@ -236,7 +265,7 @@ def start_text():
 
 def main():
     stale = []
-    for path, text in (("cli/guide_text.blood", guide()), ("core/icon_names.blood", icons()),
+    for path, text in (("cli/guide_text.blood", guide()), ("core/icon_names.blood", icons()), ("core/letters.blood", letters()),
                        ("app/icon_shapes.blood", icon_shapes()), ("app/start_text.blood", start_text())):
         full = os.path.join(ROOT, path)
         have = open(full, encoding="utf-8").read() if os.path.exists(full) else None

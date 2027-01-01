@@ -23,7 +23,7 @@ pub fn Graph.tagged(g: Graph, tag: str) -> Vec<Tagged> {
     let out: Vec<Tagged> = []
     let defs = g.defs()
     let names = [f.name.clone() for f in defs.of(tag)]
-    let key = lower(tag)
+    let key = page_key(tag)
     for p in g.pages {
         if !p.has_file() { continue }
         p.doc.walk_uses { id, path =>
@@ -97,7 +97,7 @@ pub fn Graph.tags(g: Graph) -> Vec<TagInfo> {
             out[i].color = default_tag_color(out[i].name)
         }
         out[i].fields = defs.of(out[i].name).to_vec()
-        if g.clashes.get_view(lower(out[i].name)) is .Some(list) {
+        if g.clashes.get_view(page_key(out[i].name)) is .Some(list) {
             for k in list.view_of() { if !g.pages[k.to_u64()].journal { out[i].clash.push(g.pages[k.to_u64()].file.clone()) } }
         }
     }
@@ -106,7 +106,7 @@ pub fn Graph.tags(g: Graph) -> Vec<TagInfo> {
 }
 
 priv fn tag_index(mut out: Vec<TagInfo>, mut by_key: Map<str, u64>, name: view str) -> u64 {
-    let key = lower(name)
+    let key = page_key(name)
     if by_key.get_cloned(key) is .Some(i) { return i }
     out.push(TagInfo { name: name.to_owned() })
     by_key.insert(move key, out.len() - 1)

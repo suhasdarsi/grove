@@ -322,9 +322,11 @@ pub fn legacy_name(file: str) -> str { without_md(file).to_owned().replace("___"
 
 /// The file in pages/ that holds a page: [[page_name]]'s inverse. What that would read
 /// differently is escaped: a `%` before two hex digits, an `_` in a run of three or more or next
-/// to a `/`, and a leading `.`, which would hide the file.
+/// to a `/`, and a leading `.`, which would hide the file. Accents are composed, so that every
+/// drive gives the name back ([[listed]]).
 pub fn file_name(name: str) -> str {
-    let s: [u8] = name
+    let whole = composed_name(name)
+    let s: [u8] = whole
     let out: Vec<u8> = []
     let i: u64 = 0
     while i < s.len() {

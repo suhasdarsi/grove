@@ -18,7 +18,7 @@ pub fn collect_refs(content: str, props: [Prop]) -> Refs {
 }
 
 priv fn Refs.page(mut r: Refs, name: view str) {
-    if r.seen.insert(lower(name)) { r.pages.push(name.to_owned()) }
+    if r.seen.insert(page_key(name)) { r.pages.push(name.to_owned()) }
 }
 
 /// A bracketed name is the page it names: `[[ Foo ]]` is Foo's, and `[[ ]]` names none.
