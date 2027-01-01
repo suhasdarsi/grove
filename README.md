@@ -253,12 +253,12 @@ Supertags are how Twig classifies: a tag that carries fields.
 Open Settings (⌘,) to customize Twig.
 
 - **Appearance**: System switches between light and dark with your device,
-  or keep one mode. Choose the notes' font (the system font, unless you pick
-  Paper Mono or another) and text size, and turn animations on or off.
+  or keep one mode. Choose the notes' font (Podkova, unless you pick
+  the system font or another) and text size, and turn animations on or off.
 - Open on launch: today's journal or the page you had open.
 - **Show due tasks on Today** (General): the carried-task list.
-- **Show link brackets**: turn it off and `[[Page]]` shows as just Page, in
-  the link colour, still a link; the block you are editing shows the
+- **Show link brackets**: turn it off and `[[Page]]` shows as just Page,
+  underlined, still a link; the block you are editing shows the
   brackets as typed. The files keep them either way.
 - **Shortcuts** (`⌘/`) lists every command by group, with a search. Click
   a key to record a new one; Delete clears it; a key another command had
@@ -560,8 +560,10 @@ Twig is released under the [MIT licence](LICENSE).
 
 - [Blood](https://github.com/anomalyco/blood), its standard library and UI, MIT.
   Their notices ship inside the app.
-- [Paper Mono](https://github.com/paper-design/paper-mono), SIL Open Font
-  License (`app/fonts/`).
+- [Podkova](https://github.com/cyrealtype/Podkova), for notes and the
+  interface, and [Paper Mono](https://github.com/paper-design/paper-mono), for
+  code: SIL Open Font License (`app/fonts/`). Twig's Podkova has a slant made
+  for it and no kerning; `packaging/podkova.py` makes it.
 - [Reicon](https://reicon.dev/) icons, [MIT licence](app/icons/LICENSE).
   See the [icon mapping and upstream credits](app/icons/README.md).
 - Tags' icons: the whole [Reicon outline set](https://reicon.dev/icons?weight=outline),

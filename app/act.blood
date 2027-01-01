@@ -308,7 +308,7 @@ pub fn App.zoom_out(mut a: App) {
 }
 
 fn App.zoom_text(mut a: App, by: i64) {
-    let now = (a.look.ts.body.size + 0.5).to_i64()
+    let now = (a.look.ts.asked + 0.5).to_i64()
     let to: i64 = 0
     if by != 0 {
         to = now

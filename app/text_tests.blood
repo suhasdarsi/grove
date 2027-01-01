@@ -69,27 +69,37 @@ test "the look is readable in the light and the dark" {
         // Every ground words are written on: the page, the sidebar, chosen and marked blocks,
         // selected words, a popup and its chosen row, and a card in Settings.
         let grounds = [t.surface, t.background, t.side_chosen.over(t.background), t.selection.over(t.surface), t.highlight.over(t.surface), t.text_sel.over(t.surface), t.raised, t.side_chosen.over(t.raised), t.panel()]
-        for g in grounds { for words in [t.text, t.text2, t.link, t.tag, t.doing, t.canceled_text] { assert contrast(words, g) >= 4.5 } }
+        for g in grounds { for words in [t.text, t.text2, t.link, t.tag, t.doing] { assert contrast(words, g) >= 4.5 } }
+        // What failed, or is late, is said on the page and its chosen rows, in a menu, on a card.
+        for g in [t.surface, t.panel(), t.side_chosen.over(t.surface), t.raised, t.side_chosen.over(t.raised)] { assert contrast(t.canceled_text, g) >= 4.5 }
         for g in [t.raised, t.side_chosen.over(t.raised)] { assert contrast(t.accent_text, g) >= 4.5 }
         assert contrast(t.tag, t.tag_bg) >= 4.5
-        for hue in t.hues { assert contrast(hue, t.surface) >= 3.0 && contrast(hue, t.background) >= 3.0 }
+        for hue in t.hues { assert contrast(hue, t.tag_fill(hue).over(t.surface)) >= 4.5 && contrast(hue, t.background) >= 3.0 }
     }
 }
 
-test "the caret, a field's outline, the star and a switch that is on stand out, in the light and the dark" {
+test "shapes that say something stand out, in the light and the dark" {
     for t in [light_theme(), dark_theme()] {
-        // The caret on a note, its marked and chosen blocks and selected words; the caret and a
-        // field's outline on a popup; the star on a chosen and a hovered row of the sidebar; a
-        // switch on a card in Settings; an empty list's icon on its wash.
-        let grounds = [t.surface, t.highlight.over(t.surface), t.selection.over(t.surface), t.text_sel.over(t.surface), t.raised, t.background, t.side_chosen.over(t.background), t.hover.over(t.background), t.panel(), t.accent.with_alpha(0.09).over(t.surface)]
-        for g in grounds { assert contrast(t.accent, g) >= 3.0 }
+        // A bead, a link's thread, a task's box, a control's edge: on the page, a card, and
+        // chosen, hovered and marked rows.
+        let grounds = [t.surface, t.panel(), t.raised, t.selection.over(t.surface), t.highlight.over(t.surface), t.hover.over(t.surface), t.side_chosen.over(t.surface)]
+        for g in grounds { for shape in [t.thread, t.bullet, t.task_rim, t.border, t.done, t.doing_shape, t.lit, t.canceled] { assert contrast(shape, g) >= 3.0 } }
+        for shape in [t.done, t.task_rim] { assert contrast(t.check_ink, shape) >= 3.0 }
+        // The keyboard's ring, wherever a control is.
+        for g in [t.surface, t.background, t.raised, t.panel(), t.side_chosen.over(t.background), t.side_chosen.over(t.raised)] { assert contrast(t.focus, g) >= 3.0 }
     }
 }
 
-test "the chosen one of a few stands out from the rest, and its word reads, in the light and the dark" {
+test "the caret, a field's outline, the star and an empty list's icon stand out, in the light and the dark" {
     for t in [light_theme(), dark_theme()] {
-        // The track lies on a card in Settings and on the page in a list.
-        for ground in [t.panel(), t.surface] { assert contrast(t.chosen_fill(), t.hover.over(ground)) >= 3.0 }
-        assert contrast(t.chosen_ink(), t.chosen_fill()) >= 4.5
+        for g in [t.surface, t.highlight.over(t.surface), t.selection.over(t.surface), t.text_sel.over(t.surface), t.raised] { assert contrast(t.focus, g) >= 3.0 }
+        for g in [t.surface, t.raised, t.background, t.side_chosen.over(t.background), t.hover.over(t.background), t.accent.with_alpha(0.09).over(t.surface)] { assert contrast(t.accent, g) >= 3.0 }
+    }
+}
+
+test "a main button, the chosen one of a few and a switch that is on stand out, and their words read, in the light and the dark" {
+    for t in [light_theme(), dark_theme()] {
+        for ground in [t.panel(), t.surface, t.raised] { assert contrast(t.chosen_fill(), ground) >= 3.0 }
+        for fill in [t.chosen_fill(), t.pressed_fill()] { assert contrast(t.chosen_ink(), fill) >= 4.5 }
     }
 }

@@ -1,0 +1,118 @@
+/// The thread from the block being written up to its top parent.
+namespace grove.app
+
+const DEEP: str = "- top\n\t- first\n\t- second\n\t\t- inner\n\t\t- written\n\t- third\n- other\n"
+
+/// The lines drawn in the lit colour, as "x from-to" down and "y from-to" along, whole points.
+fn Sit.lit(mut h: Sit) -> Vec<Area> {
+    // In the dark the caret has a colour of its own.
+    h.a.force_theme = "dark"
+    h.a.restyle()
+    h.a.paint()
+    let out: Vec<Area> = []
+    for l in h.a.frame.layers { for m in l.marks { if m.fill == h.a.look.pal.lit && (m.at.w == THREAD || m.at.h == THREAD) { out.push(m.at) } } }
+    out
+}
+
+/// Where a block's bead is, and which row it has.
+fn Sit.bead(mut h: Sit, words: str) -> (f32, f32) {
+    let (cx, _) = h.a.column()
+    for i in 0..h.a.rows.len() {
+        let r = h.a.rows[i].clone()
+        if r.kind == .Block { if h.a.text_of(r.page, r.block) == words { return (h.a.thread_x(cx, r.depth) + THREAD / 2.0, h.a.bead_y(i)) } }
+    }
+    (0.0, 0.0)
+}
+
+test "while a block is written the thread up to its top parent is lit, and only that" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", DEEP.clone())])?
+        h.page("p")
+        assert h.lit().len() == 0
+        assert h.at("written")
+        let lit = h.lit()
+        // Down and along from its parent, and from that one's.
+        assert lit.len() == 4
+        let (sx, sy) = h.bead("second")
+        let (tx, ty) = h.bead("top")
+        let (_, wy) = h.bead("written")
+        assert std.f32.abs(lit[0].x + THREAD / 2.0 - sx) < 0.01 && lit[0].y == sy + UNDER_BEAD
+        assert std.f32.abs(lit[0].y + lit[0].h - wy - THREAD / 2.0) < 0.01
+        assert std.f32.abs(lit[2].x + THREAD / 2.0 - tx) < 0.01 && lit[2].y == ty + UNDER_BEAD
+        assert std.f32.abs(lit[2].y + lit[2].h - sy - THREAD / 2.0) < 0.01
+        // A block with no parent has none, nor does a note no longer written in.
+        assert h.at("other") && h.lit().len() == 0
+        assert h.at("first") && h.lit().len() == 2
+        h.key("Escape")
+        h.key("Escape")
+        assert h.lit().len() == 0
+        clear_folder(home)
+    } }
+}
+
+test "a lit thread goes to the window's top from a parent scrolled out of sight, and no further" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let page = "- top\n\t- under\n"
+        for i in 0..200 { page.push("\t\t- line $i\n") }
+        let h = begin(home, [("pages/p.md", page)])?
+        h.page("p")
+        assert h.at("line 0")
+        for _ in 0..150 { h.key("Down") }
+        let lit = h.lit()
+        let (_, y) = h.bead("line 150")
+        assert h.a.scroll > 1000.0 && y > 0.0 && y < h.a.h
+        // The top parent's is wholly above the window.
+        assert lit.len() == 2 && lit[0].y == 0.0
+        assert std.f32.abs(lit[0].y + lit[0].h - y - THREAD / 2.0) < 0.01
+        // Written on, but scrolled away below: it passes through the window. Above: nothing.
+        h.a.scroll = h.a.rows[h.a.written_at].y - h.a.h - 300.0
+        let through = h.lit()
+        assert through.len() == 1 && through[0].y == 0.0 && through[0].h >= h.a.h
+        h.a.scroll = h.a.rows[h.a.written_at].y + 300.0
+        assert h.lit().len() == 0
+        clear_folder(home)
+    } }
+}
+
+test "a line that fits only without its arrow is laid, so a web address never moves the rows under it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let page = ""
+        for i in 0..80 {
+            let line = "see https://a.com/"
+            for _ in 0..i { line.push("m") }
+            page.push("- $line\n")
+        }
+        let h = begin(home, [("pages/p.md", page)])?
+        h.page("p")
+        for wide in [1100.0f32, 760.0, 640.0] {
+            h.a.w = wide
+            h.a.paint()
+            for i in 0..h.a.rows.len() {
+                if h.a.rows[i].kind != .Block { continue }
+                h.a.need_lines(i)
+                let r = h.a.rows[i].clone()
+                assert r.h == r.ty + h.a.laid[r.laid.to_u64()].height() + ROW_GAP
+            }
+        }
+        clear_folder(home)
+    } }
+}
+
+test "making the text larger steps from the size asked for, not from the size Podkova is drawn at" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n")])?
+        h.a.set.path = "$home/config/settings.json"
+        h.page("p")
+        assert h.a.look.ts.body.size == 17.0
+        h.a.zoom_text(1)
+        assert h.a.set.text_size == 16 && h.a.look.ts.body.size == 18.0
+        h.a.zoom_text(-1)
+        h.a.zoom_text(-1)
+        assert h.a.set.text_size == 14 && h.a.look.ts.body.size == 16.0
+        clear_folder(home)
+    } }
+}

@@ -117,7 +117,7 @@ test "a row whose lines were left has the place and height that laying them give
         let h = begin(home, [("pages/p.md", edge_page()), ("pages/Book.md", "icon:: book\n\n- {{field}}\n\t- Author:\n"), ("pages/Dune.md", "#Book\n\n- sand\n")])?
         h.page("p")
         let (left, laid): (u64, u64) = (0, 0)
-        for wide in [1100.0f32, 900.0, 760.0, 700.0, 640.0] {
+        for wide in [1100.0f32, 900.0, 820.0, 760.0, 700.0, 640.0] {
             h.a.w = wide
             h.a.paint()
             // Where a laid row of each depth has its text, a task's after its box: one not laid

@@ -66,6 +66,15 @@ fn time_page(page: str) needs { World, ui.WindowHost, NativeSys } fails { grove.
         s.app.key(read_key("Backspace"))
         turn(mut r, mut s, mut jobs, folder)
     }
+    // Down the page and back with the wheel, each step to its drawn frame, as it is written in.
+    let scrolls: Vec<i64> = []
+    for i in 0..120 {
+        let a = now_us()
+        s.app.wheel(600.0, if i < 60 { -90.0 } else { 90.0 })
+        turn(mut r, mut s, mut jobs, folder)
+        frame(mut r, mut s)
+        scrolls.push(now_us() - a)
+    }
     // What a screen reader adds to a key: what the key changed, and the tree of what is shown.
     let reads: Vec<i64> = []
     s.app.listens = true
@@ -78,7 +87,7 @@ fn time_page(page: str) needs { World, ui.WindowHost, NativeSys } fails { grove.
         reads.push(now_us() - a)
     }
     let typed = s.app.edit is .Some(e) && e.input.text.ends_with(" ")
-    std.sys.Stdio.eprintln("launch_us=${launched - began} open_us=$opened edit_us=${middle(move edits)} key_us=${middle(move keys)} draw_us=${middle(move draws)} read_us=${middle(move reads)} enter_us=${middle(move enters)} one_row=${s.app.relaid} typed=$typed")
+    std.sys.Stdio.eprintln("launch_us=${launched - began} open_us=$opened edit_us=${middle(move edits)} key_us=${middle(move keys)} draw_us=${middle(move draws)} read_us=${middle(move reads)} enter_us=${middle(move enters)} scroll_us=${middle(move scrolls)} one_row=${s.app.relaid} typed=$typed")
     end_jobs(move jobs)
 }
 

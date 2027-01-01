@@ -35,6 +35,9 @@ pub fn Ink.color_on(c: Ink, base: Ink) -> ui.Color {
     ui.Color.srgb(c.r, c.g, c.b, std.f32.min(std.f32.max(part, 0.0), 1.0))
 }
 
+/// The colour as one number, red first.
+pub fn Ink.rgba(c: Ink) -> u32 { c.r.to_u32() << 24 | c.g.to_u32() << 16 | c.b.to_u32() << 8 | c.a.to_u32() }
+
 pub fn Ink.with_alpha(c: Ink, a: f32) -> Ink { Ink { a: (c.a.to_f32() * a + 0.5).to_u8(), ..c } }
 
 priv fn mixed(a: u8, b: u8, t: f32) -> u8 { (a.to_f32() * (1.0 - t) + b.to_f32() * t + 0.5).to_u8() }
@@ -85,6 +88,13 @@ pub struct Palette {
     bullet: Ink
     guide: Ink
     check_ink: Ink
+    /// The keyboard's ring and the caret.
+    focus: Ink
+    /// Lines that carry meaning, and the borders of controls.
+    thread: Ink
+    /// The thread down to the block being written.
+    lit: Ink
+    doing_shape: Ink
 }
 
 pub fn Palette.heading(p: Palette) -> Ink { p.text }
@@ -100,91 +110,102 @@ pub fn Palette.tag_fill(p: Palette, hue: Ink) -> Ink { hue.with_alpha(if p.dark 
 fn light_theme() -> Palette {
     Palette {
         dark: false
-        hues: [solid(0x2669B7), solid(0x107878), solid(0x187D35), solid(0x846304), solid(0x9E5109), solid(0xAA413D), solid(0xA14074), solid(0x7652AC)]
-        background: solid(0xFDFDFD)
-        surface: solid(0xF9F9F9)
+        hues: [solid(0x2B62C0), solid(0x0B7285), solid(0x0A765C), solid(0x7A6400), solid(0x9A5500), solid(0xA3452C), solid(0xAD3A86), solid(0x7A47C9)]
+        background: solid(0xF6F2F8)
+        surface: solid(0xFFFFFF)
         raised: solid(0xFFFFFF)
-        text: solid(0x1C1C1C)
-        text2: solid(0x636363)
-        text3: solid(0x767676)
-        side_text: solid(0x1C1C1C)
-        accent: solid(0x007DB3)
-        accent_text: solid(0x2B69A3)
-        link: solid(0x2B69A3)
-        link_hover: solid(0x1F5282)
-        tag: solid(0xA03F90)
-        tag_bg: solid(0xF1E4EF)
-        text_sel: hex(0x00B5FF, 0.2)
-        selection: hex(0x00B5FF, 0.13)
-        calendar_day: hex(0x00B5FF, 0.16)
-        hover: hex(0x1C1C1C, 0.05)
-        side_chosen: hex(0x1C1C1C, 0.07)
-        divider: solid(0xE0E0E0)
-        border: solid(0xE0E0E0)
-        code_bg: solid(0xFFFFFF)
-        code_rim: solid(0xE0E0E0)
-        task_rim: solid(0x767676)
-        doing: solid(0xB63E12)
-        done: solid(0x007DB3)
-        canceled: solid(0xB3261E)
-        canceled_text: solid(0xB3261E)
-        highlight: hex(0xFFF100, 0.35)
-        shadow: hex(0x000000, 0.10)
-        bullet: solid(0x999999)
-        guide: hex(0xE0E0E0, 0.6)
+        text: solid(0x241A2E)
+        text2: solid(0x665B70)
+        text3: solid(0x8D8298)
+        side_text: solid(0x241A2E)
+        accent: solid(0x7A47C9)
+        accent_text: solid(0x7A47C9)
+        link: solid(0x241A2E)
+        link_hover: solid(0x241A2E)
+        tag: solid(0x7A47C9)
+        tag_bg: solid(0xF6F2F8)
+        text_sel: hex(0x7A47C9, 0.18)
+        selection: hex(0x7A47C9, 0.12)
+        calendar_day: hex(0x7A47C9, 0.16)
+        hover: hex(0x241A2E, 0.05)
+        side_chosen: hex(0x241A2E, 0.08)
+        divider: solid(0xE4DEE8)
+        border: solid(0x8D8298)
+        code_bg: solid(0xF6F2F8)
+        code_rim: solid(0xE4DEE8)
+        task_rim: solid(0x8D8298)
+        doing: solid(0x945100)
+        done: solid(0x7A47C9)
+        canceled: solid(0xC8264B)
+        canceled_text: solid(0xC8264B)
+        highlight: hex(0xFFB347, 0.32)
+        shadow: hex(0x241A2E, 0.10)
+        bullet: solid(0x8D8298)
+        guide: solid(0xE4DEE8)
         check_ink: solid(0xFFFFFF)
+        focus: solid(0x7A47C9)
+        thread: solid(0x8D8298)
+        lit: solid(0x7A47C9)
+        doing_shape: solid(0xC26A00)
     }
 }
 
 /// The fill under words that marks a button or the chosen one of a few.
-pub fn Palette.chosen_fill(p: Palette) -> Ink { p.accent }
+pub fn Palette.chosen_fill(p: Palette) -> Ink { p.text }
 
-/// Words on that fill: white on the light page's blue, the page's own dark on the dark page's.
-pub fn Palette.chosen_ink(p: Palette) -> Ink { if p.dark { p.surface } else { p.check_ink } }
+/// That fill under the pointer.
+pub fn Palette.pressed_fill(p: Palette) -> Ink { p.text.mix(p.text2, 0.25) }
+
+/// Words on that fill: the page's own colour.
+pub fn Palette.chosen_ink(p: Palette) -> Ink { p.surface }
 
 /// A gentle tint that groups content even where raised and surface are one colour.
-pub fn Palette.panel(p: Palette) -> Ink { p.surface.mix(p.text, if p.dark { 0.055 } else { 0.035 }) }
+pub fn Palette.panel(p: Palette) -> Ink { p.background }
 
 fn dark_theme() -> Palette {
     Palette {
         dark: true
-        hues: [solid(0x6AA7F4), solid(0x16BBBC), solid(0x67BB75), solid(0xCA9D33), solid(0xE28D4F), solid(0xEB827B), solid(0xE181B0), solid(0xB191EA)]
-        background: solid(0x222222)
-        surface: solid(0x1A1A1A)
-        raised: solid(0x242424)
-        text: solid(0xCCCCCC)
-        text2: solid(0xA4A4A4)
-        text3: solid(0x707070)
-        side_text: solid(0xCCCCCC)
-        accent: solid(0x00B5FF)
-        accent_text: solid(0x7FB4DC)
-        link: solid(0x7EA9CA)
-        link_hover: solid(0x93BCDB)
-        tag: solid(0xC795BB)
-        tag_bg: solid(0x33272F)
-        text_sel: solid(0x003E4C)
-        selection: hex(0x00B5FF, 0.16)
-        calendar_day: hex(0x00B5FF, 0.18)
-        hover: hex(0xFFFFFF, 0.06)
-        side_chosen: hex(0xFFFFFF, 0.1)
-        divider: solid(0x3A3A3A)
-        border: solid(0x3A3A3A)
-        code_bg: solid(0x242424)
-        code_rim: solid(0x3A3A3A)
-        task_rim: solid(0x898989)
-        doing: solid(0xDC9279)
-        done: solid(0x0086BF)
-        canceled: solid(0xE07070)
-        canceled_text: solid(0xE68B8B)
-        highlight: solid(0x423800)
+        hues: [solid(0x8AB4FF), solid(0x4CC7D9), solid(0x4FD0AC), solid(0xD9C04A), solid(0xFFB347), solid(0xF0977A), solid(0xF08CC8), solid(0xB794FF)]
+        background: solid(0x281C33)
+        surface: solid(0x1D1426)
+        raised: solid(0x2A1E36)
+        text: solid(0xF6EEFB)
+        text2: solid(0xBFB0CB)
+        text3: solid(0x87769A)
+        side_text: solid(0xF6EEFB)
+        accent: solid(0xB794FF)
+        accent_text: solid(0xB794FF)
+        link: solid(0xF6EEFB)
+        link_hover: solid(0xF6EEFB)
+        tag: solid(0xB794FF)
+        tag_bg: solid(0x281C33)
+        text_sel: hex(0xB794FF, 0.25)
+        selection: hex(0xB794FF, 0.16)
+        calendar_day: hex(0xB794FF, 0.22)
+        hover: hex(0xF6EEFB, 0.06)
+        side_chosen: hex(0xF6EEFB, 0.10)
+        divider: solid(0x3F324B)
+        border: solid(0x87769A)
+        code_bg: solid(0x281C33)
+        code_rim: solid(0x3F324B)
+        task_rim: solid(0x87769A)
+        doing: solid(0xFFB347)
+        done: solid(0xB794FF)
+        canceled: solid(0xFF7A96)
+        canceled_text: solid(0xFF7A96)
+        highlight: solid(0x4A2D12)
         shadow: hex(0x000000, 0.45)
-        bullet: solid(0x707070)
-        guide: hex(0x3A3A3A, 0.6)
-        check_ink: solid(0xFFFFFF)
+        bullet: solid(0x87769A)
+        guide: solid(0x3F324B)
+        check_ink: solid(0x1D1426)
+        focus: solid(0xFFB347)
+        thread: solid(0x87769A)
+        lit: solid(0xB794FF)
+        doing_shape: solid(0xFFB347)
     }
 }
 
-/// Which family a style takes: the interface's (the system's), the notes' or code's.
+/// Which family a style takes: the interface's (Podkova), the notes' or code's.
 @derive(Copy, Eq)
 pub enum Family { Ui, Text, Code }
 
@@ -204,20 +225,23 @@ pub struct TypeSet {
     mono: TypeStyle
     ui: TypeStyle
     caption: TypeStyle
+    /// The size asked for the notes' text, which Podkova is drawn over.
+    asked: f32
 }
 
 priv fn style(size: f32, line: f32, weight: u32, family: Family) -> TypeStyle { TypeStyle { size, line, weight, family } }
 
 priv fn classic_type() -> TypeSet {
     TypeSet {
-        title: style(26.0, 34.0, 600, .Ui)
-        h1: style(22.0, 30.0, 700, .Text)
-        h2: style(18.0, 26.0, 700, .Text)
+        title: style(31.0, 40.0, 400, .Ui)
+        h1: style(21.0, 30.0, 600, .Text)
+        h2: style(18.0, 27.0, 600, .Text)
         h3: style(15.0, 26.0, 600, .Text)
         body: style(15.0, 26.0, 400, .Text)
         mono: style(15.0, 26.0, 400, .Code)
-        ui: style(13.0, 18.0, 400, .Ui)
-        caption: style(13.0, 18.0, 500, .Ui)
+        ui: style(15.0, 20.0, 400, .Ui)
+        caption: style(15.0, 20.0, 400, .Ui)
+        asked: 15.0
     }
 }
 
@@ -225,13 +249,21 @@ priv fn classic_type() -> TypeSet {
 pub const TEXT_SIZES: [f32; 11] = [12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 20.0, 22.0, 24.0, 28.0]
 
 /// The scale at the text size Settings asks for (0 is the usual one): it moves the notes'
-/// styles in proportion, lines to whole points.
-pub fn sized(text_size: i64) -> TypeSet {
+/// styles in proportion, lines to whole points. Letters of the notes' font are drawn `letters`
+/// times as large on the same lines. `system` is the interface in the system's font, whose
+/// letters are larger for their size than Podkova's.
+pub fn sized(text_size: i64, letters: f32 = 1.0, system: bool = false) -> TypeSet {
     let t = classic_type()
+    if system {
+        t.title = style(26.0, 34.0, 600, .Ui)
+        t.ui = style(13.0, 18.0, 400, .Ui)
+        t.caption = style(13.0, 18.0, 500, .Ui)
+    }
     let out = t
     if text_size > 0 {
         let want = std.f32.clamp(text_size.to_f32(), TEXT_SIZES[0], TEXT_SIZES[10])
         let f = want / t.body.size
+        out.asked = want
         out.title = scaled(t.title, f)
         out.h1 = scaled(t.h1, f)
         out.h2 = scaled(t.h2, f)
@@ -239,8 +271,19 @@ pub fn sized(text_size: i64) -> TypeSet {
         out.body = scaled(t.body, f)
         out.mono = scaled(t.mono, f)
     }
+    if letters != 1.0 {
+        out.h1 = out.h1.lettered(letters)
+        out.h2 = out.h2.lettered(letters)
+        out.h3 = out.h3.lettered(letters)
+        out.body = out.body.lettered(letters)
+    }
     out
 }
+
+/// Podkova's letters are small for their size: at this many times it they look like other fonts'.
+pub const PODKOVA_LETTERS: f32 = 1.1333333
+
+priv fn TypeStyle.lettered(s: TypeStyle, by: f32) -> TypeStyle { TypeStyle { size: std.f32.round(s.size * by), ..s } }
 
 priv fn scaled(s: TypeStyle, f: f32) -> TypeStyle {
     TypeStyle { size: std.f32.round(s.size * f), line: std.f32.round(s.line * f), ..s }

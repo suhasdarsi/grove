@@ -1,8 +1,8 @@
-<!-- commit: 1d08db7 -->
+<!-- commit: c26ce39 -->
 # twig (repo grove) — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
-- Blood 0.0.21 (`~/.blood/bin`), its GPU UI (no webview, no JS; a few C calls). Scripts: Python 3, stdlib.
+- Blood 0.0.21 (`~/.blood/bin`), its GPU UI (no webview, no JS; a few C calls). Scripts: Python 3.
 - macOS 13+, Apple silicon. No iPhone build.
 
 ## Commands
@@ -13,19 +13,18 @@
 - Generated sources: `python3 gen.py [--check]`
 - CLI against recorded answers: `blood build grove.cli.main --release -o P`, `python3 tests/differential.py P`, `tests/differential_graph.py P` (`--record` rewrites `tests/expected/`)
 - exFAT/FAT32 images: `python3 tests/disks.py [test path]` or `-- <cmd>` (runs it with TMPDIR there)
-- Typing speed, and that a day costs about what a page does: `python3 tests/typing_time.py`
-- Speed beside the last Go version (needs go; nothing else busy): `python3 tests/against_go.py [--runs N] [--sizes N,..]`; its Go half is `tests/go/`
+- Typing, scrolling and opening speed: `python3 tests/typing_time.py`
+- Speed beside the last Go version (needs go): `python3 tests/against_go.py [--runs N] [--sizes N,..]` (`tests/go/`)
 - Search speed on 100,000 blocks: `python3 tests/search_time.py [--app P]`
-- Menu bar, real AppKit menus with no window: `python3 tests/menus.py`. What macOS is told for VoiceOver, likewise: `python3 tests/screen_reader.py`. Pictures pasted and dropped, likewise: `python3 tests/pictures.py`
-- Keys typed at the real app, unseen, with no click: `python3 tests/keys.py [--app P]`
-- Concurrency and memory, black box: `python3 tests/memory.py P [--large N]` (`ONLY=<part of a test's name>`; also under `tests/disks.py --`)
-- Package: `python3 packaging/package.py --out D`; then `python3 tests/update.py D [--from Grove.app]...` (published apps to update from)
+- Real app, no window: `python3 tests/menus.py` (menu bar), `screen_reader.py` (VoiceOver), `pictures.py` (pasted, dropped), `keys.py [--app P]` (keys with no click)
+- Concurrency and memory, black box: `python3 tests/memory.py P [--large N]` (`ONLY=<part of a name>`; also under `tests/disks.py --`)
+- Package: `python3 packaging/package.py --out D`; then `python3 tests/update.py D [--from Grove.app]...`
 - Run (opens a window: not for agents): `blood run grove.app.main --release`
 
 ## Layout
 - `core/` — outline engine, no UI. `doc`, `parse`, `serialize`, `ops`, `graph` (index, search, `keep_places`; `find` takes a date in any form, `named` only the exact name, `set_days_apart` renames a second page of a day in memory), `refs`.
   - `disk.blood` — atomic writes, `stat_follow` (`std.sys.Fs.stat` does not follow links: use it). `drive.blood` (FAT/exFAT, composed names), `hold.blood` (moves in place of a swap, `.recycle/replaced`).
-  - `config.blood` — `grove/config.json`, logseq carry-over. `journal` (page names ↔ files; `day_named` is the one reader of a name as a day; it is slow, so many links are held against `day_spellings`). `trash`, `rename`, `rename_undo`.
+  - `config.blood` — `grove/config.json`, logseq carry-over. `journal` (page names ↔ files; `day_named` is the one reader of a name as a day; slow, so many links are held against `day_spellings`). `trash`, `rename`, `rename_undo`.
   - `lock` (writers take turns), `merge` (keeps another program's added lines beside unsaved typing).
   - Shared memory: `memory` (remember, retract, init), `recall`, `memory_check`, `memory_import` (+`memory_imported`: the list of what went onto which page), `connect` (agents' instruction blocks), `secrets`.
   - Readers, one each: `tagscan`, `fence`, `tagindex`, `weblink` (web addresses), `picture` (`![](…)` and the file it means), `find` (what a search matches, for the app and `--words`). Supertags: `supertag`, `starter`, `fieldtype`, `fieldedit`, `fieldrename`, `reference`, `tagdelete`, `migrate`, `icons`.
@@ -38,9 +37,9 @@
   - `focus` (Tab, F6, arrows and the ring: a stop is a hit's row and `part_id`, so a new control is reached once it has a hit with a tip), `spoken` (the tree and messages for a screen reader; made only while `App.listens`; a node's id says what it is, as macOS is told of a move only when the id under the keys changes).
   - `native` + `mac/native.m` (the C calls into AppKit; its accessibility tree on the toolkit's view) and `mac/pictures.m` (ImageIO, clipboard, drops), `menubar` (Twig's commands in the menu bar), `place` (the window's size and place).
   - `settings`(+`_view`), `theme` (DESIGN.md), `shared` (copy to iCloud, and the locked screen for a missing notes folder), `updates`, `agent`, `jobs`, `timing`.
-  - `fonts/` (Paper Mono), `icons/`, `Twig.icns`, `resources/` (icon PNG and its SVG source), `getting_started.md`.
+  - `fonts/` (Podkova, Paper Mono), `icons/`, `Twig.icns`, `resources/` (icon PNG, SVG), `getting_started.md`.
 - `reicon/` — tag icons (`icons.txt`, `outline.bin`/`.idx`; `gen.py` regenerates).
-- `packaging/` — `package.py` (builds `Twig.app`, the `twig-` and `grove-` disk images), the image's layout. `tests/` — the Python checks, `expected/`, `fixtures/`.
+- `packaging/` — `podkova.py` (makes `app/fonts/Podkova-*`; needs fontTools), `package.py` (builds `Twig.app`, the `twig-` and `grove-` disk images), the image's layout. `tests/` — the Python checks, `expected/`, `fixtures/`.
 - `verify/` black-box CLI checks; `docs/demo/` demo graph; `docs/screenshots/`.
 
 ## Entry points & data flow
@@ -57,7 +56,7 @@
 - A built app opens a window unless given `--shot`/`--timing`: check the build succeeded first.
 - Text slices are bytes and trap inside a character: compare `[u8]` when the byte may not be ASCII.
 - `assert` shows values only inside a test body.
-- UI: system sans; note bodies and code may be Paper Mono.
+- Interface is always Podkova (`Family.Ui`, 400 and 600 only), notes the font chosen (`Family.Text`), code Paper Mono. `ts.asked` is the size asked for; Podkova is drawn larger. Any of its files gone: the system's font stands in (`App.no_podkova`, `look_for_fonts`).
 - Single-row relayout while typing, undoing and redoing words (`rows.blood`, `retype`); `layout_tests` compares it with a full layout.
 - Enter after a new page's name writes in a block that is not yet the page's (`App.blank`): keep or compare a page by `page_doc`, not `doc`.
 - The toolkit drops every key unless a view has its own focus: `Msg.Tick` asks for it, first after the first frame (`turn`).

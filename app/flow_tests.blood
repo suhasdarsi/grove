@@ -66,6 +66,17 @@ fn Sit.sees(mut h: Sit, words: str) -> bool {
     false
 }
 
+/// As `sees`, for words that may be drawn over more than one line.
+fn Sit.reads(mut h: Sit, words: str) -> bool {
+    h.a.paint()
+    for l in h.a.frame.layers {
+        let all = ""
+        for w in l.words { all = "$all ${w.text.trim()}" }
+        if all.contains(words) { return true }
+    }
+    false
+}
+
 fn Sit.item(mut h: Sit, label: str) -> bool needs { World } {
     let .Some(m) = h.a.menu.clone() else { return false }
     for i in 0..m.items.len() { if m.items[i].label == label { h.a.act(Act.Pick { i }); h.go(); return true } }
@@ -487,6 +498,26 @@ test "Configure supertag on a page opens the definition beside the page" {
         h.type("Time")
         h.key("Enter")
         assert h.file("pages/Recipe.md").contains("supertag-template:: true\n\t- Time:\n")
+        clear_folder(home)
+    } }
+}
+
+test "in a narrow window a list's title and a definition's field names keep their words" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Trees.md", "- Trees\n  supertag-template:: true\n\t- Status:\n\t\t- type: select\n\t\t- options: Active, Paused\n- TODO plant\n")])?
+        h.a.w = 640.0
+        h.a.run("tasks")
+        h.go()
+        assert h.sees("Open tasks") && !h.sees("Open tas…")
+        h.page("Trees")
+        h.a.act(Act.DefinitionBeside { name: "Trees" })
+        h.go()
+        assert h.sees("Field and type")
+        // Once in the page's own outline and once in the definition beside it.
+        let whole = 0u64
+        for l in h.a.frame.layers { for w in l.words { if w.text == "Status" { whole += 1 } } }
+        assert whole == 2 && h.sees("Single")
         clear_folder(home)
     } }
 }

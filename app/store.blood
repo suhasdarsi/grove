@@ -1245,6 +1245,7 @@ fn App.become(mut a: App, move next: App) {
     next.system_dark = a.system_dark
     next.force_theme = a.force_theme.clone()
     next.m = a.m.clone()
+    next.no_podkova = a.no_podkova
     a = move next
     a.restyle()
 }

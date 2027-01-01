@@ -307,7 +307,7 @@ test "a journal's tasks are under its own name, whole on a line in any format" {
                 assert row.label == name && row.label == h.a.name(row.page)
                 // Written whole, with its due date whole beside it; cut only where two lines have no
                 // room for the two.
-                let small = TypeStyle { size: 13.0, ..h.a.look.ts.ui }
+                let small = h.a.look.ts.ui
                 let (_, wide) = h.a.column()
                 let fits = 26.0 + h.a.wide(name, small) + 12.0 + h.a.wide("25 days late", small) <= wide - 2.0 * h.a.gutter()
                 assert fits || row.h > 40.0

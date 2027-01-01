@@ -48,15 +48,38 @@ fn pair_of(s: str, mark: str) -> (f32, f32) {
     ((std.num.parse_i64(s[..at]) ?? 0).to_f32(), (std.num.parse_i64(s[at + 1..]) ?? 0).to_f32())
 }
 
-/// The folder holding Paper Mono: beside the program in a bundle, else the source's own.
+const CODE_FILE: str = "PaperMono-400.ttf"
+
+fn font_there(folder: str, file: str) -> bool needs { World } { (try grove.core.stat_follow("$folder/$file")) is .Ok(_) }
+
+/// Looks whether the fonts are there, and says what is missing. Podkova with a file gone is not used
+/// at all; the saved choice is kept, so it is back once the files are.
+fn App.look_for_fonts(mut a: App, folder: str) needs { World } {
+    let gone = false
+    for f in PODKOVA_FILES { if !font_there(folder, f) { gone = true } }
+    let news = gone && !a.no_podkova
+    if gone != a.no_podkova {
+        a.no_podkova = gone
+        a.restyle()
+    }
+    if news { a.say("Podkova was not found, so Twig is using the system font. Install Twig again to get it back.") }
+}
+
+/// The folder holding Podkova and Paper Mono: beside the program in a bundle, else the source's own.
 fn fonts_dir() -> str needs { World } {
     if std.sys.Env.var("GROVE_FONTS") is .Some(dir) { if dir.len() > 0 { return dir.clone() } }
     let program = own_program()
     let here = if program.len() > 0 { grove.core.parent_dir(program) } else { "." }
-    for dir in ["$here/../Resources/fonts", "$here/fonts", "app/fonts"] {
-        if (try grove.core.stat_follow("$dir/PaperMono-400.ttf")) is .Ok(_) { return dir.clone() }
+    first_fonts(["$here/../Resources/fonts", "$here/fonts", "app/fonts"]) ?? "app/fonts"
+}
+
+/// The first of some folders with any of the fonts in it: one lost file must not lose the others.
+fn first_fonts(dirs: [str]) -> Option<str> needs { World } {
+    for dir in dirs {
+        if font_there(dir, CODE_FILE) { return .Some(dir.clone()) }
+        for f in PODKOVA_FILES { if font_there(dir, f) { return .Some(dir.clone()) } }
     }
-    "app/fonts"
+    .None
 }
 
 /// Whether macOS is in dark mode now.
@@ -83,8 +106,9 @@ fn shell(s: Shown, mut sh: ui.app.Shell<Win, Msg>, w: f32, h: f32, origin: Optio
     sh.every("tick", std.time.millis(if s.fades.moving() { 16 } else if s.working || s.app.waits() || s.awaits_photos() { 50 } else { 250 }), Msg.Tick)
 }
 
-fn set_fonts(mut r: ui.app.Runner<Win, Msg>, mut a: App, folder: str) needs { ui.WindowHost } {
-    for f in a.set.fonts(folder) {
+fn set_fonts(mut r: ui.app.Runner<Win, Msg>, mut a: App, folder: str) needs { World, ui.WindowHost } {
+    a.look_for_fonts(folder)
+    for f in a.set.fonts(folder, !a.no_podkova) {
         let (face, spec, weight) = f
         r.font(face, spec, weight)
     }
@@ -210,7 +234,7 @@ fn run_window() needs { World, ui.WindowHost, NativeSys } fails { grove.core.Err
     defer r.close()
     r.set_quit_policy(.Explicit)
     let folder = fonts_dir()
-    if (try grove.core.stat_follow("$folder/PaperMono-400.ttf")) is .Err(_) { s.app.say("Paper Mono was not found: put its fonts folder beside Twig, or name it in GROVE_FONTS.") }
+    if !font_there(folder, CODE_FILE) { s.app.say("Paper Mono was not found: put its fonts folder beside Twig, or name it in GROVE_FONTS.") }
     set_fonts(mut r, mut s.app, folder)
     s.app.say_recovered()
     s.app.take_over_agent()

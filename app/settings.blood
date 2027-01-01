@@ -190,27 +190,48 @@ fn Settings.set_view(mut s: Settings, key: str, v: TagView) needs { std.sys.Fs }
     s.tag_views.insert(key.clone(), v.clone())
 }
 
-/// How things look with these settings, in the light or the dark.
-fn Settings.make_look(s: Settings, dark: bool) -> Look {
-    Look { pal: if dark { dark_theme() } else { light_theme() }, ts: sized(s.text_size), brackets: s.brackets, system_text: s.text_font.len() == 0 || s.text_font == "system-ui" }
+/// How things look with these settings, in the light or the dark; `podkova` is whether its files
+/// are all there.
+fn Settings.make_look(s: Settings, dark: bool, podkova: bool = true) -> Look {
+    let font = s.drawn_font(podkova)
+    Look { pal: if dark { dark_theme() } else { light_theme() }, ts: sized(s.text_size, if font == "Podkova" { PODKOVA_LETTERS } else { 1.0 }, !podkova), brackets: s.brackets, system_text: font == "system-ui", system_ui: !podkova }
 }
 
-/// The font each registered slot takes: a file of Paper Mono at a weight, or a family's name.
-/// The system's own face is in the slots the interface draws with, and takes none for its text.
-fn Settings.fonts(s: Settings, folder: str) -> Vec<(u8, str, u8)> {
+/// The notes' font: Podkova until another is chosen.
+fn Settings.note_font(s: Settings) -> str { if s.text_font.len() > 0 { s.text_font.clone() } else { "Podkova" } }
+
+/// The font the notes are drawn in: the one chosen, or the system's in place of a Podkova that is
+/// not all there. The choice itself stays as it is.
+fn Settings.drawn_font(s: Settings, podkova: bool) -> str {
+    let font = s.note_font()
+    if font == "Podkova" && !podkova { "system-ui" } else { font }
+}
+
+/// Podkova's four files. They stand or fall together: with one gone, two fonts would share a line.
+const PODKOVA_FILES: [str; 4] = ["Podkova-400.ttf", "Podkova-600.ttf", "Podkova-Slanted-400.ttf", "Podkova-Slanted-600.ttf"]
+
+/// The font each registered slot takes: a file beside Twig at a weight, or a family's name. The
+/// system's own face has slots of its own, and takes none.
+fn Settings.fonts(s: Settings, folder: str, podkova: bool = true) -> Vec<(u8, str, u8)> {
     let out: Vec<(u8, str, u8)> = []
-    let family = serif_face(if s.text_font.len() > 0 { s.text_font } else { "system-ui" })
+    let family = serif_face(s.drawn_font(podkova))
     if family != "system-ui" {
         for step in 0..4u8 {
             let w = 400 + step.to_i64() * 100
-            out.push((SLOT_TEXT + step, if family == "Paper Mono" { "$folder/PaperMono-$w.ttf" } else { family.clone() }, step))
+            out.push((SLOT_TEXT + step, if family == "Paper Mono" { "$folder/PaperMono-$w.ttf" } else if family == "Podkova" { "$folder/Podkova-${if step >= 2u8 { "600" } else { "400" }}.ttf" } else { family.clone() }, step))
         }
     }
-    // Paper Mono has no italic, and Menlo's is as wide and stands in for it; the system's face
+    // Podkova has a slant made for it. Paper Mono has no italic, and Menlo's is as wide and stands in for it; the system's face
     // has one no name reaches, and Helvetica's stands in for that.
-    let (italic, bold) = if family == "Paper Mono" { ("Menlo-Italic", "Menlo-BoldItalic") } else if family == "system-ui" { ("HelveticaNeue-Italic", "HelveticaNeue-BoldItalic") } else { ("$family Italic", "$family Bold Italic") }
+    let (italic, bold) = if family == "Podkova" { ("$folder/Podkova-Slanted-400.ttf", "$folder/Podkova-Slanted-600.ttf") } else if family == "Paper Mono" { ("Menlo-Italic", "Menlo-BoldItalic") } else if family == "system-ui" { ("HelveticaNeue-Italic", "HelveticaNeue-BoldItalic") } else { ("$family Italic", "$family Bold Italic") }
     out.push((SLOT_TEXT_ITALIC, italic, 0u8))
     out.push((SLOT_TEXT_BOLD_ITALIC, bold, 3u8))
+    if podkova {
+        for i in 0..4u8 { out.push((SLOT_UI + i, "$folder/${PODKOVA_FILES[i.to_u64()]}", 0u8)) }
+    } else {
+        out.push((SLOT_UI + 2u8, "HelveticaNeue-Italic", 0u8))
+        out.push((SLOT_UI + 3u8, "HelveticaNeue-BoldItalic", 3u8))
+    }
     out.push((SLOT_CODE, "$folder/PaperMono-400.ttf", 0u8))
     out
 }

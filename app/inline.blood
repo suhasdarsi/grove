@@ -297,6 +297,8 @@ pub struct Look {
     brackets: bool = false
     /// The notes are in the system's face, whose weights the interface's slots hold.
     system_text: bool = false
+    /// The interface is in the system's face, as Podkova's files are not all there.
+    system_ui: bool = false
 }
 
 /// A block's dot, and the widest a note's column is.
@@ -308,13 +310,17 @@ const SLOT_TEXT: u8 = 16
 const SLOT_TEXT_ITALIC: u8 = 20
 const SLOT_TEXT_BOLD_ITALIC: u8 = 21
 const SLOT_CODE: u8 = 28
+/// Podkova for the interface: regular and strong, then the two slanted.
+const SLOT_UI: u8 = 24
+/// How thick a thread is: three clean pixels on a Mac display.
+const THREAD: f32 = 1.5
 
 fn weight_step(weight: u32) -> u8 { if weight <= 450 { 0 } else if weight <= 550 { 1 } else if weight <= 650 { 2 } else { 3 } }
 
 pub fn Look.face(l: Look, family: Family, weight: u32, italic: bool = false) -> u8 {
     let step = weight_step(weight)
     match family {
-        .Ui => step
+        .Ui => if l.system_ui && !italic { step } else { SLOT_UI + (if step >= 2u8 { 1u8 } else { 0u8 }) + (if italic { 2u8 } else { 0u8 }) }
         .Code => SLOT_CODE
         .Text => if italic { if step >= 2u8 { SLOT_TEXT_BOLD_ITALIC } else { SLOT_TEXT_ITALIC } } else if l.system_text { step } else { SLOT_TEXT + step }
     }
@@ -324,7 +330,10 @@ pub fn Look.face(l: Look, family: Family, weight: u32, italic: bool = false) -> 
 pub fn Look.list(l: Look) -> TypeStyle { TypeStyle { size: l.ts.ui.size + 1.0, line: l.ts.ui.line + 2.0, ..l.ts.ui } }
 
 /// A section's or a list page's title.
-pub fn Look.section(l: Look) -> TypeStyle { TypeStyle { size: l.ts.ui.size + 5.0, line: l.ts.ui.line + 6.0, weight: 600, ..l.ts.ui } }
+pub fn Look.section(l: Look) -> TypeStyle {
+    if l.system_ui { return TypeStyle { size: l.ts.ui.size + 5.0, line: l.ts.ui.line + 6.0, weight: 600, ..l.ts.ui } }
+    TypeStyle { size: l.ts.ui.size + 8.0, line: l.ts.ui.line + 10.0, weight: 400, ..l.ts.ui }
+}
 
 pub fn Look.heading_style(l: Look, level: u64) -> TypeStyle {
     match level { 1 => l.ts.h1, 2 => l.ts.h2, _ => l.ts.h3 }
@@ -367,6 +376,11 @@ pub struct Named { name: str, tile: Tile = Tile {} }
 /// The room an icon takes before words of a size.
 fn icon_room(size: f32) -> f32 { size * 1.48 }
 
+/// The mark before a link that opens in the browser, and the room it takes.
+const LEAVES: str = "arrow-up-right"
+
+fn leaves_room(size: f32) -> f32 { icon_room(size) * 0.8 }
+
 /// A block at rest. The marker is left out, for the row draws its checkbox; `resolve` gives a
 /// block reference's text, `named` how a tag is drawn, and `tile` the icon of the page a link goes to.
 pub fn rest_runs(s: str, l: Look, base: Base, resolve: (str) -> str, named: (str) -> Named, tile: (str) -> Tile) -> Vec<Run> {
@@ -383,10 +397,12 @@ pub fn rest_runs(s: str, l: Look, base: Base, resolve: (str) -> str, named: (str
     if pre.level > 0 && ink == p.text { ink = if pre.level >= 3 { p.text2 } else { p.heading() } }
     let toks = tokenize(s)
     let out: Vec<Run> = []
+    let in_link = false
     for k in 0..toks.len() {
         let t = toks[k]
         let from = t.start
         if t.kind == Tok.Marker { continue }
+        if t.kind != .Web && t.kind != .Punct { in_link = false }
         if k > 0 && toks[k - 1].kind == Tok.Marker && byte_at(s, from) == ' ' { from += 1 }
         // A heading's or quote's prefix is not shown.
         if pre.to > 0 && from >= pre.from && from < pre.to { from = if t.end < pre.to { t.end } else { pre.to } }
@@ -425,7 +441,8 @@ pub fn rest_runs(s: str, l: Look, base: Base, resolve: (str) -> str, named: (str
             }
             .Fence | .FenceMark => { r.face = l.face(.Code, 400); r.size = l.ts.mono.size; r.ink = p.text; r.inset = CODE_PAD }
             .Link => {
-                r.ink = p.link
+                if !strike { r.ink = p.link }
+                r.underline = true
                 r.face = l.face(base.style.family, w)
                 r.strike = strike
                 r.bg = Ink {}
@@ -434,12 +451,16 @@ pub fn rest_runs(s: str, l: Look, base: Base, resolve: (str) -> str, named: (str
                     r.icon = t.icon.clone()
                     r.icon_ink = t.ink
                     r.icon_w = icon_room(r.size)
-                    // Underlined only under the pointer.
-                    r.underline = true
                 }
             }
-            .Web => { r.ink = p.link; r.underline = true }
-            .Url => continue
+            .Web => {
+                if !strike { r.ink = p.link }
+                r.underline = true
+                // One arrow before the link, however many ways its words are set: it leaves Twig.
+                if !in_link { r.icon = LEAVES; r.icon_ink = p.text2; r.icon_w = leaves_room(r.size) }
+                in_link = true
+            }
+            .Url => { in_link = false; continue }
             .Picture => {
                 // As it is in one line; a block of its own draws it (`pictures.blood`).
                 if grove.core.picture_link(s, t.start, t.end) is .Some(l) { r.text = picture_name(s, l) }
@@ -509,7 +530,7 @@ pub fn edit_runs(s: str, l: Look, base: Base, lo: u64, hi: u64) -> Vec<Run> {
             // Typed like any other line: only a block at rest hides the lines that fence its code.
             .FenceMark => { r.kind = .Fence; r.ink = p.text2 }
             .Priority | .Code | .BlockRef | .Fence | .Marker => r.ink = p.text2
-            .Link | .Web => r.ink = p.link
+            .Link | .Web => { r.ink = p.link; r.underline = true }
             .Url | .Picture => r.ink = p.text2
             .Tag => r.ink = p.tag
             _ => {}
