@@ -232,6 +232,8 @@ test "two files listed by one name are both read, and neither is written for the
                 }
             }
             assert page_files(top) == count && h.a.g.find("Plain") is .None
+            // Nothing new to read, so the folder isn't read again at every look.
+            assert h.a.look_outside() is .None
             remount(top)
         }
         clear_folder(home)
@@ -253,6 +255,7 @@ test "a page macOS lists and can't open is said, and no other is made beside it"
         h.a.cur = h.a.page
         let _ = h.a.change({ mut d => let _ = d.append(grove.core.ROOT, "ours", []); "" })
         assert !h.a.save(true)
+        assert h.a.look_outside() is .None
         assert page_files(dir) == 1 && in_folder("$dir/pages").len() == 1
         clear_folder(home)
     } }

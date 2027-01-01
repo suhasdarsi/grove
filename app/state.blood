@@ -409,6 +409,8 @@ pub struct App {
     /// What was said of something typed that could not be saved, or waits for Enter: it stays
     /// until it is put away, before whatever else there is to say.
     lasting: str = ""
+    /// The part of it about a line that waits for Enter, which goes once that is settled.
+    waiting_said: str = ""
     /// A line typed could not even be kept aside: its notice is all there is of it.
     unkept: bool = false
     /// What the notice's Undo brings back; none when it has no Undo.
@@ -512,7 +514,25 @@ fn App.say_lasting(mut a: App, text: str) {
     a.notice_until = STAYS
 }
 
-fn App.drop_lasting_notice(mut a: App) { a.lasting = ""; if a.notice_until == STAYS { a.notice = ""; a.notice_until = 0 } }
+fn App.drop_lasting_notice(mut a: App) {
+    a.lasting = ""
+    a.waiting_said = ""
+    a.unkept = false
+    if a.notice_until == STAYS { a.notice = ""; a.notice_until = 0 }
+}
+
+/// Another note is shown: what was said is done with, unless it is all there is of something typed.
+fn App.notice_left(mut a: App) { if !a.unkept { a.drop_lasting_notice() } }
+
+/// A line that waited is settled: what was said of others stays.
+fn App.drop_waiting_notice(mut a: App) {
+    if a.waiting_said.len() == 0 { return }
+    let rest = grove.core.trim(a.lasting.replace(a.waiting_said, "")).to_owned()
+    a.waiting_said = ""
+    if rest.len() == 0 && !a.unkept { a.drop_lasting_notice(); return }
+    a.lasting = ""
+    a.say_lasting(rest)
+}
 
 fn App.doc(a: App, p: u32) -> view grove.core.Doc { a.g.pages[p.to_u64()].doc }
 
@@ -613,7 +633,7 @@ pub fn App.open_named(mut a: App, name: str) {
 fn App.go_to(mut a: App, move to: Place) {
     a.activate(0)
     a.leave()
-    a.drop_lasting_notice()
+    a.notice_left()
     if to.screen == .Settings && a.screen != .Settings { a.before_settings = a.focus.clone() }
     let was = a.here()
     if was.screen == to.screen && was.name == to.name && was.untagged == to.untagged && was.zoom.view_of() == to.zoom.view_of() {
@@ -629,7 +649,7 @@ fn App.go_to(mut a: App, move to: Place) {
 pub fn App.go_back(mut a: App) {
     a.activate(0)
     a.leave()
-    a.drop_lasting_notice()
+    a.notice_left()
     if a.back.try_pop() is .Some(to) {
         a.fwd.push(a.here())
         let from_settings = a.screen == .Settings && to.screen != .Settings
@@ -642,7 +662,7 @@ pub fn App.go_back(mut a: App) {
 pub fn App.go_forward(mut a: App) {
     a.activate(0)
     a.leave()
-    a.drop_lasting_notice()
+    a.notice_left()
     if a.fwd.try_pop() is .Some(to) {
         a.back.push(a.here())
         a.show(move to)

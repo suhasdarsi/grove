@@ -241,12 +241,12 @@ pub fn Doc.missing_fields(d: Doc, id: u32, mut defs: Defs) -> Vec<Field> {
     let b = d.at(id)
     if b.pre { return out }
     let have: Vec<str> = []
-    for c in d.children(id) { if read_field(first_line(d.at(c).content)) is .Some(f) { have.push(lower(f.name)) } }
-    for p in b.props { have.push(lower(p.key)) }
+    for c in d.children(id) { if read_field(first_line(d.at(c).content)) is .Some(f) { have.push(page_key(f.name)) } }
+    for p in b.props { have.push(page_key(p.key)) }
     for tag in block_tags(b) {
         defs.ask(tag)
         for f in defs.of(tag) {
-            let key = lower(f.name)
+            let key = page_key(f.name)
             if have.contains(key) || f.legacy { continue }
             have.push(key)
             out.push(f.clone())
@@ -591,13 +591,13 @@ fn Allowed.move_lines(mut e: Allowed, mut h: HeaderEdit, move order: Vec<u64>) {
 /// up to `to`: a type put back picks up the lines it left, also those below another's.
 fn Allowed.gather_fields(mut e: Allowed, mut h: HeaderEdit, start: u64, to: u64, tag: str, mut defs: Defs) {
     let seen: Vec<str> = []
-    for i in start..to { if read_field(text_of(h.lines[i].text)) is .Some(f) { seen.push(lower(f.name)) } }
+    for i in start..to { if read_field(text_of(h.lines[i].text)) is .Some(f) { seen.push(page_key(f.name)) } }
     let moved: Vec<u64> = []
     let rest: Vec<u64> = []
     let i = to
     while i < h.lines.len() {
         let .Some(f) = read_field(text_of(h.lines[i].text)) else { break }
-        let name = lower(f.name)
+        let name = page_key(f.name)
         if !seen.contains(name) && defs.spelled([tag.clone()], name) is .Some(_) {
             seen.push(name)
             moved.push(i)

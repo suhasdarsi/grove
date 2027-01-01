@@ -1,5 +1,5 @@
-<!-- commit: 7c4f35a -->
-# twig (repo grove) — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
+<!-- commit: e0f85d1 -->
+# twig (repo grove) — fast native outliner (Markdown folders; its own files in <graph>/grove/)
 
 ## Stack
 - Blood 0.0.21 (`~/.blood/bin`), its GPU UI (a few C calls). Scripts: Python 3, stdlib.
@@ -10,7 +10,7 @@
 `export PATH=$HOME/.blood/bin:$PATH GROVE_NO_OPEN=1 GROVE_GRAPH=$(mktemp -d)`
 - Check: `blood check grove.core|grove.cli|grove.app`; test: `blood test grove.core|grove.cli|grove.app`, one file: `blood test app/layout_tests.blood`
 - Black-box CLI: `python3 verify/run.py` (builds `bin/twig`)
-- Generated sources: `python3 gen.py [--check]`
+- Generated: `python3 gen.py [--check]`
 - CLI against recorded answers: `blood build grove.cli.main --release -o P`, `python3 tests/differential.py P`, `tests/differential_graph.py P` (`--record` rewrites `tests/expected/`)
 - exFAT/FAT32 images: `python3 tests/disks.py [test path]` or `-- <cmd>` (runs it with TMPDIR there)
 - Typing speed: `python3 tests/typing_time.py`
@@ -55,8 +55,7 @@
 - `--shot` leaves HOME alone unless `GROVE_SETTLE` is set (then it installs `twig` in place of Grove's, as a window's launch does).
 - Tests: temp `GROVE_GRAPH` and `HOME`, never real notes. App tests use `made_home`/`begin` (`flow_tests.blood`).
 - A built app opens a window unless given `--shot`/`--timing`: check the build succeeded first.
-- Text slices are bytes and trap inside a character: compare `[u8]` when the byte may not be ASCII.
-- `assert` shows values only inside a test body.
+- Text slices trap inside a character: compare `[u8]` when the byte may not be ASCII.
 - UI: system sans; note bodies and code may be Paper Mono.
 - Single-row relayout while typing, undoing and redoing words (`rows.blood`, `retype`); `layout_tests` compares it with a full layout.
 - A new page's first block is not yet the page's (`App.blank`): keep or compare a page by `page_doc`, not `doc`.
@@ -70,4 +69,4 @@
 - A failed save leaves the page unsaved: rename, delete, tag conversion refuse.
 - Every write holds `core.lock_folder`; its `std.os.Fd` must be given to `unlock` on every path (no `?` while held).
 - Memory commands write only in a folder marked `grove/memory.json`; tests set a temp `HOME`, never the real memory.
-- Don't re-add unasked: organizer, chat, publish, relations, cards, themes, tags directory, type popup, icon picker.
+- Don't re-add unasked: organizer, chat, publish, relations, cards, themes, tags directory, icon picker.

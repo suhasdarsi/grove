@@ -1139,7 +1139,7 @@ pub fn App.end_typing(mut a: App, keep: bool, enter: bool = false) {
     let .Some(t) = a.typing.clone() else { return }
     a.typing = .None
     a.stale = true
-    if t.over is .Some(_) { a.drop_lasting_notice() }
+    if t.over is .Some(_) { a.drop_waiting_notice() }
     if !keep { return }
     let text = grove.core.trim(t.input.text).to_owned()
     if t.over is .Some(now) {

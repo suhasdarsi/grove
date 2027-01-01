@@ -393,10 +393,13 @@ fn App.look_outside(mut a: App) -> Option<str> needs { World } {
     let seen = Map.new<str, bool>()
     let changed = false
     let again = false
+    let unopened: u64 = 0
     for sub in ["journals", "pages"] {
         let entries = match try std.sys.Fs.list("${a.g.dir}/$sub") { .Ok(l) => l.clone(), .Err(_) => { return .None } }
-        for name in grove.core.listed("${a.g.dir}/$sub", [e.name.clone() for e in entries if e.kind != std.sys.FileKind.Dir]) {
-            if !grove.core.is_page_file(name) { continue }
+        // As [[load_graph]] reads them, or a look would find a file it left out to be new.
+        let names = grove.core.listed("${a.g.dir}/$sub", [e.name.clone() for e in entries if e.kind != std.sys.FileKind.Dir && grove.core.is_page_file(e.name)])
+        unopened += grove.core.unopenable("${a.g.dir}/$sub", mut names).len()
+        for name in names {
             let rel = "$sub/$name"
             seen.insert(rel.clone(), true)
             let path = "${a.g.dir}/$rel"
@@ -410,6 +413,7 @@ fn App.look_outside(mut a: App) -> Option<str> needs { World } {
             changed = true
         }
     }
+    if unopened != a.g.unopened.len() { again = true }
     let gone: Vec<str> = []
     known.for_each { rel, i => if !seen.contains(rel) && !a.files[i].dirty { gone.push(rel.clone()) } }
     let removed: Vec<str> = [r.clone() for r in gone if !file_away("${a.g.dir}/$r")]

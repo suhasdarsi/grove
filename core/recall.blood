@@ -154,8 +154,8 @@ pub fn recall(g: Graph, q: Asked) -> Recalled needs { Drives } {
     // The project's own page, and every name a link to it may use.
     let project_names: Vec<str> = []
     if project.len() > 0 {
-        project_names.push(lower(q.project))
-        for e in all { if names_match(e.name, e.aliases, project) { project_names.push(lower(e.name)); for a in e.aliases { project_names.push(lower(a)) } } }
+        project_names.push(page_key(q.project))
+        for e in all { if names_match(e.name, e.aliases, project) { project_names.push(page_key(e.name)); for a in e.aliases { project_names.push(page_key(a)) } } }
     }
     let every: Vec<RecallHit> = []
     let some: Vec<RecallHit> = []
@@ -166,9 +166,9 @@ pub fn recall(g: Graph, q: Asked) -> Recalled needs { Drives } {
         if project.len() > 0 {
             if names_match(e.name, e.aliases, project) { boost = 60 }
             else {
-                let from = "project ${lower(q.project)}"
+                let from = "project ${page_key(q.project)}"
                 for f in facts { if lower(f.source).contains(from) { boost = 15; break } }
-                for r in refs_of(g.pages[e.page.to_u64()].doc) { if project_names.contains(lower(r)) { boost += 20; break } }
+                for r in refs_of(g.pages[e.page.to_u64()].doc) { if project_names.contains(page_key(r)) { boost += 20; break } }
             }
         }
         let preference = q.session && e.kind == "Preference"
@@ -176,7 +176,7 @@ pub fn recall(g: Graph, q: Asked) -> Recalled needs { Drives } {
         let matched: u64 = 0
         if words.len() > 0 {
             let h = Haystack {
-                title: lower(e.name),
+                title: page_key(e.name),
                 names: lower(std.text.join(e.aliases, " ")),
                 fields: lower(std.text.join([v.clone() for (_, v) in e.fields.view_of()], " ")),
                 facts: [lower(whole_of(f)) for f in facts],
@@ -203,21 +203,21 @@ pub fn recall(g: Graph, q: Asked) -> Recalled needs { Drives } {
     every.truncate(std.num.max(q.limit, 1))
     out.more = total - every.len()
     // What the pages found link to, and what links to them.
-    let shown: Vec<str> = [lower(h.name) for h in every]
+    let shown: Vec<str> = [page_key(h.name) for h in every]
     let targets: Vec<str> = []
     let found_names: Vec<str> = []
     for h in every {
-        found_names.push(lower(h.name))
-        for a in h.aliases { found_names.push(lower(a)) }
-        for r in refs_of(g.pages[h.page.to_u64()].doc) { targets.push(lower(r)) }
+        found_names.push(page_key(h.name))
+        for a in h.aliases { found_names.push(page_key(a)) }
+        for r in refs_of(g.pages[h.page.to_u64()].doc) { targets.push(page_key(r)) }
     }
     if every.len() > 0 && !q.session {
         for e in all {
             if out.linked.len() >= 8 { break }
-            if shown.contains(lower(e.name)) || e.kind == "Journal" { continue }
-            let linked = targets.contains(lower(e.name))
-            for a in e.aliases { if targets.contains(lower(a)) { linked = true } }
-            if !linked { for r in refs_of(g.pages[e.page.to_u64()].doc) { if found_names.contains(lower(r)) { linked = true; break } } }
+            if shown.contains(page_key(e.name)) || e.kind == "Journal" { continue }
+            let linked = targets.contains(page_key(e.name))
+            for a in e.aliases { if targets.contains(page_key(a)) { linked = true } }
+            if !linked { for r in refs_of(g.pages[e.page.to_u64()].doc) { if found_names.contains(page_key(r)) { linked = true; break } } }
             if linked { out.linked.push((e.name.clone(), e.kind.clone())) }
         }
     }

@@ -243,6 +243,60 @@ test "where no copy can be kept the notice holds the text, and quitting waits on
         assert h.a.notice.contains("“42”") && h.a.notice.contains("No copy could be kept")
         assert h.a.may_close()
         clear_folder(home)
+        // Put away by the person, it is done with: quitting then waits for nothing.
+        h = typing_at(made_home()?, place)?
+        h.type("42")
+        h.outside(file, fresh_value(was, "1000"))?
+        grove.core.make_dirs("${h.dir}/grove")?
+        grove.core.write_atomic("${h.dir}/grove/bak", "x")?
+        h.page("q")
+        // Nor is it gone when another note is shown.
+        assert h.a.notice.contains("“42”") && h.a.unkept
+        h.page("y")
+        assert h.a.notice.contains("“42”")
+        h.a.act(Act.DismissNotice)
+        h.go()
+        assert h.a.notice == "" && h.a.may_close()
+        clear_folder(h.dir)
+    } }
+}
+
+test "what is said of kept text stays when a later line that waited is settled" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for end in ["Enter", "Escape"] {
+            let home = made_home()?
+            let place = typed_places()[0].clone()
+            let (_, file, was) = place
+            let h = typing_at(home, place)?
+            h.type("42")
+            h.outside(file, "- no field\n")?
+            assert h.a.notice.contains("“42”") && h.a.notice.contains("It is kept in grove/bak/")
+            h.outside(file, was.clone())?
+            h.a.open_field(h.a.page, NONE, "Hours")
+            h.go()
+            h.type("43")
+            h.outside(file, fresh_value(was, "1000"))?
+            assert h.a.notice.contains("“42”") && h.a.notice.contains("now reads “1000”")
+            h.outside(file, fresh_value(was, "2000"))?
+            assert h.a.notice.contains("now reads “2000”") && !h.a.notice.contains("“1000”")
+            h.key(end)
+            assert h.a.notice.contains("It is kept in grove/bak/") && !h.a.notice.contains("Enter keeps yours")
+            clear_folder(home)
+        }
+    } }
+}
+
+test "a field whose name is written in two ways is one field" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let shelf = SHELF.replace("Hours", "Caf\u{e9}")
+        let h = begin(home, [("pages/Person.md", shelf), ("pages/y.md", "- Sam #Person\n\t- Cafe\u{301}: 3\n")])?
+        h.page("y")
+        let d = h.a.doc(h.a.page).to_owned()
+        let defs = h.a.g.defs()
+        let missing = [f.name.clone() for f in d.missing_fields(h.block_of("Sam #Person"), mut defs)]
+        assert missing.len() == 1 && missing[0] == "Pick"
+        clear_folder(home)
     } }
 }
 

@@ -213,7 +213,7 @@ fn App.find_held(mut a: App, h: Held) {
             let text = a.text_of(p, b)
             a.cur = p
             a.edit = .Some(Edit { page: p, block: b, input: Input.at(move text, input.caret, input.anchor) })
-        } else { a.say("${a.name(p)} changed on disk, and the block you were writing in is gone or can’t be told from others, so it was closed.") }
+        } else { a.say_lasting("${a.name(p)} changed on disk, and the block you were writing in is gone or can’t be told from others, so it was closed.") }
     }
     // The focus stays on what it was on: showing the page anew is no key of the person's.
     a.focus = h.focus.clone()
@@ -270,10 +270,11 @@ fn App.find_typed(mut a: App, h: Held) {
             t.input = Input { text: now.clone(), caret: now.len(), anchor: 0 }
         } else if t.over != .Some(now.clone()) {
             t.over = .Some(now.clone())
-            if waited { a.lasting = "" }
-            a.say_lasting("${a.name(p)} changed on disk, and ${a.typed_into(to)} now reads “$on_disk”. What you typed is still in the field: Enter keeps yours, Escape the disk’s.")
+            if waited { a.drop_waiting_notice() }
+            a.waiting_said = "${a.name(p)} changed on disk, and ${a.typed_into(to)} now reads “$on_disk”. What you typed is still in the field: Enter keeps yours, Escape the disk’s."
+            a.say_lasting(a.waiting_said.clone())
         }
-        if waited && t.over is .None { a.drop_lasting_notice() }
+        if waited && t.over is .None { a.drop_waiting_notice() }
     }
     a.typing = .Some(move t)
 }
@@ -281,7 +282,7 @@ fn App.find_typed(mut a: App, h: Held) {
 /// Ends a line that has no place any more, keeping what was typed in it.
 fn App.lose_typed(mut a: App, l: HeldLine, t: Typing, typed: str) {
     a.typing = .None
-    if t.over is .Some(_) { a.drop_lasting_notice() }
+    if t.over is .Some(_) { a.drop_waiting_notice() }
     // The name of an option or a field is shown before it is typed over; a list of options is not.
     let shown = match t.what { .DefOption { option, .. } => option.clone(), .DefRename { name, .. } => name.clone(), _ => t.was.clone() }
     if typed.len() == 0 || typed == grove.core.trim(shown) { return }
