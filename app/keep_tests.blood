@@ -232,7 +232,7 @@ test "a rename the disk refuses part way changes nothing, and keeps the history 
         let typed = h.file("pages/A.md")
         h.a.todo.push(.Rename { from: "A", to: "New", file: "" })
         h.go()
-        assert h.sees("Could not rename") && h.sees("nothing was renamed")
+        assert h.reads("Could not rename") && h.reads("nothing was renamed")
         assert h.file("pages/A.md") == typed
         for f in kinds() { let (rel, text) = f; if rel != "pages/A.md" { assert h.file(rel) == text } }
         assert h.file("pages/New.md") == "(none)"

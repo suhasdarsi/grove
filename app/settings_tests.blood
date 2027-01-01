@@ -80,7 +80,7 @@ test "what a press of keys did is seen wherever the shortcuts are scrolled, and 
         h.go()
         assert h.sees("Press the new keys")
         h.key("Cmd+Enter")
-        assert h.sees("now does ${command_name("sidebar")}. Cycle TODO") && h.sees("has no keys.")
+        assert h.sees("Undo") && h.reads("now does ${command_name("sidebar")}. Cycle TODO, DOING, DONE has no keys.")
         assert h.press("Undo")
         assert h.a.set.keys.len() == 0 && load_settings(h.a.set.path).keys.len() == 0
         assert h.sees("Undone")
@@ -98,7 +98,7 @@ test "each note font offered draws its own face, and a removed choice keeps its 
         let home = made_home()?
         let h = begin(home, [("pages/p.md", "- one\n")])?
         h.a.run("settings")
-        for (saved, shown) in [("", "System (SF Pro)"), ("system-ui", "System (SF Pro)"), ("New York", "Charter"), ("Georgia", "Georgia")] {
+        for (saved, shown) in [("", "Podkova"), ("system-ui", "System (SF Pro)"), ("New York", "Charter"), ("Georgia", "Georgia")] {
             h.a.set.text_font = saved.clone()
             h.a.act(Act.Tab { name: "Appearance" })
             h.go()
@@ -107,12 +107,23 @@ test "each note font offered draws its own face, and a removed choice keeps its 
             assert h.a.menu is .Some(_)
             let .Some(m) = h.a.menu.clone() else { continue }
             let names = [i.label.clone() for i in m.items]
-            assert names.len() == 5 && !names.contains("New York") && !names.contains("Default")
+            assert names.len() == 6 && !names.contains("New York") && !names.contains("Default")
             assert [i.label.clone() for i in m.items if i.on] == [shown.clone()]
             h.a.menu = .None
         }
         assert Settings { text_font: "New York" }.fonts("f") == Settings { text_font: "Charter" }.fonts("f")
-        assert Settings { text_font: "system-ui" }.fonts("f") == Settings {}.fonts("f")
+        // The interface is Podkova whatever the notes are in; a saved font is kept as it was.
+        for font in ["", "system-ui", "Georgia", "Paper Mono"] {
+            let s = Settings { text_font: font.clone() }
+            let files = s.fonts("f")
+            assert files.contains((SLOT_UI, "f/Podkova-400.ttf", 0u8)) && files.contains((SLOT_UI + 1u8, "f/Podkova-600.ttf", 0u8))
+            let look = s.make_look(false)
+            assert look.face(.Ui, 400) == SLOT_UI && look.face(.Ui, 600, true) == SLOT_UI + 3u8
+            assert look.system_text == (font == "system-ui")
+            assert files.contains((SLOT_TEXT, "f/Podkova-400.ttf", 0u8)) == (font == "")
+            // Podkova's letters are drawn larger on the same lines; other fonts keep their size.
+            assert look.ts.body.size == (if font == "" { 17.0 } else { 15.0 }) && look.ts.body.line == 26.0 && look.ts.asked == 15.0
+        }
         clear_folder(home)
     } }
 }

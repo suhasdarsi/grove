@@ -1,0 +1,135 @@
+/// The fonts beside Twig: what is drawn when one is lost, and which letters Podkova holds.
+namespace grove.app
+
+const LOST: str = "Podkova was not found, so Twig is using the system font. Install Twig again to get it back."
+
+/// A folder with every font file but the ones named.
+fn fonts_without(home: str, gone: Vec<str>) -> str needs { World } fails { grove.core.Error } {
+    let dir = "$home/grove-update-fonts"
+    clear_folder(dir)
+    grove.core.make_dirs(dir)?
+    for f in PODKOVA_FILES { if !gone.contains(f) { grove.core.write_atomic("$dir/$f", "font")? } }
+    if !gone.contains(CODE_FILE) { grove.core.write_atomic("$dir/$CODE_FILE", "font")? }
+    dir
+}
+
+test "with any of Podkova's files gone the system's font stands in, and the choice is kept" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let lost: Vec<Vec<str>> = [PODKOVA_FILES.to_vec()]
+        for f in PODKOVA_FILES { lost.push([f.clone()]) }
+        for gone in lost {
+            for font in ["", "system-ui", "Georgia", "Paper Mono"] {
+                let h = begin(home, [("pages/p.md", "- one\n")])?
+                h.a.set.text_font = font.clone()
+                h.a.restyle()
+                let dir = fonts_without(home, gone.clone())?
+                h.a.look_for_fonts(dir)
+                let look = h.a.look
+                assert h.a.notice == LOST && h.a.set.text_font == font
+                // The interface: the system's own weights and sizes, and a real slant.
+                assert look.face(.Ui, 400) == 0u8 && look.face(.Ui, 600) == 2u8
+                assert look.face(.Ui, 400, true) == SLOT_UI + 2u8 && look.face(.Ui, 600, true) == SLOT_UI + 3u8
+                assert look.ts.ui.size == 13.0 && look.ts.title.size == 26.0 && look.ts.title.weight == 600
+                // The notes: another font chosen is still drawn, at its size.
+                assert look.ts.body.size == 15.0 && look.ts.body.line == 26.0
+                assert look.system_text == (font == "" || font == "system-ui")
+                let files = h.a.set.fonts(dir, !h.a.no_podkova)
+                for f in files { let (_, file, _) = f; assert !file.contains("Podkova") }
+                assert files.contains((SLOT_TEXT, "Georgia", 0u8)) == (font == "Georgia")
+                assert files.contains((SLOT_TEXT, "$dir/$CODE_FILE", 0u8)) == (font == "Paper Mono")
+                assert files.contains((SLOT_CODE, "$dir/$CODE_FILE", 0u8))
+                // Once the files are back, so is Podkova.
+                let whole = fonts_without(home, [])?
+                h.a.look_for_fonts(whole)
+                assert !h.a.no_podkova && h.a.look.face(.Ui, 400) == SLOT_UI
+                assert h.a.look.ts.body.size == (if font == "" { 17.0 } else { 15.0 })
+            }
+        }
+        clear_folder(home)
+    } }
+}
+
+test "the fonts folder is found while any font is in it, and a whole one says nothing" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n")])?
+        let dir = fonts_without(home, [])?
+        h.a.look_for_fonts(dir)
+        assert h.a.notice == "" && !h.a.no_podkova
+        for gone in ["Podkova-400.ttf", CODE_FILE] {
+            let left = fonts_without(home, [gone.clone()])?
+            assert first_fonts(["$home/nowhere", left.clone()]) == .Some(left.clone())
+        }
+        let code_only = fonts_without(home, PODKOVA_FILES.to_vec())?
+        assert first_fonts(["$home/nowhere", code_only.clone()]) == .Some(code_only.clone())
+        assert first_fonts(["$home/nowhere"]) == .None
+        clear_folder(home)
+    } }
+}
+
+test "notes are in Podkova until a font is chosen, and the system's font shows at once and stays" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n")])?
+        h.a.set.path = "$home/config/settings.json"
+        assert h.a.look.face(.Text, 400) == SLOT_TEXT && !h.a.look.system_text && h.a.look.ts.body.size == 17.0
+        h.a.act(Act.Pref { key: "textFont", value: "system-ui" })
+        assert h.a.look.system_text && h.a.look.face(.Text, 400) == 0u8 && h.a.look.ts.body.size == 15.0
+        // The window is asked to take the font in the same turn.
+        let asked = false
+        for e in h.a.settle() { if e is .Fonts { asked = true } }
+        assert asked
+        let again = load_settings(h.a.set.path)
+        assert again.text_font == "system-ui" && again.make_look(false).system_text
+        // What an older Twig kept is read as it was.
+        for font in ["system-ui", "Georgia"] {
+            grove.core.write_atomic(h.a.set.path, "{\"textFont\":\"$font\"}")?
+            assert load_settings(h.a.set.path).drawn_font(true) == font
+        }
+        grove.core.write_atomic(h.a.set.path, "{\"theme\":\"dark\"}")?
+        assert load_settings(h.a.set.path).drawn_font(true) == "Podkova"
+        clear_folder(home)
+    } }
+}
+
+priv fn be16(b: [u8], at: u64) -> u64 { b[at].to_u64() * 256 + b[at + 1].to_u64() }
+
+/// Whether a font file has a letter of its own, by its table of letters below U+10000 (format 4).
+fn font_has(b: [u8], letter: u64) -> bool {
+    for t in 0..be16(b, 4) {
+        let rec = 12 + t * 16
+        let name: [u8] = "cmap"
+        if b[rec..rec + 4] != name { continue }
+        let cmap = be16(b, rec + 8) * 65536 + be16(b, rec + 10)
+        for k in 0..be16(b, cmap + 2) {
+            let sub = cmap + be16(b, cmap + 8 + k * 8) * 65536 + be16(b, cmap + 10 + k * 8)
+            if be16(b, sub) != 4 { continue }
+            let twice = be16(b, sub + 6)
+            for s in 0..twice / 2 {
+                if be16(b, sub + 14 + s * 2) < letter { continue }
+                let start = be16(b, sub + 16 + twice + s * 2)
+                if start > letter { break }
+                let delta = be16(b, sub + 16 + twice * 2 + s * 2)
+                let at = sub + 16 + twice * 3 + s * 2
+                let range = be16(b, at)
+                let glyph = if range == 0 { letter + delta } else { be16(b, at + range + (letter - start) * 2) }
+                return glyph % 65536 != 0
+            }
+        }
+    }
+    false
+}
+
+test "the bundled Podkova has accented and Cyrillic letters, upright and slanted" {
+    provide { World } {
+        for f in PODKOVA_FILES {
+            let .Ok(font) = try std.sys.Fs.read("app/fonts/$f") else { assert false; continue }
+            for words in ["Łódź", "Привет", "čeština", "ěİŻ"] {
+                for c in words.chars() { assert font_has(font, c.to_u64()) }
+            }
+            // An arrow is the system's to draw.
+            assert !font_has(font, 0x2192)
+        }
+    }
+}

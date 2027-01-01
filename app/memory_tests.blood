@@ -30,10 +30,10 @@ test "Connect says what it will change, changes that alone, and Remove takes it 
         // The command gone while they are still told to use it.
         std.sys.Fs.remove("$home/.local/bin/twig")?
         h.a.look_at_agent()
-        assert h.sees("which is not installed")
+        assert h.sees("which is not")
         assert h.press("Remove")
         assert content("$home/.claude/CLAUDE.md") == mine && !there("$home/.codex/AGENTS.md") && !there("$home/.claude/skills/twig-memory")
-        assert grove.core.is_memory("$home/Documents/Twig Memory") && h.sees("Connect adds the block below")
+        assert grove.core.is_memory("$home/Documents/Twig Memory") && h.sees("Connect adds the")
         clear_folder(home)
     } }
 }

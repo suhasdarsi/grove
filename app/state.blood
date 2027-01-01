@@ -353,6 +353,8 @@ pub struct App {
     /// Follow the caret into view when the rows are laid next.
     pub follow: bool = false
     pub frame: Frame = Frame {}
+    /// One of Podkova's files is missing, so the system's font stands in for it.
+    no_podkova: bool = false
     pub tips: Tips = Tips {}
     pub hover: Hover = Hover {}
 
@@ -471,7 +473,7 @@ pub fn App.dark(a: App) -> bool { if a.force_theme.len() > 0 { a.force_theme == 
 
 /// Takes the settings and the system's light or dark into what is drawn.
 pub fn App.restyle(mut a: App) {
-    a.look = a.set.make_look(a.dark())
+    a.look = a.set.make_look(a.dark(), !a.no_podkova)
     a.forget_layout()
 }
 

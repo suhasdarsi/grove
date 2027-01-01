@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""How long opening a page and typing one character take, on pages of many sizes; and opening a
-day, Enter on it and launch, in a folder with many links to days.
+"""How long opening a page, typing one character and scrolling a step take, on pages of
+many sizes; and opening a day, Enter on it and launch, in a folder with many links to days.
 
 Builds the release app into a new folder (so a stale program is never run: it would not know
 --timing and would open a window), then runs it headless with a temporary HOME and notes.
@@ -111,7 +111,7 @@ def main():
             ms = timed(app, graph, home, "big", f"{n} blocks")
             keys[n] = ms["key"]
             print(f"{n:>7} blocks: open {ms['open']:8.1f} ms   key {ms['key']:6.2f} ms "
-                  f"(edit {ms['edit']:.2f})   draw {ms['draw']:5.2f} ms   screen reader {ms['read']:5.2f} ms")
+                  f"(edit {ms['edit']:.2f})   draw {ms['draw']:5.2f} ms   scroll {ms['scroll']:5.2f} ms   screen reader {ms['read']:5.2f} ms")
         days(app, tmp)
     most, least = keys[max(keys)], keys[min(keys)]
     if most > MOST_MS or most - least > MOST_MORE_MS:

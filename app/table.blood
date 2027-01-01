@@ -297,7 +297,7 @@ fn App.paint_tag_title(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     a.paint_tile(left + 4.0, y + 4.0, 26.0, a.tag_tile(r.label))
     a.frame.hit(left, y, 34.0, 34.0, Act.ColorMenu { name: r.label.clone() }, "Change colour")
     a.tip(left, y, 34.0, 34.0, "Change colour")
-    let st = a.look.ts.title.weighted(700)
+    let st = a.look.ts.title
     let w = a.say_at(left + 42.0, y + (34.0 - st.line) / 2.0, right - left - 120.0, r.label, st, p.heading())
     let _ = a.tip_cut(left + 42.0, y, w, 34.0, r.label, st, right - left - 120.0)
     let _ = a.say_at(left + 42.0 + w + 10.0, y + (34.0 - a.look.ts.ui.line) / 2.0 + 2.0, 100.0, r.detail, a.look.ts.ui, p.text2)
@@ -310,12 +310,13 @@ fn App.paint_tools(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let v = a.view_of(r.label)
     let x = left
     // From the right: New, what else can be done, the filter, then the sort and group.
-    let nw = a.wide("New", st.weighted(500)) + 16.0 + 15.0 + 4.0
+    let nw = a.wide("New", st) + 16.0 + 15.0 + 4.0
     let at = right - nw
-    a.frame.rect(at, top + 5.0, nw, 28.0, if a.over(at, top + 5.0, nw, 28.0) { p.chosen_fill().mix(p.text, 0.1) } else { p.chosen_fill() }, 6.0)
+    a.frame.rect(at, top + 5.0, nw, 28.0, if a.over(at, top + 5.0, nw, 28.0) { p.pressed_fill() } else { p.chosen_fill() }, 14.0)
     a.frame.icon(at + 8.0, top + 12.0, 14.0, "plus", p.chosen_ink())
-    let _ = a.say_at(at + 26.0, top + 5.0 + (28.0 - st.line) / 2.0, nw, "New", st.weighted(500), p.chosen_ink())
+    let _ = a.say_at(at + 26.0, top + 5.0 + (28.0 - st.line) / 2.0, nw, "New", st, p.chosen_ink())
     a.frame.hit(at, top + 5.0, nw, 28.0, Act.NewTagged { page: r.page }, "New note with this tag")
+    a.frame.ring_out(14.0)
     at -= 32.0
     a.tool(at, top + 5.0, "ellipsis", Act.TagOptions { page: r.page }, "Supertag options", true)
     let caption = a.look.ts.caption
@@ -328,7 +329,8 @@ fn App.paint_tools(mut a: App, r: Row, left: f32, right: f32, top: f32) {
         short = at - x - need - 6.0 < 96.0
         let fw = std.f32.max(96.0, std.f32.min(200.0, if short { at - x - 10.0 - 130.0 } else { at - x - need - 6.0 }))
         at -= fw + 6.0
-        a.frame.rect(at, top + 5.0, fw, 28.0, p.hover, 6.0)
+        let writing = a.is_typing(What.Filter)
+        a.frame.rim(at, top + 5.0, fw, 28.0, p.surface, 4.0, if writing { p.accent } else { p.thread }, if writing { 2.0 } else { 1.0 })
         a.frame.icon(at + 8.0, top + 12.0, 14.0, "search", p.text2)
         a.frame.hit(at, top + 5.0, fw, 28.0, Act.Type { what: What.Filter }, "Filter", true)
         if a.is_typing(What.Filter) { a.paint_input(at + 28.0, top + 5.0, fw - 58.0, 28.0) } else { let _ = a.say_at(at + 28.0, top + 5.0 + (28.0 - st.line) / 2.0, fw - 58.0, a.filter, st, p.text) }
@@ -342,7 +344,7 @@ fn App.paint_tools(mut a: App, r: Row, left: f32, right: f32, top: f32) {
         let bw = std.f32.min(a.wide(b.label, caption), 180.0) + 16.0 + (if b.icon.len() > 0 { 4.0 + 14.0 } else { 0.0 })
         at -= bw
         if at < x { break }
-        if a.over(at, top + 7.0, bw, 24.0) { a.frame.rect(at, top + 7.0, bw, 24.0, p.hover, 5.0) }
+        if a.over(at, top + 7.0, bw, 24.0) { a.frame.rect(at, top + 7.0, bw, 24.0, p.hover, 4.0) }
         let _ = a.say_at(at + 8.0, top + 7.0 + (24.0 - caption.line) / 2.0, 180.0, b.label, caption, if b.on { p.text } else { p.text2 })
         if b.icon.len() > 0 { a.frame.icon(at + bw - 21.0, top + 12.5, 13.0, "chevron-down", p.text3) }
         a.frame.hit(at, top + 7.0, bw, 24.0, b.act.clone(), full)
@@ -356,7 +358,7 @@ fn App.paint_table_head(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let v = a.view_of(tag)
     let at = table_columns(r.cells.len() - 1 - (if r.open { 1 } else { 0 }), right - left, r.open)
     let st = a.look.ts.caption
-    a.frame.rect(left, top + 31.0, right - left, 1.0, p.divider.with_alpha(0.62))
+    a.frame.rect(left, top + 30.5, right - left, THREAD, p.thread)
     let off = a.table_shift(at, right - left)
     // The headings move under the button that adds a field, which stays.
     let clip = a.frame.top_clip()
@@ -378,7 +380,7 @@ fn App.paint_table_head(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     }
     a.frame.layer(clip)
     if a.typing.clone() is .Some(t) { if t.what is .DefField { .. } {
-        a.frame.rim(right - 200.0, top + 2.0, 200.0, 28.0, p.surface, 6.0, p.border)
+        a.frame.rim(right - 200.0, top + 2.0, 200.0, 28.0, p.surface, 4.0, p.accent, 2.0)
         a.paint_input(right - 190.0, top + 2.0, 180.0, 28.0)
         return
     } }
@@ -474,7 +476,7 @@ fn App.paint_table_row(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let first = grove.core.first_line(b.content).to_owned()
     if !b.pre && starts_with_picture(first) { a.frame.icon(x, top + (r.h - 14.0) / 2.0, 14.0, "tag:image", p.text2); x += 20.0 }
     if !b.pre && first.contains("[[") { a.paint_links(first, x, top + (r.h - list.line) / 2.0, left + tw - 6.0 - x, list, tag) }
-    else { let _ = a.say_at(x, top + (r.h - list.line) / 2.0, left + tw - 6.0 - x, r.label, if b.pre { list.weighted(500) } else { list }, p.text) }
+    else { let _ = a.say_at(x, top + (r.h - list.line) / 2.0, left + tw - 6.0 - x, r.label, list, p.text) }
     let defs = a.defs.of(tag).to_vec()
     let block = if b.pre { NONE } else { r.block }
     for i in 0..r.names.len() {
@@ -503,7 +505,7 @@ fn App.paint_new_note(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let .Some(t) = a.typing.clone() else { return }
     let note = t.what is .NewNote(_)
     let w = if note { right - left } else { std.num.min(right - left, 220.0) }
-    a.frame.rect(left, top + 4.0, w, 38.0, p.hover, 6.0)
+    a.frame.rim(left, top + 4.0, w, 38.0, p.surface, 4.0, p.accent, 2.0)
     let x = left + 8.0
     a.frame.icon(x, top + 15.0, 15.0, if note { "file-text" } else { "plus" }, p.text2)
     x += 23.0
@@ -512,12 +514,14 @@ fn App.paint_new_note(mut a: App, r: Row, left: f32, right: f32, top: f32) {
         let create = a.wide("Create", st) + 16.0
         let cancel = a.wide("Cancel", st) + 16.0
         end -= create
-        a.frame.rect(end, top + 9.0, create, 28.0, p.chosen_fill(), 6.0)
+        a.frame.rect(end, top + 9.0, create, 28.0, p.chosen_fill(), 14.0)
         let _ = a.say_at(end + 8.0, top + 9.0 + (28.0 - st.line) / 2.0, create, "Create", st, p.chosen_ink())
         a.frame.hit(end, top + 9.0, create, 28.0, Act.CreateNote, "Create")
+        a.frame.ring_out(14.0)
         end -= cancel + 8.0
         let _ = a.say_at(end + 8.0, top + 9.0 + (28.0 - st.line) / 2.0, cancel, "Cancel", st, p.text2)
         a.frame.hit(end, top + 9.0, cancel, 28.0, Act.CancelTyping, "Cancel")
+        a.frame.ring_out(14.0)
         end -= 8.0
     }
     a.paint_text_line(t.input, x, top + 4.0 + (38.0 - st.line) / 2.0, end - x, st.line, st, if note { "New note title" } else { "Type name" })

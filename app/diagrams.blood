@@ -34,7 +34,8 @@ pub fn is_mermaid(line: str) -> bool {
 }
 
 fn diagram_style(dark: bool, size: f32) -> mermaid.Style {
-    let (text, fill, rim, line, ground) = if dark { (0xccccccffu32, 0x26323bffu32, 0x71a0c5ffu32, 0x999999ffu32, 0x242424ffu32) } else { (0x1c1c1cffu32, 0xeef5faffu32, 0x3478b9ffu32, 0x636363ffu32, 0xffffffffu32) }
+    let p = if dark { dark_theme() } else { light_theme() }
+    let (text, fill, rim, line, ground) = (p.text.rgba(), p.surface.rgba(), p.thread.rgba(), p.thread.rgba(), p.panel().rgba())
     mermaid.Style {
         text: color.from_rgba_u32(text), muted: color.from_rgba_u32(line), surface: color.from_rgba_u32(ground), surface_border: color.from_rgba_u32(rim), node_fill: color.from_rgba_u32(fill), node_border: color.from_rgba_u32(rim), line: color.from_rgba_u32(line)
         cluster_fill: color.from_rgba_u32(ground), cluster_border: color.from_rgba_u32(rim), label_bg: color.from_rgba_u32(ground)
@@ -301,7 +302,7 @@ fn App.paint_diagrams(mut a: App, l: Laid, x: f32, y: f32, w: f32) {
         let clip = a.frame.layers[a.frame.top()].clip
         for i in 0..places.len() {
             let (at, _) = places[i]
-            a.frame.rect(x + at.x, top + at.y, at.w, at.h, a.look.pal.panel(), 12.0)
+            a.frame.rect(x + at.x, top + at.y, at.w, at.h, a.look.pal.panel(), 4.0)
             if d.panels[i].title.len() > 0 { let _ = a.say_at(x + at.x + 16.0, top + at.y + 14.0, at.w - 32.0, d.panels[i].title, st, a.look.pal.text) }
         }
         for i in 0..places.len() {

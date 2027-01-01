@@ -4,6 +4,34 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.36.0] - Unreleased
+
+### Changed
+
+- A new look, light and dark, from the owner's portfolio: violet ink and paper,
+  and the Podkova typeface in notes, titles and the interface. Rows are as tall
+  as before. Code stays in Paper Mono.
+- The note font you chose is kept. If it was System in 0.35.0, notes may now be in
+  Podkova: 0.35.0 saved System the same way as never choosing. To go back, open
+  Settings, Appearance and set **Note font** to **System (SF Pro)**.
+- Links are underlined words in the colour of the text, and one that opens in
+  the browser has a small arrow before it.
+- Violet is where you are and what is done, orange is under way, and red is only
+  failure or care. The "red" tag colour is now a brick red.
+- Buttons are pills, search and questions are pinned cards, and a folded block's
+  bullet has a clearer ring.
+- In a narrow window Open tasks takes two lines a task sooner, as its text is
+  larger.
+
+### Added
+
+- While you write, the line from the block up to its top parent lights up, so
+  you can see where you are in a deep outline.
+- Accented letters such as Ł, ź, č and İ, and Cyrillic, are drawn in Podkova too.
+- If one of Podkova's files is missing, Twig says so and uses the system font,
+  with its own sizes, bold and italic. Notes set in another font keep it, and
+  Podkova is back once Twig is installed again.
+
 ## [0.35.0] - 2027-01-01
 
 Twig can be a memory your AI agents share, and programs writing at once no

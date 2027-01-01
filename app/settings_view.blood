@@ -7,17 +7,17 @@ const TABS: [(str, str); 7] = [
     ("General", "settings"), ("Appearance", "text"), ("Shortcuts", "keyboard"), ("Library", "folder"), ("Trash", "trash-2")
     ("Agent", "terminal"), ("About", "info")
 ]
-pub const VERSION: str = "0.35.0"
+pub const VERSION: str = "0.36.0"
 pub const PROJECT_URL: str = "https://github.com/suhasdarsi/grove"
 
 /// The note fonts offered, each drawing a face of its own.
-const TEXT_FAMILIES: [(str, str); 5] = [
-    ("", "System (SF Pro)"), ("Paper Mono", "Paper Mono"), ("Charter", "Charter"), ("Georgia", "Georgia"), ("Iowan Old Style", "Iowan Old Style")
+const TEXT_FAMILIES: [(str, str); 6] = [
+    ("", "Podkova"), ("system-ui", "System (SF Pro)"), ("Paper Mono", "Paper Mono"), ("Charter", "Charter"), ("Georgia", "Georgia"), ("Iowan Old Style", "Iowan Old Style")
 ]
 
 /// The offered choice that draws what a saved font draws. Settings may still say "system-ui", or
 /// "New York", which was offered and drew Charter.
-fn font_choice(saved: str) -> str { match saved { "system-ui" => "", "New York" => "Charter", _ => saved.clone() } }
+fn font_choice(saved: str) -> str { match saved { "New York" => "Charter", _ => saved.clone() } }
 
 fn set_row(label: str, detail: str, kind: str, buttons: Vec<Button>) -> Row {
     Row { kind: .Set, label: label.clone(), detail: detail.clone(), icon: kind.clone(), buttons: buttons.clone() }
@@ -84,7 +84,7 @@ fn App.set_appearance(mut a: App, s: Settings, mut rows: Vec<Row>) {
         choice("Color scheme", "System follows your device.", "theme", s.theme, [("", "System"), ("light", "Light"), ("dark", "Dark")])
         switch("Animations", "Pages and menus fade in, and the cursor blinks.", "noMotion", !s.no_motion, true)
     ], mut rows)
-    let base = (sized(0).body.size + 0.5).to_i64()
+    let base = (sized(0).asked + 0.5).to_i64()
     let steps: Vec<(i64, str)> = [(base - 2, "Small"), (0, "Default"), (base + 2, "Large"), (base + 4, "Extra large")]
     let known = false
     for t in steps { let (n, _) = t; if n == s.text_size { known = true } }
@@ -196,14 +196,13 @@ fn App.paint_rail(mut a: App) {
         let (name, icon) = TABS[k]
         let y = STRIP + a.side_list[k].y
         let on = a.tab == name
-        if on || a.over(8.0, y, w - 16.0, 28.0) { a.frame.rect(8.0, y, w - 16.0, 28.0, if on { p.side_chosen } else { p.hover }, 8.0) }
+        if on || a.over(8.0, y, w - 16.0, 28.0) { a.frame.rect(8.0, y, w - 16.0, 28.0, if on { p.side_chosen } else { p.hover }, 4.0) }
         a.frame.icon(20.0, y + 6.0, 16.0, icon, if on { p.text } else { p.text2 })
-        let _ = a.say_at(44.0, y + (28.0 - st.line) / 2.0, w - 60.0, name, if on { st.weighted(500) } else { st }, p.side_text)
+        let _ = a.say_at(44.0, y + (28.0 - st.line) / 2.0, w - 60.0, name, st, p.side_text)
         a.frame.listed = true
         a.frame.hit(8.0, y, w - 16.0, 28.0, Act.Tab { name: name.clone() }, name)
         a.frame.listed = false
     }
-    a.paint_seam(w)
     a.paint_ring(.Side, false)
 }
 
@@ -252,7 +251,7 @@ fn App.paint_caps(mut a: App, keys: str, x0: f32, mid: f32, draw: bool) -> f32 {
             let tw = a.wide(parts[k], small)
             let w = std.f32.max(20.0, tw + 12.0)
             if draw {
-                a.frame.rect(x0 + x, mid - small.line / 2.0 - 1.0, w, small.line + 2.0, p.hover, 5.0)
+                a.frame.rect(x0 + x, mid - small.line / 2.0 - 1.0, w, small.line + 2.0, p.hover, 4.0)
                 let _ = a.say_at(x0 + x + (w - tw) / 2.0, mid - small.line / 2.0, tw + 2.0, parts[k], small, p.text)
             }
             x += w
@@ -265,7 +264,7 @@ fn App.paint_caps(mut a: App, keys: str, x0: f32, mid: f32, draw: bool) -> f32 {
 fn App.paint_code_row(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let p = a.look.pal
     let l = a.laid[r.laid.to_u64()].clone()
-    a.frame.rect(left + 14.0, top, right - left - 28.0, r.h - 12.0 - r.room(), p.code_bg, 6.0)
+    a.frame.rect(left + 14.0, top, right - left - 28.0, r.h - 12.0 - r.room(), p.code_bg, 4.0)
     a.paint_lines(l, left + 26.0, top + 10.0)
     a.tool(right - 54.0, top + 10.0, "copy", r.buttons[0].act.clone(), "Copy", true)
 }
@@ -277,7 +276,7 @@ fn Row.room(r: Row) -> f32 { if r.edge & 2u8 == 0u8 { 2.0 } else { 0.0 } }
 fn App.card_ground(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let fill = a.look.pal.panel()
     let round = r.edge
-    a.frame.rect(left, top, right - left, r.h, fill, if round > 0u8 { 12.0 } else { 0.0 })
+    a.frame.rect(left, top, right - left, r.h, fill, if round > 0u8 { 4.0 } else { 0.0 })
     if round == 1u8 { a.frame.rect(left, top + r.h / 2.0, right - left, r.h / 2.0, fill) }
     if round == 2u8 { a.frame.rect(left, top, right - left, r.h / 2.0, fill) }
 }
@@ -293,7 +292,7 @@ fn App.paint_set(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let tall = if r.laid != NONE { st.line + 2.0 + a.laid[r.laid.to_u64()].height() } else { st.line }
     let under = r.ty > 0.0
     let y = if under { top + 10.0 } else { top + (high - tall) / 2.0 }
-    let _ = a.say_at(left + 14.0, y, if under { right - left - 28.0 } else { end - left - 30.0 - w }, r.label, st.weighted(500), p.text)
+    let _ = a.say_at(left + 14.0, y, if under { right - left - 28.0 } else { end - left - 30.0 - w }, r.label, st, p.text)
     if r.laid != NONE { let l = a.laid[r.laid.to_u64()].clone(); a.paint_lines(l, left + 14.0, y + st.line + 2.0) }
     let mid = if under { top + r.ty + a.control_h(r) / 2.0 } else { top + high / 2.0 }
     // Under the words a control starts where they do, and is no wider than the card.
@@ -312,12 +311,12 @@ fn App.paint_set(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     match r.icon {
         "segment" => {
             let x = end - w
-            a.frame.rect(x, mid - 17.0, w, 34.0, p.hover, 8.0)
+            a.frame.rim(x, mid - 17.0, w, 34.0, p.surface, 17.0, p.thread)
             x += 3.0
             for b in r.buttons {
                 let bw = a.wide(b.label, st) + pad
-                if b.on { a.frame.rect(x, mid - 14.0, bw, 28.0, p.chosen_fill(), 6.0) }
-                else if a.over(x, mid - 14.0, bw, 28.0) { a.frame.rect(x, mid - 14.0, bw, 28.0, p.hover, 6.0) }
+                if b.on { a.frame.rect(x, mid - 14.0, bw, 28.0, p.chosen_fill(), 14.0) }
+                else if a.over(x, mid - 14.0, bw, 28.0) { a.frame.rect(x, mid - 14.0, bw, 28.0, p.hover, 14.0) }
                 let _ = a.say_at(x + pad / 2.0, mid - st.line / 2.0, bw, b.label, st, if b.on { p.chosen_ink() } else { p.text })
                 a.frame.hit(x, mid - 14.0, bw, 28.0, b.act.clone(), b.label)
                 x += bw + 2.0
@@ -325,20 +324,20 @@ fn App.paint_set(mut a: App, r: Row, left: f32, right: f32, top: f32) {
         }
         "switch" => {
             let on = r.buttons[0].on
-            a.frame.rect(end - 34.0, mid - 10.0, 34.0, 20.0, if on { p.accent } else { p.task_rim.with_alpha(0.35) }, 10.0)
-            a.frame.rect(if on { end - 18.0 } else { end - 32.0 }, mid - 8.0, 16.0, 16.0, Ink { r: 255u8, g: 255u8, b: 255u8, a: 255u8 }, 8.0)
+            a.frame.rim(end - 34.0, mid - 10.0, 34.0, 20.0, if on { p.text } else { p.surface }, 10.0, if on { p.text } else { p.thread }, THREAD)
+            a.frame.rect(if on { end - 17.0 } else { end - 31.0 }, mid - 7.0, 14.0, 14.0, if on { p.surface } else { p.thread }, 7.0)
             a.frame.hit(left, top, right - left, r.h, r.buttons[0].act.clone(), r.label)
             a.frame.ring(Area { x: end - 34.0, y: mid - 10.0, w: 34.0, h: 20.0 }, 10.0)
         }
         "drop" => {
             let x = end - 192.0
-            a.frame.rim(x, mid - 17.0, 192.0, 34.0, if a.over(x, mid - 17.0, 192.0, 34.0) { p.hover.over(p.surface) } else { p.surface }, 7.0, p.border)
+            a.frame.rim(x, mid - 17.0, 192.0, 34.0, if a.over(x, mid - 17.0, 192.0, 34.0) { p.hover.over(p.surface) } else { p.surface }, 4.0, p.border)
             let _ = a.say_at(x + 10.0, mid - st.line / 2.0, 150.0, r.buttons[0].label, st, p.text)
             a.frame.icon(end - 26.0, mid - 8.0, 16.0, "chevron-down", p.text2)
             a.frame.hit(x, mid - 17.0, 192.0, 34.0, r.buttons[0].act.clone(), r.label)
-            a.frame.ring(Area { x, y: mid - 17.0, w: 192.0, h: 34.0 }, 7.0)
+            a.frame.ring(Area { x, y: mid - 17.0, w: 192.0, h: 34.0 }, 4.0)
         }
-        "typed" => { let tw = std.f32.min(w, 320.0); a.frame.rim(end - tw, mid - 14.0, tw, 28.0, p.surface, 6.0, p.border); a.paint_input(end - tw + 10.0, mid - 14.0, tw - 20.0, 28.0) }
+        "typed" => { let tw = std.f32.min(w, 320.0); a.frame.rim(end - tw, mid - 14.0, tw, 28.0, p.surface, 4.0, p.accent, 2.0); a.paint_input(end - tw + 10.0, mid - 14.0, tw - 20.0, 28.0) }
         "keys" | "caps" => {
             let small = a.look.ts.caption
             let label = r.buttons[0].label.clone()
@@ -348,7 +347,7 @@ fn App.paint_set(mut a: App, r: Row, left: f32, right: f32, top: f32) {
             let tw = if plain { a.wide(label, small.weighted(400)) } else { a.caps_w(label) }
             let cw = std.f32.max(96.0, tw + 12.0)
             let x = end - cw
-            a.frame.rim(x, mid - 14.0, cw, 28.0, if a.over(x, mid - 14.0, cw, 28.0) && !on { p.hover } else { Ink {} }, 6.0, if on { p.accent } else { p.border }, if on { 1.5 } else { 1.0 })
+            a.frame.rim(x, mid - 14.0, cw, 28.0, if a.over(x, mid - 14.0, cw, 28.0) && !on { p.hover } else { Ink {} }, 4.0, if on { p.accent } else { p.thread }, if on { 2.0 } else { 1.0 })
             let tx = x + (cw - tw) / 2.0
             if plain { let _ = a.say_at(tx, mid - small.line / 2.0, tw + 2.0, label, small.weighted(400), p.text2) } else { let _ = a.paint_caps(label, tx, mid, true) }
             a.frame.hit(x, mid - 14.0, cw, 28.0, r.buttons[0].act.clone(), "Keys for ${r.label}")
@@ -366,8 +365,8 @@ fn App.paint_choice(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let p = a.look.pal
     let st = a.look.ts.ui
     a.card_ground(r, left, right, top)
-    if r.open || a.over(left + 8.0, top, right - left - 16.0, 34.0) { a.frame.rect(left + 8.0, top, right - left - 16.0, 34.0, if r.open { p.side_chosen } else { p.hover }, 6.0) }
+    if r.open || a.over(left + 8.0, top, right - left - 16.0, 34.0) { a.frame.rect(left + 8.0, top, right - left - 16.0, 34.0, if r.open { p.side_chosen } else { p.hover }, 4.0) }
     if r.open { a.frame.icon(left + 16.0, top + 9.0, 16.0, "check", p.text) }
-    let _ = a.say_at(left + 40.0, top + (34.0 - st.line) / 2.0, 300.0, r.label, if r.open { st.weighted(500) } else { st }, p.text)
+    let _ = a.say_at(left + 40.0, top + (34.0 - st.line) / 2.0, 300.0, r.label, st, p.text)
     if !r.open { a.frame.hit(left + 8.0, top, right - left - 16.0, 34.0, r.act.clone(), r.label) }
 }

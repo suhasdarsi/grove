@@ -147,7 +147,7 @@ fn App.draw_tip(mut a: App, t: Tip) {
     a.tips.box = Area { x, y, w, h }
     a.frame.layer(Area { x: 0.0, y: 0.0, w: a.w, h: a.h })
     a.frame.rect(x - 4.0, y - 2.0, w + 8.0, h + 8.0, p.shadow.with_alpha(0.4), 10.0)
-    a.frame.rim(x, y, w, h, p.raised, 6.0, p.border)
+    a.frame.rim(x, y, w, h, p.raised, 4.0, p.border)
     a.paint_lines(l, x + 8.0, y + 4.0)
     if kw > 0.0 { let _ = a.say_at(x + 8.0 + (if under { 0.0 } else { last + 8.0 }), y + h - 4.0 - st.line, kw + 1.0, t.key, st, p.text2) }
 }

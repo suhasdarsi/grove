@@ -23,8 +23,15 @@ test "a web link is its words, a bare address itself, and nothing else opens" {
     for c in cases { let (text, want) = c; let got = linked(text); assert got == want }
     // In a fence it is code.
     for r in at_rest("```\nhttps://a.com\n```") { assert r.kind != .Web }
-    // Lines underneath only these, not a page's link.
-    for r in at_rest("[[Page]] https://a.com") { assert r.underline == (r.kind == .Web) }
+    // Every link is on a thread, and words are not.
+    for r in at_rest("a [[Page]] https://a.com") { assert r.underline == (r.kind == .Web || r.kind == .Link) }
+    // One arrow says a link leaves Twig, however its words are set, and a page's link has none.
+    for c in [("[[Page]] a", 0u64), ("https://a.com", 1), ("**[a _b_ c](http://a.com)**", 1), ("[a](http://a.com)[b](http://b.com)", 2), ("[a _b_](http://a.com) and http://a.com", 2)] {
+        let (text, want) = c
+        assert [r.kind for r in at_rest(text) if r.icon == LEAVES].len() == want
+    }
+    // Those of a finished task are as quiet as its words.
+    for r in at_rest("DONE [[Page]] [a](http://a.com) b") { assert r.ink == light_theme().text2 && r.strike }
     // Every byte is still there to write in.
     let text = "a [b **c**](https://a.com \"t\") #x https://a.com/#y, ![p](https://a.com)"
     let l = Look { pal: light_theme(), ts: sized(0) }

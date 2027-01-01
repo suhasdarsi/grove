@@ -34,7 +34,7 @@ fn found_at(low: str, what: str) -> Vec<(u64, u64)> {
 /// The line of a block that answers a query, as the runs it is drawn as, and the task marker
 /// its box shows.
 fn App.found_runs(a: App, content: str, want: grove.core.Wanted) -> (Vec<Run>, str) {
-    let base = Base { style: TypeStyle { family: if a.look.system_text { .Text } else { .Ui }, ..a.look.list() }, ink: a.look.pal.text }
+    let base = Base { style: a.look.list(), ink: a.look.pal.text }
     let code = base.style.size - 1.0
     // Which line it is, and whether that is within a fence.
     let (from, n, line) = found_line(content, want)
@@ -62,12 +62,13 @@ fn App.found_runs(a: App, content: str, want: grove.core.Wanted) -> (Vec<Run>, s
 
 /// A line's words as a row of the search draws them.
 fn App.line_runs(a: App, line: str) -> Vec<Run> {
-    let base = Base { style: TypeStyle { family: if a.look.system_text { .Text } else { .Ui }, ..a.look.list() }, ink: a.look.pal.text }
+    let base = Base { style: a.look.list(), ink: a.look.pal.text }
     let runs: Vec<Run> = []
     for r in rest_runs(line, a.look, base, { id => reference_text(a.g, id) }, { name => a.named(name) }, { name => a.link_tile(name) }) {
         let one = r.clone()
         if one.kind == .Code { one.size = base.style.size - 1.0 }
         one.underline = false
+        if one.icon == LEAVES { one.icon = ""; one.icon_w = 0.0 }
         // The row opens its block: here the words of a link to the web are only words.
         if one.kind == .Web && one.ink == a.look.pal.link { one.ink = base.ink }
         runs.push(move one)
@@ -215,7 +216,7 @@ fn App.paint_small_box(mut a: App, m: str, x: f32, y: f32) {
     match m {
         "DONE" => { a.frame.rect(x, y, 14.0, 14.0, p.done, 4.0); a.frame.icon(x + 1.0, y + 1.0, 12.0, "check", p.check_ink) }
         "CANCELED" => { a.frame.rect(x, y, 14.0, 14.0, p.task_rim, 4.0); a.frame.icon(x + 1.0, y + 1.0, 12.0, "x", p.check_ink) }
-        "DOING" | "NOW" => a.frame.rim(x, y, 14.0, 14.0, Ink {}, 4.0, p.doing, 1.5)
-        _ => a.frame.rim(x, y, 14.0, 14.0, Ink {}, 4.0, p.task_rim, 1.25)
+        "DOING" | "NOW" => a.frame.rim(x, y, 14.0, 14.0, Ink {}, 4.0, p.doing_shape, 2.0)
+        _ => a.frame.rim(x, y, 14.0, 14.0, Ink {}, 4.0, p.thread, 1.5)
     }
 }

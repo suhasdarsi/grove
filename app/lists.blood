@@ -110,7 +110,11 @@ fn App.paint_list_title(mut a: App, r: Row, left: f32, top: f32, right: f32) {
     let st = if a.on_titled_list() { a.look.ts.title } else { a.look.section() }
     let h = std.f32.max(28.0, st.line)
     let y = top + r.ty
-    let x = left + a.say_at(left, y + (h - st.line) / 2.0, right - left - 200.0, r.label, st, p.heading()) + 12.0
+    // The title gives up only the room that its buttons and its count take.
+    let taken: f32 = 12.0
+    for b in r.buttons { taken += a.wide(b.label, a.look.ts.ui) + 28.0 }
+    if r.detail.len() > 0 { taken += a.wide(r.detail, a.look.ts.ui) + 4.0 }
+    let x = left + a.say_at(left, y + (h - st.line) / 2.0, std.f32.max(80.0, right - left - taken), r.label, st, p.heading()) + 12.0
     for b in r.buttons { x = a.small_button(x, y + (h - 26.0) / 2.0, b) + 8.0 }
     if r.detail.len() > 0 { let _ = a.say_at(x + 4.0, y + (h - a.look.ts.ui.line) / 2.0 + (if h > 28.0 { 3.0 } else { 0.0 }), 200.0, r.detail, a.look.ts.ui, p.text2) }
 }
@@ -119,20 +123,21 @@ fn App.paint_list_title(mut a: App, r: Row, left: f32, top: f32, right: f32) {
 fn App.small_button(mut a: App, x: f32, y: f32, b: Button) -> f32 {
     let p = a.look.pal
     let st = a.look.ts.ui
-    let w = a.wide(b.label, if b.on { st.weighted(500) } else { st }) + 20.0
+    let w = a.wide(b.label, st) + 20.0
     let h = st.line + 8.0
-    if b.act is .Nothing { let _ = a.say_at(x + 10.0, y + 4.0, w, b.label, st.weighted(500), p.text2); return x + w }
+    if b.act is .Nothing { let _ = a.say_at(x + 10.0, y + 4.0, w, b.label, st, p.text2); return x + w }
     let over = a.over(x, y, w, h)
-    a.frame.rect(x, y, w, h, if b.on { p.side_chosen } else if over { p.hover } else { p.hover.with_alpha(0.5) }, 6.0)
-    let _ = a.say_at(x + 10.0, y + 4.0, w, b.label, if b.on { st.weighted(500) } else { st }, if b.danger { p.danger() } else if over || b.on { p.text } else { p.text2 })
+    let ink = a.paint_pill(x, y, w, h, b.on, over)
+    let _ = a.say_at(x + 10.0, y + 4.0, w, b.label, st, if b.danger && !b.on { p.danger() } else { ink })
     a.frame.hit(x, y, w, h, b.act.clone(), b.label)
+    a.frame.ring_out(h / 2.0)
     x + w
 }
 
 fn App.paint_search(mut a: App, r: Row, left: f32, right: f32, top: f32, h: f32) {
     let p = a.look.pal
     let st = a.look.ts.ui
-    a.frame.rect(left, top, right - left, h, p.panel(), 8.0)
+    a.frame.rim(left, top, right - left, h, p.surface, 4.0, p.thread)
     a.frame.icon(left + 11.0, top + (h - 16.0) / 2.0, 16.0, "search", p.text2)
     a.frame.hit(left, top, right - left, h, Act.Type { what: What.Filter }, r.label, true)
     if a.typing.clone() is .Some(t) { if t.what == What.Filter { a.paint_text_line(t.input, left + 35.0, top, right - left - 70.0, h, st, r.label); return } }
@@ -143,7 +148,7 @@ fn App.paint_listed(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let p = a.look.pal
     let list = a.look.list()
     let small = a.look.ts.caption
-    if a.over(left, top, right - left, r.h) { a.frame.rect(left, top, right - left, r.h, p.hover, 8.0) }
+    if a.over(left, top, right - left, r.h) { a.frame.rect(left, top, right - left, r.h, p.hover, 4.0) }
     a.frame.hit(left, top, right - left, r.h, r.act.clone(), r.label)
     let y = top + (r.h - list.line) / 2.0
     let sy = top + (r.h - small.line) / 2.0
@@ -172,7 +177,7 @@ fn App.paint_deleted(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let restoring = a.is_typing(what.clone())
     let chosen = a.trash_at == r.at || restoring
     let over = a.over(left, top, right - left, r.h) || a.ringed()
-    if chosen || over { a.frame.rect(left, top, right - left, r.h, if chosen { p.side_chosen } else { p.hover }, 8.0) }
+    if chosen || over { a.frame.rect(left, top, right - left, r.h, if chosen { p.side_chosen } else { p.hover }, 4.0) }
     a.frame.hit(left, top, right - left, r.h, if restoring { Act.Nothing } else { Act.ChooseTrash { i: r.at } }, r.label)
     // In a narrow column the buttons have a line of their own, under the name.
     let narrow = right - left < DELETED_WIDE
@@ -181,7 +186,7 @@ fn App.paint_deleted(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     if restoring {
         let x = left + 36.0
         let w = if narrow { right - 10.0 - x } else { std.f32.min(320.0, right - x - 180.0) }
-        a.frame.rim(x, top + 38.0, w, 28.0, p.surface, 6.0, p.accent)
+        a.frame.rim(x, top + 38.0, w, 28.0, p.surface, 4.0, p.accent, 2.0)
         a.frame.hit(x, top + 38.0, w, 28.0, Act.Type { what: what.clone() }, "Name to restore as", true)
         a.paint_input(x + 9.0, top + 38.0, w - 18.0, 28.0)
         let buttons: Vec<Button> = [Button { label: "Restore", act: Act.RestoreTyped, on: true }, Button { label: "Cancel", act: Act.CancelTyped }]
@@ -209,7 +214,7 @@ fn App.paint_deleted(mut a: App, r: Row, left: f32, right: f32, top: f32) {
 /// Nothing to list: an icon on its wash, and why.
 fn App.paint_blank(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let p = a.look.pal
-    a.frame.rect(left + 12.0, top + 12.0, 32.0, 32.0, p.accent.with_alpha(0.09), 8.0)
+    a.frame.rect(left + 12.0, top + 12.0, 32.0, 32.0, p.accent.with_alpha(0.09), 4.0)
     a.frame.icon(left + 20.0, top + 20.0, 16.0, r.icon, p.accent)
     let _ = a.say_at(left + 55.0, top + 12.0 + (32.0 - a.look.ts.ui.line) / 2.0, right - left - 70.0, r.label, a.look.ts.ui, p.text2)
 }
@@ -220,14 +225,15 @@ fn App.paint_show(mut a: App, r: Row, left: f32, top: f32) {
     let st = a.look.ts.ui
     let w: f32 = 6.0
     for b in r.buttons { w += a.wide(b.label, st) + 20.0 }
-    a.frame.rect(left, top, w, 32.0, p.hover, 8.0)
+    a.frame.rim(left, top, w, 32.0, Ink {}, 16.0, p.thread)
     let x = left + 3.0
     for b in r.buttons {
         let bw = a.wide(b.label, st) + 20.0
-        if b.on { a.frame.rect(x, top + 3.0, bw, 26.0, p.chosen_fill(), 6.0) }
-        else if a.over(x, top + 3.0, bw, 26.0) { a.frame.rect(x, top + 3.0, bw, 26.0, p.hover, 6.0) }
+        if b.on { a.frame.rect(x, top + 3.0, bw, 26.0, p.chosen_fill(), 13.0) }
+        else if a.over(x, top + 3.0, bw, 26.0) { a.frame.rect(x, top + 3.0, bw, 26.0, p.hover, 13.0) }
         let _ = a.say_at(x + 10.0, top + 3.0 + (26.0 - st.line) / 2.0, bw, b.label, st, if b.on { p.chosen_ink() } else { p.text })
         a.frame.hit(x, top + 3.0, bw, 26.0, b.act.clone(), b.label)
+        a.frame.ring_out(13.0)
         x += bw
     }
 }
