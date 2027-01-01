@@ -787,7 +787,7 @@ fn App.focus_key(mut a: App, k: Key) -> bool {
         }
         "Escape" => {
             if f.zone == .Find { a.close_find(); return true }
-            if f.zone == .Notice { a.notice = ""; a.notice_until = 0; a.trashed = .None; a.focus = a.before_notice.clone(); return true }
+            if f.zone == .Notice { a.drop_lasting_notice(); a.notice = ""; a.notice_until = 0; a.trashed = .None; a.focus = a.before_notice.clone(); return true }
         }
         _ => {}
     }

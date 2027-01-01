@@ -277,7 +277,7 @@ pub fn apply_tag_deletion(dir: str, plan: TagDeletion, stamp: str) -> TagDeletio
 }
 
 /// Moves the tag's page to Trash if it still holds `raw`, kept in grove/bak first.
-priv fn Graph.recycle_if_same(mut g: Graph, name: str, rel: str, raw: [u8], stamp: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { Error } {
+priv fn Graph.recycle_if_same(mut g: Graph, name: str, rel: str, raw: [u8], stamp: str) -> str needs { std.sys.Fs, std.sys.Clock, Moves, Drives } fails { Error } {
     let path = std.path.join(g.dir, rel)
     if !holds(path, raw) { fail changed_error() }
     let _ = backup(g.dir, rel, raw, stamp)?

@@ -302,7 +302,8 @@ fn App.put_written(mut a: App, text: str, caret: u64) {
     let was_at = a.caret_now()
     if a.field_line_typed() is .Some(_) {
         if a.typing.take() is .Some(t) { t.input = Input.at(text.clone(), caret, caret); a.typing = .Some(move t) }
-        a.end_typing(true)
+        // To pick is to say so, as Enter is.
+        a.end_typing(true, true)
         return
     }
     if a.edit.take() is .Some(e) { e.input = Input.at(text.clone(), caret, caret); e.typing = false; a.edit = .Some(move e) }

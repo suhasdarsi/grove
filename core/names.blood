@@ -1,0 +1,279 @@
+/// The names of pages and tags as they compare. An accented letter can be written whole or as a
+/// letter and its marks, and every disk of a Mac takes the two for one file; so names written
+/// either way are one page. FAT and exFAT drives go further: they give a name back with a letter's
+/// marks in an order of their own, a vowel sign before the nukta it was typed after. So each
+/// letter's marks are compared in one order.
+namespace grove.core
+
+/// Where `x` is in an ordered table.
+priv fn place_in(table: [u32], x: u32) -> Option<u64> {
+    let lo: u64 = 0
+    let hi = table.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if table[mid] < x { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < table.len() && table[lo] == x { .Some(lo) } else { .None }
+}
+
+/// The combining class of a mark that goes on a letter; none for any other character.
+fn mark_class(c: u32) -> Option<u32> {
+    if c < 0x300 { return .None }
+    let lo: u64 = 0
+    let hi = MARKS.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if MARKS[mid] / 256 < c { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < MARKS.len() && MARKS[lo] / 256 == c { .Some(MARKS[lo] % 256) } else { .None }
+}
+
+priv fn scalars(s: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let i: u64 = 0
+    while i < s.len() {
+        let d = std.text.decode_char(s, i)
+        let c: u32 = d.c
+        out.push(c)
+        i += d.len
+    }
+    out
+}
+
+/// A letter that comes apart is added as its parts.
+priv fn add_apart(mut out: Vec<u32>, c: u32) {
+    if c < 0x80 || c >= 0x3100 && c < 0xAC00 { out.push(c); return }
+    if c >= 0xAC00 && c <= 0xD7A3 {
+        let n = c - 0xAC00
+        out.push(0x1100 + n / 588)
+        out.push(0x1161 + n % 588 / 28)
+        if n % 28 > 0 { out.push(0x11A7 + n % 28) }
+        return
+    }
+    let .Some(i) = place_in(WHOLE, c) else { out.push(c); return }
+    add_apart(mut out, FIRST[i])
+    if SECOND[i] > 0 { add_apart(mut out, SECOND[i]) }
+}
+
+/// A name's characters, its letters apart from their marks and each letter's marks in one order:
+/// by their classes, and as written among those of one. Marks that follow no order of their own
+/// (vowel signs, class 0) come first, where such a drive puts them.
+fn apart(s: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in scalars(s) { add_apart(mut out, c) }
+    for i in 1..std.num.max(out.len(), 1) {
+        let .Some(class) = mark_class(out[i]) else { continue }
+        let j = i
+        while j > 0 {
+            let .Some(before) = mark_class(out[j - 1]) else { break }
+            if before <= class { break }
+            let c = out[j]
+            out[j] = out[j - 1]
+            out[j - 1] = c
+            j -= 1
+        }
+    }
+    out
+}
+
+/// What a page or a tag of this name is found by, however it is written and whatever its case.
+pub fn page_key(name: str) -> str {
+    if is_ascii(name) || !two_ways(name) { return lower(name) }
+    lower(joined(apart(name)))
+}
+
+/// Same name without regard to case, or to how its accents are written, as page and field names
+/// compare.
+pub fn same_name(a: str, b: str) -> bool {
+    if a == b || std.text.eq_fold(a, b) { return true }
+    let x: [u8] = a
+    let y: [u8] = b
+    for i in 0..std.num.min(x.len(), y.len()) {
+        // An accent, or a letter with one, on either side: it may be written another way.
+        if x[i] >= 0x80 || y[i] >= 0x80 { return (two_ways(a) || two_ways(b)) && page_key(a) == page_key(b) }
+        if std.text.ascii_lower(x[i]) != std.text.ascii_lower(y[i]) { return false }
+    }
+    false
+}
+
+/// Whether a name holds a mark of its own, or a letter composing never makes: only such a name
+/// can be another written otherwise.
+priv fn two_ways(s: str) -> bool {
+    for c in scalars(s) {
+        if c < 0x300 { continue }
+        if mark_class(c) is .Some(_) || c >= 0x1100 && c < 0x1200 || place_in(NEVER_MADE, c) is .Some(_) { return true }
+    }
+    false
+}
+
+/// `name` as typed, from a listing of a drive that took it apart: the nukta (class 7) back right
+/// after its consonant, before the vowel signs the drive put it after.
+fn nukta_first(name: str) -> str {
+    if is_ascii(name) { return name.clone() }
+    let all = scalars(name)
+    for i in 0..all.len() {
+        if mark_class(all[i]) != .Some(7) { continue }
+        let j = i
+        while j > 0 && mark_class(all[j - 1]) == .Some(0) {
+            let c = all[j]
+            all[j] = all[j - 1]
+            all[j - 1] = c
+            j -= 1
+        }
+    }
+    let out = ""
+    for c in all { std.text.push_scalar(mut out, c) }
+    out
+}
+
+/// A name composed (NFC), letters and the marks after them made one where there is such a letter, as
+/// a name is typed: what macOS's own composing gives, but for the letters it keeps whole in names.
+pub fn composed_name(name: str) -> str {
+    if is_ascii(name) { return name.clone() }
+    let all: Vec<u32> = []
+    for c in scalars(name) { add_apart(mut all, c) }
+    let classes: Vec<u32> = [mark_class(c) ?? 0 for c in all]
+    for i in 1..all.len() {
+        let j = i
+        while j > 0 && classes[j] > 0 && classes[j - 1] > classes[j] {
+            let (c, class) = (all[j], classes[j])
+            all[j] = all[j - 1]
+            classes[j] = classes[j - 1]
+            all[j - 1] = c
+            classes[j - 1] = class
+            j -= 1
+        }
+    }
+    joined(all)
+}
+
+/// Letters and marks, in the order they compose in, made one where there is such a letter.
+priv fn joined(all: Vec<u32>) -> str {
+    let out: Vec<u32> = []
+    // The letter that marks go on, and the class of the last mark kept after it.
+    let letter: u64 = 0
+    let last: u32 = 0
+    for i in 0..all.len() {
+        let class = mark_class(all[i]) ?? 0
+        let free = out.len() == letter + 1 || class > last && last > 0
+        if free && out.len() > letter {
+            if one_letter(out[letter], all[i]) is .Some(c) { out[letter] = c; continue }
+        }
+        if class == 0 { letter = out.len() }
+        last = class
+        out.push(all[i])
+    }
+    written(out)
+}
+
+/// The one letter that `a` and the mark `b` after it make.
+priv fn one_letter(a: u32, b: u32) -> Option<u32> {
+    if a >= 0x1100 && a < 0x1113 && b >= 0x1161 && b < 0x1176 { return .Some(0xAC00 + ((a - 0x1100) * 21 + b - 0x1161) * 28) }
+    if a >= 0xAC00 && a <= 0xD7A3 && (a - 0xAC00) % 28 == 0 && b > 0x11A7 && b < 0x11C3 { return .Some(a + b - 0x11A7) }
+    if mark_class(b) is .None { return .None }
+    for i in 0..WHOLE.len() { if FIRST[i] == a && SECOND[i] == b && place_in(NEVER_MADE, WHOLE[i]) is .None { return .Some(WHOLE[i]) } }
+    .None
+}
+
+/// A name a drive took apart, as it was typed.
+fn typed_name(name: str) -> str { composed_name(nukta_first(name)) }
+
+/// Whether a name can be written one way only: in plain letters, but for the two signs that
+/// Greek marks (U+037E, U+1FEF) are listed as.
+fn one_way(name: str) -> bool { is_ascii(name) && !has_any(name, b";`") }
+
+/// The ways a file listed as `name` may be written, the likeliest first, until `open` takes one:
+/// answers that one. A FAT32 drive opens a file only by the letters it was given, composed by its
+/// own rules: Twig writes names composed, but an older one, or another program, may have given the
+/// marks in an order of its own, or a letter composing never makes (\u{958} as one letter).
+fn spelling(name: str, open: |str| -> bool) -> Option<str> {
+    let typed = typed_name(name)
+    if open(typed) { return .Some(typed) }
+    if typed != name && open(name) { return .Some(name.clone()) }
+    // Each letter with its marks, every way to write it.
+    let letters: Vec<Vec<str>> = []
+    let one: Vec<u32> = []
+    for c in apart(name) {
+        if one.len() > 0 && mark_class(c) is .None { letters.push(ways_of(one)); one.clear() }
+        one.push(c)
+    }
+    if one.len() > 0 { letters.push(ways_of(one)) }
+    let most: u64 = 0
+    for l in letters { most = std.num.max(most, l.len()) }
+    // Every letter written the same way first, then each on its own: few, as a name nothing opens
+    // is tried at every look.
+    let at: Vec<u64> = [0 for _ in letters]
+    for n in 0..most + 256 {
+        let s = ""
+        for i in 0..letters.len() { s.push(letters[i][std.num.min(if n < most { n } else { at[i] }, letters[i].len() - 1)]) }
+        if open(s) { return .Some(s) }
+        if n < most { continue }
+        let i = letters.len()
+        while i > 0 {
+            at[i - 1] += 1
+            if at[i - 1] < letters[i - 1].len() { break }
+            at[i - 1] = 0
+            i -= 1
+        }
+        if i == 0 { break }
+    }
+    .None
+}
+
+/// The ways to write a letter and its marks: the marks in each order, composed up to any of them,
+/// and with a letter composing never makes.
+priv fn ways_of(letter: Vec<u32>) -> Vec<str> {
+    let out: Vec<str> = []
+    let lead: u64 = if mark_class(letter[0]) is .None { 1 } else { 0 }
+    let marks: Vec<u32> = letter[lead..].to_vec()
+    let orders: Vec<Vec<u32>> = [marks.clone()]
+    if marks.len() > 1 && marks.len() <= 4 { orders = orders_of(marks) }
+    for order in orders {
+        let all: Vec<u32> = letter[..lead].to_vec()
+        for m in order { all.push(m) }
+        for n in 1..all.len() + 1 {
+            let s = "${composed_name(written(all[..n].to_vec()))}${written(all[n..].to_vec())}"
+            if !holds_text(out, s) { out.push(s.clone()) }
+            for c in NEVER_MADE {
+                let parts: Vec<u32> = []
+                add_apart(mut parts, c)
+                let two = written(parts)
+                if (try s.find(two)) is .Ok(i) {
+                    let whole = "${s[..i]}${written([c])}${s[i + two.len()..]}"
+                    if !holds_text(out, whole) { out.push(move whole) }
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn written(all: Vec<u32>) -> str { let out = ""; for c in all { std.text.push_scalar(mut out, c) }; out }
+
+priv fn orders_of(marks: Vec<u32>) -> Vec<Vec<u32>> {
+    if marks.len() < 2 { return [marks.clone()] }
+    let out: Vec<Vec<u32>> = []
+    for i in 0..marks.len() {
+        let rest: Vec<u32> = [marks[k] for k in 0..marks.len() if k != i]
+        for o in orders_of(rest) { let one: Vec<u32> = [marks[i]]; for m in o { one.push(m) }; out.push(move one) }
+    }
+    out
+}
+
+/// Renames or removes a page's file that may go by another spelling than the one it is read by.
+/// Until a FAT or exFAT drive is ejected, macOS opens a file by any of its spellings but moves or
+/// removes it only by the one it was made under: an older Twig, or another program, made its files
+/// as their names were typed. A rename by another spelling is never tried: on exFAT it fails and
+/// yet leaves a second name for the same bytes.
+fn move_file(from: str, to: str) needs { std.sys.Fs, Drives } fails { std.sys.IoError } { std.sys.Fs.rename(as_made(from), to)? }
+
+fn remove_file(path: str) needs { std.sys.Fs, Drives } fails { std.sys.IoError } { std.sys.Fs.remove(as_made(path))? }
+
+/// The path of the file at `path` by the name it was made under.
+fn as_made(path: str) -> str needs { Drives } {
+    let name = std.path.file_name(path) ?? ""
+    let dir = parent_dir(path)
+    if one_way(name) || !Drives.plain(dir) { return path.clone() }
+    let made = Drives.made_as(path)
+    if made.len() == 0 { path.clone() } else { std.path.join(dir, made) }
+}

@@ -57,17 +57,6 @@ fn BlockMark.same(m: BlockMark, d: grove.core.Doc) -> Option<u32> {
     if n == m.ahead { .Some(at.id) } else { .None }
 }
 
-/// The marked block for what is being written over a value: unchanged, and the only one of its
-/// kind.
-fn BlockMark.surely(m: BlockMark, d: grove.core.Doc) -> Option<u32> {
-    let alike: u64 = 0
-    for x in blocks_in_order(d) { let b = d.at(x); if m.id.len() > 0 && b.id == m.id || m.id.len() == 0 && b.content == m.content && props_key(b) == m.props { alike += 1 } }
-    if alike != 1 || m.of > 1 && m.id.len() == 0 { return .None }
-    let .Some(x) = m.same(d) else { return .None }
-    if d.at(x).content != m.content || m.id.len() == 0 && props_key(d.at(x)) != m.props { return .None }
-    .Some(x)
-}
-
 /// The block a list had chosen: by its id, else by its place among as many of its text.
 fn BlockMark.listed(m: BlockMark, d: grove.core.Doc) -> Option<u32> {
     if m.id.len() > 0 { return m.same(d) }
@@ -76,16 +65,41 @@ fn BlockMark.listed(m: BlockMark, d: grove.core.Doc) -> Option<u32> {
 }
 
 /// The page or block a sidebar entry, or the note, shows.
-pub struct SheetWas { screen: Screen, name: str, page: u32, zoom: Option<BlockMark> = .None, scroll: f32 = 0.0 }
+pub struct SheetWas { screen: Screen, name: str, page: u32, zoom: Option<BlockMark> = .None, zoomed: u32 = NONE, scroll: f32 = 0.0 }
+
+/// The block a line is written in, on its page as it was, and which it is by now.
+pub struct HeldLine {
+    page: u32
+    block: u32
+    doc: grove.core.Doc
+    now: Option<u32> = .None
+    /// Of a line typed over a value: what it is for, its page's file, whether it is the
+    /// definition's own, and whether its field was still defined, or its option there.
+    what: str = ""
+    rel: str = ""
+    template: bool = false
+    defined: bool = true
+}
+
+/// What keeps text typed there, with the page as it was.
+fn HeldLine.kept(l: HeldLine, text: str, why: str) -> Effect { Effect.KeepTyped { rel: l.rel.clone(), page: l.doc.to_bytes(), what: l.what.clone(), text: text.clone(), why: why.clone() } }
+
+/// Finds the block again: on a page no other program changed by its place, however alike its
+/// blocks; else only when it is surely the same one.
+fn HeldLine.find(mut l: HeldLine, a: App) {
+    if l.block == NONE { return }
+    let d = a.doc(l.page)
+    l.now = if d.to_bytes().view_of() == l.doc.to_bytes().view_of() { if d.locate(l.doc.path_of(l.block) ?? []) is .Some(x) { .Some(x.id) } else { .None } }
+        else if l.template { d.template() }
+        else { reloaded_block(l.doc, d, l.block) }
+}
 
 /// Everything that names a block, held by its page's number, which a reload keeps, and its mark
 /// while pages are read again. Sidebar entries are shown anew by name.
 pub struct Held {
-    edit: Option<(u32, BlockMark, Input)> = .None
+    edit: Option<(HeldLine, Input)> = .None
     chosen: Option<(u32, BlockMark, BlockMark)> = .None
-    typing: Option<(u32, BlockMark)> = .None
-    /// The page it is on as it was: while it stays so, a block is told by its place.
-    typing_page: Vec<u8> = []
+    typing: Option<HeldLine> = .None
     sheets: Vec<SheetWas> = []
     /// The sheet the keys were in.
     active: u64 = 0
@@ -109,20 +123,39 @@ pub struct Held {
 
 fn App.has_block(a: App, p: u32, b: u32) -> bool { p.to_u64() < a.g.pages.len() && a.doc(p).path_of(b) is .Some(_) }
 
-fn App.hold(a: App) -> Held {
+/// Whether what a line is typed into is still there to take it: the field defined by a tag of
+/// its page or block, or the option in its list.
+fn App.still_defined(mut a: App, w: What) -> bool {
+    let (p, b, name) = match w {
+        .PageField { page, name } => (page, NONE, name.clone())
+        .BlockField { page, block, name } => (page, block, name.clone())
+        .DefRename { page, name } => return grove.core.find_field(a.defs.of(a.name(page)).to_vec(), name) is .Some(_)
+        .DefOption { page, name, option } => return option.len() == 0 && grove.core.find_field(a.defs.of(a.name(page)).to_vec(), name) is .Some(_) || grove.core.option_index(a.options_of(page, name), option) is .Some(_)
+        _ => return true
+    }
+    if b != NONE && !a.has_block(p, b) { return false }
+    let own: Vec<str> = [a.name(p)]
+    let tags = if b != NONE && a.doc(p).template() == .Some(b) { own } else { a.field_tags(p, b) }
+    for t in tags { if grove.core.find_field(a.defs.of(t).to_vec(), name) is .Some(_) { return true } }
+    false
+}
+
+fn App.hold(mut a: App) -> Held {
     let h = Held { active: a.active, menu: a.menu.clone(), fields_open: a.fields_open.clone(), fields_shown: a.fields_shown.clone(), columns_open: a.columns_open.clone(), focus: a.focus.clone(), left_at: a.left_at.clone(), arrived: a.arrived }
     // A page trashed a moment ago has no blocks left to mark.
-    if a.edit is .Some(e) { if a.has_block(e.page, e.block) { h.edit = .Some((e.page, block_mark(a.doc(e.page), e.block), e.input.clone())) } }
+    if a.edit is .Some(e) { if a.has_block(e.page, e.block) { h.edit = .Some((HeldLine { page: e.page, block: e.block, doc: a.doc(e.page).to_owned() }, e.input.clone())) } }
     if a.chosen is .Some(c) { if a.has_block(c.page, c.anchor) && a.has_block(c.page, c.head) { h.chosen = .Some((c.page, block_mark(a.doc(c.page), c.anchor), block_mark(a.doc(c.page), c.head))) } }
     if a.focus is .Some(f) { if a.focus_block(f) is .Some(b) { let (p, id) = b; h.ringed = .Some((p, block_mark(a.doc(p), id))) } }
     if a.last_block is .Some(b) { let (p, id) = b; if a.has_block(p, id) { h.last = .Some((p, block_mark(a.doc(p), id))) } }
     for t in a.ticked { let (p, id) = t; if a.has_block(p, id) { h.ticked.push((p, block_mark(a.doc(p), id))) } }
     if a.task_on is .Some(t) { let mark: Option<BlockMark> = if a.has_block(t.page, t.block) { Option.Some(block_mark(a.doc(t.page), t.block)) } else { .None }; h.task = .Some((t.page, mark, t.nth)) }
-    if a.typing is .Some(t) {
-        match t.what {
-            .BlockField { page, block, .. } => if a.has_block(page, block) { h.typing = .Some((page, block_mark(a.doc(page), block))); h.typing_page = a.doc(page).to_bytes() }
-            .BlockProp { page, block, .. } => if a.has_block(page, block) { h.typing = .Some((page, block_mark(a.doc(page), block))); h.typing_page = a.doc(page).to_bytes() }
-            _ => {}
+    if a.typing.clone() is .Some(t) {
+        let block = match t.what { .BlockField { block, .. } => block, .BlockProp { block, .. } => block, _ => NONE }
+        if t.what.page() is .Some(p) {
+            if !(t.what is .Title { .. }) && (block == NONE || a.has_block(p, block)) {
+                let defined = a.still_defined(t.what)
+                h.typing = .Some(HeldLine { page: p, block, doc: a.doc(p).to_owned(), what: a.typed_into(t.what), rel: a.g.file_of(p), template: block != NONE && a.doc(p).template() == .Some(block), defined })
+            }
         }
     }
     for i in 0..std.num.max(a.sheets.len(), 1) {
@@ -130,10 +163,35 @@ fn App.hold(a: App) -> Held {
         let name = if page == NONE { "" } else { a.name(page) }
         let zoomed: Option<BlockMark> = .None
         if page != NONE && zoom != NONE && a.has_block(page, zoom) { zoomed = .Some(block_mark(a.doc(page), zoom)) }
-        h.sheets.push(SheetWas { screen, name, page, zoom: zoomed, scroll })
+        h.sheets.push(SheetWas { screen, name, page, zoom: zoomed, zoomed: zoom, scroll })
     }
     if a.menu is .Some(m) { if m.at < m.items.len() { if m.items[m.at].act is .OpenBlock { page, block } { if a.has_block(page, block) { h.listed = .Some((page, block_mark(a.doc(page), block))) } } } }
     h
+}
+
+/// Finds the blocks of the open lines on their pages read again.
+fn Held.find_lines(mut h: Held, a: App) {
+    if h.edit.take() is .Some(e) { let (l, input) = move e; l.find(a); h.edit = .Some((move l, move input)) }
+    if h.typing.take() is .Some(l) { l.find(a); h.typing = .Some(move l) }
+}
+
+/// What a sheet is zoomed into on its page read again. One zoomed on the block being written, or
+/// on one above it, stays as far above where that is now: a move never leaves it out of view.
+fn Held.zoom_now(h: Held, k: u64, d: grove.core.Doc) -> u32 {
+    let s = h.sheets[k]
+    let .Some(m) = s.zoom else { return NONE }
+    let lines: Vec<(u32, u32, Vec<u64>, Vec<u64>)> = []
+    if h.edit is .Some(e) { let (l, _) = e; if l.page == s.page { if l.now is .Some(n) { lines.push((l.block, n, l.doc.path_of(s.zoomed) ?? [], l.doc.path_of(l.block) ?? [])) } } }
+    if h.typing is .Some(l) { if l.page == s.page { if l.now is .Some(n) { lines.push((l.block, n, l.doc.path_of(s.zoomed) ?? [], l.doc.path_of(l.block) ?? [])) } } }
+    for x in lines {
+        let (_, now, top, was) = x
+        if top.len() == 0 || top.len() > was.len() || was[..top.len()] != top.view_of() { continue }
+        let path = d.path_of(now) ?? []
+        // Moved to the top level, the whole page holds it.
+        if path.len() <= was.len() - top.len() { return NONE }
+        return if d.locate(path[..path.len() - (was.len() - top.len())]) is .Some(at) { at.id } else { NONE }
+    }
+    m.same(d) ?? NONE
 }
 
 /// The block being written, chosen, and typed over, found again; what cannot be is let go.
@@ -149,12 +207,13 @@ fn App.find_held(mut a: App, h: Held) {
     }
     a.edit = .None
     if h.edit is .Some(e) {
-        let (p, mark, input) = e
-        if mark.same(a.doc(p)) is .Some(b) {
+        let (l, input) = e
+        let p = l.page
+        if l.now is .Some(b) {
             let text = a.text_of(p, b)
             a.cur = p
             a.edit = .Some(Edit { page: p, block: b, input: Input.at(move text, input.caret, input.anchor) })
-        }
+        } else { a.say_lasting("${a.name(p)} changed on disk, and the block you were writing in is gone or can’t be told from others, so it was closed.") }
     }
     // The focus stays on what it was on: showing the page anew is no key of the person's.
     a.focus = h.focus.clone()
@@ -174,33 +233,74 @@ fn App.find_held(mut a: App, h: Held) {
     a.relist(h)
 }
 
-/// A field or property being typed stays on its block, unchanged on disk; else it ends, saying
-/// so: what was typed is never written over another value.
+/// A line being typed stays with what it is for. While its value is as it was, it saves as ever.
+/// When another program changed that, one not typed in yet shows the new value, and one typed in
+/// waits: Enter writes it, Escape leaves the disk's. With no place left it ends, and what was
+/// typed is kept. So nothing typed is ever written over another value, or lost.
 fn App.find_typed(mut a: App, h: Held) {
     let .Some(t) = a.typing.clone() else { return }
-    let at: Option<(u32, u32)> = .None
-    if h.typing is .Some(held) {
-        let (p, mark) = held
-        // A page no other program changed has its blocks where they were, however alike.
-        let found: Option<u32> = mark.surely(a.doc(p))
-        if a.doc(p).to_bytes().view_of() == h.typing_page.view_of() { if a.doc(p).locate(mark.path) is .Some(x) { found = .Some(x.id) } }
-        if found is .Some(b) { at = .Some((p, b)) }
-    } else { return }
-    let what: Option<What> = match t.what {
-        .BlockField { name, .. } => if at is .Some(x) { let (p, b) = x; Option.Some(What.BlockField { page: p, block: b, name: name.clone() }) } else { .None }
-        .BlockProp { at: i, .. } => if at is .Some(x) { let (p, b) = x; Option.Some(What.BlockProp { page: p, block: b, at: i }) } else { .None }
-        _ => .None
-    }
-    match what {
-        .Some(w) => if a.typing.take() is .Some(t) { t.what = w.clone(); a.typing = .Some(move t) }
-        .None => {
-            let (p, _) = h.typing ?? (0, BlockMark {})
-            let name = a.name(p)
-            a.typing = .None
-            a.say("$name changed on disk while a value on it was typed, so “${grove.core.trim(t.input.text)}” was not saved.")
+    let .Some(l) = h.typing else { return }
+    let p = l.page
+    let typed = grove.core.trim(t.input.text).to_owned()
+    let b = l.now ?? NONE
+    let what: Option<What> = if l.block != NONE && b == NONE { .None } else {
+        match t.what {
+            .BlockField { name, .. } => Option.Some(What.BlockField { page: p, block: b, name: name.clone() })
+            .BlockProp { at, .. } => if same_property(l.doc.at(l.block), a.block(p, b), at) is .Some(i) { Option.Some(What.BlockProp { page: p, block: b, at: i }) } else { .None }
+            _ => Option.Some(t.what.clone())
         }
     }
+    let there = match what { .Some(w) => !l.defined || a.still_defined(w), .None => false }
+    let .Some(to) = what else { a.lose_typed(l, t, typed); return }
+    if !there { a.lose_typed(l, t, typed); return }
+    let value: Option<str> = match to {
+        .PageField { page, name } => .Some(a.field_value(page, NONE, name))
+        .BlockField { page, block, name } => .Some(a.field_value(page, block, name))
+        .BlockProp { page, block, at } => .Some(a.block(page, block).props[at].value.clone())
+        _ => .None
+    }
+    t.what = to.clone()
+    if value is .Some(now) {
+        let on_disk = grove.core.trim(now).to_owned()
+        let waited = t.over is .Some(_)
+        if on_disk == grove.core.trim(t.was) || on_disk == typed { t.was = now.clone(); t.over = .None }
+        else if typed == grove.core.trim(t.was) {
+            t.was = now.clone()
+            t.over = .None
+            t.input = Input { text: now.clone(), caret: now.len(), anchor: 0 }
+        } else if t.over != .Some(now.clone()) {
+            t.over = .Some(now.clone())
+            if waited { a.drop_waiting_notice() }
+            a.waiting_said = "${a.name(p)} changed on disk, and ${a.typed_into(to)} now reads “$on_disk”. What you typed is still in the field: Enter keeps yours, Escape the disk’s."
+            a.say_lasting(a.waiting_said.clone())
+        }
+        if waited && t.over is .None { a.drop_waiting_notice() }
+    }
+    a.typing = .Some(move t)
 }
+
+/// Ends a line that has no place any more, keeping what was typed in it.
+fn App.lose_typed(mut a: App, l: HeldLine, t: Typing, typed: str) {
+    a.typing = .None
+    if t.over is .Some(_) { a.drop_waiting_notice() }
+    // The name of an option or a field is shown before it is typed over; a list of options is not.
+    let shown = match t.what { .DefOption { option, .. } => option.clone(), .DefRename { name, .. } => name.clone(), _ => t.was.clone() }
+    if typed.len() == 0 || typed == grove.core.trim(shown) { return }
+    a.todo.push(l.kept(typed, "${a.name(l.page)} changed on disk"))
+}
+
+/// Where the property at `i` of a block is by now: the same one of its name, when there are as
+/// many of that name.
+fn same_property(was: grove.core.Block, now: grove.core.Block, i: u64) -> Option<u64> {
+    if i >= was.props.len() { return .None }
+    let before = props_named(was, was.props[i].key)
+    let after = props_named(now, was.props[i].key)
+    if before.len() != after.len() { return .None }
+    for n in 0..before.len() { if before[n] == i { return .Some(after[n]) } }
+    .None
+}
+
+fn props_named(b: grove.core.Block, key: str) -> Vec<u64> { [k for k in 0..b.props.len() if grove.core.same_name(b.props[k].key, key)] }
 
 /// An open list is listed anew, and keeps to what was chosen or to nothing. Menus that name a
 /// block close.
@@ -272,9 +372,9 @@ fn Held.rename(mut h: Held, pairs: Vec<str>) {
 
 /// Lets go of what was on a page that is another by now.
 fn Held.forget(mut h: Held, lost: Vec<bool>) {
-    if h.edit is .Some(e) { let (p, _, _) = e; if went(lost, p) { h.edit = .None } }
+    if h.edit is .Some(e) { let (l, _) = e; if went(lost, l.page) { h.edit = .None } }
     if h.chosen is .Some(c) { let (p, _, _) = c; if went(lost, p) { h.chosen = .None } }
-    if h.typing is .Some(t) { let (p, _) = t; if went(lost, p) { h.typing = .None } }
+    if h.typing is .Some(l) { if went(lost, l.page) { h.typing = .None } }
     if h.listed is .Some(l) { let (p, _) = l; if went(lost, p) { h.listed = .None } }
     if h.focus is .Some(f) { if f.row is .Some(k) { if k.page != NONE && went(lost, k.page) { h.focus = .None; h.ringed = .None } } }
     if h.ringed is .Some(l) { let (p, _) = l; if went(lost, p) { h.ringed = .None } }

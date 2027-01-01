@@ -483,8 +483,8 @@ pub fn App.move_blocks(mut a: App, up: bool) {
 // ---- blocks chosen
 
 pub fn App.choose(mut a: App, p: u32, anchor: u32, head: u32) {
+    a.end_typing(true)
     a.edit = .None
-    a.typing = .None
     a.menu = .None
     a.cur = p
     a.chosen = .Some(Chosen { page: p, anchor, head })

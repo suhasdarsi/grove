@@ -10,6 +10,7 @@ pub shareable extern service DriveSys {
     @target(os = "macos") fn string_compose(string: u64, form: i64) = "CFStringNormalize";
     @target(os = "macos") fn string_get(string: u64, @ptr mut out: [u8], size: i64, encoding: u32) -> u8 = "CFStringGetCString";
     @target(os = "macos") fn string_free(string: u64) = "CFRelease";
+    @target(os = "macos") fn attributes(@ptr path: [u8], @ptr list: [u8], @ptr mut out: [u8], size: u64, options: u64) -> i32 fails { std.os.Errno } = "getattrlist";
 }
 
 pub shareable service Drives {
@@ -18,6 +19,8 @@ pub shareable service Drives {
     fn plain(dir: str) -> bool;
     /// A name composed (NFC), as it was typed.
     fn composed(name: str) -> str;
+    /// The name the file at `path` was made under, or "" when the drive can't say.
+    fn made_as(path: str) -> str;
     /// Runs once a name is claimed, before anything is moved onto it, and while a page's file is
     /// moved away: where another program could come in.
     fn claimed(path: str);
@@ -27,11 +30,13 @@ pub shareable service Drives {
 /// The size of macOS's `struct statfs`, and where the file system's name is in it.
 priv const STATFS_SIZE: u64 = 2168
 priv const STATFS_KIND: u64 = 72
+priv const NOT_THROUGH_LINKS: u64 = 1
 priv const UTF8: u32 = 0x0800_0100
 
 pub layer DiskDrives: Drives needs { DriveSys } {
     fn plain(dir: str) -> bool { plain_drive(dir) }
     fn composed(name: str) -> str { compose(name) }
+    fn made_as(path: str) -> str { own_name(path) }
     fn claimed(path: str) {}
     fn moved_away(path: str) {}
 }
@@ -47,6 +52,25 @@ pub fn plain_drive(dir: str) -> bool needs { DriveSys } {
     let kind = out.view_of()[STATFS_KIND..STATFS_KIND + 16].to_vec()
     kind.truncate(std.bytes.find_byte(kind.view_of(), 0, kind.len(), 0))
     std.bytes.eq(kind.view_of(), "msdos") || std.bytes.eq(kind.view_of(), "exfat")
+}
+
+/// The name macOS holds the file at `path` by: the last part of its full path (ATTR_CMN_FULLPATH).
+pub fn own_name(path: str) -> str needs { DriveSys } {
+    if std.os.target() != std.os.Os.MacOs { return "" }
+    let bytes: [u8] = path
+    let at = bytes.to_vec()
+    at.push(0)
+    // struct attrlist: five groups of attributes asked for, then the path's bit in the first.
+    let list: Vec<u8> = [0 for _ in 0..24]
+    list[0] = 5
+    list[7] = 0x08
+    let out: Vec<u8> = [0 for _ in 0..8192]
+    if (try DriveSys.attributes(at.view_of(), list.view_of(), mut out, 8192, NOT_THROUGH_LINKS)) is .Err(_) { return "" }
+    // The answer's length, then how far on from here the path is, then its length and a last 0.
+    let from = 4 + out[4].to_u64() + out[5].to_u64() * 256
+    let to = from + out[8].to_u64() + out[9].to_u64() * 256
+    if to > out.len() || to <= from + 1 { return "" }
+    std.path.file_name(text_of(out[from..to - 1].to_vec())) ?? ""
 }
 
 /// A name composed by CoreFoundation.
@@ -72,16 +96,66 @@ pub fn compose(name: str) -> str needs { DriveSys } {
 }
 
 /// How to read the names a listing of `dir` returned. On FAT and exFAT macOS gives them
-/// decomposed, however they were written, and a [[link]] typed the usual way would not match
-/// them: they are composed again where the composed name opens the file. The drive's own names
-/// can't be acted on: exFAT won't remove a file by its decomposed name, nor FAT32 move it away.
+/// decomposed, however they were written, and a [[link]] typed the usual way would not show like
+/// them: each is read as a spelling that opens its file, composed where that does, which is how
+/// Twig writes them. The drive's own names can't be acted on: exFAT won't remove a file by its
+/// decomposed name, nor FAT32 move it away. A name listed twice (FAT32 holds both ways of writing
+/// some letters) is read as two files. One that no spelling opens is left ([[unopenable]]).
 pub fn listed(dir: str, move names: Vec<str>) -> Vec<str> needs { std.sys.Fs, Drives } {
-    if !Drives.plain(dir) { return move names }
+    let apart = false
+    for n in names { if !one_way(n) { apart = true; break } }
+    if !apart || !Drives.plain(dir) { return move names }
+    let given: Vec<std.sys.Stat> = []
     for i in 0..names.len() {
-        let composed = Drives.composed(names[i])
-        if composed != names[i] && (try std.sys.Fs.lstat("$dir/$composed")) is .Ok(_) { names[i] = move composed }
+        if one_way(names[i]) { continue }
+        let was = names[i].clone()
+        let found = spelling(was, { s =>
+            let .Ok(st) = try std.sys.Fs.lstat("$dir/$s") else { return false }
+            for have in given { if same_file_as(have, st) { return false } }
+            given.push(st)
+            true
+        })
+        if found is .Some(s) { names[i] = s.clone() }
     }
     move names
+}
+
+/// Those of a folder's files that it lists and no name opens: macOS can't open one whose name
+/// Windows or Linux stored with its accents apart. `names` is what [[listed]] answered; one that
+/// opens the file another of them is for is taken out of it.
+pub fn unopenable(dir: str, mut names: Vec<str>) -> Vec<str> needs { std.sys.Fs, Drives } {
+    let out: Vec<str> = []
+    let apart = false
+    for n in names { if !one_way(n) { apart = true; break } }
+    if !apart || !Drives.plain(dir) { return out }
+    let left: Vec<str> = []
+    let files: Vec<(u64, std.sys.Stat)> = []
+    for n in names {
+        if one_way(n) { left.push(n.clone()); continue }
+        let .Ok(st) = try std.sys.Fs.lstat("$dir/$n") else {
+            // One that is there by no name at all, not one that just can't be looked at.
+            if is_missing("$dir/$n") { out.push(n.clone()) }
+            left.push(n.clone())
+            continue
+        }
+        let other: Option<u64> = .None
+        for f in files { let (i, have) = f; if same_file_as(have, st) { other = .Some(i) } }
+        let .Some(i) = other else { files.push((left.len(), st)); left.push(n.clone()); continue }
+        // The file's own page is the one of the name as typed.
+        if left[i] != typed_name(left[i]) { out.push(left[i].clone()); left[i] = n.clone() } else { out.push(n.clone()) }
+    }
+    names = move left
+    out
+}
+
+/// Fails when a new file at `path` would be a second of its name, beside one macOS lists and can't
+/// open.
+pub fn not_beside_unopened(path: str) needs { std.sys.Fs, Drives } fails { Error } {
+    let (dir, name) = (parent_dir(path), std.path.file_name(path) ?? "")
+    if one_way(name) || !Drives.plain(dir) { return }
+    let alike = [e.name.clone() for e in std.sys.Fs.list(dir) ?? [] if same_name(e.name, name)]
+    alike = listed(dir, move alike)
+    if unopenable(dir, mut alike).len() > 0 { fail Error.new("the drive has a note of this name that macOS can't open. Rename it on the computer that made it. Nothing was written.") }
 }
 
 /// [[listed]] of one name.

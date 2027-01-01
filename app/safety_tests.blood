@@ -242,8 +242,8 @@ test "a field value typed on a block changed outside is not written over it" {
         h.outside("pages/q.md", "- q, synced\n")?
         assert h.a.typing is .Some(_)
         h.outside("pages/p.md", "- Dune\n  colour:: blue\n")?
-        assert h.a.typing is .None
-            assert h.sees("was not saved.")
+        assert h.a.typing is .Some(_) && h.a.notice.contains("Enter keeps yours")
+        h.key("Escape")
         assert h.file("pages/p.md") == "- Dune\n  colour:: blue\n"
         clear_folder(home)
     } }
@@ -516,9 +516,8 @@ test "a value changed on disk while it is typed over is not written over" {
             if place != "untouched" { h.type("42") }
             let now = was.replace("Hours: 3", "Hours: 1000")
             h.outside(file, now.clone())?
-            h.key("Enter")
+            if place == "untouched" { h.key("Enter") } else { h.page("Person") }
             assert h.file(file) == now
-            if place != "untouched" { assert h.a.notice == "This field changed while you were editing it." }
             clear_folder(home)
         }
     } }
@@ -539,7 +538,7 @@ test "options changed on disk while they are typed over are not written over" {
         h.outside("pages/T.md", now.clone())?
         h.key("Enter")
         assert h.file("pages/T.md") == now
-        assert h.a.notice == "The options changed while you were editing them."
+        assert h.a.notice.starts_with("The options changed while you were editing them, so “c”, typed into an option of Pick, was not saved. It is kept in grove/bak/pages/T/")
         clear_folder(home)
     } }
 }

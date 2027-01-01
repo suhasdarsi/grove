@@ -287,9 +287,9 @@ fn App.header_refs(a: App, p: u32, s: Sought) -> Vec<(str, str)> {
     let defs = a.g.defs()
     let h = d.header(mut defs)
     let seen: Vec<str> = []
-    for f in h.fields { seen.push(grove.core.lower(f.name)); if s.in_line(f.value) { out.push((f.name.clone(), f.value.clone())) } }
+    for f in h.fields { seen.push(grove.core.page_key(f.name)); if s.in_line(f.value) { out.push((f.name.clone(), f.value.clone())) } }
     for x in block.props {
-        if grove.core.is_hidden_property(x.key) || seen.contains(grove.core.lower(x.key)) { continue }
+        if grove.core.is_hidden_property(x.key) || seen.contains(grove.core.page_key(x.key)) { continue }
         if s.in_line(x.value) { out.push((x.key.clone(), x.value.clone())) }
     }
     for line in std.text.split(d.header_text(h), "\n") { if s.in_line(line) { out.push(("", line.clone())) } }

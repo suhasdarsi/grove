@@ -381,7 +381,7 @@ pub fn App.watch(mut a: App) needs { World } {
         let before = a.notice.clone()
         a.reload(.Outside)
         // That something typed was not saved matters more.
-        if shown.len() > 0 && (a.notice == before || !a.notice.ends_with("was not saved.")) { a.say("$shown was removed on disk.") }
+        if shown.len() > 0 && (a.lasting.len() > 0 || a.notice == before || !a.notice.ends_with("was not saved.")) { a.say("$shown was removed on disk.") }
     }
 }
 
@@ -393,10 +393,15 @@ fn App.look_outside(mut a: App) -> Option<str> needs { World } {
     let seen = Map.new<str, bool>()
     let changed = false
     let again = false
+    let unopened: u64 = 0
     for sub in ["journals", "pages"] {
         let entries = match try std.sys.Fs.list("${a.g.dir}/$sub") { .Ok(l) => l.clone(), .Err(_) => { return .None } }
-        for name in grove.core.listed("${a.g.dir}/$sub", [e.name.clone() for e in entries if e.kind != std.sys.FileKind.Dir]) {
-            if !grove.core.is_page_file(name) { continue }
+        // As [[load_graph]] reads them, or a look would find a file it left out to be new.
+        let names = grove.core.listed("${a.g.dir}/$sub", [e.name.clone() for e in entries if e.kind != std.sys.FileKind.Dir && grove.core.is_page_file(e.name)])
+        names.sort()
+        unopened += grove.core.unopenable("${a.g.dir}/$sub", mut names).len()
+        for name in names {
+            if sub == "journals" && (try grove.core.journal_date(name)) is .Err(_) { continue }
             let rel = "$sub/$name"
             seen.insert(rel.clone(), true)
             let path = "${a.g.dir}/$rel"
@@ -410,6 +415,7 @@ fn App.look_outside(mut a: App) -> Option<str> needs { World } {
             changed = true
         }
     }
+    if unopened != a.g.unopened.len() { again = true }
     let gone: Vec<str> = []
     known.for_each { rel, i => if !seen.contains(rel) && !a.files[i].dirty { gone.push(rel.clone()) } }
     let removed: Vec<str> = [r.clone() for r in gone if !file_away("${a.g.dir}/$r")]
@@ -446,10 +452,11 @@ fn App.take_page(mut a: App, i: u64, move data: Vec<u8>) needs { World } {
     a.files[i].restoring = false
     a.defs = a.g.defs()
     a.forget_layout()
+    held.find_lines(a)
     for k in 0..held.sheets.len() {
         let s = held.sheets[k].clone()
         if s.name != name { continue }
-        let zoom = if s.zoom is .Some(m) { m.same(a.doc(p)) ?? NONE } else { NONE }
+        let zoom = held.zoom_now(k, a.doc(p))
         if k == a.at { a.zoom = zoom } else if k < a.sheets.len() { a.sheets[k].zoom = zoom }
     }
     // Said first: that something typed was not saved matters more.
@@ -498,6 +505,7 @@ pub fn App.reload(mut a: App, why: Reread) needs { World } {
     let loaded = try grove.core.load_graph(dir)
     grove.core.unlock(move turn)
     let g = match loaded { .Ok(g) => g.clone(), .Err(e) => { a.say(e.message.clone()); return } }
+    let more: Vec<str> = [n.clone() for n in g.unopened if !a.g.unopened.contains(n)]
     g.set_days_apart()
     keep_away(mut g, a.g)
     // Every page keeps its number, so whatever holds one still holds that page, or one with no
@@ -528,14 +536,15 @@ pub fn App.reload(mut a: App, why: Reread) needs { World } {
     a.sheets.clear()
     a.at = 0
     a.active = 0
-    a.drop_gone_typing(lost, gone, old_names)
+    a.drop_gone_typing(held, lost, gone, old_names)
     held.forget(lost)
+    held.find_lines(a)
     let find = a.find.clone()
     let filter = a.filter.clone()
     if held.sheets.len() > 0 {
         let s = held.sheets[0].clone()
         a.show(Place { screen: s.screen, name: s.name.clone(), untagged: a.untagged, scroll: s.scroll })
-        if s.zoom is .Some(m) { a.zoom = m.same(a.doc(a.page)) ?? NONE }
+        if s.zoom is .Some(_) { a.zoom = held.zoom_now(0, a.doc(a.page)) }
     }
     let active: u64 = 0
     for k in 1..held.sheets.len() {
@@ -544,7 +553,7 @@ pub fn App.reload(mut a: App, why: Reread) needs { World } {
         if s.page != NONE && s.page.to_u64() < gone.len() && gone[s.page.to_u64()] { continue }
         let .Some(p) = a.g.find(s.name) else { continue }
         if a.sheets.len() == 0 { a.sheets.push(Sheet {}) }
-        let zoom = if s.zoom is .Some(m) { m.same(a.doc(p)) ?? NONE } else { NONE }
+        let zoom = held.zoom_now(k, a.doc(p))
         a.sheets.push(Sheet { screen: s.screen, page: p, zoom, scroll: s.scroll })
         if k == held.active { active = a.sheets.len() - 1 }
     }
@@ -559,6 +568,7 @@ pub fn App.reload(mut a: App, why: Reread) needs { World } {
     a.find = find
     a.filter = filter
     a.refind()
+    if more.len() > 0 { a.say(grove.core.unopened_said(more)) }
     if why != .Renamed { a.back_to_blank(blank) }
 }
 
@@ -586,21 +596,23 @@ fn App.renamed_went(a: App, name: str) -> bool needs { World } {
 /// Whether two paths in the notes folder are one file, as two that differ in case are on a disk
 /// that does not tell them apart.
 fn same_disk_file(dir: str, was: str, now: str) -> bool needs { std.sys.Fs } {
-    if now.len() == 0 || grove.core.lower(was) != grove.core.lower(now) { return false }
+    if now.len() == 0 || grove.core.page_key(was) != grove.core.page_key(now) { return false }
     let .Ok(one) = try grove.core.stat_follow("$dir/$was") else { return false }
     let .Ok(other) = try grove.core.stat_follow("$dir/$now") else { return false }
     one.inode == other.inode
 }
 
-/// What is typed over a page that has gone is dropped, saying so.
-fn App.drop_gone_typing(mut a: App, lost: Vec<bool>, gone: Vec<bool>, names: Vec<str>) {
+/// What is typed over a page that has gone is not written: a title is named, and anything else
+/// kept with the page as it was.
+fn App.drop_gone_typing(mut a: App, held: Held, lost: Vec<bool>, gone: Vec<bool>, names: Vec<str>) {
     let .Some(t) = a.typing.clone() else { return }
     let .Some(p) = t.what.page() else { return }
     if p.to_u64() >= lost.len() || !lost[p.to_u64()] { return }
     a.typing = .None
     let text = grove.core.trim(t.input.text).to_owned()
-    if text == grove.core.trim(t.was) { return }
+    if text == grove.core.trim(t.was) || text.len() == 0 { return }
     let what = if gone[p.to_u64()] { "was removed on disk" } else { "is now another file" }
+    if held.typing is .Some(l) { a.todo.push(l.kept(text, "${names[p.to_u64()]} $what")); return }
     a.say("${names[p.to_u64()]} $what, so “$text” was not saved.")
 }
 
@@ -647,7 +659,7 @@ fn carried(steps: Vec<Step>, to: Vec<u32>, files: Vec<str>, g: grove.core.Graph)
         if !next.removal && g.pages[next.page.to_u64()].has_file() { next.file = g.file_of(next.page) }
         if next.also is .Some(other) {
             let (q, _) = other
-            if grove.core.lower(g.file_of(q)) != grove.core.lower(s.also_file) { next.also = .None }
+            if grove.core.page_key(g.file_of(q)) != grove.core.page_key(s.also_file) { next.also = .None }
             else { next.also_file = g.file_of(q) }
         }
         out.push(move next)
@@ -681,6 +693,21 @@ pub fn App.settle(mut a: App) -> Vec<Effect> needs { World } {
     rest
 }
 
+/// Keeps a line that could not be written, after a copy of the page it was for.
+fn App.write_typed(mut a: App, rel: str, page: [u8], what: str, text: str, why: str) needs { World } {
+    let doc = grove.core.parse(page)
+    let _ = doc.append(grove.core.ROOT, "Typed into $what, not saved: $text", [])
+    // The folder's turn is asked for, not insisted on: the file is a new one of its own.
+    let turn: Option<std.os.Fd> = match try grove.core.lock_folder(a.g.dir, TURN_MS) { .Ok(t) => t, .Err(_) => Option<std.os.Fd>.None }
+    let kept = try grove.core.backup(a.g.dir, rel, doc.to_bytes(), grove.core.backup_stamp())
+    grove.core.unlock(move turn)
+    let said = match kept {
+        .Ok(at) => "It is kept in $at."
+        .Err(e) => { a.unkept = true; a.unkept_told = false; "No copy could be kept: ${e.message}." }
+    }
+    a.say_lasting("$why, so “$text”, typed into $what, was not saved. $said")
+}
+
 /// Saves everything before a change across files, and says when that failed.
 fn App.all_saved(mut a: App) -> bool needs { World } {
     if a.save(true) { return true }
@@ -697,6 +724,7 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
         }
         .Reveal { path } => if !run_open(["-R", path.clone()]) { a.say("That file is not there yet.") }
         .Save { all } => { let _ = a.save(all) }
+        .KeepTyped { rel, page, what, text, why } => a.write_typed(rel, page, what, text, why)
         .Rename { from, to, file } => {
             // What the rename was for ends with it, whether or not it can be made.
             let enter = a.write_next
@@ -766,7 +794,8 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
                     a.say("“$name” is in Trash.")
                     if entry is .Some(t) {
                         a.trashed = .Some(Trashed { entry: t.clone(), name: name.clone(), favorite, place: place.clone() })
-                        a.notice_until = a.now + UNDO_MS
+                        // Beside something typed that was not saved it stays, as that does.
+                        if a.lasting.len() == 0 { a.notice_until = a.now + UNDO_MS }
                     }
                 }
                 .Err(e) => a.say("Not moved to Trash: ${e.message}")
@@ -997,6 +1026,8 @@ const MAX_RECOVERED_NAME: u64 = 200
 /// asked again within ten seconds, the unsaved pages are written into a folder of Grove's own.
 pub fn App.may_close(mut a: App) -> bool needs { World } {
     if a.commit_value() { let _ = a.settle() }
+    // Its notice holds the only copy: seen once, it may close.
+    if a.unkept && !a.unkept_told { a.unkept_told = true; return false }
     if a.save(true) || a.recovered.len() > 0 { return true }
     if a.quit_asked == 0 || a.now - a.quit_asked > 10_000 {
         a.quit_asked = a.now
@@ -1028,6 +1059,7 @@ fn App.commit_value(mut a: App) -> bool {
 
 /// When there is no staying (the window is gone already), what cannot be saved is kept.
 pub fn App.keep_unsaved(mut a: App) needs { World } {
+    if a.commit_value() { let _ = a.settle() }
     if a.recovered.len() > 0 || a.save(true) { return }
     let _ = try a.recover_unsaved()
 }
