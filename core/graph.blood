@@ -36,6 +36,8 @@ pub struct Graph {
     pub clashes: Map<str, Vec<u32>> = Map.new<str, Vec<u32>>()
     /// What the person should know that did not stop the reading.
     pub warnings: Vec<str> = []
+    /// The pages whose files macOS lists and can't open, by name.
+    pub unopened: Vec<str> = []
 }
 
 /// Whether a file can hold a page: a `.md`, but not the `._x.md` copies macOS leaves on other
@@ -72,17 +74,24 @@ priv fn loaded(move raw: Vec<u8>) -> Loaded {
     let seen = Map.new<str, bool>()
     doc.walk { id, _path =>
         for r in doc.at(id).page_refs {
-            let key = lower(r)
+            let key = page_key(r)
             if !seen.contains(key) { seen.insert(key.clone(), true); links.push((move key, r.clone())) }
         }
     }
     Loaded { doc: move doc, raw: move raw, links: move links }
 }
 
+/// What is said of pages macOS lists and can't open.
+pub fn unopened_said(names: Vec<str>) -> str {
+    let (them, they) = if names.len() == 1 { ("it", "it is") } else { ("them", "they are") }
+    "macOS can't open ${std.text.join(names, ", ")} on this drive, so $they not shown. Rename $them on the computer that made $them."
+}
+
 /// Reads every page of a graph. One file that cannot be read is not the graph's failure: its
 /// page is there with nothing in it, so no other file takes its name, and a warning says so.
 pub fn load_graph(dir: str) -> Graph needs { std.sys.Fs, std.tasks.Tasks, Drives } fails { Error } {
     let files: Vec<str> = []
+    let unopened: Vec<str> = []
     for sub in ["journals", "pages"] {
         let entries = match try std.sys.Fs.list(std.path.join(dir, sub)) {
             .Ok(list) => list.clone(),
@@ -93,6 +102,7 @@ pub fn load_graph(dir: str) -> Graph needs { std.sys.Fs, std.tasks.Tasks, Drives
         }
         let names = listed(std.path.join(dir, sub), [e.name.clone() for e in entries if e.kind != std.sys.FileKind.Dir && is_page_file(e.name)])
         names.sort()
+        for n in unopenable(std.path.join(dir, sub), mut names) { unopened.push("$sub/$n") }
         for n in names { files.push("$sub/$n") }
     }
     let docs = std.tasks.par_map_dynamic(files.view_of(), 16) { file =>
@@ -102,11 +112,13 @@ pub fn load_graph(dir: str) -> Graph needs { std.sys.Fs, std.tasks.Tasks, Drives
         }
     }
     let g = Graph { dir: dir.clone(), format: read_config(dir).config.format() }
+    g.unopened = [typed_name(page_name(std.path.file_name(f) ?? f)) for f in unopened]
+    if unopened.len() > 0 { g.warnings.push(unopened_said(g.unopened)) }
     docs.reverse()
     let linked: Vec<Vec<(str, str)>> = []
     for file in files {
         let Loaded { doc, raw, problem, links } = docs.pop() ?? Loaded {}
-        if problem.len() > 0 { g.warnings.push("$file could not be read: $problem") }
+        if problem.len() > 0 && !holds_text(unopened, file) { g.warnings.push("$file could not be read: $problem") }
         let journal = file.starts_with("journals/")
         let base = file[(if journal { 9 } else { 6 })..].clone()
         let page = Page { name: "", journal, file: file.clone(), doc: move doc, raw: move raw, unread: problem.len() > 0 }
@@ -131,7 +143,7 @@ pub fn load_graph(dir: str) -> Graph needs { std.sys.Fs, std.tasks.Tasks, Drives
 }
 
 priv fn Graph.add_page(mut g: Graph, move p: Page) {
-    let key = lower(p.name)
+    let key = page_key(p.name)
     let i = g.pages.len().to_u32()
     let before = g.by_name.get_cloned(key)
     if before is .Some(q) {
@@ -158,7 +170,7 @@ priv fn Graph.find_named(mut g: Graph, move linked: Vec<Vec<(str, str)>>) {
     let real = g.pages.len()
     for i in 0..real {
         if g.pages[i].journal { continue }
-        let key = lower(legacy_name(g.pages[i].file[6..]))
+        let key = page_key(legacy_name(g.pages[i].file[6..]))
         if !g.by_name.contains(key) { g.by_name.insert(move key, i.to_u32()) }
     }
     // Links already found to lead to a day, which no page's name says.
@@ -189,7 +201,7 @@ pub fn Graph.set_days_apart(mut g: Graph) {
         if page.journal || !page.has_file() || page.doc.template() is .Some(_) { continue }
         let was = page.name.clone()
         let .Some(date) = day_named(was, g.format) else { continue }
-        let key = lower(was)
+        let key = page_key(was)
         let name = "$was (page)"
         let n: u64 = 2
         // A page only a link names makes way: that link means this one.
@@ -203,11 +215,11 @@ pub fn Graph.set_days_apart(mut g: Graph) {
             let left = [at for at in list if at != i.to_u32()]
             if left.len() < 2 { let _ = g.clashes.remove(key) } else { g.clashes.insert(key.clone(), move left) }
         }
-        g.by_name.insert(lower(name), i.to_u32())
+        g.by_name.insert(page_key(name), i.to_u32())
         g.pages[i].name = move name
         g.pages[i].twin = date.clone()
         let day = g.day_page(date)
-        g.by_name.insert(lower(g.pages[day.to_u64()].name), day)
+        g.by_name.insert(page_key(g.pages[day.to_u64()].name), day)
     }
 }
 
@@ -235,7 +247,7 @@ pub fn Graph.keep_places(mut g: Graph, old: Graph, now: Vec<str>) {
     for j in 0..count {
         if !g.pages[j].has_file() { continue }
         files.insert(g.pages[j].file.clone(), j)
-        folded.insert(lower(g.pages[j].file), j)
+        folded.insert(page_key(g.pages[j].file), j)
     }
     for i in 0..old.pages.len() {
         if !old.pages[i].has_file() { continue }
@@ -244,13 +256,13 @@ pub fn Graph.keep_places(mut g: Graph, old: Graph, now: Vec<str>) {
     // A file renamed in the case of its letters alone.
     for i in 0..old.pages.len() {
         if from[i] < count || !old.pages[i].has_file() { continue }
-        if folded.get_cloned(lower(old.pages[i].file)) is .Some(j) { if !taken[j] { from[i] = j; taken[j] = true } }
+        if folded.get_cloned(page_key(old.pages[i].file)) is .Some(j) { if !taken[j] { from[i] = j; taken[j] = true } }
     }
     for i in 0..old.pages.len() {
         if from[i] < count || now[i] == old.pages[i].name { continue }
         if g.find(now[i]) is .Some(at) { let j = at.to_u64(); if !taken[j] { from[i] = j; taken[j] = true } }
     }
-    let held: Vec<bool> = [old.by_name.get_cloned(lower(old.pages[i].name)) == .Some(i.to_u32()) for i in 0..old.pages.len()]
+    let held: Vec<bool> = [old.by_name.get_cloned(page_key(old.pages[i].name)) == .Some(i.to_u32()) for i in 0..old.pages.len()]
     for i in 0..old.pages.len() {
         let page = old.pages[i]
         // A slot nothing found any more takes no page.
@@ -264,7 +276,7 @@ pub fn Graph.keep_places(mut g: Graph, old: Graph, now: Vec<str>) {
         }
         if j < count && !taken[j] { from[i] = j; taken[j] = true }
     }
-    let claimed: Vec<bool> = [g.by_name.contains(lower(old.pages[i].name)) for i in 0..old.pages.len()]
+    let claimed: Vec<bool> = [g.by_name.contains(page_key(old.pages[i].name)) for i in 0..old.pages.len()]
     let read: Vec<Option<Page>> = []
     let back = move g.pages
     g.pages = []
@@ -295,9 +307,9 @@ pub fn Graph.keep_places(mut g: Graph, old: Graph, now: Vec<str>) {
         if !held[i] || g.pages[i].name.len() == 0 { continue }
         let page = old.pages[i]
         if from[i] >= count {
-            if !page.has_file() { let key = lower(page.name); if !g.by_name.contains(key) { g.by_name.insert(move key, i.to_u32()) } }
+            if !page.has_file() { let key = page_key(page.name); if !g.by_name.contains(key) { g.by_name.insert(move key, i.to_u32()) } }
         } else if page.has_file() && !page.journal && g.pages[i].has_file() {
-            g.by_name.insert(lower(g.pages[i].name), i.to_u32())
+            g.by_name.insert(page_key(g.pages[i].name), i.to_u32())
         }
     }
 }
@@ -311,7 +323,7 @@ pub fn Graph.find(g: Graph, name: str) -> Option<u32> {
 }
 
 /// The page of this very name, a day's journal only by its own title: a tag's page.
-pub fn Graph.named(g: Graph, name: str) -> Option<u32> { g.by_name.get_cloned(lower(name)) }
+pub fn Graph.named(g: Graph, name: str) -> Option<u32> { g.by_name.get_cloned(page_key(name)) }
 
 priv fn Graph.find_day(g: Graph, date: str) -> Option<u32> {
     if g.named(journal_name(date, g.format) ?? "") is .Some(i) { let p = g.pages[i.to_u64()]; if p.journal && p.date == date { return .Some(i) } }
@@ -321,7 +333,7 @@ priv fn Graph.find_day(g: Graph, date: str) -> Option<u32> {
 
 /// Fails when a name is more than one file, so nothing is done to the wrong one.
 pub fn Graph.unambiguous(g: Graph, name: str) fails { Error } {
-    let key = lower(trim(name))
+    let key = page_key(trim(name))
     let .Some(list) = g.clashes.get_view(key) else { return }
     if list.len() < 2 { return }
     let days = true
@@ -452,7 +464,7 @@ pub fn Graph.ensure_page(mut g: Graph, name: str) -> u32 {
     if g.find(want) is .Some(i) { return i }
     if day_named(want, g.format) is .Some(date) { return g.day_page(date) }
     let i = g.pages.len().to_u32()
-    g.by_name.insert(lower(want), i)
+    g.by_name.insert(page_key(want), i)
     g.pages.push(Page { name: want })
     i
 }
@@ -462,7 +474,7 @@ pub fn Graph.day_page(mut g: Graph, date: str) -> u32 {
     for i in 0..g.pages.len() { if g.pages[i].journal && g.pages[i].date == date { return i.to_u32() } }
     let i = g.pages.len().to_u32()
     let name = journal_name(date, g.format) ?? date.clone()
-    g.by_name.insert(lower(name), i)
+    g.by_name.insert(page_key(name), i)
     g.pages.push(Page { name, journal: true, date: date.clone() })
     i
 }

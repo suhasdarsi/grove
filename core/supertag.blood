@@ -153,7 +153,7 @@ pub fn Defs.new() -> Defs { Defs {} }
 pub fn Graph.defs(g: Graph) -> Defs {
     let d = Defs {}
     let none = Doc {}
-    d.fields.insert(lower(ACTION_ITEM), none.defined_fields(ACTION_ITEM))
+    d.fields.insert(page_key(ACTION_ITEM), none.defined_fields(ACTION_ITEM))
     for name in g.by_name.keys_view() {
         let page = g.pages[(g.by_name.get_cloned(name) ?? 0).to_u64()]
         if page.doc.template() is .None { continue }
@@ -167,25 +167,25 @@ pub fn Graph.defs(g: Graph) -> Defs {
 
 /// The fields a tag defines.
 pub fn Defs.of(d: Defs, tag: str) -> [Field] {
-    match d.fields.get_view(lower(tag)) { .Some(list) => list.view_of(), .None => d.none.view_of() }
+    match d.fields.get_view(page_key(tag)) { .Some(list) => list.view_of(), .None => d.none.view_of() }
 }
 
 /// Whether no tag at all has fields to show or a clash to report.
 pub fn Defs.none_defined(d: Defs) -> bool { d.fields.len() == 0 && d.clashes.len() == 0 }
 
 /// Whether a tag has fields to show or a clash to report.
-pub fn Defs.wants(d: Defs, tag: str) -> bool { d.of(tag).len() > 0 || d.clashes.get_view(lower(tag)) is .Some(_) }
+pub fn Defs.wants(d: Defs, tag: str) -> bool { d.of(tag).len() > 0 || d.clashes.get_view(page_key(tag)) is .Some(_) }
 
 /// Notes that a write goes by a tag's fields (see [[Defs]]).
 pub fn Defs.ask(mut d: Defs, tag: str) {
     if d.problem.len() > 0 { return }
-    if d.clashes.get_view(lower(tag)) is .Some(why) { d.problem = why.to_owned() }
+    if d.clashes.get_view(page_key(tag)) is .Some(why) { d.problem = why.to_owned() }
 }
 
 /// Reads one tag's fields from elsewhere: its page as it is about to be.
 pub fn Defs.set(mut d: Defs, tag: str, move fields: Vec<Field>) {
-    d.clashes.remove(lower(tag))
-    d.fields.insert(lower(tag), move fields)
+    d.clashes.remove(page_key(tag))
+    d.fields.insert(page_key(tag), move fields)
 }
 
 /// Fails when a tag asked about is more than one file.

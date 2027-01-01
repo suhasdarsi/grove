@@ -7,6 +7,7 @@ are a command of their own, run with its temporary files (TMPDIR) on the image.
 """
 import concurrent.futures
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -21,11 +22,50 @@ def hdiutil(*args):
     return subprocess.run(["hdiutil", *args], capture_output=True, text=True)
 
 
+def exfat_sum(data):
+    total = 0
+    for b in data:
+        total = ((total << 15 | total >> 1) + b) & 0xFFFF
+    return total
+
+
+def foreign(kind, image, at):
+    """A page as only another system writes it, "Renó" with its accent apart: macOS composes every
+    name it is given, so the name is changed in the image."""
+    for sub, name in (("pages", "RenoX"), ("journals", "2026_12_01")):
+        os.mkdir(os.path.join(at, sub))
+        with open(os.path.join(at, sub, name + ".md"), "w") as f:
+            f.write("- theirs\n")
+    hdiutil("detach", at)
+    with open(image, "rb") as f:
+        data = bytearray(f.read())
+    was, now = "RenoX".encode("utf-16-le"), "Reno\u0301".encode("utf-16-le")
+    # Not in the name of the ._ file macOS may keep beside it.
+    ats = [m.start() for m in re.finditer(re.escape(was), data) if data[m.start() - 4:m.start()] != "._".encode("utf-16-le")]
+    if len(ats) != 1:
+        sys.exit(f"the name to change is {len(ats)} times in the image")
+    data[ats[0]:ats[0] + len(was)] = now
+    if kind == "ExFAT":
+        # The file's entry and the next, which hold sums of the name and of them all.
+        first = ats[0] - 2 - 64
+        size = 32 * (1 + data[first + 1])
+        name = data[ats[0]:ats[0] + 2 * data[first + 35]].decode("utf-16-le").upper().encode("utf-16-le")
+        data[first + 36:first + 38] = exfat_sum(name).to_bytes(2, "little")
+        whole = bytes(data[first:first + size])
+        data[first + 2:first + 4] = exfat_sum(whole[:2] + whole[4:]).to_bytes(2, "little")
+    with open(image, "wb") as f:
+        f.write(data)
+    hdiutil("attach", "-nobrowse", "-mountpoint", at, image)
+
+
 def run_on(kind, extra):
     with tempfile.TemporaryDirectory(prefix="grove-disk-") as tmp:
         # One for the tests' folders, and one that is the pages/ of a folder of notes on this Mac's own.
         at, span = os.path.join(tmp, "mnt"), os.path.join(tmp, "span", "notes")
         images = [(os.path.join(tmp, "disk.dmg"), "300m", at), (os.path.join(tmp, "pages.dmg"), "40m", os.path.join(span, "pages"))]
+        # For names: tests eject these and put them in again, NAME being at NAME.dmg.
+        names = ["new", "older", "listed"]
+        images += [(os.path.join(tmp, f"{n}.dmg"), "40m", os.path.join(tmp, n)) for n in [*names, "foreign"]]
         try:
             for image, size, where in images:
                 os.makedirs(where, 0o700)
@@ -36,7 +76,8 @@ def run_on(kind, extra):
                     done = hdiutil(*args)
                     if done.returncode != 0:
                         sys.exit(f"hdiutil {args[0]}: {done.stderr.strip()}")
-            env = dict(os.environ, GROVE_TEST_DISK=os.path.realpath(at), GROVE_TEST_SPAN=os.path.realpath(span), GROVE_NO_OPEN="1",
+            foreign(kind, images[-1][0], images[-1][2])
+            env = dict(os.environ, GROVE_TEST_NAMES=os.path.realpath(tmp), GROVE_TEST_DISK=os.path.realpath(at), GROVE_TEST_SPAN=os.path.realpath(span), GROVE_NO_OPEN="1",
                        BLOOD_NO_VERDICT_CACHE="1")
             if extra[:1] == ["--"]:
                 command, env["TMPDIR"] = extra[1:], os.path.realpath(at)

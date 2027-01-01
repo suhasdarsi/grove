@@ -13,7 +13,7 @@ pub fn rewrite_text(raw: [u8], old: str, new: str) -> Vec<u8> {
     let code = code_lines(raw)
     let types = type_lines(raw)
     let bom = raw.len() >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF
-    let old_key = lower(old)
+    let old_key = page_key(old)
     let bare = new.len() > 0 && tag_end(new, 0) == new.len()
     let out: Vec<u8> = []
     let at: u64 = if bom { 3 } else { 0 }
@@ -100,7 +100,7 @@ priv fn rewrite_line(line: str, old_key: str, new: str, bare: bool) -> str {
                 i += 1
                 continue
             }
-            if lower(trim(line[i + open..close])) == old_key {
+            if page_key(trim(line[i + open..close])) == old_key {
                 out.push(line[i..i + open])
                 out.push(new)
                 out.push("]]")
@@ -113,7 +113,7 @@ priv fn rewrite_line(line: str, old_key: str, new: str, bare: bool) -> str {
             i += 2
         } else if c == '#' {
             let end = tag_end(line, i + 1)
-            if end > i + 1 && lower(line[i + 1..end]) == old_key {
+            if end > i + 1 && page_key(line[i + 1..end]) == old_key {
                 // A name a bare tag cannot hold whole (a space, a dot) is written in brackets.
                 out.push(if bare { "#$new" } else { "#[[$new]]" })
             } else {
@@ -249,7 +249,7 @@ priv fn Graph.rename_files(g: Graph, old: str, new: str, as_file: str, stamp: st
     }
     // Only the case changes: on a disk that ignores it both names are one file, so it is renamed,
     // never written anew and the old one removed.
-    if case_only { try { std.sys.Fs.rename(from_abs, to_abs)? } catch { e => fail io_error(e) } }
+    if case_only { try { move_file(from_abs, to_abs)? } catch { e => fail io_error(e) } }
 }
 
 /// `YYYYMMDDTHHMMSS` in UTC, which dates a kept copy in its name: a moved file keeps its own
@@ -306,7 +306,7 @@ priv fn keep_aside(src: str, page: str, keep: str, routine: bool) -> str needs {
             }
         }
         if !made { continue }
-        if (try std.sys.Fs.rename(src, kept)) is .Err(e) {
+        if (try move_file(src, kept)) is .Err(e) {
             // The page is on another volume than grove/.
             if crossed(e) { move_across(src, kept)?; break kept }
             drop_file(kept)
@@ -316,9 +316,9 @@ priv fn keep_aside(src: str, page: str, keep: str, routine: bool) -> str needs {
     }
 }
 
-priv fn remove_checked(path: str, want: [u8]) needs { std.sys.Fs } fails { Error } {
+priv fn remove_checked(path: str, want: [u8]) needs { std.sys.Fs, Drives } fails { Error } {
     if !holds(path, want) { fail changed_error() }
-    try { std.sys.Fs.remove(path)? } catch { e => fail io_error(e) }
+    try { remove_file(path)? } catch { e => fail io_error(e) }
 }
 
 /// Takes a file away only if it still holds `want`, moving it into `keep` rather than deleting

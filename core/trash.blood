@@ -46,7 +46,7 @@ pub fn Graph.trash_page(mut g: Graph, p: u32) -> str needs { std.sys.Fs, std.sys
     if file.len() == 0 { fail Error.new("page \"${g.pages[i].name}\" has no file") }
     let to = claim_recycle(g.dir, file)?
     let (here, there) = (std.path.join(g.dir, file), std.path.join(g.dir, to))
-    if (try std.sys.Fs.rename(here, there)) is .Err(e) {
+    if (try move_file(here, there)) is .Err(e) {
         if !crossed(e) {
             remove_claim(there)
             fail io_error(e)
@@ -112,7 +112,7 @@ priv fn update_index(root: str, add: Option<(str, std.time.Timestamp)>, gone: [s
     if (try write_temp(path, out, path)) is .Ok(tmp) { if (try std.sys.Fs.rename(tmp, path)) is .Err(_) { drop_file(tmp) } }
 }
 
-priv fn holds_text(list: [str], s: str) -> bool {
+fn holds_text(list: [str], s: str) -> bool {
     for x in list { if x == s { return true } }
     false
 }
@@ -253,7 +253,7 @@ pub fn purge_entries(dir: str, entries: [Recycled], dry: bool) -> Purged needs {
             out.gone.push(e.file.clone())
             continue
         }
-        let done = try { std.sys.Fs.remove(std.path.join(root, rel))?; "" } catch { x => io_error(x).message.clone() }
+        let done = try { remove_file(std.path.join(root, rel))?; "" } catch { x => io_error(x).message.clone() }
         if done.len() > 0 {
             out.failure = move done
             break
@@ -346,6 +346,7 @@ priv fn restore_from(dir: str, file: str, as_page: str, want: Option<Recycled>) 
         if other.len() > 0 && !beside { fail Error { message: "a page \"$name\" exists ($other)$RESTORE_HINT", kind: .Taken } }
     }
     make_dirs(parent_dir(dst))?
+    not_beside_unopened(dst)?
     let made = try { put_back(src, info, dst)? } catch {
         e => {
             if e.kind == std.sys.IoKind.Exists { fail taken }
@@ -361,7 +362,7 @@ priv fn restore_from(dir: str, file: str, as_page: str, want: Option<Recycled>) 
             .Ok(st) => { if !same_info(st, made) { fail Error.new("could not verify the restored copy at $from (the restored copy changed); $file was left in Trash") } }
             .Err(_) => fail Error.new("$from went away during restore; $file was left in Trash")
         }
-        why = try { std.sys.Fs.remove(src)?; "" } catch { e => io_error(e).message.clone() }
+        why = try { remove_file(src)?; "" } catch { e => io_error(e).message.clone() }
     }
     if why.len() > 0 {
         // Taken back only while it is still the file made here.

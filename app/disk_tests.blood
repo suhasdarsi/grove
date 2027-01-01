@@ -16,6 +16,7 @@ fn bytes_of(text: str) -> Vec<u8> {
 layer Plain: grove.core.Drives needs { grove.core.DriveSys } {
     fn plain(dir: str) -> bool { true }
     fn composed(name: str) -> str { grove.core.compose(name) }
+    fn made_as(path: str) -> str { grove.core.own_name(path) }
     fn claimed(path: str) {}
     fn moved_away(path: str) {}
 }
@@ -25,6 +26,7 @@ layer Plain: grove.core.Drives needs { grove.core.DriveSys } {
 layer Meddled(what: u64, at: str): grove.core.Drives needs { grove.core.DriveSys, std.sys.Fs } {
     fn plain(dir: str) -> bool { true }
     fn composed(name: str) -> str { grove.core.compose(name) }
+    fn made_as(path: str) -> str { grove.core.own_name(path) }
     fn claimed(path: str) {
         // Writes over the claimed name, or moves a file of its own there.
         if what == 1 { let _ = try std.sys.Fs.write(path, bytes_of("- theirs\n")) }
@@ -415,6 +417,7 @@ test "an accented page given back decomposed is one page: found, renamed, and co
 layer Between(what: u64, page: str, copy: str, text: str, seen: str): grove.core.Drives needs { grove.core.DriveSys, std.sys.Fs } {
     fn plain(dir: str) -> bool { grove.core.plain_drive(dir) }
     fn composed(name: str) -> str { grove.core.compose(name) }
+    fn made_as(path: str) -> str { grove.core.own_name(path) }
     fn claimed(path: str) {
         // In Trash the name is one that is free, and a page renamed has one of its own.
         if what == 3 && path.contains("/grove/.recycle/") { let _ = try std.sys.Fs.write(page, bytes_of(text)) }

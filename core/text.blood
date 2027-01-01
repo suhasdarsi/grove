@@ -123,9 +123,6 @@ pub fn trim(s: str) -> view str {
 
 pub fn lower(s: str) -> str { std.text.lower(s) }
 
-/// Same name without regard to case, as page and field names compare.
-pub fn same_name(a: str, b: str) -> bool { a == b || std.text.eq_fold(a, b) }
-
 pub fn first_line(s: str) -> view str { s[0..std.text.find_byte_in(s, 0, s.len(), '\n')] }
 
 /// Only spaces and tabs.

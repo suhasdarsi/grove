@@ -153,20 +153,20 @@ fn App.list_names(mut a: App) {
 fn App.page_names(a: App) -> Vec<str> {
     let out: Vec<str> = []
     let have = Map.new<str, bool>()
-    for p in a.ordered() { let name = a.name(p); have.insert(grove.core.lower(name), true); out.push(name) }
+    for p in a.ordered() { let name = a.name(p); have.insert(grove.core.page_key(name), true); out.push(name) }
     for i in 0..a.g.pages.len() {
         let page = a.g.pages[i]
         page.doc.walk { id, _path =>
             // The block being written is not a link yet: what is half typed names no page.
             if a.edit is .Some(e) { if e.page.to_u64() == i && e.block == id { return } }
             for r in page.doc.at(id).page_refs {
-                if have.contains(grove.core.lower(r)) { continue }
+                if have.contains(grove.core.page_key(r)) { continue }
                 // One name, whichever way each link writes a day.
                 let name = if a.g.find(r) is .Some(p) { a.name(p) } else { r.clone() }
-                have.insert(grove.core.lower(r), true)
+                have.insert(grove.core.page_key(r), true)
                 if !grove.core.same_name(name, r) {
-                    if have.contains(grove.core.lower(name)) { continue }
-                    have.insert(grove.core.lower(name), true)
+                    if have.contains(grove.core.page_key(name)) { continue }
+                    have.insert(grove.core.page_key(name), true)
                 }
                 out.push(name)
             }

@@ -1,0 +1,287 @@
+/// Names of pages and tags written in every way a person, an older Twig or another computer may: one
+/// page each, on this Mac's own disk and, under `tests/disks.py`, on exFAT and FAT32 drives that are
+/// taken out and put in again.
+namespace grove.app
+
+/// Names FAT and exFAT list otherwise than they are typed: letters composing never makes (Bengali
+/// \u{9df}, Devanagari \u{958} and \u{95b} as one letter each), accents in an order of their own, an
+/// accent, Vietnamese, Hangul and an emoji.
+const TYPED: [str; 11] = [
+    "\u{9df}\u{9cb}\u{997}"
+    "\u{958}\u{93f}\u{932}\u{93e}"
+    "\u{95b}\u{93f}\u{932}\u{93e}"
+    "\u{915}\u{93c}\u{93f}\u{932}\u{93e}"
+    "\u{9a1}\u{9bc}\u{9c0} nukta"
+    "Na\u{313}\u{323} order"
+    "Ca\u{301}f\u{e9} both ways"
+    "Caf\u{e9}"
+    "Ti\u{1ebf}ng Vi\u{1ec7}t"
+    "\u{d55c}\u{ae00} \u{b178}\u{d2b8}"
+    "Idea \u{1f4a1} \u{e9}"
+]
+
+/// An assert shows its values only in a test's own body.
+fn expect(got: str, want: str) fails { grove.core.Error } { if got != want { fail grove.core.Error.new("$got, not $want") } }
+
+fn run_disk(args: Vec<str>) needs { World } {
+    let c = std.sys.command("/usr/bin/hdiutil")
+    for x in args { std.sys.arg(mut c, x) }
+    let done: Option<std.sys.Output> = try std.sys.Process.run(c)
+    assert done is .Some(o) && o.status is .Code(0)
+}
+
+/// Takes a drive out and puts it in again, when `at` is one: what macOS remembered of the names
+/// written is gone, and only what is on it is read.
+fn remount(at: str) needs { World } {
+    if !at.starts_with("/") || (try std.sys.Fs.lstat("$at.dmg")) is .Err(_) { return }
+    run_disk(["detach", at.clone()])
+    run_disk(["attach", "-nobrowse", "-mountpoint", at.clone(), "$at.dmg"])
+}
+
+/// Where the names are tried: a drive of their own, or else the home folder.
+fn names_at(home: str, which: str) -> str needs { World } { let t = given("GROVE_TEST_NAMES"); if t.len() > 0 { "$t/$which" } else { "$home/$which" } }
+
+/// Opens the notes at `dir`, as a launch does.
+fn launch_at(dir: str) -> Sit needs { World } fails { grove.core.Error } {
+    for sub in ["pages", "journals"] { grove.core.make_dirs("$dir/$sub")? }
+    let a = open_app(Settings {}, dir, false, "")?
+    a.w = 1280.0
+    a.h = 800.0
+    a.fixed_day = "2026-12-04"
+    a.tick_clock()
+    let h = Sit { a: move a, dir: dir.clone() }
+    h.go()
+    h
+}
+
+fn Sit.put(mut h: Sit, name: str, text: str) needs { World } fails { grove.core.Error } {
+    let p = h.a.page_named(name)
+    h.a.cur = p
+    let _ = h.a.change({ mut d => if d.top.len() == 0 { let _ = d.append(grove.core.ROOT, text, []) } else { d.set_content(d.top[0], text) }; "" })
+    if !h.a.save(true) { fail grove.core.Error.new("not saved: ${h.a.notice}") }
+    h.go()
+}
+
+fn page_files(dir: str) -> u64 needs { World } { let n: u64 = 0; for f in in_folder("$dir/pages") { if f.ends_with(".md") { n += 1 } }; n }
+
+/// What is wrong with the one page of this name, which has a file and holds `text`; "" when nothing.
+fn Sit.wrong(mut h: Sit, name: str, text: str, links: u64) -> str needs { World } {
+    let .Some(p) = h.a.g.find(name) else { return "there is no page" }
+    if !h.a.g.pages[p.to_u64()].has_file() { return "it has no file" }
+    let n: u64 = 0
+    for q in h.a.g.pages { if q.has_file() && grove.core.same_name(q.name, name) { n += 1 } }
+    if n != 1 || h.a.g.clashes.len() != 0 { return "$n pages have it, ${h.a.g.clashes.len()} names clash" }
+    let d = h.a.doc(p)
+    let got = if d.top.len() > 0 { d.at(d.top[0]).content.clone() } else { "" }
+    if got != text { return "it holds “$got”" }
+    let found = h.a.g.backlinks(h.a.name(p)).len()
+    if found != links { return "$found blocks link to it" }
+    let shown = h.a.found("l${h.a.name(p)}").len()
+    if shown != links { return "$shown links to it are shown" }
+    if h.a.g.unopened.len() > 0 { return "${h.a.g.unopened} can't be opened" }
+    ""
+}
+
+/// Renames, and says why not.
+fn Sit.renames(mut h: Sit, from: str, to: str) -> str needs { World } {
+    let p = h.a.g.find(from) ?? NONE
+    h.a.todo.push(.Rename { from: h.a.name(p), to: to.clone(), file: "" })
+    h.go()
+    h.a.notice.clone()
+}
+
+fn Sit.deletes(mut h: Sit, name: str) needs { World } { let p = h.a.g.find(name) ?? NONE; h.a.todo.push(.TrashPage { name: h.a.name(p) }); h.go() }
+
+test "a page of any name is one page after every restart: linked, tagged, renamed, deleted and restored" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let top = names_at(home, "new")
+        for step in 0..6 {
+            for name in TYPED { if (try name_new(top, name, step)) is .Err(e) { assert "$name, step $step: ${e.message}" == "" } }
+            remount(top)
+        }
+        clear_folder(home)
+    } }
+}
+
+/// Every name has a folder of notes of its own, by its place in the list.
+fn folder_of(top: str, name: str) -> str { for i in 0..TYPED.len() { if TYPED[i] == name { return "$top/n$i" } }; top.clone() }
+
+/// What is done between two restarts, each step beginning with a launch.
+fn name_new(top: str, name: str, step: u64) needs { World } fails { grove.core.Error } {
+    let dir = folder_of(top, name)
+    let tag = "T$name"
+    let links = "see [[$name]] #[[$tag]]"
+    // A letter composing never makes, at the end.
+    let other = "$name \u{958}"
+    let h = launch_at(dir)?
+    if step > 0 && step != 4 {
+        let (want, text) = if step == 3 { (other.clone(), "saved again") } else { (name.clone(), if step == 1 { "made" } else { "saved again" }) }
+        expect("opened: ${h.wrong(want, text, 2)}", "opened: ")?
+    }
+    expect("${page_files(dir)} files", if step == 0 { "0 files" } else if step != 4 { "3 files" } else { "2 files" })?
+    match step {
+        0 => {
+            h.put("Link", links)?
+            h.put("2026-12-01", links)?
+            h.put(name, "made")?
+            h.put(tag, "the tag's page")?
+            h.a.toggle_favorite(name)
+            h.go()
+        }
+        1 => {
+            assert h.a.is_favorite(name) && h.a.favorites.len() == 1
+            assert h.a.g.tagged(tag).len() == 2 && h.a.g.find(tag) is .Some(_)
+            h.put(name, "saved again")?
+        }
+        2 => { let _ = h.renames(name, other) }
+        3 => {
+            assert !h.file("pages/Link.md").contains("[[$name]]")
+            let _ = h.renames(other, name)
+            expect("named back: ${h.wrong(name, "saved again", 2)}", "named back: ")?
+            h.deletes(name)
+        }
+        4 => {
+            h.a.todo.push(.LoadTrash)
+            h.go()
+            assert h.a.trash.len() == 1 && grove.core.same_name(h.a.trash[0].page, name)
+            h.a.todo.push(.Restore { file: h.a.trash[0].file.clone(), name: "" })
+            h.go()
+        }
+        _ => expect("${grove.core.list_recycled(dir)?.len()} in Trash", "0 in Trash")?
+    }
+}
+
+test "a page an older Twig or another program made, under its name as typed, is one page too" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let top = names_at(home, "older")
+        // Before the drive is taken out, and after.
+        for out in [false, true] {
+            for name in TYPED { older_file(folder_of("$top/$out", name), name) }
+            if out { remount(top) }
+            for name in TYPED { if (try name_older(folder_of("$top/$out", name), name)) is .Err(e) { assert "$name, out $out: ${e.message}" == "" } }
+        }
+        clear_folder(home)
+    } }
+}
+
+/// As a program that knows nothing of how the drive keeps names writes it.
+fn older_file(dir: str, name: str) needs { World } {
+    for d in ["pages", "journals"] { let _ = try grove.core.make_dirs("$dir/$d") }
+    for f in [("pages/$name.md", "- older\n"), ("pages/Link.md", "- [[$name]]\n"), ("journals/2026_12_01.md", "- [[$name]]\n")] {
+        let (rel, text) = f
+        assert (try std.sys.Fs.write("$dir/$rel", bytes_of(text))) is .Ok(_)
+    }
+}
+
+fn name_older(dir: str, name: str) needs { World } fails { grove.core.Error } {
+    let h = launch_at(dir)?
+    expect("opened: ${h.wrong(name, "older", 2)}", "opened: ")?
+    h.put(name, "saved")?
+    expect("saved: ${h.wrong(name, "saved", 2)}", "saved: ")?
+    expect("${page_files(dir)} files", "2 files")?
+    // Only the case.
+    let upper = std.text.upper(name)
+    if upper != name {
+        let _ = h.renames(name, upper)
+        expect("in capitals: ${h.wrong(upper, "saved", 2)}", "in capitals: ")?
+        expect("${page_files(dir)} files", "2 files")?
+    }
+    let _ = h.renames(upper, "Plain")
+    expect("as Plain: ${h.wrong("Plain", "saved", 2)}", "as Plain: ")?
+    assert h.file("pages/Link.md") == "- [[Plain]]\n" && page_files(dir) == 2
+    let _ = h.renames("Plain", name)
+    expect("named back: ${h.wrong(name, "saved", 2)}", "named back: ")?
+    h.deletes(name)
+    assert page_files(dir) == 1
+    let list = grove.core.list_recycled(dir)?
+    assert list.len() == 1
+    h.a.todo.push(.LoadTrash)
+    h.go()
+    h.a.todo.push(.Restore { file: list[0].file.clone(), name: "" })
+    h.go()
+    expect("restored: ${h.wrong(name, "saved", 2)}", "restored: ")?
+    expect("${page_files(dir)} files", "2 files")?
+}
+
+test "two files listed by one name are both read, and neither is written for the other" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let top = names_at(home, "listed")
+        for d in ["pages", "journals"] { grove.core.make_dirs("$top/$d")? }
+        // FAT32 takes these for two files, and lists both as the second; other drives for one.
+        let (one, two) = ("\u{958}\u{93f}", "\u{915}\u{93c}\u{93f}")
+        assert (try std.sys.Fs.write("$top/pages/$one.md", bytes_of("- one\n"))) is .Ok(_)
+        assert (try std.sys.Fs.write("$top/pages/$two.md", bytes_of("- two\n"))) is .Ok(_)
+        let count = page_files(top)
+        for out in [false, true] {
+            let h = launch_at(top)?
+            let texts = [if p.doc.top.len() > 0 { p.doc.at(p.doc.top[0]).content.clone() } else { "" } for p in h.a.g.pages if p.has_file()]
+            texts.sort()
+            // Once ejected, macOS opens one of the two on exFAT by no name.
+            if out && h.a.g.unopened.len() > 0 { assert texts.len() == 1 && texts[0] == "two" && h.a.notice.starts_with("macOS can't open") }
+            else if count == 1 { assert texts.len() == 1 && texts[0] == "two" && h.a.g.clashes.len() == 0 }
+            else {
+                assert texts.len() == 2 && texts[0] == "one" && texts[1] == "two"
+                assert h.a.g.clashes.len() == 1
+                // Nothing is done by that name, as it may mean either.
+                for n in ["\u{958}\u{93f}", "\u{915}\u{93c}\u{93f}"] {
+                    assert h.renames(n, "Plain").contains("is 2 files")
+                    h.deletes(n)
+                }
+            }
+            assert page_files(top) == count && h.a.g.find("Plain") is .None
+            remount(top)
+        }
+        clear_folder(home)
+    } }
+}
+
+test "a page macOS lists and can't open is said, and no other is made beside it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let t = given("GROVE_TEST_NAMES")
+        if t.len() == 0 { return }
+        let dir = "$t/foreign"
+        // exFAT opens it all the same, as one page of its name.
+        let opens = (try std.sys.Fs.read("$dir/pages/Ren\u{f3}.md")) is .Ok(_)
+        let h = launch_at(dir)?
+        if opens { assert h.wrong("Ren\u{f3}", "theirs", 0) == ""; return }
+        assert h.a.notice.starts_with("macOS can't open Ren\u{f3} on this drive")
+        h.page("Ren\u{f3}")
+        h.a.cur = h.a.page
+        let _ = h.a.change({ mut d => let _ = d.append(grove.core.ROOT, "ours", []); "" })
+        assert !h.a.save(true)
+        assert page_files(dir) == 1 && in_folder("$dir/pages").len() == 1
+        clear_folder(home)
+    } }
+}
+
+test "a name is composed as macOS composes it, and compares however it is written" {
+    provide { World } {
+        // Each letter with each of some marks, in both orders: Latin, Greek, Cyrillic, Indic. Marks newer
+        // than macOS's file names (Unicode 3.2) are left out.
+        let text = ""
+        for a in 0x41..0x9FE {
+            if a >= 0x350 && a < 0x370 || a >= 0x487 && a < 0x488 || a >= 0x500 && a < 0x900 { continue }
+            text = ""
+            std.text.push_scalar(mut text, a.to_u32())
+            for m in [0x301u32, 0x323, 0x313, 0x93C, 0x9BC, 0x9BE, 0x1161, 0x11A8] {
+                std.text.push_scalar(mut text, m)
+                std.text.push_scalar(mut text, a.to_u32())
+            }
+            assert grove.core.composed_name(text) == grove.core.compose(text)
+        }
+        for name in TYPED { assert grove.core.composed_name(name) == grove.core.compose(name) }
+    }
+    for x in [("Caf\u{e9}", "CAFE\u{301}"), ("\u{958}", "\u{915}\u{93c}"), ("\u{958}\u{93f}", "\u{915}\u{93f}\u{93c}"), ("a\u{313}\u{323}", "\u{1ea1}\u{313}"), ("\u{d55c}", "\u{1112}\u{1161}\u{11ab}")] {
+        let (a, b) = x
+        assert grove.core.same_name(a, b) && grove.core.same_name(b, a) && grove.core.page_key(a) == grove.core.page_key(b)
+    }
+    // Other names stay other names.
+    for x in [("Cafe", "Caf\u{e9}"), ("a\u{301}\u{300}", "a\u{300}\u{301}"), ("\u{915}", "\u{958}"), ("\u{930}\u{93e}\u{92e}", "\u{930}\u{92e}\u{93e}")] {
+        let (a, b) = x
+        assert !grove.core.same_name(a, b) && grove.core.page_key(a) != grove.core.page_key(b)
+    }
+}
