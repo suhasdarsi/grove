@@ -131,6 +131,8 @@ longer lose or misreport anything.
   type. Nothing is saved until something is written.
 - Open tasks names a journal as the journal itself is named, in the date format
   you chose.
+- Twig takes the keyboard from the moment it opens. It ignored every key until
+  its window was clicked once.
 - Text that comes several letters at once, as automation tools send it, arrives
   whole in titles, search and other one-line boxes. Only the first letter did.
   Accents by dead keys and input methods work there too.

@@ -1,4 +1,4 @@
-<!-- commit: b6fe063 -->
+<!-- commit: 1d08db7 -->
 # twig (repo grove) — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -17,6 +17,7 @@
 - Speed beside the last Go version (needs go; nothing else busy): `python3 tests/against_go.py [--runs N] [--sizes N,..]`; its Go half is `tests/go/`
 - Search speed on 100,000 blocks: `python3 tests/search_time.py [--app P]`
 - Menu bar, real AppKit menus with no window: `python3 tests/menus.py`. What macOS is told for VoiceOver, likewise: `python3 tests/screen_reader.py`. Pictures pasted and dropped, likewise: `python3 tests/pictures.py`
+- Keys typed at the real app, unseen, with no click: `python3 tests/keys.py [--app P]`
 - Concurrency and memory, black box: `python3 tests/memory.py P [--large N]` (`ONLY=<part of a test's name>`; also under `tests/disks.py --`)
 - Package: `python3 packaging/package.py --out D`; then `python3 tests/update.py D [--from Grove.app]...` (published apps to update from)
 - Run (opens a window: not for agents): `blood run grove.app.main --release`
@@ -59,6 +60,7 @@
 - UI: system sans; note bodies and code may be Paper Mono.
 - Single-row relayout while typing, undoing and redoing words (`rows.blood`, `retype`); `layout_tests` compares it with a full layout.
 - Enter after a new page's name writes in a block that is not yet the page's (`App.blank`): keep or compare a page by `page_doc`, not `doc`.
+- The toolkit drops every key unless a view has its own focus: `Msg.Tick` asks for it, first after the first frame (`turn`).
 - The toolkit gives only a key event's first letter unless `takes_text` says that text is typed.
 - `Block.text_tags` is filled by `derive`: after changing a block's text, `set_content` or `touch` it.
 - A `Name: value` line is a field only where a tag on its block/page defines it. Tag chips use NBSP.

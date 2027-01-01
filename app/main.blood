@@ -95,6 +95,8 @@ fn set_fonts(mut r: ui.app.Runner<Win, Msg>, mut a: App, folder: str) needs { ui
 /// Everything between two turns of the window: the disk's work, the clipboard, the widths and
 /// pictures still missing, and the frame itself.
 fn turn(mut r: ui.app.Runner<Win, Msg>, mut s: Shown, mut jobs: Jobs, folder: str) needs { World, ui.WindowHost, NativeSys } {
+    // Nothing can be given the keys before it is drawn, and the first tick is a while after that.
+    if !s.keyed { s.keyed = r.send(mut s, .Main, Msg.Tick, { mut s, move m, mut c => on(mut s, move m, mut c) }) }
     jobs.turn(mut s.app)
     s.working = jobs.busy()
     for e in s.app.settle() {
@@ -214,6 +216,8 @@ fn run_window() needs { World, ui.WindowHost, NativeSys } fails { grove.core.Err
     s.app.take_over_agent()
     let looked = s.app.now
     let jobs = Jobs {}
+    // The first turn only draws: waiting in it, it would lose the keys pressed meanwhile.
+    r.wake_now()
     loop {
         if !r.next(mut s, { s, mut sh => shell(s, mut sh, w, h, origin) }, { _w, s, mut v => draw(s, mut v) }, { mut s, move m, mut c => on(mut s, move m, mut c) }) { break }
         s.app.tick()

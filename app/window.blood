@@ -70,7 +70,12 @@ pub struct Shown {
     features: str = ""
     working: bool = false
     closing: bool = false
+    /// Whether the keys were asked for since the window came up.
+    keyed: bool = false
 }
+
+/// The one thing in the window that is given keys.
+const SHEET: str = "window"
 
 fn key_name(k: ui.KeyIn) -> str {
     match k {
@@ -84,7 +89,7 @@ fn key_name(k: ui.KeyIn) -> str {
 
 pub fn draw(s: Shown, mut v: ui.View<Msg>) {
     let a = s.app
-    v.stack("window", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(a.look.pal.surface.color()) }) }) { mut v =>
+    v.stack(SHEET, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(a.look.pal.surface.color()) }) }) { mut v =>
         for n in 0..a.frame.layers.len() { 
             // The first layer is the window's own ground.
             let t = if n >= a.frame.menu_at { s.fades.menu } else if n > 0 && n < a.frame.note_end { s.fades.note } else { 1.0 }
@@ -189,7 +194,7 @@ fn Shown.picture(mut s: Shown, name: str, ink: Ink) -> Option<Vec<u8>> {
     .None
 }
 
-pub fn on(mut s: Shown, move m: Msg, mut _c: ui.Cmds<Msg>) {
+pub fn on(mut s: Shown, move m: Msg, mut c: ui.Cmds<Msg>) {
     match move m {
         .Down { x, y, clicks, shift, cmd } => { s.held = true; s.app.press(x, y, clicks, shift, cmd) }
         .Other { x, y } => s.app.press_other(x, y)
@@ -200,7 +205,11 @@ pub fn on(mut s: Shown, move m: Msg, mut _c: ui.Cmds<Msg>) {
         .Press { key } => s.app.key(key)
         .Typed { text } => s.app.text(text)
         .Composing { text } => s.app.compose(text)
-        .Tick => {}
+        // The toolkit drops a key unless something in the window has its focus, which otherwise only
+        // a press of the mouse gives. Asked for each time, so that it comes back if it is ever lost;
+        // where it is there already this does nothing. It is the toolkit's own focus: macOS, and so
+        // any other app, is asked for nothing.
+        .Tick => c.focus(ui.key(SHEET))
         .Close => s.closing = true
     }
 }

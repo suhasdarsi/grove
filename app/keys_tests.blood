@@ -1,0 +1,223 @@
+/// The keys reach Twig from the moment its window is there, with no press of the mouse first: what
+/// the window's host sends, through the toolkit's own window, to the note. With no window on screen.
+namespace grove.app
+
+/// The window's app and its window, turned as `run_window` turns them.
+struct Desk { r: ui.app.Runner<Win, Msg>, s: Shown, jobs: Jobs }
+
+/// `asks` is whether it asks for the keys, as it does.
+fn desk(dir: str, asks: bool = true) -> Desk needs { World, std.sys.Env.TestControl, ui.WindowHost, NativeSys } fails { grove.core.Error } {
+    std.sys.Env.Test.set("GROVE_GRAPH", dir)
+    let s = Shown { app: launch()?, still: true, keyed: !asks }
+    let r = ui.app.Runner.open_headless<Win, Msg>()
+    r.set_quit_policy(.Explicit)
+    r.set_idle_wait_ms(0)
+    let d = Desk { r: move r, s: move s, jobs: Jobs {} }
+    d.go()
+    d
+}
+
+fn end_desk(move d: Desk) needs { World, ui.WindowHost } {
+    let Desk { r, jobs, .. } = move d
+    end_jobs(move jobs)
+    r.close()
+}
+
+/// One turn of the window.
+fn Desk.go(mut d: Desk) needs { World, ui.WindowHost, NativeSys } {
+    let _ = d.r.next(mut d.s, { s, mut sh => shell(s, mut sh, 1280.0, 800.0) }, { _w, s, mut v => draw(s, mut v) }, { mut s, move m, mut c => on(mut s, move m, mut c) })
+    turn(mut d.r, mut d.s, mut d.jobs, fonts_dir())
+}
+
+/// Something the host tells the window, then the turn that takes it.
+fn Desk.host(mut d: Desk, kind: u32, mods: u64, a: i64, b: i64) needs { World, ui.WindowHost, NativeSys } {
+    assert ui.WindowHost.post_event(d.r.window_handle(.Main), kind.to_u64(), mods, a, b) != 0
+    d.go()
+}
+
+const COMMAND: u64 = 1
+const SHIFTED: u64 = 2
+/// The keys as the host numbers them.
+const ENTER: i64 = 13
+const TAB: i64 = 9
+const ESCAPE: i64 = 27
+const UP: i64 = 63232
+const KEY_K: i64 = 107
+const KEY_N: i64 = 110
+
+fn Desk.key(mut d: Desk, code: i64, mods: u64 = 0) needs { World, ui.WindowHost, NativeSys } { d.host(ui.engine.EV_KEY, mods, code, 0) }
+
+fn Desk.type(mut d: Desk, words: str) needs { World, ui.WindowHost, NativeSys } {
+    let letters: [u8] = words
+    for b in letters { d.host(ui.engine.EV_TEXT, 0, 0, b.to_i64()) }
+}
+
+/// A tick, which otherwise comes when it is time.
+fn Desk.tick(mut d: Desk) needs { World, ui.WindowHost, NativeSys } {
+    let _ = d.r.send(mut d.s, .Main, Msg.Tick, { mut s, move m, mut c => on(mut s, move m, mut c) })
+    d.go()
+}
+
+fn Desk.mouse(mut d: Desk, kind: u32, x: f32, y: f32) needs { World, ui.WindowHost, NativeSys } { d.host(kind, 0, (x * 16.0).to_i64(), (y * 16.0).to_i64()) }
+
+/// Where a block's first letter is.
+fn Desk.place(d: Desk, words: str) -> (f32, f32) {
+    let (left, _) = d.s.app.column()
+    for r in d.s.app.rows { if r.kind == .Block && d.s.app.text_of(r.page, r.block).starts_with(words) { return (left + r.tx + 1.0, r.y + r.ty + 8.0) } }
+    (0.0, 0.0)
+}
+
+fn Desk.picked(d: Desk) -> str { match d.s.app.edit { .Some(e) => e.input.chosen(), .None => "(none)" } }
+
+fn Desk.pixels(mut d: Desk) -> Vec<u8> needs { ui.WindowHost } {
+    let px: Vec<u8> = []
+    let _ = d.r.with_window(.Main) { mut w => px = Vec.filled(w.pixel_size().byte_len(), 0u8); let _ = w.read_pixels(mut px) }
+    px
+}
+
+fn Desk.title(d: Desk) -> str { match d.s.app.typing { .Some(t) => t.input.text.clone(), .None => "(none)" } }
+
+fn Desk.sought(d: Desk) -> str { match d.s.app.menu { .Some(m) => m.input.text.clone(), .None => "(none)" } }
+
+fn Desk.file(mut d: Desk, dir: str, rel: str) -> str needs { World } {
+    let _ = d.s.app.save(true)
+    match try grove.core.read_file("$dir/$rel") { .Ok(b) => grove.core.text_of(b), .Err(_) => "(none)" }
+}
+
+test "from launch every key works with no click, and none acts twice" {
+    provide { World } { provide { ui.WindowHost, NativeSys } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, named_pages())?
+        let d = desk(h.dir)?
+        defer end_desk(move d)
+        d.key(KEY_N, COMMAND)
+        assert d.title() == "Untitled"
+        d.type("Plans")
+        assert d.title() == "Plans"
+        d.key(ENTER)
+        d.type("one")
+        d.key(ENTER)
+        d.type("two")
+        d.key(TAB)
+        assert d.file(h.dir, "pages/Plans.md") == "- one\n\t- two\n"
+        d.key(TAB, SHIFTED)
+        d.key(UP)
+        d.type("s")
+        assert d.file(h.dir, "pages/Plans.md") == "- ones\n- two\n"
+        d.key(ESCAPE)
+        assert d.s.app.edit is .None
+        d.key(KEY_K, COMMAND)
+        d.type("kept")
+        assert d.sought() == "kept"
+        d.key(ESCAPE)
+        assert d.s.app.menu is .None
+        clear_folder(home)
+    } } }
+}
+
+test "the keys are there after another app, a new size, and a command from the menu bar or a screen reader" {
+    provide { World } { provide { ui.WindowHost, NativeSys } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, named_pages())?
+        let d = desk(h.dir)?
+        defer end_desk(move d)
+        // Another app in front and back again, before any key and with a name half typed.
+        d.host(ui.engine.EV_BLUR, 0, 0, 0)
+        d.host(ui.engine.EV_FOCUS, 0, 0, 0)
+        d.key(KEY_N, COMMAND)
+        d.type("Pl")
+        d.host(ui.engine.EV_BLUR, 0, 0, 0)
+        d.tick()
+        d.host(ui.engine.EV_FOCUS, 0, 0, 0)
+        d.type("an")
+        assert d.title() == "Plan"
+        d.host(ui.engine.EV_RESIZE, 0, 900 * 16, 600 * 16)
+        d.type("s")
+        assert d.title() == "Plans"
+        d.key(ESCAPE)
+        d.s.app.choose_in_bar("newPage")
+        d.go()
+        d.type("Bar")
+        assert d.title() == "Bar"
+        d.key(ESCAPE)
+        d.s.app.listens = true
+        d.go()
+        let id = ""
+        for n in d.s.app.nodes() { if n.kind == "button" && n.name.starts_with("Search") { id = n.id.clone() } }
+        d.s.app.asked_for("press\t$id")
+        d.go()
+        d.type("kept")
+        assert d.sought() == "kept"
+        clear_folder(home)
+    } } }
+}
+
+test "a first launch, with no notes folder chosen, has the keys too" {
+    provide { World } { provide { ui.WindowHost, NativeSys } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let d = desk("")?
+        defer end_desk(move d)
+        d.key(KEY_N, COMMAND)
+        d.type("First")
+        d.key(ENTER)
+        d.type("words")
+        assert d.file("$home/Documents/Grove", "pages/First.md") == "- words\n"
+        clear_folder(home)
+    } } }
+}
+
+test "asking for the keys leaves a click, a drag and what is chosen as they are" {
+    provide { World } { provide { ui.WindowHost, NativeSys } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Old.md", "- kept words here\n")])?
+        let d = desk(h.dir)?
+        defer end_desk(move d)
+        d.s.app.show(Place { screen: .Page, name: "Old" })
+        d.go()
+        let (x, y) = d.place("kept")
+        // A tick comes at every moment of it.
+        d.mouse(ui.engine.EV_MOVE, x, y)
+        d.mouse(ui.engine.EV_DOWN, x, y)
+        d.tick()
+        d.mouse(ui.engine.EV_MOVE, x + 30.0, y)
+        d.tick()
+        let some = d.picked()
+        d.mouse(ui.engine.EV_MOVE, x + 400.0, y)
+        d.tick()
+        d.mouse(ui.engine.EV_UP, x + 400.0, y)
+        d.tick()
+        assert some.len() > 0 && some.len() < 15 && d.picked() == "kept words here"
+        // Let go of, moving chooses nothing.
+        d.mouse(ui.engine.EV_MOVE, x + 30.0, y)
+        assert d.picked() == "kept words here"
+        d.type("new")
+        assert d.file(h.dir, "pages/Old.md") == "- new\n"
+        // Two clicks are still two, with a tick between.
+        d.mouse(ui.engine.EV_MOVE, x, y)
+        for _ in 0..2 { d.mouse(ui.engine.EV_DOWN, x, y); d.tick(); d.mouse(ui.engine.EV_UP, x, y) }
+        assert d.picked() == "new"
+        clear_folder(home)
+    } } }
+}
+
+test "having the keys draws no ring of the toolkit's own" {
+    provide { World } { provide { ui.WindowHost, NativeSys } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, named_pages())?
+        let d = desk(h.dir, false)?
+        defer end_desk(move d)
+        for _ in 0..3 { d.go() }
+        let before = d.pixels()
+        d.go()
+        d.go()
+        assert before.len() > 0 && d.pixels() == before
+        d.s.keyed = false
+        d.go()
+        d.go()
+        assert d.pixels() == before
+        d.key(KEY_N, COMMAND)
+        d.go()
+        assert d.title() == "Untitled" && d.pixels() != before
+        clear_folder(home)
+    } } }
+}
