@@ -4,7 +4,10 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [0.36.0] - Unreleased
+## [0.36.0] - 2027-01-01
+
+Twig has a new look, and what you type is never lost when a page changes on
+disk.
 
 ### Changed
 
