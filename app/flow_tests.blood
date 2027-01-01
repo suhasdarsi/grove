@@ -87,9 +87,11 @@ fn people() -> Vec<(str, str)> {
 
 /// The drive these tests are to run on, or nothing. Asked of a program, as the test's own
 /// environment starts empty.
-fn test_disk() -> str needs { World } {
+fn test_disk() -> str needs { World } { given("GROVE_TEST_DISK") }
+
+fn given(name: str) -> str needs { World } {
     let c = std.sys.command("/usr/bin/printenv")
-    std.sys.arg(mut c, "GROVE_TEST_DISK")
+    std.sys.arg(mut c, name)
     let done: Option<std.sys.Output> = try std.sys.Process.run(c)
     match done { .Some(out) => grove.core.trim(out.stdout).to_owned(), .None => "" }
 }

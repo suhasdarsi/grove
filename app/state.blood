@@ -80,8 +80,9 @@ pub enum What {
 }
 
 /// `was` is what the line held when it was opened: what it is written over only while the page
-/// still holds it.
-pub struct Typing { what: What, input: Input, problem: str = "", was: str = "" }
+/// still holds it. `over` is the value another program put there since something was typed: then
+/// only Enter writes, and any other way out keeps what was typed in grove/bak.
+pub struct Typing { what: What, input: Input, problem: str = "", was: str = "", over: Option<str> = .None }
 
 /// The page a line being typed is over, when it is over one.
 fn What.page(w: What) -> Option<u32> {
@@ -116,6 +117,8 @@ pub enum Effect {
     OpenUrl { url: str }
     Reveal { path: str }
     Quit
+    /// Keeps a line that has no place to be saved to, with a copy of its page, and says where.
+    KeepTyped { rel: str, page: Vec<u8>, what: str, text: str, why: str }
     Save { all: bool }
     /// `file` is the one the page had under the name it gets back, "" for one after its name.
     Rename { from: str, to: str, file: str }
@@ -403,6 +406,11 @@ pub struct App {
     pub chord: str = ""
     pub notice: str = ""
     pub notice_until: i64 = 0
+    /// What was said of something typed that could not be saved, or waits for Enter: it stays
+    /// until it is put away, before whatever else there is to say.
+    lasting: str = ""
+    /// A line typed could not even be kept aside: its notice is all there is of it.
+    unkept: bool = false
     /// What the notice's Undo brings back; none when it has no Undo.
     pub trashed: Option<Trashed> = .None
     pub trash: Vec<grove.core.Recycled> = []
@@ -489,12 +497,22 @@ fn App.widths_learned(mut a: App) {
 }
 
 pub fn App.say(mut a: App, text: str) {
-    a.notice = text.clone()
-    a.notice_until = a.now + NOTICE_MS
+    let first = a.lasting.len() > 0
+    a.notice = if first { "${a.lasting} $text" } else { text.clone() }
+    a.notice_until = if first { STAYS } else { a.now + NOTICE_MS }
     a.trashed = .None
 }
 
-fn App.drop_lasting_notice(mut a: App) { if a.notice_until == STAYS { a.notice = ""; a.notice_until = 0 } }
+/// Says what must not be missed, beside anything said so already.
+fn App.say_lasting(mut a: App, text: str) {
+    let all = if a.lasting.len() > 0 { "${a.lasting} $text" } else { text.clone() }
+    a.lasting = ""
+    a.say(all)
+    a.lasting = move all
+    a.notice_until = STAYS
+}
+
+fn App.drop_lasting_notice(mut a: App) { a.lasting = ""; if a.notice_until == STAYS { a.notice = ""; a.notice_until = 0 } }
 
 fn App.doc(a: App, p: u32) -> view grove.core.Doc { a.g.pages[p.to_u64()].doc }
 
@@ -903,7 +921,17 @@ fn App.do_op(mut a: App, op: str, b: u32, offset: i64 = 0, content: str = "") ->
     a.change({ mut d => try { d.apply(grove.core.Op { op: op.clone(), at: at.clone(), offset, content: content.clone() })?; "" } catch { e => e.message.clone() } })
 }
 
+/// Whether a line being typed waits for Enter or Escape, its value changed on disk: undo and
+/// redo would take its block from under it. Says so.
+fn App.waiting(mut a: App) -> bool {
+    let .Some(t) = a.typing.clone() else { return false }
+    if t.over is .None { return false }
+    a.say("${a.typed_into(t.what)} changed on disk while you typed it; press Enter or Escape first.")
+    true
+}
+
 pub fn App.undo_step(mut a: App) {
+    if a.waiting() { return }
     while a.undo.try_pop() is .Some(s) {
         if !a.may_write(s) { continue }
         if s.removal {
@@ -947,6 +975,7 @@ fn App.rename_again(mut a: App) {
 }
 
 pub fn App.redo_step(mut a: App) {
+    if a.waiting() { return }
     while a.redo.try_pop() is .Some(s) {
         if !a.may_write(s) { continue }
         let now = a.turn_back(move s)

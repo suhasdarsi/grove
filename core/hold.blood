@@ -48,13 +48,58 @@ pub fn rename_new(from: str, to: str) needs { std.sys.Fs, Moves, Drives } fails 
     // Another program's now.
     if !still { fail std.sys.IoError { path: to.clone(), kind: .Exists } }
     if (try std.sys.Fs.rename(from, to)) is .Err(e) {
+        if crossed(e) {
+            if (try move_across(from, to)) is .Ok(_) { return }
+        }
         if (try std.sys.Fs.lstat(to)) is .Ok(now) { if now.len == 0 && same_file_as(claim, now) { let _ = try std.sys.Fs.remove(to) } }
         fail e.clone()
     }
 }
 
+/// Whether a move was refused because its two places are on different volumes: pages/ or journals/
+/// can be on another than grove/, by a link or a volume mounted there.
+fn crossed(e: std.sys.IoError) -> bool { if e.kind is std.sys.IoKind.Other { code } { code == std.os.EXDEV } else { false } }
+
+/// Moves `from` onto `to`, an empty file claimed for it, where no rename can: on another volume.
+/// The whole file is copied first, on the disk for certain, and the old one goes only once it is
+/// seen to hold what was copied: stopped anywhere, one of them is whole. On an error `from` stays
+/// and `to` goes.
+pub fn move_across(from: str, to: str) needs { std.sys.Fs, Moves, Drives } fails { Error } {
+    let (pid, n) = std.sys.Fs.temp_seed("grove")
+    let tmp = std.path.join(parent_dir(to), ".grove-$pid-$n-copy.tmp")
+    try {
+        let info = std.sys.Fs.lstat(from)?
+        let _ = put_back(from, info, tmp)?
+    } catch { e => { remove_claim(to); fail io_error(e) } }
+    let free = match try std.sys.Fs.lstat(to) { .Ok(st) => st.kind == std.sys.FileKind.File && st.len == 0, .Err(_) => false }
+    // Another program's now.
+    if !free { drop_file(tmp); fail changed_error() }
+    if (try std.sys.Fs.rename(tmp, to)) is .Err(e) { drop_file(tmp); remove_claim(to); fail io_error(e) }
+    let _ = try std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(parent_dir(to)))
+    Drives.claimed(to)
+    // Taken out of the way in one step, so that a save made meanwhile is seen, not removed.
+    let aside = match try beside_name(from) { .Ok(a) => a.clone(), .Err(e) => { drop_file(to); fail e.clone() } }
+    if (try std.sys.Fs.rename(from, aside)) is .Err(e) { drop_file(to); remove_claim(aside); fail io_error(e) }
+    Drives.moved_away(from)
+    let why = if !same_content(aside, to) { Option.Some(changed_error()) } else { match try std.sys.Fs.remove(aside) { .Ok(_) => Option<Error>.None, .Err(e) => Option.Some(io_error(e)) } }
+    let .Some(e) = why else { return }
+    if (try rename_new(aside, from)) is .Err(_) { fail Error { message: "changed on disk and could not be put back; their version is in $aside", kind: .Changed } }
+    drop_file(to)
+    fail e.clone()
+}
+
+/// Whether two files, or two links, are the same.
+priv fn same_content(a: str, b: str) -> bool needs { std.sys.Fs } {
+    let .Ok(one) = try std.sys.Fs.lstat(a) else { return false }
+    let .Ok(other) = try std.sys.Fs.lstat(b) else { return false }
+    if one.kind != other.kind { return false }
+    if one.kind == std.sys.FileKind.Symlink { return (std.sys.Fs.read_link(a) ?? "") == (std.sys.Fs.read_link(b) ?? "?") }
+    let .Ok(data) = try std.sys.Fs.read(a) else { return false }
+    holds(b, data)
+}
+
 /// Removes a folder of Trash named by a number, only if it is empty.
-priv fn remove_numbered(dir: str) needs { std.sys.Fs } {
+fn remove_numbered(dir: str) needs { std.sys.Fs } {
     let name = std.path.file_name_in(std.path.host_flavor(), dir) ?? ""
     if name.len() > 0 && all_digits(name) { remove_empty_dir(dir) }
 }
@@ -230,7 +275,7 @@ priv fn restore_held(page: str, held: str) needs { std.sys.Fs } {
     if (try std.sys.Fs.rename(held, page)) is .Ok(_) { return }
     // Trash is on another volume than the page.
     let .Ok(data) = try std.sys.Fs.read(held) else { return }
-    if (try std.sys.Fs.write(page, data.clone())) is .Ok(_) { let _ = try std.sys.Fs.remove(held) }
+    if (try write_atomic(page, data)) is .Ok(_) { let _ = try std.sys.Fs.remove(held) }
 }
 
 /// Stands in for a swap: what is at `path` is moved to a name of its own, and `from` moved to
@@ -250,8 +295,8 @@ priv fn hold_swap(from: str, path: str, page: str) -> Moved needs { std.sys.Fs, 
 priv fn move_by_hand(from: str, path: str, move held: str) -> Moved needs { std.sys.Fs, Moves, Drives } {
     let spare = ""
     if (try std.sys.Fs.rename(path, held)) is .Err(e) {
-        if e.kind is std.sys.IoKind.Other { code } {
-            if code != std.os.EXDEV {
+        if e.kind is std.sys.IoKind.Other { .. } {
+            if !crossed(e) {
                 remove_claim(held)
                 return not_moved(io_error(e))
             }
@@ -289,12 +334,12 @@ priv fn keep_replaced(held: str, of: str) needs { std.sys.Fs } {
         let moved = try std.sys.Fs.rename(held, full)
         let done = moved is .Ok(_)
         // The page is on another volume than Trash.
-        if moved is .Err(e) { if e.kind is std.sys.IoKind.Other { code } { if code == std.os.EXDEV {
+        if moved is .Err(e) { if crossed(e) {
             if (try { let data = read_file(held)?; write_atomic(full, data.view_of())? }) is .Ok(_) {
                 let _ = try std.sys.Fs.remove(held)
                 done = true
             }
-        } } }
+        } }
         if done {
             remove_numbered(parent_dir(held))
             return

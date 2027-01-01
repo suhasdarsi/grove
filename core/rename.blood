@@ -284,8 +284,8 @@ priv fn prune_kept(keep: str) needs { std.sys.Fs, std.sys.Clock, Drives } {
 
 /// Moves a file into `keep` under a name after `page`'s, cut short so a long one still fits. A
 /// routine copy is dated, for [[prune_kept]]; another program's version is not.
-priv fn keep_aside(src: str, page: str, keep: str, routine: bool) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
-    std.sys.Fs.make_dir_all(keep)?
+priv fn keep_aside(src: str, page: str, keep: str, routine: bool) -> str needs { std.sys.Fs, std.sys.Clock, Moves, Drives } fails { Error } {
+    make_dirs(keep)?
     let base = without_md(std.path.file_name_in(std.path.host_flavor(), page) ?? "").to_owned()
     if base.len() > 100 {
         let cut: u64 = 100
@@ -301,16 +301,16 @@ priv fn keep_aside(src: str, page: str, keep: str, routine: bool) -> str needs {
             true
         } catch {
             e => {
-                if e.kind != std.sys.IoKind.Exists { fail e }
+                if e.kind != std.sys.IoKind.Exists { fail io_error(e) }
                 false
             }
         }
         if !made { continue }
-        try { std.sys.Fs.rename(src, kept)? } catch {
-            e => {
-                drop_file(kept)
-                fail e
-            }
+        if (try std.sys.Fs.rename(src, kept)) is .Err(e) {
+            // The page is on another volume than grove/.
+            if crossed(e) { move_across(src, kept)?; break kept }
+            drop_file(kept)
+            fail io_error(e)
         }
         break kept
     }
@@ -325,19 +325,12 @@ priv fn remove_checked(path: str, want: [u8]) needs { std.sys.Fs } fails { Error
 /// it: what an editor writes through a file it already has open then lands in the kept one. A
 /// file that changed is put back, never over one made there since. A symbolic link is checked
 /// through and removed itself.
-fn remove_if_holds(path: str, want: [u8], keep: str) needs { std.sys.Fs, std.sys.Clock, Moves } fails { Error } {
+fn remove_if_holds(path: str, want: [u8], keep: str) needs { std.sys.Fs, std.sys.Clock, Moves, Drives } fails { Error } {
     let st = try { std.sys.Fs.lstat(path)? } catch { e => fail io_error(e) }
     if st.kind == std.sys.FileKind.Symlink || keep.len() == 0 { return remove_checked(path, want)? }
-    let kept = match try keep_aside(path, path, keep, true) {
-        .Ok(k) => k.clone(),
-        .Err(e) => {
-            // Nowhere on this disk to keep it: check, then remove.
-            if e.kind is std.sys.IoKind.Other { code } { if code == std.os.EXDEV { return remove_checked(path, want)? } }
-            fail io_error(e)
-        }
-    }
+    let kept = keep_aside(path, path, keep, true)?
     if holds(kept, want) { return }
-    if (try Moves.publish(kept, path)) is .Err(_) {
+    if (try rename_new(kept, path)) is .Err(_) {
         if (try keep_aside(kept, path, keep, false)) is .Ok(again) { kept = again.clone() }
         fail set_aside_error(kept)
     }
