@@ -4,7 +4,7 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [0.35.0] - 2026-12-29
+## [0.35.0] - 2027-01-01
 
 Twig can be a memory your AI agents share, and programs writing at once no
 longer lose or misreport anything.
