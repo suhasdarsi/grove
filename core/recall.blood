@@ -47,10 +47,11 @@ priv fn filler(w: str) -> bool {
     }
 }
 
-/// The words of a question, without case or the punctuation around them.
+/// The words of a question, without case or the punctuation around them, their accents as in
+/// [[page_key]]: whatever they are looked for in is made one too.
 pub fn query_words(text: str) -> Vec<str> {
     let all: Vec<str> = []
-    for raw in std.text.split_whitespace(lower(text)) {
+    for raw in std.text.split_whitespace(page_key(text)) {
         let w = raw.clone()
         // Only ASCII marks: a letter of more bytes is never cut.
         while w.len() > 0 && w.byte(0) < 0x80 && "\"'([{.,;:!?".contains(w[0..1].clone()) { w = w[1..].clone() }
@@ -122,7 +123,7 @@ priv fn whole_of(f: Fact) -> str {
 priv fn newest_first(mut facts: Vec<Fact>, words: Vec<str>) -> Vec<Fact> {
     let keyed: Vec<(u64, str, u64)> = []
     for i in 0..facts.len() {
-        let text = lower(whole_of(facts[i]))
+        let text = page_key(whole_of(facts[i]))
         let hits: u64 = 0
         for w in words { if has_word(text, w) { hits += 1 } }
         keyed.push((hits, facts[i].added.clone(), i))
@@ -167,7 +168,7 @@ pub fn recall(g: Graph, q: Asked) -> Recalled needs { Drives } {
             if names_match(e.name, e.aliases, project) { boost = 60 }
             else {
                 let from = "project ${page_key(q.project)}"
-                for f in facts { if lower(f.source).contains(from) { boost = 15; break } }
+                for f in facts { if page_key(f.source).contains(from) { boost = 15; break } }
                 for r in refs_of(g.pages[e.page.to_u64()].doc) { if project_names.contains(page_key(r)) { boost += 20; break } }
             }
         }
@@ -177,9 +178,9 @@ pub fn recall(g: Graph, q: Asked) -> Recalled needs { Drives } {
         if words.len() > 0 {
             let h = Haystack {
                 title: page_key(e.name),
-                names: lower(std.text.join(e.aliases, " ")),
-                fields: lower(std.text.join([v.clone() for (_, v) in e.fields.view_of()], " ")),
-                facts: [lower(whole_of(f)) for f in facts],
+                names: page_key(std.text.join(e.aliases, " ")),
+                fields: page_key(std.text.join([v.clone() for (_, v) in e.fields.view_of()], " ")),
+                facts: [page_key(whole_of(f)) for f in facts],
             }
             let (s, m) = score(h, words)
             got = s

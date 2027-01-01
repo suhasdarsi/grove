@@ -241,6 +241,12 @@ test "where no copy can be kept the notice holds the text, and quitting waits on
         grove.core.write_atomic("${h.dir}/grove/bak", "x")?
         assert !h.a.may_close()
         assert h.a.notice.contains("“42”") && h.a.notice.contains("No copy could be kept")
+        // Staying after all, the text is still there, whatever else is done and however late.
+        h.page("q")
+        assert h.a.notice.contains("“42”")
+        h.a.todo.push(.TrashPage { name: "q" })
+        h.go()
+        assert h.a.notice.contains("“42”") && h.a.notice.contains("is in Trash") && h.a.notice_until == STAYS
         assert h.a.may_close()
         clear_folder(home)
         // Put away by the person, it is done with: quitting then waits for nothing.

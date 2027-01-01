@@ -413,6 +413,8 @@ pub struct App {
     waiting_said: str = ""
     /// A line typed could not even be kept aside: its notice is all there is of it.
     unkept: bool = false
+    /// Quitting was held back once for that.
+    unkept_told: bool = false
     /// What the notice's Undo brings back; none when it has no Undo.
     pub trashed: Option<Trashed> = .None
     pub trash: Vec<grove.core.Recycled> = []
@@ -518,6 +520,7 @@ fn App.drop_lasting_notice(mut a: App) {
     a.lasting = ""
     a.waiting_said = ""
     a.unkept = false
+    a.unkept_told = false
     if a.notice_until == STAYS { a.notice = ""; a.notice_until = 0 }
 }
 

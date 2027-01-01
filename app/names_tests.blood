@@ -288,3 +288,20 @@ test "a name is composed as macOS composes it, and compares however it is writte
         assert !grove.core.same_name(a, b) && grove.core.page_key(a) != grove.core.page_key(b)
     }
 }
+
+test "a memory page is recalled by its name, however either is written" {
+    for x in [("Cafe\u{301} crew", "Caf\u{e9} crew"), ("\u{9df}\u{9cb}\u{997}", "\u{9af}\u{9bc}\u{9cb}\u{997}"), ("Na\u{313}\u{323}x", "N\u{1ea1}\u{313}x")] {
+        let (a, b) = x
+        assert grove.core.query_words(a) == grove.core.query_words(b)
+        for w in grove.core.query_words(a) { assert grove.core.page_key(a).contains(w) && grove.core.page_key(b).contains(w) }
+    }
+}
+
+test "a file in journals/ that is no day's doesn't have all read again at every look" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/q.md", "- q\n"), ("journals/foo.md", "- x\n")])?
+        assert h.a.look_outside() is .None
+        clear_folder(home)
+    } }
+}

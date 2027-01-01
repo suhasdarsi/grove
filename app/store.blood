@@ -398,8 +398,10 @@ fn App.look_outside(mut a: App) -> Option<str> needs { World } {
         let entries = match try std.sys.Fs.list("${a.g.dir}/$sub") { .Ok(l) => l.clone(), .Err(_) => { return .None } }
         // As [[load_graph]] reads them, or a look would find a file it left out to be new.
         let names = grove.core.listed("${a.g.dir}/$sub", [e.name.clone() for e in entries if e.kind != std.sys.FileKind.Dir && grove.core.is_page_file(e.name)])
+        names.sort()
         unopened += grove.core.unopenable("${a.g.dir}/$sub", mut names).len()
         for name in names {
+            if sub == "journals" && (try grove.core.journal_date(name)) is .Err(_) { continue }
             let rel = "$sub/$name"
             seen.insert(rel.clone(), true)
             let path = "${a.g.dir}/$rel"
@@ -701,7 +703,7 @@ fn App.write_typed(mut a: App, rel: str, page: [u8], what: str, text: str, why: 
     grove.core.unlock(move turn)
     let said = match kept {
         .Ok(at) => "It is kept in $at."
-        .Err(e) => { a.unkept = true; "No copy could be kept: ${e.message}." }
+        .Err(e) => { a.unkept = true; a.unkept_told = false; "No copy could be kept: ${e.message}." }
     }
     a.say_lasting("$why, so “$text”, typed into $what, was not saved. $said")
 }
@@ -792,7 +794,8 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
                     a.say("“$name” is in Trash.")
                     if entry is .Some(t) {
                         a.trashed = .Some(Trashed { entry: t.clone(), name: name.clone(), favorite, place: place.clone() })
-                        a.notice_until = a.now + UNDO_MS
+                        // Beside something typed that was not saved it stays, as that does.
+                        if a.lasting.len() == 0 { a.notice_until = a.now + UNDO_MS }
                     }
                 }
                 .Err(e) => a.say("Not moved to Trash: ${e.message}")
@@ -1024,7 +1027,7 @@ const MAX_RECOVERED_NAME: u64 = 200
 pub fn App.may_close(mut a: App) -> bool needs { World } {
     if a.commit_value() { let _ = a.settle() }
     // Its notice holds the only copy: seen once, it may close.
-    if a.unkept { a.unkept = false; return false }
+    if a.unkept && !a.unkept_told { a.unkept_told = true; return false }
     if a.save(true) || a.recovered.len() > 0 { return true }
     if a.quit_asked == 0 || a.now - a.quit_asked > 10_000 {
         a.quit_asked = a.now
