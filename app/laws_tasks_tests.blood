@@ -284,7 +284,16 @@ fn Sit.box_drawn(mut h: Sit, p: u32, b: u32) -> str {
     ""
 }
 
-const BOXES: [str; 3] = ["pressed in the list", "ticked with Space", "pressed on its page"]
+const BOXES: [str; 5] = ["pressed in the list", "ticked with Space", "pressed on its page", "done with ⌘Return on its page", "done with /DONE on its page"]
+
+/// Makes a task done where it is written, by key or by command. One ⌘Return does it only from Doing.
+fn Sit.write_done(mut h: Sit, r: Row, key: bool) needs { World } {
+    h.page(h.a.name(r.page))
+    h.a.edit_at(r.page, r.block, h.a.block(r.page, r.block).marker.len() + 1)
+    h.go()
+    if key { h.key("Cmd+Enter") } else { h.type("/done"); h.key("Enter") }
+    h.let_go()
+}
 
 @tag("law")
 test "law 8: any open task, ticked and then not, in the list or on its page, leaves every file as it was" {
@@ -304,18 +313,19 @@ fn tick_and_untick(mut c: Case) -> str needs { World, std.sys.Env.TestControl, s
     while wrong.len() == 0 {
         let Option.Some(t) = c.turn() else { break }
         let Option.Some(r) = h.a_task(t.a, true) else { break }
-        let (word, how) = (own_word(h.a.task_words(r)), t.b % 3)
+        let (word, how) = (own_word(h.a.task_words(r)), t.b % 5)
         let was = all_files(h.dir)
         let chore = [x.clone() for x in all_chores(was) if x.word == word][0].clone()
+        if how == 3 && chore.marker != "DOING" { how = 4 }
         c.say("$word, ${chore.marker}, is ${BOXES[how]}, twice")
         let (drawn, box) = (h.picture(), h.box_drawn(r.page, r.block))
-        if !h.press_box(r, how) { wrong = "$word has no box to press"; break }
+        if how > 2 { h.write_done(r, how == 3) } else if !h.press_box(r, how) { wrong = "$word has no box to press"; break }
         let _ = h.save_now()
         h.settle_down()
         if how < 2 && (box.len() == 0 || h.box_drawn(r.page, r.block) == box) { wrong = "$word was ticked, and its box is drawn as it was"; break }
         if files_differ(was, all_files(h.dir)).len() == 0 { wrong = "$word was ticked, and no file says so"; break }
         // A repeating task is to do again at once on its page, so there the notice takes the tick back.
-        let back = if how == 2 && chore.repeat.len() > 0 { h.press("Undo") } else { h.press_box(r, how) }
+        let back = if how >= 2 && chore.repeat.len() > 0 { h.press("Undo") } else { h.press_box(r, std.num.min(how, 2)) }
         if !back { wrong = "$word cannot be unticked"; break }
         let _ = h.save_now()
         wrong = files_differ(was, all_files(h.dir))

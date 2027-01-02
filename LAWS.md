@@ -59,8 +59,9 @@ words, or Twig changes.
 - **Law 6.** A task you tick stays in the list until you leave it.
 - **Law 8.** A repeating task ticked on its page has moved on to its next day there
   and is not ticked any more: the Undo in its notice puts it back. A task that was
-  Doing, Now, Later or Waiting, unticked after Twig was closed and opened again,
-  comes back as To do: its file no longer says what it was.
+  Doing, Now, Later or Waiting comes back as To do where its file is all there is to
+  say what it was: after Twig was closed and opened again, or after another program
+  changed that line.
 - **Law 10.** With a repeat of some times a week no single day is planned. The
   streak ends with a week, Sunday to Saturday, that had too few. Not counted are
   the week the habit began in, and one in which its repeat changed, or that had a

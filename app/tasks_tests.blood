@@ -492,6 +492,16 @@ test "a tick taken off leaves a task as begun or waiting as it was, through undo
             h.a.reload(.Outside)
             h.go()
             assert h.press("Not done") && h.file("pages/P.md") == "- newer\n$text"
+            // Made To do since, it is that when the tick is taken off: what it was before is over.
+            let b = h.a.doc(h.a.page).top[3]
+            h.a.edit_at(h.a.page, b, m.len() + 1)
+            h.go()
+            h.type("/todo")
+            h.key("Enter")
+            h.key("Escape")
+            h.key("Escape")
+            assert h.press("Done") && h.press("Not done")
+            assert h.file("pages/P.md").ends_with("- TODO one\n")
             clear_folder(h.dir)
         }
         clear_folder(home)

@@ -387,6 +387,7 @@ fn Held.forget(mut h: Held, lost: Vec<bool>) {
     if h.ringed is .Some(l) { let (p, _) = l; if went(lost, p) { h.ringed = .None } }
     if h.last is .Some(l) { let (p, _) = l; if went(lost, p) { h.last = .None } }
     h.ticked = [(k.clone(), mark.clone()) for (k, mark) in h.ticked if !went(lost, k.page)]
+    h.begun = [(k.clone(), mark.clone()) for (k, mark) in h.begun if !went(lost, k.page)]
     if h.task is .Some(t) { let (p, _, nth) = t; if went(lost, p) { h.task = .Some((NONE, .None, nth)) } }
 }
 
