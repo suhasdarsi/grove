@@ -118,6 +118,7 @@ pub struct Held {
     last: Option<(u32, BlockMark)> = .None
     /// The tasks changed in the list of open tasks, and the one chosen there and its place.
     ticked: Vec<(Kept, BlockMark)> = []
+    visit: u64 = 0
     task: Option<(u32, Option<BlockMark>, u64)> = .None
 }
 
@@ -141,7 +142,7 @@ fn App.still_defined(mut a: App, w: What) -> bool {
 }
 
 fn App.hold(mut a: App) -> Held {
-    let h = Held { active: a.active, menu: a.menu.clone(), fields_open: a.fields_open.clone(), fields_shown: a.fields_shown.clone(), columns_open: a.columns_open.clone(), focus: a.focus.clone(), left_at: a.left_at.clone(), arrived: a.arrived }
+    let h = Held { active: a.active, menu: a.menu.clone(), fields_open: a.fields_open.clone(), fields_shown: a.fields_shown.clone(), columns_open: a.columns_open.clone(), focus: a.focus.clone(), left_at: a.left_at.clone(), arrived: a.arrived, visit: a.visit }
     // A page trashed a moment ago has no blocks left to mark.
     if a.edit is .Some(e) { if a.has_block(e.page, e.block) { h.edit = .Some((HeldLine { page: e.page, block: e.block, doc: a.doc(e.page).to_owned() }, e.input.clone())) } }
     if a.chosen is .Some(c) { if a.has_block(c.page, c.anchor) && a.has_block(c.page, c.head) { h.chosen = .Some((c.page, block_mark(a.doc(c.page), c.anchor), block_mark(a.doc(c.page), c.head))) } }
@@ -222,6 +223,8 @@ fn App.find_held(mut a: App, h: Held) {
     a.last_block = .None
     if h.last is .Some(l) { let (p, mark) = l; if mark.same(a.doc(p)) is .Some(b) { a.last_block = .Some((p, b)) } }
     if h.ringed is .Some(l) { let (p, mark) = l; if a.focus.take() is .Some(f) { let on_task = if f.row is .Some(k) { k.kind == .Task } else { false }; f.move_to((if on_task { mark.listed(a.doc(p)) } else { mark.same(a.doc(p)) }) ?? NONE); a.focus = .Some(move f) } }
+    // Shown anew by a reload the list was not left, and undo still has its ticks.
+    a.visit = h.visit
     a.ticked = []
     for t in h.ticked { let (k, mark) = t; if mark.listed(a.doc(k.page)) is .Some(b) { a.ticked.push(k.at_block(b)) } }
     if h.task is .Some(t) { let (p, mark, nth) = t; let b: Option<u32> = if mark is .Some(m) { m.listed(a.doc(p)) } else { .None }; a.task_on = .Some(TaskAt { page: p, block: b ?? NONE, nth }) }

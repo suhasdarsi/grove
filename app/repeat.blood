@@ -174,15 +174,17 @@ fn App.say_moved(mut a: App, m: MovedOn) {
     a.tell("Done. ${a.next_said(m.next, true)}", true)
 }
 
-/// Takes that notice away. A warning that stood with it stays.
+/// Takes away a notice that had Undo for a task. A warning that stood with it stays.
 fn App.end_moved_notice(mut a: App) {
     a.undo_move = .None
+    a.undo_day = .None
     a.notice = a.lasting.clone()
     a.notice_until = if a.lasting.len() > 0 { STAYS } else { 0 }
 }
 
 /// Undo on that notice.
 fn App.undo_moved(mut a: App) {
+    if a.undo_day is .Some(_) { a.undo_day_moved(); return }
     let .Some(m) = a.undo_move.clone() else { return }
     a.end_moved_notice()
     // Read again since, its blocks are numbered anew.

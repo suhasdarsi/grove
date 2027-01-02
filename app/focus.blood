@@ -245,7 +245,7 @@ fn App.segs(a: App) -> Vec<Seg> {
         out.push(Seg { zone: .Pane })
         for i in 1..a.sheets.len() { out.push(Seg { zone: .Pane, sheet: i, rows: true }); out.push(Seg { zone: .Pane, sheet: i }) }
     }
-    if a.notice.len() > 0 && a.now < a.notice_until && (a.trashed is .Some(_) || a.undo_move is .Some(_) || a.notice_until == STAYS) { out.push(Seg { zone: .Notice }) }
+    if a.notice.len() > 0 && a.now < a.notice_until && (a.trashed is .Some(_) || a.undoes_task() || a.notice_until == STAYS) { out.push(Seg { zone: .Notice }) }
     out
 }
 
@@ -797,7 +797,7 @@ fn App.focus_key(mut a: App, k: Key) -> bool {
         }
         "Escape" => {
             if f.zone == .Find { a.close_find(); return true }
-            if f.zone == .Notice { a.drop_lasting_notice(); a.notice = ""; a.notice_until = 0; a.trashed = .None; a.undo_move = .None; a.focus = a.before_notice.clone(); return true }
+            if f.zone == .Notice { a.drop_lasting_notice(); a.notice = ""; a.notice_until = 0; a.trashed = .None; a.undo_move = .None; a.undo_day = .None; a.focus = a.before_notice.clone(); return true }
         }
         _ => {}
     }
@@ -1060,7 +1060,7 @@ fn App.ring_at(a: App, zone: Zone, rows: bool, late: bool = false) -> Option<Par
         }
         "cell" => { part.ring = a.cell_area(i, f.nth); part.round = 0.0; .Some(part) }
         "row" => {
-            if r.kind == .Task || r.kind == .Habit { part.ring = if r.kind == .Task { a.task_area(r) } else { a.habit_area(r) }; part.round = 4.0; return .Some(part) }
+            if r.kind == .Task || r.kind == .Habit { part.ring = if r.kind == .Task { Area { y: a.row_top(r), ..a.task_area(r) } } else { a.habit_area(r) }; part.round = 4.0; return .Some(part) }
             let out: f32 = if r.kind == .Listed { 10.0 } else if r.kind == .Choice { -8.0 } else { 0.0 }
             part.ring = Area { x: cx + a.gutter() - out, y: top, w: cw - 2.0 * a.gutter() + 2.0 * out, h: if r.kind == .Choice { 34.0 } else { r.h } }
             part.round = 4.0

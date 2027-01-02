@@ -49,8 +49,8 @@ pub struct Chosen { page: u32, anchor: u32, head: u32 }
 /// `file` is the one the step writes, and `also_file` that of the second page it changed: a
 /// step whose page is another file by now is let go. One `listed` was made in the list of open
 /// tasks, and undone there it leaves the list on the screen. One `made` is a habit's first: undone,
-/// its page goes to Trash.
-pub struct Step { page: u32, doc: grove.core.Doc, focus: u32, caret: u64, zoom: u32, quiet: bool = false, also: Option<(u32, grove.core.Doc)> = .None, removal: bool = false, read: u64 = 0, file: str = "", also_file: str = "", listed: bool = false, blank: bool = false, made: bool = false }
+/// its page goes to Trash. `ticks` are the page's tasks changed in that list, as they were, on the `visit` to it.
+pub struct Step { page: u32, doc: grove.core.Doc, focus: u32, caret: u64, zoom: u32, quiet: bool = false, also: Option<(u32, grove.core.Doc)> = .None, removal: bool = false, read: u64 = 0, file: str = "", also_file: str = "", listed: bool = false, blank: bool = false, made: bool = false, ticks: Vec<Kept> = [], visit: u64 = 0 }
 
 /// The first block of a page with none, there to write in: it is no part of the page, and never
 /// saved, until something is made of it. `blocks` is how many there were with it, and `read` the
@@ -280,6 +280,10 @@ pub struct App {
     /// What is drawn of each task of the list, by its row's `at`.
     task_lines: Vec<TaskLine> = []
     ticked: Vec<Kept> = []
+    /// Counts the times those were let go, as they are when the list is left.
+    visit: u64 = 1
+    /// The list while a task goes to its new day.
+    slide: Option<Slide> = .None
     pub habits: HabitState = HabitState {}
     pub key_note: str = ""
     /// The command `key_note` is about, so the message can stay clear of its row.
@@ -433,6 +437,10 @@ pub struct App {
     pub trashed: Option<Trashed> = .None
     /// The same for a repeating task ticked on a page.
     undo_move: Option<MovedOn> = .None
+    /// And for one given another day in the list, when that took it out of sight.
+    undo_day: Option<DayMoved> = .None
+    /// What a notice said last of a task that went out of sight.
+    moved_said: str = ""
     pub trash: Vec<grove.core.Recycled> = []
     pub plan: Option<grove.core.TagPlan> = .None
     /// Asked and waiting for a yes.
@@ -523,6 +531,7 @@ pub fn App.say(mut a: App, text: str) {
     a.notice_until = if first { STAYS } else { a.now + NOTICE_MS }
     a.trashed = .None
     a.undo_move = .None
+    a.undo_day = .None
 }
 
 /// Says what must not be missed, beside anything said so already.
@@ -700,6 +709,8 @@ fn App.show(mut a: App, move to: Place) {
     a.fields_shown = []
     a.columns_open = []
     a.ticked = []
+    a.visit += 1
+    a.slide = .None
     a.task_on = .None
     a.habits.views.clear()
     a.habits.open = false
@@ -873,7 +884,7 @@ fn App.step_of(a: App, move doc: grove.core.Doc) -> Step {
     let caret: u64 = 0
     let focus = NONE
     if a.edit is .Some(e) { if e.page == a.cur { focus = e.block; caret = e.input.caret } }
-    Step { page: a.cur, doc: move doc, focus, caret, zoom: a.zoom, read: a.files[a.cur.to_u64()].read, file: a.g.file_of(a.cur), listed: a.screen == .Tasks }
+    Step { page: a.cur, doc: move doc, focus, caret, zoom: a.zoom, read: a.files[a.cur.to_u64()].read, file: a.g.file_of(a.cur), listed: a.screen == .Tasks, ticks: a.ticks_of(a.cur), visit: a.visit }
 }
 
 fn App.push_undo(mut a: App) {
@@ -956,7 +967,7 @@ fn App.waiting(mut a: App) -> bool {
 
 pub fn App.undo_step(mut a: App) {
     // The notice's own Undo is for what this may take back.
-    if a.undo_move is .Some(_) { a.end_moved_notice() }
+    if a.undoes_task() { a.end_moved_notice() }
     if a.waiting() { return }
     if a.gone_habit() { a.todo.push(.Untrash); return }
     while a.undo.try_pop() is .Some(s) {
@@ -972,9 +983,11 @@ pub fn App.undo_step(mut a: App) {
             // What was removed is made again under the file it was.
             if !a.g.pages[p.to_u64()].has_file() && a.g.file_of(p) != s.file { a.g.pages[p.to_u64()].file = s.file.clone() }
         } else {
+            let seen = a.see_tasks(s.page)
             let now = a.turn_back(move s)
             a.redo.push(move now)
             a.tell("Undone", true)
+            let _ = a.follow_task(seen, true)
             return
         }
         let _ = a.put_back(move s)
@@ -1006,9 +1019,11 @@ pub fn App.redo_step(mut a: App) {
     if a.waiting() { return }
     while a.redo.try_pop() is .Some(s) {
         if !a.may_write(s) { continue }
+        let seen = a.see_tasks(s.page)
         let now = a.turn_back(move s)
         a.undo.push(move now)
         a.tell("Redone", true)
+        let _ = a.follow_task(seen, false)
         return
     }
     a.tell("Nothing to redo", true)
@@ -1022,14 +1037,16 @@ fn App.turn_back(mut a: App, move s: Step) -> Step {
     let _ = a.drop_blank()
     let now = a.opposite(s)
     now.blank = was
+    let (ticks, visit) = (s.ticks.clone(), s.visit)
     now.doc = a.put_back(move s)
+    if visit == a.visit { a.put_ticks(page, ticks) }
     if blank { a.start_blank(page) }
     now
 }
 
 /// The step that takes `s` back, but for the page itself: [[App.put_back]] gives that.
 fn App.opposite(mut a: App, s: Step) -> Step {
-    if s.quiet { return Step { page: s.page, doc: grove.core.Doc {}, focus: NONE, caret: 0, zoom: NONE, quiet: true, read: a.files[s.page.to_u64()].read, file: s.file.clone() } }
+    if s.quiet { return Step { page: s.page, doc: grove.core.Doc {}, focus: NONE, caret: 0, zoom: NONE, quiet: true, read: a.files[s.page.to_u64()].read, file: s.file.clone(), ticks: a.ticks_of(s.page), visit: a.visit } }
     let was = a.cur
     a.cur = s.page
     let now = a.step_of(grove.core.Doc {})

@@ -410,7 +410,7 @@ test "a tick is drawn in its time, starts when the clock is next read, and is at
 /// How much is filled with the tick's colour.
 fn Sit.fills(h: Sit) -> str { let out = ""; for l in h.a.frame.layers { for b in l.marks { if b.fill == h.a.look.pal.done { out.push("${b.at.w} ") } } }; out }
 
-test "the day is changed from the list, and the row stays until it is left" {
+test "a task given another day in the list goes to it, stays chosen, and undo puts it back" {
     provide { World } { provide { std.sys.Env.Test } {
         let home = made_home()?
         let h = begin(home, chores())?
@@ -420,6 +420,7 @@ test "the day is changed from the list, and the row stays until it is left" {
         h.key("Down")
         h.key("Down")
         let places = h.places()
+        let all = h.tasks()
         // ⎋ writes nothing, and the keys are on the row again.
         h.a.text("d")
         h.go()
@@ -432,18 +433,25 @@ test "the day is changed from the list, and the row stays until it is left" {
         assert h.press("Tomorrow")
         h.go()
         assert h.file("pages/Garden.md").contains("due:: 2026-12-05") && h.a.screen == .Tasks
-        assert h.tasks()[2] == "DOING Repaint the café | Garden | Moved to tomorrow" && h.places() == places && h.chosen_task() == "Repaint the café"
+        let now = h.tasks()
+        assert now[4] == "# Tomorrow" && now[5] == "DOING Repaint the café | Garden | " && now.len() == all.len() && h.chosen_task() == "Repaint the café"
+        // The next key acts on it where it is now.
+        h.key("Down")
+        assert h.chosen_task() == "Plumber to confirm"
         h.key("Cmd+z")
-        assert h.a.screen == .Tasks && h.file("pages/Garden.md") == before && h.tasks()[2] == "DOING Repaint the café | Garden | 1 day late"
+        assert h.a.screen == .Tasks && h.file("pages/Garden.md") == before && h.tasks() == all && h.places() == places
+        h.key("Shift+Cmd+z")
+        assert h.tasks() == now
+        h.key("Cmd+z")
         // By its button, on the row under the pointer.
         assert h.pick_day("Someday", "Dec 18, 2026")
-        assert h.file("pages/House.md").contains("- TODO [#B] Someday\n\t- Due: 2026-12-18\n") && h.tasks().contains("TODO Someday | House | Moved to Dec 18")
+        assert h.file("pages/House.md").contains("- TODO [#B] Someday\n\t- Due: 2026-12-18\n") && h.tasks().contains("# Dec 18") && h.tasks().contains("TODO Someday | House | ")
         assert h.pick_day("Order seed", "No date")
-        assert h.file("pages/Garden.md").starts_with("- TODO Order seed potatoes\n- DOING") && h.tasks()[1] == "TODO Order seed potatoes | Garden | Moved to No date"
+        assert h.file("pages/Garden.md").starts_with("- TODO Order seed potatoes\n- DOING") && h.tasks()[1].contains("Repaint")
         h.a.run("journals")
         h.a.run("tasks")
         let now = h.tasks()
-        assert now[1].contains("Repaint") && now.contains("# Dec 18") && now.contains("TODO Order seed potatoes | Garden | ")
+        assert now[1].contains("Repaint") && now.contains("TODO Order seed potatoes | Garden | ")
         clear_folder(home)
     } }
 }

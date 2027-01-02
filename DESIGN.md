@@ -164,8 +164,11 @@ Each style takes the sizes of the font that draws it:
   bead. Boxes start at 124. Today's tasks are 17 / 26 over a 15 / 20 second line, 56 tall; the others one line, 34, with the rest
   at the right edge. 26 under Today, 14 between other days. Narrow, there is no thread: Today, Tomorrow, Next 7 days, Later, No
   date, every task on two lines. The second line: priority, how late (`danger`) or the day, the repeat, Doing or Waiting, the
-  page. These sizes are Podkova's; another font has its own (§3) in the same rows. A ticked task keeps its place, struck through, until the list is left. The row pointed at or chosen has a 26 round
-  calendar button.
+  page. These sizes are Podkova's; another font has its own (§3) in the same rows. A ticked task keeps its place, struck through, until the list is left. One
+  given another day goes to that day at once, chosen still, and what is in view stays where it is; gone out of sight, a notice
+  says "Moved to January 9" with Undo. The row pointed at or chosen has a 26 round calendar button. What can be pressed is larger
+  than what is drawn: the last 44 of the row, over its full height, and the day, how late it is and the repeat open the calendar;
+  all of the row left of its words is the box; the words and the page open the page.
 - **Habits**: a thread of days for each habit, ending in today's ring. Four marks, the same in the list, a habit's month and its
   12 months, and a mark alone is one day: **done** an 8 `accent` bead, joined by a 2 line; **missed** a 9 cross in `text2`, the
   thread cut on both sides; **not needed** the 1.5 `thread` going on; **paused or a rest day** two `text2` bars on it. More than 3
@@ -203,10 +206,11 @@ Each style takes the sizes of the font that draws it:
 
 A page fades in over 120 ms and a menu over 110 ms, readable from its first moment. In Open tasks a tick
 takes 260 ms, easing out: a bead fills the box, the tick is drawn, and a line runs through the words. It holds up no key, no
-row moves for it, and it is taken off at once. In Habits it takes 420 ms: the thread
+row moves for it, and it is taken off at once. A task given another day goes there over 220 ms, easing out, over the rows that
+make room for it; what is pressed meanwhile is what is seen there, and the keys have it at its new place from the start. In Habits it takes 420 ms: the thread
 runs to the ring, the ring fills, the tick is drawn and the number turns over; at a milestone one swell follows along the
 beads, until 800 ms. Nothing else moves: not typing, the caret, folding or the lit thread.
-"Animations" off stops the fades, both ticks and the caret's blinking.
+"Animations" off stops the fades, both ticks, that move and the caret's blinking.
 
 ## 9. What review watches for
 

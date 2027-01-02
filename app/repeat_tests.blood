@@ -186,7 +186,7 @@ test "a screen reader is told a task's repeat after its day, and the next day wh
     } }
 }
 
-test "only an open task is moved on, and a row keeps its place and its tick through day, tick and undo" {
+test "only an open task is moved on, and a ticked row keeps its place on each day it was given" {
     provide { World } { provide { std.sys.Env.Test } {
         let home = made_home()?
         let h = begin(home, [("pages/P.md", "- Water\n\t- Repeat: every day\n- DONE Old\n\t- Due: 2026-12-01\n\t- Repeat: every day\n- TODO one\n\t- Due: 2026-12-04\n- TODO two\n\t- Due: 2026-12-04\n\t- Repeat: every day\n- TODO far\n\t- Due: 2026-12-09\n")])?
@@ -201,9 +201,14 @@ test "only an open task is moved on, and a row keeps its place and its tick thro
         assert h.pick_day("one", "Tomorrow")
         assert h.pick_day("one", "Dec 18, 2026")
         h.key("Cmd+z")
-        assert h.tasks().contains("TODO one | P | Moved to tomorrow") && h.places() == places
+        assert h.tasks()[2] == "# Tomorrow" && h.tasks()[3] == "TODO one | P | "
+        let moved = h.places()
         assert h.tick("one")
-        assert h.places() == places && h.file("pages/P.md").contains("- DONE one\n\t- Due: 2026-12-05\n")
+        assert h.places() == moved && h.file("pages/P.md").contains("- DONE one\n\t- Due: 2026-12-05\n")
+        h.key("Cmd+z")
+        h.key("Cmd+z")
+        assert h.tasks()[1] == "TODO one | P | " && h.places() == places
+        assert h.tick("one")
         // Ticked, taken off, and that undone: it shows its tick again.
         assert h.tick("two")
         h.a.listens = true
@@ -216,6 +221,175 @@ test "only an open task is moved on, and a row keeps its place and its tick thro
         assert h.tasks().contains("MOVED two | P |  | Next tomorrow") && h.places() == places
         h.key("Cmd+z")
         assert h.tasks().contains("TODO two | P |  | Every day") && h.places() == places
+        // Given another day once taken back, all that is undone step by step, its tick too.
+        assert h.tick("two")
+        assert h.tick("two")
+        assert h.pick_day("two", "Dec 18, 2026")
+        assert h.tasks().contains("# Dec 18")
+        h.key("Cmd+z")
+        assert h.places() == places
+        h.key("Cmd+z")
+        assert h.tasks().contains("MOVED two | P |  | Next tomorrow") && h.places() == places
+        clear_folder(home)
+    } }
+}
+
+test "a repeating task moved and then ticked is as it was with both undone, and a day chosen is never a tick" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/P.md", "- TODO two\n\t- Due: 2026-12-04\n\t- Repeat: every day\n- TODO ahead\n\t- Due: 2026-12-05\n\t- Repeat: every day\n\t- Last done: 2026-12-04\n")])?
+        h.a.run("tasks")
+        let all = h.tasks()
+        let file = h.file("pages/P.md")
+        assert h.pick_day("two", "Dec 18, 2026")
+        let moved = h.tasks()
+        assert h.tick("two") && h.count() == 1
+        let ticked = h.tasks()
+        h.key("Cmd+z")
+        assert h.tasks() == moved
+        h.key("Cmd+z")
+        assert h.tasks() == all && h.count() == 2 && h.file("pages/P.md") == file
+        h.key("Shift+Cmd+z")
+        assert h.tasks() == moved
+        h.key("Shift+Cmd+z")
+        assert h.tasks() == ticked && h.count() == 1
+        h.key("Cmd+z")
+        h.key("Cmd+z")
+        // The day a tick would take it to, chosen by hand after the tick was taken back.
+        assert h.tick("ahead")
+        assert h.tick("ahead")
+        assert h.pick_day("ahead", "Dec 6, 2026")
+        assert h.tasks().contains("# Sunday") && h.tasks().contains("TODO ahead | P |  | Every day") && h.count() == 2
+        h.key("Cmd+z")
+        assert h.tasks() == all
+        h.key("Cmd+z")
+        assert h.tasks().contains("MOVED ahead | P |  | Next on Sunday") && h.count() == 1
+        h.key("Cmd+z")
+        assert h.tasks() == all && h.file("pages/P.md") == file
+        clear_folder(home)
+    } }
+}
+
+/// Does this on the page beside the list, then looks at the list again.
+fn Sit.beside_keys(mut h: Sit, keys: [str]) needs { World } { h.a.activate(1); h.go(); for k in keys { h.key(k) }; h.a.activate(0); h.go() }
+
+test "undone and redone on the page beside the list, its ticks are as they were" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/P.md", "- TODO two\n\t- Due: 2026-12-04\n\t- Repeat: every day\n")])?
+        h.a.run("tasks")
+        h.a.open_beside(h.a.page_named("P"), NONE)
+        h.a.activate(0)
+        h.go()
+        let all = h.tasks()
+        let file = h.file("pages/P.md")
+        // Moved and ticked.
+        assert h.pick_day("two", "Dec 18, 2026")
+        let moved = h.tasks()
+        assert h.tick("two")
+        let ticked = h.tasks()
+        h.beside_keys(["Cmd+z", "Cmd+z"])
+        assert h.tasks() == all && h.count() == 1 && h.file("pages/P.md") == file
+        h.beside_keys(["Shift+Cmd+z"])
+        assert h.tasks() == moved && h.count() == 1
+        h.beside_keys(["Shift+Cmd+z"])
+        assert h.tasks() == ticked && h.count() == 0
+        h.beside_keys(["Cmd+z", "Cmd+z"])
+        assert h.tasks() == all
+        // Ticked, undone here and redone there.
+        assert h.tick("two")
+        let done = h.tasks()
+        h.key("Cmd+z")
+        h.beside_keys(["Shift+Cmd+z"])
+        assert h.tasks() == done && h.count() == 0
+        // The tick taken back, and that undone there; then again with words written between.
+        assert h.tick("two")
+        assert h.tasks() == all
+        h.beside_keys(["Cmd+z"])
+        assert h.tasks() == done && h.count() == 0
+        assert h.tick("two")
+        let p = h.a.page_named("P")
+        h.a.activate(1)
+        h.go()
+        h.a.edit_at(p, h.a.doc(p).top[0], 8)
+        h.type("x")
+        h.a.activate(0)
+        h.go()
+        h.key("Cmd+z")
+        h.key("Cmd+z")
+        h.a.focus = .None
+        h.a.activate(0)
+        h.go()
+        assert h.tasks() == done && h.count() == 0
+        clear_folder(home)
+    } }
+}
+
+test "a page added by another program leaves undo the list's ticks, and undoing words elsewhere lays out one row" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/P.md", "- TODO two\n\t- Due: 2026-12-04\n\t- Repeat: every day\n"), ("pages/Q.md", "- plain\n")])?
+        h.a.run("tasks")
+        h.go()
+        let all = h.tasks()
+        assert h.pick_day("two", "Dec 18, 2026")
+        let moved = h.tasks()
+        assert h.tick("two")
+        assert h.added("New")
+        h.key("Cmd+z")
+        assert h.tasks() == moved
+        h.key("Cmd+z")
+        assert h.tasks() == all && h.count() == 1
+        assert h.tick("two")
+        let done = h.tasks()
+        assert h.tick("two")
+        assert h.added("Newer")
+        h.key("Cmd+z")
+        assert h.tasks() == done && h.count() == 0
+        h.page("Q")
+        let q = h.a.page_named("Q")
+        h.a.edit_at(q, h.a.doc(q).top[0], 5)
+        h.type("x")
+        assert !h.a.stale
+        h.a.key(read_key("Cmd+z"))
+        assert !h.a.stale && h.a.doc(q).at(h.a.doc(q).top[0]).content == "plain"
+        clear_folder(home)
+    } }
+}
+
+/// Another program adds a page, and the folder is read again. Whether it was.
+fn Sit.added(mut h: Sit, name: str) -> bool needs { World } {
+    if (try grove.core.write_atomic("${h.dir}/pages/$name.md", "- words\n")) is .Err(_) { return false }
+    h.a.watch_at = 0
+    h.a.watch()
+    h.go()
+    h.a.g.find(name) is .Some(_)
+}
+
+test "undo does not bring back the ticks of an earlier visit to the list, and a day given ends the notice of a tick" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/P.md", "- TODO two\n\t- Due: 2026-12-04\n\t- Repeat: every day\n- TODO one\n\t- Due: 2026-12-04\n\t- Repeat: every day\n")])?
+        h.a.run("tasks")
+        h.go()
+        assert h.tick("two") && h.tick("one") && h.count() == 0
+        h.page("P")
+        h.a.run("tasks")
+        h.go()
+        assert h.count() == 2
+        h.key("Cmd+z")
+        assert h.count() == 2 && h.tasks().contains("TODO one | P |  | Every day")
+        // Ticked on its page, then given a day in the list.
+        h.page("P")
+        let p = h.a.page_named("P")
+        let b = h.a.doc(p).top[1]
+        h.a.act(Act.Check { page: p, block: b })
+        h.go()
+        assert h.a.notice.starts_with("Done.") && h.a.undoes_task()
+        h.a.run("tasks")
+        h.go()
+        assert h.pick_day("one", "Dec 18, 2026")
+        assert h.a.notice.len() == 0 && !h.a.undoes_task()
         clear_folder(home)
     } }
 }
