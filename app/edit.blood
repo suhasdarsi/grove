@@ -447,6 +447,14 @@ fn App.can_indent(mut a: App, p: u32, at: Vec<u64>) -> bool {
     !a.block(p, prev).pre && !(at.len() == 1 && a.hidden_history(p) == .Some(prev))
 }
 
+/// Whether the next block beside it is a habit's history, which is shown after all notes.
+fn App.before_history(mut a: App, p: u32, b: u32) -> bool {
+    let .Some(h) = a.hidden_history(p) else { return false }
+    let top = a.doc(p).top
+    for i in 1..top.len() { if top[i] == h { return top[i - 1] == b } }
+    false
+}
+
 pub fn App.move_blocks(mut a: App, up: bool) {
     if a.edit is .Some(e) {
         let (p, b, caret) = (e.page, e.block, e.input.caret)
@@ -457,6 +465,7 @@ pub fn App.move_blocks(mut a: App, up: bool) {
             let kids = a.doc(p).children(a.zoom)
             if holds_id(kids, b) && kids[if up { 0 } else { kids.len() - 1 }] == b { return }
         }
+        if !up && a.before_history(p, b) { return }
         let _ = a.do_op(if up { "move_up" } else { "move_down" }, b)
         a.reread(caret)
         return
@@ -469,7 +478,7 @@ pub fn App.move_blocks(mut a: App, up: bool) {
     for t in tops { if !sib.contains(t) || t == a.zoom { return } }
     let edge = if up { tops[0] } else { tops[tops.len() - 1] }
     if a.zoom != NONE && holds_id(a.doc(p).children(a.zoom), edge) && sib[if up { 0 } else { sib.len() - 1 }] == edge { return }
-    let at = a.doc(p).path_of(edge) ?? []
+    if !up && a.before_history(p, edge) { return }
     let _ = a.change({ mut d =>
         try {
             for k in 0..tops.len() {

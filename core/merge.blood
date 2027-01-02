@@ -412,57 +412,118 @@ priv fn Merging_.keep_beside(mut m: Merging_, t: u64, mine: Option<u32>, move pr
 
 // ---- a habit's days
 
-/// Takes the months out from under a page's History.
-priv fn without_days(mut d: Doc) {
-    let .Some(h) = d.history() else { return }
-    for c in d.children(h).to_vec() { if line_month(d.at(c).content) is .Some(_) && d.at(c).children.len() == 0 { let _ = try d.delete_block(d.path_of(c) ?? []) } }
+/// The lines under a page's History that are a month's.
+priv fn month_lines(d: Doc) -> Vec<u32> { if d.history() is .Some(h) { [c for c in d.children(h) if line_month(d.at(c).content) is .Some(_)] } else { [] } }
+
+priv fn days_of(d: Doc) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for c in month_lines(d) { let (some, _) = month_days(first_line(d.at(c).content)); for n in some { out.push(n) } }
+    out.sort()
+    out.dedup()
+    out
 }
 
-priv fn history_lines(d: Doc) -> Vec<str> { if d.history() is .Some(h) { [d.at(c).content.clone() for c in d.children(h)] } else { [] } }
-
-priv fn days_of(d: Doc) -> (Vec<i64>, Vec<str>) {
-    let days: Vec<i64> = []
-    let odd: Vec<str> = []
-    for line in history_lines(d) {
-        if line_month(line) is .None { continue }
-        let (some, clean) = month_days(first_line(line))
-        for n in some { days.push(n) }
-        if !clean || line.contains("\n") { odd.push(line.clone()) }
+/// What a page's months say that is no day, each under its month.
+priv fn month_words(d: Doc) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for c in month_lines(d) {
+        let line = first_line(d.at(c).content).to_owned()
+        for p in month_parts(line) { if p.from == 0 { out.push((line[..7].clone(), line[p.at..p.end].clone())) } }
     }
-    (days, odd)
+    out
+}
+
+priv fn holds_words(list: Vec<(str, str)>, x: (str, str)) -> bool { let (m, w) = x; for (a, b) in list.view_of() { if a == m && b == w { return true } }; false }
+
+/// Gives each month of `d` the line it has on `mine`, so that only what is under it, or marked on
+/// it, is left to merge. One `mine` has not got keeps the days not taken off; with nothing to it
+/// but those, it goes.
+priv fn Doc.take_months(mut d: Doc, mine: Doc, gone: Vec<i64>) fails { Error } {
+    let own = month_lines(mine)
+    let used: Vec<u32> = []
+    for c in month_lines(d) {
+        let text = d.at(c).content.clone()
+        let line = first_line(text).to_owned()
+        let month = line[..7].clone()
+        let bare = d.at(c).children.len() == 0 && d.at(c).props.len() == 0 && text.len() == line.len()
+        let now: Option<str> = .None
+        for o in own {
+            if now is .Some(_) || used.contains(o) { continue }
+            let its = first_line(mine.at(o).content).to_owned()
+            if its[..7] == month { used.push(o); now = .Some(its) }
+        }
+        if now is .None {
+            if bare { d.delete_block(d.path_of(c) ?? [])?; continue }
+            let left = line.clone()
+            for n in gone { let iso = day_iso(n); if iso[..7] == month { let (_, _, k) = day_parts(iso); left = without_day(left, k) } }
+            now = .Some(left)
+        }
+        d.set_content(c, "${now ?? line}${text[line.len()..]}")
+    }
 }
 
 /// `ours` with what `theirs` did to `base`. A habit's days are put together one by one: a day added
 /// on either side is added, one taken off on either is taken off, and its months are no clash.
 pub fn merge_pages(base: [u8], ours: [u8], theirs: [u8]) -> Merged {
-    let was = parse(base)
-    let now = parse(theirs)
     let mine = parse(ours)
+    let now = parse(theirs)
     if !mine.has_habit_tag() && !now.has_habit_tag() { return merge_outlines(base, ours, theirs) }
-    let (before, _) = days_of(was)
-    let (there, odd) = days_of(now)
-    let own = history_lines(mine)
-    let known = history_lines(was)
-    // Words of theirs among the days are not days: where they are new, their file is kept.
+    if ours == theirs { return Merged { data: ours.to_vec(), whole: true } }
+    match try merge_habit(parse(base), move mine, move now) { .Ok(m) => m, .Err(_) => merge_outlines(base, ours, theirs) }
+}
+
+priv fn merge_habit(move was: Doc, move mine: Doc, move now: Doc) -> Merged fails { Error } {
+    let was = was
+    let mine = mine
+    let now = now
     let whole = true
-    for line in odd { if !own.contains(line) && !known.contains(line) { whole = false } }
-    without_days(mut was)
-    without_days(mut now)
-    // The same pause or rest day written on both sides is one.
-    if now.history() is .Some(h) { for c in now.children(h).to_vec() {
-        let line = now.at(c).content.clone()
-        if now.at(c).children.len() == 0 && own.contains(line) && !known.contains(line) { let _ = try now.delete_block(now.path_of(c) ?? []) }
-    } }
+    let before = days_of(was)
+    let there = days_of(now)
+    let own = days_of(mine)
+    // A page with no History took a day off only where that was its last: one cut short, or emptied
+    // by another program, says nothing of the days.
+    let emptied = now.history() is .None && before.len() > 1
+    if emptied { whole = false }
+    let gone = [n for n in before if !there.contains(n) && !emptied || !own.contains(n)]
+    // Their days and words go on our months first.
+    for n in there { if !before.contains(n) { let _ = mine.set_habit_day(n, true)? } }
+    for n in before { if !there.contains(n) && !emptied { let _ = mine.set_habit_day(n, false)? } }
+    let (said, known, have) = (month_words(now), month_words(was), month_words(mine))
+    for x in said { if !holds_words(known, x) && !holds_words(have, x) { let (m, w) = x; mine.put_month_word(m, w) } }
+    for x in known { if !holds_words(said, x) && holds_words(have, x) { whole = false } }
+    now.take_months(mine, gone)?
+    was.take_months(mine, gone)?
+    // A month new on both sides is one line, and one they took away is no block they removed.
+    let months = [first_line(now.at(c).content).to_owned() for c in month_lines(now)]
+    for c in month_lines(was) {
+        let d = was.at(c)
+        if d.children.len() == 0 && d.props.len() == 0 && !months.contains(first_line(d.content).to_owned()) { was.delete_block(was.path_of(c) ?? [])? }
+    }
+    let old = [first_line(was.at(c).content).to_owned() for c in month_lines(was)]
+    let ours = [first_line(mine.at(c).content).to_owned() for c in month_lines(mine)]
+    for i in 0..months.len() {
+        let line = months[i].clone()
+        if old.contains(line) || !ours.contains(line) { continue }
+        let h = was.need_history()
+        let id = was.add(Block.made(line))
+        was.insert_child(h, std.num.min(i, was.children(h).len()), id)
+    }
+    // The same line written under History on both sides is one.
+    if now.history() is .Some(h) && mine.history() is .Some(o) {
+        let held = [mine.at(c).content.clone() for c in mine.children(o)]
+        let knew = if was.history() is .Some(w) { [was.at(c).content.clone() for c in was.children(w)] } else { [] }
+        for c in now.children(h).to_vec() {
+            let line = now.at(c).content.clone()
+            if now.at(c).children.len() == 0 && held.contains(line) && !knew.contains(line) { now.delete_block(now.path_of(c) ?? [])? }
+        }
+    }
     // History new on both sides is one block; one that held days alone comes and goes with them.
     let ours_has = mine.history() is .Some(_)
-    if !ours_has { let _ = try now.drop_empty_history() }
-    if now.history() is .None { let _ = try was.drop_empty_history() }
+    if !ours_has { now.drop_empty_history()?; was.drop_empty_history()? }
+    if now.history() is .None { was.drop_empty_history()? }
     else if was.history() is .None && ours_has { let _ = was.need_history() }
-    let out = merge_outlines(was.to_bytes(), ours, now.to_bytes())
-    let d = parse(out.data)
-    for n in there { if !before.contains(n) { let _ = try d.set_habit_day(n, true) } }
-    for n in before { if !there.contains(n) { let _ = try d.set_habit_day(n, false) } }
-    Merged { data: d.to_bytes(), whole: out.whole && whole }
+    let out = merge_outlines(was.to_bytes(), mine.to_bytes(), now.to_bytes())
+    Merged { data: out.data, whole: out.whole && whole }
 }
 
 priv fn merge_outlines(base: [u8], ours: [u8], theirs: [u8]) -> Merged {

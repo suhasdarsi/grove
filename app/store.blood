@@ -799,7 +799,9 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
                     let listed = a.screen == .Habits && a.active == 0
                     if !listed { a.screen = .Journal }
                     a.reload(.Here)
-                    if listed { a.habits.gone_at = .Some(a.undo.len()); a.layout(); if a.habit_row() is .Some(i) { a.go_row(i) } }
+                    // Undo is not to delete a second one.
+                    a.undo.retain { s => !s.made }
+                    if listed { a.habits.just_gone = true; a.layout(); if a.habit_row() is .Some(i) { a.go_row(i) } }
                     a.say("“$name” is in Trash.")
                     if entry is .Some(t) {
                         a.trashed = .Some(Trashed { entry: t.clone(), name: name.clone(), favorite, place: place.clone() })

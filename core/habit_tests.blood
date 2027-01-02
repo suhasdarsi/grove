@@ -402,10 +402,74 @@ test "the rest of a habit's page is merged as any page, beside its days" {
     let (got, whole) = merged(with_lines([]), with_lines(["2026-12: 2"]), with_lines(["Paused 2026-12-04 to 2026-12-05", "2026-12: 3"]))
     assert got == with_lines(["Paused 2026-12-04 to 2026-12-05", "2026-12: 2, 3"]) || got == with_lines(["2026-12: 2, 3", "Paused 2026-12-04 to 2026-12-05"])
     assert whole
-    // Words of theirs among the days: their file is worth keeping.
-    let (got, whole) = merged(with_lines(["2026-12: 1"]), with_lines(["2026-12: 1, 2"]), with_lines(["2026-12: 1, 3, half"]))
-    assert got == with_lines(["2026-12: 1, 2, 3"]) && !whole
+    // Words of theirs among the days stay words, in the month they are in or one of their own.
+    let (got, whole) = merged(with_lines(["2026-12: 1"]), with_lines(["2026-12: 1, 2"]), with_lines(["2027-01: soon", "2026-12: 1, 3, half"]))
+    assert got == with_lines(["2027-01: soon", "2026-12: 1, 2, 3, half"]) && whole
     // On any other page such a line is words.
     let (_, whole) = merged("- History\n\t- 2026-12: 1\n", "- History\n\t- 2026-12: 1, 2\n", "- History\n\t- 2026-12: 1, 3\n")
     assert !whole
+}
+
+test "what is written under a month, or marked on it, is merged beside its days" {
+    for x in [
+        // A note of theirs, with a day taken off here, ticked there, and the month not touched here.
+        ("2026-12: 1, 2", "2026-12: 1", "2026-12: 1, 2\n\t\t- was ill", "2026-12: 1\n\t\t- was ill")
+        ("2026-12: 1, 2", "2026-12: 1, 2", "2026-12: 1, 2, 4\n\t\t- was ill", "2026-12: 1, 2, 4\n\t\t- was ill")
+        ("2026-12: 1, 2\n\t\t- was ill", "2026-12: 1\n\t\t- was ill", "2026-12: 1, 2, 4\n\t\t- was ill", "2026-12: 1, 4\n\t\t- was ill")
+        ("2026-12: 1", "2027-01: 1|2026-12: 1", "2027-01: 2\n\t\t- was ill|2026-12: 1", "2027-01: 1, 2\n\t\t- was ill|2026-12: 1")
+        ("2026-12: 1, 2", "2026-12: 1, 2\n\t\t- was ill", "2026-12: 1, 2\n\t\t- was ill", "2026-12: 1, 2\n\t\t- was ill")
+        // A property, new or changed.
+        ("2026-12: 1, 2", "2026-12: 1, 2, 3", "2026-12: 1, 2\n\t  why:: rain", "2026-12: 1, 2, 3\n\t  why:: rain")
+        ("2026-12: 1\n\t  why:: rain", "2026-12: 1, 3\n\t  why:: rain", "2026-12: 1\n\t  why:: snow", "2026-12: 1, 3\n\t  why:: snow")
+    ] {
+        let (b, o, t, want) = x
+        let (got, whole) = merged(lined(b), lined(o), lined(t))
+        assert "$b / $o / $t: $got $whole" == "$b / $o / $t: ${lined(want)} true"
+    }
+}
+
+test "a page cut short or emptied elsewhere takes no days off" {
+    let (b, o) = (lined("2026-12: 1, 2"), lined("2026-12: 1, 2, 3"))
+    for t in ["", "#Habit\nRepeat: every day\n", with_lines([])] {
+        let (got, whole) = merged(b, o, t)
+        assert "$t: ${got.contains("\t- 2026-12: 1, 2, 3\n")} $whole" == "$t: true false"
+    }
+}
+
+test "days put together are those of both, whatever the months look like" {
+    let seed: u64 = 7
+    let months = ["2027-01", "2026-12"]
+    for round in 0..400u64 {
+        // Each of twelve days is on the page before or not, and turned over on either side or not.
+        let sides: Vec<Vec<bool>> = [[], [], []]
+        for _ in 0..12u64 {
+            let bits: Vec<bool> = []
+            for _ in 0..3u64 { seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648; bits.push(seed / 65_536 % 3 == 0) }
+            sides[0].push(bits[0])
+            sides[1].push(bits[0] != bits[1])
+            sides[2].push(bits[0] != bits[2])
+        }
+        let want: Vec<bool> = [if sides[0][i] { sides[1][i] && sides[2][i] } else { sides[1][i] || sides[2][i] } for i in 0..12u64]
+        let pages: Vec<str> = []
+        for s in [sides[0].clone(), sides[1].clone(), sides[2].clone(), want] {
+            let lines: Vec<str> = ["Until 2026-10-31: every week"]
+            for m in 0..2u64 { let on = ["${d + 1}" for d in 0..6u64 if s[m * 6 + d]]; if on.len() > 0 { lines.push("${months[m]}: ${std.text.join(on, ", ")}") } }
+            pages.push(with_lines(lines))
+        }
+        let (got, whole) = merged(pages[0], pages[1], pages[2])
+        assert "$round $got $whole" == "$round ${pages[3]} true"
+    }
+}
+
+test "a line no tag defines in the header does not keep a habit paused" {
+    let d = parse("#Habit\nWhy: sleep\nRepeat: every day\nMood: fine\nPaused: 2026-12-20\n\n- History\n\t- 2026-12: 18, 19\n")
+    let defs = defs_of_habit()
+    d.resume_habit(day_number("2027-01-02"), "", mut defs)?
+    assert text_of(d.to_bytes()) == "#Habit\nWhy: sleep\nRepeat: every day\nMood: fine\n\n- History\n\t- Paused 2026-12-20 to 2027-01-01\n\t- 2026-12: 18, 19\n"
+    d.change_habit("every weekday", day_number("2027-01-02"), "", mut defs)?
+    assert text_of(d.to_bytes()).starts_with("#Habit\nWhy: sleep\nRepeat: every weekday\nMood: fine\n\n")
+    // One that was no plan is said so for the days before, and can be read again.
+    let d = parse("#Habit\nRepeat: now and then\n\n- History\n\t- 2026-12: 18\n")
+    d.change_habit("every day", day_number("2027-01-02"), "", mut defs)?
+    assert habit_in(d).odd.len() == 0 && text_of(d.to_bytes()).contains("\t- Until 2027-01-01: no plan\n")
 }

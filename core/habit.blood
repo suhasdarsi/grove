@@ -17,6 +17,8 @@ namespace grove.core
 
 pub const HABIT: str = "Habit"
 const HABIT_FIELDS: [str; 3] = ["Repeat", "Paused", "Retired"]
+/// How often it was, where that was nothing that could be read.
+const NO_PLAN: str = "no plan"
 const HISTORY: str = "History"
 
 /// The days a habit is planned on, from Sunday, or how many `times` a week on any of them.
@@ -217,7 +219,7 @@ fn Habit.read_line(mut h: Habit, line: str) {
         ok = clean
     } else if until_said(line) is .Some((day, text)) {
         ok = false
-        if day_at(day) is .Some(to) { let plan = read_plan(text); ok = plan is .Some(_); h.until.push(Until { to, plan }) }
+        if day_at(day) is .Some(to) { let plan = read_plan(text); ok = read_repeat(text) is .Some(_) || lower(text) == NO_PLAN; h.until.push(Until { to, plan }) }
     } else if off_said(line) is .Some(o) { h.off.push(o) } else { ok = false }
     if !ok { h.odd.push(line.clone()) }
 }
@@ -472,6 +474,25 @@ pub fn Doc.set_habit_day(mut d: Doc, day: i64, on: bool) -> bool fails { Error }
     true
 }
 
+/// Writes what is no day on a month's line, at its end.
+fn Doc.put_month_word(mut d: Doc, month: str, word: str) {
+    let h = d.need_history()
+    let at = d.children(h).len()
+    for i in 0..d.children(h).len() {
+        let c = d.children(h)[i]
+        let text = d.at(c).content.clone()
+        let .Some(m) = line_month(text) else { continue }
+        if m == month {
+            let n = first_line(text).len()
+            d.set_content(c, "${text[..n]}${if month_parts(text[..n]).len() > 0 { "," } else { "" }} $word${text[n..]}")
+            return
+        }
+        if m < month && at == d.children(h).len() { at = i }
+    }
+    let id = d.add(Block.made("$month: $word"))
+    d.insert_child(h, at, id)
+}
+
 /// A month's line with a day before the first larger one, nothing else of it moved.
 fn with_day(line: str, n: u64) -> str {
     let parts = month_parts(line)
@@ -497,25 +518,36 @@ fn without_day(line: str, n: u64) -> str {
     }
 }
 
+/// The header is read to its end by what reads a habit, past a line no tag defines: what writes one
+/// has to find the same lines.
+fn Doc.know_lines(d: Doc, mut defs: Defs) {
+    let fields = defs.of(HABIT).to_vec()
+    for f in d.lines_under_tags() { if find_field(fields, f.name) is .None { fields.push(Field.written(f.name, "")) } }
+    defs.set(HABIT, move fields)
+}
+
 /// Another plan from today on: the days before keep the one they had.
 pub fn Doc.change_habit(mut d: Doc, repeat: str, today: i64, format: str, mut defs: Defs) fails { Error } {
+    d.know_lines(mut defs)
     let .Some(h) = d.habit(format) else { let _ = d.set_page_field("Repeat", repeat, mut defs)?; return }
     if h.repeat == repeat { return }
     let _ = d.set_page_field("Repeat", repeat, mut defs)?
     let y = today - 1
     for u in h.until { if u.to == y { return } }
-    if h.kept.len() > 0 && h.kept[0] < today { d.put_history("Until ${day_iso(y)}: ${h.repeat}") }
+    if h.kept.len() > 0 && h.kept[0] < today { d.put_history("Until ${day_iso(y)}: ${if read_repeat(h.repeat) is .Some(_) { h.repeat } else { NO_PLAN }}") }
 }
 
 /// Pauses a habit from today, or retires it (`field` is the header line's name).
 pub fn Doc.stop_habit(mut d: Doc, field: str, today: i64, format: str, mut defs: Defs) fails { Error } {
     // One paused and then retired was off all along.
+    d.know_lines(mut defs)
     d.end_stop("Paused", today, format, mut defs)?
     let _ = d.set_page_field(field, day_iso(today), mut defs)?
 }
 
 /// Takes a habit up again: what it was off for goes into History.
 pub fn Doc.resume_habit(mut d: Doc, today: i64, format: str, mut defs: Defs) fails { Error } {
+    d.know_lines(mut defs)
     d.end_stop("Retired", today, format, mut defs)?
     d.end_stop("Paused", today, format, mut defs)?
 }
@@ -524,7 +556,8 @@ fn Doc.end_stop(mut d: Doc, field: str, today: i64, format: str, mut defs: Defs)
     let .Some(h) = d.habit(format) else { return }
     let since = if field == "Paused" { h.paused } else { h.retired }
     let .Some(from) = since else { return }
-    let _ = d.clear_page_field(field, mut defs)?
+    // With the line still there each try would add to History.
+    if !d.clear_page_field(field, mut defs)? { fail Error.new("the page’s “$field:” line could not be taken away") }
     if from < today { d.put_history("Paused ${day_iso(from)} to ${day_iso(today - 1)}") }
 }
 

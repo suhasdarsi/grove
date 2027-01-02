@@ -95,8 +95,13 @@ fn App.open_history(mut a: App, p: u32, b: u32) {
     if !v.history { v.history = true; a.keep_view(p, v) }
 }
 
-/// The block whose lines are shown folded after the notes.
-fn App.hidden_history(mut a: App, p: u32) -> Option<u32> { if a.is_habit(p) { a.doc(p).history() } else { Option<u32>.None } }
+/// The block whose lines are shown folded after the notes; a note is not it while its words are
+/// being written.
+fn App.hidden_history(mut a: App, p: u32) -> Option<u32> {
+    let h = if a.is_habit(p) { a.doc(p).history() } else { Option<u32>.None }
+    if a.edit is .Some(e) { if e.page == p && h == .Some(e.block) { return .None } }
+    h
+}
 
 /// Whether joining a block with the one before it would take the history's name from it.
 fn App.joins_history(mut a: App, p: u32, b: u32) -> bool {

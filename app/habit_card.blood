@@ -2,14 +2,15 @@
 /// making, changing and taking back a new one do.
 namespace grove.app
 
-/// How often: every day, on some days, or a number of times a week.
+/// How often: every day, on some days, or a number of times a week. `Unset` is a repeat no habit can
+/// use, kept until another is chosen.
 @derive(Copy, Eq, Show)
-enum HabitHow { Day, Some, Times }
+enum HabitHow { Day, Some, Times, Unset }
 
 /// `of` is the habit it changes, "" for a new one. `stop` is the control with the keys, as in
 /// `card_stops`, and `day` the one of the seven they are on. `taken` is a page of this name that is
-/// no habit yet.
-pub struct HabitCard { of: str = "", name: str = "", how: HabitHow = HabitHow.Day, days: Vec<bool>, times: u64 = 3, stop: str = "name", day: u64 = 1, bad_name: str = "", bad_days: str = "", taken: str = "" }
+/// no habit yet, and `was` a repeat that could not be used.
+pub struct HabitCard { of: str = "", name: str = "", how: HabitHow = HabitHow.Day, days: Vec<bool>, times: u64 = 3, stop: str = "name", day: u64 = 1, bad_name: str = "", bad_days: str = "", taken: str = "", was: str = "" }
 
 const HOWS: [str; 3] = ["Every day", "Some days", "Times a week"]
 const TIMES_MOST: u64 = 6
@@ -26,7 +27,7 @@ fn App.open_habit_card(mut a: App, page: Option<u32>) {
         if h.plan is .Some(x) {
             if x.times == 0 && x.days.len() < 7 { card.how = .Some; card.days = [x.days.contains(d) for d in 0..7u64] }
             if x.times > 0 && x.times < 7 { card.how = .Times; card.times = x.times }
-        }
+        } else { card.how = .Unset; card.was = h.repeat.clone() }
     }
     a.habits.card = .Some(move card)
     a.card_goes("name")
@@ -75,13 +76,15 @@ fn App.card_key(mut a: App, k: Key) {
     let back = k.name == "Left" || k.name == "Up"
     let step = back || k.name == "Right" || k.name == "Down"
     match c.stop {
-        "how" => if step { let n: u64 = if c.how == .Day { 0 } else if c.how == .Some { 1 } else { 2 }; a.card_press("how ${if back { (n + 2) % 3 } else { (n + 1) % 3 }}") }
+        "how" => if step { let n = c.how.at(); a.card_press("how ${if n == 3 { 0 } else if back { (n + 2) % 3 } else { (n + 1) % 3 }}") }
         "days" => if step { let d = if back { (c.day + 6) % 7 } else { (c.day + 1) % 7 }; if a.habits.card.take() is .Some(now) { now.day = d; a.habits.card = .Some(move now) } } else if k.name == "Space" { a.card_press("day ${c.day}") }
         "times" => if step { a.card_press(if back { "fewer" } else { "more" }) }
         _ => if k.name == "Space" { a.card_press(c.stop) }
     }
     a.stale = true
 }
+
+fn HabitHow.at(h: HabitHow) -> u64 { match h { .Day => 0, .Some => 1, .Times => 2, .Unset => 3 } }
 
 /// Presses something of the card, by name.
 fn App.card_press(mut a: App, what: str) {
@@ -116,6 +119,7 @@ fn plural_times(n: u64) -> str { "${plural(n, "day")} a week" }
 
 /// The repeat as the card has it, as it is written.
 fn HabitCard.repeat(c: HabitCard) -> str {
+    if c.how == .Unset { return c.was.clone() }
     let on = [d for d in 0..7u64 if c.days[d]]
     if c.how == .Day || c.how == .Some && on.len() == 7 { return "every day" }
     if c.how == .Times { return if c.times == 1 { "every week" } else { "${c.times} times a week" } }
@@ -165,7 +169,7 @@ fn App.change_plan(mut a: App, name: str, repeat: str) {
     let .Some((h, _)) = a.habit_at(p) else { return }
     let want = if grove.core.read_repeat(repeat) is .Some(r) { grove.core.habit_plan(r) } else { Option<grove.core.Plan>.None }
     a.choose_habit(p)
-    if want == h.plan { return }
+    if want == h.plan || repeat == h.repeat { return }
     let (today, format) = (a.today_n(), a.g.format.clone())
     if a.change_habit_page(p, { mut d, mut defs => try { d.change_habit(repeat, today, format, mut defs)?; "" } catch { e => e.message.clone() } }) { a.tell("Changed", true) }
 }
@@ -214,8 +218,7 @@ fn App.make_habit(mut a: App, name: str, repeat: str) {
     a.g.pages[p.to_u64()].name = name.clone()
     a.touch(p)
     a.todo.push(.Save { all: true })
-    a.habits.made = name.clone()
-    a.habits.made_at = a.undo.len()
+    a.keep_step(Step { page: p, doc: grove.core.Doc {}, focus: NONE, caret: 0, zoom: NONE, quiet: true, read: a.files[p.to_u64()].read, file: a.g.file_of(p), made: true })
     a.show_habit(p)
     a.tell("Started $name", true)
 }
@@ -245,18 +248,13 @@ fn App.show_habit(mut a: App, p: u32) {
     if a.habit_row() is .Some(i) { a.go_row(i) }
 }
 
-/// Undo where no step of a page's text does it: the habit just made goes, and one just deleted is
-/// back. False when there is neither.
-fn App.undo_habit(mut a: App) -> bool {
-    if a.screen != .Habits { return false }
-    if a.trashed is .Some(_) && a.notice.len() > 0 && a.now < a.notice_until && a.habits.gone_at == .Some(a.undo.len()) { a.todo.push(.Untrash); return true }
-    if a.habits.made.len() == 0 || a.habits.made_at != a.undo.len() { return false }
-    let name = a.habits.made.clone()
-    a.habits.made = ""
-    let .Some(p) = a.g.find(name) else { return false }
-    if !a.is_habit(p) { return false }
-    a.todo.push(.TrashPage { name })
-    true
+/// Whether ⌘Z brings back the habit just deleted, as its notice offers to.
+fn App.gone_habit(a: App) -> bool { a.screen == .Habits && a.trashed is .Some(_) && a.notice.len() > 0 && a.now < a.notice_until && a.habits.just_gone }
+
+/// Undo of making a habit: its page goes to Trash, seen in the list.
+fn App.unmake_habit(mut a: App, p: u32) {
+    if a.screen != .Habits { a.go(.Habits) }
+    a.todo.push(.TrashPage { name: a.name(p) })
 }
 
 // ---- drawing
@@ -282,7 +280,7 @@ fn App.paint_card(mut a: App) {
     let w = std.f32.min(460.0, a.w - 48.0)
     let room = w - 48.0
     let fresh = c.of.len() == 0
-    let help = if !fresh { "From today on. The days before keep the old plan, so your run stays." } else { match c.how { .Day => "Small is good. You can change it at any time.", .Some => "The days between never break your run.", .Times => "The week runs Sunday to Saturday. The run goes on as long as each week has enough." } }
+    let help = if c.how == .Unset { "${grove.core.plan_problem(c.was)}. Choose how often." } else if !fresh { "From today on. The days before keep the old plan, so your run stays." } else { match c.how { .Day => "Small is good. You can change it at any time.", .Some => "The days between never break your run.", _ => "The week runs Sunday to Saturday. The run goes on as long as each week has enough." } }
     let lacks = if fresh { a.habit_type_lacks() } else { [] }
     if lacks.len() > 0 { help = "$help Your type Habit gets ${if lacks.len() == 1 { "the field" } else { "the fields" }} ${std.text.join(lacks, ", ")}." }
     let (said, said_h) = a.card_words(help, p.text2, room)
@@ -292,7 +290,7 @@ fn App.paint_card(mut a: App) {
     let h = 22.0 + head.line + 14.0 + st.line + 6.0 + 34.0 + 14.0 + st.line + 6.0 + button + 14.0 + said_h + 20.0 + button + 20.0
     if c.bad_name.len() > 0 { h += 6.0 + wrong_h }
     if c.taken.len() > 0 { h += 8.0 + button }
-    if c.how != .Day { h += 12.0 + 34.0 }
+    if c.how == .Some || c.how == .Times { h += 12.0 + 34.0 }
     if c.bad_days.len() > 0 { h += 6.0 + none_h }
     let x = std.f32.round((a.w - w) / 2.0)
     let y = std.f32.max(8.0, std.f32.min(96.0, a.h - h - 8.0))
@@ -323,7 +321,7 @@ fn App.paint_card(mut a: App) {
     a.frame.rim(left, at, std.f32.min(wide, room), button, Ink {}, button / 2.0, p.thread)
     let hx = left + 2.0
     for i in 0..3u64 {
-        let on = i == (match c.how { .Day => 0u64, .Some => 1, .Times => 2 })
+        let on = i == c.how.at()
         let hw = a.wide(HOWS[i], st) + 2.0 * pad
         if on { a.frame.rect(hx, at + 2.0, hw, button - 4.0, p.chosen_fill(), button / 2.0 - 2.0) }
         let _ = a.say_at(hx + pad, at + 4.0, hw, HOWS[i], st, if on { p.chosen_ink() } else if a.over(hx, at, hw, button) { p.text } else { p.text2 })
@@ -410,8 +408,8 @@ fn App.card_nodes(mut a: App, mut out: Vec<Node>) {
             "more" => ("More, ${plural_times(c.times)}", false)
             _ => if what.starts_with("how ") {
                 let n = std.text.parse_u64(what[4..]) ?? 0
-                let chosen = n == (match c.how { .Day => 0u64, .Some => 1, .Times => 2 })
-                (after_name("How often? ${h.tip}", if chosen { "selected, ${n + 1} of 3" } else { "${n + 1} of 3" }), chosen && c.stop == "how")
+                let chosen = n == c.how.at()
+                (after_name("How often? ${h.tip}", if chosen { "selected, ${n + 1} of 3" } else { "${n + 1} of 3" }), (chosen || n == 0 && c.how == .Unset) && c.stop == "how")
             } else { let d = std.text.parse_u64(what[4..]) ?? 0; ("${h.tip}, ${if c.days[d % 7] { "on" } else { "off" }}", c.stop == "days" && c.day == d) }
         }
         out.push(Node { id: "hit $k", up: "dialog", kind: "button", name, at: h.at, on })

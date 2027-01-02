@@ -346,12 +346,15 @@ A habit is an ordinary page with the tag `#Habit` and a `Repeat:` line:
   and habits. A number of times a week has no next day, so a task cannot use
   it; a habit cannot use `every 3 days`, `every month` or `every year`.
 - **A tick changes its month's line and no other**, and taking it off leaves
-  the file as it was. What Twig cannot read in History is kept and named on
+  the file as it was (an empty History goes). What Twig cannot read in History is kept and named on
   the habit's page. A `Repeat:` it cannot read plans nothing and ends nothing.
-- **Changing how often** in Twig counts from today and writes the `Until` line.
+- **Changing how often** in Twig counts from today and writes the `Until` line,
+  `no plan` where the old `Repeat:` could not be read.
 - **Merging**: a month's line changed here and in another program is merged
   day by day against the version last read: a day added by either is added, a
-  day taken off by one is taken off.
+  day taken off by one is taken off. Notes and properties under a month are
+  merged as on any page. A page that comes back with no History (cut short, or
+  emptied) takes off no more than a last day.
 - **Habits**, in the sidebar, lists today's, those not planned today, then
   paused and retired. "I did it yesterday" shows only where that day makes the
   run whole. Opening it, or a habit's page, writes nothing.

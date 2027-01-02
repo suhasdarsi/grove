@@ -31,16 +31,13 @@ pub struct HabitState {
     card: Option<HabitCard> = .None
     /// The card is being painted: the pointer is on nothing under it.
     on_card: bool = false
-    /// The habit just made, and how many steps of undo there were: undone before any other, it goes.
-    made: str = ""
-    made_at: u64 = 0
-    /// The same of the one just deleted, while its notice is up.
-    gone_at: Option<u64> = .None
+    /// A habit was just deleted here, and nothing was changed since.
+    just_gone: bool = false
 }
 
 /// What stays when the notes are read anew: all but what was worked out of them.
 fn HabitState.held(s: HabitState) -> HabitState {
-    HabitState { on: s.on.clone(), nth: s.nth, open: s.open, views: s.views.clone(), card: s.card.clone(), made: s.made.clone(), made_at: s.made_at, gone_at: s.gone_at }
+    HabitState { on: s.on.clone(), nth: s.nth, open: s.open, views: s.views.clone(), card: s.card.clone(), just_gone: s.just_gone }
 }
 
 /// Where a habit is in the list.

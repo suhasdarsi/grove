@@ -455,3 +455,101 @@ test "each line under a habit's name has words that fit the narrowest window in 
         clear_folder(home)
     } }
 }
+
+fn Sit.make(mut h: Sit, name: str) needs { World } { h.type("n"); h.type(name); h.key("Enter") }
+
+test "undo takes back a habit just made only in its turn" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = at_habits(home, some_habits())?
+        // Ticked, then the tick goes first, then the habit.
+        h.make("Stretch")
+        h.type(" ")
+        h.key("Cmd+z")
+        assert h.file("pages/Stretch.md") == "#Habit\nRepeat: every day\n\n"
+        assert h.a.edit_item_on("undo")
+        h.key("Cmd+z")
+        assert !h.there("pages/Stretch.md")
+        // Another one renamed after it: undo gives that its name back.
+        h.make("Stretch")
+        h.type(" ")
+        h.a.choose_habit(h.a.page_named("Read"))
+        h.type("e")
+        h.key("Cmd+a")
+        h.type("Reading")
+        h.key("Enter")
+        assert h.there("pages/Reading.md")
+        h.key("Cmd+z")
+        assert h.there("pages/Stretch.md") && h.there("pages/Read.md") && !h.there("pages/Reading.md")
+        // One deleted after it, its notice gone: the one made stays.
+        h.a.act(Act.Do { effect: Effect.TrashPage { name: "Write" } })
+        h.go()
+        h.a.now += 60_000
+        h.key("Cmd+z")
+        assert h.there("pages/Stretch.md")
+        // With as many steps as are kept, a tick is still what goes.
+        h.a.act(Act.Do { effect: Effect.TrashPage { name: "Stretch" } })
+        h.go()
+        h.a.choose_habit(h.a.page_named("Read"))
+        for _ in 0..MAX_UNDO + 1 { h.type(" ") }
+        h.make("Stretch")
+        h.type(" ")
+        h.key("Cmd+z")
+        assert h.file("pages/Stretch.md") == "#Habit\nRepeat: every day\n\n"
+        clear_folder(home)
+    } }
+}
+
+test "a repeat no habit can use is kept until another is chosen" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let was = "#Habit\nRepeat: every month\n\n- History\n\t- 2026-12: 30\n"
+        let h = at_habits(home, [("pages/Rent.md", was.clone())])?
+        h.a.choose_habit(h.a.page_named("Rent"))
+        h.type("e")
+        assert h.reads("Habits cannot use “every month”. Choose how often.")
+        h.key("Cmd+a")
+        h.type("Rent day")
+        h.key("Enter")
+        assert h.file("pages/Rent day.md") == was
+        h.type("e")
+        h.key("Tab")
+        h.key("Right")
+        h.key("Enter")
+        assert h.file("pages/Rent day.md") == "#Habit\nRepeat: every day\n\n- History\n\t- Until 2027-01-01: every month\n\t- 2026-12: 30\n"
+        h.page("Rent day")
+        h.a.layout()
+        assert !h.reads("Twig cannot read")
+        clear_folder(home)
+    } }
+}
+
+test "the menu bar waits for the card, and the history keeps its place under the notes" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = at_habits(home, some_habits())?
+        h.type("n")
+        h.type("Str")
+        h.a.choose_in_bar("search")
+        assert h.a.menu is .None && h.a.habits.card is .Some(_)
+        for s in h.a.bar_state(false) { if s.id == "search" || s.id == "newPage" { assert !s.on } }
+        h.type("etch")
+        h.key("Enter")
+        // A note that says History is a note while it is written.
+        h.page("Stretch")
+        h.a.act(Act.StartWriting { page: h.a.page_named("Stretch") })
+        h.go()
+        h.type("History")
+        h.a.stale = true
+        h.a.layout()
+        assert h.a.edit is .Some(_) && [r.label.clone() for r in h.a.rows if r.kind == .HabitFold].len() == 0
+        // The last note does not go past it.
+        h.page("Read")
+        let p = h.a.page_named("Read")
+        h.a.edit_at(p, h.a.doc(p).top[1], 0)
+        h.a.move_blocks(false)
+        h.go()
+        assert h.file("pages/Read.md") == READ
+        clear_folder(home)
+    } }
+}
