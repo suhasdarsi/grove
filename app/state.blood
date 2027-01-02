@@ -50,7 +50,7 @@ pub struct Chosen { page: u32, anchor: u32, head: u32 }
 /// step whose page is another file by now is let go. One `listed` was made in the list of open
 /// tasks, and undone there it leaves the list on the screen. One `made` is a habit's first: undone,
 /// its page goes to Trash. `ticks` are the page's tasks changed in that list, as they were, on the `visit` to it.
-pub struct Step { page: u32, doc: grove.core.Doc, focus: u32, caret: u64, zoom: u32, quiet: bool = false, also: Option<(u32, grove.core.Doc)> = .None, removal: bool = false, read: u64 = 0, file: str = "", also_file: str = "", listed: bool = false, blank: bool = false, made: bool = false, ticks: Vec<Kept> = [], visit: u64 = 0 }
+pub struct Step { page: u32, doc: grove.core.Doc, focus: u32, caret: u64, zoom: u32, quiet: bool = false, also: Option<(u32, grove.core.Doc)> = .None, removal: bool = false, read: u64 = 0, file: str = "", also_file: str = "", listed: bool = false, blank: bool = false, made: bool = false, ticks: Vec<Kept> = [], visit: u64 = 0, begun: Vec<Begun> = [] }
 
 /// The first block of a page with none, there to write in: it is no part of the page, and never
 /// saved, until something is made of it. `blocks` is how many there were with it, and `read` the
@@ -280,6 +280,9 @@ pub struct App {
     /// What is drawn of each task of the list, by its row's `at`.
     task_lines: Vec<TaskLine> = []
     ticked: Vec<Kept> = []
+    /// The tasks done here that were not To do before, for when the tick is taken off: their
+    /// files no longer say.
+    begun: Vec<Begun> = []
     /// Counts the times those were let go, as they are when the list is left.
     visit: u64 = 1
     /// The list while a task goes to its new day.
@@ -893,6 +896,7 @@ fn App.push_undo(mut a: App) {
 }
 
 fn App.keep_step(mut a: App, move s: Step) {
+    s.begun = a.begun_of(s.page)
     a.undo.push(move s)
     a.redo.clear()
     a.habits.just_gone = false
@@ -953,7 +957,10 @@ pub fn App.change(mut a: App, run: |mut grove.core.Doc| -> str) -> bool {
 fn App.do_op(mut a: App, op: str, b: u32, offset: i64 = 0, content: str = "") -> bool {
     let at = a.doc(a.cur).path_of(b) ?? []
     if at.len() == 0 { return false }
-    a.change({ mut d => try { d.apply(grove.core.Op { op: op.clone(), at: at.clone(), offset, content: content.clone() })?; "" } catch { e => e.message.clone() } })
+    let was = marker(a.text_of(a.cur, b))
+    if !a.change({ mut d => try { d.apply(grove.core.Op { op: op.clone(), at: at.clone(), offset, content: content.clone() })?; "" } catch { e => e.message.clone() } }) { return false }
+    a.note_begun(a.cur, b, was)
+    true
 }
 
 /// Whether a line being typed waits for Enter or Escape, its value changed on disk: undo and
@@ -1037,8 +1044,11 @@ fn App.turn_back(mut a: App, move s: Step) -> Step {
     let _ = a.drop_blank()
     let now = a.opposite(s)
     now.blank = was
-    let (ticks, visit) = (s.ticks.clone(), s.visit)
+    now.begun = a.begun_of(page)
+    let (ticks, visit, begun) = (s.ticks.clone(), s.visit, s.begun.clone())
     now.doc = a.put_back(move s)
+    a.begun = [t.clone() for t in a.begun if t.page != page]
+    for t in begun { a.begun.push(Begun { page, ..t.clone() }) }
     if visit == a.visit { a.put_ticks(page, ticks) }
     if blank { a.start_blank(page) }
     now

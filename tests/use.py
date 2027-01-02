@@ -388,6 +388,20 @@ def repeat(t):
     changed(t, "undoing it all", LISTED, GARDEN)
 
 
+BEGUN = {"pages/Shed.md": "- DOING Paint door\n- WAITING New hinges\n- LATER Fix roof\n- NOW Sweep floor\n"}
+
+
+def begun(t):
+    t.go("Open tasks")
+    was = t.file("pages/Shed.md")
+    for m, words in (("DOING", "Paint door"), ("WAITING", "New hinges"), ("LATER", "Fix roof"), ("NOW", "Sweep floor")):
+        at = t.row(words)
+        t.press(at.x + BOX + 8, at.y + 20)
+        t.same(f"the file after ticking {words}", lambda: t.file("pages/Shed.md"), was.replace(f"{m} {words}", f"DONE {words}"))
+        t.press(at.x + BOX + 8, at.y + 20)
+        t.same(f"the file after taking the tick off {words}", lambda: t.file("pages/Shed.md"), was)
+
+
 LONG = {"pages/Long.md": "".join(task(f"Job {i:03}", i // 3) for i in range(120))}
 
 
@@ -407,6 +421,11 @@ def out_of_sight(t):
         t.until(lambda: t.file("pages/Long.md") != was, "the file is changed")
         if to == "Today":
             t.press_named("Undo")
+            # The keys are on the task again, not on the notice that went.
+            t.until(lambda: not t.sees("Moved to"), "the notice goes")
+            t.key("d")
+            t.calendar(f"D on {one}")
+            t.key("Escape")
         else:
             t.key("Cmd+z")
         t.same("the file after undoing", lambda: t.file("pages/Long.md"), was)
@@ -453,6 +472,30 @@ def page_beside(t):
     t.until(lambda: any(n.id.startswith("1 ") and str(day(1)) in n.name + n.words for n in t.tree()), "the page beside says so")
     t.key("Cmd+z")
     t.same("the file after undoing", lambda: t.file("pages/Garden.md"), GARDEN.replace("Water lemon", "Water lemon tree"))
+
+
+def find_beside(t):
+    """The find bar stays while something is written beside the page, and has its words when gone back to."""
+    def bar():
+        return next((n for n in t.tree() if n.name.startswith("Find in page")), None)
+
+    t.go("Open tasks")
+    t.key("Down", "Down", "Shift+Enter")
+    beside = t.until(lambda: next((n for n in t.tree() if n.id.startswith("1 ") and "Water lemon" in n.name + n.words), None), "its page is beside")
+    r = t.row("Turn compost")
+    t.press(r.x + WORDS + 20, r.y + r.h / 2)
+    t.until(lambda: any(n.id.startswith("0 ") and n.name == "Garden" for n in t.tree()), "its page is opened")
+    t.key("Cmd+f")
+    t.until(bar, "the find bar opens")
+    t.do("type", "lemon")
+    t.key("Enter")
+    t.press(beside.x + beside.w / 2, beside.y + 10)
+    t.key("End")
+    t.do("type", " tree")
+    t.until(lambda: "Water lemon tree" in (t.file("pages/Garden.md") or ""), "what is written beside is saved")
+    t.until(bar, "the find bar is still there")
+    t.press_named("Find in page")
+    t.same("the words in it", lambda: bar() and bar().words, "lemon")
 
 
 def habits(t):
@@ -503,10 +546,12 @@ SCENES = [
     ("the date pressed", press_the_date, NOTES, {}),
     ("near misses", near_misses, NOTES, {}),
     ("a tick", tick, NOTES, {}),
+    ("a tick taken off a task begun", begun, BEGUN, {}),
     ("a repeat", repeat, NOTES, {}),
     ("out of sight", out_of_sight, LONG, {}),
     ("the narrowest window", narrow, NOTES, {"size": "640x400"}),
     ("a page beside", page_beside, NOTES, {"size": "1400x760"}),
+    ("the find bar beside a page", find_beside, NOTES, {"size": "1400x760"}),
     ("without animations", day_by_pointer, NOTES, {"settings": '{"noMotion": true}'}),
     ("habits", habits, {"pages/Garden.md": "- notes\n"}, {}),
 ]

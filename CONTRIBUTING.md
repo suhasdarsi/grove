@@ -80,6 +80,7 @@ blood test grove.core && blood test grove.cli && blood test grove.app
 python3 verify/run.py             # "49 passed, 0 failed" or more
 python3 tests/disks.py            # if you touched how files are written
 python3 tests/typing_time.py      # if you touched typing, layout or painting
+python3 scripts/laws.py           # if you touched notes, tasks, habits or the keys
 python3 tests/use.py              # if a person can see or press what you changed
 ```
 
@@ -90,6 +91,11 @@ python3 tests/use.py              # if a person can see or press what you change
   in the file, and say which scenes you ran. "Not checked in a real window"
   means not ready to release.
 
+- **Keep the laws.** `LAWS.md` says what Twig always does. `scripts/laws.py`
+  tries each with cases made up at random, and `scripts/check.sh` runs it. A
+  broken one is told in its own words, with the fewest steps found that break it
+  and a command that does them again (`--again`). You may add a law, with its
+  check; only the owner loosens or removes one.
 - Add a test that fails without your change. For a bug, reproduce it first.
 - Keep Twig fast: nothing should get slower.
 - One topic per pull request, with a short description of what changed and
@@ -102,13 +108,15 @@ python3 tests/use.py              # if a person can see or press what you change
 
 1. Set the version in `app/settings_view.blood`, `cli/package.blood` and
    `core/package.blood`, and head `CHANGELOG.md` with it.
-2. `python3 packaging/package.py --out build`, then
+2. `python3 scripts/laws.py --long`: twelve times the cases of `check.sh`, and
+   other ones each time, as in every review (`FACTORY.md`). A version is not released while a law is broken.
+3. `python3 packaging/package.py --out build`, then
    `python3 tests/update.py build`.
-3. `python3 tests/use.py --app build/Twig.app/Contents/MacOS/Twig`: the app as
+4. `python3 tests/use.py --app build/Twig.app/Contents/MacOS/Twig`: the app as
    it will be released, used as a person would. Every scene has to pass. A
    change it has no scene for is used by hand first; one that was not checked
    in a real window is not released.
-4. Attach `twig-<version>-arm64.dmg`, `grove-<version>-arm64.dmg` and
+5. Attach `twig-<version>-arm64.dmg`, `grove-<version>-arm64.dmg` and
    `checksums.txt` to a GitHub release tagged `v<version>`. Installed copies of
    Grove look for the `grove-` name; Twig takes either.
 

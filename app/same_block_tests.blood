@@ -54,6 +54,9 @@ fn reloads() -> Vec<Moved> {
         Moved { name: "sibling added under one of look-alike parents", before: "${outline("Meeting", [book("Dune", []), outline("a", [])])}${outline("Meeting", [book("Dune", []), outline("b", [])])}", after: "${outline("Meeting", [book("Dune", []), outline("a", []), outline("c", [])])}${outline("Meeting", [book("Dune", []), outline("b", [])])}", edit: 0, want: 0 }
         Moved { name: "another block changed under a look-alike parent", before: "${outline("Meeting", [book("Dune", []), outline("a", [])])}${outline("Meeting", [book("Dune", []), outline("b", [])])}", after: "${outline("Meeting", [book("Dune", []), outline("a", [])])}${outline("Meeting", [book("Dune", []), outline("b2", [])])}", edit: 1, want: 1 }
         Moved { name: "elsewhere among look-alikes", before: "${book("Dune", [outline("a", [])])}${book("Dune", [outline("b", [])])}", after: "${book("Dune", [outline("a", [])])}${book("Dune", [outline("b", [])])}${outline("x", [])}", edit: 1, want: 1 }
+        Moved { name: "one of two twins moved past another block", before: "${outline("x", [])}${book("Dune", [])}${book("Dune", [])}", after: "${book("Dune", [])}${outline("x", [])}${book("Dune", [])}", edit: 0, want: NONE }
+        Moved { name: "a block changed after three twins, one of them apart", before: "${book("Dune", [])}${outline("x", [])}${book("Dune", [])}${book("Dune", [])}${outline("y", [])}", after: "${book("Dune", [])}${outline("x", [])}${book("Dune", [])}${book("Dune", [])}${outline("y2", [])}", edit: 1, want: 1 }
+        Moved { name: "a twin added on the far side of others that are alike", before: "${outline("x", [])}${outline("x", [])}${book("Dune", [])}", after: "${book("Dune", [])}${outline("x", [])}${outline("x", [])}${book("Dune", [])}", edit: 0, want: NONE }
         Moved { name: "look-alike parents swapped", before: "${outline("Meeting", [book("Dune", []), outline("a", [])])}${outline("Meeting", [book("Dune", []), outline("b", [])])}", after: "${outline("Meeting", [book("Dune", []), outline("b", [])])}${outline("Meeting", [book("Dune", []), outline("a", [])])}", edit: 0, want: NONE }
         Moved { name: "look-alikes reordered", before: "${book("Dune", [outline("a", [])])}${book("Dune", [outline("b", [])])}", after: "${book("Dune", [outline("b", [])])}${book("Dune", [outline("a", [])])}", edit: 0, want: NONE }
         Moved { name: "task states swapped", before: "${book("TODO Dune", [])}${book("DONE Dune", [])}", after: "${book("DONE Dune", [])}${book("TODO Dune", [])}", edit: 0, want: NONE }
@@ -98,10 +101,10 @@ fn Known.made(mut k: Known, text: str, prop: str, under: u64, at: u64) -> u64 {
     id
 }
 
-fn Known.grow(mut k: Known, mut seed: u64, under: u64, at: u64, deep: u64) -> u64 {
+fn Known.grow(mut k: Known, mut c: Case, under: u64, at: u64, deep: u64) -> u64 {
     let words = ["Dune", "Dune", "TODO Dune", "DONE Dune", "Meeting", "Meeting", "a", "b"]
-    let id = k.made(words[roll(mut seed, 8)], if roll(mut seed, 5) == 0 { ["red", "blue"][roll(mut seed, 2)] } else { "" }, under, at)
-    while deep < 2 && k.kids[id].len() < 3 && roll(mut seed, 3) == 0 { let _ = k.grow(mut seed, id, 9, deep + 1) }
+    let id = k.made(words[c.pick(8)], if c.pick(5) == 0 { ["red", "blue"][c.pick(2)] } else { "" }, under, at)
+    while deep < 2 && k.kids[id].len() < 3 && c.pick(3) == 0 { let _ = k.grow(mut c, id, 9, deep + 1) }
     id
 }
 
@@ -129,26 +132,26 @@ fn Known.doc(k: Known) -> grove.core.Doc {
 }
 
 /// One change from outside.
-fn Known.change(mut k: Known, mut seed: u64) {
+fn Known.change(mut k: Known, mut c: Case) {
     let all = k.all()
-    let n = all[roll(mut seed, all.len())]
+    let n = all[c.pick(all.len())]
     let u = k.under[n]
-    let at = roll(mut seed, k.kids[u].len() + 1)
-    match roll(mut seed, 9) {
-        0 => k.texts[n] = ["Dune", "Meeting", "a", "b"][roll(mut seed, 4)].clone()
+    let at = c.pick(k.kids[u].len() + 1)
+    match c.pick(9) {
+        0 => k.texts[n] = ["Dune", "Meeting", "a", "b"][c.pick(4)].clone()
         1 => k.texts[n] = if k.texts[n].starts_with("TODO ") { "DONE ${k.texts[n][5..]}" } else if k.texts[n].starts_with("DONE ") { "TODO ${k.texts[n][5..]}" } else { "TODO ${k.texts[n]}" }
         2 => k.props[n] = "${k.props[n]}!"
-        3 => { let _ = k.grow(mut seed, n, at, 1) }
-        4 => { let _ = k.grow(mut seed, u, at, 0) }
+        3 => { let _ = k.grow(mut c, n, at, 1) }
+        4 => { let _ = k.grow(mut c, u, at, 0) }
         5 => k.take(n)
         6 => {
             k.take(n)
             let spots = k.all()
-            let to = if roll(mut seed, 2) == 0 || spots.len() == 0 { u } else { spots[roll(mut seed, spots.len())] }
+            let to = if c.pick(2) == 0 || spots.len() == 0 { u } else { spots[c.pick(spots.len())] }
             k.under[n] = to
             let _ = try k.kids[to].insert(std.num.min(at, k.kids[to].len()), n)
         }
-        7 => { let m = k.kids[u][roll(mut seed, k.kids[u].len())]; for i in 0..k.kids[u].len() { let x = k.kids[u][i]; k.kids[u][i] = if x == n { m } else if x == m { n } else { x } } }
+        7 => { let m = k.kids[u][c.pick(k.kids[u].len())]; for i in 0..k.kids[u].len() { let x = k.kids[u][i]; k.kids[u][i] = if x == n { m } else if x == m { n } else { x } } }
         _ => { let c = k.twin(n, u, at); let _ = c }
     }
 }
@@ -159,7 +162,7 @@ fn Known.twin(mut k: Known, n: u64, under: u64, at: u64) -> u64 {
     c
 }
 
-/// Whether two blocks stand in branches side by side that read the same, so that writing in
+/// Whether two blocks stand in branches that read the same, with no other between them, so that writing in
 /// either leaves the same page.
 fn same_branches(d: grove.core.Doc, x: u32, y: u32) -> bool {
     let (one, other) = (d.path_of(x) ?? [], d.path_of(y) ?? [])
@@ -169,41 +172,51 @@ fn same_branches(d: grove.core.Doc, x: u32, y: u32) -> bool {
     let up = grove.core.ROOT
     for i in 0..one.len() {
         let (a, b) = (d.children(up)[one[i]], d.children(up)[other[i]])
-        if a != b { return one[i + 1..] == other[i + 1..] && trees.tree_of(a) == trees.tree_of(b) }
+        if a != b {
+            for n in std.num.min(one[i], other[i])..std.num.max(one[i], other[i]) { if trees.tree_of(d.children(up)[n]) != trees.tree_of(b) { return false } }
+            return one[i + 1..] == other[i + 1..] && trees.tree_of(a) == trees.tree_of(b)
+        }
         up = a
     }
     true
 }
 
-test "of many random pages changed once, no line goes to another block" {
-    let seed: u64 = 11
-    let right: u64 = 0
-    let unsure: u64 = 0
-    for n in 0..6000u64 {
-        let k = Known {}
-        let _ = k.made("", "", TOP, 0)
-        for _ in 0..1 + roll(mut seed, 5) { let _ = k.grow(mut seed, TOP, 99, 0) }
-        let all = k.all()
-        let who = all[roll(mut seed, all.len())]
-        let (old, was, last) = (k.doc(), k.clone(), k.texts.len())
-        k.change(mut seed)
-        let now = k.doc()
-        let b = blocks_in_order(old)[(index_in(all, who))]
-        let Option.Some(got) = reloaded_block(old, now, b) else { unsure += 1; continue }
-        let after = k.all()
-        let at = index_in(blocks_in_order(now), got)
-        let it = after[at]
-        // One that went, with a new one that reads just as it did, is as one that moved; and
-        // writing in a twin that leaves the very same page is the same.
-        let here = index_in(after, who)
-        let same = it == who || here < after.len() && same_branches(now, got, blocks_in_order(now)[here])
-        let seen = Map.new<str, u64>()
-        let alike = here == after.len() && it >= last && index_page(old, mut seen).tree_of(b) == index_page(now, mut seen).tree_of(got)
-        if !(same || alike) { assert "page $n, block ${index_in(all, who)} of:\n${grove.core.text_of(was.doc().to_bytes())}" == "told as $at of:\n${grove.core.text_of(now.to_bytes())}" }
-        right += 1
+@tag("law")
+test "law 1, blocks: of many random pages changed once, no line being written goes to another block" {
+    provide { World } {
+        let s = search("1-blocks", 6000)
+        let unsure: u64 = 0
+        while s.next() {
+            let k = Known {}
+            let _ = k.made("", "", TOP, 0)
+            for _ in 0..1 + s.c.pick(5) { let _ = k.grow(mut s.c, TOP, 99, 0) }
+            let all = k.all()
+            let who = all[s.c.pick(all.len())]
+            let (old, was, last) = (k.doc(), k.clone(), k.texts.len())
+            k.change(mut s.c)
+            let now = k.doc()
+            let b = blocks_in_order(old)[(index_in(all, who))]
+            let Option.Some(got) = reloaded_block(old, now, b) else { unsure += 1; s.tried(""); continue }
+            let after = k.all()
+            let at = index_in(blocks_in_order(now), got)
+            let it = after[at]
+            // One that went, with a new one that reads just as it did, is as one that moved; and
+            // writing in a twin that leaves the very same page is the same.
+            let here = index_in(after, who)
+            let same = it == who || here < after.len() && same_branches(now, got, blocks_in_order(now)[here])
+            let seen = Map.new<str, u64>()
+            // Two that read the same and changed places leave the page as it was, to the letter.
+            let still = index_in(all, who) == at && old.to_bytes() == now.to_bytes()
+            let alike = here == after.len() && it >= last && index_page(old, mut seen).tree_of(b) == index_page(now, mut seen).tree_of(got)
+            s.c.say("a page is:\n${grove.core.text_of(was.doc().to_bytes())}")
+            s.c.say("block ${index_in(all, who)} of it is being written in, and another program makes the page:\n${grove.core.text_of(now.to_bytes())}")
+            s.tried(if same || alike || still { "" } else { "what is written goes on in block $at" })
+        }
+        let found = s.found()
+        assert found == ""
+        // Most are told: a rule that answers nothing would never be wrong either.
+        assert unsure * 6 < s.n || s.n < 100
     }
-    // Most are told: a rule that answers nothing would never be wrong either.
-    assert unsure < 1000
 }
 
 fn index_in<T: std.Eq>(list: Vec<T>, x: T) -> u64 {

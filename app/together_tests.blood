@@ -82,6 +82,28 @@ test "a save waits while the command holds the folder, and happens after" {
     } }
 }
 
+test "what a save took in from another program is in the lists at once" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- TODO first\n"), ("pages/Walk.md", "#Habit\nRepeat: every day\n\n- History\n\t- 2026-12: 3\n")])?
+        h.a.run("tasks")
+        assert h.count() == 1
+        h.page("p")
+        assert h.at("TODO first")
+        h.type("!")
+        grove.core.write_atomic("${h.dir}/pages/p.md", "- TODO first\n- TODO from an agent\n")?
+        assert h.file("pages/p.md") == "- TODO first!\n- TODO from an agent\n"
+        assert h.count() == 2
+        let walk = h.a.page_named("Walk")
+        h.a.act(Act.HabitDay { page: walk, day: day_number("2026-12-04"), on: true })
+        grove.core.write_atomic("${h.dir}/pages/Walk.md", "#Habit\nRepeat: every day\n\n- History\n\t- 2026-12: 2, 3\n")?
+        assert h.file("pages/Walk.md").contains("2026-12: 2, 3, 4\n")
+        let Option.Some(x) = h.a.habit_at(walk) else { assert false; return }
+        assert x.1.cur == 3
+        clear_folder(home)
+    } }
+}
+
 // tests/disks.py runs this on FAT and exFAT too, where a reader takes a turn as well.
 test "a page made elsewhere while typing is taken in at once, and the typing saved" {
     provide { World } { provide { std.sys.Env.Test } {
@@ -107,13 +129,6 @@ test "a page made elsewhere while typing is taken in at once, and the typing sav
 
 struct Item_ { was: str, text: str, id: str, depth: u64, marked: bool = false }
 
-struct Dice_ { seed: u64 }
-
-fn Dice_.roll(mut d: Dice_, n: u64) -> u64 {
-    d.seed = (d.seed * 1103515245 + 12345) % 2147483648
-    (d.seed / 65536) % n
-}
-
 fn rendered(items: Vec<Item_>, aliases: str) -> str {
     let out = "#Project\nAliases: $aliases\n"
     for it in items {
@@ -133,10 +148,10 @@ fn subtree_end(items: Vec<Item_>, i: u64) -> u64 {
 }
 
 /// One thing the person does in the window.
-fn person_does(mut items: Vec<Item_>, mut d: Dice_, round: u64, step: u64) {
+fn person_does(mut items: Vec<Item_>, mut c: Case, round: u64, step: u64) {
     if items.len() == 0 { return }
-    let i = d.roll(items.len())
-    let what = d.roll(5)
+    let i = c.pick(items.len())
+    let what = c.pick(5)
     if what == 0 {
         items[i].text.push(" typed")
     } else if what == 1 {
@@ -163,28 +178,28 @@ fn person_does(mut items: Vec<Item_>, mut d: Dice_, round: u64, step: u64) {
     }
 }
 
-/// What a round got wrong, or "".
-fn round_of(n: u64) -> str {
-    let d = Dice_ { seed: n * 7919 + 17 }
+/// What two programs changing one page got wrong, or "".
+fn both_changed(mut c: Case) -> str {
+    let n: u64 = 0
     let base: Vec<Item_> = []
     let depth: u64 = 0
-    for k in 0..3 + d.roll(7) {
-        let text = if d.roll(4) == 0 { "the same words" } else { "fact number $k stays" }
-        let id = if d.roll(2) == 0 { "id$k" } else { "" }
+    for k in 0..3 + c.pick(7) {
+        let text = if c.pick(4) == 0 { "the same words" } else { "fact number $k stays" }
+        let id = if c.pick(2) == 0 { "id$k" } else { "" }
         base.push(Item_ { was: "$k", text, id, depth })
-        depth = if d.roll(3) == 0 { depth + 1 } else if depth > 0 && d.roll(2) == 0 { depth - 1 } else { depth }
+        depth = if c.pick(3) == 0 { depth + 1 } else if depth > 0 && c.pick(2) == 0 { depth - 1 } else { depth }
     }
     let mine = [x.clone() for x in base]
-    for step in 0..1 + d.roll(3) { person_does(mut mine, mut d, n, step) }
+    for step in 0..1 + c.pick(3) { person_does(mut mine, mut c, n, step) }
     let theirs = [x.clone() for x in base]
     let aliases = "hb"
     let marked: Vec<u64> = []
     let reworded: Vec<u64> = []
     let added: Vec<str> = []
-    for step in 0..1 + d.roll(3) {
-        let what = d.roll(4)
+    for step in 0..1 + c.pick(3) {
+        let what = c.pick(4)
         if what < 2 {
-            let i = d.roll(base.len())
+            let i = c.pick(base.len())
             let at: Option<u64> = .None
             for j in 0..theirs.len() { if theirs[j].was == "$i" { at = .Some(j) } }
             if at is .Some(j) {
@@ -201,6 +216,9 @@ fn round_of(n: u64) -> str {
     let b: [u8] = rendered(base, "hb")
     let o: [u8] = rendered(mine, "hb")
     let t: [u8] = rendered(theirs, aliases)
+    c.say("a page is:\n${rendered(base, "hb")}")
+    c.say("here it is made:\n${rendered(mine, "hb")}")
+    c.say("and another program writes:\n${rendered(theirs, aliases)}")
     let got = grove.core.parse(grove.core.merge_pages(b, o, t).data.view_of())
     let blocks: Vec<grove.core.Block> = []
     let head = ""
@@ -258,20 +276,14 @@ fn holds(blocks: Vec<grove.core.Block>, text: str) -> bool {
     false
 }
 
-fn rounds(from: u64, to: u64) -> (u64, str) {
-    let wrong: u64 = 0
-    let first = ""
-    for n in from..to {
-        let why = round_of(n)
-        if why.len() > 0 { wrong += 1; if first.len() == 0 { first = "round $n: $why" } }
+@tag("law")
+test "law 1, merging: random changes on both sides of a page put nothing in the wrong place and lose nothing" {
+    provide { World } {
+        let s = search("1-merging", 4000)
+        while s.next() { s.tried(both_changed(mut s.c)) }
+        let found = s.found()
+        assert found == ""
     }
-    (wrong, first)
-}
-
-test "4000 rounds of changes on both sides put nothing in the wrong place and lose nothing" {
-    let (wrong, first) = rounds(0, 4000)
-    assert first == ""
-    assert wrong == 0
 }
 
 // ---- a change made elsewhere lands on its own block, or on none
@@ -410,4 +422,16 @@ test "the window saves while the command writes" {
             clear_folder(home)
         }
     } }
+}
+
+test "a block moved to where one was deleted is not taken for it" {
+    let base = "- fact number 0 stays\n- the words between\n- fact number 2 stays\n"
+    let here = "- fact number 2 stays typed\n- the words between\n"
+    let there = "- fact number 0 stays\n  seen:: yes\n- the words between\n- fact number 2 stays\n"
+    let b: [u8] = base
+    let o: [u8] = here
+    let t: [u8] = there
+    let got = grove.core.text_of(grove.core.merge_pages(b, o, t).data.view_of())
+    assert !got.contains("typed\n  seen::")
+    assert got.contains("fact number 0 stays\n  seen:: yes")
 }

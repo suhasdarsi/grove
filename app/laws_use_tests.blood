@@ -1,0 +1,288 @@
+/// The law about the keys and VoiceOver: whatever a press can do, the keys can reach, and it has a
+/// name. What is open is made up at random, every key that moves is pressed there, and each thing
+/// drawn that takes a press is looked for among what had the keys and among what is said.
+namespace grove.app
+
+/// What a press does that the keys do by a key of their own where they already are, and which. This is
+/// said here and not asked of the app: a control added with no way to it is not on it.
+fn other_way(h: Hit, kind: RowKind) -> str {
+    match h.act {
+        .Fold { .. } => "← and → on the block"
+        .Check { .. } | .Tick { .. } => "Space on the task"
+        .ChangeDay { .. } => "D on the task"
+        .HabitMenu { .. } => "⌃Return on the habit"
+        .Zoom { .. } => if h.row != NO_ROW { "⌘. on the block" } else { "" }
+        .DropTag { .. } => "the tag's menu"
+        .DropOption { .. } => "Delete on the option"
+        .PickIn { .. } => "← out of the menu within"
+        .For { id, .. } => if id == "favorite" { "the page's menu" } else { "" }
+        // A link, a tag or an address within a text, a value or a row.
+        .OpenPage { .. } | .OpenTag { .. } | .OpenBlock { .. } | .Do { .. } => if h.inner && kind != .HabitToday { "⌘O on its row" } else { "" }
+        // The rest of a habit's page is under its days, which the arrows walk month by month.
+        .HabitMonth { .. } => if h.inner { "the arrows over the days" } else { "" }
+        .HabitDay { .. } => if h.inner || kind == .Habit { "Space or the arrows on the habit" } else { "" }
+        .CardDo { what } => if what == "more" { "→ on the number" } else { "" }
+        .DefMenu { .. } => if kind == .TableHead { "⌃Return on the heading" } else { "" }
+        _ => ""
+    }
+}
+
+/// Grounds that only keep a press from what is under them, and what the keys have no use for.
+fn is_ground(h: Hit) -> bool { h.off.len() > 0 || match h.act { .Nothing | .Dismiss | .Row { .. } | .TableBar => true, _ => false } }
+
+fn holds_others(n: Node) -> bool { n.kind == "group" || n.kind == "list" || n.kind == "grid" || n.kind == "dialog" || n.kind == "words" || n.kind == "heading" && n.id.ends_with(" words") }
+
+fn in_middle(h: Hit, at: Area) -> bool { let (x, y) = (h.at.x + h.at.w / 2.0, h.at.y + h.at.h / 2.0); x >= at.x && x <= at.x + at.w && y >= at.y && y <= at.y + at.h }
+
+/// Whether what is told is the thing itself and not only what it stands on: it has its place, or the
+/// thing is most of a cell of a table, one of a few to choose from or a line of a list, which are told whole. A
+/// cell may be cut off by the edge of its table: `ring` is the size of the thing before that.
+fn is_told(n: Node, h: Hit, line: bool) -> bool {
+    let (left, top) = (std.f32.abs(n.at.x - h.at.x), std.f32.abs(n.at.y - h.at.y))
+    let (right, foot) = (std.f32.abs(n.at.x + n.at.w - h.at.x - h.at.w), std.f32.abs(n.at.y + n.at.h - h.at.y - h.at.h))
+    left <= 8.0 && top <= 8.0 && right <= 8.0 && foot <= 8.0 || n.id.contains(" cell ") && h.ring.w * h.ring.h * 2.0 > n.at.w * n.at.h || n.id.ends_with(" part choice") || (line || h.listed) && h.at.w * 2.0 > n.at.w
+}
+
+/// What VoiceOver has for a thing that takes a press: the smallest of what is told that is over its middle.
+fn told_of(all: Vec<Node>, h: Hit, line: bool) -> Option<Node> {
+    let out: Option<Node> = .None
+    for n in all {
+        if holds_others(n) || !in_middle(h, n.at) || !is_told(n, h, line) { continue }
+        if out is .Some(o) { if o.at.w * o.at.h <= n.at.w * n.at.h { continue } }
+        out = .Some(n.clone())
+    }
+    out
+}
+
+fn typed_here(all: Vec<Node>, h: Hit) -> bool {
+    for n in all { if n.on && n.id.starts_with("typing ") && (n.name == h.tip || n.at.y >= h.at.y - 1.0 && n.at.y <= h.at.y + h.at.h && n.at.x >= h.at.x - 1.0 && n.at.x <= h.at.x + h.at.w) { return true } }
+    false
+}
+
+/// Notes of everything Twig has a screen for.
+fn Case.all_kinds(mut c: Case) -> Vec<(str, str)> {
+    let out = match c.pick(3) { 0 => garden(), 1 => c.task_notes(), _ => some_habits() }
+    for f in c.leaves() { let there = false; for o in out { if o.0 == f.0 { there = true } }; if !there { out.push(f.clone()) } }
+    out.push(("pages/Query.md", "- {{query (todo todo)}}\n- see [[Elm tree]] and #home\n- | a | b |\n"))
+    out
+}
+
+const PLACES: [str; 15] = ["a page", "Journals", "Open tasks", "Habits", "All pages", "Trash", "Settings", "a tag", "a page beside", "a tag's fields beside", "the day before", "focus mode", "find", "find, then a page beside", "a wider or narrower window"]
+const OVER: [str; 10] = ["nothing", "the page's menu", "search", "the calendar", "a new habit", "a question", "the tag's menu", "a menu on the row", "a task's calendar", "nothing"]
+
+/// Places with something in each of their rows. Notes made up at random seldom fill them.
+const FILLED: [str; 6] = ["a tag's table", "Trash", "Habits", "Open tasks", "All pages", "a page"]
+
+fn Case.filled(mut c: Case, place: str) -> Vec<(str, str)> { match place { "Habits" => some_habits(), "Open tasks" => c.task_notes(), _ => garden() } }
+
+fn Sit.go_to_filled(mut h: Sit, place: str) needs { World } {
+    match place {
+        "a tag's table" => h.a.act(Act.OpenTag { name: "Project" })
+        "Trash" => { h.a.act(Act.AskTrash { name: "Bare" }); h.go(); let _ = h.press("Move to Trash"); h.go(); h.a.go(.Trash) }
+        "Habits" => h.a.run("habits")
+        "Open tasks" => h.a.run("tasks")
+        "All pages" => h.a.go(.Pages)
+        _ => h.page("Garden plan")
+    }
+    h.go()
+}
+
+/// Goes somewhere, by what a person does to get there.
+fn Sit.go_to(mut h: Sit, what: str, t: Turn_) needs { World } {
+    let name = h.a.name((t.a % h.a.g.pages.len()).to_u32())
+    match what {
+        "a page" => h.page(name)
+        "Journals" => h.a.run("journals")
+        "Open tasks" => h.a.run("tasks")
+        "Habits" => h.a.run("habits")
+        "All pages" => h.a.go(.Pages)
+        "Trash" => h.a.go(.Trash)
+        "Settings" => { h.a.go(.Settings); h.a.act(Act.Tab { name: ["General", "Appearance", "Library", "Trash", "Shortcuts", "Agent", "About"][t.a % 7].clone() }) }
+        "a tag" => h.a.act(Act.OpenTag { name: ["Project", "home", "Habit"][t.a % 3].clone() })
+        "a page beside" => h.a.act(Act.OpenBeside { name })
+        "a tag's fields beside" => h.a.act(Act.DefinitionBeside { name: "Project" })
+        "the day before" => h.a.run("dayBefore")
+        "focus mode" => h.a.run("focusMode")
+        "find" | "find, then a page beside" => { h.key("Cmd+f"); if h.a.typing is .Some(_) { h.type("plum"); h.key("Enter") }; if what != "find" { h.a.act(Act.OpenBeside { name }) } }
+        _ => { h.a.w = [1280.0f32, 560.0, 760.0, 1800.0][t.a % 4]; h.a.stale = true }
+    }
+    h.go()
+}
+
+fn Sit.open_over(mut h: Sit, what: str) needs { World } {
+    match what {
+        "the page's menu" => if h.a.page != NONE && h.a.page.to_u64() < h.a.g.pages.len() { h.a.act(Act.PageMenu { name: h.a.name(h.a.page) }) }
+        "search" => { h.key("Cmd+k"); h.type("pl") }
+        "the calendar" => h.a.run("goDay")
+        "a new habit" => h.a.act(Act.HabitCard { page: NONE })
+        "a question" => h.a.act(Act.AskTrash { name: h.a.name(0) })
+        "the tag's menu" => h.a.act(Act.TagMenu { name: "home" })
+        "a menu on the row" => { h.key("Tab"); h.key("Down"); h.key("Ctrl+Enter") }
+        "a task's calendar" => { h.a.run("tasks"); h.go(); h.key("Tab"); h.key("Down"); h.type("d") }
+        _ => {}
+    }
+    h.go()
+}
+
+/// What tells a thing VoiceOver has from the others, whatever it says now and whatever came before it.
+fn known_by(n: Node) -> str {
+    if n.id.starts_with("typing ") { return "typing ${n.name}" }
+    if n.id.starts_with("hit ") { return "hit ${std.text.split(n.name, ",")[0]}" }
+    n.id.clone()
+}
+
+/// What has the keys now, as VoiceOver has it.
+fn Sit.keys_on(mut h: Sit) -> str {
+    let all = h.a.nodes()
+    for n in all {
+        if !n.on { continue }
+        if n.id.starts_with("typing ") { for hit in h.a.frame.hits { if hit.act is .Type { .. } && typed_here(all, hit) { return "line ${hit.tip}" } } }
+        return known_by(n)
+    }
+    ""
+}
+
+/// Everything the keys come to from here: each stop of Tab, and from it as far as the arrows go.
+fn Sit.by_keys(mut h: Sit) -> Vec<str> needs { World } {
+    // Where they start is no proof of a way there.
+    let out: Vec<str> = []
+    // Round when they are on the same thing in the same row: a block may stand twice in a place.
+    let round = ""
+    let row: Option<Focus> = .None
+    let n: u64 = 0
+    for _ in 0..600 {
+        h.key("Tab")
+        let at = h.keys_on()
+        if at == round && h.a.focus == row { break }
+        if round.len() == 0 { round = at.clone(); row = h.a.focus.clone() }
+        n += 1
+        if !out.contains(at) { out.push(at) }
+    }
+    // Round again, with the arrows from each stop. They may leave it at an earlier one.
+    let gone: Vec<str> = []
+    for _ in 0..2 * n + 10 {
+        h.key("Tab")
+        if !gone.contains(h.keys_on()) { h.by_arrows(mut gone) }
+    }
+    for x in gone { if !out.contains(x) { out.push(x.clone()) } }
+    out
+}
+
+/// What the arrows come to from here, each list once.
+fn Sit.by_arrows(mut h: Sit, mut gone: Vec<str>) needs { World } {
+    // In a line that is typed in they move the caret.
+    if h.a.typing is .Some(_) && h.a.habits.card is .None { return }
+    let day = false
+    if h.a.menu is .Some(m) { day = m.kind == .Calendar; if day && m.part > 0 { return } }
+    let over = h.a.menu is .Some(_)
+    for arrow in std.text.split(if day { "Right Left" } else if over { "Down" } else { "Down Right Up Left" }, " ") { h.along(arrow, if !day { 300 } else if arrow == "Right" { 40 } else { 90 }, day, mut gone) }
+    // A table is gone through line by line, from its first.
+    if !over && h.keys_on().contains(" cell ") {
+        h.along("Up", 300, false, mut gone)
+        for _ in 0..100 {
+            h.along("Right", 50, false, mut gone)
+            h.along("Left", 50, false, mut gone)
+            let was = h.keys_on()
+            h.key("Down")
+            if h.keys_on() == was { break }
+        }
+    }
+}
+
+/// Presses an arrow until it goes no further, or has come round.
+fn Sit.along(mut h: Sit, arrow: str, most: u64, all: bool, mut gone: Vec<str>) needs { World } {
+    let first = h.keys_on()
+    let was = first.clone()
+    if !gone.contains(first) { gone.push(first.clone()) }
+    for _ in 0..most {
+        h.key(arrow)
+        let at = h.keys_on()
+        if !gone.contains(at) { gone.push(at.clone()) }
+        if !all && (at == was || at == first) { break }
+        was = move at
+    }
+}
+
+/// What takes a press and has no name, or no way to it by the keys.
+fn Sit.out_of_reach(mut h: Sit) -> str needs { World } {
+    h.a.paint()
+    let all = h.a.nodes()
+    let own = h.a.frame.own_hits
+    let over = h.a.asking is .Some(_) || h.a.habits.card is .Some(_) || (if h.a.menu is .Some(m) { !m.kind.passive() } else { false })
+    let hits = h.a.frame.hits.clone()
+    let act = h.a.active
+    let asked: Vec<(str, Node, str, str)> = []
+    for k in (if over { own } else { 0u64 })..hits.len() {
+        let hit = hits[k].clone()
+        if is_ground(hit) { continue }
+        let kind = RowKind.Gap
+        if hit.row != NO_ROW { h.a.take_sheet(hit.sheet); h.a.layout(); if hit.row < h.a.rows.len() { kind = h.a.rows[hit.row].kind } }
+        let what = "“${if hit.tip.len() > 0 { hit.tip.clone() } else { "no words" }}” (${kind})"
+        let way = other_way(hit, kind)
+        // A line being typed in is told where its caret is.
+        if hit.act is .Type { .. } && typed_here(all, hit) { continue }
+        // What a key does on its row is no thing of its own to VoiceOver, which has the row: the
+        // exception to law 13 in LAWS.md. It has a name all the same.
+        if way.len() > 0 { if hit.tip.trim().len() > 0 { continue }; h.a.take_sheet(act); h.a.layout(); return "$what has no name" }
+        let list_line = kind == .Listed || kind == .Task || kind == .Habit || kind == .Deleted || kind == .Choice
+        let .Some(n) = told_of(all, hit, list_line) else { h.a.take_sheet(act); h.a.layout(); return "$what is nothing to VoiceOver" }
+        if n.name.trim().len() == 0 { h.a.take_sheet(act); h.a.layout(); return "$what has no name for VoiceOver" }
+        // The ground of a line of a list is told beside the line itself, and a press there is one on the line.
+        let line = ""
+        if list_line && n.id.contains(" part ") && n.at.w > 200.0 { line = "${std.text.split(n.id, " part ")[0]} row" }
+        asked.push((what, n, line, hit.tip.clone()))
+    }
+    h.a.take_sheet(act)
+    h.a.layout()
+    let keys = h.by_keys()
+    for x in asked {
+        let (what, n, line, tip) = x.clone()
+        if !keys.contains(known_by(n)) && !keys.contains(line) && !keys.contains("line $tip") && !n.id.starts_with("typing ") { return "$what, to VoiceOver “${n.name}” (${n.id}), is where no key comes" }
+    }
+    ""
+}
+
+test "a cell and a heading cut off by the edge of a narrow window are still told and reached" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        for w in [560.0f32, 600.0, 640.0, 760.0] {
+            let h = begin(home, garden())?
+            h.a.listens = true
+            h.a.w = w
+            h.a.stale = true
+            h.a.act(Act.OpenTag { name: "Project" })
+            h.go()
+            assert h.out_of_reach() == ""
+            clear_folder(h.dir)
+        }
+        clear_folder(home)
+    } }
+}
+
+@tag("law")
+test "law 13: in any place, with anything open over it, what takes a press has a name and the keys reach it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let s = search("13", 40)
+        while s.next() { s.tried(try { all_reached(mut s.c)? } catch { e => e.message.clone() }) }
+        let found = s.found()
+        assert found == ""
+    } }
+}
+
+fn all_reached(mut c: Case) -> str needs { World, std.sys.Env.TestControl, std.sys.Env } fails { grove.core.Error } {
+    let home = made_home()?
+    // Every other case looks at a place that is full, most often with nothing over it.
+    let full = c.pick(2) == 1
+    let place = c.of(FILLED)
+    let over = if full && c.pick(3) > 0 { "nothing" } else { c.of(OVER) }
+    let h = c.at_leaf(home, if full { c.filled(place) } else { c.all_kinds() })?
+    h.a.listens = true
+    if full { c.say("$place, full"); h.go_to_filled(place) }
+    while !full && c.turn() is .Some(t) { let what = PLACES[t.what % PLACES.len()].clone(); c.say("$what (${t.a})"); h.go_to(what, t) }
+    h.let_go()
+    c.say("with $over open")
+    h.open_over(over)
+    let wrong = h.out_of_reach()
+    clear_folder(home)
+    wrong
+}

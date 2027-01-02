@@ -11,7 +11,9 @@
 ///
 /// As many of its own tree survive as there were: it is one of those, the one among the same
 /// neighbours. Unknown when it was the only one and is out of its turn among no fewer likes, when
-/// a look-alike went past it, or when something new that looks like it stands where it stood.
+/// a look-alike went past it, when fewer of its twins are left among those neighbours than were,
+/// when others are between its twins and one of them is where the page changed,
+/// or when something new that looks like it stands where it stood.
 ///
 /// Fewer survive, so it changed or went. Unknown when the page still has as many blocks reading
 /// just like it (it may have moved). Else it is the like in its turn that alone still holds all it
@@ -138,8 +140,20 @@ fn sibling(old: grove.core.Doc, now: grove.core.Doc, was: PageIndex, is: PageInd
     let same: Vec<u64> = [j for j in like if trees[j] == mine]
     if same.len() >= had {
         let near: Vec<u64> = [j for j in same if keeps_side(pairs, k, j)]
-        if near.len() > 0 { same = near }
+        // Those that read the same among its neighbours: how many there were, and it is which.
+        let beside: u64 = 0
+        let nth: u64 = 0
+        for i in group { if was.tree_of(olds[i]) == mine && pairs_alike(pairs, k, i) { beside += 1; if i < k { nth += 1 } } }
+        // One of them went past a neighbour, and nothing says which.
+        if near.len() > 0 && near.len() < beside { return .None }
+        if near.len() > 0 { same = near.clone(); before = nth }
         let j = same[std.num.min(before, same.len() - 1)]
+        // Side by side it is all one which is which. With others between them, only when none of
+        // them is where the page changed.
+        let apart = false
+        for n in 1..same.len() { for r in same[n - 1] + 1..same[n] { if trees[r] != mine { apart = true } } }
+        let then: Vec<u64> = [was.tree_of(o) for o in olds]
+        if apart && changed_near(then, trees, mine) { return .None }
         // None of its group is left, and it is out of turn among them.
         if had == 1 && like.len() >= group.len() && !in_turn(like, group.len(), turn, j) { return .None }
         if passed(was, olds, group, k, mine, trees, like, j) { return .None }
@@ -192,6 +206,24 @@ fn fresh(was: PageIndex, is: PageIndex, tree: u64) -> bool { is.many(tree) > was
 /// Whether every neighbour that is told is on the side of `j` it was on of the block.
 fn keeps_side(pairs: Vec<(u64, u64)>, k: u64, j: u64) -> bool {
     for n in pairs { let (then, since) = n; if (then < k) != (since < j) { return false } }
+    true
+}
+
+/// Whether a tree is in what is not the same in two lists: all but how they both start and end.
+fn changed_near(then: [u64], now: [u64], tree: u64) -> bool {
+    let most = std.num.min(then.len(), now.len())
+    let start: u64 = 0
+    while start < most && then[start] == now[start] { start += 1 }
+    let end: u64 = 0
+    while end < most - start && then[then.len() - 1 - end] == now[now.len() - 1 - end] { end += 1 }
+    for i in start..then.len() - end { if then[i] == tree { return true } }
+    for j in start..now.len() - end { if now[j] == tree { return true } }
+    false
+}
+
+/// Whether two old places are on the same side of every neighbour that is told.
+fn pairs_alike(pairs: Vec<(u64, u64)>, k: u64, i: u64) -> bool {
+    for n in pairs { let (then, _) = n; if (then < k) != (then < i) { return false } }
     true
 }
 

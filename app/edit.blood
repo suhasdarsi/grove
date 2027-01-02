@@ -62,6 +62,7 @@ fn App.sync(mut a: App, was_at: u64) {
     let laid = !a.stale && (match a.retype { .Some(at) => at.0 == e.page && at.1 == e.block, .None => true })
     let looks = a.looks
     a.g.pages[e.page.to_u64()].doc.set_content(e.block, e.input.text)
+    a.note_begun(e.page, e.block, marker(was))
     if e.page != a.page && a.screen == .Page && !a.kept.contains((e.page, e.block)) { a.kept.push((e.page, e.block)) }
     a.touch(e.page)
     if laid && a.looks == looks && a.same_rows(e.page, e.block, was, e.input.text) {
@@ -802,12 +803,32 @@ pub fn App.cycle_task(mut a: App) {
     }
 }
 
+/// A task made done here, and its marker before that.
+pub struct Begun { page: u32, block: u32, marker: str }
+
+fn App.begun_of(a: App, p: u32) -> Vec<Begun> { [t.clone() for t in a.begun if t.page == p] }
+
+/// Takes note of what a task was before its text changed, however it was made done: with its box, a
+/// key or `/`. Typed letter by letter there is a while with no marker, and it is forgotten. Undo and redo put back what was noted with the page.
+fn App.note_begun(mut a: App, p: u32, b: u32, was: str) {
+    let now = if a.has_block(p, b) { marker(a.text_of(p, b)) } else { "" }
+    if now == was { return }
+    if a.begun.len() > 0 { a.begun = [t.clone() for t in a.begun if t.page != p || t.block != b] }
+    if now == "DONE" && was != "TODO" && is_open(was) { a.begun.push(Begun { page: p, block: b, marker: was.clone() }) }
+}
+
+/// The marker a task has once its tick is taken off: what it had when it was done here, else To do.
+fn App.unticked(a: App, p: u32, b: u32) -> str {
+    for t in a.begun { if t.page == p && t.block == b { return t.marker.clone() } }
+    "TODO"
+}
+
 /// Ticks or unticks a task, wherever it is shown. One that repeats moves on to its next day, and
 /// that is said: then it answers true.
 pub fn App.check(mut a: App, p: u32, b: u32) -> bool {
     let text = a.text_of(p, b)
     let m = marker(text)
-    let to = if m == "DONE" || m == "CANCELED" { "TODO" } else { "DONE" }
+    let to = if m == "DONE" { a.unticked(p, b) } else if m == "CANCELED" { "TODO" } else { "DONE" }
     if to == "DONE" { if a.repeat_of(p, b) is .Some(r) { if a.move_on(p, b, r) is .Some(moved) { a.say_moved(moved) }; return true } }
     a.cur = p
     let _ = a.do_op("set_content", b, 0, "$to${if m.len() == 0 && text.len() > 0 { " " } else { "" }}${text[m.len()..]}")

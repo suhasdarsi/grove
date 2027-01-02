@@ -18,17 +18,21 @@ Everything stays on this machine: nothing is pushed, and no PR is opened.
 4. **Use it.** A change a person can see or press is used in the running app, with the pointer and the keys:
    `python3 tests/use.py`, with a scene for what is new. Its window is clear and behind all others, so it is not
    the "open a window" below.
-5. **Gate.** `scripts/check.sh` once, on the final commit. All green, or the task is reported as stuck.
+5. **Gate.** `scripts/check.sh` once, on the final commit; it holds the change to `LAWS.md`. All green, or the task is reported as stuck.
 6. **Review.** A new reviewer: [PERSON_NAME] for core, disk, parsing, sync or anything that writes notes; [PERSON_NAME] otherwise.
    It labels findings Important or Nit. The same builder fixes Important ones. At most 3 rounds;
    re-reviews read only the new diff. The reviewer uses the change in the running app again, looking for what the
-   scenes do not try.
+   scenes do not try. It also runs the longer search of the laws, `python3 scripts/laws.py --long` (about four
+   minutes, other cases each time), in every review and not only before a release. A broken law is Important.
 7. **Hand over.** Commit on the task branch. Report the branch, what changed, how it was checked and the Nits
    left. Stop there. The owner asks for the merge into local `main`.
 
 ## Never without the owner
 Push, open a PR, merge, release, delete branches or worktrees, open a window, or change `DESIGN.md`, `SPEC.md` or `verify/`.
 A task that needs one of these stops and asks.
+
+**The laws.** An agent may add a law to `LAWS.md`, with its check. Only the owner may loosen or remove one, and
+making its check allow more, try less or look away is loosening it. A change that needs that stops and asks.
 
 ## Limits
 - At most 2 task threads at once, and only for tasks that touch different areas.

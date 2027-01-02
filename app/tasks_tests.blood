@@ -98,9 +98,9 @@ test "ticking changes the task's page, and the row stays until the list is left"
         assert h.a.screen == .Tasks && h.tasks()[2].starts_with("DOING ") && h.count() == 10
         h.key("Shift+Cmd+z")
         assert h.a.screen == .Tasks && h.tasks()[2].starts_with("DONE ") && h.count() == 9
-        // Pressed again it is to do.
+        // Pressed again it is what it was.
         assert h.tick("Repaint")
-        assert h.tasks()[2].starts_with("TODO ") && h.count() == 10
+        assert h.tasks()[2].starts_with("DOING ") && h.count() == 10
         assert h.tick("Repaint")
         h.a.run("journals")
         h.go()
@@ -471,4 +471,39 @@ fn Sit.pick_day(mut h: Sit, words: str, day: str) -> bool needs { World } {
         return chosen
     }
     false
+}
+
+test "a tick taken off leaves a task as begun or waiting as it was, through undo and a reload" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        for m in ["DOING", "NOW", "LATER", "WAITING"] {
+            let text = "- first\n- two\n- $m one\n"
+            let h = begin(home, [("pages/P.md", text.clone())])?
+            h.page("P")
+            assert h.press("Done")
+            assert h.file("pages/P.md") == text.replace("$m one", "DONE one")
+            assert h.press("Not done") && h.file("pages/P.md") == text
+            // The tick put back by undo comes off in the same way.
+            h.key("Cmd+z")
+            assert h.file("pages/P.md").contains("DONE one") && h.press("Not done") && h.file("pages/P.md") == text
+            // Another program writes a line over it in between.
+            assert h.press("Done")
+            grove.core.write_atomic("${h.dir}/pages/P.md", "- newer\n${text.replace("$m one", "DONE one")}")?
+            h.a.reload(.Outside)
+            h.go()
+            assert h.press("Not done") && h.file("pages/P.md") == "- newer\n$text"
+            // Made To do since, it is that when the tick is taken off: what it was before is over.
+            let b = h.a.doc(h.a.page).top[3]
+            h.a.edit_at(h.a.page, b, m.len() + 1)
+            h.go()
+            h.type("/todo")
+            h.key("Enter")
+            h.key("Escape")
+            h.key("Escape")
+            assert h.press("Done") && h.press("Not done")
+            assert h.file("pages/P.md").ends_with("- TODO one\n")
+            clear_folder(h.dir)
+        }
+        clear_folder(home)
+    } }
 }

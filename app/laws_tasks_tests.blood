@@ -1,0 +1,402 @@
+/// The laws about tasks: what is drawn in Open tasks, held against what the files say as they are
+/// read here, line by line and not by Twig's own reader.
+namespace grove.app
+
+const NOW: str = "2026-12-04"
+
+/// A task as its file has it. `due` is a day, or what it says where that is none.
+struct Chore { word: str, page: str, marker: str, due: str, day: str, repeat: str }
+
+fn indent_of(line: str) -> u64 { let b: [u8] = line; let n: u64 = 0; while n < b.len() && b[n] == '\t' { n += 1 }; n }
+
+/// The one word a made-up task has that no other has.
+fn own_word(text: str) -> str { for w in std.text.split_whitespace(text) { if w.starts_with("kiwi") { return w.clone() } }; "" }
+
+fn said_day(text: str) -> str {
+    let t = text.trim()
+    if t.len() == 10 && t.starts_with("20") { return t }
+    // `[[Dec 4th, 2026]]`
+    let parts = std.text.split(t, " ")
+    if parts.len() != 3 || !t.starts_with("[[") || !t.ends_with("]]") || parts[1].len() < 4 || parts[2].len() != 6 { return "" }
+    for m in 0..12u64 { if parts[0][2..] == MONTHS[m][..3] { let n = parts[1][..parts[1].len() - 3].clone(); return "${parts[2][..4]}-${if m < 9 { "0" } else { "" }}${m + 1}-${if n.len() < 2 { "0" } else { "" }}$n" } }
+    ""
+}
+
+/// The tasks a file has: a line that starts with a marker, and what the lines right under it say.
+fn chores_in(page: str, text: str) -> Vec<Chore> {
+    let out: Vec<Chore> = []
+    let on: Vec<(u64, u64)> = []
+    for line in std.text.split(text, "\n") {
+        let deep = indent_of(line)
+        let t = line.trim()
+        if t.starts_with("- ") {
+            while on.len() > 0 && on[on.len() - 1].0 >= deep { let _ = on.try_pop() }
+            for m in ["TODO", "DOING", "NOW", "LATER", "WAITING", "DONE", "CANCELED"] { if t.starts_with("- $m ") { on.push((deep, out.len())); out.push(Chore { word: own_word(t), page: page.clone(), marker: m.clone(), due: "", day: "", repeat: "" }) } }
+        }
+        if on.len() == 0 { continue }
+        let (at, k) = on[on.len() - 1]
+        let value = if deep == at + 1 && t.starts_with("- ") { t[2..].clone() } else if deep == at && !t.starts_with("- ") { t.replace(":: ", ": ") } else { "" }
+        if value.starts_with("Due: ") || value.starts_with("due: ") { out[k].due = value[5..].clone(); out[k].day = said_day(value[5..]) }
+        if value.starts_with("Repeat: ") || value.starts_with("repeat: ") { out[k].repeat = value[8..].clone() }
+    }
+    out
+}
+
+fn all_chores(files: Vec<(str, str)>) -> Vec<Chore> { let out: Vec<Chore> = []; for f in files { for c in chores_in(f.0, f.1) { out.push(c.clone()) } }; out }
+
+fn to_do(c: Chore) -> bool { c.marker != "DONE" && c.marker != "CANCELED" }
+
+/// The name of the day a task is to be under.
+fn head_for(day: str) -> str {
+    if day.len() == 0 { return "No date" }
+    let ahead = day_number(day) - day_number(NOW)
+    if ahead <= 0 { return "Today" }
+    if ahead == 1 { return "Tomorrow" }
+    if ahead < 7 { return weekday(day) }
+    let (y, m, d) = day_parts(day)
+    "${MONTHS[m - 1][..3]} $d${if day[..4] == NOW[..4] { "" } else { ", $y" }}"
+}
+
+/// A day near today, written in one of the ways there are.
+fn Case.a_day(mut c: Case) -> str {
+    let day = day_iso(day_number(NOW) + [0i64, 1, 2, 5, 6, 7, 30, 200, 400, -1, -3, -40][c.pick(12)])
+    if c.once_in(3) { "[[${grove.core.journal_name(day, "MMM do, yyyy") ?? ""}]]" } else { day }
+}
+
+const AGAIN: [str; 9] = ["every day", "every weekday", "every week", "every 2 weeks", "every month", "every month on the 31st", "every year", "every Mon, Thu", "every 3 months"]
+
+/// Notes with tasks in them, each with a word of its own, in every way a task can be written.
+fn Case.task_notes(mut c: Case) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let n: u64 = 0
+    for p in 0..1 + c.pick(3) {
+        let text = ""
+        let deep: u64 = 0
+        let first = true
+        for _ in 0..1 + c.pick(6) {
+            deep = if first { 0 } else { std.num.min(c.pick(3), deep + 1) }
+            first = false
+            let tabs = std.text.repeat("\t", deep)
+            let marker = ["TODO", "DOING", "LATER", "NOW", "WAITING", "DONE", "CANCELED", ""][c.pick(8)].clone()
+            let extra = c.of(["", "[#A] ", "[#C] "])
+            n += 1
+            text.push("$tabs- ${if marker.len() > 0 { "$marker " } else { "" }}${extra}kiwi$n${c.of(["", " and [[House]]", " #home", " 庭", " café"])}\n")
+            let (how, day) = (c.pick(6), c.a_day())
+            let again = c.once_in(3)
+            let every = c.of(AGAIN)
+            if how == 0 && again { text.push("$tabs\t- Repeat: $every\n") }
+            if how == 1 { text.push("$tabs  due:: $day\n"); if again { text.push("$tabs  repeat:: $every\n") } }
+            else if how == 2 { text.push("$tabs\t- Due: soon\n") }
+            else if how > 2 { text.push("$tabs\t- Due: $day\n"); if again { text.push("$tabs\t- Repeat: $every\n") } }
+        }
+        out.push((if p == 2 { "journals/2026_12_01.md" } else { "pages/${["Garden", "House"][p]}.md" }, move text))
+    }
+    out
+}
+
+fn as_told(files: Vec<(str, str)>) -> str { std.text.join(["${f.0}:\n${f.1}" for f in files], "") }
+
+/// The notes open at Open tasks, in a window so tall that all of the list is in it.
+fn Case.at_tasks(mut c: Case, home: str, files: Vec<(str, str)>) -> Sit needs { World, std.sys.Env } fails { grove.core.Error } {
+    c.say("with ${as_told(files)}")
+    let h = begin(home, files)?
+    h.a.h = 4000.0
+    h.a.w = [1280.0f32, 1000.0][c.pick(2)]
+    h.a.set.no_motion = c.once_in(2)
+    h.a.stale = true
+    h.a.run("tasks")
+    h.settle_down()
+    h
+}
+
+/// The list as it is drawn: for each time a task's word is on the screen, the day it stands under.
+fn Sit.under(mut h: Sit) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let (cx, _) = h.a.column()
+    let days = cx + h.a.gutter() + TASK_BOX - 10.0
+    let all = h.drawn_words()
+    for w in all {
+        let own = own_word(w.text)
+        if own.len() == 0 { continue }
+        let head = ""
+        // A day's name is level with the first of its tasks.
+        for d in all { if d.x < days && d.y < w.y + 12.0 && !d.text.starts_with("${weekday(NOW)[..3]}, ") { head = d.text.clone() } }
+        out.push((own, head))
+    }
+    out
+}
+
+/// Whether a day's name as it is drawn is this one: a long one is cut for room.
+fn is_head(drawn: str, name: str) -> bool { drawn == name || drawn.ends_with("…") && drawn.len() > 8 && name.starts_with(drawn[..drawn.len() - 3]) }
+
+/// What is wrong with the list as it is drawn, for what the files say now.
+fn Sit.list_wrong(mut h: Sit, done: str = "") -> str needs { World } {
+    let files = all_files(h.dir)
+    let drawn = h.under()
+    for c in all_chores(files) {
+        let times = [d.1.clone() for d in drawn if d.0 == c.word]
+        // One just ticked keeps its place until the list is left.
+        if c.word == done { continue }
+        if !to_do(c) { if times.len() > 0 { return "${c.word} is ${c.marker}, and in the list" }; continue }
+        if times.len() != 1 { return "${c.word} is to do, and ${times.len()} times in the list" }
+        let (want, got) = (head_for(c.day), times[0].clone())
+        if !is_head(got, want) { return "${c.word} is due ${if c.day.len() > 0 { c.day } else { "on no day" }}, and under “$got”, not “$want”" }
+    }
+    ""
+}
+
+/// Changes one task in the files as another program would.
+fn Sit.by_another(mut h: Sit, mut c: Case, t: Turn_) -> bool needs { World } {
+    let files = all_files(h.dir)
+    let (rel, text) = files[t.a % files.len()].clone()
+    let now = match t.b % 4 {
+        0 => "$text- TODO kiwi9${t.c}\n\t- Due: ${day_iso(day_number(NOW) + (t.c % 9).to_i64())}\n"
+        1 => text.replace("TODO", "DONE")
+        2 => text.replace("2026-12-", "2027-01-")
+        _ => text.replace("DONE", "WAITING")
+    }
+    c.say("another program writes $rel:\n$now")
+    let _ = try grove.core.write_atomic("${h.dir}/$rel", now)
+    h.look_outside()
+    true
+}
+
+/// A task of the list: its row, chosen with the keys' row on it.
+fn Sit.a_task(mut h: Sit, n: u64, open: bool) -> Option<Row> {
+    h.a.layout()
+    let all = [r.clone() for r in h.a.rows if r.kind == .Task && (!open || !h.a.task_lines[r.at].ticked)]
+    if all.len() == 0 { .None } else { .Some(all[n % all.len()].clone()) }
+}
+
+/// Goes to a task of the list with the keys alone.
+fn Sit.keys_to(mut h: Sit, r: Row) -> bool needs { World } {
+    h.key("Home")
+    for _ in 0..h.a.task_lines.len() { if h.a.task_row() is .Some(i) { if h.a.rows[i].page == r.page && h.a.rows[i].block == r.block { return true } }; h.key("Down") }
+    false
+}
+
+/// Opens a task's calendar, by pointer or by key, and presses a day there. Says what was pressed.
+fn Sit.choose_day(mut h: Sit, r: Row, t: Turn_) -> (str, str) needs { World } {
+    let at = h.a.task_area(r)
+    if t.b % 2 == 0 { h.a.moved(at.x + at.w - 20.0, at.y + at.h / 2.0, false); h.a.paint(); h.a.press(at.x + at.w - 20.0, at.y + at.h / 2.0, 1, false, false); h.a.dragging = false; h.go() }
+    else { if !h.keys_to(r) { return ("the day", "(the keys do not get there)") }; h.a.text("d"); h.go() }
+    let Option.Some(m) = h.a.menu.clone() else { return ("the day", "(no calendar)") }
+    // Any day of the month it opened on, or one of those there by name.
+    let day = day_iso(day_number(m.month) + (t.b % 28).to_i64())
+    let (label, want) = match t.c % 6 { 0 => ("Tomorrow", day_iso(day_number(NOW) + 1)), 1 => ("No date", ""), 2 => ("Today", NOW.clone()), 3 => ("Next week", "2026-12-07"), _ => (short_day(day), day.clone()) }
+    if !h.press(label) { return (label, "(not there)") }
+    h.settle_down()
+    (label, want)
+}
+
+@tag("law")
+test "law 6: in random notes, changed here and by others, the list has every open task once, under its day" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let s = search("6", 24)
+        while s.next() { s.tried(try { open_tasks_once(mut s.c)? } catch { e => e.message.clone() }) }
+        let found = s.found()
+        assert found == ""
+    } }
+}
+
+fn open_tasks_once(mut c: Case) -> str needs { World, std.sys.Env.TestControl, std.sys.Env } fails { grove.core.Error } {
+    let home = made_home()?
+    let files = c.task_notes()
+    let h = c.at_tasks(home, files)?
+    let wrong = h.list_wrong()
+    while wrong.len() == 0 {
+        let Option.Some(t) = c.turn() else { break }
+        let done = ""
+        match t.what % 4 {
+            0 => { if !h.by_another(mut c, t) { continue } }
+            1 => { if h.a_task(t.a, true) is .Some(r) { let words = own_word(h.a.task_words(r)); let (label, _) = h.choose_day(r, t); c.say("$words: $label") } }
+            2 => { if h.a_task(t.a, true) is .Some(r) { done = own_word(h.a.task_words(r)); c.say("tick $done"); h.a.act(Act.Tick { page: r.page, block: r.block }); h.settle_down() } }
+            _ => { c.say("⌘Z"); h.key("Cmd+z") }
+        }
+        let _ = h.save_now()
+        h.look_outside()
+        h.settle_down()
+        wrong = h.list_wrong(done)
+        if wrong.len() > 0 { break }
+        h.a.run("journals")
+        h.a.run("tasks")
+        h.settle_down()
+        wrong = h.list_wrong()
+    }
+    clear_folder(home)
+    wrong
+}
+
+@tag("law")
+test "law 7: a day chosen for any task of the list, by pointer or by key, is where it is drawn then and what its file says" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let s = search("7", 24)
+        while s.next() { s.tried(try { day_chosen(mut s.c)? } catch { e => e.message.clone() }) }
+        let found = s.found()
+        assert found == ""
+    } }
+}
+
+fn day_chosen(mut c: Case) -> str needs { World, std.sys.Env.TestControl, std.sys.Env } fails { grove.core.Error } {
+    let home = made_home()?
+    let files = c.task_notes()
+    let h = c.at_tasks(home, files)?
+    let wrong = ""
+    while wrong.len() == 0 {
+        let Option.Some(t) = c.turn() else { break }
+        let Option.Some(r) = h.a_task(t.a, true) else { break }
+        let word = own_word(h.a.task_words(r))
+        let (label, want) = h.choose_day(r, t)
+        c.say("$word: $label")
+        if want.starts_with("(") { wrong = "$label for $word: $want"; break }
+        // The screen first, before anything is saved or read again.
+        let drawn = [d.1.clone() for d in h.under() if d.0 == word]
+        let head = head_for(want)
+        if drawn.len() != 1 || !is_head(drawn[0], head) { wrong = "$word was given $label, and is under “${std.text.join(drawn, "”, “")}”, not “$head”"; break }
+        let _ = h.save_now()
+        let now = [x.clone() for x in all_chores(all_files(h.dir)) if x.word == word]
+        if now.len() != 1 { wrong = "$word was given $label, and is ${now.len()} times in the files" } else if now[0].day != want { wrong = "$word was given $label, and its file says “${now[0].due}”" }
+    }
+    clear_folder(home)
+    wrong
+}
+
+/// Presses a task's box: in the list by pointer or with Space, or on its own page. Whether it did.
+fn Sit.press_box(mut h: Sit, r: Row, how: u64) -> bool needs { World } {
+    if how == 1 { if !h.keys_to(r) { return false }; h.a.text(" "); h.settle_down(); return true }
+    if how == 2 { h.page(h.a.name(r.page)) }
+    h.settle_down()
+    for hit in h.a.frame.hits.clone() {
+        let on = match hit.act { .Tick { page, block } => page == r.page && block == r.block && how == 0, .Check { page, block } => page == r.page && block == r.block && how == 2, _ => false }
+        if !on || h.a.screen == .Page && hit.zone != .Note { continue }
+        h.a.press(hit.at.x + hit.at.w / 2.0, hit.at.y + hit.at.h / 2.0, 1, false, false)
+        h.a.dragging = false
+        h.settle_down()
+        return true
+    }
+    false
+}
+
+/// What is drawn of a task's box in the list.
+fn Sit.box_drawn(mut h: Sit, p: u32, b: u32) -> str {
+    let all = h.drawn_things()
+    for hit in h.a.frame.hits { if hit.act is .Tick { page, block } { if page == p && block == b { let at = hit.at; return std.text.join([x.2.clone() for x in all if x.0 >= at.y && x.0 < at.y + at.h && x.1 > at.x && x.1 < at.x + at.w], "; ") } } }
+    ""
+}
+
+const BOXES: [str; 5] = ["pressed in the list", "ticked with Space", "pressed on its page", "done with ⌘Return on its page", "done with /DONE on its page"]
+
+/// Makes a task done where it is written, by key or by command. One ⌘Return does it only from Doing.
+fn Sit.write_done(mut h: Sit, r: Row, key: bool) needs { World } {
+    h.page(h.a.name(r.page))
+    h.a.edit_at(r.page, r.block, h.a.block(r.page, r.block).marker.len() + 1)
+    h.go()
+    if key { h.key("Cmd+Enter") } else { h.type("/done"); h.key("Enter") }
+    h.let_go()
+}
+
+@tag("law")
+test "law 8: any open task, ticked and then not, in the list or on its page, leaves every file as it was" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let s = search("8", 24)
+        while s.next() { s.tried(try { tick_and_untick(mut s.c)? } catch { e => e.message.clone() }) }
+        let found = s.found()
+        assert found == ""
+    } }
+}
+
+fn tick_and_untick(mut c: Case) -> str needs { World, std.sys.Env.TestControl, std.sys.Env } fails { grove.core.Error } {
+    let home = made_home()?
+    let files = c.task_notes()
+    let h = c.at_tasks(home, files)?
+    let wrong = ""
+    while wrong.len() == 0 {
+        let Option.Some(t) = c.turn() else { break }
+        let Option.Some(r) = h.a_task(t.a, true) else { break }
+        let (word, how) = (own_word(h.a.task_words(r)), t.b % 5)
+        let was = all_files(h.dir)
+        let chore = [x.clone() for x in all_chores(was) if x.word == word][0].clone()
+        if how == 3 && chore.marker != "DOING" { how = 4 }
+        c.say("$word, ${chore.marker}, is ${BOXES[how]}, twice")
+        let (drawn, box) = (h.picture(), h.box_drawn(r.page, r.block))
+        if how > 2 { h.write_done(r, how == 3) } else if !h.press_box(r, how) { wrong = "$word has no box to press"; break }
+        let _ = h.save_now()
+        h.settle_down()
+        if how < 2 && (box.len() == 0 || h.box_drawn(r.page, r.block) == box) { wrong = "$word was ticked, and its box is drawn as it was"; break }
+        if files_differ(was, all_files(h.dir)).len() == 0 { wrong = "$word was ticked, and no file says so"; break }
+        // A repeating task is to do again at once on its page, so there the notice takes the tick back.
+        let back = if how >= 2 && chore.repeat.len() > 0 { h.press("Undo") } else { h.press_box(r, std.num.min(how, 2)) }
+        if !back { wrong = "$word cannot be unticked"; break }
+        let _ = h.save_now()
+        wrong = files_differ(was, all_files(h.dir))
+        h.a.run("journals")
+        h.a.run("tasks")
+        h.settle_down()
+        if wrong.len() == 0 { wrong = pictures_differ(drawn, h.picture()) }
+    }
+    clear_folder(home)
+    wrong
+}
+
+@tag("law")
+test "law 9: a repeating task ticked anywhere, on any day, is due later than it was and than today" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let s = search("9", 20)
+        while s.next() { s.tried(try { tick_again(mut s.c)? } catch { e => e.message.clone() }) }
+        let found = s.found()
+        assert found == ""
+    } }
+}
+
+fn tick_again(mut c: Case) -> str needs { World, std.sys.Env.TestControl, std.sys.Env } fails { grove.core.Error } {
+    let home = made_home()?
+    let text = ""
+    for i in 0..1 + c.pick(3) { text.push("- ${c.of(["TODO", "DOING", "LATER", "WAITING"])} kiwi$i\n${if c.once_in(5) { "" } else { "\t- Due: ${c.a_day()}\n" }}\t- Repeat: ${c.of(AGAIN)}\n") }
+    let h = c.at_tasks(home, [("pages/Garden.md", text)])?
+    let wrong = ""
+    while wrong.len() == 0 {
+        let Option.Some(t) = c.turn() else { break }
+        let Option.Some(r) = h.a_task(t.a, true) else { break }
+        let word = own_word(h.a.task_words(r))
+        let was = [x.clone() for x in all_chores(all_files(h.dir)) if x.word == word][0].clone()
+        c.say("$word, due ${if was.day.len() > 0 { was.day } else { "on no day" }}, ${was.repeat}, is ${BOXES[t.b % 3]} on ${h.a.today}")
+        if !h.press_box(r, t.b % 3) { wrong = "$word has no box to press"; break }
+        let _ = h.save_now()
+        let now = [x.clone() for x in all_chores(all_files(h.dir)) if x.word == word][0].clone()
+        if now.day.len() == 0 { wrong = "$word is due on no day: “${now.due}”" }
+        else if std.text.cmp(now.day, h.a.today) != Ordering.Greater || was.day.len() > 0 && std.text.cmp(now.day, was.day) != Ordering.Greater { wrong = "$word is due ${now.day}, and was due ${was.day} with today ${h.a.today}" }
+        if !to_do(now) { wrong = "$word is ${now.marker}" }
+        h.a.fixed_day = day_iso(day_number(h.a.today) + (t.c % 45).to_i64())
+        h.a.tick_clock()
+        h.a.run("journals")
+        h.a.run("tasks")
+        h.settle_down()
+    }
+    clear_folder(home)
+    wrong
+}
+
+@tag("law")
+test "law 9, days: the next day of every repeat, from any day on any day, is later than both" {
+    provide { World } {
+        let s = search("9-days", 20000)
+        while s.next() {
+            let start = day_number("2027-01-01")
+            let today = start + s.c.pick(3000).to_i64()
+            let due = today - 40 + s.c.pick(460).to_i64()
+            let text = match s.c.pick(5) {
+                0 => "every ${1 + s.c.pick(40)} ${s.c.of(["days", "weeks", "months", "years"])}"
+                1 => "every ${s.c.of(["Mon", "Sun", "Sat"])}, ${s.c.of(["Wed", "Fri", "Sun"])}"
+                2 => "every month on the ${grove.core.nth(1 + s.c.pick(31))}"
+                _ => s.c.of(AGAIN)
+            }
+            let (from, now) = (day_iso(due), day_iso(today))
+            s.c.say("$text, due $from, ticked on $now")
+            let .Some(r) = read_repeat(text) else { s.tried("“$text” is not read"); continue }
+            let next = r.next(from, now)
+            s.tried(if day_number(next) > due && day_number(next) > today && day_iso(day_number(next)) == next { "" } else { "the next day is $next" })
+        }
+        let found = s.found()
+        assert found == ""
+    }
+}

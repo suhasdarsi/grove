@@ -56,7 +56,7 @@ fn Doc.write_under(d: Doc, parent: u32, depth: i64, parent_width: i64, parent_in
             d.write_pre(b, mut out)
             continue
         }
-        let indent = d.indent_for(b, depth, parent_width, parent_indent, prev)
+        let indent = if prev is .None && !b.sits(depth, parent_width) { d.indent_ahead(parent, depth, parent_width) ?? d.indent_for(b, depth, parent_width, parent_indent, prev) } else { d.indent_for(b, depth, parent_width, parent_indent, prev) }
         // Most blocks are as they were read, and where they were: their lines go out as they are.
         if !b.edited && b.head.len() > 0 && std.bytes.eq(indent, b.indent) {
             put_lines(mut out, b.head, d.newline)
@@ -73,12 +73,22 @@ fn Doc.write_under(d: Doc, parent: u32, depth: i64, parent_width: i64, parent_in
     }
 }
 
+/// Whether the indentation a block was read with still puts it under a parent this wide.
+priv fn Block.sits(b: Block, depth: i64, parent_width: i64) -> bool { b.depth == depth && b.head.len() > 0 && width(b.indent) > parent_width }
+
+/// The indentation of the first block under `parent` that can keep its own: one put before it takes
+/// the same, or it would have to move.
+priv fn Doc.indent_ahead(d: Doc, parent: u32, depth: i64, parent_width: i64) -> Option<Vec<u8>> {
+    for id in d.children(parent) { if d.at(id).sits(depth, parent_width) { return .Some(d.at(id).indent.clone()) } }
+    .None
+}
+
 /// A block keeps the indentation it was read with while that still puts it under the same parent
 /// after the same sibling: deeper than its parent and no deeper than that sibling. Otherwise it
 /// takes the sibling's, or its parent's and one step more.
 priv fn Doc.indent_for(d: Doc, b: Block, depth: i64, parent_width: i64, parent_indent: [u8], prev: Option<Vec<u8>>) -> Vec<u8> {
     let w = width(b.indent)
-    if b.depth == depth && b.head.len() > 0 && w > parent_width {
+    if b.sits(depth, parent_width) {
         let fits = match prev { .Some(p) => w <= width(p), .None => true }
         if fits { return b.indent.clone() }
     }
@@ -527,4 +537,13 @@ priv fn Doc.pre_reads_back(d: Doc, head: [u8], b: Block) -> bool {
     let r = parse(text)
     if r.top.len() != (if alone { 1 } else { 2 }) || !r.at(r.top[0]).pre { return false }
     same_block(r.at(r.top[0]), b) && (alone || r.at(r.top[1]).content == "\u{0}probe")
+}
+
+test "a new first line under a block stands as those after it do, which stay as they were" {
+    // Two spaces a step by the code's line, four by the block that is there.
+    let text = "- one\n  ```\n  x\n  ```\n- two\n    - three\n        - four\n  - five\n"
+    let d = parse(text)
+    let id = d.add(Block.made("new"))
+    d.insert_child(d.children(ROOT)[1], 0, id)
+    assert text_of(d.to_bytes()) == text.replace("    - three", "    - new\n    - three")
 }

@@ -1,0 +1,299 @@
+/// The laws about habits. What a streak is, is said here again from the law and not from
+/// `core/habit.blood`: the days done since the last planned day that was missed.
+namespace grove.app
+
+/// A habit as it was made up: a plan in use from each day on, the days done and the days off.
+struct MadeHabit { plans: Vec<(i64, str)>, done: Vec<i64>, off: Vec<(i64, i64, bool)>, paused: i64 = 0 }
+
+const PLANS: [str; 8] = ["every day", "every weekday", "every Mon, Wed, Fri", "every Sunday", "every week", "twice a week", "3 times a week", "6 times a week"]
+const HABIT_NOW: str = "2027-01-02"
+
+fn MadeHabit.plan_on(m: MadeHabit, d: i64) -> str { let out = ""; for p in m.plans { if p.0 <= d { out = p.1.clone() } }; out }
+
+/// How many times in a week a plan asks for on no one day, or 0.
+fn times_of(plan: str) -> u64 { match plan { "every week" => 1, "twice a week" => 2, "3 times a week" => 3, "6 times a week" => 6, _ => 0 } }
+
+fn planned_on(plan: str, d: i64) -> bool {
+    let n = grove.core.week_day(d)
+    match plan { "every day" => true, "every weekday" => n > 0 && n < 6, "every Mon, Wed, Fri" => n == 1 || n == 3 || n == 5, "every Sunday" => n == 0, _ => false }
+}
+
+fn MadeHabit.is_off(m: MadeHabit, d: i64) -> bool { for o in m.off { if d >= o.0 && d <= o.1 { return true } }; m.paused > 0 && d >= m.paused }
+
+fn MadeHabit.first(m: MadeHabit, today: i64) -> i64 { let out = today + 1; for d in m.done { if d < out { out = d } }; out }
+
+/// Whether a day ends a streak: it was planned and missed, or it is the last of a whole week that had
+/// fewer days done than the plan asks for.
+fn MadeHabit.ends(m: MadeHabit, d: i64, first: i64) -> bool {
+    if d < first { return false }
+    if !m.done.contains(d) && !m.is_off(d) && planned_on(m.plan_on(d), d) { return true }
+    let want = times_of(m.plan_on(d))
+    if want == 0 || grove.core.week_day(d) != 6 || d - 6 < first { return false }
+    let n: u64 = 0
+    for k in d - 6..=d { if times_of(m.plan_on(k)) != want || m.is_off(k) { return false }; if m.done.contains(k) { n += 1 } }
+    n < want
+}
+
+/// The streak on a day: the days done after the last day that ended one. Today ends none.
+fn MadeHabit.streak(m: MadeHabit, today: i64) -> u64 {
+    let (first, from) = (m.first(today), m.first(today))
+    for d in first..today { if m.ends(d, first) { from = d + 1 } }
+    let n: u64 = 0
+    for d in m.done { if d >= from && d <= today { n += 1 } }
+    n
+}
+
+/// The page, its days written one way or another.
+fn MadeHabit.page(m: MadeHabit, mut c: Case) -> str {
+    let out = "#Habit\nRepeat: ${m.plans[m.plans.len() - 1].1}\n${if m.paused > 0 { "Paused: ${day_iso(m.paused)}\n" } else { "" }}\n- History\n"
+    for i in 0..m.plans.len() - 1 { out.push("\t- Until ${day_iso(m.plans[i + 1].0 - 1)}: ${m.plans[i].1}\n") }
+    for o in m.off { out.push("\t- ${if o.2 { "Rest" } else { "Paused" }} ${day_iso(o.0)}${if o.1 > o.0 { " to ${day_iso(o.1)}" } else { "" }}\n") }
+    let ranges = c.pick(2) == 1
+    let i: u64 = 0
+    let month = ""
+    while i < m.done.len() {
+        let j = i
+        let iso = day_iso(m.done[i])
+        while ranges && j + 1 < m.done.len() && m.done[j + 1] == m.done[j] + 1 && day_iso(m.done[j + 1])[..7] == iso[..7] { j += 1 }
+        let (_, _, a) = day_parts(iso)
+        let (_, _, b) = day_parts(day_iso(m.done[j]))
+        let part = if b > a { "$a-$b" } else { "$a" }
+        if month == iso[..7] { out.push(", $part") } else { if month.len() > 0 { out.push("\n") }; month = iso[..7].clone(); out.push("\t- $month: $part") }
+        i = j + 1
+    }
+    if month.len() > 0 { out.push("\n") }
+    out
+}
+
+fn Case.a_habit(mut c: Case, today: i64) -> MadeHabit {
+    let long = 1 + c.pick(30).to_i64()
+    let m = MadeHabit { plans: [(0, c.of(PLANS))], done: [], off: [] }
+    if c.once_in(4) { m.plans.push((today - c.pick(20).to_i64(), c.of(PLANS))) }
+    for _ in 0..c.pick(3) { let from = today - 1 - c.pick(25).to_i64(); let n = if c.pick(2) == 1 { c.pick(6).to_i64() } else { 0 }; m.off.push((from, std.num.min(from + n, today), c.pick(2) == 0)) }
+    if c.once_in(8) { m.paused = today - c.pick(6).to_i64() }
+    let rare = 1 + c.pick(6)
+    for k in 0..long + 1 { if c.pick(1 + rare) > 0 { m.done.push(today - long + k) } }
+    m
+}
+
+fn read_habit(text: str) -> Option<grove.core.Habit> { grove.core.parse(text).habit("") }
+
+@tag("law")
+test "law 10: the streak of random habits is the days done since the last planned day that was missed, whatever today is" {
+    provide { World } {
+        let s = search("10", 2500)
+        while s.next() {
+            let today = day_number(HABIT_NOW) + s.c.pick(7).to_i64()
+            let m = s.c.a_habit(today)
+            let page = m.page(mut s.c)
+            s.c.say("on ${weekday(day_iso(today))}, ${day_iso(today)}:\n$page")
+            let .Some(h) = read_habit(page) else { s.tried("it is not read"); continue }
+            let why = ""
+            // Every day up to today as it came, and today as it is.
+            for d in today - 8..=today {
+                let (got, want) = (h.run(d), m.streak(d))
+                if got.cur != want { why = "on ${day_iso(d)} the streak is ${got.cur}, not $want"; break }
+                if got.ended == .Some(d) { why = "on ${day_iso(d)} that same day ended it"; break }
+            }
+            s.tried(why)
+        }
+        let found = s.found()
+        assert found == ""
+    }
+}
+
+/// The habits' list, with one made-up habit in it, and what its row has drawn at its right end.
+fn Case.at_habit(mut c: Case, home: str, m: MadeHabit, today: i64) -> Sit needs { World, std.sys.Env } fails { grove.core.Error } {
+    let page = m.page(mut c)
+    c.say("on ${day_iso(today)}, pages/Walk.md:\n$page")
+    let h = begin(home, [("pages/Walk.md", page)])?
+    h.a.fixed_day = day_iso(today)
+    h.a.fixed_hour = 9
+    h.a.tick_clock()
+    h.a.run("habits")
+    h.a.habits.open = true
+    h.a.stale = true
+    h.settle_down()
+    h
+}
+
+/// The streak as it is drawn on the habit's row, or what is there instead.
+fn Sit.drawn_streak(mut h: Sit) -> str {
+    let all = h.drawn_words()
+    let y: f32 = -1.0
+    for r in h.a.rows { if r.kind == .Habit { y = r.y - h.a.scroll; let at = ""; for w in all { if w.y >= y && w.y < y + r.h && w.text != "Walk" { at = w.text.clone(); let last: f32 = 0.0; for v in all { if v.y >= y && v.y < y + r.h && v.x > last { last = v.x; at = v.text.clone() } } } }; let was = false; for w in all { if w.y >= y && w.y < y + r.h && w.text.trim() == "was" { was = true } }; return if was || at == "Walk" { "0" } else { at } } }
+    "no row"
+}
+
+@tag("law")
+test "law 10, list: the number drawn beside a habit is its streak, as days pass and days are ticked" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let s = search("10-list", 12)
+        while s.next() { s.tried(try { streak_drawn(mut s.c)? } catch { e => e.message.clone() }) }
+        let found = s.found()
+        assert found == ""
+    } }
+}
+
+fn streak_drawn(mut c: Case) -> str needs { World, std.sys.Env.TestControl, std.sys.Env } fails { grove.core.Error } {
+    let home = made_home()?
+    let today = day_number(HABIT_NOW)
+    let m = c.a_habit(today)
+    let h = c.at_habit(home, m, today)?
+    let p = h.a.page_named("Walk")
+    let wrong = ""
+    loop {
+        // One of nought is drawn as what it was, or not at all.
+        let (got, want) = (h.drawn_streak(), m.streak(today))
+        if want > 0 && got != "$want" || want == 0 && got != "0" && !got.contains("yesterday") && (std.text.parse_u64(got) ?? 0) > 0 { wrong = "on ${day_iso(today)} the row has “$got”, and the streak is $want"; break }
+        let Option.Some(t) = c.turn() else { break }
+        if t.what % 2 == 0 { today += 1; h.a.fixed_day = day_iso(today); h.a.tick_clock(); c.say("the next day, ${day_iso(today)}") }
+        else {
+            let d = today - (t.a % 4).to_i64()
+            let on = !m.done.contains(d)
+            c.say("${day_iso(d)} is ${if on { "ticked" } else { "unticked" }}")
+            h.a.act(Act.HabitDay { page: p, day: d, on })
+            if on { m.done.push(d); m.done.sort() } else { m.done = [x for x in m.done if x != d] }
+        }
+        h.settle_down()
+    }
+    clear_folder(home)
+    wrong
+}
+
+@tag("law")
+test "law 11: no rest day or pause given to a random habit makes its streak shorter, or is where one ends" {
+    provide { World } {
+        let s = search("11", 2500)
+        while s.next() {
+            let today = day_number(HABIT_NOW) + s.c.pick(7).to_i64()
+            let m = s.c.a_habit(today)
+            let page = m.page(mut s.c)
+            let from = today - s.c.pick(20).to_i64()
+            let to = std.num.min(today, from + s.c.pick(8).to_i64())
+            let rest = s.c.pick(2) == 0
+            let more = MadeHabit { plans: m.plans.clone(), done: m.done.clone(), off: m.off.clone(), paused: m.paused }
+            more.off.push((from, to, rest))
+            let with = more.page(mut s.c)
+            s.c.say("on ${day_iso(today)}:\n$page")
+            s.c.say("${if rest { "rest" } else { "pause" }} from ${day_iso(from)} to ${day_iso(to)}")
+            let (.Some(h), .Some(k)) = (read_habit(page), read_habit(with)) else { s.tried("it is not read"); continue }
+            let why = ""
+            if k.run(today).cur < h.run(today).cur { why = "the streak was ${h.run(today).cur}, and is ${k.run(today).cur}" }
+            for d in from..=to { let r = k.run(d + 1); if r.ended == .Some(d) { why = "it ended on ${day_iso(d)}, a day off" } }
+            s.tried(why)
+        }
+        let found = s.found()
+        assert found == ""
+    }
+}
+
+@tag("law")
+test "law 11, list: a habit paused or rested with its key keeps the number drawn, for as long as it is off" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let s = search("11-list", 12)
+        while s.next() { s.tried(try { off_drawn(mut s.c)? } catch { e => e.message.clone() }) }
+        let found = s.found()
+        assert found == ""
+    } }
+}
+
+fn off_drawn(mut c: Case) -> str needs { World, std.sys.Env.TestControl, std.sys.Env } fails { grove.core.Error } {
+    let home = made_home()?
+    let today = day_number(HABIT_NOW)
+    let m = c.a_habit(today)
+    m.paused = 0
+    let h = c.at_habit(home, m, today)?
+    let was = h.drawn_streak()
+    let long = m.streak(today)
+    let pause = c.pick(2) == 1
+    let days = 1 + c.pick(if pause { 12 } else { 1 }).to_i64()
+    let rested = m.is_off(today)
+    h.a.habits.on = "Walk"
+    h.a.stale = true
+    h.go()
+    // A day off already is one more press of R away from being one no more.
+    if pause || !rested { h.type(if pause { "p" } else { "r" }); c.say("${if pause { "P" } else { "R" }}, and $days days go by") }
+    h.a.fixed_day = day_iso(today + days)
+    h.a.tick_clock()
+    h.settle_down()
+    let now = h.drawn_streak()
+    clear_folder(home)
+    if (pause || !rested) && long > 0 && now != was { "the row had “$was”, and has “$now”" } else { "" }
+}
+
+/// Days ticked on a habit's page, as the window or another program writes them.
+fn Case.ticks(mut c: Case, text: str, who: str) -> (str, Vec<i64>) {
+    let d = grove.core.parse(text)
+    let out: Vec<i64> = []
+    for _ in 0..1 + c.pick(4) { let n = day_number(HABIT_NOW) - c.pick(45).to_i64(); let _ = d.set_habit_day(n, true) ?? false; c.say("$who ticks ${day_iso(n)}"); out.push(n) }
+    (grove.core.text_of(d.to_bytes()), out)
+}
+
+fn days_lost(page: str, want: [i64]) -> str {
+    let .Some(h) = read_habit(page) else { return "it is no habit any more:\n$page" }
+    for d in want { if !h.has(d) { return "${day_iso(d)} is gone from:\n$page" } }
+    ""
+}
+
+@tag("law")
+test "law 12: days ticked on two copies of a random habit are all on the one made of both" {
+    provide { World } {
+        let s = search("12", 2500)
+        while s.next() {
+            let m = s.c.a_habit(day_number(HABIT_NOW))
+            let page = m.page(mut s.c)
+            // A page made on both sides has nothing it was before.
+            let before = m.done.clone()
+            if s.c.once_in(8) { page = "#Habit\nRepeat: every day\n"; before = [] }
+            s.c.say("pages/Walk.md:\n$page")
+            let (ours, mine) = s.c.ticks(page, "this Mac")
+            let (theirs, others) = s.c.ticks(page, "another")
+            let b: [u8] = page
+            let o: [u8] = ours
+            let t: [u8] = theirs
+            for d in mine { before.push(d) }
+            for d in others { before.push(d) }
+            s.tried(days_lost(grove.core.text_of(grove.core.merge_pages(b, o, t).data), before))
+        }
+        let found = s.found()
+        assert found == ""
+    }
+}
+
+@tag("law")
+test "law 12, window: days ticked in the list while another program ticks others are all in the file and on the screen" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let s = search("12-window", 12)
+        while s.next() { s.tried(try { ticked_twice(mut s.c)? } catch { e => e.message.clone() }) }
+        let found = s.found()
+        assert found == ""
+    } }
+}
+
+fn ticked_twice(mut c: Case) -> str needs { World, std.sys.Env.TestControl, std.sys.Env } fails { grove.core.Error } {
+    let home = made_home()?
+    let today = day_number(HABIT_NOW)
+    let m = c.a_habit(today)
+    let h = c.at_habit(home, m, today)?
+    let want = m.done.clone()
+    let wrong = ""
+    while wrong.len() == 0 {
+        let Option.Some(t) = c.turn() else { break }
+        let d = today - (t.a % 9).to_i64()
+        c.say("${day_iso(d)} is ticked here${if t.b % 2 == 0 { ", and saved" } else { "" }}")
+        h.a.act(Act.HabitDay { page: h.a.page_named("Walk"), day: d, on: true })
+        if t.b % 2 == 0 { let _ = h.save_now() }
+        let (theirs, others) = c.ticks(h.file_unsaved("pages/Walk.md"), "another")
+        grove.core.write_atomic("${h.dir}/pages/Walk.md", theirs)?
+        if t.c % 2 == 0 { h.look_outside() }
+        if !h.save_now() { wrong = "it was not saved: ${h.a.notice}"; break }
+        h.look_outside()
+        want.push(d)
+        for x in others { want.push(x) }
+        wrong = days_lost(h.file_unsaved("pages/Walk.md"), want)
+        if h.a.habit_at(h.a.page_named("Walk")) is .Some(x) { let (k, _) = x; for n in want { if !k.has(n) && wrong.len() == 0 { wrong = "${day_iso(n)} is not done on the screen" } } } else { wrong = "it is no habit on the screen" }
+    }
+    clear_folder(home)
+    wrong
+}

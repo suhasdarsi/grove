@@ -4,6 +4,38 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `LAWS.md`: thirteen rules no version of Twig may break, in plain words, such as
+  "Undo puts back both the screen and the file". Each is tried with thousands of
+  cases made up at random before a change goes in, and with many more before a
+  release.
+
+### Fixed
+
+- When another program changed a page Twig was saving, Habits, Open tasks and the
+  counts of tags show what it changed at once, not only after your next edit.
+- The find bar no longer goes away while the keys are in the right sidebar, and
+  Tab comes back to it.
+- Going back to Find or Replace with Tab or a click shows the words that are in
+  it, not an empty line.
+- Taking the tick off a task that was Doing, Now, Later or Waiting makes it that
+  again, where it used to become To do.
+- After Undo in a notice is pressed with the pointer, the keys go back to what
+  they were on, such as the task in Open tasks.
+- "Click to start writing" comes back when a page is down to one empty block
+  again, and goes when it is not.
+- When another program changes a page with several lines that read the same while
+  you write in one of them, what you type stays in that one. Where the page no
+  longer says which it was, the writing stops, with what you typed kept, where
+  Twig used to guess.
+- When you delete a block and move another that reads much the same into its
+  place, what another program did to the deleted one no longer lands on it.
+- A new first line under a block goes in as far as the lines after it, which are
+  left as they were, in a file that mixes two and four spaces.
+
 ## [0.39.1] - 2027-01-02
 
 A task given another day in Open tasks goes to that day.

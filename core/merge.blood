@@ -137,8 +137,8 @@ priv fn unmarked(n: Node_) -> str {
     t
 }
 
-/// Whether one text reads as an edit of the other: half of the shorter is at their start or end.
-priv fn alike(a: str, b: str) -> bool {
+/// How much of the shorter of two texts is at the start or end of both.
+priv fn shared(a: str, b: str) -> u64 {
     let x: [u8] = a
     let y: [u8] = b
     let short = std.num.min(x.len(), y.len())
@@ -146,12 +146,26 @@ priv fn alike(a: str, b: str) -> bool {
     while head < short && x[head] == y[head] { head += 1 }
     let tail: u64 = 0
     while tail < short - head && x[x.len() - 1 - tail] == y[y.len() - 1 - tail] { tail += 1 }
-    short > 0 && (head + tail) * 2 >= short
+    head + tail
+}
+
+/// Whether one text reads as an edit of the other: half of the shorter is at their start or end.
+priv fn alike(a: str, b: str) -> bool {
+    let short = std.num.min(a.len(), b.len())
+    short > 0 && shared(a, b) * 2 >= short
+}
+
+/// Whether another block still looked for reads more like `words` than `a[i]` does: it was moved to
+/// where `a[i]` was, and `a[i]` is gone. `said` is what each of `a` says, nothing for one with an id.
+priv fn nearer(m: Match_, said: [str], i: u64, words: str) -> bool {
+    let here = shared(said[i], words)
+    for x in 1..said.len() { if x != i && m.to[x] == NONE_ && said[x].len() > here && shared(said[x], words) > here { return true } }
+    false
 }
 
 /// Pairs a reworded block: the only unpaired one between the same two neighbours on both sides.
 /// One with an id keeps it, so it is never paired here.
-priv fn pair_reworded(mut m: Match_, a: Vec<Node_>, b: Vec<Node_>, p: u64, q: u64) {
+priv fn pair_reworded(mut m: Match_, a: Vec<Node_>, b: Vec<Node_>, p: u64, q: u64, said: [str]) {
     let kids = a[p].kids.len()
     for n in 0..kids {
         let i = a[p].kids[n]
@@ -167,7 +181,7 @@ priv fn pair_reworded(mut m: Match_, a: Vec<Node_>, b: Vec<Node_>, p: u64, q: u6
         if before != NONE_ { match position_in(b[q].kids, before) { .Some(x) => hi = x, .None => lost = true } }
         if lost || hi != lo + 1 { continue }
         let j = b[q].kids[lo]
-        if m.from[j] == NONE_ && b[j].id.len() == 0 && alike(unmarked(a[i]), unmarked(b[j])) { m.pair(i, j) }
+        if m.from[j] == NONE_ && b[j].id.len() == 0 && alike(said[i], unmarked(b[j])) && !nearer(m, said, i, unmarked(b[j])) { m.pair(i, j) }
     }
 }
 
@@ -183,6 +197,7 @@ priv fn match_blocks(a: Vec<Node_>, b: Vec<Node_>) -> Match_ {
     for j in 1..b.len() { if b[j].id.len() > 0 { ids.insert(b[j].id.clone(), j) } }
     for i in 1..a.len() { if a[i].id.len() > 0 { if ids.get_cloned(a[i].id) is .Some(j) { m.pair(i, j) } } }
     pair_unique(mut m, a, b)
+    let words = [if n.id.len() == 0 { unmarked(n) } else { "" } for n in a]
     // Then under each paired block, until nothing more is found.
     let before: u64 = 0
     while m.found != before {
@@ -193,7 +208,7 @@ priv fn match_blocks(a: Vec<Node_>, b: Vec<Node_>) -> Match_ {
             pair_kids(mut m, a, b, p, q, { n => n.sig.clone() })
             pair_kids(mut m, a, b, p, q, { n => said(n) })
             pair_kids(mut m, a, b, p, q, { n => n.content.clone() })
-            pair_reworded(mut m, a, b, p, q)
+            pair_reworded(mut m, a, b, p, q, words)
         }
     }
     m

@@ -1048,6 +1048,8 @@ pub fn App.start_typing(mut a: App, move what: What, text: str) {
 pub fn App.first_text(mut a: App, what: What) -> str {
     match what {
         .Filter => a.filter.clone()
+        .Find => if a.find is .Some(f) { f.query.clone() } else { "" }
+        .Replace => if a.find is .Some(f) { f.with.clone() } else { "" }
         .HabitName => if a.habits.card is .Some(c) { c.name.clone() } else { "" }
         .DefRename { name, .. } => name.clone()
         .BlockProp { page, block, at } => if at < a.block(page, block).props.len() { a.block(page, block).props[at].value.clone() } else { "" }
