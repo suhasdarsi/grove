@@ -7,7 +7,7 @@ const TABS: [(str, str); 7] = [
     ("General", "settings"), ("Appearance", "text"), ("Shortcuts", "keyboard"), ("Library", "folder"), ("Trash", "trash-2")
     ("Agent", "terminal"), ("About", "info")
 ]
-pub const VERSION: str = "0.37.0"
+pub const VERSION: str = "0.38.0"
 pub const PROJECT_URL: str = "https://github.com/suhasdarsi/grove"
 
 /// The fonts offered for the notes, each drawing a face of its own.

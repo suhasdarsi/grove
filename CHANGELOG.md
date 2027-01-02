@@ -4,7 +4,9 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.38.0] - 2027-01-02
+
+Open tasks has a new look, and tasks can repeat.
 
 ### Added
 
