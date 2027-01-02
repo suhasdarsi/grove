@@ -35,29 +35,19 @@ fn holds_others(n: Node) -> bool { n.kind == "group" || n.kind == "list" || n.ki
 fn in_middle(h: Hit, at: Area) -> bool { let (x, y) = (h.at.x + h.at.w / 2.0, h.at.y + h.at.h / 2.0); x >= at.x && x <= at.x + at.w && y >= at.y && y <= at.y + at.h }
 
 /// Whether what is told is the thing itself and not only what it stands on: it has its place, or the
-/// thing is most of a cell of a table, one of a few to choose from or a line of a list, which are told whole.
+/// thing is most of a cell of a table, one of a few to choose from or a line of a list, which are told whole. A
+/// cell may be cut off by the edge of its table: `ring` is the size of the thing before that.
 fn is_told(n: Node, h: Hit, line: bool) -> bool {
     let (left, top) = (std.f32.abs(n.at.x - h.at.x), std.f32.abs(n.at.y - h.at.y))
     let (right, foot) = (std.f32.abs(n.at.x + n.at.w - h.at.x - h.at.w), std.f32.abs(n.at.y + n.at.h - h.at.y - h.at.h))
-    left <= 8.0 && top <= 8.0 && right <= 8.0 && foot <= 8.0 || n.id.contains(" cell ") && h.at.w * h.at.h * 2.0 > n.at.w * n.at.h || n.id.ends_with(" part choice") || (line || h.listed) && h.at.w * 2.0 > n.at.w
-}
-
-/// Where a thing is, and of a cell the part that shows: a table wider than its room is moved sideways.
-fn in_table(all: Vec<Node>, n: Node) -> Area {
-    if !n.id.contains(" cell ") { return n.at }
-    for t in all {
-        if !t.id.contains(" Table ") || n.at.y < t.at.y || n.at.y > t.at.y + t.at.h || n.at.x >= t.at.x + t.at.w || n.at.x + n.at.w <= t.at.x { continue }
-        let left = std.f32.max(n.at.x, t.at.x)
-        return Area { x: left, w: std.f32.min(n.at.x + n.at.w, t.at.x + t.at.w) - left, ..n.at }
-    }
-    n.at
+    left <= 8.0 && top <= 8.0 && right <= 8.0 && foot <= 8.0 || n.id.contains(" cell ") && h.ring.w * h.ring.h * 2.0 > n.at.w * n.at.h || n.id.ends_with(" part choice") || (line || h.listed) && h.at.w * 2.0 > n.at.w
 }
 
 /// What VoiceOver has for a thing that takes a press: the smallest of what is told that is over its middle.
 fn told_of(all: Vec<Node>, h: Hit, line: bool) -> Option<Node> {
     let out: Option<Node> = .None
     for n in all {
-        if holds_others(n) || !in_middle(h, n.at) || !is_told(Node { at: in_table(all, n), ..n.clone() }, h, line) { continue }
+        if holds_others(n) || !in_middle(h, n.at) || !is_told(n, h, line) { continue }
         if out is .Some(o) { if o.at.w * o.at.h <= n.at.w * n.at.h { continue } }
         out = .Some(n.clone())
     }
@@ -250,6 +240,23 @@ fn Sit.out_of_reach(mut h: Sit) -> str needs { World } {
         if !keys.contains(known_by(n)) && !keys.contains(line) && !keys.contains("line $tip") && !n.id.starts_with("typing ") { return "$what, to VoiceOver “${n.name}” (${n.id}), is where no key comes" }
     }
     ""
+}
+
+test "a cell and a heading cut off by the edge of a narrow window are still told and reached" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        for w in [560.0f32, 600.0, 640.0, 760.0] {
+            let h = begin(home, garden())?
+            h.a.listens = true
+            h.a.w = w
+            h.a.stale = true
+            h.a.act(Act.OpenTag { name: "Project" })
+            h.go()
+            assert h.out_of_reach() == ""
+            clear_folder(h.dir)
+        }
+        clear_folder(home)
+    } }
 }
 
 @tag("law")
