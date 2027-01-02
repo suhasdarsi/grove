@@ -119,8 +119,10 @@ fn Sit.edit_block(mut h: Sit, mut c: Case, t: Turn_, folds: bool) -> bool needs 
     let word = "pear${t.c}"
     c.say("$what${if what.starts_with("type") || what == "new block over" { " “$word”" } else { "" }}: “${grove.core.first_line(text).to_owned()}” on ${h.a.name(r.page)}")
     // What is typed after the end of code opens it again, and the blocks under it are code once the
-    // file is read: the exception to law 5 in LAWS.md. So it goes at the end of the first line.
-    let end = if text.contains("```") && (what == "type" || what == "give a day") { grove.core.first_line(text).len() } else { text.len() }
+    // file is read: the exception to law 5 in LAWS.md. So it goes at the end of the first line, and
+    // only that line is made bold.
+    let code = text.contains("```")
+    let end = if code && (what == "type" || what == "give a day" || what == "bold") { grove.core.first_line(text).len() } else { text.len() }
     h.a.edit_at(r.page, r.block, if what == "new block over" { 0 } else { end })
     h.go()
     match what {
@@ -133,7 +135,7 @@ fn Sit.edit_block(mut h: Sit, mut c: Case, t: Turn_, folds: bool) -> bool needs 
         "move up" => h.key("Alt+Shift+Up")
         "move down" => h.key("Alt+Shift+Down")
         "tick on" => h.key("Cmd+Enter")
-        "bold" => { h.key("Cmd+a"); h.key("Cmd+b") }
+        "bold" => { h.key(if code { "Shift+Home" } else { "Cmd+a" }); h.key("Cmd+b") }
         "give a day" => { h.type(" /due"); h.key("Enter"); let _ = h.press("Tomorrow") }
         _ => h.key(if t.b % 2 == 0 { "Cmd+Up" } else { "Cmd+Down" })
     }

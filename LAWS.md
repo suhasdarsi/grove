@@ -54,7 +54,8 @@ words, or Twig changes.
 - **Law 4.** Folding is kept in the file and is not a step of undo.
 - **Law 5.** Code that is opened with three backticks and not closed goes on, when the
   file is read again, through the blocks under its own. Until then they are drawn
-  as blocks.
+  as blocks. Words typed after the closing backticks open it again, and so does
+  making the whole block bold.
 - **Law 6.** A task you tick stays in the list until you leave it.
 - **Law 8.** A task that was Doing, Now, Later or Waiting comes back as To do. A
   repeating task ticked on its page has moved on to its next day there and is not
@@ -64,8 +65,9 @@ words, or Twig changes.
   the week the habit began in, and one in which its repeat changed, or that had a
   rest day or a pause in it.
 - **Law 13.** What only repeats a key of the row it is on (a fold arrow, a tick box, a
-  task's day, a bullet, a tag's or an option's ×) is no stop of the keys and
-  nothing of its own to VoiceOver, which has the row. It has a name, and its key is
+  task's day, a bullet, a tag's or an option's ×, a favorite's star, a link in a
+  text, a habit's days, months and menu, a column's menu, the way out of an inner
+  menu, "more" on a new habit) is no stop of the keys and may be nothing of its own to VoiceOver, which has the row. It has a name, and its key is
   in the list in the check.
 
 ## Changing a law

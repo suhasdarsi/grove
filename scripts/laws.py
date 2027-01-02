@@ -49,12 +49,12 @@ def tagged():
     wrong = []
     for path in sorted(glob.glob("*/*.blood")):
         with open(path, encoding="utf-8") as f:
-            lines = f.read().splitlines(keepends=True)
-        for i, line in enumerate(lines):
-            if re.search(r'@tag\(.*"law"', line):
-                after = lines[i + 1] if i + 1 < len(lines) else ""
-                if line != TAG or not CHECK.match(after) or not path.endswith("_tests.blood"):
-                    wrong.append(f'{path}:{i + 1}: only a check of a law has the tag law, as {TAG.strip()} on the line before test "law 7: ..."')
+            text = f.read()
+        for m in re.finditer(r'@\s*tag\s*\([^)]*"law"', text):
+            i = text.count("\n", 0, m.start())
+            line, after = (text.splitlines(keepends=True)[i:] + [""])[:2]
+            if line != TAG or not CHECK.match(after) or not path.endswith("_tests.blood"):
+                wrong.append(f'{path}:{i + 1}: only a check of a law has the tag law, as {TAG.strip()} on the line before test "law 7: ..."')
     return wrong
 
 

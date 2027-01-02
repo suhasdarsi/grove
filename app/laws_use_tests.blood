@@ -35,11 +35,11 @@ fn holds_others(n: Node) -> bool { n.kind == "group" || n.kind == "list" || n.ki
 fn in_middle(h: Hit, at: Area) -> bool { let (x, y) = (h.at.x + h.at.w / 2.0, h.at.y + h.at.h / 2.0); x >= at.x && x <= at.x + at.w && y >= at.y && y <= at.y + at.h }
 
 /// Whether what is told is the thing itself and not only what it stands on: it has its place, or the
-/// thing is a cell of a table, one of a few to choose from or a line of a list, which are told whole.
+/// thing is most of a cell of a table, one of a few to choose from or a line of a list, which are told whole.
 fn is_told(n: Node, h: Hit, line: bool) -> bool {
     let (left, top) = (std.f32.abs(n.at.x - h.at.x), std.f32.abs(n.at.y - h.at.y))
     let (right, foot) = (std.f32.abs(n.at.x + n.at.w - h.at.x - h.at.w), std.f32.abs(n.at.y + n.at.h - h.at.y - h.at.h))
-    left <= 8.0 && top <= 8.0 && right <= 8.0 && foot <= 8.0 || n.id.contains(" cell ") || n.id.ends_with(" part choice") || (line || h.listed) && h.at.w * 2.0 > n.at.w
+    left <= 8.0 && top <= 8.0 && right <= 8.0 && foot <= 8.0 || n.id.contains(" cell ") && h.at.w * h.at.h * 2.0 > n.at.w * n.at.h || n.id.ends_with(" part choice") || (line || h.listed) && h.at.w * 2.0 > n.at.w
 }
 
 /// What VoiceOver has for a thing that takes a press: the smallest of what is told that is over its middle.
@@ -68,6 +68,23 @@ fn Case.all_kinds(mut c: Case) -> Vec<(str, str)> {
 
 const PLACES: [str; 15] = ["a page", "Journals", "Open tasks", "Habits", "All pages", "Trash", "Settings", "a tag", "a page beside", "a tag's fields beside", "the day before", "focus mode", "find", "find, then a page beside", "a wider or narrower window"]
 const OVER: [str; 10] = ["nothing", "the page's menu", "search", "the calendar", "a new habit", "a question", "the tag's menu", "a menu on the row", "a task's calendar", "nothing"]
+
+/// Places with something in each of their rows. Notes made up at random seldom fill them.
+const FILLED: [str; 6] = ["a tag's table", "Trash", "Habits", "Open tasks", "All pages", "a page"]
+
+fn Case.filled(mut c: Case, place: str) -> Vec<(str, str)> { match place { "Habits" => some_habits(), "Open tasks" => c.task_notes(), _ => garden() } }
+
+fn Sit.go_to_filled(mut h: Sit, place: str) needs { World } {
+    match place {
+        "a tag's table" => h.a.act(Act.OpenTag { name: "Project" })
+        "Trash" => { h.a.act(Act.AskTrash { name: "Bare" }); h.go(); let _ = h.press("Move to Trash"); h.go(); h.a.go(.Trash) }
+        "Habits" => h.a.run("habits")
+        "Open tasks" => h.a.run("tasks")
+        "All pages" => h.a.go(.Pages)
+        _ => h.page("Garden plan")
+    }
+    h.go()
+}
 
 /// Goes somewhere, by what a person does to get there.
 fn Sit.go_to(mut h: Sit, what: str, t: Turn_) needs { World } {
@@ -128,13 +145,15 @@ fn Sit.keys_on(mut h: Sit) -> str {
 fn Sit.by_keys(mut h: Sit) -> Vec<str> needs { World } {
     // Where they start is no proof of a way there.
     let out: Vec<str> = []
+    // Round when they are on the same thing in the same row: a block may stand twice in a place.
     let round = ""
+    let row: Option<Focus> = .None
     let n: u64 = 0
     for _ in 0..600 {
         h.key("Tab")
         let at = h.keys_on()
-        if at == round { break }
-        if round.len() == 0 { round = at.clone() }
+        if at == round && h.a.focus == row { break }
+        if round.len() == 0 { round = at.clone(); row = h.a.focus.clone() }
         n += 1
         if !out.contains(at) { out.push(at) }
     }
@@ -234,10 +253,14 @@ test "law 13: in any place, with anything open over it, what takes a press has a
 
 fn all_reached(mut c: Case) -> str needs { World, std.sys.Env.TestControl, std.sys.Env } fails { grove.core.Error } {
     let home = made_home()?
-    let over = c.of(OVER)
-    let h = c.at_leaf(home, c.all_kinds())?
+    // Every other case looks at a place that is full, most often with nothing over it.
+    let full = c.pick(2) == 1
+    let place = c.of(FILLED)
+    let over = if full && c.pick(3) > 0 { "nothing" } else { c.of(OVER) }
+    let h = c.at_leaf(home, if full { c.filled(place) } else { c.all_kinds() })?
     h.a.listens = true
-    while c.turn() is .Some(t) { let what = PLACES[t.what % PLACES.len()].clone(); c.say("$what (${t.a})"); h.go_to(what, t) }
+    if full { c.say("$place, full"); h.go_to_filled(place) }
+    while !full && c.turn() is .Some(t) { let what = PLACES[t.what % PLACES.len()].clone(); c.say("$what (${t.a})"); h.go_to(what, t) }
     h.let_go()
     c.say("with $over open")
     h.open_over(over)
