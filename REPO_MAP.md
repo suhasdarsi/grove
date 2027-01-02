@@ -56,7 +56,7 @@
 - A built app opens a window unless given `--shot`/`--timing`: check the build succeeded first.
 - Text slices are bytes and trap inside a character: compare `[u8]` when the byte may not be ASCII.
 - `assert` shows values only inside a test body.
-- Fonts: notes `Family.Text` (`textFont`), interface `Family.Ui` (`interfaceFont`; empty: the notes', in their slots). Code is Paper Mono. `sized`: each font's sizes; `ts.label`: interface words on a note's line; `ts.asked`: the size asked for. No Podkova: `look_for_fonts`.
+- Fonts: notes `Family.Text` (`textFont`), interface `Family.Ui` (`interfaceFont`; empty: the notes', in their slots). Code is Paper Mono. `sized`: each font's sizes; `ts.label`: interface words on a note's line; `ts.asked`: as asked. No Podkova: `look_for_fonts`.
 - Single-row relayout while typing, undoing and redoing words (`rows.blood`, `retype`); `layout_tests` compares it with a full layout.
 - A new page's first block is not yet the page's (`App.blank`): keep or compare a page by `page_doc`, not `doc`.
 - The toolkit drops every key unless a view has its own focus: `Msg.Tick` asks for it, first after the first frame (`turn`).
