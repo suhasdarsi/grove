@@ -4,7 +4,9 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.37.0] - 2027-01-02
+
+The font you choose now covers the whole app, not only your notes.
 
 ### Added
 
