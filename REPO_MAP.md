@@ -1,4 +1,4 @@
-<!-- commit: db9e22d -->
+<!-- commit: b1d67f5 -->
 # twig (repo grove) — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -6,23 +6,22 @@
 - macOS 13+, Apple silicon. No iPhone build.
 
 ## Commands
-- Full headless gate: `scripts/check.sh`. Task flow and review rules: `FACTORY.md`.
+- Full headless gate: `scripts/check.sh`. Task flow: `FACTORY.md`. Laws (`LAWS.md`; only the owner loosens one): `scripts/laws.py [--long] [--only 7] [--again TOKEN]`, checks in `app/laws_*_tests`, `together_tests`, `same_block_tests`.
 `export PATH=$HOME/.blood/bin:$PATH GROVE_NO_OPEN=1 GROVE_GRAPH=$(mktemp -d)`
 - Check: `blood check grove.core|grove.cli|grove.app`; test: `blood test grove.core|grove.cli|grove.app`, one file: `blood test app/layout_tests.blood`
-- Black-box CLI: `python3 verify/run.py` (builds `bin/twig`)
-- Generated: `gen.py [--check]`
-- CLI against recorded answers: `blood build grove.cli.main --release -o P`, `python3 tests/differential.py P`, `tests/differential_graph.py P` (`--record` rewrites `tests/expected/`)
+- CLI: `python3 verify/run.py` (builds `bin/twig`)
+- Generated: `gen.py --check`
+- CLI against recorded answers: `blood build grove.cli.main --release -o P`, `python3 tests/differential.py P`, `tests/differential_graph.py P`
 - exFAT/FAT32 images: `python3 tests/disks.py [test path]` or `-- <cmd>` (runs it with TMPDIR there)
-- Typing, scrolling, opening speed: `python3 tests/typing_time.py`
-- Speed beside the last Go version (needs go): `python3 tests/against_go.py [--runs N] [--sizes N,..]` (`tests/go/`)
-- Search speed: `python3 tests/search_time.py [--app P]`
-- Real app, unseen: `python3 tests/use.py [--app P] [--only S]` (used as a person would: a scene for each feature), `menus.py`, `screen_reader.py`, `pictures.py`, `keys.py [--app P]`
-- Concurrency, memory: `python3 tests/memory.py P [--large N]` (`ONLY=<part of a name>`)
-- Package: `python3 packaging/package.py --out D`; then `python3 tests/update.py D [--from Grove.app]...`
+- Typing, scrolling, opening speed: `python3 tests/typing_time.py`; search: `search_time.py [--app P]`
+- Speed beside the last Go version: `python3 tests/against_go.py [--runs N] [--sizes N,..]` (`tests/go/`)
+- Real app, unseen: `python3 tests/use.py [--app P] [--only S]` (a scene for each feature), `menus.py`, `screen_reader.py`, `pictures.py`, `keys.py [--app P]`
+- Concurrency, memory: `python3 tests/memory.py P [--large N]`
+- Package: `python3 packaging/package.py --out D`; then `python3 tests/update.py D`
 - Run (a window: not for agents): `blood run grove.app.main --release`
 
 ## Layout
-- `core/` — outline engine, no UI. `doc`, `parse`, `serialize`, `ops`, `graph` (index, search, `keep_places`; `find` takes a date in any form, `named` only the exact name, `set_days_apart` renames a second page of a day in memory), `refs`.
+- `core/` — outline engine, no UI. `doc`, `parse`, `serialize`, `ops`, `graph` (index, search, `keep_places`; `find` takes a date in any form, `named` only the exact name, `set_days_apart` renames a day's second page in memory), `refs`.
   - `disk.blood` — atomic writes, `stat_follow` (`std.sys.Fs.stat` does not follow links: use it). `drive.blood` (FAT/exFAT, listed names), `hold.blood` (moves in place of a swap or between volumes, `.recycle/replaced`). `names.blood` (spellings; tables in `letters.blood`): key a page by `page_key`, not `lower`; move its file by `move_file`.
   - `config.blood` — `grove/config.json`, logseq carry-over. `journal` (page names ↔ files; `day_named` is the one reader of a name as a day; slow, so many links are held against `day_spellings`). `trash`, `rename`, `rename_undo`.
   - `lock` (writers take turns), `merge` (keeps another program's added lines beside unsaved typing).

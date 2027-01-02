@@ -4,6 +4,29 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `LAWS.md`: thirteen rules no version of Twig may break, in plain words, such as
+  "Undo puts back both the screen and the file". Each is tried with thousands of
+  cases made up at random before a change goes in, and with many more before a
+  release.
+
+### Fixed
+
+- When another program changed a page Twig was saving, Habits, Open tasks and the
+  counts of tags show what it changed at once, not only after your next edit.
+- The find bar no longer goes away while the keys are in the right sidebar, and
+  Tab comes back to it.
+- Going back to Find or Replace with Tab or a click shows the words that are in
+  it, not an empty line.
+- "Click to start writing" comes back when a page is down to one empty block
+  again, and goes when it is not.
+- When another program moves one of two lines that read the same while you write
+  in one of them, Twig no longer guesses which was yours. What you typed is kept,
+  and you choose the line to go on in.
+
 ## [0.39.1] - 2027-01-02
 
 A task given another day in Open tasks goes to that day.
