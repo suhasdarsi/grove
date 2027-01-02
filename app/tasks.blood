@@ -117,6 +117,8 @@ fn App.ticks_of(a: App, p: u32) -> Vec<Kept> { [k.clone() for k in a.ticked if k
 /// The ticks of a page's tasks as they were when the page was as undo has just put it back, in the
 /// list or beside it. Places they have had since are still theirs.
 fn App.put_ticks(mut a: App, p: u32, was: Vec<Kept>) {
+    // Undoing words on a page lays out their row alone.
+    if was.len() == 0 && a.ticks_of(p).len() == 0 { return }
     a.stale = true
     for i in 0..a.ticked.len() { if a.ticked[i].page == p { a.ticked[i].moved = .None; a.ticked[i].off = false; a.ticked[i].from = 0 } }
     for k in was {

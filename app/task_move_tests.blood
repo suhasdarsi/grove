@@ -165,6 +165,11 @@ test "a move is over once the list is scrolled, and undo past another program's 
         h.go()
         assert h.pick_day("task 01", "Dec 5, 2026")
         assert h.a.sliding()
+        // It is drawn over the rows it passes, words and all.
+        h.a.paint()
+        let alone = false
+        for l in h.a.frame.layers { let tasks = [w.text.clone() for w in l.words if w.text.starts_with("task ")]; if tasks == ["task 01"] { alone = true } }
+        assert alone
         h.a.wheel(700.0, -100.0)
         h.a.paint()
         assert !h.a.sliding()

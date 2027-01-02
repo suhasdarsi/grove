@@ -173,7 +173,8 @@ fn App.paint_sliding(mut a: App, cx: f32, cw: f32) {
         if !a.is_sliding(a.rows[i]) { continue }
         let r = a.rows[i].clone()
         let at = a.task_area(r)
-        // What it passes over does not show through it.
+        // What it passes over does not show through it: words are drawn over every ground of their layer.
+        a.frame.layer(a.frame.top_clip())
         a.frame.rect(at.x, a.row_top(r), at.w, r.h, a.look.pal.surface, 4.0)
         a.frame.row = i
         a.paint_row(r, cx, cw, a.row_top(r))
