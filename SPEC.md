@@ -317,6 +317,53 @@ and an edit writes only the lines it concerns.
   `Source` lines still read as fields; Twig writes none of them into a new
   use.
 
+## Habits (added 2027-01-02, owner request)
+
+A habit is an ordinary page with the tag `#Habit` and a `Repeat:` line:
+
+    #Habit
+    Repeat: every Mon, Wed, Fri
+
+    - Shoes by the door the night before.
+    - History
+    	- 2027-01: 1
+    	- 2026-12: 2, 4, 7, 9, 11, 14-16
+    	- Paused 2026-12-22 to 2026-12-29
+    	- Until 2026-11-30: every day
+
+- **No streak is written.** The run, the longest and the total are worked
+  out from the days. `Paused:` and `Retired:` in the header hold the day they
+  began; under History, `Paused A to B` is a pause that is over, `Rest A` one
+  day off, and `Until A: every day` how often it was up to that day.
+- **The run is the number of days done, and only a planned day missed ends
+  it.** Today never ends it, and nothing is missed before the first day done.
+  A day done on no plan counts. A pause, a rest day and retiring keep it.
+- **A number of times a week** is judged by the week, Sunday to Saturday, once
+  its Saturday is over, and only if the week is whole: one plan, no day off,
+  not before the first day done.
+- **Repeats**: `every day`, `every weekday`, `every Mon, Thu`, `every week` and
+  `once` to `7 times a week`. `core/repeat.blood` is the one reader, for tasks
+  and habits. A number of times a week has no next day, so a task cannot use
+  it; a habit cannot use `every 3 days`, `every month` or `every year`.
+- **A tick changes its month's line and no other**, and taking it off leaves
+  the file as it was. What Twig cannot read in History is kept and named on
+  the habit's page. A `Repeat:` it cannot read plans nothing and ends nothing.
+- **Changing how often** in Twig counts from today and writes the `Until` line.
+- **Merging**: a month's line changed here and in another program is merged
+  day by day against the version last read: a day added by either is added, a
+  day taken off by one is taken off.
+- **Habits**, in the sidebar, lists today's, those not planned today, then
+  paused and retired. "I did it yesterday" shows only where that day makes the
+  run whole. Opening it, or a habit's page, writes nothing.
+- `#Habit` is an ordinary type with the fields Repeat, Paused and Retired,
+  written with the first habit; a type of that name keeps what it has and
+  gains what it lacks. Deleting or renaming the type empties the list and
+  loses no days.
+- **Today** shows today's habits over the day's notes. It is a view: nothing
+  is written to the journal. Settings › General › Show habits on Today turns
+  it off.
+- Left out: a reminder from macOS, counting (8 glasses), and the `twig` command.
+
 File names and page names (2026-12-05): `core.PageName` reads a page's
 name from its file name and `core.FileName` writes it, each the other's
 inverse, used by the app and the CLI alike. `/` is `___`; `%XX` in a file

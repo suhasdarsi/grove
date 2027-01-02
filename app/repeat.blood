@@ -1,109 +1,14 @@
-/// Tasks that come round again: what a `Repeat:` line says, the day after, and moving a task on to
-/// that day when it is ticked. The same line stays a task; `Last done:` keeps the last time.
+/// Tasks that come round again: a ticked one moves on to the day its `Repeat:` names
+/// (`core.read_repeat`). The same line stays a task; `Last done:` keeps the last time.
 namespace grove.app
-
-@derive(Copy, Eq, Show)
-pub enum Turn { Day, Week, Month, Year }
-
-/// Every `n` days, weeks, months or years; or on `days` of the week, from Sunday, 0. `on` is the
-/// day of the month, or 0 for the one the task is due on.
-@derive(Eq)
-pub struct Repeat { turn: Turn, n: u64 = 1, days: Vec<u64> = [], on: u64 = 0 }
 
 /// What the calendar offers, as it is written.
 const REPEATS: [str; 6] = ["every day", "every weekday", "every week", "every 2 weeks", "every month", "every year"]
 
-const MOST_TURNS: u64 = 999
-
-/// Reads what `Repeat:` says, in any case.
-fn read_repeat(text: str) -> Option<Repeat> {
-    let words = std.text.split_whitespace(grove.core.lower(text).replace(",", " "))
-    if words.len() < 2 || words[0] != "every" { return .None }
-    let n: u64 = 1
-    let at: u64 = 1
-    let first = std.bytes.of_str(words[1])[0]
-    if first >= 48u8 && first <= 57u8 {
-        let said = std.text.parse_u64(words[1]) ?? 0
-        if said == 0 || said > MOST_TURNS || words.len() != 3 { return .None }
-        n = said
-        at = 2
-    }
-    let rest = words[at..].to_vec()
-    if rest.len() == 1 {
-        match rest[0] {
-            "day" | "days" => return .Some(Repeat { turn: .Day, n })
-            "week" | "weeks" => return .Some(Repeat { turn: .Week, n })
-            "month" | "months" => return .Some(Repeat { turn: .Month, n })
-            "year" | "years" => return .Some(Repeat { turn: .Year, n })
-            "weekday" => if at == 1 { return .Some(Repeat { turn: .Week, days: [1, 2, 3, 4, 5] }) }
-            _ => {}
-        }
-    }
-    if at == 2 { return .None }
-    if rest.len() == 4 && rest[0] == "month" && rest[1] == "on" && rest[2] == "the" {
-        let s = rest[3].clone()
-        if s.len() < 3 || !s.is_char_boundary(s.len() - 2) { return .None }
-        let on = std.text.parse_u64(s[..s.len() - 2]) ?? 0
-        return if on > 0 && on <= 31 && s == nth(on) { .Some(Repeat { turn: .Month, on }) } else { .None }
-    }
-    let days: Vec<u64> = []
-    for w in rest {
-        let found = false
-        for d in 0..7u64 { let name = grove.core.lower(WEEKDAYS[d]); if w == name || w == name[..3] { found = true; if !days.contains(d) { days.push(d) } } }
-        if !found { return .None }
-    }
-    days.sort()
-    .Some(Repeat { turn: .Week, days: move days })
-}
-
-/// A day of the month as it is said: "31st".
-fn nth(n: u64) -> str { "$n${if n % 100 >= 11 && n % 100 <= 13 { "th" } else { match n % 10 { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" } }}" }
-
-/// The repeat in words: "Every week".
-fn Repeat.label(r: Repeat) -> str {
-    if r.days == [1u64, 2, 3, 4, 5] { return "Every weekday" }
-    if r.days.len() == 1 { return "Every ${WEEKDAYS[r.days[0]]}" }
-    if r.days.len() > 1 { return "Every ${std.text.join([WEEKDAYS[d][..3].clone() for d in r.days], ", ")}" }
-    let what = match r.turn { .Day => "day", .Week => "week", .Month => "month", .Year => "year" }
-    if r.on > 0 { return "Every month on the ${nth(r.on)}" }
-    if r.n == 1 { "Every $what" } else { "Every ${r.n} ${what}s" }
-}
-
-/// The first day of the repeat after both the day it is due, if any, and today: days missed are
-/// passed over, and one done early does not come back on the same day.
-fn Repeat.next(r: Repeat, due: str, today: str) -> str {
-    let start = if due.len() > 0 { due.clone() } else { today.clone() }
-    let from = day_number(start)
-    let after = std.num.max(from, day_number(today))
-    if r.days.len() > 0 {
-        // Day 0 of the count was a Thursday.
-        for k in 1..8i64 { if r.days.contains(((after + k + 4) % 7).to_u64()) { return day_iso(after + k) } }
-    }
-    if r.turn == .Day || r.turn == .Week {
-        let step = r.n.to_i64() * (if r.turn == .Week { 7 } else { 1 })
-        return day_iso(from + ((after - from) / step + 1) * step)
-    }
-    let step = r.n.to_i64() * (if r.turn == .Year { 12 } else { 1 })
-    let (y, m, d) = day_parts(start)
-    let (ay, am, _) = day_parts(day_iso(after))
-    let first = y * 12 + m.to_i64() - 1
-    let on = if r.on > 0 { r.on } else { d }
-    let k = (ay * 12 + am.to_i64() - 1 - first) / step
-    loop {
-        let day = day_of_month(first + k * step, on)
-        if day_number(day) > after { return day }
-        k += 1
-    }
-}
-
-fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
-
-/// A day of a month, counted in months, or its last where it has not that many.
-fn day_of_month(months: i64, on: u64) -> str {
-    let first = "${months / 12}-${two(months % 12 + 1)}-01"
-    let next = "${(months + 1) / 12}-${two((months + 1) % 12 + 1)}-01"
-    let last = day_number(next) - day_number(first)
-    day_iso(day_number(first) + std.num.min(on.to_i64(), last) - 1)
+/// What a task's `Repeat:` says. One that names no day, as "3 times a week", is a habit's alone.
+fn read_repeat(text: str) -> Option<grove.core.Repeat> {
+    let .Some(r) = grove.core.read_repeat(text) else { return .None }
+    if r.times > 0 { .None } else { .Some(r) }
 }
 
 /// A day written the way another was: a date, a day's name or a link to one.
@@ -202,7 +107,7 @@ fn put_after(mut d: grove.core.Doc, b: u32, name: str, value: str, after: str, m
 fn put_repeat_line(mut d: grove.core.Doc, b: u32, value: str, mut defs: grove.core.Defs) fails { grove.core.Error } { put_after(mut d, b, "Repeat", value, "Due", mut defs)? }
 
 /// The repeat of a task still to do, where it has one that can be read.
-fn App.repeat_of(a: App, p: u32, b: u32) -> Option<Repeat> {
+fn App.repeat_of(a: App, p: u32, b: u32) -> Option<grove.core.Repeat> {
     let d = a.doc(p)
     if d.at(b).pre || !is_open(d.at(b).marker) { return .None }
     read_repeat(child_value(d, b, "Repeat", "repeat"))
@@ -210,7 +115,7 @@ fn App.repeat_of(a: App, p: u32, b: u32) -> Option<Repeat> {
 
 /// Ticks a task that repeats: its line stays a task, due on the next day. None when the page could
 /// not be changed, which is said.
-fn App.move_on(mut a: App, p: u32, b: u32, r: Repeat) -> Option<MovedOn> {
+fn App.move_on(mut a: App, p: u32, b: u32, r: grove.core.Repeat) -> Option<MovedOn> {
     let d = a.doc(p)
     let before = task_lines(d, b)
     let was = child_value(d, b, "Due", "due")
@@ -317,7 +222,7 @@ fn App.put_repeat(mut a: App, p: u32, b: u32, text: str) {
 }
 
 /// Every month from a day. One after the 28th is named, or it would drift after February.
-fn monthly(day: str) -> str { let (_, _, d) = day_parts(day); if d > 28 { "every month on the ${nth(d)}" } else { "every month" } }
+fn monthly(day: str) -> str { let (_, _, d) = day_parts(day); if d > 28 { "every month on the ${grove.core.nth(d)}" } else { "every month" } }
 
 /// The repeat to write with a new day, where the one there is every month and would not keep to it.
 fn App.repeat_on(a: App, p: u32, b: u32, day: str) -> Option<str> {
@@ -325,6 +230,6 @@ fn App.repeat_on(a: App, p: u32, b: u32, day: str) -> Option<str> {
     let line = monthly(day)
     let (y, m, _) = day_parts(day)
     // One named on an earlier day was written by hand, and the last of a short month is its day.
-    if r.turn != .Month || r.n != 1 || r.on > 0 && r.on <= 28 || r.on > 0 && day == day_of_month(y * 12 + m.to_i64() - 1, r.on) { return .None }
+    if r.turn != .Month || r.n != 1 || r.on > 0 && r.on <= 28 || r.on > 0 && day == grove.core.day_of_month(y * 12 + m.to_i64() - 1, r.on) { return .None }
     if r.on == 0 && line == "every month" { .None } else { .Some(line) }
 }

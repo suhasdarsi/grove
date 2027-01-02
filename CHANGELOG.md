@@ -4,6 +4,28 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+Habits, with the days you did them and how many in a row.
+
+### Added
+
+- **Habits**, in the sidebar (`g h`): what is left today, one press to tick it,
+  and how many days in a row. Each habit has a thread of its last days that
+  shows what was done, missed, not needed or paused.
+- Plan a habit for every day, chosen weekdays, or a number of times a week.
+  Only a planned day you missed ends a run; a pause or a rest day does not.
+- A habit's own page: its month, where you fill in or clear a past day, its
+  last 12 months, and your notes. A habit is an ordinary page with its days in
+  plain text under History.
+- "I did it yesterday" puts back a run that yesterday ended.
+- Today's habits over today's journal. Settings, General, **Show habits on
+  Today** turns it off.
+
+### Changed
+
+- The same habit ticked in two places is merged day by day, so no day is lost.
+
 ## [0.38.0] - 2027-01-02
 
 Open tasks has a new look, and tasks can repeat.

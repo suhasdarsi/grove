@@ -112,7 +112,7 @@ fn typed_text(a: App) -> str { if a.edit is .Some(e) { e.input.text.clone() } el
 /// PAGE against`, `rest` to stay open for its memory to be read, or `keys:N` to type N keys and end.
 fn time_against(page: str, what: str) needs { World, ui.WindowHost, NativeSys } fails { grove.core.Error } {
     if what == "search" { return time_search(page)? }
-    if what == "tasks" { return time_tasks()? }
+    if what == "tasks" || what == "habits" { return time_list(what)? }
     let app = match try launch() { .Ok(a) => move a, .Err(e) => fail e.clone() }
     let s = Shown { app: move app, still: true }
     let r = ui.app.Runner.open_headless<Win, Msg>()
@@ -241,9 +241,9 @@ fn time_search(words: str) needs { World, ui.WindowHost, NativeSys } fails { gro
     end_jobs(move jobs)
 }
 
-/// Times Open tasks: coming to it, a step of the wheel down and up it, and a tick, each to its drawn
-/// frame: `--timing any tasks`.
-fn time_tasks() needs { World, ui.WindowHost, NativeSys } fails { grove.core.Error } {
+/// Times Open tasks or Habits: coming to it, a step of the wheel down and up it, and a tick, each to
+/// its drawn frame: `--timing any tasks`, or `habits`.
+fn time_list(what: str) needs { World, ui.WindowHost, NativeSys } fails { grove.core.Error } {
     let app = match try launch() { .Ok(a) => move a, .Err(e) => fail e.clone() }
     let s = Shown { app: move app, still: true }
     let r = ui.app.Runner.open_headless<Win, Msg>()
@@ -259,15 +259,16 @@ fn time_tasks() needs { World, ui.WindowHost, NativeSys } fails { grove.core.Err
         turn(mut r, mut s, mut jobs, folder)
         frame(mut r, mut s)
         let a = now_us()
-        s.app.run("tasks")
+        s.app.run(what)
         turn(mut r, mut s, mut jobs, folder)
         frame(mut r, mut s)
         opens.push(now_us() - a)
     }
     let scrolls: Vec<i64> = []
     for i in 0..200 {
+        // Five steps one way, five back: a short list has no more.
         let a = now_us()
-        s.app.wheel(600.0, if i < 100 { -90.0 } else { 90.0 })
+        s.app.wheel(600.0, if i / 5 % 2 == 0 { -90.0 } else { 90.0 })
         turn(mut r, mut s, mut jobs, folder)
         frame(mut r, mut s)
         scrolls.push(now_us() - a)
@@ -281,6 +282,6 @@ fn time_tasks() needs { World, ui.WindowHost, NativeSys } fails { grove.core.Err
         frame(mut r, mut s)
         ticks.push(now_us() - a)
     }
-    std.sys.Stdio.eprintln("open_us=${middle(move opens)} scroll_us=${middle(move scrolls)} tick_us=${middle(move ticks)} typed=${s.app.screen == .Tasks}")
+    std.sys.Stdio.eprintln("open_us=${middle(move opens)} scroll_us=${middle(move scrolls)} tick_us=${middle(move ticks)} typed=${s.app.screen == (if what == "tasks" { Screen.Tasks } else { Screen.Habits }) && s.app.undo.len() > 0}")
     end_jobs(move jobs)
 }

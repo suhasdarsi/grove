@@ -1,0 +1,546 @@
+/// Habits: a page tagged `#Habit` with a `Repeat:` line, the days it was done under `- History`.
+/// No streak is written: the run, the longest and the total are worked out from those days.
+///
+///     #Habit
+///     Repeat: every Mon, Wed, Fri
+///
+///     - History
+///         - 2027-01: 1
+///         - 2026-12: 2, 4, 7-9
+///         - Paused 2026-12-22 to 2026-12-29
+///         - Until 2026-11-30: every day
+///         - Rest 2026-11-26
+///
+/// The run is the number of days done, and only a planned day missed, or a whole week that fell
+/// short, ends it. Days are whole numbers ([[day_number]]).
+namespace grove.core
+
+pub const HABIT: str = "Habit"
+const HABIT_FIELDS: [str; 3] = ["Repeat", "Paused", "Retired"]
+const HISTORY: str = "History"
+
+/// The days a habit is planned on, from Sunday, or how many `times` a week on any of them.
+@derive(Eq)
+pub struct Plan { pub days: Vec<u64> = [], pub times: u64 = 0 }
+
+/// Days off: a pause, or a rest day. Both ends are in it.
+@derive(Copy, Eq)
+pub struct Off { pub from: i64, pub to: i64, pub rest: bool }
+
+/// A plan in use up to and including `to`. One that could not be read plans nothing.
+struct Until { to: i64, plan: Option<Plan> }
+
+pub struct Habit {
+    pub repeat: str = ""
+    /// None when `repeat` cannot be read or is not for habits.
+    pub plan: Option<Plan> = .None
+    pub paused: Option<i64> = .None
+    pub retired: Option<i64> = .None
+    until: Vec<Until> = []
+    pub off: Vec<Off> = []
+    /// The days done, in order, each once; some may be still to come.
+    pub kept: Vec<i64> = []
+    /// Lines, as written, with something in them that could not be read.
+    pub odd: Vec<str> = []
+}
+
+/// What one day was.
+@derive(Copy, Eq, Show)
+pub enum Mark {
+    Kept
+    Missed
+    /// Missed, in a break of more than three after its first day.
+    Gone
+    Free
+    Paused
+    Rest
+    /// Today, planned and not done.
+    Todo
+}
+
+/// A break, a pause or a short week, both ends in it: `n` days missed, paused or done, `of` how many.
+@derive(Copy, Eq)
+pub struct Stretch { pub from: i64, pub to: i64, pub n: u64, pub of: u64 = 0 }
+
+/// What a habit's days come to, as of one day.
+pub struct Run {
+    pub today: i64
+    pub cur: u64 = 0
+    pub best: u64 = 0
+    /// Every day done up to today.
+    pub total: u64 = 0
+    /// The run that ended last, and the day it ended on.
+    pub last: u64 = 0
+    pub ended: Option<i64> = .None
+    pub since: Option<i64> = .None
+    pub first: Option<i64> = .None
+    pub last_done: Option<i64> = .None
+    marks: Vec<Mark> = []
+    cuts: Vec<bool> = []
+    pub breaks: Vec<Stretch> = []
+    pub pauses: Vec<Stretch> = []
+    pub weeks: Vec<Stretch> = []
+    pub done: bool = false
+    /// Today is one of the days it is for.
+    pub planned: bool = false
+    /// How many times a week, or 0; how many of them this week has, and its days left with today.
+    pub times: u64 = 0
+    pub week: u64 = 0
+    pub left: u64 = 0
+    /// Every day left this week is needed; or more are needed than are left.
+    pub must: bool = false
+    pub lost: bool = false
+    /// Yesterday ended the run, and doing it yesterday would have kept it.
+    pub mends: bool = false
+}
+
+// ---- reading
+
+/// A habit's plan, or none when a repeat is not one for habits.
+pub fn habit_plan(r: Repeat) -> Option<Plan> {
+    if r.n != 1 || r.on > 0 { return .None }
+    if r.times > 0 && r.times < 7 { return .Some(Plan { times: r.times }) }
+    if r.times == 7 || r.turn == .Day { return .Some(Plan { days: [0, 1, 2, 3, 4, 5, 6] }) }
+    if r.turn != .Week { return .None }
+    .Some(if r.days.len() > 0 { Plan { days: r.days.clone() } } else { Plan { times: 1 } })
+}
+
+fn read_plan(text: str) -> Option<Plan> { if read_repeat(text) is .Some(r) { habit_plan(r) } else { .None } }
+
+/// Why a habit's `Repeat:` gives no plan.
+pub fn plan_problem(text: str) -> str { if read_repeat(text) is .Some(_) { "Habits cannot use “$text”" } else { "“$text” is not a repeat" } }
+
+/// A date of this calendar as its number. Before 1900 it is a slip of the keys, and a run from
+/// there would be walked day by day.
+fn day_at(text: str) -> Option<i64> {
+    let t = trim(text).to_owned()
+    if (try read_date(t)) is .Ok(_) && t[..4] >= "1900" { .Some(day_number(t)) } else { .None }
+}
+
+/// Whether the page is tagged as a habit.
+pub fn Doc.has_habit_tag(d: Doc) -> bool {
+    let .Some(id) = d.pre() else { return false }
+    has_tag(block_tags(d.at(id)), HABIT)
+}
+
+/// The page as a habit. One with the tag and no `Repeat:` is not one.
+pub fn Doc.habit(d: Doc, format: str) -> Option<Habit> {
+    if !d.has_habit_tag() { return .None }
+    let h = Habit {}
+    let seen: Vec<str> = []
+    for f in d.lines_under_tags() {
+        let key = lower(f.name)
+        if seen.contains(key) || f.value.len() == 0 { continue }
+        seen.push(key.clone())
+        match key {
+            "repeat" => h.repeat = f.value.clone()
+            "paused" | "retired" => {
+                let day = if date_of(f.value, format) is .Some(iso) { day_at(iso) } else { Option<i64>.None }
+                if day is .None { h.odd.push(field_line(f.name, f.value)) }
+                if key == "paused" { h.paused = day } else { h.retired = day }
+            }
+            _ => {}
+        }
+    }
+    if h.repeat.len() == 0 { return .None }
+    h.plan = read_plan(h.repeat)
+    if d.history() is .Some(id) { for c in d.children(id) { h.read_line(trim(first_line(d.at(c).content)).to_owned()) } }
+    h.kept.sort()
+    h.kept.dedup()
+    h.until.sort_by { a, b => a.to.cmp(b.to) }
+    .Some(h)
+}
+
+/// The block the days are under: the first of the page's own that says History.
+pub fn Doc.history(d: Doc) -> Option<u32> {
+    for id in d.top { if !d.at(id).pre && lower(trim(d.at(id).content)) == "history" { return .Some(id) } }
+    .None
+}
+
+/// The month a line under History is for, as "2026-12".
+pub fn line_month(line: str) -> Option<str> {
+    let s: [u8] = line
+    if s.len() < 8 || s[4] != '-' || s[7] != ':' { return .None }
+    for i in [0u64, 1, 2, 3, 5, 6] { if !std.text.is_ascii_digit(s[i]) { return .None } }
+    .Some(line[..7].clone())
+}
+
+/// One part of a month's line: where it is, and the days it names, none when it can't be read.
+@derive(Copy)
+struct Part { at: u64, end: u64, from: u64 = 0, to: u64 = 0 }
+
+fn month_parts(line: str) -> Vec<Part> {
+    let s: [u8] = line
+    let out: Vec<Part> = []
+    let i: u64 = 8
+    while i < s.len() {
+        if s[i] == ',' || s[i] == ' ' || s[i] == '\t' { i += 1; continue }
+        let at = i
+        while i < s.len() && s[i] != ',' && s[i] != ' ' && s[i] != '\t' { i += 1 }
+        let text = line[at..i].clone()
+        let (from, to) = days_said(text.replace("–", "-"))
+        out.push(Part { at, end: i, from, to })
+    }
+    out
+}
+
+fn days_said(text: str) -> (u64, u64) {
+    let ends = std.text.split(text, "-")
+    if ends.len() > 2 { return (0, 0) }
+    for e in ends {
+        if e.len() == 0 || e.len() > 2 { return (0, 0) }
+        for b in std.bytes.of_str(e) { if !std.text.is_ascii_digit(b) { return (0, 0) } }
+    }
+    let from = std.text.parse_u64(ends[0]) ?? 0
+    let to = std.text.parse_u64(ends[ends.len() - 1]) ?? 0
+    if from == 0 || to < from { (0, 0) } else { (from, to) }
+}
+
+/// The days a month's line names, and whether all of it could be read.
+fn month_days(line: str) -> (Vec<i64>, bool) {
+    let out: Vec<i64> = []
+    let clean = true
+    let month = line_month(line) ?? ""
+    for p in month_parts(line) {
+        if p.from == 0 { clean = false; continue }
+        for d in p.from..=p.to { if day_at("$month-${two(d.to_i64())}") is .Some(n) { out.push(n) } else { clean = false } }
+    }
+    (out, clean)
+}
+
+fn Habit.read_line(mut h: Habit, line: str) {
+    if line.len() == 0 { return }
+    let ok = true
+    if line_month(line) is .Some(_) {
+        let (days, clean) = month_days(line)
+        for n in days { h.kept.push(n) }
+        ok = clean
+    } else if until_said(line) is .Some((day, text)) {
+        ok = false
+        if day_at(day) is .Some(to) { let plan = read_plan(text); ok = plan is .Some(_); h.until.push(Until { to, plan }) }
+    } else if off_said(line) is .Some(o) { h.off.push(o) } else { ok = false }
+    if !ok { h.odd.push(line.clone()) }
+}
+
+/// "Until 2026-11-30: every day".
+fn until_said(line: str) -> Option<(str, str)> {
+    if !lower(line).starts_with("until ") { return .None }
+    let .Some(at) = find_text(line, 6, b":") else { return .None }
+    .Some((trim(line[6..at]).to_owned(), trim(line[at + 1..]).to_owned()))
+}
+
+/// "Paused 2026-12-22 to 2026-12-29", "Rest 2026-12-31".
+fn off_said(line: str) -> Option<Off> {
+    let words = std.text.split_whitespace(line)
+    let rest = lower(words[0]) == "rest"
+    if !rest && lower(words[0]) != "paused" { return .None }
+    if words.len() != 2 && (words.len() != 4 || lower(words[2]) != "to") { return .None }
+    let .Some(from) = day_at(words[1]) else { return .None }
+    let .Some(to) = day_at(words[words.len() - 1]) else { return .None }
+    if to < from { .None } else { .Some(Off { from, to, rest }) }
+}
+
+// ---- working it out
+
+/// The plan in use on a day.
+fn Habit.plan_at(h: Habit, day: i64) -> Option<Plan> {
+    for u in h.until { if u.to >= day { return u.plan.clone() } }
+    h.plan.clone()
+}
+
+/// The days off a day is in, a rest day told from a pause.
+pub fn Habit.off_at(h: Habit, day: i64) -> Option<bool> {
+    for o in h.off { if day >= o.from && day <= o.to { return .Some(o.rest) } }
+    for since in [h.paused, h.retired] { if since is .Some(from) { if day >= from { return .Some(false) } } }
+    .None
+}
+
+pub fn Habit.has(h: Habit, day: i64) -> bool { (try h.kept.binary_search(day)) is .Ok(_) }
+
+/// Whether a day is one of a number of times a week, where no one day is owed.
+pub fn Habit.by_week(h: Habit, day: i64) -> bool { if h.plan_at(day) is .Some(p) { p.times > 0 } else { false } }
+
+pub fn Habit.run(h: Habit, today: i64) -> Run {
+    let r = h.walk(today)
+    let y = today - 1
+    if r.ended == .Some(y) && r.last >= 2 && r.cur == 0 && !h.has(y) {
+        // By days, and by weeks where one more was enough: what the tick would do is the test.
+        let with = Habit { plan: h.plan.clone(), paused: h.paused, retired: h.retired, until: h.until.clone(), off: h.off.clone(), kept: h.kept.clone() }
+        with.kept.push(y)
+        with.kept.sort()
+        r.mends = with.walk(today).cur > r.last
+    }
+    r
+}
+
+/// Walks once from the first day done to today. A day is judged once it is over.
+fn Habit.walk(h: Habit, today: i64) -> Run {
+    let r = Run { today }
+    for d in h.kept { if d <= today { r.total += 1; r.last_done = .Some(d); if r.first is .None { r.first = .Some(d) } } }
+    r.done = h.has(today)
+    if r.first is .Some(first) {
+        let at: u64 = 0
+        let in_break = false
+        let week_from = first
+        for d in first..=today {
+            let kept = at < h.kept.len() && h.kept[at] == d
+            if kept { at += 1 }
+            let plan = h.plan_at(d)
+            let off = h.off_at(d)
+            let mark = Mark.Free
+            let ends = false
+            let cut = false
+            if kept {
+                mark = .Kept
+                if r.cur == 0 { r.since = .Some(d) }
+                r.cur += 1
+                r.best = std.num.max(r.best, r.cur)
+                in_break = false
+            } else if off is .Some(rest) {
+                mark = if rest { .Rest } else { .Paused }
+                in_break = false
+            } else if plan is .Some(p) { if p.days.contains(week_day(d)) { if d < today { mark = .Missed; ends = true } else { mark = .Todo } } }
+            if mark == .Paused { stretch(mut r.pauses, d, r.pauses.len() > 0 && r.pauses[r.pauses.len() - 1].to == d - 1) }
+            if mark == .Missed { stretch(mut r.breaks, d, in_break); in_break = true }
+            if week_day(d) == 6 && d < today && d - 6 >= first {
+                if h.whole_week(d - 6, d) is .Some(times) {
+                    let n: u64 = 0
+                    for k in 0..7u64 { if at > k && h.kept[at - 1 - k] >= d - 6 { n += 1 } }
+                    if n < times { ends = true; cut = true; r.weeks.push(Stretch { from: d - 6, to: d, n, of: times }) }
+                }
+            }
+            r.marks.push(mark)
+            r.cuts.push(cut)
+            if ends && r.cur > 0 {
+                r.last = r.cur
+                r.ended = .Some(d)
+                r.cur = 0
+                r.since = .None
+            }
+        }
+        for b in r.breaks { if b.n > 3 { for d in b.from + 1..=b.to { r.marks[(d - first).to_u64()] = .Gone } } }
+    }
+    h.this_week(mut r)
+    r
+}
+
+fn stretch(mut list: Vec<Stretch>, d: i64, goes_on: bool) {
+    let n = list.len()
+    if goes_on { list[n - 1].to = d; list[n - 1].n += 1 } else { list.push(Stretch { from: d, to: d, n: 1 }) }
+}
+
+/// How many times a week the days of a week ask for, when all of them ask the same and none is off.
+fn Habit.whole_week(h: Habit, from: i64, to: i64) -> Option<u64> {
+    let times: u64 = 0
+    for d in from..=to {
+        let n = if h.plan_at(d) is .Some(p) { p.times } else { 0u64 }
+        if n == 0 || h.off_at(d) is .Some(_) || times > 0 && n != times { return .None }
+        times = n
+    }
+    .Some(times)
+}
+
+/// What today asks for.
+fn Habit.this_week(h: Habit, mut r: Run) {
+    let today = r.today
+    let .Some(p) = h.plan_at(today) else { return }
+    let off = h.off_at(today) is .Some(_)
+    if p.times == 0 { r.planned = !off && p.days.contains(week_day(today)); return }
+    let sunday = today - week_day(today).to_i64()
+    for d in sunday..=today { if h.has(d) { r.week += 1 } }
+    let before = r.week - (if r.done { 1 } else { 0 })
+    r.times = p.times
+    r.left = 7 - week_day(today)
+    // One done beyond what the week asks for does not change which list it is in.
+    r.planned = !off && before < p.times
+    let whole = if r.first is .Some(f) { f <= sunday && h.whole_week(sunday, today) is .Some(_) } else { false }
+    if !whole || r.week >= p.times { return }
+    let needs = p.times - r.week
+    r.must = !r.done && needs == r.left
+    r.lost = r.cur > 0 && needs > r.left - (if r.done { 1 } else { 0 })
+}
+
+/// What a day was; none before the first day done, or after today.
+pub fn Run.mark(r: Run, day: i64) -> Option<Mark> {
+    let .Some(first) = r.first else { return if day == r.today && r.planned { .Some(.Todo) } else { .None } }
+    if day < first || day > r.today { return .None }
+    .Some(r.marks[(day - first).to_u64()])
+}
+
+/// Whether the thread goes on from a day to the next.
+pub fn Run.joins(r: Run, day: i64) -> bool {
+    let .Some(first) = r.first else { return false }
+    if day < first || day >= r.today { return false }
+    let i = (day - first).to_u64()
+    !r.cuts[i] && !r.marks[i].missed() && !r.marks[i + 1].missed()
+}
+
+pub fn Mark.missed(m: Mark) -> bool { m == .Missed || m == .Gone }
+
+/// Short weeks in a row that end with the latest, as one.
+pub fn Run.short_weeks(r: Run) -> Option<Stretch> {
+    let k = r.weeks.len()
+    if k == 0 { return .None }
+    let out = Stretch { n: 1, ..r.weeks[k - 1] }
+    while k > 1 && r.weeks[k - 2].to == out.from - 1 { k -= 1; out.from = r.weeks[k - 1].from; out.n += 1 }
+    .Some(out)
+}
+
+/// 7, 14, 30, 50, 100, then every 100, and 365.
+pub fn is_milestone(n: u64) -> bool { n == 7 || n == 14 || n == 30 || n == 50 || n == 365 || n > 0 && n % 100 == 0 }
+
+pub fn next_milestone(n: u64) -> u64 { let k = n + 1; while !is_milestone(k) { k += 1 }; k }
+
+// ---- writing
+
+/// The graph's fields with those of a habit, which a page's header is read by.
+pub fn Graph.habit_defs(g: Graph) -> Defs {
+    let defs = g.defs()
+    let fields = defs.of(HABIT).to_vec()
+    for name in HABIT_FIELDS { if find_field(fields, name) is .None { fields.push(Field.written(name, "")) } }
+    defs.set(HABIT, move fields)
+    defs
+}
+
+/// The fields of a habit a type's page does not define yet.
+pub fn Doc.habit_fields_missing(d: Doc) -> Vec<str> {
+    let have = d.defined_fields(HABIT)
+    [f.clone() for f in HABIT_FIELDS if find_field(have, f) is .None]
+}
+
+/// Defines what a habit needs on its type's page, and nothing else there.
+pub fn Doc.define_habit(mut d: Doc) fails { Error } {
+    let missing = d.habit_fields_missing()
+    if d.template() is .None { let _ = d.append(ROOT, TEMPLATE_CONTENT, [Prop { key: TEMPLATE_MARKER.clone(), value: "true" }, Prop { key: ICON_PROPERTY.clone(), value: "target" }]) }
+    let .Some(t) = d.template() else { return }
+    for name in missing {
+        d.append_field(t, name, "")
+        if name != "Repeat" { d.set_field_type(name, .Date)? }
+    }
+}
+
+/// The days' block, made at the page's end when there is none.
+fn Doc.need_history(mut d: Doc) -> u32 { d.history() ?? d.append(ROOT, HISTORY, []) }
+
+/// A new line under History, above the others.
+fn Doc.put_history(mut d: Doc, line: str) {
+    let h = d.need_history()
+    let id = d.add(Block.made(line.clone()))
+    d.insert_child(h, 0, id)
+}
+
+/// Takes a line under History away, and History with its last one: a tick and its undoing leave
+/// the file as it was.
+fn Doc.cut_history(mut d: Doc, id: u32) fails { Error } {
+    d.delete_block(d.path_of(id) ?? [])?
+    d.drop_empty_history()?
+}
+
+fn Doc.drop_empty_history(mut d: Doc) fails { Error } {
+    let .Some(h) = d.history() else { return }
+    if d.children(h).len() == 0 && d.at(h).props.len() == 0 { d.delete_block(d.path_of(h) ?? [])? }
+}
+
+/// Writes that a day was done, or was not: only its month's line changes. Answers whether it did.
+pub fn Doc.set_habit_day(mut d: Doc, day: i64, on: bool) -> bool fails { Error } {
+    let iso = day_iso(day)
+    let (_, _, n) = day_parts(iso)
+    let key = iso[..7].clone()
+    let lines: Vec<u32> = []
+    if d.history() is .Some(h) { for c in d.children(h) { if line_month(d.at(c).content) == .Some(key.clone()) { lines.push(c) } } }
+    let held = false
+    for c in lines { for p in month_parts(first_line(d.at(c).content)) { if p.from > 0 && n >= p.from && n <= p.to { held = true } } }
+    if held == on { return false }
+    if on && lines.len() == 0 {
+        let h = d.need_history()
+        let at = d.children(h).len()
+        for i in 0..at { if line_month(d.at(d.children(h)[i]).content) is .Some(m) { if m < key { at = i; break } } }
+        let id = d.add(Block.made("$key: $n"))
+        d.insert_child(h, at, id)
+        return true
+    }
+    if on { lines.truncate(1) }
+    for c in lines {
+        let text = d.at(c).content.clone()
+        let line = first_line(text).to_owned()
+        let now = if on { with_day(line, n) } else { without_day(line, n) }
+        if now == line { continue }
+        let bare = month_parts(now).len() == 0
+        if bare && text.len() == line.len() && d.at(c).children.len() == 0 && d.at(c).props.len() == 0 { d.cut_history(c)? }
+        else { d.set_content(c, "$now${text[line.len()..]}") }
+    }
+    true
+}
+
+/// A month's line with a day before the first larger one, nothing else of it moved.
+fn with_day(line: str, n: u64) -> str {
+    let parts = month_parts(line)
+    for p in parts { if p.from > n { return "${line[..p.at]}$n, ${line[p.at..]}" } }
+    if parts.len() == 0 { return "${line[..8]} $n" }
+    let end = parts[parts.len() - 1].end
+    "${line[..end]}, $n${line[end..]}"
+}
+
+fn without_day(line: str, n: u64) -> str {
+    let out = line.clone()
+    loop {
+        let parts = month_parts(out)
+        let i: u64 = 0
+        while i < parts.len() && !(parts[i].from > 0 && n >= parts[i].from && n <= parts[i].to) { i += 1 }
+        if i == parts.len() { return out }
+        let p = parts[i]
+        let left: Vec<str> = []
+        for ends in [(p.from, n - 1), (n + 1, p.to)] { let (a, b) = ends; if a <= b { left.push(if a == b { "$a" } else { "$a-$b" }) } }
+        if left.len() > 0 { out = "${out[..p.at]}${std.text.join(left, ", ")}${out[p.end..]}" }
+        else if i + 1 < parts.len() { out = "${out[..p.at]}${out[parts[i + 1].at..]}" }
+        else { let at = if i > 0 { parts[i - 1].end } else { 8u64 }; out = "${out[..at]}${out[p.end..]}" }
+    }
+}
+
+/// Another plan from today on: the days before keep the one they had.
+pub fn Doc.change_habit(mut d: Doc, repeat: str, today: i64, format: str, mut defs: Defs) fails { Error } {
+    let .Some(h) = d.habit(format) else { let _ = d.set_page_field("Repeat", repeat, mut defs)?; return }
+    if h.repeat == repeat { return }
+    let _ = d.set_page_field("Repeat", repeat, mut defs)?
+    let y = today - 1
+    for u in h.until { if u.to == y { return } }
+    if h.kept.len() > 0 && h.kept[0] < today { d.put_history("Until ${day_iso(y)}: ${h.repeat}") }
+}
+
+/// Pauses a habit from today, or retires it (`field` is the header line's name).
+pub fn Doc.stop_habit(mut d: Doc, field: str, today: i64, format: str, mut defs: Defs) fails { Error } {
+    // One paused and then retired was off all along.
+    d.end_stop("Paused", today, format, mut defs)?
+    let _ = d.set_page_field(field, day_iso(today), mut defs)?
+}
+
+/// Takes a habit up again: what it was off for goes into History.
+pub fn Doc.resume_habit(mut d: Doc, today: i64, format: str, mut defs: Defs) fails { Error } {
+    d.end_stop("Retired", today, format, mut defs)?
+    d.end_stop("Paused", today, format, mut defs)?
+}
+
+fn Doc.end_stop(mut d: Doc, field: str, today: i64, format: str, mut defs: Defs) fails { Error } {
+    let .Some(h) = d.habit(format) else { return }
+    let since = if field == "Paused" { h.paused } else { h.retired }
+    let .Some(from) = since else { return }
+    let _ = d.clear_page_field(field, mut defs)?
+    if from < today { d.put_history("Paused ${day_iso(from)} to ${day_iso(today - 1)}") }
+}
+
+/// One day off, or not.
+pub fn Doc.set_rest_day(mut d: Doc, day: i64, on: bool) fails { Error } {
+    if on { d.put_history("Rest ${day_iso(day)}"); return }
+    let .Some(h) = d.history() else { return }
+    for c in d.children(h).to_vec() {
+        let text = d.at(c).content.clone()
+        let .Some(o) = off_said(first_line(text)) else { continue }
+        if !o.rest || day < o.from || day > o.to { continue }
+        let left = [(a, b) for (a, b) in [(o.from, day - 1), (day + 1, o.to)] if a <= b]
+        let lines = [if a == b { "Rest ${day_iso(a)}" } else { "Rest ${day_iso(a)} to ${day_iso(b)}" } for (a, b) in left]
+        if lines.len() == 0 { d.delete_block(d.path_of(c) ?? [])?; continue }
+        d.set_content(c, lines[0])
+        if lines.len() > 1 { let _ = d.put_blocks(c, [lines[1].clone()], false) }
+    }
+    d.drop_empty_history()?
+}

@@ -16,7 +16,7 @@ pub fn main() -> u8 {
     }
 }
 
-struct Shot { out: str, w: f32 = 1180.0, h: f32 = 780.0, page: str = "", dark: bool = false, day: str = "", tab: str = "", steps: Vec<str> = [] }
+struct Shot { out: str, w: f32 = 1180.0, h: f32 = 780.0, page: str = "", dark: bool = false, day: str = "", hour: i64 = 9, tab: str = "", steps: Vec<str> = [] }
 
 /// What `--shot` asks for.
 fn shot_of(args: [str]) -> Option<Shot> {
@@ -30,6 +30,7 @@ fn shot_of(args: [str]) -> Option<Shot> {
             "--do" => { s.steps.push(move next); i += 1 }
             "--dark" => s.dark = true
             "--day" => { s.day = move next; i += 1 }
+            "--hour" => { s.hour = (std.text.parse_u64(next) ?? 9).to_i64(); i += 1 }
             "--tab" => { s.tab = move next; i += 1 }
             "--size" => {
                 let (w, h) = pair_of(next, "x")
@@ -324,7 +325,7 @@ fn shoot(shot: Shot) needs { World, ui.WindowHost, NativeSys } fails { grove.cor
     if std.sys.Env.var_non_empty("GROVE_SETTLE") is .Some(_) { s.app.take_over_agent() }
     s.app.system_dark = shot.dark
     s.app.restyle()
-    if shot.day.len() > 0 { s.app.fixed_day = shot.day.clone(); s.app.tick_clock(); s.app.show(Place { screen: .Journal }) }
+    if shot.day.len() > 0 { s.app.fixed_day = shot.day.clone(); s.app.fixed_hour = shot.hour; s.app.tick_clock(); s.app.show(Place { screen: .Journal }) }
     if shot.tab.len() > 0 { s.app.run("settings"); s.app.act(Act.Tab { name: shot.tab.clone() }) }
     if shot.page.len() > 0 { s.app.show(Place { screen: .Page, name: shot.page.clone() }) }
     let r = ui.app.Runner.open_headless<Win, Msg>()

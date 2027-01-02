@@ -1,0 +1,411 @@
+/// Habits: how a page is read, every rule of a streak, and what each change writes.
+namespace grove.core
+
+fn text_with(repeat: str, days: [str], more: [str]) -> str {
+    let out = "#Habit\nRepeat: $repeat\n\n- History\n"
+    for m in more { out.push("\t- $m\n") }
+    // A month on a line for each day is read as one.
+    for d in days { out.push("\t- ${d[..7]}: ${d[8..]}\n") }
+    out
+}
+
+fn habit_in(d: Doc, format: str = "") -> Habit { match d.habit(format) { .Some(h) => h, .None => Habit {} } }
+
+fn plan_of(text: str) -> Plan { if read_repeat(text) is .Some(r) { habit_plan(r) ?? Plan {} } else { Plan { times: 99 } } }
+
+fn label_of(text: str) -> str { if read_repeat(text) is .Some(r) { r.label() } else { "" } }
+
+fn run_on(text: str, today: str) -> Run { habit_in(parse(text)).run(day_number(today)) }
+
+fn run_of(repeat: str, days: [str], today: str, more: Vec<str> = []) -> Run { run_on(text_with(repeat, days, more), today) }
+
+/// Each day from one to another.
+fn each_day(from: str, to: str) -> Vec<str> { [day_iso(d) for d in day_number(from)..=day_number(to)] }
+
+test "a run is the days done, and only a planned day missed ends it" {
+    for x in [
+        ("every day", "2026-12-28 2026-12-29 2026-12-30 2026-12-31 2027-01-01", "2027-01-02", 5u64, 5u64)
+        ("every day", "2026-12-28 2026-12-29 2026-12-30 2026-12-31 2027-01-01", "2027-01-03", 0, 5)
+        ("every weekday", "2026-12-30 2026-12-31 2027-01-01", "2027-01-04", 3, 3)
+        ("every weekday", "2026-12-30 2026-12-31 2027-01-01 2027-01-02", "2027-01-04", 4, 4)
+        ("every weekday", "2026-12-30 2026-12-31 2027-01-01", "2027-01-05", 0, 3)
+        ("3 times a week", "2026-12-20 2026-12-22 2026-12-24 2026-12-27 2026-12-29 2026-12-31", "2027-01-02", 6, 6)
+        ("3 times a week", "2026-12-20 2026-12-22 2026-12-24 2026-12-27 2026-12-29", "2027-01-02", 5, 5)
+        ("3 times a week", "2026-12-20 2026-12-22 2026-12-24 2026-12-27 2026-12-29", "2027-01-03", 0, 5)
+        // A part week is never short.
+        ("3 times a week", "2026-12-25 2026-12-27 2026-12-29 2026-12-31", "2027-01-03", 4, 4)
+        ("every day", "2026-12-28 2026-12-29 2026-12-30 2027-01-01", "2027-01-02", 1, 3)
+        ("every day", "2026-12-28 2026-12-29 2026-12-30 2026-12-31 2027-01-01", "2027-01-02", 5, 5)
+        ("every week", "2026-12-16 2026-12-25 2026-12-27", "2027-01-02", 3, 3)
+        ("every week", "2026-12-16 2026-12-25", "2027-01-03", 0, 2)
+        ("7 times a week", "2026-12-30 2026-12-31", "2027-01-02", 0, 2)
+        ("every day", "", "2027-01-02", 0, 0)
+        // Only today.
+        ("every day", "2027-01-02", "2027-01-02", 1, 1)
+        // 29 February, and the days the clocks change.
+        ("every day", "2028-02-28 2028-02-29 2028-03-01", "2028-03-01", 3, 3)
+        ("every day", "2028-02-28 2028-03-01", "2028-03-01", 1, 1)
+        ("every day", "2027-03-13 2027-03-14 2027-03-15 2027-10-31", "2027-03-15", 3, 3)
+    ] {
+        let (repeat, days, today, cur, best) = x
+        let r = run_of(repeat, std.text.split_whitespace(days), today)
+        assert "$repeat $days $today: ${r.cur} ${r.best}" == "$repeat $days $today: $cur $best"
+    }
+}
+
+test "today never ends a run, and nothing is missed before the first day done" {
+    let r = run_of("every day", ["2026-12-31", "2027-01-01"], "2027-01-02")
+    assert r.cur == 2 && r.planned && !r.done && r.mark(day_number("2027-01-02")) == .Some(.Todo)
+    assert r.mark(day_number("2026-12-30")) is .None && r.breaks.len() == 0
+    assert r.since == .Some(day_number("2026-12-31"))
+    // Made and not begun: no day of it is missed.
+    let r = run_of("every day", [], "2027-01-02")
+    assert r.total == 0 && r.breaks.len() == 0 && r.planned && r.first is .None
+    // A day before the first moves the start back.
+    let r = run_of("every day", ["2026-12-29", "2026-12-31", "2027-01-01"], "2027-01-02")
+    assert r.cur == 2 && r.breaks.len() == 1
+}
+
+test "a day still to come is kept and counts when it arrives" {
+    let text = text_with("every day", ["2027-01-01", "2027-01-02", "2027-01-04"], [])
+    assert run_on(text, "2027-01-02").cur == 2 && run_on(text, "2027-01-02").total == 2
+    // The clock set back, and then right again.
+    assert run_on(text, "2027-01-01").cur == 1
+    assert run_on(text, "2027-01-04").cur == 1 && run_on(text, "2027-01-04").total == 3
+}
+
+test "a changed plan leaves the days before it theirs" {
+    let days = each_day("2026-12-29", "2026-12-31")
+    let r = run_of("every Saturday", days, "2027-01-02", ["Until 2026-12-31: every day"])
+    assert r.cur == 3 && r.planned
+    // The week of a change is not judged.
+    let r = run_of("3 times a week", each_day("2026-12-28", "2026-12-30"), "2027-01-03", ["Until 2026-12-30: every day"])
+    assert r.cur == 3 && r.weeks.len() == 0
+    let r = run_of("3 times a week", each_day("2026-12-20", "2026-12-30"), "2027-01-03", ["Until 2026-12-29: twice a week"])
+    assert r.cur == 11 && r.weeks.len() == 0
+    // With no line for it, the new plan goes back to the start, or to the last change.
+    assert run_of("every Saturday", days, "2027-01-02").cur == 3
+    assert run_of("every day", ["2026-12-26", "2027-01-02"], "2027-01-02").cur == 1
+    let two: Vec<str> = ["Until 2026-12-10: every Monday", "Until 2026-12-20: every Tuesday"]
+    let r = run_of("every Saturday", ["2026-12-07", "2026-12-15", "2026-12-26"], "2027-01-01", two)
+    assert r.cur == 3
+}
+
+test "a pause keeps the run, whether it is over, goes on or is a rest day" {
+    let r = run_on("#Habit\nRepeat: every day\nPaused: 2026-12-20\n- History\n\t- 2026-12: 17-19\n", "2027-01-02")
+    assert r.cur == 3 && !r.planned && r.pauses == [Stretch { from: day_number("2026-12-20"), to: day_number("2027-01-02"), n: 14 }]
+    // Days done in a pause count, and split it.
+    let r = run_on("#Habit\nRepeat: every day\nRetired: 2026-12-20\n- History\n\t- 2026-12: 17-19, 25\n", "2027-01-02")
+    assert r.cur == 4 && r.pauses.len() == 2
+    let r = run_of("every day", ["2026-12-30", "2026-12-31", "2027-01-02"], "2027-01-02", ["Rest 2027-01-01"])
+    assert r.cur == 3 && r.mark(day_number("2027-01-01")) == .Some(.Rest) && r.pauses.len() == 0
+    // A week with a rest day, or a pause, is not judged.
+    for off in ["Rest 2026-12-29", "Paused 2026-12-29 to 2026-12-29", "Paused 2026-12-01 to 2026-12-27"] {
+        let r = run_of("3 times a week", ["2026-12-20", "2026-12-28"], "2027-01-03", ["Rest 2026-12-23", off.clone()])
+        assert r.cur == 2 && r.weeks.len() == 0
+    }
+    // A day missed and then a pause: the miss ended it.
+    let r = run_of("every day", ["2026-12-10", "2026-12-11"], "2027-01-02", ["Paused 2026-12-13 to 2027-01-01"])
+    assert r.cur == 0 && r.last == 2 && r.breaks.len() == 1 && r.pauses[0].n == 20
+    // Paused from a day to come: still on until then.
+    assert run_on("#Habit\nRepeat: every day\nPaused: 2027-02-01\n- History\n\t- 2027-01: 1\n", "2027-01-02").planned
+}
+
+test "the example of the page's own rules is 21 in a row" {
+    let r = run_on("#Habit\nRepeat: every Mon, Wed, Fri\n\n- Shoes by the door the night before.\n- History\n\t- 2027-01: 1\n\t- 2026-12: 2, 4, 7, 9, 11, 14, 16, 18, 21, 30\n\t- Paused 2026-12-22 to 2026-12-29\n\t- Until 2026-11-30: every day\n\t- 2026-11: 21-30\n", "2027-01-02")
+    assert r.cur == 21 && r.best == 21 && r.total == 21 && r.since == .Some(day_number("2026-11-21"))
+}
+
+test "a break of up to three days marks each, and a longer one is one break of its planned days" {
+    for n in 1..6i64 {
+        let days = each_day("2026-12-01", day_iso(day_number("2027-01-02") - n - 1))
+        let r = run_of("every day", days, "2027-01-02")
+        assert r.breaks.len() == 1 && r.breaks[0].n == n.to_u64() && r.mark(r.breaks[0].from) == .Some(.Missed)
+        let last = r.mark(day_number("2027-01-01"))
+        assert "$n ${last == .Some(.Gone)}" == "$n ${n > 3}"
+        assert !r.joins(r.breaks[0].from - 1) && !r.joins(day_number("2027-01-01"))
+    }
+    // A weekday habit missed for a week is 5, not 7.
+    let days = [d.clone() for d in each_day("2026-12-07", "2026-12-18") if week_day(day_number(d)) % 6 != 0]
+    let r = run_of("every weekday", days, "2026-12-28")
+    assert r.breaks.len() == 1 && r.breaks[0].n == 5
+    assert r.breaks[0].from == day_number("2026-12-21") && r.breaks[0].to == day_number("2026-12-25")
+    // A Sunday habit that missed last Sunday.
+    let r = run_of("every Sunday", ["2026-12-13", "2026-12-20"], "2027-01-02")
+    assert r.cur == 0 && r.last == 2 && r.breaks[0].n == 1 && !r.planned && !r.mends
+}
+
+test "a short week is judged when it is over, whatever days were done, and those in a row are one" {
+    let r = run_of("3 times a week", ["2026-12-06", "2026-12-08", "2026-12-10", "2026-12-13", "2026-12-15", "2026-12-26"], "2027-01-02")
+    assert [w.n for w in r.weeks] == [2u64, 1] && r.ended == .Some(day_number("2026-12-26")) && r.last == 1
+    assert !r.joins(day_number("2026-12-26")) && r.joins(day_number("2026-12-25"))
+    let all = (r.short_weeks() ?? Stretch { from: 0, to: 0, n: 0 })
+    assert all.n == 2 && all.from == day_number("2026-12-13") && all.to == day_number("2026-12-26")
+    // Done on its last day, the same.
+    let r = run_of("3 times a week", ["2026-12-20", "2026-12-26"], "2026-12-27")
+    assert r.weeks.len() == 1 && r.weeks[0].n == 2 && r.cur == 0
+    // Two short weeks with a good one between are two.
+    let days = ["2026-12-06", "2026-12-13", "2026-12-14", "2026-12-20"]
+    let r = run_of("twice a week", days, "2026-12-27")
+    assert r.weeks.len() == 2 && (r.short_weeks() ?? Stretch { from: 0, to: 0, n: 0 }).n == 1
+}
+
+test "the week that can't be reached is told from the moment it is true, and not before" {
+    // A run of 6 from two full weeks; nothing in the week from Sunday, December 27.
+    let days = ["2026-12-13", "2026-12-15", "2026-12-17", "2026-12-20", "2026-12-22", "2026-12-24"]
+    for x in [("2026-12-27", false, false), ("2026-12-30", false, false), ("2026-12-31", true, false), ("2027-01-01", false, true), ("2027-01-02", false, true), ("2027-01-03", false, false)] {
+        let (today, must, lost) = x
+        let r = run_of("3 times a week", days, today)
+        assert "$today ${r.must} ${r.lost}" == "$today $must $lost"
+        assert r.cur == (if today == "2027-01-03" { 0u64 } else { 6 })
+    }
+    // Done today, one is still short with no day left for it; or there is one.
+    for x in [("2027-01-02", "2026-12-28", true), ("2027-01-01", "2026-12-28", false), ("2027-01-01", "2026-12-25", true)] {
+        let (today, other, lost) = x
+        let with = days.to_vec()
+        with.push(other.clone())
+        with.push(today.clone())
+        let r = run_of("3 times a week", with, today)
+        assert "$today $other ${r.lost} ${r.must}" == "$today $other $lost false"
+    }
+    // A part week, and one with a rest day, are not judged, so nothing is at risk.
+    let r = run_of("3 times a week", ["2027-01-01"], "2027-01-02")
+    assert !r.must && !r.lost
+    let r = run_of("3 times a week", days, "2027-01-01", ["Rest 2026-12-28"])
+    assert !r.must && !r.lost
+}
+
+test "a day done beyond what the week asks for does not change the list it is in" {
+    let days = ["2026-12-27", "2026-12-28", "2026-12-29"]
+    assert !run_of("3 times a week", days, "2026-12-30").planned
+    let more = days.to_vec()
+    more.push("2026-12-30")
+    let r = run_of("3 times a week", more, "2026-12-30")
+    assert !r.planned && r.done && r.week == 4
+    // The one that completes it stays where it was.
+    assert run_of("3 times a week", days, "2026-12-29").planned && run_of("3 times a week", days[..2], "2026-12-29").planned
+}
+
+test "yesterday is offered only where doing it yesterday keeps the run" {
+    for x in [
+        ("every day", "2026-12-30 2026-12-31", "2027-01-02", true)
+        // Once is no run to save, two days missed is too late, and today done began another.
+        ("every day", "2026-12-31", "2027-01-02", false), ("every day", "2026-12-29 2026-12-30", "2027-01-02", false), ("every day", "2026-12-30 2026-12-31 2027-01-02", "2027-01-02", false)
+        ("every Friday", "2026-12-18 2026-12-25", "2027-01-02", true), ("every Thursday", "2026-12-17 2026-12-24", "2027-01-02", false)
+        // By weeks: one more on Saturday is enough, two are not, and a Saturday done is no help.
+        ("3 times a week", "2026-12-20 2026-12-22 2026-12-24 2026-12-27 2026-12-29", "2027-01-03", true)
+        ("3 times a week", "2026-12-20 2026-12-22 2026-12-24 2026-12-27", "2027-01-03", false)
+        ("3 times a week", "2026-12-20 2026-12-22 2026-12-24 2026-12-27 2027-01-02", "2027-01-03", false)
+        ("3 times a week", "2026-12-20 2026-12-22 2026-12-24 2026-12-27 2026-12-29", "2027-01-04", false)
+    ] {
+        let (repeat, days, today, mends) = x
+        let r = run_of(repeat, std.text.split_whitespace(days), today)
+        assert "$repeat $days $today ${r.mends}" == "$repeat $days $today $mends"
+    }
+}
+
+test "milestones" {
+    assert [n for n in 1..1001u64 if is_milestone(n)] == [7u64, 14, 30, 50, 100, 200, 300, 365, 400, 500, 600, 700, 800, 900, 1000]
+    assert next_milestone(4) == 7 && next_milestone(50) == 100 && next_milestone(300) == 365 && next_milestone(1000) == 1100
+}
+
+test "each way to say how often, and what habits cannot use" {
+    for x in [("every day", "0123456 0"), ("Every Weekday", "12345 0"), ("every mon, Thu", "14 0"), ("every week", " 1"), ("once a week", " 1"), ("twice a week", " 2"), ("3 times a week", " 3"), ("1 times a week", " 1"), ("7 times a week", "0123456 0")] {
+        let (text, want) = x
+        let p = plan_of(text)
+        assert "$text: ${std.text.join(["$d" for d in p.days], "")} ${p.times}" == "$text: $want"
+    }
+    for bad in ["every 3 days", "every month", "every year", "every 2 weeks", "every month on the 3rd"] { assert plan_of(bad) == Plan {} && plan_problem(bad) == "Habits cannot use “$bad”" }
+    for bad in ["8 times a week", "0 times a week", "times a week", "-1 times a week", "10 times a week", "3 times a day", "3 times week", "thrice a week", "é times a week"] { assert "$bad ${read_repeat(bad) is .None}" == "$bad true" }
+    assert plan_problem("now and then") == "“now and then” is not a repeat"
+    assert label_of("3 times a week") == "3 times a week" && label_of("twice a week") == "Twice a week"
+}
+
+test "a page edited by hand is read as far as it can be, and the rest is told" {
+    let h = habit_in(parse("#Habit\nRepeat: every day\nPaused: soon\n- History\n\t- 2027-02: 30\n\t- 2026-12: 4, 2, 2, x, 7-5, 29–31\n\t- 2026-12: 4, 5\n\t- a walk\n\t- Until then: every day\n\t- Until 2026-11-30: now and then\n\t- Rest\n\t- Paused 2026-12-09 to 2026-12-01\n\t- 0202-12: 4\n"))
+    assert [day_iso(d)[5..].clone() for d in h.kept] == ["12-02", "12-04", "12-05", "12-29", "12-30", "12-31"]
+    assert h.odd == ["Paused: soon", "2027-02: 30", "2026-12: 4, 2, 2, x, 7-5, 29–31", "a walk", "Until then: every day", "Until 2026-11-30: now and then", "Rest", "Paused 2026-12-09 to 2026-12-01", "0202-12: 4"]
+    assert h.paused is .None
+    // A plan that can't be read ends no run.
+    let r = run_of("now and then", ["2026-12-01", "2026-12-20"], "2027-01-02")
+    assert r.cur == 2 && !r.planned
+    let r = run_of("every day", ["2026-12-01", "2027-01-01"], "2027-01-02", ["Until 2026-12-31: whenever"])
+    assert r.cur == 2
+}
+
+test "what is a habit and what is not" {
+    for x in [
+        ("#Habit\nRepeat: every day\n", true), ("#habit #Health\nRepeat: every day\n", true), ("#Health #Habit\nWhy: to sleep\nRepeat: every day\n\nWords.\n", true), ("repeat:: every day\n#Habit\n", true)
+        ("#Habit\n", false), ("#Habit\nRepeat:\n", false), ("#Habit\n\nRepeat: every day\n", false), ("#Health\nRepeat: every day\n", false), ("Repeat: every day\n", false), ("- #Habit\n\t- Repeat: every day\n", false), ("About #Habit\nRepeat: every day\n", false)
+    ] {
+        let (text, want) = x
+        assert "$text ${parse(text).habit("") is .Some(_)}" == "$text $want"
+    }
+    // The type's page is a definition, and a day may be written as a link.
+    assert habit_in(parse("#Habit\nRepeat: every day\nPaused: [[Jan 2nd, 2027]]\n"), "MMM do, yyyy").paused == .Some(day_number("2027-01-02"))
+}
+
+fn tick_twice(text: str, day: str, on: bool) -> str fails { Error } {
+    let d = parse(text)
+    assert d.set_habit_day(day_number(day), on)?
+    let now = text_of(d.to_bytes())
+    // As the file reads, not only as it is held.
+    let back = parse(now)
+    assert habit_in(back).has(day_number(day)) == on
+    assert back.set_habit_day(day_number(day), !on)?
+    assert text_of(back.to_bytes()) == text
+    now
+}
+
+test "a tick changes its month's line and no other, and taken off leaves the file as it was" {
+    let top = "#Habit\nRepeat: every day\n\n- Notes of my own\n  on two lines\n"
+    for x in [
+        ("$top", "$top- History\n\t- 2026-12: 9\n")
+        ("$top- History\n\t- 2026-12: 2, 14\n\t- 2026-11: 1\n", "$top- History\n\t- 2026-12: 2, 9, 14\n\t- 2026-11: 1\n")
+        ("$top- History\n\t- 2026-12: 2,14\n", "$top- History\n\t- 2026-12: 2,9, 14\n")
+        ("$top- History\n\t- 2026-12: 14, 2\n- After\n", "$top- History\n\t- 2026-12: 9, 14, 2\n- After\n")
+        ("$top- History\n\t- 2026-12: 2, words\n", "$top- History\n\t- 2026-12: 2, words, 9\n")
+        ("$top- History\n\t- 2027-01: 1\n\t- Until 2026-11-30: every week\n\t- 2026-11: 1-3\n", "$top- History\n\t- 2027-01: 1\n\t- Until 2026-11-30: every week\n\t- 2026-12: 9\n\t- 2026-11: 1-3\n")
+        ("$top- History\n\t- Rest 2026-11-01\n", "$top- History\n\t- Rest 2026-11-01\n\t- 2026-12: 9\n")
+        ("$top- history\n  - 2026-12: 10-12", "$top- history\n  - 2026-12: 9, 10-12")
+        ("#Habit\nRepeat: every day", "#Habit\nRepeat: every day\n- History\n\t- 2026-12: 9")
+    ] {
+        let (was, want) = x
+        assert tick_twice(was, "2026-12-09", true)? == want
+        let w = was.replace("\n", "\r\n")
+        assert tick_twice(w, "2026-12-09", true)? == want.replace("\n", "\r\n")
+    }
+}
+
+test "a day taken out of a range splits it, and put back means the same" {
+    let d = parse(text_with("every day", [], ["2026-11: 21-30"]))
+    let day = day_number("2026-11-25")
+    let first = habit_in(d).kept.clone()
+    assert d.set_habit_day(day, false)? && text_of(d.to_bytes()).contains("\t- 2026-11: 21-24, 26-30\n")
+    assert d.set_habit_day(day, true)? && text_of(d.to_bytes()).contains("\t- 2026-11: 21-24, 25, 26-30\n")
+    assert habit_in(d).kept == first
+    for x in [("2026-11-21", "22-24, 25, 26-30"), ("2026-11-30", "22-24, 25, 26-29"), ("2026-11-23", "22, 24, 25, 26-29")] {
+        let (day, want) = x
+        assert d.set_habit_day(day_number(day), false)? && text_of(d.to_bytes()).contains("\t- 2026-11: $want\n")
+    }
+    // Done already, or not done: nothing is written.
+    assert !d.set_habit_day(day_number("2026-11-22"), true)? && !d.set_habit_day(day_number("2026-11-01"), false)?
+    // Written twice, both go; and what is under a line is kept with it.
+    let d = parse(text_with("every day", [], ["2026-11: 4, 4", "2026-11: 3-5", "2026-10: 1\n\t\t- a note"]))
+    assert d.set_habit_day(day_number("2026-11-04"), false)? && d.set_habit_day(day_number("2026-10-01"), false)?
+    assert text_of(d.to_bytes()) == text_with("every day", [], ["2026-11: 3, 5", "2026-10:\n\t\t- a note"])
+}
+
+fn defs_of_habit() -> Defs { let g = Graph { dir: "" }; g.habit_defs() }
+
+test "changing, pausing, resting and retiring write what the rules say" {
+    let defs = defs_of_habit()
+    let today = day_number("2027-01-02")
+    let base = "#Habit\nRepeat: every day\n\n- Mine\n- History\n\t- 2026-12: 30, 31\n"
+    let d = parse(base)
+    d.change_habit("3 times a week", today, "", mut defs)?
+    let changed = "#Habit\nRepeat: 3 times a week\n\n- Mine\n- History\n\t- Until 2027-01-01: every day\n\t- 2026-12: 30, 31\n"
+    assert text_of(d.to_bytes()) == changed
+    // Changed again the same day, the plan of the days before stands.
+    d.change_habit("every week", today, "", mut defs)?
+    assert text_of(d.to_bytes()) == changed.replace("3 times a week", "every week")
+    d.change_habit("every week", today, "", mut defs)?
+    // No days yet, or only today's: nothing to keep.
+    let d = parse("#Habit\nRepeat: every day\n- History\n\t- 2027-01: 2\n")
+    d.change_habit("every week", today, "", mut defs)?
+    assert text_of(d.to_bytes()) == "#Habit\nRepeat: every week\n- History\n\t- 2027-01: 2\n"
+
+    let d = parse(base)
+    d.stop_habit("Paused", today, "", mut defs)?
+    assert text_of(d.to_bytes()) == base.replace("every day\n", "every day\nPaused: 2027-01-02\n")
+    // Taken up the same day, nothing is left of it.
+    d.resume_habit(today, "", mut defs)?
+    assert text_of(d.to_bytes()) == base
+    d.stop_habit("Paused", today - 3, "", mut defs)?
+    // Retired after a pause: it was off all along.
+    d.stop_habit("Retired", today, "", mut defs)?
+    let now = text_of(d.to_bytes())
+    assert now.contains("every day\nRetired: 2027-01-02\n") && !now.contains("Paused:") && now.contains("- History\n\t- Paused 2026-12-30 to 2027-01-01\n")
+    d.resume_habit(today + 5, "", mut defs)?
+    let h = habit_in(parse(text_of(d.to_bytes())))
+    assert h.retired is .None && h.run(today + 5).cur == 2 && h.off.len() == 2
+
+    let d = parse(base)
+    d.set_rest_day(today, true)?
+    assert text_of(d.to_bytes()) == base.replace("- History\n", "- History\n\t- Rest 2027-01-02\n") && habit_in(d).off_at(today) == .Some(true)
+    d.set_rest_day(today, false)?
+    assert text_of(d.to_bytes()) == base
+    // One of several days written as one.
+    let d = parse(text_with("every day", [], ["Rest 2026-12-01 to 2026-12-04"]))
+    d.set_rest_day(day_number("2026-12-02"), false)?
+    assert text_of(d.to_bytes()) == text_with("every day", [], ["Rest 2026-12-01", "Rest 2026-12-03 to 2026-12-04"])
+}
+
+test "the type is defined with what it lacks, and nothing else of it changes" {
+    let d = Doc.new()
+    d.define_habit()?
+    let made = text_of(d.to_bytes())
+    assert made == "- Supertag fields\n  supertag-template:: true\n  supertag-icon:: target\n\t- Repeat:\n\t- Paused:\n\t\t- type: date\n\t- Retired:\n\t\t- type: date\n"
+    let own = "- Supertag fields\n  supertag-template:: true\n\t- Why: to sleep\n\t- repeat: every day\n"
+    let d = parse(own)
+    assert d.habit_fields_missing() == ["Paused", "Retired"]
+    d.define_habit()?
+    assert text_of(d.to_bytes()) == "$own\t- Paused:\n\t\t- type: date\n\t- Retired:\n\t\t- type: date\n"
+    assert d.habit_fields_missing().len() == 0
+}
+
+fn merged(base: str, ours: str, theirs: str) -> (str, bool) {
+    let m = merge_pages(std.bytes.of_str(base), std.bytes.of_str(ours), std.bytes.of_str(theirs))
+    (text_of(m.data), m.whole)
+}
+
+fn with_lines(lines: [str], notes: str = "") -> str {
+    let out = "#Habit\nRepeat: every day\n\n$notes"
+    if lines.len() > 0 { out.push("- History\n") }
+    for l in lines { out.push("\t- $l\n") }
+    out
+}
+
+fn lined(s: str) -> str { if s.len() == 0 { with_lines([]) } else { with_lines(std.text.split(s, "|")) } }
+
+test "days ticked on two Macs are put together one by one" {
+    for x in [
+        // The same day on both, different days, one taken off, and both at once.
+        ("2026-12: 1, 2", "2026-12: 1, 2, 5", "2026-12: 1, 2, 5", "2026-12: 1, 2, 5")
+        ("2026-12: 1, 2", "2026-12: 1, 2, 5", "2026-12: 1, 2, 4", "2026-12: 1, 2, 4, 5")
+        ("2026-12: 1, 2", "2026-12: 1, 2", "2026-12: 2", "2026-12: 2")
+        ("2026-12: 1, 2", "2026-12: 2", "2026-12: 1, 2", "2026-12: 2")
+        ("2026-12: 1, 2", "2026-12: 2, 3", "2026-12: 1, 4", "2026-12: 3, 4")
+        ("2026-12: 1, 2", "2026-12: 2", "2026-12: 2", "2026-12: 2")
+        // A month new on both, on one, or gone from one.
+        ("2026-12: 1", "2027-01: 1|2026-12: 1", "2027-01: 2|2026-12: 1", "2027-01: 1, 2|2026-12: 1")
+        ("2026-12: 1", "2026-12: 1", "2027-01: 2|2026-12: 1", "2027-01: 2|2026-12: 1")
+        ("2027-01: 1|2026-12: 1", "2027-01: 1|2026-12: 1", "2026-12: 1", "2026-12: 1")
+        ("2027-01: 1|2026-12: 1", "2026-12: 1", "2027-01: 1, 2|2026-12: 1", "2027-01: 2|2026-12: 1")
+        // The first days of all, on both, and the last taken off.
+        ("", "2027-01: 1", "2027-01: 2", "2027-01: 1, 2"), ("", "2027-01: 1", "", "2027-01: 1"), ("", "", "2027-01: 2", "2027-01: 2"), ("2027-01: 1", "2027-01: 1", "", "")
+        // Written as ranges, and the other lines beside them.
+        ("2026-12: 1-9", "2026-12: 1-9, 11", "2026-12: 1-4, 6-9", "2026-12: 1-4, 6-9, 11")
+        ("2026-12: 1", "Rest 2026-12-02|2026-12: 1", "Rest 2026-12-02|2026-12: 1, 3", "Rest 2026-12-02|2026-12: 1, 3")
+    ] {
+        let (b, o, t, want) = x
+        let (got, whole) = merged(lined(b), lined(o), lined(t))
+        assert "$b / $o / $t: $got $whole" == "$b / $o / $t: ${lined(want)} true"
+    }
+}
+
+test "the rest of a habit's page is merged as any page, beside its days" {
+    let (got, whole) = merged(with_lines(["2026-12: 1"], "- A note\n"), with_lines(["2026-12: 1, 2"], "- A note\n- Mine\n"), with_lines(["2026-12: 1, 3"], "- A note\n- Theirs\n").replace("every day", "every weekday"))
+    assert got == with_lines(["2026-12: 1, 2, 3"], "- A note\n- Theirs\n- Mine\n").replace("every day", "every weekday") || got == with_lines(["2026-12: 1, 2, 3"], "- A note\n- Mine\n- Theirs\n").replace("every day", "every weekday")
+    assert whole
+    // A pause of theirs comes along, in the one History.
+    let (got, whole) = merged(with_lines([]), with_lines(["2026-12: 2"]), with_lines(["Paused 2026-12-04 to 2026-12-05", "2026-12: 3"]))
+    assert got == with_lines(["Paused 2026-12-04 to 2026-12-05", "2026-12: 2, 3"]) || got == with_lines(["2026-12: 2, 3", "Paused 2026-12-04 to 2026-12-05"])
+    assert whole
+    // Words of theirs among the days: their file is worth keeping.
+    let (got, whole) = merged(with_lines(["2026-12: 1"]), with_lines(["2026-12: 1, 2"]), with_lines(["2026-12: 1, 3, half"]))
+    assert got == with_lines(["2026-12: 1, 2, 3"]) && !whole
+    // On any other page such a line is words.
+    let (_, whole) = merged("- History\n\t- 2026-12: 1\n", "- History\n\t- 2026-12: 1, 2\n", "- History\n\t- 2026-12: 1, 3\n")
+    assert !whole
+}

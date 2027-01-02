@@ -350,7 +350,7 @@ fn App.relist(mut a: App, h: Held) {
 fn App.on_screen(a: App, p: u32) -> bool {
     for i in 0..std.num.max(a.sheets.len(), 1) {
         let (screen, page) = if i == a.at { (a.screen, a.page) } else { (a.sheets[i].screen, a.sheets[i].page) }
-        if screen == .Pages || screen == .Tasks || screen == .Trash || screen == .Settings { continue }
+        if screen == .Pages || screen == .Tasks || screen == .Habits || screen == .Trash || screen == .Settings { continue }
         if page == p { return true }
         if i == a.at { for r in a.rows { if r.page == p { return true } } }
         else { for r in a.sheets[i].rows { if r.page == p { return true } } }

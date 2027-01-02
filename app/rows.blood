@@ -8,6 +8,10 @@ pub enum RowKind {
     ListTitle, Show, Search, Listed, Deleted, Blank
     /// An open task of any page; the day tasks are due over them; and what is said where there is none.
     Task, TaskDay, TaskNote
+    /// The habits, and what is over, between and under them: see `habits.blood`; and the drawn
+    /// parts of a habit's own page.
+    HabitNumbers, HabitDays, HabitToday
+    Habit, HabitTitle, HabitHead, HabitSub, HabitNote, HabitFold, HabitKey, HabitNone
     /// A tag's results.
     TagTitle, Tools, TableHead, TableRow, NewNote
     /// A tag's definition, in the sidebar.
@@ -99,7 +103,7 @@ fn App.compact(a: App) -> bool { !a.focus_mode && a.screen != .Settings && (a.w 
 fn App.right_w(a: App) -> f32 { a.pane_w }
 
 /// The lists take more room than a note.
-fn App.on_list(a: App) -> bool { a.screen == .Pages || a.screen == .Tasks || a.screen == .Trash }
+fn App.on_list(a: App) -> bool { a.screen == .Pages || a.screen == .Tasks || a.screen == .Habits || a.screen == .Trash }
 
 /// Those of them titled as a note is.
 fn App.on_titled_list(a: App) -> bool { a.screen == .Pages || a.screen == .Tasks }
@@ -408,6 +412,7 @@ fn App.flatten(mut a: App) {
         .Journal => {
             let p = a.page
             rows.push(Row { kind: .Day, page: p })
+            a.journal_habits(p, mut rows)
             a.page_rows(p, mut rows)
             a.carried_after(p, mut rows)
             a.ref_rows(p, mut rows)
@@ -417,7 +422,9 @@ fn App.flatten(mut a: App) {
             if a.zoom != NONE { a.zoom_rows(p, mut rows) } else {
                 rows.push(Row { kind: .Title, page: p })
                 a.header_rows(p, mut rows)
+                a.habit_page_rows(p, mut rows)
                 a.page_rows(p, mut rows)
+                a.history_rows(p, mut rows)
                 if a.at == 0 { a.carried_after(p, mut rows) }
                 a.ref_rows(p, mut rows)
             }
@@ -425,6 +432,7 @@ fn App.flatten(mut a: App) {
         .Tag => a.tag_rows(a.page, mut rows)
         .Pages => a.list_pages(mut rows)
         .Tasks => a.list_tasks(mut rows)
+        .Habits => a.list_habits(mut rows)
         .Trash => a.list_trash(mut rows)
         .Settings => a.list_settings(mut rows)
         .Definition => a.definition_rows(a.page, mut rows)
@@ -451,6 +459,7 @@ fn guides_of(prefix: [u8], depth: u64, last: bool) -> (Vec<u8>, Vec<u8>) {
 /// The rows of what is under `parent`; `like` says what they all share.
 fn App.walk_rows(mut a: App, p: u32, parent: u32, depth: u64, prefix: Vec<u8>, like: Row, mut rows: Vec<Row>) {
     let kids = a.doc(p).children(parent).to_vec()
+    let past: Option<u32> = if parent == NONE { a.hidden_history(p) } else { .None }
     let carried: Vec<(u32, u32)> = []
     if parent != NONE && !like.ref && !like.query && a.at == 0 && p == a.page && parent == a.carry_at { carried = a.carried(p) }
     let names = if parent == NONE || a.surely_fieldless(p, parent) { [] } else { a.field_rows(p, parent) }
@@ -460,7 +469,7 @@ fn App.walk_rows(mut a: App, p: u32, parent: u32, depth: u64, prefix: Vec<u8>, l
     for i in 0..kids.len() {
         if i == slot { a.empty_rows(p, parent, empty, depth, prefix, false, like, mut rows) }
         let b = kids[i]
-        if a.block(p, b).pre { continue }
+        if a.block(p, b).pre || past == .Some(b) { continue }
         let r = Row { parent, ..like.clone() }
         r.block = b
         for f in names { let (id, name) = f; if id == b { r.field = name.clone(); r.def = grove.core.is_template(a.block(p, parent)) } }
@@ -993,6 +1002,10 @@ pub fn App.layout(mut a: App) {
             }
             .Blank => r.h = 56.0
             .Task | .TaskDay | .TaskNote => r.h = a.task_h(r)
+            .HabitToday => r.h = a.journal_habits_h(r)
+            .HabitNumbers => r.h = a.numbers_h(r.page)
+            .HabitDays => r.h = a.month_geo(r.page).h + 10.0
+            .Habit | .HabitTitle | .HabitHead | .HabitSub | .HabitNote | .HabitFold | .HabitKey | .HabitNone => r.h = a.habit_h(r)
             .TagTitle => { r.ty = 20.0; r.h = 20.0 + 34.0 + 14.0 }
             .Tools => r.h = 39.0
             .NewNote => r.h = if a.typing is .Some(t) { if t.problem.len() > 0 { 70.0 } else { 46.0 } } else { 46.0 }

@@ -35,6 +35,8 @@ pub struct Hit { at: Area, act: Act, tip: str = "", text: bool = false, sheet: u
     off: str = ""
     /// It is part of another control, which the keys reach instead.
     inner: bool = false
+    /// What tells it from those beside it, where its name does not.
+    id: str = ""
     /// It is one line of a list that is a single stop.
     listed: bool = false
     /// It is on the note about a shortcut, which comes after its row.
@@ -116,6 +118,12 @@ pub fn Frame.hit(mut f: Frame, x: f32, y: f32, w: f32, h: f32, move act: Act, ti
     if x1 <= x0 || y1 <= y0 { return }
     f.hits.push(Hit { at: Area { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, act: move act, tip: tip.clone(), text, sheet: f.sheet, zone: f.zone, row: f.row, inner: f.inner, late: f.late, listed: f.listed, off: off.clone(), ring: Area { x, y, w, h } })
     f.added = true
+}
+
+/// What the hit just added is told by, whatever it says; `inner` when the keys reach it another way.
+fn Frame.name_hit(mut f: Frame, id: str, inner: bool) {
+    let n = f.hits.len()
+    if f.added && n > 0 { f.hits[n - 1].id = id.clone(); f.hits[n - 1].inner = inner }
 }
 
 /// The ring of the hit just added goes round this instead, `inside` its edge or outside it.

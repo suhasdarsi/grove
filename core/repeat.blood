@@ -1,0 +1,154 @@
+/// The one reader of `Repeat:`, for tasks and habits alike, and days as whole numbers: counted from
+/// 1970-01-01 as calendar dates, never as hours.
+namespace grove.core
+
+pub const WEEKDAYS: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+pub fn day_parts(iso: str) -> (i64, u64, u64) {
+    let p = std.text.split(iso, "-")
+    if p.len() != 3 { return (1970, 1, 1) }
+    (std.text.parse_i64(p[0]) ?? 1970, std.text.parse_u64(p[1]) ?? 1, std.text.parse_u64(p[2]) ?? 1)
+}
+
+/// Days since 1970-01-01, and back.
+pub fn day_number(iso: str) -> i64 {
+    let (y0, m, d) = day_parts(iso)
+    let y = if m <= 2 { y0 - 1 } else { y0 }
+    let era = y / 400
+    let yoe = y - era * 400
+    let mi = m.to_i64()
+    let doy = (153 * (if mi > 2 { mi - 3 } else { mi + 9 }) + 2) / 5 + d.to_i64() - 1
+    era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+}
+
+pub fn day_iso(n: i64) -> str {
+    let z = n + 719468
+    let era = z / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    let y = yoe + era * 400 + (if m <= 2 { 1 } else { 0 })
+    let year = "$y"
+    while year.len() < 4 { year = "0$year" }
+    "$year-${two(m)}-${two(d)}"
+}
+
+/// The day of the week, from Sunday, 0. Day 0 of the count was a Thursday.
+pub fn week_day(n: i64) -> u64 { (((n + 4) % 7 + 7) % 7).to_u64() }
+
+@derive(Copy, Eq, Show)
+pub enum Turn { Day, Week, Month, Year }
+
+/// Every `n` days, weeks, months or years; or on `days` of the week, from Sunday, 0; or `times` a
+/// week on any days, where that is not 0. `on` is the day of the month, or 0 for the one a task is
+/// due on.
+@derive(Eq)
+pub struct Repeat { pub turn: Turn, pub n: u64 = 1, pub days: Vec<u64> = [], pub on: u64 = 0, pub times: u64 = 0 }
+
+const MOST_TURNS: u64 = 999
+
+/// Reads what `Repeat:` says, in any case.
+pub fn read_repeat(text: str) -> Option<Repeat> {
+    let words = std.text.split_whitespace(lower(text).replace(",", " "))
+    if read_times(words) is .Some(times) { return .Some(Repeat { turn: .Week, times }) }
+    if words.len() < 2 || words[0] != "every" { return .None }
+    let n: u64 = 1
+    let at: u64 = 1
+    let first = std.bytes.of_str(words[1])[0]
+    if first >= 48u8 && first <= 57u8 {
+        let said = std.text.parse_u64(words[1]) ?? 0
+        if said == 0 || said > MOST_TURNS || words.len() != 3 { return .None }
+        n = said
+        at = 2
+    }
+    let rest = words[at..].to_vec()
+    if rest.len() == 1 {
+        match rest[0] {
+            "day" | "days" => return .Some(Repeat { turn: .Day, n })
+            "week" | "weeks" => return .Some(Repeat { turn: .Week, n })
+            "month" | "months" => return .Some(Repeat { turn: .Month, n })
+            "year" | "years" => return .Some(Repeat { turn: .Year, n })
+            "weekday" => if at == 1 { return .Some(Repeat { turn: .Week, days: [1, 2, 3, 4, 5] }) }
+            _ => {}
+        }
+    }
+    if at == 2 { return .None }
+    if rest.len() == 4 && rest[0] == "month" && rest[1] == "on" && rest[2] == "the" {
+        let s = rest[3].clone()
+        if s.len() < 3 || !s.is_char_boundary(s.len() - 2) { return .None }
+        let on = std.text.parse_u64(s[..s.len() - 2]) ?? 0
+        return if on > 0 && on <= 31 && s == nth(on) { .Some(Repeat { turn: .Month, on }) } else { .None }
+    }
+    let days: Vec<u64> = []
+    for w in rest {
+        let found = false
+        for d in 0..7u64 { let name = lower(WEEKDAYS[d]); if w == name || w == name[..3] { found = true; if !days.contains(d) { days.push(d) } } }
+        if !found { return .None }
+    }
+    days.sort()
+    .Some(Repeat { turn: .Week, days: move days })
+}
+
+/// "3 times a week", 1 to 7, "once a week" and "twice a week".
+fn read_times(words: Vec<str>) -> Option<u64> {
+    let n = words.len()
+    if n < 3 || words[n - 2] != "a" || words[n - 1] != "week" { return .None }
+    if n == 3 { return match words[0] { "once" => .Some(1), "twice" => .Some(2), _ => .None } }
+    if n != 4 || words[1] != "times" || words[0].len() != 1 { return .None }
+    let times = std.text.parse_u64(words[0]) ?? 0
+    if times >= 1 && times <= 7 { .Some(times) } else { .None }
+}
+
+/// A day of the month as it is said: "31st".
+pub fn nth(n: u64) -> str { "$n${if n % 100 >= 11 && n % 100 <= 13 { "th" } else { match n % 10 { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" } }}" }
+
+/// The repeat in words: "Every week".
+pub fn Repeat.label(r: Repeat) -> str {
+    if r.times > 0 { return match r.times { 1 => "Once a week", 2 => "Twice a week", n => "$n times a week" } }
+    if r.days == [1u64, 2, 3, 4, 5] { return "Every weekday" }
+    if r.days.len() == 1 { return "Every ${WEEKDAYS[r.days[0]]}" }
+    if r.days.len() > 1 { return "Every ${std.text.join([WEEKDAYS[d][..3].clone() for d in r.days], ", ")}" }
+    let what = match r.turn { .Day => "day", .Week => "week", .Month => "month", .Year => "year" }
+    if r.on > 0 { return "Every month on the ${nth(r.on)}" }
+    if r.n == 1 { "Every $what" } else { "Every ${r.n} ${what}s" }
+}
+
+/// The first day of the repeat after both the day it is due, if any, and today: days missed are
+/// passed over, and one done early does not come back on the same day.
+pub fn Repeat.next(r: Repeat, due: str, today: str) -> str {
+    let start = if due.len() > 0 { due.clone() } else { today.clone() }
+    let from = day_number(start)
+    let after = std.num.max(from, day_number(today))
+    if r.days.len() > 0 {
+        // Day 0 of the count was a Thursday.
+        for k in 1..8i64 { if r.days.contains(((after + k + 4) % 7).to_u64()) { return day_iso(after + k) } }
+    }
+    if r.turn == .Day || r.turn == .Week {
+        let step = r.n.to_i64() * (if r.turn == .Week { 7 } else { 1 })
+        return day_iso(from + ((after - from) / step + 1) * step)
+    }
+    let step = r.n.to_i64() * (if r.turn == .Year { 12 } else { 1 })
+    let (y, m, d) = day_parts(start)
+    let (ay, am, _) = day_parts(day_iso(after))
+    let first = y * 12 + m.to_i64() - 1
+    let on = if r.on > 0 { r.on } else { d }
+    let k = (ay * 12 + am.to_i64() - 1 - first) / step
+    loop {
+        let day = day_of_month(first + k * step, on)
+        if day_number(day) > after { return day }
+        k += 1
+    }
+}
+
+fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// A day of a month, counted in months, or its last where it has not that many.
+pub fn day_of_month(months: i64, on: u64) -> str {
+    let first = "${months / 12}-${two(months % 12 + 1)}-01"
+    let next = "${(months + 1) / 12}-${two((months + 1) % 12 + 1)}-01"
+    let last = day_number(next) - day_number(first)
+    day_iso(day_number(first) + std.num.min(on.to_i64(), last) - 1)
+}

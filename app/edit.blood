@@ -320,7 +320,7 @@ fn App.up_down(mut a: App, at: u64, up: bool, keep: bool) {
 
 fn App.merge(mut a: App, b: u32, target: u32) -> bool {
     let at = a.doc(a.cur).path_of(b) ?? []
-    if at.len() == 0 { return false }
+    if at.len() == 0 || a.joins_history(a.cur, b) { return false }
     a.change({ mut d => try { d.merge_prev(at)?; "" } catch { e => e.message.clone() } })
 }
 
@@ -443,7 +443,8 @@ fn App.can_indent(mut a: App, p: u32, at: Vec<u64>) -> bool {
     let k = at[at.len() - 1]
     if k == 0 { return false }
     let prev = a.siblings(p, at)[k - 1]
-    !a.block(p, prev).pre
+    // Nothing goes into a habit's history, which is not shown among the notes.
+    !a.block(p, prev).pre && !(at.len() == 1 && a.hidden_history(p) == .Some(prev))
 }
 
 pub fn App.move_blocks(mut a: App, up: bool) {
@@ -918,6 +919,7 @@ fn beside_of(act: Act) -> Act {
 /// Opens a block's page with the block in view, chosen.
 pub fn App.open_block(mut a: App, p: u32, b: u32) {
     a.open_page(p)
+    a.open_history(p, b)
     let at = a.doc(p).path_of(b) ?? []
     for n in 1..at.len() { if a.doc(p).locate(at[..n]) is .Some(x) { if a.block(p, x.id).collapsed { a.fold(p, x.id) } } }
     a.stale = true

@@ -88,6 +88,7 @@ fn App.list_settings(mut a: App, mut rows: Vec<Row>) {
             card("", [
                 choice("Open on launch", "", "start", s.start, [("", "Today"), ("last", "Last page")])
                 switch("Show due tasks on Today", "Open tasks due by today, or added today, from your other pages.", "noCarriedTasks", !s.no_carry, true)
+                switch("Show habits on Today", "What is planned today, over the day’s notes.", "noHabitsToday", !s.no_habits, true)
             ], mut rows)
         }
     }

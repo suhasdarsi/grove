@@ -792,6 +792,41 @@ pub fn Doc.set_page_field(mut d: Doc, name: str, raw_value: str, mut defs: Defs)
     true
 }
 
+/// The `Name: value` lines right under the page's tag line, whether or not a tag defines them, and
+/// its properties: a habit is read even when its type's page is gone.
+fn Doc.lines_under_tags(d: Doc) -> Vec<Field> {
+    let .Some(id) = d.pre() else { return [] }
+    let texts = pre_texts(d.at(id))
+    let none = Defs {}
+    let h = read_header(texts, mut none)
+    let .Some(at) = h.tag_at else { return [] }
+    let out: Vec<Field> = []
+    for t in texts.view_of()[at + 1..] {
+        let .Some(f) = read_field(t) else { break }
+        out.push(move f)
+    }
+    for t in texts.view_of()[..h.start] { if read_property(t) is .Some(p) { out.push(Field { name: p.key.clone(), value: trim(p.value).to_owned() }) } }
+    out
+}
+
+/// Takes one of the page's field lines, or its property of that name, out of the header. Answers
+/// whether there was one.
+pub fn Doc.clear_page_field(mut d: Doc, name: str, mut defs: Defs) -> bool fails { Error } {
+    let h = d.header(mut defs)
+    let at: Option<u64> = .None
+    if find_field(h.fields, name) is .Some(k) { at = .Some(h.lines[k]) }
+    else if d.pre() is .Some(id) {
+        let texts = pre_texts(d.at(id))
+        for i in 0..h.start { if read_property(texts[i]) is .Some(p) { if same_name(p.key, name) { at = .Some(i) } } }
+    }
+    let .Some(i) = at else { return false }
+    let e = d.open_header()
+    e.cut(i)
+    let allowed = Allowed {}
+    d.close_header(move e, mut defs, mut allowed)?
+    true
+}
+
 // ---- a tag's icon and colour
 
 fn Doc.template_prop(d: Doc, key: str) -> str {
