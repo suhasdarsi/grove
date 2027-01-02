@@ -175,6 +175,7 @@ fn App.keep_recent(mut a: App) needs { World } {
 pub fn App.tick_clock(mut a: App) needs { World } {
     let wall = std.sys.Clock.wall()
     a.now = wall.ns / 1_000_000
+    a.begin_ticks()
     a.offset = std.sys.Clock.zone_offset(wall) ?? 0
     let day = grove.core.iso_date(std.time.at_offset(wall, a.offset).date)
     if a.fixed_day.len() > 0 { day = a.fixed_day.clone() }

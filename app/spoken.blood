@@ -37,7 +37,7 @@ fn App.tell(mut a: App, text: str, now: bool) {
 
 /// A task's state in words.
 fn task_said(marker: str) -> str {
-    match marker { "" => "", "DOING" | "NOW" => "Doing", "DONE" => "Done", "CANCELED" => "Canceled", _ => "To do" }
+    match marker { "" => "", "DOING" | "NOW" => "Doing", "DONE" => "Done", "CANCELED" => "Canceled", "WAITING" => "Waiting", _ => "To do" }
 }
 
 /// What is said of a block just folded or opened.
@@ -370,14 +370,18 @@ fn App.row_nodes(mut a: App, area: str, s: Seg, mut out: Vec<Node>) {
             let k: u64 = 0
             let n: u64 = 0
             for j in 0..a.rows.len() { if a.rows[j].kind == r.kind { n += 1; if j <= i { k = n } } }
-            let name = if r.kind == .Task { after_name(after_name(task_said(a.block(r.page, r.block).marker), a.task_words(r)), after_name(priority_said(grove.core.trim(a.text_of(r.page, r.block)[a.block(r.page, r.block).marker.len()..])), r.label)) } else { r.label.clone() }
+            let name = if r.kind == .Task { a.task_row_said(r) } else { r.label.clone() }
             for t in r.cells { name = after_name(name, a.tag_name(t)) }
-            name = after_name(name, r.detail)
+            if r.kind != .Task { name = after_name(name, r.detail) }
             if r.kind == .Choice && r.open { name = after_name(name, "selected") }
             out.push(Node { id: "$id row", up: into.clone(), kind: "button", name: after_name(name, "$k of $n"), at, on: ring == .Some(i) && part == "row" })
         }
-        let said = match r.kind { .PageText | .Note | .DefNote | .Group | .CardHead | .Blank | .QueryNote | .ListTitle | .TagTitle | .DefName => after_name(a.words_of(r.label), if r.kind == .Note { "" } else if r.kind == .TagTitle { if r.detail == "1" { "1 note" } else { "${r.detail} notes" } } else { r.detail }), .Day => a.shown_name(r.page), .Set => if r.buttons.len() == 0 { after_name(r.label, r.detail) } else if r.icon == "caps" { after_name(r.label, r.buttons[0].label) } else { "" }, _ => "" }
-        if said.len() > 0 { out.push(Node { id: "$id words", up: up.clone(), kind: if r.kind == .PageText || r.kind == .Note || r.kind == .DefNote || r.kind == .QueryNote || r.kind == .Blank || r.kind == .Set { "words" } else { "heading" }, name: said, at }) }
+        // What stands in the room over a day is said before it.
+        if r.kind == .TaskDay && r.names.len() > 0 { if r.names[0].len() > 0 { out.push(Node { id: "$id over", up: up.clone(), kind: "words", name: r.names[0].clone(), at }) } }
+        // In a wide column a day's name is beside the first of its tasks, not over it.
+        if r.kind == .TaskDay && a.tasks_wide() { at = Area { x: at.x, y: at.y + at.h, w: TASK_THREAD - 8.0, h: 34.0 } }
+        let said = match r.kind { .TaskNote => after_name(r.label, r.detail), .PageText | .Note | .DefNote | .Group | .TaskDay | .CardHead | .Blank | .QueryNote | .ListTitle | .TagTitle | .DefName => after_name(a.words_of(r.label), if r.kind == .Note { "" } else if r.kind == .TagTitle { if r.detail == "1" { "1 note" } else { "${r.detail} notes" } } else { r.detail }), .Day => a.shown_name(r.page), .Set => if r.buttons.len() == 0 { after_name(r.label, r.detail) } else if r.icon == "caps" { after_name(r.label, r.buttons[0].label) } else { "" }, _ => "" }
+        if said.len() > 0 { out.push(Node { id: "$id words", up: up.clone(), kind: if r.kind == .PageText || r.kind == .Note || r.kind == .DefNote || r.kind == .QueryNote || r.kind == .Blank || r.kind == .TaskNote || r.kind == .Set { "words" } else { "heading" }, name: said, at }) }
         let there = false
         for p in a.parts(s.zone, s.sheet, i) {
             if p.id == part { there = true }
@@ -388,6 +392,19 @@ fn App.row_nodes(mut a: App, area: str, s: Seg, mut out: Vec<Node>) {
         else if ring == .Some(i) && !there { if a.told.on.clone() is .Some(n) { if n.id == "$id part $part" { n.up = into.clone(); n.on = true; out.push(move n) } } }
         if typed && !is_grid(r.kind) && a.caret_y >= at.y - 1.0 && a.caret_y < at.y + at.h { a.typed_node(up, a.typed_name(), mut out) }
     }
+}
+
+/// A row of Open tasks in words: its state, its words, its priority, its day or how late it is, its
+/// repeat and its page.
+fn App.task_row_said(a: App, r: Row) -> str {
+    let t = a.task_lines[r.at]
+    let out = after_name(if t.ticked && t.next.len() > 0 { "Done" } else { task_said(a.block(r.page, r.block).marker) }, a.task_words(r))
+    if t.rank != "Z" { out = after_name(out, "priority ${t.rank}") }
+    if t.next.len() > 0 { out = after_name(out, a.next_said(t.next, true)) } else {
+        out = after_name(out, if r.detail.len() > 0 { r.detail } else if t.day.len() > 0 { a.day_said(t.day, true) } else { "No date" })
+        if t.again.len() > 0 { out = after_name(out, "Repeats ${grove.core.lower(t.again[..1])}${t.again[1..]}") } else if t.odd.len() > 0 { out = after_name(out, "“${t.odd}” is not a repeat") }
+    }
+    after_name(out, r.label)
 }
 
 /// Whether a row is the block that was chosen last.
@@ -446,7 +463,7 @@ fn App.calendar_nodes(mut a: App, m: Menu, mut out: Vec<Node>) {
         d
     }
     for h in a.frame.hits {
-        if h.act is .PickDay { day } { if h.tip != "Today" && day.len() > 0 {
+        if h.act is .PickDay { day } { if day.len() > 0 && h.tip == short_day(day) {
             let (y, mo, d) = day_parts(day)
             let name = "${MONTHS[mo - 1]} $d, $y"
             if noted.contains(day) { name = after_name(name, "has notes") }
@@ -455,7 +472,7 @@ fn App.calendar_nodes(mut a: App, m: Menu, mut out: Vec<Node>) {
             out.push(Node { id: "day $day", up: "calendar", kind: "button", name, at: h.at, on: m.part == 0 && first == d })
             continue
         } }
-        for k in 0..parts.len() { if h.tip == parts[k].id { out.push(Node { id: "day ${h.tip}", up: "calendar", kind: "button", name: h.tip.clone(), at: h.at, on: m.part == k + 1 }) } }
+        for k in 0..parts.len() { if h.tip == parts[k].id { out.push(Node { id: "day ${h.tip}", up: "calendar", kind: "button", name: parts[k].name.clone(), at: h.at, on: m.part == k + 1 }) } }
     }
 }
 
@@ -579,7 +596,7 @@ fn App.say_change(mut a: App, was: Seen, k: Key) {
     let now = a.seen()
     // Said already, and that is enough: "Undone".
     let (last, at) = a.heard_last
-    let undone = at == a.now && (last == "Undone" || last == "Redone")
+    let undone = at == a.now && (last == "Undone" || last == "Redone" || last.starts_with("Done. "))
     let level = if now.depth > 0 && a.row_of(now.page, now.block) is .Some(i) { a.rows[i].depth + 1 } else { now.depth }
     if now.chosen != was.chosen && now.chosen > 0 { a.tell("${plural(now.chosen, "block")} chosen", true) }
     if undone {}

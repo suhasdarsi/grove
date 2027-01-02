@@ -112,7 +112,7 @@ fn shell(s: Shown, mut sh: ui.app.Shell<Win, Msg>, w: f32, h: f32, origin: Optio
     })
     sh.on_close(Msg.Close)
     sh.on_quit(Msg.Close)
-    sh.every("tick", std.time.millis(if s.fades.moving() { 16 } else if s.working || s.app.waits() || s.awaits_photos() { 50 } else { 250 }), Msg.Tick)
+    sh.every("tick", std.time.millis(if s.fades.moving() || s.app.ticking() { 16 } else if s.working || s.app.waits() || s.awaits_photos() { 50 } else { 250 }), Msg.Tick)
 }
 
 fn set_fonts(mut r: ui.app.Runner<Win, Msg>, mut a: App, folder: str) needs { World, ui.WindowHost } {

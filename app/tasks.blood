@@ -1,11 +1,12 @@
-/// Open tasks: every task not done, on any page, by the day it is due. Ticking one here changes
-/// the task's own page, and the row stays until the list is left.
+/// Open tasks: every task not done, on any page, as days on a thread: today and what is late first,
+/// then each later day that has any, then those with no day. Ticking one here changes the task's own
+/// page, and the row stays where it is until the list is left.
 namespace grove.app
 
 /// An open task of a page. `at` is its place in the page's reading order; `said` is what its Due
-/// says where that is no day.
+/// says where that is no day; `again` is its repeat in words, and `odd` one that cannot be read.
 @derive(Eq)
-pub struct Task { block: u32, at: u64, due: str = "", said: str = "", rank: str = "" }
+pub struct Task { block: u32, at: u64, due: str = "", said: str = "", rank: str = "", waiting: bool = false, again: str = "", odd: str = "" }
 
 /// The open tasks of a page as its text was at `turn`, of its reading `read`.
 pub struct PageTasks { turn: u64 = 0, read: u64 = 0, known: bool = false, tasks: Vec<Task> = [] }
@@ -15,26 +16,67 @@ pub struct PageTasks { turn: u64 = 0, read: u64 = 0, known: bool = false, tasks:
 @derive(Copy, Eq)
 pub struct TaskAt { page: u32 = NONE, block: u32 = NONE, nth: u64 = 0 }
 
-/// The groups, in order.
-const GROUPS: [str; 4] = ["Overdue", "Today", "Later", "No date"]
+/// A task ticked or given another day in the list, which keeps its row's place until the list is
+/// left: how it was listed (`was`), and the days given to it here. A repeating one is still to do in
+/// its file, so `moved` has what its tick changed, and `off` whether that was taken back. `from` is when its tick began to be drawn.
+@derive(Eq)
+pub struct Kept { page: u32, block: u32, was: Task, days: Vec<str> = [], moved: Option<MovedOn> = .None, off: bool = false, from: i64 = 0 }
 
-/// A task as a row of the list: which group it is in, and what it is sorted by.
-struct TaskRow { group: u64, page: u32, block: u32, due: str, said: str, rank: str, order: u64, at: u64, open: bool }
+/// The same once its block has another number.
+fn Kept.at_block(k: Kept, b: u32) -> Kept {
+    let now = k.clone()
+    now.block = b
+    if now.moved.take() is .Some(m) { m.block = b; now.moved = .Some(move m) }
+    now
+}
 
-/// The least the column is wide for a task to be on one line.
+/// A task as a row of the list. `group` is today, a later day or no day, and `day` the day its row
+/// is under. `ticked` is how it shows, whatever its page says; `next` is then the day it comes back,
+/// and `moved` says the day it was given here. `head` is the day's name on the first of its rows, and
+/// `on` whether the thread goes on under it.
+pub struct TaskLine {
+    group: u64 = 0, page: u32 = NONE, block: u32 = NONE, day: str = "", said: str = "", rank: str = "", waiting: bool = false
+    order: u64 = 0, at: u64 = 0, ticked: bool = false, next: str = "", moved: str = "", again: str = "", odd: str = "", from: i64 = 0
+    head: str = "", on: bool = false
+}
+
+/// The least the column is wide for the days to stand beside their tasks.
 const TASK_WIDE: f32 = 554.0
+/// From the column's left: the thread, a task's box, and from the box its words.
+const TASK_THREAD: f32 = 108.0
+const TASK_BOX: f32 = 124.0
+const TASK_WORDS: f32 = 26.0
+/// A task of today; the room under today's, and between later days.
+const TODAY_H: f32 = 56.0
+const TODAY_AFTER: f32 = 26.0
+const DAY_GAP: f32 = 14.0
+/// What a tick takes, and its parts: the bead fills the box, the tick is drawn, and the line runs
+/// through the words.
+const TICK_MS: i64 = 260
+/// Of a tick just made: the clock was last read before the press, so the next reading begins it.
+const JUST_TICKED: i64 = -1
+const PAGE_MOST: f32 = 260.0
 
 fn App.open_task(a: App, p: u32, b: u32, at: u64) -> Task {
     let d = a.doc(p)
     let said = child_value(d, b, "Due", "due")
     let due = grove.core.date_of(said, a.g.format) ?? ""
-    Task { block: b, at, said: if due.len() > 0 { "" } else { grove.core.trim(said).to_owned() }, due, rank: urgency(d.at(b)) }
+    let t = Task { block: b, at, said: if due.len() > 0 { "" } else { grove.core.trim(said).to_owned() }, due, rank: urgency(d.at(b)), waiting: d.at(b).marker == "WAITING" }
+    let repeat = child_value(d, b, "Repeat", "repeat")
+    if repeat.len() > 0 && !d.at(b).pre { if read_repeat(repeat) is .Some(r) { t.again = r.label() } else { t.odd = move repeat } }
+    t
 }
 
-/// Reads again the open tasks of each page changed since they were last read, and counts them all.
-/// What a tag's definition gives a new note is no task yet.
+/// Reads again the open tasks of each page changed since they were last read, and counts them all,
+/// but for a repeating one that shows its tick. What a tag's definition gives a new note is no task yet.
 fn App.read_tasks(mut a: App) -> u64 {
-    if a.tasks_turn == a.turns.to_i64() { return a.tasks_open }
+    if a.tasks_turn != a.turns.to_i64() { a.read_task_pages() }
+    let n = a.tasks_open
+    for k in a.ticked { if n > 0 && a.has_block(k.page, k.block) && is_open(a.block(k.page, k.block).marker) && a.is_ticked(k) { n -= 1 } }
+    n
+}
+
+fn App.read_task_pages(mut a: App) {
     a.tasks_turn = a.turns.to_i64()
     while a.page_tasks.len() < a.g.pages.len() { a.page_tasks.push(PageTasks {}) }
     let n: u64 = 0
@@ -51,39 +93,91 @@ fn App.read_tasks(mut a: App) -> u64 {
         n += a.page_tasks[i].tasks.len()
     }
     a.tasks_open = n
-    n
 }
 
-/// Every open task, and those ticked here, in the list's order: by group; then by the day, the
-/// oldest first; then by priority; then as search orders pages.
-fn App.listed_tasks(mut a: App) -> Vec<TaskRow> {
-    let _ = a.read_tasks()
-    let out: Vec<TaskRow> = []
+// ---- what was changed here
+
+fn App.kept_at(a: App, p: u32, b: u32) -> Option<u64> {
+    for i in 0..a.ticked.len() { if a.ticked[i].page == p && a.ticked[i].block == b { return .Some(i) } }
+    .None
+}
+
+/// Whether a task changed here shows its tick: it is done, or moved on and not taken back since; one
+/// taken back shows it again when that is undone.
+fn App.is_ticked(a: App, k: Kept) -> bool {
+    if !is_open(a.block(k.page, k.block).marker) { return true }
+    if k.moved is .Some(m) { let now = task_lines(a.doc(k.page), k.block); if k.off { now == m.after } else { now != m.before } } else { false }
+}
+
+fn App.shown_ticked(a: App, p: u32, b: u32) -> bool { if a.kept_at(p, b) is .Some(i) { a.is_ticked(a.ticked[i]) } else { !is_open(a.block(p, b).marker) } }
+
+/// Holds a task's row where it is, before the task is changed here.
+fn App.keep_task(mut a: App, p: u32, b: u32) -> u64 {
+    if a.kept_at(p, b) is .Some(i) { a.ticked[i].moved = .None; a.ticked[i].off = false; a.ticked[i].from = 0; return i }
+    a.ticked.push(Kept { page: p, block: b, was: a.open_task(p, b, 0) })
+    a.ticked.len() - 1
+}
+
+/// Takes note of the day a task was given here, and says what its row does of it.
+fn App.kept_day(mut a: App, i: u64) -> str {
+    let (p, b) = (a.ticked[i].page, a.ticked[i].block)
+    let day = due_day(a.doc(p), b, a.g.format)
+    a.ticked[i].days.push(move day)
+    a.moved_said(a.ticked[i])
+}
+
+fn App.moved_said(a: App, k: Kept) -> str {
+    let now = due_day(a.doc(k.page), k.block, a.g.format)
+    if now == k.was.due || !k.days.contains(now) { return "" }
+    if now.len() == 0 { return "Moved to No date" }
+    let said = a.day_said(now)
+    "Moved to ${if said == "Today" || said == "Tomorrow" { grove.core.lower(said) } else { said }}"
+}
+
+// ---- the list
+
+/// Every open task, and those changed here, in the list's order: today's with the late ones, each
+/// later day, then no day. Within a group by the day, the waiting last, then by priority, then as
+/// search orders pages.
+fn App.listed_tasks(mut a: App) -> Vec<TaskLine> {
+    if a.tasks_turn != a.turns.to_i64() { a.read_task_pages() }
+    let out: Vec<TaskLine> = []
     let order: u64 = 0
     let today = a.today.clone()
+    let kept = a.ticked.clone()
     for p in a.ordered() {
         order += 1
         let list = a.page_tasks[p.to_u64()].tasks.clone()
         let open = list.len()
-        for t in a.ticked {
-            let (tp, tb) = t
+        for k in kept {
             // One made plain since is no task to list.
-            if tp != p || !a.has_block(tp, tb) || a.block(tp, tb).marker.len() == 0 { continue }
-            let there = false
-            for x in list { if x.block == tb { there = true } }
-            if there { continue }
+            if k.page != p || !a.has_block(p, k.block) || a.block(p, k.block).marker.len() == 0 || is_open(a.block(p, k.block).marker) { continue }
             let at: u64 = 0
-            a.doc(p).walk_uses { id, _path => at += 1; if id == tb { list.push(a.open_task(p, tb, at)) } }
+            a.doc(p).walk_uses { id, _path => at += 1; if id == k.block { list.push(a.open_task(p, k.block, at)) } }
         }
-        for k in 0..list.len() {
-            let t = list[k]
-            let group: u64 = if t.due.len() == 0 { 3 } else { match std.text.cmp(t.due, today) { .Less => 0, .Equal => 1, .Greater => 2 } }
-            out.push(TaskRow { group, page: p, block: t.block, due: t.due.clone(), said: t.said.clone(), rank: t.rank.clone(), order, at: t.at, open: k < open })
+        for n in 0..list.len() {
+            let t = list[n].clone()
+            let line = TaskLine { page: p, block: t.block, order, at: t.at, ticked: n >= open, again: t.again.clone(), odd: t.odd.clone() }
+            for k in kept {
+                if k.page != p || k.block != t.block { continue }
+                line.ticked = a.is_ticked(k)
+                line.from = k.from
+                if line.ticked { if k.moved is .Some(m) { line.next = m.next.clone() } } else { line.moved = a.moved_said(k) }
+                // Its place is the one it had, unless its day was changed elsewhere since.
+                if line.next.len() > 0 || t.due == k.was.due || k.days.contains(t.due) { t = Task { again: t.again.clone(), ..k.was.clone() } }
+            }
+            line.day = t.due.clone()
+            line.said = t.said.clone()
+            line.rank = t.rank.clone()
+            line.waiting = t.waiting
+            line.group = if t.due.len() == 0 { 2 } else if std.text.cmp(t.due, today) == Ordering.Greater { 1 } else { 0 }
+            out.push(move line)
         }
     }
     out.sort_by { x, y =>
         if x.group != y.group { if x.group < y.group { .Less } else { .Greater } }
-        else if x.due != y.due { std.text.cmp(x.due, y.due) }
+        else if x.day != y.day { std.text.cmp(x.day, y.day) }
+        else if x.waiting != y.waiting { if y.waiting { .Less } else { .Greater } }
         else if x.rank != y.rank { std.text.cmp(x.rank, y.rank) }
         else if x.order != y.order { if x.order < y.order { .Less } else { .Greater } }
         else if x.at < y.at { .Less } else { .Greater }
@@ -91,48 +185,95 @@ fn App.listed_tasks(mut a: App) -> Vec<TaskRow> {
     out
 }
 
-/// What a row says of its task's day.
-fn App.due_said(a: App, t: TaskRow) -> str {
-    match t.group {
-        0 => { let n = day_number(a.today) - day_number(t.due); "${plural(n.to_u64(), "day")} late" }
-        1 => ""
-        2 => if day_number(t.due) == day_number(a.today) + 1 { "Tomorrow" } else { short_day(t.due) }
-        _ => if t.said.len() > 0 { "“${t.said}” is not a date" } else { "" }
-    }
+/// Whether the days stand beside their tasks, on the thread.
+fn App.tasks_wide(a: App) -> bool { let (_, w) = a.column(); w - 2.0 * a.gutter() >= TASK_WIDE }
+
+/// The heading a task is under. In a narrow column later days are together.
+fn App.task_head(a: App, t: TaskLine, wide: bool) -> str {
+    if t.group == 0 { return "Today" }
+    if t.group == 2 { return "No date" }
+    if wide { return a.day_said(t.day) }
+    let ahead = day_number(t.day) - day_number(a.today)
+    if ahead == 1 { "Tomorrow" } else if ahead <= 7 { "Next 7 days" } else { "Later" }
+}
+
+/// What a row says of its task's day, where the heading does not.
+fn App.due_said(a: App, t: TaskLine, wide: bool) -> str {
+    if t.next.len() > 0 { return "" }
+    if t.moved.len() > 0 { return t.moved.clone() }
+    if t.group == 0 { let n = day_number(a.today) - day_number(t.day); return if n > 0 { "${plural(n.to_u64(), "day")} late" } else { "" } }
+    if t.group == 2 { return if t.said.len() > 0 { "“${t.said}” is not a date" } else { "" } }
+    if wide || day_number(t.day) == day_number(a.today) + 1 { "" } else { a.day_said(t.day) }
 }
 
 fn App.list_tasks(mut a: App, mut rows: Vec<Row>) {
     let list = a.listed_tasks()
+    let open = a.read_tasks()
     let title = Row { kind: .ListTitle, label: "Open tasks" }
-    if a.tasks_open > 0 { title.detail = plural(a.tasks_open, "task") }
+    if open > 0 { title.detail = plural(open, "task") }
     rows.push(move title)
     let unread: u64 = 0
     for p in a.g.pages { if p.unread { unread += 1 } }
     if unread > 0 { rows.push(Row { kind: .Note, label: if unread == 1 { "1 page could not be read, so its tasks are not listed." } else { "$unread pages could not be read, so their tasks are not listed." } }) }
     if list.len() == 0 {
-        rows.push(Row { kind: .Blank, icon: "square-check-big", label: "No open tasks" })
         let key = a.key_for("cycleTask")
-        if key.len() > 0 { rows.push(Row { kind: .Note, label: "Press $key in a block to make it a task." }) }
+        rows.push(Row { kind: .TaskNote, icon: "done", label: "Nothing open", detail: if key.len() > 0 { "Press $key in a block to make it a task." } else { "" } })
         a.task_on = .None
+        a.task_lines = []
         return
     }
-    let counts: [u64; 4] = [0; 4]
-    for t in list { if t.open { counts[t.group] += 1 } }
-    let group: u64 = 4
+    let wide = a.tasks_wide()
+    let heads = [a.task_head(t, wide) for t in list]
+    let all_done = list[0].group == 0
+    for t in list { if t.group == 0 && !t.ticked && t.moved.len() == 0 { all_done = false } }
+    if all_done { let any = false; for t in list { if t.group == 0 && t.ticked { any = true } }; all_done = any }
+    let done = if all_done { "All done for today." } else { "" }
+    let (_, m, d) = day_parts(a.today)
+    rows.push(Row { kind: .TaskDay, label: "Today", detail: "${weekday(a.today)}, ${MONTHS[m - 1]} $d", edge: 1u8 })
+    if list[0].group != 0 { rows.push(Row { kind: .TaskNote, label: "Nothing due today." }) }
     for i in 0..list.len() {
-        let t = list[i]
-        if t.group != group { group = t.group; rows.push(Row { kind: .Group, label: GROUPS[group].clone(), detail: "${counts[group]}" }) }
-        let from = a.name(t.page)
+        let t = list[i].clone()
+        if (i == 0 || heads[i] != heads[i - 1]) && t.group != 0 {
+            let count: u64 = 0
+            for j in i..list.len() { if heads[j] != heads[i] { break }; if !list[j].ticked { count += 1 } }
+            // What is said of all of today stands in the room under it, so that no row moves for it.
+            let first = i == 0 || list[i - 1].group == 0
+            rows.push(Row { kind: .TaskDay, label: heads[i].clone(), detail: if wide { "" } else { "$count" }, edge: if first { 2u8 } else { 0u8 }, names: if first { [done.clone()] } else { [] } })
+        }
+        if i == 0 || heads[i] != heads[i - 1] { list[i].head = heads[i].clone() }
+        list[i].on = heads[i] != heads[list.len() - 1]
         let act = if a.block(t.page, t.block).pre { Act.OpenPage { name: a.name(t.page) } } else { Act.OpenBlock { page: t.page, block: t.block } }
-        rows.push(Row { kind: .Task, page: t.page, block: t.block, at: i, label: from, detail: a.due_said(t), icon: if t.group == 0 { "late" } else if t.said.len() > 0 { "unread" } else { "" }, act })
+        rows.push(Row { kind: .Task, page: t.page, block: t.block, at: i, label: a.name(t.page), detail: a.due_said(t, wide), act })
     }
+    if done.len() > 0 && list[list.len() - 1].group == 0 { rows.push(Row { kind: .TaskNote, label: move done, edge: 2u8 }) }
     // The chosen task keeps the keys wherever it is now; when it is gone, the one in its place has them.
     if a.task_on is .Some(on) {
         let at = std.num.min(on.nth, list.len() - 1)
         for i in 0..list.len() { if list[i].page == on.page && list[i].block == on.block { at = i } }
         a.task_on = .Some(TaskAt { page: list[at].page, block: list[at].block, nth: at })
     }
+    a.task_lines = move list
 }
+
+/// How tall a row of the list is: told by its group and the width alone, whatever the font, so that
+/// a long list is laid out without reading its words.
+fn App.task_h(a: App, r: Row) -> f32 {
+    let wide = a.tasks_wide()
+    match r.kind {
+        .Task => if a.task_lines[r.at].group == 0 { TODAY_H } else if wide { 34.0 } else { 52.0 }
+        .TaskDay => {
+            let over: f32 = if r.edge == 1u8 { 10.0 } else if r.edge == 2u8 || !wide { TODAY_AFTER } else { DAY_GAP }
+            if wide { over } else if r.edge == 1u8 { over + 42.0 } else { over + 32.0 }
+        }
+        _ => if r.icon.len() > 0 { 72.0 } else if r.edge == 2u8 { TODAY_AFTER } else if wide { TODAY_H } else { 30.0 }
+    }
+}
+
+/// Where the middle of a task's words is in its row, which its box and its day are level with.
+fn App.words_middle(a: App, st: TypeStyle, h: f32, one: bool) -> f32 { if one { h / 2.0 } else { (h - st.line - a.look.ts.ui.line) / 2.0 + st.line / 2.0 } }
+
+/// Today's tasks are a step larger than the others.
+fn App.today_style(a: App) -> TypeStyle { let st = a.look.list(); TypeStyle { size: st.size + 1.0, line: st.line + 4.0, ..st } }
 
 /// The row of the chosen task.
 fn App.task_row(a: App) -> Option<u64> {
@@ -141,8 +282,8 @@ fn App.task_row(a: App) -> Option<u64> {
     .None
 }
 
-/// The keys of the list: up and down choose, Space ticks, Enter opens the task on its page, and
-/// with ⇧ beside the list.
+/// The keys of the list: up and down choose, Space ticks, D changes the day, Enter opens the task on
+/// its page, and with ⇧ beside the list.
 fn App.task_key(mut a: App, k: Key) -> bool {
     if a.screen != .Tasks || k.cmd || k.opt || k.ctrl || k.shift && k.name != "Enter" { return false }
     a.layout()
@@ -164,6 +305,7 @@ fn App.task_key(mut a: App, k: Key) -> bool {
             if to is .Some(i) { a.go_row(i) }
         }
         "Space" => { let .Some(i) = now else { return false }; a.tick_listed(a.rows[i].page, a.rows[i].block) }
+        "D" => { let .Some(i) = now else { return false }; a.change_day(a.rows[i].page, a.rows[i].block) }
         "Enter" => { let .Some(i) = now else { return false }; let act = a.rows[i].act.clone(); a.act(if k.shift { beside_of(act) } else { act }) }
         _ => return false
     }
@@ -172,46 +314,261 @@ fn App.task_key(mut a: App, k: Key) -> bool {
 
 /// Ticks a task of the list, or takes the tick off. The row stays where it is.
 fn App.tick_listed(mut a: App, p: u32, b: u32) {
+    if !a.has_block(p, b) { return }
     a.task_on = .Some(TaskAt { page: p, block: b, nth: if a.task_on is .Some(on) { on.nth } else { 0 } })
-    if !a.ticked.contains((p, b)) { a.ticked.push((p, b)) }
+    let was: Option<MovedOn> = if a.kept_at(p, b) is .Some(i) { if a.is_ticked(a.ticked[i]) { a.ticked[i].moved.clone() } else { Option.None } } else { Option.None }
+    let k = a.keep_task(p, b)
+    a.stale = true
+    // One moved on is to do in its file: taking the tick off puts its lines back.
+    if was is .Some(m) { if a.take_back(m) { a.ticked[k].moved = .Some(m.clone()); a.ticked[k].off = true; a.tell(task_said(a.block(p, b).marker), true) }; return }
+    if is_open(a.block(p, b).marker) { if a.repeat_of(p, b) is .Some(r) {
+        let .Some(m) = a.move_on(p, b, r) else { return }
+        a.tell("Done. ${a.next_said(m.next, true)}", true)
+        a.ticked[k].moved = .Some(move m)
+        a.ticked[k].from = JUST_TICKED
+        return
+    } }
     a.tick_task(p, b)
+    if !is_open(a.block(p, b).marker) { a.ticked[k].from = JUST_TICKED }
+}
+
+/// Begins the ticks made since the clock was last read.
+fn App.begin_ticks(mut a: App) {
+    for i in 0..a.ticked.len() {
+        if a.ticked[i].from != JUST_TICKED { continue }
+        a.ticked[i].from = a.now
+        let (p, b) = (a.ticked[i].page, a.ticked[i].block)
+        for k in 0..a.task_lines.len() { if a.task_lines[k].page == p && a.task_lines[k].block == b { a.task_lines[k].from = a.now } }
+    }
+}
+
+/// Whether a tick is still being drawn, a little over its time so that its end is.
+pub fn App.ticking(a: App) -> bool {
+    if a.set.no_motion { return false }
+    for k in a.ticked { if k.from == JUST_TICKED || a.now >= k.from && a.now - k.from < TICK_MS + 60 { return true } }
+    false
+}
+
+// ---- painting
+
+/// How far a part of the tick has come, from one moment to another, easing out.
+fn part_of(age: i64, from: i64, to: i64) -> f32 {
+    let t = std.num.clamp((age - from).to_f32() / (to - from).to_f32(), 0.0, 1.0)
+    1.0 - (1.0 - t) * (1.0 - t)
+}
+
+/// What the pointer's and the keys' ground is under a task, and the ring round it.
+fn App.task_area(a: App, r: Row) -> Area {
+    let (cx, cw) = a.column()
+    let x = cx + a.gutter() + (if a.tasks_wide() { TASK_BOX } else { 0.0 }) - 10.0
+    Area { x, y: r.y - a.scroll, w: cx + cw - a.gutter() + 10.0 - x, h: r.h }
+}
+
+/// The thread beside a row, from one place to another.
+fn App.task_thread(mut a: App, left: f32, from: f32, to: f32) { if to > from { a.frame.rect(left + TASK_THREAD - THREAD / 2.0, from, THREAD, to - from, a.look.pal.guide) } }
+
+/// A day's bead on the thread, level with its first task, with the thread to it and from it, and its
+/// name in the column beside.
+fn App.paint_stop(mut a: App, left: f32, top: f32, h: f32, middle: f32, name: str, on: bool) {
+    let p = a.look.pal
+    let small = a.look.ts.ui
+    let today = name == "Today"
+    let round: f32 = if today { 4.5 } else { 3.0 }
+    let x = left + TASK_THREAD
+    if !today { a.task_thread(left, top, middle - round - 4.0) }
+    if on { a.task_thread(left, middle + round + 4.0, top + h) }
+    a.frame.rect(x - round, middle - round, 2.0 * round, 2.0 * round, if today { p.accent } else { p.bullet }, round)
+    let room = TASK_THREAD - 8.0
+    if !today { let _ = a.say_at(left, middle - small.line / 2.0, room, name, small, p.text2); return }
+    let st = a.look.section()
+    let _ = a.say_at(left, middle - st.line / 2.0, room, name, st, p.text)
+    let (_, m, d) = day_parts(a.today)
+    let _ = a.say_at(left, middle + st.line / 2.0 + 2.0, room, "${weekday(a.today)[..3]}, ${MONTHS[m - 1][..3]} $d", small, p.text2)
+}
+
+/// The room over a day's tasks: in a narrow column with its heading, its bead over the boxes.
+fn App.paint_task_day(mut a: App, r: Row, left: f32, right: f32, top: f32) {
+    let p = a.look.pal
+    let wide = a.tasks_wide()
+    let st = a.look.list()
+    if r.names.len() > 0 { if r.names[0].len() > 0 { let _ = a.say_at(left + TASK_WORDS + (if wide { TASK_BOX } else { 0.0 }), top, right - left, r.names[0], st, p.text2) } }
+    if wide { if r.edge != 1u8 { a.task_thread(left, top, top + r.h) }; return }
+    let today = r.edge == 1u8
+    let name = if today { a.look.section() } else { st.weighted(600) }
+    let middle = top + r.h - (if today { 22.0 } else { 16.0 })
+    let round: f32 = if today { 4.5 } else { 3.0 }
+    a.frame.rect(left + 8.5 - round, middle - round, 2.0 * round, 2.0 * round, if today { p.accent } else { p.bullet }, round)
+    let x = left + TASK_WORDS
+    let w = a.say_at(x, middle - name.line / 2.0, right - x, r.label, name, p.text) + 10.0
+    let small = a.look.ts.ui
+    let _ = a.say_at(x + w, middle - small.line / 2.0 + (if today { 2.0 } else { 0.0 }), right - x - w, r.detail, small, p.text2)
+}
+
+/// What stands where there is no task: nothing open, nothing today, or all of it done.
+fn App.paint_task_note(mut a: App, r: Row, left: f32, right: f32, top: f32) {
+    let p = a.look.pal
+    let st = a.look.list()
+    if r.icon.len() > 0 {
+        let name = a.look.section()
+        let small = a.look.ts.ui
+        a.paint_box("DONE", left, top + 28.0)
+        let x = left + TASK_WORDS
+        let _ = a.say_at(x, top + 28.0 - name.line / 2.0, right - x, r.label, name, p.text)
+        let _ = a.say_at(x, top + 28.0 + name.line / 2.0 + 6.0, right - x, r.detail, small, p.text2)
+        return
+    }
+    let wide = a.tasks_wide()
+    if r.edge == 2u8 { let _ = a.say_at(left + TASK_WORDS + (if wide { TASK_BOX } else { 0.0 }), top, right - left, r.label, st, p.text2); return }
+    if !wide { let _ = a.say_at(left + TASK_WORDS, top, right - left - TASK_WORDS, r.label, st, p.text2); return }
+    let middle = top + a.words_middle(a.today_style(), r.h, false)
+    a.paint_stop(left, top, r.h, middle, "Today", true)
+    let _ = a.say_at(left + TASK_BOX, middle - st.line / 2.0, right - left - TASK_BOX, r.label, st, p.text2)
+}
+
+/// One thing said of a task beside its words: an icon or none, and words, which can be cut to `w`.
+struct Aside { icon: str = "", text: str, ink: Ink, w: f32 = 0.0 }
+
+const ASIDE_ICON: f32 = 19.0
+
+/// What is said of a task, in order, its page last.
+fn App.asides(a: App, t: TaskLine, r: Row) -> Vec<Aside> {
+    let p = a.look.pal
+    let out: Vec<Aside> = []
+    let marker = a.block(t.page, t.block).marker.clone()
+    let late = t.group == 0 && t.day != a.today && t.moved.len() == 0 && !t.ticked
+    if r.detail.len() > 0 { out.push(Aside { text: r.detail.clone(), ink: if late { p.danger() } else { p.text2 } }) }
+    if t.next.len() > 0 { out.push(Aside { icon: "rotate-cw", text: a.next_said(t.next), ink: p.text2 }) }
+    else if t.again.len() > 0 { out.push(Aside { icon: "rotate-cw", text: t.again.clone(), ink: p.text2 }) }
+    else if t.odd.len() > 0 { out.push(Aside { text: "“${t.odd}” is not a repeat", ink: p.text2 }) }
+    if !t.ticked && (marker == "DOING" || marker == "NOW") { out.push(Aside { text: "Doing", ink: p.text2 }) }
+    if !t.ticked && marker == "WAITING" { out.push(Aside { icon: "hourglass", text: "Waiting", ink: p.text2 }) }
+    out.push(Aside { icon: if a.g.pages[t.page.to_u64()].journal { "calendar-days" } else { "" }, text: r.label.clone(), ink: p.text2 })
+    out
+}
+
+/// Fits them in `room`, and gives what they take: the page's name gives up room first, then the
+/// longest of the others.
+fn App.fit_asides(mut a: App, mut all: Vec<Aside>, rank: f32, room: f32, most: f32) -> f32 {
+    let st = a.look.ts.ui
+    let dot = a.wide(" · ", st)
+    let took = rank + dot * (all.len() - 1).to_f32()
+    for i in 0..all.len() {
+        all[i].w = a.wide(all[i].text, st)
+        if i + 1 == all.len() { all[i].w = std.f32.min(all[i].w, most) }
+        took += all[i].w + (if all[i].icon.len() > 0 { ASIDE_ICON } else { 0.0 })
+    }
+    for _ in 0..all.len() {
+        if took <= room { break }
+        let k = all.len() - 1
+        if all[k].w <= 60.0 { for i in 0..all.len() { if all[i].w > all[k].w { k = i } } }
+        let less = std.f32.max(0.0, std.f32.min(took - room, all[k].w - 60.0))
+        all[k].w -= less
+        took -= less
+    }
+    took
+}
+
+fn App.paint_asides(mut a: App, x0: f32, y: f32, all: Vec<Aside>, t: TaskLine) {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    let x = x0 + a.paint_rank(x0, y, t)
+    for i in 0..all.len() {
+        let s = all[i].clone()
+        if i > 0 { x += a.say_at(x, y, 40.0, " · ", st, p.text3) }
+        if s.icon.len() > 0 { a.frame.icon(x, y + (st.line - 14.0) / 2.0, 14.0, s.icon, p.text3); x += ASIDE_ICON }
+        let _ = a.say_at(x, y, s.w + 0.5, s.text, st, s.ink)
+        let _ = a.tip_cut(x, y, s.w, st.line, s.text, st, s.w + 0.5)
+        x += s.w
+    }
+}
+
+fn App.rank_w(mut a: App, t: TaskLine) -> f32 { if t.rank == "Z" { 0.0 } else { a.wide(t.rank, a.look.ts.ui.weighted(600)) + 20.0 } }
+
+/// A priority's letter on its wash. Gives the room it takes.
+fn App.paint_rank(mut a: App, x: f32, y: f32, t: TaskLine) -> f32 {
+    let w = a.rank_w(t)
+    if w == 0.0 { return 0.0 }
+    let p = a.look.pal
+    let st = a.look.ts.ui.weighted(600)
+    a.frame.rect(x, y + 1.0, w - 8.0, st.line - 2.0, p.hover, 4.0)
+    let _ = a.say_at(x + 6.0, y, w, t.rank, st, if t.ticked { p.text2 } else { p.text })
+    w
 }
 
 fn App.paint_task(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let p = a.look.pal
-    let list = a.look.list()
     let small = a.look.ts.ui
+    let t = a.task_lines[r.at].clone()
+    let wide = a.tasks_wide()
+    let big = t.group == 0
+    let one = wide && !big
+    let st = if big { a.today_style() } else { a.look.list() }
+    let middle = top + a.words_middle(st, r.h, one)
+    let line = middle - st.line / 2.0
+    if wide { if t.head.len() > 0 { a.paint_stop(left, top, r.h, middle, t.head, t.on) } else if t.on { a.task_thread(left, top, top + r.h) } }
+    let box = left + (if wide { TASK_BOX } else { 0.0 })
+    let x = box + TASK_WORDS
+    let ground = a.task_area(r)
     let chosen = if a.task_on is .Some(on) { on.page == r.page && on.block == r.block } else { false }
-    if chosen || a.over(left - 10.0, top, right - left + 20.0, r.h) { a.frame.rect(left - 10.0, top, right - left + 20.0, r.h, if chosen { p.side_chosen } else { p.hover }, 4.0) }
-    let (runs, m) = a.found_runs(a.text_of(r.page, r.block), grove.core.Wanted {})
-    let done = !is_open(m)
-    // The box alone says that it is being done.
-    for k in 0..runs.len() { if done { runs[k].ink = p.text2 } else if runs[k].ink == p.doing { runs[k].ink = p.text } }
-    a.frame.hit(left - 10.0, top, right - left + 20.0, r.h, r.act.clone(), a.task_words(r))
-    let narrow = r.h > 40.0
-    let line = top + (if narrow { 7.0 } else { (r.h - list.line) / 2.0 })
-    let middle = line + list.line / 2.0
-    a.paint_box(m, left, middle)
-    a.frame.hit(left - 5.0, middle - 13.5, 27.0, 27.0, Act.Tick { page: r.page, block: r.block }, if done { "Not done" } else { "Done" })
-    a.tip(left - 5.0, middle - 13.5, 27.0, 27.0, if done { "Mark not done" } else { "Mark done" }, "", true)
-    let x = left + 26.0
-    let dw = a.wide(r.detail, small)
-    // A day is never cut; what is no day may be long.
-    if r.icon == "unread" { dw = std.f32.min(dw, 220.0) }
-    let ink = if r.icon == "late" && !done { p.danger() } else { p.text2 }
-    // A journal's name is its day, so it is not cut where the task can give up the room.
-    let most: f32 = if !a.g.pages[r.page.to_u64()].journal { 180.0 } else if narrow { 1.0e6 } else { std.f32.max(180.0, right - x - dw - 80.0) }
-    let name = std.f32.min(a.wide(r.label, small), most)
-    let sy = (if narrow { line + list.line } else { line + (list.line - small.line) / 2.0 })
-    if dw > 0.0 { let _ = a.say_at(right - dw, sy, dw + 1.0, r.detail, small, ink) }
-    if narrow {
-        let _ = a.paint_found(x, line, list.line, right - x, runs, "", false)
-        let _ = a.say_at(x, sy, std.f32.min(name, right - x - dw - (if dw > 0.0 { 12.0 } else { 0.0 })) + 1.0, r.label, small, p.text2)
-        return
+    let over = a.over(ground.x, top, ground.w, r.h)
+    if chosen || over { a.frame.rect(ground.x, top, ground.w, r.h, if chosen { p.side_chosen } else { p.hover }, 4.0) }
+    a.frame.hit(ground.x, top, ground.w, r.h, r.act.clone(), a.task_words(r))
+
+    // How far its tick has come: all the way, but for a moment after the press.
+    // A clock set back meanwhile ends it.
+    let age = if !t.ticked || a.set.no_motion { TICK_MS } else if t.from == JUST_TICKED { 0 } else if a.now < t.from { TICK_MS } else { std.num.min(a.now - t.from, TICK_MS) }
+    let (found, m) = a.found_runs(a.text_of(r.page, r.block), grove.core.Wanted {})
+    if t.ticked { a.paint_tick(m, box, middle, age) } else { a.paint_box(m, box, middle) }
+    a.frame.hit(box - 5.0, middle - 13.5, 27.0, 27.0, Act.Tick { page: r.page, block: r.block }, if t.ticked { "Not done" } else { "Done" })
+    a.tip(box - 5.0, middle - 13.5, 27.0, 27.0, if t.ticked { "Mark not done" } else { "Mark done" }, "", true)
+
+    // The priority stands with what is said of the task, and the line of a tick is drawn here.
+    let runs = [run.clone() for run in found if run.kind != .Priority]
+    for k in 0..runs.len() {
+        if t.ticked && age >= 100 { runs[k].ink = p.text2 }
+        else if runs[k].ink == p.doing || runs[k].ink == p.text || runs[k].ink == p.text2 { runs[k].ink = if t.waiting && !t.ticked && m == "WAITING" { p.text2 } else { p.text } }
+        runs[k].strike = false
+        if big { runs[k].size += 1.0; runs[k].icon_w = runs[k].icon_w * st.size / (st.size - 1.0) }
     }
-    let room = right - x - name - 12.0 - (if dw > 0.0 { dw + 20.0 } else { 0.0 })
-    let took = a.paint_found(x, line, list.line, room, runs, "", false)
-    let _ = a.say_at(x + took + 12.0, sy, name + 1.0, r.label, small, p.text2)
+    if runs.len() > 0 { runs[0].text = runs[0].text.trim_start() }
+
+    let button = (chosen || over) && !t.ticked
+    let end = if button { right - 34.0 } else { right }
+    let asides = a.asides(t, r)
+    let rank = a.rank_w(t)
+    let room = end - x
+    if one {
+        let took = a.fit_asides(mut asides, rank, room - 120.0, PAGE_MOST)
+        a.paint_asides(end - took, top + (r.h - small.line) / 2.0, asides, t)
+        room -= took + 20.0
+    } else {
+        let _ = a.fit_asides(mut asides, rank, room, room)
+        a.paint_asides(x, line + st.line, asides, t)
+    }
+    let took = a.paint_found(x, line, st.line, room, runs, "", false, st.size)
+    if t.ticked && age > 100 { a.strike(x, middle + 0.5, took * part_of(age, 100, TICK_MS), p.text2) }
+    if took > room - 24.0 { let _ = a.tip_cut(x, line, took, st.line, a.task_words(r), st, room) }
+    if button {
+        let (bx, by) = (right - 26.0, top + (r.h - 26.0) / 2.0)
+        let lit = a.over(bx, by, 26.0, 26.0)
+        if lit { a.frame.rect(bx, by, 26.0, 26.0, p.hover, 13.0) }
+        a.frame.icon(bx + 5.0, by + 5.0, 16.0, "calendar", if lit { p.text } else { p.text2 })
+        a.frame.hit(bx, by, 26.0, 26.0, Act.ChangeDay { page: r.page, block: r.block }, "Change the day")
+        a.tip(bx, by, 26.0, 26.0, "Change the day", "D")
+    }
+}
+
+/// The box as it is ticked: a bead grows from its middle until it fills it, then the tick is drawn.
+fn App.paint_tick(mut a: App, m: str, x: f32, middle: f32, age: i64) {
+    let p = a.look.pal
+    if m == "CANCELED" { a.paint_box(m, x, middle); return }
+    if age >= TICK_MS { a.paint_box("DONE", x, middle); return }
+    let y = middle - 8.5
+    let side = 5.0 + 12.0 * part_of(age, 0, 120)
+    if age < 120 { a.frame.rim(x, y, 17.0, 17.0, Ink {}, 4.0, p.thread, THREAD) }
+    a.frame.rect(x + (17.0 - side) / 2.0, y + (17.0 - side) / 2.0, side, side, p.done, 2.5 + 1.5 * (side - 5.0) / 12.0)
+    let tick = 14.0 * part_of(age, 80, 200)
+    if tick >= 1.0 { a.frame.icon(x + (17.0 - tick) / 2.0, y + (17.0 - tick) / 2.0, tick, "check", p.check_ink) }
 }
 
 /// A task's own words.

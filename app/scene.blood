@@ -633,6 +633,8 @@ fn App.paint_row(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
         .Listed => a.paint_listed(r, left - 10.0, right + 10.0, top)
         .Deleted => a.paint_deleted(r, left, right, top)
         .Task => a.paint_task(r, left, right, top)
+        .TaskDay => a.paint_task_day(r, left, right, top)
+        .TaskNote => a.paint_task_note(r, left, right, top)
         .Blank => a.paint_blank(r, left, right, top)
         .TagTitle => a.paint_tag_title(r, left, right, top)
         .Tools => a.paint_tools(r, left, right, top)
@@ -1038,9 +1040,9 @@ fn App.paint_menu(mut a: App) {
     a.frame.layer(Area { x: 0.0, y: 0.0, w: a.w, h: a.h })
     let passive = m.kind.passive()
     if !passive { a.frame.hit(0.0, 0.0, a.w, a.h, Act.Dismiss, "Close") }
-    if m.kind == .Calendar { a.paint_calendar(m); return }
+    if m.kind == .Calendar { let _ = a.paint_calendar(m, 0); return }
     let beside: Option<(Area, f32)> = .None
-    for k in 0..m.over.len() { beside = .Some(a.paint_level(m.over[k], k, beside)) }
+    for k in 0..m.over.len() { beside = .Some(if m.over[k].kind == .Calendar { a.paint_calendar(m.over[k], k) } else { a.paint_level(m.over[k], k, beside) }) }
     let _ = a.paint_level(m, m.over.len(), beside)
 }
 
@@ -1210,7 +1212,9 @@ fn App.say_found(mut a: App, x: f32, y: f32, room: f32, text: str, what: str, st
     if at < text.len() { let _ = a.say_at(x + w, y, room - w, text[at..].clone(), st, ink) }
 }
 
-fn App.paint_calendar(mut a: App, m: Menu) {
+/// A month of days. One for a task has days by name over it and the repeat under it. Gives where it
+/// is and how far down the repeat is, for what that opens.
+fn App.paint_calendar(mut a: App, m: Menu, level: u64) -> (Area, f32) {
     let p = a.look.pal
     let st = a.look.ts.ui
     let small = a.look.ts.caption
@@ -1219,11 +1223,26 @@ fn App.paint_calendar(mut a: App, m: Menu) {
     // Only the weeks this month has days in.
     let weeks: u64 = 0
     for k in 0..42u64 { let (_, dm, _) = day_parts(days[k]); if dm == month { weeks = k / 7 + 1 } }
-    let h = 84.0 + weeks.to_f32() * 32.0 + 40.0
+    let named = if m.due { a.named_days() } else { [] }
+    let row_h: f32 = 28.0
+    let over_h: f32 = if m.due { 6.0 + named.len().to_f32() * row_h + RULE_H - 6.0 } else { 0.0 }
+    let under_h: f32 = if m.due { 4.0 + row_h + 6.0 } else { 48.0 }
+    // A due calendar is taller than the least window is: its weeks stand closer there.
+    let side: f32 = if m.due { std.f32.max(20.0, std.f32.min(32.0, (a.h - 16.0 - over_h - 76.0 - under_h) / weeks.to_f32())) } else { 32.0 }
+    let h = over_h + 76.0 + weeks.to_f32() * side + under_h
     let x = std.f32.max(8.0, std.f32.min(m.x, a.w - m.w - 8.0))
     let y = if m.y + h > a.h - 8.0 && m.above - h >= 8.0 { m.above - h } else { std.f32.max(8.0, std.f32.min(m.y, a.h - h - 8.0)) }
     a.panel(x, y, m.w, h)
     a.frame.hit(x, y, m.w, h, Act.Nothing)
+    let rect = Area { x, y, w: m.w, h }
+    for k in 0..named.len() {
+        let (name, day) = named[k].clone()
+        let (_, _, d) = day_parts(day)
+        let _ = a.calendar_line(m, x, y + 6.0 + k.to_f32() * row_h, name, if day.len() > 0 { "${weekday(day)[..3]} $d" } else { "" }, "", Act.PickDay { day: day.clone() })
+    }
+    if m.due { a.frame.rect(x + 10.0, y + over_h - 0.5, m.w - 20.0, 1.0, p.divider) }
+    let top = y
+    let y = y + over_h
     let _ = a.say_at(x + 18.0, y + 14.0, 160.0, "${MONTHS[month - 1]} $year", st.weighted(600), p.text)
     let turns: Vec<(str, i64, f32)> = [("chevron-left", -1, 68.0), ("chevron-right", 1, 38.0)]
     for t in turns {
@@ -1242,14 +1261,24 @@ fn App.paint_calendar(mut a: App, m: Menu) {
         let (_, dm, dd) = day_parts(day)
         if dm != month { continue }
         let dx = x + 10.0 + (k % 7).to_f32() * 32.0
-        let dy = y + 76.0 + (k / 7).to_f32() * 32.0
-        if day == shown { a.frame.rect(dx, dy, 32.0, 32.0, p.calendar_day, 4.0) } else if a.frame_over(dx, dy, 32.0, 32.0) { a.frame.rect(dx, dy, 32.0, 32.0, p.hover, 4.0) }
-        if m.at == dd && m.part == 0 { a.frame.rim(dx + 1.0, dy + 1.0, 30.0, 30.0, Ink {}, 4.0, p.focus, 2.0) }
+        let dy = y + 76.0 + (k / 7).to_f32() * side
+        if day == shown { a.frame.rect(dx, dy, 32.0, side, p.calendar_day, 4.0) } else if a.frame_over(dx, dy, 32.0, side) { a.frame.rect(dx, dy, 32.0, side, p.hover, 4.0) }
+        if m.at == dd && m.part == 0 { a.frame.rim(dx + 1.0, dy + 1.0, 30.0, side - 2.0, Ink {}, 4.0, p.focus, 2.0) }
         let text = if day == a.today { st.weighted(600) } else { st }
         let w = a.wide("$dd", text)
-        let _ = a.say_at(dx + (32.0 - w) / 2.0, dy + (32.0 - st.line) / 2.0 - 1.0, 30.0, "$dd", text, p.text)
-        if noted.contains(day) { a.frame.rect(dx + 14.0, dy + 25.0, 4.0, 4.0, if day == a.today { p.accent } else { p.text3 }, 2.0) }
-        a.frame.hit(dx, dy, 32.0, 32.0, Act.PickDay { day: day.clone() }, short_day(day))
+        let _ = a.say_at(dx + (32.0 - w) / 2.0, dy + (side - st.line) / 2.0 - 1.0, 30.0, "$dd", text, p.text)
+        if noted.contains(day) { a.frame.rect(dx + 14.0, dy + side - 7.0, 4.0, 4.0, if day == a.today { p.accent } else { p.text3 }, 2.0) }
+        a.frame.hit(dx, dy, 32.0, side, Act.PickDay { day: day.clone() }, short_day(day))
+    }
+    a.ring_calendar(m, "The month before", Area { x: x + m.w - 68.0, y: y + 10.0, w: 28.0, h: 28.0 })
+    a.ring_calendar(m, "The month after", Area { x: x + m.w - 38.0, y: y + 10.0, w: 28.0, h: 28.0 })
+    if m.due {
+        if a.menu.take() is .Some(now) { if level < now.over.len() { now.over[level].rect = rect } else { now.rect = rect }; a.menu = .Some(move now) }
+        let ry = top + h - 6.0 - row_h
+        let it = m.items[0].clone()
+        let deeper = if a.menu is .Some(now) { now.depth() > level } else { false }
+        a.calendar_line(m, x, ry, it.label, it.detail, it.icon, if deeper { Act.PickIn { level, i: 0 } } else { Act.Pick { i: 0 } })
+        return (rect, ry)
     }
     let w = a.wide("Today", st) + 20.0
     let bx = x + m.w - 10.0 - w
@@ -1257,17 +1286,36 @@ fn App.paint_calendar(mut a: App, m: Menu) {
     let ink = a.paint_pill(bx, by, w, st.line + 8.0, false, a.frame_over(bx, by, w, st.line + 8.0))
     let _ = a.say_at(bx + 10.0, by + 4.0, w, "Today", st, ink)
     a.frame.hit(bx, by, w, st.line + 8.0, Act.PickDay { day: a.today.clone() }, "Today")
-    a.ring_calendar(m, 2, Area { x: bx, y: by, w, h: st.line + 8.0 })
-    a.ring_calendar(m, 3, Area { x: x + m.w - 68.0, y: y + 10.0, w: 28.0, h: 28.0 })
-    a.ring_calendar(m, 4, Area { x: x + m.w - 38.0, y: y + 10.0, w: 28.0, h: 28.0 })
+    a.ring_calendar(m, "Today", Area { x: bx, y: by, w, h: st.line + 8.0 })
     // A field's date can be taken away again.
-    if !a.may_clear(m) { return }
+    if !a.may_clear(m) { return (rect, y) }
     let cw = a.wide("Clear", st) + 20.0
     let cx = bx - cw - 6.0
     let clear = a.paint_pill(cx, by, cw, st.line + 8.0, false, a.frame_over(cx, by, cw, st.line + 8.0))
     let _ = a.say_at(cx + 10.0, by + 4.0, cw, "Clear", st, clear)
     a.frame.hit(cx, by, cw, st.line + 8.0, Act.PickDay { day: "" }, "Clear")
-    a.ring_calendar(m, 1, Area { x: cx, y: by, w: cw, h: st.line + 8.0 })
+    a.ring_calendar(m, "Clear", Area { x: cx, y: by, w: cw, h: st.line + 8.0 })
+    (rect, y)
+}
+
+/// A line of the calendar over or under its month, drawn as a menu's is.
+fn App.calendar_line(mut a: App, m: Menu, x: f32, y: f32, label: str, detail: str, icon: str, move act: Act) {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    let h: f32 = 28.0
+    let on = a.calendar_on(m, label)
+    if on || a.frame_over(x, y, m.w, h) { a.frame.rect(x + 6.0, y, m.w - 12.0, h, if on { p.side_chosen } else { p.hover }, 4.0) }
+    if on { a.frame.rect(x + 6.0, y + (h - 16.0) / 2.0, 3.0, 16.0, p.accent, 1.5) }
+    let ty = y + (h - st.line) / 2.0
+    let tx = x + 18.0
+    let end = x + m.w - 18.0
+    if icon.len() > 0 { a.frame.icon(tx, y + 6.0, 16.0, icon, p.text2); tx += 26.0; end -= 14.0; a.frame.icon(x + m.w - 26.0, y + 8.0, 12.0, "chevron-right", p.text2) }
+    let took = a.say_at(tx, ty, end - tx, label, st, p.text) + 12.0
+    a.frame.hit(x + 6.0, y, m.w - 12.0, h, move act, label)
+    if detail.len() == 0 { return }
+    let room = end - tx - took
+    let w = std.f32.min(a.wide(detail, st), room)
+    let _ = a.say_at(end - w, ty, w + 1.0, detail, st, p.text2)
 }
 
 fn App.frame_over(a: App, x: f32, y: f32, w: f32, h: f32) -> bool { Area { x, y, w, h }.holds(a.mouse_x, a.mouse_y) }
@@ -1333,7 +1381,7 @@ fn App.paint_notice(mut a: App) {
     a.frame.zone = .Notice
     let left = a.side_w()
     let room = a.w - left - a.right_w()
-    let undo: f32 = if a.trashed is .Some(_) { a.wide("Undo", st) + 36.0 } else { 0.0 }
+    let undo: f32 = if a.trashed is .Some(_) || a.undo_move is .Some(_) { a.wide("Undo", st) + 36.0 } else { 0.0 }
     let w = std.f32.min(a.wide(a.notice, st) + 32.0 + undo, std.f32.max(room - 40.0, std.f32.min(280.0, a.w - 40.0)))
     let l = a.words(a.notice, st, p.text, w - 30.0 - undo)
     let h = l.height() + 38.0 - st.line
@@ -1343,7 +1391,7 @@ fn App.paint_notice(mut a: App) {
     a.covered(x, y, w, h)
     a.paint_lines(l, x + 16.0, y + 10.0)
     if a.notice_until == STAYS { a.frame.hit(x, y, w, h, Act.DismissNotice, "Dismiss"); a.frame.ring_in(4.0) }
-    if undo > 0.0 { let _ = a.small_button(x + w - undo + 6.0, y + (h - st.line - 8.0) / 2.0, Button { label: "Undo", act: Act.Do { effect: Effect.Untrash }, on: true }) }
+    if undo > 0.0 { let _ = a.small_button(x + w - undo + 6.0, y + (h - st.line - 8.0) / 2.0, Button { label: "Undo", act: if a.undo_move is .Some(_) { Act.UndoMoved } else { Act.Do { effect: Effect.Untrash } }, on: true }) }
     a.paint_ring(.Notice, false)
 }
 

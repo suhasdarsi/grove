@@ -1,0 +1,249 @@
+/// Tasks that repeat: how a repeat is written, the day it comes to next, and what a tick changes.
+namespace grove.app
+
+fn nexts(repeat: str, due: str, today: str) -> str { if read_repeat(repeat) is .Some(r) { r.next(due, today) } else { "none" } }
+
+test "each form of a repeat is read, in any case, and nothing else is" {
+    for x in [("every day", "Every day"), ("Every Weekday", "Every weekday"), ("EVERY WEEK", "Every week"), ("every month", "Every month"), ("every year", "Every year"), ("every 3 days", "Every 3 days"), ("every 2 weeks", "Every 2 weeks"), ("every 6 months", "Every 6 months"), ("every 1 week", "Every week"), ("every Monday", "Every Monday"), ("every mon, Thu", "Every Mon, Thu"), ("every month on the 31st", "Every month on the 31st"), ("every month on the 2nd", "Every month on the 2nd")] {
+        let (written, said) = x
+        let got = if read_repeat(written) is .Some(r) { r.label() } else { "none" }
+        assert "$written: $got" == "$written: $said"
+    }
+    for bad in ["", "every", "now and then", "every 0 days", "every 1000 days", "every 2 mondays", "every 99999999999999999999 days", "every 3x days", "every month on the 32nd", "every month on the 31th", "every month on the é", "every day at 9", "weekly", "every 庭", "every -1 days"] { assert "$bad ${read_repeat(bad) is .None}" == "$bad true" }
+}
+
+test "the next day is the first of the repeat after the day it was due and after today" {
+    // On time, early, and late.
+    for x in [
+        ("every day", "2026-12-04", "2026-12-04", "2026-12-05"), ("every day", "2026-12-10", "2026-12-04", "2026-12-11"), ("every day", "2026-11-01", "2026-12-04", "2026-12-05")
+        ("every 3 days", "2026-12-01", "2026-12-04", "2026-12-07"), ("every 3 days", "2026-12-02", "2026-12-04", "2026-12-05")
+        ("every weekday", "2026-12-04", "2026-12-04", "2026-12-07"), ("every weekday", "2026-12-07", "2026-12-04", "2026-12-08")
+        ("every week", "2026-11-09", "2026-12-04", "2026-12-07"), ("every week", "2026-12-04", "2026-12-04", "2026-12-11"), ("every 2 weeks", "2026-11-20", "2026-12-04", "2026-12-18")
+        ("every monday", "2026-12-04", "2026-12-04", "2026-12-07"), ("every mon, thu", "2026-12-07", "2026-12-07", "2026-12-10"), ("every mon, thu", "2026-12-10", "2026-12-10", "2026-12-14")
+        ("every month", "2026-12-04", "2026-12-04", "2027-01-04"), ("every month", "2026-08-15", "2026-12-04", "2026-12-15"), ("every month", "2027-01-31", "2027-01-31", "2027-02-28")
+        ("every month on the 31st", "2027-02-28", "2027-02-28", "2027-03-31"), ("every month on the 31st", "2027-01-31", "2027-01-31", "2027-02-28"), ("every month on the 30th", "2028-01-30", "2028-01-30", "2028-02-29"), ("every 6 months", "2026-08-31", "2026-12-04", "2027-02-28")
+        ("every year", "2026-12-04", "2026-12-04", "2027-12-04"), ("every year", "2028-02-29", "2028-02-29", "2029-02-28"), ("every 4 years", "2024-02-29", "2026-12-04", "2028-02-29")
+        ("every day", "", "2026-12-04", "2026-12-05")
+    ] {
+        let (r, due, today, want) = x
+        assert "$r $due $today ${nexts(r, due, today)}" == "$r $due $today $want"
+    }
+}
+
+fn watering() -> Vec<(str, str)> {
+    [("pages/Home.md", "- TODO Water the 庭\n\t- Due: [[Dec 1st, 2026]]\n\t- Repeat: every week\n\t- use the can\n- DOING Bins\n  due:: 2026-12-04\n  repeat:: every day\n- TODO Odd\n\t- Due: 2026-12-04\n\t- Repeat: now and then\n")]
+}
+
+test "ticking a repeating task moves it on, and ticking again, or undo, puts the file back as it was" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, watering())?
+        h.a.run("tasks")
+        let first = h.tasks()
+        assert first[1] == "TODO Water the 庭 | Home | 3 days late | Every week" && h.sees("“now and then” is not a repeat")
+        // Opening the list wrote nothing.
+        let was = h.file("pages/Home.md")
+        assert was == watering()[0].1
+        assert h.tick("Water")
+        let now = h.file("pages/Home.md")
+        assert now.starts_with("- TODO Water the 庭\n\t- Due: [[Dec 8th, 2026]]\n\t- Repeat: every week\n\t- Last done: 2026-12-04\n\t- use the can\n")
+        assert h.tasks()[1] == "MOVED Water the 庭 | Home |  | Next on Tuesday" && h.count() == 2 && h.sees("2 tasks")
+        assert h.tick("Water")
+        assert h.file("pages/Home.md") == was && h.tasks() == first && h.count() == 3
+        // Undo and redo, from the list.
+        assert h.tick("Water")
+        h.key("Cmd+z")
+        assert h.file("pages/Home.md") == was && h.tasks() == first && h.a.screen == .Tasks
+        h.key("Shift+Cmd+z")
+        assert h.file("pages/Home.md") == now && h.tasks()[1].starts_with("MOVED ") && h.count() == 2
+        // Left and come back to, it is under its new day and counted.
+        h.a.run("journals")
+        h.a.run("tasks")
+        assert h.count() == 3 && h.tasks().contains("# Tuesday") && h.tasks().contains("TODO Water the 庭 | Home |  | Every week")
+        // Done a second time, only the last time is kept.
+        h.a.fixed_day = "2026-12-08"
+        h.a.tick_clock()
+        assert h.tick("Water")
+        let now = h.file("pages/Home.md")
+        assert now.contains("[[Dec 15th, 2026]]") && now.contains("Last done: 2026-12-08") && !now.contains("Last done: 2026-12-04")
+        // As properties, and back to TODO; one that cannot be read is done for good.
+        assert h.tick("Bins")
+        let now = h.file("pages/Home.md")
+        let want = "- TODO Bins\n  due:: 2026-12-09\n  repeat:: every day\n\t- Last done: 2026-12-08\n"
+        assert now.contains(want)
+        assert h.tick("Bins")
+        assert h.file("pages/Home.md").contains("- DOING Bins\n  due:: 2026-12-04\n  repeat:: every day\n- TODO Odd")
+        assert h.tick("Odd")
+        assert h.file("pages/Home.md").contains("- DONE Odd\n\t- Due: 2026-12-04\n\t- Repeat: now and then\n")
+        clear_folder(home)
+    } }
+}
+
+test "on its page a repeating task is moved on with a notice whose undo puts it back" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, watering())?
+        h.page("Home")
+        let was = h.file("pages/Home.md")
+        let p = h.a.page_named("Home")
+        h.a.act(Act.Check { page: p, block: h.a.doc(p).top[0] })
+        h.go()
+        assert h.a.notice == "Done. Next on Tuesday" && h.file("pages/Home.md").contains("[[Dec 8th, 2026]]")
+        assert h.press("Undo")
+        assert h.file("pages/Home.md") == was
+        // With the key, in the block.
+        assert h.at("DOING Bins")
+        h.a.run("cycleTask")
+        h.go()
+        assert h.a.notice == "Done. Next tomorrow" && h.file("pages/Home.md").contains("- TODO Bins\n  due:: 2026-12-05\n")
+        h.key("Cmd+z")
+        assert h.file("pages/Home.md") == was
+        clear_folder(home)
+    } }
+}
+
+test "what another program changed since the tick is left as it is, and that is said" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, watering())?
+        h.a.run("tasks")
+        h.go()
+        assert h.tick("Water")
+        let now = h.file("pages/Home.md")
+        grove.core.write_atomic("${h.dir}/pages/Home.md", "- new first\n${std.text.replace(now, "Dec 8th", "Dec 9th")}")?
+        h.a.watch_at = 0
+        h.a.watch()
+        h.go()
+        let other = h.file("pages/Home.md")
+        assert h.tick("Water")
+        assert h.file("pages/Home.md") == other && h.a.notice == "This task was changed after it was ticked, so it was left as it is."
+        // Changed elsewhere only, it is taken back where it is now.
+        assert h.tick("Bins")
+        let now = h.file("pages/Home.md")
+        grove.core.write_atomic("${h.dir}/pages/Home.md", "- newer first\n$now")?
+        h.a.watch_at = 0
+        h.a.watch()
+        h.go()
+        assert h.tick("Bins")
+        assert h.file("pages/Home.md").contains("- DOING Bins\n  due:: 2026-12-04\n  repeat:: every day\n- TODO Odd") && h.file("pages/Home.md").starts_with("- newer first\n")
+        clear_folder(home)
+    } }
+}
+
+test "a repeat is chosen under the calendar, and No date takes it away with the day" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/P.md", "- TODO plain\n- TODO end\n\t- Due: 2026-12-31\n")])?
+        h.a.run("tasks")
+        h.go()
+        let was = h.file("pages/P.md")
+        // Looking writes nothing.
+        assert h.again("end", "Repeat")
+        h.key("Escape")
+        h.key("Escape")
+        assert h.file("pages/P.md") == was
+        assert h.again("end", "Every month")
+        assert h.file("pages/P.md").contains("- TODO end\n\t- Due: 2026-12-31\n\t- Repeat: every month on the 31st\n")
+        assert h.again("plain", "Every week")
+        assert h.file("pages/P.md").starts_with("- TODO plain\n\t- Due: 2026-12-04\n\t- Repeat: every week\n")
+        h.key("Cmd+z")
+        assert h.file("pages/P.md").starts_with("- TODO plain\n- TODO end")
+        assert h.again("end", "Never")
+        assert h.file("pages/P.md") == was
+        assert h.again("end", "Every year")
+        assert h.pick_day("end", "No date")
+        assert h.file("pages/P.md") == "- TODO plain\n- TODO end\n"
+        clear_folder(home)
+    } }
+}
+
+/// Opens a task's calendar, its repeats, and presses one; only opens them for "Repeat".
+fn Sit.again(mut h: Sit, words: str, what: str) -> bool needs { World } {
+    if !h.pick_day(words, "Repeat") { return false }
+    what == "Repeat" || h.press(what)
+}
+
+test "a screen reader is told a task's repeat after its day, and the next day when it is ticked" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, watering())?
+        h.a.listens = true
+        h.a.run("tasks")
+        h.go()
+        let said: Vec<str> = []
+        let heads: Vec<str> = []
+        for n in h.a.nodes() { if n.kind == "heading" { heads.push(n.name.clone()) }; said.push(n.name.clone()) }
+        let heads = std.text.join(heads, "/")
+        assert heads.ends_with("Today, Friday, December 4")
+        assert said.contains("To do, Water the 庭, 3 days late, Repeats every week, Home, 1 of 3") && said.contains("Doing, Bins, Today, Repeats every day, Home, 2 of 3")
+        h.key("Down")
+        h.a.heard.clear()
+        h.a.text(" ")
+        h.go()
+        let what = std.text.join([x.text.clone() for x in h.a.heard], "/")
+        assert what == "Done. Next on Tuesday"
+        clear_folder(home)
+    } }
+}
+
+test "only an open task is moved on, and a row keeps its place and its tick through day, tick and undo" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/P.md", "- Water\n\t- Repeat: every day\n- DONE Old\n\t- Due: 2026-12-01\n\t- Repeat: every day\n- TODO one\n\t- Due: 2026-12-04\n- TODO two\n\t- Due: 2026-12-04\n\t- Repeat: every day\n- TODO far\n\t- Due: 2026-12-09\n")])?
+        h.page("P")
+        for words in ["Water", "DONE Old"] { assert h.at(words); h.type(" /DONE"); h.key("Enter") }
+        let now = h.file("pages/P.md")
+        assert now.starts_with("- DONE Water") && now.contains("- DONE Old") && !now.contains("Last done")
+        h.a.edit = .None
+        h.a.run("tasks")
+        h.go()
+        let places = h.places()
+        assert h.pick_day("one", "Tomorrow")
+        assert h.pick_day("one", "Dec 18, 2026")
+        h.key("Cmd+z")
+        assert h.tasks().contains("TODO one | P | Moved to tomorrow") && h.places() == places
+        assert h.tick("one")
+        assert h.places() == places && h.file("pages/P.md").contains("- DONE one\n\t- Due: 2026-12-05\n")
+        // Ticked, taken off, and that undone: it shows its tick again.
+        assert h.tick("two")
+        h.a.listens = true
+        h.go()
+        let over = false
+        for n in h.a.nodes() { if n.name == "All done for today." && n.kind == "words" { over = true } }
+        assert over
+        assert h.tick("two")
+        h.key("Cmd+z")
+        assert h.tasks().contains("MOVED two | P |  | Next tomorrow") && h.places() == places
+        h.key("Cmd+z")
+        assert h.tasks().contains("TODO two | P |  | Every day") && h.places() == places
+        clear_folder(home)
+    } }
+}
+
+test "every month keeps to the day it is given later" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/P.md", "- TODO rent\n\t- Due: 2026-12-04\n\t- Repeat: every month\n- TODO hand\n\t- Due: 2026-12-15\n\t- Repeat: every month on the 15th\n")])?
+        h.a.run("tasks")
+        h.go()
+        assert h.pick_day("rent", "Dec 31, 2026")
+        assert h.file("pages/P.md").starts_with("- TODO rent\n\t- Due: 2026-12-31\n\t- Repeat: every month on the 31st\n")
+        assert h.pick_day("rent", "Dec 10, 2026")
+        assert h.file("pages/P.md").starts_with("- TODO rent\n\t- Due: 2026-12-10\n\t- Repeat: every month\n")
+        assert h.pick_day("hand", "Dec 16, 2026")
+        assert h.file("pages/P.md").ends_with("\t- Due: 2026-12-16\n\t- Repeat: every month on the 15th\n")
+        // ⌘Z on a page takes the notice with it.
+        h.page("P")
+        let p = h.a.page_named("P")
+        h.a.act(Act.Check { page: p, block: h.a.doc(p).top[0] })
+        h.go()
+        assert h.a.notice.starts_with("Done. Next on")
+        h.key("Cmd+z")
+        assert h.a.notice == "" && h.file("pages/P.md").starts_with("- TODO rent\n\t- Due: 2026-12-10\n")
+        h.a.lasting = "A warning"
+        h.a.act(Act.Check { page: p, block: h.a.doc(p).top[0] })
+        h.key("Cmd+z")
+        assert h.a.notice == "A warning"
+        clear_folder(home)
+    } }
+}

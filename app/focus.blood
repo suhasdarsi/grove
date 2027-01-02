@@ -115,13 +115,13 @@ fn App.put_down(mut a: App) {
 // ---- what there is to go to
 
 /// What a click can do that the keys do another way, so it is no stop: a bullet (the zoom
-/// command), a fold arrow (← and →), a tick box (Space), a link in a text or a value, a tag's ×,
+/// command), a fold arrow (← and →), a tick box (Space), a task's day (D), a link in a text or a value, a tag's ×,
 /// an option's × (Delete), a favorite's star and a column's "…" (their menus), a table's bar (the
 /// cells bring it along), and grounds that only keep a click.
 fn exempt(h: Hit) -> bool {
     if h.off.len() > 0 || h.inner { return true }
     match h.act {
-        .Nothing | .Dismiss | .Row { .. } | .Fold { .. } | .Check { .. } | .Tick { .. } | .TableBar | .DropTag { .. } | .DropOption { .. } => true
+        .Nothing | .Dismiss | .Row { .. } | .Fold { .. } | .Check { .. } | .Tick { .. } | .ChangeDay { .. } | .TableBar | .DropTag { .. } | .DropOption { .. } => true
         .For { id, .. } => id == "favorite"
         .Zoom { .. } => h.row != NO_ROW
         _ => false
@@ -208,7 +208,7 @@ fn App.row_stops(a: App) -> Vec<TabStop> {
             .Deleted => if last > 1 && out[last - 2].kind == .List && out[last - 2].hi + 1 == i { out[last - 2].hi = i; out[last - 1].hi = i } else { out.push(TabStop { kind: .List, lo: i, hi: i }); out.push(TabStop { kind: .Rest, lo: i, hi: i }) }
             // The tasks are one list, whatever headings are between them.
             .Task => if last > 0 && out[last - 1].kind == .List { out[last - 1].hi = i } else { out.push(TabStop { kind: .List, lo: i, hi: i }) }
-            .Gap | .PageText | .Group | .QueryNote | .Blank | .DefNote | .DefHead | .CardHead | .Note | .Pad => {}
+            .Gap | .PageText | .Group | .TaskDay | .TaskNote | .QueryNote | .Blank | .DefNote | .DefHead | .CardHead | .Note | .Pad => {}
             .Set => if r.buttons.len() > 0 && r.icon != "caps" { out.push(TabStop { kind: .Row, lo: i, hi: i }) }
             _ => out.push(TabStop { kind: .Row, lo: i, hi: i })
         }
@@ -240,7 +240,7 @@ fn App.segs(a: App) -> Vec<Seg> {
         out.push(Seg { zone: .Pane })
         for i in 1..a.sheets.len() { out.push(Seg { zone: .Pane, sheet: i, rows: true }); out.push(Seg { zone: .Pane, sheet: i }) }
     }
-    if a.notice.len() > 0 && a.now < a.notice_until && (a.trashed is .Some(_) || a.notice_until == STAYS) { out.push(Seg { zone: .Notice }) }
+    if a.notice.len() > 0 && a.now < a.notice_until && (a.trashed is .Some(_) || a.undo_move is .Some(_) || a.notice_until == STAYS) { out.push(Seg { zone: .Notice }) }
     out
 }
 
@@ -664,8 +664,8 @@ fn App.move_focus(mut a: App, k: Key) -> bool {
             if s.kind != .List || i < s.lo || i > s.hi { continue }
             a.ring = true
             let to = if ends { if up { s.lo } else { s.hi } } else if up { std.num.max(i, s.lo + 1) - 1 } else { std.num.min(i + 1, s.hi) }
-            // Over a heading between two tasks.
-            if a.rows[to].kind == .Group { to = if up { to - 1 } else { to + 1 } }
+            // Over what is between two tasks.
+            while to > s.lo && to < s.hi && (a.rows[to].kind == .TaskDay || a.rows[to].kind == .TaskNote) { to = if up { to - 1 } else { to + 1 } }
             a.go_row(to)
             return true
         }
@@ -735,8 +735,7 @@ fn App.press_part(mut a: App, act: Act) {
 }
 
 fn App.tick_task(mut a: App, p: u32, b: u32) {
-    a.check(p, b)
-    a.tell(task_said(a.block(p, b).marker), true)
+    if !a.check(p, b) { a.tell(task_said(a.block(p, b).marker), true) }
 }
 
 /// Opens what the right button opens over what has the focus.
@@ -787,7 +786,7 @@ fn App.focus_key(mut a: App, k: Key) -> bool {
         }
         "Escape" => {
             if f.zone == .Find { a.close_find(); return true }
-            if f.zone == .Notice { a.drop_lasting_notice(); a.notice = ""; a.notice_until = 0; a.trashed = .None; a.focus = a.before_notice.clone(); return true }
+            if f.zone == .Notice { a.drop_lasting_notice(); a.notice = ""; a.notice_until = 0; a.trashed = .None; a.undo_move = .None; a.focus = a.before_notice.clone(); return true }
         }
         _ => {}
     }
@@ -849,9 +848,21 @@ fn App.next_cell(mut a: App, on: bool) -> bool {
 
 fn plain_part(id: str, move act: Act) -> Part { Part { id: id.clone(), name: id.clone(), act: move act, at: Area {}, ring: Area {} } }
 
-/// What the calendar has beside its days, in the order Tab takes it: a field's date can be cleared.
+/// What the calendar has beside its days, in the order Tab takes it: a field's date can be cleared;
+/// one for a task has its repeat under the month, and days by name over it.
 fn App.calendar_parts(mut a: App, m: Menu) -> Vec<Part> {
     let out: Vec<Part> = []
+    if m.due {
+        out.push(Part { name: "Repeat, ${m.items[0].detail}, submenu", ..plain_part("Repeat", Act.Pick { i: 0 }) })
+        for d in a.named_days() {
+            let (id, day) = d
+            let name = if day.len() > 0 { let (_, mo, n) = day_parts(day); "$id, ${weekday(day)}, ${MONTHS[mo - 1]} $n" } else { id.clone() }
+            out.push(Part { name, ..plain_part(id, Act.PickDay { day: day.clone() }) })
+        }
+        out.push(plain_part("The month before", Act.Month { by: -1 }))
+        out.push(plain_part("The month after", Act.Month { by: 1 }))
+        return out
+    }
     if a.may_clear(m) { out.push(plain_part("Clear", Act.PickDay { day: "" })) }
     out.push(plain_part("Today", Act.PickDay { day: a.today.clone() }))
     out.push(plain_part("The month before", Act.Month { by: -1 }))
@@ -859,10 +870,21 @@ fn App.calendar_parts(mut a: App, m: Menu) -> Vec<Part> {
     out
 }
 
-/// The ring on a button of the calendar: `k` counts from Clear, whether or not it is there.
-fn App.ring_calendar(mut a: App, m: Menu, k: u64, at: Area) {
-    let n = if m.part > 0 && a.calendar_parts(m).len() < 4 { m.part + 1 } else { m.part }
-    if n == k { a.ring_round(at, at.h / 2.0, false) }
+/// The ring on a button of the calendar.
+fn App.ring_calendar(mut a: App, m: Menu, id: str, at: Area) { if a.calendar_on(m, id) { a.ring_round(at, at.h / 2.0, false) } }
+
+/// Whether the keys are on that part of the calendar.
+fn App.calendar_on(mut a: App, m: Menu, id: str) -> bool {
+    if m.part == 0 { return false }
+    let all = a.calendar_parts(m)
+    all[std.num.min(m.part, all.len()) - 1].id == id
+}
+
+/// Which part its repeat is: the keys are there again once the repeats are shut.
+fn App.repeat_part(mut a: App, m: Menu) -> u64 {
+    let all = a.calendar_parts(m)
+    for k in 0..all.len() { if all[k].id == "Repeat" { return k + 1 } }
+    0
 }
 
 /// A letter goes to the next line of a menu that starts with it, and Space chooses.
@@ -1026,7 +1048,8 @@ fn App.ring_at(a: App, zone: Zone, rows: bool, late: bool = false) -> Option<Par
         }
         "cell" => { part.ring = a.cell_area(i, f.nth); part.round = 0.0; .Some(part) }
         "row" => {
-            let out: f32 = if r.kind == .Listed || r.kind == .Task { 10.0 } else if r.kind == .Choice { -8.0 } else { 0.0 }
+            if r.kind == .Task { part.ring = a.task_area(r); part.round = 4.0; return .Some(part) }
+            let out: f32 = if r.kind == .Listed { 10.0 } else if r.kind == .Choice { -8.0 } else { 0.0 }
             part.ring = Area { x: cx + a.gutter() - out, y: top, w: cw - 2.0 * a.gutter() + 2.0 * out, h: if r.kind == .Choice { 34.0 } else { r.h } }
             part.round = 4.0
             .Some(part)

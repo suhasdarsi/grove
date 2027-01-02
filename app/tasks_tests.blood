@@ -1,20 +1,32 @@
 /// The list of open tasks: what is in it and where, ticking, undoing, and changes from outside.
 namespace grove.app
 
-/// The list as lines: a heading with its count, and each task as "box text | page | day".
+/// The list as lines: each day's name, and each task as "box words | page | day | repeat".
 fn Sit.tasks(mut h: Sit) -> Vec<str> needs { World } {
     h.go()
     let out: Vec<str> = []
     for r in h.a.rows {
         match r.kind {
-            .Group => out.push("${r.label} ${r.detail}")
-            .Task => out.push("${h.a.block(r.page, r.block).marker} ${h.a.task_words(r)} | ${r.label} | ${r.detail}")
+            .TaskDay => {
+                if r.names.len() > 0 && r.names[0].len() > 0 { out.push("(${r.names[0]})") }
+                out.push(if r.label == "Today" || r.detail.len() == 0 { "# ${r.label}" } else { "# ${r.label} ${r.detail}" })
+            }
+            .TaskNote => out.push("(${r.label})")
+            .Task => {
+                let t = h.a.task_lines[r.at].clone()
+                let marker = h.a.block(r.page, r.block).marker.clone()
+                let again = if t.next.len() > 0 { h.a.next_said(t.next) } else { t.again.clone() }
+                out.push("${if t.ticked && is_open(marker) { "MOVED" } else { marker }} ${h.a.task_words(r)} | ${r.label} | ${r.detail}${if again.len() > 0 { " | $again" } else { "" }}")
+            }
             .Note | .Blank => out.push(r.label.clone())
             _ => {}
         }
     }
     out
 }
+
+/// Where each task's row stands.
+fn Sit.places(mut h: Sit) -> Vec<str> needs { World } { h.go(); ["${r.page} ${r.block} ${r.y.to_i64()} ${r.h.to_i64()}" for r in h.a.rows if r.kind == .Task] }
 
 fn Sit.count(mut h: Sit) -> u64 needs { World } { h.a.paint(); for i in h.a.side_list { if i.label == "Open tasks" { return i.count } }; 999 }
 
@@ -36,17 +48,18 @@ fn chores() -> Vec<(str, str)> {
     ]
 }
 
-test "every open task is in one group, by its day and then its priority" {
+test "every open task is under one day, by its day and then its priority" {
     provide { World } { provide { std.sys.Env.Test } {
         let home = made_home()?
         let h = begin(home, chores())?
         h.a.run("tasks")
         let now = h.tasks()
         let want: Vec<str> = [
-            "Overdue 2", "TODO Order seed potatoes | Garden | 25 days late", "DOING Repaint the café | Garden | 1 day late"
-            "Today 2", "TODO Fix the latch | Garden | ", "TODO Same day as the latch | Dec 1st, 2026 | "
-            "Later 2", "WAITING Plumber to confirm | House | Tomorrow", "NOW Renew the insurance | House | Jan 14, 2027"
-            "No date 4", "TODO Someday | House | ", "TODO Call the bank | Dec 1st, 2026 | ", "LATER 庭 the smaller one | House | ", "TODO Ask about the table | House | “next week” is not a date"
+            "# Today", "TODO Order seed potatoes | Garden | 25 days late", "DOING Repaint the café | Garden | 1 day late"
+            "TODO Fix the latch | Garden | ", "TODO Same day as the latch | Dec 1st, 2026 | "
+            "# Tomorrow", "WAITING Plumber to confirm | House | "
+            "# Jan 14, 2027", "NOW Renew the insurance | House | "
+            "# No date", "TODO Someday | House | ", "TODO Call the bank | Dec 1st, 2026 | ", "LATER 庭 the smaller one | House | ", "TODO Ask about the table | House | “next week” is not a date"
         ]
         assert now.len() == want.len()
         for i in 0..want.len() { let (got, wanted) = (now[i].clone(), want[i].clone()); assert got == wanted }
@@ -62,7 +75,7 @@ test "every open task is in one group, by its day and then its priority" {
         h.a.fixed_day = "2026-12-05"
         h.a.tick_clock()
         let now = h.tasks()
-        assert now[0] == "Overdue 4" && now.contains("TODO Fix the latch | Garden | 1 day late") && now.contains("WAITING Plumber to confirm | House | ")
+        assert now[0] == "# Today" && now[3] == "TODO Fix the latch | Garden | 1 day late" && now[5] == "WAITING Plumber to confirm | House | " && now[6] == "# Jan 14, 2027"
         clear_folder(home)
     } }
 }
@@ -76,7 +89,7 @@ test "ticking changes the task's page, and the row stays until the list is left"
         assert h.tick("Repaint")
         assert h.file("pages/Garden.md").contains("- DONE Repaint the café\n  due:: 2026-12-03\n")
         let now = h.tasks()
-        assert now[0] == "Overdue 1" && now[2] == "DONE Repaint the café | Garden | 1 day late"
+        assert now[0] == "# Today" && now[2] == "DONE Repaint the café | Garden | 1 day late"
         let n = h.count()
         assert n == 9
         assert h.sees("9 tasks")
@@ -87,13 +100,13 @@ test "ticking changes the task's page, and the row stays until the list is left"
         assert h.a.screen == .Tasks && h.tasks()[2].starts_with("DONE ") && h.count() == 9
         // Pressed again it is to do.
         assert h.tick("Repaint")
-        assert h.tasks()[2].starts_with("TODO ") && h.tasks()[0] == "Overdue 2"
+        assert h.tasks()[2].starts_with("TODO ") && h.count() == 10
         assert h.tick("Repaint")
         h.a.run("journals")
         h.go()
         h.key("Cmd+[")
         h.go()
-        assert h.a.screen == .Tasks && h.tasks()[0] == "Overdue 1" && !h.tasks()[2].contains("Repaint")
+        assert h.a.screen == .Tasks && h.count() == 9 && !h.tasks()[2].contains("Repaint")
         // Undone from elsewhere, the step shows its page as any other does.
         h.page("House")
         h.key("Cmd+z")
@@ -169,8 +182,8 @@ test "a change made by another program moves tasks, and the chosen one is kept o
         h.a.watch()
         h.go()
         let now = h.tasks()
-        assert h.a.screen == .Tasks && !now.contains("Overdue 1") && now.contains("DOING Repaint the café | Garden | Feb 1, 2027")
-        assert now.contains("TODO Written by another | Garden | “soon” is not a date") && now.contains("DONE Plumber to confirm | House | Tomorrow")
+        assert h.a.screen == .Tasks && !now[1].contains("Repaint") && now.contains("# Feb 1, 2027") && now.contains("DOING Repaint the café | Garden | ")
+        assert now.contains("TODO Written by another | Garden | “soon” is not a date") && now.contains("DONE Plumber to confirm | House | ")
         let on = h.chosen_task()
         assert on == "Repaint the café"
         // A page more, so that all is read again; and the chosen one is done there.
@@ -180,7 +193,7 @@ test "a change made by another program moves tasks, and the chosen one is kept o
         h.a.watch()
         h.go()
         let now = h.tasks()
-        assert now.contains("TODO On a new page | New | ") && now.contains("DONE Plumber to confirm | House | Tomorrow") && !now.contains("Garden")
+        assert now.contains("TODO On a new page | New | ") && now.contains("DONE Plumber to confirm | House | ") && !now.contains("Garden")
         assert h.chosen_task().len() > 0 && h.a.focus_row() == h.a.task_row()
         clear_folder(home)
     } }
@@ -192,8 +205,8 @@ test "no tasks, a page that cannot be read, and what is typed beside the list" {
         let h = begin(home, [("pages/a.md", "- one\n- DONE two\n")])?
         assert h.count() == 0
         h.a.run("tasks")
-        let said = h.tasks()[1]
-        assert said == "Press ⌘↩ in a block to make it a task."
+        let said = h.tasks()
+        assert said == ["(Nothing open)"] && h.sees("Press ⌘↩ in a block to make it a task.")
         assert !h.sees("0 tasks")
         h.key("Down")
         h.a.text(" ")
@@ -208,7 +221,7 @@ test "no tasks, a page that cannot be read, and what is typed beside the list" {
         h.go()
         assert h.count() == 1 && h.sees("1 task")
         h.a.act(Act.ShutBeside { i: 1 })
-        assert h.tasks() == ["No date 1", "TODO one | a | "]
+        assert h.tasks() == ["# Today", "(Nothing due today.)", "# No date", "TODO one | a | "]
         h.a.g.pages[h.a.page_named("a").to_u64()].unread = true
         h.a.stale = true
         assert h.tasks()[0] == "1 page could not be read, so its tasks are not listed."
@@ -223,7 +236,7 @@ test "a very long list has every row, draws those in view, and fits a narrow col
         for i in 0..5000u64 { lines.push("- TODO task $i that goes on for quite a while about nothing much at all, so that no column has the room for all of it\n  due:: 2027-0${i % 9 + 1}-01\n") }
         let h = begin(home, [("pages/A page with a name that is longer than its room allows.md", lines)])?
         h.a.run("tasks")
-        assert h.tasks().len() == 5001 && h.count() == 5000
+        assert h.tasks().len() == 5011 && h.count() == 5000
         let drawn: u64 = 0
         for hit in h.a.frame.hits { if hit.act is .Tick { .. } { drawn += 1 } }
         assert drawn > 10 && drawn < 40
@@ -235,8 +248,9 @@ test "a very long list has every row, draws those in view, and fits a narrow col
             h.a.paint()
             let (cx, cw) = h.a.column()
             let end = cx + cw - h.a.gutter()
-            for r in h.a.rows { if r.kind == .Task { assert r.h == (if cw - 2.0 * h.a.gutter() < 480.0 { 52.0f32 } else { 34.0f32 }); break } }
-            // Nothing runs past the column, or over the day.
+            let side = cw - 2.0 * h.a.gutter() >= 554.0
+            for r in h.a.rows { if r.kind == .Task { assert r.h == (if side { 34.0f32 } else { 52.0f32 }); break } }
+            // Nothing runs past the column.
             for l in h.a.frame.layers { for w in l.words { if w.text.contains("task ") && w.x > cx { assert w.x + w.w - 24.0 <= end + 0.5 } } }
         }
         clear_folder(home)
@@ -279,14 +293,18 @@ test "a ticked task that is a task no more leaves the list, and undo past anothe
         h.a.watch_at = 0
         h.a.watch()
         h.go()
-        assert h.tasks() == ["No date 2", "TODO alpha | P | ", "DONE beta | P | ", "TODO gamma | P | "]
+        let got = h.tasks()
+        let got = std.text.join(got, "/")
+        let want: Vec<str> = ["# Today", "(Nothing due today.)", "# No date 2", "TODO alpha | P | ", "DONE beta | P | ", "TODO gamma | P | "]
+        let want = std.text.join(want, "/")
+        assert got == want
         h.a.edit = .None
         h.key("Cmd+z")
         assert !h.file("pages/P.md").contains("new one")
         h.a.edit = .None
         h.a.activate(0)
         h.go()
-        assert h.a.screen == .Tasks && h.tasks() == ["No date 2", "TODO alpha | P | ", "DONE beta | P | ", "TODO gamma | P | "]
+        assert h.a.screen == .Tasks && h.tasks() == ["# Today", "(Nothing due today.)", "# No date 2", "TODO alpha | P | ", "DONE beta | P | ", "TODO gamma | P | "]
         clear_folder(home)
     } }
 }
@@ -305,16 +323,11 @@ test "a journal's tasks are under its own name, whole on a line in any format" {
                 h.go()
                 let row = [r.clone() for r in h.a.rows if r.kind == .Task][0].clone()
                 assert row.label == name && row.label == h.a.name(row.page)
-                // Written whole, with its due date whole beside it; cut only where two lines have no
-                // room for the two.
-                let small = h.a.look.ts.ui
-                let (_, wide) = h.a.column()
-                let fits = 26.0 + h.a.wide(name, small) + 12.0 + h.a.wide("25 days late", small) <= wide - 2.0 * h.a.gutter()
-                assert fits || row.h > 40.0
                 let whole = false
                 let due = false
                 for l in h.a.frame.layers { for t in l.words { if t.text == name { whole = true }; if t.text == "25 days late" { due = true } } }
-                assert "$format $w $whole $due" == "$format $w $fits true"
+                // The narrowest has no room for the longest name after what comes before it.
+                assert "$format $w $whole $due" == "$format $w ${w > 600.0 || name.len() < 12} true"
             }
             assert !h.sees("Journal ·")
             // Another page's name is cut as before.
@@ -325,4 +338,129 @@ test "a journal's tasks are under its own name, whole on a line in any format" {
             clear_folder(home)
         }
     } }
+}
+
+test "in a narrow column days are together, and each row says its own" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/P.md", "- TODO late\n\t- Due: 2026-12-01\n- TODO next\n\t- Due: 2026-12-05\n- TODO week\n\t- Due: 2026-12-11\n- TODO soon\n\t- Due: 2026-12-07\n- TODO far\n\t- Due: 2026-12-12\n- WAITING first\n- TODO second\n")])?
+        h.a.run("tasks")
+        h.a.w = 560.0
+        h.a.stale = true
+        assert h.tasks() == ["# Today", "TODO late | P | 3 days late", "# Tomorrow 1", "TODO next | P | ", "# Next 7 days 2", "TODO soon | P | Monday", "TODO week | P | Dec 11", "# Later 1", "TODO far | P | Dec 12", "# No date 2", "TODO second | P | ", "WAITING first | P | "]
+        for r in h.a.rows { if r.kind == .Task { assert r.h == (if h.a.task_lines[r.at].group == 0 { 56.0f32 } else { 52.0f32 }) } }
+        // Wide, each day is a stop of its own.
+        h.a.w = 1200.0
+        h.a.stale = true
+        let now = h.tasks()
+        assert now[4] == "# Monday" && now[6] == "# Dec 11" && now[8] == "# Dec 12" && h.sees("Waiting")
+        clear_folder(home)
+    } }
+}
+
+test "no row moves as tasks are ticked, and all of today done is said" {
+    provide { World } { provide { std.sys.Env.Test } {
+        for rest in ["- TODO after\n\t- Due: 2026-12-09\n", ""] {
+            let home = made_home()?
+            let h = begin(home, [("pages/P.md", "- TODO one\n\t- Due: 2026-12-04\n- DOING two\n\t- Due: 2026-12-01\n- TODO three\n\t- Due: 2026-12-04\n\t- Repeat: every day\n$rest")])?
+            h.a.run("tasks")
+            let before = h.places()
+            for words in ["two", "one", "three"] { assert !h.tasks().contains("(All done for today.)"); assert h.tick(words); assert h.places() == before }
+            assert h.tasks().contains("(All done for today.)") && h.sees("All done for today.")
+            assert h.tick("one")
+            assert !h.tasks().contains("(All done for today.)") && h.places() == before
+            clear_folder(home)
+        }
+    } }
+}
+
+test "a tick is drawn in its time, starts when the clock is next read, and is at its end at once without animations" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/P.md", "- TODO one\n- TODO two\n")])?
+        h.a.run("tasks")
+        h.go()
+        assert !h.a.ticking()
+        assert h.tick("one")
+        // The file has it before anything is drawn.
+        assert h.file("pages/P.md").starts_with("- DONE one") && h.a.ticking()
+        h.a.now += 5000
+        h.a.begin_ticks()
+        h.a.paint()
+        let fills = h.fills()
+        h.a.now += 130
+        h.a.paint()
+        assert h.a.ticking() && h.fills() != fills
+        h.a.now += 1000
+        h.a.paint()
+        let end = h.fills()
+        assert !h.a.ticking()
+        // Taken off at once.
+        assert h.tick("one")
+        assert !h.a.ticking()
+        h.a.set.no_motion = true
+        assert h.tick("one")
+        assert !h.a.ticking()
+        h.a.paint()
+        assert h.fills() == end
+        clear_folder(home)
+    } }
+}
+
+/// How much is filled with the tick's colour.
+fn Sit.fills(h: Sit) -> str { let out = ""; for l in h.a.frame.layers { for b in l.marks { if b.fill == h.a.look.pal.done { out.push("${b.at.w} ") } } }; out }
+
+test "the day is changed from the list, and the row stays until it is left" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, chores())?
+        h.a.run("tasks")
+        h.go()
+        let before = h.file("pages/Garden.md")
+        h.key("Down")
+        h.key("Down")
+        let places = h.places()
+        // ⎋ writes nothing, and the keys are on the row again.
+        h.a.text("d")
+        h.go()
+        assert h.a.menu is .Some(_)
+        h.key("Escape")
+        let on = h.chosen_task()
+        assert "${h.a.menu is .None} ${h.file("pages/Garden.md") == before} $on" == "true true Repaint the café"
+        h.a.text("d")
+        h.go()
+        assert h.press("Tomorrow")
+        h.go()
+        assert h.file("pages/Garden.md").contains("due:: 2026-12-05") && h.a.screen == .Tasks
+        assert h.tasks()[2] == "DOING Repaint the café | Garden | Moved to tomorrow" && h.places() == places && h.chosen_task() == "Repaint the café"
+        h.key("Cmd+z")
+        assert h.a.screen == .Tasks && h.file("pages/Garden.md") == before && h.tasks()[2] == "DOING Repaint the café | Garden | 1 day late"
+        // By its button, on the row under the pointer.
+        assert h.pick_day("Someday", "Dec 18, 2026")
+        assert h.file("pages/House.md").contains("- TODO [#B] Someday\n\t- Due: 2026-12-18\n") && h.tasks().contains("TODO Someday | House | Moved to Dec 18")
+        assert h.pick_day("Order seed", "No date")
+        assert h.file("pages/Garden.md").starts_with("- TODO Order seed potatoes\n- DOING") && h.tasks()[1] == "TODO Order seed potatoes | Garden | Moved to No date"
+        h.a.run("journals")
+        h.a.run("tasks")
+        let now = h.tasks()
+        assert now[1].contains("Repaint") && now.contains("# Dec 18") && now.contains("TODO Order seed potatoes | Garden | ")
+        clear_folder(home)
+    } }
+}
+
+/// Presses a task's calendar button, and a day in it.
+fn Sit.pick_day(mut h: Sit, words: str, day: str) -> bool needs { World } {
+    for r in h.a.rows.clone() {
+        if r.kind != .Task || !h.a.task_words(r).contains(words) { continue }
+        let at = h.a.task_area(r)
+        h.a.moved(at.x + 60.0, at.y + 20.0, false)
+        h.go()
+        let opened = false
+        for hit in h.a.frame.hits.clone() { if hit.act is .ChangeDay { page, block } { if page == r.page && block == r.block { h.a.press(hit.at.x + 13.0, hit.at.y + 13.0, 1, false, false); h.a.dragging = false; opened = true } } }
+        h.go()
+        let chosen = opened && h.press(day)
+        h.go()
+        return chosen
+    }
+    false
 }

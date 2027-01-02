@@ -103,6 +103,8 @@ Each style takes the sizes of the font that draws it:
 - **Fields**: `surface` with a `thread` edge; `accent`, 2 thick, while typed in.
 - **Menus, calendar, notices, tooltips**: `raised`, a 1 `thread` edge and a soft shadow. The chosen row has a wash and a 3 × 16
   `accent` bar. A nested menu is one panel for each level, 2 apart, opened by hover, click, → or ↩; ← and ⎋ go back a level.
+- **Due calendar**: over the month Today, Tomorrow, Next week and No date, each with its day at the right; under it Repeat with
+  its value, which opens the repeats beside it.
 - **Search and questions** stand over everything, so they are pinned cards: a 1.5 ink edge and a 9 ink pin in the middle of the
   top edge.
 - **Tooltips** are for icon-only controls and words that are cut off, after 500 ms, with the command's own key.
@@ -157,8 +159,13 @@ Each style takes the sizes of the font that draws it:
 - **Live query results**: each result once, named by its title or its text without the tag asked for, its other fields in
   columns.
 - **Definition**, in the right sidebar: icon and name, a row for each field, options as chips, and **Edit starter content**.
-- **Open tasks**: Overdue, Today, Later, No date, each with its count; late days in red. A ticked task stays, struck through,
-  until the list is left. In a narrow column a task takes two lines, so its page and date stay whole.
+- **Open tasks**: days on a thread. Wide (the column 554 or more), a day stands in the 100 left of a 1.5 `guide` thread, level
+  with its first task: Today 23 / 30 with a 9 `accent` bead and the date under it, other days 15 / 20 `text2` with a 6 `bullet`
+  bead. Boxes start at 124. Today's tasks are 17 / 26 over a 15 / 20 second line, 56 tall; the others one line, 34, with the rest
+  at the right edge. 26 under Today, 14 between other days. Narrow, there is no thread: Today, Tomorrow, Next 7 days, Later, No
+  date, every task on two lines. The second line: priority, how late (`danger`) or the day, the repeat, Doing or Waiting, the
+  page. These sizes are Podkova's; another font has its own (§3) in the same rows. A ticked task keeps its place, struck through, until the list is left. The row pointed at or chosen has a 26 round
+  calendar button.
 - **Carried tasks** on Today are under "Action Item" in `text2`, with a bullet and a fold arrow.
 - **Getting started** is an ordinary page and the whole of onboarding. Its words are `app/getting_started.md`, written only into
   a folder with no pages.
@@ -180,8 +187,10 @@ Each style takes the sizes of the font that draws it:
 
 ## 8. Movement
 
-A page fades in over 120 ms and a menu over 110 ms, readable from its first moment. Nothing else moves: not typing, the caret,
-folding, a ticked task or the lit thread. "Animations" off stops the fades and the caret's blinking.
+A page fades in over 120 ms and a menu over 110 ms, readable from its first moment. In Open tasks a tick
+takes 260 ms, easing out: a bead fills the box, the tick is drawn, and a line runs through the words. It holds up no key, no
+row moves for it, and it is taken off at once. Nothing else moves: not typing, the caret, folding or the lit thread.
+"Animations" off stops the fades, the tick and the caret's blinking.
 
 ## 9. What review watches for
 

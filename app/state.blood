@@ -267,12 +267,14 @@ pub struct App {
     pub busy_since: i64 = 0
     pub trash_at: u64 = 0
     /// The open tasks of each page, the change they were last read at, and how many there are;
-    /// the chosen one, and those ticked since the list was opened: see `tasks.blood`.
+    /// the chosen one, and those changed there since it was opened: see `tasks.blood`.
     page_tasks: Vec<PageTasks> = []
     tasks_turn: i64 = -1
     tasks_open: u64 = 0
     task_on: Option<TaskAt> = .None
-    ticked: Vec<(u32, u32)> = []
+    /// What is drawn of each task of the list, by its row's `at`.
+    task_lines: Vec<TaskLine> = []
+    ticked: Vec<Kept> = []
     pub key_note: str = ""
     /// The command `key_note` is about, so the message can stay clear of its row.
     pub key_about: str = ""
@@ -421,6 +423,8 @@ pub struct App {
     unkept_told: bool = false
     /// What the notice's Undo brings back; none when it has no Undo.
     pub trashed: Option<Trashed> = .None
+    /// The same for a repeating task ticked on a page.
+    undo_move: Option<MovedOn> = .None
     pub trash: Vec<grove.core.Recycled> = []
     pub plan: Option<grove.core.TagPlan> = .None
     /// Asked and waiting for a yes.
@@ -509,6 +513,7 @@ pub fn App.say(mut a: App, text: str) {
     a.notice = if first { "${a.lasting} $text" } else { text.clone() }
     a.notice_until = if first { STAYS } else { a.now + NOTICE_MS }
     a.trashed = .None
+    a.undo_move = .None
 }
 
 /// Says what must not be missed, beside anything said so already.
@@ -958,6 +963,8 @@ fn App.waiting(mut a: App) -> bool {
 }
 
 pub fn App.undo_step(mut a: App) {
+    // The notice's own Undo is for what this may take back.
+    if a.undo_move is .Some(_) { a.end_moved_notice() }
     if a.waiting() { return }
     while a.undo.try_pop() is .Some(s) {
         if !a.may_write(s) { continue }
@@ -1049,12 +1056,12 @@ fn App.put_back(mut a: App, move s: Step) -> grove.core.Doc {
     let page = s.page
     let marks: Vec<(u32, BlockMark)> = []
     if a.files[page.to_u64()].read != s.read {
-        for t in a.ticked { let (p, b) = t; if p == page && a.has_block(p, b) { marks.push((b, block_mark(a.doc(p), b))) } }
+        for t in a.ticked { if t.page == page && a.has_block(page, t.block) { marks.push((t.block, block_mark(a.doc(page), t.block))) } }
         if a.task_on is .Some(t) { if t.page == page && a.has_block(page, t.block) { marks.push((t.block, block_mark(a.doc(page), t.block))) } }
     } else { return a.put_doc(move s) }
     let was = a.put_doc(move s)
-    let ticked: Vec<(u32, u32)> = []
-    for t in a.ticked { let (p, b) = t; let now = if p == page { marked_now(marks, a.doc(page), b) } else { b }; if now != NONE { ticked.push((p, now)) } }
+    let ticked: Vec<Kept> = []
+    for t in a.ticked { let now = if t.page == page { marked_now(marks, a.doc(page), t.block) } else { t.block }; if now != NONE { ticked.push(t.at_block(now)) } }
     let on = a.task_on
     if on is .Some(t) { if t.page == page { on = .Some(TaskAt { block: marked_now(marks, a.doc(page), t.block), ..t }) } }
     a.ticked = move ticked

@@ -783,6 +783,7 @@ fn App.paste_after(mut a: App, b: u32, text: str, replace: bool) {
 pub fn App.cycle_task(mut a: App) {
     if a.edit is .Some(e) {
         let (b, caret, before) = (e.block, e.input.caret, e.input.text.len())
+        if a.block(e.page, b).marker == "DOING" { if a.repeat_of(e.page, b) is .Some(r) { if a.move_on(e.page, b, r) is .Some(m) { a.say_moved(m) }; return } }
         a.cur = e.page
         if a.do_op("cycle_todo", b) {
             let now = a.text_of(a.cur, b).len()
@@ -791,14 +792,17 @@ pub fn App.cycle_task(mut a: App) {
     }
 }
 
-/// Ticks or unticks a task, wherever it is shown.
-pub fn App.check(mut a: App, p: u32, b: u32) {
+/// Ticks or unticks a task, wherever it is shown. One that repeats moves on to its next day, and
+/// that is said: then it answers true.
+pub fn App.check(mut a: App, p: u32, b: u32) -> bool {
     let text = a.text_of(p, b)
     let m = marker(text)
     let to = if m == "DONE" || m == "CANCELED" { "TODO" } else { "DONE" }
+    if to == "DONE" { if a.repeat_of(p, b) is .Some(r) { if a.move_on(p, b, r) is .Some(moved) { a.say_moved(moved) }; return true } }
     a.cur = p
     let _ = a.do_op("set_content", b, 0, "$to${if m.len() == 0 && text.len() > 0 { " " } else { "" }}${text[m.len()..]}")
     if a.edit is .Some(e) { if e.block == b { a.reread(e.input.caret) } }
+    false
 }
 
 pub fn App.fold(mut a: App, p: u32, b: u32) {

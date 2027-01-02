@@ -4,6 +4,26 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Tasks can repeat: a `Repeat:` line such as `every week`, `every 3 days`,
+  `every Mon, Thu` or `every month on the 31st`. Ticking one moves its `Due:` to
+  the next day and notes `Last done:`. Ticking again, or Undo, puts back what was
+  there. Choose a repeat under the `/due` calendar.
+- Change a task's day from Open tasks, with the calendar button on its row or
+  the D key. The row stays until you leave the list.
+- The `/due` calendar offers Today, Tomorrow, Next week and No date by name.
+
+### Changed
+
+- Open tasks is laid out as days on a thread: today first, with what is late at
+  its top, then each later day, then tasks with no date. A narrow window groups
+  later days. Waiting tasks come last in their day.
+- Ticking a task there is drawn: the box fills and a line runs through the words.
+  Settings, Appearance, **Animations** turns that off.
+
 ## [0.37.0] - 2027-01-02
 
 The font you choose now covers the whole app, not only your notes.

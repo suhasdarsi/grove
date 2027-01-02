@@ -49,6 +49,13 @@ pub enum Act {
     Check { page: u32, block: u32 }
     /// The same in the list of open tasks, where its row then stays.
     Tick { page: u32, block: u32 }
+    /// Opens the calendar for a task of that list.
+    ChangeDay { page: u32, block: u32 }
+    /// The repeats a task can have, and one of them as it is written.
+    RepeatMenu { page: u32, block: u32 }
+    PutRepeat { page: u32, block: u32, text: str }
+    /// Takes back the tick of a repeating task its notice is about.
+    UndoMoved
     Retitle { page: u32 }
     PageField { page: u32, name: str }
     BlockField { page: u32, block: u32, name: str }
@@ -387,7 +394,11 @@ pub fn App.act(mut a: App, act: Act) {
         }
         .Fold { page, block } => { a.menu = .None; a.fold(page, block) }
         .Tick { page, block } => a.tick_listed(page, block)
-        .Check { page, block } => a.check(page, block)
+        .Check { page, block } => { let _ = a.check(page, block) }
+        .ChangeDay { page, block } => a.change_day(page, block)
+        .RepeatMenu { .. } => a.open_made(act)
+        .PutRepeat { page, block, text } => { a.menu = .None; a.put_repeat(page, block, text) }
+        .UndoMoved => a.undo_moved()
         .Retitle { page } => { let name = a.name(page); if !a.g.pages[page.to_u64()].journal { a.start_typing(What.Title { page }, name) } }
         .PageField { page, name } => a.open_field(page, NONE, name)
         .BlockField { page, block, name } => a.open_field(page, block, name)
@@ -557,6 +568,7 @@ fn App.take_text(mut a: App, t: str) {
     if a.edit is .Some(_) { a.type_text(t); return }
     if t == " " && a.press_focus(true) { return }
     if t == " " && a.task_key(Key { name: "Space" }) { return }
+    if a.chord.len() == 0 && grove.core.lower(t) == "d" && (a.focus is .None || a.focus_kind() == .Some(RowKind.Task)) && a.task_key(Key { name: "D" }) { return }
     let both = "${a.chord}$t"
     a.chord = ""
     match both {
