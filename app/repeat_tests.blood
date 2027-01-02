@@ -186,7 +186,7 @@ test "a screen reader is told a task's repeat after its day, and the next day wh
     } }
 }
 
-test "only an open task is moved on, and a row keeps its place and its tick through day, tick and undo" {
+test "only an open task is moved on, and a ticked row keeps its place on each day it was given" {
     provide { World } { provide { std.sys.Env.Test } {
         let home = made_home()?
         let h = begin(home, [("pages/P.md", "- Water\n\t- Repeat: every day\n- DONE Old\n\t- Due: 2026-12-01\n\t- Repeat: every day\n- TODO one\n\t- Due: 2026-12-04\n- TODO two\n\t- Due: 2026-12-04\n\t- Repeat: every day\n- TODO far\n\t- Due: 2026-12-09\n")])?
@@ -201,9 +201,14 @@ test "only an open task is moved on, and a row keeps its place and its tick thro
         assert h.pick_day("one", "Tomorrow")
         assert h.pick_day("one", "Dec 18, 2026")
         h.key("Cmd+z")
-        assert h.tasks().contains("TODO one | P | Moved to tomorrow") && h.places() == places
+        assert h.tasks()[2] == "# Tomorrow" && h.tasks()[3] == "TODO one | P | "
+        let moved = h.places()
         assert h.tick("one")
-        assert h.places() == places && h.file("pages/P.md").contains("- DONE one\n\t- Due: 2026-12-05\n")
+        assert h.places() == moved && h.file("pages/P.md").contains("- DONE one\n\t- Due: 2026-12-05\n")
+        h.key("Cmd+z")
+        h.key("Cmd+z")
+        assert h.tasks()[1] == "TODO one | P | " && h.places() == places
+        assert h.tick("one")
         // Ticked, taken off, and that undone: it shows its tick again.
         assert h.tick("two")
         h.a.listens = true
@@ -216,6 +221,15 @@ test "only an open task is moved on, and a row keeps its place and its tick thro
         assert h.tasks().contains("MOVED two | P |  | Next tomorrow") && h.places() == places
         h.key("Cmd+z")
         assert h.tasks().contains("TODO two | P |  | Every day") && h.places() == places
+        // Given another day once taken back, all that is undone step by step, its tick too.
+        assert h.tick("two")
+        assert h.tick("two")
+        assert h.pick_day("two", "Dec 18, 2026")
+        assert h.tasks().contains("# Dec 18")
+        h.key("Cmd+z")
+        assert h.places() == places
+        h.key("Cmd+z")
+        assert h.tasks().contains("MOVED two | P |  | Next tomorrow") && h.places() == places
         clear_folder(home)
     } }
 }

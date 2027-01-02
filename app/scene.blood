@@ -112,17 +112,19 @@ fn App.paint_note(mut a: App) {
     a.frame.layer(Area { x: left, y: 0.0, w: wide, h: a.h })
     let chosen: Option<(u64, u64)> = if a.at == a.active { a.chosen_rows() } else { .None }
     let written: Option<(f32, f32)> = .None
+    // Rows on their way to their places may be a little out of theirs.
+    let out: f32 = if a.sliding() { SLIDE_OUT } else { 0.0 }
     // Each row begins where the one before it ends: the first in sight is found by halves.
     let first: u64 = 0
     let past = a.rows.len()
     while first < past {
         let mid = (first + past) / 2
-        if a.rows[mid].y + a.rows[mid].h < a.scroll { first = mid + 1 } else { past = mid }
+        if a.rows[mid].y + a.rows[mid].h < a.scroll - out { first = mid + 1 } else { past = mid }
     }
     for i in first..a.rows.len() {
-        let top = a.rows[i].y - a.scroll
-        if top > a.h { break }
-        if top + a.rows[i].h < 0.0 { continue }
+        if a.rows[i].y - a.scroll > a.h + out { break }
+        let top = a.row_top(a.rows[i])
+        if top > a.h || top + a.rows[i].h < 0.0 || a.is_sliding(a.rows[i]) { continue }
         a.need_lines(i)
         let r = a.rows[i].clone()
         a.frame.row = i
@@ -138,6 +140,7 @@ fn App.paint_note(mut a: App) {
             if chosen is .Some(range) { let (lo, hi) = range; if i >= lo && i <= hi && r.laid != NONE { a.wash_shots(r, cx, top) } }
         } else { a.paint_row(r, cx, cw, top) }
     }
+    a.paint_sliding(cx, cw)
     a.frame.row = NO_ROW
     a.paint_lit(cx)
     if a.set.block_focus && a.edit is .Some(_) && a.at == a.active { a.step_back(from, written) }
@@ -1398,7 +1401,7 @@ fn App.paint_notice(mut a: App) {
     a.frame.zone = .Notice
     let left = a.side_w()
     let room = a.w - left - a.right_w()
-    let undo: f32 = if a.trashed is .Some(_) || a.undo_move is .Some(_) { a.wide("Undo", st) + 36.0 } else { 0.0 }
+    let undo: f32 = if a.trashed is .Some(_) || a.undoes_task() { a.wide("Undo", st) + 36.0 } else { 0.0 }
     let w = std.f32.min(a.wide(a.notice, st) + 32.0 + undo, std.f32.max(room - 40.0, std.f32.min(280.0, a.w - 40.0)))
     let l = a.words(a.notice, st, p.text, w - 30.0 - undo)
     let h = l.height() + 38.0 - st.line
@@ -1408,7 +1411,7 @@ fn App.paint_notice(mut a: App) {
     a.covered(x, y, w, h)
     a.paint_lines(l, x + 16.0, y + 10.0)
     if a.notice_until == STAYS { a.frame.hit(x, y, w, h, Act.DismissNotice, "Dismiss"); a.frame.ring_in(4.0) }
-    if undo > 0.0 { let _ = a.small_button(x + w - undo + 6.0, y + (h - st.line - 8.0) / 2.0, Button { label: "Undo", act: if a.undo_move is .Some(_) { Act.UndoMoved } else { Act.Do { effect: Effect.Untrash } }, on: true }) }
+    if undo > 0.0 { let _ = a.small_button(x + w - undo + 6.0, y + (h - st.line - 8.0) / 2.0, Button { label: "Undo", act: if a.undoes_task() { Act.UndoMoved } else { Act.Do { effect: Effect.Untrash } }, on: true }) }
     a.paint_ring(.Notice, false)
 }
 

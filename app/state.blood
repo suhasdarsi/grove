@@ -280,6 +280,8 @@ pub struct App {
     /// What is drawn of each task of the list, by its row's `at`.
     task_lines: Vec<TaskLine> = []
     ticked: Vec<Kept> = []
+    /// The list while a task goes to its new day.
+    slide: Option<Slide> = .None
     pub habits: HabitState = HabitState {}
     pub key_note: str = ""
     /// The command `key_note` is about, so the message can stay clear of its row.
@@ -433,6 +435,8 @@ pub struct App {
     pub trashed: Option<Trashed> = .None
     /// The same for a repeating task ticked on a page.
     undo_move: Option<MovedOn> = .None
+    /// And for one given another day in the list, when that took it out of sight.
+    undo_day: Option<DayMoved> = .None
     pub trash: Vec<grove.core.Recycled> = []
     pub plan: Option<grove.core.TagPlan> = .None
     /// Asked and waiting for a yes.
@@ -523,6 +527,7 @@ pub fn App.say(mut a: App, text: str) {
     a.notice_until = if first { STAYS } else { a.now + NOTICE_MS }
     a.trashed = .None
     a.undo_move = .None
+    a.undo_day = .None
 }
 
 /// Says what must not be missed, beside anything said so already.
@@ -700,6 +705,7 @@ fn App.show(mut a: App, move to: Place) {
     a.fields_shown = []
     a.columns_open = []
     a.ticked = []
+    a.slide = .None
     a.task_on = .None
     a.habits.views.clear()
     a.habits.open = false
@@ -956,7 +962,7 @@ fn App.waiting(mut a: App) -> bool {
 
 pub fn App.undo_step(mut a: App) {
     // The notice's own Undo is for what this may take back.
-    if a.undo_move is .Some(_) { a.end_moved_notice() }
+    if a.undoes_task() { a.end_moved_notice() }
     if a.waiting() { return }
     if a.gone_habit() { a.todo.push(.Untrash); return }
     while a.undo.try_pop() is .Some(s) {
@@ -972,9 +978,11 @@ pub fn App.undo_step(mut a: App) {
             // What was removed is made again under the file it was.
             if !a.g.pages[p.to_u64()].has_file() && a.g.file_of(p) != s.file { a.g.pages[p.to_u64()].file = s.file.clone() }
         } else {
+            let seen = a.see_tasks(s.page)
             let now = a.turn_back(move s)
             a.redo.push(move now)
             a.tell("Undone", true)
+            let _ = a.follow_task(seen, true)
             return
         }
         let _ = a.put_back(move s)
@@ -1006,9 +1014,11 @@ pub fn App.redo_step(mut a: App) {
     if a.waiting() { return }
     while a.redo.try_pop() is .Some(s) {
         if !a.may_write(s) { continue }
+        let seen = a.see_tasks(s.page)
         let now = a.turn_back(move s)
         a.undo.push(move now)
         a.tell("Redone", true)
+        let _ = a.follow_task(seen, false)
         return
     }
     a.tell("Nothing to redo", true)

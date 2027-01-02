@@ -1,4 +1,4 @@
-<!-- commit: e2b214e -->
+<!-- commit: 71bf5bf -->
 # twig (repo grove) — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -16,7 +16,7 @@
 - Typing, scrolling, opening speed: `python3 tests/typing_time.py`
 - Speed beside the last Go version (needs go): `python3 tests/against_go.py [--runs N] [--sizes N,..]` (`tests/go/`)
 - Search speed: `python3 tests/search_time.py [--app P]`
-- Real app, unseen: `python3 tests/menus.py` (menu bar), `screen_reader.py` (VoiceOver), `pictures.py` (pasted, dropped), `keys.py [--app P]`
+- Real app, unseen: `python3 tests/use.py [--app P] [--only S]` (used as a person would: a scene for each feature), `menus.py`, `screen_reader.py`, `pictures.py`, `keys.py [--app P]`
 - Concurrency, memory: `python3 tests/memory.py P [--large N]` (`ONLY=<part of a name>`)
 - Package: `python3 packaging/package.py --out D`; then `python3 tests/update.py D [--from Grove.app]...`
 - Run (a window: not for agents): `blood run grove.app.main --release`
@@ -33,7 +33,7 @@
   - `lazy` (a row's place and height told without laying its lines: `need_lines(i)` before reading `laid`).
   - `edit`, `input`, `inline`, `layout`, `metrics`; `menu`, `panes` (right sidebar), `lists` (All pages, Trash), `table`, `types`, `definition`, `reference`, `diagrams`.
   - `pictures` (what a picture's file holds, its place in a laid text, the panels; `look_at_pictures` asks the disk), `picture_add` (paste, drop), `photos` (pixels near the screen). A laid line has its own `top` and `h`: never multiply by `line_h`.
-  - `submenu` (nested menus: made again from the act that opened them), `options` (a select field's chips), `found` (search rows), `tasks`, `repeat`, `due` (`/due`, its calendar), `tips` (tooltips).
+  - `submenu` (nested menus), `options`, `found` (search rows), `tasks`, `task_move` (to a new day), `repeat`, `due` (`/due`, its calendar), `tips` (tooltips).
   - `habits` (state, words, actions), `habit_row` (list, Today's), `habit_page`, `habit_card` (New habit).
   - `focus` (Tab, F6, arrows, the ring: a new control needs a hit with a tip), `spoken` (what a screen reader is told; made only while `App.listens`; macOS hears of a move only when the node id under the keys changes).
   - `native` + `mac/native.m` (AppKit, its accessibility tree) and `mac/pictures.m` (ImageIO, clipboard, drops), `menubar` (Twig's commands in the menu bar), `place` (the window's size and place).

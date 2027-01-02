@@ -339,6 +339,8 @@ fn shoot(shot: Shot) needs { World, ui.WindowHost, NativeSys } fails { grove.cor
     for n in 0..shot.steps.len() + 4 {
         let _ = r.next(mut s, { s, mut sh => shell(s, mut sh, shot.w, shot.h) }, { _w, s, mut v => draw(s, mut v) }, { mut s, move m, mut c => on(mut s, move m, mut c) })
         if n >= 1 && n - 1 < shot.steps.len() { step(mut s, shot.steps[n - 1]) }
+        // A picture is of where things end, unless the clock is moved on by a step.
+        if !shot.steps.contains("tick:") { s.app.slide = .None }
         turn(mut r, mut s, mut jobs, folder)
     }
     let _ = r.next(mut s, { s, mut sh => shell(s, mut sh, shot.w, shot.h) }, { _w, s, mut v => draw(s, mut v) }, { mut s, move m, mut c => on(mut s, move m, mut c) })
