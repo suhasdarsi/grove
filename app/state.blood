@@ -961,6 +961,8 @@ fn App.waiting(mut a: App) -> bool {
 }
 
 pub fn App.undo_step(mut a: App) {
+    // The notice's own Undo is for what this may take back.
+    if a.undo_move is .Some(_) { a.undo_move = .None; a.notice = ""; a.notice_until = 0 }
     if a.waiting() { return }
     while a.undo.try_pop() is .Some(s) {
         if !a.may_write(s) { continue }

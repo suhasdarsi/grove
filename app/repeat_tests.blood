@@ -185,3 +185,58 @@ test "a screen reader is told a task's repeat after its day, and the next day wh
         clear_folder(home)
     } }
 }
+
+test "only an open task is moved on, and a row keeps its place and its tick through day, tick and undo" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/P.md", "- Water\n\t- Repeat: every day\n- DONE Old\n\t- Due: 2026-12-01\n\t- Repeat: every day\n- TODO one\n\t- Due: 2026-12-04\n- TODO two\n\t- Due: 2026-12-04\n\t- Repeat: every day\n- TODO far\n\t- Due: 2026-12-09\n")])?
+        h.page("P")
+        for words in ["Water", "DONE Old"] { assert h.at(words); h.type(" /DONE"); h.key("Enter") }
+        let now = h.file("pages/P.md")
+        assert now.starts_with("- DONE Water") && now.contains("- DONE Old") && !now.contains("Last done")
+        h.a.edit = .None
+        h.a.run("tasks")
+        h.go()
+        assert h.pick_day("one", "Tomorrow")
+        let places = h.places()
+        assert h.tick("one")
+        assert h.places() == places && h.file("pages/P.md").contains("- DONE one\n\t- Due: 2026-12-05\n")
+        // Ticked, taken off, and that undone: it shows its tick again.
+        assert h.tick("two")
+        h.a.listens = true
+        h.go()
+        let over = false
+        for n in h.a.nodes() { if n.name == "All done for today." && n.kind == "words" { over = true } }
+        assert over
+        assert h.tick("two")
+        h.key("Cmd+z")
+        assert h.tasks().contains("MOVED two | P |  | Next tomorrow") && h.places() == places
+        h.key("Cmd+z")
+        assert h.tasks().contains("TODO two | P |  | Every day") && h.places() == places
+        clear_folder(home)
+    } }
+}
+
+test "every month keeps to the day it is given later" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/P.md", "- TODO rent\n\t- Due: 2026-12-04\n\t- Repeat: every month\n- TODO hand\n\t- Due: 2026-12-15\n\t- Repeat: every month on the 15th\n")])?
+        h.a.run("tasks")
+        h.go()
+        assert h.pick_day("rent", "Dec 31, 2026")
+        assert h.file("pages/P.md").starts_with("- TODO rent\n\t- Due: 2026-12-31\n\t- Repeat: every month on the 31st\n")
+        assert h.pick_day("rent", "Dec 10, 2026")
+        assert h.file("pages/P.md").starts_with("- TODO rent\n\t- Due: 2026-12-10\n\t- Repeat: every month\n")
+        assert h.pick_day("hand", "Dec 16, 2026")
+        assert h.file("pages/P.md").ends_with("\t- Due: 2026-12-16\n\t- Repeat: every month on the 15th\n")
+        // ⌘Z on a page takes the notice with it.
+        h.page("P")
+        let p = h.a.page_named("P")
+        h.a.act(Act.Check { page: p, block: h.a.doc(p).top[0] })
+        h.go()
+        assert h.a.notice.starts_with("Done. Next on")
+        h.key("Cmd+z")
+        assert h.a.notice == "" && h.file("pages/P.md").starts_with("- TODO rent\n\t- Due: 2026-12-10\n")
+        clear_folder(home)
+    } }
+}

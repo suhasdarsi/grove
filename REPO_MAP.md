@@ -33,7 +33,7 @@
   - `lazy` (a row's place and height told without laying its lines: `need_lines(i)` before reading `laid`).
   - `edit`, `input`, `inline`, `layout`, `metrics`; `menu`, `panes` (right sidebar), `lists` (All pages, Trash), `table`, `types`, `definition`, `reference`, `diagrams`.
   - `pictures` (what a picture's file holds, its place in a laid text, the panels; `look_at_pictures` asks the disk), `picture_add` (paste, drop), `photos` (pixels near the screen). A laid line has its own `top` and `h`: never multiply by `line_h`.
-  - `submenu` (nested menus: made again from the act that opened them), `options` (a select field's chips), `found` (search rows), `tasks` (`Kept`: a changed row's place), `repeat` (`Repeat:`), `due` (`/due`, its calendar), `tips` (tooltips).
+  - `submenu` (nested menus: made again from the act that opened them), `options` (a select field's chips), `found` (search rows), `tasks`, `repeat` (`Repeat:`), `due` (`/due`, its calendar), `tips` (tooltips).
   - `focus` (Tab, F6, arrows, the ring: a stop is a hit's row and `part_id`; a new control needs a hit with a tip), `spoken` (what a screen reader is told; made only while `App.listens`; macOS hears of a move only when the node id under the keys changes).
   - `native` + `mac/native.m` (AppKit, its accessibility tree) and `mac/pictures.m` (ImageIO, clipboard, drops), `menubar` (Twig's commands in the menu bar), `place` (the window's size and place).
   - `settings`(+`_view`), `theme` (DESIGN.md), `shared` (copy to iCloud, and the locked screen for a missing notes folder), `updates`, `agent`, `jobs`, `timing`.

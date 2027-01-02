@@ -376,6 +376,8 @@ fn App.row_nodes(mut a: App, area: str, s: Seg, mut out: Vec<Node>) {
             if r.kind == .Choice && r.open { name = after_name(name, "selected") }
             out.push(Node { id: "$id row", up: into.clone(), kind: "button", name: after_name(name, "$k of $n"), at, on: ring == .Some(i) && part == "row" })
         }
+        // What stands in the room over a day is said before it.
+        if r.kind == .TaskDay && r.names.len() > 0 { if r.names[0].len() > 0 { out.push(Node { id: "$id over", up: up.clone(), kind: "words", name: r.names[0].clone(), at }) } }
         // In a wide column a day's name is beside the first of its tasks, not over it.
         if r.kind == .TaskDay && a.tasks_wide() { at = Area { x: at.x, y: at.y + at.h, w: TASK_THREAD - 8.0, h: 34.0 } }
         let said = match r.kind { .TaskNote => after_name(r.label, r.detail), .PageText | .Note | .DefNote | .Group | .TaskDay | .CardHead | .Blank | .QueryNote | .ListTitle | .TagTitle | .DefName => after_name(a.words_of(r.label), if r.kind == .Note { "" } else if r.kind == .TagTitle { if r.detail == "1" { "1 note" } else { "${r.detail} notes" } } else { r.detail }), .Day => a.shown_name(r.page), .Set => if r.buttons.len() == 0 { after_name(r.label, r.detail) } else if r.icon == "caps" { after_name(r.label, r.buttons[0].label) } else { "" }, _ => "" }

@@ -79,7 +79,7 @@ fn App.named_days(a: App) -> Vec<(str, str)> {
 /// round with it.
 fn App.put_due(mut a: App, p: u32, b: u32, day: str) {
     if !a.has_block(p, b) { return }
-    a.date_task(p, b, .Some(day.clone()), if day.len() == 0 { Option.Some("") } else { .None })
+    a.date_task(p, b, .Some(day.clone()), if day.len() == 0 { Option.Some("") } else { a.repeat_on(p, b, day) })
 }
 
 /// Writes a task's day and its repeat, as one step; "" takes either away, and none leaves it.
@@ -101,7 +101,7 @@ fn App.date_task(mut a: App, p: u32, b: u32, day: Option<str>, repeat: Option<st
     } catch { e => e.message.clone() } })
     if listed {
         let moved = a.kept_day(k)
-        if moved.len() > 0 { a.tell(moved, true) } else if repeat is .Some(_) { a.tell("Repeat, ${a.repeat_said(p, b)}", true) }
+        if moved.len() > 0 { a.tell(moved, true) } else if repeat is .Some(_) && day is .None { a.tell("Repeat, ${a.repeat_said(p, b)}", true) }
         return
     }
     if a.edit is .Some(e) { if a.has_block(e.page, e.block) { a.reread(std.num.min(caret, a.text_of(e.page, e.block).len())) } else { a.edit_at(p, b, a.text_of(p, b).len()) } }

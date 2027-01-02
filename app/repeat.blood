@@ -201,10 +201,10 @@ fn put_after(mut d: grove.core.Doc, b: u32, name: str, value: str, after: str, m
 
 fn put_repeat_line(mut d: grove.core.Doc, b: u32, value: str, mut defs: grove.core.Defs) fails { grove.core.Error } { put_after(mut d, b, "Repeat", value, "Due", mut defs)? }
 
-/// The repeat of a task, where it has one that can be read.
+/// The repeat of a task still to do, where it has one that can be read.
 fn App.repeat_of(a: App, p: u32, b: u32) -> Option<Repeat> {
     let d = a.doc(p)
-    if d.at(b).pre { return .None }
+    if d.at(b).pre || !is_open(d.at(b).marker) { return .None }
     read_repeat(child_value(d, b, "Repeat", "repeat"))
 }
 
@@ -307,8 +307,19 @@ fn App.put_repeat(mut a: App, p: u32, b: u32, text: str) {
     if !a.has_block(p, b) { return }
     let now = due_day(a.doc(p), b, a.g.format)
     let day = if now.len() > 0 { now.clone() } else { a.today.clone() }
-    let (_, _, d) = day_parts(day)
-    // The day would drift after February otherwise.
-    let line = if text == "every month" && d > 28 { "every month on the ${nth(d)}" } else { text.clone() }
+    let line = if text == "every month" { monthly(day) } else { text.clone() }
     a.date_task(p, b, if text.len() > 0 && now.len() == 0 { .Some(day) } else { .None }, .Some(line))
+}
+
+/// Every month from a day. One after the 28th is named, or it would drift after February.
+fn monthly(day: str) -> str { let (_, _, d) = day_parts(day); if d > 28 { "every month on the ${nth(d)}" } else { "every month" } }
+
+/// The repeat to write with a new day, where the one there is every month and would not keep to it.
+fn App.repeat_on(a: App, p: u32, b: u32, day: str) -> Option<str> {
+    let .Some(r) = read_repeat(child_value(a.doc(p), b, "Repeat", "repeat")) else { return .None }
+    let line = monthly(day)
+    let (y, m, _) = day_parts(day)
+    // One named on an earlier day was written by hand, and the last of a short month is its day.
+    if r.turn != .Month || r.n != 1 || r.on > 0 && r.on <= 28 || r.on > 0 && day == day_of_month(y * 12 + m.to_i64() - 1, r.on) { return .None }
+    if r.on == 0 && line == "every month" { .None } else { .Some(line) }
 }

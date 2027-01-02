@@ -18,9 +18,9 @@ pub struct TaskAt { page: u32 = NONE, block: u32 = NONE, nth: u64 = 0 }
 
 /// A task ticked or given another day in the list, which keeps its row's place until the list is
 /// left: how it was listed (`was`), and the day given to it here. A repeating one is still to do in
-/// its file, so `moved` has what its tick changed. `from` is when its tick began to be drawn.
+/// its file, so `moved` has what its tick changed, and `off` whether that was taken back. `from` is when its tick began to be drawn.
 @derive(Eq)
-pub struct Kept { page: u32, block: u32, was: Task, day: str = "", moved: Option<MovedOn> = .None, from: i64 = 0 }
+pub struct Kept { page: u32, block: u32, was: Task, day: Option<str> = .None, moved: Option<MovedOn> = .None, off: bool = false, from: i64 = 0 }
 
 /// The same once its block has another number.
 fn Kept.at_block(k: Kept, b: u32) -> Kept {
@@ -101,17 +101,18 @@ fn App.kept_at(a: App, p: u32, b: u32) -> Option<u64> {
     .None
 }
 
-/// Whether a task changed here shows its tick: it is done, or moved on and not taken back since.
+/// Whether a task changed here shows its tick: it is done, or moved on and not taken back since; one
+/// taken back shows it again when that is undone.
 fn App.is_ticked(a: App, k: Kept) -> bool {
     if !is_open(a.block(k.page, k.block).marker) { return true }
-    if k.moved is .Some(m) { task_lines(a.doc(k.page), k.block) != m.before } else { false }
+    if k.moved is .Some(m) { let now = task_lines(a.doc(k.page), k.block); if k.off { now == m.after } else { now != m.before } } else { false }
 }
 
 fn App.shown_ticked(a: App, p: u32, b: u32) -> bool { if a.kept_at(p, b) is .Some(i) { a.is_ticked(a.ticked[i]) } else { !is_open(a.block(p, b).marker) } }
 
 /// Holds a task's row where it is, before the task is changed here.
 fn App.keep_task(mut a: App, p: u32, b: u32) -> u64 {
-    if a.kept_at(p, b) is .Some(i) { a.ticked[i].moved = .None; a.ticked[i].from = 0; return i }
+    if a.kept_at(p, b) is .Some(i) { a.ticked[i].moved = .None; a.ticked[i].off = false; a.ticked[i].from = 0; return i }
     a.ticked.push(Kept { page: p, block: b, was: a.open_task(p, b, 0) })
     a.ticked.len() - 1
 }
@@ -119,13 +120,13 @@ fn App.keep_task(mut a: App, p: u32, b: u32) -> u64 {
 /// Takes note of the day a task was given here, and says what its row does of it.
 fn App.kept_day(mut a: App, i: u64) -> str {
     let (p, b) = (a.ticked[i].page, a.ticked[i].block)
-    a.ticked[i].day = due_day(a.doc(p), b, a.g.format)
+    a.ticked[i].day = .Some(due_day(a.doc(p), b, a.g.format))
     a.moved_said(a.ticked[i])
 }
 
 fn App.moved_said(a: App, k: Kept) -> str {
     let now = due_day(a.doc(k.page), k.block, a.g.format)
-    if now == k.was.due || now != k.day { return "" }
+    if now == k.was.due || k.day != .Some(now.clone()) { return "" }
     if now.len() == 0 { return "Moved to No date" }
     let said = a.day_said(now)
     "Moved to ${if said == "Today" || said == "Tomorrow" { grove.core.lower(said) } else { said }}"
@@ -161,7 +162,7 @@ fn App.listed_tasks(mut a: App) -> Vec<TaskLine> {
                 line.from = k.from
                 if line.ticked { if k.moved is .Some(m) { line.next = m.next.clone() } } else { line.moved = a.moved_said(k) }
                 // Its place is the one it had, unless its day was changed elsewhere since.
-                if line.next.len() > 0 || line.moved.len() > 0 || t.due == k.was.due { t = Task { again: t.again.clone(), ..k.was.clone() } }
+                if line.next.len() > 0 || t.due == k.was.due || k.day == .Some(t.due.clone()) { t = Task { again: t.again.clone(), ..k.was.clone() } }
             }
             line.day = t.due.clone()
             line.said = t.said.clone()
@@ -316,7 +317,7 @@ fn App.tick_listed(mut a: App, p: u32, b: u32) {
     let k = a.keep_task(p, b)
     a.stale = true
     // One moved on is to do in its file: taking the tick off puts its lines back.
-    if was is .Some(m) { if a.take_back(m) { a.tell(task_said(a.block(p, b).marker), true) }; return }
+    if was is .Some(m) { if a.take_back(m) { a.ticked[k].moved = .Some(m.clone()); a.ticked[k].off = true; a.tell(task_said(a.block(p, b).marker), true) }; return }
     if is_open(a.block(p, b).marker) { if a.repeat_of(p, b) is .Some(r) {
         let .Some(m) = a.move_on(p, b, r) else { return }
         a.tell("Done. ${a.next_said(m.next, true)}", true)
