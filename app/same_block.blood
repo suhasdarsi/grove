@@ -138,6 +138,10 @@ fn sibling(old: grove.core.Doc, now: grove.core.Doc, was: PageIndex, is: PageInd
     let same: Vec<u64> = [j for j in like if trees[j] == mine]
     if same.len() >= had {
         let near: Vec<u64> = [j for j in same if keeps_side(pairs, k, j)]
+        // One of those that read the same went past a neighbour, and nothing says which.
+        let beside: u64 = 0
+        for i in group { if was.tree_of(olds[i]) == mine && pairs_alike(pairs, k, i) { beside += 1 } }
+        if near.len() > 0 && near.len() < beside { return .None }
         if near.len() > 0 { same = near }
         let j = same[std.num.min(before, same.len() - 1)]
         // None of its group is left, and it is out of turn among them.
@@ -192,6 +196,12 @@ fn fresh(was: PageIndex, is: PageIndex, tree: u64) -> bool { is.many(tree) > was
 /// Whether every neighbour that is told is on the side of `j` it was on of the block.
 fn keeps_side(pairs: Vec<(u64, u64)>, k: u64, j: u64) -> bool {
     for n in pairs { let (then, since) = n; if (then < k) != (since < j) { return false } }
+    true
+}
+
+/// Whether two old places are on the same side of every neighbour that is told.
+fn pairs_alike(pairs: Vec<(u64, u64)>, k: u64, i: u64) -> bool {
+    for n in pairs { let (then, _) = n; if (then < k) != (then < i) { return false } }
     true
 }
 

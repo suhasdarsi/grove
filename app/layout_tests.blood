@@ -239,3 +239,25 @@ test "what lets blocks be passed over loses no reference" {
         clear_folder(home)
     } }
 }
+
+test "an only empty block says where to write, and one that is not the only one does not" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/Bare.md", "- \n"), ("pages/Two.md", "- one\n- \n")])?
+        h.page("Two")
+        assert !h.sees("Click to start writing")
+        assert h.at("one")
+        h.a.stop_editing()
+        h.a.act(Act.OpenPage { name: "Bare" }); h.go()
+        h.key("Escape"); h.key("Escape")
+        assert h.sees("Click to start writing")
+        h.a.edit_at(h.a.page, h.a.doc(h.a.page).top[0], 0)
+        h.key("Enter")
+        h.key("Escape"); h.key("Escape")
+        assert !h.sees("Click to start writing")
+        h.key("Cmd+z")
+        h.key("Escape"); h.key("Escape")
+        assert h.sees("Click to start writing")
+        clear_folder(home)
+    } }
+}

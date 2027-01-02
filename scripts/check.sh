@@ -11,5 +11,8 @@ mkdir "$GROVE_GRAPH"
 
 python3 gen.py --check
 for p in core cli app; do blood check "grove.$p"; done
-for p in core cli app; do blood test "grove.$p"; done
+# The laws first: each in LAWS.md has a check, and none is broken. They are not run again with the rest.
+python3 scripts/laws.py
+for p in core cli; do blood test "grove.$p"; done
+blood test grove.app --skip-tag law
 python3 verify/run.py

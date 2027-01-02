@@ -316,7 +316,7 @@ fn App.save_page(mut a: App, i: u64) -> bool needs { World } {
         if a.files[i].restoring {
             a.files[i].restoring = false
             a.files[i].dirty = false
-            if (try grove.core.read_file(path)) is .Ok(theirs) { a.take_page(i, theirs.clone()) }
+            if (try grove.core.read_file(path)) is .Ok(theirs) { a.take_page(i, theirs.clone()); a.taken_in() }
             a.say("$rel was made again on disk, so what it held before was not written over it.")
             return true
         }
@@ -330,6 +330,7 @@ fn App.save_page(mut a: App, i: u64) -> bool needs { World } {
                     if (try grove.core.backup(a.g.dir, rel, theirs, grove.core.backup_stamp())) is .Err(e) { failed = e.message.clone(); break }
                 }
                 a.take_page(i, both.data.clone())
+                a.taken_in()
                 a.files[i].base = theirs.clone()
                 a.files[i].had = true
                 a.files[i].dirty = true
@@ -426,9 +427,13 @@ fn App.look_outside(mut a: App) -> Option<str> needs { World } {
     // How days are named is not known while the folder's settings are away: pages keep theirs.
     if again && grove.core.cloud_placeholder("${a.g.dir}/${grove.core.CONFIG_FILE}") { again = false; changed = true }
     if again { return .Some(move shown) }
-    if changed { a.defs = a.g.defs(); a.turns += 1; a.new_looks(); a.stale = true }
+    if changed { a.taken_in() }
     .None
 }
+
+/// After pages were taken in: what is made of all pages, as the lists of tasks and habits and the
+/// counts of tags, is made again.
+fn App.taken_in(mut a: App) { a.defs = a.g.defs(); a.turns += 1; a.new_looks(); a.stale = true }
 
 /// Puts a page read again in place of the one held, carrying over what names its blocks. On
 /// the screen, what it replaces is a step of undo; unseen, its steps are let go of, for undone

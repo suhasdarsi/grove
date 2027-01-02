@@ -1129,12 +1129,12 @@ fn App.lay_block(mut a: App, r: Row, edited: bool, width: f32) -> u32 {
         off = if colon < text.len() { colon + 1 } else { 0 }
         while off < text.len() && byte_at(text, off) == ' ' { off += 1 }
     }
-    // What a link or a tag looks like depends on other pages.
-    let turn = if text.contains("((") || text.contains("#") || text.contains("[[") { a.looks } else { 0 }
+    let blank = grove.core.trim(text).len() == 0 && a.only_blank(r)
+    // What a link or a tag looks like depends on other pages, and an empty block on whether it is alone.
+    let turn = if blank { 1 } else if text.contains("((") || text.contains("#") || text.contains("[[") { a.looks } else { 0 }
     if a.laid_at.get_view(key) is .Some(k) {
         if k.text == text && k.width == width && k.size == base.style.size && k.weight == base.style.weight && k.turn == turn { return k.at }
     }
-    let blank = grove.core.trim(text).len() == 0 && a.only_blank(r)
     let runs = rest_runs(text[off..].clone(), a.look, base, { id => reference_text(a.g, id) }, { name => a.named(name) }, { name => a.link_tile(name) })
     if blank { runs = [Run { text: "Click to start writing", src0: 0, src1: 0, face: a.look.face(base.style.family, base.style.weight), size: base.style.size, ink: a.look.pal.text2 }] }
     if off > 0 { for i in 0..runs.len() { runs[i].src0 += off; runs[i].src1 += off } }

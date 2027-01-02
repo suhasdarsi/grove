@@ -431,6 +431,39 @@ test "the keys reach whatever a click does, and the ring is drawn whole" {
     } }
 }
 
+test "the find bar stays, and has its turn of Tab, while the keys are in the right sidebar" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.page("Garden plan")
+        h.key("Cmd+f"); h.type("Beds"); h.key("Enter")
+        h.a.act(Act.OpenBeside { name: "Shed" }); h.go()
+        assert h.sees("1 of 1")
+        let beside = false
+        let found = false
+        for _ in 0..50 {
+            h.key("Tab")
+            if h.a.active == 1 { beside = true; assert h.sees("1 of 1") }
+            if beside && h.on() == "typing Beds" { found = true }
+        }
+        assert beside && found
+        clear_folder(home)
+    } }
+}
+
+test "the find bar's lines still have their words when they are gone back to" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, garden())?
+        h.page("Garden plan")
+        h.key("Cmd+Alt+f"); h.type("Beans"); h.key("Tab"); h.type("Corn")
+        for (tip, words) in [("Find in page", "Beans"), ("Replace with", "Corn")] { assert h.press(tip); assert h.on() == "typing $words" }
+        h.key("Shift+Tab")
+        assert h.on() == "typing Beans"
+        clear_folder(home)
+    } }
+}
+
 test "a click hides the ring, and Tab goes on from what was clicked" {
     provide { World } { provide { std.sys.Env.Test } {
         let home = made_home()?
