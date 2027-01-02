@@ -322,7 +322,7 @@ fn App.paint_diagrams(mut a: App, l: Laid, x: f32, y: f32, w: f32) {
             let px = std.f32.round(x + at.x + (at.w - q.w * s) / 2.0)
             let py = std.f32.round(top + at.y + 10.0 + head + (at.h - 20.0 - head - q.h * s) / 2.0)
             for t in q.labels {
-                let style = TypeStyle { family: .Ui, size: t.font.size_pt * s, line: t.h * s, weight: if t.font.weight >= 600 { 600 } else { 400 } }
+                let style = TypeStyle { family: .Text, size: t.font.size_pt * s, line: t.h * s, weight: if t.font.weight >= 600 { 600 } else { 400 } }
                 let tw = a.wide(t.text, style)
                 let tx = px + t.x * s + (match t.align { .Center => (t.w * s - tw) / 2.0, .Right => t.w * s - tw, _ => 0.0 })
                 let ink = if t.is_edge_label { a.look.pal.text2 } else { a.look.pal.text }

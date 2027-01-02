@@ -22,6 +22,8 @@ pub struct Settings {
     pub update_checked: str = ""
     pub text_size: i64 = 0
     pub text_font: str = ""
+    /// The interface's font; empty is the notes'.
+    pub face: str = ""
     pub no_motion: bool = false
     pub start: str = ""
     pub brackets: bool = false
@@ -80,6 +82,7 @@ pub fn load_settings(path: str) -> Settings needs { std.sys.Fs } {
     s.update_checked = text_at(v, "updateChecked")
     s.text_size = number_at(v, "textSize")
     s.text_font = text_at(v, "textFont")
+    s.face = text_at(v, "interfaceFont")
     s.no_motion = flag_at(v, "noMotion")
     s.start = text_at(v, "start")
     s.brackets = flag_at(v, "showLinkBrackets")
@@ -193,49 +196,69 @@ fn Settings.set_view(mut s: Settings, key: str, v: TagView) needs { std.sys.Fs }
 /// How things look with these settings, in the light or the dark; `podkova` is whether its files
 /// are all there.
 fn Settings.make_look(s: Settings, dark: bool, podkova: bool = true) -> Look {
-    let font = s.drawn_font(podkova)
-    Look { pal: if dark { dark_theme() } else { light_theme() }, ts: sized(s.text_size, if font == "Podkova" { PODKOVA_LETTERS } else { 1.0 }, !podkova), brackets: s.brackets, system_text: font == "system-ui", system_ui: !podkova }
+    let notes = s.drawn_font(podkova)
+    let face = s.drawn_face(podkova)
+    Look {
+        pal: if dark { dark_theme() } else { light_theme() }, ts: sized(s.text_size, notes, face), brackets: s.brackets
+        system_text: notes == "system-ui", system_ui: face == "system-ui", other_ui: face != "Podkova", one_font: notes == face
+    }
 }
 
-/// The notes' font: Podkova until another is chosen.
-fn Settings.note_font(s: Settings) -> str { if s.text_font.len() > 0 { s.text_font.clone() } else { "Podkova" } }
+/// The notes' font: Podkova until another that Twig offers is chosen.
+fn Settings.note_font(s: Settings) -> str {
+    let font = font_choice("textFont", s.text_font)
+    if font.len() > 0 { font } else { "Podkova" }
+}
+
+/// The interface's font: the notes' until one of its own is chosen.
+fn Settings.face_font(s: Settings) -> str {
+    let font = font_choice("interfaceFont", s.face)
+    if font.len() > 0 { font } else { s.note_font() }
+}
 
 /// The font the notes are drawn in: the one chosen, or the system's in place of a Podkova that is
 /// not all there. The choice itself stays as it is.
-fn Settings.drawn_font(s: Settings, podkova: bool) -> str {
-    let font = s.note_font()
-    if font == "Podkova" && !podkova { "system-ui" } else { font }
-}
+fn Settings.drawn_font(s: Settings, podkova: bool) -> str { stood_in(s.note_font(), podkova) }
+
+/// The font the interface is drawn in, found the same way.
+fn Settings.drawn_face(s: Settings, podkova: bool) -> str { stood_in(s.face_font(), podkova) }
+
+priv fn stood_in(font: str, podkova: bool) -> str { if font == "Podkova" && !podkova { "system-ui" } else { font.clone() } }
 
 /// Podkova's four files. They stand or fall together: with one gone, two fonts would share a line.
 const PODKOVA_FILES: [str; 4] = ["Podkova-400.ttf", "Podkova-600.ttf", "Podkova-Slanted-400.ttf", "Podkova-Slanted-600.ttf"]
 
-/// The font each registered slot takes: a file beside Twig at a weight, or a family's name. The
-/// system's own face has slots of its own, and takes none.
+/// A family's four faces, regular and strong, then the two slanted: a file beside Twig or a name,
+/// and the weight to ask for. The system's own upright face has slots of its own, and no name here.
+priv fn faces_of(family: str, folder: str) -> [(str, u8); 4] {
+    match family {
+        "Podkova" => [("$folder/${PODKOVA_FILES[0]}", 0u8), ("$folder/${PODKOVA_FILES[1]}", 0u8), ("$folder/${PODKOVA_FILES[2]}", 0u8), ("$folder/${PODKOVA_FILES[3]}", 0u8)]
+        // Paper Mono has no italic, and Menlo's is as wide and stands in for it; the system's face
+        // has one no name reaches, and Helvetica's stands in for that.
+        "Paper Mono" => [("$folder/PaperMono-400.ttf", 0u8), ("$folder/PaperMono-600.ttf", 2u8), ("Menlo-Italic", 0u8), ("Menlo-BoldItalic", 3u8)]
+        "system-ui" => [("", 0u8), ("", 0u8), ("HelveticaNeue-Italic", 0u8), ("HelveticaNeue-BoldItalic", 3u8)]
+        // These have a regular and a bold, so strong asks for the bold itself.
+        _ => [(family.clone(), 0u8), (family.clone(), 3u8), ("$family Italic", 0u8), ("$family Bold Italic", 3u8)]
+    }
+}
+
+/// The font each registered slot takes: a file beside Twig at a weight, or a family's name. An
+/// interface in the notes' font takes the notes' slots, and has none of its own.
 fn Settings.fonts(s: Settings, folder: str, podkova: bool = true) -> Vec<(u8, str, u8)> {
     let out: Vec<(u8, str, u8)> = []
-    let family = serif_face(s.drawn_font(podkova))
-    if family != "system-ui" {
-        for step in 0..4u8 {
-            let w = 400 + step.to_i64() * 100
-            out.push((SLOT_TEXT + step, if family == "Paper Mono" { "$folder/PaperMono-$w.ttf" } else if family == "Podkova" { "$folder/Podkova-${if step >= 2u8 { "600" } else { "400" }}.ttf" } else { family.clone() }, step))
-        }
+    let notes = s.drawn_font(podkova)
+    let face = s.drawn_face(podkova)
+    let text = faces_of(notes, folder)
+    for k in 0..6u8 {
+        // Four weights upright, of which a family has two; then the slanted pair.
+        let (slot, i) = if k < 4u8 { (SLOT_TEXT + k, k / 2u8) } else { (if k == 4u8 { SLOT_TEXT_ITALIC } else { SLOT_TEXT_BOLD_ITALIC }, k - 2u8) }
+        let (file, weight) = text[i.to_u64()]
+        if file.len() > 0 { out.push((slot, file.clone(), weight)) }
     }
-    // Podkova has a slant made for it. Paper Mono has no italic, and Menlo's is as wide and stands in for it; the system's face
-    // has one no name reaches, and Helvetica's stands in for that.
-    let (italic, bold) = if family == "Podkova" { ("$folder/Podkova-Slanted-400.ttf", "$folder/Podkova-Slanted-600.ttf") } else if family == "Paper Mono" { ("Menlo-Italic", "Menlo-BoldItalic") } else if family == "system-ui" { ("HelveticaNeue-Italic", "HelveticaNeue-BoldItalic") } else { ("$family Italic", "$family Bold Italic") }
-    out.push((SLOT_TEXT_ITALIC, italic, 0u8))
-    out.push((SLOT_TEXT_BOLD_ITALIC, bold, 3u8))
-    if podkova {
-        for i in 0..4u8 { out.push((SLOT_UI + i, "$folder/${PODKOVA_FILES[i.to_u64()]}", 0u8)) }
-    } else {
-        out.push((SLOT_UI + 2u8, "HelveticaNeue-Italic", 0u8))
-        out.push((SLOT_UI + 3u8, "HelveticaNeue-BoldItalic", 3u8))
+    if face != notes {
+        let own = faces_of(face, folder)
+        for i in 0..4u8 { let (file, weight) = own[i.to_u64()]; if file.len() > 0 { out.push((SLOT_UI + i, file.clone(), weight)) } }
     }
     out.push((SLOT_CODE, "$folder/PaperMono-400.ttf", 0u8))
     out
 }
-
-/// New York is a face of the system's that no program can ask for by name: Charter stands for
-/// it, as it does in the original.
-fn serif_face(family: str) -> str { if family == "New York" { "Charter" } else { family.clone() } }
