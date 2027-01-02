@@ -809,7 +809,7 @@ pub struct Begun { page: u32, block: u32, marker: str }
 fn App.begun_of(a: App, p: u32) -> Vec<Begun> { [t.clone() for t in a.begun if t.page == p] }
 
 /// Takes note of what a task was before its text changed, however it was made done: with its box, a
-/// key, `/` or by typing. Undo and redo put back what was noted with the page.
+/// key or `/`. Typed letter by letter there is a while with no marker, and it is forgotten. Undo and redo put back what was noted with the page.
 fn App.note_begun(mut a: App, p: u32, b: u32, was: str) {
     let now = if a.has_block(p, b) { marker(a.text_of(p, b)) } else { "" }
     if now == was { return }

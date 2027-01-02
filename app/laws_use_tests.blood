@@ -42,11 +42,22 @@ fn is_told(n: Node, h: Hit, line: bool) -> bool {
     left <= 8.0 && top <= 8.0 && right <= 8.0 && foot <= 8.0 || n.id.contains(" cell ") && h.at.w * h.at.h * 2.0 > n.at.w * n.at.h || n.id.ends_with(" part choice") || (line || h.listed) && h.at.w * 2.0 > n.at.w
 }
 
+/// Where a thing is, and of a cell the part that shows: a table wider than its room is moved sideways.
+fn in_table(all: Vec<Node>, n: Node) -> Area {
+    if !n.id.contains(" cell ") { return n.at }
+    for t in all {
+        if !t.id.contains(" Table ") || n.at.y < t.at.y || n.at.y > t.at.y + t.at.h || n.at.x >= t.at.x + t.at.w || n.at.x + n.at.w <= t.at.x { continue }
+        let left = std.f32.max(n.at.x, t.at.x)
+        return Area { x: left, w: std.f32.min(n.at.x + n.at.w, t.at.x + t.at.w) - left, ..n.at }
+    }
+    n.at
+}
+
 /// What VoiceOver has for a thing that takes a press: the smallest of what is told that is over its middle.
 fn told_of(all: Vec<Node>, h: Hit, line: bool) -> Option<Node> {
     let out: Option<Node> = .None
     for n in all {
-        if holds_others(n) || !in_middle(h, n.at) || !is_told(n, h, line) { continue }
+        if holds_others(n) || !in_middle(h, n.at) || !is_told(Node { at: in_table(all, n), ..n.clone() }, h, line) { continue }
         if out is .Some(o) { if o.at.w * o.at.h <= n.at.w * n.at.h { continue } }
         out = .Some(n.clone())
     }
