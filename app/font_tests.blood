@@ -2,6 +2,8 @@
 namespace grove.app
 
 const LOST: str = "Podkova was not found, so Twig is using the system font. Install Twig again to get it back."
+const LOST_NOTES: str = "Podkova was not found, so your notes are in the system font. Install Twig again to get it back."
+const LOST_FACE: str = "Podkova was not found, so the interface is in the system font. Install Twig again to get it back."
 
 /// A folder with every font file but the ones named.
 fn fonts_without(home: str, gone: Vec<str>) -> str needs { World } fails { grove.core.Error } {
@@ -19,31 +21,39 @@ test "with any of Podkova's files gone the system's font stands in, and the choi
         let lost: Vec<Vec<str>> = [PODKOVA_FILES.to_vec()]
         for f in PODKOVA_FILES { lost.push([f.clone()]) }
         for gone in lost {
-            for font in ["", "system-ui", "Georgia", "Paper Mono"] {
+            for (font, own) in [("", ""), ("", "Georgia"), ("Georgia", "Podkova"), ("Georgia", ""), ("system-ui", "Podkova"), ("Paper Mono", "system-ui")] {
                 let h = begin(home, [("pages/p.md", "- one\n")])?
                 h.a.set.text_font = font.clone()
+                h.a.set.face = own.clone()
                 h.a.restyle()
                 let dir = fonts_without(home, gone.clone())?
                 h.a.look_for_fonts(dir)
                 let look = h.a.look
-                assert h.a.notice == LOST && h.a.set.text_font == font
-                // The interface: the system's own weights and sizes, and a real slant.
-                assert look.face(.Ui, 400) == 0u8 && look.face(.Ui, 600) == 2u8
-                assert look.face(.Ui, 400, true) == SLOT_UI + 2u8 && look.face(.Ui, 600, true) == SLOT_UI + 3u8
-                assert look.ts.ui.size == 13.0 && look.ts.title.size == 26.0 && look.ts.title.weight == 600
-                // The notes: another font chosen is still drawn, at its size.
-                assert look.ts.body.size == 15.0 && look.ts.body.line == 26.0
-                assert look.system_text == (font == "" || font == "system-ui")
+                let notes = font == ""
+                let face = own == "Podkova" || own == "" && notes
+                // Only a part set in Podkova is said to be without it.
+                assert h.a.notice == (if notes && face { LOST } else if notes { LOST_NOTES } else if face { LOST_FACE } else { "" })
+                assert h.a.set.text_font == font && h.a.set.face == own
+                if face {
+                    // The system's own weights and sizes, and a real slant.
+                    assert look.face(.Ui, 400) == 0u8 && look.face(.Ui, 600) == 2u8
+                    let slant = look.face(.Ui, 400, true)
+                    assert h.a.set.fonts(dir, false).contains((slant, "HelveticaNeue-Italic", 0u8))
+                }
+                // Nothing is at Podkova's sizes.
+                assert look.ts.ui.size == 13.0 && look.ts.ui_title.size == 26.0 && look.ts.title.size == 26.0 && look.ts.title.weight == 600
+                assert look.ts.body.size == 15.0 && look.ts.body.line == 26.0 && look.ts.label.size == 15.0
+                assert look.system_text == (notes || font == "system-ui")
                 let files = h.a.set.fonts(dir, !h.a.no_podkova)
                 for f in files { let (_, file, _) = f; assert !file.contains("Podkova") }
                 assert files.contains((SLOT_TEXT, "Georgia", 0u8)) == (font == "Georgia")
                 assert files.contains((SLOT_TEXT, "$dir/$CODE_FILE", 0u8)) == (font == "Paper Mono")
                 assert files.contains((SLOT_CODE, "$dir/$CODE_FILE", 0u8))
-                // Once the files are back, so is Podkova.
+                // Once the files are back, so is Podkova, and nothing is said to be lost.
                 let whole = fonts_without(home, [])?
                 h.a.look_for_fonts(whole)
-                assert !h.a.no_podkova && h.a.look.face(.Ui, 400) == SLOT_UI
-                assert h.a.look.ts.body.size == (if font == "" { 17.0 } else { 15.0 })
+                assert !h.a.no_podkova && h.a.notice == ""
+                assert h.a.look.ts.body.size == (if notes { 17.0 } else { 15.0 }) && h.a.look.ts.ui.size == (if face { 15.0 } else { 13.0 })
             }
         }
         clear_folder(home)
@@ -89,6 +99,142 @@ test "notes are in Podkova until a font is chosen, and the system's font shows a
         }
         grove.core.write_atomic(h.a.set.path, "{\"theme\":\"dark\"}")?
         assert load_settings(h.a.set.path).drawn_font(true) == "Podkova"
+        clear_folder(home)
+    } }
+}
+
+test "with Podkova gone, choosing a font says what is without it now, once" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n")])?
+        let dir = fonts_without(home, [PODKOVA_FILES[1].clone()])?
+        h.a.look_for_fonts(dir)
+        assert h.a.notice == LOST
+        for (key, value, said) in [
+            ("interfaceFont", "Georgia", LOST_NOTES), ("textFont", "Charter", ""), ("interfaceFont", "Podkova", LOST_FACE), ("interfaceFont", "", ""), ("textFont", "", LOST)
+        ] {
+            h.a.act(Act.Pref { key: key.clone(), value: value.clone() })
+            h.a.look_for_fonts(dir)
+            assert h.a.notice == said
+        }
+        // Another notice is left as it is, and the same loss is not told again.
+        h.a.say("Something else")
+        h.a.look_for_fonts(dir)
+        assert h.a.notice == "Something else"
+        clear_folder(home)
+    } }
+}
+
+/// Every font a setting can name for the notes and for the interface, in pairs.
+fn font_pairs() -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for n in fonts_offered("textFont") { for f in fonts_offered("interfaceFont") { out.push((n.0.clone(), f.0.clone())) } }
+    out
+}
+
+test "each part takes the sizes and the faces of its own font, whatever the other is in" {
+    for (notes, own) in font_pairs() {
+        let s = Settings { text_font: notes.clone(), face: own.clone() }
+        let look = s.make_look(false)
+        let files = s.fonts("f")
+        let small = notes != ""
+        let face = if own == "" { s.note_font() } else { own.clone() }
+        // The notes.
+        assert look.ts.body.size == (if small { 15.0 } else { 17.0 }) && look.ts.body.line == 26.0 && look.ts.asked == 15.0
+        assert look.ts.title.size == (if small { 26.0 } else { 31.0 }) && look.ts.title.weight == (if small { 600 } else { 400 }) && look.ts.title.family == .Text
+        // The interface, and its words on the notes' lines.
+        let plain = face == "Podkova"
+        assert look.ts.ui.size == (if plain { 15.0 } else { 13.0 }) && look.list().size == look.ts.ui.size + 1.0
+        assert look.ts.ui_title.size == (if plain { 31.0 } else { 26.0 }) && look.ts.ui_title.family == .Ui
+        assert look.section().size == (if plain { 23.0 } else { 18.0 }) && look.section().weight == (if plain { 400 } else { 600 })
+        assert look.ts.label.size == (if plain { 17.0 } else { 15.0 }) && look.ts.label.line == 26.0
+        assert look.ts.caption.weight == (if face == "system-ui" { 500 } else { 400 })
+        // Every face drawn is one that was registered, or the system's own.
+        for family in [Family.Ui, Family.Text] { for weight in [400u32, 500u32, 600u32] { for slanted in [false, true] {
+            let slot = look.face(family, weight, slanted)
+            let font = if family == .Ui { face.clone() } else { s.note_font() }
+            if slot < 4u8 { assert font == "system-ui" && !slanted; continue }
+            let named = ""
+            for f in files { if f.0 == slot { named = f.1.clone() } }
+            let strong = weight == 600
+            assert named == (match font {
+                "Podkova" => "f/Podkova-${if slanted { "Slanted-" } else { "" }}${if strong { "600" } else { "400" }}.ttf"
+                "Paper Mono" => if slanted { if strong { "Menlo-BoldItalic" } else { "Menlo-Italic" } } else if strong { "f/PaperMono-600.ttf" } else { "f/PaperMono-400.ttf" }
+                "system-ui" => if strong { "HelveticaNeue-BoldItalic" } else { "HelveticaNeue-Italic" }
+                _ => "$font${if slanted { if strong { " Bold Italic" } else { " Italic" } } else { "" }}"
+            })
+        } } }
+        assert look.face(.Code, 400) == SLOT_CODE && files.contains((SLOT_CODE, "f/PaperMono-400.ttf", 0u8))
+        // One font for both is read once.
+        let own_slots = [f.0 for f in files if f.0 >= SLOT_UI && f.0 < SLOT_CODE]
+        assert (own_slots.len() == 0) == (face == s.note_font())
+    }
+}
+
+test "the interface follows the notes' font until it has its own, at once and after a restart" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n")])?
+        h.a.set.path = "$home/config/settings.json"
+        // What an older Twig kept: no choice for the interface, and a key no longer read.
+        grove.core.make_dirs("$home/config")?
+        grove.core.write_atomic(h.a.set.path, "{\"uiFont\":\"Georgia\",\"textFont\":\"Comic Sans\"}")?
+        let old = load_settings(h.a.set.path)
+        assert old.problem == "" && old.face == "" && old.drawn_font(true) == "Podkova" && old.drawn_face(true) == "Podkova"
+        old.put_text("theme", "dark")
+        let kept = grove.core.text_of(grove.core.read_file(h.a.set.path)?)
+        assert kept.contains("Comic Sans") && !kept.contains("uiFont")
+        for (key, value, notes, face) in [
+            ("textFont", "Georgia", "Georgia", "Georgia"), ("interfaceFont", "Paper Mono", "Georgia", "Paper Mono"), ("textFont", "Charter", "Charter", "Paper Mono")
+            ("interfaceFont", "Podkova", "Charter", "Podkova"), ("interfaceFont", "", "Charter", "Charter"), ("textFont", "", "Podkova", "Podkova")
+        ] {
+            h.a.act(Act.Pref { key: key.clone(), value: value.clone() })
+            let asked = false
+            for e in h.a.settle() { if e is .Fonts { asked = true } }
+            assert asked
+            assert h.a.set.drawn_font(true) == notes && h.a.set.drawn_face(true) == face
+            assert h.a.look.ts.body.size == (if notes == "Podkova" { 17.0 } else { 15.0 }) && h.a.look.ts.ui.size == (if face == "Podkova" { 15.0 } else { 13.0 })
+            let again = load_settings(h.a.set.path)
+            assert again.fonts("f") == h.a.set.fonts("f") && again.drawn_face(true) == face
+        }
+        // A value that is no name, and a name that is not offered.
+        for (text, want) in [("7", ""), ("\"Wingdings\"", "Wingdings"), ("null", "")] {
+            grove.core.write_atomic(h.a.set.path, "{\"interfaceFont\":$text,\"theme\":\"dark\"}")?
+            let s = load_settings(h.a.set.path)
+            assert s.problem == "" && s.theme == "dark" && s.face == want && s.drawn_face(true) == "Podkova"
+        }
+        clear_folder(home)
+    } }
+}
+
+test "both font choices are reached and changed with the keys, and said with their values" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/p.md", "- one\n")])?
+        h.a.listens = true
+        h.a.run("settings")
+        h.a.act(Act.Tab { name: "Appearance" })
+        h.go()
+        for (said, downs, then) in [("Note font, Podkova", 4u64, "Note font, Georgia"), ("Interface font, Same as notes", 1u64, "Interface font, Podkova")] {
+            let found = false
+            for _ in 0..40 {
+                h.a.key(read_key("Tab"))
+                h.a.paint()
+                for n in h.a.nodes() { if n.on && n.name == said { found = true } }
+                if found { break }
+            }
+            assert found
+            h.a.key(read_key("Enter"))
+            h.a.paint()
+            assert h.a.menu is .Some(_)
+            for _ in 0..downs { h.a.key(read_key("Down")) }
+            h.a.key(read_key("Enter"))
+            h.go()
+            h.a.paint()
+            let names = [n.name.clone() for n in h.a.nodes() if n.on]
+            assert names == [then.clone()]
+        }
+        assert h.a.set.text_font == "Georgia" && h.a.set.face == "Podkova"
         clear_folder(home)
     } }
 }

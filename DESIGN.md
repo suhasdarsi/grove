@@ -53,30 +53,44 @@ to read; a disabled menu row is the one exception. `divider` and `guide` only se
 
 ## 3. Type
 
-Podkova for notes, titles and the interface; Paper Mono for code. Both ship in `app/fonts/` with their licences.
+Two fonts are chosen in Settings, and code is always in Paper Mono. Podkova and Paper Mono ship in `app/fonts/` with their
+licences.
 
-| Style | Size / line | Weight |
-| --- | --- | --- |
-| Title: a page, a day, a tag, a zoomed block, "Reconnect your folder" | 31 / 40 | 400 |
-| A Settings section's title | 23 / 30 | 400 |
-| Heading 1 / 2 / 3 in a note | 24/30, 20/27, 17/26 (3 in `text2`) | 600 |
-| Note text | 17 / 26 | 400, strong 600 |
-| Lists, sidebar, field names | 16 / 22 | 400, a section's heading 600 |
-| Interface, captions, counts, tooltips | 15 / 20 | 400, strong 600 |
-| Code, inline and fenced | Paper Mono 15 / 26 | 400 |
+- The **note font** draws what is written: titles of pages, days, tags and zoomed blocks, and the outline with its diagrams, in every
+  pane and under references. Podkova unless another is chosen.
+- The **interface font** draws everything else: sidebar, header, menus, search, Settings, lists, tables, fields, tooltips,
+  notices, and the titles of Open tasks, All pages and "Reconnect your folder". It is **Same as notes** unless one is chosen.
+- Both offer Podkova, System (SF Pro), Paper Mono, Charter, Georgia and Iowan Old Style. A chosen font is kept. A saved name that
+  is not offered is left in the file and drawn as if nothing had been chosen.
 
-- In Podkova nothing is drawn under 15 at the default text size, except the words of a diagram shrunk to fit.
-- The interface is always Podkova. The **note font** is Podkova unless another is chosen: System (SF Pro), Paper Mono, Charter,
-  Georgia, Iowan Old Style. A chosen font is kept.
-- Podkova looks small for its size, so as the note font its styles are drawn at 17/15 of the size asked for, on the same lines.
-  Other fonts, and the saved text size, are as asked. The text size moves the title and the note's styles together.
+Each style takes the sizes of the font that draws it:
+
+| Style | Font | Podkova: size / line, weight | Any other: size / line, weight |
+| --- | --- | --- | --- |
+| Title: a page, a day, a tag, a zoomed block | note | 31 / 40, 400 | 26 / 34, 600 |
+| Title: Open tasks, All pages, "Reconnect your folder" | interface | 31 / 40, 400 | 26 / 34, 600 |
+| A Settings section's title | interface | 23 / 30, 400 | 18 / 24, 600 |
+| Heading 1 / 2 / 3 in a note (3 in `text2`) | note | 24/30, 20/27, 17/26, 600 | 21/30, 18/27, 15/26, 600 |
+| Note text | note | 17 / 26, 400, strong 600 | 15 / 26, 400, strong 600 |
+| A field's name on a line of the outline | interface | 17 / 26, 400 | 15 / 26, 400 |
+| Lists, sidebar, field names | interface | 16 / 22, 400, a section's heading 600 | 14 / 20, the same |
+| Interface, captions, counts, tooltips | interface | 15 / 20, 400, strong 600 | 13 / 18, the same; System's captions 500 |
+| Code, inline and fenced | Paper Mono | 15 / 26, 400 | 15 / 26, 400 |
+
+- At the default text size nothing is drawn under 15 in Podkova or 13 in another font, except the words of a diagram shrunk to
+  fit.
+- Podkova looks small for its size, so it alone is drawn larger: note styles at 17/15 of the size asked for, on the same lines.
+  Other fonts, and the saved text size, are as asked.
+- The text size moves both kinds of title, the note's styles and the field names among them together. It does not move the rest of the interface.
+- The height of fixed rows, buttons and fields does not depend on the font. Words sit in the middle of them.
 - Podkova has two weights here, 400 and 600. It has no italic, so a 10° slant is made. Its kerning and joined letters are
-  removed, because Twig measures letter by letter. `packaging/podkova.py` makes the files.
+  removed, because Twig measures letter by letter. `packaging/podkova.py` makes the files. Charter, Georgia and Iowan Old Style
+  use their bold for 600.
 - Podkova's files are the whole font, with accented Latin and Cyrillic. What it lacks (Greek, Japanese, Arabic, Hindi, arrows,
   key symbols, emoji) is drawn in the system's fonts.
-- **Podkova missing**: with any of its four files gone, the interface, and notes set in Podkova, are in the system font with its
-  own bold and italic. The title is then 26/34 at 600, a Settings section's title 18/24 at 600, lists 14/20, the interface 13/18
-  and the note's styles as any other font's. Notes set in another font keep it, and the choice is kept. A notice says so.
+- **Podkova missing**: with any of its four files gone, whichever part is set in Podkova is in the system font, with its own bold
+  and italic and the sizes of any other font. The choice is kept. A notice names the part: Twig, your notes or the interface.
+  Nothing is said while neither part uses Podkova.
 - Words that do not fit end in an ellipsis; they never wrap into the next row or stop mid-letter.
 
 ## 4. Parts
@@ -150,7 +164,7 @@ Podkova for notes, titles and the interface; Paper Mono for code. Both ship in `
   bead. Boxes start at 124. Today's tasks are 17 / 26 over a 15 / 20 second line, 56 tall; the others one line, 34, with the rest
   at the right edge. 26 under Today, 14 between other days. Narrow, there is no thread: Today, Tomorrow, Next 7 days, Later, No
   date, every task on two lines. The second line: priority, how late (`danger`) or the day, the repeat, Doing or Waiting, the
-  page. A ticked task keeps its place, struck through, until the list is left. The row pointed at or chosen has a 26 round
+  page. These sizes are Podkova's; another font has its own (§3) in the same rows. A ticked task keeps its place, struck through, until the list is left. The row pointed at or chosen has a 26 round
   calendar button.
 - **Carried tasks** on Today are under "Action Item" in `text2`, with a bullet and a fold arrow.
 - **Getting started** is an ordinary page and the whole of onboarding. Its words are `app/getting_started.md`, written only into

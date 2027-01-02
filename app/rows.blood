@@ -982,7 +982,7 @@ pub fn App.layout(mut a: App) {
                 r.h = a.laid[r.laid.to_u64()].height() + (if r.detail.len() > 0 { ts.caption.line + 1.0 } else { 0.0 }) + ROW_GAP
             }
             .Group => { r.tx = a.text_left(r.depth); r.ty = 12.0; r.h = ts.ui.line + 20.0 }
-            .ListTitle => { r.ty = if a.screen == .Settings { if a.tab == "Shortcuts" { 12.0 } else { 7.0 } } else { 16.0 }; r.h = r.ty + (if a.on_titled_list() { ts.title.line } else { 28.0 }) + (if a.screen == .Settings { 15.0 } else { 12.0 }) }
+            .ListTitle => { r.ty = if a.screen == .Settings { if a.tab == "Shortcuts" { 12.0 } else { 7.0 } } else { 16.0 }; r.h = r.ty + (if a.on_titled_list() { ts.ui_title.line } else { 28.0 }) + (if a.screen == .Settings { 15.0 } else { 12.0 }) }
             .Search => { r.h = 36.0 + 12.0 }
             .Show => r.h = 32.0 + 12.0
             .Listed => { r.tx = a.text_left(r.depth); r.h = 34.0 }

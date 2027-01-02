@@ -197,7 +197,7 @@ fn App.paint_block(mut a: App, r: Row, i: u64, cx: f32, cw: f32, top: f32, edite
     if !edited && prefix_of(block.content).quote { a.frame.rect(x - 12.0, y + 2.0, THREAD, l.height() - 4.0, p.thread) }
     if r.field.len() > 0 && !edited {
         let room = field_label_w(cw - (a.text_left(r.depth)) - a.gutter()) + 10.0
-        let label = TypeStyle { size: a.look.ts.body.size, line: l.line_h, family: .Ui }
+        let label = TypeStyle { line: l.line_h, ..a.look.ts.label }
         let _ = a.say_at(x - room, y, room - 10.0, r.field, label, p.text2)
         if a.typing is .Some(t) { if t.what == (What.BlockField { page: r.page, block: r.parent, name: r.field.clone() }) { a.paint_input(x, y, cw - r.tx - a.gutter(), l.line_h); return } }
         a.frame.hit(x - room, y, cw - r.tx - a.gutter() + room, l.height(), if r.def { Act.DefMenu { page: r.page, name: r.field.clone() } } else { Act.BlockField { page: r.page, block: r.parent, name: r.field.clone() } }, "Change ${r.field}")
@@ -314,7 +314,7 @@ fn App.paint_empty_field(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
     let bx = cx + a.lead() + INDENT * r.depth.to_f32()
     a.frame.icon(bx, middle - 6.0, 12.0, field_icon(r.label), p.bullet)
     let room = field_label_w(cw - (a.text_left(r.depth)) - a.gutter()) + 10.0
-    let label = TypeStyle { size: a.look.ts.body.size, line, family: .Ui }
+    let label = a.look.ts.label
     let _ = a.say_at(x - room, top, room - 10.0, r.label, label, p.text2)
     if a.typing is .Some(t) { if t.what == (What.BlockField { page: r.page, block: r.parent, name: r.label.clone() }) { a.paint_input(x, top, cw - r.tx - a.gutter(), line); return } }
     let over = a.over(x - room, top, cw - r.tx - a.gutter() + room, line)

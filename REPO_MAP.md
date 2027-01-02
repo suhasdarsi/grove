@@ -1,4 +1,4 @@
-<!-- commit: 1357552 -->
+<!-- commit: 5848fe3 -->
 # twig (repo grove) — fast native outliner (Markdown folders; housekeeping in <graph>/grove/)
 
 ## Stack
@@ -56,7 +56,7 @@
 - A built app opens a window unless given `--shot`/`--timing`: check the build succeeded first.
 - Text slices are bytes and trap inside a character: compare `[u8]` when the byte may not be ASCII.
 - `assert` shows values only inside a test body.
-- Interface is always Podkova (`Family.Ui`, 400 and 600 only), notes the font chosen (`Family.Text`), code Paper Mono. `ts.asked` is the size asked for; Podkova is drawn larger. Any of its files gone: the system's font stands in (`App.no_podkova`, `look_for_fonts`).
+- Fonts: notes `Family.Text` (`textFont`), interface `Family.Ui` (`interfaceFont`; empty: the notes', in their slots). Code is Paper Mono. `sized`: each font's sizes; `ts.label`: interface words on a note's line; `ts.asked`: as asked. No Podkova: `look_for_fonts`.
 - Single-row relayout while typing, undoing and redoing words (`rows.blood`, `retype`); `layout_tests` compares it with a full layout.
 - A new page's first block is not yet the page's (`App.blank`): keep or compare a page by `page_doc`, not `doc`.
 - The toolkit drops every key unless a view has its own focus: `Msg.Tick` asks for it, first after the first frame (`turn`).

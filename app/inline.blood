@@ -297,8 +297,12 @@ pub struct Look {
     brackets: bool = false
     /// The notes are in the system's face, whose weights the interface's slots hold.
     system_text: bool = false
-    /// The interface is in the system's face, as Podkova's files are not all there.
+    /// The interface is in the system's face.
     system_ui: bool = false
+    /// The interface is in another font than Podkova, whose titles are smaller and bold.
+    other_ui: bool = false
+    /// The interface is in the notes' font, and takes its slots: the files are not read twice.
+    one_font: bool = false
 }
 
 /// A block's dot, and the widest a note's column is.
@@ -310,7 +314,7 @@ const SLOT_TEXT: u8 = 16
 const SLOT_TEXT_ITALIC: u8 = 20
 const SLOT_TEXT_BOLD_ITALIC: u8 = 21
 const SLOT_CODE: u8 = 28
-/// Podkova for the interface: regular and strong, then the two slanted.
+/// The interface's font where it is not the notes': regular and strong, then the two slanted.
 const SLOT_UI: u8 = 24
 /// How thick a thread is: three clean pixels on a Mac display.
 const THREAD: f32 = 1.5
@@ -319,7 +323,7 @@ fn weight_step(weight: u32) -> u8 { if weight <= 450 { 0 } else if weight <= 550
 
 pub fn Look.face(l: Look, family: Family, weight: u32, italic: bool = false) -> u8 {
     let step = weight_step(weight)
-    match family {
+    match if l.one_font && family == .Ui { Family.Text } else { family } {
         .Ui => if l.system_ui && !italic { step } else { SLOT_UI + (if step >= 2u8 { 1u8 } else { 0u8 }) + (if italic { 2u8 } else { 0u8 }) }
         .Code => SLOT_CODE
         .Text => if italic { if step >= 2u8 { SLOT_TEXT_BOLD_ITALIC } else { SLOT_TEXT_ITALIC } } else if l.system_text { step } else { SLOT_TEXT + step }
@@ -331,7 +335,7 @@ pub fn Look.list(l: Look) -> TypeStyle { TypeStyle { size: l.ts.ui.size + 1.0, l
 
 /// A section's or a list page's title.
 pub fn Look.section(l: Look) -> TypeStyle {
-    if l.system_ui { return TypeStyle { size: l.ts.ui.size + 5.0, line: l.ts.ui.line + 6.0, weight: 600, ..l.ts.ui } }
+    if l.other_ui { return TypeStyle { size: l.ts.ui.size + 5.0, line: l.ts.ui.line + 6.0, weight: 600, ..l.ts.ui } }
     TypeStyle { size: l.ts.ui.size + 8.0, line: l.ts.ui.line + 10.0, weight: 400, ..l.ts.ui }
 }
 

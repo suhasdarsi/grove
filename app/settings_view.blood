@@ -7,17 +7,31 @@ const TABS: [(str, str); 7] = [
     ("General", "settings"), ("Appearance", "text"), ("Shortcuts", "keyboard"), ("Library", "folder"), ("Trash", "trash-2")
     ("Agent", "terminal"), ("About", "info")
 ]
-pub const VERSION: str = "0.36.0"
+pub const VERSION: str = "0.37.0"
 pub const PROJECT_URL: str = "https://github.com/suhasdarsi/grove"
 
-/// The note fonts offered, each drawing a face of its own.
+/// The fonts offered for the notes, each drawing a face of its own.
 const TEXT_FAMILIES: [(str, str); 6] = [
     ("", "Podkova"), ("system-ui", "System (SF Pro)"), ("Paper Mono", "Paper Mono"), ("Charter", "Charter"), ("Georgia", "Georgia"), ("Iowan Old Style", "Iowan Old Style")
 ]
 
-/// The offered choice that draws what a saved font draws. Settings may still say "system-ui", or
-/// "New York", which was offered and drew Charter.
-fn font_choice(saved: str) -> str { match saved { "New York" => "Charter", _ => saved.clone() } }
+/// The fonts a font setting offers. The interface's first is the notes' own, so Podkova has its name
+/// there.
+fn fonts_offered(key: str) -> Vec<(str, str)> {
+    if key != "interfaceFont" { return TEXT_FAMILIES.to_vec() }
+    let out: Vec<(str, str)> = [("", "Same as notes")]
+    for f in TEXT_FAMILIES { let (value, name) = f; out.push((if value.len() == 0 { name.clone() } else { value.clone() }, name.clone())) }
+    out
+}
+
+/// The offered choice that draws what a saved font draws. Settings may still say "New York", a face
+/// of the system's that no program can ask for by name: it was offered, and drew Charter. A name
+/// that is not offered is as none chosen.
+fn font_choice(key: str, saved: str) -> str {
+    let font = if saved == "New York" { "Charter" } else { saved.clone() }
+    for f in fonts_offered(key) { let (value, _) = f; if value == font { return font } }
+    ""
+}
 
 fn set_row(label: str, detail: str, kind: str, buttons: Vec<Button>) -> Row {
     Row { kind: .Set, label: label.clone(), detail: detail.clone(), icon: kind.clone(), buttons: buttons.clone() }
@@ -34,9 +48,9 @@ fn switch(label: str, detail: str, key: str, on: bool, flips: bool) -> Row {
 }
 
 fn drop(label: str, detail: str, key: str, now: str) -> Row {
-    let name = now.clone()
-    let chosen = font_choice(now)
-    for f in TEXT_FAMILIES { let (value, shown) = f; if value == chosen { name = shown.clone() } }
+    let name = ""
+    let chosen = font_choice(key, now)
+    for f in fonts_offered(key) { let (value, shown) = f; if value == chosen { name = shown.clone() } }
     set_row(label, detail, "drop", [Button { label: name, act: Act.Drop { key: key.clone() } }])
 }
 
@@ -91,8 +105,11 @@ fn App.set_appearance(mut a: App, s: Settings, mut rows: Vec<Row>) {
     if !known { steps.push((s.text_size, "${s.text_size} pt")) }
     let text: Vec<Button> = []
     for t in steps { let (n, label) = t; text.push(Button { label: label.clone(), on: n == s.text_size, act: Act.PrefNumber { key: "textSize", n } }) }
+    card("Fonts", [
+        drop("Note font", "Titles and text. Code stays in Paper Mono.", "textFont", s.text_font)
+        drop("Interface font", "Sidebar, tabs, menus, search and Settings.", "interfaceFont", s.face)
+    ], mut rows)
     card("Notes", [
-        drop("Note font", "", "textFont", s.text_font)
         set_row("Text size", "Zoom with ⌘+ or ⌘−. Reset with ⌘0.", "segment", text)
         switch("Show link brackets", "Keep [[brackets]] visible when you’re reading.", "showLinkBrackets", s.brackets, false)
     ], mut rows)

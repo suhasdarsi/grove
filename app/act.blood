@@ -479,11 +479,11 @@ pub fn App.act(mut a: App, act: Act) {
         .AskEmpty => a.ask("Empty Trash?", "${plural(a.trash.len(), "page")} will be deleted for good. This cannot be undone.", "Empty Trash", Act.Do { effect: Effect.EmptyTrash }, 0)
         .Pref { key, value } => {
             match key {
-                "theme" => a.set.theme = value.clone(), "textFont" => a.set.text_font = value.clone(), "start" => a.set.start = value.clone(), _ => {}
+                "theme" => a.set.theme = value.clone(), "textFont" => a.set.text_font = value.clone(), "interfaceFont" => a.set.face = value.clone(), "start" => a.set.start = value.clone(), _ => {}
             }
             a.menu = .None
             a.todo.push(.Keep { key: key.clone(), value: value.clone() })
-            if key == "textFont" { a.todo.push(.Fonts) }
+            if key == "textFont" || key == "interfaceFont" { a.todo.push(.Fonts) }
             a.restyle()
         }
         .PrefFlag { key, on } => {

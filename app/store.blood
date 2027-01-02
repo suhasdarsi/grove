@@ -1279,6 +1279,7 @@ fn App.become(mut a: App, move next: App) {
     next.force_theme = a.force_theme.clone()
     next.m = a.m.clone()
     next.no_podkova = a.no_podkova
+    next.lost_podkova = a.lost_podkova
     a = move next
     a.restyle()
 }

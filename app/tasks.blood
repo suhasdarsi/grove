@@ -46,7 +46,8 @@ const TASK_WIDE: f32 = 554.0
 const TASK_THREAD: f32 = 108.0
 const TASK_BOX: f32 = 124.0
 const TASK_WORDS: f32 = 26.0
-/// Under Today and its tasks, and between later days.
+/// A task of today; the room under today's, and between later days.
+const TODAY_H: f32 = 56.0
 const TODAY_AFTER: f32 = 26.0
 const DAY_GAP: f32 = 14.0
 /// What a tick takes, and its parts: the bead fills the box, the tick is drawn, and the line runs
@@ -254,21 +255,22 @@ fn App.list_tasks(mut a: App, mut rows: Vec<Row>) {
     a.task_lines = move list
 }
 
-/// How tall a row of the list is: told by its group and the width alone, so that a long list is laid
-/// out without reading its words.
+/// How tall a row of the list is: told by its group and the width alone, whatever the font, so that
+/// a long list is laid out without reading its words.
 fn App.task_h(a: App, r: Row) -> f32 {
     let wide = a.tasks_wide()
-    let ui = a.look.ts.ui.line
-    let words = a.look.list().line
     match r.kind {
-        .Task => if a.task_lines[r.at].group == 0 { a.today_style().line + ui + 10.0 } else if wide { words + 12.0 } else { words + ui + 10.0 }
+        .Task => if a.task_lines[r.at].group == 0 { TODAY_H } else if wide { 34.0 } else { 52.0 }
         .TaskDay => {
             let over: f32 = if r.edge == 1u8 { 10.0 } else if r.edge == 2u8 || !wide { TODAY_AFTER } else { DAY_GAP }
-            if wide { over } else if r.edge == 1u8 { over + 5.0 + a.look.section().line + 7.0 } else { over + 5.0 + words + 5.0 }
+            if wide { over } else if r.edge == 1u8 { over + 42.0 } else { over + 32.0 }
         }
-        _ => if r.icon.len() > 0 { 72.0 } else if r.edge == 2u8 { TODAY_AFTER } else if wide { a.today_style().line + ui + 10.0 } else { words + 8.0 }
+        _ => if r.icon.len() > 0 { 72.0 } else if r.edge == 2u8 { TODAY_AFTER } else if wide { TODAY_H } else { 30.0 }
     }
 }
+
+/// Where the middle of a task's words is in its row, which its box and its day are level with.
+fn App.words_middle(a: App, st: TypeStyle, h: f32, one: bool) -> f32 { if one { h / 2.0 } else { (h - st.line - a.look.ts.ui.line) / 2.0 + st.line / 2.0 } }
 
 /// Today's tasks are a step larger than the others.
 fn App.today_style(a: App) -> TypeStyle { let st = a.look.list(); TypeStyle { size: st.size + 1.0, line: st.line + 4.0, ..st } }
@@ -393,7 +395,7 @@ fn App.paint_task_day(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     if wide { if r.edge != 1u8 { a.task_thread(left, top, top + r.h) }; return }
     let today = r.edge == 1u8
     let name = if today { a.look.section() } else { st.weighted(600) }
-    let middle = top + r.h - (if today { 7.0 } else { 5.0 }) - name.line / 2.0
+    let middle = top + r.h - (if today { 22.0 } else { 16.0 })
     let round: f32 = if today { 4.5 } else { 3.0 }
     a.frame.rect(left + 8.5 - round, middle - round, 2.0 * round, 2.0 * round, if today { p.accent } else { p.bullet }, round)
     let x = left + TASK_WORDS
@@ -418,7 +420,7 @@ fn App.paint_task_note(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let wide = a.tasks_wide()
     if r.edge == 2u8 { let _ = a.say_at(left + TASK_WORDS + (if wide { TASK_BOX } else { 0.0 }), top, right - left, r.label, st, p.text2); return }
     if !wide { let _ = a.say_at(left + TASK_WORDS, top, right - left - TASK_WORDS, r.label, st, p.text2); return }
-    let middle = top + 5.0 + a.today_style().line / 2.0
+    let middle = top + a.words_middle(a.today_style(), r.h, false)
     a.paint_stop(left, top, r.h, middle, "Today", true)
     let _ = a.say_at(left + TASK_BOX, middle - st.line / 2.0, right - left - TASK_BOX, r.label, st, p.text2)
 }
@@ -501,8 +503,8 @@ fn App.paint_task(mut a: App, r: Row, left: f32, right: f32, top: f32) {
     let big = t.group == 0
     let one = wide && !big
     let st = if big { a.today_style() } else { a.look.list() }
-    let line = if one { top + (r.h - st.line) / 2.0 } else { top + 5.0 }
-    let middle = line + st.line / 2.0
+    let middle = top + a.words_middle(st, r.h, one)
+    let line = middle - st.line / 2.0
     if wide { if t.head.len() > 0 { a.paint_stop(left, top, r.h, middle, t.head, t.on) } else if t.on { a.task_thread(left, top, top + r.h) } }
     let box = left + (if wide { TASK_BOX } else { 0.0 })
     let x = box + TASK_WORDS
