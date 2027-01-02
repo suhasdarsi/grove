@@ -111,15 +111,19 @@ fn App.is_ticked(a: App, k: Kept) -> bool {
     if k.moved is .Some(m) { !k.off && task_lines(a.doc(k.page), k.block) != m.before } else { false }
 }
 
-/// The ticks of a page's tasks as they were when the page was as undo has just put it back. Places
-/// they have had since are still theirs.
+/// A page's tasks changed here, for undo.
+fn App.ticks_of(a: App, p: u32) -> Vec<Kept> { [k.clone() for k in a.ticked if k.page == p] }
+
+/// The ticks of a page's tasks as they were when the page was as undo has just put it back, in the
+/// list or beside it. Places they have had since are still theirs.
 fn App.put_ticks(mut a: App, p: u32, was: Vec<Kept>) {
-    if a.screen != .Tasks { return }
     a.stale = true
     for i in 0..a.ticked.len() { if a.ticked[i].page == p { a.ticked[i].moved = .None; a.ticked[i].off = false; a.ticked[i].from = 0 } }
     for k in was {
         if !a.has_block(p, k.block) { continue }
-        let now = Kept { from: 0, ..k.clone() }
+        let now = Kept { page: p, from: 0, ..k.clone() }
+        // The page may have another number since.
+        if now.moved.take() is .Some(m) { m.page = p; now.moved = .Some(move m) }
         if a.kept_at(p, k.block) is .Some(i) {
             for t in a.ticked[i].was { if now.place(t) is .None { now.was.push(t.clone()) } }
             a.ticked[i] = move now

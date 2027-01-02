@@ -270,6 +270,89 @@ test "a repeating task moved and then ticked is as it was with both undone, and 
     } }
 }
 
+/// Does this on the page beside the list, then looks at the list again.
+fn Sit.beside_keys(mut h: Sit, keys: [str]) needs { World } { h.a.activate(1); h.go(); for k in keys { h.key(k) }; h.a.activate(0); h.go() }
+
+test "undone and redone on the page beside the list, its ticks are as they were" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/P.md", "- TODO two\n\t- Due: 2026-12-04\n\t- Repeat: every day\n")])?
+        h.a.run("tasks")
+        h.a.open_beside(h.a.page_named("P"), NONE)
+        h.a.activate(0)
+        h.go()
+        let all = h.tasks()
+        let file = h.file("pages/P.md")
+        // Moved and ticked.
+        assert h.pick_day("two", "Dec 18, 2026")
+        let moved = h.tasks()
+        assert h.tick("two")
+        let ticked = h.tasks()
+        h.beside_keys(["Cmd+z", "Cmd+z"])
+        assert h.tasks() == all && h.count() == 1 && h.file("pages/P.md") == file
+        h.beside_keys(["Shift+Cmd+z"])
+        assert h.tasks() == moved && h.count() == 1
+        h.beside_keys(["Shift+Cmd+z"])
+        assert h.tasks() == ticked && h.count() == 0
+        h.beside_keys(["Cmd+z", "Cmd+z"])
+        assert h.tasks() == all
+        // Ticked, undone here and redone there.
+        assert h.tick("two")
+        let done = h.tasks()
+        h.key("Cmd+z")
+        h.beside_keys(["Shift+Cmd+z"])
+        assert h.tasks() == done && h.count() == 0
+        // The tick taken back, and that undone there; then again with words written between.
+        assert h.tick("two")
+        assert h.tasks() == all
+        h.beside_keys(["Cmd+z"])
+        assert h.tasks() == done && h.count() == 0
+        assert h.tick("two")
+        let p = h.a.page_named("P")
+        h.a.activate(1)
+        h.go()
+        h.a.edit_at(p, h.a.doc(p).top[0], 8)
+        h.type("x")
+        h.a.activate(0)
+        h.go()
+        h.key("Cmd+z")
+        h.key("Cmd+z")
+        h.a.focus = .None
+        h.a.activate(0)
+        h.go()
+        assert h.tasks() == done && h.count() == 0
+        clear_folder(home)
+    } }
+}
+
+test "undo does not bring back the ticks of an earlier visit to the list, and a day given ends the notice of a tick" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/P.md", "- TODO two\n\t- Due: 2026-12-04\n\t- Repeat: every day\n- TODO one\n\t- Due: 2026-12-04\n\t- Repeat: every day\n")])?
+        h.a.run("tasks")
+        h.go()
+        assert h.tick("two") && h.tick("one") && h.count() == 0
+        h.page("P")
+        h.a.run("tasks")
+        h.go()
+        assert h.count() == 2
+        h.key("Cmd+z")
+        assert h.count() == 2 && h.tasks().contains("TODO one | P |  | Every day")
+        // Ticked on its page, then given a day in the list.
+        h.page("P")
+        let p = h.a.page_named("P")
+        let b = h.a.doc(p).top[1]
+        h.a.act(Act.Check { page: p, block: b })
+        h.go()
+        assert h.a.notice.starts_with("Done.") && h.a.undoes_task()
+        h.a.run("tasks")
+        h.go()
+        assert h.pick_day("one", "Dec 18, 2026")
+        assert h.a.notice.len() == 0 && !h.a.undoes_task()
+        clear_folder(home)
+    } }
+}
+
 test "every month keeps to the day it is given later" {
     provide { World } { provide { std.sys.Env.Test } {
         let home = made_home()?

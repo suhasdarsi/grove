@@ -514,13 +514,16 @@ SCENES = [
 
 def loadable(app, tmp):
     """The app, or a copy of it that takes the shim: one signed for release loads nothing into
-    itself, and would open its window before the person's eyes."""
-    signed = subprocess.run(["codesign", "-d", "--verbose", app], capture_output=True, text=True).stderr
-    if "runtime" not in (re.search(r"flags=\S+", signed) or [""])[0]:
-        return app
+    itself, and would open its window before the person's eyes. A bundle's copy is also marked as
+    never in the Dock: taken out of it once begun, its window would leave the screen for good."""
     bundle = app.split(".app/")[0] + ".app" if ".app/" in app else app
+    signed = subprocess.run(["codesign", "-d", "--verbose", app], capture_output=True, text=True).stderr
+    if bundle == app and "runtime" not in (re.search(r"flags=\S+", signed) or [""])[0]:
+        return app
     copy = os.path.join(tmp, os.path.basename(bundle))
     subprocess.run(["ditto", bundle, copy], check=True)
+    if bundle != app:
+        subprocess.run(["plutil", "-replace", "LSBackgroundOnly", "-bool", "YES", os.path.join(copy, "Contents/Info.plist")], check=True)
     subprocess.run(["codesign", "--force", "--deep", "--sign", "-", copy], check=True, capture_output=True)
     return copy + app[len(bundle):]
 

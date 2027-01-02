@@ -74,6 +74,7 @@ fn App.follow_task(mut a: App, seen: Option<SeenTasks>, back: bool) -> bool {
     let to = if day.len() == 0 { "No date" } else { a.day_said(day, true) }
     let said = "Moved ${if back { "back " } else { "" }}to ${if to == "Today" || to == "Tomorrow" { grove.core.lower(to) } else { to }}"
     // Its place now is another than an earlier notice says. One about another page's task stays.
+    if a.undo_move is .Some(m) { if m.page == was.page && m.block == block { a.end_moved_notice() } }
     if (if a.undo_day is .Some(m) { m.page == was.page } else { a.moved_said.len() > 0 && a.notice == a.moved_said }) { a.end_moved_notice() }
     a.moved_said = ""
     if !a.in_sight(at) {
