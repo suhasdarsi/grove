@@ -1,0 +1,314 @@
+/// Tasks that come round again: what a `Repeat:` line says, the day after, and moving a task on to
+/// that day when it is ticked. The same line stays a task; `Last done:` keeps the last time.
+namespace grove.app
+
+@derive(Copy, Eq, Show)
+pub enum Turn { Day, Week, Month, Year }
+
+/// Every `n` days, weeks, months or years; or on `days` of the week, from Sunday, 0. `on` is the
+/// day of the month, or 0 for the one the task is due on.
+@derive(Eq)
+pub struct Repeat { turn: Turn, n: u64 = 1, days: Vec<u64> = [], on: u64 = 0 }
+
+/// What the calendar offers, as it is written.
+const REPEATS: [str; 6] = ["every day", "every weekday", "every week", "every 2 weeks", "every month", "every year"]
+
+const MOST_TURNS: u64 = 999
+
+/// Reads what `Repeat:` says, in any case.
+fn read_repeat(text: str) -> Option<Repeat> {
+    let words = std.text.split_whitespace(grove.core.lower(text).replace(",", " "))
+    if words.len() < 2 || words[0] != "every" { return .None }
+    let n: u64 = 1
+    let at: u64 = 1
+    let first = std.bytes.of_str(words[1])[0]
+    if first >= 48u8 && first <= 57u8 {
+        let said = std.text.parse_u64(words[1]) ?? 0
+        if said == 0 || said > MOST_TURNS || words.len() != 3 { return .None }
+        n = said
+        at = 2
+    }
+    let rest = words[at..].to_vec()
+    if rest.len() == 1 {
+        match rest[0] {
+            "day" | "days" => return .Some(Repeat { turn: .Day, n })
+            "week" | "weeks" => return .Some(Repeat { turn: .Week, n })
+            "month" | "months" => return .Some(Repeat { turn: .Month, n })
+            "year" | "years" => return .Some(Repeat { turn: .Year, n })
+            "weekday" => if at == 1 { return .Some(Repeat { turn: .Week, days: [1, 2, 3, 4, 5] }) }
+            _ => {}
+        }
+    }
+    if at == 2 { return .None }
+    if rest.len() == 4 && rest[0] == "month" && rest[1] == "on" && rest[2] == "the" {
+        let s = rest[3].clone()
+        if s.len() < 3 || !s.is_char_boundary(s.len() - 2) { return .None }
+        let on = std.text.parse_u64(s[..s.len() - 2]) ?? 0
+        return if on > 0 && on <= 31 && s == nth(on) { .Some(Repeat { turn: .Month, on }) } else { .None }
+    }
+    let days: Vec<u64> = []
+    for w in rest {
+        let found = false
+        for d in 0..7u64 { let name = grove.core.lower(WEEKDAYS[d]); if w == name || w == name[..3] { found = true; if !days.contains(d) { days.push(d) } } }
+        if !found { return .None }
+    }
+    days.sort()
+    .Some(Repeat { turn: .Week, days: move days })
+}
+
+/// A day of the month as it is said: "31st".
+fn nth(n: u64) -> str { "$n${if n % 100 >= 11 && n % 100 <= 13 { "th" } else { match n % 10 { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" } }}" }
+
+/// The repeat in words: "Every week".
+fn Repeat.label(r: Repeat) -> str {
+    if r.days == [1u64, 2, 3, 4, 5] { return "Every weekday" }
+    if r.days.len() == 1 { return "Every ${WEEKDAYS[r.days[0]]}" }
+    if r.days.len() > 1 { return "Every ${std.text.join([WEEKDAYS[d][..3].clone() for d in r.days], ", ")}" }
+    let what = match r.turn { .Day => "day", .Week => "week", .Month => "month", .Year => "year" }
+    if r.on > 0 { return "Every month on the ${nth(r.on)}" }
+    if r.n == 1 { "Every $what" } else { "Every ${r.n} ${what}s" }
+}
+
+/// The first day of the repeat after both the day it is due, if any, and today: days missed are
+/// passed over, and one done early does not come back on the same day.
+fn Repeat.next(r: Repeat, due: str, today: str) -> str {
+    let start = if due.len() > 0 { due.clone() } else { today.clone() }
+    let from = day_number(start)
+    let after = std.num.max(from, day_number(today))
+    if r.days.len() > 0 {
+        // Day 0 of the count was a Thursday.
+        for k in 1..8i64 { if r.days.contains(((after + k + 4) % 7).to_u64()) { return day_iso(after + k) } }
+    }
+    if r.turn == .Day || r.turn == .Week {
+        let step = r.n.to_i64() * (if r.turn == .Week { 7 } else { 1 })
+        return day_iso(from + ((after - from) / step + 1) * step)
+    }
+    let step = r.n.to_i64() * (if r.turn == .Year { 12 } else { 1 })
+    let (y, m, d) = day_parts(start)
+    let (ay, am, _) = day_parts(day_iso(after))
+    let first = y * 12 + m.to_i64() - 1
+    let on = if r.on > 0 { r.on } else { d }
+    let k = (ay * 12 + am.to_i64() - 1 - first) / step
+    loop {
+        let day = day_of_month(first + k * step, on)
+        if day_number(day) > after { return day }
+        k += 1
+    }
+}
+
+fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// A day of a month, counted in months, or its last where it has not that many.
+fn day_of_month(months: i64, on: u64) -> str {
+    let first = "${months / 12}-${two(months % 12 + 1)}-01"
+    let next = "${(months + 1) / 12}-${two((months + 1) % 12 + 1)}-01"
+    let last = day_number(next) - day_number(first)
+    day_iso(day_number(first) + std.num.min(on.to_i64(), last) - 1)
+}
+
+/// A day written the way another was: a date, a day's name or a link to one.
+fn day_like(was: str, day: str, format: str) -> str {
+    let v = grove.core.trim(was).to_owned()
+    let linked = v.starts_with("[[") && v.ends_with("]]") && v.len() >= 4
+    let inner = if linked { v[2..v.len() - 2].clone() } else { v }
+    let out = day.clone()
+    if linked { out = grove.core.journal_name(day, format) ?? day }
+    let ways: Vec<str> = [format.clone()]
+    if linked { for f in grove.core.DATE_FORMATS { ways.push(f.clone()) }; for f in grove.core.PLAIN_FORMATS { ways.push(f.clone()) } }
+    for f in ways {
+        if grove.core.read_journal_name(inner, f) is .None { continue }
+        out = grove.core.journal_name(day, f) ?? day
+        break
+    }
+    if linked { "[[$out]]" } else { out }
+}
+
+// ---- the days as they are said
+
+/// A day that is coming, or any other: "Tomorrow", "Friday", "Jan 15", "Jan 15, 2028". Seven days
+/// on has today's own name, so it is a date.
+fn App.day_said(a: App, day: str, long: bool = false) -> str {
+    let ahead = day_number(day) - day_number(a.today)
+    if ahead == 0 { return "Today" }
+    if ahead == 1 { return "Tomorrow" }
+    if ahead > 1 && ahead < 7 { return weekday(day) }
+    let (y, m, d) = day_parts(day)
+    let month = if long { MONTHS[m - 1].clone() } else { MONTHS[m - 1][..3].clone() }
+    if day[..4] == a.today[..4] { "$month $d" } else { "$month $d, $y" }
+}
+
+fn App.next_said(a: App, day: str, long: bool = false) -> str {
+    let said = a.day_said(day, long)
+    if said == "Tomorrow" { "Next tomorrow" } else { "Next on $said" }
+}
+
+// ---- moving a task on
+
+/// The lines of a task that a tick changes, whole and as they are written.
+@derive(Eq)
+pub struct TaskLines { marker: str, due: Option<str>, done: Option<str> }
+
+/// A task moved on to its next day, and what takes it back. `read` is the reading its page was of.
+@derive(Eq)
+pub struct MovedOn { page: u32, block: u32, before: TaskLines, after: TaskLines, next: str, read: u64 }
+
+const LAST_DONE: str = "Last done"
+
+/// Where a task has a value: the child, or with no child the number of the property.
+fn line_at(d: grove.core.Doc, b: u32, name: str) -> Option<(u32, u64)> {
+    for c in d.children(b) { if grove.core.read_field(grove.core.first_line(d.at(c).content).to_owned()) is .Some(f) { if grove.core.same_name(f.name, name) { return .Some((c, 0)) } } }
+    for i in 0..d.at(b).props.len() { if grove.core.same_name(d.at(b).props[i].key, name) { return .Some((NONE, i)) } }
+    .None
+}
+
+fn line_of(d: grove.core.Doc, b: u32, name: str) -> Option<str> {
+    let .Some(at) = line_at(d, b, name) else { return .None }
+    let (c, i) = at
+    .Some(if c != NONE { d.at(c).content.clone() } else { "${d.at(b).props[i].key}:: ${d.at(b).props[i].value}" })
+}
+
+fn task_lines(d: grove.core.Doc, b: u32) -> TaskLines { TaskLines { marker: d.at(b).marker.clone(), due: line_of(d, b, "Due"), done: line_of(d, b, LAST_DONE) } }
+
+/// Puts a line back as it was, or takes it away when there was none.
+fn put_line(mut d: grove.core.Doc, b: u32, name: str, was: Option<str>) fails { grove.core.Error } {
+    let .Some(line) = was else { d.clear_block_field(b, name)?; return }
+    let .Some(at) = line_at(d, b, name) else { return }
+    let (c, i) = at
+    if c != NONE { d.set_content(c, line) } else { d.set_property(d.path_of(b) ?? [], i.to_i64(), line)? }
+}
+
+fn put_marker(mut d: grove.core.Doc, b: u32, to: str) {
+    let text = d.at(b).content.clone()
+    d.set_content(b, "$to${text[marker(text).len()..]}")
+}
+
+/// Writes a value of a task: in the line it has, else in a new one after the line `after`.
+fn put_after(mut d: grove.core.Doc, b: u32, name: str, value: str, after: str, mut defs: grove.core.Defs) fails { grove.core.Error } {
+    if line_at(d, b, name) is .None { if line_at(d, b, after) is .Some(at) {
+        let (c, _) = at
+        let kids = d.children(b).to_vec()
+        for i in 0..kids.len() {
+            if kids[i] != c { continue }
+            d.append_field(b, name, value)
+            let line = d.children(b)[kids.len()]
+            d.remove_child(b, kids.len())
+            d.insert_child(b, i + 1, line)
+            return
+        }
+    } }
+    d.set_block_field(b, name, value, mut defs)?
+}
+
+fn put_repeat_line(mut d: grove.core.Doc, b: u32, value: str, mut defs: grove.core.Defs) fails { grove.core.Error } { put_after(mut d, b, "Repeat", value, "Due", mut defs)? }
+
+/// The repeat of a task, where it has one that can be read.
+fn App.repeat_of(a: App, p: u32, b: u32) -> Option<Repeat> {
+    let d = a.doc(p)
+    if d.at(b).pre { return .None }
+    read_repeat(child_value(d, b, "Repeat", "repeat"))
+}
+
+/// Ticks a task that repeats: its line stays a task, due on the next day. None when the page could
+/// not be changed, which is said.
+fn App.move_on(mut a: App, p: u32, b: u32, r: Repeat) -> Option<MovedOn> {
+    let d = a.doc(p)
+    let before = task_lines(d, b)
+    let was = child_value(d, b, "Due", "due")
+    let next = r.next(grove.core.date_of(was, a.g.format) ?? "", a.today)
+    let due = day_like(was, next, a.g.format)
+    let today = a.today.clone()
+    let defs = a.g.defs()
+    a.cur = p
+    let m = before.marker.clone()
+    let done = a.change({ mut d => try {
+        // LATER is another word for what is still to do.
+        if m != "TODO" && m != "LATER" { put_marker(mut d, b, "TODO") }
+        d.set_block_field(b, "Due", due, mut defs)?
+        put_after(mut d, b, LAST_DONE, today, "Repeat", mut defs)?
+        ""
+    } catch { e => e.message.clone() } })
+    a.edit_on(p, b, m)
+    if !done { return .None }
+    .Some(MovedOn { page: p, block: b, after: task_lines(a.doc(p), b), before: move before, next, read: a.files[p.to_u64()].read })
+}
+
+/// What is written stays written after its task's lines were changed under it.
+fn App.edit_on(mut a: App, p: u32, b: u32, was: str) {
+    let .Some(e) = a.edit.clone() else { return }
+    if e.page != p { return }
+    if !a.has_block(p, e.block) { a.edit = .None; a.stale = true; return }
+    let caret = e.input.caret
+    if e.block == b && caret >= was.len() { caret = caret + a.block(p, b).marker.len() - was.len() }
+    a.reread(std.num.min(caret, a.text_of(p, e.block).len()))
+}
+
+/// Takes the tick off a task that was moved on: its lines are as they were before. What was changed
+/// since is left, and that is said.
+fn App.take_back(mut a: App, m: MovedOn) -> bool {
+    let (p, b) = (m.page, m.block)
+    if !a.has_block(p, b) || task_lines(a.doc(p), b) != m.after { a.say("This task was changed after it was ticked, so it was left as it is."); return false }
+    a.cur = p
+    let w = m.before.clone()
+    let done = a.change({ mut d => try {
+        if w.marker != d.at(b).marker { put_marker(mut d, b, w.marker) }
+        put_line(mut d, b, "Due", w.due)?
+        put_line(mut d, b, LAST_DONE, w.done)?
+        ""
+    } catch { e => e.message.clone() } })
+    a.edit_on(p, b, m.after.marker)
+    done
+}
+
+/// Says on a page that a task was done and when it comes back, with what takes that back.
+fn App.say_moved(mut a: App, m: MovedOn) {
+    a.say("Done. ${a.next_said(m.next)}")
+    a.undo_move = .Some(m.clone())
+    if a.lasting.len() == 0 { a.notice_until = a.now + UNDO_MS }
+    // A screen reader hears it once, with the month in full.
+    a.told.notice = a.notice.clone()
+    a.tell("Done. ${a.next_said(m.next, true)}", true)
+}
+
+/// Undo on that notice.
+fn App.undo_moved(mut a: App) {
+    let .Some(m) = a.undo_move.clone() else { return }
+    a.undo_move = .None
+    a.notice = ""
+    a.notice_until = 0
+    // Read again since, its blocks are numbered anew.
+    if a.files[m.page.to_u64()].read != m.read { a.say("The page changed on disk, so the task was left as it is."); return }
+    if a.take_back(m) { a.tell("Undone", true) }
+}
+
+// ---- setting a repeat
+
+/// What the calendar says of a task's repeat.
+fn App.repeat_said(a: App, p: u32, b: u32) -> str {
+    let text = child_value(a.doc(p), b, "Repeat", "repeat")
+    if read_repeat(text) is .Some(r) { r.label() } else if text.len() > 0 { text } else { "Never" }
+}
+
+/// The repeats there are to choose, the one in use ticked.
+fn App.repeat_items(a: App, p: u32, b: u32) -> Vec<MenuItem> {
+    let text = child_value(a.doc(p), b, "Repeat", "repeat")
+    let now = read_repeat(text)
+    let items: Vec<MenuItem> = [MenuItem { label: "Never", on: text.len() == 0, act: Act.PutRepeat { page: p, block: b, text: "" } }]
+    for t in REPEATS {
+        let .Some(r) = read_repeat(t) else { continue }
+        // On which day of the month is the calendar's to say.
+        let on = if now is .Some(n) { n == r || r.turn == .Month && n.turn == .Month && n.n == 1 } else { false }
+        items.push(MenuItem { label: r.label(), on, act: Act.PutRepeat { page: p, block: b, text: t.clone() } })
+    }
+    items
+}
+
+/// Writes how often a task comes round, or that it does not. With no day yet it is due today.
+fn App.put_repeat(mut a: App, p: u32, b: u32, text: str) {
+    if !a.has_block(p, b) { return }
+    let now = due_day(a.doc(p), b, a.g.format)
+    let day = if now.len() > 0 { now.clone() } else { a.today.clone() }
+    let (_, _, d) = day_parts(day)
+    // The day would drift after February otherwise.
+    let line = if text == "every month" && d > 28 { "every month on the ${nth(d)}" } else { text.clone() }
+    a.date_task(p, b, if text.len() > 0 && now.len() == 0 { .Some(day) } else { .None }, .Some(line))
+}

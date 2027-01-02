@@ -508,6 +508,14 @@ fn App.take_completion(mut a: App, m: Menu, i: u64) {
                 return
             }
             let (text, at, more) = a.slash("${s[..m.from - 1]}$tail", m.from - 1, item.label)
+            if item.label == "DONE" { if a.edit.clone() is .Some(e) { if a.repeat_of(e.page, e.block) is .Some(r) {
+                // One that repeats is done as its box does it: only what was typed for this goes.
+                if a.edit.take() is .Some(e) { e.input = Input.at("${s[..m.from - 1]}$tail", m.from - 1, m.from - 1); a.edit = .Some(move e) }
+                a.sync(was_at)
+                a.stale = true
+                if a.move_on(e.page, e.block, r) is .Some(moved) { a.say_moved(moved) }
+                return
+            } } }
             if a.edit.take() is .Some(e) { e.input = Input.at(move text, at, at); a.edit = .Some(move e) }
             a.sync(was_at)
             a.stale = true
@@ -610,6 +618,7 @@ pub fn App.menu_key(mut a: App, k: Key) -> bool {
             return true
         }
         if k.bare() && k.name == "Enter" && m.part > 0 { let all = a.calendar_parts(m); a.act(all[std.num.min(m.part, all.len()) - 1].act); return true }
+        if k.bare() && m.due && m.part > 0 && a.walk_parts(m, k.name) { return true }
         if k.bare() {
             if m.part > 0 && (k.name == "Left" || k.name == "Right" || k.name == "Up" || k.name == "Down") { if a.menu.take() is .Some(now) { now.part = 0; a.menu = .Some(move now) } }
             match k.name {
@@ -949,12 +958,34 @@ pub fn App.open_calendar(mut a: App, p: u32, b: u32, name: str, month: str) {
 }
 
 fn App.turn_month(mut a: App, by: i64) {
+    a.shut_to(0)
     if a.menu.take() is .Some(m) {
         let first = day_number(m.month)
         let to = day_iso(if by < 0 { first - 1 } else { first + 31 })
         m.month = "${to[..8]}01"
         a.menu = .Some(move m)
     }
+}
+
+/// The arrows on what a due calendar has over and under its days: along the days by name, down into
+/// the month from the last and from the repeat up into it, and → opens the repeats.
+fn App.walk_parts(mut a: App, m: Menu, k: str) -> bool {
+    let all = a.calendar_parts(m)
+    let id = all[std.num.min(m.part, all.len()) - 1].id.clone()
+    let to = m.part
+    match k {
+        "Right" if id == "Repeat" => { a.open_sub(0, 0); return true }
+        "Left" | "Right" if id != "The month before" && id != "The month after" => return true
+        "Down" if id == "Repeat" => return true
+        "Up" if id == "Today" => return true
+        "Up" if id == "Tomorrow" || id == "Next week" || id == "No date" => to -= 1
+        "Down" if id == "Today" || id == "Tomorrow" || id == "Next week" => to += 1
+        "Up" | "Down" => to = 0
+        _ => return false
+    }
+    if a.menu.take() is .Some(now) { now.part = to; a.menu = .Some(move now) }
+    if to == 0 && m.at == 0 { a.walk_days(0) }
+    true
 }
 
 /// Moves the day the keys are on, into other months. The first press puts it on the day shown,
@@ -987,6 +1018,7 @@ pub fn month_days(first: str) -> Vec<str> {
 }
 
 pub fn App.pick_day(mut a: App, day: str) {
+    a.shut_to(0)
     let .Some(m) = a.menu.clone() else { return }
     a.menu = .None
     if m.due { a.put_due(m.page, m.block, day) } else if m.name.len() == 0 { let p = a.day(day); a.open_page(p) } else { a.set_field(m.page, m.block, m.name, day, false) }

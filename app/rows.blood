@@ -6,8 +6,8 @@ pub enum RowKind {
     Title, Tags, Field, PageText, Day, Block, Prop, Empty, Refs, Unlinked, RefPage, QueryHead, QueryNote, Result, Group, Gap
     /// The lists: a title, a line to filter by, a page or tag, one that was deleted, and nothing found.
     ListTitle, Show, Search, Listed, Deleted, Blank
-    /// An open task of any page.
-    Task
+    /// An open task of any page; the day tasks are due over them; and what is said where there is none.
+    Task, TaskDay, TaskNote
     /// A tag's results.
     TagTitle, Tools, TableHead, TableRow, NewNote
     /// A tag's definition, in the sidebar.
@@ -992,7 +992,7 @@ pub fn App.layout(mut a: App) {
                 r.h = if restoring { if narrow { 108.0 } else { 74.0 } } else if narrow { 72.0 } else { 40.0 }
             }
             .Blank => r.h = 56.0
-            .Task => r.h = if w - 2.0 * a.gutter() < TASK_WIDE { 52.0 } else { 34.0 }
+            .Task | .TaskDay | .TaskNote => r.h = a.task_h(r)
             .TagTitle => { r.ty = 20.0; r.h = 20.0 + 34.0 + 14.0 }
             .Tools => r.h = 39.0
             .NewNote => r.h = if a.typing is .Some(t) { if t.problem.len() > 0 { 70.0 } else { 46.0 } } else { 46.0 }

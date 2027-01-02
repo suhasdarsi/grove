@@ -112,6 +112,7 @@ fn typed_text(a: App) -> str { if a.edit is .Some(e) { e.input.text.clone() } el
 /// PAGE against`, `rest` to stay open for its memory to be read, or `keys:N` to type N keys and end.
 fn time_against(page: str, what: str) needs { World, ui.WindowHost, NativeSys } fails { grove.core.Error } {
     if what == "search" { return time_search(page)? }
+    if what == "tasks" { return time_tasks()? }
     let app = match try launch() { .Ok(a) => move a, .Err(e) => fail e.clone() }
     let s = Shown { app: move app, still: true }
     let r = ui.app.Runner.open_headless<Win, Msg>()
@@ -237,5 +238,49 @@ fn time_search(words: str) needs { World, ui.WindowHost, NativeSys } fails { gro
         let lines = if s.app.menu is .Some(m) { m.items.len() } else { 0 }
         std.sys.Stdio.eprintln("search_us=${finds[7]} least_us=${finds[0]} most_us=${finds[14]} draw_us=${middle(move draws)} lines=$lines words=$q")
     }
+    end_jobs(move jobs)
+}
+
+/// Times Open tasks: coming to it, a step of the wheel down and up it, and a tick, each to its drawn
+/// frame: `--timing any tasks`.
+fn time_tasks() needs { World, ui.WindowHost, NativeSys } fails { grove.core.Error } {
+    let app = match try launch() { .Ok(a) => move a, .Err(e) => fail e.clone() }
+    let s = Shown { app: move app, still: true }
+    let r = ui.app.Runner.open_headless<Win, Msg>()
+    defer r.close()
+    r.set_quit_policy(.Explicit)
+    r.set_idle_wait_ms(0)
+    let folder = fonts_dir()
+    set_fonts(mut r, mut s.app, folder)
+    let jobs = Jobs {}
+    let opens: Vec<i64> = []
+    for _ in 0..15 {
+        s.app.run("journals")
+        turn(mut r, mut s, mut jobs, folder)
+        frame(mut r, mut s)
+        let a = now_us()
+        s.app.run("tasks")
+        turn(mut r, mut s, mut jobs, folder)
+        frame(mut r, mut s)
+        opens.push(now_us() - a)
+    }
+    let scrolls: Vec<i64> = []
+    for i in 0..200 {
+        let a = now_us()
+        s.app.wheel(600.0, if i < 100 { -90.0 } else { 90.0 })
+        turn(mut r, mut s, mut jobs, folder)
+        frame(mut r, mut s)
+        scrolls.push(now_us() - a)
+    }
+    let ticks: Vec<i64> = []
+    s.app.key(read_key("Down"))
+    for _ in 0..20 {
+        let a = now_us()
+        s.app.text(" ")
+        turn(mut r, mut s, mut jobs, folder)
+        frame(mut r, mut s)
+        ticks.push(now_us() - a)
+    }
+    std.sys.Stdio.eprintln("open_us=${middle(move opens)} scroll_us=${middle(move scrolls)} tick_us=${middle(move ticks)} typed=${s.app.screen == .Tasks}")
     end_jobs(move jobs)
 }

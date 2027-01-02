@@ -21,6 +21,7 @@ fn App.made_menu(mut a: App, act: Act) -> Option<Menu> {
     let m = Menu { kind: .List, made: act.clone() }
     match act {
         .TagMenu { name } => m.items = a.tag_items(name)
+        .RepeatMenu { page, block } => { m.w = 190.0; m.items = a.repeat_items(page, block) }
         .ColorMenu { name } => m.items = a.color_items(name)
         .TagOptions { page } => m.items = a.tag_option_items(page)
         .DefMenu { page, name } => { m.of = a.name(page); m.items = a.field_items(page, name) }
@@ -63,6 +64,9 @@ fn Menu.next(m: Menu, down: bool) -> u64 {
     m.at
 }
 
+/// Whether the menu beside this one is that of its row `i`: a calendar has only the one.
+fn Menu.opened(m: Menu, i: u64) -> bool { m.kind == .Calendar || m.at == i }
+
 fn Menu.depth(m: Menu) -> u64 { m.over.len() }
 
 /// Goes back to the menu `level` deep, on the row that had opened the next.
@@ -81,7 +85,7 @@ fn App.open_sub(mut a: App, level: u64, i: u64) {
     if i >= m.items.len() || !m.items[i].opens() || m.items[i].off { return }
     let .Some(sub) = a.made_menu(m.items[i].sub) else { return }
     let over = m.over.clone()
-    m.at = i
+    if m.kind == .Calendar { m.part = a.repeat_part(m) } else { m.at = i }
     m.wheeled = true
     m.over = []
     over.push(move m)
@@ -100,7 +104,7 @@ fn App.row_under(a: App) -> Option<(u64, u64)> {
 /// pointer that moved does either: the keys may have gone elsewhere under one at rest.
 fn App.step_hover(mut a: App) {
     let .Some(m) = a.menu.clone() else { a.hover = Hover {}; return }
-    if m.kind != .List { return }
+    if m.kind != .List && !m.due { return }
     let on = a.row_under()
     if a.tips.moved || on != a.hover.on {
         let moved = a.tips.moved
@@ -112,7 +116,7 @@ fn App.step_hover(mut a: App) {
             let deeper = level < m.depth()
             let menu = if deeper { m.over[level].clone() } else { m.clone() }
             let wants = i < menu.items.len() && menu.items[i].opens() && !menu.items[i].off
-            if deeper { a.hover.due = if menu.at == i { STAYS } else { a.now + SUB_SHUT } }
+            if deeper { a.hover.due = if menu.opened(i) { STAYS } else { a.now + SUB_SHUT } }
             else if !wants { a.hover.due = STAYS } else if entered || a.hover.due == STAYS { a.hover.due = a.now + SUB_OPEN }
         } else { a.hover.due = STAYS }
     }
@@ -127,7 +131,7 @@ fn App.step_hover(mut a: App) {
 /// Chooses a row of a menu that has another open beside it.
 fn App.pick_in(mut a: App, level: u64, i: u64) {
     let .Some(m) = a.menu.clone() else { return }
-    if level < m.depth() { if m.over[level].at == i { return }; a.shut_to(level) }
+    if level < m.depth() { if m.over[level].opened(i) { return }; a.shut_to(level) }
     a.pick(i)
 }
 

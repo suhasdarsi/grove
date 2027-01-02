@@ -150,10 +150,12 @@ fn found_from(runs: Vec<Run>, letters: Vec<Letter>, room: f32, dots: f32) -> u64
 }
 
 /// Draws the line in `room`. Its icons are never cut, and code or a reference that is ends in "…"
-/// on its own ground. Answers how much of the room it took.
-fn App.paint_found(mut a: App, x0: f32, top: f32, h: f32, room: f32, runs: Vec<Run>, q: str, chosen: bool) -> f32 {
+/// on its own ground. `size` is that of its words where they are larger than a list's. Answers how
+/// much of the room it took.
+fn App.paint_found(mut a: App, x0: f32, top: f32, h: f32, room: f32, runs: Vec<Run>, q: str, chosen: bool, size: f32 = 0.0) -> f32 {
     let p = a.look.pal
     let st = a.look.list()
+    if size > 0.0 { st.size = size }
     let ui = a.look.face(.Ui, 400)
     let table = a.m.table(ui, st.size)
     let dots = a.m.cluster(table, "…")

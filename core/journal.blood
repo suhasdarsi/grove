@@ -8,7 +8,7 @@ pub const DEFAULT_TITLE_FORMAT: str = "MMM do, yyyy"
 pub const DATE_FORMATS: [str; 9] = ["MMM do, yyyy", "MMMM do, yyyy", "EEEE, MMMM do, yyyy", "EEE, MMM do, yyyy", "do MMM yyyy", "yyyy-MM-dd", "MM/dd/yyyy", "dd-MM-yyyy", "yyyy/MM/dd"]
 
 /// How a day is also written, though no title is: "Dec 4, 2026", as dates on the screen are.
-priv const PLAIN_FORMATS: [str; 3] = ["MMM d, yyyy", "MMMM d, yyyy", "EEEE, MMMM d, yyyy"]
+pub const PLAIN_FORMATS: [str; 3] = ["MMM d, yyyy", "MMMM d, yyyy", "EEEE, MMMM d, yyyy"]
 
 /// `YYYY-MM-DD` as a date.
 pub fn read_date(date: str) -> std.time.Date fails { Error } {

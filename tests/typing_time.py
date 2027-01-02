@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """How long opening a page, typing one character and scrolling a step take, on pages of
-many sizes; and opening a day, Enter on it and launch, in a folder with many links to days.
+many sizes; opening a day, Enter on it and launch, in a folder with many links to days; and
+opening, scrolling and ticking in a long list of open tasks.
 
 Builds the release app into a new folder (so a stale program is never run: it would not know
 --timing and would open a window), then runs it headless with a temporary HOME and notes.
-Fails when typing on a long page is slow, or a day costs much more than a page. Run it from the repository root with blood on the PATH.
+Fails when typing on a long page is slow, a day costs much more than a page, or a long list of
+tasks scrolls much slower than a short one. Run it from the repository root with blood on the PATH.
 """
 import datetime
 import os
@@ -22,6 +24,9 @@ MOST_MORE_MS = 2.0
 DAY_MORE_MS = 8.0
 LAUNCH_MORE_MS = 40.0
 DAYS = 1_400
+# Open tasks: how many, and how much longer a step of scrolling may take in the longest list.
+TASKS = [200, 5_000]
+TASKS_MORE_MS = 2.0
 
 
 def notes(folder, blocks):
@@ -62,12 +67,41 @@ def dated_notes(folder, dates):
             f.write("- a note of the day\n" * 6)
 
 
-def timed(app, graph, home, page, what):
+def task_notes(folder, count):
+    """Tasks of every kind, 20 on a page, due from ten days ago to some months ahead, or never."""
+    os.makedirs(folder + "/pages")
+    os.makedirs(folder + "/journals")
+    today = datetime.date.today()
+    for p in range(count // 20):
+        with open(f"{folder}/pages/Page {p}.md", "w") as f:
+            for n in range(p * 20, p * 20 + 20):
+                f.write(f"- {('TODO', 'DOING', 'WAITING')[n % 7 % 3]} {'[#A] ' if n % 5 == 0 else ''}task {n} with [[a link]] and #tag\n")
+                if n % 4:
+                    f.write(f"\t- Due: {today + datetime.timedelta(days=n * 7 % 90 - 10)}\n")
+                if n % 9 == 1:
+                    f.write("\t- Repeat: every week\n")
+
+
+def tasks(app, tmp):
+    """Open tasks: coming to it, a step of the wheel, and a tick."""
+    steps = {}
+    for n in TASKS:
+        graph = os.path.join(tmp, f"tasks{n}")
+        task_notes(graph, n)
+        runs = [timed(app, graph, os.path.join(tmp, f"home-tasks{n}"), "any", f"{n} tasks", "tasks") for _ in range(3)]
+        ms = {k: min(r[k] for r in runs) for k in runs[0]}
+        steps[n] = ms["scroll"]
+        print(f"{n:>7} tasks: open {ms['open']:6.2f} ms   scroll {ms['scroll']:5.2f} ms   tick {ms['tick']:5.2f} ms")
+    if steps[max(TASKS)] - steps[min(TASKS)] > TASKS_MORE_MS:
+        sys.exit("a long list of tasks scrolls slowly")
+
+
+def timed(app, graph, home, page, what, *more):
     """What one run with --timing measured, in milliseconds."""
     os.makedirs(home, exist_ok=True)
     env = {"HOME": home, "PATH": "/usr/bin:/bin", "TMPDIR": home, "GROVE_GRAPH": graph,
            "GROVE_NO_OPEN": "1", "GROVE_FONTS": os.path.abspath("app/fonts")}
-    done = subprocess.run([app, "--timing", page], env=env, capture_output=True, text=True, timeout=600)
+    done = subprocess.run([app, "--timing", page, *more], env=env, capture_output=True, text=True, timeout=600)
     found = dict(re.findall(r"(\w+)=(\w+)", done.stderr))
     if done.returncode != 0 or found.get("typed") != "true":
         sys.exit(f"{what}: the run failed: {done.stderr[-600:]}")
@@ -113,6 +147,7 @@ def main():
             print(f"{n:>7} blocks: open {ms['open']:8.1f} ms   key {ms['key']:6.2f} ms "
                   f"(edit {ms['edit']:.2f})   draw {ms['draw']:5.2f} ms   scroll {ms['scroll']:5.2f} ms   screen reader {ms['read']:5.2f} ms")
         days(app, tmp)
+        tasks(app, tmp)
     most, least = keys[max(keys)], keys[min(keys)]
     if most > MOST_MS or most - least > MOST_MORE_MS:
         sys.exit(f"typing is slow on a long page: {most:.1f} ms against {least:.1f} ms")

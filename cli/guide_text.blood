@@ -69,6 +69,10 @@ standard error with a non-zero exit status.
 - An open task with a `Due: 2026-12-05` child (or a journal link such as
   `Due: [[Dec 5th, 2026]]`) shows on Today from that day, tagged or not. Don't write an Action Item block or
   tag for it: Twig gathers these itself.
+- A task with a `Repeat: every week` child (`every day`, `every 3 days`,
+  `every Mon, Thu`, `every month on the 31st`) comes round again. When it is
+  done, keep it `TODO`, give its `Due:` the next day and set `Last done:` to
+  today. Marking it `DONE` ends it.
 - Headings are `- ## Heading`. Bold `**x**`, italic `*x*`, code `` `x` ``,
   strikethrough `~~x~~`, highlight `==x==`.
 - Journal days live in `journals/YYYY_MM_DD.md`; other pages in

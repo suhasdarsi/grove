@@ -117,11 +117,15 @@ backup since deletions can also sync.
   through TODO, DOING and DONE; clicking the box ticks it.
 - Priorities `[#A]`, `[#B]` and `[#C]`.
 - `/due` opens a calendar and writes the day as the task's `Due:` line; it
-  changes or clears one already there, and makes a plain block a task.
+  changes or clears one already there, and makes a plain block a task. Under
+  the month, **Repeat** makes the task come round again.
+- A task with a `Repeat:` line (`every day`, `every weekday`, `every 2 weeks`,
+  `every Mon, Thu`, `every month on the 31st`, `every year`) is not done for good
+  when it is ticked: its `Due:` moves to the next day, and `Last done:` says when.
 - **Open tasks**, in the sidebar, lists every task not done on any page or
-  journal: overdue, today, later, and with no date. Tick one there and it is
-  ticked on its own page; it stays on the list, struck through, until you
-  leave it. A `Due:` Twig cannot read as a day puts its task under No date.
+  journal, by day: today with what is late, each later day, then no date. Tick
+  one there and it is ticked on its own page; it stays on the list, struck
+  through, until you leave it. `D`, or the calendar on its row, changes its day. A `Due:` Twig cannot read as a day puts its task under No date.
 
 ### Supertags
 
