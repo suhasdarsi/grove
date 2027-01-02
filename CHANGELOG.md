@@ -4,6 +4,29 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Interface font** in Settings, Appearance: the font of the sidebar, tabs,
+  menus, search, Settings, lists and notices. It is **Same as notes** unless
+  you choose one, so changing **Note font** now changes the whole app. To keep
+  the interface in Podkova, choose it there.
+
+### Changed
+
+- Page, day and tag titles, and the words in diagrams, are in the note font.
+  They were always in Podkova.
+- In a font other than Podkova the interface has sizes of its own, so nothing
+  is larger than it should be.
+- When Podkova is missing, the notice says which part is without it, and says
+  nothing when neither part uses it.
+
+### Fixed
+
+- A saved font that Twig does not offer is drawn and shown as the default. It
+  stays in the settings file.
+
 ## [0.36.0] - 2027-01-01
 
 Twig has a new look, and what you type is never lost when a page changes on

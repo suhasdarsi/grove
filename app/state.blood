@@ -358,6 +358,8 @@ pub struct App {
     pub frame: Frame = Frame {}
     /// One of Podkova's files is missing, so the system's font stands in for it.
     no_podkova: bool = false
+    /// The parts last said to be without it: 1 the notes, 2 the interface.
+    lost_podkova: u8 = 0u8
     pub tips: Tips = Tips {}
     pub hover: Hover = Hover {}
 

@@ -329,7 +329,7 @@ const NOTHING_MADE: str = "Nothing was made or changed. Reconnect it and try aga
 fn App.paint_locked(mut a: App) {
     let p = a.look.pal
     let st = a.look.ts.ui
-    let head = a.look.ts.title
+    let head = a.look.ts.ui_title
     a.frame = Frame {}
     a.frame.layer(Area { x: 0.0, y: 0.0, w: a.w, h: a.h })
     a.frame.rect(0.0, 0.0, a.w, a.h, p.surface)

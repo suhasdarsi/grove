@@ -254,7 +254,8 @@ Open Settings (⌘,) to customize Twig.
 
 - **Appearance**: System switches between light and dark with your device,
   or keep one mode. Choose the notes' font (Podkova, unless you pick
-  the system font or another) and text size, and turn animations on or off.
+  the system font or another), the interface's (the same as the notes', unless
+  you pick one) and the text size, and turn animations on or off.
 - Open on launch: today's journal or the page you had open.
 - **Show due tasks on Today** (General): the carried-task list.
 - **Show link brackets**: turn it off and `[[Page]]` shows as just Page,

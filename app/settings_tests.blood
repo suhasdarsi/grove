@@ -93,37 +93,32 @@ test "what a press of keys did is seen wherever the shortcuts are scrolled, and 
     } }
 }
 
-test "each note font offered draws its own face, and a removed choice keeps its look under its right name" {
+test "each font setting offers its fonts, ticks the one drawn, and keeps a saved name it does not offer" {
     provide { World } { provide { std.sys.Env.Test } {
         let home = made_home()?
         let h = begin(home, [("pages/p.md", "- one\n")])?
         h.a.run("settings")
-        for (saved, shown) in [("", "Podkova"), ("system-ui", "System (SF Pro)"), ("New York", "Charter"), ("Georgia", "Georgia")] {
-            h.a.set.text_font = saved.clone()
+        for (key, saved, shown) in [
+            ("textFont", "", "Podkova"), ("textFont", "system-ui", "System (SF Pro)"), ("textFont", "New York", "Charter"), ("textFont", "Georgia", "Georgia"), ("textFont", "Comic Sans", "Podkova")
+            ("interfaceFont", "", "Same as notes"), ("interfaceFont", "Podkova", "Podkova"), ("interfaceFont", "system-ui", "System (SF Pro)"), ("interfaceFont", "New York", "Charter"), ("interfaceFont", "Comic Sans", "Same as notes")
+        ] {
+            let ui = key == "interfaceFont"
+            h.a.set.text_font = if ui { "Paper Mono" } else { saved.clone() }
+            h.a.set.face = if ui { saved.clone() } else { "Iowan Old Style" }
             h.a.act(Act.Tab { name: "Appearance" })
             h.go()
-            assert h.sees(shown)
-            h.a.open_drop("textFont")
-            assert h.a.menu is .Some(_)
-            let .Some(m) = h.a.menu.clone() else { continue }
+            assert h.sees(shown) && !h.sees("Comic Sans") && !h.sees("New York")
+            h.a.open_drop(key)
+            let .Some(m) = h.a.menu.clone() else { assert false; continue }
             let names = [i.label.clone() for i in m.items]
-            assert names.len() == 6 && !names.contains("New York") && !names.contains("Default")
+            assert names.len() == (if ui { 7 } else { 6 }) && names.contains("Same as notes") == ui && !names.contains("New York")
             assert [i.label.clone() for i in m.items if i.on] == [shown.clone()]
             h.a.menu = .None
         }
         assert Settings { text_font: "New York" }.fonts("f") == Settings { text_font: "Charter" }.fonts("f")
-        // The interface is Podkova whatever the notes are in; a saved font is kept as it was.
-        for font in ["", "system-ui", "Georgia", "Paper Mono"] {
-            let s = Settings { text_font: font.clone() }
-            let files = s.fonts("f")
-            assert files.contains((SLOT_UI, "f/Podkova-400.ttf", 0u8)) && files.contains((SLOT_UI + 1u8, "f/Podkova-600.ttf", 0u8))
-            let look = s.make_look(false)
-            assert look.face(.Ui, 400) == SLOT_UI && look.face(.Ui, 600, true) == SLOT_UI + 3u8
-            assert look.system_text == (font == "system-ui")
-            assert files.contains((SLOT_TEXT, "f/Podkova-400.ttf", 0u8)) == (font == "")
-            // Podkova's letters are drawn larger on the same lines; other fonts keep their size.
-            assert look.ts.body.size == (if font == "" { 17.0 } else { 15.0 }) && look.ts.body.line == 26.0 && look.ts.asked == 15.0
-        }
+        // A name that is not offered is drawn as none chosen.
+        assert Settings { text_font: "Comic Sans", face: "Wingdings" }.fonts("f") == Settings {}.fonts("f")
+        assert Settings { text_font: "Georgia", face: "Wingdings" }.fonts("f") == Settings { text_font: "Georgia" }.fonts("f")
         clear_folder(home)
     } }
 }

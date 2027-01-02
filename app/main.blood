@@ -53,16 +53,25 @@ const CODE_FILE: str = "PaperMono-400.ttf"
 fn font_there(folder: str, file: str) -> bool needs { World } { (try grove.core.stat_follow("$folder/$file")) is .Ok(_) }
 
 /// Looks whether the fonts are there, and says what is missing. Podkova with a file gone is not used
-/// at all; the saved choice is kept, so it is back once the files are.
+/// at all; the saved choice is kept, so it is back once the files are. Only a part set in it is
+/// without anything, and what was said of another part is not left standing.
 fn App.look_for_fonts(mut a: App, folder: str) needs { World } {
     let gone = false
     for f in PODKOVA_FILES { if !font_there(folder, f) { gone = true } }
-    let news = gone && !a.no_podkova
     if gone != a.no_podkova {
         a.no_podkova = gone
         a.restyle()
     }
-    if news { a.say("Podkova was not found, so Twig is using the system font. Install Twig again to get it back.") }
+    let lost = if !gone { 0u8 } else { (if a.set.note_font() == "Podkova" { 1u8 } else { 0u8 }) + (if a.set.face_font() == "Podkova" { 2u8 } else { 0u8 }) }
+    let was = a.lost_podkova
+    a.lost_podkova = lost
+    if lost == was { return }
+    if lost > 0u8 { a.say(podkova_lost(lost)) } else if a.notice == podkova_lost(was) { a.notice = "" }
+}
+
+fn podkova_lost(parts: u8) -> str {
+    let what = match parts { 1u8 => "your notes are in the system font", 2u8 => "the interface is in the system font", _ => "Twig is using the system font" }
+    "Podkova was not found, so $what. Install Twig again to get it back."
 }
 
 /// The folder holding Podkova and Paper Mono: beside the program in a bundle, else the source's own.
