@@ -132,6 +132,68 @@ test "a task that goes out of sight leaves the list where it is, and a notice ta
     } }
 }
 
+test "a notice ends with what it says, and one about another page's task stays" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/P.md", long_list(150)), ("pages/Q.md", "- TODO other\n\t- Due: 2026-12-24\n")])?
+        h.a.set.no_motion = true
+        h.a.run("tasks")
+        h.go()
+        h.a.scroll = 2100.0
+        h.go()
+        assert h.pick_day("task 60", "Today") && h.pick_day("other", "Dec 25, 2026")
+        assert h.a.notice == "Moved to today" && h.press("Undo")
+        assert h.file("pages/P.md") == long_list(150) && h.file("pages/Q.md").contains("2026-12-25")
+        // Put back where it is not seen, and again where it is.
+        assert h.pick_day("task 60", "Dec 25, 2026")
+        h.a.scroll = 0.0
+        h.key("Shift+Cmd+z")
+        h.key("Cmd+z")
+        assert h.a.notice == "Moved back to December 24"
+        h.a.scroll = 2100.0
+        h.key("Shift+Cmd+z")
+        assert h.a.notice.len() == 0
+        clear_folder(home)
+    } }
+}
+
+test "a move is over once the list is scrolled, and undo past another program's change follows the task" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/P.md", long_list(60))])?
+        h.a.run("tasks")
+        h.go()
+        assert h.pick_day("task 01", "Dec 5, 2026")
+        assert h.a.sliding()
+        h.a.wheel(700.0, -100.0)
+        h.a.paint()
+        assert !h.a.sliding()
+        for r in h.a.rows.clone() { let top = r.y - h.a.scroll; if r.kind == .Task && top > 60.0 && top + r.h < h.a.h { let n = h.drawn(h.a.task_words(r)).len(); assert n == 1 } }
+        h.a.set.no_motion = true
+        // To a day out of sight; then a line comes in over it from another program. Its page is open
+        // beside the list: one that is not shown loses its undo to that.
+        h.a.open_beside(h.a.page_named("P"), NONE)
+        h.go()
+        h.a.activate(0)
+        h.a.edit = .None
+        assert h.pick_day("task 01", "No date")
+        let now = h.file("pages/P.md")
+        grove.core.write_atomic("${h.dir}/pages/P.md", "- new\n$now")?
+        h.a.watch_at = 0
+        h.a.watch()
+        h.go()
+        assert h.chosen_task() == "task 01"
+        // That line goes first, on its page; back in the list, the task goes back.
+        h.key("Cmd+z")
+        assert h.file("pages/P.md") == now
+        h.a.activate(0)
+        h.go()
+        h.key("Cmd+z")
+        assert h.chosen_task() == "task 01" && h.file("pages/P.md") == now.replace("- TODO task 01\n", "- TODO task 01\n\t- Due: 2026-12-05\n")
+        clear_folder(home)
+    } }
+}
+
 test "the notice takes a task back from another page without leaving it" {
     provide { World } { provide { std.sys.Env.Test } {
         let home = made_home()?

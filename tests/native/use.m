@@ -124,6 +124,8 @@ static void take_orders(void) {
 // ---- out of the person's way
 
 __attribute__((constructor)) static void begin(void) {
+    // Only asked whether it is there.
+    if (getenv("TWIG_THERE")) _exit(7);
     Method policy = class_getInstanceMethod(NSApplication.class, @selector(setActivationPolicy:));
     BOOL (*set_policy)(id, SEL, NSInteger) = (void *)method_getImplementation(policy);
     swap(NSApplication.class, @selector(setActivationPolicy:), ^BOOL(id app, NSInteger wanted) { return set_policy(app, @selector(setActivationPolicy:), NSApplicationActivationPolicyProhibited); });

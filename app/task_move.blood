@@ -12,7 +12,8 @@ struct Spot { kind: RowKind, page: u32, block: u32, name: str, at: f32, y: f32, 
 pub struct SeenTasks { page: u32, read: u64, spots: Vec<Spot> = [], days: Map<u32, (str, f32)> = Map.new<u32, (str, f32)>() }
 
 /// A change being drawn: where its rows come from, and the task that goes to another day, from `y`.
-pub struct Slide { page: u32, block: u32, y: f32, from: i64 = JUST_TICKED, spots: Vec<Spot> }
+/// It is over once the list is scrolled from where it was at `scroll`.
+pub struct Slide { page: u32, block: u32, y: f32, scroll: f32, from: i64 = JUST_TICKED, spots: Vec<Spot> }
 
 /// A task's last change of day, for its notice: its page as it was then.
 @derive(Copy)
@@ -69,13 +70,15 @@ fn App.follow_task(mut a: App, seen: Option<SeenTasks>, back: bool) -> bool {
         if found { break }
     }
     a.clamp_scroll()
-    a.slide = if a.set.no_motion { .None } else { .Some(Slide { page: was.page, block, y: from, spots: was.spots.clone() }) }
+    a.slide = if a.set.no_motion { .None } else { .Some(Slide { page: was.page, block, y: from, scroll: a.scroll, spots: was.spots.clone() }) }
     let to = if day.len() == 0 { "No date" } else { a.day_said(day, true) }
     let said = "Moved ${if back { "back " } else { "" }}to ${if to == "Today" || to == "Tomorrow" { grove.core.lower(to) } else { to }}"
-    // Its place now is another than an earlier notice says.
-    if a.undoes_task() { a.end_moved_notice() }
+    // Its place now is another than an earlier notice says. One about another page's task stays.
+    if (if a.undo_day is .Some(m) { m.page == was.page } else { a.moved_said.len() > 0 && a.notice == a.moved_said }) { a.end_moved_notice() }
+    a.moved_said = ""
     if !a.in_sight(at) {
         a.say(said)
+        a.moved_said = a.notice.clone()
         if !back {
             let f = was.page.to_u64()
             a.undo_day = .Some(DayMoved { page: was.page, turn: a.files[f].turn, read: a.files[f].read })
@@ -125,13 +128,13 @@ fn App.step_slide(mut a: App) {
     if a.now >= s.from && a.now - s.from <= SLIDE_MS { a.slide = .Some(move s) }
 }
 
-fn App.sliding(a: App) -> bool { a.screen == .Tasks && a.slide is .Some(_) }
+fn App.sliding(a: App) -> bool { if a.slide is .Some(s) { a.screen == .Tasks && s.scroll == a.scroll } else { false } }
 
 /// How far the move has come, easing out.
 fn App.slide_part(a: App) -> f32 { if a.slide is .Some(s) { if s.from == JUST_TICKED { 0.0 } else { part_of(a.now - s.from, 0, SLIDE_MS) } } else { 1.0 } }
 
 /// Whether a row is the one that goes to another day. It is drawn over the others.
-fn App.is_sliding(a: App, r: Row) -> bool { if a.screen != .Tasks || r.kind != .Task { return false }; if a.slide is .Some(s) { s.page == r.page && s.block == r.block } else { false } }
+fn App.is_sliding(a: App, r: Row) -> bool { if !a.sliding() || r.kind != .Task { return false }; if a.slide is .Some(s) { s.page == r.page && s.block == r.block } else { false } }
 
 /// Where a row's top is drawn: its place, or on the way there. The task that goes out of sight, or
 /// comes from there, goes no further than the window's edge.

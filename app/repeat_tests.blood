@@ -234,6 +234,42 @@ test "only an open task is moved on, and a ticked row keeps its place on each da
     } }
 }
 
+test "a repeating task moved and then ticked is as it was with both undone, and a day chosen is never a tick" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = begin(home, [("pages/P.md", "- TODO two\n\t- Due: 2026-12-04\n\t- Repeat: every day\n- TODO ahead\n\t- Due: 2026-12-05\n\t- Repeat: every day\n\t- Last done: 2026-12-04\n")])?
+        h.a.run("tasks")
+        let all = h.tasks()
+        let file = h.file("pages/P.md")
+        assert h.pick_day("two", "Dec 18, 2026")
+        let moved = h.tasks()
+        assert h.tick("two") && h.count() == 1
+        let ticked = h.tasks()
+        h.key("Cmd+z")
+        assert h.tasks() == moved
+        h.key("Cmd+z")
+        assert h.tasks() == all && h.count() == 2 && h.file("pages/P.md") == file
+        h.key("Shift+Cmd+z")
+        assert h.tasks() == moved
+        h.key("Shift+Cmd+z")
+        assert h.tasks() == ticked && h.count() == 1
+        h.key("Cmd+z")
+        h.key("Cmd+z")
+        // The day a tick would take it to, chosen by hand after the tick was taken back.
+        assert h.tick("ahead")
+        assert h.tick("ahead")
+        assert h.pick_day("ahead", "Dec 6, 2026")
+        assert h.tasks().contains("# Sunday") && h.tasks().contains("TODO ahead | P |  | Every day") && h.count() == 2
+        h.key("Cmd+z")
+        assert h.tasks() == all
+        h.key("Cmd+z")
+        assert h.tasks().contains("MOVED ahead | P |  | Next on Sunday") && h.count() == 1
+        h.key("Cmd+z")
+        assert h.tasks() == all && h.file("pages/P.md") == file
+        clear_folder(home)
+    } }
+}
+
 test "every month keeps to the day it is given later" {
     provide { World } { provide { std.sys.Env.Test } {
         let home = made_home()?

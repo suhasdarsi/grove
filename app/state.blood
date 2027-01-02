@@ -49,8 +49,8 @@ pub struct Chosen { page: u32, anchor: u32, head: u32 }
 /// `file` is the one the step writes, and `also_file` that of the second page it changed: a
 /// step whose page is another file by now is let go. One `listed` was made in the list of open
 /// tasks, and undone there it leaves the list on the screen. One `made` is a habit's first: undone,
-/// its page goes to Trash.
-pub struct Step { page: u32, doc: grove.core.Doc, focus: u32, caret: u64, zoom: u32, quiet: bool = false, also: Option<(u32, grove.core.Doc)> = .None, removal: bool = false, read: u64 = 0, file: str = "", also_file: str = "", listed: bool = false, blank: bool = false, made: bool = false }
+/// its page goes to Trash. `ticks` are the page's tasks that showed a tick in that list, or had.
+pub struct Step { page: u32, doc: grove.core.Doc, focus: u32, caret: u64, zoom: u32, quiet: bool = false, also: Option<(u32, grove.core.Doc)> = .None, removal: bool = false, read: u64 = 0, file: str = "", also_file: str = "", listed: bool = false, blank: bool = false, made: bool = false, ticks: Vec<Kept> = [] }
 
 /// The first block of a page with none, there to write in: it is no part of the page, and never
 /// saved, until something is made of it. `blocks` is how many there were with it, and `read` the
@@ -437,6 +437,8 @@ pub struct App {
     undo_move: Option<MovedOn> = .None
     /// And for one given another day in the list, when that took it out of sight.
     undo_day: Option<DayMoved> = .None
+    /// What a notice said last of a task that went out of sight.
+    moved_said: str = ""
     pub trash: Vec<grove.core.Recycled> = []
     pub plan: Option<grove.core.TagPlan> = .None
     /// Asked and waiting for a yes.
@@ -879,7 +881,7 @@ fn App.step_of(a: App, move doc: grove.core.Doc) -> Step {
     let caret: u64 = 0
     let focus = NONE
     if a.edit is .Some(e) { if e.page == a.cur { focus = e.block; caret = e.input.caret } }
-    Step { page: a.cur, doc: move doc, focus, caret, zoom: a.zoom, read: a.files[a.cur.to_u64()].read, file: a.g.file_of(a.cur), listed: a.screen == .Tasks }
+    Step { page: a.cur, doc: move doc, focus, caret, zoom: a.zoom, read: a.files[a.cur.to_u64()].read, file: a.g.file_of(a.cur), listed: a.screen == .Tasks, ticks: if a.screen == .Tasks { [k.clone() for k in a.ticked if k.page == a.cur] } else { [] } }
 }
 
 fn App.push_undo(mut a: App) {
@@ -1032,7 +1034,9 @@ fn App.turn_back(mut a: App, move s: Step) -> Step {
     let _ = a.drop_blank()
     let now = a.opposite(s)
     now.blank = was
+    let ticks = if s.listed { Option.Some(s.ticks.clone()) } else { Option<Vec<Kept>>.None }
     now.doc = a.put_back(move s)
+    if ticks is .Some(list) { a.put_ticks(page, list) }
     if blank { a.start_blank(page) }
     now
 }

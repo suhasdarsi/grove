@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections import namedtuple
 
@@ -65,8 +66,15 @@ class Twig:
         # One in a bundle is used with the fonts it has.
         if ".app/" not in app:
             env["GROVE_FONTS"] = os.path.abspath("app/fonts")
-        self.run = subprocess.Popen([app], env=env, stdin=subprocess.PIPE, stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True, encoding="utf-8")
-        self.until(lambda: self.tree(), "the window came up")
+        self.app = subprocess.Popen([app], env=env, stdin=subprocess.PIPE, stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True, encoding="utf-8")
+        # It ends itself after a minute; this is for one that cannot.
+        self.guard = threading.Timer(70, self.app.kill)
+        self.guard.start()
+        try:
+            self.until(lambda: self.tree(), "the window came up")
+        except BaseException:
+            self.__exit__()
+            raise
 
     def __enter__(self):
         return self
@@ -74,24 +82,25 @@ class Twig:
     def __exit__(self, *_):
         try:
             self.do("close")
-            self.run.wait(5)
+            self.app.wait(5)
         except (Wrong, OSError, subprocess.TimeoutExpired):
-            self.run.kill()
-            self.run.wait()
+            self.app.kill()
+            self.app.wait()
+        self.guard.cancel()
         self.tmp.cleanup()
 
     def do(self, *what):
         try:
-            self.run.stdin.write("\t".join(str(w) for w in what) + "\n")
-            self.run.stdin.flush()
+            self.app.stdin.write("\t".join(str(w) for w in what) + "\n")
+            self.app.stdin.flush()
         except BrokenPipeError:
             pass
         out = []
-        for line in self.run.stderr:
+        for line in self.app.stderr:
             if line == "=== done\n":
                 return out
             out.append(line.rstrip("\n"))
-        raise Wrong(f"Twig ended with {self.run.wait()}: {' '.join(out)[-300:]}")
+        raise Wrong(f"Twig ended with {self.app.wait()}: {' '.join(out)[-300:]}")
 
     def until(self, true, what, secs=4.0):
         """Waits for something to be so, as a person would: a save takes a moment, and a move too."""
@@ -368,6 +377,13 @@ def repeat(t):
     t.same("where it is once ticked", lambda: t.row("Done, Someday thing")[5:], at[5:])
     t.key("Space")
     changed(t, "taking the tick off", today, text)
+    # Moved and then ticked, and both undone.
+    t.move("Someday thing", "Tomorrow")
+    t.until(lambda: t.under("Someday thing").startswith("Tomorrow"), "it is under Tomorrow")
+    t.key("Space")
+    t.until(lambda: t.row("Someday thing").name.startswith("Done"), "it is ticked there")
+    t.key("Cmd+z", "Cmd+z")
+    changed(t, "undoing the tick and the move", today, text)
     t.key("Cmd+z", "Cmd+z", "Cmd+z")
     changed(t, "undoing it all", LISTED, GARDEN)
 
@@ -522,6 +538,11 @@ def main():
             app = os.path.join(tmp, "Twig")
             subprocess.run(["blood", "build", "grove.app.main", "--release", "-o", app], check=True, stdout=subprocess.DEVNULL)
         app = loadable(os.path.abspath(app), tmp)
+        # Asked for a picture it opens no window, whether or not the shim is in it.
+        asked = subprocess.run([app, "--shot", os.path.join(tmp, "none.png")], capture_output=True, timeout=60,
+                               env={"HOME": tmp, "GROVE_GRAPH": tmp, "GROVE_NO_OPEN": "1", "DYLD_INSERT_LIBRARIES": shim, "TWIG_THERE": "1"})
+        if asked.returncode != 7:
+            sys.exit("the app does not take tests/native/use.m, so its window would be seen: not used")
         for name, use, files, more in SCENES:
             if given.only not in name:
                 continue

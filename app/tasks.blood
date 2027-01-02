@@ -104,11 +104,27 @@ fn App.kept_at(a: App, p: u32, b: u32) -> Option<u64> {
     .None
 }
 
-/// Whether a task changed here shows its tick: it is done, or moved on and not taken back since; one
-/// taken back shows it again when that is undone.
+/// Whether a task changed here shows its tick: it is done, or moved on and not taken back since,
+/// here or elsewhere. Undo puts that back with the page: see `put_ticks`.
 fn App.is_ticked(a: App, k: Kept) -> bool {
     if !is_open(a.block(k.page, k.block).marker) { return true }
-    if k.moved is .Some(m) { let now = task_lines(a.doc(k.page), k.block); if k.off { now == m.after } else { now != m.before } } else { false }
+    if k.moved is .Some(m) { !k.off && task_lines(a.doc(k.page), k.block) != m.before } else { false }
+}
+
+/// The ticks of a page's tasks as they were when the page was as undo has just put it back. Places
+/// they have had since are still theirs.
+fn App.put_ticks(mut a: App, p: u32, was: Vec<Kept>) {
+    if a.screen != .Tasks { return }
+    a.stale = true
+    for i in 0..a.ticked.len() { if a.ticked[i].page == p { a.ticked[i].moved = .None; a.ticked[i].off = false; a.ticked[i].from = 0 } }
+    for k in was {
+        if !a.has_block(p, k.block) { continue }
+        let now = Kept { from: 0, ..k.clone() }
+        if a.kept_at(p, k.block) is .Some(i) {
+            for t in a.ticked[i].was { if now.place(t) is .None { now.was.push(t.clone()) } }
+            a.ticked[i] = move now
+        } else { a.ticked.push(move now) }
+    }
 }
 
 fn App.shown_ticked(a: App, p: u32, b: u32) -> bool { if a.kept_at(p, b) is .Some(i) { a.is_ticked(a.ticked[i]) } else { !is_open(a.block(p, b).marker) } }
