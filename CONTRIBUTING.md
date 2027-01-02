@@ -80,7 +80,15 @@ blood test grove.core && blood test grove.cli && blood test grove.app
 python3 verify/run.py             # "49 passed, 0 failed" or more
 python3 tests/disks.py            # if you touched how files are written
 python3 tests/typing_time.py      # if you touched typing, layout or painting
+python3 tests/use.py              # if a person can see or press what you changed
 ```
+
+- **Use what you changed in the running app**, with the pointer and the keys,
+  before you hand it over; it is used again in review. `tests/use.py` does
+  this unseen: its window is clear and behind all others. Give what you add a
+  scene there that checks, after each step, what is on the screen and what is
+  in the file, and say which scenes you ran. "Not checked in a real window"
+  means not ready to release.
 
 - Add a test that fails without your change. For a bug, reproduce it first.
 - Keep Twig fast: nothing should get slower.
@@ -96,7 +104,11 @@ python3 tests/typing_time.py      # if you touched typing, layout or painting
    `core/package.blood`, and head `CHANGELOG.md` with it.
 2. `python3 packaging/package.py --out build`, then
    `python3 tests/update.py build`.
-3. Attach `twig-<version>-arm64.dmg`, `grove-<version>-arm64.dmg` and
+3. `python3 tests/use.py --app build/Twig.app/Contents/MacOS/Twig`: the app as
+   it will be released, used as a person would. Every scene has to pass. A
+   change it has no scene for is used by hand first; one that was not checked
+   in a real window is not released.
+4. Attach `twig-<version>-arm64.dmg`, `grove-<version>-arm64.dmg` and
    `checksums.txt` to a GitHub release tagged `v<version>`. Installed copies of
    Grove look for the `grove-` name; Twig takes either.
 

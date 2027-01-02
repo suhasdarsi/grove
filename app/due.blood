@@ -49,12 +49,15 @@ fn App.change_day(mut a: App, p: u32, b: u32) {
     if !a.has_block(p, b) || a.shown_ticked(p, b) { return }
     a.task_on = .Some(TaskAt { page: p, block: b, nth: if a.task_on is .Some(on) { on.nth } else { 0 } })
     a.layout()
+    let .Some(i) = a.task_row() else { return }
+    if a.by_key { a.see_task(i) }
     a.due_calendar(p, b)
     a.menu_new = false
-    let .Some(i) = a.task_row() else { return }
     let at = a.task_area(a.rows[i])
     if a.menu.take() is .Some(m) {
+        // At the row's right end, or by the day where that was pressed.
         m.x = at.x + at.w - m.w
+        if !a.by_key && a.mouse_x >= at.x && a.mouse_x < m.x { m.x = std.f32.max(at.x, a.mouse_x - 24.0) }
         m.y = at.y + at.h + 4.0
         m.above = at.y - 4.0
         a.menu = .Some(move m)
@@ -84,9 +87,9 @@ fn App.put_due(mut a: App, p: u32, b: u32, day: str) {
 
 /// Writes a task's day and its repeat, as one step; "" takes either away, and none leaves it.
 fn App.date_task(mut a: App, p: u32, b: u32, day: Option<str>, repeat: Option<str>) {
-    // In the list of open tasks the row stays where it is.
+    // In the list of open tasks the row goes to its new day.
     let listed = a.screen == .Tasks && a.edit is .None
-    let k = if listed { a.keep_task(p, b) } else { 0 }
+    let seen = if listed { a.see_tasks(p) } else { Option<SeenTasks>.None }
     let text = a.text_of(p, b)
     let sets = (if day is .Some(x) { x.len() > 0 } else { false }) || (if repeat is .Some(x) { x.len() > 0 } else { false })
     let new = sets && a.block(p, b).marker.len() == 0
@@ -100,8 +103,9 @@ fn App.date_task(mut a: App, p: u32, b: u32, day: Option<str>, repeat: Option<st
         ""
     } catch { e => e.message.clone() } })
     if listed {
-        let moved = a.kept_day(k)
-        if moved.len() > 0 { a.tell(moved, true) } else if repeat is .Some(_) && day is .None { a.tell("Repeat, ${a.repeat_said(p, b)}", true) }
+        // A task ticked and taken back here has a place on this day too.
+        if a.kept_at(p, b) is .Some(k) { let _ = a.note_place(k); a.ticked[k].off = true }
+        if a.follow_task(seen, false) {} else if repeat is .Some(_) && day is .None { a.tell("Repeat, ${a.repeat_said(p, b)}", true) }
         return
     }
     if a.edit is .Some(e) { if a.has_block(e.page, e.block) { a.reread(std.num.min(caret, a.text_of(e.page, e.block).len())) } else { a.edit_at(p, b, a.text_of(p, b).len()) } }

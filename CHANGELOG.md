@@ -4,6 +4,25 @@ All notable changes to Grove are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- A task given another day in Open tasks goes to that day at once, in a short
+  move, and stays chosen. Where that is out of sight the list stays as it is and
+  a notice says "Moved to January 9", with Undo. ⌘Z puts it back in its old
+  place. A ticked task still stays until you leave the list.
+- In Open tasks, pressing a task's day, how late it is or its repeat opens the
+  calendar. So does the whole right end of the row, and all of the row left of
+  its words ticks it, so a near miss no longer opens the page.
+
+### Fixed
+
+- D or Space on a chosen task that is scrolled out of sight brings it into view
+  first.
+- Undoing past a day given to a repeating task shows its earlier tick again.
+- VoiceOver hears the name of every day in Open tasks, not only Today's.
+
 ## [0.39.0] - 2027-01-02
 
 Habits, with the days you did them and how many in a row.
