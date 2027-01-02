@@ -197,8 +197,11 @@ test "only an open task is moved on, and a row keeps its place and its tick thro
         h.a.edit = .None
         h.a.run("tasks")
         h.go()
-        assert h.pick_day("one", "Tomorrow")
         let places = h.places()
+        assert h.pick_day("one", "Tomorrow")
+        assert h.pick_day("one", "Dec 18, 2026")
+        h.key("Cmd+z")
+        assert h.tasks().contains("TODO one | P | Moved to tomorrow") && h.places() == places
         assert h.tick("one")
         assert h.places() == places && h.file("pages/P.md").contains("- DONE one\n\t- Due: 2026-12-05\n")
         // Ticked, taken off, and that undone: it shows its tick again.
@@ -237,6 +240,10 @@ test "every month keeps to the day it is given later" {
         assert h.a.notice.starts_with("Done. Next on")
         h.key("Cmd+z")
         assert h.a.notice == "" && h.file("pages/P.md").starts_with("- TODO rent\n\t- Due: 2026-12-10\n")
+        h.a.lasting = "A warning"
+        h.a.act(Act.Check { page: p, block: h.a.doc(p).top[0] })
+        h.key("Cmd+z")
+        assert h.a.notice == "A warning"
         clear_folder(home)
     } }
 }

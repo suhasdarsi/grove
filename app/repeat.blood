@@ -269,12 +269,17 @@ fn App.say_moved(mut a: App, m: MovedOn) {
     a.tell("Done. ${a.next_said(m.next, true)}", true)
 }
 
+/// Takes that notice away. A warning that stood with it stays.
+fn App.end_moved_notice(mut a: App) {
+    a.undo_move = .None
+    a.notice = a.lasting.clone()
+    a.notice_until = if a.lasting.len() > 0 { STAYS } else { 0 }
+}
+
 /// Undo on that notice.
 fn App.undo_moved(mut a: App) {
     let .Some(m) = a.undo_move.clone() else { return }
-    a.undo_move = .None
-    a.notice = ""
-    a.notice_until = 0
+    a.end_moved_notice()
     // Read again since, its blocks are numbered anew.
     if a.files[m.page.to_u64()].read != m.read { a.say("The page changed on disk, so the task was left as it is."); return }
     if a.take_back(m) { a.tell("Undone", true) }
