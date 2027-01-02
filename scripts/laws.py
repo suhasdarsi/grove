@@ -15,6 +15,7 @@ import argparse
 import glob
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -43,6 +44,20 @@ def laws(text):
     return out
 
 
+def tagged():
+    """Tests that scripts/check.sh leaves out with the laws, by their tag, and that are no check of one."""
+    wrong = []
+    for path in sorted(glob.glob("*/*.blood")):
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines(keepends=True)
+        for i, line in enumerate(lines):
+            if re.search(r'@tag\(.*"law"', line):
+                after = lines[i + 1] if i + 1 < len(lines) else ""
+                if line != TAG or not CHECK.match(after) or not path.endswith("_tests.blood"):
+                    wrong.append(f'{path}:{i + 1}: only a check of a law has the tag law, as {TAG.strip()} on the line before test "law 7: ..."')
+    return wrong
+
+
 def checks():
     """Every check by what it calls itself, and what does not fit."""
     out, wrong = {}, []
@@ -60,9 +75,6 @@ def checks():
             if not text.endswith(TAG, 0, m.start()):
                 wrong.append(f"{path}: the check {name} needs {TAG.strip()} before it")
             out[name] = (int(m[1]), path)
-        # scripts/check.sh leaves out of its other tests all that have the tag.
-        for m in re.finditer(r'@tag\("law"\)\n(?!test "law \d+[,:])', text):
-            wrong.append(f"{path}:{text.count(chr(10), 0, m.start()) + 1}: only a check of a law has the tag law")
     return out, wrong
 
 
@@ -80,6 +92,7 @@ def main():
     with open("LAWS.md", encoding="utf-8") as f:
         law = laws(f.read())
     check, wrong = checks()
+    wrong += tagged()
     if not law:
         wrong.append("LAWS.md has no laws")
     for n in law:
@@ -105,7 +118,7 @@ def main():
     if not run:
         sys.exit(f"no check is named {', '.join(wanted)}")
     times = o.times or (12 if o.long else 1)
-    start = o.start if o.start >= 0 else (int(time.time()) if o.long else 0)
+    start = o.start if o.start >= 0 else (secrets.randbelow(10**12) if o.long else 0)
     if times > 1:
         print(f"from case {start}; for the same cases again: --times {times} --from {start}")
     with tempfile.TemporaryDirectory(prefix="twig-laws-") as tmp:

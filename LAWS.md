@@ -42,8 +42,8 @@ in the files. What it finds is made as small as it can be.
   has to be added to that check.
 - It does not replace using a change in the running app (`tests/use.py`). A law
   says nothing of how a thing looks, or whether it is any good.
-- For law 13, the keys must reach each thing, or it must have a key of its own,
-  listed by name in the check.
+- What is drawn is compared by its words, icons, boxes, places and colours, not by
+  the picture on the glass.
 
 ## What the checks allow for now
 
@@ -52,12 +52,21 @@ was so before the laws were written, and waits for the owner: the law gets bette
 words, or Twig changes.
 
 - **Law 4.** Folding is kept in the file and is not a step of undo.
+- **Law 5.** Code that is opened with three backticks and not closed goes on, when the
+  file is read again, through the blocks under its own. Until then they are drawn
+  as blocks.
 - **Law 6.** A task you tick stays in the list until you leave it.
 - **Law 8.** A task that was Doing, Now, Later or Waiting comes back as To do. A
   repeating task ticked on its page has moved on to its next day there and is not
   ticked any more: the Undo in its notice puts it back.
 - **Law 10.** With a repeat of some times a week no single day is planned. The
-  streak ends with a whole week, Sunday to Saturday, that had too few.
+  streak ends with a week, Sunday to Saturday, that had too few. Not counted are
+  the week the habit began in, and one in which its repeat changed, or that had a
+  rest day or a pause in it.
+- **Law 13.** What only repeats a key of the row it is on (a fold arrow, a tick box, a
+  task's day, a bullet, a tag's or an option's ×) is no stop of the keys and
+  nothing of its own to VoiceOver, which has the row. It has a name, and its key is
+  in the list in the check.
 
 ## Changing a law
 

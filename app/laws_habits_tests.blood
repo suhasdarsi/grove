@@ -244,9 +244,9 @@ test "law 12: days ticked on two copies of a random habit are all on the one mad
             let m = s.c.a_habit(day_number(HABIT_NOW))
             let page = m.page(mut s.c)
             // A page made on both sides has nothing it was before.
-            if s.c.once_in(8) { page = "#Habit\nRepeat: every day\n" }
+            let before = m.done.clone()
+            if s.c.once_in(8) { page = "#Habit\nRepeat: every day\n"; before = [] }
             s.c.say("pages/Walk.md:\n$page")
-            let before = if read_habit(page) is .Some(h) { h.kept.clone() } else { [] }
             let (ours, mine) = s.c.ticks(page, "this Mac")
             let (theirs, others) = s.c.ticks(page, "another")
             let b: [u8] = page

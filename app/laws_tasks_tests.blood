@@ -135,7 +135,9 @@ fn Sit.list_wrong(mut h: Sit, done: str = "") -> str needs { World } {
     let drawn = h.under()
     for c in all_chores(files) {
         let times = [d.1.clone() for d in drawn if d.0 == c.word]
-        if !to_do(c) { if times.len() > 0 && c.word != done { return "${c.word} is ${c.marker}, and in the list" }; continue }
+        // One just ticked keeps its place until the list is left.
+        if c.word == done { continue }
+        if !to_do(c) { if times.len() > 0 { return "${c.word} is ${c.marker}, and in the list" }; continue }
         if times.len() != 1 { return "${c.word} is to do, and ${times.len()} times in the list" }
         let (want, got) = (head_for(c.day), times[0].clone())
         if !is_head(got, want) { return "${c.word} is due ${if c.day.len() > 0 { c.day } else { "on no day" }}, and under “$got”, not “$want”" }
@@ -204,14 +206,18 @@ fn open_tasks_once(mut c: Case) -> str needs { World, std.sys.Env.TestControl, s
     let wrong = h.list_wrong()
     while wrong.len() == 0 {
         let Option.Some(t) = c.turn() else { break }
+        let done = ""
         match t.what % 4 {
             0 => { if !h.by_another(mut c, t) { continue } }
             1 => { if h.a_task(t.a, true) is .Some(r) { let words = own_word(h.a.task_words(r)); let (label, _) = h.choose_day(r, t); c.say("$words: $label") } }
-            2 => { if h.a_task(t.a, true) is .Some(r) { c.say("tick ${own_word(h.a.task_words(r))}"); h.a.act(Act.Tick { page: r.page, block: r.block }); h.settle_down() } }
+            2 => { if h.a_task(t.a, true) is .Some(r) { done = own_word(h.a.task_words(r)); c.say("tick $done"); h.a.act(Act.Tick { page: r.page, block: r.block }); h.settle_down() } }
             _ => { c.say("⌘Z"); h.key("Cmd+z") }
         }
         let _ = h.save_now()
-        // A ticked task keeps its place until the list is left.
+        h.look_outside()
+        h.settle_down()
+        wrong = h.list_wrong(done)
+        if wrong.len() > 0 { break }
         h.a.run("journals")
         h.a.run("tasks")
         h.settle_down()
@@ -248,7 +254,8 @@ fn day_chosen(mut c: Case) -> str needs { World, std.sys.Env.TestControl, std.sy
         let head = head_for(want)
         if drawn.len() != 1 || !is_head(drawn[0], head) { wrong = "$word was given $label, and is under “${std.text.join(drawn, "”, “")}”, not “$head”"; break }
         let _ = h.save_now()
-        for x in all_chores(all_files(h.dir)) { if x.word == word && x.day != want { wrong = "$word was given $label, and its file says “${x.due}”" } }
+        let now = [x.clone() for x in all_chores(all_files(h.dir)) if x.word == word]
+        if now.len() != 1 { wrong = "$word was given $label, and is ${now.len()} times in the files" } else if now[0].day != want { wrong = "$word was given $label, and its file says “${now[0].due}”" }
     }
     clear_folder(home)
     wrong
@@ -268,6 +275,13 @@ fn Sit.press_box(mut h: Sit, r: Row, how: u64) -> bool needs { World } {
         return true
     }
     false
+}
+
+/// What is drawn of a task's box in the list.
+fn Sit.box_drawn(mut h: Sit, p: u32, b: u32) -> str {
+    let all = h.drawn_things()
+    for hit in h.a.frame.hits { if hit.act is .Tick { page, block } { if page == p && block == b { let at = hit.at; return std.text.join([x.2.clone() for x in all if x.0 >= at.y && x.0 < at.y + at.h && x.1 > at.x && x.1 < at.x + at.w], "; ") } } }
+    ""
 }
 
 const BOXES: [str; 3] = ["pressed in the list", "ticked with Space", "pressed on its page"]
@@ -294,8 +308,11 @@ fn tick_and_untick(mut c: Case) -> str needs { World, std.sys.Env.TestControl, s
         let was = all_files(h.dir)
         let chore = [x.clone() for x in all_chores(was) if x.word == word][0].clone()
         c.say("$word, ${chore.marker}, is ${BOXES[how]}, twice")
+        let (drawn, box) = (h.picture(), h.box_drawn(r.page, r.block))
         if !h.press_box(r, how) { wrong = "$word has no box to press"; break }
         let _ = h.save_now()
+        h.settle_down()
+        if how < 2 && (box.len() == 0 || h.box_drawn(r.page, r.block) == box) { wrong = "$word was ticked, and its box is drawn as it was"; break }
         if files_differ(was, all_files(h.dir)).len() == 0 { wrong = "$word was ticked, and no file says so"; break }
         // A repeating task is to do again at once on its page, so there the notice takes the tick back.
         let back = if how == 2 && chore.repeat.len() > 0 { h.press("Undo") } else { h.press_box(r, how) }
@@ -305,8 +322,10 @@ fn tick_and_untick(mut c: Case) -> str needs { World, std.sys.Env.TestControl, s
         let want = was
         if chore.repeat.len() == 0 { for i in 0..want.len() { let (rel, text) = want[i].clone(); let lines = std.text.split(text, "\n"); for k in 0..lines.len() { if own_word(lines[k]) == word { lines[k] = lines[k].replace("- ${chore.marker} ", "- TODO ") } }; want[i] = (rel, std.text.join(lines, "\n")) } }
         wrong = files_differ(want, all_files(h.dir))
+        h.a.run("journals")
         h.a.run("tasks")
         h.settle_down()
+        if wrong.len() == 0 && (chore.marker == "TODO" || chore.repeat.len() > 0) { wrong = pictures_differ(drawn, h.picture()) }
     }
     clear_folder(home)
     wrong

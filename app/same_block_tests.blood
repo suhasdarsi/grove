@@ -55,6 +55,8 @@ fn reloads() -> Vec<Moved> {
         Moved { name: "another block changed under a look-alike parent", before: "${outline("Meeting", [book("Dune", []), outline("a", [])])}${outline("Meeting", [book("Dune", []), outline("b", [])])}", after: "${outline("Meeting", [book("Dune", []), outline("a", [])])}${outline("Meeting", [book("Dune", []), outline("b2", [])])}", edit: 1, want: 1 }
         Moved { name: "elsewhere among look-alikes", before: "${book("Dune", [outline("a", [])])}${book("Dune", [outline("b", [])])}", after: "${book("Dune", [outline("a", [])])}${book("Dune", [outline("b", [])])}${outline("x", [])}", edit: 1, want: 1 }
         Moved { name: "one of two twins moved past another block", before: "${outline("x", [])}${book("Dune", [])}${book("Dune", [])}", after: "${book("Dune", [])}${outline("x", [])}${book("Dune", [])}", edit: 0, want: NONE }
+        Moved { name: "a block changed after three twins, one of them apart", before: "${book("Dune", [])}${outline("x", [])}${book("Dune", [])}${book("Dune", [])}${outline("y", [])}", after: "${book("Dune", [])}${outline("x", [])}${book("Dune", [])}${book("Dune", [])}${outline("y2", [])}", edit: 1, want: 1 }
+        Moved { name: "a twin added on the far side of others that are alike", before: "${outline("x", [])}${outline("x", [])}${book("Dune", [])}", after: "${book("Dune", [])}${outline("x", [])}${outline("x", [])}${book("Dune", [])}", edit: 0, want: NONE }
         Moved { name: "look-alike parents swapped", before: "${outline("Meeting", [book("Dune", []), outline("a", [])])}${outline("Meeting", [book("Dune", []), outline("b", [])])}", after: "${outline("Meeting", [book("Dune", []), outline("b", [])])}${outline("Meeting", [book("Dune", []), outline("a", [])])}", edit: 0, want: NONE }
         Moved { name: "look-alikes reordered", before: "${book("Dune", [outline("a", [])])}${book("Dune", [outline("b", [])])}", after: "${book("Dune", [outline("b", [])])}${book("Dune", [outline("a", [])])}", edit: 0, want: NONE }
         Moved { name: "task states swapped", before: "${book("TODO Dune", [])}${book("DONE Dune", [])}", after: "${book("DONE Dune", [])}${book("TODO Dune", [])}", edit: 0, want: NONE }
@@ -160,7 +162,7 @@ fn Known.twin(mut k: Known, n: u64, under: u64, at: u64) -> u64 {
     c
 }
 
-/// Whether two blocks stand in branches side by side that read the same, so that writing in
+/// Whether two blocks stand in branches that read the same, with no other between them, so that writing in
 /// either leaves the same page.
 fn same_branches(d: grove.core.Doc, x: u32, y: u32) -> bool {
     let (one, other) = (d.path_of(x) ?? [], d.path_of(y) ?? [])
@@ -170,7 +172,10 @@ fn same_branches(d: grove.core.Doc, x: u32, y: u32) -> bool {
     let up = grove.core.ROOT
     for i in 0..one.len() {
         let (a, b) = (d.children(up)[one[i]], d.children(up)[other[i]])
-        if a != b { return one[i + 1..] == other[i + 1..] && trees.tree_of(a) == trees.tree_of(b) }
+        if a != b {
+            for n in std.num.min(one[i], other[i])..std.num.max(one[i], other[i]) { if trees.tree_of(d.children(up)[n]) != trees.tree_of(b) { return false } }
+            return one[i + 1..] == other[i + 1..] && trees.tree_of(a) == trees.tree_of(b)
+        }
         up = a
     }
     true
@@ -200,10 +205,12 @@ test "law 1, blocks: of many random pages changed once, no line being written go
             let here = index_in(after, who)
             let same = it == who || here < after.len() && same_branches(now, got, blocks_in_order(now)[here])
             let seen = Map.new<str, u64>()
+            // Two that read the same and changed places leave the page as it was, to the letter.
+            let still = index_in(all, who) == at && old.to_bytes() == now.to_bytes()
             let alike = here == after.len() && it >= last && index_page(old, mut seen).tree_of(b) == index_page(now, mut seen).tree_of(got)
             s.c.say("a page is:\n${grove.core.text_of(was.doc().to_bytes())}")
             s.c.say("block ${index_in(all, who)} of it is being written in, and another program makes the page:\n${grove.core.text_of(now.to_bytes())}")
-            s.tried(if same || alike { "" } else { "what is written goes on in block $at" })
+            s.tried(if same || alike || still { "" } else { "what is written goes on in block $at" })
         }
         let found = s.found()
         assert found == ""

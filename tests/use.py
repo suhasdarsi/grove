@@ -455,6 +455,30 @@ def page_beside(t):
     t.same("the file after undoing", lambda: t.file("pages/Garden.md"), GARDEN.replace("Water lemon", "Water lemon tree"))
 
 
+def find_beside(t):
+    """The find bar stays while something is written beside the page, and has its words when gone back to."""
+    def bar():
+        return next((n for n in t.tree() if n.name.startswith("Find in page")), None)
+
+    t.go("Open tasks")
+    t.key("Down", "Down", "Shift+Enter")
+    beside = t.until(lambda: next((n for n in t.tree() if n.id.startswith("1 ") and "Water lemon" in n.name + n.words), None), "its page is beside")
+    r = t.row("Turn compost")
+    t.press(r.x + WORDS + 20, r.y + r.h / 2)
+    t.until(lambda: any(n.id.startswith("0 ") and n.name == "Garden" for n in t.tree()), "its page is opened")
+    t.key("Cmd+f")
+    t.until(bar, "the find bar opens")
+    t.do("type", "lemon")
+    t.key("Enter")
+    t.press(beside.x + beside.w / 2, beside.y + 10)
+    t.key("End")
+    t.do("type", " tree")
+    t.until(lambda: "Water lemon tree" in (t.file("pages/Garden.md") or ""), "what is written beside is saved")
+    t.until(bar, "the find bar is still there")
+    t.press_named("Find in page")
+    t.same("the words in it", lambda: bar() and bar().words, "lemon")
+
+
 def habits(t):
     def row():
         return t.row("Read").name.split(", ")[1:3]
@@ -507,6 +531,7 @@ SCENES = [
     ("out of sight", out_of_sight, LONG, {}),
     ("the narrowest window", narrow, NOTES, {"size": "640x400"}),
     ("a page beside", page_beside, NOTES, {"size": "1400x760"}),
+    ("the find bar beside a page", find_beside, NOTES, {"size": "1400x760"}),
     ("without animations", day_by_pointer, NOTES, {"settings": '{"noMotion": true}'}),
     ("habits", habits, {"pages/Garden.md": "- notes\n"}, {}),
 ]

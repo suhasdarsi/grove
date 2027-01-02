@@ -10,6 +10,8 @@ fn Case.leaf(mut c: Case, rel: str, mut n: u64) -> (str, str) {
     let out = c.of(["", "", "", "#home\n\n", "Some words first\n\n", "title-note:: odd\n\n"])
     let unit = c.of(["\t", "\t", "  ", "    "])
     let deep: u64 = 0
+    // A page is often new, with one empty block.
+    if c.once_in(6) { return (rel.clone(), "- \n") }
     for k in 0..c.pick(8) {
         deep = if k == 0 { 0 } else { std.num.min(c.pick(4), deep + 1) }
         let tabs = std.text.repeat(unit, deep)
@@ -26,6 +28,8 @@ fn Case.leaf(mut c: Case, rel: str, mut n: u64) -> (str, str) {
             10 => "DOING [#B] plum$n"
             _ => ""
         }}\n")
+        // Some leave a line between blocks.
+        if c.once_in(6) { out.push("\n") }
     }
     if c.once_in(5) { out = out.replace("\n", "\r\n") }
     if c.once_in(5) && out.ends_with("\n") { out = out[..out.len() - (if out.ends_with("\r\n") { 2 } else { 1 })].clone() }
@@ -114,7 +118,10 @@ fn Sit.edit_block(mut h: Sit, mut c: Case, t: Turn_, folds: bool) -> bool needs 
     let text = h.a.text_of(r.page, r.block)
     let word = "pear${t.c}"
     c.say("$what${if what.starts_with("type") || what == "new block over" { " “$word”" } else { "" }}: “${grove.core.first_line(text).to_owned()}” on ${h.a.name(r.page)}")
-    h.a.edit_at(r.page, r.block, if what == "new block over" { 0 } else { text.len() })
+    // What is typed after the end of code opens it again, and the blocks under it are code once the
+    // file is read: the exception to law 5 in LAWS.md. So it goes at the end of the first line.
+    let end = if text.contains("```") && (what == "type" || what == "give a day") { grove.core.first_line(text).len() } else { text.len() }
+    h.a.edit_at(r.page, r.block, if what == "new block over" { 0 } else { end })
     h.go()
     match what {
         "type" => h.type(" $word")
@@ -191,7 +198,7 @@ fn words_kept(mut c: Case) -> str needs { World, std.sys.Env.TestControl, std.sy
     let wrong = ""
     if !h.save_now() { wrong = "the last save failed: ${h.a.notice}" }
     h.look_outside()
-    let held = [f.1.clone() for f in all_files(h.dir, true)]
+    let held = [f.1.clone() for f in all_files(h.dir)]
     for w in words {
         let there = false
         for text in held { if has_word(text, w) { there = true } }
@@ -225,6 +232,7 @@ fn looked_at(mut c: Case) -> str needs { World, std.sys.Env.TestControl, std.sys
     let files = if c.pick(2) == 0 { c.leaves() } else { c.task_notes() }
     let h = c.at_leaf(home, files)?
     let was = all_files(h.dir)
+    let set = h.file_unsaved("grove/config.json")
     let wrong = ""
     while c.turn() is .Some(t) {
         let what = LOOKS[t.what % LOOKS.len()].clone()
@@ -245,7 +253,7 @@ fn looked_at(mut c: Case) -> str needs { World, std.sys.Env.TestControl, std.sys
             "a menu" => h.a.act(Act.PageMenu { name })
             "the next day" => h.a.run(if t.a % 2 == 0 { "dayAfter" } else { "dayBefore" })
             "a click in a block" => { let rows = h.own_rows(); if rows.len() > 0 { let r = rows[t.a % rows.len()].clone(); h.a.edit_at(r.page, r.block, 0); h.go(); h.key("End"); h.key("Left") } }
-            "Tab through all of it" => for _ in 0..12 { h.key("Tab") }
+            "Tab through all of it" => { h.let_go(); for _ in 0..12 { h.key("Tab") } }
             "zoom in and out" => { let rows = h.own_rows(); if rows.len() > 0 { h.a.zoom_to(rows[t.a % rows.len()].block); h.go(); h.a.zoom_to(NONE) } }
             "a narrow window" => { h.a.w = [560.0f32, 760.0, 1280.0][t.a % 3]; h.a.stale = true }
             "midnight" => { h.a.fixed_day = day_iso(day_number(h.a.today) + 1); h.a.tick_clock() }
@@ -258,6 +266,7 @@ fn looked_at(mut c: Case) -> str needs { World, std.sys.Env.TestControl, std.sys
         if t.b % 2 == 0 { h.let_go() }
         let _ = h.save_now()
         wrong = files_differ(was, all_files(h.dir))
+        if wrong.len() == 0 && h.file_unsaved("grove/config.json") != set { wrong = "the settings of the folder changed: ${h.file_unsaved("grove/config.json")}" }
         if wrong.len() > 0 { break }
     }
     clear_folder(home)
@@ -290,6 +299,8 @@ fn one_edit(mut c: Case) -> str needs { World, std.sys.Env.TestControl, std.sys.
         let (before, after) = (h.held_in(was, "pages/Fig.md"), h.held_in(now, "pages/Fig.md"))
         wrong = files_differ([f.clone() for f in was if f.0 != "pages/Fig.md"], [f.clone() for f in now if f.0 != "pages/Fig.md"])
         if wrong.len() == 0 { wrong = lines_wrong(before, after, word, EDITS[t.what]) }
+        let what = EDITS[t.what].clone()
+        if wrong.len() == 0 && before == after && (what.starts_with("type") || what == "new block over" || what == "delete") { wrong = "“$what” on $word changed nothing" }
     }
     clear_folder(home)
     wrong
@@ -321,6 +332,8 @@ fn lines_wrong(before: str, after: str, word: str, what: str) -> str {
         _ => May { lo: b.lo, hi: past, go: 0, come: 0 }
     }
     let (was, now) = (std.text.split(before, "\n"), std.text.split(after, "\n"))
+    // A file with no end to its last line stays one, whichever line is the last.
+    if before.contains("\r\n") { if !before.ends_with("\n") { was[was.len() - 1].push("\r") }; if !after.ends_with("\n") && after.len() > 0 { now[now.len() - 1].push("\r") } }
     // A last line with no end to it gets one when another comes after it.
     if !before.ends_with("\n") { was.push("") }
     if !after.ends_with("\n") && after.len() > 0 { now.push("") }
@@ -332,26 +345,39 @@ fn lines_wrong(before: str, after: str, word: str, what: str) -> str {
     ""
 }
 
-/// All that is drawn in the note, with its place. Which row is chosen is no part of it: that one makes
-/// room for its button.
-fn Sit.picture(mut h: Sit) -> str {
-    let (task, habit) = (h.a.task_on, h.a.habits.on.clone())
-    h.a.task_on = .None
-    h.a.habits.on = ""
-    h.a.stale = true
-    let out = std.text.join(["${w.x.to_i64()},${w.y.to_i64()} ${w.text}" for w in h.drawn_words()], "\n")
-    h.a.task_on = task
-    h.a.habits.on = habit
-    h.a.stale = true
-    out
+/// All that is drawn in the note, each with its place and colour: words, icons, boxes and lines.
+/// Which row is chosen is no part of it, nor is the ring: that row makes room for its button.
+fn Sit.picture(mut h: Sit) -> str { std.text.join(["${x.1.to_i64()},${x.0.to_i64()} “${x.2}" for x in h.drawn_things()], "\n") }
+
+fn Sit.drawn_things(mut h: Sit) -> Vec<(f32, f32, str)> {
+    let (task, habit, ring) = (h.a.task_on, h.a.habits.on.clone(), h.a.ring)
+    h.a.ring = false
+    h.a.moved(1.0, 1.0, false)
+    if task is .Some(_) || habit.len() > 0 { h.a.task_on = .None; h.a.habits.on = ""; h.a.stale = true }
+    h.a.paint()
+    let (cx, cw) = h.a.column()
+    let all: Vec<(f32, f32, str)> = []
+    for l in h.a.frame.layers[..std.num.min(h.a.frame.note_end, h.a.frame.layers.len())] {
+        for w in l.words { if w.text.trim().len() > 0 { all.push((w.y, w.x, "${w.text}” in ${told_ink(w.ink)}")) } }
+        for g in l.glyphs { all.push((g.y, g.x, "the icon ${g.name}” in ${told_ink(g.ink)}")) }
+        for m in l.marks { if m.fill.shown() || m.border_w > 0.0 && m.border.shown() { all.push((m.at.y, m.at.x, "a shape ${m.at.w.to_i64()} by ${m.at.h.to_i64()}” in ${told_ink(m.fill)}, edge ${told_ink(m.border)}")) } }
+    }
+    let kept: Vec<(f32, f32, str)> = []
+    for x in all { if x.1 >= cx && x.1 < cx + cw { kept.push(x.clone()) } }
+    kept.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else if a.1 < b.1 { .Less } else if a.1 > b.1 { .Greater } else { std.text.cmp(a.2, b.2) } }
+    if task is .Some(_) || habit.len() > 0 { h.a.task_on = task; h.a.habits.on = habit; h.a.stale = true }
+    h.a.ring = ring
+    kept
 }
+
+fn told_ink(c: Ink) -> str { "${c.r}.${c.g}.${c.b}.${c.a}" }
 
 /// The first line that two pictures do not share.
 fn pictures_differ(was: str, now: str) -> str {
     let (a, b) = (std.text.split(was, "\n"), std.text.split(now, "\n"))
     for i in 0..std.num.max(a.len(), b.len()) {
         let (x, y) = (if i < a.len() { a[i].clone() } else { "nothing" }, if i < b.len() { b[i].clone() } else { "nothing" })
-        if x != y { return "“$x” was drawn, and now “$y”" }
+        if x != y { return "$x was drawn, and now $y" }
     }
     ""
 }
@@ -460,6 +486,8 @@ fn as_just_opened(mut c: Case) -> str needs { World, std.sys.Env.TestControl, st
     // What the other program wrote last is seen within a moment.
     h.look_outside()
     let _ = h.save_now()
+    // The place it is at, as it stands there without being left.
+    let (at, here) = h.as_it_stands()
     let g = open_app(Settings {}, h.dir, false, "")?
     g.w = h.a.w
     g.h = h.a.h
@@ -470,12 +498,22 @@ fn as_just_opened(mut c: Case) -> str needs { World, std.sys.Env.TestControl, st
     for to in ["tasks", "habits", "journals", "Fig", "Elm tree", "House", "#home"] {
         if wrong.len() > 0 { break }
         let (a, b) = (h.shown_at(to), k.shown_at(to))
-        wrong = pictures_differ(b, a)
+        wrong = pictures_differ(b, if to == at && b.len() > 0 { here } else { a })
+        if wrong.len() == 0 { wrong = pictures_differ(b, a) }
         if wrong.len() > 0 { wrong = "$to: in a Twig just opened $wrong here" }
     }
     for p in h.a.g.pages { if p.has_file() && wrong.len() == 0 { let text = h.file_unsaved(p.file); let held = grove.core.text_of(p.doc.to_bytes()); if text != held { wrong = "${p.file} holds:\n$text\nand Twig has:\n$held" } } }
     clear_folder(home)
     wrong
+}
+
+/// Where it is, and what is drawn there now. Nowhere while a task ticked there keeps its place, as it
+/// may until the list is left.
+fn Sit.as_it_stands(mut h: Sit) -> (str, str) needs { World } {
+    let at = match h.a.screen { .Tasks => if h.a.ticked.len() > 0 { "" } else { "tasks" }, .Habits => "habits", .Journal => "journals", .Page => h.a.name(h.a.page), _ => "" }
+    h.a.scroll = 0.0
+    h.settle_down()
+    (at, h.picture())
 }
 
 /// Goes somewhere afresh, and gives what is drawn there.

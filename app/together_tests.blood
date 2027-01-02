@@ -423,3 +423,15 @@ test "the window saves while the command writes" {
         }
     } }
 }
+
+test "a block moved to where one was deleted is not taken for it" {
+    let base = "- fact number 0 stays\n- the words between\n- fact number 2 stays\n"
+    let here = "- fact number 2 stays typed\n- the words between\n"
+    let there = "- fact number 0 stays\n  seen:: yes\n- the words between\n- fact number 2 stays\n"
+    let b: [u8] = base
+    let o: [u8] = here
+    let t: [u8] = there
+    let got = grove.core.text_of(grove.core.merge_pages(b, o, t).data.view_of())
+    assert !got.contains("typed\n  seen::")
+    assert got.contains("fact number 0 stays\n  seen:: yes")
+}

@@ -34,11 +34,19 @@ fn holds_others(n: Node) -> bool { n.kind == "group" || n.kind == "list" || n.ki
 
 fn in_middle(h: Hit, at: Area) -> bool { let (x, y) = (h.at.x + h.at.w / 2.0, h.at.y + h.at.h / 2.0); x >= at.x && x <= at.x + at.w && y >= at.y && y <= at.y + at.h }
 
+/// Whether what is told is the thing itself and not only what it stands on: it has its place, or the
+/// thing is a cell of a table, one of a few to choose from or a line of a list, which are told whole.
+fn is_told(n: Node, h: Hit, line: bool) -> bool {
+    let (left, top) = (std.f32.abs(n.at.x - h.at.x), std.f32.abs(n.at.y - h.at.y))
+    let (right, foot) = (std.f32.abs(n.at.x + n.at.w - h.at.x - h.at.w), std.f32.abs(n.at.y + n.at.h - h.at.y - h.at.h))
+    left <= 8.0 && top <= 8.0 && right <= 8.0 && foot <= 8.0 || n.id.contains(" cell ") || n.id.ends_with(" part choice") || (line || h.listed) && h.at.w * 2.0 > n.at.w
+}
+
 /// What VoiceOver has for a thing that takes a press: the smallest of what is told that is over its middle.
-fn told_of(all: Vec<Node>, h: Hit) -> Option<Node> {
+fn told_of(all: Vec<Node>, h: Hit, line: bool) -> Option<Node> {
     let out: Option<Node> = .None
     for n in all {
-        if holds_others(n) || !in_middle(h, n.at) { continue }
+        if holds_others(n) || !in_middle(h, n.at) || !is_told(n, h, line) { continue }
         if out is .Some(o) { if o.at.w * o.at.h <= n.at.w * n.at.h { continue } }
         out = .Some(n.clone())
     }
@@ -58,7 +66,7 @@ fn Case.all_kinds(mut c: Case) -> Vec<(str, str)> {
     out
 }
 
-const PLACES: [str; 14] = ["a page", "Journals", "Open tasks", "Habits", "All pages", "Trash", "Settings", "a tag", "a page beside", "a tag's fields beside", "the day before", "focus mode", "find", "a wider or narrower window"]
+const PLACES: [str; 15] = ["a page", "Journals", "Open tasks", "Habits", "All pages", "Trash", "Settings", "a tag", "a page beside", "a tag's fields beside", "the day before", "focus mode", "find", "find, then a page beside", "a wider or narrower window"]
 const OVER: [str; 10] = ["nothing", "the page's menu", "search", "the calendar", "a new habit", "a question", "the tag's menu", "a menu on the row", "a task's calendar", "nothing"]
 
 /// Goes somewhere, by what a person does to get there.
@@ -77,7 +85,7 @@ fn Sit.go_to(mut h: Sit, what: str, t: Turn_) needs { World } {
         "a tag's fields beside" => h.a.act(Act.DefinitionBeside { name: "Project" })
         "the day before" => h.a.run("dayBefore")
         "focus mode" => h.a.run("focusMode")
-        "find" => { h.key("Cmd+f"); if h.a.typing is .Some(_) { h.type("plum"); h.key("Enter") } }
+        "find" | "find, then a page beside" => { h.key("Cmd+f"); if h.a.typing is .Some(_) { h.type("plum"); h.key("Enter") }; if what != "find" { h.a.act(Act.OpenBeside { name }) } }
         _ => { h.a.w = [1280.0f32, 560.0, 760.0, 1800.0][t.a % 4]; h.a.stale = true }
     }
     h.go()
@@ -118,7 +126,8 @@ fn Sit.keys_on(mut h: Sit) -> str {
 
 /// Everything the keys come to from here: each stop of Tab, and from it as far as the arrows go.
 fn Sit.by_keys(mut h: Sit) -> Vec<str> needs { World } {
-    let out: Vec<str> = [h.keys_on()]
+    // Where they start is no proof of a way there.
+    let out: Vec<str> = []
     let round = ""
     let n: u64 = 0
     for _ in 0..600 {
@@ -192,12 +201,16 @@ fn Sit.out_of_reach(mut h: Sit) -> str needs { World } {
         let way = other_way(hit, kind)
         // A line being typed in is told where its caret is.
         if hit.act is .Type { .. } && typed_here(all, hit) { continue }
-        let .Some(n) = told_of(all, hit) else { if way.len() > 0 { continue }; h.a.take_sheet(act); h.a.layout(); return "$what is nothing to VoiceOver" }
+        // What a key does on its row is no thing of its own to VoiceOver, which has the row: the
+        // exception to law 13 in LAWS.md. It has a name all the same.
+        if way.len() > 0 { if hit.tip.trim().len() > 0 { continue }; h.a.take_sheet(act); h.a.layout(); return "$what has no name" }
+        let list_line = kind == .Listed || kind == .Task || kind == .Habit || kind == .Deleted || kind == .Choice
+        let .Some(n) = told_of(all, hit, list_line) else { h.a.take_sheet(act); h.a.layout(); return "$what is nothing to VoiceOver" }
         if n.name.trim().len() == 0 { h.a.take_sheet(act); h.a.layout(); return "$what has no name for VoiceOver" }
         // The ground of a line of a list is told beside the line itself, and a press there is one on the line.
         let line = ""
-        if (kind == .Listed || kind == .Task || kind == .Habit || kind == .Deleted || kind == .Choice) && n.id.contains(" part ") && n.at.w > 200.0 { line = "${std.text.split(n.id, " part ")[0]} row" }
-        if way.len() == 0 { asked.push((what, n, line, hit.tip.clone())) }
+        if list_line && n.id.contains(" part ") && n.at.w > 200.0 { line = "${std.text.split(n.id, " part ")[0]} row" }
+        asked.push((what, n, line, hit.tip.clone()))
     }
     h.a.take_sheet(act)
     h.a.layout()

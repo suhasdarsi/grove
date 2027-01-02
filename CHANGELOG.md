@@ -23,9 +23,14 @@ All notable changes to Grove are recorded here. The format follows
   it, not an empty line.
 - "Click to start writing" comes back when a page is down to one empty block
   again, and goes when it is not.
-- When another program moves one of two lines that read the same while you write
-  in one of them, Twig no longer guesses which was yours. What you typed is kept,
-  and you choose the line to go on in.
+- When another program changes a page with several lines that read the same while
+  you write in one of them, what you type stays in that one. Where the page no
+  longer says which it was, the writing stops, with what you typed kept, where
+  Twig used to guess.
+- When you delete a block and move another that reads much the same into its
+  place, what another program did to the deleted one no longer lands on it.
+- A new first line under a block goes in as far as the lines after it, which are
+  left as they were, in a file that mixes two and four spaces.
 
 ## [0.39.1] - 2027-01-02
 

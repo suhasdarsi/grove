@@ -137,8 +137,8 @@ priv fn unmarked(n: Node_) -> str {
     t
 }
 
-/// Whether one text reads as an edit of the other: half of the shorter is at their start or end.
-priv fn alike(a: str, b: str) -> bool {
+/// How much of the shorter of two texts is at the start or end of both.
+priv fn shared(a: str, b: str) -> u64 {
     let x: [u8] = a
     let y: [u8] = b
     let short = std.num.min(x.len(), y.len())
@@ -146,7 +146,22 @@ priv fn alike(a: str, b: str) -> bool {
     while head < short && x[head] == y[head] { head += 1 }
     let tail: u64 = 0
     while tail < short - head && x[x.len() - 1 - tail] == y[y.len() - 1 - tail] { tail += 1 }
-    short > 0 && (head + tail) * 2 >= short
+    head + tail
+}
+
+/// Whether one text reads as an edit of the other: half of the shorter is at their start or end.
+priv fn alike(a: str, b: str) -> bool {
+    let short = std.num.min(a.len(), b.len())
+    short > 0 && shared(a, b) * 2 >= short
+}
+
+/// Whether another block still looked for reads more like `b[j]` than `a[i]` does: it was moved to
+/// where `a[i]` was, and `a[i]` is gone.
+priv fn nearer(m: Match_, a: Vec<Node_>, i: u64, b: Vec<Node_>, j: u64) -> bool {
+    let words = unmarked(b[j])
+    let here = shared(unmarked(a[i]), words)
+    for x in 1..a.len() { if x != i && m.to[x] == NONE_ && a[x].id.len() == 0 && shared(unmarked(a[x]), words) > here { return true } }
+    false
 }
 
 /// Pairs a reworded block: the only unpaired one between the same two neighbours on both sides.
@@ -167,7 +182,7 @@ priv fn pair_reworded(mut m: Match_, a: Vec<Node_>, b: Vec<Node_>, p: u64, q: u6
         if before != NONE_ { match position_in(b[q].kids, before) { .Some(x) => hi = x, .None => lost = true } }
         if lost || hi != lo + 1 { continue }
         let j = b[q].kids[lo]
-        if m.from[j] == NONE_ && b[j].id.len() == 0 && alike(unmarked(a[i]), unmarked(b[j])) { m.pair(i, j) }
+        if m.from[j] == NONE_ && b[j].id.len() == 0 && alike(unmarked(a[i]), unmarked(b[j])) && !nearer(m, a, i, b, j) { m.pair(i, j) }
     }
 }
 
